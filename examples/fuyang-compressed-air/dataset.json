@@ -18,30 +18,12 @@
       "decimals": 3
     },
     {
-      "key": "pressure_1",
-      "name": "1# 平均排气压力",
-      "source": "point",
-      "node_key": "01a1e74c-49c6-770c-9347-d1f394e465c4:KY_AI_KYJ1_CQ_PT",
-      "agg": "avg",
-      "unit": "MPa",
-      "decimals": 3
-    },
-    {
       "key": "power_2",
       "name": "2# 平均有功功率",
       "source": "point",
       "node_key": "01a1e74c-49c6-770c-9347-d1f394e465c4:DA112_1_P",
       "agg": "avg",
       "unit": "kW",
-      "decimals": 3
-    },
-    {
-      "key": "pressure_2",
-      "name": "2# 平均排气压力",
-      "source": "point",
-      "node_key": "01a1e74c-49c6-770c-9347-d1f394e465c4:KY_AI_KYJ2_CQ_PT",
-      "agg": "avg",
-      "unit": "MPa",
       "decimals": 3
     },
     {
@@ -54,30 +36,12 @@
       "decimals": 3
     },
     {
-      "key": "pressure_3",
-      "name": "3# 平均排气压力",
-      "source": "point",
-      "node_key": "01a1e74c-49c6-770c-9347-d1f394e465c4:KY_AI_KYJ3_CQ_PT",
-      "agg": "avg",
-      "unit": "MPa",
-      "decimals": 3
-    },
-    {
       "key": "power_4",
       "name": "4# 平均有功功率",
       "source": "point",
       "node_key": "01a1e74c-49c6-770c-9347-d1f394e465c4:DA111_4_P",
       "agg": "avg",
       "unit": "kW",
-      "decimals": 3
-    },
-    {
-      "key": "pressure_4",
-      "name": "4# 平均排气压力",
-      "source": "point",
-      "node_key": "01a1e74c-49c6-770c-9347-d1f394e465c4:KY_AI_KYJ4_CQ_PT",
-      "agg": "avg",
-      "unit": "MPa",
       "decimals": 3
     },
     {

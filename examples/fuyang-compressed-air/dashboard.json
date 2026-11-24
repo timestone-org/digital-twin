@@ -727,12 +727,12 @@
             "axis": "left"
           }
         ],
-        "yScale": false,
+        "yScale": true,
         "palette": [],
         "animation": false,
         "precision": 2,
         "yAxisName": "kW",
-        "chartStyle": "line",
+        "chartStyle": "smooth",
         "showLegend": false,
         "showSymbol": false,
         "symbolSize": 6,
@@ -780,12 +780,12 @@
             "axis": "left"
           }
         ],
-        "yScale": false,
+        "yScale": true,
         "palette": [],
         "animation": false,
         "precision": 3,
         "yAxisName": "MPa",
-        "chartStyle": "line",
+        "chartStyle": "smooth",
         "showLegend": false,
         "showSymbol": false,
         "symbolSize": 6,
@@ -836,12 +836,12 @@
             "axis": "left"
           }
         ],
-        "yScale": false,
+        "yScale": true,
         "palette": [],
         "animation": false,
         "precision": 2,
         "yAxisName": "m³/min",
-        "chartStyle": "line",
+        "chartStyle": "smooth",
         "showLegend": false,
         "showSymbol": false,
         "symbolSize": 6,
@@ -912,8 +912,8 @@
             "precision": 1
           },
           {
-            "label": "排气压力",
-            "unit": "MPa",
+            "label": "产气压力",
+            "unit": "",
             "precision": 3
           },
           {
@@ -965,7 +965,7 @@
         {
           "field_key": "cardValues[1].value",
           "source_kind": "opcua",
-          "node_key": "01a1e74c-49c6-770c-9347-d1f394e465c4:KY_AI_KYJ1_CQ_PT"
+          "node_key": "01a1e74c-49c6-770c-9347-d1f394e465c4:KY_AI_KYJ1_GLQJK_PT"
         },
         {
           "field_key": "cardValues[2].value",
@@ -1007,12 +1007,12 @@
             "axis": "left"
           }
         ],
-        "yScale": false,
+        "yScale": true,
         "palette": [],
         "animation": false,
         "precision": 1,
         "yAxisName": "kW",
-        "chartStyle": "line",
+        "chartStyle": "smooth",
         "showLegend": false,
         "showSymbol": false,
         "symbolSize": 6,
@@ -1050,22 +1050,22 @@
       "w": 928,
       "h": 247,
       "config_json": {
-        "unit": "MPa",
-        "title": "1# 排气压力趋势",
+        "unit": "",
+        "title": "1# 产气压力趋势",
         "series": [
           {
-            "name": "排气压力",
-            "unit": "MPa",
+            "name": "1# 产气压力趋势",
+            "unit": "",
             "color": "var(--accent-primary)",
             "axis": "left"
           }
         ],
-        "yScale": false,
+        "yScale": true,
         "palette": [],
         "animation": false,
         "precision": 3,
-        "yAxisName": "MPa",
-        "chartStyle": "line",
+        "yAxisName": "点位原值",
+        "chartStyle": "smooth",
         "showLegend": false,
         "showSymbol": false,
         "symbolSize": 6,
@@ -1084,12 +1084,15 @@
       "bindings": [
         {
           "field_key": "seriesValues[0].series",
-          "source_kind": "dataset",
+          "source_kind": "archive",
           "detail_json": {
-            "dataset_key": "ds:fuyang_air_minute_live:pressure_1",
+            "node_key": "01a1e74c-49c6-770c-9347-d1f394e465c4:KY_AI_KYJ1_GLQJK_PT",
             "range": {
               "last_window": "24h"
-            }
+            },
+            "interval": "1m",
+            "aggregate": "avg",
+            "timezone": "Asia/Shanghai"
           }
         }
       ],
@@ -1113,12 +1116,12 @@
             "axis": "left"
           }
         ],
-        "yScale": false,
+        "yScale": true,
         "palette": [],
         "animation": false,
         "precision": 2,
         "yAxisName": "点位值",
-        "chartStyle": "line",
+        "chartStyle": "smooth",
         "showLegend": false,
         "showSymbol": false,
         "symbolSize": 6,
@@ -1167,12 +1170,12 @@
             "axis": "left"
           }
         ],
-        "yScale": false,
+        "yScale": true,
         "palette": [],
         "animation": false,
         "precision": 2,
         "yAxisName": "m³/min",
-        "chartStyle": "line",
+        "chartStyle": "smooth",
         "showLegend": false,
         "showSymbol": false,
         "symbolSize": 6,
@@ -1242,8 +1245,8 @@
             "precision": 1
           },
           {
-            "label": "排气压力",
-            "unit": "MPa",
+            "label": "产气压力",
+            "unit": "",
             "precision": 3
           },
           {
@@ -1295,7 +1298,7 @@
         {
           "field_key": "cardValues[1].value",
           "source_kind": "opcua",
-          "node_key": "01a1e74c-49c6-770c-9347-d1f394e465c4:KY_AI_KYJ2_CQ_PT"
+          "node_key": "01a1e74c-49c6-770c-9347-d1f394e465c4:KY_AI_KYJ2_GLQJK_PT"
         },
         {
           "field_key": "cardValues[2].value",
@@ -1337,12 +1340,12 @@
             "axis": "left"
           }
         ],
-        "yScale": false,
+        "yScale": true,
         "palette": [],
         "animation": false,
         "precision": 1,
         "yAxisName": "kW",
-        "chartStyle": "line",
+        "chartStyle": "smooth",
         "showLegend": false,
         "showSymbol": false,
         "symbolSize": 6,
@@ -1381,22 +1384,22 @@
       "w": 928,
       "h": 247,
       "config_json": {
-        "unit": "MPa",
-        "title": "2# 排气压力趋势",
+        "unit": "",
+        "title": "2# 产气压力趋势",
         "series": [
           {
-            "name": "排气压力",
-            "unit": "MPa",
+            "name": "2# 产气压力趋势",
+            "unit": "",
             "color": "var(--accent-primary)",
             "axis": "left"
           }
         ],
-        "yScale": false,
+        "yScale": true,
         "palette": [],
         "animation": false,
         "precision": 3,
-        "yAxisName": "MPa",
-        "chartStyle": "line",
+        "yAxisName": "点位原值",
+        "chartStyle": "smooth",
         "showLegend": false,
         "showSymbol": false,
         "symbolSize": 6,
@@ -1415,12 +1418,15 @@
       "bindings": [
         {
           "field_key": "seriesValues[0].series",
-          "source_kind": "dataset",
+          "source_kind": "archive",
           "detail_json": {
-            "dataset_key": "ds:fuyang_air_minute_live:pressure_2",
+            "node_key": "01a1e74c-49c6-770c-9347-d1f394e465c4:KY_AI_KYJ2_GLQJK_PT",
             "range": {
               "last_window": "24h"
-            }
+            },
+            "interval": "1m",
+            "aggregate": "avg",
+            "timezone": "Asia/Shanghai"
           }
         }
       ]
@@ -1443,12 +1449,12 @@
             "axis": "left"
           }
         ],
-        "yScale": false,
+        "yScale": true,
         "palette": [],
         "animation": false,
         "precision": 2,
         "yAxisName": "点位值",
-        "chartStyle": "line",
+        "chartStyle": "smooth",
         "showLegend": false,
         "showSymbol": false,
         "symbolSize": 6,
@@ -1496,12 +1502,12 @@
             "axis": "left"
           }
         ],
-        "yScale": false,
+        "yScale": true,
         "palette": [],
         "animation": false,
         "precision": 2,
         "yAxisName": "m³/min",
-        "chartStyle": "line",
+        "chartStyle": "smooth",
         "showLegend": false,
         "showSymbol": false,
         "symbolSize": 6,
@@ -1572,8 +1578,8 @@
             "precision": 1
           },
           {
-            "label": "排气压力",
-            "unit": "MPa",
+            "label": "产气压力",
+            "unit": "",
             "precision": 3
           },
           {
@@ -1625,7 +1631,7 @@
         {
           "field_key": "cardValues[1].value",
           "source_kind": "opcua",
-          "node_key": "01a1e74c-49c6-770c-9347-d1f394e465c4:KY_AI_KYJ3_CQ_PT"
+          "node_key": "01a1e74c-49c6-770c-9347-d1f394e465c4:KY_AI_KYJ3_GLQJK_PT"
         },
         {
           "field_key": "cardValues[2].value",
@@ -1667,12 +1673,12 @@
             "axis": "left"
           }
         ],
-        "yScale": false,
+        "yScale": true,
         "palette": [],
         "animation": false,
         "precision": 1,
         "yAxisName": "kW",
-        "chartStyle": "line",
+        "chartStyle": "smooth",
         "showLegend": false,
         "showSymbol": false,
         "symbolSize": 6,
@@ -1711,22 +1717,22 @@
       "w": 928,
       "h": 247,
       "config_json": {
-        "unit": "MPa",
-        "title": "3# 排气压力趋势",
+        "unit": "",
+        "title": "3# 产气压力趋势",
         "series": [
           {
-            "name": "排气压力",
-            "unit": "MPa",
+            "name": "3# 产气压力趋势",
+            "unit": "",
             "color": "var(--accent-primary)",
             "axis": "left"
           }
         ],
-        "yScale": false,
+        "yScale": true,
         "palette": [],
         "animation": false,
         "precision": 3,
-        "yAxisName": "MPa",
-        "chartStyle": "line",
+        "yAxisName": "点位原值",
+        "chartStyle": "smooth",
         "showLegend": false,
         "showSymbol": false,
         "symbolSize": 6,
@@ -1745,12 +1751,15 @@
       "bindings": [
         {
           "field_key": "seriesValues[0].series",
-          "source_kind": "dataset",
+          "source_kind": "archive",
           "detail_json": {
-            "dataset_key": "ds:fuyang_air_minute_live:pressure_3",
+            "node_key": "01a1e74c-49c6-770c-9347-d1f394e465c4:KY_AI_KYJ3_GLQJK_PT",
             "range": {
               "last_window": "24h"
-            }
+            },
+            "interval": "1m",
+            "aggregate": "avg",
+            "timezone": "Asia/Shanghai"
           }
         }
       ]
@@ -1773,12 +1782,12 @@
             "axis": "left"
           }
         ],
-        "yScale": false,
+        "yScale": true,
         "palette": [],
         "animation": false,
         "precision": 2,
         "yAxisName": "点位值",
-        "chartStyle": "line",
+        "chartStyle": "smooth",
         "showLegend": false,
         "showSymbol": false,
         "symbolSize": 6,
@@ -1826,12 +1835,12 @@
             "axis": "left"
           }
         ],
-        "yScale": false,
+        "yScale": true,
         "palette": [],
         "animation": false,
         "precision": 2,
         "yAxisName": "m³/min",
-        "chartStyle": "line",
+        "chartStyle": "smooth",
         "showLegend": false,
         "showSymbol": false,
         "symbolSize": 6,
@@ -1902,8 +1911,8 @@
             "precision": 1
           },
           {
-            "label": "排气压力",
-            "unit": "MPa",
+            "label": "产气压力",
+            "unit": "",
             "precision": 3
           },
           {
@@ -1955,7 +1964,7 @@
         {
           "field_key": "cardValues[1].value",
           "source_kind": "opcua",
-          "node_key": "01a1e74c-49c6-770c-9347-d1f394e465c4:KY_AI_KYJ4_CQ_PT"
+          "node_key": "01a1e74c-49c6-770c-9347-d1f394e465c4:KY_AI_KYJ4_GLQJK_PT"
         },
         {
           "field_key": "cardValues[2].value",
@@ -1997,12 +2006,12 @@
             "axis": "left"
           }
         ],
-        "yScale": false,
+        "yScale": true,
         "palette": [],
         "animation": false,
         "precision": 1,
         "yAxisName": "kW",
-        "chartStyle": "line",
+        "chartStyle": "smooth",
         "showLegend": false,
         "showSymbol": false,
         "symbolSize": 6,
@@ -2040,22 +2049,22 @@
       "w": 928,
       "h": 247,
       "config_json": {
-        "unit": "MPa",
-        "title": "4# 排气压力趋势",
+        "unit": "",
+        "title": "4# 产气压力趋势",
         "series": [
           {
-            "name": "排气压力",
-            "unit": "MPa",
+            "name": "4# 产气压力趋势",
+            "unit": "",
             "color": "var(--accent-primary)",
             "axis": "left"
           }
         ],
-        "yScale": false,
+        "yScale": true,
         "palette": [],
         "animation": false,
         "precision": 3,
-        "yAxisName": "MPa",
-        "chartStyle": "line",
+        "yAxisName": "点位原值",
+        "chartStyle": "smooth",
         "showLegend": false,
         "showSymbol": false,
         "symbolSize": 6,
@@ -2074,12 +2083,15 @@
       "bindings": [
         {
           "field_key": "seriesValues[0].series",
-          "source_kind": "dataset",
+          "source_kind": "archive",
           "detail_json": {
-            "dataset_key": "ds:fuyang_air_minute_live:pressure_4",
+            "node_key": "01a1e74c-49c6-770c-9347-d1f394e465c4:KY_AI_KYJ4_GLQJK_PT",
             "range": {
               "last_window": "24h"
-            }
+            },
+            "interval": "1m",
+            "aggregate": "avg",
+            "timezone": "Asia/Shanghai"
           }
         }
       ],
@@ -2103,12 +2115,12 @@
             "axis": "left"
           }
         ],
-        "yScale": false,
+        "yScale": true,
         "palette": [],
         "animation": false,
         "precision": 2,
         "yAxisName": "点位值",
-        "chartStyle": "line",
+        "chartStyle": "smooth",
         "showLegend": false,
         "showSymbol": false,
         "symbolSize": 6,
@@ -2157,12 +2169,12 @@
             "axis": "left"
           }
         ],
-        "yScale": false,
+        "yScale": true,
         "palette": [],
         "animation": false,
         "precision": 2,
         "yAxisName": "m³/min",
-        "chartStyle": "line",
+        "chartStyle": "smooth",
         "showLegend": false,
         "showSymbol": false,
         "symbolSize": 6,
@@ -2211,7 +2223,7 @@
         "animation": false,
         "precision": 2,
         "yAxisName": "m³/kWh",
-        "chartStyle": "line",
+        "chartStyle": "smooth",
         "showLegend": false,
         "showSymbol": false,
         "symbolSize": 6,
