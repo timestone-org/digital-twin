@@ -40,6 +40,7 @@ function context(controller = new AbortController()): ModelingBatchContext {
     if (controller.signal.aborted) throw new ModelingBatchStopped('读取已取消')
   }
   return {
+    confirm: () => Promise.resolve(true),
     async read<TResult>(
       load: (signal: AbortSignal) => Promise<TResult>,
     ): Promise<TResult> {

@@ -248,6 +248,16 @@ def build_modeling_retention(container: Container) -> ModelingRetention:
     )
 
 
+def build_modeling_scheduler(container: Container) -> ModelingScheduler:
+    """装出建模调度及产物清理 worker。Args: container。"""
+    return ModelingScheduler.from_settings(
+        container.database,
+        container.stream,
+        container.settings,
+        container.object_store,
+    )
+
+
 def build_publish_loop(container: Container) -> PublishLoop:
     """按配置装出预测下发循环。
 
@@ -556,9 +566,7 @@ async def serve(settings: Settings, *, wait: Wait) -> None:
                         container, pool=node_pool, is_rule_calculation=True
                     ),
                     build_modeling_retention(container),
-                    ModelingScheduler.from_settings(
-                        container.database, container.stream, settings
-                    ),
+                    build_modeling_scheduler(container),
                     *_report_consumers(container, word_pool),
                     PointIndexWorker(container.database, container.llm.cipher),
                 ),

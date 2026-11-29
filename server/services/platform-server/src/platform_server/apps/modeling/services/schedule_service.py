@@ -11,6 +11,7 @@ from platform_server.apps.modeling.catalog import MODELING_PUBLISH
 from platform_server.apps.modeling.crud import run_crud
 from platform_server.apps.modeling.crud import schedule as schedules
 from platform_server.apps.modeling.crud.template import lock_pipeline
+from platform_server.apps.modeling.errors import PipelineNotFound
 from platform_server.apps.modeling.models.schedule import ModelingSchedule
 from platform_server.apps.modeling.schedule_errors import (
     ScheduleInvalid,
@@ -65,11 +66,9 @@ async def save_schedule(
     now = await schedules.clock(session)
     if payload.first_run_at is not None and payload.first_run_at <= now:
         raise ScheduleInvalid("首次执行时间必须晚于当前时间")
-    await require_pipeline(session, pipeline_id)
+    if await lock_pipeline(session, pipeline_id) is None:
+        raise PipelineNotFound("工作流不存在")
     row = await schedules.get(session, pipeline_id, should_lock=True)
-    if row is None:
-        await lock_pipeline(session, pipeline_id)
-        row = await schedules.get(session, pipeline_id, should_lock=True)
     revision = row.revision if row is not None else 0
     if payload.expected_revision != revision:
         raise ScheduleRevisionConflict("定时规则已被修改，请刷新后再保存")

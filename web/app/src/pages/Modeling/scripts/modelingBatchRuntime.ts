@@ -1,5 +1,6 @@
 /** @fileoverview 建模批次的确认所有权、可取消准备读取及不可重试写入。 */
 import { useConfirm } from '@dt/ui'
+import type { DtConfirmRequest } from '@dt/ui'
 import { ref, shallowRef } from 'vue'
 import { describeError } from '@/composables/useAsyncList'
 import { useRacedFetch } from '@/composables/useRacedFetch'
@@ -33,6 +34,7 @@ export class ModelingBatchRuntime<TRow extends ModelingBatchRow> {
   private isCurrent = true
   private confirmationId: number | null = null
   private readonly context: ModelingBatchContext = {
+    confirm: (request) => this.ask(request),
     read: (load) => this.prepare(load),
     isActive: () => this.isActive(),
     ensureActive: () => this.ensureActive(),
@@ -106,15 +108,24 @@ export class ModelingBatchRuntime<TRow extends ModelingBatchRow> {
   }
   private async confirmOperation(
     operation: ModelingBatchAction<TRow>,
-    count: number,
+    rows: readonly TRow[],
   ): Promise<boolean> {
     if (operation.isConfirmed) return true
-    const answer = this.confirm.ask({
-      title: `${operation.label} ${count} 项？`,
-      message: operation.message,
+    const prepared = operation.prepare
+      ? await operation.prepare(rows, this.context)
+      : null
+    if (!this.isActive()) return false
+    if (prepared?.needsConfirmation === false) return true
+    return this.ask({
+      title: `${operation.label} ${rows.length} 项？`,
+      message: prepared?.message ?? operation.message,
       confirmText: operation.label,
       ...(operation.danger ? { danger: true } : {}),
     })
+  }
+  private async ask(request: DtConfirmRequest): Promise<boolean> {
+    if (!this.isActive()) return false
+    const answer = this.confirm.ask(request)
     this.confirmationId = this.confirm.pending.value?.id ?? null
     try {
       return await answer
@@ -161,7 +172,7 @@ export class ModelingBatchRuntime<TRow extends ModelingBatchRow> {
       total: snapshot.length,
     }
     try {
-      const accepted = await this.confirmOperation(operation, snapshot.length)
+      const accepted = await this.confirmOperation(operation, snapshot)
       if (!accepted || !this.isActive()) {
         if (!this.isDisposed && this.isCurrent) this.state.value = emptyState()
         return null

@@ -9,8 +9,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from lib.web import ApiResponse, ok
 from platform_server.apps.modeling.deps import (
     WriteGate,
+    get_durable_manage_context,
     get_manage_context,
-    get_pipeline_import_context,
     get_session,
 )
 from platform_server.apps.modeling.schemas.pipeline import PipelineOut
@@ -27,7 +27,7 @@ router = APIRouter(
 )
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
 ManageDep = Annotated[WriteGate, Depends(get_manage_context)]
-ImportDep = Annotated[WriteGate, Depends(get_pipeline_import_context)]
+ImportDep = Annotated[WriteGate, Depends(get_durable_manage_context)]
 
 
 @router.post(

@@ -513,3 +513,47 @@ it('组件卸载后迟到的未知写入结果不更新已释放的状态', asyn
   expect(write).toHaveBeenCalledTimes(1)
   expect(batch.state.value).toBe(before)
 })
+
+it.each([true, false])(
+  '准备读取后按返回的影响和确认要求推进批次 (%s)',
+  async (needsConfirmation) => {
+    const { batch } = host()
+    batch.selectedIds.value = ['a']
+    const action = vi.fn(async () => {})
+    const pending = batch.run({
+      ...operation(action),
+      prepare: async (rows, context) => {
+        const message = await context.read(() => Promise.resolve(rows[0]?.name))
+        return { message: message ?? '', needsConfirmation }
+      },
+    })
+    await flushPromises()
+    if (needsConfirmation) {
+      expect(useConfirm().pending.value?.message).toBe('甲')
+      expect(action).not.toHaveBeenCalled()
+      useConfirm().resolve(true)
+    } else {
+      expect(useConfirm().pending.value).toBeNull()
+    }
+    expect(await pending).toMatchObject({ succeeded: 1 })
+  },
+)
+
+it('批次范围变化会关闭逐项确认并停止后续提交', async () => {
+  const { batch, scope } = host()
+  batch.selectedIds.value = ['a', 'b']
+  const action = vi.fn<ModelingBatchAction<Row>['action']>(
+    async (_row, context) => {
+      const answer = await context.confirm({ message: '重新确认影响' })
+      expect(answer).toBe(false)
+      context.ensureActive()
+    },
+  )
+  const pending = batch.run({ ...operation(action), isConfirmed: true })
+  await flushPromises()
+  expect(useConfirm().pending.value?.message).toBe('重新确认影响')
+  scope.value = 'page-2'
+  await flushPromises()
+  expect(await pending).toBeNull()
+  expect(action).toHaveBeenCalledOnce()
+})
