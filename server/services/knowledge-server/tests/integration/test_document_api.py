@@ -346,6 +346,48 @@ async def test_docx_preview_prefers_the_private_pdf_derivative(
     assert response.headers["cache-control"].startswith("private, max-age=")
 
 
+async def test_native_pdf_preview_returns_the_original_inline(
+    db_stack: Any, db_client: httpx.AsyncClient
+) -> None:
+    built = db_stack.app.state.container
+    db_stack.app.state.container = replace(
+        built,
+        settings=built.settings.model_copy(
+            update={
+                "mineru_enabled": True,
+                "mineru_base_url": "http://parser-not-used-in-this-test",
+            }
+        ),
+    )
+    base_id = await _base(db_client)
+    store = built.objectstore
+    pdf = b"%PDF-1.7\noriginal"
+    ticket = await db_client.post(
+        f"{DOCS}:upload-ticket",
+        params={"base_id": base_id},
+        json={"filename": "规程.pdf", "size_bytes": len(pdf)},
+    )
+    assert ticket.status_code == httpx.codes.CREATED
+    upload = ticket.json()["data"]
+    store.objects[upload["object_key"]] = pdf
+    registered = await db_client.post(
+        DOCS,
+        params={"base_id": base_id},
+        json={"document_id": upload["document_id"], "filename": "规程.pdf"},
+    )
+    assert registered.status_code == httpx.codes.CREATED
+
+    response = await db_client.get(f"{DOCS}/{upload['document_id']}/preview")
+
+    assert response.status_code == httpx.codes.OK
+    assert response.content == pdf
+    assert response.headers["content-type"] == "application/pdf"
+    assert response.headers["content-disposition"].startswith("inline")
+    assert response.headers["cache-control"].startswith("private, max-age=")
+    assert response.headers["etag"] == f'"{hashlib.sha256(pdf).hexdigest()}"'
+    assert response.headers["x-content-type-options"] == "nosniff"
+
+
 async def test_docx_preview_falls_back_without_caching_before_worker_finishes(
     db_client: httpx.AsyncClient,
 ) -> None:
@@ -361,7 +403,7 @@ async def test_docx_preview_falls_back_without_caching_before_worker_finishes(
     assert response.headers["cache-control"] == "private, no-store"
 
 
-async def test_page_preview_rejects_a_non_docx_original(
+async def test_page_preview_rejects_an_unsupported_original(
     db_client: httpx.AsyncClient,
 ) -> None:
     base_id = await _base(db_client)

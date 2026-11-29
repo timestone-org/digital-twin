@@ -29,7 +29,7 @@ import { DtSpinner } from '@dt/ui'
 // 只有一条取不到脚本的 404
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl
 
-const props = defineProps<{ blob: Blob }>()
+const props = defineProps<{ blob: Blob; initialPage?: number }>()
 
 /** 画布分辨率的倍率上限。⚠ 不跟满屏幕的 dpr：3 倍屏上一页 A4 就是 3500 px 宽，
  * 一份手册翻十页就把显存吃光，而肉眼分不出 2 倍与 3 倍 */
@@ -57,7 +57,6 @@ const drawn = new Map<number, object>()
 const running = new Map<number, RenderTask>()
 let watcher: IntersectionObserver | null = null
 let evictor: IntersectionObserver | null = null
-let isAlive = true
 
 /** 放掉文档、观察器与在画的那几笔。⚠ 少一样都会在关掉弹窗之后接着画。 */
 function release(): void {
@@ -67,58 +66,65 @@ function release(): void {
   evictor = null
   for (const one of running.values()) one.cancel()
   running.clear()
-  void task?.destroy()
+  void task?.destroy().catch(() => undefined)
   task = null
   opened.value = null
   drawn.clear()
 }
 
-async function load(blob: Blob): Promise<void> {
+async function load(
+  blob: Blob,
+  _previous: Blob | undefined,
+  onCleanup: (cleanup: () => void) => void,
+): Promise<void> {
+  let active = true
+  onCleanup(() => {
+    active = false
+  })
   release()
   isLoading.value = true
   failure.value = ''
   pageNumbers.value = []
   try {
-    const opening = pdfjs.getDocument({ data: await blob.arrayBuffer() })
+    const data = await blob.arrayBuffer()
+    if (!active) return
+    const opening = pdfjs.getDocument({ data })
     task = opening
     const made = await opening.promise
-    if (!isAlive) {
-      void opening.destroy()
-      return
-    }
+    if (!active) return
+    const first = await made.getPage(1)
+    if (!active) return
     opened.value = made
-    await measure(made)
+    const size = first.getViewport({ scale: 1 })
+    ratio.value = size.width / size.height
+    pageNumbers.value = Array.from(
+      { length: made.numPages },
+      (_unused, at) => at + 1,
+    )
+    isLoading.value = false
+    await nextTick()
+    if (active) observePages()
   } catch {
     // ⚠ 不把 pdf.js 那句原文摆出去：它是英文的内部消息（「Invalid PDF
     // structure」），而用户能做的事只有一件——下载下来用别的软件打开
-    failure.value = '这份 PDF 画不出来，可以下载原件后用别的软件打开。'
+    if (active) {
+      failure.value = '这份 PDF 画不出来，可以下载原件后用别的软件打开。'
+    }
   } finally {
-    if (isAlive) isLoading.value = false
+    if (active) isLoading.value = false
   }
 }
 
-/** 量第一页定占位比例，并把页码摆出来。 */
-async function measure(made: PDFDocumentProxy): Promise<void> {
-  const first = await made.getPage(1)
-  const size = first.getViewport({ scale: 1 })
-  if (!isAlive) return
-  ratio.value = size.width / size.height
-  pageNumbers.value = Array.from(
-    { length: made.numPages },
-    (_unused, at) => at + 1,
-  )
-  await observePages()
-}
-
-/**
- * 等页占位真的渲染出来再挂观察器。
- * ⚠ `nextTick` 不能省：页码是这一帧刚写进 ref 的，此刻 DOM 里还一个占位盒都
- * 没有，当场 `querySelectorAll` 拿到的是空表——表现是滚到哪儿都不画。
- */
-async function observePages(): Promise<void> {
-  await nextTick()
-  if (!isAlive || host.value === null) return
+/** 页占位渲染后定位起始页并开始按可见性渲染。 */
+function observePages(): void {
+  if (host.value === null) return
   const root = host.value
+  if (props.initialPage !== undefined) {
+    const target = root.querySelector<HTMLElement>(
+      `[data-page="${props.initialPage}"]`,
+    )
+    if (target !== null) root.scrollTop = target.offsetTop
+  }
   const away = new IntersectionObserver(onAway, {
     root,
     rootMargin: RETAIN_MARGIN,
@@ -178,8 +184,12 @@ async function draw(box: Element): Promise<void> {
   if (drawn.has(at)) return
   const mark = {}
   drawn.set(at, mark)
-  const page = await made.getPage(at)
-  if (!isAlive || drawn.get(at) !== mark) return
+  const page = await made.getPage(at).catch(() => null)
+  if (drawn.get(at) !== mark) return
+  if (page === null) {
+    drawn.delete(at)
+    return
+  }
   const scale = scaleFor(page.getViewport({ scale: 1 }).width)
   const viewport = page.getViewport({ scale })
   canvas.width = Math.floor(viewport.width)
@@ -205,11 +215,7 @@ function scaleFor(baseWidth: number): number {
 }
 
 watch(() => props.blob, load, { immediate: true })
-
-onUnmounted(() => {
-  isAlive = false
-  release()
-})
+onUnmounted(release)
 </script>
 
 <template>
@@ -230,6 +236,7 @@ onUnmounted(() => {
 
 <style scoped lang="scss">
 .doc-pdf {
+  position: relative;
   display: flex;
   min-height: 0;
   flex: 1;

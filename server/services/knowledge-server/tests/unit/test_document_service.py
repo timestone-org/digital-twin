@@ -412,9 +412,10 @@ async def test_preview_prefers_the_pdf_derivative(
     pdf = b"%PDF-1.7\nshape"
     store.objects[preview_key(BASE, DOC)] = pdf
 
-    made = await document_service.read_preview(
-        None, store, DOC  # pyright: ignore[reportArgumentType]
-    )
+    async with AsyncSession() as session:
+        made = await document_service.read_preview(
+            session, cast(ObjectStore, store), DOC
+        )
 
     assert made.content == pdf
     assert made.media_type == "application/pdf"
@@ -429,16 +430,17 @@ async def test_preview_falls_back_to_the_original_without_a_derivative(
     store = _Store()
     store.objects[_Document().object_key] = b"docx"
 
-    made = await document_service.read_preview(
-        None, store, DOC  # pyright: ignore[reportArgumentType]
-    )
+    async with AsyncSession() as session:
+        made = await document_service.read_preview(
+            session, cast(ObjectStore, store), DOC
+        )
 
     assert made.content == b"docx"
     assert made.media_type.endswith("wordprocessingml.document")
     assert made.is_fallback is True
 
 
-async def test_the_derivative_preview_endpoint_only_accepts_docx(
+async def test_preview_rejects_an_unsupported_format(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     async def read(_session: object, _document_id: uuid.UUID) -> _Document:
@@ -447,7 +449,8 @@ async def test_the_derivative_preview_endpoint_only_accepts_docx(
         )
 
     monkeypatch.setattr(document_service, "read_document", read)
-    with pytest.raises(UnsupportedRawItem, match="DOCX"):
-        await document_service.read_preview(
-            None, _Store(), DOC  # pyright: ignore[reportArgumentType]
-        )
+    async with AsyncSession() as session:
+        with pytest.raises(UnsupportedRawItem, match="DOCX"):
+            await document_service.read_preview(
+                session, cast(ObjectStore, _Store()), DOC
+            )

@@ -392,7 +392,7 @@ export async function readDocumentRaw(
 }
 
 /**
- * 取 DOCX 的页面预览；有派生 PDF 时服务端会优先返回它。
+ * 取 PDF 或 DOCX 的页面预览。DOCX 优先返回派生 PDF。
  * @param documentId 哪份文档
  * @param signal 中止信号，调用方卸载时必须 abort
  */

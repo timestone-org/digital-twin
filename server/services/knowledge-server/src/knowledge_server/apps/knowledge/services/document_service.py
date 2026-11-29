@@ -510,22 +510,22 @@ class RawBytes:
 async def read_raw(
     session: AsyncSession, store: ObjectStore, document_id: uuid.UUID
 ) -> RawBytes:
-    """取一份文档的原件字节，供页面里预览与下载。
+    """经鉴权返回原件字节，供预览与下载。
 
-    ⚠ **流字节而不是发预签名 URL**，与图那条同源：预签名 URL 一旦生成就是一条
-    「谁拿到谁能看」的链接，而知识库里可能有涉密图纸。流字节则每一次都经
-    `auth_request` 判过权限。
-
-    ⚠ media type 按**对象键**的后缀查，不按标题：标题是用户传上来的原始文件名，
-    它可以带路径分隔符、控制字符与任意长度；对象键里那个后缀是登记时净化过的
-    （`sources.suffix_of`），而解析器分派认的也正是它。
-
-    ⚠ 整份读进内存。字节数由直传凭证上的 `MAX_RAW_BYTES` 封着，所以有上界；
-    但这是这条端点的**代价所在**，别在它上面再加并发批量预览。
+    对象键后缀决定媒体类型，直传凭证的 `MAX_RAW_BYTES` 限制内存占用。
 
     Args: session, store, document_id。
     """
     row = await read_document(session, document_id)
+    await released(session)
+    return await _read_raw(store, row)
+
+
+async def _read_raw(store: ObjectStore, row: KnowledgeDocument) -> RawBytes:
+    """读取已登记原件的字节及响应元数据。
+
+    Args: store, row。
+    """
     if not row.object_key:
         # ⚠ 与「没这份文档」分开报：外部系统那一路的一行压根没有过原件，
         # 而它明明就在那张表里列着
@@ -549,21 +549,23 @@ async def read_raw(
 async def read_preview(
     session: AsyncSession, store: ObjectStore, document_id: uuid.UUID
 ) -> RawBytes:
-    """优先取 DOCX 的 PDF 派生物，缺席时回原件。
+    """读取 PDF 原件，或优先取 DOCX 的 PDF 派生物。
 
     Args: session, store, document_id。
     """
     row = await read_document(session, document_id)
-    if not row.object_key:
-        return await read_raw(session, store, document_id)
-    if suffix_of(row.object_key) != ".docx":
-        raise UnsupportedRawItem("只有 DOCX 原件有单独的页面预览")
+    await released(session)
+    suffix = suffix_of(row.object_key)
+    if not row.object_key or suffix == ".pdf":
+        return await _read_raw(store, row)
+    if suffix != ".docx":
+        raise UnsupportedRawItem("只有 PDF 和 DOCX 原件支持页面预览")
     try:
         content = await store.get_bytes(preview_key(row.base_id, row.id))
     except ObjectNotFound:
-        return _fallback_preview(await read_raw(session, store, document_id))
+        return _fallback_preview(await _read_raw(store, row))
     if not content.startswith(b"%PDF-"):
-        return _fallback_preview(await read_raw(session, store, document_id))
+        return _fallback_preview(await _read_raw(store, row))
     return RawBytes(
         content=content,
         media_type="application/pdf",

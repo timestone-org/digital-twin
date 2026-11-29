@@ -18,7 +18,7 @@ import DocumentPreviewImage from './DocumentPreviewImage.vue'
 import DocumentPreviewText from './DocumentPreviewText.vue'
 
 const DocumentPreviewPdf = defineAsyncComponent({
-  loader: () => import('./DocumentPreviewPdf.vue'),
+  loader: () => import('@/components/documents/DocumentPreviewPdf.vue'),
   loadingComponent: DtSpinner,
 })
 const DocumentPreviewDocx = defineAsyncComponent({
