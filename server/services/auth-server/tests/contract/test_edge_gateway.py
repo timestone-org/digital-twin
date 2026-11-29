@@ -100,6 +100,41 @@ def _sets_header(body: str, header: str) -> bool:
     return re.search(rf"\bproxy_set_header\s+{header}\s", body) is not None
 
 
+def test_docker_server_loads_the_optional_deployment_policy() -> None:
+    server, _ = load("nginx.conf.template")
+    assert "include /etc/nginx/dt-edge/*.conf;" in server
+
+
+@pytest.mark.parametrize(
+    ("path", "is_blocked"),
+    [
+        ("/api/v1/assistant", True),
+        ("/api/v1/assistant/sessions", True),
+        ("/api/v1/knowledge/health", True),
+        ("/api/v1/platform/llm-providers", True),
+        ("/api/v1/platform/llm-providers/uuid:verify", True),
+        ("/api/v1/platform/llm-provider-kinds", True),
+        ("/api/v1/platform/llm-purposes:assign", True),
+        ("/api/v1/auth/health", False),
+        ("/api/v1/platform/modeling/deployments", False),
+        ("/api/v1/platform/llm-providers-archive", False),
+        ("/api/v1/knowledge-base", False),
+    ],
+)
+def test_without_ai_policy_only_blocks_ai_routes(
+    path: str, is_blocked: bool
+) -> None:
+    policy = (ROOT / "docker/nginx/disable-ai.conf").read_text(encoding="utf-8")
+    patterns = re.findall(
+        r'if\s*\(\$uri\s*~\s*"([^"]+)"\)\s*\{\s*return 404;\s*\}', policy
+    )
+    assert patterns
+    assert (
+        any(re.search(pattern, path) is not None for pattern in patterns)
+        is is_blocked
+    )
+
+
 def test_docker_auth_audit_source_is_set_by_the_edge() -> None:
     server, blocks = load("nginx.conf.template")
     auth = find(blocks, "/api/v1/auth/")

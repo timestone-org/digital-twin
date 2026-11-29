@@ -326,8 +326,14 @@ class NoAiComposeTests(unittest.TestCase):
                 ),
             },
         )
-        build = _read_object(_read_service(config, "edge-gateway").get("build"))
+        gateway = _read_service(config, "edge-gateway")
+        build = _read_object(gateway.get("build"))
         assert _read_object(build.get("args"))["VITE_AI_ENABLED"] == "false"
+        assert any(
+            mount.get("target") == "/etc/nginx/dt-edge/disable-ai.conf"
+            and mount.get("read_only") is True
+            for mount in _read_objects(gateway.get("volumes"))
+        )
         for service in PLATFORM_ROLES:
             with self.subTest(service=service):
                 assert _read_environment(config, service).get(
@@ -535,6 +541,11 @@ class NoAiComposeTests(unittest.TestCase):
             assert not _read_service(config, service).get("ports")
         ports = _read_objects(_read_service(config, "minio").get("ports"))
         assert [port.get("host_ip") for port in ports] == ["127.0.0.1"]
+
+    def test_postgres_waits_for_tcp_during_cold_start(self) -> None:
+        postgres = _read_service(_render_compose(COMPOSE), "postgres")
+        probe = _read_object(postgres.get("healthcheck"))
+        assert "pg_isready -h 127.0.0.1" in str(probe.get("test"))
 
     def test_object_storage_can_build_without_removed_registry_images(
         self,
