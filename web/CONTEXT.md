@@ -221,7 +221,7 @@ api client ── 401 → 先 refresh 再重试一次 → 仍失败才登出
 - **测试全部在成员自己的 `tests/` 下**，目录镜像 `src/`，不与源码同放。
 - **页面目录 `pages/<Route>/` 用 `PascalCase`**，主组件固定 `index.vue`，
   页面私有组件放同目录 `components/`。
-- 两条都由 `scripts/check_structure_web.py` 执行，不靠评审记忆。
+- 两条都由 `scripts/gates/check_structure_web.py` 执行，不靠评审记忆。
 - **`@dt/ui` 的 story 全部在 `packages/ui/stories/`**，一个组件一份
   `<组件名>.stories.ts`，与 `src/`、`tests/` 平级——理由同测试：`src/` 下只留
   会被打包的东西，覆盖率与结构闸的口径也不必再分辨哪些文件是给人看的。
@@ -250,7 +250,7 @@ typecheck 与 lint 对下面这些**双双放行**，只能靠契约测试：
 ```bash
 cd web
 pnpm install
-pnpm dev            # 起开发服务器，/api 代到 127.0.0.1:8004
+pnpm dev            # 开发服务器默认 5173，/api 和 /oss 代理到边缘网关 127.0.0.1:8080
 pnpm format:check
 pnpm lint
 pnpm typecheck
@@ -259,7 +259,7 @@ pnpm test:coverage
 pnpm build
 pnpm storybook       # @dt/ui 的组件展示，:6006；顶栏可切 7 套主题
 pnpm storybook:build # 出静态站到 packages/ui/storybook-static/
-python3 ../scripts/check_structure_web.py
+uv run --python 3.12 --no-project python ../scripts/gates/check_structure_web.py
 ```
 
 > Node 经 nvm 安装；非交互 shell 里先补 PATH 再执行 `pnpm`。
