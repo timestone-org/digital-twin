@@ -50,7 +50,7 @@ DOCX_MEDIA_TYPE = (
 # FastAPI 把 OpenAPI 元数据声明成动态 JSON；Any 在这一处边界内不向业务层流动
 PREVIEW_RESPONSES: dict[int | str, dict[str, Any]] = {
     200: {
-        "description": "PDF 派生预览，未生成时为原 DOCX",
+        "description": "PDF 原件或 DOCX 的 PDF 派生预览，派生物缺席时为原 DOCX",
         "content": {
             "application/pdf": {
                 "schema": {"type": "string", "format": "binary"}
@@ -240,7 +240,7 @@ def _figure_response(made: document_service.FigureBytes) -> Response:
 
 @router.get(
     "/{document_id}/preview",
-    summary="取 DOCX 原件的页面预览",
+    summary="取 PDF 或 DOCX 原件的页面预览",
     response_class=Response,
     responses=PREVIEW_RESPONSES,
 )
@@ -250,7 +250,7 @@ async def read_preview(
     _viewer: UseDep,
     document_id: uuid.UUID,
 ) -> Response:
-    """优先吐 DOCX 的 PDF 派生物，缺席时回原件兼容预览。
+    """返回 PDF 原件；DOCX 优先使用 PDF 派生物。
 
     Args: session, container, _viewer, document_id。
     """

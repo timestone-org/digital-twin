@@ -3362,7 +3362,7 @@
     },
     "/api/v1/knowledge/documents/{document_id}/preview": {
       "get": {
-        "description": "优先吐 DOCX 的 PDF 派生物，缺席时回原件兼容预览。\n\nArgs: session, container, _viewer, document_id。",
+        "description": "返回 PDF 原件；DOCX 优先使用 PDF 派生物。\n\nArgs: session, container, _viewer, document_id。",
         "operationId": "read_preview_api_v1_knowledge_documents__document_id__preview_get",
         "parameters": [
           {
@@ -3392,7 +3392,7 @@
                 }
               }
             },
-            "description": "PDF 派生预览，未生成时为原 DOCX"
+            "description": "PDF 原件或 DOCX 的 PDF 派生预览，派生物缺席时为原 DOCX"
           },
           "422": {
             "content": {
@@ -3405,7 +3405,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "取 DOCX 原件的页面预览",
+        "summary": "取 PDF 或 DOCX 原件的页面预览",
         "tags": [
           "document"
         ]

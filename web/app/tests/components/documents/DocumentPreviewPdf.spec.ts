@@ -13,7 +13,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import type { VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import DocumentPreviewPdf from '@/pages/Knowledge/components/DocumentPreviewPdf.vue'
+import DocumentPreviewPdf from '@/components/documents/DocumentPreviewPdf.vue'
 
 const pdfjs = vi.hoisted(() => ({
   GlobalWorkerOptions: { workerSrc: '' },
@@ -87,7 +87,7 @@ function latest(): FakeObserver {
 beforeEach(() => {
   observers.length = 0
   renderCalls.length = 0
-  destroy.mockReset()
+  destroy.mockReset().mockResolvedValue(undefined)
   installObserver()
   pdfjs.getDocument.mockReset()
   pdfjs.getDocument.mockReturnValue({
@@ -100,6 +100,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  vi.restoreAllMocks()
   Object.defineProperty(globalThis, 'IntersectionObserver', {
     value: originalObserver,
     configurable: true,
@@ -132,6 +133,41 @@ describe('PDF 原件的画法', () => {
     expect(pdfjs.GlobalWorkerOptions.workerSrc).toBe('blob:fake/worker')
   })
 
+  it('原件打开时滚到引用页的顶部', async () => {
+    vi.spyOn(HTMLElement.prototype, 'offsetTop', 'get').mockImplementation(
+      function (this: HTMLElement) {
+        return this.dataset.page === '2' ? 860 : 0
+      },
+    )
+    const wrapper = mount(DocumentPreviewPdf, {
+      props: { blob: new Blob(['%PDF-1.4']), initialPage: 2 },
+    })
+
+    await flushPromises()
+
+    expect(wrapper.get<HTMLElement>('.doc-pdf').element.scrollTop).toBe(860)
+    wrapper.unmount()
+  })
+
+  it('旧 Blob 迟到时只打开当前文档', async () => {
+    const slow = new Blob(['old'])
+    let finish: (data: ArrayBuffer) => void = () => undefined
+    vi.spyOn(slow, 'arrayBuffer').mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve
+      }),
+    )
+    const wrapper = mount(DocumentPreviewPdf, { props: { blob: slow } })
+    await wrapper.setProps({ blob: new Blob(['new']) })
+    await flushPromises()
+
+    finish(new ArrayBuffer(3))
+    await flushPromises()
+
+    expect(pdfjs.getDocument).toHaveBeenCalledTimes(1)
+    wrapper.unmount()
+  })
+
   it('⚠ 一上来一页都不画，滚到跟前那一页才画', async () => {
     const wrapper = await render()
     expect(renderCalls).toHaveLength(0)
@@ -155,6 +191,26 @@ describe('PDF 原件的画法', () => {
     await flushPromises()
 
     expect(renderCalls).toHaveLength(1)
+  })
+
+  it('读取失败的页滚回后仍可渲染', async () => {
+    const getPage = vi.fn(() => Promise.resolve(fakePage()))
+    pdfjs.getDocument.mockReturnValue({
+      promise: Promise.resolve({ numPages: 3, getPage }),
+      destroy,
+    })
+    const wrapper = await render()
+    const box = wrapper.get('[data-page="2"]').element
+    getPage.mockRejectedValueOnce(new Error('page could not be read'))
+
+    latest().fire([box])
+    await flushPromises()
+    expect(renderCalls).toHaveLength(0)
+
+    latest().fire([box])
+    await flushPromises()
+    expect(renderCalls).toHaveLength(1)
+    wrapper.unmount()
   })
 
   it('⚠ 滚出保留区的页放掉位图，滚回来再画一遍', async () => {

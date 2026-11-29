@@ -11,11 +11,12 @@
  * 字节、转 object URL，并在卸载与收起时 revoke。
  */
 import { computed, onUnmounted, ref, watch } from 'vue'
-import { DtIcon } from '@dt/ui'
+import { DtButton, DtIcon } from '@dt/ui'
 import type { KnowledgeCitation } from '@dt/contracts'
 
 import { readFigureBytes } from '@/api/knowledge'
 import { useRacedFetch } from '@/composables/useRacedFetch'
+import AiCitationPdf from './AiCitationPdf.vue'
 
 const props = defineProps<{ item: KnowledgeCitation }>()
 
@@ -41,6 +42,16 @@ const preview = computed(() => {
 
 /** ⚠ 默认收起：依据是给要核对的人看的，摊开会把答案挤到屏幕外。 */
 const isOpen = ref(false)
+const isPreviewOpen = ref(false)
+const pdfPage = computed(() => {
+  const { document_title, page } = props.item
+  return document_title.toLowerCase().endsWith('.pdf') &&
+    page !== null &&
+    Number.isInteger(page) &&
+    page > 0
+    ? page
+    : null
+})
 /** 图 id → 这一张的 object URL。取不回来的那一张不在表里，于是不渲染。 */
 const shown = ref<Record<string, string>>({})
 /** ⚠ 快速开合会让先发的那一次后返回：走统一的竞态防护，不手搓序号。 */
@@ -115,6 +126,15 @@ onUnmounted(() => {
     </button>
     <div v-if="isOpen" class="cites__body">
       <p v-if="item.text?.trim()" class="cites__text">{{ item.text }}</p>
+      <DtButton
+        v-if="pdfPage !== null"
+        class="cites__open-pdf"
+        size="sm"
+        variant="outline"
+        @click="isPreviewOpen = true"
+      >
+        打开原件第 {{ pdfPage }} 页
+      </DtButton>
       <figure v-for="fig in item.figures" :key="fig.id" class="cites__figure">
         <img
           v-if="shown[fig.id]"
@@ -124,6 +144,13 @@ onUnmounted(() => {
         <figcaption v-if="fig.caption">{{ fig.caption }}</figcaption>
       </figure>
     </div>
+    <AiCitationPdf
+      v-if="isPreviewOpen && pdfPage !== null"
+      :document-id="item.document_id"
+      :title="item.document_title"
+      :page="pdfPage"
+      @close="isPreviewOpen = false"
+    />
   </li>
 </template>
 

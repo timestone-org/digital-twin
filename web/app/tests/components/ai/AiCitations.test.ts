@@ -12,7 +12,10 @@ import type { KnowledgeCitation } from '@dt/contracts'
 import AiCitations from '@/components/ai/AiCitations.vue'
 import AiTimeline from '@/components/ai/AiTimeline.vue'
 
-const api = vi.hoisted(() => ({ readFigureBytes: vi.fn() }))
+const api = vi.hoisted(() => ({
+  readDocumentRaw: vi.fn(),
+  readFigureBytes: vi.fn(),
+}))
 
 vi.mock('@/api/knowledge', () => api)
 
@@ -23,6 +26,7 @@ const revoked: string[] = []
 beforeEach(() => {
   made = 0
   revoked.length = 0
+  api.readDocumentRaw.mockReset()
   api.readFigureBytes.mockReset()
   vi.stubGlobal('URL', {
     ...URL,
@@ -89,6 +93,74 @@ describe('引用卡片', () => {
       .then(() => {
         expect(made.text()).toContain('出口温度不得高于')
       })
+  })
+
+  it('打开 PDF 引用时只读取该原件，并将引用页码交给预览', async () => {
+    const pdf = new Blob(['%PDF-1.7'], { type: 'application/pdf' })
+    api.readDocumentRaw.mockResolvedValue(pdf)
+    const made = mount(AiCitations, {
+      props: {
+        items: [{ ...cite('①', 'd1', 2), document_title: '规程.pdf' }],
+      },
+      global: {
+        stubs: {
+          teleport: true,
+          DocumentPreviewPdf: {
+            props: ['blob', 'initialPage'],
+            template: '<div :data-start-page="initialPage" />',
+          },
+        },
+      },
+    })
+
+    expect(api.readDocumentRaw).not.toHaveBeenCalled()
+    await made.get('.cites__row').trigger('click')
+    await made.get('.cites__open-pdf').trigger('click')
+    await flushPromises()
+
+    expect(api.readDocumentRaw).toHaveBeenCalledWith(
+      'd1',
+      expect.any(AbortSignal),
+    )
+    expect(made.get('[data-start-page]').attributes('data-start-page')).toBe(
+      '2',
+    )
+    made.unmount()
+  })
+
+  it('关闭 PDF 引用时中止仍在读取的原件', async () => {
+    api.readDocumentRaw.mockReturnValue(new Promise(() => undefined))
+    const made = mount(AiCitations, {
+      props: { items: [{ ...cite('①', 'd1', 2), document_title: '规程.pdf' }] },
+      global: { stubs: { teleport: true } },
+    })
+
+    await made.get('.cites__row').trigger('click')
+    await made.get('.cites__open-pdf').trigger('click')
+    const signal = api.readDocumentRaw.mock.calls[0]?.[1]
+    await made.get('button[aria-label="关闭"]').trigger('click')
+
+    expect(signal).toMatchObject({ aborted: true })
+    expect(made.find('[role="dialog"]').exists()).toBe(false)
+    made.unmount()
+  })
+
+  it.each([
+    [new Error('原件已被删除'), '原件已被删除'],
+    [null, 'PDF 原件取不回来'],
+  ])('读取失败时在弹窗中显示错误', async (error, message) => {
+    api.readDocumentRaw.mockRejectedValue(error)
+    const made = mount(AiCitations, {
+      props: { items: [{ ...cite('①', 'd1', 2), document_title: '规程.pdf' }] },
+      global: { stubs: { teleport: true } },
+    })
+
+    await made.get('.cites__row').trigger('click')
+    await made.get('.cites__open-pdf').trigger('click')
+    await flushPromises()
+
+    expect(made.get('[role="dialog"]').text()).toContain(message)
+    made.unmount()
   })
 
   it('图取字节再转 object URL，不把端点地址写进 src', async () => {
