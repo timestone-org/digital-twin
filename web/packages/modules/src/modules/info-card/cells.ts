@@ -50,7 +50,7 @@ import {
   normalizeValueRules,
   type ValueHit,
   type ValueRule,
-} from './rules'
+} from '../../shared/valueRules'
 
 /**
  * 格读数的数组绑定槽键。

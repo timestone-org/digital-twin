@@ -10,7 +10,7 @@ import {
   evaluateValueRules,
   normalizeValueRules,
   valueRulesField,
-} from '../../../src/modules/info-card/rules'
+} from '../../../src/shared/valueRules'
 
 /** 规整一行再求值，省掉每条用例都摊一遍数组。 */
 function hitOf(
