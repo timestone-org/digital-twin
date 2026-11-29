@@ -1,11 +1,13 @@
 """节点面的语义：值不落库、标识不可改、写值的幂等与权限。"""
 
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 import httpx
 import pytest
+from sqlalchemy import text
 
+from lib.db import Database
 from opcua_server.apps.instance.deps import (
     PERM_MANAGE,
     PERM_OPERATE,
@@ -61,6 +63,24 @@ async def _node(
     )
     assert response.status_code == CREATED, response.text
     return dict(response.json()["data"]["node"])
+
+
+@pytest.mark.usefixtures("clean_tables")
+async def test_cleanup_allows_recreating_an_instance_while_a_reader_is_open(
+    client: httpx.AsyncClient,
+    sign_headers: Headers,
+    database: Database,
+    clear_instances: Callable[[], Awaitable[None]],
+) -> None:
+    """并发读事务保持打开时，清理后仍可以创建同名实例。"""
+    instance_id = await _instance(client, sign_headers)
+    await _node(client, sign_headers, instance_id)
+
+    async with database.session() as reader:
+        # SELECT 取得的表锁一直持有到事务结束。
+        await reader.execute(text("SELECT id FROM opcua_nodes"))
+        await clear_instances()
+        assert await _instance(client, sign_headers) != instance_id
 
 
 @pytest.mark.usefixtures("clean_tables")

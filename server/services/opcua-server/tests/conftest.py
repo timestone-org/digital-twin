@@ -5,13 +5,13 @@ L2/L3 打真实 Postgres（SQLite 上全绿的迁移与查询可以在生产直�
 ⚠ 隔离方式与 auth-server 不同。那边把请求级的 `get_session` 依赖换成一个包在
 外层事务里的会话，用完整体回滚；本服务**没有**请求级 session 依赖——起停实例
 是外部 IO，事务边界因此归 service 层自己持有（见 `apps/instance/deps.py`）。
-覆盖不到那些自持的会话，所以这里改用「每条用例后 TRUNCATE」来保证互不残留。
+覆盖不到那些自持的会话，所以每条用例结束后删除实例及其从属配置。
 """
 
 import os
 import secrets
 import socket
-from collections.abc import AsyncIterator, Callable, Iterator
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from uuid import UUID, uuid4
 
 import httpx
@@ -34,14 +34,6 @@ from opcua_server.app import build_app
 from opcua_server.container import IDEMPOTENCY_NAMESPACE, Container
 from opcua_server.settings import Settings
 
-# 五张表都挂在实例上，CASCADE 一条就够；显式列出是为了让加表的人看得见这里
-TABLES = (
-    "opcua_instances",
-    "opcua_nodes",
-    "opcua_types",
-    "opcua_instance_credentials",
-    "opcua_instance_trusted_certs",
-)
 # 身份头的有效期。测试里只要不是 0 就行，取值本身不参与断言
 HEADER_TTL_S = 300
 
@@ -227,23 +219,24 @@ async def database(
 
 
 @pytest.fixture
-async def clean_tables(settings: Settings) -> AsyncIterator[None]:
-    """每条用例后清表。
+def clear_instances(database: Database) -> Callable[[], Awaitable[None]]:
+    """提供清理已提交实例配置的操作。Args: database。"""
 
-    ⚠ 不能只回滚：service 层自己持有事务并已提交，外层没有可回滚的东西。
+    async def clear() -> None:
+        async with database.session() as session:
+            # 外键级联删除从属配置，同时允许并发读事务持有表锁。
+            await session.execute(text("DELETE FROM opcua_instances"))
 
-    Args: settings。
-    """
+    return clear
+
+
+@pytest.fixture
+async def clean_tables(
+    clear_instances: Callable[[], Awaitable[None]],
+) -> AsyncIterator[None]:
+    """用例结束后清理服务已提交的实例配置。Args: clear_instances。"""
     yield
-    database = Database(
-        dsn=settings.dsn(),
-        profile=PoolProfile(),
-        search_path=settings.postgres_schema,
-    )
-    async with database.session() as session:
-        joined = ", ".join(f"{settings.postgres_schema}.{t}" for t in TABLES)
-        await session.execute(text(f"TRUNCATE {joined} CASCADE"))
-    await database.dispose()
+    await clear_instances()
 
 
 @pytest.fixture
