@@ -62,6 +62,7 @@ export { ICONS, isIconName } from './components/DtIcon/registry'
 export type { IconName } from './components/DtIcon/registry'
 export type { DtChartHandle } from './shared/chart/echarts'
 export type { DtChartPoint, DtChartSeries } from './shared/chart/series'
+export { keyedList } from './shared/listKeys'
 export {
   formatLocalMinute,
   fromLocalMinuteInput,

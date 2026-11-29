@@ -4,6 +4,7 @@
  * 圆心居中，满弧 + 指针那一档摆在轴心下方（MODULE_INFO_CARD_DESIGN §4.2）。
  */
 import { computed, useId, type CSSProperties } from 'vue'
+import { keyedList } from '@dt/ui'
 
 import { GAUGE_NEEDLE_HUB_RADIUS, arcFrame, needlePath } from './geometry'
 
@@ -38,7 +39,12 @@ const arcStroke = computed(() =>
  * 浏览器静默夹平成一段纯色。
  */
 const stops = computed(() =>
-  props.look.fillStyle === 'stops' ? props.look.colorStops : [],
+  props.look.fillStyle === 'stops'
+    ? keyedList(
+        props.look.colorStops,
+        (stop) => `${String(stop.at)}:${stop.color}`,
+      )
+    : [],
 )
 
 function compact(value: number): string {
@@ -111,8 +117,8 @@ const readStyle = computed<CSSProperties>(() => {
         >
           <template v-if="stops.length > 0">
             <stop
-              v-for="(stop, at) in stops"
-              :key="`stop-${String(at)}`"
+              v-for="{ item: stop, key } in stops"
+              :key="key"
               :offset="`${String(stop.at)}%`"
               :stop-color="stop.color"
             />

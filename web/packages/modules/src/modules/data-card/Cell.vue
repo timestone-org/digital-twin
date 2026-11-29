@@ -6,7 +6,7 @@
  * ⚠ 格自己不判「有没有值」：那是各部件的事（读数画占位符、进度条整件不画），
  * 在这里统一判的话，一个只摆了名称与分隔线的格会因为没接槽而整格消失。
  */
-import { DtTooltip } from '@dt/ui'
+import { DtTooltip, keyedList } from '@dt/ui'
 import { computed, type CSSProperties } from 'vue'
 
 import CardPartRenderer from '../../cardParts/CardPartRenderer.vue'
@@ -95,9 +95,15 @@ const colorVars = computed<CSSProperties>(() =>
 )
 
 /** 部件摊成行；规则在 `cardParts/lines.ts`，这里只管画。 */
-const lines = computed(() =>
-  toCardLines(props.parts, (row) => readPlace(row[CARD_PART_PLACE_KEY])),
-)
+const lines = computed(() => {
+  const parts = keyedList(props.parts, (item) => JSON.stringify(item))
+  return toCardLines(parts, ({ item }) =>
+    readPlace(item[CARD_PART_PLACE_KEY]),
+  ).map((line) => ({
+    ...line,
+    key: (line.block ?? line.left[0] ?? line.right[0])?.part.key,
+  }))
+})
 
 /**
  * ⚠ 只有格级联动值存在时才阻止冒泡；否则点击继续交给整块联动。
@@ -137,12 +143,12 @@ function onPick(event: MouseEvent): void {
         >{{ issue.mark }}</span
       >
     </DtTooltip>
-    <template v-for="(line, at) in lines" :key="`line-${String(at)}`">
+    <template v-for="line in lines" :key="line.key">
       <CardPartRenderer
         v-if="line.block !== null"
-        :key="`part-${String(line.block.index)}`"
-        :kind="line.block.part.kind"
-        :row="line.block.part"
+        :key="line.block.part.key"
+        :kind="line.block.part.item.kind"
+        :row="line.block.part.item"
         :cell="cell"
         :meta="meta"
       />
@@ -150,9 +156,9 @@ function onPick(event: MouseEvent): void {
         <span class="dc-line__side">
           <CardPartRenderer
             v-for="one in line.left"
-            :key="`part-${String(one.index)}`"
-            :kind="one.part.kind"
-            :row="one.part"
+            :key="one.part.key"
+            :kind="one.part.item.kind"
+            :row="one.part.item"
             :cell="cell"
             :meta="meta"
           />
@@ -160,9 +166,9 @@ function onPick(event: MouseEvent): void {
         <span class="dc-line__side dc-line__side--end">
           <CardPartRenderer
             v-for="one in line.right"
-            :key="`part-${String(one.index)}`"
-            :kind="one.part.kind"
-            :row="one.part"
+            :key="one.part.key"
+            :kind="one.part.item.kind"
+            :row="one.part.item"
             :cell="cell"
             :meta="meta"
           />

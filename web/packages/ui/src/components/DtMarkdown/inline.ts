@@ -9,6 +9,7 @@
  * ⚠ 链接的协议**白名单放行**：`javascript:` 一类写进 `href` 会在点击时执行，
  * 而它看起来与普通链接一模一样。不在白名单里的一律降级成纯文字。
  */
+import { atSource } from './renderKeys'
 
 /** 行内的一段。 */
 export type MdSpan =
@@ -61,15 +62,18 @@ export function parseInline(text: string): MdSpan[] {
   let rest = text
   // ⚠ 循环而不是递归：一段长回答里有上百个标记，递归会按标记数堆栈
   while (rest !== '') {
+    const offset = text.length - rest.length
     const hit = earliest(rest)
     if (hit === null) {
-      spans.push({ kind: 'text', text: rest })
+      spans.push(atSource({ kind: 'text', text: rest }, offset))
       break
     }
     if (hit.index > 0) {
-      spans.push({ kind: 'text', text: rest.slice(0, hit.index) })
+      spans.push(
+        atSource({ kind: 'text', text: rest.slice(0, hit.index) }, offset),
+      )
     }
-    spans.push(hit.span)
+    spans.push(atSource(hit.span, offset + hit.index))
     rest = rest.slice(hit.index + hit.length)
   }
   return spans

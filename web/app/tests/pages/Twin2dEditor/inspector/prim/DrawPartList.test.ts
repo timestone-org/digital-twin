@@ -77,6 +77,16 @@ describe('增删', () => {
 })
 
 describe('调序', () => {
+  it('两笔内容相同时，调序仍把控件随原笔移动', async () => {
+    const wrapper = mountList([part(), part()])
+    const original = wrapper.get('[data-test="draw-part-1"]').element
+
+    await wrapper.get('[data-test="draw-up-1"]').trigger('click')
+    await wrapper.setProps({ modelValue: lastWrite(wrapper) })
+
+    expect(wrapper.get('[data-test="draw-part-0"]').element).toBe(original)
+  })
+
   it('上移与相邻那一笔对调', async () => {
     const wrapper = mountList([
       part(),
@@ -120,6 +130,17 @@ describe('改一笔', () => {
       .setValue('30')
 
     expect(lastWrite(wrapper)[0]?.shape).toMatchObject({ x2: 30 })
+  })
+
+  it('逐键修改几何时保留原输入框', async () => {
+    const wrapper = mountList()
+    const geometry = wrapper.get('[data-test="geometry-x2"]')
+    const original = geometry.element
+
+    await geometry.setValue('30')
+    await wrapper.setProps({ modelValue: lastWrite(wrapper) })
+
+    expect(wrapper.get('[data-test="geometry-x2"]').element).toBe(original)
   })
 
   it('填充写回那一笔', async () => {

@@ -24,6 +24,8 @@ import {
 } from '@dt/ui'
 import { computed } from 'vue'
 
+import { useKeyedObjectRows } from '@/composables/useKeyedObjectRows'
+
 type RatioExpr = Extract<Twin2dExpr, { kind: 'ratio' }>
 type ScaleExpr = Extract<Twin2dExpr, { kind: 'scale' }>
 
@@ -130,6 +132,11 @@ const args = computed<readonly Twin2dExpr[]>(() => {
   }
   return NO_ARGS
 })
+const {
+  rows: argRows,
+  keepKey,
+  removeKey,
+} = useKeyedObjectRows(() => args.value)
 
 const joinSep = computed<string | null>(() => {
   const expr = props.modelValue
@@ -214,7 +221,11 @@ function writeArgs(of: readonly Twin2dExpr[]): void {
 }
 
 function patchArg(order: number, next: Twin2dExpr): void {
-  writeArgs(args.value.map((item, seat) => (seat === order ? next : item)))
+  writeArgs(
+    args.value.map((item, seat) =>
+      seat === order ? keepKey(order, next) : item,
+    ),
+  )
 }
 
 function addArg(): void {
@@ -222,6 +233,7 @@ function addArg(): void {
 }
 
 function removeArg(order: number): void {
+  removeKey(order)
   writeArgs(args.value.filter((_, seat) => seat !== order))
 }
 
@@ -366,8 +378,8 @@ function writeSep(sep: string): void {
       </div>
 
       <div
-        v-for="(item, order) in args"
-        :key="`arg-${order}`"
+        v-for="({ item, key }, order) in argRows"
+        :key="key"
         class="flex items-start gap-1"
         :data-test="`expr-arg-${order}`"
       >
