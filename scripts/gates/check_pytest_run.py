@@ -25,8 +25,17 @@ REQUIRED_ARGS = 3
 
 
 def _suites(path: Path) -> list[ElementTree.Element]:
-    root = ElementTree.parse(path).getroot()
-    return list(root.iter("testsuite"))
+    return list(read_junit(path).iter("testsuite"))
+
+
+def read_junit(path: Path) -> ElementTree.Element:
+    """读取本轮生成的 UTF-8 JUnit 报告。Args: path。"""
+    content = path.read_text(encoding="utf-8")
+    if "<!DOCTYPE" in content.upper():
+        raise ValueError(f"JUnit 报告包含文档类型声明：{path}")
+    parser = ElementTree.XMLParser()
+    parser.feed(content)
+    return parser.close()
 
 
 def _count(path: Path, attribute: str) -> int:

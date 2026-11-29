@@ -1,5 +1,5 @@
 # 主流水线。**只跑 main 的 push**：改动进了主干之后在真运行器上验一次，
-# 分五段，前一段绿了才跑后一段。
+# 快闸通过后并行执行，覆盖率作业只等待各自的测试分片。
 #
 # ⚠ 不收 pull_request：分支提交前跑 `scripts/ci-local.sh --fast` 与定向测试，
 # 完整验证在 main 的 push 上执行；`--all` 只在高风险或 CI 改动时选跑。两个
@@ -26,16 +26,28 @@ on:
   # 手动补跑：改了流水线本身、或要在真运行器上验一次分支时用。
   # 平时不用——日常提交前跑 scripts/ci-local.sh --fast；这里用于分支的真运行器补验
   workflow_dispatch:
+    inputs:
+      profile:
+        description: 并发作业上限
+        type: choice
+        default: '18'
+        options: ['18', '20']
+      baseline:
+        description: 对照运行的增量覆盖基线 SHA
+        type: string
 
 # ⚠ main 上**不取消**在跑的那一轮：它是唯一一次真运行器上的验证，接连合两个
-# PR 时取消掉前一轮，就等于前一个改动谁都没验过。同组的下一轮排队等着跑，
-# 主干于是逐个提交都验过。手动补跑的分支照旧取消，避免排队堆积。
+# PR 时取消掉正在运行的一轮会丢失结果。同组等待由 GitHub 调度，手动补跑的分支照旧取消。
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 permissions:
   contents: read
+
+env:
+  CI_PROFILE: ${{ inputs.profile || '18' }}
+  BASELINE: ${{ github.event.before || inputs.baseline }}
 
 jobs:
   # ============ 第 1 段：秒级闸门 ============
@@ -68,6 +80,9 @@ jobs:
   structure:
     name: 1·结构与规范闸
     runs-on: ubuntu-24.04
+    outputs:
+      backend: ${{ steps.plan.outputs.backend }}
+      timings: ${{ steps.plan.outputs.timings }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: ./.github/actions/setup-gates
@@ -107,6 +122,19 @@ jobs:
         run: uv run --python 3.12 --no-project python scripts/gates/check_wire_shapes.py
       - name: 测试质量（无断言用例、分层、skip）
         run: uv run --python 3.12 --no-project python scripts/gates/check_tests.py
+
+      - name: 读取上次通过的分片耗时
+        if: ${{ !env.ACT }}
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: .ci-test-timings.json
+          key: ci-test-timings-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ci-test-timings-v1-
+      - name: 生成后端测试矩阵
+        id: plan
+        run: |
+          uv run --python 3.12 --no-project python scripts/ci/sharding.py \
+            "$CI_PROFILE" .ci-test-timings.json "$GITHUB_OUTPUT"
 
   # ============ 第 2 段：静态检查 ============
   server-static:
@@ -149,32 +177,70 @@ jobs:
         run: uv run --project server python scripts/gates/check_service_deps.py
 
   web-static:
-    name: 2·前端格式/lint/类型
+    name: 2·前端格式/类型/构建
     needs: [secrets, hygiene, structure]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: ./.github/actions/setup-web
 
+      - uses: ./.github/actions/setup-server
+
+      - name: 层级图生成类型与 OpenAPI 一致
+        run: uv run --project server python server/services/hierarchy-server/scripts/export_types.py --check
+
+      - name: 报告生成类型与 OpenAPI 一致
+        run: uv run --project server python server/services/platform-server/scripts/export_report_types.py --check
+
+      - name: 空调季节生成类型与 OpenAPI 一致
+        working-directory: server/services/platform-server
+        run: uv run python -m scripts.export_hvac_compliance_types --check
+
       - name: 格式（prettier）
         working-directory: web
         run: pnpm format:check
-      - name: Lint（eslint --max-warnings=0）
-        working-directory: web
-        # eslint 全量遍历吃内存与仓库规模成正比，超过 node 缺省堆顶会以 OOM 假死；
-        # 抬堆不是放宽检查，规则一条没动
-        env:
-          NODE_OPTIONS: --max-old-space-size=4096
-        run: pnpm lint
       - name: 类型（vue-tsc）
         working-directory: web
         run: pnpm typecheck
 
+      # ⚠ build 不能省：它是 SFC 里 <style lang="scss"> 的唯一编译者。一段
+      # 花括号不配对的 SCSS 能一路通过 format / lint / typecheck / 全部用例
+      - name: 构建
+        working-directory: web
+        run: pnpm build
+
+      - uses: ./.github/actions/setup-gates
+      - name: 首屏包体预算
+        run: |
+          uv run --python 3.12 --no-project python \
+            scripts/gates/check_bundle_budget.py
+
+  web-lint:
+    name: 2·前端 lint ${{ matrix.shard }}/2
+    needs: [secrets, hygiene, structure]
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: ./.github/actions/setup-web
+      - uses: ./.github/actions/setup-gates
+      - name: ESLint
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
+          CI_LINT_SHARD: ${{ matrix.shard }}
+        run: bash scripts/ci/web_lint.sh "$CI_LINT_SHARD"
+
   # ============ 第 3 段：测试 ============
   server-test:
-    name: 3·后端测试与覆盖率
-    needs: [server-static]
+    name: 3·后端测试 ${{ matrix.suite }} ${{ matrix.index }}/${{ matrix.count }}
+    needs: [secrets, hygiene, structure]
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.structure.outputs.backend) }}
 
     # ⚠ L2/L3 必须打真实 Postgres：在 SQLite 上全绿的迁移与查询可以在生产上
     # 直接失败，而这类「测试通过但线上炸」是公网发布最不可接受的失败模式
@@ -384,216 +450,47 @@ jobs:
         working-directory: server/services/knowledge-server
         run: uv run alembic upgrade head
 
-      # ⚠ --cov 必须用点号模块名：写成路径形式时 coverage 静默跳过、数字虚高
-      - name: lib 单元 + 契约
-        working-directory: server/lib
-        run: |
-          set -o pipefail
-          uv run pytest -q --cov=lib --cov-branch \
-            --cov-report=xml:../../lib-coverage.xml \
-            --junitxml=../../lib-junit.xml 2>&1 | tee ../../lib-pytest.log
-
-      - name: domain/timeseries 单元 + 契约
-        working-directory: server/domain/timeseries
-        run: |
-          set -o pipefail
-          uv run pytest -q --cov=timeseries --cov-branch \
-            --cov-report=xml:../../../timeseries-coverage.xml \
-            --junitxml=../../../timeseries-junit.xml 2>&1 \
-            | tee ../../../timeseries-pytest.log
-
-      - name: domain/collectwire 单元 + 契约
-        working-directory: server/domain/collectwire
-        run: |
-          set -o pipefail
-          uv run pytest -q --cov=collectwire --cov-branch \
-            --cov-report=xml:../../../collectwire-coverage.xml \
-            --junitxml=../../../collectwire-junit.xml 2>&1 \
-            | tee ../../../collectwire-pytest.log
-
-      - name: domain/llmcore 单元 + 契约
-        working-directory: server/domain/llmcore
-        run: |
-          set -o pipefail
-          uv run pytest -q --cov=llmcore --cov-branch \
-            --cov-report=xml:../../../llmcore-coverage.xml \
-            --junitxml=../../../llmcore-junit.xml 2>&1 \
-            | tee ../../../llmcore-pytest.log
-
-      - name: auth-server 全层
-        working-directory: server/services/auth-server
-        run: |
-          set -o pipefail
-          uv run pytest -q --cov=auth_server --cov-branch \
-            --cov-report=xml:../../../auth-coverage.xml \
-            --junitxml=../../../auth-junit.xml 2>&1 | tee ../../../auth-pytest.log
-
-      - name: platform-server 全层
-        working-directory: server/services/platform-server
-        run: |
-          set -o pipefail
-          uv run pytest -q --cov=platform_server --cov-branch \
-            --cov-report=xml:../../../platform-coverage.xml \
-            --junitxml=../../../platform-junit.xml 2>&1 \
-            | tee ../../../platform-pytest.log
-
-      # ⚠ COVERAGE_CORE=sysmon 与 `branch = false` 是一对，缺一个就挂死：
-      # coverage 的默认追踪器会被 asyncua 那个 78000 行的生成函数拖住，
-      # 单条起真实 Server 的用例 >200s 不返回。理由与补偿见 ADR-0008。
-      - name: opcua-server 全层
-        working-directory: server/services/opcua-server
+      - name: 测试与运行结果自检
         env:
-          COVERAGE_CORE: sysmon
-        run: |
-          set -o pipefail
-          uv run pytest -q --cov=opcua_server \
-            --cov-report=xml:../../../opcua-coverage.xml \
-            --junitxml=../../../opcua-junit.xml 2>&1 \
-            | tee ../../../opcua-pytest.log
+          CI_SUITE: ${{ matrix.suite }}
+          CI_SHARD_INDEX: ${{ matrix.index }}
+          CI_SHARD_COUNT: ${{ matrix.count }}
+          CI_SUITE_TIMINGS: ${{ toJSON(fromJSON(needs.structure.outputs.timings)[matrix.suite]) }}
+        run: bash scripts/ci/backend_tests.sh "$CI_SUITE"
 
-      - name: collector-server 全层
-        working-directory: server/services/collector-server
-        run: |
-          set -o pipefail
-          uv run pytest -q --cov=collector_server --cov-branch \
-            --cov-report=xml:../../../collector-coverage.xml \
-            --junitxml=../../../collector-junit.xml 2>&1 \
-            | tee ../../../collector-pytest.log
+      # 分片交接使用 act 的本地产物服务也支持的协议。
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
+        with:
+          name: backend-${{ github.run_attempt }}-${{ matrix.suite }}-${{ matrix.index }}
+          path: |
+            ci-backend/coverage.data
+            ci-backend/manifest.json
+            ci-backend/junit.xml
+            ci-backend/*-coverage.xml
+          if-no-files-found: error
+          retention-days: 1
 
-      # ⚠ 匿名订阅那条路（ADR-0021）只有真库能验：授权表、外键级联与真实握手
-      - name: realtime-hub 全层
-        working-directory: server/services/realtime-hub
-        run: |
-          set -o pipefail
-          uv run pytest -q --cov=realtime_hub --cov-branch \
-            --cov-report=xml:../../../realtime-coverage.xml \
-            --junitxml=../../../realtime-junit.xml 2>&1 \
-            | tee ../../../realtime-pytest.log
-
-      # ⚠ 停在等浏览器那一步只有真库能验：待续状态必须落库，api 角色是无状态的
-      - name: ai-assistant 全层
-        working-directory: server/services/ai-assistant
-        run: |
-          set -o pipefail
-          uv run pytest -q --cov=ai_assistant --cov-branch \
-            --cov-report=xml:../../../assistant-coverage.xml \
-            --junitxml=../../../assistant-junit.xml 2>&1 \
-            | tee ../../../assistant-pytest.log
-
-      - name: hierarchy-server 全层
-        working-directory: server/services/hierarchy-server
-        run: |
-          set -o pipefail
-          uv run pytest -q --cov=hierarchy_server --cov-branch \
-            --cov-report=xml:../../../hierarchy-coverage.xml \
-            --junitxml=../../../hierarchy-junit.xml 2>&1 | tee ../../../hierarchy-pytest.log
-
-      # ⚠ 索引档的两条实现只有真库能分开验：pgvector 装没装决定走哪一路，
-      # 而回退那一路平时没人跑，长期没人跑等于没有
-      - name: knowledge-server 全层
-        working-directory: server/services/knowledge-server
-        run: |
-          set -o pipefail
-          uv run pytest -q --cov=knowledge_server --cov-branch \
-            --cov-report=xml:../../../knowledge-coverage.xml \
-            --junitxml=../../../knowledge-junit.xml 2>&1 \
-            | tee ../../../knowledge-pytest.log
-
-      - name: 部署迁移与配置闸契约
-        env:
-          PYTHONPATH: server:scripts/gates
-        run: |
-          set -o pipefail
-          uv run --project server pytest server/deploy/tests scripts/gates/tests \
-            -q -W error --cov-config=server/pyproject.toml \
-            --cov=deploy.migrate --cov=check_config_secrets \
-            --cov=_compose_config --cov-branch \
-            --cov-report=xml:deployment-coverage.xml \
-            --junitxml=deployment-junit.xml 2>&1 \
-            | tee deployment-pytest.log
-
-      # CI 里 skip 掉的用例等于没跑：环境能力由服务容器保证，缺了就该红
-      - name: 运行结果自检（无 skip、无外网、覆盖率口径）
-        run: |
-          uv run --project server python scripts/gates/check_pytest_run.py \
-            lib-junit.xml lib-pytest.log
-          uv run --project server python scripts/gates/check_pytest_run.py \
-            timeseries-junit.xml timeseries-pytest.log
-          uv run --project server python scripts/gates/check_pytest_run.py \
-            collectwire-junit.xml collectwire-pytest.log
-          uv run --project server python scripts/gates/check_pytest_run.py \
-            llmcore-junit.xml llmcore-pytest.log
-          uv run --project server python scripts/gates/check_pytest_run.py \
-            auth-junit.xml auth-pytest.log
-          uv run --project server python scripts/gates/check_pytest_run.py \
-            platform-junit.xml platform-pytest.log
-          uv run --project server python scripts/gates/check_pytest_run.py \
-            opcua-junit.xml opcua-pytest.log
-          uv run --project server python scripts/gates/check_pytest_run.py \
-            collector-junit.xml collector-pytest.log
-          uv run --project server python scripts/gates/check_pytest_run.py \
-            realtime-junit.xml realtime-pytest.log
-          uv run --project server python scripts/gates/check_pytest_run.py \
-            assistant-junit.xml assistant-pytest.log
-          uv run --project server python scripts/gates/check_pytest_run.py \
-            knowledge-junit.xml knowledge-pytest.log
-          uv run --project server python scripts/gates/check_pytest_run.py \
-            hierarchy-junit.xml hierarchy-pytest.log
-          uv run --project server python scripts/gates/check_pytest_run.py \
-            deployment-junit.xml deployment-pytest.log
-
-      # 整体覆盖率不许低于基线——哪怕仍在阈值之上
-      - name: 覆盖率棘轮
-        run: |
-          uv run --project server python scripts/gates/check_coverage.py \
-            lib lib-coverage.xml
-          uv run --project server python scripts/gates/check_coverage.py \
-            timeseries timeseries-coverage.xml
-          uv run --project server python scripts/gates/check_coverage.py \
-            collectwire collectwire-coverage.xml
-          uv run --project server python scripts/gates/check_coverage.py \
-            llmcore llmcore-coverage.xml
-          uv run --project server python scripts/gates/check_coverage.py \
-            auth-server auth-coverage.xml
-          uv run --project server python scripts/gates/check_coverage.py \
-            platform-server platform-coverage.xml
-          uv run --project server python scripts/gates/check_coverage.py \
-            opcua-server opcua-coverage.xml
-          uv run --project server python scripts/gates/check_coverage.py \
-            collector-server collector-coverage.xml
-          uv run --project server python scripts/gates/check_coverage.py \
-            realtime-hub realtime-coverage.xml
-          uv run --project server python scripts/gates/check_coverage.py \
-            ai-assistant assistant-coverage.xml
-          uv run --project server python scripts/gates/check_coverage.py \
-            knowledge-server knowledge-coverage.xml
-          uv run --project server python scripts/gates/check_coverage.py \
-            hierarchy-server hierarchy-coverage.xml
-
-      # 基线是**本次推送前的 main**（`github.event.before`）：刚合进来的那一坨
-      # 改动正好落在这段区间里。⚠ 没有 before（分支首推、手动补跑）时无基线
-      # 可比，只能不判——本地 `ci-local.sh --all` 会把它填成与 origin/main 的
-      # 合并基，于是合并前在本地判的与合并后在这里判的是同一段 diff
-      - name: 增量覆盖 ≥85%
-        env:
-          BASELINE: ${{ github.event.before }}
-        run: |
-          if ! [[ "${BASELINE}" =~ ^[0-9a-f]{40}$ ]] || [[ "${BASELINE}" =~ ^0+$ ]]; then
-            echo '::notice::没有可比的基线提交，本轮不判增量覆盖'
-            exit 0
-          fi
-          git cat-file -e "${BASELINE}^{commit}" 2>/dev/null \
-            || git fetch --no-tags origin "${BASELINE}"
-          uv run --project server diff-cover \
-            lib-coverage.xml timeseries-coverage.xml \
-            collectwire-coverage.xml llmcore-coverage.xml \
-            auth-coverage.xml \
-            platform-coverage.xml opcua-coverage.xml \
-            collector-coverage.xml realtime-coverage.xml \
-            assistant-coverage.xml knowledge-coverage.xml hierarchy-coverage.xml \
-            deployment-coverage.xml \
-            --compare-branch "${BASELINE}" --fail-under=85
-
+  server-coverage:
+    name: 3·后端覆盖率汇总
+    needs: [server-test]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/setup-server
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with:
+          pattern: backend-${{ github.run_attempt }}-*
+          path: ci-download
+      - name: 合并后端覆盖率并执行闸门
+        run: bash scripts/ci/backend_coverage.sh
+      - name: 保存通过的测试耗时
+        if: ${{ !env.ACT && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: .ci-test-timings.json
+          key: ci-test-timings-v1-${{ github.run_id }}-${{ github.run_attempt }}
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         if: always() && !env.ACT
         with:
@@ -602,8 +499,36 @@ jobs:
           retention-days: 7
 
   web-test:
-    name: 3·前端测试与覆盖率
-    needs: [web-static]
+    name: 3·前端测试 ${{ matrix.shard }}/3
+    needs: [secrets, hygiene, structure]
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: ./.github/actions/setup-web
+      - name: Vitest 分片
+        env:
+          CI_VITEST_SHARD: '1'
+          CI_SHARD_INDEX: ${{ matrix.shard }}
+        working-directory: web
+        run: |
+          pnpm exec vitest run --shard="$CI_SHARD_INDEX/3" --coverage \
+            --coverage.reporter=text-summary --reporter=blob --reporter=junit \
+            --outputFile.blob=ci-test-results/blob.json \
+            --outputFile.junit=ci-test-results/junit.xml
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
+        with:
+          name: web-${{ github.run_attempt }}-${{ matrix.shard }}
+          path: web/ci-test-results
+          if-no-files-found: error
+          retention-days: 1
+
+  web-coverage:
+    name: 3·前端覆盖率汇总
+    needs: [web-test]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -611,51 +536,30 @@ jobs:
           fetch-depth: 0
       - uses: ./.github/actions/setup-web
       - uses: ./.github/actions/setup-server
-
-      - name: 层级图生成类型与 OpenAPI 一致
-        run: uv run --project server python server/services/hierarchy-server/scripts/export_types.py --check
-
-      - name: 报告生成类型与 OpenAPI 一致
-        run: uv run --project server python server/services/platform-server/scripts/export_report_types.py --check
-
-      - name: 空调季节生成类型与 OpenAPI 一致
-        working-directory: server/services/platform-server
-        run: uv run python -m scripts.export_hvac_compliance_types --check
-
-      # 阈值写在 vitest.config.ts 里，本地与 CI 同一份口径
-      - name: 单元 + 组件 + 契约（含覆盖率阈值）
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with:
+          pattern: web-${{ github.run_attempt }}-*
+          path: ci-download
+      - name: 核对测试分片并合并 Vitest 覆盖率
         working-directory: web
-        run: pnpm test:coverage
-
-      # SF 与 diff 对不上时 diff-cover 不报错、只报「0 行」照样放行——先验口径
+        run: |
+          pnpm exec vitest list --filesOnly --json=ci-test-inventory.json
+          PYTHONPATH=../scripts:../scripts/gates uv run --project ../server python -m ci.verify_reports \
+            web ../ci-download "$GITHUB_RUN_ATTEMPT" ci-test-inventory.json ci-merge
+          pnpm exec vitest run --merge-reports=ci-merge --coverage
       - name: lcov 路径口径自检
         run: |
-          uv run --project server python scripts/gates/check_lcov_paths.py \
-            web/coverage/lcov.info
-
+          uv run --project server python scripts/gates/check_lcov_paths.py web/coverage/lcov.info
       - name: 覆盖率棘轮
         run: |
-          uv run --project server python scripts/gates/check_coverage.py \
-            web web/coverage/lcov.info
-
-      # 基线口径与后端那步同一条，理由见那里
+          uv run --project server python scripts/gates/check_coverage.py web web/coverage/lcov.info
       - name: 增量覆盖 ≥85%
-        env:
-          BASELINE: ${{ github.event.before }}
-        run: |
-          if ! [[ "${BASELINE}" =~ ^[0-9a-f]{40}$ ]] || [[ "${BASELINE}" =~ ^0+$ ]]; then
-            echo '::notice::没有可比的基线提交，本轮不判增量覆盖'
-            exit 0
-          fi
-          git cat-file -e "${BASELINE}^{commit}" 2>/dev/null \
-            || git fetch --no-tags origin "${BASELINE}"
-          uv run --project server diff-cover web/coverage/lcov.info \
-            --compare-branch "${BASELINE}" --fail-under=85
+        run: bash scripts/ci/diff_coverage.sh web/coverage/lcov.info
 
   # ============ 第 4 段：契约、构建与供应链 ============
   contracts:
     name: 4·契约与迁移可逆性
-    needs: [server-test]
+    needs: [secrets, hygiene, structure]
     runs-on: ubuntu-24.04
     services:
       postgres:
@@ -857,29 +761,9 @@ jobs:
           uv run alembic downgrade base
           uv run alembic upgrade head
 
-  web-build:
-    name: 4·前端构建与包体预算
-    needs: [web-test]
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: ./.github/actions/setup-web
-
-      # ⚠ build 不能省：它是 SFC 里 <style lang="scss"> 的唯一编译者。一段
-      # 花括号不配对的 SCSS 能一路通过 format / lint / typecheck / 全部用例
-      - name: 构建
-        working-directory: web
-        run: pnpm build
-
-      - uses: ./.github/actions/setup-gates
-      - name: 首屏包体预算
-        run: |
-          uv run --python 3.12 --no-project python \
-            scripts/gates/check_bundle_budget.py
-
   supply-chain:
     name: 4·依赖漏洞与许可证
-    needs: [server-static, web-static]
+    needs: [secrets, hygiene, structure]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -913,19 +797,22 @@ jobs:
       - structure
       - server-static
       - web-static
+      - web-lint
       - server-test
+      - server-coverage
       - web-test
+      - web-coverage
       - contracts
-      - web-build
       - supply-chain
     runs-on: ubuntu-24.04
     steps:
       # 只有这个作业需要设成分支保护里的必需检查：任一上游没成功即失败，
       # 包括被跳过的——跳过的闸门不算通过
       - name: 汇总
+        env:
+          GATE_RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
-          printf '%s\n' '${{ toJSON(needs) }}' | tee results.json
-          if grep -qE '"result": *"(failure|cancelled|skipped)"' results.json; then
+          if [[ ! "$GATE_RESULTS" =~ ^success(\ success)*$ ]]; then
             echo '::error::有闸门未通过，见上面的作业'
             exit 1
           fi
