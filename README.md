@@ -76,8 +76,8 @@ pnpm --dir web test
 ## 贡献与支持
 
 - 使用 [GitHub Issues](https://github.com/timestone-org/digital-twin/issues) 搜索或报告问题。请附上提交或版本、运行环境、期望结果和脱敏复现材料。
-- 提交 PR 时关联 issue，说明动机、验证结果以及风险和回滚方式。目录、类型、注释和测试要求见[工程规范](docs/agents/)与[贡献流程](docs/agents/engineering-workflow.md)。
-- 项目由 [timestone-org](https://github.com/timestone-org) 维护。安全披露信息以 [GitHub Security](https://github.com/timestone-org/digital-twin/security) 为准，请避免在公开 issue 中附上漏洞利用细节、凭据或现场数据。
+- 提交 PR 和本地验证的流程见[贡献指南](CONTRIBUTING.md)，目录、类型、注释和测试要求见[工程规范](docs/agents/)。
+- 项目由 [timestone-org](https://github.com/timestone-org) 维护。协作约定与私密报告入口见[社区行为准则](CODE_OF_CONDUCT.md)和[安全政策](SECURITY.md)。
 
 ## 许可
 
