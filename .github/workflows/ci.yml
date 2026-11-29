@@ -516,10 +516,11 @@ jobs:
         working-directory: web
         run: |
           pnpm exec vitest run --shard="$CI_SHARD_INDEX/3" --coverage \
-            --coverage.reporter=text-summary --reporter=blob --reporter=junit \
+            --coverage.reporter=text-summary --reporter=dot --reporter=blob --reporter=junit \
             --outputFile.blob=ci-test-results/blob.json \
             --outputFile.junit=ci-test-results/junit.xml
       - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
+        if: ${{ !cancelled() }}
         with:
           name: web-${{ github.run_attempt }}-${{ matrix.shard }}
           path: web/ci-test-results
