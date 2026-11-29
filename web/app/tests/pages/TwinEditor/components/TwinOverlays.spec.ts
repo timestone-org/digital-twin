@@ -35,6 +35,7 @@ function binding(): TwinBindings {
   return {
     bindings: computed(() => []),
     write: vi.fn(),
+    writeMany: vi.fn(),
     bind: vi.fn(),
     drop: vi.fn(),
     removeRow: vi.fn(),

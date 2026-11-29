@@ -17,13 +17,22 @@ import type {
 } from '@dt/contracts'
 import { normalizeTwinConfig } from '@dt/twin-config'
 import { mount } from '@vue/test-utils'
+import { createPinia } from 'pinia'
 import { computed, defineComponent, h, ref } from 'vue'
 import type { Ref } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { __resetSurfaces, activeSurface } from '@/features/ai/surfaces'
+import {
+  __resetSurfaces,
+  activeSurface,
+  runClientTool,
+} from '@/features/ai/surfaces'
 import { createBinding } from '@/features/dashboard/editorDoc'
-import type { TwinBindings } from '@/pages/TwinEditor/scripts/useTwinBindings'
+import { createTwinDoc, type TwinDoc } from '@/pages/TwinEditor/scripts/twinDoc'
+import {
+  useTwinBindings,
+  type TwinBindings,
+} from '@/pages/TwinEditor/scripts/useTwinBindings'
 import type { TwinEditorPage } from '@/pages/TwinEditor/scripts/useTwinEditorPage'
 import { useTwinAi } from '@/pages/TwinEditor/scripts/useTwinAi'
 import { TWIN_SELECT_MODEL } from '@/pages/TwinEditor/scripts/types'
@@ -83,10 +92,10 @@ const DASHBOARD: DashboardPayload = {
   nodes: [NODE],
 }
 
-function pageOf(harness: Harness): TwinEditorPage {
+function pageOf(harness: Harness, doc: TwinDoc | null): TwinEditorPage {
   const dashboard = ref<DashboardPayload | null>(DASHBOARD)
   return {
-    doc: computed(() => null),
+    doc: computed(() => doc),
     dashboard,
     node: computed(() => NODE),
     targetSize: computed(() => ({ width: 1280, height: 720 })),
@@ -107,6 +116,7 @@ function bindingsOf(
   return {
     bindings: computed(() => bindings),
     write: vi.fn(),
+    writeMany: vi.fn(),
     bind: vi.fn(),
     drop: vi.fn(),
     removeRow: vi.fn(),
@@ -124,7 +134,7 @@ function bindingsOf(
   }
 }
 
-function setup(bindings: BindingPayload[] = []) {
+function setup(bindings: BindingPayload[] = [], doc: TwinDoc | null = null) {
   const harness: Harness = {
     save: vi.fn(() => Promise.resolve(true)),
     conflict: ref<string | null>(null),
@@ -133,17 +143,31 @@ function setup(bindings: BindingPayload[] = []) {
   }
   const host = defineComponent({
     setup() {
+      const page = pageOf(harness, doc)
+      const config = () => page.doc.value?.config.value ?? CONFIG
+      const binding =
+        doc === null
+          ? bindingsOf(harness, bindings)
+          : useTwinBindings(
+              () => page.doc.value,
+              () => DASHBOARD.id,
+              () => NODE.id,
+              config,
+            )
       useTwinAi(
-        pageOf(harness),
-        bindingsOf(harness, bindings),
-        () => CONFIG,
+        page,
+        binding,
+        config,
         () => harness.selection.value,
         () => null,
       )
       return () => h('div')
     },
   })
-  return { harness, wrapper: mount(host) }
+  return {
+    harness,
+    wrapper: mount(host, { global: { plugins: [createPinia()] } }),
+  }
 }
 
 /** 当前登记的工作面；没登记就说清楚，别让断言在别处炸。 */
@@ -219,6 +243,56 @@ describe('读数', () => {
 
     expect(harness.asked).toContain('src:A')
     expect(report.items[0]).toMatchObject({ value: 42, status: 'has_value' })
+  })
+})
+
+describe('复制绑定', () => {
+  it('一次撤销恢复复制前的全部绑定', async ({ onTestFinished }) => {
+    const fields = [
+      { key: 'temp', label: '温度' },
+      { key: 'flow', label: '流量' },
+    ]
+    const config = normalizeTwinConfig({
+      panels: [
+        { id: 'source', fields },
+        { id: 'target', fields },
+      ],
+    })
+    const before: BindingPayload[] = [
+      {
+        ...createBinding(NODE.id, 'panelValues[0].value'),
+        sourceKind: 'opcua',
+        nodeKey: 'src:temp',
+      },
+      {
+        ...createBinding(NODE.id, 'panelValues[1].value'),
+        sourceKind: 'opcua',
+        nodeKey: 'src:flow',
+      },
+      {
+        ...createBinding(NODE.id, 'panelValues[2].value'),
+        sourceKind: 'opcua',
+        nodeKey: 'old:temp',
+      },
+    ]
+    const doc = createTwinDoc({ config, bindings: before })
+    const { wrapper } = setup([], doc)
+    onTestFinished(() => wrapper.unmount())
+
+    await runClientTool({
+      call_id: 'c1',
+      name: 'dashboard.copy_bindings',
+      arguments: { from_entity_id: 'source', to_entity_id: 'target' },
+    })
+
+    expect(doc.bindings.value.map((binding) => binding.nodeKey)).toEqual([
+      'src:temp',
+      'src:flow',
+      'src:temp',
+      'src:flow',
+    ])
+    doc.undo()
+    expect(doc.bindings.value).toEqual(before)
   })
 })
 

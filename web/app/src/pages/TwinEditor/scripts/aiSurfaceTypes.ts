@@ -18,6 +18,7 @@ export interface TwinSurfaceDeps {
   /** 当前这一份绑定，含还没保存的草稿。 */
   bindings: () => readonly BindingPayload[]
   write: (binding: BindingPayload) => void
+  writeMany: (list: readonly BindingPayload[]) => void
   /** 解一条绑定。⚠ 换点位别用它——直接重写那一条，绑定 id 要沿用。 */
   drop: (fieldKey: string) => void
   /** 这段孪生所在的大屏节点 id；新建的绑定挂在它上面。 */
