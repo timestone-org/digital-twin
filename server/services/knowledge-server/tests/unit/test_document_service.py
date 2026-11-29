@@ -1,6 +1,7 @@
 """文档服务里不碰库的那几步：格式与大小的闸、直传凭证、哈希与挪件。"""
 
 import uuid
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from types import SimpleNamespace
@@ -397,11 +398,52 @@ class _Document:
     content_hash: str = "a" * 64
 
 
-def _document(monkeypatch: pytest.MonkeyPatch) -> None:
-    async def read(_session: object, _document_id: uuid.UUID) -> _Document:
-        return _Document()
+def _document(
+    monkeypatch: pytest.MonkeyPatch, row: _Document | None = None
+) -> None:
+    registered = _Document() if row is None else row
 
-    monkeypatch.setattr(document_service, "read_document", read)
+    async def read(_session: object, _document_id: uuid.UUID) -> _Document:
+        return registered
+
+    monkeypatch.setattr(crud.document, "get_document", read)
+
+
+@pytest.mark.parametrize(
+    "read",
+    [document_service.read_raw, document_service.read_preview],
+    ids=["raw", "preview"],
+)
+async def test_native_pdf_is_read_inline_after_releasing_the_transaction(
+    monkeypatch: pytest.MonkeyPatch,
+    read: Callable[
+        [AsyncSession, ObjectStore, uuid.UUID],
+        Awaitable[document_service.RawBytes],
+    ],
+) -> None:
+    row = _Document(title="规程.pdf", object_key=f"knowledge/{BASE}/{DOC}.pdf")
+    _document(monkeypatch, row)
+    store = _Store()
+    pdf = b"%PDF-1.7\noriginal"
+    store.objects[row.object_key] = pdf
+    get_bytes = store.get_bytes
+
+    async with AsyncSession() as session:
+        await session.begin()
+
+        async def read_bytes(key: str) -> bytes:
+            assert not session.in_transaction()
+            return await get_bytes(key)
+
+        monkeypatch.setattr(store, "get_bytes", read_bytes)
+        made = await read(session, cast(ObjectStore, store), DOC)
+
+    assert made.content == pdf
+    assert made.media_type == "application/pdf"
+    assert made.filename == "规程.pdf"
+    assert made.etag == row.content_hash
+    assert made.is_inline is True
+    assert made.is_fallback is False
 
 
 async def test_preview_prefers_the_pdf_derivative(
@@ -423,12 +465,17 @@ async def test_preview_prefers_the_pdf_derivative(
     assert made.is_fallback is False
 
 
-async def test_preview_falls_back_to_the_original_without_a_derivative(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize(
+    "derivative", [None, b"invalid PDF"], ids=["missing", "invalid"]
+)
+async def test_docx_preview_falls_back_when_the_derivative_is_unusable(
+    monkeypatch: pytest.MonkeyPatch, derivative: bytes | None
 ) -> None:
     _document(monkeypatch)
     store = _Store()
     store.objects[_Document().object_key] = b"docx"
+    if derivative is not None:
+        store.objects[preview_key(BASE, DOC)] = derivative
 
     async with AsyncSession() as session:
         made = await document_service.read_preview(
@@ -443,12 +490,10 @@ async def test_preview_falls_back_to_the_original_without_a_derivative(
 async def test_preview_rejects_an_unsupported_format(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    async def read(_session: object, _document_id: uuid.UUID) -> _Document:
-        return _Document(
-            title="规程.md", object_key=f"knowledge/{BASE}/{DOC}.md"
-        )
-
-    monkeypatch.setattr(document_service, "read_document", read)
+    _document(
+        monkeypatch,
+        _Document(title="规程.md", object_key=f"knowledge/{BASE}/{DOC}.md"),
+    )
     async with AsyncSession() as session:
         with pytest.raises(UnsupportedRawItem, match="DOCX"):
             await document_service.read_preview(
