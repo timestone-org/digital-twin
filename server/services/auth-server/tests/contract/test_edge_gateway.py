@@ -6,6 +6,7 @@ location 里都静默失效，`nginx -t` 不会报任何东西，只能逐个 lo
 两份配置（容器模板与 Windows 那份）各数一遍，它们是同一口径的两个副本。
 """
 
+import json
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -105,6 +106,26 @@ def test_docker_server_loads_the_optional_deployment_policy() -> None:
     assert "include /etc/nginx/dt-edge/*.conf;" in server
 
 
+def test_without_ai_policy_returns_the_standard_error_envelope() -> None:
+    policy = (ROOT / "docker/nginx/disable-ai.conf").read_text(encoding="utf-8")
+    server = f"server {{ {policy} }}"
+    handler = re.search(r"error_page\s+(\d+)\s+=\s+(@[\w-]+);", server)
+    assert handler is not None
+    assert f"return {handler[1]};" in server
+    location = re.search(rf"location\s+{handler[2]}\s*\{{", server)
+    assert location is not None
+    body = server[location.end() : _close_of(server, location.end() - 1)]
+    assert "default_type application/json;" in body
+    response = re.search(r"return 404 '([^']+)';", body)
+    assert response is not None
+    assert json.loads(response[1]) == {
+        "code": 40003,
+        "message": "当前部署未启用 AI",
+        "data": None,
+        "trace_id": "$request_id",
+    }
+
+
 @pytest.mark.parametrize(
     ("path", "is_blocked"),
     [
@@ -126,7 +147,7 @@ def test_without_ai_policy_only_blocks_ai_routes(
 ) -> None:
     policy = (ROOT / "docker/nginx/disable-ai.conf").read_text(encoding="utf-8")
     patterns = re.findall(
-        r'if\s*\(\$uri\s*~\s*"([^"]+)"\)\s*\{\s*return 404;\s*\}', policy
+        r'if\s*\(\$uri\s*~\s*"([^"]+)"\)\s*\{\s*return 418;\s*\}', policy
     )
     assert patterns
     assert (
