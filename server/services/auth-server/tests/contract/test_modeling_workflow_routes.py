@@ -16,6 +16,9 @@ PREFIX = "/api/v1/platform"
         ("GET", "/modeling-pipelines/workflow/schedule", "modeling:view"),
         ("POST", "/modeling-runs/run:deploy", "modeling:publish"),
         ("DELETE", "/modeling-runs/run", "modeling:publish"),
+        ("POST", "/modeling-runs/run:delete", "modeling:publish"),
+        ("POST", "/modeling-model-versions/version:delete", "modeling:publish"),
+        ("POST", "/modeling-pipelines/workflow:delete", "modeling:manage"),
         (
             "POST",
             "/modeling-templates/template:create-workflow",
