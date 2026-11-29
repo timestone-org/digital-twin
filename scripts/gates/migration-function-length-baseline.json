@@ -1,0 +1,79 @@
+{
+  "server/services/ai-assistant/migrations/versions/2026_08_24_1500-a1f7c02b9d34_init_assistant_schema.py": {
+    "_create_sessions": 56,
+    "_create_steps": 57
+  },
+  "server/services/auth-server/migrations/versions/2026_08_10_1150-86553681eac9_init_auth_schema.py": {
+    "upgrade": 322
+  },
+  "server/services/collector-server/migrations/versions/2026_08_14_0900-4c1e8a92b7d3_init_collect_schema.py": {
+    "upgrade": 53
+  },
+  "server/services/collector-server/migrations/versions/2026_08_14_1500-9b7d4e2a61c8_add_point_history_hypertable.py": {
+    "upgrade": 51
+  },
+  "server/services/knowledge-server/migrations/versions/2026_09_01_1000-a1c4e7b90d23_init_knowledge_schema.py": {
+    "_create_documents": 72
+  },
+  "server/services/knowledge-server/migrations/versions/2026_09_03_1300-f6c8d3b25e17_add_document_figures.py": {
+    "upgrade": 64
+  },
+  "server/services/opcua-server/migrations/versions/2026_08_12_0823-7b9315502fce_init_opcua_schema.py": {
+    "upgrade": 392
+  },
+  "server/services/platform-server/migrations/versions/2026_08_12_1600-a71c3e5d94f8_add_ac_startup_tables.py": {
+    "_create_batches": 61,
+    "_create_episodes": 65
+  },
+  "server/services/platform-server/migrations/versions/2026_08_13_1100-e85b3c9f26d4_add_ac_model_tables.py": {
+    "_create_models": 64
+  },
+  "server/services/platform-server/migrations/versions/2026_08_14_0900-f1a72c3b95d4_add_dashboard_tables.py": {
+    "_create_dashboards": 83,
+    "_create_nodes": 83
+  },
+  "server/services/platform-server/migrations/versions/2026_08_14_1400-b7d419e2c85a_add_collect_config_tables.py": {
+    "_create_points": 83,
+    "_create_sources": 56
+  },
+  "server/services/platform-server/migrations/versions/2026_08_15_1030-d9f6218c47b3_add_ac_model_publication_tables.py": {
+    "_create_publications": 53
+  },
+  "server/services/platform-server/migrations/versions/2026_08_20_1500-e1b7d4a9c206_add_asset_model_variants.py": {
+    "upgrade": 63
+  },
+  "server/services/platform-server/migrations/versions/2026_08_23_1000-f2a91c7d3b48_add_dataset_tables.py": {
+    "_create_columns": 61,
+    "_create_tables": 57
+  },
+  "server/services/platform-server/migrations/versions/2026_08_24_0930-a3f27b6c05d1_add_dataset_formulas.py": {
+    "upgrade": 52
+  },
+  "server/services/platform-server/migrations/versions/2026_09_02_1200-c4d8e2a71f35_add_llm_providers.py": {
+    "_create_providers": 52
+  },
+  "server/services/platform-server/migrations/versions/2026_09_03_1500-b8f2d41a07c9_add_llm_provider_credentials.py": {
+    "upgrade": 57
+  },
+  "server/services/platform-server/migrations/versions/2026_09_03_2100-a3d5c81f9e42_add_modeling_deployments.py": {
+    "_create_deployments": 69
+  },
+  "server/services/platform-server/migrations/versions/2026_09_06_1800-d6a92e71b403_add_report_module.py": {
+    "upgrade": 219
+  },
+  "server/services/platform-server/migrations/versions/2026_10_22_1000-e91a730fb245_add_rule_calculation_model_task.py": {
+    "_create_rule_versions": 55
+  },
+  "server/services/platform-server/migrations/versions/2026_11_03_1000-modeling_workflow_20261103.py": {
+    "_schedules": 52
+  },
+  "server/services/platform-server/migrations/versions/2026_11_21_1830-collect_audit_events_20261121.py": {
+    "upgrade": 51
+  },
+  "server/services/realtime-hub/migrations/versions/2026_08_13_0317-17f1ceda51bd_init_realtime_schema.py": {
+    "upgrade": 76
+  },
+  "server/services/realtime-hub/migrations/versions/2026_08_19_1030-3b6c1d90a24f_public_grant.py": {
+    "upgrade": 56
+  }
+}

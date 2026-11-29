@@ -79,12 +79,16 @@ PR 上另有 `logic-version.yml` 检查抽取逻辑版本一致性。
 | 规范 | 闸门 |
 |---|---|
 | code-style-python §3 规模上限、§4 导入、§2.2 压制指令 | `check_python_style.py` |
+| 同 §3 迁移函数行数 | `check_python_style.py` + `migration-function-length-baseline.json` |
 | 同 §5–§7 异步/状态/数据结构、database-standard §6 事务边界 | `check_python_runtime.py` |
 | 同 §1 命名 | `check_python_naming.py` |
 | 同 §9 工具链 | `black --check` · `ruff`（零告警）· `pyright` strict |
 | code-style-typescript §3 规模、§5.2 卸载清理、§6.3 key、§10 硬编码色值 | `check_ts_style.py` |
 | 同 §11 必开的 ESLint 规则 | `eslint . --max-warnings=0` |
 | 同 §2.1 编译器配置 | `vue-tsc --noEmit` |
+
+各服务 `migrations/` 下的新函数最多 50 行。历史超限按仓库相对路径和顶层函数名
+登记原有行数上限，缩短时同步下调或删除基线条目。已发布迁移的执行内容保留原样。
 
 ### 注释
 
