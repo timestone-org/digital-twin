@@ -210,6 +210,9 @@ MinIO 与客户端由 `docker/minio/Dockerfile` 构建，不依赖 `minio/minio`
 `knowledge-server`、`knowledge-worker` 或 MinerU。该开关控制界面和路由，
 不替代后端权限校验。原部署的前端默认仍启用这些功能；修改开关后必须重新构建。
 
+无 AI 网关会提前对助手、知识库和模型供应商目录 API 返回 HTTP 404，业务接口仍走原有路由。
+内置 PostgreSQL 的就绪探针连接容器内 TCP 端口，等待初始化进程结束后数据库接受 TCP 连接。
+
 现有平台启动配置仍要求 `ACSOURCE_HOST/USER/PASSWORD/DB`，须填写现场只读 EMS
 连接；本编排不部署 EMS。该系统暂时不可达时，仅相关空调数据查询不可用，其他业务
 照常启动。内置数据库、Redis、MinIO 的连接地址按专用模板填写，不沿用外部部署地址。

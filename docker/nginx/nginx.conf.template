@@ -75,12 +75,8 @@ http {
   # http block 转不了，由编排层直接映射端口段，不经边缘（见 ADR-0006）。
   map $host $opcua_upstream    { default 'opcua-server:8008'; }
   map $host $realtime_upstream { default 'realtime-hub:8000'; }
-  # AI 助手。⚠ 它可缺席：这套部署不起 ai-assistant 时，这几条 location 会 502，
-  # 而前端的能力探测把任何失败都读成「没有助手」，入口于是干净地不出现。
+  # 含 AI 部署经变量解析上游。无 AI 编排加载独立规则，提前返回 404。
   map $host $assistant_upstream { default 'ai-assistant:8006'; }
-  # 知识库。⚠ 与助手同档可缺席：这套部署不起 knowledge-server 时，
-  # 这几条 location 会 502，而前端的能力探测把 502 读成「这套部署没有知识库」，
-  # 于是入口干净地不出现
   map $host $knowledge_upstream { default 'knowledge-server:8009'; }
 map $host $hierarchy_upstream { default 'hierarchy-server:8010'; }
   # 素材字节面。⚠ 字节永远不穿过 platform：一个 200MB 的模型经过 API 进程
@@ -151,6 +147,7 @@ map $host $hierarchy_upstream { default 'hierarchy-server:8010'; }
 
   server {
     listen 80;
+    include /etc/nginx/dt-edge/*.conf;
 
     # ⚠ 客户端伪造这几个头就等于伪造身份，server 级先一律置空。
     # ⚠ 这几行**只**管到自己一条 proxy_set_header 都没写的 location：写了任何一条

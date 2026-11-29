@@ -6,6 +6,7 @@ location 里都静默失效，`nginx -t` 不会报任何东西，只能逐个 lo
 两份配置（容器模板与 Windows 那份）各数一遍，它们是同一口径的两个副本。
 """
 
+import json
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -98,6 +99,61 @@ def _includes(body: str, name: str) -> bool:
 
 def _sets_header(body: str, header: str) -> bool:
     return re.search(rf"\bproxy_set_header\s+{header}\s", body) is not None
+
+
+def test_docker_server_loads_the_optional_deployment_policy() -> None:
+    server, _ = load("nginx.conf.template")
+    assert "include /etc/nginx/dt-edge/*.conf;" in server
+
+
+def test_without_ai_policy_returns_the_standard_error_envelope() -> None:
+    policy = (ROOT / "docker/nginx/disable-ai.conf").read_text(encoding="utf-8")
+    server = f"server {{ {policy} }}"
+    handler = re.search(r"error_page\s+(\d+)\s+=\s+(@[\w-]+);", server)
+    assert handler is not None
+    assert f"return {handler[1]};" in server
+    location = re.search(rf"location\s+{handler[2]}\s*\{{", server)
+    assert location is not None
+    body = server[location.end() : _close_of(server, location.end() - 1)]
+    assert "default_type application/json;" in body
+    response = re.search(r"return 404 '([^']+)';", body)
+    assert response is not None
+    assert json.loads(response[1]) == {
+        "code": 40003,
+        "message": "当前部署未启用 AI",
+        "data": None,
+        "trace_id": "$request_id",
+    }
+
+
+@pytest.mark.parametrize(
+    ("path", "is_blocked"),
+    [
+        ("/api/v1/assistant", True),
+        ("/api/v1/assistant/sessions", True),
+        ("/api/v1/knowledge/health", True),
+        ("/api/v1/platform/llm-providers", True),
+        ("/api/v1/platform/llm-providers/uuid:verify", True),
+        ("/api/v1/platform/llm-provider-kinds", True),
+        ("/api/v1/platform/llm-purposes:assign", True),
+        ("/api/v1/auth/health", False),
+        ("/api/v1/platform/modeling/deployments", False),
+        ("/api/v1/platform/llm-providers-archive", False),
+        ("/api/v1/knowledge-base", False),
+    ],
+)
+def test_without_ai_policy_only_blocks_ai_routes(
+    path: str, is_blocked: bool
+) -> None:
+    policy = (ROOT / "docker/nginx/disable-ai.conf").read_text(encoding="utf-8")
+    patterns = re.findall(
+        r'if\s*\(\$uri\s*~\s*"([^"]+)"\)\s*\{\s*return 418;\s*\}', policy
+    )
+    assert patterns
+    assert (
+        any(re.search(pattern, path) is not None for pattern in patterns)
+        is is_blocked
+    )
 
 
 def test_docker_auth_audit_source_is_set_by_the_edge() -> None:
