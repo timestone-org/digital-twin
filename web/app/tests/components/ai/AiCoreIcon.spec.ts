@@ -42,6 +42,21 @@ describe('AiCoreIcon', () => {
     expect(g.element.namespaceURI).toBe('http://www.w3.org/2000/svg')
   })
 
+  it.each(['fill', 'stroke', 'stop-color', 'flood-color'])(
+    '%s 使用装饰色令牌、实例定义或透明填充',
+    (attribute) => {
+      const paints = mount(AiCoreIcon)
+        .findAll(`[${attribute}]`)
+        .map((element) => element.attributes(attribute))
+      expect(paints.length).toBeGreaterThan(0)
+      for (const paint of paints) {
+        expect(paint).toMatch(
+          /^(?:none|url\(#[^)]+\)|var\(--fx-const-ai-[a-z-]+\))$/,
+        )
+      }
+    },
+  )
+
   it('url(#…) 引用全部指向自己实例的 defs', () => {
     const wrapper = mount(AiCoreIcon)
     const ids = wrapper.findAll('[id]').map((node) => node.attributes('id'))

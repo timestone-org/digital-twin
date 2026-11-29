@@ -40,10 +40,10 @@ const uid = useId()
         y2="208"
         gradientUnits="userSpaceOnUse"
       >
-        <stop stop-color="#D8FCFF" />
-        <stop offset=".2" stop-color="#7DE3EC" />
-        <stop offset=".55" stop-color="#23A7C1" />
-        <stop offset="1" stop-color="#0D5E7B" />
+        <stop stop-color="var(--fx-const-ai-shell-top)" />
+        <stop offset=".2" stop-color="var(--fx-const-ai-shell-light)" />
+        <stop offset=".55" stop-color="var(--fx-const-ai-shell-mid)" />
+        <stop offset="1" stop-color="var(--fx-const-ai-shell-bottom)" />
       </linearGradient>
       <linearGradient
         :id="`${uid}-shellEdge`"
@@ -53,9 +53,9 @@ const uid = useId()
         y2="211"
         gradientUnits="userSpaceOnUse"
       >
-        <stop stop-color="#B9FDFF" />
-        <stop offset=".45" stop-color="#31DCEB" />
-        <stop offset="1" stop-color="#187FD1" />
+        <stop stop-color="var(--fx-const-ai-rim-top)" />
+        <stop offset=".45" stop-color="var(--fx-const-ai-rim-mid)" />
+        <stop offset="1" stop-color="var(--fx-const-ai-rim-bottom)" />
       </linearGradient>
       <linearGradient
         :id="`${uid}-face`"
@@ -65,9 +65,9 @@ const uid = useId()
         y2="176"
         gradientUnits="userSpaceOnUse"
       >
-        <stop stop-color="#173F52" />
-        <stop offset=".5" stop-color="#071C29" />
-        <stop offset="1" stop-color="#0A3041" />
+        <stop stop-color="var(--fx-const-ai-face-top)" />
+        <stop offset=".5" stop-color="var(--fx-const-ai-face-mid)" />
+        <stop offset="1" stop-color="var(--fx-const-ai-face-bottom)" />
       </linearGradient>
       <linearGradient
         :id="`${uid}-eye`"
@@ -77,8 +77,8 @@ const uid = useId()
         y2="149"
         gradientUnits="userSpaceOnUse"
       >
-        <stop stop-color="#FAFFFF" />
-        <stop offset="1" stop-color="#79F0F7" />
+        <stop stop-color="var(--fx-const-ai-eye-top)" />
+        <stop offset="1" stop-color="var(--fx-const-ai-eye-bottom)" />
       </linearGradient>
       <linearGradient
         :id="`${uid}-scanLight`"
@@ -88,9 +88,17 @@ const uid = useId()
         y2="0"
         gradientUnits="userSpaceOnUse"
       >
-        <stop stop-color="#E8FFFF" stop-opacity="0" />
-        <stop offset=".5" stop-color="#E8FFFF" stop-opacity=".72" />
-        <stop offset="1" stop-color="#E8FFFF" stop-opacity="0" />
+        <stop stop-color="var(--fx-const-ai-scan-light)" stop-opacity="0" />
+        <stop
+          offset=".5"
+          stop-color="var(--fx-const-ai-scan-light)"
+          stop-opacity=".72"
+        />
+        <stop
+          offset="1"
+          stop-color="var(--fx-const-ai-scan-light)"
+          stop-opacity="0"
+        />
       </linearGradient>
       <filter
         :id="`${uid}-shadow`"
@@ -105,7 +113,7 @@ const uid = useId()
           dx="0"
           dy="10"
           stdDeviation="10"
-          flood-color="#00101A"
+          flood-color="var(--fx-const-ai-shadow)"
           flood-opacity=".48"
         />
       </filter>
@@ -134,9 +142,7 @@ const uid = useId()
 </template>
 
 <style scoped lang="scss">
-/* 机器人本体是硬编码的青蓝，正是本仓默认主题的色相。换主题的整体偏色走
-   `--fx-decor-filter`——装饰位图那一路的既有做法（理由见 tokens.scss）：
-   一个个把渐变端点换成变量既繁琐又容易漏掉一两个，漏掉的只有人眼看得出来。 */
+/* 插画原色取令牌，换肤沿用装饰位图的整体滤镜。 */
 .ai-core {
   filter: var(--fx-decor-filter, none);
 }

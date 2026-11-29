@@ -19,7 +19,7 @@ function u(name: string): string {
     <!-- 天线 -->
     <path
       d="M128 53V40"
-      stroke="#70EFF7"
+      stroke="var(--fx-const-ai-antenna)"
       stroke-width="6"
       stroke-linecap="round"
     />
@@ -27,8 +27,8 @@ function u(name: string): string {
       cx="128"
       cy="30"
       r="12"
-      fill="#123D50"
-      stroke="#7AF2F8"
+      fill="var(--fx-const-ai-signal-base)"
+      stroke="var(--fx-const-ai-signal-edge)"
       stroke-width="4"
     />
     <circle
@@ -36,10 +36,16 @@ function u(name: string): string {
       cx="128"
       cy="30"
       r="8"
-      stroke="#C7FDFF"
+      stroke="var(--fx-const-ai-signal-ring)"
       stroke-width="2.5"
     />
-    <circle class="signal-dot" cx="128" cy="30" r="4.5" fill="#E3FFFF" />
+    <circle
+      class="signal-dot"
+      cx="128"
+      cy="30"
+      r="4.5"
+      fill="var(--fx-const-ai-signal-dot)"
+    />
 
     <!-- 两侧圆角模块 -->
     <rect
@@ -48,8 +54,8 @@ function u(name: string): string {
       width="34"
       height="46"
       rx="17"
-      fill="#125D77"
-      stroke="#69EAF3"
+      fill="var(--fx-const-ai-side-panel)"
+      stroke="var(--fx-const-ai-side-panel-edge)"
       stroke-width="4"
     />
     <rect
@@ -58,12 +64,24 @@ function u(name: string): string {
       width="34"
       height="46"
       rx="17"
-      fill="#125D77"
-      stroke="#69EAF3"
+      fill="var(--fx-const-ai-side-panel)"
+      stroke="var(--fx-const-ai-side-panel-edge)"
       stroke-width="4"
     />
-    <circle cx="45" cy="133" r="5" fill="#B9FCFF" opacity=".8" />
-    <circle cx="211" cy="133" r="5" fill="#B9FCFF" opacity=".8" />
+    <circle
+      cx="45"
+      cy="133"
+      r="5"
+      fill="var(--fx-const-ai-side-panel-light)"
+      opacity=".8"
+    />
+    <circle
+      cx="211"
+      cy="133"
+      r="5"
+      fill="var(--fx-const-ai-side-panel-light)"
+      opacity=".8"
+    />
 
     <!-- 软壳主体 -->
     <rect
@@ -72,8 +90,8 @@ function u(name: string): string {
       width="166"
       height="168"
       rx="83"
-      fill="#06131C"
-      stroke="#061018"
+      fill="var(--fx-const-ai-shell-base)"
+      stroke="var(--fx-const-ai-shell-outline)"
       stroke-width="12"
     />
     <rect
@@ -92,8 +110,8 @@ function u(name: string): string {
       width="148"
       height="146"
       rx="73"
-      fill="#0B2A3A"
-      stroke="#D9FEFF"
+      fill="var(--fx-const-ai-shell-inset)"
+      stroke="var(--fx-const-ai-shell-inset-edge)"
       stroke-opacity=".34"
       stroke-width="2.5"
     />
@@ -106,13 +124,13 @@ function u(name: string): string {
       height="98"
       rx="49"
       :fill="u('face')"
-      stroke="#6AEAF3"
+      stroke="var(--fx-const-ai-face-edge)"
       stroke-width="4"
     />
     <g :clip-path="u('faceClip')">
       <path
         d="M76 95C106 81 153 82 181 97"
-        stroke="#E5FFFF"
+        stroke="var(--fx-const-ai-face-highlight)"
         stroke-opacity=".13"
         stroke-width="7"
         stroke-linecap="round"
@@ -132,17 +150,39 @@ function u(name: string): string {
       <rect x="82" y="106" width="36" height="42" rx="18" :fill="u('eye')" />
       <rect x="138" y="106" width="36" height="42" rx="18" :fill="u('eye')" />
       <g class="pupils">
-        <ellipse cx="103" cy="130" rx="8" ry="10" fill="#0A4B61" />
-        <ellipse cx="159" cy="130" rx="8" ry="10" fill="#0A4B61" />
-        <circle cx="106" cy="126" r="3" fill="white" />
-        <circle cx="162" cy="126" r="3" fill="white" />
+        <ellipse
+          cx="103"
+          cy="130"
+          rx="8"
+          ry="10"
+          fill="var(--fx-const-ai-pupil)"
+        />
+        <ellipse
+          cx="159"
+          cy="130"
+          rx="8"
+          ry="10"
+          fill="var(--fx-const-ai-pupil)"
+        />
+        <circle
+          cx="106"
+          cy="126"
+          r="3"
+          fill="var(--fx-const-ai-pupil-catchlight)"
+        />
+        <circle
+          cx="162"
+          cy="126"
+          r="3"
+          fill="var(--fx-const-ai-pupil-catchlight)"
+        />
       </g>
     </g>
 
     <!-- 嘴与状态灯 -->
     <path
       d="M116 162C123 168 133 168 140 162"
-      stroke="#7AF1F7"
+      stroke="var(--fx-const-ai-mouth)"
       stroke-width="3.5"
       stroke-linecap="round"
     />
@@ -152,12 +192,29 @@ function u(name: string): string {
       width="40"
       height="9"
       rx="4.5"
-      fill="#08212D"
-      stroke="#63E1EA"
+      fill="var(--fx-const-ai-status-base)"
+      stroke="var(--fx-const-ai-status-edge)"
       stroke-opacity=".75"
     />
-    <circle cx="118" cy="194.5" r="2.2" fill="#B5FBFE" />
-    <circle cx="128" cy="194.5" r="2.2" fill="#83F0F6" opacity=".8" />
-    <circle cx="138" cy="194.5" r="2.2" fill="#62D9E6" opacity=".55" />
+    <circle
+      cx="118"
+      cy="194.5"
+      r="2.2"
+      fill="var(--fx-const-ai-status-bright)"
+    />
+    <circle
+      cx="128"
+      cy="194.5"
+      r="2.2"
+      fill="var(--fx-const-ai-status-mid)"
+      opacity=".8"
+    />
+    <circle
+      cx="138"
+      cy="194.5"
+      r="2.2"
+      fill="var(--fx-const-ai-status-dim)"
+      opacity=".55"
+    />
   </g>
 </template>
