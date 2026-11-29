@@ -1,4 +1,5 @@
 /** @fileoverview 训练记录本页选择、权限、串行批量清理与取消。 */
+import { deletionImpact } from '@/testing/modelingDeletionFixtures'
 import { PERMISSION_CODES } from '@dt/contracts'
 import type { ModelingRun, ModelingRunSummary } from '@dt/contracts'
 import * as ui from '@dt/ui'
@@ -62,6 +63,10 @@ function list(rows: ModelingRunSummary[]) {
   })
 }
 beforeEach(() => {
+  vi.spyOn(workflow, 'getModelingDeletionImpact').mockResolvedValue(
+    deletionImpact(),
+  )
+
   localStorage.clear()
   setActivePinia(createPinia())
   vi.spyOn(useAuthStore(), 'can').mockReturnValue(true)
@@ -122,8 +127,16 @@ it('删除逐项反馈引用冲突，跳过在途与正在发布记录并只刷�
   await flushPromises()
   expect(ask).toHaveBeenCalledOnce()
   expect(workflow.deleteModelingRun).toHaveBeenCalledTimes(2)
-  expect(workflow.deleteModelingRun).toHaveBeenNthCalledWith(1, 'r1')
-  expect(workflow.deleteModelingRun).toHaveBeenNthCalledWith(2, 'r2')
+  expect(workflow.deleteModelingRun).toHaveBeenNthCalledWith(
+    1,
+    'r1',
+    deletionImpact().confirmation_token,
+  )
+  expect(workflow.deleteModelingRun).toHaveBeenNthCalledWith(
+    2,
+    'r2',
+    deletionImpact().confirmation_token,
+  )
   expect(modeling.listModelingRunHistory).toHaveBeenCalledTimes(2)
   expect(wrapper.text()).toContain('模型仍被部署引用')
   expect(wrapper.text()).toContain('训练仍在进行')
@@ -247,7 +260,10 @@ it('取消批量确认后单项操作保持可用', async () => {
   expect(wrapper.getComponent(RunTable).props('canPublish')).toBe(true)
   wrapper.getComponent(RunTable).vm.$emit('remove', row('r1'))
   await flushPromises()
-  expect(workflow.deleteModelingRun).toHaveBeenCalledExactlyOnceWith('r1')
+  expect(workflow.deleteModelingRun).toHaveBeenCalledExactlyOnceWith(
+    'r1',
+    deletionImpact().confirmation_token,
+  )
 })
 
 it('待核查结果在检索和游标翻页后仍阻止写入，显式清除才能解锁', async () => {

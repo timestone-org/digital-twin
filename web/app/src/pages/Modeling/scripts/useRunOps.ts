@@ -6,6 +6,7 @@ import type { Ref } from 'vue'
 import { deleteModelingRun, deployModelingRun } from '@/api/modelingWorkflow'
 import { describeError } from '@/composables/useAsyncList'
 import { BizError } from '@/api/client'
+import { useModelingDeletion } from './useModelingDeletion'
 
 interface ActionState {
   busyId: Ref<string>
@@ -13,6 +14,7 @@ interface ActionState {
   toast: ReturnType<typeof useToast>
   isDisposed: () => boolean
   onDone: () => void
+  confirmRemoval: ReturnType<typeof useModelingDeletion>
 }
 async function deployWithConfirmation(runId: string, state: ActionState) {
   try {
@@ -57,22 +59,11 @@ async function remove(
   state: ActionState,
 ): Promise<void> {
   if (state.busyId.value || state.isDisposed()) return
-  const accepted = await state.confirm.ask({
-    title: '删除这次训练记录？',
-    message:
-      '将删除本次训练的配置快照、结果和未被引用的模型，操作无法撤销。正在训练、已部署、绑定公式或用于切换历史的模型会受到保护。',
-    confirmText: '删除训练记录',
-    danger: true,
-  })
-  if (!accepted || state.isDisposed()) return
   state.busyId.value = row.id
   try {
-    await deleteModelingRun(row.id)
-    if (state.isDisposed()) return
+    if (!(await state.confirmRemoval(row.id, '删除这次训练记录？'))) return
     state.toast.success('训练记录已删除')
     state.onDone()
-  } catch (caught) {
-    if (!state.isDisposed()) state.toast.error(describeError(caught))
   } finally {
     if (!state.isDisposed()) state.busyId.value = ''
   }
@@ -88,6 +79,7 @@ export function useRunOps(onDone: () => void) {
     toast: useToast(),
     isDisposed: () => isDisposed,
     onDone,
+    confirmRemoval: useModelingDeletion('run', deleteModelingRun),
   }
   return {
     busyId: state.busyId,

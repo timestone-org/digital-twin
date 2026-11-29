@@ -1,4 +1,5 @@
 /** @fileoverview 模型版本与公式绑定的本页批量管理、权限和失败保护。 */
+import { deletionImpact } from '@/testing/modelingDeletionFixtures'
 import { PERMISSION_CODES } from '@dt/contracts'
 import type { ModelingBinding, ModelingVersionSummary } from '@dt/contracts'
 import * as ui from '@dt/ui'
@@ -73,6 +74,10 @@ async function choose(wrapper: VueWrapper, names: string[]) {
     await wrapper.get(`input[aria-label="选择 ${name}"]`).setValue(true)
 }
 beforeEach(() => {
+  vi.spyOn(workflow, 'getModelingDeletionImpact').mockResolvedValue(
+    deletionImpact(),
+  )
+
   localStorage.clear()
   setActivePinia(createPinia())
   vi.spyOn(useAuthStore(), 'can').mockImplementation((codes) =>
@@ -136,7 +141,10 @@ it('仅管理权限不显示版本删除和两类选择，发布权限可单项�
   await flushPromises()
   await allowed.get('button[aria-label="删除"]').trigger('click')
   await flushPromises()
-  expect(workflow.deleteModelingVersion).toHaveBeenCalledWith('v1')
+  expect(workflow.deleteModelingVersion).toHaveBeenCalledWith(
+    'v1',
+    deletionImpact().confirmation_token,
+  )
 })
 it('批量删除版本保留冲突选择并只刷新一次，不提供批量发布', async () => {
   vi.mocked(workflow.deleteModelingVersion).mockRejectedValueOnce(
@@ -162,6 +170,32 @@ it('批量删除版本保留冲突选择并只刷新一次，不提供批量发�
     wrapper.get<HTMLInputElement>('input[aria-label="选择 模型 v2 v1"]').element
       .checked,
   ).toBe(false)
+})
+
+it('共享换版历史先被删后，下一项使用新范围重新确认', async () => {
+  const updated = deletionImpact({ confirmation_token: 'b'.repeat(64) })
+  const preview = vi.mocked(workflow.getModelingDeletionImpact)
+  preview
+    .mockResolvedValueOnce(deletionImpact({ switch_count: 1 }))
+    .mockResolvedValueOnce(deletionImpact({ switch_count: 1 }))
+    .mockResolvedValueOnce(updated)
+  vi.mocked(workflow.deleteModelingVersion)
+    .mockResolvedValueOnce(undefined)
+    .mockRejectedValueOnce(new BizError(41446, '删除范围已变化', 409, 'trace'))
+  const wrapper = open()
+  await flushPromises()
+  await choose(wrapper, ['模型 v1 v1', '模型 v2 v1'])
+  await button(wrapper, '批量删除模型').trigger('click')
+  await flushPromises()
+  expect(ask).toHaveBeenCalledTimes(2)
+  expect(ask).toHaveBeenLastCalledWith(
+    expect.objectContaining({ title: '删除范围已变化，重新确认？' }),
+  )
+  expect(workflow.deleteModelingVersion).toHaveBeenLastCalledWith(
+    'v2',
+    updated.confirmation_token,
+  )
+  expect(wrapper.text()).toContain('成功 2')
 })
 it('批量下线走归档而不删除，已下线版本跳过并说明影响', async () => {
   vi.mocked(modeling.listModelingVersions).mockResolvedValue({

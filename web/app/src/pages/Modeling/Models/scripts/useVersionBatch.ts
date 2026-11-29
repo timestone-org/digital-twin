@@ -6,6 +6,7 @@ import { computed } from 'vue'
 import * as modeling from '@/api/modeling'
 import { deleteModelingVersion } from '@/api/modelingWorkflow'
 import { useAuthStore } from '@/stores/auth'
+import { batchDeletion } from '../../scripts/modelingDeletion'
 import { useModelingBatch } from '../../scripts/useModelingBatch'
 
 export function useVersionBatch(
@@ -34,13 +35,9 @@ export function useVersionBatch(
   )
   async function remove(): Promise<void> {
     if (!allowed.value || isDisabled()) return
-    const report = await batch.run({
-      label: '批量删除模型',
-      message:
-        '永久删除选中的模型版本，原训练记录保留。正在部署、绑定公式或用于切换历史的版本由服务端拒绝删除，每项结果分别保留。',
-      danger: true,
-      action: (row) => deleteModelingVersion(row.id),
-    })
+    const report = await batch.run(
+      batchDeletion('version', deleteModelingVersion),
+    )
     if (report !== null) await onDone()
   }
   async function retire(): Promise<void> {

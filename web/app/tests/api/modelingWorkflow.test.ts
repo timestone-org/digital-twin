@@ -80,3 +80,22 @@ it('记录与模型清理接受204响应，不读取信封data', async () => {
     expect.objectContaining({ method: 'DELETE' }),
   )
 })
+
+it('确认删除发送预览凭据与幂等键', async () => {
+  const signal = new AbortController().signal
+  await api.getModelingDeletionImpact('pipeline', 'p1', signal)
+  expect(requestData).toHaveBeenCalledWith(
+    '/modeling-pipelines/p1/deletion-impact',
+    { baseUrl: '/api/v1/platform', signal },
+  )
+  const confirmation_token = 'a'.repeat(64)
+  await api.deleteModelingRun('r1', confirmation_token)
+  expect(request).toHaveBeenCalledWith(
+    '/modeling-runs/r1:delete',
+    expect.objectContaining({
+      method: 'POST',
+      body: { confirmation_token },
+      headers: { 'Idempotency-Key': expect.any(String) },
+    }),
+  )
+})
