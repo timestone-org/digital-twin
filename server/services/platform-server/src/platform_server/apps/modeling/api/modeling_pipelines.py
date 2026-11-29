@@ -11,9 +11,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.auth import CallerContext
 from lib.web import ApiResponse, Page, PageParams, ok, page_params
+from platform_server.apps.modeling.api.deletion import confirm
 from platform_server.apps.modeling.catalog import MODELING_VIEW
 from platform_server.apps.modeling.deps import (
     WriteGate,
+    get_durable_manage_context,
     get_instance_write_context,
     get_manage_context,
     get_run_context,
@@ -31,11 +33,20 @@ from platform_server.apps.modeling.schemas import (
     RunStartIn,
 )
 from platform_server.apps.modeling.schemas.common import SearchText
+from platform_server.apps.modeling.schemas.deletion import (
+    DeletionTarget,
+    ModelingDeletionImpactOut,
+    ModelingDeletionIn,
+)
 from platform_server.apps.modeling.services import (
     Actor,
     RunContext,
+    deletion,
     pipeline_service,
     run_service,
+)
+from platform_server.apps.modeling.services.command_gate import (
+    DurableModelingGate,
 )
 from platform_server.settings import API_PREFIX
 
@@ -47,6 +58,9 @@ SessionDep = Annotated[AsyncSession, Depends(get_session)]
 PageDep = Annotated[PageParams, Depends(page_params)]
 ViewDep = Annotated[CallerContext, Depends(require(MODELING_VIEW))]
 ManageDep = Annotated[WriteGate, Depends(get_manage_context)]
+DurableManageDep = Annotated[
+    DurableModelingGate, Depends(get_durable_manage_context)
+]
 RunDep = Annotated[RunContext, Depends(get_run_context)]
 RunWriteDep = Annotated[WriteGate, Depends(get_instance_write_context)]
 
@@ -138,6 +152,30 @@ async def update_pipeline(
             session, pipeline_id=pipeline_id, payload=payload
         )
     )
+
+
+@router.get(
+    "/{pipeline_id}/deletion-impact",
+    response_model=ApiResponse[ModelingDeletionImpactOut],
+    summary="预览删除影响",
+)
+async def preview_deletion(
+    pipeline_id: uuid.UUID, session: SessionDep, caller: ViewDep
+) -> ApiResponse[ModelingDeletionImpactOut]:
+    return ok(
+        await deletion.preview(
+            session, DeletionTarget("pipeline", pipeline_id), caller
+        )
+    )
+
+
+@router.post("/{pipeline_id}:delete", status_code=204, summary="确认删除")
+async def confirm_deletion(
+    pipeline_id: uuid.UUID,
+    payload: ModelingDeletionIn,
+    write: DurableManageDep,
+) -> None:
+    await confirm(write, DeletionTarget("pipeline", pipeline_id), payload)
 
 
 @router.delete(

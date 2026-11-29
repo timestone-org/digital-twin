@@ -30,6 +30,7 @@ CommandOperation = Literal[
     "cancel_run",
     "deploy_run",
     "delete_run",
+    "delete_pipeline",
     "create_workflow_from_template",
 ]
 CommandState = Literal["pending", "unknown", "succeeded", "failed"]
