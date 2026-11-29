@@ -81,17 +81,6 @@ const text = computed(() => props.label ?? STATUS_LABEL[props.status])
   }
 }
 
-@keyframes dt-status-badge-alarm {
-  0%,
-  100% {
-    box-shadow: 0 0 0 rgba(var(--state-danger-rgb), 0);
-  }
-
-  50% {
-    box-shadow: 0 0 8px rgba(var(--state-danger-rgb), 0.55);
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
   .dt-status-badge--alarm {
     animation: none;

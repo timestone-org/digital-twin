@@ -299,12 +299,6 @@ watch(
   box-shadow: none;
 }
 
-@keyframes ai-caret {
-  to {
-    visibility: hidden;
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
   .ai-said--live::after {
     animation: none;

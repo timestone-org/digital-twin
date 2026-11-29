@@ -233,28 +233,6 @@ function onKeydown(event: KeyboardEvent): void {
   border-radius: 0 0 var(--radius-md) var(--radius-md);
 }
 
-@keyframes dt-node-modal-fade {
-  from {
-    opacity: 0;
-  }
-
-  to {
-    opacity: 1;
-  }
-}
-
-@keyframes dt-node-modal-rise {
-  from {
-    opacity: 0;
-    transform: translateY(12px) scale(0.985);
-  }
-
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
   .dt-node-modal__backdrop,
   .dt-node-modal__panel {

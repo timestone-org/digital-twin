@@ -1,0 +1,139 @@
+// 共享组件的关键帧，由 tokens.scss 装配到各宿主。
+
+@layer components {
+  @keyframes dc-cell-alarm {
+    0%,
+    100% {
+      box-shadow: 0 0 0
+        color-mix(in srgb, var(--dc-alarm, var(--state-danger)) 0%, transparent);
+    }
+
+    50% {
+      box-shadow: 0 0 14px
+        color-mix(
+          in srgb,
+          var(--dc-alarm, var(--state-danger)) 55%,
+          transparent
+        );
+    }
+  }
+
+  @keyframes dc-cell-blink {
+    0%,
+    100% {
+      opacity: 1;
+    }
+
+    50% {
+      opacity: 0.45;
+    }
+  }
+
+  @keyframes dt-twin2d-breathe {
+    0%,
+    100% {
+      opacity: 0.45;
+    }
+
+    50% {
+      opacity: 0.85;
+    }
+  }
+
+  @keyframes dt-scroll-marquee {
+    from {
+      transform: translateY(0);
+    }
+
+    to {
+      transform: translateY(var(--dt-scroll-distance, 0));
+    }
+  }
+
+  @keyframes dt-status-badge-alarm {
+    0%,
+    100% {
+      box-shadow: 0 0 0 rgba(var(--state-danger-rgb), 0);
+    }
+
+    50% {
+      box-shadow: 0 0 8px rgba(var(--state-danger-rgb), 0.55);
+    }
+  }
+
+  @keyframes dt-node-modal-fade {
+    from {
+      opacity: 0;
+    }
+
+    to {
+      opacity: 1;
+    }
+  }
+
+  @keyframes dt-node-modal-rise {
+    from {
+      opacity: 0;
+      transform: translateY(12px) scale(0.985);
+    }
+
+    to {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+  }
+
+  @keyframes dt-node-enter {
+    from {
+      opacity: 0;
+      transform: translateY(14px) scale(0.98);
+    }
+
+    to {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+  }
+
+  @keyframes dt-btn-spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
+  @keyframes dt-icon-spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
+  @keyframes dt-progress-slide {
+    from {
+      transform: translateX(-120%);
+    }
+    to {
+      transform: translateX(320%);
+    }
+  }
+
+  @keyframes dt-progress-spin {
+    to {
+      transform: rotate(270deg);
+    }
+  }
+
+  @keyframes dt-skeleton-shimmer {
+    from {
+      background-position: 200% 0;
+    }
+    to {
+      background-position: -200% 0;
+    }
+  }
+
+  @keyframes dt-spinner-spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+}

@@ -71,8 +71,9 @@ app/src/styles/
 - `@dt/ui` 的三档控件尺寸由 `packages/ui/src/styles/_control.scss` 的 mixin 统一给：
   各组件各抄一遍会出现「同一档不同高、不同字号」的静默漂移。
 - app 侧的断点与共用混入在 `app/src/styles/_tokens-bridge.scss`。
-- ⚠ `@keyframes` 定义在全局 `_animations.scss`，**不放 SFC 的 scoped 块**：
-  scoped 会给块内 keyframes 改名加 hash，跨组件复用必然失配。
+- `@keyframes` 放在全局 `_animations.scss`。应用专用动效归 `app/src/styles/`，
+  共享包的动效归 `packages/tokens/src/`，由 `tokens.scss` 加载，供应用和 Storybook 共用。
+  组件的触发条件与时序仍在 scoped 样式里。
 
 ### 3.1 换肤
 

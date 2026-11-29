@@ -5,6 +5,8 @@
  * 保证 @dt/ui 可以脱离 app 独立使用。Tailwind 工具类的桥接在 app 的 theme.css。
  */
 
+@use 'animations';
+
 :root {
   /* —— surface —— */
   --surface-base: #010d1e;

@@ -80,15 +80,6 @@ function lineWidth(index: number): string {
   gap: 10px;
 }
 
-@keyframes dt-skeleton-shimmer {
-  from {
-    background-position: 200% 0;
-  }
-  to {
-    background-position: -200% 0;
-  }
-}
-
 @include ctl.reduced-motion {
   .dt-skeleton {
     animation: none;

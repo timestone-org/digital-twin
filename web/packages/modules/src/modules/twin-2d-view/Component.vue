@@ -455,17 +455,6 @@ function onCanvasClick(event: MouseEvent): void {
   color: var(--state-danger);
 }
 
-@keyframes dt-twin2d-breathe {
-  0%,
-  100% {
-    opacity: 0.45;
-  }
-
-  50% {
-    opacity: 0.85;
-  }
-}
-
 // 关掉的是 keyframes，不关 transition（§9.3）
 @media (prefers-reduced-motion: reduce) {
   .dt-twin2d__readout--pending {

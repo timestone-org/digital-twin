@@ -164,14 +164,4 @@ onBeforeUnmount(() => {
 .dt-scrolllist__copy {
   flex: none;
 }
-
-@keyframes dt-scroll-marquee {
-  from {
-    transform: translateY(0);
-  }
-
-  to {
-    transform: translateY(var(--dt-scroll-distance, 0));
-  }
-}
 </style>
