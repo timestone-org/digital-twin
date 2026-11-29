@@ -26,16 +26,22 @@ cd "$(dirname "$0")/.."
 # before 写与 origin/main 的合并基：增量覆盖那步以它为基线，于是这里判的
 # 「这条分支相对 main 改了什么」与合并后在 GitHub 上判的是同一段 diff。
 EVENT=""
-cleanup() { rm -f "${EVENT:-}"; }
+ARTIFACTS=""
+cleanup() {
+  rm -f "${EVENT:-}"
+  if [[ -n "$ARTIFACTS" ]]; then rm -rf "$ARTIFACTS"; fi
+}
 trap cleanup EXIT
 
 act_push() {
   if [[ -z "${EVENT}" ]]; then
     EVENT=$(mktemp)
+    ARTIFACTS=$(mktemp -d)
     printf '{"ref":"refs/heads/main","before":"%s"}\n' \
       "$(git merge-base origin/main HEAD 2>/dev/null || true)" >"${EVENT}"
   fi
-  act push --eventpath "${EVENT}" "$@"
+  act push --env-file /dev/null --eventpath "${EVENT}" \
+    --artifact-server-path "$ARTIFACTS" "$@"
 }
 
 # 闸门脚本只用标准库，但要 3.12：系统 python3 可能是 3.9
@@ -119,7 +125,7 @@ case "${1:-}" in
   '')
     # ⚠ act 的 -j 是单值旗标，传多次只有最后一个生效——`-j a -j b` 会静默地
     # 只跑 b，而输出里看不出少跑了谁（依赖作业照样出现在日志里）。逐个跑。
-    for job in hygiene structure server-static web-static; do
+    for job in hygiene structure server-static web-static web-lint; do
       echo "── act: ${job} ──"
       act_push -j "${job}"
     done

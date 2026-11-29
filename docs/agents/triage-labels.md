@@ -12,8 +12,4 @@ skills 用五个标准分诊角色说话。这张表把角色映射到本仓 iss
 
 skill 提到某个角色时（例如"打上 AFK-ready 分诊标签"），用表中对应的标签串。
 
-右列改成你实际在用的词表即可。**标签串本身保持英文**——`gh issue edit --add-label` 是按字面匹配的。
-
-> 标签尚未在 GitHub 上创建。`gh issue edit --add-label` 遇到不存在的标签会直接失败，
-> 不会降级处理，所以分诊类 skill 会在用到的那一刻报错。接上 remote 之后先把这五个
-> 标签建出来；日后若在此表改名，也要先建新标签再改表。
+右列记录 GitHub 上的标签名。`gh issue edit --add-label` 按字面匹配，改用其他标签时先在 GitHub 创建，再更新表格。

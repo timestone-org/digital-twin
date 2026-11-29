@@ -111,6 +111,7 @@ function setup(options: SetupOptions = {}) {
     if (at < 0) bindings.push(one)
     else bindings.splice(at, 1, one)
   })
+  const writeMany = vi.fn<(list: readonly BindingPayload[]) => void>()
   const drop = vi.fn<(fieldKey: string) => void>()
   const save = vi.fn(() =>
     Promise.resolve({
@@ -127,6 +128,7 @@ function setup(options: SetupOptions = {}) {
     patchConfig,
     bindings: () => bindings,
     write,
+    writeMany,
     drop,
     nodeId: () => 'n1',
     nodeLabel: () => '厂区三维',
@@ -140,6 +142,7 @@ function setup(options: SetupOptions = {}) {
   return {
     surface: createTwinSurface(deps),
     write,
+    writeMany,
     drop,
     save,
     stageEl,
@@ -808,7 +811,7 @@ describe('解绑定', () => {
 
 describe('照抄绑定', () => {
   it('两块牌之间按字段名对，行号差多少都不影响', async () => {
-    const { surface, write } = setup({
+    const { surface, writeMany } = setup({
       // 1 号机组的「温度」是第 0 行，2 号机组的「温度」是第 2 行
       bindings: [point('panelValues[0].value', 'src:K1_TT01')],
     })
@@ -828,15 +831,17 @@ describe('照抄绑定', () => {
         is_overwrite: false,
       },
     ])
-    expect(write.mock.calls[0]?.[0]).toMatchObject({
-      fieldKey: 'panelValues[2].value',
-      nodeKey: 'src:K1_TT01',
-    })
+    expect(writeMany).toHaveBeenCalledWith([
+      expect.objectContaining({
+        fieldKey: 'panelValues[2].value',
+        nodeKey: 'src:K1_TT01',
+      }),
+    ])
   })
 
   // ⚠ 这是这套数组绑定最容易「每条都有值、全接错对象」的地方
   it('对不上名字的行进 skipped，绝不退回按行号硬抄', async () => {
-    const { surface, write } = setup({
+    const { surface, writeMany } = setup({
       // 「流量」在 2 号机组上没有对应字段
       bindings: [point('panelValues[1].value', 'src:K1_FT01')],
     })
@@ -850,11 +855,11 @@ describe('照抄绑定', () => {
     expect(plan.skipped).toEqual([
       { from_field_key: 'panelValues[1].value', reason: '目标处没有同名的行' },
     ])
-    expect(write).not.toHaveBeenCalled()
+    expect(writeMany).not.toHaveBeenCalled()
   })
 
   it('只看不动手时一条都不写', async () => {
-    const { surface, write } = setup({
+    const { surface, writeMany } = setup({
       bindings: [point('panelValues[0].value', 'src:K1_TT01')],
     })
 
@@ -866,7 +871,7 @@ describe('照抄绑定', () => {
 
     expect(plan.is_dry_run).toBe(true)
     expect((plan.copied as unknown[]).length).toBe(1)
-    expect(write).not.toHaveBeenCalled()
+    expect(writeMany).not.toHaveBeenCalled()
   })
 
   it('认不出的实体一律抛，不交一份空计划', async () => {

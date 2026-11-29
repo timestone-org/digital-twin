@@ -38055,7 +38055,7 @@
         ]
       },
       "post": {
-        "description": "发布成功运行；Args: payload, session, response, write, store。",
+        "description": "发布成功运行；Args: payload, response, write, publication。",
         "operationId": "publish_version_api_v1_platform_modeling_model_versions_post",
         "parameters": [
           {

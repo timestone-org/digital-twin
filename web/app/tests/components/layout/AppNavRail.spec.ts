@@ -12,8 +12,10 @@ import type { VueWrapper } from '@vue/test-utils'
 import { PERMISSION_CODES } from '@dt/contracts'
 
 import * as authApi from '@/api/auth'
+import * as hierarchyApi from '@/api/hierarchy'
 import AppNavRail from '@/components/layout/AppNavRail.vue'
 import { useAuthStore } from '@/stores/auth'
+import { deferred } from '@/testing/hierarchyHarness'
 
 const replace = vi.fn()
 let currentPath = '/system/users'
@@ -28,6 +30,12 @@ vi.mock('vue-router', () => ({
 }))
 
 const STORAGE_KEY = 'dt.sidebar.collapsed'
+const HIERARCHY_ENABLED = {
+  is_enabled: true,
+  max_nodes: 300,
+  max_edges: 2000,
+  history_limit: 50,
+}
 
 it('菜单形态显示完整导航且不改变桌面折叠偏好', () => {
   localStorage.setItem(STORAGE_KEY, '1')
@@ -57,6 +65,10 @@ beforeEach(() => {
   localStorage.clear()
   currentPath = '/system/users'
   replace.mockReset()
+  vi.spyOn(hierarchyApi, 'capabilities').mockResolvedValue({
+    ...HIERARCHY_ENABLED,
+    is_enabled: false,
+  })
 })
 
 afterEach(() => {
@@ -173,6 +185,47 @@ describe('AppNavRail · 展开态', () => {
     const second = render(['user:view'])
     expect(toggleGroup(second).attributes('aria-expanded')).toBe('true')
     expect(second.find('a[href="/system/users"]').exists()).toBe(true)
+  })
+
+  it('切页保留桌面导航滚动位置，会话结束后重置', async () => {
+    const first = render(['user:view'])
+    const nav = first.get<HTMLElement>('#app-nav')
+    nav.element.scrollTop = 240
+    await nav.trigger('scroll')
+    first.unmount()
+
+    currentPath = '/system/roles'
+    const second = render(['user:view'])
+    expect(second.get('#app-nav').element.scrollTop).toBe(240)
+    second.unmount()
+
+    useAuthStore().accessToken = null
+    const afterLogin = render(['user:view'])
+    expect(afterLogin.get('#app-nav').element.scrollTop).toBe(0)
+    afterLogin.unmount()
+  })
+
+  it('切页探测层级图时沿用上次结果，新结果不可用时隐藏入口', async () => {
+    localStorage.setItem('dt.nav.openGroups', JSON.stringify(['tools']))
+    const next = deferred<typeof HIERARCHY_ENABLED>()
+    const probe = vi
+      .mocked(hierarchyApi.capabilities)
+      .mockResolvedValueOnce(HIERARCHY_ENABLED)
+      .mockReturnValueOnce(next.promise)
+    const codes = [PERMISSION_CODES.userView, PERMISSION_CODES.hierarchyView]
+    const first = render(codes)
+    await flushPromises()
+    expect(first.find('a[href="/tools/hierarchy"]').exists()).toBe(true)
+    first.unmount()
+
+    currentPath = '/system/roles'
+    const second = render(codes)
+    expect(probe).toHaveBeenCalledTimes(2)
+    expect(second.find('a[href="/tools/hierarchy"]').exists()).toBe(true)
+    next.resolve({ ...HIERARCHY_ENABLED, is_enabled: false })
+    await flushPromises()
+    expect(second.find('a[href="/tools/hierarchy"]').exists()).toBe(false)
+    second.unmount()
   })
 
   it('当前子项标成 aria-current="page"', () => {

@@ -41,9 +41,12 @@ from platform_server.apps.modeling.schemas import (
 from platform_server.apps.modeling.services import (
     Actor,
     deployment_service,
-    model_service,
 )
 from platform_server.apps.modeling.services.run_executor import execute_graph
+from platform_server.apps.modeling.services.workflow_publication import (
+    PublicationContext,
+    VersionPublicationCommand,
+)
 from platform_server.settings import Settings
 
 pytestmark = pytest.mark.requires_postgres
@@ -365,11 +368,13 @@ async def _seed_trained_run(
 
 async def _publish(database: Database, run_id: uuid.UUID) -> None:
     async with database.session() as session:
-        await model_service.publish_version(
+        publication = VersionPublicationCommand(
             session,
-            payload=ModelVersionCreateIn(run_id=run_id, name="能源模型"),
-            actor=Actor(user_id="test", name="测试员"),
+            ModelVersionCreateIn(run_id=run_id, name="能源模型"),
+            PublicationContext(database, Actor("test", "测试员"), None),
         )
+        await publication.prepare()
+        await publication.execute()
 
 
 async def test_concurrent_publication_of_one_run_reuses_the_frozen_version(
@@ -390,16 +395,18 @@ async def test_concurrent_publication_of_one_run_reuses_the_frozen_version(
     try:
         run_id = await _seed_trained_run(database, pipeline_id)
         async with database.session() as first:
+            publication = VersionPublicationCommand(
+                first,
+                ModelVersionCreateIn(run_id=run_id, name="首次发布"),
+                PublicationContext(database, Actor("test", "测试员"), None),
+            )
+            await publication.prepare()
             await first.execute(
                 select(ModelingPipeline.id)
                 .where(ModelingPipeline.id == pipeline_id)
                 .with_for_update()
             )
-            await model_service.publish_version(
-                first,
-                payload=ModelVersionCreateIn(run_id=run_id, name="首次发布"),
-                actor=Actor(user_id="test", name="测试员"),
-            )
+            await publication.execute()
             event.listen(engine, "before_cursor_execute", observe, named=True)
             competing = asyncio.create_task(_publish(database, run_id))
             await asyncio.wait_for(reached_lock.wait(), timeout=5)

@@ -36,6 +36,7 @@ from concurrent.futures import Executor
 from dataclasses import dataclass
 
 from knowledge_server.apps.knowledge import crud
+from knowledge_server.apps.knowledge.errors import IngestFailed
 from knowledge_server.apps.knowledge.services import (
     docx_preview,
     ingest_figures,
@@ -48,10 +49,7 @@ from knowledge_server.apps.knowledge.services.chunking import (
     limits_for,
     oversized,
 )
-from knowledge_server.apps.knowledge.services.embedding import (
-    Embedder,
-    EmbeddingUnavailable,
-)
+from knowledge_server.apps.knowledge.services.embedding import Embedder
 from knowledge_server.apps.knowledge.services.embedding.space import for_base
 from knowledge_server.apps.knowledge.services.indexing import (
     IndexPair,
@@ -83,8 +81,7 @@ from lib.objectstore import ObjectStore
 
 _logger = get_logger("knowledge.ingest")
 
-READY = "ready"
-FAILED = "failed"
+__all__ = ["IngestDeps", "IngestFailed", "Sessions", "ingest", "mark_failed"]
 
 # 开一个新事务的口子。⚠ 定义在 `ingest_figures` 里而不是这里：那一份不 import
 # 这一份，所以由它持有别名不会成环
@@ -97,15 +94,6 @@ Refresh = Callable[[], Awaitable[object]]
 
 async def _no_refresh() -> None:
     """不刷目录。用例里那些自己塞了假嵌入档的用不着它。"""
-
-
-class IngestFailed(RuntimeError):
-    """这一份文档摄不进来，而且重试没有意义。
-
-    ⚠ 与「此刻拿不到」（`SourceUnavailable`）分开：后者重试有意义（对方抖了
-    一下），前者一万次也一样（格式不认、原件没了）。混成一档的话，一份解不动
-    的文档会被无限认领重投。
-    """
 
 
 @dataclass(frozen=True)
@@ -374,41 +362,6 @@ async def _embeddable(
     )
 
 
-async def _staged(
-    sessions: Sessions, document_id: uuid.UUID, status: str
-) -> None:
-    """把状态推到下一段，自己一个事务。
-
-    Args: sessions, document_id, status。
-    """
-    async with sessions() as session:
-        await crud.document.mark_status(session, document_id, status)
-
-
-async def _figures_of(
-    deps: IngestDeps,
-    document: _Pending,
-    parsed: ParsedDocument,
-) -> ingest_figures.PreparedFigures:
-    """存图那一段，把它的失败翻成「这份文档摄不进来」。
-
-    ⚠ **不新增摄取状态**：状态是线上契约（CHECK 与前端文案都按那几档写的），
-    而写图本来就是解析产出的一部分，算在 `parsing` 这一段里。
-
-    Args: deps, document, parsed。
-    """
-    if deps.store is None:
-        return ingest_figures.PreparedFigures([], {})
-    try:
-        return await ingest_figures.prepare_figures(
-            deps.store,
-            (document.base_id, document.document_id),
-            parsed,
-        )
-    except ingest_figures.FigureStoreFailed as error:
-        raise IngestFailed(str(error)) from error
-
-
 async def ingest(
     sessions: Sessions,
     deps: IngestDeps,
@@ -430,15 +383,25 @@ async def ingest(
             document_id=str(document_id),
         )
         return "skipped"
+    publisher = ingest_vectors.Publisher(
+        sessions, deps.embedder, deps.batch_size, deps.store
+    )
+    source = ingest_vectors.Source(
+        document.base_id, document.document_id, document.generation
+    )
     if document.saved_chunk_count:
-        await _reindex_saved(sessions, deps, document)
-        return READY
+        await deps.refresh()
+        return await publisher.rebuild(source, document.saved_chunk_count)
     await _embeddable(sessions, deps, document.base_id)
     raw = await _raw_of(sessions, deps, document)
     # ⚠ 先落派生物再解析，避免 PDF 与带图的 ParsedDocument 同时占住内存
     await _previewed(deps, document, raw)
     parsed = await _parsed(deps, raw)
-    await _staged(sessions, document.document_id, "chunking")
+    async with sessions() as session:
+        if not await crud.document.mark_ingest_status(
+            session, document.document_id, document.generation, "chunking"
+        ):
+            return "skipped"
     chunks = _chunked(parsed, "", _limits(deps))
     _logger.info(
         "ingest_chunked",
@@ -447,68 +410,14 @@ async def ingest(
         chunks=len(chunks),
         max_tokens=max((one.token_count for one in chunks), default=0),
     )
-    await _publish_parsed(sessions, deps, document, parsed, chunks)
-    return READY
-
-
-async def _reindex_saved(
-    sessions: Sessions, deps: IngestDeps, document: _Pending
-) -> None:
-    await deps.refresh()
-    source = ingest_vectors.Source(
-        document.base_id, document.document_id, document.generation
-    )
-    await _staged(sessions, document.document_id, "embedding")
-    try:
-        await ingest_vectors.reindex_saved(
-            sessions,
-            source,
-            deps.embedder,
-            deps.batch_size,
-            document.saved_chunk_count,
-        )
-    except EmbeddingUnavailable as error:
-        await ingest_vectors.defer_saved(sessions, source, str(error))
-        raise IngestFailed(str(error)) from error
-
-
-async def _publish_parsed(
-    sessions: Sessions,
-    deps: IngestDeps,
-    document: _Pending,
-    parsed: ParsedDocument,
-    chunks: tuple[Chunk, ...],
-) -> None:
-    """保存原文与已核实的向量，或登记等待整库重嵌的文档。
-
-    Args: sessions, deps, document, parsed, chunks。
-    """
-    source = ingest_vectors.Source(
-        document.base_id, document.document_id, document.generation
-    )
-    await _staged(sessions, document.document_id, "embedding")
-    figures: ingest_figures.PreparedFigures | None = None
-    try:
-        async with ingest_vectors.verified(
-            sessions, source, deps.embedder, chunks, deps.batch_size
-        ) as batch:
-            figures = await _figures_of(deps, document, parsed)
-            async with sessions() as session:
-                await ingest_vectors.publish_document(
-                    session, batch, deps.embedder, chunks, figures
-                )
-    except EmbeddingUnavailable as error:
-        if figures is None:
-            figures = await _figures_of(deps, document, parsed)
-        async with sessions() as session:
-            await ingest_vectors.defer(
-                session, source, chunks, figures, str(error)
-            )
-        raise IngestFailed(str(error)) from error
+    return await publisher.publish_chunks(source, chunks, parsed)
 
 
 async def mark_failed(
-    sessions: Sessions, document_id: uuid.UUID, reason: str
+    sessions: Sessions,
+    document_id: uuid.UUID,
+    reason: str,
+    generation: uuid.UUID | None = None,
 ) -> None:
     """把一份文档记成失败，原因写成一句人话。
 
@@ -517,7 +426,9 @@ async def mark_failed(
     ⚠ 自己一个事务：调用它的时候管线那几个事务早已各自了结，而失败这件事
     必须落下去——挂在别人的事务上，一次回滚就把它一起抹了。
 
-    Args: sessions, document_id, reason。
+    Args: sessions, document_id, reason, generation。
     """
     async with sessions() as session:
-        await crud.document.mark_status(session, document_id, FAILED, reason)
+        await crud.document.mark_ingest_status(
+            session, document_id, generation, "failed", reason
+        )

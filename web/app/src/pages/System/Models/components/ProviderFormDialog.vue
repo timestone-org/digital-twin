@@ -23,6 +23,7 @@ import ModelReasoningField from './ModelReasoningField.vue'
 import * as llm from '@/api/llmProviders'
 import { describeError } from '@/composables/useAsyncList'
 import { useFormDirty } from '@/composables/useFormDirty'
+import { MODEL_KIND_LABELS } from '../scripts/modelLabels'
 import {
   DEFAULT_KIND,
   emptyForm,
@@ -46,15 +47,9 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   'update:modelValue': [value: boolean]
-  saved: [message: string]
+  saved: [message: string, providerId: string]
 }>()
 
-const MODEL_KIND_LABELS: Readonly<Record<string, string>> = {
-  chat: '对话',
-  embedding: '嵌入',
-  rerank: '重排',
-  parser: '文档解析',
-}
 // 方言体那一格的示例。⚠ 绑成表达式而不是写在模板属性里：JSON 里的双引号会让
 // 模板属性的引号风格在 prettier 与 eslint 之间打架
 const EXTRA_BODY_EXAMPLE = '例如 {"enable_thinking": true}'
@@ -218,14 +213,16 @@ async function onSubmit(): Promise<void> {
   error.value = null
   try {
     if (props.provider) {
-      await llm.updateProvider(
+      const provider = await llm.updateProvider(
         props.provider.id,
         toUpdateInput(form.value, kind.value),
       )
-      emit('saved', '供应商已更新')
+      emit('saved', '供应商已更新', provider.id)
     } else {
-      await llm.createProvider(toCreateInput(form.value, kind.value))
-      emit('saved', '供应商已创建')
+      const provider = await llm.createProvider(
+        toCreateInput(form.value, kind.value),
+      )
+      emit('saved', '供应商已创建', provider.id)
     }
     emit('update:modelValue', false)
   } catch (caught) {

@@ -4,7 +4,7 @@
  * 就地展开）与**折叠**（图标条、二级悬停飞出），形态记在 localStorage。
  * 顶部 Logo 回工作台，底部头像进个人中心与登出。新增页面只加 `navItems.ts`。
  */
-import { computed } from 'vue'
+import { computed, onActivated, onMounted, useTemplateRef, watch } from 'vue'
 import { PERMISSION_CODES } from '@dt/contracts'
 import { useHierarchyAvailability } from '@/composables/useHierarchyAvailability'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
@@ -13,8 +13,9 @@ import { DtButton, DtIcon } from '@dt/ui'
 import { AppLogo } from '@/components/brand'
 import { appConfig } from '@/config/app'
 import { useSidebar } from '@/composables/useSidebar'
-import { useWorkspace } from '@/features/workspace/context'
+import { useWorkspace, useWorkspacePage } from '@/features/workspace/context'
 import { useAuthStore } from '@/stores/auth'
+import { useSidebarScrollStore } from '@/stores/sidebarScroll'
 import AppNavGroupFlyout from './AppNavGroupFlyout.vue'
 import AppNavGroupTree from './AppNavGroupTree.vue'
 import { NAV_ITEMS } from './navItems'
@@ -24,9 +25,29 @@ const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
 const workspace = useWorkspace()
+const page = useWorkspacePage()
 const props = defineProps<{ menu?: boolean }>()
 const { isCollapsed: preferredCollapsed, toggle } = useSidebar()
 const isCollapsed = computed(() => !props.menu && preferredCollapsed.value)
+const sidebarScroll = useSidebarScrollStore()
+const nav = useTemplateRef<HTMLElement>('nav')
+const tracksScroll = computed(
+  () => !props.menu && !isCollapsed.value && page?.active.value !== false,
+)
+
+function rememberScroll(): void {
+  if (tracksScroll.value && nav.value)
+    sidebarScroll.scrollTop = nav.value.scrollTop
+}
+
+function restoreScroll(): void {
+  if (tracksScroll.value && nav.value)
+    nav.value.scrollTop = sidebarScroll.scrollTop
+}
+
+onMounted(restoreScroll)
+onActivated(restoreScroll)
+watch(tracksScroll, restoreScroll, { flush: 'post' })
 
 const hierarchyAvailable = useHierarchyAvailability(() =>
   auth.can([PERMISSION_CODES.hierarchyView]),
@@ -106,9 +127,11 @@ async function onLogout(): Promise<void> {
          等一级项多到折叠态也需要滚时，得把面板改成 teleport + fixed 定位。 -->
     <nav
       id="app-nav"
+      ref="nav"
       class="flex flex-1 flex-col gap-1.5 py-3"
       :class="isCollapsed ? 'items-center' : 'overflow-y-auto px-2'"
       aria-label="主导航"
+      @scroll.passive="rememberScroll"
     >
       <template v-for="item in items" :key="item.key">
         <AppNavGroupFlyout

@@ -1,10 +1,11 @@
 """逐批核验实际模型回答，确认后才整体替换一份文档的已发布块。"""
 
 import uuid
-from collections.abc import AsyncGenerator, Callable, Sequence
-from contextlib import AbstractAsyncContextManager, asynccontextmanager
+from collections.abc import AsyncGenerator, Sequence
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from typing import Literal
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -13,6 +14,10 @@ from knowledge_server.apps.knowledge import crud
 from knowledge_server.apps.knowledge.crud import ingest_vectors as vectors
 from knowledge_server.apps.knowledge.crud import reembedding as jobs
 from knowledge_server.apps.knowledge.crud import source_records
+from knowledge_server.apps.knowledge.errors import (
+    IngestFailed,
+    RecordedIngestFailure,
+)
 from knowledge_server.apps.knowledge.models import (
     KnowledgeBase,
     KnowledgeChunk,
@@ -28,10 +33,15 @@ from knowledge_server.apps.knowledge.services.embedding import (
     space,
 )
 from knowledge_server.apps.knowledge.services.embedding.space import model_label
+from knowledge_server.apps.knowledge.services.parsing import ParsedDocument
 from lib.logging import get_logger
+from lib.objectstore import ObjectStore
 from lib.utils.ids import uuid7
+from llmcore.errors import ModelRejected, ModelUnavailable
 
-Sessions = Callable[[], AbstractAsyncContextManager[AsyncSession]]
+Sessions = ingest_figures.Sessions
+type _PublicationResult = Literal["ready", "skipped"]
+type _DeferralResult = Literal["retained", "needs_content", "skipped"]
 _logger = get_logger("knowledge.ingest")
 
 
@@ -43,11 +53,111 @@ class Source:
 
 
 @dataclass(frozen=True)
-class Batch:
+class _Batch:
     source: Source
     attempt: uuid.UUID
     expected: EmbeddingSpace
     content_revision: int
+
+
+@dataclass(frozen=True)
+class Publisher:
+    """把摄取分块与索引作为一份文档发布。"""
+
+    sessions: Sessions
+    embedder: Embedder
+    batch_size: int
+    store: ObjectStore | None
+
+    async def publish_chunks(
+        self, source: Source, chunks: Sequence[Chunk], parsed: ParsedDocument
+    ) -> _PublicationResult:
+        """发布新解析的块、图与向量。Args: source, chunks, parsed。"""
+        if not await self._begin(source, "chunking"):
+            return "skipped"
+        figures: ingest_figures.PreparedFigures | None = None
+        try:
+            async with _verified(
+                self.sessions, source, self.embedder, chunks, self.batch_size
+            ) as batch:
+                figures = await self._figures_of(source, parsed)
+                async with self.sessions() as session:
+                    await _publish_document(
+                        session, batch, self.embedder, chunks, figures
+                    )
+        except EmbeddingUnavailable as error:
+            if not await self._retain_parsed(
+                source, chunks, parsed, figures, str(error)
+            ):
+                return "skipped"
+            raise RecordedIngestFailure(str(error)) from error
+        return "ready"
+
+    async def rebuild(
+        self, source: Source, expected_count: int
+    ) -> _PublicationResult:
+        """以已有块重建向量。Args: source, expected_count。"""
+        if not await self._begin(source, "parsing"):
+            return "skipped"
+        try:
+            await _reindex_saved(
+                self.sessions,
+                source,
+                self.embedder,
+                self.batch_size,
+                expected_count,
+            )
+        except EmbeddingUnavailable as error:
+            async with self.sessions() as session:
+                await jobs.lock_base(session, source.base)
+                document = await _locked_document(session, source, "embedding")
+                if document is None:
+                    return "skipped"
+                _mark_deferred(document, str(error))
+            raise RecordedIngestFailure(str(error)) from error
+        return "ready"
+
+    async def _begin(self, source: Source, status: str) -> bool:
+        async with self.sessions() as session:
+            await jobs.lock_base(session, source.base)
+            document = await _locked_document(session, source, status)
+            if document is None:
+                return False
+            document.status = "embedding"
+            return True
+
+    async def _figures_of(
+        self, source: Source, parsed: ParsedDocument
+    ) -> ingest_figures.PreparedFigures:
+        if self.store is None:
+            return ingest_figures.PreparedFigures([], {})
+        try:
+            return await ingest_figures.prepare_figures(
+                self.store, (source.base, source.document), parsed
+            )
+        except ingest_figures.FigureStoreFailed as error:
+            raise IngestFailed(str(error)) from error
+
+    async def _retain_parsed(
+        self,
+        source: Source,
+        chunks: Sequence[Chunk],
+        parsed: ParsedDocument,
+        figures: ingest_figures.PreparedFigures | None,
+        reason: str,
+    ) -> bool:
+        content = None if figures is None else (chunks, figures)
+        async with self.sessions() as session:
+            result = await _defer(session, source, reason, content)
+        if result != "needs_content":
+            return result == "retained"
+        # 图片上传在事务外，落库前再次检查期次和现有块。
+        figures = await self._figures_of(source, parsed)
+        async with self.sessions() as session:
+            return (
+                await _defer(session, source, reason, (chunks, figures))
+                == "retained"
+            )
 
 
 async def _authorized(
@@ -77,7 +187,7 @@ async def _authorized(
 @asynccontextmanager
 async def _attempt(
     sessions: Sessions, source: Source, embedder: Embedder
-) -> AsyncGenerator[tuple[Batch, SnapshotEmbedder]]:
+) -> AsyncGenerator[tuple[_Batch, SnapshotEmbedder]]:
     async with sessions() as session:
         base, actual = await _authorized(session, source, embedder)
         expected = actual.space
@@ -87,7 +197,7 @@ async def _attempt(
             raise EmbeddingUnavailable(
                 "模型与数据库向量列的维数不符，已保留原文和可读索引"
             )
-        batch = Batch(source, uuid7(), expected, base.content_revision or 0)
+        batch = _Batch(source, uuid7(), expected, base.content_revision or 0)
     try:
         yield batch, actual
     finally:
@@ -104,13 +214,19 @@ async def _attempt(
 
 async def _stage_group(
     sessions: Sessions,
-    batch: Batch,
+    batch: _Batch,
     encoder: SnapshotEmbedder,
     offset: int,
     texts: Sequence[str],
 ) -> None:
-    answer = await encoder.embed_batch(texts)
     expected = batch.expected
+    try:
+        answer = await encoder.embed_batch(texts)
+    except (ModelRejected, ModelUnavailable) as error:
+        raise EmbeddingUnavailable(
+            f"嵌入模型 {expected.model}：{error.message}。"
+            "可修复模型连接后重新解析，或用当前模型整库重嵌。"
+        ) from error
     if (
         answer.identity != expected.identity
         or answer.model != expected.model
@@ -131,13 +247,13 @@ async def _stage_group(
 
 
 @asynccontextmanager
-async def verified(
+async def _verified(
     sessions: Sessions,
     source: Source,
     embedder: Embedder,
     chunks: Sequence[Chunk],
     size: int,
-) -> AsyncGenerator[Batch]:
+) -> AsyncGenerator[_Batch]:
     """按批验证已解析的原文。Args: sessions, source, embedder, chunks, size。"""
     async with _attempt(sessions, source, embedder) as (batch, encoder):
         width = max(1, size)
@@ -152,9 +268,9 @@ async def verified(
         yield batch
 
 
-async def publish_document(
+async def _publish_document(
     session: AsyncSession,
-    batch: Batch,
+    batch: _Batch,
     embedder: Embedder,
     chunks: Sequence[Chunk],
     figures: ingest_figures.PreparedFigures,
@@ -169,10 +285,21 @@ async def publish_document(
 
 
 async def _publication_target(
-    session: AsyncSession, batch: Batch, embedder: Embedder
+    session: AsyncSession, batch: _Batch, embedder: Embedder
 ) -> tuple[KnowledgeBase, KnowledgeDocument]:
     source = batch.source
     base, actual = await _authorized(session, source, embedder)
+    doc = await _locked_document(session, source, "embedding")
+    if doc is None:
+        raise EmbeddingUnavailable("文档已删除或已由新的摄取任务接管")
+    if actual.space != batch.expected:
+        raise EmbeddingUnavailable(space.MISMATCH)
+    return base, doc
+
+
+async def _locked_document(
+    session: AsyncSession, source: Source, status: str
+) -> KnowledgeDocument | None:
     doc = await session.get(
         KnowledgeDocument,
         source.document,
@@ -181,19 +308,18 @@ async def _publication_target(
     )
     if (
         doc is None
+        or doc.base_id != source.base
         or doc.ingest_generation != source.generation
-        or doc.status != "embedding"
+        or doc.status != status
         or doc.source_revision_state == "historical"
     ):
-        raise EmbeddingUnavailable("文档已删除或已由新的摄取任务接管")
-    if actual.space != batch.expected:
-        raise EmbeddingUnavailable(space.MISMATCH)
-    return base, doc
+        return None
+    return doc
 
 
 async def _publish_index(
     session: AsyncSession,
-    batch: Batch,
+    batch: _Batch,
     base: KnowledgeBase,
     expected_count: int,
 ) -> None:
@@ -222,38 +348,33 @@ async def _publish_index(
         raise EmbeddingUnavailable("来源原文正在修改，先保留当前版本")
 
 
-async def defer(
+async def _defer(
     session: AsyncSession,
     source: Source,
-    chunks: Sequence[Chunk],
-    figures: ingest_figures.PreparedFigures,
     reason: str,
-) -> None:
-    """保留上次可读块，首次解析的原文可用于后续整库重嵌。
-
-    Args: session, source, chunks, figures, reason。"""
+    content: tuple[Sequence[Chunk], ingest_figures.PreparedFigures] | None,
+) -> _DeferralResult:
+    """保留可读块，或保存首次解析的原文供整库重嵌。"""
     await jobs.lock_base(session, source.base)
-    doc = await session.get(
-        KnowledgeDocument,
-        source.document,
-        with_for_update=True,
-        populate_existing=True,
-    )
-    if (
-        doc is None
-        or doc.ingest_generation != source.generation
-        or doc.status != "embedding"
-        or doc.source_revision_state == "historical"
-    ):
-        return
+    doc = await _locked_document(session, source, "embedding")
+    if doc is None:
+        return "skipped"
     count = await session.scalar(
         select(func.count())
         .select_from(KnowledgeChunk)
         .where(KnowledgeChunk.document_id == doc.id)
     )
     if not count:
+        if content is None:
+            return "needs_content"
+        chunks, figures = content
         count = await _replace_source(session, source, chunks, figures)
     doc.chunk_count = count
+    _mark_deferred(doc, reason)
+    return "retained"
+
+
+def _mark_deferred(doc: KnowledgeDocument, reason: str) -> None:
     doc.embedding_deferred = True
     doc.status = "failed"
     doc.failure_reason = reason
@@ -278,7 +399,7 @@ async def _replace_source(
     return len(chunk_ids)
 
 
-async def reindex_saved(
+async def _reindex_saved(
     sessions: Sessions,
     source: Source,
     embedder: Embedder,
@@ -323,24 +444,3 @@ async def reindex_saved(
                     "原文在重建本版本时发生变化，请重新同步"
                 )
             await _publish_index(session, batch, base, offset)
-
-
-async def defer_saved(sessions: Sessions, source: Source, reason: str) -> None:
-    """保留已存在的原文块并标记本次失败。Args: sessions, source, reason。"""
-    async with sessions() as session:
-        await jobs.lock_base(session, source.base)
-        doc = await session.get(
-            KnowledgeDocument,
-            source.document,
-            with_for_update=True,
-            populate_existing=True,
-        )
-        if (
-            doc is not None
-            and doc.ingest_generation == source.generation
-            and doc.status == "embedding"
-            and doc.source_revision_state in ("pending", "current")
-        ):
-            doc.embedding_deferred = True
-            doc.status = "failed"
-            doc.failure_reason = reason

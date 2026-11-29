@@ -139,6 +139,8 @@ async def drive_run(
     sessions: MakerSessions,
     run_id: uuid.UUID,
     store: ObjectStore | None = None,
+    *,
+    is_publication_enabled: bool = True,
 ) -> DispatchReport:
     """扮演一次 worker，把队列里那次运行就地跑完。
 
@@ -164,5 +166,6 @@ async def drive_run(
         )
     finally:
         pool.shutdown()
-    await complete_training(sessions, run_id, store)
+    if is_publication_enabled:
+        await complete_training(sessions, run_id, store)
     return report

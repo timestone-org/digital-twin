@@ -1,4 +1,4 @@
-/** @fileoverview 导航与页面共享能力探测，完成后下一次仍重新检查。 */
+/** @fileoverview 导航与页面共享层级图探测，下一次读取仍发请求。 */
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import * as api from '@/api/hierarchy'
@@ -29,12 +29,17 @@ it('合并同时发出的探测，后续请求不会复用在线状态', async (
   expect(api.capabilities).toHaveBeenCalledTimes(2)
   store.$dispose()
 })
-it('失败释放在途请求并保留真实失败，允许明确重新检查', async () => {
+it('探测失败标记入口不可用，同时允许下次重新检查', async () => {
   vi.mocked(api.capabilities)
+    .mockResolvedValueOnce(result)
     .mockRejectedValueOnce(new Error('服务不可用'))
     .mockResolvedValueOnce(result)
   const store = useHierarchyCapabilitiesStore()
+  await store.load()
+  expect(store.isAvailable).toBe(true)
   await expect(store.load()).rejects.toThrow('服务不可用')
+  expect(store.isAvailable).toBe(false)
   expect(await store.load()).toEqual(result)
+  expect(store.isAvailable).toBe(true)
   store.$dispose()
 })

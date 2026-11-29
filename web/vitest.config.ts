@@ -4,6 +4,16 @@ import tailwind from '@tailwindcss/vite'
 import vue from '@vitejs/plugin-vue'
 import { defineConfig } from 'vitest/config'
 
+const coverageThresholds = {
+  lines: 80,
+  branches: 75,
+  statements: 80,
+  // V8 将模板内联事件处理器计为函数。
+  functions: 85,
+  // 核心逻辑包的 TypeScript 源码。
+  'packages/*/src/**/*.ts': { lines: 95, branches: 90 },
+}
+
 export default defineConfig({
   plugins: [vue(), tailwind()],
   resolve: {
@@ -54,18 +64,10 @@ export default defineConfig({
         '**/src/testing/**',
         'app/src/main.ts',
       ],
-      thresholds: {
-        lines: 80,
-        branches: 75,
-        statements: 80,
-        // ⚠ 这一档比行覆盖更能反映「写操作有没有被测到」：v8 把模板里每个内联
-        // 事件处理器都算成一个函数，所以它掉下去通常意味着某条交互路径（点查询、
-        // 切筛选、弹窗保存、取消）根本没人点过——不是口径问题，是真没测。
-        functions: 85,
-        // 核心逻辑包（绑定、求值、坐标、协议、状态机）单独抬高到 95/90；
-        // 组件（.vue）不在这一档，走 85/75 的组件线
-        'packages/*/src/**/*.ts': { lines: 95, branches: 90 },
-      },
+      // 分片保存覆盖数据，完整阈值在合并后统一判定。
+      ...(process.env.CI_VITEST_SHARD === '1'
+        ? {}
+        : { thresholds: coverageThresholds }),
     },
   },
 })

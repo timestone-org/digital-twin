@@ -24,6 +24,7 @@ from knowledge_server.apps.knowledge.services.indexing import (
 from knowledge_server.apps.knowledge.services.ingest_pipeline import (
     IngestDeps,
     IngestFailed,
+    Sessions,
     ingest,
     mark_failed,
 )
@@ -335,17 +336,19 @@ async def test_a_missing_original_fails_without_retrying(
 
 
 async def test_a_failure_reason_lands_on_the_row(
-    db_sessions: object,
+    db_sessions: Sessions,
 ) -> None:
     """⚠ 状态落在行上而不是内存里：worker 重启一次就把「卡在哪一步」全丢了，
     而界面上表现为「一直在处理中」。"""
     _base_id, document_id = await _seeded(db_sessions)
+    async with db_sessions() as session:
+        assert await crud.document.claim_ingest(session, document_id, None)
     await mark_failed(
-        db_sessions,  # pyright: ignore[reportArgumentType]
+        db_sessions,
         document_id,
         "认不出这是什么格式",
     )
-    async with db_sessions() as session:  # pyright: ignore[reportCallIssue]
+    async with db_sessions() as session:
         row = await crud.document.get_document(session, document_id)
     assert row is not None
     assert row.status == "failed"

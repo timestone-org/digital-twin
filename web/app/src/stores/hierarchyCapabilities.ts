@@ -1,6 +1,6 @@
-/** @fileoverview 同一账号的层级图能力探测合并在途请求，不缓存服务在线状态。 */
+/** @fileoverview 层级图能力探测与导航使用的最近一次结果。 */
 import { defineStore } from 'pinia'
-import { onScopeDispose, watch } from 'vue'
+import { onScopeDispose, readonly, ref, watch } from 'vue'
 import type { HierarchyCapabilities } from '@dt/contracts'
 import { PERMISSION_CODES } from '@dt/contracts'
 import { capabilities } from '@/api/hierarchy'
@@ -12,12 +12,14 @@ export const useHierarchyCapabilitiesStore = defineStore(
   () => {
     const auth = useAuthStore(),
       request = useRacedFetch()
+    const isAvailable = ref(false)
     let pending: Promise<HierarchyCapabilities> | null = null
     const identity = () =>
       `${auth.user?.id ?? ''}:${auth.can([PERMISSION_CODES.hierarchyView])}`
     watch(
       identity,
       () => {
+        isAvailable.value = false
         pending = null
         request.cancel()
       },
@@ -30,9 +32,11 @@ export const useHierarchyCapabilitiesStore = defineStore(
       await request.run((signal) => capabilities(signal), {
         ok: (result) => {
           value = result
+          isAvailable.value = result.is_enabled
         },
         fail: (error) => {
           failure = error
+          isAvailable.value = false
         },
         settled: () => undefined,
       })
@@ -47,6 +51,6 @@ export const useHierarchyCapabilitiesStore = defineStore(
       pending = current
       return current
     }
-    return { load }
+    return { load, isAvailable: readonly(isAvailable) }
   },
 )

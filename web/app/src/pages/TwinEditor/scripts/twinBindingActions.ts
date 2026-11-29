@@ -16,6 +16,8 @@ import type { TwinDoc } from './twinDoc'
 export interface TwinBindingActions {
   /** 写一条绑定（同 `fieldKey` 原地替换，**id 沿用旧的**）。 */
   write: (binding: BindingPayload) => void
+  /** 整批写入同一撤销帧。 */
+  writeMany: (list: readonly BindingPayload[]) => void
   /** 给一个还没绑的槽建一条空绑定。 */
   bind: (fieldKey: string) => void
   /** 解除一条绑定。 */
@@ -88,6 +90,10 @@ export function createTwinBindingActions(
   return {
     write: (binding) =>
       commit(upsert(doc.bindings.value, binding), binding.fieldKey),
+
+    writeMany: (list) => {
+      if (list.length > 0) commit(list.reduce(upsert, [...doc.bindings.value]))
+    },
 
     bind: (fieldKey) =>
       commit(upsert(doc.bindings.value, createBinding(nodeId(), fieldKey))),

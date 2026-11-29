@@ -3,7 +3,7 @@
  *
  * ⚠ 最要紧的几条：页面上**永远不出现密钥明文**（后端也不回，只有尾巴）；
  * 删供应商要二次确认，还被用途指着的一路根本删不了；没有 `llm:view` 的人
- * 看不到目录；订阅账号那一节只在助手接了那一路、且持 `assistant:manage` 时出现。
+ * 看不到目录；订阅账号仅在所选供应商需要登录且持 `llm:manage` 时可操作。
  */
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -15,6 +15,9 @@ import * as assistant from '@/api/assistant'
 import { BizError } from '@/api/client'
 import * as knowledge from '@/api/knowledge'
 import * as llm from '@/api/llmProviders'
+import CodexAccountPanel from '@/pages/System/Models/components/CodexAccountPanel.vue'
+import DeviceCodeCard from '@/pages/System/Models/components/DeviceCodeCard.vue'
+import ProviderFormDialog from '@/pages/System/Models/components/ProviderFormDialog.vue'
 import PurposeBoard from '@/pages/System/Models/components/PurposeBoard.vue'
 import ModelsPage from '@/pages/System/Models/index.vue'
 import { useAuthStore } from '@/stores/auth'
@@ -111,7 +114,7 @@ const CODEX_KIND: LlmProviderKind = {
   presets: [],
 }
 
-/** 后端下发的形态清单：表格与表单都按它摆。 */
+/** 后端下发的形态清单：详情和表单都按它摆。 */
 const KIND: LlmProviderKind = {
   code: 'openai_compat',
   label: 'OpenAI 兼容端点',
@@ -152,7 +155,7 @@ async function render(codes: string[] = [VIEW, MANAGE]) {
   const auth = useAuthStore()
   auth.user = user(codes)
   auth.accessToken = 'token'
-  const wrapper = mount(ModelsPage)
+  const wrapper = mount(ModelsPage, { attachTo: document.body })
   await flushPromises()
   return wrapper
 }
@@ -173,16 +176,17 @@ async function click(
     .findAll('button')
     .find(
       (node) =>
-        node.text().includes(label) || node.attributes('aria-label') === label,
+        node.isVisible() &&
+        (node.text() === label || node.attributes('aria-label') === label),
     )
   await button?.trigger('click')
   await flushPromises()
 }
 
 async function clickInConfirm(text: string): Promise<void> {
-  const button = [...document.querySelectorAll('button')].find((node) =>
-    node.textContent?.includes(text),
-  )
+  const button = [
+    ...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button'),
+  ].find((node) => node.textContent?.trim() === text)
   button?.click()
   await flushPromises()
 }
@@ -198,6 +202,10 @@ describe('模型管理页', () => {
 
   it('用途那一栏列出每个用途，没分配的写清沿用环境变量', async () => {
     const wrapper = await render()
+    const board = wrapper.findComponent(PurposeBoard)
+    expect(board.isVisible()).toBe(false)
+    await click(wrapper, '用途分配')
+    expect(board.isVisible()).toBe(true)
     expect(wrapper.text()).toContain('对话')
     expect(wrapper.text()).toContain('沿用该服务环境变量里的配置')
   })
@@ -216,6 +224,8 @@ describe('模型管理页', () => {
   it('助手没部署时「当前生效」那一栏如实缺席，整页照常', async () => {
     vi.spyOn(assistant, 'probeCapability').mockResolvedValue(null)
     const wrapper = await render()
+    await click(wrapper, '当前生效')
+    expect(wrapper.get('button[aria-label="百炼"]').isVisible()).toBe(false)
     expect(wrapper.text()).toContain('没接助手')
     expect(wrapper.text()).toContain('没接知识库')
     expect(wrapper.text()).toContain('百炼')
@@ -228,6 +238,73 @@ describe('模型管理页', () => {
     expect(remove).not.toHaveBeenCalled()
     await clickInConfirm('删除')
     expect(remove).toHaveBeenCalledWith('p1')
+  })
+
+  it('切换供应商时详情与操作对象同步，删除后回到仍存在的供应商', async () => {
+    vi.spyOn(llm, 'listProviders')
+      .mockResolvedValueOnce(
+        page([
+          provider(),
+          provider({ id: 'p2', name: '备用端点', models: [] }),
+        ]),
+      )
+      .mockResolvedValue(page([provider()]))
+    const remove = vi.spyOn(llm, 'deleteProvider').mockResolvedValue(undefined)
+    const wrapper = await renderWithHosts()
+    await wrapper.get('button[aria-label="备用端点"]').trigger('click')
+    expect(
+      wrapper.get('button[aria-label="备用端点"]').attributes('aria-pressed'),
+    ).toBe('true')
+    expect(wrapper.text()).not.toContain('qwen-plus')
+    expect(wrapper.text()).toContain('还没有登记模型')
+    await click(wrapper, '编辑')
+    const form = wrapper.getComponent(ProviderFormDialog)
+    expect(form.props('provider')?.id).toBe('p2')
+    form.vm.$emit('update:modelValue', false)
+    await flushPromises()
+    await click(wrapper, '删除')
+    await clickInConfirm('删除')
+    expect(remove).toHaveBeenCalledWith('p2')
+    expect(
+      wrapper.get('button[aria-label="百炼"]').attributes('aria-pressed'),
+    ).toBe('true')
+    expect(wrapper.text()).toContain('qwen-plus')
+  })
+
+  it('新建供应商后选中新记录，切换页签后仍保留选择', async () => {
+    const created = provider({ id: 'p2', name: '新增端点' })
+    vi.spyOn(llm, 'listProviders')
+      .mockResolvedValueOnce(page([provider()]))
+      .mockResolvedValue(page([provider(), created]))
+    const wrapper = await render()
+    await click(wrapper, '新建供应商')
+    const form = wrapper.getComponent(ProviderFormDialog)
+    form.vm.$emit('saved', '供应商已创建', created.id)
+    form.vm.$emit('update:modelValue', false)
+    await flushPromises()
+    const choice = wrapper.get('button[aria-label="新增端点"]')
+    expect(choice.attributes('aria-pressed')).toBe('true')
+    await click(wrapper, '用途分配')
+    expect(choice.isVisible()).toBe(false)
+    await click(wrapper, '供应商')
+    expect(choice.isVisible()).toBe(true)
+    expect(choice.attributes('aria-pressed')).toBe('true')
+  })
+
+  it('目录加载失败时可以重试，空目录说明如何开始', async () => {
+    vi.spyOn(llm, 'listProviders')
+      .mockRejectedValueOnce(new Error('目录暂时不可用'))
+      .mockRejectedValueOnce(new Error('目录暂时不可用'))
+      .mockResolvedValue(page([]))
+    const wrapper = await render()
+    expect(wrapper.text()).toContain('加载失败')
+    await click(wrapper, '重试')
+    await click(wrapper, '用途分配')
+    await click(wrapper, '重试')
+    expect(llm.listProviders).toHaveBeenCalledTimes(3)
+    await click(wrapper, '供应商')
+    expect(wrapper.text()).toContain('还没有供应商')
+    expect(wrapper.text()).toContain('新建供应商后')
   })
 
   it('还被用途指着的供应商删不了，只告诉人先改用途', async () => {
@@ -271,6 +348,7 @@ describe('模型管理页', () => {
       }),
     )
     const wrapper = await renderWithHosts()
+    await click(wrapper, '用途分配')
     const board = wrapper.findComponent(PurposeBoard)
     board.vm.$emit('assign', 'assistant.chat', 'p1', 'qwen-plus')
     await flushPromises()
@@ -297,6 +375,25 @@ describe('模型管理页', () => {
     expect(assign).toHaveBeenCalledTimes(1)
   })
 
+  it('清除用途分配后刷新生效状态', async () => {
+    vi.spyOn(llm, 'listPurposes').mockResolvedValue([
+      purpose({
+        provider_id: 'p1',
+        provider_name: '百炼',
+        model_name: 'qwen-plus',
+      }),
+    ])
+    const clear = vi.spyOn(llm, 'clearPurpose').mockResolvedValue(undefined)
+    const wrapper = await renderWithHosts()
+    await click(wrapper, '用途分配')
+    const board = wrapper.getComponent(PurposeBoard)
+    await board.get('button[aria-label="清除"]').trigger('click')
+    await flushPromises()
+    expect(clear).toHaveBeenCalledWith('assistant.chat')
+    expect(assistant.probeCapability).toHaveBeenCalledTimes(2)
+    expect(board.text()).toContain('沿用该服务环境变量里的配置')
+  })
+
   it('订阅账号那一节只在目录里真配了那一路且持 llm:manage 时出现', async () => {
     // ⚠ 登录态挂在那一行供应商上（ADR-0041）：目录里一路都没有时摆出登录键，
     // 点下去是一条指不回任何地方的错
@@ -311,8 +408,15 @@ describe('模型管理页', () => {
     expect(without.text()).not.toContain('登录账号')
   })
 
-  it('目录里配出来的订阅账号那一路各摆一份登录，端点那几路不受影响', async () => {
+  it('订阅登录只在所选供应商下可见，切换供应商后保留设备码', async () => {
     vi.spyOn(llm, 'listKinds').mockResolvedValue([KIND, CODEX_KIND])
+    const start = vi.spyOn(llm, 'startDeviceLogin').mockResolvedValue({
+      ref: 'login-ref',
+      user_code: 'DEMO-CODE',
+      verification_uri: 'https://example.test/device',
+      interval_s: 60,
+      expires_in_s: 180,
+    })
     vi.spyOn(llm, 'listProviders').mockResolvedValue(
       page([
         provider(),
@@ -320,10 +424,28 @@ describe('模型管理页', () => {
       ]),
     )
     const wrapper = await render([VIEW, MANAGE])
-    expect(wrapper.text()).toContain('我的 Codex')
-    expect(wrapper.text()).toContain('登录账号')
+    const loginButton = wrapper
+      .findAll('button')
+      .find((node) => node.text() === '登录账号')
+    expect(loginButton?.isVisible()).toBe(false)
+    await click(wrapper, '我的 Codex')
+    expect(loginButton?.isVisible()).toBe(true)
+    await click(wrapper, '登录账号')
+    expect(start).toHaveBeenCalledWith('p2')
+    const code = wrapper.getComponent(DeviceCodeCard)
+    expect(code.text()).toContain('DEMO-CODE')
+    await wrapper.get('button[aria-label="百炼"]').trigger('click')
+    expect(code.isVisible()).toBe(false)
+    await click(wrapper, '我的 Codex')
+    expect(code.isVisible()).toBe(true)
+    await click(wrapper, '取消')
+    expect(wrapper.findComponent(DeviceCodeCard).exists()).toBe(false)
     // ⚠ 打的是 platform 那一族：登录态与那一行供应商同属主
     expect(llm.readCredential).toHaveBeenCalledWith('p2')
+    expect(llm.readCredential).toHaveBeenCalledTimes(1)
+    wrapper.getComponent(CodexAccountPanel).vm.$emit('changed')
+    await flushPromises()
+    expect(assistant.probeCapability).toHaveBeenCalledTimes(2)
   })
 
   it('没有端点的那一路不摆「测试连接」', async () => {
@@ -368,6 +490,7 @@ describe('模型管理页', () => {
       },
     })
     const wrapper = await render()
+    await click(wrapper, '当前生效')
     expect(wrapper.text()).toContain('检索重排')
     expect(wrapper.text()).toContain('还没给「知识库重排」分配模型')
   })

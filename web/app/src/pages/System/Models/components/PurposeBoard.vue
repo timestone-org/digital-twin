@@ -11,6 +11,8 @@ import { computed, ref, watch } from 'vue'
 import type { DtSelectOption, LlmProvider, LlmPurpose } from '@dt/contracts'
 import { DtButton, DtSelect, DtTag, DtIconButton } from '@dt/ui'
 
+import { MODEL_KIND_LABELS } from '../scripts/modelLabels'
+
 const props = defineProps<{
   purposes: readonly LlmPurpose[]
   providers: readonly LlmProvider[]
@@ -26,14 +28,6 @@ const emit = defineEmits<{
 const CONSUMER_LABELS: Record<string, string> = {
   assistant: 'AI 助手',
   knowledge: '知识库',
-}
-
-/** 模型种类在界面上叫什么。⚠ 与 `LLM_MODEL_KINDS` 逐档对应 */
-const KIND_LABELS: Record<string, string> = {
-  chat: '对话',
-  embedding: '嵌入',
-  rerank: '重排',
-  parser: '文档解析',
 }
 
 /** 这一档在标签上用哪种色，认不出的种类按中性走。 */
@@ -166,11 +160,11 @@ function save(purpose: LlmPurpose): void {
 </script>
 
 <template>
-  <div class="flex flex-col gap-5">
+  <div class="purpose-board">
     <section
       v-for="group in groups"
       :key="group.consumer"
-      class="flex flex-col gap-2"
+      class="purpose-group"
     >
       <h3 class="m-0 text-sm font-semibold text-text-title">
         {{ group.label }}
@@ -182,10 +176,10 @@ function save(purpose: LlmPurpose): void {
         :data-purpose="purpose.purpose"
       >
         <div class="min-w-0">
-          <div class="flex items-center gap-2">
+          <div class="flex flex-wrap items-center gap-2">
             <span class="text-sm text-text-primary">{{ purpose.label }}</span>
             <DtTag size="sm" :intent="KIND_INTENTS[purpose.kind] ?? 'neutral'">
-              {{ KIND_LABELS[purpose.kind] ?? purpose.kind }}
+              {{ MODEL_KIND_LABELS[purpose.kind] ?? purpose.kind }}
             </DtTag>
             <DtTag v-if="purpose.is_vision_required" size="sm">需接图</DtTag>
           </div>
@@ -252,32 +246,50 @@ function save(purpose: LlmPurpose): void {
 </template>
 
 <style scoped lang="scss">
+.purpose-board {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr));
+  align-items: start;
+  gap: 1.25rem;
+}
+
+.purpose-group {
+  display: grid;
+  gap: 0.5rem;
+  container-type: inline-size;
+}
+
 .purpose-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
   gap: 0.75rem 1rem;
   align-items: center;
   padding: 0.625rem 0.75rem;
   border: 1px solid var(--border-default);
   border-radius: var(--radius-md);
   background: var(--surface-raised);
+  overflow-wrap: anywhere;
 }
 
 .purpose-row__controls {
   display: grid;
-  grid-template-columns: 11rem 13rem auto auto;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) auto auto;
   gap: 0.5rem;
   align-items: center;
 }
 
-/* 窄屏下控件换到下一行，别把用途说明挤成一列字 */
-@media (max-width: 1100px) {
+@container (min-width: 46rem) {
   .purpose-row {
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) minmax(24rem, 1.2fr);
+  }
+}
+
+@container (max-width: 22rem) {
+  .purpose-row__controls {
+    grid-template-columns: minmax(0, 1fr) auto auto;
   }
 
-  .purpose-row__controls {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto auto;
+  .purpose-row__controls > :first-child {
+    grid-column: 1 / -1;
   }
 }
 </style>

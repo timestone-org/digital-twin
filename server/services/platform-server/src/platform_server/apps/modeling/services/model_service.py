@@ -92,38 +92,6 @@ PUBLISHED_METRIC_OPERATORS = frozenset(
 )
 
 
-async def publish_version(
-    session: AsyncSession,
-    *,
-    payload: ModelVersionCreateIn,
-    actor: Actor,
-    store: ObjectStore | None = None,
-) -> ModelVersionOut:
-    """把一次成功运行发布成一个不可变的版本。
-
-    ⚠ 不可服务的运行**照样发**，只是 `servable=false` 且带原因：能看指标、能
-    做对比，只是绑不上去。全拒的话，用户连「为什么不能上线」都看不到。
-    ⚠ 通道 B 的次序是**先搬字节、再落两行**：反过来的话库里会指着一个还不存在
-    的键。搬完却没落成产物行（撞上已有版本、或判为不可服务）的那份字节在提交后
-    删掉；落库本身失败回滚时那份字节没人清理。
-    Args: session, payload, actor, store。
-    """
-    existing = await model_version_crud.get_by_run(session, payload.run_id)
-    if existing is not None:
-        return await update_version_metadata(
-            session,
-            version_id=existing.id,
-            payload=ModelVersionUpdateIn(
-                name=payload.name, description=payload.description
-            ),
-        )
-    source = await load_version_source(session, payload.run_id)
-    prepared = await prepare_version(source, payload, actor, store)
-    return await save_prepared_version(
-        session, prepared, is_reusing_existing=True, store=store
-    )
-
-
 @dataclass(frozen=True)
 class RunSnapshot:
     id: uuid.UUID
@@ -143,6 +111,10 @@ class VersionSource:
 class PreparedVersion:
     draft: "_Draft"
     artifact: dict[str, Any]
+
+    @property
+    def object_key(self) -> str:
+        return as_text(self.artifact.get("object_key"))
 
 
 async def load_version_source(
@@ -167,18 +139,24 @@ async def prepare_version(
     """准备产物；Args: source, payload, actor, store。"""
     version_id = uuid7()
     binary = await _binary_of(store, source.graph, source.records, version_id)
-    draft = _Draft(
-        version_id=version_id,
-        version=0,
-        run=source.run,
-        payload=payload,
-        actor=actor,
-        verdict=_refused_if(
-            inspect_run(source.graph, source.records, binary.estimator),
-            binary.reason,
-        ),
-        metrics=_metrics_of(source.graph, source.records),
-    )
+    try:
+        draft = _Draft(
+            version_id=version_id,
+            version=0,
+            run=source.run,
+            payload=payload,
+            actor=actor,
+            verdict=_refused_if(
+                inspect_run(source.graph, source.records, binary.estimator),
+                binary.reason,
+            ),
+            metrics=_metrics_of(source.graph, source.records),
+        )
+    except Exception:
+        await artifact_cleanup.discard(
+            store, as_text(binary.meta.get("object_key"))
+        )
+        raise
     return PreparedVersion(draft=draft, artifact=binary.meta)
 
 
@@ -194,7 +172,7 @@ async def save_prepared_version(
     Args: session, prepared, is_reusing_existing, store。
     """
     draft = prepared.draft
-    unused = as_text(prepared.artifact.get("object_key"))
+    unused = prepared.object_key
     version = await model_version_crud.next_version(
         session, draft.run.pipeline_id
     )

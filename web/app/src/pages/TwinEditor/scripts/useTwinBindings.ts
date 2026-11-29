@@ -23,6 +23,7 @@ export interface TwinBindings {
   /** 当前这一份绑定，含还没保存的草稿。 */
   bindings: ComputedRef<readonly BindingPayload[]>
   write: (binding: BindingPayload) => void
+  writeMany: (list: readonly BindingPayload[]) => void
   bind: (fieldKey: string) => void
   drop: (fieldKey: string) => void
   removeRow: (slotKey: string, rowIndex: number) => void
@@ -107,6 +108,7 @@ export function useTwinBindings(
   return {
     bindings,
     write: (binding) => actions.value?.write(binding),
+    writeMany: (list) => actions.value?.writeMany(list),
     bind: (fieldKey) => actions.value?.bind(fieldKey),
     drop: (fieldKey) => actions.value?.drop(fieldKey),
     removeRow: (slotKey, rowIndex) =>

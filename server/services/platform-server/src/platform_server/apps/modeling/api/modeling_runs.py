@@ -104,21 +104,13 @@ async def get_run(
 async def deploy_run(
     run_id: uuid.UUID,
     payload: RunDeployIn,
-    session: SessionDep,
     write: PublishDep,
     publication: PublicationDep,
 ) -> ApiResponse[ModelDeploymentOut]:
     command = workflow_publication.RunDeploymentCommand(
-        session, run_id, payload, publication
+        write.session, run_id, payload, publication
     )
-    return ok(
-        await write.run_once(
-            endpoint=f"modeling.deploy_run.{run_id}",
-            model=ModelDeploymentOut,
-            action=command.execute,
-            prepare=command.prepare,
-        )
-    )
+    return ok(await command.run(write))
 
 
 @router.delete("/{run_id}", status_code=204, summary="删除训练记录与未使用模型")

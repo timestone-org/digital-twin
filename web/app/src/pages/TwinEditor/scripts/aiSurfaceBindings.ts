@@ -200,9 +200,7 @@ function rowsOrThrow(
 
 /**
  * 把算好的那批照抄真写进目标实体。
- * ⚠ 逐条走页面现有的 `write`：它按 (节点, 槽) 并帧，所以同一个槽里的整批照抄
- * 仍然只占一次撤销——「助手的一步 = 用户的一次撤销」是这套东西的基本承诺
- * （ADR-0023）。
+ * ⚠ 复制涉及不同槽键，整批写入才能一次撤销（ADR-0023）。
  * @param deps 工作面句柄
  * @param bindings 动手之前的那一份绑定
  * @param copied 算好的那批
@@ -213,19 +211,20 @@ function applyCopy(
   copied: readonly CopiedBinding[],
 ): void {
   const source = new Map(bindings.map((one) => [one.fieldKey, one]))
+  const written: BindingPayload[] = []
   for (const one of copied) {
     const found = source.get(one.from_field_key)
     if (found === undefined) continue
-    deps.write(writtenFrom(deps.nodeId(), one.to_field_key, found))
+    written.push(writtenFrom(deps.nodeId(), one.to_field_key, found))
   }
+  if (written.length > 0) deps.writeMany(written)
 }
 
 /**
  * 目标那一行要写成什么样。
  * ⚠ 取数明细整份誊过去（常量值、历史窗、派生规格、定值变换）：只誊 `nodeKey`
  * 的话，历史序列与台账那两种抄过去存得下、永远取不到数。
- * ⚠ 不在这里找旧绑定补 id：页面的 `write` 按 fieldKey 原地替换时**自己沿用**
- * 旧 id，两处都补一遍只会多一处能漏。
+ * ⚠ 批量写入按 fieldKey 原地替换时沿用旧 id。
  */
 function writtenFrom(
   nodeId: string,

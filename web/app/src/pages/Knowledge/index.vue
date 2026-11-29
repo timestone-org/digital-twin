@@ -26,7 +26,6 @@ import {
 
 import type { KnowledgeBase, KnowledgeDocument } from '@/api/knowledge'
 import { AppShell } from '@/components/layout'
-import KnowledgeGuide from '@/features/knowledge/components/KnowledgeGuide.vue'
 import KnowledgeMascot from '@/features/knowledge/components/KnowledgeMascot.vue'
 import PermGuard from '@/components/PermGuard.vue'
 import KnowledgeBaseFormDialog from './components/KnowledgeBaseFormDialog.vue'
@@ -158,10 +157,6 @@ async function removeDocument(doc: KnowledgeDocument): Promise<void> {
 
     <!-- 高度不够时整列滚，而不是把文档表与检索结果挤成零高 -->
     <div class="flex h-full min-h-0 flex-col gap-4 overflow-y-auto">
-      <!-- 引导只在还没东西可看时出现：库里有文档之后它只是占掉文档表的高度 -->
-      <KnowledgeGuide
-        v-if="page.selected.value === null || page.documents.value.length === 0"
-      />
       <DtNotice v-if="page.error.value !== ''" intent="danger">
         {{ page.error.value }}
       </DtNotice>
