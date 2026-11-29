@@ -82,7 +82,34 @@ HTTP/WS 与 HTTPS/WSS 都是受支持的部署形态。
 ⚠ HTTP 下的嵌入 URL 和 API 密钥会以明文经过网络，被动抓包即可复制。永久密钥
 泄漏后不会自动到期，只能人工吊销。HTTPS 仍是推荐部署形态，但不是嵌入的运行时前置。
 
-## compose
+## Compose 部署入口
+
+| 编排 | 用途 | 环境变量模板 |
+| --- | --- | --- |
+| [compose.yml](compose.yml) | 默认含 AI 应用栈，连接独立存储 | [根目录 .env.template](../.env.template) |
+| [compose.without_ai.yml](compose.without_ai.yml) | 无 AI 应用栈，自带 PostgreSQL、Redis 和 MinIO | [without_ai.env.example](without_ai.env.example) |
+| [compose.storage.yml](compose.storage.yml) | 独立 PostgreSQL、Redis、MinIO 和素材桶初始化 | [storage.env.example](storage.env.example) |
+
+### 独立存储
+
+```bash
+cd docker
+cp storage.env.example .env.storage
+# 填写数据库、Redis 和 MinIO 凭据。
+docker compose --env-file .env.storage -f compose.storage.yml config --quiet
+docker compose --env-file .env.storage -f compose.storage.yml up -d --build
+docker compose --env-file .env.storage -f compose.storage.yml ps -a
+```
+
+存储编排使用含 TimescaleDB、pgvector 和 pg_trgm 的 PostgreSQL 18 镜像。
+默认发布端口绑定宿主机回环地址。跨主机使用时，按部署网络设置
+`STORAGE_BIND_ADDRESS` 和宿主端口。等待三项服务健康且 `minio-init` 以 0 退出后，
+再启动连接它的应用。
+
+独立存储项目默认名为 `digitaltwin-storage`，数据保存在其专用卷中。已有独立存储
+可继续使用原部署配置，切换到本编排时按现有 PostgreSQL 版本和数据目录安排迁移。
+
+### 默认含 AI 应用栈
 
 ```bash
 cd docker
@@ -94,9 +121,17 @@ docker compose up -d --build
 # docker compose --profile mineru up -d --build
 ```
 
+与独立存储同机部署时，在 `docker/.env` 中设置
+`APP_NETWORK_NAME=digitaltwin-storage`、`APP_NETWORK_EXTERNAL=true`、
+`POSTGRES_HOST=postgres`、`REDIS_HOST=redis`、`OSS_ENDPOINT=http://minio:9000` 和
+`OSS_UPSTREAM=minio:9000`。使用容器内端口，并让数据库名、账号、凭据和素材桶与
+`.env.storage` 一致。若存储设置了 `STORAGE_NETWORK_NAME`，应用应填写同一个网络名。
+应用可通过 Compose 的外部网络使用存储服务名，停止两套编排时先停应用。
+[Compose 网络说明](https://docs.docker.com/compose/how-tos/networking/)
+
 在「系统 → 模型管理」新建「MinerU 文档解析」供应商，填写完整的部署地址与专用访问密钥，点击「测试连接」，保存后分配给「知识库文档解析」用途。
 
-普通编排与 no-ai 编排共用 `web/Dockerfile`：构建阶段安装锁定的 pnpm 依赖并打包
+含 AI 与无 AI 编排共用 `web/Dockerfile`：构建阶段安装锁定的 pnpm 依赖并打包
 前端，运行阶段只把 `app/dist` 复制进 Nginx 镜像。默认网关不再依赖宿主机的
 `web/app/dist`，无需预先在宿主机运行前端构建。普通镜像为
 `digitaltwin/web:${IMAGE_TAG:-dev}`，保留 AI 页面；发布时 `IMAGE_TAG` 使用版本号和
@@ -108,13 +143,13 @@ docker compose up -d --build
 docker compose up -d --build --no-deps edge-gateway
 ```
 
-开发时需要直接使用宿主机产物，可显式叠加 `compose.web-host.yml`；默认命令不会
+开发时需要直接使用宿主机产物，可显式叠加 `web-host.override.yml`；默认命令不会
 读取该文件。先在仓库根构建，再执行：
 
 ```bash
 corepack pnpm@11.21.0 --dir web build
 cd docker
-docker compose -f compose.yml -f compose.web-host.yml up -d --build --no-deps edge-gateway
+docker compose -f compose.yml -f web-host.override.yml up -d --build --no-deps edge-gateway
 ```
 
 该覆盖只增加只读的 HTML 目录挂载，保留原网关镜像、配置和依赖。之后重新构建宿主
@@ -124,19 +159,19 @@ docker compose -f compose.yml -f compose.web-host.yml up -d --build --no-deps ed
 少写一处就是非对称失效——发送端有值、接收端没有，一律 403，
 而现象与原因隔得极远。
 
-### 内置基础设施、关闭 AI 页面
+### 无 AI 应用栈
 
-使用完整编排 `compose.no-ai.yml` 和 `docker compose` 命令。该文件显式声明全部非 AI
+使用完整编排 `compose.without_ai.yml` 和 `docker compose` 命令。该文件显式声明全部非 AI
 服务与参数，不依赖或叠加 `compose.yml`。从完整仓库构建时仍需 `server/`、`web/`
 源码、各 Dockerfile、`docker/minio/` 和 `docker/nginx/` 配置；单独复制 YAML 不是完整的离线部署包。
 
 ```bash
 cd docker
-cp no-ai.env.example .env.no-ai
-# 编辑 .env.no-ai，填写所有必填项；IMAGE_TAG 使用版本号-提交SHA-no-ai。
-docker compose --env-file .env.no-ai -f compose.no-ai.yml config --quiet
-docker compose --env-file .env.no-ai -f compose.no-ai.yml up -d --build
-docker compose --env-file .env.no-ai -f compose.no-ai.yml ps -a
+cp without_ai.env.example .env.without_ai
+# 编辑 .env.without_ai，填写所有必填项；IMAGE_TAG 使用版本号-提交SHA-no-ai。
+docker compose --env-file .env.without_ai -f compose.without_ai.yml config --quiet
+docker compose --env-file .env.without_ai -f compose.without_ai.yml up -d --build
+docker compose --env-file .env.without_ai -f compose.without_ai.yml ps -a
 ```
 
 页面入口为 `http://localhost:8080/ai/`（端口由 `EDGE_HTTP_PORT` 控制）。
@@ -181,13 +216,13 @@ MinIO 与客户端由 `docker/minio/Dockerfile` 构建，不依赖 `minio/minio`
 `POSTGRES_USER` 同时用于内置库初始化与业务连接；若要分离迁移和业务权限，须另外
 配置数据库角色、授权及 `MIGRATION_POSTGRES_*`。
 
-`no-ai.env.example` 按业务分组列出本编排全部输入变量，包含 BDM、报告 API 连接与定时
+`without_ai.env.example` 按业务分组列出本编排全部输入变量，包含 BDM、报告 API 连接与定时
 生成、台账聚合与保留期、建模队列与预算、PLC/HTTP 采集允许清单、连接池、迁移账号、
 日志和实时订阅参数。可选项保持代码默认值；带 `#` 的项取消注释后才生效。
-**新部署只读取命令指定的 `.env.no-ai`，不会自动合并旧的 `docker/.env`**。
+**新部署只读取命令指定的 `.env.without_ai`，不会自动合并旧的 `docker/.env`**。
 已有现场配置需按需迁入该文件；不要直接覆盖整份模板里的内置数据库和对象存储地址。
 
-需要能管取数时，在 `.env.no-ai` 的 BDM 分组配置以下六项；模型算子的
+需要能管取数时，在 `.env.without_ai` 的 BDM 分组配置以下六项；模型算子的
 `PLATFORM_MODELING_NODE_TIMEOUT_S` 默认 300 秒：
 
 ```dotenv
@@ -208,13 +243,14 @@ PLATFORM_BDM_LOAD_TIMEOUT_S=120.0
 层级图继续作为非 AI 可选服务提供，默认只建空 schema：
 
 ```bash
-docker compose --env-file .env.no-ai -f compose.no-ai.yml --profile hierarchy up -d --build
+docker compose --env-file .env.without_ai -f compose.without_ai.yml --profile hierarchy up -d --build
 ```
 
 启用后入口为“工具 → 层级图”；单独恢复该服务不需要 AI 助手或知识库。
 
-新栈默认项目名为 `digitaltwin-no-ai`，命名卷与原栈隔离，前端产物也存于独立镜像。
-同机并行启动时要在 `.env.no-ai` 为 HTTP、MinIO 管理台与 OPC UA 端口池选择空闲端口。
+无 AI 栈继续使用项目名 `digitaltwin-no-ai`，便于接续现有命名卷。已有部署可将
+原环境文件路径继续传给 `--env-file`，启动时指定新的 `compose.without_ai.yml`。
+同机并行启动时要在 `.env.without_ai` 为 HTTP、MinIO 管理台与 OPC UA 端口池选择空闲端口。
 数据库和 Redis 不发布宿主端口；MinIO 管理台仅可从本机
 `http://127.0.0.1:9001` 访问，对象字节经页面同源 `/oss/` 访问。
 MinIO 初始化只公开 `models/`、`images/`、`icons/`，`staging/` 保持私有。
@@ -247,8 +283,8 @@ PostgreSQL 的初始化变量只对空数据卷生效，已有数据库的密码
 
 ### 能管取数
 
-使用默认 `compose.yml` 时在 `docker/.env` 中配置；使用 `compose.no-ai.yml` 时在
-`docker/.env.no-ai` 中配置。设置 `PLATFORM_BDM_ENABLED=true`、`PLATFORM_BDM_BASE_URL`
+使用默认 `compose.yml` 时在 `docker/.env` 中配置；使用 `compose.without_ai.yml` 时在
+`docker/.env.without_ai` 中配置。设置 `PLATFORM_BDM_ENABLED=true`、`PLATFORM_BDM_BASE_URL`
 和 `PLATFORM_BDM_API_KEY`，共用环境段会传给 platform 各角色。时间口径与请求预算
 由 `PLATFORM_BDM_TIMEZONE`、`PLATFORM_BDM_TIMEOUT_S`、
 `PLATFORM_BDM_LOAD_TIMEOUT_S` 配置。Key 仅由后端发送，不写入镜像或前端构建参数。

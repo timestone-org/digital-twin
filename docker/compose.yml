@@ -1,4 +1,4 @@
-# 本地与单机部署编排。
+# 默认的含 AI 应用编排，连接独立的基础设施。
 # ⚠ 共享值（边缘签名密钥、服务级密钥）的回退链必须**每个服务都写全**：
 # 少写一处就是非对称失效——发送端有值、接收端没有，表现为一律 403，
 # 而现象与原因隔得极远。
@@ -764,15 +764,9 @@ services:
       OSS_BUCKET: ${OSS_BUCKET:-digitaltwin}
       OSS_ACCESS_KEY: ${OSS_ACCESS_KEY:?必填}
       OSS_SECRET_KEY: ${OSS_SECRET_KEY:?必填}
-    entrypoint: ['/bin/sh', '-c']
-    command:
-      - |
-        set -e
-        mc alias set dt "$$OSS_ENDPOINT" "$$OSS_ACCESS_KEY" "$$OSS_SECRET_KEY"
-        mc mb --ignore-existing "dt/$$OSS_BUCKET"
-        for prefix in models images icons; do
-          mc anonymous set download "dt/$$OSS_BUCKET/$$prefix"
-        done
+    entrypoint: ['/bin/sh', '/init-bucket.sh']
+    volumes:
+      - ./minio/init-bucket.sh:/init-bucket.sh:ro
     restart: 'no'
 
   # 外部解析服务（ADR-0043）：PDF 与扫描件走它，Office 与纯文本仍由
@@ -922,3 +916,8 @@ volumes:
   # 它与代码无关，烤进去每次重建都要重下一遍
   mineru-models:
   opcua-pki:
+
+networks:
+  default:
+    name: ${APP_NETWORK_NAME:-${COMPOSE_PROJECT_NAME}_default}
+    external: ${APP_NETWORK_EXTERNAL:-false}

@@ -1,5 +1,5 @@
 # 完整的非 AI 单机编排，内置 PostgreSQL / TimescaleDB、MinIO、Redis。
-# 配置来源为 no-ai.env.example；不依赖 compose.yml，不包含助手或知识库运行角色。
+# 配置来源为 without_ai.env.example；不依赖 compose.yml，不包含助手或知识库运行角色。
 name: digitaltwin-no-ai
 
 # 关停宽限：Docker 缺省 10s 就强杀，会抢在 drain（APP_DRAIN_TIMEOUT_S 缺省 20s，
@@ -403,15 +403,9 @@ services:
       OSS_BUCKET: ${OSS_BUCKET:-digitaltwin}
       OSS_ACCESS_KEY: ${OSS_ACCESS_KEY:?必填}
       OSS_SECRET_KEY: ${OSS_SECRET_KEY:?必填}
-    entrypoint: ['/bin/sh', '-c']
-    command:
-      - |
-        set -e
-        mc alias set dt "$$OSS_ENDPOINT" "$$OSS_ACCESS_KEY" "$$OSS_SECRET_KEY"
-        mc mb --ignore-existing "dt/$$OSS_BUCKET"
-        for prefix in models images icons; do
-          mc anonymous set download "dt/$$OSS_BUCKET/$$prefix"
-        done
+    entrypoint: ['/bin/sh', '/init-bucket.sh']
+    volumes:
+      - ./minio/init-bucket.sh:/init-bucket.sh:ro
     depends_on:
       minio: {condition: service_healthy}
     restart: 'no'
