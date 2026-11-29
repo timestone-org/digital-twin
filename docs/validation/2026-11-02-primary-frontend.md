@@ -8,6 +8,9 @@
 
 ## 证据完整性与当前运行入口
 
+下文的 `logs/` 路径以原验收工作树为基准，产物保存在本机。验收记录的交付边界见
+[验收与隔离模型仿真 PR #368](https://github.com/timestone-org/digital-twin/pull/368)。
+
 - 旧证据仍为 **750 个 case、746 张独立 PNG**，全部存在；四尺寸登录图被两个分类复用。
 - 当前覆盖清单仍对应 57 条路由地址、90 个弹窗源文件及 93 处声明。
 - 本次对 746 张旧图以及 1,343 个前端入口、UI 与契约源文件记录 SHA-256，补验前后均无变化。
@@ -16,8 +19,8 @@
 - 最初通过进程、监听端口及 HTTP 三项核对，5173 / 5174 均已停止；随后只启动当前工作区
   Vite 的 5173，代理到 `http://127.0.0.1:8080`。未重启或修改旧验收栈。
 
-[当前完整性清单](../../logs/visual-validation-20261102/integrity-manifest.json) /
-[补验前后比对](../../logs/visual-validation-20261102/integrity-check.json)。
+当前完整性清单 `logs/visual-validation-20261102/integrity-manifest.json` /
+补验前后比对 `logs/visual-validation-20261102/integrity-check.json`。
 
 ## 真实服务与页面检查
 
@@ -61,7 +64,7 @@
 曾误把邻近平台日志 `6507d8df215e313fa685362c27de1faf` 关联到上述 500，已明确更正。
 Root 核对后确认该日志属于内部采集计划的 `collect_points` SELECT 超时，
 不作为流水线 GET 的 trace 或根因。权威更正及边缘证据见
-[定向核验记录](../../logs/visual-validation-20261102/targeted-checks.json)。
+定向核验记录 `logs/visual-validation-20261102/targeted-checks.json`。
 
 首轮严格拦截所有非 GET，阻止了画布自动发出的两次 `:validate`。
 核对实现为只读图校验后，仅放行这一条明确端点，其它业务写继续拦截：
@@ -78,13 +81,13 @@ Root 核对后确认该日志属于内部采集计划的 `collect_points` SELECT
 
 本次共 **51 个新 case、51 张独立 PNG**，与旧 750 case 分开保存：
 
-- [本次截图索引](../../logs/visual-validation-20261102/index.html)
-- [汇总数字](../../logs/visual-validation-20261102/summary.json)
-- [首轮真实页面 / 弹窗 / 控制台 / API 失败](../../logs/visual-validation-20261102/primary-smoke-results.json)
-- [单次 GET 复核、只读校验、脱敏 Vue 栈](../../logs/visual-validation-20261102/targeted-checks.json)
-- [720p 真实大屏编辑器](../../logs/visual-validation-20261102/screenshots/720p/--dashboards--01a07acf-1ad2-7113-9cf2-7619066db5e0--edit.png)
-- [720p 真实 HTTP 长表单](../../logs/visual-validation-20261102/screenshots/720p/modal---collect--http.png)
-- [720p 校验成功的真实流水线画布](../../logs/visual-validation-20261102/targeted/720p/pipeline-readonly-validated.png)
+- 本次截图索引 `logs/visual-validation-20261102/index.html`
+- 汇总数字 `logs/visual-validation-20261102/summary.json`
+- 首轮真实页面 / 弹窗 / 控制台 / API 失败 `logs/visual-validation-20261102/primary-smoke-results.json`
+- 单次 GET 复核、只读校验、脱敏 Vue 栈 `logs/visual-validation-20261102/targeted-checks.json`
+- 720p 真实大屏编辑器 `logs/visual-validation-20261102/screenshots/720p/--dashboards--01a07acf-1ad2-7113-9cf2-7619066db5e0--edit.png`
+- 720p 真实 HTTP 长表单 `logs/visual-validation-20261102/screenshots/720p/modal---collect--http.png`
+- 720p 校验成功的真实流水线画布 `logs/visual-validation-20261102/targeted/720p/pipeline-readonly-validated.png`
 
 浏览器脚本没有注入 API 样例。本报告证明当前前端在上述真实数据和请求范围内的渲染、
 只读交互与布局；不能据此承诺所有业务写操作、真实供应商、设备链路或服务端恢复稳定性。
@@ -122,12 +125,12 @@ SSE 次序为 `context → delta → delta → context → step → turn.done`�
 API 删除返回 204，清理前独立库会话数为零。仅本轮隔离 API、反代和标签容器已关闭；
 5174 已停止、临时 ignored cache 页已删除，主环境 5173 保留，未改产品代码或主环境业务资源。
 
-- [浏览器真实帧、MutationObserver 与 15 项断言](../../logs/visual-validation-20261102/real-model-ui/browser-e2e-result.json)
-- [精简时序与匹配结果](../../logs/visual-validation-20261102/real-model-ui/summary.json)
+- 浏览器真实帧、MutationObserver 与 15 项断言 `logs/visual-validation-20261102/real-model-ui/browser-e2e-result.json`
+- 精简时序与匹配结果 `logs/visual-validation-20261102/real-model-ui/summary.json`
 - [后端真实 usage、流式帧与清理记录](2026-11-02-assistant-browser-runtime.json)
-- [720p 完成后的真实 Panel](../../logs/visual-validation-20261102/real-model-ui/panel-final-720p.png)
-- [4K 完成后的真实 Panel](../../logs/visual-validation-20261102/real-model-ui/panel-final-4k.png)
-- [当前源码模块哈希](../../logs/visual-validation-20261102/real-model-ui/source-hashes.json)
+- 720p 完成后的真实 Panel `logs/visual-validation-20261102/real-model-ui/panel-final-720p.png`
+- 4K 完成后的真实 Panel `logs/visual-validation-20261102/real-model-ui/panel-final-4k.png`
+- 当前源码模块哈希 `logs/visual-validation-20261102/real-model-ui/source-hashes.json`
 
 本报告追加索引现为 **55 个 case、55 张独立 PNG**：主环境只读 51、隔离真实模型 4。
 这次空历史调用证明浏览器实时百分比显示与真实模型 usage 闭环，不单独证明自动压缩；

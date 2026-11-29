@@ -18,6 +18,7 @@ import AiAttachmentChip from '@/components/ai/AiAttachmentChip.vue'
 import AiInputBox from '@/components/ai/AiInputBox.vue'
 import AiModelPicker from '@/components/ai/AiModelPicker.vue'
 import type { ComposeState, ModelChoice } from '@/composables/useAiPanel'
+import { useKeyedObjectRows } from '@/composables/useKeyedObjectRows'
 import {
   acceptOf,
   imagesOf,
@@ -104,17 +105,14 @@ function onKeydown(event: KeyboardEvent): void {
 
 const attaching = ref(false)
 const attachError = ref('')
+const attachments = useKeyedObjectRows(() => props.compose.attachments.value)
 /** 点开在看全文的那一条附件；null = 都收着。 */
-const previewAt = ref<number | null>(null)
-// 附件被发走或被外部清掉时复位，否则下一条落在同一下标上会一进来就是展开的
-watch(
-  () => props.compose.attachments.value.length,
-  (length) => {
-    if (previewAt.value !== null && previewAt.value >= length) {
-      previewAt.value = null
-    }
-  },
-)
+const previewKey = ref<symbol | null>(null)
+watch(attachments.rows, (rows) => {
+  if (!rows.some((row) => row.key === previewKey.value)) {
+    previewKey.value = null
+  }
+})
 
 async function attach(files: File[]): Promise<void> {
   const file = files[0]
@@ -138,10 +136,11 @@ async function attach(files: File[]): Promise<void> {
 }
 
 function removeAt(at: number): void {
+  attachments.removeKey(at)
   props.compose.setAttachments(
     props.compose.attachments.value.filter((_, index) => index !== at),
   )
-  previewAt.value = null
+  previewKey.value = null
 }
 
 /** DtTextarea 暴露出来的那一格。⚠ 用结构类型而不是 InstanceType：组件实例
@@ -184,11 +183,11 @@ defineExpose({ focusInput })
       <!-- 有待发附件才给槽：给了空槽壳上也会多出一条空的附件区 -->
       <template v-if="compose.attachments.value.length > 0" #files>
         <AiAttachmentChip
-          v-for="(one, index) in compose.attachments.value"
-          :key="`${index}:${one.name}`"
-          :attachment="one"
-          :expanded="previewAt === index"
-          @toggle="previewAt = previewAt === index ? null : index"
+          v-for="({ item, key }, index) in attachments.rows.value"
+          :key="key"
+          :attachment="item"
+          :expanded="previewKey === key"
+          @toggle="previewKey = previewKey === key ? null : key"
           @remove="removeAt(index)"
         />
       </template>

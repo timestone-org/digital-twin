@@ -36,6 +36,8 @@ import {
 } from '@dt/ui'
 import { computed } from 'vue'
 
+import { useKeyedObjectRows } from '@/composables/useKeyedObjectRows'
+
 import { updateEdge } from '../../scripts/edgeOps'
 import {
   TWIN_2D_PX_RANGE,
@@ -47,6 +49,11 @@ import { insertWaypoint, removeWaypoint } from '../../scripts/waypointOps'
 import ColorField from '../fields/ColorField.vue'
 
 const props = defineProps<{ edge: Twin2dEdge; config: Twin2dConfig }>()
+const {
+  rows: waypointRows,
+  keepKey,
+  removeKey,
+} = useKeyedObjectRows(() => props.edge.waypoints)
 
 const emit = defineEmits<{
   /** 一步一帧的写入。 */
@@ -277,6 +284,7 @@ function addWaypoint(): void {
  * @param order 第几个
  */
 function dropWaypoint(order: number): void {
+  removeKey(order)
   write({ waypoints: removeWaypoint(props.edge.waypoints, order) })
 }
 
@@ -293,9 +301,7 @@ function writeWaypoint(
 ): void {
   const at = value ?? 0
   const waypoints = props.edge.waypoints.map((point, seat) =>
-    seat === order
-      ? { ...point, ...(axis === 'x' ? { x: at } : { y: at }) }
-      : point,
+    seat === order ? keepKey(order, { ...point, [axis]: at }) : point,
   )
   write({ waypoints }, `wp:${order}:${axis}`)
 }
@@ -401,8 +407,8 @@ function writeWaypoint(
         没有拐点，这条线按走线档自动走。
       </p>
       <div
-        v-for="(point, order) in edge.waypoints"
-        :key="`wp-${order}`"
+        v-for="({ item: point, key }, order) in waypointRows"
+        :key="key"
         class="flex items-end gap-1"
       >
         <DtNumberInput

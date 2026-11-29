@@ -209,19 +209,22 @@ const alarms = computed(() =>
   ),
 )
 
+const UNGROUPED_SECTION = Symbol()
+
 /**
  * 摆出来的那几段：不分组时一段无名的，分段档每组一段，页签档只摆选中的那一段。
  * ⚠ 页签的计数用**全量格数**：切到某一页再看计数会变，是第一眼就当成 bug 的不一致。
  */
 const sections = computed(() => {
   if (grouping.value === 'none') {
-    return [{ name: '', cells: rendered.value }]
+    return [{ key: UNGROUPED_SECTION, name: '', cells: rendered.value }]
   }
   const shown =
     grouping.value === 'tabs'
       ? groups.value.filter((one) => one.name === activeGroup.value)
       : groups.value
   return shown.map((group) => ({
+    key: group.name,
     name: grouping.value === 'tabs' ? '' : group.name,
     cells: group.indexes.flatMap((at) => {
       const one = rendered.value[at]
@@ -272,11 +275,7 @@ const scroll = computed(() =>
         :auto-scroll="scroll.autoScroll"
         :seconds-per-item="scroll.scrollSpeed"
       >
-        <section
-          v-for="(part, at) in sections"
-          :key="`sec-${String(at)}`"
-          class="dc-sec"
-        >
+        <section v-for="part in sections" :key="part.key" class="dc-sec">
           <h4 v-if="part.name !== ''" class="dc-sec__head">{{ part.name }}</h4>
           <div class="dc-grid" :style="gridStyle">
             <Cell

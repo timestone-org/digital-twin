@@ -66,17 +66,21 @@ ignored `logs/isolated-release-visual-20261102/`；生产入口、应用源码�
 
 ## 可复查入口与边界
 
-- [本树截图索引](../../logs/isolated-release-visual-20261102/index.html)
-- [汇总数字与断言](../../logs/isolated-release-visual-20261102/summary.json)
-- [实际路由 / 弹窗库存](../../logs/isolated-release-visual-20261102/inventory.json)
-- [源码归属核对](../../logs/isolated-release-visual-20261102/ownership.json)
-- [独立依赖安装核对](../../logs/isolated-release-visual-20261102/dependency-ownership.json)
-- [两个注释变化的 AST 比对](../../logs/isolated-release-visual-20261102/comment-only-source-review.json)
-- [最终源码哈希](../../logs/isolated-release-visual-20261102/source-hashes-final.json)
-- [720p Home](../../logs/isolated-release-visual-20261102/finalchecks/720p/--.png)
-- [720p 大屏编辑器](../../logs/isolated-release-visual-20261102/finalchecks/720p/--dashboards--sample--edit.png)
-- [720p HTTP 长表单](../../logs/isolated-release-visual-20261102/variants/720p/source-http.png)
-- [720p 助手未确认状态](../../logs/isolated-release-visual-20261102/ai-dock/720p/model-unconfirmed.png)
+以下路径以当时隔离工作树的根目录为基准，产物保存在本机。交付范围及验证结果见
+[前端布局交付 PR #367](https://github.com/timestone-org/digital-twin/pull/367)和
+[验收与隔离模型仿真 PR #368](https://github.com/timestone-org/digital-twin/pull/368)。
+
+- 本树截图索引 `logs/isolated-release-visual-20261102/index.html`
+- 汇总数字与断言 `logs/isolated-release-visual-20261102/summary.json`
+- 实际路由 / 弹窗库存 `logs/isolated-release-visual-20261102/inventory.json`
+- 源码归属核对 `logs/isolated-release-visual-20261102/ownership.json`
+- 独立依赖安装核对 `logs/isolated-release-visual-20261102/dependency-ownership.json`
+- 两个注释变化的 AST 比对 `logs/isolated-release-visual-20261102/comment-only-source-review.json`
+- 最终源码哈希 `logs/isolated-release-visual-20261102/source-hashes-final.json`
+- 720p Home `logs/isolated-release-visual-20261102/finalchecks/720p/--.png`
+- 720p 大屏编辑器 `logs/isolated-release-visual-20261102/finalchecks/720p/--dashboards--sample--edit.png`
+- 720p HTTP 长表单 `logs/isolated-release-visual-20261102/variants/720p/source-http.png`
+- 720p 助手未确认状态 `logs/isolated-release-visual-20261102/ai-dock/720p/model-unconfirmed.png`
 
 这些结果证明隔离交付源码在所列样例与尺寸下的实际渲染和交互布局，不是对本次清洁树
 重新开展真实业务写入或真实模型的声明。旧工作区的真实联调证据保持原快照归属；正式

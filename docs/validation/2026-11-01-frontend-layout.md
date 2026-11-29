@@ -40,17 +40,18 @@ Headless Shell、1 倍设备像素比。API 在浏览器请求边界替换为基
 
 ## 证据与复跑
 
-本机证据不进入 Git：
+以下路径以当时验收工作树的根目录为基准，产物保存在本机。交付范围及验证结果见
+[前端布局交付 PR #367](https://github.com/timestone-org/digital-twin/pull/367)。
 
-- [可筛选截图索引](../../logs/visual-validation-20261101/index.html)
-- [最终数字](../../logs/visual-validation-20261101/summary.json)
-- [逐 case 结果](../../logs/visual-validation-20261101/results.json)
-- [顶栏控件检查](../../logs/visual-validation-20261101/header-results.json)
-- [修后 720p 大屏编辑器](../../logs/visual-validation-20261101/finalchecks/720p/--dashboards--sample--edit.png)
-- [720p 样式配置与预览](../../logs/visual-validation-20261101/variants/720p/twin2d-style-config-preview.png)
-- [720p HTTP 长表单](../../logs/visual-validation-20261101/variants/720p/source-http.png)
+- 可筛选截图索引 `logs/visual-validation-20261101/index.html`
+- 最终数字 `logs/visual-validation-20261101/summary.json`
+- 逐 case 结果 `logs/visual-validation-20261101/results.json`
+- 顶栏控件检查 `logs/visual-validation-20261101/header-results.json`
+- 修后 720p 大屏编辑器 `logs/visual-validation-20261101/finalchecks/720p/--dashboards--sample--edit.png`
+- 720p 样式配置与预览 `logs/visual-validation-20261101/variants/720p/twin2d-style-config-preview.png`
+- 720p HTTP 长表单 `logs/visual-validation-20261101/variants/720p/source-http.png`
 
-先在 `web/` 启动 `pnpm dev --host 127.0.0.1`，再在仓库根执行：
+持有历史复跑工具时，先在 `web/` 启动 `pnpm dev --host 127.0.0.1`，再在当时的工作树根目录执行：
 
 ```sh
 logs/visual-validation-20261101/rerun.sh
@@ -99,17 +100,17 @@ logs/visual-validation-20261101/rerun.sh
 PATCH，失败后一次 GET，手动核验再 GET，没有写重试。48 个 case 均无脚本异常、
 控件遮挡或禁发断言失败；草稿全程保留。人工放大检查了 720p 的所有状态与放大档。
 
-- [助手状态结果](../../logs/visual-validation-20261101/ai-dock-results.json)
-- [实际模拟请求链](../../logs/visual-validation-20261101/ai-dock-requests.json)
-- [720p 未确认状态及恢复入口](../../logs/visual-validation-20261101/ai-dock/720p/model-unconfirmed.png)
-- [720p 压缩中与停止按钮](../../logs/visual-validation-20261101/ai-dock/720p/compressing.png)
+- 助手状态结果 `logs/visual-validation-20261101/ai-dock-results.json`
+- 实际模拟请求链 `logs/visual-validation-20261101/ai-dock-requests.json`
+- 720p 未确认状态及恢复入口 `logs/visual-validation-20261101/ai-dock/720p/model-unconfirmed.png`
+- 720p 压缩中与停止按钮 `logs/visual-validation-20261101/ai-dock/720p/compressing.png`
 
-只复跑新增助手状态，可执行 `logs/visual-validation-20261101/rerun-ai-dock.sh`。
+持有历史复跑工具时，可只复跑新增助手状态，入口为 `logs/visual-validation-20261101/rerun-ai-dock.sh`。
 临时验证入口在补验结束后再次清理。
 
 独立以当前源码重建覆盖清单，核对路由路径、每个使用 `DtModal` 的源文件、页内
 弹窗分支与已保存截图：57 条地址、90 个文件、93 处声明，缺失地址 / 文件 / 分支
-均为空。见 [覆盖清单](../../logs/visual-validation-20261101/inventory.json)。
+均为空。本机覆盖清单为 `logs/visual-validation-20261101/inventory.json`。
 
 ## 补验：真实认证与平台的只读浏览
 
@@ -132,11 +133,11 @@ PATCH，失败后一次 GET，手动核验再 GET，没有写重试。48 个 cas
 502 资源请求；没有其它控制台错误或警告。大屏、台账与建模流水线的真实列表为空，
 未伪造相应详情样例。
 
-- [真实页面与弹窗结果](../../logs/visual-validation-20261101/real-smoke-results.json)
-- [真实报告详情结果](../../logs/visual-validation-20261101/real-detail-results.json)
-- [真实控制台清单](../../logs/visual-validation-20261101/real-console.json)
-- [业务写请求清单](../../logs/visual-validation-20261101/real-smoke-write-requests.json)
-- [真实报告编辑器 720p](../../logs/visual-validation-20261101/real-smoke/720p/--reports--templates--01a18ac7-51dd-73a1-9815-109b3f3d7f6a.png)
+- 真实页面与弹窗结果 `logs/visual-validation-20261101/real-smoke-results.json`
+- 真实报告详情结果 `logs/visual-validation-20261101/real-detail-results.json`
+- 真实控制台清单 `logs/visual-validation-20261101/real-console.json`
+- 业务写请求清单 `logs/visual-validation-20261101/real-smoke-write-requests.json`
+- 真实报告编辑器 720p `logs/visual-validation-20261101/real-smoke/720p/--reports--templates--01a18ac7-51dd-73a1-9815-109b3f3d7f6a.png`
 
 前三组共 **741 个尺寸状态 case、737 张独立 PNG**：原布局 640、完整助手补验 48、真实只读 53；
 四尺寸登录图在路由与变体分类中复用。
@@ -167,11 +168,11 @@ PATCH，失败后一次 GET，手动核验再 GET，没有写重试。48 个 cas
 空白匹配不当而中止，属于脚本定位问题；各轮已创建资源也按返回 UUID 清理，均经
 204 / 404 核实，失败画面及台账分别归档保留。
 
-- [最终写入、读回与清理台账](../../logs/visual-validation-20261101/real-write-result.json)
-- [720p 保存后重开](../../logs/visual-validation-20261101/real-write/720p/saved-editor-reopened.png)
-- [4K 保存后重开](../../logs/visual-validation-20261101/real-write/4k/saved-editor-reopened.png)
-- [第一轮定位中止及精确清理](../../logs/visual-validation-20261101/real-write-attempt1/real-write-result.json)
-- [第二轮定位中止及精确清理](../../logs/visual-validation-20261101/real-write-attempt2/real-write-result.json)
+- 最终写入、读回与清理台账 `logs/visual-validation-20261101/real-write-result.json`
+- 720p 保存后重开 `logs/visual-validation-20261101/real-write/720p/saved-editor-reopened.png`
+- 4K 保存后重开 `logs/visual-validation-20261101/real-write/4k/saved-editor-reopened.png`
+- 第一轮定位中止及精确清理 `logs/visual-validation-20261101/real-write-attempt1/real-write-result.json`
+- 第二轮定位中止及精确清理 `logs/visual-validation-20261101/real-write-attempt2/real-write-result.json`
 
 最终截图索引共 **750 个 case、746 张独立 PNG**：原布局 640、完整助手 48、真实只读 53、合成写入 9；
 四尺寸登录图在路由与变体两个分类中复用，未删除案例，也未复制图片增加数量。

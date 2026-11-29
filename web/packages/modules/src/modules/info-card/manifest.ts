@@ -37,7 +37,7 @@ import {
   CARD_VALUE_KINDS,
 } from './options'
 import { INFO_CARD_PRESETS } from './presets'
-import { valueRulesField } from './rules'
+import { valueRulesField } from '../../shared/valueRules'
 
 /**
  * 绑点面板上每一格叫什么：名字给人看，联动值给人核对。

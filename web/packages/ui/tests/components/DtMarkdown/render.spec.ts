@@ -9,6 +9,7 @@ import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 
 import DtMarkdown from '../../../src/components/DtMarkdown/DtMarkdown.vue'
+import type { MdBlock } from '../../../src/components/DtMarkdown/blocks'
 
 function render(text: string) {
   return mount(DtMarkdown, { props: { text } })
@@ -64,6 +65,46 @@ describe('正文渲染', () => {
     const wrapper = render('## 做法')
 
     expect(wrapper.find('h4').text()).toBe('做法')
+  })
+
+  it('传入的块被重排时复用原来的 DOM', async () => {
+    const first: MdBlock = {
+      kind: 'paragraph',
+      spans: [{ kind: 'text', text: '甲' }],
+    }
+    const second: MdBlock = {
+      kind: 'paragraph',
+      spans: [{ kind: 'text', text: '乙' }],
+    }
+    const wrapper = mount(DtMarkdown, { props: { blocks: [first, second] } })
+    const original = wrapper.findAll('p')[1]?.element
+
+    await wrapper.setProps({ blocks: [second, first] })
+
+    expect(wrapper.get('p').element).toBe(original)
+  })
+
+  it('流式追加时保留重复列表项和表格单元格的 DOM', async () => {
+    const source = '- 甲\n- 甲\n\n| A | A |\n| --- | --- |\n| 甲 | 乙'
+    const wrapper = render(source)
+    const items = wrapper.findAll('li').map((item) => item.element)
+    const cells = wrapper.findAll('td').map((cell) => cell.element)
+
+    await wrapper.setProps({ text: source + '丙 |\n| 甲 | 乙丙 |' })
+
+    expect(wrapper.findAll('li').map((item) => item.element)).toEqual(items)
+    expect(
+      wrapper
+        .findAll('td')
+        .slice(0, 2)
+        .map((cell) => cell.element),
+    ).toEqual(cells)
+    expect(wrapper.findAll('td').map((cell) => cell.text())).toEqual([
+      '甲',
+      '乙丙',
+      '甲',
+      '乙丙',
+    ])
   })
 })
 

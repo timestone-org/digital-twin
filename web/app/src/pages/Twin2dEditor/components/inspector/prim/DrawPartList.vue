@@ -7,14 +7,14 @@
  *   图标凭空消失且零报错，所以空表时当场标红。
  * ⚠ 一笔的坐标是 **viewBox 像素**，不是本图元盒的归一值——几何那一格里换形状给的是
  *   0..1 那一档的小图形，照着画幅调大才看得见。
- * ⚠ 每一笔没有 id（它是个受限的 vec：无子树、无摆位、无变体），所以 `v-for` 的 key
- *   只能是位置，与渲染层 `drawLayersOf` 同一口径。代价是删掉中间一笔时，它下面那几行
- *   会整体重建、正在输入的那一格会丢焦点——删除是一次点击、不是连续输入，够用。
+ * 每一笔用编辑器本地标识保留控件身份，文档仍按原格式保存。
  * ⚠ 新一笔给的是**看得见**的初值：几何缺省是 0 宽的形状，加一笔等于什么都没发生。
  * ⚠ 控件自己不碰文档，只 emit；合并撤销的时机由检查器定（见 `blur`）。
  */
 import type { Twin2dDrawPart, Twin2dPaint, Twin2dShape } from '@dt/twin2d'
 import { DtButton } from '@dt/ui'
+
+import { useKeyedObjectRows } from '@/composables/useKeyedObjectRows'
 
 import GeometryField from '../../fields/GeometryField.vue'
 import StrokePassList from '../../fields/StrokePassList.vue'
@@ -25,6 +25,7 @@ const props = defineProps<{
   /** 画幅边长，新一笔照着它铺开；不给就按内置图标的 48。 */
   span?: number
 }>()
+const { rows, keepKey, removeKey } = useKeyedObjectRows(() => props.modelValue)
 
 const emit = defineEmits<{
   'update:modelValue': [readonly Twin2dDrawPart[]]
@@ -56,7 +57,7 @@ function write(next: readonly Twin2dDrawPart[]): void {
 function patchPart(seat: number, patch: Partial<Twin2dDrawPart>): void {
   write(
     props.modelValue.map((part, order) =>
-      order === seat ? { ...part, ...patch } : part,
+      order === seat ? keepKey(seat, { ...part, ...patch }) : part,
     ),
   )
 }
@@ -87,6 +88,7 @@ function addPart(): void {
 }
 
 function removePart(seat: number): void {
+  removeKey(seat)
   write(props.modelValue.filter((_, order) => order !== seat))
 }
 
@@ -127,8 +129,8 @@ function writeFill(seat: number, fill: Twin2dPaint): void {
     </p>
 
     <div
-      v-for="(part, seat) in modelValue"
-      :key="`part-${seat}`"
+      v-for="({ item: part, key }, seat) in rows"
+      :key="key"
       class="flex flex-col gap-1.5 rounded border border-border-subtle bg-surface-sunken p-2"
       :data-test="`draw-part-${seat}`"
     >

@@ -29,8 +29,8 @@ defineProps<{ result: ModelPublishResult }>()
       style="grid-template-columns: max-content max-content 1fr"
     >
       <template
-        v-for="(item, at) in result.items"
-        :key="`${item.set_key ?? 'region'}-${at}`"
+        v-for="item in result.items"
+        :key="item.set_key === null ? 'region' : `set:${item.set_key}`"
       >
         <span class="font-mono text-2xs text-text-disabled">
           {{ item.set_key ?? '区域推荐' }}

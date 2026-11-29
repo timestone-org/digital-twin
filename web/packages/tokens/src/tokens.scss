@@ -87,6 +87,44 @@
   /* 白纸预览中的默认正文墨色。 */
   --fx-const-ink: #1f2328;
 
+  /* 助手插画原色。换肤通过 --fx-decor-filter 统一调色。 */
+  --fx-const-ai-shell-top: #d8fcff;
+  --fx-const-ai-shell-light: #7de3ec;
+  --fx-const-ai-shell-mid: #23a7c1;
+  --fx-const-ai-shell-bottom: #0d5e7b;
+  --fx-const-ai-rim-top: #b9fdff;
+  --fx-const-ai-rim-mid: #31dceb;
+  --fx-const-ai-rim-bottom: #187fd1;
+  --fx-const-ai-face-top: #173f52;
+  --fx-const-ai-face-mid: #071c29;
+  --fx-const-ai-face-bottom: #0a3041;
+  --fx-const-ai-eye-top: #faffff;
+  --fx-const-ai-eye-bottom: #79f0f7;
+  --fx-const-ai-scan-light: #e8ffff;
+  --fx-const-ai-shadow: #00101a;
+  --fx-const-ai-antenna: #70eff7;
+  --fx-const-ai-signal-base: #123d50;
+  --fx-const-ai-signal-edge: #7af2f8;
+  --fx-const-ai-signal-ring: #c7fdff;
+  --fx-const-ai-signal-dot: #e3ffff;
+  --fx-const-ai-side-panel: #125d77;
+  --fx-const-ai-side-panel-edge: #69eaf3;
+  --fx-const-ai-side-panel-light: #b9fcff;
+  --fx-const-ai-shell-base: #06131c;
+  --fx-const-ai-shell-outline: #061018;
+  --fx-const-ai-shell-inset: #0b2a3a;
+  --fx-const-ai-shell-inset-edge: #d9feff;
+  --fx-const-ai-face-edge: #6aeaf3;
+  --fx-const-ai-face-highlight: #e5ffff;
+  --fx-const-ai-pupil: #0a4b61;
+  --fx-const-ai-pupil-catchlight: #fff;
+  --fx-const-ai-mouth: #7af1f7;
+  --fx-const-ai-status-base: #08212d;
+  --fx-const-ai-status-edge: #63e1ea;
+  --fx-const-ai-status-bright: #b5fbfe;
+  --fx-const-ai-status-mid: #83f0f6;
+  --fx-const-ai-status-dim: #62d9e6;
+
   /* —— radius —— */
   --radius-sm: 4px;
   --radius-md: 8px;

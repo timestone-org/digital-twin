@@ -311,14 +311,19 @@ describe('回放历史', () => {
     const first = new Promise<AssistantSessionDetail>((resolve) => {
       settleFirst = resolve
     })
+    const aborted = vi.fn()
     readBack
-      .mockImplementationOnce(() => first)
+      .mockImplementationOnce((_sessionId: string, signal?: AbortSignal) => {
+        signal?.addEventListener('abort', aborted)
+        return first
+      })
       .mockResolvedValueOnce(detailOf([said('user', '新历史', 1)]))
     const ctx = setup()
     const opened = ctx.panel.open()
     // 等第一次读取真的发出去（open 会一直等在它上面）
     await vi.waitFor(() => expect(readBack).toHaveBeenCalledTimes(1))
     await ctx.panel.open()
+    expect(aborted).toHaveBeenCalledTimes(1)
     settleFirst(detailOf([said('user', '旧历史', 1)]))
     await opened
     // 旧响应不许盖掉新的，也不许再叠一份
@@ -326,6 +331,30 @@ describe('回放历史', () => {
       '新历史',
     ])
     ctx.wrapper.unmount()
+  })
+
+  it('卸载中止在途回放，晚到的历史不会写回', async () => {
+    let settle: (value: AssistantSessionDetail) => void = () => {}
+    const history = new Promise<AssistantSessionDetail>((resolve) => {
+      settle = resolve
+    })
+    const aborted = vi.fn()
+    readBack.mockImplementationOnce(
+      (_sessionId: string, signal?: AbortSignal) => {
+        signal?.addEventListener('abort', aborted)
+        return history
+      },
+    )
+    const ctx = setup()
+    const opened = ctx.panel.open()
+    await vi.waitFor(() => expect(readBack).toHaveBeenCalledTimes(1))
+
+    ctx.wrapper.unmount()
+    expect(aborted).toHaveBeenCalledTimes(1)
+    settle(detailOf([said('assistant', '卸载后到达的历史', 1)]))
+    await opened
+
+    expect(ctx.panel.chat.entries.value).toEqual([])
   })
 })
 

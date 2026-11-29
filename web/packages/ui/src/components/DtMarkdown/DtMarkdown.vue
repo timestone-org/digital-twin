@@ -14,6 +14,7 @@ import { computed } from 'vue'
 import MarkdownTable from './MarkdownTable.vue'
 import MarkdownSpans from './MarkdownSpans.vue'
 import { parseMarkdown, type MdBlock } from './blocks'
+import { markdownRows } from './renderKeys'
 
 const props = defineProps<{
   /** 原文。给了 `blocks` 时忽略它。 */
@@ -22,8 +23,11 @@ const props = defineProps<{
   blocks?: readonly MdBlock[]
 }>()
 
-const rendered = computed<readonly MdBlock[]>(
-  () => props.blocks ?? parseMarkdown(props.text ?? ''),
+const rendered = computed(() =>
+  markdownRows(props.blocks ?? parseMarkdown(props.text ?? '')).map((row) => ({
+    ...row,
+    items: row.item.kind === 'list' ? markdownRows(row.item.items) : [],
+  })),
 )
 
 /** 标题一律降两级渲染：面板里的一段回答不该抢页面标题的层级。 */
@@ -34,9 +38,7 @@ function headingTag(level: number): string {
 
 <template>
   <div class="md">
-    <!-- ⚠ key 是「位置 + 种类」：块没有别的身份，位置**就是**它的身份，
-         而每一块都是无状态的纯渲染。流式逐字长的那一条只会改最后一块 -->
-    <template v-for="(block, at) in rendered" :key="`${at}-${block.kind}`">
+    <template v-for="{ item: block, key, items } in rendered" :key="key">
       <component
         :is="headingTag(block.level)"
         v-if="block.kind === 'heading'"
@@ -62,13 +64,13 @@ function headingTag(level: number): string {
         <DtMarkdown :blocks="block.blocks" />
       </blockquote>
       <ol v-else-if="block.ordered" class="md__list" :start="block.start">
-        <li v-for="(item, row) in block.items" :key="`i${row}`">
-          <DtMarkdown :blocks="item" />
+        <li v-for="one in items" :key="one.key">
+          <DtMarkdown :blocks="one.item" />
         </li>
       </ol>
       <ul v-else class="md__list">
-        <li v-for="(item, row) in block.items" :key="`i${row}`">
-          <DtMarkdown :blocks="item" />
+        <li v-for="one in items" :key="one.key">
+          <DtMarkdown :blocks="one.item" />
         </li>
       </ul>
     </template>

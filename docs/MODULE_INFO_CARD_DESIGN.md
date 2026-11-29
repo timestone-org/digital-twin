@@ -6,7 +6,8 @@
 做成一键预设。
 
 本文是 [DASHBOARD_DESIGN](DASHBOARD_DESIGN.md) §5「新增一个模块 = 1 个目录 + 1 行注册」的
-第三到第六次兑现，体例沿用 [MODULE_METRIC_CARD_DESIGN](MODULE_METRIC_CARD_DESIGN.md) 与
+第三到第六次兑现，体例参考历史的
+[实时数值模块设计](https://github.com/timestone-org/digital-twin/blob/fd0b7fa6d8b96ba199910949da276fe6250cbc82/docs/MODULE_METRIC_CARD_DESIGN.md)与
 [MODULE_ACTION_BUTTON_DESIGN](MODULE_ACTION_BUTTON_DESIGN.md)。
 
 ---

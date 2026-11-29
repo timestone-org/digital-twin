@@ -9,12 +9,13 @@
  */
 import { computed, ref } from 'vue'
 import type { AssistantPlan, AssistantPlanStatus } from '@dt/contracts'
-import { DtIcon, DtSpinner } from '@dt/ui'
+import { DtIcon, DtSpinner, keyedList } from '@dt/ui'
 import type { IconName } from '@dt/ui'
 
 const props = defineProps<{ plan: AssistantPlan }>()
 
 const collapsed = ref(false)
+const rows = computed(() => keyedList(props.plan.items, (item) => item.title))
 
 const doneCount = computed(
   () =>
@@ -57,8 +58,8 @@ function iconOf(status: AssistantPlanStatus): IconName | null {
     </button>
     <ul v-if="!collapsed" class="ai-plan__items">
       <li
-        v-for="(item, index) in plan.items"
-        :key="`${index}:${item.title}`"
+        v-for="{ item, key } in rows"
+        :key="key"
         class="ai-plan__item"
         :class="`ai-plan__item--${item.status}`"
       >

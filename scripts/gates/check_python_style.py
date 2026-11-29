@@ -8,7 +8,9 @@
 from __future__ import annotations
 
 import ast
+import json
 import re
+from collections.abc import Mapping
 from pathlib import Path
 
 from _report import (
@@ -24,6 +26,7 @@ from _report import (
     python_sources,
     python_test_roots,
     read,
+    service_dirs,
 )
 
 MAX_FUNCTION_LINES = 50
@@ -31,6 +34,9 @@ MAX_ROUTE_LINES = 20  # 超了几乎一定是业务漏进了 HTTP 层
 MAX_NESTING = 4
 MAX_CLASS_LINES = 500
 MAX_MODULE_LINES = 600
+MIGRATION_LENGTH_BASELINE = Path(__file__).with_name(
+    "migration-function-length-baseline.json"
+)
 
 HTTP_METHODS = frozenset(
     {"get", "post", "put", "patch", "delete", "head", "options", "websocket"}
@@ -98,6 +104,48 @@ def check_function_length() -> list[Violation]:
                         f"{node.name} 有 {length} 行",
                     )
                 )
+    return found
+
+
+def check_migration_function_length() -> list[Violation]:
+    """迁移函数 ≤50 行，已登记函数沿用各自的行数上限。"""
+    baseline: dict[str, dict[str, int]] = json.loads(
+        read(MIGRATION_LENGTH_BASELINE)
+    )
+    found: list[Violation] = []
+    for service in service_dirs():
+        for path in iter_files(service / "migrations", PY):
+            limits = baseline.get(Path(at(path)).as_posix(), {})
+            found.extend(_migration_length_violations(path, limits))
+    return found
+
+
+def _migration_length_violations(
+    path: Path, limits: Mapping[str, int]
+) -> list[Violation]:
+    """检查一份迁移文件的全部函数定义。
+
+    Args: path, limits。
+    """
+    tree = parse(path)
+    if tree is None:
+        return [Violation("迁移文件无法解析", at(path), "修复 Python 语法")]
+    remaining = dict(limits)
+    found: list[Violation] = []
+    for node in functions(tree):
+        limit = MAX_FUNCTION_LINES
+        # ⚠ 只给同文件的原有顶层函数一次存量额度。
+        if node in tree.body:
+            limit = remaining.pop(node.name, limit)
+        length = _span(node)
+        if length > limit:
+            found.append(
+                Violation(
+                    "迁移函数长度超限",
+                    at(path, node.lineno),
+                    f"{node.name} 有 {length} 行，上限为 {limit} 行",
+                )
+            )
     return found
 
 
@@ -266,6 +314,7 @@ def _pragma(path: Path, number: int, line: str) -> list[Violation]:
 
 CHECKS = (
     check_function_length,
+    check_migration_function_length,
     check_nesting_depth,
     check_class_and_module_length,
     check_no_function_level_import,

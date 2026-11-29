@@ -15,6 +15,7 @@
  * 「第一步…第二步…」会挤成一整坨。
  */
 import { parseInline, type MdSpan } from './inline'
+import { atSource } from './renderKeys'
 
 /** 一个块。 */
 export type MdBlock =
@@ -58,7 +59,7 @@ function parseBlocks(lines: readonly string[]): MdBlock[] {
       continue
     }
     const taken = takeBlock(lines, cursor)
-    blocks.push(taken.block)
+    blocks.push(atSource(taken.block, cursor))
     cursor = taken.next
   }
   return blocks
@@ -142,18 +143,23 @@ function takeTable(lines: readonly string[], at: number): Taken | null {
   const rows: MdSpan[][][] = []
   let cursor = at + 2
   while (cursor < lines.length && (lines[cursor] ?? '').includes('|')) {
-    rows.push(cellsOf(lines[cursor] ?? ''))
+    rows.push(atSource(cellsOf(lines[cursor] ?? ''), cursor))
     cursor += 1
   }
   return { block: { kind: 'table', head: cellsOf(head), rows }, next: cursor }
 }
 
 function cellsOf(line: string): MdSpan[][] {
+  let offset = 0
   return line
     .replace(/^\s*\|/, '')
     .replace(/\|\s*$/, '')
     .split('|')
-    .map((cell) => parseInline(cell.trim()))
+    .map((cell) => {
+      const spans = atSource(parseInline(cell.trim()), offset)
+      offset += cell.length + 1
+      return spans
+    })
 }
 
 interface ItemHead {
@@ -185,7 +191,7 @@ function takeList(lines: readonly string[], at: number): Taken | null {
     const head = matchItem(lines[cursor] ?? '')
     if (head === null || head.ordered !== first.ordered) break
     const body = takeItemBody(lines, cursor + 1, head.indent)
-    items.push(parseBlocks([head.text, ...body.lines]))
+    items.push(atSource(parseBlocks([head.text, ...body.lines]), cursor))
     cursor = skipLooseBlank(lines, body.next, first.ordered)
   }
   const block: MdBlock = {
