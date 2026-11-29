@@ -32,8 +32,9 @@ requirements-audit.txt
 # 北京现场网关配置含实际服务密钥。
 docker/nginx/*.bj.conf
 
-# 系统
+# 系统与本地编辑器
 .DS_Store
+/.vscode/settings.json
 
 # 会话用的 git worktree：那是完整检出，不是本仓的内容
 .claude/worktrees/
@@ -48,4 +49,4 @@ skills-lock.json
 
 logs/
 
-output/
+/output/
