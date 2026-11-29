@@ -18,6 +18,7 @@ from platform_server.apps.modeling.deps import (
     WriteGate,
     get_object_store,
     get_publish_context,
+    get_run_publication_context,
     get_session,
     require,
 )
@@ -47,6 +48,13 @@ from platform_server.apps.modeling.services.binding_service import (
     BindingDraft,
     delete_binding,
 )
+from platform_server.apps.modeling.services.command_gate import (
+    DurableModelingGate,
+)
+from platform_server.apps.modeling.services.workflow_publication import (
+    PublicationContext,
+    VersionPublicationCommand,
+)
 from platform_server.settings import API_PREFIX
 
 versions = APIRouter(
@@ -58,7 +66,10 @@ bindings = APIRouter(
 
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
 ViewDep = Annotated[CallerContext, Depends(require(MODELING_VIEW))]
-PublishDep = Annotated[WriteGate, Depends(get_publish_context)]
+PublishDep = Annotated[DurableModelingGate, Depends(get_publish_context)]
+PublicationDep = Annotated[
+    PublicationContext, Depends(get_run_publication_context)
+]
 StoreDep = Annotated[ObjectStore, Depends(get_object_store)]
 # ⚠ 一键注册要**同时**要两个码：绝不能让发布权顺带获得往公式库写的能力，
 # 那两个码分家正是因为爆炸半径不同（D17）
@@ -92,19 +103,13 @@ async def list_versions(
 )
 async def publish_version(
     payload: ModelVersionCreateIn,
-    session: SessionDep,
     response: Response,
     write: PublishDep,
-    store: StoreDep,
+    publication: PublicationDep,
 ) -> ApiResponse[ModelVersionOut]:
-    """发布成功运行；Args: payload, session, response, write, store。"""
-    created = await write.run_once(
-        endpoint="modeling.publish_version",
-        model=ModelVersionOut,
-        action=lambda: model_service.publish_version(
-            session, payload=payload, actor=_actor(write), store=store
-        ),
-    )
+    """发布成功运行；Args: payload, response, write, publication。"""
+    command = VersionPublicationCommand(write.session, payload, publication)
+    created = await command.run(write)
     response.headers["Location"] = (
         f"{API_PREFIX}/modeling-model-versions/{created.id}"
     )

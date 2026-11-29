@@ -2,14 +2,17 @@
 
 import uuid
 from collections.abc import Awaitable, Callable
+from contextlib import AbstractAsyncContextManager, nullcontext
 from dataclasses import dataclass
 from datetime import datetime
+from functools import partial
 
 from pydantic import BaseModel, JsonValue, TypeAdapter
 from sqlalchemy.ext.asyncio import AsyncSession
 from uuid_utils.compat import uuid7
 
 from lib.errors import AppError, DependencyUnavailable, FieldError
+from lib.logging import get_logger
 from lib.logging.context import current_log_context
 from lib.web.response import FieldErrorOut
 from platform_server.apps.modeling.command_errors import (
@@ -40,6 +43,11 @@ from platform_server.deps import WriteGate
 
 _JSON_OBJECT = TypeAdapter(dict[str, JsonValue])
 SERVER_ERROR_STATUS = 500
+_logger = get_logger("platform.modeling.command")
+
+type CommandTransaction = Callable[
+    [Callable[[], Awaitable[None]] | None], AbstractAsyncContextManager[None]
+]
 
 
 @dataclass(frozen=True)
@@ -58,41 +66,69 @@ class DurableModelingGate(WriteGate):
         model: type[ResultT],
         action: Callable[[], Awaitable[ResultT]],
         prepare: Callable[[], Awaitable[None]] | None = None,
+        transaction: CommandTransaction | None = None,
     ) -> ResultT:
-        """执行或恢复同一命令；Args: endpoint, model, action。"""
+        """执行或恢复命令。
+
+        Args: endpoint, model, action, prepare, transaction。
+        """
         operation = parse_scope(endpoint)
         if self.idempotency_key is None:
-            if prepare is not None:
-                await prepare()
-            result = await action()
-            self._audit(endpoint, result, None)
-            return result
+            async with transaction(None) if transaction else nullcontext():
+                if prepare is not None:
+                    await prepare()
+                result = await action()
+                self._audit(endpoint, result, None)
+                return result
         row, is_owner = await self._reserve(operation, model)
         self.on_command(str(row.id))
         if not is_owner:
             return await _replay(self.session, row, self.request_hash, model)
+        rollback = partial(self._release_rolled_back, row.id)
         try:
-            if prepare is not None:
-                await prepare()
-            async with self.session.begin_nested():
-                result = await action()
-                self._audit(endpoint, result, row.id)
-                await command.complete(
-                    self.session,
-                    command.CommandCompletion(
-                        row.id,
-                        operation.http_status,
-                        _JSON_OBJECT.validate_python(
-                            result.model_dump(mode="json", by_alias=True)
-                        ),
-                        self.clock(),
-                    ),
-                )
+            async with transaction(rollback) if transaction else nullcontext():
+                if prepare is not None:
+                    await prepare()
+                return await self._execute(endpoint, operation, row.id, action)
         except AppError as error:
             if error.http_status < SERVER_ERROR_STATUS:
                 await self._record_rejection(row, error, operation)
             raise
+
+    async def _execute[ResultT: BaseModel](
+        self,
+        endpoint: str,
+        operation: Operation,
+        command_id: uuid.UUID,
+        action: Callable[[], Awaitable[ResultT]],
+    ) -> ResultT:
+        async with self.session.begin_nested():
+            result = await action()
+            self._audit(endpoint, result, command_id)
+            await command.complete(
+                self.session,
+                command.CommandCompletion(
+                    command_id,
+                    operation.http_status,
+                    _JSON_OBJECT.validate_python(
+                        result.model_dump(mode="json", by_alias=True)
+                    ),
+                    self.clock(),
+                ),
+            )
         return result
+
+    async def _release_rolled_back(self, command_id: uuid.UUID) -> None:
+        try:
+            async with self.sessions.session() as opened:
+                await command.release_rolled_back(opened, command_id)
+        except Exception as error:
+            _logger.warning(
+                "modeling_command_release_failed",
+                "未能释放已回滚命令的占位",
+                command_id=str(command_id),
+                error=error,
+            )
 
     def _audit(
         self, endpoint: str, result: BaseModel, command_id: uuid.UUID | None

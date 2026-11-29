@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from pydantic import JsonValue
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -71,6 +71,17 @@ async def get(
         select(ModelingCommand).where(
             ModelingCommand.id == command_id,
             ModelingCommand.account_user_id == account_user_id,
+        )
+    )
+
+
+async def release_rolled_back(
+    session: AsyncSession, command_id: uuid.UUID
+) -> None:
+    """释放已确认回滚的命令。Args: session, command_id。"""
+    await session.execute(
+        delete(ModelingCommand).where(
+            ModelingCommand.id == command_id, ModelingCommand.state == "pending"
         )
     )
 

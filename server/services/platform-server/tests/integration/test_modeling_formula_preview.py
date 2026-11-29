@@ -77,6 +77,20 @@ async def binary_version(
     sessions: MakerSessions,
     store: FakeObjectStore,
 ) -> dict[str, Any]:
+    run_id = await binary_run(client, session, sessions, store)
+    version = await _publish(client, run_id, "二进制预览边界")
+    assert version["serving_channel"] == "binary"
+    assert version["is_servable"] is True, version["unservable_reason"]
+    return version
+
+
+async def binary_run(
+    client: httpx.AsyncClient,
+    session: AsyncSession,
+    sessions: MakerSessions,
+    store: FakeObjectStore,
+) -> str:
+    """训练二进制模型，将封存留给发布入口。"""
     code = "binary_preview"
     await _seed_ledger(client, session, code)
     graph = linear_graph(code)
@@ -90,13 +104,12 @@ async def binary_version(
     )
     assert response.status_code == 202, response.text
     run_id = str(data_of(response)["id"])
-    await drive_run(sessions, uuid.UUID(run_id), store)
+    await drive_run(
+        sessions, uuid.UUID(run_id), store, is_publication_enabled=False
+    )
     run = data_of(await client.get(f"{RUNS}/{run_id}"))
     assert run["status"] == "succeeded", run
-    version = await _publish(client, run_id, "二进制预览边界")
-    assert version["serving_channel"] == "binary"
-    assert version["is_servable"] is True, version["unservable_reason"]
-    return version
+    return run_id
 
 
 @pytest.mark.parametrize(
