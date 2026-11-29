@@ -23,6 +23,7 @@ export const MODELING_COMMAND_OPERATIONS = [
   'cancel_run',
   'deploy_run',
   'delete_run',
+  'delete_pipeline',
   'create_workflow_from_template',
 ] as const
 export type ModelingCommandOperation =
@@ -84,9 +85,30 @@ export type ModelingCommand = {
     | 'cancel_run'
     | 'deploy_run'
     | 'delete_run'
+    | 'delete_pipeline'
     | 'create_workflow_from_template'
   resource_id: string | null
   result: Record<string, ModelingJsonValue> | null
   state: 'pending' | 'unknown' | 'succeeded' | 'failed'
   trace_id: string
 }
+
+export type ModelingDeletionDeployment = {
+  code: string
+  id: string
+  is_enabled: boolean
+  name: string
+}
+
+export type ModelingDeletionImpact = {
+  blocked_reason: string | null
+  confirmation_token: string
+  deployments: ModelingDeletionDeployment[]
+  formula_codes: string[]
+  has_schedule: boolean
+  run_count: number
+  switch_count: number
+  version_count: number
+}
+
+export type ModelingDeletionInput = { confirmation_token: string }

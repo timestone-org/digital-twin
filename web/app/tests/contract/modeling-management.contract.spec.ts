@@ -16,6 +16,9 @@ import type {
   ModelingCommandFailure,
   ModelingCommandOperation,
   ModelingCommandState,
+  ModelingDeletionDeployment,
+  ModelingDeletionImpact,
+  ModelingDeletionInput,
 } from '@dt/contracts'
 
 type WireKind<T> =
@@ -147,6 +150,40 @@ const COMMAND = {
   },
 } satisfies Fields<ModelingCommand>
 
+const REQUIRED_STRING = {
+  type: 'string',
+  isNullable: false,
+  isRequired: true,
+} as const
+const REQUIRED_INTEGER = { ...REQUIRED_STRING, type: 'integer' } as const
+const REQUIRED_BOOLEAN = { ...REQUIRED_STRING, type: 'boolean' } as const
+const REQUIRED_ARRAY = { ...REQUIRED_STRING, type: 'array' } as const
+
+const DELETION_DEPLOYMENT = {
+  id: { ...REQUIRED_STRING, format: 'uuid' },
+  name: REQUIRED_STRING,
+  code: REQUIRED_STRING,
+  is_enabled: REQUIRED_BOOLEAN,
+} satisfies Fields<ModelingDeletionDeployment>
+
+const DELETION_IMPACT = {
+  run_count: REQUIRED_INTEGER,
+  version_count: REQUIRED_INTEGER,
+  switch_count: REQUIRED_INTEGER,
+  has_schedule: REQUIRED_BOOLEAN,
+  deployments: {
+    ...REQUIRED_ARRAY,
+    itemsReference: 'ModelingDeletionDeploymentOut',
+  },
+  formula_codes: REQUIRED_ARRAY,
+  blocked_reason: { ...REQUIRED_STRING, isNullable: true },
+  confirmation_token: REQUIRED_STRING,
+} satisfies Fields<ModelingDeletionImpact>
+
+const DELETION_INPUT = {
+  confirmation_token: REQUIRED_STRING,
+} satisfies Fields<ModelingDeletionInput>
+
 const SPEC_PATH = join(
   process.cwd(),
   '..',
@@ -203,6 +240,9 @@ const SHAPES: ReadonlyArray<readonly [string, Record<string, WireField>]> = [
   ['CommandFailureOut', FAILURE],
   ['DeploymentSwitchOut', SWITCH],
   ['ModelingCommandOut', COMMAND],
+  ['ModelingDeletionDeploymentOut', DELETION_DEPLOYMENT],
+  ['ModelingDeletionImpactOut', DELETION_IMPACT],
+  ['ModelingDeletionIn', DELETION_INPUT],
 ]
 
 const COMMANDS_PATH = '/api/v1/platform/modeling-commands'

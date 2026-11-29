@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from lib.auth import CallerContext
 from lib.objectstore import ObjectStore
 from lib.web import ApiResponse, CursorPage, Page, ok
+from platform_server.apps.modeling.api.deletion import confirm
 from platform_server.apps.modeling.catalog import (
     DATASET_RECORD_EXPORT,
     MODELING_VIEW,
@@ -34,9 +35,15 @@ from platform_server.apps.modeling.schemas import (
     RunSummaryOut,
 )
 from platform_server.apps.modeling.schemas.command import CommandResourceOut
+from platform_server.apps.modeling.schemas.deletion import (
+    DeletionTarget,
+    ModelingDeletionImpactOut,
+    ModelingDeletionIn,
+)
 from platform_server.apps.modeling.schemas.management import RunListQuery
 from platform_server.apps.modeling.schemas.run import RunDeployIn
 from platform_server.apps.modeling.services import (
+    deletion,
     frame_export,
     management_queries,
     run_deletion,
@@ -111,6 +118,28 @@ async def deploy_run(
         write.session, run_id, payload, publication
     )
     return ok(await command.run(write))
+
+
+@router.get(
+    "/{run_id}/deletion-impact",
+    response_model=ApiResponse[ModelingDeletionImpactOut],
+    summary="预览删除影响",
+)
+async def preview_deletion(
+    run_id: uuid.UUID, session: SessionDep, caller: ViewDep
+) -> ApiResponse[ModelingDeletionImpactOut]:
+    return ok(
+        await deletion.preview(session, DeletionTarget("run", run_id), caller)
+    )
+
+
+@router.post("/{run_id}:delete", status_code=204, summary="确认删除")
+async def confirm_deletion(
+    run_id: uuid.UUID,
+    payload: ModelingDeletionIn,
+    write: PublishDep,
+) -> None:
+    await confirm(write, DeletionTarget("run", run_id), payload)
 
 
 @router.delete("/{run_id}", status_code=204, summary="删除训练记录与未使用模型")

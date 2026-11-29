@@ -3181,6 +3181,51 @@
         "title": "ApiResponse[ModelingConfigurationOut]",
         "type": "object"
       },
+      "ApiResponse_ModelingDeletionImpactOut_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ModelingDeletionImpactOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "details": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/FieldErrorOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Details"
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          },
+          "trace_id": {
+            "default": "",
+            "title": "Trace Id",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[ModelingDeletionImpactOut]",
+        "type": "object"
+      },
       "ApiResponse_ModelingInstanceOut_": {
         "properties": {
           "code": {
@@ -15767,6 +15812,7 @@
               "cancel_run",
               "deploy_run",
               "delete_run",
+              "delete_pipeline",
               "create_workflow_from_template"
             ],
             "title": "Operation",
@@ -15887,6 +15933,112 @@
           "nodes"
         ],
         "title": "ModelingConfigurationOut",
+        "type": "object"
+      },
+      "ModelingDeletionDeploymentOut": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "is_enabled": {
+            "title": "Is Enabled",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "code",
+          "is_enabled"
+        ],
+        "title": "ModelingDeletionDeploymentOut",
+        "type": "object"
+      },
+      "ModelingDeletionImpactOut": {
+        "properties": {
+          "blocked_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Blocked Reason"
+          },
+          "confirmation_token": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Confirmation Token",
+            "type": "string"
+          },
+          "deployments": {
+            "items": {
+              "$ref": "#/components/schemas/ModelingDeletionDeploymentOut"
+            },
+            "title": "Deployments",
+            "type": "array"
+          },
+          "formula_codes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Formula Codes",
+            "type": "array"
+          },
+          "has_schedule": {
+            "title": "Has Schedule",
+            "type": "boolean"
+          },
+          "run_count": {
+            "title": "Run Count",
+            "type": "integer"
+          },
+          "switch_count": {
+            "title": "Switch Count",
+            "type": "integer"
+          },
+          "version_count": {
+            "title": "Version Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "run_count",
+          "version_count",
+          "switch_count",
+          "has_schedule",
+          "deployments",
+          "formula_codes",
+          "blocked_reason",
+          "confirmation_token"
+        ],
+        "title": "ModelingDeletionImpactOut",
+        "type": "object"
+      },
+      "ModelingDeletionIn": {
+        "additionalProperties": false,
+        "properties": {
+          "confirmation_token": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Confirmation Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "confirmation_token"
+        ],
+        "title": "ModelingDeletionIn",
         "type": "object"
       },
       "ModelingInstanceConfigureIn": {
@@ -36134,6 +36286,7 @@
                 "cancel_run",
                 "deploy_run",
                 "delete_run",
+                "delete_pipeline",
                 "create_workflow_from_template"
               ],
               "title": "Operation",
@@ -38276,6 +38429,49 @@
         ]
       }
     },
+    "/api/v1/platform/modeling-model-versions/{version_id}/deletion-impact": {
+      "get": {
+        "operationId": "preview_deletion_api_v1_platform_modeling_model_versions__version_id__deletion_impact_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "version_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Version Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ModelingDeletionImpactOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "预览删除影响",
+        "tags": [
+          "modeling-model"
+        ]
+      }
+    },
     "/api/v1/platform/modeling-model-versions/{version_id}/deployments": {
       "get": {
         "operationId": "list_version_deployments_api_v1_platform_modeling_model_versions__version_id__deployments_get",
@@ -38458,6 +38654,68 @@
         "summary": "Archive Version",
         "tags": [
           "modeling-management"
+        ]
+      }
+    },
+    "/api/v1/platform/modeling-model-versions/{version_id}:delete": {
+      "post": {
+        "operationId": "confirm_deletion_api_v1_platform_modeling_model_versions__version_id__delete_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "version_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Version Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModelingDeletionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "确认删除",
+        "tags": [
+          "modeling-model"
         ]
       }
     },
@@ -38900,6 +39158,49 @@
         ]
       }
     },
+    "/api/v1/platform/modeling-pipelines/{pipeline_id}/deletion-impact": {
+      "get": {
+        "operationId": "preview_deletion_api_v1_platform_modeling_pipelines__pipeline_id__deletion_impact_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pipeline_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Pipeline Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ModelingDeletionImpactOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "预览删除影响",
+        "tags": [
+          "modeling-pipeline"
+        ]
+      }
+    },
     "/api/v1/platform/modeling-pipelines/{pipeline_id}/schedule": {
       "get": {
         "operationId": "get_schedule_api_v1_platform_modeling_pipelines__pipeline_id__schedule_get",
@@ -38991,6 +39292,68 @@
         "summary": "Save Schedule",
         "tags": [
           "modeling-schedule"
+        ]
+      }
+    },
+    "/api/v1/platform/modeling-pipelines/{pipeline_id}:delete": {
+      "post": {
+        "operationId": "confirm_deletion_api_v1_platform_modeling_pipelines__pipeline_id__delete_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pipeline_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Pipeline Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModelingDeletionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "确认删除",
+        "tags": [
+          "modeling-pipeline"
         ]
       }
     },
@@ -39623,6 +39986,49 @@
         ]
       }
     },
+    "/api/v1/platform/modeling-runs/{run_id}/deletion-impact": {
+      "get": {
+        "operationId": "preview_deletion_api_v1_platform_modeling_runs__run_id__deletion_impact_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ModelingDeletionImpactOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "预览删除影响",
+        "tags": [
+          "modeling-run"
+        ]
+      }
+    },
     "/api/v1/platform/modeling-runs/{run_id}/frames/{node_id}": {
       "get": {
         "description": "把某个端口那份 CSV 交出去。理由与偏离见 `services/frame_export`。\n\nArgs: run_id, node_id, session, store, _caller, port。",
@@ -39787,6 +40193,68 @@
           }
         },
         "summary": "取消运行",
+        "tags": [
+          "modeling-run"
+        ]
+      }
+    },
+    "/api/v1/platform/modeling-runs/{run_id}:delete": {
+      "post": {
+        "operationId": "confirm_deletion_api_v1_platform_modeling_runs__run_id__delete_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModelingDeletionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "确认删除",
         "tags": [
           "modeling-run"
         ]
