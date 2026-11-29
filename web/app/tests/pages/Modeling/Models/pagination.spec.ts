@@ -1,4 +1,5 @@
 /** @fileoverview 模型与绑定的后端分页检索、查询取消及批量未知结果保护。 */
+import { deletionImpact } from '@/testing/modelingDeletionFixtures'
 import type {
   ModelingBinding,
   ModelingVersionSummary,
@@ -56,6 +57,10 @@ function button(wrapper: VueWrapper, label: string) {
   return target
 }
 beforeEach(() => {
+  vi.spyOn(workflow, 'getModelingDeletionImpact').mockResolvedValue(
+    deletionImpact(),
+  )
+
   localStorage.clear()
   setActivePinia(createPinia())
   vi.spyOn(useAuthStore(), 'can').mockReturnValue(true)
@@ -191,7 +196,10 @@ it('删除最后一页最后模型后按真实总数回到有效末页', async (
   await flushPromises()
   await block?.get('button[aria-label="删除"]').trigger('click')
   await flushPromises()
-  expect(workflow.deleteModelingVersion).toHaveBeenCalledWith('last')
+  expect(workflow.deleteModelingVersion).toHaveBeenCalledWith(
+    'last',
+    deletionImpact().confirmation_token,
+  )
   expect(modeling.listModelingVersions).toHaveBeenLastCalledWith(
     { page: 1, size: 20, q: '', pipelineId: undefined },
     expect.any(AbortSignal),

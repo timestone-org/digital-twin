@@ -1,4 +1,5 @@
 /** @fileoverview 训练记录的直接发布、引用保护、筛选与权限。 */
+import { deletionImpact } from '@/testing/modelingDeletionFixtures'
 import { PERMISSION_CODES } from '@dt/contracts'
 import type {
   ModelDeployment,
@@ -97,6 +98,10 @@ async function menuAction(wrapper: VueWrapper, text: string): Promise<void> {
   await flushPromises()
 }
 beforeEach(() => {
+  vi.spyOn(workflow, 'getModelingDeletionImpact').mockResolvedValue(
+    deletionImpact(),
+  )
+
   useRoute().query = {}
   localStorage.removeItem('dt.view-mode.modeling-runs')
   setActivePinia(createPinia())
@@ -201,7 +206,10 @@ it('删除记录时展示清理范围，引用冲突作为错误反馈', async (
       message: expect.stringContaining('配置快照'),
     }),
   )
-  expect(workflow.deleteModelingRun).toHaveBeenCalledWith('r1')
+  expect(workflow.deleteModelingRun).toHaveBeenCalledWith(
+    'r1',
+    deletionImpact().confirmation_token,
+  )
   expect(ui.useToast().toasts.value.at(-1)?.message).toContain(
     '当前模型仍在部署',
   )

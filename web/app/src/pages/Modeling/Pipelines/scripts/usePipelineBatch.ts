@@ -5,6 +5,7 @@ import type { DtDataViewSelection } from '@dt/ui'
 import { computed } from 'vue'
 import { deleteModelingPipeline, startModelingRun } from '@/api/modeling'
 import { useAuthStore } from '@/stores/auth'
+import { batchDeletion } from '../../scripts/modelingDeletion'
 import { useModelingBatch } from '../../scripts/useModelingBatch'
 import type { ModelingBatchAction } from '../../scripts/modelingBatch'
 import {
@@ -12,16 +13,6 @@ import {
   enablePipelineSchedule,
 } from './pipelineBatchSchedule'
 import type { PipelineBatchScheduleDraft } from './pipelineBatchSchedule'
-
-function buildDeletion(): ModelingBatchAction<ModelingPipelineSummary> {
-  return {
-    label: '批量删除工作流',
-    message:
-      '永久删除所选工作流及其训练历史，无法撤销。正在训练、等待发布或被模板、实例、模型版本引用的工作流会保留并报告原因。',
-    danger: true,
-    action: (row) => deleteModelingPipeline(row.id),
-  }
-}
 
 function buildTraining(): ModelingBatchAction<ModelingPipelineSummary> {
   return {
@@ -97,7 +88,9 @@ export function usePipelineBatch(
   const state = usePipelineSelection(rows, scope, isDisabled)
   async function remove(): Promise<void> {
     if (!state.canManage.value || isDisabled()) return
-    const report = await state.batch.run(buildDeletion())
+    const report = await state.batch.run(
+      batchDeletion('pipeline', deleteModelingPipeline),
+    )
     if (report !== null) await onDone()
   }
   async function train(): Promise<void> {
