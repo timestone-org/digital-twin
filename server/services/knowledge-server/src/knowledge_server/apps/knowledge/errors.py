@@ -1,6 +1,6 @@
 """知识库域的异常（错误码领域号 23）。
 
-每个异常自带错误码与 HTTP 状态，处理器不做 `isinstance` 长链分派。
+HTTP 异常自带错误码与状态，处理器不做 `isinstance` 长链分派。
 message 面向最终用户，不含表名、SQL、内网地址等内部信息。
 
 ⚠ 404 同时覆盖「不存在」与「存在但调用者无权看见」：id 是可枚举的，
@@ -8,6 +8,14 @@ message 面向最终用户，不含表名、SQL、内网地址等内部信息。
 """
 
 from lib.errors import AppError
+
+
+class IngestFailed(RuntimeError):
+    """本次摄取永久失败，由用户发起重新解析。"""
+
+
+class RecordedIngestFailure(IngestFailed):
+    """本次摄取的失败状态和原因已落库。"""
 
 
 class KnowledgeBaseNotFound(AppError):

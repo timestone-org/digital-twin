@@ -4,9 +4,9 @@ import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, cast
+from typing import Any, Literal, cast
 
-from sqlalchemy import Select, delete, func, select, update
+from sqlalchemy import Select, Update, delete, func, select, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -149,7 +149,13 @@ async def mark_status(
     Args: session, document_id, status, reason（失败原因，成功时空串）。
     """
     await content_lock.document(session, document_id)
-    done = await session.execute(
+    done = await session.execute(_status_update(document_id, status, reason))
+    # AsyncSession.execute 静态返回 Result，DML 在运行时返回 CursorResult。
+    return max(0, cast("CursorResult[Any]", done).rowcount)
+
+
+def _status_update(document_id: uuid.UUID, status: str, reason: str) -> Update:
+    return (
         update(KnowledgeDocument)
         .where(
             KnowledgeDocument.id == document_id,
@@ -159,9 +165,35 @@ async def mark_status(
         )
         .values(status=status, failure_reason=reason)
     )
-    # cast 的理由 —— DML 的 execute 运行期返回 CursorResult，而 AsyncSession
-    # 的静态签名只承诺 Result，`rowcount` 在后者上不存在
-    return max(0, cast("CursorResult[Any]", done).rowcount)
+
+
+async def mark_ingest_status(
+    session: AsyncSession,
+    document_id: uuid.UUID,
+    generation: uuid.UUID | None,
+    status: Literal["chunking", "failed"],
+    reason: str = "",
+) -> bool:
+    """推进当前摄取期次的在途文档。
+
+    Args: session, document_id, generation, status, reason。
+    """
+    await content_lock.document(session, document_id)
+    previous = (
+        ("parsing",)
+        if status == "chunking"
+        else ("pending", "parsing", "chunking", "embedding", "indexing")
+    )
+    done = await session.execute(
+        _status_update(document_id, status, reason).where(
+            KnowledgeDocument.ingest_generation.is_not_distinct_from(
+                generation
+            ),
+            KnowledgeDocument.status.in_(previous),
+        )
+    )
+    # AsyncSession.execute 静态返回 Result，DML 在运行时返回 CursorResult。
+    return cast("CursorResult[Any]", done).rowcount == 1
 
 
 async def claim_ingest(

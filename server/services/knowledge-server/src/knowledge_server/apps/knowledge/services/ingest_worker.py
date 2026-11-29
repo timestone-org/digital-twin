@@ -16,6 +16,7 @@ import uuid
 from dataclasses import dataclass
 
 from knowledge_server.apps.knowledge import crud
+from knowledge_server.apps.knowledge.errors import RecordedIngestFailure
 from knowledge_server.apps.knowledge.services import ingest_queue
 from knowledge_server.apps.knowledge.services.ingest_pipeline import (
     IngestDeps,
@@ -252,7 +253,7 @@ class IngestConsumer:
                     generation,
                 )
         except TimeoutError:
-            await self._fail(document_id, "摄取总耗时超过上限")
+            await self._fail(document_id, generation, "摄取总耗时超过上限")
         except SourceUnavailable as error:
             # ⚠ 不确认：这一档重试有意义，让它被重新认领
             _logger.warning(
@@ -263,8 +264,10 @@ class IngestConsumer:
             )
             await self._defer(document_id, generation)
             return False
+        except RecordedIngestFailure:
+            return True
         except IngestFailed as error:
-            await self._fail(document_id, str(error))
+            await self._fail(document_id, generation, str(error))
         except Exception as error:
             _logger.error(
                 "knowledge_ingest_crashed",
@@ -272,7 +275,7 @@ class IngestConsumer:
                 entry_id=entry.entry_id,
                 error=error,
             )
-            await self._fail(document_id, "摄取时出了意料之外的错")
+            await self._fail(document_id, generation, "摄取时出了意料之外的错")
         return True
 
     async def _report_lost(
@@ -319,8 +322,12 @@ class IngestConsumer:
         if not is_kept:
             raise _OwnershipLost("摄取任务所有权已经转移")
 
-    async def _fail(self, document_id: uuid.UUID, reason: str) -> None:
-        await mark_failed(self._database.session, document_id, reason)
+    async def _fail(
+        self, document_id: uuid.UUID, generation: uuid.UUID | None, reason: str
+    ) -> None:
+        await mark_failed(
+            self._database.session, document_id, reason, generation
+        )
 
     async def _defer(
         self, document_id: uuid.UUID, generation: uuid.UUID | None

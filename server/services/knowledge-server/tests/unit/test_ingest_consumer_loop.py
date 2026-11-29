@@ -99,9 +99,13 @@ class _FailingOnce:
             raise ConnectionError("数据库连不上")
 
     async def mark_failed(
-        self, session: object, document_id: uuid.UUID, reason: str
+        self,
+        session: object,
+        document_id: uuid.UUID,
+        reason: str,
+        generation: uuid.UUID | None,
     ) -> None:
-        del session, reason
+        del session, reason, generation
         if document_id == self.broken:
             raise ConnectionError("数据库连不上")
 

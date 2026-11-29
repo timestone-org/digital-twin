@@ -4,8 +4,7 @@
 推状态），这份是一件具体的活。合在一起之后那个模块过了 600 行，而真正的问题
 不是行数——是编排里混进了「对象键长什么样」这种细节。
 
-⚠ 抛自己的 `FigureStoreFailed` 而不是管线的 `IngestFailed`：反过来的话这份要
-import 管线，而管线要 import 这份——一个环。由管线在调用点翻一次。
+图的写入失败交由摄取发布流程解释。
 """
 
 import hashlib
@@ -41,7 +40,7 @@ Sessions = Callable[[], AbstractAsyncContextManager[AsyncSession]]
 
 
 class FigureStoreFailed(RuntimeError):
-    """图存不进去。由管线翻成「这份文档摄不进来」。"""
+    """图存不进去。"""
 
 
 def hashed(content: bytes) -> str:
