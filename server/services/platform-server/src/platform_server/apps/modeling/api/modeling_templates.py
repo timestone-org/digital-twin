@@ -15,7 +15,7 @@ from platform_server.apps.modeling.configuration_deps import (
 )
 from platform_server.apps.modeling.deps import (
     WriteGate,
-    get_pipeline_import_context,
+    get_durable_manage_context,
     get_session,
     require,
 )
@@ -43,7 +43,7 @@ SessionDep = Annotated[AsyncSession, Depends(get_session)]
 PageDep = Annotated[PageParams, Depends(page_params)]
 ViewDep = Annotated[CallerContext, Depends(require(MODELING_VIEW))]
 ManageDep = Annotated[ConfigurationWriteContext, Depends(get_template_write)]
-WorkflowDep = Annotated[WriteGate, Depends(get_pipeline_import_context)]
+WorkflowDep = Annotated[WriteGate, Depends(get_durable_manage_context)]
 
 
 @router.get(

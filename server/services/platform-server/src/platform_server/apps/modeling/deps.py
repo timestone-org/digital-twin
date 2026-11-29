@@ -44,13 +44,13 @@ __all__ = [
     "OpenModelDeps",
     "WriteGate",
     "get_container",
+    "get_durable_manage_context",
     "get_idempotency_key",
     "get_instance_write_context",
     "get_manage_context",
     "get_modeling_sessions",
     "get_object_store",
     "get_open_model_deps",
-    "get_pipeline_import_context",
     "get_publish_context",
     "get_run_context",
     "get_session",
@@ -118,14 +118,14 @@ def get_manage_context(
     )
 
 
-async def get_pipeline_import_context(
+async def get_durable_manage_context(
     request: Request,
     response: Response,
     session: Annotated[AsyncSession, Depends(get_session)],
     gate: Annotated[WriteGate, Depends(get_manage_context)],
     sessions: Annotated[Sessions, Depends(get_modeling_sessions)],
-) -> WriteGate:
-    """导入流水线的持久命令上下文。"""
+) -> DurableModelingGate:
+    """工作流管理的持久命令上下文。"""
     return await build_command_gate(request, response, session, gate, sessions)
 
 

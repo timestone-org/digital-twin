@@ -1,5 +1,6 @@
 /** @fileoverview 建模批量操作的逐项结果与串行执行，不重试未知写入。 */
 import { ERROR_CODES } from '@dt/contracts'
+import type { DtConfirmRequest } from '@dt/ui'
 
 import { BizError } from '@/api/client'
 import { describeError } from '@/composables/useAsyncList'
@@ -30,6 +31,7 @@ export interface ModelingBatchReport {
   skipped: number
 }
 export interface ModelingBatchContext {
+  confirm: (request: DtConfirmRequest) => Promise<boolean>
   read: <TResult>(
     load: (signal: AbortSignal) => Promise<TResult>,
   ) => Promise<TResult>
@@ -43,6 +45,10 @@ export interface ModelingBatchAction<TRow> {
   isConfirmed?: boolean
   action: (row: TRow, context: ModelingBatchContext) => Promise<unknown>
   skip?: (row: TRow) => string | null
+  prepare?: (
+    rows: readonly TRow[],
+    context: ModelingBatchContext,
+  ) => Promise<{ message: string; needsConfirmation: boolean }>
 }
 interface Execution<TRow> {
   rows: readonly TRow[]

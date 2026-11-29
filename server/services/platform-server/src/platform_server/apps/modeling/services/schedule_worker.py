@@ -15,13 +15,14 @@ from lib.logging import (
     new_trace_id,
     reset_log_context,
 )
+from lib.objectstore import ObjectStore
 from lib.stream import StreamGroup, StreamLike
 from platform_server.apps.modeling.crud import run_crud
 from platform_server.apps.modeling.crud import schedule as schedules
 from platform_server.apps.modeling.models.schedule import ModelingSchedule
 from platform_server.apps.modeling.schemas.graph import PipelineGraph
 from platform_server.apps.modeling.schemas.run import RunOut, RunStartIn
-from platform_server.apps.modeling.services import run_queue
+from platform_server.apps.modeling.services import deleted_artifacts, run_queue
 from platform_server.apps.modeling.services.pipeline_service import Actor
 from platform_server.apps.modeling.services.run_service import (
     RunContext,
@@ -41,6 +42,7 @@ class ScheduleWorkerOptions:
     sessions: Sessions
     stream: StreamLike
     target: StreamGroup
+    store: ObjectStore | None = None
 
 
 def following_occurrence(
@@ -62,7 +64,11 @@ class ModelingScheduler:
 
     @classmethod
     def from_settings(
-        cls, sessions: Sessions, stream: StreamLike, settings: Settings
+        cls,
+        sessions: Sessions,
+        stream: StreamLike,
+        settings: Settings,
+        store: ObjectStore | None = None,
     ) -> "ModelingScheduler":
         return cls(
             ScheduleWorkerOptions(
@@ -73,6 +79,7 @@ class ModelingScheduler:
                     group=settings.modeling_group,
                     consumer=settings.app_instance,
                 ),
+                store,
             )
         )
 
@@ -117,11 +124,20 @@ class ModelingScheduler:
         for _ in range(_BATCH_SIZE):
             if self._stop.is_set() or not await self._recover_one(now):
                 break
+        if self._options.store is not None and not self._stop.is_set():
+            await deleted_artifacts.sweep(
+                self._options.sessions, self._options.store, now
+            )
 
     async def _schedule_one(self, now: datetime) -> bool:
         async with self._options.sessions.session() as session:
             row = await schedules.due(session, now)
-            if row is None or row.next_run_at is None:
+            if (
+                row is None
+                or not row.is_enabled
+                or row.next_run_at is None
+                or row.next_run_at > now
+            ):
                 return False
             due = row.next_run_at
             row.next_run_at = following_occurrence(

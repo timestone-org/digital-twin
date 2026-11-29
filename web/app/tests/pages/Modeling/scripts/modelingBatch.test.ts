@@ -15,6 +15,7 @@ const rows = [
   { id: 'c', name: '丙' },
 ]
 const context: ModelingBatchContext = {
+  confirm: () => Promise.resolve(true),
   isActive: () => true,
   ensureActive: () => {},
   read: (load) => load(new AbortController().signal),
