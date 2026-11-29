@@ -46,7 +46,7 @@ Authorization: Bearer <账号 APIKey>
 
 这些写操作支持持久 `Idempotency-Key`。实例有在途训练，或实例/版本仍有部署、公式绑定引用时拒绝归档；停用引用仍算引用。归档后的实例禁止修改配置、启动训练和继续发布，归档版本不能新建部署、切换上线或绑定公式；其他训练入口也执行同一守卫。历史配置、运行与版本仍可读。恢复后不自动训练、部署或恢复已删除的外部资源。
 
-实例归档/恢复推进实例 `revision`，推荐总是提交读取到的修订号。修订冲突后重新读取、核对并合并；不要自动换修订号覆盖。版本归档不改变计算版本号。物理退役仍是 DELETE，并且不可恢复；被部署、公式或切换历史引用的版本不能物理退役。
+实例归档/恢复推进实例 `revision`，推荐总是提交读取到的修订号。修订冲突后重新读取、核对并合并；不要自动换修订号覆盖。版本归档不改变计算版本号。旧 DELETE 在版本被部署、公式或换版历史引用时拒绝退役。需要连同部署或换版历史永久删除时，使用[确认删除](#4-持久命令与超时核查)。
 
 ## 3. 部署修订、换版与回滚
 
@@ -102,7 +102,9 @@ Content-Type: application/json
 | cancel_run | POST /modeling-runs/{id}:cancel | 运行 UUID |
 | publish_version | POST /modeling-model-versions | 不传 |
 | update_version | PATCH /modeling-model-versions/{id} | 版本 UUID |
-| retire_version | DELETE /modeling-model-versions/{id} | 版本 UUID |
+| retire_version | DELETE /modeling-model-versions/{id} 或 POST /modeling-model-versions/{id}:delete | 版本 UUID |
+| delete_run | DELETE /modeling-runs/{id} 或 POST /modeling-runs/{id}:delete | 运行 UUID |
+| delete_pipeline | POST /modeling-pipelines/{id}:delete | 工作流 UUID |
 | deploy_instance | POST /modeling-instances/{id}:deploy | 实例 UUID |
 | create_deployment | POST /modeling-deployments | 不传 |
 | update_deployment | PATCH /modeling-deployments/{id} | 部署 UUID |
@@ -113,7 +115,12 @@ Content-Type: application/json
 
 带键提交后保存响应头 `Modeling-Command-Id`。未带键仍执行正常写入，但不提供跨请求命令恢复保证。删除命令保留小型 `{id}` 回执用于核查，HTTP 成功及同键重放仍为 204、无响应体。取消命令提交成功不表示运行已进入终态。模板设计、通用流水线创建和公式绑定维护保留原有机制，不在此持久操作清单内。
 
-按键找回：`GET /modeling-commands?operation=train_instance&resource_id={instance_id}`，并携带原 `Idempotency-Key`。按 ID 找回：`GET /modeling-commands/{command_id}`。两者需要 `modeling:view` 和该操作对应的 run/publish 权限，仅允许当前认证账号自己的记录；其他账号返回 404，模型资源共享不意味着命令结果共享。
+确认删除先读取资源的 `/deletion-impact`，再提交预览的 `confirmation_token`。
+删除范围变化时返回 409/41446，需重新预览并确认。升级先执行新增产物清理队列的迁移，
+再部署 auth 路由规则和使用新锁顺序的 platform API 与 worker，最后开放确认删除并发布前端。
+删除成功后 worker 按批清理对象存储，失败项保留在队列中供后续认领。应用回滚须保留清理队列直到积压处理完成。
+
+按键找回：`GET /modeling-commands?operation=train_instance&resource_id={instance_id}`，并携带原 `Idempotency-Key`。按 ID 找回：`GET /modeling-commands/{command_id}`。两者需要 `modeling:view` 和该操作对应的管理、训练或发布权限，仅允许当前认证账号自己的记录；查询其他账号的记录返回 404。
 普通工作流用 `operation=run_pipeline` 找回运行命令。按 ID 查询新命令会显示实际入口；升级前的结果仍显示 `train_instance`。以旧操作名按键读取时保留旧标签。两个查询名指向同一笔训练预约；重试写请求应沿用原路径、请求体和键。未确认结果仍须查询核查。
 
 

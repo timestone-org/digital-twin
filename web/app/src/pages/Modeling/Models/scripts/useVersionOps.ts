@@ -5,16 +5,14 @@
  * 仍被部署或公式引用的版本由服务端拒绝；注册则是往公式库里写一条新东西
  * （docs/MODELING_PLATFORM_DESIGN.md D17）。
  */
-import type {
-  ModelFormulaRegistration,
-  ModelingVersionSummary,
-} from '@dt/contracts'
+import type { ModelingVersionSummary } from '@dt/contracts'
 import { useConfirm, useToast } from '@dt/ui'
 import { ref } from 'vue'
 
 import * as modeling from '@/api/modeling'
 import { deleteModelingVersion } from '@/api/modelingWorkflow'
 
+import { useModelingDeletion } from '../../scripts/useModelingDeletion'
 import { attempt } from './useBindingOps'
 
 /** 下线前的问话。⚠ 要说清仍被引用时会被拒绝、下线后可恢复。 */
@@ -36,36 +34,11 @@ function retireAsk(
   }
 }
 
-interface VersionRemoval {
-  confirm: ReturnType<typeof useConfirm>
-  run: <T>(task: () => Promise<T>) => Promise<T | null>
-  toast: ReturnType<typeof useToast>
-}
-async function removeVersion(
-  row: ModelingVersionSummary,
-  actions: VersionRemoval,
-): Promise<void> {
-  if (
-    !(await actions.confirm.ask({
-      title: '删除这个训练模型？',
-      message:
-        '将永久删除此模型版本。已部署、绑定公式或用于版本切换历史的模型会受到保护；原训练记录保留。',
-      confirmText: '删除模型',
-      danger: true,
-    }))
-  )
-    return
-  const done = await actions.run(async () => {
-    await deleteModelingVersion(row.id)
-    return true
-  })
-  if (done !== null) actions.toast.success('模型已删除')
-}
-
 export function useVersionOps(onDone: () => void) {
   const isBusy = ref(false)
   const toast = useToast()
   const confirm = useConfirm()
+  const confirmRemoval = useModelingDeletion('version', deleteModelingVersion)
 
   async function run<T>(task: () => Promise<T>): Promise<T | null> {
     isBusy.value = true
@@ -84,8 +57,14 @@ export function useVersionOps(onDone: () => void) {
       if (done !== null) toast.success('模型名称已保存')
       return done
     },
-    remove: (row: ModelingVersionSummary) =>
-      removeVersion(row, { confirm, run, toast }),
+    remove: async (row: ModelingVersionSummary) => {
+      if (isBusy.value) return
+      const title = `删除「${row.name}」v${row.version}？`
+      const done = await run(
+        async () => (await confirmRemoval(row.id, title)) || null,
+      )
+      if (done) toast.success('模型已删除')
+    },
     /** 下线（归档）一个版本。 */
     retire: async (row: ModelingVersionSummary) => {
       if (!(await confirm.ask(retireAsk(row.name, row.version)))) return
@@ -98,10 +77,7 @@ export function useVersionOps(onDone: () => void) {
      * ⚠ 要**同时**有 `modeling:publish` 与 `dataset:manage`；缺后者时按钮由
      * `PermGuard` 禁用并说明原因，不是点下去才报错。
      */
-    register: async (
-      versionId: string,
-      fxCode: string,
-    ): Promise<ModelFormulaRegistration | null> => {
+    register: async (versionId: string, fxCode: string) => {
       const done = await run(() =>
         modeling.registerModelingFormula(versionId, fxCode),
       )

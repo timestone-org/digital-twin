@@ -106,6 +106,7 @@ export const ERROR_CODES = {
   modelingCommandPending: 41443,
   /** 同一幂等键撞上旧式命令：结局同样未知，处置与上一条相同。 */
   modelingLegacyCommandConflict: 41444,
+  modelingDeletionImpactChanged: 41446,
   workshopNotFound: 41601,
   roomNotFound: 41602,
   acUnitNotFound: 41603,

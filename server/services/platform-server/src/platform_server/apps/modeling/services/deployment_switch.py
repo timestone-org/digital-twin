@@ -33,7 +33,10 @@ async def switch_deployment(
     payload: DeploymentSwitchIn,
     actor: Actor,
 ) -> ModelDeploymentOut:
-    return await _switch(session, identity, payload, actor, None)
+    deployment = await deployment_service.lock_deployment(session, identity)
+    await change_version(session, deployment, payload, actor)
+    await session.flush()
+    return await deployment_service.get_deployment(session, identity)
 
 
 async def rollback_deployment(
@@ -42,6 +45,7 @@ async def rollback_deployment(
     payload: DeploymentRollbackIn,
     actor: Actor,
 ) -> ModelDeploymentOut:
+    deployment = await deployment_service.lock_deployment(session, identity)
     previous = await switches.get_switch(session, payload.switch_id)
     if previous is None or previous.deployment_id != identity:
         raise DeploymentSwitchNotFound("部署切换记录不存在")
@@ -53,18 +57,7 @@ async def rollback_deployment(
         model_version_id=target,
         is_signature_change_confirmed=payload.is_signature_change_confirmed,
     )
-    return await _switch(session, identity, command, actor, previous.id)
-
-
-async def _switch(
-    session: AsyncSession,
-    identity: uuid.UUID,
-    payload: DeploymentSwitchIn,
-    actor: Actor,
-    rollback_of: uuid.UUID | None,
-) -> ModelDeploymentOut:
-    deployment = await deployment_service.lock_deployment(session, identity)
-    await change_version(session, deployment, payload, actor, rollback_of)
+    await change_version(session, deployment, command, actor, previous.id)
     await session.flush()
     return await deployment_service.get_deployment(session, identity)
 

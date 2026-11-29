@@ -41,3 +41,8 @@ class RunNotDeletable(AppError):
 class WorkflowDeploymentConflict(AppError):
     code = 41438
     http_status = 409
+
+
+class DeletionImpactChanged(AppError):
+    code = 41446
+    http_status = 409

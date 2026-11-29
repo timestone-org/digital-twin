@@ -6,23 +6,18 @@ import { computed } from 'vue'
 import * as modeling from '@/api/modeling'
 import { deleteModelingRun } from '@/api/modelingWorkflow'
 import { useAuthStore } from '@/stores/auth'
+import { batchDeletion } from '../../scripts/modelingDeletion'
 import { useModelingBatch } from '../../scripts/useModelingBatch'
 import type { ModelingBatchAction } from '../../scripts/modelingBatch'
 
 function buildDeletion(): ModelingBatchAction<ModelingRunSummary> {
-  return {
-    label: '批量删除训练记录',
-    message:
-      '永久删除选中训练的配置快照、节点结果和未引用模型。正在训练、正在发布的记录将跳过；被部署、公式或切换历史引用的记录由服务端保护。',
-    danger: true,
-    skip: (row) =>
-      !['succeeded', 'failed', 'cancelled'].includes(row.status)
-        ? '训练仍在进行，请先取消并等待结束'
-        : row.publication_status === 'pending'
-          ? '正在发布模型，请等待发布结束'
-          : null,
-    action: (row) => deleteModelingRun(row.id),
-  }
+  return batchDeletion('run', deleteModelingRun, (row) =>
+    !['succeeded', 'failed', 'cancelled'].includes(row.status)
+      ? '训练仍在进行，请先取消并等待结束'
+      : row.publication_status === 'pending'
+        ? '正在发布模型，请等待发布结束'
+        : null,
+  )
 }
 
 function buildCancellation(): ModelingBatchAction<ModelingRunSummary> {

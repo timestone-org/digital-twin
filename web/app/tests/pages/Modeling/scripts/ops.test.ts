@@ -2,6 +2,7 @@
  * @fileoverview 三个操作组合式：建改删要问一句、失败弹一次而不是把异常抛给调用方、
  * 换绑回执里的影响面要报出来、存图之后才算干净。
  */
+import { deletionImpact } from '@/testing/modelingDeletionFixtures'
 import type { ModelingPipeline, ModelingPipelineSummary } from '@dt/contracts'
 import * as ui from '@dt/ui'
 import { mount } from '@vue/test-utils'
@@ -9,6 +10,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h } from 'vue'
 
 import * as modeling from '@/api/modeling'
+import * as workflow from '@/api/modelingWorkflow'
 import { usePipelineDoc } from '@/pages/Modeling/Canvas/scripts/usePipelineDoc'
 import { useBindingOps } from '@/pages/Modeling/Models/scripts/useBindingOps'
 import { useVersionOps } from '@/pages/Modeling/Models/scripts/useVersionOps'
@@ -127,6 +129,9 @@ describe('流水线列表上的动作', () => {
 
   it('删除前问一句，答不删就真的不删', async () => {
     toaster()
+    vi.spyOn(workflow, 'getModelingDeletionImpact').mockResolvedValue(
+      deletionImpact(),
+    )
     asker(false)
     const remove = vi.spyOn(modeling, 'deleteModelingPipeline')
     const ops = host(() => usePipelineOps(vi.fn()))
@@ -136,17 +141,27 @@ describe('流水线列表上的动作', () => {
     expect(remove).not.toHaveBeenCalled()
   })
 
-  it('删除前说明清理范围与发布、公式引用保护', async () => {
+  it('删除前提示将下线的部署并提交服务端确认凭据', async () => {
     toaster()
     const ask = asker(true)
-    vi.spyOn(modeling, 'deleteModelingPipeline').mockResolvedValue()
+    const impact = deletionImpact({
+      deployments: [
+        { id: 'd1', code: 'energy_fit', name: '能耗', is_enabled: true },
+      ],
+    })
+    vi.spyOn(workflow, 'getModelingDeletionImpact').mockResolvedValue(impact)
+    const remove = vi
+      .spyOn(modeling, 'deleteModelingPipeline')
+      .mockResolvedValue()
     const ops = host(() => usePipelineOps(vi.fn()))
 
     await ops.remove(summary())
 
     const message = ask.mock.calls[0]?.[0].message ?? ''
     expect(message).toContain('训练记录')
-    expect(message).toContain('已绑定公式和当前发布模型受到保护')
+    expect(message).toContain('部署「energy_fit」')
+    expect(message).toContain('调用地址将失效')
+    expect(remove).toHaveBeenCalledWith('p1', impact.confirmation_token)
   })
 
   it('改名时把现有值填进表单，编码原样带着但界面上不给改', () => {

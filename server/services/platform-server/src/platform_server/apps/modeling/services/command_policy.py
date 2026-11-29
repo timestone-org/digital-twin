@@ -46,7 +46,9 @@ _CREATING = frozenset(
         "create_workflow_from_template",
     }
 )
-_DELETING = frozenset({"retire_version", "delete_deployment", "delete_run"})
+_DELETING = frozenset(
+    {"retire_version", "delete_deployment", "delete_run", "delete_pipeline"}
+)
 
 
 @dataclass(frozen=True)
@@ -65,7 +67,11 @@ class Operation:
 
     @property
     def permission(self) -> str:
-        if self.name in {"import_pipeline", "create_workflow_from_template"}:
+        if self.name in {
+            "import_pipeline",
+            "create_workflow_from_template",
+            "delete_pipeline",
+        }:
             return MODELING_MANAGE
         return (
             MODELING_RUN if self.name in _RUN_OPERATIONS else MODELING_PUBLISH

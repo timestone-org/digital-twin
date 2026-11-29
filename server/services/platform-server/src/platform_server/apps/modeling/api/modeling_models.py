@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from lib.auth import CallerContext
 from lib.objectstore import ObjectStore
 from lib.web import ApiResponse, CursorPage, Page, ok
+from platform_server.apps.modeling.api.deletion import confirm
 from platform_server.apps.modeling.catalog import (
     DATASET_MANAGE,
     MODELING_PUBLISH,
@@ -35,12 +36,18 @@ from platform_server.apps.modeling.schemas import (
     ModelVersionUpdateIn,
 )
 from platform_server.apps.modeling.schemas.command import CommandResourceOut
+from platform_server.apps.modeling.schemas.deletion import (
+    DeletionTarget,
+    ModelingDeletionImpactOut,
+    ModelingDeletionIn,
+)
 from platform_server.apps.modeling.schemas.management import (
     BindingListQuery,
     VersionListQuery,
 )
 from platform_server.apps.modeling.services import (
     Actor,
+    deletion,
     management_queries,
     model_service,
 )
@@ -179,6 +186,30 @@ async def update_version_metadata(
             ),
         )
     )
+
+
+@versions.get(
+    "/{version_id}/deletion-impact",
+    response_model=ApiResponse[ModelingDeletionImpactOut],
+    summary="预览删除影响",
+)
+async def preview_deletion(
+    version_id: uuid.UUID, session: SessionDep, caller: ViewDep
+) -> ApiResponse[ModelingDeletionImpactOut]:
+    return ok(
+        await deletion.preview(
+            session, DeletionTarget("version", version_id), caller
+        )
+    )
+
+
+@versions.post("/{version_id}:delete", status_code=204, summary="确认删除")
+async def confirm_deletion(
+    version_id: uuid.UUID,
+    payload: ModelingDeletionIn,
+    write: PublishDep,
+) -> None:
+    await confirm(write, DeletionTarget("version", version_id), payload)
 
 
 @versions.delete(

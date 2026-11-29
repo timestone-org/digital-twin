@@ -1,4 +1,5 @@
 /** @fileoverview 工作流批量提交、显式定时策略与筛选选择和单项写互斥。 */
+import { deletionImpact } from '@/testing/modelingDeletionFixtures'
 import { PERMISSION_CODES } from '@dt/contracts'
 import type { ModelingPipelineSummary, ModelingSchedule } from '@dt/contracts'
 import * as ui from '@dt/ui'
@@ -78,6 +79,10 @@ async function openSchedule(wrapper: VueWrapper): Promise<void> {
   await flushPromises()
 }
 beforeEach(() => {
+  vi.spyOn(workflow, 'getModelingDeletionImpact').mockResolvedValue(
+    deletionImpact(),
+  )
+
   localStorage.clear()
   setActivePinia(createPinia())
   permissions.value = [

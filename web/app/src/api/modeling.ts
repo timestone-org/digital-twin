@@ -48,6 +48,7 @@ import {
   type RequestOptions,
 } from './client'
 import { newIdempotencyKey } from './idempotency'
+import { confirmModelingDeletion } from './modelingWorkflow'
 
 function onPlatform(options: RequestOptions = {}): RequestOptions {
   return { ...options, baseUrl: PLATFORM_BASE_URL }
@@ -243,7 +244,10 @@ export async function updateModelingPipeline(
 
 export async function deleteModelingPipeline(
   pipelineId: string,
+  confirmationToken?: string,
 ): Promise<void> {
+  if (confirmationToken !== undefined)
+    return confirmModelingDeletion('pipeline', pipelineId, confirmationToken)
   // ⚠ 走 request 不走 requestData：这条返回 204，没有 data
   await request<null>(
     `/modeling-pipelines/${pipelineId}`,

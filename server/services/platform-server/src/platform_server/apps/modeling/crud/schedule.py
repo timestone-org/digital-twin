@@ -6,6 +6,7 @@ from datetime import datetime
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from platform_server.apps.modeling.models import ModelingPipeline
 from platform_server.apps.modeling.models.schedule import ModelingSchedule
 
 
@@ -30,11 +31,19 @@ async def get(
 
 
 async def due(session: AsyncSession, now: datetime) -> ModelingSchedule | None:
+    """按工作流、规则顺序认领到期训练。Args: session, now。"""
     statement = (
-        select(ModelingSchedule)
+        select(ModelingPipeline.id)
+        .join(
+            ModelingSchedule,
+            ModelingSchedule.pipeline_id == ModelingPipeline.id,
+        )
         .where(ModelingSchedule.is_enabled, ModelingSchedule.next_run_at <= now)
         .order_by(ModelingSchedule.next_run_at, ModelingSchedule.pipeline_id)
         .limit(1)
-        .with_for_update(skip_locked=True)
+        .with_for_update(of=ModelingPipeline, skip_locked=True)
     )
-    return (await session.execute(statement)).scalar_one_or_none()
+    identity = await session.scalar(statement)
+    if identity is None:
+        return None
+    return await get(session, identity, should_lock=True)

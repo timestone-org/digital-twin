@@ -33,6 +33,13 @@ MODELING_RULES: tuple[RouteRuleSpec, ...] = (
         description="将指定成功训练模型发布到工作流唯一入口",
     ),
     RouteRuleSpec(
+        f"{_PLATFORM}/modeling-runs/*:delete",
+        "POST",
+        codes=(MODELING_PUBLISH,),
+        priority=987,
+        description="确认删除终态训练及关联模型和部署",
+    ),
+    RouteRuleSpec(
         f"{_PLATFORM}/modeling-runs/*",
         "DELETE",
         codes=(MODELING_PUBLISH,),

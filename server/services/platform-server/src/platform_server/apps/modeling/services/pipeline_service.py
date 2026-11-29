@@ -172,6 +172,14 @@ async def delete_pipeline(
         )
     if await model_version_crud.count_of_pipeline(session, row.id):
         raise PipelineHasVersions("这条流水线下还有模型版本，请先把它们退役")
+    await remove_pipeline(session, row, actor)
+
+
+async def remove_pipeline(
+    session: AsyncSession, row: ModelingPipeline, actor: Actor
+) -> None:
+    """删除已核准清理的工作流身份并解除模板溯源；Args: session, row, actor。"""
+    pipeline_id = row.id
     instance = await instances.lock(session, pipeline_id)
     instance_template_id = str(instance.template_id) if instance else None
     if instance is not None:

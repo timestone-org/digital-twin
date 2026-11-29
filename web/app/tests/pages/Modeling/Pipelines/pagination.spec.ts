@@ -1,4 +1,5 @@
 /** @fileoverview 工作流后端页检索的取消与写后末页纠正。 */
+import { deletionImpact } from '@/testing/modelingDeletionFixtures'
 import type { ModelingPipelineSummary, Page } from '@dt/contracts'
 import * as ui from '@dt/ui'
 import { flushPromises, mount } from '@vue/test-utils'
@@ -6,6 +7,7 @@ import type { VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import * as modeling from '@/api/modeling'
+import * as workflow from '@/api/modelingWorkflow'
 import Pipelines from '@/pages/Modeling/Pipelines/index.vue'
 import { useAuthStore } from '@/stores/auth'
 
@@ -55,6 +57,10 @@ async function search(wrapper: VueWrapper, q: string): Promise<void> {
   await flushPromises()
 }
 beforeEach(() => {
+  vi.spyOn(workflow, 'getModelingDeletionImpact').mockResolvedValue(
+    deletionImpact(),
+  )
+
   localStorage.clear()
   setActivePinia(createPinia())
   vi.spyOn(useAuthStore(), 'can').mockReturnValue(true)
@@ -127,6 +133,7 @@ it('批量删完末页后先刷新该页再回退，保留后端检索条件', a
   await flushPromises()
   expect(modeling.deleteModelingPipeline).toHaveBeenCalledExactlyOnceWith(
     'last',
+    deletionImpact().confirmation_token,
   )
   expect(list.mock.calls.map(([query]) => query?.page)).toEqual([1, 1, 2, 2, 1])
   expect(list).toHaveBeenLastCalledWith(

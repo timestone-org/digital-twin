@@ -14,6 +14,9 @@ ALIASES = (
     ("CommandFailureOut", "ModelingCommandFailure"),
     ("DeploymentSwitchOut", "ModelDeploymentSwitch"),
     ("ModelingCommandOut", "ModelingCommand"),
+    ("ModelingDeletionDeploymentOut", "ModelingDeletionDeployment"),
+    ("ModelingDeletionImpactOut", "ModelingDeletionImpact"),
+    ("ModelingDeletionIn", "ModelingDeletionInput"),
 )
 REFERENCES = (
     *ALIASES,
