@@ -311,8 +311,10 @@ AppShell <main>            flex 列 + overflow-hidden
 
 | 位置 | 样式手段 |
 |---|---|
-| `app/src/pages/**`、`app/src/components/**` | Tailwind 工具类为主，写不出来的（伪元素、关键帧、复杂渐变）落 scoped SCSS |
+| `app/src/pages/**`、`app/src/components/**` | Tailwind 工具类为主，写不出来的（伪元素、复杂渐变）落 scoped SCSS |
 | `packages/ui/**` 及其它包 | **只有** scoped SCSS，取值一律 `var(--…)` |
+
+关键帧统一由 [Web 上下文的全局动画入口](../../web/CONTEXT.md#3-样式) 提供，组件 scoped 样式声明动画触发条件与时序。
 
 理由：
 

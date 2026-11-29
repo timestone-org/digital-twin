@@ -301,12 +301,6 @@ function onClick(event: MouseEvent): void {
   text-overflow: ellipsis;
 }
 
-@keyframes dt-btn-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
 @include ctl.reduced-motion {
   .dt-btn {
     transition: none;

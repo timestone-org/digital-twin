@@ -182,19 +182,6 @@ onUnmounted(() => {
   }
 }
 
-@keyframes ai-dock-halo {
-  0%,
-  100% {
-    opacity: 0.55;
-    transform: scale(0.94);
-  }
-
-  50% {
-    opacity: 1;
-    transform: scale(1.06);
-  }
-}
-
 .ai-dock__call:focus-visible {
   outline: 2px solid var(--accent-primary);
   outline-offset: -3px;
@@ -228,13 +215,6 @@ onUnmounted(() => {
 .ai-dock__panel.is-wide {
   width: min(46rem, calc(100vw - 2rem));
   height: min(46rem, calc(100vh - 6rem));
-}
-
-@keyframes ai-dock-in {
-  from {
-    opacity: 0;
-    transform: translateY(8px) scale(0.98);
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -227,21 +227,6 @@ $rails: (
   }
 }
 
-@keyframes dt-progress-slide {
-  from {
-    transform: translateX(-120%);
-  }
-  to {
-    transform: translateX(320%);
-  }
-}
-
-@keyframes dt-progress-spin {
-  to {
-    transform: rotate(270deg);
-  }
-}
-
 @include ctl.reduced-motion {
   .dt-progress__fill,
   .dt-progress__ring-fill {

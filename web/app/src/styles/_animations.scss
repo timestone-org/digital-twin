@@ -1,6 +1,5 @@
-// 入场与氛围动效。
-// 消费侧一律「类名 + 可选的 animation-delay」，不在组件里现写 keyframes：
-// SFC 的 scoped 会给块内 @keyframes 改名加 hash，跨组件复用必然失配。
+// 应用专用关键帧与动画类。组件内声明动画的触发条件与时序。
+// 全局定义保留关键帧名称，避免 Vue scoped 重命名。
 
 @use 'tokens-bridge' as t;
 
@@ -126,6 +125,124 @@
   @keyframes dt-spin {
     to {
       transform: rotate(360deg);
+    }
+  }
+
+  @keyframes ai-float {
+    0%,
+    100% {
+      transform: translateY(3px);
+    }
+
+    50% {
+      transform: translateY(-5px);
+    }
+  }
+
+  @keyframes ai-blink {
+    0%,
+    40%,
+    44%,
+    74%,
+    78%,
+    100% {
+      transform: scaleY(1);
+    }
+
+    42%,
+    76% {
+      transform: scaleY(0.09);
+    }
+  }
+
+  @keyframes ai-look {
+    0%,
+    18%,
+    100% {
+      transform: translate(0, 0);
+    }
+
+    28%,
+    40% {
+      transform: translate(5px, -1px);
+    }
+
+    50%,
+    64% {
+      transform: translate(-5px, 1px);
+    }
+
+    75%,
+    90% {
+      transform: translate(1px, 0);
+    }
+  }
+
+  @keyframes ai-scan {
+    0% {
+      transform: translateX(-132px);
+      opacity: 0;
+    }
+
+    18%,
+    72% {
+      opacity: 0.4;
+    }
+
+    100% {
+      transform: translateX(144px);
+      opacity: 0;
+    }
+  }
+
+  @keyframes ai-pulse {
+    0%,
+    100% {
+      transform: scale(0.85);
+      opacity: 0.75;
+    }
+
+    50% {
+      transform: scale(1.15);
+      opacity: 1;
+    }
+  }
+
+  @keyframes ai-ripple {
+    0% {
+      transform: scale(0.7);
+      opacity: 0.7;
+    }
+
+    100% {
+      transform: scale(1.7);
+      opacity: 0;
+    }
+  }
+
+  @keyframes ai-dock-halo {
+    0%,
+    100% {
+      opacity: 0.55;
+      transform: scale(0.94);
+    }
+
+    50% {
+      opacity: 1;
+      transform: scale(1.06);
+    }
+  }
+
+  @keyframes ai-dock-in {
+    from {
+      opacity: 0;
+      transform: translateY(8px) scale(0.98);
+    }
+  }
+
+  @keyframes ai-caret {
+    to {
+      visibility: hidden;
     }
   }
 

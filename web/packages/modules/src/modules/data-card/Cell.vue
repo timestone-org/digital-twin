@@ -276,28 +276,4 @@ function onPick(event: MouseEvent): void {
     dc-cell-alarm 1.2s ease-in-out infinite,
     dc-cell-blink 1s steps(1, end) infinite;
 }
-
-@keyframes dc-cell-alarm {
-  0%,
-  100% {
-    box-shadow: 0 0 0
-      color-mix(in srgb, var(--dc-alarm, var(--state-danger)) 0%, transparent);
-  }
-
-  50% {
-    box-shadow: 0 0 14px
-      color-mix(in srgb, var(--dc-alarm, var(--state-danger)) 55%, transparent);
-  }
-}
-
-@keyframes dc-cell-blink {
-  0%,
-  100% {
-    opacity: 1;
-  }
-
-  50% {
-    opacity: 0.45;
-  }
-}
 </style>

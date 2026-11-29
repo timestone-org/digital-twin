@@ -45,12 +45,6 @@ withDefaults(defineProps<{ size?: number; label?: string }>(), {
   }
 }
 
-@keyframes dt-spinner-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
 @include ctl.reduced-motion {
   .dt-spinner__ring {
     animation-duration: 1.6s;

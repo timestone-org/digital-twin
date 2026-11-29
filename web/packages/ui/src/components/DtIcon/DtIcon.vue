@@ -55,11 +55,6 @@ const safeSize = computed(() =>
 .dt-icon--spin {
   animation: dt-icon-spin 0.8s linear infinite;
 }
-@keyframes dt-icon-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
 @media (prefers-reduced-motion: reduce) {
   .dt-icon--spin {
     animation-duration: 1.6s;
