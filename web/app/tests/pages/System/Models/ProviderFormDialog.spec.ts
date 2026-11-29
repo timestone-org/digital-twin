@@ -167,7 +167,7 @@ describe('供应商弹窗', () => {
       ],
       notes: '',
     })
-    expect(wrapper.emitted('saved')).toEqual([['供应商已创建']])
+    expect(wrapper.emitted('saved')).toEqual([['供应商已创建', provider().id]])
     expect(wrapper.emitted('update:modelValue')).toEqual([[false]])
   })
 

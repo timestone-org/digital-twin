@@ -1,58 +1,50 @@
 <script setup lang="ts">
-/**
- * @fileoverview 模型管理：供应商目录、各用途走哪个模型、订阅账号，以及两个消费方
- * 此刻真在用什么（ADR-0039）。
- *
- * ⚠ 两个码：`llm:view` 看目录，`llm:manage` 改目录、测试端点与订阅账号
- * 登录（ADR-0041：登录态挂在那一路供应商上）。
- * ⚠ 目录没开（后端没配加密密钥）时供应商与用途两栏如实说「没开」并指向配置项，
- * 不摆一个永远空着的列表。
- */
+/** @fileoverview 模型供应商、用途分配和消费方的生效状态（ADR-0041）。 */
 import { computed, onMounted, ref } from 'vue'
-import type { LlmProvider } from '@dt/contracts'
+import type { DtSegmentedOption, LlmProvider } from '@dt/contracts'
 import { PERMISSION_CODES } from '@dt/contracts'
-import { DtCard, DtNotice, useConfirm, useToast, DtIconButton } from '@dt/ui'
+import {
+  DtButton,
+  DtCard,
+  DtNotice,
+  DtPageState,
+  DtSegmented,
+  useConfirm,
+  useToast,
+} from '@dt/ui'
 
 import * as llm from '@/api/llmProviders'
 import PermGuard from '@/components/PermGuard.vue'
 import { AppShell } from '@/components/layout'
 import { describeError } from '@/composables/useAsyncList'
 import { useAuthStore } from '@/stores/auth'
-import SubscriptionAccounts from './components/SubscriptionAccounts.vue'
 import EffectiveModelsCard from './components/EffectiveModelsCard.vue'
 import ProviderFormDialog from './components/ProviderFormDialog.vue'
-import ProviderTable from './components/ProviderTable.vue'
+import ProviderWorkspace from './components/ProviderWorkspace.vue'
 import PurposeBoard from './components/PurposeBoard.vue'
-import { subscriptionAccounts } from './scripts/subscriptions'
 import { useModelCatalog } from './scripts/useModelCatalog'
+
+const SECTIONS: readonly DtSegmentedOption[] = [
+  { value: 'providers', label: '供应商', icon: 'server' },
+  { value: 'purposes', label: '用途分配', icon: 'link' },
+  { value: 'effective', label: '当前生效', icon: 'activity' },
+]
 
 const toast = useToast()
 const confirm = useConfirm()
 const auth = useAuthStore()
 const catalog = useModelCatalog()
 
+const section = ref('providers')
+const selectedId = ref<string | null>(null)
 const formOpen = ref(false)
 const editing = ref<LlmProvider | null>(null)
 const probing = ref<string | null>(null)
 
 const canManage = computed(() => auth.can([PERMISSION_CODES.llmManage], 'all'))
-/**
- * 要先登录的那几路。⚠ 按后端下发的形态判，不按名字猜。
- * 登录态挂在那一行供应商上（ADR-0041），故只有目录里的那几路摆得出面板。
- */
-const accounts = computed(() =>
-  subscriptionAccounts(catalog.providers.value, catalog.kinds.value),
-)
-
-/**
- * 订阅账号那一节只在真有这么一路、且持 llm:manage 时摆出来：
- * 没配的部署不该出现一个点了报错的登录键，没那个码的人也不该看见它。
- */
-const showsAccounts = computed(
-  () => canManage.value && accounts.value.length > 0,
-)
 
 function openCreate(): void {
+  section.value = 'providers'
   editing.value = null
   formOpen.value = true
 }
@@ -67,7 +59,17 @@ async function afterWrite(message: string): Promise<void> {
   await catalog.reload()
 }
 
+/** 保存后选中该供应商，再刷新目录。
+ * @param message 保存结果
+ * @param providerId 已保存的供应商
+ */
+async function afterSave(message: string, providerId: string): Promise<void> {
+  selectedId.value = providerId
+  await afterWrite(message)
+}
+
 async function probe(provider: LlmProvider): Promise<void> {
+  if (probing.value !== null) return
   probing.value = provider.id
   try {
     const result = await llm.probeProvider(provider.id)
@@ -128,7 +130,7 @@ async function assign(
 async function clear(purpose: string): Promise<void> {
   try {
     await catalog.clear(purpose)
-    toast.success('已清除，那一侧退回环境变量里的配置')
+    toast.success('已清除用途分配')
     await catalog.reloadEffective()
   } catch (caught) {
     toast.error(describeError(caught))
@@ -139,88 +141,107 @@ onMounted(() => void catalog.reload())
 </script>
 
 <template>
-  <AppShell title="模型管理" subtitle="供应商、各用途走哪个模型、订阅账号">
+  <AppShell title="模型管理" subtitle="配置 AI 助手与知识库使用的模型">
     <template #actions>
       <PermGuard :codes="[PERMISSION_CODES.llmManage]" explain>
-        <DtIconButton
+        <DtButton
           size="sm"
-          :disabled="catalog.isDisabled.value"
-          variant="solid"
-          intent="primary"
+          :disabled="
+            catalog.isDisabled.value || catalog.kinds.value.length === 0
+          "
           icon="plus"
-          label="新建供应商"
           @click="openCreate"
-        />
+        >
+          新建供应商
+        </DtButton>
       </PermGuard>
     </template>
 
-    <!-- h-full + min-h-0：AppShell 的 main 不再滚动；本页分几节，滚动交给下面那层 -->
     <div class="flex h-full min-h-0 flex-col gap-4">
-      <!-- ⚠ PermGuard 是片段没有根节点，滚动容器得是它外面这一层 div -->
-      <div class="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto pr-1">
-        <PermGuard :codes="[PERMISSION_CODES.llmView]" explain>
-          <DtNotice v-if="catalog.isDisabled.value" intent="warning">
-            这套部署还没开模型供应商目录：给 platform-server 配上
-            <code>PLATFORM_LLM_PROVIDER_SECRET</code>
-            再回来。此刻助手与知识库各用各的环境变量配置。
-          </DtNotice>
+      <PermGuard :codes="[PERMISSION_CODES.llmView]" explain>
+        <DtSegmented
+          v-model="section"
+          :options="SECTIONS"
+          class="shrink-0"
+          aria-label="模型管理分区"
+          variant="tabs"
+        />
 
+        <DtNotice
+          v-if="catalog.isDisabled.value && section !== 'effective'"
+          intent="warning"
+        >
+          当前部署尚未启用模型供应商目录。请为 platform-server 配置
+          <code>PLATFORM_LLM_PROVIDER_SECRET</code>。
+        </DtNotice>
+
+        <ProviderWorkspace
+          v-if="!catalog.isDisabled.value"
+          v-show="section === 'providers'"
+          v-model:selected-id="selectedId"
+          :providers="catalog.providers.value"
+          :kinds="catalog.kinds.value"
+          :purposes="catalog.purposes.value"
+          :is-loading="catalog.isLoading.value"
+          :error="catalog.error.value"
+          :probing-id="probing"
+          :can-manage="canManage"
+          @probe="probe"
+          @edit="openEdit"
+          @remove="remove"
+          @retry="catalog.reload()"
+          @account-changed="catalog.reloadEffective()"
+        />
+
+        <!-- 切换页签时保留用途草稿。 -->
+        <div
+          v-if="!catalog.isDisabled.value"
+          v-show="section === 'purposes'"
+          class="min-h-0 flex-1 overflow-y-auto"
+        >
           <DtCard
-            title="供应商"
-            subtitle="按类型配：兼容端点填地址与密钥，订阅账号改为登录一次"
+            title="按用途选择模型"
+            subtitle="每个用途可独立选择供应商和模型。"
           >
-            <ProviderTable
-              :providers="catalog.providers.value"
-              :kinds="catalog.kinds.value"
-              :is-loading="catalog.isLoading.value"
+            <DtPageState
+              :loading="
+                catalog.isLoading.value && !catalog.purposes.value.length
+              "
               :error="catalog.error.value"
-              :probing-id="probing"
-              @probe="probe"
-              @edit="openEdit"
-              @remove="remove"
+              :empty="catalog.purposes.value.length === 0"
+              empty-title="暂无可配置的用途"
               @retry="catalog.reload()"
-            />
+            >
+              <PurposeBoard
+                :purposes="catalog.purposes.value"
+                :providers="catalog.providers.value"
+                :can-manage="canManage"
+                @assign="assign"
+                @clear="clear"
+              />
+            </DtPageState>
           </DtCard>
+        </div>
 
-          <DtCard
-            title="用途分配"
-            subtitle="助手与知识库的每一种用途走哪一路的哪个模型；没分配的沿用各自环境变量"
-          >
-            <PurposeBoard
-              :purposes="catalog.purposes.value"
-              :providers="catalog.providers.value"
-              :can-manage="canManage"
-              @assign="assign"
-              @clear="clear"
-            />
-          </DtCard>
-
-          <DtCard title="当前生效" subtitle="两个消费方自己报回来的状态">
+        <div
+          v-show="section === 'effective'"
+          class="min-h-0 flex-1 overflow-y-auto"
+        >
+          <DtCard title="运行状态" subtitle="由 AI 助手和知识库各自返回。">
             <EffectiveModelsCard
               :assistant="catalog.assistant.value"
               :knowledge="catalog.knowledge.value"
             />
           </DtCard>
-
-          <DtCard
-            v-if="showsAccounts"
-            title="订阅账号"
-            subtitle="上面配的每一路订阅各登录一次，助手与知识库共用"
-          >
-            <SubscriptionAccounts
-              :accounts="accounts"
-              @changed="catalog.reloadEffective()"
-            />
-          </DtCard>
-        </PermGuard>
-      </div>
+        </div>
+      </PermGuard>
     </div>
 
     <ProviderFormDialog
       v-model="formOpen"
       :provider="editing"
       :kinds="catalog.kinds.value"
-      @saved="afterWrite"
+      @saved="afterSave"
     />
   </AppShell>
 </template>

@@ -133,18 +133,16 @@ defineProps<{
 
 .effective__row {
   display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 0.5rem;
+  gap: 0.25rem 0.5rem;
   font-size: 0.8125rem;
 }
 
 .effective__models {
-  flex: 1;
   min-width: 0;
-  overflow: hidden;
   color: var(--text-secondary);
-  text-align: right;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 </style>
