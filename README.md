@@ -11,7 +11,7 @@ DigitalTwin 是一个自托管的工业数字孪生平台。从现场设备采�
 
 ## 快速开始
 
-安装 Git、Docker 和 Docker Compose v2。完整编排使用独立准备的 PostgreSQL、Redis 和 S3 兼容对象存储。数据库需支持 TimescaleDB、pgvector 和 `pg_trgm`，迁移账号需能创建所需扩展。平台还要求配置现场 EMS 的只读连接参数。
+安装 Git、Docker 和 Docker Compose v2。`docker/compose.yml` 是默认的含 AI 编排，连接 PostgreSQL、Redis 和 S3 兼容对象存储。可使用现有存储，也可先启动[独立存储编排](docker/README.md#独立存储)。数据库需支持 TimescaleDB、pgvector 和 `pg_trgm`，迁移账号需能创建所需扩展。平台还要求配置现场 EMS 的只读连接参数。
 
 ```bash
 git clone https://github.com/timestone-org/digital-twin.git
@@ -29,10 +29,10 @@ docker compose ps -a
 
 ```bash
 # 在 docker/ 目录执行。
-cp no-ai.env.example .env.no-ai
+cp without_ai.env.example .env.without_ai
 # 按模板填写必填项。
-docker compose --env-file .env.no-ai -f compose.no-ai.yml config --quiet
-docker compose --env-file .env.no-ai -f compose.no-ai.yml up -d --build
+docker compose --env-file .env.without_ai -f compose.without_ai.yml config --quiet
+docker compose --env-file .env.without_ai -f compose.without_ai.yml up -d --build
 ```
 
 对象存储、模型供应商、可选 MinerU 或层级图、Windows 部署及升级步骤见[部署指南](docker/README.md)和 [Windows 部署手册](docs/DEPLOY_WINDOWS_NSSM.md)。

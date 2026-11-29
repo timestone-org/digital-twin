@@ -1,4 +1,4 @@
-"""无 AI 部署保留业务配置、基础设施拓扑与可选层级图契约。"""
+"""核对三套部署入口的服务、配置及存储接线契约。"""
 
 from __future__ import annotations
 
@@ -18,9 +18,14 @@ type JsonValue = str | int | float | bool | list[JsonValue] | JsonObject | None
 type JsonObject = dict[str, JsonValue]
 
 ROOT: Path = Path(__file__).resolve().parents[3]
-COMPOSE: Path = ROOT / "docker" / "compose.no-ai.yml"
+COMPOSE: Path = ROOT / "docker" / "compose.without_ai.yml"
 BASE_COMPOSE: Path = ROOT / "docker" / "compose.yml"
-TEMPLATE: Path = ROOT / "docker" / "no-ai.env.example"
+TEMPLATE: Path = ROOT / "docker" / "without_ai.env.example"
+STORAGE_COMPOSE: Path = ROOT / "docker" / "compose.storage.yml"
+STORAGE_TEMPLATE: Path = ROOT / "docker" / "storage.env.example"
+APP_NETWORK_VARIABLES: frozenset[str] = frozenset(
+    {"APP_NETWORK_NAME", "APP_NETWORK_EXTERNAL", "COMPOSE_PROJECT_NAME"}
+)
 AI_PREFIXES: tuple[str, ...] = (
     "ASSISTANT_",
     "KNOWLEDGE_",
@@ -95,13 +100,13 @@ def _read_objects(value: JsonValue) -> list[JsonObject]:
     return [_read_object(item) for item in value]
 
 
-def _load_environment() -> dict[str, str]:
-    """只从示例与固定假值构造测试配置。"""
+def _load_environment(template: Path) -> dict[str, str]:
+    """只从指定示例与固定假值构造测试配置。Args: template。"""
     environment = {
         "PATH": os.environ.get("PATH", ""),
         "HOME": os.environ.get("HOME", ""),
     }
-    for line in TEMPLATE.read_text(encoding="utf-8").splitlines():
+    for line in template.read_text(encoding="utf-8").splitlines():
         name, separator, value = line.strip().partition("=")
         if separator and re.fullmatch(r"[A-Z][A-Z0-9_]*", name):
             environment[name] = (
@@ -139,7 +144,12 @@ def _render_compose(
     completed = subprocess.run(
         command,
         cwd=ROOT,
-        env={**_load_environment(), **(overrides or {})},
+        env={
+            **_load_environment(
+                STORAGE_TEMPLATE if path == STORAGE_COMPOSE else TEMPLATE
+            ),
+            **(overrides or {}),
+        },
         check=True,
         capture_output=True,
         text=True,
@@ -185,6 +195,7 @@ class NoAiComposeTests(unittest.TestCase):
             name
             for name in re.findall(r"(?<!\$)\$\{([A-Z][A-Z0-9_]*)", source)
             if not name.startswith(AI_PREFIXES)
+            and name not in APP_NETWORK_VARIABLES
         }
         declared = set(
             re.findall(
@@ -346,10 +357,86 @@ class NoAiComposeTests(unittest.TestCase):
         ]
         assert all(mount.get("read_only") is True for mount in mounts)
 
+    def test_default_application_can_join_the_storage_network(self) -> None:
+        standalone = _read_object(
+            _read_object(_render_compose(BASE_COMPOSE).get("networks"))[
+                "default"
+            ]
+        )
+        assert standalone.get("name") == "no-ai-compose-contract_default"
+        assert standalone.get("external", False) is False
+
+        linked = _render_compose(
+            BASE_COMPOSE,
+            overrides={
+                "APP_NETWORK_NAME": "compose-contract-storage",
+                "APP_NETWORK_EXTERNAL": "true",
+            },
+        )
+        network = _read_object(_read_object(linked.get("networks"))["default"])
+        assert network.get("name") == "compose-contract-storage"
+        assert network.get("external") is True
+        services = _read_object(linked.get("services"))
+        assert {"ai-assistant", "knowledge-server", "knowledge-worker"} <= set(
+            services
+        )
+        assert not {"postgres", "redis", "minio"} & set(services)
+
+    def test_storage_runs_only_infrastructure_on_a_reusable_network(
+        self,
+    ) -> None:
+        config = _render_compose(
+            STORAGE_COMPOSE,
+            overrides={"STORAGE_NETWORK_NAME": "compose-contract-storage"},
+        )
+        assert set(_read_object(config.get("services"))) == {
+            "postgres",
+            "redis",
+            "minio",
+            "minio-init",
+        }
+        assert set(_read_object(config.get("volumes"))) == {
+            "postgres-data",
+            "redis-data",
+            "minio-data",
+        }
+        network = _read_object(_read_object(config.get("networks"))["default"])
+        assert network.get("name") == "compose-contract-storage"
+        for name in ("postgres", "redis", "minio"):
+            with self.subTest(service=name):
+                ports = _read_objects(_read_service(config, name).get("ports"))
+                assert ports
+                assert all(port.get("host_ip") == "127.0.0.1" for port in ports)
+        initializer = _read_service(config, "minio-init")
+        dependencies = _read_object(initializer.get("depends_on"))
+        assert (
+            _read_object(dependencies["minio"])["condition"]
+            == "service_healthy"
+        )
+        assert (
+            _read_environment(config, "minio-init")["OSS_ENDPOINT"]
+            == "http://minio:9000"
+        )
+
+    def test_deployment_modes_share_bucket_initialization(self) -> None:
+        for path in (BASE_COMPOSE, COMPOSE, STORAGE_COMPOSE):
+            with self.subTest(compose=path.name):
+                initializer = _read_service(_render_compose(path), "minio-init")
+                assert initializer.get("entrypoint") == [
+                    "/bin/sh",
+                    "/init-bucket.sh",
+                ]
+                mount = _read_objects(initializer.get("volumes"))[0]
+                assert mount.get("source") == str(
+                    ROOT / "docker/minio/init-bucket.sh"
+                )
+                assert mount.get("target") == "/init-bucket.sh"
+                assert mount.get("read_only") is True
+
     def test_host_frontend_mount_requires_explicit_override(self) -> None:
         config = _render_compose(
             BASE_COMPOSE,
-            additional_files=(ROOT / "docker" / "compose.web-host.yml",),
+            additional_files=(ROOT / "docker" / "web-host.override.yml",),
         )
         gateway = _read_service(config, "edge-gateway")
         mounts = _read_objects(gateway.get("volumes"))

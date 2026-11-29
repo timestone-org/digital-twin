@@ -12,7 +12,7 @@ import yaml
 ROOT: Path = Path(__file__).resolve().parents[3]
 COMPOSE_FILES: tuple[Path, ...] = (
     ROOT / "docker" / "compose.yml",
-    ROOT / "docker" / "compose.no-ai.yml",
+    ROOT / "docker" / "compose.without_ai.yml",
 )
 # drain 收完之后还要关连接池、让租约、等 uvicorn 把在途请求送走
 SHUTDOWN_MARGIN_S = 10.0
