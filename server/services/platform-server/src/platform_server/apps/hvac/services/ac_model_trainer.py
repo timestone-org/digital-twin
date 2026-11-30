@@ -29,6 +29,17 @@ from platform_server.apps.hvac.model_statuses import (
     MODEL_STATUS_READY,
     MODEL_STATUS_TRAINING,
 )
+from platform_server.apps.hvac.modeling.artifact import (
+    ArtifactRejected,
+    SealedArtifact,
+)
+from platform_server.apps.hvac.modeling.candidate import (
+    CandidateNotComparable,
+    FitResult,
+    FitSettings,
+    Incumbent,
+    fit_candidate,
+)
 from platform_server.apps.hvac.modeling.curation import (
     MAX_NORMAL_DURATION_MINUTES,
 )
@@ -44,7 +55,6 @@ from platform_server.apps.hvac.modeling.features import (
 from platform_server.apps.hvac.modeling.training import (
     InsufficientSamples,
     TrainedModel,
-    train,
 )
 from platform_server.apps.hvac.models import (
     AcModel,
@@ -52,6 +62,7 @@ from platform_server.apps.hvac.models import (
     AcModelPrediction,
     AcStartupBatch,
     AcStartupEpisode,
+    AcTrainingSchedule,
 )
 from platform_server.apps.hvac.rooms import RoomUnit
 from platform_server.apps.hvac.services.ac_room_configuration import (
@@ -74,6 +85,7 @@ class TrainingRejected(Exception):
 TRAIN_RUN_TRAINED = "trained"
 TRAIN_RUN_FAILED = "failed"
 TRAIN_RUN_ORPHANED = "orphaned"
+TRAIN_RUN_RETAINED = "retained"
 
 
 @dataclass(frozen=True)
@@ -94,6 +106,16 @@ class _Inputs:
     configuration: RoomConfiguration
 
 
+@dataclass(frozen=True)
+class _TrainingJob:
+    model_id: uuid.UUID
+    dispatch_id: uuid.UUID | None
+    room_id: uuid.UUID
+    serving_sets: list[list[str]]
+    half_life_days: float
+    incumbent: Incumbent | None
+
+
 async def run_training(
     database: Database,
     *,
@@ -108,29 +130,74 @@ async def run_training(
     看到「训练中」，而不是一个纹丝不动的 queued。
     Args: database, executor, timezone, model_id。
     """
-    async with database.session() as session:
-        model = await ac_model_crud.lock(session, model_id)
-        if model is None:
-            return TrainRun(TRAIN_RUN_ORPHANED, reason="模型已被删除")
-        model.status = MODEL_STATUS_TRAINING
-        half_life_days = model.half_life_days
-        serving_sets = [list(item) for item in model.serving_sets]
-        room_id = model.room_id
     try:
         async with database.session() as session:
-            inputs = await _load_inputs(session, room_id, timezone=timezone)
-        trained = await _fit(
+            job = await _begin_training(session, model_id)
+        if job is None:
+            return TrainRun(TRAIN_RUN_ORPHANED, reason="模型已被删除")
+        async with database.session() as session:
+            inputs = await _load_inputs(session, job.room_id, timezone=timezone)
+        result = await _fit(
             executor,
             inputs,
-            timezone=timezone,
-            half_life_days=half_life_days,
-            serving_sets=serving_sets,
+            job,
         )
-    except (InsufficientSamples, TrainingRejected) as error:
+    except (
+        ArtifactRejected,
+        CandidateNotComparable,
+        InsufficientSamples,
+        TrainingRejected,
+    ) as error:
         return await _mark_failed(database, model_id, reason=str(error))
-    _log_curation(model_id, room_id, trained)
+    if result.trained is not None:
+        _log_curation(model_id, job.room_id, result.trained)
     async with database.session() as session:
-        return await _persist(session, model_id, inputs, trained)
+        return await _persist(session, job, inputs, result)
+
+
+async def _begin_training(
+    session: AsyncSession, model_id: uuid.UUID
+) -> _TrainingJob | None:
+    model = await ac_model_crud.lock(session, model_id)
+    if model is None:
+        return None
+    model.status = MODEL_STATUS_TRAINING
+    scheduled = await _scheduled_rule(session, model)
+    incumbent = None
+    if scheduled is not None and model.trained_at is not None:
+        incumbent = await _read_incumbent(session, model)
+    return _TrainingJob(
+        model.id,
+        model.training_dispatch_id,
+        model.room_id,
+        [list(item) for item in model.serving_sets],
+        model.half_life_days,
+        incumbent,
+    )
+
+
+async def _read_incumbent(session: AsyncSession, model: AcModel) -> Incumbent:
+    stored = await ac_model_artifact_crud.get(session, model.id)
+    if stored is None or model.window_end is None:
+        raise TrainingRejected("现用工件缺少可核对的训练窗口，请先手动重训")
+    artifact = SealedArtifact(
+        stored.payload,
+        stored.digest,
+        stored.format_version,
+        stored.sklearn_version,
+    )
+    return Incumbent(artifact, model.window_end)
+
+
+async def _scheduled_rule(
+    session: AsyncSession, model: AcModel
+) -> AcTrainingSchedule | None:
+    if model.training_dispatch_id is None:
+        return None
+    rule = await session.get(AcTrainingSchedule, model.id)
+    if rule is None or rule.last_dispatch_id != model.training_dispatch_id:
+        return None
+    return rule
 
 
 def _log_curation(
@@ -227,42 +294,39 @@ def _to_sample(row: AcStartupEpisode) -> EpisodeSample:
 async def _fit(
     executor: Executor,
     inputs: _Inputs,
-    *,
-    timezone: str,
-    half_life_days: float,
-    serving_sets: list[list[str]],
-) -> TrainedModel:
+    job: _TrainingJob,
+) -> FitResult:
     """把拟合丢进进程池并等结果。
 
-    Args: executor, inputs, timezone, half_life_days, serving_sets。
+    Args: executor, inputs, job。
     """
+    settings = FitSettings(
+        inputs.units,
+        inputs.configuration.timezone,
+        job.half_life_days,
+        job.serving_sets,
+    )
     return await asyncio.get_running_loop().run_in_executor(
         executor,
-        partial(
-            train,
-            inputs.samples,
-            units=inputs.units,
-            timezone=timezone,
-            half_life_days=half_life_days,
-            serving_sets=serving_sets,
-        ),
+        partial(fit_candidate, inputs.samples, settings, job.incumbent),
     )
 
 
 async def _persist(
     session: AsyncSession,
-    model_id: uuid.UUID,
+    job: _TrainingJob,
     inputs: _Inputs,
-    trained: TrainedModel,
+    result: FitResult,
 ) -> TrainRun:
     """工件、折外预测、指标与出处在同一事务里落库。
 
-    Args: session, model_id, inputs, trained。
+    Args: session, job, inputs, result。
     """
-    model = await ac_model_crud.lock(session, model_id)
-    if model is None:
+    model = await ac_model_crud.lock(session, job.model_id)
+    if model is None or model.training_dispatch_id != job.dispatch_id:
         # 训练期间被删了：产物无处可放，丢弃即可（级联已把从表清干净）
         return TrainRun(TRAIN_RUN_ORPHANED, reason="模型在训练期间被删除")
+    rule = await _scheduled_rule(session, model)
     current = await load_configuration(
         session,
         model.room_id,
@@ -271,9 +335,41 @@ async def _persist(
         should_lock_units=True,
     )
     if current.fingerprint() != inputs.configuration.fingerprint():
-        model.status = MODEL_STATUS_FAILED
-        model.error = "训练期间季节或数据配置已变更，请重算并重训"
-        return TrainRun(TRAIN_RUN_FAILED, reason=model.error)
+        return _set_failure(
+            model, rule, "训练期间季节或数据配置已变更，请重算并重训"
+        )
+    if rule is not None:
+        retained = _finish_scheduled(model, rule, result)
+        if retained is not None:
+            return retained
+    return await _save_trained(session, model, inputs, result)
+
+
+def _finish_scheduled(
+    model: AcModel, rule: AcTrainingSchedule, result: FitResult
+) -> TrainRun | None:
+    report = result.comparison
+    if report is not None:
+        rule.sample_count = report.sample_count
+        rule.incumbent_mae = report.incumbent_mae
+        rule.candidate_mae = report.candidate_mae
+    if result.trained is None:
+        model.status = MODEL_STATUS_READY
+        model.error = None
+        rule.last_status = "retained"
+        rule.last_reason = result.reason
+        return TrainRun(TRAIN_RUN_RETAINED, reason=result.reason)
+    rule.last_status = "promoted" if report is not None else "initialized"
+    rule.last_reason = None
+    return None
+
+
+async def _save_trained(
+    session: AsyncSession, model: AcModel, inputs: _Inputs, result: FitResult
+) -> TrainRun:
+    trained = result.trained
+    if trained is None:
+        return _set_failure(model, None, "训练未生成可用工件")
     metrics = summarize(trained.oof, model.serving_sets)
     await ac_model_artifact_crud.put(
         session,
@@ -344,8 +440,22 @@ async def _mark_failed(
         model = await ac_model_crud.lock(session, model_id)
         if model is None:
             return TrainRun(TRAIN_RUN_ORPHANED, reason="模型已被删除")
-        model.status = MODEL_STATUS_FAILED
-        model.error = reason
+        return _set_failure(
+            model, await _scheduled_rule(session, model), reason
+        )
+
+
+def _set_failure(
+    model: AcModel, rule: AcTrainingSchedule | None, reason: str
+) -> TrainRun:
+    if rule is not None:
+        rule.last_status = "failed"
+        rule.last_reason = reason
+    has_serving_model = rule is not None and model.trained_at is not None
+    model.status = (
+        MODEL_STATUS_READY if has_serving_model else MODEL_STATUS_FAILED
+    )
+    model.error = None if has_serving_model else reason
     return TrainRun(TRAIN_RUN_FAILED, reason=reason)
 
 

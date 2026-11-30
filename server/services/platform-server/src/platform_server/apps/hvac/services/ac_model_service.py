@@ -146,7 +146,7 @@ async def create_model(
     )
     session.add(model)
     await _flush_named(session)
-    message = _stage_training(session, model)
+    message = stage_training(session, model)
     await commit_before_receipt(session)
     _logger.info(
         "ac_model_created",
@@ -250,7 +250,7 @@ async def request_retrain(
             "这个模型已经排队或正在训练，重复触发只会白算一遍"
         )
     model.status = MODEL_STATUS_QUEUED
-    message = _stage_training(session, model)
+    message = stage_training(session, model)
     await session.flush()
     await commit_before_receipt(session)
     _logger.info(
@@ -261,7 +261,7 @@ async def request_retrain(
     return model, message
 
 
-def _stage_training(session: AsyncSession, model: AcModel) -> TrainMessage:
+def stage_training(session: AsyncSession, model: AcModel) -> TrainMessage:
     """保存一次训练请求及原始消息。Args: session, model。"""
     dispatch_id = uuid7()
     model.training_dispatch_id = dispatch_id

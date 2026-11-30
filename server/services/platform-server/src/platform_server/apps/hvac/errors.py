@@ -201,6 +201,13 @@ class PublicationNodeTaken(AppError):
     http_status = 409
 
 
+class TrainingScheduleChanged(AppError):
+    """训练计划已由其他请求修改。"""
+
+    code = 41628
+    http_status = 409
+
+
 class SourceUnavailable(AppError):
     """外部数据源不可用。⚠ 不返回陈旧数据兜底——查不到就明确说查不到。"""
 

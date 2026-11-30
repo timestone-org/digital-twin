@@ -56,6 +56,9 @@ from platform_server.apps.hvac.services.ac_startup_worker import (
     ConsumerOptions,
     ShardConsumer,
 )
+from platform_server.apps.hvac.services.ac_training_schedule import (
+    AcTrainingScheduler,
+)
 from platform_server.apps.modeling.services import (
     NodePool,
     RunConsumer,
@@ -555,6 +558,7 @@ async def serve(settings: Settings, *, wait: Wait) -> None:
                     build_consumer(container),
                     build_trainer(container, pool=pool),
                     build_ac_dispatcher(container),
+                    AcTrainingScheduler(container.database),
                     publisher,
                     scheduler,
                     build_daily_consumer(container),

@@ -31,6 +31,7 @@ from platform_server.apps.hvac.services import ac_dispatch, ac_model_queue
 from platform_server.apps.hvac.services.ac_model_trainer import (
     TRAIN_RUN_FAILED,
     TRAIN_RUN_ORPHANED,
+    TRAIN_RUN_RETAINED,
     TRAIN_RUN_TRAINED,
     TrainRun,
     mark_failed,
@@ -268,6 +269,13 @@ class TrainingConsumer:
                 "ac_model_train_done",
                 "训练完成",
                 model_id=str(message.model_id),
+            )
+        elif run.outcome == TRAIN_RUN_RETAINED:
+            _logger.info(
+                "ac_model_candidate_retained",
+                "候选未替换现用空调模型",
+                model_id=str(message.model_id),
+                reason=run.reason,
             )
         elif run.outcome == TRAIN_RUN_FAILED:
             _logger.warning(

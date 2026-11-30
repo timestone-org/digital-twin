@@ -25,6 +25,9 @@ from platform_server.apps.hvac.models.ac_startup_exclusion import (
     AcStartupExclusion,
 )
 from platform_server.apps.hvac.models.ac_startup_shard import AcStartupShard
+from platform_server.apps.hvac.models.ac_training_schedule import (
+    AcTrainingSchedule,
+)
 from platform_server.apps.hvac.models.ac_unit import AcUnit
 from platform_server.apps.hvac.models.base import Base
 from platform_server.apps.hvac.models.room import Room
@@ -43,6 +46,7 @@ __all__ = [
     "AcStartupEpisode",
     "AcStartupExclusion",
     "AcStartupShard",
+    "AcTrainingSchedule",
     "AcUnit",
     "Base",
     "Room",
