@@ -60,7 +60,7 @@ async def test_failed_init_releases_the_connected_transport(
             return connection
 
         with monkeypatch.context() as patch:
-            patch.setattr(funasr, "connect", connected)
+            patch.setattr(funasr, "funasr_connection", connected)
             patch.setattr(FunAsrLeg, "send_text", failed_send)
             with pytest.raises(type(failure)):
                 await funasr.open_leg(
@@ -92,7 +92,7 @@ async def test_failed_init_preserves_the_send_error_when_close_fails(
             return connection
 
         with monkeypatch.context() as patch:
-            patch.setattr(funasr, "connect", connected)
+            patch.setattr(funasr, "funasr_connection", connected)
             patch.setattr(FunAsrLeg, "send_text", failed_send)
             patch.setattr(connection, "close", failed_close)
             with pytest.raises(AsrUnavailable) as caught:

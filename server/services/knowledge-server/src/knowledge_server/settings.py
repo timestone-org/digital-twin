@@ -203,8 +203,7 @@ class Settings(
     # 解析超时」；而容器起来后的**第一次**解析还要先把权重载进内存
     external_parse_timeout_s: float = Field(default=180.0, gt=0)
 
-    # 语音输入：到自建 FunASR 的中继（ADR-0038）。关着时 `/speech/ws` 一律
-    # 以 1013 关掉，`/capabilities` 如实报 `is_asr_enabled=false`
+    # 未分配语音识别模型时使用的部署默认值（ADR-0038）
     asr_enabled: bool = False
     # ws:// 或 wss://。⚠ 现场多半是明文 ws——它只在本服务与 FunASR 之间走，
     # 浏览器那一段仍是 wss 到边缘

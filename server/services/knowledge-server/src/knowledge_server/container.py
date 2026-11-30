@@ -45,6 +45,8 @@ from knowledge_server.apps.knowledge.services.sources import (
     SourceDeps,
     build_sources,
 )
+from knowledge_server.apps.speech.services.config import resolve_asr
+from knowledge_server.apps.speech.services.funasr import FunAsrConfig
 from knowledge_server.llm_adapters import AdapterDeps, CatalogChatAdapter
 from knowledge_server.llm_purposes import PURPOSE_RERANK
 from knowledge_server.schema import SchemaFacts
@@ -124,6 +126,10 @@ class Container:
     def external_parsers(self) -> tuple[ExternalParserBackend, ...]:
         """从当前目录快照装配文档解析后端。"""
         return external_parsers(self.settings, self.catalog.snapshot())
+
+    def asr_config(self) -> FunAsrConfig | None:
+        """读取当前目录快照的语音配置。"""
+        return resolve_asr(self.settings, self.catalog.snapshot())
 
     async def current_external_parsers(
         self,
