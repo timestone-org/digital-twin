@@ -193,7 +193,9 @@ async def _attempt(
         expected = actual.space
         if expected is None:
             raise EmbeddingUnavailable(space.NO_MODEL)
-        if expected.dimensions != await jobs.index_dimensions(session):
+        if expected.dimensions != await jobs.index_dimensions(
+            session, expected.dimensions
+        ):
             raise EmbeddingUnavailable(
                 "模型与数据库向量列的维数不符，已保留原文和可读索引"
             )
@@ -203,7 +205,12 @@ async def _attempt(
     finally:
         try:
             async with sessions() as session:
-                await vectors.discard(session, source.document, batch.attempt)
+                await vectors.discard(
+                    session,
+                    source.document,
+                    batch.attempt,
+                    batch.expected.dimensions,
+                )
         except Exception as error:
             _logger.warning(
                 "ingest_vector_cleanup_failed",
@@ -329,9 +336,10 @@ async def _publish_index(
         source.base,
         source.document,
         batch.attempt,
-        (
+        vectors.VectorTarget(
             base.active_embedding_generation_id,
             space.tag(batch.expected.identity),
+            batch.expected.dimensions,
         ),
     )
     if count != expected_count:

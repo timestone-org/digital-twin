@@ -8,12 +8,16 @@ from datetime import timedelta
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from knowledge_server.apps.knowledge.crud.vector_format import literal
+from knowledge_server.apps.knowledge.crud.vector_format import (
+    literal,
+    vector_statement,
+)
 from knowledge_server.apps.knowledge.models import (
     KnowledgeBase,
     ReembeddingAudit,
     ReembeddingJob,
 )
+from knowledge_server.settings import WIDE_EMBEDDING_DIMENSIONS
 from lib.utils.ids import uuid7
 
 ACTIVE = ("pending", "running")
@@ -53,9 +57,11 @@ _VECTOR_WIDTH = text("""
 """)
 
 
-async def index_dimensions(session: AsyncSession) -> int | None:
+async def index_dimensions(
+    session: AsyncSession, dimensions: int = 0
+) -> int | None:
     """读取行向量、代次和摄取暂存的共同物理维数。Args: session。"""
-    value = await session.scalar(_VECTOR_WIDTH)
+    value = await session.scalar(vector_statement(_VECTOR_WIDTH, dimensions))
     return value if isinstance(value, int) else None
 
 
@@ -218,8 +224,7 @@ async def remaining(
     session: AsyncSession, job: ReembeddingJob, limit: int
 ) -> list[tuple[uuid.UUID, str]]:
     """按固定顺序读取尚无目标向量的原文。Args: session, job, limit。"""
-    result = await session.execute(
-        text("""
+    statement = text("""
         SELECT c.id, c.text FROM knowledge.kb_chunks c
         JOIN knowledge.kb_documents d ON d.id=c.document_id
         WHERE c.base_id=:base
@@ -228,7 +233,9 @@ async def remaining(
           SELECT 1 FROM knowledge.kb_generation_embeddings e
           WHERE e.generation_id=:job AND e.chunk_id=c.id
         ) ORDER BY c.id LIMIT :limit
-    """),
+    """)
+    result = await session.execute(
+        vector_statement(statement, job.target_dimensions),
         {"base": job.base_id, "job": job.id, "limit": limit},
     )
     return [(identity, body) for identity, body in result.tuples()]
@@ -242,14 +249,15 @@ async def put_vectors(
     """写入一批代次向量。Args: session, generation, rows。"""
     if not rows:
         return
-    await session.execute(
-        text("""
+    statement = text("""
         INSERT INTO knowledge.kb_generation_embeddings
             (generation_id,chunk_id,embedding)
         VALUES(:generation,:chunk,CAST(:vector AS knowledge.vector))
         ON CONFLICT(generation_id,chunk_id)
             DO UPDATE SET embedding=EXCLUDED.embedding
-    """),
+    """)
+    await session.execute(
+        vector_statement(statement, len(rows[0][1])),
         [
             {
                 "generation": generation,
@@ -261,22 +269,43 @@ async def put_vectors(
     )
 
 
-async def count_vectors(session: AsyncSession, identity: uuid.UUID) -> int:
-    """读取目标代次实际写入量。Args: session, identity。"""
+async def count_vectors(
+    session: AsyncSession, identity: uuid.UUID, dimensions: int = 0
+) -> int:
+    """读取目标代次实际写入量。Args: session, identity, dimensions。"""
+    statement = text(
+        "SELECT count(*) FROM knowledge.kb_generation_embeddings "
+        "WHERE generation_id=:id"
+    )
     answer = await session.scalar(
-        text(
-            "SELECT count(*) FROM knowledge.kb_generation_embeddings "
-            "WHERE generation_id=:id"
-        ),
-        {"id": identity},
+        vector_statement(statement, dimensions), {"id": identity}
     )
     return int(answer or 0)
 
 
 async def sweep(session: AsyncSession, limit: int) -> int:
     """分批移除未发布的失败、已取消或已替换代次的向量。Args: session, limit。"""
-    rows = await session.execute(
-        text("""
+    legacy = await _sweep_layout(session, limit, limit, 0)
+    wide = await _sweep_layout(
+        session,
+        limit - legacy[0],
+        limit - legacy[1],
+        WIDE_EMBEDDING_DIMENSIONS,
+    )
+    return sum(legacy) + sum(wide)
+
+
+async def _sweep_layout(
+    session: AsyncSession,
+    generation_limit: int,
+    staging_limit: int,
+    dimensions: int,
+) -> tuple[int, int]:
+    """分别按限额清理同一向量布局的代次和暂存。
+
+    Args: session, generation_limit, staging_limit, dimensions。
+    """
+    generations = text("""
         DELETE FROM knowledge.kb_generation_embeddings e
         USING (
           SELECT v.generation_id,v.chunk_id
@@ -289,12 +318,12 @@ async def sweep(session: AsyncSession, limit: int) -> int:
         ) old
         WHERE e.generation_id=old.generation_id AND e.chunk_id=old.chunk_id
         RETURNING e.chunk_id
-    """),
-        {"limit": limit},
+    """)
+    rows = await session.execute(
+        vector_statement(generations, dimensions),
+        {"limit": generation_limit},
     )
-    removed = len(rows.all())
-    temporary = await session.execute(
-        text("""
+    staging = text("""
         DELETE FROM knowledge.kb_ingest_vectors s USING (
             SELECT t.document_id, t.attempt, t.ordinal
             FROM knowledge.kb_ingest_vectors t
@@ -305,10 +334,12 @@ async def sweep(session: AsyncSession, limit: int) -> int:
         ) old
         WHERE (s.document_id,s.attempt,s.ordinal) =
               (old.document_id,old.attempt,old.ordinal) RETURNING s.ordinal
-    """),
-        {"limit": limit},
+    """)
+    temporary = await session.execute(
+        vector_statement(staging, dimensions),
+        {"limit": staging_limit},
     )
-    return removed + len(temporary.all())
+    return len(rows.all()), len(temporary.all())
 
 
 async def complete_deferred_documents(

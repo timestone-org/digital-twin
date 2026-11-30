@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from knowledge_server.apps.knowledge.crud.vector_format import (
     literal,
+    vector_statement,
 )
 from knowledge_server.apps.knowledge.services.indexing.ports import (
     Scored,
@@ -100,7 +101,7 @@ class PgVectorIndex:
             return
         self._checked(rows)
         await session.execute(
-            _UPSERT,
+            vector_statement(_UPSERT, self.dimensions),
             [
                 {
                     "chunk_id": chunk_id,
@@ -121,8 +122,11 @@ class PgVectorIndex:
         """
         if len(query.vector) != self.dimensions:
             raise VectorDimensionMismatch(self._mismatch(len(query.vector)))
+        statement = (
+            _GENERATION_SEARCH if query.generation_id is not None else _SEARCH
+        )
         found = await session.execute(
-            _GENERATION_SEARCH if query.generation_id is not None else _SEARCH,
+            vector_statement(statement, self.dimensions),
             {
                 "probe": literal(query.vector),
                 "base_id": query.base_id,

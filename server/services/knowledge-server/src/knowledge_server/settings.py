@@ -30,6 +30,7 @@ ROLE_WORKER = "worker"
 # 向量维数的缺省值。⚠ 它同时是**库上那一列的维数**（`vector(N)` 的 N，建表时
 # 定死）与环境变量那一路嵌入端点的维数：两处必须是同一个数，所以只有一个常量
 DEFAULT_EMBEDDING_DIMENSIONS = 1536
+WIDE_EMBEDDING_DIMENSIONS = 2048
 
 # 嵌入端点窗口的缺省值。⚠ 切块上限由它折算而来，**不是**切块层自己的常量：
 # 端点对超出窗口的那一截静默截断、不报错，配大了只表现为「这一段明明有，
@@ -73,6 +74,14 @@ class MigrationSettings(PostgresSettings):
     # 建 `vector(N)` 的那个 N。⚠ 破例进这一份「只连库」的配置：迁移拿不到它
     # 就只能把维数写死在迁移文件里，而维数是部署的取值不是代码的行为
     embedding_dimensions: int = DEFAULT_EMBEDDING_DIMENSIONS
+
+    @field_validator("embedding_dimensions")
+    @classmethod
+    def legacy_embedding_dimensions(cls, value: int) -> int:
+        """旧迁移继续建立普通精度向量表。Args: value。"""
+        if value == WIDE_EMBEDDING_DIMENSIONS:
+            return DEFAULT_EMBEDDING_DIMENSIONS
+        return value
 
 
 class Settings(

@@ -490,8 +490,10 @@ class MineruBackend:
             headers = {
                 "Authorization": f"Bearer {self.api_key.get_secret_value()}"
             }
+        endpoint = httpx.URL(self.base_url)
         return httpx.AsyncClient(
-            base_url=self.base_url,
+            base_url=endpoint.copy_with(query=None),
+            params=endpoint.params,
             headers=headers,
             follow_redirects=False,
             timeout=httpx.Timeout(

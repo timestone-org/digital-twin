@@ -248,5 +248,9 @@ async def run_worker(settings: Settings) -> None:
         await container.previewer.probe()
     # ⚠ 读事实排在装配之前：消费者在装配那一刻就要知道向量列是多少维，
     # 之后再读的话它手上那份索引比的仍是配置值
-    await read_schema_facts(container.database, container.schema)
+    await read_schema_facts(
+        container.database,
+        container.schema,
+        container.settings.embedding_dimensions,
+    )
     await run_until_stopped(build_runtime(container, wait_for_termination))

@@ -13,6 +13,7 @@ from dataclasses import dataclass
 
 from sqlalchemy import text
 
+from knowledge_server.apps.knowledge.crud.vector_format import vector_table
 from knowledge_server.apps.knowledge.services.indexing import VECTOR_TABLE
 from knowledge_server.settings import DB_SCHEMA
 from lib.db import Database
@@ -49,15 +50,18 @@ class SchemaFacts:
         return self.vector_dimensions or configured
 
 
-async def read_schema_facts(database: Database, facts: SchemaFacts) -> None:
+async def read_schema_facts(
+    database: Database, facts: SchemaFacts, dimensions: int = 0
+) -> None:
     """问一次库，把向量列的维数填进这份事实。
 
     Args: database, facts。
     """
+    table = vector_table(VECTOR_TABLE, dimensions)
     try:
         async with database.session() as session:
             found = await session.execute(
-                _DIMENSIONS, {"schema": DB_SCHEMA, "table": VECTOR_TABLE}
+                _DIMENSIONS, {"schema": DB_SCHEMA, "table": table}
             )
             row = found.first()
     except Exception as error:
@@ -73,7 +77,7 @@ async def read_schema_facts(database: Database, facts: SchemaFacts) -> None:
         _logger.warning(
             "schema_facts_missing",
             "库里没有向量表，迁移可能没跑完",
-            table=VECTOR_TABLE,
+            table=table,
         )
         return
     facts.vector_dimensions = int(row[0])

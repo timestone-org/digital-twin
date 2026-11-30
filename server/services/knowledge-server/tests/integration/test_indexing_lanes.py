@@ -7,9 +7,20 @@ trigram，全是数据库那一侧的东西。假件测出来的是「我写的 
 import uuid
 
 import pytest
+from integration.test_reembedding_worker import (
+    LocalEmbedder,
+    Sessions,
+    corpus,
+    local_space,
+    start_job,
+    unchanged,
+)
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from knowledge_server.apps.knowledge import crud
+from knowledge_server.apps.knowledge.crud import ingest_vectors, reembedding
+from knowledge_server.apps.knowledge.models import KnowledgeBase
 from knowledge_server.apps.knowledge.services.chunking import Chunk
 from knowledge_server.apps.knowledge.services.indexing import (
     KeywordQuery,
@@ -20,6 +31,9 @@ from knowledge_server.apps.knowledge.services.indexing import (
     VectorRows,
 )
 from knowledge_server.apps.knowledge.services.parsing import Locator
+from knowledge_server.apps.knowledge.services.reembedding_worker import (
+    ReembeddingSteps,
+)
 from knowledge_server.apps.knowledge.services.sources import UPLOAD_KIND
 
 pytestmark = pytest.mark.requires_postgres
@@ -98,10 +112,14 @@ async def _base_with_chunks(
     return (base.id, document_id, chunk_ids)
 
 
+@pytest.mark.parametrize(
+    "is_wide", [False, True], ids=["vector", "halfvec-2048"]
+)
 async def test_a_written_vector_comes_back_first(
-    db_sessions: object, db_dimensions: int
+    db_sessions: object, db_dimensions: int, is_wide: bool
 ) -> None:
     """写进去的那条，用它自己当探针查回来必须排第一。"""
+    db_dimensions = 2048 if is_wide else db_dimensions
     index = PgVectorIndex(dimensions=db_dimensions)
     async with db_sessions() as session:  # pyright: ignore[reportCallIssue]
         base_id, _document_id, chunk_ids = await _base_with_chunks(
@@ -284,3 +302,74 @@ async def test_keywords_never_leak_across_bases(db_sessions: object) -> None:
             session, KeywordQuery(base_id=mine, text="出口温度", limit=10)
         )
     assert len(found) == 1
+
+
+async def test_2048_staged_vectors_publish_and_search(
+    db_sessions: object,
+) -> None:
+    """2048 维暂存、原索引发布和近邻读取使用同一宽度。"""
+    dimensions = 2048
+    async with db_sessions() as session:  # pyright: ignore[reportCallIssue]
+        base, document, chunks = await _base_with_chunks(session, ["起重设备"])
+        attempt = uuid.uuid4()
+        vector = _vector(dimensions, 1.0, 0.25)
+        assert (
+            await reembedding.index_dimensions(session, dimensions)
+            == dimensions
+        )
+        await ingest_vectors.stage(session, document, attempt, 0, [vector])
+        written = await ingest_vectors.write_staged_vectors(
+            session,
+            base,
+            document,
+            attempt,
+            ingest_vectors.VectorTarget(None, "fake", dimensions),
+        )
+        assert written == 1
+        await ingest_vectors.discard(session, document, attempt, dimensions)
+        found = await PgVectorIndex(dimensions).search(
+            session,
+            VectorQuery(model_tag="fake", base_id=base, vector=vector, limit=1),
+        )
+        assert [row.chunk_id for row in found] == chunks
+        definition = await session.scalar(
+            text(
+                "SELECT pg_get_indexdef("
+                "'knowledge.ix_kb_chunk_embeddings_2048_hnsw'::regclass)"
+            )
+        )
+        assert "halfvec_cosine_ops" in definition
+
+
+async def test_2048_reembedding_publishes_wide_generation(
+    db_sessions: Sessions,
+) -> None:
+    """完整重嵌发布后，检索按代次读取独立的 2048 维表。"""
+    dimensions = 2048
+    base, _doc, chunks = await corpus(db_sessions)
+    job = await start_job(
+        db_sessions, base, uuid.uuid4(), local_space(dimensions)
+    )
+    worker = ReembeddingSteps(
+        db_sessions, LocalEmbedder(dimensions), unchanged, 2
+    )
+    assert await worker.run_one()
+    assert await worker.run_one()
+    assert await worker.run_one()
+    async with db_sessions() as session:
+        row = await session.get(KnowledgeBase, base)
+        assert row is not None
+        assert row.active_embedding_generation_id == job.id
+        assert await reembedding.count_vectors(session, job.id, dimensions) == 3
+        assert await reembedding.count_vectors(session, job.id) == 0
+        found = await PgVectorIndex(dimensions).search(
+            session,
+            VectorQuery(
+                model_tag="",
+                generation_id=job.id,
+                base_id=base,
+                vector=_vector(dimensions, 1.0),
+                limit=3,
+            ),
+        )
+        assert {result.chunk_id for result in found} == set(chunks)

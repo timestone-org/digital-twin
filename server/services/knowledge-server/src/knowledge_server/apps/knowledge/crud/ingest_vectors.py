@@ -2,11 +2,15 @@
 
 import uuid
 from collections.abc import Sequence
+from dataclasses import dataclass
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from knowledge_server.apps.knowledge.crud.vector_format import literal
+from knowledge_server.apps.knowledge.crud.vector_format import (
+    literal,
+    vector_statement,
+)
 
 
 async def stage(
@@ -20,12 +24,15 @@ async def stage(
 
     Args: session, document, attempt, first, vectors。
     """
-    await session.execute(
-        text("""
+    if not vectors:
+        return
+    statement = text("""
         INSERT INTO knowledge.kb_ingest_vectors
             (document_id,attempt,ordinal,embedding)
         VALUES(:doc,:attempt,:ordinal,CAST(:vector AS knowledge.vector))
-    """),
+    """)
+    await session.execute(
+        vector_statement(statement, len(vectors[0])),
         [
             {
                 "doc": document,
@@ -87,43 +94,55 @@ _GENERATION = text("""
         """)
 
 
+@dataclass(frozen=True)
+class VectorTarget:
+    """暂存向量要写入的空间和索引代次。"""
+
+    generation: uuid.UUID | None
+    tag: str
+    dimensions: int
+
+
 async def write_staged_vectors(
     session: AsyncSession,
     base: uuid.UUID,
     document: uuid.UUID,
     attempt: uuid.UUID,
-    target: tuple[uuid.UUID | None, str],
+    target: VectorTarget,
 ) -> int:
     """按原文序号连接新块并把向量写入活动代次。
 
     Args: session, base, document, attempt, target。
     """
-    generation, tag = target
-    statement = _ORIGINAL if generation is None else _GENERATION
+    statement = _ORIGINAL if target.generation is None else _GENERATION
     n = await session.scalar(
-        statement,
+        vector_statement(statement, target.dimensions),
         {
             "base": base,
             "doc": document,
             "attempt": attempt,
-            "tag": tag,
-            "generation": generation,
+            "tag": target.tag,
+            "generation": target.generation,
         },
     )
     return int(n or 0)
 
 
 async def discard(
-    session: AsyncSession, document: uuid.UUID, attempt: uuid.UUID
+    session: AsyncSession,
+    document: uuid.UUID,
+    attempt: uuid.UUID,
+    dimensions: int,
 ) -> None:
     """仅清理本轮暂存。
 
     Args: session, document, attempt。
     """
+    statement = text(
+        "DELETE FROM knowledge.kb_ingest_vectors "
+        "WHERE document_id=:doc AND attempt=:attempt"
+    )
     await session.execute(
-        text(
-            "DELETE FROM knowledge.kb_ingest_vectors "
-            "WHERE document_id=:doc AND attempt=:attempt"
-        ),
+        vector_statement(statement, dimensions),
         {"doc": document, "attempt": attempt},
     )

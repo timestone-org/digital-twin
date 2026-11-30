@@ -160,12 +160,24 @@ async def has_current_vectors(
              SELECT count(*) FROM knowledge.kb_chunks c
              WHERE c.document_id=d.id AND (
                (b.active_embedding_generation_id IS NULL AND EXISTS (
-                 SELECT FROM knowledge.kb_chunk_embeddings e
-                 WHERE e.chunk_id=c.id
+                 SELECT FROM (
+                   SELECT chunk_id, embedding_model
+                   FROM knowledge.kb_chunk_embeddings
+                   UNION ALL
+                   SELECT chunk_id, embedding_model
+                   FROM knowledge.kb_chunk_embeddings_2048
+                 ) e WHERE e.chunk_id=c.id
                    AND e.embedding_model='space:' || b.embedding_space_id))
-               OR EXISTS (SELECT FROM knowledge.kb_generation_embeddings e
-                          WHERE e.generation_id=b.active_embedding_generation_id
-                            AND e.chunk_id=c.id)
+               OR EXISTS (
+                 SELECT FROM (
+                   SELECT chunk_id, generation_id
+                   FROM knowledge.kb_generation_embeddings
+                   UNION ALL
+                   SELECT chunk_id, generation_id
+                   FROM knowledge.kb_generation_embeddings_2048
+                 ) e WHERE e.generation_id=b.active_embedding_generation_id
+                         AND e.chunk_id=c.id
+               )
              )))
         FROM knowledge.kb_documents d
         JOIN knowledge.kb_bases b ON b.id=d.base_id

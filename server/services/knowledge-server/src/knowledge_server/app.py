@@ -105,7 +105,11 @@ def _read_schema_facts(container: Container) -> Callable[[], Awaitable[None]]:
     """
 
     async def read() -> None:
-        await read_schema_facts(container.database, container.schema)
+        await read_schema_facts(
+            container.database,
+            container.schema,
+            container.settings.embedding_dimensions,
+        )
 
     return read
 
