@@ -39,6 +39,7 @@ class EmbeddingEndpoint:
     model: str
     timeout_s: float
     dimensions: int
+    source_dimensions: int | None = None
 
 
 @dataclass(frozen=True)

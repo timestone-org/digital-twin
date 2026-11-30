@@ -1,6 +1,6 @@
 """嵌入那一路：维数对不上就抛，没配端点就是没接。"""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 import httpx
@@ -8,6 +8,7 @@ import pytest
 from openai import APIConnectionError, AuthenticationError
 from pydantic import SecretStr
 
+from llmcore.embedding_snapshot import embedding_identity
 from llmcore.endpoints import EmbeddingEndpoint
 from llmcore.errors import ModelRejected, ModelUnavailable
 from llmcore.openai_embedding import (
@@ -66,6 +67,21 @@ async def test_vectors_come_back_in_order() -> None:
     made = await adapter.embed(["甲", "乙"])
     assert made == [[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]]
     assert client.embeddings.seen == [("text-embedding", ["甲", "乙"])]
+
+
+async def test_matryoshka_embedding_keeps_and_normalizes_the_prefix() -> None:
+    adapter, _ = _adapter([[3.0, 4.0, 999.0, 999.0]], dimensions=2)
+    projected = replace(adapter, source_dimensions=4)
+    assert await projected.embed(["甲"]) == [[0.6, 0.8]]
+
+
+@pytest.mark.parametrize("vector", [[3.0, 4.0, 9.0], [0.0, 0.0, 1.0, 1.0]])
+async def test_matryoshka_embedding_rejects_wrong_width_or_zero_prefix(
+    vector: list[float],
+) -> None:
+    adapter, _ = _adapter([vector], dimensions=2)
+    with pytest.raises(EmbeddingShapeChanged):
+        await replace(adapter, source_dimensions=4).embed(["甲"])
 
 
 async def test_a_changed_dimension_raises_instead_of_being_stored() -> None:
@@ -158,3 +174,17 @@ async def test_batch_cardinality_must_match_the_requested_texts(
     adapter, _ = _adapter([[1.0, 2.0, 3.0]] * count)
     with pytest.raises(EmbeddingShapeChanged, match="条数"):
         await adapter.embed(["甲"])
+
+
+def test_matryoshka_prefix_changes_embedding_space_identity() -> None:
+    plain = embedding_identity(
+        "https://endpoint.test/v1", "embed", 2048, "catalog"
+    )
+    projected = embedding_identity(
+        "https://endpoint.test/v1",
+        "embed",
+        2048,
+        "catalog",
+        source_dimensions=4096,
+    )
+    assert plain != projected

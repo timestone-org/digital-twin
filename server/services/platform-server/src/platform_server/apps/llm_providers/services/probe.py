@@ -56,12 +56,12 @@ async def probe_endpoint(
             timeout=timeout_s, transport=transport
         ) as client:
             response = await client.get(
-                f"{base_url.rstrip('/')}{path}",
+                _probe_url(base_url, path),
                 headers={"Authorization": f"Bearer {api_key}"},
             )
     except httpx.TimeoutException:
         return ProbeResult(is_ok=False, message="端点超时没有响应")
-    except httpx.HTTPError as error:
+    except (httpx.HTTPError, httpx.InvalidURL) as error:
         _logger.info(
             "llm_probe_unreachable",
             "模型端点连不上",
@@ -69,6 +69,14 @@ async def probe_endpoint(
         )
         return ProbeResult(is_ok=False, message="端点连不上，检查地址与网络")
     return _read(response, path)
+
+
+def _probe_url(base_url: str, path: str) -> str | httpx.URL:
+    """为解析网关保留模型选择参数。Args: base_url, path。"""
+    if path != "/health":
+        return f"{base_url.rstrip('/')}{path}"
+    endpoint = httpx.URL(base_url)
+    return endpoint.copy_with(path=endpoint.path.rstrip("/") + path)
 
 
 async def _probe_funasr(

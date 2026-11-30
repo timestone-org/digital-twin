@@ -7,6 +7,7 @@
 而连接不会自己回收——表现是跑久了之后端口耗尽，与嵌入这件事毫无关系。
 """
 
+import math
 from collections.abc import Sequence
 from dataclasses import dataclass
 
@@ -43,12 +44,17 @@ class OpenAiCompatEmbeddingAdapter:
     id: str = EMBEDDING_SOURCE
     # 端点定死的这一路造出来就能用；动态那一路才会在运行期变成假
     is_ready: bool = True
+    source_dimensions: int | None = None
 
     @property
     def identity(self) -> str:
         """此静态客户端使用的向量空间。"""
         return embedding_identity(
-            str(self.client.base_url), self.model, self.dimensions, self.id
+            str(self.client.base_url),
+            self.model,
+            self.dimensions,
+            self.id,
+            source_dimensions=self.source_dimensions,
         )
 
     async def embed_batch(self, texts: Sequence[str]) -> EmbeddingBatch:
@@ -84,13 +90,25 @@ class OpenAiCompatEmbeddingAdapter:
                 raise EmbeddingBatchMismatch(
                     "嵌入返回索引缺失、重复或超出输入范围"
                 )
-            if len(row.embedding) != self.dimensions:
-                raise EmbeddingShapeChanged(
-                    f"{self.model} 回了 {len(row.embedding)} 维，"
-                    f"配置写的是 {self.dimensions} 维"
-                )
-            ordered[index] = list(row.embedding)
+            ordered[index] = self._checked_vector(row.embedding)
         return [ordered[index] for index in range(len(texts))]
+
+    def _checked_vector(self, raw: list[float]) -> list[float]:
+        """校验原始宽度，并按显式配置缩维。Args: raw。"""
+        expected = self.source_dimensions or self.dimensions
+        if len(raw) != expected:
+            raise EmbeddingShapeChanged(
+                f"{self.model} 回了 {len(raw)} 维，配置要求 {expected} 维"
+            )
+        if self.source_dimensions is None:
+            return list(raw)
+        if expected <= self.dimensions:
+            raise EmbeddingShapeChanged("嵌入原始维数须大于目标维数")
+        prefix = raw[: self.dimensions]
+        norm = math.hypot(*prefix)
+        if not math.isfinite(norm) or norm == 0:
+            raise EmbeddingShapeChanged("嵌入向量无法归一化")
+        return [value / norm for value in prefix]
 
 
 def build_openai_embedding(
@@ -116,4 +134,5 @@ def build_openai_embedding(
         ),
         model=endpoint.model,
         dimensions=endpoint.dimensions,
+        source_dimensions=endpoint.source_dimensions,
     )

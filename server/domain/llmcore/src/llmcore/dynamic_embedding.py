@@ -41,7 +41,7 @@ class DynamicEmbeddingAdapter:
         self._refresh = refresh
         self._id = id
         self._built: OpenAiCompatEmbeddingAdapter | None = None
-        self._built_for: tuple[str, str, str, float, int] | None = None
+        self._built_for: EmbeddingEndpoint | None = None
 
     @property
     def id(self) -> str:
@@ -73,7 +73,11 @@ class DynamicEmbeddingAdapter:
 
     def _identity_of(self, endpoint: EmbeddingEndpoint) -> str:
         return embedding_identity(
-            endpoint.base_url, endpoint.model, endpoint.dimensions, self.id
+            endpoint.base_url,
+            endpoint.model,
+            endpoint.dimensions,
+            self.id,
+            source_dimensions=endpoint.source_dimensions,
         )
 
     async def embed(self, texts: Sequence[str]) -> list[list[float]]:
@@ -105,14 +109,7 @@ class DynamicEmbeddingAdapter:
 
         Args: endpoint。
         """
-        signature = (
-            endpoint.base_url,
-            endpoint.api_key.get_secret_value(),
-            endpoint.model,
-            endpoint.timeout_s,
-            endpoint.dimensions,
-        )
-        if self._built is None or self._built_for != signature:
+        if self._built is None or self._built_for != endpoint:
             self._built = OpenAiCompatEmbeddingAdapter(
                 client=AsyncOpenAI(
                     base_url=endpoint.base_url,
@@ -123,6 +120,7 @@ class DynamicEmbeddingAdapter:
                 model=endpoint.model,
                 dimensions=endpoint.dimensions,
                 id=self._id,
+                source_dimensions=endpoint.source_dimensions,
             )
-            self._built_for = signature
+            self._built_for = endpoint
         return self._built

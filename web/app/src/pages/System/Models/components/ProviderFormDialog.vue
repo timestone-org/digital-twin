@@ -107,6 +107,11 @@ const dialectHint = computed(
 /** 端点那几格只在这一形态真要它们时才摆。 */
 const hasEndpoint = computed(() => kind.value?.is_endpoint_required !== false)
 const isMineru = computed(() => form.value.kind === 'mineru')
+const supportsMrl = computed(
+  () =>
+    form.value.kind === DEFAULT_KIND &&
+    form.value.models.some((row) => row.kind === 'embedding'),
+)
 const isFunAsr = computed(() => form.value.kind === 'funasr')
 const usesFixedModel = computed(() => isMineru.value || isFunAsr.value)
 const endpointField = computed(() => {
@@ -305,6 +310,12 @@ async function onSubmit(): Promise<void> {
         :hint="dialectHint"
       />
 
+      <DtInput
+        v-if="supportsMrl"
+        v-model="form.mrlSourceDimensions"
+        label="嵌入原始维数（可选）"
+        hint="仅为支持 Matryoshka 的模型填写。输出会缩短到登记的向量维数。"
+      />
       <template v-if="isMineru">
         <DtInput
           v-model="form.lang"

@@ -39,6 +39,7 @@ MODEL_SPEC_KINDS: tuple[str, ...] = (
 # 方言说的是「打哪个路径、什么请求体」，同一路端点上的每个重排模型都一样。
 # 挂在模型上的话，同一路上配两个模型就能配出两套互相矛盾的线形
 OPTION_RERANK_DIALECT = "rerank_dialect"
+OPTION_MRL_SOURCE_DIMENSIONS = "mrl_source_dimensions"
 
 # 一路供应商的**接入形态**。⚠ 这一层只认协议不认厂商：`openai_compat` 说的是
 # 「按 OpenAI 兼容口径打一个 HTTP 端点」，谁家的端点都算；`codex_oauth` 说的是
@@ -243,12 +244,20 @@ class ModelCatalog:
             return None
         if found.model.dimensions is None:
             return None
+        source: object = (found.provider.options or {}).get(
+            OPTION_MRL_SOURCE_DIMENSIONS
+        )
+        if source is not None and (
+            not isinstance(source, int) or source <= found.model.dimensions
+        ):
+            return None
         return EmbeddingEndpoint(
             base_url=found.provider.base_url,
             api_key=found.provider.api_key,
             model=found.model.name,
             timeout_s=timeout_s,
             dimensions=found.model.dimensions,
+            source_dimensions=source,
         )
 
     def rerank_endpoint(
