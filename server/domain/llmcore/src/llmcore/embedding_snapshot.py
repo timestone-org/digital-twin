@@ -15,8 +15,15 @@ class EmbeddingBatch:
 
 
 def embedding_identity(
-    origin: str, model: str, dimensions: int, source: str
+    origin: str,
+    model: str,
+    dimensions: int,
+    source: str,
+    *,
+    source_dimensions: int | None = None,
 ) -> str:
     """计算不包含凭据的空间标识。Args: origin, model, dimensions, source。"""
     signature = [origin.rstrip("/"), model, dimensions, source]
+    if source_dimensions is not None:
+        signature.extend(("matryoshka-prefix-v1", source_dimensions))
     return hashlib.sha256(json.dumps(signature).encode()).hexdigest()

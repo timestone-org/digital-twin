@@ -138,6 +138,22 @@ async def test_mineru_probes_deployment_health(
     assert result.model_names == []
 
 
+async def test_mineru_probe_places_model_after_the_health_path() -> None:
+    def handle(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/v1/documents/health"
+        assert request.url.params == httpx.QueryParams({"model": "mineru"})
+        return httpx.Response(200, json={"status": "healthy"})
+
+    result = await probe_endpoint(
+        kind="mineru",
+        base_url="https://host/v1/documents?model=mineru",
+        api_key=KEY,
+        timeout_s=2,
+        transport=httpx.MockTransport(handle),
+    )
+    assert result.is_ok
+
+
 @pytest.mark.parametrize("key", ["", KEY, "rejected", "redirected"])
 async def test_funasr_probes_the_exact_path_with_optional_bearer(
     key: str,

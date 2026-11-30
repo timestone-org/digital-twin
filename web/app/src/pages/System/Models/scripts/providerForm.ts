@@ -49,6 +49,7 @@ export interface ProviderForm {
   defaultEffort: string
   /** 重排走哪一套线形；空串即按这一形态的默认那一路。 */
   rerankDialect: string
+  mrlSourceDimensions: string
   lang: string
   formulaEnabled: boolean
   tableEnabled: boolean
@@ -60,6 +61,7 @@ export interface ProviderForm {
 const OPTION_DEFAULT_EFFORT = 'default_effort'
 /** 重排线形落在形态配置的哪一格。与后端 `rules.py` 逐字一致。 */
 const OPTION_RERANK_DIALECT = 'rerank_dialect'
+const OPTION_MRL_SOURCE_DIMENSIONS = 'mrl_source_dimensions'
 
 /** 缺省的形态：不带这一格的旧调用建出来的正是它。 */
 export const DEFAULT_KIND = 'openai_compat'
@@ -95,6 +97,7 @@ export function emptyForm(kind: string = DEFAULT_KIND): ProviderForm {
     extraBody: '',
     defaultEffort: '',
     rerankDialect: '',
+    mrlSourceDimensions: '',
     lang: 'ch',
     formulaEnabled: true,
     tableEnabled: true,
@@ -120,6 +123,7 @@ export function emptyRow(kind: LlmModelKind = 'chat'): ModelRow {
  * @param provider 要编辑的那一路
  */
 export function formOf(provider: LlmProvider): ProviderForm {
+  const native = provider.options?.[OPTION_MRL_SOURCE_DIMENSIONS]
   return {
     name: provider.name,
     kind: provider.kind,
@@ -132,6 +136,7 @@ export function formOf(provider: LlmProvider): ProviderForm {
         : JSON.stringify(provider.extra_body, null, 2),
     defaultEffort: optionText(provider.options, OPTION_DEFAULT_EFFORT),
     rerankDialect: optionText(provider.options, OPTION_RERANK_DIALECT),
+    mrlSourceDimensions: typeof native === 'number' ? String(native) : '',
     lang: optionText(provider.options, 'lang') || 'ch',
     formulaEnabled: provider.options?.formula_enabled !== false,
     tableEnabled: provider.options?.table_enabled !== false,
@@ -219,8 +224,27 @@ export function validateForm(
   return (
     validateEndpoint(form, kind, isEdit) ??
     validateModels(form.models, kind) ??
+    validateMrlDimensions(form) ??
     validateExtraBody(form.extraBody)
   )
+}
+
+function validateMrlDimensions(form: ProviderForm): string | null {
+  if (form.kind !== DEFAULT_KIND || form.mrlSourceDimensions.trim() === '') {
+    return null
+  }
+  const source = Number(form.mrlSourceDimensions)
+  if (!Number.isInteger(source) || source <= 0 || source > 65536) {
+    return '请填写有效的嵌入原始维数'
+  }
+  if (
+    form.models.some(
+      (row) => row.kind === 'embedding' && Number(row.dimensions) >= source,
+    )
+  ) {
+    return '嵌入原始维数须大于登记的目标维数'
+  }
+  return null
 }
 
 function validateEndpoint(
@@ -331,6 +355,9 @@ function optionsOf(
     }
   }
   const made: Record<string, unknown> = {}
+  if (kind.code === DEFAULT_KIND && form.mrlSourceDimensions.trim() !== '') {
+    made[OPTION_MRL_SOURCE_DIMENSIONS] = Number(form.mrlSourceDimensions)
+  }
   if (kind.efforts.length > 0 && form.defaultEffort !== '') {
     made[OPTION_DEFAULT_EFFORT] = form.defaultEffort
   }

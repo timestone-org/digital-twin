@@ -10,17 +10,20 @@
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from llmcore.catalog import OPTION_MRL_SOURCE_DIMENSIONS
 from llmcore.funasr import is_funasr_url
 from platform_server.apps.llm_providers.enums import (
     DEFAULT_RERANK_DIALECT,
     PROVIDER_KIND_FUNASR,
     PROVIDER_KIND_MINERU,
+    PROVIDER_KIND_OPENAI_COMPAT,
     ProviderKindSpec,
     PurposeSpec,
 )
 
 # 推理档位落在这一格里。⚠ 形态之间的键不通用：`options` 的形状由形态说了算
 MAX_PARSE_LANG_LENGTH = 32
+MAX_EMBEDDING_DIMENSIONS = 65_536
 OPTION_DEFAULT_EFFORT = "default_effort"
 # 重排线形落在这一格里。⚠ 与 llmcore 的 `OPTION_RERANK_DIALECT` 逐字一致。
 # ⚠ 配在**供应商**上而不是模型上：方言说的是「打哪个路径、什么请求体」，
@@ -108,9 +111,24 @@ def options_mismatch(
         return None
     if spec.code == PROVIDER_KIND_MINERU:
         return _mineru_options_mismatch(options)
+    if (
+        spec.code == PROVIDER_KIND_OPENAI_COMPAT
+        and OPTION_MRL_SOURCE_DIMENSIONS in options
+    ):
+        source: object = options[OPTION_MRL_SOURCE_DIMENSIONS]
+        if (
+            type(source) is not int
+            or not 1 <= source <= MAX_EMBEDDING_DIMENSIONS
+        ):
+            return "Matryoshka 原始维数须是有效的正整数"
+        options = {
+            key: value
+            for key, value in options.items()
+            if key != OPTION_MRL_SOURCE_DIMENSIONS
+        }
     allowed = allowed_options(spec)
     if not allowed:
-        return f"「{spec.label}」没有可配的选项"
+        return f"「{spec.label}」没有可配的选项" if options else None
     unknown = next((one for one in options if one not in allowed), None)
     if unknown is not None:
         return f"「{spec.label}」不认识配置项「{unknown}」"

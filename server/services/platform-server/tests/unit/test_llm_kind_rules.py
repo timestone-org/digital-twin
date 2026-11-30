@@ -21,6 +21,7 @@ from platform_server.apps.llm_providers.enums import (
 from platform_server.apps.llm_providers.rules import (
     allowed_options,
     default_effort_of,
+    options_mismatch,
     purpose_mismatch,
     rerank_dialect_of,
 )
@@ -165,3 +166,14 @@ def test_only_the_endpoint_kind_offers_a_rerank_dialect() -> None:
     assert "rerank_dialect" not in allowed_options(
         _kind(PROVIDER_KIND_CODEX_OAUTH)
     )
+
+
+@pytest.mark.parametrize("source", [4096, True, "4096", 0])
+def test_mrl_source_dimension_requires_positive_json_integer(
+    source: object,
+) -> None:
+    rejected = options_mismatch(
+        _kind(PROVIDER_KIND_OPENAI_COMPAT),
+        {"mrl_source_dimensions": source},
+    )
+    assert (rejected is None) == (source == 4096)

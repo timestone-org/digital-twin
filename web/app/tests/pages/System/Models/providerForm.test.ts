@@ -374,3 +374,23 @@ describe('形态', () => {
     expect(form.models[0]?.kind).toBe('rerank')
   })
 })
+
+describe('Matryoshka 缩维', () => {
+  it('提交有效的原始维数', () => {
+    const form = filled()
+    form.mrlSourceDimensions = '4096'
+    expect(validateForm(form, ENDPOINT_KIND, false)).toBeNull()
+    expect(toCreateInput(form, ENDPOINT_KIND).options).toEqual({
+      mrl_source_dimensions: 4096,
+    })
+    expect(toUpdateInput(form, ENDPOINT_KIND).options).toEqual({
+      mrl_source_dimensions: 4096,
+    })
+  })
+
+  it.each(['abc', '0', '1024', '512'])('拦下无效的原始维数 %s', (value) => {
+    const form = filled()
+    form.mrlSourceDimensions = value
+    expect(validateForm(form, ENDPOINT_KIND, false)).toContain('原始维数')
+  })
+})
