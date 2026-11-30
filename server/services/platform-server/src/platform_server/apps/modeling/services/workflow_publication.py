@@ -39,6 +39,7 @@ from platform_server.apps.modeling.services import (
     deployment_service,
     deployment_switch,
     model_service,
+    promotion_validation,
 )
 from platform_server.apps.modeling.services.pipeline_service import (
     Actor,
@@ -51,6 +52,7 @@ if TYPE_CHECKING:
     from platform_server.apps.modeling.services.command_gate import (
         DurableModelingGate,
     )
+    from platform_server.apps.modeling.services.run_pool import NodePool
 
 _logger = get_logger("platform.modeling.publication")
 
@@ -175,6 +177,7 @@ async def deploy_run(
     if run is not None:
         run.publication_status = "published"
         run.publication_error = None
+        run.promotion_validation = None
     record_audit(
         session,
         actor,
@@ -238,8 +241,10 @@ async def complete_training(
     sessions: Sessions,
     run_id: uuid.UUID,
     store: ObjectStore | None = None,
+    *,
+    pool: "NodePool | None" = None,
 ) -> None:
-    """保存模型并按需发布；Args: sessions, run_id, store。"""
+    """保存模型并按需发布；Args: sessions, run_id, store, pool。"""
     async with sessions.session() as session:
         run = await run_crud.get(session, run_id)
         if run is None or run.publication_status != "pending":
@@ -254,15 +259,12 @@ async def complete_training(
         )
         should_publish = bool(run.auto_publish)
     try:
-        await _save_training_version(
-            PublicationContext(sessions, actor, store), run_id
-        )
-        async with sessions.session() as session:
-            if should_publish:
-                if await _require_expected_deployment(session, run_id):
-                    await deploy_run(session, run_id, RunDeployIn(), actor)
-            else:
-                await _set_result(session, run_id, "not_requested", None)
+        context = PublicationContext(sessions, actor, store)
+        await _save_training_version(context, run_id)
+        if should_publish:
+            await _auto_deploy(context, run_id, pool)
+        else:
+            await _record_failure(sessions, run_id, "not_requested", None)
     except RunNotPublishable as error:
         await _record_failure(sessions, run_id, "skipped", error.message)
     except AppError as error:
@@ -280,6 +282,21 @@ async def complete_training(
             "failed",
             "训练完成，但保存或发布模型失败，请手动核查后发布",
         )
+
+
+async def _auto_deploy(
+    context: PublicationContext, run_id: uuid.UUID, pool: "NodePool | None"
+) -> None:
+    reason = await promotion_validation.rejection_reason(
+        context.sessions, run_id, context.store, pool
+    )
+    async with context.sessions.session() as session:
+        if not await _require_expected_deployment(session, run_id):
+            return
+        if reason:
+            await _set_result(session, run_id, "skipped", reason)
+        else:
+            await deploy_run(session, run_id, RunDeployIn(), context.actor)
 
 
 async def _save_training_version(
@@ -365,7 +382,7 @@ async def _record_failure(
     sessions: Sessions,
     run_id: uuid.UUID,
     status: str,
-    message: str,
+    message: str | None,
 ) -> None:
     async with sessions.session() as session:
         await _set_result(session, run_id, status, message)
@@ -381,3 +398,4 @@ async def _set_result(
     if run is not None and run.publication_status == "pending":
         run.publication_status = status
         run.publication_error = message
+        run.promotion_validation = None

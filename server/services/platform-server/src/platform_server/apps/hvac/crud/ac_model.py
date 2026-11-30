@@ -61,7 +61,10 @@ class AcModelCrud(CrudBase[AcModel]):
         Args: session, model_id。
         """
         result = await session.execute(
-            select(AcModel).where(AcModel.id == model_id).with_for_update()
+            select(AcModel)
+            .where(AcModel.id == model_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
         )
         return result.scalar_one_or_none()
 

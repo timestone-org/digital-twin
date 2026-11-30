@@ -238,7 +238,9 @@ class RunConsumer:
         if report.outcome == RUN_BUSY:
             return False
         _log_report(message, report.outcome, report.status)
-        await complete_training(self._sessions, message.run_id, options.store)
+        await complete_training(
+            self._sessions, message.run_id, options.store, pool=self._pool
+        )
         await self._converge(report.pipeline_id)
         return True
 

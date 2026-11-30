@@ -164,8 +164,8 @@ async def drive_run(
                 pool=pool,
             ),
         )
+        if is_publication_enabled:
+            await complete_training(sessions, run_id, store, pool=pool)
     finally:
         pool.shutdown()
-    if is_publication_enabled:
-        await complete_training(sessions, run_id, store)
     return report
