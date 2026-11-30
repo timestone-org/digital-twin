@@ -1,4 +1,4 @@
-/** @fileoverview 从 platform OpenAPI 生成的空调季节达标契约。 */
+/** @fileoverview 从 platform OpenAPI 生成的空调模型契约。 */
 export interface HvacComplianceSchemas {
   MetricLimitIn: {
     lower_limit?: string | null
@@ -29,6 +29,36 @@ export interface HvacComplianceSchemas {
     season: 'winter' | 'non_winter'
     serial: string
   }
+  AcTrainingScheduleIn: {
+    expected_revision: number
+    first_run_at?: string | null
+    interval_minutes: number
+    is_enabled: boolean
+  }
+  AcTrainingScheduleOut: {
+    candidate_mae?: number | null
+    incumbent_mae?: number | null
+    interval_minutes?: number
+    is_enabled?: boolean
+    last_reason?: string | null
+    last_run_at?: string | null
+    last_status?: string | null
+    next_run_at?: string | null
+    revision?: number
+    sample_count?: number | null
+  }
+  ShutdownAnalysisOut: {
+    advance_minutes: number | null
+    observed_minutes: number | null
+    recommended_shutdown_at: string | null
+    sample_count: number
+    status:
+      | 'recommended'
+      | 'insufficient_samples'
+      | 'no_compliance'
+      | 'no_advance'
+      | 'incomplete_sources'
+  }
 }
 export type AcCompliancePolicyInput =
   HvacComplianceSchemas['CompliancePolicyIn']
@@ -36,3 +66,7 @@ export type AcCompliancePolicy = HvacComplianceSchemas['CompliancePolicyOut']
 export type AcEffectiveCompliance =
   HvacComplianceSchemas['EffectiveComplianceOut']
 export type AcWinterPeriod = HvacComplianceSchemas['WinterPeriodIn']
+export type AcTrainingScheduleInput =
+  HvacComplianceSchemas['AcTrainingScheduleIn']
+export type AcTrainingSchedule = HvacComplianceSchemas['AcTrainingScheduleOut']
+export type AcShutdownAnalysis = HvacComplianceSchemas['ShutdownAnalysisOut']

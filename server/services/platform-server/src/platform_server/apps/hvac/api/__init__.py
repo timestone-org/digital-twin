@@ -5,6 +5,7 @@ from fastapi import APIRouter
 from platform_server.apps.hvac.api import (
     ac_compliance,
     ac_data,
+    ac_model_maintenance,
     ac_models,
     ac_publications,
     ac_startups,
@@ -21,6 +22,7 @@ ROUTERS: tuple[APIRouter, ...] = (
     ac_compliance.router,
     ac_startups.router,
     ac_models.router,
+    ac_model_maintenance.router,
     ac_publications.router,
 )
 

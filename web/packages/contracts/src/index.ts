@@ -666,6 +666,9 @@ export type {
   AcCompliancePolicy,
   AcCompliancePolicyInput,
   AcEffectiveCompliance,
+  AcShutdownAnalysis,
+  AcTrainingSchedule,
+  AcTrainingScheduleInput,
   AcWinterPeriod,
 } from './hvacCompliance'
 

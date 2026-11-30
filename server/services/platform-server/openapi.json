@@ -345,6 +345,147 @@
         "title": "AcModelPatchIn",
         "type": "object"
       },
+      "AcTrainingScheduleIn": {
+        "additionalProperties": false,
+        "description": "配置固定训练周期，使用修订号防止覆盖。",
+        "properties": {
+          "expected_revision": {
+            "minimum": 0.0,
+            "title": "Expected Revision",
+            "type": "integer"
+          },
+          "first_run_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Run At"
+          },
+          "interval_minutes": {
+            "maximum": 525600.0,
+            "minimum": 5.0,
+            "title": "Interval Minutes",
+            "type": "integer"
+          },
+          "is_enabled": {
+            "title": "Is Enabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "is_enabled",
+          "interval_minutes",
+          "expected_revision"
+        ],
+        "title": "AcTrainingScheduleIn",
+        "type": "object"
+      },
+      "AcTrainingScheduleOut": {
+        "description": "当前周期与最近一轮自动训练结论。",
+        "properties": {
+          "candidate_mae": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Candidate Mae"
+          },
+          "incumbent_mae": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Incumbent Mae"
+          },
+          "interval_minutes": {
+            "default": 1440,
+            "title": "Interval Minutes",
+            "type": "integer"
+          },
+          "is_enabled": {
+            "default": false,
+            "title": "Is Enabled",
+            "type": "boolean"
+          },
+          "last_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Reason"
+          },
+          "last_run_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Run At"
+          },
+          "last_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Status"
+          },
+          "next_run_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Run At"
+          },
+          "revision": {
+            "default": 0,
+            "title": "Revision",
+            "type": "integer"
+          },
+          "sample_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sample Count"
+          }
+        },
+        "title": "AcTrainingScheduleOut",
+        "type": "object"
+      },
       "AcUnitCreateIn": {
         "additionalProperties": false,
         "description": "建空调。房间必填——空调不允许处于没有归属的中间态。",
@@ -839,6 +980,51 @@
           }
         },
         "title": "ApiResponse[AcModelOut]",
+        "type": "object"
+      },
+      "ApiResponse_AcTrainingScheduleOut_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AcTrainingScheduleOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "details": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/FieldErrorOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Details"
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          },
+          "trace_id": {
+            "default": "",
+            "title": "Trace Id",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[AcTrainingScheduleOut]",
         "type": "object"
       },
       "ApiResponse_AcUnitOut_": {
@@ -5744,6 +5930,51 @@
           }
         },
         "title": "ApiResponse[SeriesOut]",
+        "type": "object"
+      },
+      "ApiResponse_ShutdownAnalysisOut_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ShutdownAnalysisOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "details": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/FieldErrorOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Details"
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          },
+          "trace_id": {
+            "default": "",
+            "title": "Trace Id",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[ShutdownAnalysisOut]",
         "type": "object"
       },
       "ApiResponse_SourceObjectsOut_": {
@@ -24416,6 +24647,69 @@
         "title": "SetBindingOut",
         "type": "object"
       },
+      "ShutdownAnalysisOut": {
+        "description": "按历史同口径样本给出建议或无法建议的原因。",
+        "properties": {
+          "advance_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Advance Minutes"
+          },
+          "observed_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed Minutes"
+          },
+          "recommended_shutdown_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recommended Shutdown At"
+          },
+          "sample_count": {
+            "title": "Sample Count",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "recommended",
+              "insufficient_samples",
+              "no_compliance",
+              "no_advance",
+              "incomplete_sources"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "sample_count",
+          "observed_minutes",
+          "advance_minutes",
+          "recommended_shutdown_at"
+        ],
+        "title": "ShutdownAnalysisOut",
+        "type": "object"
+      },
       "SourceCreateIn": {
         "additionalProperties": false,
         "description": "新建一个数据源。",
@@ -27447,6 +27741,177 @@
         "summary": "立刻下发一次",
         "tags": [
           "ac-publications"
+        ]
+      }
+    },
+    "/api/v1/platform/ac-models/{model_id}/shutdown-analysis": {
+      "get": {
+        "operationId": "get_shutdown_analysis_api_v1_platform_ac_models__model_id__shutdown_analysis_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "model_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Model Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "target_at",
+            "required": true,
+            "schema": {
+              "format": "date-time",
+              "title": "Target At",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "lookback_days",
+            "required": false,
+            "schema": {
+              "default": 7,
+              "maximum": 14,
+              "minimum": 1,
+              "title": "Lookback Days",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "margin_minutes",
+            "required": false,
+            "schema": {
+              "default": 10,
+              "maximum": 180,
+              "minimum": 0,
+              "title": "Margin Minutes",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ShutdownAnalysisOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "按历史全停观测分析可提前关机的时间",
+        "tags": [
+          "ac-models"
+        ]
+      }
+    },
+    "/api/v1/platform/ac-models/{model_id}/training-schedule": {
+      "get": {
+        "operationId": "get_training_schedule_api_v1_platform_ac_models__model_id__training_schedule_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "model_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Model Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_AcTrainingScheduleOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "读取空调模型自学习周期与最近结果",
+        "tags": [
+          "ac-models"
+        ]
+      },
+      "put": {
+        "operationId": "put_training_schedule_api_v1_platform_ac_models__model_id__training_schedule_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "model_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Model Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AcTrainingScheduleIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_AcTrainingScheduleOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "保存空调模型自学习周期",
+        "tags": [
+          "ac-models"
         ]
       }
     },

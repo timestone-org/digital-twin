@@ -1,4 +1,4 @@
-"""从 platform OpenAPI 生成空调季节达标契约。"""
+"""从 platform OpenAPI 生成空调达标与模型维护契约。"""
 
 import shutil
 import subprocess
@@ -16,12 +16,18 @@ NAMES = (
     "CompliancePolicyIn",
     "CompliancePolicyOut",
     "EffectiveComplianceOut",
+    "AcTrainingScheduleIn",
+    "AcTrainingScheduleOut",
+    "ShutdownAnalysisOut",
 )
 ALIASES = (
     ("AcCompliancePolicyInput", "CompliancePolicyIn"),
     ("AcCompliancePolicy", "CompliancePolicyOut"),
     ("AcEffectiveCompliance", "EffectiveComplianceOut"),
     ("AcWinterPeriod", "WinterPeriodIn"),
+    ("AcTrainingScheduleInput", "AcTrainingScheduleIn"),
+    ("AcTrainingSchedule", "AcTrainingScheduleOut"),
+    ("AcShutdownAnalysis", "ShutdownAnalysisOut"),
 )
 
 
@@ -30,7 +36,7 @@ def render() -> str:
         (ROOT / "server/services/platform-server/openapi.json").read_text()
     )
     rows = [
-        "/** @fileoverview 从 platform OpenAPI 生成的空调季节达标契约。 */",
+        "/** @fileoverview 从 platform OpenAPI 生成的空调模型契约。 */",
         "export interface HvacComplianceSchemas {",
     ]
     for name in NAMES:
@@ -47,7 +53,7 @@ def render() -> str:
     if pnpm is None:
         raise RuntimeError("生成契约需要 pnpm")
     return subprocess.run(  # noqa: S603 - 固定本地格式化命令
-        [pnpm, "exec", "prettier", "--stdin-filepath", str(OUTPUT)],
+        [pnpm, "--silent", "exec", "prettier", "--stdin-filepath", str(OUTPUT)],
         input="\n".join(rows),
         text=True,
         capture_output=True,
