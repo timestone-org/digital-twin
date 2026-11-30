@@ -126,24 +126,24 @@ export async function deleteProvider(providerId: string): Promise<void> {
 }
 
 /** 保存前拿表单里的地址与密钥探一次端点。不落任何东西。 */
-export async function probeDraft(input: {
-  kind?: string
-  base_url: string
-  api_key: string
-}): Promise<LlmProbeResult> {
+export async function probeDraft(
+  input: { kind?: string; base_url: string; api_key?: string },
+  signal?: AbortSignal,
+): Promise<LlmProbeResult> {
   return requestData<LlmProbeResult>(
     `${PROVIDERS}:probe`,
-    onPlatform({ method: 'POST', body: input }),
+    onPlatform({ method: 'POST', body: input, signal }),
   )
 }
 
 /** 拿库里那一把密钥探一次端点。密钥不出门。 */
 export async function probeProvider(
   providerId: string,
+  signal?: AbortSignal,
 ): Promise<LlmProbeResult> {
   return requestData<LlmProbeResult>(
     `${PROVIDERS}/${providerId}:probe`,
-    onPlatform({ method: 'POST' }),
+    onPlatform({ method: 'POST', signal }),
   )
 }
 

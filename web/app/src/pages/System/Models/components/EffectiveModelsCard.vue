@@ -78,6 +78,15 @@ defineProps<{
           </DtTag>
         </li>
         <li class="effective__row">
+          <span class="text-text-title">语音识别</span>
+          <DtTag
+            :intent="knowledge.isAsrEnabled ? 'success' : 'neutral'"
+            size="sm"
+          >
+            {{ knowledge.isAsrEnabled ? '已配置' : '未配置' }}
+          </DtTag>
+        </li>
+        <li class="effective__row">
           <span class="text-text-title">检索重排</span>
           <DtTag
             :intent="knowledge.rerank.isEnabled ? 'success' : 'neutral'"

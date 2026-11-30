@@ -37,6 +37,7 @@ import {
   validateForm,
   type ProviderForm,
 } from '../scripts/providerForm'
+import { useProviderProbe } from '../scripts/useProviderProbe'
 
 const props = defineProps<{
   modelValue: boolean
@@ -56,10 +57,11 @@ const EXTRA_BODY_EXAMPLE = '例如 {"enable_thinking": true}'
 
 const form = ref<ProviderForm>(emptyForm())
 const busy = ref(false)
-const probing = ref(false)
 const error = ref<string | null>(null)
-const probe = ref<{ isOk: boolean; message: string; names: string[] } | null>(
-  null,
+const { probe, probing, mustSaveBeforeProbe, onProbe } = useProviderProbe(
+  form,
+  props,
+  error,
 )
 
 const isEdit = computed(() => props.provider !== null)
@@ -105,12 +107,26 @@ const dialectHint = computed(
 /** 端点那几格只在这一形态真要它们时才摆。 */
 const hasEndpoint = computed(() => kind.value?.is_endpoint_required !== false)
 const isMineru = computed(() => form.value.kind === 'mineru')
-const mustSaveBeforeProbe = computed(
-  () =>
-    props.provider !== null &&
-    form.value.apiKey.trim() === '' &&
-    form.value.baseUrl.trim() !== (props.provider.base_url ?? '').trim(),
-)
+const isFunAsr = computed(() => form.value.kind === 'funasr')
+const usesFixedModel = computed(() => isMineru.value || isFunAsr.value)
+const endpointField = computed(() => {
+  if (isFunAsr.value) {
+    return {
+      label: 'WebSocket 地址',
+      placeholder: 'wss://asr.example.com/funasr',
+      hint: '填写支持 FunASR 2pass 的完整 WebSocket 地址',
+    }
+  }
+  return {
+    label: '端点地址',
+    placeholder: isMineru.value
+      ? 'https://host/mineru/deployments/…'
+      : 'https://host/v1',
+    hint: isMineru.value
+      ? '填写完整部署地址，保留部署 ID，结尾省略 /health 或 /tasks'
+      : 'OpenAI 兼容口径的根，通常以 /v1 结尾',
+  }
+})
 const hasPresets = computed(
   () => !isEdit.value && (kind.value?.presets.length ?? 0) > 0,
 )
@@ -121,7 +137,6 @@ const hasDialects = computed(
 
 /** 换类型清掉上一类专属的格子，名称与备注是各类共有的，留着。 */
 function pickKind(code: string): void {
-  probe.value = null
   const { name, notes } = form.value
   form.value = { ...emptyForm(code), name, notes }
 }
@@ -141,7 +156,6 @@ watch(
   (open) => {
     if (!open) return
     error.value = null
-    probe.value = null
     form.value = props.provider
       ? formOf(props.provider)
       : emptyForm(props.kinds[0]?.code ?? DEFAULT_KIND)
@@ -153,7 +167,7 @@ watch(
 /** 自报清单里还没登记的那几个，给「一键登记」用。 */
 const unregistered = computed(() => {
   const known = new Set(form.value.models.map((one) => one.name.trim()))
-  return (probe.value?.names ?? []).filter((name) => !known.has(name))
+  return (probe.value?.model_names ?? []).filter((name) => !known.has(name))
 })
 
 function addRow(): void {
@@ -174,32 +188,6 @@ function setKind(index: number, kind: string): void {
   row.kind = kind
   if (kind === 'embedding') row.hasVision = false
   else row.dimensions = ''
-}
-
-async function onProbe(): Promise<void> {
-  if (mustSaveBeforeProbe.value) return
-  probing.value = true
-  probe.value = null
-  error.value = null
-  try {
-    const result =
-      form.value.apiKey.trim() === '' && props.provider
-        ? await llm.probeProvider(props.provider.id)
-        : await llm.probeDraft({
-            ...(isMineru.value ? { kind: 'mineru' } : {}),
-            base_url: form.value.baseUrl.trim(),
-            api_key: form.value.apiKey.trim(),
-          })
-    probe.value = {
-      isOk: result.is_ok,
-      message: result.message,
-      names: result.model_names,
-    }
-  } catch (caught) {
-    error.value = describeError(caught)
-  } finally {
-    probing.value = false
-  }
 }
 
 async function onSubmit(): Promise<void> {
@@ -282,28 +270,24 @@ async function onSubmit(): Promise<void> {
       <DtInput
         v-if="hasEndpoint"
         v-model="form.baseUrl"
-        label="端点地址"
+        :label="endpointField.label"
         required
-        :placeholder="
-          isMineru ? 'https://host/mineru/deployments/…' : 'https://host/v1'
-        "
-        :hint="
-          isMineru
-            ? '填写完整部署地址，保留部署 ID，结尾省略 /health 或 /tasks'
-            : 'OpenAI 兼容口径的根，通常以 /v1 结尾'
-        "
+        :placeholder="endpointField.placeholder"
+        :hint="endpointField.hint"
       />
       <DtInput
         v-if="hasEndpoint"
         v-model="form.apiKey"
         label="API 密钥"
         type="password"
-        :required="!isEdit"
+        :required="!isEdit && !isFunAsr"
         autocomplete="off"
         :hint="
-          isEdit
-            ? `留空即沿用现在这把（${provider?.api_key_hint ?? ''}）`
-            : '只在这里填一次，之后任何地方都拿不回明文'
+          isEdit && provider?.api_key_hint
+            ? `留空即沿用已保存的密钥（${provider.api_key_hint}）`
+            : isFunAsr
+              ? '仅在端点要求 Bearer 鉴权时填写'
+              : '只在这里填一次，之后任何地方都拿不回明文'
         "
       />
       <DtSelect
@@ -351,7 +335,7 @@ async function onSubmit(): Promise<void> {
       <DtNotice v-if="hasEndpoint && mustSaveBeforeProbe" intent="info">
         端点地址已修改，请先保存后再测试连接；也可填写新密钥测试当前表单。
       </DtNotice>
-      <DtNotice v-if="probe" :intent="probe.isOk ? 'success' : 'warning'">
+      <DtNotice v-if="probe" :intent="probe.is_ok ? 'success' : 'warning'">
         {{ probe.message }}
       </DtNotice>
       <div
@@ -370,7 +354,10 @@ async function onSubmit(): Promise<void> {
         </button>
       </div>
 
-      <section v-if="!isMineru" class="dt-form-grid__wide flex flex-col gap-2">
+      <section
+        v-if="!usesFixedModel"
+        class="dt-form-grid__wide flex flex-col gap-2"
+      >
         <div class="flex items-center justify-between">
           <span class="text-sm text-text-title">登记的模型</span>
           <DtIconButton
@@ -431,7 +418,7 @@ async function onSubmit(): Promise<void> {
       </section>
 
       <DtTextarea
-        v-if="hasEndpoint && !isMineru"
+        v-if="hasEndpoint && !usesFixedModel"
         v-model="form.extraBody"
         class="dt-form-grid__wide"
         label="额外请求体（可选）"

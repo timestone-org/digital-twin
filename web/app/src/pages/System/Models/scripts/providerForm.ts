@@ -79,7 +79,13 @@ export function kindOf(
 /** 一路供应商最多登记几个模型，与后端 `MAX_MODELS_PER_PROVIDER` 同值。 */
 export const MAX_MODELS = 64
 
+const FIXED_MODEL_ROWS = new Map<string, () => ModelRow>([
+  ['mineru', () => ({ ...emptyRow('parser'), name: 'pipeline' })],
+  ['funasr', () => ({ ...emptyRow('asr'), name: '2pass' })],
+])
+
 export function emptyForm(kind: string = DEFAULT_KIND): ProviderForm {
+  const fixedModel = FIXED_MODEL_ROWS.get(kind)
   return {
     name: '',
     kind,
@@ -93,8 +99,7 @@ export function emptyForm(kind: string = DEFAULT_KIND): ProviderForm {
     formulaEnabled: true,
     tableEnabled: true,
     notes: '',
-    models:
-      kind === 'mineru' ? [{ ...emptyRow('parser'), name: 'pipeline' }] : [],
+    models: fixedModel === undefined ? [] : [fixedModel()],
   }
 }
 
@@ -227,11 +232,28 @@ function validateEndpoint(
   if (form.name.trim() === '') return '请填供应商名称'
   // ⚠ 靠登录的那些形态整格没有端点：在这里也要求填的话，那一路根本建不出来
   if (kind !== null && !kind.is_endpoint_required) return null
+  if (form.kind === 'funasr') return validateFunAsrUrl(form.baseUrl)
   if (!/^https?:\/\/[^\s/]+/.test(form.baseUrl.trim())) {
     return '端点地址要以 http:// 或 https:// 开头，且带主机名'
   }
   if (!isEdit && form.apiKey.trim() === '') return '请填 API 密钥'
   return null
+}
+
+export function validateFunAsrUrl(input: string): string | null {
+  const value = input.trim()
+  const message = '请输入完整的 ws:// 或 wss:// 地址，省略凭据、查询参数和片段'
+  if (!/^wss?:\/\/[^/\s@]+(?:\/|$)/.test(value) || /[\s\\?#]/.test(value)) {
+    return message
+  }
+  try {
+    const url = new URL(value)
+    return !url.hostname || url.username || url.password || url.port === '0'
+      ? message
+      : null
+  } catch {
+    return message
+  }
 }
 
 function validateModels(
@@ -338,7 +360,9 @@ export function toCreateInput(
   }
   if (kind !== null && !kind.is_endpoint_required) return input
   input.base_url = form.baseUrl.trim()
-  input.api_key = form.apiKey.trim()
+  if (form.kind !== 'funasr' || form.apiKey.trim() !== '') {
+    input.api_key = form.apiKey.trim()
+  }
   input.extra_body = parseExtraBody(form.extraBody)
   return input
 }
