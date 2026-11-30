@@ -4,4 +4,5 @@ export const MODEL_KIND_LABELS: Readonly<Record<string, string>> = {
   embedding: '嵌入',
   rerank: '重排',
   parser: '文档解析',
+  asr: '语音识别',
 }

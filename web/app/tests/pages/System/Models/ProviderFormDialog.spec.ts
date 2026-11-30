@@ -7,7 +7,11 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
-import type { LlmProvider, LlmProviderKind } from '@dt/contracts'
+import type {
+  LlmProbeResult,
+  LlmProvider,
+  LlmProviderKind,
+} from '@dt/contracts'
 
 import { DtSelect } from '@dt/ui'
 
@@ -67,6 +71,18 @@ const KINDS: LlmProviderKind[] = [
     is_login_required: false,
     consumers: ['knowledge'],
     model_kinds: ['parser'],
+    efforts: [],
+    rerank_dialects: [],
+    presets: [],
+  },
+  {
+    code: 'funasr',
+    label: 'FunASR 语音识别',
+    description: '',
+    is_endpoint_required: true,
+    is_login_required: false,
+    consumers: ['knowledge'],
+    model_kinds: ['asr'],
     efforts: [],
     rerank_dialects: [],
     presets: [],
@@ -191,10 +207,13 @@ describe('供应商弹窗', () => {
     await inputOf(wrapper, '端点地址').setValue('https://endpoint/v1')
     await inputOf(wrapper, 'API 密钥').setValue('sk-secret')
     await clickButton(wrapper, '测试连接')
-    expect(llm.probeDraft).toHaveBeenCalledWith({
-      base_url: 'https://endpoint/v1',
-      api_key: 'sk-secret',
-    })
+    expect(llm.probeDraft).toHaveBeenCalledWith(
+      {
+        base_url: 'https://endpoint/v1',
+        api_key: 'sk-secret',
+      },
+      expect.any(AbortSignal),
+    )
     expect(wrapper.text()).toContain('端点可用')
     await clickButton(wrapper, 'text-embedding-v3')
     // 名字带 embed 的按嵌入模型起，维数留给人填
@@ -204,7 +223,10 @@ describe('供应商弹窗', () => {
   it('编辑态没填新密钥时测试连接走库里那把，密钥不出门', async () => {
     const wrapper = render(provider())
     await clickButton(wrapper, '测试连接')
-    expect(llm.probeProvider).toHaveBeenCalledWith('p1')
+    expect(llm.probeProvider).toHaveBeenCalledWith(
+      'p1',
+      expect.any(AbortSignal),
+    )
     expect(llm.probeDraft).not.toHaveBeenCalled()
     expect(wrapper.text()).toContain('拒绝了这把密钥')
   })
@@ -227,10 +249,13 @@ describe('供应商弹窗', () => {
     await inputOf(wrapper, '端点地址').setValue('https://changed/v1')
     await inputOf(wrapper, 'API 密钥').setValue('sk-new')
     await clickButton(wrapper, '测试连接')
-    expect(llm.probeDraft).toHaveBeenCalledWith({
-      base_url: 'https://changed/v1',
-      api_key: 'sk-new',
-    })
+    expect(llm.probeDraft).toHaveBeenCalledWith(
+      {
+        base_url: 'https://changed/v1',
+        api_key: 'sk-new',
+      },
+      expect.any(AbortSignal),
+    )
     expect(llm.probeProvider).not.toHaveBeenCalled()
   })
 
@@ -239,7 +264,10 @@ describe('供应商弹窗', () => {
     await inputOf(wrapper, '端点地址').setValue('https://changed/v1')
     await inputOf(wrapper, '端点地址').setValue(' https://endpoint/v1 ')
     await clickButton(wrapper, '测试连接')
-    expect(llm.probeProvider).toHaveBeenCalledWith('p1')
+    expect(llm.probeProvider).toHaveBeenCalledWith(
+      'p1',
+      expect.any(AbortSignal),
+    )
   })
 })
 
@@ -264,11 +292,14 @@ describe('按类型摆格子', () => {
     await inputOf(wrapper, 'API 密钥').setValue('test-token')
     await inputOf(wrapper, 'OCR 语言').setValue('en')
     await clickButton(wrapper, '测试连接')
-    expect(llm.probeDraft).toHaveBeenCalledWith({
-      kind: 'mineru',
-      base_url: 'https://host/mineru/deployments/demo',
-      api_key: 'test-token',
-    })
+    expect(llm.probeDraft).toHaveBeenCalledWith(
+      {
+        kind: 'mineru',
+        base_url: 'https://host/mineru/deployments/demo',
+        api_key: 'test-token',
+      },
+      expect.any(AbortSignal),
+    )
     await clickButton(wrapper, '保存')
     expect(llm.createProvider).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -284,6 +315,64 @@ describe('按类型摆格子', () => {
         options: { lang: 'en', formula_enabled: true, table_enabled: true },
       }),
     )
+  })
+
+  it('FunASR 使用完整 WebSocket 地址、自动登记 2pass，密钥可留空', async () => {
+    const wrapper = render()
+    await pickKind(wrapper, 'funasr')
+    await inputOf(wrapper, '名称').setValue('语音服务')
+    const endpoint = inputOf(wrapper, 'WebSocket 地址')
+    await endpoint.setValue('https://speech.example/recognize/')
+    await clickButton(wrapper, '测试连接')
+    await clickButton(wrapper, '保存')
+    expect(llm.probeDraft).not.toHaveBeenCalled()
+    expect(llm.createProvider).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('ws:// 或 wss://')
+    const baseUrl = 'wss://speech.example/recognize/'
+    await endpoint.setValue(baseUrl)
+    await clickButton(wrapper, '测试连接')
+    expect(llm.probeDraft).toHaveBeenCalledWith(
+      { kind: 'funasr', base_url: baseUrl },
+      expect.any(AbortSignal),
+    )
+    expect(inputOf(wrapper, 'API 密钥').attributes('required')).toBeUndefined()
+    expect(wrapper.text()).not.toContain('额外请求体')
+    await clickButton(wrapper, '保存')
+    const body = vi.mocked(llm.createProvider).mock.calls[0]?.[0]
+    expect(body).toMatchObject({
+      kind: 'funasr',
+      base_url: baseUrl,
+      models: [{ name: '2pass', kind: 'asr' }],
+    })
+    expect(body).not.toHaveProperty('api_key')
+  })
+
+  it('FunASR 地址改动后，迟到的连接结果不覆盖当前地址的结果', async () => {
+    let settleOld: (result: LlmProbeResult) => void = () => undefined
+    vi.mocked(llm.probeDraft)
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            settleOld = resolve
+          }),
+      )
+      .mockResolvedValueOnce({
+        is_ok: true,
+        message: '当前地址握手成功',
+        model_names: [],
+      })
+    const wrapper = render()
+    await pickKind(wrapper, 'funasr')
+    const address = inputOf(wrapper, 'WebSocket 地址')
+    await address.setValue('ws://old.example/speech')
+    await clickButton(wrapper, '测试连接')
+    await address.setValue('ws://current.example/speech')
+    expect(vi.mocked(llm.probeDraft).mock.calls[0]?.[1]?.aborted).toBe(true)
+    await clickButton(wrapper, '测试连接')
+    settleOld({ is_ok: false, message: '旧地址握手失败', model_names: [] })
+    await flushPromises()
+    expect(wrapper.text()).toContain('当前地址握手成功')
+    expect(wrapper.text()).not.toContain('旧地址握手失败')
   })
 
   it('端点那一类摆地址、密钥与测试连接', () => {
