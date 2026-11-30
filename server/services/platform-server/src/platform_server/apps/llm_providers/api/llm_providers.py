@@ -162,7 +162,9 @@ async def probe_draft(
     made = await probe_endpoint(
         kind=body.kind,
         base_url=body.base_url,
-        api_key=body.api_key.get_secret_value(),
+        api_key=(
+            body.api_key.get_secret_value() if body.api_key is not None else ""
+        ),
         timeout_s=timeout_s,
     )
     return ok(LlmProbeOut(**made.__dict__))

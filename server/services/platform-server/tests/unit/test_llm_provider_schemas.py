@@ -14,6 +14,7 @@ from platform_server.apps.llm_providers.enums import (
 )
 from platform_server.apps.llm_providers.schemas import (
     LlmModelIn,
+    LlmProbeIn,
     LlmProviderIn,
     LlmProviderUpdateIn,
 )
@@ -66,8 +67,8 @@ def test_duplicate_model_names_on_one_provider_are_rejected() -> None:
 
 @pytest.mark.parametrize(
     "base_url",
-    ["ftp://x/v1", "endpoint/v1", "", "https://"],
-    ids=["ftp", "no-scheme", "empty", "scheme-only"],
+    ["ftp://x/v1", "endpoint/v1", "", "https://", "ws://host/v1"],
+    ids=["ftp", "no-scheme", "empty", "scheme-only", "websocket"],
 )
 def test_a_non_http_endpoint_is_rejected(base_url: str) -> None:
     with pytest.raises(ValidationError):
@@ -77,6 +78,52 @@ def test_a_non_http_endpoint_is_rejected(base_url: str) -> None:
 def test_an_empty_api_key_is_rejected() -> None:
     with pytest.raises(ValidationError):
         _provider(api_key=SecretStr(""))
+
+
+@pytest.mark.parametrize(
+    "url", ["ws://asr:10095/", "wss://[::1]:10095/speech/"]
+)
+def test_funasr_accepts_a_full_websocket_address_without_a_key(
+    url: str,
+) -> None:
+    provider = _provider(
+        kind="funasr",
+        base_url=url,
+        api_key=None,
+        models=[{"name": "2pass", "kind": "asr"}],
+    )
+    assert provider.base_url == url
+    assert provider.api_key is None
+    assert LlmProbeIn(kind="funasr", base_url=url).api_key is None
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://asr/",
+        "ws://user:secret@asr",
+        "ws://asr?q=x",
+        "ws://asr#frag",
+        "ws://asr:99999",
+        "ws://asr:0",
+        "ws://asr/has space",
+        "ws://[::1",
+    ],
+)
+def test_funasr_rejects_malformed_or_credential_bearing_urls(url: str) -> None:
+    with pytest.raises(ValidationError, match="FunASR 地址"):
+        LlmProbeIn(kind="funasr", base_url=url)
+
+
+def test_funasr_rejects_missing_or_wrong_models() -> None:
+    with pytest.raises(ValidationError, match="须登记一个 2pass"):
+        _provider(kind="funasr", base_url="ws://asr", models=[])
+    with pytest.raises(ValidationError, match="使用 2pass"):
+        _provider(
+            kind="funasr",
+            base_url="ws://asr",
+            models=[{"name": "other", "kind": "asr"}],
+        )
 
 
 def test_unknown_fields_are_rejected_rather_than_ignored() -> None:

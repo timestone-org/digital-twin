@@ -16,6 +16,7 @@ from pydantic import (
 )
 
 from platform_server.apps.llm_providers.enums import (
+    MODEL_KIND_ASR,
     MODEL_KIND_EMBEDDING,
     MODEL_KIND_PARSER,
     MODEL_KINDS,
@@ -23,7 +24,10 @@ from platform_server.apps.llm_providers.enums import (
     PROVIDER_KIND_OPENAI_COMPAT,
     provider_kind_of,
 )
-from platform_server.apps.llm_providers.rules import shape_mismatch
+from platform_server.apps.llm_providers.rules import (
+    endpoint_mismatch,
+    shape_mismatch,
+)
 from platform_server.apps.llm_providers.schemas.common import (
     BaseUrl,
     InputModel,
@@ -98,6 +102,10 @@ class LlmModelIn(InputModel):
             self.name != "pipeline" or self.has_vision
         ):
             raise ValueError("MinerU 文档解析使用 pipeline")
+        if self.kind == MODEL_KIND_ASR and (
+            self.name != "2pass" or self.has_vision
+        ):
+            raise ValueError("FunASR 语音识别使用 2pass")
         if self.kind == MODEL_KIND_EMBEDDING and self.dimensions is None:
             raise ValueError("嵌入模型必须填向量维数")
         if self.kind != MODEL_KIND_EMBEDDING and self.dimensions is not None:
@@ -154,7 +162,7 @@ class LlmProviderIn(InputModel):
             raise ValueError("未登记的供应商形态")
         rejected = shape_mismatch(
             spec,
-            has_base_url=self.base_url is not None,
+            base_url=self.base_url,
             has_api_key=self.api_key is not None,
             model_kinds=[one.kind for one in self.models],
             options=self.options,
@@ -227,7 +235,23 @@ class LlmProbeIn(InputModel):
     kind: ProviderKind = PROVIDER_KIND_OPENAI_COMPAT
 
     base_url: BaseUrl
-    api_key: SecretStr = Field(min_length=1, max_length=512)
+    api_key: SecretStr | None = Field(
+        default=None, min_length=1, max_length=512
+    )
+
+    @model_validator(mode="after")
+    def _endpoint_matches_kind(self) -> "LlmProbeIn":
+        """按供应商形态校验握手入参。"""
+        spec = provider_kind_of(self.kind)
+        # pragma 理由：形态码已由 ProviderKind 校验
+        if spec is None:  # pragma: no cover
+            raise ValueError("未登记的供应商形态")
+        rejected = endpoint_mismatch(
+            spec, base_url=self.base_url, has_api_key=self.api_key is not None
+        )
+        if rejected is not None:
+            raise ValueError(rejected)
+        return self
 
 
 class LlmModelOut(OutputModel):

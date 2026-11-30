@@ -4,8 +4,13 @@
 以及应答不是 OpenAI 口径时不许把它读成「通了」。
 """
 
+from http import HTTPStatus
+
 import httpx
 import pytest
+from websockets.asyncio.server import ServerConnection, serve
+from websockets.http11 import Request, Response
+from websockets.typing import Subprotocol
 
 from platform_server.apps.llm_providers.services import probe_endpoint
 
@@ -131,3 +136,51 @@ async def test_mineru_probes_deployment_health(
     )
     assert result.is_ok is is_ready
     assert result.model_names == []
+
+
+@pytest.mark.parametrize("key", ["", KEY, "rejected", "redirected"])
+async def test_funasr_probes_the_exact_path_with_optional_bearer(
+    key: str,
+) -> None:
+    seen: list[Request] = []
+
+    def authorize(
+        connection: ServerConnection, request: Request
+    ) -> Response | None:
+        seen.append(request)
+        if request.headers.get("Authorization") == "Bearer rejected":
+            return connection.respond(HTTPStatus.UNAUTHORIZED, "拒绝")
+        if request.path == "/recognize/" and key == "redirected":
+            response = connection.respond(HTTPStatus.FOUND, "跳转")
+            response.headers["Location"] = "/redirected/"
+            return response
+        return None
+
+    async def handle(connection: ServerConnection) -> None:
+        await connection.wait_closed()
+
+    async with serve(
+        handle,
+        "127.0.0.1",
+        0,
+        process_request=authorize,
+        subprotocols=[Subprotocol("binary")],
+    ) as server:
+        port = server.sockets[0].getsockname()[1]
+        url = f"ws://127.0.0.1:{port}/recognize/"
+        result = await probe_endpoint(
+            kind="funasr",
+            base_url=url,
+            api_key=key,
+            timeout_s=2,
+        )
+
+    assert result.is_ok is (key in ("", KEY))
+    assert result.model_names == []
+    assert KEY not in result.message
+    assert url not in result.message
+    [request] = seen
+    assert request.path == "/recognize/"
+    assert request.headers.get("Authorization") == (
+        f"Bearer {key}" if key else None
+    )

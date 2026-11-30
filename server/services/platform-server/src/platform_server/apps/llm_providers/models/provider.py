@@ -1,9 +1,5 @@
 """供应商表：一路模型来源的接入形态 + 它上面登记的几个模型。
 
-⚠ 端点与密钥**只有 `openai_compat` 那一形态有**，故两列可空：靠登录的那些
-形态（Codex 订阅）在这里没有密钥，令牌在消费方那一侧。可空而不是存空串，
-是因为 `base_url` 上那条 CHECK 要求它像个地址。
-
 ⚠ 密钥**只以密文入库**（`api_key_enc`），明文一个字都不落；旁边留一段尾巴
 （`api_key_hint`）给界面回答「填的是不是那一把」。
 
@@ -20,6 +16,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from lib.db import TimestampMixin, UuidPrimaryKeyMixin
 from platform_server.apps.llm_providers.enums import (
     PROVIDER_KIND_CODES,
+    PROVIDER_KIND_FUNASR,
     PROVIDER_KIND_OPENAI_COMPAT,
     sql_values,
 )
@@ -81,7 +78,11 @@ class LlmProvider(UuidPrimaryKeyMixin, TimestampMixin, Base):
         ),
         # ⚠ NULL 时这条判 NULL 而不是假，于是照常放行：没有端点的那些形态
         # 本来就该没有地址
-        CheckConstraint("base_url ~ '^https?://'", name="base_url_is_http"),
+        CheckConstraint(
+            f"(kind = '{PROVIDER_KIND_FUNASR}' AND base_url ~ '^wss?://') "
+            f"OR (kind <> '{PROVIDER_KIND_FUNASR}' AND base_url ~ '^https?://')",
+            name="base_url_matches_kind",
+        ),
         CheckConstraint(
             "jsonb_typeof(models_json) = 'array'", name="models_are_an_array"
         ),

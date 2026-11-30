@@ -11,14 +11,14 @@
 import type { KnowledgeReasoningEffort } from './knowledge'
 
 /**
- * 一路供应商上登记的模型种类。三种互不通用：拿对话模型名去打 embeddings
- * 端点、或拿嵌入模型去做重排，都是必然失败的调用。
+ * 一路供应商上登记的模型种类，用途只接受对应种类的模型。
  */
 export const LLM_MODEL_KINDS = [
   'chat',
   'embedding',
   'rerank',
   'parser',
+  'asr',
 ] as const
 export type LlmModelKind = (typeof LLM_MODEL_KINDS)[number]
 
@@ -39,6 +39,7 @@ export const LLM_PROVIDER_KINDS = [
   'openai_compat',
   'codex_oauth',
   'mineru',
+  'funasr',
 ] as const
 export type LlmProviderKindCode = (typeof LLM_PROVIDER_KINDS)[number]
 
@@ -60,6 +61,7 @@ export const LLM_PURPOSES = [
   'knowledge.embedding',
   'knowledge.rerank',
   'knowledge.parse',
+  'knowledge.asr',
 ] as const
 
 /** 一套重排线形：打端点根下的哪个路径、请求体长什么样。 */
@@ -85,7 +87,7 @@ export interface LlmProviderKind {
   code: string
   label: string
   description: string
-  /** 要不要填端点与密钥。为假的那些形态靠登录拿令牌。 */
+  /** 是否需要端点地址。 */
   is_endpoint_required: boolean
   /** 要不要先走一次登录（设备码）。 */
   is_login_required: boolean
