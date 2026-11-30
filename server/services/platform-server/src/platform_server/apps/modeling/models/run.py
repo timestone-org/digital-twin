@@ -98,6 +98,12 @@ class ModelingRun(UuidPrimaryKeyMixin, CreatedAtMixin, Base):
         default=False,
         server_default=text("false"),
     )
+    source_latest_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True)
+    )
+    promotion_validation: Mapped[dict[str, object] | None] = mapped_column(
+        JSONB
+    )
     error_text: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_by: Mapped[str | None] = mapped_column(Text, nullable=True)
     # ⚠ 冗余存一份用户名是刻意的：账号可能被删，而这一行要一直答得出「谁跑的」

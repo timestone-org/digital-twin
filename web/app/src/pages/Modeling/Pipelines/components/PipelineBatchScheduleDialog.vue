@@ -81,7 +81,7 @@ function submit(): void {
       />
       <DtCheckbox
         v-model="autoPublish"
-        label="训练成功后自动发布最新模型"
+        label="通过共同验证后自动更新现用模型"
         :disabled="isBusy || !canPublish"
       />
       <DtNotice intent="info">

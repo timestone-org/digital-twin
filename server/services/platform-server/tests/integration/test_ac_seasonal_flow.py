@@ -3,7 +3,6 @@
 import asyncio
 import threading
 import uuid
-from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from typing import cast
@@ -26,10 +25,7 @@ from integration.test_ac_model_training_flow import OneSessionDatabase
 from integration.test_ac_startup_batches_api import PREFIX, bound_room
 from integration.test_ac_startup_daily import StubReader
 from lib.db import Database
-from platform_server.apps.hvac.modeling.features import EpisodeSample
-from platform_server.apps.hvac.modeling.training import TrainedModel
 from platform_server.apps.hvac.models import AcModelArtifact, AcUnit
-from platform_server.apps.hvac.rooms import RoomUnit
 from platform_server.apps.hvac.schemas import TimeWindow
 from platform_server.apps.hvac.services import (
     ac_live_readings,
@@ -227,48 +223,32 @@ async def test_changed_policy_blocks_batch_promotion(
     assert finished.is_current is False
 
 
-def _pause_training(
-    monkeypatch: pytest.MonkeyPatch,
-) -> tuple[asyncio.Event, threading.Event]:
-    ready, release = asyncio.Event(), threading.Event()
-    loop = asyncio.get_running_loop()
-    original = ac_model_trainer.train
-
-    def fit(
-        samples: Sequence[EpisodeSample],
-        *,
-        units: Sequence[RoomUnit],
-        timezone: str,
-        half_life_days: float,
-        serving_sets: Sequence[Sequence[str]] = (),
-    ) -> TrainedModel:
-        loop.call_soon_threadsafe(ready.set)
-        if not release.wait(timeout=30):
-            raise RuntimeError("测试未释放训练")
-        return original(
-            samples,
-            units=units,
-            timezone=timezone,
-            half_life_days=half_life_days,
-            serving_sets=serving_sets,
-        )
-
-    monkeypatch.setattr(ac_model_trainer, "train", fit)
-    return ready, release
+def _wait_for_policy_update(
+    loop: asyncio.AbstractEventLoop,
+    ready: asyncio.Event,
+    release: threading.Event,
+) -> None:
+    """等训练输入已提交给执行器，再让策略修改与真实拟合交错。"""
+    loop.call_soon_threadsafe(ready.set)
+    if not release.wait(timeout=30):
+        raise RuntimeError("测试未释放训练")
 
 
 async def test_training_preserves_previous_artifact_when_policy_changes(
     app_client: httpx.AsyncClient,
     db_session: AsyncSession,
     seasonal_model: SeasonalModel,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     model = seasonal_model
     artifact = await db_session.get(AcModelArtifact, model.model_id)
     assert artifact is not None
     digest = artifact.digest
-    ready, release = _pause_training(monkeypatch)
-    with ThreadPoolExecutor(max_workers=1) as executor:
+    ready, release = asyncio.Event(), threading.Event()
+    with ThreadPoolExecutor(
+        max_workers=1,
+        initializer=_wait_for_policy_update,
+        initargs=(asyncio.get_running_loop(), ready, release),
+    ) as executor:
         task = asyncio.create_task(
             ac_model_trainer.run_training(
                 cast(Database, OneSessionDatabase(db_session)),

@@ -23,6 +23,7 @@ from platform_server.apps.modeling.services import (
     frame_export,
     frame_source,
     presenters,
+    promotion_validation,
 )
 from platform_server.apps.modeling.services.bdm_client import BdmConnection
 from platform_server.apps.modeling.services.run_executor import (
@@ -393,7 +394,22 @@ async def _finish(
             else outcome
         )
         _apply_terminal(run, landed)
+        if landed.status == "succeeded":
+            _capture_validation(run, landed)
         return landed.status
+
+
+def _capture_validation(run: ModelingRun, outcome: RunOutcome) -> None:
+    raw = promotion_validation.source_frame(outcome)
+    if raw is None:
+        return
+    run.source_latest_at = promotion_validation.source_latest_at(raw)
+    if run.trigger == "schedule" and run.auto_publish:
+        holdout = promotion_validation.make_holdout(
+            presenters.graph_of(run.graph_snapshot), outcome, raw
+        )
+        if holdout is not None:
+            run.promotion_validation = holdout.model_dump(mode="json")
 
 
 def _apply_terminal(run: ModelingRun, outcome: RunOutcome) -> None:

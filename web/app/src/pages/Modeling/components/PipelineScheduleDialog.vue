@@ -158,13 +158,13 @@ onBeforeUnmount(() => {
         />
         <DtCheckbox
           v-model="autoPublish"
-          label="训练成功后自动发布最新模型"
+          label="通过共同验证后自动更新现用模型"
           :disabled="busy || !canPublish"
         />
         <DtNotice intent="info">
           {{
             autoPublish
-              ? '训练成功并通过发布校验后更新当前模型；发布失败时保留现有模型。'
+              ? '首次可直接发布。后续回归和分类模型须在共同验证集上降低误差才换版。'
               : '训练成功后保留模型，由你选择何时发布。'
           }}
           有训练正在执行时跳过该次调度，避免同一工作流重复训练。

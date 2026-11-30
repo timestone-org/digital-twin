@@ -124,8 +124,9 @@ async def test_a_message_is_processed_then_acked(
     completed: list[uuid.UUID] = []
 
     async def finish(
-        _sessions: object, identity: uuid.UUID, _store: object
+        _sessions: object, identity: uuid.UUID, _store: object, *, pool: object
     ) -> None:
+        assert pool is not None
         completed.append(identity)
 
     monkeypatch.setattr(
@@ -220,8 +221,9 @@ async def test_publication_failure_keeps_message_pending_and_loop_alive(
     completed: list[uuid.UUID] = []
 
     async def finish(
-        _sessions: object, identity: uuid.UUID, _store: object
+        _sessions: object, identity: uuid.UUID, _store: object, *, pool: object
     ) -> None:
+        assert pool is not None
         if identity == identities[0]:
             raise RuntimeError("数据库暂不可用")
         completed.append(identity)
