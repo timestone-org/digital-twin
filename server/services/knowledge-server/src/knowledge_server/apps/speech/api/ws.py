@@ -55,11 +55,13 @@ async def speech(
     if caller is None:
         await websocket.close(code=CLOSE_UNAUTHENTICATED)
         return
-    if not settings.asr_enabled:
+    await container.catalog.refresh()
+    config = container.asr_config()
+    if config is None:
         await websocket.close(code=CLOSE_ASR_UNAVAILABLE)
         return
     await websocket.accept(subprotocol=AUTH_SUBPROTOCOL)
-    await _serve(websocket, settings, caller)
+    await _serve(websocket, caller, config, _limits(settings))
 
 
 def _authenticate(
@@ -106,27 +108,22 @@ def _offers_marker(websocket: WebSocket) -> bool:
 
 
 async def _serve(
-    websocket: WebSocket, settings: Settings, caller: CallerContext
+    websocket: WebSocket,
+    caller: CallerContext,
+    config: FunAsrConfig,
+    limits: RelayLimits,
 ) -> None:
     user_id = str(caller.user_id)
     _logger.info("speech_session_opened", user_id=user_id)
-    await relay(
-        StarletteSocket(websocket), _leg_opener(settings), _limits(settings)
-    )
+    await relay(StarletteSocket(websocket), _leg_opener(config), limits)
     _logger.info("speech_session_closed", user_id=user_id)
 
 
-def _leg_opener(settings: Settings) -> OpenLeg:
+def _leg_opener(config: FunAsrConfig) -> OpenLeg:
     """按配置造出「连一次 FunASR」的动作；wav_name 一条连接一个。
 
-    Args: settings。
+    Args: config。
     """
-    config = FunAsrConfig(
-        url=settings.asr_url,
-        hotwords=settings.asr_hotwords,
-        connect_timeout_s=settings.asr_connect_timeout_s,
-        tail_silence_s=settings.asr_tail_silence_s,
-    )
     wav_name = f"dt-{uuid.uuid4().hex[:8]}"
 
     async def opener() -> AsrLeg:

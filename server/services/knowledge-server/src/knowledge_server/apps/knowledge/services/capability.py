@@ -143,6 +143,7 @@ class ModelLanes:
     # 接着却排不成（断路器不是关着的）。⚠ 与「没接」分开：那是常态，这是毛病
     is_rerank_failing: bool = False
     rerank_model: str = ""
+    is_asr_enabled: bool = False
 
 
 def rerank_capability_of(lanes: ModelLanes) -> RerankCapabilityOut:
@@ -197,11 +198,12 @@ def capability_of(
         lanes = ModelLanes(
             is_embedding_enabled=settings.embedding_enabled,
             is_model_enabled=settings.model_enabled,
+            is_asr_enabled=settings.asr_enabled,
         )
     return CapabilityOut(
         is_embedding_enabled=lanes.is_embedding_enabled,
         is_model_enabled=lanes.is_model_enabled,
-        is_asr_enabled=settings.asr_enabled,
+        is_asr_enabled=lanes.is_asr_enabled,
         strategies=list(STRATEGIES),
         ready_strategies=ready_strategies(
             installed.strategies, is_model_enabled=lanes.is_model_enabled

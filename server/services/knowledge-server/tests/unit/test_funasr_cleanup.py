@@ -61,7 +61,9 @@ async def test_init_failure_closes_the_connection_and_preserves_the_exception(
         else AsrUnavailable("初始化失败")
     )
     connection.send.side_effect = failure
-    monkeypatch.setattr(funasr, "connect", AsyncMock(return_value=connection))
+    monkeypatch.setattr(
+        funasr, "funasr_connection", AsyncMock(return_value=connection)
+    )
 
     with pytest.raises(type(failure)) as caught:
         await funasr.open_leg(
@@ -98,7 +100,9 @@ async def test_failed_cleanup_keeps_the_initialization_exception(
         if is_cleanup_cancelled
         else OSError("关闭失败")
     )
-    monkeypatch.setattr(funasr, "connect", AsyncMock(return_value=connection))
+    monkeypatch.setattr(
+        funasr, "funasr_connection", AsyncMock(return_value=connection)
+    )
 
     with pytest.raises(type(failure)) as caught:
         await funasr.open_leg(

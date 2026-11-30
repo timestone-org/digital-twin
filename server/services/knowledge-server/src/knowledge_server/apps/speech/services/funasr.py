@@ -10,9 +10,9 @@ import json
 from dataclasses import dataclass, field
 from typing import cast
 
-from websockets.asyncio.client import ClientConnection, connect
+from pydantic import SecretStr
+from websockets.asyncio.client import ClientConnection
 from websockets.exceptions import WebSocketException
-from websockets.typing import Subprotocol
 
 from knowledge_server.apps.speech.errors import AsrUnavailable
 from knowledge_server.apps.speech.services.protocol import (
@@ -21,11 +21,10 @@ from knowledge_server.apps.speech.services.protocol import (
     Transcript,
 )
 from lib.logging import get_logger
+from llmcore.funasr import funasr_connection
 
 _logger = get_logger("knowledge.speech.funasr")
 
-# 握手必须报的子协议。⚠ 不报它服务端直接 400「missing subprotocol」
-FUNASR_SUBPROTOCOL = Subprotocol("binary")
 # 识别模式：在线增量 + 离线整句修正
 MODE_2PASS = "2pass"
 # 音频形状：16 kHz 单声道 int16 小端
@@ -53,6 +52,7 @@ class FunAsrConfig:
     hotwords: str = ""
     connect_timeout_s: float = 5.0
     tail_silence_s: float = TAIL_SILENCE_S
+    api_key: SecretStr | None = None
 
 
 @dataclass(frozen=True)
@@ -153,16 +153,18 @@ async def open_leg(config: FunAsrConfig, *, wav_name: str) -> "FunAsrLeg":
     Args: config, wav_name。
     """
     try:
-        connection = await connect(
+        connection = await funasr_connection(
             config.url,
-            subprotocols=[FUNASR_SUBPROTOCOL],
-            open_timeout=config.connect_timeout_s,
+            config.api_key,
+            timeout_s=config.connect_timeout_s,
         )
-    except (OSError, TimeoutError, WebSocketException) as error:
+    except (OSError, WebSocketException) as error:
         _logger.warning(
-            "speech_asr_connect_failed", "连不上语音识别服务", error=error
+            "speech_asr_connect_failed",
+            "连不上语音识别服务",
+            error_type=type(error).__name__,
         )
-        raise AsrUnavailable(ASR_UNREACHABLE) from error
+        raise AsrUnavailable(ASR_UNREACHABLE) from None
     leg = FunAsrLeg(connection, tail_silence_s=config.tail_silence_s)
     try:
         await leg.send_text(json.dumps(init_message(config, wav_name)))

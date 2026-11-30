@@ -13,3 +13,4 @@ PURPOSE_EMBEDDING = "knowledge.embedding"
 # 不作废任何存量向量，也不用重建索引
 PURPOSE_PARSE = "knowledge.parse"
 PURPOSE_RERANK = "knowledge.rerank"
+PURPOSE_ASR = "knowledge.asr"

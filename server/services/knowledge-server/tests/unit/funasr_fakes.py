@@ -52,6 +52,8 @@ class FakeFunAsr:
     script: Script = field(default_factory=Script)
     messages: list[bytes | str] = field(default_factory=list)
     subprotocol: str | None = None
+    authorization: str | None = None
+    path: str | None = None
 
     def init(self) -> dict[str, object]:
         first = next(one for one in self.messages if isinstance(one, str))
@@ -66,6 +68,9 @@ class FakeFunAsr:
         Args: connection。
         """
         self.subprotocol = connection.subprotocol
+        if connection.request is not None:
+            self.authorization = connection.request.headers.get("Authorization")
+            self.path = connection.request.path
         count = 0
         try:
             async for message in connection:
