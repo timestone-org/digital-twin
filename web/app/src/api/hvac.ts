@@ -13,6 +13,9 @@ import type {
   AcModel,
   AcModelPublication,
   AcModelPublicationInput,
+  AcShutdownAnalysis,
+  AcTrainingSchedule,
+  AcTrainingScheduleInput,
   ModelPublishResult,
   ModelPrediction,
   ModelRecommendInput,
@@ -428,6 +431,37 @@ export async function createAcModel(
 
 export async function getAcModel(modelId: string): Promise<AcModel> {
   return await requestData<AcModel>(`/ac-models/${modelId}`, onPlatform())
+}
+
+export function getAcTrainingSchedule(
+  modelId: string,
+  signal?: AbortSignal,
+): Promise<AcTrainingSchedule> {
+  return requestData<AcTrainingSchedule>(
+    `/ac-models/${modelId}/training-schedule`,
+    onPlatform(signal ? { signal } : {}),
+  )
+}
+
+export function saveAcTrainingSchedule(
+  modelId: string,
+  body: AcTrainingScheduleInput,
+): Promise<AcTrainingSchedule> {
+  return requestData<AcTrainingSchedule>(
+    `/ac-models/${modelId}/training-schedule`,
+    onPlatform({ method: 'PUT', body }),
+  )
+}
+
+export function getAcShutdownAnalysis(
+  modelId: string,
+  query: { target_at: string; lookback_days: number; margin_minutes: number },
+  signal: AbortSignal,
+): Promise<AcShutdownAnalysis> {
+  return requestData<AcShutdownAnalysis>(
+    `/ac-models/${modelId}/shutdown-analysis`,
+    onPlatform({ query, signal }),
+  )
 }
 
 export async function deleteAcModel(modelId: string): Promise<void> {
