@@ -19,6 +19,7 @@ dependencies = [
     # 方言。⚠ 必须自己声明：openai 顺手把它装进了共享 venv，只有按声明的依赖
     # 装的镜像会在第一次拉目录时 ModuleNotFoundError
     "httpx>=0.28",
+    "websockets>=15",
     # 端点密钥用 SecretStr 装着——从形状上就不许它被 print 出去
     "pydantic>=2.10",
     "pyyaml>=6.0",
