@@ -20,6 +20,8 @@ import { useRacedFetch } from '@/composables/useRacedFetch'
 import DetailActions from './components/DetailActions.vue'
 import MetricsPanel from './components/MetricsPanel.vue'
 import PublicationPanel from './components/PublicationPanel.vue'
+import ShutdownAnalysisPanel from './components/ShutdownAnalysisPanel.vue'
+import TrainingSchedulePanel from './components/TrainingSchedulePanel.vue'
 import LiveTestDialog from './components/LiveTestDialog.vue'
 import { useOutOfFold } from './scripts/useOutOfFold'
 import { usePublication } from './scripts/usePublication'
@@ -29,12 +31,16 @@ import { MODEL_STATUS_VIEW, isModelBusy } from '@/features/hvac/modelView'
 const POLL_INTERVAL_MS = 5000
 const PREDICTION_PAGE_SIZE = 20
 
-/** 两个页签。⚠ 与下面 `v-if` 的取值逐字一致，写错就是一块空白页。 */
+/** 模型详情页签。 */
 const TAB_METRICS = 'metrics'
 const TAB_PUBLICATION = 'publication'
+const TAB_SHUTDOWN = 'shutdown'
+const TAB_SCHEDULE = 'schedule'
 const TABS = [
   { value: TAB_METRICS, label: '评估' },
   { value: TAB_PUBLICATION, label: '点位绑定' },
+  { value: TAB_SHUTDOWN, label: '提前关机' },
+  { value: TAB_SCHEDULE, label: '自动重训' },
 ] as const
 
 const route = useRoute()
@@ -226,6 +232,17 @@ async function remove(): Promise<void> {
             @published="toast.success('已下发一次')"
           />
         </template>
+
+        <ShutdownAnalysisPanel
+          v-else-if="tab === TAB_SHUTDOWN"
+          :key="modelId"
+          :model-id="modelId"
+        />
+        <TrainingSchedulePanel
+          v-else-if="tab === TAB_SCHEDULE"
+          :key="modelId"
+          :model-id="modelId"
+        />
 
         <MetricsPanel
           v-else

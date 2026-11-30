@@ -98,6 +98,80 @@ async function open() {
   return wrapper
 }
 
+describe('模型维护', () => {
+  it('输入目标时间后显示建议关机时刻与提前量', async () => {
+    const analyze = vi.spyOn(hvac, 'getAcShutdownAnalysis').mockResolvedValue({
+      status: 'recommended',
+      sample_count: 12,
+      observed_minutes: 18,
+      advance_minutes: 8,
+      recommended_shutdown_at: STAMP,
+    })
+    const wrapper = await open()
+    const clickButton = async (text: string) => {
+      const button = wrapper
+        .findAll('button')
+        .find((item) => item.text() === text)
+      expect(button).toBeDefined()
+      await button?.trigger('click')
+      await flushPromises()
+    }
+    await clickButton('提前关机')
+    await wrapper
+      .get('input[type="datetime-local"]')
+      .setValue('2026-12-03T09:00')
+    await clickButton('分析提前关机')
+
+    expect(analyze).toHaveBeenCalledWith(
+      'm1',
+      { target_at: expect.any(String), lookback_days: 7, margin_minutes: 10 },
+      expect.any(AbortSignal),
+    )
+    expect(wrapper.text()).toContain('可提前 8 分钟')
+    expect(wrapper.text()).toContain('有效历史停机样本 12 条')
+  })
+
+  it('读取并保存默认周期，展示共同验证误差', async () => {
+    vi.spyOn(hvac, 'getAcTrainingSchedule').mockResolvedValue({
+      is_enabled: false,
+      interval_minutes: 1440,
+      revision: 0,
+    })
+    const save = vi.spyOn(hvac, 'saveAcTrainingSchedule').mockResolvedValue({
+      is_enabled: true,
+      interval_minutes: 1440,
+      revision: 1,
+      next_run_at: STAMP,
+      last_run_at: STAMP,
+      last_status: 'promoted',
+      sample_count: 12,
+      incumbent_mae: 8,
+      candidate_mae: 5,
+    })
+    const wrapper = await open()
+    await wrapper
+      .findAll('button')
+      .find((button) => button.text() === '自动重训')
+      ?.trigger('click')
+    await flushPromises()
+    await wrapper.get('input[type="checkbox"]').setValue(true)
+    await wrapper
+      .findAll('button')
+      .find((button) => button.text() === '保存周期')
+      ?.trigger('click')
+    await flushPromises()
+
+    expect(save).toHaveBeenCalledWith('m1', {
+      is_enabled: true,
+      interval_minutes: 1440,
+      first_run_at: null,
+      expected_revision: 0,
+    })
+    expect(wrapper.text()).toContain('自动重训计划已保存')
+    expect(wrapper.text()).toContain('候选 MAE 5.00 分钟')
+  })
+})
+
 /** 确认框 Teleport 到 body：在弹层范围内点确认钮，避开行里的同名按钮。 */
 async function clickConfirm(): Promise<void> {
   const dialog = document.querySelector('[role="dialog"]') ?? document.body
@@ -550,7 +624,9 @@ describe('操作', () => {
     setActivePinia(createPinia())
     signIn(['ac:view'])
     const wrapper = await open()
-    expect(wrapper.text()).not.toContain('重训')
+    expect(
+      wrapper.findAll('button').some((button) => button.text() === '重训'),
+    ).toBe(false)
     expect(wrapper.text()).not.toContain('删除')
     expect(wrapper.text()).toContain('实时测试')
   })
