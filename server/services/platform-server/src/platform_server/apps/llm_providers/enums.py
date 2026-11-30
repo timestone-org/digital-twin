@@ -18,11 +18,13 @@ MODEL_KIND_CHAT = "chat"
 MODEL_KIND_EMBEDDING = "embedding"
 MODEL_KIND_RERANK = "rerank"
 MODEL_KIND_PARSER = "parser"
+MODEL_KIND_ASR = "asr"
 MODEL_KINDS = (
     MODEL_KIND_CHAT,
     MODEL_KIND_EMBEDDING,
     MODEL_KIND_RERANK,
     MODEL_KIND_PARSER,
+    MODEL_KIND_ASR,
 )
 
 # 登录那一路的认证方式。⚠ 闭合集合；API Key 那一路不落库，它在供应商行上
@@ -39,6 +41,7 @@ CONSUMERS = (CONSUMER_ASSISTANT, CONSUMER_KNOWLEDGE)
 # 消费方真接得了它，光在这里加一档只会让界面配得出、那一侧一句话都说不出来
 PROVIDER_KIND_OPENAI_COMPAT = "openai_compat"
 PROVIDER_KIND_MINERU = "mineru"
+PROVIDER_KIND_FUNASR = "funasr"
 PROVIDER_KIND_CODEX_OAUTH = "codex_oauth"
 
 
@@ -101,8 +104,7 @@ class ProviderKindSpec:
     code: str
     label: str
     description: str
-    # 要不要填端点与密钥。⚠ 为假的那些形态靠登录拿令牌，密钥格在界面上整个
-    # 不出现——摆一个填了也没人读的框，比不摆更难解释
+    # 是否需要端点地址
     is_endpoint_required: bool
     # 要不要先走一次登录。⚠ 登录态在**消费方**那一侧（令牌要在每次调用前
     # 可续期），目录里只记「这一路是要登录的」
@@ -158,6 +160,15 @@ PROVIDER_KINDS: tuple[ProviderKindSpec, ...] = (
         is_endpoint_required=True,
         is_login_required=False,
         model_kinds=(MODEL_KIND_PARSER,),
+        consumers=(CONSUMER_KNOWLEDGE,),
+    ),
+    ProviderKindSpec(
+        code=PROVIDER_KIND_FUNASR,
+        label="FunASR 语音识别",
+        description="使用 FunASR WebSocket 端点为知识库对话提供语音转写。",
+        is_endpoint_required=True,
+        is_login_required=False,
+        model_kinds=(MODEL_KIND_ASR,),
         consumers=(CONSUMER_KNOWLEDGE,),
     ),
     ProviderKindSpec(
@@ -256,6 +267,13 @@ PURPOSES: tuple[PurposeSpec, ...] = (
         label="知识库文档解析",
         description="使用 MinerU 解析 PDF 和扫描件，保留页码、表格和插图。",
         kind=MODEL_KIND_PARSER,
+        consumer=CONSUMER_KNOWLEDGE,
+    ),
+    PurposeSpec(
+        code="knowledge.asr",
+        label="知识库语音识别",
+        description="识别知识库对话中麦克风采集的语音。",
+        kind=MODEL_KIND_ASR,
         consumer=CONSUMER_KNOWLEDGE,
     ),
     PurposeSpec(

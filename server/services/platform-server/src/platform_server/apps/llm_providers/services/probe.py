@@ -1,17 +1,17 @@
-"""探一次端点通不通：拿密钥打 `GET {base_url}/models`，把它自报的模型名带回来。
+"""按供应商形态探测 HTTP 或 WebSocket 端点。"""
 
-⚠ 只做 GET：探测不该在供应商那边留下任何一次计费调用。
-⚠ 失败**不抛**，收成一句给人看的话：探测的结果本身就是要交给界面的东西，
-而原因里不许带端点地址、密钥与上游返回的原文（api-contract §4.2）。
-"""
-
+import asyncio
 from dataclasses import dataclass, field
 from typing import Any, cast
 
 import httpx
+from pydantic import SecretStr
+from websockets.exceptions import WebSocketException
 
 from lib.logging import get_logger
+from llmcore.funasr import funasr_connection
 from platform_server.apps.llm_providers.enums import (
+    PROVIDER_KIND_FUNASR,
     PROVIDER_KIND_MINERU,
     PROVIDER_KIND_OPENAI_COMPAT,
 )
@@ -44,10 +44,12 @@ async def probe_endpoint(
     kind: str = PROVIDER_KIND_OPENAI_COMPAT,
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> ProbeResult:
-    """打一次 `/models`。
+    """检查端点连接。
 
     Args: base_url, api_key, timeout_s, transport（只给用例换传输层用）。
     """
+    if kind == PROVIDER_KIND_FUNASR:
+        return await _probe_funasr(base_url, api_key, timeout_s=timeout_s)
     path = "/health" if kind == PROVIDER_KIND_MINERU else MODELS_PATH
     try:
         async with httpx.AsyncClient(
@@ -67,6 +69,24 @@ async def probe_endpoint(
         )
         return ProbeResult(is_ok=False, message="端点连不上，检查地址与网络")
     return _read(response, path)
+
+
+async def _probe_funasr(
+    url: str, api_key: str, *, timeout_s: float
+) -> ProbeResult:
+    """执行一次 WebSocket 握手。Args: url, api_key, timeout_s。"""
+    try:
+        async with (
+            asyncio.timeout(timeout_s),
+            funasr_connection(url, SecretStr(api_key), timeout_s=timeout_s),
+        ):
+            return ProbeResult(is_ok=True, message="FunASR WebSocket 握手成功")
+    except TimeoutError:
+        return ProbeResult(is_ok=False, message="FunASR WebSocket 连接超时")
+    except (OSError, WebSocketException):
+        return ProbeResult(
+            is_ok=False, message="FunASR 握手失败，请检查地址、网络和密钥"
+        )
 
 
 def _read(response: httpx.Response, path: str) -> ProbeResult:

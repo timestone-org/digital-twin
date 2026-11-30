@@ -29,15 +29,14 @@ Utc = Annotated[
 ProviderName = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)
 ]
-# OpenAI 兼容端点的根，形如 `https://host/compatible-mode/v1`
+# 完整端点地址，协议按接入形态校验
 BaseUrl = Annotated[
     str,
     StringConstraints(
         strip_whitespace=True,
-        min_length=8,
+        min_length=6,
         max_length=512,
-        # 要有主机段：光一个 `https://` 也满足前缀，而客户端拼出来的地址打不出去
-        pattern=r"^https?://[^\s/]+",
+        pattern=r"^(https?|wss?)://[^\s/]+",
     ),
 ]
 # 模型代号：供应商发版时会变，只限长度

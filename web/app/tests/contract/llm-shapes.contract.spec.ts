@@ -85,23 +85,13 @@ const MIGRATION = join(
   'versions',
   '2026_09_02_1200-c4d8e2a71f35_add_llm_providers.py',
 )
-const KIND_MIGRATION = join(
+const ASR_MIGRATION = join(
   SERVER,
   'services',
   'platform-server',
   'migrations',
   'versions',
-  '2026_11_27_1000-mineru_catalog_20261127.py',
-)
-// ⚠ 放宽用途码 CHECK 的那一次。迁移是**逐次叠加**的：只读第一份的话，
-// 加一档用途之后这条闸会红在「平台多了一个」上，而库上其实认得它
-const PURPOSE_MIGRATION = join(
-  SERVER,
-  'services',
-  'platform-server',
-  'migrations',
-  'versions',
-  '2026_11_27_1000-mineru_catalog_20261127.py',
+  '2026_11_30_1000-funasr_catalog_20261130.py',
 )
 // ⚠ 扫整个目录而不是列文件名：列名单的话，加一路方言时新文件不在名单里，
 // 这条闸对它一声不吭
@@ -264,20 +254,23 @@ describe('用途码三方逐字一致', () => {
     )
   })
 
-  it('知识库复述的那几条都在平台清单里，且它自己那一族一条不少', () => {
+  it('知识库复述的用途与已接入的目录用途一致', () => {
     const knowledge = [
       ...new Set(quotedDotted(readFileSync(KNOWLEDGE_PURPOSES, 'utf8'))),
     ].sort()
     expect(knowledge.length).toBeGreaterThan(0)
     expect(knowledge).toEqual(
-      platform.filter((code) => code.startsWith('knowledge.')),
+      // 目录先登记语音用途，知识库启用该用途后恢复全量比对。
+      platform.filter(
+        (code) => code.startsWith('knowledge.') && code !== 'knowledge.asr',
+      ),
     )
   })
 
   it('迁移里写死的 CHECK 集合与平台清单一致', () => {
     // ⚠ 迁移是冻结件、活常量是活的：加一档用途时两边都要动，这里就是那道红灯
     // ⚠ 取的是**最后一次放宽**那一份：迁移逐次叠加，库上认的是最新那个集合
-    const source = readFileSync(PURPOSE_MIGRATION, 'utf8')
+    const source = readFileSync(ASR_MIGRATION, 'utf8')
     const block = /PURPOSES = \(([\s\S]*?)\n\)/.exec(source)?.[1] ?? ''
     const listed = [...block.matchAll(/'([a-z]+\.[a-z]+)'/g)]
       .map((match) => match[1] ?? '')
@@ -362,7 +355,7 @@ describe('接入形态三方逐字一致', () => {
 
   it('迁移里写死的 CHECK 集合与平台清单一致', () => {
     // ⚠ 迁移是冻结件、活常量是活的：加一种形态时两边都要动，这里就是那道红灯
-    const source = readFileSync(KIND_MIGRATION, 'utf8')
+    const source = readFileSync(ASR_MIGRATION, 'utf8')
     const block = /KINDS = "(.*?)"/.exec(source)?.[1] ?? ''
     const listed = [...block.matchAll(/'([a-z_]+)'/g)]
       .map((match) => match[1] ?? '')

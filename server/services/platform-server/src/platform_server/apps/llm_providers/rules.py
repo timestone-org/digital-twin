@@ -10,8 +10,10 @@
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from llmcore.funasr import is_funasr_url
 from platform_server.apps.llm_providers.enums import (
     DEFAULT_RERANK_DIALECT,
+    PROVIDER_KIND_FUNASR,
     PROVIDER_KIND_MINERU,
     ProviderKindSpec,
     PurposeSpec,
@@ -34,21 +36,29 @@ _OPTION_LABELS = {
 
 
 def endpoint_mismatch(
-    spec: ProviderKindSpec, *, has_base_url: bool, has_api_key: bool
+    spec: ProviderKindSpec, *, base_url: str | None, has_api_key: bool
 ) -> str | None:
     """端点与密钥这两格配得对不对。
 
-    Args: spec, has_base_url, has_api_key。
+    Args: spec, base_url, has_api_key。
     """
-    if spec.is_endpoint_required:
-        if not has_base_url:
-            return f"「{spec.label}」要填端点地址"
-        if not has_api_key:
-            return f"「{spec.label}」要填 API 密钥"
-        return None
-    if has_base_url or has_api_key:
-        return f"「{spec.label}」不填端点与密钥，它靠登录拿令牌"
-    return None
+    if not spec.is_endpoint_required:
+        return (
+            f"「{spec.label}」不填端点与密钥，它靠登录拿令牌"
+            if base_url is not None or has_api_key
+            else None
+        )
+    if not base_url:
+        return f"「{spec.label}」要填端点地址"
+    if spec.code == PROVIDER_KIND_FUNASR:
+        return (
+            None
+            if is_funasr_url(base_url)
+            else "FunASR 地址须使用 ws:// 或 wss://，并省略凭据、查询参数和片段"
+        )
+    if not base_url.startswith(("http://", "https://")):
+        return f"「{spec.label}」的端点地址须使用 http:// 或 https://"
+    return None if has_api_key else f"「{spec.label}」要填 API 密钥"
 
 
 def model_kinds_mismatch(
@@ -58,6 +68,8 @@ def model_kinds_mismatch(
 
     Args: spec, kinds（逐个模型的种类）。
     """
+    if spec.code == PROVIDER_KIND_FUNASR and len(kinds) != 1:
+        return "FunASR 供应商须登记一个 2pass 模型"
     rejected = next((one for one in kinds if one not in spec.model_kinds), None)
     if rejected is None:
         return None
@@ -151,19 +163,17 @@ def _value_mismatch(
 def shape_mismatch(
     spec: ProviderKindSpec,
     *,
-    has_base_url: bool,
+    base_url: str | None,
     has_api_key: bool,
     model_kinds: Sequence[str],
     options: Mapping[str, Any] | None,
 ) -> str | None:
     """这一路整体配得对不对；第一条不对就返回，给人一次改一格。
 
-    Args: spec, has_base_url, has_api_key, model_kinds, options。
+    Args: spec, base_url, has_api_key, model_kinds, options。
     """
     return (
-        endpoint_mismatch(
-            spec, has_base_url=has_base_url, has_api_key=has_api_key
-        )
+        endpoint_mismatch(spec, base_url=base_url, has_api_key=has_api_key)
         or model_kinds_mismatch(spec, model_kinds)
         or options_mismatch(spec, options)
     )

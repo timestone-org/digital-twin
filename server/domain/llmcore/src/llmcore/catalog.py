@@ -26,11 +26,13 @@ MODEL_KIND_CHAT = "chat"
 MODEL_KIND_EMBEDDING = "embedding"
 MODEL_KIND_RERANK = "rerank"
 MODEL_KIND_PARSER = "parser"
+MODEL_KIND_ASR = "asr"
 MODEL_SPEC_KINDS: tuple[str, ...] = (
     MODEL_KIND_CHAT,
     MODEL_KIND_EMBEDDING,
     MODEL_KIND_RERANK,
     MODEL_KIND_PARSER,
+    MODEL_KIND_ASR,
 )
 
 # 重排线形落在供应商的这一格配置上。⚠ 跟着**端点**走而不是跟着模型走：
@@ -47,6 +49,7 @@ OPTION_RERANK_DIALECT = "rerank_dialect"
 # 一路、消费方却当它不存在」，而两边代码单看都对
 PROVIDER_KIND_OPENAI_COMPAT = "openai_compat"
 PROVIDER_KIND_MINERU = "mineru"
+PROVIDER_KIND_FUNASR = "funasr"
 PROVIDER_KIND_CODEX_OAUTH = "codex_oauth"
 
 
@@ -70,10 +73,7 @@ class ModelSpec:
 class ProviderSpec:
     """一路供应商：一种接入形态 + 它上面登记的几个模型。
 
-    ⚠ `openai_compat` 之外的形态**没有端点与密钥**（那一路的登录态在消费方
-    那一侧），`base_url` 与 `api_key` 于是是空的。解端点的几条方法据 `kind`
-    拦住它们——放行的话，一个空地址会被当成端点打出去，而报出来的是一条
-    连不上的网络错，与「这一路根本不是这么接的」完全对不上。
+    接入形态决定端点协议和凭据。目录中的订阅账号没有端点地址与 API 密钥。
     """
 
     id: str
@@ -362,7 +362,7 @@ class _ProviderWire(BaseModel):
     # ⚠ 缺省当成 OpenAI 兼容：平台比消费方先升级不是必然的，而一份没有这一格
     # 的旧目录里每一路本来就都是这一形态
     kind: str = PROVIDER_KIND_OPENAI_COMPAT
-    # ⚠ 只有 OpenAI 兼容那一形态才有这两格，别的形态是空串
+    # 无端点或 API 密钥时给空串
     base_url: str = ""
     api_key: str = ""
     is_enabled: bool = True

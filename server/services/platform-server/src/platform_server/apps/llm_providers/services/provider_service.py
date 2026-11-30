@@ -15,6 +15,7 @@ from lib.crypto import SecretCipher
 from lib.logging import get_logger
 from platform_server.apps.llm_providers import crud
 from platform_server.apps.llm_providers.enums import (
+    PROVIDER_KIND_FUNASR,
     PurposeSpec,
     provider_kind_of,
     purpose_of,
@@ -218,9 +219,7 @@ async def create_provider(
         LlmProvider(
             name=body.name,
             kind=body.kind,
-            base_url=(
-                None if body.base_url is None else body.base_url.rstrip("/")
-            ),
+            base_url=_stored_url(body.kind, body.base_url),
             api_key_enc=None if secret is None else cipher.encrypt(secret),
             api_key_hint="" if secret is None else key_hint(secret),
             is_enabled=body.is_enabled,
@@ -328,9 +327,14 @@ async def stored_api_key(
     Args: session, provider_id, cipher。
     """
     row = await _row(session, provider_id)
-    if row.base_url is None or row.api_key_enc is None:
+    if row.base_url is None or (
+        row.api_key_enc is None and row.kind != PROVIDER_KIND_FUNASR
+    ):
         raise LlmProviderShapeRejected("这一路没有端点，探不了")
-    stored = row.kind, row.base_url, cipher.decrypt(row.api_key_enc) or ""
+    key = "" if row.api_key_enc is None else cipher.decrypt(row.api_key_enc)
+    if key is None and row.kind == PROVIDER_KIND_FUNASR:
+        raise LlmProviderShapeRejected("密钥无法解密，请重新填写 API 密钥")
+    stored = row.kind, row.base_url, key or ""
     await session.rollback()
     return stored
 
@@ -355,7 +359,7 @@ def _apply_plain_fields(row: LlmProvider, body: LlmProviderUpdateIn) -> None:
     Args: row, body。
     """
     if body.base_url is not None:
-        row.base_url = body.base_url.rstrip("/")
+        row.base_url = _stored_url(row.kind, body.base_url)
     if "options" in body.model_fields_set:
         row.options_json = body.options
     if body.is_enabled is not None:
@@ -366,6 +370,13 @@ def _apply_plain_fields(row: LlmProvider, body: LlmProviderUpdateIn) -> None:
         row.models_json = models_json_of(body.models, models_of(row))
     if body.notes is not None:
         row.notes = body.notes
+
+
+def _stored_url(kind: str, url: str | None) -> str | None:
+    """保留 WebSocket 完整路径，规范化 HTTP 端点根。Args: kind, url。"""
+    return (
+        url if url is None or kind == PROVIDER_KIND_FUNASR else url.rstrip("/")
+    )
 
 
 def _shape_rejected(row: LlmProvider, body: LlmProviderUpdateIn) -> str | None:
@@ -386,7 +397,7 @@ def _shape_rejected(row: LlmProvider, body: LlmProviderUpdateIn) -> str | None:
     )
     return shape_mismatch(
         spec,
-        has_base_url=(body.base_url or row.base_url) is not None,
+        base_url=body.base_url or row.base_url,
         has_api_key=body.api_key is not None or row.api_key_enc is not None,
         model_kinds=[one.kind for one in models],
         options=options,
