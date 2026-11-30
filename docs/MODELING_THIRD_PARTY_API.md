@@ -451,7 +451,7 @@ curl --silent --show-error \
 
 能管目录条目含 `identifier/code/name/system/history_available/table_type/unit`。`history_available` 可能为 null，仅是上游声明，不包含最早/最晚覆盖时刻。点目录支持 `name/keyword/code/system/include_unqueryable`；属性和公式不支持 keyword/code 过滤，公式不支持 system 过滤；不支持的组合返回 400。`system_filter_available=false` 时不可继续按系统筛选。指标来源仅 `source_type=unitProperty` 且 `source_id` 有效时标为可选，不把所有指标来源都当历史取数能力。
 
-节点配置中 `kind=point` 的 identifiers 是真实 `pointId`，`raw` 是 `propertyId`，`formula` 是公式 `code`。每个标识输出一列，最多 10 个，公式最多 8 个；`value_type=number/string`，无法转数值的样本保留为空并计数。`row_limit` 默认 50,000、最大 200,000，按对齐后最新行截断。
+节点配置中 `kind=point` 的 identifiers 是真实 `pointId`，`raw` 是 `propertyId`，`formula` 是公式 `code`。标识至少一项且不得重复，配置无固定项数上限，每个标识输出一列。能力中的 `max_identifiers` 与 `max_formula_identifiers` 均为源节点请求预算推导出的理论上限，一个标识可能有多次请求。`value_type=number/string`，无法转数值的样本保留为空并计数。`row_limit` 默认 50,000、最大 200,000，按对齐后最新行截断。保留行数乘以标识数超过 200 万时，源节点明确报错。
 
 `since` 可用 UTC 绝对时刻或 `-7d/-12h`，`until` 留空固定为本次运行时刻；区间左闭右开。上游无时区时间按能力返回的显式能管时区解释，再转 UTC 精确对齐；缺值不补零、不自动插值。公式支持 `day/month/hour/minute`，分钟间隔以 capabilities 为准；小时/分钟 `time_alignment=complete` 向内取完整周期，`strict` 要求请求边界严格对齐。
 

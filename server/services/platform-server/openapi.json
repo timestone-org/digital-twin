@@ -7799,10 +7799,12 @@
             "title": "Load Timeout S"
           },
           "max_formula_identifiers": {
+            "description": "按请求预算推导的理论公式标识数上限",
             "title": "Max Formula Identifiers",
             "type": "integer"
           },
           "max_identifiers": {
+            "description": "按请求预算推导的理论标识数上限",
             "title": "Max Identifiers",
             "type": "integer"
           },

@@ -4,8 +4,6 @@ from pydantic import JsonValue
 
 from lib.errors import ValidationFailed
 from platform_server.apps.modeling.operators.bdm import (
-    MAX_FORMULAS,
-    MAX_IDENTIFIERS,
     MAX_ROWS,
     MINUTE_INTERVALS,
 )
@@ -30,6 +28,7 @@ from platform_server.apps.modeling.services.bdm_client import (
     BdmConnection,
     BdmReadFailed,
 )
+from platform_server.apps.modeling.services.bdm_frame import MAX_REQUESTS
 
 
 def capabilities(connection: BdmConnection | None) -> BdmCapabilitiesOut:
@@ -38,8 +37,8 @@ def capabilities(connection: BdmConnection | None) -> BdmCapabilitiesOut:
         is_configured=connection is not None,
         timezone=connection.timezone if connection else None,
         minute_intervals=list(MINUTE_INTERVALS),
-        max_identifiers=MAX_IDENTIFIERS,
-        max_formula_identifiers=MAX_FORMULAS,
+        max_identifiers=MAX_REQUESTS,
+        max_formula_identifiers=MAX_REQUESTS,
         max_rows=MAX_ROWS,
         load_timeout_s=connection.load_timeout_s if connection else None,
     )

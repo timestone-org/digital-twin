@@ -22,7 +22,6 @@ const fields = fieldsOf({
       title: '取数标识',
       items: { type: 'string' },
       minItems: 1,
-      maxItems: 10,
       'x-dt-widget': 'bdm-identifiers',
     },
   },
@@ -61,6 +60,31 @@ beforeEach(() => {
 })
 
 describe('BDM 取数参数', () => {
+  it.each(['point', 'raw', 'formula'] as const)(
+    '%s 已选超过十项时仍可继续勾选和粘贴标识',
+    async (kind) => {
+      vi.spyOn(modeling, 'listModelingBdmCatalog').mockResolvedValue(page(kind))
+      const selected = Array.from({ length: 12 }, (_, index) => `id-${index}`)
+      const wrapper = mount(BdmIdentifierPicker, {
+        props: { kind, field, modelValue: selected, isReadonly: false },
+      })
+      await flushPromises()
+      const checkbox = wrapper.get('input[type="checkbox"]')
+      expect(checkbox.attributes('disabled')).toBeUndefined()
+      await checkbox.setValue(true)
+      expect(wrapper.emitted('update:modelValue')?.at(-1)).toEqual([
+        [...selected, 'p1'],
+      ])
+      const pasted = [...selected, 'p1', 'p2']
+      await wrapper
+        .getComponent(ArrayConfigInput)
+        .get('input')
+        .setValue(pasted.join(','))
+      expect(wrapper.emitted('update:modelValue')?.at(-1)).toEqual([pasted])
+      wrapper.unmount()
+    },
+  )
+
   it('点位可以按完整编码精确搜索，不同时发送名称条件', async () => {
     const request = vi
       .spyOn(modeling, 'listModelingBdmCatalog')

@@ -43,6 +43,7 @@ if TYPE_CHECKING:
     from platform_server.apps.modeling.services.run_pool import NodePool
 
 MAX_REQUESTS = 1000
+MAX_FRAME_CELLS = 2_000_000
 MAX_OFFSET = 100_000
 PAGE_SIZE = 500
 QUERY_PATHS = MappingProxyType(
@@ -73,7 +74,9 @@ class _RequestBudget:
     def take(self) -> None:
         self.count += 1
         if self.count > MAX_REQUESTS:
-            raise BdmReadFailed("BDM 取数超过请求次数上限，请缩小时间范围")
+            raise BdmReadFailed(
+                "BDM 取数超过请求次数上限，请缩小时间范围或减少取数标识"
+            )
 
 
 async def load_frame(
@@ -239,6 +242,10 @@ def _build_frame(
         result.is_truncated for result in reads
     )
     kept = stamps[-config.row_limit :]
+    if len(reads) * len(kept) > MAX_FRAME_CELLS:
+        raise BdmReadFailed(
+            "BDM 取数结果超过单元格上限，请降低行数上限或缩小时间范围"
+        )
     columns: list[FrameColumn] = []
     values: list[list[CellValue]] = []
     for result in reads:
