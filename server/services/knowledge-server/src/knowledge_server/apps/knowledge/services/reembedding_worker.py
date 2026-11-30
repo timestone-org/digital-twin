@@ -139,7 +139,9 @@ class ReembeddingSteps:
         if (base.content_revision or 0) != job.expected_revision:
             _finish(session, job, MOVED)
             return None
-        if work.dimensions != await jobs.index_dimensions(session):
+        if work.dimensions != await jobs.index_dimensions(
+            session, work.dimensions
+        ):
             _finish(
                 session, job, "任务与数据库向量列的维数不符，已保留当前索引"
             )
@@ -159,7 +161,9 @@ class ReembeddingSteps:
             if rows:
                 return rows
             source = await jobs.corpus(session, base.id)
-            actual = await jobs.count_vectors(session, job.id)
+            actual = await jobs.count_vectors(
+                session, job.id, job.target_dimensions
+            )
             if (
                 source.unready
                 or source.documents != job.total_documents

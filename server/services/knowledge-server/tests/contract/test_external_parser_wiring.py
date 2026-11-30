@@ -80,11 +80,13 @@ def test_mineru_is_assembled_from_the_configured_address() -> None:
         (PLACEHOLDER, "/mineru", f"Bearer {PLACEHOLDER}"),
     ],
 )
+@pytest.mark.parametrize("selector", ["", "?model=mineru"])
 async def test_mineru_requests_use_only_the_configured_bearer(
     monkeypatch: pytest.MonkeyPatch,
     configured: str | None,
     prefix: str,
     expected: str | None,
+    selector: str,
 ) -> None:
     if configured is None:
         monkeypatch.delenv("KNOWLEDGE_MINERU_API_KEY", raising=False)
@@ -104,7 +106,7 @@ async def test_mineru_requests_use_only_the_configured_bearer(
         requests.append(
             (
                 request.method,
-                request.url.path,
+                request.url.raw_path.decode(),
                 request.headers.get("Authorization"),
             )
         )
@@ -116,7 +118,7 @@ async def test_mineru_requests_use_only_the_configured_bearer(
     (backend,) = external_parsers(
         _settings(
             mineru_enabled=True,
-            mineru_base_url=f"https://mineru.invalid{prefix}",
+            mineru_base_url=f"https://mineru.invalid{prefix}{selector}",
         )
     )
     raw = RawItem(
@@ -125,9 +127,9 @@ async def test_mineru_requests_use_only_the_configured_bearer(
     parsed = await backend.parse_remote(raw, timeout_s=2)
     assert parsed.blocks[0].locator.page == 1
     assert requests == [
-        ("POST", f"{prefix}/tasks", expected),
-        ("GET", f"{prefix}/tasks/sample-task", expected),
-        ("GET", f"{prefix}/tasks/sample-task/result", expected),
+        ("POST", f"{prefix}/tasks{selector}", expected),
+        ("GET", f"{prefix}/tasks/sample-task{selector}", expected),
+        ("GET", f"{prefix}/tasks/sample-task/result{selector}", expected),
     ]
 
 

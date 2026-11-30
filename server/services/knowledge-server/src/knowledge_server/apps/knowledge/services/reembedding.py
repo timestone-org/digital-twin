@@ -54,7 +54,9 @@ async def preview(
     corpus = await jobs.corpus(session, base_id)
     if target is None:
         note = "当前无法核验目标嵌入模型，请检查模型目录与分配"
-    elif target.dimensions != await jobs.index_dimensions(session):
+    elif target.dimensions != await jobs.index_dimensions(
+        session, target.dimensions
+    ):
         note = "目标模型与数据库向量列的维数不一致或库结构尚未就绪"
     elif await jobs.active(session, base_id) is not None:
         note = "这个库已有正在进行的重嵌任务"
@@ -93,7 +95,7 @@ async def start(
     if await jobs.active(session, base.id) is not None:
         raise ReembeddingInProgress("这个库已有正在进行的重嵌任务")
     if target is None or target.dimensions != await jobs.index_dimensions(
-        session
+        session, target.dimensions
     ):
         raise CorpusUnavailable("当前嵌入模型不可用或与数据库向量列的维数不符")
     if (
