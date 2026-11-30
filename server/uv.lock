@@ -1755,6 +1755,7 @@ dependencies = [
     { name = "pydantic" },
     { name = "pyyaml" },
     { name = "referencing" },
+    { name = "websockets" },
 ]
 
 [package.metadata]
@@ -1769,6 +1770,7 @@ requires-dist = [
     { name = "pydantic", specifier = ">=2.10" },
     { name = "pyyaml", specifier = ">=6.0" },
     { name = "referencing", specifier = ">=0.37" },
+    { name = "websockets", specifier = ">=15" },
 ]
 
 [[package]]
