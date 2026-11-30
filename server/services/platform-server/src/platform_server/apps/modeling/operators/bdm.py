@@ -25,8 +25,6 @@ from platform_server.apps.modeling.operators.reporting import (
 )
 from platform_server.apps.modeling.schemas.bdm import BdmGranularity, BdmKind
 
-MAX_FORMULAS = 8
-MAX_IDENTIFIERS = 10
 MAX_ROWS = 200_000
 HOUR_MINUTES = 60
 MINUTE_INTERVALS = (1, 2, 3, 4, 5, 6, 10, 12, 15, 20, 30, 60)
@@ -47,7 +45,6 @@ class BdmSourceConfig(OperatorConfig):
     )
     identifiers: list[BdmIdentifier] = Field(
         min_length=1,
-        max_length=MAX_IDENTIFIERS,
         title="取数标识",
         description=(
             "从目录选择 pointId、propertyId 或公式 code；" "每个标识输出一列"
@@ -106,8 +103,6 @@ class BdmSourceConfig(OperatorConfig):
     def validate_identifiers(self) -> Self:
         if len(set(self.identifiers)) != len(self.identifiers):
             raise ValueError("取数标识不能重复")
-        if self.kind == "formula" and len(self.identifiers) > MAX_FORMULAS:
-            raise ValueError("公式最多选择 8 个")
         if (
             self.interval_minutes is not None
             and self.interval_minutes not in MINUTE_INTERVALS

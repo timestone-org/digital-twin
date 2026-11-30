@@ -137,7 +137,7 @@ async def test_redirects_are_rejected_without_forwarding_credentials(
     assert SECRET not in str(caught.value)
 
 
-@pytest.mark.parametrize("identifiers", [[], [""], ["p1", "p1"], ["x"] * 11])
+@pytest.mark.parametrize("identifiers", [[], [""], ["p1", "p1"]])
 def test_invalid_identifiers_are_rejected(identifiers: list[str]) -> None:
     with pytest.raises(ValidationError):
         config(identifiers=identifiers)

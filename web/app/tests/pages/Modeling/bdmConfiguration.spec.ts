@@ -23,8 +23,8 @@ const capabilities: ModelingBdmCapabilities = {
   is_configured: true,
   timezone: 'Asia/Shanghai',
   minute_intervals: [...BDM_MINUTE_INTERVALS],
-  max_identifiers: 10,
-  max_formula_identifiers: 8,
+  max_identifiers: 1000,
+  max_formula_identifiers: 1000,
   max_rows: 200000,
   load_timeout_s: 120,
 }
@@ -34,7 +34,6 @@ const fields = fieldsOf({
       type: 'array',
       title: '取数标识',
       minItems: 1,
-      maxItems: 10,
       items: { type: 'string' },
       'x-dt-widget': 'bdm-identifiers',
     },
@@ -121,8 +120,9 @@ function form(config: Record<string, unknown>, isReadonly = false) {
 }
 
 describe('能管配置分区', () => {
-  it('从指标导入属性经过完整表单写入标识，并可清空', async () => {
-    const wrapper = form({ kind: 'raw', identifiers: [] })
+  it('已选超过十项仍可导入指标属性，并可清空', async () => {
+    const selected = Array.from({ length: 12 }, (_, index) => `id-${index}`)
+    const wrapper = form({ kind: 'raw', identifiers: selected })
     await flushPromises()
     await wrapper
       .findAll('button')
@@ -135,7 +135,7 @@ describe('能管配置分区', () => {
       ?.trigger('click')
     expect(wrapper.emitted('change')?.at(-1)).toEqual([
       'identifiers',
-      ['energy'],
+      [...selected, 'energy'],
     ])
     await wrapper.setProps({ config: { kind: 'raw', identifiers: ['energy'] } })
     expect(wrapper.get('[aria-label="已选数据"]').text()).toContain(
@@ -418,18 +418,13 @@ describe('指标来源选择', () => {
     wrapper.unmount()
     expect(signal?.aborted).toBe(true)
   })
-  it('只读或达到十个属性时禁用添加', async () => {
+  it('只读时禁用添加', async () => {
     const wrapper = mount(BdmIndicatorPicker, {
       props: { selected: [], isReadonly: true },
     })
     await flushPromises()
     const add = () =>
       wrapper.findAll('button').find((item) => item.text() === '添加属性')
-    expect(add()?.attributes('disabled')).toBeDefined()
-    await wrapper.setProps({
-      isReadonly: false,
-      selected: Array.from({ length: 10 }, (_, index) => `p${index}`),
-    })
     expect(add()?.attributes('disabled')).toBeDefined()
     wrapper.unmount()
   })

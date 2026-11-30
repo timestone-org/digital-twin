@@ -72,13 +72,11 @@ const isIndicatorOpen = ref(false)
 watch(kind, () => {
   isIndicatorOpen.value = false
 })
-const limit = computed(() => (kind.value === 'formula' ? 8 : 10))
 const manualField = computed<FormField>(() => ({
   ...props.field,
   widget: 'text-list',
-  label: `已选标识（${props.modelValue.length} / ${limit.value}）`,
+  label: '已选标识',
   hint: '目录勾选后自动填入，也可粘贴真实标识；同名记录请核对编码或标识',
-  maxItems: limit.value,
 }))
 const choices = computed(() =>
   items.value.map((item) => ({
@@ -92,8 +90,6 @@ const choices = computed(() =>
     disabled:
       props.isReadonly ||
       (item.history_available === false &&
-        !props.modelValue.includes(item.identifier)) ||
-      (props.modelValue.length >= limit.value &&
         !props.modelValue.includes(item.identifier)),
   })),
 )
@@ -101,7 +97,6 @@ const choices = computed(() =>
 function toggle(identifier: string, checked: boolean): void {
   if (props.isReadonly) return
   if (checked && props.modelValue.includes(identifier)) return
-  if (checked && props.modelValue.length >= limit.value) return
   if (
     checked &&
     items.value.find((item) => item.identifier === identifier)
@@ -125,12 +120,7 @@ function input(values: (string | number)[]): void {
 }
 
 function addProperty(item: ModelingBdmCatalogItem): void {
-  if (
-    props.isReadonly ||
-    props.modelValue.includes(item.identifier) ||
-    props.modelValue.length >= limit.value
-  )
-    return
+  if (props.isReadonly || props.modelValue.includes(item.identifier)) return
   selection.remember(item)
   emit('update:modelValue', [...props.modelValue, item.identifier])
 }
@@ -263,11 +253,7 @@ function addProperty(item: ModelingBdmCatalogItem): void {
     <section class="dt-bdm-picker__selected" aria-label="已选数据">
       <div class="dt-bdm-picker__heading">
         <strong> 已选数据 </strong>
-        <DtTag
-          :intent="props.modelValue.length === limit ? 'warning' : 'neutral'"
-        >
-          {{ props.modelValue.length }} / {{ limit }}
-        </DtTag>
+        <DtTag intent="neutral">{{ props.modelValue.length }} 项</DtTag>
         <DtButton
           v-if="props.modelValue.length"
           variant="ghost"

@@ -14,6 +14,7 @@ from platform_server.apps.modeling.services.bdm_client import (
     BdmConnection,
     BdmReadFailed,
 )
+from platform_server.apps.modeling.services.bdm_frame import MAX_REQUESTS
 from unit.test_modeling_bdm import SECRET, connection, success
 
 
@@ -31,6 +32,11 @@ def test_capabilities_are_local_configuration_not_credentials() -> None:
     enabled = bdm_catalog.capabilities(connection())
     assert enabled.is_configured
     assert enabled.timezone == "Asia/Shanghai"
+    assert (
+        enabled.max_identifiers
+        == enabled.max_formula_identifiers
+        == MAX_REQUESTS
+    )
     assert enabled.minute_intervals == [
         1,
         2,

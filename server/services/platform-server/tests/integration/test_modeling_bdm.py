@@ -155,19 +155,19 @@ async def test_indicator_page_limits_use_real_http_error(
     assert response.status_code == 400
 
 
-def graph() -> dict[str, Any]:
+def graph(identifiers: list[str]) -> dict[str, Any]:
     return {
         "format_version": "1.0",
         "nodes": [
             node(
                 "source",
                 "bdm_source",
-                identifiers=["p1"],
+                identifiers=identifiers,
                 since="2026-10-24T16:00:00Z",
                 until="2026-10-25T16:00:00Z",
                 row_limit=1,
             ),
-            node("select", "select_columns", columns=["p1"]),
+            node("select", "select_columns", columns=[identifiers[-1]]),
         ],
         "edges": [edge("joined", "source", "frame", "select", "frame")],
     }
@@ -181,21 +181,23 @@ async def test_worker_loads_bdm_frames_and_persists_node_outcomes(
     is_failing: bool,
     bdm_pool: NodePool,
 ) -> None:
+    identifiers = [f"p{index}" for index in range(1, 17)]
+
     def respond(request: httpx.Request) -> httpx.Response:
-        assert json.loads(request.content)["pointIds"] == ["p1"]
         if is_failing:
-            return httpx.Response(
-                503, json={"code": 503, "message": "external"}
-            )
+            return httpx.Response(503, json={"code": 503})
         return series_response(
             [
                 {"ct": "2026-10-25 01:00:00", "value": 12.5},
                 {"ct": "2026-10-25 00:00:00", "value": 11.5},
-            ]
+            ],
+            pointId=json.loads(request.content)["pointIds"][0],
         )
 
     install_transport(monkeypatch, respond)
-    pipeline = await create_pipeline(app_client, f"bdm_{is_failing}", graph())
+    pipeline = await create_pipeline(
+        app_client, f"bdm_{is_failing}", graph(identifiers)
+    )
     started = await app_client.post(
         f"{PIPELINES}/{pipeline['id']}:run", json={"trigger": "manual"}
     )
@@ -213,8 +215,7 @@ async def test_worker_loads_bdm_frames_and_persists_node_outcomes(
     )
     expected = "failed" if is_failing else "succeeded"
     assert report.status == expected
-    fetched = await app_client.get(f"{RUNS}/{run_id}")
-    details = fetched.json()["data"]
+    details = (await app_client.get(f"{RUNS}/{run_id}")).json()["data"]
     assert details["status"] == expected
     assert [item["status"] for item in details["nodes"]] == (
         ["failed", "skipped"] if is_failing else ["succeeded", "succeeded"]

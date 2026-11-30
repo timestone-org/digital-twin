@@ -11,8 +11,10 @@ class BdmCapabilitiesOut(OutputModel):
     is_configured: bool
     timezone: str | None
     minute_intervals: list[int]
-    max_identifiers: int
-    max_formula_identifiers: int
+    max_identifiers: int = Field(description="按请求预算推导的理论标识数上限")
+    max_formula_identifiers: int = Field(
+        description="按请求预算推导的理论公式标识数上限"
+    )
     max_rows: int
     load_timeout_s: float | None
 

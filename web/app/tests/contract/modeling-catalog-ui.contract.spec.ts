@@ -40,8 +40,8 @@ beforeAll(async () => {
     is_configured: true,
     timezone: 'Asia/Shanghai',
     minute_intervals: [1, 5, 15, 30],
-    max_identifiers: 10,
-    max_formula_identifiers: 8,
+    max_identifiers: 1000,
+    max_formula_identifiers: 1000,
     max_rows: 200000,
     load_timeout_s: 120,
   })
