@@ -254,13 +254,16 @@ describe('用途码三方逐字一致', () => {
     )
   })
 
-  it('知识库复述的那几条都在平台清单里，且它自己那一族一条不少', () => {
+  it('知识库复述的用途与已接入的目录用途一致', () => {
     const knowledge = [
       ...new Set(quotedDotted(readFileSync(KNOWLEDGE_PURPOSES, 'utf8'))),
     ].sort()
     expect(knowledge.length).toBeGreaterThan(0)
     expect(knowledge).toEqual(
-      platform.filter((code) => code.startsWith('knowledge.')),
+      // 目录先登记语音用途，知识库启用该用途后恢复全量比对。
+      platform.filter(
+        (code) => code.startsWith('knowledge.') && code !== 'knowledge.asr',
+      ),
     )
   })
 
