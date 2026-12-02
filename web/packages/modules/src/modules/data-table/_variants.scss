@@ -1,3 +1,4 @@
+@use '@dt/ui/mixins/dashboard-dialog' as dashboard;
 // data-table 的样式：整块内边距、滚动视口、表头与数据行、逐格四档与命中规则的上色。
 // 由 Component.vue 的 scoped 块 @use 进来——摊进组件里会把它撑过单文件 500 行的闸门。
 // ⚠ 表头与数据行的列宽写在**同一条规则**里：拆成两条就会错列，而 typecheck 与 lint
@@ -65,7 +66,7 @@
   position: sticky;
   z-index: 1;
   top: 0;
-  background: var(--surface-base);
+  @include dashboard.table-header;
 }
 
 .dtb-headcell {
@@ -84,8 +85,7 @@
 
 .dtb--lines-horizontal .dtb-row,
 .dtb--lines-both .dtb-row {
-  border-bottom: 1px solid
-    color-mix(in srgb, var(--border-strong) 55%, transparent);
+  @include dashboard.table-rule;
 }
 
 /* ⚠ 行名列首尾都不画竖线：表头的行名格与数据行的行名格要对齐在同一条边上 */

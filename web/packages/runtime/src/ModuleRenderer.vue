@@ -19,7 +19,8 @@ import {
   type Component,
 } from 'vue'
 
-import { resolveCardChrome } from './cardVars'
+import { provideOverlayChrome } from '@dt/ui'
+import { cardVars, resolveCardChrome } from './cardVars'
 import { INTERACTION_KEY } from './interactionRuntime'
 import ModuleFallback from './ModuleFallback.vue'
 import ModuleStatusOverlay from './ModuleStatusOverlay.vue'
@@ -220,6 +221,8 @@ const isChromeConfigurable = computed(
 
 // 大屏级缺省 + 模块级覆盖 → 这一格的卡片外观。没配任何 chrome 键时 style 是
 // undefined，一个变量都不注入 = 渲染完全走平台默认，这是 chrome 的铁律
+provideOverlayChrome(() => cardVars(props.cardChrome ?? {}))
+
 const chrome = computed(() =>
   resolveCardChrome(
     props.cardChrome,
@@ -280,6 +283,13 @@ const chrome = computed(() =>
 <style scoped lang="scss">
 // 填满节点矩形并把内容裁在本格内：一格的溢出绝不许盖住相邻模块
 .dt-module {
+  --card-title-ribbon: none;
+  --card-title-rule-color: currentColor;
+  --card-title-rule-mb: 5px;
+  --card-angle: none;
+  --card-projection: none;
+  transform: var(--card-projection);
+  rotate: var(--card-angle);
   position: relative;
   width: 100%;
   height: 100%;

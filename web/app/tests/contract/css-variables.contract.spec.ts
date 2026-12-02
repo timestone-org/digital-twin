@@ -59,6 +59,23 @@ function walk(root: string): string[] {
 function declaredNames(): Set<string> {
   const declared = new Set<string>(Object.values(TOKEN_CSS_VAR))
   collectDeclarations(readFileSync(TOKENS_SCSS, 'utf8'), declared)
+  // 大屏弹窗的共享样式也读取渲染器和表格模块注入的外观变量。
+  for (const path of [
+    'runtime/src/cardVars.ts',
+    'runtime/src/ModuleRenderer.vue',
+    'runtime/src/styles/chrome.scss',
+    'modules/src/modules/data-table/look.ts',
+  ]) {
+    const source = stripComments(
+      readFileSync(join(WEB_ROOT, 'packages', path), 'utf8'),
+    )
+    collectDeclarations(source, declared)
+    for (const match of source.matchAll(
+      /(?:put\(\s*out,\s*|out\[)['"](--[a-z0-9-]+)['"]/g,
+    )) {
+      if (match[1]) declared.add(match[1])
+    }
+  }
   // 组件自己在 `:root` 之外声明的局部变量同样算数：扫到哪个文件就把它
   // 自己的声明一并收进来，避免把「局部变量」误判成拼错。
   for (const root of SCAN_ROOTS) {

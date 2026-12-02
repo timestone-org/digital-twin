@@ -1,3 +1,8 @@
+export {
+  provideOverlayTheme,
+  provideOverlayChrome,
+  useOverlayChrome,
+} from './overlay/overlayTheme'
 export { default as DtBadge } from './components/DtBadge/DtBadge.vue'
 export { default as DtButton } from './components/DtButton/DtButton.vue'
 export { default as DtCard } from './components/DtCard/DtCard.vue'

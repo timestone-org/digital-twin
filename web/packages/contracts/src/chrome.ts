@@ -104,6 +104,10 @@ export const CHROME_KEYS = [
   { key: 'border', type: 'color' }, // 边框色
   { key: 'borderHover', type: 'color' }, // 悬停边框色（兼呼吸描边的亮端色）
   { key: 'cornerColor', type: 'color' }, // 角标色
+  { key: 'panelSkewX', type: 'number' },
+  { key: 'panelSkewY', type: 'number' },
+  { key: 'panelYaw', type: 'number' },
+  { key: 'panelAngle', type: 'number' }, // 面板倾角
   { key: 'radius', type: 'number' }, // 圆角
   { key: 'corners', type: 'boolean' }, // 四角辉光
   { key: 'showTitle', type: 'boolean' }, // 显示标题
@@ -143,7 +147,11 @@ export const CHROME_KEYS = [
   { key: 'titleBarColorAlt', type: 'color' }, // 竖条脉动辅色
   { key: 'titlePulse', type: 'boolean' }, // 标题脉动
   { key: 'titlePulseDuration', type: 'number' }, // 脉动周期（秒）
-  { key: 'titleRule', type: 'enum', values: ['none', 'line', 'hatch'] }, // 标题右侧装饰带
+  {
+    key: 'titleRule',
+    type: 'enum',
+    values: ['none', 'line', 'hatch', 'ribbon'],
+  }, // 标题右侧装饰带
   { key: 'titleRuleHeight', type: 'number' }, // 装饰带高度
   { key: 'titleRuleOpacity', type: 'number' }, // 装饰带透明度
 

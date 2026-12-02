@@ -1,6 +1,7 @@
 /**
  * @fileoverview 单屏主题的读取与宿主注入；未配置时继承系统主题。
  */
+import { provideOverlayTheme } from '@dt/ui'
 import { applyScopedTheme, listThemes } from '@dt/tokens'
 import { inject, watchEffect, type InjectionKey, type Ref } from 'vue'
 
@@ -11,6 +12,7 @@ export const DASHBOARD_THEME_KEY: InjectionKey<DashboardThemeSource> =
 
 export const BACKGROUND_OPTIONS = [
   { value: '', label: '跟随主题' },
+  { value: 'atlas', label: '深海透视网格' },
   { value: 'solid', label: '纯色' },
   { value: 'mesh', label: '三色渐变' },
   { value: 'mesh-dots', label: '三色渐变与点阵' },
@@ -47,6 +49,7 @@ export function useDashboardTheme(
     () => undefined,
   ),
 ): void {
+  provideOverlayTheme(() => dashboardThemeId(themeJson()))
   watchEffect(
     (onCleanup) => {
       const el = host.value

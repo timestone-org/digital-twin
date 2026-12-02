@@ -20,6 +20,8 @@
  * ⚠ 页面被 KeepAlive 收起时不播离场（`:css`）：那一瞬弹窗会盖在下一个页面上。
  */
 import {
+  type CSSProperties,
+  watchEffect,
   nextTick,
   onActivated,
   onDeactivated,
@@ -28,6 +30,8 @@ import {
   watch,
 } from 'vue'
 import DtButton from '../DtButton/DtButton.vue'
+import { applyScopedTheme } from '@dt/tokens'
+import { useOverlayTheme } from '../../overlay/overlayTheme'
 import { isImeKeydown } from '../../shared/ime'
 
 const props = withDefaults(
@@ -35,6 +39,9 @@ const props = withDefaults(
     modelValue: boolean
     title: string
     description?: string | undefined
+    dashboardSkin?: boolean
+    inheritTheme?: boolean
+    panelStyle?: CSSProperties | undefined
     width?: string
     closeOnBackdrop?: boolean
     /** 里面有还没提交的内容。 */
@@ -49,6 +56,13 @@ const emit = defineEmits<{ 'update:modelValue': [value: boolean] }>()
 
 const root = ref<HTMLElement | null>(null)
 const panel = ref<HTMLElement | null>(null)
+const overlayTheme = useOverlayTheme()
+watchEffect((onCleanup) => {
+  const host = root.value
+  if (!props.inheritTheme || !host) return
+  applyScopedTheme(host, overlayTheme())
+  onCleanup(() => applyScopedTheme(host, null))
+})
 /** 已经拦下过一次误关，提示条正挂着；再按一次 Esc 就放行。 */
 const isGuardShown = ref(false)
 const isActive = ref(true)
@@ -184,14 +198,17 @@ onBeforeUnmount(() => {
         v-show="isActive"
         ref="root"
         class="dt-modal"
-        :class="`dt-modal--${layer}`"
+        :class="[
+          `dt-modal--${layer}`,
+          { 'dt-modal--dashboard': dashboardSkin },
+        ]"
         @keydown="onKeydown"
       >
         <div class="dt-modal__backdrop" @click="onBackdrop" />
         <div
           ref="panel"
           class="dt-modal__panel"
-          :style="{ width }"
+          :style="[panelStyle, { width }]"
           role="dialog"
           aria-modal="true"
           :aria-label="title"
@@ -230,6 +247,7 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped lang="scss">
+@use '../../styles/dashboard-dialog' as dashboard;
 .dt-modal {
   position: fixed;
   inset: 0;
@@ -382,6 +400,49 @@ onBeforeUnmount(() => {
   .dt-modal__panel {
     opacity: 0;
     transform: translateY(12px) scale(0.98);
+  }
+}
+.dt-modal--dashboard {
+  .dt-modal__backdrop {
+    background: color-mix(in srgb, var(--surface-base) 45%, transparent);
+    backdrop-filter: blur(8px) saturate(0.85);
+  }
+  .dt-modal__panel {
+    @include dashboard.frame;
+  }
+  .dt-modal__head {
+    @include dashboard.head;
+    flex: none;
+    position: relative;
+    > div {
+      display: flex;
+      align-items: baseline;
+      gap: 14px;
+    }
+    > button {
+      position: absolute;
+      right: 10px;
+      top: 8px;
+      width: 24px;
+      height: 24px;
+      min-height: 0;
+      padding: 0;
+    }
+  }
+  .dt-modal__title {
+    display: block;
+    font-family: inherit;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .dt-modal__desc {
+    margin: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .dt-modal__body {
+    padding: 0;
   }
 }
 </style>

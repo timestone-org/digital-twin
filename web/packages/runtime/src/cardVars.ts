@@ -142,9 +142,23 @@ function numOf(chrome: CardChrome, key: ChromeKey): string | undefined {
   return parsed === null ? undefined : String(parsed)
 }
 
+function panelProjection(chrome: CardChrome): string | undefined {
+  const x = Math.max(-15, Math.min(15, chromeNum(chrome.panelSkewX) ?? 0))
+  const y = Math.max(-15, Math.min(15, chromeNum(chrome.panelSkewY) ?? 0))
+  const yaw = Math.max(-30, Math.min(30, chromeNum(chrome.panelYaw) ?? 0))
+  const transforms = []
+  if (yaw) transforms.push(`perspective(1600px) rotateY(${yaw}deg)`)
+  if (x || y) transforms.push(`skew(${x}deg, ${y}deg)`)
+  return transforms.length ? transforms.join(' ') : undefined
+}
+
 /** 背景 / 描边 / 圆角 / 两个显隐开关。 */
 function frameVars(chrome: CardChrome): Record<string, string> {
   const out: Record<string, string> = {}
+  put(out, '--card-projection', panelProjection(chrome))
+  const angle = chromeNum(chrome.panelAngle)
+  if (angle !== null)
+    out['--card-angle'] = Math.min(6, Math.max(-6, angle)) + 'deg'
   put(out, '--card-bg', rawOf(chrome, 'bg'))
   put(out, '--card-border', rawOf(chrome, 'border'))
   put(out, '--card-border-hover', rawOf(chrome, 'borderHover'))
@@ -241,7 +255,8 @@ function titleMotionVars(chrome: CardChrome): Record<string, string> {
     out['--card-title-rule-display'] = 'none'
     out['--card-title-text-flex'] = '1 1 0%'
   }
-  if (rule === 'line' || rule === 'hatch') {
+  if (rule === 'ribbon') out['--card-title-ribbon'] = 'block'
+  if (rule === 'line' || rule === 'hatch' || rule === 'ribbon') {
     out['--card-title-rule-display'] = 'block'
     // 装饰带要吃掉标题右侧余量，故把文字的 flex-grow 从 1 改成 0。
     // ⚠ 必须是 `0 1 auto` 而不是 `none`（= `0 0 auto`）：后者连收缩都不允许，

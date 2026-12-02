@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./mixins/dashboard-dialog": "./src/styles/dashboard-dialog.scss",
     ".": "./src/index.ts"
   },
   "scripts": {
