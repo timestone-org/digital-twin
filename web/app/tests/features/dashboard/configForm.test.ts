@@ -66,6 +66,26 @@ const SCAN_WIDTH: ConfigField = {
 const CHAIN: readonly ConfigField[] = [VARIANT, SCAN, SCAN_WIDTH]
 
 describe('条件显示', () => {
+  it('嵌套字段按模块根条件和上游开关判断，批量取共同可用项', () => {
+    const width: ConfigField = {
+      key: 'width',
+      label: '罐宽',
+      type: 'number',
+      when: { scope: 'root', key: 'shape', in: ['tank'] },
+    }
+    const shape: ConfigField = {
+      key: 'shape',
+      label: '形状',
+      type: 'enum',
+      when: { key: 'enabled', in: [true] },
+    }
+    const tank = { shape: 'tank', enabled: true }
+    const groups = (configs: Record<string, unknown>[]) =>
+      formGroups([width], { shape: 'arc' }, { schema: [shape], configs })
+    expect(groups([tank])[0]?.fields).toEqual([width])
+    expect(groups([tank, { ...tank, shape: 'arc' }])).toEqual([])
+    expect(groups([{ ...tank, enabled: false }])).toEqual([])
+  })
   it('没有 when 的字段永远显示', () => {
     expect(isFieldVisible(ACCENT, {})).toBe(true)
   })

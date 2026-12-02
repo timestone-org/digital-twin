@@ -252,7 +252,9 @@ function lineSeries(
     name: view.legendName,
     yAxisIndex: axisIndexOf(view, layout.dualAxis),
     data: drawable ? pairsOf(view) : [],
-    smooth: layout.style === 'smooth',
+    smooth:
+      layout.style === 'smooth' ||
+      (area !== undefined && config.areaSmooth === true),
     ...(layout.style === 'step' ? { step: 'end' } : {}),
     ...(layout.style === 'stackedArea' && layout.stackAligned
       ? { stack: STACK_NAME }
@@ -272,7 +274,7 @@ function lineSeries(
       ? {
           show: true,
           position: 'top',
-          fontSize: LABEL_FONT_SIZE,
+          fontSize: readNumber(config.labelFontSize, LABEL_FONT_SIZE),
           ...withColor(layout.theme.textMuted),
           formatter: labelFormatter(view),
         }
@@ -310,15 +312,17 @@ function timeAxis(
     // 非类目轴的两端留白收的是一对百分比串，收布尔会被静默忽略
     boundaryGap: gap ? [TREND_AXIS_GAP, TREND_AXIS_GAP] : [0, 0],
     axisLabel: {
-      fontSize: LABEL_FONT_SIZE,
+      fontSize: readNumber(config.axisLabelFontSize, LABEL_FONT_SIZE),
       ...withColor(theme.textMuted),
       formatter: tickFormatter(span),
     },
-    axisLine: { lineStyle: { ...withColor(theme.axisLine) } },
+    axisLine: theme.cockpit
+      ? { show: false }
+      : { lineStyle: { ...withColor(theme.axisLine) } },
     axisTick: { show: false },
     splitLine: { show: false },
     nameTextStyle: {
-      fontSize: LABEL_FONT_SIZE,
+      fontSize: readNumber(config.axisNameFontSize, LABEL_FONT_SIZE),
       ...withColor(theme.textMuted),
     },
   }
@@ -341,8 +345,8 @@ function valueAxes(
   const precision = readNumber(config.precision, 2)
   const shared = {
     scale: readBoolean(config.yScale, true),
-    labelFontSize: LABEL_FONT_SIZE,
-    nameFontSize: LABEL_FONT_SIZE,
+    labelFontSize: readNumber(config.axisLabelFontSize, LABEL_FONT_SIZE),
+    nameFontSize: readNumber(config.axisNameFontSize, LABEL_FONT_SIZE),
     axisLabelFormatter: (value: number) => valueText(value, precision),
   }
   const extentOf = (axis: number) =>
@@ -553,7 +557,9 @@ function tooltipOf(
   if (!readBoolean(config.showTooltip, true)) return { show: false }
   return {
     trigger: 'axis',
-    ...tooltipStyle(theme),
+    ...tooltipStyle(theme, {
+      fontSize: readNumber(config.tooltipFontSize, 12),
+    }),
     formatter: tooltipFormatter(views),
   }
 }
@@ -563,11 +569,12 @@ function legendOf(
   views: readonly SeriesView[],
   layout: TrendLayout,
   showLegend: boolean,
+  fontSize: number,
 ): OptionFragment {
   if (!showLegend) return { show: false }
   return legendStyle(layout.theme, {
     data: legendData(views, layout.theme, layout),
-    fontSize: LABEL_FONT_SIZE,
+    fontSize,
   })
 }
 
@@ -588,10 +595,8 @@ export function buildTrendOption(
   const showLegend = readBoolean(config.showLegend, true)
   const showZoom = readBoolean(config.showDataZoom, false)
   const dualAxis = views.some((view) => view.axis === 'right')
-  const band = bottomBand({
-    legend: showLegend,
-    legendFontSize: LABEL_FONT_SIZE,
-  })
+  const legendFontSize = readNumber(config.legendFontSize, LABEL_FONT_SIZE)
+  const band = bottomBand({ legend: showLegend, legendFontSize })
   const style = readEnum(config.chartStyle, TREND_STYLE_VALUES, 'line')
   const stackAligned = stackWarningOf(config, views) === ''
   const layout: TrendLayout = {
@@ -607,7 +612,7 @@ export function buildTrendOption(
     ...animationOpts(config),
     grid: gridOf(showLegend, showZoom, band),
     tooltip: tooltipOf(config, views, theme),
-    legend: legendOf(views, layout, showLegend),
+    legend: legendOf(views, layout, showLegend, legendFontSize),
     xAxis: timeAxis(config, theme, spanOf(views)),
     yAxis: valueAxes(
       config,

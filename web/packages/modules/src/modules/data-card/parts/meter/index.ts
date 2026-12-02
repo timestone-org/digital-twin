@@ -17,11 +17,12 @@ export default defineCardPart({
   fields: [
     {
       key: 'source',
+      group: '占比与量程',
       label: '占比怎么来',
       type: 'enum',
       default: 'auto',
       span: 'half',
-      help: '自动：占比槽已绑定时直接使用，否则依据主读数与量程计算。其余选项用于显式指定数据来源。',
+      help: '自动优先读取已绑定的占比槽，未绑定才用主读数按量程折算。直读占比将 75 显示为 75%。占全卡之比用本格读数除以全卡同一槽的合计。',
       options: [
         { value: 'auto', label: '自动' },
         { value: 'ratio', label: '直读占比' },
@@ -31,11 +32,13 @@ export default defineCardPart({
     },
     {
       key: 'slot',
+      group: '占比与量程',
       label: '读哪个槽',
       type: 'enum',
       default: 'value',
       span: 'half',
-      help: '「自动」档不看这一项。其余三档：直读档读它取占比，量程与占全卡之比档读它取原值。',
+      when: { key: 'source', in: ['ratio', 'range', 'share'] },
+      help: '选择当前数据格中已绑定的数值。直读占比按百分数显示，其他两档用它计算占比。',
       options: [
         { value: 'ratio', label: '占比' },
         { value: 'value', label: '主读数' },
@@ -48,6 +51,7 @@ export default defineCardPart({
     },
     {
       key: 'look',
+      group: '轨道样式',
       label: '形态',
       type: 'enum',
       default: 'bar',
@@ -61,6 +65,7 @@ export default defineCardPart({
     },
     {
       key: 'caption',
+      group: '文字与目标',
       label: '条前小字',
       type: 'string',
       default: '',
@@ -69,21 +74,25 @@ export default defineCardPart({
     },
     {
       key: 'min',
+      group: '占比与量程',
       label: '量程下限',
       type: 'number',
       default: 0,
       span: 'half',
-      help: '只有「按量程折算」档用这两项。',
+      help: '量程下限对应 0%，上限对应 100%。自动模式未绑定占比槽时也使用此范围。粗轨道用同一量程标注刻度。',
     },
     {
       key: 'max',
+      group: '占比与量程',
       label: '量程上限',
       type: 'number',
       default: 100,
       span: 'half',
+      help: '上限应大于下限。例如上下限为 20 和 80，读数 50 对应 50%。量程无效时无法按量程计算进度。',
     },
     {
       key: 'segments',
+      group: '轨道样式',
       label: '格数',
       type: 'range',
       default: 16,
@@ -96,6 +105,7 @@ export default defineCardPart({
     },
     {
       key: 'gap',
+      group: '轨道样式',
       label: '格间隙 (px)',
       type: 'range',
       default: 3,
@@ -107,6 +117,7 @@ export default defineCardPart({
     },
     {
       key: 'height',
+      group: '轨道样式',
       label: '条高 (px)',
       type: 'range',
       default: 4,
@@ -117,6 +128,7 @@ export default defineCardPart({
     },
     {
       key: 'width',
+      group: '轨道样式',
       label: '条宽 (px)',
       type: 'range',
       default: 0,
@@ -128,6 +140,7 @@ export default defineCardPart({
     },
     {
       key: 'color',
+      group: '轨道样式',
       label: '颜色',
       type: 'color',
       default: '',
@@ -137,6 +150,7 @@ export default defineCardPart({
     },
     {
       key: 'glow',
+      group: '轨道样式',
       label: '辉光 (px)',
       type: 'range',
       default: 6,
@@ -147,15 +161,17 @@ export default defineCardPart({
     },
     {
       key: 'showPercent',
+      group: '文字与目标',
       label: '显示占比',
       type: 'boolean',
       default: true,
       span: 'half',
       // ⚠ 占比读数不夹到 100：120% 正是要让人看见的那个异常
-      help: '⚠ 条宽夹在 0–100% 之间，而这个读数不夹——120% 正是要让人看见的那个异常。',
+      help: '轨道最多填满，数字仍显示实际占比。例如超出目标时可显示 120%。',
     },
     {
       key: 'dot',
+      group: '轨道样式',
       label: '条前圆点',
       type: 'boolean',
       default: false,
@@ -163,15 +179,17 @@ export default defineCardPart({
     },
     {
       key: 'showTarget',
+      group: '文字与目标',
       label: '目标标记',
       type: 'boolean',
       default: false,
       span: 'half',
-      help: '接了「对比值」槽才画，画在量程上的那个位置。只有粗轨道有。',
+      help: '在粗轨道上标出同一数据格的副读数（aux）相对于上下限的位置。需先绑定这个数值。',
       when: { key: 'look', in: ['track'] },
     },
     {
       key: 'targetLabel',
+      group: '文字与目标',
       label: '目标标注',
       type: 'string',
       default: '目标 ',

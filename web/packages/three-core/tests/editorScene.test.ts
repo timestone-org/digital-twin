@@ -177,6 +177,43 @@ async function renderedScene(harness: Harness): Promise<THREE.Object3D> {
   return last.scene
 }
 
+it('开启标准展台后自动取景与全览都容纳整圈刻度', async () => {
+  const config = twinConfig()
+  const model = new THREE.Mesh(new THREE.BoxGeometry(60, 5, 8))
+  const harness = await ready(config, model)
+  harness.scene.setConfig(
+    twinConfig({
+      model: {
+        ...config.model,
+        sceneEffects: { pedestal: { enabled: true, radius: 1.6 } },
+      },
+    }),
+  )
+  const ring = (await renderedScene(harness)).getObjectByName(
+    'twin-pedestal-ring',
+  )
+  if (!ring) throw new Error('场景缺少刻度环')
+  const assertRingFits = (pose: TwinCameraPose): void => {
+    const camera = new THREE.PerspectiveCamera(pose.fov, 1, 0.01, 10000)
+    camera.position.set(...pose.position)
+    camera.lookAt(...pose.target)
+    camera.updateMatrixWorld()
+    for (let step = 0; step < 36; step++) {
+      const angle = (step * Math.PI) / 18
+      const point = ring
+        .localToWorld(new THREE.Vector3(Math.cos(angle), Math.sin(angle), 0))
+        .project(camera)
+      expect(Math.max(Math.abs(point.x), Math.abs(point.y))).toBeLessThan(0.93)
+    }
+  }
+  assertRingFits(harness.scene.snapshot())
+  harness.scene.focus({ kind: 'model' })
+  const pose: TwinCameraPose | undefined =
+    harness.events.cameraChange.mock.lastCall?.[0]
+  if (!pose) throw new Error('缺少全览机位')
+  assertRingFits(pose)
+})
+
 it('页签停用时停止渲染，重新激活沿用相机并在关闭时释放上下文', async () => {
   const harness = await ready()
   await nextFrame()

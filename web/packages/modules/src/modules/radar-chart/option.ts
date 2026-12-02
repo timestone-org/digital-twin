@@ -268,7 +268,13 @@ function radarGrid(
     axisName: { fontSize: LABEL_FONT_SIZE, ...withColor(theme.textMuted) },
     axisLine: { lineStyle: { ...withColor(theme.axisLine) } },
     splitLine: {
-      lineStyle: { ...withColor(withAlpha(theme.splitLine, SPLIT_ALPHA)) },
+      lineStyle: {
+        ...withColor(
+          theme.cockpit
+            ? theme.splitLine
+            : withAlpha(theme.splitLine, SPLIT_ALPHA),
+        ),
+      },
     },
     // 隔行底色会把两个半透明的形状搅成四五种深浅，谁压着谁看不出来
     splitArea: { show: false },

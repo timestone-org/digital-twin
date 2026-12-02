@@ -9,6 +9,22 @@ type DashboardThemeSource = () => Record<string, unknown> | undefined
 export const DASHBOARD_THEME_KEY: InjectionKey<DashboardThemeSource> =
   Symbol('dashboard-theme')
 
+export const BACKGROUND_OPTIONS = [
+  { value: '', label: '跟随主题' },
+  { value: 'solid', label: '纯色' },
+  { value: 'mesh', label: '三色渐变' },
+  { value: 'mesh-dots', label: '三色渐变与点阵' },
+] as const
+
+export type DashboardBackground = (typeof BACKGROUND_OPTIONS)[number]['value']
+
+/** 从存档读取画布底纹，未知取值回退到主题。 */
+export function dashboardBackground(value: unknown): DashboardBackground {
+  return (
+    BACKGROUND_OPTIONS.find((option) => option.value === value)?.value ?? ''
+  )
+}
+
 /** 读取已登记的单屏主题，缺失或失效的配置跟随系统。 */
 export function dashboardThemeId(
   themeJson: Record<string, unknown> | undefined,
@@ -34,10 +50,16 @@ export function useDashboardTheme(
   watchEffect(
     (onCleanup) => {
       const el = host.value
-      const id = dashboardThemeId(themeJson())
+      const theme = themeJson()
+      const id = dashboardThemeId(theme)
+      const background = dashboardBackground(theme?.__background)
       if (el === null) return
       applyScopedTheme(el, id)
-      onCleanup(() => applyScopedTheme(el, null))
+      if (background) el.dataset.dashboardBackground = background
+      onCleanup(() => {
+        delete el.dataset.dashboardBackground
+        applyScopedTheme(el, null)
+      })
     },
     { flush: 'post' },
   )

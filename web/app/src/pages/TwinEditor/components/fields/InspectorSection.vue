@@ -23,6 +23,7 @@ const open = computed(() =>
 
 <template>
   <DtDisclosure
+    class="inspector-section"
     :title="title"
     :open="open"
     unmount-on-close
@@ -31,3 +32,21 @@ const open = computed(() =>
     <slot />
   </DtDisclosure>
 </template>
+
+<style scoped lang="scss">
+.inspector-section {
+  :deep(.dt-disclosure__summary) {
+    padding-block: 0.65rem;
+    color: var(--text-primary);
+    font-weight: 600;
+  }
+  :deep(.dt-disclosure__body) {
+    gap: 0.75rem;
+    padding-bottom: 0.875rem;
+    overflow-wrap: anywhere;
+    > * {
+      min-width: 0;
+    }
+  }
+}
+</style>

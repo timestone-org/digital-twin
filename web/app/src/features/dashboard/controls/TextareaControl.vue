@@ -16,6 +16,7 @@ const text = computed(() => readText(props.value))
 
 <template>
   <DtTextarea
+    :id="controlId"
     :model-value="text"
     size="sm"
     rows="3"

@@ -164,6 +164,7 @@ export interface ListRow {
   time: string
   /** 已解析的图标地址；空串 = 回退圆点。 */
   icon: string
+  numericValue: number | null
   value: ReadingView
   sub: ReadingView
   /** 副读数前面的小字，空串 = 不画。 */
@@ -639,6 +640,10 @@ function toRow(item: ListItem, index: number, ctx: RowContext): ListRow {
     desc: trustedText(ctx, index, 'text', item.desc),
     time: timeOf(index, ctx),
     icon: item.icon,
+    numericValue:
+      parts.value.state === 'ok'
+        ? toNumOrNull(rawAt(ctx, index, 'value'))
+        : null,
     value: parts.value,
     sub: parts.sub,
     subLabel: ctx.subLabel,
@@ -774,6 +779,13 @@ export function selectRows(
     .map((row) =>
       view.timeSource === 'alarmSince' ? withSince(row, view.since) : row,
     )
+  if (view.sort === 'valueDesc') {
+    return picked.sort(
+      (a, b) =>
+        (b.numericValue ?? -Infinity) - (a.numericValue ?? -Infinity) ||
+        a.index - b.index,
+    )
+  }
   return view.sort === 'severity' ? picked.sort(bySeverity) : picked
 }
 

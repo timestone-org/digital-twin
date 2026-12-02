@@ -1,26 +1,49 @@
 <script setup lang="ts">
-/**
- * @fileoverview 运行态场景工具条：搜索定位、截图、两点测量、颜色图例、剖切。
- *
- * ⚠ 要吃指针事件，所以只占左上角一小块——铺满的话 OrbitControls 就收不到拖拽了。
- * ⚠ 从 provide 取整套 `SceneTools`，不摊成八个 prop：这个组件就是那个对象的
- * 视图，一一对应；摊开之后每加一件工具都要在两处各改一遍，漏一处不报错、
- * 只是不生效。走注入而不是 prop，是因为里面几个 ref 本就是给人改的。
- */
-import type { TwinSearchHit } from '@dt/twin-config'
-import { formatMeasureDistance } from '@dt/twin-config'
-import { DtButton, DtInput, DtSelect, DtSlider } from '@dt/ui'
-import { computed, inject } from 'vue'
+/** @fileoverview 场景工具面板，提供搜索定位、初始视角、截图、测量、图例与剖切。 */
+import { formatMeasureDistance, type TwinSearchHit } from '@dt/twin-config'
+import {
+  DtButton,
+  DtDisclosure,
+  DtIcon,
+  DtIconButton,
+  DtInput,
+  DtSelect,
+  DtSlider,
+} from '@dt/ui'
+import { computed, inject, ref, watch } from 'vue'
 
-import { SCENE_TOOLS_KEY, type SceneTools } from './useSceneTools'
+import { SCENE_TOOLS_KEY } from './useSceneTools'
 
-// 宿主一定 provide 过才会渲染这个组件；取不到就是接线漏了，当场报比静默好
-const tools = inject(SCENE_TOOLS_KEY) as SceneTools
-const { query, clipAxis, clipRatio, legendOpen } = tools
+const props = defineProps<{ ready: boolean }>()
+const emit = defineEmits<{ restore: [] }>()
+const tools = inject(SCENE_TOOLS_KEY)
+if (tools === undefined) throw new Error('场景工具需要场景宿主')
+const {
+  query,
+  clipAxis,
+  clipRatio,
+  legendOpen,
+  hits,
+  total,
+  locate,
+  screenshot,
+} = tools
+const feedback = ref('')
+const exporting = ref(false)
+const exportError = ref('')
 
-const KIND_LABELS: Readonly<Record<TwinSearchHit['kind'], string>> = {
-  part: '部件',
-  node: '节点',
+async function exportPng(): Promise<void> {
+  if (exporting.value) return
+  exporting.value = true
+  exportError.value = ''
+  try {
+    await screenshot()
+  } catch (error) {
+    exportError.value =
+      error instanceof Error ? `截图失败：${error.message}` : '截图失败，请重试'
+  } finally {
+    exporting.value = false
+  }
 }
 
 const AXIS_OPTIONS = [
@@ -29,96 +52,151 @@ const AXIS_OPTIONS = [
   { value: 'y', label: 'Y 轴' },
   { value: 'z', label: 'Z 轴' },
 ] as const
-
-/** 剖切位置是归一化的 [0,1]，步长取百分之一够用了。 */
 const CLIP_RANGE = { min: 0, max: 1, step: 0.01 }
 
-/** 截断了多少条没显示；0 = 全都列出来了。 */
-const hidden = computed(() =>
-  Math.max(0, tools.total.value - tools.hits.value.length),
-)
-
+const hidden = computed(() => total.value - hits.value.length)
 const measureText = computed(() => {
-  const value = tools.measured.value
-  return Number.isFinite(value) ? formatMeasureDistance(value) : ''
+  if (tools.pointCount.value === 0) return '点击模型表面设置起点'
+  if (tools.pointCount.value === 1) return '已选起点，点击模型表面设置终点'
+  return `直线距离 ${formatMeasureDistance(tools.measured.value)}，再点一次开始新测量`
 })
 
-/** 下拉给回来的是裸字符串，在这里收窄回联合类型；对不上就当没改。 */
-function onAxis(next: string): void {
-  const found = AXIS_OPTIONS.find((item) => item.value === next)
-  if (found !== undefined) clipAxis.value = found.value
+function selectHit(hit: TwinSearchHit | undefined): void {
+  if (hit === undefined) return
+  if (locate(hit)) {
+    query.value = ''
+  } else {
+    feedback.value = `“${hit.label}”没有可定位的模型几何`
+  }
 }
+
+function onAxis(value: string): void {
+  const axis = AXIS_OPTIONS.find((item) => item.value === value)
+  if (axis !== undefined) clipAxis.value = axis.value
+}
+
+watch([query, () => props.ready], () => {
+  feedback.value = ''
+})
 </script>
 
 <template>
-  <div class="twin-tools" data-test="twin-scene-tools">
-    <div class="twin-tools__row">
+  <DtDisclosure
+    title="场景工具"
+    class="twin-tools"
+    data-test="twin-scene-tools"
+    data-dashboard-control-corner="top-left"
+    @update:open="
+      (open) => {
+        if (!open && tools.measuring.value) tools.toggleMeasure()
+      }
+    "
+  >
+    <div class="twin-tools__search">
       <DtInput
-        :model-value="query"
+        v-model="query"
         type="search"
         size="sm"
         aria-label="场景内搜索"
-        placeholder="搜部件 / 层级 / 节点"
-        class="twin-tools__grow"
-        @update:model-value="query = $event"
-      />
-      <DtButton
-        variant="soft"
-        intent="neutral"
-        size="sm"
-        icon="download"
-        aria-label="截图导出"
-        title="导出当前画面为 PNG"
-        @click="tools.screenshot()"
-      />
-      <DtButton
-        :variant="tools.measuring.value ? 'solid' : 'soft'"
-        intent="neutral"
-        size="sm"
-        icon="ruler"
-        aria-label="两点测量"
-        title="两点测量：点两下模型量直线距离；开着时不触发部件点击"
-        @click="tools.toggleMeasure()"
-      />
-      <DtButton
-        v-if="tools.legend.value.length > 0"
-        :variant="legendOpen ? 'solid' : 'soft'"
-        intent="neutral"
-        size="sm"
-        icon="palette"
-        aria-label="颜色图例"
-        title="颜色图例：这些颜色分别代表什么"
-        @click="legendOpen = !legendOpen"
-      />
+        placeholder="搜索部件或模型节点"
+        :disabled="!ready"
+        @enter="selectHit(hits[0])"
+        @keydown.esc="query = ''"
+      >
+        <template #leading><DtIcon name="search" :size="14" /></template>
+      </DtInput>
+      <ul
+        v-if="hits.length > 0 && ready"
+        class="twin-tools__list"
+        aria-label="场景搜索结果"
+      >
+        <li v-for="hit in hits" :key="`${hit.kind}:${hit.id}`">
+          <DtButton
+            variant="ghost"
+            size="sm"
+            block
+            class="twin-tools__hit"
+            @click="selectHit(hit)"
+          >
+            <span class="twin-tools__kind">{{
+              hit.kind === 'part' ? '部件' : '节点'
+            }}</span>
+            <span class="twin-tools__label" :title="hit.label">{{
+              hit.label
+            }}</span>
+          </DtButton>
+        </li>
+        <li v-if="hidden > 0" class="twin-tools__note">
+          另有 {{ hidden }} 项，输入更多文字可缩小范围
+        </li>
+      </ul>
+      <p
+        v-if="feedback || (ready && query.trim() && hits.length === 0)"
+        role="status"
+        class="twin-tools__note"
+      >
+        {{ feedback || '没有匹配的部件或节点' }}
+      </p>
     </div>
-
     <div class="twin-tools__row">
       <DtSelect
         :model-value="clipAxis"
         :options="AXIS_OPTIONS"
         aria-label="剖切轴"
         size="sm"
-        class="twin-tools__grow"
+        class="twin-tools__axis"
         @update:model-value="onAxis"
       />
-      <DtSlider
-        v-if="clipAxis !== 'none'"
-        :model-value="clipRatio"
-        :range="CLIP_RANGE"
-        label="剖切位置"
-        size="sm"
-        class="twin-tools__grow"
-        @update:model-value="clipRatio = $event"
+      <DtIconButton
+        icon="home"
+        label="初始视角"
+        tooltip="回到场景打开时的视角"
+        :disabled="!ready"
+        @click="emit('restore')"
+      />
+      <DtIconButton
+        icon="ruler"
+        label="两点测量"
+        tooltip="在模型表面选取起点和终点"
+        :variant="tools.measuring.value ? 'solid' : 'ghost'"
+        :pressed="tools.measuring.value"
+        :disabled="!ready"
+        @click="tools.toggleMeasure()"
+      />
+      <DtIconButton
+        v-if="tools.legend.value.length > 0"
+        icon="palette"
+        label="颜色图例"
+        :variant="legendOpen ? 'solid' : 'ghost'"
+        :pressed="legendOpen"
+        @click="legendOpen = !legendOpen"
+      />
+      <DtIconButton
+        icon="download"
+        label="截图导出"
+        tooltip="导出模型、标注和信息牌为 PNG"
+        :loading="exporting"
+        :disabled="!ready"
+        @click="exportPng"
       />
     </div>
-
-    <p v-if="tools.measuring.value" class="twin-tools__hint text-xs">
-      {{
-        measureText === '' ? '点两下模型量直线距离' : `直线距离 ${measureText}`
-      }}
+    <p v-if="exportError" role="alert" class="twin-tools__note">
+      {{ exportError }}
     </p>
-
-    <dl v-if="legendOpen" class="twin-tools__legend">
+    <DtSlider
+      v-if="clipAxis !== 'none'"
+      v-model="clipRatio"
+      :range="CLIP_RANGE"
+      label="剖切位置"
+      size="sm"
+    />
+    <p v-if="tools.measuring.value" role="status" class="twin-tools__note">
+      {{ measureText }}
+    </p>
+    <dl
+      v-if="legendOpen && tools.legend.value.length"
+      class="twin-tools__legend"
+    >
       <div
         v-for="entry in tools.legend.value"
         :key="`${entry.group}:${entry.label}:${entry.color}`"
@@ -133,121 +211,96 @@ function onAxis(next: string): void {
                 : `var(${entry.token}, ${entry.color})`,
           }"
         />
-        <dd class="twin-tools__legend-label text-xs">
+        <dd class="twin-tools__legend-label">
           {{ entry.group }} · {{ entry.label }}
         </dd>
       </div>
     </dl>
-
-    <ul v-if="tools.hits.value.length > 0" class="twin-tools__list">
-      <li v-for="hit in tools.hits.value" :key="`${hit.kind}:${hit.id}`">
-        <DtButton
-          variant="ghost"
-          intent="neutral"
-          size="sm"
-          block
-          class="twin-tools__hit"
-          @click="tools.locate(hit)"
-        >
-          <span class="twin-tools__kind">{{ KIND_LABELS[hit.kind] }}</span>
-          <span class="twin-tools__label">{{ hit.label }}</span>
-        </DtButton>
-      </li>
-      <li v-if="hidden > 0" class="twin-tools__more text-xs">
-        还有 {{ hidden }} 条没显示，再输入几个字缩小范围
-      </li>
-    </ul>
-  </div>
+  </DtDisclosure>
 </template>
 
 <style scoped lang="scss">
 .twin-tools {
   position: absolute;
-  top: 12px;
+  top: var(--twin-top-inset, 12px);
   left: 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  width: 15rem;
+  width: max-content;
+  max-width: calc(100% - 24px);
+  max-height: calc(100% - var(--twin-top-inset, 12px) - 12px);
+  overflow: auto;
+  color: var(--text-secondary);
+  background: var(--surface-overlay);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--fx-shadow-modal);
+  backdrop-filter: blur(8px);
 
-  &__row {
-    display: flex;
-    gap: 4px;
-    align-items: center;
+  &[open] {
+    width: min(16.75rem, calc(100% - 24px));
+  }
+  .twin-scene:has(.twin-viewpoints) > & {
+    max-width: calc(56% - 16px);
+  }
+  .twin-scene:has(.twin-structure) > & {
+    max-height: calc(
+      60% - var(--twin-top-inset, 12px) - var(--twin-bottom-inset, 12px)
+    );
+  }
+  :deep(.dt-disclosure__body) {
+    gap: 6px;
+    padding: 0 8px 8px;
+  }
+  :deep(.dt-disclosure__summary) {
+    gap: 8px;
+    padding: 6px 10px;
   }
 
-  &__grow {
-    flex: 1;
-    min-width: 0;
-  }
-
-  &__hint {
-    margin: 0;
-    padding: 2px 6px;
-    color: var(--text-secondary);
-    background: var(--surface-sunken);
-    border-radius: var(--radius-md);
-  }
-
-  &__legend {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    margin: 0;
-    padding: 4px 6px;
-    background: var(--surface-sunken);
-    border: 1px solid var(--border-default);
-    border-radius: var(--radius-md);
-  }
-
+  &__row,
   &__legend-row {
     display: flex;
-    gap: 6px;
     align-items: center;
+    gap: 2px;
   }
-
+  &__row {
+    flex-wrap: wrap;
+  }
+  &__axis {
+    flex: 1 0 6rem;
+  }
+  &__list,
+  &__legend {
+    margin: 0;
+    padding: 0;
+    max-height: 9rem;
+    overflow-y: auto;
+    list-style: none;
+  }
+  &__hit {
+    justify-content: flex-start;
+    gap: 6px;
+  }
+  &__kind {
+    flex: none;
+    color: var(--accent-on-surface);
+  }
+  &__label {
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  &__note,
+  &__legend-label {
+    margin: 0;
+    padding: 3px 4px;
+    font-size: var(--font-size-caption);
+    overflow-wrap: anywhere;
+  }
   &__swatch {
     flex: none;
     width: 10px;
     height: 10px;
     border-radius: var(--radius-sm);
-  }
-
-  &__legend-label {
-    margin: 0;
-    color: var(--text-secondary);
-  }
-
-  &__list {
-    max-height: 14rem;
-    margin: 0;
-    padding: 0;
-    overflow-y: auto;
-    list-style: none;
-    background: var(--surface-sunken);
-    border: 1px solid var(--border-default);
-    border-radius: var(--radius-md);
-  }
-
-  &__hit {
-    justify-content: flex-start;
-    gap: 6px;
-  }
-
-  &__kind {
-    flex: none;
-    color: var(--text-disabled);
-  }
-
-  &__label {
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-  }
-
-  &__more {
-    padding: 3px 6px;
-    color: var(--text-disabled);
   }
 }
 </style>

@@ -39,6 +39,17 @@ export default defineModule({
   contentKeys: ['title', SHOW_TITLE_CONFIG_KEY, CONTAINER_CONFIG_KEY],
   configSchema: [
     {
+      key: SHOW_TITLE_CONFIG_KEY,
+      label: '显示标题条',
+      type: 'boolean',
+      help: '标题条占用顶部 28 px，切换后子节点的内容区起点随之移动。',
+      group: '标题',
+      // ⚠ 改这一项会挪动**存量**容器里全部子节点：标题条占 28px 内容区高度，
+      //   而子节点坐标以内容区左上角为原点
+      default: true,
+      span: 'half',
+    },
+    {
       key: 'title',
       label: '标题',
       type: 'string',
@@ -48,16 +59,6 @@ export default defineModule({
       placeholder: '留空则隐藏标题文字',
       // 标题文本只在标题条里渲染，条关着时填了不会上屏 → 面板同步隐藏，免得「填了没反应」
       when: { key: SHOW_TITLE_CONFIG_KEY, in: [true] },
-    },
-    {
-      key: SHOW_TITLE_CONFIG_KEY,
-      label: '显示标题条',
-      type: 'boolean',
-      group: '标题',
-      // ⚠ 改这一项会挪动**存量**容器里全部子节点：标题条占 28px 内容区高度，
-      //   而子节点坐标以内容区左上角为原点
-      default: true,
-      span: 'half',
     },
     {
       key: 'accent',
@@ -70,7 +71,7 @@ export default defineModule({
     },
     {
       key: 'background',
-      label: '背景',
+      label: '背景色',
       type: 'color',
       group: '外观',
       default: '',
@@ -92,7 +93,7 @@ export default defineModule({
       key: 'radius',
       label: '圆角 (px)',
       type: 'number',
-      group: '外观',
+      group: '圆角与边框',
       default: 4,
       min: 0,
       max: 32,
@@ -103,7 +104,7 @@ export default defineModule({
       key: 'showBorder',
       label: '描边',
       type: 'boolean',
-      group: '外观',
+      group: '圆角与边框',
       // ⚠ 缺省是**关**：容器一直没有边框，回落成开会给存量大屏里每一个容器
       //   凭空描一圈线
       default: false,
@@ -114,7 +115,7 @@ export default defineModule({
       key: 'borderWidth',
       label: '描边粗细 (px)',
       type: 'number',
-      group: '外观',
+      group: '圆角与边框',
       default: 1,
       min: 0,
       max: 8,
@@ -126,16 +127,17 @@ export default defineModule({
       key: 'showDotGrid',
       label: '点阵底纹',
       type: 'boolean',
-      group: '外观',
+      group: '点阵底纹',
       default: true,
       span: 'half',
       help: '在内容区显示点阵底纹，用于辅助识别子节点可用区域。',
     },
     {
       key: 'dotSize',
-      label: '点径 (px)',
+      label: '圆点半径 (px)',
       type: 'number',
-      group: '外观',
+      help: '每个圆点的半径。点距控制圆点之间的距离，可分别调节大小与疏密。',
+      group: '点阵底纹',
       default: 1,
       min: 1,
       max: 6,
@@ -147,7 +149,8 @@ export default defineModule({
       key: 'dotGap',
       label: '点距 (px)',
       type: 'number',
-      group: '外观',
+      group: '点阵底纹',
+      help: '相邻圆点中心之间的距离，数值越小点阵越密。',
       default: 16,
       min: 4,
       max: 64,
@@ -159,7 +162,7 @@ export default defineModule({
       key: 'dotOpacity',
       label: '点阵浓度',
       type: 'number',
-      group: '外观',
+      group: '点阵底纹',
       default: 0.12,
       min: 0,
       max: 1,
@@ -171,6 +174,7 @@ export default defineModule({
       key: CONTAINER_CONFIG_KEY,
       label: '内部布局',
       type: 'object',
+      span: 'full',
       group: '布局',
       // ⚠ 整块缺省写在这里，不从子字段拼：两个形状一定会漂（shared/config.ts）
       default: { pad: CONTAINER_PAD_DEFAULT_PX },

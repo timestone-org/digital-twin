@@ -115,12 +115,14 @@ function materialsOf(object: Renderable): THREE.Material[] {
   return Array.isArray(object.material) ? object.material : [object.material]
 }
 
-function basicColorOf(object: Renderable): string {
+function surfaceColorOf(object: Renderable): string {
   const material = materialsOf(object)[0]
-  if (!(material instanceof THREE.MeshBasicMaterial)) {
-    throw new Error('这一件本该是基础材质')
-  }
-  return material.color.getHexString()
+  const color: unknown =
+    material instanceof THREE.ShaderMaterial
+      ? material.uniforms['uColor']?.value
+      : null
+  if (!(color instanceof THREE.Color)) throw new Error('底座表面缺少颜色')
+  return color.getHexString()
 }
 
 function uniformNumber(object: Renderable, name: string): number {
@@ -542,6 +544,43 @@ describe('基准原点', () => {
 })
 
 describe('释放', () => {
+  it('编辑无关配置后复用反射目标并连续播放扫描动画', () => {
+    const layer = new SceneEffectsLayer()
+    const config = effects({
+      pedestal: pedestal({ enabled: true, reflection: 'soft' }),
+      lightColumn: lightColumn({ enabled: true }),
+    })
+    layer.build(config)
+    layer.update(0.8)
+    const scan = partOf(layer, 'twin-light-beam')
+    const progress = uniformNumber(scan, 'uProgress')
+    const reflection = reflectionOf(layer).getRenderTarget()
+    const dispose = vi.spyOn(reflection, 'dispose')
+
+    layer.build(structuredClone(config))
+
+    expect(reflectionOf(layer).getRenderTarget()).toBe(reflection)
+    expect(dispose).not.toHaveBeenCalled()
+    expect(uniformNumber(partOf(layer, 'twin-light-beam'), 'uProgress')).toBe(
+      progress,
+    )
+    layer.dispose()
+    expect(dispose).toHaveBeenCalledOnce()
+  })
+
+  it('相同特效配置在宿主主题色变化后重新取色', () => {
+    const host = hostWith('--stage-tone', '#00ff88')
+    const config = effects({
+      pedestal: pedestal({ enabled: true, color: '--stage-tone' }),
+    })
+    const layer = new SceneEffectsLayer()
+    layer.build(config, host)
+    host.style.setProperty('--stage-tone', '#ff0033')
+    layer.build(config, host)
+    expect(surfaceColorOf(partOf(layer, 'twin-pedestal-ring'))).toBe('ff0033')
+    layer.dispose()
+  })
+
   it('每一份几何与材质都 dispose 掉', () => {
     const layer = new SceneEffectsLayer()
     layer.build(allOn())
@@ -762,7 +801,7 @@ describe('取色', () => {
       effects({ pedestal: pedestal({ enabled: true, color: '#123456' }) }),
     )
 
-    expect(basicColorOf(partOf(layer, 'twin-pedestal-ring'))).toBe('123456')
+    expect(surfaceColorOf(partOf(layer, 'twin-pedestal-ring'))).toBe('123456')
   })
 
   it('token 从宿主的级联里取', () => {
@@ -773,7 +812,7 @@ describe('取色', () => {
       host,
     )
 
-    expect(basicColorOf(partOf(layer, 'twin-pedestal-ring'))).toBe('00ff88')
+    expect(surfaceColorOf(partOf(layer, 'twin-pedestal-ring'))).toBe('00ff88')
   })
 
   // 取不出的色规格不许把整层带崩：外观退到兜底色，配置错另有校验去报
@@ -786,7 +825,7 @@ describe('取色', () => {
       }),
     )
 
-    expect(basicColorOf(partOf(layer, 'twin-pedestal-ring'))).toBe('00cefc')
+    expect(surfaceColorOf(partOf(layer, 'twin-pedestal-ring'))).toBe('00cefc')
     expect(namesOf(layer)).toContain('twin-light-beam')
   })
 
@@ -796,6 +835,6 @@ describe('取色', () => {
       effects({ pedestal: pedestal({ enabled: true, color: '--stage-tone' }) }),
     )
 
-    expect(basicColorOf(partOf(layer, 'twin-pedestal-ring'))).toBe('00cefc')
+    expect(surfaceColorOf(partOf(layer, 'twin-pedestal-ring'))).toBe('00cefc')
   })
 })

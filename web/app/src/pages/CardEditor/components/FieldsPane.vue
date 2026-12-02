@@ -6,11 +6,12 @@
  * 这里白拿（MODULE_DATA_CARD_DESIGN §3.1）。
  */
 import type { ConfigField } from '@dt/contracts'
-import { DtEmpty, DtField, DtHelpTip } from '@dt/ui'
-import { computed } from 'vue'
+import { DtEmpty, DtHelpTip } from '@dt/ui'
+import { configDefaults } from '@dt/modules'
+import { computed, inject } from 'vue'
 
-import { formGroups } from '@/features/dashboard/configForm'
-import ConfigFieldControl from '@/features/dashboard/controls/ConfigFieldControl.vue'
+import { CONFIG_FORM_ROOT, formGroups } from '@/features/dashboard/configForm'
+import ConfigFormField from '@/features/dashboard/controls/ConfigFormField.vue'
 
 const props = defineProps<{
   /** 选中那一行的字段声明；没选中给空表。 */
@@ -23,7 +24,14 @@ const props = defineProps<{
 
 const emit = defineEmits<{ update: [key: string, value: unknown] }>()
 
-const groups = computed(() => formGroups(props.schema, props.row))
+const values = computed(() => ({
+  ...configDefaults(props.schema),
+  ...props.row,
+}))
+const root = inject(CONFIG_FORM_ROOT, null)
+const groups = computed(() =>
+  formGroups(props.schema, values.value, root?.value),
+)
 </script>
 
 <template>
@@ -41,22 +49,21 @@ const groups = computed(() => formGroups(props.schema, props.row))
         <h3 class="ce-fields__head">{{ title }}</h3>
         <DtHelpTip v-if="help !== ''" :text="help" :label="`${title}说明`" />
       </div>
-      <div v-for="group in groups" :key="group.title" class="ce-fields__grid">
-        <DtField
+      <div v-for="group in groups" :key="group.title" class="dt-config-grid">
+        <h4
+          v-if="groups.length > 1"
+          class="dt-config-subgroup dt-config-grid__wide"
+        >
+          {{ group.title }}
+        </h4>
+        <ConfigFormField
           v-for="field in group.fields"
           :key="field.key"
-          :class="{ 'ce-fields__cell--half': field.span === 'half' }"
-          :label="field.label"
-          :help="field.help"
-          size="sm"
-        >
-          <ConfigFieldControl
-            :field="field"
-            :value="row[field.key]"
-            :depth="0"
-            @update="(value: unknown) => emit('update', field.key, value)"
-          />
-        </DtField>
+          :field="field"
+          :value="values[field.key]"
+          :depth="0"
+          @update="(value) => emit('update', field.key, value)"
+        />
       </div>
     </template>
   </div>
@@ -72,21 +79,5 @@ const groups = computed(() => formGroups(props.schema, props.row))
   color: var(--text-disabled);
   font-size: var(--font-size-caption);
   letter-spacing: 0.06em;
-}
-
-.ce-fields__grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px 8px;
-}
-
-.ce-fields__grid > :not(.ce-fields__cell--half) {
-  grid-column: 1 / -1;
-}
-
-@container (max-width: 320px) {
-  .ce-fields__grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 </style>

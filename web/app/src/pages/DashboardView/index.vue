@@ -220,7 +220,12 @@ onBeforeUnmount(() => {
       />
     </div>
 
-    <div v-else data-test="dashboard-stage" :style="stageStyle">
+    <div
+      v-else
+      class="dt-dashboard-stage"
+      data-test="dashboard-stage"
+      :style="stageStyle"
+    >
       <NodeTree
         :nodes="tree.roots"
         :design="design"
@@ -269,8 +274,8 @@ onBeforeUnmount(() => {
 
     <div
       v-if="!embed.isEmbedded.value"
-      class="absolute left-4 top-4 transition-opacity duration-300"
-      :class="chromeVisible ? 'opacity-100' : 'opacity-0'"
+      class="dashboard-back absolute left-4 top-4 transition-opacity duration-300 focus-within:opacity-100"
+      :class="chromeVisible ? 'opacity-100' : 'pointer-events-none opacity-0'"
     >
       <DtButton size="sm" variant="soft" icon="chevron-left" @click="back">
         返回工作台
@@ -278,3 +283,11 @@ onBeforeUnmount(() => {
     </div>
   </div>
 </template>
+
+<style scoped lang="scss">
+.dt-dashboard-stage:has(:deep([data-dashboard-control-corner='top-left']))
+  ~ .dashboard-back {
+  left: 50%;
+  transform: translateX(-50%);
+}
+</style>

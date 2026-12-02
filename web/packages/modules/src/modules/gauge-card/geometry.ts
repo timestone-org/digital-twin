@@ -46,7 +46,7 @@ export const GAUGE_ARC_PATH_LENGTH = 100
 
 /** 弧的张角区间与缺省（270° = 底部留 90° 缺口，逐字取自参考仓的 225°→495°）。 */
 export const GAUGE_ARC_SPAN_MIN = 180
-export const GAUGE_ARC_SPAN_MAX = 300
+export const GAUGE_ARC_SPAN_MAX = 360
 export const GAUGE_ARC_SPAN_DEFAULT = 270
 
 /** 刻度个数的区间与缺省（参考仓 target-progress 写死 4 个等距刻度）。 */
@@ -169,7 +169,7 @@ export function polarToCartesian(
 
 /**
  * 张角 → 起止角，缺口永远在正下方居中（张角 270° 即参考仓的 225°→495°）。
- * @param spanDeg 张角，钳进 [180, 300]，非有限数回落 270
+ * @param spanDeg 张角，钳进 [180, 360]，非有限数回落 270
  */
 export function arcAngles(spanDeg: number): GaugeArcAngles {
   const span = clampFinite(
@@ -178,7 +178,7 @@ export function arcAngles(spanDeg: number): GaugeArcAngles {
     GAUGE_ARC_SPAN_MAX,
     GAUGE_ARC_SPAN_DEFAULT,
   )
-  const start = 360 - span / 2
+  const start = span === GAUGE_ARC_SPAN_MAX ? 0 : 360 - span / 2
   return { start, end: start + span }
 }
 
@@ -196,8 +196,7 @@ export function arcRadius(thickness: number): number {
  * 生成一段弧的 `d`。
  * ⚠ 大弧标志（`A` 指令的第四个数）必须跟着张角翻：超过 180° 还写 0，SVG 会挑
  * **短的那一边**画——每个数都对，弧却是反的。
- * ⚠ 张角满 360° 时起点与终点重合，一条 `A` 指令画出来是个点（这也是 `arcAngles`
- * 把张角钳到 300° 的原因）。
+ * 满圆的起点与终点重合，用两个连续的半圆描述整条路径。
  * @param cx 圆心横坐标
  * @param cy 圆心纵坐标
  * @param radius 半径
@@ -216,7 +215,13 @@ export function describeArc(
   const sweep = (((endAngle - startAngle) % 360) + 360) % 360
   const largeArc = sweep > 180 ? 1 : 0
   const r = round(radius)
-  return `M ${round(from.x)} ${round(from.y)} A ${r} ${r} 0 ${largeArc} 1 ${round(to.x)} ${round(to.y)}`
+  const move = `M ${round(from.x)} ${round(from.y)}`
+  const arc = `A ${r} ${r} 0 ${largeArc} 1`
+  if (endAngle - startAngle === 360) {
+    const opposite = polarToCartesian(cx, cy, radius, startAngle + 180)
+    return `${move} ${arc} ${round(opposite.x)} ${round(opposite.y)} ${arc} ${round(to.x)} ${round(to.y)}`
+  }
+  return `${move} ${arc} ${round(to.x)} ${round(to.y)}`
 }
 
 /**
@@ -285,8 +290,9 @@ export function arcFrame(
   const stroke = resolveThickness('arc', thickness)
   const radius = arcRadius(thickness)
   const c = GAUGE_ARC_CENTER
-  const { start } = arcAngles(spanDeg)
-  const endY = polarToCartesian(c, c, radius, start).y
+  const { start, end } = arcAngles(spanDeg)
+  const endY =
+    end - start === 360 ? c + radius : polarToCartesian(c, c, radius, start).y
   const arcBottom = Math.max(endY, c) + stroke / 2 + ARC_EDGE_PAD
   const room = c + radius * (needle ? NEEDLE_READOUT_ROOM : CENTER_READOUT_ROOM)
   // ⚠ 比例按取整后的取景算：viewBox 用的是取整值，两边各取各的会让读数偏一点

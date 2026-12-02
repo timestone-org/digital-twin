@@ -9,6 +9,25 @@
 // 渲染路径。改这里之前先读那份文件的注释。
 
 @layer components {
+  [data-dashboard-background='mesh'] {
+    --dashboard-stage-override: var(--dashboard-mesh-image);
+  }
+  [data-dashboard-background='mesh-dots'] {
+    --dashboard-stage-override:
+      var(--dashboard-dot-image), var(--dashboard-mesh-image);
+    --dashboard-stage-size: 26px 26px, auto, auto, auto;
+  }
+  [data-dashboard-background='solid'] {
+    --dashboard-stage-override: none;
+  }
+  .dt-dashboard-stage {
+    background-image: var(
+      --dashboard-stage-override,
+      var(--dashboard-stage-image)
+    );
+    background-size: var(--dashboard-stage-size, auto);
+  }
+
   // 卡片框：背景 + 描边 + 圆角。bare 模块不套这层，只在显式配了边框样式时挂下面的浮层。
   .dt-module--card {
     border: 1px solid var(--card-border);
@@ -16,6 +35,7 @@
     border-width: var(--card-border-side, 1px);
     border-radius: var(--card-radius);
     background: var(--card-bg);
+    padding: var(--card-content-padding, 0);
     // 常驻动效（呼吸描边）。值是完整 animation 简写串，任何描边样式都能叠
     animation: var(--card-anim, none);
     // ⚠ 缺省必须是 none：非 none 的 backdrop-filter 会新建合成层与层叠上下文，
@@ -38,9 +58,17 @@
   // `:hover{box-shadow:var(--card-hover-glow)}` 的话，变量缺席时整条声明失效成 none，
   // 反而把 glow / double / dashed 自带的阴影在悬停时抹掉。
   .dt-module--hover-glow:hover {
-    box-shadow:
+    --card-hover-shadow:
       0 5.4px 28.8px rgba(var(--accent-primary-rgb), 0.15),
       inset 0 0 15.36px rgba(var(--accent-primary-rgb), 0.1);
+    box-shadow: var(--card-hover-shadow);
+  }
+
+  /* 玻璃卡片叠加显式启用的悬停辉光。 */
+  .dt-module--card.dt-card-border--glass.dt-module--hover-glow:hover {
+    box-shadow:
+      inset 0 1px 0 var(--border-strong),
+      var(--card-hover-shadow);
   }
 
   // 纯描边浮层：bare 模块（页头、文本块、3D 孪生……）用它拿到同一套边框语言。
@@ -64,6 +92,30 @@
   .dt-module--card.dt-card-border--solid,
   .dt-module__border.dt-card-border--solid {
     border-style: solid;
+  }
+
+  .dt-module--card.dt-card-border--glass,
+  .dt-module--glass-surface {
+    --card-title-shadow: none;
+    background:
+      linear-gradient(155deg, var(--fx-sheen), transparent 66%), var(--card-bg);
+    border-radius: var(--card-radius);
+    box-shadow: inset 0 1px 0 var(--border-strong);
+    backdrop-filter: var(--card-backdrop-blur, blur(14px));
+  }
+
+  .dt-module--card.dt-card-border--glass {
+    padding: var(--card-content-padding, 14px);
+    transition:
+      transform var(--motion-enter) var(--motion-ease-enter),
+      border-color var(--motion-fast);
+  }
+
+  @media (hover: hover) and (prefers-reduced-motion: no-preference) {
+    .dt-module--card.dt-card-border--glass:hover {
+      transform: translateY(calc(-1 * var(--card-hover-lift, 1px)));
+      border-color: var(--card-border-hover);
+    }
   }
 
   // 呼吸描边：实线 + 明暗呼吸（--card-border ⇄ --card-border-hover）。
@@ -331,6 +383,9 @@
     .dt-module--card,
     .dt-module__border {
       animation: none;
+    }
+    .dt-module--card:hover {
+      transform: none;
     }
   }
 }

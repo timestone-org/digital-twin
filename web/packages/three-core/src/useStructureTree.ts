@@ -6,7 +6,6 @@
  */
 import { computed, ref, type ComputedRef, type Ref } from 'vue'
 
-import type { CameraFlight } from './cameraFlight'
 import { buildSceneTree, objectAtUid, type SceneTreeNode } from './sceneTree'
 import type { SceneCore } from './sceneCore'
 import * as THREE from 'three'
@@ -16,7 +15,7 @@ export interface StructureTreeOptions {
   /** 模型换了要重建树；宿主在装载完成后调 `rebuild`。 */
   enabled: () => boolean
   /** 相机飞行；定位与切视点共用宿主的这一段。 */
-  flight: CameraFlight
+  focusBox: (core: SceneCore, box: THREE.Box3) => void
   /**
    * 手动隐藏的对象变了；宿主转给部件层。
    * ⚠ 部件层每帧按距离规则写显隐，不告诉它的话一转镜头被藏的部件就回来了。
@@ -108,7 +107,8 @@ export function useStructureTree(options: StructureTreeOptions): StructureTree {
       const core = options.core()
       const object = core === null ? null : objectAtUid(core.modelRoot, uid)
       if (core === null || object === null) return
-      options.flight.flyToBox(core, new THREE.Box3().setFromObject(object))
+      const box = new THREE.Box3().setFromObject(object)
+      if (!box.isEmpty()) options.focusBox(core, box)
     },
     rebuild: () => {
       // ⚠ 先把手动隐藏的恢复再清记录：换模型时不恢复的话，那些对象带着

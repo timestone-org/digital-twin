@@ -15,7 +15,7 @@
 
 | # | 结论 | 为什么它是实质的 |
 |---|---|---|
-| 1 | 收成 **4 个**模块而不是 2 个 | `layout` 一个枚举同时管两套互斥语义：行列表档下 `columns` / `gridRows` 全是死配置，网格档下滚动 / 分组 / 表头 / 行筛选全是死配置。而 `ConfigField.when` 只判**同级单条件**（`configForm.ts` 的 `isFieldVisible` 就一行 `condition.in.includes(config[condition.key])`），盖不住这种交叉 |
+| 1 | 收成 **4 个**模块而不是 2 个 | `layout` 一个枚举同时管两套互斥语义：行列表档下 `columns` / `gridRows` 全是死配置，网格档下滚动 / 分组 / 表头 / 行筛选全是死配置。每条条件引用一个控制字段，两种布局混用会增加大量交叉开关 |
 | 2 | `entity-gauge` **本期做**，与 `target-progress` 一起进 `gauge-card` | 它的 arc / linear / tank / thermometer 四档是纯 SVG + CSS，`index.ts` 与 `Component.vue` 零 echarts 依赖（对照 `efficiency-overview/Component.vue` 真的 `import` 了 `shared/chart/echarts`）。「暂不迁 echarts 模块」这条豁免覆盖不到它 |
 | 3 | 行结构改成**声明式**：`lead ｜ 最多三段 lines ｜ tail` 外加一条扩展指标行 | 固定纵向段序表达不出四个参考模块的真实排版（`.vsl-meta-row` / `.tl-row2` / `.al-row` / `.src-foot` 全是「同一行左右分列」）。逐个取值见 §2.2 |
 | 4 | 每行**两个**徽章位：`badge` + `tag` | `source-list` 的 `.src-meta` 与 `terminal-list-v2` 的 `.tl-row1` 同时挂 `StatusBadge` 与一个分类文字 chip。单选枚举装不下两个，选了 device 就整片丢掉分类标签 |
@@ -65,7 +65,7 @@
 
 **「单卡 / 多卡网格」与「行列表」不是同一个模块的两档。** 目标仓的 `metric-card` 确实用一个
 `layout: auto|grid|list` 枚举供着三者，但它只有 13 个字段、没有滚动 / 分组 / 表头 / 行筛选
-/ 进度条。一旦把这些加进来，两档各自的死配置就超过一半，而 `when` 只能挂一个同级条件：
+/ 进度条。一旦把这些加进来，两档各自的死配置就超过一半，而每条 `when` 只指定一个控制字段：
 `scrollConfigFields` 返回的 `scrollSpeed` 已经占用了 `when: { key: 'autoScroll', in: [true] }`，
 再加不了第二个条件，于是网格档下必然摆出一个不生效的滚动开关。
 
@@ -602,9 +602,10 @@ N 次调用的代价可以忽略。
 ⚠ `color` 填了就固定纯色并压过渐变（渐变三前提的第二条）。
 ⚠ `emitValue` 空串 = 这一行/格点了不上抛。
 
-### 5.4 `ConfigField.when` 只判同级单条件
+### 5.4 配置项的条件显示
 
-`isFieldVisible` 的正文就一行 `condition.in.includes(config[condition.key])`。
+每条 `when` 指定一个控制字段和一组允许值。默认读取同级字段。嵌套项可以用
+`scope: 'root'` 读取模块顶层字段。面板按铺过默认值的配置判断，并沿控制字段的条件链检查。
 切成四个模块之后，下列死配置**自动消失**，不再需要 `when`：
 
 | 原来的死配置 | 现在归谁 |
@@ -615,11 +616,8 @@ N 次调用的代价可以忽略。
 | 卡片档下的 `meter` 那 11 个子旋钮 | 只在 `info-list`（`gauge-card` 有自己的 `shape` + `geometry`） |
 | 非仪表模块的 `arcSpan` / `tankWidth` / `bulbSize` | 只在 `gauge-card` 的 `geometry` 簇 |
 
-剩下的单条件 `when` 各自成立（同级、单键）：`info-list` 的 `columnHeader` 与 `unitPlace: 'column'`
-挂 `rowLayout`；`gauge-card` 的 `geometry` / `scale` 子键在簇内挂 `shape`——⚠ 不行，
-**簇内子字段的 `when` 判的是这一簇自己的同级取值**（`ObjectControl` 的
-`visibleFields` 传的 `values` 是簇内记录），判不到顶层的 `shape`。所以 `geometry` 的
-五个子键一律全摆，靠 `help` 说明「哪一档用哪个」，并在 §10 记为已知死配置。
+例如，仪表尺寸中的罐宽取决于模块顶层的储罐形状，阈值规则上限则取决于本行的运算符。
+批量编辑只显示所有选中模块同时满足顶层条件的子项。切换显示条件会保留各档已经填写的值。
 
 ### 5.5 层级：`MAX_DEPTH = 3` 的算术
 
@@ -1201,9 +1199,7 @@ config + values + meta.slots ──► rows.ts / cells.ts ──► RowView[] / 
 12. **`terminal-list-v2` 对非法分类静默归 `heating` 的口径不沿用。** 那是参考仓从 v1 到 v2
     的一处语义回归（脏数据被算进采暖的计数里）。新模型的分组键是自由字符串 `item.group`，
     认不出的行落进「其它」段且不计入任何 tab 计数——回到 v1 的口径。
-13. **`gauge-card` 的 `geometry` 五个子键全摆。** 簇内子字段的 `when` 判的是**簇内**同级取值
-    （`ObjectControl` 传的是簇记录），判不到顶层的 `shape`。所以「储罐宽度」在弧度盘档下
-    照样摆着，只能靠 `help` 说明。这是一处已知的死配置。
+13. **仪表的尺寸按所选形状显示。** 嵌套字段通过 §5.4 的顶层条件引用 `shape`。
 14. **`icon-kpi-group` 的 `rows`（网格行数等分）不迁。** 它在参考仓的缺省就是 `'auto'`，
     `info-card` 只保留 `columns`，行数一律由 `grid-auto-rows` 自适应。要等高行只能靠外层高度。
 15. **`kpi-card` 的 `valueScale` 不迁。** 参考仓它是叠在自适应字号上的 0.5–2 倍率，
@@ -1277,7 +1273,7 @@ config + values + meta.slots ──► rows.ts / cells.ts ──► RowView[] / 
 
 | 层 | 文件 | 守什么 |
 |---|---|---|
-| 清单 | `tests/modules/<type>/manifest.test.ts` | 身份（type/displayName/category/icon/chrome/`unsupportedChromeKeys === undefined`）；`ownsStatusDisplay` / `emitsInteractions` / `hostClickable` 三个都开、`isRequired` 一个都没有；`isEntityPinned` + `arrayFields` 逐个子槽；**`status` 子槽没有 `enumMap`**；`bindingRowCounts` / `bindingRowLabels` 的返回逐字；每个顶层字段都有 `default`；⚠ **`range.target` / `min` / `max` 那几个刻意没有 default** 的逐个断言；`when` 指的是真存在的同级字段；**行内没有第三层容器字段** |
+| 清单 | `tests/modules/<type>/manifest.test.ts` | 身份（type/displayName/category/icon/chrome/`unsupportedChromeKeys === undefined`）；`ownsStatusDisplay` / `emitsInteractions` / `hostClickable` 三个都开、`isRequired` 一个都没有；`isEntityPinned` + `arrayFields` 逐个子槽；**`status` 子槽没有 `enumMap`**；`bindingRowCounts` / `bindingRowLabels` 的返回逐字；每个顶层字段都有 `default`；⚠ **`range.target` / `min` / `max` 那几个刻意没有 default** 的逐个断言；`when` 引用的字段存在于声明的作用域；**行内没有第三层容器字段** |
 | 清单 | 同上 | ⭐ 每个 `preset.config` 的键都在 `configSchema` 顶层键集合里；⭐ 每个预设里的枚举取值都在该字段的 `options` 里；⭐ 每个预设都写全清单里的每一个 `type: 'object'` 簇，且子键顺序与该字段 `default` 逐字相同；⭐ 预设里的颜色一律 `var(--` 开头；⭐ `configPresets` 的 id 集合恰等于一份写死的期望清单 |
 | 清单 | `tests/modules/info-feed/manifest.test.ts` | ⭐ **槽刻意不是 entity-pinned**：断言 `isEntityPinned === undefined` **且** `bindingRowCounts === undefined`（这是它分家的全部理由，退化成 pinned 会让行数改由 config 决定而界面看不出） |
 | 挂载 | `tests/modules/<type>/presets.spec.ts` | ⭐ `it.each(manifest.configPresets)` 逐个挂载（`configDefaults(schema)` 铺缺省 + 预设 + 一组演示 items/values），每条断言三样：关键**修饰类**在 DOM 上、关键 **CSS 变量**在 `attributes('style')` 里、该预设声明要画的**件真的在 DOM 里**（徽章 / 分类 chip / 进度条 / 图标 / 表头 / tab 条 / 扩展指标行 / 时刻）。`it.each` 遍历清单本身 → 新增预设自动进闸 |

@@ -50,11 +50,14 @@ class ConfigOptionOut(OutputModel):
 
 
 class ConfigFieldConditionOut(OutputModel):
-    """条件显示：同级字段的当前值落在 `in_values` 里才渲染本字段。"""
+    """控制字段的值落在允许范围时显示。scope 为 root 时从模块顶层取值。"""
 
     key: str
     in_values: list[Any] = Field(
         validation_alias="in", serialization_alias="in"
+    )
+    scope: Literal["root"] | None = Field(
+        default=None, exclude_if=lambda value: value is None
     )
 
 

@@ -96,6 +96,13 @@ describe('求值', () => {
 })
 
 describe('配置字段', () => {
+  it('规则的条件、上下界与命中结果均可在字段旁查看说明', () => {
+    const fields = tableRulesField().itemSchema ?? []
+    expect(
+      fields.filter((field) => !field.help?.trim()).map((field) => field.key),
+    ).toEqual([])
+  })
+
   it('用的是共用那一份的键，不另起一个', () => {
     expect(tableRulesField().key).toBe(TABLE_RULES_KEY)
   })

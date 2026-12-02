@@ -156,12 +156,16 @@ describe('张角 → 起止角', () => {
     expect(arcAngles(Number.NaN)).toEqual(arcAngles(GAUGE_ARC_SPAN_DEFAULT))
   })
 
-  it('张角永远画得出来：满一圈时起点与终点重合，一条弧指令只剩一个点', () => {
-    for (const span of [0, 180, 270, 360, 1000]) {
-      const { start, end } = arcAngles(span)
-
-      expect([span, end - start < 360]).toEqual([span, true])
-    }
+  it('完整进度环从顶部顺时针绘制，两段半圆共用连续的填充长度', () => {
+    expect(arcAngles(360)).toEqual({ start: 0, end: 360 })
+    expect(arcPath(0, 360)).toBe(
+      'M 50 5.5 A 44.5 44.5 0 0 1 50 94.5 A 44.5 44.5 0 0 1 50 5.5',
+    )
+    expect(arcFrame(9, 360, false)).toMatchObject({
+      height: 100,
+      centerRatio: 0.5,
+    })
+    expect(arcAngleAt(25, 360)).toBe(90)
   })
 })
 

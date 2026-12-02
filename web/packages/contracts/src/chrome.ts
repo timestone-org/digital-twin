@@ -80,6 +80,7 @@ const BORDER_STYLE_VALUES = [
   'bracket',
   'cut',
   'breathe',
+  'glass',
   'none',
 ] as const
 
@@ -142,7 +143,7 @@ export const CHROME_KEYS = [
   { key: 'titleBarColorAlt', type: 'color' }, // 竖条脉动辅色
   { key: 'titlePulse', type: 'boolean' }, // 标题脉动
   { key: 'titlePulseDuration', type: 'number' }, // 脉动周期（秒）
-  { key: 'titleRule', type: 'enum', values: ['line', 'hatch'] }, // 标题右侧装饰带
+  { key: 'titleRule', type: 'enum', values: ['none', 'line', 'hatch'] }, // 标题右侧装饰带
   { key: 'titleRuleHeight', type: 'number' }, // 装饰带高度
   { key: 'titleRuleOpacity', type: 'number' }, // 装饰带透明度
 
@@ -161,6 +162,7 @@ export const CHROME_KEYS = [
   { key: 'textColor', type: 'color' }, // 正文字色
 
   /* 交互 */
+  { key: 'contentPadding', type: 'number' }, // 卡片内边距
   { key: 'backdropBlur', type: 'number' }, // 毛玻璃模糊
   { key: 'hoverLift', type: 'number' }, // 悬停上浮
   { key: 'hoverGlow', type: 'boolean' }, // 悬停辉光

@@ -1,0 +1,66 @@
+// 大屏配置网格按所在面板或嵌套行的可用宽度排布。
+@layer components {
+  .dt-config-grid {
+    display: grid;
+    grid-template-columns: repeat(
+      auto-fit,
+      minmax(min(100%, max(7rem, calc((100% - 0.625rem) / 2))), 1fr)
+    );
+    align-items: start;
+    gap: 0.75rem 0.625rem;
+    min-width: 0;
+  }
+
+  .dt-config-grid > *,
+  .dt-config-grid .dt-field,
+  .dt-config-grid .dt-field__label-row {
+    min-width: 0;
+  }
+
+  .dt-config-grid > :has(.dt-number) {
+    container: dt-number-cell / inline-size;
+  }
+
+  .dt-config-grid__wide {
+    grid-column: 1 / -1;
+  }
+
+  .dt-config-grid .dt-field__label {
+    overflow-wrap: anywhere;
+  }
+
+  .dt-config-grid .dt-help-tip {
+    flex: none;
+  }
+
+  .dt-config-grid .dt-help-tip__button {
+    min-width: 1.5rem;
+    min-height: 1.5rem;
+  }
+
+  .dt-config-toggle,
+  .dt-field.dt-config-toggle {
+    display: flex;
+    min-width: 0;
+    min-height: var(--ctl-h-sm);
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.4rem;
+  }
+
+  .dt-config-toggle > .dt-switch {
+    flex: none;
+  }
+
+  .dt-config-section {
+    --disclosure-pad-x: 0px;
+  }
+
+  .dt-config-subgroup {
+    margin: 0;
+    color: var(--text-secondary);
+    font-size: var(--font-size-caption);
+    font-weight: 600;
+  }
+}

@@ -122,6 +122,30 @@ describe('内核快照', () => {
 })
 
 describe('WebGL 替身', () => {
+  it('运行态导出与缩略图并发时共用同一替身，最后一次完成才还原', async () => {
+    const root = document.createElement('div')
+    const source = glHostIn(root, () => document.createElement('canvas'))
+    let finish = () => {}
+    const first = withGlSubstitutes(
+      root,
+      () =>
+        new Promise<void>((resolve) => {
+          finish = resolve
+        }),
+    )
+    try {
+      await withGlSubstitutes(root, async () => {
+        expect(root.children).toHaveLength(2)
+        await Promise.resolve()
+      })
+      expect(source.style.visibility).toBe('hidden')
+    } finally {
+      finish()
+      await first
+    }
+    expect(source.style.visibility).toBe('')
+    expect(root.children).toHaveLength(1)
+  })
   /** 往根下挂一张带内联样式的 WebGL 画布，登记成快照源。 */
   function glHostIn(
     root: HTMLElement,

@@ -5,6 +5,7 @@
 import { describe, expect, it } from 'vitest'
 import type {
   BindingPayload,
+  ConfigField,
   DashboardNodePayload,
   ModuleManifest,
 } from '@dt/contracts'
@@ -293,6 +294,84 @@ describe('改节点', () => {
 })
 
 describe('批量改配置', () => {
+  it('清空叶子键只删除该覆盖，保留各自的其它设置', () => {
+    const nodes = [
+      node({ id: 'a', configJson: { style: { size: 14, color: 'red' } } }),
+      node({ id: 'b', configJson: { style: { size: 16, color: 'blue' } } }),
+    ]
+    const next = setConfigValueBatch(
+      nodes,
+      ['a', 'b'],
+      ['style', 'size'],
+      undefined,
+    )
+    expect(next.map((n) => n.configJson)).toStrictEqual([
+      { style: { color: 'red' } },
+      { style: { color: 'blue' } },
+    ])
+    expect(nodes[0]?.configJson).toStrictEqual({
+      style: { size: 14, color: 'red' },
+    })
+  })
+
+  it('清空继承的字体字号时仍继承同一对象中的颜色', () => {
+    const fields: ConfigField[] = [
+      {
+        key: 'font',
+        type: 'font',
+        label: '字体',
+        default: { size: 16, color: 'blue' },
+      },
+    ]
+    const nodes = [node({ id: 'a' })]
+    const changed = setConfigValueBatch(
+      nodes,
+      ['a'],
+      ['font', 'size'],
+      undefined,
+      fields,
+    )
+    expect(changed[0]?.configJson).toStrictEqual({ font: { color: 'blue' } })
+  })
+
+  it('第一次修改嵌套字段时保留已继承的同级配置', () => {
+    const schema: ConfigField[] = [
+      {
+        key: 'chart',
+        label: '图',
+        type: 'object',
+        default: { color: 'blue' },
+        fields: [
+          {
+            key: 'legend',
+            label: '图例',
+            type: 'object',
+            default: { label: '读数', align: 'left' },
+            fields: [{ key: 'label', label: '名称', type: 'string' }],
+          },
+        ],
+      },
+    ]
+    const nodes = [
+      node({ id: 'a' }),
+      node({
+        id: 'b',
+        configJson: { chart: { color: 'red', legend: { align: 'right' } } },
+      }),
+    ]
+    const next = setConfigValueBatch(
+      nodes,
+      ['a', 'b'],
+      ['chart', 'legend', 'label'],
+      '新名称',
+      schema,
+    )
+    expect(next.map((n) => n.configJson)).toStrictEqual([
+      { chart: { color: 'blue', legend: { label: '新名称', align: 'left' } } },
+      { chart: { color: 'red', legend: { label: '新名称', align: 'right' } } },
+    ])
+  })
+
   it('同一条路径的同一个值写到全部目标节点，目标之外不动', () => {
     const nodes = [
       node({ id: 'a', configJson: { title: '甲' } }),

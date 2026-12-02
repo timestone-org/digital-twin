@@ -26,6 +26,9 @@ const capitals = computed(() => readBoolean(props.config.showCapitals, true))
 const capitalLabels = computed(() =>
   readBoolean(props.config.showCapitalLabel, true),
 )
+const labelPill = computed(() => readBoolean(props.config.markerLabelPill))
+const labelWidth = 220
+
 const markers = computed(() =>
   readArray(props.config.markers).map((raw) => {
     const item = readRecord(raw)
@@ -34,6 +37,7 @@ const markers = computed(() =>
     const label = readText(item.label, '站点')
     return {
       label,
+      color: readText(item.color) || undefined,
       key: `${label}:${lng}:${lat}`,
       ...project(lng, lat, props.config),
     }
@@ -47,6 +51,7 @@ function pick(value: string): void {
   <ModulePanel :title="title">
     <svg
       class="geo-map"
+      :class="{ 'geo-map--ripple': readBoolean(config.markerRipple) }"
       viewBox="0 0 1000 660"
       role="img"
       aria-label="中国省级地图与工厂位置"
@@ -54,7 +59,9 @@ function pick(value: string): void {
       <g v-for="region in regions" :key="region.key">
         <path
           :d="region.path"
-          :class="{ 'geo-map__highlight': region.name === highlight }"
+          :class="{
+            'geo-map__highlight': highlight !== '' && region.name === highlight,
+          }"
         >
           <title>{{ region.name }}</title>
         </path>
@@ -77,6 +84,7 @@ function pick(value: string): void {
         v-for="marker in markers"
         :key="marker.key"
         class="geo-map__marker"
+        :style="{ color: marker.color }"
         role="button"
         tabindex="0"
         :aria-label="marker.label"
@@ -84,9 +92,30 @@ function pick(value: string): void {
         @keydown.enter.stop="pick(marker.label)"
         @keydown.space.stop.prevent="pick(marker.label)"
       >
-        <circle :cx="marker.x" :cy="marker.y" r="15" opacity="0.2" />
+        <circle
+          class="geo-map__ring"
+          :cx="marker.x"
+          :cy="marker.y"
+          r="15"
+          opacity="0.2"
+        />
         <circle :cx="marker.x" :cy="marker.y" r="5" />
-        <text :x="marker.x + 12" :y="marker.y - 12">{{ marker.label }}</text>
+        <foreignObject
+          v-if="labelPill"
+          class="geo-map__label-box"
+          :class="{ 'geo-map__label-box--left': marker.x > 500 }"
+          :x="marker.x > 500 ? marker.x - labelWidth - 12 : marker.x + 12"
+          :y="marker.y - 13"
+          :width="labelWidth"
+          height="28"
+        >
+          <span class="geo-map__label-pill" :title="marker.label">{{
+            marker.label
+          }}</span>
+        </foreignObject>
+        <text v-else :x="marker.x + 12" :y="marker.y - 12">
+          {{ marker.label }}
+        </text>
       </g>
     </svg>
   </ModulePanel>
@@ -128,5 +157,42 @@ text {
   fill: currentColor;
   font-size: 14px;
   font-weight: 600;
+}
+.geo-map__label-box {
+  pointer-events: none;
+}
+.geo-map__label-box--left {
+  text-align: right;
+}
+.geo-map__label-pill {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  padding: 3px 9px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-pill);
+  background: var(--surface-overlay);
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  backdrop-filter: blur(6px);
+  pointer-events: auto;
+}
+.geo-map--ripple .geo-map__ring {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  opacity: 0.65;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .geo-map--ripple .geo-map__ring {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: dt-map-ripple 2.6s ease-out infinite;
+  }
 }
 </style>

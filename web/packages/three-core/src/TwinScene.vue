@@ -12,7 +12,7 @@ import type {
   TwinPart,
   TwinSceneValues,
 } from '@dt/twin-config'
-import { partFocusView } from '@dt/twin-config'
+import { defaultCameraOf, partFocusView } from '@dt/twin-config'
 import type * as THREE from 'three'
 import { computed, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
 
@@ -46,6 +46,7 @@ import {
   applyModelPlacement,
   boundingDiagonal,
   modelFrameOrigin,
+  syncPedestalDisc,
   createSceneCore,
   createWebGLRenderer,
   disposeScene,
@@ -100,10 +101,7 @@ let gameNavigation: GameNavigationControls | null = null
 /** 摆放之后量下的模型包围盒对角线；`placeModel` 里更新。 */
 let spanCache = 0
 
-/**
- * 模型包围盒对角线；相机、图层与剪裁面都按它定尺度。
- * ⚠ 读缓存不现量：漫游与游戏档每帧都要它，现量等于每帧遍历整棵模型树。
- */
+/** 相机与图层共用的模型尺寸缓存，每帧读取时无需遍历模型。 */
 function modelSpan(): number {
   return model.root() === null ? 0 : spanCache
 }
@@ -179,10 +177,24 @@ const tools = useSceneTools({
   config: () => props.config,
   nodeIndex: () => model.index(),
   title: () => props.sceneTitle ?? '',
-  flight,
+  focusBox,
 })
-// 工具条是这套状态的视图，走注入而不是 prop——里面几个 ref 本就是给人改的
 provide(SCENE_TOOLS_KEY, tools)
+
+function focusBox(scene: SceneCore, box: THREE.Box3): void {
+  roam.interrupt()
+  viewpoints.activeId.value = ''
+  flight.flyToBox(scene, box)
+}
+
+function restoreInitialView(): void {
+  const root = model.root()
+  if (root === null) return
+  roam.interrupt()
+  flight.cancel()
+  sceneCamera.applyInitial(root)
+  viewpoints.activeId.value = defaultCameraOf(props.config.cameras)?.id ?? ''
+}
 
 const detail = usePartDetail()
 
@@ -228,12 +240,12 @@ usePartClick({
   onFarClick,
   // 游戏档的一次左键只负责捕获鼠标，不能顺手点中模型里的部件
   intercept: (event) =>
-    props.navigationMode === 'game' || tools.interceptClick(event),
+    tools.interceptClick(event) || props.navigationMode === 'game',
 })
 const structure = useStructureTree({
   core: () => core,
   enabled: () => props.showStructureTree === true,
-  flight,
+  focusBox,
   onHiddenChange: (objects) => layers?.setForcedHidden(objects),
 })
 
@@ -284,6 +296,7 @@ function refreshLayers(): void {
   tools.reapplyClipping()
   animations?.apply(props.config.model.animations, props.values?.animations)
   layers?.build(props.config, liveValues(), model.index())
+  syncPedestalDisc(core, layers?.effects.pedestalDisc() ?? null)
   // ⚠ 建完立刻按当前机位算一次：等下一帧的话，配了近距隐藏的元素会先露一帧
   layers?.applyDistanceRules(distanceContextOf(core))
   scenePreview.applyNodes()
@@ -306,10 +319,12 @@ function runPreviewAction(): void {
 
 /** 操作模式与模型自转共用 OrbitControls，任一变化都从这里对账。 */
 function syncNavigationMode(): void {
-  const mode = props.navigationMode ?? 'orbit'
+  const measuring = tools.measuring.value
+  const mode = measuring ? 'orbit' : (props.navigationMode ?? 'orbit')
   gameNavigation?.setMode(mode)
   if (core !== null) {
-    core.controls.autoRotate = mode === 'orbit' && props.config.model.autoRotate
+    core.controls.autoRotate =
+      !measuring && mode === 'orbit' && props.config.model.autoRotate
   }
 }
 
@@ -383,10 +398,11 @@ watch(
   [() => props.config.model.asset, () => props.config.model.variant],
   () => void model.load(),
 )
-// 模型清掉时没有 refreshLayers 这一步，靠状态变化摘掉旧模型算出来的剖切面。
-// 成功换模仍由 onReady 重建详情；当前装载失败才关闭之前打开的弹窗。
-watch(model.status, (status) => {
+watch([model.status, () => props.showSceneTools], ([status, shown]) => {
   if (status === 'error' && detail.part.value !== null) closePartDetail()
+  if ((!shown || status !== 'ready') && tools.measuring.value)
+    tools.toggleMeasure()
+  if (!shown) tools.clipAxis.value = 'none'
   tools.reapplyClipping()
 })
 watch(() => props.focusView, sceneCamera.applyView)
@@ -404,7 +420,10 @@ watch(() => props.previewAction, runPreviewAction)
 watch([() => roam.progress.value, () => roam.playing.value], () =>
   emit('roamProgress', { ...roam.progress.value, playing: roam.playing.value }),
 )
-watch(() => props.navigationMode, syncNavigationMode)
+watch([() => props.navigationMode, tools.measuring], syncNavigationMode)
+watch(tools.measuring, (enabled) => {
+  if (enabled) roam.interrupt()
+})
 watch(
   () => props.config,
   (config) => {
@@ -434,7 +453,11 @@ watch(
       :error-message="model.errorMessage.value"
       :missing-nodes="model.missingNodes.value"
     />
-    <TwinSceneTools v-if="showSceneTools === true" />
+    <TwinSceneTools
+      v-if="showSceneTools === true"
+      :ready="model.status.value === 'ready'"
+      @restore="restoreInitialView"
+    />
     <TwinStructurePanel v-if="showStructureTree === true" :tree="structure" />
     <TwinViewpointBar
       v-if="viewpoints.items.value.length > 0"
@@ -451,7 +474,7 @@ watch(
       @next="roam.next()"
       @prev="roam.prev()"
     />
-    <TwinGameHint v-if="navigationMode === 'game'" />
+    <TwinGameHint v-if="navigationMode === 'game' && !tools.measuring.value" />
     <TwinPartModal
       :part="detail.part.value"
       :parts="config.parts"

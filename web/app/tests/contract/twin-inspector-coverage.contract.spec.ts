@@ -55,7 +55,10 @@ const OWNERS: Readonly<Record<string, readonly string[]>> = {
   ],
   TwinRoamTourSegment: ['fields/RoamSegmentFields.vue'],
   TwinPanel: ['inspector/PanelInspector.vue'],
-  TwinPanelStyle: ['inspector/PanelStyleFields.vue'],
+  TwinPanelStyle: [
+    'inspector/PanelStyleFields.vue',
+    'inspector/PanelInspector.vue',
+  ],
   TwinPanelField: ['fields/PanelFieldList.vue', 'fields/PanelFieldGraph.vue'],
   TwinPanelState: ['fields/PanelFieldState.vue'],
   TwinPanelStateItem: ['fields/PanelFieldState.vue'],

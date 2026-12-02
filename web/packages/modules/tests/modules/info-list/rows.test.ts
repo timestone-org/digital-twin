@@ -795,6 +795,30 @@ describe('筛选与排序', () => {
     expect(picked.map((row) => row.label)).toEqual(['A', 'C', 'B'])
   })
 
+  it('排行以可信原值排序，同值稳定，负数与零优先于缺失或陈旧错误值', () => {
+    const values = [0, -1, 42, 1.04, 1.03, 1.04, '文本'].map((value) => ({
+      value,
+    }))
+    const items = values.map((_, index) => ({
+      label: String(index),
+      precision: 0,
+    }))
+    const slots: Slots = {}
+    items.forEach((_, index) => {
+      slots[listFieldKey(index, 'value')] = OK
+    })
+    slots[listFieldKey(2, 'value')] = { state: 'error' }
+    const rows = build({ items }, values, slots)
+    const picked = selectRows(rows, {
+      keys: rows.map((row) => row.key),
+      sort: 'valueDesc',
+      since: {},
+      timeSource: 'sample',
+    })
+    expect(picked.map((row) => row.index)).toEqual([3, 5, 4, 0, 1, 2, 6])
+    expect(rows.map((row) => row.index)).toEqual([0, 1, 2, 3, 4, 5, 6])
+  })
+
   it('配置序那一档原样保留文档序', () => {
     const rows = build(config, values)
     const picked = selectRows(rows, {

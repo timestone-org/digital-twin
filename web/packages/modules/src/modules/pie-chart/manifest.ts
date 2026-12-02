@@ -30,6 +30,7 @@ import {
   PIE_RADIUS_MAX,
   PIE_RADIUS_MIN,
   PIE_STYLES,
+  SLICE_RADIUS_MAX,
 } from './options'
 import { PIE_CHART_PRESETS } from './presets'
 import {
@@ -96,14 +97,17 @@ export default defineModule({
       itemSchema: [
         {
           key: 'name',
+          group: '扇区',
           label: '名称',
           type: 'string',
+          span: 'half',
           default: '',
           placeholder: '留空则按「第 N 片」称呼',
           help: '用于图例、扇区标签和联动值。留空时显示「第 N 片」且不触发分项联动；重名项在图例中自动追加序号，联动仍使用原名称。',
         },
         {
           key: 'color',
+          group: '扇区',
           label: '固定颜色',
           type: 'color',
           default: '',
@@ -111,8 +115,10 @@ export default defineModule({
         },
         {
           key: 'unit',
+          group: '读数格式',
           label: '单位',
           type: 'string',
+          span: 'half',
           default: '',
           placeholder: '留空时使用模块设置',
           // ⚠ 不去首尾空格：「° C」这类带空格是用户显式的排版意图
@@ -120,6 +126,7 @@ export default defineModule({
         },
         {
           key: 'precision',
+          group: '读数格式',
           label: '小数位',
           // ⚠ 是数字框不是滑杆：滑杆没有空态，没配时面板上显示 0 而渲染按整块那一档
           //   走，两边对不上；而且拖过一次就再也回不到「跟随整块」
@@ -141,29 +148,11 @@ export default defineModule({
       span: 'half',
       help: '无有效扇区时显示；部分扇区有效时仍正常呈现有效数据。',
     },
-    {
-      key: 'centerText',
-      label: '中心读数',
-      type: 'enum',
-      group: GROUP.data,
-      default: 'none',
-      span: 'half',
-      help: '由当前有效扇区派生，不增加绑定。仅环形与玫瑰样式可用。',
-      options: [...PIE_CENTER_TEXTS],
-      when: RING_ONLY,
-    },
-    {
-      key: 'centerUnit',
-      label: '中心单位',
-      type: 'string',
-      group: GROUP.data,
-      default: '',
-      span: 'half',
-      placeholder: '留空时使用模块设置',
-      help: '合计和最大值的单位；留空时继承模块单位。片数模式不使用单位。',
-      when: CENTER_UNIT_ONLY,
-    },
-    ...chartStyleField([...PIE_STYLES], 'donut'),
+    ...chartStyleField(
+      [...PIE_STYLES],
+      'donut',
+      '饼图和环图按数值占比分配角度。环图可在中心显示汇总值，玫瑰图用半径区分数值大小。',
+    ),
     {
       key: 'innerRadius',
       label: '内半径（%）',
@@ -189,8 +178,43 @@ export default defineModule({
       span: 'half',
       help: '相对于绘图区短边的百分比；启用扇区标签时需预留引线空间。',
     },
+    {
+      key: 'sliceRadius',
+      label: '扇区端点圆角（px）',
+      type: 'number',
+      group: GROUP.style,
+      min: 0,
+      max: SLICE_RADIUS_MAX,
+      step: 1,
+      span: 'half',
+      placeholder: '跟随主题',
+      help: '留空时，玻璃驾驶舱使用 8 px 圆角，其他主题使用直角。设为 0 可始终使用直角。',
+      when: RING_ONLY,
+    },
     ...paletteOverrideField(),
     ...unitPrecisionFields(),
+    {
+      key: 'centerText',
+      label: '中心读数',
+      type: 'enum',
+      group: GROUP.format,
+      default: 'none',
+      span: 'half',
+      help: '由当前有效扇区派生，不增加绑定。仅环形与玫瑰样式可用。',
+      options: [...PIE_CENTER_TEXTS],
+      when: RING_ONLY,
+    },
+    {
+      key: 'centerUnit',
+      label: '中心单位',
+      type: 'string',
+      group: GROUP.format,
+      default: '',
+      span: 'half',
+      placeholder: '留空时使用模块设置',
+      help: '合计和最大值的单位；留空时继承模块单位。片数模式不使用单位。',
+      when: CENTER_UNIT_ONLY,
+    },
     // ⚠ 缺省开着：图例是逐片四档唯一的承载面（`ownsStatusDisplay` 让整格浮层不出），
     //   关着的话「取不到」与「等首帧」在屏上一个字都没有
     ...legendFields({ default: true }),

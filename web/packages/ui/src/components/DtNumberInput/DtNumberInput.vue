@@ -137,6 +137,9 @@ function onChange(): void {
     :required="required"
     :size="size"
   >
+    <template v-if="$slots['label-extra']" #label-extra
+      ><slot name="label-extra"
+    /></template>
     <template #default="{ id, describedby, invalid }">
       <div
         class="dt-number"
@@ -296,6 +299,40 @@ function onChange(): void {
   .dt-number,
   .dt-number__step {
     transition: none;
+  }
+}
+// 窄配置格把步进键叠在右侧，让阈值和小数能完整读出。
+@container dt-number-cell (max-width: 9rem) {
+  .dt-number:has(> .dt-number__step) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto 1.375rem;
+    grid-template-rows: repeat(2, minmax(0, 1fr));
+    gap: 0 2px;
+    padding-inline: 5px 2px;
+
+    .dt-number__el,
+    .dt-number__unit {
+      grid-row: 1 / -1;
+    }
+
+    .dt-number__el {
+      grid-column: 1;
+      width: 100%;
+    }
+    .dt-number__unit {
+      grid-column: 2;
+    }
+    .dt-number__step {
+      grid-column: 3;
+      width: 100%;
+      height: 100%;
+    }
+    .dt-number__step:first-child {
+      grid-row: 2;
+    }
+    .dt-number__step:last-child {
+      grid-row: 1;
+    }
   }
 }
 </style>

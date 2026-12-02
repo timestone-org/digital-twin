@@ -46,7 +46,54 @@ describe('大屏级外观面板', () => {
     wrapper.unmount()
   })
 
-  it('主题缺省显示跟随系统，选项包含七套系统预设', () => {
+  it('编辑名称、说明、设计尺寸时写入对应页面字段', async () => {
+    const wrapper = mountPanel()
+    await wrapper.get('[data-test="chrome-name"]').setValue('园区看板')
+    await wrapper.get('[data-test="chrome-description"]').setValue('运行指标')
+    await wrapper.get('[data-test="chrome-design-width"]').setValue('2560')
+    await wrapper.get('[data-test="chrome-design-height"]').setValue('1440')
+    expect(wrapper.emitted('set-field')).toEqual([
+      ['name', '园区看板'],
+      ['description', '运行指标'],
+      ['designWidth', 2560],
+      ['designHeight', 1440],
+    ])
+    wrapper.unmount()
+  })
+
+  it('切换吸附开关、编辑栅格和像素步进会更新相应设置', async () => {
+    const wrapper = mountPanel()
+    await wrapper.get('[data-test="chrome-snap-enabled"]').trigger('click')
+    await wrapper.get('[data-test="chrome-snap-guides"]').trigger('click')
+    await wrapper.get('[data-test="chrome-grid-cols"]').setValue('16')
+    await wrapper.get('[data-test="chrome-grid-rows"]').setValue('18')
+    await wrapper.get('[data-test="chrome-grid-margin"]').setValue('8')
+    await wrapper
+      .get('[data-test="chrome-snap-mode"]')
+      .findAll('button')[1]
+      ?.trigger('click')
+    expect(wrapper.emitted('set-grid')).toEqual([
+      [{ cols: 16 }],
+      [{ rows: 18 }],
+      [{ marginX: 8, marginY: 8 }],
+    ])
+    await wrapper.setProps({
+      snap: { enabled: true, guides: true, step: 8, mode: 'px' },
+    })
+    const step = wrapper
+      .findAllComponents(DtSelect)
+      .find((entry) => entry.props('label') === '步进')
+    step?.vm.$emit('update:modelValue', '16')
+    expect(wrapper.emitted('set-snap')).toEqual([
+      [{ enabled: false }],
+      [{ guides: false }],
+      [{ mode: 'px' }],
+      [{ step: 16 }],
+    ])
+    wrapper.unmount()
+  })
+
+  it('主题缺省显示跟随系统，选项包含全部内置主题', () => {
     const wrapper = mountPanel()
     const select = wrapper.getComponent(DtSelect)
 
@@ -57,6 +104,20 @@ describe('大屏级外观面板', () => {
       ...listThemes().map((theme) => ({ value: theme.id, label: theme.name })),
     ])
     expect(select.text()).toContain('跟随系统')
+    wrapper.unmount()
+  })
+
+  it('大屏主题及画布背景同组，吸附开关具有名称', () => {
+    const wrapper = mountPanel()
+    const group = wrapper
+      .get('[data-test="chrome-theme"]')
+      .element.closest('.dt-config-grid')
+    expect(
+      group?.contains(wrapper.get('[data-test="chrome-background"]').element),
+    ).toBe(true)
+    expect(
+      wrapper.get('[data-test="chrome-snap-enabled"]').attributes('aria-label'),
+    ).toBe('启用吸附')
     wrapper.unmount()
   })
 
@@ -79,6 +140,22 @@ describe('大屏级外观面板', () => {
     select.vm.$emit('update:modelValue', '')
 
     expect(wrapper.emitted('set-theme')).toEqual([['dark-tech'], [null]])
+    wrapper.unmount()
+  })
+
+  it('设置和清除画布背景只修改主题袋中的底纹', () => {
+    const theme = { __base: 'cockpit-glass', branding: 'demo' }
+    const wrapper = mountPanel({ ...theme, __background: 'solid' })
+    const select = wrapper
+      .findAllComponents(DtSelect)
+      .find((control) => control.props('label') === '画布背景')
+    expect(select?.props('modelValue')).toBe('solid')
+    select?.vm.$emit('update:modelValue', 'mesh-dots')
+    select?.vm.$emit('update:modelValue', '')
+    expect(wrapper.emitted('set-theme-json')).toEqual([
+      [{ ...theme, __background: 'mesh-dots' }],
+      [theme],
+    ])
     wrapper.unmount()
   })
 

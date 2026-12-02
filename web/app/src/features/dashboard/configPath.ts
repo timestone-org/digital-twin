@@ -4,6 +4,8 @@
  * 那些快照与当前值是同一个对象，撤销会「回到自己」而不报错。
  */
 
+import type { ConfigField } from '@dt/contracts'
+
 /** 一条配置路径，字符串是对象键、数字是数组下标。 */
 export type ConfigPath = readonly (string | number)[]
 
@@ -18,20 +20,33 @@ function isUnknownArray(value: unknown): value is readonly unknown[] {
 }
 
 /**
- * 读一条路径上的值；路上任何一层缺席都给 undefined。
+ * 读取叶子值；提供字段声明时，缺省的父对象沿用清单中已有的属性。
  * @param root 配置对象
  * @param path 路径
  */
-export function readConfigAt(root: unknown, path: ConfigPath): unknown {
+export function readConfigAt(
+  root: unknown,
+  path: ConfigPath,
+  schema?: readonly ConfigField[],
+): unknown {
+  let fields = schema
   let cursor: unknown = root
-  for (const segment of path) {
+  for (const [index, segment] of path.entries()) {
     if (typeof segment === 'number') {
       if (!isUnknownArray(cursor)) return undefined
       cursor = cursor[segment]
+      fields = undefined
       continue
     }
-    if (!isRecord(cursor)) return undefined
-    cursor = cursor[segment]
+    const record = isRecord(cursor) ? cursor : {}
+    const field: ConfigField | undefined = fields?.find(
+      (entry) => entry.key === segment,
+    )
+    cursor =
+      Object.hasOwn(record, segment) || index === path.length - 1
+        ? record[segment]
+        : field?.default
+    fields = field?.fields
   }
   return cursor
 }
@@ -48,12 +63,13 @@ export function writeConfigAt(
   root: Record<string, unknown>,
   path: ConfigPath,
   value: unknown,
+  fields?: readonly ConfigField[],
 ): Record<string, unknown> {
   const [head, ...rest] = path
   if (head === undefined) {
     return isRecord(value) ? value : root
   }
-  const next = writeInto(root, head, rest, value)
+  const next = writeInto(root, head, rest, value, fields)
   return isRecord(next) ? next : root
 }
 
@@ -63,6 +79,7 @@ function writeInto(
   segment: string | number,
   rest: ConfigPath,
   value: unknown,
+  fields?: readonly ConfigField[],
 ): unknown {
   if (typeof segment === 'number') {
     const rows: unknown[] = isUnknownArray(container) ? [...container] : []
@@ -70,12 +87,25 @@ function writeInto(
     return rows
   }
   const record = isRecord(container) ? { ...container } : {}
-  record[segment] = descend(record[segment], rest, value)
+  if (rest.length === 0 && value === undefined) {
+    delete record[segment]
+    return record
+  }
+  const field = fields?.find((entry) => entry.key === segment)
+  const previous = Object.hasOwn(record, segment)
+    ? record[segment]
+    : field?.default
+  record[segment] = descend(previous, rest, value, field?.fields)
   return record
 }
 
-function descend(current: unknown, rest: ConfigPath, value: unknown): unknown {
+function descend(
+  current: unknown,
+  rest: ConfigPath,
+  value: unknown,
+  fields?: readonly ConfigField[],
+): unknown {
   const [head, ...tail] = rest
   if (head === undefined) return value
-  return writeInto(current, head, tail, value)
+  return writeInto(current, head, tail, value, fields)
 }

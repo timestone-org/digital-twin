@@ -210,23 +210,34 @@ function createNodeActions(deps: EditorActionDeps): NodeActions {
       )
       if (!isContinuous) editor.flush()
     },
-    changeConfig: (path, value, isContinuous) => {
-      const nodeId = editor.selectedId.value
-      if (nodeId === null) return
-      const ids = batchConfigIds(editor)
-      if (ids === null) {
-        editor.apply(
-          (nodes) => doc.setConfigValue(nodes, nodeId, path, value),
-          isContinuous ? mergeKeyOf(nodeId, path.join('.')) : null,
-        )
-        return
-      }
-      editor.apply(
-        (nodes) => doc.setConfigValueBatch(nodes, ids, path, value),
-        isContinuous ? `multi:${path.join('.')}` : null,
-      )
-    },
+    changeConfig: (path, value, isContinuous) =>
+      writeConfigIn(deps, path, value, isContinuous),
   }
+}
+
+/** 按路径批量写入或修改主选中，连续输入按叶子路径合并撤销。 */
+function writeConfigIn(
+  deps: EditorActionDeps,
+  path: ConfigPath,
+  value: unknown,
+  isContinuous: boolean,
+): void {
+  const { editor } = deps
+  const node = editor.selected.value
+  if (!node) return
+  const ids = batchConfigIds(editor)
+  if (ids === null) {
+    editor.apply(
+      (nodes) => doc.setConfigValue(nodes, node.id, path, value),
+      isContinuous ? mergeKeyOf(node.id, path.join('.')) : null,
+    )
+    return
+  }
+  const fields = deps.getManifest(node.moduleType)?.configSchema
+  editor.apply(
+    (nodes) => doc.setConfigValueBatch(nodes, ids, path, value, fields),
+    isContinuous ? `multi:${path.join('.')}` : null,
+  )
 }
 
 /** 写一条绑定；同一个槽的连续输入并成一笔。 */

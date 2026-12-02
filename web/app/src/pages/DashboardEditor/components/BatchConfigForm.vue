@@ -9,11 +9,15 @@ import type {
   ModuleManifest,
 } from '@dt/contracts'
 import { resolveModuleConfig } from '@dt/runtime'
-import { DtButton, DtTooltip } from '@dt/ui'
-import { computed } from 'vue'
+import { DtButton, DtHelpTip, DtTooltip } from '@dt/ui'
+import { computed, provide } from 'vue'
 
 import { batchConfigGroups } from '@/features/dashboard/batchConfig'
-import { activePresetIds, presetHelp } from '@/features/dashboard/configForm'
+import {
+  activePresetIds,
+  CONFIG_FORM_ROOT,
+  presetHelp,
+} from '@/features/dashboard/configForm'
 import type { ConfigPath } from '@/features/dashboard/configPath'
 import BatchFieldRow from './BatchFieldRow.vue'
 
@@ -46,6 +50,15 @@ const activePresets = computed(() => {
 const groups = computed(() =>
   batchConfigGroups(props.nodes, props.primary, props.manifest),
 )
+provide(
+  CONFIG_FORM_ROOT,
+  computed(() => ({
+    schema: props.manifest?.configSchema ?? [],
+    configs: props.nodes.map((node) =>
+      resolveModuleConfig(props.manifest, node.configJson),
+    ),
+  })),
+)
 
 function forwardConfig(
   path: ConfigPath,
@@ -61,7 +74,14 @@ function presetHelpText(preset: ConfigPreset): string | undefined {
 </script>
 
 <template>
-  <div class="dt-batch flex flex-col gap-4">
+  <div class="dt-batch flex min-w-0 flex-col gap-4">
+    <h3 class="dt-batch__heading">
+      批量配置
+      <DtHelpTip
+        label="批量配置说明"
+        text="只显示所有选中节点都能编辑的字段。「混合」表示当前值不同。修改对象中的一项只统一该项，列表和 JSON 按整项替换。"
+      />
+    </h3>
     <section v-if="presets.length > 0" class="flex flex-wrap gap-1.5">
       <DtTooltip
         v-for="preset in presets"
@@ -81,12 +101,11 @@ function presetHelpText(preset: ConfigPreset): string | undefined {
       </DtTooltip>
     </section>
 
-    <section v-for="group in groups" :key="group.title" class="dt-batch__grid">
-      <h3 class="dt-batch__heading">{{ group.title }}</h3>
+    <section v-for="group in groups" :key="group.title" class="dt-config-grid">
+      <h4 class="dt-batch__heading dt-config-grid__wide">{{ group.title }}</h4>
       <BatchFieldRow
         v-for="state in group.fields"
         :key="state.field.key"
-        :class="{ 'dt-batch__cell--half': state.field.span === 'half' }"
         :state="state"
         @config="forwardConfig"
       />
@@ -102,37 +121,13 @@ function presetHelpText(preset: ConfigPreset): string | undefined {
 </template>
 
 <style scoped lang="scss">
-// 容器查询的量宽基准：右栏可拖宽窄，按面板实际宽度而非视口降级
-.dt-batch {
-  container-type: inline-size;
-}
-
 .dt-batch__heading {
+  display: flex;
+  align-items: center;
+  gap: 4px;
   margin: 0;
   color: var(--text-disabled);
   font-size: var(--font-size-caption);
   letter-spacing: 0.08em;
-}
-
-// 分组内两列栅格：与属性面板同口径，span:'half' 的字段占半行
-.dt-batch__grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px 8px;
-
-  > * {
-    grid-column: 1 / -1;
-  }
-
-  > .dt-batch__cell--half {
-    grid-column: auto;
-  }
-}
-
-// 右栏拖窄时半行字段退回整行，控件不挤爆；不支持容器查询的环境保持两列
-@container (max-width: 259px) {
-  .dt-batch__grid > .dt-batch__cell--half {
-    grid-column: 1 / -1;
-  }
 }
 </style>

@@ -32,7 +32,7 @@ const configured = computed(
 
 <template>
   <div class="flex flex-col gap-2">
-    <div class="flex items-center gap-2">
+    <div class="flex min-w-0 flex-wrap items-center gap-2">
       <DtButton
         v-if="open !== null"
         variant="outline"

@@ -51,6 +51,7 @@ export const CARD_CELL_SHELLS = [
   { value: 'plain', label: '裸排（无框）' },
   { value: 'card', label: '卡片' },
   { value: 'accent', label: '卡片 + 左色条' },
+  { value: 'tile', label: '指标磁贴 · 涨跌胶囊' },
 ] as const satisfies readonly ConfigOption[]
 
 export type CardCellShell = (typeof CARD_CELL_SHELLS)[number]['value']

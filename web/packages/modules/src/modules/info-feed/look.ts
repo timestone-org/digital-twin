@@ -144,7 +144,12 @@ export function readFeedLook(config: Record<string, unknown>): FeedLook {
   )
   const timePlace = readEnum(config.timePlace, FEED_TIME_PLACE_VALUES, 'right')
   return {
-    classes: [`if--border-${borderStyle}`, `if--time-${timePlace}`],
+    classes: [
+      `if--border-${borderStyle}`,
+      `if--time-${timePlace}`,
+      ...(readBoolean(config.levelPill) ? ['if--level-pill'] : []),
+      ...(readBoolean(config.pulseDanger) ? ['if--pulse-danger'] : []),
+    ],
     vars: cssVars(nums),
     nums,
     show: {

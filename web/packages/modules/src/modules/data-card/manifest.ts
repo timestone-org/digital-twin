@@ -144,14 +144,17 @@ export default defineModule({
       itemSchema: [
         {
           key: 'label',
+          group: '内容与联动',
           label: '名称',
           type: 'string',
+          span: 'half',
           default: '',
           placeholder: '留空则隐藏名称',
           help: '数据格名称；是否显示由“名称”部件控制。留空时绑定面板按序号标识。',
         },
         {
           key: 'icon',
+          group: '显示格式',
           label: '图标',
           type: 'image',
           default: '',
@@ -159,6 +162,7 @@ export default defineModule({
         },
         {
           key: 'color',
+          group: '显示格式',
           label: '基色',
           type: 'color',
           default: '',
@@ -166,16 +170,21 @@ export default defineModule({
         },
         {
           key: 'group',
+          group: '内容与联动',
           label: '分组',
           type: 'string',
+          when: { scope: 'root', key: 'grouping', in: ['section', 'tabs'] },
+          span: 'half',
           default: '',
           placeholder: '例如：洗浴 / 空调',
-          help: '用于分段或页签归类；留空归入“其他”。未启用分组时不生效。',
+          help: '名称相同的数据格归入同一组。组按首次出现的顺序排列，留空归入「其他」。',
         },
         {
           key: 'unit',
+          group: '显示格式',
           label: '单位',
           type: 'string',
+          span: 'half',
           default: '',
           placeholder: '例如：℃ / kWh / m³/h',
           // ⚠ 不去首尾空格：「° C」这类带空格是用户显式的排版意图
@@ -183,7 +192,9 @@ export default defineModule({
         },
         {
           key: 'precision',
+          group: '显示格式',
           label: '小数位',
+          help: '主读数按此位数显示；开启固定小数位时补足末尾的零。每个附加字段有独立的小数位。',
           type: 'range',
           default: 1,
           min: 0,
@@ -192,6 +203,7 @@ export default defineModule({
         },
         {
           key: 'emitValue',
+          group: '内容与联动',
           label: '联动值',
           type: 'string',
           default: '',
@@ -245,15 +257,20 @@ export default defineModule({
       help: '默认选中的页签；留空或名称无效时使用第一个页签。',
     },
     ...scrollConfigFields(),
-    valueRulesField(
-      'rules',
-      '值规则',
-      '命中的格按规则的颜色描边并呼吸；按声明顺序取首个命中，高危规则放前面。',
-    ),
+    {
+      ...valueRulesField(
+        'rules',
+        '值规则',
+        '每个格从上到下匹配自己的读数。第一条命中的规则决定描边颜色与动效，规则文案可作为这条配置的名称。',
+      ),
+      group: '告警',
+    },
     {
       key: 'alarmOn',
       label: '规则数据源',
       type: 'enum',
+      group: '告警',
+      help: '在每个数据格中读取所选数值槽并判断规则。可用副读数做判据，主读数仍显示在原位置。',
       default: 'value',
       span: 'half',
       options: [

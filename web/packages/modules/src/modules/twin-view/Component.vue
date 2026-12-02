@@ -70,8 +70,8 @@ const CORNER_OFFSETS: Record<(typeof CORNERS)[number], CSSProperties> = {
   'bottom-right': { bottom: '12px', right: '16px' },
 }
 
-/** 上沿有控件条时标题让到它下方：条高约 32px，加上沿 12px 与 8px 间隔。 */
-const TITLE_BELOW_BAR = '52px'
+const TITLE_LINE_HEIGHT = 1.25
+const TITLE_INSET_AND_GAP = 20
 
 function clamp(value: number, low: number, high: number): number {
   return Math.min(high, Math.max(low, value))
@@ -238,27 +238,28 @@ const statusReadout = computed<TwinStatusReadout | null>(() => {
   return bindingReadout(slots) ?? overallReadout()
 })
 
-/** 3D 宿主自己钉在上沿的那两条控件：场景工具条在左、视点条在右。 */
-const hasViewpointBar = computed(
-  () => scene.value.viewpoints.enabled && scene.value.cameras.length > 0,
+const titleCorner = computed(() =>
+  readEnum(props.config.titlePosition, CORNERS, 'top-left'),
 )
-
-const titleStyle = computed<CSSProperties>(() => {
-  const corner = readEnum(props.config.titlePosition, CORNERS, 'top-left')
-  // ⚠ 标题与工具条、视点条同在上沿 12px：不让开就叠在它们上面
-  const blocked =
-    (corner === 'top-left' && showSceneTools.value) ||
-    (corner === 'top-right' && hasViewpointBar.value)
-  return {
-    ...CORNER_OFFSETS[corner],
-    ...(blocked ? { top: TITLE_BELOW_BAR } : {}),
-    fontSize: `${clamp(readNumber(props.config.titleFontSize, 16), 8, 72)}px`,
-  }
-})
+const titleSize = computed(() =>
+  clamp(readNumber(props.config.titleFontSize, 16), 8, 72),
+)
+const titleStyle = computed<CSSProperties>(() => ({
+  ...CORNER_OFFSETS[titleCorner.value],
+  fontSize: `${titleSize.value}px`,
+  lineHeight: TITLE_LINE_HEIGHT,
+}))
+const edgeInset = computed(() =>
+  title.value === ''
+    ? undefined
+    : {
+        [`--twin-${titleCorner.value.startsWith('top-') ? 'top' : 'bottom'}-inset`]: `${TITLE_INSET_AND_GAP + TITLE_LINE_HEIGHT * titleSize.value}px`,
+      },
+)
 </script>
 
 <template>
-  <div class="dt-twin">
+  <div class="dt-twin" :style="edgeInset">
     <TwinScene
       :config="scene"
       :values="live"
@@ -300,6 +301,10 @@ const titleStyle = computed<CSSProperties>(() => {
 .dt-twin__title {
   position: absolute;
   margin: 0;
+  max-width: calc(100% - 32px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   // ⚠ 标题压在 3D 画面上，必须让指针穿过去：不让的话标题那一小块吃掉 pointerdown，
   // 表现是「在标题上按住转不动模型」，而这跟一行文字看起来毫无关系
   pointer-events: none;
@@ -313,7 +318,7 @@ const titleStyle = computed<CSSProperties>(() => {
 .dt-twin__readout {
   position: absolute;
   right: 16px;
-  bottom: 12px;
+  bottom: var(--twin-bottom-inset, 12px);
   max-width: min(60%, 28rem);
   pointer-events: none;
 }

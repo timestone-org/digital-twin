@@ -54,6 +54,7 @@ import {
   PIE_RADIUS_MAX,
   PIE_RADIUS_MIN,
   PIE_STYLE_VALUES,
+  SLICE_RADIUS_MAX,
   type PieCenterText,
   type PieStyle,
 } from './options'
@@ -276,10 +277,15 @@ function pieSeries(
   layout: PieLayout,
 ): OptionFragment {
   const showLabel = readBoolean(config.showValueLabel, true)
+  const radius = readNumber(config.sliceRadius, theme.cockpit ? 8 : 0)
   return {
     type: 'pie',
     radius: radiusOf(config, layout.style),
     center: [CENTER_X, layout.centerY],
+    itemStyle: {
+      borderRadius:
+        layout.style === 'pie' ? 0 : clamp(radius, 0, SLICE_RADIUS_MAX),
+    },
     ...(layout.style === 'rose' ? { roseType: 'radius' } : {}),
     avoidLabelOverlap: true,
     // 读数全是 0 时不等分圆：那是凭空造出来的「各占 1/N」

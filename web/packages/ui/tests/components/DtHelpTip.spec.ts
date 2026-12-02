@@ -34,6 +34,27 @@ describe('DtHelpTip', () => {
     wrapper.unmount()
   })
 
+  it('悬停和键盘聚焦能读到说明，点击后只保留可选中文本的对话框', async () => {
+    const wrapper = mountHelpTip()
+    const trigger = wrapper.get('button')
+    await wrapper.get('.dt-tooltip').trigger('mouseenter')
+    expect(
+      document.querySelector('[role="tooltip"]')?.textContent?.trim(),
+    ).toBe('留空表示不限')
+    expect(bubble()).toBeNull()
+    await trigger.trigger('click')
+    expect(document.querySelector('[role="tooltip"]')).toBeNull()
+    expect(bubble()).not.toBeNull()
+    await trigger.trigger('click')
+    await trigger.trigger('focusin')
+    expect(document.querySelector('[role="tooltip"]')?.id).toBe(
+      trigger.attributes('aria-describedby'),
+    )
+    await trigger.trigger('keydown.escape')
+    expect(document.querySelector('[role="tooltip"]')).toBeNull()
+    wrapper.unmount()
+  })
+
   it('再点一次收起', async () => {
     const wrapper = mountHelpTip()
     await wrapper.find('button').trigger('click')

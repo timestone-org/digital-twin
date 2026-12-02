@@ -595,7 +595,7 @@ const WIDE_FIELD_TYPES = new Set<ConfigField['type']>([
 describe('条件显示与栅格的不变量', () => {
   // ⚠ 指错键的 `when` 恒不满足（配置里取不到那个键），表现是那个字段
   //   **永远不出现**在面板上，而 typecheck 与 lint 双双放行
-  it('when 指向的键在同一层里真的存在', () => {
+  it('when 指向的键在声明的作用域中存在', () => {
     const offenders = listModules().flatMap((manifest) =>
       danglingConditions(manifest.configSchema).map(
         (text) => `${manifest.type}.${text}`,
@@ -630,36 +630,56 @@ describe('条件显示与栅格的不变量', () => {
   })
 })
 
-/** `when` 指向同层里并不存在的键的那些字段，逐层递归。 */
-function danglingConditions(fields: readonly ConfigField[]): string[] {
-  const keys = new Set(fields.map((field) => field.key))
+/** 递归检查条件引用的字段。 */
+function danglingConditions(
+  fields: readonly ConfigField[],
+  root = fields,
+): string[] {
   const out: string[] = []
   for (const field of fields) {
-    if (field.when !== undefined && !keys.has(field.when.key)) {
+    const scope = field.when?.scope === 'root' ? root : fields
+    if (
+      field.when !== undefined &&
+      !scope.some((item) => item.key === field.when?.key)
+    ) {
       out.push(`${field.key} → ${field.when.key}`)
     }
-    out.push(...danglingConditions(field.fields ?? []))
-    out.push(...danglingConditions(field.itemSchema ?? []))
+    out.push(...danglingConditions(field.fields ?? [], root))
+    out.push(...danglingConditions(field.itemSchema ?? [], root))
   }
   return out
 }
 
-/** `when` 判的取值落在控制字段 `options` 名单之外的那些字段，逐层递归。 */
-function strayConditionValues(fields: readonly ConfigField[]): string[] {
-  const byKey = new Map(fields.map((field) => [field.key, field]))
+function conditionOffenders(
+  field: ConfigField,
+  scope: readonly ConfigField[],
+): string[] {
+  const condition = field.when
+  if (!condition) return []
+  const options = scope.find((item) => item.key === condition.key)?.options
+  if (!options) return []
+  const allowed = new Set(options.map((option) => option.value))
+  const stray = condition.in.filter((value) => !allowed.has(value))
+  return stray.length
+    ? [`${field.key} → ${condition.key} in ${stray.join(',')}`]
+    : []
+}
+
+/** 递归检查允许值是否属于相应作用域的控制字段。 */
+function strayConditionValues(
+  fields: readonly ConfigField[],
+  root = fields,
+): string[] {
   const out: string[] = []
   for (const field of fields) {
-    const condition = field.when
-    const parent = condition && byKey.get(condition.key)
-    if (condition !== undefined && parent?.options !== undefined) {
-      const allowed = new Set(parent.options.map((option) => option.value))
-      const stray = condition.in.filter((value) => !allowed.has(value))
-      if (stray.length > 0) {
-        out.push(`${field.key} → ${condition.key} in ${stray.join(',')}`)
-      }
-    }
-    out.push(...strayConditionValues(field.fields ?? []))
-    out.push(...strayConditionValues(field.itemSchema ?? []))
+    out.push(
+      ...conditionOffenders(
+        field,
+        field.when?.scope === 'root' ? root : fields,
+      ),
+    )
+    out.push(...strayConditionValues(field.fields ?? [], root))
+    out.push(...strayConditionValues(field.itemSchema ?? [], root))
   }
   return out
 }

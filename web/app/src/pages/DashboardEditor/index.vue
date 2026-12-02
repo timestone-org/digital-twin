@@ -168,6 +168,7 @@ onUnmounted(file.dispose)
     subtitle="拖模块、配属性、绑点位"
     back-to="/dashboards"
     back-label="大屏列表"
+    :compact-navigation-at="1440"
   >
     <template #actions>
       <EditorToolbar
@@ -203,7 +204,7 @@ onUnmounted(file.dispose)
         class="min-h-0 flex-1"
         :panes="[
           { id: 'library', label: '模块与图层', size: 1, minSize: 220 },
-          { id: 'canvas', label: '画布', size: 3, minSize: 320 },
+          { id: 'canvas', label: '画布', size: 6, minSize: 320 },
           { id: 'inspector', label: '配置', size: 1.2, minSize: 280 },
         ]"
         :stack-at="1000"
@@ -285,6 +286,7 @@ onUnmounted(file.dispose)
             @set-grid="chrome.setGrid"
             @set-card="chrome.setCard"
             @set-theme="meta.setTheme"
+            @set-theme-json="meta.setThemeJson"
           />
         </template>
       </DtResizableLayout>

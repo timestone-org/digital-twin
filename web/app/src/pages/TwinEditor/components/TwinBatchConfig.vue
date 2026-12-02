@@ -196,7 +196,9 @@ function apply(): void {
         block
         aria-label="批量操作类型"
       />
-      <div class="grid min-w-0 gap-3 md:grid-cols-2">
+      <div
+        class="grid min-w-0 gap-3 [grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr))]"
+      >
         <section class="flex min-w-0 flex-col gap-2">
           <DtSelect
             v-if="mode === 'copy'"

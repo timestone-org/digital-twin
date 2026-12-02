@@ -236,25 +236,23 @@ describe('浮层的落点与尺寸', () => {
     expect(await titleStyle({ titlePosition: 'middle' })).toContain('top: 12px')
   })
 
-  // ⚠ 场景工具条与视点条都钉在上沿 12px：标题不让开就叠在它们上面
-  it('开了场景工具条时左上角的标题让到工具条下方', async () => {
-    const style = await titleStyle({ showSceneTools: true })
-
-    expect(style).toContain('top: 52px')
-  })
-
-  it('有视点条时右上角的标题让到视点条下方', async () => {
-    const style = await titleStyle({
-      titlePosition: 'top-right',
-      [TWIN_CONFIG_KEY]: {
-        ...TWIN,
-        cameras: [{ id: 'c1', name: '正面' }],
-        viewpoints: { enabled: true },
-      },
-    })
-
-    expect(style).toContain('top: 52px')
-  })
+  it.each(['top-left', 'top-right', 'bottom-left', 'bottom-right'])(
+    '标题位于 %s 时，两个同侧控件为标题留出完整一行',
+    async (corner) => {
+      const wrapper = await render({
+        title: '车间',
+        titlePosition: corner,
+        titleFontSize: 32,
+      })
+      expect(wrapper.get('.dt-twin').attributes('style')).toContain(
+        `--twin-${corner.startsWith('top-') ? 'top' : 'bottom'}-inset: 60px`,
+      )
+      await wrapper.setProps({ config: { title: '' } })
+      expect(wrapper.get('.dt-twin').attributes('style') ?? '').not.toContain(
+        'inset',
+      )
+    },
+  )
 
   it('标题字号按配置上屏，越界先夹回区间', async () => {
     expect(await titleStyle({ titleFontSize: 28 })).toContain('font-size: 28px')

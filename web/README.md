@@ -96,6 +96,7 @@ OPC UA 节点浏览、层级图、空调空间、空调模型、开机事件与�
 - `emerald`
 - `lava-amber`
 - `cobalt-deep`
+- `cockpit-glass`（青紫驾驶舱）
 
 首航会先把 API Key 复制进当前文档内存并启动短期会话交换，随即从地址栏
 移除 `token`、保留 `theme`，并增加非敏感的 `embed=1` 标记。清理后的导航会

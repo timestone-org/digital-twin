@@ -30,6 +30,7 @@ import {
 export const CARD_MISSING_NODE_MESSAGE = '这张大屏上没有这个卡片节点'
 
 export interface CardEditorPage {
+  dashboard: Ref<DashboardPayload | null>
   node: ComputedRef<DashboardNodePayload | null>
   loading: Ref<boolean>
   saving: Ref<boolean>
@@ -181,6 +182,7 @@ export function useCardEditorPage(
   )
 
   return {
+    dashboard,
     node,
     loading: doc.loading,
     saving: doc.saving,

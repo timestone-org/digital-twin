@@ -291,10 +291,10 @@ describe('hexToRgbTriplet', () => {
 })
 
 describe('主题注册表', () => {
-  it('内置 7 套且 id 互不重复', () => {
+  it('内置 8 套且 id 互不重复', () => {
     const themes = listThemes()
-    expect(themes).toHaveLength(7)
-    expect(new Set(themes.map((theme) => theme.id)).size).toBe(7)
+    expect(themes).toHaveLength(8)
+    expect(new Set(themes.map((theme) => theme.id)).size).toBe(8)
   })
 
   it('下拉顺序以默认深色打头', () => {
@@ -306,6 +306,7 @@ describe('主题注册表', () => {
       'emerald',
       'lava-amber',
       'cobalt-deep',
+      'cockpit-glass',
     ])
   })
 

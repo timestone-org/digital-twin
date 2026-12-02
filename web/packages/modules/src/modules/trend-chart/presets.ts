@@ -16,6 +16,14 @@
  */
 import type { ConfigPreset } from '@dt/contracts'
 
+const FONT_SIZES = {
+  axisLabelFontSize: 11,
+  axisNameFontSize: 11,
+  legendFontSize: 11,
+  tooltipFontSize: 12,
+  labelFontSize: 11,
+}
+
 export const TREND_CHART_PRESETS: ConfigPreset[] = [
   {
     id: 'process-line',
@@ -24,6 +32,7 @@ export const TREND_CHART_PRESETS: ConfigPreset[] = [
     config: {
       chartStyle: 'line',
       palette: [],
+      areaSmooth: false,
       areaGradient: false,
       areaGradientTo: '',
       areaTopAlpha: 0.3,
@@ -39,6 +48,7 @@ export const TREND_CHART_PRESETS: ConfigPreset[] = [
       showValueLabel: false,
       animation: false,
       animationDuration: 600,
+      ...FONT_SIZES,
     },
   },
   {
@@ -48,6 +58,7 @@ export const TREND_CHART_PRESETS: ConfigPreset[] = [
     config: {
       chartStyle: 'area',
       palette: [],
+      areaSmooth: true,
       areaGradient: true,
       // 留空由主色自动派生同色渐隐，换肤时跟着走
       areaGradientTo: '',
@@ -63,6 +74,7 @@ export const TREND_CHART_PRESETS: ConfigPreset[] = [
       showValueLabel: false,
       animation: false,
       animationDuration: 600,
+      ...FONT_SIZES,
     },
   },
   {
@@ -72,6 +84,7 @@ export const TREND_CHART_PRESETS: ConfigPreset[] = [
     config: {
       chartStyle: 'line',
       palette: [],
+      areaSmooth: false,
       areaGradient: false,
       areaGradientTo: '',
       areaTopAlpha: 0.3,
@@ -87,6 +100,7 @@ export const TREND_CHART_PRESETS: ConfigPreset[] = [
       showValueLabel: false,
       animation: false,
       animationDuration: 600,
+      ...FONT_SIZES,
     },
   },
 ]

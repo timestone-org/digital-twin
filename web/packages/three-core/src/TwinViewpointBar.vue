@@ -91,9 +91,14 @@ function shortcutOf(index: number): string | undefined {
 <style scoped lang="scss">
 .twin-viewpoints {
   position: absolute;
-  top: 12px;
+  top: var(--twin-top-inset, 12px);
   right: 12px;
   max-width: 13rem;
+  max-height: calc(100% - var(--twin-top-inset, 12px) - 12px);
+  overflow-y: auto;
+  .twin-scene:has(.twin-tools) > & {
+    max-width: min(13rem, calc(44% - 12px));
+  }
 
   // 悬浮面板：与详情卡片同一套底 / 描边 / 投影，3D 上面不另起一种观感
   &__panel {

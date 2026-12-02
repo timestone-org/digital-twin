@@ -201,7 +201,12 @@ describe('档数以参考源码为准', () => {
   })
 
   it('格外壳三档：裸排、卡片、卡片加左色条', () => {
-    expect([...CARD_CELL_SHELL_VALUES]).toEqual(['plain', 'card', 'accent'])
+    expect([...CARD_CELL_SHELL_VALUES]).toEqual([
+      'plain',
+      'card',
+      'accent',
+      'tile',
+    ])
   })
 
   it('悬停三档，提亮与上浮各自一档', () => {

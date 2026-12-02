@@ -13,7 +13,7 @@ import {
   type TwinVisibilityFade,
   type TwinVisibilityRule,
 } from '@dt/twin-config'
-import { DtField, DtSegmented, DtSlider, DtSwitch } from '@dt/ui'
+import { DtField, DtHelpTip, DtSegmented, DtSlider, DtSwitch } from '@dt/ui'
 import { computed } from 'vue'
 
 import DistanceField from './DistanceField.vue'
@@ -65,7 +65,13 @@ function writeFadeDirection(next: string): void {
 <template>
   <div class="flex flex-col gap-3">
     <div class="flex items-center justify-between gap-2">
-      <span class="text-xs text-text-secondary">初始可见</span>
+      <span class="inline-flex items-center gap-1 text-xs text-text-secondary">
+        初始可见
+        <DtHelpTip
+          label="初始可见说明"
+          text="大屏运行时按初始可见性和距离规则显示元素。编辑视口里的显隐由左侧眼睛按钮控制。"
+        />
+      </span>
       <DtSwitch
         :model-value="modelValue.visible"
         aria-label="初始可见"
@@ -89,7 +95,15 @@ function writeFadeDirection(next: string): void {
 
     <div class="flex flex-col gap-1.5">
       <div class="flex items-center justify-between gap-2">
-        <span class="text-xs text-text-secondary">距离淡出</span>
+        <span
+          class="inline-flex items-center gap-1 text-xs text-text-secondary"
+        >
+          距离淡出
+          <DtHelpTip
+            label="距离淡出说明"
+            text="相机距离低于“近处淡出”阈值或高于“远处淡出”阈值时，元素切换到设定透明度。同时命中隐藏规则时直接隐藏。"
+          />
+        </span>
         <DtSwitch
           :model-value="fade !== null"
           aria-label="距离淡出"
@@ -108,10 +122,17 @@ function writeFadeDirection(next: string): void {
         <DistanceField
           :model-value="fade.at"
           label="淡出阈值"
+          required
           @update:model-value="writeFadeAt"
         />
-        <DtField label="淡出后不透明度" size="sm">
+        <DtField
+          v-slot="{ id }"
+          label="淡出后不透明度"
+          help="范围为 0 到 1。此系数与部件原有不透明度相乘，例如原有 0.8、淡出设为 0.5 时，最终为 0.4。"
+          size="sm"
+        >
           <DtSlider
+            :id="id"
             :model-value="fade.opacity"
             :range="{ min: 0, max: 1, step: 0.05 }"
             show-value
@@ -120,9 +141,5 @@ function writeFadeDirection(next: string): void {
         </DtField>
       </template>
     </div>
-
-    <p class="text-xs text-text-disabled">
-      初始可见性和距离规则仅在大屏运行时生效；编辑视口的显示状态由左侧可见性按钮控制。
-    </p>
   </div>
 </template>

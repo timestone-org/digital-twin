@@ -91,6 +91,45 @@ describe('按起手方式分派', () => {
     expect(result).toEqual({ id: 'd1', name: '空白屏', unresolvedBindings: [] })
   })
 
+  it('三列驾驶舱整包建屏，预置均为有界的可编辑节点', async () => {
+    const spy = vi
+      .spyOn(transferApi, 'importDashboard')
+      .mockResolvedValue(imported('运维'))
+    await createDashboardFrom({ ...BLANK, startMode: 'cockpit', name: '运维' })
+    const request = spy.mock.calls[0]?.[0]
+    expect(request?.targetDashboardId).toBeUndefined()
+    const screen = request?.payload
+    expect(screen).toMatchObject({
+      name: '运维',
+      designWidth: 1920,
+      designHeight: 1080,
+      themeJson: { __base: 'cockpit-glass' },
+      chromeJson: { card: { borderStyle: 'glass' } },
+    })
+    expect(
+      screen?.nodes
+        .filter((entry) => entry.moduleType === 'container')
+        .map(({ x, w }) => [x, w]),
+    ).toEqual([
+      [16, 370],
+      [402, 1116],
+      [1534, 370],
+    ])
+    expect(
+      screen?.nodes
+        .filter((entry) => entry.parentClientKey === 'header')
+        .map((entry) => entry.moduleType),
+    ).toEqual(['text-block', 'clock'])
+    expect(
+      screen?.nodes.find((entry) => entry.clientKey === 'header')?.configJson,
+    ).toMatchObject({
+      variant: 'folio',
+      __cardStyle: { borderStyle: 'none' },
+      __container: { pad: 0 },
+    })
+    expect(spy).toHaveBeenCalledTimes(1)
+  })
+
   it('复制现有打复制端点，带上新名字与目标项目', async () => {
     const spy = vi
       .spyOn(transferApi, 'duplicateDashboard')

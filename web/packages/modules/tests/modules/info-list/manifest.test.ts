@@ -144,6 +144,7 @@ describe('信息列表的字段预算', () => {
     expect(subField(LIST_ITEMS_KEY, 'icon')).toEqual({
       key: 'icon',
       label: '行首图标',
+      group: '标记与联动',
       type: 'image',
       default: '',
       help: expect.any(String) as string,
@@ -295,14 +296,19 @@ describe('信息列表的条件显示', () => {
     expect(dangling).toEqual([])
   })
 
-  it('行内的条件显示指的也是行内的同级字段', () => {
+  it('行内条件按声明的作用域读取，分组名只在分段和页签模式提供', () => {
     const keys = new Set(itemFields().map((item) => item.key))
-    const dangling = itemFields()
-      .filter((item) => item.when !== undefined)
-      .filter((item) => !keys.has(item.when?.key ?? ''))
-      .map((item) => item.key)
-
-    expect(dangling).toEqual([])
+    for (const item of itemFields()) {
+      if (item.when) {
+        const available = item.when.scope === 'root' ? TOP_KEYS : keys
+        expect(available.has(item.when.key)).toBe(true)
+      }
+    }
+    expect(itemFields().find((item) => item.key === 'group')?.when).toEqual({
+      scope: 'root',
+      key: 'grouping',
+      in: ['section', 'tabs'],
+    })
   })
 })
 

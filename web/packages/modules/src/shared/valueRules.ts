@@ -124,6 +124,55 @@ export function evaluateValueRules(
   return null
 }
 
+/** 规则命中的运算符、阈值与区间上界。 */
+const CONDITION_FIELDS: readonly ConfigField[] = [
+  {
+    key: 'op',
+    group: '命中条件',
+    label: '判断',
+    type: 'enum',
+    default: 'gt',
+    options: OP_OPTIONS,
+    help: '选择读数与阈值的关系。区间内包含两个端点，区间外仅匹配小于较小端点或大于较大端点的读数。',
+  },
+  {
+    key: 'value',
+    group: '命中条件',
+    label: '阈值',
+    type: 'number',
+    default: 0,
+    help: '按绑定读数的单位填写，比较使用原始数值。例如温度达到 80 ℃ 时告警，选择「大于等于」并填 80。',
+  },
+  {
+    key: 'value2',
+    group: '命中条件',
+    label: '阈值上界',
+    type: 'number',
+    when: { key: 'op', in: ['between', 'outside'] },
+    help: '填写区间的另一端。例如 10 到 20 包含 10 和 20。缺少任一端点时，此条区间规则不参与匹配。',
+  },
+]
+
+/** 命中时采用的文案与闪烁效果。 */
+const RULE_PRESENTATION_FIELDS: readonly ConfigField[] = [
+  {
+    key: 'label',
+    group: '命中后显示',
+    label: '文案',
+    type: 'string',
+    help: '例如“压力偏高”。填入的文字也会成为配置列表中这一条规则的名称。',
+    default: '',
+  },
+  {
+    key: 'blink',
+    group: '命中后显示',
+    label: '闪烁',
+    type: 'boolean',
+    help: '该条规则命中时，用闪烁强调对应读数或数据行。',
+    default: false,
+  },
+]
+
 /**
  * 生成「值规则」配置字段，模块直接铺进自己的 `configSchema`。
  * ⚠ 颜色只填 `var(--…)` 引用：算出来的色值会原地钉死在一套配色上，换肤时不跟着走。
@@ -135,8 +184,8 @@ export function evaluateValueRules(
 export function valueRulesField(
   key = 'rules',
   label = '值规则',
-  help = '按声明顺序取首个命中，高危规则放前面；颜色留空跟随严重度语义色，填则只填 var(--…)。',
-  colorHelp = '留空跟随严重度语义色；能源类型、水温梯度这类非严重度的配色填这里。',
+  help = '规则从上到下匹配，只采用第一条命中结果。多个条件可能重叠时，将高危规则放前面。',
+  colorHelp = '留空使用严重度的主题色，也可指定颜色，例如给不同温度区间使用不同色阶。',
 ): ConfigField {
   return {
     key,
@@ -144,36 +193,25 @@ export function valueRulesField(
     type: 'array',
     help,
     itemSchema: [
-      {
-        key: 'op',
-        label: '判断',
-        type: 'enum',
-        default: 'gt',
-        options: OP_OPTIONS,
-      },
-      { key: 'value', label: '阈值', type: 'number', default: 0 },
-      {
-        key: 'value2',
-        label: '阈值上界',
-        type: 'number',
-        when: { key: 'op', in: ['between', 'outside'] },
-      },
+      ...CONDITION_FIELDS,
       {
         key: 'level',
+        group: '命中后显示',
         label: '严重度',
         type: 'enum',
         default: 'warning',
         options: LEVEL_OPTIONS,
+        help: '决定命中的严重度与默认颜色。「正常」也算命中，会阻止继续匹配后续规则。',
       },
       {
         key: 'color',
+        group: '命中后显示',
         label: '颜色',
         type: 'color',
         default: '',
         help: colorHelp,
       },
-      { key: 'label', label: '文案', type: 'string', default: '' },
-      { key: 'blink', label: '闪烁', type: 'boolean', default: false },
+      ...RULE_PRESENTATION_FIELDS,
     ],
     itemLabelKey: 'label',
     default: [],

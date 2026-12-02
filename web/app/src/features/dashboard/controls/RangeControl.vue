@@ -18,6 +18,7 @@ const current = computed(() => readNumber(props.value, range.value.min ?? 0))
 
 <template>
   <DtSlider
+    :id="controlId"
     :model-value="current"
     :range="range"
     size="sm"

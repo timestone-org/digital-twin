@@ -5,11 +5,26 @@ from pathlib import Path
 import pytest
 
 from platform_server.apps.dashboard.errors import ModuleCatalogUnreadable
+from platform_server.apps.dashboard.schemas.module_type import (
+    ConfigFieldConditionOut,
+)
 from platform_server.apps.dashboard.services import module_catalog
 from platform_server.apps.dashboard.services.module_catalog import (
     load_module_catalog,
     parse_field_key,
 )
+
+
+def test_nested_conditions_round_trip_with_the_declared_scope() -> None:
+    local = {"key": "mode", "in": ["range"]}
+    root = {"key": "shape", "in": ["tank"], "scope": "root"}
+    for condition in (local, root):
+        assert (
+            ConfigFieldConditionOut.model_validate(condition).model_dump(
+                by_alias=True
+            )
+            == condition
+        )
 
 
 def test_the_committed_catalog_registers_the_known_modules() -> None:

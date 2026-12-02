@@ -23,7 +23,6 @@ import type {
 import { COLLECT_AGGREGATES, COMPUTE_OPS } from '@dt/contracts'
 import {
   DtCheckbox,
-  DtField,
   DtInput,
   DtNotice,
   DtNumberInput,
@@ -307,6 +306,7 @@ function writeDataset(
       <DtNumberInput
         v-if="spec.dataType === 'number'"
         :model-value="staticNumber"
+        :aria-label="`${spec.label}常量值`"
         size="sm"
         @update:model-value="writeStatic($event ?? null)"
       />
@@ -320,6 +320,7 @@ function writeDataset(
       <DtInput
         v-else
         :model-value="staticText"
+        :aria-label="`${spec.label}常量值`"
         size="sm"
         placeholder="常量值"
         @update:model-value="writeStatic($event)"
@@ -327,89 +328,94 @@ function writeDataset(
     </template>
 
     <template v-else-if="binding.sourceKind === 'computed'">
-      <DtField label="运算" size="sm">
-        <DtSelect
-          :model-value="computeOp"
-          :options="OP_OPTIONS"
-          size="sm"
-          aria-label="运算"
-          @update:model-value="writeOp"
-        />
-      </DtField>
-      <DtCheckbox
-        v-for="key in siblingKeys"
-        :key="key"
-        :model-value="computeInputs.includes(key)"
-        :label="key"
+      <DtSelect
+        label="运算"
+        :model-value="computeOp"
+        :options="OP_OPTIONS"
         size="sm"
-        @update:model-value="toggleInput(key, $event)"
+        aria-label="运算"
+        @update:model-value="writeOp"
       />
+      <fieldset v-if="siblingKeys.length" class="m-0 min-w-0 border-0 p-0">
+        <legend class="mb-1.5 text-xs text-text-secondary">
+          参与运算的字段
+        </legend>
+        <div class="dt-config-grid [overflow-wrap:anywhere]">
+          <DtCheckbox
+            v-for="key in siblingKeys"
+            :key="key"
+            :model-value="computeInputs.includes(key)"
+            :label="key"
+            size="sm"
+            @update:model-value="toggleInput(key, $event)"
+          />
+        </div>
+      </fieldset>
     </template>
 
     <template v-else-if="binding.sourceKind === 'archive'">
       <PointRefField :node-key="archiveNodeKey" @pick="emit('pick')" />
-      <DtField label="相对窗" help="填写相对时间窗，例如 1h 或 7d。" size="sm">
+      <div class="dt-config-grid">
         <DtInput
+          label="相对窗"
+          help="向过去取数的时长，例如 1h 或 7d。"
           :model-value="window"
           size="sm"
           placeholder="1h"
           @update:model-value="writeWindow"
         />
-      </DtField>
-      <DtField label="取点间隔" size="sm">
         <DtSelect
+          label="取点间隔"
           :model-value="bucketValue"
           :options="bucketOptions"
           size="sm"
           aria-label="取点间隔"
           @update:model-value="writeInterval"
         />
-      </DtField>
-      <DtField label="折算" size="sm">
         <DtSelect
+          label="折算"
+          help="将同一时间桶里的样本按所选方法聚合。"
           :model-value="aggregateValue"
           :options="AGGREGATE_OPTIONS"
           size="sm"
           aria-label="折算"
           @update:model-value="writeAggregate"
         />
-      </DtField>
-      <DtInput
-        label="分桶时区"
-        help="日级分桶时应与日历热力模块的「时区」保持一致；留空时跟随服务端缺省。"
-        :error="archiveTimezoneError"
-        :model-value="archiveTimezone"
-        size="sm"
-        aria-label="分桶时区"
-        placeholder="如 Asia/Shanghai"
-        @update:model-value="writeTimezone"
-      />
+        <DtInput
+          label="分桶时区"
+          help="日级分桶时应与日历热力模块的「时区」保持一致；留空时跟随服务端缺省。"
+          :error="archiveTimezoneError"
+          :model-value="archiveTimezone"
+          size="sm"
+          aria-label="分桶时区"
+          placeholder="如 Asia/Shanghai"
+          @update:model-value="writeTimezone"
+        />
+      </div>
     </template>
 
     <template v-else-if="binding.sourceKind === 'dataset'">
       <DatasetRefField :dataset-key="datasetKey" @pick="writeDatasetKey" />
-      <DtField
-        label="相对窗"
-        help="填写 1h、7d 或 today；today 只显示本日数据，当日采集尚未到达时显示暂无数据。"
-        size="sm"
-      >
+      <div class="dt-config-grid">
         <DtInput
+          label="相对窗"
+          help="可输入 1h、7d 或 today。today 从指定时区的当日零点开始取数。"
           :model-value="window"
           size="sm"
           placeholder="1h"
           @update:model-value="writeWindow"
         />
-      </DtField>
-      <DtInput
-        v-if="window === 'today'"
-        label="自然日时区"
-        :model-value="datasetTimezone"
-        :error="datasetTimezoneError"
-        size="sm"
-        aria-label="自然日时区"
-        :placeholder="DEFAULT_CALENDAR_TIMEZONE"
-        @update:model-value="writeDatasetTimezone"
-      />
+        <DtInput
+          v-if="window === 'today'"
+          label="自然日时区"
+          :model-value="datasetTimezone"
+          :error="datasetTimezoneError"
+          size="sm"
+          aria-label="自然日时区"
+          :placeholder="DEFAULT_CALENDAR_TIMEZONE"
+          @update:model-value="writeDatasetTimezone"
+        />
+      </div>
     </template>
 
     <DtNotice v-else intent="danger" icon="alert-triangle">

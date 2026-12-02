@@ -113,6 +113,7 @@ function onKeydown(event: KeyboardEvent): void {
 }
 /** 按目标格子的宽高比留边；没给尺寸就铺满。 */
 const frameVars = computed(() => targetFrameVars(props.targetSize))
+const fillStage = ref(false)
 
 const backgroundStyle = computed(() => {
   const spec = props.config.model.background
@@ -235,10 +236,23 @@ defineExpose({
 
 <template>
   <div class="twin-viewport__stage">
+    <DtButton
+      v-if="frameVars"
+      class="twin-viewport__frame-toggle"
+      size="sm"
+      variant="soft"
+      :icon="fillStage ? 'minimize' : 'maximize'"
+      :pressed="fillStage"
+      :title="fillStage ? '恢复大屏比例' : '使用全部编辑空间'"
+      @click="fillStage = !fillStage"
+      >{{ fillStage ? '恢复大屏比例' : '铺满编辑区' }}</DtButton
+    >
     <div
       ref="containerRef"
       class="twin-viewport"
-      :class="{ 'twin-viewport--framed': frameVars !== undefined }"
+      :class="{
+        'twin-viewport--framed': frameVars !== undefined && !fillStage,
+      }"
       :style="[backgroundStyle, frameVars]"
     >
       <DtNotice
@@ -294,6 +308,7 @@ defineExpose({
 // ⚠ `container-type` 不是装饰：比例框用 cqw/cqh 量的就是这块舞台，
 // 去掉它以后框会按整个视口算大小，比例照样是错的
 .twin-viewport__stage {
+  position: relative;
   container-type: size;
   display: flex;
   align-items: center;
@@ -303,6 +318,13 @@ defineExpose({
   min-height: 0;
   overflow: hidden;
   background: var(--surface-sunken);
+}
+
+.twin-viewport__frame-toggle {
+  position: absolute;
+  z-index: var(--z-sticky);
+  bottom: 12px;
+  left: 12px;
 }
 
 .twin-viewport {
@@ -317,6 +339,7 @@ defineExpose({
   // ⚠ 两条边同时夹住，不是「高度撑满、宽度按比例推」：推出来的宽度超过可用
   // 宽度时 flex 会把宽压回去而高纹丝不动，比例就被悄悄改掉了
   &--framed {
+    box-shadow: 0 0 0 1px var(--border-subtle);
     width: min(
       100cqw,
       calc(100cqh * var(--twin-frame-w) / var(--twin-frame-h))

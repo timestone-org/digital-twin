@@ -334,6 +334,9 @@ apps/hvac/
 `web/packages/contracts/src/{module,binding}.ts` 比对。⚠ 漏了这道测试，Agent 会
 按过期清单生成配置，而配置在前端渲染成空白。
 
+模块目录的条件字段 `when` 默认引用同级配置。`when.scope` 为 `root` 时，
+嵌套字段引用当前模块顶层的键，条件的取值范围由该键的定义给出。
+
 ⚠ **点位台账在本模块里是一个注入口而不是一张表**：`services/point_catalog.py`
 只声明 `PointCatalog` 协议，组合根现在装的是空名单 `StaticPointCatalog()`——
 采集配置面（`apps/collect`）落地前本服务没有点位表，故 `opcua` / `archive`

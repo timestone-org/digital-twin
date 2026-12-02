@@ -17,6 +17,7 @@ import type {
 import * as THREE from 'three'
 import { Reflector } from 'three/addons/objects/Reflector.js'
 
+import { createPedestalGrid, createPedestalRing } from './pedestalSurface'
 import { disposeSceneGraph } from './sceneCore'
 import { resolveColorSpec } from './themeColor'
 
@@ -58,14 +59,8 @@ const MIN_STAGE_RADIUS = 0.2
 const MAX_STAGE_FOOTPRINT_RADIUS = 400
 /** 底座各片之间的抬升步长，相对底座半径 */
 const COPLANAR_STEP = 0.002
-/** 光圈内半径相对外半径 */
-const RING_INNER = 0.86
-const RING_SEGMENTS = 64
 const GROUND_SEGMENTS = 48
-const GRID_DIVISIONS = 20
-const RING_OPACITY = 0.55
 const GROUND_OPACITY = 0.35
-const GRID_OPACITY = 0.25
 const SHADOW_OPACITY = 0.45
 /** 接触阴影只铺在模型脚下，比整个底座小一圈 */
 const SHADOW_RADIUS_RATIO = 0.55
@@ -147,9 +142,12 @@ uniform float uProgress;
 varying vec2 vUv;
 void main() {
   float fade = 1.0 - vUv.y;
-  float band = smoothstep(0.12, 0.0, abs(vUv.y - uProgress));
-  float alpha = uOpacity * (fade * 0.45 + band * 0.9);
+  float offset = abs(vUv.y - uProgress);
+  float scan = 1.0 - smoothstep(0.002, 0.011 + fwidth(vUv.y), offset);
+  float halo = 1.0 - smoothstep(0.0, 0.067, offset);
+  float alpha = uOpacity * (fade * fade * 0.24 + scan * 0.64 + halo * 0.23);
   gl_FragColor = vec4(uColor, clamp(alpha, 0.0, 1.0));
+  #include <colorspace_fragment>
 }
 `
 
@@ -410,23 +408,6 @@ function createReflection(
   return reflector
 }
 
-function createRing(color: THREE.Color): THREE.Mesh {
-  const mesh = layFlat(
-    new THREE.Mesh(
-      new THREE.RingGeometry(RING_INNER, 1, RING_SEGMENTS),
-      new THREE.MeshBasicMaterial({
-        color,
-        transparent: true,
-        opacity: RING_OPACITY,
-        side: THREE.DoubleSide,
-        depthWrite: false,
-      }),
-    ),
-  )
-  mesh.name = 'twin-pedestal-ring'
-  return mesh
-}
-
 function createGround(color: THREE.Color): THREE.Mesh {
   const mesh = layFlat(
     new THREE.Mesh(
@@ -459,19 +440,6 @@ function createContactShadow(): THREE.Mesh {
   return mesh
 }
 
-function createGrid(color: THREE.Color): THREE.GridHelper {
-  // 边长 2 = 单位半径，缩放时与其它几片同一套倍数
-  const grid = new THREE.GridHelper(2, GRID_DIVISIONS, color, color)
-  grid.name = 'twin-pedestal-grid'
-  const material = grid.material
-  if (material instanceof THREE.Material) {
-    material.transparent = true
-    material.opacity = GRID_OPACITY
-    material.depthWrite = false
-  }
-  return grid
-}
-
 /**
  * 底座舞台：模型脚下那一圈。各开关决定对应子件建不建；反射关闭时也不创建
  * 离屏渲染目标，柔和与镜面档分别在性能和清晰度之间取不同平衡。
@@ -490,8 +458,8 @@ class PedestalEffect implements Effect {
     this.reflection = createReflection(config.reflection, color)
     if (this.reflection !== null) this.addPart(this.reflection, 0)
     if (config.gradientGround) this.addPart(createGround(color), 1)
-    if (config.grid) this.addPart(createGrid(color), 2)
-    if (config.ring) this.addPart(createRing(color), 3)
+    if (config.grid) this.addPart(createPedestalGrid(color), 2)
+    if (config.ring) this.addPart(createPedestalRing(color), 3)
     if (config.contactShadow) this.addPart(createContactShadow(), 4)
   }
 
@@ -633,32 +601,71 @@ class LightColumnEffect implements Effect {
 /** 场景特效层。一个实例绑一份场景，换配置时 `build` 重建。 */
 export class SceneEffectsLayer {
   readonly group = new THREE.Group()
-  private effects: Effect[] = []
+  private readonly effects = new Map<
+    keyof TwinSceneEffects,
+    { key: string; effect: Effect }
+  >()
   private diagonal = 1
 
   constructor() {
     this.group.name = 'twin-scene-effects'
   }
 
+  /** 已绘制底座的水平圆盘，取景只计入打开的子件。 */
+  pedestalDisc(): THREE.Sphere | null {
+    const group = this.effects.get('pedestal')?.effect.group
+    if (!group || group.children.length === 0) return null
+    group.updateWorldMatrix(true, true)
+    const box = new THREE.Box3().setFromObject(group)
+    const radius = Math.max(box.max.x - box.min.x, box.max.z - box.min.z) / 2
+    return new THREE.Sphere(box.getCenter(new THREE.Vector3()), radius)
+  }
+
   /**
-   * 重建全部特效；`enabled` 为假的那一类一个对象都不建。
+   * 只替换配置或主题色有变化的特效；关闭的特效立即释放。
    * @param effects 归一化后的场景特效
    * @param host 读 CSS 变量级联的宿主元素，色规格里的 token 靠它取值
    */
   build(effects: TwinSceneEffects, host: HTMLElement | null = null): void {
-    this.clear()
     const { starfield, pedestal, lightColumn } = effects
-    if (starfield.enabled) this.effects.push(new StarfieldEffect(starfield))
-    if (pedestal.enabled) this.effects.push(new PedestalEffect(pedestal, host))
-    if (lightColumn.enabled) {
-      this.effects.push(new LightColumnEffect(lightColumn, host))
-    }
-    for (const effect of this.effects) {
-      this.group.add(effect.group)
-      // 建完立刻按当前体量摆一次：不摆的话，重建到下一次 setWorldScale 之间的
-      // 那些帧里，底座与光柱都是单位大小的一小撮
-      effect.setWorldScale(this.diagonal)
-    }
+    this.syncEffect(
+      'starfield',
+      starfield,
+      host,
+      () => new StarfieldEffect(starfield),
+    )
+    this.syncEffect(
+      'pedestal',
+      pedestal,
+      host,
+      () => new PedestalEffect(pedestal, host),
+    )
+    this.syncEffect(
+      'lightColumn',
+      lightColumn,
+      host,
+      () => new LightColumnEffect(lightColumn, host),
+    )
+  }
+
+  private syncEffect(
+    kind: keyof TwinSceneEffects,
+    config: TwinSceneEffects[keyof TwinSceneEffects],
+    host: HTMLElement | null,
+    create: () => Effect,
+  ): void {
+    if (!config.enabled) return this.remove(kind)
+    const tokenColor =
+      'color' in config && config.color.startsWith('--')
+        ? resolveColorSpec(config.color, host)?.getHex()
+        : null
+    const key = JSON.stringify([config, tokenColor])
+    if (this.effects.get(kind)?.key === key) return
+    this.remove(kind)
+    const effect = create()
+    effect.setWorldScale(this.diagonal)
+    this.group.add(effect.group)
+    this.effects.set(kind, { key, effect })
   }
 
   /**
@@ -683,7 +690,8 @@ export class SceneEffectsLayer {
   setWorldScale(modelDiagonal: number): void {
     this.diagonal =
       Number.isFinite(modelDiagonal) && modelDiagonal > 0 ? modelDiagonal : 1
-    for (const effect of this.effects) effect.setWorldScale(this.diagonal)
+    for (const { effect } of this.effects.values())
+      effect.setWorldScale(this.diagonal)
   }
 
   /**
@@ -697,21 +705,20 @@ export class SceneEffectsLayer {
     const step =
       Number.isFinite(deltaSeconds) && deltaSeconds > 0 ? deltaSeconds : 0
     if (step === 0) return
-    for (const effect of this.effects) effect.update(step)
+    for (const { effect } of this.effects.values()) effect.update(step)
   }
 
   dispose(): void {
-    this.clear()
+    for (const kind of this.effects.keys()) this.remove(kind)
   }
 
-  private clear(): void {
-    for (const effect of this.effects) {
-      this.group.remove(effect.group)
-      effect.dispose?.()
-      // 几何、材质、贴图的释放收口在 disposeSceneGraph，本层不另起一套
-      disposeSceneGraph(effect.group)
-    }
-    this.effects = []
+  private remove(kind: keyof TwinSceneEffects): void {
+    const entry = this.effects.get(kind)
+    if (entry === undefined) return
+    this.group.remove(entry.effect.group)
+    entry.effect.dispose?.()
+    disposeSceneGraph(entry.effect.group)
+    this.effects.delete(kind)
   }
 }
 

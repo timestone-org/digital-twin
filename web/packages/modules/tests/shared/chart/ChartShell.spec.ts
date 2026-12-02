@@ -160,6 +160,38 @@ describe('喂给各族的东西', () => {
     wrapper.unmount()
   })
 
+  it('系统减少动态时只抑制驾驶舱图表动画，恢复后使用原配置并清理监听', async () => {
+    const query = window.matchMedia('(prefers-reduced-motion: reduce)')
+    const preference = vi.spyOn(query, 'matches', 'get').mockReturnValue(true)
+    const remove = vi.spyOn(query, 'removeEventListener')
+    const media = vi.spyOn(window, 'matchMedia').mockReturnValue(query)
+    const wrapper = await mountShell({ build: () => ({ animation: true }) })
+    try {
+      expect(echarts.handle.setOption.mock.calls.at(-1)?.[0]).toMatchObject({
+        animation: true,
+      })
+      wrapper
+        .get<HTMLDivElement>('.dt-chart')
+        .element.style.setProperty('--dashboard-chart-style', 'cockpit')
+      await wrapper.setProps({ config: { title: '温度趋势' } })
+      expect(echarts.handle.setOption.mock.calls.at(-1)?.[0]).toMatchObject({
+        animation: false,
+      })
+      preference.mockReturnValue(false)
+      query.dispatchEvent(new Event('change'))
+      await flushPromises()
+      expect(echarts.handle.setOption.mock.calls.at(-1)?.[0]).toMatchObject({
+        animation: true,
+      })
+    } finally {
+      wrapper.unmount()
+      expect(remove).toHaveBeenCalledWith('change', expect.any(Function))
+      media.mockRestore()
+      preference.mockRestore()
+      remove.mockRestore()
+    }
+  })
+
   it('首帧是全量重建', async () => {
     const spy = vi.fn(build)
     const wrapper = await mountShell({ build: spy })

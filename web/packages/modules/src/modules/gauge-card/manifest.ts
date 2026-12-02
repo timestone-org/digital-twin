@@ -113,8 +113,10 @@ export default defineModule({
       itemSchema: [
         {
           key: 'label',
+          group: '指标与格式',
           label: '名称',
           type: 'string',
+          span: 'half',
           default: '',
           placeholder: '留空则隐藏标签',
           // ⚠ 留空不是「回落一个默认名」：标签整行不渲染，档位类名也跟着不挂
@@ -122,8 +124,10 @@ export default defineModule({
         },
         {
           key: 'unit',
+          group: '指标与格式',
           label: '单位',
           type: 'string',
+          span: 'half',
           default: '',
           placeholder: '例如：℃ / kWh / m³/h',
           // ⚠ 不去首尾空格：「° C」这类带空格是用户显式的排版意图
@@ -131,6 +135,7 @@ export default defineModule({
         },
         {
           key: 'precision',
+          group: '指标与格式',
           label: '小数位',
           type: 'range',
           default: 0,
@@ -140,6 +145,7 @@ export default defineModule({
         },
         {
           key: 'min',
+          group: '量程与目标',
           label: '量程下限',
           type: 'number',
           default: 0,
@@ -147,6 +153,7 @@ export default defineModule({
         },
         {
           key: 'max',
+          group: '量程与目标',
           label: '量程上限',
           type: 'number',
           default: 100,
@@ -154,14 +161,17 @@ export default defineModule({
         },
         {
           key: 'target',
+          when: { scope: 'root', key: 'shape', in: ['track'] },
+          group: '量程与目标',
           label: '目标值',
           // ⚠ 刻意没有 default：留空 = 不画目标标记、完成率退回按量程算。
           //   给个 0 会让完成率一路除零
           type: 'number',
-          help: '留空时隐藏目标标记，并按量程计算完成率。配置后按“当前值 ÷ 目标值”计算，结果可超过 100%。',
+          help: '填写固定目标，例如每日计划量 100。若已在绑定页连接动态目标，轨道优先使用绑定值。没有有效目标时隐藏目标标记。',
         },
         {
           key: 'color',
+          group: '指标与格式',
           label: '固定颜色',
           type: 'color',
           default: '',
@@ -169,6 +179,7 @@ export default defineModule({
         },
         {
           key: 'emitValue',
+          group: '指标与格式',
           label: '联动值',
           type: 'string',
           default: '',
@@ -197,6 +208,7 @@ export default defineModule({
     },
     {
       key: 'columns',
+      when: { key: 'layout', in: ['auto', 'grid'] },
       label: '列数',
       type: 'enum',
       group: '排布',
@@ -255,8 +267,6 @@ export default defineModule({
       type: 'object',
       group: '几何',
       span: 'full',
-      // ⚠ 五个子键一律全摆：簇内子字段的条件显示判的是**簇内**同级取值，
-      //   判不到顶层的几何档，摆不出「按几何档只露相关的那几个」（§10.13）
       help: '弧形使用厚度与张角；横向条和目标轨道使用厚度；储罐使用罐宽；温度计使用管宽与球径。',
       default: {
         thickness: 0,
@@ -268,6 +278,7 @@ export default defineModule({
       fields: [
         {
           key: 'thickness',
+          when: { scope: 'root', key: 'shape', in: ['arc', 'linear', 'track'] },
           label: '进度厚度 (px)',
           type: 'range',
           default: 0,
@@ -279,16 +290,18 @@ export default defineModule({
         },
         {
           key: 'arcSpan',
+          when: { scope: 'root', key: 'shape', in: ['arc'] },
           label: '弧张角 (°)',
           type: 'range',
           default: GAUGE_ARC_SPAN_DEFAULT,
           min: GAUGE_ARC_SPAN_MIN,
           max: GAUGE_ARC_SPAN_MAX,
           step: 5,
-          help: '弧形专用；缺口固定在正下方中央。',
+          help: '360° 从顶部顺时针绘制完整进度环。其余角度在正下方留出缺口。',
         },
         {
           key: 'tankWidth',
+          when: { scope: 'root', key: 'shape', in: ['tank'] },
           label: '罐宽 (px)',
           type: 'range',
           default: GAUGE_SIZE_BOUNDS.tankWidth.fallback,
@@ -299,6 +312,7 @@ export default defineModule({
         },
         {
           key: 'tubeWidth',
+          when: { scope: 'root', key: 'shape', in: ['thermometer'] },
           label: '管宽 (px)',
           type: 'range',
           default: GAUGE_SIZE_BOUNDS.tubeWidth.fallback,
@@ -309,6 +323,7 @@ export default defineModule({
         },
         {
           key: 'bulbSize',
+          when: { scope: 'root', key: 'shape', in: ['thermometer'] },
           label: '球径 (px)',
           type: 'range',
           default: GAUGE_SIZE_BOUNDS.bulbSize.fallback,
@@ -376,6 +391,7 @@ export default defineModule({
       type: 'object',
       group: '刻度',
       span: 'full',
+      help: '可显示量程两端的数值，也可用“万”缩短大数读数。选择目标轨道后，还能设置等距刻度。',
       default: {
         showRange: false,
         ticks: false,
@@ -393,6 +409,7 @@ export default defineModule({
         },
         {
           key: 'ticks',
+          when: { scope: 'root', key: 'shape', in: ['track'] },
           label: '显示刻度',
           type: 'boolean',
           default: false,
@@ -471,7 +488,7 @@ export default defineModule({
       default: true,
       span: 'half',
       when: { key: 'shape', in: ['track'] },
-      help: '完成率按“当前值 ÷ 目标值”计算，不限制在 100% 以内；该值与量程百分比不同。',
+      help: '在轨道内的读数旁显示完成率。当前值为 120、目标为 100 时显示 120%。目标缺失或为 0 时，使用当前读数在量程中的百分比。',
     },
     {
       key: 'readout',
@@ -480,7 +497,7 @@ export default defineModule({
       group: '读数',
       default: 'value',
       span: 'half',
-      help: '此处显示量程百分比，并限制在 0–100；不表示完成率。',
+      help: '原始值使用该仪表的单位。选择百分比时，按量程下限到上限换算为 0–100%。目标完成率由目标轨道单独展示。',
       options: [...GAUGE_READOUTS],
     },
     {
@@ -528,6 +545,7 @@ export default defineModule({
     },
     {
       key: 'unitSize',
+      when: { key: 'readout', in: ['value', 'both'] },
       label: '单位字号 (px)',
       type: 'range',
       group: '单位',
@@ -539,6 +557,7 @@ export default defineModule({
     },
     {
       key: 'unitPlace',
+      when: { key: 'readout', in: ['value', 'both'] },
       label: '单位位置',
       type: 'enum',
       group: '单位',

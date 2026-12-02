@@ -142,6 +142,21 @@ describe('三种起手方式', () => {
     ])
   })
 
+  it('选择三列驾驶舱展示起步内容，提交标准设计尺寸', async () => {
+    const wrapper = mountDialog(false)
+    await wrapper.setProps({ open: true })
+    await clickText(wrapper, '三列驾驶舱')
+    expect(wrapper.text()).toContain('三个可拖入模块的容器')
+    await wrapper.get('input[type=text]').setValue('车间总览')
+    await clickText(wrapper, '创建大屏')
+    expect(wrapper.emitted('submit')?.[0]?.[0]).toMatchObject({
+      startMode: 'cockpit',
+      name: '车间总览',
+      designWidth: 1920,
+      designHeight: 1080,
+    })
+  })
+
   it('复制现有提交时带上源屏 id', async () => {
     const wrapper = mountDialog(false)
     await wrapper.setProps({ open: true })

@@ -100,6 +100,22 @@ function seriesOf(option: Record<string, unknown>): Record<string, unknown> {
 const BASE = { [SLICE_ITEMS_KEY]: THREE }
 
 describe('扇区', () => {
+  it('环形端点可继承主题、改圆角或明确设为直角，实心饼沿用扇形', () => {
+    const views = viewsOf(BASE, [60, 20, 20])
+    const radius = (config: Record<string, unknown>, cockpit = false) => {
+      const series = seriesOf(
+        asRecord(buildPieOption(config, views, { ...THEME, cockpit }, resolve)),
+      )
+      return asRecord(series.itemStyle).borderRadius ?? 0
+    }
+    expect(radius(BASE)).toBe(0)
+    expect(radius(BASE, true)).toBe(8)
+    expect(radius({ ...BASE, sliceRadius: 0 }, true)).toBe(0)
+    expect(radius({ ...BASE, sliceRadius: 4 })).toBe(4)
+    expect(radius({ ...BASE, sliceRadius: 99 })).toBe(24)
+    expect(radius({ ...BASE, chartStyle: 'pie', sliceRadius: 4 }, true)).toBe(0)
+  })
+
   it('没读数的那几片也占着 data 的位置，值给 null 而不是被剔掉', () => {
     const views = viewsOf(BASE, [60, 20, 20], ['ok', 'pending', 'error'])
     const data = asArray(seriesOf(optionOf(BASE, views)).data)

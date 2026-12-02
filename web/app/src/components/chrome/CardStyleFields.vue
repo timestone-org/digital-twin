@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 卡片外观（chrome）的字段组：外观风格 + 常显九项 + 四个可折叠高级分组。
+ * @fileoverview 卡片外观（chrome）的字段组：风格、卡片表面和可折叠的外观设置。
  * ⚠ 铁律「未设置 = 不写值」：没动过的控件一条键都不写，清空控件 = 删键，
  * 渲染因此落回平台默认；写进去就等于把当下的默认观感固化进这张大屏。
  */
@@ -52,30 +52,50 @@ function applyPatch(patch: CardChrome): void {
   emit('update:modelValue', next)
 }
 
-const styleId = computed(() => matchCardStyle(props.modelValue))
+const styleId = computed(() => {
+  const style = matchCardStyle(props.modelValue)
+  if (!props.context || style !== 'default') return style
+  return chromeEntries(props.modelValue).length === 0
+    ? 'inherit'
+    : CUSTOM_STYLE_ID
+})
+
+const displayed = computed(() => ({
+  ...props.context?.effective,
+  ...props.modelValue,
+}))
 
 /**
  * 「自定义」只在当前取值落在所有风格之外时才追加，且置灰不可选——
  * 少了它，动过一个旋钮的卡片会被回填成「平台默认」，等于在面板上说谎。
  */
 const styleOptions = computed<DtSelectOption[]>(() => {
-  const options: DtSelectOption[] = CARD_STYLE_VARIANTS.map((variant) => ({
+  const variants = props.context
+    ? CARD_STYLE_VARIANTS.filter((item) => item.id !== 'default')
+    : CARD_STYLE_VARIANTS
+  const options: DtSelectOption[] = variants.map((variant) => ({
     value: variant.id,
     label: variant.label,
   }))
+  if (props.context) options.unshift({ value: 'inherit', label: '跟随大屏' })
   if (styleId.value === CUSTOM_STYLE_ID) {
     options.push({ value: CUSTOM_STYLE_ID, label: '自定义', disabled: true })
   }
   return options
 })
 
-const styleHint = computed(
-  () =>
-    CARD_STYLE_VARIANTS.find((variant) => variant.id === styleId.value)?.hint ??
-    '已在风格基础上改过单项',
+const styleHint = computed(() =>
+  styleId.value === 'inherit'
+    ? '使用页面的卡片外观缺省，可在下方单独覆盖。'
+    : (CARD_STYLE_VARIANTS.find((variant) => variant.id === styleId.value)
+        ?.hint ?? '已在风格基础上改过单项'),
 )
 
 function applyStyle(id: string): void {
+  if (id === 'inherit' && props.context) {
+    emit('update:modelValue', {})
+    return
+  }
   const variant = CARD_STYLE_VARIANTS.find((item) => item.id === id)
   if (variant) applyPatch(variant.patch())
 }
@@ -111,18 +131,18 @@ const groups = computed(() =>
     <DtSelect
       :model-value="styleId"
       :options="styleOptions"
-      :hint="styleHint"
+      :help="styleHint"
       label="外观风格"
       size="sm"
       @update:model-value="applyStyle"
     />
 
-    <section class="grid grid-cols-2 gap-2">
+    <section class="dt-config-grid" aria-label="卡片表面与显示">
       <CardStyleField
         v-for="field in commonFields"
         :key="field.key"
         :field="field"
-        :value="modelValue[field.key]"
+        :value="displayed[field.key]"
         @update="applyPatch({ [field.key]: $event })"
       />
     </section>
@@ -153,12 +173,12 @@ const groups = computed(() =>
         >
           {{ group.reason }}
         </p>
-        <div class="grid grid-cols-2 gap-2">
+        <div class="dt-config-grid">
           <CardStyleField
             v-for="field in group.fields"
             :key="field.key"
             :field="field"
-            :value="modelValue[field.key]"
+            :value="displayed[field.key]"
             :disabled="group.reason !== null"
             @update="applyPatch({ [field.key]: $event })"
           />

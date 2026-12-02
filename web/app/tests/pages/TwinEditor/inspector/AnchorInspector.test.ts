@@ -180,6 +180,10 @@ describe('显隐', () => {
     const wrapper = mountAnchor()
 
     expect(wrapper.text()).toContain('初始可见')
-    expect(wrapper.text()).toContain('距离规则仅在大屏运行时生效')
+    expect(
+      wrapper
+        .get('button[aria-label="初始可见说明"]')
+        .attributes('aria-haspopup'),
+    ).toBe('dialog')
   })
 })

@@ -272,6 +272,28 @@ describe('几何合并键按维度细分', () => {
 })
 
 describe('批量改配置', () => {
+  it('多级叶子连续编辑合并一步，撤销和重做保留各节点独立的相邻字段', () => {
+    const original = [
+      node('a', { configJson: { title: { text: '甲', size: 14 } } }),
+      node('b', { configJson: { title: { text: '乙', size: 21 } } }),
+    ]
+    const { editor, actions } = setup(original)
+    editor.setSelection(['a', 'b'])
+    actions.changeConfig(['title', 'text'], '新', true)
+    actions.changeConfig(['title', 'text'], '新标题', true)
+    const edited = [
+      { title: { text: '新标题', size: 14 } },
+      { title: { text: '新标题', size: 21 } },
+    ]
+    expect(editor.nodes.value.map((item) => item.configJson)).toEqual(edited)
+    editor.undo()
+    expect(editor.nodes.value.map((item) => item.configJson)).toEqual(
+      original.map((item) => item.configJson),
+    )
+    editor.redo()
+    expect(editor.nodes.value.map((item) => item.configJson)).toEqual(edited)
+  })
+
   it('多选且全同类型：一次写到全部选中节点', () => {
     const { editor, actions } = setup([node('a'), node('b')])
     editor.setSelection(['a', 'b'])

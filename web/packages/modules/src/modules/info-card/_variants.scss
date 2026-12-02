@@ -313,6 +313,39 @@
   white-space: nowrap;
 }
 
+.ic-cell.ic--shell-tile {
+  background: color-mix(in srgb, var(--text-primary) 4%, transparent);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  box-shadow: inset 0 1px 0
+    color-mix(in srgb, var(--text-primary) 5%, transparent);
+
+  &::after {
+    position: absolute;
+    inset: 22% auto 22% 0;
+    width: 3px;
+    border-radius: var(--radius-pill);
+    background: var(--ic-tone);
+    content: '';
+    pointer-events: none;
+  }
+
+  .ic-value {
+    font-weight: 750;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .ic-compare {
+    width: fit-content;
+    padding: 2px 7px;
+    border: 1px solid color-mix(in srgb, currentcolor 22%, transparent);
+    border-radius: var(--radius-pill);
+    background: color-mix(in srgb, currentcolor 12%, transparent);
+    font-variant-numeric: tabular-nums;
+    line-height: 1.25;
+  }
+}
+
 .ic-compare__arrow {
   font-size: 11px;
 }

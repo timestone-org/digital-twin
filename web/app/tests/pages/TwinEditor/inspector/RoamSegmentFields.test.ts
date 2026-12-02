@@ -8,6 +8,7 @@
 import { normalizeTwinConfig } from '@dt/twin-config'
 import type { TwinCamera, TwinRoamTour } from '@dt/twin-config'
 import { mount } from '@vue/test-utils'
+import { DtHelpTip } from '@dt/ui'
 import { describe, expect, it } from 'vitest'
 
 import RoamSegmentFields from '@/pages/TwinEditor/components/fields/RoamSegmentFields.vue'
@@ -83,8 +84,14 @@ describe('逐段列表', () => {
     const wrapper = mountFields()
 
     expect(inputAt(wrapper, 0).element.value).toBe('')
-    expect(wrapper.text()).toContain('留空用 2 秒')
-    expect(wrapper.text()).toContain('留空用 1 秒')
+    const tips = wrapper.findAllComponents(DtHelpTip)
+    expect(tips.map((tip) => tip.props('label'))).toEqual([
+      '全景 → 俯视 飞行时长说明',
+      '全景 → 俯视 到站停留说明',
+    ])
+    expect(tips[0]?.props('text')).toContain('2 秒')
+    expect(tips[1]?.props('text')).toContain('1 秒')
+    expect(wrapper.find('.dt-field__hint').exists()).toBe(false)
   })
 })
 

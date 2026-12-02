@@ -15,6 +15,14 @@ export const SERIES_VARS = [
   '--state-idle',
 ] as const
 
+const COCKPIT_SERIES_VARS = [
+  '--accent-primary',
+  '--accent-secondary',
+  '--state-info',
+  '--text-secondary',
+  '--state-idle',
+] as const
+
 /**
  * 从元素级联读一个 CSS 变量。
  * @param el 读级联的起点，null 时读文档根
@@ -31,6 +39,7 @@ export function readCssVar(
 
 /** 图表统一主题色。取不到即空串，消费方据此省略该键、交回 echarts 默认。 */
 export interface ChartTheme {
+  cockpit?: boolean
   palette: string[]
   text: string
   textMuted: string
@@ -47,8 +56,11 @@ export interface ChartTheme {
  * @param el 读级联的起点
  */
 export function readChartTheme(el: Element | null): ChartTheme {
+  const cockpit = readCssVar(el, '--dashboard-chart-style') === 'cockpit'
+  const colors = cockpit ? COCKPIT_SERIES_VARS : SERIES_VARS
   return {
-    palette: SERIES_VARS.map((name) => readCssVar(el, name)),
+    ...(cockpit ? { cockpit } : {}),
+    palette: colors.map((name) => readCssVar(el, name)),
     text: readCssVar(el, '--text-primary'),
     textMuted: readCssVar(el, '--text-secondary'),
     axisLine: readCssVar(el, '--border-default'),
@@ -139,6 +151,7 @@ function nonEmpty(colors: (string | undefined)[]): string[] {
  */
 export function sequentialStops(theme: ChartTheme): string[] {
   const p = theme.palette
+  if (theme.cockpit) return alphaRamp(theme.accent)
   const ordered = nonEmpty([p[4], p[0], p[1], p[2], p[3]])
   if (ordered.length >= 2) return ordered
   return alphaRamp(theme.accent || seriesColor(p, 0))
@@ -150,7 +163,8 @@ export function sequentialStops(theme: ChartTheme): string[] {
  */
 export function divergingStops(theme: ChartTheme): string[] {
   const p = theme.palette
-  const stops = nonEmpty([p[0], theme.idle || theme.textMuted, p[3]])
+  const high = theme.cockpit ? p[1] : p[3]
+  const stops = nonEmpty([p[0], theme.idle || theme.textMuted, high])
   if (stops.length >= 2) return stops
   return alphaRamp(theme.accent || seriesColor(p, 0))
 }

@@ -12,6 +12,18 @@ const Host = defineComponent({
 })
 
 describe('useCompactNavigation', () => {
+  it('大屏编辑器在 1280px 使用菜单，为标题和操作栏留出空间', () => {
+    const spy = vi.spyOn(window, 'matchMedia')
+    const editor = mount(
+      defineComponent({
+        setup: () => ({ compact: useCompactNavigation(() => 1440) }),
+        template: '<p>{{ compact }}</p>',
+      }),
+    )
+    expect(spy).toHaveBeenCalledWith('(max-width: 1440px), (max-height: 599px)')
+    editor.unmount()
+  })
+
   it('首帧按视口选择形态，尺寸变化时更新，卸载后移除监听', async () => {
     const query = window.matchMedia('(max-width: 1023px), (max-height: 599px)')
     const matches = vi.spyOn(query, 'matches', 'get').mockReturnValue(true)

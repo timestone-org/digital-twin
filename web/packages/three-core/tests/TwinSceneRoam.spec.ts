@@ -45,7 +45,9 @@ let renderer: HeadlessRenderer
  */
 function fakeAsset(): TwinModelAsset {
   const root = new THREE.Group()
-  root.add(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1)))
+  const pump = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1))
+  pump.name = 'Pump A'
+  root.add(pump)
   return { root, clips: [] }
 }
 
@@ -117,6 +119,86 @@ describe('播放控件画不画', () => {
 })
 
 describe('按钮', () => {
+  it('导出期间只发起一次合成，失败可见并可重试', async () => {
+    let rejectCapture: (reason: Error) => void = () => undefined
+    const exportScene = vi.fn(
+      () =>
+        new Promise<Blob>((_, reject) => {
+          rejectCapture = reject
+        }),
+    )
+    configureTwinModelHost({ resolveModelUrl: () => '/model.glb', exportScene })
+    const wrapper = mountScene({ enabled: false })
+    await wrapper.setProps({ showSceneTools: true })
+    await flushPromises()
+    const button = wrapper.get('button[aria-label="截图导出"]')
+    await button.trigger('click')
+    await button.trigger('click')
+    expect(exportScene).toHaveBeenCalledOnce()
+    rejectCapture(new Error('画布不可读'))
+    await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toContain('画布不可读')
+    await button.trigger('click')
+    expect(exportScene).toHaveBeenCalledTimes(2)
+    rejectCapture(new Error('结束'))
+    await flushPromises()
+    wrapper.unmount()
+  })
+  it('回车定位首条搜索结果会暂停漫游，收起结果，并允许回到初始机位', async () => {
+    const wrapper = mountScene({
+      enabled: true,
+      autoplay: true,
+      showControls: true,
+    })
+    await wrapper.setProps({ showSceneTools: true })
+    await flushPromises()
+    const input = wrapper.get('input[type="search"]')
+    await input.setValue('未登记')
+    expect(wrapper.text()).toContain('没有匹配的部件或节点')
+    await input.setValue('pump')
+    expect(wrapper.text()).toContain('Pump A')
+    await input.trigger('keydown', { key: 'Enter' })
+    expect(wrapper.get(CONTROLS).text()).toContain('播放漫游')
+    expect(wrapper.find('.twin-tools__list').exists()).toBe(false)
+
+    const toggle = wrapper
+      .get(CONTROLS)
+      .findAll('button')
+      .find((item) => item.text() === '播放漫游')
+    await toggle?.trigger('click')
+    await wrapper.get('button[aria-label="初始视角"]').trigger('click')
+    expect(wrapper.get(CONTROLS).text()).toContain('播放漫游')
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+    const distance = renderer.renders
+      .at(-1)
+      ?.camera.position.distanceTo(new THREE.Vector3(10, 0, 0))
+    expect(distance).toBeCloseTo(0)
+    wrapper.unmount()
+  })
+
+  it('游戏操作测量期间释放鼠标捕获，关闭工具后恢复游戏控制', async () => {
+    const wrapper = mountScene({
+      enabled: true,
+      autoplay: true,
+      showControls: true,
+    })
+    await wrapper.setProps({ showSceneTools: true, navigationMode: 'game' })
+    await flushPromises()
+    const measure = wrapper.get('button[aria-label="两点测量"]')
+    await measure.trigger('click')
+    expect(measure.attributes('aria-pressed')).toBe('true')
+    expect(wrapper.get(CONTROLS).text()).toContain('播放漫游')
+    expect(renderer.domElement.style.cursor).not.toBe('crosshair')
+    expect(wrapper.text()).toContain('点击模型表面设置起点')
+    await wrapper.setProps({ showSceneTools: false })
+    expect(renderer.domElement.style.cursor).toBe('crosshair')
+    await wrapper.setProps({ showSceneTools: true })
+    expect(
+      wrapper.get('button[aria-label="两点测量"]').attributes('aria-pressed'),
+    ).toBe('false')
+    wrapper.unmount()
+  })
+
   it('播放与暂停共用一个键，文案跟着状态换', async () => {
     const wrapper = mountScene({ enabled: true, showControls: true })
     await flushPromises()

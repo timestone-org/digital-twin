@@ -114,3 +114,10 @@ describe('图片块清单的渲染组件', () => {
     expect(loaded.default).toBeDefined()
   })
 })
+
+it('拉伸填满没有对齐余量，定位只提供给等比填充', () => {
+  expect(field('position')?.when).toEqual({
+    key: 'fit',
+    in: ['contain', 'cover'],
+  })
+})

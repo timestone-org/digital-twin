@@ -298,6 +298,19 @@ describe('外观风格', () => {
     )
   })
 
+  it('未覆盖的模块显示跟随大屏和继承的开关，选回跟随可清除本模块改动', async () => {
+    const wrapper = mountFields(
+      {},
+      contextOf({ effective: { corners: false, radius: 16 } }),
+    )
+    expect(selectField(wrapper, '外观风格').text()).toContain('跟随大屏')
+    expect(switchField(wrapper, '四角辉光').props('modelValue')).toBe(false)
+    expect(numField(wrapper, '圆角').props('modelValue')).toBe(16)
+    await wrapper.setProps({ modelValue: { corners: true, hoverLift: 8 } })
+    selectField(wrapper, '外观风格').vm.$emit('update:modelValue', 'inherit')
+    expect(written(wrapper)).toEqual({})
+  })
+
   it('选一个风格整批写入，一步到位', () => {
     const wrapper = mountFields()
 
@@ -404,6 +417,7 @@ describe('模块级适配：隐藏', () => {
 
   it('整组都不消费时连组标题一起藏——空组比少一个组更像坏了', () => {
     const titleKeys = [
+      'titleColor',
       'titleAlign',
       'titlePadding',
       'titleGap',
@@ -515,6 +529,16 @@ describe('模块级适配：组级禁用', () => {
 })
 
 describe('问号气泡', () => {
+  it('颜色、数值与读数字体的说明跟随标签，不占用输入框宽度', async () => {
+    const wrapper = mountFields()
+    await openAll(wrapper)
+    for (const label of ['正文字色', '角标尺寸 (px)', '读数字体']) {
+      const labels = wrapper.findAll('.dt-field__label-row')
+      const row = labels.find((entry) => entry.find('label').text() === label)
+      expect(row?.findComponent(DtHelpTip).exists(), label).toBe(true)
+    }
+  })
+
   it('带 help 的数值 / 颜色 / 枚举字段都有气泡，没 help 的没有', async () => {
     const wrapper = mountFields({}, contextOf())
     await openGroup(wrapper, '四角')
@@ -524,10 +548,10 @@ describe('问号气泡', () => {
       .findAllComponents(DtHelpTip)
       .map((tip) => tip.props('label'))
     // num 档：角标尺寸 / 角标辉光；color 档：正文字色；enum 档不在此三组时看呼吸描边（bool）之外
-    expect(tips).toContain('角标尺寸')
-    expect(tips).toContain('角标辉光')
-    expect(tips).toContain('正文字色')
-    expect(tips).not.toContain('圆角')
-    expect(tips).not.toContain('角标透明度')
+    expect(tips).toContain('角标尺寸 (px)说明')
+    expect(tips).toContain('角标辉光 (px)说明')
+    expect(tips).toContain('正文字色说明')
+    expect(tips).not.toContain('圆角 (px)说明')
+    expect(tips).toContain('角标透明度说明')
   })
 })

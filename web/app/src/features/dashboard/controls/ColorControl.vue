@@ -31,6 +31,8 @@ const color = computed(() => readText(props.value))
 
 <template>
   <DtColorInput
+    :control-id="controlId"
+    :aria-label="field.label"
     :model-value="color"
     size="sm"
     :disabled="disabled"

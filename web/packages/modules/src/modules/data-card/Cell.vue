@@ -269,17 +269,22 @@ function onPick(event: MouseEvent): void {
 /* 告警态叠在外壳之上：做成第四档外壳的话，左色条档会当场丢掉自己那套描边 */
 .dc-cell--alarm {
   border-color: var(--dc-alarm, var(--state-danger));
-  animation: dc-cell-alarm 1.2s ease-in-out infinite;
 }
 
-.dc-cell--blink {
-  animation: dc-cell-blink 1s steps(1, end) infinite;
-}
+@media (prefers-reduced-motion: no-preference) {
+  .dc-cell--alarm {
+    animation: dc-cell-alarm 1.2s ease-in-out infinite;
+  }
 
-/* 两态同时成立时两条动画都要在：只写一条的话后写的那条会整条顶掉前一条 */
-.dc-cell--alarm.dc-cell--blink {
-  animation:
-    dc-cell-alarm 1.2s ease-in-out infinite,
-    dc-cell-blink 1s steps(1, end) infinite;
+  .dc-cell--blink {
+    animation: dc-cell-blink 1s steps(1, end) infinite;
+  }
+
+  /* 两态同时成立时两条动画都要在：只写一条的话后写的那条会整条顶掉前一条 */
+  .dc-cell--alarm.dc-cell--blink {
+    animation:
+      dc-cell-alarm 1.2s ease-in-out infinite,
+      dc-cell-blink 1s steps(1, end) infinite;
+  }
 }
 </style>

@@ -59,12 +59,14 @@ const emit = defineEmits<{
 
 const MODES: readonly DtSegmentedOption[] = [
   { value: 'blank', label: '空白画布', icon: 'plus' },
+  { value: 'cockpit', label: '三列驾驶舱', icon: 'layout-grid' },
   { value: 'copy', label: '复制现有', icon: 'copy' },
   { value: 'template', label: '套模板', icon: 'layers' },
 ]
 
 const MODE_HINTS: Record<string, string> = {
   blank: '按下面的设计尺寸开一张空屏。',
+  cockpit: '1920 × 1080，含侧章叠页页头、时钟和三个可拖入模块的容器。',
   copy: '复制已有大屏的布局与配置，可选择是否保留点位绑定。',
   template: '把模板实例化成新屏；尺寸沿用模板自带的。',
 }
@@ -157,7 +159,12 @@ watch(
 
 /** 分段器只认字符串，这里收窄回三档之一——认不出的取值一律不动当前档。 */
 function onMode(value: string): void {
-  if (value === 'blank' || value === 'copy' || value === 'template') {
+  if (
+    value === 'blank' ||
+    value === 'cockpit' ||
+    value === 'copy' ||
+    value === 'template'
+  ) {
     startMode.value = value
   }
 }
@@ -188,8 +195,14 @@ function submit(): void {
     startMode: startMode.value,
     projectId: projectId.value,
     name: name.value.trim(),
-    designWidth: clampDesignSize(width.value),
-    designHeight: clampDesignSize(height.value),
+    designWidth:
+      startMode.value === 'cockpit'
+        ? DEFAULT_DESIGN_WIDTH
+        : clampDesignSize(width.value),
+    designHeight:
+      startMode.value === 'cockpit'
+        ? DEFAULT_DESIGN_HEIGHT
+        : clampDesignSize(height.value),
   }
   if (startMode.value === 'copy') {
     payload.sourceDashboardId = sourceDashboardId.value
@@ -302,7 +315,10 @@ function submit(): void {
         />
       </div>
 
-      <div v-else class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+      <div
+        v-else-if="startMode !== 'cockpit'"
+        class="grid grid-cols-1 gap-3 sm:grid-cols-3"
+      >
         <DtSelect
           label="设计尺寸"
           :model-value="presetId"
@@ -324,7 +340,7 @@ function submit(): void {
       </div>
 
       <p
-        v-if="presetId === CUSTOM_PRESET_ID"
+        v-if="startMode !== 'cockpit' && presetId === CUSTOM_PRESET_ID"
         class="text-2xs text-text-disabled"
       >
         当前是自定义尺寸 {{ width }} × {{ height }}。

@@ -118,6 +118,26 @@ describe('比例', () => {
 })
 
 describe('喂给模块的东西', () => {
+  it('预览宿主使用所在大屏的主题并把整屏卡片缺省交给运行渲染器', () => {
+    const card = { borderStyle: 'glass', radius: 16 }
+    const wrapper = mountPreview({
+      dashboard: {
+        themeJson: { __base: 'cockpit-glass' },
+        chromeJson: { card },
+      },
+      node: node({ configJson: { __cardStyle: { radius: 8 } } }),
+    })
+    const stage = wrapper.get('.twin-preview__stage')
+    expect(stage.classes()).toContain('dt-dashboard-stage')
+    expect(stage.attributes('style')).toContain('--accent-primary: #22d3ee')
+    const renderer = wrapper.getComponent({ name: 'ModuleRenderer' })
+    expect(renderer.props('cardChrome')).toEqual(card)
+    expect(renderer.props('config')).toMatchObject({
+      __cardStyle: { radius: 8 },
+    })
+    wrapper.unmount()
+  })
+
   it('注回的是内存里的草稿，其余配置原样带上', () => {
     const wrapper = mountPreview()
 

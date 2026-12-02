@@ -390,3 +390,37 @@
   color: var(--state-danger);
   text-shadow: none;
 }
+
+.il-text--rank {
+  display: inline-grid;
+  min-width: 2em;
+  min-height: 1.7em;
+  place-items: center;
+  padding-inline: 3px;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--text-primary) 9%, transparent);
+  color: var(--text-secondary);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.il-row--top .il-text--rank {
+  background: linear-gradient(
+    135deg,
+    var(--accent-primary),
+    var(--accent-secondary)
+  );
+  color: var(--text-on-emphasis);
+}
+
+.il-row--rank :deep(.dt-meter__pct) {
+  text-shadow: none;
+}
+
+.il-row--rank :deep(.dt-meter__fill) {
+  background: linear-gradient(
+    90deg,
+    var(--dt-meter-ink),
+    var(--accent-secondary)
+  );
+}

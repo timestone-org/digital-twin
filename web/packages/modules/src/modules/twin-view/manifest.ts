@@ -14,6 +14,9 @@ import {
 
 import { defineModule } from '../../registry'
 
+const SCENE_EDITOR_HELP =
+  '打开孪生编辑器选择模型、摆放部件、布置信息牌与视点，并绑定读数。保存场景后回到大屏查看效果。'
+
 export default defineModule({
   type: 'twin-view',
   description:
@@ -59,9 +62,21 @@ export default defineModule({
   ],
   configSchema: [
     {
+      key: TWIN_CONFIG_KEY,
+      label: '孪生场景',
+      type: 'object',
+      span: 'full',
+      group: '模型',
+      // ⚠ 刻意不给 fields：TwinConfig 里有 Vec3 这种两列通用表单表达不了的形状。
+      //   属性面板对「object 且无 fields」的字段渲染成只读摘要 + 子编辑器入口，
+      //   绝不许静默画成空白
+      help: SCENE_EDITOR_HELP,
+    },
+    {
       key: 'title',
       label: '标题',
       type: 'string',
+      help: '留空可隐藏标题；输入文字后，位置与字号用于画面上的这行标题。',
       group: '标题',
       // ⚠ 刻意不给 default：default 会 materialize 进每一次渲染，改它等于改存量
       //   大屏的渲染结果。缺省即空串 = 画布上不叠标题
@@ -72,6 +87,7 @@ export default defineModule({
       key: 'titlePosition',
       label: '标题位置',
       type: 'enum',
+      help: '在所选角显示标题，同侧工具给标题预留空间。',
       group: '标题',
       // 缺省这一档等于组件里的兜底位置，materialize 进存量渲染是同一个结果
       default: 'top-left',
@@ -100,8 +116,8 @@ export default defineModule({
       type: 'boolean',
       group: '运行态',
       // ⚠ 同样刻意不给 default：缺省即 false = 不显示，存量大屏零回归
-      span: 'full',
-      help: '运行态左上角提供场景内搜索定位、当前画面 PNG 截图、两点测量、颜色图例与剖切面。',
+      span: 'half',
+      help: '提供部件或节点搜索、初始视角、两点测量、剖切与 PNG 导出。配置了能量流或部件染色后还可查看图例。',
     },
     {
       key: 'showStructureTree',
@@ -109,12 +125,12 @@ export default defineModule({
       type: 'boolean',
       group: '运行态',
       // ⚠ 同样刻意不给 default：缺省即 false = 不显示，存量大屏零回归
-      span: 'full',
+      span: 'half',
       help: '在运行态左下角提供只读模型结构树，支持层级浏览、临时显隐和定位；不写回配置。',
     },
     {
       key: 'navigationMode',
-      label: '预览操作模式',
+      label: '运行画面操作方式',
       type: 'enum',
       group: '运行态',
       default: 'orbit',
@@ -125,16 +141,6 @@ export default defineModule({
           value === 'orbit' ? '轨道操作' : '游戏操作（WASD / 空格 / Shift）',
       })),
       help: '决定运行态预览与发布后的 3D 画面如何操作；与孪生编辑器顶栏当前选择相互独立。游戏操作用 WASD 前后左右、空格上升、Shift 下降，按 Esc 释放鼠标。',
-    },
-    {
-      key: TWIN_CONFIG_KEY,
-      label: '孪生场景',
-      type: 'object',
-      group: '模型',
-      // ⚠ 刻意不给 fields：TwinConfig 里有 Vec3 这种两列通用表单表达不了的形状。
-      //   属性面板对「object 且无 fields」的字段渲染成只读摘要 + 子编辑器入口，
-      //   绝不许静默画成空白
-      help: '模型、部件与锚点由孪生编辑器统一维护。',
     },
   ],
   // 点中部件时上抛 `{ event: 'click', value: 部件 id }`
@@ -148,7 +154,7 @@ export default defineModule({
     configKey: TWIN_CONFIG_KEY,
     routeName: 'twin-editor',
     label: '打开孪生编辑器',
-    hint: '在孪生编辑器中维护模型、部件、锚点、信息牌与能量流。',
+    hint: SCENE_EDITOR_HELP,
   },
   bindings: [...TWIN_VIEW_BINDINGS],
   // 绑点面板按它把「第 3 行」显示成「3 号机组温度」——行号与实体的对应关系

@@ -62,8 +62,8 @@ function payload(config: Record<string, unknown>): DashboardPayload {
     rowVersion: 1,
     schemaVersion: 1,
     isPublic: false,
-    chromeJson: {},
-    themeJson: {},
+    chromeJson: { card: { borderStyle: 'glass' } },
+    themeJson: { __base: 'cockpit-glass' },
     createdAt: '',
     updatedAt: '',
     nodes: [
@@ -126,6 +126,16 @@ beforeEach(() => {
   vi.spyOn(Math, 'random').mockReturnValue(0.25)
 })
 afterEach(() => vi.restoreAllMocks())
+
+it('页面把已加载大屏的外观传给配置预览', async () => {
+  const { wrapper } = await setup()
+  expect(
+    wrapper.getComponent({ name: 'TwinConfigPreview' }).props('dashboard'),
+  ).toMatchObject({
+    themeJson: { __base: 'cockpit-glass' },
+    chromeJson: { card: { borderStyle: 'glass' } },
+  })
+})
 
 describe('键盘快捷键', () => {
   it('Delete 删掉当前选中，Ctrl+Z 撤回来', async () => {

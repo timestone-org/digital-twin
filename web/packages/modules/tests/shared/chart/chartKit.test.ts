@@ -94,6 +94,17 @@ describe('tooltipStyle', () => {
     })
   })
 
+  it('驾驶舱提示框添加模糊与限界，保留显式字号', () => {
+    const style = tooltipStyle(theme({ cockpit: true }), { fontSize: 15 })
+
+    expect(style).toMatchObject({
+      confine: true,
+      borderRadius: 10,
+      textStyle: { fontSize: 15 },
+    })
+    expect(style.extraCssText).toContain('backdrop-filter:blur(8px)')
+  })
+
   it('有边框色才给 1px 边', () => {
     const style = tooltipStyle(theme({ tooltipBorder: 'red', text: 'white' }))
 
@@ -462,6 +473,15 @@ describe('animationOpts', () => {
       animation: false,
       animationDuration: 600,
       animationEasing: 'cubicOut',
+    })
+  })
+
+  it('启用动画后，数据刷新与首次绘制使用配置的同一时长', () => {
+    expect(
+      animationOpts({ animation: true, animationDuration: 175 }),
+    ).toMatchObject({
+      animationDuration: 175,
+      animationDurationUpdate: 175,
     })
   })
 

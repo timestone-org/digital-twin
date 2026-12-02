@@ -13,17 +13,26 @@ import type {
   ModuleManifest,
 } from '@dt/contracts'
 import { resolveModuleConfig } from '@dt/runtime'
-import { DtButton, DtEmpty, DtField, DtNotice, DtTooltip } from '@dt/ui'
-import { computed } from 'vue'
+import {
+  DtButton,
+  DtDisclosure,
+  DtEmpty,
+  DtNotice,
+  DtSelect,
+  DtTooltip,
+} from '@dt/ui'
+import { computed, nextTick, provide, ref } from 'vue'
 
 import type { ConfigPath } from '@/features/dashboard/configPath'
 import { bindingConfigIssues } from '@/features/dashboard/moduleConfigIssues'
 import {
   activePresetIds,
+  CONFIG_FORM_ROOT,
   formGroups,
   presetHelp,
 } from '@/features/dashboard/configForm'
-import ConfigFieldControl from '@/features/dashboard/controls/ConfigFieldControl.vue'
+import ConfigFormField from '@/features/dashboard/controls/ConfigFormField.vue'
+import PresetGallery from './PresetGallery.vue'
 import SubEditorEntry from './SubEditorEntry.vue'
 
 const props = defineProps<{
@@ -42,6 +51,42 @@ const resolved = computed<Record<string, unknown>>(() =>
 
 const groups = computed(() =>
   formGroups(props.manifest?.configSchema ?? [], resolved.value),
+)
+const panel = ref<HTMLElement | null>(null)
+const jumpBar = ref<HTMLElement | null>(null)
+const openByGroup = ref(new Map<string, boolean>())
+const groupOptions = computed(() =>
+  groups.value.map(({ title }) => ({ label: title, value: title })),
+)
+const SHORT_FORM_GROUPS = 4
+
+/** 展开所选分组，并把键盘焦点移到该节的折叠标题。 */
+async function jumpToGroup(title: string): Promise<void> {
+  openByGroup.value.set(title, true)
+  await nextTick()
+  const host = panel.value
+  if (!host || !jumpBar.value) return
+  const sections = host.querySelectorAll<HTMLDetailsElement>(
+    ':scope > details[data-config-group]',
+  )
+  const section = Array.from(sections).find(
+    (one) => one.dataset.configGroup === title,
+  )
+  const summary = section?.querySelector('summary')
+  if (!summary) return
+  summary.focus({ preventScroll: true })
+  const offset =
+    summary.getBoundingClientRect().top -
+    jumpBar.value.getBoundingClientRect().bottom
+  // scrollIntoView 会连同画布的祖先一起滚动。
+  host.scrollTo({ top: host.scrollTop + offset })
+}
+provide(
+  CONFIG_FORM_ROOT,
+  computed(() => ({
+    schema: props.manifest?.configSchema ?? [],
+    configs: [resolved.value],
+  })),
 )
 
 const presets = computed<readonly ConfigPreset[]>(
@@ -77,7 +122,10 @@ function presetHelpText(preset: ConfigPreset): string | undefined {
 </script>
 
 <template>
-  <div class="dt-prop flex h-full min-h-0 flex-col gap-4 overflow-y-auto pr-1">
+  <div
+    ref="panel"
+    class="dt-prop flex h-full min-h-0 min-w-0 flex-col gap-2 overflow-y-auto pr-1"
+  >
     <DtEmpty
       v-if="groups.length === 0 && presets.length === 0"
       icon="settings"
@@ -86,6 +134,24 @@ function presetHelpText(preset: ConfigPreset): string | undefined {
     />
 
     <template v-else>
+      <div
+        v-if="groups.length > SHORT_FORM_GROUPS"
+        ref="jumpBar"
+        class="dt-prop__jump"
+      >
+        <DtSelect
+          model-value=""
+          size="sm"
+          aria-label="跳到配置分组"
+          :options="groupOptions"
+          :display="{
+            searchable: true,
+            placeholder: '跳到配置分组',
+            searchPlaceholder: '搜索分组名称',
+          }"
+          @update:model-value="jumpToGroup"
+        />
+      </div>
       <DtNotice
         v-if="validationErrors.length > 0"
         intent="danger"
@@ -95,7 +161,15 @@ function presetHelpText(preset: ConfigPreset): string | undefined {
       </DtNotice>
 
       <!-- 预设排在最上面：先定基调、再逐项微调，下面每一项都是在它的结果上做局部覆盖 -->
-      <section v-if="presets.length > 0" class="flex flex-wrap gap-1.5">
+      <PresetGallery
+        v-if="manifest?.showPresetThumbnails && presets.length"
+        :manifest="manifest"
+        :presets="presets"
+        :config="resolved"
+        :active="activePresets"
+        @select="emit('preset', $event)"
+      />
+      <section v-else-if="presets.length > 0" class="flex flex-wrap gap-1.5">
         <DtTooltip
           v-for="preset in presets"
           :key="preset.id"
@@ -113,68 +187,46 @@ function presetHelpText(preset: ConfigPreset): string | undefined {
         </DtTooltip>
       </section>
 
-      <section v-for="group in groups" :key="group.title" class="dt-prop__grid">
-        <h3 class="dt-prop__heading">{{ group.title }}</h3>
-        <DtField
-          v-for="field in group.fields"
-          :key="field.key"
-          :class="{ 'dt-prop__cell--half': field.span === 'half' }"
-          :label="isSubEditorField(field) ? undefined : field.label"
-          :help="isSubEditorField(field) ? undefined : field.help"
-          size="sm"
-        >
-          <SubEditorEntry
-            v-if="isSubEditorField(field) && subEditor !== null"
-            :sub-editor="subEditor"
-            :value="resolved[field.key]"
-          />
-          <ConfigFieldControl
-            v-else
-            :field="field"
-            :value="resolved[field.key]"
-            :depth="0"
-            @update="
-              (value: unknown, live: boolean) => writeField(field, value, live)
-            "
-          />
-        </DtField>
-      </section>
+      <DtDisclosure
+        v-for="(group, position) in groups"
+        :key="group.title"
+        class="dt-config-section"
+        :title="group.title"
+        :data-config-group="group.title"
+        :open="openByGroup.get(group.title)"
+        :default-open="groups.length <= SHORT_FORM_GROUPS || position < 2"
+        @update:open="openByGroup.set(group.title, $event)"
+      >
+        <div class="dt-config-grid">
+          <template v-for="field in group.fields" :key="field.key">
+            <SubEditorEntry
+              v-if="isSubEditorField(field) && subEditor !== null"
+              class="dt-config-grid__wide"
+              :data-config-key="field.key"
+              :data-config-type="field.type"
+              :sub-editor="subEditor"
+              :value="resolved[field.key]"
+            />
+            <ConfigFormField
+              v-else
+              :field="field"
+              :value="resolved[field.key]"
+              :depth="0"
+              @update="(value, live) => writeField(field, value, live)"
+            />
+          </template>
+        </div>
+      </DtDisclosure>
     </template>
   </div>
 </template>
 
 <style scoped lang="scss">
-// 容器查询的量宽基准：右栏可拖宽窄，按面板实际宽度而非视口降级
-.dt-prop {
-  container-type: inline-size;
-}
-
-.dt-prop__heading {
-  margin: 0;
-  color: var(--text-disabled);
-  font-size: var(--font-size-caption);
-  letter-spacing: 0.08em;
-}
-
-// 分组内两列栅格：字段缺省占整行，清单声明 span:'half' 的占半行
-.dt-prop__grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px 8px;
-
-  > * {
-    grid-column: 1 / -1;
-  }
-
-  > .dt-prop__cell--half {
-    grid-column: auto;
-  }
-}
-
-// 右栏拖窄时半行字段退回整行，控件不挤爆；不支持容器查询的环境保持两列
-@container (max-width: 259px) {
-  .dt-prop__grid > .dt-prop__cell--half {
-    grid-column: 1 / -1;
-  }
+.dt-prop__jump {
+  position: sticky;
+  z-index: var(--z-sticky);
+  top: 0;
+  flex: none;
+  background: var(--surface-base);
 }
 </style>

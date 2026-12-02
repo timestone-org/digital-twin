@@ -86,7 +86,7 @@ onBeforeUnmount(() => {
     aria-modal="true"
     aria-label="预览"
   >
-    <div :style="stageStyle">
+    <div class="dt-dashboard-stage" :style="stageStyle">
       <NodeTree
         :nodes="tree.roots"
         :design="design"

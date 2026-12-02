@@ -17,6 +17,7 @@ import { createDashboard } from '@/api/dashboard'
 import { instantiateDashboardTemplate } from '@/api/dashboardTemplates'
 import { duplicateDashboard, importDashboard } from '@/api/dashboardTransfer'
 import { parseExportPackage } from '@/api/dashboardTransferWire'
+import { cockpitStarter } from './cockpitStarter'
 import type { NewDashboardPayload } from './payloads'
 
 /** 一次建屏的结果：新屏的身份，外加没接上的绑定。 */
@@ -67,6 +68,12 @@ async function fromTemplate(
 export async function createDashboardFrom(
   input: NewDashboardPayload,
 ): Promise<CreatedDashboard> {
+  if (input.startMode === 'cockpit') {
+    return importInto(input.projectId, cockpitStarter(input.name), {
+      newName: input.name,
+      targetDashboardId: null,
+    })
+  }
   if (input.startMode === 'copy') return copyExisting(input)
   if (input.startMode === 'template') return fromTemplate(input)
   const blank = await createDashboard({

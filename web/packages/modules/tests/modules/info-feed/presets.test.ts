@@ -129,7 +129,7 @@ describe('预设写的键', () => {
     )
 
     expect(new Set(shapes).size).toBe(1)
-    expect(Object.keys(INFO_FEED_PRESETS[0]?.config ?? {})).toHaveLength(16)
+    expect(Object.keys(INFO_FEED_PRESETS[0]?.config ?? {})).toHaveLength(18)
   })
 
   it('观感键一个不落', () => {

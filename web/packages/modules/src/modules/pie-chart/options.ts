@@ -59,6 +59,9 @@ export const PIE_CENTER_LABELS: Record<
 export const PIE_RADIUS_MIN = 0
 export const PIE_RADIUS_MAX = 100
 
+/** 扇区端点圆角上限，单位为像素。 */
+export const SLICE_RADIUS_MAX = 24
+
 /** 外半径缺省：留出四周的数据标签与引线。 */
 export const PIE_OUTER_RADIUS_DEFAULT = 66
 

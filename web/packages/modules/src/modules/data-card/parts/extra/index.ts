@@ -21,6 +21,7 @@ export default defineCardPart({
       label: '读哪个槽',
       type: 'enum',
       default: 'extra1',
+      help: '在「数据绑定」中为当前格的对应子槽绑定读数。多个附加字段可分别显示不同来源，未取得读数时显示缺值占位。',
       span: 'half',
       options: [
         { value: 'extra1', label: '附加字段一' },

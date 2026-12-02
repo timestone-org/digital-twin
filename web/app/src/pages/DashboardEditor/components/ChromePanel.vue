@@ -12,6 +12,7 @@ import type { GetModuleManifest } from '@dt/runtime'
 import { listThemes } from '@dt/tokens'
 import { computed, ref } from 'vue'
 import {
+  DtHelpTip,
   DtInput,
   DtNumberInput,
   DtSegmented,
@@ -33,7 +34,11 @@ import {
 } from '@/features/dashboard/canvasSnap'
 import { DESIGN_EXTENT_RANGE } from '@/features/dashboard/designExtent'
 import { parseInteractionRules } from '@/features/dashboard/interactionRules'
-import { dashboardThemeId } from '@/features/dashboard/useDashboardTheme'
+import {
+  BACKGROUND_OPTIONS,
+  dashboardBackground,
+  dashboardThemeId,
+} from '@/features/dashboard/useDashboardTheme'
 import type { EditorMetaDraft } from '../scripts/useEditorMeta'
 import CardStyleFields from '@/components/chrome/CardStyleFields.vue'
 import InteractionEditor from './InteractionEditor.vue'
@@ -55,6 +60,7 @@ const emit = defineEmits<{
   'set-grid': [patch: Partial<EditorGridConfig>]
   'set-card': [card: CardChrome]
   'set-theme': [id: string | null]
+  'set-theme-json': [theme: Record<string, unknown>]
   'set-interactions': [rules: InteractionRule[]]
 }>()
 
@@ -117,6 +123,14 @@ function onMode(value: string): void {
   emit('set-snap', { mode: value === 'px' ? 'px' : 'grid' })
 }
 
+function onBackground(value: string): void {
+  const theme = { ...props.draft?.themeJson }
+  const background = dashboardBackground(value)
+  if (background) theme.__background = background
+  else delete theme.__background
+  emit('set-theme-json', theme)
+}
+
 function onTheme(value: string): void {
   emit('set-theme', value === '' ? null : value)
 }
@@ -150,7 +164,7 @@ function cardOf(draft: EditorMetaDraft | null): CardChrome {
     />
     <div v-else class="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto pr-1">
       <section v-if="draft" class="flex flex-col gap-2">
-        <p class="dt-chrome__heading">基本</p>
+        <h3 class="dt-chrome__heading">基本信息</h3>
         <DtInput
           size="sm"
           label="名称"
@@ -166,53 +180,96 @@ function cardOf(draft: EditorMetaDraft | null): CardChrome {
           data-test="chrome-description"
           @update:model-value="onDescription"
         />
+      </section>
+
+      <section v-if="draft" class="dt-config-grid">
+        <h3 class="dt-chrome__heading dt-config-grid__wide">画布</h3>
         <DtSelect
           size="sm"
           label="大屏主题"
-          hint="仅影响当前大屏；跟随系统时使用系统当前主题。"
           :model-value="themeId"
           :options="THEME_OPTIONS"
           data-test="chrome-theme"
           @update:model-value="onTheme"
+        >
+          <template #label-extra
+            ><DtHelpTip
+              label="大屏主题说明"
+              text="控制当前大屏的配色。选择「跟随系统」会随系统主题切换。"
+          /></template>
+        </DtSelect>
+        <DtSelect
+          size="sm"
+          label="画布背景"
+          :model-value="dashboardBackground(draft.themeJson.__background)"
+          :options="BACKGROUND_OPTIONS"
+          data-test="chrome-background"
+          @update:model-value="onBackground"
+        >
+          <template #label-extra
+            ><DtHelpTip
+              label="画布背景说明"
+              text="「跟随主题」使用主题底纹。也可以单独为这张画布选择纯色、渐变或点阵。"
+          /></template>
+        </DtSelect>
+        <DtNumberInput
+          size="sm"
+          label="设计宽度"
+          :model-value="draft.designWidth"
+          :range="DESIGN_EXTENT_RANGE"
+          data-test="chrome-design-width"
+          @update:model-value="onDesignWidth"
         />
-        <div class="grid grid-cols-2 gap-2">
-          <DtNumberInput
-            size="sm"
-            label="设计宽度"
-            :model-value="draft.designWidth"
-            :range="DESIGN_EXTENT_RANGE"
-            data-test="chrome-design-width"
-            @update:model-value="onDesignWidth"
-          />
-          <DtNumberInput
-            size="sm"
-            label="设计高度"
-            :model-value="draft.designHeight"
-            :range="DESIGN_EXTENT_RANGE"
-            data-test="chrome-design-height"
-            @update:model-value="onDesignHeight"
-          />
-        </div>
+        <DtNumberInput
+          size="sm"
+          label="设计高度"
+          :model-value="draft.designHeight"
+          :range="DESIGN_EXTENT_RANGE"
+          data-test="chrome-design-height"
+          @update:model-value="onDesignHeight"
+        />
       </section>
 
-      <section class="flex flex-col gap-2">
-        <p class="dt-chrome__heading">对齐吸附</p>
-        <div class="flex items-center justify-between gap-2">
+      <section class="dt-config-grid">
+        <h3 class="dt-chrome__heading dt-config-grid__wide">
+          对齐吸附
+          <DtHelpTip
+            label="对齐吸附说明"
+            text="拖动或缩放节点时，可以吸附到栅格线或固定像素步进。参考线用于对齐其他节点。"
+          />
+        </h3>
+        <div class="dt-config-toggle">
           <span class="text-xs text-text-secondary">启用吸附</span>
           <DtSwitch
             size="sm"
+            aria-label="启用吸附"
             :model-value="snap.enabled"
             data-test="chrome-snap-enabled"
             @update:model-value="emit('set-snap', { enabled: $event })"
           />
         </div>
-        <DtSegmented
-          size="sm"
-          :model-value="snap.mode"
-          :options="SNAP_MODES"
-          data-test="chrome-snap-mode"
-          @update:model-value="onMode"
-        />
+        <div class="dt-config-toggle">
+          <span class="text-xs text-text-secondary">智能参考线</span>
+          <DtSwitch
+            size="sm"
+            aria-label="智能参考线"
+            :model-value="snap.guides"
+            data-test="chrome-snap-guides"
+            @update:model-value="emit('set-snap', { guides: $event })"
+          />
+        </div>
+        <fieldset class="dt-config-grid__wide m-0 min-w-0 border-0 p-0">
+          <legend class="mb-1.5 text-xs text-text-secondary">吸附方式</legend>
+          <DtSegmented
+            size="sm"
+            block
+            aria-label="吸附方式"
+            :model-value="snap.mode"
+            :options="SNAP_MODES"
+            data-test="chrome-snap-mode"
+            @update:model-value="onMode"
+          />
+        </fieldset>
         <DtSelect
           v-if="snap.mode === 'px'"
           size="sm"
@@ -222,18 +279,9 @@ function cardOf(draft: EditorMetaDraft | null): CardChrome {
           data-test="chrome-snap-step"
           @update:model-value="onStep"
         />
-        <div class="flex items-center justify-between gap-2">
-          <span class="text-xs text-text-secondary">智能参考线</span>
-          <DtSwitch
-            size="sm"
-            :model-value="snap.guides"
-            data-test="chrome-snap-guides"
-            @update:model-value="emit('set-snap', { guides: $event })"
-          />
-        </div>
         <div
           v-if="snap.mode === 'grid'"
-          class="grid gap-2 [grid-template-columns:repeat(auto-fit,minmax(min(100%,8rem),1fr))]"
+          class="dt-config-grid__wide grid gap-2 [grid-template-columns:repeat(auto-fit,minmax(min(100%,8rem),1fr))]"
           data-test="chrome-grid-fields"
         >
           <DtNumberInput
@@ -266,8 +314,14 @@ function cardOf(draft: EditorMetaDraft | null): CardChrome {
         </div>
       </section>
 
-      <section class="flex min-h-0 flex-col gap-2">
-        <p class="dt-chrome__heading">卡片外观缺省</p>
+      <section class="flex flex-col gap-2">
+        <h3 class="dt-chrome__heading">
+          卡片外观缺省
+          <DtHelpTip
+            label="卡片外观缺省说明"
+            text="本页卡片共享这些设置。每个模块可以在「通用」里调整自己的外观。"
+          />
+        </h3>
         <!-- 模块可在自己的属性面板逐个覆盖；这里改的是全屏兜底 -->
         <CardStyleFields
           :model-value="cardOf(draft)"
@@ -280,6 +334,10 @@ function cardOf(draft: EditorMetaDraft | null): CardChrome {
 
 <style scoped lang="scss">
 .dt-chrome__heading {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
   font-size: var(--font-size-caption);
   font-weight: 600;
   letter-spacing: 0.08em;

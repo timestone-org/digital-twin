@@ -19,7 +19,7 @@ import {
   type TwinCamera,
   type TwinRoamTour,
 } from '@dt/twin-config'
-import { DtButton, DtNotice, DtNumberInput, DtSwitch } from '@dt/ui'
+import { DtButton, DtHelpTip, DtNotice, DtNumberInput, DtSwitch } from '@dt/ui'
 import { computed } from 'vue'
 
 import {
@@ -134,10 +134,15 @@ function togglePreview(): void {
           :model-value="idleSeconds"
           :range="IDLE_RANGE"
           label="空闲等待时间（秒）"
-          hint="手动操作相机后暂停漫游，并重新计算空闲时间"
           size="sm"
           @update:model-value="writeIdle"
-        />
+        >
+          <template #label-extra
+            ><DtHelpTip
+              label="空闲等待时间说明"
+              text="手动操作相机会暂停播放并重新计时。等待设定秒数后，漫游自动开始。"
+          /></template>
+        </DtNumberInput>
       </template>
     </InspectorSection>
 
@@ -184,18 +189,28 @@ function togglePreview(): void {
         :model-value="flySeconds"
         :range="FLY_RANGE"
         label="每段飞行（秒）"
-        hint="相邻站点之间的视角过渡时长"
         size="sm"
         @update:model-value="writeFly"
-      />
+      >
+        <template #label-extra
+          ><DtHelpTip
+            label="每段飞行时长说明"
+            text="控制相邻视点间的过渡时间。设为 0 秒会直接切换视点。单段时长可在“逐段覆盖”中另行设置。"
+        /></template>
+      </DtNumberInput>
       <DtNumberInput
         :model-value="holdSeconds"
         :range="HOLD_RANGE"
         label="每站停留（秒）"
-        hint="到达站点后继续下一段漫游前的停留时长"
         size="sm"
         @update:model-value="writeHold"
-      />
+      >
+        <template #label-extra
+          ><DtHelpTip
+            label="每站停留时长说明"
+            text="镜头到达一个视点后等待的时间。设为 0 秒会立即开始下一段。"
+        /></template>
+      </DtNumberInput>
     </InspectorSection>
 
     <InspectorSection title="逐段覆盖（高级）" collapsed>

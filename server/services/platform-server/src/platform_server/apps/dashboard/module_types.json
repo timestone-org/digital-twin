@@ -88,6 +88,7 @@
         "bracket",
         "cut",
         "breathe",
+        "glass",
         "none"
       ]
     },
@@ -234,6 +235,7 @@
       "key": "titleRule",
       "type": "enum",
       "values": [
+        "none",
         "line",
         "hatch"
       ]
@@ -270,6 +272,10 @@
     {
       "key": "textColor",
       "type": "color"
+    },
+    {
+      "key": "contentPadding",
+      "type": "number"
     },
     {
       "key": "backdropBlur",
@@ -502,6 +508,7 @@
             }
           ],
           "group": "内容",
+          "help": "控制图标与主文案的先后顺序。",
           "span": "half",
           "when": {
             "key": "icon",
@@ -559,8 +566,9 @@
           "label": "联动值",
           "type": "string",
           "default": "",
+          "placeholder": "例如 detail",
           "group": "行为",
-          "help": "随点击事件发送，供按值跳转或互斥规则匹配；留空时发送普通 `click`。",
+          "help": "在「联动」中为点击配置动作。使用「按值跳转大屏」时，这里填写规则的匹配值，例如 detail；固定跳转或打开弹窗可留空。",
           "span": "full"
         },
         {
@@ -599,7 +607,8 @@
               "label": "科技"
             }
           ],
-          "group": "外观",
+          "group": "风格与配色",
+          "help": "控制按钮表面的填充、描边与纹理。「语义色」设置主色，轮廓和反馈可单独调整。",
           "span": "half"
         },
         {
@@ -633,7 +642,7 @@
               "label": "自定义"
             }
           ],
-          "group": "外观",
+          "group": "风格与配色",
           "help": "使用主题语义色，主题切换时同步更新。",
           "span": "half"
         },
@@ -643,7 +652,7 @@
           "type": "color",
           "default": "",
           "placeholder": "留空时使用主题强调色",
-          "group": "外观",
+          "group": "风格与配色",
           "span": "half",
           "when": {
             "key": "tone",
@@ -658,7 +667,7 @@
           "type": "color",
           "default": "",
           "placeholder": "留空时根据风格自动设置",
-          "group": "外观",
+          "group": "风格与配色",
           "help": "实心风格默认使用深色文字；自定义浅色背景时可在此覆盖。",
           "span": "half"
         },
@@ -685,7 +694,7 @@
               "label": "切角"
             }
           ],
-          "group": "外观",
+          "group": "边框",
           "span": "half"
         },
         {
@@ -693,7 +702,7 @@
           "label": "圆角 / 切角 (px)",
           "type": "range",
           "default": 8,
-          "group": "外观",
+          "group": "边框",
           "help": "圆角档是半径，切角档是斜边的边长。",
           "span": "half",
           "when": {
@@ -712,7 +721,7 @@
           "label": "描边粗细 (px)",
           "type": "range",
           "default": 1,
-          "group": "外观",
+          "group": "边框",
           "span": "half",
           "min": 0,
           "max": 4,
@@ -723,7 +732,7 @@
           "label": "辉光",
           "type": "boolean",
           "default": false,
-          "group": "外观",
+          "group": "动效",
           "help": "在按钮外缘添加与主色一致的光晕。",
           "span": "half"
         },
@@ -732,7 +741,7 @@
           "label": "辉光半径 (px)",
           "type": "range",
           "default": 12,
-          "group": "外观",
+          "group": "动效",
           "span": "half",
           "when": {
             "key": "glow",
@@ -1048,6 +1057,7 @@
           "type": "range",
           "default": 2,
           "group": "动效",
+          "help": "一次完整呼吸的秒数，数值越大变化越慢。系统启用减少动态效果时停止播放。",
           "span": "half",
           "when": {
             "key": "pulse",
@@ -1175,7 +1185,9 @@
               "type": "string",
               "default": "",
               "placeholder": "留空则按「第 N 行」称呼",
-              "help": "用于图例、实时类目轴和联动值。留空时显示「第 N 行」且不触发分项联动；重名项在图例中自动追加序号，联动仍使用原名称。"
+              "group": "数据与格式",
+              "help": "用于图例、实时类目轴和联动值。留空时显示「第 N 行」且不触发分项联动；重名项在图例中自动追加序号，联动仍使用原名称。",
+              "span": "half"
             },
             {
               "key": "unit",
@@ -1183,12 +1195,15 @@
               "type": "string",
               "default": "",
               "placeholder": "留空时使用模块设置",
-              "help": "该组单位；留空时继承模块单位。首尾空格保持不变。"
+              "group": "数据与格式",
+              "help": "该组单位；留空时继承模块单位。首尾空格保持不变。",
+              "span": "half"
             },
             {
               "key": "precision",
               "label": "小数位",
               "type": "number",
+              "group": "数据与格式",
               "help": "留空时继承模块小数位。",
               "min": 0,
               "max": 6,
@@ -1199,6 +1214,7 @@
               "label": "固定颜色",
               "type": "color",
               "default": "",
+              "group": "数据与格式",
               "help": "设置后覆盖色板。建议使用 var(--…) 主题变量，以支持主题切换。"
             },
             {
@@ -1206,8 +1222,17 @@
               "label": "堆叠分组",
               "type": "string",
               "default": "",
-              "placeholder": "留空：并排档不堆叠",
-              "help": "同名组归入同一堆叠；堆叠/百分比档里留空的行归入默认组。仅在历史档生效；折线组不参与堆叠。"
+              "placeholder": "留空时跟随图表样式",
+              "group": "绘制方式",
+              "help": "同名组归入同一堆叠；堆叠/百分比档里留空的行归入默认组。仅在历史档生效；折线组不参与堆叠。",
+              "span": "half",
+              "when": {
+                "key": "valueSource",
+                "in": [
+                  "history"
+                ],
+                "scope": "root"
+              }
             },
             {
               "key": "plot",
@@ -1224,6 +1249,7 @@
                   "label": "折线"
                 }
               ],
+              "group": "绘制方式",
               "help": "选择柱形或折线。不同量纲的指标可设为折线并使用副轴。"
             },
             {
@@ -1241,6 +1267,7 @@
                   "label": "右轴"
                 }
               ],
+              "group": "绘制方式",
               "help": "选择主轴或副轴。启用副轴后，两轴量程独立，不应按图形高度直接比较。"
             }
           ],
@@ -1374,12 +1401,13 @@
           "type": "number",
           "default": 0.45,
           "group": "样式",
-          "help": "渐变起点的不透明度，终点固定为全透明。",
+          "help": "渐变末端色留空时生效。设置同色渐变中半透明一端的浓度（0–1）。",
           "span": "half",
           "when": {
-            "key": "barGradient",
+            "key": "barGradientTo",
             "in": [
-              true
+              "",
+              null
             ]
           },
           "min": 0,
@@ -1403,14 +1431,14 @@
           "label": "单位",
           "type": "string",
           "default": "",
-          "group": "样式",
+          "group": "读数格式",
           "span": "half"
         },
         {
           "key": "precision",
           "label": "小数位",
           "type": "number",
-          "group": "样式",
+          "group": "读数格式",
           "help": "留空时自动保留最多 2 位，并去除末尾零。",
           "span": "half",
           "min": 0,
@@ -1474,7 +1502,7 @@
           "label": "显示缩放条",
           "type": "boolean",
           "default": false,
-          "group": "样式",
+          "group": "图表交互",
           "help": "类目较多时启用滑动缩放。竖向图的滑块位于底部，横向图的滑块位于右侧。",
           "span": "half"
         },
@@ -1483,7 +1511,7 @@
           "label": "显示图例",
           "type": "boolean",
           "default": true,
-          "group": "图例",
+          "group": "图例与数值标签",
           "span": "half"
         },
         {
@@ -1491,7 +1519,7 @@
           "label": "显示提示框",
           "type": "boolean",
           "default": true,
-          "group": "提示框",
+          "group": "图表交互",
           "span": "half"
         },
         {
@@ -1499,7 +1527,7 @@
           "label": "显示数值标签",
           "type": "boolean",
           "default": false,
-          "group": "数据标签",
+          "group": "图例与数值标签",
           "span": "half"
         },
         {
@@ -1508,7 +1536,7 @@
           "type": "array",
           "default": [],
           "group": "参考线",
-          "help": "配置阈值线、目标线或基线；列表为空时不显示。",
+          "help": "每行在数值轴的指定位置画一条线。参考值使用该轴的单位，可用于标出上限、下限或目标值。",
           "when": {
             "key": "chartStyle",
             "in": [
@@ -1619,8 +1647,14 @@
           "label": "图例字号",
           "type": "number",
           "default": 11,
-          "group": "图例",
+          "group": "图例与数值标签",
           "span": "half",
+          "when": {
+            "key": "showLegend",
+            "in": [
+              true
+            ]
+          },
           "min": 6,
           "max": 40,
           "step": 1
@@ -1630,8 +1664,14 @@
           "label": "提示框字号",
           "type": "number",
           "default": 12,
-          "group": "提示框",
+          "group": "图表交互",
           "span": "half",
+          "when": {
+            "key": "showTooltip",
+            "in": [
+              true
+            ]
+          },
           "min": 6,
           "max": 40,
           "step": 1
@@ -1641,8 +1681,14 @@
           "label": "数值标签字号",
           "type": "number",
           "default": 11,
-          "group": "数据标签",
+          "group": "图例与数值标签",
           "span": "half",
+          "when": {
+            "key": "showValueLabel",
+            "in": [
+              true
+            ]
+          },
           "min": 6,
           "max": 40,
           "step": 1
@@ -1652,9 +1698,15 @@
           "label": "数值标签颜色",
           "type": "color",
           "default": "",
-          "group": "数据标签",
+          "group": "图例与数值标签",
           "help": "留空时使用次要文字色；支持 var(--x) 主题变量。",
-          "span": "half"
+          "span": "half",
+          "when": {
+            "key": "showValueLabel",
+            "in": [
+              true
+            ]
+          }
         }
       ],
       "bindings": [
@@ -1903,7 +1955,9 @@
               "type": "string",
               "default": "",
               "placeholder": "留空则按「第 N 张」称呼",
-              "help": "用于日历标题和联动值。留空时不触发分项联动；重名项在标题中自动追加序号，联动仍使用原名称。"
+              "group": "指标与聚合",
+              "help": "用于日历标题和联动值。留空时不触发分项联动；重名项在标题中自动追加序号，联动仍使用原名称。",
+              "span": "half"
             },
             {
               "key": "unit",
@@ -1911,12 +1965,15 @@
               "type": "string",
               "default": "",
               "placeholder": "例如：kWh",
-              "help": "用于标题和提示框；首尾空格保持不变。"
+              "group": "读数格式",
+              "help": "用于标题和提示框；首尾空格保持不变。",
+              "span": "half"
             },
             {
               "key": "precision",
               "label": "小数位",
               "type": "number",
+              "group": "读数格式",
               "help": "留空时自动保留最多 2 位小数。",
               "min": 0,
               "max": 6,
@@ -1949,6 +2006,7 @@
                   "label": "末值"
                 }
               ],
+              "group": "指标与聚合",
               "help": "将同一自然日内的采样合成为一个值。增量数据通常选求和，累计表底选末值或最大值，瞬时量选平均；应与绑定侧的取点间隔及聚合方式保持一致。"
             }
           ],
@@ -1991,6 +2049,7 @@
             }
           ],
           "group": "样式",
+          "help": "日历按周排列，便于观察工作日和周末。月日矩阵将各月排成行，便于比较不同月份的同一天。",
           "span": "half"
         },
         {
@@ -2047,7 +2106,7 @@
           "label": "显示提示框",
           "type": "boolean",
           "default": true,
-          "group": "提示框",
+          "group": "图表交互",
           "span": "half"
         },
         {
@@ -2193,6 +2252,8 @@
               "label": "UTC"
             }
           ],
+          "group": "时间显示",
+          "help": "选择时钟显示的时区，北京时间为 UTC+8。",
           "span": "half"
         },
         {
@@ -2200,6 +2261,8 @@
           "label": "显示日期",
           "type": "boolean",
           "default": true,
+          "group": "时间显示",
+          "help": "在时间前显示所选时区的年、月、日，跨午夜时日期随之更新。",
           "span": "half"
         },
         {
@@ -2207,13 +2270,17 @@
           "label": "显示秒",
           "type": "boolean",
           "default": true,
+          "group": "时间显示",
+          "help": "开启显示时、分、秒；关闭后只显示时、分。",
           "span": "half"
         },
         {
           "key": "fontSize",
-          "label": "字号",
+          "label": "读数字号 (px)",
           "type": "number",
           "default": 20,
+          "group": "文字外观",
+          "help": "整行日期和时间共用此字号。数字字体可在模块外观的「读数字体」中切换。",
           "span": "half",
           "min": 12,
           "max": 80
@@ -2237,6 +2304,7 @@
               "label": "右"
             }
           ],
+          "group": "文字外观",
           "span": "half"
         },
         {
@@ -2244,13 +2312,20 @@
           "label": "不透明度",
           "type": "number",
           "default": 0.75,
+          "group": "文字外观",
+          "help": "1 为完全不透明，0 隐藏整行时间。",
           "span": "half",
           "min": 0,
           "max": 1,
           "step": 0.05
         }
       ],
-      "bindings": []
+      "bindings": [],
+      "content_keys": [
+        "timezone",
+        "showDate",
+        "showSeconds"
+      ]
     },
     {
       "type": "container",
@@ -2276,6 +2351,15 @@
       "version": 1,
       "config_schema": [
         {
+          "key": "showTitle",
+          "label": "显示标题条",
+          "type": "boolean",
+          "default": true,
+          "group": "标题",
+          "help": "标题条占用顶部 28 px，切换后子节点的内容区起点随之移动。",
+          "span": "half"
+        },
+        {
           "key": "title",
           "label": "标题",
           "type": "string",
@@ -2291,14 +2375,6 @@
           }
         },
         {
-          "key": "showTitle",
-          "label": "显示标题条",
-          "type": "boolean",
-          "default": true,
-          "group": "标题",
-          "span": "half"
-        },
-        {
           "key": "accent",
           "label": "强调色",
           "type": "color",
@@ -2309,7 +2385,7 @@
         },
         {
           "key": "background",
-          "label": "背景",
+          "label": "背景色",
           "type": "color",
           "default": "",
           "placeholder": "留空时透明并继承大屏背景",
@@ -2331,7 +2407,7 @@
           "label": "圆角 (px)",
           "type": "number",
           "default": 4,
-          "group": "外观",
+          "group": "圆角与边框",
           "span": "half",
           "min": 0,
           "max": 32,
@@ -2342,7 +2418,7 @@
           "label": "描边",
           "type": "boolean",
           "default": false,
-          "group": "外观",
+          "group": "圆角与边框",
           "help": "描边使用卡片外观中的边框颜色。",
           "span": "half"
         },
@@ -2351,7 +2427,7 @@
           "label": "描边粗细 (px)",
           "type": "number",
           "default": 1,
-          "group": "外观",
+          "group": "圆角与边框",
           "span": "half",
           "when": {
             "key": "showBorder",
@@ -2368,16 +2444,17 @@
           "label": "点阵底纹",
           "type": "boolean",
           "default": true,
-          "group": "外观",
+          "group": "点阵底纹",
           "help": "在内容区显示点阵底纹，用于辅助识别子节点可用区域。",
           "span": "half"
         },
         {
           "key": "dotSize",
-          "label": "点径 (px)",
+          "label": "圆点半径 (px)",
           "type": "number",
           "default": 1,
-          "group": "外观",
+          "group": "点阵底纹",
+          "help": "每个圆点的半径。点距控制圆点之间的距离，可分别调节大小与疏密。",
           "span": "half",
           "when": {
             "key": "showDotGrid",
@@ -2394,7 +2471,8 @@
           "label": "点距 (px)",
           "type": "number",
           "default": 16,
-          "group": "外观",
+          "group": "点阵底纹",
+          "help": "相邻圆点中心之间的距离，数值越小点阵越密。",
           "span": "half",
           "when": {
             "key": "showDotGrid",
@@ -2411,7 +2489,7 @@
           "label": "点阵浓度",
           "type": "number",
           "default": 0.12,
-          "group": "外观",
+          "group": "点阵底纹",
           "span": "half",
           "when": {
             "key": "showDotGrid",
@@ -2432,6 +2510,7 @@
           },
           "group": "布局",
           "help": "内边距决定子节点内容区相对容器矩形的内缩量。",
+          "span": "full",
           "fields": [
             {
               "key": "pad",
@@ -2507,13 +2586,16 @@
               "type": "string",
               "default": "",
               "placeholder": "留空则隐藏名称",
-              "help": "数据格名称；是否显示由“名称”部件控制。留空时绑定面板按序号标识。"
+              "group": "内容与联动",
+              "help": "数据格名称；是否显示由“名称”部件控制。留空时绑定面板按序号标识。",
+              "span": "half"
             },
             {
               "key": "icon",
               "label": "图标",
               "type": "image",
               "default": "",
+              "group": "显示格式",
               "help": "数据格图标；是否显示由“图标”部件控制。部件级图标仅作为统一回退。"
             },
             {
@@ -2521,6 +2603,7 @@
               "label": "基色",
               "type": "color",
               "default": "",
+              "group": "显示格式",
               "help": "设置当前数据格的基色，供进度条及跟色部件使用；留空时跟随卡片。建议填写 var(--…) 主题变量，固定色值不会随主题切换。"
             },
             {
@@ -2529,7 +2612,17 @@
               "type": "string",
               "default": "",
               "placeholder": "例如：洗浴 / 空调",
-              "help": "用于分段或页签归类；留空归入“其他”。未启用分组时不生效。"
+              "group": "内容与联动",
+              "help": "名称相同的数据格归入同一组。组按首次出现的顺序排列，留空归入「其他」。",
+              "span": "half",
+              "when": {
+                "key": "grouping",
+                "in": [
+                  "section",
+                  "tabs"
+                ],
+                "scope": "root"
+              }
             },
             {
               "key": "unit",
@@ -2537,13 +2630,17 @@
               "type": "string",
               "default": "",
               "placeholder": "例如：℃ / kWh / m³/h",
-              "help": "保留首尾空格，可用于控制单位与读数的间距。"
+              "group": "显示格式",
+              "help": "保留首尾空格，可用于控制单位与读数的间距。",
+              "span": "half"
             },
             {
               "key": "precision",
               "label": "小数位",
               "type": "range",
               "default": 1,
+              "group": "显示格式",
+              "help": "主读数按此位数显示；开启固定小数位时补足末尾的零。每个附加字段有独立的小数位。",
               "min": 0,
               "max": 6,
               "step": 1
@@ -2553,6 +2650,7 @@
               "label": "联动值",
               "type": "string",
               "default": "",
+              "group": "内容与联动",
               "help": "点击数据格时发送的联动值；留空则不发送格级事件。"
             }
           ],
@@ -3017,6 +3115,7 @@
                   "label": "第三个数"
                 }
               ],
+              "help": "在「数据绑定」中为当前格的对应子槽绑定读数。多个附加字段可分别显示不同来源，未取得读数时显示缺值占位。",
               "span": "half",
               "when": {
                 "key": "kind",
@@ -3124,7 +3223,8 @@
                   "label": "占全卡之比"
                 }
               ],
-              "help": "自动：占比槽已绑定时直接使用，否则依据主读数与量程计算。其余选项用于显式指定数据来源。",
+              "group": "占比与量程",
+              "help": "自动优先读取已绑定的占比槽，未绑定才用主读数按量程折算。直读占比将 75 显示为 75%。占全卡之比用本格读数除以全卡同一槽的合计。",
               "span": "half",
               "when": {
                 "key": "kind",
@@ -3168,12 +3268,15 @@
                   "label": "附加字段三"
                 }
               ],
-              "help": "「自动」档不看这一项。其余三档：直读档读它取占比，量程与占全卡之比档读它取原值。",
+              "group": "占比与量程",
+              "help": "选择当前数据格中已绑定的数值。直读占比按百分数显示，其他两档用它计算占比。",
               "span": "half",
               "when": {
-                "key": "kind",
+                "key": "meter-source",
                 "in": [
-                  "meter"
+                  "ratio",
+                  "range",
+                  "share"
                 ]
               }
             },
@@ -3196,6 +3299,7 @@
                   "label": "分段格子"
                 }
               ],
+              "group": "轨道样式",
               "help": "细条 = 小字 + 占比读数 + 轨道；粗轨道另带四根刻度与目标标记；分段格子按占比点亮前 N 格。",
               "span": "half",
               "when": {
@@ -3211,6 +3315,7 @@
               "type": "string",
               "default": "",
               "placeholder": "如 占比 / 液位；留空则不画",
+              "group": "文字与目标",
               "span": "half",
               "when": {
                 "key": "kind",
@@ -3224,7 +3329,8 @@
               "label": "量程下限",
               "type": "number",
               "default": 0,
-              "help": "只有「按量程折算」档用这两项。",
+              "group": "占比与量程",
+              "help": "量程下限对应 0%，上限对应 100%。自动模式未绑定占比槽时也使用此范围。粗轨道用同一量程标注刻度。",
               "span": "half",
               "when": {
                 "key": "kind",
@@ -3238,6 +3344,8 @@
               "label": "量程上限",
               "type": "number",
               "default": 100,
+              "group": "占比与量程",
+              "help": "上限应大于下限。例如上下限为 20 和 80，读数 50 对应 50%。量程无效时无法按量程计算进度。",
               "span": "half",
               "when": {
                 "key": "kind",
@@ -3251,6 +3359,7 @@
               "label": "格数",
               "type": "range",
               "default": 16,
+              "group": "轨道样式",
               "help": "⚠ 一格代表 1/N：读数落在格与格之间时看不出来，要精确读数就同时开占比读数。",
               "span": "half",
               "when": {
@@ -3268,6 +3377,7 @@
               "label": "格间隙 (px)",
               "type": "range",
               "default": 3,
+              "group": "轨道样式",
               "span": "half",
               "when": {
                 "key": "meter-look",
@@ -3284,6 +3394,7 @@
               "label": "条高 (px)",
               "type": "range",
               "default": 4,
+              "group": "轨道样式",
               "span": "half",
               "when": {
                 "key": "kind",
@@ -3300,6 +3411,7 @@
               "label": "条宽 (px)",
               "type": "range",
               "default": 0,
+              "group": "轨道样式",
               "help": "0 = 铺满整格。",
               "span": "half",
               "when": {
@@ -3318,6 +3430,7 @@
               "type": "color",
               "default": "",
               "placeholder": "留空 = 跟随强调色",
+              "group": "轨道样式",
               "help": "只填 var(--…) 引用，填死色值换肤时不跟着走。",
               "span": "half",
               "when": {
@@ -3332,6 +3445,7 @@
               "label": "辉光 (px)",
               "type": "range",
               "default": 6,
+              "group": "轨道样式",
               "span": "half",
               "when": {
                 "key": "kind",
@@ -3348,7 +3462,8 @@
               "label": "显示占比",
               "type": "boolean",
               "default": true,
-              "help": "⚠ 条宽夹在 0–100% 之间，而这个读数不夹——120% 正是要让人看见的那个异常。",
+              "group": "文字与目标",
+              "help": "轨道最多填满，数字仍显示实际占比。例如超出目标时可显示 120%。",
               "span": "half",
               "when": {
                 "key": "kind",
@@ -3362,6 +3477,7 @@
               "label": "条前圆点",
               "type": "boolean",
               "default": false,
+              "group": "轨道样式",
               "span": "half",
               "when": {
                 "key": "kind",
@@ -3375,7 +3491,8 @@
               "label": "目标标记",
               "type": "boolean",
               "default": false,
-              "help": "接了「对比值」槽才画，画在量程上的那个位置。只有粗轨道有。",
+              "group": "文字与目标",
+              "help": "在粗轨道上标出同一数据格的副读数（aux）相对于上下限的位置。需先绑定这个数值。",
               "span": "half",
               "when": {
                 "key": "meter-look",
@@ -3389,6 +3506,7 @@
               "label": "目标标注",
               "type": "string",
               "default": "目标 ",
+              "group": "文字与目标",
               "span": "half",
               "when": {
                 "key": "meter-showTarget",
@@ -3539,7 +3657,8 @@
           "label": "值规则",
           "type": "array",
           "default": [],
-          "help": "命中的格按规则的颜色描边并呼吸；按声明顺序取首个命中，高危规则放前面。",
+          "group": "告警",
+          "help": "每个格从上到下匹配自己的读数。第一条命中的规则决定描边颜色与动效，规则文案可作为这条配置的名称。",
           "item_schema": [
             {
               "key": "op",
@@ -3579,18 +3698,24 @@
                   "value": "neq",
                   "label": "≠ 不等于"
                 }
-              ]
+              ],
+              "group": "命中条件",
+              "help": "选择读数与阈值的关系。区间内包含两个端点，区间外仅匹配小于较小端点或大于较大端点的读数。"
             },
             {
               "key": "value",
               "label": "阈值",
               "type": "number",
-              "default": 0
+              "default": 0,
+              "group": "命中条件",
+              "help": "按绑定读数的单位填写，比较使用原始数值。例如温度达到 80 ℃ 时告警，选择「大于等于」并填 80。"
             },
             {
               "key": "value2",
               "label": "阈值上界",
               "type": "number",
+              "group": "命中条件",
+              "help": "填写区间的另一端。例如 10 到 20 包含 10 和 20。缺少任一端点时，此条区间规则不参与匹配。",
               "when": {
                 "key": "op",
                 "in": [
@@ -3621,26 +3746,33 @@
                   "value": "danger",
                   "label": "危险（红）"
                 }
-              ]
+              ],
+              "group": "命中后显示",
+              "help": "决定命中的严重度与默认颜色。「正常」也算命中，会阻止继续匹配后续规则。"
             },
             {
               "key": "color",
               "label": "颜色",
               "type": "color",
               "default": "",
-              "help": "留空跟随严重度语义色；能源类型、水温梯度这类非严重度的配色填这里。"
+              "group": "命中后显示",
+              "help": "留空使用严重度的主题色，也可指定颜色，例如给不同温度区间使用不同色阶。"
             },
             {
               "key": "label",
               "label": "文案",
               "type": "string",
-              "default": ""
+              "default": "",
+              "group": "命中后显示",
+              "help": "例如“压力偏高”。填入的文字也会成为配置列表中这一条规则的名称。"
             },
             {
               "key": "blink",
               "label": "闪烁",
               "type": "boolean",
-              "default": false
+              "default": false,
+              "group": "命中后显示",
+              "help": "该条规则命中时，用闪烁强调对应读数或数据行。"
             }
           ],
           "item_label_key": "label"
@@ -3684,6 +3816,8 @@
               "label": "附加字段三"
             }
           ],
+          "group": "告警",
+          "help": "在每个数据格中读取所选数值槽并判断规则。可用副读数做判据，主读数仍显示在原位置。",
           "span": "half"
         },
         {
@@ -3986,7 +4120,7 @@
             }
           ],
           "group": "数据",
-          "help": "每项对应一个绑定行。删除中间项会使后续绑定索引前移，操作后请复核绑定。",
+          "help": "每个对象占一行。在「数据绑定」中先找到同一行，再给相应列键绑定读数。增删或移动行后请复核绑定。",
           "item_schema": [
             {
               "key": "name",
@@ -3994,7 +4128,8 @@
               "type": "string",
               "default": "",
               "placeholder": "留空则按「第 N 行」称呼",
-              "help": "最左列显示名称，同时作为行级联动值；留空时仅按序号显示且不发送行级事件。"
+              "help": "最左列显示名称，同时作为行级联动值；留空时仅按序号显示且不发送行级事件。",
+              "span": "half"
             }
           ],
           "item_label_key": "name",
@@ -4053,6 +4188,7 @@
                   "label": "列 8"
                 }
               ],
+              "group": "列与绑定",
               "help": "指定该列对应的绑定子槽。同一表格内必须唯一；修改列键会切换整列的数据绑定。"
             },
             {
@@ -4061,20 +4197,25 @@
               "type": "string",
               "default": "",
               "placeholder": "留空则显示列键",
-              "help": "表头显示的名称；留空时显示列键，便于核对数据绑定。"
+              "group": "列与绑定",
+              "help": "表头显示的名称；留空时显示列键，便于核对数据绑定。",
+              "span": "half"
             },
             {
               "key": "unit",
               "label": "单位",
               "type": "string",
               "default": "",
-              "help": "显示在读数后的单位，并保留首尾空格。无读数状态不显示单位，避免将占位符误认为有效读数。"
+              "group": "读数格式",
+              "help": "显示在读数后的单位，并保留首尾空格。无读数状态不显示单位，避免将占位符误认为有效读数。",
+              "span": "half"
             },
             {
               "key": "precision",
               "label": "小数位",
               "type": "number",
-              "help": "留空时使用模块的小数位设置。",
+              "group": "读数格式",
+              "help": "本列数值按指定小数位补零，例如填 2 会显示 9.00。留空跟随模块的小数位，阈值始终比较原始读数。",
               "min": 0,
               "max": 6,
               "step": 1
@@ -4098,6 +4239,7 @@
                   "label": "右对齐"
                 }
               ],
+              "group": "列布局",
               "help": "数值列建议右对齐以便逐行比较；文本列可使用左对齐。"
             },
             {
@@ -4105,6 +4247,7 @@
               "label": "列宽 (px)",
               "type": "number",
               "default": 0,
+              "group": "列布局",
               "help": "0 表示不固定宽度，与其他自适应列均分剩余空间。",
               "min": 0,
               "max": 480,
@@ -4163,7 +4306,7 @@
               "label": "宽松"
             }
           ],
-          "group": "样式",
+          "group": "表格外观",
           "help": "决定可视区域内的行密度。",
           "span": "half"
         },
@@ -4172,7 +4315,7 @@
           "label": "斑马纹",
           "type": "boolean",
           "default": true,
-          "group": "样式",
+          "group": "表格外观",
           "help": "为相邻行使用交替底色，便于横向识别数据。",
           "span": "half"
         },
@@ -4195,7 +4338,7 @@
               "label": "横竖都画"
             }
           ],
-          "group": "样式",
+          "group": "表格外观",
           "help": "列数较多时可启用纵向网格线，以增强单元格边界。",
           "span": "half"
         },
@@ -4204,7 +4347,7 @@
           "label": "显示表头",
           "type": "boolean",
           "default": true,
-          "group": "样式",
+          "group": "表头与行数",
           "help": "关闭后不再显示列名；仅在其他位置已明确标注列含义时关闭。",
           "span": "half"
         },
@@ -4213,7 +4356,7 @@
           "label": "钉住表头",
           "type": "boolean",
           "default": true,
-          "group": "样式",
+          "group": "表头与行数",
           "help": "滚动时将表头固定在顶部。关闭表头后此设置不生效。",
           "span": "half",
           "when": {
@@ -4228,7 +4371,7 @@
           "label": "最多显示行数",
           "type": "number",
           "default": 0,
-          "group": "样式",
+          "group": "表头与行数",
           "help": "0 表示不限制。截断时显示总行数与当前行数，其余行保留绑定但不参与渲染。",
           "span": "half",
           "min": 0,
@@ -4258,7 +4401,7 @@
               "label": "弱化"
             }
           ],
-          "group": "样式",
+          "group": "文字与读数",
           "help": "行名列与表头共用文字层级，并随主题更新。",
           "span": "half"
         },
@@ -4267,7 +4410,7 @@
           "label": "表头字号",
           "type": "number",
           "default": 12,
-          "group": "样式",
+          "group": "文字与读数",
           "help": "设计坐标系像素。",
           "span": "half",
           "when": {
@@ -4285,7 +4428,7 @@
           "label": "行名字号",
           "type": "number",
           "default": 13,
-          "group": "样式",
+          "group": "文字与读数",
           "help": "设计坐标系像素。",
           "span": "half",
           "min": 8,
@@ -4297,7 +4440,7 @@
           "label": "读数字号",
           "type": "number",
           "default": 14,
-          "group": "样式",
+          "group": "文字与读数",
           "help": "设计坐标系像素。",
           "span": "half",
           "min": 8,
@@ -4309,7 +4452,7 @@
           "label": "读数颜色",
           "type": "color",
           "default": "",
-          "group": "样式",
+          "group": "文字与读数",
           "help": "留空时使用主题正文色。建议填写 var(--…) 主题变量；固定色值不会随主题切换。值规则命中时优先使用规则颜色。",
           "span": "half"
         },
@@ -4319,11 +4462,11 @@
           "type": "array",
           "default": [],
           "group": "规则",
-          "help": "按声明顺序取首个命中，高危规则放前面；颜色留空跟随严重度语义色，填则只填 var(--…)。⚠ 规则只给单元格文字上色，不改单位与小数位。",
+          "help": "每个单元格按列键和原始数值从上到下匹配规则。命中首条后改变文字颜色，可开启闪烁；鼠标悬停可查看规则文案。",
           "item_schema": [
             {
               "key": "column",
-              "label": "管哪一列",
+              "label": "适用列",
               "type": "enum",
               "default": "",
               "options": [
@@ -4364,7 +4507,8 @@
                   "label": "列 8"
                 }
               ],
-              "help": "这条规则只判这一列的读数。选「全部列」要当心：各列量纲不同，同一个阈值套到别的列上会给出完全合法却毫无意义的颜色。"
+              "group": "命中条件",
+              "help": "按列键选择，例如 c2 只检查第二个绑定子槽。选择「全部列」会对每个数值单元格应用同一阈值。"
             },
             {
               "key": "op",
@@ -4404,18 +4548,24 @@
                   "value": "neq",
                   "label": "≠ 不等于"
                 }
-              ]
+              ],
+              "group": "命中条件",
+              "help": "选择读数与阈值的关系。区间内包含两个端点，区间外仅匹配小于较小端点或大于较大端点的读数。"
             },
             {
               "key": "value",
               "label": "阈值",
               "type": "number",
-              "default": 0
+              "default": 0,
+              "group": "命中条件",
+              "help": "按绑定读数的单位填写，比较使用原始数值。例如温度达到 80 ℃ 时告警，选择「大于等于」并填 80。"
             },
             {
               "key": "value2",
               "label": "阈值上界",
               "type": "number",
+              "group": "命中条件",
+              "help": "填写区间的另一端。例如 10 到 20 包含 10 和 20。缺少任一端点时，此条区间规则不参与匹配。",
               "when": {
                 "key": "op",
                 "in": [
@@ -4446,26 +4596,33 @@
                   "value": "danger",
                   "label": "危险（红）"
                 }
-              ]
+              ],
+              "group": "命中后显示",
+              "help": "决定命中的严重度与默认颜色。「正常」也算命中，会阻止继续匹配后续规则。"
             },
             {
               "key": "color",
               "label": "颜色",
               "type": "color",
               "default": "",
-              "help": "留空跟随严重度语义色；能源类型、水温梯度这类非严重度的配色填这里。"
+              "group": "命中后显示",
+              "help": "留空使用严重度的主题色，也可指定颜色，例如给不同温度区间使用不同色阶。"
             },
             {
               "key": "label",
               "label": "文案",
               "type": "string",
-              "default": ""
+              "default": "",
+              "group": "命中后显示",
+              "help": "例如“压力偏高”。填入的文字也会成为配置列表中这一条规则的名称。"
             },
             {
               "key": "blink",
               "label": "闪烁",
               "type": "boolean",
-              "default": false
+              "default": false,
+              "group": "命中后显示",
+              "help": "该条规则命中时，用闪烁强调对应读数或数据行。"
             }
           ],
           "item_label_key": "label"
@@ -4640,17 +4797,17 @@
           "label": "强调色",
           "type": "color",
           "default": "var(--accent-primary)",
-          "group": "外观",
+          "group": "分隔线与底纹",
           "help": "顶部分隔线、顶边扫光与点阵底纹共用此颜色。",
           "span": "half"
         },
         {
           "key": "background",
-          "label": "背景",
+          "label": "背景色",
           "type": "color",
           "default": "",
           "placeholder": "留空时透明并继承大屏背景",
-          "group": "外观",
+          "group": "背景",
           "span": "half"
         },
         {
@@ -4659,7 +4816,7 @@
           "type": "image",
           "default": "",
           "placeholder": "留空时仅显示背景色",
-          "group": "外观",
+          "group": "背景",
           "help": "支持素材、图片地址或 CSS background；图片地址按整宽贴底方式渲染。",
           "span": "full"
         },
@@ -4668,7 +4825,7 @@
           "label": "顶部分隔线 (px)",
           "type": "number",
           "default": 1,
-          "group": "外观",
+          "group": "分隔线与底纹",
           "help": "0 表示不显示分隔线。",
           "span": "half",
           "min": 0,
@@ -4677,11 +4834,11 @@
         },
         {
           "key": "sweepOpacity",
-          "label": "顶边扫光浓度",
+          "label": "顶边高光强度",
           "type": "number",
           "default": 0.6,
-          "group": "外观",
-          "help": "顶边强调色渐隐高光的透明度；0 表示关闭。",
+          "group": "分隔线与底纹",
+          "help": "顶边从中央向两侧渐隐。0 关闭高光，1 使用完整强调色，分隔线的粗细单独设置。",
           "span": "half",
           "min": 0,
           "max": 1,
@@ -4692,7 +4849,7 @@
           "label": "点阵底纹",
           "type": "boolean",
           "default": false,
-          "group": "外观",
+          "group": "分隔线与底纹",
           "help": "在内容区显示点阵底纹，用于辅助识别子节点可用区域。",
           "span": "half"
         },
@@ -4704,7 +4861,8 @@
             "pad": 8
           },
           "group": "布局",
-          "help": "内边距决定子节点内容区相对页脚矩形的内缩量。",
+          "help": "页脚占满画布底边。将文本块、图标或时钟拖入页脚，内边距控制这些子节点与外框的距离。",
+          "span": "full",
           "fields": [
             {
               "key": "pad",
@@ -4781,7 +4939,9 @@
               "type": "string",
               "default": "",
               "placeholder": "留空则隐藏标签",
-              "help": "仪表名称；留空则隐藏标签，绑定面板仍按序号标识。"
+              "group": "指标与格式",
+              "help": "仪表名称；留空则隐藏标签，绑定面板仍按序号标识。",
+              "span": "half"
             },
             {
               "key": "unit",
@@ -4789,13 +4949,16 @@
               "type": "string",
               "default": "",
               "placeholder": "例如：℃ / kWh / m³/h",
-              "help": "保留首尾空格，可用于控制单位与读数的间距。"
+              "group": "指标与格式",
+              "help": "保留首尾空格，可用于控制单位与读数的间距。",
+              "span": "half"
             },
             {
               "key": "precision",
               "label": "小数位",
               "type": "range",
               "default": 0,
+              "group": "指标与格式",
               "min": 0,
               "max": 6,
               "step": 1
@@ -4805,6 +4968,7 @@
               "label": "量程下限",
               "type": "number",
               "default": 0,
+              "group": "量程与目标",
               "help": "百分比按“（当前值 − 下限）÷（上限 − 下限）”计算，填充与刻度均使用该结果。"
             },
             {
@@ -4812,19 +4976,29 @@
               "label": "量程上限",
               "type": "number",
               "default": 100,
+              "group": "量程与目标",
               "help": "上限必须大于下限；量程无效时不显示填充或百分比。"
             },
             {
               "key": "target",
               "label": "目标值",
               "type": "number",
-              "help": "留空时隐藏目标标记，并按量程计算完成率。配置后按“当前值 ÷ 目标值”计算，结果可超过 100%。"
+              "group": "量程与目标",
+              "help": "填写固定目标，例如每日计划量 100。若已在绑定页连接动态目标，轨道优先使用绑定值。没有有效目标时隐藏目标标记。",
+              "when": {
+                "key": "shape",
+                "in": [
+                  "track"
+                ],
+                "scope": "root"
+              }
             },
             {
               "key": "color",
               "label": "固定颜色",
               "type": "color",
               "default": "",
+              "group": "指标与格式",
               "help": "设置仪表基础色；规则命中色优先。建议使用 var(--…) 主题变量。"
             },
             {
@@ -4832,6 +5006,7 @@
               "label": "联动值",
               "type": "string",
               "default": "",
+              "group": "指标与格式",
               "help": "点击仪表时发送的联动值；留空则不发送仪表级事件。"
             }
           ],
@@ -4907,7 +5082,14 @@
           ],
           "group": "排布",
           "help": "自动模式按最小列宽自适应排列，行数随仪表数量调整。",
-          "span": "half"
+          "span": "half",
+          "when": {
+            "key": "layout",
+            "in": [
+              "auto",
+              "grid"
+            ]
+          }
         },
         {
           "key": "gap",
@@ -4995,6 +5177,15 @@
               "type": "range",
               "default": 0,
               "help": "0 表示使用几何默认值：弧形 9、横向条 12、目标轨道 18；自定义值限制在 2–24。储罐与温度计不适用。",
+              "when": {
+                "key": "shape",
+                "in": [
+                  "arc",
+                  "linear",
+                  "track"
+                ],
+                "scope": "root"
+              },
               "min": 0,
               "max": 24,
               "step": 1
@@ -5004,9 +5195,16 @@
               "label": "弧张角 (°)",
               "type": "range",
               "default": 270,
-              "help": "弧形专用；缺口固定在正下方中央。",
+              "help": "360° 从顶部顺时针绘制完整进度环。其余角度在正下方留出缺口。",
+              "when": {
+                "key": "shape",
+                "in": [
+                  "arc"
+                ],
+                "scope": "root"
+              },
               "min": 180,
-              "max": 300,
+              "max": 360,
               "step": 5
             },
             {
@@ -5015,6 +5213,13 @@
               "type": "range",
               "default": 56,
               "help": "储罐专用；实际宽度不超过可用区域的一半。",
+              "when": {
+                "key": "shape",
+                "in": [
+                  "tank"
+                ],
+                "scope": "root"
+              },
               "min": 16,
               "max": 200,
               "step": 1
@@ -5025,6 +5230,13 @@
               "type": "range",
               "default": 14,
               "help": "温度计专用；管顶圆角随管宽同步调整。",
+              "when": {
+                "key": "shape",
+                "in": [
+                  "thermometer"
+                ],
+                "scope": "root"
+              },
               "min": 6,
               "max": 60,
               "step": 1
@@ -5035,6 +5247,13 @@
               "type": "range",
               "default": 26,
               "help": "温度计专用；设置底部球体直径。",
+              "when": {
+                "key": "shape",
+                "in": [
+                  "thermometer"
+                ],
+                "scope": "root"
+              },
               "min": 10,
               "max": 96,
               "step": 1
@@ -5136,6 +5355,7 @@
             "wanDigits": 2
           },
           "group": "刻度",
+          "help": "可显示量程两端的数值，也可用“万”缩短大数读数。选择目标轨道后，还能设置等距刻度。",
           "span": "full",
           "fields": [
             {
@@ -5150,7 +5370,14 @@
               "label": "显示刻度",
               "type": "boolean",
               "default": false,
-              "help": "在目标轨道下方显示等距刻度。"
+              "help": "在目标轨道下方显示等距刻度。",
+              "when": {
+                "key": "shape",
+                "in": [
+                  "track"
+                ],
+                "scope": "root"
+              }
             },
             {
               "key": "tickCount",
@@ -5242,7 +5469,7 @@
           "type": "boolean",
           "default": true,
           "group": "目标",
-          "help": "完成率按“当前值 ÷ 目标值”计算，不限制在 100% 以内；该值与量程百分比不同。",
+          "help": "在轨道内的读数旁显示完成率。当前值为 120、目标为 100 时显示 120%。目标缺失或为 0 时，使用当前读数在量程中的百分比。",
           "span": "half",
           "when": {
             "key": "shape",
@@ -5275,7 +5502,7 @@
             }
           ],
           "group": "读数",
-          "help": "此处显示量程百分比，并限制在 0–100；不表示完成率。",
+          "help": "原始值使用该仪表的单位。选择百分比时，按量程下限到上限换算为 0–100%。目标完成率由目标轨道单独展示。",
           "span": "half"
         },
         {
@@ -5340,6 +5567,13 @@
           "default": 12,
           "group": "单位",
           "span": "half",
+          "when": {
+            "key": "readout",
+            "in": [
+              "value",
+              "both"
+            ]
+          },
           "min": 8,
           "max": 32,
           "step": 1
@@ -5361,7 +5595,14 @@
           ],
           "group": "单位",
           "help": "两种位置均与读数保持同一基线，仅间距不同。",
-          "span": "half"
+          "span": "half",
+          "when": {
+            "key": "readout",
+            "in": [
+              "value",
+              "both"
+            ]
+          }
         },
         {
           "key": "labelPlace",
@@ -5462,7 +5703,7 @@
           "type": "array",
           "default": [],
           "group": "告警",
-          "help": "按声明顺序取首个命中，高危规则放前面；颜色留空跟随严重度语义色，填则只填 var(--…)。",
+          "help": "规则从上到下匹配，只采用第一条命中结果。多个条件可能重叠时，将高危规则放前面。",
           "item_schema": [
             {
               "key": "op",
@@ -5502,18 +5743,24 @@
                   "value": "neq",
                   "label": "≠ 不等于"
                 }
-              ]
+              ],
+              "group": "命中条件",
+              "help": "选择读数与阈值的关系。区间内包含两个端点，区间外仅匹配小于较小端点或大于较大端点的读数。"
             },
             {
               "key": "value",
               "label": "阈值",
               "type": "number",
-              "default": 0
+              "default": 0,
+              "group": "命中条件",
+              "help": "按绑定读数的单位填写，比较使用原始数值。例如温度达到 80 ℃ 时告警，选择「大于等于」并填 80。"
             },
             {
               "key": "value2",
               "label": "阈值上界",
               "type": "number",
+              "group": "命中条件",
+              "help": "填写区间的另一端。例如 10 到 20 包含 10 和 20。缺少任一端点时，此条区间规则不参与匹配。",
               "when": {
                 "key": "op",
                 "in": [
@@ -5544,26 +5791,33 @@
                   "value": "danger",
                   "label": "危险（红）"
                 }
-              ]
+              ],
+              "group": "命中后显示",
+              "help": "决定命中的严重度与默认颜色。「正常」也算命中，会阻止继续匹配后续规则。"
             },
             {
               "key": "color",
               "label": "颜色",
               "type": "color",
               "default": "",
+              "group": "命中后显示",
               "help": "留空跟随严重度语义色；量程分区、介质类别这类非严重度的配色填这里。"
             },
             {
               "key": "label",
               "label": "文案",
               "type": "string",
-              "default": ""
+              "default": "",
+              "group": "命中后显示",
+              "help": "例如“压力偏高”。填入的文字也会成为配置列表中这一条规则的名称。"
             },
             {
               "key": "blink",
               "label": "闪烁",
               "type": "boolean",
-              "default": false
+              "default": false,
+              "group": "命中后显示",
+              "help": "该条规则命中时，用闪烁强调对应读数或数据行。"
             }
           ],
           "item_label_key": "label"
@@ -5965,13 +6219,159 @@
           "label": "标题",
           "type": "string",
           "default": "",
+          "group": "内容",
           "span": "full"
         },
         {
           "key": "highlightRegion",
-          "label": "高亮省份",
-          "type": "string",
+          "label": "高亮区域",
+          "type": "enum",
           "default": "安徽省",
+          "options": [
+            {
+              "value": "",
+              "label": "不高亮"
+            },
+            {
+              "value": "北京市",
+              "label": "北京市"
+            },
+            {
+              "value": "天津市",
+              "label": "天津市"
+            },
+            {
+              "value": "河北省",
+              "label": "河北省"
+            },
+            {
+              "value": "山西省",
+              "label": "山西省"
+            },
+            {
+              "value": "内蒙古自治区",
+              "label": "内蒙古自治区"
+            },
+            {
+              "value": "辽宁省",
+              "label": "辽宁省"
+            },
+            {
+              "value": "吉林省",
+              "label": "吉林省"
+            },
+            {
+              "value": "黑龙江省",
+              "label": "黑龙江省"
+            },
+            {
+              "value": "上海市",
+              "label": "上海市"
+            },
+            {
+              "value": "江苏省",
+              "label": "江苏省"
+            },
+            {
+              "value": "浙江省",
+              "label": "浙江省"
+            },
+            {
+              "value": "安徽省",
+              "label": "安徽省"
+            },
+            {
+              "value": "福建省",
+              "label": "福建省"
+            },
+            {
+              "value": "江西省",
+              "label": "江西省"
+            },
+            {
+              "value": "山东省",
+              "label": "山东省"
+            },
+            {
+              "value": "河南省",
+              "label": "河南省"
+            },
+            {
+              "value": "湖北省",
+              "label": "湖北省"
+            },
+            {
+              "value": "湖南省",
+              "label": "湖南省"
+            },
+            {
+              "value": "广东省",
+              "label": "广东省"
+            },
+            {
+              "value": "广西壮族自治区",
+              "label": "广西壮族自治区"
+            },
+            {
+              "value": "海南省",
+              "label": "海南省"
+            },
+            {
+              "value": "重庆市",
+              "label": "重庆市"
+            },
+            {
+              "value": "四川省",
+              "label": "四川省"
+            },
+            {
+              "value": "贵州省",
+              "label": "贵州省"
+            },
+            {
+              "value": "云南省",
+              "label": "云南省"
+            },
+            {
+              "value": "西藏自治区",
+              "label": "西藏自治区"
+            },
+            {
+              "value": "陕西省",
+              "label": "陕西省"
+            },
+            {
+              "value": "甘肃省",
+              "label": "甘肃省"
+            },
+            {
+              "value": "青海省",
+              "label": "青海省"
+            },
+            {
+              "value": "宁夏回族自治区",
+              "label": "宁夏回族自治区"
+            },
+            {
+              "value": "新疆维吾尔自治区",
+              "label": "新疆维吾尔自治区"
+            },
+            {
+              "value": "台湾省",
+              "label": "台湾省"
+            },
+            {
+              "value": "香港特别行政区",
+              "label": "香港特别行政区"
+            },
+            {
+              "value": "澳门特别行政区",
+              "label": "澳门特别行政区"
+            }
+          ],
+          "placeholder": "不高亮",
+          "group": "省级区域",
+          "help": "以强调色标出所选省级区域。选择“不高亮”可只保留底图和站点。",
           "span": "half"
         },
         {
@@ -5979,6 +6379,8 @@
           "label": "缩放",
           "type": "number",
           "default": 1.5,
+          "group": "地图视野",
+          "help": "以地图中心为基准缩放底图与站点。放大后可调整中心经纬度，让目标区域进入视野。",
           "span": "half",
           "min": 0.5,
           "max": 3,
@@ -5989,6 +6391,8 @@
           "label": "中心经度",
           "type": "number",
           "default": 104,
+          "group": "地图视野",
+          "help": "以经度和纬度共同确定画面中心，东经为正。",
           "span": "half",
           "min": -180,
           "max": 180
@@ -5998,6 +6402,8 @@
           "label": "中心纬度",
           "type": "number",
           "default": 35.5,
+          "group": "地图视野",
+          "help": "北纬为正，南纬为负。",
           "span": "half",
           "min": -80,
           "max": 80
@@ -6007,6 +6413,7 @@
           "label": "显示省会位置",
           "type": "boolean",
           "default": true,
+          "group": "省级区域",
           "span": "half"
         },
         {
@@ -6014,6 +6421,24 @@
           "label": "显示省级名称",
           "type": "boolean",
           "default": true,
+          "group": "省级区域",
+          "span": "half"
+        },
+        {
+          "key": "markerLabelPill",
+          "label": "站点名称胶囊",
+          "type": "boolean",
+          "default": false,
+          "group": "站点",
+          "span": "half"
+        },
+        {
+          "key": "markerRipple",
+          "label": "站点涟漪",
+          "type": "boolean",
+          "default": false,
+          "group": "站点",
+          "help": "在站点外显示扩散光环。系统开启减少动态效果时显示静态光环。",
           "span": "half"
         },
         {
@@ -6021,6 +6446,8 @@
           "label": "站点",
           "type": "array",
           "default": [],
+          "group": "站点",
+          "help": "每行定义一个站点。点击站点时以该行名称触发联动。",
           "item_schema": [
             {
               "key": "label",
@@ -6030,18 +6457,34 @@
               "span": "full"
             },
             {
+              "key": "color",
+              "label": "站点颜色",
+              "type": "color",
+              "default": "",
+              "help": "留空使用主题预警色。",
+              "span": "full"
+            },
+            {
               "key": "lng",
               "label": "经度",
               "type": "number",
               "default": 115.81,
-              "span": "half"
+              "help": "十进制度数，东经为正，西经为负。",
+              "span": "half",
+              "min": -180,
+              "max": 180,
+              "step": 0.0001
             },
             {
               "key": "lat",
               "label": "纬度",
               "type": "number",
               "default": 32.89,
-              "span": "half"
+              "help": "十进制度数，北纬为正，南纬为负。地图可显示南纬 80° 到北纬 80°。",
+              "span": "half",
+              "min": -80,
+              "max": 80,
+              "step": 0.0001
             }
           ],
           "item_label_key": "label"
@@ -6058,7 +6501,7 @@
       "type": "header",
       "display_name": "页头",
       "category": "布局",
-      "description": "固定在大屏顶部的单实例整宽容器，用于承载标题、时钟和品牌标识等子节点。页头负责背景、装饰纹理、扫描线、横向扫光及底部分隔线，不直接渲染标题或数据。子节点坐标相对内部内容区计算；选择「素净」风格时，装饰、扫描线和扫光全部停用。模块不含数据绑定。",
+      "description": "固定在大屏顶部的单实例整宽容器，标题、导航、时钟和品牌标识由独立子节点承载。悬浮中庭、侧章叠页和弧光天际使用可调的双色表面。经典轮廓可配置装饰和扫光。子节点坐标相对内部内容区计算，调整内部留白会移动其原点。",
       "icon": "layout-grid",
       "keywords": [
         "header",
@@ -6080,13 +6523,25 @@
       "config_schema": [
         {
           "key": "variant",
-          "label": "风格",
+          "label": "页头轮廓",
           "type": "enum",
           "default": "default",
           "options": [
             {
+              "value": "terrace",
+              "label": "悬浮中庭"
+            },
+            {
+              "value": "folio",
+              "label": "侧章叠页"
+            },
+            {
+              "value": "horizon",
+              "label": "弧光天际"
+            },
+            {
               "value": "default",
-              "label": "默认（斜纹）"
+              "label": "经典斜纹"
             },
             {
               "value": "winged",
@@ -6113,8 +6568,84 @@
               "label": "翼台"
             }
           ],
-          "group": "外观",
-          "help": "「素净」不渲染两侧装饰、CRT 扫描线或横向扫光，相关字段同步隐藏。",
+          "group": "轮廓与配色",
+          "help": "决定标题背后的形状。标题、导航和时钟均可在图层里单独选中，调整位置与字号。",
+          "span": "full"
+        },
+        {
+          "key": "accent",
+          "label": "主色",
+          "type": "color",
+          "default": "var(--accent-primary)",
+          "group": "轮廓与配色",
+          "help": "用于轮廓的主色面；在经典风格中控制花纹、装饰条和底线的颜色。",
+          "span": "half"
+        },
+        {
+          "key": "secondaryAccent",
+          "label": "辅色",
+          "type": "color",
+          "default": "var(--accent-secondary)",
+          "group": "轮廓与配色",
+          "help": "与主色搭配形成层次。留空时跟随主题辅色。",
+          "span": "half",
+          "when": {
+            "key": "variant",
+            "in": [
+              "terrace",
+              "folio",
+              "horizon"
+            ]
+          }
+        },
+        {
+          "key": "surfaceStrength",
+          "label": "表面浓度 (%)",
+          "type": "range",
+          "default": 70,
+          "group": "轮廓与配色",
+          "help": "调低可透出更多底图或画布，调高可突出页头轮廓。子节点保持原有透明度。",
+          "span": "full",
+          "when": {
+            "key": "variant",
+            "in": [
+              "terrace",
+              "folio",
+              "horizon"
+            ]
+          },
+          "min": 0,
+          "max": 100,
+          "step": 1
+        },
+        {
+          "key": "background",
+          "label": "背景色",
+          "type": "color",
+          "default": "",
+          "placeholder": "跟随大屏背景",
+          "group": "背景素材",
+          "help": "填充轮廓和底图下方的底色。留空可透出大屏背景。",
+          "span": "half"
+        },
+        {
+          "key": "bgImage",
+          "label": "背景底图",
+          "type": "image",
+          "default": "",
+          "placeholder": "留空时使用风格内置花纹",
+          "group": "背景素材",
+          "help": "可使用素材、图片地址或 CSS background。图片按整宽贴底显示。切换到新轮廓时会收起经典翼台内置底图，自选底图继续显示。",
+          "span": "full"
+        },
+        {
+          "key": "bgFilter",
+          "label": "底图滤镜（CSS）",
+          "type": "string",
+          "default": "",
+          "placeholder": "留空时使用主题装饰滤镜",
+          "group": "背景素材",
+          "help": "调整自定义底图或翼台内置轮廓，例如 brightness(0.8) 可压暗底图。标题等子节点保留原色。",
           "span": "full"
         },
         {
@@ -6148,7 +6679,7 @@
               "label": "分段线"
             }
           ],
-          "group": "外观",
+          "group": "经典装饰",
           "help": "沿中线左右对称的一对装饰；选「无」即不添加。",
           "span": "half",
           "when": {
@@ -6168,7 +6699,7 @@
           "label": "装饰中缝 (px)",
           "type": "number",
           "default": 0,
-          "group": "外观",
+          "group": "经典装饰",
           "help": "两侧装饰的中央间距；0 表示按宽度自适应，中央子节点较宽时可适当增大。",
           "span": "half",
           "when": {
@@ -6186,50 +6717,12 @@
           "step": 10
         },
         {
-          "key": "accent",
-          "label": "强调色",
-          "type": "color",
-          "default": "var(--accent-primary)",
-          "group": "外观",
-          "help": "花纹、装饰条与底部分隔线共用此颜色。",
-          "span": "half"
-        },
-        {
-          "key": "background",
-          "label": "背景",
-          "type": "color",
-          "default": "",
-          "placeholder": "留空时透明并继承大屏背景",
-          "group": "外观",
-          "span": "half"
-        },
-        {
-          "key": "bgImage",
-          "label": "背景底图",
-          "type": "image",
-          "default": "",
-          "placeholder": "留空时使用风格内置花纹",
-          "group": "外观",
-          "help": "支持素材、图片地址或 CSS background；图片地址按整宽贴底方式渲染。",
-          "span": "full"
-        },
-        {
-          "key": "bgFilter",
-          "label": "底图滤镜",
-          "type": "string",
-          "default": "",
-          "placeholder": "留空时使用主题装饰滤镜",
-          "group": "外观",
-          "help": "仅作用于背景图层；留空时使用主题滤镜，也可填写合法的 CSS filter。",
-          "span": "full"
-        },
-        {
           "key": "glowLineInset",
           "label": "底线内缩 (%)",
           "type": "number",
           "default": 0,
-          "group": "外观",
-          "help": "设置底部辉光分隔线两侧的内缩比例。0 表示贯通整行，10 表示保留中间 80%。",
+          "group": "经典装饰",
+          "help": "0 表示铺满整行，10 表示两端各留出 10% 的宽度。",
           "span": "half",
           "when": {
             "key": "variant",
@@ -6250,7 +6743,7 @@
           "label": "底线外发光",
           "type": "boolean",
           "default": true,
-          "group": "外观",
+          "group": "经典装饰",
           "help": "关闭后仅显示 1px 渐变线，不显示外发光。",
           "span": "half",
           "when": {
@@ -6269,7 +6762,7 @@
           "label": "CRT 扫描线",
           "type": "boolean",
           "default": true,
-          "group": "动效",
+          "group": "经典动效",
           "help": "页头表面的横向扫描线纹理。",
           "span": "half",
           "when": {
@@ -6289,7 +6782,7 @@
           "label": "横向扫光",
           "type": "boolean",
           "default": false,
-          "group": "动效",
+          "group": "经典动效",
           "help": "一条自左向右循环掠过页头的渐变光带。",
           "span": "half",
           "when": {
@@ -6309,7 +6802,7 @@
           "label": "扫光宽度 (%)",
           "type": "number",
           "default": 30,
-          "group": "动效",
+          "group": "经典动效",
           "help": "光带宽度占页头宽度的比例；偏离 30% 较多时，循环边界可能出现跳变。",
           "span": "half",
           "when": {
@@ -6327,7 +6820,7 @@
           "label": "扫光周期 (s)",
           "type": "number",
           "default": 4,
-          "group": "动效",
+          "group": "经典动效",
           "help": "光带完成一次横向运动的时长，循环播放。",
           "span": "half",
           "when": {
@@ -6345,7 +6838,7 @@
           "label": "扫光颜色",
           "type": "color",
           "default": "var(--card-border)",
-          "group": "动效",
+          "group": "经典动效",
           "help": "光带中心色，两端自动淡出为透明。",
           "span": "half",
           "when": {
@@ -6360,7 +6853,7 @@
           "label": "扫光置顶",
           "type": "boolean",
           "default": true,
-          "group": "动效",
+          "group": "经典动效",
           "help": "开启后光带位于花纹与扫描线上方；子节点始终位于光带上方。",
           "span": "half",
           "when": {
@@ -6372,17 +6865,18 @@
         },
         {
           "key": "__container",
-          "label": "内部布局",
+          "label": "子节点留白",
           "type": "object",
           "default": {
             "pad": 8
           },
-          "group": "布局",
-          "help": "内边距决定子节点内容区相对页头矩形的内缩量。",
+          "group": "内容布局",
+          "help": "按设计像素向内缩进标题、时钟等子节点的布局区域。只换外观时可沿用原值。",
+          "span": "full",
           "fields": [
             {
               "key": "pad",
-              "label": "内边距 (px)",
+              "label": "四周内边距 (px)",
               "type": "number",
               "default": 8,
               "min": 0,
@@ -6395,9 +6889,33 @@
       "bindings": [],
       "config_presets": [
         {
+          "id": "terrace",
+          "label": "悬浮中庭",
+          "hint": "中央标题台搭配左右分舱，适合标题居中、两侧放站点与时钟的页头。",
+          "config": {
+            "variant": "terrace"
+          }
+        },
+        {
+          "id": "folio",
+          "label": "侧章叠页",
+          "hint": "左侧层叠的色面承托标题，右侧留给时钟或运行状态。",
+          "config": {
+            "variant": "folio"
+          }
+        },
+        {
+          "id": "horizon",
+          "label": "弧光天际",
+          "hint": "低位弧带衬托中间标题，适合横向展开的监控总览。",
+          "config": {
+            "variant": "horizon"
+          }
+        },
+        {
           "id": "podium",
           "label": "翼台横幅",
-          "hint": "翼台轮廓、倒角横带与 4 秒横向扫光；下边缘不显示分隔线。",
+          "hint": "套用内置翼台底图与 4 秒横向扫光，将替换当前背景底图。",
           "config": {
             "variant": "podium",
             "bgImage": "var(--fx-decor-topbg) center bottom / 100% 100% no-repeat",
@@ -6407,16 +6925,15 @@
             "scanWidth": 30,
             "scanDuration": 4,
             "scanColor": "var(--card-border)",
-            "scanAbove": true,
-            "__cardStyle": {
-              "borderStyle": "none"
-            }
+            "scanAbove": true
           }
         }
       ],
       "default_config": {
+        "variant": "terrace",
         "__cardStyle": {
-          "corners": false
+          "corners": false,
+          "borderStyle": "none"
         }
       },
       "content_keys": [
@@ -6479,7 +6996,7 @@
           "label": "未配图文案",
           "type": "string",
           "default": "未设置图片",
-          "group": "内容",
+          "group": "空态与错误提示",
           "help": "未配置图片时显示；留空则不显示文字。",
           "span": "half"
         },
@@ -6488,7 +7005,7 @@
           "label": "加载失败文案",
           "type": "string",
           "default": "图片加载失败",
-          "group": "内容",
+          "group": "空态与错误提示",
           "help": "图片加载失败时显示；留空则不显示文字。",
           "span": "half"
         },
@@ -6511,12 +7028,13 @@
               "label": "拉伸"
             }
           ],
-          "group": "画面",
+          "group": "填充与定位",
+          "help": "完整显示保留整张图，可能留下空白；裁剪填满保留比例并裁去边缘；拉伸填满可改变图片比例。",
           "span": "half"
         },
         {
           "key": "position",
-          "label": "裁剪定位",
+          "label": "图片对齐",
           "type": "enum",
           "default": "center",
           "options": [
@@ -6541,9 +7059,16 @@
               "label": "右"
             }
           ],
-          "group": "画面",
-          "help": "在裁剪或完整显示时确定图片对齐位置；拉伸时不生效。",
-          "span": "half"
+          "group": "填充与定位",
+          "help": "完整显示时决定留白在哪一侧；裁剪填满时决定优先保留哪一侧。",
+          "span": "half",
+          "when": {
+            "key": "fit",
+            "in": [
+              "contain",
+              "cover"
+            ]
+          }
         },
         {
           "key": "repeat",
@@ -6568,7 +7093,7 @@
               "label": "纵向平铺"
             }
           ],
-          "group": "画面",
+          "group": "填充与定位",
           "help": "仅对 CSS background 值生效，可用于重复铺设底纹。",
           "span": "half"
         },
@@ -6600,7 +7125,7 @@
           "label": "旋转 (°)",
           "type": "range",
           "default": 0,
-          "group": "画面",
+          "group": "变换",
           "span": "half",
           "min": -180,
           "max": 180,
@@ -6611,7 +7136,7 @@
           "label": "水平翻转",
           "type": "boolean",
           "default": false,
-          "group": "画面",
+          "group": "变换",
           "span": "half"
         },
         {
@@ -6619,7 +7144,7 @@
           "label": "垂直翻转",
           "type": "boolean",
           "default": false,
-          "group": "画面",
+          "group": "变换",
           "span": "half"
         },
         {
@@ -6779,7 +7304,9 @@
               "type": "string",
               "default": "",
               "placeholder": "留空则隐藏标签",
-              "help": "数据格名称；留空则隐藏标签，绑定面板仍按序号标识。"
+              "group": "指标与格式",
+              "help": "数据格名称；留空则隐藏标签，绑定面板仍按序号标识。",
+              "span": "half"
             },
             {
               "key": "unit",
@@ -6787,13 +7314,17 @@
               "type": "string",
               "default": "",
               "placeholder": "例如：℃ / kWh / m³/h",
-              "help": "保留首尾空格，可用于控制单位与读数的间距。"
+              "group": "指标与格式",
+              "help": "保留首尾空格，可用于控制单位与读数的间距。",
+              "span": "half"
             },
             {
               "key": "precision",
               "label": "小数位",
               "type": "range",
               "default": 1,
+              "group": "指标与格式",
+              "help": "控制此格数值与对比差值的显示精度。规则仍比较取整前的原始数值。",
               "min": 0,
               "max": 6,
               "step": 1
@@ -6817,13 +7348,16 @@
                   "label": "文本"
                 }
               ],
-              "help": "仅数值类型参与取值规则计算；布尔值与文本不匹配阈值，也不显示规则颜色。"
+              "group": "指标与格式",
+              "help": "数值按小数位显示并参与阈值判断。布尔值按真、假文案显示，其中数值 0 为假，非零为真；文本按原文显示。"
             },
             {
               "key": "trueText",
               "label": "真值文案",
               "type": "string",
               "default": "运行",
+              "group": "指标与格式",
+              "span": "half",
               "when": {
                 "key": "valueKind",
                 "in": [
@@ -6836,6 +7370,8 @@
               "label": "假值文案",
               "type": "string",
               "default": "停止",
+              "group": "指标与格式",
+              "span": "half",
               "when": {
                 "key": "valueKind",
                 "in": [
@@ -6848,13 +7384,16 @@
               "label": "emoji 图标",
               "type": "string",
               "default": "",
-              "placeholder": "例如：🌡️ 💧 🌧️"
+              "placeholder": "例如：🌡️ 💧 🌧️",
+              "group": "标记与联动",
+              "span": "half"
             },
             {
               "key": "icon",
               "label": "素材图标",
               "type": "image",
               "default": "",
+              "group": "标记与联动",
               "help": "优先使用素材库图标；留空时使用 emoji，两者均为空时隐藏图标。"
             },
             {
@@ -6862,6 +7401,7 @@
               "label": "固定颜色",
               "type": "color",
               "default": "",
+              "group": "标记与联动",
               "help": "设置数据格基础色并停用渐变；规则命中色优先。建议使用 var(--…) 主题变量。"
             },
             {
@@ -6869,6 +7409,7 @@
               "label": "联动值",
               "type": "string",
               "default": "",
+              "group": "标记与联动",
               "help": "点击数据格时发送的联动值；留空则不发送格级事件。"
             }
           ],
@@ -7007,6 +7548,10 @@
             {
               "value": "accent",
               "label": "卡片 + 左色条"
+            },
+            {
+              "value": "tile",
+              "label": "指标磁贴 · 涨跌胶囊"
             }
           ],
           "group": "外壳",
@@ -7284,6 +7829,7 @@
             "opacity": 1
           },
           "group": "单位",
+          "help": "统一设置各数据格读数旁的单位字号、位置和颜色。具体单位文字在每个数据格的「单位」中填写。",
           "span": "full",
           "fields": [
             {
@@ -7405,7 +7951,8 @@
                   "value": "badge",
                   "label": "图标容器"
                 }
-              ]
+              ],
+              "group": "图标排布"
             },
             {
               "key": "position",
@@ -7422,6 +7969,7 @@
                   "label": "文字上方"
                 }
               ],
+              "group": "图标排布",
               "help": "仅影响图标容器；右上角标位置固定，不受此设置影响。",
               "when": {
                 "key": "mode",
@@ -7435,6 +7983,7 @@
               "label": "直径 (px)",
               "type": "range",
               "default": 20,
+              "group": "图标排布",
               "min": 16,
               "max": 96,
               "step": 1
@@ -7458,6 +8007,7 @@
                   "label": "直角方"
                 }
               ],
+              "group": "图标排布",
               "when": {
                 "key": "mode",
                 "in": [
@@ -7471,6 +8021,7 @@
               "type": "color",
               "default": "",
               "placeholder": "留空时跟随强调色",
+              "group": "图标配色",
               "when": {
                 "key": "mode",
                 "in": [
@@ -7484,6 +8035,7 @@
               "type": "color",
               "default": "",
               "placeholder": "留空时跟随强调色",
+              "group": "图标配色",
               "when": {
                 "key": "mode",
                 "in": [
@@ -7496,6 +8048,7 @@
               "label": "底渐变角",
               "type": "range",
               "default": 135,
+              "group": "图标配色",
               "when": {
                 "key": "mode",
                 "in": [
@@ -7512,6 +8065,7 @@
               "type": "color",
               "default": "",
               "placeholder": "留空时跟随强调色",
+              "group": "图标配色",
               "when": {
                 "key": "mode",
                 "in": [
@@ -7524,6 +8078,7 @@
               "label": "外发光 (px)",
               "type": "range",
               "default": 8,
+              "group": "图标配色",
               "when": {
                 "key": "mode",
                 "in": [
@@ -7539,6 +8094,7 @@
               "label": "与文字间距 (px)",
               "type": "range",
               "default": 10,
+              "group": "图标排布",
               "when": {
                 "key": "mode",
                 "in": [
@@ -7554,6 +8110,7 @@
               "label": "emoji 字号 (px)",
               "type": "range",
               "default": 18,
+              "group": "图标排布",
               "help": "只影响 emoji；素材图标按容器直径等比内缩。",
               "min": 8,
               "max": 48,
@@ -7564,6 +8121,7 @@
               "label": "透明度",
               "type": "range",
               "default": 1,
+              "group": "图标配色",
               "min": 0.2,
               "max": 1,
               "step": 0.05
@@ -7609,7 +8167,7 @@
                   "label": "差值 + 百分比"
                 }
               ],
-              "help": "对比基数为 0 时，百分比模式改为显示绝对差值。",
+              "help": "差值为主读数减对比值，百分比为差值除以对比值。箭头表达方向，数值显示幅度；对比值为 0 时只显示差值。",
               "when": {
                 "key": "show",
                 "in": [
@@ -7623,6 +8181,7 @@
               "type": "string",
               "default": "",
               "placeholder": "例如：较上期 / 目标",
+              "span": "half",
               "when": {
                 "key": "show",
                 "in": [
@@ -7635,7 +8194,7 @@
               "label": "下降为好",
               "type": "boolean",
               "default": false,
-              "help": "启用后将数值下降标记为正向变化，适用于能耗或成本指标。",
+              "help": "反转涨跌颜色，例如能耗下降时使用正向颜色。箭头仍表示数值实际升降。",
               "when": {
                 "key": "show",
                 "in": [
@@ -7651,7 +8210,7 @@
           "type": "array",
           "default": [],
           "group": "告警",
-          "help": "按声明顺序取首个命中，高危规则放前面；颜色留空跟随严重度语义色，填则只填 var(--…)。",
+          "help": "仅对数值类型的主读数从上到下匹配。首条命中后使用规则颜色；填入的规则文案会替换数据格名称。",
           "item_schema": [
             {
               "key": "op",
@@ -7691,18 +8250,24 @@
                   "value": "neq",
                   "label": "≠ 不等于"
                 }
-              ]
+              ],
+              "group": "命中条件",
+              "help": "选择读数与阈值的关系。区间内包含两个端点，区间外仅匹配小于较小端点或大于较大端点的读数。"
             },
             {
               "key": "value",
               "label": "阈值",
               "type": "number",
-              "default": 0
+              "default": 0,
+              "group": "命中条件",
+              "help": "按绑定读数的单位填写，比较使用原始数值。例如温度达到 80 ℃ 时告警，选择「大于等于」并填 80。"
             },
             {
               "key": "value2",
               "label": "阈值上界",
               "type": "number",
+              "group": "命中条件",
+              "help": "填写区间的另一端。例如 10 到 20 包含 10 和 20。缺少任一端点时，此条区间规则不参与匹配。",
               "when": {
                 "key": "op",
                 "in": [
@@ -7733,26 +8298,33 @@
                   "value": "danger",
                   "label": "危险（红）"
                 }
-              ]
+              ],
+              "group": "命中后显示",
+              "help": "决定命中的严重度与默认颜色。「正常」也算命中，会阻止继续匹配后续规则。"
             },
             {
               "key": "color",
               "label": "颜色",
               "type": "color",
               "default": "",
-              "help": "留空跟随严重度语义色；水温梯度、能源类型这类非严重度的配色填这里。"
+              "group": "命中后显示",
+              "help": "留空跟随严重度主题色，也可为不同温度区间单独选色。"
             },
             {
               "key": "label",
               "label": "文案",
               "type": "string",
-              "default": ""
+              "default": "",
+              "group": "命中后显示",
+              "help": "例如“压力偏高”。填入的文字也会成为配置列表中这一条规则的名称。"
             },
             {
               "key": "blink",
               "label": "闪烁",
               "type": "boolean",
-              "default": false
+              "default": false,
+              "group": "命中后显示",
+              "help": "该条规则命中时，用闪烁强调对应读数或数据行。"
             }
           ],
           "item_label_key": "label"
@@ -8144,7 +8716,7 @@
           "default": "暂无信息",
           "placeholder": "暂无信息",
           "group": "内容",
-          "help": "无可显示条目时使用；首次数据到达前同样显示。",
+          "help": "所有条目都没有可显示内容时使用。已有绑定正在等待或读取失败时，对应条目会显示状态标记。",
           "span": "half"
         },
         {
@@ -8152,7 +8724,7 @@
           "label": "显示级别圆点",
           "type": "boolean",
           "default": true,
-          "group": "圆点",
+          "group": "级别标识",
           "help": "在行首显示按级别着色的圆点。",
           "span": "half"
         },
@@ -8161,7 +8733,7 @@
           "label": "圆点直径 (px)",
           "type": "range",
           "default": 8,
-          "group": "圆点",
+          "group": "级别标识",
           "span": "half",
           "when": {
             "key": "showDot",
@@ -8178,7 +8750,7 @@
           "label": "圆点辉光 (px)",
           "type": "range",
           "default": 6,
-          "group": "圆点",
+          "group": "级别标识",
           "help": "设置同色外发光的模糊半径；0 表示纯色圆点。",
           "span": "half",
           "when": {
@@ -8192,20 +8764,50 @@
           "step": 1
         },
         {
+          "key": "pulseDanger",
+          "label": "危险圆点呼吸",
+          "type": "boolean",
+          "default": false,
+          "group": "级别标识",
+          "help": "只强调 danger、red 和 error 级别。跟随系统减少动态效果设置。",
+          "span": "half",
+          "when": {
+            "key": "showDot",
+            "in": [
+              true
+            ]
+          }
+        },
+        {
           "key": "showLevel",
           "label": "显示级别文字",
           "type": "boolean",
           "default": true,
-          "group": "级别",
-          "help": "圆点与文字共同表达级别。关闭文字后仅保留颜色，不利于远距离识别、色觉障碍用户及读屏访问；未知级别始终不生成文字。",
+          "group": "级别标识",
+          "help": "显示与级别值相匹配的名称。自定义级别可在「级别色板」填写文字；没有对应名称时留空。",
           "span": "half"
+        },
+        {
+          "key": "levelPill",
+          "label": "级别胶囊",
+          "type": "boolean",
+          "default": false,
+          "group": "级别标识",
+          "help": "在级别文字周围绘制同色胶囊，颜色和名称由级别色板提供。",
+          "span": "half",
+          "when": {
+            "key": "showLevel",
+            "in": [
+              true
+            ]
+          }
         },
         {
           "key": "levelSize",
           "label": "级别字号 (px)",
           "type": "range",
           "default": 12,
-          "group": "级别",
+          "group": "级别标识",
           "span": "half",
           "when": {
             "key": "showLevel",
@@ -8222,7 +8824,7 @@
           "label": "正文字号 (px)",
           "type": "range",
           "default": 13,
-          "group": "正文",
+          "group": "文字与时间",
           "help": "正文过长时单行截断，完整内容通过悬停提示展示。",
           "span": "half",
           "min": 10,
@@ -8234,7 +8836,7 @@
           "label": "显示时间",
           "type": "boolean",
           "default": true,
-          "group": "时间",
+          "group": "文字与时间",
           "help": "时间按数据源提供的文本显示；缺少时间的条目保留空白，可按需关闭该列。",
           "span": "half"
         },
@@ -8243,7 +8845,7 @@
           "label": "时间字号 (px)",
           "type": "range",
           "default": 12,
-          "group": "时间",
+          "group": "文字与时间",
           "span": "half",
           "when": {
             "key": "showTime",
@@ -8270,7 +8872,7 @@
               "label": "行首"
             }
           ],
-          "group": "时间",
+          "group": "文字与时间",
           "help": "行首模式便于纵向对齐时间；行尾模式将中间空间优先分配给正文。",
           "span": "half",
           "when": {
@@ -8343,14 +8945,24 @@
               "type": "string",
               "default": "",
               "placeholder": "例如：orange",
-              "help": "与数据源级别文本比较，双方均去除首尾空格并转为小写。重复配置同一级别值时，以后一项为准。"
+              "help": "与数据源级别文本比较，双方均去除首尾空格并转为小写。重复配置同一级别值时，以后一项为准。",
+              "span": "half"
             },
             {
               "key": "label",
               "label": "级别文字",
               "type": "string",
               "default": "",
-              "placeholder": "留空取内置档"
+              "placeholder": "留空取内置档",
+              "help": "替换本级别在条目中的文字，例如将 error 显示为“故障”。留空使用内置名称，未识别的级别留空。",
+              "span": "half",
+              "when": {
+                "key": "showLevel",
+                "in": [
+                  true
+                ],
+                "scope": "root"
+              }
             },
             {
               "key": "color",
@@ -8364,8 +8976,14 @@
               "key": "rank",
               "label": "排序权重",
               "type": "number",
-              "default": 0,
-              "help": "数值越大排序越靠前，仅在启用级别排序时生效。"
+              "help": "数值越大越靠前，权重相同按推送顺序。留空沿用该级别的内置权重，自定义级别默认为 0。",
+              "when": {
+                "key": "sortByRank",
+                "in": [
+                  true
+                ],
+                "scope": "root"
+              }
             }
           ],
           "item_label_key": "key"
@@ -8441,7 +9059,9 @@
             "showDot": true,
             "dotSize": 8,
             "dotGlow": 6,
+            "pulseDanger": false,
             "showLevel": true,
+            "levelPill": false,
             "levelSize": 12,
             "textSize": 13,
             "showTime": true,
@@ -8464,7 +9084,9 @@
             "showDot": true,
             "dotSize": 8,
             "dotGlow": 6,
+            "pulseDanger": false,
             "showLevel": true,
+            "levelPill": false,
             "levelSize": 12,
             "textSize": 13,
             "showTime": true,
@@ -8573,7 +9195,9 @@
               "label": "行名",
               "type": "string",
               "default": "",
-              "placeholder": "留空显示「点位 N」"
+              "placeholder": "留空显示「点位 N」",
+              "group": "内容与分组",
+              "span": "half"
             },
             {
               "key": "unit",
@@ -8581,13 +9205,17 @@
               "type": "string",
               "default": "",
               "placeholder": "例如：℃ / kWh / m³/h",
-              "help": "保留首尾空格，可用于控制单位与读数的间距。"
+              "group": "读数与量程",
+              "help": "保留首尾空格，可用于控制单位与读数的间距。",
+              "span": "half"
             },
             {
               "key": "precision",
               "label": "小数位",
               "type": "range",
               "default": 1,
+              "group": "读数与量程",
+              "help": "控制这行数字显示的小数位。告警与排行比较原始数值，进度百分比单独计算。",
               "min": 0,
               "max": 6,
               "step": 1
@@ -8597,20 +9225,33 @@
               "label": "分类标签",
               "type": "string",
               "default": "",
-              "help": "在行内显示分类标签，文字跟随当前行颜色；可与状态徽章同时显示。"
+              "group": "内容与分组",
+              "help": "在行内显示分类标签，文字跟随当前行颜色；可与状态徽章同时显示。",
+              "span": "half"
             },
             {
               "key": "group",
               "label": "分组",
               "type": "string",
               "default": "",
-              "help": "指定分段或页签归属。留空时在分段模式归入“其它”，在页签模式仅显示于“全部”。"
+              "group": "内容与分组",
+              "help": "指定分段或页签归属。留空时在分段模式归入“其它”，在页签模式仅显示于“全部”。",
+              "span": "half",
+              "when": {
+                "key": "grouping",
+                "in": [
+                  "section",
+                  "tabs"
+                ],
+                "scope": "root"
+              }
             },
             {
               "key": "color",
               "label": "固定颜色",
               "type": "color",
               "default": "",
+              "group": "标记与联动",
               "help": "设置当前行的固定颜色，优先级高于规则颜色，适用于能源类型等静态分类。建议填写 var(--…) 主题变量，固定色值不会随主题切换。"
             },
             {
@@ -8618,28 +9259,33 @@
               "label": "行首图标",
               "type": "image",
               "default": "",
+              "group": "标记与联动",
               "help": "选择「图标」作为前导列时显示素材库图标；素材不可用时显示圆点。"
             },
             {
               "key": "range",
               "label": "量程",
               "type": "object",
-              "help": "设置「量程占比」进度条的上下界与目标值；留空时不计算对应项。",
+              "group": "读数与量程",
+              "help": "上下限用于本行的量程占比。例如下限 20、上限 80 时，读数 50 对应 50%。目标值用于副读数选源。",
               "fields": [
                 {
                   "key": "min",
                   "label": "下限",
-                  "type": "number"
+                  "type": "number",
+                  "help": "此值对应进度 0%，单位与本行主读数一致。"
                 },
                 {
                   "key": "max",
                   "label": "上限",
-                  "type": "number"
+                  "type": "number",
+                  "help": "此值对应进度 100%。上限须大于下限，缺少有效范围时显示缺值。"
                 },
                 {
                   "key": "target",
                   "label": "目标值",
-                  "type": "number"
+                  "type": "number",
+                  "help": "副读数来源选择「行内目标值」时显示此固定数值，每行可单独设置。"
                 }
               ]
             },
@@ -8648,6 +9294,7 @@
               "label": "描述",
               "type": "string",
               "default": "",
+              "group": "内容与分组",
               "help": "设置行内描述；已绑定描述子槽时优先使用绑定值，此处作为默认内容。"
             },
             {
@@ -8655,6 +9302,7 @@
               "label": "联动值",
               "type": "string",
               "default": "",
+              "group": "标记与联动",
               "help": "点击行时发送的联动值；留空则不发送行级事件。"
             }
           ],
@@ -8685,7 +9333,7 @@
               "label": "三列对齐"
             }
           ],
-          "group": "行结构",
+          "group": "行布局",
           "help": "三列表模式不使用「行编排」与「前导 / 尾列」，固定显示名称、数值和单位三列。",
           "span": "half"
         },
@@ -8701,7 +9349,7 @@
               "right2": "none"
             }
           ],
-          "group": "行结构",
+          "group": "行布局",
           "help": "每行最多显示三段，各段分为左右两组并分别对齐；内容均为空的段不显示。",
           "span": "full",
           "when": {
@@ -8933,7 +9581,7 @@
             "tail2": "none",
             "extras": false
           },
-          "group": "行结构",
+          "group": "行布局",
           "help": "前导列与两个尾列都垂直居中、跨全部行段。",
           "span": "full",
           "when": {
@@ -8950,6 +9598,10 @@
               "default": "none",
               "options": [
                 {
+                  "value": "rank",
+                  "label": "排行序号"
+                },
+                {
                   "value": "none",
                   "label": "无"
                 },
@@ -8961,7 +9613,8 @@
                   "value": "badge",
                   "label": "徽章"
                 }
-              ]
+              ],
+              "help": "排行序号按当前分组的显示顺序编号。选「主读数降序」可按数值排名。"
             },
             {
               "key": "tail",
@@ -9038,7 +9691,8 @@
             "value": "数值",
             "unit": "单位"
           },
-          "group": "表头",
+          "group": "行布局",
+          "help": "三列表模式可以显示名称、读数和单位三列的表头。这里修改列标题，每行的名称和单位在行配置里填写。",
           "span": "full",
           "when": {
             "key": "rowLayout",
@@ -9058,6 +9712,7 @@
               "label": "名称列",
               "type": "string",
               "default": "名称",
+              "span": "half",
               "when": {
                 "key": "show",
                 "in": [
@@ -9070,6 +9725,7 @@
               "label": "数值列",
               "type": "string",
               "default": "数值",
+              "span": "half",
               "when": {
                 "key": "show",
                 "in": [
@@ -9082,6 +9738,7 @@
               "label": "单位列",
               "type": "string",
               "default": "单位",
+              "span": "half",
               "when": {
                 "key": "show",
                 "in": [
@@ -9101,7 +9758,8 @@
             "rowPadX": 4,
             "rowPadY": 6
           },
-          "group": "间距",
+          "group": "行布局",
+          "help": "模块内边距控制列表与模块边缘的距离，行内边距控制每条记录的留白。增加行上下内边距会减少同屏可见的行数。",
           "span": "full",
           "fields": [
             {
@@ -9169,7 +9827,7 @@
               "label": "左色边 + 底纹"
             }
           ],
-          "group": "外壳",
+          "group": "行外观",
           "help": "告警状态以描边和呼吸效果叠加在外壳上，不会替换此处选择的外壳样式。",
           "span": "half"
         },
@@ -9196,7 +9854,7 @@
               "label": "无"
             }
           ],
-          "group": "外壳",
+          "group": "行外观",
           "span": "half"
         },
         {
@@ -9218,7 +9876,7 @@
               "label": "辉光高亮"
             }
           ],
-          "group": "外壳",
+          "group": "行外观",
           "help": "触摸设备不支持悬停，建议同时配置适用于触摸操作的反馈方式。",
           "span": "half"
         },
@@ -9268,7 +9926,7 @@
               "label": "分类页签"
             }
           ],
-          "group": "分组",
+          "group": "分组与排序",
           "help": "按行内「分组」值进行分段或分页签；页签计数使用全部行数，而非当前页签子集。",
           "span": "half"
         },
@@ -9278,7 +9936,7 @@
           "type": "string",
           "default": "",
           "placeholder": "留空时显示全部分组",
-          "group": "分组",
+          "group": "分组与排序",
           "help": "页签模式的默认选项；用户手动切换后以当前选择为准。",
           "span": "half",
           "when": {
@@ -9293,7 +9951,7 @@
           "label": "行名字号 (px)",
           "type": "range",
           "default": 13,
-          "group": "标签",
+          "group": "标签与读数",
           "span": "half",
           "min": 8,
           "max": 48,
@@ -9322,7 +9980,7 @@
               "label": "弱化"
             }
           ],
-          "group": "标签",
+          "group": "标签与读数",
           "span": "half"
         },
         {
@@ -9330,7 +9988,7 @@
           "label": "读数字号 (px)",
           "type": "range",
           "default": 16,
-          "group": "数值",
+          "group": "标签与读数",
           "span": "half",
           "min": 8,
           "max": 96,
@@ -9341,7 +9999,7 @@
           "label": "读数颜色",
           "type": "color",
           "default": "var(--accent-secondary)",
-          "group": "数值",
+          "group": "标签与读数",
           "help": "设置未命中取值规则时的颜色；规则命中后优先使用规则颜色。",
           "span": "half"
         },
@@ -9350,7 +10008,7 @@
           "label": "读数辉光 (px)",
           "type": "range",
           "default": 0,
-          "group": "数值",
+          "group": "标签与读数",
           "span": "half",
           "min": 0,
           "max": 24,
@@ -9375,7 +10033,7 @@
               "label": "独占一列"
             }
           ],
-          "group": "单位",
+          "group": "标签与读数",
           "help": "「独占一列」仅在三列表模式生效；行内编排模式下等同于紧跟读数。",
           "span": "half"
         },
@@ -9384,7 +10042,7 @@
           "label": "单位字号 (px)",
           "type": "range",
           "default": 11,
-          "group": "单位",
+          "group": "标签与读数",
           "span": "half",
           "min": 8,
           "max": 32,
@@ -9417,7 +10075,7 @@
               "label": "绑定文本"
             }
           ],
-          "group": "副读数",
+          "group": "附加内容",
           "help": "与两条进度条的选源相互独立。选择“行内目标值”时，每行都必须配置量程中的目标值。",
           "span": "half"
         },
@@ -9427,7 +10085,7 @@
           "type": "string",
           "default": "",
           "placeholder": "例如：目标 / 水温 / 能效",
-          "group": "副读数",
+          "group": "附加内容",
           "span": "half"
         },
         {
@@ -9438,7 +10096,8 @@
             "kind": "none",
             "style": "outline"
           },
-          "group": "徽章",
+          "group": "附加内容",
+          "help": "设备状态来自本行绑定的状态槽。严重度和规则文案来自数值规则的首个命中结果，需在行编排中放置徽章才能看到。",
           "span": "full",
           "fields": [
             {
@@ -9464,7 +10123,7 @@
                   "label": "命中规则"
                 }
               ],
-              "help": "「严重度」显示正常、提示、警告或危急；「命中规则」显示规则自身文案。"
+              "help": "「设备状态」读取绑定的状态槽。「严重度」显示命中级别；「命中规则」显示该条规则填写的文案，文案为空时隐藏徽章。"
             },
             {
               "key": "style",
@@ -9531,7 +10190,8 @@
                   "value": "bar",
                   "label": "进度条"
                 }
-              ]
+              ],
+              "group": "数据与前缀"
             },
             {
               "key": "source",
@@ -9560,6 +10220,8 @@
                   "label": "副读数 3"
                 }
               ],
+              "group": "数据与前缀",
+              "help": "量程占比按本行上下限计算。全表占比取本行主读数占所有行正值合计的比例。副读数直接作为百分数，例如 75 显示为 75%。",
               "when": {
                 "key": "kind",
                 "in": [
@@ -9572,6 +10234,8 @@
               "label": "第一条前缀",
               "type": "string",
               "default": "",
+              "group": "数据与前缀",
+              "span": "half",
               "when": {
                 "key": "kind",
                 "in": [
@@ -9584,6 +10248,7 @@
               "label": "条粗 (px)",
               "type": "range",
               "default": 4,
+              "group": "轨道外观",
               "when": {
                 "key": "kind",
                 "in": [
@@ -9599,6 +10264,7 @@
               "label": "条宽 (px)",
               "type": "range",
               "default": 0,
+              "group": "轨道外观",
               "help": "0 表示填满剩余宽度。",
               "when": {
                 "key": "kind",
@@ -9616,6 +10282,7 @@
               "type": "color",
               "default": "",
               "placeholder": "留空时跟随当前行颜色",
+              "group": "轨道外观",
               "when": {
                 "key": "kind",
                 "in": [
@@ -9628,6 +10295,7 @@
               "label": "辉光 (px)",
               "type": "range",
               "default": 6,
+              "group": "轨道外观",
               "when": {
                 "key": "kind",
                 "in": [
@@ -9643,6 +10311,7 @@
               "label": "发光圆点",
               "type": "boolean",
               "default": false,
+              "group": "轨道外观",
               "help": "在进度条前显示 4px 发光圆点；两条进度条共用此设置。",
               "when": {
                 "key": "kind",
@@ -9656,6 +10325,8 @@
               "label": "显示百分比",
               "type": "boolean",
               "default": true,
+              "group": "轨道外观",
+              "help": "显示实际计算值，即使超过 100% 也保留；进度条最多填满轨道。",
               "when": {
                 "key": "kind",
                 "in": [
@@ -9694,6 +10365,8 @@
                   "label": "副读数 3"
                 }
               ],
+              "group": "数据与前缀",
+              "help": "可为同一行显示另一条独立进度，例如第一条显示量程占比，第二条显示副读数提供的完成率。",
               "when": {
                 "key": "kind",
                 "in": [
@@ -9706,6 +10379,8 @@
               "label": "第二条前缀",
               "type": "string",
               "default": "",
+              "group": "数据与前缀",
+              "span": "half",
               "when": {
                 "key": "source2",
                 "in": [
@@ -9724,7 +10399,7 @@
           "label": "扩展指标",
           "type": "array",
           "default": [],
-          "group": "扩展",
+          "group": "附加内容",
           "help": "读取三个扩展子槽，仅显示有值的项目（0 视为有效值）；同时需启用「扩展指标行」。",
           "span": "full",
           "item_schema": [
@@ -9758,7 +10433,7 @@
           "label": "千分位分隔",
           "type": "boolean",
           "default": true,
-          "group": "格式",
+          "group": "标签与读数",
           "span": "half"
         },
         {
@@ -9767,7 +10442,7 @@
           "type": "array",
           "default": [],
           "group": "告警",
-          "help": "按声明顺序取首个命中，高危规则放前面；颜色留空跟随严重度语义色，填则只填 var(--…)。",
+          "help": "规则从上到下匹配，只采用第一条命中结果。多个条件可能重叠时，将高危规则放前面。",
           "item_schema": [
             {
               "key": "op",
@@ -9807,18 +10482,24 @@
                   "value": "neq",
                   "label": "≠ 不等于"
                 }
-              ]
+              ],
+              "group": "命中条件",
+              "help": "选择读数与阈值的关系。区间内包含两个端点，区间外仅匹配小于较小端点或大于较大端点的读数。"
             },
             {
               "key": "value",
               "label": "阈值",
               "type": "number",
-              "default": 0
+              "default": 0,
+              "group": "命中条件",
+              "help": "按绑定读数的单位填写，比较使用原始数值。例如温度达到 80 ℃ 时告警，选择「大于等于」并填 80。"
             },
             {
               "key": "value2",
               "label": "阈值上界",
               "type": "number",
+              "group": "命中条件",
+              "help": "填写区间的另一端。例如 10 到 20 包含 10 和 20。缺少任一端点时，此条区间规则不参与匹配。",
               "when": {
                 "key": "op",
                 "in": [
@@ -9849,26 +10530,33 @@
                   "value": "danger",
                   "label": "危险（红）"
                 }
-              ]
+              ],
+              "group": "命中后显示",
+              "help": "决定命中的严重度与默认颜色。「正常」也算命中，会阻止继续匹配后续规则。"
             },
             {
               "key": "color",
               "label": "颜色",
               "type": "color",
               "default": "",
-              "help": "留空跟随严重度语义色；能源类型、水温梯度这类非严重度的配色填这里。"
+              "group": "命中后显示",
+              "help": "留空使用严重度的主题色，也可指定颜色，例如给不同温度区间使用不同色阶。"
             },
             {
               "key": "label",
               "label": "文案",
               "type": "string",
-              "default": ""
+              "default": "",
+              "group": "命中后显示",
+              "help": "例如“压力偏高”。填入的文字也会成为配置列表中这一条规则的名称。"
             },
             {
               "key": "blink",
               "label": "闪烁",
               "type": "boolean",
-              "default": false
+              "default": false,
+              "group": "命中后显示",
+              "help": "该条规则命中时，用闪烁强调对应读数或数据行。"
             }
           ],
           "item_label_key": "label"
@@ -9889,6 +10577,7 @@
             }
           ],
           "group": "告警",
+          "help": "选择主读数，或使用「副读数来源」选定的数值。要用副读数判断规则，请选择数值槽或行内目标值。",
           "span": "half"
         },
         {
@@ -9911,6 +10600,7 @@
             }
           ],
           "group": "告警",
+          "help": "「命中规则」包括正常级别，「只看告警」保留提示、警告或危险级别。判据读数缺失或取数失败的行仍显示，以便核查。",
           "span": "half"
         },
         {
@@ -9926,9 +10616,14 @@
             {
               "value": "severity",
               "label": "严重度降序"
+            },
+            {
+              "value": "valueDesc",
+              "label": "主读数降序（排行）"
             }
           ],
-          "group": "告警",
+          "group": "分组与排序",
+          "help": "主读数降序按原始数值比较，同值保持配置顺序，缺值放在末尾。",
           "span": "half"
         },
         {
@@ -9936,7 +10631,7 @@
           "label": "最短持续 (s)",
           "type": "range",
           "default": 0,
-          "group": "迟滞",
+          "group": "告警",
           "help": "设置告警清除后的最短保留时间，避免阈值附近波动导致条目频繁增删；0 表示清除后立即移除。",
           "span": "half",
           "when": {
@@ -9955,7 +10650,7 @@
           "label": "无告警占位",
           "type": "string",
           "default": "无活动告警",
-          "group": "迟滞",
+          "group": "告警",
           "help": "用于已配置行但无任何匹配结果的情况；「无行占位」仅用于未配置任何行。",
           "span": "half",
           "when": {
@@ -9985,8 +10680,8 @@
               "label": "绑定文本"
             }
           ],
-          "group": "时刻",
-          "help": "采样时刻表示最近一帧到达时间；告警起始时刻仅适用于“命中规则”或“只看告警”筛选；绑定文本原样显示 time 子槽。",
+          "group": "告警",
+          "help": "「采样时刻」取主读数的采样时间。「告警起始时刻」记录本次连续命中的起点，仅适用于「命中规则」或「只看告警」筛选。选「绑定文本」可直接显示时间槽文字。",
           "span": "half"
         }
       ],
@@ -10787,6 +11482,59 @@
             "calmText": "无活动告警",
             "timeSource": "alarmSince"
           }
+        },
+        {
+          "id": "reading-rank",
+          "label": "读数排行",
+          "hint": "按主读数降序显示名次与全表正数占比条。同值保留配置顺序。",
+          "config": {
+            "rowLayout": "stack",
+            "rowShell": "divider",
+            "rowLines": [
+              {
+                "left": "label",
+                "left2": "none",
+                "right": "value",
+                "right2": "none"
+              },
+              {
+                "left": "meter",
+                "left2": "none",
+                "right": "none",
+                "right2": "none"
+              }
+            ],
+            "rowShape": {
+              "lead": "rank",
+              "tail": "none",
+              "tail2": "none",
+              "extras": true
+            },
+            "spacing": {
+              "padX": 14,
+              "padY": 14,
+              "rowPadX": 4,
+              "rowPadY": 6
+            },
+            "dividerStyle": "none",
+            "hover": "tint",
+            "labelTone": "primary",
+            "valueColor": "var(--text-primary)",
+            "rowSort": "valueDesc",
+            "meter": {
+              "kind": "bar",
+              "source": "share",
+              "label": "",
+              "height": 5,
+              "width": 0,
+              "color": "",
+              "glow": 0,
+              "dot": false,
+              "showPercent": true,
+              "source2": "none",
+              "label2": ""
+            }
+          }
         }
       ],
       "content_keys": [
@@ -10854,7 +11602,7 @@
             }
           ],
           "group": "内容",
-          "help": "每项对应一个页签；联动值为空时仅更新选中态，不发送事件。",
+          "help": "按列表顺序排布页签。要切换同屏内容或跳转大屏，请为各项设置不同的联动值，再到「联动」配置相同的匹配值。",
           "span": "full",
           "item_schema": [
             {
@@ -10862,14 +11610,17 @@
               "label": "文案",
               "type": "string",
               "default": "",
-              "placeholder": "留空显示「页签 N」"
+              "placeholder": "留空显示「页签 N」",
+              "span": "half"
             },
             {
               "key": "emitValue",
               "label": "联动值",
               "type": "string",
               "default": "",
-              "help": "随 `select` 事件发送，供按值跳转或互斥规则匹配；留空时不触发联动。"
+              "placeholder": "例如 energy",
+              "help": "例如填 energy，在「按值跳转大屏」规则中把 energy 对应到目标页。留空时点击只更新高亮。",
+              "span": "half"
             },
             {
               "key": "icon",
@@ -10981,14 +11732,16 @@
                   "value": "alert-triangle",
                   "label": "告警"
                 }
-              ]
+              ],
+              "span": "half"
             },
             {
               "key": "disabled",
               "label": "禁用",
               "type": "boolean",
               "default": false,
-              "help": "禁用后该项不可聚焦或选择，且不随数据动态变化。"
+              "help": "禁用后该项不可聚焦或选择，且不随数据动态变化。",
+              "span": "half"
             }
           ],
           "item_label_key": "label",
@@ -11032,9 +11785,13 @@
             {
               "value": "plain",
               "label": "无底"
+            },
+            {
+              "value": "gradient",
+              "label": "双色渐变"
             }
           ],
-          "group": "外观",
+          "group": "风格与配色",
           "span": "half"
         },
         {
@@ -11068,7 +11825,7 @@
               "label": "自定义"
             }
           ],
-          "group": "外观",
+          "group": "风格与配色",
           "help": "取主题里的语义色，换肤时整屏页签一起变。",
           "span": "half"
         },
@@ -11078,7 +11835,7 @@
           "type": "color",
           "default": "",
           "placeholder": "留空时使用主题强调色",
-          "group": "外观",
+          "group": "风格与配色",
           "span": "half",
           "when": {
             "key": "tone",
@@ -11093,7 +11850,7 @@
           "type": "color",
           "default": "",
           "placeholder": "留空时使用主题次要文字色",
-          "group": "外观",
+          "group": "风格与配色",
           "span": "half"
         },
         {
@@ -11102,7 +11859,7 @@
           "type": "color",
           "default": "",
           "placeholder": "留空时根据风格自动设置",
-          "group": "外观",
+          "group": "风格与配色",
           "help": "实心档默认压深色字。自定义主色配浅色时，用这里显式指定字色。",
           "span": "half"
         },
@@ -11112,7 +11869,8 @@
           "type": "color",
           "default": "",
           "placeholder": "留空时根据风格自动设置",
-          "group": "外观",
+          "group": "风格与配色",
+          "help": "设置整条导航轨道的底色。",
           "span": "half"
         },
         {
@@ -11138,7 +11896,7 @@
               "label": "切角"
             }
           ],
-          "group": "外观",
+          "group": "边框与指示器",
           "span": "half"
         },
         {
@@ -11146,7 +11904,7 @@
           "label": "每格圆角 / 切角 (px)",
           "type": "range",
           "default": 6,
-          "group": "外观",
+          "group": "边框与指示器",
           "help": "圆角档是半径，切角档是斜边的边长。",
           "span": "half",
           "when": {
@@ -11165,7 +11923,7 @@
           "label": "轨道圆角 (px)",
           "type": "range",
           "default": 10,
-          "group": "外观",
+          "group": "边框与指示器",
           "span": "half",
           "min": 0,
           "max": 40,
@@ -11176,7 +11934,7 @@
           "label": "描边粗细 (px)",
           "type": "range",
           "default": 1,
-          "group": "外观",
+          "group": "边框与指示器",
           "help": "同时是轨道与每一格的描边；「页签」风格的那条底线也用它，配 0 就没有线了。",
           "span": "half",
           "min": 0,
@@ -11188,16 +11946,24 @@
           "label": "分隔线",
           "type": "boolean",
           "default": false,
-          "group": "外观",
-          "help": "格与格之间一条细线。⚠ 「切角」轮廓会把它一起削掉，两者不要同时开。",
-          "span": "half"
+          "group": "边框与指示器",
+          "help": "在相邻页签之间画细线。横排显示竖线，竖排显示横线。",
+          "span": "half",
+          "when": {
+            "key": "shape",
+            "in": [
+              "rounded",
+              "pill",
+              "sharp"
+            ]
+          }
         },
         {
           "key": "glow",
           "label": "选中辉光",
           "type": "boolean",
           "default": false,
-          "group": "外观",
+          "group": "动效",
           "help": "在选中项外侧显示与主色一致的光晕。",
           "span": "half"
         },
@@ -11206,7 +11972,7 @@
           "label": "辉光半径 (px)",
           "type": "range",
           "default": 12,
-          "group": "外观",
+          "group": "动效",
           "span": "half",
           "when": {
             "key": "glow",
@@ -11237,7 +12003,7 @@
               "label": "首侧竖条"
             }
           ],
-          "group": "外观",
+          "group": "边框与指示器",
           "help": "设置选中项的高亮条。竖排导航建议使用「首侧竖条」，以保持清晰层级。",
           "span": "half"
         },
@@ -11246,7 +12012,7 @@
           "label": "指示条粗细 (px)",
           "type": "range",
           "default": 2,
-          "group": "外观",
+          "group": "边框与指示器",
           "span": "half",
           "when": {
             "key": "indicator",
@@ -11331,8 +12097,8 @@
               "label": "竖排"
             }
           ],
-          "group": "排布",
-          "help": "竖排用来当左侧或右侧的一列导航。",
+          "group": "对齐与尺寸",
+          "help": "横排适合顶部导航，竖排适合侧栏。「每格等分」沿当前方向分配空间。",
           "span": "half"
         },
         {
@@ -11354,7 +12120,7 @@
               "label": "靠右"
             }
           ],
-          "group": "排布",
+          "group": "对齐与尺寸",
           "help": "设置图标与文案在选项内的对齐方式。竖排导航通常左对齐，横排导航通常居中。",
           "span": "half"
         },
@@ -11373,7 +12139,7 @@
               "label": "按内容"
             }
           ],
-          "group": "排布",
+          "group": "对齐与尺寸",
           "help": "「充满模块」使用节点矩形尺寸；「按内容」由文字与内边距决定尺寸。",
           "span": "half"
         },
@@ -11382,7 +12148,7 @@
           "label": "每格等分",
           "type": "boolean",
           "default": true,
-          "group": "排布",
+          "group": "对齐与尺寸",
           "help": "启用后各选项均分轨道；关闭后按各自内容宽度收缩。",
           "span": "half"
         },
@@ -11405,7 +12171,7 @@
               "label": "右"
             }
           ],
-          "group": "排布",
+          "group": "对齐与尺寸",
           "span": "half",
           "when": {
             "key": "sizing",
@@ -11433,7 +12199,7 @@
               "label": "下"
             }
           ],
-          "group": "排布",
+          "group": "对齐与尺寸",
           "span": "half",
           "when": {
             "key": "sizing",
@@ -11447,7 +12213,7 @@
           "label": "格间距 (px)",
           "type": "range",
           "default": 4,
-          "group": "排布",
+          "group": "间距",
           "span": "half",
           "min": 0,
           "max": 40,
@@ -11458,7 +12224,7 @@
           "label": "格内左右边距 (px)",
           "type": "range",
           "default": 16,
-          "group": "排布",
+          "group": "间距",
           "span": "half",
           "min": 0,
           "max": 64,
@@ -11469,7 +12235,7 @@
           "label": "格内上下边距 (px)",
           "type": "range",
           "default": 8,
-          "group": "排布",
+          "group": "间距",
           "help": "「按内容」模式下决定轨道高度；「充满模块」模式下由模块矩形决定高度。",
           "span": "half",
           "min": 0,
@@ -11481,7 +12247,7 @@
           "label": "轨道内边距 (px)",
           "type": "range",
           "default": 3,
-          "group": "排布",
+          "group": "间距",
           "help": "设置轨道与选项之间的间距；「凹槽」风格依靠该间距呈现层次。",
           "span": "half",
           "min": 0,
@@ -11683,13 +12449,16 @@
               "type": "string",
               "default": "",
               "placeholder": "留空则按「第 N 片」称呼",
-              "help": "用于图例、扇区标签和联动值。留空时显示「第 N 片」且不触发分项联动；重名项在图例中自动追加序号，联动仍使用原名称。"
+              "group": "扇区",
+              "help": "用于图例、扇区标签和联动值。留空时显示「第 N 片」且不触发分项联动；重名项在图例中自动追加序号，联动仍使用原名称。",
+              "span": "half"
             },
             {
               "key": "color",
               "label": "固定颜色",
               "type": "color",
               "default": "",
+              "group": "扇区",
               "help": "设置后覆盖色板。建议使用 var(--…) 主题变量，以支持主题切换。"
             },
             {
@@ -11698,12 +12467,15 @@
               "type": "string",
               "default": "",
               "placeholder": "留空时使用模块设置",
-              "help": "该扇区单位；留空时继承模块单位。首尾空格保持不变。"
+              "group": "读数格式",
+              "help": "该扇区单位；留空时继承模块单位。首尾空格保持不变。",
+              "span": "half"
             },
             {
               "key": "precision",
               "label": "小数位",
               "type": "number",
+              "group": "读数格式",
               "help": "留空时继承模块小数位。",
               "min": 0,
               "max": 6,
@@ -11721,57 +12493,6 @@
           "group": "数据",
           "help": "无有效扇区时显示；部分扇区有效时仍正常呈现有效数据。",
           "span": "half"
-        },
-        {
-          "key": "centerText",
-          "label": "中心读数",
-          "type": "enum",
-          "default": "none",
-          "options": [
-            {
-              "value": "none",
-              "label": "不显示"
-            },
-            {
-              "value": "sum",
-              "label": "合计"
-            },
-            {
-              "value": "max",
-              "label": "最大片"
-            },
-            {
-              "value": "count",
-              "label": "片数"
-            }
-          ],
-          "group": "数据",
-          "help": "由当前有效扇区派生，不增加绑定。仅环形与玫瑰样式可用。",
-          "span": "half",
-          "when": {
-            "key": "chartStyle",
-            "in": [
-              "donut",
-              "rose"
-            ]
-          }
-        },
-        {
-          "key": "centerUnit",
-          "label": "中心单位",
-          "type": "string",
-          "default": "",
-          "placeholder": "留空时使用模块设置",
-          "group": "数据",
-          "help": "合计和最大值的单位；留空时继承模块单位。片数模式不使用单位。",
-          "span": "half",
-          "when": {
-            "key": "centerText",
-            "in": [
-              "sum",
-              "max"
-            ]
-          }
         },
         {
           "key": "chartStyle",
@@ -11793,6 +12514,7 @@
             }
           ],
           "group": "样式",
+          "help": "饼图和环图按数值占比分配角度。环图可在中心显示汇总值，玫瑰图用半径区分数值大小。",
           "span": "half"
         },
         {
@@ -11827,6 +12549,25 @@
           "step": 1
         },
         {
+          "key": "sliceRadius",
+          "label": "扇区端点圆角（px）",
+          "type": "number",
+          "placeholder": "跟随主题",
+          "group": "样式",
+          "help": "留空时，玻璃驾驶舱使用 8 px 圆角，其他主题使用直角。设为 0 可始终使用直角。",
+          "span": "half",
+          "when": {
+            "key": "chartStyle",
+            "in": [
+              "donut",
+              "rose"
+            ]
+          },
+          "min": 0,
+          "max": 24,
+          "step": 1
+        },
+        {
           "key": "palette",
           "label": "自定义色板",
           "type": "array",
@@ -11846,14 +12587,14 @@
           "label": "单位",
           "type": "string",
           "default": "",
-          "group": "样式",
+          "group": "读数格式",
           "span": "half"
         },
         {
           "key": "precision",
           "label": "小数位",
           "type": "number",
-          "group": "样式",
+          "group": "读数格式",
           "help": "留空时自动保留最多 2 位，并去除末尾零。",
           "span": "half",
           "min": 0,
@@ -11861,11 +12602,62 @@
           "step": 1
         },
         {
+          "key": "centerText",
+          "label": "中心读数",
+          "type": "enum",
+          "default": "none",
+          "options": [
+            {
+              "value": "none",
+              "label": "不显示"
+            },
+            {
+              "value": "sum",
+              "label": "合计"
+            },
+            {
+              "value": "max",
+              "label": "最大片"
+            },
+            {
+              "value": "count",
+              "label": "片数"
+            }
+          ],
+          "group": "读数格式",
+          "help": "由当前有效扇区派生，不增加绑定。仅环形与玫瑰样式可用。",
+          "span": "half",
+          "when": {
+            "key": "chartStyle",
+            "in": [
+              "donut",
+              "rose"
+            ]
+          }
+        },
+        {
+          "key": "centerUnit",
+          "label": "中心单位",
+          "type": "string",
+          "default": "",
+          "placeholder": "留空时使用模块设置",
+          "group": "读数格式",
+          "help": "合计和最大值的单位；留空时继承模块单位。片数模式不使用单位。",
+          "span": "half",
+          "when": {
+            "key": "centerText",
+            "in": [
+              "sum",
+              "max"
+            ]
+          }
+        },
+        {
           "key": "showLegend",
           "label": "显示图例",
           "type": "boolean",
           "default": true,
-          "group": "图例",
+          "group": "图例与数值标签",
           "span": "half"
         },
         {
@@ -11873,7 +12665,7 @@
           "label": "显示提示框",
           "type": "boolean",
           "default": true,
-          "group": "提示框",
+          "group": "图表交互",
           "span": "half"
         },
         {
@@ -11881,7 +12673,7 @@
           "label": "显示数值标签",
           "type": "boolean",
           "default": true,
-          "group": "数据标签",
+          "group": "图例与数值标签",
           "span": "half"
         },
         {
@@ -11937,6 +12729,7 @@
             "chartStyle": "donut",
             "innerRadius": 52,
             "outerRadius": 70,
+            "sliceRadius": null,
             "palette": [],
             "showLegend": true,
             "showTooltip": true,
@@ -11954,6 +12747,7 @@
             "chartStyle": "pie",
             "innerRadius": 45,
             "outerRadius": 66,
+            "sliceRadius": null,
             "palette": [],
             "showLegend": true,
             "showTooltip": true,
@@ -11971,6 +12765,7 @@
             "chartStyle": "rose",
             "innerRadius": 20,
             "outerRadius": 76,
+            "sliceRadius": null,
             "palette": [],
             "showLegend": true,
             "showTooltip": true,
@@ -11988,6 +12783,7 @@
             "chartStyle": "donut",
             "innerRadius": 64,
             "outerRadius": 78,
+            "sliceRadius": null,
             "palette": [],
             "showLegend": false,
             "showTooltip": true,
@@ -12075,13 +12871,16 @@
               "type": "string",
               "default": "",
               "placeholder": "留空则按「第 N 轴」称呼",
-              "help": "雷达轴名称；重名项在状态图例中自动追加序号。"
+              "group": "指标与量程",
+              "help": "雷达轴名称；重名项在状态图例中自动追加序号。",
+              "span": "half"
             },
             {
               "key": "min",
               "label": "量程下限",
               "type": "number",
               "default": 0,
+              "group": "指标与量程",
               "help": "该轴圆心对应的数值。"
             },
             {
@@ -12089,6 +12888,7 @@
               "label": "量程上限",
               "type": "number",
               "default": 100,
+              "group": "指标与量程",
               "help": "该轴外圈对应的数值。上限不大于下限时，该轴不参与渲染并在图例标记「量程配错」。"
             },
             {
@@ -12097,12 +12897,15 @@
               "type": "string",
               "default": "",
               "placeholder": "留空时使用模块设置",
-              "help": "该轴单位；留空时继承模块单位。首尾空格保持不变。"
+              "group": "读数格式",
+              "help": "该轴单位；留空时继承模块单位。首尾空格保持不变。",
+              "span": "half"
             },
             {
               "key": "precision",
               "label": "小数位",
               "type": "number",
+              "group": "读数格式",
               "help": "留空时继承模块小数位。",
               "min": 0,
               "max": 6,
@@ -12155,6 +12958,7 @@
             }
           ],
           "group": "样式",
+          "help": "轮廓线便于比较边界，面积填充突出各组覆盖范围。每条指标轴按自己的量程绘制。",
           "span": "half"
         },
         {
@@ -12227,14 +13031,14 @@
           "label": "单位",
           "type": "string",
           "default": "",
-          "group": "样式",
+          "group": "读数格式",
           "span": "half"
         },
         {
           "key": "precision",
           "label": "小数位",
           "type": "number",
-          "group": "样式",
+          "group": "读数格式",
           "help": "留空时自动保留最多 2 位，并去除末尾零。",
           "span": "half",
           "min": 0,
@@ -12246,7 +13050,7 @@
           "label": "显示图例",
           "type": "boolean",
           "default": true,
-          "group": "图例",
+          "group": "图例与数值标签",
           "span": "half"
         },
         {
@@ -12254,7 +13058,7 @@
           "label": "显示提示框",
           "type": "boolean",
           "default": true,
-          "group": "提示框",
+          "group": "图表交互",
           "span": "half"
         },
         {
@@ -12262,7 +13066,7 @@
           "label": "显示数值标签",
           "type": "boolean",
           "default": false,
-          "group": "数据标签",
+          "group": "图例与数值标签",
           "span": "half"
         },
         {
@@ -12413,6 +13217,7 @@
           "label": "标题",
           "type": "string",
           "default": "",
+          "group": "标题",
           "span": "full"
         },
         {
@@ -12420,7 +13225,8 @@
           "label": "报告模板编码",
           "type": "string",
           "default": "",
-          "help": "使用报告模板管理中的编码；留空显示全部模板中最新的成功报告。",
+          "group": "报告来源与刷新",
+          "help": "复制「报告模板」中的模板编码，需与目录中的编码完全一致。留空会跨模板查找最新成功生成的报告，导入、排队和失败记录会被跳过。",
           "span": "full"
         },
         {
@@ -12428,7 +13234,8 @@
           "label": "刷新间隔（秒）",
           "type": "number",
           "default": 30,
-          "help": "0 表示只在打开和手动刷新时获取；自动刷新最短 10 秒。",
+          "group": "报告来源与刷新",
+          "help": "设置多久检查一次新报告。0 关闭自动刷新，仍可手动刷新。1 至 9 秒按 10 秒执行，检查本身不会生成报告。",
           "span": "half",
           "min": 0,
           "max": 3600
@@ -12494,10 +13301,11 @@
         },
         {
           "key": "lineHeight",
-          "label": "行高",
+          "label": "行高倍数",
           "type": "range",
           "default": 1.4,
-          "group": "文本",
+          "group": "排版",
+          "help": "每行高度等于字号乘以此值。例如 20 px 字号配 1.5 倍行高，每行占 30 px。",
           "span": "half",
           "min": 1,
           "max": 3,
@@ -12596,7 +13404,7 @@
               "label": "右"
             }
           ],
-          "group": "文本",
+          "group": "排版",
           "span": "half"
         },
         {
@@ -12618,7 +13426,7 @@
               "label": "下"
             }
           ],
-          "group": "文本",
+          "group": "排版",
           "span": "half"
         },
         {
@@ -12626,7 +13434,7 @@
           "label": "内边距 (px)",
           "type": "range",
           "default": 8,
-          "group": "外观",
+          "group": "排版",
           "span": "half",
           "min": 0,
           "max": 48,
@@ -12672,8 +13480,8 @@
               "label": "省略号"
             }
           ],
-          "group": "外观",
-          "help": "设置文字超出模块矩形时的裁剪、滚动或逐行省略策略。",
+          "group": "排版",
+          "help": "裁剪会隐藏越界内容；滚动允许查看超出部分；逐行省略保留手动换行，并给过长的单行添加省略号。",
           "span": "half"
         },
         {
@@ -12681,7 +13489,7 @@
           "label": "辉光",
           "type": "boolean",
           "default": false,
-          "group": "外观",
+          "group": "动效与强调",
           "help": "给文字加一层与文字同色的辉光。",
           "span": "half"
         },
@@ -12690,7 +13498,7 @@
           "label": "辉光半径 (px)",
           "type": "range",
           "default": 10,
-          "group": "外观",
+          "group": "动效与强调",
           "help": "设置辉光扩散半径；0 表示仅贴合文字轮廓。",
           "span": "half",
           "when": {
@@ -12772,7 +13580,9 @@
               "type": "string",
               "default": "",
               "placeholder": "留空则按「第 N 条」称呼",
-              "help": "用于图例、提示框和联动值。留空时显示「第 N 条」且不触发分项联动；重名项在图例中自动追加序号，联动仍使用原名称。"
+              "group": "曲线与坐标轴",
+              "help": "用于图例、提示框和联动值。留空时显示「第 N 条」且不触发分项联动；重名项在图例中自动追加序号，联动仍使用原名称。",
+              "span": "half"
             },
             {
               "key": "unit",
@@ -12780,12 +13590,15 @@
               "type": "string",
               "default": "",
               "placeholder": "留空时使用模块设置",
-              "help": "该系列单位，用于提示框和数值标签；留空时继承模块单位。首尾空格保持不变。"
+              "group": "读数格式",
+              "help": "该系列单位，用于提示框和数值标签；留空时继承模块单位。首尾空格保持不变。",
+              "span": "half"
             },
             {
               "key": "precision",
               "label": "小数位",
               "type": "number",
+              "group": "读数格式",
               "help": "留空时继承模块小数位。",
               "min": 0,
               "max": 6,
@@ -12796,6 +13609,7 @@
               "label": "固定颜色",
               "type": "color",
               "default": "",
+              "group": "曲线与坐标轴",
               "help": "设置后覆盖色板。建议使用 var(--…) 主题变量，以支持主题切换。"
             },
             {
@@ -12813,6 +13627,7 @@
                   "label": "右轴"
                 }
               ],
+              "group": "曲线与坐标轴",
               "help": "选择左轴或右轴；存在右轴系列时自动创建右侧 Y 轴。"
             },
             {
@@ -12834,6 +13649,7 @@
                   "label": "点线"
                 }
               ],
+              "group": "曲线与坐标轴",
               "help": "用于区分颜色接近或重叠的系列。"
             }
           ],
@@ -12877,6 +13693,7 @@
             }
           ],
           "group": "样式",
+          "help": "阶梯线保留前一个采样值直到下一次变化。堆叠面积逐条累加，适合比较相同单位的系列。",
           "span": "half"
         },
         {
@@ -12931,12 +13748,13 @@
           "type": "number",
           "default": 0.3,
           "group": "样式",
-          "help": "渐变起点的不透明度，终点固定为全透明。",
+          "help": "渐变末端色留空时生效。设置同色渐变中半透明一端的浓度（0–1）。",
           "span": "half",
           "when": {
-            "key": "areaGradient",
+            "key": "areaGradientTo",
             "in": [
-              true
+              "",
+              null
             ]
           },
           "min": 0,
@@ -12961,6 +13779,21 @@
           "min": 0,
           "max": 1,
           "step": 0.02
+        },
+        {
+          "key": "areaSmooth",
+          "label": "平滑面积边线",
+          "type": "boolean",
+          "default": false,
+          "group": "样式",
+          "span": "half",
+          "when": {
+            "key": "chartStyle",
+            "in": [
+              "area",
+              "stackedArea"
+            ]
+          }
         },
         {
           "key": "showSymbol",
@@ -12993,14 +13826,14 @@
           "label": "单位",
           "type": "string",
           "default": "",
-          "group": "样式",
+          "group": "读数格式",
           "span": "half"
         },
         {
           "key": "precision",
           "label": "小数位",
           "type": "number",
-          "group": "样式",
+          "group": "读数格式",
           "help": "留空时自动保留最多 2 位，并去除末尾零。",
           "span": "half",
           "min": 0,
@@ -13012,7 +13845,7 @@
           "label": "显示缩放条",
           "type": "boolean",
           "default": false,
-          "group": "样式",
+          "group": "图表交互",
           "help": "类目较多时启用滑动缩放。竖向图的滑块位于底部，横向图的滑块位于右侧。",
           "span": "half"
         },
@@ -13065,7 +13898,7 @@
           "label": "显示图例",
           "type": "boolean",
           "default": true,
-          "group": "图例",
+          "group": "图例与数值标签",
           "span": "half"
         },
         {
@@ -13073,7 +13906,7 @@
           "label": "显示提示框",
           "type": "boolean",
           "default": true,
-          "group": "提示框",
+          "group": "图表交互",
           "span": "half"
         },
         {
@@ -13081,7 +13914,7 @@
           "label": "显示数值标签",
           "type": "boolean",
           "default": false,
-          "group": "数据标签",
+          "group": "图例与数值标签",
           "span": "half"
         },
         {
@@ -13111,12 +13944,85 @@
           "step": 50
         },
         {
+          "key": "axisLabelFontSize",
+          "label": "轴刻度字号",
+          "type": "number",
+          "default": 11,
+          "group": "坐标轴",
+          "span": "half",
+          "min": 6,
+          "max": 40,
+          "step": 1
+        },
+        {
+          "key": "axisNameFontSize",
+          "label": "轴名称字号",
+          "type": "number",
+          "default": 11,
+          "group": "坐标轴",
+          "span": "half",
+          "min": 6,
+          "max": 40,
+          "step": 1
+        },
+        {
+          "key": "legendFontSize",
+          "label": "图例字号",
+          "type": "number",
+          "default": 11,
+          "group": "图例与数值标签",
+          "span": "half",
+          "when": {
+            "key": "showLegend",
+            "in": [
+              true
+            ]
+          },
+          "min": 6,
+          "max": 40,
+          "step": 1
+        },
+        {
+          "key": "tooltipFontSize",
+          "label": "提示框字号",
+          "type": "number",
+          "default": 12,
+          "group": "图表交互",
+          "span": "half",
+          "when": {
+            "key": "showTooltip",
+            "in": [
+              true
+            ]
+          },
+          "min": 6,
+          "max": 40,
+          "step": 1
+        },
+        {
+          "key": "labelFontSize",
+          "label": "数值标签字号",
+          "type": "number",
+          "default": 11,
+          "group": "图例与数值标签",
+          "span": "half",
+          "when": {
+            "key": "showValueLabel",
+            "in": [
+              true
+            ]
+          },
+          "min": 6,
+          "max": 40,
+          "step": 1
+        },
+        {
           "key": "refLines",
           "label": "参考线",
           "type": "array",
           "default": [],
           "group": "参考线",
-          "help": "配置阈值线、目标线或基线；列表为空时不显示。",
+          "help": "每行在数值轴的指定位置画一条线。参考值使用该轴的单位，可用于标出上限、下限或目标值。",
           "item_schema": [
             {
               "key": "value",
@@ -13196,6 +14102,7 @@
           "config": {
             "chartStyle": "line",
             "palette": [],
+            "areaSmooth": false,
             "areaGradient": false,
             "areaGradientTo": "",
             "areaTopAlpha": 0.3,
@@ -13209,7 +14116,12 @@
             "showTooltip": true,
             "showValueLabel": false,
             "animation": false,
-            "animationDuration": 600
+            "animationDuration": 600,
+            "axisLabelFontSize": 11,
+            "axisNameFontSize": 11,
+            "legendFontSize": 11,
+            "tooltipFontSize": 12,
+            "labelFontSize": 11
           }
         },
         {
@@ -13219,6 +14131,7 @@
           "config": {
             "chartStyle": "area",
             "palette": [],
+            "areaSmooth": true,
             "areaGradient": true,
             "areaGradientTo": "",
             "areaTopAlpha": 0.35,
@@ -13232,7 +14145,12 @@
             "showTooltip": true,
             "showValueLabel": false,
             "animation": false,
-            "animationDuration": 600
+            "animationDuration": 600,
+            "axisLabelFontSize": 11,
+            "axisNameFontSize": 11,
+            "legendFontSize": 11,
+            "tooltipFontSize": 12,
+            "labelFontSize": 11
           }
         },
         {
@@ -13242,6 +14160,7 @@
           "config": {
             "chartStyle": "line",
             "palette": [],
+            "areaSmooth": false,
             "areaGradient": false,
             "areaGradientTo": "",
             "areaTopAlpha": 0.3,
@@ -13255,7 +14174,12 @@
             "showTooltip": true,
             "showValueLabel": false,
             "animation": false,
-            "animationDuration": 600
+            "animationDuration": 600,
+            "axisLabelFontSize": 11,
+            "axisNameFontSize": 11,
+            "legendFontSize": 11,
+            "tooltipFontSize": 12,
+            "labelFontSize": 11
           }
         }
       ],
@@ -13297,19 +14221,19 @@
       "version": 1,
       "config_schema": [
         {
+          "key": "twin2d",
+          "label": "2D 孪生画面",
+          "type": "object",
+          "group": "画面",
+          "help": "打开 2D 孪生编辑器，拖入节点、连接管线、添加标注，并给图元设置数据绑定。保存后可在大屏查看整图。",
+          "span": "full"
+        },
+        {
           "key": "title",
           "label": "标题",
           "type": "string",
           "group": "标题",
           "help": "留空则不显示标题条。",
-          "span": "full"
-        },
-        {
-          "key": "twin2d",
-          "label": "2D 孪生画面",
-          "type": "object",
-          "group": "画面",
-          "help": "节点、连线、标注与节点样式都由 2D 孪生编辑器写入。",
           "span": "full"
         },
         {
@@ -13349,7 +14273,7 @@
           "type": "range",
           "default": 4,
           "group": "画面",
-          "help": "只在「完整显示」下有意义。",
+          "help": "在「完整显示」基础上给画面四周留出空间。数值越大，图面越小。",
           "span": "half",
           "when": {
             "key": "fitMode",
@@ -13367,7 +14291,7 @@
           "type": "boolean",
           "default": true,
           "group": "画面",
-          "help": "关闭后不显示内置 sprite 图标；素材图标和自定义图元不受影响。",
+          "help": "用于显示图元所引用的内置符号。通过素材库添加的图标单独加载。",
           "span": "half"
         },
         {
@@ -13376,7 +14300,7 @@
           "type": "boolean",
           "group": "运行态",
           "help": "全局开关；关闭时忽略各连线样式中的流动配置。",
-          "span": "full"
+          "span": "half"
         },
         {
           "key": "flowSpeed",
@@ -13384,7 +14308,7 @@
           "type": "range",
           "default": 1,
           "group": "运行态",
-          "help": "全局倍率：最终时长 = 样式里的基准时长 ÷ 这个值。",
+          "help": "以连线样式中的原始速度为基准。1 倍保持原速，2 倍让相同路径的播放时间减半。",
           "span": "half",
           "when": {
             "key": "animateFlow",
@@ -13460,7 +14384,7 @@
         "config_key": "twin2d",
         "route_name": "twin-2d-editor",
         "label": "打开 2D 孪生编辑器",
-        "hint": "在 2D 孪生编辑器中维护节点、连线、标注与节点样式。"
+        "hint": "打开 2D 孪生编辑器，拖入节点、连接管线、添加标注，并给图元设置数据绑定。保存后可在大屏查看整图。"
       }
     },
     {
@@ -13487,11 +14411,20 @@
       "version": 1,
       "config_schema": [
         {
+          "key": "twin",
+          "label": "孪生场景",
+          "type": "object",
+          "group": "模型",
+          "help": "打开孪生编辑器选择模型、摆放部件、布置信息牌与视点，并绑定读数。保存场景后回到大屏查看效果。",
+          "span": "full"
+        },
+        {
           "key": "title",
           "label": "标题",
           "type": "string",
           "placeholder": "留空则不显示画布标题",
           "group": "标题",
+          "help": "留空可隐藏标题；输入文字后，位置与字号用于画面上的这行标题。",
           "span": "full"
         },
         {
@@ -13518,6 +14451,7 @@
             }
           ],
           "group": "标题",
+          "help": "在所选角显示标题，同侧工具给标题预留空间。",
           "span": "half"
         },
         {
@@ -13536,8 +14470,8 @@
           "label": "场景工具条",
           "type": "boolean",
           "group": "运行态",
-          "help": "运行态左上角提供场景内搜索定位、当前画面 PNG 截图、两点测量、颜色图例与剖切面。",
-          "span": "full"
+          "help": "提供部件或节点搜索、初始视角、两点测量、剖切与 PNG 导出。配置了能量流或部件染色后还可查看图例。",
+          "span": "half"
         },
         {
           "key": "showStructureTree",
@@ -13545,11 +14479,11 @@
           "type": "boolean",
           "group": "运行态",
           "help": "在运行态左下角提供只读模型结构树，支持层级浏览、临时显隐和定位；不写回配置。",
-          "span": "full"
+          "span": "half"
         },
         {
           "key": "navigationMode",
-          "label": "预览操作模式",
+          "label": "运行画面操作方式",
           "type": "enum",
           "default": "orbit",
           "options": [
@@ -13565,13 +14499,6 @@
           "group": "运行态",
           "help": "决定运行态预览与发布后的 3D 画面如何操作；与孪生编辑器顶栏当前选择相互独立。游戏操作用 WASD 前后左右、空格上升、Shift 下降，按 Esc 释放鼠标。",
           "span": "full"
-        },
-        {
-          "key": "twin",
-          "label": "孪生场景",
-          "type": "object",
-          "group": "模型",
-          "help": "模型、部件与锚点由孪生编辑器统一维护。"
         }
       ],
       "bindings": [
@@ -13704,7 +14631,7 @@
         "config_key": "twin",
         "route_name": "twin-editor",
         "label": "打开孪生编辑器",
-        "hint": "在孪生编辑器中维护模型、部件、锚点、信息牌与能量流。"
+        "hint": "打开孪生编辑器选择模型、摆放部件、布置信息牌与视点，并绑定读数。保存场景后回到大屏查看效果。"
       }
     },
     {
@@ -13735,20 +14662,25 @@
           "label": "标题",
           "type": "string",
           "default": "风向 · 风速",
-          "span": "half"
+          "group": "内容",
+          "span": "full"
         },
         {
           "key": "accent",
-          "label": "指针颜色",
+          "label": "罗盘强调色",
           "type": "color",
           "default": "var(--accent-primary)",
+          "group": "罗盘外观",
+          "help": "同时应用于指针、外圈、方位字和三项读数。",
           "span": "half"
         },
         {
           "key": "valueSize",
-          "label": "读数字号",
+          "label": "读数字号 (px)",
           "type": "number",
           "default": 22,
+          "group": "罗盘外观",
+          "help": "同步调整风向、风速和气温的数值字号，单位与方位字保持原有字号。",
           "span": "half",
           "min": 12,
           "max": 48

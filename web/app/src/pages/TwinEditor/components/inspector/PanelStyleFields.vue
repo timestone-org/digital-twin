@@ -5,10 +5,8 @@
  */
 import {
   TWIN_PANEL_DENSITIES,
-  TWIN_PANEL_ORIENTS,
   TWIN_PANEL_VARIANTS,
   type TwinPanelDensity,
-  type TwinPanelOrient,
   type TwinPanelStyle,
   type TwinPanelVariant,
 } from '@dt/twin-config'
@@ -22,6 +20,7 @@ import {
   DtSlider,
   DtSwitch,
   DtTooltip,
+  toCssColor,
 } from '@dt/ui'
 import { computed } from 'vue'
 
@@ -35,7 +34,6 @@ import InspectorSection from '../fields/InspectorSection.vue'
 const props = defineProps<{
   modelValue: TwinPanelStyle
   variantOptions: readonly { value: string; label: string }[]
-  orientOptions: readonly { value: string; label: string }[]
   /** 关掉自适应时给的固定宽度。 */
   fixedWidth: number
 }>()
@@ -88,11 +86,6 @@ function writeVariant(next: string): void {
   if (variant !== null) writeStyle({ variant })
 }
 
-function writeOrient(next: string): void {
-  const orient: TwinPanelOrient | null = pickOf(TWIN_PANEL_ORIENTS, next)
-  if (orient !== null) writeStyle({ orient })
-}
-
 function writeDensity(next: string): void {
   const density: TwinPanelDensity | null = pickOf(TWIN_PANEL_DENSITIES, next)
   if (density !== null) writeStyle({ density })
@@ -110,10 +103,20 @@ function toggleAutoHeight(auto: boolean): void {
 </script>
 
 <template>
-  <InspectorSection title="外观">
+  <InspectorSection title="卡片风格">
     <!-- 一整套观感是十几个开关的组合，逐个试很难自己看出漏了哪条 -->
-    <p class="panel-presets__caption">整套预设（边框、装饰与密度一起换）</p>
-    <div class="panel-presets">
+    <p class="panel-presets__caption">预设统一设置边框、装饰与动效。</p>
+    <div
+      class="panel-presets"
+      :style="{
+        '--sample-accent': toCssColor(modelValue.accent),
+        '--sample-bg': modelValue.background
+          ? toCssColor(modelValue.background)
+          : undefined,
+      }"
+      role="group"
+      aria-label="信息牌风格预设"
+    >
       <DtTooltip
         v-for="preset in TWIN_PANEL_PRESETS"
         :key="preset.id"
@@ -122,45 +125,40 @@ function toggleAutoHeight(auto: boolean): void {
       >
         <DtButton
           size="sm"
+          class="panel-presets__button"
+          block
           :pressed="activePreset === preset.id"
           :aria-describedby="describedby"
           :data-test="`panel-preset-${preset.id}`"
           @click="applyPreset(preset)"
         >
+          <span
+            class="panel-presets__sample twin-panel"
+            :class="`twin-panel--${preset.patch.variant}`"
+            aria-hidden="true"
+          >
+            <span class="twin-panel__shell" />
+            <span v-if="preset.patch.grid" class="twin-panel__grid" />
+            <span v-if="preset.patch.corners" class="twin-panel__corners" />
+            <span class="twin-panel__head"><i /></span>
+            <span class="panel-presets__readout" />
+          </span>
           {{ preset.label }}
         </DtButton>
       </DtTooltip>
     </div>
-    <DtField label="边框变体" hint="只换卡片边框，不动装饰与密度" size="sm">
-      <DtSelect
-        :model-value="modelValue.variant"
-        :options="variantOptions"
-        aria-label="边框变体"
-        size="sm"
-        @update:model-value="writeVariant"
-      />
-    </DtField>
-    <DtField label="卡片相对锚点" hint="非居中布局显示引线和锚点标记" size="sm">
-      <DtSelect
-        :model-value="modelValue.orient"
-        :options="orientOptions"
-        aria-label="卡片相对锚点"
-        size="sm"
-        @update:model-value="writeOrient"
-      />
-    </DtField>
-
-    <!-- ⚠ 摆在外观组靠前：默认单列，而这一档藏深了用户会以为「指标只能一行一个」 -->
-    <DtSlider
-      :model-value="modelValue.columns"
-      :range="COLUMN_RANGE"
-      label="字段列数"
-      hint="趋势线和柱状图独占一行，其他字段按列排列"
+    <DtSelect
+      :model-value="modelValue.variant"
+      :options="variantOptions"
+      label="边框变体"
+      aria-label="边框变体"
+      hint="单独调整卡片边框"
       size="sm"
-      show-value
-      @update:model-value="writeStyle({ columns: $event })"
+      @update:model-value="writeVariant"
     />
+  </InspectorSection>
 
+  <InspectorSection title="卡片配色">
     <DtColorInput
       :model-value="modelValue.accent"
       label="主题色"
@@ -185,6 +183,16 @@ function toggleAutoHeight(auto: boolean): void {
   </InspectorSection>
 
   <InspectorSection title="尺寸与版式">
+    <DtSlider
+      :model-value="modelValue.columns"
+      :range="COLUMN_RANGE"
+      label="字段列数"
+      hint="趋势线和柱状图独占一行，其他字段按列排列"
+      size="sm"
+      show-value
+      @update:model-value="writeStyle({ columns: $event })"
+    />
+
     <DtSwitch
       :model-value="autoWidth"
       label="宽度按内容自适应"
@@ -295,9 +303,49 @@ function toggleAutoHeight(auto: boolean): void {
 }
 
 .panel-presets {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  padding-bottom: 4px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 5rem), 1fr));
+  gap: 0.375rem;
+
+  &__button.dt-btn {
+    min-width: 0;
+    height: auto;
+    padding: 0.375rem 0.25rem;
+    border: 1px solid var(--border-subtle);
+    &[aria-pressed='true'] {
+      border-color: var(--border-focus);
+    }
+    :deep(.dt-btn__label) {
+      width: 100%;
+    }
+  }
+
+  &__sample.twin-panel {
+    --tp-accent: var(--sample-accent);
+    --tp-bg: var(--sample-bg, var(--surface-overlay));
+    --tp-gap: 2px;
+    width: min(100%, 4.5rem);
+    min-width: 0;
+    height: 1.55rem;
+    gap: 3px;
+    margin: 0 auto 0.375rem;
+    padding: 3px 7px;
+    overflow: hidden;
+    .twin-panel__head {
+      padding: 1px;
+    }
+    i,
+    .panel-presets__readout {
+      display: block;
+      width: 47%;
+      height: 3px;
+      background: var(--tp-accent);
+    }
+    .panel-presets__readout {
+      width: 72%;
+      height: 2px;
+      background: var(--text-secondary);
+    }
+  }
 }
 </style>

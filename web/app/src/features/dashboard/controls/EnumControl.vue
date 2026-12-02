@@ -23,6 +23,7 @@ function pick(raw: string): void {
 
 <template>
   <DtSelect
+    :control-id="controlId"
     :model-value="current"
     :options="options"
     size="sm"

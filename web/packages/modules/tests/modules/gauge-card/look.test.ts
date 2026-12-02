@@ -164,7 +164,7 @@ describe('五档几何各自的缺省', () => {
       180,
     )
     expect(readGaugeLook({ geometry: { arcSpan: 999 } }).geometry.arcSpan).toBe(
-      300,
+      360,
     )
     expect(readGaugeLook({ geometry: { arcSpan: 'x' } }).geometry.arcSpan).toBe(
       270,

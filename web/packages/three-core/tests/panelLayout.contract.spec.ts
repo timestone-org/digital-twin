@@ -20,6 +20,19 @@ afterEach(() => {
   document.body.replaceChildren()
 })
 
+it('显式卡宽可以超过自适应牌面的上限', () => {
+  const stylesheet = document.createElement('style')
+  stylesheet.textContent = CSS
+  document.body.append(stylesheet)
+  const panel = normalizeTwinConfig({
+    panels: [{ id: 'wide', style: { width: 840 } }],
+  }).panels[0]
+  if (!panel) throw new Error('缺少信息牌')
+  const { mount, card } = buildPanelCard(panel)
+  document.body.append(mount)
+  expect(getComputedStyle(card).maxWidth).toBe('840px')
+})
+
 it.each(TWIN_PANEL_VARIANTS)(
   '%s 标签按实际内容参与行宽计算，不额外预占固定字数',
   (variant) => {

@@ -42,7 +42,7 @@ function setup(enabled = true) {
   const tree = useStructureTree({
     core: () => core,
     enabled: () => enabled,
-    flight,
+    focusBox: flight.flyToBox,
   })
   return { tree, core, flight }
 }

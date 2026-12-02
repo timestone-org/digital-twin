@@ -152,7 +152,7 @@ function onPickPrim(primId: string): void {
 </script>
 
 <template>
-  <div :data-kind="kind" data-test="twin2d-inspector">
+  <div class="twin-inspector" :data-kind="kind" data-test="twin2d-inspector">
     <StylePane
       v-if="styleFocus !== null"
       :config="config"
@@ -201,3 +201,11 @@ function onPickPrim(primId: string): void {
     />
   </div>
 </template>
+
+<style scoped lang="scss">
+@use '@/styles/twin-inspector-grids' as grids;
+
+.twin-inspector {
+  @include grids.fields;
+}
+</style>

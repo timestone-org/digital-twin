@@ -10,7 +10,7 @@ import type {
   DtSelectOption,
 } from '@dt/contracts'
 import { BINDING_SOURCE_KINDS } from '@dt/contracts'
-import { DtButton, DtField, DtSelect } from '@dt/ui'
+import { DtButton, DtHelpTip, DtSelect } from '@dt/ui'
 
 import type { BindingSlotRow } from '@/features/dashboard/bindingSlots'
 import BindingSourceEditor from './BindingSourceEditor.vue'
@@ -58,14 +58,21 @@ function changeKind(raw: string): void {
 </script>
 
 <template>
-  <DtField :label="row.spec.label" :help="`字段键：${row.fieldKey}`" size="sm">
+  <fieldset class="m-0 min-w-0 border-0 p-0">
+    <legend class="mb-1.5 max-w-full text-xs text-text-secondary">
+      {{ row.spec.label }}
+      <DtHelpTip
+        :text="`字段键：${row.fieldKey}`"
+        :label="`${row.spec.label}说明`"
+      />
+    </legend>
     <div class="flex flex-col gap-2">
-      <div class="flex items-center gap-2">
+      <div class="flex min-w-0 flex-wrap items-center gap-2">
         <template v-if="binding">
           <!-- 宽度钉死：跟着「常量」/「历史序列」的字数伸缩的话，
                换一次来源整行控件就横着跳一次 -->
           <DtSelect
-            class="w-28 shrink-0"
+            class="w-28 min-w-0 max-w-full"
             :model-value="binding.sourceKind"
             :options="SOURCE_OPTIONS"
             size="sm"
@@ -101,5 +108,5 @@ function changeKind(raw: string): void {
         @pick="emit('pick', row.fieldKey)"
       />
     </div>
-  </DtField>
+  </fieldset>
 </template>

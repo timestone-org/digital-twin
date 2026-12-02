@@ -130,6 +130,9 @@ token 都以它为首选；系统等宽体继续只服务代码、密钥、地�
 
 ### 3.4 字阶与表单排版
 
+大屏模块在清单中用 `help` 给复杂配置提供字段旁的问号说明。`when` 默认读取同级字段，
+嵌套字段声明 `scope: 'root'` 时读取当前模块的顶层配置。批量编辑按选中模块的交集显示。
+
 管理界面字阶由 `@dt/tokens` 的 `--font-size-*` 统一提供：页面标题 20px、弹窗
 标题 18px、分区标题 16px、正文 14px、紧凑控件与标签 13px、辅助说明不低于
 12px（按浏览器 16px 基准换算为 rem）。字号与控件高度独立，紧凑档仍为 32px。
@@ -257,7 +260,7 @@ pnpm typecheck
 pnpm test
 pnpm test:coverage
 pnpm build
-pnpm storybook       # @dt/ui 的组件展示，:6006；顶栏可切 7 套主题
+pnpm storybook       # @dt/ui 的组件展示，:6006；顶栏可切内置主题
 pnpm storybook:build # 出静态站到 packages/ui/storybook-static/
 uv run --python 3.12 --no-project python ../scripts/gates/check_structure_web.py
 ```

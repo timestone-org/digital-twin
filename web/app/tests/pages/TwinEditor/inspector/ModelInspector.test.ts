@@ -177,9 +177,77 @@ describe('模型素材', () => {
   })
 })
 
+describe('配置分组与场景风格', () => {
+  it('切换分组只改变可见控件，返回模型时保留原有设置', async () => {
+    const wrapper = mountModel(makeModel({ scale: 1.5 }))
+    expect(wrapper.text()).toContain('模型变换')
+    expect(wrapper.text()).not.toContain('场景风格')
+    await buttonByText(wrapper, '场景').trigger('click')
+    expect(wrapper.text()).toContain('场景风格')
+    expect(wrapper.text()).not.toContain('模型变换')
+    await buttonByText(wrapper, '动画').trigger('click')
+    expect(wrapper.text()).toContain('自动旋转')
+    expect(wrapper.text()).not.toContain('启用底座')
+    await buttonByText(wrapper, '模型').trigger('click')
+    expect(wrapper.get('[role="spinbutton"]').attributes('aria-valuenow')).toBe(
+      '1.5',
+    )
+    expect(wrapper.emitted('update:modelValue')).toBeUndefined()
+  })
+
+  it.each([
+    ['科技展台', true, false],
+    ['极光扫描', true, true],
+    ['透明叠加', false, false],
+  ] as const)(
+    '%s 一次写入可往返的场景外观并保留模型与动画',
+    async (label, pedestal, scan) => {
+      const model = makeModel({
+        asset: ASSET.ref,
+        scale: 1.8,
+        autoRotate: true,
+        background: '#001122',
+      })
+      const wrapper = mountModel(model)
+      await buttonByText(wrapper, '场景').trigger('click')
+      await buttonByText(wrapper, label).trigger('click')
+      const next = lastModel(wrapper)
+      expect(wrapper.emitted('update:modelValue')).toHaveLength(1)
+      expect(next).toMatchObject({
+        asset: ASSET.ref,
+        scale: 1.8,
+        autoRotate: true,
+        animations: model.animations,
+      })
+      expect(next.sceneEffects.pedestal.enabled).toBe(pedestal)
+      expect(next.sceneEffects.lightColumn.enabled).toBe(scan)
+      expect(normalizeTwinConfig({ model: next }).model).toEqual(next)
+      await wrapper.setProps({ modelValue: next })
+      expect(buttonByText(wrapper, label).attributes('aria-pressed')).toBe(
+        'true',
+      )
+      await wrapper.setProps({ modelValue: { ...next, background: '#020304' } })
+      expect(buttonByText(wrapper, label).attributes('aria-pressed')).toBe(
+        'false',
+      )
+    },
+  )
+
+  it('重新打开背景时还原刚关闭的颜色', async () => {
+    const model = makeModel({ background: '#164053' })
+    const wrapper = mountModel(model)
+    await buttonByText(wrapper, '场景').trigger('click')
+    await switchByLabel(wrapper, '不透明背景').trigger('click')
+    await wrapper.setProps({ modelValue: lastModel(wrapper) })
+    await switchByLabel(wrapper, '不透明背景').trigger('click')
+    expect(lastModel(wrapper).background).toBe('#164053')
+  })
+})
+
 describe('背景', () => {
   it('关掉不透明背景写的是空串——空串才是「透明」', async () => {
     const wrapper = mountModel(makeModel({ background: '#05080f' }))
+    await buttonByText(wrapper, '场景').trigger('click')
 
     await switchByLabel(wrapper, '不透明背景').trigger('click')
 
@@ -188,39 +256,44 @@ describe('背景', () => {
 
   it('打开不透明背景给一个具体颜色，不留空串', async () => {
     const wrapper = mountModel()
+    await buttonByText(wrapper, '场景').trigger('click')
 
     await switchByLabel(wrapper, '不透明背景').trigger('click')
 
     expect(lastModel(wrapper).background).not.toBe('')
   })
 
-  it('透明时把「露出下面那层大屏」说出来', () => {
+  it('透明时把「露出下面那层大屏」说出来', async () => {
     const wrapper = mountModel()
+    await buttonByText(wrapper, '场景').trigger('click')
 
     expect(wrapper.text()).toContain('透明背景')
   })
 })
 
 describe('场景特效', () => {
-  it('星空关着时下面的字段整段不在，不留一排灰控件', () => {
+  it('星空关着时下面的字段整段不在，不留一排灰控件', async () => {
     const wrapper = mountModel()
+    await buttonByText(wrapper, '场景').trigger('click')
 
     expect(wrapper.text()).not.toContain('星点密度')
   })
 
-  it('星空开了才露出密度与旋转速度', () => {
+  it('星空开了才露出密度与旋转速度', async () => {
     const wrapper = mountModel(
       makeModel({ sceneEffects: { starfield: { enabled: true } } }),
     )
+    await buttonByText(wrapper, '场景').trigger('click')
 
     expect(wrapper.text()).toContain('星点密度')
     expect(wrapper.text()).toContain('旋转速度')
   })
 
-  it('反射档的选项从常量联合生成，不手抄一份', () => {
+  it('反射档的选项从常量联合生成，不手抄一份', async () => {
     const wrapper = mountModel(
       makeModel({ sceneEffects: { pedestal: { enabled: true } } }),
     )
+    await buttonByText(wrapper, '场景').trigger('click')
 
     const options: unknown = selectByLabel(wrapper, '反射').props('options')
     const serialized = JSON.stringify(options)
@@ -230,10 +303,11 @@ describe('场景特效', () => {
     expect(options).toHaveLength(TWIN_PEDESTAL_REFLECTIONS.length)
   })
 
-  it('光柱开了才露出模式与上升方式', () => {
+  it('光柱开了才露出模式与上升方式', async () => {
     const wrapper = mountModel(
       makeModel({ sceneEffects: { lightColumn: { enabled: true } } }),
     )
+    await buttonByText(wrapper, '场景').trigger('click')
 
     expect(wrapper.text()).toContain('能量罩')
     expect(wrapper.text()).toContain('循环扫描')
@@ -242,6 +316,7 @@ describe('场景特效', () => {
   it('改一段特效回的是整份模型，其余两段原样带上', async () => {
     const model = makeModel({ sceneEffects: { starfield: { enabled: true } } })
     const wrapper = mountModel(model)
+    await buttonByText(wrapper, '场景').trigger('click')
 
     await switchByLabel(wrapper, '星云辉光背景').trigger('click')
 
@@ -253,24 +328,49 @@ describe('场景特效', () => {
 })
 
 describe('内置动画', () => {
-  it('关着时不露出 clip 清单', () => {
+  it('关着时不露出 clip 清单', async () => {
     const wrapper = mountModel()
+    await buttonByText(wrapper, '动画').trigger('click')
 
     expect(wrapper.text()).not.toContain('要播的 clip')
   })
 
-  it('开了之后把「留空时播放全部片段」说清楚', () => {
+  it('开了之后把「留空时播放全部片段」说清楚', async () => {
     const wrapper = mountModel(makeModel({ animations: { enabled: true } }))
+    await buttonByText(wrapper, '动画').trigger('click')
 
     expect(wrapper.text()).toContain('留空时播放全部片段')
   })
 
+  it('已加载的动画可以从列表选取，重名片段不作为独立候选', async () => {
+    const wrapper = mountModel(makeModel({ animations: { enabled: true } }))
+    await wrapper.setProps({
+      animationClips: [
+        { name: 'Fan_spin', ambiguous: false, duration: 1, nodes: [] },
+        { name: 'duplicate', ambiguous: true, duration: 2, nodes: [] },
+      ],
+    })
+    await buttonByText(wrapper, '动画').trigger('click')
+    await wrapper.get('[aria-label="选择动画片段"]').trigger('click')
+    await flushPromises()
+    const options = [
+      ...document.body.querySelectorAll<HTMLElement>('[role="option"]'),
+    ]
+    expect(options.map((option) => option.textContent?.trim())).toEqual([
+      'Fan_spin',
+    ])
+    options[0]?.click()
+    await flushPromises()
+    expect(lastModel(wrapper).animations.clips).toEqual(['Fan_spin'])
+  })
+
   it('clip 名可以手填——模型没加载时拿不到候选', async () => {
     const wrapper = mountModel(makeModel({ animations: { enabled: true } }))
+    await buttonByText(wrapper, '动画').trigger('click')
 
-    const input = wrapper.find('input[aria-label="输入节点名称"]')
+    const input = wrapper.find('input[aria-label="输入动画片段名称"]')
     await input.setValue('Take 001')
-    await wrapper.find('button[aria-label="添加节点名称"]').trigger('click')
+    await wrapper.find('button[aria-label="添加动画片段名称"]').trigger('click')
 
     expect(lastModel(wrapper).animations.clips).toEqual(['Take 001'])
   })
@@ -287,6 +387,7 @@ describe('摆放', () => {
     const model = makeModel()
     const wrapper = mountModel(model)
 
+    await buttonByText(wrapper, '动画').trigger('click')
     await switchByLabel(wrapper, '自动旋转').trigger('click')
 
     expect(lastModel(wrapper).autoRotate).toBe(true)

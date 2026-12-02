@@ -14,10 +14,10 @@ import type {
 export const GROUP = {
   data: '数据',
   style: '样式',
+  format: '读数格式',
   axis: '坐标轴',
-  legend: '图例',
-  tooltip: '提示框',
-  dataLabel: '数据标签',
+  annotations: '图例与数值标签',
+  interaction: '图表交互',
   animation: '动画',
   refLine: '参考线',
 } as const
@@ -89,7 +89,7 @@ export function legendFields(
       label: '显示图例',
       type: 'boolean',
       default: opts.default ?? false,
-      group: GROUP.legend,
+      group: GROUP.annotations,
       span: 'half',
       ...whenOf(opts.when),
     },
@@ -107,7 +107,7 @@ export function tooltipFields(opts: { when?: When } = {}): ConfigField[] {
       label: '显示提示框',
       type: 'boolean',
       default: true,
-      group: GROUP.tooltip,
+      group: GROUP.interaction,
       span: 'half',
       ...whenOf(opts.when),
     },
@@ -127,7 +127,7 @@ export function dataLabelFields(
       label: '显示数值标签',
       type: 'boolean',
       default: opts.default ?? true,
-      group: GROUP.dataLabel,
+      group: GROUP.annotations,
       span: 'half',
       ...whenOf(opts.when),
     },
@@ -172,7 +172,7 @@ export function unitPrecisionFields(opts: { when?: When } = {}): ConfigField[] {
       label: '单位',
       type: 'string',
       default: '',
-      group: GROUP.style,
+      group: GROUP.format,
       span: 'half',
       ...whenOf(opts.when),
     },
@@ -183,7 +183,7 @@ export function unitPrecisionFields(opts: { when?: When } = {}): ConfigField[] {
       min: 0,
       max: 6,
       step: 1,
-      group: GROUP.style,
+      group: GROUP.format,
       span: 'half',
       help: '留空时自动保留最多 2 位，并去除末尾零。',
       ...whenOf(opts.when),
@@ -204,7 +204,7 @@ export function dataZoomFields(
       label: '显示缩放条',
       type: 'boolean',
       default: opts.default ?? false,
-      group: GROUP.style,
+      group: GROUP.interaction,
       span: 'half',
       help: '类目较多时启用滑动缩放。竖向图的滑块位于底部，横向图的滑块位于右侧。',
       ...whenOf(opts.when),
@@ -235,8 +235,6 @@ export function animationFields(
   ]
   if (opts.duration === false) return fields
   // 只在开了动画时可见：关着动画调时长没有意义，摆出来只会让面板变长。
-  // ⚠ when 只判一级，同时约束不了 opts.when——宿主隐藏「启用动画」时，
-  // 本字段会因 animation 恒为 false 而一并隐藏。
   fields.push({
     key: 'animationDuration',
     label: '动画时长（ms）',
@@ -325,7 +323,7 @@ const GRADIENT_TEMPLATES: Record<
       step: 0.05,
       group: GROUP.style,
       span: 'half',
-      help: '渐变起点的不透明度，终点固定为全透明。',
+      help: '渐变末端色留空时生效。设置同色渐变中半透明一端的浓度（0–1）。',
     },
   },
   opacity: {
@@ -374,19 +372,22 @@ export function gradientFields(opts: GradientOptions = {}): ConfigField[] {
   const prefix = opts.prefix ?? 'area'
   const label = opts.label ?? '面积'
   const wanted = opts.include ?? GRADIENT_ORDER
-  const activationKey = prefix ? prefix + cap('gradient') : 'gradient'
+  const keyOf = (name: GradientFieldName): string =>
+    prefix ? prefix + cap(name) : name
   return GRADIENT_ORDER.filter((name) => wanted.includes(name)).map((name) => {
     const template = GRADIENT_TEMPLATES[name]
     const override = gradientDefault(name, opts)
     const dependsOnGradient =
       wanted.includes('gradient') &&
       (name === 'gradientTo' || name === 'topAlpha')
-    const when = dependsOnGradient
-      ? { key: activationKey, in: [true] }
-      : opts.when
+    let when = opts.when
+    if (dependsOnGradient) when = { key: keyOf('gradient'), in: [true] }
+    if (name === 'topAlpha' && wanted.includes('gradientTo')) {
+      when = { key: keyOf('gradientTo'), in: ['', null] }
+    }
     return {
       ...template.field,
-      key: prefix ? prefix + cap(name) : name,
+      key: keyOf(name),
       label: `${label}${template.labelSuffix}`,
       ...(override === undefined ? {} : { default: override }),
       ...whenOf(when),
@@ -406,7 +407,7 @@ export function markLineFields(opts: { when?: When } = {}): ConfigField[] {
       type: 'array',
       group: GROUP.refLine,
       default: [],
-      help: '配置阈值线、目标线或基线；列表为空时不显示。',
+      help: '每行在数值轴的指定位置画一条线。参考值使用该轴的单位，可用于标出上限、下限或目标值。',
       itemLabelKey: 'label',
       itemSchema: [
         { key: 'value', label: '参考值', type: 'number' },
@@ -568,37 +569,41 @@ const CHART_FONT_TEMPLATES: Record<ChartFontFieldKey, ConfigField> = {
   },
   legendFontSize: {
     key: 'legendFontSize',
+    when: { key: 'showLegend', in: [true] },
     label: '图例字号',
     type: 'number',
     default: 11,
     ...FONT_SIZE_RANGE,
-    group: GROUP.legend,
+    group: GROUP.annotations,
     span: 'half',
   },
   tooltipFontSize: {
     key: 'tooltipFontSize',
+    when: { key: 'showTooltip', in: [true] },
     label: '提示框字号',
     type: 'number',
     default: 12,
     ...FONT_SIZE_RANGE,
-    group: GROUP.tooltip,
+    group: GROUP.interaction,
     span: 'half',
   },
   labelFontSize: {
     key: 'labelFontSize',
+    when: { key: 'showValueLabel', in: [true] },
     label: '数值标签字号',
     type: 'number',
     default: 11,
     ...FONT_SIZE_RANGE,
-    group: GROUP.dataLabel,
+    group: GROUP.annotations,
     span: 'half',
   },
   labelFontFamily: {
     key: 'labelFontFamily',
+    when: { key: 'showValueLabel', in: [true] },
     label: '数值标签字体',
     type: 'enum',
     default: 'sans',
-    group: GROUP.dataLabel,
+    group: GROUP.annotations,
     span: 'half',
     help: '选择数值标签字体；实际字体栈由图表主题解析。',
     options: [
@@ -609,10 +614,11 @@ const CHART_FONT_TEMPLATES: Record<ChartFontFieldKey, ConfigField> = {
   },
   labelColor: {
     key: 'labelColor',
+    when: { key: 'showValueLabel', in: [true] },
     label: '数值标签颜色',
     type: 'color',
     default: '',
-    group: GROUP.dataLabel,
+    group: GROUP.annotations,
     span: 'half',
     help: '留空时使用次要文字色；支持 var(--x) 主题变量。',
   },

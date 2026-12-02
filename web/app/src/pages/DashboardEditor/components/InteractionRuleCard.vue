@@ -91,30 +91,34 @@ function onRemove(): void {
         @click="onRemove"
       />
     </header>
-    <DtSelect
-      size="sm"
-      label="事件源"
-      :model-value="rule.source.nodeId"
-      :options="sourceOptions"
-      aria-label="事件源"
-      @update:model-value="onSource"
-    />
-    <DtSelect
-      size="sm"
-      label="触发事件"
-      :model-value="rule.source.event"
-      :options="eventOptions"
-      aria-label="触发事件"
-      @update:model-value="onEvent"
-    />
-    <DtSelect
-      size="sm"
-      label="动作类型"
-      :model-value="rule.action.type"
-      :options="ACTION_OPTIONS"
-      aria-label="动作类型"
-      @update:model-value="onActionType"
-    />
+    <div class="dt-config-grid">
+      <DtSelect
+        class="dt-config-grid__wide"
+        size="sm"
+        label="事件源"
+        help="选择触发这条规则的模块。可选事件由该模块提供。"
+        :model-value="rule.source.nodeId"
+        :options="sourceOptions"
+        aria-label="事件源"
+        @update:model-value="onSource"
+      />
+      <DtSelect
+        size="sm"
+        label="触发事件"
+        :model-value="rule.source.event"
+        :options="eventOptions"
+        aria-label="触发事件"
+        @update:model-value="onEvent"
+      />
+      <DtSelect
+        size="sm"
+        label="动作类型"
+        :model-value="rule.action.type"
+        :options="ACTION_OPTIONS"
+        aria-label="动作类型"
+        @update:model-value="onActionType"
+      />
+    </div>
     <InteractionActionFields
       :action="rule.action"
       :target-options="targetOptions"

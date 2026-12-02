@@ -55,8 +55,10 @@ export function useSceneCamera(options: SceneCameraOptions): SceneCamera {
     applyInitial: (root) => {
       const core = options.core()
       if (core === null) return
-      const camera = defaultCameraOf(options.config().cameras)
-      if (camera === null) return frameObject(core, root)
+      const config = options.config()
+      const camera = defaultCameraOf(config.cameras)
+      if (camera === null)
+        return frameObject(core, root, config.model.autoRotate)
       applyCameraPose(core, camera, options.span())
       core.controls.update()
     },

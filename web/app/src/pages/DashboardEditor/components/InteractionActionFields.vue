@@ -13,14 +13,7 @@ import type {
   InteractionAction,
   InteractionNavigateByValueAction,
 } from '@dt/contracts'
-import {
-  DtButton,
-  DtField,
-  DtInput,
-  DtNotice,
-  DtSelect,
-  DtIconButton,
-} from '@dt/ui'
+import { DtButton, DtInput, DtNotice, DtSelect, DtIconButton } from '@dt/ui'
 
 import DashboardRefControl from '@/features/dashboard/controls/DashboardRefControl.vue'
 import { useRowKeys } from '@/features/dashboard/rowKeys'
@@ -158,25 +151,27 @@ function onNavigateTarget(raw: unknown): void {
         class="flex flex-col gap-1"
         data-test="ix-group"
       >
-        <div class="flex items-end gap-2">
-          <DtInput
-            size="sm"
-            label="选中值"
-            :model-value="row.group.value"
-            placeholder="控件上抛的值"
-            data-test="ix-group-value"
-            @update:model-value="onGroupValue(row.key, $event)"
-          />
-          <DtButton
-            size="sm"
-            variant="ghost"
-            intent="danger"
-            icon="trash"
-            aria-label="删除这一组"
-            data-test="ix-group-remove"
-            @click="removeGroup(row.key)"
-          />
-        </div>
+        <DtInput
+          size="sm"
+          label="选中值"
+          :model-value="row.group.value"
+          placeholder="触发事件携带的值"
+          help="当事件携带的值与这里一致时，显示本组所选节点。"
+          data-test="ix-group-value"
+          @update:model-value="onGroupValue(row.key, $event)"
+        >
+          <template #actions>
+            <DtButton
+              size="sm"
+              variant="ghost"
+              intent="danger"
+              icon="trash"
+              aria-label="删除这一组"
+              data-test="ix-group-remove"
+              @click="removeGroup(row.key)"
+            />
+          </template>
+        </DtInput>
         <InteractionTargetPicker
           label="选中时显示"
           :targets="row.group.targets"
@@ -194,7 +189,7 @@ function onNavigateTarget(raw: unknown): void {
         @click="addGroup"
       />
     </template>
-    <template v-else-if="action.type === 'openModal'">
+    <div v-else-if="action.type === 'openModal'" class="dt-config-grid">
       <DtSelect
         size="sm"
         label="弹窗内容节点"
@@ -211,16 +206,17 @@ function onNavigateTarget(raw: unknown): void {
         data-test="ix-modal-title"
         @update:model-value="onModalTitle"
       />
-    </template>
+    </div>
     <template v-else-if="action.type === 'navigate'">
-      <DtField label="目标大屏" size="sm">
+      <fieldset class="m-0 min-w-0 border-0 p-0">
+        <legend class="mb-1.5 text-xs text-text-secondary">目标大屏</legend>
         <DashboardRefControl
           :field="NAVIGATE_TARGET_FIELD"
           :value="navigateTarget"
           data-test="ix-navigate-target"
           @update="onNavigateTarget"
         />
-      </DtField>
+      </fieldset>
       <DtNotice
         v-if="navigateTarget === ''"
         intent="warning"

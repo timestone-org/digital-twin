@@ -22,6 +22,7 @@ const props = defineProps<{
   modelValue: readonly string[]
   /** 候选名单；空数组 = 拿不到候选，只能手填。 */
   candidates: readonly string[]
+  itemName?: string
   /** 手填输入框的占位。 */
   placeholder?: string
   /** 候选为空时的说明。 */
@@ -34,7 +35,10 @@ const draft = ref('')
 
 // ⚠ 缺省值走 computed 不走 withDefaults：exactOptionalPropertyTypes 下
 //   withDefaults 出来的仍是 `string | undefined`，往下传会在每个调用点报错
-const inputPlaceholder = computed(() => props.placeholder ?? '输入节点名称')
+const noun = computed(() => props.itemName ?? '节点')
+const inputPlaceholder = computed(
+  () => props.placeholder ?? `输入${noun.value}名称`,
+)
 const emptyText = computed(() => props.emptyHint ?? '')
 
 const candidateSet = computed(() => new Set(props.candidates))
@@ -100,7 +104,7 @@ function remove(name: string): void {
     </div>
     <ul
       v-if="modelValue.length > 0"
-      aria-label="已选节点名称"
+      :aria-label="`已选${noun}名称`"
       class="flex max-h-56 flex-col gap-1 overflow-y-auto overscroll-contain pr-1"
     >
       <li
@@ -130,10 +134,10 @@ function remove(name: string): void {
         />
       </li>
     </ul>
-    <DtEmpty v-else size="inline" title="尚未选择节点" />
+    <DtEmpty v-else size="inline" :title="`尚未选择${noun}`" />
 
     <p v-if="hasMissing" class="text-xs text-state-warning">
-      黄色标记表示当前模型中不存在的节点，相关配置暂不生效。
+      黄色标记表示当前模型中不存在的{{ noun }}，请核对名称。
     </p>
 
     <DtSelect
@@ -141,11 +145,11 @@ function remove(name: string): void {
       model-value=""
       :options="options"
       :display="{
-        placeholder: '选择节点（支持多选）…',
+        placeholder: `选择${noun}（支持多选）…`,
         searchable: true,
         closeOnSelect: false,
       }"
-      aria-label="选择节点"
+      :aria-label="`选择${noun}`"
       size="sm"
       @update:model-value="add"
     >
@@ -174,7 +178,7 @@ function remove(name: string): void {
       <DtInput
         v-model="draft"
         :placeholder="inputPlaceholder"
-        aria-label="输入节点名称"
+        :aria-label="`输入${noun}名称`"
         size="sm"
         class="min-w-0 flex-1"
         @enter="addDraft"
@@ -183,7 +187,7 @@ function remove(name: string): void {
         variant="soft"
         size="sm"
         icon="plus"
-        aria-label="添加节点名称"
+        :aria-label="`添加${noun}名称`"
         @click="addDraft"
       />
     </div>

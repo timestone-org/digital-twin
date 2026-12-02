@@ -16,6 +16,7 @@ import {
   animationFields,
   axisIntervalFields,
   cartesianAxisFields,
+  chartFontFields,
   chartStyleField,
   dataLabelFields,
   dataZoomFields,
@@ -104,16 +105,20 @@ export default defineModule({
       itemSchema: [
         {
           key: 'name',
+          group: '曲线与坐标轴',
           label: '名称',
           type: 'string',
+          span: 'half',
           default: '',
           placeholder: '留空则按「第 N 条」称呼',
           help: '用于图例、提示框和联动值。留空时显示「第 N 条」且不触发分项联动；重名项在图例中自动追加序号，联动仍使用原名称。',
         },
         {
           key: 'unit',
+          group: '读数格式',
           label: '单位',
           type: 'string',
+          span: 'half',
           default: '',
           placeholder: '留空时使用模块设置',
           // ⚠ 不去首尾空格：「° C」这类带空格是用户显式的排版意图
@@ -121,6 +126,7 @@ export default defineModule({
         },
         {
           key: 'precision',
+          group: '读数格式',
           label: '小数位',
           // ⚠ 是数字框不是滑杆：滑杆没有空态，没配时面板上显示 0 而渲染按整块
           //   那一档走，两边对不上；而且拖过一次就再也回不到「跟随整块」
@@ -133,6 +139,7 @@ export default defineModule({
         },
         {
           key: 'color',
+          group: '曲线与坐标轴',
           label: '固定颜色',
           type: 'color',
           default: '',
@@ -140,6 +147,7 @@ export default defineModule({
         },
         {
           key: 'axis',
+          group: '曲线与坐标轴',
           label: '所属 Y 轴',
           type: 'enum',
           default: 'left',
@@ -148,6 +156,7 @@ export default defineModule({
         },
         {
           key: 'lineType',
+          group: '曲线与坐标轴',
           label: '线型',
           type: 'enum',
           default: 'solid',
@@ -165,9 +174,22 @@ export default defineModule({
       span: 'half',
       help: '无有效序列时显示；历史能力不可用或时间窗内无数据时显示对应专用说明。',
     },
-    ...chartStyleField([...TREND_STYLES], 'line'),
+    ...chartStyleField(
+      [...TREND_STYLES],
+      'line',
+      '阶梯线保留前一个采样值直到下一次变化。堆叠面积逐条累加，适合比较相同单位的系列。',
+    ),
     ...paletteOverrideField(),
     ...gradientFields({ when: AREA_ONLY }),
+    {
+      key: 'areaSmooth',
+      label: '平滑面积边线',
+      type: 'boolean',
+      group: GROUP.style,
+      default: false,
+      span: 'half',
+      when: AREA_ONLY,
+    },
     ...symbolFields({ showSymbol: false }),
     ...unitPrecisionFields(),
     ...dataZoomFields(),
@@ -193,6 +215,15 @@ export default defineModule({
     // ⚠ 缺省关：一条曲线动辄几百个点，逐点挂标签会把整块糊成一片
     ...dataLabelFields({ default: false }),
     ...animationFields(),
+    ...chartFontFields({
+      include: [
+        'axisLabelFontSize',
+        'axisNameFontSize',
+        'legendFontSize',
+        'tooltipFontSize',
+        'labelFontSize',
+      ],
+    }),
     ...markLineFields(),
   ],
   bindings: [

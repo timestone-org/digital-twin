@@ -95,7 +95,7 @@ watch(hasContent, (available) => {
 
   &__bubble {
     display: block;
-    max-width: 18rem;
+    max-width: min(18rem, calc(100vw - 16px));
     width: max-content;
     padding: 6px 10px;
     font-family: var(--font-sans);

@@ -31,7 +31,7 @@ import {
 import { DtEmpty } from '@dt/ui'
 import { computed } from 'vue'
 
-import type { GizmoMode } from '@dt/three-core'
+import type { GizmoMode, ModelAnimationEntry } from '@dt/three-core'
 
 import type { TwinFrameView } from '../scripts/coordFrame'
 import type { TwinSelection } from '../scripts/types'
@@ -50,6 +50,7 @@ const props = defineProps<{
   selection: TwinSelection
   /** 模型里的全部节点名；空数组 = 模型还没加载。 */
   modelNodes: readonly string[]
+  animationClips?: readonly ModelAnimationEntry[] | undefined
   picking: boolean
   /** 视口里正在飞漫游预览。 */
   roamPreviewing: boolean
@@ -193,10 +194,11 @@ function writeFlow(next: TwinFlowLink): void {
 </script>
 
 <template>
-  <div>
+  <div class="twin-inspector">
     <ModelInspector
       v-if="selection.kind === 'model'"
       :model-value="config.model"
+      :animation-clips="animationClips"
       :frame-origin="frameOrigin"
       @update:model-value="writeModel"
     />
@@ -280,3 +282,11 @@ function writeFlow(next: TwinFlowLink): void {
     <DtEmpty v-else title="所选对象已不存在" />
   </div>
 </template>
+
+<style scoped lang="scss">
+@use '@/styles/twin-inspector-grids' as grids;
+
+.twin-inspector {
+  @include grids.fields;
+}
+</style>

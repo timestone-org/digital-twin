@@ -99,6 +99,14 @@ interface Expected {
 }
 
 const EXPECTED: Record<string, Expected> = {
+  'reading-rank': {
+    classes: ['il--layout-stack', 'il--divider-none', 'il--hover-tint'],
+    vars: ['--il-value-color: var(--text-primary)'],
+    present: ['.il-text--rank', '.dt-meter', '.dt-meter__fill'],
+    absent: ['.il-head', '.il-badge'],
+    speed: 3,
+    extra: {},
+  },
   'row-list': {
     classes: ['il--layout-stack', 'il--shell-divider', 'il--divider-dotted'],
     vars: [

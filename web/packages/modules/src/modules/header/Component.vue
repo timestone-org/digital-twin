@@ -19,7 +19,12 @@ import {
   CONTAINER_CONFIG_KEY,
   readContainerLayout,
 } from '../../shared/container'
-import { normalizeDeco, normalizeVariant } from './options'
+import {
+  PODIUM_BACKGROUND,
+  isModernHeaderVariant,
+  normalizeDeco,
+  normalizeVariant,
+} from './options'
 
 const props = defineProps<{
   config: Record<string, unknown>
@@ -39,19 +44,34 @@ const layout = computed(() =>
 
 const variant = computed(() => normalizeVariant(readText(props.config.variant)))
 const deco = computed(() => normalizeDeco(readText(props.config.deco, 'bars')))
-const isDecorated = computed(() => variant.value !== PLAIN_VARIANT)
+const modern = computed(() => isModernHeaderVariant(variant.value))
+const isDecorated = computed(
+  () => variant.value !== PLAIN_VARIANT && !modern.value,
+)
 
 /** 空串要回落默认色：空的强调色会让花纹、装饰与辉光线一起失色。 */
 const accent = computed(
   () => readTrimmedText(props.config.accent) || 'var(--accent-primary)',
 )
+const designStyle = computed<CSSProperties>(() => ({
+  '--dt-header-secondary':
+    readTrimmedText(props.config.secondaryAccent) || 'var(--accent-secondary)',
+  opacity:
+    Math.min(100, Math.max(0, readNumber(props.config.surfaceStrength, 70))) /
+    100,
+}))
 const background = computed(() => readText(props.config.background))
 const isScanlineShown = computed(
   () => readBoolean(props.config.scanlines, true) && isDecorated.value,
 )
 
 /** 底图那一层的 `background` 值；地址会被铺成整宽贴底的横幅。 */
-const bgLayer = computed(() => bannerBackground(readText(props.config.bgImage)))
+const bgLayer = computed(() => {
+  const image = readTrimmedText(props.config.bgImage)
+  return modern.value && image === PODIUM_BACKGROUND
+    ? ''
+    : bannerBackground(image)
+})
 /** 翼台风格自带纯 CSS 轮廓，没底图时也要有这一层来承载它。 */
 const isBgLayerShown = computed(
   () => bgLayer.value !== '' || variant.value === 'podium',
@@ -132,6 +152,15 @@ const contentStyle = computed<CSSProperties>(() => ({
       aria-hidden="true"
     />
 
+    <div
+      v-if="modern"
+      class="dt-header__design"
+      :style="designStyle"
+      aria-hidden="true"
+    >
+      <i class="dt-header__plane" />
+    </div>
+
     <!-- 沿中线左右对称的装饰：环境层，不吃指针，压在子节点之下 -->
     <div
       v-if="deco !== 'none' && isDecorated"
@@ -158,5 +187,6 @@ const contentStyle = computed<CSSProperties>(() => ({
 <style scoped lang="scss">
 @use './deco';
 @use './variants';
+@use './modern';
 @use './shell';
 </style>
