@@ -15,6 +15,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   create: []
   import: [files: File[]]
+  downloadTemplate: []
   save: []
   action: [item: DtMenuItem]
 }>()
@@ -86,6 +87,18 @@ const projectActions = computed<DtMenuItem[]>(() => [
           >
         </template>
       </DtFilePicker>
+      <DtButton
+        class="header-action"
+        size="sm"
+        variant="outline"
+        icon="download"
+        aria-label="下载 Excel 模板"
+        title="下载 Excel 模板"
+        :disabled="busy"
+        @click="emit('downloadTemplate')"
+      >
+        <span class="compact-label">下载 Excel 模板</span>
+      </DtButton>
       <!-- 编辑会自动保存：只有还没存下的改动时才用主色催一下 -->
       <DtButton
         class="header-action"

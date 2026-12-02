@@ -195,6 +195,7 @@ function onRestore(revision: number) {
         :busy="busy"
         @create="startProject()"
         @import="onImport"
+        @download-template="page.safe(page.exportTemplate)"
         @save="page.safe(saving.flush)"
         @action="projectAction"
       />

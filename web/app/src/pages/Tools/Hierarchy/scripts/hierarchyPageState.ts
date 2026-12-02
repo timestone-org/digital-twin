@@ -164,6 +164,9 @@ export class Controller {
         clone(this.state.editor.document.value),
       )
   }
+  exportTemplate = () =>
+    this.state.files.exportFile('xlsx', blank('层级图导入模板'))
+
   importFiles = async (selected: File[]) => {
     const file = selected[0]
     if (!file) return
