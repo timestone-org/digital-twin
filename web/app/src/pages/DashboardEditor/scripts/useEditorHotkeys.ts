@@ -31,6 +31,7 @@ export interface EditorHotkeyDeps {
   zoom: Ref<CanvasZoom>
   /** 适应窗口的实际倍率；逐档缩放要从它起步，否则「适应 → 放大」会先跳到 1。 */
   fitScale?: () => number
+  modalOpen?: () => boolean
   /**
    * Esc 的前置出口（关掉点位挑选这类页面覆盖层）；返回 true 表示这一下已被消费，
    * 不再往「清空选中」落。
@@ -127,7 +128,7 @@ export function useEditorHotkeys(deps: EditorHotkeyDeps): {
         helpOpen.value = true
       },
     },
-    suspended: () => helpOpen.value,
+    suspended: () => helpOpen.value || deps.modalOpen?.() === true,
   })
 
   return { helpOpen }
