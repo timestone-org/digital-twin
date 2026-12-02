@@ -21,8 +21,9 @@ const route = reactive<{
   path: string
   query: { folder: string | undefined }
 }>({ path: '/modeling/pipelines', query: { folder: undefined } })
-const replace = vi.fn(async ({ query }: { query: typeof route.query }) => {
+const replace = vi.fn(({ query }: { query: typeof route.query }) => {
   route.query = query
+  return Promise.resolve()
 })
 const wrappers: VueWrapper[] = []
 const folderId = '019782a0-da36-7667-84ff-196d84e75808'
