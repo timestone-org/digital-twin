@@ -4,14 +4,22 @@
  * 就地展开）与**折叠**（图标条、二级悬停飞出），形态记在 localStorage。
  * 顶部 Logo 回工作台，底部头像进个人中心与登出。新增页面只加 `navItems.ts`。
  */
-import { computed, onActivated, onMounted, useTemplateRef, watch } from 'vue'
+import {
+  computed,
+  onActivated,
+  onMounted,
+  useTemplateRef,
+  watch,
+  watchPostEffect,
+} from 'vue'
+import { OverlayScrollbars } from 'overlayscrollbars'
+import 'overlayscrollbars/overlayscrollbars.css'
 import { PERMISSION_CODES } from '@dt/contracts'
 import { useHierarchyAvailability } from '@/composables/useHierarchyAvailability'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { DtButton, DtIcon } from '@dt/ui'
 
 import { AppLogo } from '@/components/brand'
-import { appConfig } from '@/config/app'
 import { useSidebar } from '@/composables/useSidebar'
 import { useWorkspace, useWorkspacePage } from '@/features/workspace/context'
 import { useAuthStore } from '@/stores/auth'
@@ -31,6 +39,24 @@ const { isCollapsed: preferredCollapsed, toggle } = useSidebar()
 const isCollapsed = computed(() => !props.menu && preferredCollapsed.value)
 const sidebarScroll = useSidebarScrollStore()
 const nav = useTemplateRef<HTMLElement>('nav')
+const scrollArea = useTemplateRef<HTMLElement>('scrollArea')
+
+watchPostEffect((onCleanup) => {
+  if (!nav.value || !scrollArea.value || props.menu || isCollapsed.value) return
+  const scrollbar = OverlayScrollbars(
+    {
+      target: nav.value,
+      elements: { viewport: nav.value },
+      scrollbars: { slot: scrollArea.value },
+    },
+    {
+      overflow: { x: 'hidden', y: 'scroll' },
+      scrollbars: { autoHide: 'scroll', autoHideDelay: 650 },
+    },
+  )
+  onCleanup(() => scrollbar.destroy())
+})
+
 const tracksScroll = computed(
   () => !props.menu && !isCollapsed.value && page?.active.value !== false,
 )
@@ -112,7 +138,7 @@ async function onLogout(): Promise<void> {
         v-if="!isCollapsed"
         class="font-display min-w-0 truncate text-[13px] font-semibold tracking-[0.16em] text-text-title"
       >
-        {{ appConfig.shortName }}
+        数字孪生
       </span>
     </RouterLink>
 
@@ -125,50 +151,59 @@ async function onLogout(): Promise<void> {
          auto，nav 于是成了裁剪盒，而飞出面板正是 left:100% 伸到 nav 之外的——
          开着它二级导航在折叠态下直接够不到。展开态没有飞出面板，可以照常滚。
          等一级项多到折叠态也需要滚时，得把面板改成 teleport + fixed 定位。 -->
-    <nav
-      id="app-nav"
-      ref="nav"
-      class="flex flex-1 flex-col gap-1.5 py-3"
-      :class="isCollapsed ? 'items-center' : 'overflow-y-auto px-2'"
-      aria-label="主导航"
-      @scroll.passive="rememberScroll"
+    <div
+      ref="scrollArea"
+      :class="
+        menu || isCollapsed
+          ? 'contents'
+          : 'nav-scroll-area relative flex min-h-0 flex-1 flex-col'
+      "
     >
-      <template v-for="item in items" :key="item.key">
-        <AppNavGroupFlyout
-          v-if="item.children?.length && isCollapsed"
-          :item="item"
-          :current-path="route.path"
-        />
-        <AppNavGroupTree
-          v-else-if="item.children?.length"
-          class="shrink-0"
-          :item="item"
-          :current-path="route.path"
-        />
-        <RouterLink
-          v-else
-          :to="item.to ?? '/'"
-          class="relative flex h-10 items-center gap-2 rounded-md text-[13px] transition-colors"
-          :class="[
-            isCollapsed ? 'w-10 justify-center' : 'shrink-0 px-2.5',
-            isActive(item.to)
-              ? 'bg-accent-primary/10 text-accent-on-surface'
-              : 'text-text-secondary hover:bg-accent-primary/10 hover:text-text-primary',
-          ]"
-          :title="item.label"
-          :aria-label="item.label"
-          :aria-current="isActive(item.to) ? 'page' : undefined"
-        >
-          <span
-            v-if="isActive(item.to)"
-            class="absolute -left-2 top-1/2 h-5 w-[3px] -translate-y-1/2 rounded-r bg-accent-primary"
+      <nav
+        id="app-nav"
+        ref="nav"
+        class="flex flex-1 flex-col gap-1.5 py-3"
+        :class="isCollapsed ? 'items-center' : 'overflow-y-auto px-2'"
+        aria-label="主导航"
+        @scroll.passive="rememberScroll"
+      >
+        <template v-for="item in items" :key="item.key">
+          <AppNavGroupFlyout
+            v-if="item.children?.length && isCollapsed"
+            :item="item"
+            :current-path="route.path"
           />
-          <!-- 展开态与分组按钮里的图标同档（16），差一档在一列里就看得出参差 -->
-          <DtIcon :name="item.icon" :size="isCollapsed ? 19 : 16" />
-          <span v-if="!isCollapsed" class="truncate">{{ item.label }}</span>
-        </RouterLink>
-      </template>
-    </nav>
+          <AppNavGroupTree
+            v-else-if="item.children?.length"
+            class="shrink-0"
+            :item="item"
+            :current-path="route.path"
+          />
+          <RouterLink
+            v-else
+            :to="item.to ?? '/'"
+            class="relative flex h-10 items-center gap-2 rounded-md text-[13px] transition-colors"
+            :class="[
+              isCollapsed ? 'w-10 justify-center' : 'shrink-0 px-2.5',
+              isActive(item.to)
+                ? 'bg-accent-primary/10 text-accent-on-surface'
+                : 'text-text-secondary hover:bg-accent-primary/10 hover:text-text-primary',
+            ]"
+            :title="item.label"
+            :aria-label="item.label"
+            :aria-current="isActive(item.to) ? 'page' : undefined"
+          >
+            <span
+              v-if="isActive(item.to)"
+              class="absolute -left-2 top-1/2 h-5 w-[3px] -translate-y-1/2 rounded-r bg-accent-primary"
+            />
+            <!-- 展开态与分组按钮里的图标同档（16），差一档在一列里就看得出参差 -->
+            <DtIcon :name="item.icon" :size="isCollapsed ? 19 : 16" />
+            <span v-if="!isCollapsed" class="truncate">{{ item.label }}</span>
+          </RouterLink>
+        </template>
+      </nav>
+    </div>
 
     <div
       class="flex w-full shrink-0 items-center border-t border-border-subtle py-3"
@@ -230,6 +265,13 @@ async function onLogout(): Promise<void> {
 
 <style scoped lang="scss">
 @use '@/styles/tokens-bridge' as t;
+
+.nav-scroll-area :deep(.os-scrollbar) {
+  --os-size: 8px;
+  --os-handle-bg: rgba(var(--accent-primary-rgb), 0.45);
+  --os-handle-bg-hover: rgba(var(--accent-primary-rgb), 0.65);
+  --os-handle-bg-active: var(--accent-primary);
+}
 
 .nav-rail--menu {
   border: 0;

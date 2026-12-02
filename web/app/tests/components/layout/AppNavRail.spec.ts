@@ -5,6 +5,7 @@
  * ⚠ 折叠态里飞出面板的显隐由 CSS 的 hover / focus-within 负责，script 只维护
  * aria-expanded 与 Esc——所以那几条断言的是 aria 与焦点，不是可见性。
  */
+import { OverlayScrollbars } from 'overlayscrollbars'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
@@ -138,6 +139,25 @@ describe('AppNavRail · 展开态', () => {
         .findAll('#app-nav > .nav-tree, #app-nav > a')
         .every((item) => item.classes().includes('shrink-0')),
     ).toBe(true)
+  })
+
+  it('展开侧栏使用覆盖式滚动条，折叠时释放，再展开时恢复', async () => {
+    const wrapper = render(['user:view'])
+    const viewport = wrapper.get<HTMLElement>('#app-nav').element
+    const scrollbar = () => OverlayScrollbars(viewport)
+    expect(scrollbar()?.options().scrollbars.autoHide).toBe('scroll')
+    expect(scrollbar()?.elements().viewport).toBe(viewport)
+    expect(
+      viewport.contains(
+        scrollbar()?.elements().scrollbarVertical.scrollbar ?? null,
+      ),
+    ).toBe(false)
+    await toggleButton(wrapper).trigger('click')
+    expect(scrollbar()).toBeUndefined()
+    await toggleButton(wrapper).trigger('click')
+    expect(scrollbar()?.options().scrollbars.autoHide).toBe('scroll')
+    wrapper.unmount()
+    expect(scrollbar()).toBeUndefined()
   })
 
   it('二级项就地展开成真实链接，而不是飞出面板', () => {
@@ -345,6 +365,7 @@ describe('AppNavRail · 品牌与账号', () => {
   it('顶部是项目标志，点它回工作台', () => {
     const wrapper = render([])
     const brand = wrapper.get('[aria-label="返回工作台"]')
+    expect(brand.text()).toBe('数字孪生')
     expect(brand.attributes('href')).toBe('/')
     expect(brand.find('svg.app-logo').exists()).toBe(true)
   })
