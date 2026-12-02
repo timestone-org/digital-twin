@@ -5,6 +5,7 @@ from typing import Any, Literal
 
 from pydantic import Field
 
+from platform_server.apps.modeling.canvas_protocol import omit_canvas_field
 from platform_server.apps.modeling.protocols import (
     NodeRunStatus,
     RunStatus,
@@ -107,6 +108,7 @@ class RunOut(RunSummaryOut):
     """
 
     graph: PipelineGraph
+    computation_key: str = Field(default="", exclude_if=omit_canvas_field)
     nodes: list[NodeRunSummaryOut] = Field(
         default_factory=list[NodeRunSummaryOut]
     )

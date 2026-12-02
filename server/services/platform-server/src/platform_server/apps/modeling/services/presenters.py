@@ -7,6 +7,11 @@
 
 from typing import Any, cast
 
+from platform_server.apps.modeling.canvas_protocol import (
+    omit_canvas_field,
+    require_canvas,
+)
+from platform_server.apps.modeling.errors import GraphInvalid
 from platform_server.apps.modeling.models import (
     ModelingNodeRun,
     ModelingPipeline,
@@ -27,6 +32,11 @@ from platform_server.apps.modeling.schemas import (
     RunSummaryOut,
 )
 from platform_server.apps.modeling.schemas.run import PublicationStatus
+from platform_server.apps.modeling.services.graph_revision import (
+    computation_key,
+    draft_computation_key,
+    revision_of,
+)
 
 
 def graph_of(raw: dict[str, Any]) -> PipelineGraph:
@@ -38,7 +48,11 @@ def graph_of(raw: dict[str, Any]) -> PipelineGraph:
     """
     try:
         return PipelineGraph.model_validate(raw)
-    except ValueError:
+    except ValueError as error:
+        if raw.get("format_version", "1.0") != "1.0" or "observations" in raw:
+            raise GraphInvalid(
+                "无法读取这个版本的工作流图，请更新客户端并核对格式"
+            ) from error
         return PipelineGraph()
 
 
@@ -47,14 +61,18 @@ def to_pipeline_summary(row: ModelingPipeline) -> PipelineSummaryOut:
 
     Args: row。
     """
-    graph = graph_of(row.graph_json)
+    raw_nodes = row.graph_json.get("nodes")
     return PipelineSummaryOut(
         id=row.id,
         code=row.code,
         name=row.name,
         description=row.description,
         folder_id=row.folder_id,
-        node_count=len(graph.nodes),
+        node_count=(
+            len(cast("list[object]", raw_nodes))
+            if isinstance(raw_nodes, list)
+            else 0
+        ),
         source_table_codes=[str(item) for item in row.source_table_codes],
         created_by_name=row.created_by_name,
         created_at=row.created_at,
@@ -68,7 +86,16 @@ def to_pipeline_out(row: ModelingPipeline) -> PipelineOut:
     Args: row。
     """
     summary = to_pipeline_summary(row)
-    return PipelineOut(**summary.model_dump(), graph=graph_of(row.graph_json))
+    graph = graph_of(row.graph_json)
+    require_canvas(graph.format_version)
+    return PipelineOut(
+        **summary.model_dump(),
+        graph=graph,
+        computation_key=(
+            "" if omit_canvas_field(None) else draft_computation_key(graph)
+        ),
+        graph_revision=revision_of(row.graph_json),
+    )
 
 
 def to_run_summary(row: ModelingRun) -> RunSummaryOut:
@@ -106,9 +133,12 @@ def to_run_out(row: ModelingRun, nodes: list[ModelingNodeRun]) -> RunOut:
     Args: row, nodes。
     """
     summary = to_run_summary(row)
+    graph = graph_of(row.graph_snapshot)
+    require_canvas(graph.format_version)
     return RunOut(
         **summary.model_dump(),
-        graph=graph_of(row.graph_snapshot),
+        graph=graph,
+        computation_key=computation_key(graph),
         nodes=[to_node_summary(node) for node in nodes],
     )
 

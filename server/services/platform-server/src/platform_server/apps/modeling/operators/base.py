@@ -10,8 +10,11 @@ from typing import Any, ClassVar
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from platform_server.apps.modeling.operators.observation_kinds import (
+    observation_ports,
+)
 from platform_server.apps.modeling.operators.reporting import ReportBlock
-from platform_server.apps.modeling.protocols import ModelTask
+from platform_server.apps.modeling.protocols import ModelTask, ObservationKind
 
 # 一个帧端口上的列 key 与顺序；`None` = 静态推不出来。
 # ⚠ 是**有序**的元组不是集合：绑定按位置把形参映射到特征上，顺序一变，存量绑定
@@ -109,6 +112,9 @@ class OperatorSpec(BaseModel):
     serving_enabled: bool
     serving_window_required: bool
     serving_channel: str
+    observation_kinds: dict[str, list[ObservationKind]] = Field(
+        default_factory=dict[str, list[ObservationKind]]
+    )
 
 
 def column_field(
@@ -370,6 +376,7 @@ class OperatorBase:
         """
         return OperatorSpec(
             code=cls.CODE,
+            observation_kinds=observation_ports(cls.CODE, cls.CATEGORY),
             name=cls.NAME,
             description=cls.DESCRIPTION,
             category=cls.CATEGORY,

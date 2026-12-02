@@ -93,6 +93,7 @@ export interface ModelingOperator {
   serving_enabled: boolean
   serving_window_required: boolean
   serving_channel: string
+  observation_kinds?: Record<string, ModelingObservationKind[]>
 }
 
 /** 节点在画布上的位置。只影响观感，不参与任何寻址。 */
@@ -119,11 +120,47 @@ export interface ModelingGraphEdge {
   to_port: string
 }
 
+export type ModelingObservationKind =
+  | 'missing_rate'
+  | 'prediction_scatter'
+  | 'residual_histogram'
+  | 'confusion_matrix'
+  | 'anomaly_rate'
+  | 'time_series'
+  | 'correlation_heatmap'
+  | 'quantile_box'
+
+export interface ModelingObservation {
+  id: string
+  kind: ModelingObservationKind
+  source_node: string
+  source_port: string
+  columns: string[]
+  position: ModelingNodePosition
+}
+
+export interface ModelingObservationColumn {
+  key: string
+  dtype: 'number' | 'bool' | 'string' | null
+  unit: string | null
+}
+
+export interface ModelingObservationOutput {
+  columns: ModelingObservationColumn[] | null
+  has_time_index: boolean | null
+}
+
+export interface ModelingObservationIssue {
+  observation_id: string
+  message: string
+}
+
 /** 一张完整的流水线图。整体保存、整体校验、整体运行。 */
 export interface ModelingGraph {
   format_version: string
   nodes: ModelingGraphNode[]
   edges: ModelingGraphEdge[]
+  observations?: ModelingObservation[]
 }
 
 /** 一条图校验问题。`node_id` / `edge_id` 给界面定位，两者都空表示整图问题。 */
@@ -135,8 +172,15 @@ export interface ModelingGraphIssue {
 
 /** 一次图校验的结果。问题**逐条列全**，不是只报第一条。 */
 export interface ModelingGraphCheck {
+  computation_key?: string
   is_valid: boolean
   issues: ModelingGraphIssue[]
+  observation_outputs?: Record<
+    string,
+    Record<string, ModelingObservationOutput>
+  >
+  observation_issues?: ModelingObservationIssue[]
+  observation_kinds?: Record<string, Record<string, ModelingObservationKind[]>>
   /**
    * `{节点 id: 这个节点输入上看得见的列}`；`null` = 静态推不出来，不收窄。
    *
@@ -175,6 +219,8 @@ export interface ModelingPipelineMoveResult {
 
 /** 流水线详情，带整张图。 */
 export interface ModelingPipeline extends ModelingPipelineSummary {
+  graph_revision?: string
+  computation_key?: string
   graph: ModelingGraph
 }
 
@@ -248,6 +294,7 @@ export interface ModelingRunSummary {
  * 显示当前的参数、配着当时的结果。
  */
 export interface ModelingRun extends ModelingRunSummary {
+  computation_key?: string
   graph: ModelingGraph
   nodes: ModelingNodeRunSummary[]
 }

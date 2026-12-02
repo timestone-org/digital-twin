@@ -15,6 +15,10 @@ from lib.auth import CallerContext
 from lib.objectstore import ObjectStore
 from lib.web import ApiResponse, CursorPage, Page, ok
 from platform_server.apps.hvac.services.ac_workflow_samples import AC_VIEW
+from platform_server.apps.modeling.api.canvas_format import (
+    canvas_ok,
+    negotiate_canvas,
+)
 from platform_server.apps.modeling.api.deletion import confirm
 from platform_server.apps.modeling.catalog import (
     DATASET_RECORD_EXPORT,
@@ -59,7 +63,11 @@ from platform_server.apps.modeling.services.workflow_publication import (
 )
 from platform_server.settings import API_PREFIX
 
-router = APIRouter(prefix=f"{API_PREFIX}/modeling-runs", tags=["modeling-run"])
+router = APIRouter(
+    dependencies=[Depends(negotiate_canvas)],
+    prefix=f"{API_PREFIX}/modeling-runs",
+    tags=["modeling-run"],
+)
 
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
 ViewDep = Annotated[CallerContext, Depends(require(MODELING_VIEW))]
@@ -195,7 +203,7 @@ async def cancel_run(
 
     Args: run_id, session, write。
     """
-    return ok(
+    return canvas_ok(
         await write.run_once(
             endpoint=f"modeling.cancel_run.{run_id}",
             model=RunOut,

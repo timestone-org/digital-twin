@@ -11,6 +11,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.auth import CallerContext
 from lib.web import ApiResponse, Page, ok
+from platform_server.apps.modeling.api.canvas_format import (
+    canvas_ok,
+    negotiate_canvas,
+)
 from platform_server.apps.modeling.api.deletion import confirm
 from platform_server.apps.modeling.catalog import MODELING_VIEW
 from platform_server.apps.modeling.deps import (
@@ -56,7 +60,9 @@ from platform_server.apps.modeling.services.command_gate import (
 from platform_server.settings import API_PREFIX
 
 router = APIRouter(
-    prefix=f"{API_PREFIX}/modeling-pipelines", tags=["modeling-pipeline"]
+    dependencies=[Depends(negotiate_canvas)],
+    prefix=f"{API_PREFIX}/modeling-pipelines",
+    tags=["modeling-pipeline"],
 )
 
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
@@ -107,7 +113,7 @@ async def create_pipeline(
         ),
     )
     response.status_code = status.HTTP_201_CREATED
-    return ok(created)
+    return canvas_ok(created)
 
 
 @router.post(
@@ -256,7 +262,7 @@ async def start_run(
             session, pipeline_id=pipeline_id, payload=payload, context=context
         ),
     )
-    return ok(run)
+    return canvas_ok(run)
 
 
 def _actor(write: WriteGate) -> Actor:

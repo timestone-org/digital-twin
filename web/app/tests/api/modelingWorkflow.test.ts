@@ -15,7 +15,10 @@ it('训练并发布向服务端提交完整意图与幂等键', async () => {
     expect.objectContaining({
       method: 'POST',
       body: { trigger: 'manual', is_keeping_frames: false, auto_publish: true },
-      headers: { 'Idempotency-Key': expect.any(String) },
+      headers: {
+        'Idempotency-Key': expect.any(String),
+        'X-Modeling-Canvas': '1.1',
+      },
     }),
   )
 })

@@ -7,6 +7,7 @@ import type {
 } from '@dt/contracts'
 
 import { PLATFORM_BASE_URL } from '@/config/app'
+import { MODELING_CANVAS_HEADERS } from './modelingCanvasProtocol'
 import { requestData } from './client'
 
 export async function inspectPipelineImport(
@@ -17,6 +18,7 @@ export async function inspectPipelineImport(
     '/modeling-pipelines:inspect-import',
     {
       baseUrl: PLATFORM_BASE_URL,
+      headers: MODELING_CANVAS_HEADERS,
       method: 'POST',
       body: document,
       ...(signal ? { signal } : {}),
@@ -33,7 +35,7 @@ export async function importPipeline(
     baseUrl: PLATFORM_BASE_URL,
     method: 'POST',
     body: input,
-    headers: { 'Idempotency-Key': idempotencyKey },
+    headers: { ...MODELING_CANVAS_HEADERS, 'Idempotency-Key': idempotencyKey },
     ...(signal ? { signal } : {}),
   })
 }
@@ -46,6 +48,7 @@ export async function exportPipeline(
     `/modeling-pipelines/${encodeURIComponent(pipelineId)}:export`,
     {
       baseUrl: PLATFORM_BASE_URL,
+      headers: MODELING_CANVAS_HEADERS,
       method: 'POST',
       ...(signal ? { signal } : {}),
     },

@@ -45,7 +45,7 @@ it('读模板、模型和完整配置时使用平台前缀与有界分页', asyn
   await api.getTemplateConfiguration('template-1')
   expect(requestData).toHaveBeenLastCalledWith(
     '/modeling-templates/template-1/configuration',
-    { baseUrl: '/api/v1/platform' },
+    { baseUrl: '/api/v1/platform', headers: { 'X-Modeling-Canvas': '1.1' } },
   )
   await api.getInstance('model-1')
   expect(requestData).toHaveBeenLastCalledWith('/modeling-instances/model-1', {
@@ -54,7 +54,7 @@ it('读模板、模型和完整配置时使用平台前缀与有界分页', asyn
   await api.getInstanceConfiguration('model-1')
   expect(requestData).toHaveBeenLastCalledWith(
     '/modeling-instances/model-1/configuration',
-    { baseUrl: '/api/v1/platform' },
+    { baseUrl: '/api/v1/platform', headers: { 'X-Modeling-Canvas': '1.1' } },
   )
 })
 
@@ -103,7 +103,12 @@ it('读取历史训练配置时带运行 ID，保持只读请求与取消信号'
   await api.getInstanceConfiguration('model-1', signal, 'run-1')
   expect(requestData).toHaveBeenLastCalledWith(
     '/modeling-instances/model-1/configuration',
-    { baseUrl: '/api/v1/platform', signal, query: { run_id: 'run-1' } },
+    {
+      baseUrl: '/api/v1/platform',
+      headers: { 'X-Modeling-Canvas': '1.1' },
+      signal,
+      query: { run_id: 'run-1' },
+    },
   )
 })
 

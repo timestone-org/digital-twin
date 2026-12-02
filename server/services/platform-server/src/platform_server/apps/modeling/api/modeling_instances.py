@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.auth import CallerContext
 from lib.web import ApiResponse, CursorPage, Page, ok
+from platform_server.apps.modeling.api.canvas_format import negotiate_canvas
 from platform_server.apps.modeling.catalog import MODELING_VIEW
 from platform_server.apps.modeling.configuration_deps import (
     ConfigurationWriteContext,
@@ -45,7 +46,9 @@ from platform_server.apps.modeling.services.task_replay import (
 from platform_server.settings import API_PREFIX
 
 router = APIRouter(
-    prefix=f"{API_PREFIX}/modeling-instances", tags=["modeling-instance"]
+    dependencies=[Depends(negotiate_canvas)],
+    prefix=f"{API_PREFIX}/modeling-instances",
+    tags=["modeling-instance"],
 )
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
 ViewDep = Annotated[CallerContext, Depends(require(MODELING_VIEW))]

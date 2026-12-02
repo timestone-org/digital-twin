@@ -42,6 +42,10 @@ import type {
   ModelingGraphIssue,
   ModelingGraphNode,
   ModelingNodePosition,
+  ModelingObservation,
+  ModelingObservationIssue,
+  ModelingObservationOutput,
+  ModelingObservationColumn,
   ModelingNodeRun,
   ModelingNodeRunSummary,
   ModelingOperator,
@@ -162,6 +166,7 @@ const OPERATOR = {
   serving_enabled: true,
   serving_window_required: true,
   serving_channel: true,
+  observation_kinds: true,
 } satisfies Keys<ModelingOperator>
 
 const NODE_POSITION = {
@@ -185,7 +190,30 @@ const GRAPH_EDGE = {
   to_port: true,
 } satisfies Keys<ModelingGraphEdge>
 
+const OBSERVATION = {
+  id: true,
+  kind: true,
+  source_node: true,
+  source_port: true,
+  columns: true,
+  position: true,
+} satisfies Keys<ModelingObservation>
+const OBSERVED_COLUMN = {
+  key: true,
+  dtype: true,
+  unit: true,
+} satisfies Keys<ModelingObservationColumn>
+const OBSERVED_OUTPUT = {
+  columns: true,
+  has_time_index: true,
+} satisfies Keys<ModelingObservationOutput>
+const OBSERVATION_ISSUE = {
+  observation_id: true,
+  message: true,
+} satisfies Keys<ModelingObservationIssue>
+
 const GRAPH = {
+  observations: true,
   format_version: true,
   nodes: true,
   edges: true,
@@ -198,6 +226,10 @@ const GRAPH_ISSUE = {
 } satisfies Keys<ModelingGraphIssue>
 
 const GRAPH_CHECK = {
+  computation_key: true,
+  observation_outputs: true,
+  observation_kinds: true,
+  observation_issues: true,
   is_valid: true,
   issues: true,
   known_columns: true,
@@ -230,6 +262,8 @@ const PIPELINE_MOVE = {
 } satisfies Keys<ModelingPipelineMoveResult>
 
 const PIPELINE = {
+  computation_key: true,
+  graph_revision: true,
   ...PIPELINE_SUMMARY,
   graph: true,
 } satisfies Keys<ModelingPipeline>
@@ -285,6 +319,7 @@ const RUN_SUMMARY = {
 } satisfies Keys<ModelingRunSummary>
 
 const RUN = {
+  computation_key: true,
   ...RUN_SUMMARY,
   graph: true,
   nodes: true,
@@ -496,10 +531,20 @@ const VERSION_FOLDER = {
 const PAIRS: ReadonlyArray<readonly [string, Record<string, true>]> = [
   ['BuiltinModelingTemplateOut', BUILTIN_TEMPLATE],
   ['PortOut', PORT],
-  ['OperatorOut', OPERATOR],
+  ['CanvasOperatorOut', OPERATOR],
+  [
+    'OperatorOut',
+    Object.fromEntries(
+      Object.entries(OPERATOR).filter(([k]) => k !== 'observation_kinds'),
+    ),
+  ],
   ['NodePosition', NODE_POSITION],
   ['GraphNode', GRAPH_NODE],
   ['GraphEdge', GRAPH_EDGE],
+  ['GraphObservation', OBSERVATION],
+  ['ObservationIssueOut', OBSERVATION_ISSUE],
+  ['ObservationColumnOut', OBSERVED_COLUMN],
+  ['ObservationOutputOut', OBSERVED_OUTPUT],
   ['PipelineGraph', GRAPH],
   ['GraphIssueOut', GRAPH_ISSUE],
   ['GraphCheckOut', GRAPH_CHECK],

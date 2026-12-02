@@ -7,6 +7,10 @@ from fastapi import APIRouter, Depends, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.web import ApiResponse, ok
+from platform_server.apps.modeling.api.canvas_format import (
+    canvas_ok,
+    negotiate_canvas,
+)
 from platform_server.apps.modeling.deps import (
     WriteGate,
     get_durable_manage_context,
@@ -23,7 +27,9 @@ from platform_server.apps.modeling.services import Actor, pipeline_transfer
 from platform_server.settings import API_PREFIX
 
 router = APIRouter(
-    prefix=f"{API_PREFIX}/modeling-pipelines", tags=["modeling-pipeline"]
+    dependencies=[Depends(negotiate_canvas)],
+    prefix=f"{API_PREFIX}/modeling-pipelines",
+    tags=["modeling-pipeline"],
 )
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
 ManageDep = Annotated[WriteGate, Depends(get_manage_context)]
@@ -52,7 +58,7 @@ async def import_pipeline(
     payload: PipelineImportIn, session: SessionDep, write: ImportDep
 ) -> ApiResponse[PipelineOut]:
     """创建独立流水线，支持 Idempotency-Key；Args: payload, session, write。"""
-    return ok(
+    return canvas_ok(
         await write.run_once(
             endpoint="modeling.import_pipeline",
             model=PipelineOut,

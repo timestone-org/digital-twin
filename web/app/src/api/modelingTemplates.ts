@@ -14,6 +14,7 @@ import type {
 } from '@dt/contracts'
 import { PLATFORM_BASE_URL } from '@/config/app'
 import { requestData, type RequestOptions } from './client'
+import { MODELING_CANVAS_HEADERS } from './modelingCanvasProtocol'
 import { newIdempotencyKey } from './idempotency'
 
 interface Query {
@@ -34,6 +35,7 @@ function read<T>(
   path: string,
   signal?: AbortSignal,
   query?: Query | { run_id: string },
+  headers?: RequestOptions['headers'],
 ): Promise<T> {
   const filters = query && { ...query }
   if (filters && 'q' in filters) {
@@ -43,6 +45,7 @@ function read<T>(
   }
   return requestData<T>(path, {
     baseUrl: PLATFORM_BASE_URL,
+    ...(headers ? { headers } : {}),
     ...(signal ? { signal } : {}),
     ...(filters ? { query: filters } : {}),
   })
@@ -57,7 +60,10 @@ function write<T>(
     baseUrl: PLATFORM_BASE_URL,
     method,
     body,
-    headers: { 'Idempotency-Key': newIdempotencyKey() },
+    headers: {
+      ...MODELING_CANVAS_HEADERS,
+      'Idempotency-Key': newIdempotencyKey(),
+    },
   })
 }
 
@@ -78,6 +84,8 @@ export const getTemplateConfiguration = (id: string, signal?: AbortSignal) =>
   read<ModelingConfigurationDetail>(
     `/modeling-templates/${id}/configuration`,
     signal,
+    undefined,
+    MODELING_CANVAS_HEADERS,
   )
 export const setTemplateEnabled = (id: string, isEnabled: boolean) =>
   write<ModelingTemplate>(
@@ -100,6 +108,7 @@ export const getInstanceConfiguration = (
     `/modeling-instances/${id}/configuration`,
     signal,
     runId ? { run_id: runId } : undefined,
+    MODELING_CANVAS_HEADERS,
   )
 export const configureInstance = (
   id: string,

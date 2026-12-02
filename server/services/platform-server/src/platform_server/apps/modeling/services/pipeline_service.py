@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.logging import current_traceparent, parse_traceparent
 from lib.web import Page
+from platform_server.apps.modeling.canvas_protocol import require_canvas
 from platform_server.apps.modeling.crud import (
     model_version_crud,
     pipeline_crud,
@@ -42,9 +43,22 @@ from platform_server.apps.modeling.schemas.pipeline import PipelineListQuery
 from platform_server.apps.modeling.services import presenters
 from platform_server.apps.modeling.services.constraints import violates
 from platform_server.apps.modeling.services.graph_check import check_graph
+from platform_server.apps.modeling.services.graph_revision import (
+    computation_key,
+    frozen_graph,
+    require_current,
+)
 from platform_server.apps.modeling.services.graph_walk import (
     known_columns_by_node,
     source_table_codes,
+)
+from platform_server.apps.modeling.services.observation_outputs import (
+    observation_outputs,
+)
+from platform_server.apps.modeling.services.observations import (
+    graph_observation_kinds,
+    observation_issues,
+    require_observations,
 )
 from platform_server.apps.modeling.services.pipeline_folder import (
     require_locked_folder,
@@ -95,6 +109,7 @@ async def create_pipeline(
 
     Args: session, payload, actor。
     """
+    require_observations(payload.graph)
     if await pipeline_crud.get_by_code(session, payload.code) is not None:
         raise PipelineCodeTaken("这个流水线编码已经被占用了")
     if payload.folder_id is not None:
@@ -132,7 +147,9 @@ async def update_pipeline(
     ⚠ `source_table_codes` **只由这条路径写**：另开一处写它，两份就会漂。
     Args: session, pipeline_id, payload。
     """
-    row = await require_pipeline(session, pipeline_id)
+    row = await pipeline_crud.lock(session, pipeline_id)
+    if row is None:
+        raise PipelineNotFound("流水线不存在")
     if await instances.get(session, pipeline_id):
         raise TemplateUnavailable(
             "模型实例请通过集中配置入口修改，模板结构保持固定"
@@ -142,6 +159,10 @@ async def update_pipeline(
     if payload.description is not None:
         row.description = payload.description
     if payload.graph is not None:
+        require_current(
+            row.graph_json, payload.graph, payload.expected_graph_revision
+        )
+        require_observations(payload.graph)
         row.graph_json = payload.graph.model_dump()
         row.source_table_codes = list(source_table_codes(payload.graph))
     await session.flush()
@@ -224,9 +245,19 @@ def check_result(graph: PipelineGraph) -> GraphCheckOut:
     对不上（docs/MODELING_PLATFORM_DESIGN.md D2）。
     Args: graph。
     """
+    require_canvas(graph.format_version)
     issues = check_graph(graph)
+    outputs = observation_outputs(graph)
+    kinds = graph_observation_kinds(graph, outputs)
+    attachments = observation_issues(graph, kinds, outputs)
     return GraphCheckOut(
-        is_valid=not issues,
+        computation_key=(
+            computation_key(frozen_graph(graph)) if not issues else ""
+        ),
+        observation_outputs=outputs,
+        observation_kinds=kinds,
+        observation_issues=attachments,
+        is_valid=not (issues or attachments),
         issues=[
             GraphIssueOut(
                 message=item.message,

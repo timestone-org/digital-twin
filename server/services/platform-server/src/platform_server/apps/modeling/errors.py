@@ -256,3 +256,10 @@ class PipelineFolderNotEmpty(AppError):
 
     code = 41468
     http_status = 409
+
+
+class GraphRevisionConflict(AppError):
+    """旧图版本或陈旧修订试图覆盖当前图。"""
+
+    code = 41469
+    http_status = 409
