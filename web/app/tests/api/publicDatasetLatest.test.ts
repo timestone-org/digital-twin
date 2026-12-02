@@ -7,7 +7,7 @@ import {
   type PublicDatasetLatestItemWire,
 } from '@/api/publicDatasetLatest'
 
-const KEY = 'ds:nyyh:制丝排潮运行状态'
+const KEY = 'ds:demo_heat_recovery:排风设备运行状态'
 const TS = '2026-11-03T01:00:00Z'
 const signal = new AbortController().signal
 
@@ -87,14 +87,16 @@ describe('公开台账最新值映射', () => {
 
     const result = await readPublicDatasetLatest(
       'ticket',
-      [KEY, 'ds:nyyh:missing'],
+      [KEY, 'ds:demo_heat_recovery:missing'],
       signal,
     )
 
     expect(result.get(KEY)).toEqual({
       slot: { state: 'error', message: '读数不可用' },
     })
-    expect(result.get('ds:nyyh:missing')?.slot.state).toBe('error')
+    expect(result.get('ds:demo_heat_recovery:missing')?.slot.state).toBe(
+      'error',
+    )
   })
 
   it.each([{ ts: 'bad-date' }, { stale_at: 'bad-date' }])(

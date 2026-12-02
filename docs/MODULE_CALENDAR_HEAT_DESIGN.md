@@ -276,7 +276,7 @@ dayKeyOf(formatter, t) → formatToParts → `YYYY-MM-DD`
 - 色阶取 `theme.ts` 的 `sequentialStops()` / `divergingStops()`，两者都从
   `SERIES_VARS` 六个 token 派生。**一个色都派生不出时不写 `inRange`**
   （`visualMapContinuous` 已经这么做），不自己补一套默认色——补出来的那套不跟着换肤走。
-- ⚠ BK 那套 `--chart-series-1..5` / `--chart-cold` / `--chart-hot` 在本仓**全部不存在**，
+- ⚠ 旧系统那套 `--chart-series-1..5` / `--chart-cold` / `--chart-hot` 在本仓**全部不存在**，
   照抄会让配色整片丢失且不报错。
 - ⚠ 绝不写 `color: ''` / `borderColor: ''`：echarts 会把空串当成一种颜色画出**透明**的
   图元。取不到就用 `withColor()` / 本模块的 `withBorderColor()` 省掉那个键。

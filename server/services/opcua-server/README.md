@@ -6,7 +6,7 @@
 
 ## 建设状态
 
-本目录当前只有文档与依赖声明，**尚无 Python 代码**。骨架与业务面按 [issue #5](https://github.com/timestone-org/digital-twin/issues/5) 的交付序列分批落地。
+本目录当前只有文档与依赖声明，**尚无 Python 代码**。骨架与业务面按 issue #5 的交付序列分批落地。
 
 ## 结构（落地后）
 

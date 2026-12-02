@@ -4,7 +4,7 @@
 （[AI_ASSISTANT_V2_PLAN](AI_ASSISTANT_V2_PLAN.md)）把它变成会立计划、会自查的 agent。
 本期只干一件事：**把「让助手把一屏点位接上」这条路修到能真用**。
 
-议题：[#129](https://github.com/timestone-org/digital-twin/issues/129)。
+关联本仓库议题 #129。
 
 三条支柱一个字都不动：工具按「谁攥着那份状态」分两侧、POST+SSE 客户端驱动、技能渐进披露。
 

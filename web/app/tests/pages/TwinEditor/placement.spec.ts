@@ -137,7 +137,7 @@ it('台账过期时主编辑视口明确提示，静态文案不再冒充实时�
       items: [
         {
           id: 't1',
-          code: 'nyyh',
+          code: 'demo_heat_recovery',
           collect_mode: 'aggregate',
           collect_interval_ms: 300000,
         },
@@ -171,7 +171,7 @@ it('台账过期时主编辑视口明确提示，静态文案不再冒充实时�
         staticValueJson: null,
         computeJson: null,
         transformJson: null,
-        detailJson: { datasetKey: 'ds:nyyh:heat', range: {} },
+        detailJson: { datasetKey: 'ds:demo_heat_recovery:heat', range: {} },
         createdAt: '',
         updatedAt: '',
       },

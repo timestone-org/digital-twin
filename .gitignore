@@ -29,7 +29,7 @@ requirements-audit.txt
 !.env.example
 !.env.template
 
-# 北京现场网关配置含实际服务密钥。
+# 含实际服务密钥的本地网关配置。
 docker/nginx/*.bj.conf
 
 # 系统与本地编辑器

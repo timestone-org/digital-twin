@@ -1,9 +1,7 @@
 /**
- * @fileoverview 拿现场那台 KEPServerEX 的真实地址空间跑一遍勾选。
+ * @fileoverview 验证 OPC UA 地址空间的浏览与勾选。
  *
- * ⚠ 手编的夹具编不出「声称有子节点、浏览回来却是空的对象节点」这种形状，而
- * 它正是现场「有些能勾、有些勾了没反应」的来源：驱动把 `has_children` 定成
- * 「不是变量就是有子节点」，于是每个空文件夹也长出一个勾选框。
+ * 夹具覆盖标有 `has_children`、展开后却为空的对象节点，防止给空文件夹显示勾选框。
  */
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -43,11 +41,11 @@ vi.mock('@dt/ui', async () => {
 function source(): CollectSource {
   return {
     id: 's1',
-    name: '保定SCADA',
+    name: '演示监控系统',
     code: 'scada_opcua',
     description: null,
     protocol: 'opcua',
-    endpoint: 'opc.tcp://192.168.1.11:49320',
+    endpoint: 'opc.tcp://scada.example.test:4840',
     username: null,
     has_credential: false,
     options_json: {},

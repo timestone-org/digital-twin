@@ -215,7 +215,7 @@ echarts 只认两条认领路径：名字等于某个系列的 `name`，或名�
 - 色板只走 `theme.ts` 的 `SERIES_VARS` 六个 token（`--accent-primary` /
   `--state-success` / `--state-warning` / `--state-danger` / `--accent-secondary` /
   `--state-idle`），按序取用、用完循环；用户覆盖走 `paletteOverrideField()`。
-  ⚠ BK 那套 `--chart-series-1..5` / `--chart-cold` / `--chart-hot` 在本仓**全部不存在**，
+  ⚠ 旧系统那套 `--chart-series-1..5` / `--chart-cold` / `--chart-hot` 在本仓**全部不存在**，
   照抄会让配色整片丢失且不报错。
 - 逐片固定色压过色板，且**按文档序取色**：否则前面一片一断线，后面每一片的颜色
   都跟着挪一格，屏上看着像换了一套配色。

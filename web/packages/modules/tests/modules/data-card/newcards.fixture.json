@@ -1,6 +1,6 @@
 {
   "configs": {
-    "e52cc3a1-2e27-43f2-ad10-5e63196fc5e1": {
+    "10000000-0000-4000-8000-000000000001": {
       "title": "末端负荷",
       "columns": "1",
       "align": "start",
@@ -20,42 +20,42 @@
       "defaultGroup": "",
       "cells": [
         {
-          "label": "联合工房洗浴",
+          "label": "生产区洗浴",
           "unit": "kWh",
           "precision": 1,
           "color": "var(--accent-secondary)",
           "group": "洗浴"
         },
         {
-          "label": "培训楼洗浴",
+          "label": "配套楼洗浴",
           "unit": "kWh",
           "precision": 1,
           "color": "var(--state-info)",
           "group": "洗浴"
         },
         {
-          "label": "动力中心洗浴",
+          "label": "公用设备区洗浴",
           "unit": "kWh",
           "precision": 1,
           "color": "var(--accent-primary)",
           "group": "洗浴"
         },
         {
-          "label": "动力中心风机盘管空调",
+          "label": "公用设备区风机盘管空调",
           "unit": "kWh",
           "precision": 1,
           "color": "var(--state-warning)",
           "group": "空调"
         },
         {
-          "label": "联合工房四区空调",
+          "label": "生产区四区空调",
           "unit": "kWh",
           "precision": 1,
           "color": "var(--accent-secondary)",
           "group": "空调"
         },
         {
-          "label": "联合工房二区空调",
+          "label": "生产区二区空调",
           "unit": "kWh",
           "precision": 1,
           "color": "var(--state-info)",
@@ -69,28 +69,28 @@
           "group": "采暖"
         },
         {
-          "label": "技术中心采暖",
+          "label": "研发楼采暖",
           "unit": "kWh",
           "precision": 1,
           "color": "var(--accent-primary)",
           "group": "采暖"
         },
         {
-          "label": "营销中心采暖",
+          "label": "服务楼采暖",
           "unit": "kWh",
           "precision": 1,
           "color": "var(--accent-secondary)",
           "group": "采暖"
         },
         {
-          "label": "职工餐厅采暖",
+          "label": "餐厅采暖",
           "unit": "kWh",
           "precision": 1,
           "color": "var(--state-info)",
           "group": "采暖"
         },
         {
-          "label": "培训楼采暖",
+          "label": "配套楼采暖",
           "unit": "kWh",
           "precision": 1,
           "color": "var(--state-warning)",
@@ -139,7 +139,7 @@
         }
       ]
     },
-    "9bc9d105-d076-401b-8fa8-1baab9dc0d3e": {
+    "10000000-0000-4000-8000-000000000002": {
       "title": "储能容器",
       "columns": "1",
       "align": "start",
@@ -158,49 +158,49 @@
       "scrollSpeed": 4,
       "cells": [
         {
-          "label": "联合工房补充水箱",
+          "label": "生产区补充水箱",
           "unit": "kWh",
           "precision": 1,
           "color": "var(--accent-secondary)"
         },
         {
-          "label": "联合工房洗浴水箱",
+          "label": "生产区洗浴水箱",
           "unit": "kWh",
           "precision": 1,
           "color": "var(--state-info)"
         },
         {
-          "label": "培训楼洗浴水箱",
+          "label": "配套楼洗浴水箱",
           "unit": "kWh",
           "precision": 1,
           "color": "var(--accent-primary)"
         },
         {
-          "label": "动力中心洗浴水箱",
+          "label": "公用设备区洗浴水箱",
           "unit": "kWh",
           "precision": 1,
           "color": "var(--state-warning)"
         },
         {
-          "label": "动力中心辅房分集水器",
+          "label": "公用设备区辅房分集水器",
           "unit": "kWh",
           "precision": 1,
           "color": "var(--accent-secondary)"
         },
         {
-          "label": "动力中心分集水器",
+          "label": "公用设备区分集水器",
           "unit": "kWh",
           "precision": 1,
           "color": "var(--state-info)"
         },
         {
-          "label": "技术中心（新）分集水器",
+          "label": "研发楼（新）分集水器",
           "unit": "kWh",
           "precision": 1,
           "color": "var(--accent-primary)"
         },
         {
-          "label": "技术中心（原）分集水器",
+          "label": "研发楼（原）分集水器",
           "unit": "kWh",
           "precision": 1,
           "color": "var(--state-warning)"
@@ -299,7 +299,7 @@
         }
       ]
     },
-    "2c5113d4-a71f-4573-b905-d8fd6828870c": {
+    "10000000-0000-4000-8000-000000000003": {
       "title": "能源源",
       "columns": "1",
       "align": "start",
@@ -318,37 +318,37 @@
       "scrollSpeed": 5,
       "cells": [
         {
-          "label": "联合工房制丝排潮余热回收",
+          "label": "生产区排风余热回收",
           "unit": "kWh",
           "precision": 1,
           "color": "var(--accent-secondary)"
         },
         {
-          "label": "培训楼太阳能",
+          "label": "配套楼太阳能",
           "unit": "kWh",
           "precision": 1,
           "color": "var(--state-warning)"
         },
         {
-          "label": "培训楼空气能",
+          "label": "配套楼空气能",
           "unit": "kWh",
           "precision": 1,
           "color": "var(--state-info)"
         },
         {
-          "label": "动力中心空气能",
+          "label": "公用设备区空气能",
           "unit": "kWh",
           "precision": 1,
           "color": "var(--accent-primary)"
         },
         {
-          "label": "联合工房烟气余热回收",
+          "label": "生产区烟气余热回收",
           "unit": "kWh",
           "precision": 1,
           "color": "var(--accent-secondary)"
         },
         {
-          "label": "动力中心综合站房余热回收",
+          "label": "公用设备区综合站房余热回收",
           "unit": "kWh",
           "precision": 1,
           "color": "var(--state-info)"

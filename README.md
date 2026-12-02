@@ -1,7 +1,5 @@
 # DigitalTwin
 
-[![main CI](https://github.com/timestone-org/digital-twin/actions/workflows/ci.yml/badge.svg?branch=main&event=push)](https://github.com/timestone-org/digital-twin/actions/workflows/ci.yml)
-
 DigitalTwin 是一个自托管的工业数字孪生平台。从现场设备采集数据，在浏览器中组态大屏并查看 2D / 3D 孪生，再用同一批点位数据构建台账、报告和分析模型。
 
 - **采集与实时监控**。支持 OPC UA、只读 Modbus TCP 和 HTTP 数据源，提供点位配置、实时订阅和历史归档。独立的 OPC UA 服务可为上位系统提供 `opc.tcp` 端点。
@@ -13,9 +11,10 @@ DigitalTwin 是一个自托管的工业数字孪生平台。从现场设备采�
 
 安装 Git、Docker 和 Docker Compose v2。`docker/compose.yml` 是默认的含 AI 编排，连接 PostgreSQL、Redis 和 S3 兼容对象存储。可使用现有存储，也可先启动[独立存储编排](docker/README.md#独立存储)。数据库需支持 TimescaleDB、pgvector 和 `pg_trgm`，迁移账号需能创建所需扩展。平台还要求配置现场 EMS 的只读连接参数。
 
+从仓库的 **Code** 菜单复制克隆地址。克隆后，在仓库根目录执行以下命令。
+
 ```bash
-git clone https://github.com/timestone-org/digital-twin.git
-cd digital-twin/docker
+cd docker
 cp ../.env.template .env
 # 按模板填写服务地址、密钥和首次初始化的管理员密码。
 docker compose config --quiet
@@ -75,9 +74,9 @@ pnpm --dir web test
 
 ## 贡献与支持
 
-- 使用 [GitHub Issues](https://github.com/timestone-org/digital-twin/issues) 搜索或报告问题。请附上提交或版本、运行环境、期望结果和脱敏复现材料。
+- 在本仓库的 **Issues** 页面搜索或报告问题。请附上提交或版本、运行环境、期望结果和脱敏复现材料。
 - 提交 PR 和本地验证的流程见[贡献指南](CONTRIBUTING.md)，目录、类型、注释和测试要求见[工程规范](docs/agents/)。
-- 项目由 [timestone-org](https://github.com/timestone-org) 维护。协作约定与私密报告入口见[社区行为准则](CODE_OF_CONDUCT.md)和[安全政策](SECURITY.md)。
+- 协作约定与私密报告入口见[社区行为准则](CODE_OF_CONDUCT.md)和[安全政策](SECURITY.md)。
 
 ## 许可
 

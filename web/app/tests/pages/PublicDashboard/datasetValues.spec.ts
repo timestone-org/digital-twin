@@ -85,7 +85,7 @@ function publicLatest(value = VALUE) {
   return {
     items: [
       {
-        dataset_key: 'ds:nyyh:制丝排潮运行状态',
+        dataset_key: 'ds:demo_heat_recovery:排风设备运行状态',
         status: 'ok',
         value,
         ts: TS,
@@ -113,7 +113,7 @@ function fetchDataset(input: string | URL | Request): Promise<Response> {
         items: [
           {
             id: 'table',
-            code: 'nyyh',
+            code: 'demo_heat_recovery',
             collect_mode: 'aggregate',
             collect_interval_ms: 300000,
           },
@@ -125,7 +125,7 @@ function fetchDataset(input: string | URL | Request): Promise<Response> {
     )
   if (path === '/api/v1/platform/dataset-tables/table/latest')
     return Promise.resolve(
-      response({ ts: TS, values: { 制丝排潮运行状态: VALUE }, computed: {} }),
+      response({ ts: TS, values: { 排风设备运行状态: VALUE }, computed: {} }),
     )
   return Promise.reject(new Error(`未预期的请求：${path}`))
 }
@@ -170,14 +170,17 @@ const NODE: DashboardNodeView = {
       node_key: null,
       static_value_json: null,
       compute_json: null,
-      detail_json: { dataset_key: 'ds:nyyh:制丝排潮运行状态', range: {} },
+      detail_json: {
+        dataset_key: 'ds:demo_heat_recovery:排风设备运行状态',
+        range: {},
+      },
       transform_json: null,
     }),
   ],
 }
 
 const PUBLIC_PAYLOAD: PublicDashboardPayload = {
-  name: '能源银行2D',
+  name: '能源系统 2D',
   description: null,
   designWidth: 400,
   designHeight: 300,

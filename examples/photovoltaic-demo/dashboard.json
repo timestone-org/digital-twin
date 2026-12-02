@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "name": "光伏 · 智慧运维",
-  "description": "按 2026-11-17 旧光伏配置迁移。测试数据快照；12 台组串逆变器、2 台办公楼逆变器、GF1-QXZ 气象站。装机 1300 kWp 为演示假设。",
+  "description": "光伏运维大屏演示，展示发电、辐照、气象与逆变器读数。",
   "design_width": 1920,
   "design_height": 1080,
   "theme_json": {
@@ -146,10 +146,10 @@
           "detail_json": {
             "range": {
               "limit": 1000,
-              "from_ms": 1794876960000,
-              "to_ms": 1794880560000
+              "from_ms": 1749949200000,
+              "to_ms": 1749952800000
             },
-            "dataset_key": "ds:fuyang_pv_demo_20261117:风向瞬时值"
+            "dataset_key": "ds:photovoltaic_demo:风向瞬时值"
           }
         },
         {
@@ -158,10 +158,10 @@
           "detail_json": {
             "range": {
               "limit": 1000,
-              "from_ms": 1794876960000,
-              "to_ms": 1794880560000
+              "from_ms": 1749949200000,
+              "to_ms": 1749952800000
             },
-            "dataset_key": "ds:fuyang_pv_demo_20261117:风速瞬时值"
+            "dataset_key": "ds:photovoltaic_demo:风速瞬时值"
           }
         },
         {
@@ -170,10 +170,10 @@
           "detail_json": {
             "range": {
               "limit": 1000,
-              "from_ms": 1794876960000,
-              "to_ms": 1794880560000
+              "from_ms": 1749949200000,
+              "to_ms": 1749952800000
             },
-            "dataset_key": "ds:fuyang_pv_demo_20261117:环境温度"
+            "dataset_key": "ds:photovoltaic_demo:环境温度"
           }
         }
       ]
@@ -291,7 +291,7 @@
             "emoji": "◷"
           }
         ],
-        "title": "气象站 GF1-QXZ"
+        "title": "气象监测"
       },
       "bindings": [
         {
@@ -300,10 +300,10 @@
           "detail_json": {
             "range": {
               "limit": 1000,
-              "from_ms": 1794876960000,
-              "to_ms": 1794880560000
+              "from_ms": 1749949200000,
+              "to_ms": 1749952800000
             },
-            "dataset_key": "ds:fuyang_pv_demo_20261117:环境温度"
+            "dataset_key": "ds:photovoltaic_demo:环境温度"
           }
         },
         {
@@ -312,10 +312,10 @@
           "detail_json": {
             "range": {
               "limit": 1000,
-              "from_ms": 1794876960000,
-              "to_ms": 1794880560000
+              "from_ms": 1749949200000,
+              "to_ms": 1749952800000
             },
-            "dataset_key": "ds:fuyang_pv_demo_20261117:环境湿度"
+            "dataset_key": "ds:photovoltaic_demo:环境湿度"
           }
         },
         {
@@ -324,10 +324,10 @@
           "detail_json": {
             "range": {
               "limit": 1000,
-              "from_ms": 1794876960000,
-              "to_ms": 1794880560000
+              "from_ms": 1749949200000,
+              "to_ms": 1749952800000
             },
-            "dataset_key": "ds:fuyang_pv_demo_20261117:露点温度"
+            "dataset_key": "ds:photovoltaic_demo:露点温度"
           }
         },
         {
@@ -336,10 +336,10 @@
           "detail_json": {
             "range": {
               "limit": 1000,
-              "from_ms": 1794876960000,
-              "to_ms": 1794880560000
+              "from_ms": 1749949200000,
+              "to_ms": 1749952800000
             },
-            "dataset_key": "ds:fuyang_pv_demo_20261117:气压"
+            "dataset_key": "ds:photovoltaic_demo:气压"
           }
         },
         {
@@ -348,10 +348,10 @@
           "detail_json": {
             "range": {
               "limit": 1000,
-              "from_ms": 1794876960000,
-              "to_ms": 1794880560000
+              "from_ms": 1749949200000,
+              "to_ms": 1749952800000
             },
-            "dataset_key": "ds:fuyang_pv_demo_20261117:二氧化碳"
+            "dataset_key": "ds:photovoltaic_demo:二氧化碳"
           }
         },
         {
@@ -360,10 +360,10 @@
           "detail_json": {
             "range": {
               "limit": 1000,
-              "from_ms": 1794876960000,
-              "to_ms": 1794880560000
+              "from_ms": 1749949200000,
+              "to_ms": 1749952800000
             },
-            "dataset_key": "ds:fuyang_pv_demo_20261117:雨量时间间隔累计值"
+            "dataset_key": "ds:photovoltaic_demo:雨量时间间隔累计值"
           }
         },
         {
@@ -372,10 +372,10 @@
           "detail_json": {
             "range": {
               "limit": 1000,
-              "from_ms": 1794876960000,
-              "to_ms": 1794880560000
+              "from_ms": 1749949200000,
+              "to_ms": 1749952800000
             },
-            "dataset_key": "ds:fuyang_pv_demo_20261117:光合辐射瞬时值"
+            "dataset_key": "ds:photovoltaic_demo:光合辐射瞬时值"
           }
         },
         {
@@ -384,10 +384,10 @@
           "detail_json": {
             "range": {
               "limit": 1000,
-              "from_ms": 1794876960000,
-              "to_ms": 1794880560000
+              "from_ms": 1749949200000,
+              "to_ms": 1749952800000
             },
-            "dataset_key": "ds:fuyang_pv_demo_20261117:日照时间间隔累计值"
+            "dataset_key": "ds:photovoltaic_demo:日照时间间隔累计值"
           }
         }
       ]
@@ -458,10 +458,10 @@
           "detail_json": {
             "range": {
               "limit": 1000,
-              "from_ms": 1794876960000,
-              "to_ms": 1794880560000
+              "from_ms": 1749949200000,
+              "to_ms": 1749952800000
             },
-            "dataset_key": "ds:fuyang_pv_demo_20261117:总辐射瞬时值"
+            "dataset_key": "ds:photovoltaic_demo:总辐射瞬时值"
           }
         },
         {
@@ -470,10 +470,10 @@
           "detail_json": {
             "range": {
               "limit": 1000,
-              "from_ms": 1794876960000,
-              "to_ms": 1794880560000
+              "from_ms": 1749949200000,
+              "to_ms": 1749952800000
             },
-            "dataset_key": "ds:fuyang_pv_demo_20261117:散射辐射瞬时值"
+            "dataset_key": "ds:photovoltaic_demo:散射辐射瞬时值"
           }
         },
         {
@@ -482,10 +482,10 @@
           "detail_json": {
             "range": {
               "limit": 1000,
-              "from_ms": 1794876960000,
-              "to_ms": 1794880560000
+              "from_ms": 1749949200000,
+              "to_ms": 1749952800000
             },
-            "dataset_key": "ds:fuyang_pv_demo_20261117:直接辐射瞬时值"
+            "dataset_key": "ds:photovoltaic_demo:直接辐射瞬时值"
           }
         },
         {
@@ -494,10 +494,10 @@
           "detail_json": {
             "range": {
               "limit": 1000,
-              "from_ms": 1794876960000,
-              "to_ms": 1794880560000
+              "from_ms": 1749949200000,
+              "to_ms": 1749952800000
             },
-            "dataset_key": "ds:fuyang_pv_demo_20261117:光合辐射瞬时值"
+            "dataset_key": "ds:photovoltaic_demo:光合辐射瞬时值"
           }
         }
       ]
@@ -565,10 +565,10 @@
           "detail_json": {
             "range": {
               "limit": 1000,
-              "from_ms": 1794876960000,
-              "to_ms": 1794880560000
+              "from_ms": 1749949200000,
+              "to_ms": 1749952800000
             },
-            "dataset_key": "ds:fuyang_pv_demo_20261117:转化率"
+            "dataset_key": "ds:photovoltaic_demo:转化率"
           }
         }
       ]
@@ -675,10 +675,10 @@
           "detail_json": {
             "range": {
               "limit": 1000,
-              "from_ms": 1794876960000,
-              "to_ms": 1794880560000
+              "from_ms": 1749949200000,
+              "to_ms": 1749952800000
             },
-            "dataset_key": "ds:fuyang_pv_demo_20261117:总辐射1日累计值"
+            "dataset_key": "ds:photovoltaic_demo:总辐射1日累计值"
           }
         },
         {
@@ -687,10 +687,10 @@
           "detail_json": {
             "range": {
               "limit": 1000,
-              "from_ms": 1794876960000,
-              "to_ms": 1794880560000
+              "from_ms": 1749949200000,
+              "to_ms": 1749952800000
             },
-            "dataset_key": "ds:fuyang_pv_demo_20261117:散射辐射日累计值"
+            "dataset_key": "ds:photovoltaic_demo:散射辐射日累计值"
           }
         },
         {
@@ -699,10 +699,10 @@
           "detail_json": {
             "range": {
               "limit": 1000,
-              "from_ms": 1794876960000,
-              "to_ms": 1794880560000
+              "from_ms": 1749949200000,
+              "to_ms": 1749952800000
             },
-            "dataset_key": "ds:fuyang_pv_demo_20261117:直接辐射日累计值"
+            "dataset_key": "ds:photovoltaic_demo:直接辐射日累计值"
           }
         },
         {
@@ -711,10 +711,10 @@
           "detail_json": {
             "range": {
               "limit": 1000,
-              "from_ms": 1794876960000,
-              "to_ms": 1794880560000
+              "from_ms": 1749949200000,
+              "to_ms": 1749952800000
             },
-            "dataset_key": "ds:fuyang_pv_demo_20261117:光合辐射日累计值"
+            "dataset_key": "ds:photovoltaic_demo:光合辐射日累计值"
           }
         }
       ]
@@ -780,10 +780,10 @@
           "detail_json": {
             "range": {
               "limit": 1000,
-              "from_ms": 1794876960000,
-              "to_ms": 1794880560000
+              "from_ms": 1749949200000,
+              "to_ms": 1749952800000
             },
-            "dataset_key": "ds:fuyang_pv_demo_20261117:有功功率BGL1"
+            "dataset_key": "ds:photovoltaic_demo:有功功率楼宇1"
           }
         },
         {
@@ -792,10 +792,10 @@
           "detail_json": {
             "range": {
               "limit": 1000,
-              "from_ms": 1794876960000,
-              "to_ms": 1794880560000
+              "from_ms": 1749949200000,
+              "to_ms": 1749952800000
             },
-            "dataset_key": "ds:fuyang_pv_demo_20261117:今日发电量BLG1"
+            "dataset_key": "ds:photovoltaic_demo:今日发电量楼宇1"
           }
         },
         {
@@ -804,10 +804,10 @@
           "detail_json": {
             "range": {
               "limit": 1000,
-              "from_ms": 1794876960000,
-              "to_ms": 1794880560000
+              "from_ms": 1749949200000,
+              "to_ms": 1749952800000
             },
-            "dataset_key": "ds:fuyang_pv_demo_20261117:累积电量BLG1"
+            "dataset_key": "ds:photovoltaic_demo:累积电量楼宇1"
           }
         },
         {
@@ -816,10 +816,10 @@
           "detail_json": {
             "range": {
               "limit": 1000,
-              "from_ms": 1794876960000,
-              "to_ms": 1794880560000
+              "from_ms": 1749949200000,
+              "to_ms": 1749952800000
             },
-            "dataset_key": "ds:fuyang_pv_demo_20261117:有功功率BGL2"
+            "dataset_key": "ds:photovoltaic_demo:有功功率楼宇2"
           }
         },
         {
@@ -828,10 +828,10 @@
           "detail_json": {
             "range": {
               "limit": 1000,
-              "from_ms": 1794876960000,
-              "to_ms": 1794880560000
+              "from_ms": 1749949200000,
+              "to_ms": 1749952800000
             },
-            "dataset_key": "ds:fuyang_pv_demo_20261117:今日发电量BLG2"
+            "dataset_key": "ds:photovoltaic_demo:今日发电量楼宇2"
           }
         },
         {
@@ -840,10 +840,10 @@
           "detail_json": {
             "range": {
               "limit": 1000,
-              "from_ms": 1794876960000,
-              "to_ms": 1794880560000
+              "from_ms": 1749949200000,
+              "to_ms": 1749952800000
             },
-            "dataset_key": "ds:fuyang_pv_demo_20261117:累积电量BLG2"
+            "dataset_key": "ds:photovoltaic_demo:累积电量楼宇2"
           }
         }
       ]
@@ -937,10 +937,10 @@
           "detail_json": {
             "range": {
               "limit": 1000,
-              "from_ms": 1794876960000,
-              "to_ms": 1794880560000
+              "from_ms": 1749949200000,
+              "to_ms": 1749952800000
             },
-            "dataset_key": "ds:fuyang_pv_demo_20261117:今日发电量1"
+            "dataset_key": "ds:photovoltaic_demo:今日发电量1"
           }
         },
         {
@@ -949,10 +949,10 @@
           "detail_json": {
             "range": {
               "limit": 1000,
-              "from_ms": 1794876960000,
-              "to_ms": 1794880560000
+              "from_ms": 1749949200000,
+              "to_ms": 1749952800000
             },
-            "dataset_key": "ds:fuyang_pv_demo_20261117:今日发电量2"
+            "dataset_key": "ds:photovoltaic_demo:今日发电量2"
           }
         },
         {
@@ -961,10 +961,10 @@
           "detail_json": {
             "range": {
               "limit": 1000,
-              "from_ms": 1794876960000,
-              "to_ms": 1794880560000
+              "from_ms": 1749949200000,
+              "to_ms": 1749952800000
             },
-            "dataset_key": "ds:fuyang_pv_demo_20261117:今日发电量3"
+            "dataset_key": "ds:photovoltaic_demo:今日发电量3"
           }
         },
         {
@@ -973,10 +973,10 @@
           "detail_json": {
             "range": {
               "limit": 1000,
-              "from_ms": 1794876960000,
-              "to_ms": 1794880560000
+              "from_ms": 1749949200000,
+              "to_ms": 1749952800000
             },
-            "dataset_key": "ds:fuyang_pv_demo_20261117:今日发电量4"
+            "dataset_key": "ds:photovoltaic_demo:今日发电量4"
           }
         },
         {
@@ -985,10 +985,10 @@
           "detail_json": {
             "range": {
               "limit": 1000,
-              "from_ms": 1794876960000,
-              "to_ms": 1794880560000
+              "from_ms": 1749949200000,
+              "to_ms": 1749952800000
             },
-            "dataset_key": "ds:fuyang_pv_demo_20261117:今日发电量5"
+            "dataset_key": "ds:photovoltaic_demo:今日发电量5"
           }
         },
         {
@@ -997,10 +997,10 @@
           "detail_json": {
             "range": {
               "limit": 1000,
-              "from_ms": 1794876960000,
-              "to_ms": 1794880560000
+              "from_ms": 1749949200000,
+              "to_ms": 1749952800000
             },
-            "dataset_key": "ds:fuyang_pv_demo_20261117:今日发电量6"
+            "dataset_key": "ds:photovoltaic_demo:今日发电量6"
           }
         },
         {
@@ -1009,10 +1009,10 @@
           "detail_json": {
             "range": {
               "limit": 1000,
-              "from_ms": 1794876960000,
-              "to_ms": 1794880560000
+              "from_ms": 1749949200000,
+              "to_ms": 1749952800000
             },
-            "dataset_key": "ds:fuyang_pv_demo_20261117:今日发电量7"
+            "dataset_key": "ds:photovoltaic_demo:今日发电量7"
           }
         },
         {
@@ -1021,10 +1021,10 @@
           "detail_json": {
             "range": {
               "limit": 1000,
-              "from_ms": 1794876960000,
-              "to_ms": 1794880560000
+              "from_ms": 1749949200000,
+              "to_ms": 1749952800000
             },
-            "dataset_key": "ds:fuyang_pv_demo_20261117:今日发电量8"
+            "dataset_key": "ds:photovoltaic_demo:今日发电量8"
           }
         },
         {
@@ -1033,10 +1033,10 @@
           "detail_json": {
             "range": {
               "limit": 1000,
-              "from_ms": 1794876960000,
-              "to_ms": 1794880560000
+              "from_ms": 1749949200000,
+              "to_ms": 1749952800000
             },
-            "dataset_key": "ds:fuyang_pv_demo_20261117:今日发电量9"
+            "dataset_key": "ds:photovoltaic_demo:今日发电量9"
           }
         },
         {
@@ -1045,10 +1045,10 @@
           "detail_json": {
             "range": {
               "limit": 1000,
-              "from_ms": 1794876960000,
-              "to_ms": 1794880560000
+              "from_ms": 1749949200000,
+              "to_ms": 1749952800000
             },
-            "dataset_key": "ds:fuyang_pv_demo_20261117:今日发电量10"
+            "dataset_key": "ds:photovoltaic_demo:今日发电量10"
           }
         },
         {
@@ -1057,10 +1057,10 @@
           "detail_json": {
             "range": {
               "limit": 1000,
-              "from_ms": 1794876960000,
-              "to_ms": 1794880560000
+              "from_ms": 1749949200000,
+              "to_ms": 1749952800000
             },
-            "dataset_key": "ds:fuyang_pv_demo_20261117:今日发电量11"
+            "dataset_key": "ds:photovoltaic_demo:今日发电量11"
           }
         },
         {
@@ -1069,10 +1069,10 @@
           "detail_json": {
             "range": {
               "limit": 1000,
-              "from_ms": 1794876960000,
-              "to_ms": 1794880560000
+              "from_ms": 1749949200000,
+              "to_ms": 1749952800000
             },
-            "dataset_key": "ds:fuyang_pv_demo_20261117:今日发电量12"
+            "dataset_key": "ds:photovoltaic_demo:今日发电量12"
           }
         },
         {
@@ -1081,10 +1081,10 @@
           "detail_json": {
             "range": {
               "limit": 1000,
-              "from_ms": 1794876960000,
-              "to_ms": 1794880560000
+              "from_ms": 1749949200000,
+              "to_ms": 1749952800000
             },
-            "dataset_key": "ds:fuyang_pv_demo_20261117:今日发电量BLG1"
+            "dataset_key": "ds:photovoltaic_demo:今日发电量楼宇1"
           }
         },
         {
@@ -1093,16 +1093,16 @@
           "detail_json": {
             "range": {
               "limit": 1000,
-              "from_ms": 1794876960000,
-              "to_ms": 1794880560000
+              "from_ms": 1749949200000,
+              "to_ms": 1749952800000
             },
-            "dataset_key": "ds:fuyang_pv_demo_20261117:今日发电量BLG2"
+            "dataset_key": "ds:photovoltaic_demo:今日发电量楼宇2"
           }
         }
       ]
     },
     {
-      "client_key": "m1-c8gb",
+      "client_key": "string-inverters",
       "parent_key": null,
       "module_type": "data-table",
       "x": 504,
@@ -1192,10 +1192,10 @@
           "detail_json": {
             "range": {
               "limit": 1000,
-              "from_ms": 1794876960000,
-              "to_ms": 1794880560000
+              "from_ms": 1749949200000,
+              "to_ms": 1749952800000
             },
-            "dataset_key": "ds:fuyang_pv_demo_20261117:有功功率1"
+            "dataset_key": "ds:photovoltaic_demo:有功功率1"
           }
         },
         {
@@ -1204,10 +1204,10 @@
           "detail_json": {
             "range": {
               "limit": 1000,
-              "from_ms": 1794876960000,
-              "to_ms": 1794880560000
+              "from_ms": 1749949200000,
+              "to_ms": 1749952800000
             },
-            "dataset_key": "ds:fuyang_pv_demo_20261117:今日发电量1"
+            "dataset_key": "ds:photovoltaic_demo:今日发电量1"
           }
         },
         {
@@ -1216,10 +1216,10 @@
           "detail_json": {
             "range": {
               "limit": 1000,
-              "from_ms": 1794876960000,
-              "to_ms": 1794880560000
+              "from_ms": 1749949200000,
+              "to_ms": 1749952800000
             },
-            "dataset_key": "ds:fuyang_pv_demo_20261117:累积电量1"
+            "dataset_key": "ds:photovoltaic_demo:累积电量1"
           }
         },
         {
@@ -1228,10 +1228,10 @@
           "detail_json": {
             "range": {
               "limit": 1000,
-              "from_ms": 1794876960000,
-              "to_ms": 1794880560000
+              "from_ms": 1749949200000,
+              "to_ms": 1749952800000
             },
-            "dataset_key": "ds:fuyang_pv_demo_20261117:有功功率2"
+            "dataset_key": "ds:photovoltaic_demo:有功功率2"
           }
         },
         {
@@ -1240,10 +1240,10 @@
           "detail_json": {
             "range": {
               "limit": 1000,
-              "from_ms": 1794876960000,
-              "to_ms": 1794880560000
+              "from_ms": 1749949200000,
+              "to_ms": 1749952800000
             },
-            "dataset_key": "ds:fuyang_pv_demo_20261117:今日发电量2"
+            "dataset_key": "ds:photovoltaic_demo:今日发电量2"
           }
         },
         {
@@ -1252,10 +1252,10 @@
           "detail_json": {
             "range": {
               "limit": 1000,
-              "from_ms": 1794876960000,
-              "to_ms": 1794880560000
+              "from_ms": 1749949200000,
+              "to_ms": 1749952800000
             },
-            "dataset_key": "ds:fuyang_pv_demo_20261117:累积电量2"
+            "dataset_key": "ds:photovoltaic_demo:累积电量2"
           }
         },
         {
@@ -1264,10 +1264,10 @@
           "detail_json": {
             "range": {
               "limit": 1000,
-              "from_ms": 1794876960000,
-              "to_ms": 1794880560000
+              "from_ms": 1749949200000,
+              "to_ms": 1749952800000
             },
-            "dataset_key": "ds:fuyang_pv_demo_20261117:有功功率3"
+            "dataset_key": "ds:photovoltaic_demo:有功功率3"
           }
         },
         {
@@ -1276,10 +1276,10 @@
           "detail_json": {
             "range": {
               "limit": 1000,
-              "from_ms": 1794876960000,
-              "to_ms": 1794880560000
+              "from_ms": 1749949200000,
+              "to_ms": 1749952800000
             },
-            "dataset_key": "ds:fuyang_pv_demo_20261117:今日发电量3"
+            "dataset_key": "ds:photovoltaic_demo:今日发电量3"
           }
         },
         {
@@ -1288,10 +1288,10 @@
           "detail_json": {
             "range": {
               "limit": 1000,
-              "from_ms": 1794876960000,
-              "to_ms": 1794880560000
+              "from_ms": 1749949200000,
+              "to_ms": 1749952800000
             },
-            "dataset_key": "ds:fuyang_pv_demo_20261117:累积电量3"
+            "dataset_key": "ds:photovoltaic_demo:累积电量3"
           }
         },
         {
@@ -1300,10 +1300,10 @@
           "detail_json": {
             "range": {
               "limit": 1000,
-              "from_ms": 1794876960000,
-              "to_ms": 1794880560000
+              "from_ms": 1749949200000,
+              "to_ms": 1749952800000
             },
-            "dataset_key": "ds:fuyang_pv_demo_20261117:有功功率4"
+            "dataset_key": "ds:photovoltaic_demo:有功功率4"
           }
         },
         {
@@ -1312,10 +1312,10 @@
           "detail_json": {
             "range": {
               "limit": 1000,
-              "from_ms": 1794876960000,
-              "to_ms": 1794880560000
+              "from_ms": 1749949200000,
+              "to_ms": 1749952800000
             },
-            "dataset_key": "ds:fuyang_pv_demo_20261117:今日发电量4"
+            "dataset_key": "ds:photovoltaic_demo:今日发电量4"
           }
         },
         {
@@ -1324,10 +1324,10 @@
           "detail_json": {
             "range": {
               "limit": 1000,
-              "from_ms": 1794876960000,
-              "to_ms": 1794880560000
+              "from_ms": 1749949200000,
+              "to_ms": 1749952800000
             },
-            "dataset_key": "ds:fuyang_pv_demo_20261117:累积电量4"
+            "dataset_key": "ds:photovoltaic_demo:累积电量4"
           }
         },
         {
@@ -1336,10 +1336,10 @@
           "detail_json": {
             "range": {
               "limit": 1000,
-              "from_ms": 1794876960000,
-              "to_ms": 1794880560000
+              "from_ms": 1749949200000,
+              "to_ms": 1749952800000
             },
-            "dataset_key": "ds:fuyang_pv_demo_20261117:有功功率5"
+            "dataset_key": "ds:photovoltaic_demo:有功功率5"
           }
         },
         {
@@ -1348,10 +1348,10 @@
           "detail_json": {
             "range": {
               "limit": 1000,
-              "from_ms": 1794876960000,
-              "to_ms": 1794880560000
+              "from_ms": 1749949200000,
+              "to_ms": 1749952800000
             },
-            "dataset_key": "ds:fuyang_pv_demo_20261117:今日发电量5"
+            "dataset_key": "ds:photovoltaic_demo:今日发电量5"
           }
         },
         {
@@ -1360,10 +1360,10 @@
           "detail_json": {
             "range": {
               "limit": 1000,
-              "from_ms": 1794876960000,
-              "to_ms": 1794880560000
+              "from_ms": 1749949200000,
+              "to_ms": 1749952800000
             },
-            "dataset_key": "ds:fuyang_pv_demo_20261117:累积电量5"
+            "dataset_key": "ds:photovoltaic_demo:累积电量5"
           }
         },
         {
@@ -1372,10 +1372,10 @@
           "detail_json": {
             "range": {
               "limit": 1000,
-              "from_ms": 1794876960000,
-              "to_ms": 1794880560000
+              "from_ms": 1749949200000,
+              "to_ms": 1749952800000
             },
-            "dataset_key": "ds:fuyang_pv_demo_20261117:有功功率6"
+            "dataset_key": "ds:photovoltaic_demo:有功功率6"
           }
         },
         {
@@ -1384,10 +1384,10 @@
           "detail_json": {
             "range": {
               "limit": 1000,
-              "from_ms": 1794876960000,
-              "to_ms": 1794880560000
+              "from_ms": 1749949200000,
+              "to_ms": 1749952800000
             },
-            "dataset_key": "ds:fuyang_pv_demo_20261117:今日发电量6"
+            "dataset_key": "ds:photovoltaic_demo:今日发电量6"
           }
         },
         {
@@ -1396,10 +1396,10 @@
           "detail_json": {
             "range": {
               "limit": 1000,
-              "from_ms": 1794876960000,
-              "to_ms": 1794880560000
+              "from_ms": 1749949200000,
+              "to_ms": 1749952800000
             },
-            "dataset_key": "ds:fuyang_pv_demo_20261117:累积电量6"
+            "dataset_key": "ds:photovoltaic_demo:累积电量6"
           }
         },
         {
@@ -1408,10 +1408,10 @@
           "detail_json": {
             "range": {
               "limit": 1000,
-              "from_ms": 1794876960000,
-              "to_ms": 1794880560000
+              "from_ms": 1749949200000,
+              "to_ms": 1749952800000
             },
-            "dataset_key": "ds:fuyang_pv_demo_20261117:有功功率7"
+            "dataset_key": "ds:photovoltaic_demo:有功功率7"
           }
         },
         {
@@ -1420,10 +1420,10 @@
           "detail_json": {
             "range": {
               "limit": 1000,
-              "from_ms": 1794876960000,
-              "to_ms": 1794880560000
+              "from_ms": 1749949200000,
+              "to_ms": 1749952800000
             },
-            "dataset_key": "ds:fuyang_pv_demo_20261117:今日发电量7"
+            "dataset_key": "ds:photovoltaic_demo:今日发电量7"
           }
         },
         {
@@ -1432,10 +1432,10 @@
           "detail_json": {
             "range": {
               "limit": 1000,
-              "from_ms": 1794876960000,
-              "to_ms": 1794880560000
+              "from_ms": 1749949200000,
+              "to_ms": 1749952800000
             },
-            "dataset_key": "ds:fuyang_pv_demo_20261117:累积电量7"
+            "dataset_key": "ds:photovoltaic_demo:累积电量7"
           }
         },
         {
@@ -1444,10 +1444,10 @@
           "detail_json": {
             "range": {
               "limit": 1000,
-              "from_ms": 1794876960000,
-              "to_ms": 1794880560000
+              "from_ms": 1749949200000,
+              "to_ms": 1749952800000
             },
-            "dataset_key": "ds:fuyang_pv_demo_20261117:有功功率8"
+            "dataset_key": "ds:photovoltaic_demo:有功功率8"
           }
         },
         {
@@ -1456,10 +1456,10 @@
           "detail_json": {
             "range": {
               "limit": 1000,
-              "from_ms": 1794876960000,
-              "to_ms": 1794880560000
+              "from_ms": 1749949200000,
+              "to_ms": 1749952800000
             },
-            "dataset_key": "ds:fuyang_pv_demo_20261117:今日发电量8"
+            "dataset_key": "ds:photovoltaic_demo:今日发电量8"
           }
         },
         {
@@ -1468,10 +1468,10 @@
           "detail_json": {
             "range": {
               "limit": 1000,
-              "from_ms": 1794876960000,
-              "to_ms": 1794880560000
+              "from_ms": 1749949200000,
+              "to_ms": 1749952800000
             },
-            "dataset_key": "ds:fuyang_pv_demo_20261117:累积电量8"
+            "dataset_key": "ds:photovoltaic_demo:累积电量8"
           }
         },
         {
@@ -1480,10 +1480,10 @@
           "detail_json": {
             "range": {
               "limit": 1000,
-              "from_ms": 1794876960000,
-              "to_ms": 1794880560000
+              "from_ms": 1749949200000,
+              "to_ms": 1749952800000
             },
-            "dataset_key": "ds:fuyang_pv_demo_20261117:有功功率9"
+            "dataset_key": "ds:photovoltaic_demo:有功功率9"
           }
         },
         {
@@ -1492,10 +1492,10 @@
           "detail_json": {
             "range": {
               "limit": 1000,
-              "from_ms": 1794876960000,
-              "to_ms": 1794880560000
+              "from_ms": 1749949200000,
+              "to_ms": 1749952800000
             },
-            "dataset_key": "ds:fuyang_pv_demo_20261117:今日发电量9"
+            "dataset_key": "ds:photovoltaic_demo:今日发电量9"
           }
         },
         {
@@ -1504,10 +1504,10 @@
           "detail_json": {
             "range": {
               "limit": 1000,
-              "from_ms": 1794876960000,
-              "to_ms": 1794880560000
+              "from_ms": 1749949200000,
+              "to_ms": 1749952800000
             },
-            "dataset_key": "ds:fuyang_pv_demo_20261117:累积电量9"
+            "dataset_key": "ds:photovoltaic_demo:累积电量9"
           }
         },
         {
@@ -1516,10 +1516,10 @@
           "detail_json": {
             "range": {
               "limit": 1000,
-              "from_ms": 1794876960000,
-              "to_ms": 1794880560000
+              "from_ms": 1749949200000,
+              "to_ms": 1749952800000
             },
-            "dataset_key": "ds:fuyang_pv_demo_20261117:有功功率10"
+            "dataset_key": "ds:photovoltaic_demo:有功功率10"
           }
         },
         {
@@ -1528,10 +1528,10 @@
           "detail_json": {
             "range": {
               "limit": 1000,
-              "from_ms": 1794876960000,
-              "to_ms": 1794880560000
+              "from_ms": 1749949200000,
+              "to_ms": 1749952800000
             },
-            "dataset_key": "ds:fuyang_pv_demo_20261117:今日发电量10"
+            "dataset_key": "ds:photovoltaic_demo:今日发电量10"
           }
         },
         {
@@ -1540,10 +1540,10 @@
           "detail_json": {
             "range": {
               "limit": 1000,
-              "from_ms": 1794876960000,
-              "to_ms": 1794880560000
+              "from_ms": 1749949200000,
+              "to_ms": 1749952800000
             },
-            "dataset_key": "ds:fuyang_pv_demo_20261117:累积电量10"
+            "dataset_key": "ds:photovoltaic_demo:累积电量10"
           }
         },
         {
@@ -1552,10 +1552,10 @@
           "detail_json": {
             "range": {
               "limit": 1000,
-              "from_ms": 1794876960000,
-              "to_ms": 1794880560000
+              "from_ms": 1749949200000,
+              "to_ms": 1749952800000
             },
-            "dataset_key": "ds:fuyang_pv_demo_20261117:有功功率11"
+            "dataset_key": "ds:photovoltaic_demo:有功功率11"
           }
         },
         {
@@ -1564,10 +1564,10 @@
           "detail_json": {
             "range": {
               "limit": 1000,
-              "from_ms": 1794876960000,
-              "to_ms": 1794880560000
+              "from_ms": 1749949200000,
+              "to_ms": 1749952800000
             },
-            "dataset_key": "ds:fuyang_pv_demo_20261117:今日发电量11"
+            "dataset_key": "ds:photovoltaic_demo:今日发电量11"
           }
         },
         {
@@ -1576,10 +1576,10 @@
           "detail_json": {
             "range": {
               "limit": 1000,
-              "from_ms": 1794876960000,
-              "to_ms": 1794880560000
+              "from_ms": 1749949200000,
+              "to_ms": 1749952800000
             },
-            "dataset_key": "ds:fuyang_pv_demo_20261117:累积电量11"
+            "dataset_key": "ds:photovoltaic_demo:累积电量11"
           }
         },
         {
@@ -1588,10 +1588,10 @@
           "detail_json": {
             "range": {
               "limit": 1000,
-              "from_ms": 1794876960000,
-              "to_ms": 1794880560000
+              "from_ms": 1749949200000,
+              "to_ms": 1749952800000
             },
-            "dataset_key": "ds:fuyang_pv_demo_20261117:有功功率12"
+            "dataset_key": "ds:photovoltaic_demo:有功功率12"
           }
         },
         {
@@ -1600,10 +1600,10 @@
           "detail_json": {
             "range": {
               "limit": 1000,
-              "from_ms": 1794876960000,
-              "to_ms": 1794880560000
+              "from_ms": 1749949200000,
+              "to_ms": 1749952800000
             },
-            "dataset_key": "ds:fuyang_pv_demo_20261117:今日发电量12"
+            "dataset_key": "ds:photovoltaic_demo:今日发电量12"
           }
         },
         {
@@ -1612,10 +1612,10 @@
           "detail_json": {
             "range": {
               "limit": 1000,
-              "from_ms": 1794876960000,
-              "to_ms": 1794880560000
+              "from_ms": 1749949200000,
+              "to_ms": 1749952800000
             },
-            "dataset_key": "ds:fuyang_pv_demo_20261117:累积电量12"
+            "dataset_key": "ds:photovoltaic_demo:累积电量12"
           }
         }
       ]
@@ -1631,7 +1631,7 @@
       "z_index": 1,
       "is_visible": true,
       "config_json": {
-        "text": "组串逆变器 12 台 · 办公楼逆变器 2 台 · 气象站 GF1-QXZ 17 项",
+        "text": "逆变器监控 · 气象监测",
         "align": "left",
         "vAlign": "center",
         "opacity": 0.55,
@@ -1654,7 +1654,7 @@
       "z_index": 1,
       "is_visible": true,
       "config_json": {
-        "text": "测试数据 · 人工台账快照（非现场采集） · 汇总与明细同源",
+        "text": "演示数据 · 汇总与明细同源",
         "align": "center",
         "vAlign": "center",
         "opacity": 0.55,
@@ -1678,7 +1678,7 @@
       "is_visible": true,
       "config_json": {
         "glow": true,
-        "text": "阜阳光伏电站 · 智慧运维大屏",
+        "text": "光伏电站 · 智慧运维大屏",
         "align": "center",
         "vAlign": "center",
         "fontSize": 30,
@@ -1726,7 +1726,7 @@
       "z_index": 1,
       "is_visible": true,
       "config_json": {
-        "text": "装机 1300 kWp 为演示假设 · 预测按测试值算术推演",
+        "text": "演示装机 900 kWp · 预测按演示值推算",
         "align": "right",
         "vAlign": "center",
         "opacity": 0.55,
@@ -1749,7 +1749,7 @@
       "z_index": 1,
       "is_visible": true,
       "config_json": {
-        "text": "安徽 · 阜阳",
+        "text": "演示场站",
         "align": "left",
         "vAlign": "center",
         "opacity": 0.7,
@@ -1841,10 +1841,10 @@
           "detail_json": {
             "range": {
               "limit": 1000,
-              "from_ms": 1794876960000,
-              "to_ms": 1794880560000
+              "from_ms": 1749949200000,
+              "to_ms": 1749952800000
             },
-            "dataset_key": "ds:fuyang_pv_demo_20261117:总功率"
+            "dataset_key": "ds:photovoltaic_demo:总功率"
           }
         }
       ]
@@ -1928,10 +1928,10 @@
           "detail_json": {
             "range": {
               "limit": 1000,
-              "from_ms": 1794876960000,
-              "to_ms": 1794880560000
+              "from_ms": 1749949200000,
+              "to_ms": 1749952800000
             },
-            "dataset_key": "ds:fuyang_pv_demo_20261117:今日总发电量"
+            "dataset_key": "ds:photovoltaic_demo:今日总发电量"
           }
         }
       ]
@@ -2015,10 +2015,10 @@
           "detail_json": {
             "range": {
               "limit": 1000,
-              "from_ms": 1794876960000,
-              "to_ms": 1794880560000
+              "from_ms": 1749949200000,
+              "to_ms": 1749952800000
             },
-            "dataset_key": "ds:fuyang_pv_demo_20261117:累积总电量"
+            "dataset_key": "ds:photovoltaic_demo:累积总电量"
           }
         }
       ]
@@ -2103,10 +2103,10 @@
           "detail_json": {
             "range": {
               "limit": 1000,
-              "from_ms": 1794876960000,
-              "to_ms": 1794880560000
+              "from_ms": 1749949200000,
+              "to_ms": 1749952800000
             },
-            "dataset_key": "ds:fuyang_pv_demo_20261117:辐射"
+            "dataset_key": "ds:photovoltaic_demo:辐射"
           }
         }
       ]
@@ -2193,10 +2193,10 @@
           "detail_json": {
             "range": {
               "limit": 1000,
-              "from_ms": 1794876960000,
-              "to_ms": 1794880560000
+              "from_ms": 1749949200000,
+              "to_ms": 1749952800000
             },
-            "dataset_key": "ds:fuyang_pv_demo_20261117:转化率"
+            "dataset_key": "ds:photovoltaic_demo:转化率"
           }
         }
       ]
@@ -2292,7 +2292,7 @@
             "unit": "kWh",
             "precision": 2,
             "range": {
-              "target": 450
+              "target": 600
             }
           }
         ],
@@ -2329,10 +2329,10 @@
           "detail_json": {
             "range": {
               "limit": 1000,
-              "from_ms": 1794876960000,
-              "to_ms": 1794880560000
+              "from_ms": 1749949200000,
+              "to_ms": 1749952800000
             },
-            "dataset_key": "ds:fuyang_pv_demo_20261117:预测今日发电量"
+            "dataset_key": "ds:photovoltaic_demo:预测今日发电量"
           }
         }
       ]
@@ -2428,7 +2428,7 @@
             "unit": "kW",
             "precision": 1,
             "range": {
-              "target": 130
+              "target": 120
             }
           }
         ],
@@ -2459,10 +2459,10 @@
           "detail_json": {
             "range": {
               "limit": 1000,
-              "from_ms": 1794876960000,
-              "to_ms": 1794880560000
+              "from_ms": 1749949200000,
+              "to_ms": 1749952800000
             },
-            "dataset_key": "ds:fuyang_pv_demo_20261117:预测发电功率"
+            "dataset_key": "ds:photovoltaic_demo:预测发电功率"
           }
         }
       ]

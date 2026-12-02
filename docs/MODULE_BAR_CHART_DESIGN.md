@@ -62,7 +62,7 @@ config 侧的数组里；「配了 6 组先接 2 组」是常态，实体钉行�
 
 ## 2. 两档的类目轴不是一回事
 
-这是本模块与参考仓 BK 的 `bar` 差别最大的一处：BK 的 `grouped/stacked/percent`
+这是本模块与旧系统的 `bar` 差别最大的一处：旧系统的 `grouped/stacked/percent`
 由**手填的静态矩阵**驱动，option 形状与「一行一个系列 × 时间桶做类目」根本不同，
 **逐行照抄它的 `option.ts` 只会得到一份画不出东西的合法 option**。
 
@@ -278,7 +278,7 @@ echarts 6 的缺省行为（按外框收缩，连轴名一起算）比它更精�
   前面一行一断线，后面每一行的颜色都跟着挪一格，屏上看着像换了一套配色。
 - 逐行固定色压过色板，只填 `var(--…)` 引用才跟着换肤走。
 - **绝不写 `color: ''`**：echarts 会把空串当成一种颜色画出透明的柱；取不到就省掉那个键（`withColor()`）。
-- ⚠ BK 的 `--chart-series-1..5` / `--chart-cold` / `--chart-hot` 在本仓**全部不存在**。
+- ⚠ 旧系统的 `--chart-series-1..5` / `--chart-cold` / `--chart-hot` 在本仓**全部不存在**。
 - 提示框的函数 formatter 返回值被 echarts 原样 `innerHTML`，逐段过 `escapeHtml()`；
   反过来柱面标签走 canvas，不解析 HTML 实体，转义了只会把 `&` 显示成 `&amp;`。
   两处口径相反，各钉一条用例。

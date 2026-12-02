@@ -121,7 +121,7 @@ function signIn(codes: string[]): void {
   const auth = useAuthStore()
   auth.user = {
     id: 'u1',
-    username: 'heyufan',
+    username: 'demo-user',
     permissions: codes,
     role_permissions: codes,
   } as never

@@ -1,14 +1,13 @@
 # 信息卡片模块族（`info-card` / `info-list` / `info-feed` / `gauge-card`）— 设计
 
-参考仓 `DigitalTwinBK` 有 15 个「能源银行定制」信息展示模块。它们其实是同一件事的 15 次重写：
+旧系统有 15 个定制信息展示模块。它们其实是同一件事的 15 次重写：
 都走 `ModulePanel` + 阈值表 + 「缺值显 —、真实 0 显 0」，差别只在**外壳形态、行内编排、装饰件**
 这三类观感上。这一版把它们收敛成 **4 个通用模块**，观感做成正交的档位维度，15 种既有观感
 做成一键预设。
 
 本文是 [DASHBOARD_DESIGN](DASHBOARD_DESIGN.md) §5「新增一个模块 = 1 个目录 + 1 行注册」的
-第三到第六次兑现，体例参考历史的
-[实时数值模块设计](https://github.com/timestone-org/digital-twin/blob/fd0b7fa6d8b96ba199910949da276fe6250cbc82/docs/MODULE_METRIC_CARD_DESIGN.md)与
-[MODULE_ACTION_BUTTON_DESIGN](MODULE_ACTION_BUTTON_DESIGN.md)。
+第三到第六次兑现，体例参考[动作按钮设计](MODULE_ACTION_BUTTON_DESIGN.md)。
+旧版实时数值模块设计可用 `git show fd0b7fa6d:docs/MODULE_METRIC_CARD_DESIGN.md` 查看。
 
 ---
 
@@ -28,7 +27,7 @@
 | 10 | 时刻来源单独一档 `timeSource`（采样 / 告警起始 / 绑定文本） | `alarm-list` 的 `.al-time` 显示的是**告警起始时刻**（组件侧 `sinceMap`，key 来自 `compute.ts` 的 `rowSignature`），不是采样时刻。两个语义占同一档时落地必然二选一，而墙上那个时刻错了看不出来 |
 | 11 | `work-order-list` 的四个字符串槽由**绑定**供给 | 它的 `bindings` 里 `dept / status / desc / time` 四个子槽全可绑，`status` 还带 `enumMap { 0:'pending', 1:'running', 2:'done' }`。收成一个文本槽就做不出「后端推送的工单列表」。改法见 §6.2 |
 | 12 | 四个模块 = **四轮 PR、四次机械豁免**，一次超限例外都不申请 | [AC_DATA_LANDING](AC_DATA_LANDING.md) 的「记录在案的例外」自陈**不能借用旧条款**（那篇的原文：这是一次新的、需要显式批准的例外）。而 `_is_module_landing()` 对每个 base 上不存在的模块目录各给一次豁免 |
-| 13 | 领域公式与计算源浮层都不迁 | 净产能三级回退 / COP 推导 / `V×ΔT×1.163` 水储能是能源银行的领域算法；`kpi-group` 的 ⓘ 计算源浮层三个子字段吃掉行内预算的三成。两者都进 §14 |
+| 13 | 领域公式与计算源浮层都不迁 | 净产能三级回退 / COP 推导 / `V×ΔT×1.163` 水储能是旧系统的领域算法；`kpi-group` 的 ⓘ 计算源浮层三个子字段吃掉行内预算的三成。两者都进 §14 |
 
 ---
 
@@ -75,7 +74,7 @@
 的 `<table>` 禁令只扫 `app/src`（`check_pages_have_no_raw_table` 的 `_sources(APP / "src")`），
 模块包不在扫描面内；用 grid 的理由不是闸门，是列宽要跟着配置走（§2.4）。
 
-**`icon-kpi-group` 与 `kpi-group` 的「不可合并」在参考仓成立，在这里不成立。** BK 的 fileoverview
+**`icon-kpi-group` 与 `kpi-group` 的「不可合并」在参考仓成立，在这里不成立。** 旧系统的 fileoverview
 自陈「合并需新增 20+ 字段并让模板分叉两套 DOM」。逐项对照后两者真正的差只有四个正交维度：
 外壳（`plain` / `card`）、图标形态（无 / 圆形容器）、图标方位（左 / 上）、数值填充（纯色 / 渐变文字）。
 「20+ 字段」是**没有维度化**的后果。
@@ -1055,7 +1054,7 @@ config + values + meta.slots ──► rows.ts / cells.ts ──► RowView[] / 
 
 
 > ⚠ **`info-card` 落地时逐条对回参考源码，逮到 §5.2 / §1.3 六处与源码不符，一律以源码为准。**
-> 源码在 `DigitalTwinBK/web/packages/modules/src/modules/{kpi-card,kpi-group,icon-kpi-group}/`。
+> 旧系统的源码在 `web/packages/modules/src/modules/{kpi-card,kpi-group,icon-kpi-group}/`。
 >
 > 1. **`columns` 的档值是字符串不是数字。** 源码 `icon-kpi-group/format.ts` 的
 >    `COLUMN_VALUES` 与 `Component.vue` 的 `cfgStr(columns,'2')` 都按字符串比。
@@ -1083,7 +1082,7 @@ config + values + meta.slots ──► rows.ts / cells.ts ──► RowView[] / 
 
 
 > ⚠ **以下 6 条是 `info-list` 落地时逐行对回参考源码才发现的，文档此前没有记。**
-> 一律以 `DigitalTwinBK/web/packages/modules/src/modules/<模块>/` 的源码为准。
+> 一律以旧系统中 `web/packages/modules/src/modules/<模块>/` 的源码为准。
 >
 > 1. **hover 底色三处不同**：`tag-table` 6% · `terminal-list-v2` 8% · `source-list` 12%。
 >    收成一档取 8%（中位数），另外两个模块的 hover 深浅与参考仓差一点。
@@ -1103,7 +1102,7 @@ config + values + meta.slots ──► rows.ts / cells.ts ──► RowView[] / 
 
 
 > ⚠ **以下 6 条是 `gauge-card` 落地时逐行对回参考源码才发现的，文档此前没有记。**
-> 一律以 `DigitalTwinBK/web/packages/modules/src/modules/{target-progress,entity-gauge}/`
+> 一律以旧系统中 `web/packages/modules/src/modules/{target-progress,entity-gauge}/`
 > 的源码为准。⚠ §1.3 里 `entity-gauge` 那四行写的是四档的**取值并集**，不是各档的取值。
 >
 > 1. **横向条那一档的标签在读数右侧、11 号**（`.eg-label--inline`：与读数同基线、
@@ -1129,7 +1128,7 @@ config + values + meta.slots ──► rows.ts / cells.ts ──► RowView[] / 
 
 
 > ⚠ **以下 9 条是 `info-feed` 落地时逐行对回参考源码才发现的，文档此前没有记。**
-> 一律以 `DigitalTwinBK/web/packages/modules/src/modules/feed-list/` 的源码为准。
+> 一律以旧系统中 `web/packages/modules/src/modules/feed-list/` 的源码为准。
 >
 > 1. **时刻不加粗。** 源码 `.fl-time` 只有 flex / 字号 / 色 / `nowrap`，加粗的只有
 >    `.fl-level`（`font-weight: 600`）。落地时先照 `info-list` 的读数写了 600，对回源码后收回——
@@ -1151,7 +1150,7 @@ config + values + meta.slots ──► rows.ts / cells.ts ──► RowView[] / 
 >    `row.text` 已经是 `text || NO_DATA`，于是没推正文的那一条会把「—」当值发出去，
 >    下游的筛选联动被设成「—」而两边都不报错。新模型拆成 `text`（画）与 `pickValue`（抛）两个字段。
 > 7. **时刻的等宽走 `--font-mono` 而不是七段数码管。** 源码 `.fl-time` 挂的是全局
->    `dt-digit`（BK 的 `--font-digit` + `tabular-nums` + `letter-spacing: .02em`）；本仓模块包
+>    `dt-digit`（旧系统的 `--font-digit` + `tabular-nums` + `letter-spacing: .02em`）；本仓模块包
 >    没有那一档字体，按 `info-list` 的口径落成 `--font-mono` + `tabular-nums`。字形不同是有意的。
 > 8. **默认尺寸取 §1.1 而不是源码。** 源码是 400×200 / min 160×80，§1.1 定的是 400×260 /
 >    min 160×96：新模型多了级别文字与两档行内边距，200 高摆不下三条还留出滚动余量。
@@ -1182,7 +1181,7 @@ config + values + meta.slots ──► rows.ts / cells.ts ──► RowView[] / 
    新模型的 `meter` 件把 label + 百分比读数 + 条绑在一起，于是变成
    「能效 ⟷ 占比 xx% ▓▓▓」。同一行、同样的信息、列分割点不同。
 6. **`source-list` 的行 tooltip 与领域公式不迁。** 净产能三级回退、COP 推导、
-   `V × ΔT × 1.163` 水储能都是能源银行的领域算法，不是卡片样式。派生值走绑定的
+   `V × ΔT × 1.163` 水储能都是旧系统的领域算法，不是卡片样式。派生值走绑定的
    `computed` 来源或台账层。代价是 `source-card` / `vessel-card` 两个预设要现场先配几条
    `computed` 绑定才有「能效 / 储能」这两个数。
    ⚠ 顺带记下参考仓那处双真源：`baselineTempC` 在 `vessel-list/index.ts` 的 `itemSchema.default`

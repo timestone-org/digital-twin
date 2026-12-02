@@ -65,8 +65,7 @@ OPC UA 节点浏览、层级图、空调空间、空调模型、开机事件与�
 
 ## 字体与授权
 
-本软件使用并随包分发 HarmonyOS Sans SC，字体版权归 Huawei Device Co., Ltd.；
-资源保持官方原件，授权全文与来源说明见
+本软件使用并随包分发 HarmonyOS Sans SC 官方字体原件。授权全文与来源说明见
 [`packages/tokens/src/fonts/`](packages/tokens/src/fonts/)，发布物同时保留
 [`THIRD_PARTY_NOTICES.txt`](app/public/THIRD_PARTY_NOTICES.txt)。
 

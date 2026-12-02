@@ -15,7 +15,7 @@ const REAL = [
   '<tool_call>',
   '<function=kb.read_chunk>',
   '<parameter=chunk_id>',
-  '01a069c3-c4e7-7795-b862-a5cf4785e10c',
+  '00000000-0000-4000-8000-000000000001',
   '</parameter>',
   '</function>',
   '</tool_call>',

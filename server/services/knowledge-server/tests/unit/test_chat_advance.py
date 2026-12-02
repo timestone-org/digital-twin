@@ -252,18 +252,18 @@ def test_the_prompt_warns_that_out_of_scope_bases_are_refused() -> None:
 
 
 def test_point_search_receipts_leave_room_for_the_followup_tools() -> None:
-    source = "01a05b86-6ea7-7ec6-bda7-4fc9b34f5a20"
+    source = "10000000-0000-4000-8000-000000000001"
     names = [
-        "余热回收系统:水箱4水温(℃)（动力水箱）",
-        "余热回收系统:水箱2水温(℃)（联合工房洗浴水箱）",
-        "余热回收系统:水箱3水温(℃)（补充水箱）",
-        "余热回收系统:水箱1温度（培训楼水箱）",
+        "循环供水系统:水箱4水温(℃)（生产区循环水箱）",
+        "循环供水系统:水箱2水温(℃)（设备间循环水箱）",
+        "循环供水系统:水箱3水温(℃)（办公区补水箱）",
+        "循环供水系统:水箱1温度（设备间备用水箱）",
     ]
     codes = [
-        "YR.YR.DB149.REAL402",
-        "YR.YR.DB7.REAL236",
-        "YR.YR.DB7.REAL60",
-        "YR.YR.DB30.REAL14",
+        "demo.line.DB20.REAL100",
+        "demo.line.DB20.REAL104",
+        "demo.line.DB20.REAL108",
+        "demo.line.DB20.REAL112",
     ]
     raw = json.dumps(
         {
@@ -271,7 +271,7 @@ def test_point_search_receipts_leave_room_for_the_followup_tools() -> None:
                 {
                     "id": str(uuid.uuid4()),
                     "source_id": source,
-                    "source_name": "3D数据服务器",
+                    "source_name": "示例数据源",
                     "node_key": f"{source}:{code}",
                     "code": code,
                     "name": name,

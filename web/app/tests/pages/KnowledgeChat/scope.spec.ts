@@ -90,7 +90,7 @@ function signIn(): void {
   const auth = useAuthStore()
   auth.user = {
     id: 'u1',
-    username: 'heyufan',
+    username: 'demo-user',
     permissions: ['knowledge:use'],
     role_permissions: ['knowledge:use'],
   } as never

@@ -3,7 +3,7 @@ name: 缺陷报告
 about: 提供可复现的普通功能问题
 ---
 
-安全问题请使用 [GitHub 私密报告](https://github.com/timestone-org/digital-twin/security/advisories/new)。
+安全问题请在本仓库的 **Security and quality** 页面选择 **Report a vulnerability** 私密报告。
 
 ## 版本和环境
 

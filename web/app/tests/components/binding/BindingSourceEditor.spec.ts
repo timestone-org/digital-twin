@@ -186,7 +186,7 @@ describe('历史序列', () => {
     const current = binding({
       sourceKind: 'dataset',
       detailJson: {
-        datasetKey: 'ds:nyyh:输入',
+        datasetKey: 'ds:demo_heat_recovery:输入',
         range: { lastWindow: 'today' },
         timezone: 'Asia/Shanghai',
       },
@@ -198,19 +198,21 @@ describe('历史序列', () => {
     expect(timezone?.props('modelValue')).toBe('Asia/Shanghai')
     timezone?.vm.$emit('update:modelValue', 'UTC')
     expect(written(wrapper).detailJson).toEqual({
-      datasetKey: 'ds:nyyh:输入',
+      datasetKey: 'ds:demo_heat_recovery:输入',
       range: { lastWindow: 'today' },
       timezone: 'UTC',
     })
-    wrapper.findComponent(DatasetRefField).vm.$emit('pick', 'ds:nyyh:输出')
+    wrapper
+      .findComponent(DatasetRefField)
+      .vm.$emit('pick', 'ds:demo_heat_recovery:输出')
     expect(written(wrapper).detailJson).toEqual({
-      datasetKey: 'ds:nyyh:输出',
+      datasetKey: 'ds:demo_heat_recovery:输出',
       range: { lastWindow: 'today' },
       timezone: 'Asia/Shanghai',
     })
     await wrapper.find('.dt-input__el').setValue('7d')
     expect(written(wrapper).detailJson).toEqual({
-      datasetKey: 'ds:nyyh:输入',
+      datasetKey: 'ds:demo_heat_recovery:输入',
       range: { lastWindow: '7d' },
       timezone: 'Asia/Shanghai',
     })
@@ -221,7 +223,7 @@ describe('历史序列', () => {
       binding({
         sourceKind: 'dataset',
         detailJson: {
-          datasetKey: 'ds:nyyh:输入',
+          datasetKey: 'ds:demo_heat_recovery:输入',
           range: { lastWindow: 'today' },
           timezone: 'UTC',
         },
@@ -235,7 +237,7 @@ describe('历史序列', () => {
     timezoneInput()?.vm.$emit('update:modelValue', '')
     const next = written(wrapper)
     expect(next.detailJson).toEqual({
-      datasetKey: 'ds:nyyh:输入',
+      datasetKey: 'ds:demo_heat_recovery:输入',
       range: { lastWindow: 'today' },
     })
     await wrapper.setProps({ binding: next })

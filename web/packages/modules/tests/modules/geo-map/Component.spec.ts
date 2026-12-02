@@ -39,7 +39,7 @@ describe('地理地图', () => {
         config: {
           title: '地图',
           highlightRegion: '安徽省',
-          markers: [{ label: '阜阳卷烟厂', lng: 115.81, lat: 32.89 }],
+          markers: [{ label: '示例站点', lng: 117, lat: 31 }],
         },
         values: {},
       },
@@ -48,7 +48,7 @@ describe('地理地图', () => {
     expect(wrapper.findAll('.geo-map__highlight').length).toBe(1)
     await wrapper.get('[role="button"]').trigger('click')
     expect(wrapper.emitted('interaction')).toEqual([
-      [{ event: 'click', value: '阜阳卷烟厂' }],
+      [{ event: 'click', value: '示例站点' }],
     ])
     await wrapper.setProps({
       config: { showCapitals: false, showCapitalLabel: false, markers: [{}] },

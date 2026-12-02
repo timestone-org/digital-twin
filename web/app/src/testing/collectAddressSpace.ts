@@ -1,10 +1,10 @@
 /**
- * @fileoverview 现场那台 KEPServerEX（保定SCADA）地址空间的一片真实切面。
+ * @fileoverview OPC UA 地址空间浏览夹具，覆盖易漏的节点形状。
  *
- * ⚠ 手编的夹具编不出这几种形状，而它们正是出问题的地方：
+ * 夹具覆盖三种浏览边界：
  * - `has_children` 恒等于「不是变量」，所以**空对象节点也声称有子节点**
  *   （`i=2295` VendorServerInfo、`i=3706` 浏览回来都是空的）。
- * - 数字 NodeId（`i=2253`）与字符串 NodeId（`ns=2;s=测试`）混在一棵树上。
+ * - 数字 NodeId（`i=2253`）和字符串 NodeId（`ns=2;s=_System`）共存。
  * - 同名不同址的兄弟（两个 `NamingRule`）。
  */
 import type { CollectBrowseItem, CollectSubtreeItem } from '@dt/contracts'
@@ -14,8 +14,7 @@ export const ROOT = '__root__'
 
 /**
  * 夹具里记的是这棵树的**形状**，不含值类型。
- * ⚠ 类型另外补（`typed`）：这份切面是照着现场的浏览回包抄的，而那时的浏览
- * 还不回类型；用它测形状，不用它测类型预选。
+ * `typed` 为变量补统一类型。夹具用于验证地址空间形状。
  */
 type FixtureItem = Omit<CollectBrowseItem, 'data_type'>
 
