@@ -9,6 +9,7 @@
  * 新屏的内容覆盖成旧屏的，且没有任何报错。
  */
 import type { ModuleManifest } from '@dt/contracts'
+import { PERMISSION_CODES } from '@dt/contracts'
 import { getModule, listModules } from '@dt/modules'
 import { useConfirm, useToast } from '@dt/ui'
 import { computed, onUnmounted, provide, ref } from 'vue'
@@ -22,6 +23,7 @@ import { snapStep } from '@/features/dashboard/canvasSnap'
 import PointBindingChoiceDialog from '@/features/dashboard/PointBindingChoiceDialog.vue'
 import { migrateLegacyEditorLayout } from '@/features/workspace/legacyEditorLayout'
 import { DASHBOARD_THEME_KEY } from '@/features/dashboard/useDashboardTheme'
+import { useAuthStore } from '@/stores/auth'
 import { createEditorActions } from './scripts/editorActions'
 import { useEditorDataSources } from './scripts/useEditorDataSources'
 import { createArrangeActions } from './scripts/editorArrange'
@@ -34,16 +36,19 @@ import { createEditorInspector } from './scripts/useEditorInspector'
 import { DtResizableLayout } from '@dt/ui'
 import { createEditorSurface } from './scripts/useEditorSurface'
 import { useEditorVisibility } from './scripts/useEditorVisibility'
+import { useOfflineBindings } from './scripts/useOfflineBindings'
 import EditorCanvas from './components/EditorCanvas.vue'
 import EditorNotices from './components/EditorNotices.vue'
 import EditorOverlays from './components/EditorOverlays.vue'
 import EditorToolbar from './components/EditorToolbar.vue'
 import LeftRail from './components/LeftRail.vue'
+import OfflineBindingDialog from './components/OfflineBindingDialog.vue'
 import RightRail from './components/RightRail.vue'
 
 const route = useRoute()
 const toast = useToast()
 const confirm = useConfirm()
+const auth = useAuthStore()
 
 installDashboardModules()
 
@@ -121,6 +126,14 @@ const ops = createEditorPageOps({
   getManifest,
 })
 
+const offline = useOfflineBindings({
+  file,
+  editor,
+  getManifest,
+  isMetaDirty: () => meta.isDirty.value,
+  onSaved: (count) => toast.success(`已保存 ${count} 条点位绑定`),
+})
+
 const extras = useEditorExtras({
   editor,
   actions,
@@ -136,7 +149,12 @@ const extras = useEditorExtras({
   isMetaDirty: () => meta.isDirty.value,
   removeSelected: () => void ops.removeSelected(),
   openSubEditor: ops.openSubEditor,
-  consumePicker: () => ops.consumePicker(),
+  consumePicker: () => {
+    if (!offline.open.value) return ops.consumePicker()
+    offline.setOpen(false)
+    return true
+  },
+  modalOpen: () => offline.open.value,
   confirm,
   stageEl: () => canvasRef.value?.stageRef ?? null,
   centerOn,
@@ -177,6 +195,7 @@ onUnmounted(file.dispose)
         :can-redo="editor.canRedo.value"
         :saving="file.saving.value"
         :has-conflict="file.conflict.value !== null"
+        :show-offline-bindings="auth.can([PERMISSION_CODES.collectView])"
         :zoom="zoom"
         :fit-scale="fitScale"
         :snap="snap"
@@ -190,6 +209,7 @@ onUnmounted(file.dispose)
         @help="extras.helpOpen.value = true"
         @preview="extras.previewOpen.value = true"
         @export="extras.exportJson"
+        @offline-bindings="offline.setOpen(true)"
       />
     </template>
 
@@ -297,6 +317,19 @@ onUnmounted(file.dispose)
       operation="export"
       :dashboard-name="file.dashboard.value?.name ?? ''"
       @submit="extras.confirmExport"
+    />
+
+    <OfflineBindingDialog
+      :open="offline.open.value"
+      :working="offline.working.value"
+      :blocked="offline.blocked.value"
+      :error="offline.error.value"
+      :review="offline.review.value"
+      :can-apply="offline.canApply.value"
+      @update:open="offline.setOpen"
+      @export="offline.exportTemplate"
+      @preview="offline.preview"
+      @apply="offline.apply"
     />
 
     <EditorOverlays

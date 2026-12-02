@@ -23,6 +23,7 @@ const props = defineProps<{
   canRedo: boolean
   saving: boolean
   hasConflict: boolean
+  showOfflineBindings?: boolean
   /** null = 跟随适应窗口。 */
   zoom: CanvasZoom
   /** 适应窗口的实际倍率，「适应」那一档要显示它才知道被压到了多少。 */
@@ -41,6 +42,7 @@ const emit = defineEmits<{
   help: []
   preview: []
   export: []
+  offlineBindings: []
 }>()
 
 const SNAP_MODES: readonly DtSegmentedOption[] = [
@@ -189,6 +191,16 @@ function pickStep(value: string): void {
 
     <!-- 文件组：出入与落盘。保存是全条唯一的实心键，它是这里的终点 -->
     <div class="dt-toolbar__group">
+      <DtIconButton
+        v-if="showOfflineBindings"
+        size="sm"
+        variant="ghost"
+        intent="neutral"
+        icon="table"
+        label="离线点位绑定"
+        tooltip="离线点位绑定"
+        @click="emit('offlineBindings')"
+      />
       <DtIconButton
         size="sm"
         variant="ghost"

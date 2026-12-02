@@ -4,8 +4,6 @@ import { ref, type Ref } from 'vue'
 import type { DashboardPayload } from '@dt/contracts'
 import type { DesignSize, GetModuleManifest } from '@dt/runtime'
 
-import { exportDashboard } from '@/api/dashboardTransfer'
-import { fromExportPackage } from '@/api/dashboardTransferWire'
 import { useAiPanel, type AiPanel } from '@/composables/useAiPanel'
 import type { DashboardEditor } from '@/composables/useDashboardEditor'
 import type {
@@ -15,7 +13,6 @@ import type {
 import type { CanvasZoom } from '@/features/dashboard/canvasZoom'
 import type { SaveOutcome } from '@/features/ai/saveTool'
 import type { ReadPointSample } from '@/runtime/bindingReader'
-import { downloadJson } from '@/utils/downloadJson'
 import { createEditorSurface } from './aiSurface'
 import type { MetaChrome } from './aiSurfaceTypes'
 import type { EditorActions } from './editorActions'
@@ -27,6 +24,7 @@ import {
 } from './useEditorContextMenu'
 import { clearDraft } from './editorDraft'
 import { captureThumbnail } from './editorThumbnail'
+import { exportDashboardFile } from './editorDashboardExport'
 
 export interface EditorExtrasDeps {
   editor: DashboardEditor
@@ -46,6 +44,7 @@ export interface EditorExtrasDeps {
   openSubEditor: (nodeId: string) => void
   /** Esc 的前置出口（关挑点面板）。 */
   consumePicker: () => boolean
+  modalOpen?: () => boolean
   /** ops.save；截图挂在它成功之后。回执带失败原因，助手那条保存工具要如实抛。 */
   save: () => Promise<SaveOutcome>
   isMetaDirty: () => boolean
@@ -147,22 +146,6 @@ export function useEditorExtras(deps: EditorExtrasDeps): EditorExtras {
   // ⚠ 助手与工具栏共用保存出口，确保清草稿与缩略图一致
   const ai = aiPanelOf(deps, saveWithThumbnail)
 
-  // ⚠ 导入只认 snake_case，落盘必须经过 fromExportPackage
-  async function confirmExport(includePointBindings: boolean): Promise<void> {
-    if (!exportOpen.value) return
-    exportOpen.value = false
-    const current = deps.dashboard.value
-    if (current === null) return
-    try {
-      const packed = fromExportPackage(
-        await exportDashboard(current.id, { includePointBindings }),
-      )
-      downloadJson(packed, current.name)
-    } catch {
-      deps.onExportFailed('导出失败，请稍后再试')
-    }
-  }
-
   // 快捷键：帮助/预览任一浮层打开时全让位，Esc 先关浮层再收挑点面板
   const { helpOpen } = useEditorHotkeys({
     editor: deps.editor,
@@ -174,6 +157,7 @@ export function useEditorExtras(deps: EditorExtrasDeps): EditorExtras {
     grid: deps.grid,
     zoom: deps.zoom,
     fitScale: deps.fitScale,
+    ...(deps.modalOpen === undefined ? {} : { modalOpen: deps.modalOpen }),
     escapeFirst: () => {
       if (previewOpen.value) {
         previewOpen.value = false
@@ -192,7 +176,17 @@ export function useEditorExtras(deps: EditorExtrasDeps): EditorExtras {
     exportJson: () => {
       exportOpen.value = true
     },
-    confirmExport,
+    confirmExport: async (includePointBindings) => {
+      if (!exportOpen.value) return
+      exportOpen.value = false
+      const current = deps.dashboard.value
+      if (current !== null)
+        await exportDashboardFile(
+          current,
+          includePointBindings,
+          deps.onExportFailed,
+        )
+    },
     ai,
   }
 }

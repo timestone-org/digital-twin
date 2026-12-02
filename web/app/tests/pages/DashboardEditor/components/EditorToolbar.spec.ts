@@ -48,6 +48,17 @@ afterEach(() => {
 })
 
 describe('文档动作', () => {
+  it('有点位目录权限才提供离线绑定入口', async () => {
+    const wrapper = mountBar()
+    const selector = '[aria-label="离线点位绑定"]'
+    expect(wrapper.find(selector).exists()).toBe(false)
+
+    await wrapper.setProps({ showOfflineBindings: true })
+    await wrapper.get(selector).trigger('click')
+
+    expect(wrapper.emitted('offlineBindings')).toHaveLength(1)
+  })
+
   it('撤销 / 重做 / 重新加载 / 保存各抛各的', async () => {
     const wrapper = mountBar()
 
