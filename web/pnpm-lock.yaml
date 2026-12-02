@@ -145,6 +145,9 @@ importers:
       mermaid:
         specifier: 11.17.2
         version: 11.17.2
+      overlayscrollbars:
+        specifier: 2.17.1
+        version: 2.17.1
       pdfjs-dist:
         specifier: 6.3.289
         version: 6.3.289
@@ -3512,6 +3515,9 @@ packages:
 
   orderedmap@2.1.1:
     resolution: {integrity: sha512-TvAWxi0nDe1j/rtMcWcIj94+Ffe6n7zhow33h40SKxmsmozs6dz/e+EajymfoFcHd7sxNn8yHM8839uixMOV6g==}
+
+  overlayscrollbars@2.17.1:
+    resolution: {integrity: sha512-EVBOsCB/BhvdP4WMLvIej8jHikJtGCxrWRBC8qX8xj3QmvSuY+PJgOr02du9Y2ad9dn9T8c7vp4MiMDQNWT9RQ==}
 
   oxc-parser@0.127.0:
     resolution: {integrity: sha512-bkgD4qHlN7WxLdX8bLXdaU54TtQtAIg/ZBAfm0aje/mo3MRDo3P0hZSgr4U7O3xfX+fQmR5AP04JS/TGcZLcFA==}
@@ -7636,6 +7642,8 @@ snapshots:
       word-wrap: 1.2.5
 
   orderedmap@2.1.1: {}
+
+  overlayscrollbars@2.17.1: {}
 
   oxc-parser@0.127.0:
     dependencies:
