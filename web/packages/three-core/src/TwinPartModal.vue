@@ -5,12 +5,13 @@
  */
 import type {
   TwinPart,
+  TwinPanel,
   TwinPartFieldValues,
   TwinPartValues,
   TwinFocusView,
 } from '@dt/twin-config'
 import { detailPanelOf, partAssembly } from '@dt/twin-config'
-import { DtButton, DtModal } from '@dt/ui'
+import { DtButton, DtModal, useOverlayChrome } from '@dt/ui'
 import type * as THREE from 'three'
 import {
   computed,
@@ -22,11 +23,7 @@ import {
 } from 'vue'
 
 import { createFrameClock } from './frameClock'
-import {
-  buildPanelCard,
-  paintPanelField,
-  type PanelFieldView,
-} from './panelCard'
+import TwinPanelPreview from './TwinPanelPreview.vue'
 import { createPartPreview, type PartPreview } from './partPreview'
 import type { SceneRendererFactory } from './sceneCore'
 import TwinPartAssemblyRail from './TwinPartAssemblyRail.vue'
@@ -36,6 +33,7 @@ const props = defineProps<{
   /** 打开的那个部件，也是装配的顶；null = 弹窗关着。 */
   part: TwinPart | null
   /** 全部部件；装配清单按它建。 */
+  panels?: readonly TwinPanel[]
   parts: readonly TwinPart[]
   /** 装配栏里正看着谁；空串 = 看打开的那个自己。 */
   currentId: string
@@ -58,9 +56,6 @@ const emit = defineEmits<{
 }>()
 
 const stageRef = ref<HTMLDivElement | null>(null)
-const cardRef = ref<HTMLDivElement | null>(null)
-/** 当前这张卡片的字段落点；换部件时整批换掉。 */
-let views: PanelFieldView[] = []
 let preview: PartPreview | null = null
 let observer: ResizeObserver | null = null
 let frameHandle = 0
@@ -96,23 +91,81 @@ const title = computed(() => {
   return part.detail.title === '' ? part.name : part.detail.title
 })
 
-/** 主题色空着就跟随大屏，不在这里塞一个默认色。 */
+const dataPanel = computed(
+  () => current.value && detailPanelOf(current.value, props.panels),
+)
+const dashboardTable = computed(
+  () => current.value?.detail.tableLayout === true,
+)
+const overlayChrome = useOverlayChrome()
+const viewportScale = ref(1)
+watch(
+  isOpen,
+  (open, _, onCleanup) => {
+    if (!open) return
+    const measureViewport = () => {
+      viewportScale.value = Math.min(
+        window.innerWidth / 1920,
+        window.innerHeight / 1080,
+      )
+    }
+    measureViewport()
+    window.addEventListener('resize', measureViewport)
+    onCleanup(() => window.removeEventListener('resize', measureViewport))
+  },
+  { immediate: true },
+)
+const scaledTable = computed(
+  () => dashboardTable.value && props.part?.detail.scaleWithViewport === true,
+)
+
 const bodyStyle = computed<CSSProperties>(() => {
-  const root = props.part
-  const detail = current.value?.detail
-  if (root === null || detail === undefined) return {}
-  const accent = detail.accent
+  const detail = props.part?.detail
+  if (!detail) return {}
   return {
-    '--tp-stage-height': `${root.detail.modelHeight}px`,
-    ...(accent === ''
-      ? {}
-      : {
-          '--tp-accent': accent.startsWith('--') ? `var(${accent})` : accent,
-        }),
+    ...(scaledTable.value
+      ? { '--tp-preview-height': `${detail.modelHeight}px` }
+      : {}),
+    '--tp-stage-height':
+      detail.scaleWithViewport && !scaledTable.value
+        ? `${detail.modelHeight / 10.8}dvh`
+        : `${detail.modelHeight}px`,
   }
 })
 
-const width = computed(() => `${props.part?.detail.width ?? 0}px`)
+const shellStyle = computed<CSSProperties>(() => {
+  const style = dataPanel.value?.style
+  if (!style) return {}
+  if (dashboardTable.value)
+    return {
+      '--card-title-ribbon': 'block',
+      '--card-title-rule-display': 'block',
+      '--card-title-text-flex': '0 1 auto',
+      '--card-title-size': '17px',
+      '--card-bg': 'var(--surface-panel)',
+      '--tp-accent': 'var(--accent-primary)',
+      '--tp-bg': 'var(--card-bg)',
+      ...overlayChrome(),
+      ...(scaledTable.value ? { zoom: viewportScale.value } : {}),
+    }
+  const color = (value: string, fallback: string) =>
+    value.startsWith('--') ? `var(${value})` : value || fallback
+  return {
+    '--tp-accent': color(style.accent, 'var(--accent-primary)'),
+    '--tp-bg': color(style.background, 'var(--surface-overlay)'),
+    borderColor:
+      'color-mix(in srgb,var(--tp-accent) 40%,var(--border-default))',
+    background:
+      'linear-gradient(150deg,color-mix(in srgb,var(--tp-accent) 6%,transparent),transparent 50%),var(--tp-bg)',
+  }
+})
+const width = computed(() => {
+  const detail = props.part?.detail
+  if (!detail) return '0px'
+  return detail.scaleWithViewport && !scaledTable.value
+    ? `clamp(320px,${detail.width / 19.2}vw,100%)`
+    : `${detail.width}px`
+})
 const showModel = computed(() => current.value?.detail.showModel === true)
 const noFields = computed(() => current.value?.detail.fields.length === 0)
 
@@ -121,26 +174,6 @@ function stageObjects(part: TwinPart): readonly THREE.Object3D[] {
   return partAssembly(props.parts, part.id).flatMap((node) =>
     props.objectsOf(node.part.id),
   )
-}
-
-function paint(): void {
-  for (const view of views) paintPanelField(view, props.values)
-}
-
-function clearCard(): void {
-  cardRef.value?.replaceChildren()
-  views = []
-}
-
-function buildCard(): void {
-  const host = cardRef.value
-  const part = current.value
-  clearCard()
-  if (host === null || part === null || part.detail.fields.length === 0) return
-  const card = buildPanelCard(detailPanelOf(part))
-  views = card.fields
-  host.append(card.card)
-  paint()
 }
 
 function measure(): void {
@@ -202,7 +235,6 @@ function startPreview(): void {
  */
 function rebuild(): void {
   stopPreview()
-  buildCard()
   startPreview()
 }
 
@@ -220,7 +252,6 @@ function restoreDefaultView(): void {
 }
 
 watch([current, () => props.editable], rebuild, { flush: 'post' })
-watch(() => props.values, paint)
 
 // ⚠ 不用 `immediate: true` 代替这一句：那一档是在 setup 里同步跑的，那时弹窗的
 // DOM 还没建出来，两个 ref 都是 null，卡片与画布整份不建——而它不报任何错
@@ -228,7 +259,6 @@ onMounted(rebuild)
 
 onBeforeUnmount(() => {
   stopPreview()
-  clearCard()
 })
 </script>
 
@@ -238,9 +268,16 @@ onBeforeUnmount(() => {
     :title="title"
     :description="current?.detail.subtitle ?? ''"
     :width="width"
+    :panel-style="shellStyle"
+    :dashboard-skin="dashboardTable"
+    inherit-theme
     @update:model-value="emit('close')"
   >
-    <div class="twin-part-modal" :style="bodyStyle">
+    <div
+      class="twin-part-modal"
+      :class="{ 'twin-part-modal--table': dashboardTable }"
+      :style="bodyStyle"
+    >
       <div
         class="twin-part-modal__grid"
         :class="{ 'is-split': hasAssembly }"
@@ -280,6 +317,7 @@ onBeforeUnmount(() => {
           </div>
           <section v-show="showModel" class="twin-part-modal__preview">
             <TwinPartSectionHead
+              :table-layout="dashboardTable"
               title="部件模型"
               :hint="
                 stageEmpty
@@ -305,17 +343,21 @@ onBeforeUnmount(() => {
           </section>
           <section class="twin-part-modal__readings">
             <TwinPartSectionHead
+              :table-layout="dashboardTable"
               title="部件读数"
               :hint="`${current?.detail.fields.length ?? 0} 项参数`"
             />
-            <div
+            <TwinPanelPreview
+              v-if="dataPanel"
               v-show="!noFields"
-              ref="cardRef"
+              :tabindex="noFields ? -1 : 0"
+              :detail-layout="true"
+              :table-layout="dashboardTable"
+              :panel="dataPanel"
+              :values="values"
               class="twin-part-modal__data"
               data-test="part-modal-data"
-              role="region"
               aria-label="部件读数"
-              :tabindex="noFields ? -1 : 0"
             />
             <p
               v-if="noFields"

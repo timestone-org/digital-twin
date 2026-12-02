@@ -43,7 +43,7 @@ const FAR_RATIO = 40
 /** 近剪裁面的下限；再小会让深度精度不够，表面互相穿插闪烁。 */
 const MIN_NEAR = 1e-3
 /** 取景留白，1 = 贴边。 */
-const FIT_MARGIN = 1.06
+const FIT_MARGIN = 1.12
 /** 取景方向，与主画布同一档，换个方向会让同一个部件看着不是同一件东西。 */
 const FIT_DIRECTION: readonly [number, number, number] = [1, 0.7, 1]
 /** 体量为 0 的部件（单个点）也得有个距离，否则相机与它重合。 */
@@ -191,15 +191,23 @@ export function fitDistance(
 ): number {
   const size = box.getSize(new THREE.Vector3())
   const halfFov = THREE.MathUtils.degToRad(camera.fov) / 2
-  const halfFovX = Math.atan(Math.tan(halfFov) * camera.aspect)
-  // 自转一圈扫出来的是个圆柱：半径按 XZ 外接圆，高按盒高
-  const radius = Math.hypot(size.x, size.z) / 2
-  // 横向是「圆与视锥相切」，与取景一个球同一支公式
-  const forWidth = radius / Math.sin(halfFovX)
-  // ⚠ 竖向要多让出一个半径：顶边最靠近镜头的那一点比中心近这么多，不让的话
-  //   又高又细的部件转到侧面时会被上下切掉
-  const forHeight = size.y / 2 / Math.tan(halfFov) + radius
-  return Math.max(forWidth, forHeight) * FIT_MARGIN
+  const tangent = Math.tan(halfFov)
+  const direction = new THREE.Vector3(...FIT_DIRECTION).normalize()
+  const sin = direction.y,
+    cos = Math.hypot(direction.x, direction.z)
+  const radius = Math.hypot(size.x, size.z) / 2,
+    h = size.y / 2
+  // 斜俯视时，设备的纵深也占屏幕高度。对旋转包围圆柱分别计算四个视锥侧面的支撑距离。
+  const forWidth =
+    radius * Math.hypot(cos, 1 / (tangent * camera.aspect)) + h * sin
+  const forHeight = Math.max(
+    ...[-1, 1].map(
+      (sign) =>
+        radius * Math.abs(cos + (sign * sin) / tangent) +
+        h * Math.abs(sin - (sign * cos) / tangent),
+    ),
+  )
+  return Math.max(forWidth, forHeight, h / tangent) * FIT_MARGIN
 }
 
 /** 把相机摆到取景位；`box` 已居中到原点，故注视点就是原点。 */
