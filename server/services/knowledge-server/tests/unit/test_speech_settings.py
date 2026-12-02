@@ -44,12 +44,12 @@ def test_enabled_with_an_http_url_is_rejected() -> None:
     只是「语音识别此刻不可用」，与 FunASR 真挂了长得一模一样。"""
     with pytest.raises(ValueError, match="ws://"):
         Settings(  # pyright: ignore[reportArgumentType]
-            **_base(), asr_enabled=True, asr_url="http://140.80.0.196:10095"
+            **_base(), asr_enabled=True, asr_url="http://192.0.2.16:10095"
         )
 
 
 @pytest.mark.parametrize(
-    "url", ["ws://140.80.0.196:10095", "wss://asr.example.internal/"]
+    "url", ["ws://192.0.2.16:10095", "wss://asr.example.test/"]
 )
 def test_enabled_with_a_ws_url_is_accepted(url: str) -> None:
     settings = Settings(  # pyright: ignore[reportArgumentType]

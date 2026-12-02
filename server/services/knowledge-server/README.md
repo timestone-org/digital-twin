@@ -39,7 +39,7 @@ KNOWLEDGE_APP_ROLE=worker uv run knowledge-server   # worker 角色，跑摄取
 
 ```bash
 KNOWLEDGE_ASR_ENABLED=true
-KNOWLEDGE_ASR_URL=ws://140.80.0.196:10095     # ws:// 或 wss://，开了开关就必填
+KNOWLEDGE_ASR_URL=ws://asr.example.test:10095 # 换成部署的 ws:// 或 wss:// 地址
 KNOWLEDGE_ASR_HOTWORDS=                       # 可选，原样交给 FunASR
 ```
 

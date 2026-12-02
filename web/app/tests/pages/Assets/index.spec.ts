@@ -69,7 +69,7 @@ function asset(over: Partial<Asset> = {}): Asset {
     sizeBytes: 2 * 1024 * 1024,
     checksum: 'abc',
     createdAt: '2026-08-15T02:00:00.000Z',
-    createdBy: 'heyufan',
+    createdBy: 'demo-user',
     variants: [],
     ...over,
   }
@@ -90,7 +90,7 @@ function signIn(codes: string[]): void {
   const auth = useAuthStore()
   auth.user = {
     id: 'u1',
-    username: 'heyufan',
+    username: 'demo-user',
     permissions: codes,
     role_permissions: codes,
   } as never
@@ -178,7 +178,7 @@ describe('素材库页', () => {
     const wrapper = await render()
     expect(wrapper.text()).toContain('厂区俯视图.png')
     expect(wrapper.text()).toContain('2 MB')
-    expect(wrapper.text()).toContain('heyufan')
+    expect(wrapper.text()).toContain('demo-user')
   })
 
   it('默认进图片类，且带上分页参数——不许无参数地只取默认那一页', async () => {

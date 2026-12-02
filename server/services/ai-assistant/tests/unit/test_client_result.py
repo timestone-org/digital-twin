@@ -36,7 +36,7 @@ def test_paged_receipt_compacts_repeated_keys_without_losing_ids() -> None:
             {
                 "node_key": f"water.temperature.{index}",
                 "display_name": f"补水温度 {index}",
-                "source_name": "联合工房",
+                "source_name": "示例车间",
                 "engineering_unit": "℃",
                 "is_enabled": True,
             }

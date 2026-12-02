@@ -143,10 +143,10 @@ def _point_items() -> list[dict[str, str]]:
     return [
         {
             "node_key": (
-                "01a05b86-6ea7-7ec6-bda7-4fc9b34f5a20:" f"YR.YR.DB149.REAL40{n}"
+                "10000000-0000-4000-8000-000000000001:" f"DM.DM.DB100.REAL10{n}"
             ),
-            "name": f"water tank {n} temperature (combined workshop bath tank)",
-            "source_name": "3D source",
+            "name": f"water tank {n} temperature (example production workshop)",
+            "source_name": "Demo area",
             "code": f"temperature-{n}",
         }
         for n in range(4)

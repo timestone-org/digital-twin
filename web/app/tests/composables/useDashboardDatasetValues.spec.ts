@@ -26,7 +26,7 @@ const DATASET_BINDING: BindingPayload = {
   nodeKey: null,
   staticValueJson: null,
   computeJson: null,
-  detailJson: { datasetKey: 'ds:nyyh:烟气余热输出', range: {} },
+  detailJson: { datasetKey: 'ds:demo_heat_recovery:烟气余热输出', range: {} },
   transformJson: null,
   createdAt: '',
   updatedAt: '',
@@ -45,7 +45,7 @@ function dailyBinding(timezone?: string): BindingPayload {
     created_at: '',
     updated_at: '',
     detail_json: {
-      dataset_key: 'ds:nyyh:烟气余热输出',
+      dataset_key: 'ds:demo_heat_recovery:烟气余热输出',
       range: { last_window: 'today' },
       ...(timezone === undefined ? {} : { timezone }),
     },
@@ -142,7 +142,7 @@ beforeEach(() => {
         items: [
           {
             id: 't1',
-            code: 'nyyh',
+            code: 'demo_heat_recovery',
             collect_mode: 'aggregate',
             collect_interval_ms: 300000,
           },
@@ -266,7 +266,7 @@ describe('台账标量的屏级装配', () => {
               items: [
                 {
                   id: 't1',
-                  code: 'nyyh',
+                  code: 'demo_heat_recovery',
                   collect_mode: 'aggregate',
                   collect_interval_ms: 300000,
                 },

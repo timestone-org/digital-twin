@@ -6,7 +6,7 @@ import { canRetainDatasetLatest, readDatasetLatest } from '@/api/datasetLatest'
 
 const TABLE = {
   id: 't1',
-  code: 'nyyh',
+  code: 'demo_heat_recovery',
   collect_mode: 'aggregate',
   collect_interval_ms: 300000,
 }
@@ -34,7 +34,11 @@ describe('最新值的业务口径', () => {
       computed: { heat: 5.8 },
     })
     const result = await readDatasetLatest(
-      ['ds:nyyh:water', 'ds:nyyh:state', 'ds:nyyh:heat'],
+      [
+        'ds:demo_heat_recovery:water',
+        'ds:demo_heat_recovery:state',
+        'ds:demo_heat_recovery:heat',
+      ],
       controller.signal,
     )
     expect([...result.values()].map((one) => one.slot)).toMatchObject([
@@ -42,14 +46,19 @@ describe('最新值的业务口径', () => {
       { state: 'ok', value: false },
       { state: 'ok', value: 5.8 },
     ])
-    expect(result.get('ds:nyyh:heat')?.staleAtMs).toBe(Date.parse(TS) + 660000)
+    expect(result.get('ds:demo_heat_recovery:heat')?.staleAtMs).toBe(
+      Date.parse(TS) + 660000,
+    )
     expect(requestMock).toHaveBeenCalledTimes(2)
   })
 
   it('空表显示暂无数据；列不存在显示明确错误', async () => {
     requestMock.mockResolvedValueOnce({ ts: null, values: {}, computed: {} })
-    const empty = await readDatasetLatest(['ds:nyyh:heat'], controller.signal)
-    expect(empty.get('ds:nyyh:heat')?.slot).toEqual({
+    const empty = await readDatasetLatest(
+      ['ds:demo_heat_recovery:heat'],
+      controller.signal,
+    )
+    expect(empty.get('ds:demo_heat_recovery:heat')?.slot).toEqual({
       state: 'ok',
       value: null,
     })
@@ -60,8 +69,11 @@ describe('最新值的业务口径', () => {
       total: 1,
     })
     requestMock.mockResolvedValueOnce({ ts: TS, values: {}, computed: {} })
-    const absent = await readDatasetLatest(['ds:nyyh:heat'], controller.signal)
-    expect(absent.get('ds:nyyh:heat')?.slot).toEqual({
+    const absent = await readDatasetLatest(
+      ['ds:demo_heat_recovery:heat'],
+      controller.signal,
+    )
+    expect(absent.get('ds:demo_heat_recovery:heat')?.slot).toEqual({
       state: 'error',
       message: '台账最新行缺少列：heat',
     })
@@ -83,7 +95,7 @@ describe('最新值的业务口径', () => {
       computed: {},
     })
     await expect(
-      readDatasetLatest(['ds:nyyh:heat'], controller.signal),
+      readDatasetLatest(['ds:demo_heat_recovery:heat'], controller.signal),
     ).rejects.toThrow('分页未返回完整结果')
     requestMock.mockReset().mockResolvedValueOnce({
       items: [{ ...TABLE, code: 'other' }],
@@ -102,8 +114,11 @@ describe('最新值的业务口径', () => {
       values: { heat: '1234567890.123456789' },
       computed: {},
     })
-    const result = await readDatasetLatest(['ds:nyyh:heat'], controller.signal)
-    expect(result.get('ds:nyyh:heat')?.slot).toMatchObject({
+    const result = await readDatasetLatest(
+      ['ds:demo_heat_recovery:heat'],
+      controller.signal,
+    )
+    expect(result.get('ds:demo_heat_recovery:heat')?.slot).toMatchObject({
       state: 'ok',
       value: '1234567890.123456789',
     })
@@ -126,10 +141,10 @@ describe('最新值的业务口径', () => {
       .mockRejectedValueOnce(new Error('503'))
       .mockResolvedValueOnce({ ts: TS, values: { heat: 8 }, computed: {} })
     const result = await readDatasetLatest(
-      ['ds:nyyh:heat', 'ds:other:heat'],
+      ['ds:demo_heat_recovery:heat', 'ds:other:heat'],
       controller.signal,
     )
-    expect(result.get('ds:nyyh:heat')?.slot.state).toBe('error')
+    expect(result.get('ds:demo_heat_recovery:heat')?.slot.state).toBe('error')
     expect(result.get('ds:other:heat')?.slot).toMatchObject({
       state: 'ok',
       value: 8,

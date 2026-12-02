@@ -1,6 +1,6 @@
 # 主环境前端只读补验（2026-11-02）
 
-> 快照边界：本记录来自原工作区，其中同时存在其它任务的未提交改动。原有大屏传输选项、流水线复制与错误提示改动未纳入本系列提交。干净抽取版已另做自动化与视觉验证，发布范围及日志见 [隔离交付记录](2026-11-02-isolated-release.md) 和 [议题 #362](https://github.com/timestone-org/digital-twin/issues/362)。后续新增的边界修复以隔离分支及正式 CI 为准，不把本记录的旧源码哈希冒充最终版本。
+> 快照边界：本记录来自原工作区，其中同时存在其它任务的未提交改动。原有大屏传输选项、流水线复制与错误提示改动未纳入本系列提交。干净抽取版已另做自动化与视觉验证，发布范围及日志见 [隔离交付记录](2026-11-02-isolated-release.md) 和 议题 #362。后续新增的边界修复以隔离分支及正式 CI 为准，不把本记录的旧源码哈希冒充最终版本。
 
 本次保留 [11 月 1 日验收](2026-11-01-frontend-layout.md) 的历史结论与证据，
 仅针对恢复后的主环境追加检查；没有重新运行旧 750 个 case，没有修改已有业务资源、
@@ -9,7 +9,7 @@
 ## 证据完整性与当前运行入口
 
 下文的 `logs/` 路径以原验收工作树为基准，产物保存在本机。验收记录的交付边界见
-[验收与隔离模型仿真 PR #368](https://github.com/timestone-org/digital-twin/pull/368)。
+验收与隔离模型仿真 PR #368。
 
 - 旧证据仍为 **750 个 case、746 张独立 PNG**，全部存在；四尺寸登录图被两个分类复用。
 - 当前覆盖清单仍对应 57 条路由地址、90 个弹窗源文件及 93 处声明。
@@ -85,7 +85,7 @@ Root 核对后确认该日志属于内部采集计划的 `collect_points` SELECT
 - 汇总数字 `logs/visual-validation-20261102/summary.json`
 - 首轮真实页面 / 弹窗 / 控制台 / API 失败 `logs/visual-validation-20261102/primary-smoke-results.json`
 - 单次 GET 复核、只读校验、脱敏 Vue 栈 `logs/visual-validation-20261102/targeted-checks.json`
-- 720p 真实大屏编辑器 `logs/visual-validation-20261102/screenshots/720p/--dashboards--01a07acf-1ad2-7113-9cf2-7619066db5e0--edit.png`
+- 720p 真实大屏编辑器 见本次截图索引
 - 720p 真实 HTTP 长表单 `logs/visual-validation-20261102/screenshots/720p/modal---collect--http.png`
 - 720p 校验成功的真实流水线画布 `logs/visual-validation-20261102/targeted/720p/pipeline-readonly-validated.png`
 

@@ -1,5 +1,5 @@
--- GYZky 空调原始分钟视图；字段来源：空调开机字段说明.xls。
--- 接入说明见 README.md；仅在现场 EMS SQL Server 执行。
+-- 在外部 EMS SQL Server 创建空调原始分钟视图。
+-- 接入说明见 README.md。
 USE [EMS5.2.2];
 GO
 SET NOCOUNT ON;

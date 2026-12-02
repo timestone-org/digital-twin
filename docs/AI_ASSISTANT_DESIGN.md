@@ -406,7 +406,7 @@ compression_count}`，`state` 为 `ready` / `compressing` / `compressed`。调�
 ## 10. 模型接入
 
 代码里**不认任何厂商名**：端点、模型名、超时全从配置来（`config-and-secrets §6`）。
-默认指向阿里百炼的 OpenAI 兼容端点，换供应商是改一行配置。
+通过配置指定 OpenAI 兼容端点，更换供应商时更新这项配置。
 
 思考过程一类的开关在 OpenAI 兼容口径里没有标准字段、各家用自己的键，
 所以它是一格**透传的请求体**（`ASSISTANT_MODEL_EXTRA_BODY`，JSON 对象），

@@ -1,21 +1,18 @@
 # 绿色生产评价系统：报告迁移兼容性调研
 
-调研日期：2026-11-17。范围为当前仓库的报告实现、本次旧系统只读迁移快照，以及
-主代理写入的本次迁移验证产物。下文区分转换依据与已观察到的执行结果。
+调研日期为 2026-11-17，依据当前报告实现及旧系统的只读迁移快照。
 
-## 已验证的真实旧模板
+## 旧模板的迁移核验
 
-本机快照为 `~/Downloads/fuyang-green-migration-2026-11-17/source-data.json`。
-其中有 1 个模板「卷烟工厂绿色生产指数分析报告」、1 份成功的 2026-08 Word 生成记录，
-没有定时规则。模板有 24 个指标（17 个 `window_agg`、7 个 `expr`），正文包含
-22 个 `metricRef`、8 个 `condText`、8 个 `dsChart`、7 个 `dsTable`；8 个图表共有
-13 条系列，旧 `axis` 全部为 `left`。旧大屏的 `report-view` 节点通过
-`config_json.template` 保存模板 UUID，并位于弹窗容器内。以上为对迁移快照的读取结果。
+快照含一个报告模板和一份成功生成的 Word 历史报告，没有定时规则。模板覆盖
+`window_agg` 和 `expr` 两类指标及 `metricRef`、`condText`、`dsChart`、`dsTable`
+四类正文节点，图表系列都使用 `axis=left`。旧大屏的 `report-view` 节点位于弹窗容器内，
+通过 `config_json.template` 保存模板 UUID。
 
 用当前 `TemplateBody.model_validate` 实测，原样输入唯一的类型阻断是
 `page_json.show_toc`：当前页面字段为 `is_toc_enabled`，且输入禁止多余字段。
 另有一项不会触发类型错误的语义适配：图表系列 `label` 必须改成 `name`，
-否则当前系列模型会忽略旧 `label`，丢失「综合指数 γ」等自定义图例。
+否则当前系列模型会忽略旧 `label`，丢失自定义图例。
 做完这两处转换后，实际模板通过 `TemplateBody.model_validate` 与
 `validate_template`，结果为 `is_valid=true, issues=[]`。
 依据：[页面与文档模型](../../server/services/platform-server/src/platform_server/apps/report/schemas/document.py#L21)、
@@ -45,17 +42,13 @@ body = {
 [PageSettings](../../server/services/platform-server/src/platform_server/apps/report/schemas/document.py#L80)、
 [DataNodeSpec](../../server/services/platform-server/src/platform_server/apps/report/schemas/nodes.py#L20)。
 
-源台账时间范围换算北京时间为 2022-01 至 2023-12；报告期 2026-08 是旧历史记录的
-真实元数据，不代表存在 2026 年业务数据。模板使用 `anchor=latest, window=12mo`。
-当前实现会在期末之前找最新有效数据，明确产生陈旧标记和警告，不能为消除警告而
-改写源时间或补造新年度数据。依据：
+源台账的数据早于历史报告期。模板使用 `anchor=latest, window=12mo`，当前实现会在
+期末之前查找最新有效数据并标注陈旧值。迁移应保留源时间与原报告期。依据：
 [latest 口径](../../server/services/platform-server/src/platform_server/apps/report/services/metrics.py#L88)、
 [日历与最新值窗口](../../server/services/platform-server/src/platform_server/apps/report/services/period.py#L67)、
 [陈旧提示](../../server/services/platform-server/src/platform_server/apps/report/services/preview.py#L89)。
 
-真实数据迁移产物 `data-migration-verification.json` 记录：7 张台账、224 列（189 列公式、
-35 列人工值）、168 行历史记录已逐值核对，报告模板和历史报告各 1 份，定时规则为 0。
-这些数量来自本次迁移文件，不是对数据库的另一次独立盘点。
+迁移验证逐值核对了台账历史记录、公式与人工值，并核对了报告模板、历史成品及定时规则。
 
 ## 持久化映射
 
@@ -87,7 +80,7 @@ body = {
 
 本次旧生成记录确实没有模板快照。迁移程序已在 `report_audits` 记录
 `snapshot_rebuilt_from_current_legacy_template=true`，明确说明当前兼容快照是重建的。
-该操作见本机迁移脚本 `migrate-data.py`，不应把重建快照作为当年模板未变的证据。
+迁移核验应保留这项审计标记。
 
 不要把旧 `pending/running` 状态不加区分地导入为可执行工作：当前补偿器会发现
 `pending`，worker 会将其原子认领并执行；旧任务缺少当前快照时可能自动失败或重复
@@ -112,13 +105,9 @@ metrics/nodes/warnings/is_valid`。没有兼容的旧试算快照时，历史记
 依据：[详情读取](../../server/services/platform-server/src/platform_server/apps/report/services/render_service.py#L224)、
 [PreviewOut](../../server/services/platform-server/src/platform_server/apps/report/schemas/preview.py#L94)。
 
-本次历史 Word 原件为 53,233 字节，包内没有 `word/media/` 图片，包含 8 份
-`word/charts/chart*.xml` 原生 DrawingML 图表。迁移程序从原件的分类、系列名称与数值
-缓存恢复了 8 个当前 `NodeValue`，组成可读取的历史 `PreviewOut`；这是恢复成品里的
-生成时图表，不是用今天的试算替换旧报告数据。原 DOCX 正文字节仍保持不变，SHA-256
-为 `825fa79070e7ff50abdfc4a51d4a8e0cf1a16a10dc7bbe83ecff0b501e2bfbaa`。
-依据为本机 `original-green-report.docx` 的 ZIP 内容、本次 `migrate-data.py` 的缓存读取，
-以及 `data-migration-verification.json` 的原件校验结果。
+历史 Word 原件中的原生 DrawingML 图表位于 `word/charts/chart*.xml`。迁移从图表缓存
+读取生成时的分类、系列名称和数值，恢复为 `NodeValue` 并组成历史 `PreviewOut`。
+迁移后核对了 DOCX 原件的字节一致性。
 
 不要用 Word 导入功能代替历史原件保存。导入器会转换编辑器能表达的部分，并列出丢失
 清单；图片或图表不会完整保留，多节只保留第一节。导入用于创建可编辑模板，不能
@@ -132,13 +121,9 @@ metrics/nodes/warnings/is_valid`。没有兼容的旧试算快照时，历史记
 [必要数据检查](../../server/services/platform-server/src/platform_server/apps/report/services/worker.py#L403)、
 [Word 提示](../../server/services/platform-server/src/platform_server/apps/report/services/docx_builder.py#L72)。
 
-本次真实 2023-12 试算返回 `is_valid=false`，原因是 39 项陈旧提示；24 个指标均没有
-`error`，45 个业务节点均未出现 `[数据不可用]`。这里不能仅凭试算的 `is_valid=false`
-就断言禁止生成：`preview()` 把任意警告计入该标志，而当前 worker 的
-`_require_complete()` 只阻止指标错误或节点数据不可用。
-该模板已经成功生成新记录 `01a1e827-32d0-7e47-99c9-2a24ccdf6277`；生成快照包含
-24 个指标、45 个业务节点和 8 个图表，并保留全部 39 项陈旧提示。
-执行证据为本机 `current-report-preview.json` 和 `new-report-result.json`。
+本次试算有陈旧数据提示，因此返回 `is_valid=false`。所有指标和正文节点均成功取数，
+worker 完成了报告生成并保留陈旧提示。`preview()` 把警告计入有效性标志，
+`_require_complete()` 则只在指标错误或节点数据不可用时阻止出稿。
 代码依据：[试算标志](../../server/services/platform-server/src/platform_server/apps/report/services/preview.py#L58)、
 [worker 完整性条件](../../server/services/platform-server/src/platform_server/apps/report/services/worker.py#L403)。
 
@@ -167,7 +152,7 @@ metrics/nodes/warnings/is_valid`。没有兼容的旧试算快照时，历史记
 [异步启动装配](../../web/app/src/bootstrap/dashboard.ts#L77)、
 [包依赖约束](../agents/project-structure-typescript.md#L72)。
 
-原节点的模板 UUID 应解析到迁移模板编码 `green_index_monthly`。宿主按该编码找到
+原节点的模板 UUID 应解析到对应的迁移模板编码。宿主按该编码找到
 模板，再分页查其生成记录，只选 `kind=render` 且 `status=succeeded` 的第一条；
 排队、运行、失败及导入任务不会顶替上一份成功报告。“最新”沿用服务端生成记录创建
 时间的排序。前端历史 API 现已支持模板 ID 与取消信号。
@@ -224,14 +209,14 @@ metrics/nodes/warnings/is_valid`。没有兼容的旧试算快照时，历史记
 
 ## 验收建议
 
-1. 转换后的真实模板通过当前 Pydantic 与 `POST /report-templates:validate`；保持 24 个
-   指标和 45 个业务节点数量，核对图例名与目录开关。
-2. 先读所有依赖台账、列与公式，保留编码/键和原时间、修正、计算值；试算 2023-12 与
-   原历史报告期 2026-08，核对数值及陈旧提示，不把后者误判成 2026 年现场数据。
+1. 用当前 Pydantic 模型与 `POST /report-templates:validate` 校验转换结果。逐项核对指标、
+   正文节点、图例名与目录开关。
+2. 核对依赖台账、列和公式的编码、键、原时间、修正值及计算值。分别试算源数据最后一期
+   与原历史报告期，确认数值及陈旧提示。
 3. 原历史 Word 在新下载 API 返回 200，字节 SHA-256 与源相同；详情不因旧结果形状
    报错，文件名保留模板名与报告期。
-4. 用新任务重新生成，等待成功后下载真实 Word，核对中文、标题目录、22 个数字节点、
-   8 个条件文本、8 个图表、7 个动态表格及静态表格，检查数据/版式警告。
+4. 用新任务重新生成并下载 Word，核对中文、标题目录、数字节点、条件文本、图表、
+   动态和静态表格，以及数据和版式提示。
 5. 验证大屏弹窗展示原件与生成时图表、模板切换、最新成功记录选择、刷新、下载、权限、
    错误与卸载清理；报告期切换和手动生成在模板编辑页验证，保留原来无定时规则的状态。
 

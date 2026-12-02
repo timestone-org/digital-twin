@@ -214,7 +214,7 @@ it('rejects a source UUID appended to keywords before searching', async () => {
       call_id: 'source-in-query',
       name: SEARCH_POINTS,
       arguments: {
-        query: `YR.YR.DB7.REAL236 ${SOURCE_ID}`,
+        query: `demo.line.DB20.REAL100 ${SOURCE_ID}`,
         source_id: SOURCE_ID,
       },
     }),

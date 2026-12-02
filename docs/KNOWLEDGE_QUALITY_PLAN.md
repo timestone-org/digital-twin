@@ -19,7 +19,7 @@
 
 ### 0.1 ⚠ 每一块正文有约四分之三从未进过向量
 
-嵌入档是 `bge-large-zh-v1.5`（`http://140.80.0.212:8090/v1`）。拿两段**只有结尾不同**
+嵌入模型使用 `bge-large-zh-v1.5`。拿两段**只有结尾不同**
 的中文喂进去，量它们的余弦：
 
 | 共同前缀 | 总长 | cos(A, B) |
@@ -35,7 +35,7 @@
 这个模型的窗口是 512 token，约合 510–520 个汉字，**超出部分静默截断，端点不报错**。
 
 而切块层的上限是 `MAX_CHUNK_CHARS = 2_000`（`chunking/structural.py`）。
-库里那份《卷烟工厂绿色生产指数分析报告》14 个块：
+一份样本文档被切成 14 个块：
 
 ```
 块数 14   最短 25 字   平均 828 字   最长 2031 字
@@ -586,8 +586,8 @@ GET /api/v1/knowledge/documents/{document_id}/figures/{figure_id}
 
 ### ⚠ 现场发现（2026-09-03，在跑着的这套上实测）
 
-**重排端点接了但不应答。** `knowledge.rerank` 已经分配给
-`192.168.8.2:8091` 的 `bge-reranker-v2-m3`。实测：`/v1/models` 秒回（服务活着），
+**重排端点接了但不应答。** `knowledge.rerank` 已分配给 `bge-reranker-v2-m3`。
+实测：`/v1/models` 秒回（服务活着），
 `/rerank` 回 404，**`/v1/rerank` 挂住不回**。后果是每次检索先等满
 `KNOWLEDGE_RERANK_TIMEOUT_S=15` 秒。
 

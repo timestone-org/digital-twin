@@ -19,7 +19,7 @@
 
 > **禁止「靠 config 里手填静态 JSON 矩阵撑场面」。**
 
-参考仓 BK 有 6 个图表模块（`heatmap` / `sankey` / `graph` / `boxplot` / `candlestick` / `hierarchy`）是 `bindings: []`、`buildOption` 的 `values` 形参写成 `_values`——运行期一行值都不读，全靠 `config.data` 手填。另有 4 个（`bar` / `line` / `pie` / `radar`）切一下样式下拉就从实时点位变成手填 JSON，界面上没有任何提示。这一档一个都不搬。本设计里 5 个模块的每一个数都来自绑定槽；结构性配置（系列名、单位、量程、颜色）留在 config，那与 `gauge-card` 的量程、`twin-2d-view` 的节点边是同一个口径。
+旧系统有 6 个图表模块（`heatmap` / `sankey` / `graph` / `boxplot` / `candlestick` / `hierarchy`）是 `bindings: []`、`buildOption` 的 `values` 形参写成 `_values`——运行期一行值都不读，全靠 `config.data` 手填。另有 4 个（`bar` / `line` / `pie` / `radar`）切一下样式下拉就从实时点位变成手填 JSON，界面上没有任何提示。这一档一个都不搬。本设计里 5 个模块的每一个数都来自绑定槽；结构性配置（系列名、单位、量程、颜色）留在 config，那与 `gauge-card` 的量程、`twin-2d-view` 的节点边是同一个口径。
 
 ---
 
@@ -37,13 +37,13 @@
 
 | 不做 | 理由 |
 |---|---|
-| ECharts 仪表盘族（BK `gauge-chart`，1354 行） | `gauge-card` 已有五档几何、量程链、目标标记、`bindingRowCounts` 实体钉行。多指针与等级盘若真有需求，扩 `gauge-card` 而不是新建 |
-| BK 的 `kpi-card` / `kpi-group` / `metric-status-table` / `progress-gauge` / `target-progress` | 被 `info-card` / `info-list` / `gauge-card` / `data-card` 完全覆盖，且本仓那几个做得更好 |
-| BK 的 `compare-chart`（同环比） | **不另建模块**，用 `bar-chart` 的行级 `plot(bar\|line)` + `axis(left\|right)` 覆盖。`BarChart` 与 `LineChart` 都已注册 |
+| ECharts 仪表盘族（旧系统 `gauge-chart`，1354 行） | `gauge-card` 已有五档几何、量程链、目标标记、`bindingRowCounts` 实体钉行。多指针与等级盘若真有需求，扩 `gauge-card` 而不是新建 |
+| 旧系统的 `kpi-card` / `kpi-group` / `metric-status-table` / `progress-gauge` / `target-progress` | 被 `info-card` / `info-list` / `gauge-card` / `data-card` 完全覆盖，且本仓那几个做得更好 |
+| 旧系统的 `compare-chart`（同环比） | **不另建模块**，用 `bar-chart` 的行级 `plot(bar\|line)` + `axis(left\|right)` 覆盖。`BarChart` 与 `LineChart` 都已注册 |
 | 桑基 / 关系网络 / 层级树 | 结构是拓扑、值是绑定——这正是 `twin-2d-view` 在做的事 |
-| 区域地图（BK `geo-map`） | 1 MB 底图 + 懒注册红线。工厂大屏要地理分布，用素材库放厂区底图 + `twin-2d-view` 打点更贴切 |
+| 区域地图（旧系统 `geo-map`） | 1 MB 底图 + 懒注册红线。工厂大屏要地理分布，用素材库放厂区底图 + `twin-2d-view` 打点更贴切 |
 | 散点/气泡 | **不是做不了**（`:aggregate` 一次收 50 个点位、按 `bucket_start` 天然对齐，就是配对取数），是这一轮优先级不够 |
-| K 线 / 箱线 / 风向罗盘 / `efficiency-overview` / `generic-chart` | 分别是：金融图硬套、需要原始样本而本仓只存归档读数、气象专用、领域硬编码 1421 行、BK 自己都说它是历史遗留 |
+| K 线 / 箱线 / 风向罗盘 / `efficiency-overview` / `generic-chart` | 分别是：金融图硬套、需要原始样本而本仓只存归档读数、气象专用、领域硬编码 1421 行、旧系统自己都说它是历史遗留 |
 | 表格模块 `data-table` | 它不是 ECharts 模块，但它是真缺口（§15 Q4） |
 
 ### 2.2 五个模块零新增 echarts 注册项
@@ -158,7 +158,7 @@ export interface ModuleSlotMeta {
 
 **D3 · `points` 缺席时绝不写 `[]`。**
 
-BK 的 `moduleValues.ts:215` 是 `let pts: HistoryPoint[] = []` 然后无条件注入。照抄这一行，会让「表被删 / 绑定悬空 / 端点 500」全部渲染成一张看不出问题的空图。取不到的信息留在 `slots[fieldKey].state === 'error'` 上，模块自己画。
+旧系统的 `moduleValues.ts:215` 是 `let pts: HistoryPoint[] = []` 然后无条件注入。照抄这一行，会让「表被删 / 绑定悬空 / 端点 500」全部渲染成一张看不出问题的空图。取不到的信息留在 `slots[fieldKey].state === 'error'` 上，模块自己画。
 
 **D4 · 「取到了但窗内 0 点」的口径必须显式。**
 
@@ -357,7 +357,7 @@ const build: ChartBuild = (theme, resolve, full) =>
 | `bindingRowCounts` + `bindingRowLabels` | 无红灯 | 见 §3 的两条警告 |
 | `type` 与目录名逐字相等 | `manifests.contract.spec.ts:242-248` | 当场红 |
 | `icon` 在 `DtIcon` 注册表里 | `manifests.contract.spec.ts:289` | 唯一防线；写错名字**不报错也不渲染** |
-| `defaultSize` 用本仓形状 | 无红灯 | BK 的 `{w,h,minW,minH}` 是多余可选属性，初始尺寸变 `undefined`，TS 不报错 |
+| `defaultSize` 用本仓形状 | 无红灯 | 旧系统的 `{w,h,minW,minH}` 是多余可选属性，初始尺寸变 `undefined`，TS 不报错 |
 
 ---
 
@@ -443,7 +443,7 @@ echarts 自带的 `AriaComponent` 未注册（注册它要改 `echarts.ts` 与 `
 ## 10. 颜色、字体、格式化
 
 - **色板只走 `SERIES_VARS` 六个 token**（`theme.ts:9-16`：`--accent-primary` / `--state-success` / `--state-warning` / `--state-danger` / `--accent-secondary` / `--state-idle`），按序取用、用完循环；用户覆盖走 `paletteOverrideField()` 且**只填 `var(--…)` 引用**。
-- ⚠ **BK 的 `--chart-series-1..5` / `--chart-cold` / `--chart-hot` / `--chart-value-g1..g4` / `--card-icon-*` 在本仓全部不存在**（`packages/tokens/src` 里 `--chart-*` 零命中）。照抄 BK 的 `option.ts` 会让配色整片丢失，且不报错。
+- ⚠ **旧系统的 `--chart-series-1..5` / `--chart-cold` / `--chart-hot` / `--chart-value-g1..g4` / `--card-icon-*` 在本仓全部不存在**（`packages/tokens/src` 里 `--chart-*` 零命中）。照抄旧系统的 `option.ts` 会让配色整片丢失，且不报错。
 - ⚠ **`--state-idle` 没有 `-rgb` 伴生变量**（`tokens.scss` 只有 text-title / accent-primary / accent-secondary / state-success / state-warning / state-danger / state-info / neutral-fg 八个），`rgba(var(--state-idle-rgb), .45)` 整条声明作废。要半透明用 `withAlpha()`。
 - ⚠ **绝不写 `color: ''`**：echarts 会把空串当成一种颜色画出**透明的线**，而不是回退默认色。取不到就省掉那个键——用 `withColor()`。
 - ⚠ **`.ts` 里的色值字面量那道闸拦不住**：`check_ts_style.py:309-313` 的 `_styled_files()` 只扫 `.vue` 与 `src` 下的 `.scss/.css`。图表的 option 全在 `.ts` 里，「零色值字面量」在这里靠约定 + 评审 + 单测兜。
@@ -499,12 +499,11 @@ echarts 自带的 `AriaComponent` 未注册（注册它要改 `echarts.ts` 与 `
 > ⚠ `registerBuiltins.ts` / `registry.ts` / `catalog.ts` / `ModuleRenderer.vue` / 任何编辑器页面 / 任何服务端 Python 源码**都不用改**——glob 自动发现，`BindingSpecOut` 已有 `is_time_series: bool = False`（`schemas/module_type.py:98`）。
 > ⚠ `module_types.json` 是**烤进 platform-server 镜像**的，改了要重建镜像。
 
-重生成命令（`cwd` 必须是 `web/`）：
+在仓库根目录执行以下命令重生成模块目录。
 
 ```bash
 export NVM_DIR="$HOME/.nvm"; export PATH="$NVM_DIR/versions/node/v24.18.0/bin:$PATH"
-cd /Users/heyufan/Documents/Projects/DigitalTwin/web
-pnpm vitest run packages/modules/tests/catalog.contract.spec.ts -u
+pnpm --dir web vitest run packages/modules/tests/catalog.contract.spec.ts -u
 ```
 
 ---
@@ -535,9 +534,10 @@ pnpm vitest run packages/modules/tests/catalog.contract.spec.ts -u
 
 ### 13.1 每一轮的过闸命令
 
+在仓库根目录执行。
+
 ```bash
 export NVM_DIR="$HOME/.nvm"; export PATH="$NVM_DIR/versions/node/v24.18.0/bin:$PATH"
-cd /Users/heyufan/Documents/Projects/DigitalTwin
 
 # 秒级（开发循环）
 uv run --project server python scripts/gates/check_ts_style.py
@@ -600,9 +600,9 @@ gh run watch --exit-status
 
 | # | 坑 | 症状 |
 |---|---|---|
-| 1 | 模块入口叫 `index.ts` 而不是 `manifest.ts` | 模块**从模块库消失且不报错**（BK 的图表模块全是 `index.ts`） |
-| 2 | `defaultSize` 写成 BK 的 `{w,h,minW,minH}` | 初始尺寸变 `undefined`，TS 不报错 |
-| 3 | `BindingSpec` 写 BK 的 `required`/`array`/`timeSeries` | 是多余可选属性，TS 不报错、面板永远不认 |
+| 1 | 模块入口叫 `index.ts` 而不是 `manifest.ts` | 模块**从模块库消失且不报错**（旧系统的图表模块全是 `index.ts`） |
+| 2 | `defaultSize` 写成旧系统的 `{w,h,minW,minH}` | 初始尺寸变 `undefined`，TS 不报错 |
+| 3 | `BindingSpec` 写旧系统的 `required`/`array`/`timeSeries` | 是多余可选属性，TS 不报错、面板永远不认 |
 | 4 | 忘了写 `description` | `description.contract.spec.ts` 当场红；类型上可选，typecheck 放行 |
 | 5 | 忘了声明 `contentKeys` | 别人套预设时把用户配好的系列名整片抹掉 |
 | 6 | 组件 props 不是恰好 `config/meta/values` 三件套 | `manifests.contract.spec.ts:416-427` 当场红 |
@@ -613,7 +613,7 @@ gh run watch --exit-status
 | 11 | `exactOptionalPropertyTypes` 下写 `when: undefined` | 是类型错，不是「没条件」。用 `chart-config.ts:30` 的 `whenOf()` |
 | 12 | `array` 配置项删中间一行 | 其后每一行的绑定都改喂前一行 |
 | 13 | 「留空 = 不判」的字段给了 `default: 0` | 「没填」与「真的是 0」再也分不开 |
-| 14 | `readBoolean` 只认真正的 `true` | BK 的 `cfgBool` 口径不同，`showDot: 0` 开关方向会反 |
+| 14 | `readBoolean` 只认真正的 `true` | 旧系统的 `cfgBool` 口径不同，`showDot: 0` 开关方向会反 |
 | 15 | `readText` vs `readTrimmedText` | 判「配了没有」必须用后者，一串空格在前者眼里是有值的，于是标题条画出来却是空的 |
 | 16 | `:watch-values` 传解包后的值 | `ChartShell.vue:26` 收的是 `() => unknown`，是类型错；只有 `vue-tsc` 看得见 |
 | 17 | 忘了 `:values-deep="false"` | 6 系列 × 数百点每次求值被 Vue 深遍历，零报错、只是发涩 |

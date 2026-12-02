@@ -341,7 +341,7 @@ def _spread(values: Sequence[float]) -> float:
 def _enthalpy(temp_c: float, humidity_pct: float) -> float:
     """湿空气比焓（kJ/kg 干空气），温湿度合一的真实热负荷量。
 
-    Buck 饱和压 + ASHRAE 常数，口径与参考实现 ../Baoding/api 一致。
+    采用 Buck 饱和蒸气压公式与 ASHRAE 常数。
     Args: temp_c, humidity_pct。
     """
     if temp_c >= 0:

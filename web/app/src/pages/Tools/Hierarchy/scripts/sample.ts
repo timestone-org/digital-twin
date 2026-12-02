@@ -69,7 +69,7 @@ export const SAMPLE: GraphDocument = {
     {
       id: 'm1',
       code: 'Z2-01',
-      name: '至联合工房热力\n站分汽缸',
+      name: '至生产区热力站\n分汽缸',
       parameter: '1.0级',
       position: {
         x: 40,
@@ -117,7 +117,7 @@ export const SAMPLE: GraphDocument = {
     {
       id: 'm5',
       code: 'Z2-05',
-      name: '联合工房真空回\n潮用蒸汽',
+      name: '工艺加湿\n用蒸汽',
       parameter: '1.0级',
       position: {
         x: 1000,
@@ -129,7 +129,7 @@ export const SAMPLE: GraphDocument = {
     {
       id: 'c1',
       code: 'Z3-01',
-      name: '香料厨房用蒸汽',
+      name: '加工间用蒸汽',
       parameter: '1.0级',
       position: {
         x: 40,
@@ -141,7 +141,7 @@ export const SAMPLE: GraphDocument = {
     {
       id: 'c2',
       code: 'Z3-02',
-      name: '制丝车间用蒸汽',
+      name: '生产车间用蒸汽',
       parameter: '1.0级',
       position: {
         x: 260,
@@ -153,7 +153,7 @@ export const SAMPLE: GraphDocument = {
     {
       id: 'c3',
       code: 'Z3-03',
-      name: '制丝车间储气罐\n用蒸汽',
+      name: '生产车间储气罐\n用蒸汽',
       parameter: '1.0级',
       position: {
         x: 480,
@@ -189,7 +189,7 @@ export const SAMPLE: GraphDocument = {
     {
       id: 't1',
       code: 'Z4-01',
-      name: '残烟处理',
+      name: '物料回收',
       parameter: '1.0级',
       position: {
         x: 40,
@@ -201,7 +201,7 @@ export const SAMPLE: GraphDocument = {
     {
       id: 't2',
       code: 'Z4-02',
-      name: '薄板式烘梗丝机',
+      name: '1#干燥设备',
       parameter: '1.0级',
       position: {
         x: 260,
@@ -213,7 +213,7 @@ export const SAMPLE: GraphDocument = {
     {
       id: 't3',
       code: 'Z4-03',
-      name: '薄板式烘叶丝机',
+      name: '2#干燥设备',
       parameter: '1.0级',
       position: {
         x: 480,

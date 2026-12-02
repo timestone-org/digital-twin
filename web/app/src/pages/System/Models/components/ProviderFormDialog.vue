@@ -253,7 +253,7 @@ async function onSubmit(): Promise<void> {
         v-model="form.name"
         label="名称"
         required
-        placeholder="例如：阿里云百炼"
+        placeholder="例如：文本生成服务"
       />
       <div
         v-if="hasPresets"

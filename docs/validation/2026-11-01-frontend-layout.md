@@ -1,6 +1,6 @@
 # 前端四分辨率可视化验证（2026-11-01）
 
-> 快照边界：本记录来自原工作区，其中同时存在其它任务的未提交改动。原有大屏传输选项、流水线复制与错误提示改动未纳入本系列提交。干净抽取版已另做自动化与视觉验证，发布范围及日志见 [隔离交付记录](2026-11-02-isolated-release.md) 和 [议题 #362](https://github.com/timestone-org/digital-twin/issues/362)。后续新增的边界修复以隔离分支及正式 CI 为准，不把本记录的旧源码哈希冒充最终版本。
+> 快照边界：本记录来自原工作区，其中同时存在其它任务的未提交改动。原有大屏传输选项、流水线复制与错误提示改动未纳入本系列提交。干净抽取版已另做自动化与视觉验证，发布范围及日志见 [隔离交付记录](2026-11-02-isolated-release.md) 和 议题 #362。后续新增的边界修复以隔离分支及正式 CI 为准，不把本记录的旧源码哈希冒充最终版本。
 
 本次按用户确认，先交付当前工作区代码、自动化测试和视觉验证结果。
 真实供应商及主环境数据库的未通过项保留在“真实性边界”和运行时报告中。
@@ -41,7 +41,7 @@ Headless Shell、1 倍设备像素比。API 在浏览器请求边界替换为基
 ## 证据与复跑
 
 以下路径以当时验收工作树的根目录为基准，产物保存在本机。交付范围及验证结果见
-[前端布局交付 PR #367](https://github.com/timestone-org/digital-twin/pull/367)。
+前端布局交付 PR #367。
 
 - 可筛选截图索引 `logs/visual-validation-20261101/index.html`
 - 最终数字 `logs/visual-validation-20261101/summary.json`
@@ -137,7 +137,7 @@ PATCH，失败后一次 GET，手动核验再 GET，没有写重试。48 个 cas
 - 真实报告详情结果 `logs/visual-validation-20261101/real-detail-results.json`
 - 真实控制台清单 `logs/visual-validation-20261101/real-console.json`
 - 业务写请求清单 `logs/visual-validation-20261101/real-smoke-write-requests.json`
-- 真实报告编辑器 720p `logs/visual-validation-20261101/real-smoke/720p/--reports--templates--01a18ac7-51dd-73a1-9815-109b3f3d7f6a.png`
+- 真实报告编辑器 720p 见本次截图索引
 
 前三组共 **741 个尺寸状态 case、737 张独立 PNG**：原布局 640、完整助手补验 48、真实只读 53；
 四尺寸登录图在路由与变体分类中复用。

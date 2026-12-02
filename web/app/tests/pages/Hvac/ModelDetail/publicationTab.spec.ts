@@ -70,7 +70,7 @@ function instancePage() {
     items: [
       {
         id: INSTANCE,
-        name: '卷包线仿真',
+        name: '生产线仿真',
         description: null,
         endpoint_path: '/line-1',
         endpoint_url: 'opc.tcp://host:4840/line-1',

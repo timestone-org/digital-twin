@@ -218,7 +218,7 @@ SVG 路径，与直接喂 `0` 的那一份逐字节相同——都落在圆心�
 
 - 色板只走 `theme.ts` 的 `SERIES_VARS` 六个 token，本组取第 0 色、对比组取第 1 色；
   用户覆盖走 `paletteOverrideField()`。
-  ⚠ BK 那套 `--chart-series-1..5` / `--chart-cold` / `--chart-hot` 在本仓**全部不存在**。
+  ⚠ 旧系统那套 `--chart-series-1..5` / `--chart-cold` / `--chart-hot` 在本仓**全部不存在**。
 - ⚠ 绝不写 `color: ''`：echarts 会把空串当成一种颜色画出**透明**的图元。取不到就用
   `withColor()` 省掉该键。
 - 网格分隔线经 `withAlpha()` 淡化：轮子是背景，不该压过两个形状。

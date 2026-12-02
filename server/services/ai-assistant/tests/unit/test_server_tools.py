@@ -79,7 +79,7 @@ async def test_a_search_without_a_keyword_is_refused_gently() -> None:
 
 async def test_listing_sources_narrows_to_what_matters() -> None:
     tools = _tools(
-        _pages([[{"id": "s1", "code": "scada", "name": "保定SCADA", "x": 1}]])
+        _pages([[{"id": "s1", "code": "scada", "name": "示例SCADA", "x": 1}]])
     )
     got = await tools("points.list_sources", {})
     assert isinstance(got, dict)
@@ -88,7 +88,7 @@ async def test_listing_sources_narrows_to_what_matters() -> None:
     assert sources[0] == {
         "id": "s1",
         "code": "scada",
-        "name": "保定SCADA",
+        "name": "示例SCADA",
         "description": None,
     }
 

@@ -163,7 +163,7 @@ python --version   # 期望 3.12.x
 
 ### 2.3 PostgreSQL + TimescaleDB
 
-> 📌 **现场实测（140.80.0.10，2026-09-01）：PostgreSQL 18.4 + timescaledb 2.29.2，
+> 📌 **现场实测（2026-09-01）：PostgreSQL 18.4 + timescaledb 2.29.2，
 > 跑得好好的。** 下面那条"只到 17"的挑版建议是**新装找不到安装包时**的退路，
 > 不是对现役这套的否定——已经跑起来了就别动它。
 
@@ -223,7 +223,7 @@ Restart-Service postgresql-x64-17
 | 方案 | 取舍 |
 |---|---|
 | **Memurai Enterprise**（推荐生产）| Redis 官方合作的 Windows 原生移植，兼容到 Redis 7.4，自带 Windows 服务安装。**收费** |
-| 现场实测走的是**社区 Windows 构建的 Redis 8.8**（140.80.0.10，2026-09-01）| 远在 6.2 这条下限之上，`XAUTOCLAIM` 没问题 |
+| 现场实测走的是**社区 Windows 构建的 Redis 8.8**（2026-09-01）| 远在 6.2 这条下限之上，`XAUTOCLAIM` 没问题 |
 | Memurai **Developer** | 免费，但**单次运行最长 10 天**，到点自己关掉。⚠ 现场用它 = 每 10 天全站实时面停摆一次，只能用来试装 |
 | 社区 Windows 构建（如 [redis-windows/redis-windows](https://github.com/redis-windows/redis-windows)）| 免费、有 7.x，但非官方；自行评估。用 nssm 托管 `redis-server.exe` 即可 |
 

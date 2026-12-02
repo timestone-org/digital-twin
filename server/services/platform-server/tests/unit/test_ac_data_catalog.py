@@ -45,7 +45,7 @@ def test_only_the_two_workshop_metrics_accept_limits() -> None:
     "name",
     [
         "KTStartData_K01",
-        "KTkgj",
+        "LegacyData",
         "a",
         "A1_2",
         "K" * 128,
