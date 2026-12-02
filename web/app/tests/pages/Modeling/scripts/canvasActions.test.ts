@@ -18,7 +18,12 @@ import { useModelingGraph } from '@/pages/Modeling/Canvas/scripts/useModelingGra
 const CARD = { width: 200, height: 60 }
 const wrappers: VueWrapper[] = []
 
-function setup() {
+function setup(
+  layoutSizes?: () => Promise<
+    ReadonlyMap<string, { width: number; height: number }>
+  >,
+  isInteracting?: () => boolean,
+) {
   let graph!: ReturnType<typeof useModelingGraph>
   let selection!: ReturnType<typeof useCanvasSelection>
   let actions!: ReturnType<typeof useCanvasActions>
@@ -33,6 +38,8 @@ function setup() {
   const fit = vi.fn()
   const handle: CanvasHandle = {
     fit,
+    ...(layoutSizes ? { layoutSizes } : {}),
+    ...(isInteracting ? { isInteracting } : {}),
     rects,
     sizes: () => new Map(rects().map((rect) => [rect.id, CARD])),
     center: () => ({ left: 500, top: 500 }),
@@ -390,4 +397,59 @@ describe('自动整理的视口与撤销保护', () => {
     expect(bench.fit).not.toHaveBeenCalled()
     expect(replacementFit).not.toHaveBeenCalled()
   })
+})
+
+it('从总览一键整理使用完整卡高，适应视图后不相交，一次撤销恢复两张卡', async () => {
+  const full = new Map<string, { width: number; height: number }>()
+  const bench = setup(() => Promise.resolve(full))
+  const a = bench.graph.addNode('first', { left: 10, top: 10 })
+  const b = bench.graph.addNode('second', { left: 20, top: 20 })
+  bench.graph.reset(bench.graph.graph.value)
+  full.set(a, { width: 256, height: 280 })
+  full.set(b, { width: 256, height: 320 })
+  bench.actions.autoLayout()
+  await nextTick()
+  await nextTick()
+  expect(
+    (bench.positionOf(b)?.top ?? 0) - (bench.positionOf(a)?.top ?? 0),
+  ).toBeGreaterThanOrEqual(280)
+  expect(bench.fit).toHaveBeenCalledWith(full)
+  bench.graph.undo()
+  expect(bench.positionOf(a)).toEqual({ left: 10, top: 10 })
+  expect(bench.positionOf(b)).toEqual({ left: 20, top: 20 })
+  expect(bench.graph.canUndo.value).toBe(false)
+})
+
+it('连点整理只认最新的测量，后续拖动、换图或改位置均让旧快照失效', async () => {
+  type Sizes = ReadonlyMap<string, { width: number; height: number }>
+  const complete: ((sizes: Sizes) => void)[] = []
+  let interacting = false
+  const bench = setup(
+    () => new Promise<Sizes>((resolve) => complete.push(resolve)),
+    () => interacting,
+  )
+  const a = bench.graph.addNode('src', { left: 10, top: 20 })
+  bench.graph.reset(bench.graph.graph.value)
+  const original = bench.graph.graph.value
+  bench.actions.autoLayout()
+  bench.actions.autoLayout()
+  complete[0]?.(new Map())
+  await nextTick()
+  expect(bench.graph.graph.value).toBe(original)
+  interacting = true
+  complete[1]?.(new Map())
+  await nextTick()
+  expect(bench.graph.graph.value).toBe(original)
+  interacting = false
+  bench.actions.autoLayout()
+  bench.graph.moveNodes(new Map([[a, { left: 400, top: 400 }]]))
+  complete[2]?.(new Map())
+  await nextTick()
+  expect(bench.positionOf(a)).toEqual({ left: 400, top: 400 })
+  bench.actions.autoLayout()
+  bench.graph.reset(null)
+  complete[3]?.(new Map())
+  await nextTick()
+  expect(bench.graph.graph.value.nodes).toHaveLength(0)
+  expect(bench.fit).not.toHaveBeenCalled()
 })

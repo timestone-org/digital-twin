@@ -9,6 +9,7 @@ import type {
   ModelingGraph,
   ModelingGraphEdge,
   ModelingGraphNode,
+  ModelingObservation,
 } from '@dt/contracts'
 
 import type { CanvasPoint } from './useCanvasViewport'
@@ -56,6 +57,10 @@ export function dropNodes(draft: ModelingGraph, ids: readonly string[]): void {
   draft.edges = draft.edges.filter(
     (edge) => !gone.has(edge.from_node) && !gone.has(edge.to_node),
   )
+  if (draft.observations)
+    draft.observations = draft.observations.filter(
+      (item) => !gone.has(item.id) && !gone.has(item.source_node),
+    )
 }
 
 export function dropEdges(draft: ModelingGraph, ids: readonly string[]): void {
@@ -86,7 +91,7 @@ export function applyMoves(
   draft: ModelingGraph,
   moves: ReadonlyMap<string, CanvasPoint>,
 ): void {
-  for (const node of draft.nodes) {
+  for (const node of [...draft.nodes, ...(draft.observations ?? [])]) {
     const at = moves.get(node.id)
     if (at !== undefined) node.position = { ...at }
   }
@@ -107,6 +112,7 @@ export function pasteInto(
   nodes: readonly ModelingGraphNode[],
   edges: readonly ModelingGraphEdge[],
   offset: CanvasPoint,
+  observations: readonly ModelingObservation[] = [],
 ): string[] {
   const remap = new Map<string, string>()
   for (const node of nodes) {
@@ -131,7 +137,45 @@ export function pasteInto(
       to_port: edge.to_port,
     })
   }
-  return [...remap.values()]
+  const added: string[] = []
+  for (const item of observations) {
+    const source = remap.get(item.source_node)
+    if (!source) continue
+    added.push(
+      putObservation(draft, {
+        ...item,
+        source_node: source,
+        columns: [...item.columns],
+        position: {
+          left: item.position.left + offset.left,
+          top: item.position.top + offset.top,
+        },
+      }),
+    )
+  }
+  return [...remap.values(), ...added]
+}
+
+/** 在计算图之外保存观察定义；Args: draft, item, existingId。 */
+export function putObservation(
+  draft: ModelingGraph,
+  item: Omit<ModelingObservation, 'id'>,
+  existingId?: string,
+): string {
+  const id = existingId ?? newNodeId()
+  draft.format_version = '1.1'
+  const entries = draft.observations ?? []
+  const next = {
+    ...item,
+    columns: [...item.columns],
+    position: { ...item.position },
+    id,
+  }
+  draft.observations =
+    existingId === undefined
+      ? [...entries, next]
+      : entries.map((entry) => (entry.id === id ? next : entry))
+  return id
 }
 
 /** 一个新节点。 */

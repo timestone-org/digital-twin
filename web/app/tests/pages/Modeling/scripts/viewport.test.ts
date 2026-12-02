@@ -4,7 +4,7 @@
  */
 import type { ModelingGraph, ModelingOperator } from '@dt/contracts'
 import { mount } from '@vue/test-utils'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { defineComponent, h, ref } from 'vue'
 
 import { useCanvasViewport } from '@/pages/Modeling/Canvas/scripts/useCanvasViewport'
@@ -136,7 +136,7 @@ describe('接点坐标', () => {
       side: 'out',
     })
 
-    expect(at).toEqual({ left: 50 + 224, top: 20 + 44 })
+    expect(at).toEqual({ left: 50 + 256, top: 20 + 80 })
   })
 
   it('同一侧多个接点在边上等距分布', () => {
@@ -149,7 +149,7 @@ describe('接点坐标', () => {
           ?.top,
     )
 
-    expect(tops).toEqual([20 + 22, 20 + 44, 20 + 66])
+    expect(tops).toEqual([20 + 46, 20 + 92, 20 + 138])
   })
 
   it('图里没有这个节点时给 null，而不是画到原点去', () => {
@@ -170,8 +170,53 @@ describe('接点坐标', () => {
     expect(anchors.rectOf(GRAPH, 'n1')).toEqual({
       left: 50,
       top: 20,
-      width: 224,
-      height: 88,
+      width: 256,
+      height: 160,
     })
   })
+})
+
+it('按缩放前的局部坐标实测标签圆心，计算卡与观察卡均可参与适应视图', () => {
+  const { anchors, wrapper } = setupAnchors()
+  const chart: ModelingGraph = {
+    ...GRAPH,
+    observations: [
+      {
+        id: 'chart',
+        kind: 'missing_rate',
+        source_node: 'n1',
+        source_port: 'out',
+        columns: [],
+        position: { left: 300, top: 200 },
+      },
+    ],
+  }
+  const host = document.createElement('div')
+  const label = document.createElement('span')
+  label.setAttribute('data-port-name', 'observe')
+  label.setAttribute('data-port-side', 'in')
+  const dot = document.createElement('i')
+  dot.setAttribute('data-port-anchor', '')
+  label.append(dot)
+  host.append(label)
+  vi.spyOn(host, 'offsetWidth', 'get').mockReturnValue(320)
+  vi.spyOn(host, 'offsetHeight', 'get').mockReturnValue(180)
+  vi.spyOn(host, 'getBoundingClientRect').mockReturnValue(
+    new DOMRect(100, 50, 160, 90),
+  )
+  vi.spyOn(dot, 'getBoundingClientRect').mockReturnValue(
+    new DOMRect(98, 68, 4, 4),
+  )
+  anchors.bind('chart', host)
+  expect(anchors.rectsOf(chart).map((item) => item.id)).toEqual(['n1', 'chart'])
+  expect(
+    anchors.anchorOf(chart, new Map(), {
+      node: 'chart',
+      port: 'observe',
+      side: 'in',
+    }),
+  ).toEqual({ left: 300, top: 240 })
+  anchors.bind('chart', null)
+  expect(anchors.sizes.has('chart')).toBe(false)
+  wrapper.unmount()
 })

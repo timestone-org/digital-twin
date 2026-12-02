@@ -6,13 +6,14 @@
  */
 import type { ModelingGraph } from '@dt/contracts'
 
+import { CARD_SIZE, OBSERVATION_SIZE } from './nodeCardSize'
 import type { CanvasPoint } from './useCanvasViewport'
 
 /** 层与层之间、同层上下之间留的空当（画布像素）。 */
 const COLUMN_GAP = 96
 const ROW_GAP = 40
 /** 量不到实际尺寸时的兜底，与样式表里的卡片宽度一致。 */
-const FALLBACK = { width: 224, height: 88 }
+const FALLBACK = CARD_SIZE
 
 type Sizes = ReadonlyMap<string, { width: number; height: number }>
 
@@ -97,5 +98,29 @@ export function layoutGraph(
     }
     left += widest + COLUMN_GAP
   }
+  layoutObservations(graph, sizes, moves, origin.top + tallest + ROW_GAP)
   return moves
+}
+
+/** 观察卡放在计算图下方，按来源列对齐，后续卡片避开已经放置的观察卡。 */
+function layoutObservations(
+  graph: ModelingGraph,
+  sizes: Sizes,
+  moves: Map<string, CanvasPoint>,
+  below: number,
+): void {
+  const occupied: { left: number; right: number; bottom: number }[] = []
+  for (const chart of graph.observations ?? []) {
+    const source = moves.get(chart.source_node)
+    if (!source) continue
+    const size = sizes.get(chart.id) ?? OBSERVATION_SIZE
+    const left = source.left + ROW_GAP
+    const right = left + size.width
+    const touching = occupied.filter(
+      (box) => box.left < right + ROW_GAP && box.right > left - ROW_GAP,
+    )
+    const top = Math.max(below, ...touching.map((box) => box.bottom + ROW_GAP))
+    moves.set(chart.id, { left, top })
+    occupied.push({ left, right, bottom: top + size.height })
+  }
 }

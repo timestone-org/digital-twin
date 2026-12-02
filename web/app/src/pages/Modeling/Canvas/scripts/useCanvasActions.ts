@@ -4,9 +4,10 @@
  * 的表现是「菜单能用、快捷键不能用」这种只在某一条路径上出现的怪事。
  */
 import type { useToast } from '@dt/ui'
-import { nextTick, onBeforeUnmount } from 'vue'
 
-import { layoutGraph } from './autoLayout'
+import { OBSERVER_LIMIT_MESSAGE } from './observerCatalog'
+import { useAutoLayout } from './useAutoLayout'
+import type { CanvasHandle } from './useAutoLayout'
 import type { GraphClip } from './clipboard'
 import { clipOf, readClip, writeClip } from './clipboard'
 import type { AlignKind, NodeRect } from './nodeLayout'
@@ -18,13 +19,7 @@ import type { useModelingGraph } from './useModelingGraph'
 /** 再制时相对原件错开多少。 */
 const DUPLICATE_OFFSET = 40
 
-/** 画布组件暴露出来的那几件事，动作要靠它拿实测几何。 */
-export interface CanvasHandle {
-  fit: () => void
-  rects: () => NodeRect[]
-  sizes: () => ReadonlyMap<string, { width: number; height: number }>
-  center: () => CanvasPoint
-}
+export type { CanvasHandle, LayoutSizes } from './useAutoLayout'
 
 export interface CanvasActionDeps {
   graph: ReturnType<typeof useModelingGraph>
@@ -47,33 +42,6 @@ function shiftToCenter(clip: GraphClip, center: CanvasPoint): CanvasPoint {
   return { left: center.left - left, top: center.top - top }
 }
 
-/** 自动整理只提交实际位移，DOM 更新后适应原画布。 */
-function autoLayoutAction(deps: CanvasActionDeps): () => void {
-  let isActive = true
-  onBeforeUnmount(() => {
-    isActive = false
-  })
-  return () => {
-    const canvas = deps.canvas()
-    const graph = deps.graph.graph.value
-    if (!isActive || canvas === null || graph.nodes.length === 0) return
-    const moves = layoutGraph(graph, canvas.sizes())
-    for (const node of graph.nodes) {
-      const next = moves.get(node.id)
-      if (
-        next?.left === node.position.left &&
-        next?.top === node.position.top
-      ) {
-        moves.delete(node.id)
-      }
-    }
-    if (moves.size > 0) deps.graph.moveNodes(moves)
-    void nextTick(() => {
-      if (isActive && deps.canvas() === canvas) canvas.fit()
-    })
-  }
-}
-
 /** 对齐与等距分布。 */
 function arrangeActions(deps: CanvasActionDeps) {
   return {
@@ -85,7 +53,9 @@ function arrangeActions(deps: CanvasActionDeps) {
       const moves = distributeAlong(selectedRects(deps), axis)
       if (moves.size > 0) deps.graph.moveNodes(moves)
     },
-    autoLayout: autoLayoutAction(deps),
+    autoLayout: useAutoLayout(deps.graph, deps.canvas, (message) =>
+      deps.toast.error(message),
+    ),
     nudge: (deltaLeft: number, deltaTop: number): void => {
       const moves = new Map<string, CanvasPoint>()
       for (const rect of selectedRects(deps)) {
@@ -102,13 +72,27 @@ function arrangeActions(deps: CanvasActionDeps) {
 /** 复制、粘贴、再制。 */
 function clipboardActions(deps: CanvasActionDeps) {
   const { graph, selection, toast } = deps
+  const selectedClip = () =>
+    clipOf(
+      graph.graph.value.nodes,
+      graph.graph.value.edges,
+      selection.selectedNodeIds.value,
+      graph.graph.value.observations,
+    )
+
+  function pasteAt(clip: GraphClip, offset: CanvasPoint): void {
+    const pasted = graph.paste(
+      clip.nodes,
+      clip.edges,
+      offset,
+      clip.observations,
+    )
+    if (pasted.length) selection.selectNodes(pasted)
+    else toast.warning(OBSERVER_LIMIT_MESSAGE)
+  }
   return {
     copy: (): void => {
-      const clip = clipOf(
-        graph.graph.value.nodes,
-        graph.graph.value.edges,
-        selection.selectedNodeIds.value,
-      )
+      const clip = selectedClip()
       if (clip === null) {
         toast.info('先选中要复制的节点')
         return
@@ -123,25 +107,11 @@ function clipboardActions(deps: CanvasActionDeps) {
         return
       }
       const center = deps.canvas()?.center() ?? { left: 80, top: 80 }
-      const pasted = graph.paste(
-        clip.nodes,
-        clip.edges,
-        shiftToCenter(clip, center),
-      )
-      selection.selectNodes(pasted)
+      pasteAt(clip, shiftToCenter(clip, center))
     },
     duplicate: (): void => {
-      const clip = clipOf(
-        graph.graph.value.nodes,
-        graph.graph.value.edges,
-        selection.selectedNodeIds.value,
-      )
-      if (clip === null) return
-      const pasted = graph.paste(clip.nodes, clip.edges, {
-        left: DUPLICATE_OFFSET,
-        top: DUPLICATE_OFFSET,
-      })
-      selection.selectNodes(pasted)
+      const clip = selectedClip()
+      if (clip) pasteAt(clip, { left: DUPLICATE_OFFSET, top: DUPLICATE_OFFSET })
     },
   }
 }

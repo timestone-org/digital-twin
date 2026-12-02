@@ -6,3 +6,6 @@
  */
 
 export const OPERATOR_MIME = 'application/x-dt-modeling-operator'
+
+// 在保护模式下只能读取类型，宽卡标记让拖动虚框和实际落点共用尺寸。
+export const WIDE_OPERATOR_MIME = 'application/x-dt-modeling-wide-operator'

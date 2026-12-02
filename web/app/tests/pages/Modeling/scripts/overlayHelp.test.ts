@@ -44,7 +44,7 @@ describe('浮层定位', () => {
   })
 
   it('落件预览框把光标放在框正中', () => {
-    const style = ghostStyleOf(VIEWPORT, { left: 112, top: 34 })
+    const style = ghostStyleOf(VIEWPORT, { left: 128, top: 80 })
 
     expect(style['left']).toBe('30px')
     expect(style['top']).toBe('10px')

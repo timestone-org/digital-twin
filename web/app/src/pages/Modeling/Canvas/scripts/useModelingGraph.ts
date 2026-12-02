@@ -5,8 +5,10 @@ import type {
   ModelingGraph,
   ModelingGraphEdge,
   ModelingGraphNode,
+  ModelingObservation,
 } from '@dt/contracts'
 import { computed, shallowRef } from 'vue'
+import { MAX_OBSERVATIONS } from './observerCatalog'
 
 import {
   advance,
@@ -18,6 +20,7 @@ import {
   pasteInto,
   pushHistory,
   pushNode,
+  putObservation,
 } from './graphOps'
 import type { CanvasPoint } from './useCanvasViewport'
 
@@ -31,7 +34,7 @@ const EMPTY_GRAPH: ModelingGraph = {
 type Commit = (change: (draft: ModelingGraph) => void) => void
 
 /** 改节点的那几个动作。都走 `commit`，于是每一个都自带一步撤销。 */
-function nodeMutations(commit: Commit) {
+function nodeMutations(commit: Commit, hasRoom: (count: number) => boolean) {
   return {
     /** 落一个新节点，回它的 id。`config` 给算子 schema 的默认值。 */
     addNode: (
@@ -42,6 +45,17 @@ function nodeMutations(commit: Commit) {
       let id = ''
       commit((draft) => {
         id = pushNode(draft, operator, at, config)
+      })
+      return id
+    },
+    setObservation: (
+      item: Omit<ModelingObservation, 'id'>,
+      existingId?: string,
+    ): string => {
+      if (existingId === undefined && !hasRoom(1)) return ''
+      let id = ''
+      commit((draft) => {
+        id = putObservation(draft, item, existingId)
       })
       return id
     },
@@ -61,7 +75,7 @@ function nodeMutations(commit: Commit) {
 }
 
 /** 改边、以及跨节点与边的那两个动作。 */
-function edgeMutations(commit: Commit) {
+function edgeMutations(commit: Commit, hasRoom: (count: number) => boolean) {
   return {
     /** 删一批边。 */
     removeEdges: (ids: readonly string[]) =>
@@ -93,15 +107,21 @@ function edgeMutations(commit: Commit) {
       nodes: readonly ModelingGraphNode[],
       edges: readonly ModelingGraphEdge[],
       offset: CanvasPoint,
+      observations?: readonly ModelingObservation[],
     ): string[] => {
+      if (!hasRoom(observations?.length ?? 0)) return []
       let pasted: string[] = []
       if (nodes.length === 0) return pasted
       commit((draft) => {
-        pasted = pasteInto(draft, nodes, edges, offset)
+        pasted = pasteInto(draft, nodes, edges, offset, observations)
       })
       return pasted
     },
   }
+}
+
+function selectableIds(graph: ModelingGraph): string[] {
+  return [...graph.nodes, ...(graph.observations ?? [])].map((item) => item.id)
 }
 
 export function useModelingGraph() {
@@ -116,7 +136,7 @@ export function useModelingGraph() {
   const savedGraph = shallowRef(graph.value)
   const isDirty = computed(() => graph.value !== savedGraph.value)
 
-  const nodeIds = computed(() => graph.value.nodes.map((item) => item.id))
+  const nodeIds = computed(() => selectableIds(graph.value))
   const edgeIds = computed(() => graph.value.edges.map((item) => item.id))
   const canUndo = computed(() => history.value.length > 0)
   const canRedo = computed(() => future.value.length > 0)
@@ -143,6 +163,8 @@ export function useModelingGraph() {
     graph.value = previous
   }
 
+  const hasRoom = (count: number) =>
+    (graph.value.observations?.length ?? 0) + count <= MAX_OBSERVATIONS
   return {
     graph,
     nodeIds,
@@ -151,8 +173,8 @@ export function useModelingGraph() {
     canRedo,
     isDirty,
     commit,
-    ...nodeMutations(commit),
-    ...edgeMutations(commit),
+    ...nodeMutations(commit, hasRoom),
+    ...edgeMutations(commit, hasRoom),
     /** 换一整张图。载图与只读回看都走它，**不进撤销栈**。 */
     reset: (next: ModelingGraph | null) => {
       graph.value = structuredClone(next ?? EMPTY_GRAPH)

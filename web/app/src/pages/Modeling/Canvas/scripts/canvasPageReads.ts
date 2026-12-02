@@ -73,6 +73,7 @@ export async function loadCanvasRuns(
 export async function openCanvasPage(
   state: PageState,
   pipelineId: string,
+  shouldValidate = true,
 ): Promise<boolean> {
   if (state.isDisposed) return false
   state.isOpening.value = true
@@ -94,7 +95,7 @@ export async function openCanvasPage(
         if (history.error !== null) state.toast.error(history.error)
         state.graph.reset(loaded.graph)
         isLoaded = true
-        void state.doc.validate(loaded.graph, true)
+        if (shouldValidate) void state.doc.validate(loaded.graph, true)
       },
       fail: (caught) => state.toast.error(describeError(caught)),
       settled: () => {
@@ -103,6 +104,39 @@ export async function openCanvasPage(
     },
   )
   return isLoaded
+}
+
+/** 编辑已有工作流时展示最近一轮的运行上下文；仅在用户尚未切换或开始训练时采用。 */
+export async function restoreLatestRun(
+  state: PageState,
+  pipelineId: string,
+): Promise<void> {
+  const latest = state.runs.value[0]
+  if (
+    !latest ||
+    !state.graph.graph.value.nodes.length ||
+    state.isReplaying.value ||
+    state.runner.run.value
+  )
+    return
+  await state.replaying.run(
+    (signal) => modeling.getModelingRun(latest.id, signal),
+    {
+      ok: (run) => {
+        if (
+          !state.isDisposed &&
+          state.doc.pipeline.value?.id === pipelineId &&
+          run.pipeline_id === pipelineId &&
+          !state.runner.isStarting.value &&
+          !state.runner.run.value &&
+          !state.isReplaying.value
+        )
+          state.runner.watchRun(run)
+      },
+      fail: () => undefined,
+      settled: () => undefined,
+    },
+  )
 }
 
 /** 历史运行必须属于当前流水线，且仍是最后一次恢复请求。 */
