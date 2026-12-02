@@ -74,6 +74,11 @@ function onPick(event: InteractionEvent): void {
 
 <template>
   <ChartShell
+    :class="{
+      'pie-shelf': config.chartStyle === 'raised',
+      'pie-shelf--legend':
+        config.chartStyle === 'raised' && config.showLegend !== false,
+    }"
     :config="config"
     :values="values"
     :build="build"
@@ -86,3 +91,28 @@ function onPick(event: InteractionEvent): void {
     :watch-values="() => signature"
   />
 </template>
+
+<style scoped lang="scss">
+.pie-shelf :deep(.dt-chart__canvas) {
+  height: 133%;
+  transform-origin: top center;
+  transform: scaleY(0.75);
+}
+.pie-shelf--legend :deep(.dt-chart__body)::before {
+  content: '';
+  position: absolute;
+  width: 48%;
+  height: 48%;
+  left: 4%;
+  top: 32%;
+  border: 1px solid var(--border-hover);
+  border-radius: 50%;
+  box-shadow:
+    0 5px 0 var(--surface-sunken),
+    inset 0 -3px 0 var(--border-default);
+  pointer-events: none;
+}
+.pie-shelf :deep(.dt-chart__body) {
+  overflow: hidden;
+}
+</style>

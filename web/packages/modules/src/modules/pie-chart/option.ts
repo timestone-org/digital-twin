@@ -244,11 +244,12 @@ function centerTitle(
   readout: CenterReadout,
   theme: ChartTheme,
   centerY: string,
+  centerX: string,
 ): OptionFragment {
   return {
     text: readout.text,
     subtext: readout.label,
-    left: CENTER_X,
+    left: centerX,
     top: centerY,
     textAlign: 'center',
     textVerticalAlign: 'middle',
@@ -260,6 +261,7 @@ function centerTitle(
 /** 这一帧的几何与取色，`pieSeries` 与 `buildPieOption` 共用一份。 */
 interface PieLayout {
   style: PieStyle
+  centerX: string
   /** 圆心的纵向位置，有图例时上提。 */
   centerY: string
   colorOf: (view: SliceView) => string
@@ -281,7 +283,7 @@ function pieSeries(
   return {
     type: 'pie',
     radius: radiusOf(config, layout.style),
-    center: [CENTER_X, layout.centerY],
+    center: [layout.centerX, layout.centerY],
     itemStyle: {
       borderRadius:
         layout.style === 'pie' ? 0 : clamp(radius, 0, SLICE_RADIUS_MAX),
@@ -320,6 +322,61 @@ function pieSeries(
   }
 }
 
+/** 厚环侧壁沿用同一组绑定值，只有地表扇区响应指针。 */
+function raisedLayers(
+  face: OptionFragment,
+  views: readonly SliceView[],
+  layout: PieLayout,
+) {
+  const data = views.map((view) => ({
+    name: view.legendName,
+    value: view.value,
+    itemStyle: { color: layout.colorOf(view), opacity: 0.48 },
+  }))
+  return [
+    ...['52%', '50%', '48%'].map((y) => ({
+      ...face,
+      center: [layout.centerX, y],
+      silent: true,
+      animation: false,
+      data,
+      label: { show: false },
+      labelLine: { show: false },
+      tooltip: { show: false },
+      emphasis: { disabled: true },
+    })),
+    face,
+  ]
+}
+
+/** 厚环向侧面让出图例，展示每项实际读数。 */
+function shelfLegend(
+  views: readonly SliceView[],
+  theme: ChartTheme,
+): OptionFragment {
+  const labels = new Map(
+    views.map((view) => [
+      view.legendName,
+      view.value === null
+        ? view.legendName
+        : view.legendName + '    ' + view.text,
+    ]),
+  )
+  return {
+    orient: 'vertical',
+    left: '56%',
+    right: 4,
+    top: 'middle',
+    bottom: 'auto',
+    itemGap: 11,
+    textStyle: { fontSize: 16, ...withColor(theme.text) },
+    itemWidth: 8,
+    itemHeight: 8,
+    icon: 'circle',
+    formatter: (name: string) => labels.get(name) ?? name,
+  }
+}
+
 /**
  * 一整块的 option。
  * @param config 该节点落库的配置
@@ -337,22 +394,26 @@ export function buildPieOption(
   const palette = resolvePalette(config, theme, resolve)
   // ⚠ 缺省开着：图例是逐片四档唯一的承载面，关着等于「取不到的那几片一声不吭」
   const showLegend = readBoolean(config.showLegend, true)
-  const centerY = showLegend ? CENTER_Y_WITH_LEGEND : CENTER_Y
+  const shelf = style === 'raised'
+  const centerX = shelf && showLegend ? '28%' : CENTER_X
+  const centerY = shelf ? '45%' : showLegend ? CENTER_Y_WITH_LEGEND : CENTER_Y
   const numbers = views
     .map((view) => view.value)
     .filter((value): value is number => value !== null)
   const readout = centerReadout(config, style, numbers)
   const layout: PieLayout = {
     style,
+    centerX,
     centerY,
     colorOf: (view: SliceView) => colorOf(view, palette, resolve),
   }
+  const face = pieSeries(config, theme, views, layout)
   return {
     ...TRANSPARENT_BG,
     ...animationOpts(config),
     ...(readout === null
       ? {}
-      : { title: centerTitle(readout, theme, centerY) }),
+      : { title: centerTitle(readout, theme, centerY, centerX) }),
     tooltip: readBoolean(config.showTooltip, true)
       ? {
           trigger: 'item',
@@ -361,13 +422,16 @@ export function buildPieOption(
         }
       : { show: false },
     legend: showLegend
-      ? legendStyle(theme, {
-          data: legendData(views, theme, palette, resolve),
-          // ⚠ 图例不许点：点掉一片 echarts 会按剩下的重新归一圆心角，而标签与
-          //   提示框里的占比是取值层一次算死的，两个数当场对不上
-          selectedMode: false,
-        })
+      ? {
+          ...legendStyle(theme, {
+            data: legendData(views, theme, palette, resolve),
+            // ⚠ 图例不许点：点掉一片 echarts 会按剩下的重新归一圆心角，而标签与
+            //   提示框里的占比是取值层一次算死的，两个数当场对不上
+            selectedMode: false,
+          }),
+          ...(shelf ? shelfLegend(views, theme) : {}),
+        }
       : { show: false },
-    series: [pieSeries(config, theme, views, layout)],
+    series: shelf ? raisedLayers(face, views, layout) : [face],
   }
 }

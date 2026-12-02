@@ -32,6 +32,8 @@ export default defineConfig(({ mode }) => {
   return {
     base: '/ai/',
     worker: { format: 'es' },
+    // 图表注册表必须共享一个 ESM 实例，预构建的子入口可能重复加载带版本号与裸 URL 的核心。
+    optimizeDeps: { exclude: ['echarts', 'zrender'] },
     plugins: [vue(), tailwind(), umoAssets(), fontAssets()],
     resolve: {
       alias: {

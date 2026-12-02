@@ -122,7 +122,7 @@ describe('配置字段', () => {
     for (const key of ['centerText', 'innerRadius']) {
       expect(field(key)?.when).toEqual({
         key: 'chartStyle',
-        in: ['donut', 'rose'],
+        in: ['donut', 'raised', 'rose'],
       })
     }
   })
