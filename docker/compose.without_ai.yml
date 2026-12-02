@@ -634,7 +634,8 @@ services:
       AUTH_EDGE_SERVICE_KEY: ${AUTH_EDGE_SERVICE_KEY:?必填}
       OSS_BUCKET: ${OSS_BUCKET:-digitaltwin}
       OSS_UPSTREAM: ${OSS_UPSTREAM:?必填：host:port，不带协议}
-      NGINX_ENVSUBST_FILTER: '^(AUTH_|OSS_)'
+      OPCUA_UPSTREAM: ${OPCUA_UPSTREAM:-opcua-server:8008}
+      NGINX_ENVSUBST_FILTER: '^(AUTH_|OSS_|OPCUA_UPSTREAM$)'
       NGINX_ENVSUBST_OUTPUT_DIR: /etc/nginx
     build:
       context: ../web
