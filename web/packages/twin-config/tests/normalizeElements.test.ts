@@ -44,6 +44,53 @@ function flow(raw: unknown, index = 0): TwinFlowLink {
 }
 
 describe('信息牌', () => {
+  it('详情跟随指定场景牌的外观，保留部件的字段及其绑定身份', () => {
+    const cfg = normalizeTwinConfig({
+      panels: [
+        {
+          id: 'p',
+          style: {
+            variant: 'hud',
+            accent: '#66d9ec',
+            columns: 2,
+            background: '#102739',
+            fontScale: 1.4,
+            corners: true,
+            width: 220,
+            scale: 0.7,
+          },
+        },
+      ],
+      parts: [
+        {
+          id: 'unit',
+          detail: {
+            stylePanelId: 'p',
+            scaleWithViewport: true,
+            fields: [{ key: 'temp', label: '出口温度' }],
+          },
+        },
+      ],
+    })
+    const part = cfg.parts[0]
+    if (!part) throw new Error('缺少部件')
+    expect(part.detail.scaleWithViewport).toBe(true)
+    const flat = detailPanelOf(part, cfg.panels)
+    expect(flat.style).toMatchObject({
+      variant: 'hud',
+      accent: '#66d9ec',
+      background: '#102739',
+      columns: 2,
+      fontScale: 1.4,
+      corners: true,
+      width: 0,
+      scale: 1,
+      orient: 'center',
+    })
+    expect(flat.id).toBe('unit')
+    expect(flat.fields).toEqual(part.detail.fields)
+  })
+
   it('部件详情缺省沿用信号矩阵和单列，已有风格与列数不变', () => {
     const parts = normalizeTwinConfig({
       parts: [

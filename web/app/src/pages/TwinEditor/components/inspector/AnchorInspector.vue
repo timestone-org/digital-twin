@@ -6,7 +6,7 @@
  * 上屏，后者会把 0.4 显示成 0。所以用一个开关切换两种状态，不让 0 兼职表示「不定」。
  */
 import type { TwinAnchor, TwinVisibilityRule } from '@dt/twin-config'
-import { DtButton, DtInput, DtNumberInput, DtSwitch } from '@dt/ui'
+import { DtButton, DtInput, DtNumberInput, DtSelect, DtSwitch } from '@dt/ui'
 
 import InspectorSection from '../fields/InspectorSection.vue'
 import type { TwinFrameView } from '../../scripts/coordFrame'
@@ -14,6 +14,7 @@ import PositionField from '../fields/PositionField.vue'
 import VisibilityFields from '../fields/VisibilityFields.vue'
 
 const props = defineProps<{
+  parts?: readonly { id: string; name: string }[]
   modelValue: TwinAnchor
   /** 坐标基准：这几个坐标框显示的是它下面的读数。 */
   frame: TwinFrameView
@@ -117,6 +118,25 @@ function togglePick(): void {
       </p>
     </InspectorSection>
 
+    <InspectorSection title="读数交互">
+      <DtSelect
+        label="点击打开部件详情"
+        size="sm"
+        :model-value="modelValue.detailPartId ?? ''"
+        :options="[
+          { value: '', label: '只显示读数' },
+          ...(parts ?? []).map((p) => ({ value: p.id, label: p.name || p.id })),
+        ]"
+        @update:model-value="write({ detailPartId: String($event) })"
+      />
+      <DtInput
+        label="突出显示的状态值"
+        size="sm"
+        placeholder="例如：故障"
+        :model-value="modelValue.alertValue ?? ''"
+        @update:model-value="write({ alertValue: $event })"
+      />
+    </InspectorSection>
     <InspectorSection title="显隐">
       <VisibilityFields
         :model-value="modelValue.visibility"

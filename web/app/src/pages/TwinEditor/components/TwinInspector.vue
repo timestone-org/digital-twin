@@ -219,6 +219,7 @@ function writeFlow(next: TwinFlowLink): void {
     />
     <PartInspector
       v-else-if="part !== null"
+      :panels="config.panels"
       :model-value="part"
       :parts="config.parts"
       :node-names="modelNodes"
@@ -237,6 +238,7 @@ function writeFlow(next: TwinFlowLink): void {
     <AnchorInspector
       v-else-if="anchor !== null"
       :model-value="anchor"
+      :parts="config.parts"
       :frame="frame"
       :picking="picking"
       @update:model-value="writeAnchor"
@@ -253,6 +255,7 @@ function writeFlow(next: TwinFlowLink): void {
     <PanelInspector
       v-else-if="panel !== null"
       :model-value="panel"
+      :cameras="config.cameras"
       :frame="frame"
       :anchors="config.anchors"
       :picking="picking"

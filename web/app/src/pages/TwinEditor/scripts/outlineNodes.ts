@@ -132,6 +132,8 @@ export const TWIN_ISSUE_LABELS: Readonly<
   'part-detail-unreachable': '详情弹不出来',
   'part-detail-empty': '详情没有字段',
   'dangling-part-parent': '上级不存在',
+  'dangling-anchor-detail': '详情部件丢失',
+  'dangling-panel-style': '外观来源丢失',
   'part-parent-cycle': '上级成环',
   'part-parent-too-deep': '装配压太深',
   'roam-too-short': '漫游飞不起来',

@@ -58,6 +58,12 @@ function normalizeAnchor(raw: unknown, index: number): TwinAnchor | null {
   const decimals = toFiniteNumber(raw.decimals)
   return {
     id: entityId(raw.id, 'anchor', index),
+    ...(trimmedString(raw.detailPartId)
+      ? { detailPartId: trimmedString(raw.detailPartId) }
+      : {}),
+    ...(trimmedString(raw.alertValue)
+      ? { alertValue: trimmedString(raw.alertValue) }
+      : {}),
     name: trimmedString(raw.name),
     position: vec3(raw.position, ORIGIN),
     label: trimmedString(raw.label),

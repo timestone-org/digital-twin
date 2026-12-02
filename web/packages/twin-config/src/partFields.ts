@@ -42,8 +42,12 @@ const ORIGIN: [number, number, number] = [0, 0, 0]
  * 一张 DOM，不挂在世界坐标上，留活口只会让编辑器摆出一堆不生效的开关。
  * @param part 归一化后的部件
  */
-export function detailPanelOf(part: TwinPart): TwinPanel {
+export function detailPanelOf(
+  part: TwinPart,
+  panels: readonly TwinPanel[] = [],
+): TwinPanel {
   const { detail } = part
+  const source = panels.find((panel) => panel.id === detail.stylePanelId)?.style
   return {
     id: part.id,
     // ⚠ 标题与副标题**不进卡片**：它们已经写在弹窗自己的头上，卡片再写一遍
@@ -58,21 +62,18 @@ export function detailPanelOf(part: TwinPart): TwinPanel {
     fields: detail.fields,
     billboard: 'face',
     style: {
+      ...DEFAULT_PANEL_STYLE,
       variant: detail.variant,
-      // 居中档不画引线与锚点小环——这张卡片没有锚点可连
-      orient: 'center',
       accent: detail.accent,
-      background: '',
-      width: 0,
-      height: 0,
       columns: detail.columns,
-      density: DEFAULT_PANEL_STYLE.density,
       scan: false,
       corners: false,
-      grid: false,
-      fontScale: 1,
-      scale: 1,
       animate: false,
+      ...source,
+      orient: 'center',
+      width: 0,
+      height: 0,
+      scale: 1,
       pulse: false,
     },
     visibility: ALWAYS_VISIBLE,

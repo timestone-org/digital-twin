@@ -31,6 +31,8 @@ export const TWIN_CONFIG_ISSUE_KINDS = [
   'part-detail-unreachable',
   'part-detail-empty',
   'dangling-part-parent',
+  'dangling-anchor-detail',
+  'dangling-panel-style',
   'part-parent-cycle',
   'part-parent-too-deep',
   'roam-too-short',
@@ -150,6 +152,42 @@ function danglingPanelAnchors(
       path: `panels[${ref.index}].anchorId`,
       detail: `找不到锚点 ${ref.panel.anchorId}，这张牌会退回自己的坐标`,
     }))
+}
+
+/** 外观来源失配时保留引用并回退本部件配置。 */
+function missingDetailStyles(config: TwinConfig): TwinConfigIssue[] {
+  const panelIds = new Set(config.panels.map((panel) => panel.id))
+  return config.parts.flatMap((part, index) =>
+    !part.detail.tableLayout &&
+    !part.detail.tableLayout &&
+    part.detail.stylePanelId &&
+    !panelIds.has(part.detail.stylePanelId)
+      ? [
+          {
+            kind: 'dangling-panel-style',
+            entityId: part.id,
+            path: `parts[${index}].detail.stylePanelId`,
+            detail: '外观来源信息牌已不存在，当前使用部件独立配置。',
+          },
+        ]
+      : [],
+  )
+}
+
+function danglingAnchorDetails(config: TwinConfig): TwinConfigIssue[] {
+  const parts = new Set(config.parts.map((part) => part.id))
+  return config.anchors.flatMap((anchor, index) =>
+    anchor.detailPartId && !parts.has(anchor.detailPartId)
+      ? [
+          {
+            kind: 'dangling-anchor-detail',
+            entityId: anchor.id,
+            path: `anchors[${index}].detailPartId`,
+            detail: `找不到详情部件 ${anchor.detailPartId}，当前锚点只展示读数`,
+          },
+        ]
+      : [],
+  )
 }
 
 /** 能量流路径上指到一个不存在的锚点。那一段会被直接跳过。 */
@@ -287,10 +325,17 @@ function unreachablePartFarAction(config: TwinConfig): TwinConfigIssue[] {
  * near」判会把每一个子件都报一遍，而那正是这次要显示的东西。
  */
 function unreachablePartDetails(config: TwinConfig): TwinConfigIssue[] {
+  const linked = new Set(
+    config.anchors.flatMap((anchor) =>
+      anchor.detailPartId && anchor.visibility.visible
+        ? [anchor.detailPartId]
+        : [],
+    ),
+  )
   return config.parts
     .map((part, index) => ({ part, index }))
     .filter((ref) => ref.part.detail.fields.length > 0)
-    .filter((ref) => !partDetailReachable(config.parts, ref.part.id))
+    .filter((ref) => !partDetailReachable(config.parts, ref.part.id, linked))
     .map((ref) => ({
       kind: 'part-detail-unreachable' as const,
       entityId: ref.part.id,
@@ -488,6 +533,8 @@ export function collectTwinConfigIssues(config: TwinConfig): TwinConfigIssue[] {
   return [
     ...duplicateIds('parts', config.parts),
     ...duplicateIds('anchors', config.anchors),
+    ...danglingAnchorDetails(config),
+    ...missingDetailStyles(config),
     ...duplicateIds('cameras', config.cameras),
     ...duplicateIds('panels', config.panels),
     ...duplicateIds('arrows', config.arrows),
@@ -495,6 +542,20 @@ export function collectTwinConfigIssues(config: TwinConfig): TwinConfigIssue[] {
     ...duplicateFieldKeys(config),
     ...danglingCameras(config),
     ...danglingRoamCameras(config, cameraIds),
+    ...config.panels.flatMap((panel, index) =>
+      (panel.cameraIds ?? []).flatMap((id, n) =>
+        cameraIds.has(id)
+          ? []
+          : [
+              {
+                kind: 'dangling-camera' as const,
+                entityId: panel.id,
+                path: `panels[${index}].cameraIds[${n}]`,
+                detail: `这张信息牌引用的视点 ${id} 已不存在`,
+              },
+            ],
+      ),
+    ),
     ...danglingPanelAnchors(config, anchorIds),
     ...danglingFlowAnchors(config, anchorIds),
     ...shortFlows(config, anchorIds),

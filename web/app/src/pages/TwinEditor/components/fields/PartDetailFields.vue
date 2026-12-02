@@ -12,7 +12,7 @@
  * ⚠ 弹窗宽度与模型区高度是**框级**的：这个部件被上级带出来看时用上级的那一份。
  * 不禁用这两项——它可能同时还能在主场景里被单独点开。
  */
-import type { TwinPanelField, TwinPartDetail } from '@dt/twin-config'
+import type { TwinPanel, TwinPanelField, TwinPartDetail } from '@dt/twin-config'
 import {
   TWIN_PANEL_VARIANTS,
   detailPanelOf,
@@ -36,6 +36,7 @@ import PanelFieldList from './PanelFieldList.vue'
 
 const props = defineProps<{
   /** 整个部件；标题留空时退回它的名字，字段列表也按它派行号。 */
+  panels?: readonly TwinPanel[] | undefined
   part: TwinPart
   /** 本部件之前已有多少行摊平的详情字段。 */
   rowOffset: number
@@ -63,7 +64,7 @@ const SWATCHES = [
 const detail = computed(() => props.part.detail)
 
 /** 卡片长什么样在这里现算一份，与运行态卡片同一支换形函数。 */
-const preview = computed(() => detailPanelOf(props.part))
+const preview = computed(() => detailPanelOf(props.part, props.panels))
 
 function write(patch: Partial<TwinPartDetail>): void {
   emit('update:modelValue', { ...detail.value, ...patch })
@@ -91,35 +92,67 @@ function writeFields(fields: TwinPanelField[]): void {
     <DtInput
       :model-value="detail.subtitle"
       label="副标题"
-      hint="显示于标题上方，留空时隐藏"
+      hint="显示于标题下方，留空时隐藏"
       size="sm"
       @update:model-value="write({ subtitle: $event })"
     />
-    <DtField label="风格" size="sm">
+    <DtSwitch
+      label="沿用大屏汇总弹窗样式"
+      size="sm"
+      :model-value="detail.tableLayout === true"
+      hint="使用大屏的标题带、表头、行分隔线和对齐方式。字段、状态与单位在本部件下配置。"
+      @update:model-value="write({ tableLayout: $event })"
+    />
+    <template v-if="!detail.tableLayout">
       <DtSelect
-        :model-value="detail.variant"
-        :options="PANEL_VARIANT_OPTIONS"
-        aria-label="风格"
+        v-if="panels?.length || detail.stylePanelId"
+        label="详情外观来源"
         size="sm"
-        @update:model-value="writeVariant"
+        :model-value="detail.stylePanelId ?? ''"
+        :options="[
+          { value: '', label: '部件独立配置' },
+          ...(panels ?? []).map((p) => ({
+            value: p.id,
+            label: p.name || p.id,
+          })),
+        ]"
+        hint="选择信息牌后，配色、风格、字号、密度和列数同步更新。详情字段与取数绑定仍在本部件配置。"
+        @update:model-value="write({ stylePanelId: $event })"
       />
-    </DtField>
-    <DtColorInput
-      :model-value="detail.accent"
-      :swatches="SWATCHES"
-      label="主题色"
-      hint="留空时跟随大屏主题色"
+      <template v-if="!panels?.some((p) => p.id === detail.stylePanelId)">
+        <DtField label="风格" size="sm">
+          <DtSelect
+            :model-value="detail.variant"
+            :options="PANEL_VARIANT_OPTIONS"
+            aria-label="风格"
+            size="sm"
+            @update:model-value="writeVariant"
+          />
+        </DtField>
+        <DtColorInput
+          :model-value="detail.accent"
+          :swatches="SWATCHES"
+          label="主题色"
+          hint="留空时跟随大屏主题色"
+          size="sm"
+          @update:model-value="write({ accent: $event })"
+        />
+        <DtNumberInput
+          :model-value="detail.columns"
+          :range="COLUMN_RANGE"
+          label="字段列数"
+          size="sm"
+          @update:model-value="write({ columns: $event ?? 1 })"
+        />
+      </template>
+    </template>
+    <DtSwitch
+      :model-value="detail.scaleWithViewport === true"
+      label="随视口调整弹窗尺寸"
       size="sm"
-      @update:model-value="write({ accent: $event })"
+      hint="宽度与模型高度以 1920 × 1080 为设计基准，预览和运行页均随当前视口换算。"
+      @update:model-value="write({ scaleWithViewport: $event })"
     />
-    <DtNumberInput
-      :model-value="detail.columns"
-      :range="COLUMN_RANGE"
-      label="字段列数"
-      size="sm"
-      @update:model-value="write({ columns: $event ?? 1 })"
-    />
-
     <DtSwitch
       :model-value="detail.showModel"
       label="显示部件模型"

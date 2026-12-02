@@ -14,6 +14,7 @@ import type {
   TwinClickDistanceRule,
   TwinPart,
   TwinPartClick,
+  TwinPanel,
   TwinPartDetail,
   TwinPartEffect,
   TwinPartLook,
@@ -35,6 +36,7 @@ import VisibilityFields from '../fields/VisibilityFields.vue'
 const props = defineProps<{
   modelValue: TwinPart
   /** 全部部件；从属一节的候选与子件清单从它来。 */
+  panels?: readonly TwinPanel[] | undefined
   parts: readonly TwinPart[]
   /** 模型里全部节点名，视口加载完给的。空数组 = 模型还没加载。 */
   nodeNames: readonly string[]
@@ -196,6 +198,7 @@ function togglePick(): void {
 
     <InspectorSection title="详情卡片">
       <PartDetailFields
+        :panels="panels"
         :part="modelValue"
         :row-offset="fieldRowOffset"
         @update:model-value="writeDetail"

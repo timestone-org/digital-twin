@@ -215,6 +215,11 @@ export function normalizePartDetail(raw: unknown): TwinPartDetail {
   return {
     title: trimmedString(source.title),
     subtitle: trimmedString(source.subtitle),
+    ...(trimmedString(source.stylePanelId)
+      ? { stylePanelId: trimmedString(source.stylePanelId) }
+      : {}),
+    ...(source.tableLayout === true ? { tableLayout: true } : {}),
+    ...(source.scaleWithViewport === true ? { scaleWithViewport: true } : {}),
     fields: normalizeList(source.fields, normalizePanelField),
     showModel: boolOr(source.showModel, DEFAULT_PART_DETAIL.showModel),
     autoRotate: boolOr(source.autoRotate, DEFAULT_PART_DETAIL.autoRotate),

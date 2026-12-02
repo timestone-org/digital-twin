@@ -24,7 +24,12 @@ import {
 } from '../scripts/previewData'
 import { roamPreviewOf } from '../scripts/previewContext'
 import { useRememberedOpen } from '../scripts/rememberedOpen'
-import type { SubEditorAppearance } from '@/features/dashboard/useSubEditorAppearance'
+import { cardVars } from '@dt/runtime'
+import { provideOverlayChrome } from '@dt/ui'
+import {
+  useSubEditorAppearance,
+  type SubEditorAppearance,
+} from '@/features/dashboard/useSubEditorAppearance'
 
 const props = defineProps<{
   dashboard?: SubEditorAppearance | null | undefined
@@ -43,6 +48,9 @@ const emit = defineEmits<{
   roamPlaying: [boolean]
   partDetailView: [change: { partId: string; view: TwinFocusView | null }]
 }>()
+const { stage: configStage, cardChrome: previewChrome } =
+  useSubEditorAppearance(() => props.dashboard)
+provideOverlayChrome(() => cardVars(previewChrome.value ?? {}))
 const PanelPreview = defineAsyncComponent(
   async () => (await import('@dt/three-core')).TwinPanelPreview,
 )
@@ -71,7 +79,7 @@ const part = computed(() => {
 const card = computed(() => {
   if (props.animation !== null) return null
   if (part.value !== undefined && partMode.value === 'detail')
-    return detailPanelOf(part.value)
+    return detailPanelOf(part.value, props.config.panels)
   const selection = props.selection
   return selection.kind === 'panels'
     ? (props.config.panels.find((item) => item.id === selection.id) ?? null)
@@ -224,6 +232,7 @@ watch(
 </script>
 <template>
   <div
+    ref="configStage"
     class="config-preview"
     :class="{ 'config-preview--wide': wide, 'config-preview--closed': !open }"
   >
@@ -311,6 +320,10 @@ watch(
         </header>
         <PanelPreview
           :key="simulation ? 'simulation' : 'realtime'"
+          :table-layout="
+            partMode === 'detail' && part?.detail.tableLayout === true
+          "
+          :detail-layout="partMode === 'detail' && !!part"
           :panel="card"
           :values="cardValues"
         />

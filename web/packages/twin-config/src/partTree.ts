@@ -156,11 +156,12 @@ export function partAssembly(
 export function partDetailReachable(
   parts: readonly TwinPart[],
   partId: string,
+  linkedParts?: ReadonlySet<string>,
 ): boolean {
-  const byId = indexParts(parts)
-  if (byId.get(partId)?.click.near === 'detail') return true
-  return partAncestors(parts, partId).some(
-    (part) => part.click.near === 'detail',
+  const current = indexParts(parts).get(partId)
+  if (!current) return false
+  return [current, ...partAncestors(parts, partId)].some(
+    (part) => part.click.near === 'detail' || linkedParts?.has(part.id),
   )
 }
 

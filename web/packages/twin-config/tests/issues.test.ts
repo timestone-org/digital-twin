@@ -9,6 +9,32 @@ import { collectTwinConfigIssues } from '../src/issues'
 import { normalizeTwinConfig } from '../src/normalize'
 
 describe('collectTwinConfigIssues', () => {
+  it('信息牌显示视点去重，失配引用指出字段位置', () => {
+    const config = normalizeTwinConfig({
+      panels: [{ id: 'p', cameraIds: [' gone ', 'gone'] }],
+    })
+    expect(config.panels[0]?.cameraIds).toEqual(['gone'])
+    expect(collectTwinConfigIssues(config)).toContainEqual(
+      expect.objectContaining({
+        entityId: 'p',
+        path: 'panels[0].cameraIds[0]',
+      }),
+    )
+  })
+
+  it('锚点可直达部件详情；悬空目标保留身份并报出配置路径', () => {
+    const config = normalizeTwinConfig({
+      parts: [{ id: 'pump', detail: { fields: [{ key: 'p' }] } }],
+      anchors: [
+        { id: 'readout', detailPartId: 'pump' },
+        { id: 'missing', detailPartId: 'gone' },
+      ],
+    })
+    const issues = collectTwinConfigIssues(config)
+    expect(issues.map((i) => i.kind)).toEqual(['dangling-anchor-detail'])
+    expect(issues[0]?.path).toBe('anchors[1].detailPartId')
+  })
+
   it('干净的配置没有问题', () => {
     const config = normalizeTwinConfig({
       parts: [{ id: 'p1', nodes: ['a'] }],
