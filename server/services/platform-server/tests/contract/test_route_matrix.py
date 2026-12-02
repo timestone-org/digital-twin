@@ -41,6 +41,10 @@ from platform_server.apps.dataset.catalog import (
 )
 from platform_server.apps.hvac.api import ROUTERS as HVAC_ROUTERS
 from platform_server.apps.hvac.catalog import AC_MANAGE, AC_VIEW
+from platform_server.apps.modeling.catalog import (
+    MODELING_PUBLISH,
+    MODELING_VIEW,
+)
 from platform_server.apps.runtime_params.api import (
     ROUTERS as RUNTIME_PARAM_ROUTERS,
 )
@@ -206,6 +210,18 @@ STRICTER_THAN_GATE_ONE: dict[tuple[str, str], frozenset[str]] = {
     ),
 }
 
+# 空调预测沿用边缘空调权限，服务端同时校验分析建模权限。
+HVAC_WORKFLOW_PERMISSIONS = {
+    (
+        f"{API_PREFIX}/ac-models/{{model_id}}/workflow-bindings",
+        "PUT",
+    ): frozenset({AC_MANAGE, MODELING_PUBLISH}),
+    (
+        f"{API_PREFIX}/ac-models/{{model_id}}/workflow-candidates",
+        "GET",
+    ): frozenset({AC_VIEW, MODELING_VIEW}),
+}
+
 # 公开大屏：全服务唯一一条**业务**匿名端点（ADR-0014）。凭据是 URL 里的
 # 公开令牌，由端点自己按「已发布」核对，故它没有、也不该有任何权限码。
 PUBLIC_DASHBOARD_PATH = f"{API_PREFIX}/public-dashboards/{{public_token}}"
@@ -331,6 +347,7 @@ def test_gate_two_requires_the_code_gate_one_requires(
         or collect_expectation(path, method)
         or runtime_param_expectation(path, method)
         or dataset_expectation(path, method)
+        or HVAC_WORKFLOW_PERMISSIONS.get((path, method))
         or STRICTER_THAN_GATE_ONE.get(
             (path, method),
             NARROWED_IN_GATE_ONE.get((path, method), EXPECTED[method]),
@@ -398,6 +415,7 @@ def test_every_override_still_points_at_a_live_route() -> None:
     # 端点改名后这张表会静默失效，那条路由于是悄悄退回闸 1 的宽口径
     assert set(STRICTER_THAN_GATE_ONE) <= set(ROUTE_CASES)
     assert set(NARROWED_IN_GATE_ONE) <= set(ROUTE_CASES)
+    assert set(HVAC_WORKFLOW_PERMISSIONS) <= set(ROUTE_CASES)
 
 
 def test_no_public_route_is_left_unguarded() -> None:
