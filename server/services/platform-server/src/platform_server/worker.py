@@ -59,6 +59,7 @@ from platform_server.apps.hvac.services.ac_startup_worker import (
 from platform_server.apps.hvac.services.ac_training_schedule import (
     AcTrainingScheduler,
 )
+from platform_server.apps.hvac.services.ac_workflow import WorkflowInference
 from platform_server.apps.modeling.services import (
     NodePool,
     RunConsumer,
@@ -232,6 +233,9 @@ def build_modeling_runner(
             business_zone=ZoneInfo(settings.dataset_bucket_timezone),
             keep_per_pipeline=settings.modeling_run_keep_per_pipeline,
             bdm_connection=configured_connection(settings),
+            hvac_reader=AcSourceReader(
+                source=container.ac_source, timezone=settings.acsource_timezone
+            ),
         ),
     )
 
@@ -262,13 +266,7 @@ def build_modeling_scheduler(container: Container) -> ModelingScheduler:
 
 
 def build_publish_loop(container: Container) -> PublishLoop:
-    """按配置装出预测下发循环。
-
-    ⚠ 它与另两条消费循环并列跑在同一个事件循环上，故每一段都必须有超时：
-    一次卡住的外库查询会把分片消费与训练消费一起拖住。
-
-    Args: container。
-    """
+    """按配置装出预测下发循环。Args: container。"""
     settings = container.settings
     return PublishLoop(
         database=container.database,
@@ -281,6 +279,9 @@ def build_publish_loop(container: Container) -> PublishLoop:
             interval_s=settings.acpublish_interval_s,
             budget_s=settings.acpublish_budget_s,
             model_timeout_s=settings.acpublish_model_timeout_s,
+            workflow=WorkflowInference(
+                container.model_inference, container.object_store
+            ),
         ),
     )
 
@@ -367,10 +368,7 @@ def build_daily_consumer(container: Container) -> DailyConsumer:
 
 
 def _daily_target(container: Container) -> StreamGroup:
-    """日增量流的消费组坐标。
-
-    Args: container。
-    """
+    """日增量流的消费组坐标。Args: container。"""
     settings = container.settings
     return StreamGroup(
         stream=settings.acdaily_stream,
@@ -488,6 +486,7 @@ async def _release(container: Container) -> None:
     await container.stream.close()
     await container.cache.close()
     await container.nodes.close()
+    await container.model_inference.close()
     await container.ac_publish_lease.close()
     await container.ac_daily_lease.close()
     await container.dataset.lease.close()

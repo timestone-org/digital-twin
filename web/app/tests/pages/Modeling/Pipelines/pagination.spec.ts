@@ -6,17 +6,27 @@ import { flushPromises, mount } from '@vue/test-utils'
 import type { VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { reactive } from 'vue'
 import * as modeling from '@/api/modeling'
 import * as workflow from '@/api/modelingWorkflow'
 import Pipelines from '@/pages/Modeling/Pipelines/index.vue'
 import { useAuthStore } from '@/stores/auth'
 
 vi.mock('vue-router', () => ({
-  useRouter: () => ({ push: vi.fn() }),
-  useRoute: () => ({ path: '/modeling/pipelines', query: {} }),
+  useRouter: () => ({ push: vi.fn(), replace }),
+  useRoute: () => route,
   RouterLink: { template: '<a><slot /></a>' },
 }))
+const route = reactive<{
+  path: string
+  query: { folder: string | undefined }
+}>({ path: '/modeling/pipelines', query: { folder: undefined } })
+const replace = vi.fn(({ query }: { query: typeof route.query }) => {
+  route.query = query
+  return Promise.resolve()
+})
 const wrappers: VueWrapper[] = []
+const folderId = '019782a0-da36-7667-84ff-196d84e75808'
 function row(id: string): ModelingPipelineSummary {
   return {
     id,
@@ -38,7 +48,9 @@ async function open() {
     global: {
       stubs: {
         Teleport: true,
-        AppShell: { template: '<section><slot /></section>' },
+        AppShell: {
+          template: '<section><slot name="sidebar" /><slot /></section>',
+        },
       },
     },
   })
@@ -57,6 +69,8 @@ async function search(wrapper: VueWrapper, q: string): Promise<void> {
   await flushPromises()
 }
 beforeEach(() => {
+  route.query.folder = undefined
+  replace.mockClear()
   vi.spyOn(workflow, 'getModelingDeletionImpact').mockResolvedValue(
     deletionImpact(),
   )
@@ -69,6 +83,21 @@ beforeEach(() => {
     ask: vi.fn().mockResolvedValue(true),
   })
   vi.spyOn(modeling, 'listModelingPipelines').mockResolvedValue(page('first'))
+  vi.spyOn(modeling, 'listModelingPipelineFolders').mockResolvedValue({
+    items: [
+      {
+        id: folderId,
+        name: '项目文件夹',
+        parent_id: null,
+        workflow_count: 4,
+        created_at: '2026-11-04T00:00:00Z',
+        updated_at: '2026-11-04T00:00:00Z',
+      },
+    ],
+    page: 1,
+    size: 100,
+    total: 1,
+  })
 })
 afterEach(() => {
   wrappers.splice(0).forEach((wrapper) => wrapper.unmount())
@@ -143,4 +172,33 @@ it('批量删完末页后先刷新该页再回退，保留后端检索条件', a
   expect(wrapper.text()).toContain('kept')
   expect(wrapper.text()).toContain('已选择 0 项')
   expect(button(wrapper, '批量删除工作流').attributes('disabled')).toBeDefined()
+})
+
+it('切换文件夹从第一页查询并将范围写入地址栏', async () => {
+  const list = vi.mocked(modeling.listModelingPipelines)
+  const wrapper = await open()
+  await button(wrapper, '下一页').trigger('click')
+  await flushPromises()
+  await wrapper.get('button[aria-label="项目文件夹"]').trigger('click')
+  await flushPromises()
+  expect(replace).toHaveBeenLastCalledWith({ query: { folder: folderId } })
+  expect(
+    wrapper.get('button[aria-label="项目文件夹"]').attributes('aria-current'),
+  ).toBeDefined()
+  expect(list).toHaveBeenLastCalledWith(
+    { page: 1, size: 20, q: '', includeInstances: false, folderId },
+    expect.any(AbortSignal),
+  )
+  await wrapper.get('button[aria-label="未归类"]').trigger('click')
+  await flushPromises()
+  expect(list).toHaveBeenLastCalledWith(
+    { page: 1, size: 20, q: '', includeInstances: false, folderId: 'root' },
+    expect.any(AbortSignal),
+  )
+  await wrapper.get('button[aria-label="全部工作流"]').trigger('click')
+  await flushPromises()
+  expect(list).toHaveBeenLastCalledWith(
+    { page: 1, size: 20, q: '', includeInstances: false },
+    expect.any(AbortSignal),
+  )
 })

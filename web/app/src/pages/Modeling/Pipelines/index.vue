@@ -3,34 +3,30 @@
  * @fileoverview 分析建模的工作流列表：建、改、删，以及进画布。
  * 一条工作流 = 一张算子图 + 它历次的运行（docs/MODELING_DESIGN.md §3）。
  */
-import type { DtDataColumn, ModelingPipelineSummary } from '@dt/contracts'
+import type { ModelingPipelineSummary } from '@dt/contracts'
 import { PERMISSION_CODES } from '@dt/contracts'
-import {
-  DtButton,
-  DtDataView,
-  DtIcon,
-  DtIconButton,
-  DtInput,
-  DtTag,
-  DtCard,
-} from '@dt/ui'
+import { DtButton } from '@dt/ui'
 import { computed, onMounted, ref, watch } from 'vue'
-import { RouterLink, useRouter } from 'vue-router'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 
 import * as modeling from '@/api/modeling'
 import PermGuard from '@/components/PermGuard.vue'
 import { AppShell } from '@/components/layout'
 import { useAsyncList } from '@/composables/useAsyncList'
 import { useViewMode } from '@/composables/useViewMode'
-import { formatDateTime } from '@/utils/datetime'
 import { listEmptyState } from '@/utils/listEmpty'
 import { reloadModelingPage } from '../scripts/reloadModelingPage'
 
 import PipelineFormDialog from './components/PipelineFormDialog.vue'
 import PipelineImportDialog from './components/PipelineImportDialog.vue'
 import PipelineActions from './components/PipelineActions.vue'
-import PipelineCard from './components/PipelineCard.vue'
+import PipelineListView from './components/PipelineListView.vue'
 import PipelineBatchScheduleDialog from './components/PipelineBatchScheduleDialog.vue'
+import PipelineFolderDialog from './components/PipelineFolderDialog.vue'
+import PipelineFolderRail from './components/PipelineFolderRail.vue'
+import PipelineListHeader from './components/PipelineListHeader.vue'
+import PipelineSearch from './components/PipelineSearch.vue'
+import PipelineWorkspace from './components/PipelineWorkspace.vue'
 import ModelingBatchBar from '../components/ModelingBatchBar.vue'
 import PipelineScheduleDialog from '../components/PipelineScheduleDialog.vue'
 import PublishTemplateDialog from '../components/PublishTemplateDialog.vue'
@@ -39,21 +35,8 @@ import { usePipelineOps } from './scripts/usePipelineOps'
 import type { PipelineDraft } from './scripts/usePipelineOps'
 import { usePipelineBatch } from './scripts/usePipelineBatch'
 import type { PipelineBatchScheduleDraft } from './scripts/pipelineBatchSchedule'
-
-const COLUMNS: readonly DtDataColumn[] = [
-  { key: 'name', label: '名称', width: '14rem', card: 'title' },
-  { key: 'code', label: '编码', width: '10rem', card: 'meta' },
-  { key: 'node_count', label: '算子数', width: '5rem', align: 'right' },
-  { key: 'sources', label: '取自台账', width: '8rem' },
-  { key: 'updated_at', label: '最近改动', width: '11rem' },
-  {
-    key: 'actions',
-    label: '操作',
-    align: 'right',
-    width: '13rem',
-    card: 'actions',
-  },
-]
+import { folderPath, indexFolders } from './scripts/pipelineFolderTree'
+import { usePipelineFolders } from './scripts/usePipelineFolders'
 
 const BLANK_EMPTY = {
   title: '还没有工作流',
@@ -62,6 +45,42 @@ const BLANK_EMPTY = {
 
 const view = useViewMode('modeling-pipelines')
 const router = useRouter()
+const route = useRoute()
+const folders = usePipelineFolders()
+const folderIndex = computed(() => indexFolders(folders.entries.value))
+const sidebarVisible = ref(true)
+const expandedWorkflowFolders = ref<ReadonlySet<string>>(new Set())
+const folderView = computed(() => {
+  const key = route.query['folder']
+  if (key === 'hvac') {
+    return (
+      folders.entries.value.find(
+        (folder) => folder.parent_id === null && folder.name === '空调预测',
+      )?.id ?? 'all'
+    )
+  }
+  return typeof key === 'string' ? key : 'all'
+})
+const selectedFolderId = computed(() =>
+  folderView.value === 'all' || folderView.value === 'unfiled'
+    ? null
+    : folderView.value,
+)
+const selectedFolder = computed(() =>
+  selectedFolderId.value === null
+    ? undefined
+    : folderIndex.value.get(selectedFolderId.value),
+)
+const breadcrumbs = computed(() =>
+  folderPath(folderIndex.value, selectedFolder.value?.parent_id ?? null),
+)
+const listTitle = computed(() =>
+  folderView.value === 'all'
+    ? '全部工作流'
+    : folderView.value === 'unfiled'
+      ? '未归类'
+      : (selectedFolder.value?.name ?? '工作流文件夹'),
+)
 const keyword = ref('')
 const appliedKeyword = ref('')
 const scheduling = ref<ModelingPipelineSummary | null>(null)
@@ -71,13 +90,27 @@ const batchScheduleCount = ref(0)
 
 const list = useAsyncList<ModelingPipelineSummary>((query, signal) =>
   modeling.listModelingPipelines(
-    { ...query, q: appliedKeyword.value, includeInstances: false },
+    {
+      ...query,
+      q: appliedKeyword.value,
+      includeInstances: false,
+      ...(folderView.value === 'all'
+        ? {}
+        : {
+            folderId:
+              folderView.value === 'unfiled' ? 'root' : folderView.value,
+          }),
+    },
     signal,
   ),
 )
-const ops = usePipelineOps(() => void reloadModelingPage(list))
+function refreshAfterWrite(): Promise<void[]> {
+  return Promise.all([reloadModelingPage(list), folders.load()])
+}
+
+const ops = usePipelineOps(() => void refreshAfterWrite())
 const transfer = usePipelineTransfer((id) => {
-  void list.reload()
+  void refreshAfterWrite()
   void router.push(`/modeling/pipelines/${id}`)
 })
 
@@ -92,12 +125,35 @@ async function search(): Promise<void> {
   await list.reloadFromFirstPage()
 }
 
+function clearSearch(): void {
+  keyword.value = ''
+  void search()
+}
+
+async function selectFolder(next: string): Promise<void> {
+  if (writeLocked.value || next === folderView.value) return
+  await router.replace({
+    query: { ...route.query, folder: next === 'all' ? undefined : next },
+  })
+}
+
 const emptyState = computed(() =>
   listEmptyState({
     isFiltered: appliedKeyword.value !== '',
     subject: '工作流',
     keyword: appliedKeyword.value,
-    blank: BLANK_EMPTY,
+    blank:
+      folderView.value === 'all'
+        ? BLANK_EMPTY
+        : folderView.value === 'unfiled'
+          ? {
+              title: '没有未归类的工作流',
+              hint: '从文件夹移出工作流后，会在这里显示。',
+            }
+          : {
+              title: '这个文件夹还没有工作流',
+              hint: '在这里新建工作流，或从全部工作流中移入。',
+            },
   }),
 )
 
@@ -106,27 +162,71 @@ const bulk = usePipelineBatch(
   () =>
     JSON.stringify([
       appliedKeyword.value,
+      folderView.value,
       list.pager.value.page,
       list.pager.value.size,
     ]),
-  () => reloadModelingPage(list),
+  async () => {
+    await refreshAfterWrite()
+  },
   () =>
     list.loading.value ||
     ops.isSaving.value ||
     transfer.isOpen.value ||
+    folders.dialog.operation.value !== null ||
     ops.draft.value !== null ||
     scheduling.value !== null ||
     savingTemplate.value !== null,
 )
 const writeLocked = computed(
   () =>
-    ops.isSaving.value || bulk.batch.isBusy.value || bulk.batch.isBlocked.value,
+    ops.isSaving.value ||
+    folders.dialog.operation.value !== null ||
+    bulk.batch.isBusy.value ||
+    bulk.batch.isBlocked.value,
 )
 function openCreation(): void {
-  if (!writeLocked.value && bulk.canManage.value) ops.openCreate()
+  if (!writeLocked.value && bulk.canManage.value)
+    ops.openCreate(selectedFolderId.value ?? undefined)
 }
 function openImport(): void {
-  if (!writeLocked.value && bulk.canManage.value) transfer.isOpen.value = true
+  if (!writeLocked.value && bulk.canManage.value)
+    transfer.open(selectedFolderId.value)
+}
+function openMove(rows: readonly ModelingPipelineSummary[]): void {
+  if (writeLocked.value || !bulk.canManage.value || rows.length === 0) return
+  const sourceFolderId = rows[0]?.folder_id ?? null
+  folders.dialog.open(
+    {
+      kind: 'move',
+      count: rows.length,
+      ...(rows.every((row) => (row.folder_id ?? null) === sourceFolderId)
+        ? { sourceFolderId }
+        : {}),
+    },
+    rows.map(({ id }) => id),
+  )
+}
+function openBatchMove(): void {
+  const ids = new Set(bulk.batch.selectedIds.value)
+  openMove(list.items.value.filter(({ id }) => ids.has(id)))
+}
+async function saveFolder(value?: string | null): Promise<void> {
+  if (!bulk.canManage.value) return
+  const effect = await folders.dialog.save(value)
+  if (effect === null) return
+  if (effect.kind === 'move') bulk.batch.clear()
+  if (
+    effect.kind === 'create' ||
+    (effect.kind === 'remove' && folderView.value === effect.id)
+  ) {
+    await Promise.all([
+      folders.load(),
+      selectFolder(effect.kind === 'create' ? effect.id : 'all'),
+    ])
+  } else {
+    await refreshAfterWrite()
+  }
 }
 async function rowAction(
   action: 'schedule' | 'template' | 'copy' | 'edit' | 'remove',
@@ -168,56 +268,78 @@ watch(
     else batchScheduleCount.value = bulk.batch.selectedCount.value
   },
 )
-onMounted(() => void list.reload())
+watch(folderView, () => void list.reloadFromFirstPage())
+onMounted(() => {
+  void list.reload()
+  void folders.load()
+})
 </script>
 
 <template>
-  <AppShell
-    title="工作流"
-    subtitle="创建工作流 → 训练生成模型 → 发布调用；每个工作流保留一个发布入口"
-  >
+  <AppShell title="工作流">
     <template #actions>
       <RouterLink v-slot="{ navigate }" to="/modeling/instances" custom>
         <DtButton variant="ghost" size="sm" @click="navigate">
           历史实例
         </DtButton>
       </RouterLink>
-      <PermGuard :codes="[PERMISSION_CODES.modelingManage]" explain>
-        <DtIconButton
-          variant="outline"
-          intent="neutral"
-          icon="upload"
-          label="导入 JSON"
-          :disabled="writeLocked"
-          @click="openImport"
-        />
-        <DtButton icon="plus" :disabled="writeLocked" @click="openCreation">
-          新建工作流
-        </DtButton>
-      </PermGuard>
     </template>
 
-    <!-- h-full + min-h-0 见 AppShell 的契约：main 不滚，高度由页面自己吃满 -->
-    <div class="flex h-full min-h-0 flex-col gap-4">
-      <DtCard class="dt-ml-list__guide" padding="sm">
-        <ol class="dt-ml-list__steps" aria-label="建模步骤">
-          <li>
-            <DtTag intent="primary">01</DtTag>
-            <strong>创建工作流</strong>
-            <p>选择模板、复制或导入 JSON</p>
-          </li>
-          <li>
-            <DtTag intent="primary">02</DtTag>
-            <strong>配置与训练</strong>
-            <p>配置数据和参数，保留每次训练结果</p>
-          </li>
-          <li>
-            <DtTag intent="primary">03</DtTag>
-            <strong>发布模型</strong>
-            <p>选择训练模型发布，保留固定调用地址</p>
-          </li>
-        </ol>
-      </DtCard>
+    <PipelineWorkspace class="h-full min-h-0" :rail-visible="sidebarVisible">
+      <template #folders>
+        <PipelineFolderRail
+          v-model:expanded="expandedWorkflowFolders"
+          :folders="folders.entries.value"
+          :view="folderView"
+          :can-manage="bulk.canManage.value"
+          :disabled="writeLocked"
+          :loading="folders.loading.value"
+          :error="folders.error.value"
+          @select="(next) => void selectFolder(next)"
+          @create="
+            (parentId) => folders.dialog.open({ kind: 'create', parentId })
+          "
+          @rename="(folder) => folders.dialog.open({ kind: 'rename', folder })"
+          @remove="(folder) => folders.dialog.open({ kind: 'remove', folder })"
+          @retry="void folders.load()"
+        />
+      </template>
+      <PipelineListHeader
+        :view="folderView"
+        :title="listTitle"
+        :count="
+          list.loading.value || list.error.value ? null : list.total.value
+        "
+        :breadcrumbs="breadcrumbs"
+        :rail-visible="sidebarVisible"
+        :disabled="writeLocked"
+        @select="(next) => void selectFolder(next)"
+        @toggle-rail="sidebarVisible = !sidebarVisible"
+      >
+        <template #actions>
+          <PermGuard :codes="[PERMISSION_CODES.modelingManage]" explain>
+            <DtButton
+              variant="outline"
+              intent="neutral"
+              icon="upload"
+              size="sm"
+              aria-label="导入 JSON"
+              :disabled="writeLocked"
+              @click="openImport"
+            >
+              导入 JSON
+            </DtButton>
+            <DtButton
+              icon="plus"
+              size="sm"
+              :disabled="writeLocked"
+              @click="openCreation"
+            >
+              新建工作流
+            </DtButton>
+          </PermGuard>
+        </template>
+      </PipelineListHeader>
       <ModelingBatchBar
         :selected-count="bulk.batch.selectedCount.value"
         :state="bulk.batch.state.value"
@@ -225,9 +347,24 @@ onMounted(() => void list.reload())
         @clear="bulk.batch.clear()"
         @stop="bulk.batch.stop()"
       >
+        <PermGuard :codes="[PERMISSION_CODES.modelingManage]">
+          <DtButton
+            size="sm"
+            icon="folder"
+            :disabled="
+              !bulk.canAct.value ||
+              folders.loading.value ||
+              folders.error.value !== ''
+            "
+            @click="openBatchMove"
+          >
+            移动到文件夹
+          </DtButton>
+        </PermGuard>
         <PermGuard :codes="[PERMISSION_CODES.modelingRun]">
           <DtButton
             size="sm"
+            variant="outline"
             :disabled="!bulk.canAct.value"
             @click="openBatchSchedule"
           >
@@ -263,99 +400,29 @@ onMounted(() => void list.reload())
         </PermGuard>
       </ModelingBatchBar>
 
-      <DtDataView
+      <PipelineListView
         v-model:view="view"
-        class="min-h-0 flex-1"
-        :columns="COLUMNS"
-        :rows="list.items.value"
-        :loading="list.loading.value"
-        :error="list.error.value"
+        :list="list"
         :empty="emptyState"
         :selection="bulk.selection.value"
-        :pagination="list.pager.value"
-        :layout="{
-          fixedLayout: true,
-          minWidth: '60rem',
-          cardColumns: 3,
-          cardMinWidth: '22rem',
-        }"
-        @retry="void list.reload()"
-        @update:page="void list.goToPage($event)"
-        @update:size="void list.setSize($event)"
-        @update:selected-ids="bulk.batch.selectedIds.value = $event"
+        :folders="folderIndex"
+        :show-folder="folderView === 'all'"
+        @select="bulk.batch.selectedIds.value = $event"
       >
         <template #toolbar>
-          <div class="flex flex-wrap items-center gap-3">
-            <h2 class="text-section font-semibold">我的工作流</h2>
-            <DtTag v-if="!list.loading.value && !list.error.value">
-              {{ list.total.value }} 条
-            </DtTag>
-          </div>
-          <form class="flex items-center gap-2" @submit.prevent="void search()">
-            <DtInput
-              v-model="keyword"
-              class="w-72 max-w-full"
-              aria-label="搜索工作流"
-              type="search"
-              size="sm"
-              placeholder="按名称或编码搜索"
-              :maxlength="128"
-            >
-              <template #leading><DtIcon name="search" :size="14" /></template>
-            </DtInput>
-            <DtButton type="submit" size="sm" variant="ghost">搜索</DtButton>
-          </form>
+          <PipelineSearch
+            v-model="keyword"
+            :has-keyword="appliedKeyword !== ''"
+            @search="void search()"
+            @clear="clearSearch"
+          />
         </template>
-        <template #card="{ row }">
-          <PipelineCard :row="row">
-            <template #actions>
-              <PipelineActions
-                :row="row"
-                :is-saving="writeLocked"
-                :exporting-id="transfer.exportingId.value"
-                @open="
-                  (item) => void router.push(`/modeling/pipelines/${item.id}`)
-                "
-                @export="(item) => void transfer.exportSaved(item)"
-                @schedule="void rowAction('schedule', $event)"
-                @save-template="void rowAction('template', $event)"
-                @copy="void rowAction('copy', $event)"
-                @edit="void rowAction('edit', $event)"
-                @remove="void rowAction('remove', $event)"
-              />
-            </template>
-          </PipelineCard>
-        </template>
-        <template #cell-name="{ row }">
-          <RouterLink
-            class="dt-ml-list__link"
-            :to="`/modeling/pipelines/${row.id}`"
-          >
-            {{ row.name }}
-          </RouterLink>
-        </template>
-        <template #cell-code="{ row }">
-          <DtTag class="dt-ml-list__code" intent="neutral" size="sm" mono>
-            <span class="dt-ml-list__code-text" :title="row.code">
-              {{ row.code }}
-            </span>
-          </DtTag>
-        </template>
-        <template #cell-node_count="{ row }">{{ row.node_count }}</template>
-        <template #cell-sources="{ row }">
-          <span v-if="row.source_table_codes.length === 0">—</span>
-          <span v-else class="dt-ml-list__sources">
-            {{ row.source_table_codes.join('、') }}
-          </span>
-        </template>
-        <template #cell-updated_at="{ row }">
-          {{ formatDateTime(row.updated_at) }}
-        </template>
-        <template #cell-actions="{ row }">
+        <template #actions="{ row }">
           <PipelineActions
             :row="row"
             :is-saving="writeLocked"
             :exporting-id="transfer.exportingId.value"
+            :can-move="!folders.loading.value && folders.error.value === ''"
             @open="(item) => void router.push(`/modeling/pipelines/${item.id}`)"
             @export="(item) => void transfer.exportSaved(item)"
             @schedule="void rowAction('schedule', $event)"
@@ -363,11 +430,22 @@ onMounted(() => void list.reload())
             @copy="void rowAction('copy', $event)"
             @edit="void rowAction('edit', $event)"
             @remove="void rowAction('remove', $event)"
+            @move="(item) => openMove([item])"
           />
         </template>
-      </DtDataView>
-    </div>
+      </PipelineListView>
+    </PipelineWorkspace>
 
+    <PipelineFolderDialog
+      :operation="folders.dialog.operation.value"
+      :folders="folders.entries.value"
+      :busy="folders.dialog.saving.value"
+      :error="folders.dialog.error.value"
+      @close="folders.dialog.close()"
+      @save="(name) => void saveFolder(name)"
+      @move="(id) => void saveFolder(id)"
+      @remove="void saveFolder()"
+    />
     <PipelineFormDialog
       :draft="ops.draft.value"
       :is-saving="ops.isSaving.value"
@@ -390,70 +468,3 @@ onMounted(() => void list.reload())
     />
   </AppShell>
 </template>
-
-<style scoped lang="scss">
-.dt-ml-list {
-  &__guide {
-    flex-shrink: 0;
-  }
-  &__steps {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 1rem;
-    list-style: none;
-    margin: 0;
-    padding: 0;
-  }
-  &__steps li {
-    display: grid;
-    grid-template-columns: auto 1fr;
-    align-items: center;
-    column-gap: 0.75rem;
-    row-gap: 0.25rem;
-    min-width: 0;
-  }
-  &__steps strong {
-    font-size: var(--font-size-body);
-    font-weight: 600;
-  }
-  &__steps p {
-    grid-column: 2;
-    color: var(--text-secondary);
-    font-size: var(--font-size-caption);
-    margin: 0.25rem 0 0;
-  }
-  @media (width < 48rem) {
-    &__steps {
-      grid-template-columns: 1fr;
-      gap: 0.5rem;
-    }
-    &__steps p {
-      grid-column: 2;
-      display: none;
-    }
-  }
-  &__link {
-    color: var(--accent-primary);
-  }
-
-  &__code {
-    max-width: 100%;
-  }
-
-  // ⚠ 行高要撑开：DtTag 给的是 line-height:1，配上 overflow:hidden 会把下划线这类下伸笔画裁掉
-  &__code-text {
-    min-width: 0;
-    overflow: hidden;
-    line-height: 1.4;
-    text-overflow: ellipsis;
-  }
-
-  &__sources {
-    display: block;
-    overflow: hidden;
-    color: var(--text-secondary);
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-}
-</style>

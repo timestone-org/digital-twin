@@ -106,7 +106,12 @@ export async function deleteModelingVersion(
 
 export function createWorkflowFromTemplate(
   templateId: string,
-  body: { code: string; name: string; description?: string | null },
+  body: {
+    code: string
+    name: string
+    description?: string | null
+    folder_id?: string | null
+  },
 ): Promise<ModelingPipeline> {
   return requestData(`/modeling-templates/${templateId}:create-workflow`, {
     baseUrl: PLATFORM_BASE_URL,

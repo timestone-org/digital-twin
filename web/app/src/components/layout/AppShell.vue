@@ -37,6 +37,7 @@ const props = withDefaults(
     backTo?: string | undefined
     backLabel?: string | undefined
     sidebarVisible?: boolean
+    sidebarLayout?: { ratio: number; minSize: number; storageKey: string }
   }>(),
   { sidebarVisible: true },
 )
@@ -44,10 +45,21 @@ const slots = useSlots()
 const hasSidebar = computed(
   () => Boolean(slots.sidebar) && props.sidebarVisible,
 )
-const panes = [
-  { id: 'sidebar', label: '业务导航', size: 1, minSize: 190 },
-  { id: 'content', label: '页面', size: 4, minSize: 360 },
-]
+const panes = computed(() => {
+  const ratio = props.sidebarLayout?.ratio ?? 0.2
+  return [
+    {
+      id: 'sidebar',
+      label: '业务导航',
+      size: ratio,
+      minSize: props.sidebarLayout?.minSize ?? 190,
+    },
+    { id: 'content', label: '页面', size: 1 - ratio, minSize: 360 },
+  ]
+})
+const sidebarStorageKey = computed(
+  () => props.sidebarLayout?.storageKey ?? 'dt.shell.sidebar.layout',
+)
 const workspace = useWorkspace()
 const page = useWorkspacePage()
 watch(
@@ -70,9 +82,7 @@ watch(
       :is="hasSidebar ? DtResizableLayout : 'div'"
       class="flex min-h-0 min-w-0 flex-1 flex-col"
       v-bind="
-        hasSidebar
-          ? { panes, stackAt: 720, storageKey: 'dt.shell.sidebar.layout' }
-          : {}
+        hasSidebar ? { panes, stackAt: 720, storageKey: sidebarStorageKey } : {}
       "
     >
       <template #sidebar><slot name="sidebar" /></template>

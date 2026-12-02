@@ -54,6 +54,7 @@ class ModelingWorkflowCreateIn(InputModel):
     code: PipelineCode
     name: Label
     description: Note | None = None
+    folder_id: uuid.UUID | None = None
 
 
 class ModelingTemplateOut(OutputModel):

@@ -58,6 +58,8 @@ interface DtDataViewSelection<TRow extends { id: string }> {
 可调整卡片布局使用 `DtResizableLayout` 与 `DtCard` 组合：
 前者负责区块比例、拖动、键盘调整、尺寸记忆及窄容器上下堆叠，后者负责卡片外观。
 分栏页优先复用这两个组件，不再新增分隔器实现。
+表格已位于外层卡片中时，可给 `DtDataView` 设置 `layout.tableCard: false`，
+沿用原有表体滚动、工具栏与空态，并隐藏内层卡片的背景和描边。
 
 `panes[].id` 必须与具名插槽一致，`storageKey` 必须在页面及嵌套布局之间唯一。
 最后一个区块也可使用默认插槽，具名插槽优先。

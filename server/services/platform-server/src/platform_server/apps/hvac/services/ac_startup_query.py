@@ -237,10 +237,11 @@ async def list_batches(
     *,
     room_id: uuid.UUID,
     rules: ExtractionRules,
+    should_include_source_range: bool = True,
 ) -> StartupBatchesOut:
     """批次列表、当前批次、组合覆盖度、数据范围与「该不该重算」。
 
-    Args: sessions, reader, room_id, rules。
+    Args: sessions, reader, room_id, rules, should_include_source_range。
     """
     async with sessions.session() as read:
         await _require_room(read, room_id)
@@ -264,7 +265,11 @@ async def list_batches(
         coverage=coverage,
         expected_fingerprint=expected,
         is_stale=is_stale,
-        source_range=await _source_range(reader, room_id, configuration.units),
+        source_range=(
+            await _source_range(reader, room_id, configuration.units)
+            if should_include_source_range
+            else None
+        ),
     )
 
 

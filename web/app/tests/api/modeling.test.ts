@@ -530,3 +530,56 @@ describe('读取取消信号', () => {
     expect(call()[1]['baseUrl']).toBe(PLATFORM_BASE_URL)
   })
 })
+
+describe('工作流文件夹接口', () => {
+  it('分页读取文件夹并保留取消信号', async () => {
+    const { signal } = new AbortController()
+    await modeling.listModelingPipelineFolders({ page: 2, size: 20 }, signal)
+    expect(call()).toEqual([
+      '/modeling-pipeline-folders',
+      { baseUrl: PLATFORM_BASE_URL, query: { page: 2, size: 20 }, signal },
+    ])
+  })
+
+  it('创建、重命名、移动和删除均保留各自幂等键', async () => {
+    await modeling.createModelingPipelineFolder('开机', 'root', 'create')
+    expect(call()).toEqual([
+      '/modeling-pipeline-folders',
+      {
+        baseUrl: PLATFORM_BASE_URL,
+        method: 'POST',
+        body: { name: '开机', parent_id: 'root' },
+        headers: { 'Idempotency-Key': 'create' },
+      },
+    ])
+    await modeling.renameModelingPipelineFolder('folder', '停机', 'rename')
+    expect(call()).toEqual([
+      '/modeling-pipeline-folders/folder',
+      {
+        baseUrl: PLATFORM_BASE_URL,
+        method: 'PATCH',
+        body: { name: '停机' },
+        headers: { 'Idempotency-Key': 'rename' },
+      },
+    ])
+    await modeling.moveModelingPipelines(['p1', 'p2'], null, 'move')
+    expect(call()).toEqual([
+      '/modeling-pipelines:move',
+      {
+        baseUrl: PLATFORM_BASE_URL,
+        method: 'POST',
+        body: { pipeline_ids: ['p1', 'p2'], folder_id: null },
+        headers: { 'Idempotency-Key': 'move' },
+      },
+    ])
+    await modeling.deleteModelingPipelineFolder('folder', 'delete')
+    expect(call()).toEqual([
+      '/modeling-pipeline-folders/folder',
+      {
+        baseUrl: PLATFORM_BASE_URL,
+        method: 'DELETE',
+        headers: { 'Idempotency-Key': 'delete' },
+      },
+    ])
+  })
+})

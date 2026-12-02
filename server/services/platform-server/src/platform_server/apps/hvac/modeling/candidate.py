@@ -17,6 +17,7 @@ from platform_server.apps.hvac.modeling.features import (
     EpisodeSample,
     build_row,
     instant_compliance,
+    prediction_conditions,
 )
 from platform_server.apps.hvac.modeling.training import TrainedModel, train
 from platform_server.apps.hvac.rooms import RoomUnit
@@ -45,16 +46,21 @@ class Incumbent:
 
 @dataclass(frozen=True)
 class Comparison:
-    """同一验证集上的热行 P50 MAE。"""
+    """同一验证集上的热行 P50 绝对与平方误差。"""
 
     sample_count: int
     incumbent_mae: float
     candidate_mae: float
+    incumbent_mse: float
+    candidate_mse: float
 
     @property
     def is_improved(self) -> bool:
-        """误差严格下降才可替换。"""
-        return self.candidate_mae < self.incumbent_mae - 1e-9
+        """平均绝对误差下降且均方误差没有变大才可替换。"""
+        return (
+            self.candidate_mae < self.incumbent_mae - 1e-9
+            and self.candidate_mse <= self.incumbent_mse + 1e-9
+        )
 
 
 @dataclass(frozen=True)
@@ -97,7 +103,9 @@ def fit_candidate(
         return FitResult(candidate)
     comparison = compare(validation, incumbent.artifact, candidate.artifact)
     if not comparison.is_improved:
-        return FitResult(None, comparison, "候选模型在共同验证集上的误差未下降")
+        return FitResult(
+            None, comparison, "候选模型在共同验证集上的 MAE 未下降或 MSE 上升"
+        )
     return FitResult(candidate, comparison)
 
 
@@ -134,7 +142,15 @@ def compare(
     new = _open_bundle(candidate)
     if old.units != new.units or old.timezone != new.timezone:
         raise CandidateNotComparable("现用与候选模型的机组或时区不同")
-    return Comparison(len(samples), _mae(old, samples), _mae(new, samples))
+    old_errors = _absolute_errors(old, samples)
+    new_errors = _absolute_errors(new, samples)
+    return Comparison(
+        sample_count=len(samples),
+        incumbent_mae=mean(old_errors),
+        candidate_mae=mean(new_errors),
+        incumbent_mse=mean(error**2 for error in old_errors),
+        candidate_mse=mean(error**2 for error in new_errors),
+    )
 
 
 class CandidateNotComparable(Exception):
@@ -150,20 +166,26 @@ def _open_bundle(artifact: SealedArtifact) -> ModelBundle:
     )
 
 
-def _mae(bundle: ModelBundle, samples: Sequence[EpisodeSample]) -> float:
-    return mean(
+def _absolute_errors(
+    bundle: ModelBundle, samples: Sequence[EpisodeSample]
+) -> list[float]:
+    return [
         abs(_p50(bundle, sample) - sample.duration_minutes)
         for sample in samples
-    )
+    ]
 
 
 def _p50(bundle: ModelBundle, sample: EpisodeSample) -> float:
-    conditions = sample.conditions
-    pair, _ = bundle.pair_for(set_key(conditions.running_set))
-    if pair.duration_forest is None:
-        raise CandidateNotComparable("工件没有非零时长拟合结果")
-    row = build_row(conditions, units=bundle.units, timezone=bundle.timezone)
+    conditions = prediction_conditions(
+        sample.conditions, should_keep_idle=False
+    )
     known = instant_compliance(
         conditions, units=bundle.units, timezone=bundle.timezone
     )
+    pair, _ = bundle.pair_for(
+        set_key(conditions.running_set), known_compliance=known
+    )
+    if not pair.supports_start(known):
+        raise CandidateNotComparable("工件没有非零时长拟合结果")
+    row = build_row(conditions, units=bundle.units, timezone=bundle.timezone)
     return predict_mixture(pair, row, known_compliance=known).p50

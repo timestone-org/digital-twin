@@ -15,7 +15,10 @@ import * as hierarchy from '@/api/hierarchy'
 import * as modeling from '@/api/modeling'
 import * as workflow from '@/api/modelingWorkflow'
 import ModelsPage from '@/pages/Modeling/Models/index.vue'
-import { versionSummary } from '@/testing/modelingTemplateFixtures'
+import {
+  version as modelVersion,
+  versionSummary,
+} from '@/testing/modelingTemplateFixtures'
 import { useAuthStore } from '@/stores/auth'
 
 vi.mock('vue-router', () => ({
@@ -270,4 +273,29 @@ it('切换页签保留另一张表的搜索词，不重新取数', async () => {
   await flushPromises()
   expect(input.element.value).toBe('冷机')
   expect(list.mock.calls.length).toBe(calls)
+})
+
+it('用文件夹筛选服务器分页，也能把模型从文件夹移出', async () => {
+  vi.spyOn(modeling, 'listModelingVersionFolders').mockResolvedValue(
+    page([{ id: 'south', name: '南区模型' }]),
+  )
+  const update = vi
+    .spyOn(modeling, 'updateModelingVersion')
+    .mockResolvedValue({ ...modelVersion, folder_id: null })
+  const wrapper = open()
+  await flushPromises()
+  await wrapper.get('button[aria-label="模型文件夹"]').trigger('click')
+  await flushPromises()
+  await button(wrapper, '南区模型').trigger('click')
+  await flushPromises()
+  expect(modeling.listModelingVersions).toHaveBeenLastCalledWith(
+    { page: 1, size: 20, q: '', pipelineId: undefined, folderId: 'south' },
+    expect.any(AbortSignal),
+  )
+  await button(wrapper, '移动到文件夹').trigger('click')
+  await flushPromises()
+  await button(wrapper, '移出文件夹').trigger('click')
+  await flushPromises()
+  expect(update).toHaveBeenCalledWith('v1', { folder_id: null })
+  expect(wrapper.text()).not.toContain('移出文件夹')
 })

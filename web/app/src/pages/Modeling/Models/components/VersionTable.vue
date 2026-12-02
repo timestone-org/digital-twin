@@ -37,7 +37,7 @@ const COLUMNS: readonly DtDataColumn[] = [
     key: 'actions',
     label: '操作',
     align: 'right',
-    width: '20rem',
+    width: '24rem',
     card: 'actions',
   },
 ]
@@ -66,6 +66,7 @@ defineEmits<{
   bind: [row: ModelingVersionSummary]
   retire: [row: ModelingVersionSummary]
   rename: [row: ModelingVersionSummary]
+  move: [row: ModelingVersionSummary]
   remove: [row: ModelingVersionSummary]
   deploy: [row: ModelingVersionSummary]
 }>()
@@ -147,6 +148,13 @@ defineEmits<{
           :disabled="props.actionsDisabled"
           @click="$emit('rename', row)"
         />
+        <DtButton
+          variant="ghost"
+          size="sm"
+          :disabled="props.actionsDisabled"
+          @click="$emit('move', row)"
+          >移动到文件夹</DtButton
+        >
         <DtButton
           variant="ghost"
           size="sm"

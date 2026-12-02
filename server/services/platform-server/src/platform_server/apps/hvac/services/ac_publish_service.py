@@ -40,12 +40,13 @@ from platform_server.apps.hvac.services.ac_live_readings import (
 )
 from platform_server.apps.hvac.services.ac_model_predictor import (
     RecommendResult,
-    recommend,
+    recommend_with_workflow,
 )
 from platform_server.apps.hvac.services.ac_publication_service import (
     PublicationView,
 )
 from platform_server.apps.hvac.services.ac_source_reader import AcSourceReader
+from platform_server.apps.hvac.services.ac_workflow import WorkflowInference
 from platform_server.apps.hvac.services.sessions import Sessions
 from platform_server.opcua import (
     NodeWrite,
@@ -105,6 +106,7 @@ async def publish_once(
     nodes: NodeWriter,
     *,
     model_id: uuid.UUID,
+    inference: WorkflowInference | None = None,
 ) -> PublishOutcome:
     """下发一次。绑定没绑齐就拒绝——没绑齐不该悄悄跳过。
 
@@ -116,7 +118,7 @@ async def publish_once(
     async with database.session() as session:
         view = await ac_publication_service.get_view(session, model_id)
     _require_fully_bound(view)
-    plan = await _plan(database, reader, view=view)
+    plan = await _plan(database, reader, view=view, inference=inference)
     return await _write(database, nodes, view=view, plan=plan)
 
 
@@ -139,7 +141,11 @@ def _require_fully_bound(view: PublicationView) -> None:
 
 
 async def _plan(
-    database: Sessions, reader: AcSourceReader, *, view: PublicationView
+    database: Sessions,
+    reader: AcSourceReader,
+    *,
+    view: PublicationView,
+    inference: WorkflowInference | None,
 ) -> tuple[PlanItem, ...]:
     """算出这一拍要写的每个点位的值。
 
@@ -151,13 +157,16 @@ async def _plan(
         async with database.session() as session:
             units = await load_live_units(session, view.room_id)
         live = await fetch_live(reader, units)
-        async with database.session() as session:
-            result = await recommend(
-                session,
-                view.publication.model_id,
-                _conditions(live),
-                timezone=reader.timezone,
-            )
+        conditions = _conditions(live)
+        if conditions is None:
+            return _degraded(view, reason="回看窗没有房间温湿度实测")
+        result = await recommend_with_workflow(
+            database,
+            view.publication.model_id,
+            conditions,
+            timezone=reader.timezone,
+            inference=inference,
+        )
     # 领域异常（外库不可达、模型没训好、工件不可用、组合全被跳过）一律降级：
     # ⚠ 这些是「这一拍答不出来」，不是「配置错了」——照写点位，写哨兵值
     except AppError as error:
@@ -165,12 +174,13 @@ async def _plan(
     return _normal(view, result)
 
 
-def _conditions(live: LiveReadingsOut) -> RecommendIn:
+def _conditions(live: LiveReadingsOut) -> RecommendIn | None:
     """房间实时读数 → 推荐入参。
 
     ⚠ 缺测的字段**整个省略**而不是填 None 或 0：省略在特征层记 NaN，
     填 0 会把「传感器坏了」伪装成「零度」。五项全缺的那台整台不进字典——
     空对象与「没有这台」对模型是两回事。
+    房间温湿度都缺测时，不能把只由外部条件或时间推断的结果作为实时预测下发。
 
     Args: live。
     """
@@ -179,6 +189,12 @@ def _conditions(live: LiveReadingsOut) -> RecommendIn:
         values = unit.readings.model_dump(exclude_none=True)
         if values:
             readings[unit.serial] = PredictReadingsIn.model_validate(values)
+    if not any(
+        reading.workshop_temp_avg is not None
+        or reading.workshop_humidity_avg is not None
+        for reading in readings.values()
+    ):
+        return None
     return RecommendIn(readings=readings, at=live.as_of, idle_minutes=None)
 
 

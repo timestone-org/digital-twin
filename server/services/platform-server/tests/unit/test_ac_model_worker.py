@@ -183,11 +183,15 @@ def build(
     )
 
 
+@pytest.mark.parametrize(
+    "precomputed_batch_id", [None, uuid.UUID(int=3)], ids=["current", "pinned"]
+)
 async def test_a_trained_message_is_acked(
     monkeypatch: pytest.MonkeyPatch,
+    precomputed_batch_id: uuid.UUID | None,
 ) -> None:
     """训完的消息要确认，链路从信封里恢复。"""
-    seen: list[tuple[uuid.UUID, str | None]] = []
+    seen: list[tuple[uuid.UUID, str | None, uuid.UUID | None]] = []
 
     async def fake_run(
         database: Database,
@@ -195,17 +199,26 @@ async def test_a_trained_message_is_acked(
         executor: object,
         timezone: str,
         model_id: uuid.UUID,
+        precomputed_batch_id: uuid.UUID | None,
     ) -> TrainRun:
         del database, executor, timezone
-        seen.append((model_id, current_log_context().trace_id))
+        seen.append(
+            (model_id, current_log_context().trace_id, precomputed_batch_id)
+        )
         return TrainRun(TRAIN_RUN_TRAINED)
 
     monkeypatch.setattr(ac_model_worker, "run_training", fake_run)
-    stream = FakeStream(batches=[[entry("1-1")]])
+    original = entry("1-1")
+    fields = dict(original.fields)
+    if precomputed_batch_id is not None:
+        fields.update(precomputed_batch_id=str(precomputed_batch_id))
+    stream = FakeStream(
+        batches=[[StreamEntry(entry_id=original.entry_id, fields=fields)]]
+    )
     consumer = build(stream)
     await consumer._tick()
     assert stream.acked == ["1-1"]
-    assert seen == [(MODEL_ID, TRACE_ID)]
+    assert seen == [(MODEL_ID, TRACE_ID, precomputed_batch_id)]
 
 
 async def test_an_unreadable_message_is_acked_and_dropped(

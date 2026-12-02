@@ -12,6 +12,7 @@ from platform_server.apps.hvac.datasets import (
 )
 from platform_server.apps.hvac.schemas import (
     LiveReadingValuesOut,
+    PredictReadingsIn,
     RawSampleOut,
 )
 from platform_server.apps.hvac.services.ac_live_readings import LIVE_METRICS
@@ -54,6 +55,7 @@ def test_every_metric_field_accepts_a_null_reading() -> None:
 def test_the_live_reading_fields_match_the_metrics_fetched_for_them() -> None:
     # ⚠ 对外字段名与取数列名各写一份：漂了不报错，只会让那一格永远为空
     assert tuple(LiveReadingValuesOut.model_fields) == LIVE_METRICS
+    assert tuple(PredictReadingsIn.model_fields) == LIVE_METRICS
     assert set(LIVE_METRICS) <= set(catalog_metrics())
 
 

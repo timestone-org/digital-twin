@@ -20,6 +20,7 @@ from platform_server.apps.modeling.models.deployment import (
 from platform_server.apps.modeling.models.deployment_switch import (
     ModelingDeploymentSwitch,
 )
+from platform_server.apps.modeling.models.folder import ModelingVersionFolder
 from platform_server.apps.modeling.models.model_version import (
     ModelingModelVersion,
 )
@@ -27,6 +28,9 @@ from platform_server.apps.modeling.models.operator_audit import (
     ModelingOperatorAudit,
 )
 from platform_server.apps.modeling.models.pipeline import ModelingPipeline
+from platform_server.apps.modeling.models.pipeline_folder import (
+    ModelingPipelineFolder,
+)
 from platform_server.apps.modeling.models.rule_version import (
     ModelingRuleVersion,
 )
@@ -62,8 +66,10 @@ __all__ = [
     "ModelingNodeRun",
     "ModelingOperatorAudit",
     "ModelingPipeline",
+    "ModelingPipelineFolder",
     "ModelingRuleVersion",
     "ModelingRun",
     "ModelingSchedule",
     "ModelingTemplate",
+    "ModelingVersionFolder",
 ]

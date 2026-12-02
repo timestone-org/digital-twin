@@ -54,6 +54,15 @@ export function hasAnyReading(values: AcUnitReadingValues): boolean {
   return LIVE_READING_KEYS.some((key) => values[key] !== null)
 }
 
+/** 当前工况自动推荐与下发都需要房间温度或湿度实测。 */
+export function hasRoomCondition(unit: AcUnitLiveReading): boolean {
+  return (
+    unit.sampled_at !== null &&
+    (unit.readings.workshop_temp_avg !== null ||
+      unit.readings.workshop_humidity_avg !== null)
+  )
+}
+
 /**
  * 草稿 → 推荐入参字典。
  * ⚠ 五个字段全省的那台**整台不进**字典：空对象与「没有这台」对模型是两回事。

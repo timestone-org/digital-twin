@@ -264,15 +264,17 @@ it('创建已经发出后离开页面，完成时不再触发导航回调', asyn
   expect(done).not.toHaveBeenCalled()
 })
 
-it('已保存模板通过模板快照接口创建，保留模板名称和用户说明', async () => {
+it('已保存模板在当前文件夹内创建，保留模板名称和用户说明', async () => {
   const create = vi
     .spyOn(workflow, 'createWorkflowFromTemplate')
     .mockResolvedValue({ ...source, id: 'from-template' })
   const plain = vi.spyOn(modeling, 'createModelingPipeline')
   const { ops } = openCopy()
-  ops.openCreate()
+  ops.openCreate('current-folder')
+  const form = ops.draft.value
+  if (form === null) throw new Error('新建表单未打开')
   const draft = {
-    id: null,
+    ...form,
     code: 'new_energy',
     name: '  冷机预测  ',
     description: '生产机组',
@@ -282,9 +284,32 @@ it('已保存模板通过模板快照接口创建，保留模板名称和用户�
     code: 'new_energy',
     name: '冷机预测',
     description: '生产机组',
+    folder_id: 'current-folder',
   })
   expect(plain).not.toHaveBeenCalled()
   expect(done).toHaveBeenCalledOnce()
+})
+
+it('普通工作流创建带上当前文件夹，副本继承来源工作流的文件夹', async () => {
+  const create = vi
+    .spyOn(modeling, 'createModelingPipeline')
+    .mockResolvedValue(source)
+  vi.spyOn(modeling, 'getModelingPipeline').mockResolvedValue(source)
+  const { ops } = openCopy()
+  ops.openCreate('current-folder')
+  const fresh = ops.draft.value
+  if (fresh === null) throw new Error('新建表单未打开')
+  await ops.save({ ...fresh, name: '新的工作流' })
+  expect(create).toHaveBeenLastCalledWith(
+    expect.objectContaining({ folder_id: 'current-folder' }),
+  )
+  ops.openCopy({ ...source, folder_id: 'source-folder' })
+  const copy = ops.draft.value
+  if (copy === null) throw new Error('复制表单未打开')
+  await ops.save(copy)
+  expect(create).toHaveBeenLastCalledWith(
+    expect.objectContaining({ folder_id: 'source-folder' }),
+  )
 })
 
 it('命名模板创建失败保留新建表单，重试仍选用同一模板', async () => {

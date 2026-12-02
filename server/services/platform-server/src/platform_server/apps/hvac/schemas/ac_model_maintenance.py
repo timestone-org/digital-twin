@@ -1,5 +1,6 @@
 """停机分析与空调自学习计划的对外形态。"""
 
+import uuid
 from typing import Literal
 
 from pydantic import Field
@@ -26,6 +27,7 @@ class ShutdownAnalysisOut(OutputModel):
     observed_minutes: int | None
     advance_minutes: int | None
     recommended_shutdown_at: Utc | None
+    workflow_model_version_id: uuid.UUID | None = None
 
 
 class AcTrainingScheduleIn(InputModel):

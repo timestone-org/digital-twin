@@ -17,6 +17,7 @@ from platform_server.apps.hvac.datasets import DATASET_RAW_MINUTE
 from platform_server.apps.hvac.models import (
     AcDataBinding,
     AcMetricLimit,
+    AcModel,
     AcStartupBatch,
     AcUnit,
 )
@@ -169,6 +170,22 @@ def read_batch_configuration(batch: AcStartupBatch) -> RoomConfiguration | None:
     except (ValueError, ZoneInfoNotFoundError):
         return None
     return restored
+
+
+def model_matches_configuration(
+    model: AcModel, configuration: RoomConfiguration
+) -> bool:
+    """核对标签指纹或复用时冻结的推理配置。Args: model, configuration。"""
+    snapshot = model.configuration_snapshot
+    if snapshot is None:
+        return False
+    current = configuration.fingerprint()
+    if model.precomputed_batch_id is None:
+        return model.batch_fingerprint == current
+    try:
+        return restore_configuration(snapshot).fingerprint() == current
+    except ValueError:
+        return False
 
 
 def legacy_startup_assessment(

@@ -54,6 +54,8 @@ EXPECTED_CODES = (
     "fill_missing",
     "filter_rows",
     "group_aggregate",
+    "hvac_shutdown_source",
+    "hvac_startup_source",
     "key_join",
     "lag_feature",
     "ledger_join",
@@ -476,6 +478,7 @@ def _least_config(code: str) -> Any:
     """
     least: dict[str, Any] = {
         "identifiers": ["甲"],
+        "room_id": "00000000-0000-0000-0000-000000000001",
         "table_code": "t",
         "target_column": "甲",
         "column": "甲",

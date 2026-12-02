@@ -104,13 +104,18 @@ async def list_startup_batches(
     sessions: SessionsDep,
     reader: ReaderDep,
     _viewer: ViewDep,
+    include_source_range: Annotated[bool, Query()] = True,
 ) -> ApiResponse[StartupBatchesOut]:
     """批次列表、当前批次、进度、组合覆盖度、数据范围与指纹是否过期。
 
-    Args: room_id, sessions, reader, _viewer。
+    Args: room_id, sessions, reader, _viewer, include_source_range。
     """
     summary = await ac_startup_query.list_batches(
-        sessions, reader, room_id=room_id, rules=ExtractionRules()
+        sessions,
+        reader,
+        room_id=room_id,
+        rules=ExtractionRules(),
+        should_include_source_range=include_source_range,
     )
     return ok(summary)
 

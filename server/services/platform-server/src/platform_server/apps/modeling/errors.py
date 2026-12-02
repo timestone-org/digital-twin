@@ -221,3 +221,38 @@ class DeploymentKeysRetired(AppError):
 
     code = 41430
     http_status = 410
+
+
+class ModelFolderNotFound(AppError):
+    """模型文件夹不存在。"""
+
+    code = 41464
+    http_status = 404
+
+
+class ModelFolderNameTaken(AppError):
+    """模型文件夹名称已使用。"""
+
+    code = 41465
+    http_status = 409
+
+
+class PipelineFolderNotFound(AppError):
+    """工作流文件夹不存在。"""
+
+    code = 41466
+    http_status = 404
+
+
+class PipelineFolderNameTaken(AppError):
+    """当前父文件夹下已有同名文件夹。"""
+
+    code = 41467
+    http_status = 409
+
+
+class PipelineFolderNotEmpty(AppError):
+    """有工作流或子文件夹时不能删除文件夹。"""
+
+    code = 41468
+    http_status = 409

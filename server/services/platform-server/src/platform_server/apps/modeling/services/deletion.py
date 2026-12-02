@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.auth import CallerContext
 from lib.errors import PermissionDenied
+from platform_server.apps.hvac.services import has_workflow_version_bindings
 from platform_server.apps.modeling.catalog import MODELING_PUBLISH
 from platform_server.apps.modeling.crud import (
     artifact_cleanup,
@@ -51,6 +52,7 @@ from platform_server.apps.modeling.services.template_service import record_audit
 
 _ACTIVE = "训练或模型发布仍在进行，请等待完成后重新预览"
 _BINDINGS = "模型仍被台账公式绑定，请先手动解绑"
+_HVAC = "模型仍用于空调预测，请先解除绑定"
 _PUBLISH = "删除工作流下的模型需要模型发布权限"
 
 
@@ -67,6 +69,7 @@ class _Plan:
     deployments: list[ModelingDeployment]
     switch_ids: list[uuid.UUID]
     formula_codes: list[str]
+    has_hvac_bindings: bool
     schedule_revision: int | None
     has_active_run: bool
 
@@ -100,6 +103,8 @@ class _Plan:
             return _PUBLISH
         if self.has_active_run:
             return _ACTIVE
+        if self.has_hvac_bindings:
+            return _HVAC
         return _BINDINGS if self.formula_codes else None
 
     def needs_publish(
@@ -121,6 +126,7 @@ class _Plan:
             [(row.id, row.revision) for row in self.deployments],
             self.switch_ids,
             self.formula_codes,
+            self.has_hvac_bindings,
             self.schedule_revision,
             self.has_active_run,
         )
@@ -229,6 +235,9 @@ async def _plan(
         deployments=deployments,
         switch_ids=switches,
         formula_codes=formulas,
+        has_hvac_bindings=await has_workflow_version_bindings(
+            session, versions
+        ),
         schedule_revision=rule.revision if rule else None,
         has_active_run=pending or any(_is_active(run) for run in runs),
     )
@@ -247,6 +256,8 @@ def _require_confirmed(
         raise PermissionDenied(_PUBLISH)
     if plan.has_active_run:
         raise RunNotDeletable(_ACTIVE)
+    if plan.has_hvac_bindings:
+        raise ModelVersionInUse(_HVAC)
     if plan.formula_codes:
         raise ModelVersionInUse(_BINDINGS)
     if plan.token(target) != token:

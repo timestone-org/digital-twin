@@ -29,7 +29,10 @@ from platform_server.apps.modeling.services.bdm_client import (
     BdmReadFailed,
 )
 from platform_server.apps.modeling.services.bdm_frame import load_frame
-from platform_server.apps.modeling.services.run_pool import NodePool
+from platform_server.apps.modeling.services.run_pool import (
+    NodePool,
+    PooledRunner,
+)
 
 NOW = datetime(2026, 10, 26, tzinfo=UTC)
 SECRET = "test-bdm-credential-" + "x" * 32
@@ -492,7 +495,14 @@ async def test_external_requests_happen_after_the_database_session_closes(
         is_keeping_frames=False,
     )
     sources = await run_dispatch._load_sources(
-        sessions, claimed, connection(), pool=frame_pool
+        sessions,
+        claimed,
+        run_dispatch.DispatchOptions(
+            runner=PooledRunner(frame_pool, timeout_s=5),
+            tz_offset_minutes=480,
+            bdm_connection=connection(),
+            pool=frame_pool,
+        ),
     )
     assert sources.frames["source"].rows == ()
     assert sources.failures == {}

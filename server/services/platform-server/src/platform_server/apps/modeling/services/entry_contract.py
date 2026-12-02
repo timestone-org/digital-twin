@@ -8,8 +8,13 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, cast
 
-from platform_server.apps.modeling.operators import DTYPE_NUMBER
+from platform_server.apps.modeling.operators import DTYPE_NUMBER, registry
+from platform_server.apps.modeling.operators.hvac_source import (
+    HVAC_CONTRACT,
+    HVAC_SOURCES,
+)
 from platform_server.apps.modeling.schemas.graph import PipelineGraph
+from platform_server.apps.modeling.services.graph_walk import prediction_path
 from platform_server.apps.modeling.services.jsonshape import (
     as_dict,
     as_list,
@@ -61,6 +66,34 @@ def record_of(records: dict[str, NodeRecord], node_id: str) -> NodeRecord:
     Args: records, node_id。
     """
     return records.get(node_id) or NodeRecord(preview={}, fitted=None, io={})
+
+
+def serving_input_scope(
+    graph: PipelineGraph,
+    records: dict[str, NodeRecord],
+    model_id: str,
+    columns: tuple[EntryColumn, ...],
+) -> dict[str, Any]:
+    """冻结入口列与单源空调训练身份。
+
+    Args: graph, records, model_id, columns。
+    """
+    scope: dict[str, Any] = {
+        "entry_columns": [
+            {"key": item.key, "dtype": item.dtype} for item in columns
+        ]
+    }
+    ancestors = prediction_path(graph, model_id)
+    roots = [
+        node
+        for node in graph.nodes
+        if node.id in ancestors and not registry.get(node.operator).INPUTS
+    ]
+    if len(roots) == 1 and roots[0].operator in HVAC_SOURCES:
+        source = as_dict(record_of(records, roots[0].id).fitted)
+        if source:
+            scope[HVAC_CONTRACT] = source
+    return scope
 
 
 def frame_columns_of(

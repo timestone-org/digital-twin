@@ -55,6 +55,8 @@ export type {
   ModelingNodeStatus,
   ModelingOperator,
   ModelingPipeline,
+  ModelingPipelineFolder,
+  ModelingPipelineMoveResult,
   ModelingPipelineSummary,
   ModelingParamMap,
   ModelingPort,
@@ -637,6 +639,7 @@ export type {
   OpenModelCalculateRequest,
   OpenModelCalculate,
   ModelingVersionUpdateInput,
+  ModelingVersionFolder,
   ModelingBdmCatalogItem,
   ModelingBdmCatalog,
   ModelingBdmSystems,
@@ -670,6 +673,10 @@ export type {
   AcTrainingSchedule,
   AcTrainingScheduleInput,
   AcWinterPeriod,
+  AcWorkflowBinding,
+  AcWorkflowBindingInput,
+  AcWorkflowBindingsInput,
+  AcWorkflowCandidate,
 } from './hvacCompliance'
 
 export type * from './modelingWorkflow'

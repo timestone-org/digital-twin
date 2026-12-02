@@ -4,7 +4,7 @@ import asyncio
 import math
 import uuid
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from itertools import pairwise
 from typing import Literal
@@ -56,6 +56,7 @@ class ShutdownAnalysis:
     observed_minutes: int | None = None
     advance_minutes: int | None = None
     recommended_shutdown_at: datetime | None = None
+    workflow_model_version_id: uuid.UUID | None = None
 
 
 @dataclass(frozen=True)
@@ -65,39 +66,80 @@ class ShutdownQuery:
     target_at: datetime
     lookback_days: int
     margin_minutes: int
+    serial: str | None = None
 
 
-def _durations(
+@dataclass(frozen=True)
+class _Target:
+    at: datetime
+    timezone: str
+    margin_minutes: int
+    serial: str | None = None
+
+
+@dataclass(frozen=True)
+class ShutdownObservation:
+    """一次全停及其可证明达标的持续时间。"""
+
+    started_at: datetime
+    preceding: Frame
+    hold_minutes: int = 0
+
+
+def observe_shutdowns(
     frames: Sequence[Frame],
     units: Sequence[RoomUnit],
-    expected: Sequence[RoomUnit],
+    *,
     timezone: str,
-) -> list[int]:
-    """统计全停后连续可证明达标的分钟，缺帧、复开与越界截断。"""
-    durations: list[int] = []
-    start: datetime | None = None
+    expected: Sequence[RoomUnit] | None = None,
+) -> list[ShutdownObservation]:
+    """以全停时的达标范围观测维持时长。
+
+    Args: frames, units, timezone, expected。
+    """
+    observed: list[ShutdownObservation] = []
+    active: ShutdownObservation | None = None
+    bands: Sequence[RoomUnit] = ()
     for previous, frame in pairwise(frames):
-        is_off = (
-            _has_observations(frame)
-            and not frame.running
-            and frame.ts - previous.ts == _MINUTE
-        )
-        if not is_off or not _is_comparable(
-            units, expected, frame.ts, timezone
-        ):
-            start = None
-        elif previous.running and _has_observations(previous):
-            start = frame.ts
-            durations.append(0)
-        if start is not None:
-            if all(
-                unit.is_in_band(frame.readings.get(unit.serial, {}))
-                for unit in expected
+        if not _is_contiguous_stop(previous, frame):
+            active = None
+            continue
+        if previous.running and _has_observations(previous):
+            bands = (
+                expected
+                if expected is not None
+                else [unit.at(frame.ts, timezone) for unit in units]
+            )
+            if not any(unit.bands for unit in bands) or not _is_comparable(
+                units, bands, frame.ts, timezone
             ):
-                durations[-1] = (frame.ts - start) // _MINUTE
-            else:
-                start = None
-    return durations
+                continue
+            active = ShutdownObservation(
+                started_at=frame.ts, preceding=previous
+            )
+            observed.append(active)
+        if active is None:
+            continue
+        if not _is_comparable(units, bands, frame.ts, timezone) or not all(
+            unit.is_in_band(frame.readings.get(unit.serial, {}))
+            for unit in bands
+        ):
+            active = None
+            continue
+        active = replace(
+            active, hold_minutes=(frame.ts - active.started_at) // _MINUTE
+        )
+        observed[-1] = active
+    return observed
+
+
+def _is_contiguous_stop(previous: Frame, current: Frame) -> bool:
+    """连续且可信的停机帧。Args: previous, current。"""
+    return (
+        _has_observations(current)
+        and not current.running
+        and current.ts - previous.ts == _MINUTE
+    )
 
 
 def _has_observations(frame: Frame) -> bool:
@@ -142,18 +184,38 @@ def analyze(
     margin_minutes: int,
 ) -> ShutdownAnalysis:
     """以同一达标范围下停机样本的经验低分位给出建议。"""
-    expected = [unit.at(target_at, timezone) for unit in units]
+    return _estimate(
+        frames, units, _Target(target_at, timezone, margin_minutes)
+    )
+
+
+def _estimate(
+    frames: Sequence[Frame],
+    units: Sequence[RoomUnit],
+    target: _Target,
+) -> ShutdownAnalysis:
+    """按可比工况估计保守下界。Args: frames, units, target。"""
+    expected = [unit.at(target.at, target.timezone) for unit in units]
     if not any(unit.bands for unit in expected):
         return ShutdownAnalysis("no_compliance")
-    durations = sorted(_durations(frames, units, expected, timezone))
+    durations = sorted(
+        row.hold_minutes
+        for row in observe_shutdowns(
+            frames, units, timezone=target.timezone, expected=expected
+        )
+        if target.serial is None
+        or row.preceding.running == frozenset((target.serial,))
+    )
     count = len(durations)
     if count < _MIN_SAMPLES:
         return ShutdownAnalysis("insufficient_samples", sample_count=count)
     observed = durations[(count - 1) // 10]
-    advance = min(_MAX_ADVANCE_MINUTES, max(0, observed - margin_minutes))
+    advance = min(
+        _MAX_ADVANCE_MINUTES, max(0, observed - target.margin_minutes)
+    )
     for minute in range(1, advance + 1):
         if not _is_comparable(
-            units, expected, target_at - minute * _MINUTE, timezone
+            units, expected, target.at - minute * _MINUTE, target.timezone
         ):
             advance = minute - 1
             break
@@ -162,7 +224,7 @@ def analyze(
         count,
         observed,
         advance,
-        target_at - advance * _MINUTE if advance else None,
+        target.at - advance * _MINUTE if advance else None,
     )
 
 
@@ -190,26 +252,31 @@ async def for_model(
     window = TimeWindow(
         start=end - timedelta(days=query.lookback_days), end=end
     )
-    frames = await _read_frames(reader, configuration, window)
-    return analyze(
+    frames = await read_shutdown_frames(reader, configuration, window)
+    return _estimate(
         frames,
         [bound.unit for bound in units],
-        query.target_at,
-        timezone=reader.timezone,
-        margin_minutes=query.margin_minutes,
+        _Target(
+            query.target_at, reader.timezone, query.margin_minutes, query.serial
+        ),
     )
 
 
-async def _read_frames(
-    reader: AcSourceReader, configuration: RoomConfiguration, window: TimeWindow
+async def read_shutdown_frames(
+    reader: AcSourceReader,
+    configuration: RoomConfiguration,
+    window: TimeWindow,
+    *,
+    columns: Sequence[str] = DECISION_METRICS,
 ) -> list[Frame]:
+    """在有限窗口读连续观察帧。Args: reader, configuration, window, columns。"""
     cap = (window.end - window.start) // _MINUTE + 2
     try:
         async with asyncio.timeout(_SOURCE_BUDGET_S):
             rows = {
                 bound.unit.serial: await reader.fetch_samples(
                     source_object=bound.source_object,
-                    columns=DECISION_METRICS,
+                    columns=columns,
                     window=window,
                     row_limit=cap,
                 )

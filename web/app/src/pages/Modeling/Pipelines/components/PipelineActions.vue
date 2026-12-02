@@ -11,6 +11,7 @@ const props = defineProps<{
   row: ModelingPipelineSummary
   isSaving: boolean
   exportingId: string | null
+  canMove: boolean
 }>()
 const emit = defineEmits<{
   open: [row: ModelingPipelineSummary]
@@ -20,8 +21,23 @@ const emit = defineEmits<{
   copy: [row: ModelingPipelineSummary]
   edit: [row: ModelingPipelineSummary]
   remove: [row: ModelingPipelineSummary]
+  move: [row: ModelingPipelineSummary]
 }>()
 const auth = useAuthStore()
+const manageItems: readonly DtMenuItem[] = [
+  { value: 'move', label: '移动到文件夹', icon: 'folder' },
+  { value: 'template', label: '保存为模板', icon: 'layers' },
+  { value: 'copy', label: '复制工作流', icon: 'copy' },
+  { value: 'export', label: '导出 JSON', icon: 'download' },
+  { value: 'edit', label: '编辑信息', icon: 'pencil' },
+  { value: 'remove', label: '删除工作流', icon: 'trash', danger: true },
+]
+
+function isManageItemDisabled(value: string): boolean {
+  if (value === 'export') return props.exportingId !== null
+  return props.isSaving || (value === 'move' && !props.canMove)
+}
+
 const items = computed<readonly DtMenuItem[]>(() => {
   const actions: DtMenuItem[] = []
   if (auth.can([PERMISSION_CODES.modelingRun])) {
@@ -34,44 +50,22 @@ const items = computed<readonly DtMenuItem[]>(() => {
   }
   if (auth.can([PERMISSION_CODES.modelingManage])) {
     actions.push(
-      {
-        value: 'template',
-        label: '保存为模板',
-        icon: 'layers',
-        disabled: props.isSaving,
-      },
-      {
-        value: 'copy',
-        label: '复制工作流',
-        icon: 'copy',
-        disabled: props.isSaving,
-      },
-      {
-        value: 'export',
-        label: '导出 JSON',
-        icon: 'download',
-        disabled: props.exportingId !== null,
-      },
-      {
-        value: 'edit',
-        label: '编辑信息',
-        icon: 'pencil',
-        disabled: props.isSaving,
-      },
-      {
-        value: 'remove',
-        label: '删除工作流',
-        icon: 'trash',
-        danger: true,
-        disabled: props.isSaving,
-      },
+      ...manageItems.map((item) => ({
+        ...item,
+        disabled: isManageItemDisabled(item.value),
+      })),
     )
   }
   return actions
 })
+
 function select(item: DtMenuItem): void {
   if (item.disabled || (props.isSaving && item.value !== 'export')) return
-  switch (item.value) {
+  emitAction(item.value)
+}
+
+function emitAction(value: string): void {
+  switch (value) {
     case 'schedule':
       emit('schedule', props.row)
       break
@@ -86,6 +80,9 @@ function select(item: DtMenuItem): void {
       break
     case 'edit':
       emit('edit', props.row)
+      break
+    case 'move':
+      emit('move', props.row)
       break
     case 'remove':
       emit('remove', props.row)

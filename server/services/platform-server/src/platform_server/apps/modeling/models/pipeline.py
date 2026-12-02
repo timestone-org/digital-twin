@@ -4,9 +4,10 @@
 流水线（D4 与 D10）。
 """
 
+import uuid
 from typing import Any
 
-from sqlalchemy import CheckConstraint, Text, UniqueConstraint, text
+from sqlalchemy import CheckConstraint, ForeignKey, Text, UniqueConstraint, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -22,6 +23,14 @@ class ModelingPipeline(UuidPrimaryKeyMixin, TimestampMixin, Base):
     code: Mapped[str] = mapped_column(Text, nullable=False)
     name: Mapped[str] = mapped_column(Text, nullable=False)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    folder_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey(
+            "platform.modeling_pipeline_folders.id",
+            name="fk_modeling_pipelines_folder_id",
+            ondelete="SET NULL",
+        ),
+        index=True,
+    )
     # 图本体 `{format_version, nodes, edges}`，形状见 §4.6。
     # ⚠ 边带端口（`from_port` / `to_port`）：不带的话，上游有两个节点都产出
     # 同名端口时，用户在画布上根本无从表达要连哪一路（D4）

@@ -16,6 +16,9 @@ import type {
   AcShutdownAnalysis,
   AcTrainingSchedule,
   AcTrainingScheduleInput,
+  AcWorkflowBinding,
+  AcWorkflowBindingsInput,
+  AcWorkflowCandidate,
   ModelPublishResult,
   ModelPrediction,
   ModelRecommendInput,
@@ -94,8 +97,9 @@ export async function listRooms(
     workshop_id?: string | undefined
     q?: string | undefined
   } = {},
+  signal?: AbortSignal,
 ): Promise<Page<Room>> {
-  return await requestData<Page<Room>>('/rooms', onPlatform({ query }))
+  return await requestData<Page<Room>>('/rooms', onPlatform({ query, signal }))
 }
 
 export interface RoomInput {
@@ -128,8 +132,12 @@ export async function deleteRoom(roomId: string): Promise<void> {
 
 export async function listAcUnits(
   query: AcUnitFilters & PageQuery = {},
+  signal?: AbortSignal,
 ): Promise<Page<AcUnit>> {
-  return await requestData<Page<AcUnit>>('/ac-units', onPlatform({ query }))
+  return await requestData<Page<AcUnit>>(
+    '/ac-units',
+    onPlatform({ query, signal }),
+  )
 }
 
 export interface AcUnitInput {
@@ -332,13 +340,17 @@ export async function listStartupEpisodes(
   )
 }
 
-/** 批次列表、当前批次、组合覆盖度与指纹，一次取回。 */
+/** 批次列表、当前批次、组合覆盖度与指纹。可跳过外部数据范围。 */
 export async function getStartupBatches(
   roomId: string,
+  options: { includeSourceRange?: boolean; signal?: AbortSignal } = {},
 ): Promise<StartupBatches> {
   return await requestData<StartupBatches>(
     `/rooms/${roomId}/startup-batches`,
-    onPlatform(),
+    onPlatform({
+      query: { include_source_range: options.includeSourceRange },
+      signal: options.signal,
+    }),
   )
 }
 
@@ -433,6 +445,20 @@ export async function getAcModel(modelId: string): Promise<AcModel> {
   return await requestData<AcModel>(`/ac-models/${modelId}`, onPlatform())
 }
 
+/** 更新参与正式推荐的组合，并取得重算后的分组评估。 */
+export function saveServingSets(
+  modelId: string,
+  groups: string[][],
+): Promise<AcModel> {
+  return requestData<AcModel>(
+    `/ac-models/${modelId}`,
+    onPlatform({
+      method: 'PATCH',
+      body: { serving_sets: groups },
+    }),
+  )
+}
+
 export function getAcTrainingSchedule(
   modelId: string,
   signal?: AbortSignal,
@@ -455,12 +481,47 @@ export function saveAcTrainingSchedule(
 
 export function getAcShutdownAnalysis(
   modelId: string,
-  query: { target_at: string; lookback_days: number; margin_minutes: number },
+  query: {
+    target_at: string
+    lookback_days: number
+    margin_minutes: number
+    serial?: string
+  },
   signal: AbortSignal,
 ): Promise<AcShutdownAnalysis> {
   return requestData<AcShutdownAnalysis>(
     `/ac-models/${modelId}/shutdown-analysis`,
     onPlatform({ query, signal }),
+  )
+}
+
+export function listAcWorkflowBindings(
+  modelId: string,
+  signal: AbortSignal,
+): Promise<AcWorkflowBinding[]> {
+  return requestData<AcWorkflowBinding[]>(
+    `/ac-models/${modelId}/workflow-bindings`,
+    onPlatform({ signal }),
+  )
+}
+
+export function listAcWorkflowCandidates(
+  modelId: string,
+  signal: AbortSignal,
+): Promise<AcWorkflowCandidate[]> {
+  return requestData<AcWorkflowCandidate[]>(
+    `/ac-models/${modelId}/workflow-candidates`,
+    onPlatform({ signal }),
+  )
+}
+
+export function saveAcWorkflowBindings(
+  modelId: string,
+  body: AcWorkflowBindingsInput,
+): Promise<AcWorkflowBinding[]> {
+  return requestData<AcWorkflowBinding[]>(
+    `/ac-models/${modelId}/workflow-bindings`,
+    onPlatform({ method: 'PUT', body }),
   )
 }
 

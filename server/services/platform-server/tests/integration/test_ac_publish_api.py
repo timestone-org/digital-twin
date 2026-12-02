@@ -15,6 +15,7 @@ from typing import Any, Protocol, cast
 
 import httpx
 import pytest
+from conftest import AppContext
 from sqlalchemy.ext.asyncio import AsyncSession
 from unit.opcua_fakes import FakeNodeWriter
 from unit.source_fakes import FakeAcSource
@@ -245,6 +246,36 @@ async def test_an_unreachable_ems_still_writes_the_sentinel(
     assert data["status"] == PUBLISH_STATUS_DEGRADED, data
     region = next(item for item in data["items"] if item["set_key"] is None)
     assert str(region["value"]).startswith(NO_PREDICTION_PREFIX)
+
+
+@pytest.mark.parametrize("has_fresh_air", [False, True])
+async def test_missing_room_readings_publish_unavailable(
+    app_context: AppContext,
+    sign: SignHeaders,
+    node_writer: FakeNodes,
+    ac_source: FakeSource,
+    has_fresh_air: bool,
+) -> None:
+    """外库能查但房间没有温湿度实测，也要清掉上一拍的旧预测。"""
+    row = _sample_row()
+    del row["workshop_temp_avg"]
+    del row["workshop_humidity_avg"]
+    ac_source.samples = [row] if has_fresh_air else []
+    bound = await _bound_model(
+        app_context.client, app_context.session, sign, node_writer
+    )
+    data = await _publish(app_context.client, sign, bound.model_id)
+    assert data["status"] == PUBLISH_STATUS_DEGRADED, data
+    assert data["written_count"] == len(bound.sets) + 1
+    assert (
+        next(item["value"] for item in data["items"] if item["set_key"] is None)
+        == "无预测：回看窗没有房间温湿度实测"
+    )
+    assert all(
+        item["value"] == NO_PREDICTION
+        for item in data["items"]
+        if item["set_key"] is not None
+    )
 
 
 async def test_one_failing_point_does_not_stop_the_others(

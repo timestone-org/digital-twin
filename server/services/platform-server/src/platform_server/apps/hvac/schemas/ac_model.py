@@ -91,6 +91,7 @@ class AcModelOut(OutputModel):
     sample_count: int | None
     window_start: Utc | None
     window_end: Utc | None
+    precomputed_batch_id: uuid.UUID | None = None
     metrics: ModelMetricsOut | None
     # ⚠ 数据已更新（当前批次指纹 ≠ 训练时的）或特征口径已更新时提示重训；
     # 训练产物本身仍然可用，这两个位只是提示不是失效
@@ -120,6 +121,12 @@ class AcModelPatchIn(InputModel):
     # 空串（含纯空白）即清空成 NULL；省略或 null 不改
     description: str | None = Field(default=None, max_length=MAX_DESCRIPTION)
     serving_sets: list[list[str]] | None = Field(default=None, min_length=1)
+
+
+class AcModelRetrainIn(InputModel):
+    """可明确选择已经计算好的开机事件批次。"""
+
+    precomputed_batch_id: uuid.UUID | None = None
 
 
 class ModelPredictionOut(OutputModel):
@@ -180,6 +187,7 @@ class PredictOut(OutputModel):
     is_dedicated: bool
     trained_at: Utc
 
+    workflow_model_version_id: uuid.UUID | None = None
     effective_at: Utc | None = None
     compliance: list[EffectiveComplianceOut] = Field(
         default_factory=list[EffectiveComplianceOut]
@@ -197,6 +205,10 @@ class RecommendIn(InputModel):
     at: UtcIn | None = None
     idle_minutes: int | None = Field(default=None, ge=0)
 
+    comparison_units: list[Label] = Field(
+        default_factory=list[Label], max_length=6
+    )
+
 
 class RecommendEntryOut(OutputModel):
     """推荐结果里一个组合的成绩。"""
@@ -212,6 +224,8 @@ class RecommendEntryOut(OutputModel):
     is_dedicated: bool
     # 排序口径见 AC_MODEL_DESIGN §5.4：先比 p50，再比 p90，最后少开机组优先
     is_recommended: bool
+    is_in_serving_sets: bool = True
+    workflow_model_version_id: uuid.UUID | None = None
 
 
 class RecommendOut(OutputModel):

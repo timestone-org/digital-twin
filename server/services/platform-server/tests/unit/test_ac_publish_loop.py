@@ -21,6 +21,7 @@ from platform_server.apps.hvac.publications import (
 from platform_server.apps.hvac.services import (
     ac_publication_service,
     ac_publish_service,
+    ac_publish_worker,
 )
 from platform_server.apps.hvac.services.ac_publish_service import (
     PublishOutcome,
@@ -79,7 +80,9 @@ class SpyPublisher:
         _nodes: object,
         *,
         model_id: uuid.UUID,
+        inference: object = None,
     ) -> PublishOutcome:
+        del inference
         self.published.append(model_id)
         failure = self.failures.get(model_id)
         if failure is not None:
@@ -221,6 +224,55 @@ async def test_a_spent_budget_stops_the_tick_instead_of_running_over(
     harness.publisher.ready = (uuid.uuid4(), uuid.uuid4())
     await harness.loop.tick()
     assert harness.publisher.published == []
+
+
+async def test_a_slow_room_cannot_use_the_next_rooms_budget(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """慢模型受整拍剩余预算限制，被跳过的房间在下一拍优先。"""
+    harness = build_harness(monkeypatch, budget_s=0.1)
+    slow, healthy = uuid.uuid4(), uuid.uuid4()
+    harness.publisher.ready = (slow, healthy)
+    unavailable = asyncio.Event()
+
+    async def publish(
+        database: object,
+        reader: object,
+        nodes: object,
+        *,
+        model_id: uuid.UUID,
+        inference: object = None,
+    ) -> PublishOutcome:
+        if model_id == slow:
+            harness.publisher.published.append(model_id)
+            await unavailable.wait()
+        return await harness.publisher.publish_once(
+            database, reader, nodes, model_id=model_id, inference=inference
+        )
+
+    monkeypatch.setattr(ac_publish_service, "publish_once", publish)
+    await asyncio.wait_for(harness.loop.tick(), timeout=1)
+    assert harness.publisher.published == [slow]
+    await asyncio.wait_for(harness.loop.tick(), timeout=1)
+    assert harness.publisher.published[:2] == [slow, healthy]
+
+
+async def test_publish_interval_includes_time_spent_in_the_tick(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """发布间隔以每拍开始为准，不把本拍执行用时再加一遍。"""
+    harness = build_harness(monkeypatch)
+    clock = iter((0.0, 0.004))
+    pauses: list[float] = []
+
+    async def pause(delay_s: float) -> None:
+        pauses.append(delay_s)
+        harness.loop.stop()
+
+    monkeypatch.setattr(ac_publish_worker, "monotonic", lambda: next(clock))
+    monkeypatch.setattr(harness.loop, "_pause", pause)
+    await harness.loop.run()
+    assert pauses == [pytest.approx(INTERVAL_S - 0.004)]
 
 
 async def test_a_failing_tick_does_not_kill_the_loop(

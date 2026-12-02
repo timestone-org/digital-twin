@@ -239,7 +239,7 @@ def compile_model(
     进来：编译本身不许有 I/O，它跑在求值路径上（D20）。
     Args: serving, estimator。
     """
-    features = _entry_keys_of(serving)
+    features = entry_keys_of(serving)
     if not features:
         raise OperatorError("这个模型版本没有输入契约")
     steps = tuple(_step_of(item) for item in as_list(serving.get(_FIELD_STEPS)))
@@ -285,7 +285,7 @@ def _require_frozen_timezone(steps: tuple[_Step, ...]) -> None:
         raise OperatorError("模型版本没有冻结时间特征的业务时区")
 
 
-def _entry_keys_of(serving: dict[str, Any]) -> tuple[str, ...]:
+def entry_keys_of(serving: dict[str, Any]) -> tuple[str, ...]:
     """调用方要提供的那几列，按序。
 
     Args: serving。

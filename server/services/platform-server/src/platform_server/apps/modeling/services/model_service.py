@@ -4,6 +4,7 @@ import uuid
 from dataclasses import dataclass, field, replace
 from typing import Any, cast
 
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from uuid_utils.compat import uuid7
 
@@ -50,6 +51,7 @@ from platform_server.apps.modeling.services import (
     artifact_store,
     binding_service,
     formula_registration,
+    model_folder,
     serving,
 )
 from platform_server.apps.modeling.services.artifact_store import (
@@ -346,12 +348,16 @@ async def update_version_metadata(
     version_id: uuid.UUID,
     payload: ModelVersionUpdateIn,
 ) -> ModelVersionOut:
-    """修改版本名称与说明。Args: session, version_id, payload。"""
+    """修改版本名称、说明和文件夹。Args: session, version_id, payload。"""
     row = await require_version(session, version_id)
     if payload.name is not None:
         row.name = payload.name
     if "description" in payload.model_fields_set:
         row.description = payload.description
+    if "folder_id" in payload.model_fields_set:
+        if payload.folder_id is not None:
+            await model_folder.require_folder(session, payload.folder_id)
+        row.folder_id = payload.folder_id
     await session.flush()
     return await get_version(session, row.id)
 
@@ -395,6 +401,14 @@ async def retire_version(session: AsyncSession, version_id: uuid.UUID) -> None:
     ) or await state_crud.version_history_references(session, row.id):
         raise ModelVersionInUse("模型版本仍被部署、公式或切换历史引用")
     await model_version_crud.delete(session, locked)
+    try:
+        await session.flush()
+    except IntegrityError as error:
+        if "fk_hvac_workflow_bindings_version" not in str(error.orig):
+            raise
+        raise ModelVersionInUse(
+            "模型版本仍用于空调预测，请先解除绑定"
+        ) from error
 
 
 async def retire_version_command(
@@ -530,6 +544,7 @@ def to_version_summary(row: ModelVersion) -> ModelVersionSummaryOut:
         created_by_name=row.created_by_name,
         created_at=row.created_at,
         archived_at=row.archived_at,
+        folder_id=row.folder_id,
     )
 
 

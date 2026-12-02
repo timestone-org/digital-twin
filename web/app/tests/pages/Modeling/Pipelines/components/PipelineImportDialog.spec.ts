@@ -132,6 +132,18 @@ it('选择文件后展示预检，允许修改新名称和编码并导入独立�
   expect(state.isOpen.value).toBe(false)
 })
 
+it('从文件夹发起导入时保留所选目标文件夹', async () => {
+  const { state } = open()
+  state.open('current-folder')
+  await state.select([file()])
+  await state.submit()
+  expect(api.importPipeline).toHaveBeenCalledWith(
+    expect.objectContaining({ folder_id: 'current-folder' }),
+    'attempt-key',
+    expect.any(AbortSignal),
+  )
+})
+
 it.each([
   ['bad.txt', '{}', '请选择 JSON 文件'],
   ['bad.json', 'not json', '不是有效的 JSON'],

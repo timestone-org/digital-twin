@@ -104,6 +104,12 @@ beforeEach(() => {
     size: 200,
     total: 205,
   })
+  vi.spyOn(modeling, 'listModelingPipelineFolders').mockResolvedValue({
+    items: [],
+    page: 1,
+    size: 100,
+    total: 0,
+  })
   vi.spyOn(modeling, 'deleteModelingPipeline').mockResolvedValue()
   vi.spyOn(modeling, 'startModelingRun').mockImplementation((id) =>
     Promise.resolve({

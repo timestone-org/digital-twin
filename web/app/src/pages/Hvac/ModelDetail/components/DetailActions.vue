@@ -35,7 +35,7 @@ const emit = defineEmits<{ liveTest: []; retrain: []; remove: [] }>()
         :disabled="props.model === null || props.model.trained_at === null"
         @click="emit('liveTest')"
       >
-        实时测试
+        开机组合推荐
       </DtButton>
     </DtTooltip>
     <PermGuard :codes="[PERMISSION_CODES.acManage]">

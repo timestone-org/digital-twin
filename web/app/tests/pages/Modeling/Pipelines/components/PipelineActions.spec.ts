@@ -48,7 +48,7 @@ function open() {
         RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' },
       },
     },
-    props: { row, isSaving: false, exportingId: null },
+    props: { row, isSaving: false, exportingId: null, canMove: true },
   })
   wrappers.push(wrapper)
   return wrapper
@@ -110,6 +110,7 @@ it('更多使用省略号图标触发，菜单文字与危险删除保持可读'
   const items = wrapper.findAll('[role="menuitem"]')
   expect(items.map((item) => item.text())).toEqual([
     '定时训练',
+    '移动到文件夹',
     '保存为模板',
     '复制工作流',
     '导出 JSON',
@@ -122,6 +123,8 @@ it('更多使用省略号图标触发，菜单文字与危险删除保持可读'
       .get('button[aria-label="工作流更多操作"]')
       .attributes('aria-expanded'),
   ).toBe('true')
+  await items.find((item) => item.text() === '移动到文件夹')?.trigger('click')
+  expect(wrapper.emitted('move')).toEqual([[row]])
 })
 it('更多图标有中文提示，提示说明关联到触发按钮', async () => {
   permissions([PERMISSION_CODES.modelingView, PERMISSION_CODES.modelingManage])
@@ -175,7 +178,7 @@ it('保存或导出进行中禁止重复提交管理操作', async () => {
   await wrapper.setProps({ isSaving: true, exportingId: row.id })
   await clickMore(wrapper)
   const items = wrapper.findAll('[role="menuitem"]')
-  expect(items).toHaveLength(5)
+  expect(items).toHaveLength(6)
   expect(items.every((item) => item.attributes('disabled') !== undefined)).toBe(
     true,
   )

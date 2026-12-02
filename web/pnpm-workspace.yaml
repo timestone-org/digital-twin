@@ -20,6 +20,8 @@ overrides:
   'zod@>=4.0.0 <4.6.6': '4.6.6'
   'js-yaml@^4': '4.3.2'
   'brace-expansion@^2': '2.1.7'
+  'cross-spawn@>=7.0.0 <7.1.0': '7.1.0'
+  'ws@>=8.0.0 <8.23.0': '8.23.0'
   # Umo 11.1.1 的浏览器产物不使用 Node 构建依赖 fast-glob。
   '@umoteam/editor@11.1.1>fast-glob': '-'
   # Vitest 3 的 ^1 无安全版；限定到 Vitest 的池依赖。

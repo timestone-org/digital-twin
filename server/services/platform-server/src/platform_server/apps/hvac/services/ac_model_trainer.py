@@ -51,6 +51,7 @@ from platform_server.apps.hvac.modeling.features import (
     FEATURE_VERSION,
     EpisodeSample,
     StartConditions,
+    instant_compliance,
 )
 from platform_server.apps.hvac.modeling.training import (
     InsufficientSamples,
@@ -72,7 +73,11 @@ from platform_server.apps.hvac.services.ac_room_configuration import (
     read_batch_configuration,
 )
 from platform_server.apps.hvac.services.ac_startup_rules import ExtractionRules
-from platform_server.apps.hvac.startups import OUTCOME_USABLE
+from platform_server.apps.hvac.startup_assessment import cold_start_assessment
+from platform_server.apps.hvac.startups import (
+    BATCH_STATUS_READY,
+    OUTCOME_USABLE,
+)
 
 _logger = get_logger("platform.hvac.ac_model_trainer")
 
@@ -97,13 +102,14 @@ class TrainRun:
 
 
 @dataclass(frozen=True)
-class _Inputs:
+class TrainingInputs:
     """训练要用的全部数据，一次读出。"""
 
     samples: list[EpisodeSample]
     units: list[RoomUnit]
     batch: AcStartupBatch
     configuration: RoomConfiguration
+    precomputed_batch_id: uuid.UUID | None = None
 
 
 @dataclass(frozen=True)
@@ -122,6 +128,7 @@ async def run_training(
     executor: Executor,
     timezone: str,
     model_id: uuid.UUID,
+    precomputed_batch_id: uuid.UUID | None = None,
 ) -> TrainRun:
     """跑一次训练：标记 → 取数 → 进程池拟合 → 落库。
 
@@ -136,7 +143,12 @@ async def run_training(
         if job is None:
             return TrainRun(TRAIN_RUN_ORPHANED, reason="模型已被删除")
         async with database.session() as session:
-            inputs = await _load_inputs(session, job.room_id, timezone=timezone)
+            inputs = await load_training_inputs(
+                session,
+                job.room_id,
+                timezone=timezone,
+                precomputed_batch_id=precomputed_batch_id,
+            )
         result = await _fit(
             executor,
             inputs,
@@ -229,26 +241,25 @@ def _log_curation(
     )
 
 
-async def _load_inputs(
+async def load_training_inputs(
     session: AsyncSession,
     room_id: uuid.UUID,
     *,
     timezone: str,
-) -> _Inputs:
-    """读出当前批次的可用事件（剔除人工排除）与房间机组。
+    precomputed_batch_id: uuid.UUID | None = None,
+) -> TrainingInputs:
+    """读出当前批次或明确指定批次的可用事件与房间机组。
 
-    Args: session, room_id。
+    Args: session, room_id, timezone, precomputed_batch_id。
     """
-    batch = await ac_startup_batch_crud.find_current(session, room_id)
-    if batch is None:
-        raise TrainingRejected("这个房间还没有抽取出来的当前批次，先去重算")
+    batch = await _training_batch(session, room_id, precomputed_batch_id)
     configuration = await load_configuration(
         session, room_id, timezone=timezone, rules=ExtractionRules()
     )
     bound = configuration.units
     if not bound:
         raise TrainingRejected("这个房间没有一台空调绑定了数据源")
-    if (
+    if precomputed_batch_id is None and (
         batch.configuration_snapshot is None
         or batch.params_fingerprint != configuration.fingerprint()
     ):
@@ -268,9 +279,65 @@ async def _load_inputs(
         and row.started_at not in excluded
         and (assessment is None or assessment.allows(row.started_at))
     ]
-    return _Inputs(
-        samples=samples, units=units, batch=batch, configuration=configuration
+    if precomputed_batch_id is not None:
+        samples = _screen_precomputed(samples, units, timezone)
+    return TrainingInputs(
+        samples=samples,
+        units=units,
+        batch=batch,
+        configuration=configuration,
+        precomputed_batch_id=precomputed_batch_id,
     )
+
+
+async def _training_batch(
+    session: AsyncSession, room_id: uuid.UUID, batch_id: uuid.UUID | None
+) -> AcStartupBatch:
+    if batch_id is not None:
+        return await require_precomputed_batch(session, room_id, batch_id)
+    batch = await ac_startup_batch_crud.find_current(session, room_id)
+    if batch is None:
+        raise TrainingRejected("这个房间还没有抽取出来的当前批次，先去重算")
+    return batch
+
+
+async def require_precomputed_batch(
+    session: AsyncSession, room_id: uuid.UUID, batch_id: uuid.UUID
+) -> AcStartupBatch:
+    """校验选中的已计算批次完整并属于房间。Args: session, room_id, batch_id。"""
+    batch = await ac_startup_batch_crud.get(session, batch_id)
+    if (
+        batch is None
+        or batch.room_id != room_id
+        or batch.status != BATCH_STATUS_READY
+    ):
+        raise TrainingRejected("选中的开机事件批次不属于此房间或尚未计算完成")
+    return batch
+
+
+def _screen_precomputed(
+    samples: list[EpisodeSample], units: list[RoomUnit], timezone: str
+) -> list[EpisodeSample]:
+    serials = frozenset(unit.serial for unit in units)
+    assessment = cold_start_assessment(units, timezone)
+    kept: list[EpisodeSample] = []
+    for sample in samples:
+        conditions = sample.conditions
+        if (
+            not conditions.running_set
+            or not set(conditions.running_set) <= serials
+        ):
+            continue
+        if assessment.allows(conditions.started_at):
+            actual = instant_compliance(
+                conditions, units=units, timezone=timezone
+            )
+            if actual is not None and (actual == 1.0) != (
+                sample.duration_minutes == 0
+            ):
+                continue
+        kept.append(sample)
+    return kept
 
 
 def _to_sample(row: AcStartupEpisode) -> EpisodeSample:
@@ -293,7 +360,7 @@ def _to_sample(row: AcStartupEpisode) -> EpisodeSample:
 
 async def _fit(
     executor: Executor,
-    inputs: _Inputs,
+    inputs: TrainingInputs,
     job: _TrainingJob,
 ) -> FitResult:
     """把拟合丢进进程池并等结果。
@@ -315,7 +382,7 @@ async def _fit(
 async def _persist(
     session: AsyncSession,
     job: _TrainingJob,
-    inputs: _Inputs,
+    inputs: TrainingInputs,
     result: FitResult,
 ) -> TrainRun:
     """工件、折外预测、指标与出处在同一事务里落库。
@@ -365,7 +432,10 @@ def _finish_scheduled(
 
 
 async def _save_trained(
-    session: AsyncSession, model: AcModel, inputs: _Inputs, result: FitResult
+    session: AsyncSession,
+    model: AcModel,
+    inputs: TrainingInputs,
+    result: FitResult,
 ) -> TrainRun:
     trained = result.trained
     if trained is None:
@@ -392,7 +462,7 @@ async def _save_trained(
 
 def _snapshot(
     model: AcModel,
-    inputs: _Inputs,
+    inputs: TrainingInputs,
     trained: TrainedModel,
     metrics: ModelMetrics,
 ) -> None:
@@ -406,6 +476,7 @@ def _snapshot(
     model.trained_at = utcnow()
     model.feature_version = FEATURE_VERSION
     model.batch_fingerprint = inputs.batch.params_fingerprint
+    model.precomputed_batch_id = inputs.precomputed_batch_id
     model.batch_logic_version = inputs.batch.logic_version
     model.window_start = inputs.batch.window_start
     model.window_end = inputs.batch.window_end

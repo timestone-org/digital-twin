@@ -27,6 +27,7 @@ ALIASES = (
     ("OpenModelCalculateIn", "OpenModelCalculateRequest"),
     ("OpenModelCalculateOut", "OpenModelCalculate"),
     ("ModelVersionUpdateIn", "ModelingVersionUpdateInput"),
+    ("ModelVersionFolderOut", "ModelingVersionFolder"),
     ("BdmCatalogItemOut", "ModelingBdmCatalogItem"),
     ("BdmKind", "ModelingBdmKind"),
     ("BdmCatalogOut", "ModelingBdmCatalog"),

@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from lib.auth import CallerContext
 from lib.objectstore import ObjectStore
 from lib.stream import StreamGroup
+from platform_server.apps.hvac.services.ac_workflow_samples import AC_VIEW
 from platform_server.apps.modeling.catalog import (
     MODELING_MANAGE,
     MODELING_PUBLISH,
@@ -201,4 +202,5 @@ def get_run_context(
         ),
         now=datetime.now(UTC),
         can_publish=MODELING_PUBLISH in caller.permissions,
+        can_read_hvac=AC_VIEW in caller.permissions,
     )

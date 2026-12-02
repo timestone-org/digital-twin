@@ -11,15 +11,18 @@ from concurrent.futures import Executor, ProcessPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
 from functools import partial
 
+from lib.logging import get_logger
 from platform_server.apps.modeling.services.node_task import (
     NodePayload,
     NodeResult,
     run_node_payload,
 )
 
+_logger = get_logger("platform.modeling.run_pool")
+
 
 class NodePool:
-    """算子用的进程池，超时或整池损坏后换新。
+    """算子用的进程池，超时或子进程故障后换新。
 
     ⚠ `ProcessPoolExecutor` 没有公开的「杀掉在跑任务」的口：cancel 只对还没
     开跑的生效，`shutdown(cancel_futures=True)` 也一样。超时被掐断的算子会
@@ -36,7 +39,7 @@ class NodePool:
     async def run[Result](
         self, job: Callable[[], Result], *, timeout_s: float | None = None
     ) -> Result:
-        """在独占执行槽运行纯计算；执行中超时或取消时回收旧池。
+        """在独占执行槽运行纯计算，回收超时、被取消或发生故障的子进程。
 
         ⚠ 时限在拿到槽之后才起算：训练与规则共用一个槽，排队不算这一步超时。
         Args: job, timeout_s。
@@ -55,6 +58,16 @@ class NodePool:
             except (BrokenProcessPool, asyncio.CancelledError):
                 self.recycle()
                 raise
+            except OSError as error:
+                # Windows ctypes 可把原生访问冲突作为普通异常送回，进程仍存活。
+                if str(error).startswith("exception: access violation "):
+                    self.recycle()
+                    _logger.warning(
+                        "modeling_native_access_violation",
+                        "计算子进程发生原生内存访问冲突，已更换进程池",
+                        error=error,
+                    )
+                raise
 
     @property
     def executor(self) -> Executor:
@@ -62,7 +75,7 @@ class NodePool:
         return self._executor
 
     def recycle(self) -> None:
-        """杀掉旧池里的子进程并换新池。超时与整池损坏都走它。"""
+        """杀掉旧池里的子进程并换新池。"""
         old = self._executor
         self._executor = self._factory()
         self._terminate(old)

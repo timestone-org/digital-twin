@@ -2,12 +2,14 @@
 
 import uuid
 
-from sqlalchemy import Select, select
+from sqlalchemy import Exists, Select, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.db import CrudBase
 from platform_server.apps.modeling.models import ModelingPipeline
 from platform_server.apps.modeling.models.template import ModelingInstance
+from platform_server.apps.modeling.operators.hvac_source import HVAC_SOURCES
+from platform_server.apps.modeling.schemas.pipeline import PipelineListQuery
 
 # ⚠ 排序写死：两次列出同一批流水线不保证同序的话，界面翻页会重复与漏行
 DEFAULT_ORDER = (ModelingPipeline.code.asc(), ModelingPipeline.id.asc())
@@ -44,47 +46,82 @@ class PipelineCrud(CrudBase[ModelingPipeline]):
         )
         return rows.scalars().first()
 
-    async def page(
+    async def locked_locations(
+        self, session: AsyncSession, ids: set[uuid.UUID]
+    ) -> dict[uuid.UUID, uuid.UUID | None]:
+        """锁定可整理的工作流并读取归类。Args: session, ids。"""
+        query = (
+            select(ModelingPipeline.id, ModelingPipeline.folder_id)
+            .where(ModelingPipeline.id.in_(ids), ~workflow_is_instance())
+            .order_by(ModelingPipeline.id)
+            .with_for_update()
+        )
+        return {
+            item.id: item.folder_id for item in await session.execute(query)
+        }
+
+    async def move(
         self,
         session: AsyncSession,
-        *,
-        keyword: str | None,
-        offset: int,
-        limit: int,
-        should_include_instances: bool = True,
-    ) -> tuple[list[ModelingPipeline], int]:
-        """按名称与编码模糊搜一页，连同总数。
+        ids: list[uuid.UUID],
+        folder_id: uuid.UUID | None,
+    ) -> None:
+        """修改锁定工作流的文件夹。Args: session, ids, folder_id。"""
+        await session.execute(
+            update(ModelingPipeline)
+            .where(ModelingPipeline.id.in_(ids))
+            .values(folder_id=folder_id)
+        )
 
-        Args: session, keyword, offset, limit。
-        """
+    async def page(
+        self, session: AsyncSession, query: PipelineListQuery
+    ) -> tuple[list[ModelingPipeline], int]:
+        """先筛选，再返回一页工作流与总数。Args: session, query。"""
         return await self.list_page(
             session,
-            statement=self._filtered(
-                keyword, should_include_instances
-            ).order_by(*DEFAULT_ORDER),
-            offset=offset,
-            limit=limit,
+            statement=self._filtered(query).order_by(*DEFAULT_ORDER),
+            offset=query.offset,
+            limit=query.size,
         )
 
     @staticmethod
-    def _filtered(
-        keyword: str | None, should_include_instances: bool
-    ) -> Select[tuple[ModelingPipeline]]:
-        instance_exists = (
-            select(ModelingInstance.id)
-            .where(ModelingInstance.id == ModelingPipeline.id)
-            .exists()
-        )
+    def _filtered(query: PipelineListQuery) -> Select[tuple[ModelingPipeline]]:
         statement = select(ModelingPipeline)
-        if not should_include_instances:
-            statement = statement.where(~instance_exists)
-        if not keyword:
+        if not query.should_include_instances:
+            statement = statement.where(~workflow_is_instance())
+        if query.folder_id == "root":
+            statement = statement.where(ModelingPipeline.folder_id.is_(None))
+        elif query.folder_id is not None:
+            statement = statement.where(
+                ModelingPipeline.folder_id == query.folder_id
+            )
+        if query.folder == "hvac":
+            statement = statement.where(
+                or_(
+                    *(
+                        ModelingPipeline.graph_json.contains(
+                            {"nodes": [{"operator": operator}]}
+                        )
+                        for operator in sorted(HVAC_SOURCES)
+                    )
+                )
+            )
+        if not query.q:
             return statement
-        pattern = f"%{keyword.translate(_LIKE_SPECIALS)}%"
+        pattern = f"%{query.q.translate(_LIKE_SPECIALS)}%"
         return statement.where(
             ModelingPipeline.name.ilike(pattern, escape="\\")
             | ModelingPipeline.code.ilike(pattern, escape="\\")
         )
+
+
+def workflow_is_instance() -> Exists:
+    """历史实例与普通工作流共用身份。"""
+    return (
+        select(ModelingInstance.id)
+        .where(ModelingInstance.id == ModelingPipeline.id)
+        .exists()
+    )
 
 
 pipeline_crud = PipelineCrud()

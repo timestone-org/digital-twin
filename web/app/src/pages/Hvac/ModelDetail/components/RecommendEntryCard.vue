@@ -11,7 +11,12 @@ import {
   formatRate,
 } from '@/features/hvac/modelView'
 
-const props = defineProps<{ entry: ModelRecommendEntry }>()
+const props = defineProps<{
+  entry: ModelRecommendEntry
+  hotCount?: number | undefined
+  hotCoverage?: number | undefined
+  hotMae?: number | undefined
+}>()
 </script>
 
 <template>
@@ -28,16 +33,23 @@ const props = defineProps<{ entry: ModelRecommendEntry }>()
         {{ props.entry.set_key }}
       </span>
       <DtTag v-if="props.entry.is_recommended" size="sm" intent="success">
-        推荐
+        推荐开机
       </DtTag>
+      <DtTag
+        v-if="entry.is_in_serving_sets === false"
+        size="sm"
+        intent="warning"
+        >额外试算</DtTag
+      >
     </p>
-    <p class="flex items-baseline gap-2">
+    <p class="flex flex-wrap items-baseline gap-2">
       <span class="text-xl font-semibold text-text-primary">
+        <span class="text-xs font-normal text-text-secondary">预计达标</span>
         {{ formatMinutes(props.entry.p50) }}
       </span>
       <span class="text-xs text-text-secondary">
-        80% 区间 {{ props.entry.p10.toFixed(1) }} –
-        {{ props.entry.p90.toFixed(1) }}
+        P10–P90 {{ props.entry.p10.toFixed(1) }} –
+        {{ props.entry.p90.toFixed(1) }} 分钟
       </span>
     </p>
     <p class="flex flex-wrap items-center gap-2">
@@ -48,12 +60,26 @@ const props = defineProps<{ entry: ModelRecommendEntry }>()
         size="sm"
         :intent="RELIABILITY_VIEW[props.entry.reliability].intent"
       >
-        {{ RELIABILITY_VIEW[props.entry.reliability].label }}
+        {{
+          { reliable: '区间较窄', indicative: '区间适中', weak: '区间较宽' }[
+            props.entry.reliability
+          ]
+        }}
       </DtTag>
-      <DtTag v-if="props.entry.is_dedicated" size="sm" intent="success">
+      <DtTag v-if="props.entry.workflow_model_version_id" size="sm">
+        工作流估计用时
+      </DtTag>
+      <DtTag v-else-if="props.entry.is_dedicated" size="sm" intent="success">
         组合专属模型
       </DtTag>
-      <DtTag v-else size="sm" intent="info"> 组合样本不足，共用模型兜底 </DtTag>
+      <DtTag v-else size="sm" intent="info"> 房间共用模型 </DtTag>
+    </p>
+    <p class="m-0 text-xs text-text-secondary">
+      {{
+        hotCount && hotMae !== undefined
+          ? `内置模型历史验证 · 等待达标 ${hotCount} 次 · 平均误差 ${formatMinutes(hotMae)} · 区间覆盖 ${formatRate(hotCoverage)}`
+          : '暂无该组合的历史等待误差'
+      }}
     </p>
   </div>
 </template>

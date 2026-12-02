@@ -11,8 +11,10 @@ from lib.web import ApiResponse, ok
 from platform_server.apps.hvac.catalog import AC_MANAGE, AC_VIEW
 from platform_server.apps.hvac.deps import (
     get_ac_source_reader,
+    get_hvac_timezone,
     get_session,
     get_sessions,
+    get_workflow_inference,
     require,
 )
 from platform_server.apps.hvac.schemas.ac_model_maintenance import (
@@ -20,13 +22,24 @@ from platform_server.apps.hvac.schemas.ac_model_maintenance import (
     AcTrainingScheduleOut,
     ShutdownAnalysisOut,
 )
+from platform_server.apps.hvac.schemas.ac_workflow_binding import (
+    AcWorkflowBindingOut,
+    AcWorkflowBindingsIn,
+    AcWorkflowCandidateOut,
+)
 from platform_server.apps.hvac.schemas.common import UtcIn
 from platform_server.apps.hvac.services import (
     ac_shutdown_analysis,
     ac_training_schedule,
+    ac_workflow,
+    ac_workflow_shutdown,
 )
 from platform_server.apps.hvac.services.ac_source_reader import AcSourceReader
 from platform_server.apps.hvac.services.sessions import Sessions
+from platform_server.apps.modeling.services.workflow_inference import (
+    MODELING_PUBLISH,
+    MODELING_VIEW,
+)
 from platform_server.settings import API_PREFIX
 
 router = APIRouter(prefix=API_PREFIX, tags=["ac-models"])
@@ -35,6 +48,11 @@ SessionsDep = Annotated[Sessions, Depends(get_sessions)]
 ReaderDep = Annotated[AcSourceReader, Depends(get_ac_source_reader)]
 ViewDep = Annotated[CallerContext, Depends(require(AC_VIEW))]
 ManageDep = Annotated[CallerContext, Depends(require(AC_MANAGE))]
+TimezoneDep = Annotated[str, Depends(get_hvac_timezone)]
+InferenceDep = Annotated[
+    ac_workflow.WorkflowInference, Depends(get_workflow_inference)
+]
+_WORKFLOWS = "/ac-models/{model_id}/workflow-bindings"
 
 
 class ShutdownParams:
@@ -45,9 +63,12 @@ class ShutdownParams:
         target_at: UtcIn,
         lookback_days: Annotated[int, Query(ge=1, le=14)] = 7,
         margin_minutes: Annotated[int, Query(ge=0, le=180)] = 10,
+        serial: Annotated[
+            str | None, Query(min_length=1, max_length=64)
+        ] = None,
     ) -> None:
         self.query = ac_shutdown_analysis.ShutdownQuery(
-            target_at, lookback_days, margin_minutes
+            target_at, lookback_days, margin_minutes, serial
         )
 
 
@@ -55,16 +76,17 @@ class ShutdownParams:
     "/ac-models/{model_id}/shutdown-analysis",
     response_model=ApiResponse[ShutdownAnalysisOut],
     summary="按历史全停观测分析可提前关机的时间",
+    dependencies=[Depends(require(AC_VIEW))],
 )
 async def get_shutdown_analysis(
     model_id: uuid.UUID,
     request: Annotated[ShutdownParams, Depends()],
     sessions: SessionsDep,
     reader: ReaderDep,
-    _viewer: ViewDep,
+    inference: InferenceDep,
 ) -> ApiResponse[ShutdownAnalysisOut]:
-    result = await ac_shutdown_analysis.for_model(
-        sessions, reader, model_id, request.query
+    result = await ac_workflow_shutdown.analyze(
+        sessions, reader, model_id, request.query, inference
     )
     return ok(ShutdownAnalysisOut.model_validate(result))
 
@@ -94,3 +116,55 @@ async def put_training_schedule(
     return ok(
         await ac_training_schedule.save_schedule(session, model_id, payload)
     )
+
+
+@router.get(
+    _WORKFLOWS,
+    response_model=ApiResponse[list[AcWorkflowBindingOut]],
+    summary="读取空调预测工作流绑定",
+)
+async def get_workflow_bindings(
+    model_id: uuid.UUID,
+    session: SessionDep,
+    _viewer: ViewDep,
+) -> ApiResponse[list[AcWorkflowBindingOut]]:
+    return ok(await ac_workflow.list_bindings(session, model_id))
+
+
+@router.put(
+    _WORKFLOWS,
+    response_model=ApiResponse[list[AcWorkflowBindingOut]],
+    summary="保存空调预测工作流绑定",
+    dependencies=[Depends(require(MODELING_PUBLISH))],
+)
+async def put_workflow_bindings(
+    model_id: uuid.UUID,
+    payload: AcWorkflowBindingsIn,
+    session: SessionDep,
+    manager: ManageDep,
+    timezone: TimezoneDep,
+) -> ApiResponse[list[AcWorkflowBindingOut]]:
+    return ok(
+        await ac_workflow.save_bindings(
+            session,
+            model_id,
+            payload,
+            timezone=timezone,
+            actor=manager.username,
+        )
+    )
+
+
+@router.get(
+    "/ac-models/{model_id}/workflow-candidates",
+    response_model=ApiResponse[list[AcWorkflowCandidateOut]],
+    summary="列出可用的空调预测工作流版本",
+    dependencies=[Depends(require(MODELING_VIEW))],
+)
+async def get_workflow_candidates(
+    model_id: uuid.UUID,
+    session: SessionDep,
+    _viewer: ViewDep,
+    timezone: TimezoneDep,
+) -> ApiResponse[list[AcWorkflowCandidateOut]]:
+    return ok(await ac_workflow.list_candidates(session, model_id, timezone))

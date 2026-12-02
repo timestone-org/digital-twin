@@ -84,6 +84,12 @@ beforeEach(() => {
   push.mockClear()
   localStorage.removeItem('dt.view-mode.modeling-pipelines')
   setActivePinia(createPinia())
+  vi.spyOn(modeling, 'listModelingPipelineFolders').mockResolvedValue({
+    items: [],
+    total: 0,
+    page: 1,
+    size: 100,
+  })
 })
 
 afterEach(() => {
@@ -91,7 +97,7 @@ afterEach(() => {
 })
 
 describe('流水线列表', () => {
-  it('导入图标保持中文名称与点击行为，新建保留主按钮文字', async () => {
+  it('导入与新建使用清晰的按钮文字，导入入口打开弹窗', async () => {
     vi.spyOn(modeling, 'listModelingPipelines').mockResolvedValue(page([]))
     signIn([PERMISSION_CODES.modelingView, PERMISSION_CODES.modelingManage])
     const wrapper = mount(PipelinesPage, {
@@ -99,7 +105,7 @@ describe('流水线列表', () => {
     })
     await flushPromises()
     const entry = wrapper.get('button[aria-label="导入 JSON"]')
-    expect(entry.classes()).toContain('dt-btn--icon-only')
+    expect(entry.text()).toBe('导入 JSON')
     expect(
       wrapper.findAll('button').some((item) => item.text() === '新建工作流'),
     ).toBe(true)
@@ -252,14 +258,17 @@ describe('流水线列表', () => {
     wrapper.unmount()
   })
 
-  it('工作流入口展示三步流程，各管理页从侧栏直接进入', async () => {
+  it('工作流入口展示文件夹导航，各管理页从侧栏直接进入', async () => {
     vi.spyOn(modeling, 'listModelingPipelines').mockResolvedValue(page([]))
     signIn([PERMISSION_CODES.modelingView, PERMISSION_CODES.modelingManage])
     const wrapper = mount(PipelinesPage)
     await flushPromises()
-    expect(wrapper.text()).toContain('创建工作流')
-    expect(wrapper.text()).toContain('配置与训练')
-    expect(wrapper.text()).toContain('发布模型')
+    const folders = wrapper.get('nav[aria-label="工作流文件夹"]')
+    expect(folders.text()).toContain('全部工作流')
+    expect(folders.text()).toContain('未归类')
+    expect(wrapper.get('header.dt-ml-list__header h2').text()).toBe(
+      '全部工作流',
+    )
     expect(wrapper.text()).toContain('历史实例')
     expect(modeling.listModelingPipelines).toHaveBeenCalledWith(
       {
@@ -281,6 +290,28 @@ describe('流水线列表', () => {
       '/modeling/models',
       '/modeling/services',
     ])
+    wrapper.unmount()
+  })
+
+  it('文件夹和工作流是可独立收起的两张卡片，列表操作留在右卡', async () => {
+    vi.spyOn(modeling, 'listModelingPipelines').mockResolvedValue(page([]))
+    signIn([PERMISSION_CODES.modelingView, PERMISSION_CODES.modelingManage])
+    const wrapper = mount(PipelinesPage)
+    await flushPromises()
+
+    const leftCard = '[data-pane="folders"] > .dt-card'
+    const rightCard = '[data-pane="workflows"] > .dt-card'
+    expect(
+      wrapper.get(leftCard).find('nav[aria-label="工作流文件夹"]').exists(),
+    ).toBe(true)
+    const list = wrapper.get(rightCard)
+    expect(list.find('button[aria-label="导入 JSON"]').exists()).toBe(true)
+    expect(list.find('.dt-data-view__panel.dt-card').exists()).toBe(false)
+    await list.get('button[aria-expanded="true"]').trigger('click')
+    expect(wrapper.find(leftCard).exists()).toBe(false)
+    expect(list.find('input[aria-label="搜索工作流"]').exists()).toBe(true)
+    await list.get('button[aria-expanded="false"]').trigger('click')
+    expect(wrapper.get(leftCard).text()).toContain('全部工作流')
     wrapper.unmount()
   })
 

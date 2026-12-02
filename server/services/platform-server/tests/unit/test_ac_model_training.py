@@ -6,6 +6,7 @@
 `curation` 眼里都不是「开机即达标」，本模块因此只考拟合，不考甄别。
 """
 
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -160,6 +161,32 @@ def test_a_room_that_always_complies_instantly_has_no_stage_b() -> None:
         trained_sklearn_version=trained.artifact.sklearn_version,
     )
     assert bundle.pooled.duration_forest is None
+
+
+def test_history_only_readings_do_not_change_forward_predictions() -> None:
+    """试算和下发无法提供的历史读数不得左右前向预测。"""
+    episodes = [sample(index) for index in range(40)]
+    enriched = [
+        replace(
+            episode,
+            conditions=replace(
+                episode.conditions,
+                readings={
+                    **episode.conditions.readings,
+                    "K11": {
+                        **episode.conditions.readings["K11"],
+                        "supply_air_temp": 18.0 + episode.duration_minutes / 4,
+                    },
+                },
+            ),
+        )
+        for episode in episodes
+    ]
+
+    def fit(rows: list[EpisodeSample]) -> TrainedModel:
+        return train(rows, units=UNITS, timezone=TZ, half_life_days=180.0)
+
+    assert fit(enriched).oof == fit(episodes).oof
 
 
 def test_training_is_deterministic() -> None:

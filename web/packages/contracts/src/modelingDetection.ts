@@ -96,8 +96,11 @@ export type OpenModelCalculate = {
 
 export type ModelingVersionUpdateInput = {
   description?: string | null
+  folder_id?: string | null
   name?: string | null
 }
+
+export type ModelingVersionFolder = { id: string; name: string }
 
 export type ModelingBdmCatalogItem = {
   code: string

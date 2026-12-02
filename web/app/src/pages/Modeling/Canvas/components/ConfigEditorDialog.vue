@@ -10,6 +10,7 @@ import type { FormField, FormOptions } from '../scripts/schemaForm'
 import ConfigForm from './ConfigForm.vue'
 import BdmSourceConfigForm from './BdmSourceConfigForm.vue'
 import EnergyRulesConfigForm from './EnergyRulesConfigForm.vue'
+import HvacSourceConfigForm from './HvacSourceConfigForm.vue'
 import ConfigDialogFooter from './ConfigDialogFooter.vue'
 
 const props = defineProps<{
@@ -25,6 +26,9 @@ const emit = defineEmits<{
   reloadTables: []
   close: []
 }>()
+function isHvacSource(code: string | undefined): boolean {
+  return code === 'hvac_startup_source' || code === 'hvac_shutdown_source'
+}
 const feedback = { status: ref<ConfigStatus>({ message: '', hasDraft: false }) }
 watch(
   () => props.node?.id,
@@ -32,6 +36,9 @@ watch(
     feedback.status.value = { message: '', hasDraft: false }
   },
 )
+function change(key: string, value: unknown): void {
+  emit('change', key, value)
+}
 function setStatus(value: ConfigStatus): void {
   if (JSON.stringify(feedback.status.value) === JSON.stringify(value)) return
   feedback.status.value = value
@@ -55,7 +62,7 @@ function setStatus(value: ConfigStatus): void {
         :config="props.node.config"
         :options="props.options"
         :is-readonly="props.isReadonly"
-        @change="(key, value) => emit('change', key, value)"
+        @change="change"
         @status="setStatus"
       />
       <EnergyRulesConfigForm
@@ -66,7 +73,17 @@ function setStatus(value: ConfigStatus): void {
         :config="props.node.config"
         :options="props.options"
         :is-readonly="props.isReadonly"
-        @change="(key, value) => emit('change', key, value)"
+        @change="change"
+        @status="setStatus"
+      />
+      <HvacSourceConfigForm
+        v-else-if="props.node && isHvacSource(props.operator?.code)"
+        :key="`hvac:${props.node.id}`"
+        :fields="props.fields"
+        :config="props.node.config"
+        :options="props.options"
+        :is-readonly="props.isReadonly"
+        @change="change"
         @status="setStatus"
       />
       <ConfigForm
@@ -77,7 +94,7 @@ function setStatus(value: ConfigStatus): void {
         :config="props.node.config"
         :options="props.options"
         :is-readonly="props.isReadonly"
-        @change="(key, value) => emit('change', key, value)"
+        @change="change"
         @status="setStatus"
         @reload-tables="emit('reloadTables')"
       />

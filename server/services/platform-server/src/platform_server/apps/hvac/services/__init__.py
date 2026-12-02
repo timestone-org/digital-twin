@@ -3,6 +3,9 @@
 事务边界在这一层：crud 不提交，api 不写业务。
 """
 
+from platform_server.apps.hvac.crud.workflow_refs import (
+    has_workflow_version_bindings,
+)
 from platform_server.apps.hvac.services import (
     ac_daily_queue,
     ac_data_service,
@@ -33,6 +36,7 @@ __all__ = [
     "ac_startup_rules",
     "ac_startup_service",
     "ac_unit_service",
+    "has_workflow_version_bindings",
     "room_service",
     "workshop_service",
 ]

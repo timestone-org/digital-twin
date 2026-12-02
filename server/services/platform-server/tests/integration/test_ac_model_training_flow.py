@@ -23,6 +23,7 @@ from platform_server.apps.hvac.crud import (
     ac_model_crud,
     ac_model_prediction_crud,
 )
+from platform_server.apps.hvac.errors import ModelNotReady
 from platform_server.apps.hvac.model_statuses import (
     MODEL_STATUS_FAILED,
     MODEL_STATUS_READY,
@@ -39,10 +40,13 @@ from platform_server.apps.hvac.models import (
     Room,
     Workshop,
 )
+from platform_server.apps.hvac.schemas.ac_model import PredictIn
+from platform_server.apps.hvac.services.ac_model_predictor import predict
 from platform_server.apps.hvac.services.ac_model_trainer import (
     TRAIN_RUN_FAILED,
     TRAIN_RUN_ORPHANED,
     TRAIN_RUN_TRAINED,
+    load_training_inputs,
     mark_failed,
     run_training,
 )
@@ -247,6 +251,91 @@ async def test_manual_exclusions_are_left_out_of_training(
     found = await ac_model_crud.get(db_session, model.id)
     assert found is not None
     assert found.sample_count == 39
+
+
+async def test_precomputed_batch_keeps_provenance_and_supports_inference(
+    db_session: AsyncSession,
+) -> None:
+    """明确选旧批次可训练试算，原始批次标签与指纹均不补写。"""
+    seeded = await seed_room(db_session, episodes=40)
+    batch = await db_session.get(AcStartupBatch, seeded.batch_id)
+    assert batch is not None
+    batch.configuration_snapshot = None
+    batch.params_fingerprint = "legacy-original"
+    batch.logic_version = 1
+    model = make_model(seeded)
+    db_session.add(model)
+    await db_session.flush()
+    database = cast(Database, OneSessionDatabase(db_session))
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        strict = await run_training(
+            database, executor=executor, timezone=TZ, model_id=model.id
+        )
+        precomputed = await run_training(
+            database,
+            executor=executor,
+            timezone=TZ,
+            model_id=model.id,
+            precomputed_batch_id=seeded.batch_id,
+        )
+    assert strict.outcome == TRAIN_RUN_FAILED
+    assert precomputed.outcome == TRAIN_RUN_TRAINED
+    assert model.precomputed_batch_id == seeded.batch_id
+    assert model.batch_fingerprint == "legacy-original"
+    assert model.batch_logic_version == 1
+    assert batch.configuration_snapshot is None
+    assert batch.params_fingerprint == "legacy-original"
+    payload = PredictIn.model_validate(
+        {
+            "running_set": [seeded.serials[0]],
+            "readings": {seeded.serials[0]: {"workshop_temp_avg": 28.0}},
+        }
+    )
+    result = await predict(db_session, model.id, payload, timezone=TZ)
+    assert result.p50 > 0
+    model.configuration_snapshot = {}
+    with pytest.raises(ModelNotReady):
+        await predict(db_session, model.id, payload, timezone=TZ)
+
+
+async def test_precomputed_screen_excludes_conflicts_without_relabeling(
+    db_session: AsyncSession,
+) -> None:
+    """不改原标签，筛掉已知冲突与非本房间机组，保留无法判定的观测。"""
+    seeded = await seed_room(db_session, episodes=0)
+    compliant = {
+        serial: {"workshop_temp_avg": 22.0} for serial in seeded.serials
+    }
+    over_limit = {seeded.serials[0]: {"workshop_temp_avg": 30.0}}
+    cases = (
+        (1, seeded.serials[0], compliant, 15),
+        (2, seeded.serials[0], over_limit, 0),
+        (3, "foreign", over_limit, 15),
+        (4, seeded.serials[0], {}, 17),
+    )
+    for day, serial, readings, duration in cases:
+        started = BASE + timedelta(days=day)
+        db_session.add(
+            AcStartupEpisode(
+                batch_id=seeded.batch_id,
+                room_id=seeded.room_id,
+                started_at=started,
+                running_set=[serial],
+                complied_at=started + timedelta(minutes=duration),
+                duration_minutes=duration,
+                outcome=OUTCOME_USABLE,
+                readings=readings,
+                idle_minutes=100,
+            )
+        )
+    await db_session.flush()
+    inputs = await load_training_inputs(
+        db_session,
+        seeded.room_id,
+        timezone=TZ,
+        precomputed_batch_id=seeded.batch_id,
+    )
+    assert [sample.duration_minutes for sample in inputs.samples] == [17]
 
 
 @pytest.mark.parametrize(

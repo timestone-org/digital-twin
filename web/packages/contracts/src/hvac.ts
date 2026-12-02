@@ -368,6 +368,8 @@ export interface AcModel {
   error: string | null
   feature_version: number | null
   trained_at: string | null
+  /** 显式沿用已计算标签时，固定的开机批次。 */
+  precomputed_batch_id?: string | null
   sample_count: number | null
   window_start: string | null
   window_end: string | null
@@ -411,6 +413,7 @@ export interface ModelPredictInput {
 
 /** 试算结果。⚠ `is_in_serving_sets` 为假 = 对服务组合之外的外推。 */
 export interface ModelPredictResult {
+  workflow_model_version_id?: string | null
   p10: number
   p50: number
   p90: number
@@ -429,6 +432,7 @@ export interface ModelPredictResult {
 
 /** 推荐入参：同一个起始条件，让全部服务组合同台比，故不选组合。 */
 export interface ModelRecommendInput {
+  comparison_units?: string[]
   readings?: Record<string, ModelPredictReadings>
   at?: string
   idle_minutes?: number
@@ -436,6 +440,8 @@ export interface ModelRecommendInput {
 
 /** 推荐结果里一个组合的成绩。 */
 export interface ModelRecommendEntry {
+  is_in_serving_sets?: boolean
+  workflow_model_version_id?: string | null
   running_set: string[]
   set_key: string
   p10: number

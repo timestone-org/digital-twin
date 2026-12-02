@@ -43,6 +43,23 @@ async def test_extent_reads_leave_the_database_available(
     assert counts == [0]
 
 
+async def test_batch_catalog_can_skip_ems_extent(
+    app_context: AppContext,
+    ac_source: FakeAcSource,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """只读已算批次时不访问 EMS，也不伪造原始数据范围。"""
+    room = await bound_room(app_context.session, "已算批次")
+    path = f"{PREFIX}/rooms/{room}/startup-batches"
+    with observe_read(monkeypatch, ac_source, "fetch_all") as counts:
+        response = await app_context.client.get(
+            path, params={"include_source_range": "false"}
+        )
+    assert response.status_code == 200, response.text
+    assert response.json()["data"]["source_range"] is None
+    assert counts == []
+
+
 async def test_changed_sources_cannot_queue_a_rebuild_for_the_previous_range(
     app_context: AppContext,
     ac_source: FakeAcSource,

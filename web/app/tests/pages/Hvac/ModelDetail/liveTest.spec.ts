@@ -196,6 +196,39 @@ describe('取数出问题', () => {
     expect(bodyText()).toContain('不含当前温湿度')
   })
 
+  it('工况源不可用时可手动录入，结果标明人工条件', async () => {
+    vi.mocked(hvac.getRoomLiveReadings).mockRejectedValue(
+      new BizError(51601, '不可用', 503, 't'),
+    )
+    vi.spyOn(hvac, 'listAcUnits').mockResolvedValue({
+      page: 1,
+      total: 1,
+      size: 200,
+      items: [
+        {
+          id: 'unit1',
+          serial: 'K11',
+          name: '空调一',
+          room: { id: 'r1', name: '测试房' },
+          workshop: { id: 'w', name: '车间' },
+          created_at: STAMP,
+          updated_at: STAMP,
+        },
+      ],
+    })
+    await open()
+    await click('录入现场读数')
+    await typeNumber(0, '30')
+    await click('按录入条件试算')
+    expect(hvac.recommendWithAcModel).toHaveBeenCalledWith(
+      'm1',
+      expect.objectContaining({
+        readings: { K11: { workshop_temp_avg: 30 } },
+      }),
+    )
+    expect(bodyText()).toContain('已手动调整')
+  })
+
   it('E2 房间没绑机组：终止，footer 只剩关闭', async () => {
     vi.mocked(hvac.getRoomLiveReadings).mockResolvedValue(liveReadings([]))
     await open()
@@ -214,6 +247,26 @@ describe('取数出问题', () => {
 })
 
 describe('读数有问题', () => {
+  it('只有新风读数时需主动确认试算，和自动下发的工况门槛一致', async () => {
+    vi.mocked(hvac.getRoomLiveReadings).mockResolvedValue(
+      liveReadings([liveUnit({ readings: { ...BLANK, fresh_air_temp: 31 } })]),
+    )
+    await open()
+    expect(hvac.recommendWithAcModel).not.toHaveBeenCalled()
+    await click('按现有读数试算')
+    expect(hvac.recommendWithAcModel).toHaveBeenCalledTimes(1)
+    expect(bodyText()).toContain('缺少房间温湿度')
+  })
+
+  it('有采样时间但五项预测读数全部缺失时，等待用户主动试算', async () => {
+    vi.mocked(hvac.getRoomLiveReadings).mockResolvedValue(
+      liveReadings([liveUnit({ readings: BLANK })]),
+    )
+    await open()
+    expect(hvac.recommendWithAcModel).not.toHaveBeenCalled()
+    expect(bodyText()).toContain('仍要按未知条件试算')
+  })
+
   it('⚠ W1 窗内全无数据：不自动推荐，交给用户决定', async () => {
     vi.mocked(hvac.getRoomLiveReadings).mockResolvedValue(
       liveReadings([
@@ -386,6 +439,20 @@ describe('微调与重算', () => {
     await toggleTuning(false)
     expect(bodyText()).toContain('24.1')
     expect(bodyText()).not.toContain('26.5')
+  })
+
+  it('已按修改值重算后，恢复实时值可以再次重算', async () => {
+    await open()
+    await toggleTuning(true)
+    await typeNumber(0, '26.5')
+    await click('按调整后条件重算')
+    await toggleTuning(false)
+    await click('按调整后条件重算')
+    expect(hvac.recommendWithAcModel).toHaveBeenCalledTimes(3)
+    expect(
+      vi.mocked(hvac.recommendWithAcModel).mock.lastCall?.[1].readings?.['K11']
+        ?.workshop_temp_avg,
+    ).toBe(24.1)
   })
 
   it('全停时长改过也能重算，且真的发出去', async () => {

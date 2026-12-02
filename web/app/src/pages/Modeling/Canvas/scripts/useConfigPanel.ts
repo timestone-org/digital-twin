@@ -137,6 +137,19 @@ export function useConfigPanel(deps: ConfigPanelDeps) {
     setValue: (key: string, value: unknown) => {
       const current = views.node.value
       if (current === null) return
+      if (
+        (current.operator === 'hvac_startup_source' ||
+          current.operator === 'hvac_shutdown_source') &&
+        key === 'room_id' &&
+        value !== current.config['room_id']
+      ) {
+        deps.setConfig(current.id, {
+          ...current.config,
+          room_id: value,
+          serial: null,
+        })
+        return
+      }
       const config =
         current.operator === 'bdm_source'
           ? changeBdmConfig(current.config, key, value)

@@ -21,6 +21,7 @@ from lib.logging import (
 )
 from lib.objectstore import ObjectStore
 from lib.stream import StreamEntry, StreamGroup, StreamLike
+from platform_server.apps.hvac.services.ac_source_reader import AcSourceReader
 from platform_server.apps.modeling.services import run_queue
 from platform_server.apps.modeling.services.bdm_client import BdmConnection
 from platform_server.apps.modeling.services.retention import (
@@ -79,6 +80,7 @@ class RunConsumerOptions:
     #: 二进制产物的落脚处。缺省「没有」——纯 JSON 那些算子一个字节都不产
     store: ObjectStore | None = None
     bdm_connection: BdmConnection | None = None
+    hvac_reader: AcSourceReader | None = None
     stale_after_s: float = 3600
     clock: Callable[[], datetime] = _utc_now
 
@@ -223,6 +225,7 @@ class RunConsumer:
                     business_timezone=options.business_zone.key,
                     store=options.store,
                     bdm_connection=options.bdm_connection,
+                    hvac_reader=options.hvac_reader,
                     pool=self._pool,
                     stale_after_s=options.stale_after_s,
                 ),

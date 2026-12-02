@@ -37,6 +37,7 @@ from platform_server.apps.modeling.services.entry_contract import (
     entry_of,
     frame_columns_of,
     record_of,
+    serving_input_scope,
     smoke_moment,
     without_target,
 )
@@ -281,9 +282,9 @@ def _serving_of(
     return {
         "format_version": serving_format_for_steps(steps),
         "task": as_text(publishing.payload.get("task")),
-        "entry_columns": [
-            {"key": item.key, "dtype": item.dtype} for item in entry
-        ],
+        **serving_input_scope(
+            publishing.graph, publishing.records, publishing.model_id, entry
+        ),
         "steps": steps,
     }
 

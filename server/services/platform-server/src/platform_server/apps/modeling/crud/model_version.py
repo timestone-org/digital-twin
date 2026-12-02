@@ -27,6 +27,7 @@ def identities_statement() -> Subquery:
             ModelingModelVersion.task,
             ModelingModelVersion.servable,
             ModelingModelVersion.archived_at,
+            ModelingModelVersion.folder_id,
         ),
         select(
             ModelingRuleVersion.id,
@@ -40,6 +41,7 @@ def identities_statement() -> Subquery:
             ModelingRuleVersion.task,
             ModelingRuleVersion.servable,
             ModelingRuleVersion.archived_at,
+            ModelingRuleVersion.folder_id,
         ),
     ).subquery()
 

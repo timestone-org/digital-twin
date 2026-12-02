@@ -9,7 +9,6 @@
  */
 import { computed, watch } from 'vue'
 import type { AcModel, AcUnitReadingValues } from '@dt/contracts'
-import { PERMISSION_CODES } from '@dt/contracts'
 import {
   DtButton,
   DtCheckbox,
@@ -18,16 +17,14 @@ import {
   DtNumberInput,
   DtSkeleton,
   DtSpinner,
-  DtTag,
 } from '@dt/ui'
 
-import PermGuard from '@/components/PermGuard.vue'
 import ComplianceSummary from '@/features/hvac/ComplianceSummary.vue'
 import { liveTestNotices } from '@/features/hvac/liveTest'
 import { isModelBusy } from '@/features/hvac/modelView'
 import { formatTimeAt } from '@/utils/datetime'
+import CombinationResults from './CombinationResults.vue'
 import LiveReadingsTable from './LiveReadingsTable.vue'
-import RecommendEntryCard from './RecommendEntryCard.vue'
 import { useLiveTest } from '../scripts/useLiveTest'
 
 const props = defineProps<{ open: boolean; model: AcModel | null }>()
@@ -61,11 +58,12 @@ const notices = computed(() =>
 
 const asOfText = computed(() => {
   const got = live.readings.value
+  if (live.manualAt.value)
+    return `人工录入 · 试算基准 ${formatTimeAt(live.manualAt.value)}`
   if (got === null) return ''
   return `取数于 ${formatTimeAt(got.as_of)} · 回看 ${got.lookback_minutes} 分钟`
 })
 
-const setCount = computed(() => props.model?.serving_sets.length ?? 0)
 /** 结论区有话可说才渲染标题，免得 E1 下杵一个空的「组合建议」。 */
 const hasVerdict = computed(
   () =>
@@ -91,9 +89,9 @@ function onEdit(
 <template>
   <DtModal
     :model-value="props.open"
-    title="实时测试"
+    :title="'开机组合推荐 · ' + (props.model?.room.name ?? '房间')"
     description="按房间当前的实时工况，比较各个开机组合要等多久"
-    width="48rem"
+    width="60rem"
     @update:model-value="emit('close')"
   >
     <div class="flex flex-col gap-3">
@@ -127,6 +125,15 @@ function onEdit(
               重试
             </DtButton>
             <DtButton
+              v-if="!live.manualAt.value"
+              size="sm"
+              variant="outline"
+              @click="live.startManual()"
+            >
+              录入现场读数
+            </DtButton>
+            <DtButton
+              v-if="!live.manualAt.value"
               variant="ghost"
               intent="neutral"
               size="sm"
@@ -136,6 +143,10 @@ function onEdit(
             </DtButton>
           </span>
         </DtNotice>
+
+        <DtNotice v-if="live.manualError.value" intent="warning">{{
+          live.manualError.value
+        }}</DtNotice>
 
         <!-- E2：房间没绑机组，到此为止 -->
         <DtNotice v-if="live.hasNoUnits.value" intent="warning">
@@ -161,82 +172,39 @@ function onEdit(
             </DtButton>
           </DtNotice>
 
-          <section v-if="hasVerdict" class="flex flex-col gap-2">
-            <h3
-              class="flex items-center gap-2 text-sm font-semibold text-text-primary"
+          <DtNotice v-if="live.onlyExternal.value" intent="warning">
+            本次采样缺少房间温湿度，已有的外部条件可用于试算。
+            <DtButton
+              v-if="!live.result.value"
+              size="sm"
+              :disabled="live.recommending.value"
+              @click="live.recommend()"
             >
-              组合建议
-              <DtTag v-if="live.resultEdited.value" size="sm" intent="warning">
-                已手动调整
-              </DtTag>
-            </h3>
+              按现有读数试算
+            </DtButton>
+          </DtNotice>
+          <DtNotice
+            v-if="live.units.value.some((unit) => unit.is_running === true)"
+            intent="info"
+          >
+            房间已有机组运行。下方时间按当前读数模拟一次冷启动，从开机时刻算起。
+          </DtNotice>
 
-            <p
-              v-if="live.recommending.value"
-              class="flex items-center gap-2 text-xs text-text-secondary"
-            >
-              <DtSpinner :size="14" />
-              正在比较 {{ setCount }} 个组合…
-            </p>
-
-            <!-- E4：工件里没有这些机组；E5：其它推荐失败 -->
-            <DtNotice v-else-if="live.recommendProblem.value" intent="danger">
-              {{
-                live.recommendProblem.value.kind === 'unknownUnits'
-                  ? '模型工件里没有这些机组（多半是训练之后新加的），所有服务组合都算不了。重训模型后即可使用。'
-                  : live.recommendProblem.value.message
-              }}
-              <PermGuard
-                v-if="live.recommendProblem.value.kind === 'unknownUnits'"
-                :codes="[PERMISSION_CODES.acManage]"
-              >
-                <DtButton
-                  class="ml-2"
-                  variant="ghost"
-                  size="sm"
-                  @click="emit('retrain')"
-                >
-                  去重训
-                </DtButton>
-              </PermGuard>
-              <DtButton
-                v-else
-                class="ml-2"
-                variant="ghost"
-                size="sm"
-                @click="live.recommend()"
-              >
-                重试推荐
-              </DtButton>
-            </DtNotice>
-
-            <template v-else-if="live.result.value">
-              <RecommendEntryCard
-                v-for="entry in live.result.value.items"
-                :key="entry.set_key"
-                :entry="entry"
-              />
-              <!-- ⚠ 缺席的组合必须列出来：静默少几行 = 用户以为那些组合不存在 -->
-              <DtNotice
-                v-if="live.missingSets.value.length > 0"
-                intent="warning"
-              >
-                有 {{ live.missingSets.value.length }} 个服务组合没有出数：{{
-                  live.missingSets.value.join('、')
-                }}
-                —— 模型工件里没有这些机组，重训后可比。
-              </DtNotice>
-            </template>
-          </section>
+          <CombinationResults
+            v-if="hasVerdict"
+            :model="model"
+            :live="live"
+            @retrain="emit('retrain')"
+          />
 
           <section
-            v-if="live.readings.value"
+            v-if="live.readings.value || live.manualAt.value"
             class="flex flex-col gap-2 border-t border-border-subtle pt-3"
           >
             <p class="text-xs text-text-secondary">{{ asOfText }}</p>
             <LiveReadingsTable
               :units="live.units.value"
-              :as-of="live.readings.value.as_of"
+              :as-of="live.readings.value?.as_of ?? live.manualAt.value ?? ''"
               :now="live.now.value"
               :draft="live.draft.value"
               :is-tuning="live.isTuning.value"
@@ -252,6 +220,7 @@ function onEdit(
             />
             <div class="flex flex-wrap items-center justify-between gap-2">
               <DtCheckbox
+                v-if="!live.manualAt.value"
                 :model-value="live.isTuning.value"
                 label="手动微调读数"
                 @update:model-value="live.setTuning($event)"
@@ -267,7 +236,9 @@ function onEdit(
                 "
                 @click="live.recommend()"
               >
-                按调整后条件重算
+                {{
+                  live.manualAt.value ? '按录入条件试算' : '按调整后条件重算'
+                }}
               </DtButton>
             </div>
           </section>

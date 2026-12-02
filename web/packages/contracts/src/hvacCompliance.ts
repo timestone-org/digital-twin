@@ -58,6 +58,35 @@ export interface HvacComplianceSchemas {
       | 'no_compliance'
       | 'no_advance'
       | 'incomplete_sources'
+    workflow_model_version_id?: string | null
+  }
+  WorkflowKind: 'hvac_startup' | 'hvac_shutdown'
+  WorkflowRunningSet: string[]
+  AcWorkflowBindingIn: {
+    kind: HvacComplianceSchemas['WorkflowKind']
+    model_version_id: string
+    running_set?: HvacComplianceSchemas['WorkflowRunningSet'] | null
+    serial?: string | null
+  }
+  AcWorkflowBindingOut: {
+    kind: HvacComplianceSchemas['WorkflowKind']
+    model_version_id: string
+    running_set?: HvacComplianceSchemas['WorkflowRunningSet'] | null
+    serial: string | null
+  }
+  AcWorkflowBindingsIn: {
+    bindings: HvacComplianceSchemas['AcWorkflowBindingIn'][]
+  }
+  AcWorkflowCandidateOut: {
+    evaluation_mae?: number | null
+    evaluation_rmse?: number | null
+    kind: HvacComplianceSchemas['WorkflowKind']
+    model_version_id: string
+    name: string
+    pipeline_id: string
+    running_set?: HvacComplianceSchemas['WorkflowRunningSet'] | null
+    serial: string | null
+    version: number
   }
 }
 export type AcCompliancePolicyInput =
@@ -70,3 +99,10 @@ export type AcTrainingScheduleInput =
   HvacComplianceSchemas['AcTrainingScheduleIn']
 export type AcTrainingSchedule = HvacComplianceSchemas['AcTrainingScheduleOut']
 export type AcShutdownAnalysis = HvacComplianceSchemas['ShutdownAnalysisOut']
+export type AcWorkflowBindingInput =
+  HvacComplianceSchemas['AcWorkflowBindingIn']
+export type AcWorkflowBinding = HvacComplianceSchemas['AcWorkflowBindingOut']
+export type AcWorkflowBindingsInput =
+  HvacComplianceSchemas['AcWorkflowBindingsIn']
+export type AcWorkflowCandidate =
+  HvacComplianceSchemas['AcWorkflowCandidateOut']

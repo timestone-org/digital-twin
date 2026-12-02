@@ -1,5 +1,6 @@
 """流水线 JSON 迁移文档与导入预检契约。"""
 
+import uuid
 from typing import Literal
 
 from pydantic import Field, model_validator
@@ -53,6 +54,7 @@ class PipelineImportIn(InputModel):
     code: PipelineCode
     name: Label
     description: Note | None = None
+    folder_id: uuid.UUID | None = None
 
 
 class TransferIssue(OutputModel):

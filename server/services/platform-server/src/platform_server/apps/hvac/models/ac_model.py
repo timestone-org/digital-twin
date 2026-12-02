@@ -71,6 +71,9 @@ class AcModel(UuidPrimaryKeyMixin, TimestampMixin, Base):
     )
     # ---- 训练出处快照：这份模型是用哪份数据训的 ----
     batch_fingerprint: Mapped[str | None] = mapped_column(Text, nullable=True)
+    precomputed_batch_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), nullable=True
+    )
     batch_logic_version: Mapped[int | None] = mapped_column(
         Integer, nullable=True
     )
