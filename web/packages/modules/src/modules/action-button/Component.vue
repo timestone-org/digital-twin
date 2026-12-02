@@ -8,6 +8,7 @@
  */
 import type { InteractionEvent, ModuleMeta } from '@dt/contracts'
 import { DtIcon } from '@dt/ui'
+import ContourFrame from './ContourFrame.vue'
 import { computed } from 'vue'
 
 import { readButtonSpec } from './look'
@@ -49,6 +50,11 @@ function onClick(): void {
       :aria-label="spec.ariaLabel"
       @click="onClick"
     >
+      <ContourFrame
+        v-if="spec.contour"
+        :shape="spec.contour.shape"
+        :corner="spec.contour.cut || spec.contour.radius"
+      />
       <i v-if="spec.isHud" class="dt-button__deco" aria-hidden="true" />
       <i v-if="spec.hasSweep" class="dt-button__sweep" aria-hidden="true" />
       <DtIcon

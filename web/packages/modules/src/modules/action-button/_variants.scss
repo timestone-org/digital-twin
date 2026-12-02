@@ -63,6 +63,18 @@
   pointer-events: none;
 }
 
+.dt-button.dt-button--contour {
+  border-color: transparent;
+  background: transparent;
+  color: var(--btn-text, var(--text-title));
+  clip-path: none;
+  overflow: visible;
+}
+.dt-button--contour .dt-button__label,
+.dt-button--contour .dt-button__icon {
+  position: relative;
+}
+
 // 切角：轮廓由 clip-path 裁，故这一档的斜边上没有描边线——那正是它的样子
 .dt-button--cut {
   clip-path: polygon(

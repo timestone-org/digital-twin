@@ -6,7 +6,12 @@
 import { computed, useId, type CSSProperties } from 'vue'
 import { keyedList } from '@dt/ui'
 
-import { GAUGE_NEEDLE_HUB_RADIUS, arcFrame, needlePath } from './geometry'
+import {
+  arcAngleAt,
+  GAUGE_NEEDLE_HUB_RADIUS,
+  arcFrame,
+  needlePath,
+} from './geometry'
 
 import type { GaugeView } from './gauges'
 import type { GaugeLook } from './look'
@@ -129,6 +134,34 @@ const readStyle = computed<CSSProperties>(() => {
           </template>
         </linearGradient>
       </defs>
+      <g
+        v-if="view.ticks.length"
+        class="gc-arc__graduations"
+        aria-hidden="true"
+      >
+        <circle
+          cx="50"
+          cy="50"
+          r="32.5"
+          fill="none"
+          stroke="var(--border-hover)"
+          stroke-width="1.3"
+        />
+        <path
+          v-for="tick in view.ticks"
+          :key="tick.key"
+          d="M50 14.5v3"
+          :transform="
+            'rotate(' +
+            arcAngleAt(tick.percent, look.geometry.arcSpan) +
+            ' 50 50)'
+          "
+          fill="none"
+          stroke="var(--gc-tone)"
+          stroke-width="1.35"
+          stroke-linecap="round"
+        />
+      </g>
       <path
         class="gc-arc__track"
         :d="look.geometry.arcPath"

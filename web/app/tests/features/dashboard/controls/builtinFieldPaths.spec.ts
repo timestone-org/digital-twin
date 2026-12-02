@@ -113,6 +113,7 @@ const inputs = {
   boolean: DtSwitch,
   string: DtInput,
   textarea: DtTextarea,
+  json: DtTextarea,
   image: DtInput,
   color: DtColorInput,
 }
@@ -130,6 +131,7 @@ function sample(field: ConfigField): unknown {
   }
   if (field.type === 'number' || field.type === 'range')
     return sampleNumber(field)
+  if (field.type === 'json') return { features: [] }
   if (field.type === 'boolean') return field.default !== true
   return field.type === 'color' ? '#1285aa' : 'sample-01'
 }
@@ -178,7 +180,12 @@ async function check(steps: Step[]): Promise<void> {
   })
   try {
     const next = sample(field)
-    const display = field.type === 'enum' ? optionKey(next) : next
+    const display =
+      field.type === 'json'
+        ? JSON.stringify(next, null, 2)
+        : field.type === 'enum'
+          ? optionKey(next)
+          : next
     fieldInput(target(wrapper, field), field).vm.$emit(
       'update:modelValue',
       display,

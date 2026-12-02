@@ -68,13 +68,14 @@ describe('按钮清单的声明', () => {
 })
 
 describe('按钮清单的取值范围', () => {
-  it('五档风格与四档轮廓的取值与组件的白名单同源', () => {
+  it('六档风格与四档轮廓的取值与组件的白名单同源', () => {
     expect(optionValues('variant')).toEqual([
       'solid',
       'soft',
       'outline',
       'ghost',
       'hud',
+      'contour',
     ])
     expect(optionValues('shape')).toEqual(['rounded', 'pill', 'sharp', 'cut'])
   })

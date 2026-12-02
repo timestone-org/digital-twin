@@ -411,7 +411,7 @@ describe('仪表卡片的条件显示', () => {
     expect(subField('scale', 'ticks')?.when).toEqual({
       scope: 'root',
       key: 'shape',
-      in: ['track'],
+      in: ['track', 'arc'],
     })
     expect(field('columns')?.when).toEqual({
       key: 'layout',

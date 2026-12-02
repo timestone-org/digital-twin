@@ -391,7 +391,7 @@ export default defineModule({
       type: 'object',
       group: '刻度',
       span: 'full',
-      help: '可显示量程两端的数值，也可用“万”缩短大数读数。选择目标轨道后，还能设置等距刻度。',
+      help: '可显示量程两端的数值，也可用“万”缩短大数读数。目标轨道与弧形仪表支持等距刻度。',
       default: {
         showRange: false,
         ticks: false,
@@ -409,11 +409,11 @@ export default defineModule({
         },
         {
           key: 'ticks',
-          when: { scope: 'root', key: 'shape', in: ['track'] },
+          when: { scope: 'root', key: 'shape', in: ['track', 'arc'] },
           label: '显示刻度',
           type: 'boolean',
           default: false,
-          help: '在目标轨道下方显示等距刻度。',
+          help: '在目标轨道下方或弧形仪表内圈显示等距刻度。',
         },
         {
           key: 'tickCount',
