@@ -23,6 +23,24 @@ function interactions(wrapper: ReturnType<typeof render>): unknown[] {
 }
 
 describe('按钮的骨架', () => {
+  it('流光轮廓随形状切换，点击仍由同一个原生按钮触发', async () => {
+    const wrapper = render({
+      variant: 'contour',
+      shape: 'pill',
+      linkValue: 'details',
+    })
+    const frame = wrapper.get('.contour-frame__edge')
+    expect(frame.attributes('d')).toContain('A16 16')
+    await wrapper.setProps({
+      config: { variant: 'contour', shape: 'cut', linkValue: 'details' },
+    })
+    expect(frame.attributes('d')).not.toContain('A16 16')
+    await wrapper.get('button').trigger('click')
+    expect(interactions(wrapper)).toEqual([
+      [{ event: 'click', value: 'details' }],
+    ])
+  })
+
   it('渲染的是原生 button：键盘、焦点与读屏角色都靠它', () => {
     const button = renderDefaults().get('button')
 

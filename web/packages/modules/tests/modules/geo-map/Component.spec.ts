@@ -24,6 +24,95 @@ describe('地理地图', () => {
     expect(wrapper.find('.geo-map__highlight').exists()).toBe(false)
     wrapper.unmount()
   })
+  it('聚焦省域时同步投影站点，并可切换立体地形与全国图', async () => {
+    const wrapper = mount(Component, {
+      props: {
+        config: {
+          focusRegion: true,
+          highlightRegion: '安徽省',
+          relief: true,
+          markers: [{ label: '阜阳', lng: 115.81, lat: 32.89 }],
+        },
+        values: {},
+      },
+    })
+    expect(wrapper.findAll('path title').map((title) => title.text())).toEqual([
+      '安徽省',
+    ])
+    expect(wrapper.get('.geo-map__depth path').attributes('style')).toMatch(
+      /--depth-light: (18|26|34|42)%/,
+    )
+    expect(
+      Number(wrapper.get('.geo-map__marker circle').attributes('cx')),
+    ).toBeGreaterThan(0)
+    await wrapper.setProps({
+      config: { focusRegion: true, highlightRegion: '未知' },
+    })
+    expect(wrapper.findAll('path title')).toHaveLength(35)
+    expect(wrapper.find('.geo-map__depth').exists()).toBe(false)
+  })
+
+  it('自定义区域与站点共用投影，未绑定的参考点保持纯地名', async () => {
+    const markers = [
+      { label: '主站', lng: 1, lat: 1, unit: 'kW' },
+      { label: '地名', interactive: false },
+    ]
+    const boundaries = {
+      features: [
+        {
+          properties: { name: '局部', center: [1, 1] },
+          geometry: {
+            type: 'Polygon',
+            coordinates: [
+              [
+                [0, 0],
+                [2, 0],
+                [1, 2],
+                [0, 0],
+              ],
+            ],
+          },
+        },
+      ],
+    }
+    const wrapper = mount(Component, {
+      props: {
+        config: { markers, boundaries, relief: true, bearing: 20 },
+        values: { markerValues: [{ value: 0 }] },
+        meta: {
+          slots: { 'markerValues[0].value': { state: 'ok', isStale: true } },
+        },
+      },
+    })
+    expect(wrapper.findAll('path title').map((el) => el.text())).toEqual([
+      '局部',
+    ])
+    expect(wrapper.get('[role="button"]').text()).toContain('kW')
+    expect(wrapper.get('.geo-map__label-pill--metric').text()).toContain('陈旧')
+    expect(wrapper.findAll('[role="button"]')).toHaveLength(1)
+    expect(wrapper.get('.geo-map__marker circle').attributes('cx')).toEqual(
+      wrapper.get('g > path + circle').attributes('cx'),
+    )
+    await wrapper.findAll('.geo-map__marker')[1]?.trigger('click')
+    expect(wrapper.emitted('interaction')).toBeUndefined()
+    await wrapper.setProps({
+      meta: {
+        slots: {
+          'markerValues[0].value': { state: 'error', message: '读取失败' },
+        },
+      },
+    })
+    expect(wrapper.get('.geo-map__label-pill--metric').text()).toContain(
+      '读取失败',
+    )
+    expect(manifest.bindingRowCounts?.({ markers })).toEqual({
+      markerValues: 2,
+    })
+    expect(
+      manifest.bindingRowLabels?.({ markers })['markerValues[0].value']?.title,
+    ).toBe('主站')
+  })
+
   it('中心点和缩放使用设计坐标', () => {
     expect(project(104, 35.5, {})).toEqual({ x: 500, y: 330 })
     expect(project(110, 35.5, { zoom: 1 }).x).toBe(542)

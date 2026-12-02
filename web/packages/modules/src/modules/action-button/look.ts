@@ -84,6 +84,7 @@ export interface ButtonSpec {
   linkValue: string
   isDisabled: boolean
   /** 科技风才画四角刻线。 */
+  contour: ReturnType<typeof cornerOf> | null
   isHud: boolean
   /** 扫光需要一层单独的动画元素，其余悬停档不需要。 */
   hasSweep: boolean
@@ -243,6 +244,7 @@ export function readButtonSpec(config: Record<string, unknown>): ButtonSpec {
     ariaLabel: ariaLabelOf(text, subText, hint),
     linkValue: readTrimmedText(config.linkValue),
     isDisabled: readBoolean(config.disabled),
+    contour: config.variant === 'contour' ? cornerOf(config) : null,
     isHud: readEnum(config.variant, BUTTON_VARIANT_VALUES, 'solid') === 'hud',
     hasSweep:
       readEnum(config.hover, BUTTON_HOVER_VALUES, 'brighten') === 'sweep',

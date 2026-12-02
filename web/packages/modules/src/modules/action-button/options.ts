@@ -19,6 +19,7 @@ export const BUTTON_VARIANTS = [
   { value: 'outline', label: '描边' },
   { value: 'ghost', label: '幽灵' },
   { value: 'hud', label: '科技' },
+  { value: 'contour', label: '流光双线' },
 ] as const satisfies readonly ConfigOption[]
 
 export type ButtonVariant = (typeof BUTTON_VARIANTS)[number]['value']

@@ -1,4 +1,5 @@
 /** @fileoverview 离线中国省级地图及静态站点标记。 */
+import { readArray, readRecord, readText } from '../../shared/config'
 import { defineModule } from '../../registry'
 
 /** 首屏清单只载入区域名称，边界坐标随地图组件按需加载。 */
@@ -45,9 +46,9 @@ export default defineModule({
   category: '图表',
   icon: 'network',
   description:
-    '地理地图呈现中国省级边界、区域高亮和经纬度站点，适合说明工厂所处位置。跨时间的指标比较应使用趋势曲线，地图不替代指标图表。节点采用随包离线边界，无需外部地图服务或密钥；站点通过 markers 配置，点击时发送名称。省级轮廓、缩放与中心点均在设计坐标系内计算，标记不依赖实时数据绑定。',
+    '地理地图呈现中国省级边界、区域高亮和经纬度站点，适合说明工厂所处位置。跨时间的指标比较应使用趋势曲线，地图不替代指标图表。节点采用随包离线边界，无需外部地图服务或密钥；站点通过 markers 配置，点击时发送名称。省级轮廓、缩放与中心点均在设计坐标系内计算，每个站点可绑定一个读数，位置与读数使用同一个站点行号。',
   defaultSize: { width: 900, height: 600, minWidth: 240, minHeight: 180 },
-  contentKeys: ['title', 'markers', 'highlightRegion'],
+  contentKeys: ['title', 'markers', 'highlightRegion', 'boundaries'],
   configSchema: [
     {
       key: 'title',
@@ -70,6 +71,43 @@ export default defineModule({
       help: '以强调色标出所选省级区域。选择“不高亮”可只保留底图和站点。',
       default: '安徽省',
       span: 'half',
+    },
+    {
+      key: 'focusRegion',
+      span: 'half',
+      label: '聚焦高亮区域',
+      type: 'boolean',
+      default: false,
+      group: '地图视野',
+      help: '选定省份后将其边界与站点一起放大到画面。清空高亮区域可恢复全国视野。',
+    },
+    {
+      key: 'boundaries',
+      label: '自定义区域边界',
+      type: 'json',
+      group: '地图视野',
+      help: '粘贴 GeoJSON FeatureCollection，可包含 Polygon 或 MultiPolygon。按所有有效边界自动适配视野，名称取 properties.name，清空恢复内置边界。',
+    },
+    {
+      key: 'bearing',
+      span: 'half',
+      label: '局部地图旋转角度',
+      type: 'range',
+      min: -180,
+      max: 180,
+      step: 1,
+      default: 0,
+      group: '地图视野',
+      help: '聚焦省份或使用自定义边界时，底图与站点一起旋转；标注保持正向。',
+    },
+    {
+      key: 'relief',
+      span: 'half',
+      label: '立体地形与站点光柱',
+      type: 'boolean',
+      default: false,
+      group: '地图视野',
+      help: '绘制分层侧壁、底盘和站点光柱。局部视野同时显示周边地理轮廓。',
     },
     {
       key: 'zoom',
@@ -163,6 +201,31 @@ export default defineModule({
           help: '留空使用主题预警色。',
         },
         {
+          key: 'unit',
+          label: '读数单位',
+          type: 'string',
+          default: '',
+          span: 'half',
+        },
+        {
+          key: 'precision',
+          label: '小数位',
+          type: 'number',
+          default: 1,
+          min: 0,
+          max: 6,
+          step: 1,
+          span: 'half',
+        },
+        {
+          key: 'interactive',
+          span: 'half',
+          label: '触发点击联动',
+          type: 'boolean',
+          default: true,
+          help: '关闭后仅作为地理位置标注。',
+        },
+        {
           key: 'lng',
           min: -180,
           max: 180,
@@ -187,7 +250,30 @@ export default defineModule({
       ],
     },
   ],
-  bindings: [],
+  bindings: [
+    {
+      key: 'markerValues',
+      label: '站点读数',
+      dataType: 'number',
+      isArray: true,
+      isEntityPinned: true,
+      arrayFields: [{ key: 'value', label: '数值', dataType: 'number' }],
+    },
+  ],
+  bindingRowCounts: (config) => ({
+    markerValues: readArray(config.markers).length,
+  }),
+  bindingRowLabels: (config) =>
+    Object.fromEntries(
+      readArray(config.markers).map((raw, index) => {
+        const label = readText(readRecord(raw).label, '站点')
+        return [
+          'markerValues[' + index + '].value',
+          { id: label, title: label },
+        ]
+      }),
+    ),
+  ownsStatusDisplay: true,
   emitsInteractions: true,
   component: () => import('./Component.vue'),
 })
