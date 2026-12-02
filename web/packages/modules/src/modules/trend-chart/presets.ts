@@ -17,6 +17,7 @@
 import type { ConfigPreset } from '@dt/contracts'
 
 const FONT_SIZES = {
+  timeSplits: 6,
   axisLabelFontSize: 11,
   axisNameFontSize: 11,
   legendFontSize: 11,

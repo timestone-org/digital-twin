@@ -308,6 +308,10 @@ function timeAxis(
   const gap = readBoolean(config.boundaryGap, false)
   return {
     type: 'time',
+    splitNumber: Math.max(
+      2,
+      Math.min(16, Math.round(readNumber(config.timeSplits, 6))),
+    ),
     ...axisName(config.xAxisName),
     // 非类目轴的两端留白收的是一对百分比串，收布尔会被静默忽略
     boundaryGap: gap ? [TREND_AXIS_GAP, TREND_AXIS_GAP] : [0, 0],
@@ -315,6 +319,7 @@ function timeAxis(
       fontSize: readNumber(config.axisLabelFontSize, LABEL_FONT_SIZE),
       ...withColor(theme.textMuted),
       formatter: tickFormatter(span),
+      hideOverlap: true,
     },
     axisLine: theme.cockpit
       ? { show: false }

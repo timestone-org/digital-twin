@@ -42,7 +42,7 @@ import {
 } from './slices'
 
 /** 环心读数与它的单位只有在有心可写的两档上才摆得出来。 */
-const RING_ONLY = { key: 'chartStyle', in: ['donut', 'rose'] }
+const RING_ONLY = { key: 'chartStyle', in: ['donut', 'raised', 'rose'] }
 
 /** 环心单位只修饰数值，片数模式不需要单位。 */
 const CENTER_UNIT_ONLY = { key: 'centerText', in: ['sum', 'max'] }

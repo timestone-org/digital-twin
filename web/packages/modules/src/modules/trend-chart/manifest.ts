@@ -194,6 +194,18 @@ export default defineModule({
     ...unitPrecisionFields(),
     ...dataZoomFields(),
     ...cartesianAxisFields(),
+    {
+      key: 'timeSplits',
+      label: '时间轴分段数',
+      type: 'number',
+      group: GROUP.axis,
+      default: 6,
+      min: 2,
+      max: 16,
+      step: 1,
+      span: 'half',
+      help: '时间轴按数据范围选择接近此数量的整刻度。窄面板可设为 4，重叠的时间标签自动隐藏。',
+    },
     // ⚠ 数值轴缺省不强制含 0：工艺温度这类高基线上的窄幅波动，含 0 的轴上是一条直线
     ...axisIntervalFields({ yScale: true, boundaryGap: false }).filter(
       (field) => field.key !== CATEGORY_ONLY_AXIS_FIELD,

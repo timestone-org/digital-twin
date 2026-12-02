@@ -141,6 +141,12 @@ describe('绘图区', () => {
     expect(asRecord(seriesAt(option, 0).label).fontSize).toBe(13)
   })
 
+  it('窄幅时间轴收起重叠标签并采用配置的分段密度', () => {
+    const axis = asRecord(optionOf({ ...BASE, timeSplits: 4 }, []).xAxis)
+    expect(axis.splitNumber).toBe(4)
+    expect(asRecord(axis.axisLabel).hideOverlap).toBe(true)
+  })
+
   it('刻度文字用 echarts 6 的那一对键收进绘图区，不写作废了的 containLabel', () => {
     const grid = asRecord(optionOf(BASE, []).grid)
 

@@ -100,6 +100,23 @@ function seriesOf(option: Record<string, unknown>): Record<string, unknown> {
 const BASE = { [SLICE_ITEMS_KEY]: THREE }
 
 describe('扇区', () => {
+  it('倾斜厚环的侧壁不接收点击，右侧图例显示相同的绑定读数', () => {
+    const config = { ...BASE, chartStyle: 'raised', showLegend: true }
+    const views = viewsOf(config, [60, 20, 20])
+    const option = optionOf(config, views)
+    const layers = asArray(option.series).map(asRecord)
+    expect(layers.slice(0, -1).every((layer) => layer.silent === true)).toBe(
+      true,
+    )
+    expect(layers.at(-1)?.center).toEqual(['28%', '45%'])
+    const legend = asRecord(option.legend)
+    expect(legend.orient).toBe('vertical')
+    const view = views[0]
+    expect(view).toBeDefined()
+    if (view)
+      expect(call(legend.formatter, view.legendName)).toContain(view.text)
+  })
+
   it('环形端点可继承主题、改圆角或明确设为直角，实心饼沿用扇形', () => {
     const views = viewsOf(BASE, [60, 20, 20])
     const radius = (config: Record<string, unknown>, cockpit = false) => {

@@ -24,6 +24,7 @@ function valuesOf<T extends string>(
 export const PIE_STYLES = [
   { value: 'pie', label: '实心饼' },
   { value: 'donut', label: '环形' },
+  { value: 'raised', label: '倾斜厚环' },
   { value: 'rose', label: '玫瑰' },
 ] as const satisfies readonly ConfigOption[]
 

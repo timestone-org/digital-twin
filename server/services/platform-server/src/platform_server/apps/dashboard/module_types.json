@@ -12609,6 +12609,10 @@
               "label": "环形"
             },
             {
+              "value": "raised",
+              "label": "倾斜厚环"
+            },
+            {
               "value": "rose",
               "label": "玫瑰"
             }
@@ -12629,6 +12633,7 @@
             "key": "chartStyle",
             "in": [
               "donut",
+              "raised",
               "rose"
             ]
           },
@@ -12660,6 +12665,7 @@
             "key": "chartStyle",
             "in": [
               "donut",
+              "raised",
               "rose"
             ]
           },
@@ -12731,6 +12737,7 @@
             "key": "chartStyle",
             "in": [
               "donut",
+              "raised",
               "rose"
             ]
           }
@@ -13966,6 +13973,18 @@
           "span": "half"
         },
         {
+          "key": "timeSplits",
+          "label": "时间轴分段数",
+          "type": "number",
+          "default": 6,
+          "group": "坐标轴",
+          "help": "时间轴按数据范围选择接近此数量的整刻度。窄面板可设为 4，重叠的时间标签自动隐藏。",
+          "span": "half",
+          "min": 2,
+          "max": 16,
+          "step": 1
+        },
+        {
           "key": "yScale",
           "label": "数值轴自适应",
           "type": "boolean",
@@ -14217,6 +14236,7 @@
             "showValueLabel": false,
             "animation": false,
             "animationDuration": 600,
+            "timeSplits": 6,
             "axisLabelFontSize": 11,
             "axisNameFontSize": 11,
             "legendFontSize": 11,
@@ -14246,6 +14266,7 @@
             "showValueLabel": false,
             "animation": false,
             "animationDuration": 600,
+            "timeSplits": 6,
             "axisLabelFontSize": 11,
             "axisNameFontSize": 11,
             "legendFontSize": 11,
@@ -14275,6 +14296,7 @@
             "showValueLabel": false,
             "animation": false,
             "animationDuration": 600,
+            "timeSplits": 6,
             "axisLabelFontSize": 11,
             "axisNameFontSize": 11,
             "legendFontSize": 11,
