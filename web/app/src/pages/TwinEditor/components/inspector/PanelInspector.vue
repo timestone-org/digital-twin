@@ -17,6 +17,7 @@ import {
 } from '@dt/twin-config'
 import {
   DtButton,
+  DtCheckbox,
   DtField,
   DtInput,
   DtNotice,
@@ -36,6 +37,7 @@ import Vec3Field from '../fields/Vec3Field.vue'
 import VisibilityFields from '../fields/VisibilityFields.vue'
 
 const props = defineProps<{
+  cameras?: readonly { id: string; name: string }[]
   modelValue: TwinPanel
   anchors: readonly TwinAnchor[]
   /** 坐标基准：这几个坐标框显示的是它下面的读数。 */
@@ -113,6 +115,12 @@ const danglingAnchor = computed(
     !props.anchors.some((anchor) => anchor.id === props.modelValue.anchorId),
 )
 
+function toggleCamera(id: string, enabled: boolean): void {
+  const ids = new Set(props.modelValue.cameraIds)
+  if (enabled) ids.add(id)
+  else ids.delete(id)
+  write({ cameraIds: [...ids] })
+}
 function write(patch: Partial<TwinPanel>): void {
   emit('update:modelValue', { ...props.modelValue, ...patch })
 }
@@ -234,6 +242,11 @@ function togglePick(): void {
           </p>
         </template>
 
+        <DtCheckbox
+          label="连接牌面与设备定位点"
+          :model-value="modelValue.leaderToOrigin === true"
+          @update:model-value="write({ leaderToOrigin: $event })"
+        />
         <DtField label="偏移" hint="相对于锚点或配置坐标的位移" size="sm">
           <Vec3Field
             :model-value="modelValue.offset"
@@ -296,6 +309,34 @@ function togglePick(): void {
       </InspectorSection>
 
       <InspectorSection title="显隐">
+        <DtField
+          v-if="cameras?.length"
+          label="显示视点"
+          hint="不勾选表示所有视点都显示。切换视点时实时字段保持原绑定。"
+          size="sm"
+        >
+          <div class="flex flex-wrap gap-2">
+            <DtButton
+              v-if="modelValue.cameraIds?.length"
+              size="sm"
+              variant="ghost"
+              @click="write({ cameraIds: [] })"
+              >恢复全部视点</DtButton
+            >
+            <DtCheckbox
+              v-for="camera in cameras"
+              :key="camera.id"
+              :label="camera.name || camera.id"
+              :model-value="modelValue.cameraIds?.includes(camera.id) ?? false"
+              @update:model-value="toggleCamera(camera.id, $event)"
+            />
+          </div>
+        </DtField>
+        <DtCheckbox
+          label="牌面优先显示"
+          :model-value="modelValue.ignoreModelOcclusion === true"
+          @update:model-value="write({ ignoreModelOcclusion: $event })"
+        />
         <VisibilityFields
           :model-value="modelValue.visibility"
           @update:model-value="write({ visibility: $event })"

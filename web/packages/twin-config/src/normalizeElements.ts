@@ -22,6 +22,7 @@ import {
   isRecord,
   normalizeColorSpec,
   toFiniteNumber,
+  stringList,
   trimmedList,
   trimmedString,
 } from './sanitize'
@@ -163,8 +164,14 @@ export function normalizePanelField(
 /** 一张信息牌。 */
 export function normalizePanel(raw: unknown, index: number): TwinPanel | null {
   if (!isRecord(raw)) return null
+  const cameraIds = stringList(raw.cameraIds)
   return {
     id: entityId(raw.id, 'panel', index),
+    ...(cameraIds.length ? { cameraIds } : {}),
+    ...(raw.ignoreModelOcclusion === true
+      ? { ignoreModelOcclusion: true }
+      : {}),
+    ...(raw.leaderToOrigin === true ? { leaderToOrigin: true } : {}),
     name: trimmedString(raw.name),
     subtitle: trimmedString(raw.subtitle),
     footnote: trimmedString(raw.footnote),

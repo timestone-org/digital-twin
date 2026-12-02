@@ -303,6 +303,12 @@ export interface TwinPartClick {
  * 就把这个部件已经绑好的点位整片丢掉。配了字段却不弹窗由诊断报出来。
  */
 export interface TwinPartDetail {
+  /** 与大屏汇总弹窗共用标题与读数表样式。 */
+  tableLayout?: boolean
+  /** 复用这张场景信息牌的外观，字段绑定仍属于部件。 */
+  stylePanelId?: string
+  /** 使用 1920×1080 设计尺寸换算弹窗宽度和模型显示高度。 */
+  scaleWithViewport?: boolean
   /** 弹窗标题；空串 = 用部件名。 */
   title: string
   /** 标题下那行小字；空串 = 不画。 */
@@ -390,6 +396,10 @@ export interface TwinPartAppearance {
 
 /** 锚点：世界坐标上的一个读数标签。 */
 export interface TwinAnchor {
+  /** 点击标签时展示详情的部件。 */
+  detailPartId?: string
+  /** 与原始读数完全相等时突出显示的状态文本。 */
+  alertValue?: string
   id: string
   name: string
   position: Vec3
@@ -586,6 +596,12 @@ export interface TwinPanelField {
  * 而 `position` 那份会静默不生效——编辑器要把这一点摆明。
  */
 export interface TwinPanel {
+  /** 按三维位置投影，牌面可读性优先于模型遮挡。 */
+  ignoreModelOcclusion?: boolean
+  /** 在世界坐标中连接定位点与偏移后的牌面。 */
+  leaderToOrigin?: boolean
+  /** 仅在选中的视点显示；空或未配置表示所有视点。 */
+  cameraIds?: string[]
   id: string
   /** 卡片标题；空串 = 不画标题行。 */
   name: string
