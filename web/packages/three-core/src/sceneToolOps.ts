@@ -7,11 +7,54 @@ import {
   screenshotFileName,
   screenshotStamp,
   type TwinClipAxis,
+  type Vec3,
 } from '@dt/twin-config'
 import * as THREE from 'three'
 
 import type { NodeIndex } from './nodeIndex'
-import type { SceneCore } from './sceneCore'
+import { sceneExporter } from './host'
+import { disposeSceneGraph, type SceneCore } from './sceneCore'
+import { ACCENT_COLOR_TOKEN, resolveColorSpec } from './themeColor'
+
+/** 按当前测点绘制端点与连线，返回本轮测量图形的释放动作。 */
+export function drawMeasurement(
+  core: SceneCore,
+  element: HTMLElement | null,
+  points: readonly Vec3[],
+): () => void {
+  const group = new THREE.Group()
+  const geometry = new THREE.BufferGeometry().setFromPoints(
+    points.map((point) => new THREE.Vector3(...point)),
+  )
+  const style = {
+    color: resolveColorSpec(ACCENT_COLOR_TOKEN, element) ?? new THREE.Color(),
+    depthTest: false,
+    depthWrite: false,
+    toneMapped: false,
+    transparent: true,
+  }
+  const markers = new THREE.Points(
+    geometry,
+    new THREE.PointsMaterial({
+      ...style,
+      size: 8,
+      sizeAttenuation: false,
+    }),
+  )
+  markers.name = 'twin-measure-points'
+  group.add(markers)
+  if (points.length > 1) {
+    const line = new THREE.Line(geometry, new THREE.LineBasicMaterial(style))
+    line.name = 'twin-measure-line'
+    group.add(line)
+  }
+  core.scene.add(group)
+  return () => {
+    if (group.parent === null) return
+    group.removeFromParent()
+    disposeSceneGraph(group)
+  }
+}
 
 /** 把一组节点名并成一个包围盒；一个都找不到时给 null。 */
 export function boxOfNames(
@@ -30,25 +73,40 @@ export function boxOfNames(
 }
 
 /** 导出当前画面。 */
-export function saveScreenshot(core: SceneCore | null, title: string): void {
-  if (core === null || typeof document === 'undefined') return
-  // ⚠ 必须先画一帧再取：WebGL 的后备缓冲在下一帧就被清了，
-  // 直接 toDataURL 多半拿到一张全黑
-  core.renderer.render(core.scene, core.camera)
-  let url = ''
-  try {
-    url = core.renderer.domElement.toDataURL('image/png')
-  } catch {
-    // 画布被跨域素材污染时 toDataURL 抛错——放弃，不给用户一个坏文件
-    return
-  }
+export async function saveScreenshot(
+  core: SceneCore | null,
+  title: string,
+): Promise<void> {
+  const stage = core?.renderer.domElement.parentElement
+  if (core === null || stage == null) throw new Error('场景还没有准备好')
   const link = document.createElement('a')
-  link.href = url
   link.download = screenshotFileName(
     title,
     screenshotStamp(new Date().toISOString()),
   )
-  link.click()
+  const exporter = sceneExporter()
+  if (exporter === undefined) {
+    core.renderer.render(core.scene, core.camera)
+    const png = core.renderer.domElement.toDataURL('image/png')
+    if (!png.startsWith('data:image/png')) throw new Error('浏览器未能生成 PNG')
+    link.href = png
+    link.click()
+    return
+  }
+  const blob = await exporter(stage, [
+    core.panelCompositor.element,
+    core.spatialRenderer.domElement,
+    core.renderer.domElement,
+    core.labelRenderer.domElement,
+  ])
+  if (!stage.isConnected) return
+  const url = URL.createObjectURL(blob)
+  try {
+    link.href = url
+    link.click()
+  } finally {
+    window.setTimeout(() => URL.revokeObjectURL(url), 0)
+  }
 }
 
 /** 按当前轴与位置重算剖切面并套到渲染器。 */

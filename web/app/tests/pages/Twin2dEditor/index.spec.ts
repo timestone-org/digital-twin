@@ -1195,6 +1195,26 @@ describe('绑定装配', () => {
 })
 
 describe('画中画预览', () => {
+  it('打开预览后读取所属大屏外观，切换设置时即时更新', async () => {
+    const doc = dashboard()
+    controls.page.dashboard.value = {
+      ...doc,
+      themeJson: { __base: 'cockpit-glass', __background: 'mesh-dots' },
+      chromeJson: { card: { borderStyle: 'glass' } },
+    }
+    const wrapper = mountPage()
+    await wrapper.get('[data-test="open-preview"]').trigger('click')
+    const stage = wrapper.get('.twin2d-preview__stage')
+    expect(stage.attributes('data-dashboard-background')).toBe('mesh-dots')
+    expect(stage.get('.dt-module').classes()).toContain('dt-card-border--glass')
+    controls.page.dashboard.value = doc
+    await nextTick()
+    expect(stage.attributes('data-dashboard-background')).toBeUndefined()
+    expect(stage.get('.dt-module').classes()).not.toContain(
+      'dt-card-border--glass',
+    )
+  })
+
   it('钉在画布那一栏上，诊断展开时不会被它压住', () => {
     const wrapper = mountPage()
 

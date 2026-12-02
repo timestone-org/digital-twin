@@ -48,24 +48,35 @@ describe('单屏主题', () => {
     const wrapper = mount(Harness, { attachTo: document.body })
     await nextTick()
     const [first, second] = wrapper.findAll('div').map((entry) => entry.element)
-    expect(first?.style.colorScheme).toBe('dark')
-    expect(first?.style.getPropertyValue('--accent-primary')).toBe('#00cefc')
-    expect(second?.style.getPropertyValue('--accent-primary')).toBe('#2ee6a6')
+    if (!first || !second) throw new Error('预期有两个独立宿主')
+    expect(first.style.colorScheme).toBe('dark')
+    expect(first.style.getPropertyValue('--accent-primary')).toBe('#00cefc')
+    expect(second.style.getPropertyValue('--accent-primary')).toBe('#2ee6a6')
 
-    theme.value = { __base: 'light' }
+    theme.value = { __base: 'cockpit-glass', __background: 'solid' }
     await nextTick()
-    expect(first?.style.colorScheme).toBe('light')
-    expect(second?.style.colorScheme).toBe('dark')
+    expect(first.style.getPropertyValue('--dashboard-chart-style')).toBe(
+      'cockpit',
+    )
+    expect(first.dataset.dashboardBackground).toBe('solid')
+    theme.value = { __base: 'light', __background: 'unknown' }
+    await nextTick()
+    expect(first.style.colorScheme).toBe('light')
+    expect(first.style.getPropertyValue('--dashboard-chart-style')).toBe(
+      'classic',
+    )
+    expect(first.dataset.dashboardBackground).toBeUndefined()
+    expect(second.style.colorScheme).toBe('dark')
     expect(document.documentElement.getAttribute('style')).toBe(globalStyle)
 
     theme.value = {}
     await nextTick()
-    expect(first?.style.getPropertyValue('--accent-primary')).toBe('')
-    expect(first?.style.colorScheme).toBe('')
+    expect(first.style.getPropertyValue('--accent-primary')).toBe('')
+    expect(first.style.colorScheme).toBe('')
     expect(document.documentElement.getAttribute('style')).toBe(globalStyle)
 
     wrapper.unmount()
-    expect(second?.style.getPropertyValue('--accent-primary')).toBe('')
+    expect(second.style.getPropertyValue('--accent-primary')).toBe('')
   })
 
   it('编辑器画布与预览读取同一份已注入的主题草稿', async () => {

@@ -25,6 +25,7 @@ import {
 import type { DtMenuItem } from '@dt/contracts'
 import { computed } from 'vue'
 
+import { useRowKeys } from '@/features/dashboard/rowKeys'
 import { PANEL_FIELD_PRESETS } from '../../scripts/panelFieldPresets'
 import PanelFieldGraph from './PanelFieldGraph.vue'
 
@@ -46,10 +47,12 @@ const emit = defineEmits<{ 'update:fields': [TwinPanelField[]] }>()
 
 const DECIMALS_RANGE = { min: 0, max: 10, step: 1 }
 
+const rowKeys = useRowKeys(() => props.panel.fields.length)
+
 /** 一行字段连同它的行号与取值键。 */
 const rows = computed(() =>
   flattenPanelFields([props.panel]).map((entry, index) => ({
-    key: `${entry.field.key}#${index}`,
+    key: rowKeys.keys.value[index],
     field: entry.field,
     valueKey: entry.valueKey,
     index,
@@ -150,6 +153,7 @@ function add(): void {
 }
 
 function removeAt(index: number): void {
+  rowKeys.removeAt(index)
   write(props.panel.fields.filter((_, at) => at !== index))
 }
 
@@ -165,6 +169,7 @@ function move(index: number, delta: number): void {
   if (to < 0 || to >= next.length || moved === undefined) return
   next.splice(index, 1)
   next.splice(to, 0, moved)
+  rowKeys.swapAt(index, to)
   write(next)
 }
 
@@ -230,9 +235,13 @@ function toggleDecimals(index: number, on: boolean): void {
         />
       </div>
 
-      <div class="grid grid-cols-2 gap-1.5">
+      <div
+        class="grid grid-cols-[repeat(auto-fit,minmax(min(100%,7rem),1fr))] gap-2"
+      >
         <DtInput
           :model-value="row.field.key"
+          label="字段键"
+          help="更改字段键后需重新绑定数据。要修改牌面文字，请编辑标签。"
           aria-label="字段键"
           placeholder="字段键"
           size="sm"
@@ -240,6 +249,7 @@ function toggleDecimals(index: number, on: boolean): void {
         />
         <DtInput
           :model-value="row.field.label"
+          label="标签"
           aria-label="标签"
           placeholder="标签"
           size="sm"
@@ -248,6 +258,7 @@ function toggleDecimals(index: number, on: boolean): void {
         <template v-if="!row.usesState">
           <DtInput
             :model-value="row.field.prefix"
+            label="数值前缀"
             aria-label="数值前缀"
             placeholder="前缀"
             size="sm"
@@ -255,6 +266,7 @@ function toggleDecimals(index: number, on: boolean): void {
           />
           <DtInput
             :model-value="row.field.unit"
+            label="单位"
             aria-label="单位"
             placeholder="单位"
             size="sm"
@@ -289,6 +301,7 @@ function toggleDecimals(index: number, on: boolean): void {
       <DtInput
         v-if="!row.usesState"
         :model-value="row.field.staticText"
+        label="静态文本"
         aria-label="静态文本"
         placeholder="静态文本（没有实时值时显示）"
         size="sm"

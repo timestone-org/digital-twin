@@ -13,7 +13,12 @@ export interface ConfigControlProps {
   value: unknown
   /** 递归深度，顶层是 0。 */
   depth?: number | undefined
+  /** 当前字段标签关联的主输入。 */
+  controlId?: string | undefined
   disabled?: boolean | undefined
+  /** 批量编辑时，用子路径独立提交字体或样式的单个覆盖项。 */
+  updateSubkey?:
+    ((key: string, value: unknown, continuous: boolean) => void) | undefined
 }
 
 /**

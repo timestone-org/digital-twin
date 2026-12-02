@@ -22,7 +22,7 @@ defineProps<{ tree: StructureTree }>()
 <style scoped lang="scss">
 .twin-structure {
   position: absolute;
-  bottom: 12px;
+  bottom: var(--twin-bottom-inset, 12px);
   left: 12px;
   width: 15rem;
   max-height: 40%;
@@ -31,6 +31,9 @@ defineProps<{ tree: StructureTree }>()
   border: 1px solid var(--border-default);
   border-radius: var(--radius-md);
 
+  .twin-scene:has(.twin-viewpoints) > & {
+    max-width: calc(56% - 16px);
+  }
   &__note {
     margin: 0;
     padding: 4px 6px;

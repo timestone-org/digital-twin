@@ -80,19 +80,14 @@ const BORDER_STYLE_OPTIONS: readonly DtSelectOption[] = [
   })),
 ]
 
-/** 常显块：一打开面板就在的九项，其余按分组收起。 */
+/** 卡片表面与显示开关。 */
 const COMMON_FIELDS: readonly CardField[] = [
   {
-    key: 'borderStyle',
-    label: '边框样式',
-    kind: 'enum',
-    options: BORDER_STYLE_OPTIONS,
+    key: 'bg',
+    label: '卡片背景',
+    kind: 'color',
+    help: '可选择颜色，或输入 CSS 颜色与主题变量。',
   },
-  { key: 'bg', label: '卡片背景', kind: 'color' },
-  { key: 'border', label: '边框色', kind: 'color' },
-  // 悬停边框色同时是「呼吸描边」的亮端色，留空则走主题
-  { key: 'borderHover', label: '悬停边框色', kind: 'color' },
-  { key: 'cornerColor', label: '角标色', kind: 'color' },
   {
     key: 'radius',
     label: '圆角',
@@ -101,9 +96,26 @@ const COMMON_FIELDS: readonly CardField[] = [
     range: { min: 0, max: 60 },
     hint: 'px',
   },
+  {
+    key: 'contentPadding',
+    label: '卡片内边距',
+    kind: 'num',
+    range: { min: 0, max: 80 },
+    hint: 'px',
+    help: '玻璃细边默认为 14px，其余边框默认为 0。模块自身的留白另行设置。',
+  },
+  // 非 0 会新建合成层，整屏开启前请实测性能
+  {
+    key: 'backdropBlur',
+    label: '毛玻璃模糊',
+    kind: 'num',
+    placeholder: '0',
+    range: { min: 0, max: 40 },
+    hint: 'px，0=关',
+    help: '让卡片背后的大屏内容变模糊。使用半透明背景时能看到磨砂效果。',
+  },
   { key: 'corners', label: '四角辉光', kind: 'bool', defaultOn: true },
   { key: 'showTitle', label: '显示标题', kind: 'bool', defaultOn: true },
-  { key: 'titleColor', label: '标题色', kind: 'color' },
 ]
 
 /** 枚举首项恒为空串：选它 = 删键 = 回到平台默认，这是「回到默认」唯一的表达。 */
@@ -115,8 +127,28 @@ const BORDER_SIDE_OPTIONS: readonly DtSelectOption[] = [
   { value: 'right', label: '仅右边' },
 ]
 
-/** 边框组：与边框样式正交的三个旋钮。 */
+/** 描边、色彩与呼吸效果。 */
 const BORDER_FIELDS: readonly CardField[] = [
+  {
+    key: 'borderStyle',
+    label: '边框样式',
+    kind: 'enum',
+    options: BORDER_STYLE_OPTIONS,
+  },
+  { key: 'border', label: '边框色', kind: 'color' },
+  // 悬停边框色同时是「呼吸描边」的亮端色，留空则走主题
+  {
+    key: 'borderHover',
+    label: '悬停边框色',
+    kind: 'color',
+    help: '鼠标停留时使用这个颜色。开启呼吸描边后，它也用作描边最亮时的颜色。',
+  },
+  {
+    key: 'cornerColor',
+    label: '角标色',
+    kind: 'color',
+    help: '同时影响角标与辉光、双线等边框的强调色。',
+  },
   {
     key: 'borderPulse',
     label: '呼吸描边',
@@ -131,6 +163,7 @@ const BORDER_FIELDS: readonly CardField[] = [
     placeholder: '6',
     range: { min: 0.5, max: 60, step: 0.5 },
     hint: '秒',
+    help: '一次由暗变亮再变暗的时长。选择呼吸描边样式或打开呼吸描边开关后生效。',
   },
   // 只保留某一条边。平台现值四边各 1px，页脚一类的横条常只留一条顶边线
   {
@@ -193,6 +226,7 @@ const CORNER_FIELDS: readonly CardField[] = [
 
 /** 标题条组：标题栏的几何 / 配色 / 脉动 / 右侧装饰带。 */
 const TITLE_FIELDS: readonly CardField[] = [
+  { key: 'titleColor', label: '标题色', kind: 'color' },
   {
     key: 'titleAlign',
     label: '纵向对齐',
@@ -272,7 +306,12 @@ const TITLE_FIELDS: readonly CardField[] = [
   },
   { key: 'titleBarColor', label: '竖条颜色', kind: 'color' },
   // 脉动的另一端色必须独立成字段：有的主题主 / 辅色差极小、有的差异巨大
-  { key: 'titleBarColorAlt', label: '竖条脉动辅色', kind: 'color' },
+  {
+    key: 'titleBarColorAlt',
+    label: '竖条脉动辅色',
+    kind: 'color',
+    help: '开启标题脉动后，竖条会在主色与这个辅色之间过渡。',
+  },
   {
     key: 'titlePulse',
     label: '标题脉动',
@@ -293,7 +332,8 @@ const TITLE_FIELDS: readonly CardField[] = [
     label: '右侧装饰带',
     kind: 'enum',
     options: [
-      { value: '', label: '无（默认）' },
+      { value: '', label: '跟随上级' },
+      { value: 'none', label: '无装饰带' },
       { value: 'line', label: '细线' },
       { value: 'hatch', label: '45° 斜纹' },
     ],
@@ -364,15 +404,6 @@ const TEXT_FIELDS: readonly CardField[] = [
 
 /** 交互组：卡片框整体质感，全部模块共享。 */
 const FX_FIELDS: readonly CardField[] = [
-  // 非 0 会新建合成层，整屏开启前请实测性能
-  {
-    key: 'backdropBlur',
-    label: '毛玻璃模糊',
-    kind: 'num',
-    placeholder: '0',
-    range: { min: 0, max: 40 },
-    hint: 'px，0=关',
-  },
   {
     key: 'hoverLift',
     label: '悬停上浮',
@@ -395,10 +426,10 @@ export interface CardFieldGroup {
   fields: readonly CardField[]
 }
 
-/** 常显块的九项，不进分组。 */
+/** 常显的卡片表面与显示开关。 */
 export const CARD_COMMON_FIELDS = COMMON_FIELDS
 
-/** 四个高级分组，默认收起，只留一行标题，不改变面板既有长度。 */
+/** 外观字段的可折叠分组。 */
 export const CARD_FIELD_GROUPS: readonly CardFieldGroup[] = [
   { id: 'border', label: '边框', fields: BORDER_FIELDS },
   { id: 'corner', label: '四角', fields: CORNER_FIELDS },
@@ -426,6 +457,7 @@ export interface CardFieldContext {
 /** 只挂 `.dt-module--card` 的框类键（chrome.scss）：裸渲染壳没有消费点。 */
 export const BARE_HIDDEN_KEYS: ReadonlySet<string> = new Set([
   'bg',
+  'contentPadding',
   'backdropBlur',
   'hoverLift',
   'hoverGlow',
@@ -444,6 +476,11 @@ export function visibleCardFields(
   if (context === undefined) return fields
   return fields.filter((field) => {
     if (context.unsupportedKeys.has(field.key)) return false
+    if (
+      context.effective.borderStyle === 'glass' &&
+      (field.key === 'bg' || field.key === 'backdropBlur')
+    )
+      return true
     return !(context.chrome === 'bare' && BARE_HIDDEN_KEYS.has(field.key))
   })
 }

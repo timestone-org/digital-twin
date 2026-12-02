@@ -13,24 +13,17 @@ import { getConfigControl } from '@dt/modules'
 import { DtNotice } from '@dt/ui'
 import { computed, type Component } from 'vue'
 
+import { usesJsonConfigInput } from '../configForm'
 import JsonControl from './JsonControl.vue'
 import type { ConfigControlEmits, ConfigControlProps } from './controlProps'
 
 const props = defineProps<ConfigControlProps>()
 const emit = defineEmits<ConfigControlEmits>()
 
-/** 递归层数上限：再深下去两列表单已经排不开，交给 JSON。 */
-const MAX_DEPTH = 3
-
 const depth = computed(() => props.depth ?? 0)
 
-const hasNestedSchema = computed(
-  () =>
-    props.field.itemSchema !== undefined || props.field.fields !== undefined,
-)
-
 const control = computed<Component | undefined>(() => {
-  if (depth.value >= MAX_DEPTH && hasNestedSchema.value) return JsonControl
+  if (usesJsonConfigInput(props.field, depth.value)) return JsonControl
   return getConfigControl(props.field.type)
 })
 </script>
@@ -40,6 +33,8 @@ const control = computed<Component | undefined>(() => {
     :is="control"
     v-if="control"
     :field="field"
+    :update-subkey="updateSubkey"
+    :control-id="controlId"
     :value="value"
     :depth="depth"
     :disabled="disabled"

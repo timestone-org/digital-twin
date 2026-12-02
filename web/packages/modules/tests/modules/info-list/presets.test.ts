@@ -17,6 +17,9 @@ const SCHEMA = manifest.configSchema
 const TOP_KEYS = new Set(SCHEMA.map((field) => field.key))
 const OBJECT_FIELDS = SCHEMA.filter((field) => field.type === 'object')
 
+const SCENE_PRESETS = INFO_LIST_PRESETS.filter(
+  (preset) => preset.id !== 'reading-rank',
+)
 const CONTENT_KEYS = manifest.contentKeys ?? []
 const SEMANTIC_PRESET_KEYS = [
   'columnHeader',
@@ -101,6 +104,7 @@ describe('信息列表的八套预设', () => {
       'vessel-card',
       'work-order',
       'alarm-rows',
+      'reading-rank',
     ])
   })
 
@@ -128,8 +132,19 @@ describe('预设写的键', () => {
     expect(unknown).toEqual([])
   })
 
+  it('读数排行保留条目、规则、筛选、扩展读数与滚动设置', () => {
+    const preset = INFO_LIST_PRESETS.find((item) => item.id === 'reading-rank')
+    const config = preset?.config ?? {}
+    expect(CONTENT_KEYS.filter((key) => key in config)).toEqual([
+      'meter',
+      'rowSort',
+    ])
+    expect(config.rowShape).toMatchObject({ lead: 'rank', extras: true })
+    expect(config).not.toHaveProperty('autoScroll')
+  })
+
   it('八套写的是同一组基础配置键——少一个就会残留上一套取值', () => {
-    const shapes = INFO_LIST_PRESETS.map((preset) =>
+    const shapes = SCENE_PRESETS.map((preset) =>
       Object.keys(preset.config)
         .filter((key) => key !== 'rules')
         .sort()
@@ -168,7 +183,7 @@ describe('预设写的键', () => {
 
     expect(wiped).toEqual([])
     expect(
-      INFO_LIST_PRESETS.flatMap((preset) =>
+      SCENE_PRESETS.flatMap((preset) =>
         SEMANTIC_PRESET_KEYS.filter((key) => !(key in preset.config)).map(
           (key) => `${preset.id}.${key}`,
         ),
@@ -200,11 +215,13 @@ describe('预设写的取值', () => {
 
   it('每套都把每一个簇写全，子键顺序与该字段缺省逐字相同', () => {
     const drift = INFO_LIST_PRESETS.flatMap((preset) =>
-      OBJECT_FIELDS.map((field) => ({
-        at: `${preset.id}.${field.key}`,
-        wrote: Object.keys(asRecord(preset.config[field.key])).join(),
-        want: Object.keys(asRecord(field.default)).join(),
-      })),
+      OBJECT_FIELDS.filter((field) => field.key in preset.config).map(
+        (field) => ({
+          at: `${preset.id}.${field.key}`,
+          wrote: Object.keys(asRecord(preset.config[field.key])).join(),
+          want: Object.keys(asRecord(field.default)).join(),
+        }),
+      ),
     ).filter((row) => row.wrote !== row.want)
 
     expect(OBJECT_FIELDS.length).toBeGreaterThan(0)
@@ -319,7 +336,7 @@ describe('两套按值分color的预设', () => {
 
 describe('八套预设各自的身份取值', () => {
   it('每套的行外壳、分组、滚动秒数与时刻来源都是它自己那一套', () => {
-    const shapes = INFO_LIST_PRESETS.map((preset) => [
+    const shapes = SCENE_PRESETS.map((preset) => [
       preset.id,
       preset.config.rowShell,
       preset.config.grouping,
@@ -340,7 +357,7 @@ describe('八套预设各自的身份取值', () => {
   })
 
   it('只有活动告警那一套筛掉不告警的行并按严重度排序', () => {
-    const filters = INFO_LIST_PRESETS.map((preset) => [
+    const filters = SCENE_PRESETS.map((preset) => [
       preset.config.rowFilter,
       preset.config.rowSort,
     ])

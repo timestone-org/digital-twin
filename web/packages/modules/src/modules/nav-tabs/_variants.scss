@@ -38,12 +38,22 @@
 }
 
 /* —— 实心：选中格整块上主色，其余格全透明 —— */
+.dt-tabs--gradient,
 .dt-tabs--solid {
   background: var(--tab-track, transparent);
 }
 
 .dt-tabs--solid .dt-tabs__item.is-active {
   background: var(--tab-accent);
+  color: var(--tab-active-text, var(--tab-on));
+}
+
+.dt-tabs--gradient .dt-tabs__item.is-active {
+  background: linear-gradient(
+    115deg,
+    var(--tab-accent),
+    var(--accent-secondary)
+  );
   color: var(--tab-active-text, var(--tab-on));
 }
 

@@ -35,6 +35,19 @@ function rootKind(wrapper: Wrapper) {
 }
 
 describe('七档算子', () => {
+  it('求和与兜底切换后，问号解释各自处理缺值与零的方式', async () => {
+    const wrapper = mountEditor({ kind: 'sum', of: [LIT] })
+    const trigger = wrapper.get('[aria-label="算子说明"]')
+    await trigger.trigger('click')
+    const bubble = () =>
+      document.querySelector('.dt-help-tip__text')?.textContent
+    expect(bubble()).toContain('任何一项缺值或为文本，整条结果留空')
+    await trigger.trigger('click')
+    await wrapper.setProps({ modelValue: { kind: 'first', of: [LIT] } })
+    await trigger.trigger('click')
+    expect(bubble()).toContain('读数为 0 时直接采用 0')
+    wrapper.unmount()
+  })
   it('七档一档不少', () => {
     const options: readonly DtSelectOption[] = rootKind(mountEditor(LIT)).props(
       'options',

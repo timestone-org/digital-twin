@@ -12,6 +12,9 @@ const props = withDefaults(
   // ⚠ 显式写出 `| undefined`：开着 exactOptionalPropertyTypes 时
   // 「没有这个属性」与「属性值是 undefined」是两回事，透传方传下来的是后者。
   defineProps<{
+    controlId?: string | undefined
+    group?: boolean
+    inline?: boolean
     label?: string | undefined
     /** 标签旁的按需说明；需要常驻显示的短提示仍用 hint。 */
     help?: string | undefined
@@ -23,9 +26,11 @@ const props = withDefaults(
   { required: false, size: DT_CONTROL_DEFAULT_SIZE },
 )
 
-const controlId = useId()
-const hintId = `${controlId}-hint`
-const errorId = `${controlId}-error`
+const uid = useId()
+const inputId = computed(() => props.controlId ?? uid)
+const labelId = `${uid}-label`
+const hintId = `${uid}-hint`
+const errorId = `${uid}-error`
 
 const invalid = computed(() => Boolean(props.error))
 /** error 与 hint 同传时只渲染 error，否则 describedby 会指向未渲染的节点。 */
@@ -39,22 +44,37 @@ const describedby = computed(() => {
 <template>
   <div
     class="dt-field"
-    :class="[`dt-field--${size}`, { 'dt-field--actions': !!$slots.actions }]"
+    :role="group ? 'group' : undefined"
+    :aria-labelledby="group && label ? labelId : undefined"
+    :class="[
+      `dt-field--${size}`,
+      { 'dt-field--actions': !!$slots.actions, 'dt-field--inline': inline },
+    ]"
   >
-    <div v-if="label || help" class="dt-field__label-row">
-      <label v-if="label" class="dt-field__label" :for="controlId">
+    <div
+      v-if="label || help || $slots['label-extra']"
+      class="dt-field__label-row"
+    >
+      <component
+        :is="group ? 'span' : 'label'"
+        v-if="label"
+        :id="labelId"
+        class="dt-field__label"
+        :for="group ? undefined : inputId"
+      >
         {{ label }}
         <span v-if="required" class="dt-field__required" aria-hidden="true">
           *
         </span>
-      </label>
+      </component>
       <DtHelpTip
         v-if="help"
         :text="help"
         :label="label ? `${label}说明` : '字段说明'"
       />
+      <slot name="label-extra" />
     </div>
-    <slot :id="controlId" :describedby="describedby" :invalid="invalid" />
+    <slot :id="inputId" :describedby="describedby" :invalid="invalid" />
     <div v-if="$slots.actions" class="dt-field__actions">
       <slot name="actions" />
     </div>
@@ -72,6 +92,13 @@ const describedby = computed(() => {
   display: flex;
   flex-direction: column;
   gap: 6px;
+
+  &--inline {
+    flex-direction: row;
+    min-height: var(--ctl-h-sm);
+    align-items: center;
+    justify-content: space-between;
+  }
 
   &--actions {
     display: grid;

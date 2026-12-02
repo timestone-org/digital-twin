@@ -9,13 +9,14 @@
  * （撤销 / 重做 / 应用预设）时 key 按位置续用。
  */
 import type { ConfigField } from '@dt/contracts'
-import { configDefaults } from '@dt/modules'
-import { DtButton, DtField, DtNotice, DtIconButton } from '@dt/ui'
-import { computed } from 'vue'
+import { configDefaults, readRecord } from '@dt/modules'
+import { DtNotice, DtIconButton } from '@dt/ui'
+import { computed, inject } from 'vue'
 
-import { isFieldVisible } from '@/features/dashboard/configForm'
+import { CONFIG_FORM_ROOT, formGroups } from '@/features/dashboard/configForm'
 import { useRowKeys } from '@/features/dashboard/rowKeys'
-import ConfigFieldControl from './ConfigFieldControl.vue'
+import ConfigFormField from './ConfigFormField.vue'
+import ConfigArrayRow from './ConfigArrayRow.vue'
 import { asRows, rowLabel } from './coerce'
 import type { ConfigControlEmits, ConfigControlProps } from './controlProps'
 
@@ -25,6 +26,7 @@ const emit = defineEmits<ConfigControlEmits>()
 const rows = computed(() => asRows(props.value))
 const itemSchema = computed(() => props.field.itemSchema ?? [])
 const depth = computed(() => (props.depth ?? 0) + 1)
+const root = inject(CONFIG_FORM_ROOT, null)
 const canAdd = computed(
   () => rows.value.length < (props.field.maxItems ?? Number.MAX_SAFE_INTEGER),
 )
@@ -34,6 +36,9 @@ const canRemove = computed(
 
 // 行的稳定本地 key：只活在本组件里，不落库
 const rowKeys = useRowKeys(() => rows.value.length)
+const initiallyCollapsed = new Set(
+  rows.value.length > 2 ? rowKeys.keys.value.slice(1) : [],
+)
 
 const rowEntries = computed(() =>
   rows.value.map((row, at) => ({
@@ -46,17 +51,15 @@ const rowEntries = computed(() =>
 const rowDefaults = computed(() => configDefaults(itemSchema.value))
 
 /** 这一行现在该摆哪几个字段。 */
-function visibleCells(row: unknown): ConfigField[] {
-  const values = { ...rowDefaults.value, ...asRecord(row) }
-  return itemSchema.value.filter((sub) =>
-    isFieldVisible(sub, values, itemSchema.value),
+function cellGroups(row: unknown) {
+  return formGroups(
+    itemSchema.value,
+    {
+      ...rowDefaults.value,
+      ...readRecord(row),
+    },
+    root?.value,
   )
-}
-
-function asRecord(row: unknown): Record<string, unknown> {
-  return typeof row === 'object' && row !== null && !Array.isArray(row)
-    ? { ...row }
-    : {}
 }
 
 /** 读行内当前值；键缺席时只回显声明缺省，不提前写入配置。 */
@@ -116,61 +119,58 @@ function moveRow(at: number, delta: -1 | 1): void {
     <DtNotice v-if="itemSchema.length === 0" intent="info" icon="alert-circle">
       「{{ field.label }}」没声明行内字段，改不了。
     </DtNotice>
-    <div
+    <ConfigArrayRow
       v-for="(entry, at) in rowEntries"
       :key="entry.key"
-      class="flex flex-col gap-2 rounded border border-border-subtle p-2"
+      :label="rowLabel(field, entry.row, at)"
+      :default-open="!initiallyCollapsed.has(entry.key)"
     >
-      <div class="flex items-center justify-between">
-        <span class="text-2xs text-text-secondary">
-          {{ rowLabel(field, entry.row, at) }}
-        </span>
-        <div class="flex items-center gap-1">
-          <DtButton
-            size="sm"
-            variant="ghost"
-            icon="arrow-up"
-            aria-label="上移这一行"
-            :disabled="disabled || at === 0"
-            @click="moveRow(at, -1)"
-          />
-          <DtButton
-            size="sm"
-            variant="ghost"
-            icon="arrow-down"
-            aria-label="下移这一行"
-            :disabled="disabled || at === rowEntries.length - 1"
-            @click="moveRow(at, 1)"
-          />
-          <DtButton
-            size="sm"
-            variant="ghost"
-            intent="danger"
-            icon="trash"
-            aria-label="删除这一行"
-            :disabled="disabled || !canRemove"
-            @click="removeRow(at)"
-          />
-        </div>
-      </div>
-      <DtField
-        v-for="sub in visibleCells(entry.row)"
-        :key="sub.key"
-        :label="sub.label"
-        :help="sub.help"
-        size="sm"
-      >
-        <ConfigFieldControl
+      <template #actions>
+        <DtIconButton
+          size="sm"
+          variant="ghost"
+          icon="arrow-up"
+          label="上移这一行"
+          :disabled="disabled || at === 0"
+          @click="moveRow(at, -1)"
+        />
+        <DtIconButton
+          size="sm"
+          variant="ghost"
+          icon="arrow-down"
+          label="下移这一行"
+          :disabled="disabled || at === rowEntries.length - 1"
+          @click="moveRow(at, 1)"
+        />
+        <DtIconButton
+          size="sm"
+          variant="ghost"
+          intent="danger"
+          icon="trash"
+          label="删除这一行"
+          :disabled="disabled || !canRemove"
+          @click="removeRow(at)"
+        />
+      </template>
+
+      <template v-for="group in cellGroups(entry.row)" :key="group.title">
+        <h4
+          v-if="group.fields.some((sub) => sub.group)"
+          class="dt-config-subgroup dt-config-grid__wide"
+        >
+          {{ group.title }}
+        </h4>
+        <ConfigFormField
+          v-for="sub in group.fields"
+          :key="sub.key"
           :field="sub"
           :value="readCell(entry.row, sub)"
           :depth="depth"
           :disabled="disabled"
-          @update="
-            (next: unknown, live: boolean) => writeCell(at, sub.key, next, live)
-          "
+          @update="(next, live) => writeCell(at, sub.key, next, live)"
         />
-      </DtField>
-    </div>
+      </template>
+    </ConfigArrayRow>
     <DtIconButton
       size="sm"
       variant="outline"

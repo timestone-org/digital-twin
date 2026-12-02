@@ -46,3 +46,10 @@ describe('数字时钟', () => {
     wrapper.unmount()
   })
 })
+
+it('时钟保留生效的读数字体，排除没有对应元素的标题样式', () => {
+  expect(manifest.unsupportedChromeKeys).toContain('showTitle')
+  expect(manifest.unsupportedChromeKeys).toContain('titlePulse')
+  expect(manifest.unsupportedChromeKeys).not.toContain('digitFont')
+  expect(manifest.contentKeys).toContain('timezone')
+})

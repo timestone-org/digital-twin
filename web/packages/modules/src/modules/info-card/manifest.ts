@@ -104,8 +104,10 @@ export default defineModule({
       itemSchema: [
         {
           key: 'label',
+          group: '指标与格式',
           label: '名称',
           type: 'string',
+          span: 'half',
           default: '',
           placeholder: '留空则隐藏标签',
           // ⚠ 留空不是「回落一个默认名」：整行不渲染，档位类名也跟着不挂，
@@ -114,8 +116,10 @@ export default defineModule({
         },
         {
           key: 'unit',
+          group: '指标与格式',
           label: '单位',
           type: 'string',
+          span: 'half',
           default: '',
           placeholder: '例如：℃ / kWh / m³/h',
           // ⚠ 不去首尾空格：「° C」这类带空格是用户显式的排版意图
@@ -123,7 +127,9 @@ export default defineModule({
         },
         {
           key: 'precision',
+          group: '指标与格式',
           label: '小数位',
+          help: '控制此格数值与对比差值的显示精度。规则仍比较取整前的原始数值。',
           type: 'range',
           default: 1,
           min: 0,
@@ -132,35 +138,43 @@ export default defineModule({
         },
         {
           key: 'valueKind',
+          group: '指标与格式',
           label: '值类型',
           type: 'enum',
           default: 'number',
-          help: '仅数值类型参与取值规则计算；布尔值与文本不匹配阈值，也不显示规则颜色。',
+          help: '数值按小数位显示并参与阈值判断。布尔值按真、假文案显示，其中数值 0 为假，非零为真；文本按原文显示。',
           options: [...CARD_VALUE_KINDS],
         },
         {
           key: 'trueText',
+          group: '指标与格式',
           label: '真值文案',
           type: 'string',
+          span: 'half',
           default: '运行',
           when: { key: 'valueKind', in: ['boolean'] },
         },
         {
           key: 'falseText',
+          group: '指标与格式',
           label: '假值文案',
           type: 'string',
+          span: 'half',
           default: '停止',
           when: { key: 'valueKind', in: ['boolean'] },
         },
         {
           key: 'emoji',
+          group: '标记与联动',
           label: 'emoji 图标',
           type: 'string',
+          span: 'half',
           default: '',
           placeholder: '例如：🌡️ 💧 🌧️',
         },
         {
           key: 'icon',
+          group: '标记与联动',
           label: '素材图标',
           type: 'image',
           default: '',
@@ -168,6 +182,7 @@ export default defineModule({
         },
         {
           key: 'color',
+          group: '标记与联动',
           label: '固定颜色',
           type: 'color',
           default: '',
@@ -175,6 +190,7 @@ export default defineModule({
         },
         {
           key: 'emitValue',
+          group: '标记与联动',
           label: '联动值',
           type: 'string',
           default: '',
@@ -446,6 +462,7 @@ export default defineModule({
       key: 'unit',
       label: '单位',
       type: 'object',
+      help: '统一设置各数据格读数旁的单位字号、位置和颜色。具体单位文字在每个数据格的「单位」中填写。',
       group: '单位',
       span: 'full',
       default: { place: 'baseline', size: 12, tone: 'secondary', opacity: 1 },
@@ -527,6 +544,7 @@ export default defineModule({
       fields: [
         {
           key: 'mode',
+          group: '图标排布',
           label: '样式',
           type: 'enum',
           default: 'none',
@@ -534,6 +552,7 @@ export default defineModule({
         },
         {
           key: 'position',
+          group: '图标排布',
           label: '方位',
           type: 'enum',
           default: 'left',
@@ -543,6 +562,7 @@ export default defineModule({
         },
         {
           key: 'size',
+          group: '图标排布',
           label: '直径 (px)',
           type: 'range',
           // ⚠ 下限与参考仓 icon-kpi-group 的 `iconSize` 同为 16，也与取值层的夹取同值：
@@ -554,6 +574,7 @@ export default defineModule({
         },
         {
           key: 'shape',
+          group: '图标排布',
           label: '形状',
           type: 'enum',
           default: 'circle',
@@ -562,6 +583,7 @@ export default defineModule({
         },
         {
           key: 'bgFrom',
+          group: '图标配色',
           label: '底色起',
           type: 'color',
           default: '',
@@ -570,6 +592,7 @@ export default defineModule({
         },
         {
           key: 'bgTo',
+          group: '图标配色',
           label: '底色止',
           type: 'color',
           default: '',
@@ -578,6 +601,7 @@ export default defineModule({
         },
         {
           key: 'bgAngle',
+          group: '图标配色',
           label: '底渐变角',
           type: 'range',
           default: 135,
@@ -588,6 +612,7 @@ export default defineModule({
         },
         {
           key: 'borderColor',
+          group: '图标配色',
           label: '描边色',
           type: 'color',
           default: '',
@@ -596,6 +621,7 @@ export default defineModule({
         },
         {
           key: 'glow',
+          group: '图标配色',
           label: '外发光 (px)',
           type: 'range',
           default: 8,
@@ -606,6 +632,7 @@ export default defineModule({
         },
         {
           key: 'gap',
+          group: '图标排布',
           label: '与文字间距 (px)',
           type: 'range',
           default: 10,
@@ -616,6 +643,7 @@ export default defineModule({
         },
         {
           key: 'fontSize',
+          group: '图标排布',
           label: 'emoji 字号 (px)',
           type: 'range',
           default: 18,
@@ -626,6 +654,7 @@ export default defineModule({
         },
         {
           key: 'opacity',
+          group: '图标配色',
           label: '透明度',
           type: 'range',
           default: 1,
@@ -651,13 +680,14 @@ export default defineModule({
           type: 'enum',
           default: 'percent',
           when: { key: 'show', in: [true] },
-          help: '对比基数为 0 时，百分比模式改为显示绝对差值。',
+          help: '差值为主读数减对比值，百分比为差值除以对比值。箭头表达方向，数值显示幅度；对比值为 0 时只显示差值。',
           options: [...CARD_COMPARE_MODES],
         },
         {
           key: 'label',
           label: '标注',
           type: 'string',
+          span: 'half',
           default: '',
           when: { key: 'show', in: [true] },
           placeholder: '例如：较上期 / 目标',
@@ -668,7 +698,7 @@ export default defineModule({
           type: 'boolean',
           default: false,
           when: { key: 'show', in: [true] },
-          help: '启用后将数值下降标记为正向变化，适用于能耗或成本指标。',
+          help: '反转涨跌颜色，例如能耗下降时使用正向颜色。箭头仍表示数值实际升降。',
         },
       ],
     },
@@ -676,8 +706,8 @@ export default defineModule({
       ...valueRulesField(
         'rules',
         '取值规则',
-        undefined,
-        '留空跟随严重度语义色；水温梯度、能源类型这类非严重度的配色填这里。',
+        '仅对数值类型的主读数从上到下匹配。首条命中后使用规则颜色；填入的规则文案会替换数据格名称。',
+        '留空跟随严重度主题色，也可为不同温度区间单独选色。',
       ),
       group: '告警',
     },

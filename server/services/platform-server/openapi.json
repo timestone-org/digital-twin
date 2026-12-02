@@ -10217,7 +10217,7 @@
         "type": "object"
       },
       "ConfigFieldConditionOut": {
-        "description": "条件显示：同级字段的当前值落在 `in_values` 里才渲染本字段。",
+        "description": "控制字段的值落在允许范围时显示。scope 为 root 时从模块顶层取值。",
         "properties": {
           "in": {
             "items": {},
@@ -10227,6 +10227,18 @@
           "key": {
             "title": "Key",
             "type": "string"
+          },
+          "scope": {
+            "anyOf": [
+              {
+                "const": "root",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scope"
           }
         },
         "required": [

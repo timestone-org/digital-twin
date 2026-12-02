@@ -20,6 +20,7 @@ export const TABS_VARIANTS = [
   { value: 'solid', label: '实心' },
   { value: 'hud', label: '科技' },
   { value: 'plain', label: '无底' },
+  { value: 'gradient', label: '双色渐变' },
 ] as const satisfies readonly ConfigOption[]
 
 export type TabsVariant = (typeof TABS_VARIANTS)[number]['value']

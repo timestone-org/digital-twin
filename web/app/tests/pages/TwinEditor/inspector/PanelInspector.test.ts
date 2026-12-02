@@ -122,28 +122,71 @@ function selectByLabel(wrapper: Wrapper, label: string) {
   return found
 }
 
+async function openGroup(wrapper: Wrapper, name: string): Promise<void> {
+  const found = wrapper
+    .findAll('[aria-label="信息牌属性分组"] button')
+    .find((button) => button.text() === name)
+  if (!found) throw new Error(`未找到信息牌分组 ${name}`)
+  await found.trigger('click')
+}
+
+describe('信息牌配置分组', () => {
+  it('在内容、外观与空间之间切换，配置写入仅来自主动修改', async () => {
+    const wrapper = mountInspector(panelOf())
+    expect(wrapper.findComponent(PanelFieldList).exists()).toBe(true)
+    expect(wrapper.find('[data-test="panel-preset-tech-hud"]').exists()).toBe(
+      false,
+    )
+    await openGroup(wrapper, '外观')
+    expect(wrapper.findComponent(PanelFieldList).exists()).toBe(false)
+    expect(
+      wrapper
+        .get('[data-test="panel-preset-tech-hud"]')
+        .find('.twin-panel--hud')
+        .exists(),
+    ).toBe(true)
+    await openGroup(wrapper, '空间')
+    expect(wrapper.find('[aria-label="锚定"]').exists()).toBe(true)
+    expect(wrapper.find('[aria-label="卡片相对锚点"]').exists()).toBe(true)
+    expect(wrapper.emitted('update:modelValue')).toBeUndefined()
+  })
+  it('锚点失效时说明渲染器实际使用的后备坐标', async () => {
+    const wrapper = mountInspector(
+      panelOf({ anchorId: 'ghost', position: [7, 8, 9] }),
+    )
+    await openGroup(wrapper, '空间')
+    expect(wrapper.text()).toContain('使用已保存的坐标')
+    expect(wrapper.text()).not.toContain('将显示于原点')
+  })
+})
+
 describe('锚点与坐标二选一', () => {
-  it('锚定之后写明坐标不生效', () => {
+  it('锚定之后写明坐标不生效', async () => {
     const wrapper = mountInspector(panelOf({ anchorId: 'a1' }))
+    await openGroup(wrapper, '空间')
 
     expect(wrapper.text()).toContain('信息牌位置由锚点确定')
-    expect(wrapper.text()).toContain('坐标（当前不生效）')
+    expect(wrapper.text()).not.toContain('后备坐标')
+    expect(wrapper.text()).toContain('独立坐标')
   })
 
-  it('没锚定时不说这句，也不给坐标加不生效标记', () => {
+  it('没锚定时不说这句，也不给坐标加不生效标记', async () => {
     const wrapper = mountInspector(panelOf())
+    await openGroup(wrapper, '空间')
 
     expect(wrapper.text()).not.toContain('不生效')
   })
 
-  it('锚定到一个不存在的锚点时报出来', () => {
+  it('锚定到一个不存在的锚点时报出来', async () => {
     const wrapper = mountInspector(panelOf({ anchorId: 'ghost' }))
+    await openGroup(wrapper, '空间')
 
     expect(wrapper.text()).toContain('ghost 不存在')
   })
 
   it('下拉里有「不锚定」这一档，改回去就用自己的坐标', async () => {
     const wrapper = mountInspector(panelOf({ anchorId: 'a1' }))
+    await openGroup(wrapper, '空间')
     await selectByLabel(wrapper, '锚定').setValue('')
 
     expect(written(wrapper).anchorId).toBe('')
@@ -153,6 +196,7 @@ describe('锚点与坐标二选一', () => {
 describe('从视口拾取位置', () => {
   it('没锚定时给拾取按钮，点一下请求拾取', async () => {
     const wrapper = mountInspector(panelOf())
+    await openGroup(wrapper, '空间')
 
     const button = wrapper
       .findAll('button')
@@ -165,6 +209,7 @@ describe('从视口拾取位置', () => {
 
   it('拾取中按钮变成取消，点一下取消拾取', async () => {
     const wrapper = mountInspector(panelOf(), true)
+    await openGroup(wrapper, '空间')
 
     const button = wrapper
       .findAll('button')
@@ -176,8 +221,9 @@ describe('从视口拾取位置', () => {
   })
 
   // 锚定生效时位置由锚点定，拾取回来的坐标写了也没反应
-  it('锚定之后不给拾取按钮', () => {
+  it('锚定之后不给拾取按钮', async () => {
     const wrapper = mountInspector(panelOf({ anchorId: 'a1' }))
+    await openGroup(wrapper, '空间')
 
     expect(wrapper.text()).not.toContain('从视口拾取位置')
   })
@@ -186,6 +232,7 @@ describe('从视口拾取位置', () => {
 describe('旋转', () => {
   it('固定朝向档给旋转输入，改一轴整份写回', async () => {
     const wrapper = mountInspector(panelOf({ billboard: 'fixed' }))
+    await openGroup(wrapper, '空间')
 
     expect(wrapper.text()).toContain('旋转')
     // ⚠ DtNumberInput 要 change 才落定，input 只改显示
@@ -196,8 +243,9 @@ describe('旋转', () => {
   })
 
   // 另两档朝向每帧被相机接管，摆一个改了没反应的输入框比没有更糟
-  it('跟随相机的两档不摆旋转控件', () => {
+  it('跟随相机的两档不摆旋转控件', async () => {
     const wrapper = mountInspector(panelOf({ billboard: 'face' }))
+    await openGroup(wrapper, '空间')
 
     expect(wrapper.find('input[aria-label="Y°"]').exists()).toBe(false)
     expect(wrapper.text()).not.toContain('视口操作')
@@ -205,6 +253,7 @@ describe('旋转', () => {
 
   it('固定朝向且没锚定时给手柄模式切换，切到旋转', async () => {
     const wrapper = mountInspector(panelOf({ billboard: 'fixed' }))
+    await openGroup(wrapper, '空间')
 
     const rotate = wrapper
       .findAll('button')
@@ -216,10 +265,11 @@ describe('旋转', () => {
   })
 
   // 锚定的牌没有手柄可拖，切换摆出来也是空的
-  it('锚定之后旋转输入还在，手柄切换收起', () => {
+  it('锚定之后旋转输入还在，手柄切换收起', async () => {
     const wrapper = mountInspector(
       panelOf({ billboard: 'fixed', anchorId: 'a1' }),
     )
+    await openGroup(wrapper, '空间')
 
     expect(wrapper.text()).toContain('旋转')
     expect(wrapper.text()).not.toContain('视口操作')
@@ -227,8 +277,9 @@ describe('旋转', () => {
 })
 
 describe('卡片宽度', () => {
-  it('0 表达为「按内容自适应」，开关是开的', () => {
+  it('0 表达为「按内容自适应」，开关是开的', async () => {
     const wrapper = mountInspector(panelOf())
+    await openGroup(wrapper, '外观')
 
     expect(switchByLabel(wrapper, '宽度按内容自适应').props('modelValue')).toBe(
       true,
@@ -238,6 +289,7 @@ describe('卡片宽度', () => {
 
   it('关掉自适应给一个非 0 的具体宽度', async () => {
     const wrapper = mountInspector(panelOf())
+    await openGroup(wrapper, '外观')
     await switchByLabel(wrapper, '宽度按内容自适应').setValue(false)
 
     expect(written(wrapper).style.width).toBeGreaterThan(0)
@@ -249,6 +301,7 @@ describe('卡片宽度', () => {
       ...panel,
       style: { ...panel.style, width: 320 },
     })
+    await openGroup(wrapper, '外观')
     await switchByLabel(wrapper, '宽度按内容自适应').setValue(true)
 
     expect(written(wrapper).style.width).toBe(0)
@@ -269,6 +322,7 @@ describe('整份写回', () => {
 
   it('改外观只换 style，其余原样带过去', async () => {
     const wrapper = mountInspector(panelOf())
+    await openGroup(wrapper, '外观')
     await switchByLabel(wrapper, '入场动画').setValue(true)
 
     const next = written(wrapper)
@@ -292,8 +346,9 @@ describe('整份写回', () => {
 })
 
 describe('外观预设', () => {
-  it('命中的预设是按压态，未命中的弹起', () => {
+  it('命中的预设是按压态，未命中的弹起', async () => {
     const wrapper = mountInspector(panelOf())
+    await openGroup(wrapper, '外观')
 
     expect(
       wrapper
@@ -309,6 +364,7 @@ describe('外观预设', () => {
 
   it('点一个预设把它那套开关整组写进 style', async () => {
     const wrapper = mountInspector(panelOf())
+    await openGroup(wrapper, '外观')
 
     await wrapper.get('[data-test="panel-preset-tech-hud"]').trigger('click')
 

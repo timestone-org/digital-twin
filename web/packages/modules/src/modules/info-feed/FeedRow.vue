@@ -10,6 +10,7 @@ import { computed } from 'vue'
 
 import type { FeedRowView } from './feed'
 import type { FeedLook } from './look'
+import { FEED_LEVEL_ALIASES } from './options'
 
 const props = defineProps<{
   row: FeedRowView
@@ -59,7 +60,14 @@ function onPick(event: MouseEvent): void {
         >{{ row.issue.mark }}</span
       >
     </DtTooltip>
-    <span v-if="look.show.dot" class="if-dot" aria-hidden="true" />
+    <span
+      v-if="look.show.dot"
+      class="if-dot"
+      :class="{
+        'if-dot--danger': FEED_LEVEL_ALIASES.danger.includes(row.level),
+      }"
+      aria-hidden="true"
+    />
     <span v-if="showLevel" class="if-level">{{ row.label }}</span>
     <span class="if-text" :title="fullText">{{ row.text }}</span>
     <span v-if="showTime" class="if-time">{{ row.time }}</span>

@@ -46,6 +46,7 @@ function row(over: Partial<ListRow> = {}): ListRow {
   return {
     key: 'row-a',
     index: 0,
+    numericValue: 1,
     label: '一号机组',
     group: '',
     tag: '',

@@ -98,6 +98,14 @@ export function tooltipStyle(
     borderColor: theme.tooltipBorder || undefined,
     borderWidth: theme.tooltipBorder ? 1 : 0,
     textStyle: { fontSize: opts.fontSize ?? 12, ...withColor(theme.text) },
+    ...(theme.cockpit
+      ? {
+          confine: true,
+          borderRadius: 10,
+          extraCssText:
+            'backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);',
+        }
+      : {}),
   }
 }
 
@@ -221,7 +229,9 @@ export function categoryAxis(
     boundaryGap: opts.boundaryGap ?? true,
     inverse: opts.inverse,
     axisLabel,
-    axisLine: { lineStyle: { ...withColor(theme.axisLine) } },
+    axisLine: theme.cockpit
+      ? { show: false }
+      : { lineStyle: { ...withColor(theme.axisLine) } },
     axisTick: { show: false },
     nameTextStyle: {
       fontSize: opts.nameFontSize ?? 11,
@@ -574,10 +584,12 @@ export function visualMapContinuous(
  * @param config 模块整份配置
  */
 export function animationOpts(config: Record<string, unknown>): OptionFragment {
-  const duration = readNumber(config.animationDuration, 600)
+  const requested = readNumber(config.animationDuration, 600)
+  const duration = requested >= 0 ? requested : 600
   return {
     animation: config.animation === true,
-    animationDuration: duration >= 0 ? duration : 600,
+    animationDuration: duration,
+    ...(config.animation === true ? { animationDurationUpdate: duration } : {}),
     animationEasing: 'cubicOut',
   }
 }

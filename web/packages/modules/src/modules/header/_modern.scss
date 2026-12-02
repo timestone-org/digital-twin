@@ -1,0 +1,205 @@
+// 分区轮廓只裁装饰层，内容区仍使用完整的页头矩形。
+
+.dt-header--terrace,
+.dt-header--folio,
+.dt-header--horizon {
+  --dt-header-line: transparent;
+
+  &::before {
+    display: none;
+  }
+}
+
+.dt-header__design {
+  --header-ink: var(--dt-header-accent);
+  --header-tint: var(--dt-header-secondary);
+  --header-paper: var(--surface-base);
+  --header-edge: color-mix(in srgb, var(--header-ink) 48%, transparent);
+  --header-rim: color-mix(in srgb, var(--header-tint) 46%, transparent);
+
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.dt-header__plane,
+.dt-header__design::before,
+.dt-header__design::after,
+.dt-header__plane::before,
+.dt-header__plane::after {
+  position: absolute;
+  pointer-events: none;
+}
+
+// 悬浮中庭：中段逐级探出，两侧折面在接近中段处留出一段透底间隙。
+.dt-header--terrace .dt-header__design {
+  &::before,
+  &::after {
+    content: '';
+    inset-block: 13% 20%;
+    width: 27.4%;
+    clip-path: polygon(0 0, 98% 0, 100% 20%, 96% 100%, 1% 100%, 0 86%);
+    background:
+      linear-gradient(var(--header-edge), var(--header-edge)) top / 100% 1px
+        no-repeat,
+      linear-gradient(95deg, transparent 58%, var(--header-edge)) bottom / 100%
+        2px no-repeat,
+      linear-gradient(
+        110deg,
+        color-mix(in srgb, var(--header-ink) 18%, transparent),
+        color-mix(in srgb, var(--header-ink) 9%, var(--header-paper))
+      );
+  }
+
+  &::before {
+    left: 0.6%;
+  }
+  &::after {
+    right: 0.6%;
+    --header-edge: var(--header-rim);
+    transform: scaleX(-1);
+    background-color: color-mix(in srgb, var(--header-tint) 14%, transparent);
+  }
+
+  .dt-header__plane {
+    inset: 2% 27.8% 4%;
+    --ledge: polygon(
+      0 0,
+      100% 0,
+      97% 61%,
+      93% 61%,
+      90% 81%,
+      81% 81%,
+      79% 100%,
+      21% 100%,
+      19% 81%,
+      10% 81%,
+      7% 61%,
+      3% 61%
+    );
+
+    clip-path: var(--ledge);
+    background: linear-gradient(
+      108deg,
+      var(--header-ink),
+      var(--border-strong) 42%,
+      var(--header-tint)
+    );
+  }
+  .dt-header__plane::before {
+    content: '';
+    inset: 1px 2px 2px;
+    clip-path: var(--ledge);
+    background:
+      radial-gradient(
+        ellipse at 8% 0%,
+        color-mix(in srgb, var(--header-ink) 25%, transparent),
+        transparent 58%
+      ),
+      linear-gradient(
+        150deg,
+        var(--header-paper),
+        color-mix(in srgb, var(--header-tint) 14%, var(--header-paper))
+      );
+  }
+}
+
+// 侧章叠页：左侧是一张带折角的主面，后层纸边向右露出，右端留给状态或时钟。
+.dt-header--folio .dt-header__design {
+  &::before {
+    content: '';
+    inset: 14% 31% 6% 1.4%;
+    border-radius: 4px;
+    clip-path: polygon(0 0, 100% 0, 95% 100%, 0 100%);
+    background: linear-gradient(100deg, var(--header-edge), var(--header-rim));
+  }
+  &::after {
+    content: '';
+    inset: 20% 0.8% 20% 73%;
+    border-inline-start: 2px solid var(--header-rim);
+    border-radius: 3px 12px 12px 3px;
+    background: linear-gradient(
+      95deg,
+      color-mix(in srgb, var(--header-tint) 14%, transparent),
+      var(--surface-panel)
+    );
+  }
+  .dt-header__plane {
+    inset: 4% 32.5% 14% 0.6%;
+    overflow: hidden;
+    border-radius: 5px;
+    clip-path: polygon(0 0, 100% 0, 95.5% 100%, 0 100%);
+    background:
+      linear-gradient(
+        112deg,
+        transparent 91%,
+        color-mix(in srgb, var(--header-tint) 24%, transparent) 91%
+      ),
+      linear-gradient(
+        100deg,
+        color-mix(in srgb, var(--header-ink) 28%, var(--header-paper)),
+        var(--header-paper) 78%
+      );
+    box-shadow: inset 0 1px var(--header-edge);
+  }
+  .dt-header__plane::before {
+    content: '';
+    inset: 16% auto 16% 0;
+    width: 3px;
+    border-radius: 2px;
+    background: var(--header-ink);
+  }
+}
+
+// 弧光天际：同心椭圆的一段弧在中轴下沉，色带只经过标题区的下缘。
+.dt-header--horizon .dt-header__design {
+  background:
+    radial-gradient(
+      ellipse at 4% 110%,
+      color-mix(in srgb, var(--header-ink) 22%, transparent),
+      transparent 46%
+    ),
+    radial-gradient(
+      ellipse at 98% 108%,
+      color-mix(in srgb, var(--header-tint) 25%, transparent),
+      transparent 45%
+    );
+
+  .dt-header__plane,
+  &::before,
+  &::after {
+    inset: 0;
+    background: linear-gradient(90deg, var(--header-ink), var(--header-tint));
+  }
+  .dt-header__plane {
+    mask-image: radial-gradient(
+      ellipse 104% 159% at 50% -67%,
+      transparent 83%,
+      color-mix(in srgb, var(--fx-const-opaque) 22%, transparent) 99.3%,
+      var(--fx-const-opaque) 99.5% 100%,
+      transparent 100.5%
+    );
+  }
+  &::before {
+    content: '';
+    opacity: 0.5;
+    mask-image: radial-gradient(
+      ellipse 112% 172% at 54% -79%,
+      transparent 99.2%,
+      var(--fx-const-opaque) 99.5% 100%,
+      transparent 100.5%
+    );
+  }
+  &::after {
+    content: '';
+    opacity: 0.32;
+    mask-image: radial-gradient(
+      ellipse 115% 157% at 47% -60%,
+      transparent 99.2%,
+      var(--fx-const-opaque) 99.5% 100%,
+      transparent 100.5%
+    );
+  }
+}

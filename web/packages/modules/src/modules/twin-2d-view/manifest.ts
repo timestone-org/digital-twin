@@ -76,6 +76,9 @@ const PREVIEW_SCENE = {
   ],
 }
 
+const SCENE_EDITOR_HELP =
+  '打开 2D 孪生编辑器，拖入节点、连接管线、添加标注，并给图元设置数据绑定。保存后可在大屏查看整图。'
+
 export default defineModule({
   type: 'twin-2d-view',
   description:
@@ -99,6 +102,16 @@ export default defineModule({
   contentKeys: ['title', TWIN_2D_CONFIG_KEY, 'showSprite'],
   configSchema: [
     {
+      key: TWIN_2D_CONFIG_KEY,
+      label: '2D 孪生画面',
+      type: 'object',
+      group: '画面',
+      // ⚠ 刻意不给 fields：图元树、变体、定长数组这些形状两列通用表单表达不了。
+      //   属性面板对「object 且无 fields」的字段渲染成只读摘要 + 子编辑器入口
+      span: 'full',
+      help: SCENE_EDITOR_HELP,
+    },
+    {
       key: 'title',
       label: '标题',
       type: 'string',
@@ -108,16 +121,7 @@ export default defineModule({
       span: 'full',
       help: '留空则不显示标题条。',
     },
-    {
-      key: TWIN_2D_CONFIG_KEY,
-      label: '2D 孪生画面',
-      type: 'object',
-      group: '画面',
-      // ⚠ 刻意不给 fields：图元树、变体、定长数组这些形状两列通用表单表达不了。
-      //   属性面板对「object 且无 fields」的字段渲染成只读摘要 + 子编辑器入口
-      span: 'full',
-      help: '节点、连线、标注与节点样式都由 2D 孪生编辑器写入。',
-    },
+
     {
       key: 'fitMode',
       label: '缩放方式',
@@ -140,7 +144,7 @@ export default defineModule({
       span: 'half',
       // 其余三档的意思就是「把某一轴填满」，再乘一个安全留白就填不满了
       when: { key: 'fitMode', in: ['contain'] },
-      help: '只在「完整显示」下有意义。',
+      help: '在「完整显示」基础上给画面四周留出空间。数值越大，图面越小。',
     },
     {
       key: 'showSprite',
@@ -149,7 +153,7 @@ export default defineModule({
       group: '画面',
       default: true,
       span: 'half',
-      help: '关闭后不显示内置 sprite 图标；素材图标和自定义图元不受影响。',
+      help: '用于显示图元所引用的内置符号。通过素材库添加的图标单独加载。',
     },
     {
       key: 'animateFlow',
@@ -157,7 +161,7 @@ export default defineModule({
       type: 'boolean',
       group: '运行态',
       // ⚠ 同样刻意不给 default：缺省即 false = 不动，存量大屏零回归
-      span: 'full',
+      span: 'half',
       help: '全局开关；关闭时忽略各连线样式中的流动配置。',
     },
     {
@@ -171,7 +175,7 @@ export default defineModule({
       step: FLOW_SPEED_STEP,
       span: 'half',
       when: { key: 'animateFlow', in: [true] },
-      help: '全局倍率：最终时长 = 样式里的基准时长 ÷ 这个值。',
+      help: '以连线样式中的原始速度为基准。1 倍保持原速，2 倍让相同路径的播放时间减半。',
     },
   ],
   bindings: [...TWIN_2D_VIEW_BINDINGS],
@@ -190,7 +194,7 @@ export default defineModule({
     configKey: TWIN_2D_CONFIG_KEY,
     routeName: 'twin-2d-editor',
     label: '打开 2D 孪生编辑器',
-    hint: '在 2D 孪生编辑器中维护节点、连线、标注与节点样式。',
+    hint: SCENE_EDITOR_HELP,
   },
   bindingRowLabels: (config) =>
     twin2dRowLabels(normalizeTwin2dConfig(config[TWIN_2D_CONFIG_KEY])),

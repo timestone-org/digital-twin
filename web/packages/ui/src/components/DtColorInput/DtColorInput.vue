@@ -3,7 +3,7 @@
  * @fileoverview DtColorInput —— 颜色取值（v-model:string）：取色块 + 文本 + 预设色板。
  * 纯受控，自己不规范化取值；接受的写法与解析规则见 ./color.ts。
  */
-import { computed, ref } from 'vue'
+import { computed, ref, useAttrs } from 'vue'
 import { DT_CONTROL_DEFAULT_SIZE } from '@dt/contracts'
 import type { DtSize } from '@dt/contracts'
 import DtField from '../DtField/DtField.vue'
@@ -13,6 +13,13 @@ import { resolveColorToHex, toCssColor } from './color'
 // 取值解析不出颜色时喂给原生取色器的初值。刻意用黑而不是品牌色：
 // 它表示的是「没解析出来」，用主题色会让用户以为当前值就是那个色
 const UNRESOLVED_HEX = '#000000'
+
+const attrs = useAttrs()
+const accessibleLabel = computed(
+  () =>
+    props.label ??
+    (typeof attrs['aria-label'] === 'string' ? attrs['aria-label'] : '颜色'),
+)
 
 const props = withDefaults(
   defineProps<{
@@ -74,6 +81,9 @@ function onPick(event: Event): void {
     :required="required"
     :size="size"
   >
+    <template v-if="$slots['label-extra']" #label-extra
+      ><slot name="label-extra"
+    /></template>
     <template #default="{ id, describedby, invalid }">
       <div
         ref="rootEl"
@@ -92,7 +102,7 @@ function onPick(event: Event): void {
               class="dt-color__native"
               :value="nativeHex"
               :disabled="disabled"
-              :aria-label="label ?? '颜色'"
+              :aria-label="accessibleLabel"
               :aria-invalid="invalid || undefined"
               :aria-describedby="describedby"
               @input="onPick"
@@ -105,7 +115,7 @@ function onPick(event: Event): void {
             :placeholder="placeholder"
             :size="size"
             :disabled="disabled"
-            :aria-label="`${label ?? '颜色'}取值`"
+            :aria-label="`${accessibleLabel}取值`"
             spellcheck="false"
             @update:model-value="set"
           />

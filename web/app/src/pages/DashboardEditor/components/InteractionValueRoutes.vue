@@ -6,7 +6,7 @@
  */
 import { computed } from 'vue'
 import type { InteractionNavigateByValueAction } from '@dt/contracts'
-import { DtButton, DtField, DtInput, DtIconButton } from '@dt/ui'
+import { DtButton, DtInput, DtIconButton } from '@dt/ui'
 
 import DashboardRefControl from '@/features/dashboard/controls/DashboardRefControl.vue'
 import { useRowKeys } from '@/features/dashboard/rowKeys'
@@ -83,39 +83,42 @@ function onTarget(key: string, raw: unknown): void {
   <div
     v-for="row in rows"
     :key="row.key"
-    class="flex flex-col gap-1"
+    class="dt-config-grid"
     data-test="ix-route"
   >
-    <div class="flex items-end gap-2">
-      <DtInput
-        size="sm"
-        label="选中值"
-        :model-value="row.route.value"
-        placeholder="控件上抛的值"
-        data-test="ix-route-value"
-        @update:model-value="onValue(row.key, $event)"
-      />
-      <DtButton
-        size="sm"
-        variant="ghost"
-        intent="danger"
-        icon="trash"
-        aria-label="删除这一条"
-        data-test="ix-route-remove"
-        @click="remove(row.key)"
-      />
-    </div>
-    <DtField label="跳到这张大屏" size="sm">
+    <DtInput
+      size="sm"
+      label="选中值"
+      :model-value="row.route.value"
+      placeholder="触发事件携带的值"
+      help="匹配到这个值时跳转到下面选择的大屏。相同值按列表顺序匹配第一条。"
+      data-test="ix-route-value"
+      @update:model-value="onValue(row.key, $event)"
+    >
+      <template #actions>
+        <DtButton
+          size="sm"
+          variant="ghost"
+          intent="danger"
+          icon="trash"
+          aria-label="删除这一条"
+          data-test="ix-route-remove"
+          @click="remove(row.key)"
+        />
+      </template>
+    </DtInput>
+    <fieldset class="m-0 min-w-0 border-0 p-0">
+      <legend class="mb-1.5 text-xs text-text-secondary">跳到这张大屏</legend>
       <DashboardRefControl
         :field="NAVIGATE_TARGET_FIELD"
         :value="row.route.target"
         data-test="ix-route-target"
         @update="onTarget(row.key, $event)"
       />
-    </DtField>
+    </fieldset>
     <p
       v-if="row.warning !== ''"
-      class="m-0 text-2xs text-status-warning"
+      class="dt-config-grid__wide m-0 text-2xs text-status-warning"
       data-test="ix-route-warning"
     >
       {{ row.warning }}

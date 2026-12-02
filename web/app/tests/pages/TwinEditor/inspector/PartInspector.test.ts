@@ -202,7 +202,11 @@ describe('显隐', () => {
     const wrapper = mountPart()
 
     expect(wrapper.text()).toContain('初始可见')
-    expect(wrapper.text()).toContain('距离规则仅在大屏运行时生效')
+    expect(
+      wrapper
+        .get('button[aria-label="初始可见说明"]')
+        .attributes('aria-haspopup'),
+    ).toBe('dialog')
   })
 
   it('改显隐回的是整份部件，节点原样带上', async () => {

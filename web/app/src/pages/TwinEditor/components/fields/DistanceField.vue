@@ -14,7 +14,14 @@ import {
   type TwinDistanceRef,
   type TwinDistanceRule,
 } from '@dt/twin-config'
-import { DtButton, DtNumberInput, DtSelect, DtSwitch, useToast } from '@dt/ui'
+import {
+  DtButton,
+  DtHelpTip,
+  DtNumberInput,
+  DtSelect,
+  DtSwitch,
+  useToast,
+} from '@dt/ui'
 import { computed } from 'vue'
 
 import { useTwinMeasure } from '../../scripts/twinMeasure'
@@ -22,6 +29,7 @@ import { useTwinMeasure } from '../../scripts/twinMeasure'
 const props = defineProps<{
   modelValue: TwinDistanceRule | null
   label: string
+  required?: boolean
   /** 打开开关时给的初值，缺省 10。 */
   fallback?: number
 }>()
@@ -92,40 +100,62 @@ function fillMeasured(): void {
     <div class="flex items-center justify-between gap-2">
       <span class="text-xs text-text-secondary">{{ label }}</span>
       <DtSwitch
+        v-if="!required"
         :model-value="enabled"
         :aria-label="label"
         size="sm"
         @update:model-value="toggle"
       />
     </div>
-    <div
-      v-if="modelValue !== null"
-      class="grid grid-cols-[1fr_1fr_auto] gap-1.5"
-    >
+    <div v-if="modelValue !== null" class="distance-field__controls">
+      <DtSelect
+        :model-value="modelValue.ref"
+        :options="options"
+        label="参考系"
+        :aria-label="`${label} 参考系`"
+        size="sm"
+        @update:model-value="writeRef"
+      >
+        <template #label-extra>
+          <DtHelpTip
+            :label="`${label}参考系说明`"
+            text="从相机量到所选目标。轨道中心是镜头的注视点，本元素是当前元素的位置。部件中心是所选部件的包围盒中心，仅适用于部件。切换参考系后，可用尺子重新获取当前距离。"
+          />
+        </template>
+      </DtSelect>
       <DtNumberInput
         :model-value="modelValue.value"
         :range="{ min: 0, step: 0.5 }"
+        label="距离阈值"
         :aria-label="`${label} 阈值`"
         size="sm"
         :steppers="false"
         @update:model-value="writeValue"
-      />
-      <DtSelect
-        :model-value="modelValue.ref"
-        :options="options"
-        :aria-label="`${label} 参考系`"
-        size="sm"
-        @update:model-value="writeRef"
-      />
-      <DtButton
-        variant="soft"
-        intent="neutral"
-        size="sm"
-        icon="ruler"
-        :aria-label="`${label} 获取当前距离`"
-        :title="`将相机调整至目标位置，使用当前${REF_LABELS[modelValue.ref]}的距离作为阈值`"
-        @click="fillMeasured"
-      />
+      >
+        <template #actions>
+          <DtButton
+            variant="soft"
+            intent="neutral"
+            size="sm"
+            icon="ruler"
+            :aria-label="`${label} 获取当前距离`"
+            :title="`获取当前${REF_LABELS[modelValue.ref]}的距离`"
+            @click="fillMeasured"
+          />
+        </template>
+      </DtNumberInput>
     </div>
   </div>
 </template>
+
+<style scoped lang="scss">
+.distance-field__controls {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+  align-items: start;
+  gap: 0.5rem;
+  > * {
+    min-width: 0;
+  }
+}
+</style>

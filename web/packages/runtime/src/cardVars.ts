@@ -24,6 +24,7 @@ export const CARD_BORDER_STYLE_OPTIONS = [
   // 呼吸描边：细线 + 明暗呼吸（--card-border ⇄ --card-border-hover），刻意不叠任何
   // 阴影——这正是它与 glow（常亮外发光）的根本区别
   { value: 'breathe', label: '呼吸描边' },
+  { value: 'glass', label: '玻璃细边' },
   { value: 'none', label: '无边框' },
 ] as const
 
@@ -150,6 +151,7 @@ function frameVars(chrome: CardChrome): Record<string, string> {
   put(out, '--card-corner-color', rawOf(chrome, 'cornerColor'))
   put(out, '--card-title-color', rawOf(chrome, 'titleColor'))
   put(out, '--card-radius', pxOf(chrome, 'radius'))
+  put(out, '--card-content-padding', pxOf(chrome, 'contentPadding'))
   // 四角与标题只在**显式关闭**时注入 none：缺省与 true 都走继承，标题照常显示
   if (chrome.corners === false) out['--card-corner-display'] = 'none'
   if (chrome.showTitle === false) out['--card-title-display'] = 'none'
@@ -235,6 +237,10 @@ function titleMotionVars(chrome: CardChrome): Record<string, string> {
   }
   put(out, '--card-title-anim-dur', secOf(chrome, 'titlePulseDuration'))
   const rule = chrome.titleRule
+  if (rule === 'none') {
+    out['--card-title-rule-display'] = 'none'
+    out['--card-title-text-flex'] = '1 1 0%'
+  }
   if (rule === 'line' || rule === 'hatch') {
     out['--card-title-rule-display'] = 'block'
     // 装饰带要吃掉标题右侧余量，故把文字的 flex-grow 从 1 改成 0。
@@ -409,7 +415,11 @@ export function resolveCardChrome(
   return {
     isFramed,
     style: Object.keys(vars).length === 0 ? undefined : vars,
-    classes: isFramed ? cardChromeClasses(chrome) : [],
+    classes: isFramed
+      ? cardChromeClasses(chrome)
+      : isBare && chrome.borderStyle === 'glass'
+        ? ['dt-module--glass-surface']
+        : [],
     overlay: isBare ? bareBorderClasses(chrome) : [],
   }
 }

@@ -166,6 +166,7 @@ describe('信息卡片的字段预算', () => {
     expect(subField(CARD_ITEMS_KEY, 'icon')).toEqual({
       key: 'icon',
       label: '素材图标',
+      group: '标记与联动',
       type: 'image',
       default: '',
       help: expect.any(String) as string,

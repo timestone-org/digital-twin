@@ -22,7 +22,7 @@ import type {
   Twin2dRootPatch,
   Twin2dVariant,
 } from '@dt/twin2d'
-import { DtButton, DtSelect } from '@dt/ui'
+import { DtButton, DtHelpTip, DtSelect } from '@dt/ui'
 import { computed } from 'vue'
 
 import { findTwin2dPrim } from '../../scripts/primOps'
@@ -122,6 +122,10 @@ function onBlur(): void {
         <span class="min-w-0 flex-1 truncate text-xs text-text-secondary">
           {{ seatText }}
         </span>
+        <DtHelpTip
+          label="变体优先级说明"
+          text="所有命中的变体都按列表顺序应用。例如两条变体都修改同一图元的填充色，排在后面的颜色生效；只由前一条设置的属性会保留。"
+        />
         <DtButton
           size="xs"
           variant="ghost"
@@ -146,7 +150,7 @@ function onBlur(): void {
         />
       </div>
       <p class="text-xs text-text-disabled" data-test="variant-order-hint">
-        命中的变体按这张表的次序一条条盖上去，排在后面的盖住前面的。
+        同一属性以排在后面的变体为准。
       </p>
     </section>
 

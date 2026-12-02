@@ -73,11 +73,12 @@ export function evaluateTableRules(
 /** 规则行最前面那一格：这条规则管哪一列。 */
 const COLUMN_FIELD: ConfigField = {
   key: 'column',
-  label: '管哪一列',
+  group: '命中条件',
+  label: '适用列',
   type: 'enum',
   default: '',
   options: [...TABLE_RULE_COLUMNS],
-  help: '这条规则只判这一列的读数。选「全部列」要当心：各列量纲不同，同一个阈值套到别的列上会给出完全合法却毫无意义的颜色。',
+  help: '按列键选择，例如 c2 只检查第二个绑定子槽。选择「全部列」会对每个数值单元格应用同一阈值。',
 }
 
 /**
@@ -100,7 +101,7 @@ export function tableRulesField(): ConfigField {
     valueRulesField(
       TABLE_RULES_KEY,
       '值规则',
-      '按声明顺序取首个命中，高危规则放前面；颜色留空跟随严重度语义色，填则只填 var(--…)。⚠ 规则只给单元格文字上色，不改单位与小数位。',
+      '每个单元格按列键和原始数值从上到下匹配规则。命中首条后改变文字颜色，可开启闪烁；鼠标悬停可查看规则文案。',
     ),
   )
 }

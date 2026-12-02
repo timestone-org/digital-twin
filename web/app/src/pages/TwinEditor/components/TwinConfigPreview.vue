@@ -24,7 +24,10 @@ import {
 } from '../scripts/previewData'
 import { roamPreviewOf } from '../scripts/previewContext'
 import { useRememberedOpen } from '../scripts/rememberedOpen'
+import type { SubEditorAppearance } from '@/features/dashboard/useSubEditorAppearance'
+
 const props = defineProps<{
+  dashboard?: SubEditorAppearance | null | undefined
   node: DashboardNodePayload | null
   config: TwinConfig
   selection: TwinSelection
@@ -126,6 +129,9 @@ function selectPartMode(value: string): void {
 }
 function showPartMode(value: 'detail' | 'click'): void {
   selectPartMode(value)
+  showConfiguration()
+}
+function showConfiguration(): void {
   open.value = true
   mode.value = 'configure'
 }
@@ -139,6 +145,7 @@ function closePartDetailEdit(): void {
   stopTransient()
 }
 defineExpose({
+  showConfiguration,
   showPartMode,
   editPartDetailView,
   playRoam: () => issue('roam-play'),
@@ -146,7 +153,7 @@ defineExpose({
 })
 // ⚠ 收起要记住、换选中不重开：它钉在视口右下角，一点大纲就弹回来会盖住刚选中的东西。
 //   只有显式的预览动作（部件点击/详情预览、漫游试播）才替用户打开
-const open = useRememberedOpen(PREVIEW_OPEN_KEY, true)
+const open = useRememberedOpen(PREVIEW_OPEN_KEY, false)
 const wide = ref(false)
 const mode = ref('configure')
 const preview = computed(() =>
@@ -228,7 +235,8 @@ watch(
       aria-label="打开配置预览"
       title="打开配置预览"
       @click="open = true"
-    />
+      >配置预览</DtButton
+    >
     <section v-else class="config-preview__panel" aria-label="配置预览">
       <header class="flex items-center gap-1 border-b border-border-subtle p-1">
         <span class="min-w-0 flex-1 truncate text-xs" :title="preview.title">{{
@@ -321,6 +329,7 @@ watch(
       />
       <TwinRuntimePreview
         v-if="mode === 'runtime'"
+        :dashboard="dashboard"
         :node="node"
         :config="props.config"
         :bindings="bindings"

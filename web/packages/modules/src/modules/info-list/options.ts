@@ -181,6 +181,7 @@ export const LIST_ROW_FILTER_VALUES = valuesOf(LIST_ROW_FILTERS)
 export const LIST_ROW_SORTS = [
   { value: 'docOrder', label: '配置顺序' },
   { value: 'severity', label: '严重度降序' },
+  { value: 'valueDesc', label: '主读数降序（排行）' },
 ] as const satisfies readonly ConfigOption[]
 
 export type ListRowSort = (typeof LIST_ROW_SORTS)[number]['value']
@@ -198,6 +199,7 @@ export const LIST_TIME_SOURCE_VALUES = valuesOf(LIST_TIME_SOURCES)
 
 /** 前导列只收这三档：一张通用件表会让「把长描述塞进 24px 宽的列」配得出来。 */
 export const LIST_LEADS = [
+  { value: 'rank', label: '排行序号' },
   { value: 'none', label: '无' },
   { value: 'icon', label: '图标' },
   { value: 'badge', label: '徽章' },

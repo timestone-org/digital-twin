@@ -117,14 +117,17 @@ export default defineModule({
       itemSchema: [
         {
           key: 'name',
+          group: '指标与量程',
           label: '名称',
           type: 'string',
+          span: 'half',
           default: '',
           placeholder: '留空则按「第 N 轴」称呼',
           help: '雷达轴名称；重名项在状态图例中自动追加序号。',
         },
         {
           key: 'min',
+          group: '指标与量程',
           label: '量程下限',
           // ⚠ 是数字框不是滑杆：量纲不同的指标量程差着几个数量级，滑杆表达不了
           type: 'number',
@@ -133,6 +136,7 @@ export default defineModule({
         },
         {
           key: 'max',
+          group: '指标与量程',
           label: '量程上限',
           type: 'number',
           default: RADAR_AXIS_MAX_DEFAULT,
@@ -140,8 +144,10 @@ export default defineModule({
         },
         {
           key: 'unit',
+          group: '读数格式',
           label: '单位',
           type: 'string',
+          span: 'half',
           default: '',
           placeholder: '留空时使用模块设置',
           // ⚠ 不去首尾空格：「° C」这类带空格是用户显式的排版意图
@@ -149,6 +155,7 @@ export default defineModule({
         },
         {
           key: 'precision',
+          group: '读数格式',
           label: '小数位',
           // ⚠ 是数字框不是滑杆：滑杆没有空态，没配时面板上显示 0 而渲染按整块那一档
           //   走，两边对不上；而且拖过一次就再也回不到「跟随整块」
@@ -188,7 +195,11 @@ export default defineModule({
       span: 'half',
       help: '未配置任何有效轴时显示；有效轴不足三根时显示逐轴原因。',
     },
-    ...chartStyleField([...RADAR_STYLES], 'area'),
+    ...chartStyleField(
+      [...RADAR_STYLES],
+      'area',
+      '轮廓线便于比较边界，面积填充突出各组覆盖范围。每条指标轴按自己的量程绘制。',
+    ),
     {
       key: 'shape',
       label: '网格形状',

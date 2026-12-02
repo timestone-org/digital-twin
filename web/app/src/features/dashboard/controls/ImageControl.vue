@@ -123,6 +123,7 @@ function clearAsset(): void {
     </div>
     <DtInput
       v-else
+      :id="controlId"
       class="min-w-0 flex-1"
       :model-value="current"
       size="sm"
@@ -133,6 +134,7 @@ function clearAsset(): void {
     />
 
     <DtButton
+      :id="isRef ? controlId : undefined"
       variant="soft"
       size="sm"
       icon="folder-open"

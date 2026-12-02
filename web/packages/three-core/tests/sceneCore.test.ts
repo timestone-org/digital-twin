@@ -255,11 +255,44 @@ describe('模型摆放与取景', () => {
 
     frameObject(core, texturedMesh())
 
-    expect(core.camera.position.length()).toBeCloseTo(5.657, 2)
+    expect(core.camera.position.length()).toBeGreaterThan(Math.sqrt(3))
     expect(core.controls.target.toArray()).toEqual([0, 0, 0])
     expect(core.camera.near).toBeCloseTo(0.01, 6)
-    expect(core.camera.far).toBeCloseTo(113.14, 1)
+    expect(core.camera.far).toBeCloseTo(core.camera.position.length() * 20)
   })
+
+  it.each([0.45, 1.78])(
+    '宽高比 %s 时长厂房完整入画并有效利用视口',
+    (aspect) => {
+      const { core } = mount()
+      resizeScene(core, Math.round(aspect * 1000), 1000)
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(60, 5, 8))
+      mesh.position.set(43, -8, 17)
+      frameObject(core, mesh)
+      core.camera.updateMatrixWorld()
+
+      const corners: THREE.Vector3[] = []
+      for (const x of [-30, 30]) {
+        for (const y of [-2.5, 2.5]) {
+          for (const z of [-4, 4]) {
+            corners.push(
+              new THREE.Vector3(x, y, z)
+                .add(mesh.position)
+                .project(core.camera),
+            )
+          }
+        }
+      }
+      const extent = Math.max(
+        ...corners.map((p) => Math.max(Math.abs(p.x), Math.abs(p.y))),
+      )
+      expect(extent).toBeLessThan(0.92)
+      expect(extent).toBeGreaterThan(0.75)
+      for (const corner of corners) expect(Math.abs(corner.z)).toBeLessThan(1)
+      expect(core.controls.target.distanceTo(mesh.position)).toBeCloseTo(0)
+      disposeScene(core)
+    },
+  )
 
   it('空包围盒不动相机', () => {
     const { core } = mount()
@@ -268,6 +301,58 @@ describe('模型摆放与取景', () => {
     frameObject(core, new THREE.Group())
 
     expect(core.camera.position.toArray()).toEqual(before)
+  })
+
+  it('自动取景跟随异步变窄和变宽的视口，拖动接管后保持当前位置', () => {
+    const { core } = mount()
+    const model = new THREE.Mesh(new THREE.BoxGeometry(60, 5, 8))
+    resizeScene(core, 960, 600)
+    frameObject(core, model)
+    const wide = core.camera.position.clone()
+    resizeScene(core, 300, 600)
+    const narrow = core.camera.position.clone()
+    expect(narrow.length()).toBeGreaterThan(wide.length() * 2)
+    resizeScene(core, 960, 600)
+    expect(core.camera.position.distanceTo(wide)).toBeCloseTo(0)
+    core.controls.dispatchEvent({ type: 'start' })
+    resizeScene(core, 300, 600)
+    expect(core.camera.position.distanceTo(wide)).toBeCloseTo(0)
+    disposeScene(core)
+  })
+
+  it('异步尺寸变化保留已经应用的视点', () => {
+    const { core } = mount()
+    frameObject(core, texturedMesh())
+    applyCameraPose(core, { position: [7, 1, 3], target: [1, 1, -1], fov: 62 })
+    resizeScene(core, 300, 600)
+    expect(core.camera.position.toArray()).toEqual([7, 1, 3])
+    expect(core.controls.target.toArray()).toEqual([1, 1, -1])
+    expect(core.camera.fov).toBe(62)
+    disposeScene(core)
+  })
+
+  it('自转取景在长厂房转过一整圈时仍能看到所有角点', () => {
+    const { core } = mount()
+    resizeScene(core, 640, 720)
+    core.controls.autoRotate = true
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(65, 3, 4))
+    frameObject(core, mesh)
+    core.camera.updateMatrixWorld()
+    for (let step = 0; step < 36; step++) {
+      mesh.rotation.y = THREE.MathUtils.degToRad(step * 10)
+      mesh.updateMatrixWorld()
+      for (const x of [-32.5, 32.5]) {
+        for (const z of [-2, 2]) {
+          const corner = mesh
+            .localToWorld(new THREE.Vector3(x, 1.5, z))
+            .project(core.camera)
+          expect(Math.max(Math.abs(corner.x), Math.abs(corner.y))).toBeLessThan(
+            0.9,
+          )
+        }
+      }
+    }
+    disposeScene(core)
   })
 })
 

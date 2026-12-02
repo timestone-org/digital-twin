@@ -239,6 +239,9 @@ watch(
     :required="required"
     :size="size"
   >
+    <template v-if="$slots['label-extra']" #label-extra
+      ><slot name="label-extra"
+    /></template>
     <template #default="{ id, describedby, invalid }">
       <div
         ref="root"

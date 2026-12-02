@@ -9,6 +9,21 @@ describe('地理地图', () => {
   it('按需载入真实组件', async () => {
     expect((await manifest.component()).default).toBe(Component)
   })
+  it('高亮区域可从底图的全部有名区域选择，清除后不高亮空名边界', () => {
+    const wrapper = mount(Component, {
+      props: { config: { highlightRegion: '' }, values: {} },
+    })
+    const names = wrapper
+      .findAll('path title')
+      .map((title) => title.text())
+      .filter(Boolean)
+    const field = manifest.configSchema.find(
+      (item) => item.key === 'highlightRegion',
+    )
+    expect(field?.options?.map(({ value }) => value)).toEqual(['', ...names])
+    expect(wrapper.find('.geo-map__highlight').exists()).toBe(false)
+    wrapper.unmount()
+  })
   it('中心点和缩放使用设计坐标', () => {
     expect(project(104, 35.5, {})).toEqual({ x: 500, y: 330 })
     expect(project(110, 35.5, { zoom: 1 }).x).toBe(542)
@@ -33,6 +48,25 @@ describe('地理地图', () => {
     expect(rows[0]?.center).toBeNull()
     expect(regionViews(null, {})).toEqual([])
   })
+  it('切换站点涟漪与颜色保留键盘点击值', async () => {
+    const markers = [{ label: '北站', color: 'red' }]
+    const wrapper = mount(Component, {
+      props: { config: { markers }, values: {} },
+    })
+    expect(wrapper.find('.geo-map--ripple').exists()).toBe(false)
+    await wrapper.setProps({
+      config: { markers, markerRipple: true, markerLabelPill: true },
+    })
+    expect(
+      wrapper.get('.geo-map--ripple .geo-map__marker').attributes('style'),
+    ).toContain('color: red')
+    expect(wrapper.get('.geo-map__label-pill').text()).toBe('北站')
+    await wrapper.get('[role="button"]').trigger('keydown.enter')
+    expect(wrapper.emitted('interaction')).toEqual([
+      [{ event: 'click', value: '北站' }],
+    ])
+  })
+
   it('省级轮廓、高亮及站点点击正常', async () => {
     const wrapper = mount(Component, {
       props: {

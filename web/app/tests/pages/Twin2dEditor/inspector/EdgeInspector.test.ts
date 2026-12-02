@@ -424,3 +424,21 @@ describe('撤销分段', () => {
     expect(wrapper.emitted('endMerge')).toHaveLength(1)
   })
 })
+
+it('两端独立提供端口定位说明，交代周长优先与自动回退', async () => {
+  const wrapper = mountInspector(E1)
+  const ends = wrapper
+    .findAll('[role="group"]')
+    .filter((group) => group.find('button[aria-label="端口说明"]').exists())
+  expect(ends).toHaveLength(2)
+  for (const end of ends) {
+    const help = end.get('[aria-label="端口说明"]')
+    await help.trigger('click')
+    const explanation =
+      document.querySelector('.dt-help-tip__text')?.textContent
+    expect(explanation).toContain('优先使用沿边位置')
+    expect(explanation).toContain('端口缺失时')
+    await help.trigger('click')
+  }
+  wrapper.unmount()
+})

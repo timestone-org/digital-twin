@@ -3,6 +3,7 @@
  * ⚠ 风格里写一个清单外的键，面板照样存得进去，但渲染侧永远不读——全程无报错。
  */
 import { isChromeKey } from '@dt/contracts'
+import { mergeCardChrome, cardVars } from '@dt/runtime'
 import { describe, expect, it } from 'vitest'
 
 import {
@@ -10,6 +11,7 @@ import {
   CARD_STYLE_VARIANTS,
   CUSTOM_STYLE_ID,
   MINIMAL_OUTLINE_STYLE,
+  GLASS_STYLE,
   matchCardStyle,
   resetStylePatch,
 } from '@/features/dashboard/cardStyleVariants'
@@ -63,6 +65,22 @@ describe('回填判定', () => {
     expect(
       matchCardStyle({ ...MINIMAL_OUTLINE_STYLE, titlePadding: [10, 12, 8] }),
     ).toBe('minimal')
+  })
+
+  it('玻璃外观与极简描边互换时清除另一套的装饰参数', () => {
+    const glass = CARD_STYLE_VARIANTS.find((variant) => variant.id === 'glass')
+    const minimal = CARD_STYLE_VARIANTS.find(
+      (variant) => variant.id === 'minimal',
+    )
+    const toGlass = { ...MINIMAL_OUTLINE_STYLE, ...glass?.patch() }
+    expect(toGlass.titleRule).toBe('none')
+    const effective = mergeCardChrome(MINIMAL_OUTLINE_STYLE, GLASS_STYLE)
+    expect(cardVars(effective)['--card-title-rule-display']).not.toBe('block')
+    expect(matchCardStyle(toGlass)).toBe('glass')
+    expect(matchCardStyle({ ...GLASS_STYLE, titleRule: 'hatch' })).toBe(
+      CUSTOM_STYLE_ID,
+    )
+    expect(matchCardStyle({ ...toGlass, ...minimal?.patch() })).toBe('minimal')
   })
 
   it('动过一项就是自定义，不谎报成某个风格', () => {

@@ -7,6 +7,11 @@ import { ASSET_BASE_URL } from '@/config/app'
 export function installTwinModelHost(): void {
   configureTwinModelHost({
     dracoDecoderPath: `${import.meta.env.BASE_URL}draco/`,
+    exportScene: async (stage, layers) => {
+      const { exportTwinScene } =
+        await import('@/features/dashboard/exportTwinScene')
+      return exportTwinScene(stage, layers)
+    },
     resolveModelUrl: (ref, variant) =>
       modelVariantUrl(ASSET_BASE_URL, ref, variant),
   })

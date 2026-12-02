@@ -67,6 +67,7 @@ const COVERAGE: { source: string; type: string; presets: string[] }[] = [
  */
 const EXTRA_PRESETS = [
   'info-card:plain-grid',
+  'info-list:reading-rank',
   'gauge-card:arc-spectrum',
   'gauge-card:gauge-grid',
 ]
@@ -155,6 +156,6 @@ describe('参考仓那 15 个模块的落点', () => {
     )
 
     expect(all.filter((id) => !claimed.has(id))).toEqual(EXTRA_PRESETS)
-    expect(all).toHaveLength(22)
+    expect(all).toHaveLength(23)
   })
 })

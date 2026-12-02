@@ -181,6 +181,11 @@ function select(next: TwinSelection): void {
   selection.value = next
 }
 
+function testAnimation(mode: typeof animationTest.value): void {
+  animationTest.value = mode
+  if (mode !== 'live') configPreviewRef.value?.showConfiguration()
+}
+
 /** 锚点和信息牌先拾取位置，再创建并归夹。 */
 function addEntityOf(kind: TwinEntityKind, folderId?: string): void {
   viewport.cancelPick()
@@ -268,6 +273,7 @@ useUnsavedGuard(() => page.doc.value?.isDirty.value === true)
 <template>
   <AppShell
     title="孪生编辑器"
+    :compact-navigation-at="1440"
     :focus-mode="focusMode"
     :subtitle="page.dashboard.value?.name ?? ''"
     :back-to="backTo"
@@ -390,6 +396,7 @@ useUnsavedGuard(() => page.doc.value?.isDirty.value === true)
               />
               <TwinConfigPreview
                 ref="configPreviewRef"
+                :dashboard="page.dashboard.value"
                 :node="page.node.value"
                 :config="config"
                 :selection="selection"
@@ -433,7 +440,7 @@ useUnsavedGuard(() => page.doc.value?.isDirty.value === true)
               @patch="actions?.patchInspector($event)"
               @pick="binding.pickingFieldKey.value = $event"
               @drop="binding.drop"
-              @test="animationTest = $event"
+              @test="testAnimation"
             />
             <TwinRightPane
               v-else
@@ -442,6 +449,7 @@ useUnsavedGuard(() => page.doc.value?.isDirty.value === true)
               :config="config"
               :selection="selection"
               :model-nodes="modelNodes"
+              :animation-clips="animationClips"
               :picking="viewport.isPicking.value"
               :roam-previewing="roamPreviewing"
               :frame-origin="frameOrigin"

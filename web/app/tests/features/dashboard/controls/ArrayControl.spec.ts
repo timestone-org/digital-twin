@@ -136,6 +136,22 @@ describe('行移动', () => {
 })
 
 describe('行内编辑', () => {
+  it('长列表的初始折叠状态跟随行移动，折叠和展开不写入配置', async () => {
+    const wrapper = mountArray(rows('一', '二', '三'))
+    const panels = () => wrapper.findAll('button[aria-expanded]')
+    expect(
+      panels().map((button) => button.attributes('aria-expanded')),
+    ).toEqual(['true', 'false', 'false'])
+    await panels()[1]?.trigger('click')
+    expect(wrapper.emitted('update')).toBeUndefined()
+    await rowButton(wrapper, 1, '下移这一行').trigger('click')
+    const [next] = lastUpdate(wrapper)
+    await wrapper.setProps({ value: next })
+    expect(
+      panels().map((button) => button.attributes('aria-expanded')),
+    ).toEqual(['true', 'false', 'true'])
+  })
+
   it('子字段缺省值回显到控件，但不提前写进配置', () => {
     const wrapper = mountArray([{}], {
       itemSchema: [

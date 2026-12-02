@@ -201,6 +201,32 @@
   --motion-ease-exit: cubic-bezier(0.4, 0, 1, 1);
 
   /* —— 卡片复合层（默认引用语义层）—— */
+  --dashboard-chart-style: classic;
+  --dashboard-stage-image: none;
+  --fx-const-mesh-blue: rgba(30, 58, 138, 0.4);
+  --fx-const-mesh-purple: rgba(76, 29, 149, 0.32);
+  --fx-const-mesh-cyan: rgba(6, 182, 212, 0.16);
+  --dashboard-mesh-image:
+    radial-gradient(
+      ellipse at 9% 0%,
+      var(--fx-const-mesh-blue),
+      transparent 58%
+    ),
+    radial-gradient(
+      ellipse at 100% 10%,
+      var(--fx-const-mesh-purple),
+      transparent 55%
+    ),
+    radial-gradient(
+      ellipse at 52% 110%,
+      var(--fx-const-mesh-cyan),
+      transparent 55%
+    );
+  --dashboard-dot-image: radial-gradient(
+    circle at 1px 1px,
+    var(--border-subtle) 1px,
+    transparent 1.4px
+  );
   --card-bg: var(--surface-panel);
   --card-border: var(--border-default);
   --card-border-hover: var(--border-hover);

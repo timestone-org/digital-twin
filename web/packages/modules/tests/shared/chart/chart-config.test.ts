@@ -126,7 +126,7 @@ describe('开关类字段的缺省', () => {
     expect(tooltipFields()[0]).toMatchObject({
       key: 'showTooltip',
       default: true,
-      group: GROUP.tooltip,
+      group: GROUP.interaction,
     })
   })
 
@@ -239,12 +239,19 @@ describe('gradientFields', () => {
       key: 'chartStyle',
       in: ['area'],
     })
-    for (const key of ['areaGradientTo', 'areaTopAlpha']) {
-      expect(byKey(fields, key).when).toEqual({
-        key: 'areaGradient',
-        in: [true],
-      })
-    }
+    expect(byKey(fields, 'areaGradientTo').when).toEqual({
+      key: 'areaGradient',
+      in: [true],
+    })
+    expect(byKey(fields, 'areaTopAlpha').when).toEqual({
+      key: 'areaGradientTo',
+      in: ['', null],
+    })
+    const bar = gradientFields({ prefix: 'bar' })
+    expect(byKey(bar, 'barTopAlpha').when).toEqual({
+      key: 'barGradientTo',
+      in: ['', null],
+    })
     expect(byKey(fields, 'areaOpacity').when).toEqual({
       key: 'chartStyle',
       in: ['area'],
@@ -379,7 +386,19 @@ describe('chartFontFields', () => {
   it('挂条件时不改动模板本身', () => {
     chartFontFields({ when: WHEN })
 
-    expect('when' in byKey(chartFontFields(), 'labelColor')).toBe(false)
+    const fields = chartFontFields()
+    expect(byKey(fields, 'labelColor').when).toEqual({
+      key: 'showValueLabel',
+      in: [true],
+    })
+    expect(byKey(fields, 'legendFontSize').when).toEqual({
+      key: 'showLegend',
+      in: [true],
+    })
+    expect(byKey(fields, 'tooltipFontSize').when).toEqual({
+      key: 'showTooltip',
+      in: [true],
+    })
   })
 })
 

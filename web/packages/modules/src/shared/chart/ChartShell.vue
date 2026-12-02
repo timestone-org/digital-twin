@@ -5,7 +5,7 @@
  * DOM 形状或取色口径不同的族（罗盘、地图）直接用 useEChart，不套这层壳。
  */
 import type { InteractionEvent } from '@dt/contracts'
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 
 import { readText, readTrimmedText } from '../config'
 import ModulePanel from '../ModulePanel.vue'
@@ -45,6 +45,20 @@ const chartRef = ref<HTMLDivElement | null>(null)
 
 const title = computed(() => readText(props.config.title))
 
+const reducedMotion = ref(false)
+let motionQuery: MediaQueryList | undefined
+
+function updateMotion(): void {
+  reducedMotion.value = motionQuery?.matches ?? false
+}
+
+onMounted(() => {
+  motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)')
+  updateMotion()
+  motionQuery.addEventListener('change', updateMotion)
+})
+onBeforeUnmount(() => motionQuery?.removeEventListener('change', updateMotion))
+
 /**
  * 图区的读屏口径：canvas 里的一切对读屏是纯空白，只能挂一段模块派生的文本摘要。
  * ⚠ 摘要缺席时连属性一起省掉——`aria-label=""` 会把图区读成一个没名字的图形，
@@ -61,9 +75,14 @@ const ariaAttrs = computed<Record<string, string>>(() => {
  */
 function buildOption(full: boolean) {
   const resolve = (name: string): string => readCssVar(rootRef.value, name)
-  const option = props.build(readChartTheme(rootRef.value), resolve, full)
+  const theme = readChartTheme(rootRef.value)
+  const option = props.build(theme, resolve, full)
   const fontFamily = resolve('--font-sans')
-  return fontFamily === '' ? option : { textStyle: { fontFamily }, ...option }
+  return {
+    ...(fontFamily ? { textStyle: { fontFamily } } : {}),
+    ...option,
+    ...(theme.cockpit && reducedMotion.value ? { animation: false } : {}),
+  }
 }
 
 /**
@@ -81,7 +100,7 @@ function chartOptions(): UseEChartOptions {
     partialMerge: props.partialMerge,
     valuesDeep: props.valuesDeep,
     build: buildOption,
-    watchConfig: () => props.config,
+    watchConfig: () => [props.config, reducedMotion.value],
     watchValues: () => (props.watchValues ? props.watchValues() : props.values),
   }
 }

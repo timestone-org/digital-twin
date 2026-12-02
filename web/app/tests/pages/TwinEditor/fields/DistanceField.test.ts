@@ -59,6 +59,20 @@ beforeEach(() => {
 })
 
 describe('获取当前距离', () => {
+  it('每项阈值的参考系有可聚焦的字段说明', async () => {
+    const { wrapper } = mountField(() => 12)
+    const name = `${LABEL}参考系说明`
+    const toggle = wrapper.get(`button[aria-label="${name}"]`)
+    await toggle.trigger('click')
+    const dialog = document.querySelector(
+      `[role="dialog"][aria-label="${name}"]`,
+    )
+    expect(dialog?.textContent).toContain('相机')
+    expect(dialog?.textContent).toContain('轨道中心')
+    expect(dialog?.textContent).toContain('部件中心')
+    wrapper.unmount()
+  })
+
   it('把量出来的数填进阈值，参考系原样留着', async () => {
     const { wrapper, writes } = mountField(() => 42.5)
 

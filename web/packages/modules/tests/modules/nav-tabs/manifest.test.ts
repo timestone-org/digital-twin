@@ -105,6 +105,7 @@ describe('页签栏清单的取值范围', () => {
       'solid',
       'hud',
       'plain',
+      'gradient',
     ])
     expect(optionValues('shape')).toEqual(['rounded', 'pill', 'sharp', 'cut'])
   })
@@ -168,5 +169,12 @@ describe('页签栏的外观预设', () => {
     const ids = (manifest.configPresets ?? []).map((preset) => preset.id)
 
     expect(new Set(ids).size).toBe(ids.length)
+  })
+})
+
+it('切角会裁掉格间分隔线，限定支持分隔线的轮廓', () => {
+  expect(field('divider')?.when).toEqual({
+    key: 'shape',
+    in: ['rounded', 'pill', 'sharp'],
   })
 })

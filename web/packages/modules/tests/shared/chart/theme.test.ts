@@ -76,6 +76,26 @@ describe('readChartTheme', () => {
     host.remove()
   })
 
+  it('驾驶舱先用双主色，普通系列不占用告警与涨跌颜色', () => {
+    const host = document.createElement('div')
+    host.style.setProperty('--dashboard-chart-style', 'cockpit')
+    host.style.setProperty('--accent-primary', '#22d3ee')
+    host.style.setProperty('--accent-secondary', '#a78bfa')
+    host.style.setProperty('--state-danger', 'red')
+    host.style.setProperty('--state-warning', 'yellow')
+    host.style.setProperty('--state-success', 'green')
+
+    document.body.appendChild(host)
+    const result = readChartTheme(host)
+    host.remove()
+    expect(result.palette.slice(0, 2)).toEqual(['#22d3ee', '#a78bfa'])
+    expect(result.palette).not.toContain('red')
+    expect(result.palette).not.toContain('yellow')
+    expect(result.palette).not.toContain('green')
+    expect(sequentialStops(result).at(-1)).toBe('#22d3ee')
+    expect(divergingStops(result).at(-1)).toBe('#a78bfa')
+  })
+
   it('一个变量都没有时全给空串', () => {
     const host = document.createElement('div')
 

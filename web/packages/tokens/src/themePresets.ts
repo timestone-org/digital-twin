@@ -1,5 +1,5 @@
 /**
- * @fileoverview 7 套内置主题的取值。`dark-tech` 逐项等于 tokens.scss 的 :root
+ * @fileoverview 内置主题的取值。`dark-tech` 逐项等于 tokens.scss 的 :root
  * （注入时只做 removeProperty），其余各套按色相整盘换色。
  */
 import type { ThemeDefinition } from './themeTokens'
@@ -401,6 +401,57 @@ const COBALT_DEEP: ThemeDefinition = {
   extraVars: { '--neutral-fg-rgb': '238, 244, 255' },
 }
 
+const COCKPIT_GLASS: ThemeDefinition = {
+  id: 'cockpit-glass',
+  name: '青紫驾驶舱',
+  mode: 'dark',
+  tokens: {
+    surface: {
+      base: '#070b16',
+      sunken: 'rgba(0, 0, 0, 0.24)',
+      panel: 'rgba(255, 255, 255, 0.035)',
+      raised: 'rgba(255, 255, 255, 0.06)',
+      overlay: 'rgba(15, 22, 39, 0.93)',
+    },
+    border: {
+      subtle: 'rgba(255, 255, 255, 0.06)',
+      default: 'rgba(255, 255, 255, 0.10)',
+      strong: 'rgba(255, 255, 255, 0.24)',
+      hover: 'rgba(255, 255, 255, 0.18)',
+    },
+    text: {
+      primary: '#f1f5f9',
+      secondary: '#aab4c5',
+      disabled: '#8895a9',
+      title: '#f1f5f9',
+      inverse: '#070b16',
+      onEmphasis: '#070b16',
+    },
+    accent: { primary: '#22d3ee', secondary: '#a78bfa', onSurface: '#22d3ee' },
+    state: {
+      success: '#34d399',
+      warning: '#fbbf24',
+      danger: '#fb7185',
+      info: '#60a5fa',
+      idle: '#98a4b8',
+      offline: '#8895a9',
+    },
+    fx: {
+      ...DARK_TECH.tokens.fx,
+      glowTitle: 'transparent',
+      cornerColor: '#22d3ee',
+      scanline: 'transparent',
+      gridLine: 'rgba(255, 255, 255, 0.06)',
+      sheen: 'rgba(255, 255, 255, 0.085)',
+    },
+  },
+  extraVars: {
+    '--neutral-fg-rgb': '241, 245, 249',
+    '--dashboard-chart-style': 'cockpit',
+    '--dashboard-stage-image': 'var(--dashboard-mesh-image)',
+  },
+}
+
 /** 默认主题，注册顺序即换肤器的展示顺序。 */
 export const DEFAULT_PRESET = DARK_TECH
 
@@ -412,4 +463,5 @@ export const THEME_PRESETS: readonly ThemeDefinition[] = [
   EMERALD,
   LAVA_AMBER,
   COBALT_DEEP,
+  COCKPIT_GLASS,
 ]

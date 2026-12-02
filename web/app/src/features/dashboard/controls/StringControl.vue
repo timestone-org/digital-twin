@@ -16,6 +16,7 @@ const text = computed(() => readText(props.value))
 
 <template>
   <DtInput
+    :id="controlId"
     :model-value="text"
     size="sm"
     :disabled="disabled"

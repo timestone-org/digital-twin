@@ -17,13 +17,21 @@ import { computed } from 'vue'
 import { previewBindings } from '@/features/dashboard/previewBindings'
 import { createBindingReader } from '@/runtime/bindingReader'
 
+import {
+  useSubEditorAppearance,
+  type SubEditorAppearance,
+} from '@/features/dashboard/useSubEditorAppearance'
+
 const props = defineProps<{
+  dashboard?: SubEditorAppearance | null | undefined
   moduleType: string
   config: Record<string, unknown>
   getManifest: GetModuleManifest
   width: number
   height: number
 }>()
+
+const { stage, cardChrome } = useSubEditorAppearance(() => props.dashboard)
 
 const backdrop = defineModel<string>('backdrop', { default: 'screen' })
 
@@ -52,14 +60,22 @@ const boxStyle = computed(() => ({
 <template>
   <div class="flex h-full min-h-0 flex-col gap-2">
     <div
+      ref="stage"
       class="ce-stage flex min-h-0 flex-1 overflow-auto rounded p-6"
-      :class="`ce-stage--${backdrop}`"
+      :class="[
+        `ce-stage--${backdrop}`,
+        {
+          'dt-dashboard-stage': dashboard && backdrop === 'screen',
+          'text-text-primary': dashboard,
+        },
+      ]"
     >
       <!-- 居中靠 m-auto 而不是 justify-center：卡片比舞台宽时后者会把左半边推出可滚动范围 -->
       <div :style="boxStyle" class="m-auto shrink-0">
         <ModuleRenderer
           class="h-full w-full"
           :module-type="moduleType"
+          :card-chrome="cardChrome"
           :config="config"
           :bindings="bindings"
           :get-manifest="getManifest"
@@ -77,7 +93,7 @@ const boxStyle = computed(() => ({
 
 <style scoped lang="scss">
 .ce-stage--screen {
-  background: var(--surface-base);
+  background-color: var(--surface-base);
 }
 
 .ce-stage--dark {

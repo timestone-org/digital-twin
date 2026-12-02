@@ -191,21 +191,23 @@ function writeCardStyle(next: CardChrome): void {
     </section>
 
     <section class="flex flex-col gap-2">
-      <h3 class="dt-common__heading">布局</h3>
-      <div class="grid grid-cols-2 gap-2" data-test="geometry">
-        <DtField
+      <h3 class="dt-common__heading">
+        布局
+        <DtHelpTip
+          label="布局说明"
+          text="位置相对所在画布或父容器的内容区，宽高使用大屏的设计像素。"
+        />
+      </h3>
+      <div class="dt-config-grid" data-test="geometry">
+        <DtNumberInput
           v-for="item in GEOMETRY_FIELDS"
           :key="item.key"
           :label="item.label"
+          :model-value="geometry[item.key]"
+          :disabled="isGeometryLocked(item.key)"
           size="sm"
-        >
-          <DtNumberInput
-            :model-value="geometry[item.key]"
-            :disabled="isGeometryLocked(item.key)"
-            size="sm"
-            @update:model-value="writeGeometry(item.key, $event)"
-          />
-        </DtField>
+          @update:model-value="writeGeometry(item.key, $event)"
+        />
       </div>
       <p v-if="region" class="dt-common__meta">
         {{ region === 'header' ? '页头' : '页脚' }}钉在{{
@@ -217,7 +219,7 @@ function writeCardStyle(next: CardChrome): void {
       <div class="flex items-center gap-1">
         <span class="dt-common__meta">层序</span>
         <DtHelpTip
-          text="只在同一个父层里比较：上移一层就是与紧挨着压住它的那个兄弟换位。"
+          text="同一父层内，上移会让节点盖住前一层节点。定位按钮可将画布移到选中节点。"
           label="层序"
         />
         <span v-if="layerText" class="dt-common__meta ml-auto">
@@ -243,11 +245,15 @@ function writeCardStyle(next: CardChrome): void {
 
     <section class="flex flex-col gap-2">
       <DtField
+        v-slot="{ id }"
+        class="dt-config-toggle"
+        inline
         label="初始可见"
-        hint="只影响大屏运行时；编辑画布的显隐请用图层眼睛控制。"
+        help="控制节点在大屏打开时是否显示。要在编辑画布上临时隐藏节点，可使用图层的眼睛按钮。"
         size="sm"
       >
         <DtSwitch
+          :id="id"
           :model-value="node.isVisible"
           size="sm"
           aria-label="初始可见"
@@ -256,7 +262,7 @@ function writeCardStyle(next: CardChrome): void {
       </DtField>
     </section>
 
-    <section v-if="isChromeConfigurable" class="flex min-h-0 flex-col gap-2">
+    <section v-if="isChromeConfigurable" class="flex flex-col gap-2">
       <h3 class="dt-common__heading">
         卡片外观
         <DtHelpTip

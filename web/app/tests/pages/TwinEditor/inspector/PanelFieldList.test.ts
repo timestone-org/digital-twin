@@ -105,6 +105,22 @@ function lastWritten(wrapper: Wrapper): TwinPanelField[] {
   return event[0]
 }
 
+it('编辑字段键后保留当前输入框，交换或删除行时保留剩余字段的身份', async () => {
+  const wrapper = mountList(panelOf([fieldOf('left'), fieldOf('right')]))
+  const selector = 'input[aria-label="字段键"]'
+  const first = wrapper.get(selector)
+  await first.setValue('renamed')
+  await wrapper.setProps({ panel: panelOf(lastWritten(wrapper)) })
+  expect(wrapper.findAll(selector)[0]?.element).toBe(first.element)
+  await rowButton(wrapper, '下移字段', 0).trigger('click')
+  await wrapper.setProps({ panel: panelOf(lastWritten(wrapper)) })
+  expect(wrapper.findAll(selector)[1]?.element).toBe(first.element)
+  await rowButton(wrapper, '删除字段', 0).trigger('click')
+  await wrapper.setProps({ panel: panelOf(lastWritten(wrapper)) })
+  expect(wrapper.get(selector).element).toBe(first.element)
+  wrapper.unmount()
+})
+
 describe('行号', () => {
   it('给了前置行数就按全局行号标出来', () => {
     const wrapper = mountList(panelOf([fieldOf('a'), fieldOf('b')]), 3)

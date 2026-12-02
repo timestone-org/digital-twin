@@ -18,13 +18,14 @@ import {
   useToast,
   DtIconButton,
 } from '@dt/ui'
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import { installDashboardModules } from '@/bootstrap/dashboard'
 import { AppShell } from '@/components/layout'
 import { useUnsavedGuard } from '@/composables/useUnsavedGuard'
 import { useSubEditorRouteGuard } from '@/features/dashboard/useSubEditorRouteGuard'
+import { CONFIG_FORM_ROOT } from '@/features/dashboard/configForm'
 import CardPreviewStage from './components/CardPreviewStage.vue'
 import FieldsPane from './components/FieldsPane.vue'
 import StructurePane from './components/StructurePane.vue'
@@ -69,6 +70,16 @@ const getManifest: GetModuleManifest = (moduleType: string) =>
 
 const moduleType = computed(() => page.node.value?.moduleType ?? '')
 const manifest = computed(() => getModule(moduleType.value))
+const resolved = computed(() =>
+  resolveModuleConfig(manifest.value, page.node.value?.configJson ?? {}),
+)
+provide(
+  CONFIG_FORM_ROOT,
+  computed(() => ({
+    schema: manifest.value?.configSchema ?? [],
+    configs: [resolved.value],
+  })),
+)
 /**
  * 这一页改的配置：落库那份，缺了部件表或格表时补上清单缺省。
  * ⚠ 刚拖上来的卡片只存了外壳样式，画布上那两件部件与一格全来自缺省：照落库读
@@ -77,11 +88,10 @@ const manifest = computed(() => getModule(moduleType.value))
  */
 const config = computed<Record<string, unknown>>(() => {
   const stored = page.node.value?.configJson ?? {}
-  const resolved = resolveModuleConfig(manifest.value, stored)
   return {
     ...stored,
-    [PARTS_KEY]: resolved[PARTS_KEY],
-    [CELLS_KEY]: resolved[CELLS_KEY],
+    [PARTS_KEY]: resolved.value[PARTS_KEY],
+    [CELLS_KEY]: resolved.value[CELLS_KEY],
   }
 })
 
@@ -325,6 +335,7 @@ useSubEditorRouteGuard(() => page.isDirty.value, {
         <template #preview>
           <CardPreviewStage
             v-model:backdrop="backdrop"
+            :dashboard="page.dashboard.value"
             class="min-h-0 min-w-0 flex-1"
             :module-type="moduleType"
             :config="config"

@@ -4,7 +4,21 @@
  * 一个没配过、缺省为 true 的开关会让依赖它的字段永远不出现。
  * ⚠ 判定还沿 `when` 链往上传递，见 `isFieldVisible`。
  */
-import type { ConfigField, ConfigPreset } from '@dt/contracts'
+import type {
+  ConfigField,
+  ConfigFieldCondition,
+  ConfigPreset,
+} from '@dt/contracts'
+import type { ComputedRef, InjectionKey } from 'vue'
+
+/** 当前表单对应的模块定义及各选中节点的有效配置。 */
+export interface ConfigFormRoot {
+  schema: readonly ConfigField[]
+  configs: readonly Record<string, unknown>[]
+}
+
+export const CONFIG_FORM_ROOT: InjectionKey<ComputedRef<ConfigFormRoot>> =
+  Symbol('dashboard-config-form-root')
 
 /** 面板里的一段。 */
 export interface ConfigGroup {
@@ -12,8 +26,52 @@ export interface ConfigGroup {
   fields: readonly ConfigField[]
 }
 
+const SHORT_INPUTS: ReadonlySet<ConfigField['type']> = new Set([
+  'number',
+  'range',
+  'enum',
+  'boolean',
+  'color',
+])
+
+const MAX_FORM_DEPTH = 3
+
+/** 过深的复合字段交给 JSON 编辑器。 */
+export function usesJsonConfigInput(
+  field: ConfigField,
+  depth: number,
+): boolean {
+  return (
+    depth >= MAX_FORM_DEPTH &&
+    (field.itemSchema !== undefined || field.fields !== undefined)
+  )
+}
+
+/** 判断字段是否独占一行，复合输入始终获得完整的可用宽度。 */
+export function isWideConfigField(field: ConfigField): boolean {
+  if (field.type === 'string') return field.span !== 'half'
+  return field.span === 'full' || !SHORT_INPUTS.has(field.type)
+}
+
 /** 没声明 `group` 的字段落在这一段。 */
 const DEFAULT_GROUP = '基础'
+
+/** 顶层控制字段在全部选中模块上均须可见且取值匹配。 */
+function matchesRoot(
+  condition: ConfigFieldCondition,
+  root: ConfigFormRoot,
+): boolean {
+  const parent = root.schema.find((item) => item.key === condition.key)
+  return (
+    parent !== undefined &&
+    root.configs.length > 0 &&
+    root.configs.every(
+      (values) =>
+        condition.in.includes(values[condition.key]) &&
+        isFieldVisible(parent, values, root.schema),
+    )
+  )
+}
 
 /**
  * 这个字段现在该不该出现。
@@ -31,7 +89,9 @@ export function isFieldVisible(
   field: ConfigField,
   config: Record<string, unknown>,
   schema: readonly ConfigField[] = [],
+  root?: ConfigFormRoot,
 ): boolean {
+  if (field.when === undefined) return true
   const byKey = new Map(schema.map((one) => [one.key, one]))
   // ⚠ 记下走过的键：清单是人写的，`a → b → a` 这种环写得出来，
   //   不记的话属性面板整个卡死，而红的是浏览器不是测试
@@ -39,6 +99,9 @@ export function isFieldVisible(
   let current: ConfigField | undefined = field
   while (current?.when !== undefined) {
     const condition = current.when
+    if (condition.scope === 'root' && root) {
+      return matchesRoot(condition, root)
+    }
     if (!condition.in.includes(config[condition.key])) return false
     if (seen.has(condition.key)) return true
     seen.add(condition.key)
@@ -55,11 +118,12 @@ export function isFieldVisible(
 export function formGroups(
   schema: readonly ConfigField[],
   config: Record<string, unknown>,
+  root?: ConfigFormRoot,
 ): ConfigGroup[] {
   const groups: ConfigGroup[] = []
   const byTitle = new Map<string, ConfigField[]>()
   for (const field of schema) {
-    if (!isFieldVisible(field, config, schema)) continue
+    if (!isFieldVisible(field, config, schema, root)) continue
     const title = field.group ?? DEFAULT_GROUP
     const bucket = byTitle.get(title)
     if (bucket === undefined) {

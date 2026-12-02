@@ -1,11 +1,8 @@
 <script lang="ts">
-/**
- * @fileoverview 列表里的一行：`lead ｜ 最多三段 lines ｜ tail`，外加一条扩展指标行。
- * 段位是声明式的——八个参考模块的行结构全部落在这一张网格上（MODULE_INFO_CARD_DESIGN §2.2）。
- * ⚠ 三列对齐档的列宽与表头共用同一份 `--il-cols-tpl`：拆成两处字符串就会错列，
- * 而 typecheck 与 lint 都不管（§2.4）。
- */
-import type { ListLead, ListSegment } from './options'
+/** @fileoverview 信息列表的行、读数与交互，三列布局和表头共用列宽。 */ import type {
+  ListLead,
+  ListSegment,
+} from './options'
 import type { BadgeView, MeterView } from './rowAlarm'
 import type { ListRow } from './rows'
 import type { CellState } from './rowValue'
@@ -22,6 +19,7 @@ type CellKind =
   | 'desc'
   | 'time'
   | 'icon'
+  | 'rank'
   | 'extra'
   | 'unit'
 
@@ -109,20 +107,23 @@ const CELL_OF: Record<ListSegment, (row: ListRow) => CellSpec | null> = {
     row.time === '' ? null : { ...BLANK, kind: 'time', text: row.time },
 }
 
-/**
- * 读数四档各自的修饰类。
- * ⚠ 四档的占位符是同一个「—」，屏上全靠这四个类给的颜色与透明度分开；
- * 类名一处写死而不是模板现拼，是因为拼错了既不报错也不生效。
- */
-const STATE_CLASS: Record<CellState, string> = {
+/** 同一占位符的取数状态。 */ const STATE_CLASS: Record<CellState, string> = {
   ok: 'il-cell--ok',
   pending: 'il-cell--pending',
   error: 'il-cell--error',
   unbound: 'il-cell--unbound',
 }
 
-// 前导列只收这三档：一张通用件表会让「把长描述塞进 24px 宽的列」配得出来
-const LEAD_OF: Record<ListLead, (row: ListRow) => CellSpec | null> = {
+// 前导列的紧凑部件
+const LEAD_OF: Record<
+  ListLead,
+  (row: ListRow, position: number) => CellSpec | null
+> = {
+  rank: (row, position) => ({
+    ...BLANK,
+    kind: 'rank',
+    text: row.numericValue === null ? '—' : String(position),
+  }),
   none: () => null,
   icon: (row) => ({ ...BLANK, kind: 'icon', src: row.icon }),
   badge: (row) =>
@@ -192,6 +193,7 @@ import type { ListLook } from './look'
 const props = defineProps<{
   row: ListRow
   look: ListLook
+  position?: number
   isDuplicate?: boolean
 }>()
 
@@ -226,7 +228,7 @@ function cellsOf(segs: readonly ListSegment[], prefix: string): RowCell[] {
 }
 
 function leadGroups(): RowGroup[] {
-  const made = LEAD_OF[props.look.shape.lead](props.row)
+  const made = LEAD_OF[props.look.shape.lead](props.row, props.position ?? 1)
   return made === null
     ? []
     : [{ key: 'lead', at: 'lead', pieces: [{ key: 'lead', ...made }] }]
@@ -404,19 +406,20 @@ const rowStyle = computed<CSSProperties>(() => ({
 const rowClasses = computed(() => [
   ...props.look.classes,
   {
+    'il-row--rank': props.look.shape.lead === 'rank' && !isColumns.value,
+    'il-row--top':
+      props.look.shape.lead === 'rank' &&
+      (props.position ?? 1) <= 3 &&
+      props.row.numericValue !== null,
     'il-row--alarm': props.row.isAlarm,
     'il-row--blink': props.row.blink,
     'il-row--pick': props.row.emitValue !== '',
   },
 ])
 
-/**
- * 点这一行。
- * ⚠ 吞冒泡是**有条件**的：配了联动值就吞（否则同一次点击会再被「整块可点」兜底
- * 抛一个没有 value 的 click，toggle 类动作当场自我抵消）；没配就放它上去。
- * @param event 原生点击事件
- */
-function onPick(event: MouseEvent): void {
+/** 已配置行联动时消费点击，其他点击留给节点。 */ function onPick(
+  event: MouseEvent,
+): void {
   if (props.row.emitValue === '') return
   event.stopPropagation()
   emit('pick', props.row.emitValue)

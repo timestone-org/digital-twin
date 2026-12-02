@@ -77,6 +77,19 @@ const KIND_LABELS: Readonly<Record<Twin2dExprKind, string>> = {
   join: '拼接成文本',
 }
 
+const KIND_HELP: Readonly<Record<Twin2dExprKind, string>> = {
+  slot: '填写当前节点的槽键以引用读数。数值 0 会保留，文本型读数可用于拼接。',
+  lit: '固定数值可参与计算；固定文本可用于拼接。选择文本后，数字字符也按文本处理。',
+  first:
+    '从上到下取第一个有值的结果。主测点缺值时可回退到下一项，主测点读数为 0 时直接采用 0。',
+  ratio:
+    '用分子除以分母，再乘以倍数。例如 30 ÷ 60 × 100 得到 50。分母必须大于 0，两项都需要数值。',
+  sum: '所有项都有数值时才给出总和。任何一项缺值或为文本，整条结果留空。',
+  scale:
+    '将数值乘以固定系数。例如千瓦读数乘以 1000 得到瓦数。缺值或文本会使结果留空。',
+  join: '按顺序用分隔符连接有值的项目，跳过缺项。直接引用的槽位保留自己的显示精度和单位。',
+}
+
 /** 一项都没有的列表；不每次现造一个，免得下游白重画。 */
 const NO_ARGS: readonly Twin2dExpr[] = Object.freeze([])
 
@@ -273,6 +286,7 @@ function writeSep(sep: string): void {
         :model-value="modelValue.kind"
         :options="kindOptions"
         label="算子"
+        :help="KIND_HELP[modelValue.kind]"
         size="sm"
         data-test="expr-kind"
         @update:model-value="writeKind"

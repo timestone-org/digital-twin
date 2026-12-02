@@ -74,7 +74,10 @@ interface LoadState {
 function clearModel(state: LoadState, options: TwinModelLoadOptions): void {
   if (state.root !== null) options.onBeforeClear()
   const core = options.core()
-  if (core !== null) disposeSceneGraph(core.modelRoot)
+  if (core !== null) {
+    core.releaseAutoFrame()
+    disposeSceneGraph(core.modelRoot)
+  }
   state.root = null
   state.index.value = EMPTY_NODE_INDEX
   state.missingNodes.value = []

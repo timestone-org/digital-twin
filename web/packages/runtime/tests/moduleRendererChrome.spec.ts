@@ -53,6 +53,27 @@ describe('卡片外观的注入', () => {
     expect(style).toContain('--card-title-gap: 6px')
   })
 
+  it('玻璃表面绘在裸模块背后，单节点可选择全幅无框', () => {
+    const header = mountCell('bare-module', { borderStyle: 'glass' })
+    expect(header.classes()).toContain('dt-module--glass-surface')
+    expect(
+      header.find('.dt-module__border.dt-card-border--glass').exists(),
+    ).toBe(true)
+    const child = mountCell(
+      'bare-module',
+      { borderStyle: 'glass' },
+      { __cardStyle: { borderStyle: 'none' } },
+    )
+    expect(child.classes()).not.toContain('dt-module--glass-surface')
+    expect(child.find('.dt-module__border').exists()).toBe(false)
+    const compact = mountCell(
+      'card-module',
+      { borderStyle: 'glass', contentPadding: 14 },
+      { __cardStyle: { contentPadding: 0 } },
+    )
+    expect(compact.attributes('style')).toContain('--card-content-padding: 0px')
+  })
+
   it('读数字体支持整屏缺省与单模块覆盖，且只注入模块局部变量', () => {
     const base = mountCell('card-module', { digitFont: 'ds-digital' })
     expect(base.attributes('style')).toContain(

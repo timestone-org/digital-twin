@@ -7,7 +7,7 @@
  * ⚠ 取数与落库的行为归 `useCardEditorPage.test.ts`；这里换成一份手搓的页面状态，
  * 为的是把「加载中」「冲突」「出错」这几种界面分支逐个摆出来。
  */
-import type { DashboardNodePayload } from '@dt/contracts'
+import type { DashboardNodePayload, DashboardPayload } from '@dt/contracts'
 import { DtHelpTip, DtResizableLayout } from '@dt/ui'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
@@ -118,6 +118,7 @@ function makeControls(): Controls {
   const save = vi.fn<() => Promise<boolean>>(() => Promise.resolve(true))
   const load = vi.fn<() => Promise<void>>(() => Promise.resolve())
   const page: CardEditorPage = {
+    dashboard: shallowRef<DashboardPayload | null>(null),
     node: computed(() => (found.value ? node(config.value) : null)),
     loading,
     saving: ref(false),
@@ -180,6 +181,39 @@ afterEach(() => {
 })
 
 describe('三栏骨架', () => {
+  it('中栏使用所在大屏的玻璃外观、背景和当前节点圆角', async () => {
+    controls.page.dashboard.value = {
+      id: 'd1',
+      projectId: 'p1',
+      name: '驾驶舱',
+      description: null,
+      designWidth: 1920,
+      designHeight: 1080,
+      schemaVersion: 1,
+      rowVersion: 1,
+      isPublic: false,
+      createdAt: '',
+      updatedAt: '',
+      nodes: [],
+      themeJson: { __base: 'cockpit-glass', __background: 'mesh' },
+      chromeJson: { card: { borderStyle: 'glass', radius: 16 } },
+    }
+    controls.config.value = { ...CONFIG, __cardStyle: { radius: 8 } }
+    const wrapper = await mountPage()
+    const stage = wrapper.get('.ce-stage')
+    expect(stage.attributes('data-dashboard-background')).toBe('mesh')
+    expect(stage.get('.dt-module').classes()).toContain('dt-card-border--glass')
+    expect(stage.get('.dt-module').attributes('style')).toContain(
+      '--card-radius: 8px',
+    )
+    await wrapper
+      .get('[aria-label="预览底色"]')
+      .findAll('button')[1]
+      ?.trigger('click')
+    expect(stage.classes()).not.toContain('dt-dashboard-stage')
+    expect(stage.attributes('style')).toContain('--accent-primary: #22d3ee')
+  })
+
   it('结构、预览和字段接到独立记忆尺寸的分隔布局', async () => {
     const wrapper = await mountPage()
     const layout = wrapper.findComponent(DtResizableLayout)

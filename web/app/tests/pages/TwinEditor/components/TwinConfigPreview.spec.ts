@@ -35,7 +35,35 @@ const config = normalizeTwinConfig({
   cameras: [{ id: 'view', position: [1, 2, 3], target: [0, 0, 0] }],
 })
 
-beforeEach(() => localStorage.removeItem('dt.twin-editor.preview'))
+beforeEach(() => localStorage.setItem('dt.twin-editor.preview', '1'))
+
+it('首次进入只加载主场景，主动试播时打开预览', async () => {
+  localStorage.removeItem('dt.twin-editor.preview')
+  const wrapper = mount(TwinConfigPreview, {
+    props: {
+      node: null,
+      config,
+      selection: { kind: 'model' },
+      animation: null,
+      testMode: 'live',
+      bindings: [],
+      readBinding: () => () => ({ state: 'pending' }),
+    },
+  })
+  await flushPromises()
+  expect(wrapper.findComponent(TwinScene).exists()).toBe(false)
+  expect(wrapper.get('[aria-label="打开配置预览"]').text()).toContain(
+    '配置预览',
+  )
+  await wrapper.setProps({
+    animation: { name: '风扇', duration: 2, nodes: [], ambiguous: false },
+    testMode: 'play',
+  })
+  wrapper.vm.showConfiguration()
+  await flushPromises()
+  expect(wrapper.findComponent(TwinScene).exists()).toBe(true)
+  wrapper.unmount()
+})
 
 // ⚠ 预览钉在视口右下角：一点大纲就弹回来的话，盖住的正是刚选中的那个东西
 it('收起后换选中不再弹回来，下次打开编辑器也还收着', async () => {
@@ -316,8 +344,13 @@ it('详情预览读取自己的视角，恢复默认时重新取景', async () =
   wrapper.unmount()
 })
 it('默认跟随配置，改变部件与视点后更新预览，关闭后选中对象再次打开', async () => {
+  const dashboard = {
+    themeJson: { __base: 'cockpit-glass' },
+    chromeJson: { card: { borderStyle: 'glass' } },
+  }
   const wrapper = mount(TwinConfigPreview, {
     props: {
+      dashboard,
       node: null,
       config,
       selection: { kind: 'parts', id: 'pump' },
@@ -344,7 +377,9 @@ it('默认跟随配置，改变部件与视点后更新预览，关闭后选中�
   await flushPromises()
   wrapper.findComponent(DtSegmented).vm.$emit('update:modelValue', 'runtime')
   await flushPromises()
-  expect(wrapper.find('twin-runtime-preview-stub').exists()).toBe(true)
+  expect(
+    wrapper.getComponent({ name: 'TwinRuntimePreview' }).props('dashboard'),
+  ).toEqual(dashboard)
   await wrapper.setProps({
     animation: {
       name: 'spin',

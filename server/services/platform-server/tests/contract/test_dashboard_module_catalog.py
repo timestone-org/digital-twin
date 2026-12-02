@@ -190,6 +190,17 @@ def test_every_binding_slot_uses_a_registered_data_type() -> None:
     assert used <= known
 
 
+def test_structured_configuration_fields_have_editor_help() -> None:
+    structured = {"array", "object", "json", "style", "font", "dashboard-ref"}
+    missing = [
+        (module["type"], field["key"])
+        for module in catalog_json()["modules"]
+        for field in walk_config_fields(module["config_schema"])
+        if field["type"] in structured and not (field.get("help") or "").strip()
+    ]
+    assert missing == []
+
+
 def test_array_slots_declare_their_sub_slots() -> None:
     empty = [
         f"{module['type']}.{spec['key']}"

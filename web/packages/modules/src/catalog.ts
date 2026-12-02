@@ -66,7 +66,12 @@ function when(field: ConfigField): CatalogJson | undefined {
   const condition = field.when
   if (condition === undefined) return undefined
   // ⚠ 条件取值是任意 JSON：布尔与数字都出现过，不许在这里 String() 掉
-  return { key: condition.key, in: condition.in as CatalogValue[] }
+  const result: CatalogJson = {
+    key: condition.key,
+    in: condition.in as CatalogValue[],
+  }
+  put(result, 'scope', condition.scope)
+  return result
 }
 
 function configField(field: ConfigField): CatalogJson {

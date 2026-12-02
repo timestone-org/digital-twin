@@ -76,7 +76,7 @@ defineExpose({ centerOn, fitScale, stageRef })
     <div class="dt-canvas__wrap" :style="wrapStyle">
       <div
         ref="stageRef"
-        class="dt-canvas__stage text-text-primary"
+        class="dt-canvas__stage dt-dashboard-stage text-text-primary"
         :style="stageStyle"
         @dragover="palette.onDragOver"
         @dragleave="palette.onDragLeave"
@@ -156,7 +156,7 @@ defineExpose({ centerOn, fitScale, stageRef })
   top: 0;
   left: 0;
   transform-origin: top left;
-  background: var(--surface-base);
+  background-color: var(--surface-base);
   box-shadow: 0 0 0 1px var(--border-default);
 }
 

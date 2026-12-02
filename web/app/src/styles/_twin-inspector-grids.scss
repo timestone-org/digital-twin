@@ -1,0 +1,33 @@
+// 孪生检查器的输入行按实际可用宽度分栏，方位选择矩阵保留其几何排列。
+@mixin fields {
+  min-width: 0;
+
+  :deep(.grid-cols-2:not([role='group'])),
+  :deep(.grid-cols-3:not([role='group'])) {
+    --twin-form-columns: 2;
+    --twin-form-min: 7.5rem;
+
+    grid-template-columns: repeat(
+      auto-fit,
+      minmax(
+        min(
+          100%,
+          max(
+            var(--twin-form-min),
+            calc((100% - 1rem) / var(--twin-form-columns))
+          )
+        ),
+        1fr
+      )
+    );
+
+    > * {
+      min-width: 0;
+    }
+  }
+
+  :deep(.grid-cols-3:not([role='group'])) {
+    --twin-form-columns: 3;
+    --twin-form-min: 5rem;
+  }
+}

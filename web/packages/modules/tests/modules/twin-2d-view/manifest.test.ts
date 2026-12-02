@@ -51,7 +51,7 @@ describe('2D 孪生清单的身份', () => {
   it('配置面按标题、画面、运行态三组分开，没有一组叫模块名', () => {
     const groups = [...new Set(manifest.configSchema.map((item) => item.group))]
 
-    expect(groups).toEqual(['标题', '画面', '运行态'])
+    expect(groups).toEqual(['画面', '标题', '运行态'])
     expect(groups).not.toContain(manifest.displayName)
   })
 
@@ -88,7 +88,7 @@ describe('2D 孪生清单的状态与联动声明', () => {
       configKey: TWIN_2D_CONFIG_KEY,
       routeName: 'twin-2d-editor',
       label: '打开 2D 孪生编辑器',
-      hint: '在 2D 孪生编辑器中维护节点、连线、标注与节点样式。',
+      hint: expect.stringContaining('保存'),
     })
   })
 

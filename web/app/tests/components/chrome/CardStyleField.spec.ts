@@ -37,7 +37,7 @@ describe('help 气泡', () => {
 
     expect(tip.exists()).toBe(true)
     expect(tip.props('text')).toBe('成段解释')
-    expect(tip.props('label')).toBe(base.label)
+    expect(tip.props('label')).toBe(`${base.label}说明`)
   })
 
   it('没声明 help 的字段不画气泡', () => {
@@ -61,7 +61,7 @@ describe('数值字段的单位', () => {
     expect(input.props('hint')).toBeUndefined()
   })
 
-  it('单位后面跟着的说明留在提示行', () => {
+  it('单位后面的说明通过标签旁的问号显示', () => {
     const wrapper = mountField({
       key: 'cornerOffset',
       label: '角标内缩',
@@ -71,7 +71,7 @@ describe('数值字段的单位', () => {
     const input = wrapper.findComponent(DtNumberInput)
 
     expect(input.props('label')).toBe('角标内缩 (px)')
-    expect(input.props('hint')).toBe('贴框内沿')
+    expect(tipOf(wrapper).props('text')).toBe('贴框内沿')
   })
 
   it('不是单位的提示原样保留', () => {
@@ -84,7 +84,7 @@ describe('数值字段的单位', () => {
     const input = wrapper.findComponent(DtNumberInput)
 
     expect(input.props('label')).toBe('角标透明度')
-    expect(input.props('hint')).toBe('0–1')
+    expect(tipOf(wrapper).props('text')).toBe('0–1')
   })
 })
 

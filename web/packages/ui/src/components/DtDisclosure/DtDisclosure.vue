@@ -64,7 +64,7 @@ function toggle(): void {
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    padding: 8px 12px;
+    padding: 8px var(--disclosure-pad-x, 12px);
     color: var(--text-secondary);
     font-size: var(--font-size-compact);
     font-weight: 500;
@@ -96,7 +96,7 @@ function toggle(): void {
     min-width: 0;
     flex-direction: column;
     gap: 12px;
-    padding: 0 12px 12px;
+    padding: 0 var(--disclosure-pad-x, 12px) 12px;
   }
 }
 </style>

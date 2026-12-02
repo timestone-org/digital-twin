@@ -1,10 +1,7 @@
 <script setup lang="ts">
-/**
- * @fileoverview DtHelpTip —— 标签旁的问号气泡，装一段成句的说明。
- * ⚠ 与 DtTooltip 的分工：这个是点开的，所以内容可以长、可以选中复制；
- * 一句话的短提示用 DtTooltip，别让用户为了看一行字先点一下。
- */
+/** @fileoverview 标签旁的问号说明，悬停或聚焦可速览，点击可固定并复制。 */
 import type { DtOverlaySide } from '../../overlay/placement'
+import DtTooltip from '../DtTooltip/DtTooltip.vue'
 import DtIcon from '../DtIcon/DtIcon.vue'
 import DtPopover from '../DtPopover/DtPopover.vue'
 
@@ -22,17 +19,25 @@ withDefaults(
 <template>
   <DtPopover class="dt-help-tip" :side="side" :panel-label="label">
     <template #default="{ toggle, isOpen, panelId }">
-      <button
-        type="button"
-        class="dt-help-tip__button"
-        :aria-label="label"
-        aria-haspopup="dialog"
-        :aria-expanded="isOpen"
-        :aria-controls="panelId"
-        @click.stop="toggle"
+      <DtTooltip
+        v-slot="{ describedby }"
+        :content="text"
+        :side="side"
+        :disabled="isOpen"
       >
-        <DtIcon name="circle-question" :size="14" />
-      </button>
+        <button
+          type="button"
+          class="dt-help-tip__button"
+          :aria-label="label"
+          aria-haspopup="dialog"
+          :aria-expanded="isOpen"
+          :aria-controls="panelId"
+          :aria-describedby="describedby"
+          @click.stop="toggle"
+        >
+          <DtIcon name="circle-question" :size="14" />
+        </button>
+      </DtTooltip>
     </template>
     <template #content>
       <p class="dt-help-tip__text">{{ text }}</p>
@@ -68,6 +73,7 @@ withDefaults(
   &__text {
     margin: 0;
     color: var(--text-secondary);
+    overflow-wrap: anywhere;
   }
 }
 

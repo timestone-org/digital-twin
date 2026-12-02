@@ -66,6 +66,7 @@ export function createCameraFlight(): CameraFlight {
   let state: FlightState | null = null
 
   function flyTo(core: SceneCore, to: TwinPose, span: number): void {
+    core.releaseAutoFrame()
     if (prefersInstant()) {
       state = null
       land(core, to, span)
@@ -79,7 +80,9 @@ export function createCameraFlight(): CameraFlight {
     flyTo,
 
     flyToBox: (core, box) => {
-      const framed = frameBoxPose(core.camera, box)
+      const framed = frameBoxPose(core.camera, box, {
+        orbit: core.controls.autoRotate,
+      })
       if (framed === null) return
       flyTo(core, framed.pose, framed.span)
     },

@@ -65,6 +65,7 @@ const emit = defineEmits<{
   'set-grid': [patch: Partial<EditorGridConfig>]
   'set-card': [card: CardChrome]
   'set-theme': [id: string | null]
+  'set-theme-json': [theme: Record<string, unknown>]
   'select-type': [ids: readonly string[]]
   'size-batch': [mode: SizeMatchMode]
 }>()
@@ -169,6 +170,7 @@ function onPreset(preset: ConfigPreset): void {
       @set-grid="emit('set-grid', $event)"
       @set-card="emit('set-card', $event)"
       @set-theme="emit('set-theme', $event)"
+      @set-theme-json="emit('set-theme-json', $event)"
       @set-interactions="emit('interactions', $event)"
     />
   </section>

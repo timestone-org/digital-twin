@@ -27,6 +27,7 @@ export const PIE_CHART_PRESETS: ConfigPreset[] = [
       chartStyle: 'donut',
       innerRadius: 52,
       outerRadius: 70,
+      sliceRadius: null,
       palette: [],
       showLegend: true,
       showTooltip: true,
@@ -46,6 +47,7 @@ export const PIE_CHART_PRESETS: ConfigPreset[] = [
       chartStyle: 'pie',
       innerRadius: PIE_INNER_RADIUS_DEFAULT,
       outerRadius: PIE_OUTER_RADIUS_DEFAULT,
+      sliceRadius: null,
       palette: [],
       // 取不到数的那几片不进扇区、也就没有标签，只有图例说得出它们的原因
       showLegend: true,
@@ -64,6 +66,7 @@ export const PIE_CHART_PRESETS: ConfigPreset[] = [
       chartStyle: 'rose',
       innerRadius: 20,
       outerRadius: 76,
+      sliceRadius: null,
       palette: [],
       showLegend: true,
       showTooltip: true,
@@ -81,6 +84,7 @@ export const PIE_CHART_PRESETS: ConfigPreset[] = [
       chartStyle: 'donut',
       innerRadius: 64,
       outerRadius: 78,
+      sliceRadius: null,
       palette: [],
       // 四套里唯一关掉图例的一套：窄块摆不下，逐片状态因此只剩读屏摘要那一面
       showLegend: false,

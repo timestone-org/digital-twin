@@ -121,6 +121,26 @@ const ROWS = [
 ]
 
 describe('绘图区', () => {
+  it('字体设置应用到轴、图例、提示和数据标签', () => {
+    const config = {
+      ...BASE,
+      axisLabelFontSize: 15,
+      axisNameFontSize: 16,
+      legendFontSize: 14,
+      tooltipFontSize: 18,
+      labelFontSize: 13,
+      showValueLabel: true,
+    }
+    const option = optionOf(config, viewsOf(config, ROWS))
+    for (const axis of [option.xAxis, ...asArray(option.yAxis)]) {
+      expect(asRecord(asRecord(axis).axisLabel).fontSize).toBe(15)
+      expect(asRecord(asRecord(axis).nameTextStyle).fontSize).toBe(16)
+    }
+    expect(asRecord(asRecord(option.legend).textStyle).fontSize).toBe(14)
+    expect(asRecord(asRecord(option.tooltip).textStyle).fontSize).toBe(18)
+    expect(asRecord(seriesAt(option, 0).label).fontSize).toBe(13)
+  })
+
   it('刻度文字用 echarts 6 的那一对键收进绘图区，不写作废了的 containLabel', () => {
     const grid = asRecord(optionOf(BASE, []).grid)
 
@@ -285,6 +305,18 @@ describe('画法与配色', () => {
     expect(seriesAt(option, 0).stack).toBe('trend')
     expect(seriesAt(option, 1).stack).toBe('trend')
     expect(stackWarningOf(config, views)).toBe('')
+  })
+
+  it('面积曲线可选平滑，切回折线或阶梯时保留对应几何', () => {
+    const views = viewsOf(BASE, ROWS)
+    const smooth = (chartStyle: string, areaSmooth?: boolean) =>
+      seriesAt(optionOf({ ...BASE, chartStyle, areaSmooth }, views), 0).smooth
+
+    expect(smooth('area')).toBe(false)
+    expect(smooth('area', true)).toBe(true)
+    expect(smooth('stackedArea', true)).toBe(true)
+    expect(smooth('line', true)).toBe(false)
+    expect(smooth('step', true)).toBe(false)
   })
 
   it('面积填充只在带面积的两档上出现，其余档整个键都不写', () => {

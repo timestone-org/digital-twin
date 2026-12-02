@@ -10,6 +10,7 @@
 import type {
   BindingPayload,
   BindingView,
+  ConfigField,
   DashboardNodePayload,
   DashboardNodeView,
   ModuleManifest,
@@ -430,13 +431,18 @@ export function setConfigValueBatch(
   ids: readonly string[],
   path: ConfigPath,
   value: unknown,
+  fields?: readonly ConfigField[],
 ): DashboardNodePayload[] {
   const wanted = new Set(ids)
   return nodes.map((node) => {
     if (!wanted.has(node.id)) return node
     // 值未变时原样返回该节点：与 setGeometryBatch 同一口径，点了没改不置脏
-    if (Object.is(readConfigAt(node.configJson, path), value)) return node
-    return { ...node, configJson: writeConfigAt(node.configJson, path, value) }
+    if (Object.is(readConfigAt(node.configJson, path, fields), value))
+      return node
+    return {
+      ...node,
+      configJson: writeConfigAt(node.configJson, path, value, fields),
+    }
   })
 }
 

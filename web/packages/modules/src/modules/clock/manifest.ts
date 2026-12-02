@@ -1,4 +1,5 @@
 /** @fileoverview 无数据绑定的分时区数字时钟。 */
+import { CHROME_KEYS } from '@dt/contracts'
 import { defineModule } from '../../registry'
 
 export default defineModule({
@@ -7,6 +8,15 @@ export default defineModule({
   category: '装饰',
   icon: 'gauge',
   chrome: 'bare',
+  contentKeys: ['timezone', 'showDate', 'showSeconds'],
+  unsupportedChromeKeys: [
+    ...CHROME_KEYS.map((spec) => spec.key).filter(
+      (key) => key === 'showTitle' || key.startsWith('title'),
+    ),
+    'fontSize',
+    'fontFamily',
+    'textColor',
+  ],
   description:
     '数字时钟按所选时区显示当前日期与时间，适合大屏页头和运行监视画面。历史采样时刻应由数据节点呈现，不能用当前时钟代替。节点不接数据绑定，浏览器每秒更新一次，支持上海时间和协调世界时，以及秒数、日期与字号设置。卸载时清理更新定时器，多个时钟可以分别配置时区。',
   keywords: ['时间', '日期', '时钟', 'clock'],
@@ -16,6 +26,8 @@ export default defineModule({
       key: 'timezone',
       label: '时区',
       type: 'enum',
+      group: '时间显示',
+      help: '选择时钟显示的时区，北京时间为 UTC+8。',
       span: 'half',
       default: 'Asia/Shanghai',
       options: [
@@ -27,6 +39,8 @@ export default defineModule({
       key: 'showDate',
       label: '显示日期',
       type: 'boolean',
+      help: '在时间前显示所选时区的年、月、日，跨午夜时日期随之更新。',
+      group: '时间显示',
       span: 'half',
       default: true,
     },
@@ -34,13 +48,17 @@ export default defineModule({
       key: 'showSeconds',
       label: '显示秒',
       type: 'boolean',
+      help: '开启显示时、分、秒；关闭后只显示时、分。',
+      group: '时间显示',
       span: 'half',
       default: true,
     },
     {
       key: 'fontSize',
-      label: '字号',
+      label: '读数字号 (px)',
       type: 'number',
+      help: '整行日期和时间共用此字号。数字字体可在模块外观的「读数字体」中切换。',
+      group: '文字外观',
       span: 'half',
       default: 20,
       min: 12,
@@ -50,6 +68,7 @@ export default defineModule({
       key: 'align',
       label: '对齐',
       type: 'enum',
+      group: '文字外观',
       span: 'half',
       default: 'right',
       options: [
@@ -62,6 +81,8 @@ export default defineModule({
       key: 'opacity',
       label: '不透明度',
       type: 'number',
+      help: '1 为完全不透明，0 隐藏整行时间。',
+      group: '文字外观',
       span: 'half',
       default: 0.75,
       min: 0,

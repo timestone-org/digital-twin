@@ -24,7 +24,13 @@ import type { CSSProperties } from 'vue'
 import { TWIN_2D_LIVE_STATE_TEXT } from '../scripts/useTwin2dLiveValues'
 import type { Twin2dLiveValues } from '../scripts/useTwin2dLiveValues'
 
+import {
+  useSubEditorAppearance,
+  type SubEditorAppearance,
+} from '@/features/dashboard/useSubEditorAppearance'
+
 const props = defineProps<{
+  dashboard?: SubEditorAppearance | null | undefined
   /** 被编辑的大屏节点；null = 还没读出来。 */
   node: DashboardNodePayload | null
   /**
@@ -42,6 +48,8 @@ const props = defineProps<{
    */
   live: Twin2dLiveValues
 }>()
+
+const { stage, cardChrome } = useSubEditorAppearance(() => props.dashboard)
 
 // 预览与运行态共用同一条取数：同一份绑定、同一个读取器、同一个订阅
 provideRuntimeData({ readBinding: () => props.live.readBinding() })
@@ -180,10 +188,18 @@ const liveLabel = computed(() => {
         :style="boxStyle"
         data-test="preview-box"
       >
-        <div class="twin2d-preview__stage" :style="stageStyle">
+        <div
+          ref="stage"
+          class="twin2d-preview__stage"
+          :class="{
+            'dt-dashboard-stage bg-surface-base text-text-primary': dashboard,
+          }"
+          :style="stageStyle"
+        >
           <ModuleRenderer
             :module-type="preview.moduleType"
             :config="preview.config"
+            :card-chrome="cardChrome"
             :bindings="bindings"
             :node-id="preview.nodeId"
             :get-manifest="getModule"

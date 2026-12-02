@@ -16,6 +16,7 @@ const checked = computed(() => readBoolean(props.value))
 
 <template>
   <DtSwitch
+    :id="controlId"
     :model-value="checked"
     size="sm"
     :disabled="disabled"

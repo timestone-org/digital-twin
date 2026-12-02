@@ -119,7 +119,11 @@ function close(): void {
 </template>
 
 <style scoped lang="scss">
+@use '@/styles/twin-inspector-grids' as grids;
+
 .t2sw-grid {
+  @include grids.fields;
+
   display: grid;
   grid-template-columns: minmax(0, 1fr) 21rem;
   gap: 12px;

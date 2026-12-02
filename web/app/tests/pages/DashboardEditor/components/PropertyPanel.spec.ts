@@ -3,8 +3,8 @@
  * 针对具体模块的表单代码，换一份清单就换一套表单，且缺省会铺进控件的当前值。
  * 几何 / 显隐 / 卡片外观归「通用配置」页，见 NodeCommonPanel.spec.ts。
  */
-import { beforeEach, describe, expect, it } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { DOMWrapper, flushPromises, mount } from '@vue/test-utils'
 import type {
   DashboardNodePayload,
   ModuleManifest,
@@ -82,6 +82,55 @@ describe('没有专属配置的模块', () => {
 })
 
 describe('泛型渲染', () => {
+  it('超过四个可见分组时支持搜索、展开并聚焦，跳转不写配置', async () => {
+    const groups = ['数据', '布局', '样式', '刻度', '目标轨道']
+    const manifest: ModuleManifest = {
+      ...MANIFEST,
+      configSchema: groups.map((group) => ({
+        key: group,
+        label: group,
+        type: 'string',
+        group,
+      })),
+    }
+    const wrapper = mount(PropertyPanel, {
+      attachTo: document.body,
+      props: { node: NODE, manifest },
+    })
+    try {
+      const target = wrapper
+        .findAll('summary')
+        .find((one) => one.text() === '目标轨道')
+      if (!target) throw new Error('缺少目标轨道分组')
+      expect(target.attributes('aria-expanded')).toBe('false')
+      const scroll = vi.fn()
+      wrapper.get<HTMLDivElement>('.dt-prop').element.scrollTo = scroll
+      await wrapper
+        .get('[role="combobox"][aria-label="跳到配置分组"]')
+        .trigger('click')
+      const menu = new DOMWrapper(document.body)
+      await menu.get('input[placeholder="搜索分组名称"]').setValue('轨道')
+      const options = menu.findAll('[role="option"]')
+      expect(options.map((one) => one.text())).toEqual(['目标轨道'])
+      await options[0]?.trigger('click')
+      await flushPromises()
+      expect(target.attributes('aria-expanded')).toBe('true')
+      expect(document.activeElement).toBe(target.element)
+      expect(scroll).toHaveBeenCalledOnce()
+      expect(wrapper.emitted('config')).toBeUndefined()
+      await target.trigger('click')
+      expect(target.attributes('aria-expanded')).toBe('false')
+      await wrapper.setProps({
+        manifest: {
+          ...manifest,
+          configSchema: manifest.configSchema.slice(0, 4),
+        },
+      })
+      expect(wrapper.find('[aria-label="跳到配置分组"]').exists()).toBe(false)
+    } finally {
+      wrapper.unmount()
+    }
+  })
   it('字段帮助只保留标签旁的按需入口', () => {
     const wrapper = mount(PropertyPanel, {
       props: {
@@ -105,6 +154,22 @@ describe('泛型渲染', () => {
       label: '标题说明',
       text: '留空则不显示标题栏。',
     })
+  })
+
+  it('字段的可见标签关联到该行的原生输入', () => {
+    const wrapper = mount(PropertyPanel, {
+      props: { node: NODE, manifest: MANIFEST },
+    })
+    const input = wrapper.get('input.dt-input__el')
+    expect(
+      wrapper
+        .findAll('label')
+        .some(
+          (label) =>
+            label.text() === '标题' &&
+            label.attributes('for') === input.attributes('id'),
+        ),
+    ).toBe(true)
   })
 
   it('跨字段配置无效时使用错误提示明确说明', () => {
@@ -242,10 +307,12 @@ describe('泛型渲染', () => {
       },
     })
 
-    const grid = wrapper.find('.dt-prop__grid')
+    const grid = wrapper.find('.dt-config-grid')
     expect(grid.exists()).toBe(true)
-    expect(grid.findAll('.dt-prop__cell--half')).toHaveLength(1)
-    expect(grid.find('.dt-prop__cell--half').text()).toContain('甲')
+    expect(grid.findAll('.dt-config-grid__wide')).toHaveLength(2)
+    expect(grid.get('[data-config-key="a"]').classes()).not.toContain(
+      'dt-config-grid__wide',
+    )
   })
 
   // 几何与显隐搬去「通用配置」页了，这里再出现就是两页各画一份

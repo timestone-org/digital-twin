@@ -145,14 +145,15 @@ describe('预设条', () => {
     expect(
       wrapper.get('[data-test="batch-preset-plain"]').attributes('title'),
     ).toBeUndefined()
-    expect(wrapper.findComponent(DtTooltip).props('content')).toBe(
-      '移除装饰效果。',
-    )
+    const tip = wrapper
+      .findAllComponents(DtTooltip)
+      .find((item) => item.props('content') === '移除装饰效果。')
+    expect(tip).toBeDefined()
     expect(
       wrapper
         .get('[data-test="batch-preset-plain"]')
         .attributes('aria-describedby'),
-    ).toBe(wrapper.findComponent(DtTooltip).attributes('aria-describedby'))
+    ).toBe(tip?.attributes('aria-describedby'))
   })
 
   it('每个预设一个按钮，点了抛 preset', async () => {
@@ -216,5 +217,127 @@ describe('空态', () => {
     expect(
       mountForm([node('a'), node('b')], { manifest: undefined }).text(),
     ).toContain('这一类模块没有可批量修改的配置项')
+  })
+})
+
+describe('批量修改对象子字段', () => {
+  const configSchema: ModuleManifest['configSchema'] = [
+    {
+      key: 'panel',
+      label: '面板',
+      type: 'object',
+      fields: [
+        { key: 'visible', label: '可见', type: 'boolean', default: true },
+        {
+          key: 'secret',
+          label: '可见时设置',
+          type: 'string',
+          when: { key: 'visible', in: [true] },
+        },
+        { key: 'caption', label: '标题', type: 'string' },
+        {
+          key: 'look',
+          label: '样式',
+          type: 'object',
+          fields: [
+            { key: 'width', label: '宽度', type: 'number' },
+            {
+              key: 'rows',
+              label: '列表',
+              type: 'array',
+              itemSchema: [{ key: 'name', label: '名称', type: 'string' }],
+            },
+            { key: 'font', label: '字体', type: 'font' },
+          ],
+        },
+      ],
+    },
+  ]
+  const nodes = [
+    node('a', {
+      panel: {
+        visible: false,
+        secret: '甲',
+        caption: '原名',
+        look: {
+          width: 6,
+          font: { size: 14, color: 'red' },
+          rows: [{ name: 'A' }],
+        },
+      },
+    }),
+    node('b', {
+      panel: {
+        visible: true,
+        secret: '乙',
+        caption: '原名',
+        look: {
+          width: 7,
+          font: { size: 16, color: 'blue' },
+          rows: [{ name: 'B' }],
+        },
+      },
+    }),
+  ]
+  const render = () =>
+    mountForm(nodes, { manifest: { ...MANIFEST, configSchema } })
+
+  it('嵌套条件取交集，共同字段显示原值，有差异的叶子有混合标识', () => {
+    const wrapper = render()
+    expect(wrapper.find('[data-config-key="secret"]').exists()).toBe(false)
+    expect(
+      wrapper.get<HTMLInputElement>('[data-config-key="caption"] input').element
+        .value,
+    ).toBe('原名')
+    expect(
+      wrapper
+        .find('[data-config-key="width"] [data-test="batch-mixed"]')
+        .exists(),
+    ).toBe(true)
+  })
+
+  it('编辑与清空多级数值只向文档写相应路径', async () => {
+    const wrapper = render()
+    const control = wrapper.get('[data-config-key="width"] input')
+    await control.setValue('24')
+    expect(wrapper.emitted('config')?.at(-1)).toEqual([
+      ['panel', 'look', 'width'],
+      24,
+      true,
+    ])
+    await control.setValue('')
+    expect(wrapper.emitted('config')?.at(-1)).toEqual([
+      ['panel', 'look', 'width'],
+      undefined,
+      true,
+    ])
+  })
+
+  it('清空字体子键仅移除该键', async () => {
+    const wrapper = render()
+    const fontSize = wrapper.get('[data-config-key="font"] [role="spinbutton"]')
+    await fontSize.setValue('')
+    expect(wrapper.emitted('config')?.at(-1)).toEqual([
+      ['panel', 'look', 'font', 'size'],
+      undefined,
+      true,
+    ])
+  })
+
+  it('列表维持整份替换，修改列表不会重写外层对象', async () => {
+    const wrapper = render()
+    const button = wrapper
+      .get('[data-config-key="rows"]')
+      .findAll('button')
+      .find(
+        (item) => item.text().includes('新增') || item.text().includes('添加'),
+      )
+    if (!button) throw new Error('缺少新增列表行入口')
+    await button.trigger('click')
+    expect(wrapper.emitted('config')?.at(-1)).toEqual([
+      ['panel', 'look', 'rows'],
+      [{}],
+      false,
+    ])
   })
 })

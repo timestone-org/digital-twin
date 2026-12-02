@@ -255,7 +255,11 @@ onBeforeUnmount(() => {
     </div>
 
     <template v-else>
-      <div data-test="public-stage" :style="stageStyle">
+      <div
+        class="dt-dashboard-stage"
+        data-test="public-stage"
+        :style="stageStyle"
+      >
         <NodeTree
           :nodes="tree.roots"
           :design="design"

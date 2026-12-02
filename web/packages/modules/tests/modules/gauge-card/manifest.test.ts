@@ -385,15 +385,44 @@ describe('仪表卡片的条件显示', () => {
       key: 'wanFormat',
       in: [true],
     })
-    expect(itemFields().filter((item) => item.when !== undefined)).toEqual([])
+    expect(subField(GAUGE_ITEMS_KEY, 'target')?.when).toEqual({
+      scope: 'root',
+      key: 'shape',
+      in: ['track'],
+    })
   })
 
-  it('五个尺寸子键各自说明哪一档吃它——摆着不生效的那几个只能靠说明认', () => {
-    const thin = (field('geometry')?.fields ?? []).filter(
-      (item) => (item.help ?? '') === '',
-    )
-
-    expect(thin).toEqual([])
+  it('尺寸和轨道刻度跟随根层的几何选择', () => {
+    const shapes = {
+      thickness: ['arc', 'linear', 'track'],
+      arcSpan: ['arc'],
+      tankWidth: ['tank'],
+      tubeWidth: ['thermometer'],
+      bulbSize: ['thermometer'],
+    }
+    for (const [key, modes] of Object.entries(shapes)) {
+      expect(subField('geometry', key)?.when).toEqual({
+        scope: 'root',
+        key: 'shape',
+        in: modes,
+      })
+      expect(subField('geometry', key)?.help).toBeTruthy()
+    }
+    expect(subField('scale', 'ticks')?.when).toEqual({
+      scope: 'root',
+      key: 'shape',
+      in: ['track'],
+    })
+    expect(field('columns')?.when).toEqual({
+      key: 'layout',
+      in: ['auto', 'grid'],
+    })
+    for (const key of ['unitPlace', 'unitSize']) {
+      expect(field(key)?.when).toEqual({
+        key: 'readout',
+        in: ['value', 'both'],
+      })
+    }
   })
 
   it('规则行里的阈值上界仍按同级的运算符档露出来', () => {

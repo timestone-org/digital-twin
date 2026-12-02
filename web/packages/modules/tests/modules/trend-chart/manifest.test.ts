@@ -150,16 +150,22 @@ describe('配置面', () => {
       'areaGradientTo',
       'areaTopAlpha',
       'areaOpacity',
+      'areaSmooth',
     ])
-    for (const key of ['areaGradient', 'areaOpacity']) {
+    for (const key of ['areaGradient', 'areaOpacity', 'areaSmooth']) {
       expect(field(key)?.when).toEqual({
         key: 'chartStyle',
         in: ['area', 'stackedArea'],
       })
     }
-    for (const key of ['areaGradientTo', 'areaTopAlpha']) {
-      expect(field(key)?.when).toEqual({ key: 'areaGradient', in: [true] })
-    }
+    expect(field('areaGradientTo')?.when).toEqual({
+      key: 'areaGradient',
+      in: [true],
+    })
+    expect(field('areaTopAlpha')?.when).toEqual({
+      key: 'areaGradientTo',
+      in: ['', null],
+    })
   })
 
   it('副轴由系列配置推导，不再保留可冲突的双轴开关', () => {

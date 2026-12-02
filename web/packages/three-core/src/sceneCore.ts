@@ -41,6 +41,8 @@ const INITIAL_CAMERA_POSITION: readonly [number, number, number] = [6, 5, 8]
 const FRAME_DIRECTION: readonly [number, number, number] = [1, 0.7, 1]
 /** 取景留白系数 */
 const FRAME_MARGIN = 1.25
+/** 自动取景计入的底座半径上限，相对模型对角线。 */
+const MAX_FRAMED_PEDESTAL_RATIO = 1.1
 /** 空模型的取景半径下限 */
 const MIN_FRAME_RADIUS = 0.5
 /** 近剪裁面相对相机距离的比例 */
@@ -92,6 +94,10 @@ export interface SceneRenderer {
 export type SceneRendererFactory = () => SceneRenderer | null
 
 export interface SceneCore {
+  pedestalDisc: THREE.Sphere | null
+  /** 随视口尺寸自动框住的模型；手动操作或切换机位时清除。 */
+  autoFrame: { object: THREE.Object3D; orbit: boolean } | null
+  readonly releaseAutoFrame: () => void
   readonly cancelEnvironment: () => void
   readonly panelCompositor: PanelCompositor
   readonly prepareSnapshot: () => void
@@ -207,6 +213,26 @@ function setupLighting(
     : attachStudioEnvironment(scene, lighting, load)
 }
 
+function mountSurfaces(
+  container: HTMLElement,
+  renderer: SceneRenderer,
+): Pick<SceneCore, 'labelRenderer' | 'spatialRenderer' | 'panelCompositor'> {
+  const labelRenderer = new CSS2DRenderer()
+  const spatialRenderer = new CSS3DRenderer()
+  const panelCompositor = new PanelCompositor(renderer)
+  fillContainer(panelCompositor.element, false)
+  fillContainer(renderer.domElement, true)
+  fillContainer(labelRenderer.domElement, false)
+  fillContainer(spatialRenderer.domElement, false)
+  stackUnderContent(container, [
+    panelCompositor.element,
+    spatialRenderer.domElement,
+    renderer.domElement,
+    labelRenderer.domElement,
+  ])
+  return { labelRenderer, spatialRenderer, panelCompositor }
+}
+
 /**
  * 装配场景，并挂载模型、原生卡片与标签的合成层。
  * @param options 宿主元素与已造好的渲染器
@@ -225,19 +251,7 @@ export function createSceneCore(options: SceneCoreOptions): SceneCore {
 
   renderer.setPixelRatio(clampPixelRatio())
   renderer.setClearColor(0x000000, 0)
-  const labelRenderer = new CSS2DRenderer()
-  const spatialRenderer = new CSS3DRenderer()
-  const panelCompositor = new PanelCompositor(renderer)
-  fillContainer(panelCompositor.element, false)
-  fillContainer(renderer.domElement, true)
-  fillContainer(labelRenderer.domElement, false)
-  fillContainer(spatialRenderer.domElement, false)
-  stackUnderContent(container, [
-    panelCompositor.element,
-    spatialRenderer.domElement,
-    renderer.domElement,
-    labelRenderer.domElement,
-  ])
+  const surfaces = mountSurfaces(container, renderer)
 
   const controls = new OrbitControls(camera, renderer.domElement)
   controls.enableDamping = true
@@ -248,17 +262,21 @@ export function createSceneCore(options: SceneCoreOptions): SceneCore {
   const cancelEnvironment = setupLighting(scene, options)
 
   const core: SceneCore = {
+    pedestalDisc: null,
+    autoFrame: null,
+    releaseAutoFrame: () => {
+      core.autoFrame = null
+    },
     cancelEnvironment,
-    panelCompositor,
+    ...surfaces,
     prepareSnapshot: () => renderScene(core),
     scene,
     camera,
     renderer,
     controls,
-    labelRenderer,
-    spatialRenderer,
     modelRoot,
   }
+  controls.addEventListener('start', core.releaseAutoFrame)
   // 建好即进快照登记处：DOM 截图方靠它拿「先画一帧再拷」的 2D 替身，
   // 注销收在 disposeScene 里，宿主组件不用各自记着这件事
   registerCoreSnapshot(core)
@@ -280,8 +298,10 @@ export function resizeScene(
   // 模型直接消失且控制台一声不吭
   const w = Math.max(1, Math.floor(width))
   const h = Math.max(1, Math.floor(height))
+  const aspectChanged = core.camera.aspect !== w / h
   core.camera.aspect = w / h
   core.camera.updateProjectionMatrix()
+  if (aspectChanged && width > 0 && height > 0) refitOverview(core)
   core.renderer.setSize(w, h)
   core.labelRenderer.setSize(w, h)
   core.spatialRenderer.setSize(w, h)
@@ -386,14 +406,110 @@ export function horizontalSpanOf(
  * @param core 场景内核
  * @param object 要取景的对象
  */
-export function frameObject(core: SceneCore, object: THREE.Object3D): void {
-  frameBox(core, new THREE.Box3().setFromObject(object))
+export function frameObject(
+  core: SceneCore,
+  object: THREE.Object3D,
+  orbit = core.controls.autoRotate,
+  heading?: THREE.Vector3,
+): void {
+  const box = new THREE.Box3().setFromObject(object)
+  if (box.isEmpty()) return
+  frameBox(core, box, orbit, heading)
+  core.autoFrame = { object, orbit }
 }
 
 /** 框住一个包围盒的机位，以及取景内容的体量（剪裁面按它罩住内容）。 */
 export interface FramedPose {
   pose: TwinPose
   span: number
+}
+
+function refitOverview(core: SceneCore): void {
+  if (!core.autoFrame) return
+  const { object, orbit } = core.autoFrame
+  const heading = core.camera.position
+    .clone()
+    .sub(core.controls.target)
+    .normalize()
+  frameObject(core, object, orbit, heading)
+}
+
+/** 同步舞台的实际占地，仅自动取景跟随可见底座。 */
+export function syncPedestalDisc(
+  core: SceneCore,
+  disc: THREE.Sphere | null,
+): void {
+  if (
+    disc === null ? core.pedestalDisc === null : core.pedestalDisc?.equals(disc)
+  )
+    return
+  core.pedestalDisc = disc
+  refitOverview(core)
+}
+
+interface FramingOptions {
+  orbit?: boolean
+  heading?: THREE.Vector3 | undefined
+  pedestal?: THREE.Sphere | null
+}
+
+/** 盒体八角和水平圆盘沿给定视锥平面法线的最远投影。 */
+function frontExtent(
+  normal: THREE.Vector3,
+  half: THREE.Vector3,
+  disc?: THREE.Sphere,
+): number {
+  const boxExtent =
+    Math.abs(normal.x) * half.x +
+    Math.abs(normal.y) * half.y +
+    Math.abs(normal.z) * half.z
+  if (!disc) return boxExtent
+  const discExtent =
+    normal.dot(disc.center) + disc.radius * Math.hypot(normal.x, normal.z)
+  return Math.max(boxExtent, discExtent)
+}
+
+/** 沿两个视野轴为模型和舞台留边，外接圆盘无需算进方形边角。 */
+function framingDistance(
+  camera: THREE.PerspectiveCamera,
+  half: THREE.Vector3,
+  direction: THREE.Vector3,
+  orbit: boolean,
+  disc?: THREE.Sphere,
+): number {
+  const tanY = Math.tan(THREE.MathUtils.degToRad(camera.getEffectiveFOV()) / 2)
+  const tanX = tanY * camera.aspect
+  const radius = Math.max(
+    MIN_FRAME_RADIUS,
+    half.length(),
+    disc ? disc.center.length() + disc.radius : 0,
+  )
+  if (orbit)
+    return (radius * FRAME_MARGIN) / Math.sin(Math.atan(Math.min(tanX, tanY)))
+
+  const right = new THREE.Vector3()
+    .crossVectors(camera.up, direction)
+    .normalize()
+  const up = new THREE.Vector3().crossVectors(direction, right)
+  const nearClearance = 2 * Math.max(INITIAL_NEAR, radius * NEAR_RATIO)
+  let distance = Math.max(
+    (MIN_FRAME_RADIUS * FRAME_MARGIN) / Math.min(tanX, tanY),
+    frontExtent(direction, half, disc) + nearClearance,
+  )
+  for (const sign of [-1, 1]) {
+    const horizontal = direction
+      .clone()
+      .addScaledVector(right, (sign * FRAME_MARGIN) / tanX)
+    const vertical = direction
+      .clone()
+      .addScaledVector(up, (sign * FRAME_MARGIN) / tanY)
+    distance = Math.max(
+      distance,
+      frontExtent(horizontal, half, disc),
+      frontExtent(vertical, half, disc),
+    )
+  }
+  return distance
 }
 
 /**
@@ -404,19 +520,28 @@ export interface FramedPose {
 export function frameBoxPose(
   camera: THREE.PerspectiveCamera,
   box: THREE.Box3,
+  options: FramingOptions = {},
 ): FramedPose | null {
   if (box.isEmpty()) return null
   const center = box.getCenter(new THREE.Vector3())
-  const radius = Math.max(
-    box.getSize(new THREE.Vector3()).length() / 2,
-    MIN_FRAME_RADIUS,
+  const half = box.getSize(new THREE.Vector3()).multiplyScalar(0.5)
+  const span = Math.max(half.length(), MIN_FRAME_RADIUS) * 2
+  const direction =
+    options.heading ?? new THREE.Vector3(...FRAME_DIRECTION).normalize()
+  const disc = options.pedestal?.clone()
+  if (disc) {
+    disc.center.sub(center)
+    // 超大装饰底座只影响自身外沿的裁切，不能把主体压成远处的一点。
+    disc.radius = Math.min(disc.radius, span * MAX_FRAMED_PEDESTAL_RATIO)
+  }
+  const distance = framingDistance(
+    camera,
+    half,
+    direction,
+    options.orbit ?? false,
+    disc,
   )
-  const halfFov = THREE.MathUtils.degToRad(camera.fov) / 2
-  const distance = (radius / Math.sin(halfFov)) * FRAME_MARGIN
-  const eye = new THREE.Vector3(...FRAME_DIRECTION)
-    .normalize()
-    .multiplyScalar(distance)
-    .add(center)
+  const eye = center.clone().addScaledVector(direction, distance)
   return {
     pose: {
       position: [eye.x, eye.y, eye.z],
@@ -425,7 +550,7 @@ export function frameBoxPose(
     },
     // ⚠ 剪裁面必须跟着包围盒走：固定的 0.01/5000 在大模型上深度精度不够，
     // 表面会互相穿插闪烁，而这既不报错也不好归因
-    span: radius * 2,
+    span,
   }
 }
 
@@ -434,8 +559,17 @@ export function frameBoxPose(
  * @param core 场景核心
  * @param box 世界坐标下的包围盒；空盒直接返回，不把镜头甩到原点
  */
-export function frameBox(core: SceneCore, box: THREE.Box3): void {
-  const framed = frameBoxPose(core.camera, box)
+export function frameBox(
+  core: SceneCore,
+  box: THREE.Box3,
+  orbit = core.controls.autoRotate,
+  heading?: THREE.Vector3,
+): void {
+  const framed = frameBoxPose(core.camera, box, {
+    orbit,
+    heading,
+    pedestal: core.pedestalDisc,
+  })
   if (framed === null) return
   applyCameraPose(core, framed.pose, framed.span)
   core.controls.update()
@@ -453,6 +587,7 @@ export function applyCameraPose(
   pose: TwinPose,
   contentSpan = 0,
 ): void {
+  core.autoFrame = null
   core.camera.position.set(...pose.position)
   core.camera.fov = pose.fov
   core.controls.target.set(...pose.target)
@@ -541,6 +676,8 @@ function disposeIfTexture(value: THREE.Texture | THREE.Color | null): void {
  * @param core 场景内核
  */
 export function disposeScene(core: SceneCore): void {
+  core.releaseAutoFrame()
+  core.controls.removeEventListener('start', core.releaseAutoFrame)
   core.cancelEnvironment()
   unregisterCoreSnapshot(core)
   core.controls.dispose()

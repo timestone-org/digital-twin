@@ -26,10 +26,10 @@ import WorkspaceTabs from '@/features/workspace/WorkspaceTabs.vue'
 import { useWorkspace, useWorkspacePage } from '@/features/workspace/context'
 
 const embed = useEmbedContext()
-const isCompact = useCompactNavigation()
 
 const props = withDefaults(
   defineProps<{
+    compactNavigationAt?: number
     focusMode?: boolean
     title?: string | undefined
     subtitle?: string | undefined
@@ -41,6 +41,7 @@ const props = withDefaults(
   }>(),
   { sidebarVisible: true },
 )
+const isCompact = useCompactNavigation(() => props.compactNavigationAt)
 const slots = useSlots()
 const hasSidebar = computed(
   () => Boolean(slots.sidebar) && props.sidebarVisible,

@@ -75,6 +75,7 @@ watch(
 <template>
   <DtSelect
     v-if="canPick"
+    :control-id="controlId"
     :model-value="current"
     :options="options"
     size="sm"
@@ -87,6 +88,7 @@ watch(
       取不到大屏列表，这里只能手填大屏 id。
     </DtNotice>
     <DtInput
+      :id="controlId"
       :model-value="current"
       size="sm"
       :disabled="disabled"

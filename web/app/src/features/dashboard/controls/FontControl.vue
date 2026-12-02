@@ -5,7 +5,7 @@
  */
 import type { DtSelectOption } from '@dt/contracts'
 import { readRecord } from '@dt/modules'
-import { DtColorInput, DtField, DtInput, DtNumberInput, DtSelect } from '@dt/ui'
+import { DtColorInput, DtInput, DtNumberInput, DtSelect } from '@dt/ui'
 import { computed } from 'vue'
 
 import { patchKey, subNumber, subText } from './coerce'
@@ -50,7 +50,9 @@ const weightOptions = computed<DtSelectOption[]>(() => {
 })
 
 function patch(key: string, next: unknown, isContinuous: boolean): void {
-  emit('update', patchKey(font.value, key, next), isContinuous)
+  const patched = patchKey(font.value, key, next)
+  if (props.updateSubkey) props.updateSubkey(key, patched[key], isContinuous)
+  else emit('update', patched, isContinuous)
 }
 
 function pickWeight(raw: string): void {
@@ -64,52 +66,48 @@ function pickWeight(raw: string): void {
 </script>
 
 <template>
-  <div class="grid grid-cols-2 gap-2">
-    <DtField class="col-span-2" label="字体族" size="sm">
-      <DtInput
-        :model-value="family"
-        size="sm"
-        :disabled="disabled"
-        placeholder="跟随主题；或 sans-serif"
-        @update:model-value="patch('family', $event, true)"
-      />
-    </DtField>
-    <DtField label="字号 (px)" size="sm">
-      <DtNumberInput
-        :model-value="size"
-        size="sm"
-        :disabled="disabled"
-        :steppers="false"
-        @update:model-value="patch('size', $event, true)"
-      />
-    </DtField>
-    <DtField label="字重" size="sm">
-      <DtSelect
-        :model-value="weight"
-        :options="weightOptions"
-        size="sm"
-        :disabled="disabled"
-        aria-label="字重"
-        @update:model-value="pickWeight"
-      />
-    </DtField>
-    <DtField label="字间距 (px)" size="sm">
-      <DtNumberInput
-        :model-value="letterSpacing"
-        :range="LETTER_SPACING_RANGE"
-        size="sm"
-        :disabled="disabled"
-        :steppers="false"
-        @update:model-value="patch('letterSpacing', $event, true)"
-      />
-    </DtField>
-    <DtField label="颜色" size="sm">
-      <DtColorInput
-        :model-value="color"
-        size="sm"
-        :disabled="disabled"
-        @update:model-value="patch('color', $event, true)"
-      />
-    </DtField>
+  <div class="dt-config-grid">
+    <DtInput
+      label="字体族"
+      class="dt-config-grid__wide"
+      :model-value="family"
+      size="sm"
+      :disabled="disabled"
+      placeholder="跟随主题；或 sans-serif"
+      @update:model-value="patch('family', $event, true)"
+    />
+    <DtNumberInput
+      label="字号 (px)"
+      :model-value="size"
+      size="sm"
+      :disabled="disabled"
+      :steppers="false"
+      @update:model-value="patch('size', $event, true)"
+    />
+    <DtSelect
+      label="字重"
+      :model-value="weight"
+      :options="weightOptions"
+      size="sm"
+      :disabled="disabled"
+      aria-label="字重"
+      @update:model-value="pickWeight"
+    />
+    <DtNumberInput
+      label="字间距 (px)"
+      :model-value="letterSpacing"
+      :range="LETTER_SPACING_RANGE"
+      size="sm"
+      :disabled="disabled"
+      :steppers="false"
+      @update:model-value="patch('letterSpacing', $event, true)"
+    />
+    <DtColorInput
+      label="颜色"
+      :model-value="color"
+      size="sm"
+      :disabled="disabled"
+      @update:model-value="patch('color', $event, true)"
+    />
   </div>
 </template>

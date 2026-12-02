@@ -159,6 +159,8 @@ export const SCOPED_THEME_DEFAULTS: Readonly<Record<string, string>> = {
   '--card-border': 'var(--border-default)',
   '--card-border-hover': 'var(--border-hover)',
   '--card-corner-color': 'var(--fx-corner-color)',
+  '--dashboard-chart-style': 'classic',
+  '--dashboard-stage-image': 'none',
   '--neutral-fg-rgb': '255, 255, 255',
   '--card-corner-display': 'block',
 }

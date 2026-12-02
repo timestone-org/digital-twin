@@ -174,6 +174,22 @@ describe('空屏', () => {
 })
 
 describe('嵌入外壳', () => {
+  it('返回入口淡出后放行指针，移动鼠标可重新操作', async () => {
+    vi.useFakeTimers()
+    try {
+      const wrapper = mount(DashboardView)
+      await flushPromises()
+      await vi.advanceTimersByTimeAsync(3000)
+      const back = wrapper.get('.dashboard-back')
+      expect(back.classes()).toContain('pointer-events-none')
+      await wrapper.trigger('mousemove')
+      expect(back.classes()).not.toContain('pointer-events-none')
+      wrapper.unmount()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('普通运行态保留返回工作台入口，嵌入态不显示', async () => {
     const normal = mount(DashboardView)
     await flushPromises()

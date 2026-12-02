@@ -38,8 +38,30 @@ export const MINIMAL_OUTLINE_STYLE: Readonly<CardChrome> = Object.freeze({
   titleRuleOpacity: 0.3,
 })
 
+export const GLASS_STYLE: Readonly<CardChrome> = Object.freeze({
+  borderStyle: 'glass',
+  corners: false,
+  radius: 16,
+  border: 'var(--border-default)',
+  borderHover: 'var(--border-hover)',
+  borderPulse: false,
+  titlePadding: [0, 0, 8],
+  titleGap: 1,
+  titleBarWidth: 0,
+  titleBarGlow: 0,
+  titleFontSize: 16,
+  titleFontWeight: '600',
+  titleLetterSpacing: 0.5,
+  titlePulse: false,
+  titleRule: 'none',
+  hoverGlow: false,
+})
+
 /** 风格涉及的全部键，顺序即上方书写顺序，「平台默认」按它逐键删除。 */
-export const CARD_STYLE_KEYS = Object.keys(MINIMAL_OUTLINE_STYLE) as ChromeKey[]
+export const CARD_STYLE_KEYS = chromeEntries({
+  ...MINIMAL_OUTLINE_STYLE,
+  ...GLASS_STYLE,
+}).map(([key]) => key)
 
 /** 「平台默认」：把风格写过的键全部置 undefined，交给字段组删键。 */
 export function resetStylePatch(): CardChrome {
@@ -67,13 +89,20 @@ export const CARD_STYLE_VARIANTS: readonly CardStyleVariant[] = [
     id: 'minimal',
     label: '极简描边',
     hint: '4px 圆角 · 淡描边呼吸 · 无角标 · 底对齐标题 + 贯穿竖条 + 斜纹装饰带',
-    patch: () => ({ ...MINIMAL_OUTLINE_STYLE }),
+    patch: () => ({ ...resetStylePatch(), ...MINIMAL_OUTLINE_STYLE }),
+  },
+  {
+    id: 'glass',
+    label: '柔光玻璃',
+    hint: '16px 圆角 · 14px 留白 · 顶部内高光 · 悬停轻浮',
+    patch: () => ({ ...resetStylePatch(), ...GLASS_STYLE }),
   },
 ]
 
 /** id → 风格取值表；平台默认没有取值表，它就是「这批键一个都不设」。 */
 const STYLE_VALUES: Record<string, Readonly<CardChrome>> = {
   minimal: MINIMAL_OUTLINE_STYLE,
+  glass: GLASS_STYLE,
 }
 
 function sameValue(left: unknown, right: unknown): boolean {
@@ -99,8 +128,8 @@ export function matchCardStyle(chrome: CardChrome): string {
   }
   if (!CARD_STYLE_KEYS.some(isSet)) return 'default'
   for (const [id, values] of Object.entries(STYLE_VALUES)) {
-    const hit = chromeEntries(values).every(([key, value]) =>
-      sameValue(chrome[key], value),
+    const hit = CARD_STYLE_KEYS.every((key) =>
+      sameValue(chrome[key], values[key]),
     )
     if (hit) return id
   }

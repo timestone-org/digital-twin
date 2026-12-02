@@ -72,6 +72,7 @@ import {
   modelFrameOrigin,
   renderScene,
   resizeScene,
+  syncPedestalDisc,
   type SceneCore,
   type SceneRendererFactory,
 } from './sceneCore'
@@ -383,7 +384,11 @@ export class EditorScene {
       return
     }
     const box = this.boxOfSelection(selection)
-    if (box !== null) this.frameBox(box)
+    if (box !== null)
+      this.frameBox(
+        box,
+        ['model', 'viewpoints', 'roam'].includes(selection.kind),
+      )
   }
 
   /** 当前机位快照；场景没装配起来时给一份中性缺省值。 */
@@ -623,6 +628,10 @@ export class EditorScene {
     this.layers?.parts.applyAppearance()
     this.picks?.build(this.config)
     this.applyIsolation()
+    syncPedestalDisc(
+      this.core,
+      this.layers?.root.visible ? this.layers.effects.pedestalDisc() : null,
+    )
     this.applySelectionHighlight()
   }
 
@@ -727,10 +736,13 @@ export class EditorScene {
     return box.isEmpty() ? null : box
   }
 
-  private frameBox(box: THREE.Box3): void {
+  private frameBox(box: THREE.Box3, overview: boolean): void {
     const core = this.core
     if (core === null) return
-    const framed = frameBoxPose(core.camera, box)
+    const framed = frameBoxPose(core.camera, box, {
+      orbit: overview && this.config.model.autoRotate,
+      pedestal: overview ? core.pedestalDisc : null,
+    })
     if (framed === null) return
     this.stopRoamPreview()
     this.flight.flyTo(core, framed.pose, framed.span)
@@ -815,7 +827,7 @@ export class EditorScene {
     if (core === null) return
     const camera = defaultCameraOf(this.config.cameras)
     if (camera === null) {
-      frameObject(core, root)
+      frameObject(core, root, this.config.model.autoRotate)
       return
     }
     applyCameraPose(core, camera, this.modelSpan)
@@ -845,7 +857,10 @@ export class EditorScene {
     this.on.modelAnimations?.([])
     // ⚠ 先还原部件层：克隆材质与排序几何还挂在网格上时释放，原件就漏了
     this.layers?.parts.dispose()
-    if (this.core !== null) disposeSceneGraph(this.core.modelRoot)
+    if (this.core !== null) {
+      this.core.releaseAutoFrame()
+      disposeSceneGraph(this.core.modelRoot)
+    }
     this.modelObject = null
     this.nodeIndex = EMPTY_NODE_INDEX
     this.modelSpan = 0

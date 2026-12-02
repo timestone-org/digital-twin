@@ -15,7 +15,7 @@ export interface NewProjectPayload {
 /** 新建大屏的出参。⚠ 用 const 联合表达起手方式，不用 enum。 */
 export interface NewDashboardPayload {
   /** 从哪儿起手：空白画布 / 复制现有屏 / 套模板。 */
-  startMode: 'blank' | 'copy' | 'template'
+  startMode: 'blank' | 'cockpit' | 'copy' | 'template'
   projectId: string
   name: string
   designWidth: number

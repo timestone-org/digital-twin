@@ -10,7 +10,7 @@ import {
   DtSelect,
   DtSwitch,
 } from '@dt/ui'
-import { computed } from 'vue'
+import { computed, useId } from 'vue'
 
 import {
   TITLE_PAD_DEFAULT,
@@ -28,10 +28,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{ update: [value: unknown] }>()
 
-/** 布尔与三格内边距占整行，其余半行并排。 */
-const isFullRow = computed(() =>
-  ['bool', 'enum', 'pad3'].includes(props.field.kind),
-)
+const switchId = useId()
 
 /**
  * 数值回填：容忍后端 JSON 里的 `'10'`，与渲染侧同口径。
@@ -50,6 +47,11 @@ function numOf(value: unknown): number | undefined {
 const num = computed(() => numOf(props.value))
 
 const numText = computed(() => unitLabelled(props.field))
+const help = computed(() => {
+  const hint =
+    props.field.kind === 'num' ? numText.value.hint : props.field.hint
+  return [props.field.help, hint].filter(Boolean).join(' ') || undefined
+})
 
 /**
  * 枚举 / 取色回填：数字（如字重 400）转成串才对得上选项；
@@ -96,64 +98,66 @@ function onPad(index: number, next: number | undefined): void {
 </script>
 
 <template>
-  <div class="flex flex-col gap-1" :class="{ 'col-span-2': isFullRow }">
-    <!-- 布尔：整行开关，照实写 true / false（模块级要靠显式 false 压过大屏级的 true） -->
-    <template v-if="field.kind === 'bool'">
-      <div class="flex items-center justify-between gap-2">
-        <span class="flex items-center gap-1 text-2xs text-text-secondary">
-          {{ field.label }}
-          <DtHelpTip
-            v-if="field.help"
-            :text="field.help"
-            :label="field.label"
-          />
-        </span>
-        <DtSwitch
-          :model-value="on"
-          :aria-label="field.label"
-          :disabled="disabled"
-          size="sm"
-          @update:model-value="emit('update', $event)"
-        />
+  <div
+    class="min-w-0"
+    :data-card-field="field.key"
+    :class="{ 'dt-config-grid__wide': field.kind === 'pad3' }"
+  >
+    <div v-if="field.kind === 'bool'" class="dt-config-toggle">
+      <div class="flex min-w-0 items-center gap-1">
+        <label :for="switchId" class="text-xs text-text-secondary">{{
+          field.label
+        }}</label>
+        <DtHelpTip v-if="help" :text="help" :label="`${field.label}说明`" />
       </div>
-      <span v-if="field.hint" class="text-2xs text-text-disabled">
-        {{ field.hint }}
-      </span>
-    </template>
-
-    <!-- 枚举：首项恒为「（默认）」= 空串 = 删键 -->
-    <div v-else-if="field.kind === 'enum'" class="flex items-start gap-1">
-      <DtSelect
-        class="min-w-0 flex-1"
-        :model-value="text"
-        :options="field.options ?? []"
-        :label="field.label"
-        :hint="field.hint"
+      <DtSwitch
+        :id="switchId"
+        :model-value="on"
+        :aria-label="field.label"
         :disabled="disabled"
         size="sm"
         @update:model-value="emit('update', $event)"
       />
-      <DtHelpTip v-if="field.help" :text="field.help" :label="field.label" />
     </div>
-
-    <!-- 颜色：留空 = 走主题 token -->
-    <div v-else-if="field.kind === 'color'" class="flex items-start gap-1">
-      <DtColorInput
-        class="min-w-0 flex-1"
-        :model-value="text"
-        :label="field.label"
-        :hint="field.hint"
-        placeholder="#RRGGBB / 变量"
-        :disabled="disabled"
-        size="sm"
-        @update:model-value="emit('update', $event)"
-      />
-      <DtHelpTip v-if="field.help" :text="field.help" :label="field.label" />
-    </div>
-
-    <!-- 标题内边距：唯一的三值字段，窄栏放不下步进键 -->
-    <template v-else-if="field.kind === 'pad3'">
-      <span class="text-2xs text-text-secondary">{{ field.label }} (px)</span>
+    <DtSelect
+      v-else-if="field.kind === 'enum'"
+      :model-value="text"
+      :options="field.options ?? []"
+      :label="field.label"
+      :disabled="disabled"
+      size="sm"
+      @update:model-value="emit('update', $event)"
+    >
+      <template v-if="help" #label-extra>
+        <DtHelpTip :text="help" :label="`${field.label}说明`" />
+      </template>
+    </DtSelect>
+    <DtColorInput
+      v-else-if="field.kind === 'color'"
+      :model-value="text"
+      :label="field.label"
+      placeholder="#RRGGBB / 变量"
+      :disabled="disabled"
+      size="sm"
+      @update:model-value="emit('update', $event)"
+    >
+      <template v-if="help" #label-extra>
+        <DtHelpTip :text="help" :label="`${field.label}说明`" />
+      </template>
+    </DtColorInput>
+    <fieldset
+      v-else-if="field.kind === 'pad3'"
+      class="m-0 min-w-0 border-0 p-0"
+    >
+      <legend
+        class="mb-1.5 flex items-center gap-1 text-xs text-text-secondary"
+      >
+        {{ field.label }} (px)
+        <DtHelpTip
+          :label="`${field.label}说明`"
+          text="上、左右、下分别设置。默认内边距为 8、12、6 像素。"
+        />
+      </legend>
       <div class="grid grid-cols-3 gap-1.5">
         <DtNumberInput
           v-for="(cell, index) in TITLE_PAD_LABELS"
@@ -168,23 +172,20 @@ function onPad(index: number, next: number | undefined): void {
           @update:model-value="onPad(index, $event)"
         />
       </div>
-      <span class="text-2xs text-text-disabled">留空 = 8 / 12 / 6</span>
-    </template>
-
-    <!-- 数值：占位符写的是平台现值，清空即删键 -->
-    <div v-else class="flex items-start gap-1">
-      <DtNumberInput
-        class="min-w-0 flex-1"
-        :model-value="num"
-        :label="numText.label"
-        :hint="numText.hint"
-        :placeholder="field.placeholder"
-        :range="field.range"
-        :disabled="disabled"
-        size="sm"
-        @update:model-value="emit('update', $event)"
-      />
-      <DtHelpTip v-if="field.help" :text="field.help" :label="field.label" />
-    </div>
+    </fieldset>
+    <DtNumberInput
+      v-else
+      :model-value="num"
+      :label="numText.label"
+      :placeholder="field.placeholder"
+      :range="field.range"
+      :disabled="disabled"
+      size="sm"
+      @update:model-value="emit('update', $event)"
+    >
+      <template v-if="help" #label-extra>
+        <DtHelpTip :text="help" :label="`${numText.label}说明`" />
+      </template>
+    </DtNumberInput>
   </div>
 </template>

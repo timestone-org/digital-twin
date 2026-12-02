@@ -78,10 +78,11 @@ export interface ConfigOption {
   label: string
 }
 
-/** 条件显示：同级字段 `key` 的当前值落在 `in` 里才渲染本字段。 */
+/** 控制字段取值落在 `in` 中时显示。默认读取同级，root 读取模块顶层。 */
 export interface ConfigFieldCondition {
   key: string
   in: unknown[]
+  scope?: 'root'
 }
 
 /** 一个配置字段。`array` 用 `itemSchema`、`object` 用 `fields` 递归下去。 */
@@ -327,6 +328,8 @@ export interface ModuleManifest {
   ) => readonly string[]
   /** 属性面板顶部的一排配置预设，缺省不显示。 */
   configPresets?: ConfigPreset[]
+  /** 在预设选项中缩小展示无数据、无交互的模块外观。 */
+  showPresetThumbnails?: boolean
   /**
    * `configSchema` 顶层键里属于**内容**的那几个：标题、行列表、缺值占位、阈值规则。
    * 其余顶层键即 `dashboard.apply_style` 可写的**观感键**。配置预设可有意包含

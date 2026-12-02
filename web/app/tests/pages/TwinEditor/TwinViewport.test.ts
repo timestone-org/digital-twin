@@ -373,6 +373,21 @@ describe('暴露给页面的几个方法', () => {
 })
 
 describe('按大屏格子留边', () => {
+  it('能铺满编辑区并恢复大屏比例，复用已有场景', async () => {
+    const wrapper = mountViewport({ targetSize: { width: 1600, height: 900 } })
+    const toggle = wrapper.get('.twin-viewport__frame-toggle')
+    await toggle.trigger('click')
+    expect(wrapper.get('.twin-viewport').classes()).not.toContain(
+      'twin-viewport--framed',
+    )
+    expect(toggle.attributes('aria-pressed')).toBe('true')
+    await toggle.trigger('click')
+    expect(wrapper.get('.twin-viewport').classes()).toContain(
+      'twin-viewport--framed',
+    )
+    expect(seam.instances).toHaveLength(1)
+    wrapper.unmount()
+  })
   // ⚠ 不留边的话编辑区与大屏格子的宽高比不同，相机 aspect 跟着不同，
   // 同一份配置在两边取景不一样——看起来就是「牌与模型的大小对不上」
   it('把大屏格子的宽高交给比例框', () => {

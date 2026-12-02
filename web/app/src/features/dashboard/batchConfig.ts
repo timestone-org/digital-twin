@@ -7,9 +7,16 @@ import type {
   DashboardNodePayload,
   ModuleManifest,
 } from '@dt/contracts'
+import { configDefaults, readRecord } from '@dt/modules'
 import { resolveModuleConfig, type GetModuleManifest } from '@dt/runtime'
 
-import { formGroups, isFieldVisible, type ConfigGroup } from './configForm'
+import {
+  formGroups,
+  isFieldVisible,
+  usesJsonConfigInput,
+  type ConfigFormRoot,
+  type ConfigGroup,
+} from './configForm'
 
 /** 已选清单里同一模块类型的一组节点。 */
 export interface ModuleTypeGroup {
@@ -25,6 +32,7 @@ export interface BatchFieldState {
   field: ConfigField
   value: unknown
   isMixed: boolean
+  children?: readonly BatchConfigGroup[]
 }
 
 /** 批量表单的一段：分组标题沿用属性面板的口径。 */
@@ -112,6 +120,59 @@ export function intersectFormGroups(
     .filter((group) => group.fields.length > 0)
 }
 
+interface BatchValues {
+  configs: readonly Record<string, unknown>[]
+  primary: Record<string, unknown>
+  root: ConfigFormRoot
+}
+
+/** 对象按子字段计算混合状态与可见交集，原始 JSON 和列表整份编辑。 */
+function fieldState(
+  field: ConfigField,
+  values: BatchValues,
+  depth: number,
+): BatchFieldState {
+  const value = values.primary[field.key]
+  const mark = JSON.stringify(value)
+  const isMixed = values.configs.some(
+    (config) => JSON.stringify(config[field.key]) !== mark,
+  )
+  const result = { field, value, isMixed }
+  const fields = field.fields
+  if (
+    field.type !== 'object' ||
+    !fields?.length ||
+    usesJsonConfigInput(field, depth)
+  )
+    return result
+  const defaults = configDefaults(fields)
+  const record = (parent: Record<string, unknown>) => ({
+    ...defaults,
+    ...readRecord(parent[field.key]),
+  })
+  const nested = {
+    configs: values.configs.map(record),
+    primary: record(values.primary),
+    root: values.root,
+  }
+  const children = formGroups(fields, nested.primary, values.root)
+    .map((group) => ({
+      title: group.title,
+      fields: group.fields
+        .filter((sub) =>
+          nested.configs.every((config, index) =>
+            isFieldVisible(sub, config, fields, {
+              schema: values.root.schema,
+              configs: values.root.configs.slice(index, index + 1),
+            }),
+          ),
+        )
+        .map((sub) => fieldState(sub, nested, depth + 1)),
+    }))
+    .filter((group) => group.fields.length > 0)
+  return { ...result, children }
+}
+
 /**
  * 逐字段算混合态：各节点的 resolved 值按 JSON 序列化深比较，不全等即混合。
  * @param nodes 选中的同类型节点
@@ -130,18 +191,12 @@ export function batchFieldStates(
   )
   const base =
     primary === null
-      ? resolvedAll[0]
+      ? (resolvedAll[0] ?? {})
       : resolveModuleConfig(manifest, primary.configJson)
-  return fields.map((field) => {
-    const mark = JSON.stringify(resolvedAll[0]?.[field.key])
-    return {
-      field,
-      value: base?.[field.key],
-      isMixed: resolvedAll.some(
-        (resolved) => JSON.stringify(resolved[field.key]) !== mark,
-      ),
-    }
-  })
+  const root = { configs: resolvedAll, schema: manifest?.configSchema ?? [] }
+  return fields.map((field) =>
+    fieldState(field, { configs: resolvedAll, primary: base, root }, 0),
+  )
 }
 
 /**

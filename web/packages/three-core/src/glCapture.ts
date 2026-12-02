@@ -59,6 +59,32 @@ interface PlacedSubstitute {
   substitute: HTMLCanvasElement
   /** host 原来的内联 visibility；恢复时原样放回。 */
   visibility: string
+  users: number
+}
+
+const activeSubstitutes = new WeakMap<HTMLElement, PlacedSubstitute>()
+
+function acquire(source: GlSnapshotSource): PlacedSubstitute | null {
+  const active = activeSubstitutes.get(source.host)
+  if (active !== undefined) {
+    active.users++
+    return active
+  }
+  const parent = source.host.parentElement
+  if (parent === null) return null
+  const substitute = source.snapshot()
+  if (substitute === null) return null
+  substitute.style.cssText = source.host.style.cssText
+  parent.insertBefore(substitute, source.host.nextSibling)
+  const one = {
+    host: source.host,
+    substitute,
+    visibility: source.host.style.visibility,
+    users: 1,
+  }
+  activeSubstitutes.set(source.host, one)
+  source.host.style.visibility = 'hidden'
+  return one
 }
 
 /**
@@ -71,27 +97,19 @@ interface PlacedSubstitute {
  */
 export async function withGlSubstitutes<T>(
   root: HTMLElement,
-  run: () => Promise<T>,
+  run: (copies: readonly HTMLCanvasElement[]) => Promise<T>,
 ): Promise<T> {
   const placed: PlacedSubstitute[] = []
-  for (const source of glSnapshotsWithin(root)) {
-    const parent = source.host.parentElement
-    if (parent === null) continue
-    const substitute = source.snapshot()
-    if (substitute === null) continue
-    substitute.style.cssText = source.host.style.cssText
-    parent.insertBefore(substitute, source.host.nextSibling)
-    placed.push({
-      host: source.host,
-      substitute,
-      visibility: source.host.style.visibility,
-    })
-    source.host.style.visibility = 'hidden'
-  }
   try {
-    return await run()
+    for (const source of glSnapshotsWithin(root)) {
+      const one = acquire(source)
+      if (one !== null) placed.push(one)
+    }
+    return await run(placed.map((one) => one.substitute))
   } finally {
     for (const one of placed) {
+      if (--one.users > 0) continue
+      activeSubstitutes.delete(one.host)
       one.substitute.remove()
       one.host.style.visibility = one.visibility
     }

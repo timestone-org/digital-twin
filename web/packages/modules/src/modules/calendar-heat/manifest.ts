@@ -156,16 +156,20 @@ export default defineModule({
       itemSchema: [
         {
           key: 'name',
+          group: '指标与聚合',
           label: '名称',
           type: 'string',
+          span: 'half',
           default: '',
           placeholder: '留空则按「第 N 张」称呼',
           help: '用于日历标题和联动值。留空时不触发分项联动；重名项在标题中自动追加序号，联动仍使用原名称。',
         },
         {
           key: 'unit',
+          group: '读数格式',
           label: '单位',
           type: 'string',
+          span: 'half',
           default: '',
           placeholder: '例如：kWh',
           // ⚠ 不去首尾空格：「° C」这类带空格是用户显式的排版意图
@@ -173,6 +177,7 @@ export default defineModule({
         },
         {
           key: 'precision',
+          group: '读数格式',
           label: '小数位',
           // ⚠ 是数字框不是滑杆：滑杆没有空态，没配时面板上显示 0 而渲染按缺省
           //   那一档走，两边对不上；而且拖过一次就再也回不到「跟随缺省」
@@ -185,6 +190,7 @@ export default defineModule({
         },
         {
           key: 'dayAggregate',
+          group: '指标与聚合',
           label: '日聚合方式',
           type: 'enum',
           default: DAY_AGGREGATE_DEFAULT,
@@ -212,7 +218,11 @@ export default defineModule({
       placeholder: '留空跟随浏览器本地时区',
       help: '用于确定自然日边界的 IANA 时区，例如 Asia/Shanghai。点位历史设置分桶时区时，两处必须一致；无效值会阻止渲染。',
     },
-    ...chartStyleField([...CALENDAR_STYLES], 'calendar'),
+    ...chartStyleField(
+      [...CALENDAR_STYLES],
+      'calendar',
+      '日历按周排列，便于观察工作日和周末。月日矩阵将各月排成行，便于比较不同月份的同一天。',
+    ),
     {
       key: 'colorScale',
       label: '色阶',

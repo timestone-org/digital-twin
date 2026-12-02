@@ -80,10 +80,16 @@ describe('次序', () => {
   })
 
   // ⚠ 不说这条规则，两条互相覆盖的变体看着就是「其中一条坏了」
-  it('后盖前这条规则写在面上', () => {
-    expect(
-      mountFields().find('[data-test="variant-order-hint"]').text(),
-    ).toContain('排在后面的盖住前面的')
+  it('提示后面的规则优先，问号解释其他属性会保留', async () => {
+    const wrapper = mountFields()
+    expect(wrapper.get('[data-test="variant-order-hint"]').text()).toContain(
+      '同一属性',
+    )
+    await wrapper.get('[aria-label="变体优先级说明"]').trigger('click')
+    expect(document.querySelector('.dt-help-tip__text')?.textContent).toContain(
+      '只由前一条设置的属性会保留',
+    )
+    wrapper.unmount()
   })
 
   it('往前挪与往后挪各出各的请求', async () => {

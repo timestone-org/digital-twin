@@ -11,7 +11,7 @@ import {
   type TwinRoamTour,
   type TwinRoamTourSegment,
 } from '@dt/twin-config'
-import { DtEmpty, DtNumberInput } from '@dt/ui'
+import { DtEmpty, DtHelpTip, DtNumberInput } from '@dt/ui'
 import { computed } from 'vue'
 
 import {
@@ -105,21 +105,33 @@ function writeHold(id: string, seconds: number | undefined): void {
         <DtNumberInput
           :model-value="row.flySeconds"
           :range="flyRange"
-          :hint="`飞行，留空用 ${flyHint}`"
           label="飞行（秒）"
           size="sm"
           :steppers="false"
           @update:model-value="writeFly(row.id, $event)"
-        />
+        >
+          <template #label-extra>
+            <DtHelpTip
+              :label="`${row.title} 飞行时长说明`"
+              :text="`此行控制从起点飞至终点的时间。留空沿用全局的 ${flyHint}，设为 0 秒则直接切换。`"
+            />
+          </template>
+        </DtNumberInput>
         <DtNumberInput
           :model-value="row.holdSeconds"
           :range="holdRange"
-          :hint="`停留，留空用 ${holdHint}`"
           label="到站停留（秒）"
           size="sm"
           :steppers="false"
           @update:model-value="writeHold(row.id, $event)"
-        />
+        >
+          <template #label-extra>
+            <DtHelpTip
+              :label="`${row.title} 到站停留说明`"
+              :text="`此行设置到达终点后的停留时间。留空沿用全局的 ${holdHint}，设为 0 秒则立即继续。`"
+            />
+          </template>
+        </DtNumberInput>
       </div>
     </div>
   </div>

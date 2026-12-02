@@ -22,10 +22,15 @@ import {
   type Ref,
 } from 'vue'
 
-import type { CameraFlight } from './cameraFlight'
+import type { Box3 } from 'three'
 import type { NodeIndex } from './nodeIndex'
 import { pickIntersection } from './partPicking'
-import { applyClipping, boxOfNames, saveScreenshot } from './sceneToolOps'
+import {
+  applyClipping,
+  boxOfNames,
+  drawMeasurement,
+  saveScreenshot,
+} from './sceneToolOps'
 import type { SceneCore } from './sceneCore'
 
 /**
@@ -47,8 +52,8 @@ export interface SceneToolsOptions {
   nodeIndex: () => NodeIndex
   /** 截图文件名用的标题。 */
   title: () => string
-  /** 相机飞行；定位与切视点共用宿主的这一段。 */
-  flight: CameraFlight
+  /** 手动定位，交给宿主接管正在运行的镜头。 */
+  focusBox: (core: SceneCore, box: Box3) => void
 }
 
 export interface SceneTools {
@@ -66,12 +71,13 @@ export interface SceneTools {
   legendOpen: Ref<boolean>
   /** 两点测量的结果距离；还没测满两点时是 NaN。 */
   measured: ComputedRef<number>
+  pointCount: ComputedRef<number>
   /** 把镜头飞到这条命中的几何上。 */
-  locate: (hit: TwinSearchHit) => void
+  locate: (hit: TwinSearchHit) => boolean
   /** 模型或摆放变了：按当前轴与位置重算剖切面；没开剖切时什么都不做。 */
   reapplyClipping: () => void
   /** 导出当前画面为 PNG。 */
-  screenshot: () => void
+  screenshot: () => Promise<void>
   toggleMeasure: () => void
   /**
    * 测量模式下把这一下收成一个测点，并告诉宿主「这一下我截走了」。
@@ -109,49 +115,28 @@ function useClipping(
   }
 }
 
-/**
- * 装上场景工具。
- * @param options 场景内核、配置、节点索引与标题
- */
-export function useSceneTools(options: SceneToolsOptions): SceneTools {
-  const query = ref('')
-  const clipping = useClipping(options)
+/** 跟踪当前测点并同步到场景。 */
+function useMeasurement(options: SceneToolsOptions) {
   const measuring = ref(false)
-  const legendOpen = ref(false)
   const points = ref<readonly Point[]>([])
-
-  const result = computed(() => search(options, query.value))
-  const measured = computed(() =>
-    measureDistance(points.value[0] ?? null, points.value[1] ?? null),
-  )
-
+  watch(points, (next, _, onCleanup) => {
+    const core = options.core()
+    if (core !== null && next.length > 0)
+      onCleanup(drawMeasurement(core, options.element(), next))
+  })
   return {
-    query,
-    legendOpen,
-    hits: computed(() => result.value.hits),
-    total: computed(() => result.value.total),
-    legend: computed(() => legendOf(options)),
-    ...clipping,
     measuring,
-    measured,
-    locate: (hit) => {
-      const core = options.core()
-      const box = boxOfNames(options.nodeIndex(), hit.nodes)
-      // 命中的实体在模型里找不到对应几何：不动镜头，也不报错——那是配置与
-      // 模型对不上，由诊断面板去说，这里乱飞一下只会让人更糊涂
-      if (core === null || box === null) return
-      options.flight.flyToBox(core, box)
-    },
-
-    screenshot: () => saveScreenshot(options.core(), options.title()),
-
+    measured: computed(() =>
+      measureDistance(points.value[0] ?? null, points.value[1] ?? null),
+    ),
+    pointCount: computed(() => points.value.length),
     toggleMeasure: () => {
       measuring.value = !measuring.value
       // 关掉测量就清点：留着上一次的两点，下次打开会看到一条来历不明的距离
       points.value = []
     },
 
-    interceptClick: (event) => {
+    interceptClick: (event: PointerEvent) => {
       const core = options.core()
       const element = options.element()
       if (!measuring.value || core === null || element === null) return false
@@ -164,6 +149,33 @@ export function useSceneTools(options: SceneToolsOptions): SceneTools {
       }
       return true
     },
+  }
+}
+
+/**
+ * 装上场景工具。
+ * @param options 场景内核、配置、节点索引与标题
+ */
+export function useSceneTools(options: SceneToolsOptions): SceneTools {
+  const query = ref('')
+  const result = computed(() => search(options, query.value))
+  return {
+    query,
+    legendOpen: ref(false),
+    hits: computed(() => result.value.hits),
+    total: computed(() => result.value.total),
+    legend: computed(() => legendOf(options)),
+    ...useClipping(options),
+    ...useMeasurement(options),
+    locate: (hit) => {
+      const core = options.core()
+      const box = boxOfNames(options.nodeIndex(), hit.nodes)
+      if (core === null || box === null || box.isEmpty()) return false
+      options.focusBox(core, box)
+      options.element()?.focus({ preventScroll: true })
+      return true
+    },
+    screenshot: () => saveScreenshot(options.core(), options.title()),
   }
 }
 

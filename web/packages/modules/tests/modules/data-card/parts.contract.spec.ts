@@ -16,7 +16,7 @@ import {
   incompleteParts,
   strayPartSlots,
 } from '../../../src/cardParts/audit'
-import { CARD_PART_KIND_KEY } from '../../../src/cardParts/define'
+import { CARD_PART_KIND_KEY, partFieldKey } from '../../../src/cardParts/define'
 import {
   __resetCardParts,
   missingCardParts,
@@ -69,6 +69,16 @@ describe('内置部件本身', () => {
 })
 
 describe('字段并集', () => {
+  it('进度条自动选源时由绑定决定读数槽，手动三档才可选择', () => {
+    const slot = itemSchema().find(
+      (field) => field.key === partFieldKey('meter', 'slot'),
+    )
+    expect(slot?.when).toEqual({
+      key: partFieldKey('meter', 'source'),
+      in: ['ratio', 'range', 'share'],
+    })
+  })
+
   // ⚠ 重名的后果是两个部件共用一个取值：改这个的颜色，另一个跟着变
   it('前缀化后没有重名的键', () => {
     expect(duplicateFieldKeys(BUILTIN_CARD_PARTS)).toEqual([])

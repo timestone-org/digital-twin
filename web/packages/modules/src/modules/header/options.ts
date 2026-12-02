@@ -1,13 +1,26 @@
-/**
- * @fileoverview 页头的两组枚举取值：背景风格与标题两侧装饰。
- * ⚠ 清单与渲染组件**共用这一份**。各抄一份的话，新加一档必然有一边漏，
- * 表现是面板能选、渲染静默回落到默认档——「选了没反应」最常见的来源。
- */
+/** @fileoverview 页头轮廓与装饰的选项，供配置表单与渲染器共用。 */
 import type { ConfigOption } from '@dt/contracts'
 
-/** 背景花纹风格。`plain` 之外的档都画花纹层、扫描线、扫光与底部辉光线。 */
+/** 经典翼台预设随配置保存的内置装饰底图。 */
+export const PODIUM_BACKGROUND =
+  'var(--fx-decor-topbg) center bottom / 100% 100% no-repeat'
+
+const SHAPED_HEADERS = [
+  { value: 'terrace', label: '悬浮中庭' },
+  { value: 'folio', label: '侧章叠页' },
+  { value: 'horizon', label: '弧光天际' },
+] as const satisfies readonly ConfigOption[]
+
+export const MODERN_HEADER_VALUES = SHAPED_HEADERS.map((item) => item.value)
+
+/** 此轮廓使用独立的双色表面。 */
+export function isModernHeaderVariant(value: string): boolean {
+  return MODERN_HEADER_VALUES.some((id) => id === value)
+}
+
 export const HEADER_VARIANTS = [
-  { value: 'default', label: '默认（斜纹）' },
+  ...SHAPED_HEADERS,
+  { value: 'default', label: '经典斜纹' },
   { value: 'winged', label: '翼形' },
   { value: 'glass', label: '玻璃（点阵）' },
   { value: 'minimal', label: '极简' },

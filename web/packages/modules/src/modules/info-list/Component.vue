@@ -267,9 +267,10 @@ const emptyNote = computed(() =>
             <b class="il-section__count">{{ block.count }}</b>
           </div>
           <InfoRow
-            v-for="row in block.rows"
+            v-for="(row, rowIndex) in block.rows"
             :key="row.key"
             :row="row"
+            :position="rowIndex + 1"
             :look="look"
             :is-duplicate="isDuplicate"
             @pick="onPick"

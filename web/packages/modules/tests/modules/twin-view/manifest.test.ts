@@ -60,7 +60,7 @@ describe('孪生清单的分组', () => {
   it('配置面按标题、运行态、模型三组分开，没有一组叫模块名', () => {
     const groups = [...new Set(manifest.configSchema.map((item) => item.group))]
 
-    expect(groups).toEqual(['标题', '运行态', '模型'])
+    expect(groups).toEqual(['模型', '标题', '运行态'])
     expect(groups).not.toContain(manifest.displayName)
   })
 

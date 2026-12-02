@@ -164,6 +164,25 @@ describe('页头的花纹、扫光与装饰', () => {
 })
 
 describe('页头底图层', () => {
+  it('从旧翼台切换时收起内置装饰图，业务底图仍可见', () => {
+    const builtIn = 'var(--fx-decor-topbg) center bottom / 100% 100% no-repeat'
+    expect(
+      render({ variant: 'terrace', bgImage: builtIn })
+        .find('.dt-header__bg')
+        .exists(),
+    ).toBe(false)
+    expect(
+      render({ variant: 'podium', bgImage: builtIn })
+        .find('.dt-header__bg')
+        .exists(),
+    ).toBe(true)
+    expect(
+      render({ variant: 'terrace', bgImage: '/plant.png' })
+        .find('.dt-header__bg')
+        .exists(),
+    ).toBe(true)
+  })
+
   it('没填底图、也不是翼台时不出这一层', () => {
     expect(render({}).find('.dt-header__bg').exists()).toBe(false)
   })
@@ -208,5 +227,70 @@ describe('扫光的层级开关', () => {
         .get('.dt-header__scan')
         .classes(),
     ).not.toContain('dt-header__scan--above')
+  })
+})
+
+describe('分区页头', () => {
+  it.each(['terrace', 'folio', 'horizon'])(
+    '%s 独立绘制背景，沿用原子节点',
+    (variant) => {
+      const wrapper = render({
+        variant,
+        deco: 'diamond',
+        scan: true,
+        scanlines: true,
+        bgImage: '/panel.png',
+        __container: { pad: 17 },
+      })
+      const design = wrapper.get('.dt-header__design')
+      expect(wrapper.classes()).toContain(`dt-header--${variant}`)
+      expect(design.attributes('aria-hidden')).toBe('true')
+      expect(wrapper.classes()).not.toContain('dt-scanlines')
+      expect(wrapper.find('.dt-header__scan').exists()).toBe(false)
+      expect(wrapper.find('.dt-header__deco').exists()).toBe(false)
+      expect(wrapper.get('.dt-header__bg').attributes('aria-hidden')).toBe(
+        'true',
+      )
+      const content = wrapper.get('.dt-header__content')
+      expect(content.attributes('style')).toContain('padding: 17px')
+      expect(content.get('.child').text()).toBe('时钟子节点')
+    },
+  )
+
+  it('切换风格时更新双色与浓度，并保留子节点的实例', async () => {
+    const wrapper = render({ variant: 'terrace' })
+    const child = wrapper.get('.child').element
+    await wrapper.setProps({
+      config: {
+        variant: 'folio',
+        accent: 'red',
+        secondaryAccent: 'purple',
+        surfaceStrength: 42,
+      },
+    })
+    const design = wrapper.get('.dt-header__design')
+    expect(wrapper.attributes('style')).toContain('--dt-header-accent: red')
+    expect(design.attributes('style')).toContain(
+      '--dt-header-secondary: purple',
+    )
+    expect(design.attributes('style')).toContain('opacity: 0.42')
+    await wrapper.setProps({ config: { variant: 'plain' } })
+    expect(wrapper.find('.dt-header__design').exists()).toBe(false)
+    expect(wrapper.get('.child').element).toBe(child)
+  })
+
+  it.each([
+    [undefined, 0.7],
+    [0, 0],
+    [-1, 0],
+    [101, 1],
+  ])('将装饰浓度 %s 限定为 %s', (surfaceStrength, opacity) => {
+    const design = render({ variant: 'horizon', surfaceStrength }).get(
+      '.dt-header__design',
+    )
+    expect(design.attributes('style')).toContain(`opacity: ${String(opacity)}`)
+    expect(design.attributes('style')).toContain(
+      '--dt-header-secondary: var(--accent-secondary)',
+    )
   })
 })

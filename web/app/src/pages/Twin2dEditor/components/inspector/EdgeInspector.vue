@@ -354,6 +354,8 @@ function writeWaypoint(
       <div
         v-for="item in ends"
         :key="item.key"
+        role="group"
+        :aria-label="item.title"
         class="flex flex-col gap-1.5 rounded border border-border-subtle bg-surface-sunken p-2"
       >
         <span class="text-2xs text-text-secondary">{{ item.title }}</span>
@@ -369,6 +371,7 @@ function writeWaypoint(
           :model-value="item.end.portId"
           :options="item.ports"
           label="端口"
+          help="钉在周长参数上时，端点优先使用沿边位置。关闭钉住后使用所选端口；自动档或端口缺失时，线端落在朝向对方节点的轮廓上。"
           size="sm"
           :data-test="`edge-port-${item.key}`"
           @update:model-value="writeEnd(item.key, { portId: $event })"
@@ -385,7 +388,7 @@ function writeWaypoint(
           :model-value="item.end.t"
           :range="TWIN_2D_UNIT_RANGE"
           label="沿边参数 p"
-          hint="绕节点一圈的 0..1；钉住之后端口那一档不再生效"
+          hint="从节点左上角顺时针定位。0.25 对应右上，0.5 对应右下，0.75 对应左下。"
           size="sm"
           :data-test="`edge-t-${item.key}`"
           @update:model-value="

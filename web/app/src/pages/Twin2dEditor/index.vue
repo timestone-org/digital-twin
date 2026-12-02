@@ -354,6 +354,7 @@ onBeforeUnmount(page.dispose)
                     @change="commit"
                   />
                   <Twin2dRuntimePreview
+                    :dashboard="page.dashboard.value"
                     :node="page.node.value"
                     :config="config"
                     :bindings="binding.bindings.value"

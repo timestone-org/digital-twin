@@ -23,6 +23,7 @@ const range = computed(() => rangeOf(props.field))
 
 <template>
   <DtNumberInput
+    :id="controlId"
     :model-value="current"
     :range="range"
     size="sm"

@@ -120,16 +120,20 @@ export default defineModule({
       itemSchema: [
         {
           key: 'name',
+          group: '数据与格式',
           label: '名称',
           type: 'string',
+          span: 'half',
           default: '',
           placeholder: '留空则按「第 N 行」称呼',
           help: '用于图例、实时类目轴和联动值。留空时显示「第 N 行」且不触发分项联动；重名项在图例中自动追加序号，联动仍使用原名称。',
         },
         {
           key: 'unit',
+          group: '数据与格式',
           label: '单位',
           type: 'string',
+          span: 'half',
           default: '',
           placeholder: '留空时使用模块设置',
           // ⚠ 不去首尾空格：「° C」这类带空格是用户显式的排版意图
@@ -137,6 +141,7 @@ export default defineModule({
         },
         {
           key: 'precision',
+          group: '数据与格式',
           label: '小数位',
           // ⚠ 是数字框不是滑杆：滑杆没有空态，没配时面板上显示 0 而渲染按整块那一档
           //   走，两边对不上；而且拖过一次就再也回不到「跟随整块」
@@ -149,6 +154,7 @@ export default defineModule({
         },
         {
           key: 'color',
+          group: '数据与格式',
           label: '固定颜色',
           type: 'color',
           default: '',
@@ -156,14 +162,18 @@ export default defineModule({
         },
         {
           key: 'stack',
+          when: { scope: 'root', key: 'valueSource', in: ['history'] },
+          group: '绘制方式',
           label: '堆叠分组',
           type: 'string',
+          span: 'half',
           default: '',
-          placeholder: '留空：并排档不堆叠',
+          placeholder: '留空时跟随图表样式',
           help: '同名组归入同一堆叠；堆叠/百分比档里留空的行归入默认组。仅在历史档生效；折线组不参与堆叠。',
         },
         {
           key: 'plot',
+          group: '绘制方式',
           label: '系列类型',
           type: 'enum',
           default: 'bar',
@@ -172,6 +182,7 @@ export default defineModule({
         },
         {
           key: 'axis',
+          group: '绘制方式',
           label: '所属数值轴',
           type: 'enum',
           default: 'left',

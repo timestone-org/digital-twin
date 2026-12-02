@@ -15,7 +15,7 @@ import type {
   DtSelectOption,
 } from '@dt/contracts'
 import { datasetBindingKey, parseDatasetBindingKey } from '@dt/contracts'
-import { DtField, DtNotice, DtSelect } from '@dt/ui'
+import { DtNotice, DtSelect } from '@dt/ui'
 
 import * as dataset from '@/api/dataset'
 import { describeError } from '@/composables/useAsyncList'
@@ -114,8 +114,9 @@ onMounted(() => {
 </script>
 
 <template>
-  <DtField label="台账" size="sm">
+  <div class="dt-config-grid">
     <DtSelect
+      label="台账"
       :model-value="tableCode"
       :options="tableOptions"
       size="sm"
@@ -123,9 +124,8 @@ onMounted(() => {
       :display="{ placeholder: '选一张台账' }"
       @update:model-value="pickTable"
     />
-  </DtField>
-  <DtField label="列" size="sm">
     <DtSelect
+      label="列"
       :model-value="parsed?.columnKey ?? ''"
       :options="columnOptions"
       size="sm"
@@ -134,7 +134,7 @@ onMounted(() => {
       :display="{ placeholder: '选一列' }"
       @update:model-value="pickColumn"
     />
-  </DtField>
+  </div>
   <DtNotice v-if="tablesFailure" intent="warning" icon="alert-triangle">
     台账清单没取到：{{ tablesFailure }}。已配好的绑定不受影响。
   </DtNotice>

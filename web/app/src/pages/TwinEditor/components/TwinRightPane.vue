@@ -6,7 +6,7 @@
  * 每选一个都被踢回去，等于每绑一个点位都要多点一次。
  */
 import type { BindingPayload } from '@dt/contracts'
-import type { GizmoMode } from '@dt/three-core'
+import type { GizmoMode, ModelAnimationEntry } from '@dt/three-core'
 import type { TwinConfig, Vec3 } from '@dt/twin-config'
 import { DtSegmented } from '@dt/ui'
 import { ref } from 'vue'
@@ -19,6 +19,7 @@ defineProps<{
   config: TwinConfig
   selection: TwinSelection
   modelNodes: readonly string[]
+  animationClips?: readonly ModelAnimationEntry[] | undefined
   picking: boolean
   roamPreviewing: boolean
   gizmoMode: GizmoMode
@@ -83,6 +84,7 @@ function onTab(value: string): void {
       :config="config"
       :selection="selection"
       :model-nodes="modelNodes"
+      :animation-clips="animationClips"
       :picking="picking"
       :roam-previewing="roamPreviewing"
       :gizmo-mode="gizmoMode"

@@ -51,6 +51,12 @@ function subSlots(): readonly BindingSpec[] {
   return slot()?.arrayFields ?? []
 }
 
+it('未指定权重时沿用运行态内置级别排序，仅开启排序后提供权重输入', () => {
+  const rank = levelFields().find((item) => item.key === 'rank')
+  expect(rank).not.toHaveProperty('default')
+  expect(rank?.when).toEqual({ scope: 'root', key: 'sortByRank', in: [true] })
+})
+
 describe('信息流清单的身份', () => {
   it('是数据类的展示模块，吃平台那套统一卡片外观', () => {
     expect(manifest.type).toBe('info-feed')
@@ -135,14 +141,16 @@ describe('信息流的绑定槽是列表式的', () => {
 })
 
 describe('信息流的字段预算', () => {
-  it('顶层十八个字段，键唯一且就是这一串', () => {
+  it('顶层二十个字段，键唯一且就是这一串', () => {
     expect(SCHEMA.map((item) => item.key)).toEqual([
       'title',
       'emptyText',
       'showDot',
       'dotSize',
       'dotGlow',
+      'pulseDanger',
       'showLevel',
+      'levelPill',
       'levelSize',
       'textSize',
       'showTime',
@@ -156,7 +164,7 @@ describe('信息流的字段预算', () => {
       'autoScroll',
       'scrollSpeed',
     ])
-    expect(TOP_KEYS.size).toBe(18)
+    expect(TOP_KEYS.size).toBe(20)
   })
 
   it('没有配置侧的条目数组——条目全部来自绑定，级别色板是唯一一个数组字段', () => {
@@ -196,12 +204,12 @@ describe('信息流的缺省', () => {
     expect(missing).toEqual([])
   })
 
-  it('级别色板的四个子键也都有缺省，且颜色缺省是空串', () => {
+  it('色板的文字与颜色默认留空，权重按级别继承', () => {
     const missing = levelFields()
       .filter((item) => item.default === undefined)
       .map((item) => item.key)
 
-    expect(missing).toEqual([])
+    expect(missing).toEqual(['rank'])
     // ⚠ 空串 = 这一条不覆盖颜色，仍回落内置档；填个色值就再也回不去了
     expect(levelFields().find((item) => item.key === 'color')?.default).toBe('')
   })
@@ -281,6 +289,8 @@ describe('信息流的条件显示', () => {
     expect(gated).toEqual([
       ['dotSize', 'showDot'],
       ['dotGlow', 'showDot'],
+      ['pulseDanger', 'showDot'],
+      ['levelPill', 'showLevel'],
       ['levelSize', 'showLevel'],
       ['timeSize', 'showTime'],
       ['timePlace', 'showTime'],
@@ -296,8 +306,19 @@ describe('信息流的条件显示', () => {
     expect(dangling).toEqual([])
   })
 
-  it('级别色板行内没有条件显示——那一层的条件判不到顶层', () => {
-    expect(levelFields().filter((item) => item.when !== undefined)).toEqual([])
+  it('级别文字和排序权重随模块开关显示，色值始终可配置', () => {
+    const byKey = new Map(levelFields().map((item) => [item.key, item.when]))
+    expect(byKey.get('label')).toEqual({
+      scope: 'root',
+      key: 'showLevel',
+      in: [true],
+    })
+    expect(byKey.get('rank')).toEqual({
+      scope: 'root',
+      key: 'sortByRank',
+      in: [true],
+    })
+    expect(byKey.get('color')).toBeUndefined()
   })
 })
 

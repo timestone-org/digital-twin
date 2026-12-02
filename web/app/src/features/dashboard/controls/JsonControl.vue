@@ -61,6 +61,7 @@ function commit(text: string): void {
 <template>
   <div class="flex flex-col gap-1">
     <DtTextarea
+      :id="controlId"
       :model-value="draft"
       size="sm"
       mono

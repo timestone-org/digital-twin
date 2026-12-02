@@ -83,6 +83,7 @@ describe('控件描述', () => {
       'bracket',
       'cut',
       'breathe',
+      'glass',
       'none',
     ])
   })

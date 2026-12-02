@@ -82,3 +82,61 @@ describe('页头壳不消费的 chrome 键', () => {
     ])
   })
 })
+
+const shapedHeaders = ['terrace', 'folio', 'horizon']
+
+describe('页头轮廓与旧配置', () => {
+  it('新节点有悬浮中庭外观，存量空配置仍走原有斜纹', () => {
+    expect(manifest.defaultConfig).toMatchObject({
+      variant: 'terrace',
+      __cardStyle: { corners: false, borderStyle: 'none' },
+    })
+    expect(configDefaults(manifest.configSchema).variant).toBe('default')
+  })
+
+  it('三种轮廓只写风格，翼台使用内置底图并保留卡片外观和子布局', () => {
+    const presets = manifest.configPresets ?? []
+    expect(presets.map((preset) => preset.id)).toEqual([
+      ...shapedHeaders,
+      'podium',
+    ])
+    for (const id of shapedHeaders) {
+      expect(presets.find((preset) => preset.id === id)?.config).toEqual({
+        variant: id,
+      })
+    }
+    for (const preset of presets) {
+      if (preset.id === 'podium')
+        expect(preset.config.bgImage).toContain('--fx-decor-topbg')
+      else expect(preset.config).not.toHaveProperty('bgImage')
+      expect(preset.config).not.toHaveProperty('__cardStyle')
+      expect(preset.config).not.toHaveProperty(CONTAINER_CONFIG_KEY)
+    }
+  })
+
+  it('次色、表面浓度与旧装饰的可见范围分别对应可用轮廓', () => {
+    const field = (key: string) =>
+      manifest.configSchema.find((item) => item.key === key)
+    expect(field('secondaryAccent')).toMatchObject({
+      default: 'var(--accent-secondary)',
+      when: { key: 'variant', in: shapedHeaders },
+    })
+    expect(field('surfaceStrength')).toMatchObject({
+      default: 70,
+      min: 0,
+      max: 100,
+      when: { key: 'variant', in: shapedHeaders },
+    })
+    for (const key of [
+      'deco',
+      'glowLineInset',
+      'glowLineGlow',
+      'scan',
+      'scanlines',
+    ]) {
+      const values = field(key)?.when?.in ?? []
+      expect(values).toContain('winged')
+      for (const id of shapedHeaders) expect(values).not.toContain(id)
+    }
+  })
+})

@@ -47,6 +47,18 @@ describe('四件按有没有内容画', () => {
     expect(wrapper.get('.if-time').text()).toBe('10:24')
   })
 
+  it('级别胶囊和危险呼吸可独立切换，未知级别不会闪动', async () => {
+    const wrapper = render(row({ level: 'red' }), look({ levelPill: true }))
+    expect(wrapper.classes()).toContain('if--level-pill')
+    expect(wrapper.classes()).not.toContain('if--pulse-danger')
+    await wrapper.setProps({ look: look({ pulseDanger: true }) })
+    expect(wrapper.find('.if--pulse-danger .if-dot--danger').exists()).toBe(
+      true,
+    )
+    await wrapper.setProps({ row: row({ level: 'custom' }) })
+    expect(wrapper.find('.if-dot--danger').exists()).toBe(false)
+  })
+
   it('圆点是纯装饰，读屏不该把它读成一个字', () => {
     expect(render(row(), look()).get('.if-dot').attributes('aria-hidden')).toBe(
       'true',

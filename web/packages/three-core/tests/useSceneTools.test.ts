@@ -12,6 +12,7 @@ import { buildNodeIndex, EMPTY_NODE_INDEX } from '../src/nodeIndex'
 import { createSceneCore, type SceneCore } from '../src/sceneCore'
 import { createHeadlessRenderer } from '../src/testing/createHeadlessRenderer'
 import { useSceneTools } from '../src/useSceneTools'
+import { configureTwinModelHost, resetTwinModelHost } from '../src/host'
 
 function modelOf(...names: string[]): THREE.Object3D {
   const root = new THREE.Group()
@@ -49,7 +50,7 @@ function setup(model: THREE.Object3D | null = modelOf('pump', 'hall')) {
     config: () => config(),
     nodeIndex: () => index,
     title: () => '一号车间',
-    flight,
+    focusBox: flight.flyToBox,
   })
   return { tools, core, container, flight }
 }
@@ -209,6 +210,40 @@ describe('两点测量', () => {
     expect(tools.measured.value).toBeNaN()
   })
 
+  it('保留实测端点与连线，第三次命中开始新一段，退出释放几何', async () => {
+    const { tools, core, container } = setup()
+    vi.spyOn(container, 'getBoundingClientRect').mockReturnValue(
+      new DOMRect(0, 0, 100, 100),
+    )
+    core.camera.position.set(0, 0, 3)
+    core.camera.lookAt(0, 0, 0)
+    core.camera.updateMatrixWorld()
+    core.modelRoot.updateMatrixWorld(true)
+    tools.toggleMeasure()
+    const click = async (x: number) => {
+      tools.interceptClick(
+        new PointerEvent('pointerup', { clientX: x, clientY: 50 }),
+      )
+      await nextTick()
+    }
+    await click(50)
+    expect(tools.pointCount.value).toBe(1)
+    const first = core.scene.getObjectByName('twin-measure-points')
+    expect(first).toBeInstanceOf(THREE.Points)
+    await click(55)
+    expect(tools.measured.value).toBeGreaterThan(0)
+    const line = core.scene.getObjectByName('twin-measure-line')
+    if (!(line instanceof THREE.Line)) throw new Error('未创建测量线')
+    const release = vi.spyOn(line.geometry, 'dispose')
+    await click(50)
+    expect(release).toHaveBeenCalledOnce()
+    expect(tools.pointCount.value).toBe(1)
+    expect(core.scene.getObjectByName('twin-measure-line')).toBeUndefined()
+    tools.toggleMeasure()
+    await nextTick()
+    expect(core.scene.getObjectByName('twin-measure-points')).toBeUndefined()
+  })
+
   // 留着上一次的两点，下次打开会看到一条来历不明的距离
   it('关掉测量把测点清干净', () => {
     const { tools } = setup()
@@ -237,12 +272,30 @@ describe('图例', () => {
 })
 
 describe('截图', () => {
-  it('先画一帧再取图，否则拿到的多半是一张全黑', () => {
+  it('独立宿主先画一帧再取图，画布不可读时如实给出失败', async () => {
     const { tools, core } = setup()
     const render = vi.spyOn(core.renderer, 'render')
-    // happy-dom 的 canvas 没有 toDataURL，取图那步会抛——正好验证它不把异常漏出去
-    expect(() => tools.screenshot()).not.toThrow()
+    vi.spyOn(core.renderer.domElement, 'toDataURL').mockImplementation(() => {
+      throw new Error('无法读取画布')
+    })
+    await expect(tools.screenshot()).rejects.toThrow()
 
     expect(render).toHaveBeenCalled()
+  })
+  it('应用截图把模型、信息牌背板、空间信息牌与标签交给合成器', async () => {
+    const { tools, core, container } = setup()
+    const exportScene = vi.fn().mockRejectedValue(new Error('合成失败'))
+    configureTwinModelHost({ resolveModelUrl: () => '', exportScene })
+    try {
+      await expect(tools.screenshot()).rejects.toThrow('合成失败')
+      expect(exportScene).toHaveBeenCalledWith(container, [
+        core.panelCompositor.element,
+        core.spatialRenderer.domElement,
+        core.renderer.domElement,
+        core.labelRenderer.domElement,
+      ])
+    } finally {
+      resetTwinModelHost()
+    }
   })
 })
