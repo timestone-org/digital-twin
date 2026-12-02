@@ -106,6 +106,20 @@ def test_docker_server_loads_the_optional_deployment_policy() -> None:
     assert "include /etc/nginx/dt-edge/*.conf;" in server
 
 
+@pytest.mark.parametrize(
+    "compose_file", ["compose.yml", "compose.without_ai.yml"]
+)
+def test_docker_opcua_upstream_has_local_default(compose_file: str) -> None:
+    directory = ROOT / "docker"
+    compose = (directory / compose_file).read_text(encoding="utf-8")
+    template = (directory / "nginx/nginx.conf.template").read_text(
+        encoding="utf-8"
+    )
+    assert "OPCUA_UPSTREAM: ${OPCUA_UPSTREAM:-opcua-server:8008}" in compose
+    assert re.search(r"NGINX_ENVSUBST_FILTER: .*OPCUA_UPSTREAM\$", compose)
+    assert "default '${OPCUA_UPSTREAM}';" in template
+
+
 def test_without_ai_policy_returns_the_standard_error_envelope() -> None:
     policy = (ROOT / "docker/nginx/disable-ai.conf").read_text(encoding="utf-8")
     server = f"server {{ {policy} }}"

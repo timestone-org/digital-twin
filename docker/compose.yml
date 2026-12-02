@@ -535,8 +535,9 @@ services:
       # 带上 http:// 是 nginx 直接起不来，整个站跟着一起没。
       # ⚠ 对象存储在本编排之外（与库同档），故这里不是服务名而是取自 .env
       OSS_UPSTREAM: ${OSS_UPSTREAM:?必填：对象存储的 host:port，不带 scheme}
+      OPCUA_UPSTREAM: ${OPCUA_UPSTREAM:-opcua-server:8008}
       # ⚠ 过滤器必须收窄：放开的话 $uri / $host 这些 nginx 变量会被一起替换成空
-      NGINX_ENVSUBST_FILTER: '^(AUTH_|OSS_)'
+      NGINX_ENVSUBST_FILTER: '^(AUTH_|OSS_|OPCUA_UPSTREAM$)'
       NGINX_ENVSUBST_OUTPUT_DIR: /etc/nginx
     volumes:
       - ./nginx/nginx.conf.template:/etc/nginx/templates/nginx.conf.template:ro

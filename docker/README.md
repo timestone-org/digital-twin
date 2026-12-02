@@ -7,9 +7,13 @@
 
 `nginx/nginx.conf.template` 是 envsubst 模板，由官方镜像在启动时渲染。
 
-> ⚠ 必须设 `NGINX_ENVSUBST_FILTER='^(AUTH_|OSS_)'`，且过滤器只能这么窄：放开的话
+> ⚠ 必须设 `NGINX_ENVSUBST_FILTER='^(AUTH_|OSS_|OPCUA_UPSTREAM$)'`，且过滤器只能这么窄：放开的话
 > `$uri` / `$host` 这些 nginx 变量会被 envsubst 一起替换成空串，表现为
 > 「路由全乱、鉴权全过」。
+
+部署可用 `OPCUA_UPSTREAM` 指向唯一运行的 OPC UA 管理面，取值为 `host:port`，
+默认 `opcua-server:8008`。点位读取和管理仍通过原有边缘鉴权规则。原生客户端使用
+实例通告的 `opc.tcp` 地址。
 
 ### 三处不能改的配置
 

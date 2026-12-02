@@ -1,7 +1,7 @@
 # edge-gateway —— 唯一的入口。
 #
 # ⚠ 这是 envsubst 模板：官方 nginx 镜像在启动时渲染 /etc/nginx/templates/*.template。
-# 必须设 NGINX_ENVSUBST_FILTER='^(AUTH_|OSS_)'，且过滤器只能这么窄：放开的话
+# 必须设 NGINX_ENVSUBST_FILTER='^(AUTH_|OSS_|OPCUA_UPSTREAM$)'，且过滤器只能这么窄：放开的话
 # $uri / $host / $request_uri 这些 nginx 变量会被一起替换成空串。
 # 它做且只做：TLS 终结、按前缀反代、auth_request 前置鉴权、公开面限流、静态资源发布。
 # 它不做：业务逻辑、数据聚合、协议转换。
@@ -73,7 +73,7 @@ http {
   map $host $platform_upstream { default 'platform-server:8005'; }
   # ⚠ 只有 opcua-server 的 HTTP 管理面在这里。实例的 opc.tcp 端口是二进制 TCP，
   # http block 转不了，由编排层直接映射端口段，不经边缘（见 ADR-0006）。
-  map $host $opcua_upstream    { default 'opcua-server:8008'; }
+  map $host $opcua_upstream    { default '${OPCUA_UPSTREAM}'; }
   map $host $realtime_upstream { default 'realtime-hub:8000'; }
   # 含 AI 部署经变量解析上游。无 AI 编排加载独立规则，提前返回 404。
   map $host $assistant_upstream { default 'ai-assistant:8006'; }
