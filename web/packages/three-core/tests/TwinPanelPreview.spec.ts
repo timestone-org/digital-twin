@@ -57,3 +57,34 @@ it('显示实时值、零值与无数据，样式和字段修改同步', async (
   expect(wrapper.find('.twin-panel--tag').exists()).toBe(true)
   wrapper.unmount()
 })
+
+it('表格式详情保留字段绑定和单位，并按相同的表头、行结构更新读数', async () => {
+  const panel = normalizeTwinConfig({
+    panels: [
+      {
+        id: 'p',
+        fields: [
+          { key: 'flow', label: '出口流量', unit: 'Nm³/h', decimals: 1 },
+        ],
+      },
+    ],
+  }).panels[0]
+  if (!panel) throw new Error('missing panel')
+  const wrapper = mount(TwinPanelPreview, {
+    props: {
+      panel,
+      detailLayout: true,
+      tableLayout: true,
+      values: { 'p::flow': { value: 2226.2 } },
+    },
+  })
+  expect(wrapper.findAll('thead th').map((e) => e.text())).toEqual([
+    '参数',
+    '实时值',
+  ])
+  expect(wrapper.get('tbody th').text()).toBe('出口流量')
+  expect(wrapper.get('tbody td').text()).toBe('2226.2 Nm³/h')
+  await wrapper.setProps({ values: { 'p::flow': { value: 0 } } })
+  expect(wrapper.get('tbody td').text()).toBe('0.0 Nm³/h')
+  wrapper.unmount()
+})

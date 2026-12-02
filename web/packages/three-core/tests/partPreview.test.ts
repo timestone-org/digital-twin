@@ -610,4 +610,24 @@ describe('取景距离', () => {
       20 / Math.tan(halfFov),
     )
   })
+  it('斜俯视时，机体和底座的包围盒四角都留在画幅内', () => {
+    const camera = cameraAt(1.55)
+    const box = new THREE.Box3(
+      new THREE.Vector3(-1.46, -0.84, -0.8),
+      new THREE.Vector3(1.46, 0.84, 0.8),
+    )
+    camera.position
+      .set(1, 0.7, 1)
+      .normalize()
+      .multiplyScalar(fitDistance(camera, box))
+    camera.lookAt(0, 0, 0)
+    camera.updateProjectionMatrix()
+    camera.updateMatrixWorld()
+    for (const x of [box.min.x, box.max.x])
+      for (const y of [box.min.y, box.max.y])
+        for (const z of [box.min.z, box.max.z]) {
+          const p = new THREE.Vector3(x, y, z).project(camera)
+          expect(Math.max(Math.abs(p.x), Math.abs(p.y))).toBeLessThan(0.95)
+        }
+  })
 })
