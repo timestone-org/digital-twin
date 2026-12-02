@@ -458,3 +458,53 @@ describe('逐台季节达标配置', () => {
     })
   })
 })
+
+describe('房间预测配置接口', () => {
+  it('仅更新正式服务组合', async () => {
+    await hvac.saveServingSets('m1', [['K01'], ['K01', 'K02']])
+    expect(call()).toEqual([
+      '/ac-models/m1',
+      {
+        baseUrl: PLATFORM_BASE_URL,
+        method: 'PATCH',
+        body: { serving_sets: [['K01'], ['K01', 'K02']] },
+      },
+    ])
+  })
+
+  it('按模型读取绑定和候选并透传取消信号', async () => {
+    const { signal } = new AbortController()
+    await hvac.listAcWorkflowBindings('m1', signal)
+    expect(call()).toEqual([
+      '/ac-models/m1/workflow-bindings',
+      { baseUrl: PLATFORM_BASE_URL, signal },
+    ])
+    await hvac.listAcWorkflowCandidates('m1', signal)
+    expect(call()).toEqual([
+      '/ac-models/m1/workflow-candidates',
+      { baseUrl: PLATFORM_BASE_URL, signal },
+    ])
+  })
+
+  it('整体保存机组与组合的固定工作流版本', async () => {
+    const body = {
+      bindings: [
+        {
+          kind: 'hvac_startup' as const,
+          serial: 'K01',
+          model_version_id: 'v1',
+        },
+        {
+          kind: 'hvac_startup' as const,
+          running_set: ['K01', 'K02'],
+          model_version_id: 'v2',
+        },
+      ],
+    }
+    await hvac.saveAcWorkflowBindings('m1', body)
+    expect(call()).toEqual([
+      '/ac-models/m1/workflow-bindings',
+      { baseUrl: PLATFORM_BASE_URL, method: 'PUT', body },
+    ])
+  })
+})
