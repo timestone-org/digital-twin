@@ -134,7 +134,7 @@ watch(() => workspace?.activeKey.value, revealActive, { flush: 'post' })
       <DtButton
         icon="tabs-close"
         variant="ghost"
-        size="sm"
+        size="xs"
         intent="neutral"
         class="workspace-tabs__close-others"
         aria-label="关闭其他页签"
@@ -166,7 +166,7 @@ watch(() => workspace?.activeKey.value, revealActive, { flush: 'post' })
     var(--workspace-tabs-max-width),
     max(16rem, calc(100% - 2 * var(--workspace-tabs-side-reserve)))
   );
-  padding: 3px 4px;
+  padding: 2px 3px;
   border: 1px solid color-mix(in srgb, var(--text-primary) 10%, transparent);
   border-radius: var(--radius-pill);
   background: color-mix(in srgb, var(--surface-panel) 90%, transparent);
@@ -197,7 +197,7 @@ watch(() => workspace?.activeKey.value, revealActive, { flush: 'post' })
     flex-shrink: 0;
     align-items: center;
     height: 24px;
-    padding-right: 4px;
+    padding-right: 2px;
     border-radius: var(--radius-pill);
     color: var(--text-secondary);
     transition:
@@ -234,7 +234,7 @@ watch(() => workspace?.activeKey.value, revealActive, { flush: 'post' })
     max-width: 14rem;
     height: 100%;
     gap: 7px;
-    padding: 0 8px 0 10px;
+    padding: 0 6px 0 8px;
     border-radius: var(--radius-pill);
     font-size: 12px;
     font-weight: 500;
@@ -273,8 +273,8 @@ watch(() => workspace?.activeKey.value, revealActive, { flush: 'post' })
     display: flex;
     flex-shrink: 0;
     align-items: center;
-    margin-left: 5px;
-    padding-left: 5px;
+    margin-left: 3px;
+    padding-left: 3px;
     border-left: 1px solid
       color-mix(in srgb, var(--text-primary) 10%, transparent);
   }

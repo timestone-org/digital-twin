@@ -169,12 +169,13 @@ function onClick(event: MouseEvent): void {
     color 0.18s ease,
     box-shadow 0.18s ease,
     filter 0.18s ease,
-    transform 0.12s ease;
+    opacity 0.12s ease;
 
   @include ctl.focus-ring(var(--_a-rgb));
 
   &:active:not(:disabled) {
-    transform: translateY(1px) scale(0.99);
+    // ⚠ 位移会撑出滚动条，导致贴底的分页按钮在松手前移出鼠标命中区。
+    opacity: 0.8;
   }
 
   &:disabled {

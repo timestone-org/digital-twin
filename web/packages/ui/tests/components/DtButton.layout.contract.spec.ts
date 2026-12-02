@@ -60,6 +60,16 @@ describe('DtButton 高度尺寸契约', () => {
   })
 })
 
+describe('DtButton 按压反馈', () => {
+  it('按住滚动区底部的分页按钮时保持点击区域的边界', () => {
+    const body = ruleBody('.dt-btn:active:not(:disabled)')
+
+    expect(body).not.toMatch(
+      /(?:^|\s)(?:transform|translate|scale):\s*(?!none\b)\S/,
+    )
+  })
+})
+
 describe('DtButton 实心档的禁用态', () => {
   // ⚠ 只压透明度的话，禁用的实心主按钮仍是一整块主题色，一排里分不出哪颗能按
   it('换成中性底、去掉辉光', () => {
