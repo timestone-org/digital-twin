@@ -6,9 +6,10 @@ from typing import Any
 
 import pytest
 
-from contract.modeling_report_bdm import BDM_COLUMNS, bdm_frames, bdm_loads
+from contract.modeling_report_bdm import BDM_COLUMNS
 from contract.modeling_report_families import family_loads
 from contract.modeling_report_postprocess import postprocess_loads
+from contract.modeling_report_sources import source_frames, source_loads
 from contract.modeling_report_tabular import lookup_frame, tabular_loads
 from platform_server.apps.modeling.operators import (
     CellValue,
@@ -259,7 +260,7 @@ def frames() -> dict[str, Frame]:
         ),
         "wide": wide,
         "tabular_lookup": lookup_frame(wide),
-        **bdm_frames(wide, _categorical(YEAR_ROWS, BDM_COLUMNS)),
+        **source_frames(wide, _categorical(YEAR_ROWS, BDM_COLUMNS)),
         "gapped": _numeric(YEAR_ROWS, has_gaps=True),
         "hollow": _numeric(SCORED_ROWS, empty_tail=WIDE_COLUMNS - TEXT_COLUMNS),
         "narrow": _numeric(FIT_ROWS // 2),
@@ -293,7 +294,7 @@ def _source_loads() -> dict[str, tuple[Case, ...]]:
     """取数与对齐的最坏负载。"""
     pool = frames()
     return {
-        "bdm_source": bdm_loads(pool),
+        **source_loads(pool),
         "ledger_join": (
             (
                 {"left": pool["wide"], "right": pool["narrow"]},
@@ -526,7 +527,7 @@ def test_every_registered_operator_has_a_worst_load_here() -> None:
     """反向遍历的入口：花名册上多一个算子，这张表就得跟着多一行。"""
     assert set(loads()) == set(CODES) - set(UNREACHABLE)
     assert UNREACHABLE == ()
-    assert len(CODES) == 54
+    assert len(CODES) == 56
 
 
 def test_the_shared_frames_really_are_the_worst_ones() -> None:

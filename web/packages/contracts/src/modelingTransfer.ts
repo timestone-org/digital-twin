@@ -10,6 +10,7 @@ export type ModelingPipelineImportInput = {
   code: string
   description?: string | null
   document: ModelingTransferDocument
+  folder_id?: string | null
   name: string
 }
 

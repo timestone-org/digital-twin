@@ -20,6 +20,8 @@ from platform_server.apps.hvac.deps import (
     get_hvac_timezone,
     get_manage_gate,
     get_session,
+    get_sessions,
+    get_workflow_inference,
     require,
 )
 from platform_server.apps.hvac.modeling.gating import reliability
@@ -27,6 +29,7 @@ from platform_server.apps.hvac.schemas import (
     AcModelCreateIn,
     AcModelOut,
     AcModelPatchIn,
+    AcModelRetrainIn,
     ModelPredictionOut,
     PredictIn,
     PredictOut,
@@ -40,17 +43,37 @@ from platform_server.apps.hvac.services import (
     ac_model_service,
 )
 from platform_server.apps.hvac.services.ac_startup_query import parse_filters
+from platform_server.apps.hvac.services.ac_workflow import WorkflowInference
+from platform_server.apps.hvac.services.sessions import Sessions
 from platform_server.settings import API_PREFIX
 
 router = APIRouter(prefix=API_PREFIX, tags=["ac-models"])
 
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
 TimezoneDep = Annotated[str, Depends(get_hvac_timezone)]
+SessionsDep = Annotated[Sessions, Depends(get_sessions)]
+InferenceDep = Annotated[WorkflowInference, Depends(get_workflow_inference)]
 PageDep = Annotated[PageParams, Depends(page_params)]
 DispatchDep = Annotated[Dispatcher, Depends(get_dispatcher)]
 GateDep = Annotated[WriteGate, Depends(get_manage_gate)]
 ViewDep = Annotated[CallerContext, Depends(require(AC_VIEW))]
 ManageDep = Annotated[CallerContext, Depends(require(AC_MANAGE))]
+
+
+class RetrainDeps:
+    """重训事务、投递及幂等依赖。"""
+
+    def __init__(
+        self,
+        session: SessionDep,
+        timezone: TimezoneDep,
+        dispatcher: DispatchDep,
+        gate: GateDep,
+    ) -> None:
+        self.session = session
+        self.timezone = timezone
+        self.dispatcher = dispatcher
+        self.gate = gate
 
 
 @router.get(
@@ -180,40 +203,37 @@ async def delete_ac_model(
 )
 async def retrain_ac_model(
     model_id: uuid.UUID,
-    session: SessionDep,
-    timezone: TimezoneDep,
-    dispatcher: DispatchDep,
-    gate: GateDep,
+    deps: Annotated[RetrainDeps, Depends()],
+    payload: AcModelRetrainIn | None = None,
 ) -> ApiResponse[AcModelOut]:
     """按当前配置与当前批次重训，立刻返回。带幂等键的重试拿回首次结果。
 
-    Args: model_id, session, timezone, dispatcher, gate。
+    Args: model_id, deps, payload。
     """
-    out = await gate.run_once(
+    batch_id = payload.precomputed_batch_id if payload else None
+    out = await deps.gate.run_once(
         # ⚠ 端点名带上路径 id：同一个键换个对象重用时，不能回放别人的结果
         endpoint=f"hvac_ac_model_retrain.{model_id}",
         model=AcModelOut,
-        action=lambda: _retrain(
-            session, model_id, timezone=timezone, dispatcher=dispatcher
-        ),
+        action=lambda: _retrain(deps, model_id, batch_id),
     )
     return ok(out, message="重训已排队")
 
 
 async def _retrain(
-    session: AsyncSession,
+    deps: RetrainDeps,
     model_id: uuid.UUID,
-    *,
-    timezone: str,
-    dispatcher: Dispatcher,
+    precomputed_batch_id: uuid.UUID | None,
 ) -> AcModelOut:
     """排一次重训、排一次提交后的训练投递，给出对外形态。
 
-    Args: session, model_id, timezone, dispatcher。
+    Args: deps, model_id, precomputed_batch_id。
     """
-    _, message = await ac_model_service.request_retrain(session, model_id)
-    dispatcher.after_commit_training(message)
-    return await _present(session, model_id, timezone=timezone)
+    _, message = await ac_model_service.request_retrain(
+        deps.session, model_id, precomputed_batch_id=precomputed_batch_id
+    )
+    deps.dispatcher.after_commit_training(message)
+    return await _present(deps.session, model_id, timezone=deps.timezone)
 
 
 @router.get(
@@ -239,44 +259,46 @@ async def list_ac_model_predictions(
 
 @router.post(
     "/ac-models/{model_id}:predict",
+    dependencies=[Depends(require(AC_VIEW))],
     response_model=ApiResponse[PredictOut],
     summary="试算：给一个假想开机条件出三分位达标时长",
 )
 async def predict_with_ac_model(
     model_id: uuid.UUID,
     payload: PredictIn,
-    session: SessionDep,
+    sessions: SessionsDep,
     timezone: TimezoneDep,
-    _viewer: ViewDep,
+    inference: InferenceDep,
 ) -> ApiResponse[PredictOut]:
     """纯计算的 what-if，不训练也不碰外库。读权限即可试算。
 
-    Args: model_id, payload, session, _viewer。
+    Args: model_id, payload, sessions, timezone, inference。
     """
-    found = await ac_model_predictor.predict(
-        session, model_id, payload, timezone=timezone
+    found = await ac_model_predictor.predict_with_workflow(
+        sessions, model_id, payload, timezone=timezone, inference=inference
     )
     return ok(_predict_out(found))
 
 
 @router.post(
     "/ac-models/{model_id}:recommend",
+    dependencies=[Depends(require(AC_VIEW))],
     response_model=ApiResponse[RecommendOut],
     summary="推荐开机策略：全部服务组合同台比，最快达标者带推荐标",
 )
 async def recommend_with_ac_model(
     model_id: uuid.UUID,
     payload: RecommendIn,
-    session: SessionDep,
+    sessions: SessionsDep,
     timezone: TimezoneDep,
-    _viewer: ViewDep,
+    inference: InferenceDep,
 ) -> ApiResponse[RecommendOut]:
     """同一起始条件下每个服务组合各出一份预测，排好序。读权限即可。
 
-    Args: model_id, payload, session, _viewer。
+    Args: model_id, payload, sessions, timezone, inference。
     """
-    found = await ac_model_predictor.recommend(
-        session, model_id, payload, timezone=timezone
+    found = await ac_model_predictor.recommend_with_workflow(
+        sessions, model_id, payload, timezone=timezone, inference=inference
     )
     return ok(_recommend_out(found))
 
@@ -354,6 +376,7 @@ def _predict_out(found: ac_model_predictor.PredictResult) -> PredictOut:
         is_in_serving_sets=found.is_in_serving_sets,
         is_dedicated=found.is_dedicated,
         trained_at=found.trained_at,
+        workflow_model_version_id=found.workflow_model_version_id,
         effective_at=found.effective_at,
         compliance=list(found.compliance),
         timezone=found.timezone,
@@ -395,4 +418,6 @@ def _recommend_entry_out(
         reliability=reliability(width),
         is_dedicated=entry.is_dedicated,
         is_recommended=entry.is_recommended,
+        is_in_serving_sets=entry.is_in_serving_sets,
+        workflow_model_version_id=entry.workflow_model_version_id,
     )

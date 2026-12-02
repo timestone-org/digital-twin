@@ -9,9 +9,10 @@ import type { AcModel } from '@dt/contracts'
 
 import {
   hasAnyReading,
-  isDraftEdited,
+  hasRoomCondition,
   missingSetKeys,
   staleStats,
+  toRecommendReadings,
 } from '@/features/hvac/liveTest'
 import { createLiveActions } from './liveTestActions'
 import { createLiveState, type LiveState } from './liveTestState'
@@ -32,9 +33,14 @@ export function useLiveTest(model: () => AcModel | null) {
     ...derive(model, state),
     now: clock.now,
     recommend: actions.recommend,
+    compare: (units: string[]): Promise<void> => {
+      state.comparisonUnits.value = units
+      return actions.recommend()
+    },
     /** 丢弃手动改动，重新拉 live-readings 再推荐。 */
     reload: actions.loadReadings,
     setTuning: actions.setTuning,
+    startManual: actions.startManual,
     start: (): void => {
       clock.start()
       actions.start()
@@ -71,30 +77,41 @@ function useLiveClock() {
 }
 
 function derive(model: () => AcModel | null, state: LiveState) {
-  const units = computed(() => state.readings.value?.units ?? [])
+  const units = computed(
+    () => state.readings.value?.units ?? state.manualUnits.value,
+  )
   const stale = computed(() => staleStats(state.readings.value))
-  const isEdited = computed(() => isDraftEdited(state.draft.value, units.value))
   return {
     units,
-    isEdited,
     /** 屏幕上的条件与算出这份结果时用的不一样了，才谈得上「重算」。 */
     canRecompute: computed(
       () =>
-        isEdited.value || state.idleMinutes.value !== state.appliedIdle.value,
+        JSON.stringify(toRecommendReadings(state.draft.value)) !==
+          state.appliedReadings.value ||
+        state.idleMinutes.value !== state.appliedIdle.value,
     ),
     /** 房间一台机组都没绑：终止，指向台账页。 */
     hasNoUnits: computed(
       () => state.readings.value !== null && units.value.length === 0,
     ),
+    onlyExternal: computed(
+      () =>
+        state.readings.value !== null &&
+        units.value.some((unit) => hasAnyReading(unit.readings)) &&
+        !units.value.some(hasRoomCondition),
+    ),
     /** 回看窗内一台都没读到。 */
     allMissing: computed(
       () =>
+        state.readings.value !== null &&
         units.value.length > 0 &&
-        units.value.every((unit) => unit.sampled_at === null),
+        units.value.every(
+          (unit) => unit.sampled_at === null || !hasAnyReading(unit.readings),
+        ),
     ),
     missingCount: computed(
       () =>
-        units.value.filter(
+        (state.readings.value?.units ?? []).filter(
           (unit) => unit.sampled_at === null || !hasAnyReading(unit.readings),
         ).length,
     ),

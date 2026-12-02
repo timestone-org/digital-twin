@@ -27,6 +27,7 @@ import { useFormDirty } from '@/composables/useFormDirty'
 import * as hvac from '@/api/hvac'
 import { describeError } from '@/composables/useAsyncList'
 import { useRacedFetch } from '@/composables/useRacedFetch'
+import PlanCombination from '@/features/hvac/PlanCombination.vue'
 import { formatSet } from '@/features/hvac/modelView'
 
 const props = defineProps<{
@@ -111,6 +112,7 @@ watch(
 // ⚠ 打开与换房间合成一条：只盯 roomId 的话，带着同一个预填房间第二次打开时
 // 取值没变，覆盖度就永远停在「正在取…」
 watch([() => props.open, pickedRoom], ([open, room]) => {
+  coverageFetch.cancel()
   coverage.value = []
   picked.value = new Set()
   coverageError.value = null
@@ -136,16 +138,31 @@ function emptyCoverageReason(batches: StartupBatches): string | null {
 
 async function loadCoverage(room: string): Promise<void> {
   coverageLoading.value = true
-  await coverageFetch.run(() => hvac.getStartupBatches(room), {
-    ok: (batches) => {
-      coverage.value = batches.coverage
-      coverageError.value = emptyCoverageReason(batches)
+  await coverageFetch.run(
+    (signal) =>
+      hvac.getStartupBatches(room, { includeSourceRange: false, signal }),
+    {
+      ok: (batches) => {
+        coverage.value = batches.coverage
+        coverageError.value = emptyCoverageReason(batches)
+      },
+      fail: (caught) => {
+        coverageError.value = describeError(caught)
+      },
+      settled: () => (coverageLoading.value = false),
     },
-    fail: (caught) => {
-      coverageError.value = describeError(caught)
-    },
-    settled: () => (coverageLoading.value = false),
-  })
+  )
+}
+
+function addPlan(group: string[]): void {
+  const key = formatSet(group)
+  if (!setOptions.value.some((option) => option.key === key)) {
+    coverage.value = [
+      ...coverage.value,
+      { running_set: group, usable_count: 0 },
+    ]
+  }
+  picked.value = new Set([...picked.value, key])
 }
 
 function toggle(key: string): void {
@@ -190,7 +207,7 @@ async function submit(): Promise<void> {
     :model-value="props.open"
     :dirty="isDirty"
     title="新建模型"
-    description="一个房间一个模型；训练用房间的全部可用事件，勾选的组合是要重点评估与试算的那几个。"
+    description="每份模型独立训练。选择这个房间要参与正式推荐的开机组合。"
     width="46rem"
     @update:model-value="emit('close')"
   >
@@ -220,6 +237,23 @@ async function submit(): Promise<void> {
             :model-value="picked.has(option.key)"
             :label="option.label"
             @update:model-value="toggle(option.key)"
+          />
+        </div>
+        <div
+          v-if="pickedRoom && !coverageLoading && !coverageError"
+          class="mt-2 flex flex-wrap items-start gap-2"
+        >
+          <DtButton
+            v-if="setOptions.length > 1"
+            size="sm"
+            variant="ghost"
+            @click="picked = new Set(setOptions.map((option) => option.key))"
+            >全选列表组合</DtButton
+          >
+          <PlanCombination
+            :key="pickedRoom"
+            :room-id="pickedRoom"
+            @add="addPlan"
           />
         </div>
       </DtField>

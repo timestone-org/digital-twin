@@ -245,6 +245,39 @@ async def test_recommend_ranks_every_serving_set(
         assert item["running_set"] == sorted(item["running_set"])
 
 
+async def test_compare_room_combinations_without_changing_recommendation(
+    app_client: httpx.AsyncClient, db_session: AsyncSession, sign: SignHeaders
+) -> None:
+    seeded = await seed_room(db_session)
+    single = [seeded.serials[0]]
+    data = await create_model(
+        app_client, sign([AC_MANAGE]), seeded, serving_sets=[single]
+    )
+    model_id = uuid.UUID(data["id"])
+    await _mark_trained(db_session, model_id, running_set=single)
+    path = f"{PREFIX}/ac-models/{model_id}:recommend"
+    viewer = sign([AC_VIEW])
+    response = await app_client.post(
+        path, headers=viewer, json={"comparison_units": list(seeded.serials)}
+    )
+    assert response.status_code == 200, response.text
+    rows = response.json()["data"]["items"]
+    assert len(rows) == 3
+    assert [row["running_set"] for row in rows if row["is_recommended"]] == [
+        single
+    ]
+    assert [
+        row["running_set"] for row in rows if row["is_in_serving_sets"]
+    ] == [single]
+    assert all(0 <= row["p10"] <= row["p50"] <= row["p90"] for row in rows)
+    regular = await app_client.post(path, headers=viewer, json={})
+    assert len(regular.json()["data"]["items"]) == 1
+    invalid = await app_client.post(
+        path, headers=viewer, json={"comparison_units": ["other-room"]}
+    )
+    assert invalid.status_code == 422
+
+
 async def test_recommend_before_training_is_a_conflict(
     app_client: httpx.AsyncClient, db_session: AsyncSession, sign: SignHeaders
 ) -> None:

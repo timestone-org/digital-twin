@@ -441,6 +441,8 @@ function boundLine(
 
 export const CLEAN_FORMULAS = {
   bdm_source: [bdmRows],
+  hvac_startup_source: [hvacStartupRows],
+  hvac_shutdown_source: [hvacShutdownRows],
   ledger_source: [windowRows],
   ledger_join: [joinMatch],
   cast_type: [castRule],
@@ -470,5 +472,34 @@ function bdmRows(context: FormulaContext): FormulaSpec {
       { symbol: 'k', text: '点位 ID、属性 ID 或公式编码' },
     ],
     notes: ['窗口左闭右开；公式以业务周期起点标记；缺失值不补零。'],
+  }
+}
+
+function hvacStartupRows(context: FormulaContext): FormulaSpec {
+  return hvacRows(context, '开机', '开机到达标的观测分钟数')
+}
+
+function hvacShutdownRows(context: FormulaContext): FormulaSpec {
+  return hvacRows(context, '停机', '全停后连续达标的已观测分钟数')
+}
+
+function hvacRows(
+  context: FormulaContext,
+  operation: string,
+  target: string,
+): FormulaSpec {
+  const limit = numberAt(context.config, 'row_limit')
+  return {
+    id: 'hvac-observations',
+    title: `空调${operation}观测`,
+    symbolic: [run(varOf('y'), opOf('='), nameOf(target))],
+    filled:
+      limit === null
+        ? null
+        : [run(nameOf('最多保留最近'), numOf(limit), nameOf('条有效观测'))],
+    fallback: limit === null ? NO_CONFIG : null,
+    isOpen: false,
+    legend: [{ symbol: 'y', text: '训练目标，单位分钟' }],
+    notes: [],
   }
 }

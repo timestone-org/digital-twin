@@ -16,6 +16,9 @@ from platform_server.apps.hvac.datasets import (
     GROUP_TEMPERATURE,
     RAW_MINUTE_METRICS,
 )
+from platform_server.apps.hvac.modeling.features import (
+    PREDICTION_READING_METRICS as LIVE_METRICS,
+)
 from platform_server.apps.hvac.rooms import (
     METRIC_FAN_FREQUENCY,
     METRIC_WORKSHOP_HUMIDITY,
@@ -56,14 +59,6 @@ _FRESH_AIR_TEMP = "fresh_air_temp"
 _FRESH_AIR_HUMIDITY = "fresh_air_humidity"
 _CHILLED_WATER_SUPPLY_TEMP = "chilled_water_supply_temp"
 
-# 面板上的五个读数，与试算入参逐一对应
-LIVE_METRICS = (
-    METRIC_WORKSHOP_TEMP,
-    METRIC_WORKSHOP_HUMIDITY,
-    _FRESH_AIR_TEMP,
-    _FRESH_AIR_HUMIDITY,
-    _CHILLED_WATER_SUPPLY_TEMP,
-)
 # 运行位要看风机频率，故取数列比对外字段多一列
 _COLUMNS = (*LIVE_METRICS, METRIC_FAN_FREQUENCY)
 _CELSIUS_METRICS = frozenset(

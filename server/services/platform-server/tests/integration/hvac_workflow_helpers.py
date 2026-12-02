@@ -1,0 +1,284 @@
+"""空调工作流的可复现训练数据、模型工件和运行夹具。"""
+
+import uuid
+from collections.abc import Sequence
+from datetime import timedelta
+
+from conftest import AppContext
+from sqlalchemy.ext.asyncio import AsyncSession
+from unit.source_fakes import FakeAcSource
+
+from integration.ac_model_helpers import (
+    BASE,
+    TZ,
+    Seeded,
+    create_model,
+    seed_room,
+)
+from integration.modeling_helpers import (
+    PIPELINES,
+    RUNS,
+    create_pipeline,
+    data_of,
+    drive_run,
+    edge,
+    node,
+)
+from platform_server.apps.hvac.crud import ac_startup_batch_crud
+from platform_server.apps.hvac.model_statuses import MODEL_STATUS_READY
+from platform_server.apps.hvac.modeling.artifact import (
+    ModelBundle,
+    StagePair,
+    seal,
+)
+from platform_server.apps.hvac.modeling.estimators import (
+    DurationForest,
+    ZeroClassifier,
+)
+from platform_server.apps.hvac.modeling.features import (
+    FEATURE_VERSION,
+    feature_names,
+)
+from platform_server.apps.hvac.models import (
+    AcModel,
+    AcModelArtifact,
+    AcStartupEpisode,
+)
+from platform_server.apps.hvac.services.ac_room_configuration import (
+    load_configuration,
+)
+from platform_server.apps.hvac.services.ac_source_reader import AcSourceReader
+from platform_server.apps.hvac.services.ac_startup_rules import ExtractionRules
+from platform_server.apps.hvac.startups import OUTCOME_USABLE
+
+NATIVE_P50 = 30.0
+SINGLE_P50 = 37.0
+ROOM_P50 = 46.0
+COMBINATION_P50 = 55.0
+
+
+class FixedDuration(DurationForest):
+    """为既有预测工件提供可核对的置信区间。"""
+
+    def __init__(self, upper_minutes: float) -> None:
+        super().__init__()
+        self._upper_minutes = upper_minutes
+
+    def quantiles_many(
+        self,
+        rows: Sequence[Sequence[float]],
+        levels: Sequence[Sequence[float]],
+    ) -> list[list[float]]:
+        """返回设定的分位。Args: rows, levels。"""
+        del rows
+        known = {0.1: 1.0, 0.5: NATIVE_P50, 0.9: self._upper_minutes}
+        return [[known[level] for level in group] for group in levels]
+
+
+async def seed_training_episodes(session: AsyncSession, seeded: Seeded) -> None:
+    """单双机工况等量交错，单机 37 分钟、双机 55 分钟。"""
+    batch = await ac_startup_batch_crud.find_current(session, seeded.room_id)
+    assert batch is not None
+    batch.episode_count = 80
+    for index in range(batch.episode_count):
+        is_single = index % 2 == 0
+        started = BASE + timedelta(days=index)
+        duration = 37 if is_single else 55
+        session.add(
+            AcStartupEpisode(
+                batch_id=batch.id,
+                room_id=seeded.room_id,
+                started_at=started,
+                running_set=(
+                    [seeded.serials[0]] if is_single else list(seeded.serials)
+                ),
+                complied_at=started + timedelta(minutes=duration),
+                duration_minutes=duration,
+                outcome=OUTCOME_USABLE,
+                idle_minutes=300,
+                readings={
+                    serial: {"workshop_temp_avg": 30.0}
+                    for serial in seeded.serials
+                },
+            )
+        )
+    await session.flush()
+
+
+async def seed_native_artifact(
+    session: AsyncSession,
+    model_id: str,
+    seeded: Seeded,
+    *,
+    upper_minutes: float = 59.0,
+) -> None:
+    """固化已有空调模型的 P10/P50/P90。"""
+    config = await load_configuration(
+        session, seeded.room_id, timezone=TZ, rules=ExtractionRules()
+    )
+    units = tuple(bound.unit for bound in config.units)
+    bundle = ModelBundle(
+        feature_version=FEATURE_VERSION,
+        feature_names=feature_names(units),
+        units=units,
+        timezone=TZ,
+        half_life_days=180.0,
+        pooled=StagePair(ZeroClassifier(), FixedDuration(upper_minutes)),
+        by_set={},
+    )
+    stored = seal(bundle)
+    model = await session.get(AcModel, uuid.UUID(model_id))
+    assert model is not None
+    model.status = MODEL_STATUS_READY
+    model.trained_at = BASE
+    model.metrics = {
+        "overall": {
+            "count": 30,
+            "mae": 2.0,
+            "medae": 2.0,
+            "rmse": 2.5,
+            "coverage": 1.0,
+            "mean_width": 58.0,
+        },
+        "by_set": {},
+    }
+    model.feature_version = FEATURE_VERSION
+    model.batch_fingerprint = config.fingerprint()
+    model.configuration_snapshot = config.snapshot()
+    session.add(
+        AcModelArtifact(
+            model_id=model.id,
+            payload=stored.payload,
+            digest=stored.digest,
+            format_version=stored.format_version,
+            sklearn_version=stored.sklearn_version,
+        )
+    )
+    await session.flush()
+
+
+def workflow_graph(
+    room_id: uuid.UUID,
+    scope: str | Sequence[str] | None,
+    kind: str,
+    *,
+    precomputed_batch: uuid.UUID | None = None,
+) -> dict[str, object]:
+    """构造按时间切分的空调回归工作流。"""
+    target = "hold_minutes" if kind == "hvac_shutdown" else "duration_minutes"
+    return {
+        "format_version": "1.0",
+        "nodes": [
+            node(
+                "source",
+                f"{kind}_source",
+                room_id=str(room_id),
+                **_source_scope(scope),
+                **(
+                    {"precomputed_batch_id": str(precomputed_batch)}
+                    if precomputed_batch is not None
+                    else {}
+                ),
+            ),
+            node(
+                "columns",
+                "select_columns",
+                columns=["mean_temp", target],
+            ),
+            node(
+                "split",
+                "split_dataset",
+                target_column=target,
+                method="time_order",
+            ),
+            node("fit", "linear_regression"),
+            node("evaluation", "regression_metrics"),
+        ],
+        "edges": [
+            edge("read", "source", "frame", "columns", "frame"),
+            edge("split-data", "columns", "frame", "split", "frame"),
+            edge("train-fit", "split", "train", "fit", "train"),
+            edge("test-fit", "split", "test", "fit", "test"),
+            edge("score-evaluation", "fit", "scored", "evaluation", "scored"),
+        ],
+    }
+
+
+def _source_scope(
+    scope: str | Sequence[str] | None,
+) -> dict[str, str | list[str]]:
+    if scope is None:
+        return {}
+    if isinstance(scope, str):
+        return {"serial": scope}
+    return {"running_set": list(scope)}
+
+
+async def train_version(
+    context: AppContext,
+    seeded: Seeded,
+    scope: str | Sequence[str] | None,
+    *,
+    kind: str = "hvac_startup",
+    hvac_reader: AcSourceReader | None = None,
+) -> str:
+    """通过 HTTP 排队，在 worker 取数后读取固化模型版本。"""
+    return await train_graph(
+        context, workflow_graph(seeded.room_id, scope, kind), hvac_reader
+    )
+
+
+async def train_graph(
+    context: AppContext,
+    graph: dict[str, object],
+    hvac_reader: AcSourceReader | None = None,
+) -> str:
+    client = context.client
+    pipeline = await create_pipeline(
+        client, f"hvac-{uuid.uuid4().hex[:8]}", graph
+    )
+    queued = await client.post(
+        f"{PIPELINES}/{pipeline['id']}:run",
+        json={"trigger": "manual"},
+    )
+    assert queued.status_code == 202, queued.text
+    run_id = uuid.UUID(data_of(queued)["id"])
+    await drive_run(
+        context.sessions,
+        run_id,
+        context.object_store,
+        hvac_reader=hvac_reader
+        or AcSourceReader(source=FakeAcSource(), timezone=TZ),
+    )
+    run = data_of(await client.get(f"{RUNS}/{run_id}"))
+    assert run["status"] == "succeeded", run
+    assert run["published_version_id"] is not None, run
+    return str(run["published_version_id"])
+
+
+def binding(
+    serial: str | None, version: str, *, kind: str = "hvac_startup"
+) -> dict[str, str | None]:
+    return {
+        "kind": kind,
+        "serial": serial,
+        "model_version_id": version,
+    }
+
+
+async def calibrated_room(
+    context: AppContext, author: dict[str, str]
+) -> tuple[Seeded, str, str, str]:
+    """同一房间启动专用与房间通用版本。"""
+    client, session = context.client, context.session
+    seeded = await seed_room(session)
+    await seed_training_episodes(session, seeded)
+    first, second = seeded.serials
+    model = await create_model(
+        client, author, seeded, serving_sets=[[first], [first, second]]
+    )
+    model_id = str(model["id"])
+    await seed_native_artifact(session, model_id, seeded)
+    startup = await train_version(context, seeded, first)
+    pooled = await train_version(context, seeded, None)
+    return seeded, model_id, startup, pooled

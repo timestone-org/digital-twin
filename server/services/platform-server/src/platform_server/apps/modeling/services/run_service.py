@@ -33,6 +33,7 @@ from platform_server.apps.modeling.errors import (
 )
 from platform_server.apps.modeling.models import ModelingRun
 from platform_server.apps.modeling.operators import registry
+from platform_server.apps.modeling.operators.hvac_source import HVAC_SOURCES
 from platform_server.apps.modeling.protocols import ACTIVE_RUN_STATUSES
 from platform_server.apps.modeling.schemas import (
     NodeRunOut,
@@ -60,6 +61,7 @@ class RunContext:
     target: StreamGroup
     now: datetime
     can_publish: bool = False
+    can_read_hvac: bool = False
 
 
 async def start_run(
@@ -84,6 +86,7 @@ async def start_run(
     pipeline = await require_pipeline(session, pipeline_id)
     graph = presenters.graph_of(pipeline.graph_json)
     _require_valid(graph)
+    _require_source_access(graph, can_read_hvac=context.can_read_hvac)
     if any(node.operator == "energy_rules" for node in graph.nodes):
         context = replace(
             context, target=run_queue.rules_target(context.target)
@@ -170,8 +173,31 @@ async def get_run(session: AsyncSession, run_id: uuid.UUID) -> RunOut:
     )
 
 
+async def require_run_data_access(
+    session: AsyncSession, run_id: uuid.UUID, *, can_read_hvac: bool
+) -> None:
+    """按冻结工作流校验结果取数权限。Args: session, run_id, can_read_hvac。"""
+    run = await require_run(session, run_id)
+    graph = presenters.graph_of(run.graph_snapshot)
+    _require_source_access(graph, can_read_hvac=can_read_hvac)
+
+
+def _require_source_access(
+    graph: PipelineGraph, *, can_read_hvac: bool
+) -> None:
+    """空调观测数据需要空调查看权限。Args: graph, can_read_hvac。"""
+    if not can_read_hvac and any(
+        node.operator in HVAC_SOURCES for node in graph.nodes
+    ):
+        raise PermissionDenied("使用空调观测需要空调查看权限")
+
+
 async def get_node_run(
-    session: AsyncSession, *, run_id: uuid.UUID, node_id: str
+    session: AsyncSession,
+    *,
+    run_id: uuid.UUID,
+    node_id: str,
+    can_read_hvac: bool = False,
 ) -> NodeRunOut:
     """单个节点的详情，含结果摘要。按节点懒加载。
 
@@ -179,7 +205,7 @@ async def get_node_run(
     的话，排查无从下手（§6.4）。
     Args: session, run_id, node_id。
     """
-    await require_run(session, run_id)
+    await require_run_data_access(session, run_id, can_read_hvac=can_read_hvac)
     row = await node_run_crud.get_node(session, run_id=run_id, node_id=node_id)
     if row is None:
         raise NodeRunNotFound("这次运行里没有这个节点的记录")

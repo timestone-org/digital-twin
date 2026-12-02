@@ -1,7 +1,6 @@
 /** @fileoverview 工作流 JSON 文件预检、导入表单与下载状态。 */
 import type {
   ModelingImportInspection,
-  ModelingPipelineSummary,
   ModelingPipelineImportInput,
 } from '@dt/contracts'
 import { useToast } from '@dt/ui'
@@ -11,7 +10,7 @@ import * as transfer from '@/api/modelingTransfer'
 import { newIdempotencyKey } from '@/api/idempotency'
 import { describeError } from '@/composables/useAsyncList'
 import { useRacedFetch } from '@/composables/useRacedFetch'
-import { downloadJson } from '@/utils/downloadJson'
+import { usePipelineExport } from './usePipelineExport'
 import {
   describeImportError,
   jsonFingerprint,
@@ -28,6 +27,7 @@ function useImportForm() {
   const name = ref('')
   const description = ref('')
   const fileName = ref('')
+  const folderId = ref<string | null>(null)
   const reading = useRacedFetch()
   const saving = useRacedFetch()
   const attempt = ref<{ payload: string; key: string } | null>(null)
@@ -57,6 +57,7 @@ function useImportForm() {
     name,
     description,
     fileName,
+    folderId,
     reading,
     saving,
     attempt,
@@ -130,6 +131,7 @@ async function submitImport(
     code: form.code.value.trim(),
     name: form.name.value.trim(),
     description: form.description.value.trim() || null,
+    ...(form.folderId.value === null ? {} : { folder_id: form.folderId.value }),
   }
   await form.saving.run(
     (signal) =>
@@ -151,30 +153,6 @@ async function submitImport(
   )
 }
 
-function usePipelineExport() {
-  const exportingId = ref<string | null>(null)
-  const exporting = useRacedFetch()
-  const toast = useToast()
-
-  async function exportSaved(row: ModelingPipelineSummary): Promise<void> {
-    if (exportingId.value !== null) return
-    exportingId.value = row.id
-    await exporting.run((signal) => transfer.exportPipeline(row.id, signal), {
-      ok: (document) => {
-        downloadJson(document, `${row.code}_工作流`)
-        toast.success('已导出已保存的工作流定义')
-      },
-      fail: (caught) => toast.error(describeError(caught)),
-      settled: () => {
-        exportingId.value = null
-      },
-    })
-  }
-
-  onBeforeUnmount(exporting.cancel)
-  return { exportingId, exportSaved }
-}
-
 export function usePipelineTransfer(onImported: (id: string) => void) {
   const form = useImportForm()
   onBeforeUnmount(form.reading.cancel)
@@ -182,6 +160,10 @@ export function usePipelineTransfer(onImported: (id: string) => void) {
   return {
     ...form,
     ...usePipelineExport(),
+    open: (folderId: string | null) => {
+      form.folderId.value = folderId
+      form.isOpen.value = true
+    },
     close: () => closeImport(form),
     select: (files: File[]) => selectImport(form, files),
     submit: () => submitImport(form, onImported),

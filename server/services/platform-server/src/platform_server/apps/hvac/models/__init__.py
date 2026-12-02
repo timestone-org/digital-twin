@@ -31,6 +31,10 @@ from platform_server.apps.hvac.models.ac_training_schedule import (
 from platform_server.apps.hvac.models.ac_unit import AcUnit
 from platform_server.apps.hvac.models.base import Base
 from platform_server.apps.hvac.models.room import Room
+from platform_server.apps.hvac.models.workflow_binding import (
+    AcWorkflowBinding,
+    AcWorkflowCombinationBinding,
+)
 from platform_server.apps.hvac.models.workshop import Workshop
 
 __all__ = [
@@ -48,6 +52,8 @@ __all__ = [
     "AcStartupShard",
     "AcTrainingSchedule",
     "AcUnit",
+    "AcWorkflowBinding",
+    "AcWorkflowCombinationBinding",
     "Base",
     "Room",
     "Workshop",

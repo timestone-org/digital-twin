@@ -33,6 +33,7 @@ const SHAPES = {
     code: true,
     name: true,
     description: true,
+    folder_id: true,
   } satisfies Record<keyof ModelingPipelineImportInput, true>,
   PipelineImportInspection: {
     document: true,

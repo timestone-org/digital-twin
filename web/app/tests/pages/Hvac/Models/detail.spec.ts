@@ -287,7 +287,7 @@ describe('评估呈现', () => {
     expect(wrapper.text()).not.toContain('折外总览')
     const live = wrapper
       .findAll('button')
-      .find((item) => item.text() === '实时测试')
+      .find((item) => item.text() === '开机组合推荐')
     expect(live?.attributes('disabled')).toBeDefined()
   })
 })
@@ -628,6 +628,6 @@ describe('操作', () => {
       wrapper.findAll('button').some((button) => button.text() === '重训'),
     ).toBe(false)
     expect(wrapper.text()).not.toContain('删除')
-    expect(wrapper.text()).toContain('实时测试')
+    expect(wrapper.text()).toContain('开机组合推荐')
   })
 })

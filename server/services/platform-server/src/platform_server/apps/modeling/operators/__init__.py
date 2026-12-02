@@ -67,6 +67,10 @@ from platform_server.apps.modeling.operators.frame import (
     Provenance,
 )
 from platform_server.apps.modeling.operators.grouping import GroupAggregate
+from platform_server.apps.modeling.operators.hvac_source import (
+    HvacShutdownSource,
+    HvacStartupSource,
+)
 from platform_server.apps.modeling.operators.join import LedgerJoin
 from platform_server.apps.modeling.operators.model import SplitDataset
 from platform_server.apps.modeling.operators.payloads import (
@@ -227,6 +231,8 @@ __all__ = [
     "Frame",
     "FrameColumn",
     "GroupAggregate",
+    "HvacShutdownSource",
+    "HvacStartupSource",
     "KeyJoin",
     "LagFeature",
     "LedgerJoin",

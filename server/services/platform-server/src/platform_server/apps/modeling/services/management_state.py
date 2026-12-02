@@ -5,7 +5,9 @@ from datetime import datetime
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from platform_server.apps.hvac.services import has_workflow_version_bindings
 from platform_server.apps.modeling.crud import (
+    deletion,
     management_state,
     model_version_crud,
 )
@@ -17,6 +19,7 @@ from platform_server.apps.modeling.errors import (
 from platform_server.apps.modeling.management_errors import (
     ModelingResourceInUse,
 )
+from platform_server.apps.modeling.schemas.deletion import DeletionTarget
 from platform_server.apps.modeling.schemas.management import ArchiveIn
 from platform_server.apps.modeling.schemas.model import ModelVersionOut
 from platform_server.apps.modeling.schemas.template import ModelingInstanceOut
@@ -47,6 +50,12 @@ async def set_instance_archive(
         session, identity
     ):
         raise ModelingResourceInUse("模型仍有在途训练、部署或公式引用")
+    if moment is not None:
+        versions = await deletion.version_ids(
+            session, DeletionTarget("pipeline", identity), should_lock=True
+        )
+        if await has_workflow_version_bindings(session, versions):
+            raise ModelingResourceInUse("模型仍用于空调预测，请先解除绑定")
     if (instance.archived_at is None) == (moment is None):
         return await instance_service.get_instance(session, identity)
     before: dict[str, object] = {
@@ -80,6 +89,10 @@ async def set_version_archive(
     version = await management_state.lock_version(session, identity)
     if version is None:
         raise ModelVersionNotFound("模型版本不存在")
+    if moment is not None and await has_workflow_version_bindings(
+        session, [identity]
+    ):
+        raise ModelingResourceInUse("模型版本仍用于空调预测，请先解除绑定")
     if moment is not None and await management_state.version_references(
         session, identity
     ):

@@ -22,6 +22,7 @@ export interface PipelineDraft {
   name: string
   description: string
   sourcePipelineId?: string
+  folderId?: string
 }
 
 const BLANK: PipelineDraft = { id: null, code: '', name: '', description: '' }
@@ -43,6 +44,7 @@ async function submit(
       name: input.name.trim(),
       description: input.description || null,
       graph: structuredClone(source.graph),
+      ...(input.folderId === undefined ? {} : { folder_id: input.folderId }),
     })
     return created.id
   }
@@ -64,6 +66,7 @@ async function createFromTemplate(
     code: input.code,
     name: input.name.trim(),
     description: input.description || null,
+    ...(input.folderId === undefined ? {} : { folder_id: input.folderId }),
   }
   const templateId = savedTemplateId(templateKey)
   if (templateId !== null) {
@@ -133,11 +136,12 @@ export function usePipelineOps(onDone: () => void) {
     save,
     remove,
     /** 打开新建表单。 */
-    openCreate: () => {
+    openCreate: (folderId?: string) => {
       if (isSaving.value) return
       draft.value = {
         ...BLANK,
         code: `model_${newClientUuid().slice(0, 8)}`,
+        ...(folderId === undefined ? {} : { folderId }),
       }
     },
     /** 打开改名表单。**编码不给改**，绑定引用的就是它。 */
@@ -151,6 +155,7 @@ export function usePipelineOps(onDone: () => void) {
         ...draftOf(row),
         id: null,
         sourcePipelineId: row.id,
+        ...(row.folder_id ? { folderId: row.folder_id } : {}),
         code: `model_${newClientUuid().replaceAll('-', '')}`,
         name: `${Array.from(row.name).slice(0, 125).join('')} 副本`,
       }

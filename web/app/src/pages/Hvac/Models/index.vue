@@ -11,7 +11,6 @@ import type { AcModel, DtTableSort, Room } from '@dt/contracts'
 import {
   DtButton,
   DtEmpty,
-  DtNotice,
   DtResizableLayout,
   useConfirm,
   useToast,
@@ -22,6 +21,7 @@ import { AppShell } from '@/components/layout'
 import { describeError } from '@/composables/useAsyncList'
 import { useBusyPolling } from '@/composables/useBusyPolling'
 import { useRacedFetch } from '@/composables/useRacedFetch'
+import { listCatalogRooms } from '@/features/hvac/locationCatalog'
 import { useViewMode } from '@/composables/useViewMode'
 import CreateModelDialog from './components/CreateModelDialog.vue'
 import ModelTable from './components/ModelTable.vue'
@@ -37,22 +37,19 @@ import {
 
 // 训练中列表的刷新间隔
 const POLL_INTERVAL_MS = 5000
-/** 房间一次取回的上限，与后端分页上限同值。 */
-const ROOM_LIMIT = 200
 
 const route = useRoute()
 const router = useRouter()
 const toast = useToast()
 const confirm = useConfirm()
 const fetcher = useRacedFetch()
+const roomFetcher = useRacedFetch()
 const polling = useBusyPolling(load, POLL_INTERVAL_MS)
 const view = useViewMode('hvac-models')
 
 const models = ref<AcModel[]>([])
 const rooms = ref<Room[]>([])
 const roomsError = ref<string | null>(null)
-/** 房间数超出一次取回的上限：左栏少列了几个，要说出来。 */
-const isRoomListPartial = ref(false)
 const loading = ref(false)
 const error = ref<string | null>(null)
 const isCreating = ref(false)
@@ -86,7 +83,10 @@ onMounted(() => {
   void loadRooms()
 })
 
-onBeforeUnmount(() => fetcher.cancel())
+onBeforeUnmount(() => {
+  fetcher.cancel()
+  roomFetcher.cancel()
+})
 
 async function load(): Promise<void> {
   if (polling.isDisposed()) return
@@ -109,18 +109,20 @@ async function load(): Promise<void> {
 }
 
 async function loadRooms(): Promise<void> {
-  try {
-    const page = await hvac.listRooms({ size: ROOM_LIMIT })
-    rooms.value = page.items
-    isRoomListPartial.value = page.total > page.items.length
-    roomsError.value = null
-  } catch (caught) {
-    // ⚠ 照实报错：空态会劝人「先配置房间」，而房间早就建好了
-    rooms.value = []
-    roomsError.value = describeError(caught)
-  }
-  roomsSettled = true
-  resolveSelection()
+  await roomFetcher.run(listCatalogRooms, {
+    ok: (items) => {
+      rooms.value = items
+      roomsError.value = null
+    },
+    fail: (caught) => {
+      rooms.value = []
+      roomsError.value = describeError(caught)
+    },
+    settled: () => {
+      roomsSettled = true
+      resolveSelection()
+    },
+  })
 }
 
 /** 重取房间列表，并按地址栏重新落定选中项。 */
@@ -218,9 +220,6 @@ function onCreated(modelId: string): void {
       </template>
       <template #models>
         <div class="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
-          <DtNotice v-if="isRoomListPartial" intent="warning">
-            房间超过 {{ ROOM_LIMIT }} 个，左栏只列出前 {{ ROOM_LIMIT }} 个
-          </DtNotice>
           <template v-if="current">
             <RoomHeader :room="current" @create="isCreating = true" />
 

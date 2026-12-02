@@ -196,6 +196,18 @@
             "title": "Name",
             "type": "string"
           },
+          "precomputed_batch_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Precomputed Batch Id"
+          },
           "room": {
             "$ref": "#/components/schemas/RoomRef"
           },
@@ -343,6 +355,26 @@
           }
         },
         "title": "AcModelPatchIn",
+        "type": "object"
+      },
+      "AcModelRetrainIn": {
+        "additionalProperties": false,
+        "description": "可明确选择已经计算好的开机事件批次。",
+        "properties": {
+          "precomputed_batch_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Precomputed Batch Id"
+          }
+        },
+        "title": "AcModelRetrainIn",
         "type": "object"
       },
       "AcTrainingScheduleIn": {
@@ -654,6 +686,190 @@
           }
         },
         "title": "AcUnitUpdateIn",
+        "type": "object"
+      },
+      "AcWorkflowBindingIn": {
+        "additionalProperties": false,
+        "description": "房间、机组或服务组合的固定版本。",
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/WorkflowKind"
+          },
+          "model_version_id": {
+            "format": "uuid",
+            "title": "Model Version Id",
+            "type": "string"
+          },
+          "running_set": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorkflowRunningSet"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "serial": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Serial"
+          }
+        },
+        "required": [
+          "kind",
+          "model_version_id"
+        ],
+        "title": "AcWorkflowBindingIn",
+        "type": "object"
+      },
+      "AcWorkflowBindingOut": {
+        "description": "当前固定版本。",
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/WorkflowKind"
+          },
+          "model_version_id": {
+            "format": "uuid",
+            "title": "Model Version Id",
+            "type": "string"
+          },
+          "running_set": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorkflowRunningSet"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "serial": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Serial"
+          }
+        },
+        "required": [
+          "kind",
+          "serial",
+          "model_version_id"
+        ],
+        "title": "AcWorkflowBindingOut",
+        "type": "object"
+      },
+      "AcWorkflowBindingsIn": {
+        "additionalProperties": false,
+        "description": "整体替换此空调模型的绑定。",
+        "properties": {
+          "bindings": {
+            "items": {
+              "$ref": "#/components/schemas/AcWorkflowBindingIn"
+            },
+            "maxItems": 128,
+            "title": "Bindings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "bindings"
+        ],
+        "title": "AcWorkflowBindingsIn",
+        "type": "object"
+      },
+      "AcWorkflowCandidateOut": {
+        "description": "此房间可以选择的已发布模型版本。",
+        "properties": {
+          "evaluation_mae": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "版本评估节点记录的平均绝对误差，单位随工作流的评估目标",
+            "title": "Evaluation Mae"
+          },
+          "evaluation_rmse": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "版本评估节点记录的均方根误差，单位随工作流的评估目标",
+            "title": "Evaluation Rmse"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/WorkflowKind"
+          },
+          "model_version_id": {
+            "format": "uuid",
+            "title": "Model Version Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "pipeline_id": {
+            "format": "uuid",
+            "title": "Pipeline Id",
+            "type": "string"
+          },
+          "running_set": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorkflowRunningSet"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "serial": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Serial"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "serial",
+          "model_version_id",
+          "name",
+          "version",
+          "pipeline_id"
+        ],
+        "title": "AcWorkflowCandidateOut",
         "type": "object"
       },
       "AddressCheckOut": {
@@ -3232,6 +3448,51 @@
         "title": "ApiResponse[ModelFormulaOut]",
         "type": "object"
       },
+      "ApiResponse_ModelVersionFolderOut_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ModelVersionFolderOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "details": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/FieldErrorOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Details"
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          },
+          "trace_id": {
+            "default": "",
+            "title": "Trace Id",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[ModelVersionFolderOut]",
+        "type": "object"
+      },
       "ApiResponse_ModelVersionOut_": {
         "properties": {
           "code": {
@@ -4222,6 +4483,51 @@
         "title": "ApiResponse[Page[ModelPredictionOut]]",
         "type": "object"
       },
+      "ApiResponse_Page_ModelVersionFolderOut__": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Page_ModelVersionFolderOut_"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "details": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/FieldErrorOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Details"
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          },
+          "trace_id": {
+            "default": "",
+            "title": "Trace Id",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[Page[ModelVersionFolderOut]]",
+        "type": "object"
+      },
       "ApiResponse_Page_ModelingTemplateOut__": {
         "properties": {
           "code": {
@@ -4265,6 +4571,51 @@
           }
         },
         "title": "ApiResponse[Page[ModelingTemplateOut]]",
+        "type": "object"
+      },
+      "ApiResponse_Page_PipelineFolderOut__": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Page_PipelineFolderOut_"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "details": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/FieldErrorOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Details"
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          },
+          "trace_id": {
+            "default": "",
+            "title": "Trace Id",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[Page[PipelineFolderOut]]",
         "type": "object"
       },
       "ApiResponse_Page_PipelineSummaryOut__": {
@@ -4717,6 +5068,51 @@
         "title": "ApiResponse[Page[WorkshopOut]]",
         "type": "object"
       },
+      "ApiResponse_PipelineFolderOut_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PipelineFolderOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "details": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/FieldErrorOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Details"
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          },
+          "trace_id": {
+            "default": "",
+            "title": "Trace Id",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[PipelineFolderOut]",
+        "type": "object"
+      },
       "ApiResponse_PipelineImportInspection_": {
         "properties": {
           "code": {
@@ -4760,6 +5156,51 @@
           }
         },
         "title": "ApiResponse[PipelineImportInspection]",
+        "type": "object"
+      },
+      "ApiResponse_PipelineMoveOut_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PipelineMoveOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "details": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/FieldErrorOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Details"
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          },
+          "trace_id": {
+            "default": "",
+            "title": "Trace Id",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[PipelineMoveOut]",
         "type": "object"
       },
       "ApiResponse_PipelineOut_": {
@@ -6950,6 +7391,104 @@
           }
         },
         "title": "ApiResponse[list[AcModelOut]]",
+        "type": "object"
+      },
+      "ApiResponse_list_AcWorkflowBindingOut__": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/AcWorkflowBindingOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data"
+          },
+          "details": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/FieldErrorOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Details"
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          },
+          "trace_id": {
+            "default": "",
+            "title": "Trace Id",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[list[AcWorkflowBindingOut]]",
+        "type": "object"
+      },
+      "ApiResponse_list_AcWorkflowCandidateOut__": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/AcWorkflowCandidateOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data"
+          },
+          "details": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/FieldErrorOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Details"
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          },
+          "trace_id": {
+            "default": "",
+            "title": "Trace Id",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[list[AcWorkflowCandidateOut]]",
         "type": "object"
       },
       "ApiResponse_list_AssetKindOut__": {
@@ -11723,6 +12262,12 @@
       "FiniteSensor": {
         "type": "number"
       },
+      "FolderName": {
+        "maxLength": 96,
+        "minLength": 1,
+        "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+        "type": "string"
+      },
       "FormulaColumnOut": {
         "description": "公式里可引用的一列。",
         "properties": {
@@ -15593,6 +16138,43 @@
         "title": "ModelVersionCreateIn",
         "type": "object"
       },
+      "ModelVersionFolderIn": {
+        "additionalProperties": false,
+        "description": "创建或重命名模型文件夹。",
+        "properties": {
+          "name": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "ModelVersionFolderIn",
+        "type": "object"
+      },
+      "ModelVersionFolderOut": {
+        "description": "一个模型文件夹。",
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "ModelVersionFolderOut",
+        "type": "object"
+      },
       "ModelVersionOut": {
         "description": "版本详情，带指标、指纹与模型签名。",
         "properties": {
@@ -15666,6 +16248,18 @@
             "additionalProperties": true,
             "title": "Fingerprint",
             "type": "object"
+          },
+          "folder_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Folder Id"
           },
           "has_legacy_utc_time_features": {
             "default": false,
@@ -15849,6 +16443,18 @@
             "title": "Feature Keys",
             "type": "array"
           },
+          "folder_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Folder Id"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -15965,6 +16571,18 @@
             ],
             "title": "Description"
           },
+          "folder_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Folder Id"
+          },
           "name": {
             "anyOf": [
               {
@@ -16055,7 +16673,13 @@
               "deploy_run",
               "delete_run",
               "delete_pipeline",
-              "create_workflow_from_template"
+              "create_workflow_from_template",
+              "create_model_folder",
+              "rename_model_folder",
+              "create_pipeline_folder",
+              "rename_pipeline_folder",
+              "delete_pipeline_folder",
+              "move_pipelines"
             ],
             "title": "Operation",
             "type": "string"
@@ -16891,6 +17515,18 @@
               }
             ],
             "title": "Description"
+          },
+          "folder_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Folder Id"
           },
           "name": {
             "maxLength": 128,
@@ -19081,6 +19717,37 @@
         "title": "Page[ModelPredictionOut]",
         "type": "object"
       },
+      "Page_ModelVersionFolderOut_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ModelVersionFolderOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "size": {
+            "title": "Size",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "page",
+          "size",
+          "total"
+        ],
+        "title": "Page[ModelVersionFolderOut]",
+        "type": "object"
+      },
       "Page_ModelVersionSummaryOut_": {
         "properties": {
           "items": {
@@ -19172,6 +19839,37 @@
           "total"
         ],
         "title": "Page[ModelingTemplateOut]",
+        "type": "object"
+      },
+      "Page_PipelineFolderOut_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PipelineFolderOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "size": {
+            "title": "Size",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "page",
+          "size",
+          "total"
+        ],
+        "title": "Page[PipelineFolderOut]",
         "type": "object"
       },
       "Page_PipelineSummaryOut_": {
@@ -19558,6 +20256,18 @@
             ],
             "title": "Description"
           },
+          "folder_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Folder Id"
+          },
           "graph": {
             "$ref": "#/components/schemas/PipelineGraph",
             "default": {
@@ -19578,6 +20288,96 @@
           "name"
         ],
         "title": "PipelineCreateIn",
+        "type": "object"
+      },
+      "PipelineFolderCreateIn": {
+        "additionalProperties": false,
+        "description": "在根目录或现有文件夹下新建。",
+        "properties": {
+          "name": {
+            "$ref": "#/components/schemas/FolderName"
+          },
+          "parent_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Id"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "PipelineFolderCreateIn",
+        "type": "object"
+      },
+      "PipelineFolderOut": {
+        "description": "文件夹与它直接包含的可编辑工作流数量。",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "parent_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Id"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "workflow_count": {
+            "title": "Workflow Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "parent_id",
+          "workflow_count",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "PipelineFolderOut",
+        "type": "object"
+      },
+      "PipelineFolderRenameIn": {
+        "additionalProperties": false,
+        "description": "修改文件夹名称。",
+        "properties": {
+          "name": {
+            "$ref": "#/components/schemas/FolderName"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "PipelineFolderRenameIn",
         "type": "object"
       },
       "PipelineGraph": {
@@ -19635,6 +20435,18 @@
           },
           "document": {
             "$ref": "#/components/schemas/PipelineTransferDocument"
+          },
+          "folder_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Folder Id"
           },
           "name": {
             "maxLength": 128,
@@ -19695,6 +20507,54 @@
         "title": "PipelineImportInspection",
         "type": "object"
       },
+      "PipelineMoveIn": {
+        "additionalProperties": false,
+        "description": "一次移动全部指定工作流，目标为空表示移出文件夹。",
+        "properties": {
+          "folder_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Folder Id"
+          },
+          "pipeline_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 200,
+            "minItems": 1,
+            "title": "Pipeline Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "pipeline_ids",
+          "folder_id"
+        ],
+        "title": "PipelineMoveIn",
+        "type": "object"
+      },
+      "PipelineMoveOut": {
+        "description": "实际变更了文件夹的工作流数量。",
+        "properties": {
+          "moved_count": {
+            "title": "Moved Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "moved_count"
+        ],
+        "title": "PipelineMoveOut",
+        "type": "object"
+      },
       "PipelineOut": {
         "description": "详情，带整张图。",
         "properties": {
@@ -19728,6 +20588,18 @@
               }
             ],
             "title": "Description"
+          },
+          "folder_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Folder Id"
           },
           "graph": {
             "$ref": "#/components/schemas/PipelineGraph"
@@ -19806,6 +20678,18 @@
               }
             ],
             "title": "Description"
+          },
+          "folder_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Folder Id"
           },
           "id": {
             "format": "uuid",
@@ -20871,6 +21755,18 @@
             "format": "date-time",
             "title": "Trained At",
             "type": "string"
+          },
+          "workflow_model_version_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workflow Model Version Id"
           }
         },
         "required": [
@@ -22123,6 +23019,11 @@
             "title": "Is Dedicated",
             "type": "boolean"
           },
+          "is_in_serving_sets": {
+            "default": true,
+            "title": "Is In Serving Sets",
+            "type": "boolean"
+          },
           "is_recommended": {
             "title": "Is Recommended",
             "type": "boolean"
@@ -22153,6 +23054,18 @@
           "set_key": {
             "title": "Set Key",
             "type": "string"
+          },
+          "workflow_model_version_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workflow Model Version Id"
           }
         },
         "required": [
@@ -22185,6 +23098,16 @@
               }
             ],
             "title": "At"
+          },
+          "comparison_units": {
+            "items": {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 6,
+            "title": "Comparison Units",
+            "type": "array"
           },
           "idle_minutes": {
             "anyOf": [
@@ -24698,6 +25621,18 @@
             ],
             "title": "Status",
             "type": "string"
+          },
+          "workflow_model_version_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workflow Model Version Id"
           }
         },
         "required": [
@@ -27010,6 +27945,23 @@
         "title": "WinterPeriodIn",
         "type": "object"
       },
+      "WorkflowKind": {
+        "enum": [
+          "hvac_startup",
+          "hvac_shutdown"
+        ],
+        "type": "string"
+      },
+      "WorkflowRunningSet": {
+        "items": {
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string"
+        },
+        "maxItems": 32,
+        "minItems": 2,
+        "type": "array"
+      },
       "WorkshopCreateIn": {
         "additionalProperties": false,
         "description": "建车间。",
@@ -27686,7 +28638,7 @@
     },
     "/api/v1/platform/ac-models/{model_id}/publication:publish": {
       "post": {
-        "description": "按当前实时工况算一次并写进点位。带幂等键的重试拿回首次那一拍的结论。\n\n⚠ 走的是与每分钟那条循环**完全相同**的代码路径，只是不经租约。两条路\n分开写的话，页面上试通了、循环里还是不通。\n\nArgs: model_id, sessions, reader, nodes, gate。",
+        "description": "幂等下发当前预测，与定时任务共用写值路径。\nArgs: model_id, sessions, reader, nodes, deps。",
         "operationId": "publish_now_api_v1_platform_ac_models__model_id__publication_publish_post",
         "parameters": [
           {
@@ -27790,6 +28742,24 @@
               "minimum": 0,
               "title": "Margin Minutes",
               "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "serial",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Serial"
             }
           }
         ],
@@ -27915,9 +28885,146 @@
         ]
       }
     },
+    "/api/v1/platform/ac-models/{model_id}/workflow-bindings": {
+      "get": {
+        "operationId": "get_workflow_bindings_api_v1_platform_ac_models__model_id__workflow_bindings_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "model_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Model Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_list_AcWorkflowBindingOut__"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "读取空调预测工作流绑定",
+        "tags": [
+          "ac-models"
+        ]
+      },
+      "put": {
+        "operationId": "put_workflow_bindings_api_v1_platform_ac_models__model_id__workflow_bindings_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "model_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Model Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AcWorkflowBindingsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_list_AcWorkflowBindingOut__"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "保存空调预测工作流绑定",
+        "tags": [
+          "ac-models"
+        ]
+      }
+    },
+    "/api/v1/platform/ac-models/{model_id}/workflow-candidates": {
+      "get": {
+        "operationId": "get_workflow_candidates_api_v1_platform_ac_models__model_id__workflow_candidates_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "model_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Model Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_list_AcWorkflowCandidateOut__"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "列出可用的空调预测工作流版本",
+        "tags": [
+          "ac-models"
+        ]
+      }
+    },
     "/api/v1/platform/ac-models/{model_id}:predict": {
       "post": {
-        "description": "纯计算的 what-if，不训练也不碰外库。读权限即可试算。\n\nArgs: model_id, payload, session, _viewer。",
+        "description": "纯计算的 what-if，不训练也不碰外库。读权限即可试算。\n\nArgs: model_id, payload, sessions, timezone, inference。",
         "operationId": "predict_with_ac_model_api_v1_platform_ac_models__model_id__predict_post",
         "parameters": [
           {
@@ -27971,7 +29078,7 @@
     },
     "/api/v1/platform/ac-models/{model_id}:recommend": {
       "post": {
-        "description": "同一起始条件下每个服务组合各出一份预测，排好序。读权限即可。\n\nArgs: model_id, payload, session, _viewer。",
+        "description": "同一起始条件下每个服务组合各出一份预测，排好序。读权限即可。\n\nArgs: model_id, payload, sessions, timezone, inference。",
         "operationId": "recommend_with_ac_model_api_v1_platform_ac_models__model_id__recommend_post",
         "parameters": [
           {
@@ -28025,7 +29132,7 @@
     },
     "/api/v1/platform/ac-models/{model_id}:retrain": {
       "post": {
-        "description": "按当前配置与当前批次重训，立刻返回。带幂等键的重试拿回首次结果。\n\nArgs: model_id, session, timezone, dispatcher, gate。",
+        "description": "按当前配置与当前批次重训，立刻返回。带幂等键的重试拿回首次结果。\n\nArgs: model_id, deps, payload。",
         "operationId": "retrain_ac_model_api_v1_platform_ac_models__model_id__retrain_post",
         "parameters": [
           {
@@ -28055,6 +29162,23 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/AcModelRetrainIn"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payload"
+              }
+            }
+          }
+        },
         "responses": {
           "202": {
             "content": {
@@ -36763,7 +37887,13 @@
                 "deploy_run",
                 "delete_run",
                 "delete_pipeline",
-                "create_workflow_from_template"
+                "create_workflow_from_template",
+                "create_model_folder",
+                "rename_model_folder",
+                "create_pipeline_folder",
+                "rename_pipeline_folder",
+                "delete_pipeline_folder",
+                "move_pipelines"
               ],
               "title": "Operation",
               "type": "string"
@@ -38654,6 +39784,33 @@
               "title": "Archived",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "folder_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Folder Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "is_unfiled",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Is Unfiled",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -38737,6 +39894,188 @@
           }
         },
         "summary": "发布模型版本",
+        "tags": [
+          "modeling-model"
+        ]
+      }
+    },
+    "/api/v1/platform/modeling-model-versions/folders": {
+      "get": {
+        "operationId": "list_folders_api_v1_platform_modeling_model_versions_folders_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "size",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Size",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Page_ModelVersionFolderOut__"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "模型文件夹列表",
+        "tags": [
+          "modeling-model"
+        ]
+      },
+      "post": {
+        "operationId": "create_folder_api_v1_platform_modeling_model_versions_folders_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModelVersionFolderIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ModelVersionFolderOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "创建模型文件夹",
+        "tags": [
+          "modeling-model"
+        ]
+      }
+    },
+    "/api/v1/platform/modeling-model-versions/folders/{folder_id}": {
+      "patch": {
+        "operationId": "rename_folder_api_v1_platform_modeling_model_versions_folders__folder_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "folder_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Folder Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModelVersionFolderIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ModelVersionFolderOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "重命名模型文件夹",
         "tags": [
           "modeling-model"
         ]
@@ -38837,7 +40176,7 @@
         ]
       },
       "patch": {
-        "description": "只改名称和说明。Args: version_id, payload, session, write。",
+        "description": "修改展示信息和文件夹。Args: version_id, payload, session, write。",
         "operationId": "update_version_metadata_api_v1_platform_modeling_model_versions__version_id__patch",
         "parameters": [
           {
@@ -39330,11 +40669,266 @@
         ]
       }
     },
+    "/api/v1/platform/modeling-pipeline-folders": {
+      "get": {
+        "operationId": "list_folders_api_v1_platform_modeling_pipeline_folders_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "size",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Size",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Page_PipelineFolderOut__"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "列出工作流文件夹",
+        "tags": [
+          "modeling-pipeline"
+        ]
+      },
+      "post": {
+        "operationId": "create_folder_api_v1_platform_modeling_pipeline_folders_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PipelineFolderCreateIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_PipelineFolderOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "创建工作流文件夹",
+        "tags": [
+          "modeling-pipeline"
+        ]
+      }
+    },
+    "/api/v1/platform/modeling-pipeline-folders/{folder_id}": {
+      "delete": {
+        "operationId": "delete_folder_api_v1_platform_modeling_pipeline_folders__folder_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "folder_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Folder Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "删除空工作流文件夹",
+        "tags": [
+          "modeling-pipeline"
+        ]
+      },
+      "patch": {
+        "operationId": "rename_folder_api_v1_platform_modeling_pipeline_folders__folder_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "folder_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Folder Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PipelineFolderRenameIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_PipelineFolderOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "重命名工作流文件夹",
+        "tags": [
+          "modeling-pipeline"
+        ]
+      }
+    },
     "/api/v1/platform/modeling-pipelines": {
       "get": {
-        "description": "分页列出流水线，q 按名称与编码搜索。",
+        "description": "按名称、编码或文件夹筛选工作流。",
         "operationId": "list_pipelines_api_v1_platform_modeling_pipelines_get",
         "parameters": [
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "size",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Size",
+              "type": "integer"
+            }
+          },
           {
             "in": "query",
             "name": "q",
@@ -39363,25 +40957,40 @@
           },
           {
             "in": "query",
-            "name": "page",
+            "name": "folder",
             "required": false,
             "schema": {
-              "default": 1,
-              "minimum": 1,
-              "title": "Page",
-              "type": "integer"
+              "anyOf": [
+                {
+                  "const": "hvac",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Folder"
             }
           },
           {
             "in": "query",
-            "name": "size",
+            "name": "folder_id",
             "required": false,
             "schema": {
-              "default": 20,
-              "maximum": 200,
-              "minimum": 1,
-              "title": "Size",
-              "type": "integer"
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "const": "root",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Folder Id"
             }
           }
         ],
@@ -40155,6 +41764,65 @@
           }
         },
         "summary": "预检流水线 JSON",
+        "tags": [
+          "modeling-pipeline"
+        ]
+      }
+    },
+    "/api/v1/platform/modeling-pipelines:move": {
+      "post": {
+        "operationId": "move_pipelines_api_v1_platform_modeling_pipelines_move_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PipelineMoveIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_PipelineMoveOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "批量移动工作流",
         "tags": [
           "modeling-pipeline"
         ]
@@ -43049,7 +44717,7 @@
     },
     "/api/v1/platform/rooms/{room_id}/startup-batches": {
       "get": {
-        "description": "批次列表、当前批次、进度、组合覆盖度、数据范围与指纹是否过期。\n\nArgs: room_id, sessions, reader, _viewer。",
+        "description": "批次列表、当前批次、进度、组合覆盖度、数据范围与指纹是否过期。\n\nArgs: room_id, sessions, reader, _viewer, include_source_range。",
         "operationId": "list_startup_batches_api_v1_platform_rooms__room_id__startup_batches_get",
         "parameters": [
           {
@@ -43060,6 +44728,16 @@
               "format": "uuid",
               "title": "Room Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_source_range",
+            "required": false,
+            "schema": {
+              "default": true,
+              "title": "Include Source Range",
+              "type": "boolean"
             }
           }
         ],

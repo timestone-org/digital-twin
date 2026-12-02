@@ -236,13 +236,21 @@ describe('房间列表取不到或取不全', () => {
     expect(wrapper.text()).toContain('注塑房')
   })
 
-  it('房间超过一次取回的上限时说出来', async () => {
-    vi.mocked(hvac.listRooms).mockResolvedValue({
-      ...page([room('r1', '注塑房', 2)]),
-      total: 201,
-    })
+  it('选择在第二页才出现的房间', async () => {
+    vi.mocked(hvac.listRooms)
+      .mockResolvedValueOnce({
+        ...page([room('r1', '注塑房', 2)]),
+        size: 1,
+        total: 2,
+      })
+      .mockResolvedValueOnce({
+        ...page([room('r2', '二号测试间', 1)]),
+        page: 2,
+        size: 1,
+        total: 2,
+      })
     const wrapper = await open()
-    expect(wrapper.text()).toContain('只列出前 200 个')
+    expect(wrapper.text()).toContain('二号测试间')
   })
 })
 

@@ -27,6 +27,7 @@ from platform_server.apps.hvac.services.ac_startup_service import (
     ShardDispatch,
     dispatch_shards,
 )
+from platform_server.apps.hvac.services.ac_workflow import WorkflowInference
 from platform_server.apps.hvac.services.sessions import Sessions
 from platform_server.container import Container
 from platform_server.deps import (
@@ -93,6 +94,13 @@ class Dispatcher:
             target=self.model_target,
             message=message,
         )
+
+
+def get_workflow_inference(
+    container: Annotated[Container, Depends(get_container)],
+) -> WorkflowInference:
+    """复用数据分析推理池和制品存储。"""
+    return WorkflowInference(container.model_inference, container.object_store)
 
 
 def get_sessions(

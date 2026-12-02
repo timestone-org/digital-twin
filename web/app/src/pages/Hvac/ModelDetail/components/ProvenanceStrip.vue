@@ -41,6 +41,12 @@ const trainedText = computed(() => {
   <div
     class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-text-secondary"
   >
+    <span
+      v-if="props.model.precomputed_batch_id"
+      :title="props.model.precomputed_batch_id"
+    >
+      训练来源 已计算开机批次
+    </span>
     <span>数据窗口 {{ windowText }}</span>
     <span>样本 {{ sampleText }}</span>
     <span>半衰期 {{ props.model.half_life_days }} 天</span>

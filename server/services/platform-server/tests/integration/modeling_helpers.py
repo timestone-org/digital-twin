@@ -9,6 +9,7 @@ from unit.database_fakes import MakerSessions
 from unit.modeling_fakes import DirectRunner
 
 from lib.objectstore import ObjectStore
+from platform_server.apps.hvac.services.ac_source_reader import AcSourceReader
 from platform_server.apps.modeling.services.run_dispatch import (
     DispatchOptions,
     DispatchReport,
@@ -141,6 +142,7 @@ async def drive_run(
     store: ObjectStore | None = None,
     *,
     is_publication_enabled: bool = True,
+    hvac_reader: AcSourceReader | None = None,
 ) -> DispatchReport:
     """扮演一次 worker，把队列里那次运行就地跑完。
 
@@ -150,7 +152,7 @@ async def drive_run(
     它看不见用例经 HTTP 种下的数据，而现象是「运行说台账不存在」。
     ⚠ 给了 `store` 才写得出二进制产物与全量结果：默认不给，绝大多数用例不关心
     那两样，而每次都真写会把用例时长变成主要成本。
-    Args: sessions, run_id, store。
+    Args: sessions, run_id, store, is_publication_enabled, hvac_reader。
     """
     pool = NodePool(factory=lambda: ThreadPoolExecutor(max_workers=1))
     try:
@@ -160,6 +162,7 @@ async def drive_run(
             options=DispatchOptions(
                 runner=DirectRunner(),
                 tz_offset_minutes=480,
+                hvac_reader=hvac_reader,
                 store=store,
                 pool=pool,
             ),

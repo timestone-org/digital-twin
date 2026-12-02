@@ -6,7 +6,7 @@ CPU 密集，调用方必须放进进程池跑（docs/AC_MODEL_DESIGN.md §4）�
 
 import math
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from platform_server.apps.hvac.modeling.artifact import (
     MixturePrediction,
@@ -34,6 +34,7 @@ from platform_server.apps.hvac.modeling.features import (
     build_matrix,
     feature_names,
     instant_compliance,
+    prediction_conditions,
 )
 from platform_server.apps.hvac.modeling.folds import time_fold_ids
 from platform_server.apps.hvac.modeling.weights import decay_weights
@@ -81,6 +82,7 @@ class _Prepared:
 
     ordered: Sequence[EpisodeSample]
     matrix: list[list[float]]
+    validation_matrix: list[list[float]]
     targets: list[float]
     weights: list[float]
     compliance: list[float | None]
@@ -162,9 +164,28 @@ def _prepare(
     Args: kept, units, timezone, half_life_days。
     """
     ordered = sorted(kept, key=lambda sample: sample.conditions.started_at)
+    fitting = [
+        replace(
+            sample,
+            conditions=prediction_conditions(
+                sample.conditions, should_keep_idle=True
+            ),
+        )
+        for sample in ordered
+    ]
+    # 自动下发没有可用的全停时长。试算显式提供时仍可使用它。
+    validation = [
+        replace(
+            sample, conditions=replace(sample.conditions, idle_minutes=None)
+        )
+        for sample in fitting
+    ]
     return _Prepared(
         ordered=ordered,
-        matrix=build_matrix(ordered, units=units, timezone=timezone),
+        matrix=build_matrix(fitting, units=units, timezone=timezone),
+        validation_matrix=build_matrix(
+            validation, units=units, timezone=timezone
+        ),
         targets=[float(sample.duration_minutes) for sample in ordered],
         weights=decay_weights(
             [sample.conditions.started_at for sample in ordered],
@@ -174,7 +195,7 @@ def _prepare(
             instant_compliance(
                 sample.conditions, units=units, timezone=timezone
             )
-            for sample in ordered
+            for sample in validation
         ],
     )
 
@@ -293,14 +314,18 @@ def _fold_predictions(
     groups: dict[str | None, list[int]] = {}
     for row in held:
         key = set_key(prepared.ordered[row].conditions.running_set)
-        groups.setdefault(key if key in pairs else None, []).append(row)
+        pair = pairs.get(key)
+        dedicated = pair is not None and pair.supports_start(
+            prepared.compliance[row]
+        )
+        groups.setdefault(key if dedicated else None, []).append(row)
     predicted: dict[int, MixturePrediction] = {}
     # ⚠ 同一套模型的行成批预测：逐行调用时每行都是 300 次逐棵树的调用
     for key, rows in groups.items():
         pair = pooled if key is None else pairs[key]
         batch = predict_mixture_many(
             pair,
-            [prepared.matrix[row] for row in rows],
+            [prepared.validation_matrix[row] for row in rows],
             known_compliance=[prepared.compliance[row] for row in rows],
         )
         predicted.update(zip(rows, batch, strict=True))

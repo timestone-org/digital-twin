@@ -1,8 +1,9 @@
 """流水线面的入参与出参。ORM 模型绝不直接返给 HTTP 层。"""
 
 import uuid
+from typing import Literal
 
-from pydantic import Field
+from pydantic import ConfigDict, Field
 
 from platform_server.apps.modeling.schemas.common import (
     InputModel,
@@ -10,9 +11,30 @@ from platform_server.apps.modeling.schemas.common import (
     Note,
     OutputModel,
     PipelineCode,
+    SearchText,
     Utc,
 )
 from platform_server.apps.modeling.schemas.graph import PipelineGraph
+
+
+class PipelineListQuery(InputModel):
+    """工作流列表的范围与筛选条件。"""
+
+    model_config = ConfigDict(extra="ignore", populate_by_name=True)
+
+    page: int = Field(default=1, ge=1)
+    size: int = Field(default=20, ge=1, le=200)
+    q: SearchText = None
+    should_include_instances: bool = Field(
+        default=True, alias="include_instances"
+    )
+    folder: Literal["hvac"] | None = None
+    folder_id: uuid.UUID | Literal["root"] | None = None
+
+    @property
+    def offset(self) -> int:
+        """页码转换为查询偏移。"""
+        return (self.page - 1) * self.size
 
 
 class PipelineCreateIn(InputModel):
@@ -21,6 +43,7 @@ class PipelineCreateIn(InputModel):
     code: PipelineCode
     name: Label
     description: Note | None = None
+    folder_id: uuid.UUID | None = None
     graph: PipelineGraph = PipelineGraph()
 
 
@@ -42,6 +65,7 @@ class PipelineSummaryOut(OutputModel):
     code: str
     name: str
     description: str | None
+    folder_id: uuid.UUID | None = None
     node_count: int
     source_table_codes: list[str]
     created_by_name: str | None

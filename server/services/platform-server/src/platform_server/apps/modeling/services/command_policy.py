@@ -23,6 +23,9 @@ _UNSCOPED = frozenset(
         "create_instance",
         "publish_version",
         "create_deployment",
+        "create_model_folder",
+        "create_pipeline_folder",
+        "move_pipelines",
     }
 )
 _RUN_OPERATIONS = frozenset(
@@ -44,10 +47,18 @@ _CREATING = frozenset(
         "deploy_instance",
         "create_deployment",
         "create_workflow_from_template",
+        "create_model_folder",
+        "create_pipeline_folder",
     }
 )
 _DELETING = frozenset(
-    {"retire_version", "delete_deployment", "delete_run", "delete_pipeline"}
+    {
+        "retire_version",
+        "delete_deployment",
+        "delete_run",
+        "delete_pipeline",
+        "delete_pipeline_folder",
+    }
 )
 
 
@@ -71,6 +82,10 @@ class Operation:
             "import_pipeline",
             "create_workflow_from_template",
             "delete_pipeline",
+            "create_pipeline_folder",
+            "rename_pipeline_folder",
+            "delete_pipeline_folder",
+            "move_pipelines",
         }:
             return MODELING_MANAGE
         return (

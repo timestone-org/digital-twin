@@ -222,6 +222,7 @@ async def import_pipeline(
             code=payload.code,
             name=payload.name,
             description=payload.description,
+            folder_id=payload.folder_id,
             graph=payload.document.pipeline.graph,
         ),
         actor=actor,

@@ -5,7 +5,11 @@
  * 随时会改，按它分支等于把界面行为绑在一句文案上。
  */
 import { ref } from 'vue'
-import type { ModelRecommendResult, RoomLiveReadings } from '@dt/contracts'
+import type {
+  AcUnitLiveReading,
+  ModelRecommendResult,
+  RoomLiveReadings,
+} from '@dt/contracts'
 
 import { BizError } from '@/api/client'
 import { describeError } from '@/composables/useAsyncList'
@@ -23,11 +27,16 @@ export function createLiveState() {
   return {
     loadingReadings: ref(false),
     recommending: ref(false),
+    comparisonUnits: ref<string[]>([]),
     readings: ref<RoomLiveReadings | null>(null),
     readingsProblem: ref<LiveProblem | null>(null),
     recommendProblem: ref<LiveProblem | null>(null),
     result: ref<ModelRecommendResult | null>(null),
     draft: ref<ReadingDraft>({}),
+    manualAt: ref<string | null>(null),
+    manualUnits: ref<AcUnitLiveReading[]>([]),
+    manualError: ref(''),
+    appliedReadings: ref('{}'),
     idleMinutes: ref<number | undefined>(undefined),
     isTuning: ref(false),
     /** 这一份结果是在完全没有读数的情况下算的。 */

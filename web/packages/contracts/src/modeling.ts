@@ -155,8 +155,22 @@ export interface ModelingPipelineSummary {
   node_count: number
   source_table_codes: string[]
   created_by_name: string | null
+  folder_id?: string | null
   created_at: string
   updated_at: string
+}
+
+export interface ModelingPipelineFolder {
+  id: string
+  name: string
+  parent_id: string | null
+  workflow_count: number
+  created_at: string
+  updated_at: string
+}
+
+export interface ModelingPipelineMoveResult {
+  moved_count: number
 }
 
 /** 流水线详情，带整张图。 */
@@ -276,6 +290,7 @@ export interface ModelingVersionSummary {
   instance_id?: string | null
   deployment_count?: number
   deployments_url?: string | null
+  folder_id?: string | null
 }
 
 /** 模型签名里的一个入口列：调用方要提供的东西。 */

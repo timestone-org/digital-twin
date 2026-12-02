@@ -13,6 +13,7 @@ from platform_server.apps.modeling.crud import schedule as schedules
 from platform_server.apps.modeling.crud.template import lock_pipeline
 from platform_server.apps.modeling.errors import PipelineNotFound
 from platform_server.apps.modeling.models.schedule import ModelingSchedule
+from platform_server.apps.modeling.operators.hvac_source import HVAC_SOURCES
 from platform_server.apps.modeling.schedule_errors import (
     ScheduleInvalid,
     ScheduleRevisionConflict,
@@ -21,6 +22,7 @@ from platform_server.apps.modeling.schemas.schedule import (
     ModelingScheduleIn,
     ModelingScheduleOut,
 )
+from platform_server.apps.modeling.services import presenters
 from platform_server.apps.modeling.services.management_guard import (
     require_active_instance,
 )
@@ -66,8 +68,14 @@ async def save_schedule(
     now = await schedules.clock(session)
     if payload.first_run_at is not None and payload.first_run_at <= now:
         raise ScheduleInvalid("首次执行时间必须晚于当前时间")
-    if await lock_pipeline(session, pipeline_id) is None:
+    pipeline = await lock_pipeline(session, pipeline_id)
+    if pipeline is None:
         raise PipelineNotFound("工作流不存在")
+    if payload.is_enabled and any(
+        node.operator in HVAC_SOURCES
+        for node in presenters.graph_of(pipeline.graph_json).nodes
+    ):
+        raise ScheduleInvalid("空调观测需要按当前用户授权手动发起训练")
     row = await schedules.get(session, pipeline_id, should_lock=True)
     revision = row.revision if row is not None else 0
     if payload.expected_revision != revision:

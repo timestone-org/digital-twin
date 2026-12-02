@@ -153,6 +153,8 @@ async def list_versions(
         )
     if query.task is not None:
         statement = statement.where(versions.c.task == query.task)
+    if query.folder_id is not None or query.is_unfiled:
+        statement = statement.where(versions.c.folder_id == query.folder_id)
     if query.is_servable is not None:
         statement = statement.where(versions.c.servable == query.is_servable)
     if query.archived != "all":

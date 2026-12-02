@@ -22,6 +22,7 @@ import MetricsPanel from './components/MetricsPanel.vue'
 import PublicationPanel from './components/PublicationPanel.vue'
 import ShutdownAnalysisPanel from './components/ShutdownAnalysisPanel.vue'
 import TrainingSchedulePanel from './components/TrainingSchedulePanel.vue'
+import WorkflowBindingPanel from './components/WorkflowBindingPanel.vue'
 import LiveTestDialog from './components/LiveTestDialog.vue'
 import { useOutOfFold } from './scripts/useOutOfFold'
 import { usePublication } from './scripts/usePublication'
@@ -36,11 +37,13 @@ const TAB_METRICS = 'metrics'
 const TAB_PUBLICATION = 'publication'
 const TAB_SHUTDOWN = 'shutdown'
 const TAB_SCHEDULE = 'schedule'
+const TAB_WORKFLOW = 'workflow'
 const TABS = [
   { value: TAB_METRICS, label: '评估' },
   { value: TAB_PUBLICATION, label: '点位绑定' },
   { value: TAB_SHUTDOWN, label: '提前关机' },
   { value: TAB_SCHEDULE, label: '自动重训' },
+  { value: TAB_WORKFLOW, label: '工作流绑定' },
 ] as const
 
 const route = useRoute()
@@ -237,11 +240,20 @@ async function remove(): Promise<void> {
           v-else-if="tab === TAB_SHUTDOWN"
           :key="modelId"
           :model-id="modelId"
+          :serials="[...new Set(model.serving_sets.flat())].sort()"
         />
         <TrainingSchedulePanel
           v-else-if="tab === TAB_SCHEDULE"
           :key="modelId"
           :model-id="modelId"
+        />
+
+        <WorkflowBindingPanel
+          v-else-if="tab === TAB_WORKFLOW"
+          :key="modelId"
+          :model-id="modelId"
+          :model="model"
+          @updated="model = $event"
         />
 
         <MetricsPanel

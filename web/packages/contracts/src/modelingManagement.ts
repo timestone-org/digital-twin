@@ -25,6 +25,12 @@ export const MODELING_COMMAND_OPERATIONS = [
   'delete_run',
   'delete_pipeline',
   'create_workflow_from_template',
+  'create_model_folder',
+  'rename_model_folder',
+  'create_pipeline_folder',
+  'rename_pipeline_folder',
+  'delete_pipeline_folder',
+  'move_pipelines',
 ] as const
 export type ModelingCommandOperation =
   (typeof MODELING_COMMAND_OPERATIONS)[number]
@@ -87,6 +93,12 @@ export type ModelingCommand = {
     | 'delete_run'
     | 'delete_pipeline'
     | 'create_workflow_from_template'
+    | 'create_model_folder'
+    | 'rename_model_folder'
+    | 'create_pipeline_folder'
+    | 'rename_pipeline_folder'
+    | 'delete_pipeline_folder'
+    | 'move_pipelines'
   resource_id: string | null
   result: Record<string, ModelingJsonValue> | null
   state: 'pending' | 'unknown' | 'succeeded' | 'failed'

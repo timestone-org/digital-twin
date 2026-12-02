@@ -20,6 +20,7 @@ import type {
   OpenModelCalculate,
   OpenModelCalculateRequest,
   ModelingVersionUpdateInput,
+  ModelingVersionFolder,
   ModelApiKey,
   ModelApiKeyMinted,
   ModelCallStat,
@@ -45,6 +46,8 @@ import type {
   ModelingNodeRunSummary,
   ModelingOperator,
   ModelingPipeline,
+  ModelingPipelineFolder,
+  ModelingPipelineMoveResult,
   ModelingPipelineSummary,
   ModelingParamMap,
   ModelingPort,
@@ -208,9 +211,23 @@ const PIPELINE_SUMMARY = {
   node_count: true,
   source_table_codes: true,
   created_by_name: true,
+  folder_id: true,
   created_at: true,
   updated_at: true,
 } satisfies Keys<ModelingPipelineSummary>
+
+const PIPELINE_FOLDER = {
+  id: true,
+  name: true,
+  parent_id: true,
+  workflow_count: true,
+  created_at: true,
+  updated_at: true,
+} satisfies Keys<ModelingPipelineFolder>
+
+const PIPELINE_MOVE = {
+  moved_count: true,
+} satisfies Keys<ModelingPipelineMoveResult>
 
 const PIPELINE = {
   ...PIPELINE_SUMMARY,
@@ -292,6 +309,7 @@ const VERSION_SUMMARY = {
   instance_id: true,
   deployment_count: true,
   deployments_url: true,
+  folder_id: true,
 } satisfies Keys<ModelingVersionSummary>
 
 const VERSION = {
@@ -467,7 +485,13 @@ const OPEN_MODEL_CALCULATE_REQUEST = {
 const VERSION_UPDATE = {
   name: true,
   description: true,
+  folder_id: true,
 } satisfies Keys<ModelingVersionUpdateInput>
+
+const VERSION_FOLDER = {
+  id: true,
+  name: true,
+} satisfies Keys<ModelingVersionFolder>
 
 const PAIRS: ReadonlyArray<readonly [string, Record<string, true>]> = [
   ['BuiltinModelingTemplateOut', BUILTIN_TEMPLATE],
@@ -481,6 +505,8 @@ const PAIRS: ReadonlyArray<readonly [string, Record<string, true>]> = [
   ['GraphCheckOut', GRAPH_CHECK],
   ['PipelineSummaryOut', PIPELINE_SUMMARY],
   ['PipelineOut', PIPELINE],
+  ['PipelineFolderOut', PIPELINE_FOLDER],
+  ['PipelineMoveOut', PIPELINE_MOVE],
   ['NodeRunSummaryOut', NODE_RUN_SUMMARY],
   ['NodeRunOut', NODE_RUN],
   ['RunSummaryOut', RUN_SUMMARY],
@@ -511,6 +537,7 @@ const PAIRS: ReadonlyArray<readonly [string, Record<string, true>]> = [
   ['OpenModelCalculateOut', OPEN_MODEL_CALCULATE],
   ['OpenModelCalculateIn', OPEN_MODEL_CALCULATE_REQUEST],
   ['ModelVersionUpdateIn', VERSION_UPDATE],
+  ['ModelVersionFolderOut', VERSION_FOLDER],
   ['BdmCatalogItemOut', BDM_ITEM],
   ['BdmCatalogOut', BDM_CATALOG],
   ['BdmSystemsOut', BDM_SYSTEMS],

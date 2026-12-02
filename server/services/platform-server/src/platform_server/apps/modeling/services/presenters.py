@@ -53,6 +53,7 @@ def to_pipeline_summary(row: ModelingPipeline) -> PipelineSummaryOut:
         code=row.code,
         name=row.name,
         description=row.description,
+        folder_id=row.folder_id,
         node_count=len(graph.nodes),
         source_table_codes=[str(item) for item in row.source_table_codes],
         created_by_name=row.created_by_name,

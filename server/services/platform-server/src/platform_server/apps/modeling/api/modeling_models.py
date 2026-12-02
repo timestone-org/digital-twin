@@ -176,7 +176,7 @@ async def update_version_metadata(
     session: SessionDep,
     write: PublishDep,
 ) -> ApiResponse[ModelVersionOut]:
-    """只改名称和说明。Args: version_id, payload, session, write。"""
+    """修改展示信息和文件夹。Args: version_id, payload, session, write。"""
     return ok(
         await write.run_once(
             endpoint=f"modeling.update_version.{version_id}",

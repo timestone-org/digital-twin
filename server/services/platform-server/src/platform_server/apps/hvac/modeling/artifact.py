@@ -35,6 +35,10 @@ class StagePair:
     zero_classifier: ZeroClassifier
     duration_forest: DurationForest | None
 
+    def supports_start(self, known_compliance: float | None) -> bool:
+        """已确认达标可直接报零，其余工况需要正时长样本。"""
+        return known_compliance == 1.0 or self.duration_forest is not None
+
 
 class ArtifactRejected(Exception):
     """工件没过护栏。异常信息就是给人看的原因。"""
@@ -64,13 +68,15 @@ class ModelBundle:
         """训练时的机组 serial，升序。"""
         return tuple(unit.serial for unit in self.units)
 
-    def pair_for(self, set_key: str) -> tuple[StagePair, bool]:
+    def pair_for(
+        self, set_key: str, *, known_compliance: float | None = None
+    ) -> tuple[StagePair, bool]:
         """这个组合该用哪套模型；第二项 = 是不是专属子模型。
 
-        Args: set_key（serial 升序加号相连）。
+        Args: set_key（serial 升序加号相连）, known_compliance。
         """
         found = self.by_set.get(set_key)
-        if found is not None:
+        if found is not None and found.supports_start(known_compliance):
             return found, True
         return self.pooled, False
 

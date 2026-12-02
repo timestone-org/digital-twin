@@ -11,13 +11,18 @@ from lib.web import CursorPage, Page, decode_cursor, encode_cursor
 from platform_server.apps.modeling.schemas.management import (
     ManagementCursor,
     ManagementListQuery,
+    VersionListQuery,
 )
 
 
 def query_fingerprint(query: ManagementListQuery, resource: str) -> str:
-    payload = query.model_dump_json(
-        exclude={"page", "size", "after", "limit", "pagination"}
-    )
+    excluded = {"page", "size", "after", "limit", "pagination"}
+    if isinstance(query, VersionListQuery):
+        if query.folder_id is None:
+            excluded.add("folder_id")
+        if not query.is_unfiled:
+            excluded.add("is_unfiled")
+    payload = query.model_dump_json(exclude=excluded)
     return hashlib.sha256(f"{resource}:{payload}".encode()).hexdigest()
 
 

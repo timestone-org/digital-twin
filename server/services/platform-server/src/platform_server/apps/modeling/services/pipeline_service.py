@@ -7,7 +7,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.logging import current_traceparent, parse_traceparent
-from lib.web import Page, PageParams
+from lib.web import Page
 from platform_server.apps.modeling.crud import (
     model_version_crud,
     pipeline_crud,
@@ -38,12 +38,16 @@ from platform_server.apps.modeling.schemas import (
     PipelineSummaryOut,
     PipelineUpdateIn,
 )
+from platform_server.apps.modeling.schemas.pipeline import PipelineListQuery
 from platform_server.apps.modeling.services import presenters
 from platform_server.apps.modeling.services.constraints import violates
 from platform_server.apps.modeling.services.graph_check import check_graph
 from platform_server.apps.modeling.services.graph_walk import (
     known_columns_by_node,
     source_table_codes,
+)
+from platform_server.apps.modeling.services.pipeline_folder import (
+    require_locked_folder,
 )
 
 # 流水线编码的唯一约束名
@@ -60,27 +64,14 @@ class Actor:
 
 
 async def list_pipelines(
-    session: AsyncSession,
-    *,
-    keyword: str | None,
-    page: PageParams,
-    should_include_instances: bool = True,
+    session: AsyncSession, query: PipelineListQuery
 ) -> Page[PipelineSummaryOut]:
-    """流水线列表。**页码分页**：这是有限的管理集合，不是追加型时序流。
-
-    Args: session, keyword, page。
-    """
-    rows, total = await pipeline_crud.page(
-        session,
-        keyword=keyword,
-        offset=page.offset,
-        limit=page.size,
-        should_include_instances=should_include_instances,
-    )
+    """分页列出工作流。Args: session, query。"""
+    rows, total = await pipeline_crud.page(session, query)
     return Page[PipelineSummaryOut](
         items=[presenters.to_pipeline_summary(row) for row in rows],
-        page=page.page,
-        size=page.size,
+        page=query.page,
+        size=query.size,
         total=total,
     )
 
@@ -106,12 +97,15 @@ async def create_pipeline(
     """
     if await pipeline_crud.get_by_code(session, payload.code) is not None:
         raise PipelineCodeTaken("这个流水线编码已经被占用了")
+    if payload.folder_id is not None:
+        await require_locked_folder(session, payload.folder_id)
     row = pipeline_crud.add(
         session,
         ModelingPipeline(
             code=payload.code,
             name=payload.name,
             description=payload.description,
+            folder_id=payload.folder_id,
             graph_json=payload.graph.model_dump(),
             source_table_codes=list(source_table_codes(payload.graph)),
             created_by=actor.user_id,

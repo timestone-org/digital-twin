@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from lib.auth import CallerContext
 from lib.objectstore import ObjectStore
 from lib.web import ApiResponse, CursorPage, Page, ok
+from platform_server.apps.hvac.services.ac_workflow_samples import AC_VIEW
 from platform_server.apps.modeling.api.deletion import confirm
 from platform_server.apps.modeling.catalog import (
     DATASET_RECORD_EXPORT,
@@ -173,7 +174,12 @@ async def get_node_run(
     Args: run_id, node_id, session, _viewer。
     """
     return ok(
-        await run_service.get_node_run(session, run_id=run_id, node_id=node_id)
+        await run_service.get_node_run(
+            session,
+            run_id=run_id,
+            node_id=node_id,
+            can_read_hvac=AC_VIEW in _viewer.permissions,
+        )
     )
 
 
@@ -215,13 +221,11 @@ async def download_frame(
 
     Args: run_id, node_id, session, store, _caller, port。
     """
-    return _as_download(
-        await frame_export.fetch(
-            session,
-            store,
-            frame_export.Wanted(run_id=run_id, node_id=node_id, port=port),
-        )
+    await run_service.require_run_data_access(
+        session, run_id, can_read_hvac=AC_VIEW in _caller.permissions
     )
+    wanted = frame_export.Wanted(run_id=run_id, node_id=node_id, port=port)
+    return _as_download(await frame_export.fetch(session, store, wanted))
 
 
 def _as_download(found: frame_export.Download) -> Response:

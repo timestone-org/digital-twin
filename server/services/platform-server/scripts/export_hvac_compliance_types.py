@@ -19,6 +19,12 @@ NAMES = (
     "AcTrainingScheduleIn",
     "AcTrainingScheduleOut",
     "ShutdownAnalysisOut",
+    "WorkflowKind",
+    "WorkflowRunningSet",
+    "AcWorkflowBindingIn",
+    "AcWorkflowBindingOut",
+    "AcWorkflowBindingsIn",
+    "AcWorkflowCandidateOut",
 )
 ALIASES = (
     ("AcCompliancePolicyInput", "CompliancePolicyIn"),
@@ -28,6 +34,10 @@ ALIASES = (
     ("AcTrainingScheduleInput", "AcTrainingScheduleIn"),
     ("AcTrainingSchedule", "AcTrainingScheduleOut"),
     ("AcShutdownAnalysis", "ShutdownAnalysisOut"),
+    ("AcWorkflowBindingInput", "AcWorkflowBindingIn"),
+    ("AcWorkflowBinding", "AcWorkflowBindingOut"),
+    ("AcWorkflowBindingsInput", "AcWorkflowBindingsIn"),
+    ("AcWorkflowCandidate", "AcWorkflowCandidateOut"),
 )
 
 

@@ -116,6 +116,7 @@ async def create_workflow(
             code=payload.code,
             name=payload.name,
             description=payload.description,
+            folder_id=payload.folder_id,
             graph=PipelineGraph.model_validate(template.graph_json),
         ),
         actor=actor,

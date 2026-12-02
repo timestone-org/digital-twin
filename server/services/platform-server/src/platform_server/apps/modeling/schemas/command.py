@@ -32,6 +32,12 @@ CommandOperation = Literal[
     "delete_run",
     "delete_pipeline",
     "create_workflow_from_template",
+    "create_model_folder",
+    "rename_model_folder",
+    "create_pipeline_folder",
+    "rename_pipeline_folder",
+    "delete_pipeline_folder",
+    "move_pipelines",
 ]
 CommandState = Literal["pending", "unknown", "succeeded", "failed"]
 

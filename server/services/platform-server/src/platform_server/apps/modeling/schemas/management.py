@@ -77,6 +77,14 @@ class VersionListQuery(HistoryListQuery):
     task: ModelTask | None = None
     is_servable: bool | None = None
     archived: Literal["active", "archived", "all"] = "active"
+    folder_id: uuid.UUID | None = None
+    is_unfiled: bool = False
+
+    @model_validator(mode="after")
+    def validate_folder(self) -> Self:
+        if self.is_unfiled and self.folder_id is not None:
+            raise ValueError("仅未归类与指定文件夹不能同时选择")
+        return self
 
 
 class ArchiveIn(InputModel):

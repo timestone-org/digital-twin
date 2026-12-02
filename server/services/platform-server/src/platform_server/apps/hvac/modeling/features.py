@@ -6,7 +6,7 @@
 
 import math
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -24,6 +24,15 @@ FEATURE_VERSION = 4
 _FRESH_TEMP = "fresh_air_temp"
 _FRESH_HUMIDITY = "fresh_air_humidity"
 _CHILLED_TEMP = "chilled_water_supply_temp"
+
+PREDICTION_READING_METRICS = (
+    METRIC_WORKSHOP_TEMP,
+    METRIC_WORKSHOP_HUMIDITY,
+    _FRESH_TEMP,
+    _FRESH_HUMIDITY,
+    _CHILLED_TEMP,
+)
+
 _RETURN_TEMP = "return_air_temp"
 _RETURN_HUMIDITY = "return_air_humidity"
 _SUPPLY_TEMP = "supply_air_temp"
@@ -53,6 +62,27 @@ class EpisodeSample:
 
     conditions: StartConditions
     duration_minutes: int
+
+
+def prediction_conditions(
+    conditions: StartConditions, *, should_keep_idle: bool
+) -> StartConditions:
+    """把历史起始条件限制为线上输入。
+
+    Args: conditions, should_keep_idle。
+    """
+    return replace(
+        conditions,
+        readings={
+            serial: {
+                metric: values[metric]
+                for metric in PREDICTION_READING_METRICS
+                if metric in values
+            }
+            for serial, values in conditions.readings.items()
+        },
+        idle_minutes=conditions.idle_minutes if should_keep_idle else None,
+    )
 
 
 def feature_names(units: Sequence[RoomUnit]) -> tuple[str, ...]:

@@ -15,6 +15,7 @@ import contextlib
 import uuid
 from contextvars import Token
 from dataclasses import dataclass
+from time import monotonic
 
 from lib.logging import (
     LogContext,
@@ -33,6 +34,7 @@ from platform_server.apps.hvac.services import (
 )
 from platform_server.apps.hvac.services.ac_publish_service import Sessions
 from platform_server.apps.hvac.services.ac_source_reader import AcSourceReader
+from platform_server.apps.hvac.services.ac_workflow import WorkflowInference
 from platform_server.lease import Lease
 from platform_server.opcua import NodeWriter
 
@@ -50,6 +52,7 @@ class PublishLoopOptions:
     interval_s: float
     budget_s: float
     model_timeout_s: float
+    workflow: WorkflowInference | None = None
 
 
 class PublishLoop:
@@ -77,6 +80,7 @@ class PublishLoop:
         self._idle = asyncio.Event()
         self._idle.set()
         self._is_leader = False
+        self._last_attempted: uuid.UUID | None = None
 
     @property
     def is_leader(self) -> bool:
@@ -90,6 +94,7 @@ class PublishLoop:
         还活着——这是最难察觉的一种停摆。
         """
         while not self._stopped.is_set():
+            started_at = monotonic()
             self._idle.clear()
             try:
                 await self.tick()
@@ -101,7 +106,8 @@ class PublishLoop:
                 )
             finally:
                 self._idle.set()
-            await self._pause(self._options.interval_s)
+            remaining = self._options.interval_s - (monotonic() - started_at)
+            await self._pause(max(0.0, remaining))
 
     async def tick(self) -> None:
         """跑一拍：续租约 → 挑模型 → 挨个发。
@@ -143,8 +149,16 @@ class PublishLoop:
 
         Args: 无。
         """
-        async with self._database.session() as session:
-            due = await ac_publication_service.due_models(session)
+        deadline_s = asyncio.get_running_loop().time() + self._options.budget_s
+        try:
+            async with asyncio.timeout_at(deadline_s):
+                async with self._database.session() as session:
+                    due = await ac_publication_service.due_models(session)
+        except TimeoutError:
+            _logger.warning(
+                "ac_publish_due_timed_out", "读取下发模型已用完本拍预算"
+            )
+            return
         for entry in due.skipped:
             _logger.warning(
                 "ac_publish_skipped",
@@ -152,42 +166,58 @@ class PublishLoop:
                 model_id=str(entry.model_id),
                 reason=entry.reason,
             )
-        await self._publish_each(due.ready)
+        await self._publish_each(due.ready, deadline_s=deadline_s)
 
-    async def _publish_each(self, model_ids: tuple[uuid.UUID, ...]) -> None:
-        """在整拍预算内挨个发。到点即止。
+    async def _publish_each(
+        self, model_ids: tuple[uuid.UUID, ...], *, deadline_s: float
+    ) -> None:
+        """在整拍预算内轮转下发，到点即止。
 
-        ⚠ 顺序固定（`due_models` 按模型 id 升序）而预算会用完，故排在后面的
-        模型可能一直轮不到。真发生时它自己的 `last_published_at` 会停住，
-        页面据此报出来——这比悄悄少发一个房间好。
-
-        Args: model_ids。
+        Args: model_ids, deadline_s。
         """
+        after = self._last_attempted
+        if after is not None and after in model_ids:
+            start = model_ids.index(after) + 1
+            model_ids = model_ids[start:] + model_ids[:start]
         loop = asyncio.get_running_loop()
-        deadline = loop.time() + self._options.budget_s
         for at, model_id in enumerate(model_ids):
-            if loop.time() >= deadline:
+            now = loop.time()
+            if now >= deadline_s:
                 _logger.warning(
                     "ac_publish_budget_spent",
                     "一拍的预算用完了，剩下的模型下一拍再发",
                     remaining=len(model_ids) - at,
                 )
                 return
-            await self._publish_one(model_id)
+            self._last_attempted = model_id
+            await self._publish_one(
+                model_id,
+                deadline_s=min(deadline_s, now + self._options.model_timeout_s),
+            )
 
-    async def _publish_one(self, model_id: uuid.UUID) -> None:
+    async def _publish_one(
+        self, model_id: uuid.UUID, *, deadline_s: float
+    ) -> None:
         """发一个模型。它自己出错不许打断这一拍里其余的模型。
 
-        Args: model_id。
+        Args: model_id, deadline_s。
         """
         try:
-            async with asyncio.timeout(self._options.model_timeout_s):
+            async with asyncio.timeout_at(deadline_s):
                 outcome = await ac_publish_service.publish_once(
                     self._database,
                     self._reader,
                     self._nodes,
                     model_id=model_id,
+                    inference=self._options.workflow,
                 )
+        except TimeoutError:
+            _logger.warning(
+                "ac_publish_model_timed_out",
+                "模型超过本拍可用预算",
+                model_id=str(model_id),
+            )
+            return
         except Exception as error:
             _logger.error(
                 "ac_publish_model_failed",

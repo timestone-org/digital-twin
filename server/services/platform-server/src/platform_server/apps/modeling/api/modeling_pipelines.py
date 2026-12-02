@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, Query, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.auth import CallerContext
-from lib.web import ApiResponse, Page, PageParams, ok, page_params
+from lib.web import ApiResponse, Page, ok
 from platform_server.apps.modeling.api.deletion import confirm
 from platform_server.apps.modeling.catalog import MODELING_VIEW
 from platform_server.apps.modeling.deps import (
@@ -32,16 +32,21 @@ from platform_server.apps.modeling.schemas import (
     RunOut,
     RunStartIn,
 )
-from platform_server.apps.modeling.schemas.common import SearchText
 from platform_server.apps.modeling.schemas.deletion import (
     DeletionTarget,
     ModelingDeletionImpactOut,
     ModelingDeletionIn,
 )
+from platform_server.apps.modeling.schemas.pipeline import PipelineListQuery
+from platform_server.apps.modeling.schemas.pipeline_folder import (
+    PipelineMoveIn,
+    PipelineMoveOut,
+)
 from platform_server.apps.modeling.services import (
     Actor,
     RunContext,
     deletion,
+    pipeline_folder,
     pipeline_service,
     run_service,
 )
@@ -55,7 +60,6 @@ router = APIRouter(
 )
 
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
-PageDep = Annotated[PageParams, Depends(page_params)]
 ViewDep = Annotated[CallerContext, Depends(require(MODELING_VIEW))]
 ManageDep = Annotated[WriteGate, Depends(get_manage_context)]
 DurableManageDep = Annotated[
@@ -72,22 +76,11 @@ RunWriteDep = Annotated[WriteGate, Depends(get_instance_write_context)]
 )
 async def list_pipelines(
     session: SessionDep,
-    page: PageDep,
     _viewer: ViewDep,
-    q: SearchText = None,
-    should_include_instances: Annotated[
-        bool, Query(alias="include_instances")
-    ] = True,
+    query: Annotated[PipelineListQuery, Query()],
 ) -> ApiResponse[Page[PipelineSummaryOut]]:
-    """分页列出流水线，q 按名称与编码搜索。"""
-    return ok(
-        await pipeline_service.list_pipelines(
-            session,
-            keyword=q,
-            page=page,
-            should_include_instances=should_include_instances,
-        )
-    )
+    """按名称、编码或文件夹筛选工作流。"""
+    return ok(await pipeline_service.list_pipelines(session, query))
 
 
 @router.post(
@@ -115,6 +108,25 @@ async def create_pipeline(
     )
     response.status_code = status.HTTP_201_CREATED
     return ok(created)
+
+
+@router.post(
+    ":move",
+    response_model=ApiResponse[PipelineMoveOut],
+    summary="批量移动工作流",
+)
+async def move_pipelines(
+    payload: PipelineMoveIn, write: DurableManageDep
+) -> ApiResponse[PipelineMoveOut]:
+    return ok(
+        await write.run_once(
+            endpoint="modeling.move_pipelines",
+            model=PipelineMoveOut,
+            action=lambda: pipeline_folder.move_pipelines(
+                write.session, payload
+            ),
+        )
+    )
 
 
 @router.get(

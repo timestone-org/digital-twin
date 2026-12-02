@@ -1,16 +1,30 @@
 """自动换版用相同真实标签比较已封存的模型。"""
 
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
+from platform_server.apps.hvac.modeling.artifact import (
+    ModelBundle,
+    StagePair,
+    seal,
+)
 from platform_server.apps.hvac.modeling.candidate import (
     FitSettings,
     Incumbent,
+    compare,
     fit_candidate,
 )
+from platform_server.apps.hvac.modeling.estimators import (
+    DurationForest,
+    ZeroClassifier,
+)
 from platform_server.apps.hvac.modeling.features import (
+    FEATURE_VERSION,
     EpisodeSample,
     StartConditions,
+    build_row,
+    feature_names,
 )
 from platform_server.apps.hvac.rooms import (
     METRIC_WORKSHOP_TEMP,
@@ -70,3 +84,60 @@ def test_equal_error_retains_incumbent() -> None:
     assert result.trained is None
     assert result.comparison is not None
     assert result.comparison.candidate_mae == result.comparison.incumbent_mae
+
+
+def test_candidate_comparison_uses_automatic_publication_inputs() -> None:
+    def conditions(
+        episode: EpisodeSample, supply_temp: float
+    ) -> StartConditions:
+        return replace(
+            episode.conditions,
+            readings={
+                "K01": {
+                    METRIC_WORKSHOP_TEMP: 29.0,
+                    "supply_air_temp": supply_temp,
+                }
+            },
+        )
+
+    same_start = samples(0, 1, 30)[0]
+    readings = [
+        conditions(same_start, supply_temperature)
+        for supply_temperature in (12.0, 28.0)
+    ]
+    matrix = [
+        build_row(row, units=[UNIT], timezone=SETTINGS.timezone)
+        for row in readings
+    ]
+    forest = DurationForest()
+    forest.fit(matrix * 30, [5.0, 30.0] * 30, sample_weight=[1.0] * 60)
+    legacy = seal(
+        ModelBundle(
+            feature_version=FEATURE_VERSION,
+            feature_names=feature_names([UNIT]),
+            units=(UNIT,),
+            timezone=SETTINGS.timezone,
+            half_life_days=SETTINGS.half_life_days,
+            pooled=StagePair(ZeroClassifier(), forest),
+            by_set={},
+        )
+    )
+    blind = compare([same_start], legacy, legacy)
+    with_history = compare(
+        [replace(same_start, conditions=readings[0])], legacy, legacy
+    )
+    assert blind == with_history
+
+
+def test_candidate_retains_if_mse_rises_even_when_mae_falls() -> None:
+    historical = fit_candidate(samples(0, 32, 10), SETTINGS, None).trained
+    alternative = fit_candidate(samples(0, 32, 12), SETTINGS, None).trained
+    assert historical is not None
+    assert alternative is not None
+
+    validation = samples(32, 4, 13) + samples(36, 1, 1)
+    metrics = compare(validation, historical.artifact, alternative.artifact)
+
+    assert metrics.candidate_mae < metrics.incumbent_mae
+    assert metrics.candidate_mse > metrics.incumbent_mse
+    assert metrics.is_improved is False

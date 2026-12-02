@@ -53,7 +53,9 @@ from platform_server.apps.hvac.schemas import (
 from platform_server.apps.hvac.services import ac_dispatch, ac_model_queue
 from platform_server.apps.hvac.services.ac_model_queue import TrainMessage
 from platform_server.apps.hvac.services.ac_model_trainer import (
+    TrainingRejected,
     metrics_to_json,
+    require_precomputed_batch,
 )
 from platform_server.apps.hvac.services.sessions import Sessions
 
@@ -236,11 +238,14 @@ async def _resummarize(session: AsyncSession, model: AcModel) -> None:
 
 
 async def request_retrain(
-    session: AsyncSession, model_id: uuid.UUID
+    session: AsyncSession,
+    model_id: uuid.UUID,
+    *,
+    precomputed_batch_id: uuid.UUID | None = None,
 ) -> tuple[AcModel, TrainMessage]:
     """重训入队。**本函数自己提交**（同 create_model）。
 
-    Args: session, model_id。
+    Args: session, model_id, precomputed_batch_id。
     """
     model = await ac_model_crud.lock(session, model_id)
     if model is None:
@@ -249,8 +254,17 @@ async def request_retrain(
         raise ModelTrainingInProgress(
             "这个模型已经排队或正在训练，重复触发只会白算一遍"
         )
+    if precomputed_batch_id is not None:
+        try:
+            await require_precomputed_batch(
+                session, model.room_id, precomputed_batch_id
+            )
+        except TrainingRejected as error:
+            raise ModelConfigInvalid(str(error)) from error
     model.status = MODEL_STATUS_QUEUED
-    message = stage_training(session, model)
+    message = stage_training(
+        session, model, precomputed_batch_id=precomputed_batch_id
+    )
     await session.flush()
     await commit_before_receipt(session)
     _logger.info(
@@ -261,11 +275,18 @@ async def request_retrain(
     return model, message
 
 
-def stage_training(session: AsyncSession, model: AcModel) -> TrainMessage:
-    """保存一次训练请求及原始消息。Args: session, model。"""
+def stage_training(
+    session: AsyncSession,
+    model: AcModel,
+    *,
+    precomputed_batch_id: uuid.UUID | None = None,
+) -> TrainMessage:
+    """保存训练请求及消息。Args: session, model, precomputed_batch_id。"""
     dispatch_id = uuid7()
     model.training_dispatch_id = dispatch_id
-    message = ac_model_queue.new_message(model.id, dispatch_id)
+    message = ac_model_queue.new_message(
+        model.id, dispatch_id, precomputed_batch_id=precomputed_batch_id
+    )
     ac_dispatch.stage_dispatch(
         session, dispatch_id, ac_dispatch.TRAINING, message.to_fields()
     )
@@ -341,9 +362,10 @@ async def _open_and_fail(database: Sessions, model_id: uuid.UUID) -> None:
 
 
 def batch_stale_map(
-    models: Sequence[AcModel], current_by_room: dict[uuid.UUID, str]
+    models: Sequence[AcModel],
+    current_by_room: dict[uuid.UUID, tuple[uuid.UUID, str]],
 ) -> dict[uuid.UUID, bool]:
-    """每个模型的「数据已更新」位：训练时的批次指纹 ≠ 房间当前批次指纹。
+    """每个模型的「数据已更新」位，对明确固定的批次校验标识。
 
     没训过或房间没有当前批次都算不过期——没有可比对象时不该闪提示。
     Args: models, current_by_room。
@@ -351,30 +373,41 @@ def batch_stale_map(
     found: dict[uuid.UUID, bool] = {}
     for model in models:
         current = current_by_room.get(model.room_id)
-        found[model.id] = (
-            model.batch_fingerprint is not None
-            and current is not None
-            and model.batch_fingerprint != current
-        )
+        if current is None:
+            found[model.id] = False
+        elif model.precomputed_batch_id is not None:
+            found[model.id] = model.precomputed_batch_id != current[0]
+        else:
+            found[model.id] = (
+                model.batch_fingerprint is not None
+                and model.batch_fingerprint != current[1]
+            )
     return found
 
 
-async def current_fingerprints(
+async def current_batch_identities(
     session: AsyncSession, room_ids: Sequence[uuid.UUID]
-) -> dict[uuid.UUID, str]:
-    """一批房间的当前批次指纹，逐房间回查就是 N+1。
+) -> dict[uuid.UUID, tuple[uuid.UUID, str]]:
+    """一批房间的当前批次标识和指纹。
 
     Args: session, room_ids。
     """
     if not room_ids:
         return {}
     rows = await session.execute(
-        select(AcStartupBatch.room_id, AcStartupBatch.params_fingerprint).where(
+        select(
+            AcStartupBatch.room_id,
+            AcStartupBatch.id,
+            AcStartupBatch.params_fingerprint,
+        ).where(
             AcStartupBatch.room_id.in_(set(room_ids)),
             AcStartupBatch.is_current.is_(True),
         )
     )
-    return dict(rows.tuples().all())
+    return {
+        room_id: (batch_id, fingerprint)
+        for room_id, batch_id, fingerprint in rows.tuples().all()
+    }
 
 
 async def _room_serials(

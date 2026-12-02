@@ -23,6 +23,7 @@ from platform_server.apps.hvac.deps import (
     get_node_writer,
     get_session,
     get_sessions,
+    get_workflow_inference,
     require,
 )
 from platform_server.apps.hvac.schemas import (
@@ -41,18 +42,29 @@ from platform_server.apps.hvac.services.ac_publication_service import (
 )
 from platform_server.apps.hvac.services.ac_publish_service import Sessions
 from platform_server.apps.hvac.services.ac_source_reader import AcSourceReader
+from platform_server.apps.hvac.services.ac_workflow import WorkflowInference
 from platform_server.opcua import NodeWriter
 from platform_server.settings import API_PREFIX
 
 router = APIRouter(prefix=API_PREFIX, tags=["ac-publications"])
 
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
+InferenceDep = Annotated[WorkflowInference, Depends(get_workflow_inference)]
 NodesDep = Annotated[NodeWriter, Depends(get_node_writer)]
 ReaderDep = Annotated[AcSourceReader, Depends(get_ac_source_reader)]
 SessionsDep = Annotated[Sessions, Depends(get_sessions)]
 ViewDep = Annotated[CallerContext, Depends(require(AC_VIEW))]
 ManageDep = Annotated[CallerContext, Depends(require(AC_MANAGE))]
 GateDep = Annotated[WriteGate, Depends(get_manage_gate)]
+
+
+class PublishDeps:
+    """写权限与分析制品推理。"""
+
+    def __init__(self, gate: GateDep, inference: InferenceDep) -> None:
+        self.gate = gate
+        self.inference = inference
+
 
 _PUBLICATION = "/ac-models/{model_id}/publication"
 
@@ -126,19 +138,17 @@ async def publish_now(
     sessions: SessionsDep,
     reader: ReaderDep,
     nodes: NodesDep,
-    gate: GateDep,
+    deps: Annotated[PublishDeps, Depends()],
 ) -> ApiResponse[PublishOut]:
-    """按当前实时工况算一次并写进点位。带幂等键的重试拿回首次那一拍的结论。
-
-    ⚠ 走的是与每分钟那条循环**完全相同**的代码路径，只是不经租约。两条路
-    分开写的话，页面上试通了、循环里还是不通。
-
-    Args: model_id, sessions, reader, nodes, gate。
+    """幂等下发当前预测，与定时任务共用写值路径。
+    Args: model_id, sessions, reader, nodes, deps。
     """
-    out = await gate.run_once(
+    out = await deps.gate.run_once(
         endpoint=f"hvac_ac_model_publish.{model_id}",
         model=PublishOut,
-        action=lambda: _publish(sessions, reader, nodes, model_id=model_id),
+        action=lambda: _publish(
+            sessions, reader, nodes, model_id=model_id, inference=deps.inference
+        ),
     )
     return ok(out)
 
@@ -149,13 +159,14 @@ async def _publish(
     nodes: NodeWriter,
     *,
     model_id: uuid.UUID,
+    inference: WorkflowInference,
 ) -> PublishOut:
     """下发一次并给出对外结论。
 
     Args: sessions, reader, nodes, model_id。
     """
     outcome = await ac_publish_service.publish_once(
-        sessions, reader, nodes, model_id=model_id
+        sessions, reader, nodes, model_id=model_id, inference=inference
     )
     return _published(outcome)
 

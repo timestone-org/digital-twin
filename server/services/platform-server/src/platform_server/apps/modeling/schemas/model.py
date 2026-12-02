@@ -37,6 +37,20 @@ class ModelVersionUpdateIn(InputModel):
 
     name: Label | None = None
     description: Note | None = None
+    folder_id: uuid.UUID | None = None
+
+
+class ModelVersionFolderIn(InputModel):
+    """创建或重命名模型文件夹。"""
+
+    name: Label
+
+
+class ModelVersionFolderOut(OutputModel):
+    """一个模型文件夹。"""
+
+    id: uuid.UUID
+    name: str
 
 
 class ModelVersionSummaryOut(OutputModel):
@@ -58,6 +72,7 @@ class ModelVersionSummaryOut(OutputModel):
     created_at: Utc
     instance_id: uuid.UUID | None = None
     archived_at: Utc | None = None
+    folder_id: uuid.UUID | None = None
     deployment_count: int = 0
     deployments_url: str | None = None
 

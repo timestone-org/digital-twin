@@ -26,6 +26,8 @@ import type {
   ModelingNodeRun,
   ModelingOperator,
   ModelingPipeline,
+  ModelingPipelineFolder,
+  ModelingPipelineMoveResult,
   ModelingPipelineSummary,
   ModelingRun,
   ModelingRunSummary,
@@ -33,6 +35,7 @@ import type {
   ModelingTask,
   ModelingTrigger,
   ModelingVersion,
+  ModelingVersionFolder,
   ModelingVersionUpdateInput,
   ModelingVersionSummary,
   Page,
@@ -66,11 +69,17 @@ export interface ModelingPageQuery {
   includeInstances?: boolean | undefined
 }
 
+export interface ModelingPipelinePageQuery extends ModelingPageQuery {
+  folderId?: string | undefined
+}
+
 export interface ModelingVersionPageQuery extends ModelingPageQuery {
   pipelineId?: string | undefined
   isServable?: boolean | undefined
   archived?: 'active' | 'archived' | 'all' | undefined
   task?: ModelingTask | undefined
+  folderId?: string | undefined
+  isUnfiled?: boolean | undefined
 }
 
 export interface ModelingRunHistoryQuery {
@@ -115,6 +124,7 @@ export interface ModelingPipelineCreateInput {
   name: string
   description?: string | null | undefined
   graph?: ModelingGraph | undefined
+  folder_id?: string | null | undefined
 }
 
 /** 改流水线。缺省的字段不动；`description` 给 `null` 是清空。 */
@@ -190,7 +200,7 @@ export async function listModelingBdmIndicators(
 
 /** 一页流水线。列表项是摘要，**不带图**。 */
 export async function listModelingPipelines(
-  query: ModelingPageQuery = {},
+  query: ModelingPipelinePageQuery = {},
   signal?: AbortSignal,
 ): Promise<Page<ModelingPipelineSummary>> {
   return await requestData<Page<ModelingPipelineSummary>>(
@@ -203,8 +213,75 @@ export async function listModelingPipelines(
         ...(query.includeInstances === undefined
           ? {}
           : { include_instances: query.includeInstances }),
+        ...(query.folderId === undefined ? {} : { folder_id: query.folderId }),
       },
       ...(signal ? { signal } : {}),
+    }),
+  )
+}
+
+const PIPELINE_FOLDERS_PATH = '/modeling-pipeline-folders'
+
+export function listModelingPipelineFolders(
+  query: Pick<ModelingPageQuery, 'page' | 'size'>,
+  signal?: AbortSignal,
+): Promise<Page<ModelingPipelineFolder>> {
+  return requestData(
+    PIPELINE_FOLDERS_PATH,
+    onPlatform({
+      query: { page: query.page, size: query.size },
+      ...(signal ? { signal } : {}),
+    }),
+  )
+}
+
+export function createModelingPipelineFolder(
+  name: string,
+  parentId: string | null,
+  key: string,
+): Promise<ModelingPipelineFolder> {
+  return requestData(
+    PIPELINE_FOLDERS_PATH,
+    onPlatform({
+      method: 'POST',
+      body: { name, parent_id: parentId },
+      headers: idempotent(key),
+    }),
+  )
+}
+
+export function renameModelingPipelineFolder(
+  folderId: string,
+  name: string,
+  key: string,
+): Promise<ModelingPipelineFolder> {
+  return requestData(
+    `${PIPELINE_FOLDERS_PATH}/${folderId}`,
+    onPlatform({ method: 'PATCH', body: { name }, headers: idempotent(key) }),
+  )
+}
+
+export async function deleteModelingPipelineFolder(
+  folderId: string,
+  key: string,
+): Promise<void> {
+  await request(
+    `${PIPELINE_FOLDERS_PATH}/${folderId}`,
+    onPlatform({ method: 'DELETE', headers: idempotent(key) }),
+  )
+}
+
+export function moveModelingPipelines(
+  pipelineIds: readonly string[],
+  folderId: string | null,
+  key: string,
+): Promise<ModelingPipelineMoveResult> {
+  return requestData(
+    '/modeling-pipelines:move',
+    onPlatform({
+      method: 'POST',
+      body: { pipeline_ids: pipelineIds, folder_id: folderId },
+      headers: idempotent(key),
     }),
   )
 }
@@ -412,8 +489,36 @@ export async function listModelingVersions(
           : { is_servable: query.isServable }),
         ...(query.archived ? { archived: query.archived } : {}),
         ...(query.task ? { task: query.task } : {}),
+        ...(query.folderId === undefined ? {} : { folder_id: query.folderId }),
+        ...(query.isUnfiled ? { is_unfiled: true } : {}),
       },
       ...(signal === undefined ? {} : { signal }),
+    }),
+  )
+}
+
+/** 分页读取模型版本文件夹。 */
+export async function listModelingVersionFolders(
+  query: ModelingPageQuery,
+  signal: AbortSignal,
+): Promise<Page<ModelingVersionFolder>> {
+  return await requestData<Page<ModelingVersionFolder>>(
+    '/modeling-model-versions/folders',
+    onPlatform({ query: { page: query.page, size: query.size }, signal }),
+  )
+}
+
+export async function saveModelingVersionFolder(
+  name: string,
+  folderId?: string,
+): Promise<ModelingVersionFolder> {
+  const url = '/modeling-model-versions/folders'
+  return await requestData<ModelingVersionFolder>(
+    folderId === undefined ? url : `${url}/${folderId}`,
+    onPlatform({
+      method: folderId === undefined ? 'POST' : 'PATCH',
+      body: { name },
+      headers: idempotent(newIdempotencyKey()),
     }),
   )
 }
@@ -451,7 +556,13 @@ export async function updateModelingVersion(
 ): Promise<ModelingVersion> {
   return await requestData<ModelingVersion>(
     `/modeling-model-versions/${versionId}`,
-    onPlatform({ method: 'PATCH', body: input }),
+    onPlatform({
+      method: 'PATCH',
+      body: input,
+      ...('folder_id' in input
+        ? { headers: idempotent(newIdempotencyKey()) }
+        : {}),
+    }),
   )
 }
 

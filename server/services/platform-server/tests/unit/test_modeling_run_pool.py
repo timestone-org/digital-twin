@@ -1,4 +1,4 @@
-"""共享计算池的执行中取消与排队取消隔离。"""
+"""共享计算池的取消、故障恢复与执行时限。"""
 
 import asyncio
 from collections.abc import Callable
@@ -140,9 +140,19 @@ async def test_a_job_over_its_limit_recycles_the_pool() -> None:
         pool.shutdown()
 
 
-async def test_broken_process_pool_is_replaced_and_next_job_can_finish() -> (
-    None
-):
+@pytest.mark.parametrize(
+    "error",
+    [
+        pytest.param(BrokenProcessPool("计算池损坏"), id="broken_pool"),
+        pytest.param(
+            OSError("exception: access violation reading 0x0000000000000000"),
+            id="native_access_violation",
+        ),
+    ],
+)
+async def test_worker_fault_replaces_pool_before_next_job(
+    error: Exception,
+) -> None:
     executors: list[PendingExecutor] = []
 
     def factory() -> PendingExecutor:
@@ -155,10 +165,14 @@ async def test_broken_process_pool_is_replaced_and_next_job_can_finish() -> (
     try:
         task = asyncio.create_task(runner.run(payload()))
         await asyncio.wait_for(executors[0].entered.wait(), timeout=5)
-        executors[0].pending[0].set_exception(BrokenProcessPool("计算池损坏"))
-        with pytest.raises(BrokenProcessPool, match="计算池损坏"):
+        executors[0].pending[0].set_exception(error)
+        with pytest.raises(type(error)) as raised:
             await task
+        assert raised.value is error
         assert executors[0].closed
+        assert len(executors[0].pending) == 1
+        assert len(executors) == 2
+
         next_task = asyncio.create_task(runner.run(payload()))
         await asyncio.wait_for(executors[1].entered.wait(), timeout=5)
         executors[1].pending[0].set_result(NodeResult(outputs={"ok": True}))
@@ -168,7 +182,12 @@ async def test_broken_process_pool_is_replaced_and_next_job_can_finish() -> (
 
 
 @pytest.mark.parametrize(
-    "error", [OperatorError("算子输入无效"), TimeoutError("算子输入无效")]
+    "error",
+    [
+        OperatorError("算子输入无效"),
+        TimeoutError("算子输入无效"),
+        OSError("算子输入无效"),
+    ],
 )
 async def test_a_completed_job_failure_leaves_its_executor_available(
     error: Exception,

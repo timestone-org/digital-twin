@@ -26,6 +26,7 @@ from platform_server.apps.hvac.schemas.common import RoomRef, WorkshopRef
 from platform_server.apps.hvac.services import ac_model_service
 from platform_server.apps.hvac.services.ac_room_configuration import (
     load_configurations,
+    model_matches_configuration,
 )
 from platform_server.apps.hvac.services.ac_startup_rules import ExtractionRules
 
@@ -56,6 +57,7 @@ def to_model_out(
         sample_count=model.sample_count,
         window_start=model.window_start,
         window_end=model.window_end,
+        precomputed_batch_id=model.precomputed_batch_id,
         metrics=_metrics_out(model.metrics),
         is_batch_stale=is_batch_stale,
         is_feature_stale=(
@@ -78,10 +80,10 @@ async def stale_flags(
 
     Args: session, models。
     """
-    fingerprints = await ac_model_service.current_fingerprints(
+    batches = await ac_model_service.current_batch_identities(
         session, [model.room_id for model in models]
     )
-    found = ac_model_service.batch_stale_map(models, fingerprints)
+    found = ac_model_service.batch_stale_map(models, batches)
     current = await load_configurations(
         session,
         list({model.room_id for model in models}),
@@ -90,12 +92,9 @@ async def stale_flags(
     )
     for model in models:
         if model.trained_at is not None:
-            found[model.id] = (
-                found[model.id]
-                or model.configuration_snapshot is None
-                or current[model.room_id].fingerprint()
-                != model.batch_fingerprint
-            )
+            found[model.id] = found[
+                model.id
+            ] or not model_matches_configuration(model, current[model.room_id])
     return found
 
 

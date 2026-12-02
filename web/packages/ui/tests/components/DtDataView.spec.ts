@@ -386,7 +386,23 @@ describe('DtDataView 高度收敛', () => {
     const wrapper = render()
     const panel = wrapper.find('.dt-data-view__panel')
     expect(panel.exists()).toBe(true)
+    expect(panel.classes()).toContain('dt-card')
     expect(panel.find('.dt-table__scroll').exists()).toBe(true)
+  })
+
+  it('表格嵌入外部卡片时仍保留表体滚动与空态', async () => {
+    const wrapper = render({ layout: { tableCard: false } })
+    const panel = wrapper.get('.dt-data-view__panel')
+
+    expect(panel.element.tagName).toBe('DIV')
+    expect(panel.classes()).not.toContain('dt-card')
+    expect(panel.attributes('padding')).toBeUndefined()
+    expect(
+      panel.get('.dt-table__scroll.is-fill').findAll('tbody tr'),
+    ).toHaveLength(ROWS.length)
+
+    await wrapper.setProps({ rows: [], empty: { title: '目录为空' } })
+    expect(panel.text()).toContain('目录为空')
   })
 })
 

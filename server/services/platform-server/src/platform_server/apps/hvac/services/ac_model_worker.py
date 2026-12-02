@@ -225,6 +225,7 @@ class TrainingConsumer:
                     executor=self._pool.executor,
                     timezone=self._options.timezone,
                     model_id=message.model_id,
+                    precomputed_batch_id=message.precomputed_batch_id,
                 )
         except TimeoutError:
             # ⚠ 掐断的只是等待，拟合还在子进程里烧：必须杀进程换池，

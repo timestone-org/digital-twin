@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any
 from lib.errors import AppError
 from lib.logging import get_logger
 from lib.objectstore import ObjectStore, ObjectStoreError
+from platform_server.apps.hvac.services.ac_source_reader import AcSourceReader
 from platform_server.apps.modeling.crud import node_run_crud, run_crud
 from platform_server.apps.modeling.models import ModelingNodeRun, ModelingRun
 from platform_server.apps.modeling.protocols import ACTIVE_RUN_STATUSES
@@ -22,6 +23,7 @@ from platform_server.apps.modeling.services import (
     bdm_frame,
     frame_export,
     frame_source,
+    hvac_frame,
     presenters,
     promotion_validation,
 )
@@ -65,6 +67,7 @@ class DispatchOptions:
     pool: NodePool | None = None
     stale_after_s: float = 3600
     business_timezone: str | None = None
+    hvac_reader: AcSourceReader | None = None
 
 
 @dataclass(frozen=True)
@@ -124,9 +127,7 @@ async def _run_claimed(
         sources = (
             Sources(frames={})
             if claimed.is_cancel_requested
-            else await _load_sources(
-                sessions, claimed, options.bdm_connection, pool=options.pool
-            )
+            else await _load_sources(sessions, claimed, options)
         )
         return await execute_graph(
             claimed.graph,
@@ -229,9 +230,7 @@ def _is_healthy_execution(
 async def _load_sources(
     sessions: Sessions,
     claimed: _Claimed,
-    connection: BdmConnection | None,
-    *,
-    pool: NodePool | None = None,
+    options: DispatchOptions,
 ) -> Sources:
     """取数阶段。取不到的节点带着原因交给引擎，由它落 `failed`。
 
@@ -244,11 +243,19 @@ async def _load_sources(
         )
     # ⚠ 外部 HTTP 必须等上面的只读事务释放后再发起。
     external = await bdm_frame.prefetch(
-        connection, claimed.graph, now=now, pool=pool
+        options.bdm_connection, claimed.graph, now=now, pool=options.pool
+    )
+    reader = options.hvac_reader
+    hvac = await hvac_frame.prefetch(
+        sessions,
+        claimed.graph,
+        now,
+        reader=reader,
+        timezone=reader.timezone if reader else options.business_timezone,
     )
     return Sources(
-        frames=prefetched.frames | external.frames,
-        failures=prefetched.failures | external.failures,
+        frames=prefetched.frames | external.frames | hvac.frames,
+        failures=prefetched.failures | external.failures | hvac.failures,
     )
 
 

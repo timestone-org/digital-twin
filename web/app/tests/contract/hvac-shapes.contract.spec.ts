@@ -17,6 +17,8 @@ import type {
   AcTrainingSchedule,
   AcTrainingScheduleInput,
   AcWinterPeriod,
+  AcWorkflowBinding,
+  AcWorkflowCandidate,
   AcModel,
   AcModelPublication,
   AcModelPublicationInput,
@@ -68,6 +70,7 @@ import {
 
 interface OpenApiSchema {
   properties?: Record<string, unknown>
+  enum?: string[]
 }
 
 // ⚠ 用 process.cwd()（= web/）而不是 import.meta.url：happy-dom 下后者不是 file URL
@@ -322,7 +325,25 @@ const SHAPES: Record<string, Record<string, true>> = {
     observed_minutes: true,
     advance_minutes: true,
     recommended_shutdown_at: true,
+    workflow_model_version_id: true,
   } satisfies Keys<AcShutdownAnalysis>,
+  AcWorkflowBindingOut: {
+    kind: true,
+    serial: true,
+    running_set: true,
+    model_version_id: true,
+  } satisfies Keys<AcWorkflowBinding>,
+  AcWorkflowCandidateOut: {
+    pipeline_id: true,
+    evaluation_mae: true,
+    evaluation_rmse: true,
+    kind: true,
+    serial: true,
+    running_set: true,
+    model_version_id: true,
+    name: true,
+    version: true,
+  } satisfies Keys<AcWorkflowCandidate>,
 
   StartupEpisodeOut: {
     started_at: true,
@@ -406,6 +427,7 @@ const SHAPES: Record<string, Record<string, true>> = {
     error: true,
     feature_version: true,
     trained_at: true,
+    precomputed_batch_id: true,
     sample_count: true,
     window_start: true,
     window_end: true,
@@ -492,9 +514,11 @@ const SHAPES: Record<string, Record<string, true>> = {
     effective_at: true,
     compliance: true,
     timezone: true,
+    workflow_model_version_id: true,
   } satisfies Keys<ModelPredictResult>,
 
   RecommendEntryOut: {
+    is_in_serving_sets: true,
     running_set: true,
     set_key: true,
     p10: true,
@@ -505,6 +529,7 @@ const SHAPES: Record<string, Record<string, true>> = {
     reliability: true,
     is_dedicated: true,
     is_recommended: true,
+    workflow_model_version_id: true,
   } satisfies Keys<ModelRecommendEntry>,
 
   RecommendOut: {
@@ -593,6 +618,25 @@ describe('@dt/contracts 与 platform openapi.json 的字段一致', () => {
     const properties = detailed().AcDataBindingOut?.properties ?? {}
     expect(properties.created_at?.format).toBe('date-time')
     expect(properties.updated_at?.format).toBe('date-time')
+  })
+
+  it('空调工作流用途与接口枚举逐项一致', () => {
+    const kinds = {
+      hvac_startup: true,
+      hvac_shutdown: true,
+    } satisfies Record<AcWorkflowBinding['kind'], true>
+    expect([...(schemas['WorkflowKind']?.enum ?? [])].sort()).toEqual(
+      Object.keys(kinds).sort(),
+    )
+  })
+
+  it('空调工作流的精确组合为有界数组', () => {
+    expect(schemas['WorkflowRunningSet']).toMatchObject({
+      type: 'array',
+      minItems: 2,
+      maxItems: 32,
+      items: { type: 'string' },
+    })
   })
 })
 

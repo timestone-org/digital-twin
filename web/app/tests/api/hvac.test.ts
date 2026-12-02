@@ -312,6 +312,15 @@ describe('开机事件', () => {
     expect(options.method).toBeUndefined()
   })
 
+  it('只读已算批次时跳过 EMS 时间范围并支持取消', async () => {
+    const { signal } = new AbortController()
+    await hvac.getStartupBatches('r1', { includeSourceRange: false, signal })
+    const [path, options] = call()
+    expect(path).toBe('/rooms/r1/startup-batches')
+    expect(options.query).toEqual({ include_source_range: false })
+    expect(options.signal).toBe(signal)
+  })
+
   it('触发重算是动作端点，POST 带时间窗', async () => {
     await hvac.rebuildStartupBatches('r1', {
       window_start: FROM,

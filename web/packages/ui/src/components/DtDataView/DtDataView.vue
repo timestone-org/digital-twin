@@ -33,6 +33,8 @@ export interface DtDataViewLayout {
    * 不开的话浏览器按内容重排，写好的列宽形同虚设（细节见 DtTable）。
    */
   fixedLayout?: boolean | undefined
+  /** 外层已有卡片时，关闭表格面板的背景与描边。 */
+  tableCard?: boolean | undefined
   /** 关掉内置切换器：多块数据共用页面上一个切换器时用。 */
   toggle?: boolean | undefined
   /** 卡片视图每行**最多**几张。够宽才铺满，窄了自己降列。 */
@@ -120,6 +122,7 @@ const layout = computed(() => {
   return {
     minWidth: orDefault(given.minWidth, '52rem'),
     fixedLayout: orDefault(given.fixedLayout, false),
+    tableCard: orDefault(given.tableCard, true),
     toggle: orDefault(given.toggle, true),
     cardColumns: orDefault(given.cardColumns, 2),
     cardMinWidth: orDefault(given.cardMinWidth, '18rem'),
@@ -265,7 +268,12 @@ const fieldColumns = computed(() =>
     </div>
 
     <!-- 三态统一由 DtPageState 给；空态从 rows 推导，不另开会和数据打架的 prop -->
-    <DtCard v-if="view === 'table'" class="dt-data-view__panel" padding="none">
+    <component
+      :is="layout.tableCard ? DtCard : 'div'"
+      v-if="view === 'table'"
+      class="dt-data-view__panel"
+      :padding="layout.tableCard ? 'none' : undefined"
+    >
       <DtPageState
         :loading="isFirstLoad"
         :error="error"
@@ -302,7 +310,7 @@ const fieldColumns = computed(() =>
           </template>
         </DtTable>
       </DtPageState>
-    </DtCard>
+    </component>
 
     <DtPageState
       v-else

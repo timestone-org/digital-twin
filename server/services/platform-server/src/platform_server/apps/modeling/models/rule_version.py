@@ -30,6 +30,13 @@ class ModelingRuleVersion(ModelVersionFields, Base):
             name="fk_modeling_rule_versions_run_id",
             ondelete="RESTRICT",
         ),
+        ForeignKeyConstraint(
+            ["folder_id"],
+            ["platform.modeling_version_folders.id"],
+            name="fk_modeling_rule_versions_folder_id",
+            ondelete="SET NULL",
+        ),
+        Index("ix_modeling_rule_versions_folder_id", "folder_id"),
         UniqueConstraint("run_id"),
         UniqueConstraint("pipeline_id", "version"),
         CheckConstraint("version >= 1", name="version_positive"),

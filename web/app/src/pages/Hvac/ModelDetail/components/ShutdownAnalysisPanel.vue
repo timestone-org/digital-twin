@@ -9,16 +9,17 @@ import { describeError } from '@/composables/useAsyncList'
 import { useRacedFetch } from '@/composables/useRacedFetch'
 import { formatDateTime } from '@/utils/datetime'
 
-const props = defineProps<{ modelId: string }>()
+const props = defineProps<{ modelId: string; serials?: readonly string[] }>()
 const read = useRacedFetch()
 const target = ref('')
+const serial = ref('')
 const days = ref<number | undefined>(7)
 const margin = ref<number | undefined>(10)
 const result = ref<AcShutdownAnalysis | null>(null)
 const error = ref('')
 const pending = ref(false)
 
-watch([target, days, margin], () => {
+watch([target, days, margin, serial], () => {
   result.value = null
   error.value = ''
 })
@@ -52,6 +53,7 @@ async function analyze(): Promise<void> {
     target_at: target.value,
     lookback_days: lookback,
     margin_minutes: reserved,
+    ...(serial.value ? { serial: serial.value } : {}),
   }
   result.value = null
   pending.value = true
@@ -82,6 +84,22 @@ onBeforeUnmount(read.cancel)
     <p class="m-0 text-sm text-text-secondary">
       按房间历史全停后的连续达标观测估算关机时刻，供调度参考。
     </p>
+    <label
+      v-if="serials && serials.length > 0"
+      class="flex items-center gap-2 text-sm"
+    >
+      机组
+      <select
+        v-model="serial"
+        class="rounded border border-border-subtle bg-bg-surface px-2 py-1 text-text-primary"
+        :disabled="pending"
+      >
+        <option value="">整个房间</option>
+        <option v-for="item in serials" :key="item" :value="item">
+          {{ item }}
+        </option>
+      </select>
+    </label>
     <div class="grid gap-3 md:grid-cols-3">
       <DtDateTimeInput
         v-model="target"
@@ -112,6 +130,12 @@ onBeforeUnmount(read.cancel)
     </div>
     <DtNotice v-if="error" intent="danger">{{ error }}</DtNotice>
     <template v-if="result">
+      <p
+        v-if="result.workflow_model_version_id"
+        class="m-0 text-xs text-text-secondary"
+      >
+        本次建议应用了分析工作流。
+      </p>
       <DtNotice
         v-if="result.status === 'recommended' && result.recommended_shutdown_at"
         intent="success"

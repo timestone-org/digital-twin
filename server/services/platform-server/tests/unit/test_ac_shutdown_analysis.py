@@ -10,7 +10,10 @@ from platform_server.apps.hvac.rooms import (
     MetricBand,
     RoomUnit,
 )
-from platform_server.apps.hvac.services.ac_shutdown_analysis import analyze
+from platform_server.apps.hvac.services.ac_shutdown_analysis import (
+    analyze,
+    observe_shutdowns,
+)
 from platform_server.apps.hvac.services.ac_startup_rules import Frame
 
 TARGET = datetime(2026, 6, 30, 10, tzinfo=UTC)
@@ -65,3 +68,13 @@ def test_gap_and_unconfirmed_first_off_do_not_create_long_samples() -> None:
 
     assert result.sample_count == 1
     assert result.recommended_shutdown_at is None
+
+
+def test_shutdown_observation_keeps_the_previous_running_frame() -> None:
+    frames = episode(4, 9)
+    observed = observe_shutdowns(frames, [UNIT], timezone="Asia/Shanghai")
+    assert len(observed) == 1
+    sample = observed[0]
+    assert sample.started_at == frames[1].ts
+    assert sample.preceding == frames[0]
+    assert sample.hold_minutes == 8

@@ -27,6 +27,7 @@ import BindingTable from './components/BindingTable.vue'
 import VersionDetailDialog from './components/VersionDetailDialog.vue'
 import VersionTable from './components/VersionTable.vue'
 import VersionNameDialog from './components/VersionNameDialog.vue'
+import VersionFolders from './components/VersionFolders.vue'
 import { useBindingOps } from './scripts/useBindingOps'
 import { useVersionOps } from './scripts/useVersionOps'
 import { useVersionBatch } from './scripts/useVersionBatch'
@@ -59,12 +60,36 @@ const renaming = ref<ModelingVersion | null>(null)
 const versionRead = useRacedFetch()
 const toast = useToast()
 const versionQuery = ref('')
+const folderFilter = ref<string | null | undefined>()
+const folderLabel = ref('全部模型')
+const moving = ref<ModelingVersionSummary | null>(null)
+
+function folderQuery(): modeling.ModelingVersionPageQuery {
+  if (folderFilter.value === null) return { isUnfiled: true }
+  return folderFilter.value === undefined
+    ? {}
+    : { folderId: folderFilter.value }
+}
+
+async function filterFolder(
+  id: string | null | undefined,
+  label: string,
+): Promise<void> {
+  folderFilter.value = id
+  folderLabel.value = label
+  await versions.reloadFromFirstPage()
+}
 const bindingQuery = ref('')
 
 const versions = useAsyncList<ModelingVersionSummary>(
   (query, signal) =>
     modeling.listModelingVersions(
-      { ...query, q: versionQuery.value, pipelineId: workflowId.value },
+      {
+        ...query,
+        q: versionQuery.value,
+        pipelineId: workflowId.value,
+        ...folderQuery(),
+      },
       signal,
     ),
   PAGE_SIZE,
@@ -85,7 +110,7 @@ const versionOps = useVersionOps(refresh)
 const versionBulk = useVersionBatch(
   () => versions.items.value,
   () =>
-    `${workflowId.value ?? ''}:${versionQuery.value}:${versions.pager.value.page}:${versions.pager.value.size}`,
+    `${workflowId.value ?? ''}:${folderFilter.value ?? folderLabel.value}:${versionQuery.value}:${versions.pager.value.page}:${versions.pager.value.size}`,
   refreshBatch,
   (): boolean => isWriting.value || versions.loading.value,
 )
@@ -125,6 +150,7 @@ watch(workflowId, () => {
   detail.value = null
   binding.value = null
   renaming.value = null
+  moving.value = null
   void versions.reloadFromFirstPage()
 })
 
@@ -271,6 +297,7 @@ onBeforeUnmount(versionRead.cancel)
           @remove="(row) => !isWriting && void versionOps.remove(row)"
           @deploy="(row) => !isWriting && void runOps.publish(row.run_id)"
           @rename="(row) => void openRename(row)"
+          @move="moving = $event"
         >
           <template #toolbar>
             <!-- 从画布跳来时带着工作流筛选，不摆出来的话用户看不出列表被收窄了 -->
@@ -284,6 +311,15 @@ onBeforeUnmount(versionRead.cancel)
             >
               仅当前工作流
             </DtButton>
+            <VersionFolders
+              :folder-id="folderFilter"
+              :folder-label="folderLabel"
+              :version="moving"
+              :is-disabled="isWriting"
+              @filter="(id, label) => void filterFolder(id, label)"
+              @moved="refresh"
+              @close-move="moving = null"
+            />
             <ModelSearch
               label="搜索模型版本"
               :disabled="

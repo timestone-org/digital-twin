@@ -18,7 +18,9 @@ from platform_server.apps.hvac.models import AcStartupBatch, AcStartupEpisode
 from platform_server.apps.hvac.rooms import MetricBand, RoomUnit
 from platform_server.apps.hvac.schemas import TimeWindow
 from platform_server.apps.hvac.seasons import WinterPeriod
-from platform_server.apps.hvac.services.ac_model_trainer import _load_inputs
+from platform_server.apps.hvac.services.ac_model_trainer import (
+    load_training_inputs,
+)
 from platform_server.apps.hvac.services.ac_room_configuration import (
     BoundUnit,
     restore_configuration,
@@ -87,7 +89,7 @@ async def test_legacy_zero_without_ranges_is_projected_without_mutation(
     assert usable.json()["data"]["items"] == []
     batches = await app_client.get(prefix + "/startup-batches")
     assert batches.json()["data"]["coverage"] == []
-    training = await _load_inputs(
+    training = await load_training_inputs(
         db_session, row.room_id, timezone="Asia/Shanghai"
     )
     assert training.samples == []
@@ -197,5 +199,7 @@ async def test_default_rebuild_persists_an_unassessed_cold_start(
     assert row.complied_at is None
     assert row.duration_minutes is None
     assert await ac_startup_episode_crud.coverage(db_session, batch_id) == []
-    trained = await _load_inputs(db_session, room, timezone=reader.timezone)
+    trained = await load_training_inputs(
+        db_session, room, timezone=reader.timezone
+    )
     assert not trained.samples

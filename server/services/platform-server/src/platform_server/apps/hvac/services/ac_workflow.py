@@ -1,0 +1,411 @@
+"""固定分析模型的绑定与推理，见达标时长 ADR-0010。"""
+
+import asyncio
+import json
+import math
+import uuid
+from dataclasses import dataclass
+from hashlib import sha256
+
+from pydantic import BaseModel, ValidationError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from lib.errors import AppError
+from lib.logging import get_logger
+from lib.objectstore import ObjectStore
+from platform_server.apps.hvac.crud import ac_model_crud, workflow_binding
+from platform_server.apps.hvac.errors import ModelConfigInvalid, ModelNotFound
+from platform_server.apps.hvac.modeling.curation import (
+    MAX_NORMAL_DURATION_MINUTES,
+)
+from platform_server.apps.hvac.modeling.features import (
+    FEATURE_VERSION,
+    StartConditions,
+    build_row,
+    feature_names,
+    prediction_conditions,
+)
+from platform_server.apps.hvac.models.ac_model import AcModel
+from platform_server.apps.hvac.models.workflow_binding import (
+    AcWorkflowBinding,
+    AcWorkflowCombinationBinding,
+)
+from platform_server.apps.hvac.schemas.ac_workflow_binding import (
+    AcWorkflowBindingIn,
+    AcWorkflowBindingOut,
+    AcWorkflowBindingsIn,
+    AcWorkflowCandidateOut,
+    WorkflowKind,
+    WorkflowRunningSet,
+)
+from platform_server.apps.hvac.services.ac_room_configuration import (
+    RoomConfiguration,
+    load_configuration,
+)
+from platform_server.apps.hvac.services.ac_startup_rules import ExtractionRules
+from platform_server.apps.modeling.services.artifact_store import (
+    ArtifactRejected,
+)
+from platform_server.apps.modeling.services.inference_pool import InferencePool
+from platform_server.apps.modeling.services.inference_task import ScoreRows
+from platform_server.apps.modeling.services.workflow_inference import (
+    FrozenRegression,
+    lock_regressions,
+    regressions_by_id,
+    regressions_for_scope,
+)
+
+_TARGETS = {"hvac_startup": "duration_minutes", "hvac_shutdown": "hold_minutes"}
+# 进程按需冷启动；留出装配工件和排队的时间，外层请求仍有独立预算。
+_TIMEOUT_S = 8.0
+_logger = get_logger("platform.hvac.workflow")
+type _Scope = tuple[WorkflowKind, tuple[str, ...]]
+
+
+class _Source(BaseModel):
+    kind: WorkflowKind
+    room_id: uuid.UUID
+    serial: str | None
+    running_set: WorkflowRunningSet | None = None
+    precomputed_batch_id: uuid.UUID | None = None
+    precomputed_batch_fingerprint: str | None = None
+    precomputed_batch_logic_version: int | None = None
+    configuration_fingerprint: str
+    feature_version: int
+
+
+@dataclass(frozen=True)
+class WorkflowInference:
+    """执行已发布的模型，使用数据分析原有工作进程。"""
+
+    pool: InferencePool
+    store: ObjectStore
+
+    async def estimate(
+        self,
+        target: FrozenRegression,
+        configuration: RoomConfiguration,
+        conditions: StartConditions,
+    ) -> float | None:
+        """返回有限的分钟数或让调用方使用内置结果。"""
+        units = sorted(
+            (unit.unit for unit in configuration.units),
+            key=lambda unit: unit.serial,
+        )
+        values = build_row(
+            prediction_conditions(conditions, should_keep_idle=False),
+            units=units,
+            timezone=configuration.timezone,
+        )
+        by_name = dict(zip(feature_names(units), values, strict=True))
+        args = [
+            value if math.isfinite(value) else None
+            for value in (by_name[key] for key in target.columns)
+        ]
+        try:
+            async with asyncio.timeout(_TIMEOUT_S):
+                result = await self.pool.predict(
+                    ScoreRows(target.serving, [(args, conditions.started_at)]),
+                    target.artifact,
+                    self.store,
+                )
+        except (AppError, ArtifactRejected, TimeoutError) as error:
+            _logger.warning(
+                "hvac_workflow_inference_fallback",
+                "工作流推理不可用，回退到内置预测",
+                model_version_id=str(target.id),
+                reason=type(error).__name__,
+            )
+            return None
+        value = result[0] if result else None
+        return value if value is not None and math.isfinite(value) else None
+
+
+@dataclass(frozen=True)
+class WorkflowTargets:
+    """同一房间配置下按精确范围选版本。"""
+
+    configuration: RoomConfiguration
+    targets: dict[_Scope, FrozenRegression]
+
+    def for_group(
+        self, kind: WorkflowKind, serials: list[str]
+    ) -> FrozenRegression | None:
+        """优先采用精确组合或单机版本，再用房间版本。"""
+        return self.targets.get(
+            (kind, tuple(sorted(serials)))
+        ) or self.targets.get((kind, ()))
+
+
+def _scope(item: AcWorkflowBindingIn) -> _Scope:
+    serials = item.running_set or ((item.serial,) if item.serial else ())
+    return item.kind, serials
+
+
+def _read_binding(
+    row: workflow_binding.WorkflowBindingRow,
+) -> AcWorkflowBindingIn:
+    if isinstance(row, AcWorkflowBinding):
+        scope: dict[str, object] = {"serial": row.serial or None}
+    else:
+        scope = {"running_set": row.running_set}
+    return AcWorkflowBindingIn.model_validate(
+        {"kind": row.kind, "model_version_id": row.model_version_id, **scope}
+    )
+
+
+async def _bindings(
+    session: AsyncSession, model_id: uuid.UUID
+) -> list[AcWorkflowBindingIn]:
+    rows = await workflow_binding.list_for_model(session, model_id)
+    return sorted((_read_binding(row) for row in rows), key=_scope)
+
+
+def _write_binding(
+    model_id: uuid.UUID, item: AcWorkflowBindingIn, actor: str
+) -> workflow_binding.WorkflowBindingRow:
+    if item.running_set is not None:
+        return AcWorkflowCombinationBinding(
+            model_id=model_id,
+            kind=item.kind,
+            scope_digest=sha256(json.dumps(item.running_set).encode()).digest(),
+            running_set=item.running_set,
+            model_version_id=item.model_version_id,
+            updated_by=actor,
+        )
+    return AcWorkflowBinding(
+        model_id=model_id,
+        kind=item.kind,
+        serial=item.serial or "",
+        model_version_id=item.model_version_id,
+        updated_by=actor,
+    )
+
+
+def _serving_groups(model: AcModel) -> set[tuple[str, ...]]:
+    return {tuple(sorted(group)) for group in model.serving_sets}
+
+
+async def list_bindings(
+    session: AsyncSession, model_id: uuid.UUID
+) -> list[AcWorkflowBindingOut]:
+    """查给空调详情页。"""
+    if await ac_model_crud.get(session, model_id) is None:
+        raise ModelNotFound("模型不存在")
+    return [
+        AcWorkflowBindingOut.model_validate(item.model_dump())
+        for item in await _bindings(session, model_id)
+    ]
+
+
+async def list_candidates(
+    session: AsyncSession, model_id: uuid.UUID, timezone: str
+) -> list[AcWorkflowCandidateOut]:
+    """列出当前配置可以选择的发布版本。"""
+    model = await ac_model_crud.get(session, model_id)
+    if model is None:
+        raise ModelNotFound("模型不存在")
+    configuration = await load_configuration(
+        session,
+        model.room_id,
+        timezone=timezone,
+        rules=ExtractionRules(),
+    )
+    candidates = regressions_for_scope(
+        session,
+        "hvac_source",
+        {
+            "room_id": str(model.room_id),
+            "configuration_fingerprint": configuration.fingerprint(),
+            "feature_version": FEATURE_VERSION,
+        },
+    )
+    result: list[AcWorkflowCandidateOut] = []
+    serving = _serving_groups(model)
+    async for row in candidates:
+        try:
+            source = _Source.model_validate(row.serving.get("hvac_source"))
+            item = AcWorkflowBindingIn(
+                kind=source.kind,
+                serial=source.serial,
+                running_set=source.running_set,
+                model_version_id=row.id,
+            )
+            if item.running_set is not None and item.running_set not in serving:
+                continue
+            _validate_source(row, item, model, configuration)
+        except (ModelConfigInvalid, ValidationError):
+            continue
+        result.append(_candidate_out(row, item))
+    return result
+
+
+def _candidate_out(
+    version: FrozenRegression, item: AcWorkflowBindingIn
+) -> AcWorkflowCandidateOut:
+    """提供作用范围、可编辑工作流和该版本冻结的评估。"""
+    return AcWorkflowCandidateOut(
+        kind=item.kind,
+        serial=item.serial,
+        running_set=item.running_set,
+        model_version_id=version.id,
+        name=version.name,
+        version=version.version,
+        pipeline_id=version.pipeline_id,
+        evaluation_mae=version.evaluation_mae,
+        evaluation_rmse=version.evaluation_rmse,
+    )
+
+
+async def save_bindings(
+    session: AsyncSession,
+    model_id: uuid.UUID,
+    payload: AcWorkflowBindingsIn,
+    *,
+    timezone: str,
+    actor: str,
+) -> list[AcWorkflowBindingOut]:
+    """验证整组后替换，模型行锁串行化并发保存。"""
+    model = await ac_model_crud.lock(session, model_id)
+    if model is None:
+        raise ModelNotFound("模型不存在")
+    configuration = await load_configuration(
+        session,
+        model.room_id,
+        timezone=timezone,
+        rules=ExtractionRules(),
+    )
+    keys = {_scope(item) for item in payload.bindings}
+    if len(keys) != len(payload.bindings):
+        raise ModelConfigInvalid("同一预测范围和用途只能绑定一个工作流版本")
+    version_ids = {item.model_version_id for item in payload.bindings}
+    await lock_regressions(session, version_ids)
+    versions = await regressions_by_id(session, version_ids)
+    serving = _serving_groups(model)
+    for item in payload.bindings:
+        if item.running_set is not None and item.running_set not in serving:
+            raise ModelConfigInvalid("工作流组合必须是当前模型的服务组合")
+        _resolve(versions, item, model, configuration)
+    await workflow_binding.replace(
+        session,
+        model_id,
+        [_write_binding(model_id, item, actor) for item in payload.bindings],
+    )
+    return await list_bindings(session, model_id)
+
+
+async def load_targets(
+    session: AsyncSession, model_id: uuid.UUID, timezone: str
+) -> WorkflowTargets | None:
+    """读取可用绑定，配置变化或归档时自动回到内置预测。"""
+    bindings = await _bindings(session, model_id)
+    if not bindings:
+        return None
+    model = await ac_model_crud.get(session, model_id)
+    if model is None:
+        return None
+    configuration = await load_configuration(
+        session,
+        model.room_id,
+        timezone=timezone,
+        rules=ExtractionRules(),
+    )
+    resolved: dict[_Scope, FrozenRegression] = {}
+    serving = _serving_groups(model)
+    versions = await regressions_by_id(
+        session, {item.model_version_id for item in bindings}
+    )
+    for item in bindings:
+        if item.running_set is not None and item.running_set not in serving:
+            continue
+        try:
+            resolved[_scope(item)] = _resolve(
+                versions,
+                item,
+                model,
+                configuration,
+            )
+        except ModelConfigInvalid:
+            continue
+    return WorkflowTargets(configuration, resolved)
+
+
+def _resolve(
+    versions: dict[uuid.UUID, FrozenRegression],
+    item: AcWorkflowBindingIn,
+    model: AcModel,
+    configuration: RoomConfiguration,
+) -> FrozenRegression:
+    version = versions.get(item.model_version_id)
+    if version is None:
+        raise ModelConfigInvalid("请选择已发布且可推理的对应空调回归版本")
+    _validate_source(version, item, model, configuration)
+    return version
+
+
+def _validate_source(
+    version: FrozenRegression,
+    item: AcWorkflowBindingIn,
+    model: AcModel,
+    configuration: RoomConfiguration,
+) -> None:
+    if version.target_key != _TARGETS[item.kind]:
+        raise ModelConfigInvalid("模型的预测目标与空调用途不一致")
+    try:
+        source = _Source.model_validate(version.serving.get("hvac_source"))
+    except ValidationError as error:
+        raise ModelConfigInvalid(
+            "模型版本没有可核对的空调工作流训练来源"
+        ) from error
+    if (
+        source.room_id != model.room_id
+        or source.kind != item.kind
+        or source.serial != item.serial
+        or source.running_set != item.running_set
+        or source.feature_version != FEATURE_VERSION
+        or source.configuration_fingerprint != configuration.fingerprint()
+    ):
+        raise ModelConfigInvalid(
+            "房间、运行组合、用途或达标配置和训练来源不匹配"
+        )
+    if source.kind == "hvac_startup":
+        _validate_startup_batch(source, model)
+    if not set(_scope(item)[1]) <= {
+        bound.unit.serial for bound in configuration.units
+    }:
+        raise ModelConfigInvalid("预测范围内的机组必须具有房间内的数据源绑定")
+
+    units = sorted(
+        (unit.unit for unit in configuration.units),
+        key=lambda unit: unit.serial,
+    )
+    allowed = set(feature_names(units))
+    columns = version.columns
+    if (
+        not columns
+        or len(set(columns)) != len(columns)
+        or not set(columns) <= allowed
+    ):
+        raise ModelConfigInvalid("分析模型的入口列与空调读数不匹配")
+
+
+def _validate_startup_batch(source: _Source, model: AcModel) -> None:
+    """已计算标签模式下，内置区间和工作流必须使用同一批标签。"""
+    if source.precomputed_batch_id != model.precomputed_batch_id:
+        raise ModelConfigInvalid("工作流与房间模型必须使用同一已计算开机批次")
+    if source.precomputed_batch_id is None:
+        return
+    if (
+        source.precomputed_batch_fingerprint != model.batch_fingerprint
+        or source.precomputed_batch_logic_version != model.batch_logic_version
+    ):
+        raise ModelConfigInvalid("工作流的开机批次出处与房间模型不匹配")
+
+
+def supported_startup(value: float | None, lower: float, upper: float) -> bool:
+    """仅允许工作流给出位于现有区间内的非零正常达标时长。"""
+    return (
+        value is not None
+        and 0 < value <= MAX_NORMAL_DURATION_MINUTES
+        and lower <= value <= upper
+    )
