@@ -15,6 +15,28 @@ import {
 } from '../src/cardVars'
 
 describe('未设置 = 不写值', () => {
+  it('旋转、斜切和透视可以独立配置；零值保持原画布几何', () => {
+    expect(cardVars({ panelSkewX: 0, panelSkewY: 0, panelYaw: 0 })).toEqual({})
+    expect(cardVars({ panelSkewY: 4 })).toEqual({
+      '--card-projection': 'skew(0deg, 4deg)',
+    })
+    expect(
+      cardVars({
+        panelAngle: 2,
+        panelSkewX: '-40',
+        panelSkewY: 3,
+        panelYaw: 50,
+      }),
+    ).toEqual({
+      '--card-angle': '2deg',
+      '--card-projection':
+        'perspective(1600px) rotateY(30deg) skew(-15deg, 3deg)',
+    })
+    expect(cardVars({ panelYaw: -12 })).toEqual({
+      '--card-projection': 'perspective(1600px) rotateY(-12deg)',
+    })
+  })
+
   it('空袋子一个变量都不产出，只剩四角那个恒挂的载体类', () => {
     expect(cardVars({})).toEqual({})
     expect(cardChromeClasses({})).toEqual(['dt-corners'])

@@ -130,6 +130,7 @@ function onKeydown(event: KeyboardEvent): void {
 </template>
 
 <style scoped lang="scss">
+@use '@dt/ui/mixins/dashboard-dialog' as dashboard;
 /* 浮层铺满舞台（舞台是定位上下文）；z-index 只需压过节点的 zIndex 量级 */
 .dt-node-modal {
   position: absolute;
@@ -163,10 +164,7 @@ function onKeydown(event: KeyboardEvent): void {
   flex-direction: column;
   max-width: 100%;
   max-height: 100%;
-  border: 1px solid var(--border-hover);
-  border-radius: var(--radius-md);
-  background: var(--surface-panel);
-  box-shadow: var(--fx-shadow-modal);
+  @include dashboard.frame;
   animation: dt-node-modal-rise var(--motion-enter) var(--motion-ease-enter)
     both;
 }
@@ -176,11 +174,7 @@ function onKeydown(event: KeyboardEvent): void {
 }
 
 .dt-node-modal__head {
-  display: flex;
-  align-items: center;
-  height: 40px;
-  padding: 0 44px 0 16px;
-  border-bottom: 1px solid var(--border-subtle);
+  @include dashboard.head;
 }
 
 .dt-node-modal__title {

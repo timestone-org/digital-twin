@@ -109,6 +109,22 @@
       "type": "color"
     },
     {
+      "key": "panelSkewX",
+      "type": "number"
+    },
+    {
+      "key": "panelSkewY",
+      "type": "number"
+    },
+    {
+      "key": "panelYaw",
+      "type": "number"
+    },
+    {
+      "key": "panelAngle",
+      "type": "number"
+    },
+    {
       "key": "radius",
       "type": "number"
     },
@@ -237,7 +253,8 @@
       "values": [
         "none",
         "line",
-        "hatch"
+        "hatch",
+        "ribbon"
       ]
     },
     {

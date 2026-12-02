@@ -9,6 +9,43 @@
 // 渲染路径。改这里之前先读那份文件的注释。
 
 @layer components {
+  [data-dashboard-background='atlas'] {
+    --dashboard-stage-override:
+      linear-gradient(
+        0deg,
+        color-mix(in srgb, var(--surface-base) 96%, transparent),
+        transparent 38%
+      ),
+      radial-gradient(
+        ellipse at 50% 43%,
+        color-mix(in srgb, var(--accent-secondary) 24%, var(--surface-base)),
+        color-mix(in srgb, var(--border-strong) 48%, var(--surface-base)) 44%,
+        var(--surface-base) 92%
+      );
+    --dashboard-floor: block;
+  }
+  .dt-dashboard-stage::before {
+    display: var(--dashboard-floor, none);
+    content: '';
+    position: absolute;
+    inset: -90% 0 0;
+    pointer-events: none;
+    transform: perspective(1150px) rotateX(55deg);
+    transform-origin: 50% 100%;
+    background:
+      radial-gradient(circle, var(--border-hover) 1.5px, transparent 2px) center
+        bottom / 20px 20px,
+      linear-gradient(to right, var(--border-subtle) 1px, transparent 1px)
+        center bottom / 140px 140px,
+      linear-gradient(to top, var(--border-subtle) 1px, transparent 1px) center
+        bottom / 100px 100px;
+    mask-image: linear-gradient(
+      transparent 11%,
+      var(--fx-const-opaque) 54%,
+      color-mix(in srgb, var(--fx-const-opaque) 59%, transparent) 78%,
+      color-mix(in srgb, var(--fx-const-opaque) 22%, transparent) 100%
+    );
+  }
   [data-dashboard-background='mesh'] {
     --dashboard-stage-override: var(--dashboard-mesh-image);
   }
@@ -44,14 +81,14 @@
     transition:
       border-color 0.5s ease,
       box-shadow 0.5s ease,
-      transform var(--card-hover-lift-dur, 0s) ease;
+      translate var(--card-hover-lift-dur, 0s) ease;
   }
 
   // ⚠ 故意不给 var() 兜底：未注入时整条声明「计算值时失效」→ transform 回到 none。
   // 写成 0px 会得到 translateY(0)，那仍是非 none 的 transform，会在悬停瞬间凭空
   // 造出层叠上下文与包含块
   .dt-module--card:hover {
-    transform: translateY(calc(-1 * var(--card-hover-lift)));
+    translate: 0 calc(-1 * var(--card-hover-lift));
   }
 
   // 悬停双层辉光。**用修饰类而不是纯变量做开关**：写成
@@ -107,13 +144,13 @@
   .dt-module--card.dt-card-border--glass {
     padding: var(--card-content-padding, 14px);
     transition:
-      transform var(--motion-enter) var(--motion-ease-enter),
+      translate var(--motion-enter) var(--motion-ease-enter),
       border-color var(--motion-fast);
   }
 
   @media (hover: hover) and (prefers-reduced-motion: no-preference) {
     .dt-module--card.dt-card-border--glass:hover {
-      transform: translateY(calc(-1 * var(--card-hover-lift, 1px)));
+      translate: 0 calc(-1 * var(--card-hover-lift, 1px));
       border-color: var(--card-border-hover);
     }
   }
@@ -385,7 +422,7 @@
       animation: none;
     }
     .dt-module--card:hover {
-      transform: none;
+      translate: none;
     }
   }
 }

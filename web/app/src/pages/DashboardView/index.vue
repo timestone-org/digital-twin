@@ -290,4 +290,11 @@ onBeforeUnmount(() => {
   left: 50%;
   transform: translateX(-50%);
 }
+.dt-dashboard-stage:has(:deep(.twin-scene__controls--bottom))
+  ~ .dashboard-back {
+  top: auto;
+  bottom: 4.5rem;
+  left: 50%;
+  transform: translateX(-50%);
+}
 </style>
