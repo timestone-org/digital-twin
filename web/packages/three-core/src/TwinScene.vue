@@ -13,6 +13,8 @@ import type {
   TwinSceneValues,
 } from '@dt/twin-config'
 import { defaultCameraOf, partFocusView } from '@dt/twin-config'
+import TwinSceneControlDock from './TwinSceneControlDock.vue'
+import { useSceneControlState, type SceneToolsLayout } from './panelVisibility'
 import type * as THREE from 'three'
 import { computed, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
 
@@ -23,16 +25,12 @@ import { useScenePreview, type ScenePreviewTarget } from './useScenePreview'
 import { ModelAnimations } from './modelAnimations'
 import TwinGameHint from './TwinGameHint.vue'
 import TwinPartModal from './TwinPartModal.vue'
-import TwinRoamControls from './TwinRoamControls.vue'
 import { useRoamTour } from './useRoamTour'
 import { SceneLayers, type SceneLayerValues } from './sceneLayers'
 import { partFieldValuesOf, sceneValuesOf } from './sceneValueProps'
 import { distanceContextOf } from './distanceContext'
 import type { TwinPartClick } from './partPicking'
 import TwinSceneOverlay from './TwinSceneOverlay.vue'
-import TwinSceneTools from './TwinSceneTools.vue'
-import TwinStructurePanel from './TwinStructurePanel.vue'
-import TwinViewpointBar from './TwinViewpointBar.vue'
 import { usePartClick } from './usePartClick'
 import { usePartDetail } from './usePartDetail'
 import { useRenderLoop } from './useRenderLoop'
@@ -72,7 +70,7 @@ const props = defineProps<{
    */
   focusView?: TwinFocusView | null
   /** 显示场景工具条（搜索定位 / 截图 / 测量 / 图例 / 剖切）。 */
-  showSceneTools?: boolean
+  showSceneTools?: boolean | SceneToolsLayout
   /** 截图文件名用的标题。 */
   sceneTitle?: string
   /** 显示只读结构树：浏览层级、勾选显隐、点击定位。 */
@@ -146,6 +144,7 @@ const model = useTwinModelLoad({
     // ⚠ 先摆后量：框住的必须是缩放、位移、旋转之后的模型，与编辑器同序
     placeModel()
     sceneCamera.applyInitial(asset.root)
+    viewpoints.activeId.value = defaultCameraOf(props.config.cameras)?.id ?? ''
     structure.rebuild()
     refreshLayers()
     sceneCamera.applyView(props.focusView)
@@ -171,6 +170,10 @@ const viewpoints = useViewpointSwitch({
   },
 })
 
+const { toolsLayout, panelsShown, activePanels } = useSceneControlState(
+  props,
+  viewpoints.activeId,
+)
 const tools = useSceneTools({
   core: () => core,
   element: () => containerRef.value,
@@ -281,9 +284,7 @@ function liveValues(): SceneLayerValues {
   return sceneValuesOf(props)
 }
 
-/** 详情卡片那一路。 */
 const detailValues = computed(() => partFieldValuesOf(props))
-/** 部件状态染色那一路；装配栏的连接轨用它上色。 */
 const tintValues = computed(() => sceneValuesOf(props).parts)
 
 function refreshLayers(): void {
@@ -295,7 +296,11 @@ function refreshLayers(): void {
   placeModel()
   tools.reapplyClipping()
   animations?.apply(props.config.model.animations, props.values?.animations)
-  layers?.build(props.config, liveValues(), model.index())
+  layers?.build(
+    { ...props.config, panels: activePanels.value },
+    liveValues(),
+    model.index(),
+  )
   syncPedestalDisc(core, layers?.effects.pedestalDisc() ?? null)
   // ⚠ 建完立刻按当前机位算一次：等下一帧的话，配了近距隐藏的元素会先露一帧
   layers?.applyDistanceRules(distanceContextOf(core))
@@ -357,7 +362,7 @@ onMounted(() => {
     span: modelSpan,
   })
   syncNavigationMode()
-  layers = new SceneLayers(element)
+  layers = new SceneLayers(element, detail.open)
   layers.addTo(core.scene)
   groundGrid = new GroundGridLayer(core.scene, element)
   placeModel()
@@ -398,7 +403,7 @@ watch(
   [() => props.config.model.asset, () => props.config.model.variant],
   () => void model.load(),
 )
-watch([model.status, () => props.showSceneTools], ([status, shown]) => {
+watch([model.status, () => toolsLayout.value.enabled], ([status, shown]) => {
   if (status === 'error' && detail.part.value !== null) closePartDetail()
   if ((!shown || status !== 'ready') && tools.measuring.value)
     tools.toggleMeasure()
@@ -406,6 +411,9 @@ watch([model.status, () => props.showSceneTools], ([status, shown]) => {
   tools.reapplyClipping()
 })
 watch(() => props.focusView, sceneCamera.applyView)
+watch(activePanels, (panels) => {
+  layers?.rebuildPanels(panels, props.config.anchors, liveValues().panels)
+})
 watch(() => props.previewNodes, refreshLayers)
 watch(() => props.preview?.target, scenePreview.applyTarget)
 watch(
@@ -453,30 +461,22 @@ watch(
       :error-message="model.errorMessage.value"
       :missing-nodes="model.missingNodes.value"
     />
-    <TwinSceneTools
-      v-if="showSceneTools === true"
+    <TwinSceneControlDock
+      :layout="toolsLayout"
+      :tree="showStructureTree ? structure : null"
+      :viewpoints="viewpoints"
+      :switcher="config.viewpoints"
+      :roam="roam"
+      :has-panels="config.panels.length > 0"
+      :show-panels="panelsShown"
       :ready="model.status.value === 'ready'"
       @restore="restoreInitialView"
-    />
-    <TwinStructurePanel v-if="showStructureTree === true" :tree="structure" />
-    <TwinViewpointBar
-      v-if="viewpoints.items.value.length > 0"
-      :items="viewpoints.items.value"
-      :active-id="viewpoints.activeId.value"
-      :mode="config.viewpoints.mode"
-      :keyboard="config.viewpoints.keyboard"
-      @pick="viewpoints.switchTo($event)"
-    />
-    <TwinRoamControls
-      v-if="roam.showControls.value"
-      :playing="roam.playing.value"
-      @toggle="roam.toggle()"
-      @next="roam.next()"
-      @prev="roam.prev()"
+      @toggle="panelsShown = !panelsShown"
     />
     <TwinGameHint v-if="navigationMode === 'game' && !tools.measuring.value" />
     <TwinPartModal
       :part="detail.part.value"
+      :panels="config.panels"
       :parts="config.parts"
       :current-id="detail.currentId.value"
       :values="detailValues"

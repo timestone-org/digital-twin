@@ -12,6 +12,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import * as THREE from 'three'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { PanelLayer } from '../src/panelLayer'
 import { __resetGlSnapshots, glSnapshotsWithin } from '../src/glCapture'
 import { configureTwinModelHost, resetTwinModelHost } from '../src/host'
 import type * as SceneCoreModule from '../src/sceneCore'
@@ -1192,6 +1193,34 @@ describe('地面网格', () => {
 })
 
 describe('视点切换控件', () => {
+  it('切换视点只装配对应读数牌，临时隐藏跨视点保持，再打开恢复当前组', async () => {
+    const build = vi.spyOn(PanelLayer.prototype, 'build')
+    const base = withViewpoints()
+    const wrapper = mountScene({
+      showSceneTools: { enabled: false, bottom: true, collapsed: false },
+      config: normalizeTwinConfig({
+        ...base,
+        panels: [
+          { id: 'common' },
+          { id: 'overview', cameraIds: ['c1'] },
+          { id: 'close', cameraIds: ['c2'] },
+        ],
+      }),
+    })
+    await flushPromises()
+    const ids = () => build.mock.lastCall?.[0].map((panel) => panel.id)
+    expect(ids()).toEqual(['common', 'overview'])
+    const switcher = wrapper.findAll('.twin-viewpoints__btn')
+    await switcher[1]?.trigger('click')
+    expect(ids()).toEqual(['common', 'close'])
+    await wrapper.get('[data-test="toggle-world-panels"]').trigger('click')
+    expect(ids()).toEqual([])
+    await switcher[0]?.trigger('click')
+    await wrapper.get('[data-test="toggle-world-panels"]').trigger('click')
+    expect(ids()).toEqual(['common', 'overview'])
+    wrapper.unmount()
+  })
+
   function withViewpoints(extra: Record<string, unknown> = {}): TwinConfig {
     return config({
       cameras: [
@@ -1267,6 +1296,7 @@ describe('视点切换控件', () => {
     // DtSelect 刻意不用原生 select（系统绘制的选项列表跟不上深色工业风），
     // 它画的是一个 combobox；这里认的是「不是那一排视点按钮」
     const bar = wrapper.find('[data-test="twin-viewpoint-bar"]')
+    expect(bar.classes()).toContain('twin-viewpoints--dropdown')
     expect(bar.find('[role="combobox"]').exists()).toBe(true)
     expect(bar.findAll('.twin-viewpoints__btn')).toHaveLength(0)
     wrapper.unmount()

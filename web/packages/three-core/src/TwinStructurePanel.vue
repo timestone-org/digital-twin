@@ -31,7 +31,7 @@ defineProps<{ tree: StructureTree }>()
   border: 1px solid var(--border-default);
   border-radius: var(--radius-md);
 
-  .twin-scene:has(.twin-viewpoints) > & {
+  .twin-scene:has(.twin-viewpoints) & {
     max-width: calc(56% - 16px);
   }
   &__note {

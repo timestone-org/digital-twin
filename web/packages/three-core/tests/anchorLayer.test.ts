@@ -8,6 +8,7 @@ import type {
   TwinAnchorValues,
 } from '@dt/twin-config'
 import * as THREE from 'three'
+import { CSS2DObject } from 'three/examples/jsm/renderers/CSS2DRenderer.js'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { AnchorLayer } from '../src/anchorLayer'
@@ -63,6 +64,29 @@ function labelTexts(layer: AnchorLayer): string[] {
     )
     .map((child) => child.element.textContent ?? '')
 }
+
+describe('部件读数入口', () => {
+  it('目标存在时可点，异常读数恢复后解除强调，重建时移除旧入口', () => {
+    const layer = layerOn(host())
+    const open = vi.fn()
+    const a = anchor({ detailPartId: 'compressor', alertValue: '故障' })
+    layer.build([a], new Map([['compressor', open]]))
+    const label = layer.group.children.find(
+      (o): o is CSS2DObject => o instanceof CSS2DObject,
+    )
+    const button = label?.element.querySelector('button')
+    expect(button).toBeTruthy()
+    button?.click()
+    expect(open).toHaveBeenCalledTimes(1)
+    layer.setValues({ [a.id]: { value: '故障' } })
+    expect(button?.dataset.alert).toBe('true')
+    layer.setValues({ [a.id]: { value: '运行' } })
+    expect(button?.dataset.alert).toBeUndefined()
+    layer.build([a])
+    button?.click()
+    expect(open).toHaveBeenCalledTimes(1)
+  })
+})
 
 describe('建锚点', () => {
   it('每个可见锚点建一个小球加一张标签', () => {

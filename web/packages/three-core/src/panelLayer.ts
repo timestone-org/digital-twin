@@ -10,6 +10,7 @@ import type { TwinPanelValues } from '@dt/twin-config'
 import * as THREE from 'three'
 
 import { panelPositionOf } from './distanceBasis'
+import { resolveColorSpec } from './themeColor'
 import { PanelSurface } from './panelSurface'
 import { distanceResolver, type DistanceContext } from './distanceContext'
 import { resolveVisibility } from './distanceRules'
@@ -22,6 +23,7 @@ import {
 interface PanelEntry {
   panel: TwinPanel
   label: PanelSurface
+  leader: THREE.Line<THREE.BufferGeometry, THREE.LineBasicMaterial> | null
   fields: PanelFieldView[]
 }
 
@@ -92,7 +94,7 @@ export class PanelLayer {
   /** 按模型体量算出来的基准缩放；每张牌在它之上再乘自己的倍率。 */
   private baseScale = MIN_CARD_SCALE
 
-  constructor() {
+  constructor(private readonly host: HTMLElement | null = null) {
     this.group.name = 'twin-panels'
   }
 
@@ -176,6 +178,10 @@ export class PanelLayer {
         entry.panel.visibility,
         distanceResolver(context, entry.label.position, null),
       )
+      if (entry.leader) {
+        entry.leader.visible = state.visible
+        entry.leader.material.opacity = 0.42 * state.opacity
+      }
       entry.label.visible = state.visible
       entry.label.element.style.opacity = String(state.opacity)
     }
@@ -191,6 +197,7 @@ export class PanelLayer {
   ): PanelEntry {
     const card = buildPanelCard(panel)
     const label = new PanelSurface(card.mount)
+    label.proxy.material.depthTest = panel.ignoreModelOcclusion !== true
     label.position.set(...panelPositionOf(panel, anchors))
     // 只有 fixed 档吃配置的旋转：另两档的朝向每帧被相机接管，套了也会被盖掉
     if (panel.billboard === 'fixed') {
@@ -198,13 +205,37 @@ export class PanelLayer {
     }
     label.scale.setScalar(this.baseScale * panel.style.scale)
     this.group.add(label)
-    return { panel, label, fields: card.fields }
+    const leader = this.makeLeader(panel, label.position)
+    if (leader) this.group.add(leader)
+    return { panel, label, leader, fields: card.fields }
+  }
+
+  private makeLeader(panel: TwinPanel, end: THREE.Vector3) {
+    if (!panel.leaderToOrigin || panel.offset.every((axis) => axis === 0))
+      return null
+    const start = end.clone().sub(new THREE.Vector3(...panel.offset))
+    const color = resolveColorSpec(panel.style.accent, this.host)
+    if (!color) return null
+    return new THREE.Line(
+      new THREE.BufferGeometry().setFromPoints([start, end]),
+      new THREE.LineBasicMaterial({
+        color,
+        transparent: true,
+        opacity: 0.42,
+        depthWrite: false,
+      }),
+    )
   }
 
   // ⚠ CSS3D 的 DOM 元素挂在标签层容器里，从场景图上摘下对象带不走它——
   // 漏了这一步，卸载后卡片还留在页面上飘着
   private clear(): void {
     for (const entry of this.entries) {
+      if (entry.leader) {
+        this.group.remove(entry.leader)
+        entry.leader.geometry.dispose()
+        entry.leader.material.dispose()
+      }
       entry.label.dispose()
       entry.label.element.remove()
       this.group.remove(entry.label)

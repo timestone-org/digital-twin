@@ -14,7 +14,7 @@ import { computed, inject, ref, watch } from 'vue'
 
 import { SCENE_TOOLS_KEY } from './useSceneTools'
 
-const props = defineProps<{ ready: boolean }>()
+const props = defineProps<{ ready: boolean; collapsed?: boolean }>()
 const emit = defineEmits<{ restore: [] }>()
 const tools = inject(SCENE_TOOLS_KEY)
 if (tools === undefined) throw new Error('场景工具需要场景宿主')
@@ -83,6 +83,7 @@ watch([query, () => props.ready], () => {
 <template>
   <DtDisclosure
     title="场景工具"
+    :default-open="!collapsed"
     class="twin-tools"
     data-test="twin-scene-tools"
     data-dashboard-control-corner="top-left"
@@ -238,10 +239,10 @@ watch([query, () => props.ready], () => {
   &[open] {
     width: min(16.75rem, calc(100% - 24px));
   }
-  .twin-scene:has(.twin-viewpoints) > & {
+  .twin-scene:has(.twin-viewpoints) & {
     max-width: calc(56% - 16px);
   }
-  .twin-scene:has(.twin-structure) > & {
+  .twin-scene:has(.twin-structure) & {
     max-height: calc(
       60% - var(--twin-top-inset, 12px) - var(--twin-bottom-inset, 12px)
     );

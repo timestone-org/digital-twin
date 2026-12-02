@@ -263,7 +263,11 @@ const edgeInset = computed(() =>
     <TwinScene
       :config="scene"
       :values="live"
-      :show-scene-tools="showSceneTools"
+      :show-scene-tools="{
+        enabled: showSceneTools,
+        bottom: readBoolean(config.controlsAtBottom),
+        collapsed: readBoolean(config.collapseSceneTools),
+      }"
       :show-structure-tree="showStructureTree"
       :navigation-mode="navigationMode"
       :scene-title="title"

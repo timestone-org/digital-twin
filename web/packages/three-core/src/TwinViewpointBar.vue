@@ -59,7 +59,11 @@ function shortcutOf(index: number): string | undefined {
 </script>
 
 <template>
-  <div class="twin-viewpoints" data-test="twin-viewpoint-bar">
+  <div
+    class="twin-viewpoints"
+    :class="{ 'twin-viewpoints--dropdown': mode === 'dropdown' }"
+    data-test="twin-viewpoint-bar"
+  >
     <DtSelect
       v-if="mode === 'dropdown'"
       :model-value="selected"
@@ -93,11 +97,17 @@ function shortcutOf(index: number): string | undefined {
   position: absolute;
   top: var(--twin-top-inset, 12px);
   right: 12px;
-  max-width: 13rem;
+  --viewpoint-width: 13rem;
+  max-width: min(var(--viewpoint-width), calc(100% - 24px));
+
+  &--dropdown {
+    --viewpoint-width: 19rem;
+    width: var(--viewpoint-width);
+  }
   max-height: calc(100% - var(--twin-top-inset, 12px) - 12px);
   overflow-y: auto;
-  .twin-scene:has(.twin-tools) > & {
-    max-width: min(13rem, calc(44% - 12px));
+  .twin-scene:has(.twin-tools) & {
+    max-width: min(var(--viewpoint-width), calc(44% - 12px));
   }
 
   // 悬浮面板：与详情卡片同一套底 / 描边 / 投影，3D 上面不另起一种观感
