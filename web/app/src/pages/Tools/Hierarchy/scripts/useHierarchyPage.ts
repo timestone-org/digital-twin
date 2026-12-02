@@ -31,6 +31,7 @@ export function useHierarchyPage() {
     arrange: controller.arrange,
     draw: controller.draw,
     exportFile: controller.exportFile,
+    exportTemplate: controller.exportTemplate,
     importFiles: controller.importFiles,
     history: controller.history,
   }

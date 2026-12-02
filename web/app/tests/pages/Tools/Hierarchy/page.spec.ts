@@ -22,7 +22,11 @@ import HierarchyInspector from '../../../../src/pages/Tools/Hierarchy/components
 import { project } from '../../../../src/testing/hierarchyHarness'
 import { WorkerFake } from '../../../../src/testing/hierarchyWorkerFake'
 vi.mock('@/api/hierarchy')
-const effects = { download: vi.fn(), revoke: vi.fn() }
+const effects = {
+  download: vi.fn(),
+  revoke: vi.fn(),
+  createObjectUrl: vi.fn<typeof URL.createObjectURL>(),
+}
 const time = '2026-10-19T00:00:00.000Z'
 function user(write: boolean): AuthUser {
   const permissions = write
@@ -48,7 +52,9 @@ function user(write: boolean): AuthUser {
 let stored: HierarchyProject[] = []
 beforeEach(() => {
   vi.stubGlobal('Worker', WorkerFake)
-  vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:hierarchy-test')
+  vi.spyOn(URL, 'createObjectURL').mockImplementation(
+    effects.createObjectUrl.mockReturnValue('blob:hierarchy-test'),
+  )
   vi.spyOn(URL, 'revokeObjectURL').mockImplementation(effects.revoke)
   vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(
     effects.download,
@@ -283,6 +289,7 @@ it('只读账号不出现管理入口，服务缺席有明确状态', async () =
   expect(
     wrapper.findAll('button').some((node) => node.text() === '新建项目'),
   ).toBe(false)
+  expect(wrapper.find('[aria-label="下载 Excel 模板"]').exists()).toBe(false)
   expect(wrapper.findAll('[data-port]').length).toBe(0)
   wrapper.unmount()
   vi.mocked(api.capabilities).mockRejectedValue(new Error('服务不可用'))
@@ -292,6 +299,33 @@ it('只读账号不出现管理入口，服务缺席有明确状态', async () =
   await flushPromises()
   expect(absent.text()).toContain('服务不可用')
   absent.unmount()
+})
+
+it('未选择项目时可以下载空 Excel 模板并导入为新项目', async () => {
+  stored = []
+  const wrapper = await setup()
+  await button(wrapper, '下载 Excel 模板').trigger('click')
+  await vi.waitFor(() => expect(effects.download).toHaveBeenCalledOnce())
+  expect(api.createProject).not.toHaveBeenCalled()
+
+  const template = effects.createObjectUrl.mock.calls[0]?.[0]
+  if (!(template instanceof Blob)) throw new Error('没有找到下载的 Excel 模板')
+  expect(template.type).toBe(
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  )
+  wrapper
+    .getComponent(DtFilePicker)
+    .vm.$emit('select', [new File([template], '层级图导入模板.xlsx')])
+  await vi.waitFor(() =>
+    expect(api.createProject).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: '层级图导入模板',
+        nodes: [],
+        edges: [],
+      }),
+    ),
+  )
+  wrapper.unmount()
 })
 
 it('预览中修改图纸宽度标记过期，重新生成后更新预览', async () => {

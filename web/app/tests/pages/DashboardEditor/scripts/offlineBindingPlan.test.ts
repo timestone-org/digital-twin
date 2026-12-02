@@ -1,0 +1,346 @@
+/** @fileoverview 离线绑定表的身份校验与仅绑定写回。 */
+import type {
+  BindingPayload,
+  DashboardNodePayload,
+  DashboardPayload,
+  ModuleManifest,
+} from '@dt/contracts'
+import { getModule, registerBuiltinModules } from '@dt/modules'
+import { beforeAll, describe, expect, it } from 'vitest'
+
+import {
+  listOfflineBindingSlots,
+  planOfflineBindings,
+} from '@/pages/DashboardEditor/scripts/offlineBindingPlan'
+import type {
+  OfflineBindingPoint,
+  OfflineBindingRow,
+} from '@/pages/DashboardEditor/scripts/offlineBindingTypes'
+
+const DASHBOARD_ID = '0192f0c0-0000-7000-8000-000000000001'
+const SOURCE_ID = '0192f0c0-0000-7000-8000-00000000abcd'
+const NODE_ID = '0192f0c0-0000-7000-8000-000000000002'
+const EXISTING = `${SOURCE_ID}:ahu-004#Temp`
+
+const POINT: OfflineBindingPoint = {
+  sourceCode: 'plant-opcua',
+  sourceName: '现场 OPC UA',
+  pointCode: '00123#Temp',
+  name: '机组出风温度',
+  description: null,
+  unit: '°C',
+  dataType: 'float',
+  archiveEnabled: true,
+  nodeKey: `${SOURCE_ID}:00123#Temp`,
+}
+
+const MANIFEST: ModuleManifest = {
+  type: 'test-values',
+  displayName: '设备读数',
+  category: '演示',
+  defaultSize: { width: 100, height: 50 },
+  configSchema: [],
+  bindings: [
+    { key: 'current', label: '实时读数', dataType: 'number' },
+    { key: 'curve', label: '历史曲线', dataType: 'number', isTimeSeries: true },
+    { key: 'title', label: '文字', dataType: 'string' },
+    { key: 'target', label: '目标读数', dataType: 'number' },
+  ],
+  component: () => Promise.resolve({ default: {} }),
+}
+
+const getManifest = () => MANIFEST
+
+function node(
+  overrides: Partial<DashboardNodePayload> = {},
+): DashboardNodePayload {
+  return {
+    id: NODE_ID,
+    dashboardId: DASHBOARD_ID,
+    parentId: null,
+    clientKey: null,
+    moduleType: MANIFEST.type,
+    x: 10,
+    y: 20,
+    w: 100,
+    h: 50,
+    zIndex: 1,
+    isVisible: true,
+    configJson: { __label: '送风机' },
+    createdAt: '',
+    updatedAt: '',
+    bindings: [],
+    ...overrides,
+  }
+}
+
+function dashboard(nodes: DashboardNodePayload[]): DashboardPayload {
+  return {
+    id: DASHBOARD_ID,
+    projectId: 'p1',
+    name: '设备大屏',
+    description: null,
+    designWidth: 1920,
+    designHeight: 1080,
+    themeJson: {},
+    chromeJson: {},
+    rowVersion: 5,
+    schemaVersion: 2,
+    isPublic: false,
+    createdAt: '',
+    updatedAt: '',
+    nodes,
+  }
+}
+
+function binding(
+  fieldKey: string,
+  overrides: Partial<BindingPayload> = {},
+): BindingPayload {
+  return {
+    id: `existing-${fieldKey}`,
+    nodeId: NODE_ID,
+    fieldKey,
+    sourceKind: 'opcua',
+    nodeKey: EXISTING,
+    staticValueJson: null,
+    computeJson: null,
+    detailJson: null,
+    transformJson: { scale: 0.1 },
+    createdAt: '',
+    updatedAt: '',
+    ...overrides,
+  }
+}
+
+function row(
+  fieldKey: string,
+  overrides: Partial<OfflineBindingRow> = {},
+): OfflineBindingRow {
+  return {
+    dashboardId: DASHBOARD_ID,
+    dashboardVersion: 5,
+    nodeId: NODE_ID,
+    fieldKey,
+    entityId: '',
+    targetSourceCode: POINT.sourceCode,
+    targetPointCode: POINT.pointCode,
+    rowNumber: 2,
+    ...overrides,
+  }
+}
+
+function plan(
+  screen: DashboardPayload,
+  rows: OfflineBindingRow[],
+  points = [POINT],
+) {
+  return planOfflineBindings(
+    screen,
+    listOfflineBindingSlots(screen.nodes, getManifest),
+    points,
+    rows,
+  )
+}
+
+describe('离线绑定槽', () => {
+  beforeAll(() => registerBuiltinModules())
+
+  it('只导出允许调整的来源，并推导未绑定历史槽的来源', () => {
+    const screen = node({
+      bindings: [
+        binding('title', { sourceKind: 'static', staticValueJson: '现场' }),
+      ],
+    })
+    expect(listOfflineBindingSlots([screen], getManifest)).toMatchObject([
+      { fieldKey: 'current', nodeLabel: '送风机', sourceKind: 'opcua' },
+      { fieldKey: 'curve', sourceKind: 'archive' },
+      { fieldKey: 'target', sourceKind: 'opcua' },
+    ])
+  })
+
+  it('排除现有来源与运行时绑定槽不符的行', () => {
+    const screen = node({
+      bindings: [
+        binding('curve'),
+        binding('current', { sourceKind: 'archive' }),
+      ],
+    })
+    expect(
+      listOfflineBindingSlots([screen], getManifest).map(
+        (slot) => slot.fieldKey,
+      ),
+    ).toEqual(['title', 'target'])
+  })
+
+  it('沿用 2D 连线和 3D 锚点真实绑定槽及实体标识', () => {
+    const twoD = node({
+      id: 'two-d',
+      moduleType: 'twin-2d-view',
+      configJson: {
+        twin2d: {
+          nodes: [{ id: 'source' }, { id: 'target' }],
+          edges: [
+            {
+              id: 'route',
+              from: { nodeId: 'source' },
+              to: { nodeId: 'target' },
+            },
+          ],
+        },
+      },
+    })
+    const threeD = node({
+      id: 'three-d',
+      moduleType: 'twin-view',
+      configJson: { twin: { anchors: [{ id: 'supply' }] } },
+      bindings: [binding('anchorValues[4].value', { nodeId: 'three-d' })],
+    })
+    const slots = listOfflineBindingSlots([twoD, threeD], getModule)
+    expect(
+      slots
+        .filter((slot) => slot.entityId === 'route')
+        .map((slot) => slot.fieldKey),
+    ).toEqual([
+      'edgeValues[0].active',
+      'edgeValues[0].direction',
+      'edgeValues[0].value',
+    ])
+    expect(slots.filter((slot) => slot.nodeId === 'three-d')).toMatchObject([
+      { fieldKey: 'anchorValues[0].value', entityId: 'supply' },
+    ])
+  })
+})
+
+describe('离线绑定预览', () => {
+  it('只替换点位身份并保留历史取数说明、变换和绑定 id', () => {
+    const current = binding('current')
+    const history = binding('curve', {
+      sourceKind: 'archive',
+      nodeKey: null,
+      detailJson: {
+        nodeKey: EXISTING,
+        range: { lastWindow: '7d' },
+        interval: '1h',
+        aggregate: 'max',
+        timezone: 'Asia/Shanghai',
+      },
+    })
+    const staticTitle = binding('title', {
+      sourceKind: 'static',
+      staticValueJson: '温度',
+    })
+    const original = node({ bindings: [current, history, staticTitle] })
+    const sibling = node({ id: 'sibling', parentId: NODE_ID })
+    const screen = dashboard([original, sibling])
+    const result = plan(screen, [
+      row('current'),
+      row('curve', { rowNumber: 3 }),
+    ])
+    expect(result).toMatchObject({ errorCount: 0, changeCount: 2 })
+    expect(
+      result.rows.every((entry) => entry.after.includes('00123#Temp')),
+    ).toBe(true)
+    expect(result.nodes[0]).toEqual({
+      ...original,
+      bindings: [
+        { ...current, nodeKey: POINT.nodeKey },
+        {
+          ...history,
+          detailJson: { ...history.detailJson, nodeKey: POINT.nodeKey },
+        },
+        staticTitle,
+      ],
+    })
+    expect(result.nodes[0]?.configJson).toBe(original.configJson)
+    expect(result.nodes[1]).toBe(sibling)
+    expect(original.bindings[0]?.nodeKey).toBe(EXISTING)
+  })
+
+  it('新建实时和归档绑定，缺省使用一小时历史窗', () => {
+    const screen = dashboard([node()])
+    const result = plan(screen, [
+      row('current'),
+      row('curve', { rowNumber: 3 }),
+    ])
+    expect(result.nodes[0]?.bindings).toMatchObject([
+      { fieldKey: 'current', sourceKind: 'opcua', nodeKey: POINT.nodeKey },
+      {
+        fieldKey: 'curve',
+        sourceKind: 'archive',
+        nodeKey: null,
+        detailJson: { nodeKey: POINT.nodeKey, range: { lastWindow: '1h' } },
+      },
+    ])
+    expect(result.nodes[0]?.bindings[0]?.id).not.toBe(
+      result.nodes[0]?.bindings[1]?.id,
+    )
+  })
+
+  it('拒绝错误大屏、旧版本、实体变化、未知或占用的槽及非精确点位', () => {
+    const screen = dashboard([
+      node({
+        bindings: [
+          binding('title', { sourceKind: 'static', staticValueJson: '温度' }),
+        ],
+      }),
+    ])
+    for (const invalid of [
+      row('current', { dashboardId: 'other' }),
+      row('current', { dashboardVersion: 4 }),
+      row('current', { entityId: 'old-entity' }),
+      row('doesNotExist'),
+      row('title'),
+      row('current', { targetPointCode: '00123#temp' }),
+      row('current', { targetPointCode: '' }),
+    ]) {
+      const result = plan(screen, [invalid, row('target', { rowNumber: 3 })])
+      expect(result.errorCount).toBe(1)
+      expect(result.nodes).toBe(screen.nodes)
+    }
+  })
+
+  it('拒绝重复行、未归档或文本历史点位', () => {
+    const screen = dashboard([node()])
+    const duplicate = plan(screen, [
+      row('current'),
+      row('current', { rowNumber: 3 }),
+    ])
+    expect(duplicate.errorCount).toBe(2)
+    expect(duplicate.nodes).toBe(screen.nodes)
+    expect(
+      plan(screen, [row('curve')], [{ ...POINT, archiveEnabled: false }])
+        .rows[0]?.message,
+    ).toContain('未启用归档')
+    expect(
+      plan(screen, [row('curve')], [{ ...POINT, dataType: 'string' }]).rows[0]
+        ?.message,
+    ).toContain('文本点位')
+  })
+
+  it('忽略未填写的行，已绑定同一点位不制造写入', () => {
+    const screen = dashboard([
+      node({ bindings: [binding('current', { nodeKey: POINT.nodeKey })] }),
+    ])
+    const result = plan(screen, [
+      row('current'),
+      row('curve', { targetSourceCode: '', targetPointCode: '', rowNumber: 3 }),
+    ])
+    expect(result.rows.map(({ status }) => status)).toEqual(['unchanged'])
+    expect(result.rows[0]?.message).toBe('无需更改')
+    expect(result.changeCount).toBe(0)
+    expect(result.nodes).toBe(screen.nodes)
+  })
+
+  it('对允许应用的类型差异给出提示', () => {
+    const result = plan(
+      dashboard([node()]),
+      [row('current')],
+      [{ ...POINT, dataType: 'string' }],
+    )
+    expect(result.rows[0]).toMatchObject({
+      status: 'change',
+      message: expect.stringContaining('请核对'),
+    })
+  })
+})

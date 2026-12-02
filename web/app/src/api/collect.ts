@@ -71,10 +71,12 @@ function idempotent(key: string): Record<'Idempotency-Key', string> {
 /** 分页列出数据源，每行带采集运行态。 */
 export async function listSources(
   query: SourceQuery = {},
+  signal?: AbortSignal,
 ): Promise<Page<CollectSource>> {
   return await requestData<Page<CollectSource>>(
     '/collect-sources',
     onPlatform({
+      signal,
       query: {
         q: query.q,
         protocol: query.protocol,
