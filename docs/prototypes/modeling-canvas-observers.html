@@ -1,0 +1,406 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>训练画布 · 节点评审样稿</title>
+<style>
+  :root { color-scheme: light; font-size: clamp(14px, .92vw, 26px); --ink:#203733; --muted:#546d66; --green:#066c53; --green-light:#e1f3eb; --border:#cbdad2; --blue:#356a95; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:1rem/1.45 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif; color:var(--ink); background:#f0f4ef; }
+  button,select { font:inherit; color:inherit; }
+  button { cursor:pointer; }
+  button:disabled { cursor:default; opacity:.56; }
+  button:focus-visible,select:focus-visible { outline:.17rem solid #0868ab; outline-offset:.16rem; }
+  button,select { border:1px solid var(--border); background:white; border-radius:.42rem; }
+  button:hover:enabled { border-color:var(--green); color:var(--green); }
+  h1,h2,h3,p { margin:0; }
+  .app-header { background:#17372f; color:#eaf6ed; }
+  .app-header>div,main { max-width:109rem; margin:auto; }
+  .app-header>div { height:3.25rem; padding:0 2rem; display:flex; align-items:center; gap:1rem; }
+  .brand { font-weight:720; letter-spacing:.03em; }
+  .brand-symbol { display:inline-flex; align-items:center; justify-content:center; width:1.45rem; height:1.45rem; margin-right:.47rem; border:1px solid #a2d8bd; border-radius:.4rem; vertical-align:middle; }
+  .section-label { color:#c4d7c9; font-size:.83rem; padding-left:1rem; border-left:1px solid #527464; }
+  .demo { margin-left:auto; font-size:.8rem; }
+  main { padding:1.25rem 2rem; }
+  .heading,.toolbar,.status-row,.legend,.controls,.node header,.observer header,.card-actions,.scenario-top,.head-right { display:flex; align-items:center; }
+  .heading { justify-content:space-between; gap:1rem; margin-bottom:1rem; }
+  h1 { font-size:1.75rem; font-weight:710; letter-spacing:-.04em; }
+  .intro { color:var(--muted); font-size:.88rem; margin-top:.18rem; }
+  .controls { gap:1rem; }
+  label { display:block; font-size:.78rem; color:var(--muted); }
+  label select { display:block; margin-top:.2rem; padding:.35rem 1.4rem .35rem .55rem; background-color:#fff; font-size:.87rem; }
+  .workspace { display:grid; grid-template-columns:minmax(0,1fr) clamp(16rem,20vw,24rem); border:1px solid #bdcfc2; border-radius:.85rem; overflow:hidden; background:#fff; }
+  .sheet { min-width:0; background-color:#f6f9f3; background-image:radial-gradient(#c8d4c9 .8px, transparent .9px); background-size:1rem 1rem; }
+  .toolbar { background:#ffffffdc; justify-content:space-between; gap:.5rem; padding:.6rem 1.35rem; border-bottom:1px solid #d7e1d8; }
+  .toolbar strong { font-size:.94rem; }
+  .legend { gap:1rem; color:var(--muted); font-size:.75rem; }
+  .legend span { display:inline-flex; align-items:center; gap:.34rem; }
+  .legend i { width:1.45rem; border-top:2px solid #698478; }
+  .legend .ob-edge { border-top:2px dashed #187a68; }
+  .board { position:relative; isolation:isolate; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); align-items:start; column-gap:clamp(4.3rem,6vw,8rem); row-gap:2.7rem; padding:1.5rem clamp(2.7rem,4vw,5.5rem) 1.4rem; }
+  #wires { position:absolute; inset:0; width:100%; height:100%; z-index:-1; overflow:visible; pointer-events:none; }
+  .node,.observer { position:relative; background:#fff; border:1px solid #aabeb0; border-radius:.73rem; min-width:0; box-shadow:0 2px 4px #28402b0b; }
+  .node header,.observer header { gap:.55rem; padding:.63rem .8rem; border-bottom:1px solid #e1e8e1; }
+  .node h3,.observer h3 { font-size:1rem; }
+  .icon { display:inline-grid; place-items:center; width:1.65rem; height:1.65rem; border-radius:.4rem; background:#e8efe5; color:#3b6651; flex-shrink:0; }
+  .icon.blue { background:#e7eff6; color:#3a6d98; }
+  .icon svg,.brand-symbol svg { width:1rem; height:1rem; fill:none; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; }
+  .pill { margin-left:auto; padding:.1rem .42rem; border-radius:1rem; color:#2a6248; background:#eaf4eb; font-size:.7rem; white-space:nowrap; }
+  .pill.pending { background:#f0eee7; color:#655b44; }
+  .card-main { padding:.6rem .8rem; font-size:.84rem; }
+  .specs { display:grid; grid-template-columns:auto 1fr; gap:.14rem .8rem; margin:0; }
+  .specs dt,.caption,.code,.note { color:var(--muted); }
+  .specs dd { margin:0; text-align:right; }
+  .ratio { margin:.5rem 0 .2rem; height:.27rem; background:#c7ded4; border-radius:.2rem; overflow:hidden; }
+  .ratio i { display:block; width:80%; height:100%; background:#49866d; }
+  .caption { font-size:.74rem; }
+  .summary { display:flex; gap:.65rem; align-items:baseline; margin-top:.35rem; color:#1c614a; }
+  .summary strong { font-size:1.18rem; }
+  .ports { padding:.25rem 0 .4rem; border-top:1px solid #e9eee8; }
+  .port-row { min-height:1.48rem; display:flex; align-items:center; justify-content:space-between; gap:.5rem; }
+  .port { position:relative; display:inline-flex; align-items:center; font-size:.75rem; padding:.06rem .6rem; color:var(--muted); background:#fff; }
+  button.port { border:1px solid transparent; border-radius:.25rem 0 0 .25rem; }
+  .port button { border:0; }
+  .port.out { margin-left:auto; }
+  .port[data-source].selected { background:var(--green-light); color:var(--green); }
+  .port-dot { position:absolute; width:.62rem; height:.62rem; top:50%; transform:translateY(-50%); border-radius:50%; border:2px solid #698477; background:white; }
+  .port.in .port-dot { left:-.34rem; }
+  .port.out .port-dot { right:-.37rem; }
+  .port.selected .port-dot { border-color:#00715a; background:#00715a; }
+  .port.model .port-dot { border-radius:1px; border-color:var(--blue); }
+  .observer { border-color:#92bda8; }
+  .obs-origin { position:absolute; width:.62rem; height:.62rem; border-radius:50%; background:white; border:2px solid #187a68; top:-.34rem; left:54%; }
+  .observer header { justify-content:space-between; }
+  .observer header span { font-size:.73rem; color:var(--green); }
+  .sub { color:var(--muted); font-size:.76rem; margin-top:.1rem; }
+  .chart-button { display:block; width:100%; border:0; padding:.4rem .7rem; background:#fff; border-radius:0 0 .7rem .7rem; text-align:left; }
+  .chart-button:hover:enabled { background:#f6faf6; }
+  .chart { display:block; width:100%; height:7.1rem; }
+  .chart text { font-family:inherit; fill:#50655e; font-size:10px; }
+  .chart text.label { fill:#213f34; font-weight:600; }
+  .chart-foot { display:flex; justify-content:space-between; font-size:.69rem; color:var(--muted); gap:.3rem; }
+  .expand { color:var(--green); }
+  .empty,.stub { display:grid; place-content:center; gap:.4rem; text-align:center; padding:.85rem; }
+  .empty { min-height:7.6rem; }
+  .empty strong,.stub strong { font-size:.92rem; }
+  .empty span,.stub span { color:var(--muted); font-size:.76rem; }
+  .stub { min-height:8.4rem; align-self:center; position:relative; background:#f3f7f1d9; border:1px dashed #a7bda9; border-radius:.7rem; }
+  .stub button { margin:.15rem auto 0; width:fit-content; padding:.28rem .65rem; background:#f9fcf8; font-size:.79rem; color:var(--green); }
+  .inspector { border-left:1px solid #cbdad2; background:#fff; padding:1.05rem 1.15rem; }
+  .inspector h2 { font-size:1.1rem; }
+  .inspector label { margin-top:1rem; }
+  .inspector select { width:100%; }
+  .code { font: .73rem/1.5 ui-monospace,SFMono-Regular,Menlo,monospace; overflow-wrap:anywhere; margin:.4rem 0 1rem; }
+  .label { font-size:.74rem; color:var(--muted); margin-bottom:.42rem; }
+  .choice { display:block; width:100%; text-align:left; background:#f7faf6; border-radius:.45rem; padding:.6rem .65rem; margin:.38rem 0; }
+  .choice b { display:block; font-size:.88rem; }
+  .choice small { display:block; margin-top:.12rem; color:var(--muted); font-size:.73rem; }
+  .choice[aria-pressed=true] { border-color:#43886d; box-shadow:inset .17rem 0 #43886d; background:#eef6ef; }
+  .reason { font-size:.8rem; margin:.68rem 0; min-height:2.3rem; color:#3e6655; }
+  .reason.blocked { color:#825423; }
+  .primary { background:var(--green); color:white; border:0; padding:.51rem .9rem; font-weight:620; width:100%; font-size:.85rem; }
+  .primary:hover:enabled { background:#0c5745; color:white; }
+  .detail { margin-top:1rem; border-top:1px solid var(--border); padding-top:.62rem; }
+  .status-row { justify-content:space-between; padding:.19rem 0; font-size:.76rem; gap:.5rem; }
+  .status-row span { color:var(--muted); }
+  #announcement { color:var(--green); font-size:.77rem; margin-top:.4rem; }
+  .scenarios { margin-top:.75rem; border:1px solid var(--border); border-radius:.65rem; background:#fff; padding:.6rem 1rem; }
+  .scenario-top { gap:.7rem; flex-wrap:wrap; }
+  .scenario-top strong { font-size:.88rem; }
+  .tabs { display:flex; gap:.35rem; margin:0 .3rem; }
+  .tabs button { border-color:transparent; background:#f2f5f1; padding:.2rem .55rem; font-size:.76rem; }
+  .tabs button[aria-pressed=true] { background:var(--green-light); color:var(--green); }
+  .scenario-desc { color:var(--muted); font-size:.78rem; }
+  #walk { margin-left:auto; font-size:.78rem; padding:.26rem .58rem; }
+  dialog { width:min(46rem,85vw); max-height:88vh; overflow:hidden; border:1px solid var(--border); color:var(--ink); padding:1.4rem; border-radius:.75rem; }
+  dialog[open] { display:flex; flex-direction:column; }
+  #detail-chart { overflow-y:auto; overscroll-behavior:contain; margin-top:.65rem; min-height:0; }
+  dialog::backdrop { background:#132a2390; }
+  dialog header { flex-shrink:0; display:flex; align-items:center; justify-content:space-between; gap:1rem; }
+  dialog button { padding:.32rem .65rem; font-size:.85rem; }
+  dialog h2 { font-size:1.35rem; }
+  dialog .chart { margin:.25rem 0; height:min(36vh,20rem); }
+  dialog table { width:100%; margin-top:1rem; border-collapse:collapse; font-variant-numeric:tabular-nums; }
+  dialog caption { text-align:left; font-size:.86rem; font-weight:650; margin-bottom:.3rem; }
+  dialog th,dialog td { padding:.35rem .55rem; border-bottom:1px solid var(--border); font-size:.8rem; text-align:right; }
+  dialog thead { background:#eff6ef; }
+  dialog :is(th,td):first-child { text-align:left; }
+  @media(max-width:1120px) { main { padding:.8rem 1rem; } .workspace { grid-template-columns:minmax(0,1fr) 16rem; } .board { padding-inline:2rem; column-gap:3.4rem; } }
+  @media(max-height:760px) { main { padding-top:.8rem; } .heading { margin-bottom:.65rem; } .board { padding-block:1rem; row-gap:2.1rem; } .chart { height:6.65rem; } }
+</style>
+</head>
+<body>
+<div class="app-header"><div><strong class="brand"><span class="brand-symbol" aria-hidden="true"><svg viewBox="0 0 20 20"><path d="m3 6 7-4 7 4v8l-7 4-7-4zm0 0 7 4 7-4m-7 4v8"/></svg></span>DigitalTwin</strong><span class="section-label">数据分析 / 建模画布</span><span class="demo">交互样稿 · 示例数据</span></div></div>
+<main>
+  <div class="heading"><div><h1>训练过程观察</h1><p class="intro">从算子的输出端挂一张图，看看哪个步骤可以画、什么时候有结果。</p></div><div class="controls">
+    <label>示例流程<select id="task"><option value="regression">功率预测 · 回归</option><option value="classification">运行状态 · 分类</option></select></label>
+    <label>运行场景<select id="phase"><option value="ready">步骤已完成</option><option value="idle">尚未运行</option><option value="partial">切分完成 · 模型运行中</option><option value="single">打分只有一对有效值</option><option value="sparse">打分没有有效数值对</option><option value="history">历史运行 · 只读</option></select></label>
+  </div></div>
+  <div class="workspace">
+    <section class="sheet" aria-label="训练工作流"><div class="toolbar"><strong id="board-title">功率预测工作流</strong><div class="legend"><span><i></i>训练数据流</span><span><i class="ob-edge"></i>观察分支</span></div></div>
+      <div class="board" id="board"><svg id="wires" aria-hidden="true"></svg><article class="node" id="split-card"></article><article class="node" id="model-card"></article><div id="missing-slot"></div><div id="scatter-slot"></div></div>
+    </section>
+    <aside class="inspector"><h2>挂载可视化</h2>
+      <label>观察哪个输出<select id="source"><option value="test">训练测试切分 / 测试集</option><option value="scored">线性回归 / 打分</option><option value="model">线性回归 / 模型</option></select></label><p class="code" id="port-code"></p>
+      <p class="label">观察图类型</p>
+      <button class="choice" data-chart="missing"><b>各字段缺失率</b><small>每列缺失数 ÷ 当前输出行数</small></button>
+      <button class="choice" data-chart="scatter"><b>真实值–预测值</b><small>每个点对应一个回归测试样本</small></button>
+      <p class="reason" id="reason"></p><button class="primary" id="attach">挂到这个输出</button>
+      <div class="detail"><div class="status-row"><span>查看运行</span><b id="run"></b></div><div class="status-row"><span>已挂观察图</span><b id="count"></b></div></div>
+      <p id="announcement" role="status"></p>
+    </aside>
+  </div>
+  <section class="scenarios"><div class="scenario-top"><strong>试走一遍</strong><div class="tabs" aria-label="演示路径"><button data-guide="missing">观察测试集</button><button data-guide="denied">检查错误挂法</button><button data-guide="pending">等待打分</button></div><span class="scenario-desc" id="guide-desc"></span><button id="walk"></button></div></section>
+</main>
+<dialog id="detail" aria-labelledby="detail-title" aria-describedby="detail-sub"><header><div><h2 id="detail-title"></h2><p id="detail-sub" class="sub"></p></div><button id="close" autofocus>关闭</button></header><div id="detail-chart"></div></dialog>
+<script>
+// 模型与规则均来自内存中的示例，切换运行不向服务器发请求。
+const Demo = (() => {
+  const labels = { missing:'各字段缺失率', scatter:'真实值–预测值' };
+  const tasks = {
+    regression:{ name:'线性回归', code:'linear_regression', goal:'有功功率', title:'功率预测工作流' },
+    classification:{ name:'逻辑回归', code:'logistic_regression', goal:'运行状态', title:'运行状态分类工作流' }
+  };
+  const powers = [34,41,46,48,51,53,55,58,61,63,65,66,70,71,73,78,81,84,87,91];
+  const errors = [4,-3,6,-5,2,-6,6,-4,4,1,-6,3,-5,7,-2,5,-5,3,-2,4];
+  function initial() {
+    return { task:'regression', phase:'ready', source:'scored', chart:'scatter',
+      attached:{ regression:['scored.scatter'],classification:[] } };
+  }
+  function change(state, changes) { return {...state,...changes}; }
+  function match(source, chart, task) {
+    if (source === 'model') return '模型端口给出拟合参数。绘图需要逐行数据，可改选「打分」或「测试集」。';
+    if (chart === 'missing') return source === 'test' ? '' : '打分口提供真实值与预测值。要核对原始字段的缺失率，请选切分算子的「测试集」。';
+    if (source !== 'scored') return '测试集里有真实标签，尚无模型预测。请接回归算子的「打分」输出。';
+    if (task !== 'regression') return '分类打分给出类别标签。真实值–预测值散点需要连续数值的回归打分。';
+    return '';
+  }
+  function visible(state) {
+    if (state.phase === 'history') return state.task === 'regression' ? ['scored.scatter'] : [];
+    return state.attached[state.task];
+  }
+  function attach(state) {
+    const key = state.source + '.' + state.chart;
+    const current = state.attached[state.task];
+    if (state.phase === 'history' || match(state.source,state.chart,state.task) || current.includes(key)) return state;
+    return change(state,{attached:{...state.attached,[state.task]:[...current,key]}});
+  }
+  function step(state, source) {
+    if (state.phase === 'idle') return '未运行';
+    if (state.phase === 'partial' && source !== 'test') return '运行中';
+    return '已完成';
+  }
+  function rows(state, source) {
+    if (step(state,source) !== '已完成') return [];
+    const size = ['single','sparse'].includes(state.phase) ? 1 : powers.length;
+    return powers.slice(0,size).map((power,i) => {
+      const truth = state.task === 'regression' ? power : Number(power >= 60);
+      const predicted = state.task === 'regression' ? power + errors[i] : Number(power + errors[i] >= 60);
+      if (source === 'scored') return {'真实值':truth,'预测值':state.phase === 'sparse' ? null : predicted};
+      return {'温度':12+i,'流量':20+i,'班次说明':i%5 ? '早班' : null,'现场备注':i%2 ? '巡检' : null,[tasks[state.task].goal]:truth};
+    });
+  }
+  function chartData(state,key) {
+    const [source,chart] = key.split('.');
+    const waiting = step(state,source);
+    if (waiting !== '已完成') return {empty: waiting === '未运行' ? '等待运行' : '等待打分步骤完成',hint:'该输出的本次结果尚未就绪。'};
+    const records = rows(state,source);
+    if (chart === 'scatter') {
+      const pairs = records.map(row => [row['真实值'],row['预测值']]).filter(pair => pair.every(Number.isFinite));
+      if (!pairs.length) return {empty:'有效样本不足',hint:'来源摘要样本 '+records.length+' 行，0 对有效。真实值或预测值缺失，无法定位散点。'};
+      return {pairs, count:records.length};
+    }
+    const fields = Object.keys(records[0]).map(name => {
+      const missing = records.filter(row=>row[name] == null).length;
+      return {name,missing,rate:missing/records.length};
+    });
+    return {fields:fields.sort((a,b)=>b.rate-a.rate),count:records.length};
+  }
+  return {initial,change,match,attach,visible,step,rows,chartData,labels,tasks};
+})();
+</script>
+<script>
+const $ = id=>document.getElementById(id);
+let state = Demo.initial();
+let selectedGuide = 'missing';
+let guideStep = 0;
+let notice = '';
+const guides = {
+  missing:{ desc:'给切分出的测试集挂一张字段缺失率图。', steps:['选择测试集','挂缺失率图','放大查看'] },
+  denied:{ desc:'比较模型端口与分类打分的拒接原因。',steps:['选择模型端口','切换分类打分'] },
+  pending:{ desc:'沿着同一个观察分支，查看两步训练的先后。',steps:['切到尚未运行','完成数据切分','完成模型打分'] }
+};
+const glyphs = {
+  split:'<path d="M3 10h4c4 0 3-5 7-5h3m-3-3 3 3-3 3M7 10c4 0 3 5 7 5h3m-3-3 3 3-3 3"/>',
+  model:'<path d="M3 3v14h14M5 13l4-5 3 2 5-6"/>'
+};
+function icon(kind) {
+  return '<span aria-hidden="true" class="icon '+(kind==='model'?'blue':'')+'"><svg viewBox="0 0 20 20">'+glyphs[kind]+'</svg></span>';
+}
+function apply(changes, message='') { state=Demo.change(state,changes);notice=message;render(); }
+function sourceLabel(source) {
+  return source==='test' ? '训练测试切分 / 测试集' : Demo.tasks[state.task].name + (source==='scored'?' / 打分':' / 模型');
+}
+function stepBadge(source) {
+  const value = Demo.step(state,source);
+  return '<span class="pill '+(value==='已完成'?'':'pending')+'">'+value+'</span>';
+}
+function port(side,id,label,source) {
+  const tag = source?'button':'span';
+  const active = source && source===state.source;
+  const action = source ? ' data-source="'+source+'" aria-label="观察'+label+'输出" aria-pressed="'+active+'"' : '';
+  return '<'+tag+' class="port '+side+(active?' selected':'')+(source==='model'?' model':'')+'"'+action+'>'+label+'<i id="'+id+'" class="port-dot"></i></'+tag+'>';
+}
+function cards() {
+  const task=Demo.tasks[state.task];
+  const records=Demo.rows(state,'test');
+  const scored=Demo.rows(state,'scored');
+  $('board-title').textContent=task.title;
+  $('split-card').innerHTML='<header>'+icon('split')+'<h3>训练测试切分</h3>'+stepBadge('test')+'</header>'+
+    '<div class="card-main"><dl class="specs"><dt>目标列</dt><dd>'+task.goal+'</dd><dt>切分</dt><dd>按时间顺序</dd></dl><div class="ratio"><i></i></div><div class="caption">'+
+    (records.length?'训练 '+records.length*4+' 行　/　测试 '+records.length+' 行':'配置比例　训练 80% / 测试 20%')+'</div></div>'+
+    '<div class="ports"><div class="port-row">'+port('in','frame-in','输入表')+port('out','train-out','训练集')+'</div><div class="port-row">'+port('out','test-out','测试集','test')+'</div></div>';
+  $('model-card').innerHTML='<header>'+icon('model')+'<h3>'+task.name+'</h3>'+stepBadge('scored')+'</header>'+
+    '<div class="card-main"><dl class="specs"><dt>任务</dt><dd>'+(state.task==='regression'?'连续值回归':'二元分类')+'</dd><dt>输入特征</dt><dd>温度、流量</dd></dl>'+
+    '<div class="summary">'+(scored.length?'<strong>'+scored.length+'</strong> 行测试打分':'<span class="caption">等待本次测试打分</span>')+'</div></div>'+
+    '<div class="ports"><div class="port-row">'+port('in','train-in','训练集')+port('out','model-out','模型','model')+'</div><div class="port-row">'+port('in','test-in','测试集')+port('out','scored-out','打分','scored')+'</div></div>';
+}
+function chartMarkup(data) {
+  if(data.fields) {
+    const rows=data.fields.map(({name,rate},i)=>{
+      const y=22+i*17;
+      return '<text x="8" y="'+y+'">'+name+'</text><rect x="76" y="'+(y-8)+'" width="149" height="6" rx="2" fill="#e2ede5"/><rect x="76" y="'+(y-8)+'" width="'+(149*rate)+'" height="6" rx="2" fill="#1c866b"/><text text-anchor="end" x="260" y="'+y+'">'+Math.round(rate*100)+'%</text>';
+    }).join('');
+    return '<svg class="chart" viewBox="0 0 270 105" role="img" aria-label="各字段缺失率">'+rows+'</svg>';
+  }
+  const low = 30;
+  const high = 100;
+  const span = 84;
+  const left = 71;
+  const bottom = 94;
+  const scale = span/(high-low);
+  const toX = v=>left+(v-low)*scale;
+  const toY = v=>bottom-(v-low)*scale;
+  const grid=[30,60,90].map(v=>'<path d="M'+left+' '+toY(v)+' h'+span+'" stroke="#e1e9e1"/><text x="65" y="'+(toY(v)+3)+'" text-anchor="end">'+v+'</text><text x="'+toX(v)+'" y="108" text-anchor="middle">'+v+'</text>').join('');
+  const points=data.pairs.map(([a,p])=>'<circle cx="'+toX(a)+'" cy="'+toY(p)+'" r="2.7" fill="#177760" stroke="white" stroke-width=".65"/>').join('');
+  return '<svg class="chart" viewBox="0 0 224 114" role="img" aria-label="真实值与预测值的等尺度散点图"><text x="5" y="14" class="label">预测值 (kW)</text>'+grid+
+    '<path d="M71 10 V94 H155" stroke="#90a497" fill="none"/><path data-ideal-line d="M71 94 L155 10" stroke="#80a69b" stroke-dasharray="4 3"/>'+points+
+    '<text x="160" y="97" class="label">真实值 (kW)</text></svg>';
+}
+function valuesTable(data) {
+  const fields=Boolean(data.fields);
+  const headings=fields?['字段','缺失行数','总行数','缺失率']:['样本','真实值 (kW)','预测值 (kW)'];
+  const values=fields
+    ? data.fields.map(f=>[f.name,f.missing,data.count,Math.round(f.rate*100)+'%'])
+    : data.pairs.map((pair,i)=>[i+1,...pair]);
+  const body=values.map(row=>'<tr><th scope="row">'+row[0]+'</th>'+row.slice(1).map(v=>'<td>'+v+'</td>').join('')+'</tr>').join('');
+  return '<table><caption>'+(fields?'字段缺失明细':'来源摘要中的有效样本')+'</caption><thead><tr>'+headings.map(k=>'<th scope="col">'+k+'</th>').join('')+'</tr></thead><tbody>'+body+'</tbody></table>';
+}
+function figure(key,large=false) {
+  const [,chart]=key.split('.');
+  const d=Demo.chartData(state,key);
+  if(d.empty) return '<div class="empty"><strong>'+d.empty+'</strong><span>'+d.hint+'</span></div>';
+  const footer=chart==='missing'
+    ? '全帧 '+d.count+' 行 · 覆盖 '+d.fields.length+' / '+d.fields.length+' 列'
+    : '来源摘要样本 '+d.count+' 行 · '+d.pairs.length+' 对有效';
+  if(large) return chartMarkup(d)+'<div class="chart-foot">'+footer+(d.pairs?' · 虚线表示预测值等于真实值':'')+' · 示例数据</div>'+valuesTable(d);
+  return '<button class="chart-button" data-open="'+key+'" aria-label="放大'+Demo.labels[chart]+'">'+chartMarkup(d)+'<span class="chart-foot"><span>'+footer+'</span><span class="expand">放大 ↗</span></span></button>';
+}
+function observer(key) {
+  const [source,chart]=key.split('.');
+  return '<article class="observer" style="margin-bottom:.4rem" data-observer="'+key+'"><i class="obs-origin"></i><header><div><h3>'+Demo.labels[chart]+'</h3><p class="sub">'+sourceLabel(source)+'</p></div><span>观察图</span></header>'+figure(key)+'</article>';
+}
+function stub(source) {
+  const chart=source==='test'?'missing':'scatter';
+  if (state.phase==='history') return '<div class="stub"><strong>本次未挂观察图</strong><span>历史运行只展示当时记录的结果。</span></div>';
+  return '<div class="stub"><strong>'+ (source==='test'?'观察测试集':'观察打分结果')+'</strong><span>'+ (source==='test'?'切分后，哪些字段还缺数据？':'选取与任务类型相符的图。')+'</span><button data-pick="'+source+'" data-suggest="'+chart+'">选择这个输出</button></div>';
+}
+function openDetail(key) {
+  const [source,chart]=key.split('.');
+  $('detail-title').textContent=Demo.labels[chart];$('detail-sub').textContent=sourceLabel(source)+' · '+$('run').textContent;
+  $('detail-chart').innerHTML=figure(key,true);$('detail').showModal();
+}
+function inspector() {
+  $('source').options[1].textContent=sourceLabel('scored');$('source').options[2].textContent=sourceLabel('model');
+  $('task').value=state.task;$('phase').value=state.phase;$('source').value=state.source;
+  $('port-code').textContent=(state.source==='test'?'split_dataset':Demo.tasks[state.task].code)+'.'+state.source;
+  const why=Demo.match(state.source,state.chart,state.task);
+  const current=Demo.visible(state);
+  const already=current.includes(state.source+'.'+state.chart);
+  const frozen=state.phase==='history';
+  $('reason').textContent=why || (frozen?'历史运行只读，可查看当时已挂的图。':state.chart==='missing'?'此端口有带列名的逐行数据，可逐列统计。':'此端口有同一测试样本的连续真实值与预测值。');
+  $('reason').classList.toggle('blocked',!!why);
+  $('attach').disabled=Boolean(why)||already||frozen;
+  $('attach').textContent=frozen?'历史运行只读':why?'此输出不兼容':already?'已挂到此输出':'挂到这个输出';
+  const runIds={ready:'示例 A · 已完成',history:'示例 A · 历史',idle:'尚无运行',partial:'示例 B · 运行中',sparse:'示例 C · 已完成',single:'示例 D · 已完成'};
+  $('run').textContent=runIds[state.phase];$('count').textContent=current.length+' 张';$('announcement').textContent=notice;
+  document.querySelectorAll('[data-chart]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.chart===state.chart));
+}
+function wires() {
+  const bounds=$('board').getBoundingClientRect();
+  function pos(el) { const r=el.getBoundingClientRect(); return {x:r.x+r.width/2-bounds.x,y:r.y+r.height/2-bounds.y}; }
+  function path(d,observation) {return '<path d="'+d+'" stroke="'+(observation?'#167766':'#728a78')+'" stroke-width="'+(observation?'1.7':'2')+'" fill="none" '+(observation?'stroke-dasharray="5 4"':'')+'/>';}
+  let drawing='';
+  for(const kind of ['train','test']){
+    const a=pos($(kind+'-out')),b=pos($(kind+'-in')),dx=(b.x-a.x)*.55;
+    drawing+=path('M'+a.x+' '+a.y+' C'+(a.x+dx)+' '+a.y+' '+(b.x-dx)+' '+b.y+' '+b.x+' '+b.y,false);
+  }
+  document.querySelectorAll('[data-observer]').forEach(card=>{
+    const source=card.dataset.observer.split('.')[0],a=pos($(source+'-out')),b=pos(card.querySelector('.obs-origin'));
+    const offset=source==='test'?15:21;
+    const via=card.previousElementSibling ? b.y-7 : b.y-15;
+    drawing+=path('M'+a.x+' '+a.y+' H'+(a.x+offset)+' V'+via+' H'+b.x+' V'+b.y,true);
+  });
+  $('wires').innerHTML=drawing;
+}
+function render() {
+  cards();inspector();
+  const current=Demo.visible(state);
+  for (const [slot,source] of [['missing-slot','test'],['scatter-slot','scored']]) {
+    const keys=current.filter(key=>key.startsWith(source+'.'));
+    $(slot).innerHTML=keys.length?keys.map(observer).join(''):stub(source);
+  }
+  document.querySelectorAll('[data-guide]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.guide===selectedGuide));
+  const guide=guides[selectedGuide];
+  $('guide-desc').textContent=guide.desc;
+  $('walk').textContent=guideStep<guide.steps.length?(guideStep+1)+' / '+guide.steps.length+'　'+guide.steps[guideStep]:'重新体验 ↺';
+  wires();
+}
+function choose(source,chart) { apply({source,chart:chart||(source==='test'?'missing':'scatter')}); }
+function attach() { state=Demo.attach(state);notice='已连接 '+sourceLabel(state.source)+'。';render(); }
+function resetGuide(id) {state=Demo.initial();selectedGuide=id;guideStep=0;notice='';render();}
+function advanceGuide() {
+  const i=guideStep;
+  if(i===guides[selectedGuide].steps.length){resetGuide(selectedGuide);return;}
+  if(i===0)state=Demo.initial();
+  guideStep++;
+  if(selectedGuide==='missing'){
+    if(i===0)choose('test','missing');
+    if(i===1){state=Demo.change(state,{source:'test',chart:'missing',phase:'ready'});attach();}
+    if(i===2){state=Demo.attach(Demo.change(state,{source:'test',chart:'missing',phase:'ready'}));render();openDetail('test.missing');}
+  }else if(selectedGuide==='denied'){
+    if(i===0)choose('model','scatter');else apply({task:'classification',source:'scored',chart:'scatter'});
+  }else{
+    apply({phase:['idle','partial','ready'][i]});
+  }
+}
+$('task').onchange=e=>apply({task:e.target.value});
+$('phase').onchange=e=>apply({phase:e.target.value});
+$('source').onchange=e=>choose(e.target.value);
+$('attach').onclick=attach;$('close').onclick=()=>$('detail').close();
+$('detail').onclick=e=>{if(e.target===$('detail')){const r=$('detail').getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)$('detail').close();}};
+$('walk').onclick=advanceGuide;
+document.addEventListener('click',e=>{
+  const b=e.target.closest('button');if(!b)return;
+  if(b.dataset.source)choose(b.dataset.source);
+  if(b.dataset.chart)apply({chart:b.dataset.chart});
+  if(b.dataset.pick)choose(b.dataset.pick,b.dataset.suggest);
+  if(b.dataset.open)openDetail(b.dataset.open);
+  if(b.dataset.guide)resetGuide(b.dataset.guide);
+});
+render();
+new ResizeObserver(wires).observe($('board'));
+</script>
+</body>
+</html>
