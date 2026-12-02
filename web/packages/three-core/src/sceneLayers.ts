@@ -6,10 +6,13 @@
  * ⚠ 而漏掉的最常是 `dispose` 那一行——它不报错，只是越用越卡。
  */
 import type {
+  TwinPart,
   TwinAnchorValues,
   TwinArrowValues,
   TwinConfig,
   TwinFlowValues,
+  TwinPanel,
+  TwinAnchor,
   TwinPanelValues,
   TwinPartEffectValues,
   TwinPartValues,
@@ -71,13 +74,16 @@ export class SceneLayers {
   /** 配置或实时值刚变过，下一帧必须算一次，与镜头动没动无关。 */
   private distanceDirty = true
 
-  constructor(host: HTMLElement | null) {
+  constructor(
+    host: HTMLElement | null,
+    private readonly openPartDetail?: (part: TwinPart) => void,
+  ) {
     this.root.name = 'twin-overlays'
     this.host = host
     this.parts = new PartsLayer(host)
     this.anchors = new AnchorLayer(host)
     this.arrows = new ArrowLayer(host)
-    this.panels = new PanelLayer()
+    this.panels = new PanelLayer(host)
     this.flows = new FlowLayer(host)
     this.effects = new SceneEffectsLayer()
   }
@@ -106,12 +112,29 @@ export class SceneLayers {
   ): void {
     this.distanceDirty = true
     this.parts.build(nodeIndex, config.parts)
-    this.anchors.build(config.anchors)
+    const open = this.openPartDetail
+    const targets = open
+      ? new Map(
+          config.parts.map((part) => [part.id, () => open(part)] as const),
+        )
+      : undefined
+    this.anchors.build(config.anchors, targets)
     this.arrows.build(config.arrows)
     this.panels.build(config.panels, config.anchors)
     this.flows.build(config.flows, config.anchors)
     this.effects.build(config.model.sceneEffects, this.host)
     this.setValues(values)
+  }
+
+  /** 只重建新视点的信息牌，模型和相机保持原位。 */
+  rebuildPanels(
+    panels: readonly TwinPanel[],
+    anchors: readonly TwinAnchor[],
+    values: TwinPanelValues,
+  ): void {
+    this.panels.build(panels, anchors)
+    this.panels.setValues(values)
+    this.distanceDirty = true
   }
 
   /**

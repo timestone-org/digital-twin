@@ -56,6 +56,8 @@ export default defineModule({
   contentKeys: [
     'title',
     'showSceneTools',
+    'collapseSceneTools',
+    'controlsAtBottom',
     'showStructureTree',
     'navigationMode',
     TWIN_CONFIG_KEY,
@@ -118,6 +120,25 @@ export default defineModule({
       // ⚠ 同样刻意不给 default：缺省即 false = 不显示，存量大屏零回归
       span: 'half',
       help: '提供部件或节点搜索、初始视角、两点测量、剖切与 PNG 导出。配置了能量流或部件染色后还可查看图例。',
+    },
+    {
+      key: 'collapseSceneTools',
+      label: '初始收起场景工具',
+      type: 'boolean',
+      group: '运行态',
+      default: false,
+      span: 'half',
+      when: { key: 'showSceneTools', in: [true] },
+      help: '首屏只显示工具入口，点击后可搜索部件、复位视角或测量。',
+    },
+    {
+      key: 'controlsAtBottom',
+      label: '底部操作栏',
+      group: '运行态',
+      type: 'boolean',
+      span: 'half',
+      default: false,
+      help: '将视角和场景工具收到底部。场景配有信息牌时可一键隐藏或恢复读数牌。',
     },
     {
       key: 'showStructureTree',

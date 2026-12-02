@@ -14596,6 +14596,30 @@
           "span": "half"
         },
         {
+          "key": "collapseSceneTools",
+          "label": "初始收起场景工具",
+          "type": "boolean",
+          "default": false,
+          "group": "运行态",
+          "help": "首屏只显示工具入口，点击后可搜索部件、复位视角或测量。",
+          "span": "half",
+          "when": {
+            "key": "showSceneTools",
+            "in": [
+              true
+            ]
+          }
+        },
+        {
+          "key": "controlsAtBottom",
+          "label": "底部操作栏",
+          "type": "boolean",
+          "default": false,
+          "group": "运行态",
+          "help": "将视角和场景工具收到底部。场景配有信息牌时可一键隐藏或恢复读数牌。",
+          "span": "half"
+        },
+        {
           "key": "showStructureTree",
           "label": "结构树",
           "type": "boolean",
@@ -14745,6 +14769,8 @@
       "content_keys": [
         "title",
         "showSceneTools",
+        "collapseSceneTools",
+        "controlsAtBottom",
         "showStructureTree",
         "navigationMode",
         "twin"

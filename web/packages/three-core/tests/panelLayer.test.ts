@@ -8,8 +8,9 @@
 import { TWIN_PANEL_VARIANTS } from '@dt/twin-config'
 import type { TwinAnchor, TwinPanel, TwinPanelField } from '@dt/twin-config'
 import * as THREE from 'three'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
+import { PanelSurface } from '../src/panelSurface'
 import { PanelLayer } from '../src/panelLayer'
 
 const VISIBLE = {
@@ -107,6 +108,37 @@ function valuesOf(layer: PanelLayer): string[] {
     ),
   )
 }
+
+it('优先显示的牌面仍定位在设备旁，引线随牌移除并释放资源', () => {
+  const layer = new PanelLayer(null)
+  const cfg = panel({
+    position: [1, 2, 3],
+    offset: [0, 1, 0],
+    leaderToOrigin: true,
+    ignoreModelOcclusion: true,
+    style: { ...STYLE, accent: '#56d6eb' },
+  })
+  layer.build([cfg], [])
+  const surface = layer.group.children.find((n) => n instanceof PanelSurface)
+  const line = layer.group.children.find((n) => n instanceof THREE.Line)
+  expect(surface?.position.toArray()).toEqual([1, 3, 3])
+  expect(surface?.proxy.material.depthTest).toBe(false)
+  const geometry: unknown = line?.geometry
+  const position: unknown =
+    geometry instanceof THREE.BufferGeometry
+      ? geometry.getAttribute('position')
+      : null
+  expect(position instanceof THREE.BufferAttribute && position.count).toBe(2)
+  if (!line) throw new Error('缺少空间引线')
+  const free = vi.spyOn(line.geometry, 'dispose')
+  layer.build([panel()], [])
+  expect(free).toHaveBeenCalledOnce()
+  expect(
+    layer.group.children.find((n) => n instanceof PanelSurface)?.proxy.material
+      .depthTest,
+  ).toBe(true)
+  layer.dispose()
+})
 
 describe('建与清', () => {
   it('一张牌建一张卡片', () => {

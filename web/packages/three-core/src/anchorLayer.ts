@@ -36,6 +36,7 @@ interface AnchorEntry {
   material: THREE.MeshBasicMaterial
   label: CSS2DObject
   valueEl: HTMLElement
+  badge: HTMLElement
 }
 
 function styleLabel(element: HTMLElement, valueEl: HTMLElement): void {
@@ -67,6 +68,27 @@ function anchorText(anchor: TwinAnchor, values: TwinAnchorValues): string {
   return text === '' ? NO_VALUE_TEXT : text
 }
 
+function styleDetailButton(button: HTMLButtonElement, open: () => void): void {
+  button.type = 'button'
+  button.title = '打开部件详情'
+  Object.assign(button.style, {
+    pointerEvents: 'auto',
+    cursor: 'pointer',
+    fontSize: '15px',
+    lineHeight: '20px',
+    gap: '7px',
+    padding: '4px 11px',
+    background: 'var(--surface-overlay)',
+    color: 'var(--text-title)',
+    borderColor: 'var(--twin-anchor-accent, var(--border-hover))',
+    boxShadow: '0 2px 10px var(--surface-sunken)',
+  })
+  button.onclick = (event) => {
+    event.stopPropagation()
+    open()
+  }
+}
+
 /** 锚点层。一个实例绑一份场景，换模型时 `build` 重建。 */
 export class AnchorLayer {
   readonly group = new THREE.Group()
@@ -84,7 +106,10 @@ export class AnchorLayer {
    * 重建全部锚点；`visible` 为假的锚点不建对象。
    * @param anchors 归一化后的锚点
    */
-  build(anchors: readonly TwinAnchor[]): void {
+  build(
+    anchors: readonly TwinAnchor[],
+    details?: ReadonlyMap<string, () => void>,
+  ): void {
     this.clear()
     // 只认作者直接置的显隐；随距离派生的那部分归取景层，不在这里算
     const shown = anchors.filter((anchor) => anchor.visibility.visible)
@@ -95,7 +120,14 @@ export class AnchorLayer {
       resolveColorSpec(ACCENT_COLOR_TOKEN, this.host) ??
       new THREE.Color(ACCENT_FALLBACK)
     for (const anchor of shown) {
-      this.entries.push(this.createEntry(anchor, geometry, color))
+      this.entries.push(
+        this.createEntry(
+          anchor,
+          geometry,
+          color,
+          details?.get(anchor.detailPartId ?? ''),
+        ),
+      )
     }
     this.applyRadius()
   }
@@ -107,6 +139,19 @@ export class AnchorLayer {
   setValues(values: TwinAnchorValues): void {
     for (const entry of this.entries) {
       entry.valueEl.textContent = anchorText(entry.anchor, values)
+      if (
+        entry.anchor.alertValue &&
+        values[entry.anchor.id]?.value === entry.anchor.alertValue
+      ) {
+        entry.badge.dataset.alert = 'true'
+        entry.badge.style.setProperty(
+          '--twin-anchor-accent',
+          'var(--state-danger)',
+        )
+      } else {
+        delete entry.badge.dataset.alert
+        entry.badge.style.removeProperty('--twin-anchor-accent')
+      }
     }
   }
 
@@ -151,6 +196,7 @@ export class AnchorLayer {
     anchor: TwinAnchor,
     geometry: THREE.SphereGeometry,
     color: THREE.Color,
+    openDetail?: () => void,
   ): AnchorEntry {
     const material = new THREE.MeshBasicMaterial({
       color,
@@ -164,7 +210,7 @@ export class AnchorLayer {
     // ⚠ 排版挂在里层：CSS2D 渲染器逐帧改根元素的 display 来显隐，根上的 flex 与 gap
     //   会被冲掉，几段文字于是首尾相接连成一串
     const element = document.createElement('div')
-    const inner = document.createElement('div')
+    const inner = document.createElement(openDetail ? 'button' : 'div')
     element.append(inner)
     const nameEl = document.createElement('span')
     nameEl.textContent = anchor.name
@@ -179,9 +225,12 @@ export class AnchorLayer {
     valueEl.textContent = NO_VALUE_TEXT
     inner.append(valueEl)
     styleLabel(inner, valueEl)
+    valueEl.style.color = 'var(--twin-anchor-accent, var(--accent-primary))'
+    if (inner instanceof HTMLButtonElement && openDetail)
+      styleDetailButton(inner, openDetail)
     const label = new CSS2DObject(element)
     this.group.add(dot, label)
-    return { anchor, dot, material, label, valueEl }
+    return { anchor, dot, material, label, valueEl, badge: inner }
   }
 
   private applyRadius(): void {
@@ -196,6 +245,7 @@ export class AnchorLayer {
   // 漏了这一步，卸载后标签还留在页面上飘着
   private clear(): void {
     for (const entry of this.entries) {
+      entry.badge.onclick = null
       entry.label.element.remove()
       this.group.remove(entry.dot, entry.label)
       entry.material.dispose()

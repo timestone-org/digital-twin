@@ -49,6 +49,8 @@ describe('孪生清单的声明', () => {
     expect(manifest.contentKeys).toEqual([
       'title',
       'showSceneTools',
+      'collapseSceneTools',
+      'controlsAtBottom',
       'showStructureTree',
       'navigationMode',
       TWIN_CONFIG_KEY,
