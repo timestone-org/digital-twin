@@ -56,7 +56,6 @@ const page = useCanvasPage(() =>
 )
 const toast = useToast()
 
-// 运行计时
 const tick = ref(nowStamp())
 const clock = ref<ReturnType<typeof setInterval> | null>(null)
 
@@ -75,13 +74,11 @@ watch(
 )
 const isHistoryOpen = ref(false)
 const isKeysOpen = ref(false)
-/** 吸附对齐默认开着：图一多，手摆的卡片很难对齐，而歪一点点就看着乱。 */
 const isSnapping = ref(true)
 
 const pipelineId = computed(() => String(route.params['pipelineId'] ?? ''))
 const openPipeline = () =>
   openCanvasRoute(page, pipelineId, route.query['run_id'])
-// 全量结果保留开关
 const isKeepingFrames = ref(false)
 const isReadonly = computed(
   () =>
@@ -289,6 +286,14 @@ watch(
 
     <CanvasWorkspaceBar
       v-if="!page.isOpening.value && !page.doc.error.value"
+      :copilot="{
+        page,
+        pipelineId,
+        isReadonly,
+        hasDraft: config.hasDraft.value,
+        saving,
+        openNodeResult: result.open,
+      }"
       :state="{
         isReadonly,
         isReplaying: page.isReplaying.value,
@@ -435,7 +440,6 @@ watch(
       @apply="observers.apply"
     />
     <CanvasMenu :menu="menu.menu.value" @pick="menu.run" @close="menu.close" />
-
     <ConfigEditorDialog
       :node="config.node.value"
       :operator="config.spec.value"
@@ -447,13 +451,11 @@ watch(
       @reload-tables="config.loadTables"
       @close="config.close"
     />
-
     <RenameNodeDialog
       :alias="renameNodeId === null ? null : renameAlias"
       @apply="applyRename"
       @close="renameNodeId = null"
     />
-
     <ResultDialog
       :detail="result.detail.value"
       :labels="result.labels.value"
@@ -465,11 +467,9 @@ watch(
       @close="result.close"
       @retry="void result.open(result.nodeId.value ?? '')"
     />
-
     <DtModal v-model="isKeysOpen" title="快捷键与手势" width="34rem">
       <ShortcutsHelp />
     </DtModal>
-
     <DtModal v-model="isHistoryOpen" title="训练历史" width="26rem">
       <RunHistory
         :runs="page.runs.value"

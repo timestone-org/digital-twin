@@ -58,7 +58,7 @@ function createStarter(
     isKeepingFrames = false,
     autoPublish = false,
   ) => {
-    if (state.isDisposed) return
+    if (state.isDisposed) return null
     const generation = state.generation
     isStarting.value = true
     const started = await attempt(
@@ -73,9 +73,10 @@ function createStarter(
           : modeling.startModelingRun(pipelineId, 'manual', isKeepingFrames),
       toast,
     )
-    if (generation !== state.generation) return
+    if (generation !== state.generation) return null
     isStarting.value = false
     if (started !== null) watchRun(started)
+    return started
   }
 }
 
