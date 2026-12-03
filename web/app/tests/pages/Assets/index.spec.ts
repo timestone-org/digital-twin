@@ -335,10 +335,60 @@ describe('素材库页', () => {
     expect(wrapper.text()).toContain('第 51 张')
   })
 
-  it('列表取不到时说出原因，而不是显示成一个空库', async () => {
-    api.listAssets.mockRejectedValue(new Error('素材服务连不上'))
-    const wrapper = await render()
+  it.each(['', '施工图'])('列表取不到时可按原条件重试：%s', async (q) => {
+    api.listAssets.mockRejectedValueOnce(new Error('素材服务连不上'))
+    const wrapper = await render(undefined, { kind: 'model', q })
     expect(wrapper.text()).toContain('素材服务连不上')
+    expect(wrapper.text()).not.toContain('这一类还没有素材')
+    expect(wrapper.text()).not.toContain('没有名字含')
+
+    const retry = wrapper
+      .findAll('button')
+      .find((node) => node.text() === '重试')
+    if (!retry) throw new Error('缺少列表重试按钮')
+    await retry.trigger('click')
+    await flushPromises()
+
+    expect(api.listAssets).toHaveBeenCalledTimes(2)
+    expect(api.listAssets).toHaveBeenLastCalledWith('model', {
+      limit: 50,
+      offset: 0,
+      q,
+    })
+    expect(wrapper.text()).toContain('厂区俯视图.png')
+    expect(wrapper.text()).not.toContain('素材服务连不上')
+  })
+
+  it('加载后一页失败时仍能查看已有素材，重试只补取后一页', async () => {
+    api.listAssets.mockResolvedValueOnce(fullPage())
+    api.listAssets.mockRejectedValueOnce(new Error('后一页素材取不到'))
+    api.listAssets.mockResolvedValueOnce([asset({ name: '第 51 张' })])
+    const wrapper = await render()
+    const more = wrapper
+      .findAll('button')
+      .find((node) => node.text() === '加载更多')
+    if (!more) throw new Error('缺少加载更多按钮')
+    await more.trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('图 0')
+    expect(wrapper.text()).toContain('后一页素材取不到')
+
+    const retry = wrapper
+      .findAll('button')
+      .find((node) => node.text() === '重试')
+    if (!retry) throw new Error('缺少后一页重试按钮')
+    await retry.trigger('click')
+    await flushPromises()
+
+    expect(api.listAssets).toHaveBeenCalledTimes(3)
+    expect(api.listAssets).toHaveBeenLastCalledWith('image', {
+      limit: 50,
+      offset: 50,
+      q: '',
+    })
+    expect(wrapper.text()).toContain('图 0')
+    expect(wrapper.text()).toContain('第 51 张')
+    expect(wrapper.text()).not.toContain('后一页素材取不到')
   })
 })
 

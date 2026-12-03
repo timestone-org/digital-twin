@@ -158,11 +158,26 @@ describe('打开与关闭', () => {
     })
   })
 
-  it('取不到时把原因说出来，而不是留一块空白', async () => {
-    api.listAssets.mockRejectedValue(new Error('后端挂了'))
-    await render()
+  it('读取失败显示原因与重试，成功后预选当前引用', async () => {
+    api.listAssets.mockRejectedValueOnce(new Error('后端挂了'))
+    const wrapper = await render(true, { current: ASSET.ref })
 
     expect(document.body.textContent).toContain('后端挂了')
+    expect(document.body.textContent).not.toContain('还没有素材')
+    expect(buttonByText('选用').hasAttribute('disabled')).toBe(true)
+
+    await click(buttonByText('重试'))
+
+    expect(api.listAssets).toHaveBeenCalledTimes(2)
+    expect(api.listAssets).toHaveBeenLastCalledWith('model', {
+      limit: 50,
+      offset: 0,
+      q: '',
+    })
+    expect(document.body.textContent).not.toContain('后端挂了')
+    expect(query('.dt-assets__item').getAttribute('aria-current')).toBe('true')
+    await click(buttonByText('选用'))
+    expect(wrapper.emitted('pick')?.[0]?.[0]).toBe(ASSET.ref)
   })
 
   it('没有素材时给的是「去传一个」而不是空列表', async () => {
@@ -260,6 +275,46 @@ describe('翻页与搜索', () => {
       q: '',
     })
     expect(document.body.textContent).toContain('old2.glb')
+  })
+
+  it('下一页失败时保留已选行，重试只补读同一页', async () => {
+    api.listAssets
+      .mockResolvedValueOnce(page(50))
+      .mockRejectedValueOnce(new Error('下一页取不到'))
+      .mockResolvedValueOnce(page(1, 'old'))
+    await render()
+    await click(query('.dt-assets__item'))
+    await click(buttonByText('加载更多'))
+
+    expect(document.body.textContent).toContain('下一页取不到')
+    expect(query('.dt-assets__item').getAttribute('aria-current')).toBe('true')
+    await click(buttonByText('重试'))
+
+    expect(api.listAssets).toHaveBeenCalledTimes(3)
+    expect(api.listAssets).toHaveBeenLastCalledWith('model', {
+      limit: 50,
+      offset: 50,
+      q: '',
+    })
+    expect(document.body.textContent).toContain('old0.glb')
+    expect(document.body.textContent).not.toContain('下一页取不到')
+    expect(query('.dt-assets__item').getAttribute('aria-current')).toBe('true')
+  })
+
+  it('上传失败单独提示，已读素材仍可选用', async () => {
+    api.uploadAsset.mockRejectedValueOnce(new Error('上传连接中断'))
+    const wrapper = await render(true, { current: ASSET.ref })
+    const input = query('input[type="file"]')
+    Object.defineProperty(input, 'files', {
+      value: [new File(['x'], '新机组.glb', { type: 'model/gltf-binary' })],
+    })
+    input.dispatchEvent(new Event('change'))
+    await flushPromises()
+
+    expect(document.body.textContent).toContain('上传连接中断')
+    expect(document.body.textContent).not.toContain('加载失败')
+    await click(buttonByText('选用'))
+    expect(wrapper.emitted('pick')?.[0]?.[0]).toBe(ASSET.ref)
   })
 
   it('按名字搜，防抖到点才发', async () => {

@@ -12,7 +12,7 @@ import type { ComputedRef, Ref } from 'vue'
 
 import type { Asset, AssetKindSpec } from '@/api/assets'
 import { createLoader } from './assetLoading'
-import type { LibraryState, LoadMode } from './assetLoading'
+import type { AssetListFailure, LibraryState, LoadMode } from './assetLoading'
 import { createUploads } from './assetUploads'
 import type { UploadJob } from './assetUploads'
 import { createWrites } from './assetWrites'
@@ -26,6 +26,7 @@ export interface AssetLibrary {
   /** 当前类型的登记信息；还没加载过为 null。 */
   spec: ComputedRef<AssetKindSpec | null>
   isLoading: Ref<boolean>
+  listFailure: Ref<AssetListFailure | null>
   isUploading: ComputedRef<boolean>
   /** 上传队列，给界面画进度用。 */
   uploads: Ref<readonly UploadJob[]>
@@ -36,6 +37,8 @@ export interface AssetLibrary {
   /** 服务端那边还有没有下一页。 */
   hasMore: Ref<boolean>
   reload: (kind: AssetKind, keyword?: string) => Promise<void>
+  /** 按原筛选与页偏移重试上一次列表读取。 */
+  retry: () => Promise<void>
   /** 换关键词并从第一页重来。 */
   search: (keyword: string) => Promise<void>
   /** 接着往下取一页。没有下一页或正在取时什么都不做。 */
@@ -56,6 +59,7 @@ function emptyState(): LibraryState {
     assets: ref<readonly Asset[]>([]),
     kinds: ref<readonly AssetKindSpec[]>([]),
     isLoading: ref(false),
+    listFailure: ref<AssetListFailure | null>(null),
     error: ref(''),
     activeKind: ref<AssetKind | null>(null),
     keyword: ref(''),
@@ -65,15 +69,21 @@ function emptyState(): LibraryState {
 }
 
 /**
- * 换关键词与往下翻页两个动作。
+ * 按当前筛选读取素材列表。
  * @param state 素材库状态
  * @param load 取一页
  */
 function createReads(
   state: LibraryState,
   load: Load,
-): Pick<AssetLibrary, 'search' | 'loadMore'> {
+): Pick<AssetLibrary, 'retry' | 'search' | 'loadMore'> {
   return {
+    retry: async () => {
+      const kind = state.activeKind.value
+      const failure = state.listFailure.value
+      if (kind === null || failure === null || state.isLoading.value) return
+      await load(kind, failure.mode)
+    },
     search: async (keyword) => {
       const kind = state.activeKind.value
       state.keyword.value = keyword.trim()
@@ -105,6 +115,7 @@ export function useAssetLibrary(): AssetLibrary {
         ) ?? null,
     ),
     isLoading: state.isLoading,
+    listFailure: state.listFailure,
     isUploading: uploads.isBusy,
     uploads: uploads.jobs,
     finishedUploads: uploads.finishedCount,

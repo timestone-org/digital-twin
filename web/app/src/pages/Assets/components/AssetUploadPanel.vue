@@ -119,7 +119,7 @@ function statusOf(job: UploadJob): string {
     }
 
     .is-failed .dt-upload-panel__state {
-      color: var(--state-danger);
+      color: var(--state-danger-on-surface);
     }
   }
 

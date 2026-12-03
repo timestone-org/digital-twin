@@ -19,11 +19,18 @@ export const PAGE_SIZE = 50
 /** 重来一次还是接着往下取。 */
 export type LoadMode = 'reset' | 'append'
 
+/** 列表取数失败与恢复读取的方式。 */
+export interface AssetListFailure {
+  mode: LoadMode
+  message: string
+}
+
 /** 几个 ref 收成一包，好让加载那一段搬到模块层去写。 */
 export interface LibraryState {
   assets: Ref<readonly Asset[]>
   kinds: Ref<readonly AssetKindSpec[]>
   isLoading: Ref<boolean>
+  listFailure: Ref<AssetListFailure | null>
   error: Ref<string>
   activeKind: Ref<AssetKind | null>
   /** 名字关键词；空串 = 不筛。⚠ 与 kind 一起构成「这一页是哪一页」。 */
@@ -91,6 +98,7 @@ export function createLoader(
   return async (kind, mode) => {
     state.activeKind.value = kind
     state.isLoading.value = true
+    state.listFailure.value = null
     state.error.value = ''
     const offset = mode === 'append' ? state.loaded.value : 0
     const q = state.keyword.value
@@ -108,7 +116,10 @@ export function createLoader(
           state.hasMore.value = rows.length === PAGE_SIZE
         },
         fail: (caught) => {
-          state.error.value = messageOf(caught, '素材列表取不到')
+          state.listFailure.value = {
+            mode,
+            message: messageOf(caught, '素材列表取不到'),
+          }
         },
         settled: () => (state.isLoading.value = false),
       },
