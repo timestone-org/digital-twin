@@ -9,6 +9,7 @@
 import { computed } from 'vue'
 import type { DtIntent } from '@dt/contracts'
 import DtIcon from '../DtIcon/DtIcon.vue'
+import { INTENT_COLORS } from '../../shared/intentColors'
 
 const props = withDefaults(
   defineProps<{ intent?: DtIntent | undefined; icon?: string | undefined }>(),
@@ -17,21 +18,11 @@ const props = withDefaults(
 
 const role = computed(() => (props.intent === 'danger' ? 'alert' : 'status'))
 
-const accent = computed(() => {
-  const table: Record<DtIntent, string> = {
-    primary: '--accent-primary-rgb',
-    success: '--state-success-rgb',
-    warning: '--state-warning-rgb',
-    danger: '--state-danger-rgb',
-    info: '--state-info-rgb',
-    neutral: '--neutral-fg-rgb',
-  }
-  return { '--_n-rgb': `var(${table[props.intent]})` }
-})
+const foreground = computed(() => INTENT_COLORS[props.intent].foreground)
 </script>
 
 <template>
-  <p class="dt-notice" :style="accent" :role="role">
+  <p class="dt-notice" :style="{ '--_foreground': foreground }" :role="role">
     <DtIcon v-if="icon" :name="icon" :size="14" />
     <span><slot /></span>
   </p>
@@ -45,6 +36,6 @@ const accent = computed(() => {
   margin: 0;
   font-size: var(--font-size-compact);
   line-height: 1.6;
-  color: rgb(var(--_n-rgb));
+  color: var(--_foreground);
 }
 </style>

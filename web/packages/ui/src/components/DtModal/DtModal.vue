@@ -335,7 +335,7 @@ onBeforeUnmount(() => {
     padding: 8px 20px;
     border-bottom: 1px solid var(--border-subtle);
     background: color-mix(in srgb, var(--state-warning) 12%, transparent);
-    color: var(--state-warning);
+    color: var(--state-warning-on-surface);
     font-size: var(--font-size-compact);
   }
 

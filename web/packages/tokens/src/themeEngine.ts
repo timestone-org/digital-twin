@@ -41,9 +41,13 @@ export const TOKEN_CSS_VAR: Record<TokenPath, string> = {
   'accent.onSurface': '--accent-on-surface',
 
   'state.success': '--state-success',
+  'state.successOnSurface': '--state-success-on-surface',
   'state.warning': '--state-warning',
+  'state.warningOnSurface': '--state-warning-on-surface',
   'state.danger': '--state-danger',
+  'state.dangerOnSurface': '--state-danger-on-surface',
   'state.info': '--state-info',
+  'state.infoOnSurface': '--state-info-on-surface',
   'state.idle': '--state-idle',
   'state.offline': '--state-offline',
 

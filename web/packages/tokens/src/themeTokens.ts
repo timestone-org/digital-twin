@@ -22,22 +22,18 @@ export interface ThemeTokens {
     inverse: string
     onEmphasis: string
   }
-  /**
-   * ⚠ accent.primary / accent.secondary / state.danger / text.title 必须给 `#hex`：
-   * 引擎只在 hex 时同步 `-rgb` 伴生变量，给 rgba() 会让 `rgba(var(--x-rgb), α)`
-   * 的消费方静默回落到 :root 的深色三元组——页面不报错，只是颜色不对。
-   */
-  /**
-   * ⚠ `onSurface` 是**强调色当文字用**时的取值，与 `primary` 分开：
-   * `primary` 要在实心底上配深墨前景，浅色主题里因此不能调暗；而同一个
-   * 取值压在浅底上当文字只有 3.09:1，过不了 AA。两种用途拉不到同一个值上。
-   */
+  /** `onSurface` 用于普通或淡色表面上的文字；填充色使用 `#hex` 以生成 RGB 伴生值。 */
   accent: { primary: string; secondary: string; onSurface: string }
+  /** 状态填充使用 `#hex`；对应的 `OnSurface` 用于普通或淡色表面上的文字。 */
   state: {
     success: string
+    successOnSurface: string
     warning: string
+    warningOnSurface: string
     danger: string
+    dangerOnSurface: string
     info: string
+    infoOnSurface: string
     idle: string
     offline: string
   }

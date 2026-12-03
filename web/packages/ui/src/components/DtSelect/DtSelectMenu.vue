@@ -199,7 +199,7 @@ defineExpose({ el, focusSearch, scrollActiveIntoView })
     }
 
     &.is-selected {
-      color: var(--accent-primary);
+      color: var(--accent-on-surface);
     }
 
     &.is-disabled {

@@ -6,6 +6,7 @@ import type { DtIntent } from '@dt/contracts'
 import DtButton from '../DtButton/DtButton.vue'
 import DtIcon from '../DtIcon/DtIcon.vue'
 import { useToast } from '../../composables/useToast'
+import { INTENT_COLORS } from '../../shared/intentColors'
 
 const { toasts, dismiss } = useToast()
 
@@ -16,15 +17,6 @@ const ICONS: Record<DtIntent, string> = {
   warning: 'alert-triangle',
   danger: 'alert-circle',
   neutral: 'activity',
-}
-
-const ACCENT: Record<DtIntent, string> = {
-  primary: '--accent-primary-rgb',
-  info: '--state-info-rgb',
-  success: '--state-success-rgb',
-  warning: '--state-warning-rgb',
-  danger: '--state-danger-rgb',
-  neutral: '--neutral-fg-rgb',
 }
 </script>
 
@@ -40,7 +32,10 @@ const ACCENT: Record<DtIntent, string> = {
           v-for="toast in toasts"
           :key="toast.id"
           class="dt-toast"
-          :style="{ '--_t-rgb': `var(${ACCENT[toast.intent]})` }"
+          :style="{
+            '--_t-rgb': INTENT_COLORS[toast.intent].tintRgb,
+            '--_foreground': INTENT_COLORS[toast.intent].foreground,
+          }"
           :role="
             toast.intent === 'danger' || toast.intent === 'warning'
               ? 'alert'
@@ -112,7 +107,7 @@ body:has(.dt-modal:not([style*='display: none'])) .dt-toasts {
     width: 24px;
     height: 24px;
     border-radius: 50%;
-    color: rgb(var(--_t-rgb));
+    color: var(--_foreground);
     background: rgba(var(--_t-rgb), 0.14);
   }
 

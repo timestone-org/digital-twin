@@ -5,6 +5,7 @@
  */
 import { computed } from 'vue'
 import type { DtIntent } from '@dt/contracts'
+import { INTENT_COLORS } from '../../shared/intentColors'
 
 const props = withDefaults(
   defineProps<{ intent?: DtIntent; size?: 'sm' | 'md'; mono?: boolean }>(),
@@ -12,15 +13,8 @@ const props = withDefaults(
 )
 
 const accent = computed(() => {
-  const table: Record<DtIntent, string> = {
-    primary: '--accent-primary-rgb',
-    success: '--state-success-rgb',
-    warning: '--state-warning-rgb',
-    danger: '--state-danger-rgb',
-    info: '--state-info-rgb',
-    neutral: '--neutral-fg-rgb',
-  }
-  return { '--_t-rgb': `var(${table[props.intent]})` }
+  const { tintRgb, foreground } = INTENT_COLORS[props.intent]
+  return { '--_t-rgb': tintRgb, '--_foreground': foreground }
 })
 </script>
 
@@ -42,7 +36,7 @@ const accent = computed(() => {
   border: 1px solid rgba(var(--_t-rgb), 0.35);
   background: rgba(var(--_t-rgb), 0.12);
   border-radius: var(--radius-pill);
-  color: rgb(var(--_t-rgb));
+  color: var(--_foreground);
   // 高度由 height 定死；行高等于字号的话，里面再包一层 truncate 会裁掉下划线
   line-height: 1.4;
   white-space: nowrap;

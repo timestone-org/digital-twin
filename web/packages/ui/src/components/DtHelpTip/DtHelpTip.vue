@@ -64,7 +64,7 @@ withDefaults(
     transition: color 0.18s ease;
 
     &:hover {
-      color: var(--accent-primary);
+      color: var(--accent-on-surface);
     }
 
     @include ctl.focus-ring;
