@@ -102,7 +102,7 @@ async function onSaveLimits(): Promise<void> {
           :options="config.datasetOptions.value"
           @update:model-value="config.selectDataset($event)"
         />
-        <p v-else-if="config.dataset.value" class="text-xs text-secondary">
+        <p v-else-if="config.dataset.value" class="text-xs text-text-secondary">
           {{ config.dataset.value.name }} ——
           {{ config.dataset.value.description }}
         </p>
@@ -159,7 +159,7 @@ async function onSaveLimits(): Promise<void> {
           :disabled="config.loading.value"
           label="配置冬季时间"
         />
-        <p class="text-xs text-secondary">
+        <p class="text-xs text-text-secondary">
           未配置冬季时间时，全年使用非冬季范围。日期按业务时区每年重复，起止日均包含，支持跨年。
         </p>
         <div v-if="config.winter.value.isEnabled" class="flex flex-wrap gap-3">
@@ -189,12 +189,15 @@ async function onSaveLimits(): Promise<void> {
             season="冬季"
             @update:rows="config.winter.value.rows = $event"
           />
-          <p class="text-xs text-secondary">
+          <p class="text-xs text-text-secondary">
             两季的温度、湿度上下限都必须填写。
           </p>
         </template>
-        <p v-else class="text-xs text-secondary">留空表示该侧不限制。</p>
-        <p v-if="config.effectiveSeason.value" class="text-xs text-secondary">
+        <p v-else class="text-xs text-text-secondary">留空表示该侧不限制。</p>
+        <p
+          v-if="config.effectiveSeason.value"
+          class="text-xs text-text-secondary"
+        >
           当前已保存的规则采用：{{ config.effectiveSeason.value }}
         </p>
         <DtNotice intent="info"

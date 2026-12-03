@@ -15,7 +15,7 @@ import {
   DtResizableLayout,
   useConfirm,
   useToast,
-  DtIconButton,
+  DtButton,
 } from '@dt/ui'
 
 import * as hvac from '@/api/hvac'
@@ -172,20 +172,21 @@ onMounted(() => {
   >
     <template #actions>
       <PermGuard :codes="[PERMISSION_CODES.acManage]" explain>
-        <DtIconButton
+        <DtButton
           size="sm"
           :disabled="board.workshopId.value === ''"
           variant="solid"
           intent="primary"
           icon="plus"
-          label="新建房间"
           @click="
             openTask({
               kind: 'room-create',
               workshopId: board.workshopId.value,
             })
           "
-        />
+        >
+          新建房间
+        </DtButton>
       </PermGuard>
     </template>
 

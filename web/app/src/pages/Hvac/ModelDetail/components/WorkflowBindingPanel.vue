@@ -7,7 +7,7 @@ import {
   type AcWorkflowBinding,
   type AcWorkflowCandidate,
 } from '@dt/contracts'
-import { DtButton, DtPageState } from '@dt/ui'
+import { DtButton, DtPageState, DtSelect } from '@dt/ui'
 
 import {
   listAcWorkflowBindings,
@@ -31,6 +31,12 @@ const maySave = computed(() =>
 )
 const bindings = ref<AcWorkflowBinding[]>([])
 const options = ref<AcWorkflowCandidate[]>([])
+const versionChoices = computed(() =>
+  options.value.map((option) => ({
+    value: option.model_version_id,
+    label: `${option.name} · v${option.version} · ${kindLabel(option.kind)} · ${bindingScope(option)}`,
+  })),
+)
 const selected = ref('')
 const candidatesById = computed(
   () =>
@@ -175,7 +181,10 @@ onBeforeUnmount(read.cancel)
     <p class="m-0 text-sm text-text-secondary">
       将空调工作流训练并发布后，可分别为服务组合、单台机组和整个房间选择固定版本。
     </p>
-    <RouterLink class="self-start text-sm text-primary" to="/modeling/models">
+    <RouterLink
+      class="self-start text-sm text-accent-on-surface"
+      to="/modeling/models"
+    >
       <span>查看分析模型版本</span>
     </RouterLink>
 
@@ -231,7 +240,7 @@ onBeforeUnmount(read.cancel)
             <RouterLink
               v-if="candidate?.pipeline_id"
               :to="`/modeling/pipelines/${candidate.pipeline_id}`"
-              class="text-sm text-primary"
+              class="text-sm text-accent-on-surface"
             >
               <span>打开工作流</span>
             </RouterLink>
@@ -249,38 +258,31 @@ onBeforeUnmount(read.cancel)
       <p v-else-if="!error" class="m-0 text-sm text-text-secondary">
         尚无工作流绑定，使用内置预测。
       </p>
-      <div
+      <DtSelect
         v-if="maySave && !editingSets && (!error || dirty)"
-        class="flex flex-wrap items-end gap-2"
+        v-model="selected"
+        label="可绑定版本"
+        :display="{
+          placeholder:
+            versionChoices.length > 0 ? '选择已发布版本' : '暂无可用版本',
+        }"
+        :options="versionChoices"
+        :disabled="saving || versionChoices.length === 0"
       >
-        <label :for="`workflow-version-${modelId}`" class="text-sm">
-          <span>可绑定版本</span>
-        </label>
-        <select
-          :id="`workflow-version-${modelId}`"
-          v-model="selected"
-          class="min-w-0 flex-1 rounded border border-border-subtle bg-bg-surface px-2 py-1 text-text-primary"
-          :disabled="saving || options.length === 0"
-        >
-          <option value="">
-            {{ options.length ? '选择已发布版本' : '暂无可用版本' }}
-          </option>
-          <option
-            v-for="option in options"
-            :key="option.model_version_id"
-            :value="option.model_version_id"
+        <template #actions>
+          <DtButton
+            variant="outline"
+            intent="neutral"
+            :disabled="saving || !selected"
+            @click="setBinding"
           >
-            {{ option.name }} · v{{ option.version }} ·
-            {{ kindLabel(option.kind) }} · {{ bindingScope(option) }}
-          </option>
-        </select>
-        <DtButton :disabled="saving || !selected" @click="setBinding">
-          <span>选用</span>
-        </DtButton>
-        <DtButton variant="solid" :disabled="saving || !dirty" @click="save">
-          <span>保存绑定</span>
-        </DtButton>
-      </div>
+            选用
+          </DtButton>
+          <DtButton :disabled="saving || !dirty" @click="save"
+            >保存绑定</DtButton
+          >
+        </template>
+      </DtSelect>
       <WorkflowCandidateDetails
         v-if="selectedVersion && maySave"
         :candidate="selectedVersion"

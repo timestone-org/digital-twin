@@ -41,7 +41,7 @@ const isFull = computed(() => props.selected.length >= MAX_CHARTED_METRICS)
       />
     </fieldset>
 
-    <p class="text-xs text-secondary">
+    <p class="text-xs text-text-secondary">
       <span v-if="intervalMinutes > 0">
         每点聚合 {{ intervalMinutes }} 分钟。
       </span>

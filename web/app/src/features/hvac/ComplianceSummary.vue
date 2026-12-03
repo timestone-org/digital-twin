@@ -22,7 +22,7 @@ const rows = computed(() =>
 <template>
   <div
     v-if="rows.length > 0"
-    class="flex flex-col gap-1 text-xs text-secondary"
+    class="flex flex-col gap-1 text-xs text-text-secondary"
     aria-label="本次采用的达标范围"
   >
     <p>本次采用的达标范围</p>

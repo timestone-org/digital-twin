@@ -1,8 +1,10 @@
 /** @fileoverview 空调工作流绑定页的权限和选用契约。 */
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import type { VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AcWorkflowBinding, AcWorkflowCandidate } from '@dt/contracts'
+import { DtSelect } from '@dt/ui'
 import * as hvac from '@/api/hvac'
 import WorkflowBindingPanel from '@/pages/Hvac/ModelDetail/components/WorkflowBindingPanel.vue'
 import { useAuthStore } from '@/stores/auth'
@@ -45,14 +47,29 @@ function setup(
   return { panel, update, binding }
 }
 
+async function chooseVersion(panel: VueWrapper, value: string): Promise<void> {
+  panel.getComponent(DtSelect).vm.$emit('update:modelValue', value)
+  await flushPromises()
+}
+
 describe('空调工作流绑定', () => {
+  it('可绑定版本沿用共享选择器，保留版本和适用范围', async () => {
+    const { panel } = setup(true)
+    await flushPromises()
+    const field = panel.getComponent(DtSelect)
+    expect(field.props('label')).toBe('可绑定版本')
+    expect(field.props('options')).toEqual([
+      { value: 'version-2', label: '单机开机 · v2 · 开机达标时间 · K09' },
+    ])
+  })
+
   it('把已发布的单机工作流固定到空调预测', async () => {
     const { panel, update, binding } = setup(true)
     await flushPromises()
-    await panel.get('select').setValue('version-2')
-    const [choose, save] = panel.findAll('button')
-    await choose?.trigger('click')
-    await save?.trigger('click')
+    await chooseVersion(panel, 'version-2')
+    const actions = panel.findAll('button')
+    await actions.find((item) => item.text() === '选用')?.trigger('click')
+    await actions.find((item) => item.text() === '保存绑定')?.trigger('click')
     await flushPromises()
     expect(update).toHaveBeenCalledWith('room-model', { bindings: [binding] })
     expect(panel.text()).toContain('工作流绑定已保存')
@@ -62,7 +79,7 @@ describe('空调工作流绑定', () => {
   it('从所选版本打开训练工作流并查看发布时冻结的误差', async () => {
     const { panel } = setup(true)
     await flushPromises()
-    await panel.get('select').setValue(VERSION.model_version_id)
+    await chooseVersion(panel, VERSION.model_version_id)
     expect(
       panel.find('[to="/modeling/pipelines/scope-workflow"]').exists(),
     ).toBe(true)
@@ -76,7 +93,7 @@ describe('空调工作流绑定', () => {
       { ...VERSION, evaluation_mae: null, evaluation_rmse: null },
     ])
     await flushPromises()
-    await panel.get('select').setValue(VERSION.model_version_id)
+    await chooseVersion(panel, VERSION.model_version_id)
     expect(
       panel.find('[to="/modeling/pipelines/scope-workflow"]').exists(),
     ).toBe(true)
@@ -86,7 +103,7 @@ describe('空调工作流绑定', () => {
   it('只读账号可以打开面板', async () => {
     const { panel, update } = setup(false)
     await flushPromises()
-    expect(panel.find('select').exists()).toBe(false)
+    expect(panel.findComponent(DtSelect).exists()).toBe(false)
     expect(update).not.toHaveBeenCalled()
   })
 
@@ -108,7 +125,7 @@ describe('空调工作流绑定', () => {
       [fallback],
     )
     await flushPromises()
-    await panel.get('select').setValue(combination.model_version_id)
+    await chooseVersion(panel, combination.model_version_id)
     await panel
       .findAll('button')
       .find((item) => item.text() === '选用')
