@@ -418,7 +418,7 @@ const moreText = computed(
   }
 
   &__more {
-    color: var(--state-warning);
+    color: var(--state-warning-on-surface);
   }
 
   &__caption {

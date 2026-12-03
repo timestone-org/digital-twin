@@ -130,7 +130,7 @@ function duration(ms: number | null): string {
 
   &__error {
     overflow: hidden;
-    color: var(--state-danger);
+    color: var(--state-danger-on-surface);
     font-size: var(--ctl-hint-fs-sm);
     text-overflow: ellipsis;
     white-space: nowrap;

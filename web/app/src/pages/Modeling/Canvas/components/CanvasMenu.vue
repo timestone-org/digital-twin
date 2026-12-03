@@ -187,12 +187,12 @@ onUnmounted(stopListening)
     }
 
     &--danger {
-      color: var(--state-danger);
+      color: var(--state-danger-on-surface);
 
       &:hover:not(:disabled),
       &:focus-visible {
         background: rgba(var(--state-danger-rgb), 0.16);
-        color: var(--state-danger);
+        color: var(--state-danger-on-surface);
       }
     }
   }

@@ -282,7 +282,7 @@ onUnmounted(() => {
       padding: 0 0.25em;
       border: 1px solid rgba(var(--state-warning-rgb), 0.7);
       border-radius: var(--radius-sm);
-      color: var(--state-warning);
+      color: var(--state-warning-on-surface);
     }
   }
 

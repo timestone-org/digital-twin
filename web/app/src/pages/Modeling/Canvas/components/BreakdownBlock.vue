@@ -178,7 +178,7 @@ const isPlain = computed(
   }
 
   &__cut {
-    color: var(--state-warning);
+    color: var(--state-warning-on-surface);
     font-size: var(--ctl-hint-fs-sm);
   }
 }
