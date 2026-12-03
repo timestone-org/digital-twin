@@ -68,10 +68,12 @@ describe('登录页', () => {
     )
   })
 
-  it('显隐按钮跳过 Tab 且鼠标按下不夺取输入焦点', async () => {
+  it('显隐按钮可通过 Tab 到达且鼠标按下不夺取输入焦点', async () => {
     const wrapper = mountPage()
-    const reveal = wrapper.find('button[aria-label="显示密码"]')
-    expect(reveal.attributes('tabindex')).toBe('-1')
+    const reveal = wrapper.get<HTMLButtonElement>(
+      'button[aria-label="显示密码"]',
+    )
+    expect(reveal.element.tabIndex).toBe(0)
     const event = new MouseEvent('mousedown', { cancelable: true })
     reveal.element.dispatchEvent(event)
     expect(event.defaultPrevented).toBe(true)
@@ -79,7 +81,7 @@ describe('登录页', () => {
     expect(wrapper.find('input[name="password"]').attributes('type')).toBe(
       'text',
     )
-    expect(reveal.attributes('tabindex')).toBe('-1')
+    expect(reveal.element.tabIndex).toBe(0)
   })
 
   it('未填写时提交按钮禁用', () => {

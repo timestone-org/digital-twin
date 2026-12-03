@@ -50,7 +50,7 @@ defineEmits<{ starter: [text: string] }>()
   }
   &__eyebrow {
     margin: 0;
-    color: var(--accent-primary);
+    color: var(--accent-on-surface);
     font-size: 0.75rem;
     letter-spacing: 0.2em;
   }
@@ -88,6 +88,17 @@ defineEmits<{ starter: [text: string] }>()
     color: var(--text-secondary);
     font-size: var(--font-size-caption);
     line-height: 1.7;
+  }
+}
+@media (min-width: 641px) and (max-height: 800px) {
+  .knowledge-welcome {
+    padding-block: 0.75rem;
+  }
+  .knowledge-welcome :deep(.knowledge-mascot) {
+    width: 9rem;
+  }
+  .knowledge-welcome__hint {
+    margin-block: 0.5rem 1rem;
   }
 }
 @media (max-width: 640px) {

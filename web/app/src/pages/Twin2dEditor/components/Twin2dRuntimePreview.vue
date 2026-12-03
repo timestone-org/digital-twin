@@ -281,7 +281,7 @@ const liveLabel = computed(() => {
     max-width: 320px;
     padding: 4px 10px 6px;
     font-size: var(--font-size-caption);
-    color: var(--state-warning);
+    color: var(--state-warning-on-surface);
     border-top: 1px solid var(--border-subtle);
 
     &[data-state='live'] {

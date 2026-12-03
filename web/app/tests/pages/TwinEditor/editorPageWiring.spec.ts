@@ -88,14 +88,8 @@ function payload(config: Record<string, unknown>): DashboardPayload {
   }
 }
 
-async function setup(
-  config: Record<string, unknown> = {},
-  bindings: BindingPayload[] = [],
-) {
-  const data = payload(config)
-  data.nodes[0]?.bindings.push(...bindings)
-  vi.spyOn(dashboardApi, 'getDashboard').mockResolvedValue(data)
-  const wrapper = mount(TwinEditor, {
+function mountEditor() {
+  return mount(TwinEditor, {
     global: {
       stubs: {
         AppShell: { template: '<div><slot name="actions" /><slot /></div>' },
@@ -106,6 +100,16 @@ async function setup(
       },
     },
   })
+}
+
+async function setup(
+  config: Record<string, unknown> = {},
+  bindings: BindingPayload[] = [],
+) {
+  const data = payload(config)
+  data.nodes[0]?.bindings.push(...bindings)
+  vi.spyOn(dashboardApi, 'getDashboard').mockResolvedValue(data)
+  const wrapper = mountEditor()
   await flushPromises()
   const left = wrapper.getComponent(TwinLeftPane)
   const currentConfig = (): TwinConfig => left.props('config')
@@ -126,6 +130,23 @@ beforeEach(() => {
   vi.spyOn(Math, 'random').mockReturnValue(0.25)
 })
 afterEach(() => vi.restoreAllMocks())
+
+it('打开孪生失败后可以重试并进入编辑器', async () => {
+  vi.spyOn(dashboardApi, 'getDashboard')
+    .mockRejectedValueOnce(new Error('暂时无法读取大屏'))
+    .mockResolvedValue(payload({}))
+  const wrapper = mountEditor()
+  await flushPromises()
+
+  expect(wrapper.text()).toContain('加载失败')
+  await wrapper
+    .findAll('button')
+    .find((button) => button.text() === '重试')
+    ?.trigger('click')
+  await flushPromises()
+
+  expect(wrapper.findComponent(TwinLeftPane).exists()).toBe(true)
+})
 
 it('页面把已加载大屏的外观传给配置预览', async () => {
   const { wrapper } = await setup()

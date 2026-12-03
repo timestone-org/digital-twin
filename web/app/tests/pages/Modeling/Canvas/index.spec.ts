@@ -133,6 +133,22 @@ async function open(path = '/modeling/pipelines/p1', isAddingNode = true) {
   return { router, wrapper }
 }
 
+it('打开工作流失败后可以重试并进入画布', async () => {
+  vi.mocked(modeling.getModelingPipeline).mockRejectedValueOnce(
+    new Error('暂时无法读取工作流'),
+  )
+  const { wrapper } = await open('/modeling/pipelines/p1', false)
+
+  expect(wrapper.text()).toContain('加载失败')
+  await wrapper
+    .findAll('button')
+    .find((button) => button.text() === '重试')
+    ?.trigger('click')
+  await flushPromises()
+
+  expect(wrapper.text()).toContain('测试算子')
+})
+
 describe('普通未保存画布离开', () => {
   it('确认建模页后另一守卫拒绝离开，保留尚未应用的参数草稿', async () => {
     vi.mocked(modeling.listModelingOperators).mockResolvedValue([

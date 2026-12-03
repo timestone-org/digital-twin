@@ -23,7 +23,7 @@ import {
   createInteractionRuntime,
   type GetModuleManifest,
 } from '@dt/runtime'
-import { DtPageState, DtSpinner } from '@dt/ui'
+import { DtEmpty, DtPageState, DtSpinner } from '@dt/ui'
 import {
   computed,
   onBeforeUnmount,
@@ -277,6 +277,13 @@ onBeforeUnmount(() => {
           @close="interaction.closeModal"
         />
       </div>
+
+      <DtEmpty
+        v-if="nodes.length === 0"
+        class="pointer-events-none absolute inset-0"
+        icon="layout-grid"
+        title="这张大屏还没有内容"
+      />
 
       <!-- 换屏期间上一屏留在原地，所以必须说出来 -->
       <div

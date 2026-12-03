@@ -33,7 +33,7 @@ import { useEditorExtras } from './scripts/useEditorExtras'
 import { useEditorMeta } from './scripts/useEditorMeta'
 import { createEditorPageOps } from './scripts/useEditorPageOps'
 import { createEditorInspector } from './scripts/useEditorInspector'
-import { DtResizableLayout } from '@dt/ui'
+import { DtPageState, DtResizableLayout } from '@dt/ui'
 import { createEditorSurface } from './scripts/useEditorSurface'
 import { useEditorVisibility } from './scripts/useEditorVisibility'
 import { useOfflineBindings } from './scripts/useOfflineBindings'
@@ -69,6 +69,9 @@ const pickingFieldKey = ref<string | null>(null)
 const values = useEditorDataSources(file.dashboard, () => editor.nodes.value)
 
 const dashboardId = computed(() => String(route.params.dashboardId ?? ''))
+const hasDashboard = computed(
+  () => file.dashboard.value?.id === dashboardId.value,
+)
 const meta = useEditorMeta(file.dashboard)
 const { design, zoom, canvasRef, fitScale, centerOn } = useEditorCanvasState(
   file.dashboard,
@@ -187,7 +190,7 @@ onUnmounted(file.dispose)
 
 <template>
   <AppShell
-    :title="file.dashboard.value?.name ?? '大屏编辑器'"
+    :title="hasDashboard ? file.dashboard.value?.name : '大屏编辑器'"
     subtitle="拖模块、配属性、绑点位"
     back-to="/dashboards"
     back-label="大屏列表"
@@ -195,6 +198,7 @@ onUnmounted(file.dispose)
   >
     <template #actions>
       <EditorToolbar
+        v-if="hasDashboard"
         :is-dirty="editor.isDirty.value || meta.isDirty.value"
         :can-undo="editor.canUndo.value"
         :can-redo="editor.canRedo.value"
@@ -220,12 +224,21 @@ onUnmounted(file.dispose)
 
     <div class="flex h-full min-h-0 flex-col gap-3">
       <EditorNotices
+        v-if="hasDashboard"
         :conflict="file.conflict.value"
         :error="file.error.value"
         :detached-count="editor.layout.value.detachedIds.length"
       />
 
+      <DtPageState
+        v-if="!hasDashboard"
+        :loading="file.loading.value"
+        :error="file.error.value"
+        :empty="false"
+        @retry="reloadFromToolbar"
+      />
       <DtResizableLayout
+        v-else
         class="min-h-0 flex-1"
         :panes="[
           { id: 'library', label: '模块与图层', size: 1, minSize: 220 },
