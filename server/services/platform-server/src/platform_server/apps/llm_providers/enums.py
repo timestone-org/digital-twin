@@ -227,6 +227,14 @@ PURPOSES: tuple[PurposeSpec, ...] = (
         consumer=CONSUMER_ASSISTANT,
     ),
     PurposeSpec(
+        code="assistant.workflow",
+        label="工作流助手",
+        description="用于设计分析工作流和根据算子反馈提出优化建议，需要单独分配。",
+        kind=MODEL_KIND_CHAT,
+        consumer=CONSUMER_ASSISTANT,
+        has_env_default=False,
+    ),
+    PurposeSpec(
         code="assistant.vision",
         label="看图",
         description="带截图的那一轮走的模型；单价与延迟都高得多，只在需要时才用",
