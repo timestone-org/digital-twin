@@ -191,7 +191,7 @@ compression_count}`，`state` 为 `ready` / `compressing` / `compressed`。调�
 
 ### 1.4 先计划、后执行、边执行边核验（ADR-0023）
 
-多步任务先用 `plan.write`（服务端工具，TodoWrite 式**整份重写**）列出计划再动手，
+多步任务先用服务端工具 `plan.write` 写入完整计划，再按计划执行，
 每完成一项立刻更新。计划落在 `chat_sessions.plan_json`（api 角色无状态，放内存
 续跑就丢），每轮渲染进末尾的状态块（D 层）且**当前项单独点名**——那一句就是这一步的
 专属提示词。快照走第六个 SSE 事件 `plan`（整份下发），前端渲染成逐项打勾的清单。

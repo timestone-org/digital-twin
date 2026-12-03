@@ -4,6 +4,7 @@
 
 - 启动应用和准备开发环境。 [快速开始](../README.md#快速开始) · [本地开发与验证](../README.md#本地开发与验证)
 - 配置服务、存储、迁移和升级。 [Docker 部署指南](../docker/README.md) · [Windows 部署手册](DEPLOY_WINDOWS_NSSM.md)
+- 配置 Codex 项目指令。 [Codex 项目配置](CODEX_SETUP.md)
 - 提交改动、评审和验证。 [贡献指南](../CONTRIBUTING.md) · [工程协作](agents/engineering-workflow.md) · [CI 闸门地图](agents/ci-gates.md)
 - 配置前端环境、页面布局和嵌入。 [Web 说明](../web/README.md) · [前端组件目录](../web/packages/ui/README.md)
 
