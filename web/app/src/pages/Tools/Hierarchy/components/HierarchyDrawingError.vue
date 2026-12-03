@@ -39,7 +39,7 @@ const emit = defineEmits<{ focus: [id: string] }>()
   border-radius: var(--radius-md);
   background: var(--surface-panel);
   :deep(summary) {
-    color: var(--state-danger);
+    color: var(--state-danger-on-surface);
   }
 }
 .issue-list {

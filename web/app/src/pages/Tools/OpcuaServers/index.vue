@@ -82,14 +82,15 @@ onMounted(() => {
     <template #actions>
       <div class="flex items-center gap-2">
         <PermGuard :codes="[PERMISSION_CODES.opcuaManage]" explain>
-          <DtIconButton
+          <DtButton
             size="sm"
             variant="solid"
             intent="primary"
             icon="plus"
-            label="新建实例"
             @click="ops.openCreate"
-          />
+          >
+            新建实例
+          </DtButton>
         </PermGuard>
       </div>
     </template>
@@ -125,19 +126,21 @@ onMounted(() => {
             v-model="keyword"
             class="w-72"
             size="sm"
+            aria-label="搜索实例名称"
             placeholder="搜索实例名称"
             @enter="list.reloadFromFirstPage()"
           >
             <template #leading><DtIcon name="search" :size="14" /></template>
           </DtInput>
-          <DtIconButton
+          <DtButton
             variant="outline"
             size="sm"
             intent="neutral"
             icon="search"
-            label="查询"
             @click="list.reloadFromFirstPage()"
-          />
+          >
+            查询
+          </DtButton>
         </template>
 
         <template #summary>共 {{ list.total.value }} 个实例</template>

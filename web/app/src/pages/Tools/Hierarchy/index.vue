@@ -349,7 +349,9 @@ function onRestore(revision: number) {
         />
       </div>
       <template #footer>
-        <DtButton variant="ghost" @click="isNewOpen = false"> 取消 </DtButton>
+        <DtButton variant="ghost" intent="neutral" @click="isNewOpen = false">
+          取消
+        </DtButton>
         <DtButton
           :disabled="busy || !newTitle.trim()"
           @click="page.safe(page.create)"

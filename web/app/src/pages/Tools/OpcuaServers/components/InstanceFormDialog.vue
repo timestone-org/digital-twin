@@ -352,7 +352,11 @@ function submit(): void {
     </div>
 
     <template #footer>
-      <DtButton variant="ghost" @click="emit('update:modelValue', false)">
+      <DtButton
+        variant="ghost"
+        intent="neutral"
+        @click="emit('update:modelValue', false)"
+      >
         取消
       </DtButton>
       <DtButton :disabled="isPoolExhausted" @click="submit">
