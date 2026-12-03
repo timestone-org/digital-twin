@@ -1738,6 +1738,51 @@
         "title": "ApiResponse[BrowseOut]",
         "type": "object"
       },
+      "ApiResponse_CertificateDiscoveryOut_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CertificateDiscoveryOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "details": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/FieldErrorOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Details"
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          },
+          "trace_id": {
+            "default": "",
+            "title": "Trace Id",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[CertificateDiscoveryOut]",
+        "type": "object"
+      },
       "ApiResponse_ColumnOut_": {
         "properties": {
           "code": {
@@ -9605,6 +9650,52 @@
           "doc"
         ],
         "title": "CatalogTypeDocOut",
+        "type": "object"
+      },
+      "CertificateDiscoveryIn": {
+        "additionalProperties": false,
+        "description": "操作员希望核验的 OPC UA Endpoint。",
+        "properties": {
+          "endpoint": {
+            "maxLength": 512,
+            "minLength": 1,
+            "title": "Endpoint",
+            "type": "string"
+          }
+        },
+        "required": [
+          "endpoint"
+        ],
+        "title": "CertificateDiscoveryIn",
+        "type": "object"
+      },
+      "CertificateDiscoveryOut": {
+        "description": "端点公开叶证书及待操作员确认的指纹。",
+        "properties": {
+          "application_uri": {
+            "maxLength": 512,
+            "minLength": 1,
+            "title": "Application Uri",
+            "type": "string"
+          },
+          "certificate_der": {
+            "maxLength": 21848,
+            "minLength": 1,
+            "title": "Certificate Der",
+            "type": "string"
+          },
+          "sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Sha256",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sha256",
+          "certificate_der",
+          "application_uri"
+        ],
+        "title": "CertificateDiscoveryOut",
         "type": "object"
       },
       "ChartSeries": {
@@ -32190,6 +32281,65 @@
           }
         },
         "summary": "连通性测试",
+        "tags": [
+          "collect-source"
+        ]
+      }
+    },
+    "/api/v1/platform/collect-sources:discover-certificate": {
+      "post": {
+        "description": "读取供操作员核验的证书。Args: payload, write。",
+        "operationId": "discover_certificate_api_v1_platform_collect_sources_discover_certificate_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CertificateDiscoveryIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_CertificateDiscoveryOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "description": "Endpoint 不合法或调用方没有采集管理权限"
+          },
+          "502": {
+            "description": "端点没有提供可确认的服务端证书"
+          },
+          "503": {
+            "description": "采集器暂时无法执行证书发现"
+          }
+        },
+        "summary": "发现 OPC UA 端点公开证书",
         "tags": [
           "collect-source"
         ]

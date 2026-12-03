@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import type { VueWrapper } from '@vue/test-utils'
 import type {
+  CollectCertificateDiscovery,
   CollectProtocol,
   CollectSource,
   CollectSourceCreateInput,
@@ -17,6 +18,7 @@ import type {
 } from '@dt/contracts'
 import { DtNumberInput } from '@dt/ui'
 
+import * as collectApi from '@/api/collect'
 import SourceFormDialog from '@/pages/Collect/components/SourceFormDialog.vue'
 
 function source(): CollectSource {
@@ -291,4 +293,90 @@ it('加密数据源要求可信指纹，匿名保存并清除原有凭据', asyn
       other_option: 'preserved',
     },
   })
+})
+
+it('读取证书后等待确认，确认按钮同时保存指纹和证书', async () => {
+  const endpoint = 'opc.tcp://aveva:48031/'
+  const certificate = {
+    sha256: 'c'.repeat(64),
+    certificate_der: 'Y2VydGlmaWNhdGU=',
+    application_uri: 'urn:test:aveva',
+  }
+  const discover = vi.spyOn(collectApi, 'discoverOpcuaCertificate')
+  discover.mockResolvedValue(certificate)
+  try {
+    const wrapper = await render(null)
+    await fill(wrapper, '1号生产线', 'AVEVA')
+    await fill(wrapper, 'plant1_plc', 'aveva')
+    await fill(wrapper, 'opc.tcp://host:4840', endpoint)
+    await vi.waitFor(() => expect(wrapper.text()).toContain(certificate.sha256))
+    expect(discover).toHaveBeenCalledWith(endpoint, expect.any(AbortSignal))
+    expect(wrapper.emitted('create')).toBeUndefined()
+    await submit(wrapper, '确认证书并保存')
+
+    expect(createdPayload(wrapper)).toMatchObject({
+      endpoint,
+      is_enabled: true,
+      options_json: {
+        security_mode: 'SignAndEncrypt',
+        security_policy: 'Basic256Sha256',
+        server_certificate_sha256: certificate.sha256,
+        server_certificate_der: certificate.certificate_der,
+      },
+    })
+  } finally {
+    discover.mockRestore()
+  }
+})
+
+it('更换端点后清除原有指纹，避免把已确认的证书写入新端点', async () => {
+  const wrapper = await render({
+    ...source(),
+    options_json: {
+      security_mode: 'SignAndEncrypt',
+      security_policy: 'Basic256Sha256',
+      server_certificate_sha256: 'a'.repeat(64),
+      server_certificate_der: 'Y2VydGlmaWNhdGU=',
+    },
+  })
+  await fill(wrapper, 'opc.tcp://host:4840', 'opc.tcp://other:4840/')
+  await submit(wrapper, '保存')
+  expect(wrapper.emitted('update')).toBeUndefined()
+  expect(wrapper.text()).toContain('请填写服务端证书的 SHA-256 指纹')
+})
+
+it('换端点时取消旧证书请求，晚到的旧指纹不能覆盖预览', async () => {
+  const oldCertificate = {
+    sha256: 'a'.repeat(64),
+    certificate_der: 'b2xk',
+    application_uri: 'urn:test:old',
+  }
+  const newCertificate = {
+    sha256: 'b'.repeat(64),
+    certificate_der: 'bmV3',
+    application_uri: 'urn:test:new',
+  }
+  let resolveOld: ((value: CollectCertificateDiscovery) => void) | undefined
+  const oldRequest = new Promise<CollectCertificateDiscovery>((resolve) => {
+    resolveOld = resolve
+  })
+  const discover = vi
+    .spyOn(collectApi, 'discoverOpcuaCertificate')
+    .mockReturnValueOnce(oldRequest)
+    .mockResolvedValueOnce(newCertificate)
+  const wrapper = await render(null)
+
+  await fill(wrapper, 'opc.tcp://host:4840', 'opc.tcp://old:4840/')
+  await vi.waitFor(() => expect(discover).toHaveBeenCalledTimes(1))
+  const oldSignal = discover.mock.calls[0]?.[1]
+  await fill(wrapper, 'opc.tcp://host:4840', 'opc.tcp://new:4840/')
+  expect(oldSignal?.aborted).toBe(true)
+  await vi.waitFor(() =>
+    expect(wrapper.text()).toContain(newCertificate.sha256),
+  )
+
+  resolveOld?.(oldCertificate)
+  await flushPromises()
+  expect(wrapper.text()).not.toContain(oldCertificate.sha256)
+  expect(wrapper.text()).toContain(newCertificate.sha256)
 })

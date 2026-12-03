@@ -10,6 +10,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, cast
 
+from pydantic import ValidationError
+
 from collectwire import (
     ACTION_BROWSE,
     ACTION_BROWSE_SUBTREE,
@@ -36,6 +38,8 @@ from collectwire import (
     TRACEPARENT_KEY,
     DataType,
 )
+from collectwire.commands import ACTION_DISCOVER_CERTIFICATE
+from collectwire.opcua import CertificateDiscoveryIn, CertificateDiscoveryOut
 from lib.errors import DependencyUnavailable
 from lib.logging import current_traceparent, get_logger
 from lib.utils.ids import uuid7
@@ -212,6 +216,27 @@ class CommandBus:
             is_truncated=bool(outcome.data.get("is_truncated", False)),
         )
 
+    async def discover_certificate(
+        self, request: CertificateDiscoveryIn
+    ) -> CertificateDiscoveryOut:
+        """委托采集器读取端点的公开证书。Args: request。"""
+        outcome = await self._call(
+            action=ACTION_DISCOVER_CERTIFICATE,
+            source_id=None,
+            timeout_s=self.command_timeout_s,
+            fields={"certificate_discovery": request.model_dump()},
+        )
+        if outcome.reason == REASON_UNKNOWN_ACTION:
+            raise CollectorUnreachable("当前采集器版本不支持自动发现证书")
+        if not outcome.is_ok:
+            raise CommandFailed(
+                "没有获取到有效的匿名加密端点证书，请核对 Endpoint"
+            )
+        try:
+            return CertificateDiscoveryOut.model_validate(outcome.data)
+        except ValidationError as error:
+            raise CommandFailed("采集器返回的证书信息不完整") from error
+
     async def probe(
         self, source_id: uuid.UUID, *, timeout_s: float | None = None
     ) -> str | None:
@@ -295,7 +320,7 @@ class CommandBus:
         self,
         *,
         action: str,
-        source_id: uuid.UUID,
+        source_id: uuid.UUID | None,
         timeout_s: float,
         fields: dict[str, Any],
     ) -> CommandOutcome:
@@ -307,12 +332,13 @@ class CommandBus:
         envelope: dict[str, Any] = {
             "request_id": request_id,
             "action": action,
-            "source_id": str(source_id),
             # ⚠ 绝对墙钟：超期的请求 leader 直接丢弃不应答，免得白占一次设备往返
             "deadline_ms": _deadline_ms(timeout_s),
             TRACEPARENT_KEY: current_traceparent(),
             **fields,
         }
+        if source_id is not None:
+            envelope["source_id"] = str(source_id)
         try:
             reply = await self.transport.call(
                 envelope, request_id=request_id, timeout_s=timeout_s

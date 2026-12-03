@@ -6,16 +6,26 @@
 
 import asyncio
 import contextlib
-from typing import Any, Protocol
+from typing import Any, Protocol, Self
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationError,
+    model_validator,
+)
 
 from collector_server.apps.collect.drivers.base import (
     BrowseItem,
     BrowsePageTooLarge,
     Driver,
     Sample,
+)
+from collector_server.apps.collect.drivers.opcua.discovery import (
+    CertificateDiscoveryFailed,
+    discover_certificate,
 )
 from collector_server.apps.collect.errors import (
     CollectError,
@@ -49,6 +59,8 @@ from collectwire import (
     STATUS_ERROR,
     STATUS_OK,
 )
+from collectwire.commands import ACTION_DISCOVER_CERTIFICATE
+from collectwire.opcua import CertificateDiscoveryIn
 from lib.logging import (
     bind_log_context,
     get_logger,
@@ -65,6 +77,7 @@ _logger = get_logger("collect.bus")
 SUPPORTED_ACTIONS = (
     ACTION_BROWSE,
     ACTION_BROWSE_SUBTREE,
+    ACTION_DISCOVER_CERTIFICATE,
     ACTION_READ,
     ACTION_WRITE,
 )
@@ -76,6 +89,7 @@ RETRY_PAUSE_S = 1.0
 _EXPECTED_REASONS = (
     REASON_BROWSE_CONTINUATION_INVALID,
     REASON_BROWSE_PAGE_TOO_LARGE,
+    CertificateDiscoveryFailed.reason,
     REASON_DRIVER_NOT_CONNECTED,
     REASON_POINT_NOT_LOADED,
     REASON_UNKNOWN_ACTION,
@@ -104,7 +118,8 @@ class CommandRequest(BaseModel):
 
     request_id: str = Field(min_length=1)
     action: str
-    source_id: UUID
+    source_id: UUID | None = None
+    certificate_discovery: CertificateDiscoveryIn | None = None
     deadline_ms: int
     # 浏览用；None 表示从根开始
     parent: str | None = None
@@ -119,6 +134,15 @@ class CommandRequest(BaseModel):
     value: Any = None
     # 发起方的链路；格式不合法就当没带
     traceparent: str | None = None
+
+    @model_validator(mode="after")
+    def validate_target(self) -> Self:
+        if self.action == ACTION_DISCOVER_CERTIFICATE:
+            if self.certificate_discovery is None:
+                raise ValueError("证书发现缺少 Endpoint")
+        elif self.source_id is None:
+            raise ValueError("会话动作缺少数据源")
+        return self
 
 
 class CommandConsumer:
@@ -258,6 +282,16 @@ class CommandConsumer:
 
         Args: request。
         """
+        if (
+            request.action == ACTION_DISCOVER_CERTIFICATE
+            and request.certificate_discovery is not None
+        ):
+            certificate = await discover_certificate(
+                request.certificate_discovery
+            )
+            return certificate.model_dump()
+        if request.source_id is None:
+            raise UnknownAction("请求缺少数据源")
         driver = self._driver_of(request.source_id)
         if request.action == ACTION_BROWSE:
             return await _browse_data(driver, request)

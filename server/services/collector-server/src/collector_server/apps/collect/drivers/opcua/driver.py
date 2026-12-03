@@ -51,6 +51,7 @@ from collector_server.apps.collect.drivers.opcua.security import (
 )
 from collector_server.clock import Clock, utc_now_ms
 from collectwire import DEFAULT_BROWSE_LIMIT, DataType
+from collectwire.opcua import CERTIFICATE_DER_OPTION
 from lib.logging import get_logger
 
 _logger = get_logger("collect.driver.opcua")
@@ -315,6 +316,9 @@ class OpcuaDriver:
                 configure_security,
                 directory=self._pki_dir,
                 fingerprint=fingerprint,
+                certificate_der=self._connection.options.get(
+                    CERTIFICATE_DER_OPTION
+                ),
             )
         client = self._factory(self._connection)
         await open_session(client, self._connection.timeouts, prepare=prepare)

@@ -38,6 +38,7 @@ from collectwire import (
     snapshot_owners_key,
 )
 from collectwire.commands import (
+    ACTION_DISCOVER_CERTIFICATE,
     REASON_HTTP_AUTH_REJECTED,
     REASON_HTTP_CONFIG_INVALID,
     REASON_HTTP_REQUEST_FAILED,
@@ -87,6 +88,7 @@ def test_the_actions_are_stable_words_not_numbers() -> None:
     assert ACTIONS == (
         ACTION_BROWSE,
         ACTION_BROWSE_SUBTREE,
+        ACTION_DISCOVER_CERTIFICATE,
         ACTION_READ,
         ACTION_WRITE,
         ACTION_VALIDATE,
@@ -94,6 +96,7 @@ def test_the_actions_are_stable_words_not_numbers() -> None:
     assert set(ACTIONS) == {
         "browse",
         "browse_subtree",
+        "discover_certificate",
         "read",
         "write",
         "validate",

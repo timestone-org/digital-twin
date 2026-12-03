@@ -7,6 +7,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Query, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from collectwire.opcua import CertificateDiscoveryIn, CertificateDiscoveryOut
 from lib.auth import CallerContext
 from lib.web import ApiResponse, Page, PageParams, ok, page_params
 from platform_server.apps.collect.catalog import COLLECT_VIEW
@@ -89,6 +90,23 @@ async def list_sources(
             session, context, filters=filters, page=page, sort=None
         )
     )
+
+
+@router.post(
+    ":discover-certificate",
+    response_model=ApiResponse[CertificateDiscoveryOut],
+    summary="发现 OPC UA 端点公开证书",
+    responses={
+        "4XX": {"description": "Endpoint 不合法或调用方没有采集管理权限"},
+        502: {"description": "端点没有提供可确认的服务端证书"},
+        503: {"description": "采集器暂时无法执行证书发现"},
+    },
+)
+async def discover_certificate(
+    payload: CertificateDiscoveryIn, write: ManageDep
+) -> ApiResponse[CertificateDiscoveryOut]:
+    """读取供操作员核验的证书。Args: payload, write。"""
+    return ok(await write.bus.discover_certificate(payload))
 
 
 @router.post(

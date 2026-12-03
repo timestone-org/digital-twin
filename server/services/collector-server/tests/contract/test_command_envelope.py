@@ -7,6 +7,8 @@
 from typing import Any
 from uuid import UUID
 
+import pytest
+
 from collector_server.apps.collect.bus.consumer import (
     SUPPORTED_ACTIONS,
     CommandConsumer,
@@ -22,6 +24,8 @@ from collectwire import (
     TRACEPARENT_KEY,
     reply_key,
 )
+from collectwire.commands import ACTION_DISCOVER_CERTIFICATE
+from collectwire.opcua import CertificateDiscoveryIn, CertificateDiscoveryOut
 from lib.logging import current_traceparent
 
 SOURCE_ID = UUID("0192f000-0000-7000-8000-000000000001")
@@ -78,7 +82,13 @@ def test_reply_key_is_per_request() -> None:
 def test_the_implemented_actions_are_a_subset_of_the_wire() -> None:
     """⚠ 线上存在但本服务没实现的动作要回 `unknown_action`，不能假装支持。"""
     assert set(SUPPORTED_ACTIONS) < set(ACTIONS)
-    assert SUPPORTED_ACTIONS == ("browse", "browse_subtree", "read", "write")
+    assert SUPPORTED_ACTIONS == (
+        "browse",
+        "browse_subtree",
+        "discover_certificate",
+        "read",
+        "write",
+    )
 
 
 def test_validate_is_on_the_wire_but_not_implemented_here_yet() -> None:
@@ -147,3 +157,45 @@ def test_traceparent_is_well_formed_even_without_a_request_context() -> None:
 
 def test_the_envelope_key_for_the_trace_is_the_w3c_name() -> None:
     assert TRACEPARENT_KEY == "traceparent"
+
+
+async def test_discovery_command_does_not_require_a_saved_source(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    endpoint = "opc.tcp://aveva:48031/"
+    certificate = CertificateDiscoveryOut(
+        sha256="a" * 64, certificate_der="dGVzdA==", application_uri="urn:test"
+    )
+
+    async def discover(
+        request: CertificateDiscoveryIn,
+    ) -> CertificateDiscoveryOut:
+        assert request.endpoint == endpoint
+        return certificate
+
+    monkeypatch.setattr(
+        "collector_server.apps.collect.bus.consumer.discover_certificate",
+        discover,
+    )
+    transport = CapturingTransport(
+        [
+            {
+                "request_id": "discovery-1",
+                "action": ACTION_DISCOVER_CERTIFICATE,
+                "deadline_ms": NOW_MS + 5000,
+                "certificate_discovery": {"endpoint": endpoint},
+            }
+        ]
+    )
+    locator = OfflineLocator()
+    consumer = CommandConsumer(
+        transport=transport,
+        locator=locator,
+        block_s=1,
+        reply_ttl_s=10,
+        clock=lambda: NOW_MS,
+    )
+    assert await consumer.handle_once()
+    assert locator.asked == []
+    assert transport.replies[0]["status"] == STATUS_OK
+    assert transport.replies[0]["data"] == certificate.model_dump()

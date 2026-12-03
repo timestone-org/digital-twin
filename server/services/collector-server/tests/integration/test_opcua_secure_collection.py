@@ -20,12 +20,16 @@ from collector_server.apps.collect.drivers.base import (
     DriverConnection,
     PointSpec,
 )
+from collector_server.apps.collect.drivers.opcua.discovery import (
+    discover_certificate,
+)
 from collector_server.apps.collect.drivers.opcua.mapping import (
     UnsupportedSecurity,
 )
 from collector_server.apps.collect.drivers.registry import create_driver
 from collector_server.apps.collect.runtime.sink import ValueBuffer
 from collector_server.settings import Settings
+from collectwire.opcua import CertificateDiscoveryIn
 
 # ⚠ 在子进程初始化标准地址空间，隔离 asyncua 生成代码的分支追踪。
 SERVER = """
@@ -48,6 +52,7 @@ async def main():
             raise ServiceError(ua.StatusCodes.BadCertificateUntrusted)
         if application.ApplicationUri != 'urn:test:collector':
             raise ServiceError(ua.StatusCodes.BadCertificateUriInvalid)
+        (root / 'client-connected').touch()
 
     server = Server()
     await server.init()
@@ -286,3 +291,43 @@ def test_secure_pki_configuration_requires_a_readable_application_identity(
     )
     with pytest.raises(ValueError, match="证书与 RSA 私钥须配对"):
         Settings.model_validate(mounted)
+
+
+async def test_discovered_certificate_enables_secure_connection(
+    secure_endpoint: SecureEndpoint,
+) -> None:
+    preview = await discover_certificate(
+        CertificateDiscoveryIn(endpoint=secure_endpoint.url)
+    )
+    assert preview.sha256 == secure_endpoint.fingerprint
+    assert preview.application_uri == "urn:test:aveva"
+    assert not (secure_endpoint.pki / "client-connected").exists()
+
+    # 模拟只有客户端证书的采集器，所确认的服务端证书随计划下发。
+    (secure_endpoint.pki / "trusted" / f"{preview.sha256}.der").unlink()
+    driver = create_driver(
+        "opcua",
+        secure_endpoint.connection(
+            server_certificate_der=preview.certificate_der
+        ),
+        opcua_pki_dir=secure_endpoint.pki,
+    )
+    driver.load_points([PointSpec("value", "ns=2;s=value", 1000)])
+    try:
+        await driver.connect()
+        assert (secure_endpoint.pki / "client-connected").exists()
+        [sample] = await driver.read_many(["value"])
+        assert sample[0] == 42.0
+    finally:
+        await driver.disconnect()
+
+    wrong_pin = create_driver(
+        "opcua",
+        secure_endpoint.connection(
+            server_certificate_der=preview.certificate_der,
+            server_certificate_sha256="0" * 64,
+        ),
+        opcua_pki_dir=secure_endpoint.pki,
+    )
+    with pytest.raises(UnsupportedSecurity, match="指纹不一致"):
+        await wrong_pin.connect()

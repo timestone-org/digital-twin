@@ -32,6 +32,7 @@ import {
 import { useFormDirty } from '@/composables/useFormDirty'
 import { protocolLabel } from '@/features/collect/protocols'
 import {
+  normalizeFingerprint,
   READ_MODES,
   SECURE_MODE,
   SECURE_POLICY,
@@ -47,6 +48,10 @@ import {
 } from '../scripts/sourceFormPayload'
 import { defaultHttpOptions } from '../scripts/httpSourceOptions'
 import { MODBUS_OPTION_KEYS } from '../scripts/modbusOptions'
+import {
+  certificateDiscoveryTarget,
+  useOpcuaCertificateDiscovery,
+} from '../scripts/useOpcuaCertificateDiscovery'
 import HttpSourceFields from './HttpSourceFields.vue'
 import OptionsEditor from './OptionsEditor.vue'
 import SourceCredentialFields from './SourceCredentialFields.vue'
@@ -87,11 +92,27 @@ const endpoint = ref('')
 const securityMode = ref('None')
 const securityPolicy = ref('None')
 const serverCertificateSha256 = ref('')
+const confirmedCertificate = ref<{
+  endpoint: string
+  sha256: string
+  der: string
+} | null>(null)
 const isSecure = computed(
   () =>
     securityMode.value === SECURE_MODE &&
     securityPolicy.value === SECURE_POLICY,
 )
+const discoveryTarget = computed(() => {
+  if (!props.modelValue || protocol.value !== 'opcua') return null
+  if (isEdit.value && !isSecure.value) return null
+  return certificateDiscoveryTarget(endpoint.value)
+})
+const {
+  preview,
+  error: discoveryError,
+  isLoading: isDiscovering,
+  reload,
+} = useOpcuaCertificateDiscovery(discoveryTarget)
 const readMode = ref<CollectReadMode>('subscribe')
 const pollIntervalMs = ref<number | undefined>(1000)
 const username = ref('')
@@ -116,6 +137,7 @@ const { isDirty } = useFormDirty(
     securityMode,
     securityPolicy,
     serverCertificateSha256,
+    confirmedCertificate,
     readMode,
     pollIntervalMs,
     username,
@@ -127,10 +149,21 @@ const { isDirty } = useFormDirty(
   () => props.modelValue,
 )
 
+watch(
+  endpoint,
+  (next, previous) => {
+    if (next.trim() === previous.trim()) return
+    serverCertificateSha256.value = ''
+    confirmedCertificate.value = null
+  },
+  { flush: 'sync' },
+)
+
 function reset(target: CollectSource | null): void {
   error.value = null
   credential.value = ''
   isCredentialCleared.value = false
+  confirmedCertificate.value = null
   if (target === null) {
     protocol.value = props.fixedProtocol
     name.value = ''
@@ -156,6 +189,12 @@ function reset(target: CollectSource | null): void {
   securityMode.value = split.mode
   securityPolicy.value = split.policy
   serverCertificateSha256.value = split.fingerprint
+  if (split.certificateDer !== undefined)
+    confirmedCertificate.value = {
+      endpoint: target.endpoint.trim(),
+      sha256: normalizeFingerprint(split.fingerprint),
+      der: split.certificateDer,
+    }
   readMode.value = target.read_mode
   pollIntervalMs.value = target.poll_interval_ms
   username.value = target.username ?? ''
@@ -193,6 +232,7 @@ function values(): SourceFormValues {
     securityMode: securityMode.value,
     securityPolicy: securityPolicy.value,
     serverCertificateSha256: serverCertificateSha256.value,
+    certificateDer: certificateForCurrentEndpoint(),
     readMode: readMode.value,
     pollIntervalMs: pollIntervalMs.value ?? Number.NaN,
     username: username.value,
@@ -202,6 +242,31 @@ function values(): SourceFormValues {
     extraOptions: extraOptions.value,
     hasCredential: props.source?.has_credential ?? false,
   }
+}
+
+function certificateForCurrentEndpoint(): string | undefined {
+  const trusted = confirmedCertificate.value
+  if (
+    trusted?.endpoint === endpoint.value.trim() &&
+    trusted.sha256 === normalizeFingerprint(serverCertificateSha256.value)
+  )
+    return trusted.der
+  return undefined
+}
+
+function confirmAndSave(): void {
+  const certificate = preview.value
+  if (certificate === null || certificate.endpoint !== discoveryTarget.value)
+    return
+  securityMode.value = SECURE_MODE
+  securityPolicy.value = SECURE_POLICY
+  serverCertificateSha256.value = certificate.sha256
+  confirmedCertificate.value = {
+    endpoint: certificate.endpoint,
+    sha256: certificate.sha256,
+    der: certificate.certificate_der,
+  }
+  submit()
 }
 
 function submit(): void {
@@ -289,11 +354,40 @@ function submit(): void {
         v-if="protocol === 'opcua' && isSecure"
         v-model="serverCertificateSha256"
         label="服务端证书 SHA-256 指纹"
-        hint="填写已在采集器上登记的服务端证书指纹。用户身份使用 Anonymous（匿名）。"
+        hint="确认发现的证书，或填写采集器上已登记的指纹。用户身份使用 Anonymous（匿名）。"
         class="font-mono"
         placeholder="64 位十六进制指纹"
         required
       />
+      <div v-if="discoveryTarget !== null" class="flex flex-col gap-2">
+        <p
+          v-if="isDiscovering"
+          class="text-sm text-text-secondary"
+          role="status"
+        >
+          采集器正在获取服务端证书…
+        </p>
+        <DtNotice v-else-if="discoveryError && isSecure" intent="warning">
+          {{ discoveryError }}
+          <DtButton variant="ghost" @click="reload">重试获取</DtButton>
+        </DtNotice>
+        <div
+          v-else-if="preview?.endpoint === discoveryTarget"
+          class="flex flex-col gap-2"
+        >
+          <DtNotice intent="info">
+            请核对指纹。确认后将使用 Basic256Sha256、SignAndEncrypt 和 Anonymous
+            保存。
+            <p class="break-all font-mono">{{ preview.sha256 }}</p>
+            <p class="break-all text-sm">{{ preview.application_uri }}</p>
+          </DtNotice>
+          <div>
+            <DtButton :disabled="loading" @click="confirmAndSave">
+              确认证书并保存
+            </DtButton>
+          </div>
+        </div>
+      </div>
       <DtNotice
         v-if="
           protocol === 'opcua' &&

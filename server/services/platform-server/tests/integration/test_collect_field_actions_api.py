@@ -18,6 +18,7 @@ from unit.collect_fakes import (
     ACTION_WRITE,
 )
 
+from collectwire.commands import ACTION_DISCOVER_CERTIFICATE
 from integration.collect_helpers import (
     POINTS,
     SOURCES,
@@ -541,3 +542,59 @@ async def test_a_confirmed_write_refusal_releases_the_key(
     resumed = await app_client.post(url, json={"value": 1}, headers=WRITE_KEY)
     assert resumed.status_code == 200
     assert len(collect_fakes.bus.envelopes_of(ACTION_WRITE)) == 2
+
+
+async def test_opcua_discovery_before_source_exists_calls_the_collector(
+    app_client: httpx.AsyncClient, collect_fakes: CollectFakes
+) -> None:
+    endpoint = "opc.tcp://aveva:48031/"
+    certificate = {
+        "sha256": "a" * 64,
+        "certificate_der": "dGVzdA==",
+        "application_uri": "urn:test:aveva",
+    }
+    collect_fakes.bus.replies[ACTION_DISCOVER_CERTIFICATE] = {
+        "status": "ok",
+        "data": certificate,
+    }
+    response = await app_client.post(
+        f"{SOURCES}:discover-certificate", json={"endpoint": endpoint}
+    )
+    assert response.status_code == 200
+    assert payload(response) == certificate
+    [sent] = collect_fakes.bus.envelopes_of(ACTION_DISCOVER_CERTIFICATE)
+    assert "source_id" not in sent
+    assert sent["certificate_discovery"] == {"endpoint": endpoint}
+
+
+async def test_opcua_discovery_rejects_credentials_before_contacting_collector(
+    app_client: httpx.AsyncClient, collect_fakes: CollectFakes
+) -> None:
+    response = await app_client.post(
+        f"{SOURCES}:discover-certificate",
+        json={"endpoint": "opc.tcp://operator:password@aveva:48031/"},
+    )
+    assert response.status_code == 400
+    assert collect_fakes.bus.envelopes_of(ACTION_DISCOVER_CERTIFICATE) == []
+
+
+@pytest.mark.parametrize(
+    ("reply", "expected_status"),
+    [
+        ({"status": "error", "reason": "unknown_action"}, 503),
+        ({"status": "error", "reason": "certificate_discovery_failed"}, 502),
+        ({"status": "ok", "data": {"sha256": "bad"}}, 502),
+    ],
+)
+async def test_opcua_discovery_reports_collector_failures(
+    app_client: httpx.AsyncClient,
+    collect_fakes: CollectFakes,
+    reply: dict[str, Any],
+    expected_status: int,
+) -> None:
+    collect_fakes.bus.replies[ACTION_DISCOVER_CERTIFICATE] = reply
+    response = await app_client.post(
+        f"{SOURCES}:discover-certificate",
+        json={"endpoint": "opc.tcp://aveva:48031/"},
+    )
+    assert response.status_code == expected_status

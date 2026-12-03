@@ -421,6 +421,7 @@ export type {
   CollectAggregate,
   CollectBrowseItem,
   CollectBrowseResult,
+  CollectCertificateDiscovery,
   CollectCheckStatus,
   CollectConnectivity,
   CollectDataType,
