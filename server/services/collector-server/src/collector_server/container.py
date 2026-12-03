@@ -130,6 +130,7 @@ def _build_session_builder(
             driver=create_driver(
                 source.protocol,
                 _connection_of(source, settings, limiters),
+                opcua_pki_dir=settings.opcua_pki_dir,
             ),
             # 一条读数并联进快照与归档两条支线（COLLECT_DESIGN.md §4.3 的 ②③）
             sink=fan_out(

@@ -3,6 +3,8 @@
 import asyncio
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
+from functools import partial
+from pathlib import Path
 from typing import cast
 
 from asyncua import Client, Node, ua
@@ -32,6 +34,7 @@ from collector_server.apps.collect.drivers.base import (
 from collector_server.apps.collect.drivers.opcua import mapping
 from collector_server.apps.collect.drivers.opcua.browse import BrowsePager
 from collector_server.apps.collect.drivers.opcua.connection import (
+    build_client,
     close_session,
     open_session,
 )
@@ -41,6 +44,10 @@ from collector_server.apps.collect.drivers.opcua.notifier import (
 )
 from collector_server.apps.collect.drivers.opcua.recovery import (
     SubscriptionRecovery,
+)
+from collector_server.apps.collect.drivers.opcua.security import (
+    configure_security,
+    fingerprint_of,
 )
 from collector_server.clock import Clock, utc_now_ms
 from collectwire import DEFAULT_BROWSE_LIMIT, DataType
@@ -71,31 +78,6 @@ class ResolvedPoint:
 
     point: PointSpec
     node_id: ua.NodeId
-
-
-def build_client(connection: DriverConnection) -> Client:
-    """按连接参数造一个 asyncua 客户端。
-
-    Args: connection。
-    """
-    if any(
-        connection.options.get(key, "None") != "None"
-        for key in (
-            "security_mode",
-            "security_policy",
-        )
-    ):
-        raise mapping.UnsupportedSecurity(
-            "当前采集驱动尚不支持证书安全连接，请勿将其作为加密连接使用"
-        )
-    client = Client(
-        url=connection.endpoint, timeout=connection.timeouts.request_s
-    )
-    if connection.username is not None:
-        client.set_user(connection.username)
-    if connection.password is not None:
-        client.set_password(connection.password)
-    return client
 
 
 def resolve_points(
@@ -278,14 +260,16 @@ class OpcuaDriver:
         connection: DriverConnection,
         client_factory: ClientFactory = build_client,
         clock: Clock = utc_now_ms,
+        pki_dir: Path | None = None,
     ) -> None:
         """按连接参数初始化，此时还没有任何 IO。
 
-        Args: connection, client_factory（测试注入假客户端）, clock。
+        Args: connection, client_factory, clock, pki_dir。
         """
         self._connection = connection
         self._factory = client_factory
         self._clock = clock
+        self._pki_dir = pki_dir
         self._client: Client | None = None
         self._browser: BrowsePager | None = None
         self._subscription: Subscription | None = None
@@ -320,8 +304,20 @@ class OpcuaDriver:
 
     async def connect(self) -> None:
         """建会话。"""
+        fingerprint = fingerprint_of(self._connection)
+        prepare = None
+        if fingerprint is not None:
+            if self._pki_dir is None:
+                raise mapping.UnsupportedSecurity(
+                    "加密采集须配置 COLLECT_OPCUA_PKI_DIR"
+                )
+            prepare = partial(
+                configure_security,
+                directory=self._pki_dir,
+                fingerprint=fingerprint,
+            )
         client = self._factory(self._connection)
-        await open_session(client, self._connection.timeouts)
+        await open_session(client, self._connection.timeouts, prepare=prepare)
         self._client = client
         self._browser = BrowsePager(
             client,

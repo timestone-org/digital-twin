@@ -9,7 +9,8 @@ import pytest
 from asyncua import ua
 
 from collector_server.apps.collect.drivers.base import DriverConnection
-from collector_server.apps.collect.drivers.opcua.driver import build_client
+from collector_server.apps.collect.drivers.opcua.connection import build_client
+from collector_server.apps.collect.drivers.opcua.driver import OpcuaDriver
 from collector_server.apps.collect.drivers.opcua.mapping import (
     UnsupportedSecurity,
     category_of,
@@ -158,15 +159,16 @@ def test_client_carries_the_credentials_when_the_plan_has_them() -> None:
         {"security_policy": "Basic256Sha256"},
     ],
 )
-def test_unsupported_security_never_silently_creates_unsecured_client(
+async def test_unsupported_security_never_silently_creates_unsecured_client(
     options: dict[str, str],
 ) -> None:
-    with pytest.raises(ValueError, match="安全"):
-        build_client(
-            DriverConnection(
-                endpoint="opc.tcp://localhost:4840", options=options
-            )
-        )
+    driver = OpcuaDriver(
+        connection=DriverConnection(
+            endpoint="opc.tcp://localhost:4840", options=options
+        ),
+    )
+    with pytest.raises(UnsupportedSecurity, match="安全"):
+        await driver.connect()
 
 
 def test_unsupported_security_is_a_configuration_error() -> None:

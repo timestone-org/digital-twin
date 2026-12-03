@@ -1,0 +1,288 @@
+"""验证加密 OPC UA 通道、匿名会话及双向应用证书信任。"""
+
+import asyncio
+import os
+import sys
+from collections.abc import AsyncIterator
+from dataclasses import dataclass, replace
+from datetime import UTC, datetime, timedelta
+from hashlib import sha256
+from ipaddress import IPv4Address
+from pathlib import Path
+
+import pytest
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
+from cryptography.x509.oid import NameOID
+
+from collector_server.apps.collect.drivers.base import (
+    DriverConnection,
+    PointSpec,
+)
+from collector_server.apps.collect.drivers.opcua.mapping import (
+    UnsupportedSecurity,
+)
+from collector_server.apps.collect.drivers.registry import create_driver
+from collector_server.apps.collect.runtime.sink import ValueBuffer
+from collector_server.settings import Settings
+
+# ⚠ 在子进程初始化标准地址空间，隔离 asyncua 生成代码的分支追踪。
+SERVER = """
+import asyncio
+import sys
+from pathlib import Path
+
+from asyncua import Server, ua
+from asyncua.common.utils import ServiceError
+from cryptography.hazmat.primitives.serialization import Encoding
+
+
+async def main():
+    endpoint, directory = sys.argv[1:]
+    root = Path(directory)
+    trusted_client = (root / 'client.der').read_bytes()
+
+    async def validate_client(cert, application):
+        if cert.public_bytes(Encoding.DER) != trusted_client:
+            raise ServiceError(ua.StatusCodes.BadCertificateUntrusted)
+        if application.ApplicationUri != 'urn:test:collector':
+            raise ServiceError(ua.StatusCodes.BadCertificateUriInvalid)
+
+    server = Server()
+    await server.init()
+    await server.set_application_uri('urn:test:aveva')
+    server.set_endpoint(endpoint)
+    await server.load_certificate(root / 'server.der')
+    await server.load_private_key(root / 'server.key.pem')
+    server.set_security_policy([ua.SecurityPolicyType.Basic256Sha256_SignAndEncrypt])
+    server.set_identity_tokens([ua.AnonymousIdentityToken])
+    server.set_certificate_validator(validate_client)
+    ns = await server.register_namespace('urn:test:points')
+    await server.nodes.objects.add_variable(
+        ua.NodeId('value', ns), 'value', 42.0
+    )
+    async with server:
+        print('READY', flush=True)
+        await asyncio.Event().wait()
+
+
+asyncio.run(main())
+"""
+
+
+@dataclass(frozen=True)
+class SecureEndpoint:
+    url: str
+    pki: Path
+    fingerprint: str
+
+    def connection(self, **options: str) -> DriverConnection:
+        return DriverConnection(
+            endpoint=self.url,
+            options={
+                "security_mode": "SignAndEncrypt",
+                "security_policy": "Basic256Sha256",
+                "server_certificate_sha256": self.fingerprint,
+                **options,
+            },
+        )
+
+
+def _identity(name: str, uri: str, path: Path) -> bytes:
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, name)])
+    now = datetime.now(UTC)
+    cert = (
+        x509.CertificateBuilder()
+        .subject_name(subject)
+        .issuer_name(subject)
+        .public_key(key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now - timedelta(days=1))
+        .not_valid_after(now + timedelta(days=1))
+        .add_extension(
+            x509.SubjectAlternativeName(
+                [
+                    x509.UniformResourceIdentifier(uri),
+                    x509.IPAddress(IPv4Address("127.0.0.1")),
+                ]
+            ),
+            critical=False,
+        )
+        .sign(key, hashes.SHA256())
+    )
+    (path / f"{name}.key.pem").write_bytes(
+        key.private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption(),
+        )
+    )
+    data = cert.public_bytes(serialization.Encoding.DER)
+    (path / f"{name}.der").write_bytes(data)
+    return data
+
+
+@pytest.fixture
+async def secure_endpoint(
+    tmp_path: Path, unused_tcp_port: int
+) -> AsyncIterator[SecureEndpoint]:
+    _identity("client", "urn:test:collector", tmp_path)
+    certificate = _identity("server", "urn:test:aveva", tmp_path)
+    fingerprint = sha256(certificate).hexdigest()
+    trusted = tmp_path / "trusted"
+    trusted.mkdir()
+    (trusted / f"{fingerprint}.der").write_bytes(certificate)
+    endpoint = f"opc.tcp://127.0.0.1:{unused_tcp_port}/secure-test"
+    process = await asyncio.create_subprocess_exec(
+        sys.executable,
+        "-c",
+        SERVER,
+        endpoint,
+        str(tmp_path),
+        env={
+            name: value
+            for name, value in os.environ.items()
+            if not name.startswith(("COVERAGE_", "COV_CORE_"))
+        },
+        stdout=asyncio.subprocess.PIPE,
+    )
+    try:
+        assert process.stdout is not None
+        assert (
+            await asyncio.wait_for(process.stdout.readline(), 20) == b"READY\n"
+        )
+        yield SecureEndpoint(endpoint, tmp_path, fingerprint)
+    finally:
+        if process.returncode is None:
+            process.terminate()
+            await asyncio.wait_for(process.wait(), 5)
+
+
+async def test_secure_anonymous_collection_reconnects_and_reads(
+    secure_endpoint: SecureEndpoint,
+) -> None:
+    driver = create_driver(
+        "opcua", secure_endpoint.connection(), opcua_pki_dir=secure_endpoint.pki
+    )
+    points = [PointSpec("value", "ns=2;s=value", 1000)]
+    driver.load_points(points)
+    for _ in range(2):
+        try:
+            await driver.connect()
+            [sample] = await driver.read_many(["value"])
+            assert sample[0] == 42.0
+            buffer = ValueBuffer()
+            subscribed = await driver.subscribe(points, buffer.record)
+            assert subscribed.accepted == ("value",)
+            assert buffer.swap()["value"][0] == 42.0
+        finally:
+            await driver.disconnect()
+
+
+async def test_secure_collection_requires_a_matching_local_certificate(
+    secure_endpoint: SecureEndpoint,
+) -> None:
+    fingerprint = "0" * 64
+    driver = create_driver(
+        "opcua",
+        secure_endpoint.connection(server_certificate_sha256=fingerprint),
+        opcua_pki_dir=secure_endpoint.pki,
+    )
+    with pytest.raises(
+        UnsupportedSecurity, match="无法读取数据源的可信服务端证书"
+    ):
+        await driver.connect()
+    (secure_endpoint.pki / "trusted" / f"{fingerprint}.der").write_bytes(
+        (secure_endpoint.pki / "server.der").read_bytes()
+    )
+    with pytest.raises(UnsupportedSecurity, match="指纹不一致"):
+        await driver.connect()
+
+
+async def test_secure_collection_rejects_a_different_peer_certificate(
+    secure_endpoint: SecureEndpoint,
+) -> None:
+    another = _identity("other", "urn:test:aveva", secure_endpoint.pki)
+    fingerprint = sha256(another).hexdigest()
+    (secure_endpoint.pki / "trusted" / f"{fingerprint}.der").write_bytes(
+        another
+    )
+    driver = create_driver(
+        "opcua",
+        secure_endpoint.connection(server_certificate_sha256=fingerprint),
+        opcua_pki_dir=secure_endpoint.pki,
+    )
+    # ⚠ 该测试端点无法解开加密报文时会丢弃它，客户端最终超时。
+    with pytest.raises(TimeoutError):
+        await driver.connect()
+
+
+@pytest.mark.parametrize(
+    ("fingerprint", "username", "message"),
+    [
+        ("", None, "SHA-256 指纹"),
+        ("0" * 64, "operator", "Anonymous"),
+        ("0" * 64, None, "COLLECT_OPCUA_PKI_DIR"),
+    ],
+)
+async def test_secure_collection_requires_anonymous_and_explicit_trust(
+    fingerprint: str, username: str | None, message: str
+) -> None:
+    driver = create_driver(
+        "opcua",
+        DriverConnection(
+            endpoint="opc.tcp://localhost:4840",
+            username=username,
+            options={
+                "security_mode": "SignAndEncrypt",
+                "security_policy": "Basic256Sha256",
+                "server_certificate_sha256": fingerprint,
+            },
+        ),
+    )
+    with pytest.raises(UnsupportedSecurity, match=message):
+        await driver.connect()
+
+
+async def test_secure_collection_checks_the_endpoint_hostname(
+    secure_endpoint: SecureEndpoint,
+) -> None:
+    connection = replace(
+        secure_endpoint.connection(),
+        endpoint=secure_endpoint.url.replace("127.0.0.1", "other.example"),
+    )
+    driver = create_driver(
+        "opcua", connection, opcua_pki_dir=secure_endpoint.pki
+    )
+    with pytest.raises(
+        UnsupportedSecurity, match="主机名与可信服务端证书不一致"
+    ):
+        await driver.connect()
+
+
+def test_secure_pki_configuration_requires_a_readable_application_identity(
+    settings: Settings, tmp_path: Path
+) -> None:
+    values = settings.model_dump()
+    assert (
+        Settings.model_validate({**values, "opcua_pki_dir": ""}).opcua_pki_dir
+        is None
+    )
+
+    mounted = {**values, "opcua_pki_dir": tmp_path}
+    with pytest.raises(ValueError, match="须包含 trusted 目录"):
+        Settings.model_validate(mounted)
+    (tmp_path / "trusted").mkdir()
+    with pytest.raises(ValueError, match="无法读取采集器应用证书"):
+        Settings.model_validate(mounted)
+    _identity("client", "urn:test:collector", tmp_path)
+    assert Settings.model_validate(mounted).opcua_pki_dir == tmp_path
+
+    _identity("other", "urn:test:other", tmp_path)
+    (tmp_path / "client.key.pem").write_bytes(
+        (tmp_path / "other.key.pem").read_bytes()
+    )
+    with pytest.raises(ValueError, match="证书与 RSA 私钥须配对"):
+        Settings.model_validate(mounted)

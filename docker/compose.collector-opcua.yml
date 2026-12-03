@@ -1,0 +1,12 @@
+# OPC UA 加密采集的运行时证书挂载，叠加在应用编排上使用。
+services:
+  collector-server:
+    environment:
+      COLLECT_OPCUA_PKI_DIR: /run/collector-opcua-pki
+    volumes:
+      - type: bind
+        source: ${COLLECT_OPCUA_PKI_HOST_DIR:?请设置采集证书目录的绝对路径}
+        target: /run/collector-opcua-pki
+        read_only: true
+        bind:
+          create_host_path: false
