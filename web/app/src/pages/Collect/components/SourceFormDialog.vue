@@ -6,8 +6,6 @@
  * 表的压缩段键都挂在它上面（docs/COLLECT_DESIGN.md §2）。
  * ⚠ 口令三态：不填=不动、填了=改成新的、勾「清空」=删掉。合成两态的话，
  * 每次改端点都会顺手把口令抹掉。
- * ⚠ 安全模式/安全策略存进 `options_json`（`security_mode` / `security_policy`
- * 两个键）：当前驱动不支持的取值在提交前就拦下，不存一个看着生效其实没用的配置。
  * 协议由所在页面定死（每个协议一页），表单里只读展示。
  */
 import { computed, ref, watch } from 'vue'
@@ -35,6 +33,8 @@ import { useFormDirty } from '@/composables/useFormDirty'
 import { protocolLabel } from '@/features/collect/protocols'
 import {
   READ_MODES,
+  SECURE_MODE,
+  SECURE_POLICY,
   SECURITY_MODES,
   SECURITY_POLICIES,
   splitOptions,
@@ -86,6 +86,12 @@ const description = ref('')
 const endpoint = ref('')
 const securityMode = ref('None')
 const securityPolicy = ref('None')
+const serverCertificateSha256 = ref('')
+const isSecure = computed(
+  () =>
+    securityMode.value === SECURE_MODE &&
+    securityPolicy.value === SECURE_POLICY,
+)
 const readMode = ref<CollectReadMode>('subscribe')
 const pollIntervalMs = ref<number | undefined>(1000)
 const username = ref('')
@@ -94,7 +100,7 @@ const credential = ref('')
 /** 勾上表示把已存的口令删掉。 */
 const isCredentialCleared = ref(false)
 const isEnabled = ref(true)
-/** 除安全两键外的其它连接参数。 */
+/** 通用编辑器接管的连接参数。 */
 const extraOptions = ref<Record<string, string>>({})
 
 const error = ref<string | null>(null)
@@ -109,6 +115,7 @@ const { isDirty } = useFormDirty(
     endpoint,
     securityMode,
     securityPolicy,
+    serverCertificateSha256,
     readMode,
     pollIntervalMs,
     username,
@@ -132,6 +139,7 @@ function reset(target: CollectSource | null): void {
     endpoint.value = ''
     securityMode.value = 'None'
     securityPolicy.value = 'None'
+    serverCertificateSha256.value = ''
     readMode.value = protocol.value === 'opcua' ? 'subscribe' : 'poll'
     pollIntervalMs.value = 1000
     username.value = ''
@@ -147,6 +155,7 @@ function reset(target: CollectSource | null): void {
   endpoint.value = target.endpoint
   securityMode.value = split.mode
   securityPolicy.value = split.policy
+  serverCertificateSha256.value = split.fingerprint
   readMode.value = target.read_mode
   pollIntervalMs.value = target.poll_interval_ms
   username.value = target.username ?? ''
@@ -183,6 +192,7 @@ function values(): SourceFormValues {
     endpoint: endpoint.value,
     securityMode: securityMode.value,
     securityPolicy: securityPolicy.value,
+    serverCertificateSha256: serverCertificateSha256.value,
     readMode: readMode.value,
     pollIntervalMs: pollIntervalMs.value ?? Number.NaN,
     username: username.value,
@@ -262,16 +272,38 @@ function submit(): void {
         v-if="protocol === 'opcua'"
         class="grid grid-cols-1 gap-3 sm:grid-cols-2"
       >
-        <DtField
+        <DtSelect
+          v-model="securityMode"
           label="安全模式"
-          hint="当前仅支持 None；需要签名或加密的设备暂不能接入。"
-        >
-          <DtSelect v-model="securityMode" :options="SECURITY_MODES" />
-        </DtField>
-        <DtField label="安全策略">
-          <DtSelect v-model="securityPolicy" :options="SECURITY_POLICIES" />
-        </DtField>
+          hint="SignAndEncrypt 搭配 Basic256Sha256。"
+          :options="SECURITY_MODES"
+        />
+        <DtSelect
+          v-model="securityPolicy"
+          label="安全策略"
+          :options="SECURITY_POLICIES"
+        />
       </div>
+
+      <DtInput
+        v-if="protocol === 'opcua' && isSecure"
+        v-model="serverCertificateSha256"
+        label="服务端证书 SHA-256 指纹"
+        hint="填写已在采集器上登记的服务端证书指纹。用户身份使用 Anonymous（匿名）。"
+        class="font-mono"
+        placeholder="64 位十六进制指纹"
+        required
+      />
+      <DtNotice
+        v-if="
+          protocol === 'opcua' &&
+          isSecure &&
+          (source?.username || source?.has_credential)
+        "
+        intent="info"
+      >
+        保存后将清除该数据源现有的账户和口令。
+      </DtNotice>
 
       <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <DtSelect
@@ -294,7 +326,7 @@ function submit(): void {
       </div>
 
       <SourceCredentialFields
-        v-if="protocol === 'opcua'"
+        v-if="protocol === 'opcua' && !isSecure"
         v-model:username="username"
         v-model:credential="credential"
         v-model:is-cleared="isCredentialCleared"
@@ -307,7 +339,7 @@ function submit(): void {
         label="其它连接参数"
         :hint="
           protocol === 'opcua'
-            ? '驱动特有的旁路配置，如证书路径。不清楚就留空。'
+            ? '驱动的其它可选参数。不清楚就留空。'
             : `可配置 ${MODBUS_OPTION_KEYS.join('、')}；不清楚就留空。`
         "
       >
