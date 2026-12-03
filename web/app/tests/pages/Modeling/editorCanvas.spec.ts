@@ -12,6 +12,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import EditorCanvas from '@/pages/Modeling/Canvas/components/EditorCanvas.vue'
 import {
+  OBSERVATION_MIME,
   OPERATOR_MIME,
   WIDE_OPERATOR_MIME,
 } from '@/pages/Modeling/Canvas/scripts/dragMime'
@@ -301,6 +302,89 @@ function transfer(code: string, types: string[] = [OPERATOR_MIME]) {
   }
 }
 
+function observerDrag(kind: string, type = OBSERVATION_MIME) {
+  const dataTransfer = new DataTransfer()
+  dataTransfer.setData(type, kind)
+  return { dataTransfer, clientX: 301, clientY: 207 }
+}
+
+describe('从面板拖入观察图', () => {
+  it('拖过空白时虚框和吸附落点共用观察卡尺寸；松手只发起观察图选择', async () => {
+    const wrapper = open({ isSnapping: true })
+    const canvas = wrapper.get('.dt-ml-canvas')
+    const drag = observerDrag('time_series')
+    await canvas.trigger('dragover', drag)
+    const ghost = wrapper.get<HTMLElement>('.dt-ml-canvas__ghost').element.style
+    expect([ghost.width, ghost.height, ghost.left, ghost.top]).toEqual([
+      '320px',
+      '224px',
+      '144px',
+      '96px',
+    ])
+    expect(drag.dataTransfer.dropEffect).toBe('copy')
+    await canvas.trigger('drop', drag)
+    expect(wrapper.emitted('dropObserver')).toEqual([
+      ['time_series', { left: 144, top: 96 }],
+    ])
+    expect(wrapper.emitted('dropOperator')).toBeUndefined()
+    expect(wrapper.find('.dt-ml-canvas__ghost').exists()).toBe(false)
+  })
+  it('保留命中的具名输出；落在卡片图标或输入口只预选计算节点', async () => {
+    const wrapper = open()
+    const card = wrapper.get('[data-node-id="b"]')
+    const drag = observerDrag('missing_rate')
+    await card
+      .get('[data-port-side="out"] [data-port-anchor]')
+      .trigger('drop', drag)
+    await card.get('header svg').trigger('drop', drag)
+    await card
+      .get('[data-port-side="in"] [data-port-anchor]')
+      .trigger('drop', drag)
+    const at = { left: 141, top: 95 }
+    expect(wrapper.emitted('dropObserver')).toEqual([
+      ['missing_rate', at, 'b', 'out'],
+      ['missing_rate', at, 'b'],
+      ['missing_rate', at, 'b'],
+    ])
+  })
+  it('已有观察卡不作为另一张观察图的来源', async () => {
+    const wrapper = open({
+      graph: {
+        ...GRAPH,
+        format_version: '1.1',
+        observations: [
+          {
+            id: 'o',
+            kind: 'missing_rate',
+            source_node: 'a',
+            source_port: 'out',
+            columns: [],
+            position: { left: 10, top: 20 },
+          },
+        ],
+      },
+    })
+    await wrapper
+      .get('[data-observation-id="o"]')
+      .trigger('drop', observerDrag('missing_rate'))
+    expect(wrapper.emitted('dropObserver')).toEqual([
+      ['missing_rate', { left: 141, top: 95 }],
+    ])
+  })
+  it('外部文字、未知图型及只读模式均不新增图卡', async () => {
+    const wrapper = open()
+    const canvas = wrapper.get('.dt-ml-canvas')
+    await canvas.trigger('drop', observerDrag('time_series', 'text/plain'))
+    await canvas.trigger('drop', observerDrag('unknown'))
+    await wrapper.setProps({ isReadonly: true })
+    const drag = observerDrag('missing_rate')
+    await canvas.trigger('dragover', drag)
+    expect(wrapper.find('.dt-ml-canvas__ghost').exists()).toBe(false)
+    await canvas.trigger('drop', drag)
+    expect(wrapper.emitted('dropObserver')).toBeUndefined()
+    expect(wrapper.emitted('dropOperator')).toBeUndefined()
+  })
+})
 describe('从算子面板拖进来', () => {
   it('松手落在哪就在哪落一张卡片', async () => {
     const wrapper = open()

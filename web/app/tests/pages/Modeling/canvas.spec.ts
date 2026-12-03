@@ -1514,3 +1514,153 @@ describe('运行结束之后', () => {
     )
   })
 })
+
+describe('从左侧节点库添加可视化', () => {
+  function chartSetup(allowedSources: readonly string[], historical = false) {
+    const initial = pipeline()
+    const records = [
+      { id: 'floor-a', alias: '一楼台账' },
+      { id: 'floor-b', alias: '二楼台账' },
+    ]
+    initial.graph = {
+      format_version: '1.0',
+      nodes: records.map(({ id, alias }) => ({
+        id,
+        alias,
+        operator: 'ledger_source',
+        config: { table_code: id },
+        position: { left: 0, top: 0 },
+      })),
+      edges: [],
+    }
+    stubApi({
+      pipeline: initial,
+      operators: [
+        operator({
+          outputs: [
+            {
+              name: 'frame',
+              label: '特征帧',
+              contract: 'frame',
+              description: '',
+              is_required: true,
+            },
+          ],
+        }),
+      ],
+    })
+    vi.mocked(modeling.validateModelingGraph).mockResolvedValue({
+      is_valid: true,
+      issues: [],
+      known_columns: {},
+      observation_kinds: Object.fromEntries(
+        allowedSources.map((id) => [id, { frame: ['missing_rate'] }]),
+      ),
+    })
+    const save = vi
+      .spyOn(modeling, 'updateModelingPipeline')
+      .mockImplementation((_id, patch) =>
+        Promise.resolve({ ...initial, graph: patch.graph ?? initial.graph }),
+      )
+    if (historical) {
+      query['run_id'] = 'r1'
+      vi.spyOn(modeling, 'getModelingRun').mockResolvedValue({
+        ...runOf('succeeded'),
+        graph: initial.graph,
+      })
+    }
+    signIn(WRITER)
+    return { initial, save, wrapper: open() }
+  }
+
+  async function openChartLibrary(wrapper: ReturnType<typeof open>) {
+    await flushPromises()
+    const segment = wrapper
+      .get('[role="group"][aria-label="节点类型"]')
+      .findAll('button')
+      .find((button) => button.text() === '可视化（8）')
+    if (!segment) throw new Error('左侧没有可视化入口')
+    await segment.trigger('click')
+    return wrapper.get<HTMLButtonElement>(
+      '[data-palette-observer="missing_rate"]',
+    )
+  }
+
+  it.each([
+    { allowedSources: ['floor-b'] },
+    { allowedSources: ['floor-a', 'floor-b'] },
+  ])(
+    '根据允许的来源创建观察图并保存具名绑定（候选 $allowedSources）',
+    async ({ allowedSources }) => {
+      const { wrapper, initial, save } = chartSetup(allowedSources)
+      await (await openChartLibrary(wrapper)).trigger('click')
+      await flushPromises()
+      const dialog = wrapper.get('[role="dialog"]')
+      expect(dialog.text()).toContain('添加列缺失率')
+      expect(dialog.text()).toContain('来源步骤与输出口')
+      const source = dialog.get('[role="combobox"]')
+      if (allowedSources.length > 1) {
+        await source.trigger('click')
+        const options = wrapper.findAll('[role="option"]')
+        const desired = options.find(
+          (entry) =>
+            entry.text().includes('二楼台账') &&
+            entry.text().includes('特征帧'),
+        )
+        if (!desired) throw new Error('来源列表没有第二张台账及其具名输出')
+        await desired.trigger('click')
+      }
+      expect(source.text()).toContain('二楼台账')
+      const submit = dialog
+        .findAll('button')
+        .find((button) => button.text().trim() === '添加观察图')
+      if (!submit) throw new Error('没有可操作的添加确认键')
+      await submit.trigger('click')
+      await flushPromises()
+      expect(
+        wrapper.findAll('[data-observation-kind="missing_rate"]'),
+      ).toHaveLength(1)
+      await wrapper.get('button[aria-label="保存"]').trigger('click')
+      await flushPromises()
+      const saved = save.mock.calls[0]?.[1].graph
+      expect(saved?.nodes).toEqual(initial.graph.nodes)
+      expect(saved?.edges).toEqual([])
+      expect(saved?.observations).toEqual([
+        expect.objectContaining({
+          kind: 'missing_rate',
+          source_node: 'floor-b',
+          source_port: 'frame',
+          columns: [],
+        }),
+      ])
+    },
+  )
+
+  it('具备编辑权限但没有合规来源时说明数据要求，不能创建观察图', async () => {
+    const { wrapper, save } = chartSetup([])
+    await (await openChartLibrary(wrapper)).trigger('click')
+    await flushPromises()
+    const dialog = wrapper.get('[role="dialog"]')
+    expect(dialog.text()).toContain('添加列缺失率')
+    expect(dialog.text()).toMatch(/没有|暂无|尚无/)
+    expect(dialog.text()).toMatch(/取数|预处理|特征|切分/)
+    expect(dialog.find('button:disabled').exists()).toBe(true)
+    expect(
+      wrapper.find('[data-observation-kind="missing_rate"]').exists(),
+    ).toBe(false)
+    expect(save).not.toHaveBeenCalled()
+  })
+
+  it('历史运行中仍可浏览图型，点击条目保持冻结图只读', async () => {
+    const { wrapper, save } = chartSetup(['floor-b'], true)
+    const item = await openChartLibrary(wrapper)
+    expect(wrapper.text()).toContain('正在回看历史运行')
+    expect(item.element.disabled).toBe(true)
+    await item.trigger('click')
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
+    expect(
+      wrapper.find('[data-observation-kind="missing_rate"]').exists(),
+    ).toBe(false)
+    expect(save).not.toHaveBeenCalled()
+  })
+})

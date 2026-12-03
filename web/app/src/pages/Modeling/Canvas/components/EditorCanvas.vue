@@ -5,18 +5,20 @@
  * 视口与手势这些**观感**归它自己；图数据与选中集由页面持有再传进来，因为运行
  * 历史回看要能把同一块画布切成只读（MODELING_DESIGN §9.2）。
  */
-import type { ModelingGraph, ModelingOperator } from '@dt/contracts'
+import type {
+  ModelingGraph,
+  ModelingObservationKind,
+  ModelingOperator,
+} from '@dt/contracts'
 import { computed, nextTick, ref, watch } from 'vue'
 
-import { cardSizeOf, CARD_SIZE, WIDE_CARD_SIZE } from '../scripts/nodeCardSize'
-import { OPERATOR_MIME, WIDE_OPERATOR_MIME } from '../scripts/dragMime'
+import { useCanvasPaletteDrop } from '../scripts/useCanvasPaletteDrop'
 import {
   ghostStyleOf,
   guideStylesOf,
   marqueeStyleOf,
 } from '../scripts/overlayStyles'
 import { useCanvasPlacement } from '../scripts/useCanvasPlacement'
-import { snapToGrid } from '../scripts/nodeLayout'
 import type { NodeRuntime } from '../scripts/nodeState'
 import { EMPTY_RUNTIME } from '../scripts/nodeState'
 import { openPortsOf } from '../scripts/openPorts'
@@ -64,6 +66,12 @@ const emit = defineEmits<{
   openConfig: [id: string]
   openResult: [id: string]
   dropOperator: [code: string, at: CanvasPoint]
+  dropObserver: [
+    kind: ModelingObservationKind,
+    at: CanvasPoint,
+    sourceNodeId?: string,
+    sourcePort?: string,
+  ]
   openMenu: [at: { x: number; y: number }, on: MenuTarget]
   autoLayout: []
   observe: [node: string, port: string, existing?: string]
@@ -87,8 +95,15 @@ const { drift, guides, moveBy, movedTo, inBox, anchorAt, placeOf } =
     snapping: () => props.isSnapping,
     zoom: () => view.viewport.zoom,
   })
-/** 拖着算子在画布上空移动时的落点提示。 */
-const dropAt = ref<(CanvasPoint & { size: typeof CARD_SIZE }) | null>(null)
+const { dropAt, onDragOver, onDrop } = useCanvasPaletteDrop(
+  props,
+  view.toCanvas,
+  {
+    operator: (code, at) => emit('dropOperator', code, at),
+    observer: (kind, at, ...source) =>
+      emit('dropObserver', kind, at, ...source),
+  },
+)
 
 const pointer = useCanvasPointer(view.toCanvas, {
   onPan: view.pan,
@@ -188,38 +203,6 @@ function onSurfaceDown(event: PointerEvent): void {
 function onMenu(event: MouseEvent, on: MenuTarget): void {
   event.preventDefault()
   emit('openMenu', { x: event.clientX, y: event.clientY }, on)
-}
-
-/** 从算子面板拖进来：只认自定义 MIME，免得把别处拖来的文本当成一次添加。 */
-function onDragOver(event: DragEvent): void {
-  if (props.isReadonly || event.dataTransfer === null) return
-  // ⚠ 别的拖入物也要 preventDefault：不拦的话把文件丢上来，浏览器会直接打开它、离开编辑器
-  event.preventDefault()
-  if (!event.dataTransfer.types.includes(OPERATOR_MIME)) {
-    event.dataTransfer.dropEffect = 'none'
-    dropAt.value = null
-    return
-  }
-  event.dataTransfer.dropEffect = 'copy'
-  const size = event.dataTransfer.types.includes(WIDE_OPERATOR_MIME)
-    ? WIDE_CARD_SIZE
-    : CARD_SIZE
-  dropAt.value = { ...view.toCanvas(event.clientX, event.clientY), size }
-}
-
-function onDrop(event: DragEvent): void {
-  event.preventDefault()
-  dropAt.value = null
-  const code = event.dataTransfer?.getData(OPERATOR_MIME) ?? ''
-  if (props.isReadonly || code === '') return
-  const at = view.toCanvas(event.clientX, event.clientY)
-  // 指针落在卡片正中而不是左上角——用户瞄的是卡片本身
-  const size = cardSizeOf(props.operators.get(code))
-  const centered = {
-    left: at.left - size.width / 2,
-    top: at.top - size.height / 2,
-  }
-  emit('dropOperator', code, props.isSnapping ? snapToGrid(centered) : centered)
 }
 
 function runtimeOf(id: string): NodeRuntime {

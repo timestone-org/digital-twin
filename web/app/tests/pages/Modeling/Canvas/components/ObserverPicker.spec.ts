@@ -143,3 +143,23 @@ it('单条无单位可画，两列未知单位不能共轴', async () => {
   ])
   wrapper.unmount()
 })
+
+it('同一来源的校验刷新仍保留用户选定的时序列', async () => {
+  const wrapper = mountPicker(undefined, check())
+  const selected = {
+    kind: 'time_series' as const,
+    value: 'frame',
+    options: [
+      { node: 's', port: 'frame', value: 'frame', label: '台账 › 数据' },
+    ],
+    hint: '',
+  }
+  await wrapper.setProps({ palette: selected })
+  await wrapper.get('select[aria-label="数值列"]').setValue('length')
+  await wrapper.setProps({ palette: { ...selected } })
+  await wrapper.get('[data-observer-apply]').trigger('click')
+  expect(wrapper.emitted('apply')).toEqual([
+    ['frame', 'time_series', ['length']],
+  ])
+  wrapper.unmount()
+})

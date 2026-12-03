@@ -338,6 +338,7 @@ watch(
           :operators="page.operators.value"
           :is-readonly="isReadonly"
           @pick="addOperator"
+          @pick-observer="observers.fromPalette"
         />
       </template>
       <template #canvas>
@@ -350,8 +351,7 @@ watch(
             {{ config.blockReason.value }}；请先改正或应用参数，再保存或运行。
           </DtNotice>
           <p class="m-0 text-caption text-text-secondary">
-            双击节点配置参数 → 点击训练自动保存并校验 →
-            点击节点上的「结果」查看输出
+            双击算子配置参数，点击训练后可查看输出。
           </p>
           <GraphIssues
             v-if="page.issueViews.value.length > 0"
@@ -399,6 +399,7 @@ watch(
             @open-config="config.open"
             @open-result="(id) => void result.open(id)"
             @drop-operator="dropOperator"
+            @drop-observer="observers.fromPalette"
             @open-menu="menu.open"
             @auto-layout="actions.autoLayout"
             @toggle-snap="isSnapping = !isSnapping"
@@ -410,15 +411,18 @@ watch(
     <ObserverPicker
       v-if="
         observers.target.value &&
-        observers.source.value &&
-        observers.spec.value &&
+        (observers.palette.value || observers.spec.value) &&
         !isReadonly
       "
-      :key="observers.target.value.node + ':' + observers.target.value.port"
+      :key="
+        observers.target.value.kind ??
+        observers.target.value.node + ':' + observers.target.value.port
+      "
       :node-id="observers.target.value.node"
-      :title="observers.source.value.alias || observers.spec.value.name"
+      :title="observers.source.value?.alias || observers.spec.value?.name || ''"
       :port="observers.target.value.port"
       :operator="observers.spec.value"
+      :palette="observers.palette.value"
       :existing="observers.existing.value"
       :check="observers.currentCheck.value"
       :detail="
@@ -426,6 +430,7 @@ watch(
           ? undefined
           : page.runner.previews.value.get(observers.target.value.node)
       "
+      @select-source="observers.selectSource"
       @close="observers.target.value = null"
       @apply="observers.apply"
     />

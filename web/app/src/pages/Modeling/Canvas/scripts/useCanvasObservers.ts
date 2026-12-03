@@ -1,5 +1,5 @@
 /** @fileoverview 观察节点的挂载、结果来源匹配与有界按需读取。 */
-import type { ModelingObservationKind } from '@dt/contracts'
+import type { ModelingObservationKind, ModelingGraphCheck } from '@dt/contracts'
 import { useToast } from '@dt/ui'
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import type { ComputedRef, ShallowRef } from 'vue'
@@ -12,11 +12,8 @@ import {
   matchingObservationCheck,
 } from './observerInputs'
 
-export interface ObserverTarget {
-  node: string
-  port: string
-  existing?: string | undefined
-}
+import { useObserverPalette } from './useObserverPalette'
+import type { ObserverTarget } from './useObserverPalette'
 
 type Page = ReturnType<typeof useCanvasPage>
 type Target = ShallowRef<ObserverTarget | null>
@@ -110,6 +107,14 @@ function useObserverTarget(page: Page, target: Target) {
   )
   return { source, spec, existing }
 }
+function permits(
+  check: ModelingGraphCheck | undefined,
+  node: string,
+  port: string,
+  kind: ModelingObservationKind,
+) {
+  return Boolean(check?.observation_kinds?.[node]?.[port]?.includes(kind))
+}
 function writer(
   page: Page,
   canvas: () => CanvasHandle | null,
@@ -123,21 +128,25 @@ function writer(
   function positionFor(node: NonNullable<typeof source.value>) {
     return (
       existing.value?.position ??
+      target.value?.position ??
       observerPosition(node.id, canvas()?.rects() ?? [], node.position)
     )
   }
-  function permits(node: string, port: string, kind: ModelingObservationKind) {
-    return Boolean(
-      currentCheck.value?.observation_kinds?.[node]?.[port]?.includes(kind),
-    )
-  }
-  function apply(
+  return function apply(
     port: string,
     kind: ModelingObservationKind,
     columns: string[],
   ): void {
+    const requested = target.value
+    if (requested?.kind && (requested.kind !== kind || requested.port !== port))
+      return
     const node = source.value
-    if (!node || isReadonly() || !permits(node.id, port, kind)) return
+    if (
+      !node ||
+      isReadonly() ||
+      !permits(currentCheck.value, node.id, port, kind)
+    )
+      return
     const id = page.graph.setObservation(
       {
         kind,
@@ -155,7 +164,6 @@ function writer(
     page.selection.select({ kind: 'node', id })
     target.value = null
   }
-  return apply
 }
 export function useCanvasObservers(
   page: Page,
@@ -165,6 +173,7 @@ export function useCanvasObservers(
   const target = shallowRef<ObserverTarget | null>(null)
   const graph = page.graph.graph
   const run = useObserverRun(page)
+  const palette = useObserverPalette(page, target, run.currentCheck, isReadonly)
   const context = useObserverTarget(page, target)
   const visibility = useVisibleResults(page, target, run.isStale)
   const apply = writer(page, canvas, isReadonly, target, { ...context, ...run })
@@ -176,5 +185,5 @@ export function useCanvasObservers(
   watch([() => page.doc.pipeline.value?.id, isReadonly], () => {
     target.value = null
   })
-  return { target, ...context, ...run, visibility, open, apply }
+  return { target, ...context, ...run, ...palette, visibility, open, apply }
 }
