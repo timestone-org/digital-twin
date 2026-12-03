@@ -7,7 +7,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { flushPromises, mount } from '@vue/test-utils'
-import type { DashboardPayload } from '@dt/contracts'
+import { PERMISSION_CODES, type DashboardPayload } from '@dt/contracts'
 import { applyTheme } from '@dt/tokens'
 
 import * as dashboardApi from '@/api/dashboard'
@@ -140,6 +140,53 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks()
   document.documentElement.removeAttribute('style')
+})
+
+describe('离线绑定权限', () => {
+  it.each([
+    ['仅采集', [PERMISSION_CODES.collectView], true],
+    ['仅台账', [PERMISSION_CODES.datasetView], true],
+    [
+      '同时查看',
+      [PERMISSION_CODES.collectView, PERMISSION_CODES.datasetView],
+      true,
+    ],
+    ['均无查看权限', [], false],
+  ] as const)(
+    '%s时显示相应的入口',
+    async (_label, catalogPermissions, shown) => {
+      const permissions = [
+        PERMISSION_CODES.dashboardEdit,
+        ...catalogPermissions,
+      ]
+      useAuthStore().user = {
+        id: 'editor',
+        username: 'editor',
+        email: 'editor@example.com',
+        full_name: null,
+        avatar_url: null,
+        phone: null,
+        is_active: true,
+        last_login_at: null,
+        created_at: '',
+        updated_at: '',
+        role: {
+          id: 'role1',
+          name: '编辑',
+          description: null,
+          is_builtin: false,
+        },
+        role_permissions: permissions,
+        direct_permissions: [],
+        permissions,
+      }
+      const wrapper = await mountEditor()
+      expect(wrapper.find('button[aria-label="离线点位绑定"]').exists()).toBe(
+        shown,
+      )
+      wrapper.unmount()
+    },
+  )
 })
 
 describe('单屏主题设置', () => {

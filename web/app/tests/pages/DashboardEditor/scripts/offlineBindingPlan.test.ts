@@ -15,12 +15,23 @@ import {
 import type {
   OfflineBindingPoint,
   OfflineBindingRow,
+  OfflineDatasetColumn,
 } from '@/pages/DashboardEditor/scripts/offlineBindingTypes'
 
 const DASHBOARD_ID = '0192f0c0-0000-7000-8000-000000000001'
 const SOURCE_ID = '0192f0c0-0000-7000-8000-00000000abcd'
 const NODE_ID = '0192f0c0-0000-7000-8000-000000000002'
 const EXISTING = `${SOURCE_ID}:ahu-004#Temp`
+const COLUMN: OfflineDatasetColumn = {
+  tableCode: 'pv-01',
+  tableName: '发电台账',
+  columnKey: '今日发电量',
+  name: '日发电量计算',
+  unit: 'kWh',
+  dataType: 'number',
+  source: 'formula',
+  datasetKey: 'ds:pv-01:今日发电量',
+}
 
 const POINT: OfflineBindingPoint = {
   sourceCode: 'plant-opcua',
@@ -134,13 +145,28 @@ function plan(
   screen: DashboardPayload,
   rows: OfflineBindingRow[],
   points = [POINT],
+  columns = [COLUMN],
 ) {
   return planOfflineBindings(
     screen,
     listOfflineBindingSlots(screen.nodes, getManifest),
     points,
     rows,
+    columns,
   )
+}
+
+function datasetRow(
+  fieldKey: string,
+  overrides: Partial<OfflineBindingRow> = {},
+): OfflineBindingRow {
+  return row(fieldKey, {
+    targetSourceCode: '',
+    targetPointCode: '',
+    targetDatasetCode: COLUMN.tableCode,
+    targetColumnKey: COLUMN.columnKey,
+    ...overrides,
+  })
 }
 
 describe('离线绑定槽', () => {
@@ -171,6 +197,24 @@ describe('离线绑定槽', () => {
         (slot) => slot.fieldKey,
       ),
     ).toEqual(['title', 'target'])
+  })
+
+  it('导出已有的标量台账绑定，保留手工配置的台账时序槽', () => {
+    const dataset = {
+      sourceKind: 'dataset' as const,
+      nodeKey: null,
+      detailJson: { datasetKey: COLUMN.datasetKey, range: {} },
+    }
+    const screen = node({
+      bindings: [binding('current', dataset), binding('curve', dataset)],
+    })
+    const slots = listOfflineBindingSlots([screen], getManifest)
+    expect(slots.find(({ fieldKey }) => fieldKey === 'current')).toMatchObject({
+      sourceKind: 'dataset',
+      currentDatasetKey: COLUMN.datasetKey,
+      currentNodeKey: null,
+    })
+    expect(slots.find(({ fieldKey }) => fieldKey === 'curve')).toBeUndefined()
   })
 
   it('沿用 2D 连线和 3D 锚点真实绑定槽及实体标识', () => {
@@ -342,5 +386,159 @@ describe('离线绑定预览', () => {
       status: 'change',
       message: expect.stringContaining('请核对'),
     })
+  })
+})
+
+describe('离线台账列绑定', () => {
+  it('再次指定已停用归档的当前点位时，仍拦截同批台账回填', () => {
+    const screen = dashboard([
+      node({
+        bindings: [
+          binding('curve', {
+            sourceKind: 'archive',
+            nodeKey: null,
+            detailJson: {
+              nodeKey: POINT.nodeKey,
+              range: { lastWindow: '30m' },
+            },
+          }),
+        ],
+      }),
+    ])
+    const result = plan(
+      screen,
+      [row('curve'), datasetRow('target', { rowNumber: 3 })],
+      [{ ...POINT, archiveEnabled: false }],
+    )
+    expect(result.rows[0]).toMatchObject({
+      status: 'error',
+      message: expect.stringContaining('未启用归档'),
+    })
+    expect(result.errorCount).toBe(1)
+    expect(result.nodes).toBe(screen.nodes)
+  })
+
+  it('一次导入实时点位、历史点位与最新的台账计算列', () => {
+    const original = node()
+    const screen = dashboard([original])
+    const result = plan(screen, [
+      row('current'),
+      row('curve', { rowNumber: 3 }),
+      datasetRow('target', { rowNumber: 4 }),
+    ])
+    expect(result).toMatchObject({ errorCount: 0, changeCount: 3 })
+    expect(result.rows[2]?.after).toContain('pv-01 / 今日发电量')
+    expect(result.nodes[0]?.bindings).toMatchObject([
+      { fieldKey: 'current', sourceKind: 'opcua', nodeKey: POINT.nodeKey },
+      { fieldKey: 'curve', sourceKind: 'archive' },
+      {
+        fieldKey: 'target',
+        sourceKind: 'dataset',
+        nodeKey: null,
+        detailJson: { datasetKey: COLUMN.datasetKey, range: {} },
+      },
+    ])
+    expect(result.nodes[0]?.configJson).toBe(original.configJson)
+    expect(original.bindings).toEqual([])
+  })
+
+  it.each<OfflineDatasetColumn['source']>(['manual', 'point', 'formula'])(
+    '允许 %s 来源的台账列',
+    (source) => {
+      const result = plan(
+        dashboard([node()]),
+        [datasetRow('target')],
+        [],
+        [{ ...COLUMN, source }],
+      )
+      expect(result.changeCount).toBe(1)
+    },
+  )
+
+  it('切换标量绑定的来源时保留绑定身份及变换，清除上一种取数身份', () => {
+    const realtime = binding('current')
+    const dataset = binding('target', {
+      sourceKind: 'dataset',
+      nodeKey: null,
+      detailJson: {
+        datasetKey: COLUMN.datasetKey,
+        range: { lastWindow: 'today' },
+      },
+    })
+    const screen = dashboard([node({ bindings: [realtime, dataset] })])
+    const result = plan(screen, [
+      datasetRow('current'),
+      row('target', { rowNumber: 3 }),
+    ])
+    expect(result.nodes[0]?.bindings).toEqual([
+      {
+        ...realtime,
+        sourceKind: 'dataset',
+        nodeKey: null,
+        detailJson: { datasetKey: COLUMN.datasetKey, range: {} },
+      },
+      {
+        ...dataset,
+        sourceKind: 'opcua',
+        nodeKey: POINT.nodeKey,
+        detailJson: null,
+      },
+    ])
+  })
+
+  it('换台账列保留时间窗与时区，相同列不产生写入', () => {
+    const alternate = {
+      ...COLUMN,
+      columnKey: '每日发电量',
+      datasetKey: 'ds:pv-01:每日发电量',
+    }
+    const current = binding('target', {
+      sourceKind: 'dataset',
+      nodeKey: null,
+      detailJson: {
+        datasetKey: alternate.datasetKey,
+        range: { lastWindow: 'today' },
+        timezone: 'Asia/Shanghai',
+      },
+    })
+    const screen = dashboard([node({ bindings: [current] })])
+    const unchanged = plan(
+      screen,
+      [datasetRow('target', { targetColumnKey: alternate.columnKey })],
+      [],
+      [alternate],
+    )
+    expect(unchanged.rows[0]).toMatchObject({ status: 'unchanged' })
+    expect(unchanged.nodes).toBe(screen.nodes)
+    const changed = plan(
+      screen,
+      [datasetRow('target')],
+      [],
+      [COLUMN, alternate],
+    )
+    expect(changed.rows[0]?.before).toContain(alternate.columnKey)
+    expect(changed.nodes[0]?.bindings[0]).toEqual({
+      ...current,
+      detailJson: { ...current.detailJson, datasetKey: COLUMN.datasetKey },
+    })
+  })
+
+  it('同一行填两种来源、台账列缺失或时序槽选最新台账值时拒绝整批', () => {
+    const screen = dashboard([node()])
+    for (const [invalid, message] of [
+      [
+        datasetRow('target', { targetSourceCode: POINT.sourceCode }),
+        '只能选择',
+      ],
+      [datasetRow('target', { targetColumnKey: '' }), '同时填写'],
+      [datasetRow('target', { targetDatasetCode: 'PV-01' }), '找不到'],
+      [datasetRow('target', { targetColumnKey: '每日发电量' }), '找不到'],
+      [datasetRow('curve'), '历史序列槽'],
+    ] as const) {
+      const result = plan(screen, [invalid, row('current', { rowNumber: 3 })])
+      expect(result.rows[0]?.message).toContain(message)
+      expect(result.errorCount).toBe(1)
+      expect(result.nodes).toBe(screen.nodes)
+    }
   })
 })

@@ -1,4 +1,5 @@
-/** @fileoverview 大屏点位绑定表的逐行校验、预览与合并。 */
+/** @fileoverview 大屏离线绑定表的逐行校验、预览与合并。 */
+import { datasetBindingKey } from '@dt/contracts'
 import type {
   BindingPayload,
   DashboardNodePayload,
@@ -13,20 +14,30 @@ import type {
   OfflineBindingPreviewRow,
   OfflineBindingRow,
   OfflineBindingSlot,
+  OfflineDatasetColumn,
 } from './offlineBindingTypes'
 
 export { listOfflineBindingSlots } from './offlineBindingSlots'
 
 interface BindingChange {
   slot: OfflineBindingSlot
-  nodeKey: string
+  target: BindingTarget
 }
+
+type BindingTarget =
+  | { kind: 'point'; point: OfflineBindingPoint }
+  | { kind: 'dataset'; column: OfflineDatasetColumn }
+
+type TargetMatch =
+  | { target: BindingTarget; label: string }
+  | { target: null; label: string; error: string }
 
 interface PreviewContext {
   dashboard: DashboardPayload
   slots: ReadonlyMap<string, OfflineBindingSlot>
   points: ReadonlyMap<string, OfflineBindingPoint>
   pointsByNodeKey: ReadonlyMap<string, OfflineBindingPoint>
+  columns: ReadonlyMap<string, OfflineDatasetColumn>
   duplicates: ReadonlySet<string>
 }
 
@@ -39,8 +50,12 @@ function pair(first: string, second: string): string {
   return JSON.stringify([first, second])
 }
 
-function hasTarget(row: OfflineBindingRow): boolean {
+export function hasPointTarget(row: OfflineBindingRow): boolean {
   return row.targetSourceCode !== '' || row.targetPointCode !== ''
+}
+
+export function hasDatasetTarget(row: OfflineBindingRow): boolean {
+  return Boolean(row.targetDatasetCode || row.targetColumnKey)
 }
 
 function duplicateSlots(rows: readonly OfflineBindingRow[]): Set<string> {
@@ -60,8 +75,11 @@ export function planOfflineBindings(
   slots: readonly OfflineBindingSlot[],
   pointCatalog: readonly OfflineBindingPoint[],
   rows: readonly OfflineBindingRow[],
+  datasetColumns: readonly OfflineDatasetColumn[] = [],
 ): OfflineBindingPlan {
-  const filled = rows.filter(hasTarget)
+  const filled = rows.filter(
+    (row) => hasPointTarget(row) || hasDatasetTarget(row),
+  )
   const context: PreviewContext = {
     dashboard,
     slots: new Map(
@@ -75,6 +93,9 @@ export function planOfflineBindings(
     ),
     pointsByNodeKey: new Map(
       pointCatalog.map((point) => [point.nodeKey, point]),
+    ),
+    columns: new Map(
+      datasetColumns.map((column) => [column.datasetKey, column]),
     ),
     duplicates: duplicateSlots(filled),
   }
@@ -95,29 +116,78 @@ function pointLabel(point: OfflineBindingPoint): string {
   return `${point.sourceCode} / ${point.pointCode} · ${point.name}`
 }
 
-function currentPointLabel(
-  points: ReadonlyMap<string, OfflineBindingPoint>,
-  nodeKey: string | null | undefined,
+function columnLabel(column: OfflineDatasetColumn): string {
+  return `${column.tableCode} / ${column.columnKey} · ${column.name}`
+}
+
+function currentSourceLabel(
+  context: PreviewContext,
+  slot: OfflineBindingSlot | undefined,
 ): string {
-  if (nodeKey === null || nodeKey === undefined) return '未绑定'
-  const point = points.get(nodeKey)
-  return point === undefined ? nodeKey : pointLabel(point)
+  if (slot === undefined) return '未绑定'
+  if (slot.currentDatasetKey !== null) {
+    const column = context.columns.get(slot.currentDatasetKey)
+    return column === undefined ? slot.currentDatasetKey : columnLabel(column)
+  }
+  if (slot.currentNodeKey === null) return '未绑定'
+  const point = context.pointsByNodeKey.get(slot.currentNodeKey)
+  return point === undefined ? slot.currentNodeKey : pointLabel(point)
+}
+
+function matchPoint(
+  context: PreviewContext,
+  row: OfflineBindingRow,
+): TargetMatch {
+  const { targetSourceCode: source, targetPointCode: code } = row
+  const label = `${source} / ${code}`
+  if (source === '' || code === '')
+    return { target: null, label, error: '请同时填写数据源编码和点位编码' }
+  const point = context.points.get(pair(source, code))
+  return point === undefined
+    ? { target: null, label, error: '找不到对应的数据源或点位编码' }
+    : { target: { kind: 'point', point }, label: pointLabel(point) }
+}
+
+function matchColumn(
+  context: PreviewContext,
+  row: OfflineBindingRow,
+): TargetMatch {
+  const table = row.targetDatasetCode ?? ''
+  const key = row.targetColumnKey ?? ''
+  const label = `${table} / ${key}`
+  if (table === '' || key === '')
+    return { target: null, label, error: '请同时填写台账编码和列标识' }
+  const column = context.columns.get(datasetBindingKey(table, key))
+  return column === undefined
+    ? { target: null, label, error: '找不到对应的台账或列标识' }
+    : { target: { kind: 'dataset', column }, label: columnLabel(column) }
+}
+
+function matchTarget(
+  context: PreviewContext,
+  row: OfflineBindingRow,
+): TargetMatch {
+  if (!hasDatasetTarget(row)) return matchPoint(context, row)
+  if (!hasPointTarget(row)) return matchColumn(context, row)
+  return {
+    target: null,
+    label: '填写了两种来源',
+    error: '同一行只能选择点位或台账列',
+  }
 }
 
 function previewRow(
   context: PreviewContext,
   row: OfflineBindingRow,
   slot: OfflineBindingSlot | undefined,
-  point: OfflineBindingPoint | undefined,
+  after: string,
 ): OfflineBindingPreviewRow {
   return {
     rowNumber: row.rowNumber,
     nodeLabel: slot?.nodeLabel ?? row.nodeId,
     slotLabel: slot?.slotLabel ?? row.fieldKey,
-    before: currentPointLabel(context.pointsByNodeKey, slot?.currentNodeKey),
-    after: point
-      ? pointLabel(point)
-      : `${row.targetSourceCode} / ${row.targetPointCode}`,
+    before: currentSourceLabel(context, slot),
+    after,
     status: 'error',
     message: '',
   }
@@ -126,38 +196,41 @@ function previewRow(
 function planRow(context: PreviewContext, row: OfflineBindingRow): RowPlan {
   const key = pair(row.nodeId, row.fieldKey)
   const slot = context.slots.get(key)
-  const point = context.points.get(
-    pair(row.targetSourceCode, row.targetPointCode),
-  )
-  const preview = previewRow(context, row, slot, point)
-  const identityError = validateRow(context, row, slot, key)
+  const match = matchTarget(context, row)
+  const preview = previewRow(context, row, slot, match.label)
+  const identityError = validateRow(context, row, key)
   if (identityError !== null)
     return { preview: { ...preview, message: identityError } }
-  if (slot === undefined || point === undefined) {
-    return { preview: { ...preview, message: '找不到对应的数据源或点位编码' } }
+  if (slot === undefined || slot.entityId !== row.entityId) {
+    return {
+      preview: {
+        ...preview,
+        message: '绑定槽或所属对象已变化，请重新导出绑定表',
+      },
+    }
   }
-  if (point.nodeKey === slot.currentNodeKey) {
+  if (match.target === null)
+    return { preview: { ...preview, message: match.error } }
+  const target = match.target
+  const sourceError = validateTarget(slot, target)
+  if (sourceError !== null)
+    return { preview: { ...preview, message: sourceError } }
+  if (sameTarget(slot, target)) {
     return { preview: { ...preview, status: 'unchanged', message: '无需更改' } }
   }
-  const pointError = validatePoint(slot, point)
-  if (pointError !== null)
-    return { preview: { ...preview, message: pointError } }
   return {
     preview: {
       ...preview,
       status: 'change',
-      message:
-        typeAdvisory(slot, point) ||
-        (slot.currentNodeKey === null ? '新增绑定' : '替换点位'),
+      message: typeAdvisory(slot, target) || changeMessage(slot, target),
     },
-    change: { slot, nodeKey: point.nodeKey },
+    change: { slot, target },
   }
 }
 
 function validateRow(
   context: PreviewContext,
   row: OfflineBindingRow,
-  slot: OfflineBindingSlot | undefined,
   key: string,
 ): string | null {
   if (row.dashboardId !== context.dashboard.id)
@@ -165,11 +238,21 @@ function validateRow(
   if (row.dashboardVersion !== context.dashboard.rowVersion)
     return '大屏已更新，请重新导出绑定表'
   if (context.duplicates.has(key)) return '同一绑定槽在表格中填写了多次'
-  if (slot === undefined || slot.entityId !== row.entityId)
-    return '绑定槽或所属对象已变化，请重新导出绑定表'
-  if (row.targetSourceCode === '' || row.targetPointCode === '')
-    return '请同时填写数据源编码和点位编码'
   return null
+}
+
+function sameTarget(slot: OfflineBindingSlot, target: BindingTarget): boolean {
+  return target.kind === 'point'
+    ? slot.currentNodeKey === target.point.nodeKey
+    : slot.currentDatasetKey === target.column.datasetKey
+}
+
+function validateTarget(
+  slot: OfflineBindingSlot,
+  target: BindingTarget,
+): string | null {
+  if (target.kind === 'point') return validatePoint(slot, target.point)
+  return slot.sourceKind === 'archive' ? '历史序列槽需要启用归档的点位' : null
 }
 
 function validatePoint(
@@ -183,18 +266,26 @@ function validatePoint(
   return null
 }
 
-function typeAdvisory(
-  slot: OfflineBindingSlot,
-  point: OfflineBindingPoint,
-): string {
-  const isNumeric = point.dataType === 'int' || point.dataType === 'float'
+function typeAdvisory(slot: OfflineBindingSlot, target: BindingTarget): string {
+  const type =
+    target.kind === 'point' ? target.point.dataType : target.column.dataType
+  const isNumeric = type === 'int' || type === 'float' || type === 'number'
   const matches =
     slot.dataType === 'string'
-      ? point.dataType === 'string'
-      : isNumeric || (slot.dataType === 'boolean' && point.dataType === 'bool')
+      ? type === 'string'
+      : isNumeric || (slot.dataType === 'boolean' && type === 'bool')
   return matches
     ? ''
-    : `请核对绑定槽类型 ${slot.dataType} 与点位类型 ${point.dataType}`
+    : `请核对绑定槽类型 ${slot.dataType} 与${target.kind === 'point' ? '点位' : '台账列'}类型 ${type}`
+}
+
+function changeMessage(
+  slot: OfflineBindingSlot,
+  target: BindingTarget,
+): string {
+  if (slot.currentNodeKey === null && slot.currentDatasetKey === null)
+    return '新增绑定'
+  return target.kind === 'point' ? '替换点位' : '替换台账列'
 }
 
 function applyChanges(
@@ -220,27 +311,60 @@ function withBindings(
   const bindings = new Map(
     node.bindings.map((binding) => [binding.fieldKey, binding]),
   )
-  for (const { slot, nodeKey } of changes) {
+  for (const { slot, target } of changes) {
     const existing = bindings.get(slot.fieldKey)
     const binding = existing ?? createBinding(node.id, slot.fieldKey)
-    bindings.set(slot.fieldKey, withPoint(binding, slot.sourceKind, nodeKey))
+    const next =
+      target.kind === 'point'
+        ? withPoint(
+            binding,
+            slot.sourceKind === 'archive',
+            target.point.nodeKey,
+          )
+        : withDataset(binding, target.column.datasetKey)
+    bindings.set(slot.fieldKey, next)
   }
   return { ...node, bindings: [...bindings.values()] }
 }
 
 function withPoint(
   binding: BindingPayload,
-  sourceKind: OfflineBindingSlot['sourceKind'],
+  isArchive: boolean,
   nodeKey: string,
 ): BindingPayload {
-  if (sourceKind === 'opcua') return { ...binding, sourceKind, nodeKey }
+  if (!isArchive) {
+    return {
+      ...binding,
+      sourceKind: 'opcua',
+      nodeKey,
+      detailJson: binding.sourceKind === 'dataset' ? null : binding.detailJson,
+    }
+  }
   const detail = binding.detailJson
   return {
     ...binding,
-    sourceKind,
+    sourceKind: 'archive',
     detailJson:
       detail !== null && 'nodeKey' in detail
         ? { ...detail, nodeKey }
         : { nodeKey, range: { lastWindow: '1h' } },
+  }
+}
+
+function withDataset(
+  binding: BindingPayload,
+  datasetKey: string,
+): BindingPayload {
+  const detail = binding.detailJson
+  return {
+    ...binding,
+    sourceKind: 'dataset',
+    nodeKey: null,
+    detailJson:
+      binding.sourceKind === 'dataset' &&
+      detail !== null &&
+      'datasetKey' in detail
+        ? { ...detail, datasetKey }
+        : { datasetKey, range: {} },
   }
 }

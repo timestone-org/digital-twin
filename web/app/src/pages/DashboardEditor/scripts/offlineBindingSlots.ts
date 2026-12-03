@@ -1,4 +1,4 @@
-/** @fileoverview 大屏点位绑定表可编辑的真实绑定槽。 */
+/** @fileoverview 大屏离线绑定表可编辑的真实绑定槽。 */
 import type { BindingPayload, DashboardNodePayload } from '@dt/contracts'
 import { resolveBindingSpec, type GetModuleManifest } from '@dt/runtime'
 
@@ -16,7 +16,15 @@ function offlineBindingNodeKey(binding?: BindingPayload): string | null {
     : null
 }
 
-/** 按模块清单与当前配置列出可新增或换点的绑定槽。 */
+/** 当前标量台账绑定指向的列。 */
+function offlineBindingDatasetKey(binding?: BindingPayload): string | null {
+  const detail = binding?.detailJson
+  return binding?.sourceKind === 'dataset' && detail && 'datasetKey' in detail
+    ? detail.datasetKey
+    : null
+}
+
+/** 按模块清单与当前配置列出可编辑的绑定槽。 */
 export function listOfflineBindingSlots(
   nodes: readonly DashboardNodePayload[],
   getManifest: GetModuleManifest,
@@ -44,7 +52,11 @@ function slotsOf(
     const spec = resolveBindingSpec(manifest.bindings, row.fieldKey)
     if (spec === undefined) continue
     const binding = current.get(row.fieldKey)
-    const kind = spec.isTimeSeries ? 'archive' : 'opcua'
+    const kind = spec.isTimeSeries
+      ? 'archive'
+      : binding?.sourceKind === 'dataset'
+        ? 'dataset'
+        : 'opcua'
     if (binding !== undefined && binding.sourceKind !== kind) continue
     slots.push({
       nodeId: node.id,
@@ -58,6 +70,7 @@ function slotsOf(
       sourceKind: kind,
       dataType: spec.dataType,
       currentNodeKey: offlineBindingNodeKey(binding),
+      currentDatasetKey: offlineBindingDatasetKey(binding),
     })
   }
   return slots
