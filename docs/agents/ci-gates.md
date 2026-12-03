@@ -47,10 +47,9 @@ PR 上另有 `logic-version.yml` 检查抽取逻辑版本一致性。
 
 于是日常规矩是两条：
 
-1. **改完先在本地过快闸**：`scripts/ci-local.sh --fast`（约 5 分钟，不起容器，
-   覆盖流水线第 1–2 段的全部内容），并补修改范围内的定向测试。`--all` 不再是
-   每次合并的前置条件；迁移、鉴权、并发、跨服务契约、CI 自身改动等高风险变更，
-   或任务明确要求时再选跑。
+1. 改完先运行**本地快闸** `scripts/ci-local.sh --fast`（不起容器），
+   并补跑修改范围内的定向测试。覆盖的检查见 [§4](#4-本地怎么跑)。迁移、鉴权、并发、
+   跨服务契约、CI 自身改动等高风险变更，或任务明确要求时，可再运行 `--all`。
 2. **合并并推送 main 后监控对应流水线到终态**：这是正式运行器上的完整验证。
    红了先看失败作业与日志，再决定修复或回滚；不在根因未明时猜改，也不拖到
    下一个提交。
@@ -190,33 +189,33 @@ docstring 不去，它可能被程序读走。
 
 ## 4. 本地怎么跑
 
-**开发期的完整验证在本地执行**（§1.1）：GitHub 主流水线只在 main 的 push 上跑；
-PR 上仅检查抽取逻辑版本一致性。
+开发期在本地执行快闸和定向测试。GitHub 主流水线在 main 的 push 上自动运行，
+PR 流水线检查抽取逻辑版本一致性。
 
 ```bash
-scripts/ci-local.sh --fast          # 第 1–2 段的全部静态检查，约 5 分钟，不起容器
+scripts/ci-local.sh --fast          # 本地快闸（不起容器）
 scripts/ci-local.sh                 # act 跑第 1–2 段
 scripts/ci-local.sh -j server-test  # act 跑指定作业（含服务容器）
 scripts/ci-local.sh --all           # 可选：高风险或 CI 改动时用 act 跑整条流水线
 ```
 
-`--fast` 跑 21 道闸门脚本，外加与「2·前端/后端格式、lint、类型」逐字同源的六步：
-`prettier` / `black` / `ruff` / `eslint` / `typecheck` / `pyright`（含类型检查
-范围自检）。⚠ **格式与类型不许留到 `--all` 才暴露**：它们是全流水线里最早红、
-也最没有信息量的一档，为一个空格白等二三十分钟的容器启动与真库测试是纯浪费。
-代价是 `--fast` 从秒级变成分钟级，大头在 eslint 全量遍历。
+`--fast` 运行 21 道闸门脚本，以及七项格式、lint 和类型检查。`pyright` 检查后端
+并自检覆盖范围，`pyright-scripts` 用 strict 模式检查 `scripts/gates/` 和
+`scripts/ci/`。其余五项是 `prettier`、`black`、`ruff`、`eslint` 和
+`typecheck`。ESLint 在本地检查全量文件，在 CI 中分片执行。
+
+正式 CI 的第 1–2 段还扫描完整 Git 历史中的密钥，生成后端测试矩阵，核对层级图、
+报告和空调季节的生成类型是否与 OpenAPI 一致，并执行前端构建和首屏包体预算检查。
 
 ⚠ **`--fast` 里还有一道本属第 4 段的闸**：`check_openapi_sync.py`，因为
 「改了 docstring 忘了重导 openapi」这一类只有它拦得住，而第 4 段要等前三段
 跑完——留到那时等于每次都用一轮 main 的流水线去发现它。
 
-⚠ **`--fast` 仍然漏掉两样**：增量覆盖（diff-cover）与真库用例。正式 CI 会在
-main 上验证两者；高风险变更若要在合并前提前判增量覆盖，可自己跑一遍带
-`--cov-branch` 的 pytest，再
+正式 CI 在 main 上检查增量覆盖（diff-cover）并运行真库用例。高风险变更若要
+在合并前验证增量覆盖，可运行带 `--cov-branch` 的 pytest，再运行
 `uv run --project server diff-cover <cov.xml> --compare-branch origin/main
---fail-under=85`；前端那一侧是 `pnpm --dir web test:coverage` 之后拿
-`web/coverage/lcov.info` 比。⚠ 它是**每个 PR 都要过的闸**，而 `--fast` 一声
-不吭。
+--fail-under=85`。前端先运行 `pnpm --dir web test:coverage`，再用
+`web/coverage/lcov.info` 检查增量覆盖。
 
 ⚠ **跑 act 期间不要改工作树**：act 绑的是本地目录，跑到一半新写的文件会被当成
 被测内容，报出来的红与已提交的状态无关。
@@ -229,9 +228,8 @@ main 上验证两者；高风险变更若要在合并前提前判增量覆盖，
 工具链的那档、串行跑（Docker Desktop 并发建容器会偶发失败）、以及显式补上
 node 的 PATH（否则 JS action 的 post 步骤会把一个全绿的作业报成失败）。
 
-⚠ **act 与 GitHub 的唯一实质差异是服务容器的健康检查**：GitHub 会等 `health-cmd`
-通过再跑步骤，act 不会。流水线里因此有一步 `wait_for_deps.py` 显式等待——
-它在两边都跑，不是只为 act 加的补丁。
+GitHub 会等服务容器的 `health-cmd` 通过再执行步骤。流水线通过 `wait_for_deps.py`
+显式等待依赖就绪，act 和 GitHub 都执行这一步。缓存差异见 [§6](#6-运行器与它的前提)。
 
 ---
 
