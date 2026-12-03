@@ -53,7 +53,7 @@ const emit = defineEmits<{ close: [] }>()
     overflow-wrap: anywhere;
   }
   p.dt-ml-dialog-footer__warning {
-    color: var(--state-warning);
+    color: var(--state-warning-on-surface);
   }
 }
 </style>

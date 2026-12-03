@@ -182,7 +182,7 @@ const blameCut = computed(() =>
 
   &__apart {
     margin: 0;
-    color: var(--state-warning);
+    color: var(--state-warning-on-surface);
     font-size: var(--ctl-hint-fs-sm);
   }
 
@@ -202,7 +202,7 @@ const blameCut = computed(() =>
 
   &__more {
     margin: 0;
-    color: var(--state-warning);
+    color: var(--state-warning-on-surface);
     font-size: var(--ctl-hint-fs-sm);
   }
 }

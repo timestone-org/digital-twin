@@ -481,7 +481,7 @@ function cellOf(row: MatrixRow, key: string): CellView {
   }
 
   &__note {
-    color: var(--state-warning);
+    color: var(--state-warning-on-surface);
   }
 
   &__sum {

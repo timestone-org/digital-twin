@@ -262,10 +262,10 @@ const stateIcon: Record<NodeRunState, string> = {
     color: var(--text-secondary);
   }
   &__notice {
-    color: var(--state-warning);
+    color: var(--state-warning-on-surface);
   }
   &__error {
-    color: var(--state-danger);
+    color: var(--state-danger-on-surface);
   }
   &__error,
   > .dt-ml-node__notice,

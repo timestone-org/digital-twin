@@ -263,7 +263,7 @@ const isEmpty = computed(
 
   &__cut {
     margin: 0;
-    color: var(--state-warning);
+    color: var(--state-warning-on-surface);
     font-size: var(--ctl-hint-fs-sm);
   }
 }
