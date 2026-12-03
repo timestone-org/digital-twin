@@ -3,10 +3,12 @@
 import io
 import zipfile
 from datetime import UTC, datetime, timedelta
-from unittest.mock import AsyncMock
+from pathlib import Path
+from unittest.mock import AsyncMock, patch
 
 import pytest
 from docx import Document
+from matplotlib import font_manager
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from platform_server.apps.dataset.services import ColumnSpec, EffectiveRow
@@ -253,6 +255,7 @@ def test_single_series_line_has_no_legend_and_uses_server_labels():
     assert "<c:majorGridlines>" in xml
 
 
+@pytest.mark.usefixtures("report_cjk_font")
 def test_chart_without_categories_is_rejected():
     with pytest.raises(ValueError, match="有效数据"):
         chart_xml(NodeValue(kind="bar"))
@@ -260,8 +263,35 @@ def test_chart_without_categories_is_rejected():
         render_chart(NodeValue(kind="bar"))
 
 
-def test_raster_pie_is_png():
-    assert render_chart(pie_node()).startswith(b"\x89PNG\r\n\x1a\n")
+def test_raster_pie_is_png_with_preferred_chinese_font(
+    report_font_catalog: font_manager.FontManager, report_cjk_font: Path
+) -> None:
+    glyphs = font_manager.get_font(report_cjk_font).get_charmap()
+    assert all(ord(char) in glyphs for char in "用电用水用气")
+    with patch.object(
+        report_font_catalog,
+        "findfont",
+        wraps=report_font_catalog.findfont,
+    ) as lookup:
+        assert render_chart(pie_node()).startswith(b"\x89PNG\r\n\x1a\n")
+    lookup.assert_called_once()
+    assert lookup.call_args.args[0].get_family() == [
+        "Noto Sans CJK SC",
+        "Noto Sans CJK JP",
+        "Arial Unicode MS",
+        "SimHei",
+    ]
+    assert lookup.call_args.kwargs == {"fallback_to_default": False}
+
+
+def test_raster_without_chinese_font_disallows_default_fallback(
+    report_font_catalog: font_manager.FontManager,
+) -> None:
+    assert report_font_catalog.get_font_names() == ["DejaVu Sans"]
+    with pytest.raises(
+        ValueError, match="fallback to the default font was disabled"
+    ):
+        render_chart(pie_node())
 
 
 def test_word_embeds_native_pie_with_caption():

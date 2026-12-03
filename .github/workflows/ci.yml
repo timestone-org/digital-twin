@@ -405,17 +405,6 @@ jobs:
         with:
           fetch-depth: 0
       - uses: ./.github/actions/setup-server
-      - name: 报告位图测试的中文字体
-        timeout-minutes: 3
-        run: |
-          # 只刷新字体所在的 Ubuntu 签名源，避开运行器默认镜像的回退等待。
-          apt_source="$(mktemp --suffix=.list)"
-          trap 'rm -f "$apt_source"' EXIT
-          printf '%s\n' 'deb [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] https://archive.ubuntu.com/ubuntu noble main' > "$apt_source"
-          chmod 644 "$apt_source"
-          apt_options=(-o "Dir::Etc::sourcelist=$apt_source" -o Dir::Etc::sourceparts=- -o Acquire::https::Timeout=30 -o Acquire::Retries=0)
-          sudo apt-get "${apt_options[@]}" -o APT::Update::Error-Mode=any update
-          sudo apt-get "${apt_options[@]}" install -y --no-install-recommends fonts-noto-cjk
 
       # ⚠ 端口通了不等于能用了：GitHub 的服务容器有 health-cmd 守着，act 没有
       - name: 等依赖就绪
