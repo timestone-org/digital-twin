@@ -103,6 +103,11 @@ const library = page.library
         :columns="COLUMNS"
         :rows="library.assets.value"
         :loading="library.isLoading.value"
+        :error="
+          library.listFailure.value?.mode === 'reset'
+            ? library.listFailure.value.message
+            : null
+        "
         :layout="{
           minWidth: '52rem',
           fixedLayout: true,
@@ -110,6 +115,7 @@ const library = page.library
           cardMinWidth: '18rem',
         }"
         :empty="page.empty.value"
+        @retry="library.retry()"
       >
         <template #toolbar>
           <DtInput
@@ -123,9 +129,11 @@ const library = page.library
         </template>
 
         <template #summary>
-          已加载 {{ library.assets.value.length }} 项{{
-            page.maxHint.value === '' ? '' : `・${page.maxHint.value}`
-          }}
+          <span v-if="library.listFailure.value?.mode !== 'reset'">
+            已加载 {{ library.assets.value.length }} 项{{
+              page.maxHint.value === '' ? '' : `・${page.maxHint.value}`
+            }}
+          </span>
         </template>
 
         <template #cell-preview="{ row }">
@@ -200,7 +208,24 @@ const library = page.library
 
       <!-- 服务端不回总数，故没有分页器只有它。⚠ 不许静默截断：取满一页就
            一定要给出这个入口，否则第 51 个素材在界面上根本不存在 -->
-      <div v-if="library.hasMore.value" class="flex shrink-0 justify-center">
+      <DtNotice
+        v-if="library.listFailure.value?.mode === 'append'"
+        intent="danger"
+      >
+        {{ library.listFailure.value.message }}
+        <DtButton
+          size="sm"
+          variant="ghost"
+          intent="neutral"
+          @click="library.retry()"
+        >
+          重试
+        </DtButton>
+      </DtNotice>
+      <div
+        v-else-if="library.hasMore.value && library.listFailure.value === null"
+        class="flex shrink-0 justify-center"
+      >
         <DtButton
           variant="outline"
           size="sm"

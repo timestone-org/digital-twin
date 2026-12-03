@@ -15,6 +15,7 @@ import {
   DtInput,
   DtModal,
   DtNotice,
+  DtPageState,
   DtSpinner,
 } from '@dt/ui'
 import { getActivePinia } from 'pinia'
@@ -79,9 +80,19 @@ const maxLabel = computed(() => {
   return bytes === 0 ? '' : `单个文件最大 ${formatSize(bytes)}`
 })
 
-const selected = computed<Asset | null>(
-  () =>
-    library.assets.value.find((item) => item.id === selectedId.value) ?? null,
+const listError = computed(() => {
+  const failure = library.listFailure.value
+  return failure?.mode === 'reset' ? failure.message : null
+})
+const uploadError = computed(() => {
+  const latest = library.uploads.value.at(-1)
+  return latest?.status === 'failed' ? latest.error : ''
+})
+const selected = computed<Asset | null>(() =>
+  listError.value === null
+    ? (library.assets.value.find((item) => item.id === selectedId.value) ??
+      null)
+    : null,
 )
 
 function close(): void {
@@ -130,9 +141,22 @@ async function onFiles(files: File[]): Promise<void> {
 
 /** 列表到了再预选当前引用；用户已经点了别的就不抢。 */
 function preselect(): void {
-  if (selectedId.value !== '' || props.current === undefined) return
+  if (
+    !props.modelValue ||
+    library.isLoading.value ||
+    library.listFailure.value !== null ||
+    selectedId.value !== '' ||
+    props.current === undefined
+  )
+    return
   const found = library.assets.value.find((item) => item.ref === props.current)
   if (found !== undefined) selectedId.value = found.id
+}
+
+/** 重试原列表请求并恢复当前引用的预选。 */
+async function retryList(): Promise<void> {
+  await library.retry()
+  preselect()
 }
 
 watch(
@@ -142,6 +166,7 @@ watch(
     selectedId.value = ''
     draftKeyword.value = ''
     brokenThumbs.value = new Set()
+    library.clearFinishedUploads()
     stopDebounce()
     // ⚠ 关键词跟着搜索框一起清：只清框的话，上一次的词还在库里筛着列表
     library.keyword.value = ''
@@ -187,10 +212,19 @@ watch(
       <DtNotice v-if="library.error.value !== ''" intent="danger">
         {{ library.error.value }}
       </DtNotice>
+      <DtNotice v-if="uploadError !== ''" intent="danger">
+        上传失败：{{ uploadError }}
+      </DtNotice>
 
       <div v-if="library.isLoading.value" class="dt-assets__center">
         <DtSpinner />
       </div>
+      <DtPageState
+        v-else-if="listError !== null"
+        :error="listError"
+        :empty="false"
+        @retry="retryList"
+      />
       <DtEmpty
         v-else-if="
           library.assets.value.length === 0 && library.keyword.value !== ''
@@ -241,7 +275,19 @@ watch(
           </button>
         </li>
       </ul>
-      <div v-if="library.hasMore.value" class="dt-assets__more">
+      <DtNotice
+        v-if="library.listFailure.value?.mode === 'append'"
+        intent="danger"
+      >
+        {{ library.listFailure.value.message }}
+        <DtButton size="sm" variant="ghost" intent="neutral" @click="retryList"
+          >重试</DtButton
+        >
+      </DtNotice>
+      <div
+        v-else-if="library.hasMore.value && listError === null"
+        class="dt-assets__more"
+      >
         <DtButton
           size="sm"
           variant="ghost"
@@ -254,7 +300,7 @@ watch(
     </div>
 
     <template #footer>
-      <DtButton variant="ghost" @click="close">取消</DtButton>
+      <DtButton variant="ghost" intent="neutral" @click="close">取消</DtButton>
       <DtButton :disabled="selected === null" @click="pickSelected"
         >选用</DtButton
       >

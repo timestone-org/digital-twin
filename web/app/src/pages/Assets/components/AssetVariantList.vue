@@ -193,11 +193,11 @@ function stateOf(item: AssetVariant): string {
     text-align: right;
 
     &.is-failed {
-      color: var(--state-danger);
+      color: var(--state-danger-on-surface);
     }
 
     &.is-ready {
-      color: var(--state-success);
+      color: var(--state-success-on-surface);
     }
   }
 }
