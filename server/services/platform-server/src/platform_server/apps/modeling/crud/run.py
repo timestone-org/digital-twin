@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 from sqlalchemy import delete, exists, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import load_only
 
 from lib.db import CrudBase
 from platform_server.apps.modeling.errors import RunAlreadyActive
@@ -248,6 +249,31 @@ class NodeRunCrud(CrudBase[ModelingNodeRun]):
             )
         )
         return rows.scalars().first()
+
+    async def list_operator_results(
+        self, session: AsyncSession, run_id: uuid.UUID
+    ) -> list[ModelingNodeRun]:
+        """用一条查询读取摘要所需的节点记录。Args: session, run_id。"""
+        rows = await session.execute(
+            select(ModelingNodeRun)
+            .where(ModelingNodeRun.run_id == run_id)
+            .options(
+                load_only(
+                    ModelingNodeRun.node_id,
+                    ModelingNodeRun.operator,
+                    ModelingNodeRun.alias,
+                    ModelingNodeRun.ordinal,
+                    ModelingNodeRun.status,
+                    ModelingNodeRun.duration_ms,
+                    ModelingNodeRun.error_text,
+                    ModelingNodeRun.preview_json,
+                    ModelingNodeRun.preview_truncated,
+                    ModelingNodeRun.report_json,
+                )
+            )
+            .order_by(*BY_ORDINAL)
+        )
+        return list(rows.scalars().all())
 
     async def delete_by_run(
         self, session: AsyncSession, run_id: uuid.UUID

@@ -108,7 +108,7 @@ class SupervisedModel(OperatorBase):
         test_truth = _target_values(test, target)
         self._fit(train, truth)
         predicted = self.predict_rows(test)
-        scored = self._scored(test, target, predicted)
+        scored = self._scored(train, test, target, predicted)
         self._seen = self._run_details(train, test_truth, predicted)
         return {
             "model": ModelPayload(
@@ -158,9 +158,15 @@ class SupervisedModel(OperatorBase):
         return [self._classes[int(value)] for value in predicted]
 
     def _scored(
-        self, test: Frame, target: str, predicted: list[float]
+        self, train: Frame, test: Frame, target: str, predicted: list[float]
     ) -> Frame:
-        result = scored_frame(test, target, predicted)
+        result = scored_frame(
+            test,
+            target,
+            predicted,
+            train=train,
+            task=self.MODEL_TASK or "regression",
+        )
         if not self._is_classification:
             return result
         probabilities = None

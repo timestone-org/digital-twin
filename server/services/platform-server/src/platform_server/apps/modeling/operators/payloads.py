@@ -42,3 +42,5 @@ class MetricsPayload:
     positive_label_text: str = ""
     # 混淆矩阵：第 i 行第 j 列 = 真实是第 i 类而判成第 j 类的行数
     matrix: tuple[tuple[int, ...], ...] = ()
+    evaluation_sample_key: str | None = None
+    evaluation_sample_rows: int | None = None

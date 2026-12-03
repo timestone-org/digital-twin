@@ -144,7 +144,9 @@ class LinearRegressionOperator(OperatorBase):
                 fitted=self.dump_fitted() or {},
                 serving_channel=self.SERVING_CHANNEL,
             ),
-            "scored": scored_frame(test, target_key, predicted),
+            "scored": scored_frame(
+                test, target_key, predicted, train=train, task=TASK_REGRESSION
+            ),
         }
 
     def report(self) -> tuple[ReportBlock, ...]:
@@ -390,7 +392,13 @@ class LogisticRegressionOperator(OperatorBase):
                 serving_channel=self.SERVING_CHANNEL,
             ),
             "scored": _with_proba(
-                scored_frame(test, target_key, predicted),
+                scored_frame(
+                    test,
+                    target_key,
+                    predicted,
+                    train=train,
+                    task=TASK_CLASSIFICATION,
+                ),
                 probabilities,
                 self._classes,
             ),

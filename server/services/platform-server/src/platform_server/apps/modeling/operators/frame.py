@@ -74,6 +74,16 @@ class Provenance:
 
 
 @dataclass(frozen=True)
+class EvaluationIdentity:
+    """监督打分样本的目标与留出时间索引凭据。"""
+
+    target_key: str
+    target_unit: str
+    task: str
+    sample_digest: str
+
+
+@dataclass(frozen=True)
 class Frame:
     """一份等宽矩阵：列定义 + 行 + 可空的时间索引。
 
@@ -86,6 +96,7 @@ class Frame:
     index: tuple[int, ...] | None = None
     index_name: str = "ts"
     provenance: Provenance = Provenance()
+    evaluation_identity: EvaluationIdentity | None = None
 
     @property
     def row_count(self) -> int:

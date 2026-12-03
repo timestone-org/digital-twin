@@ -46,11 +46,15 @@ from platform_server.apps.modeling.schemas.deletion import (
     ModelingDeletionIn,
 )
 from platform_server.apps.modeling.schemas.management import RunListQuery
+from platform_server.apps.modeling.schemas.operator_results import (
+    RunOperatorResultsOut,
+)
 from platform_server.apps.modeling.schemas.run import RunDeployIn
 from platform_server.apps.modeling.services import (
     deletion,
     frame_export,
     management_queries,
+    operator_results,
     run_deletion,
     run_service,
     workflow_publication,
@@ -187,6 +191,22 @@ async def get_node_run(
             run_id=run_id,
             node_id=node_id,
             can_read_hvac=AC_VIEW in _viewer.permissions,
+        )
+    )
+
+
+@router.get(
+    "/{run_id}/operator-results",
+    response_model=ApiResponse[RunOperatorResultsOut],
+    summary="一次运行的逐算子结果",
+)
+async def get_operator_results(
+    run_id: uuid.UUID, session: SessionDep, _viewer: ViewDep
+) -> ApiResponse[RunOperatorResultsOut]:
+    """读取逐步状态与聚合指标。Args: run_id, session, _viewer。"""
+    return ok(
+        await operator_results.read_operator_results(
+            session, run_id, can_read_hvac=AC_VIEW in _viewer.permissions
         )
     )
 
