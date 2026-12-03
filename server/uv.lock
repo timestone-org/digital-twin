@@ -646,6 +646,7 @@ source = { editable = "services/collector-server" }
 dependencies = [
     { name = "asyncua" },
     { name = "collectwire" },
+    { name = "cryptography" },
     { name = "httpx" },
     { name = "lib", extra = ["db", "redis", "web"] },
     { name = "pymodbus" },
@@ -656,6 +657,7 @@ dependencies = [
 requires-dist = [
     { name = "asyncua", specifier = "==1.1.8" },
     { name = "collectwire", editable = "domain/collectwire" },
+    { name = "cryptography", specifier = ">=43" },
     { name = "httpx", specifier = ">=0.28" },
     { name = "lib", extras = ["db", "redis", "web"], editable = "lib" },
     { name = "pymodbus", specifier = "==3.15.0" },
