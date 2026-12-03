@@ -576,3 +576,25 @@ async def test_opcua_discovery_rejects_credentials_before_contacting_collector(
     )
     assert response.status_code == 400
     assert collect_fakes.bus.envelopes_of(ACTION_DISCOVER_CERTIFICATE) == []
+
+
+@pytest.mark.parametrize(
+    ("reply", "expected_status"),
+    [
+        ({"status": "error", "reason": "unknown_action"}, 503),
+        ({"status": "error", "reason": "certificate_discovery_failed"}, 502),
+        ({"status": "ok", "data": {"sha256": "bad"}}, 502),
+    ],
+)
+async def test_opcua_discovery_reports_collector_failures(
+    app_client: httpx.AsyncClient,
+    collect_fakes: CollectFakes,
+    reply: dict[str, Any],
+    expected_status: int,
+) -> None:
+    collect_fakes.bus.replies[ACTION_DISCOVER_CERTIFICATE] = reply
+    response = await app_client.post(
+        f"{SOURCES}:discover-certificate",
+        json={"endpoint": "opc.tcp://aveva:48031/"},
+    )
+    assert response.status_code == expected_status
