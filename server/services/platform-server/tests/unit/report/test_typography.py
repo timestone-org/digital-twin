@@ -21,7 +21,6 @@ from platform_server.apps.report.schemas.preview import (
     SeriesPoint,
 )
 from platform_server.apps.report.schemas.template import TemplateBody
-from platform_server.apps.report.services import docx_builder
 from platform_server.apps.report.services.docx_builder import build_docx
 
 
@@ -137,14 +136,11 @@ def test_tables_repeat_header_keep_rows_and_align_numeric_values():
 
 @pytest.mark.parametrize("raster_available", [True, False])
 def test_dense_chart_uses_readable_image_with_native_fallback(
-    monkeypatch, raster_available
-):
-    if not raster_available:
-
-        def unavailable(*_args):
-            raise ValueError("字体不可用")
-
-        monkeypatch.setattr(docx_builder, "render_chart", unavailable)
+    request: pytest.FixtureRequest, raster_available: bool
+) -> None:
+    request.getfixturevalue(
+        "report_cjk_font" if raster_available else "report_font_catalog"
+    )
     points = [
         SeriesPoint(
             ts=datetime(2026, 8, 1, tzinfo=UTC) + timedelta(hours=index),

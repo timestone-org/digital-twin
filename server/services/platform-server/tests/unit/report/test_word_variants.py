@@ -128,12 +128,13 @@ def test_rich_text_marks_and_unsupported_node_warnings():
     assert "保留文字" in [paragraph.text for paragraph in document.paragraphs]
 
 
+@pytest.mark.usefixtures("report_cjk_font")
 @pytest.mark.parametrize("kind", ["line", "bar"])
 def test_raster_charts_are_real_png(kind):
     node = NodeValue(
         kind=kind,
         title="能耗",
-        categories=["08-01", "08-02", "08-03"],
+        categories=["八月初一", "八月初二", "八月初三"],
         series=[
             ChartSeries(
                 name="能耗",
@@ -152,6 +153,7 @@ def test_raster_charts_are_real_png(kind):
     assert len(result) > 1000
 
 
+@pytest.mark.usefixtures("report_cjk_font")
 def test_explicit_raster_and_empty_business_blocks():
     node = DocumentNode(
         type="doc",
