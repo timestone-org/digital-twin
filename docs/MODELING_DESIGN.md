@@ -113,6 +113,8 @@
 读取配置及创建独立工作流只依赖模板 ID，不要求来源工作流存在。
 已保存工作流通过更多操作或画布中的“保存为模板”命名后保存；新建弹窗中的“选择模板”
 集中提供内置与已命名模板，选择后创建独立工作流。旧模板页面地址重定向到工作流列表。
+具有建模管理权限的用户可在“已保存模板”中确认删除指定版本。来源工作流和已创建的副本
+保留；模板仍被历史模型实例引用时返回 409，并保留该模板。删除与配置审计在同一事务提交。
 既有模型实例接口继续兼容，其结构锁定和独立配置语义不变，参见 [ADR-0061](adr/0061-建模模板冻结结构而实例独立配置和训练.md)。
 
 在建模工作台可通过「复制流水线」以已有设计为起点继续开发。复制表单默认填写
@@ -285,6 +287,7 @@ OpenMP 运行库。Linux/Windows 使用官方 `xgboost-cpu` 分发，其他平�
 | `GET /modeling-templates`、`GET /modeling-templates/{id}` | 读取可选模板及版本 | — |
 | `GET /modeling-templates/{id}/configuration` | 全部节点 Schema、端口、默认参数与组合 JSON Schema | — |
 | `PATCH /modeling-templates/{id}` | 显式启停模板 | `modeling:manage` |
+| `DELETE /modeling-templates/{id}` | 删除已保存的模板版本，删除成功或已不存在均返回 204 | `modeling:manage` |
 | `POST /modeling-instances` | 按 `template_id` 创建独立实例，可同时给完整参数 | `modeling:run` |
 | `GET /modeling-instances`、`GET /modeling-instances/{id}` | 模型列表、模板来源、修订号和最近训练状态 | — |
 | `GET /modeling-instances/{id}/configuration` | 当前全部配置与对应 Schema | — |

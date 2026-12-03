@@ -449,6 +449,7 @@ onMounted(() => {
     <PipelineFormDialog
       :draft="ops.draft.value"
       :is-saving="ops.isSaving.value"
+      :can-manage="bulk.canManage.value"
       @submit="(draft, template) => void save(draft, template)"
       @close="ops.close"
     />

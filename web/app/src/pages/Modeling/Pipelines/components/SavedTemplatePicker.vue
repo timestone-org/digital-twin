@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** @fileoverview 在创建弹窗中分页查找已保存的命名模板。 */
+/** @fileoverview 在创建弹窗中查找、选择和删除已保存的工作流模板。 */
 import type { ModelingTemplate } from '@dt/contracts'
 import {
   DtIconButton,
@@ -8,38 +8,107 @@ import {
   DtNotice,
   DtPagination,
   DtSpinner,
+  useConfirm,
+  useToast,
 } from '@dt/ui'
-import { onMounted, ref } from 'vue'
-import { listTemplates } from '@/api/modelingTemplates'
-import { useAsyncList } from '@/composables/useAsyncList'
+import { onBeforeUnmount, onDeactivated, onMounted, ref } from 'vue'
+import { deleteTemplate, listTemplates } from '@/api/modelingTemplates'
+import { describeError, useAsyncList } from '@/composables/useAsyncList'
+import { useRacedFetch } from '@/composables/useRacedFetch'
+import { reloadModelingPage } from '../../scripts/reloadModelingPage'
 import {
   savedTemplateKey,
   type WorkflowTemplateChoice,
 } from '../scripts/workflowTemplateChoice'
 import SavedTemplateCard from './SavedTemplateCard.vue'
 
-defineProps<{ selectedKey: string }>()
-const emit = defineEmits<{ select: [choice: WorkflowTemplateChoice] }>()
+const props = defineProps<{ selectedKey: string; canManage?: boolean }>()
+const emit = defineEmits<{
+  select: [choice: WorkflowTemplateChoice]
+  deleting: [isDeleting: boolean]
+  deleted: [key: string]
+}>()
 const keyword = ref('')
 const appliedKeyword = ref('')
 const list = useAsyncList<ModelingTemplate>((query, signal) =>
   listTemplates({ ...query, q: appliedKeyword.value }, signal),
 )
+const confirmation = useConfirm()
+const toast = useToast()
+const deletion = useRacedFetch()
+const isDeleting = ref(false)
+let confirmationAnchor: HTMLElement | null = null
 
 async function search(): Promise<void> {
+  if (isDeleting.value) return
   appliedKeyword.value = keyword.value.trim()
   await list.reloadFromFirstPage()
 }
 
 function select(template: ModelingTemplate): void {
-  if (list.loading.value || !template.is_enabled) return
+  if (isDeleting.value || list.loading.value || !template.is_enabled) return
   emit('select', {
     key: savedTemplateKey(template.id),
     label: `${template.name} v${template.version}`,
   })
 }
 
+function cancelConfirmation(): void {
+  if (confirmationAnchor && confirmation.anchor.value === confirmationAnchor)
+    confirmation.resolve(false)
+  confirmationAnchor = null
+}
+
+async function remove(
+  template: ModelingTemplate,
+  event: MouseEvent,
+): Promise<void> {
+  if (
+    !props.canManage ||
+    isDeleting.value ||
+    list.loading.value ||
+    confirmationAnchor
+  )
+    return
+  const trigger = event.currentTarget
+  if (!(trigger instanceof HTMLElement)) return
+  confirmationAnchor = trigger
+  const accepted = await confirmation.ask(
+    {
+      title: '删除工作流模板',
+      message: `删除“${template.name} v${template.version}”后无法恢复。已创建的工作流将保留。`,
+      confirmText: '删除',
+      danger: true,
+    },
+    trigger,
+  )
+  if (confirmationAnchor !== trigger) return
+  confirmationAnchor = null
+  if (!accepted || !props.canManage || !trigger.isConnected) return
+
+  isDeleting.value = true
+  emit('deleting', true)
+  await deletion.run((signal) => deleteTemplate(template.id, signal), {
+    ok: () => {
+      list.items.value = list.items.value.filter(({ id }) => id !== template.id)
+      emit('deleted', savedTemplateKey(template.id))
+      toast.success('模板已删除')
+      void reloadModelingPage(list)
+    },
+    fail: (caught) => toast.error(describeError(caught)),
+    settled: () => {
+      isDeleting.value = false
+      emit('deleting', false)
+    },
+  })
+}
+
 onMounted(() => void list.reload())
+onDeactivated(cancelConfirmation)
+onBeforeUnmount(() => {
+  cancelConfirmation()
+  deletion.cancel()
+})
 </script>
 
 <template>
@@ -50,12 +119,14 @@ onMounted(() => void list.reload())
         type="search"
         label="搜索已保存模板"
         placeholder="按模板名称或编码搜索"
+        :disabled="isDeleting"
       >
         <template #actions>
           <DtIconButton
             icon="search"
             label="搜索"
             tooltip="搜索已保存模板"
+            :disabled="isDeleting"
             @click="void search()"
           />
         </template>
@@ -77,8 +148,10 @@ onMounted(() => void list.reload())
         :key="template.id"
         :template="template"
         :is-selected="selectedKey === savedTemplateKey(template.id)"
-        :is-disabled="list.loading.value"
+        :is-disabled="isDeleting || list.loading.value"
+        :can-manage="canManage === true"
         @select="select(template)"
+        @remove="void remove(template, $event)"
       />
     </div>
     <DtEmpty
@@ -97,8 +170,9 @@ onMounted(() => void list.reload())
       :size="list.pager.value.size"
       :total="list.total.value"
       aria-label="已保存模板分页"
-      @update:page="void list.goToPage($event)"
-      @update:size="void list.setSize($event)"
+      :inert="isDeleting"
+      @update:page="!isDeleting && void list.goToPage($event)"
+      @update:size="!isDeleting && void list.setSize($event)"
     />
   </section>
 </template>

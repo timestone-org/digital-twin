@@ -1,4 +1,4 @@
-"""模板发布、读取、启停与配置审计。"""
+"""模板发布、读取、启停、删除与配置审计。"""
 
 import uuid
 
@@ -8,11 +8,13 @@ from lib.logging import current_traceparent, parse_traceparent
 from lib.web import Page, PageParams
 from platform_server.apps.modeling.crud.template import (
     add_audit,
+    instances,
     lock_pipeline,
     templates,
 )
 from platform_server.apps.modeling.errors import (
     PipelineNotFound,
+    TemplateInUse,
     TemplateNotFound,
     TemplateUnavailable,
 )
@@ -164,6 +166,25 @@ async def update_template(
     )
     await session.flush()
     return to_template(row)
+
+
+async def delete_template(
+    session: AsyncSession, template_id: uuid.UUID, actor: Actor
+) -> None:
+    # ⚠ 与创建历史模型实例共用模板行锁，再检查引用。
+    row = await templates.lock(session, template_id)
+    if row is None:
+        return
+    if await instances.has_template_reference(session, template_id):
+        raise TemplateInUse("该模板仍被历史模型实例引用，无法删除")
+    record_audit(
+        session,
+        actor,
+        "template_deleted",
+        template_id,
+        ({"code": row.code, "name": row.name, "version": row.version}, None),
+    )
+    await templates.delete(session, row)
 
 
 def to_template(row: ModelingTemplate) -> ModelingTemplateOut:

@@ -263,3 +263,10 @@ class GraphRevisionConflict(AppError):
 
     code = 41469
     http_status = 409
+
+
+class TemplateInUse(AppError):
+    """工作流模板仍被历史模型实例引用。"""
+
+    code = 41470
+    http_status = 409
