@@ -106,6 +106,21 @@ export async function openCanvasPage(
   return isLoaded
 }
 
+/** 打开当前工作流，按地址恢复指定训练或最新训练。 */
+export async function openCanvasRoute(
+  page: PageState & {
+    open: (id: string) => Promise<boolean>
+    replay: (runId: string) => Promise<void>
+  },
+  pipelineId: Readonly<Ref<string>>,
+  wanted: unknown,
+): Promise<void> {
+  const id = pipelineId.value
+  if (!(await page.open(id)) || pipelineId.value !== id) return
+  if (typeof wanted === 'string' && wanted !== '') await page.replay(wanted)
+  else await restoreLatestRun(page, id)
+}
+
 /** 编辑已有工作流时展示最近一轮的运行上下文；仅在用户尚未切换或开始训练时采用。 */
 export async function restoreLatestRun(
   state: PageState,

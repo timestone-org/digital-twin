@@ -265,6 +265,29 @@ describe('单屏主题设置', () => {
 })
 
 describe('加载', () => {
+  it('首次取数结束后才显示空画布的搭建提示', async () => {
+    let release = (data: DashboardPayload) => {
+      void data
+    }
+    vi.mocked(dashboardApi.getDashboard).mockReturnValueOnce(
+      new Promise((resolve) => {
+        release = resolve
+      }),
+    )
+    const wrapper = await mountEditor()
+    try {
+      expect(wrapper.text()).toContain('加载中')
+      expect(wrapper.text()).not.toContain('从左侧模块库拖入模块开始搭建')
+
+      release(payload())
+      await flushPromises()
+
+      expect(wrapper.text()).toContain('从左侧模块库拖入模块开始搭建')
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
   it('把大屏名放进标题，模块库列出已注册的模块', async () => {
     const wrapper = await mountEditor()
 

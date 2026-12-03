@@ -121,7 +121,6 @@ async function onSubmit(): Promise<void> {
               :icon="showPassword ? 'eye-off' : 'eye'"
               :aria-label="showPassword ? '隐藏密码' : '显示密码'"
               :aria-pressed="showPassword"
-              tabindex="-1"
               @mousedown.prevent
               @click="showPassword = !showPassword"
             />
@@ -237,7 +236,7 @@ async function onSubmit(): Promise<void> {
     align-items: center;
     gap: 6px;
     font-size: 12px;
-    color: var(--state-warning);
+    color: var(--state-warning-on-surface);
   }
 
   &__error {
@@ -250,7 +249,7 @@ async function onSubmit(): Promise<void> {
     border-radius: var(--radius-md);
     background: rgba(var(--state-danger-rgb), 0.08);
     font-size: 12px;
-    color: var(--state-danger);
+    color: var(--state-danger-on-surface);
   }
 
   &__submit {
@@ -273,10 +272,10 @@ async function onSubmit(): Promise<void> {
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    color: rgba(var(--accent-primary-rgb), 0.6);
+    color: var(--accent-on-surface);
 
     &.is-insecure {
-      color: var(--state-warning);
+      color: var(--state-warning-on-surface);
     }
   }
 }

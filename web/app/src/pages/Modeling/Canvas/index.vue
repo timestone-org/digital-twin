@@ -26,7 +26,7 @@ import ConfigEditorDialog from './components/ConfigEditorDialog.vue'
 import EditorCanvas from './components/EditorCanvas.vue'
 import ObserverPicker from './components/ObserverPicker.vue'
 import { useCanvasObservers } from './scripts/useCanvasObservers'
-import { restoreLatestRun } from './scripts/canvasPageReads'
+import { openCanvasRoute, restoreLatestRun } from './scripts/canvasPageReads'
 import GraphIssues from './components/GraphIssues.vue'
 import OperatorPalette from './components/OperatorPalette.vue'
 import ResultDialog from './components/ResultDialog.vue'
@@ -79,6 +79,8 @@ const isKeysOpen = ref(false)
 const isSnapping = ref(true)
 
 const pipelineId = computed(() => String(route.params['pipelineId'] ?? ''))
+const openPipeline = () =>
+  openCanvasRoute(page, pipelineId, route.query['run_id'])
 // 全量结果保留开关
 const isKeepingFrames = ref(false)
 const isReadonly = computed(
@@ -212,16 +214,12 @@ onMounted(() => {
 
 watch(
   pipelineId,
-  async (id, previous) => {
+  async (_, previous) => {
     if (previous !== undefined) {
       saving.cancel()
       config.discard()
     }
-    const wanted = route.query['run_id']
-    if (!(await page.open(id)) || pipelineId.value !== id) return
-    // 带着 ?run_id= 进来的（同事发过来的链接、或刷新）直接落到只读回看
-    if (typeof wanted === 'string' && wanted !== '') await page.replay(wanted)
-    else await restoreLatestRun(page, id)
+    await openPipeline()
   },
   { immediate: true },
 )
@@ -243,6 +241,7 @@ watch(
       <DtButton
         v-if="page.isReplaying.value"
         variant="ghost"
+        intent="neutral"
         size="sm"
         icon="undo"
         @click="void leaveReplay()"
@@ -321,6 +320,7 @@ watch(
       :loading="page.isOpening.value"
       :error="page.doc.error.value"
       :empty="false"
+      @retry="openPipeline"
     />
     <DtResizableLayout
       v-else

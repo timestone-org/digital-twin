@@ -19,7 +19,7 @@ import {
   DtIconButton,
 } from '@dt/ui'
 import { computed, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRoute } from 'vue-router'
 
 import { installDashboardModules } from '@/bootstrap/dashboard'
 import { AppShell } from '@/components/layout'
@@ -49,7 +49,6 @@ import { useCardEditorPage } from './scripts/useCardEditorPage'
 installDashboardModules()
 
 const route = useRoute()
-const router = useRouter()
 const toast = useToast()
 const confirm = useConfirm()
 
@@ -239,13 +238,6 @@ async function reload(): Promise<void> {
 
 const backTo = computed(() => `/dashboards/${dashboardId.value}/edit`)
 
-function back(): void {
-  void router.push({
-    name: 'dashboard-editor',
-    params: { dashboardId: dashboardId.value },
-  })
-}
-
 watch([dashboardId, nodeId], () => {
   activeKey.value = 'part:0'
   void page.load()
@@ -269,7 +261,6 @@ useSubEditorRouteGuard(() => page.isDirty.value, {
     back-label="回大屏"
   >
     <template #actions>
-      <DtButton variant="ghost" size="sm" @click="back">回大屏</DtButton>
       <DtIconButton
         size="sm"
         :loading="page.saving.value"

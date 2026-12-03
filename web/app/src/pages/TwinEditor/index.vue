@@ -307,6 +307,7 @@ useUnsavedGuard(() => page.doc.value?.isDirty.value === true)
         :loading="page.loading.value"
         :error="page.error.value"
         :empty="false"
+        @retry="page.reload"
       />
       <DtResizableLayout
         v-else

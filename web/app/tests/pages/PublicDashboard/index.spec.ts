@@ -290,6 +290,14 @@ describe('订阅', () => {
 })
 
 describe('状态角标', () => {
+  it('公开大屏没有节点时说明这是一张空白大屏', async () => {
+    getPublicDashboard.mockResolvedValue(payload([]))
+    const wrapper = mount(PublicDashboard)
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('这张大屏还没有内容')
+  })
+
   it('没有实时绑定就说静态快照与数据截止（ADR-0014 四）', async () => {
     const wrapper = mount(PublicDashboard)
     await flushPromises()

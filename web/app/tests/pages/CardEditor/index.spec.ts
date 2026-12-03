@@ -19,10 +19,9 @@ const guard = vi.hoisted(() => ({
   leave: null as (() => Promise<boolean>) | null,
 }))
 const stub = vi.hoisted(() => ({ page: {} }))
-const push = vi.fn()
 
 vi.mock('vue-router', () => ({
-  useRouter: () => ({ push, replace: vi.fn() }),
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
   useRoute: () => ({
     path: '/dashboards/d1/edit/card/n1',
     params: { dashboardId: 'd1', nodeId: 'n1' },
@@ -170,7 +169,6 @@ beforeEach(() => {
   guard.leave = null
   controls = makeControls()
   stub.page = controls.page
-  push.mockReset()
   toastSuccess.mockReset()
   confirmAsk.mockReset()
   confirmAsk.mockResolvedValue(false)
@@ -524,18 +522,15 @@ describe('保存与离开', () => {
     )
   })
 
-  it('回大屏跳回这张屏的编辑页', async () => {
+  it('顶栏只提供一个回大屏入口', async () => {
     const wrapper = await mountPage()
 
-    await wrapper
-      .findAll('button')
-      .filter((one) => one.text() === '回大屏')[0]
-      ?.trigger('click')
-
-    expect(push).toHaveBeenCalledWith({
-      name: 'dashboard-editor',
-      params: { dashboardId: 'd1' },
-    })
+    expect(
+      wrapper.get('header a[aria-label="回大屏"]').attributes('href'),
+    ).toBe('/dashboards/d1/edit')
+    expect(
+      wrapper.findAll('header button').map((button) => button.text()),
+    ).not.toContain('回大屏')
   })
 
   it('干净时站内跳转直接放行', async () => {
