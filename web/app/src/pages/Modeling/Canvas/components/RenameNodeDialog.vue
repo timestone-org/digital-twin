@@ -40,7 +40,9 @@ function apply(): void {
       @enter="apply"
     />
     <template #footer>
-      <DtButton variant="ghost" @click="emit('close')">取消</DtButton>
+      <DtButton variant="ghost" intent="neutral" @click="emit('close')"
+        >取消</DtButton
+      >
       <DtButton @click="apply">改名</DtButton>
     </template>
   </DtModal>

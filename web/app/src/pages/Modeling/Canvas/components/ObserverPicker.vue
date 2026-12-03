@@ -200,7 +200,8 @@ function submit(): void {
       </template>
     </div>
     <template #footer
-      ><DtButton variant="ghost" @click="emit('close')">取消</DtButton
+      ><DtButton variant="ghost" intent="neutral" @click="emit('close')"
+        >取消</DtButton
       ><DtButton :disabled="!canApply" data-observer-apply @click="submit">{{
         existing ? '更新观察图' : '添加观察图'
       }}</DtButton></template

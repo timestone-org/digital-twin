@@ -172,7 +172,11 @@ function templateDeleted(key: string): void {
       </form>
     </div>
     <template #footer>
-      <DtButton variant="ghost" :disabled="isSaving" @click="emit('close')"
+      <DtButton
+        variant="ghost"
+        intent="neutral"
+        :disabled="isSaving"
+        @click="emit('close')"
         >取消</DtButton
       >
       <DtButton

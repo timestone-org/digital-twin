@@ -100,7 +100,11 @@ function applyChoice(): void {
       <p class="mr-auto text-sm text-text-secondary">
         {{ choice ? `已选择：${choice.label}` : '请选择一个模板' }}
       </p>
-      <DtButton variant="ghost" :disabled="isDeleting" @click="close"
+      <DtButton
+        variant="ghost"
+        intent="neutral"
+        :disabled="isDeleting"
+        @click="close"
         >取消</DtButton
       >
       <DtButton :disabled="isDeleting || choice === null" @click="applyChoice"

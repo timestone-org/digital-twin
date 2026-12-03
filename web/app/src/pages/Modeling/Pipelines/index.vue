@@ -279,7 +279,7 @@ onMounted(() => {
   <AppShell title="工作流">
     <template #actions>
       <RouterLink v-slot="{ navigate }" to="/modeling/instances" custom>
-        <DtButton variant="ghost" size="sm" @click="navigate">
+        <DtButton variant="ghost" intent="neutral" size="sm" @click="navigate">
           历史实例
         </DtButton>
       </RouterLink>

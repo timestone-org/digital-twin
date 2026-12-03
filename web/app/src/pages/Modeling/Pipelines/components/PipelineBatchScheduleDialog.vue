@@ -100,7 +100,9 @@ function submit(): void {
       <DtButton v-if="isBusy" variant="ghost" @click="emit('stop')"
         >停止后续操作</DtButton
       >
-      <DtButton v-else variant="ghost" @click="emit('close')">取消</DtButton>
+      <DtButton v-else variant="ghost" intent="neutral" @click="emit('close')"
+        >取消</DtButton
+      >
       <DtButton
         :disabled="!isValid || count === 0"
         :loading="isBusy"

@@ -88,7 +88,12 @@ async function publish(): Promise<void> {
     </div>
 
     <template #footer>
-      <DtButton variant="ghost" :disabled="busy" @click="emit('close')">
+      <DtButton
+        variant="ghost"
+        intent="neutral"
+        :disabled="busy"
+        @click="emit('close')"
+      >
         取消
       </DtButton>
 
