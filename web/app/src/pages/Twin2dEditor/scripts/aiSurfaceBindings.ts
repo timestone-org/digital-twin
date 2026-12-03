@@ -1,6 +1,6 @@
 /**
  * @fileoverview 2D 孪生工作面绑点那一半：读绑定规格书、照抄绑定、读实时读数、
- * 落库（docs/AI_ASSISTANT_V3_PLAN.md §2.1–§2.4）。算法共用 `features/ai` 那份
+ * 落库（docs/AI_ASSISTANT_DESIGN.md §4.2）。算法共用 `features/ai` 那份
  * 与大屏、3D 孪生同源的实现，这一页只负责把自己的行表喂进去。
  *
  * ⚠ 落库不另写一套：走页面现有的整树替换，漏一个节点就是把它删了。
@@ -44,7 +44,7 @@ import {
 
 import type { Twin2dSurfaceDeps } from './aiSurfaceTypes'
 
-/** 这一半实现了哪些工具。⚠ 与规格书 §2 里的名字逐字相同。 */
+/** 当前工作面的绑定工具声明，契约见 docs/AI_ASSISTANT_DESIGN.md §4.2。 */
 export const TWIN_2D_BINDING_TOOLS = [
   'dashboard.read_bindings',
   'dashboard.copy_bindings',

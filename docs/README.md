@@ -23,11 +23,10 @@
 | 大屏与孪生 | [大屏设计](DASHBOARD_DESIGN.md) · [跨屏跳转](DASHBOARD_NAV_DESIGN.md) · [2D 孪生](MODULE_TWIN_2D_DESIGN.md) · [3D 孪生配置](TWIN_CONFIGURATION_DESIGN.md) · [层级图](HIERARCHY_DESIGN.md) |
 | 台账与报告 | [数据集设计](DATASET_DESIGN.md) · [空调数据](AC_DATA_DESIGN.md) · [报告模板与自动生成](REPORT_TEMPLATE_DESIGN.md) |
 | 分析建模 | [建模设计](MODELING_DESIGN.md) · [第三方全流程接入](MODELING_THIRD_PARTY_API.md) · [部署模型调用](MODELING_INFERENCE_API.md) · [建模管理与命令恢复](MODELING_MANAGEMENT_API.md) |
-| AI 助手 | [助手设计](AI_ASSISTANT_DESIGN.md) · [技能与上下文工程](AI_ASSISTANT_SKILLS.md) · [工作流助手决策](adr/0067-工作流助手生成可校验的画布提案.md) |
+| AI 助手 | [助手设计](AI_ASSISTANT_DESIGN.md) · [技能与上下文工程](AI_ASSISTANT_SKILLS.md) · [工作面绑定工具](AI_ASSISTANT_DESIGN.md#42-工作面绑定工具) · [工作流助手决策](adr/0067-工作流助手生成可校验的画布提案.md) |
 | 知识库 | [知识库完整说明](KNOWLEDGE_BASE_GUIDE.md) · [知识库设计](KNOWLEDGE_BASE_DESIGN.md) · [知识库对话](KNOWLEDGE_CHAT_DESIGN.md) |
 
 ## 阶段规划与验证记录
 
-- 大屏与孪生工作面的工具契约。 [绑点与核验](AI_ASSISTANT_V3_PLAN.md)
 - 知识库效果专项的实施计划与实测数据。 [知识库效果专项](KNOWLEDGE_QUALITY_PLAN.md)
 - 验收证据、技术调研与界面原型。 [验证记录](validation/) · [调研记录](research/) · [原型](prototypes/)

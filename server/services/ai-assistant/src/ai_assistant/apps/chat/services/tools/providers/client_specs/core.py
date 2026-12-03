@@ -1,10 +1,7 @@
 """客户端工具的规格：由浏览器里那一页执行的那一批。
 
-⚠ 前端各工作面的 `tools` 数组必须与这里**逐字相同**（AI_ASSISTANT_V3_PLAN §2）：
-对不上时模型看得见那个工具、调用却每次都失败，而失败的样子与「这一页没实现它」
-一模一样。
-
-⚠ 这里只有形状，没有实现——客户端工具在服务端压根没有实现。
+各工作面的浏览器实现沿用这里的工具名称和入参形状。
+工作面绑定契约见 docs/AI_ASSISTANT_DESIGN.md §4.2。
 """
 
 from ai_assistant.apps.chat.services.tools.providers.client_specs import history

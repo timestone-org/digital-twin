@@ -151,6 +151,6 @@ def test_the_2d_twin_surface_is_offered_the_binding_loop() -> None:
 
 
 def test_the_2d_twin_surface_is_never_offered_a_screenshot() -> None:
-    """没验过的工具摆出来就是每次调都失败（AI_ASSISTANT_V3_PLAN §2.7）。"""
+    """二维工作面的截图约定见 docs/AI_ASSISTANT_DESIGN.md §6。"""
     offered = {spec.name for spec in specs_for(TWIN_2D, None)}
     assert "dashboard.capture" not in offered

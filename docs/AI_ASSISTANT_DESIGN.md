@@ -190,6 +190,19 @@ compression_count}`，`state` 为 `ready` / `compressing` / `compressed`。调�
 ⚠ 助手自己用读取工具拿到的快照留在历史里、越往后越旧，所以状态块与常驻提示词都
 明说「以**最后**那一份为准」。
 
+### 1.3.2 画布快照与选中项
+
+`dashboard.read_canvas` 无参数。它返回当前工作面的快照，包括画布摘要与选中项。
+`selected_id` 保留单个选中项标识或 `null`，`selected_ids` 和 `selected` 分别保留选中项
+的标识数组与名片数组。服务端渲染仍接受旧客户端在 `selected` 中传入的单个名片对象。
+
+- 大屏画布的名片含画布节点的 `id`、`module_type`、`label`、位置、尺寸和绑定数。
+- 2D 孪生名片含 `kind`、`id` 和 `name`，`kind` 为 `node`、`edge` 或 `mark`。
+  多选时 `selected_id` 指向最后选中的对象。
+- 3D 孪生名片的 `kind` 为 `part`、`anchor`、`camera`、`panel`、`arrow` 或
+  `flow`，另带实体的复数集合名 `section` 与所在文件夹 `folder`。工作面通过
+  `selection_mode=single` 声明单选，单例配置节用 `selected_section` 表达。
+
 ---
 
 ### 1.4 先计划、后执行、边执行边核验（ADR-0023）
@@ -284,6 +297,11 @@ MCP 工具默认限于明确标记为只读的操作。写操作需要部署白�
 3. **参考文件（点表或纯文本）不落库、不进对象存储。** 存文件要连带一整套
    生命周期，而这份文件的用处只有一次——它是这一轮对话的参考资料，不是资产。
 
+用 `points.resolve` 核对已绑定的点位。入参 `node_keys` 会去掉空白和重复项，按首次出现
+的顺序最多查询 50 项。回执含 `points`、`unknown` 和 `note`。`points` 返回点位身份、
+名称、编码、单位、数据类型和所属数据源名称。无效或未查到的点位标识进入 `unknown`。
+请求超出上限时，`note` 提示将剩余标识分批查询。
+
 ---
 
 ## 4. 改配置：读得到才写得对
@@ -309,19 +327,45 @@ MCP 工具默认限于明确标记为只读的操作。写操作需要部署白�
 ⚠ 删中间一项会让它之后每一行的绑定都改喂前一项——工具在返回里明说了这件事，
 技能正文也要求删完重读绑定。
 
-### 4.1 不接点位的那几种槽
+### 4.1 绑定来源
 
-`dashboard.write_binding` 的 `source_kind` 分 `opcua`（实时点位）与 `static`
-（常量）。助手**只写这两种**：`archive` / `dataset` 还要跟一份取数范围
-（时间窗、台账列身份），少给一格的绑定存得下去、永远取不到数——那与「台账里
-这一格确实是空」长得一模一样。
+`dashboard.write_binding` 默认写实时点位，使用 `source_kind=opcua` 与 `node_key`。
+常量使用 `source_kind=static` 与 `value`，`0`、`false` 和空字符串是有效值，
+`null` 会被拒绝。这两类来源适用于大屏和两个孪生工作面。
 
-⚠ 常量不许写 `null`：取数那一层把 null 读成「没配过」，画面上是「取不到」
-而不是空值，而助手会以为自己配好了。`0` / `false` / `''` 都是合法常量。
+大屏支持时序取数的槽还可使用 `archive` 加 `node_key`，或 `dataset` 加 `dataset_key`。
+两者均须提供 `range`，可选正数相对窗口 `last_window`，或成对的 UTC 毫秒
+`from_ms` 与 `to_ms`。归档另可设置聚合、分桶间隔和时区。
 
-⚠ 换来源时**沿用同一条绑定**（直接再写一次），不要先解绑再绑：绑定 id 是实时
-推送的关联键，解了再绑会断一次。这条口径两个工作面共用一份
-（`features/ai/bindingSource.ts`），各写一遍就一定会漂。
+换来源时直接写同一槽位，沿用绑定 id 与实时推送的关联。
+
+### 4.2 工作面绑定工具
+
+大屏、2D 孪生和 3D 孪生共用绑定、复制和取值工具名称。浏览器声明当前工作面支持
+的工具，并在相应草稿上执行。
+
+- `dashboard.save` 无参数，使用当前工作面的保存操作。大屏保存整屏，两个孪生子编辑器
+  保存回宿主大屏节点。成功返回 `{ok:true,saved_version,note}`，取不到行版本时返回
+  `saved_version=null`。首次调用前告知用户会保存整份草稿及其未保存修改。实时发布读取
+  已保存的绑定，新绑定仍需等到推送。保存失败或发生版本冲突时停止并报告。
+- `dashboard.copy_bindings` 在大屏使用 `from_node_id` / `to_node_id`，在同一孪生
+  使用 `from_entity_id` / `to_entity_id`。默认 `by_label` 匹配行标签，孪生使用实体内
+  字段或槽位的稳定标识。空标签、找不到匹配或匹配含糊时记入 `skipped`，只有显式指定
+  `by_index` 才按同槽内顺序对齐，空行也计入顺序。先使用 `dry_run=true` 预览并核对，
+  `dry_run=false` 时写入草稿，这是缺省行为，整批可一次撤销。只复制有绑定的源行。结果包含
+  `copied`、`skipped` 和 `is_dry_run`。`copied` 每项含 `from_field_key`、`to_field_key`、
+  `source_kind`、`node_key`、`matched_by` 和标记目标已有绑定的 `is_overwrite`。
+  `skipped` 每项含 `from_field_key` 和 `reason`。取数细节和变换随来源复制，
+  标题、单位和阈值沿用目标配置。
+- `dashboard.read_values` 读取与画布渲染相同的数据。传入 `node_id` 时限定目标，
+  省略、`null` 或空白时读取整屏或当前孪生。每行含 `field_key`、`entity`、
+  `node_key`、`source_kind`、`value`、`at`、`status` 与 `note`。点位质量用
+  `quality` 记录，`raw_value` 保留原值，`value` 反映显示变换。大屏时序槽有结果时
+  提供 `series`，包含点数、实际起止、截断方向与陈旧标记。
+  读数状态区分 `has_value`、`uncertain`、`waiting`、`empty`、`unavailable`
+  和 `unbound`。`waiting` 表示尚未取得样本或序列仍在加载，可有界复读。
+  `empty` 表示读取成功而结果为空。`is_stale=true` 标明陈旧或质量存疑，读数只用作历史线索。
+  读数分页和旧页兼容见 [工具结果的按需读取](#工具结果的按需读取)。
 
 ## 5. 正文渲染
 
@@ -341,7 +385,7 @@ MCP 工具默认限于明确标记为只读的操作。写操作需要部署白�
 
 ## 6. 截图
 
-`dashboard.capture` 是客户端工具，用 `html-to-image` 出一张 1280 宽的 PNG。
+`dashboard.capture` 由大屏编辑器和 3D 孪生编辑器下发，用 `html-to-image` 生成一张 1280 宽的 PNG。
 
 - 图**不放在工具消息里**：OpenAI 兼容口径只认用户消息里的图片块，塞进工具消息
   多半被整条丢掉，表现是模型说「我没看到图」而调用明明成功。工具消息回一句
@@ -468,7 +512,8 @@ MCP 工具默认限于明确标记为只读的操作。写操作需要部署白�
   留 NULL 的话推进那一层退回按量计费，而面板显示的是能力端点报的默认——
   ⚠ 两边不一致时运行期一点迹象都没有，只有账单看得出来。默认落在**此刻
   真能用**的那一路上：订阅配了却没登录过时退按量。前端下拉显示的一律是
-  服务端回的那一行，不是它自己算的默认。
+  服务端回的那一行，不是它自己算的默认。能力端点同时返回部署设定的 `default_effort`，
+  建会话时只为支持推理档位的模型保存该缺省值。
 - 登录走**设备码**：页面给验证链接与用户码，人在任何设备上确认，浏览器轮询。
   轮询由浏览器驱动、服务端不起后台任务（api 角色无状态）。
 - **登录态归 platform**，与那一路供应商同属主（ADR-0041）：令牌整包加密进
@@ -524,15 +569,26 @@ MCP 工具默认限于明确标记为只读的操作。写操作需要部署白�
 三维孪生浏览器工具 `twin.list_folders` / `twin.list_entities` 同样每页最多
 20 条，分别支持实体节或文件夹过滤，并支持 keyword；实体详情仍按 id 单独读。
 
-三个画布工作面的 `dashboard.read_bindings` 接受 `slot_key`、`entity_id`、
-`keyword`，先过滤再按 `offset` / `limit` 读取；默认及上限均为 20 行。
-实体匹配支持实体本身与 `<实体 id>::<字段 key>`，关键词匹配名称、身份及槽键。
-数组与标量合用一个窗口，回执保留文档中的原始 `index` / `field_key`、槽总行数、
-空绑定及已有来源。顶层返回 `total`（筛选后的字段数）、`returned`、`has_more`
-与 `next_offset`；`is_truncated` 表示还有后续页，不表示本页字段被裁断。
-单页还按完整 JSON 的字符预算缩小，续读位置以实际返回行数推进；单条也超限时
-明确报错，不能返回残缺身份或伪称读完。读取期间修改了配置结构应从头重读。
-助手按设备逐个读取，保持筛选并沿 `next_offset` 读至目标末页，再核对及写入。
+`dashboard.read_bindings` 按 `node_id` 读取画布节点或当前孪生宿主。它返回
+`node_id`、`module_type`、`node_label`、槽声明 `slots` 和标量列表 `scalars`。
+槽声明含 `key`、`label`、`data_type`、`is_array`、`is_entity_pinned`、`is_required`、
+`row_count` 和当前页的数组行 `rows`。数组行保留文档中的 `index`、`field_key`、
+`entity` 与 `entity_id`，标量记录槽的 `key` 和 `label`。标量与数组合用一个窗口，
+空绑定仍保留位置。来源信息包括 `source_kind`、`node_key`、`static_value` 与 `detail`。
+
+绑定清单与分页读数共用 `slot_key`、`entity_id`、`keyword`、`offset` 和 `limit`。
+槽键精确匹配，实体匹配支持实体本身与 `<实体 id>::<字段 key>`，关键词匹配名称、
+身份及槽键。先过滤再分页，偏移从 0 开始，页大小默认及上限均为 20。回执含
+`total`、`offset`、`limit`、`returned`、`has_more`、`next_offset` 和 `is_truncated`，
+分页读数还返回当页的 `unbound_count`。`is_truncated` 表示还有后续页。单页按字符
+预算减少返回行数，续读沿用实际返回的 `next_offset`。单条超限时明确报错。
+读取期间修改配置结构后重新从第一页读取。
+
+`dashboard.read_values` 在浏览器报告 `capability.dashboard.read_values.v2` 或
+`dashboard.list_nodes` 时启用分页，服务端为省略的 `limit` 补 20。旧工作面仅接收
+读数范围参数 `node_id`，沿用最多 200 行及 `items`、`unbound_count`、
+`is_truncated` 的回执。旧回执省略 `raw_value` 和 `quality`，把 `uncertain` 映射为
+`has_value` 并保留陈旧标记。
 
 top-k 语义搜索应声明召回上限与非穷尽性质，必要时换词或缩小范围；不得虚构
 上游不支持的分页。外部 MCP 工具只能使用其声明的过滤和分页参数。总字符

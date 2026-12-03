@@ -87,7 +87,7 @@ function snapshotOf(deps: EditorSurfaceDeps): SurfaceSnapshot {
   return {
     node_count: nodes.length,
     // ⚠ 单选那一格**留着**：会话是跨版本的，删掉它会让老前端发来的快照
-    //   在后端连选中项都读不出来（规格书 §2.5）
+    //   在后端连选中项都读不出来（docs/AI_ASSISTANT_DESIGN.md §1.3.2）
     selected_id: deps.editor.selectedId.value,
     selected_ids: [...deps.editor.selectedIds.value],
     // ⚠ 选中集**单拎出来给一份**：埋在几十个画布节点中间的几格 id，模型

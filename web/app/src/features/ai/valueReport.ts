@@ -1,5 +1,5 @@
 /**
- * @fileoverview `dashboard.read_values` 的取值形状（docs/AI_ASSISTANT_V3_PLAN.md §2.2）：
+ * @fileoverview `dashboard.read_values` 的取值形状（docs/AI_ASSISTANT_DESIGN.md §4.2）：
  * 一批行 + 画布用的那份快照缓存 → 每一行此刻是什么读数。
  *
  * ⚠ 读的必须是**画布渲染同一个取数源**（`usePointSamples` 那一份），不另发请求：
