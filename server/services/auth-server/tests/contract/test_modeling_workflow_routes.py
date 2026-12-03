@@ -25,6 +25,7 @@ PREFIX = "/api/v1/platform"
             "modeling:manage",
         ),
         ("GET", "/modeling-runs/run", "modeling:view"),
+        ("GET", "/modeling-runs/run/operator-results", "modeling:view"),
         ("POST", "/modeling-runs/run:cancel", "modeling:run"),
     ],
 )
