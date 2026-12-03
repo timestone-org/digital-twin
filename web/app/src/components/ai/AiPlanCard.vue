@@ -169,7 +169,7 @@ function iconOf(status: AssistantPlanStatus): IconName | null {
 }
 
 .ai-plan__item--done .ai-plan__mark {
-  color: var(--state-success);
+  color: var(--state-success-on-surface);
 }
 
 .ai-plan__item--done .ai-plan__text {
@@ -183,7 +183,7 @@ function iconOf(status: AssistantPlanStatus): IconName | null {
 
 .ai-plan__item--failed .ai-plan__mark,
 .ai-plan__item--failed .ai-plan__text {
-  color: var(--state-danger);
+  color: var(--state-danger-on-surface);
 }
 
 .ai-plan__item--skipped .ai-plan__text {

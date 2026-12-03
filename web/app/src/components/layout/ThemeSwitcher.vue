@@ -111,7 +111,7 @@ function pick(id: ThemePreference, close: () => void): void {
   border-radius: var(--radius-pill);
   background: transparent;
   // 图标恒为强调色：强调色本身就随主题变，它就是当前主题的活指示
-  color: var(--accent-primary);
+  color: var(--accent-on-surface);
   cursor: pointer;
   transition:
     border-color 0.15s ease,
@@ -135,7 +135,7 @@ function pick(id: ThemePreference, close: () => void): void {
   gap: 6px;
   margin: 0 0 8px;
   padding: 0 2px;
-  color: var(--accent-primary);
+  color: var(--accent-on-surface);
   font-size: var(--ctl-label-fs-md);
   font-weight: 600;
 }
@@ -182,7 +182,7 @@ function pick(id: ThemePreference, close: () => void): void {
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-sm);
   background: var(--surface-sunken);
-  color: var(--accent-primary);
+  color: var(--accent-on-surface);
 }
 
 .ts-follow__body {
@@ -214,7 +214,7 @@ function pick(id: ThemePreference, close: () => void): void {
 
 .ts-check {
   flex: none;
-  color: var(--accent-primary);
+  color: var(--accent-on-surface);
 }
 
 @include t.reduced-motion {

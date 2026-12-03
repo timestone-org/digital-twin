@@ -49,6 +49,13 @@
   --color-state-danger: var(--state-danger);
   --color-state-info: var(--state-info);
 
+  /* 文字取表面前景，填充和描边继续取强调色。 */
+  --text-color-accent-primary: var(--accent-on-surface);
+  --text-color-state-success: var(--state-success-on-surface);
+  --text-color-state-warning: var(--state-warning-on-surface);
+  --text-color-state-danger: var(--state-danger-on-surface);
+  --text-color-state-info: var(--state-info-on-surface);
+
   --font-display: var(--font-display);
   --font-sans: var(--font-sans);
   --font-mono: var(--font-mono);

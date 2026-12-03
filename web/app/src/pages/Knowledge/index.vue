@@ -21,7 +21,6 @@ import {
   DtResizableLayout,
   useConfirm,
   useToast,
-  DtIconButton,
 } from '@dt/ui'
 
 import type { KnowledgeBase, KnowledgeDocument } from '@/api/knowledge'
@@ -123,6 +122,8 @@ async function removeDocument(doc: KnowledgeDocument): Promise<void> {
     <template #actions>
       <DtButton
         size="sm"
+        variant="ghost"
+        intent="neutral"
         :disabled="page.selected.value === null"
         @click="isSourcesOpen = true"
       >
@@ -144,14 +145,15 @@ async function removeDocument(doc: KnowledgeDocument): Promise<void> {
         />
       </PermGuard>
       <PermGuard :codes="[PERMISSION_CODES.knowledgeManage]">
-        <DtIconButton
+        <DtButton
           size="sm"
           variant="solid"
           intent="primary"
           icon="plus"
-          label="新建知识库"
           @click="openCreate"
-        />
+        >
+          新建知识库
+        </DtButton>
       </PermGuard>
     </template>
 
@@ -169,7 +171,10 @@ async function removeDocument(doc: KnowledgeDocument): Promise<void> {
       >
         这套部署还没给「知识库嵌入」分配模型，传上来的文档都会摄取失败，
         所以暂时不能传文档。请先到
-        <RouterLink to="/system/models" class="text-accent-primary underline">
+        <RouterLink
+          to="/system/models"
+          class="text-accent-on-surface underline"
+        >
           模型管理
         </RouterLink>
         分配后再来。

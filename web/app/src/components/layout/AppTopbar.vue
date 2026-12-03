@@ -115,7 +115,7 @@ onBeforeUnmount(() => {
         <DtIcon name="activity" :size="14" class="text-accent-on-surface/70" />
         <DtDigits
           :value="now"
-          class="topbar-clock text-sm tracking-wider text-accent-secondary"
+          class="topbar-clock text-sm tracking-wider text-accent-on-surface"
         />
       </div>
     </div>
