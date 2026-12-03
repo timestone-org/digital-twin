@@ -183,6 +183,12 @@ describe('弹窗本身', () => {
     ).toBe('900px')
   })
 
+  it('表格布局沿用大屏弹窗外观', () => {
+    render(partOf({ detail: { tableLayout: true } }))
+
+    expect(document.querySelector('.dt-modal--dashboard')).not.toBeNull()
+  })
+
   it('关闭键上抛 close', async () => {
     const wrapper = render()
 
