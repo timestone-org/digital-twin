@@ -37,6 +37,9 @@ _DASHBOARDS = "/api/v1/platform/dashboards"
 _MODULES = "/api/v1/platform/module-types"
 _TABLES = "/api/v1/platform/dataset-tables"
 _ASSETS = "/api/v1/platform/assets"
+_OPERATORS = "/api/v1/platform/modeling-operators"
+_PIPELINES = "/api/v1/platform/modeling-pipelines"
+_RUNS = "/api/v1/platform/modeling-runs"
 # 按编码精确找点位时最多翻几页。⚠ 有上限：短编码能模糊匹配上几千条，
 # 一次「看一个点位」不该变成几十次往返
 MAX_FIND_PAGES = 5
@@ -341,6 +344,34 @@ class PlatformClient:
             f"{_DASHBOARDS}/{_segment(dashboard_id)}:validate", headers
         )
 
+    async def workflow_operators(self, headers: dict[str, str]) -> object:
+        """读取现有算子目录。Args: headers。"""
+        return await self._get(_OPERATORS, {}, headers)
+
+    async def workflow_pipeline(
+        self, headers: dict[str, str], pipeline_id: uuid.UUID
+    ) -> object:
+        """核对工作流可读。Args: headers, pipeline_id。"""
+        return await self._call(
+            "GET", f"{_PIPELINES}/{pipeline_id}", headers, is_canvas=True
+        )
+
+    async def workflow_run(
+        self, headers: dict[str, str], run_id: uuid.UUID
+    ) -> object:
+        """读取一轮运行的快照和状态。Args: headers, run_id。"""
+        return await self._call(
+            "GET", f"{_RUNS}/{run_id}", headers, is_canvas=True
+        )
+
+    async def workflow_operator_results(
+        self, headers: dict[str, str], run_id: uuid.UUID
+    ) -> object:
+        """一次读取该运行的逐算子聚合结果。Args: headers, run_id。"""
+        return await self._get(
+            f"{_RUNS}/{run_id}/operator-results", {}, headers
+        )
+
     def _client(self) -> httpx.AsyncClient:
         """一个进程一份，懒建。
 
@@ -373,14 +404,18 @@ class PlatformClient:
         method: str,
         path: str,
         headers: dict[str, str],
+        *,
+        is_canvas: bool = False,
         **options: Any,
     ) -> object:
         """发一次并从信封里取 data。
 
-        Args: method, path, headers, options。
+        Args: method, path, headers, is_canvas, options。
         """
         try:
             fresh = await self._fresh(headers)
+            if is_canvas:
+                fresh = {**fresh, "X-Modeling-Canvas": "1.1"}
             response = await self._client().request(
                 method, path, headers=_with_trace(fresh), **options
             )
