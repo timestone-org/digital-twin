@@ -117,6 +117,17 @@ function listResponse(url: URL): Response {
   })
 }
 
+it('实例列表强调最近一次训练失败', async () => {
+  rows = [
+    instance('训练失败的实例', { latest_run: { ...run, status: 'failed' } }),
+  ]
+  const wrapper = await open()
+  const status = wrapper
+    .findAllComponents(ui.DtTag)
+    .find((tag) => tag.text() === '训练失败')
+  expect(status?.props('intent')).toBe('danger')
+})
+
 function handleRequest(
   input: Parameters<typeof fetch>[0],
   options?: RequestInit,

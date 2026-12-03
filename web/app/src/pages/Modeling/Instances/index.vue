@@ -13,7 +13,7 @@ import { useAsyncList } from '@/composables/useAsyncList'
 import { useViewMode } from '@/composables/useViewMode'
 import { formatDateTime } from '@/utils/datetime'
 import { listEmptyState } from '@/utils/listEmpty'
-import { runLabel } from '../scripts/instancePresentation'
+import { runIntent, runLabel } from '../scripts/instancePresentation'
 import { taskLabel } from '../scripts/taskPresentation'
 import ModelingBatchBar from '../components/ModelingBatchBar.vue'
 import { useInstanceBatch } from './scripts/useInstanceBatch'
@@ -173,7 +173,15 @@ onMounted(() => void list.reload())
               :maxlength="128"
             />
 
-            <DtButton type="submit" size="sm" variant="ghost"> 搜索 </DtButton>
+            <DtButton
+              type="submit"
+              size="sm"
+              variant="outline"
+              intent="neutral"
+              icon="search"
+            >
+              查询
+            </DtButton>
             <DtSelect
               :model-value="archived"
               :options="archiveOptions"
@@ -205,11 +213,7 @@ onMounted(() => void list.reload())
         <template #cell-task="{ row }">{{ taskLabel(row.task) }}</template>
 
         <template #cell-status="{ row }">
-          <DtTag
-            :intent="
-              row.latest_run?.status === 'succeeded' ? 'success' : 'neutral'
-            "
-          >
+          <DtTag :intent="runIntent(row.latest_run?.status)">
             {{ runLabel(row.latest_run?.status) }}
           </DtTag>
         </template>

@@ -291,6 +291,7 @@ onBeforeUnmount(versionRead.cancel)
           @update:selected-ids="versionBulk.batch.selectedIds.value = $event"
           @update:page="(page) => void versions.goToPage(page)"
           @update:size="(size) => void versions.setSize(size)"
+          @retry="void versions.reload()"
           @detail="(row) => void openDetail(row)"
           @bind="(row) => void openBinding(row)"
           @retire="(row) => !isWriting && void versionOps.retire(row)"
@@ -390,6 +391,7 @@ onBeforeUnmount(versionRead.cancel)
           @update:selected-ids="bindingBulk.batch.selectedIds.value = $event"
           @update:page="(page) => void bindings.goToPage(page)"
           @update:size="(size) => void bindings.setSize(size)"
+          @retry="void bindings.reload()"
           @toggle="
             (row, isOn) =>
               !isWriting && void ops.update(row.id, { is_enabled: isOn })

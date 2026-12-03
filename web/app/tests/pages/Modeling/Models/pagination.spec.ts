@@ -101,6 +101,30 @@ it('两个列表默认20条并使用服务端总数，绑定名称无需扫版�
   expect(wrapper.text()).toContain('其他页的模型 v7')
   expect(get).not.toHaveBeenCalled()
 })
+it.each([
+  { fetch: 'listModelingVersions', tab: null, recovered: '普通模型' },
+  { fetch: 'listModelingBindings', tab: '公式绑定', recovered: 'some_formula' },
+] as const)('$fetch 失败时重试只重读该列表', async (test) => {
+  const list = vi.mocked(modeling[test.fetch])
+  const other = vi.mocked(
+    test.fetch === 'listModelingVersions'
+      ? modeling.listModelingBindings
+      : modeling.listModelingVersions,
+  )
+  list.mockRejectedValueOnce(new Error('列表暂不可用'))
+  const wrapper = open()
+  await flushPromises()
+  if (test.tab !== null) await button(wrapper, test.tab).trigger('click')
+  expect(wrapper.text()).toContain('加载失败')
+
+  await button(wrapper, '重试').trigger('click')
+  await flushPromises()
+
+  expect(list).toHaveBeenCalledTimes(2)
+  expect(other).toHaveBeenCalledTimes(1)
+  expect(wrapper.text()).toContain(test.recovered)
+  expect(wrapper.text()).not.toContain('加载失败')
+})
 it('检索提交到后端且回第一页，不对服务端匹配结果再本地过滤', async () => {
   vi.mocked(modeling.listModelingVersions).mockImplementation((query) =>
     Promise.resolve(

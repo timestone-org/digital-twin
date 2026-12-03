@@ -51,6 +51,7 @@ defineEmits<{
   'update:page': [page: number]
   'update:size': [size: number]
   'update:selectedIds': [ids: string[]]
+  retry: []
   toggle: [row: ModelingBinding, isOn: boolean]
   unbind: [row: ModelingBinding]
 }>()
@@ -86,6 +87,7 @@ function versionLabel(row: ModelingBinding): string {
     @update:page="$emit('update:page', $event)"
     @update:size="$emit('update:size', $event)"
     @update:selected-ids="$emit('update:selectedIds', $event)"
+    @retry="$emit('retry')"
   >
     <template #toolbar><slot name="toolbar" /></template>
     <template #cell-fx_code="{ row }">
