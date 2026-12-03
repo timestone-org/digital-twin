@@ -450,6 +450,51 @@
         "title": "ApiResponse[SessionOut]",
         "type": "object"
       },
+      "ApiResponse_WorkflowProposalOut_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorkflowProposalOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "details": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/FieldErrorOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Details"
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          },
+          "trace_id": {
+            "default": "",
+            "title": "Trace Id",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[WorkflowProposalOut]",
+        "type": "object"
+      },
       "AttachmentParseIn": {
         "additionalProperties": false,
         "description": "要解析的那个文件。",
@@ -581,6 +626,7 @@
         "title": "HTTPValidationError",
         "type": "object"
       },
+      "JsonValue": {},
       "McpWriteDecisionIn": {
         "additionalProperties": false,
         "description": "确认或取消同一张票据；不允许客户端改变调用。",
@@ -1400,6 +1446,279 @@
         ],
         "title": "ValidationError",
         "type": "object"
+      },
+      "WorkflowEdge": {
+        "additionalProperties": false,
+        "description": "连接两个具名端口的一条线。",
+        "properties": {
+          "from_node": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "From Node",
+            "type": "string"
+          },
+          "from_port": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "From Port",
+            "type": "string"
+          },
+          "id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "to_node": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "To Node",
+            "type": "string"
+          },
+          "to_port": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "To Port",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "from_node",
+          "from_port",
+          "to_node",
+          "to_port"
+        ],
+        "title": "WorkflowEdge",
+        "type": "object"
+      },
+      "WorkflowGraph": {
+        "additionalProperties": false,
+        "description": "不含浏览器布局的计算图。",
+        "properties": {
+          "edges": {
+            "items": {
+              "$ref": "#/components/schemas/WorkflowEdge"
+            },
+            "maxItems": 400,
+            "title": "Edges",
+            "type": "array"
+          },
+          "nodes": {
+            "items": {
+              "$ref": "#/components/schemas/WorkflowNode"
+            },
+            "maxItems": 200,
+            "title": "Nodes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "nodes",
+          "edges"
+        ],
+        "title": "WorkflowGraph",
+        "type": "object"
+      },
+      "WorkflowMessage": {
+        "additionalProperties": false,
+        "description": "对话历史中的一条文本。",
+        "properties": {
+          "role": {
+            "enum": [
+              "user",
+              "assistant"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "text": {
+            "maxLength": 3200,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "role",
+          "text"
+        ],
+        "title": "WorkflowMessage",
+        "type": "object"
+      },
+      "WorkflowNode": {
+        "additionalProperties": false,
+        "description": "草稿中的一个算子实例。",
+        "properties": {
+          "alias": {
+            "maxLength": 128,
+            "title": "Alias",
+            "type": "string"
+          },
+          "config": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "maxProperties": 80,
+            "title": "Config",
+            "type": "object"
+          },
+          "id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "operator": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Operator",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "operator",
+          "alias",
+          "config"
+        ],
+        "title": "WorkflowNode",
+        "type": "object"
+      },
+      "WorkflowProposal": {
+        "additionalProperties": false,
+        "description": "供浏览器校验和预览的候选工作流。",
+        "properties": {
+          "checks": {
+            "items": {
+              "maxLength": 260,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 8,
+            "title": "Checks",
+            "type": "array"
+          },
+          "edges": {
+            "items": {
+              "$ref": "#/components/schemas/WorkflowEdge"
+            },
+            "maxItems": 400,
+            "title": "Edges",
+            "type": "array"
+          },
+          "nodes": {
+            "items": {
+              "$ref": "#/components/schemas/WorkflowNode"
+            },
+            "maxItems": 200,
+            "title": "Nodes",
+            "type": "array"
+          },
+          "summary": {
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "nodes",
+          "edges",
+          "summary",
+          "checks"
+        ],
+        "title": "WorkflowProposal",
+        "type": "object"
+      },
+      "WorkflowProposalIn": {
+        "additionalProperties": false,
+        "description": "针对已授权工作流生成建议的请求。",
+        "properties": {
+          "baseline_run_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Baseline Run Id"
+          },
+          "graph": {
+            "$ref": "#/components/schemas/WorkflowGraph"
+          },
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/WorkflowMessage"
+            },
+            "maxItems": 8,
+            "title": "History",
+            "type": "array"
+          },
+          "pipeline_id": {
+            "format": "uuid",
+            "title": "Pipeline Id",
+            "type": "string"
+          },
+          "prompt": {
+            "maxLength": 2400,
+            "minLength": 1,
+            "title": "Prompt",
+            "type": "string"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          }
+        },
+        "required": [
+          "pipeline_id",
+          "prompt",
+          "history",
+          "graph",
+          "run_id"
+        ],
+        "title": "WorkflowProposalIn",
+        "type": "object"
+      },
+      "WorkflowProposalOut": {
+        "additionalProperties": false,
+        "description": "独立工作流对话框的一次回复。",
+        "properties": {
+          "proposal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorkflowProposal"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reply": {
+            "maxLength": 3200,
+            "minLength": 1,
+            "title": "Reply",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reply",
+          "proposal"
+        ],
+        "title": "WorkflowProposalOut",
+        "type": "object"
       }
     }
   },
@@ -2034,6 +2353,48 @@
         "summary": "记录客户端工具回执（不推进）",
         "tags": [
           "turn"
+        ]
+      }
+    },
+    "/api/v1/assistant/workflow-proposals:generate": {
+      "post": {
+        "description": "根据画布与运行反馈生成候选图。\n\nArgs: body, request, container, _actor。",
+        "operationId": "suggest_workflow_api_v1_assistant_workflow_proposals_generate_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkflowProposalIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_WorkflowProposalOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "生成工作流建议",
+        "tags": [
+          "workflow-proposal"
         ]
       }
     }

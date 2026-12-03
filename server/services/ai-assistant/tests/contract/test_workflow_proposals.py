@@ -1,0 +1,319 @@
+"""工作流助手的独立权限、算子目录及运行反馈契约。"""
+
+import json
+from collections.abc import Iterable
+from dataclasses import replace
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+import httpx
+import pytest
+from langchain_core.messages import AIMessage
+
+from ai_assistant.app import build_app
+from ai_assistant.settings import Settings
+
+PATH = "/api/v1/assistant/workflow-proposals:generate"
+PIPELINE = "93f7c1c5-3455-44f9-8131-92de3d147813"
+OTHER = "9210c950-95ac-45bf-ada6-9f1ef4426437"
+RUN = "4c7c1c5a-6018-4a6f-a069-a60c9267c195"
+BASELINE = "fd0bf8a4-0ac2-477f-9da0-709cedea5899"
+CODES = ("modeling:view", "modeling:manage")
+
+
+def _node() -> dict[str, object]:
+    return {
+        "id": "source",
+        "operator": "source_demo",
+        "alias": "样例",
+        "config": {"dataset": "qa", "apiKey": "fixture-credential"},
+    }
+
+
+def _operator() -> dict[str, object]:
+    return {
+        "code": "source_demo",
+        "name": "样例数据源",
+        "description": "读取固定样例",
+        "category": "source",
+        "inputs": [],
+        "outputs": [
+            {"name": "out", "contract": "frame@v1", "is_required": True}
+        ],
+        "config_schema": {"properties": {"dataset": {"type": "string"}}},
+    }
+
+
+def _body(*, run_id: str | None = RUN) -> dict[str, object]:
+    return {
+        "pipeline_id": PIPELINE,
+        "prompt": "说明当前工作流",
+        "history": [],
+        "graph": {"nodes": [_node()], "edges": []},
+        "run_id": run_id,
+    }
+
+
+def _proposal(code: str = "source_demo") -> dict[str, object]:
+    return {
+        "reply": "可以保留取数步骤。",
+        "proposal": {
+            "summary": "样例工作流",
+            "nodes": [
+                {**_node(), "operator": code, "config": {"dataset": "qa"}}
+            ],
+            "edges": [],
+            "checks": ["核对取数行数"],
+        },
+    }
+
+
+def _run(pipeline: str) -> dict[str, object]:
+    return {
+        "pipeline_id": pipeline,
+        "status": "succeeded",
+        "row_count": 30,
+        "is_source_truncated": False,
+        "graph": {"nodes": [{**_node(), "position": {"left": 2}}], "edges": []},
+        "nodes": [
+            {
+                "node_id": "source",
+                "operator": "source_demo",
+                "status": "succeeded",
+                "duration_ms": 30,
+                "has_preview": True,
+            }
+        ],
+    }
+
+
+def _step(node_id: str = "source") -> dict[str, object]:
+    return {
+        "node_id": node_id,
+        "operator": "source_demo",
+        "status": "succeeded",
+        "duration_ms": 30,
+        "has_preview": True,
+        "is_preview_truncated": False,
+        "is_metrics_truncated": False,
+        "failure_category": None,
+        "evaluation_sample_key": None,
+        "metrics": {"out.rmse": 0.5},
+        "head": [["row-secret"]],
+    }
+
+
+def _batch(
+    run_id: str, pipeline: str, *, step_ids: Iterable[str] = ("source",)
+) -> dict[str, object]:
+    return {
+        "run_id": run_id,
+        "pipeline_id": pipeline,
+        "status": "succeeded",
+        "row_count": 30,
+        "is_source_truncated": False,
+        "steps": [_step(node_id) for node_id in step_ids],
+    }
+
+
+def _fixture_data(pipeline: str) -> dict[str, object]:
+    base = "/api/v1/platform"
+    return {
+        f"{base}/modeling-pipelines/{PIPELINE}": {"id": PIPELINE},
+        f"{base}/modeling-operators": [_operator()],
+        f"{base}/modeling-runs/{RUN}": _run(pipeline),
+        f"{base}/modeling-runs/{RUN}/operator-results": _batch(RUN, pipeline),
+        f"{base}/modeling-runs/{BASELINE}": _run(pipeline),
+        f"{base}/modeling-runs/{BASELINE}/operator-results": _batch(
+            BASELINE, pipeline, step_ids=(f"step-{i}" for i in range(8))
+        ),
+    }
+
+
+def _arrange(
+    settings: Settings,
+    payload: dict[str, object],
+    pipeline: str,
+    *,
+    fixture_data: dict[str, object] | None = None,
+):
+    app = build_app(settings)
+    responder = SimpleNamespace(
+        respond=AsyncMock(return_value=AIMessage(content=json.dumps(payload)))
+    )
+    container = app.state.container
+    app.state.container = replace(container, workflow_model=responder)
+    calls: list[httpx.Request] = []
+    data = _fixture_data(pipeline) if fixture_data is None else fixture_data
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        path = request.url.path
+        assert request.method == "GET"
+        assert path in data
+        return httpx.Response(200, json={"data": data[path]})
+
+    container.platform.use_transport(httpx.MockTransport(answer))
+    return app, responder, calls
+
+
+@pytest.mark.parametrize(
+    ("codes", "status"),
+    [
+        (None, 401),
+        (("assistant:use",), 403),
+        (("modeling:view",), 403),
+        (("modeling:manage",), 403),
+    ],
+)
+async def test_workflow_proposals_require_both_modeling_permissions(
+    settings: Settings, sign, codes: Iterable[str] | None, status: int
+) -> None:
+    app, model, calls = _arrange(settings, _proposal(), PIPELINE)
+    headers = sign(codes) if codes is not None else {}
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        response = await client.post(PATH, json=_body(), headers=headers)
+    assert response.status_code == status
+    model.respond.assert_not_awaited()
+    assert calls == []
+
+
+async def test_workflow_proposal_uses_signed_reads_and_aggregate_feedback(
+    settings: Settings,
+    sign,
+) -> None:
+    proposal = _proposal()
+    app, model, calls = _arrange(settings, proposal, PIPELINE)
+    headers = sign(CODES)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        response = await client.post(PATH, json=_body(), headers=headers)
+    assert response.status_code == 200
+    assert response.json()["data"] == proposal
+    assert len(calls) == 4
+    assert all(
+        one.headers["x-auth-sig"] == headers["X-Auth-Sig"] for one in calls
+    )
+    assert all("x-service-key" not in one.headers for one in calls)
+    assert model.respond.await_args.kwargs["tools"] == ()
+    prompt = model.respond.await_args.kwargs["messages"][-1].content
+    evidence = json.loads(prompt)
+    assert "fixture-credential" not in prompt
+    assert "row-secret" not in prompt
+    assert evidence["run_feedback"]["matches_current_graph"] is True
+    assert (
+        evidence["run_feedback"]["operator_metrics"]["source"]["out.rmse"]
+        == 0.5
+    )
+    assert evidence["operator_catalog"][0]["code"] == "source_demo"
+
+
+async def test_workflow_proposal_receives_all_baseline_steps(
+    settings: Settings,
+    sign,
+) -> None:
+    app, model, calls = _arrange(settings, _proposal(), PIPELINE)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        response = await client.post(
+            PATH,
+            json={**_body(), "baseline_run_id": BASELINE},
+            headers=sign(CODES),
+        )
+    assert response.status_code == 200
+    evidence = json.loads(
+        model.respond.await_args.kwargs["messages"][-1].content
+    )
+    assert evidence["run_feedback"]["run_id"] == RUN
+    assert evidence["baseline_feedback"]["run_id"] == BASELINE
+    assert {
+        item["node_id"] for item in evidence["baseline_feedback"]["operators"]
+    } == {f"step-{i}" for i in range(8)}
+    assert set(evidence["baseline_feedback"]["operator_metrics"]) == {
+        f"step-{i}" for i in range(8)
+    }
+    paths = {str(call.url.path) for call in calls}
+    assert not any("/nodes/" in path for path in paths)
+    assert sum(path.endswith("/operator-results") for path in paths) == 2
+
+
+@pytest.mark.parametrize("is_matching", [True, False])
+async def test_saved_compute_key_only_applies_to_the_saved_draft(
+    settings: Settings, sign, is_matching: bool
+) -> None:
+    base = "/api/v1/platform"
+    saved_graph = {"nodes": [_node()], "edges": []}
+    frozen_graph = {
+        "nodes": [{**_node(), "config": {"dataset": "qa", "limit": 10}}],
+        "edges": [],
+    }
+    key = "b" * 64
+    fixtures = {
+        **_fixture_data(PIPELINE),
+        f"{base}/modeling-pipelines/{PIPELINE}": {
+            "graph": saved_graph,
+            "computation_key": key,
+        },
+        f"{base}/modeling-runs/{RUN}": {
+            **_run(PIPELINE),
+            "graph": frozen_graph,
+            "computation_key": key,
+        },
+    }
+    graph = (
+        saved_graph
+        if is_matching
+        else {
+            "nodes": [{**_node(), "config": {"dataset": "changed"}}],
+            "edges": [],
+        }
+    )
+    app, model, _ = _arrange(
+        settings, _proposal(), PIPELINE, fixture_data=fixtures
+    )
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        response = await client.post(
+            PATH, json={**_body(), "graph": graph}, headers=sign(CODES)
+        )
+    assert response.status_code == 200
+    evidence = json.loads(
+        model.respond.await_args.kwargs["messages"][-1].content
+    )
+    assert evidence["run_feedback"]["matches_current_graph"] is is_matching
+
+
+async def test_workflow_proposal_rejects_foreign_run_before_calling_model(
+    settings: Settings,
+    sign,
+) -> None:
+    app, model, calls = _arrange(settings, _proposal(), OTHER)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        response = await client.post(PATH, json=_body(), headers=sign(CODES))
+    assert response.status_code == 404
+    model.respond.assert_not_awaited()
+    assert not any("operator-results" in one.url.path for one in calls)
+
+
+async def test_workflow_proposal_rejects_unregistered_model_output(
+    settings: Settings,
+    sign,
+) -> None:
+    app, model, calls = _arrange(settings, _proposal("invented"), PIPELINE)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        response = await client.post(
+            PATH, json=_body(run_id=None), headers=sign(CODES)
+        )
+    assert response.status_code == 502
+    assert response.json()["code"] == 52215
+    assert not any("/modeling-runs/" in one.url.path for one in calls)
+    model.respond.assert_awaited_once()

@@ -1,0 +1,234 @@
+"""使用业务只读证据和固定技能生成工作流建议。"""
+
+import asyncio
+import json
+from pathlib import Path
+
+from langchain_core.messages import HumanMessage, SystemMessage
+from pydantic import JsonValue, ValidationError
+
+from ai_assistant.apps.workflow.catalog import (
+    OPERATORS,
+    OperatorSpec,
+    graph_is_supported,
+    prompt_catalog,
+)
+from ai_assistant.apps.workflow.errors import (
+    WorkflowEvidenceNotFound,
+    WorkflowPromptTooLarge,
+    WorkflowProposalTimedOut,
+    WorkflowProposalUnavailable,
+)
+from ai_assistant.apps.workflow.feedback import (
+    read_feedback_context,
+    reraise_evidence,
+    saved_compute_key,
+)
+from ai_assistant.apps.workflow.schemas import (
+    WorkflowProposalIn,
+    WorkflowProposalOut,
+)
+from ai_assistant.container import Container
+from ai_assistant.upstream.platform import PlatformClient, PlatformUnavailable
+from llmcore import ModelChoice
+from llmcore.deltas import text_of
+from llmcore.skills.loader import read_resource, read_skill
+
+_PROPOSAL_BUDGET_S = 140
+_MAX_REQUEST_CHARS = 36_000
+_MAX_REPLY_CHARS = 100_000
+_MODEL_CONTEXT_BOUND = 100_000
+_MAX_CATALOG_CHARS = 10_000
+_CONTEXT_FIELD_MARGIN = 64
+_REPLY_BUDGET_TOKENS = 3500
+_CONTEXT_RESERVE_RATIO = 5
+_CHARS_PER_MODEL_TOKEN = 2.5
+_PRIVATE_KEYS = frozenset(
+    {
+        "password",
+        "apikey",
+        "accesskey",
+        "secret",
+        "secretkey",
+        "token",
+        "accesstoken",
+        "refreshtoken",
+        "authorization",
+        "cookie",
+        "credentials",
+    }
+)
+_SKILL_DIR = Path(__file__).parent / "skills" / "analysis-workflow"
+_PATTERNS = "references/analysis-patterns.md"
+
+
+def load_instructions() -> str:
+    """启动时验证工作流技能和参考指引。"""
+    skill = read_skill(_SKILL_DIR, None)
+    patterns = read_resource(skill, _PATTERNS)
+    return f"{skill.instructions()}\n\n{patterns}"
+
+
+def _public_configuration(given: JsonValue) -> JsonValue:
+    if isinstance(given, list):
+        return [_public_configuration(item) for item in given]
+    if isinstance(given, dict):
+        return {
+            key: _public_configuration(value)
+            for key, value in given.items()
+            if "".join(char for char in key.lower() if char.isalnum())
+            not in _PRIVATE_KEYS
+        }
+    return given
+
+
+def _draft_context(request: WorkflowProposalIn) -> dict[str, object]:
+    raw = request.graph.model_dump(mode="json")
+    nodes = [
+        {
+            "id": item.id,
+            "operator": item.operator,
+            "alias": item.alias,
+            "config": _public_configuration(item.config),
+        }
+        for item in request.graph.nodes
+    ]
+    return {"nodes": nodes, "edges": raw["edges"]}
+
+
+def _json(data: object) -> str:
+    return json.dumps(
+        data, ensure_ascii=False, separators=(",", ":"), allow_nan=False
+    )
+
+
+def _parse_reply(text: str) -> WorkflowProposalOut:
+    body = text.strip()
+    if len(body) > _MAX_REPLY_CHARS:
+        raise WorkflowProposalUnavailable("模型给出的候选方案过长，请缩小范围")
+    if body.startswith("```") and body.endswith("```"):
+        first, _, body = body[:-3].partition("\n")
+        if first not in {"```", "```json"}:
+            raise WorkflowProposalUnavailable("模型未返回可校验的工作流建议")
+    try:
+        return WorkflowProposalOut.model_validate_json(body)
+    except (ValidationError, ValueError) as error:
+        raise WorkflowProposalUnavailable(
+            "模型未返回可校验的工作流建议"
+        ) from error
+
+
+def _model_prompt(
+    context: dict[str, object],
+    operators: list[OperatorSpec],
+    instructions: str,
+    context_tokens: int,
+    relevant: tuple[str, ...],
+) -> str:
+    reply_budget = min(
+        _REPLY_BUDGET_TOKENS, context_tokens // _CONTEXT_RESERVE_RATIO
+    )
+    max_chars = min(
+        _MODEL_CONTEXT_BOUND,
+        int((context_tokens - reply_budget) * _CHARS_PER_MODEL_TOKEN),
+    )
+    raw = _json(context)
+    budget = min(
+        _MAX_CATALOG_CHARS,
+        max_chars - len(raw) - len(instructions) - _CONTEXT_FIELD_MARGIN,
+    )
+    catalog = prompt_catalog(operators, relevant, raw, budget)
+    if catalog is None:
+        raise WorkflowPromptTooLarge(
+            "当前模型上下文不足，请缩小草稿范围或分配支持更长上下文的模型"
+        )
+    return _json({**context, "operator_catalog": catalog})
+
+
+async def _read_catalog(
+    platform: PlatformClient,
+    headers: dict[str, str],
+    request: WorkflowProposalIn,
+) -> tuple[list[OperatorSpec], str | None]:
+    try:
+        pipeline = await platform.workflow_pipeline(
+            headers, request.pipeline_id
+        )
+        raw_catalog = await platform.workflow_operators(headers)
+    except PlatformUnavailable as error:
+        reraise_evidence(error)
+    if pipeline is None:
+        raise WorkflowEvidenceNotFound("工作流不存在")
+    try:
+        return OPERATORS.validate_python(raw_catalog), saved_compute_key(
+            pipeline, request.graph
+        )
+    except ValidationError as error:
+        raise PlatformUnavailable("平台算子目录无法识别") from error
+
+
+async def _generate(
+    container: Container,
+    headers: dict[str, str],
+    request: WorkflowProposalIn,
+    instructions: str,
+) -> WorkflowProposalOut:
+    context: dict[str, object] = {
+        "graph": _draft_context(request),
+        "history": [
+            message.model_dump(mode="json") for message in request.history
+        ],
+        "question": request.prompt,
+    }
+    if len(_json(context)) > _MAX_REQUEST_CHARS:
+        raise WorkflowPromptTooLarge("草稿和对话内容过长，请缩小本次建议的范围")
+    operators, draft_key = await _read_catalog(
+        container.platform, headers, request
+    )
+    evidence, evidence_codes = await read_feedback_context(
+        container.platform, headers, request, draft_key
+    )
+    context.update(evidence)
+    relevant = (
+        *(node.operator for node in request.graph.nodes),
+        *evidence_codes,
+    )
+    prompt = _model_prompt(
+        context,
+        operators,
+        instructions,
+        container.settings.model_context_tokens,
+        relevant,
+    )
+    answer = await container.workflow_model.respond(
+        choice=ModelChoice(),
+        messages=[SystemMessage(instructions), HumanMessage(prompt)],
+        tools=(),
+    )
+    result = _parse_reply(text_of(answer))
+    if result.proposal is not None and not graph_is_supported(
+        result.proposal, operators
+    ):
+        raise WorkflowProposalUnavailable(
+            "候选图引用了未知算子或端口，或包含无效连线"
+        )
+    return result
+
+
+async def generate_proposal(
+    container: Container,
+    headers: dict[str, str],
+    request: WorkflowProposalIn,
+    instructions: str,
+) -> WorkflowProposalOut:
+    """在固定预算内生成建议。
+
+    Args: container, headers, request, instructions。
+    """
+    try:
+        async with asyncio.timeout(_PROPOSAL_BUDGET_S):
+            return await _generate(container, headers, request, instructions)
+    except TimeoutError as error:
+        raise WorkflowProposalTimedOut(
+            "生成工作流建议超时，请稍后再试"
+        ) from error

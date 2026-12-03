@@ -35,6 +35,16 @@ export type {
 } from './auth'
 export { PERMISSION_CODES, PERMISSION_KINDS } from './auth'
 export type {
+  WorkflowProposalDraft,
+  WorkflowProposalGraph,
+  WorkflowProposalMessage,
+  WorkflowProposalNode,
+  WorkflowProposalRequest,
+  WorkflowProposalResponse,
+  WorkflowRunEvidence,
+  WorkflowRunStep,
+} from './modelingCopilot'
+export type {
   ModelingCategory,
   ModelingContract,
   ModelingGraph,

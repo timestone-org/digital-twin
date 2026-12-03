@@ -6,6 +6,8 @@
 from fastapi import FastAPI
 
 from ai_assistant.apps.chat.api import ROUTERS as CHAT_ROUTERS
+from ai_assistant.apps.workflow.api import router as workflow_router
+from ai_assistant.apps.workflow.services import load_instructions
 from ai_assistant.container import Container, build_container
 from ai_assistant.settings import API_PREFIX, Settings
 from lib.lifespan import LifespanHook
@@ -29,7 +31,7 @@ def build_app(settings: Settings) -> FastAPI:
     app = create_app(
         title="DigitalTwin AI Assistant",
         prefix=API_PREFIX,
-        routers=CHAT_ROUTERS,
+        routers=(*CHAT_ROUTERS, workflow_router),
         runtime=Runtime(
             lifespan_hooks=_hooks(container),
             readiness_probes=_probes(container),
@@ -37,6 +39,7 @@ def build_app(settings: Settings) -> FastAPI:
         ),
     )
     app.state.container = container
+    app.state.workflow_instructions = load_instructions()
     return app
 
 

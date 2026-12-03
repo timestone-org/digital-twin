@@ -14,6 +14,7 @@
 **/docs
 **/*.md
 !services/ai-assistant/src/ai_assistant/apps/chat/skills/library/**
+!services/ai-assistant/src/ai_assistant/apps/workflow/skills/**
 !services/knowledge-server/src/knowledge_server/apps/chat/skills/library/**
 **/.env*
 **/.DS_Store
