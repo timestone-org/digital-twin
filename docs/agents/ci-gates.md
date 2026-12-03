@@ -24,7 +24,8 @@ ESLint 2 片，其余检查 4 路。手动选择 `profile=20` 时把平台增加
 每个后端分片使用独立 PostgreSQL 与 Redis。首次按文件内用例数估重，后端通过后保存
 JUnit 耗时供下一轮分配。缺片、重复、跳过和收集不一致都使汇总失败。
 覆盖率阈值、棘轮和增量覆盖检查在各自报告合并后执行。
-分片产物通过 v5 上传和下载 Action 在作业间传递，本地 `--all` 使用 act 的产物服务。
+GitHub 托管运行器使用 Node.js 24 的制品 Action 交接分片。本地 `--all` 通过 act 的
+产物服务和 v5 Action 使用同样的制品名和目录。 [act 兼容性记录](https://github.com/nektos/act/issues/6021)
 
 另外两条流水线：
 
