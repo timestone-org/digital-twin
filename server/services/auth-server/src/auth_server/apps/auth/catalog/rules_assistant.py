@@ -7,6 +7,8 @@
 from auth_server.apps.auth.catalog.permissions import (
     ASSISTANT_MANAGE,
     ASSISTANT_USE,
+    MODELING_MANAGE,
+    MODELING_VIEW,
 )
 from auth_server.apps.auth.catalog.specs import RouteRuleSpec
 
@@ -55,6 +57,13 @@ ASSISTANT_RULES: tuple[RouteRuleSpec, ...] = (
             "解析上传的点表。⚠ 它不存文件——读完就把内容交给调用方，"
             "所以这里没有「谁能读回来」那一档判定"
         ),
+    ),
+    RouteRuleSpec(
+        f"{_A}/workflow-proposals:generate",
+        "POST",
+        codes=(MODELING_VIEW, MODELING_MANAGE),
+        priority=890,
+        description="生成工作流候选图",
     ),
     RouteRuleSpec(
         f"{_A}/skills",
