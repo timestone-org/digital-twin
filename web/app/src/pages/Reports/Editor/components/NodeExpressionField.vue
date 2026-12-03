@@ -61,7 +61,7 @@ function append(text: string): void {
       role="group"
       aria-label="点选插入指标"
     >
-      <span class="text-sm text-secondary">插入指标：</span>
+      <span class="text-sm text-text-secondary">插入指标：</span>
       <DtButton
         v-for="name in names"
         :key="name"
@@ -72,7 +72,7 @@ function append(text: string): void {
         {{ name }}
       </DtButton>
     </div>
-    <p v-else class="text-sm text-secondary">
+    <p v-else class="text-sm text-text-secondary">
       还没有指标：先在「报告数据 → 报告指标」里添加，再回来点选。
     </p>
     <div
@@ -81,7 +81,7 @@ function append(text: string): void {
       role="group"
       aria-label="常用写法"
     >
-      <span class="text-sm text-secondary">常用写法：</span>
+      <span class="text-sm text-text-secondary">常用写法：</span>
       <DtButton
         v-for="item in templates"
         :key="item.label"

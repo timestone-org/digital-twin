@@ -50,7 +50,7 @@ const nodeViews = computed(() =>
   <DtCard title="试算结果" icon="activity" padding="sm">
     <div class="flex flex-col gap-3">
       <p>报告期 {{ preview.period }} · {{ preview.timezone }}</p>
-      <p v-if="preview.checked_at" class="text-sm text-secondary">
+      <p v-if="preview.checked_at" class="text-sm text-text-secondary">
         核对时间
         {{ formatDateTime(preview.checked_at) }}；生成时将重新获取数据。
       </p>
@@ -77,7 +77,7 @@ const nodeViews = computed(() =>
         <DtNotice v-if="metric.error" intent="danger">
           {{ metric.error }}。请检查该指标的数据来源与字段映射。
         </DtNotice>
-        <p v-if="metric.is_stale" class="text-sm text-secondary">
+        <p v-if="metric.is_stale" class="text-sm text-text-secondary">
           使用了报告期之前的数据，请核对取数时间。
         </p>
       </div>
@@ -90,7 +90,7 @@ const nodeViews = computed(() =>
         <DtNotice v-if="source.error" intent="danger">
           {{ source.error }}
         </DtNotice>
-        <p v-else class="mb-2 text-sm text-secondary">
+        <p v-else class="mb-2 text-sm text-text-secondary">
           本次获取 {{ source.row_count }} 行，以下展示前
           {{ source.rows.length }} 行映射结果。
         </p>

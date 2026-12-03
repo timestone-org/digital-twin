@@ -255,7 +255,7 @@ onBeforeUnmount(() => raced.cancel())
 <template>
   <DtCard title="第三方 API 数据" icon="database" padding="sm">
     <div class="flex flex-col gap-3">
-      <p class="text-sm text-secondary">
+      <p class="text-sm text-text-secondary">
         每次试算或生成时取数，同一来源的响应可供多个指标、图表和表格使用。
       </p>
       <DtNotice v-if="panelError" intent="warning">
@@ -267,7 +267,7 @@ onBeforeUnmount(() => raced.cancel())
         class="flex flex-col gap-1 rounded border border-border-subtle p-2"
       >
         <strong class="text-sm">{{ source.name }}</strong>
-        <p class="text-sm text-secondary">
+        <p class="text-sm text-text-secondary">
           {{ source.method }} · {{ source.columns.length }} 个字段 ·
           {{ source.offset ? `偏移 ${source.offset} 期` : '本期' }}
           {{ source.row_shape === 'single' ? '· 列表' : '' }}
@@ -396,7 +396,7 @@ onBeforeUnmount(() => raced.cancel())
             :rows="5"
             mono
           />
-          <p v-pre class="dt-form-grid__wide text-sm text-secondary">
+          <p v-pre class="dt-form-grid__wide text-sm text-text-secondary">
             可用报告期参数：{{ period }} 报告期、{{ start }} 开始、{{
               end
             }}
@@ -431,7 +431,7 @@ onBeforeUnmount(() => raced.cancel())
             :columns="columns"
             @parsed="applySample"
           />
-          <p class="text-sm text-secondary">
+          <p class="text-sm text-text-secondary">
             例如数据位置为 /data/items，每行的 /energy
             映射为“用电量”；根值用空字符串。字段编码保存后供指标选择。
           </p>
@@ -475,7 +475,7 @@ onBeforeUnmount(() => raced.cancel())
         <DtNotice v-if="error" intent="danger">
           {{ error }}
         </DtNotice>
-        <p class="text-sm text-secondary">
+        <p class="text-sm text-text-secondary">
           添加后在“报告指标”选择此来源；点击顶部“试算”执行请求并核对结果。
         </p>
       </div>

@@ -186,6 +186,7 @@ async function remove(id: string): Promise<void> {
         variant="ghost"
         size="sm"
         intent="neutral"
+        :loading="list.loading.value"
         icon="refresh-cw"
         label="刷新"
         @click="list.reload"

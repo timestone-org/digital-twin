@@ -68,7 +68,7 @@ function add(): void {
       />
       <DtSelect v-model="layout" label="输出格式" :options="LAYOUTS" />
     </div>
-    <p class="text-sm text-secondary">
+    <p class="text-sm text-text-secondary">
       以报告期起始日为“当前”，跨年、跨月按日历计算。 结果：<code
         v-text="token"
       />

@@ -220,6 +220,22 @@ function umoWatermark(): Record<string, unknown> {
   }
 }
 
+/** 沿用报告保存回调处理编辑器内的 Ctrl/⌘+S。 */
+function onSaveShortcut(event: KeyboardEvent): void {
+  if (
+    !(event.ctrlKey || event.metaKey) ||
+    event.altKey ||
+    event.shiftKey ||
+    event.isComposing ||
+    event.key.toLowerCase() !== 's' ||
+    !props.saveDocument
+  )
+    return
+  event.preventDefault()
+  event.stopPropagation()
+  if (!props.disabled && !event.repeat) void props.saveDocument()
+}
+
 function initialOptions(): UmoEditorOptions {
   return {
     cdnUrl: `${import.meta.env.BASE_URL}${UMO_ASSETS_DIR}`.replace(/\/+$/, ''),
@@ -247,7 +263,11 @@ function initialOptions(): UmoEditorOptions {
       defaultOrientation: props.page.orientation ?? 'portrait',
       watermark: umoWatermark(),
     },
-    toolbar: { menus: ['base', 'insert', 'table', 'tools', 'page', 'view'] },
+    // ⚠ 保存状态由报告页显示，Umo 随标签一并关闭了内置保存快捷键。
+    toolbar: {
+      showSaveLabel: false,
+      menus: ['base', 'insert', 'table', 'tools', 'page', 'view'],
+    },
   }
 }
 
@@ -336,7 +356,11 @@ defineExpose({ insert, signatures })
 </script>
 
 <template>
-  <ReportPaperTheme :page="props.page" @report-node-edit="editNode">
+  <ReportPaperTheme
+    :page="props.page"
+    @keydown.capture="onSaveShortcut"
+    @report-node-edit="editNode"
+  >
     <NodeDialog
       v-model="isEditingNode"
       :node="editingNode"
