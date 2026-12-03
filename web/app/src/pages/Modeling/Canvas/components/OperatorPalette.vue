@@ -1,19 +1,39 @@
 <script setup lang="ts">
 /**
- * @fileoverview 算子面板：按大类分组列出可用算子，拖到画布上摆，或点一下落在
- * 视野正中。
+ * @fileoverview 建模节点库：检索计算算子或观察图型，通过点击或拖动开始添加。
  *
  * 目录**整份来自后端**（`GET /modeling-operators`）：新增一个算子不用改前端，
  * 这是「可扩展」那条要求落到界面上的样子（MODELING_DESIGN §9.3）。
  * ⚠ 拖拽走自定义 MIME：认 `text/plain` 的话，从别处拖进来的任意文本都会被当成
  * 一次添加。
  */
-import type { ModelingCategory, ModelingOperator } from '@dt/contracts'
-import { DtButton, DtEmpty, DtIcon, DtInput, DtSelect, DtTag } from '@dt/ui'
+import type {
+  ModelingCategory,
+  ModelingObservationKind,
+  ModelingOperator,
+} from '@dt/contracts'
+import {
+  DtButton,
+  DtEmpty,
+  DtIcon,
+  DtInput,
+  DtSegmented,
+  DtSelect,
+  DtTag,
+} from '@dt/ui'
 import { computed, ref } from 'vue'
 
 import { cardSizeOf, WIDE_CARD_SIZE } from '../scripts/nodeCardSize'
-import { OPERATOR_MIME, WIDE_OPERATOR_MIME } from '../scripts/dragMime'
+import {
+  OBSERVER_KINDS,
+  OBSERVER_LABELS,
+  OBSERVER_REQUIREMENTS,
+} from '../scripts/observerCatalog'
+import {
+  OBSERVATION_MIME,
+  OPERATOR_MIME,
+  WIDE_OPERATOR_MIME,
+} from '../scripts/dragMime'
 import {
   algorithmOptions,
   operatorSearchText,
@@ -24,7 +44,32 @@ const props = defineProps<{
   isReadonly: boolean
 }>()
 
-const emit = defineEmits<{ pick: [code: string] }>()
+const emit = defineEmits<{
+  pick: [code: string]
+  pickObserver: [kind: ModelingObservationKind]
+}>()
+const mode = ref('operators')
+const paletteModes = [
+  { value: 'operators', label: '算子' },
+  { value: 'observations', label: `可视化（${OBSERVER_KINDS.length}）` },
+]
+const chartKeyword = ref('')
+const chartKinds = computed(() => {
+  const needle = chartKeyword.value.trim().toLowerCase()
+  return OBSERVER_KINDS.filter((kind) =>
+    [kind, OBSERVER_LABELS[kind], OBSERVER_REQUIREMENTS[kind]]
+      .join(' ')
+      .toLowerCase()
+      .includes(needle),
+  )
+})
+
+function onObserverDrag(event: DragEvent, kind: ModelingObservationKind): void {
+  if (props.isReadonly || event.dataTransfer === null)
+    return event.preventDefault()
+  event.dataTransfer.setData(OBSERVATION_MIME, kind)
+  event.dataTransfer.effectAllowed = 'copy'
+}
 
 /** 大类的显示顺序与中文名。**认不出的大类排在最后**，不丢掉。 */
 const CATEGORY_LABELS: Record<string, string> = {
@@ -124,7 +169,23 @@ function onDragStart(event: DragEvent, operator: ModelingOperator): void {
 
 <template>
   <aside class="dt-ml-palette">
+    <DtSegmented
+      v-model="mode"
+      :options="paletteModes"
+      aria-label="节点类型"
+      class="dt-ml-palette__mode"
+      block
+    />
     <DtInput
+      v-if="mode === 'observations'"
+      v-model="chartKeyword"
+      type="search"
+      size="sm"
+      placeholder="搜可视化"
+      aria-label="搜可视化"
+    />
+    <DtInput
+      v-else
       v-model="keyword"
       type="search"
       size="sm"
@@ -132,47 +193,81 @@ function onDragStart(event: DragEvent, operator: ModelingOperator): void {
       aria-label="搜算子"
     />
     <DtSelect
+      v-if="mode === 'operators'"
       v-model="category"
       :options="categoryOptions"
       aria-label="算子分类"
       size="sm"
     />
     <div class="dt-ml-palette__body">
-      <DtEmpty
-        v-if="groups.length === 0"
-        inline
-        title="没有匹配的算子"
-        hint="换个词试试，或清空搜索看全部。"
-      />
-      <section v-for="group in groups" :key="group.category">
-        <h3 class="dt-ml-palette__title">
-          {{ group.label }} <DtTag>{{ group.items.length }}</DtTag>
-        </h3>
+      <template v-if="mode === 'observations'">
+        <DtEmpty
+          v-if="!chartKinds.length"
+          inline
+          title="没有匹配的可视化"
+          hint="换个词试试，或清空搜索看全部。"
+        />
         <DtButton
-          v-for="item in group.items"
-          :key="item.code"
+          v-for="kind in chartKinds"
+          :key="kind"
+          icon="chart-line"
+          size="sm"
           variant="ghost"
           intent="neutral"
-          size="sm"
           class="dt-ml-palette__item"
-          :draggable="!props.isReadonly"
-          :disabled="props.isReadonly"
-          :title="item.description"
-          @dragstart="onDragStart($event, item)"
-          @click="emit('pick', item.code)"
+          :data-palette-observer="kind"
+          :draggable="!isReadonly"
+          :disabled="isReadonly"
+          :title="OBSERVER_REQUIREMENTS[kind]"
+          @dragstart="onObserverDrag($event, kind)"
+          @click="emit('pickObserver', kind)"
         >
-          <DtIcon :name="item.icon" :size="14" />
-          <span class="dt-ml-palette__name">{{ item.name }}</span>
-          <DtTag
-            v-if="(algorithmCounts.get(item.code) ?? 0) > 0"
-            size="sm"
-            :title="`${algorithmCounts.get(item.code)} 种算法，在配置中选择`"
-            >{{ algorithmCounts.get(item.code) }}</DtTag
-          >
+          {{ OBSERVER_LABELS[kind] }}
         </DtButton>
-      </section>
+      </template>
+      <template v-else>
+        <DtEmpty
+          v-if="groups.length === 0"
+          inline
+          title="没有匹配的算子"
+          hint="换个词试试，或清空搜索看全部。"
+        />
+        <section v-for="group in groups" :key="group.category">
+          <h3 class="dt-ml-palette__title">
+            {{ group.label }} <DtTag>{{ group.items.length }}</DtTag>
+          </h3>
+          <DtButton
+            v-for="item in group.items"
+            :key="item.code"
+            variant="ghost"
+            intent="neutral"
+            size="sm"
+            class="dt-ml-palette__item"
+            :draggable="!props.isReadonly"
+            :disabled="props.isReadonly"
+            :title="item.description"
+            @dragstart="onDragStart($event, item)"
+            @click="emit('pick', item.code)"
+          >
+            <DtIcon :name="item.icon" :size="14" />
+            <span class="dt-ml-palette__name">{{ item.name }}</span>
+            <DtTag
+              v-if="(algorithmCounts.get(item.code) ?? 0) > 0"
+              size="sm"
+              :title="`${algorithmCounts.get(item.code)} 种算法，在配置中选择`"
+              >{{ algorithmCounts.get(item.code) }}</DtTag
+            >
+          </DtButton>
+        </section>
+      </template>
     </div>
-    <p class="dt-ml-palette__hint">拖到画布上摆放，或点一下落在视野正中</p>
+    <p v-if="!isReadonly" class="dt-ml-palette__hint">
+      {{
+        mode === 'observations'
+          ? '点击或拖到画布，再选择数据来源'
+          : '拖到画布上摆放，或点一下落在视野正中'
+      }}
+    </p>
   </aside>
 </template>
 
@@ -188,6 +283,13 @@ function onDragStart(event: DragEvent, operator: ModelingOperator): void {
   border-radius: var(--radius-md);
   background: var(--surface-panel);
 
+  min-width: 0;
+  box-sizing: border-box;
+  &__mode {
+    display: grid;
+    flex-shrink: 0;
+    grid-template-columns: minmax(max-content, 1fr) minmax(max-content, 1.4fr);
+  }
   &__body {
     display: flex;
     flex: 1;

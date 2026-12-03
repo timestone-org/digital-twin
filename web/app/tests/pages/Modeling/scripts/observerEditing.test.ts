@@ -428,3 +428,92 @@ it('已预取24份后，可见观察仍读取第25个来源，同源两图只读
   await flushPromises()
   expect(read).toHaveBeenCalledTimes(1)
 })
+
+it('从左侧选择图型只可绑定当前校验允许的具名端口，保留空白处的落点', () => {
+  const { page, observers } = setup(() => {
+    const page = useCanvasPage()
+    return {
+      page,
+      observers: useCanvasObservers(
+        page,
+        () => null,
+        () => false,
+      ),
+    }
+  })
+  page.graph.reset(graph([]))
+  page.doc.checked.value = { graph: page.graph.graph.value, result: checked }
+  const at = { left: 200, top: 430 }
+  observers.fromPalette('missing_rate', at)
+  expect(observers.palette.value?.options).toHaveLength(3)
+  expect(observers.target.value?.node).toBe('')
+  expect(page.graph.isDirty.value).toBe(false)
+  const option = observers.palette.value?.options.find(
+    (o) => o.node === 'p' && o.port === 'test',
+  )
+  if (!option) throw new Error('缺少测试集')
+  observers.selectSource(option.value)
+  observers.apply('train', 'missing_rate', [])
+  observers.apply('test', 'confusion_matrix', [])
+  expect(page.graph.graph.value.observations).toEqual([])
+  observers.apply('test', 'missing_rate', [])
+  expect(page.graph.graph.value.observations).toEqual([
+    expect.objectContaining({
+      kind: 'missing_rate',
+      source_node: 'p',
+      source_port: 'test',
+      position: at,
+    }),
+  ])
+  page.graph.undo()
+  expect(page.graph.graph.value.observations).toEqual([])
+})
+
+it('选中多个步骤或拖到不兼容的具名口时保留显式来源选择', () => {
+  const { page, observers } = setup(() => {
+    const page = useCanvasPage()
+    return {
+      page,
+      observers: useCanvasObservers(
+        page,
+        () => null,
+        () => false,
+      ),
+    }
+  })
+  page.graph.reset(graph([]))
+  page.doc.checked.value = { graph: page.graph.graph.value, result: checked }
+  page.selection.selectNodes(['s', 'p'])
+  observers.fromPalette('missing_rate')
+  expect(observers.palette.value?.value).toBe('')
+  observers.fromPalette('missing_rate', { left: 50, top: 70 }, 's', 'model')
+  expect(observers.palette.value?.hint).toContain('不支持')
+  observers.apply('model', 'missing_rate', [])
+  expect(page.graph.graph.value.observations).toEqual([])
+  observers.fromPalette('missing_rate', { left: 50, top: 70 }, 'p', 'train')
+  expect(observers.target.value?.port).toBe('train')
+  observers.target.value = null
+  expect(page.graph.isDirty.value).toBe(false)
+})
+
+it('校验抵达后才预选先前选中的兼容来源', async () => {
+  const { page, observers } = setup(() => {
+    const page = useCanvasPage()
+    return {
+      page,
+      observers: useCanvasObservers(
+        page,
+        () => null,
+        () => false,
+      ),
+    }
+  })
+  page.graph.reset(graph([]))
+  page.selection.selectNodes(['s'])
+  vi.spyOn(page.doc, 'validate').mockResolvedValue('valid')
+  observers.fromPalette('missing_rate')
+  expect(observers.palette.value?.options).toEqual([])
+  page.doc.checked.value = { graph: page.graph.graph.value, result: checked }
+  await flushPromises()
+  expect(observers.target.value).toMatchObject({ node: 's', port: 'frame' })
+})

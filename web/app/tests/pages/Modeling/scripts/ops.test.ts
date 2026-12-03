@@ -217,6 +217,62 @@ describe('画布上的文档', () => {
     expect(update).not.toHaveBeenCalled()
   })
 
+  it('仅最后一次校验能记录失败图，静默失败后重查成功可恢复', async () => {
+    const doc = host(() => usePipelineDoc())
+    doc.pipeline.value = pipeline()
+    const first = doc.pipeline.value.graph
+    const latest = { ...first, format_version: '1.0' }
+    const valid = { is_valid: true, issues: [], known_columns: {} }
+    let finish: () => void = () => undefined
+    const waiting = new Promise<void>((resolve) => {
+      finish = resolve
+    })
+    vi.spyOn(modeling, 'validateModelingGraph')
+      .mockImplementationOnce(async () => {
+        await waiting
+        return valid
+      })
+      .mockRejectedValueOnce(new Error('暂不可达'))
+      .mockResolvedValueOnce(valid)
+    const old = doc.validate(first)
+    expect(await doc.validate(latest, true)).toBe('failed')
+    expect(doc.failedCheckGraph.value).toBe(latest)
+    finish()
+    expect(await old).toBe('aborted')
+    expect(doc.failedCheckGraph.value).toBe(latest)
+    const retry = doc.validate(latest)
+    expect(doc.failedCheckGraph.value).toBeNull()
+    expect(await retry).toBe('valid')
+    expect(doc.checked.value?.result).toEqual(valid)
+    expect(doc.failedCheckGraph.value).toBeNull()
+  })
+
+  it('切换工作流或进入历史时清除失败图，迟到错误不能回填', async () => {
+    const doc = host(() => usePipelineDoc())
+    doc.pipeline.value = pipeline()
+    const graph = doc.pipeline.value.graph
+    let reject: (reason: Error) => void = () => undefined
+    const inFlight = new Promise<never>((_, fail) => {
+      reject = fail
+    })
+    vi.spyOn(modeling, 'validateModelingGraph')
+      .mockRejectedValueOnce(new Error('请求失败'))
+      .mockReturnValueOnce(inFlight)
+    vi.spyOn(modeling, 'getModelingPipeline').mockResolvedValue({
+      ...pipeline(),
+      id: 'p2',
+    })
+    await doc.validate(graph, true)
+    expect(doc.failedCheckGraph.value).toBe(graph)
+    await doc.load('p2')
+    expect(doc.failedCheckGraph.value).toBeNull()
+    const late = doc.validate(graph, true)
+    doc.clearCheck()
+    reject(new Error('已关闭的编辑图'))
+    expect(await late).toBe('aborted')
+    expect(doc.failedCheckGraph.value).toBeNull()
+  })
+
   it('校验把后端的问题清单留下来给界面显示', async () => {
     toaster()
     vi.spyOn(modeling, 'getModelingPipeline').mockResolvedValue(pipeline())

@@ -35,10 +35,8 @@ interface CheckDeps {
   issues: Ref<readonly ModelingGraphIssue[]>
   /** 逐节点的列候选，参数面板的列选择器读它。 */
   knownColumns: Ref<Readonly<Record<string, string[] | null>>>
-  checked: ShallowRef<{
-    graph: ModelingGraph
-    result: ModelingGraphCheck
-  } | null>
+  checked: ShallowRef<CheckedGraph | null>
+  failedCheckGraph: ShallowRef<ModelingGraph | null>
   toast: ReturnType<typeof useToast>
   raced: RacedFetch
 }
@@ -57,6 +55,7 @@ async function runCheck(
   isQuiet: boolean,
 ): Promise<CheckOutcome> {
   const current = deps.pipeline.value
+  deps.failedCheckGraph.value = null
   if (current === null) return 'failed'
   let outcome: CheckOutcome = 'aborted'
   await deps.raced.run(
@@ -69,6 +68,7 @@ async function runCheck(
         outcome = check.is_valid ? 'valid' : 'invalid'
       },
       fail: (caught) => {
+        deps.failedCheckGraph.value = graph
         outcome = 'failed'
         if (!isQuiet) deps.toast.error(describeError(caught))
       },
@@ -125,29 +125,22 @@ function createSave(deps: SaveDeps) {
   }
 }
 
-/** 回看历史时只清当前编辑校验状态。 */
-function clearCheck(
-  issues: Ref<readonly ModelingGraphIssue[]>,
-  knownColumns: Ref<Readonly<Record<string, string[] | null>>>,
-): void {
-  issues.value = []
-  knownColumns.value = {}
-}
-
 interface CheckedGraph {
   graph: ModelingGraph
   result: ModelingGraphCheck
 }
 
 function documentState() {
-  const pipeline = shallowRef<ModelingPipeline | null>(null)
-  const checked = shallowRef<CheckedGraph | null>(null)
-  const issues = ref<readonly ModelingGraphIssue[]>([])
-  const knownColumns = ref<Readonly<Record<string, string[] | null>>>({})
-  const isLoading = ref(false)
-  const isSaving = ref(false)
-  const error = ref<string | null>(null)
-  return { pipeline, checked, issues, knownColumns, isLoading, isSaving, error }
+  return {
+    pipeline: shallowRef<ModelingPipeline | null>(null),
+    checked: shallowRef<CheckedGraph | null>(null),
+    failedCheckGraph: shallowRef<ModelingGraph | null>(null),
+    issues: ref<readonly ModelingGraphIssue[]>([]),
+    knownColumns: ref<Readonly<Record<string, string[] | null>>>({}),
+    isLoading: ref(false),
+    isSaving: ref(false),
+    error: ref<string | null>(null),
+  }
 }
 export function usePipelineDoc() {
   const state = documentState()
@@ -163,13 +156,22 @@ export function usePipelineDoc() {
     loading.cancel()
   })
 
+  function resetCheck(): void {
+    state.checked.value = null
+    state.failedCheckGraph.value = null
+    state.issues.value = []
+    state.knownColumns.value = {}
+  }
   return {
     ...state,
     load: createPipelineLoader({
       ...state,
       checking,
       loading,
-      advance: () => ++generation,
+      advance: () => {
+        resetCheck()
+        return ++generation
+      },
     }),
     save: createSave({
       pipeline,
@@ -182,8 +184,8 @@ export function usePipelineDoc() {
       runCheck({ ...state, toast, raced: checking }, graph, isQuiet),
     /** 回看历史时清空：问题清单与列候选都是「正在编辑那张图」的。 */
     clearCheck: () => {
-      state.checked.value = null
-      clearCheck(state.issues, state.knownColumns)
+      checking.cancel()
+      resetCheck()
     },
     /** 离开画布时作废在飞的那一次校验。 */
     stopChecking: () => checking.cancel(),

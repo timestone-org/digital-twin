@@ -14,19 +14,22 @@ import {
   OBSERVER_LABELS,
   OBSERVER_REQUIREMENTS,
 } from '../scripts/observerCatalog'
+import type { PaletteChoice } from '../scripts/useObserverPalette'
 import { timeColumns } from '../scripts/observerInputs'
 
 const props = defineProps<{
   nodeId: string
   title: string
   port: string
-  operator: ModelingOperator
+  operator?: ModelingOperator | undefined
+  palette?: PaletteChoice | undefined
   existing?: ModelingObservation | undefined
   check?: ModelingGraphCheck | undefined
   detail?: ModelingNodeRun | undefined
 }>()
 const emit = defineEmits<{
   close: []
+  selectSource: [value: string]
   apply: [port: string, kind: ModelingObservationKind, columns: string[]]
 }>()
 const selectedPort = ref('')
@@ -34,17 +37,22 @@ const kind = ref<ModelingObservationKind | null>(null)
 const first = ref('')
 const second = ref('')
 watch(
-  () => [props.port, props.existing] as const,
-  ([source, previous]) => {
+  [
+    () => props.nodeId,
+    () => props.port,
+    () => props.existing,
+    () => props.palette?.kind,
+  ],
+  ([, source, previous, requested]) => {
     selectedPort.value = source
-    kind.value = previous?.kind ?? null
+    kind.value = requested ?? previous?.kind ?? null
     first.value = previous?.columns[0] ?? ''
     second.value = previous?.columns[1] ?? ''
   },
   { immediate: true },
 )
 const outputs = computed(() =>
-  props.operator.outputs.map((p) => ({
+  (props.operator?.outputs ?? []).map((p) => ({
     value: p.name,
     label: p.label || p.name,
   })),
@@ -91,9 +99,14 @@ function reason(value: ModelingObservationKind): string {
   }
   return ''
 }
+const paletteHint = computed(() => {
+  const selected = props.palette
+  return selected?.hint || (selected?.value ? reason(selected.kind) : '')
+})
 const canApply = computed(
   () =>
     kind.value !== null &&
+    (!props.palette || Boolean(props.palette.value)) &&
     !reason(kind.value) &&
     (kind.value !== 'time_series' ||
       (columns.value.some((c) => c.value === first.value) &&
@@ -102,7 +115,7 @@ const canApply = computed(
 const available = computed(() => OBSERVER_KINDS.filter((k) => !reason(k)))
 const unavailable = computed(() => OBSERVER_KINDS.filter((k) => reason(k)))
 watch(selectedPort, () => {
-  if (!props.existing) kind.value = null
+  if (!props.existing && !props.palette) kind.value = null
   first.value = ''
   second.value = ''
 })
@@ -125,16 +138,31 @@ function submit(): void {
 <template>
   <DtModal
     :model-value="true"
-    title="挂载可视化"
-    :description="title"
+    :title="palette ? '添加' + OBSERVER_LABELS[palette.kind] : '挂载可视化'"
+    :description="palette ? OBSERVER_REQUIREMENTS[palette.kind] : title"
     width="34rem"
     @update:model-value="emit('close')"
   >
     <div class="dt-observe-picker">
-      <DtSelect v-model="selectedPort" label="来源输出口" :options="outputs" />
-      <p v-if="!selectedPort">请选择输出口。</p>
+      <template v-if="palette">
+        <DtSelect
+          v-if="palette.options.length"
+          :model-value="palette.value"
+          label="来源步骤与输出口"
+          :options="palette.options"
+          @update:model-value="emit('selectSource', $event)"
+        />
+        <DtNotice v-if="paletteHint" intent="info">{{ paletteHint }}</DtNotice>
+      </template>
+      <DtSelect
+        v-else
+        v-model="selectedPort"
+        label="来源输出口"
+        :options="outputs"
+      />
+      <p v-if="!palette && !selectedPort">请选择输出口。</p>
       <div
-        v-if="available.length"
+        v-if="!palette && available.length"
         class="dt-observe-picker__types"
         aria-label="可用图型"
       >
@@ -148,12 +176,12 @@ function submit(): void {
           >{{ OBSERVER_LABELS[value] }}</DtButton
         >
       </div>
-      <DtNotice v-else intent="info">{{
+      <DtNotice v-if="!palette && !available.length" intent="info">{{
         !check
           ? '正在核对挂载条件…'
           : '当前输出没有可直接绘制的图型。可切换输出口或查看下方条件。'
       }}</DtNotice>
-      <details v-if="unavailable.length" :open="!available.length">
+      <details v-if="!palette && unavailable.length" :open="!available.length">
         <summary>其他图型的挂载条件</summary>
         <dl>
           <template v-for="value in unavailable" :key="value"

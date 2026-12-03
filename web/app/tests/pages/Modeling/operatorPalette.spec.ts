@@ -2,9 +2,13 @@
 import type { ModelingOperator } from '@dt/contracts'
 import { DtInput, DtSelect } from '@dt/ui'
 import { mount } from '@vue/test-utils'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import OperatorPalette from '@/pages/Modeling/Canvas/components/OperatorPalette.vue'
+import {
+  OBSERVER_KINDS,
+  OBSERVER_LABELS,
+} from '@/pages/Modeling/Canvas/scripts/observerCatalog'
 
 function operator(
   code: string,
@@ -141,5 +145,114 @@ it('品牌模型和英文缩写定位到两个任务入口', async () => {
     await wrapper.get('input').setValue(query)
     expect(wrapper.findAll('.dt-ml-palette__item')).toHaveLength(2)
   }
+  wrapper.unmount()
+})
+
+function palette(isReadonly = false) {
+  return mount(OperatorPalette, { props: { operators, isReadonly } })
+}
+
+async function switchPane(
+  wrapper: ReturnType<typeof palette>,
+  label: string,
+): Promise<void> {
+  const group = wrapper.get('[role="group"][aria-label="节点类型"]')
+  const button = group
+    .findAll('button')
+    .find((option) => option.text() === label)
+  if (!button) throw new Error('缺少节点类别：' + label)
+  await button.trigger('click')
+  expect(button.attributes('aria-pressed')).toBe('true')
+}
+
+it('左侧切换可视化后列出八种现有图，点击通知图型且不新增计算算子', async () => {
+  const wrapper = palette()
+  await switchPane(wrapper, '可视化（8）')
+  const items = wrapper.findAll('[data-palette-observer]')
+  expect(items.map((item) => item.text())).toEqual(
+    OBSERVER_KINDS.map((kind) => OBSERVER_LABELS[kind]),
+  )
+  expect(items).toHaveLength(8)
+  for (const item of items) await item.trigger('click')
+  expect(wrapper.emitted('pickObserver')).toEqual(
+    OBSERVER_KINDS.map((kind) => [kind]),
+  )
+  expect(wrapper.emitted('pick')).toBeUndefined()
+  wrapper.unmount()
+})
+
+it('分别保留算子与图型的检索条件，图名、编码与来源用途均可查', async () => {
+  const wrapper = palette()
+  await wrapper.get('input').setValue('numeric')
+  await switchPane(wrapper, '可视化（8）')
+  const search = wrapper.get('input[aria-label="搜可视化"]')
+  for (const word of ['箱线', 'QUANTILE_BOX', '描述统计']) {
+    await search.setValue(word)
+    expect(
+      wrapper.findAll('[data-palette-observer]').map((el) => el.text()),
+    ).toEqual(['分位箱线图'])
+  }
+  await search.setValue('没有这个图')
+  expect(wrapper.text()).toContain('没有匹配的可视化')
+  await switchPane(wrapper, '算子')
+  expect(wrapper.get('input').element.value).toBe('numeric')
+  expect(
+    wrapper.findAll('.dt-ml-palette__item').map((el) => el.text()),
+  ).toEqual(['数值变换'])
+  wrapper.unmount()
+})
+
+it('拖动图型只传观察 MIME 和类型；只读仍可浏览并筛选但不接受创建和拖放', async () => {
+  const wrapper = palette()
+  await switchPane(wrapper, '可视化（8）')
+  const item = wrapper.get<HTMLButtonElement>(
+    '[data-palette-observer="missing_rate"]',
+  )
+  const transfer = { setData: vi.fn(), effectAllowed: 'none' }
+  await item.trigger('dragstart', { dataTransfer: transfer })
+  expect(transfer.setData.mock.calls).toEqual([
+    ['application/x-dt-modeling-observation', 'missing_rate'],
+  ])
+  expect(transfer.effectAllowed).toBe('copy')
+  await wrapper.setProps({ isReadonly: true })
+  await wrapper.get('input').setValue('缺失')
+  expect(item.element.disabled).toBe(true)
+  expect(item.attributes('draggable')).toBe('false')
+  transfer.setData.mockClear()
+  await item.trigger('click')
+  await item.trigger('dragstart', { dataTransfer: transfer })
+  expect(wrapper.emitted('pickObserver')).toBeUndefined()
+  expect(transfer.setData).not.toHaveBeenCalled()
+  await switchPane(wrapper, '算子')
+  expect(wrapper.findAll('.dt-ml-palette__item')).toHaveLength(3)
+  wrapper.unmount()
+})
+
+it('计算算子的拖放继续使用原端口专用类型，宽卡另带尺寸标记', async () => {
+  const spec = operator('split_dataset', '训练测试切分', 'model')
+  spec.outputs = ['train', 'test'].map((name) => ({
+    name,
+    label: name,
+    description: '',
+    is_required: true,
+    contract: 'frame',
+  }))
+  const wrapper = mount(OperatorPalette, {
+    props: { operators: [spec], isReadonly: false },
+  })
+  const transfer = { setData: vi.fn(), effectAllowed: 'none' }
+  await wrapper
+    .get('.dt-ml-palette__item')
+    .trigger('dragstart', { dataTransfer: transfer })
+  expect(transfer.setData.mock.calls).toEqual([
+    ['application/x-dt-modeling-operator', 'split_dataset'],
+    ['application/x-dt-modeling-wide-operator', '1'],
+  ])
+  await wrapper.setProps({ isReadonly: true })
+  transfer.setData.mockClear()
+  await wrapper
+    .get('.dt-ml-palette__item')
+    .trigger('dragstart', { dataTransfer: transfer })
+  expect(transfer.setData).not.toHaveBeenCalled()
   wrapper.unmount()
 })
