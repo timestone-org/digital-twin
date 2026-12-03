@@ -21,6 +21,7 @@ from ai_assistant.llm import (
 from ai_assistant.llm.breakers import BreakerBook
 from ai_assistant.llm.codex import CodexRewire
 from ai_assistant.llm.logins import PlatformLogins
+from ai_assistant.llm.workflow import build_workflow_model
 from ai_assistant.settings import SERVICE_NAME, Settings
 from ai_assistant.upstream import (
     AuthClient,
@@ -81,6 +82,7 @@ class Container:
     # ⚠ 一个进程一份：注册表与嵌入那一路读的都是它的快照，各造一份的话
     # 两边看到的目录可以在同一次回合里不一样
     catalog: CatalogCache
+    workflow_model: GuardedModel
     skills: SkillCatalog | None = None
 
 
@@ -234,6 +236,7 @@ def build_container(settings: Settings) -> Container:
         attachments=AttachmentParser(),
         # ⚠ 目录一定在（`_build_catalog` 不会给 `None`），故模型面总是装得出来
         model=_build_model(settings, registry, is_catalog_on=True),
+        workflow_model=build_workflow_model(settings, catalog, tokens),
         platform=PlatformClient(
             base_url=settings.platform_base_url,
             timeout_s=settings.platform_timeout_s,

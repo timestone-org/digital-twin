@@ -32,6 +32,7 @@ PURPOSE_CHAT = "assistant.chat"
 PURPOSE_VISION = "assistant.vision"
 PURPOSE_SUMMARY = "assistant.summary"
 PURPOSE_EMBEDDING = "assistant.embedding"
+PURPOSE_WORKFLOW = "assistant.workflow"
 # 每一档对应目录里哪个用途。⚠ 查表而不是拼字符串：拼出来的名字漂了不报错
 PURPOSE_OF_KIND: dict[ModelKind, str] = {
     "chat": PURPOSE_CHAT,
