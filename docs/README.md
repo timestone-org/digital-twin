@@ -28,6 +28,6 @@
 
 ## 阶段规划与验证记录
 
-- AI 助手的阶段规划。 [V2](AI_ASSISTANT_V2_PLAN.md) · [V3](AI_ASSISTANT_V3_PLAN.md) · [V4](AI_ASSISTANT_V4_PLAN.md)
+- 大屏与孪生工作面的工具契约。 [绑点与核验](AI_ASSISTANT_V3_PLAN.md)
 - 知识库效果专项的实施计划与实测数据。 [知识库效果专项](KNOWLEDGE_QUALITY_PLAN.md)
 - 验收证据、技术调研与界面原型。 [验证记录](validation/) · [调研记录](research/) · [原型](prototypes/)
