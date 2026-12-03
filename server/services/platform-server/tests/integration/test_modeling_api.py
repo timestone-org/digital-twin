@@ -285,6 +285,52 @@ async def test_metrics_are_perfect_on_a_strictly_linear_ledger(
     assert preview["preview"]["metrics"]["metrics"]["r2"] == pytest.approx(1.0)
 
 
+async def test_retraining_compares_all_steps_on_the_same_evaluation_sample(
+    app_client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    worker_sessions: MakerSessions,
+) -> None:
+    """同一批评估样本可比较，两次运行均返回全部算子结果。"""
+    await _seed_ledger(app_client, db_session, "energy_review")
+    graph = linear_graph("energy_review")
+    pipeline = await create_pipeline(app_client, "review", graph)
+    baseline = await _run_pipeline(app_client, worker_sessions, pipeline["id"])
+    graph["nodes"][4]["config"] = {
+        "regularization": "ridge",
+        "ridge_alpha": 1000.0,
+    }
+    changed = await app_client.patch(
+        f"{PIPELINES}/{pipeline['id']}", json={"graph": graph}
+    )
+    assert changed.status_code == HTTP_OK, changed.text
+    candidate = await _run_pipeline(app_client, worker_sessions, pipeline["id"])
+    cohorts = []
+    for run in (baseline, candidate):
+        response = await app_client.get(f"{RUNS}/{run['id']}/operator-results")
+        assert response.status_code == HTTP_OK, response.text
+        steps = data_of(response)["steps"]
+        assert [step["node_id"] for step in steps] == [
+            "s",
+            "f",
+            "z",
+            "p",
+            "m",
+            "e",
+        ]
+        evaluated = steps[-1]
+        assert len(evaluated["evaluation_sample_key"]) == 64
+        assert evaluated["metrics"]["metrics.test_rows"] == 24
+        cohorts.append(evaluated)
+    assert (
+        cohorts[0]["evaluation_sample_key"]
+        == cohorts[1]["evaluation_sample_key"]
+    )
+    assert (
+        cohorts[0]["metrics"]["metrics.mae"]
+        < cohorts[1]["metrics"]["metrics.mae"]
+    )
+
+
 async def test_the_run_list_and_detail_carry_the_frozen_graph(
     app_client: httpx.AsyncClient,
     db_session: AsyncSession,

@@ -206,6 +206,16 @@ def _metrics_preview(payload: MetricsPayload) -> dict[str, Any]:
         "labels": list(payload.labels),
         "positive_label_text": payload.positive_label_text,
         "matrix": [list(row) for row in payload.matrix],
+        **(
+            {"evaluation_sample_key": payload.evaluation_sample_key}
+            if payload.evaluation_sample_key is not None
+            else {}
+        ),
+        **(
+            {"evaluation_sample_rows": payload.evaluation_sample_rows}
+            if payload.evaluation_sample_rows is not None
+            else {}
+        ),
     }
 
 

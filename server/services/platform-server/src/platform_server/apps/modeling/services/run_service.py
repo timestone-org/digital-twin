@@ -167,11 +167,12 @@ async def get_run(session: AsyncSession, run_id: uuid.UUID) -> RunOut:
 
 async def require_run_data_access(
     session: AsyncSession, run_id: uuid.UUID, *, can_read_hvac: bool
-) -> None:
+) -> ModelingRun:
     """按冻结工作流校验结果取数权限。Args: session, run_id, can_read_hvac。"""
     run = await require_run(session, run_id)
     graph = presenters.graph_of(run.graph_snapshot)
     _require_source_access(graph, can_read_hvac=can_read_hvac)
+    return run
 
 
 def _require_source_access(

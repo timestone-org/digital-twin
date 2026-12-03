@@ -18,6 +18,9 @@ from platform_server.apps.modeling.operators.base import (
     PortSpec,
     column_field,
 )
+from platform_server.apps.modeling.operators.evaluation_samples import (
+    identify_holdout,
+)
 from platform_server.apps.modeling.operators.frame import (
     DTYPE_NUMBER,
     ROLE_TARGET,
@@ -433,19 +436,22 @@ def _null_gap_of(item: Item) -> float:
 
 
 def scored_frame(
-    test: Frame, target_key: str, predictions: list[float]
+    test: Frame,
+    target_key: str,
+    predictions: list[float],
+    *,
+    train: Frame,
+    task: str,
 ) -> Frame:
     """把测试集的真实值与预测值拼成一份两列的帧。
 
-    Args: test, target_key, predictions。
+    Args: test, target_key, predictions, train, task。
     """
     truth = numbers_of(test, target_key)
     if any(value is None for value in truth):
         raise OperatorError("测试集的目标列里有空值，无法与预测值对齐")
-    rows = tuple(
-        (float(actual or 0.0), predicted)
-        for actual, predicted in zip(truth, predictions, strict=True)
-    )
+    actuals = [float(actual or 0.0) for actual in truth]
+    rows = tuple(zip(actuals, predictions, strict=True))
     columns = (
         FrameColumn(key=SCORED_TRUE, name="真实值", dtype=DTYPE_NUMBER),
         FrameColumn(key=SCORED_PRED, name="预测值", dtype=DTYPE_NUMBER),
@@ -456,6 +462,9 @@ def scored_frame(
         index=test.index,
         index_name=test.index_name,
         provenance=test.provenance,
+        evaluation_identity=identify_holdout(
+            train, test, target_key, actuals, task
+        ),
     )
 
 

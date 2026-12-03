@@ -162,7 +162,9 @@ class TreeRegressor(OperatorBase):
                 fitted={},
                 serving_channel=self.SERVING_CHANNEL,
             ),
-            "scored": scored_frame(test, target_key, predicted),
+            "scored": scored_frame(
+                test, target_key, predicted, train=train, task=TASK_REGRESSION
+            ),
         }
 
     def report(self) -> tuple[ReportBlock, ...]:

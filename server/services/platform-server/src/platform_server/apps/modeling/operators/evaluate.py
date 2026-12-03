@@ -33,6 +33,9 @@ from platform_server.apps.modeling.operators.evalstats import (
     even_sample,
     scored_of,
 )
+from platform_server.apps.modeling.operators.evaluation_samples import (
+    evaluation_sample_key,
+)
 from platform_server.apps.modeling.operators.frame import (
     DTYPE_NUMBER,
     Frame,
@@ -144,6 +147,10 @@ class RegressionMetrics(OperatorBase):
                 residual_bins=residual_histogram(
                     list(seen.residuals), config.residual_bins
                 ),
+                evaluation_sample_key=evaluation_sample_key(
+                    scored, truth, TASK_REGRESSION, (self.SPEC_VERSION,)
+                ),
+                evaluation_sample_rows=len(truth),
             )
         }
 
@@ -319,7 +326,7 @@ class ClassificationMetrics(OperatorBase):
                 else "按真实样本数加权"
             )
         )
-        self._seen = Classified(
+        seen = Classified(
             metrics=metrics,
             labels=texts,
             matrix=matrix,
@@ -334,15 +341,30 @@ class ClassificationMetrics(OperatorBase):
             actual_positive=tuple(value == wanted for value in truth),
             predicted_positive=tuple(value == wanted for value in predicted),
         )
-        return {
-            "metrics": MetricsPayload(
-                task=TASK_CLASSIFICATION,
-                metrics=metrics,
-                labels=texts,
-                matrix=matrix,
-                positive_label_text=positive,
-            )
-        }
+        self._seen = seen
+        return {"metrics": self._payload(scored, truth, seen)}
+
+    def _payload(
+        self, scored: Frame, truth: Sequence[float], seen: Classified
+    ) -> MetricsPayload:
+        """封装分类指标与评估样本依据。Args: scored, truth, seen。"""
+        positive = (
+            self._config.positive_label if seen.average == "binary" else None
+        )
+        return MetricsPayload(
+            task=TASK_CLASSIFICATION,
+            metrics=seen.metrics,
+            labels=seen.labels,
+            matrix=seen.matrix,
+            positive_label_text=seen.positive_text,
+            evaluation_sample_key=evaluation_sample_key(
+                scored,
+                truth,
+                TASK_CLASSIFICATION,
+                (self.SPEC_VERSION, seen.average, positive),
+            ),
+            evaluation_sample_rows=seen.rows,
+        )
 
     def report(self) -> tuple[ReportBlock, ...]:
         """判对判错的账、四个指标、真实与预测的类别分布。"""

@@ -6283,6 +6283,51 @@
         "title": "ApiResponse[RoomOut]",
         "type": "object"
       },
+      "ApiResponse_RunOperatorResultsOut_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunOperatorResultsOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "details": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/FieldErrorOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Details"
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          },
+          "trace_id": {
+            "default": "",
+            "title": "Trace Id",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[RunOperatorResultsOut]",
+        "type": "object"
+      },
       "ApiResponse_RunOut_": {
         "properties": {
           "code": {
@@ -19586,6 +19631,137 @@
         "title": "OperatorOut",
         "type": "object"
       },
+      "OperatorResultOut": {
+        "description": "一次运行中的算子和对用户授权的聚合结果。",
+        "properties": {
+          "alias": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Alias"
+          },
+          "duration_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Ms"
+          },
+          "evaluation_sample_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evaluation Sample Key"
+          },
+          "failure_category": {
+            "anyOf": [
+              {
+                "enum": [
+                  "columns",
+                  "parameters",
+                  "samples",
+                  "inputs",
+                  "unknown"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failure Category"
+          },
+          "has_preview": {
+            "title": "Has Preview",
+            "type": "boolean"
+          },
+          "is_metrics_truncated": {
+            "title": "Is Metrics Truncated",
+            "type": "boolean"
+          },
+          "is_preview_truncated": {
+            "title": "Is Preview Truncated",
+            "type": "boolean"
+          },
+          "metrics": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                }
+              ]
+            },
+            "title": "Metrics",
+            "type": "object"
+          },
+          "node_id": {
+            "title": "Node Id",
+            "type": "string"
+          },
+          "operator": {
+            "title": "Operator",
+            "type": "string"
+          },
+          "ordinal": {
+            "title": "Ordinal",
+            "type": "integer"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "cancelled",
+                  "cancelling",
+                  "failed",
+                  "pending",
+                  "running",
+                  "skipped",
+                  "succeeded"
+                ],
+                "type": "string"
+              },
+              {
+                "const": "unavailable",
+                "type": "string"
+              }
+            ],
+            "title": "Status"
+          }
+        },
+        "required": [
+          "node_id",
+          "operator",
+          "alias",
+          "ordinal",
+          "status",
+          "duration_ms",
+          "has_preview",
+          "is_preview_truncated",
+          "is_metrics_truncated",
+          "failure_category",
+          "evaluation_sample_key",
+          "metrics"
+        ],
+        "title": "OperatorResultOut",
+        "type": "object"
+      },
       "OverrideBulkClearIn": {
         "additionalProperties": false,
         "description": "按列 + 时间范围批量撤销人工修正（仪表修好之后整段退回自动值）。\n\n⚠ 时间范围留空是**不限**。界面不许把「不限」做成默认值：一次误点就抹掉\n三年的修正，而回执只有一个数字，看不出抹掉了什么（§7.8）。",
@@ -25011,6 +25187,65 @@
           }
         },
         "title": "RunDeployIn",
+        "type": "object"
+      },
+      "RunOperatorResultsOut": {
+        "description": "同一次运行的逐算子结果。",
+        "properties": {
+          "is_source_truncated": {
+            "title": "Is Source Truncated",
+            "type": "boolean"
+          },
+          "pipeline_id": {
+            "format": "uuid",
+            "title": "Pipeline Id",
+            "type": "string"
+          },
+          "row_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Row Count"
+          },
+          "run_id": {
+            "format": "uuid",
+            "title": "Run Id",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "cancelled",
+              "cancelling",
+              "failed",
+              "pending",
+              "running",
+              "succeeded"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/OperatorResultOut"
+            },
+            "title": "Steps",
+            "type": "array"
+          }
+        },
+        "required": [
+          "run_id",
+          "pipeline_id",
+          "status",
+          "row_count",
+          "is_source_truncated",
+          "steps"
+        ],
+        "title": "RunOperatorResultsOut",
         "type": "object"
       },
       "RunOut": {
@@ -42782,6 +43017,50 @@
           }
         },
         "summary": "节点结果",
+        "tags": [
+          "modeling-run"
+        ]
+      }
+    },
+    "/api/v1/platform/modeling-runs/{run_id}/operator-results": {
+      "get": {
+        "description": "读取逐步状态与聚合指标。Args: run_id, session, _viewer。",
+        "operationId": "get_operator_results_api_v1_platform_modeling_runs__run_id__operator_results_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_RunOperatorResultsOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "一次运行的逐算子结果",
         "tags": [
           "modeling-run"
         ]
