@@ -258,9 +258,11 @@ beforeEach(() => {
   confirmAsk.mockResolvedValue(false)
 })
 
-afterEach(() => {
+afterEach(async () => {
   while (mounted.length > 0) mounted.pop()?.unmount()
   vi.restoreAllMocks()
+  // 连续挂载只让出微任务时，worker 无法及时处理 Vitest 的结果上报回执。
+  await flushPromises()
 })
 
 describe('三栏骨架', () => {
