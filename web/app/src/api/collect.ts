@@ -12,6 +12,7 @@ import type {
   CollectPointImportInput,
   CollectPointImportResult,
   CollectBrowseResult,
+  CollectCertificateDiscovery,
   CollectConnectivity,
   CollectPoint,
   CollectPointBatch,
@@ -95,6 +96,17 @@ export async function getSource(
   return await requestData<CollectSource>(
     `/collect-sources/${sourceId}`,
     onPlatform({ signal }),
+  )
+}
+
+/** 发现端点公开证书供配置员核验。 */
+export async function discoverOpcuaCertificate(
+  endpoint: string,
+  signal: AbortSignal,
+): Promise<CollectCertificateDiscovery> {
+  return await requestData<CollectCertificateDiscovery>(
+    '/collect-sources:discover-certificate',
+    onPlatform({ method: 'POST', body: { endpoint }, signal }),
   )
 }
 

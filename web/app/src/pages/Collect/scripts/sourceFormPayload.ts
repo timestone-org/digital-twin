@@ -39,6 +39,7 @@ export interface SourceFormValues {
   securityMode: string
   securityPolicy: string
   serverCertificateSha256: string
+  certificateDer?: string | undefined
   readMode: 'poll' | 'subscribe'
   /** 输入框清空时是 NaN，校验当成没填。 */
   pollIntervalMs: number
@@ -135,6 +136,7 @@ function shared(values: SourceFormValues) {
           values.securityMode,
           values.securityPolicy,
           values.serverCertificateSha256,
+          values.certificateDer,
         )
       : values.extraOptions
   return {

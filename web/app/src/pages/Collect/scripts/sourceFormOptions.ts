@@ -40,16 +40,19 @@ export const SECURITY_POLICIES: readonly DtSelectOption[] = [
 
 /** 由表单专用控件接管的连接参数。 */
 const FINGERPRINT_KEY = 'server_certificate_sha256'
+const CERTIFICATE_KEY = 'server_certificate_der'
 const MANAGED_OPTION_KEYS = [
   'security_mode',
   'security_policy',
   FINGERPRINT_KEY,
+  CERTIFICATE_KEY,
 ] as const
 
 export interface SplitOptions {
   mode: string
   policy: string
   fingerprint: string
+  certificateDer: string | undefined
   rest: Record<string, string>
 }
 
@@ -68,6 +71,7 @@ export function splitOptions(all: Record<string, string>): SplitOptions {
     mode: all['security_mode'] ?? 'None',
     policy: all['security_policy'] ?? 'None',
     fingerprint: all[FINGERPRINT_KEY] ?? '',
+    certificateDer: all[CERTIFICATE_KEY],
     rest,
   }
 }
@@ -78,12 +82,14 @@ export function splitOptions(all: Record<string, string>): SplitOptions {
  * @param mode 安全模式
  * @param policy 安全策略
  * @param fingerprint 服务端证书指纹
+ * @param certificateDer 已核验的公开证书
  */
 export function mergeOptions(
   rest: Record<string, string>,
   mode: string,
   policy: string,
   fingerprint: string,
+  certificateDer?: string,
 ): Record<string, string> {
   const options = {
     ...splitOptions(rest).rest,
@@ -91,7 +97,13 @@ export function mergeOptions(
     security_policy: policy,
   }
   if (mode === SECURE_MODE && policy === SECURE_POLICY)
-    return { ...options, [FINGERPRINT_KEY]: normalizeFingerprint(fingerprint) }
+    return {
+      ...options,
+      [FINGERPRINT_KEY]: normalizeFingerprint(fingerprint),
+      ...(certificateDer === undefined
+        ? {}
+        : { [CERTIFICATE_KEY]: certificateDer }),
+    }
   return options
 }
 

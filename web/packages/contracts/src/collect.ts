@@ -341,3 +341,10 @@ export const COLLECT_MIN_INTERVAL_MS = 50
 
 /** 归档心跳的下限。后端只接受正整数毫秒。 */
 export const COLLECT_MIN_ARCHIVE_HEARTBEAT_MS = 1
+
+/** 采集器从指定端点读取的公开证书，等待配置员确认。 */
+export interface CollectCertificateDiscovery {
+  sha256: string
+  certificate_der: string
+  application_uri: string
+}

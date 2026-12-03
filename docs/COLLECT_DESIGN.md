@@ -332,6 +332,16 @@ Bearer、API key 和 OAuth client_secret 使用 `credential`，写入后以 Fern
 
 ### 5.1.2 OPC UA 加密采集
 
+新建 OPC UA 数据源时，填写含端口的 Endpoint 后自动查找可用的匿名签名加密端点。
+配置面通过 `POST /api/v1/platform/collect-sources:discover-certificate`（`collect:manage`）
+委托当前租约持有者读取端点公开证书。请求体只包含 `endpoint`。成功回包提供
+`sha256`、`certificate_der`（Base64 编码的公开叶证书）和 `application_uri`。
+发现只到 GetEndpoints。操作员核验指纹后确认保存，配置面同时登记指纹和证书并选择 Basic256Sha256 /
+SignAndEncrypt，采集计划应用后才发起匿名加密连接。手工模式仍可以挂载已核验的服务端证书。
+两种模式均需在采集主机配备客户端应用证书与私钥，让 AVEVA 信任采集器证书。
+
+手工配置步骤如下。
+
 1. 从现场管理员处取得并核验 AVEVA 服务端的 OPC UA **应用叶证书**。若拿到的是
    PEM，用 `openssl x509 -in aveva.pem -outform DER -out aveva.der` 转成 DER；
    用 `openssl dgst -sha256 aveva.der` 计算 64 位十六进制指纹。

@@ -17,6 +17,7 @@ import type {
   CollectAddressCheck,
   CollectBrowseItem,
   CollectBrowseResult,
+  CollectCertificateDiscovery,
   CollectConnectivity,
   CollectHistoryAggregate,
   CollectHistoryBucket,
@@ -99,6 +100,12 @@ const SHAPES: Record<string, Record<string, true>> = {
     pending_count: true,
     note: true,
   } satisfies Keys<PointMatchesOut>,
+  CertificateDiscoveryOut: {
+    sha256: true,
+    certificate_der: true,
+    application_uri: true,
+  } satisfies Keys<CollectCertificateDiscovery>,
+
   SourceOut: {
     id: true,
     name: true,
