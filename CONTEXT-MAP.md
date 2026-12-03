@@ -11,8 +11,8 @@ AI 助手与三个画布工作面共用的绑定清单采用按实体、槽位�
 | 后端基础设施 | `server/lib/` | `server/lib/README.md` | 已建 |
 | 领域共享包 | `server/domain/` | 各包 `README.md`（`timeseries` / `collectwire` / `llmcore`） | 已建 |
 | 认证与授权 | `server/services/auth-server/` | [`server/services/auth-server/CONTEXT.md`](server/services/auth-server/CONTEXT.md) | 已建 |
-| 业务平台 | `server/services/platform-server/` | [`server/services/platform-server/CONTEXT.md`](server/services/platform-server/CONTEXT.md) | 已建（`api` 角色：空调台账 / 大屏组态 / 采集配置面 / 分析建模 / 报告自动生成；`publisher` 角色：大屏实时发布） |
-| 采集运行时 | `server/services/collector-server/` | [`server/services/collector-server/CONTEXT.md`](server/services/collector-server/CONTEXT.md) | 已建（驱动层 + OPC UA 驱动 + 运行时 + 归档管道） |
+| 业务平台 | `server/services/platform-server/` | [`server/services/platform-server/CONTEXT.md`](server/services/platform-server/CONTEXT.md) | 已建（`api`：空调台账、大屏组态、采集配置、分析建模与报告管理。`worker`：台账任务、分析建模训练、报告生成与模型素材压缩。`publisher`：大屏与采集配置页的实时发布） |
+| 采集运行时 | `server/services/collector-server/` | [`server/services/collector-server/CONTEXT.md`](server/services/collector-server/CONTEXT.md) | 已建（OPC UA、只读 Modbus TCP 与 HTTP JSON 驱动，采集运行时和归档管道） |
 | OPC UA 服务端 | `server/services/opcua-server/` | [`server/services/opcua-server/CONTEXT.md`](server/services/opcua-server/CONTEXT.md) | 已建 |
 | 实时通道 | `server/services/realtime-hub/` | [`server/services/realtime-hub/CONTEXT.md`](server/services/realtime-hub/CONTEXT.md) | 已建 |
 | AI 助手 | `server/services/ai-assistant/` | [`server/services/ai-assistant/CONTEXT.md`](server/services/ai-assistant/CONTEXT.md) | 已建 |
@@ -52,9 +52,11 @@ AI 助手与三个画布工作面共用的绑定清单采用按实体、槽位�
    `apps/collect`：数据源与点位配置、采集计划下发、命令总线发起端、点位历史读侧）
 6. 🟡 `collector-server`（OPC UA、只读 Modbus TCP 与 HTTP JSON 驱动、单活与计划、命令总线、
    归档管道已建；HTTP 已由本地接口与真实 Redis/Timescale 验证，Modbus TCP **尚未接过真实 PLC**）
-7. ⬜ `platform-worker`（按点位保留期的夜间批处理仍未落地，见 `COLLECT_DESIGN.md` §6）
-8. 🟡 `ai-assistant`（服务、四个技能、服务端与客户端两侧工具、大屏编辑器与台账页
-   两个工作面已建；**尚未在现场跑过真模型**，本地只用假件验过编排）
+7. ✅ `platform-worker` 负责台账任务、分析建模训练、报告生成与模型素材压缩。
+   按点位归档保留期的夜间清理尚未实现，见[采集设计 §6](docs/COLLECT_DESIGN.md#6-归档表)。
+8. 🟡 `ai-assistant` 按工作面加载技能，由服务端和浏览器工具协作。工作流助手提供建议接口，
+   并可读取逐算子运行反馈。2026-11-02 已在隔离环境用真实模型验证上下文压缩与浏览器流式对话。
+   见[运行时验收记录](docs/validation/2026-11-02-assistant-real-runtime.md)。
 9. ✅ `knowledge-server`（知识库：可插拔的知识来源与解析、摄取管线、混合检索与
    AgenticRAG 编排、知识库对话与语音输入。已部署跑通，见
    [`docs/KNOWLEDGE_BASE_GUIDE.md`](docs/KNOWLEDGE_BASE_GUIDE.md)）
