@@ -1,4 +1,4 @@
-/** @fileoverview 大屏离线点位绑定工作簿、CSV 模板及其导入。 */
+/** @fileoverview 大屏离线点位与台账列绑定工作簿、CSV 模板及其导入。 */
 import { checkXlsxArchive, MAX_XLSX_FILE_BYTES } from '@/utils/checkXlsxArchive'
 import type ExcelJS from 'exceljs'
 import {
@@ -10,10 +10,12 @@ import type {
   OfflineBindingPoint,
   OfflineBindingRow,
   OfflineBindingSlot,
+  OfflineDatasetColumn,
 } from './offlineBindingTypes'
 
 const BINDINGS = '待绑定'
 const POINTS = '服务器点位'
+const DATASET_COLUMNS_SHEET = '服务器台账列'
 const DASHBOARD_ID = '大屏ID'
 const VERSION = '大屏版本'
 const NODE_ID = '节点ID'
@@ -21,6 +23,8 @@ const FIELD_KEY = '绑定槽'
 const ENTITY_ID = '实体ID'
 const TARGET_SOURCE = '目标数据源编码'
 const TARGET_POINT = '目标点位编码'
+const TARGET_DATASET = '目标台账编码'
+const TARGET_COLUMN = '目标列标识'
 const ENTITY_PREFIX = 'id:'
 const REQUIRED_COLUMNS = [
   DASHBOARD_ID,
@@ -30,6 +34,12 @@ const REQUIRED_COLUMNS = [
   ENTITY_ID,
   TARGET_SOURCE,
   TARGET_POINT,
+] as const
+const TARGET_COLUMNS = [
+  [TARGET_SOURCE, 22],
+  [TARGET_POINT, 28],
+  [TARGET_DATASET, 22],
+  [TARGET_COLUMN, 28],
 ] as const
 const BINDING_COLUMNS = [
   [DASHBOARD_ID, 39],
@@ -41,10 +51,29 @@ const BINDING_COLUMNS = [
   ['绑定槽名称', 28],
   ['绑定来源', 14],
   ['数据类型', 12],
-  ['当前点位身份', 54],
-  [TARGET_SOURCE, 22],
-  [TARGET_POINT, 28],
+  ['当前点位或台账列身份', 54],
+  ...TARGET_COLUMNS,
 ] as const
+const DATASET_COLUMNS = [
+  ['台账编码', 22],
+  ['台账名称', 24],
+  ['列标识', 26],
+  ['列名称', 28],
+  ['数据类型', 13],
+  ['单位', 12],
+  ['列来源', 14],
+  ['服务器台账列身份', 40],
+] as const
+const SOURCE_NAMES = {
+  opcua: '实时',
+  archive: '历史',
+  dataset: '台账最新值',
+}
+const DATASET_SOURCE_NAMES = {
+  manual: '人工录入',
+  point: '点位聚合',
+  formula: '公式',
+}
 const POINT_COLUMNS = [
   ['数据源编码', 21],
   ['数据源名称', 25],
@@ -60,8 +89,11 @@ const XLSX_MIME =
   'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
 const MAX_COLUMNS = 32
 
-type RequiredColumn = (typeof REQUIRED_COLUMNS)[number]
-type ReadCell = (column: RequiredColumn) => string
+type BindingColumn =
+  | (typeof REQUIRED_COLUMNS)[number]
+  | typeof TARGET_DATASET
+  | typeof TARGET_COLUMN
+type ReadCell = (column: BindingColumn) => string
 type Column = readonly [label: string, width: number]
 
 interface BindingTemplate {
@@ -71,7 +103,8 @@ interface BindingTemplate {
 }
 
 interface BindingWorkbook extends BindingTemplate {
-  points: readonly OfflineBindingPoint[]
+  points?: readonly OfflineBindingPoint[]
+  datasetColumns?: readonly OfflineDatasetColumn[]
 }
 
 function bindingValues(input: BindingTemplate) {
@@ -85,9 +118,11 @@ function bindingValues(input: BindingTemplate) {
     slot.entityId === '' ? '' : `${ENTITY_PREFIX}${slot.entityId}`,
     slot.nodeLabel,
     slot.slotLabel,
-    slot.sourceKind === 'archive' ? '历史' : '实时',
+    SOURCE_NAMES[slot.sourceKind],
     slot.dataType,
-    slot.currentNodeKey ?? '',
+    slot.currentDatasetKey ?? slot.currentNodeKey ?? '',
+    '',
+    '',
     '',
     '',
   ])
@@ -131,11 +166,15 @@ function addSheet(
 
 function addBindings(book: ExcelJS.Workbook, input: BindingTemplate): void {
   const sheet = addSheet(book, BINDINGS, BINDING_COLUMNS)
-  const targetColumns = [BINDING_COLUMNS.length - 1, BINDING_COLUMNS.length]
+  const firstTargetColumn = BINDING_COLUMNS.length - TARGET_COLUMNS.length + 1
   for (const values of bindingValues(input)) {
     const row = sheet.addRow(values)
     row.getCell(2).numFmt = '0'
-    for (const column of targetColumns) {
+    for (
+      let column = firstTargetColumn;
+      column <= BINDING_COLUMNS.length;
+      column += 1
+    ) {
       row.getCell(column).fill = {
         type: 'pattern',
         pattern: 'solid',
@@ -173,13 +212,38 @@ function addPoints(
   }
 }
 
+function addDatasets(
+  book: ExcelJS.Workbook,
+  columns: readonly OfflineDatasetColumn[],
+): void {
+  const sheet = addSheet(book, DATASET_COLUMNS_SHEET, DATASET_COLUMNS)
+  for (const column of columns) {
+    sheet.addRow([
+      column.tableCode,
+      column.tableName,
+      column.columnKey,
+      column.name,
+      column.dataType,
+      column.unit ?? '',
+      DATASET_SOURCE_NAMES[column.source],
+      column.datasetKey,
+    ])
+  }
+  sheet.autoFilter = {
+    from: 'A1',
+    to: { row: sheet.rowCount, column: DATASET_COLUMNS.length },
+  }
+}
+
 export async function exportOfflineBindingWorkbook(
   input: BindingWorkbook,
 ): Promise<Blob> {
   const { default: Excel } = await import('exceljs')
   const book = new Excel.Workbook()
   addBindings(book, input)
-  addPoints(book, input.points)
+  if (input.points !== undefined) addPoints(book, input.points)
+  if (input.datasetColumns !== undefined)
+    addDatasets(book, input.datasetColumns)
   const bytes = new Uint8Array(await book.xlsx.writeBuffer())
   try {
     await checkXlsxArchive(bytes.buffer)
@@ -198,13 +262,28 @@ function findColumns(headers: readonly string[]) {
   }
   const missing = REQUIRED_COLUMNS.filter((title) => !columns.has(title))
   if (missing.length > 0) throw new Error(`绑定表缺少列：${missing.join('、')}`)
-  return (title: RequiredColumn) => columns.get(title) ?? -1
+  if (columns.has(TARGET_DATASET) !== columns.has(TARGET_COLUMN))
+    throw new Error(
+      `台账绑定表头须同时包含「${TARGET_DATASET}」和「${TARGET_COLUMN}」`,
+    )
+  return (title: BindingColumn) => columns.get(title)
+}
+
+function readTargets(get: ReadCell) {
+  const targetDatasetCode = get(TARGET_DATASET).trim()
+  const targetColumnKey = get(TARGET_COLUMN).trim()
+  return {
+    targetSourceCode: get(TARGET_SOURCE).trim(),
+    targetPointCode: get(TARGET_POINT).trim(),
+    ...(targetDatasetCode === '' && targetColumnKey === ''
+      ? {}
+      : { targetDatasetCode, targetColumnKey }),
+  }
 }
 
 function readRow(get: ReadCell, rowNumber: number): OfflineBindingRow | null {
-  const targetSourceCode = get(TARGET_SOURCE).trim()
-  const targetPointCode = get(TARGET_POINT).trim()
-  if (targetSourceCode === '' && targetPointCode === '') return null
+  const targets = readTargets(get)
+  if (Object.values(targets).every((value) => value === '')) return null
   const dashboardId = get(DASHBOARD_ID).trim()
   const rawVersion = get(VERSION).trim()
   const dashboardVersion = Number(rawVersion)
@@ -223,8 +302,7 @@ function readRow(get: ReadCell, rowNumber: number): OfflineBindingRow | null {
     entityId: entityId.startsWith(ENTITY_PREFIX)
       ? entityId.slice(ENTITY_PREFIX.length)
       : entityId,
-    targetSourceCode,
-    targetPointCode,
+    ...targets,
     rowNumber,
   }
 }
@@ -235,7 +313,7 @@ function xlsxText(cell: ExcelJS.Cell, title: string): string {
   if (typeof value === 'string') return value
   if (title === VERSION && typeof value === 'number') return String(value)
   throw new Error(
-    `第 ${cell.row} 行「${title}」请填写文本。点位编码中的前导零应完整保留。`,
+    `第 ${cell.row} 行「${title}」请填写文本。编码和列标识中的前导零应完整保留。`,
   )
 }
 
@@ -267,10 +345,10 @@ async function readWorkbook(buffer: ArrayBuffer): Promise<OfflineBindingRow[]> {
   const result: OfflineBindingRow[] = []
   for (let rowNumber = 2; rowNumber <= sheet.rowCount; rowNumber += 1) {
     const row = sheet.getRow(rowNumber)
-    const entry = readRow(
-      (title) => xlsxText(row.getCell(column(title) + 1), title),
-      rowNumber,
-    )
+    const entry = readRow((title) => {
+      const index = column(title)
+      return index === undefined ? '' : xlsxText(row.getCell(index + 1), title)
+    }, rowNumber)
     if (entry !== null) result.push(entry)
   }
   return result
@@ -292,10 +370,10 @@ function readCsv(buffer: ArrayBuffer): OfflineBindingRow[] {
   for (const row of rows) {
     if (row.cells.length > head.cells.length)
       throw new Error(`第 ${row.rowNumber} 行的列数多于表头`)
-    const entry = readRow(
-      (title) => row.cells[column(title)] ?? '',
-      row.rowNumber,
-    )
+    const entry = readRow((title) => {
+      const index = column(title)
+      return index === undefined ? '' : (row.cells[index] ?? '')
+    }, row.rowNumber)
     if (entry !== null) result.push(entry)
   }
   return result

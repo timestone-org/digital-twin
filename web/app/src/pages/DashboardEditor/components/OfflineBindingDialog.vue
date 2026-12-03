@@ -32,8 +32,8 @@ const emit = defineEmits<{
 
 const columns: readonly DtTableColumn[] = [
   { key: 'slot', label: '行号与绑定槽', width: '25%' },
-  { key: 'before', label: '原点位', width: '23%' },
-  { key: 'after', label: '目标点位', width: '27%' },
+  { key: 'before', label: '原来源', width: '23%' },
+  { key: 'after', label: '目标来源', width: '27%' },
   { key: 'result', label: '校验结果', width: '25%' },
 ]
 
@@ -75,9 +75,9 @@ function select(files: File[]): void {
   >
     <div class="flex flex-col gap-4">
       <p class="text-sm text-text-secondary">
-        Excel 同时包含待绑定槽位和服务器点位。使用 CSV 时请保存为
-        UTF-8，并将编码列设为文本。
-        只填写目标数据源编码和目标点位编码，空白行保留原绑定。
+        同一份表可回填采集实时值、采集历史和台账最新值。Excel
+        附带可读取的服务器目录。 每行填写一组目标编码，空白行保留原绑定。使用
+        CSV 时请保存为 UTF-8，并将编码列设为文本。
       </p>
       <div class="flex flex-wrap items-center gap-2">
         <DtButton
@@ -113,7 +113,7 @@ function select(files: File[]): void {
         {{ blocked }}
       </DtNotice>
       <DtNotice v-else-if="working === 'preview'">
-        正在核对大屏版本、绑定槽和服务器点位…
+        正在核对大屏版本、绑定槽和服务器目录…
       </DtNotice>
 
       <div v-if="review" class="flex flex-col gap-3">

@@ -3,9 +3,10 @@ import type {
   BindingDataType,
   CollectPoint,
   DashboardNodePayload,
+  DatasetColumn,
 } from '@dt/contracts'
 
-export type OfflineBindingKind = 'opcua' | 'archive'
+export type OfflineBindingKind = 'opcua' | 'archive' | 'dataset'
 
 export interface OfflineBindingSlot {
   nodeId: string
@@ -16,6 +17,7 @@ export interface OfflineBindingSlot {
   sourceKind: OfflineBindingKind
   dataType: BindingDataType
   currentNodeKey: string | null
+  currentDatasetKey: string | null
 }
 
 export interface OfflineBindingPoint {
@@ -30,6 +32,22 @@ export interface OfflineBindingPoint {
   nodeKey: string
 }
 
+export interface OfflineDatasetColumn {
+  tableCode: string
+  tableName: string
+  columnKey: string
+  name: string
+  unit: string | null
+  dataType: DatasetColumn['data_type']
+  source: DatasetColumn['source']
+  datasetKey: string
+}
+
+export interface OfflineBindingAccess {
+  collect: boolean
+  dataset: boolean
+}
+
 export interface OfflineBindingRow {
   dashboardId: string
   dashboardVersion: number
@@ -38,6 +56,8 @@ export interface OfflineBindingRow {
   entityId: string
   targetSourceCode: string
   targetPointCode: string
+  targetDatasetCode?: string
+  targetColumnKey?: string
   rowNumber: number
 }
 

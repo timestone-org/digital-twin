@@ -126,12 +126,17 @@ const ops = createEditorPageOps({
   getManifest,
 })
 
+const offlineAccess = computed(() => ({
+  collect: auth.can([PERMISSION_CODES.collectView]),
+  dataset: auth.can([PERMISSION_CODES.datasetView]),
+}))
 const offline = useOfflineBindings({
   file,
   editor,
   getManifest,
+  access: () => offlineAccess.value,
   isMetaDirty: () => meta.isDirty.value,
-  onSaved: (count) => toast.success(`已保存 ${count} 条点位绑定`),
+  onSaved: (count) => toast.success(`已保存 ${count} 条绑定`),
 })
 
 const extras = useEditorExtras({
@@ -195,7 +200,7 @@ onUnmounted(file.dispose)
         :can-redo="editor.canRedo.value"
         :saving="file.saving.value"
         :has-conflict="file.conflict.value !== null"
-        :show-offline-bindings="auth.can([PERMISSION_CODES.collectView])"
+        :show-offline-bindings="offlineAccess.collect || offlineAccess.dataset"
         :zoom="zoom"
         :fit-scale="fitScale"
         :snap="snap"

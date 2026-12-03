@@ -8,6 +8,7 @@ import type { DashboardEditor } from '@/composables/useDashboardEditor'
 import { useRacedFetch } from '@/composables/useRacedFetch'
 import { toLayoutInput } from '@/features/dashboard/editorDoc'
 import { useWorkspacePage } from '@/features/workspace/context'
+import type { OfflineBindingAccess } from './offlineBindingTypes'
 import {
   buildTemplate,
   downloadTemplate,
@@ -23,6 +24,7 @@ interface OfflineBindingDeps {
   editor: DashboardEditor
   isMetaDirty: () => boolean
   getManifest: GetModuleManifest
+  access: () => OfflineBindingAccess
   onSaved: (count: number) => void
 }
 
@@ -147,7 +149,7 @@ async function applyBindings(
   // 在途助手操作可能改了草稿。保留草稿，阻止旧草稿覆盖已保存的绑定。
   else
     file.conflict.value =
-      '点位绑定已保存，期间大屏草稿发生改动，请重新加载后继续编辑'
+      '绑定已保存，期间大屏草稿发生改动，请重新加载后继续编辑'
   if (report) {
     session.close()
     deps.onSaved(prepared.plan.changeCount)
@@ -155,12 +157,12 @@ async function applyBindings(
 }
 
 function submissionError(file: DashboardDoc): string {
-  return file.conflict.value ?? file.error.value ?? '点位绑定保存失败'
+  return file.conflict.value ?? file.error.value ?? '绑定保存失败'
 }
 
 /** 在已保存的画布上准备、预览并提交点位绑定。 */
 export function useOfflineBindings(deps: OfflineBindingDeps) {
-  const { file, getManifest } = deps
+  const { file } = deps
   const session = useBindingSession(deps)
   return {
     open: session.open,
@@ -175,7 +177,7 @@ export function useOfflineBindings(deps: OfflineBindingDeps) {
         session,
         file.dashboard.value,
         format,
-        (opened, signal) => buildTemplate(format, opened, getManifest, signal),
+        (opened, signal) => buildTemplate(format, opened, deps, signal),
         downloadTemplate,
       ),
     preview: (input: File) => {
@@ -184,7 +186,7 @@ export function useOfflineBindings(deps: OfflineBindingDeps) {
         session,
         file.dashboard.value,
         'preview',
-        (opened, signal) => prepareImport(input, opened, getManifest, signal),
+        (opened, signal) => prepareImport(input, opened, deps, signal),
         (prepared) => {
           session.review.value = prepared
         },

@@ -8,12 +8,21 @@ import { describeError } from '@/composables/useAsyncList'
 import { VERSION_CONFLICT_MESSAGE } from '@/composables/useDashboardDoc'
 import { downloadBytes, downloadCsv } from '@/utils/downloadJson'
 
-import { loadOfflineBindingCatalog } from './offlineBindingCatalog'
 import {
+  loadOfflineBindingCatalog,
+  loadOfflineDatasetCatalog,
+} from './offlineBindingCatalog'
+import {
+  hasDatasetTarget,
+  hasPointTarget,
   listOfflineBindingSlots,
   planOfflineBindings,
 } from './offlineBindingPlan'
-import type { OfflineBindingPlan } from './offlineBindingTypes'
+import type {
+  OfflineBindingAccess,
+  OfflineBindingPlan,
+  OfflineBindingRow,
+} from './offlineBindingTypes'
 import {
   exportOfflineBindingCsv,
   exportOfflineBindingWorkbook,
@@ -28,6 +37,11 @@ export interface PendingImport {
 }
 
 export type ExportFormat = 'xlsx' | 'csv'
+
+interface OfflineTransferOptions {
+  getManifest: GetModuleManifest
+  access: () => OfflineBindingAccess
+}
 
 /** 明确提示文件错误，同时沿用服务端字段级错误的显示。 */
 export function operationError(caught: unknown): string {
@@ -49,43 +63,77 @@ async function readCurrentDashboard(
   return fresh
 }
 
-/** 生成下载所需字节，Excel 同时附带服务器点位目录。 */
+/** 生成下载所需字节，Excel 同时附带当前账号可读取的目录。 */
 export async function buildTemplate(
   format: ExportFormat,
   opened: DashboardPayload,
-  getManifest: GetModuleManifest,
+  options: OfflineTransferOptions,
   signal: AbortSignal,
 ): Promise<string | Blob> {
   const fresh = await readCurrentDashboard(opened, signal)
-  const slots = listOfflineBindingSlots(fresh.nodes, getManifest)
-  if (slots.length === 0) throw new Error('此大屏没有可导出的点位绑定槽')
+  const slots = listOfflineBindingSlots(fresh.nodes, options.getManifest)
+  if (slots.length === 0) throw new Error('此大屏没有可导出的绑定槽')
   const input = {
     dashboardId: fresh.id,
     dashboardVersion: fresh.rowVersion,
     slots,
   }
   if (format === 'csv') return exportOfflineBindingCsv(input)
-  const points = await loadOfflineBindingCatalog(signal)
-  return await exportOfflineBindingWorkbook({ ...input, points })
+  const access = options.access()
+  const [points, datasetColumns] = await Promise.all([
+    access.collect ? loadOfflineBindingCatalog(signal) : undefined,
+    access.dataset ? loadOfflineDatasetCatalog(signal) : undefined,
+  ])
+  return await exportOfflineBindingWorkbook({
+    ...input,
+    ...(points === undefined ? {} : { points }),
+    ...(datasetColumns === undefined ? {} : { datasetColumns }),
+  })
+}
+
+/** 预览只请求回填中用到的目录，双来源在同一批验证。 */
+function loadPreviewCatalogs(
+  rows: readonly OfflineBindingRow[],
+  access: OfflineBindingAccess,
+  signal: AbortSignal,
+) {
+  const needsPoints = rows.some(hasPointTarget)
+  const needsDataset = rows.some(hasDatasetTarget)
+  if (needsPoints && !access.collect)
+    throw new Error('缺少数据采集查看权限，无法校验目标点位')
+  if (needsDataset && !access.dataset)
+    throw new Error('缺少台账查看权限，无法校验目标台账列')
+  const wanted = new Set(
+    rows.flatMap((row) =>
+      row.targetDatasetCode ? [row.targetDatasetCode] : [],
+    ),
+  )
+  return Promise.all([
+    needsPoints ? loadOfflineBindingCatalog(signal) : [],
+    wanted.size > 0 ? loadOfflineDatasetCatalog(signal, wanted) : [],
+  ])
 }
 
 export async function prepareImport(
   input: File,
   opened: DashboardPayload,
-  getManifest: GetModuleManifest,
+  options: OfflineTransferOptions,
   signal: AbortSignal,
 ): Promise<PendingImport> {
   const rows = await readOfflineBindingFile(input)
   signal.throwIfAborted()
   const fresh = await readCurrentDashboard(opened, signal)
-  const slots = listOfflineBindingSlots(fresh.nodes, getManifest)
-  const points =
-    rows.length === 0 ? [] : await loadOfflineBindingCatalog(signal)
+  const slots = listOfflineBindingSlots(fresh.nodes, options.getManifest)
+  const [points, datasetColumns] = await loadPreviewCatalogs(
+    rows,
+    options.access(),
+    signal,
+  )
   return {
     fileName: input.name,
     dashboardId: fresh.id,
     rowVersion: fresh.rowVersion,
-    plan: planOfflineBindings(fresh, slots, points, rows),
+    plan: planOfflineBindings(fresh, slots, points, rows, datasetColumns),
   }
 }
 
