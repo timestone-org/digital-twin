@@ -129,7 +129,12 @@ async function create(): Promise<void> {
       <DtNotice v-if="error" intent="danger">{{ error }}</DtNotice>
     </div>
     <template #footer>
-      <DtButton variant="ghost" :disabled="busy" @click="emit('close')">
+      <DtButton
+        variant="ghost"
+        intent="neutral"
+        :disabled="busy"
+        @click="emit('close')"
+      >
         取消
       </DtButton>
       <DtButton :disabled="!valid || busy" @click="void create()">

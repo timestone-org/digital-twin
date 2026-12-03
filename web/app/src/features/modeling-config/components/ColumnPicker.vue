@@ -212,7 +212,7 @@ function move(key: string, direction: number): void {
 
     &--warn {
       border-color: var(--state-warning);
-      color: var(--state-warning);
+      color: var(--state-warning-on-surface);
     }
   }
 
@@ -225,7 +225,7 @@ function move(key: string, direction: number): void {
   }
 
   &__stray {
-    color: var(--state-warning);
+    color: var(--state-warning-on-surface);
   }
 
   &__note {

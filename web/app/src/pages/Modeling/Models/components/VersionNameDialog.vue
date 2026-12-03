@@ -44,7 +44,9 @@ watch(
       <DtTextarea v-model="description" label="模型说明" :rows="3" />
     </div>
     <template #footer>
-      <DtButton variant="ghost" @click="emit('close')">取消</DtButton>
+      <DtButton variant="ghost" intent="neutral" @click="emit('close')"
+        >取消</DtButton
+      >
       <DtButton
         :disabled="name.trim() === ''"
         :loading="props.isBusy"

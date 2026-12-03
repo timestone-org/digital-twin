@@ -83,7 +83,9 @@ watch(
       </section>
     </div>
     <template #footer>
-      <DtButton variant="ghost" @click="emit('close')">取消</DtButton>
+      <DtButton variant="ghost" intent="neutral" @click="emit('close')"
+        >取消</DtButton
+      >
       <DtButton
         :disabled="fxCode.trim() === ''"
         :loading="props.isBusy"
