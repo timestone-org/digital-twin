@@ -28,6 +28,7 @@ ACTION_BROWSE = "browse"
 # 一次收齐整棵子树，勾上层节点用。⚠ 与 browse 是两个动作而不是一个带开关的
 # 参数：两者的设备负载差着两个数量级、预算也不是一档
 ACTION_BROWSE_SUBTREE = "browse_subtree"
+ACTION_DISCOVER_CERTIFICATE = "discover_certificate"
 ACTION_READ = "read"
 ACTION_WRITE = "write"
 ACTION_VALIDATE = "validate"
@@ -37,6 +38,7 @@ ACTION_VALIDATE = "validate"
 ACTIONS = (
     ACTION_BROWSE,
     ACTION_BROWSE_SUBTREE,
+    ACTION_DISCOVER_CERTIFICATE,
     ACTION_READ,
     ACTION_WRITE,
     ACTION_VALIDATE,

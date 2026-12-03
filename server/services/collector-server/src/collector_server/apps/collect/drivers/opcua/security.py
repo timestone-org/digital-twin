@@ -2,6 +2,8 @@
 
 import asyncio
 import re
+from base64 import b64decode
+from binascii import Error as Base64Error
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from hashlib import sha256
@@ -24,6 +26,10 @@ from cryptography.hazmat.primitives.serialization import load_pem_private_key
 from collector_server.apps.collect.drivers.base import DriverConnection
 from collector_server.apps.collect.drivers.opcua.mapping import (
     UnsupportedSecurity,
+)
+from collectwire.opcua import (
+    MAX_CERTIFICATE_BASE64_CHARS,
+    MAX_CERTIFICATE_DER_BYTES,
 )
 
 FINGERPRINT_OPTION = "server_certificate_sha256"
@@ -142,15 +148,42 @@ def _san(certificate: x509.Certificate) -> x509.SubjectAlternativeName:
 
 
 def _server_certificate(
-    directory: Path, fingerprint: str, hostname: str
+    directory: Path,
+    fingerprint: str,
+    hostname: str,
+    certificate_der: str | None,
 ) -> bytes:
-    certificate = _read(
-        directory / "trusted" / f"{fingerprint}.der", "数据源的可信服务端证书"
-    )
+    if certificate_der is None:
+        certificate = _read(
+            directory / "trusted" / f"{fingerprint}.der",
+            "数据源的可信服务端证书",
+        )
+    else:
+        certificate = _decode_certificate(certificate_der)
     if sha256(certificate).hexdigest() != fingerprint:
         raise UnsupportedSecurity(
             "可信服务端证书与数据源配置的 SHA-256 指纹不一致"
         )
+    validate_server_certificate(certificate, hostname)
+    return certificate
+
+
+def _decode_certificate(encoded: str) -> bytes:
+    if len(encoded) > MAX_CERTIFICATE_BASE64_CHARS:
+        raise UnsupportedSecurity("已确认的服务端证书超过大小上限")
+    try:
+        certificate = b64decode(encoded, validate=True)
+    except (Base64Error, ValueError):
+        raise UnsupportedSecurity("已确认的服务端证书编码无效") from None
+    if len(certificate) > MAX_CERTIFICATE_DER_BYTES:
+        raise UnsupportedSecurity("已确认的服务端证书超过大小上限")
+    return certificate
+
+
+def validate_server_certificate(
+    certificate: bytes, hostname: str, application_uri: str | None = None
+) -> None:
+    """验证端点证书。Args: certificate, hostname, application_uri。"""
     parsed = _certificate(certificate, "服务端应用证书")
     names = _san(parsed)
     try:
@@ -164,21 +197,30 @@ def _server_certificate(
         matches = address in names.get_values_for_type(x509.IPAddress)
     if not matches:
         raise UnsupportedSecurity("Endpoint 主机名与可信服务端证书不一致")
-    return certificate
+    if (
+        application_uri is not None
+        and application_uri
+        not in names.get_values_for_type(x509.UniformResourceIdentifier)
+    ):
+        raise UnsupportedSecurity("Endpoint Application URI 与服务端证书不一致")
 
 
 async def configure_security(
-    client: Client, directory: Path, fingerprint: str
+    client: Client,
+    directory: Path,
+    fingerprint: str,
+    certificate_der: str | None = None,
 ) -> None:
     """在建连前装配应用身份和可信服务端证书。
 
-    Args: client, directory, fingerprint。
+    Args: client, directory, fingerprint, certificate_der。
     """
     server_cert = await asyncio.to_thread(
         _server_certificate,
         directory,
         fingerprint,
         client.server_url.hostname or "",
+        certificate_der,
     )
     identity = await asyncio.to_thread(load_identity, directory)
     client.application_uri = identity.application_uri
