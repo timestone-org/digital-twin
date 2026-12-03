@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import type { VueWrapper } from '@vue/test-utils'
 import type {
+  CollectCertificateDiscovery,
   CollectProtocol,
   CollectSource,
   CollectSourceCreateInput,
@@ -342,4 +343,40 @@ it('更换端点后清除原有指纹，避免把已确认的证书写入新端�
   await submit(wrapper, '保存')
   expect(wrapper.emitted('update')).toBeUndefined()
   expect(wrapper.text()).toContain('请填写服务端证书的 SHA-256 指纹')
+})
+
+it('换端点时取消旧证书请求，晚到的旧指纹不能覆盖预览', async () => {
+  const oldCertificate = {
+    sha256: 'a'.repeat(64),
+    certificate_der: 'b2xk',
+    application_uri: 'urn:test:old',
+  }
+  const newCertificate = {
+    sha256: 'b'.repeat(64),
+    certificate_der: 'bmV3',
+    application_uri: 'urn:test:new',
+  }
+  let resolveOld: ((value: CollectCertificateDiscovery) => void) | undefined
+  const oldRequest = new Promise<CollectCertificateDiscovery>((resolve) => {
+    resolveOld = resolve
+  })
+  const discover = vi
+    .spyOn(collectApi, 'discoverOpcuaCertificate')
+    .mockReturnValueOnce(oldRequest)
+    .mockResolvedValueOnce(newCertificate)
+  const wrapper = await render(null)
+
+  await fill(wrapper, 'opc.tcp://host:4840', 'opc.tcp://old:4840/')
+  await vi.waitFor(() => expect(discover).toHaveBeenCalledTimes(1))
+  const oldSignal = discover.mock.calls[0]?.[1]
+  await fill(wrapper, 'opc.tcp://host:4840', 'opc.tcp://new:4840/')
+  expect(oldSignal?.aborted).toBe(true)
+  await vi.waitFor(() =>
+    expect(wrapper.text()).toContain(newCertificate.sha256),
+  )
+
+  resolveOld?.(oldCertificate)
+  await flushPromises()
+  expect(wrapper.text()).not.toContain(oldCertificate.sha256)
+  expect(wrapper.text()).toContain(newCertificate.sha256)
 })

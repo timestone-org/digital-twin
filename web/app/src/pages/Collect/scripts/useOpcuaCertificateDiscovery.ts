@@ -1,8 +1,9 @@
 /** @fileoverview OPC UA 证书预览，端点变化或表单关闭时撤销旧请求。 */
-import { ref, watch, type ComputedRef } from 'vue'
+import { onScopeDispose, ref, watch, type ComputedRef } from 'vue'
 
 import type { CollectCertificateDiscovery } from '@dt/contracts'
 import { discoverOpcuaCertificate } from '@/api/collect'
+import { useRacedFetch } from '@/composables/useRacedFetch'
 
 const DISCOVERY_DELAY_MS = 500
 
@@ -19,33 +20,40 @@ export function useOpcuaCertificateDiscovery(
   const isLoading = ref(false)
   const revision = ref(0)
 
-  async function load(endpoint: string, signal: AbortSignal): Promise<void> {
-    try {
-      const certificate = await discoverOpcuaCertificate(endpoint, signal)
-      if (!signal.aborted) preview.value = { ...certificate, endpoint }
-    } catch (cause) {
-      if (!signal.aborted)
+  const raced = useRacedFetch()
+
+  function load(endpoint: string): Promise<void> {
+    return raced.run((signal) => discoverOpcuaCertificate(endpoint, signal), {
+      ok: (certificate) => {
+        preview.value = { ...certificate, endpoint }
+      },
+      fail: (cause) => {
         error.value =
           cause instanceof Error ? cause.message : '读取服务端证书失败'
-    } finally {
-      if (!signal.aborted) isLoading.value = false
-    }
+      },
+      settled: () => {
+        isLoading.value = false
+      },
+    })
   }
 
-  watch([target, revision], ([endpoint], _, onCleanup) => {
-    preview.value = null
-    error.value = null
-    isLoading.value = endpoint !== null
-    if (endpoint === null) return
-    const controller = new AbortController()
-    const timer = setTimeout(() => {
-      void load(endpoint, controller.signal)
-    }, DISCOVERY_DELAY_MS)
-    onCleanup(() => {
-      clearTimeout(timer)
-      controller.abort()
-    })
-  })
+  const stopDiscovery = watch(
+    [target, revision],
+    ([endpoint], _, onCleanup) => {
+      preview.value = null
+      error.value = null
+      isLoading.value = endpoint !== null
+      if (endpoint === null) return
+      const timer = setTimeout(() => {
+        void load(endpoint)
+      }, DISCOVERY_DELAY_MS)
+      onCleanup(() => {
+        clearTimeout(timer)
+        raced.cancel()
+      })
+    },
+  )
+  onScopeDispose(stopDiscovery)
 
   function reload(): void {
     revision.value += 1
