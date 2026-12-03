@@ -39,7 +39,17 @@ from pathlib import Path
 
 from asyncua import Server, ua
 from asyncua.common.utils import ServiceError
+from asyncua.server.internal_session import InternalSession
 from cryptography.hazmat.primitives.serialization import Encoding
+
+
+create_session = InternalSession.create_session
+
+
+async def require_server_uri(self, params, sockname=None):
+    if params.ServerUri != 'urn:test:aveva':
+        raise ServiceError(ua.StatusCodes.BadServerUriInvalid)
+    return await create_session(self, params, sockname)
 
 
 async def main():
@@ -54,6 +64,7 @@ async def main():
             raise ServiceError(ua.StatusCodes.BadCertificateUriInvalid)
         (root / 'client-connected').touch()
 
+    InternalSession.create_session = require_server_uri
     server = Server()
     await server.init()
     await server.set_application_uri('urn:test:aveva')
