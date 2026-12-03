@@ -254,7 +254,7 @@ async function create(): Promise<void> {
         <DtButton size="sm" variant="ghost" @click="discard">
           放弃此次导入
         </DtButton>
-        <p class="text-sm text-secondary">
+        <p class="text-sm text-text-secondary">
           放弃会清除本标签页的恢复记录，已提交的后台任务仍会完成。
         </p>
       </div>

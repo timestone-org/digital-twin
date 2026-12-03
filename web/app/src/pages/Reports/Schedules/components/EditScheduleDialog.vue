@@ -115,13 +115,13 @@ async function save(): Promise<void> {
     <template #footer>
       <DtButton
         variant="ghost"
-        size="sm"
+        intent="neutral"
         :disabled="isSaving"
         @click="close(false)"
       >
         取消
       </DtButton>
-      <DtButton size="sm" :loading="isSaving" @click="save">保存规则</DtButton>
+      <DtButton :loading="isSaving" @click="save">保存规则</DtButton>
     </template>
   </DtModal>
 </template>

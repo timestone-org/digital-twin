@@ -103,7 +103,9 @@ it('新模板尚未加载时不能保存旧模板内容', async () => {
   wrapper.unmount()
 })
 
-function setupEditor(): void {
+function setupEditor(
+  permissions = ['report:view', 'report:manage', 'report:render'],
+): void {
   setActivePinia(createPinia())
   const auth = useAuthStore()
   auth.accessToken = 'token'
@@ -119,9 +121,9 @@ function setupEditor(): void {
     created_at: stamp,
     updated_at: stamp,
     role: { id: 'r', name: 'admin', description: null, is_builtin: true },
-    permissions: ['report:view', 'report:manage', 'report:render'],
+    permissions,
     direct_permissions: [],
-    role_permissions: ['report:view', 'report:manage', 'report:render'],
+    role_permissions: permissions,
   }
   vi.spyOn(dataset, 'listDatasetTables').mockResolvedValue({
     items: [],
@@ -135,6 +137,39 @@ function setupEditor(): void {
   })
   useRoute().params['templateId'] = 'r1'
 }
+
+it.each([
+  {
+    permissions: ['report:view', 'report:manage', 'report:render'],
+    save: 'outline',
+    generate: 'solid',
+  },
+  { permissions: ['report:view', 'report:manage'], save: 'solid' },
+  { permissions: ['report:view', 'report:render'], generate: 'solid' },
+])(
+  '可见权限决定保存与生成的主操作层级（$permissions）',
+  async ({ permissions, save, generate }) => {
+    setupEditor(permissions)
+    vi.spyOn(api, 'getReport').mockResolvedValue(template('r1'))
+    const wrapper = mount(EditorPage, { global: { stubs: { teleport: true } } })
+    try {
+      await flushPromises()
+      const buttons = wrapper.findAllComponents(DtButton)
+      expect(
+        buttons
+          .find((button) => button.text() === '保存模板')
+          ?.props('variant'),
+      ).toBe(save)
+      expect(
+        buttons
+          .find((button) => button.text() === '生成已保存模板')
+          ?.props('variant'),
+      ).toBe(generate)
+    } finally {
+      wrapper.unmount()
+    }
+  },
+)
 
 it('加载模板时按业务时区初始化当前报告期', async () => {
   vi.useFakeTimers()

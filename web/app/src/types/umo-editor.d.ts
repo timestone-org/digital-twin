@@ -22,6 +22,7 @@ declare module '@umoteam/editor' {
     }>
     page?: Record<string, unknown>
     toolbar?: {
+      showSaveLabel?: boolean
       menus?: (
         'base' | 'insert' | 'table' | 'tools' | 'page' | 'view' | 'export'
       )[]

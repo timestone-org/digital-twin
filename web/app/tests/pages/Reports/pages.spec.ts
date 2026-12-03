@@ -170,6 +170,30 @@ describe('报告页面', () => {
     expect(routing.push).toHaveBeenCalledWith('/reports/templates/r1')
     wrapper.unmount()
   })
+  it('生成记录加载失败后可以重试并查看记录', async () => {
+    vi.spyOn(api, 'listReportRenders')
+      .mockRejectedValueOnce(new Error('暂时无法读取报告生成记录'))
+      .mockResolvedValue({
+        items: [job('succeeded')],
+        next: null,
+        has_more: false,
+      })
+    const wrapper = mount(Renders, { global: { stubs: { teleport: true } } })
+    try {
+      await flushPromises()
+      expect(wrapper.text()).toContain('加载失败')
+      await wrapper
+        .findAll('button')
+        .find((button) => button.text() === '重试')
+        ?.trigger('click')
+      await flushPromises()
+
+      expect(wrapper.text()).toContain('能耗月报')
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
   it('生成中自动刷新，卸载之后停止', async () => {
     vi.useFakeTimers()
     vi.spyOn(api, 'listReportRenders').mockResolvedValue({

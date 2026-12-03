@@ -149,16 +149,11 @@ function forgetDownload(id: string): void {
     subtitle="任务状态与 Word 产物"
   >
     <template #actions>
-      <RouterLink v-slot="{ navigate }" to="/reports" custom>
-        <DtButton variant="ghost" size="sm" icon="table" @click="navigate">
-          报告模板
-        </DtButton>
-      </RouterLink>
       <DtIconButton
         size="sm"
         :loading="loading"
-        variant="solid"
-        intent="primary"
+        variant="ghost"
+        intent="neutral"
         icon="refresh-cw"
         label="刷新"
         @click="reload()"
@@ -176,6 +171,7 @@ function forgetDownload(id: string): void {
           title: '还没有生成记录',
           hint: '从报告编辑页选择报告期并生成后，任务状态与 Word 产物会显示在这里。',
         }"
+        @retry="reload()"
       >
         <template #cell-template="{ row }">
           <RouterLink

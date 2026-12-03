@@ -125,7 +125,7 @@ function removeRow(id: string): void {
   />
   <template v-if="props.form.source">
     <div v-if="isTable" class="dt-form-grid__wide flex flex-col gap-2">
-      <p class="text-sm text-secondary">要显示的列（按勾选顺序排列）</p>
+      <p class="text-sm text-text-secondary">要显示的列（按勾选顺序排列）</p>
       <div class="flex flex-wrap gap-x-4 gap-y-1">
         <DtCheckbox
           v-for="column in columns"
@@ -159,7 +159,7 @@ function removeRow(id: string): void {
         @update:model-value="emit('patch', { categoryKey: $event })"
       />
       <div class="dt-form-grid__wide flex flex-col gap-2">
-        <p class="text-sm text-secondary">
+        <p class="text-sm text-text-secondary">
           {{
             props.form.xAxis === 'field'
               ? '数据项（每项是图上的一根柱/一块扇区）'
@@ -212,7 +212,7 @@ function removeRow(id: string): void {
         >
           添加{{ props.form.xAxis === 'field' ? '数据项' : '序列' }}
         </DtButton>
-        <p v-if="!numberOptions.length" class="text-sm text-secondary">
+        <p v-if="!numberOptions.length" class="text-sm text-text-secondary">
           该来源没有数值字段；图表只能使用数值字段。
         </p>
       </div>

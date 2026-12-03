@@ -97,6 +97,7 @@ const isDirty = computed(
 useUnsavedGuard(() => isDirty.value)
 useWorkspaceGuard(confirmLeave)
 const canEdit = computed(() => auth.can([PERMISSION_CODES.reportManage]))
+const canGenerate = computed(() => auth.can([PERMISSION_CODES.reportRender]))
 const id = computed(() => String(route.params['templateId'] ?? ''))
 const ai = useAiPanel({
   surface: () =>
@@ -331,6 +332,7 @@ async function previewForAssistant(
         <DtButton
           :loading="isBusy"
           :disabled="!template"
+          :variant="canGenerate ? 'outline' : 'solid'"
           size="sm"
           icon="save"
           @click="save"
@@ -362,7 +364,7 @@ async function previewForAssistant(
       </DtNotice>
       <div
         v-if="template"
-        class="flex flex-wrap items-center gap-3 text-sm text-secondary"
+        class="flex flex-wrap items-center gap-3 text-sm text-text-secondary"
       >
         <DtTag :intent="isDirty ? 'warning' : 'success'">{{
           isDirty ? '有未保存修改' : '模板已保存'

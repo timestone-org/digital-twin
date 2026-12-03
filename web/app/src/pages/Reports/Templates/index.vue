@@ -105,32 +105,46 @@ async function remove(id: string): Promise<void> {
   <AppShell title="自动报告" subtitle="模板与报告期生成 Word 文档">
     <template #actions>
       <RouterLink v-slot="{ navigate }" to="/reports/renders" custom>
-        <DtButton variant="ghost" size="sm" icon="activity" @click="navigate">
+        <DtButton
+          variant="ghost"
+          intent="neutral"
+          size="sm"
+          icon="activity"
+          @click="navigate"
+        >
           生成记录
         </DtButton>
       </RouterLink>
       <RouterLink v-slot="{ navigate }" to="/reports/schedules" custom>
-        <DtButton variant="ghost" size="sm" icon="calendar" @click="navigate">
+        <DtButton
+          variant="ghost"
+          intent="neutral"
+          size="sm"
+          icon="calendar"
+          @click="navigate"
+        >
           定时规则
         </DtButton>
       </RouterLink>
       <PermGuard :codes="[PERMISSION_CODES.reportManage]">
         <DtButton
           variant="ghost"
+          intent="neutral"
           size="sm"
           icon="upload"
           @click="isImportOpen = true"
         >
           导入 Word
         </DtButton>
-        <DtIconButton
+        <DtButton
           size="sm"
           variant="solid"
           intent="primary"
           icon="plus"
-          label="新建模板"
           @click="isOpen = true"
-        />
+        >
+          新建模板
+        </DtButton>
       </PermGuard>
     </template>
     <div class="flex h-full min-h-0 flex-col gap-4">

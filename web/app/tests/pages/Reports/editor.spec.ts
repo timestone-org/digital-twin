@@ -114,6 +114,7 @@ describe('报告编辑器', () => {
     expect(wrapper.text()).toContain('{本期}')
     const umo = wrapper.findComponent({ name: 'UmoEditorStub' })
     expect(umo.props('toolbar')).toEqual({
+      showSaveLabel: false,
       menus: ['base', 'insert', 'table', 'tools', 'page', 'view'],
     })
     expect(umo.props('disableExtensions')).toEqual(['share', 'exportPDF'])
@@ -222,6 +223,47 @@ describe('报告编辑器', () => {
     })
     expect(saveDocument).toHaveBeenCalledOnce()
     wrapper.unmount()
+  })
+
+  it.each([{ ctrlKey: true }, { metaKey: true }])(
+    '在编辑器中按保存快捷键时使用页面的保存回调（%j）',
+    async (modifier) => {
+      const saveDocument = vi
+        .fn<() => Promise<boolean>>()
+        .mockResolvedValue(true)
+      const wrapper = mount(ReportEditor, {
+        props: { modelValue: blank, saveDocument },
+      })
+      try {
+        await wrapper
+          .get('.umo-stub')
+          .trigger('keydown', { key: 's', ...modifier })
+        await flushPromises()
+
+        expect(saveDocument).toHaveBeenCalledOnce()
+      } finally {
+        wrapper.unmount()
+      }
+    },
+  )
+
+  it('普通输入、重复按键与只读正文不会触发保存', async () => {
+    const saveDocument = vi.fn<() => Promise<boolean>>().mockResolvedValue(true)
+    const wrapper = mount(ReportEditor, {
+      props: { modelValue: blank, saveDocument },
+    })
+    try {
+      const editor = wrapper.get('.umo-stub')
+      await editor.trigger('keydown', { key: 's' })
+      await editor.trigger('keydown', { key: 's', ctrlKey: true, repeat: true })
+      await wrapper.setProps({ disabled: true })
+      await editor.trigger('keydown', { key: 's', ctrlKey: true })
+      await flushPromises()
+
+      expect(saveDocument).not.toHaveBeenCalled()
+    } finally {
+      wrapper.unmount()
+    }
   })
 
   it('水印颜色从固定纸张墨色 token 取值', async () => {

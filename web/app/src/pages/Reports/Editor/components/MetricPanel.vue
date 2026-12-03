@@ -132,7 +132,7 @@ function describe(metric: ReportMetric): string {
 <template>
   <DtCard title="报告指标" icon="activity" padding="sm">
     <div class="flex flex-col gap-3">
-      <p class="text-sm text-secondary">
+      <p class="text-sm text-text-secondary">
         从台账或下方 API 数据源选择字段，配置一次后可在正文中重复插入。
       </p>
       <DtButton
@@ -187,11 +187,13 @@ function describe(metric: ReportMetric): string {
             @click="remove(metric)"
           />
         </div>
-        <p class="break-words text-sm text-secondary">{{ describe(metric) }}</p>
+        <p class="break-words text-sm text-text-secondary">
+          {{ describe(metric) }}
+        </p>
       </div>
       <p
         v-if="query && !matched.length"
-        class="text-center text-sm text-secondary"
+        class="text-center text-sm text-text-secondary"
       >
         没有匹配的指标
       </p>

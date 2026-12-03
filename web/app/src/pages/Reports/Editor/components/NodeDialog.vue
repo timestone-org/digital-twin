@@ -229,16 +229,19 @@ function submit(): void {
             />
           </div>
         </DtDisclosure>
-        <p v-if="isApi" class="dt-form-grid__wide text-sm text-secondary">
+        <p v-if="isApi" class="dt-form-grid__wide text-sm text-text-secondary">
           第三方 API 的报告期在数据来源里设置（复制来源并设为上期即可做环比）。
         </p>
       </template>
-      <p v-if="props.node" class="dt-form-grid__wide text-sm text-secondary">
+      <p
+        v-if="props.node"
+        class="dt-form-grid__wide text-sm text-text-secondary"
+      >
         仅修改当前这一处内容；应用后请保存模板，试算后正文里即显示新数据。
       </p>
     </div>
     <template #footer>
-      <span v-if="problem" class="mr-auto text-sm text-secondary">
+      <span v-if="problem" class="mr-auto text-sm text-text-secondary">
         {{ problem }}
       </span>
       <DtButton size="sm" :disabled="!!problem" @click="submit">
