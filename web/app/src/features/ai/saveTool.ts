@@ -1,5 +1,5 @@
 /**
- * @fileoverview `dashboard.save` 的工具结果形状（docs/AI_ASSISTANT_V3_PLAN.md §2.1）。
+ * @fileoverview `dashboard.save` 的工具结果形状（docs/AI_ASSISTANT_DESIGN.md §4.2）。
  *
  * ⚠ 保存**必须**是一个工具：publisher 按落库的绑定组装推送计划，草稿里的绑定
  * 它一条都看不见——不保存的话，助手绑完一屏点，画面上一个数都不会变。

@@ -1,5 +1,5 @@
 /**
- * @fileoverview 照抄绑定的匹配逻辑（docs/AI_ASSISTANT_V3_PLAN.md §2.3）：
+ * @fileoverview 照抄绑定的匹配逻辑（docs/AI_ASSISTANT_DESIGN.md §4.2）：
  * 两组行 + 一种对齐方式 → 抄哪些、跳哪些。纯算，一条绑定都不写。
  *
  * ⚠ 抄的是**取数来源**，不是配置：单位、标题、阈值归 `set_config`。两件事混在

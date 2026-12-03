@@ -1,6 +1,6 @@
 /**
  * @fileoverview 绑点那一半里「读得准、看得见、存得下」的四件事：读绑定行、
- * 照抄绑定、读实时读数、落库（docs/AI_ASSISTANT_V3_PLAN.md §2.1–§2.4）。
+ * 照抄绑定、读实时读数、落库（docs/AI_ASSISTANT_DESIGN.md §4.2）。
  *
  * ⚠ 落库不另写一套：走页面现有的双轴保存，那份的顺序不变量（元数据轴先行、
  * 布局轴取推进后的版本）是唯一对的。
@@ -40,7 +40,7 @@ import {
 } from '@/features/ai/bindingReportQuery'
 import type { EditorToolDeps } from './aiSurfaceTypes'
 
-/** 这一半实现了哪些工具。⚠ 与规格书 §2 里的名字逐字相同。 */
+/** 当前工作面的绑定工具声明，契约见 docs/AI_ASSISTANT_DESIGN.md §4.2。 */
 export const BINDING_TOOLS = [
   'dashboard.read_bindings',
   'dashboard.copy_bindings',

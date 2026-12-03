@@ -46,7 +46,7 @@ export const TWIN_2D_TOOLS = [
 ] as const
 
 /**
- * 三类画布实体在快照里的单数写法（规格书 §2.5 的 `Brief.kind`）。
+ * 三类画布实体在快照里的单数写法（docs/AI_ASSISTANT_DESIGN.md §1.3.2 的 `Brief.kind`）。
  * ⚠ 与画布上的集合名分开写而不是就地削掉尾巴：靠削尾巴定规则，加第四类实体时
  * 会安静地错。
  */
@@ -95,7 +95,7 @@ function snapshotOf(deps: Twin2dSurfaceDeps): SurfaceSnapshot {
     style_count: config.styles.length,
     bound_count: deps.bindings().length,
     // ⚠ 单选那一格**留着**：会话是跨版本的，删掉它会让老前端发来的快照
-    //   在后端连选中项都读不出来（规格书 §2.5）。多选时给最后点的那一个,
+    //   在后端连选中项都读不出来（docs/AI_ASSISTANT_DESIGN.md §1.3.2）。多选时给最后点的那一个,
     //   与右栏检查器画的是同一个
     selected_id: selected.at(-1)?.id ?? null,
     selected_ids: selected.map((one) => one.id),

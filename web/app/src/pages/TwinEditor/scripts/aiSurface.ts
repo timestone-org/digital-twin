@@ -46,7 +46,7 @@ export const TWIN_TOOLS = [
 ] as const
 
 /**
- * 六类实体在快照里的单数写法（规格书 §2.5 的 `Brief.kind`）。
+ * 六类实体在快照里的单数写法（docs/AI_ASSISTANT_DESIGN.md §1.3.2 的 `Brief.kind`）。
  * ⚠ 与大纲的集合名分开写而不是就地削掉尾巴：`flows` 削出来是 `flow` 纯属巧合，
  * 靠这个巧合定规则，加第七类实体时会安静地错。
  */
@@ -104,7 +104,7 @@ function snapshotOf(deps: TwinSurfaceDeps): SurfaceSnapshot {
     flow_count: config.flows.length,
     bound_count: deps.bindings().length,
     // ⚠ 单选那一格**留着**：会话是跨版本的，删掉它会让老前端发来的快照
-    //   在后端连选中项都读不出来（规格书 §2.5）
+    //   在后端连选中项都读不出来（docs/AI_ASSISTANT_DESIGN.md §1.3.2）
     selected_id: brief?.id ?? null,
     selected_ids: brief === null ? [] : [brief.id],
     selected: brief === null ? [] : [brief],

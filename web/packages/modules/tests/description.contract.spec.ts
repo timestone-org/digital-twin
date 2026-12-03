@@ -3,7 +3,7 @@
  * 在类型上是可选的（测试夹具与第三方清单不必逐个补），完整性只能由本文件兜。
  * ⚠ 没有这道闸，新加的模块会悄悄地不带描述进服务端目录，而 AI 助手拿到的名片上
  * 只剩类型名与关键词——它于是靠模块名猜这块是干什么的，选错模块、配错字段，
- * 而两侧都不报错（AI_ASSISTANT_V3_PLAN §3）。
+ * 而两侧都不报错（docs/DASHBOARD_DESIGN.md 的模块描述规范）。
  */
 import { beforeAll, describe, expect, it } from 'vitest'
 
@@ -13,7 +13,7 @@ import { __resetModules, listModules } from '../src/registry'
 
 /**
  * 一段合格描述的字数下限。
- * ⚠ 规格要的是 3–6 句、答清「这是什么 / 什么时候别用它 / 槽怎么喂 / 真有的那条坑」，
+ * ⚠ 规格要求 3–4 句、答清「这是什么 / 什么时候别用它 / 槽怎么喂 / 真有的那条坑」，
  * 短于这个数的必然是一句空话，而空话比没有更糟——模型会照着它配。
  */
 const MIN_DESCRIPTION_LENGTH = 100
