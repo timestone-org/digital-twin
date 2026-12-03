@@ -467,9 +467,10 @@ jobs:
           CI_SUITE_TIMINGS: ${{ toJSON(fromJSON(needs.structure.outputs.timings)[matrix.suite]) }}
         run: bash scripts/ci/backend_tests.sh "$CI_SUITE"
 
-      # 分片交接使用 act 的本地产物服务也支持的协议。
-      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
-        with:
+      # act 的制品服务仍需 v5，见 nektos/act#6021。
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        if: ${{ !env.ACT }}
+        with: &backend_artifact_upload
           name: backend-${{ github.run_attempt }}-${{ matrix.suite }}-${{ matrix.index }}
           path: |
             ci-backend/coverage.data
@@ -478,6 +479,9 @@ jobs:
             ci-backend/*-coverage.xml
           if-no-files-found: error
           retention-days: 1
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
+        if: ${{ env.ACT }}
+        with: *backend_artifact_upload
 
   server-coverage:
     name: 3·后端覆盖率汇总
@@ -488,10 +492,14 @@ jobs:
         with:
           fetch-depth: 0
       - uses: ./.github/actions/setup-server
-      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
-        with:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        if: ${{ !env.ACT }}
+        with: &backend_artifact_download
           pattern: backend-${{ github.run_attempt }}-*
           path: ci-download
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        if: ${{ env.ACT }}
+        with: *backend_artifact_download
       - name: 合并后端覆盖率并执行闸门
         run: bash scripts/ci/backend_coverage.sh
       - name: 保存通过的测试耗时
@@ -530,13 +538,16 @@ jobs:
             --coverage.reporter=text-summary --reporter=dot --reporter=blob --reporter=junit \
             --outputFile.blob=ci-test-results/blob.json \
             --outputFile.junit=ci-test-results/junit.xml
-      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
-        if: ${{ !cancelled() }}
-        with:
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        if: ${{ !cancelled() && !env.ACT }}
+        with: &web_artifact_upload
           name: web-${{ github.run_attempt }}-${{ matrix.shard }}
           path: web/ci-test-results
           if-no-files-found: error
           retention-days: 1
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
+        if: ${{ !cancelled() && env.ACT }}
+        with: *web_artifact_upload
 
   web-coverage:
     name: 3·前端覆盖率汇总
@@ -548,10 +559,14 @@ jobs:
           fetch-depth: 0
       - uses: ./.github/actions/setup-web
       - uses: ./.github/actions/setup-server
-      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
-        with:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        if: ${{ !env.ACT }}
+        with: &web_artifact_download
           pattern: web-${{ github.run_attempt }}-*
           path: ci-download
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        if: ${{ env.ACT }}
+        with: *web_artifact_download
       - name: 核对测试分片并合并 Vitest 覆盖率
         working-directory: web
         run: |

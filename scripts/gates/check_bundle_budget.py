@@ -8,49 +8,84 @@
 from __future__ import annotations
 
 import gzip
-import re
 import sys
+from html.parser import HTMLParser
 from pathlib import Path
+from urllib.parse import unquote, urlsplit
 
-from _report import ROOT, Violation, at, main, read
+from _report import ROOT, GateError, Violation, at, main, read
 
 DIST = ROOT / "web" / "app" / "dist"
 INDEX = DIST / "index.html"
+APP_BASE = "/ai/"
 
 MAX_JS_GZIP_KB = 300
 MAX_CSS_GZIP_KB = 100
 # 重依赖必须异步加载，不许出现在首屏 chunk 里
 HEAVY = ("three", "echarts", "monaco", "@babel", "moment")
 
-ENTRY = re.compile(r"""<script[^>]+src=["'](?P<href>[^"']+)["']""")
-PRELOAD = re.compile(
-    r"""<link[^>]+rel=["']modulepreload["'][^>]+href=["'](?P<href>[^"']+)["']"""
-)
-STYLESHEET = re.compile(
-    r"""<link[^>]+rel=["']stylesheet["'][^>]+href=["'](?P<href>[^"']+)["']"""
-)
+
+def _asset(href: str | None) -> Path | None:
+    """把本地发布 URL 映射到构建产物。Args: href。"""
+    if not href:
+        return None
+    url = urlsplit(href)
+    if url.scheme or url.netloc:
+        return None
+    # Vite 输出的目录不包含 web/CONTEXT.md 定义的部署前缀。
+    path = DIST / unquote(url.path).removeprefix(APP_BASE).lstrip("/")
+    if not path.resolve().is_relative_to(DIST.resolve()):
+        raise GateError(f"静态资源路径超出构建产物目录：{href}")
+    return path
 
 
-def _asset(href: str) -> Path:
-    return DIST / href.lstrip("/")
+class _AssetTags(HTMLParser):
+    """收集 HTML 中的本地入口、预载和样式引用。"""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.entries: list[Path] = []
+        self.preloads: list[Path] = []
+        self.styles: list[Path] = []
+
+    def handle_starttag(
+        self, tag: str, attrs: list[tuple[str, str | None]]
+    ) -> None:
+        """记录首屏资源标签。Args: tag, attrs。"""
+        attributes = dict(attrs)
+        if (
+            tag == "script"
+            and (path := _asset(attributes.get("src"))) is not None
+        ):
+            self.entries.append(path)
+        if tag == "link":
+            relations = (attributes.get("rel") or "").lower().split()
+            for relation, paths in (
+                ("modulepreload", self.preloads),
+                ("stylesheet", self.styles),
+            ):
+                if (
+                    relation in relations
+                    and (path := _asset(attributes.get("href"))) is not None
+                ):
+                    paths.append(path)
 
 
 def _first_screen() -> tuple[list[Path], list[Path]]:
     """首屏真正会被下载的两组产物：入口与预载的 JS、以及样式表。"""
     if not INDEX.is_file():
         return [], []
-    text = read(INDEX)
-    scripts = [
-        _asset(match.group("href"))
-        for pattern in (ENTRY, PRELOAD)
-        for match in pattern.finditer(text)
-    ]
-    styles = [
-        _asset(match.group("href")) for match in STYLESHEET.finditer(text)
-    ]
-    return [path for path in scripts if path.is_file()], [
-        path for path in styles if path.is_file()
-    ]
+    tags = _AssetTags()
+    tags.feed(read(INDEX))
+    tags.close()
+    if not tags.entries:
+        raise GateError("缺少首屏入口脚本")
+    scripts = list(dict.fromkeys([*tags.entries, *tags.preloads]))
+    styles = list(dict.fromkeys(tags.styles))
+    missing = [at(path) for path in (*scripts, *styles) if not path.is_file()]
+    if missing:
+        raise GateError(f"缺少首屏引用的构建产物：{', '.join(missing)}")
+    return scripts, styles
 
 
 def _gzip_kb(paths: list[Path]) -> float:
