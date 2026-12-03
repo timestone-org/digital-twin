@@ -14,7 +14,11 @@ import type { PipelineDraft } from '../scripts/usePipelineOps'
 import type { WorkflowTemplateChoice } from '../scripts/workflowTemplateChoice'
 import WorkflowTemplateDialog from './WorkflowTemplateDialog.vue'
 
-const props = defineProps<{ draft: PipelineDraft | null; isSaving: boolean }>()
+const props = defineProps<{
+  draft: PipelineDraft | null
+  isSaving: boolean
+  canManage?: boolean
+}>()
 const emit = defineEmits<{
   submit: [draft: PipelineDraft, templateKey: string]
   close: []
@@ -25,10 +29,11 @@ const form = ref<PipelineDraft>({
   name: '',
   description: '',
 })
-const selection = ref<WorkflowTemplateChoice>({
+const DEFAULT_TEMPLATE = {
   key: 'regression',
   label: '回归预测',
-})
+}
+const selection = ref<WorkflowTemplateChoice | null>(DEFAULT_TEMPLATE)
 const isChoosingTemplate = ref(false)
 const isCreate = computed(() => form.value.id === null)
 const isCopy = computed(() => form.value.sourcePipelineId !== undefined)
@@ -64,18 +69,19 @@ const canSubmit = computed(
   () =>
     form.value.name.trim() !== '' &&
     (!isCreate.value || form.value.code !== '') &&
+    (!isTemplateCreate.value || selection.value !== null) &&
     codeError.value === '',
 )
 const dirty = useFormDirty(() => ({
   form: form.value,
-  templateKey: selection.value.key,
+  templateKey: selection.value?.key,
 }))
 watch(
   () => props.draft,
   (next) => {
     if (next === null) return
     form.value = { ...next }
-    selection.value = { key: 'regression', label: '回归预测' }
+    selection.value = DEFAULT_TEMPLATE
     isChoosingTemplate.value = false
     dirty.markClean()
   },
@@ -87,6 +93,10 @@ function selectTemplate(choice: WorkflowTemplateChoice): void {
   if (!form.value.name.trim())
     form.value.name = Array.from(choice.label).slice(0, 128).join('')
   isChoosingTemplate.value = false
+}
+
+function templateDeleted(key: string): void {
+  if (selection.value?.key === key) selection.value = null
 }
 </script>
 
@@ -107,7 +117,7 @@ function selectTemplate(choice: WorkflowTemplateChoice): void {
         hint="模板只作为创建起点，新工作流可独立修改。"
       >
         <div class="flex flex-wrap items-center justify-between gap-3">
-          <span>{{ selection.label }}</span>
+          <span>{{ selection?.label ?? '请选择模板' }}</span>
           <DtButton
             variant="outline"
             size="sm"
@@ -126,7 +136,8 @@ function selectTemplate(choice: WorkflowTemplateChoice): void {
         @submit.prevent="
           canSubmit &&
           !isSaving &&
-          emit('submit', form, isTemplateCreate ? selection.key : '')
+          !isChoosingTemplate &&
+          emit('submit', form, isTemplateCreate ? (selection?.key ?? '') : '')
         "
       >
         <DtInput
@@ -177,7 +188,9 @@ function selectTemplate(choice: WorkflowTemplateChoice): void {
   <WorkflowTemplateDialog
     v-if="isChoosingTemplate && props.draft !== null"
     :selection="selection"
+    :can-manage="canManage === true"
     @select="selectTemplate"
+    @deleted="templateDeleted"
     @close="isChoosingTemplate = false"
   />
 </template>

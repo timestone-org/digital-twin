@@ -1,14 +1,15 @@
 <script setup lang="ts">
 /** @fileoverview 创建时可选择的一版命名模板。 */
 import type { ModelingTemplate } from '@dt/contracts'
-import { DtButton, DtTag } from '@dt/ui'
+import { DtButton, DtIconButton, DtTag } from '@dt/ui'
 
 defineProps<{
   template: ModelingTemplate
   isSelected: boolean
   isDisabled: boolean
+  canManage: boolean
 }>()
-const emit = defineEmits<{ select: [] }>()
+const emit = defineEmits<{ select: []; remove: [event: MouseEvent] }>()
 </script>
 
 <template>
@@ -24,15 +25,26 @@ const emit = defineEmits<{ select: [] }>()
         {{ template.description || '从已保存的工作流配置创建独立副本。' }}
       </p>
     </div>
-    <DtButton
-      size="sm"
-      :pressed="isSelected"
-      :disabled="isDisabled || !template.is_enabled"
-      :aria-label="`选择模板 ${template.name} v${template.version}`"
-      @click="emit('select')"
-    >
-      {{ isSelected ? '已选择' : '选择' }}
-    </DtButton>
+    <div class="flex flex-none items-center gap-2">
+      <DtButton
+        size="sm"
+        :pressed="isSelected"
+        :disabled="isDisabled || !template.is_enabled"
+        :aria-label="`选择模板 ${template.name} v${template.version}`"
+        @click="emit('select')"
+      >
+        {{ isSelected ? '已选择' : '选择' }}
+      </DtButton>
+      <DtIconButton
+        v-if="canManage"
+        icon="trash"
+        intent="danger"
+        :label="`删除模板 ${template.name} v${template.version}`"
+        tooltip="删除模板"
+        :disabled="isDisabled"
+        @click="emit('remove', $event)"
+      />
+    </div>
   </article>
 </template>
 

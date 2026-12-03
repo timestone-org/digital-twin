@@ -1,9 +1,12 @@
 /** @fileoverview 模板建模 SDK 的公共端点、分页和幂等请求契约。 */
 import { beforeEach, expect, it, vi } from 'vitest'
 import * as api from '@/api/modelingTemplates'
-import { requestData } from '@/api/client'
+import { request, requestData } from '@/api/client'
 
-vi.mock('@/api/client', () => ({ requestData: vi.fn().mockResolvedValue({}) }))
+vi.mock('@/api/client', () => ({
+  request: vi.fn().mockResolvedValue(null),
+  requestData: vi.fn().mockResolvedValue({}),
+}))
 beforeEach(() => vi.clearAllMocks())
 
 it('内置目录在服务端执行分类、关键词和分页，空白检索不发送', async () => {
@@ -96,6 +99,21 @@ it('创建、整体配置、训练和部署每次携带独立幂等键', async (
     expected_revision: 2,
     configuration: { nodes: {} },
   })
+})
+
+it('删除指定模板的请求允许空成功响应和取消信号', async () => {
+  const signal = new AbortController().signal
+  await expect(
+    api.deleteTemplate('template-1', signal),
+  ).resolves.toBeUndefined()
+  expect(request).toHaveBeenCalledExactlyOnceWith(
+    '/modeling-templates/template-1',
+    {
+      baseUrl: '/api/v1/platform',
+      method: 'DELETE',
+      signal,
+    },
+  )
 })
 
 it('读取历史训练配置时带运行 ID，保持只读请求与取消信号', async () => {

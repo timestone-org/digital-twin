@@ -1,9 +1,10 @@
 /** @fileoverview 已保存模板的分页、选择和异步生命周期契约。 */
 import type { ModelingTemplate, Page } from '@dt/contracts'
-import { DtPagination } from '@dt/ui'
+import { DtPagination, useConfirm, useToast } from '@dt/ui'
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, expect, it, vi } from 'vitest'
 import * as api from '@/api/modelingTemplates'
+import { BizError } from '@/api/client'
 import SavedTemplatePicker from '@/pages/Modeling/Pipelines/components/SavedTemplatePicker.vue'
 
 function template(name: string, isEnabled = true): ModelingTemplate {
@@ -44,7 +45,11 @@ function deferred<TResult>() {
   }
 }
 
-afterEach(() => vi.restoreAllMocks())
+afterEach(() => {
+  useConfirm().resolve(false)
+  useToast().clear()
+  vi.restoreAllMocks()
+})
 
 it('按固定版本选择命名模板，停用模板不可使用并展示总数分页', async () => {
   vi.spyOn(api, 'listTemplates').mockResolvedValue(
@@ -62,12 +67,93 @@ it('按固定版本选择命名模板，停用模板不可使用并展示总数�
       .get('button[aria-label="选择模板 旧模板 v2"]')
       .attributes('disabled'),
   ).toBeDefined()
+  expect(wrapper.find('button[aria-label^="删除模板"]').exists()).toBe(false)
   await wrapper
     .get('button[aria-label="选择模板 能耗模板 v2"]')
     .trigger('click')
   expect(wrapper.emitted('select')).toEqual([
     [{ key: 'saved:能耗模板', label: '能耗模板 v2' }],
   ])
+  wrapper.unmount()
+})
+
+it('删除须确认，进行中禁用选择和重复删除，成功回到筛选结果的最后一页', async () => {
+  const read = vi
+    .spyOn(api, 'listTemplates')
+    .mockResolvedValueOnce(page([], 0))
+    .mockResolvedValueOnce(page([template('其他冷机')], 21))
+    .mockResolvedValueOnce(page([template('冷机模板')], 21))
+    .mockResolvedValueOnce(page([], 20))
+    .mockResolvedValueOnce(page([template('其他冷机')], 20))
+  const pending = deferred<void>()
+  const remove = vi
+    .spyOn(api, 'deleteTemplate')
+    .mockReturnValue(pending.promise)
+  const wrapper = mount(SavedTemplatePicker, {
+    props: { selectedKey: 'saved:冷机模板', canManage: true },
+    attachTo: document.body,
+  })
+  await flushPromises()
+  await wrapper.get('input').setValue('冷机')
+  await wrapper.get('form').trigger('submit')
+  await flushPromises()
+  wrapper.getComponent(DtPagination).vm.$emit('update:page', 2)
+  await flushPromises()
+  const button = wrapper.get('button[aria-label="删除模板 冷机模板 v2"]')
+  const confirmation = useConfirm()
+  await button.trigger('click')
+  expect(confirmation.pending.value?.message).toContain('冷机模板 v2')
+  expect(confirmation.anchor.value).toBe(button.element)
+  confirmation.resolve(false)
+  await flushPromises()
+  expect(remove).not.toHaveBeenCalled()
+  await button.trigger('click')
+  confirmation.resolve(true)
+  await flushPromises()
+  expect(button.attributes('disabled')).toBeDefined()
+  expect(
+    wrapper
+      .get('button[aria-label="选择模板 冷机模板 v2"]')
+      .attributes('disabled'),
+  ).toBeDefined()
+  expect(remove).toHaveBeenCalledExactlyOnceWith(
+    '冷机模板',
+    expect.any(AbortSignal),
+  )
+  pending.resolve()
+  await flushPromises()
+  expect(read.mock.calls.slice(-2).map(([query]) => query)).toEqual([
+    { page: 2, size: 20, q: '冷机' },
+    { page: 1, size: 20, q: '冷机' },
+  ])
+  expect(wrapper.emitted('deleted')).toEqual([['saved:冷机模板']])
+  expect(wrapper.text()).toContain('其他冷机')
+  expect(wrapper.text()).not.toContain('冷机模板')
+  wrapper.unmount()
+})
+
+it('处理历史实例引用冲突后保留模板和目录', async () => {
+  const read = vi
+    .spyOn(api, 'listTemplates')
+    .mockResolvedValue(page([template('旧模板', false)]))
+  vi.spyOn(api, 'deleteTemplate').mockRejectedValue(
+    new BizError(42409, '模板仍被历史模型实例引用', 409, ''),
+  )
+  const wrapper = mount(SavedTemplatePicker, {
+    props: { selectedKey: '', canManage: true },
+    attachTo: document.body,
+  })
+  await flushPromises()
+  const button = wrapper.get('button[aria-label="删除模板 旧模板 v2"]')
+  await button.trigger('click')
+  useConfirm().resolve(true)
+  await flushPromises()
+  expect(useToast().toasts.value.at(-1)?.message).toBe(
+    '模板仍被历史模型实例引用',
+  )
+  expect(button.attributes('disabled')).toBeUndefined()
+  expect(wrapper.emitted('deleted')).toBeUndefined()
+  expect(read).toHaveBeenCalledTimes(1)
   wrapper.unmount()
 })
 

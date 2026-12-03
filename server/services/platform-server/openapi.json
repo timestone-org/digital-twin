@@ -42958,6 +42958,59 @@
       }
     },
     "/api/v1/platform/modeling-templates/{template_id}": {
+      "delete": {
+        "operationId": "delete_template_api_v1_platform_modeling_templates__template_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "template_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Template Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "409": {
+            "description": "工作流模板仍被历史模型实例引用"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "删除工作流模板",
+        "tags": [
+          "modeling-template"
+        ]
+      },
       "get": {
         "operationId": "get_template_api_v1_platform_modeling_templates__template_id__get",
         "parameters": [

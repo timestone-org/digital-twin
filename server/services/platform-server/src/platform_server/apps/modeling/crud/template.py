@@ -90,6 +90,14 @@ class InstanceCrud(CrudBase[ModelingInstance]):
     def __init__(self) -> None:
         super().__init__(ModelingInstance)
 
+    async def has_template_reference(
+        self, session: AsyncSession, template_id: uuid.UUID
+    ) -> bool:
+        reference = select(ModelingInstance.id).where(
+            ModelingInstance.template_id == template_id
+        )
+        return bool(await session.scalar(select(reference.exists())))
+
     async def lock(
         self, session: AsyncSession, instance_id: uuid.UUID
     ) -> ModelingInstance | None:

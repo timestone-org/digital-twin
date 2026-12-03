@@ -10,7 +10,12 @@ from pydantic import JsonValue, TypeAdapter
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from integration.modeling_helpers import PIPELINES, data_of, linear_graph
+from integration.modeling_helpers import (
+    PIPELINES,
+    code_of,
+    data_of,
+    linear_graph,
+)
 from platform_server.apps.modeling.models.template import (
     ModelingConfigurationAudit,
     ModelingTemplate,
@@ -71,6 +76,55 @@ async def test_publishing_records_the_authenticated_account(
     assert audit is not None
     assert row.created_by == audit.actor_id == actor
     assert row.created_by_name == "测试员"
+
+
+async def test_deleting_a_template_keeps_its_workflows_and_audits_once(
+    app_client: httpx.AsyncClient, db_session: AsyncSession, sign: SignHeaders
+) -> None:
+    template = await make_template(app_client)
+    url = f"{TEMPLATES}/{template['id']}"
+    workflow = await app_client.post(
+        f"{url}:create-workflow",
+        json={"code": "from-template", "name": "普通工作流副本"},
+    )
+    assert workflow.status_code == 201
+    denied = await app_client.delete(url, headers=sign(("modeling:view",)))
+    assert denied.status_code == 403
+
+    for _ in range(2):
+        deleted = await app_client.delete(url)
+        assert deleted.status_code == 204
+        assert deleted.content == b""
+
+    assert (await app_client.get(url)).status_code == 404
+    assert data_of(await app_client.get(TEMPLATES))["total"] == 0
+    assert (
+        await app_client.get(f"{PIPELINES}/{template['pipeline_id']}")
+    ).status_code == 200
+    assert (
+        await app_client.get(f"{PIPELINES}/{data_of(workflow)['id']}")
+    ).status_code == 200
+    template_id = uuid.UUID(str(template["id"]))
+    audits = await db_session.scalars(
+        select(ModelingConfigurationAudit).where(
+            ModelingConfigurationAudit.target_id == template_id,
+            ModelingConfigurationAudit.action == "template_deleted",
+        )
+    )
+    assert audits.one().actor_id == app_client.headers["X-Auth-User-Id"]
+
+
+async def test_deleting_a_template_with_a_legacy_instance_is_rejected(
+    app_client: httpx.AsyncClient,
+) -> None:
+    instance = await make_instance(app_client)
+    url = f"{TEMPLATES}/{instance['template_id']}"
+    denied = await app_client.delete(url)
+    assert denied.status_code == 409
+    assert code_of(denied) == 41470
+    assert (await app_client.get(url)).status_code == 200
+    instance_url = f"{INSTANCES}/{instance['id']}/configuration"
+    assert (await app_client.get(instance_url)).status_code == 200
 
 
 async def test_template_snapshot_survives_design_edits(app_client):

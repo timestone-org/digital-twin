@@ -1,9 +1,9 @@
-"""建模模板发布与完整配置 Schema。"""
+"""建模模板管理与完整配置 Schema。"""
 
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Depends, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.auth import CallerContext
@@ -153,3 +153,15 @@ async def update_template(
             session, template_id, payload, write.actor
         )
     )
+
+
+@router.delete(
+    "/{template_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses={409: {"description": "工作流模板仍被历史模型实例引用"}},
+    summary="删除工作流模板",
+)
+async def delete_template(
+    template_id: uuid.UUID, session: SessionDep, write: ManageDep
+) -> None:
+    await template_service.delete_template(session, template_id, write.actor)

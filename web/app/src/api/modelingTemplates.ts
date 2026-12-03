@@ -13,7 +13,7 @@ import type {
   Page,
 } from '@dt/contracts'
 import { PLATFORM_BASE_URL } from '@/config/app'
-import { requestData, type RequestOptions } from './client'
+import { request, requestData, type RequestOptions } from './client'
 import { MODELING_CANVAS_HEADERS } from './modelingCanvasProtocol'
 import { newIdempotencyKey } from './idempotency'
 
@@ -93,6 +93,16 @@ export const setTemplateEnabled = (id: string, isEnabled: boolean) =>
     { is_enabled: isEnabled },
     'PATCH',
   )
+export async function deleteTemplate(
+  id: string,
+  signal?: AbortSignal,
+): Promise<void> {
+  await request(`/modeling-templates/${id}`, {
+    baseUrl: PLATFORM_BASE_URL,
+    method: 'DELETE',
+    signal,
+  })
+}
 export const listInstances = (query: InstanceQuery, signal?: AbortSignal) =>
   read<Page<ModelingInstance>>('/modeling-instances', signal, query)
 export const createInstance = (body: ModelingInstanceCreateInput) =>
