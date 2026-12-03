@@ -1,30 +1,32 @@
 <script setup lang="ts">
-/** @fileoverview 小视口的主导航入口，复用完整菜单与对话框焦点管理。 */
-import { ref, watch } from 'vue'
+/** @fileoverview 小视口的主导航抽屉，复用侧栏内容与对话框焦点管理。 */
+import { onDeactivated, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { DtButton, DtModal } from '@dt/ui'
 import AppNavRail from './AppNavRail.vue'
 
 const isOpen = ref(false)
 const route = useRoute()
-watch(
-  () => route.path,
-  () => {
-    isOpen.value = false
-  },
-)
+
+function close(): void {
+  isOpen.value = false
+}
+
+watch(() => route.path, close)
+onDeactivated(close)
 
 function onNavigate(event: MouseEvent): void {
   if (event.target instanceof Element && event.target.closest('a[href]')) {
-    isOpen.value = false
+    close()
   }
 }
 </script>
 
 <template>
   <DtButton
-    variant="outline"
-    intent="neutral"
+    class="shrink-0"
+    variant="soft"
+    intent="primary"
     size="sm"
     icon="layout-grid"
     aria-label="打开主导航"
@@ -33,7 +35,18 @@ function onNavigate(event: MouseEvent): void {
     @click="isOpen = true"
     >导航</DtButton
   >
-  <DtModal v-model="isOpen" title="主导航" width="20rem">
-    <div @click="onNavigate"><AppNavRail menu /></div>
+  <DtModal v-model="isOpen" title="主导航" variant="drawer" width="auto">
+    <template #header="{ close: closeDrawer }">
+      <DtButton
+        class="absolute right-3 top-4 z-50"
+        variant="ghost"
+        intent="neutral"
+        size="sm"
+        icon="close"
+        aria-label="关闭"
+        @click="closeDrawer"
+      />
+    </template>
+    <AppNavRail menu @click="onNavigate" />
   </DtModal>
 </template>

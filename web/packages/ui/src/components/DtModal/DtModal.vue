@@ -39,7 +39,7 @@ const props = withDefaults(
     modelValue: boolean
     title: string
     description?: string | undefined
-    dashboardSkin?: boolean
+    variant?: 'dialog' | 'drawer' | 'dashboard'
     inheritTheme?: boolean
     panelStyle?: CSSProperties | undefined
     width?: string
@@ -49,7 +49,13 @@ const props = withDefaults(
     /** 叠放层级。`confirm` 给二次确认——它必须盖在把它问出来的那个弹窗之上。 */
     layer?: 'modal' | 'confirm'
   }>(),
-  { width: '30rem', closeOnBackdrop: true, dirty: false, layer: 'modal' },
+  {
+    variant: 'dialog',
+    width: '30rem',
+    closeOnBackdrop: true,
+    dirty: false,
+    layer: 'modal',
+  },
 )
 
 const emit = defineEmits<{ 'update:modelValue': [value: boolean] }>()
@@ -198,10 +204,7 @@ onBeforeUnmount(() => {
         v-show="isActive"
         ref="root"
         class="dt-modal"
-        :class="[
-          `dt-modal--${layer}`,
-          { 'dt-modal--dashboard': dashboardSkin },
-        ]"
+        :class="[`dt-modal--${layer}`, `dt-modal--${variant}`]"
         @keydown="onKeydown"
       >
         <div class="dt-modal__backdrop" @click="onBackdrop" />
@@ -214,20 +217,24 @@ onBeforeUnmount(() => {
           :aria-label="title"
           tabindex="-1"
         >
-          <header class="dt-modal__head">
-            <div>
-              <h2 class="dt-modal__title" :title="title">{{ title }}</h2>
-              <p v-if="description" class="dt-modal__desc">{{ description }}</p>
-            </div>
-            <DtButton
-              variant="ghost"
-              intent="neutral"
-              size="sm"
-              icon="close"
-              aria-label="关闭"
-              @click="close"
-            />
-          </header>
+          <slot name="header" :close="close">
+            <header class="dt-modal__head">
+              <div>
+                <h2 class="dt-modal__title" :title="title">{{ title }}</h2>
+                <p v-if="description" class="dt-modal__desc">
+                  {{ description }}
+                </p>
+              </div>
+              <DtButton
+                variant="ghost"
+                intent="neutral"
+                size="sm"
+                icon="close"
+                aria-label="关闭"
+                @click="close"
+              />
+            </header>
+          </slot>
 
           <!-- 提示挂在正文外面：正文能滚，滚下去之后这条就看不见了 -->
           <p v-if="isGuardShown && dirty" class="dt-modal__guard" role="alert">
@@ -402,6 +409,33 @@ onBeforeUnmount(() => {
     transform: translateY(12px) scale(0.98);
   }
 }
+
+.dt-modal--drawer {
+  align-items: stretch;
+  justify-content: flex-start;
+  padding: 0;
+
+  .dt-modal__backdrop {
+    background: color-mix(in srgb, var(--fx-scrim) 72%, transparent);
+    backdrop-filter: none;
+  }
+
+  .dt-modal__panel {
+    border: 0;
+    border-radius: 0;
+    background: var(--surface-base);
+  }
+
+  .dt-modal__body {
+    padding: 0;
+  }
+
+  &.dt-modal-enter-from .dt-modal__panel,
+  &.dt-modal-leave-to .dt-modal__panel {
+    transform: translateX(-24px);
+  }
+}
+
 .dt-modal--dashboard {
   .dt-modal__backdrop {
     background: color-mix(in srgb, var(--surface-base) 45%, transparent);

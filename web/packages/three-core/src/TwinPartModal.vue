@@ -269,7 +269,7 @@ onBeforeUnmount(() => {
     :description="current?.detail.subtitle ?? ''"
     :width="width"
     :panel-style="shellStyle"
-    :dashboard-skin="dashboardTable"
+    :variant="dashboardTable ? 'dashboard' : 'dialog'"
     inherit-theme
     @update:model-value="emit('close')"
   >

@@ -42,7 +42,7 @@ const nav = useTemplateRef<HTMLElement>('nav')
 const scrollArea = useTemplateRef<HTMLElement>('scrollArea')
 
 watchPostEffect((onCleanup) => {
-  if (!nav.value || !scrollArea.value || props.menu || isCollapsed.value) return
+  if (!nav.value || !scrollArea.value || isCollapsed.value) return
   const scrollbar = OverlayScrollbars(
     {
       target: nav.value,
@@ -116,19 +116,15 @@ async function onLogout(): Promise<void> {
 
 <template>
   <aside
-    class="nav-rail relative z-40 flex shrink-0 flex-col border-r border-border-subtle bg-surface-panel/60 backdrop-blur-md transition-[width] duration-200"
+    class="nav-rail relative z-40 flex h-full shrink-0 flex-col border-r border-border-subtle bg-surface-panel/60 backdrop-blur-md transition-[width] duration-200"
     :class="[
-      menu ? 'w-full' : 'h-full',
-      menu
-        ? 'nav-rail--menu'
-        : isCollapsed
-          ? 'w-[60px] items-center'
-          : 'w-[216px]',
+      isCollapsed ? 'w-[60px] items-center' : 'w-[216px] max-w-full',
+      { 'nav-rail--menu': menu },
     ]"
   >
     <RouterLink
       to="/"
-      class="flex h-16 w-full shrink-0 items-center gap-2.5 text-accent-on-surface"
+      class="nav-brand flex h-16 w-full shrink-0 items-center gap-2.5 text-accent-on-surface"
       :class="isCollapsed ? 'justify-center' : 'px-3'"
       title="返回工作台"
       aria-label="返回工作台"
@@ -154,7 +150,7 @@ async function onLogout(): Promise<void> {
     <div
       ref="scrollArea"
       :class="
-        menu || isCollapsed
+        isCollapsed
           ? 'contents'
           : 'nav-scroll-area relative flex min-h-0 flex-1 flex-col'
       "
@@ -274,8 +270,13 @@ async function onLogout(): Promise<void> {
 }
 
 .nav-rail--menu {
-  border: 0;
-  background: transparent;
+  .nav-brand {
+    width: calc(100% - var(--ctl-h-sm) - 16px);
+  }
+
+  nav {
+    overscroll-behavior: contain;
+  }
 }
 
 // 骑在边界上的小圆钮。视觉 20px（xs 档），点击面用伪元素外扩到 24px——
