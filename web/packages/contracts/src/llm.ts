@@ -54,6 +54,7 @@ export type LlmConsumer = (typeof LLM_CONSUMERS)[number]
  */
 export const LLM_PURPOSES = [
   'assistant.chat',
+  'assistant.workflow',
   'assistant.vision',
   'assistant.summary',
   'assistant.embedding',

@@ -176,6 +176,34 @@ describe('用途分配板', () => {
     expect(selectAt(row, 1).modelValue).toBe('qwen-vl')
   })
 
+  it('工作流助手单独分配对话模型并显示未启用状态', async () => {
+    const wrapper = render(
+      [
+        purpose(),
+        purpose({
+          purpose: 'assistant.workflow',
+          label: '工作流助手',
+          has_env_default: false,
+        }),
+      ],
+      [provider(), EMBEDDING_ONLY],
+    )
+    const row = wrapper.find('[data-purpose="assistant.workflow"]')
+    expect(row.text()).toContain('这套部署不启用这一路')
+    expect(row.text()).not.toContain('沿用该服务环境变量里的配置')
+    expect(selectAt(row, 0).options.map((one) => one.value)).toEqual(['p1'])
+
+    selectAt(row, 0).$emit('update:modelValue', 'p1')
+    await nextTick()
+    selectAt(row, 1).$emit('update:modelValue', 'qwen-plus')
+    await nextTick()
+    const save = row.findAll('button').find((one) => one.text() === '保存')
+    await save?.trigger('click')
+    expect(wrapper.emitted('assign')).toEqual([
+      ['assistant.workflow', 'p1', 'qwen-plus'],
+    ])
+  })
+
   it('嵌入用途的供应商下拉里没有只登记了对话模型的那一路', () => {
     const wrapper = render(
       [purpose({ purpose: 'knowledge.embedding', kind: 'embedding' })],

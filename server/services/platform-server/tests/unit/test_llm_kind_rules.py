@@ -12,6 +12,8 @@ import pytest
 from platform_server.apps.llm_providers.enums import (
     DEFAULT_RERANK_DIALECT,
     PROVIDER_KIND_CODEX_OAUTH,
+    PROVIDER_KIND_FUNASR,
+    PROVIDER_KIND_MINERU,
     PROVIDER_KIND_OPENAI_COMPAT,
     ProviderKindSpec,
     PurposeSpec,
@@ -64,6 +66,18 @@ def test_the_login_kind_serves_both_consumers() -> None:
             )
             is None
         )
+
+
+def test_workflow_chat_requires_an_explicit_assignment() -> None:
+    spec = _purpose("assistant.workflow")
+    assert spec.kind == "chat"
+    assert spec.consumer == "assistant"
+    assert not spec.is_vision_required
+    assert not spec.has_env_default
+    for kind in (PROVIDER_KIND_OPENAI_COMPAT, PROVIDER_KIND_CODEX_OAUTH):
+        assert purpose_mismatch(_kind(kind), spec) is None
+    for kind in (PROVIDER_KIND_MINERU, PROVIDER_KIND_FUNASR):
+        assert purpose_mismatch(_kind(kind), spec) is not None
 
 
 def test_the_login_kind_is_rejected_for_embeddings() -> None:
