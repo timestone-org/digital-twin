@@ -227,6 +227,7 @@ function confirm(): void {
     <template #footer>
       <DtButton
         variant="ghost"
+        intent="neutral"
         :disabled="isBusy"
         @click="emit('update:modelValue', false)"
       >

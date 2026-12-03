@@ -279,7 +279,7 @@ function save(): void {
   &__title {
     margin: 0;
     font-size: 13px;
-    color: var(--state-danger);
+    color: var(--state-danger-on-surface);
   }
 }
 </style>

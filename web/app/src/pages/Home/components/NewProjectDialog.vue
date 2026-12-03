@@ -76,6 +76,7 @@ function submit(): void {
     <template #footer>
       <DtButton
         variant="ghost"
+        intent="neutral"
         :disabled="loading"
         @click="emit('update:open', false)"
       >

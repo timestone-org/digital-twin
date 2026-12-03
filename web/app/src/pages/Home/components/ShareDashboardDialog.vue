@@ -286,6 +286,7 @@ async function copyLink(): Promise<void> {
       <template v-else>
         <DtButton
           variant="ghost"
+          intent="neutral"
           :disabled="busy"
           @click="emit('update:open', false)"
         >

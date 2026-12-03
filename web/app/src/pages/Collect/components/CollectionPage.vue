@@ -14,7 +14,6 @@ import {
   DtNotice,
   DtResizableLayout,
   useToast,
-  DtIconButton,
 } from '@dt/ui'
 
 import * as collect from '@/api/collect'
@@ -107,6 +106,7 @@ const archiveParamsOpen = ref(false)
       <PermGuard :codes="[PERMISSION_CODES.collectView]">
         <DtButton
           variant="ghost"
+          intent="neutral"
           size="sm"
           icon="settings"
           data-test="open-collect-params"
@@ -116,6 +116,7 @@ const archiveParamsOpen = ref(false)
         </DtButton>
         <DtButton
           variant="ghost"
+          intent="neutral"
           size="sm"
           icon="database"
           data-test="open-archive-params"
@@ -126,14 +127,15 @@ const archiveParamsOpen = ref(false)
       </PermGuard>
       <!-- explain：只读账号看不到写入口，这里如实说明原因，免得以为功能没做 -->
       <PermGuard :codes="[PERMISSION_CODES.collectManage]" explain>
-        <DtIconButton
+        <DtButton
           size="sm"
           variant="solid"
           intent="primary"
           icon="plus"
-          label="新增数据源"
           @click="ops.openCreate"
-        />
+        >
+          新增数据源
+        </DtButton>
       </PermGuard>
     </template>
 

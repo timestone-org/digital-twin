@@ -125,7 +125,7 @@ const emit = defineEmits<{
   }
 
   &__why {
-    color: var(--state-warning);
+    color: var(--state-warning-on-surface);
   }
 }
 </style>

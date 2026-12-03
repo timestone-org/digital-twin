@@ -206,7 +206,11 @@ async function choose(point: CollectPoint | PointMatchOut): Promise<void> {
     </div>
 
     <template #footer>
-      <DtButton variant="ghost" @click="emit('update:modelValue', false)">
+      <DtButton
+        variant="ghost"
+        intent="neutral"
+        @click="emit('update:modelValue', false)"
+      >
         取消
       </DtButton>
     </template>
