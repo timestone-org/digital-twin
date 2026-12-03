@@ -244,14 +244,16 @@ describe('用途码三方逐字一致', () => {
     expect([...LLM_PURPOSES].sort()).toEqual(platform)
   })
 
-  it('助手复述的那几条都在平台清单里，且它自己那一族一条不少', () => {
+  it('助手复述平台用途并预先识别工作流用途', () => {
     const assistant = [
       ...new Set(quotedDotted(readFileSync(ASSISTANT_PORTS, 'utf8'))),
     ].sort()
     expect(assistant.length).toBeGreaterThan(0)
-    expect(assistant).toEqual(
+    const expected = new Set(
       platform.filter((code) => code.startsWith('assistant.')),
     )
+    expected.add('assistant.workflow')
+    expect(assistant).toEqual([...expected].sort())
   })
 
   it('知识库复述的那几条都在平台清单里，且它自己那一族一条不少', () => {
