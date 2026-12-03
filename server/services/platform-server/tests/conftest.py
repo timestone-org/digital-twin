@@ -496,6 +496,8 @@ async def app_context(
     await transaction.rollback()
     await connection.close()
     await container.realtime.close()
+    await container.stream.close()
+    await container.cache.close()
     await container.database.dispose()
 
 
