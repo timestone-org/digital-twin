@@ -127,13 +127,13 @@ const projectActions = computed<DtMenuItem[]>(() => [
   align-items: center;
   gap: 6px;
   font-size: var(--font-size-caption);
-  color: var(--state-success);
+  color: var(--state-success-on-surface);
 }
 .save-status[data-pending='true'] {
-  color: var(--state-warning);
+  color: var(--state-warning-on-surface);
 }
 .save-status[data-error='true'] {
-  color: var(--state-danger);
+  color: var(--state-danger-on-surface);
 }
 @media (max-width: 640px) {
   .hierarchy-actions {

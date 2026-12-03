@@ -5,7 +5,7 @@
  */
 import { computed } from 'vue'
 import type { DtSelectOption, RoleSummary } from '@dt/contracts'
-import { DtIcon, DtInput, DtSelect, DtIconButton } from '@dt/ui'
+import { DtButton, DtIcon, DtInput, DtSelect } from '@dt/ui'
 
 const props = defineProps<{
   q: string
@@ -56,6 +56,7 @@ function pickActive(value: string): void {
   <DtInput
     class="w-60"
     :model-value="props.q"
+    aria-label="搜索用户"
     placeholder="搜索用户名 / 邮箱 / 姓名"
     size="sm"
     @update:model-value="emit('update:q', $event)"
@@ -79,12 +80,13 @@ function pickActive(value: string): void {
     :options="STATUS_OPTIONS"
     @update:model-value="pickActive"
   />
-  <DtIconButton
+  <DtButton
     variant="outline"
     size="sm"
     intent="neutral"
     icon="search"
-    label="查询"
     @click="emit('search')"
-  />
+  >
+    查询
+  </DtButton>
 </template>

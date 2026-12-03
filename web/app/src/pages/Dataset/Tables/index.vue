@@ -15,15 +15,7 @@ import { computed, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import type { DatasetTableSummary, DtDataColumn } from '@dt/contracts'
 import { PERMISSION_CODES } from '@dt/contracts'
-import {
-  DtButton,
-  DtDataView,
-  DtIcon,
-  DtInput,
-  DtNotice,
-  DtTag,
-  DtIconButton,
-} from '@dt/ui'
+import { DtButton, DtDataView, DtIcon, DtInput, DtNotice, DtTag } from '@dt/ui'
 
 import * as dataset from '@/api/dataset'
 import PermGuard from '@/components/PermGuard.vue'
@@ -126,6 +118,7 @@ onMounted(() => {
            由弹窗按后端下发的写码自己决定 -->
       <DtButton
         variant="ghost"
+        intent="neutral"
         size="sm"
         icon="settings"
         data-test="open-dataset-params"
@@ -134,14 +127,15 @@ onMounted(() => {
         运行参数
       </DtButton>
       <PermGuard :codes="[PERMISSION_CODES.datasetManage]" explain>
-        <DtIconButton
+        <DtButton
           size="sm"
           variant="solid"
           intent="primary"
           icon="plus"
-          label="新建台账"
           @click="ops.openCreate"
-        />
+        >
+          新建台账
+        </DtButton>
       </PermGuard>
     </template>
 

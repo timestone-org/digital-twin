@@ -271,7 +271,11 @@ onMounted(() => {
         </DtField>
       </div>
       <template #footer>
-        <DtButton variant="ghost" @click="credentialFormOpen = false">
+        <DtButton
+          variant="ghost"
+          intent="neutral"
+          @click="credentialFormOpen = false"
+        >
           取消
         </DtButton>
         <DtButton :disabled="newUsername.trim() === ''" @click="addCredential">
@@ -289,7 +293,11 @@ onMounted(() => {
         <DtTextarea v-model="certificatePem" :rows="8" />
       </DtField>
       <template #footer>
-        <DtButton variant="ghost" @click="certificateFormOpen = false">
+        <DtButton
+          variant="ghost"
+          intent="neutral"
+          @click="certificateFormOpen = false"
+        >
           取消
         </DtButton>
         <DtButton

@@ -37,7 +37,7 @@ const route = useRoute()
       v-for="item in items"
       :key="item.key"
       :to="item.to"
-      class="flex items-center gap-1.5 rounded-md px-3 py-1.5 text-[13px] transition-colors"
+      class="flex items-center gap-1.5 rounded-md px-3 py-1.5 text-[13px] font-medium transition-colors"
       :class="
         route.path === item.to
           ? 'bg-accent-primary/10 text-accent-on-surface'

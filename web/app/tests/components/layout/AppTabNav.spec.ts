@@ -42,6 +42,12 @@ describe('页签是导航', () => {
     expect(links[1]?.attributes('aria-current')).toBeUndefined()
   })
 
+  it('与页内切换控件共用中等字重', () => {
+    for (const link of nav().findAll('a')) {
+      expect(link.classes()).toContain('font-medium')
+    }
+  })
+
   it('每个页签都带图标与文字', () => {
     const wrapper = nav()
     expect(wrapper.findAll('svg')).toHaveLength(2)

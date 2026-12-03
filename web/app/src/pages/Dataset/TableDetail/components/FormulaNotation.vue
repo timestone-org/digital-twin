@@ -186,7 +186,7 @@ const refTitle = computed(() => {
   color: var(--accent-primary);
 }
 .nt-ext {
-  color: var(--state-warning);
+  color: var(--state-warning-on-surface);
 }
 .nt-num {
   color: var(--text-primary);

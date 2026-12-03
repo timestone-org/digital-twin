@@ -292,7 +292,12 @@ function submit(): void {
     </div>
 
     <template #footer>
-      <DtButton variant="ghost" :disabled="busy" @click="close">
+      <DtButton
+        variant="ghost"
+        intent="neutral"
+        :disabled="busy"
+        @click="close"
+      >
         取消
       </DtButton>
       <DtButton :disabled="!canSubmit" @click="submit">

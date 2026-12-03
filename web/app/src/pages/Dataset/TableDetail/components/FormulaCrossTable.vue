@@ -149,7 +149,7 @@ function insert(column: DatasetColumn): void {
 .ftb-chip--ext {
   border-color: rgba(var(--state-warning-rgb), 0.35);
   background: rgba(var(--state-warning-rgb), 0.05);
-  color: var(--state-warning);
+  color: var(--state-warning-on-surface);
 }
 
 .ftb-chip:hover,
