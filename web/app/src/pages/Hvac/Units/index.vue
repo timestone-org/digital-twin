@@ -15,7 +15,7 @@ import {
   DtTag,
   useConfirm,
   useToast,
-  DtIconButton,
+  DtButton,
 } from '@dt/ui'
 
 import * as hvac from '@/api/hvac'
@@ -166,14 +166,15 @@ onMounted(() => {
   <AppShell title="空调台账" subtitle="全场空调的建档与检索">
     <template #actions>
       <PermGuard :codes="[PERMISSION_CODES.acManage]" explain>
-        <DtIconButton
+        <DtButton
           size="sm"
           variant="solid"
           intent="primary"
           icon="plus"
-          label="新建空调"
           @click="openCreate"
-        />
+        >
+          新建空调
+        </DtButton>
       </PermGuard>
     </template>
 
@@ -222,7 +223,7 @@ onMounted(() => {
         </template>
 
         <template #cell-location="{ row }">
-          <span class="block truncate text-secondary">
+          <span class="block truncate text-text-secondary">
             {{ row.workshop.name }} · {{ row.room.name }}
           </span>
         </template>

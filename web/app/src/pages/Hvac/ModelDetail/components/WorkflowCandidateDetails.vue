@@ -25,7 +25,7 @@ const errors = computed(() =>
       <strong>{{ candidate.name }} · v{{ candidate.version }}</strong>
       <RouterLink
         v-if="candidate.pipeline_id"
-        class="text-primary"
+        class="text-accent-on-surface"
         :to="`/modeling/pipelines/${candidate.pipeline_id}`"
         >打开工作流</RouterLink
       >

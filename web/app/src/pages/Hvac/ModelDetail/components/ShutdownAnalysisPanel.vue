@@ -1,7 +1,13 @@
 <script setup lang="ts">
 /** @fileoverview 用历史全停事件估算目标时刻前的可提前关机时长。 */
 import type { AcShutdownAnalysis } from '@dt/contracts'
-import { DtButton, DtDateTimeInput, DtNotice, DtNumberInput } from '@dt/ui'
+import {
+  DtButton,
+  DtDateTimeInput,
+  DtNotice,
+  DtNumberInput,
+  DtSelect,
+} from '@dt/ui'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 
 import { getAcShutdownAnalysis } from '@/api/hvac'
@@ -13,6 +19,10 @@ const props = defineProps<{ modelId: string; serials?: readonly string[] }>()
 const read = useRacedFetch()
 const target = ref('')
 const serial = ref('')
+const units = computed(() => [
+  { value: '', label: '整个房间' },
+  ...(props.serials ?? []).map((value) => ({ value, label: value })),
+])
 const days = ref<number | undefined>(7)
 const margin = ref<number | undefined>(10)
 const result = ref<AcShutdownAnalysis | null>(null)
@@ -84,23 +94,19 @@ onBeforeUnmount(read.cancel)
     <p class="m-0 text-sm text-text-secondary">
       按房间历史全停后的连续达标观测估算关机时刻，供调度参考。
     </p>
-    <label
-      v-if="serials && serials.length > 0"
-      class="flex items-center gap-2 text-sm"
+    <div
+      class="grid gap-3"
+      :class="
+        units.length > 1 ? 'sm:grid-cols-2 lg:grid-cols-4' : 'md:grid-cols-3'
+      "
     >
-      机组
-      <select
+      <DtSelect
+        v-if="units.length > 1"
         v-model="serial"
-        class="rounded border border-border-subtle bg-bg-surface px-2 py-1 text-text-primary"
+        label="机组"
+        :options="units"
         :disabled="pending"
-      >
-        <option value="">整个房间</option>
-        <option v-for="item in serials" :key="item" :value="item">
-          {{ item }}
-        </option>
-      </select>
-    </label>
-    <div class="grid gap-3 md:grid-cols-3">
+      />
       <DtDateTimeInput
         v-model="target"
         label="需保持达标至"

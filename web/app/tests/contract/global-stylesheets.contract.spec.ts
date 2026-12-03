@@ -83,3 +83,19 @@ describe('包导出的全局样式表都被应用壳引了', () => {
     expect(APP_ENTRIES).not.toContain('packages/')
   })
 })
+
+it('Vue 模板不用构建不会生成的旧色彩类', () => {
+  const src = join(WEB_ROOT, 'app', 'src')
+  const vueFiles = readdirSync(src, {
+    recursive: true,
+    encoding: 'utf8',
+  }).filter((file) => file.endsWith('.vue'))
+  const obsolete =
+    /(?:^|[\s"'])(?:text-secondary|text-primary|bg-bg-surface)(?=[\s"'])/
+  const invalid = vueFiles.filter((file) =>
+    obsolete.test(readFileSync(join(src, file), 'utf8')),
+  )
+
+  expect(vueFiles.length).toBeGreaterThan(100)
+  expect(invalid).toEqual([])
+})
