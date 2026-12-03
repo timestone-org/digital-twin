@@ -46,7 +46,7 @@ docker compose --env-file .env.without_ai -f compose.without_ai.yml up -d --buil
 | [`server/services/`](server/services/)                             | 认证、平台、采集、OPC UA、实时通道、AI 助手、知识库和层级图 |
 | [`server/domain/`](server/domain/) 与 [`server/lib/`](server/lib/) | 跨服务共享的领域机制与通用基础设施                          |
 | [`server/deploy/`](server/deploy/) 与 [`docker/`](docker/)         | 迁移作业、镜像、边缘网关与部署编排                          |
-| [`docs/`](docs/) 与 [`scripts/`](scripts/)                         | 架构决策、工程规范、检查与测试工具                          |
+| [文档导航](docs/README.md) 与 [`scripts/`](scripts/)              | 架构决策、工程规范、检查与测试工具                          |
 | [`examples/`](examples/) 与 [`postman/`](postman/)                 | 可导入示例、模拟服务和接口验证                              |
 
 浏览器经边缘网关访问 `/ai/`、`/api/`、WebSocket 和 `/oss/`。OPC UA 的原生端口由服务独立提供。服务共用数据库，按 schema 划分数据所有权。详见[架构说明](docs/ARCHITECTURE_MICROSERVICES.md)、[上下文地图](CONTEXT-MAP.md)和 [API 契约](docs/agents/api-contract.md)。

@@ -6,9 +6,11 @@
 对应的代码单元是 `server/services/ai-assistant/`（端口 8006、schema `assistant`），
 前端在 `web/app/src/features/ai/` 与各页面的 `aiSurface.ts`。
 
-第二期（计划执行循环、子系统治理、跨模块工具矩阵与分期路线）见
-[AI_ASSISTANT_V2_PLAN](AI_ASSISTANT_V2_PLAN.md)；当前回合架构统一见
-[ADR-0023](adr/0023-助手改画布的工具在浏览器里执行.md)。
+回合推进、计划和上下文排序遵循 [ADR-0023](adr/0023-助手改画布的工具在浏览器里执行.md)。
+助手与知识库通过 `llmcore` 共用模型适配器、回合与工具协议、SSE 事件和技能解析。
+各服务维护自己的指令、业务工具、权限规则和会话存储。
+[ADR-0032](adr/0032-知识库独立成代码单元且LLM客户端下沉domain.md) ·
+[llmcore](../server/domain/llmcore/README.md)
 
 ---
 
@@ -93,9 +95,10 @@ END——那一步没人执行；而那坨尖括号原样成了给用户的答�
 ⚠ 客户端工具的执行**服务端看不见**（它们在浏览器里跑，ADR-0023），所以那几步
 由前端就地记进同一条时间线。不记的话，一次绑二十个点在界面上是二十秒的空白。
 
-事件集是闭合的：`message.delta` / `step` / `client_tool.request` /
-`turn.done` / `error`。两侧的一致由
-`web/app/tests/contract/assistant-shapes.contract.spec.ts` 对着 `events.py` 锁死。
+SSE 事件包括 `message.delta`、`step`、`client_tool.request`、`turn.done`、
+`error`、`plan` 和 `context`。前端契约测试核对事件名与上下文事件的载荷字段。
+[事件定义](../server/domain/llmcore/src/llmcore/output/events.py) ·
+[契约测试](../web/app/tests/contract/assistant-shapes.contract.spec.ts)
 
 浏览器只在收到 `turn.done` 时认定回合完成；收到 `client_tool.request` 后结束流是正常待续。
 其余正常 EOF 均提示事件流中断，末帧 `error` 同样停止，不自动重发结果未知的操作。
@@ -165,7 +168,7 @@ END——那一步没人执行；而那坨尖括号原样成了给用户的答�
 循环重发。单次输入、系统规则或工具声明本身超过模型窗口时仍需缩小输入或调整配置。
 恢复调用的流式用量从压缩后的输入继续累计，已输出任何增量的请求不恢复重发。
 
-SSE 新增 `context` 事件，载荷为 `{used_tokens,max_tokens,percent,is_estimated,state,
+SSE 的 `context` 事件载荷为 `{used_tokens,max_tokens,percent,is_estimated,state,
 compression_count}`，`state` 为 `ready` / `compressing` / `compressed`。调用前后及
 压缩过程即时推送，百分比限制在 0–100，估算值由 `is_estimated` 明示。面板输入框
 上方通过 `DtProgress` 显示百分比与压缩次数，估算数带“约”；尚未取得当前模型预算
@@ -191,10 +194,10 @@ compression_count}`，`state` 为 `ready` / `compressing` / `compressed`。调�
 
 ### 1.4 先计划、后执行、边执行边核验（ADR-0023）
 
-多步任务先用 `plan.write`（服务端工具，TodoWrite 式**整份重写**）列出计划再动手，
+多步任务先用服务端工具 `plan.write` 写入完整计划，再按计划执行，
 每完成一项立刻更新。计划落在 `chat_sessions.plan_json`（api 角色无状态，放内存
 续跑就丢），每轮渲染进末尾的状态块（D 层）且**当前项单独点名**——那一句就是这一步的
-专属提示词。快照走第六个 SSE 事件 `plan`（整份下发），前端渲染成逐项打勾的清单。
+专属提示词。SSE 的 `plan` 事件下发完整快照，前端渲染成逐项打勾的清单。
 
 - `turn.done` 到达而计划未完时，**前端**代用户催一句「按计划继续」，最多 3 次
   （`turnRunner.MAX_PLAN_NUDGES`）；到顶显示尚未完成的项目及继续方式，再交还给人。催那句以「（自动继续）」开头
@@ -208,6 +211,17 @@ compression_count}`，`state` 为 `ready` / `compressing` / `compressed`。调�
 （`skills.load`、`skills.read_resource`、`tools.describe`、`plan.write`）+ 技能声明档 + 跨模块只读档（点位/大屏/台账/素材
 的查询，任何工作面可用）；客户端工具按前端每轮自报的 `client_tools` 过滤——
 这一页没实现的，模型看不见。
+
+### 1.5 长期记忆与 MCP
+
+长期记忆由 `memory.remember` 显式写入，`memory.search` 按调用者身份检索。
+嵌入不可用时保留文本，回执说明写入内容当前是否可检索。
+[长期记忆决策](adr/0030-助手建长期记忆的知识块表.md)
+
+MCP 工具默认限于明确标记为只读的操作。写操作需要部署白名单、业务授权和
+用户明确确认，服务端凭一次性票据核对并执行。
+[MCP 决策](adr/0031-MCP工具只接HTTP传输且默认只读.md) ·
+[助手上下文](../server/services/ai-assistant/CONTEXT.md#mcp-写操作授权与确认)
 
 ## 2. 技能
 
@@ -350,6 +364,17 @@ compression_count}`，`state` 为 `ready` / `compressing` / `compressed`。调�
   就让那一块空白，不让整张截图失败；技能正文交代模型把残余空白读成
   「这一次截取失败」而不是「漏配了」。
 
+### 用户贴图和文件选择
+
+用户贴图随 `user_text` 通过 `POST /api/v1/assistant/sessions/{session_id}:advance`
+的 `user_images` 发送。每次最多 4 张，每张 Base64 data URI 最多 4,000,000 字符。
+服务端按解码后的内容识别 PNG、JPEG、WebP，并校正声明的媒体类型。SVG 由输入校验拒绝。
+图片参与当前回合的视觉调用，会话历史保留图片占位。
+
+`POST /api/v1/assistant/attachments:parse` 把表格和文本附件解析为有界文字。
+文件选择器的后缀清单来自 `GET /api/v1/assistant/capabilities` 的
+`attachment_suffixes`，由服务端解码器注册表生成。
+
 ---
 
 ## 7. 台账页与大屏页的分界
@@ -413,7 +438,10 @@ compression_count}`，`state` 为 `ready` / `compressing` / `compressed`。调�
 而不是代码里的一条分支。逐字流式由 `ASSISTANT_MODEL_STREAM_ENABLED` 控制——留成配置
 只为一种场合：个别端点在带工具时不支持流式，那时表现是一条 400。
 
-调用外面包一层断路器。**哪一档失败该让它打开，是这一层最要紧的判断**：
+模型断路器按档位和用途独立计数。视觉端点故障只影响对应档位的视觉调用。
+使用环境变量配置时，视觉或嵌入端点若与对话端点不同，启动校验要求各自配置密钥。
+
+断路器区分下游故障和配置或输入错误。
 
 - 超时、连不上、限流、5xx = 「下游此刻不行」→ **打开**，短路能省下白等的时间。
 - 401 / 403 / 400 = 「我们自己配错了或发错了」→ **绝不打开**：断路器一开，
@@ -449,7 +477,6 @@ compression_count}`，`state` 为 `ready` / `compressing` / `compressed`。调�
   ——刷新是写操作，两个消费方各自去刷会互相把对方的令牌作废。
 - 登录那几条端点挂 `llm:manage`（读要 `llm:view`）：这一份凭据是整套部署共用的，
   换掉它等于替所有消费方换了说话的账号。
-- 每一路各有一份断路器：共用的话，订阅那一路挂掉会把按量那一路一起短路。
 - ⚠ 这条路走的是**未公开接口**，且是否允许这么用取决于账号与订阅条款；
   关掉它是在模型管理页把那一路停用。带图的那一轮**不走这一路**（只在按量那一路
   验过），带工具的那一轮要把工具名里的点号换成 `__`（那个端点只认

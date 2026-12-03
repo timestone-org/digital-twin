@@ -1,7 +1,6 @@
 # AI 助手 V3 规划：绑点这件事从「能做」到「做得准、看得见」
 
-第一期（[AI_ASSISTANT_DESIGN](AI_ASSISTANT_DESIGN.md)）立了三条支柱，第二期
-（[AI_ASSISTANT_V2_PLAN](AI_ASSISTANT_V2_PLAN.md)）把它变成会立计划、会自查的 agent。
+回合架构、计划执行与核验流程见 [AI 助手设计](AI_ASSISTANT_DESIGN.md)。
 本期只干一件事：**把「让助手把一屏点位接上」这条路修到能真用**。
 
 关联本仓库议题 #129。

@@ -1,9 +1,6 @@
 /**
- * @fileoverview 点位绑定页签：懒加载、绑齐提示、保存与立刻下发一次。
- *
- * ⚠ 这一组同时是**模板契约测试**：Vue 模板里 prop 名、事件名与组件注册名
- * 写错时，typecheck 与 lint 双双放行（CLAUDE.md 的 TS 风格一节），只有把
- * 组件真挂起来才拦得住。
+ * @fileoverview 点位绑定页签的懒加载、绑齐提示、保存与立刻下发契约。
+ * 模板契约见 docs/agents/code-style-typescript.md §6.2。
  */
 import { createPinia, setActivePinia } from 'pinia'
 import {

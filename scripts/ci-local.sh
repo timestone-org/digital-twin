@@ -12,7 +12,7 @@
 # 等待；二是 act 没有真的缓存后端，`enable-cache` / `cache: pnpm` 那几层在本地
 # 既不命中也不保存，只有推上去才验得到。
 #
-#   scripts/ci-local.sh --fast          不起容器就能跑的全部静态检查（约 4 分钟）
+#   scripts/ci-local.sh --fast          本地快闸（不起容器）
 #   scripts/ci-local.sh                 act 逐个跑第 1–2 段的作业
 #   scripts/ci-local.sh -j server-test  act 跑指定作业
 #   scripts/ci-local.sh --all           可选：用 act 跑整条流水线
@@ -76,12 +76,7 @@ gates=(
   check_openapi_sync
 )
 
-# 第 2 段那几步的本地版。⚠ 它们不是闸门脚本，但**必须留在 --fast 里**：
-# 格式与类型是全流水线里最早红、也最没有信息量的一档，让它们留到 `--all` 才
-# 暴露，等于为一个空格白等二三十分钟的容器启动与真库测试。
-# 代价是 `--fast` 从秒级变成分钟级，主要花在 eslint 全量遍历上——仍然比
-# 跑一轮 act 便宜一个数量级。
-# 名字 → 命令，与 ci.yml 的「2·前端/后端格式、lint、类型」逐字同源。
+# 第 2 段的格式、lint 和类型检查。ESLint 在本地全量运行。
 statics=(
   'prettier|pnpm --dir web format:check'
   "black|${PYTHON[*]} -m black --check --config server/pyproject.toml server scripts"
@@ -89,6 +84,7 @@ statics=(
   'eslint|pnpm --dir web lint'
   'typecheck|pnpm --dir web typecheck'
   'pyright|scripts/run_pyright.sh'
+  'pyright-scripts|uv run --project server pyright --project scripts'
 )
 
 run_one() {
@@ -108,6 +104,8 @@ run_fast() {
   for gate in "${gates[@]}"; do
     run_one "$gate" "${PYTHON[@]}" "scripts/gates/${gate}.py" || failed=1
   done
+  # 让 Pyright 包装器使用本机 Node。
+  local -x PYRIGHT_PYTHON_GLOBAL_NODE=true
   for entry in "${statics[@]}"; do
     # shellcheck disable=SC2086 # 命令串按空白切成词，正是这里要的
     run_one "${entry%%|*}" ${entry#*|} || failed=1

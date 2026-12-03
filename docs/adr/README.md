@@ -42,6 +42,7 @@ ADR 只记录仍需长期记住的“决定与理由”。领域词、边界与�
 | 对外模型部署与账号鉴权 | [ADR-0062](0062-模型调用统一使用账号API密钥.md) |
 | 二进制模型产物 | [ADR-0048](0048-模型本体走对象存储的二进制通道.md) |
 | 工作流直接训练与冻结模板   | [ADR-0061](0061-建模模板冻结结构而实例独立配置和训练.md)         |
+| 工作流助手与画布提案 | [ADR-0067](0067-工作流助手生成可校验的画布提案.md) |
 | 大屏实时与按需取数边界 | [ADR-0049](0049-大屏运行态取数统一走WS.md) |
 | 业务页嵌入会话 | [ADR-0051](0051-任意业务页用API密钥换短期会话后嵌入.md) |
 | DOCX 原件高保真预览 | [ADR-0054](0054-DOCX原件预览由worker派生PDF.md) |
@@ -49,6 +50,7 @@ ADR 只记录仍需长期记住的“决定与理由”。领域词、边界与�
 | PLC 只读直连 | [ADR-0056](0056-PLC直连首版采用只读ModbusTCP.md) |
 | HTTP 采集与出站授权 | [ADR-0057](0057-HTTP采集复用点位管线并限制出站目标.md) |
 | 数据库迁移部署调度 | [ADR-0058](0058-数据库迁移由单一部署作业调度.md) |
+| 层级图的可选安装与数据归属 | [ADR-0059](0059-层级图作为可选独立数据属主.md) |
 | 采集地址浏览分页与兼容降级 | [ADR-0060](0060-采集地址浏览显式分页并拒绝静默截断.md) |
 
 ## 已收敛或移出 ADR
@@ -77,9 +79,10 @@ ADR 只记录仍需长期记住的“决定与理由”。领域词、边界与�
 
 ## 上下文内决策
 
-- platform：[报告模板与 worker 生成](../../server/services/platform-server/docs/adr/0001-报告模板使用结构化编辑器与worker生成.md)
-- platform：[无监督异常检测的目标与判定](../../server/services/platform-server/docs/adr/0003-无监督异常检测保留空目标并提供显式判定.md)
-- web：[source-only pnpm workspace](../../web/docs/adr/0001-前端采用source-only-pnpm-workspace.md)
-- web：[刷新令牌跨标签协调](../../web/docs/adr/0002-刷新令牌跨标签串行化.md)
-
-- [ADR-0059：层级图作为可选独立数据属主](0059-层级图作为可选独立数据属主.md)：独立安装、项目版本归属与浏览器出图边界。
+- [认证与授权](../../server/services/auth-server/docs/adr/)
+- [业务平台](../../server/services/platform-server/docs/adr/)
+- [采集运行时](../../server/services/collector-server/docs/adr/)
+- [OPC UA 服务端](../../server/services/opcua-server/docs/adr/)
+- [AI 助手](../../server/services/ai-assistant/docs/adr/)
+- [知识库](../../server/services/knowledge-server/docs/adr/)
+- [前端](../../web/docs/adr/)
