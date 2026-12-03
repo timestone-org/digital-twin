@@ -1,5 +1,6 @@
 /** @fileoverview 保存与运行共用已发送快照，保留响应期间的新草稿。 */
 import { useToast } from '@dt/ui'
+import type { ModelingRun } from '@dt/contracts'
 import type { Ref } from 'vue'
 import { onBeforeUnmount, ref } from 'vue'
 
@@ -30,17 +31,23 @@ function isRunnable(
 }
 
 /** 保存、校验和运行都使用捕获的资源及图，不接受已离开的回执。 */
-async function runSnapshot(deps: RunDeps): Promise<void> {
+async function runSnapshot(deps: RunDeps): Promise<ModelingRun | null> {
   const { page, id, isCurrent, isKeepingFrames, toast } = deps
   const snapshot = page.graph.graph.value
-  if (page.graph.isDirty.value && !(await page.doc.save(snapshot))) return
-  if (!isCurrent()) return
+  if (page.graph.isDirty.value && !(await page.doc.save(snapshot))) return null
+  if (!isCurrent()) return null
   page.graph.markSaved(snapshot)
   page.stopChecking()
   const outcome = await page.doc.validate(snapshot)
-  if (!isCurrent() || !isRunnable(outcome, page, toast)) return
-  await page.runner.start(id, isKeepingFrames(), deps.autoPublish)
-  if (isCurrent()) await page.loadRuns(id)
+  if (!isCurrent() || !isRunnable(outcome, page, toast)) return null
+  const started = await page.runner.start(
+    id,
+    isKeepingFrames(),
+    deps.autoPublish,
+  )
+  if (!isCurrent()) return null
+  await page.loadRuns(id)
+  return isCurrent() ? started : null
 }
 
 /** 手动保存只接受发送的快照，不覆盖后来编辑的图。 */
@@ -95,18 +102,18 @@ export function useCanvasSaving(
   const lifecycle = useSavingLifecycle(page, pipelineId, isPreparingRun)
 
   /** 存图后校验同一快照；失败不运行，也不清掉后续草稿。 */
-  async function run(autoPublish = false): Promise<void> {
+  async function run(autoPublish = false): Promise<ModelingRun | null> {
     if (blockReason()) {
       toast.warning(blockReason())
-      return
+      return null
     }
-    if (page.doc.isSaving.value || isPreparingRun.value) return
+    if (page.doc.isSaving.value || isPreparingRun.value) return null
     const token = lifecycle.token()
     const id = pipelineId()
-    if (!lifecycle.isCurrent(token, id)) return
+    if (!lifecycle.isCurrent(token, id)) return null
     isPreparingRun.value = true
     try {
-      await runSnapshot({
+      return await runSnapshot({
         page,
         id,
         isCurrent: () => lifecycle.isCurrent(token, id),

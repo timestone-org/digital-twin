@@ -3,8 +3,11 @@
 import { PERMISSION_CODES } from '@dt/contracts'
 import { DtButton, DtIconButton, DtTag } from '@dt/ui'
 import PermGuard from '@/components/PermGuard.vue'
+import CanvasWorkflowCopilot from './CanvasWorkflowCopilot.vue'
+import type { WorkflowCopilotHost } from '../scripts/workflowCopilotHost'
 
 defineProps<{
+  copilot?: WorkflowCopilotHost
   state: {
     isReadonly: boolean
     isReplaying: boolean
@@ -43,6 +46,11 @@ defineEmits<{
       >
     </div>
     <div class="canvas-workspace-bar__group">
+      <CanvasWorkflowCopilot
+        v-if="copilot"
+        :key="copilot.pipelineId"
+        :host="copilot"
+      />
       <DtIconButton
         size="sm"
         variant="soft"
