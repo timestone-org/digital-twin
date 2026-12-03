@@ -27,6 +27,8 @@ from integration.modeling_helpers import (
 )
 from integration.test_modeling_api import _run_pipeline, _seed_ledger
 from integration.test_modeling_formula_seam import _trained_version
+from lib.cache import Cache
+from lib.testing import InMemoryCache
 from platform_server.apps.dataset.models import DatasetRecord
 from platform_server.apps.modeling.models import (
     ModelingCallLog,
@@ -219,6 +221,7 @@ async def test_data_period_is_persisted_and_stays_frozen_after_source_changes(
     app_client: httpx.AsyncClient,
     db_session: AsyncSession,
     worker_sessions: MakerSessions,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     table_id = await _seed_ledger(app_client, db_session, "energy_period")
     configured = await app_client.patch(
@@ -253,7 +256,10 @@ async def test_data_period_is_persisted_and_stays_frozen_after_source_changes(
         f"{TABLES}/{table_id}", json={"collect_interval_ms": 7_200_000}
     )
     assert changed.status_code == HTTP_OK, changed.text
-    response = await app_client.get(f"{OPEN}/period")
+    quota = InMemoryCache()
+    with monkeypatch.context() as scope:
+        scope.setattr(Cache, "incr_in_window", quota.incr_in_window)
+        response = await app_client.get(f"{OPEN}/period")
     assert response.status_code == HTTP_OK, response.text
     assert data_of(response)["data_period"] == expected
     refreshed = await app_client.get(
