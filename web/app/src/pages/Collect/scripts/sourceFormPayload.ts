@@ -13,7 +13,12 @@ import type {
   CollectSourceUpdateInput,
 } from '@dt/contracts'
 
-import { mergeOptions } from './sourceFormOptions'
+import {
+  mergeOptions,
+  normalizeFingerprint,
+  SECURE_MODE,
+  SECURE_POLICY,
+} from './sourceFormOptions'
 import {
   validateHttpAuth,
   validateHttpEndpoint,
@@ -33,6 +38,7 @@ export interface SourceFormValues {
   endpoint: string
   securityMode: string
   securityPolicy: string
+  serverCertificateSha256: string
   readMode: 'poll' | 'subscribe'
   /** 输入框清空时是 NaN，校验当成没填。 */
   pollIntervalMs: number
@@ -87,12 +93,24 @@ function validateHttpForm(
 }
 
 function validateSecurity(values: SourceFormValues): string | null {
+  if (values.protocol !== 'opcua') return null
+  if (values.securityMode === 'None' && values.securityPolicy === 'None')
+    return null
+  if (!isSecureOpcua(values))
+    return '安全模式和策略须同时为 None，或使用 Basic256Sha256 + SignAndEncrypt'
   if (
-    values.protocol === 'opcua' &&
-    (values.securityMode !== 'None' || values.securityPolicy !== 'None')
+    !/^[0-9a-f]{64}$/.test(normalizeFingerprint(values.serverCertificateSha256))
   )
-    return '当前采集驱动尚不支持证书安全连接，请先确认设备的安全要求'
+    return '请填写服务端证书的 SHA-256 指纹（64 位十六进制）'
   return null
+}
+
+function isSecureOpcua(values: SourceFormValues): boolean {
+  return (
+    values.protocol === 'opcua' &&
+    values.securityMode === SECURE_MODE &&
+    values.securityPolicy === SECURE_POLICY
+  )
 }
 
 function validatePollInterval(values: SourceFormValues): string | null {
@@ -116,6 +134,7 @@ function shared(values: SourceFormValues) {
           values.extraOptions,
           values.securityMode,
           values.securityPolicy,
+          values.serverCertificateSha256,
         )
       : values.extraOptions
   return {
@@ -123,10 +142,11 @@ function shared(values: SourceFormValues) {
     description: trimmed(values.description),
     endpoint: values.endpoint.trim(),
     username:
-      values.protocol === 'http' &&
-      !['basic', 'digest', 'oauth2_client_credentials'].includes(
-        values.extraOptions['auth_type'] ?? 'none',
-      )
+      isSecureOpcua(values) ||
+      (values.protocol === 'http' &&
+        !['basic', 'digest', 'oauth2_client_credentials'].includes(
+          values.extraOptions['auth_type'] ?? 'none',
+        ))
         ? null
         : trimmed(values.username),
     options_json: options,
@@ -151,6 +171,7 @@ export function toCreateInput(
     description: base.description ?? undefined,
     username: base.username ?? undefined,
     credential:
+      isSecureOpcua(values) ||
       values.credential === '' ||
       (values.protocol === 'http' &&
         (values.extraOptions['auth_type'] ?? 'none') === 'none')
@@ -167,8 +188,9 @@ export function toUpdateInput(
   values: SourceFormValues,
 ): CollectSourceUpdateInput {
   if (
-    values.protocol === 'http' &&
-    (values.extraOptions['auth_type'] ?? 'none') === 'none'
+    isSecureOpcua(values) ||
+    (values.protocol === 'http' &&
+      (values.extraOptions['auth_type'] ?? 'none') === 'none')
   )
     return { ...shared(values), credential: null }
   if (values.isCredentialCleared) return { ...shared(values), credential: null }

@@ -22,6 +22,7 @@ function values(extraOptions: Record<string, string> = {}): SourceFormValues {
     endpoint: 'https://api.example.com/metrics',
     securityMode: 'None',
     securityPolicy: 'None',
+    serverCertificateSha256: '',
     readMode: 'poll',
     pollIntervalMs: 1000,
     username: '',

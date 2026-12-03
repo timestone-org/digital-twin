@@ -280,9 +280,10 @@ Redis 校验写入租约，也不会在 PostgreSQL 比较上报顺序。混跑�
 `/internal/` 端点**就地解密**，`username` / `password` 随计划走服务级密钥的内部
 HTTP 下发——不经 Redis、不进日志、不进任何对外出参。解不开（换过密钥或一期的
 "configured" 占位行）按未配置下发并响亮记日志：采集器匿名连接，连不上以 auth 类
-错误暴露，重填一次口令即恢复。安全模式/安全策略存在 `options_json` 的
-`security_mode` / `security_policy` 两个键里，驱动按自身能力消费，暂不支持的
-取值只存不生效。
+错误暴露，重填一次口令即恢复。OPC UA 安全配置使用 `options_json` 的
+`security_mode`、`security_policy` 和 `server_certificate_sha256`。驱动支持
+`None / None`，以及使用 Anonymous 的 `Basic256Sha256 / SignAndEncrypt`。
+后者的部署材料和证书更换流程见 [OPC UA 加密采集](#512-opc-ua-加密采集)。
 
 `collect_points`：`id`、`source_id`、`code`、`name`、`address`、`data_type`、`unit`、
 `sampling_interval_ms`、`deadband`、`archive_enabled`、`archive_max_interval_ms`、
@@ -328,6 +329,52 @@ Bearer、API key 和 OAuth client_secret 使用 `credential`，写入后以 Fern
 平台保存前验证配置与 Pointer 语法，不向上游发 HTTP。点位真实存在性仍经命令
 总线由 collector 校验；未获取现场结论时保留 `unverified`。HTTP 数据源不提供
 地址空间浏览和点位写值，这两类操作明确返回不支持。
+
+### 5.1.2 OPC UA 加密采集
+
+1. 从现场管理员处取得并核验 AVEVA 服务端的 OPC UA **应用叶证书**。若拿到的是
+   PEM，用 `openssl x509 -in aveva.pem -outform DER -out aveva.der` 转成 DER；
+   用 `openssl dgst -sha256 aveva.der` 计算 64 位十六进制指纹。
+2. 在采集器的证书目录放置 `client.der` 和 `client.key.pem`。两者为同一套
+   OPC UA 客户端应用身份，证书为 DER，私钥为未加密的 RSA PEM（至少 2048 位），
+   证书 SAN 含一个 Application URI。将 **client.der 公钥证书**加入 AVEVA 的
+   受信任客户端应用证书列表。将 AVEVA 叶证书保存为
+   `trusted/<64位小写SHA-256指纹>.der`。采集器校验指纹、有效期、证书 SAN 中的
+   Endpoint 主机名和服务端 Application URI。
+
+   现场允许自签名客户端证书时，可在采集主机的证书目录生成一套应用身份。
+   将 `collector-host` 替换为采集进程使用的主机名。
+
+   ```sh
+   umask 077
+   openssl req -x509 -newkey rsa:2048 -noenc -sha256 -days 365 \
+     -subj '/CN=DigitalTwin Collector' \
+     -addext 'subjectAltName=URI:urn:collector-host:DigitalTwin:Collector,DNS:collector-host' \
+     -addext 'basicConstraints=critical,CA:FALSE' \
+     -addext 'keyUsage=critical,digitalSignature,nonRepudiation,keyEncipherment,dataEncipherment,keyCertSign' \
+     -addext 'extendedKeyUsage=clientAuth' \
+     -keyout client.key.pem -outform DER -out client.der
+   ```
+
+3. Docker 部署时将 `COLLECT_OPCUA_PKI_HOST_DIR` 设为宿主机证书目录的绝对路径，
+   确保容器 UID 10001 能读取文件，并把
+   [证书挂载编排](../docker/compose.collector-opcua.yml) 叠加在当前应用编排上。
+   例如，从 `docker/` 目录执行：
+
+   ```sh
+   docker compose -f compose.yml -f compose.collector-opcua.yml up -d collector-server
+   ```
+
+   无 AI 部署用 `compose.without_ai.yml`、保留现有的 `--env-file` 参数。
+   原生部署设置 `COLLECT_OPCUA_PKI_DIR` 为证书目录路径。采集器热备副本使用
+   同一套证书和私钥，私钥只授予采集进程和证书管理员读取权限。
+4. 在「OPC UA 数据源」填写现场 Endpoint，选择安全模式 `SignAndEncrypt`、
+   安全策略 `Basic256Sha256`，填入服务端证书指纹。用户身份采用 Anonymous。
+   保存并启用数据源后，测试连接、浏览地址并核对采集值。
+
+服务端证书更换时，先登记新叶证书，在 AVEVA 切换后将数据源指纹改为新值并重连。
+采集器应用证书更换时，先把新公钥证书加入 AVEVA 信任列表，再替换本地配对的证书和
+私钥并重连。确认新会话正常后，可移除旧的信任条目。采集器在每次建连时读取证书。
 
 ### 5.2 接口
 

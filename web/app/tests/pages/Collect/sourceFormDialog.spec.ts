@@ -256,5 +256,39 @@ it('已有安全配置不可静默降级或继续提交', async () => {
   })
   await submit(wrapper, '保存')
   expect(wrapper.emitted('update')).toBeUndefined()
-  expect(wrapper.text()).toContain('尚不支持证书安全连接')
+  expect(wrapper.text()).toContain('安全模式和策略须同时为 None')
+})
+
+it('加密数据源要求可信指纹，匿名保存并清除原有凭据', async () => {
+  const wrapper = await render({
+    ...source(),
+    options_json: {
+      security_mode: 'SignAndEncrypt',
+      security_policy: 'Basic256Sha256',
+      other_option: 'preserved',
+    },
+  })
+  expect(wrapper.text()).toContain('Anonymous（匿名）')
+  expect(wrapper.text()).toContain('保存后将清除')
+  expect(wrapper.find('input[type="password"]').exists()).toBe(false)
+  await submit(wrapper, '保存')
+  expect(wrapper.emitted('update')).toBeUndefined()
+  expect(wrapper.text()).toContain('请填写服务端证书的 SHA-256 指纹')
+
+  await fill(
+    wrapper,
+    '64 位十六进制指纹',
+    Array<string>(32).fill('AB').join(':'),
+  )
+  await submit(wrapper, '保存')
+  expect(updatedPayload(wrapper)).toMatchObject({
+    username: null,
+    credential: null,
+    options_json: {
+      security_mode: 'SignAndEncrypt',
+      security_policy: 'Basic256Sha256',
+      server_certificate_sha256: 'ab'.repeat(32),
+      other_option: 'preserved',
+    },
+  })
 })
