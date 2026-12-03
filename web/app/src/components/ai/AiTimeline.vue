@@ -290,7 +290,7 @@ watch(
   max-width: 100%;
   border: 1px solid var(--state-danger);
   background: rgba(var(--state-danger-rgb), 0.08);
-  color: var(--state-danger);
+  color: var(--state-danger-on-surface);
   white-space: pre-wrap;
 }
 

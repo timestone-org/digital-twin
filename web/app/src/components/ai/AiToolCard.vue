@@ -184,7 +184,7 @@ function toggle(): void {
 }
 
 .ai-step--failed {
-  color: var(--state-danger);
+  color: var(--state-danger-on-surface);
 }
 
 .ai-step--stopped {
@@ -198,7 +198,7 @@ function toggle(): void {
 
 .ai-step--failed .ai-step__icon,
 .ai-step--failed .ai-step__mark {
-  color: var(--state-danger);
+  color: var(--state-danger-on-surface);
 }
 
 .ai-step__title {
@@ -227,7 +227,7 @@ function toggle(): void {
 
 .ai-step__mark {
   flex: none;
-  color: var(--state-success);
+  color: var(--state-success-on-surface);
 }
 
 .ai-step__detail {
@@ -307,7 +307,7 @@ function toggle(): void {
 .ai-step__reason {
   margin: 0;
   padding: 0 0.5rem 0.25rem 2rem;
-  color: var(--state-danger);
+  color: var(--state-danger-on-surface);
   font-size: 0.75rem;
   line-height: 1.5;
 }

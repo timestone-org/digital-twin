@@ -292,7 +292,7 @@ watch(() => workspace?.activeKey.value, revealActive, { flush: 'post' })
       background 160ms ease;
 
     &:enabled:hover {
-      color: var(--state-danger);
+      color: var(--state-danger-on-surface);
       background: color-mix(in srgb, var(--state-danger) 10%, transparent);
     }
   }
