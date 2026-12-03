@@ -62,7 +62,7 @@ const rendered = computed(() => markdownRows(props.spans))
 }
 
 a {
-  color: var(--accent-primary);
+  color: var(--accent-on-surface);
   text-decoration: underline;
   text-underline-offset: 2px;
 }

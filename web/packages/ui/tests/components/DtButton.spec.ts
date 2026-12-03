@@ -38,6 +38,16 @@ describe('DtButton', () => {
     )
   })
 
+  it('危险按钮分别绑定实心底、实心底文字和表面文字', () => {
+    const wrapper = mount(DtButton, { props: { intent: 'danger' } })
+    const { style } = wrapper.get('button').element
+    expect(style.getPropertyValue('--_a')).toBe('var(--state-danger)')
+    expect(style.getPropertyValue('--_on')).toBe('var(--text-on-emphasis)')
+    expect(style.getPropertyValue('--_foreground')).toBe(
+      'var(--state-danger-on-surface)',
+    )
+  })
+
   // ⚠ neutral 的强调色是纯白（浅色主题里是纯墨），而 outline 档的描边与底色都由
   // --_tint-rgb 调出来：这一档一旦改回自身的中性三元组，满屏主题色描边里就多出唯一
   // 一处白边——typecheck、lint 与其余用例一律放行，只有人眼盯着那一处才看得见。

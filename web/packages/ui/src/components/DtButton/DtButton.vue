@@ -9,6 +9,7 @@ import { computed, useSlots } from 'vue'
 import { DT_CONTROL_DEFAULT_SIZE, DT_CONTROL_ICON_PX } from '@dt/contracts'
 import type { DtButtonVariant, DtIntent, DtSize } from '@dt/contracts'
 import DtIcon from '../DtIcon/DtIcon.vue'
+import { INTENT_COLORS } from '../../shared/intentColors'
 
 const props = withDefaults(
   // ⚠ 转发进来的档位与禁用态显式写出 `| undefined`：开着 exactOptionalPropertyTypes
@@ -73,29 +74,19 @@ const isIconOnly = computed(
   () => !slots.default && Boolean(props.icon || slots.leading),
 )
 
-/** intent → 局部强调色变量，供各 variant 组合。 */
+/** 取按钮填充、文字与描边使用的颜色。 */
 const accentVars = computed<Record<string, string>>(() => {
-  const table: Record<DtIntent, [string, string, string]> = {
-    primary: ['--accent-primary', '--accent-primary-rgb', '--text-on-emphasis'],
-    success: ['--state-success', '--state-success-rgb', '--text-on-emphasis'],
-    warning: ['--state-warning', '--state-warning-rgb', '--text-inverse'],
-    danger: ['--state-danger', '--state-danger-rgb', '--text-on-emphasis'],
-    info: ['--state-info', '--state-info-rgb', '--text-on-emphasis'],
-    neutral: ['--text-secondary', '--neutral-fg-rgb', '--text-primary'],
-  }
-  const [accent, rgb, foreground] = table[effectiveIntent.value]
-  // ⚠ neutral 的强调色是纯白（浅色主题里是纯墨），描边与底色不能像别的 intent 那样
-  // 由它按 alpha 派生：每套主题的 --border-* 都是强调色调 alpha 调出来的，满屏面板与
-  // 输入框因此全是彩色描边，白描边会成为唯一一处无彩边、且比周围任何一条都重。故这一
-  // 档的染色三元组改取主题强调色，落在同一族里。
+  const { fill, tintRgb, foreground, onFill } =
+    INTENT_COLORS[effectiveIntent.value]
   const neutral = effectiveIntent.value === 'neutral'
   return {
-    '--_a': `var(${accent})`,
-    '--_a-rgb': `var(${rgb})`,
-    '--_on': `var(${foreground})`,
-    // 描边/底色的染色源与点亮后的文字色，只有 outline 档用，见那条规则的注释
-    '--_tint-rgb': neutral ? 'var(--accent-primary-rgb)' : `var(${rgb})`,
-    '--_lit': neutral ? 'var(--text-primary)' : `var(${accent})`,
+    '--_a': fill,
+    '--_a-rgb': tintRgb,
+    '--_on': onFill,
+    '--_foreground': neutral ? 'var(--text-secondary)' : foreground,
+    // 中性描边与同排输入框沿用同一个强调色族。
+    '--_tint-rgb': neutral ? 'var(--accent-primary-rgb)' : tintRgb,
+    '--_lit': foreground,
   }
 })
 
@@ -243,7 +234,7 @@ function onClick(event: MouseEvent): void {
 
 .dt-btn--soft {
   background: rgba(var(--_a-rgb), 0.15);
-  color: var(--_a);
+  color: var(--_foreground);
   border-color: rgba(var(--_a-rgb), 0.25);
 
   &:hover:not(:disabled) {
@@ -253,7 +244,7 @@ function onClick(event: MouseEvent): void {
 
 .dt-btn--ghost {
   background: transparent;
-  color: var(--_a);
+  color: var(--_foreground);
 
   &:hover:not(:disabled) {
     background: rgba(var(--_a-rgb), 0.12);
@@ -266,7 +257,7 @@ function onClick(event: MouseEvent): void {
 // 旁边的输入框拉开「这个能按」的差别。染色一律走 --_tint-rgb，理由见 accentVars。
 .dt-btn--outline {
   background: var(--surface-sunken);
-  color: var(--_a);
+  color: var(--_foreground);
   border-color: rgba(var(--_tint-rgb), 0.32);
   box-shadow: inset 0 1px 0 var(--fx-sheen);
 

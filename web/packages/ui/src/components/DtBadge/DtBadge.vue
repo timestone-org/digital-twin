@@ -5,6 +5,7 @@
  */
 import { computed } from 'vue'
 import type { DtIntent } from '@dt/contracts'
+import { INTENT_COLORS } from '../../shared/intentColors'
 
 const DEFAULT_MAX = 99
 
@@ -25,16 +26,8 @@ const props = withDefaults(
 
 /** intent → 局部强调色与其上的前景色。 */
 const accentVars = computed<Record<string, string>>(() => {
-  const table: Record<DtIntent, [string, string]> = {
-    primary: ['--accent-primary', '--text-on-emphasis'],
-    success: ['--state-success', '--text-on-emphasis'],
-    warning: ['--state-warning', '--text-inverse'],
-    danger: ['--state-danger', '--text-on-emphasis'],
-    info: ['--state-info', '--text-on-emphasis'],
-    neutral: ['--text-secondary', '--text-primary'],
-  }
-  const [accent, foreground] = table[props.intent]
-  return { '--_a': `var(${accent})`, '--_on': `var(${foreground})` }
+  const { fill, onFill } = INTENT_COLORS[props.intent]
+  return { '--_a': fill, '--_on': onFill }
 })
 
 const upperBound = computed(() =>

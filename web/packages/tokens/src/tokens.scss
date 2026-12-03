@@ -45,12 +45,16 @@
 
   /* —— state —— */
   --state-success: #14e144;
+  --state-success-on-surface: #14e144;
   --state-success-rgb: 20, 225, 68;
   --state-warning: #ffe400;
+  --state-warning-on-surface: #ffe400;
   --state-warning-rgb: 255, 228, 0;
   --state-danger: #ff4d4f;
+  --state-danger-on-surface: #ff686a;
   --state-danger-rgb: 255, 77, 79;
   --state-info: var(--accent-primary);
+  --state-info-on-surface: #00cefc;
   --state-info-rgb: var(--accent-primary-rgb);
   --state-idle: #7aa7be;
   --state-offline: #8a9aa6;

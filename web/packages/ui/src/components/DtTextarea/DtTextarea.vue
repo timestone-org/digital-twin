@@ -249,7 +249,7 @@ defineExpose({ textareaEl })
     font-variant-numeric: tabular-nums;
 
     &--over {
-      color: var(--state-danger);
+      color: var(--state-danger-on-surface);
     }
   }
 

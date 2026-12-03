@@ -103,6 +103,12 @@ function backdrops(theme: ThemeDefinition): Array<[string, Rgb]> {
   ]
 }
 
+function withTint(backdrop: Rgb, fill: string): Rgb {
+  const { rgb } = parseColor(fill)
+  // 柔和按钮悬停时的最高着色比例。
+  return composite(`rgba(${rgb.join(', ')}, 0.24)`, backdrop)
+}
+
 describe('预设的文字对比度', () => {
   it.each(THEME_PRESETS)('$name 的正文在两种底色上都过 AA', (theme) => {
     const body = [
@@ -146,6 +152,36 @@ describe('预设的文字对比度', () => {
     }
   })
 
+  it.each(THEME_PRESETS)(
+    '$name 的强调与状态文字在普通和着色表面都过 AA',
+    (theme) => {
+      const { accent, state, surface } = theme.tokens
+      const base = parseColor(surface.base).rgb
+      const surfaces: Array<[string, Rgb]> = [
+        ...backdrops(theme),
+        ['surface.raised', composite(surface.raised, base)],
+        ['surface.overlay', composite(surface.overlay, base)],
+      ]
+      const intents = [
+        ['primary', accent.onSurface, accent.primary],
+        ['success', state.successOnSurface, state.success],
+        ['warning', state.warningOnSurface, state.warning],
+        ['danger', state.dangerOnSurface, state.danger],
+        ['info', state.infoOnSurface, state.info],
+      ] as const
+      for (const [intent, foreground, fill] of intents) {
+        for (const [name, backdrop] of surfaces) {
+          for (const background of [backdrop, withTint(backdrop, fill)]) {
+            expect(
+              contrast(composite(foreground, background), background),
+              `${intent} on ${name}`,
+            ).toBeGreaterThanOrEqual(AA_BODY)
+          }
+        }
+      }
+    },
+  )
+
   it.each(THEME_PRESETS)('$name 的次要文字明显强于三级文字', (theme) => {
     const base = parseColor(theme.tokens.surface.base).rgb
     const secondary = contrast(
@@ -170,7 +206,10 @@ describe('预设的取值形状', () => {
   const RGB_CONSUMED = [
     'accent.primary',
     'accent.secondary',
+    'state.success',
+    'state.warning',
     'state.danger',
+    'state.info',
     'text.title',
   ]
 

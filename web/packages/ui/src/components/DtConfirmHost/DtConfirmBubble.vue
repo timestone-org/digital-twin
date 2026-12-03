@@ -116,7 +116,7 @@ onBeforeUnmount(() => {
     height: 24px;
     flex-shrink: 0;
     border-radius: var(--radius-pill);
-    color: var(--state-warning);
+    color: var(--state-warning-on-surface);
     background: color-mix(in srgb, var(--state-warning) 10%, transparent);
   }
   h2 {

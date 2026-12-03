@@ -137,7 +137,7 @@ const describedby = computed(() => {
   }
 
   &__required {
-    color: var(--state-danger);
+    color: var(--state-danger-on-surface);
   }
 
   &__hint,
@@ -151,7 +151,7 @@ const describedby = computed(() => {
   }
 
   &__error {
-    color: var(--state-danger);
+    color: var(--state-danger-on-surface);
   }
 }
 
