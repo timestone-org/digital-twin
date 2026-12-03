@@ -50,6 +50,7 @@ import {
   requestData,
   type RequestOptions,
 } from './client'
+import { onModelingCanvas } from './modelingCanvasProtocol'
 import { newIdempotencyKey } from './idempotency'
 import { confirmModelingDeletion } from './modelingWorkflow'
 
@@ -129,6 +130,7 @@ export interface ModelingPipelineCreateInput {
 
 /** 改流水线。缺省的字段不动；`description` 给 `null` 是清空。 */
 export interface ModelingPipelinePatchInput {
+  expected_graph_revision?: string | undefined
   name?: string | undefined
   description?: string | null | undefined
   graph?: ModelingGraph | undefined
@@ -140,7 +142,7 @@ export async function listModelingOperators(
 ): Promise<ModelingOperator[]> {
   return await requestData<ModelingOperator[]>(
     '/modeling-operators',
-    onPlatform(signal === undefined ? {} : { signal }),
+    onModelingCanvas(signal === undefined ? {} : { signal }),
   )
 }
 
@@ -292,7 +294,7 @@ export async function getModelingPipeline(
 ): Promise<ModelingPipeline> {
   return await requestData<ModelingPipeline>(
     `/modeling-pipelines/${pipelineId}`,
-    onPlatform(signal === undefined ? {} : { signal }),
+    onModelingCanvas(signal === undefined ? {} : { signal }),
   )
 }
 
@@ -301,7 +303,7 @@ export async function createModelingPipeline(
 ): Promise<ModelingPipeline> {
   return await requestData<ModelingPipeline>(
     '/modeling-pipelines',
-    onPlatform({
+    onModelingCanvas({
       method: 'POST',
       body: input,
       headers: idempotent(newIdempotencyKey()),
@@ -315,7 +317,7 @@ export async function updateModelingPipeline(
 ): Promise<ModelingPipeline> {
   return await requestData<ModelingPipeline>(
     `/modeling-pipelines/${pipelineId}`,
-    onPlatform({ method: 'PATCH', body: input }),
+    onModelingCanvas({ method: 'PATCH', body: input }),
   )
 }
 
@@ -344,7 +346,7 @@ export async function validateModelingGraph(
 ): Promise<ModelingGraphCheck> {
   return await requestData<ModelingGraphCheck>(
     `/modeling-pipelines/${pipelineId}:validate`,
-    onPlatform({
+    onModelingCanvas({
       method: 'POST',
       body: { graph },
       ...(signal === undefined ? {} : { signal }),
@@ -361,7 +363,7 @@ export async function startModelingRun(
 ): Promise<ModelingRun> {
   return await requestData<ModelingRun>(
     `/modeling-pipelines/${pipelineId}:run`,
-    onPlatform({
+    onModelingCanvas({
       method: 'POST',
       body: {
         trigger,
@@ -447,7 +449,7 @@ export async function getModelingRun(
 ): Promise<ModelingRun> {
   return await requestData<ModelingRun>(
     `/modeling-runs/${runId}`,
-    onPlatform(signal === undefined ? {} : { signal }),
+    onModelingCanvas(signal === undefined ? {} : { signal }),
   )
 }
 
@@ -467,7 +469,10 @@ export async function getModelingNodeRun(
 export async function cancelModelingRun(runId: string): Promise<ModelingRun> {
   return await requestData<ModelingRun>(
     `/modeling-runs/${runId}:cancel`,
-    onPlatform({ method: 'POST', headers: idempotent(newIdempotencyKey()) }),
+    onModelingCanvas({
+      method: 'POST',
+      headers: idempotent(newIdempotencyKey()),
+    }),
   )
 }
 

@@ -12,7 +12,8 @@ import type { ModelingCategory, ModelingOperator } from '@dt/contracts'
 import { DtButton, DtEmpty, DtIcon, DtInput, DtSelect, DtTag } from '@dt/ui'
 import { computed, ref } from 'vue'
 
-import { OPERATOR_MIME } from '../scripts/dragMime'
+import { cardSizeOf, WIDE_CARD_SIZE } from '../scripts/nodeCardSize'
+import { OPERATOR_MIME, WIDE_OPERATOR_MIME } from '../scripts/dragMime'
 import {
   algorithmOptions,
   operatorSearchText,
@@ -111,10 +112,12 @@ function rank(category: string): number {
 }
 
 /** 开始把一个算子拖向画布。只读时不给拖。 */
-function onDragStart(event: DragEvent, code: string): void {
+function onDragStart(event: DragEvent, operator: ModelingOperator): void {
   if (props.isReadonly || event.dataTransfer === null)
     return event.preventDefault()
-  event.dataTransfer.setData(OPERATOR_MIME, code)
+  event.dataTransfer.setData(OPERATOR_MIME, operator.code)
+  if (cardSizeOf(operator) === WIDE_CARD_SIZE)
+    event.dataTransfer.setData(WIDE_OPERATOR_MIME, '1')
   event.dataTransfer.effectAllowed = 'copy'
 }
 </script>
@@ -155,7 +158,7 @@ function onDragStart(event: DragEvent, code: string): void {
           :draggable="!props.isReadonly"
           :disabled="props.isReadonly"
           :title="item.description"
-          @dragstart="onDragStart($event, item.code)"
+          @dragstart="onDragStart($event, item)"
           @click="emit('pick', item.code)"
         >
           <DtIcon :name="item.icon" :size="14" />

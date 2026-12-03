@@ -8,6 +8,8 @@ from typing import Any
 
 from pydantic import Field
 
+from platform_server.apps.modeling.canvas_protocol import omit_canvas_field
+from platform_server.apps.modeling.protocols import ObservationKind
 from platform_server.apps.modeling.schemas.common import OutputModel
 
 
@@ -37,3 +39,12 @@ class OperatorOut(OutputModel):
     serving_enabled: bool
     serving_window_required: bool
     serving_channel: str
+
+
+class CanvasOperatorOut(OperatorOut):
+    """显式请求的画布能力，模板与实例的参数描述沿用 OperatorOut。"""
+
+    observation_kinds: dict[str, list[ObservationKind]] = Field(
+        exclude_if=omit_canvas_field,
+        default_factory=dict[str, list[ObservationKind]],
+    )

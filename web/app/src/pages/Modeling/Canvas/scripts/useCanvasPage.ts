@@ -56,10 +56,13 @@ function runtimeOf(
   for (const node of nodes) {
     const detail = previews.get(node.node_id)
     table.set(node.node_id, {
+      detail,
       state: stateOf(node.status),
       errorText: node.error_text ?? '',
       hasResult: node.has_preview || detail !== undefined,
-      headline: detail === undefined ? '' : headlineFromPayload(detail.preview),
+      get headline() {
+        return detail === undefined ? '' : headlineFromPayload(detail.preview)
+      },
     })
   }
   return table
@@ -105,7 +108,7 @@ function disposePage(state: PageState): void {
   state.history.cancel()
 }
 
-export function useCanvasPage() {
+export function useCanvasPage(canManage: () => boolean = () => true) {
   const state = createPageState()
   onBeforeUnmount(() => disposePage(state))
 
@@ -117,7 +120,7 @@ export function useCanvasPage() {
     graph: state.graph.graph,
     operators: operatorMap,
     issues: state.doc.issues,
-    isReplaying: state.isReplaying,
+    isReplaying: computed(() => state.isReplaying.value || !canManage()),
     check: (graph) => state.doc.validate(graph, true),
     stopChecking: state.doc.stopChecking,
   })
@@ -140,7 +143,7 @@ export function useCanvasPage() {
     loadRuns: (pipelineId: string) => loadCanvasRuns(state, pipelineId),
     /** 进页面：读回来时已直接校验过一次，换图排下的那次防抖校验作废。 */
     open: async (pipelineId: string) => {
-      const isLoaded = await openCanvasPage(state, pipelineId)
+      const isLoaded = await openCanvasPage(state, pipelineId, canManage())
       check.cancel()
       return isLoaded
     },

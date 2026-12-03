@@ -62,3 +62,15 @@ def sql_values(values: tuple[str, ...]) -> str:
     Args: values。
     """
     return ", ".join(f"'{value}'" for value in values)
+
+
+ObservationKind = Literal[
+    "missing_rate",
+    "prediction_scatter",
+    "residual_histogram",
+    "confusion_matrix",
+    "anomaly_rate",
+    "time_series",
+    "correlation_heatmap",
+    "quantile_box",
+]

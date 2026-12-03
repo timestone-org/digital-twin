@@ -17,6 +17,7 @@ import type { DrawnEdge } from '../scripts/edgeCurve'
 import { arrowOf, curveOf, midOf } from '../scripts/edgeCurve'
 
 const props = defineProps<{
+  observations?: readonly DrawnEdge[] | undefined
   edges: readonly DrawnEdge[]
   pending: DrawnEdge | null
   selectedIds: readonly string[]
@@ -39,6 +40,13 @@ function onMenu(id: string, event: MouseEvent): void {
 
 <template>
   <svg class="dt-ml-edges" width="1" height="1" aria-hidden="true">
+    <path
+      v-for="item in props.observations"
+      :key="item.id"
+      class="dt-ml-edges__line dt-ml-edges__line--pending"
+      :d="curveOf(item.from, item.to)"
+      :data-observer-edge="item.id"
+    />
     <g v-for="edge in props.edges" :key="edge.id">
       <path
         class="dt-ml-edges__hit"

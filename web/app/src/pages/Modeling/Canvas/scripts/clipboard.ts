@@ -6,7 +6,12 @@
  * ⚠ 读回来的东西一律当**不可信**逐项验形：存进去的是上一个版本写的、或者被人
  * 手改过的，形状对不上时静默粘出半个节点比什么都不粘更糟。
  */
-import type { ModelingGraphEdge, ModelingGraphNode } from '@dt/contracts'
+import type {
+  ModelingGraphEdge,
+  ModelingGraphNode,
+  ModelingObservation,
+} from '@dt/contracts'
+import { isObserverKind } from './observerCatalog'
 
 /** 版本号进键名：形状换代时旧载荷直接读不到，不必写迁移。 */
 const STORAGE_KEY = 'dt.modeling.clipboard.v1'
@@ -15,6 +20,7 @@ const STORAGE_KEY = 'dt.modeling.clipboard.v1'
 export interface GraphClip {
   nodes: ModelingGraphNode[]
   edges: ModelingGraphEdge[]
+  observations?: ModelingObservation[]
 }
 
 function asRecord(value: unknown): Record<string, unknown> {
@@ -60,16 +66,48 @@ function edgeOf(raw: unknown): ModelingGraphEdge | null {
   return Object.values(fields).some((value) => value === '') ? null : fields
 }
 
+function observationOf(raw: unknown): ModelingObservation | null {
+  const item = asRecord(raw)
+  const id = asText(item['id'])
+  const source = asText(item['source_node'])
+  const port = asText(item['source_port'])
+  const kind = item['kind']
+  const columns = item['columns']
+  if (
+    !id ||
+    !source ||
+    !port ||
+    !isObserverKind(kind) ||
+    !Array.isArray(columns) ||
+    !columns.every((key): key is string => typeof key === 'string')
+  )
+    return null
+  const at = asRecord(item['position'])
+  return {
+    id,
+    kind,
+    source_node: source,
+    source_port: port,
+    columns,
+    position: { left: asNumber(at['left']), top: asNumber(at['top']) },
+  }
+}
+
 /** 由一份选中集造一份载荷；一个节点都没选中时给 null。 */
 export function clipOf(
   nodes: readonly ModelingGraphNode[],
   edges: readonly ModelingGraphEdge[],
   nodeIds: readonly string[],
+  observations: readonly ModelingObservation[] = [],
 ): GraphClip | null {
   const wanted = new Set(nodeIds)
   const picked = nodes.filter((node) => wanted.has(node.id))
   if (picked.length === 0) return null
+  const extras = observations.filter(
+    (item) => wanted.has(item.id) && wanted.has(item.source_node),
+  )
   return {
+    ...(extras.length ? { observations: structuredClone(extras) } : {}),
     nodes: picked.map((node) => structuredClone(node)),
     edges: edges.filter(
       (edge) => wanted.has(edge.from_node) && wanted.has(edge.to_node),
@@ -109,5 +147,9 @@ export function readClip(): GraphClip | null {
   const edges = (Array.isArray(bag['edges']) ? bag['edges'] : [])
     .map(edgeOf)
     .filter((edge): edge is ModelingGraphEdge => edge !== null)
-  return { nodes, edges }
+  const extras: unknown = bag['observations']
+  const observations = Array.isArray(extras)
+    ? extras.map(observationOf).filter((item) => item !== null)
+    : []
+  return { nodes, edges, ...(observations.length ? { observations } : {}) }
 }

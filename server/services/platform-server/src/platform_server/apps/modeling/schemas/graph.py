@@ -4,12 +4,19 @@
 画布上无从表达要连哪一路（docs/MODELING_DESIGN.md D4）。
 """
 
-from typing import Any
+from typing import Annotated, Any, Self
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from platform_server.apps.modeling.protocols import ObservationKind
 
 # 图的线形版本。改形状要升它，导入时按它分派
 GRAPH_FORMAT_VERSION = "1.0"
+OBSERVATION_FORMAT_VERSION = "1.1"
+GRAPH_VERSIONS = (GRAPH_FORMAT_VERSION, OBSERVATION_FORMAT_VERSION)
+MAX_OBSERVATIONS = 32
+
+ColumnKey = Annotated[str, Field(min_length=1, max_length=256)]
 # 一张图最多几个节点 / 几条边。⚠ 无界的数组入参就是一次 OOM
 MAX_NODES = 200
 MAX_EDGES = 400
@@ -21,8 +28,8 @@ class NodePosition(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    left: float = 0.0
-    top: float = 0.0
+    left: float = Field(default=0.0, allow_inf_nan=False)
+    top: float = Field(default=0.0, allow_inf_nan=False)
 
 
 class GraphNode(BaseModel):
@@ -54,6 +61,19 @@ class GraphEdge(BaseModel):
     to_port: str = Field(min_length=1, max_length=MAX_NODE_ID)
 
 
+class GraphObservation(BaseModel):
+    """画布上只读的单源观察，不参加训练或发布。"""
+
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+
+    id: str = Field(min_length=1, max_length=MAX_NODE_ID)
+    kind: ObservationKind
+    source_node: str = Field(min_length=1, max_length=MAX_NODE_ID)
+    source_port: str = Field(min_length=1, max_length=MAX_NODE_ID)
+    columns: list[ColumnKey] = Field(default_factory=list[str], max_length=2)
+    position: NodePosition = NodePosition()
+
+
 class PipelineGraph(BaseModel):
     """一张完整的流水线图。整体保存、整体校验、整体运行。"""
 
@@ -66,6 +86,24 @@ class PipelineGraph(BaseModel):
     edges: list[GraphEdge] = Field(
         default_factory=list[GraphEdge], max_length=MAX_EDGES
     )
+
+    observations: list[GraphObservation] | None = Field(
+        default=None,
+        max_length=MAX_OBSERVATIONS,
+        exclude_if=lambda value: value is None,
+    )
+
+    @model_validator(mode="after")
+    def validate_observation_version(self) -> Self:
+        """历史图不写新字段，新图必须显式保存观察数组。"""
+        if self.format_version not in GRAPH_VERSIONS:
+            raise ValueError("不支持的流水线图格式版本")
+        if self.format_version == OBSERVATION_FORMAT_VERSION:
+            if self.observations is None:
+                raise ValueError("新版流水线图必须包含观察节点数组")
+        elif "observations" in self.model_fields_set:
+            raise ValueError("观察节点需要使用 1.1 版流水线图")
+        return self
 
     def node_by_id(self) -> dict[str, GraphNode]:
         """按 id 索引节点。重复 id 由图校验拦，这里只取最后一个。"""

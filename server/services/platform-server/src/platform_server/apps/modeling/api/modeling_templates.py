@@ -8,6 +8,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.auth import CallerContext
 from lib.web import ApiResponse, Page, PageParams, ok, page_params
+from platform_server.apps.modeling.api.canvas_format import (
+    canvas_ok,
+    negotiate_canvas,
+)
 from platform_server.apps.modeling.catalog import MODELING_VIEW
 from platform_server.apps.modeling.configuration_deps import (
     ConfigurationWriteContext,
@@ -37,7 +41,9 @@ from platform_server.apps.modeling.services.task_replay import (
 from platform_server.settings import API_PREFIX
 
 router = APIRouter(
-    prefix=f"{API_PREFIX}/modeling-templates", tags=["modeling-template"]
+    dependencies=[Depends(negotiate_canvas)],
+    prefix=f"{API_PREFIX}/modeling-templates",
+    tags=["modeling-template"],
 )
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
 PageDep = Annotated[PageParams, Depends(page_params)]
@@ -117,7 +123,7 @@ async def create_workflow(
     response.headers["Location"] = (
         f"{API_PREFIX}/modeling-pipelines/{result.id}"
     )
-    return ok(result)
+    return canvas_ok(result)
 
 
 @router.get(

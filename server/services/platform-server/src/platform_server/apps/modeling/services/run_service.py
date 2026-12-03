@@ -17,6 +17,7 @@ from lib.db import after_commit
 from lib.errors import PermissionDenied
 from lib.errors.base import FieldError
 from lib.stream import StreamGroup, StreamLike
+from platform_server.apps.modeling.canvas_protocol import require_canvas
 from platform_server.apps.modeling.crud import (
     deployment_crud,
     node_run_crud,
@@ -32,7 +33,6 @@ from platform_server.apps.modeling.errors import (
     RunNotFound,
 )
 from platform_server.apps.modeling.models import ModelingRun
-from platform_server.apps.modeling.operators import registry
 from platform_server.apps.modeling.operators.hvac_source import HVAC_SOURCES
 from platform_server.apps.modeling.protocols import ACTIVE_RUN_STATUSES
 from platform_server.apps.modeling.schemas import (
@@ -43,6 +43,7 @@ from platform_server.apps.modeling.schemas import (
 )
 from platform_server.apps.modeling.services import presenters, run_queue
 from platform_server.apps.modeling.services.graph_check import check_graph
+from platform_server.apps.modeling.services.graph_revision import frozen_graph
 from platform_server.apps.modeling.services.management_guard import (
     require_active_instance,
 )
@@ -85,6 +86,7 @@ async def start_run(
     await require_active_instance(session, pipeline_id)
     pipeline = await require_pipeline(session, pipeline_id)
     graph = presenters.graph_of(pipeline.graph_json)
+    require_canvas(graph.format_version)
     _require_valid(graph)
     _require_source_access(graph, can_read_hvac=context.can_read_hvac)
     if any(node.operator == "energy_rules" for node in graph.nodes):
@@ -117,17 +119,7 @@ async def start_run(
 
 def _snapshot_of(graph: PipelineGraph) -> dict[str, object]:
     """冻结校验后的实际生效参数；Args: graph。"""
-    nodes = [
-        node.model_copy(
-            update={
-                "config": registry.get(node.operator)
-                .CONFIG_MODEL.model_validate(node.config)
-                .model_dump(mode="json")
-            }
-        )
-        for node in graph.nodes
-    ]
-    return graph.model_copy(update={"nodes": nodes}).model_dump(mode="json")
+    return frozen_graph(graph).model_dump(mode="json")
 
 
 def _enqueue_after_commit(

@@ -4,7 +4,11 @@
  * ⚠ 与后端的节点状态**不是一一对应**：后端有六格（含 pending / cancelling），
  * 画布上只需要分辨「还没跑 / 在跑 / 成了 / 败了 / 跳过」这五种观感。
  */
-import type { DtIntent, ModelingNodeStatus } from '@dt/contracts'
+import type {
+  DtIntent,
+  ModelingNodeRun,
+  ModelingNodeStatus,
+} from '@dt/contracts'
 
 /** 画布上的节点观感。 */
 export type NodeRunState =
@@ -44,6 +48,7 @@ export interface NodeRuntime {
   hasResult: boolean
   /** 直接印在卡片上的一句话结果，例如「1,200 行 × 8 列」。没有就给空串。 */
   headline: string
+  detail?: ModelingNodeRun | undefined
 }
 
 /** 还没跑过任何一轮时的样子。 */

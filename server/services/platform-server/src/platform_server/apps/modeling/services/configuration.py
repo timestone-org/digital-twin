@@ -3,6 +3,7 @@
 from pydantic import JsonValue
 
 from lib.errors.base import FieldError
+from platform_server.apps.modeling.canvas_protocol import require_canvas
 from platform_server.apps.modeling.errors import GraphInvalid
 from platform_server.apps.modeling.operators import CONTRACT_MODEL, registry
 from platform_server.apps.modeling.protocols import ModelTask
@@ -21,6 +22,7 @@ from platform_server.apps.modeling.services.graph_walk import (
 
 def require_template_graph(graph: PipelineGraph) -> PipelineGraph:
     """校验可建模的单模型图并补全默认参数；Args: graph。"""
+    require_canvas(graph.format_version)
     issues = check_graph(graph)
     if issues:
         raise GraphInvalid(

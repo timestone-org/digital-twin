@@ -7638,6 +7638,55 @@
         "title": "ApiResponse[list[BindingOut]]",
         "type": "object"
       },
+      "ApiResponse_list_CanvasOperatorOut__": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/CanvasOperatorOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data"
+          },
+          "details": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/FieldErrorOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Details"
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          },
+          "trace_id": {
+            "default": "",
+            "title": "Trace Id",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[list[CanvasOperatorOut]]",
+        "type": "object"
+      },
       "ApiResponse_list_ColumnOut__": {
         "properties": {
           "code": {
@@ -8028,55 +8077,6 @@
           }
         },
         "title": "ApiResponse[list[NodeOut]]",
-        "type": "object"
-      },
-      "ApiResponse_list_OperatorOut__": {
-        "properties": {
-          "code": {
-            "default": 0,
-            "title": "Code",
-            "type": "integer"
-          },
-          "data": {
-            "anyOf": [
-              {
-                "items": {
-                  "$ref": "#/components/schemas/OperatorOut"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Data"
-          },
-          "details": {
-            "anyOf": [
-              {
-                "items": {
-                  "$ref": "#/components/schemas/FieldErrorOut"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Details"
-          },
-          "message": {
-            "default": "ok",
-            "title": "Message",
-            "type": "string"
-          },
-          "trace_id": {
-            "default": "",
-            "title": "Trace Id",
-            "type": "string"
-          }
-        },
-        "title": "ApiResponse[list[OperatorOut]]",
         "type": "object"
       },
       "ApiResponse_list_RuntimeParamOut__": {
@@ -9409,6 +9409,106 @@
           "rule"
         ],
         "type": "string"
+      },
+      "CanvasOperatorOut": {
+        "description": "显式请求的画布能力，模板与实例的参数描述沿用 OperatorOut。",
+        "properties": {
+          "category": {
+            "title": "Category",
+            "type": "string"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "config_schema": {
+            "additionalProperties": true,
+            "title": "Config Schema",
+            "type": "object"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "fit_required": {
+            "title": "Fit Required",
+            "type": "boolean"
+          },
+          "icon": {
+            "title": "Icon",
+            "type": "string"
+          },
+          "inputs": {
+            "items": {
+              "$ref": "#/components/schemas/PortOut"
+            },
+            "title": "Inputs",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "observation_kinds": {
+            "additionalProperties": {
+              "items": {
+                "enum": [
+                  "missing_rate",
+                  "prediction_scatter",
+                  "residual_histogram",
+                  "confusion_matrix",
+                  "anomaly_rate",
+                  "time_series",
+                  "correlation_heatmap",
+                  "quantile_box"
+                ],
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "title": "Observation Kinds",
+            "type": "object"
+          },
+          "outputs": {
+            "items": {
+              "$ref": "#/components/schemas/PortOut"
+            },
+            "title": "Outputs",
+            "type": "array"
+          },
+          "serving_channel": {
+            "title": "Serving Channel",
+            "type": "string"
+          },
+          "serving_enabled": {
+            "title": "Serving Enabled",
+            "type": "boolean"
+          },
+          "serving_window_required": {
+            "title": "Serving Window Required",
+            "type": "boolean"
+          },
+          "spec_version": {
+            "title": "Spec Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "name",
+          "description",
+          "category",
+          "spec_version",
+          "icon",
+          "inputs",
+          "outputs",
+          "fit_required",
+          "serving_enabled",
+          "serving_window_required",
+          "serving_channel"
+        ],
+        "title": "CanvasOperatorOut",
+        "type": "object"
       },
       "CatalogChoiceOut": {
         "description": "目录里的一个可选项：分类、运算符、时间窗写法共用这一个形状。",
@@ -13220,6 +13320,11 @@
       "GraphCheckOut": {
         "description": "一次图校验的结果。\n\n⚠ 问题**逐条列出**而不是只报第一条：改完一条再跑一次才发现第二条，是最\n劝退的交互。",
         "properties": {
+          "computation_key": {
+            "default": "",
+            "title": "Computation Key",
+            "type": "string"
+          },
           "is_valid": {
             "title": "Is Valid",
             "type": "boolean"
@@ -13246,6 +13351,46 @@
               ]
             },
             "title": "Known Columns",
+            "type": "object"
+          },
+          "observation_issues": {
+            "items": {
+              "$ref": "#/components/schemas/ObservationIssueOut"
+            },
+            "title": "Observation Issues",
+            "type": "array"
+          },
+          "observation_kinds": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "items": {
+                  "enum": [
+                    "missing_rate",
+                    "prediction_scatter",
+                    "residual_histogram",
+                    "confusion_matrix",
+                    "anomaly_rate",
+                    "time_series",
+                    "correlation_heatmap",
+                    "quantile_box"
+                  ],
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "type": "object"
+            },
+            "title": "Observation Kinds",
+            "type": "object"
+          },
+          "observation_outputs": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "$ref": "#/components/schemas/ObservationOutputOut"
+              },
+              "type": "object"
+            },
+            "title": "Observation Outputs",
             "type": "object"
           }
         },
@@ -13364,6 +13509,69 @@
           "operator"
         ],
         "title": "GraphNode",
+        "type": "object"
+      },
+      "GraphObservation": {
+        "additionalProperties": false,
+        "description": "画布上只读的单源观察，不参加训练或发布。",
+        "properties": {
+          "columns": {
+            "items": {
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 2,
+            "title": "Columns",
+            "type": "array"
+          },
+          "id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "missing_rate",
+              "prediction_scatter",
+              "residual_histogram",
+              "confusion_matrix",
+              "anomaly_rate",
+              "time_series",
+              "correlation_heatmap",
+              "quantile_box"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "position": {
+            "$ref": "#/components/schemas/NodePosition",
+            "default": {
+              "left": 0.0,
+              "top": 0.0
+            }
+          },
+          "source_node": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Source Node",
+            "type": "string"
+          },
+          "source_port": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Source Port",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "source_node",
+          "source_port"
+        ],
+        "title": "GraphObservation",
         "type": "object"
       },
       "HTTPValidationError": {
@@ -18595,6 +18803,98 @@
         "title": "NodeValue",
         "type": "object"
       },
+      "ObservationColumnOut": {
+        "description": "某一路输出列能够静态证实的属性。",
+        "properties": {
+          "dtype": {
+            "anyOf": [
+              {
+                "enum": [
+                  "number",
+                  "bool",
+                  "string"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dtype"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit"
+          }
+        },
+        "required": [
+          "key"
+        ],
+        "title": "ObservationColumnOut",
+        "type": "object"
+      },
+      "ObservationIssueOut": {
+        "description": "观察节点的挂载错误。",
+        "properties": {
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "observation_id": {
+            "title": "Observation Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "observation_id",
+          "message"
+        ],
+        "title": "ObservationIssueOut",
+        "type": "object"
+      },
+      "ObservationOutputOut": {
+        "description": "输出帧的静态说明；未知索引和动态列保留为空。",
+        "properties": {
+          "columns": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ObservationColumnOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Columns"
+          },
+          "has_time_index": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Has Time Index"
+          }
+        },
+        "title": "ObservationOutputOut",
+        "type": "object"
+      },
       "OpenModelCalculateIn": {
         "additionalProperties": false,
         "description": "输入按模型签名校验，缺失值不能作为正常值计算。",
@@ -20416,6 +20716,21 @@
             "maxItems": 200,
             "title": "Nodes",
             "type": "array"
+          },
+          "observations": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/GraphObservation"
+                },
+                "maxItems": 32,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observations"
           }
         },
         "title": "PipelineGraph",
@@ -20574,6 +20889,11 @@
             "title": "Code",
             "type": "string"
           },
+          "computation_key": {
+            "default": "",
+            "title": "Computation Key",
+            "type": "string"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -20615,6 +20935,11 @@
           },
           "graph": {
             "$ref": "#/components/schemas/PipelineGraph"
+          },
+          "graph_revision": {
+            "default": "",
+            "title": "Graph Revision",
+            "type": "string"
           },
           "id": {
             "format": "uuid",
@@ -20788,6 +21113,19 @@
               }
             ],
             "title": "Description"
+          },
+          "expected_graph_revision": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Graph Revision"
           },
           "graph": {
             "anyOf": [
@@ -24591,6 +24929,11 @@
             "default": false,
             "title": "Auto Publish",
             "type": "boolean"
+          },
+          "computation_key": {
+            "default": "",
+            "title": "Computation Key",
+            "type": "string"
           },
           "created_at": {
             "format": "date-time",
@@ -40668,7 +41011,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponse_list_OperatorOut__"
+                  "$ref": "#/components/schemas/ApiResponse_list_CanvasOperatorOut__"
                 }
               }
             },

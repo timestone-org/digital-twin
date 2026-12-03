@@ -7,9 +7,13 @@ from pydantic_core import ErrorDetails
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from platform_server.apps.dataset.services import table_service
+from platform_server.apps.modeling.canvas_protocol import require_canvas
 from platform_server.apps.modeling.errors import GraphInvalid
 from platform_server.apps.modeling.operators import registry
-from platform_server.apps.modeling.schemas.graph import GRAPH_FORMAT_VERSION
+from platform_server.apps.modeling.schemas.graph import (
+    GRAPH_VERSIONS,
+    PipelineGraph,
+)
 from platform_server.apps.modeling.schemas.pipeline import (
     PipelineCreateIn,
     PipelineOut,
@@ -28,6 +32,12 @@ from platform_server.apps.modeling.services.graph_check import (
     check_graph_structure,
 )
 from platform_server.apps.modeling.services.graph_walk import source_table_codes
+from platform_server.apps.modeling.services.observation_outputs import (
+    observation_outputs,
+)
+from platform_server.apps.modeling.services.observations import (
+    observation_issues,
+)
 from platform_server.apps.modeling.services.pipeline_service import Actor
 
 
@@ -36,6 +46,7 @@ def inspect_document(
 ) -> PipelineImportInspection:
     """检查版本、清单、拓扑与配置；Args: document。"""
     graph = document.pipeline.graph
+    require_canvas(graph.format_version)
     issues = _manifest_issues(document)
     structure = check_graph_structure(graph)
     if not graph.nodes and not graph.edges:
@@ -49,7 +60,13 @@ def inspect_document(
     issues += [
         TransferIssue(level="error", **issue.__dict__) for issue in structure
     ]
-    if graph.format_version != GRAPH_FORMAT_VERSION:
+    issues += [
+        TransferIssue(
+            level="error", node_id=issue.observation_id, message=issue.message
+        )
+        for issue in observation_issues(graph)
+    ]
+    if graph.format_version not in GRAPH_VERSIONS:
         issues.append(
             TransferIssue(level="error", message="不支持的流水线图格式版本")
         )
@@ -57,6 +74,7 @@ def inspect_document(
         issues.append(TransferIssue(level="error", message="连线 id 重复"))
     if not any(issue.level == "error" for issue in issues):
         issues += _configuration_issues(document)
+        issues += _unconfirmed_time_columns(graph)
     return PipelineImportInspection(
         document=document,
         can_import=not any(issue.level == "error" for issue in issues),
@@ -65,6 +83,48 @@ def inspect_document(
         node_count=len(graph.nodes),
         edge_count=len(graph.edges),
     )
+
+
+def _unconfirmed_time_columns(graph: PipelineGraph) -> list[TransferIssue]:
+    """说明导入目标环境仍须核实的时序列与单位。Args: graph。"""
+    series = [
+        item for item in graph.observations or [] if item.kind == "time_series"
+    ]
+    if not series:
+        return []
+    outputs = observation_outputs(graph)
+    warnings: list[TransferIssue] = []
+    for item in series:
+        port = outputs.get(item.source_node, {}).get(item.source_port)
+        columns = (
+            {column.key: column for column in port.columns or []}
+            if port
+            else {}
+        )
+        uncertain = [
+            key
+            for key in item.columns
+            if key not in columns or columns[key].dtype is None
+        ]
+        listed = "、".join(uncertain)
+        if (
+            not listed
+            and len(item.columns) > 1
+            and any(not columns[key].unit for key in item.columns)
+        ):
+            listed = "、".join(item.columns)
+        if listed or (port is not None and port.has_time_index is None):
+            warnings.append(
+                TransferIssue(
+                    level="warning",
+                    node_id=item.id,
+                    message=(
+                        "导入后请用本次运行核对时间索引及数值列和单位："
+                        f"{listed or '时间索引'}"
+                    ),
+                )
+            )
+    return warnings
 
 
 def _manifest_issues(document: PipelineTransferDocument) -> list[TransferIssue]:

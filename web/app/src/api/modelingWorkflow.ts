@@ -9,6 +9,7 @@ import type {
 } from '@dt/contracts'
 import { PLATFORM_BASE_URL } from '@/config/app'
 import { request, requestData } from './client'
+import { MODELING_CANVAS_HEADERS } from './modelingCanvasProtocol'
 import { newIdempotencyKey } from './idempotency'
 
 const DELETION_RESOURCES = {
@@ -74,7 +75,10 @@ export function deployModelingRun(
     baseUrl: PLATFORM_BASE_URL,
     method: 'POST',
     body: { is_signature_change_confirmed: isSignatureChangeConfirmed },
-    headers: { 'Idempotency-Key': newIdempotencyKey() },
+    headers: {
+      ...MODELING_CANVAS_HEADERS,
+      'Idempotency-Key': newIdempotencyKey(),
+    },
   })
 }
 
@@ -117,6 +121,9 @@ export function createWorkflowFromTemplate(
     baseUrl: PLATFORM_BASE_URL,
     method: 'POST',
     body,
-    headers: { 'Idempotency-Key': newIdempotencyKey() },
+    headers: {
+      ...MODELING_CANVAS_HEADERS,
+      'Idempotency-Key': newIdempotencyKey(),
+    },
   })
 }

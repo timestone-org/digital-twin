@@ -153,3 +153,27 @@ describe('按数据流方向重排', () => {
     expect(layoutGraph(arranged, sizes)).toEqual(moves)
   })
 })
+
+it('多张观察卡在来源列下方重排，分支与相邻观察卡保留空隙', () => {
+  const input: ModelingGraph = {
+    ...graph(['a', 'b'], [['a', 'b']]),
+    observations: ['a', 'a', 'b'].map((source, i) => ({
+      id: 'chart' + i,
+      kind: 'missing_rate',
+      source_node: source,
+      source_port: 'out',
+      position: { left: 0, top: 0 },
+      columns: [],
+    })),
+  }
+  const moves = layoutGraph(input, SIZES)
+  expect(moves.get('chart0')?.top).toBeGreaterThan(
+    (moves.get('a')?.top ?? Infinity) + 60,
+  )
+  expect(moves.get('chart1')?.top).toBeGreaterThan(
+    (moves.get('chart0')?.top ?? Infinity) + 224,
+  )
+  expect(moves.get('chart2')?.left).toBeGreaterThan(
+    moves.get('b')?.left ?? Infinity,
+  )
+})

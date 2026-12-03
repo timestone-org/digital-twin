@@ -89,16 +89,15 @@ export function useRunPolling() {
   /** 看某一次运行（发起后、或从历史里选中）。 */
   function watchRun(next: ModelingRun): void {
     if (state.isDisposed) return
-    stopPolling(state)
-    isStarting.value = false
+    stop()
     state.run.value = next
-    previews.value = new Map()
-    previewErrors.value = new Map()
     if (!isSettled(next)) schedule(next.id, state)
   }
 
   function stop(): void {
     stopPolling(state)
+    previews.value = new Map()
+    previewErrors.value = new Map()
     isStarting.value = false
   }
 

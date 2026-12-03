@@ -5,11 +5,9 @@
  * ⚠ 它们不跟着 `.dt-ml-canvas__world` 那层 transform 走，所以要自己把画布坐标
  * 乘一次缩放再加上平移；跟着走的话线宽与框边会被一起缩放，看着忽粗忽细。
  */
+import { CARD_SIZE } from './nodeCardSize'
 import type { GuideLine } from './nodeLayout'
 import type { CanvasPoint, Viewport } from './useCanvasViewport'
-
-/** 卡片的一半，落件预览框按它把光标放在框中间。 */
-export const CARD_HALF: CanvasPoint = { left: 112, top: 34 }
 
 type Style = Record<string, string>
 
@@ -50,11 +48,15 @@ export function guideStylesOf(
 }
 
 /** 拖着算子在画布上空时，卡片将落在哪儿的那个虚框。 */
-export function ghostStyleOf(viewport: Viewport, at: CanvasPoint): Style {
+export function ghostStyleOf(
+  viewport: Viewport,
+  at: CanvasPoint,
+  size = CARD_SIZE,
+): Style {
   return {
-    left: `${onScreen(viewport, at.left - CARD_HALF.left, 'x')}px`,
-    top: `${onScreen(viewport, at.top - CARD_HALF.top, 'y')}px`,
-    width: `${CARD_HALF.left * 2 * viewport.zoom}px`,
-    height: `${CARD_HALF.top * 2 * viewport.zoom}px`,
+    left: `${onScreen(viewport, at.left - size.width / 2, 'x')}px`,
+    top: `${onScreen(viewport, at.top - size.height / 2, 'y')}px`,
+    width: `${size.width * viewport.zoom}px`,
+    height: `${size.height * viewport.zoom}px`,
   }
 }

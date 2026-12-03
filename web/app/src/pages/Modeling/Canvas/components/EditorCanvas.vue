@@ -6,17 +6,17 @@
  * 历史回看要能把同一块画布切成只读（MODELING_DESIGN §9.2）。
  */
 import type { ModelingGraph, ModelingOperator } from '@dt/contracts'
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 
-import { OPERATOR_MIME } from '../scripts/dragMime'
+import { cardSizeOf, CARD_SIZE, WIDE_CARD_SIZE } from '../scripts/nodeCardSize'
+import { OPERATOR_MIME, WIDE_OPERATOR_MIME } from '../scripts/dragMime'
 import {
-  CARD_HALF,
   ghostStyleOf,
   guideStylesOf,
   marqueeStyleOf,
 } from '../scripts/overlayStyles'
-import type { GuideLine, NodeRect } from '../scripts/nodeLayout'
-import { snapAgainst, snapToGrid } from '../scripts/nodeLayout'
+import { useCanvasPlacement } from '../scripts/useCanvasPlacement'
+import { snapToGrid } from '../scripts/nodeLayout'
 import type { NodeRuntime } from '../scripts/nodeState'
 import { EMPTY_RUNTIME } from '../scripts/nodeState'
 import { openPortsOf } from '../scripts/openPorts'
@@ -27,10 +27,16 @@ import { useCanvasPointer } from '../scripts/useCanvasPointer'
 import type { CanvasPoint } from '../scripts/useCanvasViewport'
 import { useCanvasViewport } from '../scripts/useCanvasViewport'
 import { dropEndOf, orderEnds, verdictOf } from '../scripts/useCanvasWiring'
+import type { LayoutSizes } from '../scripts/useCanvasActions'
 import { useNodeAnchors } from '../scripts/useNodeAnchors'
 
 import CanvasToolbar from './CanvasToolbar.vue'
 import EdgeLayer from './EdgeLayer.vue'
+import CanvasObserverCard from './CanvasObserverCard.vue'
+import { observerSource, observerStatus } from '../scripts/observerCanvasState'
+import type { ObserverCanvasState } from '../scripts/observerCanvasState'
+import { observerWire } from '../scripts/observerWire'
+import { inputLabelsFor, modelTargetFor } from '../scripts/nodeCardConfig'
 import ModelingNode from './ModelingNode.vue'
 
 /** 右键落在了什么上：一张卡片、一条线，或者空白处。 */
@@ -43,6 +49,7 @@ const props = defineProps<{
   selection: { nodes: readonly string[]; edges: readonly string[] }
   isReadonly: boolean
   isSnapping: boolean
+  observerState?: ObserverCanvasState | undefined
 }>()
 
 const emit = defineEmits<{
@@ -59,6 +66,10 @@ const emit = defineEmits<{
   dropOperator: [code: string, at: CanvasPoint]
   openMenu: [at: { x: number; y: number }, on: MenuTarget]
   autoLayout: []
+  observe: [node: string, port: string, existing?: string]
+  observerVisibility: [id: string, visible: boolean]
+  removeObservation: [id: string]
+  retryObservation: [source: string]
   toggleSnap: []
 }>()
 
@@ -66,14 +77,18 @@ const emit = defineEmits<{
 const ZOOM_RATIO = 1.25
 
 const host = ref<HTMLElement | null>(null)
+const isMeasuringLayout = ref(false)
 const view = useCanvasViewport(host)
 const anchors = useNodeAnchors()
-/** 拖拽期间的临时位移。**不落进图数据**，松手才提交一步撤销。 */
-const drift = ref<ReadonlyMap<string, CanvasPoint>>(new Map())
-/** 拖拽期间贴上的那几条对齐线。 */
-const guides = ref<readonly GuideLine[]>([])
+const { drift, guides, moveBy, movedTo, inBox, anchorAt, placeOf } =
+  useCanvasPlacement(anchors, {
+    graph: () => props.graph,
+    operators: () => props.operators,
+    snapping: () => props.isSnapping,
+    zoom: () => view.viewport.zoom,
+  })
 /** 拖着算子在画布上空移动时的落点提示。 */
-const dropAt = ref<CanvasPoint | null>(null)
+const dropAt = ref<(CanvasPoint & { size: typeof CARD_SIZE }) | null>(null)
 
 const pointer = useCanvasPointer(view.toCanvas, {
   onPan: view.pan,
@@ -102,6 +117,13 @@ const edges = computed<DrawnEdge[]>(() =>
     return from === null || to === null ? [] : [{ id: edge.id, from, to }]
   }),
 )
+const observationEdges = computed(() =>
+  (props.graph.observations ?? []).flatMap((item) => {
+    const from = anchorAt(item.source_node, item.source_port, 'out'),
+      to = anchorAt(item.id, 'observe', 'in')
+    return from && to ? [{ id: item.id, from, to }] : []
+  }),
+)
 const pending = computed<DrawnEdge | null>(() => {
   const from = wiringFrom.value
   if (from === null || gesture.value.kind !== 'wiring') return null
@@ -109,93 +131,19 @@ const pending = computed<DrawnEdge | null>(() => {
   return at === null ? null : { id: 'pending', from: at, to: gesture.value.to }
 })
 
-/**
- * 拖动中把这批节点挪这么远，并在贴近别的卡片时吸上去。
- *
- * ⚠ 吸附只按**头一张**卡片算，算出的修正量整批共用：逐张各吸各的会把选中集
- * 拆散——用户拖的是一组，松手却发现它们之间的相对位置变了。
- */
-function moveBy(ids: readonly string[], delta: CanvasPoint): void {
-  const moved = props.isSnapping ? snapped(ids, delta) : { delta, lines: [] }
-  guides.value = moved.lines
-  drift.value = new Map(ids.map((id) => [id, moved.delta]))
-}
-
-/** 吸附之后的位移，以及要画的参考线。 */
-function snapped(
-  ids: readonly string[],
-  delta: CanvasPoint,
-): { delta: CanvasPoint; lines: GuideLine[] } {
-  const dragging = new Set(ids)
-  const rects = anchors.rectsOf(props.graph)
-  const lead = rects.find((rect) => rect.id === ids[0])
-  if (lead === undefined) return { delta, lines: [] }
-  const at: NodeRect = {
-    ...lead,
-    left: lead.left + delta.left,
-    top: lead.top + delta.top,
-  }
-  const others = rects.filter((rect) => !dragging.has(rect.id))
-  const hit = snapAgainst(at, others, view.viewport.zoom)
-  return {
-    delta: {
-      left: delta.left + hit.delta.left,
-      top: delta.top + hit.delta.top,
-    },
-    lines: hit.guides,
-  }
-}
-
-/** 拖拽中的节点用临时位移画，其余用图里的位置。 */
-function placeOf(id: string, at: CanvasPoint): CanvasPoint {
-  const delta = drift.value.get(id)
-  if (delta === undefined) return at
-  return { left: at.left + delta.left, top: at.top + delta.top }
-}
-
-function anchorAt(
-  node: string,
-  port: string,
-  side: 'in' | 'out',
-): CanvasPoint | null {
-  const at = anchors.anchorOf(props.graph, props.operators, {
-    node,
-    port,
-    side,
-  })
-  return at === null ? null : placeOf(node, at)
-}
-
-function movedTo(ids: readonly string[]): ReadonlyMap<string, CanvasPoint> {
-  const moves = new Map<string, CanvasPoint>()
-  for (const id of ids) {
-    const node = props.graph.nodes.find((item) => item.id === id)
-    if (node !== undefined) moves.set(id, placeOf(id, node.position))
-  }
-  return moves
-}
-
-function inBox(from: CanvasPoint, to: CanvasPoint): readonly string[] {
-  const box = {
-    left: Math.min(from.left, to.left),
-    top: Math.min(from.top, to.top),
-    right: Math.max(from.left, to.left),
-    bottom: Math.max(from.top, to.top),
-  }
-  return anchors
-    .rectsOf(props.graph)
-    .filter(
-      (rect) =>
-        rect.left < box.right &&
-        rect.left + rect.width > box.left &&
-        rect.top < box.bottom &&
-        rect.top + rect.height > box.top,
-    )
-    .map((rect) => rect.id)
-}
-
 /** 松手时判一次：合法就连上，不合法把人话原样报给页面去弹提示。 */
 function wire(from: WireEnd, target: HTMLElement | null): void {
+  const attempt = observerWire(
+    props.graph,
+    props.observerState?.check?.observation_kinds,
+    from,
+    target,
+  )
+  if (attempt) {
+    if ('reason' in attempt) emit('reject', attempt.reason)
+    else emit('observe', attempt.node, attempt.port, attempt.existing)
+    return
+  }
   const hit = dropEndOf(props.graph, props.operators, from, target)
   if (hit === null) return
   const ends = orderEnds(from, hit)
@@ -253,7 +201,10 @@ function onDragOver(event: DragEvent): void {
     return
   }
   event.dataTransfer.dropEffect = 'copy'
-  dropAt.value = view.toCanvas(event.clientX, event.clientY)
+  const size = event.dataTransfer.types.includes(WIDE_OPERATOR_MIME)
+    ? WIDE_CARD_SIZE
+    : CARD_SIZE
+  dropAt.value = { ...view.toCanvas(event.clientX, event.clientY), size }
 }
 
 function onDrop(event: DragEvent): void {
@@ -263,9 +214,10 @@ function onDrop(event: DragEvent): void {
   if (props.isReadonly || code === '') return
   const at = view.toCanvas(event.clientX, event.clientY)
   // 指针落在卡片正中而不是左上角——用户瞄的是卡片本身
+  const size = cardSizeOf(props.operators.get(code))
   const centered = {
-    left: at.left - CARD_HALF.left,
-    top: at.top - CARD_HALF.top,
+    left: at.left - size.width / 2,
+    top: at.top - size.height / 2,
   }
   emit('dropOperator', code, props.isSnapping ? snapToGrid(centered) : centered)
 }
@@ -289,7 +241,7 @@ const guideStyles = computed(() => guideStylesOf(view.viewport, guides.value))
 
 const ghostStyle = computed(() => {
   const at = dropAt.value
-  return at === null ? {} : ghostStyleOf(view.viewport, at)
+  return at === null ? {} : ghostStyleOf(view.viewport, at, at.size)
 })
 
 /** 选中与拖拽中的卡片压在最上面，免得它的接点被邻居盖住。 */
@@ -298,12 +250,31 @@ function layerOf(id: string): number {
   return selectedNodes.value.has(id) ? 2 : 1
 }
 
-function fitAll(): void {
+function fitAll(sizes?: LayoutSizes): void {
+  const rects = anchors.rectsOf(props.graph)
   view.fit(
-    props.graph.nodes.flatMap(
-      (node) => anchors.rectOf(props.graph, node.id) ?? [],
-    ),
+    sizes ? rects.map((rect) => ({ ...rect, ...sizes.get(rect.id) })) : rects,
   )
+}
+
+/** 只在整理时等完整卡面落入 DOM，渲染帧内恢复用户选择的缩放。 */
+async function layoutSizes(): Promise<LayoutSizes> {
+  isMeasuringLayout.value = true
+  try {
+    await nextTick()
+    const sizes = new Map(anchors.sizes)
+    for (const element of host.value?.querySelectorAll<HTMLElement>(
+      '[data-node-id]',
+    ) ?? []) {
+      const id = element.getAttribute(NODE_ID_ATTR)
+      const width = element.offsetWidth,
+        height = element.offsetHeight
+      if (id && width && height) sizes.set(id, { width, height })
+    }
+    return sizes
+  } finally {
+    isMeasuringLayout.value = false
+  }
 }
 
 // 视口自己从 host 里取元素，这里只负责等它挂上
@@ -314,6 +285,8 @@ defineExpose({
   /** 各卡片的实测矩形与尺寸；对齐、分布与一键整理都要它。 */
   rects: () => anchors.rectsOf(props.graph),
   sizes: () => anchors.sizes,
+  layoutSizes,
+  isInteracting: () => gesture.value.kind !== 'idle',
   /** 视口正中那一点的画布坐标，点算子面板时新卡片落在这里。 */
   center: (): CanvasPoint => {
     const box = host.value?.getBoundingClientRect()
@@ -345,6 +318,7 @@ defineExpose({
       <EdgeLayer
         :edges="edges"
         :pending="pending"
+        :observations="observationEdges"
         :selected-ids="props.selection.edges"
         :is-readonly="props.isReadonly"
         @pick="(id) => emit('pickEdge', id)"
@@ -368,15 +342,55 @@ defineExpose({
         <ModelingNode
           :node="node"
           :spec="props.operators.get(node.operator)"
-          :state="runtimeOf(node.id).state"
+          :runtime="runtimeOf(node.id)"
+          :is-stale="observerState?.isStale ?? false"
+          :is-overview="!isMeasuringLayout && view.viewport.zoom < 0.65"
+          :input-labels="inputLabelsFor(node.id, graph, operators)"
+          :target-hint="modelTargetFor(node.id, graph)"
           :is-selected="selectedNodes.has(node.id)"
           :is-readonly="props.isReadonly"
-          :error-text="runtimeOf(node.id).errorText"
-          :headline="runtimeOf(node.id).headline"
-          :has-result="runtimeOf(node.id).hasResult"
           :open-ports="openPorts.get(node.id) ?? null"
+          @observe="(port) => emit('observe', node.id, port)"
           @open-config="emit('openConfig', node.id)"
           @open-result="emit('openResult', node.id)"
+        />
+      </div>
+      <div
+        v-for="item in graph.observations"
+        :key="item.id"
+        :ref="(element) => bindNode(item.id, element)"
+        class="dt-ml-canvas__node"
+        :data-node-id="item.id"
+        :style="{
+          left: placeOf(item.id, item.position).left + 'px',
+          top: placeOf(item.id, item.position).top + 'px',
+          zIndex: layerOf(item.id),
+        }"
+        @pointerdown="onNodeDown($event, item.id)"
+      >
+        <CanvasObserverCard
+          :observation="item"
+          :detail="runtimeOf(item.source_node).detail"
+          :source-name="observerSource(item, graph.nodes, operators)"
+          :run-label="observerState?.runLabel ?? ''"
+          :status-text="
+            observerStatus(item, runtimeOf(item.source_node), observerState)
+          "
+          :has-read-error="observerState?.errors.has(item.source_node) ?? false"
+          :is-readonly="isReadonly"
+          :is-selected="selectedNodes.has(item.id)"
+          :can-wire="
+            Boolean(
+              wiringFrom?.side === 'out' &&
+              observerState?.check?.observation_kinds?.[wiringFrom.node]?.[
+                wiringFrom.port
+              ]?.includes(item.kind),
+            )
+          "
+          @edit="emit('observe', item.source_node, item.source_port, item.id)"
+          @remove="emit('removeObservation', item.id)"
+          @retry="emit('retryObservation', item.source_node)"
+          @visibility="(v) => emit('observerVisibility', item.id, v)"
         />
       </div>
     </div>

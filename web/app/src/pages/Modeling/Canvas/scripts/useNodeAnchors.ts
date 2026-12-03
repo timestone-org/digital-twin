@@ -1,154 +1,199 @@
-/**
- * @fileoverview 接点在画布上的坐标：由节点位置 + 实测尺寸 + 接点序号算出来。
- *
- * ⚠ 尺寸必须实测不能写死：卡片带一行错误文案时会变高，写死高度会让所有边在
- * 出错那一刻集体错位，而那正是用户最需要看清连线的时候。
- */
+/** @fileoverview 在同一画布坐标系内实测卡片与具名接点，供数据边、观察线和拖拽共用。 */
 import type { ModelingGraph, ModelingOperator } from '@dt/contracts'
-import { onBeforeUnmount, reactive, shallowRef } from 'vue'
-
+import { onBeforeUnmount, shallowReactive } from 'vue'
+import { CARD_SIZE, OBSERVATION_SIZE, cardSizeOf } from './nodeCardSize'
 import type { NodeRect } from './nodeLayout'
 import type { CanvasPoint, CanvasRect } from './useCanvasViewport'
+import { PORT_NAME_ATTR, PORT_SIDE_ATTR } from './portHits'
+import type { WireEnd } from './portHits'
 
-/** 卡片没量到尺寸时的兜底，与样式表里的宽度一致。 */
-const FALLBACK_SIZE = { width: 224, height: 88 }
-
-type Side = 'in' | 'out'
 type Size = { width: number; height: number }
-type Sizes = Map<string, Size>
+type PortOffsets = Map<string, CanvasPoint>
+type Sizes = ReadonlyMap<string, Size>
 
-/** 一个算子的某一侧接点里，这个名字排第几、一共几个。 */
-function rankOf(
-  spec: ModelingOperator | undefined,
-  side: Side,
-  port: string,
-): { index: number; total: number } {
-  const ports = (side === 'in' ? spec?.inputs : spec?.outputs) ?? []
-  const index = ports.findIndex((item) => item.name === port)
-  return { index: index < 0 ? 0 : index, total: ports.length || 1 }
-}
-
-/** 接点相对卡片左上角的偏移。同侧的多个接点在边上等距分布。 */
-function offsetIn(
-  size: Size,
-  side: Side,
-  port: ReturnType<typeof rankOf>,
-): CanvasPoint {
-  return {
-    left: side === 'in' ? 0 : size.width,
-    top: (size.height * (port.index + 1)) / (port.total + 1),
-  }
-}
-
-/** 某个节点的外接矩形（画布坐标）。「适应视图」按它算。 */
 function rectIn(
   sizes: Sizes,
   graph: ModelingGraph,
   id: string,
 ): CanvasRect | null {
   const node = graph.nodes.find((item) => item.id === id)
-  if (node === undefined) return null
-  return { ...node.position, ...(sizes.get(id) ?? FALLBACK_SIZE) }
+  if (node) return { ...node.position, ...(sizes.get(id) ?? CARD_SIZE) }
+  const chart = graph.observations?.find((item) => item.id === id)
+  return chart
+    ? { ...chart.position, ...(sizes.get(id) ?? OBSERVATION_SIZE) }
+    : null
 }
 
-/** 一批节点的带身份矩形。对齐、分布与吸附都吃它。 */
 function rectsIn(
   sizes: Sizes,
   graph: ModelingGraph,
   ids?: readonly string[],
 ): NodeRect[] {
-  const wanted = ids === undefined ? null : new Set(ids)
-  return graph.nodes
-    .filter((node) => wanted === null || wanted.has(node.id))
-    .map((node) => ({
-      id: node.id,
-      ...node.position,
-      ...(sizes.get(node.id) ?? FALLBACK_SIZE),
+  const wanted = ids ? new Set(ids) : null
+  return [...graph.nodes, ...(graph.observations ?? [])]
+    .filter((item) => !wanted || wanted.has(item.id))
+    .map((item) => ({
+      id: item.id,
+      ...item.position,
+      ...(sizes.get(item.id) ??
+        ('operator' in item ? CARD_SIZE : OBSERVATION_SIZE)),
     }))
 }
 
-/** 某个接点的坐标（画布坐标）。认不出这个节点时给 null。 */
-function anchorIn(
-  sizes: Sizes,
+function fallback(
   graph: ModelingGraph,
   operators: ReadonlyMap<string, ModelingOperator>,
-  at: { node: string; port: string; side: Side },
+  at: WireEnd,
+  size?: Size,
 ): CanvasPoint | null {
   const node = graph.nodes.find((item) => item.id === at.node)
-  if (node === undefined) return null
-  const size = sizes.get(at.node) ?? FALLBACK_SIZE
-  const rank = rankOf(operators.get(node.operator), at.side, at.port)
-  const offset = offsetIn(size, at.side, rank)
+  if (!node)
+    return at.side === 'in' && at.port === 'observe'
+      ? { left: 0, top: (size ?? OBSERVATION_SIZE).height / 2 }
+      : null
+  return operatorOffset(operators.get(node.operator), at, size)
+}
+
+function operatorOffset(
+  spec: ModelingOperator | undefined,
+  at: WireEnd,
+  size?: Size,
+): CanvasPoint | null {
+  if (!spec) return null
+  const ports = at.side === 'out' ? spec.outputs : spec.inputs
+  const index = ports.findIndex((item) => item.name === at.port)
+  if (index < 0) return null
+  const box = size ?? cardSizeOf(spec)
   return {
-    left: node.position.left + offset.left,
-    top: node.position.top + offset.top,
+    left: at.side === 'out' ? box.width : 0,
+    top: (box.height * (index + 1)) / (ports.length + 1),
   }
 }
 
-function watcher(sizes: Sizes, watched: Map<Element, string>): ResizeObserver {
-  return new ResizeObserver((entries) => {
-    for (const entry of entries) {
-      const id = watched.get(entry.target)
-      if (id === undefined) continue
-      const box = entry.contentRect
-      sizes.set(id, { width: box.width, height: box.height })
+/** 端口中心相对于卡片左上角的世界坐标。 */
+function measurePorts(host: Element, bounds: DOMRect, size: Size): PortOffsets {
+  const found: PortOffsets = new Map()
+  if (!bounds.width || !bounds.height) return found
+  for (const port of host.querySelectorAll(
+    `[${PORT_NAME_ATTR}][${PORT_SIDE_ATTR}]`,
+  )) {
+    const dot = (
+      port.querySelector('[data-port-anchor]') ?? port
+    ).getBoundingClientRect()
+    found.set(
+      `${port.getAttribute(PORT_SIDE_ATTR)}:${port.getAttribute(PORT_NAME_ATTR)}`,
+      {
+        left:
+          ((dot.left + dot.width / 2 - bounds.left) * size.width) /
+          bounds.width,
+        top:
+          ((dot.top + dot.height / 2 - bounds.top) * size.height) /
+          bounds.height,
+      },
+    )
+  }
+  return found
+}
+
+function changed(before: PortOffsets | undefined, next: PortOffsets): boolean {
+  if (!before || before.size !== next.size) return true
+  for (const [key, point] of next) {
+    const old = before.get(key)
+    if (
+      !old ||
+      Math.abs(old.left - point.left) > 0.05 ||
+      Math.abs(old.top - point.top) > 0.05
+    )
+      return true
+  }
+  return false
+}
+
+function measurement(
+  sizes: Map<string, Size>,
+  offsets: Map<string, PortOffsets>,
+) {
+  return (id: string, host: Element, box?: Size): void => {
+    if (!(host instanceof HTMLElement)) return
+    // DOMRectReadOnly 的宽高是原型访问器，进入布局缓存前须按字段取值。
+    const { width, height } = box ?? {
+      width: host.offsetWidth,
+      height: host.offsetHeight,
     }
-  })
-}
-
-/**
- * 退订某个节点先前绑过的元素。
- *
- * ⚠ 元素被换掉时 Vue 会先用 `null` 调一次 `:ref`，那一次必须退订，否则卡片
- * 删掉之后它的尺寸还留在表里，边会画向一个不存在的节点。
- */
-function unbind(
-  id: string,
-  sizes: Sizes,
-  watched: Map<Element, string>,
-  observer: ResizeObserver | null,
-): void {
-  for (const [node, bound] of watched) {
-    if (bound !== id) continue
-    observer?.unobserve(node)
-    watched.delete(node)
+    const size = { width, height }
+    if (!size.width || !size.height) return
+    const old = sizes.get(id)
+    if (old?.width !== size.width || old.height !== size.height)
+      sizes.set(id, size)
+    const next = measurePorts(host, host.getBoundingClientRect(), size)
+    if (changed(offsets.get(id), next)) offsets.set(id, next)
   }
-  sizes.delete(id)
 }
-
-/** 盯着画布上每个节点卡片的实测尺寸，并据此算接点坐标。 */
+function anchorsFor(sizes: Sizes, offsets: ReadonlyMap<string, PortOffsets>) {
+  return (
+    graph: ModelingGraph,
+    operators: ReadonlyMap<string, ModelingOperator>,
+    at: WireEnd,
+  ): CanvasPoint | null => {
+    const rect = rectIn(sizes, graph, at.node)
+    if (!rect) return null
+    const offset =
+      offsets.get(at.node)?.get(`${at.side}:${at.port}`) ??
+      fallback(graph, operators, at, sizes.get(at.node))
+    return offset
+      ? { left: rect.left + offset.left, top: rect.top + offset.top }
+      : null
+  }
+}
+/** DOM 尺寸、端口实测和卸载清理。 */
 export function useNodeAnchors() {
-  const sizes = reactive<Sizes>(new Map())
-  const observer = shallowRef<ResizeObserver | null>(null)
-  const watched = new Map<Element, string>()
+  const sizes = shallowReactive(new Map<string, Size>())
+  const offsets = shallowReactive(new Map<string, PortOffsets>())
+  const bindings = new Map<
+    string,
+    { host: Element; resize: ResizeObserver; content: MutationObserver }
+  >()
 
-  /** 挂到节点卡片的根元素上（`:ref`）。 */
-  function bind(id: string, element: Element | null): void {
-    if (element === null) return unbind(id, sizes, watched, observer.value)
-    if (watched.get(element) === id) return
-    observer.value ??= watcher(sizes, watched)
-    watched.set(element, id)
-    observer.value.observe(element)
+  function unbind(id: string): void {
+    const previous = bindings.get(id)
+    previous?.resize.disconnect()
+    previous?.content.disconnect()
+    bindings.delete(id)
+    offsets.delete(id)
+    sizes.delete(id)
+  }
+
+  const measure = measurement(sizes, offsets)
+  function bind(id: string, host: Element | null): void {
+    if (bindings.get(id)?.host === host) return
+    unbind(id)
+    if (!host) return
+    const resize = new ResizeObserver((entries) =>
+      measure(id, host, entries[0]?.contentRect),
+    )
+    // 端口标签可因配置改变而换行，同时卡片总高也可能保持原值。
+    const content = new MutationObserver(() => measure(id, host))
+    content.observe(host, {
+      subtree: true,
+      childList: true,
+      characterData: true,
+      attributes: true,
+      attributeFilter: ['class', PORT_NAME_ATTR, PORT_SIDE_ATTR],
+    })
+    resize.observe(host)
+    bindings.set(id, { host, resize, content })
+    measure(id, host)
   }
 
   onBeforeUnmount(() => {
-    observer.value?.disconnect()
-    observer.value = null
-    watched.clear()
-    sizes.clear()
+    for (const id of bindings.keys()) unbind(id)
   })
-
   return {
+    sizes,
     bind,
+    anchorOf: anchorsFor(sizes, offsets),
     rectOf: (graph: ModelingGraph, id: string) => rectIn(sizes, graph, id),
     rectsOf: (graph: ModelingGraph, ids?: readonly string[]) =>
       rectsIn(sizes, graph, ids),
-    anchorOf: (
-      graph: ModelingGraph,
-      operators: ReadonlyMap<string, ModelingOperator>,
-      at: { node: string; port: string; side: Side },
-    ) => anchorIn(sizes, graph, operators, at),
-    /** 各卡片的实测尺寸。一键整理按它算版面。 */
-    sizes,
   }
 }

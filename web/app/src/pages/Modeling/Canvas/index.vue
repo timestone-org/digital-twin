@@ -24,6 +24,9 @@ import CanvasMenu from './components/CanvasMenu.vue'
 import CanvasWorkspaceBar from './components/CanvasWorkspaceBar.vue'
 import ConfigEditorDialog from './components/ConfigEditorDialog.vue'
 import EditorCanvas from './components/EditorCanvas.vue'
+import ObserverPicker from './components/ObserverPicker.vue'
+import { useCanvasObservers } from './scripts/useCanvasObservers'
+import { restoreLatestRun } from './scripts/canvasPageReads'
 import GraphIssues from './components/GraphIssues.vue'
 import OperatorPalette from './components/OperatorPalette.vue'
 import ResultDialog from './components/ResultDialog.vue'
@@ -32,11 +35,9 @@ import RunHistory from './components/RunHistory.vue'
 import RunNotices from './components/RunNotices.vue'
 import RenameNodeDialog from './components/RenameNodeDialog.vue'
 import ShortcutsHelp from './components/ShortcutsHelp.vue'
-import { cascadeFrom } from './scripts/nodeLayout'
+import { useCanvasCommands } from './scripts/useCanvasCommands'
 import { confirmReplay } from './scripts/confirmReplay'
 import { progressOf } from './scripts/runProgress'
-import type { CanvasPoint } from './scripts/useCanvasViewport'
-import { defaultsOf, fieldsOf } from './scripts/schemaForm'
 import type { CanvasHandle } from './scripts/useCanvasActions'
 import { useCanvasActions } from './scripts/useCanvasActions'
 import { useConfigPanel } from './scripts/useConfigPanel'
@@ -45,13 +46,14 @@ import { useCanvasMenu } from './scripts/useCanvasMenu'
 import { useCanvasPage } from './scripts/useCanvasPage'
 import { useCanvasSaving } from './scripts/useCanvasSaving'
 import { useCanvasLeaveGuard } from './scripts/useCanvasLeaveGuard'
-import { useCanvasShortcuts } from './scripts/useCanvasShortcuts'
 import { useResultPanel } from './scripts/useResultPanel'
 
 const route = useRoute()
 const router = useRouter()
-const page = useCanvasPage()
 const auth = useAuthStore()
+const page = useCanvasPage(() =>
+  auth.can([PERMISSION_CODES.modelingManage], 'all'),
+)
 const toast = useToast()
 
 // 运行计时
@@ -71,8 +73,6 @@ watch(
   },
   { flush: 'post' },
 )
-const renameNodeId = ref<string | null>(null)
-const renameAlias = ref('')
 const isHistoryOpen = ref(false)
 const isKeysOpen = ref(false)
 /** 吸附对齐默认开着：图一多，手摆的卡片很难对齐，而歪一点点就看着乱。 */
@@ -88,6 +88,18 @@ const isReadonly = computed(
     !auth.can([PERMISSION_CODES.modelingManage], 'all'),
 )
 
+const observers = useCanvasObservers(
+  page,
+  () => canvasRef.value,
+  () => isReadonly.value,
+)
+const observerState = computed(() => ({
+  runLabel: page.runner.run.value?.id ?? '',
+  isStale: observers.isStale.value,
+  pollError: page.runner.staleReason.value,
+  errors: page.runner.previewErrors.value,
+  check: observers.currentCheck.value,
+}))
 const config = useConfigPanel({
   graph: page.graph.graph,
   operators: page.operatorMap,
@@ -110,6 +122,22 @@ const actions = useCanvasActions({
   toast,
 })
 
+const {
+  firstSelected,
+  renameNodeId,
+  renameAlias,
+  openRename,
+  applyRename,
+  addOperator,
+  dropOperator,
+} = useCanvasCommands({
+  page,
+  config,
+  actions,
+  saving,
+  canvas: () => canvasRef.value,
+  canEdit: () => !isReadonly.value,
+})
 const menu = useCanvasMenu({
   actions,
   selection: page.selection,
@@ -136,37 +164,7 @@ function focusIssue(nodeId: string): void {
   config.open(nodeId)
 }
 
-/** 点算子面板：落在视野正中，连着点几次就错开一点，免得叠在一起。 */
-function addOperator(code: string): void {
-  const at = canvasRef.value?.center() ?? { left: 80, top: 80 }
-  dropOperator(code, cascadeFrom(at, page.graph.graph.value.nodes.length))
-}
-
-/** 拖进画布：落在指针指的那一点。 */
-function dropOperator(code: string, at: CanvasPoint): void {
-  const spec = page.operatorMap.value.get(code)
-  if (spec === undefined) return
-  const id = page.graph.addNode(
-    code,
-    at,
-    defaultsOf(fieldsOf(spec.config_schema)),
-  )
-  page.selection.select({ kind: 'node', id })
-}
-
 const progress = computed(() => progressOf(page.runner.run.value, tick.value))
-
-function openRename(nodeId: string): void {
-  const node = page.graph.graph.value.nodes.find((item) => item.id === nodeId)
-  renameAlias.value = node?.alias ?? ''
-  renameNodeId.value = nodeId
-}
-
-function applyRename(alias: string): void {
-  const id = renameNodeId.value
-  if (id !== null) page.graph.setAlias(id, alias)
-  renameNodeId.value = null
-}
 
 /** 手动发布成了：历史列表与正看着的这次运行都现取，发布失败的提示才会撤下。 */
 function onPublished(): void {
@@ -200,37 +198,8 @@ async function leaveReplay(): Promise<void> {
   delete query['run_id']
   await router.replace({ query })
   page.backToEditing(page.doc.pipeline.value?.graph ?? null)
+  await restoreLatestRun(page, pipelineId.value)
 }
-
-/** 选中的头一个节点；改名与「回车看参数」都对着它。 */
-function firstSelected(): string | null {
-  return page.selection.selectedNodeIds.value[0] ?? null
-}
-
-useCanvasShortcuts({
-  removeSelected: actions.removeSelected,
-  undo: () => page.graph.undo(),
-  redo: () => page.graph.redo(),
-  clearSelection: () => page.selection.clear(),
-  selectAll: actions.selectAll,
-  copy: actions.copy,
-  paste: actions.paste,
-  duplicate: actions.duplicate,
-  nudge: actions.nudge,
-  fit: actions.fit,
-  save: () => {
-    if (page.graph.isDirty.value) void saving.save()
-  },
-  rename: () => {
-    const id = firstSelected()
-    if (id !== null) openRename(id)
-  },
-  openConfig: () => {
-    const id = firstSelected()
-    if (id !== null) config.open(id)
-  },
-  canEdit: () => !isReadonly.value,
-})
 
 onBeforeUnmount(() => {
   if (clock.value !== null) clearInterval(clock.value)
@@ -252,6 +221,7 @@ watch(
     if (!(await page.open(id)) || pipelineId.value !== id) return
     // 带着 ?run_id= 进来的（同事发过来的链接、或刷新）直接落到只读回看
     if (typeof wanted === 'string' && wanted !== '') await page.replay(wanted)
+    else await restoreLatestRun(page, id)
   },
   { immediate: true },
 )
@@ -402,12 +372,17 @@ watch(
             :graph="page.graph.graph.value"
             :operators="page.operatorMap.value"
             :runtime="page.runtime.value"
+            :observer-state="observerState"
             :selection="{
               nodes: page.selection.selectedNodeIds.value,
               edges: page.selection.selectedEdgeIds.value,
             }"
             :is-readonly="isReadonly"
             :is-snapping="isSnapping"
+            @observe="observers.open"
+            @observer-visibility="observers.visibility"
+            @remove-observation="(id) => page.graph.removeNodes([id])"
+            @retry-observation="(id) => void page.runner.loadPreview(id)"
             @pick-node="
               (id, additive) =>
                 additive
@@ -432,6 +407,28 @@ watch(
       </template>
     </DtResizableLayout>
 
+    <ObserverPicker
+      v-if="
+        observers.target.value &&
+        observers.source.value &&
+        observers.spec.value &&
+        !isReadonly
+      "
+      :key="observers.target.value.node + ':' + observers.target.value.port"
+      :node-id="observers.target.value.node"
+      :title="observers.source.value.alias || observers.spec.value.name"
+      :port="observers.target.value.port"
+      :operator="observers.spec.value"
+      :existing="observers.existing.value"
+      :check="observers.currentCheck.value"
+      :detail="
+        observerState.isStale
+          ? undefined
+          : page.runner.previews.value.get(observers.target.value.node)
+      "
+      @close="observers.target.value = null"
+      @apply="observers.apply"
+    />
     <CanvasMenu :menu="menu.menu.value" @pick="menu.run" @close="menu.close" />
 
     <ConfigEditorDialog

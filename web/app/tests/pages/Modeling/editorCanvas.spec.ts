@@ -11,7 +11,10 @@ import { mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import EditorCanvas from '@/pages/Modeling/Canvas/components/EditorCanvas.vue'
-import { OPERATOR_MIME } from '@/pages/Modeling/Canvas/scripts/dragMime'
+import {
+  OPERATOR_MIME,
+  WIDE_OPERATOR_MIME,
+} from '@/pages/Modeling/Canvas/scripts/dragMime'
 import type { NodeRuntime } from '@/pages/Modeling/Canvas/scripts/nodeState'
 
 function operator(code: string, inputs: string[], outputs: string[]) {
@@ -310,7 +313,7 @@ describe('从算子面板拖进来', () => {
 
     const dropped = wrapper.emitted('dropOperator')?.[0]
     expect(dropped?.[0]).toBe('mid')
-    expect(dropped?.[1]).toEqual({ left: 300 - 112, top: 200 - 34 })
+    expect(dropped?.[1]).toEqual({ left: 300 - 128, top: 200 - 80 })
   })
 
   // ⚠ 认 text/plain 的话，从别处拖进来的任意文本都会被当成一次添加
@@ -595,4 +598,106 @@ describe('边层 SVG 的尺寸', () => {
     expect(style).not.toMatch(/(width|height)\s*:\s*100%/)
     expect(style).toMatch(/overflow\s*:\s*visible/)
   })
+})
+
+it('多路卡片拖动时的落点框与落下后的左上角一致', async () => {
+  const wrapper = open()
+  const wide = operator('wide', ['left', 'right'], ['out'])
+  await wrapper.setProps({ operators: new Map([...OPERATORS, ['wide', wide]]) })
+  const transferData = transfer('wide', [OPERATOR_MIME, WIDE_OPERATOR_MIME])
+  const canvas = wrapper.get('.dt-ml-canvas')
+  await canvas.trigger('dragover', {
+    clientX: 300,
+    clientY: 200,
+    dataTransfer: transferData,
+  })
+  expect(wrapper.get('.dt-ml-canvas__ghost').attributes('style')).toContain(
+    '288px',
+  )
+  await canvas.trigger('drop', {
+    clientX: 300,
+    clientY: 200,
+    dataTransfer: transferData,
+  })
+  expect(wrapper.emitted('dropOperator')?.[0]).toEqual([
+    'wide',
+    { left: 156, top: 108 },
+  ])
+  wrapper.unmount()
+})
+
+it('卡片经原生只读尺寸通知后可适应视图，回到 100% 时仍围绕原中心', async () => {
+  class Bounds implements DOMRectReadOnly {
+    get x() {
+      return 0
+    }
+    get y() {
+      return 0
+    }
+    get left() {
+      return 0
+    }
+    get top() {
+      return 0
+    }
+    get width() {
+      return 256
+    }
+    get height() {
+      return 160
+    }
+    get right() {
+      return 256
+    }
+    get bottom() {
+      return 160
+    }
+    toJSON() {
+      return { x: 0, y: 0, width: 256, height: 160 }
+    }
+  }
+  class BrowserResize implements ResizeObserver {
+    constructor(private readonly callback: ResizeObserverCallback) {}
+    disconnect() {}
+    unobserve() {}
+    observe(target: Element): void {
+      this.callback(
+        [
+          {
+            target,
+            contentRect: new Bounds(),
+            contentBoxSize: [],
+            borderBoxSize: [],
+            devicePixelContentBoxSize: [],
+          },
+        ],
+        this,
+      )
+    }
+  }
+  vi.stubGlobal('ResizeObserver', BrowserResize)
+  const width = vi
+    .spyOn(HTMLElement.prototype, 'clientWidth', 'get')
+    .mockReturnValue(1208)
+  const height = vi
+    .spyOn(HTMLElement.prototype, 'clientHeight', 'get')
+    .mockReturnValue(720)
+  const wrapper = open()
+  try {
+    await wrapper.vm.$nextTick()
+    await tool(wrapper, '适应视图').trigger('click')
+    expect(tool(wrapper, '回到 100%').text()).toBe('200%')
+    expect(wrapper.get('.dt-ml-canvas__world').attributes('style')).toContain(
+      'scale(2)',
+    )
+    await tool(wrapper, '回到 100%').trigger('click')
+    expect(wrapper.get('.dt-ml-canvas__world').attributes('style')).toContain(
+      'translate(326px, 280px) scale(1)',
+    )
+  } finally {
+    wrapper.unmount()
+    width.mockRestore()
+    height.mockRestore()
+    vi.unstubAllGlobals()
+  }
 })

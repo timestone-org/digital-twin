@@ -5,6 +5,8 @@ from typing import Literal
 
 from pydantic import ConfigDict, Field
 
+from platform_server.apps.modeling.canvas_protocol import omit_canvas_field
+from platform_server.apps.modeling.protocols import ObservationKind
 from platform_server.apps.modeling.schemas.common import (
     InputModel,
     Label,
@@ -56,6 +58,9 @@ class PipelineUpdateIn(InputModel):
     name: Label | None = None
     description: Note | None = None
     graph: PipelineGraph | None = None
+    expected_graph_revision: str | None = Field(
+        default=None, min_length=64, max_length=64
+    )
 
 
 class PipelineSummaryOut(OutputModel):
@@ -77,6 +82,8 @@ class PipelineOut(PipelineSummaryOut):
     """详情，带整张图。"""
 
     graph: PipelineGraph
+    graph_revision: str = Field(default="", exclude_if=omit_canvas_field)
+    computation_key: str = Field(default="", exclude_if=omit_canvas_field)
 
 
 class GraphCheckIn(InputModel):
@@ -98,6 +105,28 @@ class GraphIssueOut(OutputModel):
     edge_id: str = ""
 
 
+class ObservationIssueOut(OutputModel):
+    """观察节点的挂载错误。"""
+
+    observation_id: str
+    message: str
+
+
+class ObservationColumnOut(OutputModel):
+    """某一路输出列能够静态证实的属性。"""
+
+    key: str
+    dtype: Literal["number", "bool", "string"] | None = None
+    unit: str | None = None
+
+
+class ObservationOutputOut(OutputModel):
+    """输出帧的静态说明；未知索引和动态列保留为空。"""
+
+    columns: list[ObservationColumnOut] | None = None
+    has_time_index: bool | None = None
+
+
 class GraphCheckOut(OutputModel):
     """一次图校验的结果。
 
@@ -106,9 +135,21 @@ class GraphCheckOut(OutputModel):
     """
 
     is_valid: bool
+    computation_key: str = Field(default="", exclude_if=omit_canvas_field)
     issues: list[GraphIssueOut] = Field(default_factory=list[GraphIssueOut])
     #: `{节点 id: 这个节点输入上看得见的列}`；`null` = 静态推不出来，不收窄。
     #: ⚠ 前端的列选择器读它，不许自己再算一份
     known_columns: dict[str, list[str] | None] = Field(
         default_factory=dict[str, list[str] | None]
+    )
+    observation_issues: list[ObservationIssueOut] = Field(
+        exclude_if=omit_canvas_field, default_factory=list[ObservationIssueOut]
+    )
+    observation_kinds: dict[str, dict[str, list[ObservationKind]]] = Field(
+        exclude_if=omit_canvas_field,
+        default_factory=dict[str, dict[str, list[ObservationKind]]],
+    )
+    observation_outputs: dict[str, dict[str, ObservationOutputOut]] = Field(
+        exclude_if=omit_canvas_field,
+        default_factory=dict[str, dict[str, ObservationOutputOut]],
     )
