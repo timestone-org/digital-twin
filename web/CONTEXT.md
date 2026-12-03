@@ -70,6 +70,7 @@ app/src/styles/
   换肤时硬编码色是第一个出问题的地方。
 - `@dt/ui` 的三档控件尺寸由 `packages/ui/src/styles/_control.scss` 的 mixin 统一给：
   各组件各抄一遍会出现「同一档不同高、不同字号」的静默漂移。
+- 强调和状态文字使用对应的 `*-on-surface`，填充与描边使用原色。Tailwind 的 `text-*` 由单独的文字颜色命名空间桥接。
 - app 侧的断点与共用混入在 `app/src/styles/_tokens-bridge.scss`。
 - `@keyframes` 放在全局 `_animations.scss`。应用专用动效归 `app/src/styles/`，
   共享包的动效归 `packages/tokens/src/`，由 `tokens.scss` 加载，供应用和 Storybook 共用。
@@ -213,6 +214,7 @@ api client ── 401 → 先 refresh 再重试一次 → 仍失败才登出
 - 新增页面或通用交互前，先查 [`@dt/ui 组件目录`](packages/ui/README.md) 的选用规则与适用范围。
 - **先用 `@dt/ui`**：页面要用的通用交互件先在库里找，没有就**先扩展库**再用；
   库内部同理（`DtModal` 的关闭按钮用 `DtButton`）。带业务语义的组合件才留在页面。
+- 页面顶栏的主要新增动作使用带图标与可见文字的紧凑按钮。导航与刷新用中性次操作。表单弹窗页脚的「取消」使用常规尺寸与中性 ghost，同组主要操作保持相同尺寸。
 - **`app/` 可以用 Tailwind，`packages/*` 一律不许**——包要能脱离本应用活着。
 - 组件样式一律 **SCSS**，取值只来自 `@dt/tokens` 的 CSS 变量。
 - 框体出现的动效走 `@dt/tokens` 的 `--motion-*` 与全局 `dt-overlay-enter`：

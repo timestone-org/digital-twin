@@ -251,13 +251,13 @@ const fullTime = computed(() =>
     color: var(--text-secondary);
 
     &[data-tone='success'] {
-      color: var(--state-success);
+      color: var(--state-success-on-surface);
     }
     &[data-tone='warning'] {
-      color: var(--state-warning);
+      color: var(--state-warning-on-surface);
     }
     &[data-tone='danger'] {
-      color: var(--state-danger);
+      color: var(--state-danger-on-surface);
     }
   }
 
@@ -293,7 +293,7 @@ const fullTime = computed(() =>
     overflow-wrap: anywhere;
     font-size: var(--font-size-caption);
     line-height: 1.4;
-    color: var(--state-danger);
+    color: var(--state-danger-on-surface);
   }
 }
 </style>

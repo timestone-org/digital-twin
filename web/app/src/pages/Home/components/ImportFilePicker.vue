@@ -39,7 +39,11 @@ function onSelect(files: File[]): void {
       />
     </div>
     <template #footer>
-      <DtButton size="sm" variant="ghost" @click="emit('update:open', false)">
+      <DtButton
+        variant="ghost"
+        intent="neutral"
+        @click="emit('update:open', false)"
+      >
         取消
       </DtButton>
     </template>

@@ -43,7 +43,10 @@ watch(
       </DtNotice>
     </div>
     <template #footer>
-      <DtButton variant="ghost" @click="emit('update:open', false)"
+      <DtButton
+        variant="ghost"
+        intent="neutral"
+        @click="emit('update:open', false)"
         >取消</DtButton
       >
       <DtButton

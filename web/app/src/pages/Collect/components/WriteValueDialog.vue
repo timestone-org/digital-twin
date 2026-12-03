@@ -141,6 +141,7 @@ function submit(): void {
     <template #footer>
       <DtButton
         variant="ghost"
+        intent="neutral"
         :disabled="busy ?? false"
         @click="emit('update:modelValue', false)"
       >
