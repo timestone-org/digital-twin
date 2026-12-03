@@ -22,7 +22,7 @@ import {
   useWorkspaceGuard,
 } from '@/features/workspace/useWorkspaceGuard'
 import { useAuthStore } from '@/stores/auth'
-import { runLabel } from '../scripts/instancePresentation'
+import { runIntent, runLabel } from '../scripts/instancePresentation'
 import DeployModelDialog from './components/DeployModelDialog.vue'
 import InstanceHistory from './components/InstanceHistory.vue'
 import InstanceParameters from './components/InstanceParameters.vue'
@@ -161,6 +161,7 @@ useWorkspaceGuard(
       <PermGuard :codes="[PERMISSION_CODES.modelingManage]">
         <DtButton
           variant="ghost"
+          intent="neutral"
           :disabled="
             hasChanges ||
             editor.loading.value ||
@@ -176,6 +177,7 @@ useWorkspaceGuard(
         <DtButton
           v-if="editor.training.value"
           variant="ghost"
+          intent="neutral"
           :disabled="editor.busy.value"
           @click="cancel"
         >
@@ -245,13 +247,7 @@ useWorkspaceGuard(
             <strong> r{{ editor.instance.value.revision }} </strong>
           </div>
 
-          <DtTag
-            :intent="
-              editor.instance.value.latest_run?.status === 'succeeded'
-                ? 'success'
-                : 'neutral'
-            "
-          >
+          <DtTag :intent="runIntent(editor.instance.value.latest_run?.status)">
             {{ runLabel(editor.instance.value.latest_run?.status) }}
           </DtTag>
         </div>

@@ -446,6 +446,19 @@ it('在途训练可请求取消，配置加载失败可显式重试', async () =
   expect(button(wrapper, '基于此配置优化').attributes('disabled')).toBeDefined()
 })
 
+it('实例详情强调最近一次训练失败', async () => {
+  if (!configuration.instance) throw new Error('缺少实例夹具')
+  vi.mocked(api.getInstance).mockResolvedValue({
+    ...configuration.instance,
+    latest_run: { ...run, status: 'failed' },
+  })
+  const wrapper = await openPage()
+  const status = wrapper
+    .findAllComponents(ui.DtTag)
+    .find((tag) => tag.text() === '训练失败')
+  expect(status?.props('intent')).toBe('danger')
+})
+
 function textInput(wrapper: VueWrapper, label: string) {
   const field = wrapper
     .findAllComponents(ui.DtInput)

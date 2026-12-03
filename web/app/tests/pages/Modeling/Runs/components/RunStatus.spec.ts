@@ -20,11 +20,11 @@ const RUN: ModelingRunSummary = {
   created_at: '2026-11-03T00:00:00Z',
 }
 it.each<{ status: ModelingRunStatus; label: string; intent: string }>([
-  { status: 'pending', label: '排队中', intent: 'neutral' },
-  { status: 'running', label: '运行中', intent: 'info' },
-  { status: 'cancelling', label: '取消中', intent: 'warning' },
-  { status: 'succeeded', label: '成功', intent: 'success' },
-  { status: 'failed', label: '失败', intent: 'danger' },
+  { status: 'pending', label: '等待训练', intent: 'neutral' },
+  { status: 'running', label: '训练中', intent: 'info' },
+  { status: 'cancelling', label: '正在取消', intent: 'warning' },
+  { status: 'succeeded', label: '训练成功', intent: 'success' },
+  { status: 'failed', label: '训练失败', intent: 'danger' },
   { status: 'cancelled', label: '已取消', intent: 'neutral' },
 ])('$status 保留训练状态文字与色档', ({ status, label, intent }) => {
   const wrapper = mount(RunStatus, {
@@ -55,7 +55,7 @@ it('发布中显示独立说明，不替换训练成功状态', () => {
       isSavedModel: true,
     },
   })
-  expect(wrapper.getComponent(DtTag).text()).toBe('成功')
+  expect(wrapper.getComponent(DtTag).text()).toBe('训练成功')
   expect(wrapper.get('.run-status__publication').text()).toBe('发布中')
   expect(wrapper.get('.run-status__publication').classes()).toContain(
     'run-status__publication--pending',
@@ -93,7 +93,7 @@ it.each(['not_requested', 'skipped', null] as const)(
 )
 it('没有模型或发布说明时只显示训练状态', () => {
   const wrapper = mount(RunStatus, { props: { run: RUN, isSavedModel: false } })
-  expect(wrapper.text()).toBe('成功')
+  expect(wrapper.text()).toBe('训练成功')
   expect(wrapper.find('.run-status__publication').exists()).toBe(false)
   wrapper.unmount()
 })

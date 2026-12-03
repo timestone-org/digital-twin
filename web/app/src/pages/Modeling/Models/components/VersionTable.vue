@@ -62,6 +62,7 @@ defineEmits<{
   'update:page': [page: number]
   'update:size': [size: number]
   'update:selectedIds': [ids: string[]]
+  retry: []
   detail: [row: ModelingVersionSummary]
   bind: [row: ModelingVersionSummary]
   retire: [row: ModelingVersionSummary]
@@ -91,6 +92,7 @@ defineEmits<{
     @update:page="$emit('update:page', $event)"
     @update:size="$emit('update:size', $event)"
     @update:selected-ids="$emit('update:selectedIds', $event)"
+    @retry="$emit('retry')"
   >
     <template #toolbar><slot name="toolbar" /></template>
     <template #cell-name="{ row }">

@@ -1,17 +1,32 @@
-/** @fileoverview 模型实例的训练状态展示。 */
+/** @fileoverview 分析建模的训练状态和请求失败提示。 */
+import type { DtIntent, ModelingRunStatus } from '@dt/contracts'
 import { BizError } from '@/api/client'
 import { describeError } from '@/composables/useAsyncList'
-const labels: Readonly<Record<string, string>> = {
-  pending: '等待训练',
-  running: '训练中',
-  succeeded: '训练成功',
-  failed: '训练失败',
-  cancelled: '已取消',
-  cancelling: '正在取消',
+
+interface RunStatusPresentation {
+  label: string
+  intent: DtIntent
 }
+
+const runStates: Readonly<Record<string, RunStatusPresentation>> = {
+  pending: { label: '等待训练', intent: 'neutral' },
+  running: { label: '训练中', intent: 'info' },
+  succeeded: { label: '训练成功', intent: 'success' },
+  failed: { label: '训练失败', intent: 'danger' },
+  cancelled: { label: '已取消', intent: 'neutral' },
+  cancelling: { label: '正在取消', intent: 'warning' },
+} satisfies Record<ModelingRunStatus, RunStatusPresentation>
+
+/** 训练状态文案。 @param status 运行状态 */
 export function runLabel(status: string | undefined): string {
-  return status ? (labels[status] ?? status) : '尚未训练'
+  return status ? (runStates[status]?.label ?? status) : '尚未训练'
 }
+
+/** 训练状态令牌。 @param status 运行状态 */
+export function runIntent(status: string | undefined): DtIntent {
+  return status ? (runStates[status]?.intent ?? 'neutral') : 'neutral'
+}
+
 export function isTraining(status: string | undefined): boolean {
   return status === 'pending' || status === 'running' || status === 'cancelling'
 }
