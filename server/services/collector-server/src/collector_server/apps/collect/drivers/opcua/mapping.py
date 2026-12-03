@@ -10,7 +10,10 @@ from datetime import UTC, datetime
 from asyncua import ua
 from asyncua.ua.uaerrors import (
     BadAttributeIdInvalid,
+    BadCertificateInvalid,
+    BadCertificateTimeInvalid,
     BadCertificateUntrusted,
+    BadCertificateUriInvalid,
     BadIdentityTokenInvalid,
     BadIdentityTokenRejected,
     BadNodeIdInvalid,
@@ -18,6 +21,7 @@ from asyncua.ua.uaerrors import (
     BadNotReadable,
     BadNotWritable,
     BadSecurityChecksFailed,
+    BadSecurityPolicyRejected,
     BadTypeMismatch,
     BadUserAccessDenied,
     BadUserSignatureInvalid,
@@ -35,13 +39,17 @@ _AUTH_ERRORS = (
     BadUserSignatureInvalid,
     BadIdentityTokenInvalid,
     BadIdentityTokenRejected,
+    BadCertificateInvalid,
+    BadCertificateTimeInvalid,
     BadCertificateUntrusted,
+    BadCertificateUriInvalid,
     BadSecurityChecksFailed,
+    BadSecurityPolicyRejected,
 )
 
 
 class UnsupportedSecurity(ValueError):
-    """请求了驱动尚不支持的安全连接。"""
+    """驱动无法按给定的安全设置建立连接。"""
 
 
 # 寻址串或数据类型配错了，要人去改配置，不是等它自己好

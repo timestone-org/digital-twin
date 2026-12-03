@@ -4,12 +4,20 @@
 本服务**无业务 HTTP 面**：`app_http_port` 只服务 `/health` 与 `/ready`。
 """
 
+from pathlib import Path
 from typing import Self
 from urllib.parse import urlsplit
 
-from pydantic import Field, SecretStr, model_validator
+from pydantic import (
+    DirectoryPath,
+    Field,
+    SecretStr,
+    field_validator,
+    model_validator,
+)
 from pydantic_settings import SettingsConfigDict
 
+from collector_server.apps.collect.drivers.opcua.security import load_identity
 from collectwire.http import http_origin
 from lib.config import HttpAppSettings, PostgresSettings, RedisSettings
 
@@ -105,9 +113,24 @@ class Settings(HttpAppSettings, PostgresSettings, RedisSettings):
     # 默认不向任何 PLC 发网络请求；允许目标必须精确到 IP 与端口。
     plc_read_enabled: bool = False
     plc_allowed_endpoints: str = ""
+    opcua_pki_dir: DirectoryPath | None = None
     http_read_enabled: bool = False
     http_allowed_endpoints: str = ""
     http_max_concurrent_requests: int = Field(default=8, ge=1, le=256)
+
+    @field_validator("opcua_pki_dir", mode="before")
+    @classmethod
+    def normalize_opcua_pki(cls, value: object) -> object:
+        return None if value == "" else value
+
+    @field_validator("opcua_pki_dir")
+    @classmethod
+    def validate_opcua_pki(cls, directory: Path | None) -> Path | None:
+        if directory is not None:
+            if not (directory / "trusted").is_dir():
+                raise ValueError("COLLECT_OPCUA_PKI_DIR 须包含 trusted 目录")
+            load_identity(directory)
+        return directory
 
     @model_validator(mode="after")
     def validate_http_access(self) -> Self:

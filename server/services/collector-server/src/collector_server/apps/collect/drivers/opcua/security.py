@@ -1,0 +1,196 @@
+"""OPC UA 加密通道的证书装配；信任边界见 collector ADR-0001。"""
+
+import asyncio
+import re
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from hashlib import sha256
+from ipaddress import ip_address
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from asyncua import Client, ua
+from asyncua.crypto.security_policies import SecurityPolicyBasic256Sha256
+from asyncua.crypto.uacrypto import CertProperties
+from asyncua.crypto.validator import (
+    CertificateValidator,
+    CertificateValidatorOptions,
+)
+from cryptography import x509
+from cryptography.exceptions import UnsupportedAlgorithm
+from cryptography.hazmat.primitives.asymmetric import rsa
+from cryptography.hazmat.primitives.serialization import load_pem_private_key
+
+from collector_server.apps.collect.drivers.base import DriverConnection
+from collector_server.apps.collect.drivers.opcua.mapping import (
+    UnsupportedSecurity,
+)
+
+FINGERPRINT_OPTION = "server_certificate_sha256"
+MIN_RSA_BITS = 2048
+
+
+@dataclass(frozen=True)
+class ClientIdentity:
+    """采集进程的 OPC UA 应用身份。"""
+
+    certificate: bytes
+    private_key: bytes = field(repr=False)
+    application_uri: str
+
+
+def fingerprint_of(connection: DriverConnection) -> str | None:
+    """校验通道与用户认证组合，返回配置的叶证书指纹。Args: connection。"""
+    mode = connection.options.get("security_mode", "None")
+    policy = connection.options.get("security_policy", "None")
+    if (mode, policy) == ("None", "None"):
+        return None
+    if (mode, policy) != ("SignAndEncrypt", "Basic256Sha256"):
+        raise UnsupportedSecurity(
+            "安全模式和策略须同时为 None，"
+            "或使用 Basic256Sha256 + SignAndEncrypt"
+        )
+    endpoint = urlsplit(connection.endpoint)
+    if endpoint.scheme != "opc.tcp" or endpoint.hostname is None:
+        raise UnsupportedSecurity("加密采集须使用 opc.tcp 格式的 Endpoint")
+    if any(
+        value is not None
+        for value in (
+            connection.username,
+            connection.password,
+            endpoint.username,
+            endpoint.password,
+        )
+    ):
+        raise UnsupportedSecurity("加密采集使用 Anonymous，请清除账户和口令")
+    normalized = (
+        connection.options.get(FINGERPRINT_OPTION, "")
+        .strip()
+        .replace(":", "")
+        .lower()
+    )
+    if re.fullmatch(r"[0-9a-f]{64}", normalized) is None:
+        raise UnsupportedSecurity(
+            "请填写服务端证书的 SHA-256 指纹（64 位十六进制）"
+        )
+    return normalized
+
+
+def load_identity(directory: Path) -> ClientIdentity:
+    """读取并验证采集器应用证书与私钥。Args: directory。"""
+    certificate = _read(directory / "client.der", "采集器应用证书 client.der")
+    private_key = _read(
+        directory / "client.key.pem", "采集器应用私钥 client.key.pem"
+    )
+    parsed = _certificate(certificate, "采集器应用证书")
+    uris = _san(parsed).get_values_for_type(x509.UniformResourceIdentifier)
+    if len(uris) != 1 or not uris[0]:
+        raise UnsupportedSecurity("采集器应用证书须含一个 Application URI")
+    try:
+        key = load_pem_private_key(private_key, password=None)
+    except (ValueError, TypeError, UnsupportedAlgorithm):
+        raise UnsupportedSecurity(
+            "采集器应用私钥须为未加密的 RSA PEM 文件"
+        ) from None
+    public_key = parsed.public_key()
+    if (
+        not isinstance(key, rsa.RSAPrivateKey)
+        or not isinstance(public_key, rsa.RSAPublicKey)
+        or key.key_size < MIN_RSA_BITS
+        or key.public_key().public_numbers() != public_key.public_numbers()
+    ):
+        raise UnsupportedSecurity(
+            "采集器应用证书与 RSA 私钥须配对且至少为 2048 位"
+        )
+    return ClientIdentity(certificate, private_key, uris[0])
+
+
+def _read(path: Path, description: str) -> bytes:
+    try:
+        return path.read_bytes()
+    except OSError:
+        raise UnsupportedSecurity(
+            f"无法读取{description}，请检查采集器证书挂载"
+        ) from None
+
+
+def _certificate(data: bytes, description: str) -> x509.Certificate:
+    try:
+        certificate = x509.load_der_x509_certificate(data)
+    except ValueError:
+        raise UnsupportedSecurity(
+            f"{description}须为单张 DER 格式的应用证书"
+        ) from None
+    if (
+        not certificate.not_valid_before_utc
+        <= datetime.now(UTC)
+        <= certificate.not_valid_after_utc
+    ):
+        raise UnsupportedSecurity(f"{description}不在有效期内")
+    return certificate
+
+
+def _san(certificate: x509.Certificate) -> x509.SubjectAlternativeName:
+    try:
+        return certificate.extensions.get_extension_for_class(
+            x509.SubjectAlternativeName
+        ).value
+    except x509.ExtensionNotFound:
+        raise UnsupportedSecurity(
+            "应用证书缺少 Subject Alternative Name"
+        ) from None
+
+
+def _server_certificate(
+    directory: Path, fingerprint: str, hostname: str
+) -> bytes:
+    certificate = _read(
+        directory / "trusted" / f"{fingerprint}.der", "数据源的可信服务端证书"
+    )
+    if sha256(certificate).hexdigest() != fingerprint:
+        raise UnsupportedSecurity(
+            "可信服务端证书与数据源配置的 SHA-256 指纹不一致"
+        )
+    parsed = _certificate(certificate, "服务端应用证书")
+    names = _san(parsed)
+    try:
+        address = ip_address(hostname)
+    except ValueError:
+        matches = any(
+            name.casefold() == hostname.casefold()
+            for name in names.get_values_for_type(x509.DNSName)
+        )
+    else:
+        matches = address in names.get_values_for_type(x509.IPAddress)
+    if not matches:
+        raise UnsupportedSecurity("Endpoint 主机名与可信服务端证书不一致")
+    return certificate
+
+
+async def configure_security(
+    client: Client, directory: Path, fingerprint: str
+) -> None:
+    """在建连前装配应用身份和可信服务端证书。
+
+    Args: client, directory, fingerprint。
+    """
+    server_cert = await asyncio.to_thread(
+        _server_certificate,
+        directory,
+        fingerprint,
+        client.server_url.hostname or "",
+    )
+    identity = await asyncio.to_thread(load_identity, directory)
+    client.application_uri = identity.application_uri
+    client.certificate_validator = CertificateValidator(
+        CertificateValidatorOptions.BASIC_VALIDATION
+        | CertificateValidatorOptions.PEER_SERVER
+    )
+    # ⚠ 显式给出可信叶证书，避免 asyncua 走未加密的端点发现。
+    await client.set_security(
+        SecurityPolicyBasic256Sha256,
+        identity.certificate,
+        CertProperties(identity.private_key, extension="pem"),
+        server_certificate=server_cert,
+        mode=ua.MessageSecurityMode.SignAndEncrypt,
+    )

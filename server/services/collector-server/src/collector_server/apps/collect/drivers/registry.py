@@ -4,6 +4,7 @@
 """
 
 from collections.abc import Callable, Mapping
+from pathlib import Path
 
 from collector_server.apps.collect.drivers.base import Driver, DriverConnection
 from collector_server.apps.collect.drivers.http.driver import HttpDriver
@@ -21,8 +22,10 @@ PROTOCOL_MODBUS_TCP = "modbus_tcp"
 PROTOCOL_HTTP = "http"
 
 
-def _build_opcua(connection: DriverConnection) -> Driver:
-    return OpcuaDriver(connection=connection)
+def _build_opcua(
+    connection: DriverConnection, pki_dir: Path | None = None
+) -> Driver:
+    return OpcuaDriver(connection=connection, pki_dir=pki_dir)
 
 
 def _build_modbus_tcp(connection: DriverConnection) -> Driver:
@@ -53,12 +56,19 @@ def supports_startup_tcp_probe(protocol: str) -> bool:
     return protocol == PROTOCOL_OPCUA
 
 
-def create_driver(protocol: str, connection: DriverConnection) -> Driver:
+def create_driver(
+    protocol: str,
+    connection: DriverConnection,
+    *,
+    opcua_pki_dir: Path | None = None,
+) -> Driver:
     """按协议名造驱动；没有实现就抛，绝不静默给一个什么都不干的驱动。
 
-    Args: protocol, connection。
+    Args: protocol, connection, opcua_pki_dir。
     """
     factory = _FACTORIES.get(protocol)
     if factory is None:
         raise UnknownProtocol(f"没有实现这种协议的驱动：{protocol}")
+    if protocol == PROTOCOL_OPCUA:
+        return _build_opcua(connection, opcua_pki_dir)
     return factory(connection)
