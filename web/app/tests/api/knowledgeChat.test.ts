@@ -10,14 +10,16 @@ import * as api from '@/api/knowledgeChat'
 
 const PREFIX = '/api/v1/knowledge'
 
-let requestData: ReturnType<typeof vi.fn>
-let request: ReturnType<typeof vi.fn>
-let openStream: ReturnType<typeof vi.fn>
+let requestData: ReturnType<typeof vi.fn<typeof client.requestData>>
+let request: ReturnType<typeof vi.fn<typeof client.request>>
+let openStream: ReturnType<typeof vi.fn<typeof client.openStream>>
 
 beforeEach(() => {
-  requestData = vi.fn().mockResolvedValue({ items: [] })
-  request = vi.fn().mockResolvedValue(null)
-  openStream = vi.fn()
+  requestData = vi
+    .fn<typeof client.requestData>()
+    .mockResolvedValue({ items: [] })
+  request = vi.fn<typeof client.request>().mockResolvedValue(null)
+  openStream = vi.fn<typeof client.openStream>()
   vi.spyOn(client, 'requestData').mockImplementation(requestData)
   vi.spyOn(client, 'request').mockImplementation(request)
   vi.spyOn(client, 'openStream').mockImplementation(openStream)

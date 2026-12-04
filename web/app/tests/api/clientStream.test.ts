@@ -122,7 +122,7 @@ describe('开不起来的时候', () => {
       onRefresh,
       onUnauthorized,
     })
-    fetchMock.mockImplementation(() => response.promise)
+    fetchMock.mockReturnValue(response.promise)
 
     const running = collect(openStream('/x:advance'))
     token = 'new-token'

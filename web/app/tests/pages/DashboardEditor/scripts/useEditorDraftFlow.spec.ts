@@ -4,7 +4,15 @@
  * 元数据逐段回灌且同构段跳写、editor 段走归一化 setter。
  */
 import { flushPromises, mount } from '@vue/test-utils'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from 'vitest'
 import { defineComponent, h, shallowRef, type ShallowRef } from 'vue'
 import type { DashboardNodePayload, DashboardPayload } from '@dt/contracts'
 
@@ -78,7 +86,7 @@ interface Harness {
   dashboard: ShallowRef<DashboardPayload | null>
   confirmSpy: ReturnType<typeof vi.fn>
   restoreEditorSection: ReturnType<typeof vi.fn>
-  setChromeSection: ReturnType<typeof vi.fn>
+  setChromeSection: Mock<EditorMeta['setChromeSection']>
   wrapper: ReturnType<typeof mount>
 }
 
@@ -88,7 +96,7 @@ function setup(confirmAnswer = false, initial = payload()): Harness {
   const restoreEditorSection = vi.fn()
   let editor!: DashboardEditor
   let meta!: EditorMeta
-  let setChromeSection!: ReturnType<typeof vi.fn>
+  let setChromeSection!: Mock<EditorMeta['setChromeSection']>
   const host = defineComponent({
     setup() {
       editor = useDashboardEditor(() => undefined)

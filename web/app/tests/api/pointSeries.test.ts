@@ -16,7 +16,9 @@ import { TREND_BUCKET_AUTO } from '@/features/trend/trendBucket'
 const NOW = Date.parse('2026-08-14T12:00:00Z')
 const DAY = 86_400_000
 
-let aggregateMock: ReturnType<typeof vi.fn>
+let aggregateMock: ReturnType<
+  typeof vi.fn<typeof histories.fetchPointAggregate>
+>
 
 function aggregate(
   items: { node_key: string; at: number; value: number | null }[] = [],
@@ -76,7 +78,9 @@ function localParts(at: unknown): number[] {
 }
 
 beforeEach(() => {
-  aggregateMock = vi.fn().mockResolvedValue(aggregate())
+  aggregateMock = vi
+    .fn<typeof histories.fetchPointAggregate>()
+    .mockResolvedValue(aggregate())
   vi.spyOn(histories, 'fetchPointAggregate').mockImplementation(aggregateMock)
 })
 

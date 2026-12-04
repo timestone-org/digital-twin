@@ -15,10 +15,10 @@ import * as upload from '@/api/upload'
 
 const KNOWLEDGE_PREFIX = '/api/v1/knowledge'
 
-let requestData: ReturnType<typeof vi.fn>
-let request: ReturnType<typeof vi.fn>
-let requestBytes: ReturnType<typeof vi.fn>
-let postUploadForm: ReturnType<typeof vi.fn>
+let requestData: ReturnType<typeof vi.fn<typeof client.requestData>>
+let request: ReturnType<typeof vi.fn<typeof client.request>>
+let requestBytes: ReturnType<typeof vi.fn<typeof client.requestBytes>>
+let postUploadForm: ReturnType<typeof vi.fn<typeof upload.postUploadForm>>
 
 const BASE_WIRE = {
   id: 'b1',
@@ -52,11 +52,15 @@ const TICKET_WIRE = {
 
 beforeEach(() => {
   requestData = vi
-    .fn()
+    .fn<typeof client.requestData>()
     .mockResolvedValue({ items: [], page: 1, size: 100, total: 0 })
-  request = vi.fn().mockResolvedValue(null)
-  requestBytes = vi.fn().mockResolvedValue(new Blob(['x']))
-  postUploadForm = vi.fn().mockResolvedValue(undefined)
+  request = vi.fn<typeof client.request>().mockResolvedValue(null)
+  requestBytes = vi
+    .fn<typeof client.requestBytes>()
+    .mockResolvedValue(new Blob(['x']))
+  postUploadForm = vi
+    .fn<typeof upload.postUploadForm>()
+    .mockResolvedValue(undefined)
   vi.spyOn(client, 'requestData').mockImplementation(requestData)
   vi.spyOn(client, 'request').mockImplementation(request)
   vi.spyOn(client, 'requestBytes').mockImplementation(requestBytes)

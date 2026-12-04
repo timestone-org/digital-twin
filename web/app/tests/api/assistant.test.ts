@@ -13,12 +13,12 @@ import * as assistant from '@/api/assistant'
 import * as client from '@/api/client'
 import { ASSISTANT_BASE_URL } from '@/config/app'
 
-let requestMock: ReturnType<typeof vi.fn>
-let streamMock: ReturnType<typeof vi.fn>
+let requestMock: ReturnType<typeof vi.fn<typeof client.request>>
+let streamMock: ReturnType<typeof vi.fn<typeof client.openStream>>
 
 beforeEach(() => {
-  requestMock = vi.fn().mockResolvedValue({ id: 's1' })
-  streamMock = vi.fn()
+  requestMock = vi.fn<typeof client.request>().mockResolvedValue({ id: 's1' })
+  streamMock = vi.fn<typeof client.openStream>()
   vi.spyOn(client, 'request').mockImplementation(requestMock)
   vi.spyOn(client, 'requestData').mockImplementation(requestMock)
   vi.spyOn(client, 'openStream').mockImplementation(streamMock)

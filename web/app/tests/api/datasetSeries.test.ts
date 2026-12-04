@@ -18,8 +18,8 @@ import {
 
 const NOW = Date.parse('2026-08-14T12:00:00Z')
 
-let seriesMock: ReturnType<typeof vi.fn>
-let tablesMock: ReturnType<typeof vi.fn>
+let seriesMock: ReturnType<typeof vi.fn<typeof dataset.getDatasetSeries>>
+let tablesMock: ReturnType<typeof vi.fn<typeof dataset.listDatasetTables>>
 
 function table(code: string, id: string): DatasetTableSummary {
   return {
@@ -62,8 +62,12 @@ function request(
 
 beforeEach(() => {
   __resetDatasetTables()
-  tablesMock = vi.fn().mockResolvedValue(tablePage([table('energy', 't-1')]))
-  seriesMock = vi.fn().mockResolvedValue(series({}))
+  tablesMock = vi
+    .fn<typeof dataset.listDatasetTables>()
+    .mockResolvedValue(tablePage([table('energy', 't-1')]))
+  seriesMock = vi
+    .fn<typeof dataset.getDatasetSeries>()
+    .mockResolvedValue(series({}))
   vi.spyOn(dataset, 'listDatasetTables').mockImplementation(tablesMock)
   vi.spyOn(dataset, 'getDatasetSeries').mockImplementation(seriesMock)
 })
