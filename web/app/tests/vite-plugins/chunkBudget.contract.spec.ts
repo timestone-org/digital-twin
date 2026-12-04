@@ -4,7 +4,8 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { build } from 'vite'
+import { build, loadConfigFromFile } from 'vite'
+import type { InlineConfig, PluginOption } from 'vite'
 import { expect, it } from 'vitest'
 import {
   chunkBudgetViolations,
@@ -15,6 +16,33 @@ const CONFIG_PATH = fileURLToPath(
   new URL('../../vite.config.ts', import.meta.url),
 )
 const OVERSIZE_SOURCE = `globalThis.console.log('${'x'.repeat(801_000)}')`
+
+function budgetPlugins(plugins: PluginOption[] = []): PluginOption[] {
+  const matches = plugins.filter(
+    (plugin) => plugin && 'name' in plugin && plugin.name === 'dt-chunk-budget',
+  )
+  expect(matches).toHaveLength(1)
+  return matches
+}
+
+async function budgetBuildOptions(
+  isWorker: boolean,
+): Promise<Pick<InlineConfig, 'plugins' | 'worker'>> {
+  const loaded = await loadConfigFromFile(
+    { command: 'build', mode: 'production' },
+    CONFIG_PATH,
+  )
+  if (!loaded) throw new Error('生产 Vite 配置无法加载')
+  const { plugins, worker } = loaded.config
+  if (!isWorker) return { plugins: budgetPlugins(plugins) }
+  if (worker?.format !== 'es') throw new Error('生产 Worker 未使用 ES 模块格式')
+  return {
+    worker: {
+      format: worker.format,
+      plugins: () => budgetPlugins(worker.plugins?.()),
+    },
+  }
+}
 
 it.each([
   { scope: '应用', isWorker: false },
@@ -37,14 +65,22 @@ it.each([
     if (isWorker) {
       await fs.writeFile(path.join(root, 'worker.js'), OVERSIZE_SOURCE)
     }
+    // 只运行当前构建层的预算插件，避免生产配置在夹具里另行编译 Mermaid。
+    const options = await budgetBuildOptions(isWorker)
+    const chunk = isWorker ? 'worker' : 'index'
     await expect(
       build({
-        configFile: CONFIG_PATH,
+        ...options,
+        configFile: false,
         root,
         logLevel: 'silent',
         build: { write: false },
       }).then(() => undefined),
-    ).rejects.toThrow(/分块超出体积预算.*800000 B/s)
+    ).rejects.toThrow(
+      new RegExp(
+        `分块超出体积预算\\s+assets/${chunk}-[^/\\s]+\\.js \\d+ B > 800000 B`,
+      ),
+    )
   } finally {
     await fs.rm(root, { recursive: true, force: true })
   }
