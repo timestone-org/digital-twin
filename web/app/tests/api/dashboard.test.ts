@@ -13,10 +13,10 @@ import * as dashboards from '@/api/dashboard'
 
 const PLATFORM_PREFIX = '/api/v1/platform'
 
-let requestMock: ReturnType<typeof vi.fn>
+let requestMock: ReturnType<typeof vi.fn<typeof client.request>>
 
 beforeEach(() => {
-  requestMock = vi.fn().mockResolvedValue({
+  requestMock = vi.fn<typeof client.request>().mockResolvedValue({
     items: [],
     page: 1,
     size: 20,

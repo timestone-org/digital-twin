@@ -7,10 +7,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as authApi from '@/api/auth'
 import * as client from '@/api/client'
 
-let requestMock: ReturnType<typeof vi.fn>
+let requestMock: ReturnType<typeof vi.fn<typeof client.request>>
 
 beforeEach(() => {
-  requestMock = vi.fn().mockResolvedValue({})
+  requestMock = vi.fn<typeof client.request>().mockResolvedValue({})
   // ⚠ 两个入口都要打桩，只桩一个的话另一个会真的去发 fetch
   vi.spyOn(client, 'request').mockImplementation(requestMock)
   vi.spyOn(client, 'requestData').mockImplementation(requestMock)

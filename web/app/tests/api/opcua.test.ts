@@ -13,11 +13,11 @@ import * as opcua from '@/api/opcua'
 const OPCUA_PREFIX = '/api/v1/opcua'
 
 // ⚠ 两个入口都要打桩：取数走 requestData，204 的删除走 request
-let requestMock: ReturnType<typeof vi.fn>
+let requestMock: ReturnType<typeof vi.fn<typeof client.request>>
 
 beforeEach(() => {
   requestMock = vi
-    .fn()
+    .fn<typeof client.request>()
     .mockResolvedValue({ items: [], page: 1, size: 20, total: 0 })
   vi.spyOn(client, 'request').mockImplementation(requestMock)
   vi.spyOn(client, 'requestData').mockImplementation(requestMock)

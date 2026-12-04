@@ -11,17 +11,17 @@ import * as collect from '@/api/collect'
 
 const PLATFORM_PREFIX = '/api/v1/platform'
 
-let requestMock: ReturnType<typeof vi.fn>
-let rawRequestMock: ReturnType<typeof vi.fn>
+let requestMock: ReturnType<typeof vi.fn<typeof client.requestData>>
+let rawRequestMock: ReturnType<typeof vi.fn<typeof client.request>>
 
 beforeEach(() => {
-  requestMock = vi.fn().mockResolvedValue({
+  requestMock = vi.fn<typeof client.requestData>().mockResolvedValue({
     items: [],
     page: 1,
     size: 20,
     total: 0,
   })
-  rawRequestMock = vi.fn().mockResolvedValue(undefined)
+  rawRequestMock = vi.fn<typeof client.request>().mockResolvedValue(undefined)
   vi.spyOn(client, 'requestData').mockImplementation(requestMock)
   vi.spyOn(client, 'request').mockImplementation(rawRequestMock)
 })

@@ -15,12 +15,12 @@ import { PLATFORM_BASE_URL } from '@/config/app'
 
 // ⚠ 两个入口都要打桩：取数走 requestData（必须有 data），删除那条 204 走 request。
 // 只桩一个的话另一个会真的去发 fetch。
-let requestMock: ReturnType<typeof vi.fn>
-let requestDataMock: ReturnType<typeof vi.fn>
+let requestMock: ReturnType<typeof vi.fn<typeof client.request>>
+let requestDataMock: ReturnType<typeof vi.fn<typeof client.requestData>>
 
 beforeEach(() => {
-  requestMock = vi.fn().mockResolvedValue(null)
-  requestDataMock = vi.fn().mockResolvedValue([])
+  requestMock = vi.fn<typeof client.request>().mockResolvedValue(null)
+  requestDataMock = vi.fn<typeof client.requestData>().mockResolvedValue([])
   vi.spyOn(client, 'request').mockImplementation(requestMock)
   vi.spyOn(client, 'requestData').mockImplementation(requestDataMock)
 })

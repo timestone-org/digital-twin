@@ -16,7 +16,7 @@ import {
 
 const NOW = Date.parse('2026-08-14T12:00:00Z')
 
-let requestMock: ReturnType<typeof vi.fn>
+let requestMock: ReturnType<typeof vi.fn<typeof client.requestData>>
 
 function page(
   items: { ts: string; value: unknown }[],
@@ -36,7 +36,7 @@ function page(
 }
 
 beforeEach(() => {
-  requestMock = vi.fn()
+  requestMock = vi.fn<typeof client.requestData>()
   vi.spyOn(client, 'requestData').mockImplementation(requestMock)
 })
 

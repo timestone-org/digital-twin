@@ -11,11 +11,11 @@ const TABLE = {
   collect_interval_ms: 300000,
 }
 const TS = '2026-10-23T03:00:00Z'
-let requestMock: ReturnType<typeof vi.fn>
+let requestMock: ReturnType<typeof vi.fn<typeof client.requestData>>
 const controller = new AbortController()
 
 beforeEach(() => {
-  requestMock = vi.fn().mockResolvedValueOnce({
+  requestMock = vi.fn<typeof client.requestData>().mockResolvedValueOnce({
     items: [TABLE],
     page: 1,
     size: 200,
