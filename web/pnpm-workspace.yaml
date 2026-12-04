@@ -4,9 +4,16 @@ packages:
 
 # Umo 固定旧 core，传递依赖也必须落到安全版本。
 overrides:
-  'vite@>=6.0.0 <6.4.4': '6.4.4'
+  'vite@>=6.0.0 <6.4.6': '6.4.6'
   # ExcelJS 的 Node 解压依赖使用不含无许可 buffers 的兼容版本。
   'exceljs@4.4.0>unzipper': '0.12.3'
+  # ExcelJS 的 Node 入口使用 uuid 的 CommonJS 版本。
+  'exceljs@4.4.0>uuid': '11.1.1'
+  'eslint-plugin-vue@9.33.0>postcss-selector-parser': '6.1.5'
+  'editorconfig@1.0.7>minimatch': '11.0.8'
+  '@vue/language-core@2.2.12>minimatch': '11.0.8'
+  '@typescript-eslint/typescript-estree@8.66.0>minimatch': '11.0.8'
+  'js-beautify@1.15.4>glob': '14.0.6'
   '@tiptap/core': '3.31.3'
   '@tiptap/pm': '3.31.3'
   # 数学扩展的官方 peer 范围从此版接受安全 KaTeX 0.18。
@@ -24,8 +31,6 @@ overrides:
   'ws@>=8.0.0 <8.23.0': '8.23.0'
   # Umo 11.1.1 的浏览器产物不使用 Node 构建依赖 fast-glob。
   '@umoteam/editor@11.1.1>fast-glob': '-'
-  # Vitest 3 的 ^1 无安全版；限定到 Vitest 的池依赖。
-  'vitest@3.2.7>tinypool': '2.1.2'
 
 # 安装脚本必须逐个表态：没表态的包在干净检出上会让 `--frozen-lockfile` 直接
 # 失败（ERR_PNPM_IGNORED_BUILDS），而本地因为决定被缓存着，一切照常。
@@ -41,3 +46,4 @@ allowBuilds:
 
 patchedDependencies:
   '@tiptap/extension-bubble-menu@3.31.3': patches/@tiptap__extension-bubble-menu@3.31.3.patch
+  js-beautify@1.15.4: patches/js-beautify@1.15.4.patch
