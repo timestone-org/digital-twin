@@ -194,7 +194,7 @@ import LoginClock from './LoginClock.vue'
     font-size: var(--font-size-caption);
     letter-spacing: 0.34em;
     text-transform: uppercase;
-    color: rgba(var(--accent-primary-rgb), 0.7);
+    color: var(--accent-on-surface);
   }
 
   &__pitch {
@@ -211,7 +211,7 @@ import LoginClock from './LoginClock.vue'
     font-size: var(--font-size-caption);
     letter-spacing: 0.3em;
     text-transform: uppercase;
-    color: rgba(var(--accent-secondary-rgb), 0.8);
+    color: var(--accent-on-surface);
     animation-delay: 80ms;
   }
 

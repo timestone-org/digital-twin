@@ -10,7 +10,7 @@ import LoginForm from './components/LoginForm.vue'
 </script>
 
 <template>
-  <div class="login dt-grid-bg">
+  <main class="login dt-grid-bg">
     <div class="login__glow login__glow--top" aria-hidden="true" />
     <div class="login__glow login__glow--bottom" aria-hidden="true" />
 
@@ -20,7 +20,7 @@ import LoginForm from './components/LoginForm.vue'
 
       <LoginForm />
     </DtCard>
-  </div>
+  </main>
 </template>
 
 <style scoped lang="scss">

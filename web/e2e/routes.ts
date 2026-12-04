@@ -1,4 +1,5 @@
 /** @fileoverview 无障碍扫描的关键页面与本地合成响应。 */
+import { expect } from '@playwright/test'
 import type { Locator, Page, Route } from '@playwright/test'
 
 export const previewPort = 4173
@@ -53,11 +54,41 @@ const responses = new Map<string, unknown>([
   ['/api/v1/platform/modeling-pipeline-folders', onePage([])],
 ])
 
+async function verifyLoginControls(page: Page): Promise<void> {
+  const main = page.getByRole('main')
+  await expect(main).toHaveCount(1)
+  await expect(main.getByLabel('用户名')).toBeVisible()
+  await expect(main.getByRole('button', { name: '登 录' })).toBeVisible()
+  const password = main.getByLabel('密码', { exact: true })
+  await expect(password).toHaveAttribute('type', 'password')
+  await main.getByRole('button', { name: '显示密码' }).click()
+  await expect(password).toHaveAttribute('type', 'text')
+  await main.getByRole('button', { name: '隐藏密码' }).click()
+  await expect(password).toHaveAttribute('type', 'password')
+}
+
+async function verifyWorkflowSelection(page: Page): Promise<void> {
+  await expect(
+    page.getByRole('columnheader', { name: '选择', exact: true }),
+  ).toHaveCount(1)
+  const row = page.getByRole('checkbox', { name: `选择 工作流 ${fixtureName}` })
+  await expect(row).toHaveCount(1)
+  await row.focus()
+  await expect(row).toBeFocused()
+  await expect(row).not.toBeChecked()
+  await row.press('Space')
+  await expect(row).toBeChecked()
+  await row.press('Space')
+  await expect(row).not.toBeChecked()
+}
+
 interface ScanTarget {
   name: string
   path: string
   signedIn: boolean
   ready: (page: Page) => Locator
+  blockingRules?: readonly string[]
+  verifyControls?: (page: Page) => Promise<void>
 }
 
 export const targets: readonly ScanTarget[] = [
@@ -66,6 +97,8 @@ export const targets: readonly ScanTarget[] = [
     path: '/ai/login',
     signedIn: false,
     ready: (page) => page.getByRole('heading', { name: '接入控制台' }),
+    blockingRules: ['landmark-one-main', 'region'],
+    verifyControls: verifyLoginControls,
   },
   {
     name: '个人资料',
@@ -79,6 +112,8 @@ export const targets: readonly ScanTarget[] = [
     path: '/ai/modeling/pipelines',
     signedIn: true,
     ready: (page) => page.getByText(fixtureName, { exact: true }),
+    blockingRules: ['empty-table-header'],
+    verifyControls: verifyWorkflowSelection,
   },
 ]
 
