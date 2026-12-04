@@ -339,6 +339,47 @@ describe('素材库页', () => {
     expect(wrapper.text()).not.toContain('厂区俯视图.png')
   })
 
+  it.each([
+    { when: '打开前', failBeforeOpen: true },
+    { when: '打开后', failBeforeOpen: false },
+  ])(
+    '删除失败发生在另一素材详情$when时，不在另一素材详情显示',
+    async ({ failBeforeOpen }) => {
+      const id = 'b9dca3d1-0c82-46f0-b83a-cf3c81f9d781'
+      api.listAssets.mockResolvedValue([
+        asset(),
+        asset({ id, ref: `asset:${id}`, name: '第二张图.png' }),
+      ])
+      let rejectDelete: (error: Error) => void = () => undefined
+      api.deleteAsset.mockImplementationOnce(
+        () =>
+          new Promise<void>((_resolve, reject) => {
+            rejectDelete = reject
+          }),
+      )
+      const wrapper = await renderWithHosts()
+      const error = '该图片删除失败'
+      await openDelete(wrapper)
+      await clickLast('删除')
+      if (failBeforeOpen) {
+        rejectDelete(new Error(error))
+        await flushPromises()
+        expect(
+          document.querySelector('[role="dialog"]')?.textContent,
+        ).toContain(error)
+      }
+
+      await clickInConfirm('关闭')
+      await wrapper.get('[title="预览 第二张图.png"]').trigger('click')
+      if (!failBeforeOpen) rejectDelete(new Error(error))
+      await flushPromises()
+
+      const detail = document.querySelector('[role="dialog"]')
+      expect(detail?.textContent).toContain('第二张图.png')
+      expect(detail?.textContent).not.toContain(error)
+    },
+  )
+
   it('不足一页就没有「加载更多」', async () => {
     const wrapper = await render()
     expect(wrapper.text()).not.toContain('加载更多')

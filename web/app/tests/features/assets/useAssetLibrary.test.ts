@@ -10,7 +10,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h } from 'vue'
 
 import type { Asset, AssetKindSpec, AssetUploadOptions } from '@/api/assets'
-import { TransportError } from '@/api/client'
+import { BizError, TransportError } from '@/api/client'
 import {
   useAssetLibrary,
   type AssetLibrary,
@@ -264,18 +264,38 @@ describe('上传', () => {
     unmount()
   })
 
-  it('确认请求丢失时提示先核对素材列表', async () => {
+  it.each([
+    ['请求超时', new TransportError(0, '请求超时'), '入库结果待确认'],
+    ['成功响应损坏', new TransportError(200, '响应格式异常'), '入库结果待确认'],
+    ['网关超时', new TransportError(504, '网关超时'), '入库结果待确认'],
+    [
+      '服务端返回错误信封',
+      new BizError(50000, '服务暂时不可用，请稍后重试', 500, 'trace'),
+      '入库结果待确认',
+    ],
+    [
+      '网关拒绝',
+      new TransportError(403, '没有权限执行该操作'),
+      '没有权限执行该操作',
+    ],
+    ['网关限流', new TransportError(429, '请求过于频繁'), '请求过于频繁'],
+    [
+      '素材内容校验不通过',
+      new BizError(40001, '文件内容与声明不符', 422, 'trace'),
+      '文件内容与声明不符',
+    ],
+  ])('确认入库遇到%s时给出对应提示', async (_case, error, message) => {
     api.uploadAsset.mockImplementation(
       (_kind: string, _file: File, options: AssetUploadOptions) => {
         options.onConfirming?.()
-        return Promise.reject(new TransportError(0, '请求超时'))
+        return Promise.reject(error)
       },
     )
     const { library, unmount } = mountLibrary()
 
     await library.upload('model', [file])
 
-    expect(library.uploads.value[0]?.error).toContain('入库结果待确认')
+    expect(library.uploads.value[0]?.error).toContain(message)
     expect(api.uploadAsset).toHaveBeenCalledTimes(1)
     unmount()
   })
