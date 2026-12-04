@@ -157,6 +157,10 @@ export default tseslint.config(
     },
   },
   {
+    files: ['e2e/**/*.ts'],
+    languageOptions: { parserOptions: { project: ['./e2e/tsconfig.json'] } },
+  },
+  {
     files: ['*.config.{ts,js}', 'vitest.config.ts', 'eslint.config.js'],
     languageOptions: { parserOptions: { project: null } },
     ...tseslint.configs.disableTypeChecked,
