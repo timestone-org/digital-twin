@@ -1,6 +1,6 @@
 /** @fileoverview 真实 Umo 运行时与报告页面设置的挂载契约。 */
 import { flushPromises, mount } from '@vue/test-utils'
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { DtButton, DtInput } from '@dt/ui'
 import type { ReportDocument } from '@dt/contracts'
 import * as dataset from '@/api/dataset'
@@ -21,10 +21,20 @@ const EXPECTED_WARNINGS = [
   'The element <.umo-page-content> does not exist',
 ]
 
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+})
+
 afterEach(async () => {
-  document.body.replaceChildren()
-  await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
-  vi.restoreAllMocks()
+  try {
+    document.body.replaceChildren()
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+    // Tiptap 的浮动菜单销毁后仍可能留有延迟更新，须在 DOM 环境内结清。
+    await vi.runAllTimersAsync()
+  } finally {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  }
 })
 
 it('含 Word 水印旋转角时真实 Umo 仍能挂载正文页', async () => {
