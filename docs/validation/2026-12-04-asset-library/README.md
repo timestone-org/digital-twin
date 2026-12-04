@@ -28,5 +28,5 @@ Chromium 使用合成素材和接口响应，覆盖 720p、1080p、4K UHD 三档
 ## 合并顺序与回滚
 
 1. 取得合并授权后，先将 [#661](https://github.com/timestone-org/digital-twin/pull/661) squash 到 `main`，保留第一阶段分支，等待该提交的主干 CI 通过。
-2. 将实际的合入后 `main` 同步到第二阶段功能分支。局部演练发现，直接把 [#662](https://github.com/timestone-org/digital-twin/pull/662) 改指 `main` 会因 squash 的提交身份变化而把第一阶段再次纳入比较。同步时逐项核对上传弹窗及其测试的冲突，同时保留 `main` 上的其他并发改动。确认对 `main` 的差异只包含第二阶段，再改目标分支、重跑快闸和素材回归，等待再次批准后 squash。
-3. 若第二阶段上线后需要回滚，在新的回滚 PR 中 revert 对应的实际 squash 提交。若第一阶段也需要回滚，再 revert 第一阶段的实际 squash 提交。验证原件与派生档解析及公开大屏连接，保留已有素材记录、对象及 `asset:<uuid>` 引用。两个阶段都只改变前端提交，已发布的 GLB 仍通过原有读取链路提供。
+2. 将实际的合入后 `main` 同步到第二阶段功能分支。局部演练发现，直接把 [#662](https://github.com/timestone-org/digital-twin/pull/662) 改指 `main` 会因 squash 的提交身份变化而把第一阶段再次纳入比较。同步时逐项核对上传弹窗及其测试的冲突，同时保留 `main` 上的其他并发改动。确认对 `main` 的差异只包含第二阶段，再改目标分支。快闸和素材回归通过后 squash。
+3. 若第二阶段上线后需要回滚，在新的回滚 PR 中 revert 对应的实际 squash 提交。若第一阶段也需要回滚，再 revert 第一阶段的实际 squash 提交。验证原件与派生档解析及公开大屏连接，保留已有素材记录、对象及 `asset:<uuid>` 引用。代码变更局限于前端，已发布的 GLB 仍通过原有读取链路提供。

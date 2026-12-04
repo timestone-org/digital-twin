@@ -73,7 +73,10 @@ export function useAssetsPage(): AssetsPage {
     detailKindLabel: computed(() => labelOf(detail.value?.kind ?? kind.value)),
     empty: computed(() => assetEmpty(kind.value, library.keyword.value)),
     addFiles,
-    openDetail: (row) => (detail.value = row),
+    openDetail: (row) => {
+      actions.detailError.value = ''
+      detail.value = row
+    },
     closeDetail: () => (detail.value = null),
     ...actions,
   }

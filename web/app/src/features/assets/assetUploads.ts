@@ -13,7 +13,7 @@ import type { ComputedRef, Ref } from 'vue'
 
 import type { Asset } from '@/api/assets'
 import { uploadAsset } from '@/api/assets'
-import { TransportError } from '@/api/client'
+import { BizError, TransportError } from '@/api/client'
 import { messageOf } from './assetLoading'
 
 /** 一个文件在队列里的状态。 */
@@ -106,6 +106,19 @@ function enrol(
   return queued
 }
 
+/** 判断是否需要先核对入库结果。 @param error 确认请求失败原因 */
+function isConfirmationUncertain(error: unknown): boolean {
+  if (!(error instanceof BizError) && !(error instanceof TransportError)) {
+    return false
+  }
+  const { status } = error
+  if (status >= 500) return true
+  return (
+    error instanceof TransportError &&
+    (status === 0 || (status >= 200 && status < 300))
+  )
+}
+
 /**
  * 传一个文件，顺带把进度与结果写回队列。传成回素材，其余一律 null。
  * @param queue 队列状态
@@ -142,7 +155,7 @@ async function runOne(
     patch(queue, job.id, {
       status: 'failed',
       error:
-        confirming && caught instanceof TransportError
+        confirming && isConfirmationUncertain(caught)
           ? '入库结果待确认，请先刷新素材列表核对，再决定是否重传'
           : messageOf(caught, '上传失败，请重试'),
     })
