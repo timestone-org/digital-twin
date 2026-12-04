@@ -1,6 +1,6 @@
 # 每日定时闸门：太慢、不适合进 PR 阻断路径的那些。
 #
-# testing-standard-*.md §9 把 E2E、可访问性全站扫描、变异测试明确排除在
+# testing-standard-*.md §9 把 E2E、可访问性扫描、变异测试明确排除在
 # PR 闸门之外——它们的时长会让每个 PR 都等十几分钟，代价大于收益。
 # 放这里的规则是：**失败开 issue，不阻断合并**，但必须有人看。
 
@@ -97,25 +97,40 @@ jobs:
             'from mutmut.__main__ import cli, read_config; read_config(); cli(["results"])'
 
   a11y:
-    name: 可访问性全站扫描
+    name: 关键页面可访问性扫描
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: ./.github/actions/setup-web
 
+      - name: 检查浏览器测试代码
+        working-directory: web
+        run: |
+          pnpm exec tsc --noEmit --project e2e/tsconfig.json
+          pnpm exec eslint e2e --max-warnings=0
+
       - name: 构建
         working-directory: web
         run: pnpm build
 
-      # ⚠ 对比度要在两个主题下各验一次：只在一个主题下达标是常见的漏网形态
-      - name: axe 扫描
+      - name: 安装 Chromium
         working-directory: web
-        run: |
-          if [ ! -d e2e ]; then
-            echo '::notice::还没有 web/e2e/，可访问性扫描待 Playwright 接上'
-            exit 0
-          fi
-          pnpm exec playwright test --config e2e/playwright.config.ts
+        run: pnpm exec playwright install --with-deps --only-shell chromium
+
+      - name: 双主题桌面 axe 扫描
+        working-directory: web
+        env:
+          NO_COLOR: ''
+        run: pnpm exec playwright test --config e2e/playwright.config.ts
+
+      - name: 保存 axe 报告
+        if: ${{ !cancelled() && hashFiles('web/e2e/results/report.json') != '' }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: web-a11y-${{ github.run_attempt }}
+          path: web/e2e/results/report.json
+          if-no-files-found: error
+          retention-days: 3
 
   images:
     name: 镜像内容断言
