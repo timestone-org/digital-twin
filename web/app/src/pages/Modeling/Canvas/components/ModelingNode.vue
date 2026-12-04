@@ -20,7 +20,6 @@ const props = defineProps<{
   isSelected: boolean
   isReadonly: boolean
   openPorts: ReadonlySet<string> | null
-  isOverview?: boolean
   targetHint?: string | undefined
   isStale?: boolean
   inputLabels?: Readonly<Record<string, string>> | undefined
@@ -42,11 +41,6 @@ const results = computed(() =>
     props.node.config,
   ),
 )
-const overviewFacts = computed(() => {
-  if (!props.isOverview || results.value.trainShare !== null)
-    return results.value.facts
-  return results.value.facts.slice(0, 1)
-})
 const isWide = computed(() => cardSizeOf(props.spec) === WIDE_CARD_SIZE)
 const target = computed(() => {
   if (props.isStale || !props.runtime.detail) return props.targetHint ?? ''
@@ -72,7 +66,6 @@ const stateIcon: Record<NodeRunState, string> = {
       {
         'dt-ml-node--wide': isWide,
         'dt-ml-node--selected': isSelected,
-        'dt-ml-node--overview': isOverview,
       },
     ]"
     @dblclick="emit('openConfig')"
@@ -94,16 +87,8 @@ const stateIcon: Record<NodeRunState, string> = {
         <span>{{ STATE_LABELS[state] }}</span>
       </DtTag>
     </header>
-    <NodeCardFacts
-      v-if="settings.length && !isOverview"
-      mode="settings"
-      :facts="settings"
-    />
-    <div
-      v-if="target && !isOverview"
-      class="dt-ml-node__target"
-      :title="target"
-    >
+    <NodeCardFacts v-if="settings.length" mode="settings" :facts="settings" />
+    <div v-if="target" class="dt-ml-node__target" :title="target">
       目标 · {{ target }}
     </div>
     <div v-if="isStale" class="dt-ml-node__notice">
@@ -131,7 +116,7 @@ const stateIcon: Record<NodeRunState, string> = {
       <NodeCardFacts
         v-if="results.facts.length"
         mode="facts"
-        :facts="overviewFacts"
+        :facts="results.facts"
       />
       <span v-else class="dt-ml-node__family">{{
         runtime.detail?.is_preview_truncated
@@ -154,7 +139,6 @@ const stateIcon: Record<NodeRunState, string> = {
       :open-ports="openPorts"
       :is-readonly="isReadonly"
       :is-selected="isSelected"
-      :is-overview="isOverview"
       :input-labels="inputLabels"
       @observe="emit('observe', $event)"
     />
@@ -302,9 +286,6 @@ const stateIcon: Record<NodeRunState, string> = {
     gap: 0.4rem;
     justify-content: flex-end;
     padding: 0.1rem 0.55rem;
-  }
-  &--overview &__actions {
-    display: none;
   }
 }
 </style>

@@ -189,7 +189,7 @@ it('过期结果保留回看入口，在当前配置中收起旧训练数值', a
   expect(wrapper.text()).not.toContain('9,999')
 })
 
-it('实测切分行数同时显示在卡上，缩小后仍辨认两端数量与比例', async () => {
+it('实测切分行数同时显示在卡上，并标明两端比例', async () => {
   const wrapper = open({
     node: { ...NODE, operator: 'split_dataset' },
     hasResult: true,
@@ -220,14 +220,12 @@ it('实测切分行数同时显示在卡上，缩小后仍辨认两端数量与�
       headline: '',
       detail,
     },
-    isOverview: true,
   })
   expect(wrapper.get('[role="img"]').attributes('aria-label')).toBe(
     '训练占 75%，测试占 25%',
   )
   expect(wrapper.get('.dt-ml-node__facts').text()).toContain('训练集30 行')
   expect(wrapper.get('.dt-ml-node__facts').text()).toContain('测试集10 行')
-  expect(wrapper.find('.dt-ml-node__settings').exists()).toBe(false)
   await wrapper.setProps({
     runtime: {
       state: 'succeeded',

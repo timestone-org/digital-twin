@@ -18,7 +18,11 @@ import {
 } from '@/pages/Modeling/Canvas/scripts/dragMime'
 import type { NodeRuntime } from '@/pages/Modeling/Canvas/scripts/nodeState'
 
-function operator(code: string, inputs: string[], outputs: string[]) {
+function operator(
+  code: string,
+  inputs: string[],
+  outputs: string[],
+): ModelingOperator {
   const port = (name: string) => ({
     name,
     contract: 'frame',
@@ -40,7 +44,7 @@ function operator(code: string, inputs: string[], outputs: string[]) {
     serving_enabled: false,
     serving_window_required: false,
     serving_channel: 'json',
-  } satisfies ModelingOperator
+  }
 }
 
 const OPERATORS = new Map<string, ModelingOperator>([
@@ -586,6 +590,31 @@ function tool(wrapper: ReturnType<typeof open>, label: string) {
 }
 
 describe('工具条', () => {
+  it('缩小画布后，节点仍显示参数摘要并可打开参数', async () => {
+    const wrapper = open()
+    const source = {
+      ...operator('src', [], ['out']),
+      config_schema: {
+        type: 'object',
+        properties: { limit: { type: 'integer', title: '上限', default: 3 } },
+      },
+    }
+    await wrapper.setProps({
+      operators: new Map([...OPERATORS, ['src', source]]),
+    })
+    const card = wrapper.get('[data-node-id="a"]')
+    expect(card.get('.dt-ml-node__settings').text()).toContain('上限3')
+
+    await tool(wrapper, '缩小').trigger('click')
+    await tool(wrapper, '缩小').trigger('click')
+    expect(tool(wrapper, '回到 100%').text()).toBe('64%')
+    expect(card.get('.dt-ml-node__settings').text()).toContain('上限3')
+    await card.get('.dt-ml-node__actions button').trigger('click')
+
+    expect(wrapper.emitted('openConfig')).toEqual([['a']])
+    wrapper.unmount()
+  })
+
   it('放大与缩小真的改画布比例', async () => {
     const wrapper = open()
     const world = () =>
