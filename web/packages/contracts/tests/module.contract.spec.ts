@@ -80,6 +80,7 @@ const INTERACTION_EVENT_MEMBERS: Record<InteractionEventName, true> = {
   click: true,
   change: true,
   select: true,
+  roamComplete: true,
 }
 
 describe('配置字段', () => {

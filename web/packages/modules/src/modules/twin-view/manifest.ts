@@ -164,8 +164,9 @@ export default defineModule({
       help: '决定运行态预览与发布后的 3D 画面如何操作；与孪生编辑器顶栏当前选择相互独立。游戏操作用 WASD 前后左右、空格上升、Shift 下降，按 Esc 释放鼠标。',
     },
   ],
-  // 点中部件时上抛 `{ event: 'click', value: 部件 id }`
+  // 部件点击与漫游自然完播都上抛联动事件。
   emitsInteractions: true,
+  interactionEvents: ['click', 'roamComplete'],
   // 八个实体钉定槽允许局部失败，不得遮住其余可用场景。
   ownsStatusDisplay: true,
   // ⚠ `hostClickable` 刻意不开：3D 视口内部有拖拽手势，整块可点会让每次

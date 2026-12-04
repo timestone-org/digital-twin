@@ -272,6 +272,7 @@ const edgeInset = computed(() =>
       :navigation-mode="navigationMode"
       :scene-title="title"
       @part-click="onPartClick"
+      @roam-complete="emit('interaction', { event: 'roamComplete' })"
     />
     <p v-if="title !== ''" class="dt-twin__title" :style="titleStyle">
       {{ title }}
@@ -295,6 +296,9 @@ const edgeInset = computed(() =>
 
 <style scoped lang="scss">
 .dt-twin {
+  --twin-dock-control-height: 40px;
+  --twin-dock-padding: 5px;
+
   position: relative;
   width: 100%;
   height: 100%;
@@ -329,5 +333,12 @@ const edgeInset = computed(() =>
 
 .dt-twin__readout :deep(.dt-help-tip) {
   pointer-events: auto;
+}
+
+.dt-twin:has(:deep(.twin-scene__navigation--dock)) .dt-twin__readout {
+  bottom: calc(
+    var(--twin-bottom-inset, 12px) + var(--twin-dock-control-height) + 2 *
+      var(--twin-dock-padding) + 10px
+  );
 }
 </style>

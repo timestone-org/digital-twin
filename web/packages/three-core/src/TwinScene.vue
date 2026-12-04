@@ -79,11 +79,11 @@ const props = defineProps<{
   navigationMode?: TwinNavigationMode
 }>()
 
-/** 点中了某个部件，且通过了距离门禁。 */
 const emit = defineEmits<{
   partClick: [TwinPartClick]
   previewResult: [string]
   roamProgress: [{ segmentIndex: number; percent: number; playing: boolean }]
+  roamComplete: []
   partDetailView: [{ partId: string; view: TwinFocusView | null }]
   partDetailClose: []
 }>()
@@ -159,12 +159,13 @@ const roam = useRoamTour({
   core: () => core,
   config: () => props.config,
   span: modelSpan,
+  onViewpoint: (id) => (viewpoints.activeId.value = id),
+  onComplete: () => emit('roamComplete'),
 })
 const viewpoints = useViewpointSwitch({
   element: () => containerRef.value,
   config: () => props.config,
   onSwitch: (camera) => {
-    // 手动切视点即打断漫游：否则下一帧轨迹又把镜头拽走，看着像点了没反应
     roam.interrupt()
     sceneCamera.applyCamera(camera)
   },
@@ -279,7 +280,6 @@ const loop = useRenderLoop({
   },
 })
 
-/** 当前这一拍的五路覆盖层实时值；缺席的那几路补成空引用。 */
 function liveValues(): SceneLayerValues {
   return sceneValuesOf(props)
 }
@@ -322,7 +322,6 @@ function runPreviewAction(): void {
   })
 }
 
-/** 操作模式与模型自转共用 OrbitControls，任一变化都从这里对账。 */
 function syncNavigationMode(): void {
   const measuring = tools.measuring.value
   const mode = measuring ? 'orbit' : (props.navigationMode ?? 'orbit')
@@ -404,6 +403,7 @@ watch(
   () => void model.load(),
 )
 watch([model.status, () => toolsLayout.value.enabled], ([status, shown]) => {
+  roam.setReady(status === 'ready')
   if (status === 'error' && detail.part.value !== null) closePartDetail()
   if ((!shown || status !== 'ready') && tools.measuring.value)
     tools.toggleMeasure()

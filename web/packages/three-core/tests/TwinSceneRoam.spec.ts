@@ -8,9 +8,11 @@ import { normalizeTwinConfig, type TwinConfig } from '@dt/twin-config'
 import { flushPromises, mount } from '@vue/test-utils'
 import * as THREE from 'three'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { nextTick } from 'vue'
 
 import { configureTwinModelHost, resetTwinModelHost } from '../src/host'
 import type { TwinModelAsset } from '../src/modelLoader'
+import { PanelLayer } from '../src/panelLayer'
 import type * as SceneCoreModule from '../src/sceneCore'
 import {
   createHeadlessRenderer,
@@ -277,6 +279,112 @@ describe('逐帧开销', () => {
     expect(wrapper.find(CONTROLS).text()).toContain('暂停漫游')
     expect(measure).not.toHaveBeenCalled()
     wrapper.unmount()
+  })
+})
+
+it('非循环漫游只在自然完播时发出跨屏联动事件', async () => {
+  let frame: FrameRequestCallback = () => undefined
+  vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+    frame = callback
+    return 1
+  })
+  vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => undefined)
+  const wrapper = mountScene({
+    enabled: true,
+    loop: false,
+    segmentMs: 60,
+    pauseMs: 60,
+  })
+  try {
+    await flushPromises()
+    const toggle = wrapper.get(`${CONTROLS} button:not([aria-label])`)
+    await toggle.trigger('click')
+    frame(16)
+    frame(46)
+    await toggle.trigger('click')
+    frame(146)
+    expect(wrapper.emitted('roamComplete')).toBeUndefined()
+
+    await toggle.trigger('click')
+    frame(246)
+    frame(346)
+    frame(446)
+    await nextTick()
+    expect(toggle.text()).toBe('播放漫游')
+    expect(wrapper.emitted('roamComplete')).toEqual([[]])
+  } finally {
+    wrapper.unmount()
+  }
+})
+
+describe('路线对应的信息牌', () => {
+  it('到独立漫游站、暂停、跳站及切回手动视点都匹配当前机位', async () => {
+    let frame: FrameRequestCallback = () => undefined
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+      frame = callback
+      return 1
+    })
+    vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => undefined)
+    const build = vi.spyOn(PanelLayer.prototype, 'build')
+    const wrapper = mount(TwinScene, {
+      props: {
+        config: normalizeTwinConfig({
+          model: { asset: ASSET },
+          cameras: [
+            { id: 'overview', position: [10, 0, 0] },
+            { id: 'walk-device', position: [0, 0, 10] },
+            { id: 'walk-aisle', position: [10, 0, 10] },
+          ],
+          viewpoints: { enabled: true, items: ['overview'] },
+          panels: [
+            { id: 'overview-panel', cameraIds: ['overview'] },
+            { id: 'device-panel', cameraIds: ['walk-device'] },
+          ],
+          roamTour: {
+            enabled: true,
+            items: ['overview', 'walk-device', 'walk-aisle'],
+            segmentMs: 100,
+            pauseMs: 200,
+          },
+        }),
+      },
+      attachTo: document.body,
+    })
+    try {
+      await flushPromises()
+      const panels = () => build.mock.lastCall?.[0].map((p) => p.id)
+      const toggle = wrapper.get(`${CONTROLS} button:not([aria-label])`)
+      expect(panels()).toEqual(['overview-panel'])
+
+      await toggle.trigger('click')
+      frame(16)
+      frame(66)
+      await nextTick()
+      expect(panels()).toEqual(['overview-panel'])
+      frame(116)
+      await nextTick()
+      expect(panels()).toEqual(['device-panel'])
+      await toggle.trigger('click')
+      frame(250)
+      await nextTick()
+      expect(panels()).toEqual(['device-panel'])
+
+      const next = wrapper.get('button[aria-label="下一段漫游"]')
+      await next.trigger('click')
+      await next.trigger('click')
+      expect(panels()).toEqual([])
+      await wrapper.get('button[aria-label="上一段漫游"]').trigger('click')
+      expect(panels()).toEqual(['device-panel'])
+
+      await toggle.trigger('click')
+      await wrapper.get('.twin-viewpoints__btn').trigger('click')
+      frame(300)
+      await nextTick()
+      expect(toggle.text()).toBe('播放漫游')
+      expect(panels()).toEqual(['overview-panel'])
+    } finally {
+      wrapper.unmount()
+    }
   })
 })
 

@@ -6,6 +6,7 @@
  * ⚠ 计时器漏掉一次就是持续累积的泄漏：大屏一开就是几天。
  */
 import {
+  DASHBOARD_ROAM_KEY,
   MAX_ROAM_STEP_MS,
   normalizeTwinConfig,
   type TwinConfig,
@@ -39,11 +40,13 @@ const Host = defineComponent({
   props: {
     config: { type: Object as PropType<TwinConfig>, required: true },
   },
-  setup(props) {
+  emits: ['complete'],
+  setup(props, { emit }) {
     controller = useRoamTour({
       core: () => core,
       config: () => props.config,
       span: () => 10,
+      onComplete: () => emit('complete'),
     })
     return () => h('div')
   },
@@ -107,6 +110,86 @@ describe('开播时机', () => {
     expect(core.camera.position.x).toBeLessThan(10)
     wrapper.unmount()
   })
+})
+
+describe('跨屏续播', () => {
+  function mountWithPort(config: TwinConfig, resume: boolean | undefined) {
+    const session = {
+      consumeResume: vi.fn(() => resume),
+      setPlaying: vi.fn<(owner: symbol, value: boolean | null) => void>(),
+      complete: vi.fn((_owner: symbol, dispatch: () => void) => dispatch()),
+    }
+    const wrapper = mount(Host, {
+      props: { config },
+      global: { provide: { [DASHBOARD_ROAM_KEY]: session } },
+    })
+    return { wrapper, session }
+  }
+
+  it('到模型就绪才续播，并登记自然完播及卸载状态', () => {
+    const { wrapper, session } = mountWithPort(
+      twinConfig({ enabled: true, loop: false, segmentMs: 100 }),
+      true,
+    )
+    try {
+      roam().attach()
+      expect(roam().playing.value).toBe(false)
+      expect(session.consumeResume).not.toHaveBeenCalled()
+
+      roam().setReady(true)
+      roam().setReady(true)
+      expect(session.consumeResume).toHaveBeenCalledOnce()
+      expect(core.camera.position.toArray()).toEqual([10, 0, 0])
+      const owner = session.setPlaying.mock.lastCall?.[0]
+      expect(owner).toBeTypeOf('symbol')
+      expect(session.setPlaying.mock.calls).toEqual([
+        [owner, false],
+        [owner, true],
+      ])
+
+      roam().advance(100)
+      expect(session.setPlaying.mock.lastCall).toEqual([owner, false])
+      expect(session.complete).toHaveBeenCalledWith(owner, expect.any(Function))
+      expect(wrapper.emitted('complete')).toEqual([[]])
+    } finally {
+      wrapper.unmount()
+    }
+    expect(session.setPlaying.mock.lastCall?.[1]).toBeNull()
+  })
+
+  it.each([{ autoplay: true }, { idleAutoplay: true }])(
+    '跨屏暂停覆盖本屏的启动设置 %j',
+    (startup) => {
+      vi.useFakeTimers()
+      const { wrapper } = mountWithPort(
+        twinConfig({ enabled: true, idleAutoplayDelayMs: IDLE_MS, ...startup }),
+        false,
+      )
+      try {
+        roam().attach()
+        roam().setReady(true)
+        vi.advanceTimersByTime(IDLE_MS)
+        expect(roam().playing.value).toBe(false)
+      } finally {
+        wrapper.unmount()
+      }
+    },
+  )
+
+  it.each([{ enabled: false }, { enabled: true, items: ['c1'] }])(
+    '不具备可播放路线时不领取续播请求 %j',
+    (settings) => {
+      const { wrapper, session } = mountWithPort(twinConfig(settings), true)
+      try {
+        roam().attach()
+        roam().setReady(true)
+        expect(session.consumeResume).not.toHaveBeenCalled()
+        expect(roam().playing.value).toBe(false)
+      } finally {
+        wrapper.unmount()
+      }
+    },
+  )
 })
 
 describe('用户一碰就停', () => {

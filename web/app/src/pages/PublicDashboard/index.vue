@@ -48,6 +48,7 @@ import {
 } from '@/composables/useRealtimeChannel'
 import { boundPointKeys } from '@/features/dashboard/editorDoc'
 import { loadInteractions } from '@/features/dashboard/loadInteractions'
+import { useDashboardRoamNavigation } from '@/features/dashboard/dashboardRoamNavigation'
 import { useDashboardTheme } from '@/features/dashboard/useDashboardTheme'
 import { publicTopic } from '@/runtime/pointFrames'
 import { createPointSubscribe } from '@/runtime/pointStream'
@@ -132,18 +133,19 @@ const cardChrome = computed(() =>
   mergeCardChrome(doc.dashboard.value?.chromeJson.card, null),
 )
 
-/**
- * 跨屏跳转：公开态的句柄就是**目标屏的公开令牌**，服务端已经改写好了。
- * ⚠ 自跳挡在这里而不是引擎里：`push` 到同一路由既不重载也不报错，
- * 表现正好是「点了没反应」（`DashboardView` 同口径）。
- */
-function goToDashboard(handle: string): void {
-  if (handle === '' || handle === publicToken()) return
-  void router.push({
-    name: 'public-dashboard',
-    params: { publicToken: handle },
-  })
-}
+const goToDashboard = useDashboardRoamNavigation({
+  routeHandle: publicToken,
+  loadedHandle: () =>
+    doc.loading.value || doc.dashboard.value === null ? '' : publicToken(),
+  loadError: () => doc.error.value,
+  push: (target) =>
+    router.push({ name: 'public-dashboard', params: { publicToken: target } }),
+  replace: (target) =>
+    router.replace({
+      name: 'public-dashboard',
+      params: { publicToken: target },
+    }),
+})
 
 // 联动引擎：规则来自 chromeJson，节点表一换整套易失态清零重放。
 // 当前句柄就是地址里那枚令牌——公开面没有大屏 id（ADR-0014）

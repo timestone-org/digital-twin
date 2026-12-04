@@ -1,0 +1,104 @@
+/** @fileoverview 在运行态宿主内管理一次跨屏漫游续播。 */
+import { DASHBOARD_ROAM_KEY, type DashboardRoamPort } from '@dt/twin-config'
+import { provide, watch } from 'vue'
+
+interface RoamNavigationOptions {
+  routeHandle: () => string
+  loadedHandle: () => string
+  push: (target: string) => Promise<unknown>
+  replace: (target: string) => Promise<unknown>
+}
+
+interface RoamHandoff {
+  target: string
+  resume: boolean | undefined
+  automatic: boolean
+}
+
+/** 为一个运行态页实例维护漫游状态与目标。 */
+export class DashboardRoamNavigation {
+  private readonly players = new Map<symbol, boolean>()
+  private handoff: RoamHandoff | null = null
+  private completing = false
+
+  constructor(private readonly options: RoamNavigationOptions) {}
+
+  private ownsCurrentDocument(): boolean {
+    const address = this.options.routeHandle()
+    return address !== '' && address === this.options.loadedHandle()
+  }
+
+  readonly port: DashboardRoamPort = {
+    consumeResume: () => {
+      const handoff = this.handoff
+      if (
+        handoff?.target !== this.options.routeHandle() ||
+        !this.ownsCurrentDocument()
+      )
+        return undefined
+      this.handoff = null
+      return handoff.resume
+    },
+    setPlaying: (owner, playing) => {
+      if (playing === null) this.players.delete(owner)
+      else if (this.ownsCurrentDocument()) this.players.set(owner, playing)
+    },
+    complete: (owner, dispatch) => {
+      if (!this.ownsCurrentDocument() || !this.players.has(owner)) return
+      this.completing = true
+      try {
+        dispatch()
+      } finally {
+        this.completing = false
+      }
+    },
+  }
+
+  private async finishNavigation(intent: RoamHandoff): Promise<void> {
+    try {
+      await (intent.automatic
+        ? this.options.replace(intent.target)
+        : this.options.push(intent.target))
+    } catch {
+      if (this.handoff === intent) this.handoff = null
+      return
+    }
+    if (this.handoff === intent && this.options.routeHandle() !== intent.target)
+      this.handoff = null
+  }
+
+  navigate(target: string): void {
+    const address = this.options.routeHandle()
+    if (target === '' || target === address || !this.ownsCurrentDocument())
+      return
+    if (this.handoff !== null && this.handoff.target !== address) return
+    let resume: boolean | undefined
+    if (this.players.size > 0)
+      resume = [...this.players.values()].includes(true)
+    if (this.completing) resume = true
+    this.handoff = { target, resume, automatic: this.completing }
+    void this.finishNavigation(this.handoff)
+  }
+
+  routeChanged(): void {
+    this.players.clear()
+    if (this.handoff?.target !== this.options.routeHandle()) this.handoff = null
+  }
+
+  clearHandoff(): void {
+    this.handoff = null
+  }
+}
+
+/** 注入漫游续播接口，使用当前路由实例隔离挂载周期。 */
+export function useDashboardRoamNavigation(
+  options: RoamNavigationOptions & { loadError: () => string | null },
+): (target: string) => void {
+  const navigation = new DashboardRoamNavigation(options)
+  provide(DASHBOARD_ROAM_KEY, navigation.port)
+  watch(options.routeHandle, () => navigation.routeChanged(), { flush: 'sync' })
+  watch(options.loadError, (error) => {
+    if (error !== null) navigation.clearHandoff()
+  })
+  return (target) => navigation.navigate(target)
+}

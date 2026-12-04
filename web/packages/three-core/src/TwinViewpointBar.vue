@@ -36,6 +36,11 @@ const options = computed(() =>
 
 /** 下拉必须有个选中值，没切过时落在第一个上——空值会显示成一行空白。 */
 const selected = computed(() => props.activeId || (props.items[0]?.id ?? ''))
+const isTourPosition = computed(
+  () =>
+    props.activeId !== '' &&
+    !props.items.some((camera) => camera.id === props.activeId),
+)
 
 const MAX_DIGIT_SHORTCUT = 9
 
@@ -61,13 +66,17 @@ function shortcutOf(index: number): string | undefined {
 <template>
   <div
     class="twin-viewpoints"
-    :class="{ 'twin-viewpoints--dropdown': mode === 'dropdown' }"
+    :class="{
+      'twin-viewpoints--dropdown': mode === 'dropdown',
+      'twin-viewpoints--tour': isTourPosition,
+    }"
     data-test="twin-viewpoint-bar"
   >
     <DtSelect
       v-if="mode === 'dropdown'"
       :model-value="selected"
       :options="options"
+      :placeholder="isTourPosition ? '巡检视点' : '选择视点'"
       aria-label="视点切换"
       size="sm"
       @update:model-value="emit('pick', $event)"
@@ -103,6 +112,9 @@ function shortcutOf(index: number): string | undefined {
   &--dropdown {
     --viewpoint-width: 19rem;
     width: var(--viewpoint-width);
+  }
+  &--tour :deep(.dt-select__value.is-placeholder) {
+    color: var(--text-secondary);
   }
   max-height: calc(100% - var(--twin-top-inset, 12px) - 12px);
   overflow-y: auto;

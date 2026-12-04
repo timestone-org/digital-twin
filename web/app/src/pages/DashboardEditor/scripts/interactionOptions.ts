@@ -35,6 +35,7 @@ const EVENT_LABELS: Record<InteractionEventName, string> = {
   click: '点击',
   change: '变化',
   select: '选项点击',
+  roamComplete: '漫游结束',
 }
 
 const ACTION_LABELS: Record<InteractionActionType, string> = {
