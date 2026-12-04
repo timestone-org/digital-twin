@@ -8,11 +8,21 @@ import {
   DtNotice,
   useConfirm,
 } from '@dt/ui'
-import { computed, ref, watch } from 'vue'
+import { computed, onScopeDispose, ref, watch } from 'vue'
 
-import { contentTypeOf, type AssetKindSpec } from '@/api/assets'
+import type { AssetKindSpec } from '@/api/assets'
+import { useRacedFetch } from '@/composables/useRacedFetch'
 import { isRunningUpload, type UploadJob } from '@/features/assets/assetUploads'
 import { formatSize } from '@/utils/filesize'
+import {
+  canImportGltf,
+  prepareAssetUploads,
+  selectedAssetPath,
+  stageAssetFile,
+  uploadAccept,
+  uploadFormats,
+  type StagedAssetFile,
+} from '../scripts/assetUploadSelection'
 import AssetUploadPanel from './AssetUploadPanel.vue'
 
 const props = defineProps<{
@@ -30,85 +40,45 @@ const emit = defineEmits<{
   clear: []
 }>()
 
-const EXTENSIONS: Readonly<Record<string, readonly string[]>> = {
-  'model/gltf-binary': ['.glb'],
-  'model/gltf+json': ['.gltf'],
-  'image/png': ['.png'],
-  'image/jpeg': ['.jpg', '.jpeg'],
-  'image/webp': ['.webp'],
-  'image/svg+xml': ['.svg'],
-}
-const BINARY_TYPE = 'application/octet-stream'
-
-interface StagedFile {
-  id: number
-  file: File
-  error: string
-}
-
 let nextId = 0
-const staged = ref<readonly StagedFile[]>([])
+const staged = ref<readonly StagedAssetFile[]>([])
 const dragDepth = ref(0)
+const preparing = ref(false)
+const preparationError = ref('')
+const importSummary = ref('')
 const confirm = useConfirm()
-const busy = computed(() => props.jobs.some(isRunningUpload))
-const canChoose = computed(() => !busy.value && props.spec !== null)
-const specificMimeTypes = computed(
-  () => props.spec?.contentTypes.filter((type) => type !== BINARY_TYPE) ?? [],
+const raced = useRacedFetch()
+const uploading = computed(() => props.jobs.some(isRunningUpload))
+const canChoose = computed(
+  () => !uploading.value && !preparing.value && props.spec !== null,
 )
-const extensions = computed(() =>
-  specificMimeTypes.value.flatMap((type) => EXTENSIONS[type] ?? []),
-)
-const accept = computed(() =>
-  [...extensions.value, ...specificMimeTypes.value].join(','),
-)
-const formatLabel = computed(() =>
-  specificMimeTypes.value
-    .flatMap((type) => EXTENSIONS[type] ?? [type])
-    .join('、'),
-)
+const allowFolder = computed(() => canImportGltf(props.spec))
+const accept = computed(() => uploadAccept(props.spec))
+const formatLabel = computed(() => uploadFormats(props.spec))
 const eligible = computed(() =>
-  staged.value.filter((item) => item.error === ''),
+  staged.value.filter(
+    (item) => item.role !== 'dependency' && item.error === '',
+  ),
 )
-const rejected = computed(() => staged.value.length - eligible.value.length)
-
-/** 补齐浏览器未识别的类型，字节仍由服务端校验。 */
-function withKnownContentType(file: File, spec: AssetKindSpec): File {
-  const supplied = contentTypeOf(file)
-  const name = file.name.toLowerCase()
-  const inferred = spec.contentTypes.find((type) =>
-    EXTENSIONS[type]?.some((extension) => name.endsWith(extension)),
-  )
-  const isGeneric =
-    supplied === BINARY_TYPE ||
-    (supplied === 'application/json' && inferred === 'model/gltf+json')
-  if (!isGeneric || inferred === undefined) return file
-  return new File([file], file.name, {
-    type: inferred,
-    lastModified: file.lastModified,
-  })
-}
-
-/** 按服务端目录检查可在上传前确认的条件。 */
-function preflight(file: File, spec: AssetKindSpec): string {
-  if (file.size === 0) return '文件为空，请重新导出后选择。'
-  if (file.size > spec.maxBytes) {
-    return `超过单个文件上限 ${formatSize(spec.maxBytes)}。`
-  }
-  if (!spec.contentTypes.includes(contentTypeOf(file))) {
-    return `文件格式无法识别或不受支持，请选择 ${formatLabel.value} 文件。`
-  }
-  return ''
-}
+const rejected = computed(
+  () => staged.value.filter((item) => item.error || item.importError).length,
+)
+const needsSource = computed(
+  () =>
+    eligible.value.length === 0 &&
+    staged.value.some((item) => item.role === 'dependency'),
+)
 
 function stage(files: File[]): void {
   const spec = props.spec
   if (!canChoose.value || spec === null) return
+  importSummary.value = ''
+  const paths = new Set(files.map(selectedAssetPath))
   staged.value = [
-    ...staged.value,
-    ...files.map((file) => {
-      const prepared = withKnownContentType(file, spec)
-      return { id: ++nextId, file: prepared, error: preflight(prepared, spec) }
-    }),
+    ...staged.value.filter(
+      (item) => !paths.has(selectedAssetPath(item.source)),
+    ),
+    ...files.map((file) => stageAssetFile(file, spec, ++nextId)),
   ]
 }
 
@@ -129,14 +99,39 @@ function removeStaged(id: number): void {
   staged.value = staged.value.filter((row) => row.id !== id)
 }
 
-function submit(): void {
-  if (!canChoose.value || eligible.value.length === 0) return
-  const files = eligible.value.map((item) => item.file)
-  staged.value = staged.value.filter((item) => item.error !== '')
-  emit('upload', files)
+async function submit(): Promise<void> {
+  const spec = props.spec
+  if (!canChoose.value || eligible.value.length === 0 || spec === null) return
+  const entries = staged.value
+  preparing.value = true
+  preparationError.value = ''
+  importSummary.value = ''
+  await raced.run(
+    (signal) => prepareAssetUploads(entries, spec.maxBytes, signal),
+    {
+      ok: (batch) => {
+        staged.value = batch.remaining
+        if (batch.imported > 0) {
+          importSummary.value = `已打包 ${batch.imported} 个 GLB，包含 ${batch.buffers} 个缓冲文件与 ${batch.images} 张贴图。`
+        }
+        if (batch.files.length > 0) emit('upload', batch.files)
+      },
+      fail: (error) => {
+        preparationError.value =
+          error instanceof Error ? error.message : '无法准备上传，请检查文件。'
+      },
+      settled: () => (preparing.value = false),
+    },
+  )
+}
+
+function stopPreparation(): void {
+  raced.cancel()
+  preparing.value = false
 }
 
 async function close(): Promise<void> {
+  if (preparing.value) stopPreparation()
   if (staged.value.length > 0) {
     const discard = await confirm.ask({
       title: '清空待上传文件？',
@@ -150,9 +145,14 @@ async function close(): Promise<void> {
 }
 
 watch([() => props.modelValue, () => props.spec?.kind], () => {
+  stopPreparation()
   staged.value = []
   dragDepth.value = 0
+  preparationError.value = ''
+  importSummary.value = ''
 })
+
+onScopeDispose(stopPreparation)
 </script>
 
 <template>
@@ -166,7 +166,7 @@ watch([() => props.modelValue, () => props.spec?.kind], () => {
   >
     <div class="dt-asset-upload" @dragover.prevent @drop.prevent>
       <div
-        v-if="!busy && spec"
+        v-if="!uploading && spec"
         class="dt-asset-upload__drop"
         :class="{ 'is-dragging': dragDepth > 0 }"
         @dragenter="enter"
@@ -181,43 +181,72 @@ watch([() => props.modelValue, () => props.spec?.kind], () => {
           <p class="dt-asset-upload__muted">
             {{ formatLabel }} · 单个文件最大 {{ formatSize(spec.maxBytes) }}
           </p>
-          <p v-if="spec.kind === 'model'" class="dt-asset-upload__muted">
-            带独立贴图或缓冲文件的模型，建议打包为 GLB 后上传。
+          <p v-if="allowFolder" class="dt-asset-upload__muted">
+            可一起选择 .gltf
+            和同目录的依赖。依赖位于子目录时，请选择整个模型文件夹。
           </p>
         </div>
-        <DtFilePicker
-          :accept="accept"
-          multiple
-          label="选择文件"
-          @select="stage"
-        />
+        <div class="flex flex-wrap gap-2">
+          <DtFilePicker
+            :accept="accept"
+            multiple
+            label="选择文件"
+            :disabled="preparing"
+            @select="stage"
+          />
+          <DtFilePicker
+            v-if="allowFolder"
+            directory
+            label="选择模型文件夹"
+            :disabled="preparing"
+            @select="stage"
+          />
+        </div>
       </div>
       <DtNotice v-else-if="!spec" intent="info">
         暂未获取此类型的上传要求，请关闭窗口并刷新素材库后重试。
+      </DtNotice>
+      <DtNotice v-if="preparing" intent="info" role="status">
+        正在检查模型依赖，齐备后会打包为 GLB。
+      </DtNotice>
+      <DtNotice v-if="preparationError" intent="danger" role="alert">
+        {{ preparationError }}
+      </DtNotice>
+      <DtNotice v-if="importSummary" intent="success" role="status">
+        {{ importSummary }}
       </DtNotice>
 
       <section v-if="staged.length > 0" aria-label="待上传文件">
         <p class="dt-asset-upload__selection" role="status">
           已选择 {{ staged.length }} 个文件
-          <template v-if="rejected > 0">，{{ rejected }} 个需重新选择</template>
+          <template v-if="rejected > 0">，{{ rejected }} 个待处理</template>
+        </p>
+        <p v-if="needsSource" class="dt-asset-upload__muted">
+          请选择这些依赖对应的 .gltf 模型文件。
         </p>
         <ul class="dt-asset-upload__list">
           <li v-for="item in staged" :key="item.id">
-            <strong>{{ item.file.name }}</strong>
-            <span class="dt-asset-upload__muted">{{
-              formatSize(item.file.size)
-            }}</span>
+            <strong :title="selectedAssetPath(item.source)">{{
+              item.source.name
+            }}</strong>
+            <span class="dt-asset-upload__muted">
+              <template v-if="item.role === 'dependency'">模型依赖 · </template>
+              {{ formatSize(item.source.size) }}
+            </span>
             <DtButton
               size="sm"
               variant="ghost"
               intent="neutral"
               icon="close"
-              :aria-label="`移除 ${item.file.name}`"
+              :disabled="preparing"
+              :aria-label="`移除 ${item.source.name}`"
               @click="removeStaged(item.id)"
             />
-            <span v-if="item.error" class="dt-asset-upload__error">{{
-              item.error
-            }}</span>
+            <span
+              v-if="item.error || item.importError"
+              class="dt-asset-upload__error"
+              >{{ item.error || item.importError }}</span
+            >
           </li>
         </ul>
       </section>
@@ -232,15 +261,19 @@ watch([() => props.modelValue, () => props.spec?.kind], () => {
 
     <template #footer>
       <span
-        v-if="eligible.length > 0 && !busy"
+        v-if="eligible.length > 0 && canChoose"
         class="dt-asset-upload__footer-note"
       >
-        可上传 {{ eligible.length }} 个文件
+        待上传 {{ eligible.length }} 个素材
       </span>
       <DtButton variant="outline" intent="neutral" @click="close">
-        {{ busy ? '收起' : '关闭' }}
+        {{ uploading ? '收起' : '关闭' }}
       </DtButton>
-      <DtButton :disabled="!canChoose || eligible.length === 0" @click="submit">
+      <DtButton
+        :disabled="!canChoose || eligible.length === 0"
+        :loading="preparing"
+        @click="submit"
+      >
         开始上传
       </DtButton>
     </template>

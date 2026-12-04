@@ -161,6 +161,16 @@ describe('DtFilePicker 原生属性', () => {
     ).toBeUndefined()
   })
 
+  it('目录模式启用原生文件夹选择，默认仍选择单个文件', () => {
+    const selector = 'input[type="file"]'
+    const input = mountPicker({ directory: true }).get(selector)
+    expect(input.attributes('webkitdirectory')).toBeDefined()
+    expect(input.attributes('multiple')).toBe('')
+    expect(
+      mountPicker().get(selector).attributes('webkitdirectory'),
+    ).toBeUndefined()
+  })
+
   it('disabled 时原生 input 一并禁用', () => {
     const wrapper = mountPicker({ disabled: true })
     expect(wrapper.find('input[type="file"]').attributes('disabled')).toBe('')

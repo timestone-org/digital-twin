@@ -1,6 +1,6 @@
 /** @fileoverview 素材上传窗口的选取、预检和入队契约。 */
 import { DtFilePicker, useConfirm } from '@dt/ui'
-import { enableAutoUnmount, mount } from '@vue/test-utils'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { afterEach, expect, it } from 'vitest'
 import { nextTick } from 'vue'
 
@@ -36,8 +36,18 @@ function render(spec: AssetKindSpec | null = SPEC) {
 it('显示服务端的类型与上限，保留每个不合格文件并只提交可上传的文件', async () => {
   const wrapper = render()
   const choice = wrapper.getComponent(DtFilePicker)
-  expect(choice.props('accept')).toBe(
-    '.glb,.gltf,model/gltf-binary,model/gltf+json',
+  expect(
+    wrapper.get('input[type="file"]').attributes('accept')?.split(','),
+  ).toEqual(
+    expect.arrayContaining([
+      '.glb',
+      '.gltf',
+      '.bin',
+      '.glbin',
+      '.glbuf',
+      '.png',
+      'model/gltf-binary',
+    ]),
   )
   expect(wrapper.text()).toContain('单个文件最大 8 B')
 
@@ -63,9 +73,10 @@ it('显示服务端的类型与上限，保留每个不合格文件并只提交�
 })
 
 it('按已允许扩展名补齐通用 MIME，拒绝显式不匹配的类型', async () => {
-  const wrapper = render()
+  const wrapper = render({ ...SPEC, maxBytes: 1024 })
   const choice = wrapper.getComponent(DtFilePicker)
-  const file = new File(['{}'], '模型.GLTF', {
+  const json = '{"asset":{"version":"2.0"}}'
+  const file = new File([json], '模型.GLTF', {
     type: 'application/json',
     lastModified: 123,
   })
@@ -79,6 +90,7 @@ it('按已允许扩展名补齐通用 MIME，拒绝显式不匹配的类型', as
     .findAll('button')
     .find((button) => button.text() === '开始上传')
     ?.trigger('click')
+  await flushPromises()
 
   expect(wrapper.emitted('upload')).toEqual([
     [
@@ -86,7 +98,7 @@ it('按已允许扩展名补齐通用 MIME，拒绝显式不匹配的类型', as
         expect.objectContaining({
           name: '模型.GLTF',
           type: 'model/gltf+json',
-          size: 2,
+          size: json.length,
           lastModified: 123,
         }),
       ],
@@ -95,18 +107,70 @@ it('按已允许扩展名补齐通用 MIME，拒绝显式不匹配的类型', as
   expect(wrapper.text()).toContain('其他.gltf')
 })
 
+function folderFile(path: string, parts: BlobPart[]): File {
+  const file = new File(parts, path.split('/').at(-1) ?? path)
+  Object.defineProperty(file, 'webkitRelativePath', { value: path })
+  return file
+}
+
+it('缺少本地缓冲时保留源模型，补选文件夹后只提交自包含 GLB', async () => {
+  const wrapper = render({ ...SPEC, maxBytes: 2048 })
+  const directory = wrapper
+    .findAllComponents(DtFilePicker)
+    .find((picker) => picker.props('label') === '选择模型文件夹')
+  if (directory === undefined) throw new Error('缺少目录选择入口')
+  expect(directory.props('directory')).toBe(true)
+  const start = wrapper
+    .findAll('button')
+    .find((button) => button.text() === '开始上传')
+  const scene = folderFile('泵房/模型.gltf', [
+    JSON.stringify({
+      asset: { version: '2.0' },
+      buffers: [{ byteLength: 4, uri: '网格/buffer.bin' }],
+    }),
+  ])
+  directory.vm.$emit('select', [scene])
+  await nextTick()
+  await start?.trigger('click')
+  await flushPromises()
+  expect(wrapper.text()).toContain('缺少资源')
+  expect(wrapper.text()).toContain('网格/buffer.bin')
+  expect(wrapper.emitted('upload')).toBeUndefined()
+
+  const buffer = folderFile('泵房/网格/buffer.bin', [new Uint8Array(4)])
+  directory.vm.$emit('select', [scene, buffer])
+  await nextTick()
+  expect(wrapper.text()).toContain('模型依赖')
+  await start?.trigger('click')
+  await flushPromises()
+
+  expect(wrapper.emitted('upload')).toEqual([
+    [
+      [
+        expect.objectContaining({
+          name: '模型.glb',
+          type: 'model/gltf-binary',
+        }),
+      ],
+    ],
+  ])
+  expect(wrapper.text()).toContain('已打包 1 个 GLB')
+  expect(wrapper.text()).not.toContain('缺少资源')
+  expect(wrapper.text()).not.toContain('buffer.bin')
+})
+
 it('拖放经过相同预检，且可逐项移除文件', async () => {
   const wrapper = render()
-  const file = new File(['x'], '图标.png', { type: 'image/png' })
+  const file = new File(['x'], '说明.txt', { type: 'text/plain' })
   const zone = wrapper.get('.dt-asset-upload__drop')
   await zone.trigger('dragenter', { dataTransfer: { types: ['Files'] } })
   expect(zone.classes()).toContain('is-dragging')
   await zone.trigger('drop', { dataTransfer: { files: [file] } })
   expect(zone.classes()).not.toContain('is-dragging')
-  expect(wrapper.text()).toContain('图标.png')
+  expect(wrapper.text()).toContain('说明.txt')
   expect(wrapper.text()).toContain('文件格式无法识别或不受支持')
-  await wrapper.get('button[aria-label="移除 图标.png"]').trigger('click')
-  expect(wrapper.text()).not.toContain('图标.png')
+  await wrapper.get('button[aria-label="移除 说明.txt"]').trigger('click')
+  expect(wrapper.text()).not.toContain('说明.txt')
   expect(wrapper.emitted('upload')).toBeUndefined()
 })
 
