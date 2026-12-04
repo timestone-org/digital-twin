@@ -144,6 +144,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: ./.github/actions/setup-server
+        with:
+          save-cache: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && runner.environment == 'github-hosted' && !env.ACT }}
 
       - name: 格式（black，line-length 80）
         run: uv run --project server black --check --config server/pyproject.toml server scripts

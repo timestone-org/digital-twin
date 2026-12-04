@@ -282,6 +282,10 @@ GitHub 会等服务容器的 `health-cmd` 通过再执行步骤。流水线通�
 `setup-uv` 开 `enable-cache`、`setup-node` 开 `cache: pnpm`，省的是整份依赖的
 下载。缓存键跟着锁文件走，锁文件不变才命中。
 
+uv 装配共用 `server/uv.lock` 对应的缓存，默认只恢复。仅托管运行器上由 `main` push
+触发的后端静态检查作业在成功后保存。矩阵和夜间作业仍独立安装依赖，冷缓存未命中时
+继续按锁文件安装。
+
 ⚠ **`cache-dependency-path: web/pnpm-lock.yaml` 不能省**：仓库根没有锁文件，
 不指路 setup-node 会以「找不到锁文件」直接失败。
 
