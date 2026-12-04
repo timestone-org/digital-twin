@@ -40,7 +40,7 @@ describe('上传队列面板', () => {
     expect(wrapper.text()).toContain('1 KB / 2 KB')
     const cancel = wrapper
       .findAll('button')
-      .find((n) => n.text() === '全部取消')
+      .find((n) => n.text() === '取消未完成')
     await cancel?.trigger('click')
     expect(wrapper.emitted('cancel')).toHaveLength(1)
   })
@@ -57,8 +57,8 @@ describe('上传队列面板', () => {
   it('全部结束之后取消换成清空', async () => {
     const wrapper = render([job({ status: 'done', loaded: 2048 })], 1)
 
-    expect(wrapper.text()).toContain('已完成')
-    const clear = wrapper.findAll('button').find((n) => n.text() === '清空')
+    expect(wrapper.text()).toContain('已入库')
+    const clear = wrapper.findAll('button').find((n) => n.text() === '清空记录')
     await clear?.trigger('click')
     expect(wrapper.emitted('clear')).toHaveLength(1)
   })
@@ -68,5 +68,28 @@ describe('上传队列面板', () => {
 
     // NaN 会变成一个宽度非法的进度条：条不见了，而控制台一声不吭
     expect(wrapper.html()).not.toContain('NaN')
+  })
+
+  it('校验入库使用未知进度，并暂时禁止取消', () => {
+    const wrapper = render([job({ status: 'confirming', loaded: 2048 })])
+
+    expect(wrapper.text()).toContain('校验并入库')
+    expect(
+      wrapper.get('[role="progressbar"]').attributes('aria-valuenow'),
+    ).toBeUndefined()
+    expect(wrapper.get('button').attributes('disabled')).toBeDefined()
+  })
+
+  it('区分已入库待压缩与手动取消', () => {
+    const wrapper = render(
+      [
+        job({ status: 'done', pendingVariants: true }),
+        job({ id: 'upload-2', status: 'cancelled' }),
+      ],
+      2,
+    )
+
+    expect(wrapper.text()).toContain('已入库 · 等待后台压缩')
+    expect(wrapper.text()).toContain('已取消')
   })
 })

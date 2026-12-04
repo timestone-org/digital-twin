@@ -1,14 +1,11 @@
 <script setup lang="ts">
 /**
- * @fileoverview 上传队列面板：逐个文件的进度、结果与整体取消。
- *
- * ⚠ 失败的那一条要留在列表里并说出原因：一次挑十个文件、其中一个超限时，
- * 把它悄悄丢掉的话用户只会发现「怎么少了一个」，而没有任何一处说过为什么。
+ * @fileoverview 上传队列面板：逐个文件的传输进度、确认和入库结果。
  */
-import { DtButton, DtProgress, DtIconButton } from '@dt/ui'
+import { DtButton, DtProgress } from '@dt/ui'
 import { computed } from 'vue'
 
-import type { UploadJob } from '@/features/assets/assetUploads'
+import { isRunningUpload, type UploadJob } from '@/features/assets/assetUploads'
 import { formatSize } from '@/utils/filesize'
 
 const PERCENT = 100
@@ -21,10 +18,9 @@ const props = defineProps<{
 
 const emit = defineEmits<{ cancel: []; clear: [] }>()
 
-const isBusy = computed(() =>
-  props.jobs.some(
-    (job) => job.status === 'waiting' || job.status === 'uploading',
-  ),
+const isBusy = computed(() => props.jobs.some(isRunningUpload))
+const confirming = computed(() =>
+  props.jobs.find((job) => job.status === 'confirming'),
 )
 
 /**
@@ -34,7 +30,6 @@ const isBusy = computed(() =>
  * @param job 队列里的一项
  */
 function percentOf(job: UploadJob): number {
-  if (job.status === 'done') return PERCENT
   if (job.sizeBytes <= 0) return 0
   return Math.min(PERCENT, (job.loaded / job.sizeBytes) * PERCENT)
 }
@@ -44,38 +39,61 @@ function percentOf(job: UploadJob): number {
  * @param job 队列里的一项
  */
 function statusOf(job: UploadJob): string {
-  if (job.status === 'failed') return job.error
-  if (job.status === 'done') return '已完成'
-  if (job.status === 'waiting') return '排队中'
-  return `${formatSize(job.loaded)} / ${formatSize(job.sizeBytes)}`
+  switch (job.status) {
+    case 'waiting':
+      return '排队中'
+    case 'uploading':
+      return `正在上传 · ${formatSize(Math.min(job.loaded, job.sizeBytes))} / ${formatSize(job.sizeBytes)}`
+    case 'confirming':
+      return '校验并入库'
+    case 'done':
+      return job.pendingVariants === true ? '已入库 · 等待后台压缩' : '已入库'
+    case 'failed':
+      return job.error
+    case 'cancelled':
+      return '已取消'
+  }
 }
 </script>
 
 <template>
-  <section v-if="jobs.length > 0" class="dt-upload-panel">
+  <section v-if="jobs.length > 0" class="dt-upload-panel" aria-label="上传队列">
     <header class="dt-upload-panel__head">
-      <span>上传队列（{{ finished }}/{{ jobs.length }}）</span>
-      <DtButton v-if="isBusy" size="sm" variant="ghost" @click="emit('cancel')">
-        全部取消
+      <span role="status" aria-atomic="true">
+        上传队列 · {{ finished }} / {{ jobs.length }} 已处理
+        <template v-if="confirming"> · 正在校验 {{ confirming.name }}</template>
+      </span>
+      <DtButton
+        v-if="isBusy"
+        size="sm"
+        variant="ghost"
+        intent="neutral"
+        :disabled="confirming !== undefined"
+        @click="emit('cancel')"
+      >
+        取消未完成
       </DtButton>
-      <DtIconButton
+      <DtButton
         v-else-if="finished > 0"
         size="sm"
         variant="ghost"
         intent="neutral"
-        icon="close"
-        label="清空"
         @click="emit('clear')"
-      />
+      >
+        清空记录
+      </DtButton>
     </header>
 
     <ul class="dt-upload-panel__list">
       <li v-for="job in jobs" :key="job.id" :class="`is-${job.status}`">
         <span class="dt-upload-panel__name">{{ job.name }}</span>
         <DtProgress
+          v-if="job.status === 'uploading' || job.status === 'confirming'"
           class="dt-upload-panel__bar"
+          size="sm"
           :value="percentOf(job)"
-          :intent="job.status === 'failed' ? 'danger' : 'primary'"
+          :indeterminate="job.status === 'confirming'"
+          :aria-label="`${job.name} 进度`"
         />
         <span class="dt-upload-panel__state">{{ statusOf(job) }}</span>
       </li>
@@ -86,9 +104,9 @@ function statusOf(job: UploadJob): string {
 <style scoped lang="scss">
 .dt-upload-panel {
   flex: none;
-  padding: 8px 12px;
+  padding: 10px 12px;
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-md);
   background: var(--surface-raised);
 
   &__head {
@@ -102,20 +120,20 @@ function statusOf(job: UploadJob): string {
 
   &__list {
     display: flex;
-    max-height: 9rem;
+    max-height: 12rem;
     flex-direction: column;
     padding: 0;
     margin: 4px 0 0;
-    gap: 4px;
+    gap: 8px;
     list-style: none;
     overflow-y: auto;
 
     li {
-      display: grid;
-      align-items: center;
-      gap: 12px;
-      // 末列定宽：按内容自适应的话，失败那一行的长原因会把它自己的进度条挤短，条与条不齐
-      grid-template-columns: minmax(6rem, 1fr) 2fr 12rem;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 5px 12px;
     }
 
     .is-failed .dt-upload-panel__state {
@@ -124,9 +142,12 @@ function statusOf(job: UploadJob): string {
   }
 
   &__name {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  &__bar {
+    order: 1;
   }
 
   &__state {

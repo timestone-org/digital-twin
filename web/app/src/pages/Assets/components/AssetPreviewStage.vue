@@ -22,6 +22,7 @@ const AssetModelViewer = defineAsyncComponent({
 const props = defineProps<{ asset: Asset }>()
 
 const failed = ref(false)
+const dimensions = ref('')
 
 const src = computed(
   () =>
@@ -35,8 +36,20 @@ const isModel = computed(() => props.asset.kind === 'model')
 // 换一个素材时把上一个的失败态清掉，否则它会跟着传染到下一个身上
 watch(
   () => src.value,
-  () => (failed.value = false),
+  () => {
+    failed.value = false
+    dimensions.value = ''
+  },
 )
+
+/** 读取原件在浏览器解码后的尺寸。 @param event 图像加载事件 */
+function showDimensions(event: Event): void {
+  const image = event.currentTarget
+  if (!(image instanceof HTMLImageElement)) return
+  if (image.naturalWidth > 0 && image.naturalHeight > 0) {
+    dimensions.value = `${image.naturalWidth} × ${image.naturalHeight} px`
+  }
+}
 </script>
 
 <template>
@@ -55,13 +68,21 @@ watch(
       :src="src"
       :alt="asset.name"
       class="dt-asset-stage__image"
+      @load="showDimensions"
       @error="failed = true"
     />
+    <span
+      v-if="!isModel && !failed && dimensions"
+      class="dt-asset-stage__dimensions"
+    >
+      {{ dimensions }}
+    </span>
   </div>
 </template>
 
 <style scoped lang="scss">
 .dt-asset-stage {
+  position: relative;
   display: flex;
   // ⚠ 别再抬高：预览、改名、元信息三段加起来已经顶到一屏，抬一档正文就只能靠滚
   min-height: 16rem;
@@ -102,6 +123,19 @@ watch(
     max-width: 100%;
     max-height: 20rem;
     object-fit: contain;
+  }
+
+  &__dimensions {
+    position: absolute;
+    right: 8px;
+    bottom: 8px;
+    padding: 4px 8px;
+    border: 1px solid var(--border-default);
+    border-radius: var(--radius-sm);
+    background: var(--surface-overlay);
+    color: var(--text-primary);
+    font-size: var(--font-size-caption);
+    font-variant-numeric: tabular-nums;
   }
 }
 </style>

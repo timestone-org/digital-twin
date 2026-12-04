@@ -1,13 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 素材缩略图：图片与图标直接画原件，模型给一个占位图标。
- *
- * ⚠ 模型这一格是占位图标不是坏了：列表里每行都装一个 WebGL 上下文的话，
- * 一屏五十行会把浏览器的上下文配额（多数只有 8～16 个）当场用光。模型的
- * 真预览在详情面里（`AssetPreviewStage`），一次只开一个。
- * ⚠ 取不到时**换成占位图标**而不是留着那个碎图标：碎图看着像页面坏了，
- * 而真实原因通常是这个素材的字节已经不在桶里了。
- */
+/** @fileoverview 素材缩略图，三维模型的 WebGL 预览按需在详情中打开。 */
 import { assetUrl } from '@dt/contracts'
 import { DtIcon } from '@dt/ui'
 import { computed, ref, watch } from 'vue'
@@ -15,12 +7,13 @@ import { computed, ref, watch } from 'vue'
 import type { Asset } from '@/api/assets'
 import { ASSET_BASE_URL } from '@/config/app'
 
-const props = defineProps<{ asset: Asset }>()
+const props = defineProps<{ asset: Asset; presentation?: 'gallery' }>()
 
 const failed = ref(false)
+const isModel = computed(() => props.asset.kind === 'model')
 
 const src = computed(() =>
-  props.asset.kind === 'model' || failed.value
+  isModel.value || failed.value
     ? ''
     : assetUrl(ASSET_BASE_URL, props.asset.kind, props.asset.ref),
 )
@@ -33,17 +26,28 @@ watch(
 </script>
 
 <template>
-  <span class="dt-asset-preview">
+  <span
+    class="dt-asset-preview"
+    :class="{ 'is-gallery': presentation === 'gallery', 'is-model': isModel }"
+  >
     <!-- alt 留空是刻意的：名字就在同一行，读屏再念一遍文件名只是噪音 -->
     <img
       v-if="src !== ''"
       :src="src"
       alt=""
       loading="lazy"
+      decoding="async"
       @error="failed = true"
     />
-    <!-- 图片读不出来与「模型没有缩略图」是两回事，不共用一个图标 -->
-    <DtIcon v-else :name="failed ? 'alert-circle' : 'layers'" :size="16" />
+    <span v-else class="dt-asset-preview__placeholder">
+      <DtIcon
+        :name="failed ? 'alert-circle' : isModel ? 'layers' : 'image'"
+        :size="presentation === 'gallery' ? 32 : 16"
+      />
+      <span v-if="presentation === 'gallery'">
+        {{ failed ? '缩略图不可用' : isModel ? '打开三维预览' : '暂无缩略图' }}
+      </span>
+    </span>
   </span>
 </template>
 
@@ -57,13 +61,45 @@ watch(
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-sm);
   background: var(--surface-sunken);
-  color: var(--text-disabled);
+  color: var(--text-secondary);
   overflow: hidden;
 
   img {
     width: 100%;
     height: 100%;
     object-fit: contain;
+  }
+
+  &.is-gallery {
+    width: 100%;
+    height: 100%;
+    border: 0;
+    border-radius: var(--radius-md);
+    background-image: linear-gradient(
+      135deg,
+      rgba(var(--accent-primary-rgb), 0.07),
+      transparent 70%
+    );
+
+    img {
+      padding: 6px;
+    }
+  }
+
+  &.is-gallery.is-model {
+    background-image:
+      linear-gradient(var(--border-subtle) 1px, transparent 1px),
+      linear-gradient(90deg, var(--border-subtle) 1px, transparent 1px);
+    background-position: center;
+    background-size: 22px 22px;
+  }
+
+  &__placeholder {
+    display: grid;
+    justify-items: center;
+    gap: 6px;
+    font-size: var(--font-size-caption);
+    line-height: var(--line-height-body);
   }
 }
 </style>

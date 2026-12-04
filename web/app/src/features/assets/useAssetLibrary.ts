@@ -44,6 +44,7 @@ export interface AssetLibrary {
   /** 接着往下取一页。没有下一页或正在取时什么都不做。 */
   loadMore: () => Promise<void>
   upload: (kind: AssetKind, files: readonly File[]) => Promise<Asset[]>
+  cancelUploads: () => void
   clearFinishedUploads: () => void
   /** 改显示名；成了回 true，失败时原因落在 `error` 上。 */
   rename: (assetId: string, name: string) => Promise<boolean>
@@ -97,11 +98,14 @@ function createReads(
   }
 }
 
-/** 装一份素材库状态。 */
-export function useAssetLibrary(): AssetLibrary {
+/** 装一份素材库状态。 @param options 是否把新上传的素材直接插入当前列表 */
+export function useAssetLibrary(
+  options: { insertUploadedRows?: boolean } = {},
+): AssetLibrary {
   const state = emptyState()
   const uploads = createUploads()
   const load = createLoader(state)
+  const writes = createWrites(state, uploads)
 
   onUnmounted(uploads.abort)
 
@@ -126,9 +130,12 @@ export function useAssetLibrary(): AssetLibrary {
       state.keyword.value = keyword.trim()
       return load(kind, 'reset')
     },
+    cancelUploads: uploads.cancelUnconfirmed,
     clearFinishedUploads: uploads.clearFinished,
     abort: uploads.abort,
     ...createReads(state, load),
-    ...createWrites(state, uploads),
+    ...writes,
+    upload:
+      options.insertUploadedRows === false ? uploads.enqueue : writes.upload,
   }
 }
