@@ -8,7 +8,7 @@
 import { normalizeTwinConfig, type TwinConfig } from '@dt/twin-config'
 import { flushPromises } from '@vue/test-utils'
 import * as THREE from 'three'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi, type Mock } from 'vitest'
 
 import { EditorScene, type EditorSceneCallbacks } from '../src/editorScene'
 import type { GltfSource } from '../src/modelLoader'
@@ -20,13 +20,13 @@ interface Harness {
   container: HTMLDivElement
   viewport: HTMLCanvasElement
   scene: EditorScene
-  roamPreview: ReturnType<typeof vi.fn>
+  roamPreview: Mock<EditorSceneCallbacks['roamPreview']>
 }
 
 const mounted: Harness[] = []
 
 function callbacks(
-  roamPreview: ReturnType<typeof vi.fn>,
+  roamPreview: EditorSceneCallbacks['roamPreview'],
 ): EditorSceneCallbacks {
   return {
     select: vi.fn(),
@@ -63,7 +63,7 @@ function fakeSource(): GltfSource {
 async function ready(roamTour: Record<string, unknown> = {}): Promise<Harness> {
   const container = document.createElement('div')
   document.body.append(container)
-  const roamPreview = vi.fn()
+  const roamPreview = vi.fn<EditorSceneCallbacks['roamPreview']>()
   const renderer = createHeadlessRenderer()
   const scene = new EditorScene({
     container,

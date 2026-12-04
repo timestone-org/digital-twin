@@ -11,10 +11,10 @@ import * as transfer from '@/api/dashboardTransfer'
 
 const PLATFORM_PREFIX = '/api/v1/platform'
 
-let requestMock: ReturnType<typeof vi.fn>
+let requestMock: ReturnType<typeof vi.fn<typeof client.request>>
 
 beforeEach(() => {
-  requestMock = vi.fn().mockResolvedValue({
+  requestMock = vi.fn<typeof client.request>().mockResolvedValue({
     id: 'db2',
     project_id: 'p1',
     name: '总览 副本',

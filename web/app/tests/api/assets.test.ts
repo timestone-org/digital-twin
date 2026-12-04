@@ -15,8 +15,8 @@ import * as upload from '@/api/upload'
 
 const PLATFORM_PREFIX = '/api/v1/platform'
 
-let requestData: ReturnType<typeof vi.fn>
-let request: ReturnType<typeof vi.fn>
+let requestData: ReturnType<typeof vi.fn<typeof client.requestData>>
+let request: ReturnType<typeof vi.fn<typeof client.request>>
 
 const ASSET_WIRE = {
   id: 'a1',
@@ -31,8 +31,8 @@ const ASSET_WIRE = {
 }
 
 beforeEach(() => {
-  requestData = vi.fn().mockResolvedValue([])
-  request = vi.fn().mockResolvedValue(null)
+  requestData = vi.fn<typeof client.requestData>().mockResolvedValue([])
+  request = vi.fn<typeof client.request>().mockResolvedValue(null)
   vi.spyOn(client, 'requestData').mockImplementation(requestData)
   vi.spyOn(client, 'request').mockImplementation(request)
 })

@@ -16,12 +16,12 @@ import { PLATFORM_BASE_URL } from '@/config/app'
 const EMPTY_GRAPH: ModelingGraph = { format_version: '1', nodes: [], edges: [] }
 const STAMP = '2026-01-01T00:00:00.000Z'
 
-let requestMock: ReturnType<typeof vi.fn>
+let requestMock: ReturnType<typeof vi.fn<typeof client.request>>
 
 beforeEach(() => {
   // ⚠ 两个入口都要桩：取数走 requestData，204 的删除走 request
   requestMock = vi
-    .fn()
+    .fn<typeof client.request>()
     .mockResolvedValue({ items: [], page: 1, size: 200, total: 0 })
   vi.spyOn(client, 'request').mockImplementation(requestMock)
   vi.spyOn(client, 'requestData').mockImplementation(requestMock)

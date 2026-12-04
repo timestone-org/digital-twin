@@ -36,10 +36,10 @@ const PACKAGE_WIRE = {
   nodes: [],
 }
 
-let requestMock: ReturnType<typeof vi.fn>
+let requestMock: ReturnType<typeof vi.fn<typeof client.request>>
 
 beforeEach(() => {
-  requestMock = vi.fn().mockResolvedValue({
+  requestMock = vi.fn<typeof client.request>().mockResolvedValue({
     items: [SUMMARY_WIRE],
     page: 1,
     size: 20,

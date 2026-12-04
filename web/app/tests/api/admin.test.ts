@@ -9,11 +9,11 @@ import * as client from '@/api/client'
 
 // ⚠ 两个入口都要打桩：取数走 requestData（必须有 data），
 // 删除这类 204 的走 request。只桩一个的话另一个会真的去发 fetch。
-let requestMock: ReturnType<typeof vi.fn>
+let requestMock: ReturnType<typeof vi.fn<typeof client.request>>
 
 beforeEach(() => {
   requestMock = vi
-    .fn()
+    .fn<typeof client.request>()
     .mockResolvedValue({ items: [], page: 1, size: 20, total: 0 })
   vi.spyOn(client, 'request').mockImplementation(requestMock)
   vi.spyOn(client, 'requestData').mockImplementation(requestMock)

@@ -26,7 +26,11 @@ import { flushPromises } from '@vue/test-utils'
 import * as THREE from 'three'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { EditorScene, type TwinCameraPose } from '../src/editorScene'
+import {
+  EditorScene,
+  type EditorSceneCallbacks,
+  type TwinCameraPose,
+} from '../src/editorScene'
 
 const ASSET = 'asset:0192f0aa-0000-7000-8000-000000000001'
 const OTHER_ASSET = 'asset:0192f0aa-0000-7000-8000-000000000002'
@@ -35,19 +39,7 @@ const CANVAS_RECT = new DOMRect(0, 0, 400, 300)
 const CENTER_X = 200
 const CENTER_Y = 150
 
-interface Events {
-  select: ReturnType<typeof vi.fn>
-  pickNode: ReturnType<typeof vi.fn>
-  pickPosition: ReturnType<typeof vi.fn>
-  modelNodes: ReturnType<typeof vi.fn>
-  cameraChange: ReturnType<typeof vi.fn>
-  frameOrigin: ReturnType<typeof vi.fn>
-  status: ReturnType<typeof vi.fn>
-  roamPreview: ReturnType<typeof vi.fn>
-  entityTransform: ReturnType<typeof vi.fn>
-  entityTransformEnd: ReturnType<typeof vi.fn>
-  marqueeNodes: ReturnType<typeof vi.fn>
-}
+type Events = ReturnType<typeof createEvents>
 
 interface Harness {
   container: HTMLDivElement
@@ -64,20 +56,20 @@ interface Deferred {
 
 const mounted: Harness[] = []
 
-function createEvents(): Events {
+function createEvents() {
   return {
-    select: vi.fn(),
-    pickNode: vi.fn(),
-    pickPosition: vi.fn(),
-    modelNodes: vi.fn(),
-    cameraChange: vi.fn(),
-    frameOrigin: vi.fn(),
-    status: vi.fn(),
-    roamPreview: vi.fn(),
-    entityTransform: vi.fn(),
-    entityTransformEnd: vi.fn(),
-    marqueeNodes: vi.fn(),
-  }
+    select: vi.fn<EditorSceneCallbacks['select']>(),
+    pickNode: vi.fn<EditorSceneCallbacks['pickNode']>(),
+    pickPosition: vi.fn<EditorSceneCallbacks['pickPosition']>(),
+    modelNodes: vi.fn<EditorSceneCallbacks['modelNodes']>(),
+    cameraChange: vi.fn<EditorSceneCallbacks['cameraChange']>(),
+    frameOrigin: vi.fn<EditorSceneCallbacks['frameOrigin']>(),
+    status: vi.fn<EditorSceneCallbacks['status']>(),
+    roamPreview: vi.fn<EditorSceneCallbacks['roamPreview']>(),
+    entityTransform: vi.fn<EditorSceneCallbacks['entityTransform']>(),
+    entityTransformEnd: vi.fn<EditorSceneCallbacks['entityTransformEnd']>(),
+    marqueeNodes: vi.fn<EditorSceneCallbacks['marqueeNodes']>(),
+  } satisfies EditorSceneCallbacks
 }
 
 function deferred(): Deferred {
@@ -905,7 +897,7 @@ describe('视口拾取', () => {
 
     click(harness, CENTER_X, CENTER_Y)
 
-    const point = harness.events.pickPosition.mock.calls[0]?.[0] as number[]
+    const point = harness.events.pickPosition.mock.calls[0]?.[0]
     expect(point?.[1]).toBeCloseTo(0, 6)
     expect(harness.events.select).not.toHaveBeenCalled()
   })
@@ -919,7 +911,7 @@ describe('视口拾取', () => {
 
     click(harness, CENTER_X, CENTER_Y)
 
-    const point = harness.events.pickPosition.mock.calls[0]?.[0] as number[]
+    const point = harness.events.pickPosition.mock.calls[0]?.[0]
     expect(point?.[1]).toBeCloseTo(5, 6)
   })
 

@@ -37,10 +37,10 @@ const ITEM_WIRE = {
   updated_at: '2026-08-14T00:00:00Z',
 }
 
-let requestMock: ReturnType<typeof vi.fn>
+let requestMock: ReturnType<typeof vi.fn<typeof client.request>>
 
 beforeEach(() => {
-  requestMock = vi.fn().mockResolvedValue([ITEM_WIRE])
+  requestMock = vi.fn<typeof client.request>().mockResolvedValue([ITEM_WIRE])
   vi.spyOn(client, 'request').mockImplementation(requestMock)
   vi.spyOn(client, 'requestData').mockImplementation(requestMock)
 })

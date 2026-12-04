@@ -13,10 +13,10 @@ import { toThumbnail } from '@/api/dashboardThumbnailWire'
 const PLATFORM_PREFIX = '/api/v1/platform'
 const DATA_URL = 'data:image/jpeg;base64,AAAA'
 
-let requestMock: ReturnType<typeof vi.fn>
+let requestMock: ReturnType<typeof vi.fn<typeof client.request>>
 
 beforeEach(() => {
-  requestMock = vi.fn().mockResolvedValue({
+  requestMock = vi.fn<typeof client.request>().mockResolvedValue({
     dashboard_id: 'db1',
     data: DATA_URL,
     updated_at: '2026-08-14T00:00:00Z',

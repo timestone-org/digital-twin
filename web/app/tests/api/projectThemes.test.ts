@@ -13,10 +13,10 @@ import { toProjectTheme } from '@/api/projectThemesWire'
 const PLATFORM_PREFIX = '/api/v1/platform'
 const TOKENS = { accent: { primary: '#3b82f6' } }
 
-let requestMock: ReturnType<typeof vi.fn>
+let requestMock: ReturnType<typeof vi.fn<typeof client.request>>
 
 beforeEach(() => {
-  requestMock = vi.fn().mockResolvedValue({
+  requestMock = vi.fn<typeof client.request>().mockResolvedValue({
     id: 'th1',
     name: '深蓝',
     mode: 'dark',
