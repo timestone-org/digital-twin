@@ -147,6 +147,11 @@ const stageStyle = computed<CSSProperties>(() => ({
   transformOrigin: 'top left',
 }))
 
+const backStyle = computed<CSSProperties>(() => ({
+  '--dt-dashboard-scale': stage.value.scale,
+  '--dt-dashboard-letterbox-y': `${stage.value.offsetY}px`,
+}))
+
 const host = ref<HTMLElement | null>(null)
 useDashboardTheme(host, () => file.dashboard.value?.themeJson)
 let observer: ResizeObserver | null = null
@@ -274,6 +279,7 @@ onBeforeUnmount(() => {
       v-if="!embed.isEmbedded.value"
       class="dashboard-back absolute left-4 top-4 transition-opacity duration-300 focus-within:opacity-100"
       :class="chromeVisible ? 'opacity-100' : 'pointer-events-none opacity-0'"
+      :style="backStyle"
     >
       <DtButton size="sm" variant="soft" icon="chevron-left" @click="back">
         返回工作台
@@ -291,7 +297,10 @@ onBeforeUnmount(() => {
 .dt-dashboard-stage:has(:deep(.twin-scene__controls--bottom))
   ~ .dashboard-back {
   top: auto;
-  bottom: 4.5rem;
+  // 返回入口在缩放舞台之外，底距按舞台比例放大。
+  bottom: calc(
+    var(--dt-dashboard-letterbox-y) + 4.5rem * max(1, var(--dt-dashboard-scale))
+  );
   left: 50%;
   transform: translateX(-50%);
 }

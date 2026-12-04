@@ -174,6 +174,37 @@ describe('空屏', () => {
 })
 
 describe('嵌入外壳', () => {
+  it('返回入口获得舞台缩放和上下留白，用于避开 4K 画布底部按钮', async () => {
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(
+          private readonly onResize: (
+            entries: { contentRect: DOMRectReadOnly }[],
+          ) => void,
+        ) {}
+
+        observe(): void {
+          this.onResize([
+            { contentRect: new DOMRectReadOnly(0, 0, 3840, 2400) },
+          ])
+        }
+
+        disconnect(): void {}
+      },
+    )
+    try {
+      const wrapper = mount(DashboardView)
+      await flushPromises()
+      const { style } = wrapper.get<HTMLElement>('.dashboard-back').element
+      expect(style.getPropertyValue('--dt-dashboard-scale')).toBe('2')
+      expect(style.getPropertyValue('--dt-dashboard-letterbox-y')).toBe('120px')
+      wrapper.unmount()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('返回入口淡出后放行指针，移动鼠标可重新操作', async () => {
     vi.useFakeTimers()
     try {
