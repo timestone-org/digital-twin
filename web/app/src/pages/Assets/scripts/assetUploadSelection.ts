@@ -163,7 +163,7 @@ export async function prepareAssetUploads(
     return result
   }
   const gltf = await prepareGltf(entries, maxBytes, signal)
-  const dependencies = []
+  const dependencies: StagedAssetFile[] = []
   for (const entry of entries) {
     if (
       entry.role === 'dependency' ||
