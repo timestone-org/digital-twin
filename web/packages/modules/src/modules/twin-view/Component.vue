@@ -272,6 +272,7 @@ const edgeInset = computed(() =>
       :navigation-mode="navigationMode"
       :scene-title="title"
       @part-click="onPartClick"
+      @roam-complete="emit('interaction', { event: 'roamComplete' })"
     />
     <p v-if="title !== ''" class="dt-twin__title" :style="titleStyle">
       {{ title }}

@@ -7,6 +7,7 @@ import { TWIN_CONFIG_KEY } from '@dt/twin-config'
 import { DtHelpTip } from '@dt/ui'
 import { flushPromises, mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
+import type { ComponentPublicInstance } from 'vue'
 
 import Component from '../../../src/modules/twin-view/Component.vue'
 
@@ -31,6 +32,21 @@ const TWIN = {
     { id: 'outlet', name: '出口' },
   ],
 }
+
+it('将场景的自然完播转给大屏联动', async () => {
+  const wrapper = mount(Component, { props: { config: {}, values: {} } })
+  try {
+    await flushPromises()
+    wrapper
+      .getComponent<ComponentPublicInstance>({ name: 'TwinSceneStub' })
+      .vm.$emit('roamComplete')
+    expect(wrapper.emitted('interaction')).toEqual([
+      [{ event: 'roamComplete' }],
+    ])
+  } finally {
+    wrapper.unmount()
+  }
+})
 
 describe('部件状态效果的独立输入', () => {
   it('新鲜台账效果带采样时间但不依赖实时通道', async () => {

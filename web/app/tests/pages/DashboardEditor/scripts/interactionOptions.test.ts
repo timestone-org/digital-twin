@@ -5,6 +5,7 @@
 import { describe, expect, it } from 'vitest'
 import type {
   DashboardNodePayload,
+  InteractionEventName,
   InteractionRule,
   ModuleManifest,
 } from '@dt/contracts'
@@ -22,7 +23,7 @@ const FALLBACK_NODE = 'n1'
 
 describe('触发事件下拉', () => {
   function manifestWith(
-    interactionEvents?: readonly ('click' | 'change' | 'select')[],
+    interactionEvents?: readonly InteractionEventName[],
   ): ModuleManifest {
     return {
       type: 'demo',
@@ -73,6 +74,15 @@ describe('触发事件下拉', () => {
     ).toEqual([
       { value: 'click', label: '点击' },
       { value: 'change', label: '变化' },
+    ])
+  })
+
+  it('支持漫游的模块可以配置自然结束后的联动', () => {
+    expect(
+      eventOptionsFor(manifestWith(['click', 'roamComplete']), 'click'),
+    ).toEqual([
+      { value: 'click', label: '点击' },
+      { value: 'roamComplete', label: '漫游结束' },
     ])
   })
 })

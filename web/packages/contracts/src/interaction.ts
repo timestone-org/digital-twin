@@ -9,7 +9,12 @@
  */
 
 /** 控件能上抛的事件名。 */
-export const INTERACTION_EVENTS = ['click', 'change', 'select'] as const
+export const INTERACTION_EVENTS = [
+  'click',
+  'change',
+  'select',
+  'roamComplete',
+] as const
 export type InteractionEventName = (typeof INTERACTION_EVENTS)[number]
 
 /** 控件上抛的一次交互事件。 */

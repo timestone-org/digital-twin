@@ -37,6 +37,7 @@ import {
 } from '@/bootstrap/dashboard'
 import { useDashboardDoc } from '@/composables/useDashboardDoc'
 import { loadInteractions } from '@/features/dashboard/loadInteractions'
+import { useDashboardRoamNavigation } from '@/features/dashboard/dashboardRoamNavigation'
 import { useDashboardTheme } from '@/features/dashboard/useDashboardTheme'
 import RealtimeOfflineNotice from '@/components/RealtimeOfflineNotice.vue'
 import { useDashboardValues } from '@/composables/useDashboardValues'
@@ -100,18 +101,15 @@ const cardChrome = computed(() =>
   mergeCardChrome(file.dashboard.value?.chromeJson.card, null),
 )
 
-/**
- * 跨屏跳转：全仓只有这一处知道「怎么跳」——引擎只算出目标句柄。
- * ⚠ 自跳挡在这里而不是引擎里：`push` 到同一路由既不重载也不报错，
- * 表现正好是「点了没反应」，而引擎不该认识「当前是哪张屏」这件事。
- */
-function goToDashboard(handle: string): void {
-  if (handle === '' || handle === file.dashboard.value?.id) return
-  void router.push({
-    name: 'dashboard-view',
-    params: { dashboardId: handle },
-  })
-}
+const goToDashboard = useDashboardRoamNavigation({
+  routeHandle: dashboardId,
+  loadedHandle: () => file.dashboard.value?.id ?? '',
+  loadError: () => file.error.value,
+  push: (target) =>
+    router.push({ name: 'dashboard-view', params: { dashboardId: target } }),
+  replace: (target) =>
+    router.replace({ name: 'dashboard-view', params: { dashboardId: target } }),
+})
 
 // 联动引擎：规则来自 chromeJson，节点表一换整套易失态清零重放。
 // ⚠ 当前句柄取**已加载**的那张屏而不是地址栏：切屏期间地址已经换了、文档还没到，
