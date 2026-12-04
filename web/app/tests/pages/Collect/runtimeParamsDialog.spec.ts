@@ -155,7 +155,9 @@ describe('读与渲染', () => {
 
 describe('危险方向确认', () => {
   it('⚠ 关总开关要求原样输入确认词，随手点不出去', async () => {
-    const save = vi.spyOn(runtimeApi, 'saveRuntimeParams')
+    const save = vi
+      .spyOn(runtimeApi, 'saveRuntimeParams')
+      .mockResolvedValue([item({ value: false })])
     const wrapper = await render([item()])
 
     await fieldSwitch(wrapper, 'enabled').trigger('click')

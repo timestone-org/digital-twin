@@ -169,7 +169,17 @@ describe('列表页的失败反馈', () => {
   }
 
   it('新建失败时报错', async () => {
-    vi.spyOn(opcuaApi, 'createInstance').mockRejectedValue(new Error('boom'))
+    vi.spyOn(opcuaApi, 'getPortPool').mockResolvedValue({
+      total: 2,
+      used: 0,
+      available: 2,
+      max_instances: 2,
+      instance_count: 0,
+      free_ports: [4840, 4841],
+    })
+    const createInstance = vi
+      .spyOn(opcuaApi, 'createInstance')
+      .mockRejectedValue(new Error('boom'))
     const wrapper = await page([])
     await wrapper
       .findAll('button')
@@ -177,13 +187,14 @@ describe('列表页的失败反馈', () => {
       ?.trigger('click')
     await flushPromises()
     const modal = document.body.querySelector('.dt-modal')
-    const inputs = [...(modal?.querySelectorAll('input') ?? [])]
-    for (const [index, value] of [
-      [0, 'p'],
-      [3, 'urn:x'],
+    for (const [placeholder, value] of [
+      ['字母开头，可含数字、下划线与短横', 'p'],
+      ['urn:digitaltwin:plant', 'urn:x'],
     ] as const) {
-      const field = inputs[index]
-      if (field === undefined) continue
+      const field = modal?.querySelector<HTMLInputElement>(
+        `input[placeholder="${placeholder}"]`,
+      )
+      if (!field) throw new Error(`未找到输入框 ${placeholder}`)
       field.value = value
       field.dispatchEvent(new Event('input', { bubbles: true }))
     }
@@ -193,6 +204,7 @@ describe('列表页的失败反馈', () => {
     )
     create?.click()
     await flushPromises()
+    expect(createInstance).toHaveBeenCalledOnce()
     expect(errorToast).toHaveBeenCalled()
   })
 

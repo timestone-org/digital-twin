@@ -1,20 +1,12 @@
 /**
- * @fileoverview 拿**真** echarts + 本包那份按需注册跑一遍 SSR，钉住
- * `cartesianGrid()` 出的绘图区真的把刻度文字与轴名收在画布之内、绘图区没被挤没。
- *
- * ⚠ 这一条是别处抓不到的：直角坐标族其余用例都把 echarts 打了桩、断言的是 option
- * 对象的形状，而这里错的是「这份完全合法的 option 交给真 echarts 之后画歪了」。
- * echarts 6 把 `grid.containLabel` 废成了要另注册 `LegacyGridContainLabel` 才生效的
- * 键，本包的装配点没有装它：写了这个键只会每渲染一帧刷一句 warn，再走一条不带收缩
- * 下限的回退路——小画布上绘图区会被刻度文字挤成 0 宽，柱子一根都画不出来。
- * ⚠ 注册清单与 `shared/chart/echarts.ts` 那份对应，只把渲染器换成 SVG：
- * canvas 在 node 里出不了可断言的文本。装配点本身另有用例守着。
+ * @fileoverview 笛卡尔图表轴标签范围的真实 ECharts 渲染契约。
+ * 图表约定见 docs/MODULE_TREND_CHART_DESIGN.md。
  */
 import { BarChart } from 'echarts/charts'
 import { GridComponent } from 'echarts/components'
 import * as echarts from 'echarts/core'
 import { SVGRenderer } from 'echarts/renderers'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 
 import {
   cartesianGrid,
@@ -149,6 +141,9 @@ describe('cartesianGrid 出的绘图区', () => {
   })
 
   it('反证：改回 containLabel，同一张窄图上的柱子一根都不剩', () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+    onTestFinished(() => log.mockRestore())
+
     const legacy = {
       top: 16,
       right: 16,
@@ -158,6 +153,10 @@ describe('cartesianGrid 出的绘图区', () => {
     }
 
     expect(barWidth(renderSvg(legacy, NARROW, true))).toBe(0)
+    expect(log).toHaveBeenCalledTimes(1)
+    expect(log).toHaveBeenCalledWith(
+      expect.stringContaining('Specified `grid.containLabel`'),
+    )
   })
 
   it('反证：不收字时轴名会被画到画布外，这几条断言才是有牙的', () => {

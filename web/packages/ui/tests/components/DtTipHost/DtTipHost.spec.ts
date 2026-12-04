@@ -140,7 +140,10 @@ describe('DtTipHost 接管原生 title', () => {
 
   it('⚠ iframe 的 title 是无障碍名不是提示，不许接管', async () => {
     const host = mountHost()
-    const el = anchor('嵌入的页面', 'iframe')
+    const el = document.createElement('iframe')
+    el.title = '嵌入的页面'
+    el.srcdoc = '<p>嵌入内容</p>'
+    document.body.append(el)
 
     await hover(el)
 

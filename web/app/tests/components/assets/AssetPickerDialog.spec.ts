@@ -53,6 +53,8 @@ afterEach(() => {
   useConfirm().resolve(false)
 })
 
+let pinia: ReturnType<typeof createPinia>
+
 async function render(
   open = true,
   extra: { kind?: 'model' | 'image'; current?: string } = {},
@@ -60,6 +62,7 @@ async function render(
   const wrapper = mount(AssetPickerDialog, {
     props: { modelValue: open, kind: 'model' as const, ...extra },
     attachTo: document.body,
+    global: { plugins: [pinia] },
   })
   await flushPromises()
   return wrapper
@@ -89,7 +92,8 @@ async function click(element: HTMLElement): Promise<void> {
 
 beforeEach(() => {
   vi.resetAllMocks()
-  setActivePinia(createPinia())
+  pinia = createPinia()
+  setActivePinia(pinia)
   grant(['asset:view', 'asset:manage'])
   api.listAssetKinds.mockResolvedValue([
     {

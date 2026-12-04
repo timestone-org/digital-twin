@@ -186,6 +186,12 @@ beforeEach(() => {
   vi.spyOn(templatesApi, 'listDashboardTemplates').mockResolvedValue(
     templatePage(),
   )
+  vi.spyOn(dashboardApi, 'listDashboards').mockResolvedValue({
+    items: [DASHBOARD],
+    total: 1,
+    page: 1,
+    size: 200,
+  })
   vi.spyOn(dashboardApi, 'validateDashboard').mockResolvedValue({
     dashboardId: 'd1',
     isValid: true,

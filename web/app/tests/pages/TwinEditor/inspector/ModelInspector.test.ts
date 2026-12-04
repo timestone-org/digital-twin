@@ -9,6 +9,7 @@ import { TWIN_PEDESTAL_REFLECTIONS, normalizeTwinConfig } from '@dt/twin-config'
 import type { TwinModelRef } from '@dt/twin-config'
 import { DtSelect } from '@dt/ui'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import { createPinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import ModelInspector from '@/pages/TwinEditor/components/inspector/ModelInspector.vue'
@@ -56,6 +57,7 @@ function mountModel(
   return mount(ModelInspector, {
     props: { modelValue, frameOrigin },
     attachTo: document.body,
+    global: { plugins: [createPinia()] },
   })
 }
 

@@ -133,6 +133,12 @@ async function setup(withNavigation = false) {
         meta: { title: '孪生编辑器' },
       },
       {
+        path: '/profile',
+        name: 'profile',
+        component: { template: '<p>个人资料</p>' },
+        meta: { title: '个人资料' },
+      },
+      {
         path: '/login',
         name: 'login',
         component: { template: '<p>登录</p>' },

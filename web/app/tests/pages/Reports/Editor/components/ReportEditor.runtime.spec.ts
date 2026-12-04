@@ -3,6 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, expect, it, vi } from 'vitest'
 import { DtButton, DtInput } from '@dt/ui'
 import type { ReportDocument } from '@dt/contracts'
+import * as dataset from '@/api/dataset'
 
 const blank: ReportDocument = {
   type: 'doc',
@@ -33,6 +34,12 @@ it('含 Word 水印旋转角时真实 Umo 仍能挂载正文页', async () => {
       document.documentElement,
     )
   }
+  vi.spyOn(dataset, 'listDatasetTables').mockResolvedValue({
+    items: [],
+    total: 0,
+    page: 1,
+    size: 200,
+  })
   const errors: string[] = []
   const warnings: string[] = []
   vi.spyOn(console, 'error').mockImplementation((...parts: unknown[]) => {

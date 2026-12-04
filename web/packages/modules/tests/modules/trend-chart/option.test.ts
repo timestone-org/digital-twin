@@ -1,13 +1,6 @@
 /**
- * @fileoverview 守趋势曲线的 option 形状：时间轴而不是类目轴、刻度按跨度分三档写法、
- * 没数的那几条照常进 option 且 data 给空数组（折线族的图例认的就是 series.name）、
- * 双轴时逐条挂对 `yAxisIndex` 且参考线跟着左轴走、面积填充只在两档上出现、
- * 提示框转义与数值标签不转义这一对相反的口径，以及点一条线上抛的是配置里的名称。
- *
- * ⚠ 顶层 option 键拼错 typecheck 全绿、运行时静默无效，只能靠这里断言形状。
- * ⚠ 最后一组拿**真 echarts** 跑 SSR：前面几条断言的都是 option 对象长什么样，
- * 而「这份合法的 option 交给真 echarts 之后画不画得出来」是另一回事——图例名在
- * series 里找不到时，echarts 连图元都不建，dev 下只有一句 warn。
+ * @fileoverview 趋势图配置与 ECharts 服务端渲染的契约测试。
+ * 数据和图例约定见 docs/MODULE_TREND_CHART_DESIGN.md。
  */
 import { LineChart } from 'echarts/charts'
 import {
@@ -19,7 +12,7 @@ import {
 } from 'echarts/components'
 import * as echarts from 'echarts/core'
 import { SVGRenderer } from 'echarts/renderers'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 
 import {
   buildTrendOption,
@@ -644,6 +637,13 @@ describe('真 echarts 画出来的样子', () => {
       series: asArray(option.series).slice(0, 1),
     }
 
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    onTestFinished(() => warn.mockRestore())
+
     expect(renderSvg(pruned)).not.toContain('回水（取不到）')
+    expect(warn).toHaveBeenCalledTimes(1)
+    expect(warn).toHaveBeenCalledWith(
+      '回水（取不到） series not exists. Legend data should be same with series name or data name.',
+    )
   })
 })
