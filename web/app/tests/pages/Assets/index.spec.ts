@@ -20,6 +20,7 @@ import { DtConfirmHost, DtToastHost, useConfirm, useToast } from '@dt/ui'
 import type { Asset, AssetKindSpec } from '@/api/assets'
 import AssetsPage from '@/pages/Assets/index.vue'
 import AssetReplaceUpload from '@/pages/Assets/components/AssetReplaceUpload.vue'
+import AssetUploadDialog from '@/pages/Assets/components/AssetUploadDialog.vue'
 import { DtFilePicker } from '@dt/ui'
 import { useAuthStore } from '@/stores/auth'
 import * as clipboard from '@/utils/clipboard'
@@ -34,7 +35,10 @@ const api = vi.hoisted(() => ({
   replaceAssetFile: vi.fn(),
 }))
 
-vi.mock('@/api/assets', () => api)
+vi.mock('@/api/assets', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  ...api,
+}))
 
 // 三维查看器要真 WebGL，happy-dom 里没有；它自己那份用例在 components/ 下。
 // ⚠ `__esModule` 不能省：异步组件先看这个标记才去取 default，缺了它 Vue 会把
@@ -140,6 +144,29 @@ async function renderWithHosts(codes?: string[]) {
   return wrapper
 }
 
+async function openUpload(wrapper: Awaited<ReturnType<typeof render>>) {
+  const trigger = wrapper
+    .findAll('button')
+    .find((node) => node.text() === '上传素材')
+  if (trigger === undefined) throw new Error('缺少上传入口')
+  await trigger.trigger('click')
+  await flushPromises()
+  return wrapper.getComponent(AssetUploadDialog)
+}
+
+async function openAssetDetail(wrapper: Awaited<ReturnType<typeof render>>) {
+  await wrapper.get('[aria-label="预览"]').trigger('click')
+  await flushPromises()
+}
+
+async function openDelete(wrapper: Awaited<ReturnType<typeof render>>) {
+  await openAssetDetail(wrapper)
+  const button = document.body.querySelector('[aria-label="删除"]')
+  if (!(button instanceof HTMLElement)) throw new Error('缺少详情删除入口')
+  button.click()
+  await flushPromises()
+}
+
 async function clickInConfirm(text: string): Promise<void> {
   const button = [...document.querySelectorAll('button')].find((node) =>
     node.textContent?.includes(text),
@@ -148,13 +175,9 @@ async function clickInConfirm(text: string): Promise<void> {
   await flushPromises()
 }
 
-/**
- * 点改名那颗保存键。它是图标键，只能按 aria-label 找。
- * ⚠ 别改回按文案找：这颗键没有文字，而弹窗页脚上另有一颗写着「删除」的，
- * 按文案找会点到隔壁去。
- */
+/** 点详情的保存按钮。 */
 async function clickSave(): Promise<void> {
-  const button = document.querySelector('[aria-label="保存新名字"]')
+  const button = document.querySelector('[aria-label="保存名字"]')
   if (button instanceof HTMLElement) button.click()
   await flushPromises()
 }
@@ -224,7 +247,8 @@ describe('素材库页', () => {
 
   it('上传的大小闸来自服务端的类型目录', async () => {
     const wrapper = await render()
-    expect(wrapper.text()).toContain('单个文件最大 8 MB')
+    await openUpload(wrapper)
+    expect(document.body.textContent).toContain('单个文件最大 8 MB')
   })
 
   it('图片给出 /oss/ 上的预览地址', async () => {
@@ -261,15 +285,19 @@ describe('素材库页', () => {
     })
   })
 
-  it('复制的是 asset: 引用，不是 URL', async () => {
-    const copy = vi.spyOn(clipboard, 'copyText').mockResolvedValue(true)
-    const wrapper = await render()
-    await wrapper.find('[aria-label="复制引用"]').trigger('click')
-    await flushPromises()
-    expect(copy).toHaveBeenCalledWith(
-      'asset:0f9f0a2e-4a3b-4c1d-9f2e-8b7a6c5d4e3f',
-    )
-  })
+  it.each(['卡片视图', '表格视图'])(
+    '%s 复制稳定的 asset: 引用',
+    async (label) => {
+      const copy = vi.spyOn(clipboard, 'copyText').mockResolvedValue(true)
+      const wrapper = await render()
+      await wrapper.get(`[aria-label="${label}"]`).trigger('click')
+      await wrapper.find('[aria-label="复制引用"]').trigger('click')
+      await flushPromises()
+      expect(copy).toHaveBeenCalledWith(
+        'asset:0f9f0a2e-4a3b-4c1d-9f2e-8b7a6c5d4e3f',
+      )
+    },
+  )
 
   it('只读账号没有上传与删除入口', async () => {
     const wrapper = await render(['asset:view'])
@@ -277,33 +305,34 @@ describe('素材库页', () => {
     expect(wrapper.find('[aria-label="删除"]').exists()).toBe(false)
   })
 
-  it('持 asset:manage 才出现上传与删除', async () => {
+  it('管理账号可上传，删除入口位于详情', async () => {
     const wrapper = await render()
     expect(wrapper.text()).toContain('上传素材')
-    expect(wrapper.find('[aria-label="删除"]').exists()).toBe(true)
+    expect(wrapper.find('[aria-label="删除"]').exists()).toBe(false)
+    await openAssetDetail(wrapper)
+    expect(document.body.querySelector('[aria-label="删除"]')).not.toBeNull()
   })
 
   it('删除要二次确认，取消则什么都不做', async () => {
     const wrapper = await renderWithHosts()
-    await wrapper.find('[aria-label="删除"]').trigger('click')
-    await flushPromises()
+    await openDelete(wrapper)
     await clickInConfirm('取消')
     expect(api.deleteAsset).not.toHaveBeenCalled()
   })
 
-  it('确认框里必须说清「删了不检查有没有人在用」', async () => {
+  it('永久删除确认提示已有大屏和孪生引用的影响', async () => {
     const wrapper = await renderWithHosts()
-    await wrapper.find('[aria-label="删除"]').trigger('click')
-    await flushPromises()
-    expect(document.body.textContent).toContain('取不到')
+    await openDelete(wrapper)
+    expect(document.body.textContent).toContain(
+      '正在引用它的大屏和孪生将无法加载该素材',
+    )
   })
 
   it('确认后删掉并从列表里去掉', async () => {
     api.deleteAsset.mockResolvedValue(undefined)
     const wrapper = await renderWithHosts()
-    await wrapper.find('[aria-label="删除"]').trigger('click')
-    await flushPromises()
-    await clickInConfirm('删除')
+    await openDelete(wrapper)
+    await clickLast('删除')
     expect(api.deleteAsset).toHaveBeenCalledWith(
       '0f9f0a2e-4a3b-4c1d-9f2e-8b7a6c5d4e3f',
     )
@@ -393,6 +422,29 @@ describe('素材库页', () => {
 })
 
 describe('搜索', () => {
+  it('清空搜索立即重取当前类型并移除该搜索参数', async () => {
+    const wrapper = await render(undefined, {
+      kind: 'icon',
+      q: '设备',
+      embed: '1',
+    })
+    const clear = wrapper
+      .findAll('button')
+      .find((node) => node.text() === '清空搜索')
+    if (clear === undefined) throw new Error('缺少清空搜索入口')
+    await clear.trigger('click')
+    await flushPromises()
+    expect(api.listAssets).toHaveBeenLastCalledWith('icon', {
+      limit: 50,
+      offset: 0,
+      q: '',
+    })
+    expect(wrapper.vm.$router.currentRoute.value.query).toEqual({
+      kind: 'icon',
+      embed: '1',
+    })
+  })
+
   it('敲完字（防抖到点）按关键词重取，并把空白收掉', async () => {
     vi.useFakeTimers()
     try {
@@ -514,7 +566,7 @@ describe('详情与改名', () => {
     await openDetail()
 
     expect(document.body.textContent).toContain('显示名')
-    expect(document.querySelector('[aria-label="保存新名字"]')).toBeNull()
+    expect(document.querySelector('[aria-label="保存名字"]')).toBeNull()
   })
 
   it('只读账号在详情里没有改名与删除', async () => {
@@ -531,32 +583,58 @@ describe('详情与改名', () => {
 describe('上传与下载', () => {
   const file = new File(['x'], '新图.png', { type: 'image/png' })
 
-  /** 直接把文件喂给选择器背后的 input——DtFilePicker 把它藏起来了。 */
-  async function pickFile(wrapper: ReturnType<typeof mount>): Promise<void> {
-    const input = wrapper.find('input[type="file"]')
-    Object.defineProperty(input.element, 'files', { value: [file] })
-    await input.trigger('change')
+  async function submitFile(
+    wrapper: Awaited<ReturnType<typeof render>>,
+  ): Promise<void> {
+    const dialog = await openUpload(wrapper)
+    dialog.getComponent(DtFilePicker).vm.$emit('select', [file])
     await flushPromises()
+    await clickInConfirm('开始上传')
   }
 
-  it('传完把新素材插在最前，并显示队列里那一条', async () => {
-    api.uploadAsset.mockResolvedValue(asset({ id: 'fresh', name: '新图.png' }))
+  it('入库后按当前条件刷新素材列表，保留队列结果', async () => {
+    const saved = asset({ id: 'fresh', name: '新图.png' })
+    api.uploadAsset.mockResolvedValue(saved)
     const wrapper = await renderWithHosts()
+    api.listAssets.mockResolvedValue([saved, asset()])
 
-    await pickFile(wrapper)
+    await submitFile(wrapper)
 
     expect(api.uploadAsset).toHaveBeenCalled()
     expect(wrapper.text()).toContain('新图.png')
-    expect(wrapper.text()).toContain('上传队列')
+    expect(document.body.textContent).toContain('已入库')
+    expect(api.listAssets).toHaveBeenCalledTimes(2)
+  })
+
+  it('搜索期间上传保留关键词，并重新取回该搜索的第一页', async () => {
+    api.uploadAsset.mockResolvedValue(asset({ id: 'fresh', name: '新图.png' }))
+    const wrapper = await render(undefined, { q: '厂区' })
+    let finishRefresh: (rows: Asset[]) => void = () => undefined
+    api.listAssets.mockReturnValueOnce(
+      new Promise<Asset[]>((resolve) => {
+        finishRefresh = resolve
+      }),
+    )
+    await submitFile(wrapper)
+
+    expect(api.listAssets).toHaveBeenCalledTimes(2)
+    expect(api.listAssets).toHaveBeenLastCalledWith('image', {
+      limit: 50,
+      offset: 0,
+      q: '厂区',
+    })
+    expect(wrapper.text()).not.toContain('新图.png')
+    finishRefresh([asset()])
+    await flushPromises()
   })
 
   it('上传失败时那一条留在队列里说出原因，而不是无声无息', async () => {
     api.uploadAsset.mockRejectedValue(new Error('图片最大 16 MB'))
     const wrapper = await renderWithHosts()
 
-    await pickFile(wrapper)
+    await submitFile(wrapper)
 
-    expect(wrapper.text()).toContain('图片最大 16 MB')
+    expect(document.body.textContent).toContain('图片最大 16 MB')
   })
 
   it('下载给的是 /oss/ 上的原件地址，不是引用串', async () => {
@@ -585,7 +663,11 @@ describe('上传与下载', () => {
       'asset:0f9f0a2e-4a3b-4c1d-9f2e-8b7a6c5d4e3f',
     )
 
-    await clickInConfirm('删除')
+    const deleteButton = document.body.querySelector('[aria-label="删除"]')
+    if (!(deleteButton instanceof HTMLElement))
+      throw new Error('缺少详情删除入口')
+    deleteButton.click()
+    await flushPromises()
     await clickLast('删除')
     expect(api.deleteAsset).toHaveBeenCalledWith(
       '0f9f0a2e-4a3b-4c1d-9f2e-8b7a6c5d4e3f',

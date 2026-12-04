@@ -146,6 +146,35 @@ describe('素材面的前缀', () => {
   })
 })
 
+it('对象存储完成直传后才进入校验阶段，再以素材 ID 确认', async () => {
+  requestData.mockResolvedValueOnce({
+    asset_id: 'a1',
+    url: '/oss/',
+    fields: {},
+    expires_seconds: 900,
+  })
+  requestData.mockResolvedValueOnce(ASSET_WIRE)
+  const order: string[] = []
+  vi.spyOn(upload, 'postUploadForm').mockImplementation(() => {
+    order.push('直传完成')
+    return Promise.resolve()
+  })
+
+  await assets.uploadAsset(
+    'image',
+    new File(['x'], '图.png', { type: 'image/png' }),
+    {
+      onConfirming: () => {
+        expect(requestData).toHaveBeenCalledTimes(1)
+        order.push('开始校验')
+      },
+    },
+  )
+
+  expect(order).toEqual(['直传完成', '开始校验'])
+  expect(lastCall(requestData)[0]).toBe('/assets/a1:finalize')
+})
+
 it('重新上传先直传再确认原 ID，确认不发送新文件名', async () => {
   requestData.mockResolvedValue({ ...ASSET_WIRE, kind: 'model', variants: [] })
   const original = await assets.getAsset('a1')

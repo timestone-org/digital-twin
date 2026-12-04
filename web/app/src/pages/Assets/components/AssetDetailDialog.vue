@@ -1,22 +1,12 @@
 <script setup lang="ts">
-/**
- * @fileoverview 素材详情：大图 / 三维预览、元信息、就地改名，以及复制、下载、删除。
- *
- * ⚠ 改名做成就地编辑而不是再开一个弹窗：叠在弹窗之上的弹窗必须调高 `layer`，
- * 而同层时谁在上只由 body 里的先后决定——那条路径极易变成「点了改名没反应」。
- * ⚠ 保存键挂在 `DtInput` 的 `trailing` 插槽里，不做输入框的兄弟节点：`DtInput`
- * 自带 `DtField`（标签 + 提示 + 控件三行），兄弟节点对齐的是整个字段而不是控件
- * 那一行，于是按钮永远和输入框错开半行。
- * ⚠ 元信息整块**一个字号**（`text-sm`）：标签与值分两档时，14px 的标签压着
- * 11px 的等宽值，看着像标题压脚注（同 `WriteValueDialog` 的写法）。
- * ⚠ 删除的二次确认走全局宿主（`layer="confirm"`，z 比本弹窗高），故可以从这里问。
- */
+/** @fileoverview 素材详情，包括原件预览、文件信息和维护操作。 */
 import {
   DtButton,
   DtInput,
   DtModal,
   DtTag,
   DtIconButton,
+  DtNotice,
   useConfirm,
 } from '@dt/ui'
 import { computed, ref, watch } from 'vue'
@@ -24,6 +14,7 @@ import { computed, ref, watch } from 'vue'
 import type { Asset } from '@/api/assets'
 import { formatDateTime } from '@/utils/datetime'
 import { formatSize } from '@/utils/filesize'
+import { assetFormat } from '../scripts/assetsView'
 import AssetPreviewStage from './AssetPreviewStage.vue'
 import AssetVariantList from './AssetVariantList.vue'
 import AssetReplaceUpload from './AssetReplaceUpload.vue'
@@ -41,6 +32,7 @@ const props = defineProps<{
   kindLabel: string
   /** 重压请求在途。 */
   isRecompressing: boolean
+  operationError?: string
 }>()
 
 const emit = defineEmits<{
@@ -108,41 +100,46 @@ watch(
   <DtModal
     :model-value="modelValue"
     :title="asset?.name ?? '素材详情'"
-    width="52rem"
+    width="62rem"
     :dirty="isDirty"
     @update:model-value="close"
   >
     <div v-if="asset" class="flex flex-col gap-4">
-      <AssetPreviewStage :asset="asset" />
-
-      <DtInput
-        v-if="canManage"
-        v-model="draft"
-        label="显示名"
-        :error="nameError"
-        hint="只改库里的名字，字节与引用都不动，用它的大屏无感"
-        :maxlength="MAX_NAME_LEN"
-        @enter="submit"
-      >
-        <!-- 改过才出现：没改的时候摆一颗灰按钮，用户还得先分辨它为什么是灰的 -->
-        <template v-if="isDirty" #trailing>
-          <DtButton
-            size="sm"
-            variant="ghost"
-            icon="check"
-            :disabled="!canSave"
-            aria-label="保存新名字"
-            title="保存新名字（回车同效）"
-            @click="submit"
+      <DtNotice v-if="operationError" intent="danger" role="alert">
+        {{ operationError }}
+      </DtNotice>
+      <div class="dt-asset-detail">
+        <AssetPreviewStage :asset="asset" />
+        <section class="dt-asset-detail__info">
+          <header class="flex flex-wrap items-center gap-2">
+            <h2 class="m-0 mr-auto text-base font-semibold">文件信息</h2>
+            <DtTag>{{ kindLabel }}</DtTag>
+            <DtTag mono>{{ assetFormat(asset) }}</DtTag>
+          </header>
+          <DtInput
+            v-if="canManage"
+            v-model="draft"
+            label="显示名"
+            :error="nameError"
+            :maxlength="MAX_NAME_LEN"
+            @enter="submit"
           />
-        </template>
-      </DtInput>
-
-      <AssetReplaceUpload
-        v-if="canManage && asset.kind === 'model'"
-        :asset="asset"
-        @replaced="emit('replaced', $event)"
-      />
+          <dl class="dt-asset-detail__facts">
+            <dt>大小</dt>
+            <dd>{{ formatSize(asset.sizeBytes) }}</dd>
+            <dt>上传</dt>
+            <dd>
+              {{ formatDateTime(asset.createdAt) }} · {{ asset.createdBy }}
+            </dd>
+            <dt>内容类型</dt>
+            <dd>{{ asset.contentType }}</dd>
+            <dt>引用</dt>
+            <dd class="dt-asset-detail__token">{{ asset.ref }}</dd>
+            <dt>校验和</dt>
+            <dd class="dt-asset-detail__token">{{ asset.checksum }}</dd>
+          </dl>
+        </section>
+      </div>
 
       <AssetVariantList
         v-if="asset.kind === 'model'"
@@ -152,53 +149,45 @@ watch(
         :is-busy="isRecompressing"
         @recompress="emit('recompress')"
       />
-
-      <!-- ⚠ 引用与校验和 `break-all` 整串铺开、不省略：出问题时要拿它去大屏配置
-           里逐字搜，截断的一串既搜不了也复制不全 -->
-      <dl class="m-0 grid grid-cols-[5.5rem_1fr] gap-x-3 gap-y-2 text-sm">
-        <dt class="text-text-secondary">类型</dt>
-        <dd class="m-0">{{ kindLabel }}</dd>
-        <dt class="text-text-secondary">大小</dt>
-        <dd class="m-0">{{ formatSize(asset.sizeBytes) }}</dd>
-        <dt class="text-text-secondary">内容类型</dt>
-        <dd class="m-0">
-          <DtTag mono size="sm">{{ asset.contentType }}</DtTag>
-        </dd>
-        <dt class="text-text-secondary">上传</dt>
-        <dd class="m-0">
-          {{ formatDateTime(asset.createdAt) }} · {{ asset.createdBy }}
-        </dd>
-        <dt class="text-text-secondary">引用</dt>
-        <dd class="m-0 break-all font-mono">{{ asset.ref }}</dd>
-        <dt class="text-text-secondary">校验和</dt>
-        <dd class="m-0 break-all font-mono">{{ asset.checksum }}</dd>
-      </dl>
+      <AssetReplaceUpload
+        v-if="canManage && asset.kind === 'model'"
+        :asset="asset"
+        @replaced="emit('replaced', $event)"
+      />
     </div>
 
     <template #footer>
       <DtIconButton
-        variant="ghost"
-        intent="neutral"
-        icon="copy"
-        label="复制引用"
-        @click="emit('copy')"
-      />
-      <DtIconButton
-        variant="ghost"
-        intent="neutral"
-        icon="download"
-        label="下载原件"
-        @click="emit('download')"
-      />
-      <DtIconButton
         v-if="canManage"
+        class="mr-auto"
         variant="ghost"
         intent="danger"
         icon="trash"
         label="删除"
         @click="emit('remove')"
       />
-      <DtButton v-if="isDirty" :disabled="!canSave" @click="submit">
+      <DtButton
+        variant="ghost"
+        intent="neutral"
+        icon="copy"
+        @click="emit('copy')"
+      >
+        复制引用
+      </DtButton>
+      <DtButton
+        variant="ghost"
+        intent="neutral"
+        icon="download"
+        @click="emit('download')"
+      >
+        下载原件
+      </DtButton>
+      <DtButton
+        v-if="isDirty"
+        :disabled="!canSave"
+        aria-label="保存名字"
+        @click="submit"
+      >
         保存名字
       </DtButton>
       <DtButton variant="outline" intent="neutral" @click="closeFromFooter">
@@ -207,3 +196,49 @@ watch(
     </template>
   </DtModal>
 </template>
+
+<style scoped lang="scss">
+.dt-asset-detail {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  align-items: start;
+  gap: 16px;
+
+  &__info {
+    display: grid;
+    gap: 12px;
+  }
+
+  &__facts {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    margin: 0;
+    padding: 12px;
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-md);
+    background: var(--surface-sunken);
+    gap: 8px 16px;
+    font-size: var(--font-size-body);
+
+    dt {
+      color: var(--text-secondary);
+    }
+
+    dd {
+      margin: 0;
+      overflow-wrap: anywhere;
+    }
+  }
+
+  &__token {
+    color: var(--text-primary);
+    font-family: var(--font-mono);
+    font-size: var(--font-size-caption);
+    user-select: text;
+  }
+
+  @media (width < 900px) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+</style>

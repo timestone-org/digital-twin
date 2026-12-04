@@ -32,6 +32,11 @@ export type {
 
 const ASSETS_PATH = '/assets'
 
+export interface AssetUploadOptions extends UploadOptions {
+  /** 字节已传到暂存区，即将由服务端校验并确认入库。 */
+  onConfirming?: () => void
+}
+
 function onPlatform(options: RequestOptions = {}): RequestOptions {
   return { ...options, baseUrl: PLATFORM_BASE_URL }
 }
@@ -206,11 +211,15 @@ export function clampAssetName(name: string): string {
 export async function uploadAsset(
   kind: AssetKind,
   file: File,
-  options: UploadOptions = {},
+  options: AssetUploadOptions = {},
 ): Promise<Asset> {
   const name = clampAssetName(options.name?.trim() || file.name)
   const ticket = await presignUpload(kind, file)
   await putAssetBytes(ticket, file, options)
+  if (options.signal?.aborted === true) {
+    throw new DOMException('上传已取消', 'AbortError')
+  }
+  options.onConfirming?.()
   return finalizeUpload(ticket.assetId, name)
 }
 
@@ -219,7 +228,7 @@ export async function uploadAsset(
  * ⚠ 不少系统对 .glb 给不出类型，浏览器于是填空串；服务端的白名单收了
  * `application/octet-stream` 这一档，这里补上它而不是让请求以空串被 422 拒掉。
  */
-function contentTypeOf(file: File): string {
+export function contentTypeOf(file: File): string {
   return file.type === '' ? 'application/octet-stream' : file.type
 }
 

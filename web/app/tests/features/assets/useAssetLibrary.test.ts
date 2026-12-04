@@ -9,7 +9,8 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h } from 'vue'
 
-import type { Asset, AssetKindSpec } from '@/api/assets'
+import type { Asset, AssetKindSpec, AssetUploadOptions } from '@/api/assets'
+import { TransportError } from '@/api/client'
 import {
   useAssetLibrary,
   type AssetLibrary,
@@ -210,6 +211,73 @@ describe('上传', () => {
     expect(saved.map((item) => item.id)).toEqual(['b'])
     const failed = library.uploads.value.find((job) => job.status === 'failed')
     expect(failed?.error).toBe('太大了')
+  })
+
+  it('字节已传后显示校验，确认期间取消不会丢失确认结果', async () => {
+    const pending = deferred<Asset>()
+    api.uploadAsset.mockImplementation(
+      (_kind: string, _file: File, options: AssetUploadOptions) => {
+        options.onConfirming?.()
+        return pending.promise
+      },
+    )
+    const { library, unmount } = mountLibrary()
+    await library.reload('model')
+    const running = library.upload('model', [file])
+
+    expect(library.uploads.value[0]?.status).toBe('confirming')
+    expect(library.isUploading.value).toBe(true)
+    library.cancelUploads()
+    pending.settle(asset('confirmed'))
+
+    expect((await running).map((item) => item.id)).toEqual(['confirmed'])
+    expect(library.uploads.value[0]?.status).toBe('done')
+    unmount()
+  })
+
+  it('取消保留已确认的结果并标记上传中与排队的文件', async () => {
+    const waiting = deferred<Asset>()
+    api.uploadAsset
+      .mockResolvedValueOnce(asset('confirmed'))
+      .mockImplementationOnce(
+        (_kind: string, _file: File, options: AssetUploadOptions) =>
+          waiting.promise.then((value) => {
+            if (options.signal?.aborted === true) throw new Error('aborted')
+            return value
+          }),
+      )
+    const { library, unmount } = mountLibrary()
+    await library.reload('model')
+    const running = library.upload('model', [file, other, file])
+    await flushPromises()
+
+    library.cancelUploads()
+    waiting.settle(asset('not-saved'))
+
+    expect((await running).map((item) => item.id)).toEqual(['confirmed'])
+    expect(library.uploads.value.map((job) => job.status)).toEqual([
+      'done',
+      'cancelled',
+      'cancelled',
+    ])
+    expect(api.uploadAsset).toHaveBeenCalledTimes(2)
+    unmount()
+  })
+
+  it('确认请求丢失时提示先核对素材列表', async () => {
+    api.uploadAsset.mockImplementation(
+      (_kind: string, _file: File, options: AssetUploadOptions) => {
+        options.onConfirming?.()
+        return Promise.reject(new TransportError(0, '请求超时'))
+      },
+    )
+    const { library, unmount } = mountLibrary()
+
+    await library.upload('model', [file])
+
+    expect(library.uploads.value[0]?.error).toContain('入库结果待确认')
+    expect(api.uploadAsset).toHaveBeenCalledTimes(1)
+    unmount()
   })
 
   it('中止之后既不写状态也不报错', async () => {

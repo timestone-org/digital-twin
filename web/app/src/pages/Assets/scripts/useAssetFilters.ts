@@ -18,6 +18,8 @@ export interface AssetFilters {
   draftKeyword: Ref<string>
   selectKind: (next: string) => void
   typeKeyword: (text: string) => void
+  searchNow: () => void
+  clearSearch: () => void
 }
 
 interface FilterSelection {
@@ -69,44 +71,44 @@ export function useAssetFilters(
     debounce = null
   }
 
-  function apply(selection: FilterSelection): void {
+  function apply(nextKind: AssetKind): void {
+    cancelSearch()
     if (route.name !== 'assets') return
-    kind.value = selection.kind
-    void library.reload(selection.kind, selection.keyword)
-    writeSelection(route, router, selection)
+    const keyword = draftKeyword.value.trim()
+    kind.value = nextKind
+    void library.reload(nextKind, keyword)
+    writeSelection(route, router, { kind: nextKind, keyword })
   }
 
   function selectKind(next: string): void {
     const found = ASSET_KINDS.find((item) => item === next)
-    if (found === undefined || found === kind.value) return
-    cancelSearch()
-    apply({ kind: found, keyword: draftKeyword.value.trim() })
+    if (found !== undefined && found !== kind.value) apply(found)
   }
+
+  const searchNow = (): void => apply(kind.value)
 
   function typeKeyword(text: string): void {
     draftKeyword.value = text
     cancelSearch()
-    debounce = setTimeout(() => {
-      debounce = null
-      apply({ kind: kind.value, keyword: text.trim() })
-    }, SEARCH_DEBOUNCE_MS)
+    debounce = setTimeout(searchNow, SEARCH_DEBOUNCE_MS)
+  }
+
+  function clearSearch(): void {
+    draftKeyword.value = ''
+    searchNow()
   }
 
   watch([() => route.name, () => route.query], () => {
     if (route.name !== 'assets') return cancelSearch()
-    const selection = readSelection(route.query)
-    if (
-      selection.kind === kind.value &&
-      selection.keyword === library.keyword.value
-    )
-      return
+    const { kind: nextKind, keyword } = readSelection(route.query)
+    if (nextKind === kind.value && keyword === library.keyword.value) return
     cancelSearch()
-    kind.value = selection.kind
-    draftKeyword.value = selection.keyword
-    void library.reload(selection.kind, selection.keyword)
+    kind.value = nextKind
+    draftKeyword.value = keyword
+    void library.reload(nextKind, keyword)
   })
 
   onMounted(() => void library.reload(initial.kind, initial.keyword))
   onUnmounted(cancelSearch)
-  return { kind, draftKeyword, selectKind, typeKeyword }
+  return { kind, draftKeyword, selectKind, typeKeyword, searchNow, clearSearch }
 }

@@ -58,8 +58,7 @@ export function createAssetsActions(
     const target = detail.value
     if (target === null) return
     if (!(await library.rename(target.id, name))) return
-    // 详情面上的那份也要换掉：不换的话标题与元信息还停在旧名字上
-    detail.value = { ...target, name }
+    if (detail.value?.id === target.id) detail.value = { ...detail.value, name }
     toast.success('已改名')
   }
 
@@ -117,8 +116,8 @@ function askToDelete(
   return confirm.ask({
     title: '删除素材',
     message:
-      `「${row.name}」的字节会一并删掉，不可恢复。⚠ 删除不检查有没有人在用：` +
-      '正在引用它的大屏会显示「取不到」，而不会有任何一处报错。',
+      `「${row.name}」会永久删除。系统无法核实全部引用。` +
+      '删除后，正在引用它的大屏和孪生将无法加载该素材。',
     confirmText: '删除',
     danger: true,
   })
@@ -144,7 +143,7 @@ async function recompressOne(deps: RecompressDeps, row: Asset): Promise<void> {
   try {
     const saved = await deps.library.recompress(row.id)
     if (saved === null) return
-    deps.detail.value = saved
+    if (deps.detail.value?.id === row.id) deps.detail.value = saved
     deps.toast.success('已排进压缩队列，压好会自动出现')
   } finally {
     deps.isRecompressing.value = false

@@ -1,7 +1,7 @@
 /**
  * @fileoverview 上传队列：多个文件一个接一个传，每个都带进度、可整体中止。
  *
- * ⚠ 串行而不是并发：素材里最大的一档是 256MB 的模型，几个一起传会把上行带宽
+ * ⚠ 串行而不是并发：素材里最大的一档是 2 GiB 的模型，几个一起传会把上行带宽
  * 分光，表现是每一条进度都在爬而没有一条传得完。串行还让「现在传的是哪个」
  * 这件事在界面上有唯一答案。
  * ⚠ 队列 id 用自增计数而不是 `crypto.randomUUID()`：后者只在安全上下文里有，
@@ -13,10 +13,12 @@ import type { ComputedRef, Ref } from 'vue'
 
 import type { Asset } from '@/api/assets'
 import { uploadAsset } from '@/api/assets'
+import { TransportError } from '@/api/client'
 import { messageOf } from './assetLoading'
 
 /** 一个文件在队列里的状态。 */
-export type UploadStatus = 'waiting' | 'uploading' | 'done' | 'failed'
+export type UploadStatus =
+  'waiting' | 'uploading' | 'confirming' | 'done' | 'failed' | 'cancelled'
 
 /** 队列里的一项。 */
 export interface UploadJob {
@@ -30,6 +32,8 @@ export interface UploadJob {
   status: UploadStatus
   /** 失败原因；其余状态是空串。 */
   error: string
+  /** 模型还在等待异步压缩。 */
+  pendingVariants?: boolean
 }
 
 export interface AssetUploads {
@@ -42,6 +46,8 @@ export interface AssetUploads {
   enqueue: (kind: AssetKind, files: readonly File[]) => Promise<Asset[]>
   /** 中止在途上传并清空队列；关闭弹窗与卸载时都要调。 */
   abort: () => void
+  /** 取消尚未开始确认的上传，保留本批结果。 */
+  cancelUnconfirmed: () => void
   /** 把已结束的项从列表里摘掉，在途的不动。 */
   clearFinished: () => void
 }
@@ -53,8 +59,12 @@ interface Queue {
   sequence: number
 }
 
-function isRunning(job: UploadJob): boolean {
-  return job.status === 'waiting' || job.status === 'uploading'
+export function isRunningUpload(job: UploadJob): boolean {
+  return (
+    job.status === 'waiting' ||
+    job.status === 'uploading' ||
+    job.status === 'confirming'
+  )
 }
 
 /**
@@ -110,19 +120,31 @@ async function runOne(
   signal: AbortSignal,
 ): Promise<Asset | null> {
   patch(queue, job.id, { status: 'uploading' })
+  let confirming = false
   try {
     const saved = await uploadAsset(job.kind, file, {
       signal,
       onProgress: ({ loaded }) => patch(queue, job.id, { loaded }),
+      onConfirming: () => {
+        confirming = true
+        patch(queue, job.id, { status: 'confirming', loaded: job.sizeBytes })
+      },
     })
-    patch(queue, job.id, { status: 'done', loaded: job.sizeBytes })
+    if (signal.aborted) return null
+    patch(queue, job.id, {
+      status: 'done',
+      loaded: job.sizeBytes,
+      pendingVariants: saved.variants.some((item) => item.status === 'pending'),
+    })
     return saved
   } catch (caught) {
-    // 中止是用户自己按的，不是失败——那时整个队列都要没，不留一行红字
     if (signal.aborted) return null
     patch(queue, job.id, {
       status: 'failed',
-      error: messageOf(caught, '上传失败，请重试'),
+      error:
+        confirming && caught instanceof TransportError
+          ? '入库结果待确认，请先刷新素材列表核对，再决定是否重传'
+          : messageOf(caught, '上传失败，请重试'),
     })
     return null
   }
@@ -151,6 +173,16 @@ async function drain(
     if (asset !== null) saved.unshift(asset)
   }
   return saved
+}
+
+/** 停止未确认的文件，并保留上传记录。 */
+function cancelUnconfirmed(queue: Queue): void {
+  if (queue.jobs.value.some((job) => job.status === 'confirming')) return
+  queue.pending?.abort()
+  queue.pending = null
+  queue.jobs.value = queue.jobs.value.map((job) =>
+    isRunningUpload(job) ? { ...job, status: 'cancelled' } : job,
+  )
 }
 
 /** 装一个上传队列。 */
@@ -188,14 +220,15 @@ export function createUploads(): AssetUploads {
 
   return {
     jobs: queue.jobs,
-    isBusy: computed(() => queue.jobs.value.some(isRunning)),
+    isBusy: computed(() => queue.jobs.value.some(isRunningUpload)),
     finishedCount: computed(
-      () => queue.jobs.value.filter((job) => !isRunning(job)).length,
+      () => queue.jobs.value.filter((job) => !isRunningUpload(job)).length,
     ),
     enqueue,
     abort,
+    cancelUnconfirmed: () => cancelUnconfirmed(queue),
     clearFinished: () => {
-      queue.jobs.value = queue.jobs.value.filter(isRunning)
+      queue.jobs.value = queue.jobs.value.filter(isRunningUpload)
     },
   }
 }
