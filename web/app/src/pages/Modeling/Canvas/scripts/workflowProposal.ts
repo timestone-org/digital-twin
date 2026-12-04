@@ -107,6 +107,18 @@ export interface CheckedDraft {
   isValidated: boolean
 }
 
+export function proposalBlockReason(
+  input: { graph: ModelingGraph; applyBlockReason: string },
+  draft: CheckedDraft | null,
+): string {
+  if (draft === null) return ''
+  if (input.applyBlockReason) return input.applyBlockReason
+  if (input.graph !== draft.base) return '画布已改变，请基于当前草稿重新生成。'
+  if (!draft.preview.changes.length) return '这份建议没有改动画布。'
+  if (draft.preview.problems.length) return '请先处理校验问题。'
+  return draft.isValidated ? '' : '尚未通过平台校验。'
+}
+
 export function prepareDraft(
   current: ModelingGraph,
   operators: Operators,

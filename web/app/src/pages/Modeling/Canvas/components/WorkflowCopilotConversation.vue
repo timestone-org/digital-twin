@@ -2,13 +2,15 @@
 /** @fileoverview 工作流对话的消息、起步问题与输入区。 */
 import { DtButton, DtIcon, DtNotice, DtTextarea } from '@dt/ui'
 import { computed, nextTick, ref, watch } from 'vue'
-
-import type { WorkflowCopilotMessage } from '../scripts/workflowCopilotView'
+import type {
+  WorkflowCopilotMessage,
+  WorkflowCopilotPhase,
+} from '../scripts/workflowCopilotView'
 
 const props = defineProps<{
   messages: readonly WorkflowCopilotMessage[]
   error: string
-  isLoading: boolean
+  phase: WorkflowCopilotPhase | null
   feedbackAvailable: boolean
   requestBlockReason?: string | undefined
 }>()
@@ -21,6 +23,12 @@ const emit = defineEmits<{
 
 const MAX_PROMPT_LENGTH = 2000
 const BOTTOM_DISTANCE = 48
+const PHASE_LABELS: Record<WorkflowCopilotPhase, string> = {
+  submitting: '正在等待工作流助手…',
+  reading_context: '正在读取工作流上下文…',
+  waiting_for_model: '正在等待模型答复…',
+  validating: '正在检查模型建议…',
+}
 const STARTERS = [
   {
     label: '从分析目标搭建',
@@ -41,9 +49,10 @@ const composer = ref<HTMLFormElement | null>(null)
 const transcript = ref<HTMLDivElement | null>(null)
 const isFollowing = ref(true)
 const requestMessage = computed(() => props.requestBlockReason?.trim() ?? '')
+const isLoading = computed(() => props.phase !== null)
 const canSubmit = computed(
   () =>
-    !props.isLoading &&
+    !isLoading.value &&
     requestMessage.value.length === 0 &&
     draft.value.trim().length > 0 &&
     draft.value.length <= MAX_PROMPT_LENGTH,
@@ -59,7 +68,7 @@ function followLatest(): void {
 }
 
 watch(
-  () => [props.messages.length, props.messages.at(-1)?.text, props.isLoading],
+  () => [props.messages.length, props.messages.at(-1)?.text, props.phase],
   followLatest,
   { flush: 'post' },
 )
@@ -165,9 +174,9 @@ function submitShortcut(event: KeyboardEvent): void {
         <p class="copilot-conversation__text">{{ item.text }}</p>
       </div>
 
-      <p v-if="isLoading" class="copilot-conversation__pending">
+      <p v-if="phase !== null" class="copilot-conversation__pending">
         <DtIcon name="workflow" :size="14" aria-hidden="true" />
-        正在生成建议…
+        {{ PHASE_LABELS[phase] }}
       </p>
     </div>
 

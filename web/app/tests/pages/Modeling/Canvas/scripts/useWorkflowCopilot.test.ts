@@ -151,9 +151,14 @@ describe('工作流助手的独立草稿', () => {
     const { copilot, wrapper } = setupCopilot()
     const pending = copilot.submit('旧问题')
     await flushPromises()
-    const signal = vi.mocked(requestWorkflowProposal).mock.calls[0]?.[1]
+    const [, signal, onPhase] =
+      vi.mocked(requestWorkflowProposal).mock.calls[0] ?? []
+    onPhase?.('waiting_for_model')
+    expect(copilot.phase.value).toBe('waiting_for_model')
     copilot.cancel()
     expect(signal?.aborted).toBe(true)
+    onPhase?.('validating')
+    expect(copilot.phase.value).toBeNull()
     await copilot.submit('新问题')
     resolveOld({ reply: '旧回复', proposal: null })
     await pending

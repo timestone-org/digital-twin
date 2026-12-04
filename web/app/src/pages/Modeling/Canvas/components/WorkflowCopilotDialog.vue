@@ -7,6 +7,7 @@ import type {
   WorkflowCopilotContext,
   WorkflowCopilotMessage,
   WorkflowCopilotOptimizationView,
+  WorkflowCopilotPhase,
   WorkflowCopilotProposal,
 } from '../scripts/workflowCopilotView'
 import WorkflowCopilotConversation from './WorkflowCopilotConversation.vue'
@@ -16,7 +17,7 @@ import WorkflowCopilotReview from './WorkflowCopilotReview.vue'
 const props = defineProps<{
   open: boolean
   messages: readonly WorkflowCopilotMessage[]
-  isLoading: boolean
+  phase: WorkflowCopilotPhase | null
   error: string
   context: WorkflowCopilotContext
   proposal: WorkflowCopilotProposal | null
@@ -44,6 +45,7 @@ const emit = defineEmits<{
 }>()
 
 const draft = ref('')
+const isLoading = computed(() => props.phase !== null)
 const REVIEW_VIEWS = [
   { value: 'run', label: '运行与结果' },
   { value: 'proposal', label: '画布与建议' },
@@ -75,7 +77,7 @@ const panelStyle = { height: 'min(45rem, calc(100dvh - 3rem))' }
 const cannotApply = computed(
   () =>
     props.isApplyDisabled ||
-    props.isLoading ||
+    isLoading.value ||
     props.proposal === null ||
     props.proposal.changes.length === 0,
 )
@@ -103,7 +105,7 @@ function apply(): void {
         v-model:draft="draft"
         :messages="messages"
         :error="error"
-        :is-loading="isLoading"
+        :phase="phase"
         :feedback-available="
           context.feedback !== null && context.includeFeedback
         "

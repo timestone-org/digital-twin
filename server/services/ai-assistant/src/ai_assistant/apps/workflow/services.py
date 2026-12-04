@@ -2,7 +2,10 @@
 
 import asyncio
 import json
+from collections.abc import AsyncGenerator
+from contextlib import aclosing
 from pathlib import Path
+from typing import Literal
 
 from langchain_core.messages import HumanMessage, SystemMessage
 from pydantic import JsonValue, ValidationError
@@ -25,6 +28,7 @@ from ai_assistant.apps.workflow.feedback import (
     saved_compute_key,
 )
 from ai_assistant.apps.workflow.schemas import (
+    WorkflowProposal,
     WorkflowProposalIn,
     WorkflowProposalOut,
 )
@@ -37,6 +41,7 @@ from llmcore.skills.loader import read_resource, read_skill
 _PROPOSAL_BUDGET_S = 140
 _MAX_REQUEST_CHARS = 36_000
 _MAX_REPLY_CHARS = 100_000
+_MAX_DIALOGUE_CHARS = 3200
 _MODEL_CONTEXT_BOUND = 100_000
 _MAX_CATALOG_CHARS = 10_000
 _CONTEXT_FIELD_MARGIN = 64
@@ -60,6 +65,14 @@ _PRIVATE_KEYS = frozenset(
 )
 _SKILL_DIR = Path(__file__).parent / "skills" / "analysis-workflow"
 _PATTERNS = "references/analysis-patterns.md"
+
+WorkflowPhase = Literal["reading_context", "waiting_for_model", "validating"]
+
+
+class _ModelReply(WorkflowProposalOut):
+    """模型可在纯对话时省略提案。"""
+
+    proposal: WorkflowProposal | None = None
 
 
 def load_instructions() -> str:
@@ -106,13 +119,30 @@ def _parse_reply(text: str) -> WorkflowProposalOut:
     body = text.strip()
     if len(body) > _MAX_REPLY_CHARS:
         raise WorkflowProposalUnavailable("模型给出的候选方案过长，请缩小范围")
-    if body.startswith("```") and body.endswith("```"):
-        first, _, body = body[:-3].partition("\n")
-        if first not in {"```", "```json"}:
+    if body.startswith("<think>"):
+        _, _, body = body.partition("</think>")
+        body = body.strip()
+    if not body or "<think>" in body or "</think>" in body:
+        raise WorkflowProposalUnavailable("模型未返回可显示的工作流回复")
+    if body.startswith(("```", "{", "[")):
+        return _parse_structured_reply(body)
+    if len(body) > _MAX_DIALOGUE_CHARS:
+        raise WorkflowProposalUnavailable("模型给出的回复过长，请缩小范围")
+    return WorkflowProposalOut(reply=body, proposal=None)
+
+
+def _parse_structured_reply(body: str) -> WorkflowProposalOut:
+    if body.startswith("```"):
+        language, _, content = body[:-3].partition("\n")
+        if not body.endswith("```") or language.casefold() not in {
+            "```",
+            "```json",
+        }:
             raise WorkflowProposalUnavailable("模型未返回可校验的工作流建议")
+        body = content
     try:
-        return WorkflowProposalOut.model_validate_json(body)
-    except (ValidationError, ValueError) as error:
+        return _ModelReply.model_validate_json(body)
+    except ValidationError as error:
         raise WorkflowProposalUnavailable(
             "模型未返回可校验的工作流建议"
         ) from error
@@ -167,12 +197,12 @@ async def _read_catalog(
         raise PlatformUnavailable("平台算子目录无法识别") from error
 
 
-async def _generate(
+async def _read_prompt(
     container: Container,
     headers: dict[str, str],
     request: WorkflowProposalIn,
     instructions: str,
-) -> WorkflowProposalOut:
+) -> tuple[str, list[OperatorSpec]]:
     context: dict[str, object] = {
         "graph": _draft_context(request),
         "history": [
@@ -200,12 +230,13 @@ async def _generate(
         container.settings.model_context_tokens,
         relevant,
     )
-    answer = await container.workflow_model.respond(
-        choice=ModelChoice(),
-        messages=[SystemMessage(instructions), HumanMessage(prompt)],
-        tools=(),
-    )
-    result = _parse_reply(text_of(answer))
+    return prompt, operators
+
+
+def _checked_reply(
+    text: str, operators: list[OperatorSpec]
+) -> WorkflowProposalOut:
+    result = _parse_reply(text)
     if result.proposal is not None and not graph_is_supported(
         result.proposal, operators
     ):
@@ -225,10 +256,41 @@ async def generate_proposal(
 
     Args: container, headers, request, instructions。
     """
+    async with aclosing(
+        proposal_updates(container, headers, request, instructions)
+    ) as updates:
+        async for update in updates:
+            if isinstance(update, WorkflowProposalOut):
+                return update
+    raise WorkflowProposalUnavailable("模型未返回工作流回复")
+
+
+async def proposal_updates(
+    container: Container,
+    headers: dict[str, str],
+    request: WorkflowProposalIn,
+    instructions: str,
+) -> AsyncGenerator[WorkflowPhase | WorkflowProposalOut, None]:
+    """报告生成建议的阶段并交回校验后的结果。
+
+    Args: container, headers, request, instructions。
+    """
     try:
         async with asyncio.timeout(_PROPOSAL_BUDGET_S):
-            return await _generate(container, headers, request, instructions)
+            yield "reading_context"
+            prompt, operators = await _read_prompt(
+                container, headers, request, instructions
+            )
+            yield "waiting_for_model"
+            answer = await container.workflow_model.respond(
+                choice=ModelChoice(),
+                messages=[SystemMessage(instructions), HumanMessage(prompt)],
+                tools=(),
+            )
+            yield "validating"
+            result = _checked_reply(text_of(answer), operators)
     except TimeoutError as error:
         raise WorkflowProposalTimedOut(
             "生成工作流建议超时，请稍后再试"
         ) from error
+    yield result

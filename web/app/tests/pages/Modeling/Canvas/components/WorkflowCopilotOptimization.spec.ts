@@ -88,7 +88,7 @@ function mountDialog(view: WorkflowCopilotOptimizationView = optimization) {
     props: {
       open: true,
       messages: [],
-      isLoading: false,
+      phase: null,
       error: '',
       context: {
         nodeCount: 6,

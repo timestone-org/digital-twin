@@ -20,7 +20,7 @@ function mountDialog() {
     props: {
       open: true,
       messages: [],
-      isLoading: false,
+      phase: null,
       error: '',
       context,
       proposal: null,
@@ -70,12 +70,28 @@ it('显示本次运行的错误并允许取消在途请求', async () => {
   expect(wrapper.text()).toContain('重采样缺少时间列')
   await wrapper.get('input[type="checkbox"]').setValue(false)
   expect(wrapper.emitted('set-feedback')).toEqual([[false]])
-  await wrapper.setProps({ isLoading: true })
+  await wrapper.setProps({ phase: 'submitting' })
   expect(
     wrapper.get('input[type="checkbox"]').attributes('disabled'),
   ).toBeDefined()
   await action(wrapper, '停止').trigger('click')
   expect(wrapper.emitted('cancel')).toEqual([[]])
+})
+
+it('随回合阶段更新对话状态，收到答复后清除等待提示', async () => {
+  const wrapper = mountDialog()
+  await wrapper.setProps({ phase: 'reading_context' })
+  expect(wrapper.get('[role="log"]').text()).toContain('正在读取工作流上下文')
+  await wrapper.setProps({ phase: 'waiting_for_model' })
+  expect(wrapper.get('[role="log"]').text()).toContain('正在等待模型答复')
+  await wrapper.setProps({ phase: 'validating' })
+  expect(wrapper.get('[role="log"]').text()).toContain('正在检查模型建议')
+  await wrapper.setProps({
+    phase: null,
+    messages: [{ id: '1', role: 'assistant', text: '请确认目标列。' }],
+  })
+  expect(wrapper.get('[role="log"]').text()).toContain('请确认目标列。')
+  expect(wrapper.get('[role="log"]').text()).not.toContain('正在检查模型建议')
 })
 
 it('明确显示变更、校验问题和草稿过期原因，应用由用户触发', async () => {
@@ -100,10 +116,10 @@ it('明确显示变更、校验问题和草稿过期原因，应用由用户触�
   })
   expect(wrapper.text()).toContain('请确认目标列')
   expect(wrapper.text()).toContain('比较相同测试时间窗内的误差')
-  await wrapper.setProps({ isLoading: true })
+  await wrapper.setProps({ phase: 'validating' })
   expect(wrapper.text()).toContain('正在校验画布建议')
   expect(action(wrapper, '应用到画布').attributes('disabled')).toBeDefined()
-  await wrapper.setProps({ isLoading: false })
+  await wrapper.setProps({ phase: null })
   expect(wrapper.text()).toContain('画布已更新')
   expect(action(wrapper, '应用到画布').attributes('disabled')).toBeDefined()
   expect(wrapper.emitted('apply')).toBeUndefined()

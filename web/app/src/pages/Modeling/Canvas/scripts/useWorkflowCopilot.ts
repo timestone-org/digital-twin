@@ -8,11 +8,15 @@ import type {
 import { computed, onBeforeUnmount, ref, shallowRef } from 'vue'
 import { requestWorkflowProposal } from '@/api/modelingCopilot'
 import { describeError } from '@/composables/useAsyncList'
-import type { WorkflowCopilotMessage } from './workflowCopilotView'
+import type {
+  WorkflowCopilotMessage,
+  WorkflowCopilotPhase,
+} from './workflowCopilotView'
 import {
   checkProposal,
   type CheckedDraft,
   prepareDraft,
+  proposalBlockReason,
   proposalInput,
 } from './workflowProposal'
 
@@ -33,6 +37,7 @@ function createState() {
     messages: ref<WorkflowCopilotMessage[]>([]),
     error: ref(''),
     includeFeedback: ref(true),
+    phase: ref<WorkflowCopilotPhase>('submitting'),
     draft: shallowRef<CheckedDraft | null>(null),
     active: shallowRef<AbortController | null>(null),
     messageId: 0,
@@ -61,15 +66,6 @@ function blockedRequest(input: CopilotSource): string {
   return input.operators.size === 0 ? '算子库尚未就绪。' : ''
 }
 
-function reasonOf(input: CopilotSource, draft: CheckedDraft | null): string {
-  if (draft === null) return ''
-  if (input.applyBlockReason) return input.applyBlockReason
-  if (input.graph !== draft.base) return '画布已改变，请基于当前草稿重新生成。'
-  if (!draft.preview.changes.length) return '这份建议没有改动画布。'
-  if (draft.preview.problems.length) return '请先处理校验问题。'
-  return draft.isValidated ? '' : '尚未通过平台校验。'
-}
-
 function makeRequest(
   state: CopilotState,
   input: CopilotSource,
@@ -96,31 +92,41 @@ async function requestAndCheck(
   body: WorkflowProposalRequest,
   request: AbortController,
 ): Promise<void> {
-  const result = await requestWorkflowProposal(body, request.signal)
+  const result = await requestWorkflowProposal(
+    body,
+    request.signal,
+    (phase) => {
+      if (state.active.value === request) state.phase.value = phase
+    },
+  )
   if (state.active.value !== request) return
   add(state, 'assistant', result.reply)
   if (result.proposal === null) return
 
-  const prepared = prepareDraft(input.graph, input.operators, result.proposal)
+  const { pipelineId, graph, operators } = input
+  const prepared = prepareDraft(graph, operators, result.proposal)
   state.draft.value = prepared
   if (prepared.preview.problems.length || !prepared.preview.changes.length)
     return
 
-  const checked = await checkProposal(
-    input.pipelineId,
-    prepared,
-    request.signal,
-  )
+  state.phase.value = 'validating'
+  const checked = await checkProposal(pipelineId, prepared, request.signal)
   if (state.active.value === request) state.draft.value = checked
 }
 
 async function submit(
   state: CopilotState,
-  input: CopilotSource,
+  source: CopilotSource,
   prompt: string,
+  runs?: AnalysisRuns,
 ): Promise<void> {
+  const input =
+    runs === undefined
+      ? source
+      : { ...source, feedback: runs.run, baselineRunId: runs.baselineRunId }
   if (state.active.value !== null || !prompt.trim() || blockedRequest(input))
     return
+  if (runs !== undefined) state.includeFeedback.value = true
   const body = makeRequest(state, input, prompt.trim())
   state.error.value = ''
   if (
@@ -131,6 +137,7 @@ async function submit(
   }
 
   const request = new AbortController()
+  state.phase.value = 'submitting'
   state.active.value = request
   state.draft.value = null
   add(state, 'user', body.prompt)
@@ -152,7 +159,7 @@ export function useWorkflowCopilot(
   const state = createState()
   const isLoading = computed(() => state.active.value !== null)
   const applyBlockReason = computed(() =>
-    reasonOf(current(), state.draft.value),
+    proposalBlockReason(current(), state.draft.value),
   )
 
   function cancel(): void {
@@ -180,19 +187,12 @@ export function useWorkflowCopilot(
     error: state.error,
     includeFeedback: state.includeFeedback,
     isLoading,
+    phase: computed(() => (isLoading.value ? state.phase.value : null)),
     proposal: computed(() => state.draft.value?.preview ?? null),
     requestBlockReason: computed(() => blockedRequest(current())),
     applyBlockReason,
-    submit: (prompt: string, runs?: AnalysisRuns) => {
-      const input = current()
-      if (runs === undefined) return submit(state, input, prompt)
-      state.includeFeedback.value = true
-      return submit(
-        state,
-        { ...input, feedback: runs.run, baselineRunId: runs.baselineRunId },
-        prompt,
-      )
-    },
+    submit: (prompt: string, runs?: AnalysisRuns) =>
+      submit(state, current(), prompt, runs),
     apply,
     cancel,
     reset,
