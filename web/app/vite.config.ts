@@ -5,6 +5,7 @@ import vue from '@vitejs/plugin-vue'
 import { defineConfig, loadEnv } from 'vite'
 import { parseAiEnabled } from './src/config/aiFeatures'
 import { parseLiveCardLimit } from './src/config/liveCardLimit'
+import { CHUNK_WARNING_LIMIT_KB, chunkBudget } from './vite-plugins/chunkBudget'
 import { fontAssets } from './vite-plugins/fontAssets'
 import { umoAssets } from './vite-plugins/umoAssets'
 
@@ -31,10 +32,10 @@ export default defineConfig(({ mode }) => {
   parseAiEnabled(env.VITE_AI_ENABLED)
   return {
     base: '/ai/',
-    worker: { format: 'es' },
+    worker: { format: 'es', plugins: () => [chunkBudget()] },
     // 图表注册表必须共享一个 ESM 实例，预构建的子入口可能重复加载带版本号与裸 URL 的核心。
     optimizeDeps: { exclude: ['echarts', 'zrender'] },
-    plugins: [vue(), tailwind(), umoAssets(), fontAssets()],
+    plugins: [vue(), tailwind(), umoAssets(), fontAssets(), chunkBudget()],
     resolve: {
       alias: {
         '@': fileURLToPath(new URL('./src', import.meta.url)),
@@ -59,11 +60,8 @@ export default defineConfig(({ mode }) => {
     build: {
       target: 'es2022',
       sourcemap: true,
-      // ⚠ 抬过 rollup 那条 500 kB 的泛用提醒，不是放宽预算：真正的预算是
-      // `scripts/gates/check_bundle_budget.py` 判的**首屏 gzip**（JS 300 KB /
-      // CSS 100 KB），而这条提醒量的是任意分片压缩前的体积——唯一超它的是
-      // 懒加载的 three 那一块，首屏根本不下载。留着它只会让构建日志天天黄一行。
-      chunkSizeWarningLimit: 800,
+      // 分块硬限由 chunkBudget 执行，首屏 gzip 由 CI 单独计量。
+      chunkSizeWarningLimit: CHUNK_WARNING_LIMIT_KB,
     },
   }
 })

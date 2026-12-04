@@ -3,8 +3,9 @@
  * 且草稿里越界的宽高先夹回服务端收得下的区间。
  */
 import type { DashboardPayload } from '@dt/contracts'
-import { describe, expect, it } from 'vitest'
-import { shallowRef } from 'vue'
+import { enableAutoUnmount, mount } from '@vue/test-utils'
+import { afterEach, describe, expect, it } from 'vitest'
+import { defineComponent, shallowRef } from 'vue'
 
 import { useEditorCanvasState } from '@/pages/DashboardEditor/scripts/useEditorCanvasState'
 import { useEditorChrome } from '@/pages/DashboardEditor/scripts/useEditorChrome'
@@ -29,17 +30,25 @@ function payload(): DashboardPayload {
   }
 }
 
-function setup() {
-  const dashboard = shallowRef<DashboardPayload | null>(payload())
-  const meta = useEditorMeta(dashboard)
-  const chrome = useEditorChrome(dashboard, meta)
-  const canvas = useEditorCanvasState(dashboard, meta.draft)
-  return { meta, chrome, canvas }
+enableAutoUnmount(afterEach)
+
+function mountEditor() {
+  const host = defineComponent({
+    setup() {
+      const dashboard = shallowRef<DashboardPayload | null>(payload())
+      const meta = useEditorMeta(dashboard)
+      const chrome = useEditorChrome(dashboard, meta)
+      const canvas = useEditorCanvasState(dashboard, meta.draft)
+      return { editor: { meta, chrome, canvas } }
+    },
+    render: () => null,
+  })
+  return mount(host).vm.editor
 }
 
 describe('画布尺寸', () => {
   it('改了草稿里的设计宽度，画布当场跟着变', () => {
-    const { chrome, canvas } = setup()
+    const { chrome, canvas } = mountEditor()
 
     chrome.setField('designWidth', 2560)
 
@@ -47,7 +56,7 @@ describe('画布尺寸', () => {
   })
 
   it('越界的设计尺寸夹回 320–20000，不让保存吃一个笼统的 422', () => {
-    const { chrome, meta } = setup()
+    const { chrome, meta } = mountEditor()
 
     chrome.setField('designHeight', 300)
     chrome.setField('designWidth', 50000)

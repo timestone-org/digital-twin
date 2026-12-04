@@ -249,6 +249,12 @@ const NO_POINTS: Page<CollectPoint> = { items: [], total: 0, page: 1, size: 50 }
 beforeEach(() => {
   setActivePinia(createPinia())
   vi.spyOn(collectApi, 'listPoints').mockResolvedValue(NO_POINTS)
+  vi.spyOn(collectApi, 'listSources').mockResolvedValue({
+    items: [],
+    total: 0,
+    page: 1,
+    size: 200,
+  })
   guard.leave = null
   controls = makeControls()
   stub.page = controls.page

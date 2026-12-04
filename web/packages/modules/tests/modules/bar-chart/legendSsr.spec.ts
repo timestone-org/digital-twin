@@ -1,17 +1,6 @@
 /**
- * @fileoverview 拿**真 echarts** 跑一遍 SSR，断言逐行状态那几条图例真的被画出来了。
- *
- * ⚠ 这一条是别处抓不到的：本族其余用例把 echarts 整包打桩、断言的是 option 对象的形状，
- * 而这里错的是「这份完全合法的 option 交给真 echarts 之后画不出来」。
- * echarts 的图例只认两条认领路径——名字等于某条 `series.name`，或名字在该系列的
- * 原始 data 里。两条都不中的图例项 `_createItem` 根本不会被调用：图例项不存在，
- * dev 构建下每渲染一次刷一句 `series not exists` 的 warn，生产构建下连这个都没有。
- * 柱族走的是前一条：非 ok 的行 series 照常进 option、`data` 给空数组，
- * 名字由 series 自己带着。
- * ⚠ 这里显式 `use` 一遍组件而不是走 `shared/chart/echarts.ts`：那一份只装了
- * CanvasRenderer，而 SSR 要的是 SVGRenderer；装配点本身另有用例守着。
- * ⚠ 最后那条反证不能省：不跑一次「名字对不上」的对照，本文件在实现退化成
- * 「图例照单全收」时会继续全绿。
+ * @fileoverview 柱图状态图例的真实 ECharts 渲染契约。
+ * 图表约定见 docs/MODULE_BAR_CHART_DESIGN.md。
  */
 import { BarChart, LineChart } from 'echarts/charts'
 import {
@@ -22,7 +11,7 @@ import {
 } from 'echarts/components'
 import * as echarts from 'echarts/core'
 import { SVGRenderer } from 'echarts/renderers'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 
 import {
   BAR_ITEMS_KEY,
@@ -130,6 +119,9 @@ describe('真 echarts 画得出逐行状态没有', () => {
   })
 
   it('反证：名字对不上任何一条 series.name 的图例项根本不会被创建', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    onTestFinished(() => warn.mockRestore())
+
     const svg = renderSvg({
       legend: { data: [{ name: '接得上' }, { name: '对不上' }] },
       xAxis: { type: 'category', data: ['甲'] },
@@ -139,5 +131,9 @@ describe('真 echarts 画得出逐行状态没有', () => {
 
     expect(svg).toContain('接得上')
     expect(svg).not.toContain('对不上')
+    expect(warn).toHaveBeenCalledTimes(1)
+    expect(warn).toHaveBeenCalledWith(
+      '对不上 series not exists. Legend data should be same with series name or data name.',
+    )
   })
 })

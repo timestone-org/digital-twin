@@ -1,19 +1,6 @@
 /**
- * @fileoverview 把 `buildPieOption` 出的 option 交给**真 echarts** 跑一遍 SSR
- * （`renderer: 'svg'` + `ssr: true` + `renderToSVGString()`），断言逐片状态那几条
- * 图例真的被画在了 SVG 上。
- *
- * ⚠ 这一条是本族其余用例抓不到的一类：那几份把 echarts 整包打了桩、断言的是 option
- * 对象的形状，而这里错的是「这份完全合法的 option 交给真 echarts 之后画不出来」。
- * 图例只认两条认领路径——名字等于某条 `series.name`，或名字在该系列的原始 `data` 里。
- * 两条都不中的图例项 `_createItem` 根本不会被调用：图例项不存在，dev 构建下每渲一次
- * 刷一句 warn，生产构建下连这个都没有。饼族走的是后一条：没读数的那几片以 `value: null`
- * 占着 `series.data` 的位置，名字由数据项自己带着。
- * ⚠ 这里按需 `use()` 一份带 SVGRenderer 的清单，而不是走 `shared/chart/echarts.ts`：
- * 那一份只装了 CanvasRenderer（canvas 在 node 里出不了可断言的文本）。注册清单要与
- * 渲染真正用到的逐项对应，整包 `import * as echarts` 会把所有组件都装上，测不出真实条件。
- * ⚠ 末尾那条反证不能省：不跑一次「名字只在 legend.data 里、不在 series.data 里」的
- * 对照，本文件在实现退化回「没读数的片不进 series.data」时会继续全绿。
+ * @fileoverview 饼图逐片状态图例的真实 ECharts 渲染契约。
+ * 图表约定见 docs/MODULE_PIE_CHART_DESIGN.md。
  */
 import { PieChart } from 'echarts/charts'
 import {
@@ -23,7 +10,7 @@ import {
 } from 'echarts/components'
 import { init, use, type ECharts } from 'echarts/core'
 import { SVGRenderer } from 'echarts/renderers'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 
 import { buildPieOption } from '../../../src/modules/pie-chart/option'
 import {
@@ -128,11 +115,26 @@ describe('真 echarts 画得出逐片状态没有', () => {
   })
 
   it('反证：名字只挂在 legend.data 上、不在 series.data 里时，那两条一个字都画不出来', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    onTestFinished(() => warn.mockRestore())
+
     const views = viewsOf(['ok', 'pending', 'error'])
     const svg = renderSvg(dropBlankSlices(optionOf(views)))
 
     expect(svg).toContain('光伏')
     expect(svg).not.toContain(`市电（${SLICE_NOTES.pending}）`)
     expect(svg).not.toContain(`储能（${SLICE_NOTES.error}）`)
+    expect(warn.mock.calls).toEqual([
+      [
+        expect.stringContaining(
+          `市电（${SLICE_NOTES.pending}） series not exists.`,
+        ),
+      ],
+      [
+        expect.stringContaining(
+          `储能（${SLICE_NOTES.error}） series not exists.`,
+        ),
+      ],
+    ])
   })
 })

@@ -40,6 +40,14 @@ beforeAll(async () => {
   const emptyDirectory = { page: 1, size: 200, total: 0, items: [] }
   vi.spyOn(hvac, 'listRooms').mockResolvedValue(emptyDirectory)
   vi.spyOn(hvac, 'listAcUnits').mockResolvedValue(emptyDirectory)
+  vi.spyOn(hvac, 'getStartupBatches').mockResolvedValue({
+    items: [],
+    current: null,
+    coverage: [],
+    expected_fingerprint: 'fp',
+    is_stale: false,
+    source_range: null,
+  })
   vi.spyOn(api, 'getModelingBdmCapabilities').mockResolvedValue({
     is_configured: true,
     timezone: 'Asia/Shanghai',

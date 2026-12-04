@@ -50,7 +50,17 @@ it(
         path.join(assetRoot, 'mermaid/mermaid.min.js'),
         'utf8',
       )
-      expect(mermaid).toContain('3.4.17')
+      const requireFromMermaid = createRequire(require.resolve('mermaid'))
+      const sanitizer: unknown = requireFromMermaid('dompurify')
+      if (
+        typeof sanitizer !== 'function' ||
+        !('version' in sanitizer) ||
+        typeof sanitizer.version !== 'string'
+      ) {
+        throw new Error('无法读取 Mermaid 解析到的 DOMPurify 版本')
+      }
+      expect(sanitizer.version).toMatch(/^\d+\.\d+\.\d+\b/)
+      expect(mermaid).toContain(`.version=${JSON.stringify(sanitizer.version)}`)
       expect(mermaid).toContain('0.18.2')
       expect(mermaid).toContain('globalThis.mermaid')
       expect(

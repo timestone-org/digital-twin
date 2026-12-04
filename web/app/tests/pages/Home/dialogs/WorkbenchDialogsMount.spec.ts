@@ -12,6 +12,7 @@ import type { VueWrapper } from '@vue/test-utils'
 import { PERMISSION_CODES } from '@dt/contracts'
 
 import * as dashboardApi from '@/api/dashboard'
+import * as shareApi from '@/api/dashboardShare'
 import { listDashboardTemplates } from '@/api/dashboardTemplates'
 import { listProjectThemes } from '@/api/projectThemes'
 import { listRuntimeParams } from '@/api/runtimeParams'
@@ -163,9 +164,21 @@ beforeEach(() => {
     isValid: true,
     issues: [],
   })
+  vi.spyOn(dashboardApi, 'listDashboards').mockResolvedValue({
+    items: [DASHBOARD],
+    total: 1,
+    page: 1,
+    size: 200,
+  })
   vi.spyOn(dashboardApi, 'validateDashboard').mockImplementation(
     validateDashboard,
   )
+  vi.spyOn(shareApi, 'getDashboardPublication').mockResolvedValue({
+    dashboardId: DASHBOARD.id,
+    isPublic: false,
+    publicToken: null,
+    unpublishedTargets: [],
+  })
   stubApis()
   signIn()
 })
