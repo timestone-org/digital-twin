@@ -76,13 +76,17 @@ gates=(
   check_openapi_sync
 )
 
+run_web() (
+  cd web && pnpm "$@"
+)
+
 # 第 2 段的格式、lint 和类型检查。ESLint 在本地全量运行。
 statics=(
-  'prettier|pnpm --dir web format:check'
+  'prettier|run_web format:check'
   "black|${PYTHON[*]} -m black --check --config server/pyproject.toml server scripts"
   "ruff|${PYTHON[*]} -m ruff check --config server/pyproject.toml server scripts"
-  'eslint|pnpm --dir web lint'
-  'typecheck|pnpm --dir web typecheck'
+  'eslint|run_web lint'
+  'typecheck|run_web typecheck'
   'pyright|scripts/run_pyright.sh'
   'pyright-scripts|uv run --project server pyright --project scripts'
 )

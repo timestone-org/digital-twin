@@ -214,7 +214,7 @@ scripts/ci-local.sh --all           # 可选：高风险或 CI 改动时用 act 
 正式 CI 在 main 上检查增量覆盖（diff-cover）并运行真库用例。高风险变更若要
 在合并前验证增量覆盖，可运行带 `--cov-branch` 的 pytest，再运行
 `uv run --project server diff-cover <cov.xml> --compare-branch origin/main
---fail-under=85`。前端先运行 `pnpm --dir web test:coverage`，再用
+--fail-under=85`。前端先进入 `web/` 运行 `pnpm test:coverage`，再用
 `web/coverage/lcov.info` 检查增量覆盖。
 
 ⚠ **跑 act 期间不要改工作树**：act 绑的是本地目录，跑到一半新写的文件会被当成

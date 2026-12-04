@@ -58,8 +58,8 @@ docker compose --env-file .env.without_ai -f compose.without_ai.yml up -d --buil
 ```bash
 # 在仓库根目录执行。
 uv sync --project server --all-packages --frozen
-pnpm --dir web install --frozen-lockfile
-pnpm --dir web dev
+(cd web && pnpm install --frozen-lockfile)
+(cd web && pnpm dev)
 ```
 
 Vite 页面默认位于 [http://localhost:5173/ai/](http://localhost:5173/ai/)，API、WebSocket 和素材请求代理到本地边缘网关的 `8080` 端口。网关地址不同时，在启动 Vite 的环境中设置 `VITE_DEV_API_TARGET`。各服务的启动命令和配置示例见 [`server/services/`](server/services/)，前端环境变量见[前端文档](web/README.md)。
@@ -67,7 +67,7 @@ Vite 页面默认位于 [http://localhost:5173/ai/](http://localhost:5173/ai/)�
 ```bash
 scripts/ci-local.sh --fast
 # 针对前端改动运行相应测试，也可运行前端全量测试。
-pnpm --dir web test
+(cd web && pnpm test)
 ```
 
 提交前运行快闸和修改范围内的定向测试。主流水线在推送 `main` 时自动运行，快闸通过后并行执行静态检查、测试分片、构建、契约和供应链检查，合并覆盖率后给出最终结果。PR 检查抽取逻辑版本一致性，慢闸门由每日流水线执行。参见 [CI 闸门地图](docs/agents/ci-gates.md)。
