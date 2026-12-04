@@ -39,10 +39,10 @@ describe('DtTable', () => {
     expect(headers).toEqual(['名称', '附加'])
   })
 
-  it('指定隐藏的表头没有可见文字，但仍有列语义和可访问名称', () => {
+  it('隐藏表头保留列语义、文本和可访问名称', () => {
     const headers = render({ hiddenHeaderKeys: ['extra'] }).findAll('th')
     expect(headers[0]?.text()).toBe('名称')
-    expect(headers[1]?.text()).toBe('')
+    expect(headers[1]?.text()).toBe('附加')
     expect(headers[1]?.attributes('scope')).toBe('col')
     expect(headers[1]?.attributes('aria-label')).toBe('附加')
   })
@@ -50,6 +50,7 @@ describe('DtTable', () => {
   it('隐藏可排序表头文字时仍可命名并触发排序', async () => {
     const wrapper = render({ hiddenHeaderKeys: ['name'] })
     const sort = wrapper.get('th button')
+    expect(wrapper.get('th').text()).toBe('名称')
     expect(sort.text()).toBe('')
     expect(sort.attributes('aria-label')).toBe('名称')
     await sort.trigger('click')

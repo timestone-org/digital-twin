@@ -106,6 +106,9 @@ function stickyClass(column: DtTableColumn, index: number): string | null {
             :aria-sort="ariaSort(column)"
             :aria-label="isHeaderHidden(column) ? column.label : undefined"
           >
+            <span v-if="isHeaderHidden(column)" class="dt-table__hidden-label">
+              {{ column.label }}
+            </span>
             <button
               v-if="column.sortable"
               type="button"
@@ -186,6 +189,15 @@ $row-hover: rgba(var(--accent-primary-rgb), 0.04);
 
   &.is-fixed {
     table-layout: fixed;
+  }
+
+  &__hidden-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 
   &__caption {

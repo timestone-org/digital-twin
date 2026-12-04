@@ -52,13 +52,19 @@ for (const target of targets) {
         }),
         contentType: 'application/json',
       })
-      expect(unexpected).toEqual([])
-      expect(errors).toEqual([])
       expect(
         violations
-          .filter(({ impact }) => impact === 'serious' || impact === 'critical')
+          .filter(
+            ({ id, impact }) =>
+              impact === 'serious' ||
+              impact === 'critical' ||
+              target.blockingRules?.includes(id),
+          )
           .map(evidence),
       ).toEqual([])
+      await target.verifyControls?.(page)
+      expect(unexpected).toEqual([])
+      expect(errors).toEqual([])
     })
   }
 }

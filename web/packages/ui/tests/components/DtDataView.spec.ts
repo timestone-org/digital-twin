@@ -83,12 +83,12 @@ describe('DtDataView', () => {
     ])
   })
 
-  it('选择列表头不显示文字，但列名和每行复选框可被辅助技术识别', async () => {
+  it('选择列向辅助技术提供表头名称和每行复选框', async () => {
     const wrapper = render({
       selection: { selectedIds: [], rowLabel: (row: Row) => row.name },
     })
     const header = wrapper.findAll('thead th')[0]
-    expect(header?.text()).toBe('')
+    expect(header?.text()).toBe('选择')
     expect(header?.attributes('aria-label')).toBe('选择')
     expect(header?.attributes('scope')).toBe('col')
     await wrapper.get('input[aria-label="选择 甲"]').setValue(true)
