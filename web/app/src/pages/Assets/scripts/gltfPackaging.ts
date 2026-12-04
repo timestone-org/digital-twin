@@ -1,7 +1,7 @@
 /** @fileoverview 用已选择的本地资源将 glTF 2.0 打包成独立 GLB。 */
 import { formatSize } from '@/utils/filesize'
 
-const MAX_JSON_BYTES = 32 * 1024 * 1024
+export const MAX_GLTF_JSON_BYTES = 32 * 1024 * 1024
 const MAX_GLB_BYTES = 0xffffffff
 const GLB_MAGIC = 0x46546c67
 const GLB_VERSION = 2
@@ -86,9 +86,9 @@ async function readDocument(
   source: File,
   signal: AbortSignal | undefined,
 ): Promise<GltfDocument> {
-  if (source.size > MAX_JSON_BYTES) {
+  if (source.size > MAX_GLTF_JSON_BYTES) {
     throw new Error(
-      `glTF 描述超过 ${formatSize(MAX_JSON_BYTES)}，请导出 GLB 后上传。`,
+      `glTF 描述超过 ${formatSize(MAX_GLTF_JSON_BYTES)}，请导出 GLB 后上传。`,
     )
   }
   let raw: unknown
@@ -177,9 +177,32 @@ function decodeDataUri(uri: string): Blob {
   }
 }
 
+function resolveResources(
+  document: GltfDocument,
+  sourcePath: string,
+  referencedPaths: Set<string>,
+): Map<string, string | Error> {
+  const paths = new Map<string, string | Error>()
+  for (const item of [...document.buffers, ...document.images]) {
+    const uri = uriOf(item)
+    if (uri === undefined || isDataUri(uri) || paths.has(uri)) continue
+    try {
+      const path = resolvePath(sourcePath, uri)
+      paths.set(uri, path)
+      if (path !== sourcePath) referencedPaths.add(path)
+    } catch (error) {
+      paths.set(
+        uri,
+        error instanceof Error ? error : new Error('glTF 资源地址无效。'),
+      )
+    }
+  }
+  return paths
+}
+
 function resourceReader(
-  source: File,
   selected: readonly File[],
+  paths: ReadonlyMap<string, string | Error>,
   signal: AbortSignal | undefined,
 ): ReadResource {
   const index = new Map<string, File | null>()
@@ -188,11 +211,12 @@ function resourceReader(
     const previous = index.get(path)
     index.set(path, previous === undefined || previous === file ? file : null)
   }
-  const sourcePath = selectedPath(source)
   return (uri) => {
     signal?.throwIfAborted()
     if (isDataUri(uri)) return decodeDataUri(uri)
-    const path = resolvePath(sourcePath, uri)
+    const path = paths.get(uri)
+    if (path instanceof Error) throw path
+    if (path === undefined) throw new Error('glTF 资源地址无效。')
     const file = index.get(path)
     if (file === null)
       throw new Error(`资源路径重复：${path}。请选择一份对应文件。`)
@@ -434,6 +458,7 @@ export async function packageGltf(
   selected: readonly File[],
   maxBytes: number,
   signal?: AbortSignal,
+  referencedPaths = new Set<string>(),
 ): Promise<GltfPackage> {
   signal?.throwIfAborted()
   const document = await readDocument(source, signal)
@@ -441,8 +466,13 @@ export async function packageGltf(
   const images = localCount(document.images)
   if (buffers === 0 && images === 0) return { file: source, buffers, images }
 
+  const paths = resolveResources(
+    document,
+    selectedPath(source),
+    referencedPaths,
+  )
   checkRequiredDecoders(document.json)
-  const read = resourceReader(source, selected, signal)
+  const read = resourceReader(selected, paths, signal)
   const chunk: BinaryChunk = {
     parts: [],
     byteLength: 0,

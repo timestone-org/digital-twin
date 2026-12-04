@@ -16,7 +16,9 @@ import { isRunningUpload, type UploadJob } from '@/features/assets/assetUploads'
 import { formatSize } from '@/utils/filesize'
 import {
   canImportGltf,
+  exceedsGltfPackagingLimit,
   prepareAssetUploads,
+  selectedAssetFolder,
   selectedAssetPath,
   stageAssetFile,
   uploadAccept,
@@ -55,16 +57,31 @@ const canChoose = computed(
 const allowFolder = computed(() => canImportGltf(props.spec))
 const accept = computed(() => uploadAccept(props.spec))
 const formatLabel = computed(() => uploadFormats(props.spec))
+const hasOversizedGltf = computed(() =>
+  staged.value.some(exceedsGltfPackagingLimit),
+)
+const standalone = computed(() => {
+  const [entry] = staged.value
+  return staged.value.length === 1 &&
+    entry !== undefined &&
+    !entry.source.webkitRelativePath &&
+    exceedsGltfPackagingLimit(entry)
+    ? entry
+    : null
+})
 const eligible = computed(() =>
-  staged.value.filter(
-    (item) => item.role !== 'dependency' && item.error === '',
-  ),
+  hasOversizedGltf.value
+    ? []
+    : staged.value.filter(
+        (item) => item.role !== 'dependency' && item.error === '',
+      ),
 )
 const rejected = computed(
   () => staged.value.filter((item) => item.error || item.importError).length,
 )
 const needsSource = computed(
   () =>
+    !hasOversizedGltf.value &&
     eligible.value.length === 0 &&
     staged.value.some((item) => item.role === 'dependency'),
 )
@@ -73,10 +90,11 @@ function stage(files: File[]): void {
   const spec = props.spec
   if (!canChoose.value || spec === null) return
   importSummary.value = ''
-  const paths = new Set(files.map(selectedAssetPath))
+  const folders = new Set(files.map(selectedAssetFolder))
+  folders.delete(undefined)
   staged.value = [
     ...staged.value.filter(
-      (item) => !paths.has(selectedAssetPath(item.source)),
+      (item) => !folders.has(selectedAssetFolder(item.source)),
     ),
     ...files.map((file) => stageAssetFile(file, spec, ++nextId)),
   ]
@@ -123,6 +141,19 @@ async function submit(): Promise<void> {
       settled: () => (preparing.value = false),
     },
   )
+}
+
+async function uploadStandalone(): Promise<void> {
+  const entry = standalone.value
+  if (!canChoose.value || entry === null) return
+  const accepted = await confirm.ask({
+    title: '确认模型可独立读取？',
+    message: '请确认这个 glTF 不依赖本地缓冲文件或贴图。确认后将原样上传。',
+    confirmText: '确认并上传',
+  })
+  if (!accepted || !canChoose.value || standalone.value !== entry) return
+  staged.value = []
+  emit('upload', [entry.file])
 }
 
 function stopPreparation(): void {
@@ -270,6 +301,14 @@ onScopeDispose(stopPreparation)
         {{ uploading ? '收起' : '关闭' }}
       </DtButton>
       <DtButton
+        v-if="standalone"
+        :disabled="!canChoose"
+        @click="uploadStandalone"
+      >
+        按独立 glTF 上传
+      </DtButton>
+      <DtButton
+        v-else
         :disabled="!canChoose || eligible.length === 0"
         :loading="preparing"
         @click="submit"

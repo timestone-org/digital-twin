@@ -2,7 +2,7 @@
 import { DtFilePicker, useConfirm } from '@dt/ui'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { afterEach, expect, it } from 'vitest'
-import { nextTick } from 'vue'
+import { nextTick, toRaw } from 'vue'
 
 import type { AssetKindSpec } from '@/api/assets'
 import AssetUploadDialog from '@/pages/Assets/components/AssetUploadDialog.vue'
@@ -33,22 +33,16 @@ function render(spec: AssetKindSpec | null = SPEC) {
   })
 }
 
+function buttonNamed(wrapper: ReturnType<typeof render>, label: string) {
+  const button = wrapper.findAll('button').find((item) => item.text() === label)
+  if (button === undefined) throw new Error(`缺少按钮：${label}`)
+  return button
+}
+
 it('显示服务端的类型与上限，保留每个不合格文件并只提交可上传的文件', async () => {
   const wrapper = render()
   const choice = wrapper.getComponent(DtFilePicker)
-  expect(
-    wrapper.get('input[type="file"]').attributes('accept')?.split(','),
-  ).toEqual(
-    expect.arrayContaining([
-      '.glb',
-      '.gltf',
-      '.bin',
-      '.glbin',
-      '.glbuf',
-      '.png',
-      'model/gltf-binary',
-    ]),
-  )
+  expect(wrapper.text()).toContain('.glb、.gltf')
   expect(wrapper.text()).toContain('单个文件最大 8 B')
 
   const usable = new File(['glTF'], '模型.glb', { type: 'model/gltf-binary' })
@@ -56,7 +50,7 @@ it('显示服务端的类型与上限，保留每个不合格文件并只提交�
     usable,
     new File([], '空文件.glb'),
     new File(['0123456789'], '超限.glb'),
-    new File(['text'], '文本.txt', { type: 'text/plain' }),
+    new File(['text'], '文本.glb', { type: 'text/plain' }),
   ])
   await nextTick()
 
@@ -68,7 +62,7 @@ it('显示服务端的类型与上限，保留每个不合格文件并只提交�
     .find((button) => button.text() === '开始上传')
     ?.trigger('click')
   expect(wrapper.emitted('upload')).toEqual([[[usable]]])
-  expect(wrapper.text()).toContain('文本.txt')
+  expect(wrapper.text()).toContain('文本.glb')
   expect(wrapper.text()).not.toContain('模型.glb')
 })
 
@@ -112,6 +106,218 @@ function folderFile(path: string, parts: BlobPart[]): File {
   Object.defineProperty(file, 'webkitRelativePath', { value: path })
   return file
 }
+
+it('在缺件时不单独上传已选的任意文件名依赖，补齐后只上传 GLB', async () => {
+  const wrapper = render({ ...SPEC, maxBytes: 4096 })
+  const choice = wrapper.getComponent(DtFilePicker)
+  const model = new File(
+    [
+      JSON.stringify({
+        asset: { version: '2.0' },
+        buffers: [
+          { byteLength: 3, uri: 'mesh.buffer' },
+          { byteLength: 4, uri: 'second.dat' },
+        ],
+      }),
+    ],
+    '模型.gltf',
+    { type: 'model/gltf+json' },
+  )
+  const mesh = new File([new Uint8Array(3)], 'mesh.buffer')
+  choice.vm.$emit('select', [model, mesh])
+  await nextTick()
+  const start = wrapper
+    .findAll('button')
+    .find((item) => item.text() === '开始上传')
+  await start?.trigger('click')
+  await flushPromises()
+  expect(wrapper.emitted('upload')).toBeUndefined()
+  expect(wrapper.text()).toContain('缺少资源：second.dat')
+
+  const extra = new File([new Uint8Array(4)], 'second.dat')
+  choice.vm.$emit('select', [extra])
+  await nextTick()
+  await start?.trigger('click')
+  await flushPromises()
+  expect(wrapper.emitted('upload')).toEqual([
+    [
+      [
+        expect.objectContaining({
+          name: '模型.glb',
+          type: 'model/gltf-binary',
+        }),
+      ],
+    ],
+  ])
+  expect(choice.props('accept')).toBe('')
+})
+
+it('按模型路径识别看似独立 GLB 的缓冲文件，即使前面的引用缺件', async () => {
+  const wrapper = render({ ...SPEC, maxBytes: 4096 })
+  const choice = wrapper.getComponent(DtFilePicker)
+  const model = new File(
+    [
+      JSON.stringify({
+        asset: { version: '2.0' },
+        buffers: [
+          { byteLength: 3, uri: 'missing.buffer' },
+          { byteLength: 4, uri: 'raw.glb' },
+        ],
+      }),
+    ],
+    '模型.gltf',
+    { type: 'model/gltf+json' },
+  )
+  const raw = new File([new Uint8Array(4)], 'raw.glb')
+  choice.vm.$emit('select', [model, raw])
+  await nextTick()
+  const start = wrapper
+    .findAll('button')
+    .find((item) => item.text() === '开始上传')
+  await start?.trigger('click')
+  await flushPromises()
+  expect(wrapper.emitted('upload')).toBeUndefined()
+  expect(wrapper.text()).toContain('缺少资源：missing.buffer')
+  expect(wrapper.text()).toContain('raw.glb')
+
+  choice.vm.$emit('select', [new File([new Uint8Array(3)], 'missing.buffer')])
+  await nextTick()
+  await start?.trigger('click')
+  await flushPromises()
+  expect(wrapper.emitted('upload')).toEqual([
+    [
+      [
+        expect.objectContaining({
+          name: '模型.glb',
+          type: 'model/gltf-binary',
+        }),
+      ],
+    ],
+  ])
+})
+
+it('部分模型成功后，重试剩余模型也不会单独上传旧依赖', async () => {
+  const wrapper = render({ ...SPEC, maxBytes: 4096 })
+  const model = (name: string, uri: string) =>
+    new File(
+      [
+        JSON.stringify({
+          asset: { version: '2.0' },
+          buffers: [{ byteLength: 4, uri }],
+        }),
+      ],
+      name,
+      { type: 'model/gltf+json' },
+    )
+  wrapper
+    .getComponent(DtFilePicker)
+    .vm.$emit('select', [
+      model('完整.gltf', 'raw.glb'),
+      model('缺件.gltf', 'missing.bin'),
+      new File([new Uint8Array(4)], 'raw.glb'),
+    ])
+  await nextTick()
+  const start = buttonNamed(wrapper, '开始上传')
+  await start.trigger('click')
+  await flushPromises()
+  expect(wrapper.emitted('upload')).toEqual([
+    [[expect.objectContaining({ name: '完整.glb' })]],
+  ])
+  expect(wrapper.text()).toContain('缺少资源：missing.bin')
+
+  await start.trigger('click')
+  await flushPromises()
+  expect(wrapper.emitted('upload')).toHaveLength(1)
+})
+
+it('分次选择的同名独立图片都保留并入队', async () => {
+  const wrapper = render({
+    kind: 'image',
+    label: '图片',
+    contentTypes: ['image/png'],
+    maxBytes: 16,
+  })
+  const choice = wrapper.getComponent(DtFilePicker)
+  const first = new File(['A'], '同名.png', { type: 'image/png' })
+  const second = new File(['BC'], '同名.png', { type: 'image/png' })
+  choice.vm.$emit('select', [first])
+  choice.vm.$emit('select', [second])
+  await nextTick()
+  await wrapper
+    .findAll('button')
+    .find((button) => button.text() === '开始上传')
+    ?.trigger('click')
+  await flushPromises()
+
+  expect(wrapper.emitted('upload')).toEqual([[[first, second]]])
+  expect(choice.props('accept')).toBe('.png,image/png')
+})
+
+it('重新选择同一文件夹时不沿用新目录中已删除的依赖', async () => {
+  const wrapper = render({ ...SPEC, maxBytes: 2048 })
+  const directory = wrapper
+    .findAllComponents(DtFilePicker)
+    .find((picker) => picker.props('directory'))
+  if (directory === undefined) throw new Error('缺少目录选择入口')
+  const model = folderFile('泵房/模型.gltf', [
+    JSON.stringify({
+      asset: { version: '2.0' },
+      buffers: [{ byteLength: 4, uri: '网格/旧缓冲.bin' }],
+    }),
+  ])
+  const previous = folderFile('泵房/网格/旧缓冲.bin', [new Uint8Array(4)])
+  directory.vm.$emit('select', [model, previous])
+  directory.vm.$emit('select', [model])
+  await nextTick()
+  expect(wrapper.text()).not.toContain('旧缓冲.bin')
+  await wrapper
+    .findAll('button')
+    .find((button) => button.text() === '开始上传')
+    ?.trigger('click')
+  await flushPromises()
+
+  expect(wrapper.emitted('upload')).toBeUndefined()
+  expect(wrapper.text()).toContain('缺少资源：泵房/网格/旧缓冲.bin')
+})
+
+it('仅在用户确认单独选择的大型自包含 glTF 后原样上传', async () => {
+  const wrapper = render({ ...SPEC, maxBytes: 64 * 1024 * 1024 })
+  const bufferBytes = 24 * 1024 * 1024
+  const large = new File(
+    [
+      `{"asset":{"version":"2.0"},"buffers":[{"byteLength":${bufferBytes},"uri":"data:application/octet-stream;base64,`,
+      'AAAA'.repeat(bufferBytes / 3),
+      '"}]}',
+    ],
+    '大型.gltf',
+    { type: 'model/gltf+json' },
+  )
+  const choice = wrapper.getComponent(DtFilePicker)
+  choice.vm.$emit('select', [large, new File(['extra'], 'sidecar.bin')])
+  await nextTick()
+  expect(wrapper.text()).not.toContain('按独立 glTF 上传')
+  expect(buttonNamed(wrapper, '开始上传').attributes('disabled')).toBeDefined()
+
+  await wrapper.get('button[aria-label="移除 sidecar.bin"]').trigger('click')
+  expect(wrapper.emitted('upload')).toBeUndefined()
+  const upload = buttonNamed(wrapper, '按独立 glTF 上传')
+  await upload.trigger('click')
+  const confirm = useConfirm()
+  expect(confirm.pending.value?.message).toContain('不依赖本地缓冲文件或贴图')
+  expect(wrapper.emitted('upload')).toBeUndefined()
+  confirm.resolve(false)
+  await flushPromises()
+  expect(wrapper.emitted('upload')).toBeUndefined()
+  await upload.trigger('click')
+  confirm.resolve(true)
+  await flushPromises()
+
+  const uploads = wrapper.emitted<[File[]]>('upload')
+  expect(uploads?.length).toBe(1)
+  expect(uploads?.[0]?.[0].length).toBe(1)
+  const uploaded = uploads?.[0]?.[0][0]
+  expect(uploaded !== undefined && toRaw(uploaded) === large).toBe(true)
+})
 
 it('缺少本地缓冲时保留源模型，补选文件夹后只提交自包含 GLB', async () => {
   const wrapper = render({ ...SPEC, maxBytes: 2048 })
@@ -168,7 +374,7 @@ it('拖放经过相同预检，且可逐项移除文件', async () => {
   await zone.trigger('drop', { dataTransfer: { files: [file] } })
   expect(zone.classes()).not.toContain('is-dragging')
   expect(wrapper.text()).toContain('说明.txt')
-  expect(wrapper.text()).toContain('文件格式无法识别或不受支持')
+  expect(wrapper.text()).toContain('请选择这些依赖对应的 .gltf 模型文件')
   await wrapper.get('button[aria-label="移除 说明.txt"]').trigger('click')
   expect(wrapper.text()).not.toContain('说明.txt')
   expect(wrapper.emitted('upload')).toBeUndefined()

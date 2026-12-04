@@ -1,22 +1,15 @@
 /** @fileoverview 素材文件预检及模型导入批次，参见 ADR-0015。 */
 import { contentTypeOf, type AssetKindSpec } from '@/api/assets'
 import { formatSize } from '@/utils/filesize'
-import { packageGltf } from './gltfPackaging'
+import {
+  MAX_GLTF_JSON_BYTES,
+  packageGltf,
+  type GltfPackage,
+} from './gltfPackaging'
 
 const BINARY_TYPE = 'application/octet-stream'
 const GLTF_TYPE = 'model/gltf+json'
 const GLB_TYPE = 'model/gltf-binary'
-const GLTF_BUFFER_TYPE = 'application/gltf-buffer'
-const MODEL_DEPENDENCIES = [
-  '.bin',
-  '.glbin',
-  '.glbuf',
-  '.png',
-  '.jpg',
-  '.jpeg',
-  '.webp',
-  '.ktx2',
-]
 
 const EXTENSIONS: Readonly<Record<string, readonly string[]>> = {
   [GLB_TYPE]: ['.glb'],
@@ -41,12 +34,32 @@ export function selectedAssetPath(file: File): string {
   return file.webkitRelativePath || file.name
 }
 
+/** 标识文件夹选择的根路径。 @param file 原始选取项 */
+export function selectedAssetFolder(file: File): string | undefined {
+  return file.webkitRelativePath?.split('/')[0] || undefined
+}
+
+/** 判断 glTF 是否超出浏览器打包上限。 @param entry 待上传项 */
+export function exceedsGltfPackagingLimit(entry: StagedAssetFile): boolean {
+  return (
+    entry.role === 'gltf' &&
+    entry.error === '' &&
+    entry.source.size > MAX_GLTF_JSON_BYTES
+  )
+}
+
 interface PreparedUploads {
   files: File[]
   remaining: StagedAssetFile[]
   imported: number
   buffers: number
   images: number
+}
+
+interface PreparedGltf {
+  referenced: Set<string>
+  ready: Map<number, GltfPackage>
+  failed: Map<number, StagedAssetFile>
 }
 
 /** 目录中的源模型会打包成后端允许的 GLB。 @param spec 当前素材类型 */
@@ -60,12 +73,10 @@ export function canImportGltf(spec: AssetKindSpec | null): boolean {
 
 /** 供本地文件选择器使用的后缀和媒体类型。 @param spec 当前素材类型 */
 export function uploadAccept(spec: AssetKindSpec | null): string {
+  if (canImportGltf(spec)) return ''
   const types = spec?.contentTypes.filter((type) => type !== BINARY_TYPE) ?? []
   const extensions = types.flatMap((type) => EXTENSIONS[type] ?? [])
-  const options = canImportGltf(spec)
-    ? [...extensions, ...MODEL_DEPENDENCIES, GLTF_BUFFER_TYPE]
-    : extensions
-  return [...options, ...types].join(',')
+  return [...extensions, ...types].join(',')
 }
 
 /** 显示可独立入库的文件格式。 @param spec 当前素材类型 */
@@ -83,14 +94,7 @@ function assetRole(file: File, spec: AssetKindSpec): StagedAssetFile['role'] {
   const name = file.name.toLowerCase()
   if (file.type === GLTF_TYPE || name.endsWith('.gltf')) return 'gltf'
   if (file.type === GLB_TYPE || name.endsWith('.glb')) return 'direct'
-  if (
-    file.webkitRelativePath ||
-    file.type === GLTF_BUFFER_TYPE ||
-    MODEL_DEPENDENCIES.some((suffix) => name.endsWith(suffix))
-  ) {
-    return 'dependency'
-  }
-  return 'direct'
+  return 'dependency'
 }
 
 function uploadFile(file: File, spec: AssetKindSpec): File {
@@ -128,13 +132,17 @@ export function stageAssetFile(
 ): StagedAssetFile {
   const role = assetRole(source, spec)
   const file = role === 'dependency' ? source : uploadFile(source, spec)
-  return {
+  const entry: StagedAssetFile = {
     id,
     source,
     file,
     role,
     error: role === 'dependency' ? '' : preflight(file, spec),
   }
+  if (exceedsGltfPackagingLimit(entry)) {
+    entry.importError = `glTF 超过本地打包上限 ${formatSize(MAX_GLTF_JSON_BYTES)}。请单独选择自包含的 glTF，或将含依赖的模型导出为 GLB。`
+  }
+  return entry
 }
 
 /** 把待入库的 glTF 按批次解析为可单独读取的文件。 */
@@ -150,18 +158,33 @@ export async function prepareAssetUploads(
     buffers: 0,
     images: 0,
   }
-  const dependencies = entries.filter((entry) => entry.role === 'dependency')
-  const sources = dependencies.map((entry) => entry.source)
+  if (entries.some(exceedsGltfPackagingLimit)) {
+    result.remaining = [...entries]
+    return result
+  }
+  const gltf = await prepareGltf(entries, maxBytes, signal)
+  const dependencies = []
   for (const entry of entries) {
-    signal.throwIfAborted()
-    if (entry.role === 'dependency') continue
-    if (entry.error !== '') {
-      result.remaining.push(entry)
-      continue
+    if (
+      entry.role === 'dependency' ||
+      gltf.referenced.has(selectedAssetPath(entry.source))
+    ) {
+      const { id, source } = entry
+      dependencies.push({
+        id,
+        source,
+        file: source,
+        role: 'dependency',
+        error: '',
+      })
+    } else {
+      appendUpload(
+        result,
+        entry,
+        gltf.ready.get(entry.id),
+        gltf.failed.get(entry.id),
+      )
     }
-    if (entry.role === 'gltf')
-      await appendGltf(result, entry, sources, maxBytes, signal)
-    else result.files.push(entry.file)
   }
   if (
     result.imported === 0 ||
@@ -172,29 +195,51 @@ export async function prepareAssetUploads(
   return result
 }
 
-async function appendGltf(
-  result: PreparedUploads,
-  entry: StagedAssetFile,
-  sources: readonly File[],
+async function prepareGltf(
+  entries: readonly StagedAssetFile[],
   maxBytes: number,
   signal: AbortSignal,
-): Promise<void> {
-  try {
-    const packaged = await packageGltf(entry.source, sources, maxBytes, signal)
-    result.files.push(
-      packaged.file === entry.source ? entry.file : packaged.file,
-    )
-    if (packaged.file !== entry.source) {
-      result.imported += 1
-      result.buffers += packaged.buffers
-      result.images += packaged.images
-    }
-  } catch (error) {
+): Promise<PreparedGltf> {
+  const sources = entries.map((entry) => entry.source)
+  const referenced = new Set<string>()
+  const ready = new Map<number, GltfPackage>()
+  const failed = new Map<number, StagedAssetFile>()
+  for (const entry of entries) {
     signal.throwIfAborted()
-    const importError =
-      error instanceof Error && error.message
-        ? error.message
-        : '无法解析 glTF 文件，请检查模型与依赖文件。'
-    result.remaining.push({ ...entry, importError })
+    if (entry.role !== 'gltf' || entry.error !== '') continue
+    try {
+      ready.set(
+        entry.id,
+        await packageGltf(entry.source, sources, maxBytes, signal, referenced),
+      )
+    } catch (error) {
+      signal.throwIfAborted()
+      const importError =
+        error instanceof Error && error.message
+          ? error.message
+          : '无法解析 glTF 文件，请检查模型与依赖文件。'
+      failed.set(entry.id, { ...entry, importError })
+    }
   }
+  return { referenced, ready, failed }
+}
+
+function appendUpload(
+  result: PreparedUploads,
+  entry: StagedAssetFile,
+  packaged: GltfPackage | undefined,
+  failed: StagedAssetFile | undefined,
+): void {
+  if (failed !== undefined || entry.error !== '') {
+    result.remaining.push(failed ?? entry)
+    return
+  }
+  if (packaged === undefined || packaged.file === entry.source) {
+    result.files.push(entry.file)
+    return
+  }
+  result.files.push(packaged.file)
+  result.imported += 1
+  result.buffers += packaged.buffers
+  result.images += packaged.images
 }
