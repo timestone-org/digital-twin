@@ -17,3 +17,7 @@
 # 源码那一行已经改成拼接构造，**此后的提交不会再触发**；这条豁免只为已经进入
 # main 历史的那一个提交而存在，删不掉也不值得为它重写已推送的历史。
 1f10c7293135e098b5a38b241704de03ba6ff0a7:server/services/opcua-server/tests/integration/test_crud_credentials.py:private-key:197
+
+# 夜间浏览器测试的回环合成身份占位。精确登记 PR 来源和主干合并的历史指纹。
+351f2e9add562a7e55a2e9626b49d588c50f7cb6:web/e2e/routes.ts:generic-api-key:118
+c32a8bd71752869caa25921bfc48571d4ce510ae:web/e2e/routes.ts:generic-api-key:118

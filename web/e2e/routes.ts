@@ -115,7 +115,7 @@ export async function useRouteFixtures(
     ({ themeId, identity }) => {
       localStorage.setItem('dt.theme', themeId)
       if (identity) {
-        localStorage.setItem('dt.auth.access_token', 'synthetic-a11y-fixture')
+        localStorage.setItem('dt.auth.access_token', 'fixture')
         localStorage.setItem('dt.auth.user', JSON.stringify(identity))
       }
     },
