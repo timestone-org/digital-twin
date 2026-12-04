@@ -39,6 +39,7 @@ def render() -> str:
     return subprocess.run(  # noqa: S603
         [
             pnpm,
+            "--silent",
             "--pm-on-fail=ignore",
             "exec",
             "prettier",

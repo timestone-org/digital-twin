@@ -173,7 +173,7 @@ def render(schemas: dict[str, Schema]) -> str:
         raise RuntimeError("请先将 pnpm 加入 PATH")
     # 固定本地 pnpm 与 formatter 参数，无外部命令输入。
     result = subprocess.run(  # noqa: S603
-        [pnpm, "exec", "prettier", "--parser", "typescript"],
+        [pnpm, "--silent", "exec", "prettier", "--parser", "typescript"],
         input=source,
         text=True,
         capture_output=True,
