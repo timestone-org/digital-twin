@@ -6,7 +6,7 @@
  */
 import { describe, expect, it, vi } from 'vitest'
 
-import { useRacedFetch } from '@/composables/useRacedFetch'
+import { useRacedFetch, type RacedHandlers } from '@/composables/useRacedFetch'
 
 type Resolve = (value: string) => void
 
@@ -16,12 +16,12 @@ function deferred(): { promise: Promise<string>; resolve: Resolve } {
   return { promise, resolve }
 }
 
-function handlers(): {
-  ok: ReturnType<typeof vi.fn>
-  fail: ReturnType<typeof vi.fn>
-  settled: ReturnType<typeof vi.fn>
-} {
-  return { ok: vi.fn(), fail: vi.fn(), settled: vi.fn() }
+function handlers() {
+  return {
+    ok: vi.fn<RacedHandlers<string>['ok']>(),
+    fail: vi.fn<RacedHandlers<string>['fail']>(),
+    settled: vi.fn<RacedHandlers<string>['settled']>(),
+  }
 }
 
 describe('useRacedFetch', () => {

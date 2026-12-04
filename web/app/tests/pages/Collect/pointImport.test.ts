@@ -5,7 +5,7 @@
  * 「只说失败，用户重导一次撞一堆 409」。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { CollectPointItemInput } from '@dt/contracts'
+import type { CollectPoint, CollectPointItemInput } from '@dt/contracts'
 import { COLLECT_POINT_BATCH_MAX } from '@dt/contracts'
 
 import { BizError } from '@/api/client'
@@ -24,20 +24,46 @@ function items(count: number): CollectPointItemInput[] {
   return Array.from({ length: count }, (_, index) => item(`p${index}`))
 }
 
-let createMock: ReturnType<typeof vi.fn>
+function savedPoint(
+  sourceId: string,
+  point: CollectPointItemInput,
+): CollectPoint {
+  const timestamp = '2026-08-01T00:00:00.000Z'
+  return {
+    id: point.code,
+    source_id: sourceId,
+    node_key: `${sourceId}:${point.code}`,
+    code: point.code,
+    name: point.name,
+    description: point.description ?? null,
+    address: point.address,
+    data_type: point.data_type ?? 'float',
+    unit: point.unit ?? null,
+    sampling_interval_ms: point.sampling_interval_ms ?? 1000,
+    deadband: point.deadband ?? 0,
+    archive_enabled: point.archive_enabled ?? true,
+    archive_max_interval_ms: point.archive_max_interval_ms ?? 60_000,
+    archive_retention_days: point.archive_retention_days ?? null,
+    created_at: timestamp,
+    updated_at: timestamp,
+  }
+}
+
+let createMock: ReturnType<typeof vi.fn<typeof collect.createPoints>>
 
 beforeEach(() => {
-  createMock = vi.fn().mockImplementation((input: unknown) => {
-    const batch = input as { items: CollectPointItemInput[] }
-    return Promise.resolve({
-      items: batch.items.map((one) => ({ ...one, id: one.code })),
-      address_checks: batch.items.map((one) => ({
-        address: one.address,
-        status: 'passed',
-        detail: null,
-      })),
+  createMock = vi
+    .fn<typeof collect.createPoints>()
+    .mockImplementation((batch) => {
+      return Promise.resolve({
+        items: batch.items.map((one) => savedPoint(batch.source_id, one)),
+        address_checks: batch.items.map((one) => ({
+          address: one.address,
+          status: 'passed',
+          detail: null,
+        })),
+      })
     })
-  })
   vi.spyOn(collect, 'createPoints').mockImplementation(createMock)
 })
 
@@ -102,7 +128,7 @@ describe('逐批提交', () => {
 
   it('每批各带一个幂等键——共用一个键会让第二批起静默丢失', async () => {
     await importPoints('s1', items(COLLECT_POINT_BATCH_MAX + 1))
-    const keys = createMock.mock.calls.map((call) => call[1] as string)
+    const keys = createMock.mock.calls.map((call) => call[1])
 
     expect(keys).toHaveLength(2)
     expect(new Set(keys).size).toBe(2)
@@ -144,7 +170,7 @@ describe('逐批提交', () => {
 
   it('没到现场确认过的寻址串单独计数，不混进「成功」里', async () => {
     createMock.mockResolvedValueOnce({
-      items: [{ id: 'p0' }],
+      items: [savedPoint('s1', item('p0'))],
       address_checks: [
         { address: 'ns=2;s=p0', status: 'unverified', detail: '采集侧离线' },
       ],

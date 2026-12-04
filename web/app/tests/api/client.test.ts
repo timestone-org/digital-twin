@@ -178,7 +178,7 @@ describe('request', () => {
       onRefresh,
       onUnauthorized,
     })
-    fetchMock.mockImplementation(() => response.promise)
+    fetchMock.mockReturnValue(response.promise)
 
     const running = request('/x')
     token = 'new-token'
@@ -353,7 +353,7 @@ describe('取字节', () => {
       onRefresh,
       onUnauthorized,
     })
-    fetchMock.mockImplementation(() => response.promise)
+    fetchMock.mockReturnValue(response.promise)
 
     const running = requestBytes('/documents/d1/figures/f1')
     token = 'new-token'

@@ -77,7 +77,7 @@ const NODE: DashboardNodeView = {
   ],
 }
 
-let requestMock: ReturnType<typeof vi.fn>
+let requestMock: ReturnType<typeof vi.fn<typeof client.requestData>>
 const mounted: ReturnType<typeof mount>[] = []
 let formulaValue = 5.8059097391
 let latestFailure = false
@@ -136,36 +136,38 @@ beforeEach(() => {
   latestFailure = false
   latestStatus = 503
   latestTimestamp = null
-  requestMock = vi.fn().mockImplementation((path: string) => {
-    if (path === '/dataset-tables')
-      return Promise.resolve({
-        items: [
-          {
-            id: 't1',
-            code: 'demo_heat_recovery',
-            collect_mode: 'aggregate',
-            collect_interval_ms: 300000,
-          },
-        ],
-        page: 1,
-        size: 200,
-        total: 1,
-      })
-    return latestFailure
-      ? Promise.reject(
-          new client.BizError(
-            1,
-            `${latestStatus} 不可用`,
-            latestStatus,
-            'trace',
-          ),
-        )
-      : Promise.resolve({
-          ts: latestTimestamp ?? new Date(Date.now() - 300000).toISOString(),
-          values: {},
-          computed: { 烟气余热输出: formulaValue },
+  requestMock = vi
+    .fn<typeof client.requestData>()
+    .mockImplementation((path: string) => {
+      if (path === '/dataset-tables')
+        return Promise.resolve({
+          items: [
+            {
+              id: 't1',
+              code: 'demo_heat_recovery',
+              collect_mode: 'aggregate',
+              collect_interval_ms: 300000,
+            },
+          ],
+          page: 1,
+          size: 200,
+          total: 1,
         })
-  })
+      return latestFailure
+        ? Promise.reject(
+            new client.BizError(
+              1,
+              `${latestStatus} 不可用`,
+              latestStatus,
+              'trace',
+            ),
+          )
+        : Promise.resolve({
+            ts: latestTimestamp ?? new Date(Date.now() - 300000).toISOString(),
+            values: {},
+            computed: { 烟气余热输出: formulaValue },
+          })
+    })
   vi.spyOn(client, 'requestData').mockImplementation(requestMock)
 })
 

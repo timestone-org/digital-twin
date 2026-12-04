@@ -159,7 +159,10 @@ describe('先看值', () => {
 
   it('手动刷新立刻再取一次，不用等下一个轮询周期', async () => {
     const wrapper = await panel()
-    const read = vi.spyOn(opcuaApi, 'readNodeValue').mockResolvedValue({
+    const read = vi.mocked(opcuaApi.readNodeValue)
+    expect(read).toHaveBeenCalledTimes(1)
+    expect(wrapper.text()).toContain('21.5')
+    read.mockClear().mockResolvedValue({
       node_id: 'ns=2;s=T1',
       identifier: 'T1',
       data_type: 'double',

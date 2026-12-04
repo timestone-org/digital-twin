@@ -910,7 +910,7 @@ describe('没有台账查看权限时', () => {
         }),
       ],
     })
-    const listTables = vi.spyOn(dataset, 'listDatasetTables')
+    const listTables = vi.mocked(dataset.listDatasetTables).mockClear()
     signIn(MODELING_ONLY)
     const wrapper = open()
     await flushPromises()

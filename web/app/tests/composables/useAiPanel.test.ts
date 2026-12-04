@@ -137,16 +137,16 @@ function detailOf(
   }
 }
 
-let created: ReturnType<typeof vi.fn>
-let readBack: ReturnType<typeof vi.fn>
-let patched: ReturnType<typeof vi.fn>
+let created: ReturnType<typeof vi.fn<typeof api.createSession>>
+let readBack: ReturnType<typeof vi.fn<typeof api.readSession>>
+let patched: ReturnType<typeof vi.fn<typeof api.patchSession>>
 
 beforeEach(() => {
   __resetAiPorts()
   __resetSurfaces()
-  created = vi.fn().mockResolvedValue(rowOf())
-  readBack = vi.fn().mockResolvedValue(null)
-  patched = vi.fn().mockResolvedValue(rowOf())
+  created = vi.fn<typeof api.createSession>().mockResolvedValue(rowOf())
+  readBack = vi.fn<typeof api.readSession>().mockResolvedValue(null)
+  patched = vi.fn<typeof api.patchSession>().mockResolvedValue(rowOf())
   vi.spyOn(api, 'createSession').mockImplementation(created)
   vi.spyOn(api, 'readSession').mockImplementation(readBack)
   vi.spyOn(api, 'patchSession').mockImplementation(patched)
