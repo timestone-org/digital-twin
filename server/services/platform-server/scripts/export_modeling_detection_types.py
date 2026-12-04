@@ -76,7 +76,7 @@ def render() -> str:
     if pnpm is None:
         raise RuntimeError("生成契约需要 pnpm")
     return subprocess.run(  # noqa: S603
-        [pnpm, "exec", "prettier", "--stdin-filepath", str(OUTPUT)],
+        [pnpm, "--silent", "exec", "prettier", "--stdin-filepath", str(OUTPUT)],
         input="\n".join(rows),
         text=True,
         capture_output=True,

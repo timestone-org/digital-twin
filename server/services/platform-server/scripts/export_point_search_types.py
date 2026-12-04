@@ -26,7 +26,7 @@ def render() -> str:
         raise RuntimeError("生成契约需要 pnpm")
     # 固定本地 formatter 与参数，不接受外部命令。
     return subprocess.run(  # noqa: S603
-        [pnpm, "exec", "prettier", "--stdin-filepath", str(OUTPUT)],
+        [pnpm, "--silent", "exec", "prettier", "--stdin-filepath", str(OUTPUT)],
         input=raw,
         text=True,
         capture_output=True,
