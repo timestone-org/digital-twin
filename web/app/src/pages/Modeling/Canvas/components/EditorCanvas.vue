@@ -85,7 +85,6 @@ const emit = defineEmits<{
 const ZOOM_RATIO = 1.25
 
 const host = ref<HTMLElement | null>(null)
-const isMeasuringLayout = ref(false)
 const view = useCanvasViewport(host)
 const anchors = useNodeAnchors()
 const { drift, guides, moveBy, movedTo, inBox, anchorAt, placeOf } =
@@ -240,24 +239,19 @@ function fitAll(sizes?: LayoutSizes): void {
   )
 }
 
-/** 只在整理时等完整卡面落入 DOM，渲染帧内恢复用户选择的缩放。 */
+/** 等待卡片渲染后读取一键整理所需的画布尺寸。 */
 async function layoutSizes(): Promise<LayoutSizes> {
-  isMeasuringLayout.value = true
-  try {
-    await nextTick()
-    const sizes = new Map(anchors.sizes)
-    for (const element of host.value?.querySelectorAll<HTMLElement>(
-      '[data-node-id]',
-    ) ?? []) {
-      const id = element.getAttribute(NODE_ID_ATTR)
-      const width = element.offsetWidth,
-        height = element.offsetHeight
-      if (id && width && height) sizes.set(id, { width, height })
-    }
-    return sizes
-  } finally {
-    isMeasuringLayout.value = false
+  await nextTick()
+  const sizes = new Map(anchors.sizes)
+  for (const element of host.value?.querySelectorAll<HTMLElement>(
+    '[data-node-id]',
+  ) ?? []) {
+    const id = element.getAttribute(NODE_ID_ATTR)
+    const width = element.offsetWidth,
+      height = element.offsetHeight
+    if (id && width && height) sizes.set(id, { width, height })
   }
+  return sizes
 }
 
 // 视口自己从 host 里取元素，这里只负责等它挂上
@@ -327,7 +321,6 @@ defineExpose({
           :spec="props.operators.get(node.operator)"
           :runtime="runtimeOf(node.id)"
           :is-stale="observerState?.isStale ?? false"
-          :is-overview="!isMeasuringLayout && view.viewport.zoom < 0.65"
           :input-labels="inputLabelsFor(node.id, graph, operators)"
           :target-hint="modelTargetFor(node.id, graph)"
           :is-selected="selectedNodes.has(node.id)"

@@ -14,7 +14,6 @@ const props = defineProps<{
   spec: ModelingOperator | undefined
   openPorts: ReadonlySet<string> | null
   isReadonly: boolean
-  isOverview?: boolean | undefined
   isSelected: boolean
   inputLabels?: Readonly<Record<string, string>> | undefined
 }>()
@@ -88,10 +87,7 @@ function hint(port: ModelingPort, side: 'in' | 'out'): string {
           <span class="dt-ml-node__label">{{ port.label || port.name }}</span>
           <small
             v-if="
-              side === 'in' &&
-              inputs.length > 1 &&
-              inputLabels?.[port.name] &&
-              !isOverview
+              side === 'in' && inputs.length > 1 && inputLabels?.[port.name]
             "
             >{{ inputLabels[port.name] }}</small
           >
