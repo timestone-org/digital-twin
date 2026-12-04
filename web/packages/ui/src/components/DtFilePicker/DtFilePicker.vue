@@ -14,6 +14,7 @@ const props = withDefaults(
     label?: string | undefined
     accept?: string | undefined
     multiple?: boolean | undefined
+    directory?: boolean | undefined
     size?: DtSize | undefined
     disabled?: boolean | undefined
   }>(),
@@ -66,7 +67,8 @@ defineExpose({ open })
       type="file"
       class="dt-file-picker__native"
       :accept="accept"
-      :multiple="multiple"
+      :multiple="multiple || directory"
+      :webkitdirectory="directory || undefined"
       :disabled="disabled"
       tabindex="-1"
       aria-hidden="true"

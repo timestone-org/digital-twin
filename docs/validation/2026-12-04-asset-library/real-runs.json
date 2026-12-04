@@ -1,0 +1,218 @@
+{
+  "scope": "isolated real browser, platform services, MinIO and realtime hub",
+  "legacyScreenshotComparison": {
+    "textureFixture720p": {
+      "byteIdentical": true,
+      "sha256": "39d6ddfe26c68370e0117186a08aff0b457a47139e9442fa0c970c64d1ae9e30"
+    },
+    "imageAndModelFixture1080p": {
+      "byteIdentical": true,
+      "sha256": "60545a5217afaef8fa6cc5b66744202645b7eea78cadf77e0e57e10f62ddcdb3"
+    }
+  },
+  "texturedModelBrowserRuns": [
+    {
+      "run": "legacy baseline",
+      "events": [
+        {
+          "label": "legacy-upload",
+          "statuses": [
+            201,
+            204,
+            200
+          ]
+        },
+        {
+          "label": "legacy-dashboard-before",
+          "layout": [
+            1280,
+            720
+          ],
+          "anonymous": true,
+          "colors": {
+            "red": 29014,
+            "purple": 19646,
+            "yellow": 11771,
+            "width": 1280,
+            "height": 720
+          },
+          "objectHash": "32b4e0ec6b07e0cf189d85aa71730d38461b83d7859c98abfafcd17487550431"
+        }
+      ]
+    },
+    {
+      "run": "final 720p",
+      "events": [
+        {
+          "label": "new-browser-upload",
+          "statuses": [
+            201,
+            204,
+            200
+          ]
+        },
+        {
+          "label": "stored-glb",
+          "mimeType": "model/gltf-binary",
+          "byteLength": 2196,
+          "embeddedTextureBytes": 176,
+          "sha256": "b13078a39e6e0e2cd4d9fe92d83324e3662844a86ab68b7c744241c3125aa6ae"
+        },
+        {
+          "label": "new-textured-model-public-dashboard",
+          "layout": [
+            1280,
+            720
+          ],
+          "anonymous": true,
+          "colors": {
+            "red": 29014,
+            "purple": 19646,
+            "yellow": 11771,
+            "width": 1280,
+            "height": 720
+          },
+          "objectHash": "b13078a39e6e0e2cd4d9fe92d83324e3662844a86ab68b7c744241c3125aa6ae"
+        },
+        {
+          "label": "legacy-dashboard-after",
+          "layout": [
+            1280,
+            720
+          ],
+          "anonymous": true,
+          "colors": {
+            "red": 29014,
+            "purple": 19646,
+            "yellow": 11771,
+            "width": 1280,
+            "height": 720
+          },
+          "objectHash": "32b4e0ec6b07e0cf189d85aa71730d38461b83d7859c98abfafcd17487550431"
+        },
+        {
+          "label": "variant-worker",
+          "variants": [
+            {
+              "variant": "high",
+              "status": "ready",
+              "sizeBytes": 1540
+            },
+            {
+              "variant": "medium",
+              "status": "ready",
+              "sizeBytes": 1540
+            },
+            {
+              "variant": "low",
+              "status": "ready",
+              "sizeBytes": 1540
+            }
+          ]
+        },
+        {
+          "label": "missing-texture-recovery",
+          "rejectedBeforeNetwork": true,
+          "statusesAfterReselect": [
+            201,
+            204,
+            200
+          ]
+        }
+      ]
+    },
+    {
+      "run": "1080p and 4K viewport checks",
+      "events": [
+        {
+          "label": "missing-texture-recovery",
+          "rejectedBeforeNetwork": true,
+          "statusesAfterReselect": [
+            201,
+            204,
+            200
+          ]
+        },
+        {
+          "label": "new-textured-model-public-dashboard-1080p",
+          "layout": [
+            1920,
+            1080
+          ],
+          "anonymous": true,
+          "colors": {
+            "red": 65567,
+            "purple": 44411,
+            "yellow": 26659,
+            "width": 1920,
+            "height": 1080
+          },
+          "objectHash": "b13078a39e6e0e2cd4d9fe92d83324e3662844a86ab68b7c744241c3125aa6ae"
+        },
+        {
+          "label": "new-textured-model-public-dashboard-4k",
+          "layout": [
+            3840,
+            2160
+          ],
+          "anonymous": true,
+          "colors": {
+            "red": 261141,
+            "purple": 176715,
+            "yellow": 106101,
+            "width": 3840,
+            "height": 2160
+          },
+          "objectHash": "b13078a39e6e0e2cd4d9fe92d83324e3662844a86ab68b7c744241c3125aa6ae"
+        }
+      ]
+    }
+  ],
+  "originMainVsCurrentRealBrowser": [
+    {
+      "build": "origin-main",
+      "viewport": "1920x1080",
+      "websocket": 101,
+      "decodedImage": "160x100",
+      "imageSha256": "22d4fb5abdd8d56fa541291fa40a4983267e408b235e3e6b44e3fe43d1cdca9f",
+      "modelSha256": "5185b71c29b2f45e1f1b68221ff26086209d0a2ea643555b0db4ebf9a2ab9da7",
+      "httpStatusSequence": [
+        307,
+        200,
+        200,
+        200,
+        200
+      ]
+    },
+    {
+      "build": "current",
+      "viewport": "1920x1080",
+      "websocket": 101,
+      "decodedImage": "160x100",
+      "imageSha256": "22d4fb5abdd8d56fa541291fa40a4983267e408b235e3e6b44e3fe43d1cdca9f",
+      "modelSha256": "5185b71c29b2f45e1f1b68221ff26086209d0a2ea643555b0db4ebf9a2ab9da7",
+      "httpStatusSequence": [
+        200,
+        307,
+        200,
+        200,
+        200
+      ]
+    }
+  ],
+  "postmanLocal": {
+    "iterations": 2,
+    "requests": 4,
+    "assertionsPassed": 14,
+    "assertionsFailed": 0,
+    "checks": [
+      "Anonymous snapshot returns HTTP 200",
+      "Snapshot uses the response envelope",
+      "Snapshot has the exact asset reference",
+      "Stored variant has the expected compatibility shape",
+      "Model resolver returns HTTP 307",
+      "Model resolver forbids cached resolutions",
+      "Relative redirect points to the expected model"
+    ]
+  }
+}
