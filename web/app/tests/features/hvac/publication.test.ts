@@ -58,6 +58,8 @@ function publication(over: Partial<AcModelPublication> = {}) {
     opcua_instance_id: INSTANCE,
     recommendation_node_id: 'region',
     recommendation_identifier: 'Recommend',
+    shutdown_loss_node_id: null,
+    shutdown_loss_identifier: null,
     is_enabled: true,
     is_fully_bound: true,
     unbound_set_keys: [],
@@ -141,10 +143,33 @@ describe('草稿与入参', () => {
       KEYS,
     )
     expect(input.recommendation_node_id).toBeNull()
+    expect(input).not.toHaveProperty('shutdown_loss_node_id')
   })
 })
 
 describe('绑齐没有', () => {
+  it('可以仅发布关机失标时长，添加部分开机绑定后须补齐开机点位', () => {
+    const draft = {
+      ...emptyDraft(),
+      instanceId: INSTANCE,
+      shutdownLossNodeId: 'loss',
+    }
+    expect(isDraftFullyBound(draft, KEYS)).toBe(true)
+    expect(isDraftFullyBound({ ...draft, setNodes: { K11: 'a' } }, KEYS)).toBe(
+      false,
+    )
+    expect(toPublicationInput(draft, KEYS).shutdown_loss_node_id).toBe('loss')
+  })
+  it('清除已保存的失标点位会标记更改并显式提交空值', () => {
+    const found = publication({ shutdown_loss_node_id: 'loss' })
+    const draft = draftOf(found, KEYS)
+    expect(draft.shutdownLossNodeId).toBe('loss')
+    draft.shutdownLossNodeId = ''
+    expect(isDraftDirty(draft, found, KEYS)).toBe(true)
+    expect(
+      toPublicationInput(draft, KEYS, found).shutdown_loss_node_id,
+    ).toBeNull()
+  })
   it('实例 + 区域点位 + 每个组合都绑上才算绑齐', () => {
     const draft = draftOf(publication(), KEYS)
     expect(isDraftFullyBound(draft, KEYS)).toBe(true)

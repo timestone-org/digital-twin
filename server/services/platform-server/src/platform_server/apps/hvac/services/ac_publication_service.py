@@ -32,6 +32,7 @@ from platform_server.apps.hvac.models import (
     AcModelSetBinding,
 )
 from platform_server.apps.hvac.publications import (
+    ALL_STOPPED_SET,
     DURATION_DATA_TYPES,
     RECOMMENDATION_DATA_TYPE,
 )
@@ -55,6 +56,7 @@ class PublicationView:
     bindings: list[AcModelSetBinding]
     serving_keys: tuple[str, ...]
     room_id: uuid.UUID
+    shutdown_binding: AcModelSetBinding | None = None
 
     @property
     def bound_keys(self) -> frozenset[str]:
@@ -64,7 +66,18 @@ class PublicationView:
     @property
     def unbound_set_keys(self) -> list[str]:
         """服务组合里还没绑点位的那些，升序。"""
+        if self.shutdown_only:
+            return []
         return sorted(set(self.serving_keys) - self.bound_keys)
+
+    @property
+    def shutdown_only(self) -> bool:
+        """只启用失标点位的发布配置。"""
+        return (
+            self.shutdown_binding is not None
+            and not self.bindings
+            and self.publication.recommendation_node_id is None
+        )
 
     @property
     def is_fully_bound(self) -> bool:
@@ -73,7 +86,7 @@ class PublicationView:
         ⚠ 空的服务组合不算绑齐：一个组合都没有的模型没什么可下发的，
         判成「绑齐」会让它每分钟写一次区域点位而底下一个数都没有。
         """
-        return (
+        return self.shutdown_only or (
             self.publication.recommendation_node_id is not None
             and bool(self.serving_keys)
             and not self.unbound_set_keys
@@ -91,10 +104,12 @@ async def get_view(
     found = await ac_model_publication_crud.find(session, model_id)
     if found is None:
         raise PublicationNotFound("这个模型还没有配过预测下发")
+    rows = await ac_model_set_binding_crud.list_of_model(session, model_id)
     return PublicationView(
         publication=found,
-        bindings=await ac_model_set_binding_crud.list_of_model(
-            session, model_id
+        bindings=[row for row in rows if row.set_key != ALL_STOPPED_SET],
+        shutdown_binding=next(
+            (row for row in rows if row.set_key == ALL_STOPPED_SET), None
         ),
         serving_keys=serving_keys_of(model),
         room_id=model.room_id,
@@ -172,6 +187,8 @@ def _skip_reason(
     if serving is None:
         return "模型已不存在"
     if row.recommendation_node_id is None:
+        if bound.get(row.model_id) == {ALL_STOPPED_SET}:
+            return None
         return "区域推荐点位还没绑"
     if not serving:
         return "模型没有服务组合"
@@ -239,6 +256,8 @@ def _require_distinct_nodes(payload: PublicationPutIn) -> None:
     asked = [binding.node_id for binding in payload.set_bindings]
     if payload.recommendation_node_id is not None:
         asked.append(payload.recommendation_node_id)
+    if payload.shutdown_loss_node_id is not None:
+        asked.append(payload.shutdown_loss_node_id)
     if len(asked) != len(set(asked)):
         raise PublicationBindingInvalid("同一个点位被绑给了不止一处")
 
@@ -258,6 +277,8 @@ async def _require_bindable(
     wanted = [binding.node_id for binding in payload.set_bindings]
     if payload.recommendation_node_id is not None:
         wanted.append(payload.recommendation_node_id)
+    if payload.shutdown_loss_node_id is not None:
+        wanted.append(payload.shutdown_loss_node_id)
     if not wanted:
         return {}
     found = await _resolve(
@@ -274,6 +295,12 @@ async def _require_bindable(
             found.get(payload.recommendation_node_id),
             allowed=frozenset({RECOMMENDATION_DATA_TYPE}),
             what="区域推荐点位",
+        )
+    if payload.shutdown_loss_node_id is not None:
+        _require_type(
+            found.get(payload.shutdown_loss_node_id),
+            allowed=DURATION_DATA_TYPES,
+            what="关机至首次失标点位",
         )
     return found
 
@@ -333,6 +360,7 @@ async def _save(
 
     Args: session, model, payload, found。
     """
+    shutdown = await _shutdown_binding(session, model.id, payload, found)
     await ac_model_set_binding_crud.clear(session, model.id)
     await _upsert(session, model_id=model.id, payload=payload, found=found)
     await _flush(session)
@@ -347,7 +375,8 @@ async def _save(
                 identifier=_identifier_of(found, binding.node_id),
             )
             for binding in payload.set_bindings
-        ],
+        ]
+        + ([shutdown] if shutdown is not None else []),
     )
     await _flush(session)
     await commit_before_receipt(session)
@@ -360,6 +389,45 @@ async def _save(
         is_enabled=payload.is_enabled,
     )
     return await get_view(session, model.id)
+
+
+async def _shutdown_binding(
+    session: AsyncSession,
+    model_id: uuid.UUID,
+    payload: PublicationPutIn,
+    found: dict[uuid.UUID, ResolvedNode],
+) -> AcModelSetBinding | None:
+    """同实例的旧客户端省略新增字段时，在模型锁内保留当前绑定。"""
+    node_id = payload.shutdown_loss_node_id
+    if node_id is not None:
+        identifier = _identifier_of(found, node_id)
+    elif "shutdown_loss_node_id" in payload.model_fields_set:
+        return None
+    else:
+        rows = await ac_model_set_binding_crud.list_of_model(session, model_id)
+        old = next(
+            (
+                row
+                for row in rows
+                if row.set_key == ALL_STOPPED_SET
+                and row.opcua_instance_id == payload.opcua_instance_id
+            ),
+            None,
+        )
+        if old is None:
+            return None
+        node_id, identifier = old.node_id, old.identifier
+        if node_id == payload.recommendation_node_id or any(
+            binding.node_id == node_id for binding in payload.set_bindings
+        ):
+            raise PublicationBindingInvalid("同一个点位被绑给了不止一处")
+    return AcModelSetBinding(
+        model_id=model_id,
+        opcua_instance_id=payload.opcua_instance_id,
+        set_key=ALL_STOPPED_SET,
+        node_id=node_id,
+        identifier=identifier,
+    )
 
 
 def _identifier_of(

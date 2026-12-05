@@ -4,6 +4,10 @@ import uuid
 
 from pydantic import Field
 
+from platform_server.apps.hvac.publications import (
+    PublicationKind,
+    publication_kind,
+)
 from platform_server.apps.hvac.schemas.common import (
     InputModel,
     OutputModel,
@@ -32,6 +36,7 @@ class PublicationPutIn(InputModel):
     opcua_instance_id: uuid.UUID
     # 省略即「区域点位还没绑」。⚠ 没绑齐就不发布，这一点由页面显式说出来
     recommendation_node_id: uuid.UUID | None = None
+    shutdown_loss_node_id: uuid.UUID | None = None
     set_bindings: list[SetBindingIn] = Field(
         default_factory=list[SetBindingIn], max_length=MAX_SET_BINDINGS
     )
@@ -58,8 +63,10 @@ class PublicationOut(OutputModel):
     opcua_instance_id: uuid.UUID
     recommendation_node_id: uuid.UUID | None
     recommendation_identifier: str | None
+    shutdown_loss_node_id: uuid.UUID | None
+    shutdown_loss_identifier: str | None
     is_enabled: bool
-    # 实例 + 区域点位 + 每一个服务组合都绑齐了才会发布
+    # 单独绑定失标点，或绑齐开机推荐与全部服务组合
     is_fully_bound: bool
     # 还差哪几个组合没绑，set_key 升序。⚠ 必须列出来：只说「没绑齐」
     # 而不说差哪几个，用户要自己在表里逐行找
@@ -73,8 +80,12 @@ class PublicationOut(OutputModel):
 class PublishItemOut(OutputModel):
     """一次下发里一个点位的去向。"""
 
-    # 区域推荐点位这一项为 null，组合点位为它的 set_key
+    # 只有开机组合时长项带组合键
     set_key: str | None
+    # 升级期间兼容按旧结构缓存的发布回执。
+    kind: PublicationKind = Field(
+        default_factory=lambda data: publication_kind(data["set_key"])
+    )
     identifier: str | None
     value: str | float | None
     is_written: bool
@@ -84,8 +95,7 @@ class PublishItemOut(OutputModel):
 class PublishOut(OutputModel):
     """一次下发的结果。
 
-    ⚠ `status` 三档分开：`degraded` 是「写进去了但写的是哨兵值」，
-    `failed` 是「一个字节都没写进去」——后者上位机读到的还是旧值。
+    status 为 degraded 表示写入了哨兵值，failed 表示一个或多个点位写入失败。
     """
 
     model_id: uuid.UUID

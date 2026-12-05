@@ -15,6 +15,7 @@ from datetime import datetime
 
 from lib.errors import AppError
 from lib.logging import get_logger
+from lib.utils.ids import uuid7
 from lib.utils.timeutils import utcnow
 from platform_server.apps.hvac.crud import ac_model_publication_crud
 from platform_server.apps.hvac.errors import (
@@ -33,7 +34,10 @@ from platform_server.apps.hvac.schemas import (
     PredictReadingsIn,
     RecommendIn,
 )
-from platform_server.apps.hvac.services import ac_publication_service
+from platform_server.apps.hvac.services import (
+    ac_publication_service,
+    ac_shutdown_loss,
+)
 from platform_server.apps.hvac.services.ac_live_readings import (
     fetch_live,
     load_live_units,
@@ -66,7 +70,7 @@ _MAX_ERROR = 500
 class PlanItem:
     """一次下发里的一个点位。"""
 
-    # None = 区域推荐点位；否则是这个组合的时间点位
+    # 空组合键为全停失标，None 为区域推荐
     set_key: str | None
     node_id: uuid.UUID
     identifier: str
@@ -157,18 +161,67 @@ async def _plan(
         async with database.session() as session:
             units = await load_live_units(session, view.room_id)
         live = await fetch_live(reader, units)
-        conditions = _conditions(live)
-        if conditions is None:
-            return _degraded(view, reason="回看窗没有房间温湿度实测")
+    except AppError as error:
+        return _degraded(view, reason=str(error)) + _loss_item(view, None)
+    startup = await _startup_plan(
+        database, view, live, reader.timezone, inference
+    )
+    if view.shutdown_binding is None:
+        return startup
+    try:
+        loss = await ac_shutdown_loss.predict_live(
+            database,
+            view.publication.model_id,
+            live,
+            reader=reader,
+            inference=inference,
+        )
+    except AppError:
+        loss = None
+    return startup + _loss_item(view, loss)
+
+
+def _loss_item(
+    view: PublicationView, value: float | None
+) -> tuple[PlanItem, ...]:
+    """生成可选的全停至首次失标点位。Args: view, value。"""
+    binding = view.shutdown_binding
+    if binding is None:
+        return ()
+    return (
+        PlanItem(
+            set_key=binding.set_key,
+            node_id=binding.node_id,
+            identifier=binding.identifier,
+            value=NO_PREDICTION if value is None else value,
+        ),
+    )
+
+
+async def _startup_plan(
+    database: Sessions,
+    view: PublicationView,
+    live: LiveReadingsOut,
+    timezone: str,
+    inference: WorkflowInference | None,
+) -> tuple[PlanItem, ...]:
+    """计算开机推荐与组合时长。
+
+    Args: database, view, live, timezone, inference。
+    """
+    if view.shutdown_only:
+        return ()
+    conditions = _conditions(live)
+    if conditions is None:
+        return _degraded(view, reason="回看窗没有房间温湿度实测")
+    try:
         result = await recommend_with_workflow(
             database,
             view.publication.model_id,
             conditions,
-            timezone=reader.timezone,
+            timezone=timezone,
             inference=inference,
         )
-    # 领域异常（外库不可达、模型没训好、工件不可用、组合全被跳过）一律降级：
-    # ⚠ 这些是「这一拍答不出来」，不是「配置错了」——照写点位，写哨兵值
     except AppError as error:
         return _degraded(view, reason=str(error))
     return _normal(view, result)
@@ -238,6 +291,8 @@ def _degraded(view: PublicationView, *, reason: str) -> tuple[PlanItem, ...]:
 
     Args: view, reason。
     """
+    if view.shutdown_only:
+        return ()
     items = [_region_item(view, _no_prediction(reason))]
     items.extend(
         PlanItem(
@@ -297,7 +352,7 @@ async def _write(
             items=[
                 NodeWrite(id=item.node_id, value=item.value) for item in plan
             ],
-            idempotency_key=_tick_key(row.model_id, published_at),
+            idempotency_key=f"ac-publish:{row.model_id}:{uuid7()}",
         )
     # opcua-server 不可达：一个字节都没写进去，点位停在旧值。⚠ 这是唯一
     # 一处无法「把降级写进去」的情形，只能落在心跳上由页面报出来
@@ -308,17 +363,6 @@ async def _write(
     outcome = _outcome(row.model_id, published_at, plan, written)
     await _remember(database, outcome)
     return outcome
-
-
-def _tick_key(model_id: uuid.UUID, published_at: datetime) -> str:
-    """这一拍的幂等键。
-
-    ⚠ 按「模型 + 秒」而不是随机数：租约交接的瞬间可能有两个副本各发一拍，
-    同一秒的第二次因此是重放而不是第二次写。
-
-    Args: model_id, published_at。
-    """
-    return f"ac-publish:{model_id}:{int(published_at.timestamp())}"
 
 
 def _outcome(

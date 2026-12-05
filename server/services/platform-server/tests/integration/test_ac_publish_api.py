@@ -479,3 +479,28 @@ async def test_a_retried_publish_returns_the_first_outcome(
     assert second.status_code == OK, second.text
     assert second.json()["data"] == first.json()["data"]
     assert len(node_writer.writes) == written
+
+
+async def test_distinct_publications_in_the_same_second_reach_opcua(
+    app_context: AppContext,
+    sign: SignHeaders,
+    node_writer: FakeNodeWriter,
+    ac_source: FakeAcSource,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """快速切换工况时，每次独立发布都须更新上位系统读数。"""
+    instant = datetime.fromisoformat("2026-08-12T00:05:00+00:00")
+    monkeypatch.setattr(
+        "platform_server.apps.hvac.services.ac_publish_service.utcnow",
+        lambda: instant,
+    )
+    bound = await _bound_model(
+        app_context.client, app_context.session, sign, node_writer
+    )
+    ac_source.samples = [_sample_row()]
+    first = await _publish(app_context.client, sign, bound.model_id)
+    ac_source.samples = []
+    second = await _publish(app_context.client, sign, bound.model_id)
+    assert first["status"] == PUBLISH_STATUS_OK
+    assert second["status"] == PUBLISH_STATUS_DEGRADED
+    assert len(set(node_writer.keys)) == 2

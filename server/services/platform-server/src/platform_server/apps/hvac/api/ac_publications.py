@@ -26,6 +26,7 @@ from platform_server.apps.hvac.deps import (
     get_workflow_inference,
     require,
 )
+from platform_server.apps.hvac.publications import publication_kind
 from platform_server.apps.hvac.schemas import (
     PublicationOut,
     PublicationPutIn,
@@ -183,7 +184,8 @@ def _published(outcome: ac_publish_service.PublishOutcome) -> PublishOut:
         written_count=outcome.written_count,
         items=[
             PublishItemOut(
-                set_key=item.set_key,
+                kind=publication_kind(item.set_key),
+                set_key=item.set_key or None,
                 identifier=item.identifier,
                 value=item.value,
                 is_written=item.is_written,
@@ -202,11 +204,14 @@ def _present(view: PublicationView) -> PublicationOut:
     """
     row = view.publication
     serving = set(view.serving_keys)
+    shutdown = view.shutdown_binding
     return PublicationOut(
         model_id=row.model_id,
         opcua_instance_id=row.opcua_instance_id,
         recommendation_node_id=row.recommendation_node_id,
         recommendation_identifier=row.recommendation_identifier,
+        shutdown_loss_node_id=shutdown.node_id if shutdown else None,
+        shutdown_loss_identifier=shutdown.identifier if shutdown else None,
         is_enabled=row.is_enabled,
         is_fully_bound=view.is_fully_bound,
         unbound_set_keys=view.unbound_set_keys,

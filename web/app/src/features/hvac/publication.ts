@@ -42,6 +42,7 @@ export const PUBLISH_STATUS_VIEW: Record<
 /** 页面上正在编辑的那份绑定。 */
 export interface PublicationDraft {
   instanceId: string
+  shutdownLossNodeId: string
   recommendationNodeId: string
   /** set_key → node_id；空串 = 这个组合还没绑。 */
   setNodes: Record<string, string>
@@ -52,6 +53,7 @@ export interface PublicationDraft {
 export function emptyDraft(): PublicationDraft {
   return {
     instanceId: '',
+    shutdownLossNodeId: '',
     recommendationNodeId: '',
     setNodes: {},
     isEnabled: false,
@@ -77,6 +79,7 @@ export function draftOf(
   }
   return {
     instanceId: found.opcua_instance_id,
+    shutdownLossNodeId: found.shutdown_loss_node_id ?? '',
     recommendationNodeId: found.recommendation_node_id ?? '',
     setNodes,
     isEnabled: found.is_enabled,
@@ -93,9 +96,16 @@ export function draftOf(
 export function toPublicationInput(
   draft: Readonly<PublicationDraft>,
   servingKeys: readonly string[],
+  saved?: AcModelPublication | null,
 ): AcModelPublicationInput {
+  const clearLoss =
+    saved?.opcua_instance_id === draft.instanceId &&
+    !!saved.shutdown_loss_node_id
   return {
     opcua_instance_id: draft.instanceId,
+    ...(draft.shutdownLossNodeId || clearLoss
+      ? { shutdown_loss_node_id: draft.shutdownLossNodeId || null }
+      : {}),
     recommendation_node_id:
       draft.recommendationNodeId === '' ? null : draft.recommendationNodeId,
     set_bindings: servingKeys
@@ -163,6 +173,7 @@ export function isDraftDirty(
   const saved = draftOf(found, servingKeys)
   if (draft.instanceId !== saved.instanceId) return true
   if (draft.recommendationNodeId !== saved.recommendationNodeId) return true
+  if (draft.shutdownLossNodeId !== saved.shutdownLossNodeId) return true
   if (draft.isEnabled !== saved.isEnabled) return true
   return servingKeys.some(
     (key) => (draft.setNodes[key] ?? '') !== (saved.setNodes[key] ?? ''),
@@ -186,9 +197,13 @@ export function isDraftFullyBound(
   draft: Readonly<PublicationDraft>,
   servingKeys: readonly string[],
 ): boolean {
-  if (draft.instanceId === '' || draft.recommendationNodeId === '') return false
-  if (servingKeys.length === 0) return false
-  return boundCount(draft, servingKeys) === servingKeys.length
+  if (!draft.instanceId) return false
+  const bound = boundCount(draft, servingKeys)
+  if (!draft.recommendationNodeId && bound === 0)
+    return !!draft.shutdownLossNodeId
+  return (
+    !!draft.recommendationNodeId && bound > 0 && bound === servingKeys.length
+  )
 }
 
 /**

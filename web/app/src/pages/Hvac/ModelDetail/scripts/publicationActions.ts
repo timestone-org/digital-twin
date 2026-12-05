@@ -145,7 +145,11 @@ async function save(
   try {
     state.saved.value = await hvac.putModelPublication(
       modelId,
-      toPublicationInput(state.draft.value, derived.servingKeys.value),
+      toPublicationInput(
+        state.draft.value,
+        derived.servingKeys.value,
+        state.saved.value,
+      ),
     )
     state.draft.value = draftOf(state.saved.value, derived.servingKeys.value)
     return true

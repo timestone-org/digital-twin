@@ -19,7 +19,8 @@ defineProps<{ result: ModelPublishResult }>()
       <span class="text-xs text-text-disabled">这一次下发</span>
       <span class="text-2xs text-text-disabled">
         写进 {{ result.written_count }} 个点位 · {{ MODEL_NO_PREDICTION }}
-        表示这一拍算不出数（它不是 0，0 是「多半一开机就达标」）
+        表示本次没有可用预测。开机点位为 0 表示一开机就达标，失标点位为 0
+        表示关机时已失标。
       </span>
     </div>
 
@@ -30,10 +31,14 @@ defineProps<{ result: ModelPublishResult }>()
     >
       <template
         v-for="item in result.items"
-        :key="item.set_key === null ? 'region' : `set:${item.set_key}`"
+        :key="[item.kind, item.set_key].join(':')"
       >
         <span class="font-mono text-2xs text-text-disabled">
-          {{ item.set_key ?? '区域推荐' }}
+          {{
+            item.kind === 'shutdown_loss'
+              ? '全停至失标（分钟）'
+              : (item.set_key ?? '区域推荐')
+          }}
         </span>
         <span class="font-mono text-xs text-text-primary">
           {{ item.value ?? '—' }}

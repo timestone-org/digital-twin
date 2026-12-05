@@ -570,6 +570,8 @@ const SHAPES: Record<string, Record<string, true>> = {
     opcua_instance_id: true,
     recommendation_node_id: true,
     recommendation_identifier: true,
+    shutdown_loss_node_id: true,
+    shutdown_loss_identifier: true,
     is_enabled: true,
     is_fully_bound: true,
     unbound_set_keys: true,
@@ -589,6 +591,7 @@ const SHAPES: Record<string, Record<string, true>> = {
   PublicationPutIn: {
     opcua_instance_id: true,
     recommendation_node_id: true,
+    shutdown_loss_node_id: true,
     set_bindings: true,
     is_enabled: true,
   } satisfies Keys<AcModelPublicationInput>,
@@ -603,6 +606,7 @@ const SHAPES: Record<string, Record<string, true>> = {
   } satisfies Keys<ModelPublishResult>,
 
   PublishItemOut: {
+    kind: true,
     set_key: true,
     identifier: true,
     value: true,
@@ -638,7 +642,7 @@ describe('@dt/contracts 与 platform openapi.json 的字段一致', () => {
     expect(properties.updated_at?.format).toBe('date-time')
   })
 
-  it('首次失标状态与接口一致', () => {
+  it('首次失标状态及发布点位用途与接口一致', () => {
     const states = {
       predicted: true,
       insufficient_samples: true,
@@ -646,9 +650,17 @@ describe('@dt/contracts 与 platform openapi.json 的字段一致', () => {
       incomplete_sources: true,
       missing_readings: true,
     } satisfies Record<AcShutdownLoss['status'], true>
+    const kinds = {
+      recommendation: true,
+      startup_duration: true,
+      shutdown_loss: true,
+    } satisfies Record<NonNullable<ModelPublishItem['kind']>, true>
     expect(
       schemas['ShutdownLossPredictOut']?.properties?.['status'],
     ).toMatchObject({ enum: Object.keys(states) })
+    expect(schemas['PublishItemOut']?.properties?.['kind']).toMatchObject({
+      enum: Object.keys(kinds),
+    })
   })
 
   it('空调工作流用途与接口枚举逐项一致', () => {
