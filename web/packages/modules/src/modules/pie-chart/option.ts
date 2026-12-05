@@ -46,8 +46,12 @@ import {
 } from '../../shared/config'
 import {
   PIE_CENTER_LABELS,
+  PIE_CENTER_LABEL_FONT_SIZE_DEFAULT,
+  PIE_CENTER_LABEL_FONT_SIZE_MAX,
+  PIE_CENTER_LABEL_FONT_SIZE_MIN,
   PIE_CENTER_TEXT_VALUES,
   PIE_INNER_RADIUS_DEFAULT,
+  PIE_LEGEND_POSITION_VALUES,
   PIE_MIN_RING,
   PIE_OUTER_RADIUS_DEFAULT,
   PIE_OUTER_RADIUS_MIN,
@@ -60,10 +64,45 @@ import {
 } from './options'
 import { readPieFormat, type SliceView } from './slices'
 
-/** 圆心的横向位置恒居中；纵向在有图例时上提，给底部那条图例让位。 */
+/** 默认圆心与图例留白。 */
 const CENTER_X = '50%'
 const CENTER_Y = '50%'
 const CENTER_Y_WITH_LEGEND = '45%'
+const SIDE_LEGEND_START = 56
+const SIDE_LEGEND_CENTER_X = `${SIDE_LEGEND_START / 2}%`
+const SIDE_LEGEND_DIAGRAM_RIGHT = `${100 - SIDE_LEGEND_START}%`
+
+const MIN_CANVAS_WIDTH = 148
+/** 窄幅画布给下方图例预留的高度比例。 */
+const NARROW_LEGEND_HEIGHT = 42
+
+const SIDE_LEGEND_LAYOUT = {
+  legend: {
+    left: `${SIDE_LEGEND_START}%`,
+    width: '42%',
+    height: '84%',
+    top: 'middle',
+    bottom: 'auto',
+    padding: 5,
+    itemGap: 11,
+  },
+  series: { right: SIDE_LEGEND_DIAGRAM_RIGHT, bottom: 0 },
+  title: { left: SIDE_LEGEND_CENTER_X, top: CENTER_Y },
+}
+
+const NARROW_LEGEND_LAYOUT = {
+  legend: {
+    left: '2%',
+    width: '96%',
+    height: `${NARROW_LEGEND_HEIGHT}%`,
+    top: 'auto',
+    bottom: 0,
+    padding: 0,
+    itemGap: 4,
+  },
+  series: { right: 0, bottom: `${NARROW_LEGEND_HEIGHT}%` },
+  title: { left: CENTER_X, top: `${(100 - NARROW_LEGEND_HEIGHT) / 2}%` },
+}
 
 /** 扇区标签与图例的字号，与 chartKit 各处缺省同值。 */
 const LABEL_FONT_SIZE = 11
@@ -245,6 +284,7 @@ function centerTitle(
   theme: ChartTheme,
   centerY: string,
   centerX: string,
+  config: Record<string, unknown>,
 ): OptionFragment {
   return {
     text: readout.text,
@@ -254,7 +294,17 @@ function centerTitle(
     textAlign: 'center',
     textVerticalAlign: 'middle',
     textStyle: { fontSize: CENTER_FONT_SIZE, ...withColor(theme.text) },
-    subtextStyle: { fontSize: LABEL_FONT_SIZE, ...withColor(theme.textMuted) },
+    subtextStyle: {
+      fontSize: clamp(
+        readNumber(
+          config.centerLabelFontSize,
+          PIE_CENTER_LABEL_FONT_SIZE_DEFAULT,
+        ),
+        PIE_CENTER_LABEL_FONT_SIZE_MIN,
+        PIE_CENTER_LABEL_FONT_SIZE_MAX,
+      ),
+      ...withColor(theme.textMuted),
+    },
   }
 }
 
@@ -264,6 +314,7 @@ interface PieLayout {
   centerX: string
   /** 圆心的纵向位置，有图例时上提。 */
   centerY: string
+  flatSideLegend: boolean
   colorOf: (view: SliceView) => string
 }
 
@@ -283,7 +334,8 @@ function pieSeries(
   return {
     type: 'pie',
     radius: radiusOf(config, layout.style),
-    center: [layout.centerX, layout.centerY],
+    center: [layout.flatSideLegend ? CENTER_X : layout.centerX, layout.centerY],
+    ...(layout.flatSideLegend ? { right: SIDE_LEGEND_DIAGRAM_RIGHT } : {}),
     itemStyle: {
       borderRadius:
         layout.style === 'pie' ? 0 : clamp(radius, 0, SLICE_RADIUS_MAX),
@@ -349,22 +401,31 @@ function raisedLayers(
   ]
 }
 
-/** 厚环向侧面让出图例，展示每项实际读数。 */
-function shelfLegend(
+/** 右侧图例的读数和状态优先于可截断的名称。 */
+function sideLegendFormatter(
+  views: readonly SliceView[],
+  flat: boolean,
+): (name: string) => string {
+  const labels = new Map(views.map((view) => [view.legendName, view]))
+  return (name) => {
+    const view = labels.get(name)
+    if (!view) return name
+    if (!flat) return view.value === null ? name : name + '    ' + view.text
+    if (view.value !== null) return view.text + JOIN + name
+    const suffix = `（${view.note}）`
+    return view.note + JOIN + name.slice(0, -suffix.length)
+  }
+}
+
+/** 右侧图例列出每片的绑定读数与状态。 */
+function sideLegend(
   views: readonly SliceView[],
   theme: ChartTheme,
+  flat: boolean,
 ): OptionFragment {
-  const labels = new Map(
-    views.map((view) => [
-      view.legendName,
-      view.value === null
-        ? view.legendName
-        : view.legendName + '    ' + view.text,
-    ]),
-  )
   return {
     orient: 'vertical',
-    left: '56%',
+    left: `${SIDE_LEGEND_START}%`,
     right: 4,
     top: 'middle',
     bottom: 'auto',
@@ -373,7 +434,86 @@ function shelfLegend(
     itemWidth: 8,
     itemHeight: 8,
     icon: 'circle',
-    formatter: (name: string) => labels.get(name) ?? name,
+    formatter: sideLegendFormatter(views, flat),
+  }
+}
+
+/** 图例、圆心与绘图区随画布宽度一起调整。 */
+function sideLegendMedia(theme: ChartTheme, hasCenter: boolean) {
+  return [
+    { minWidth: 0, fontSize: 11 },
+    { minWidth: 240, fontSize: 14 },
+    { minWidth: 340, fontSize: 16 },
+    { minWidth: 560, fontSize: 16 },
+  ].map(({ minWidth, fontSize }) => {
+    const narrow = minWidth === 0
+    const layout = narrow ? NARROW_LEGEND_LAYOUT : SIDE_LEGEND_LAYOUT
+    const legendWidth = narrow
+      ? MIN_CANVAS_WIDTH
+      : Math.floor((minWidth * (100 - SIDE_LEGEND_START)) / 100)
+    return {
+      query: { minWidth },
+      option: {
+        legend: {
+          ...layout.legend,
+          textStyle: {
+            fontSize,
+            ...withColor(theme.text),
+            width: legendWidth - 20,
+            overflow: 'truncate',
+          },
+        },
+        series: [layout.series],
+        ...(hasCenter ? { title: layout.title } : {}),
+      },
+    }
+  })
+}
+
+/** 图例位置对应的圆心与绘图区。 */
+function piePosition(
+  style: PieStyle,
+  showLegend: boolean,
+  configuredPosition: unknown,
+): Pick<PieLayout, 'centerX' | 'centerY' | 'flatSideLegend'> {
+  if (style === 'raised') {
+    return {
+      centerX: showLegend ? SIDE_LEGEND_CENTER_X : CENTER_X,
+      centerY: CENTER_Y_WITH_LEGEND,
+      flatSideLegend: false,
+    }
+  }
+  const position = readEnum(
+    configuredPosition,
+    PIE_LEGEND_POSITION_VALUES,
+    'bottom',
+  )
+  const flatSideLegend = showLegend && position === 'right'
+  return {
+    centerX: flatSideLegend ? SIDE_LEGEND_CENTER_X : CENTER_X,
+    centerY: showLegend && !flatSideLegend ? CENTER_Y_WITH_LEGEND : CENTER_Y,
+    flatSideLegend,
+  }
+}
+
+/** 保留逐片状态，由图例在启用时展示。 */
+function pieLegend(
+  views: readonly SliceView[],
+  theme: ChartTheme,
+  palette: readonly string[],
+  resolve: ColorResolver,
+  layout: PieLayout,
+): OptionFragment {
+  return {
+    ...legendStyle(theme, {
+      data: legendData(views, theme, palette, resolve),
+      // 不切换图例，避免 ECharts 重算扇区占比。
+      selectedMode: false,
+    }),
+    ...(layout.style === 'raised' || layout.flatSideLegend
+      ? sideLegend(views, theme, layout.flatSideLegend)
+      : {}),
+    ...(layout.flatSideLegend ? { width: '42%', height: '84%' } : {}),
   }
 }
 
@@ -395,16 +535,13 @@ export function buildPieOption(
   // ⚠ 缺省开着：图例是逐片四档唯一的承载面，关着等于「取不到的那几片一声不吭」
   const showLegend = readBoolean(config.showLegend, true)
   const shelf = style === 'raised'
-  const centerX = shelf && showLegend ? '28%' : CENTER_X
-  const centerY = shelf ? '45%' : showLegend ? CENTER_Y_WITH_LEGEND : CENTER_Y
   const numbers = views
     .map((view) => view.value)
     .filter((value): value is number => value !== null)
   const readout = centerReadout(config, style, numbers)
   const layout: PieLayout = {
     style,
-    centerX,
-    centerY,
+    ...piePosition(style, showLegend, config.legendPosition),
     colorOf: (view: SliceView) => colorOf(view, palette, resolve),
   }
   const face = pieSeries(config, theme, views, layout)
@@ -413,7 +550,15 @@ export function buildPieOption(
     ...animationOpts(config),
     ...(readout === null
       ? {}
-      : { title: centerTitle(readout, theme, centerY, centerX) }),
+      : {
+          title: centerTitle(
+            readout,
+            theme,
+            layout.centerY,
+            layout.centerX,
+            config,
+          ),
+        }),
     tooltip: readBoolean(config.showTooltip, true)
       ? {
           trigger: 'item',
@@ -422,16 +567,11 @@ export function buildPieOption(
         }
       : { show: false },
     legend: showLegend
-      ? {
-          ...legendStyle(theme, {
-            data: legendData(views, theme, palette, resolve),
-            // ⚠ 图例不许点：点掉一片 echarts 会按剩下的重新归一圆心角，而标签与
-            //   提示框里的占比是取值层一次算死的，两个数当场对不上
-            selectedMode: false,
-          }),
-          ...(shelf ? shelfLegend(views, theme) : {}),
-        }
+      ? pieLegend(views, theme, palette, resolve, layout)
       : { show: false },
+    ...(layout.flatSideLegend
+      ? { media: sideLegendMedia(theme, readout !== null) }
+      : {}),
     series: shelf ? raisedLayers(face, views, layout) : [face],
   }
 }

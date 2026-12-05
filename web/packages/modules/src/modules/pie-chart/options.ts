@@ -31,6 +31,17 @@ export const PIE_STYLES = [
 export type PieStyle = (typeof PIE_STYLES)[number]['value']
 export const PIE_STYLE_VALUES = valuesOf(PIE_STYLES)
 
+export const PIE_LEGEND_POSITIONS = [
+  { value: 'bottom', label: '底部' },
+  { value: 'right', label: '右侧' },
+] as const satisfies readonly ConfigOption[]
+
+export const PIE_LEGEND_POSITION_VALUES = valuesOf(PIE_LEGEND_POSITIONS)
+
+export const PIE_CENTER_LABEL_FONT_SIZE_DEFAULT = 11
+export const PIE_CENTER_LABEL_FONT_SIZE_MIN = 8
+export const PIE_CENTER_LABEL_FONT_SIZE_MAX = 24
+
 /**
  * 环心那个读数从哪儿来。
  * ⚠ 四档都是从**当前可画的那几片**派生的，不是第二个绑定槽：多一个槽会让

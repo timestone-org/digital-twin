@@ -66,9 +66,11 @@ import {
   BAR_RADIUS_DEFAULT,
   BAR_RADIUS_MAX,
   BAR_RADIUS_MIN,
+  BAR_SHAPE_VALUES,
   BAR_STYLE_VALUES,
   BAR_WIDTH_MAX,
   BAR_WIDTH_MIN,
+  type BarAxis,
   type BarStyle,
 } from './options'
 
@@ -78,6 +80,8 @@ import {
  * 每根柱缩到 1/N 宽、还偏在自己那一格里——屏上像一排随机错位的细线。
  */
 const LIVE_STACK = '__live__'
+
+const PEAK_SYMBOL = 'path://M0 100 C22 98 36 85 50 0 C64 85 78 98 100 100 Z'
 
 /** 百分比档的值轴量程固定 0–100。 */
 const PERCENT_MAX = 100
@@ -106,6 +110,7 @@ function clamp(value: number, low: number, high: number): number {
 /** 这一块的几何与取数口径，逐段构建时共用一份。 */
 interface BarLayout {
   style: BarStyle
+  peak: boolean
   /** 类目轴转到纵向。 */
   horizontal: boolean
   /** 百分比堆叠：画的是取值层算好的占比。 */
@@ -172,7 +177,7 @@ function stackOf(
   view: BarChartView,
   layout: BarLayout,
 ): string {
-  if (series.item.plot === 'line') return ''
+  if (series.item.plot === 'line' || layout.peak) return ''
   if (view.source === 'live') return LIVE_STACK
   if (layout.style === 'stacked' || layout.percent) {
     return stackKeyOf(series.item)
@@ -335,6 +340,33 @@ interface SeriesContext {
   markLine?: OptionFragment
 }
 
+/** 柱体的几何与填充。 */
+function columnAppearance(
+  config: Record<string, unknown>,
+  color: string,
+  layout: BarLayout,
+): OptionFragment {
+  const width = readLooseNumber(config.barWidth)
+  const radius = clamp(
+    readNumber(config.barRadius, BAR_RADIUS_DEFAULT),
+    BAR_RADIUS_MIN,
+    BAR_RADIUS_MAX,
+  )
+  return {
+    ...(layout.peak
+      ? { type: 'pictorialBar', symbol: PEAK_SYMBOL, clip: true }
+      : { type: 'bar' }),
+    ...(width === null
+      ? {}
+      : { barMaxWidth: clamp(width, BAR_WIDTH_MIN, BAR_WIDTH_MAX) }),
+    itemStyle: {
+      color: barFill(color, config, layout),
+      ...(layout.peak ? {} : { borderRadius: radius }),
+      opacity: clamp(readNumber(config.barOpacity, 1), 0, 1),
+    },
+  }
+}
+
 /**
  * 一条系列。
  * @param config 该节点落库的配置
@@ -351,11 +383,9 @@ function oneSeries(
   const line = series.item.plot === 'line'
   const color = ctx.layout.colorOf(series)
   const stack = stackOf(series, ctx.view, ctx.layout)
-  const width = readLooseNumber(config.barWidth)
   const showLabel = readBoolean(config.showValueLabel, true)
   const axisIndex = series.item.axis === 'right' && ctx.layout.hasRight ? 1 : 0
   return {
-    type: line ? 'line' : 'bar',
     name: series.legendName,
     data: seriesData(series, ctx.layout, showLabel),
     ...(stack === '' ? {} : { stack }),
@@ -364,25 +394,13 @@ function oneSeries(
       : { yAxisIndex: axisIndex }),
     ...(line
       ? {
+          type: 'line',
           smooth: true,
           symbolSize: 5,
           lineStyle: { ...withColor(color) },
           itemStyle: { ...withColor(color) },
         }
-      : {
-          ...(width === null
-            ? {}
-            : { barMaxWidth: clamp(width, BAR_WIDTH_MIN, BAR_WIDTH_MAX) }),
-          itemStyle: {
-            color: barFill(color, config, ctx.layout),
-            borderRadius: clamp(
-              readNumber(config.barRadius, BAR_RADIUS_DEFAULT),
-              BAR_RADIUS_MIN,
-              BAR_RADIUS_MAX,
-            ),
-            opacity: clamp(readNumber(config.barOpacity, 1), 0, 1),
-          },
-        }),
+      : columnAppearance(config, color, ctx.layout)),
     label: seriesLabel(config, theme, series, ctx.layout),
     ...(ctx.markLine === undefined ? {} : { markLine: ctx.markLine }),
   }
@@ -561,14 +579,18 @@ function valueAxes(
   layout: BarLayout,
 ): OptionFragment[] {
   const bound = layout.diverging ? symmetricBound(view) : undefined
+  const scale = readBoolean(config.yScale, false)
   const common = {
     labelFontSize: readNumber(config.axisLabelFontSize, 11),
     nameFontSize: readNumber(config.axisNameFontSize, 11),
-    scale: readBoolean(config.yScale, false),
     ...(bound === undefined ? {} : { min: -bound, max: bound }),
   }
-  const ofShare = (share: boolean) => ({
+  const hasPeak = (axis: BarAxis) =>
+    layout.peak &&
+    view.series.some(({ item }) => item.plot === 'bar' && item.axis === axis)
+  const ofShare = (share: boolean, axis: BarAxis) => ({
     ...common,
+    scale: scale && !hasPeak(axis),
     axisLabelFormatter: axisTextOf(share, layout),
     ...(share ? { min: 0, max: PERCENT_MAX } : {}),
   })
@@ -579,13 +601,17 @@ function valueAxes(
     layout.horizontal ? config.xAxisName : config.yAxisName,
   )
   const axes = [
-    valueAxis(theme, { ...ofShare(layout.percent), ...extentOf(0), name }),
+    valueAxis(theme, {
+      ...ofShare(layout.percent, 'left'),
+      ...extentOf(0),
+      name,
+    }),
   ]
   // 右轴不再画一遍分隔线：两套刻度的横线交错在一起，图上像蒙了一层网格
   if (layout.hasRight) {
     axes.push(
       valueAxis(theme, {
-        ...ofShare(rightDrawsShare(view, layout)),
+        ...ofShare(rightDrawsShare(view, layout), 'right'),
         ...extentOf(1),
         splitLine: false,
       }),
@@ -638,8 +664,14 @@ function layoutOf(
     'grouped',
   )
   const palette = resolvePalette(config, theme, resolve)
+  const shape = readEnum(config.barShape, BAR_SHAPE_VALUES, 'rect')
   return {
     style,
+    peak:
+      shape === 'peak' &&
+      style === 'grouped' &&
+      view.source === 'live' &&
+      view.series.some((series) => series.item.plot === 'bar'),
     horizontal: style === 'horizontal',
     percent: style === 'percent',
     diverging: style === 'diverging',

@@ -10,7 +10,7 @@
  * ⚠ 这里显式 `use` 一遍组件而不是走 `shared/chart/echarts.ts`：那一份只装了
  * CanvasRenderer，而 SSR 要的是 SVGRenderer；装配点本身另有用例守着。
  */
-import { BarChart, LineChart } from 'echarts/charts'
+import { BarChart, LineChart, PictorialBarChart } from 'echarts/charts'
 import {
   DataZoomComponent,
   GridComponent,
@@ -34,6 +34,7 @@ import type { ChartTheme } from '../../../src/shared/chart/theme'
 echarts.use([
   BarChart,
   LineChart,
+  PictorialBarChart,
   DataZoomComponent,
   GridComponent,
   LegendComponent,
@@ -185,4 +186,65 @@ describe('横向条形档的竖滑块', () => {
   it('反证：右边只让 16 时，最右那一档刻度被压在滑块下', () => {
     expect(covered(render({ right: 16 })).length).toBeGreaterThan(0)
   })
+})
+
+it('峰顶落在实际读数的像素坐标，峰底与零线重合', () => {
+  const samples = [
+    { value: 92, color: '#3468dc' },
+    { value: 78, color: '#258491' },
+    { value: 46, color: '#a97443' },
+    { value: 38, color: '#7761c0' },
+  ]
+  const config = {
+    barShape: 'peak',
+    animation: false,
+    showLegend: false,
+    [BAR_ITEMS_KEY]: samples.map(({ color }, index) => ({
+      name: `工段 ${String(index + 1)}`,
+      color,
+    })),
+  }
+  const slots = Object.fromEntries(
+    samples.map((_, index) => [
+      barFieldKey(index, BAR_VALUE_FIELD),
+      { state: 'ok' as const },
+    ]),
+  )
+  const view = buildBarViews({
+    config,
+    slots,
+    rows: samples.map(({ value }) => ({ value })),
+  })
+  const chart = echarts.init(null, null, {
+    renderer: 'svg',
+    ssr: true,
+    width: 332,
+    height: 218,
+  })
+  try {
+    chart.setOption(buildBarOption(config, view, THEME, resolve))
+    const display = chart.getZr().storage.getDisplayList(true)
+    for (const [index, { value, color }] of samples.entries()) {
+      const glyph = display.find(
+        (item) => 'fill' in item.style && item.style.fill === color,
+      )
+      if (!glyph) throw new Error(`找不到第 ${String(index + 1)} 个工段的峰形`)
+      const box = glyph.getBoundingRect().clone()
+      const transform = glyph.getComputedTransform()
+      if (transform) box.applyTransform(transform)
+      const tip = chart.convertToPixel({ gridIndex: 0 }, [index, value])
+      const base = chart.convertToPixel({ gridIndex: 0 }, [index, 0])
+      if (!Array.isArray(tip) || !Array.isArray(base))
+        throw new Error('坐标轴缺失')
+      expect(
+        Math.abs(box.x + box.width / 2 - Number(tip[0])),
+      ).toBeLessThanOrEqual(1)
+      expect(Math.abs(box.y - Number(tip[1]))).toBeLessThanOrEqual(1)
+      expect(
+        Math.abs(box.y + box.height - Number(base[1])),
+      ).toBeLessThanOrEqual(1)
+    }
+  } finally {
+    chart.dispose()
+  }
 })

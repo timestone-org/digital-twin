@@ -120,6 +120,67 @@ function seriesAt(
 }
 
 describe('系列', () => {
+  it('峰形保留工段读数、稀疏位置与联动，并以零为基线', () => {
+    const config = { ...BASE_CONFIG, barShape: 'peak', yScale: true }
+    const view = liveView(config, [30, 10, 20])
+    const option = optionOf(config, view)
+
+    expect(seriesAt(option, 1)).toMatchObject({
+      type: 'pictorialBar',
+      clip: true,
+      name: '2# 线',
+      data: [null, 10, null],
+    })
+    expect(seriesAt(option, 1).stack).toBeUndefined()
+    expect(asRecord(asArray(option.yAxis)[0]).scale).toBe(false)
+    expect(pickedBarValue(view, { seriesIndex: 1, dataIndex: 1 })).toBe('2# 线')
+  })
+
+  it.each(['left', 'right'])('只在峰形所在的 %s 轴保留零线', (peakAxis) => {
+    const config = {
+      ...BASE_CONFIG,
+      barShape: 'peak',
+      yScale: true,
+      [BAR_ITEMS_KEY]: [
+        { name: '产量', plot: 'bar', axis: peakAxis },
+        {
+          name: '温度',
+          plot: 'line',
+          axis: peakAxis === 'left' ? 'right' : 'left',
+        },
+      ],
+    }
+    const option = optionOf(config, liveView(config, [30, 96]))
+
+    expect(asArray(option.yAxis).map((axis) => asRecord(axis).scale)).toEqual(
+      peakAxis === 'left' ? [false, true] : [true, false],
+    )
+  })
+
+  it('峰形选项只用于实时纵向并排的柱系列', () => {
+    const peak = { ...BASE_CONFIG, barShape: 'peak' }
+    for (const chartStyle of [
+      'horizontal',
+      'stacked',
+      'percent',
+      'diverging',
+    ]) {
+      const config = { ...peak, chartStyle }
+      expect(
+        seriesAt(optionOf(config, liveView(config, [30, 10, 20])), 0).type,
+      ).toBe('bar')
+    }
+    const historical = historyView(peak, [[{ t: BASE, v: 30 }], [], []])
+    expect(seriesAt(optionOf(peak, historical), 0).type).toBe('bar')
+    const mixed = {
+      ...peak,
+      [BAR_ITEMS_KEY]: [{ name: '1# 线', plot: 'line' }],
+    }
+    expect(seriesAt(optionOf(mixed, liveView(mixed, [30])), 0).type).toBe(
+      'line',
+    )
+  })
+
   it('非 ok 的行照常进 series、data 给空数组，名字由 series.name 带着', () => {
     const view = liveView(BASE_CONFIG, [30, 10, 20], ['ok', 'pending', 'error'])
     const option = optionOf(BASE_CONFIG, view)
