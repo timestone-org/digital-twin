@@ -20,6 +20,7 @@ import { useRacedFetch } from '@/composables/useRacedFetch'
 import DetailActions from './components/DetailActions.vue'
 import MetricsPanel from './components/MetricsPanel.vue'
 import PublicationPanel from './components/PublicationPanel.vue'
+import ShutdownLossPanel from './components/ShutdownLossPanel.vue'
 import ShutdownAnalysisPanel from './components/ShutdownAnalysisPanel.vue'
 import TrainingSchedulePanel from './components/TrainingSchedulePanel.vue'
 import WorkflowBindingPanel from './components/WorkflowBindingPanel.vue'
@@ -41,6 +42,7 @@ const TAB_WORKFLOW = 'workflow'
 const TABS = [
   { value: TAB_METRICS, label: '评估' },
   { value: TAB_PUBLICATION, label: '点位绑定' },
+  { value: 'shutdown-loss', label: '关机失标' },
   { value: TAB_SHUTDOWN, label: '提前关机' },
   { value: TAB_SCHEDULE, label: '自动重训' },
   { value: TAB_WORKFLOW, label: '工作流绑定' },
@@ -236,6 +238,11 @@ async function remove(): Promise<void> {
           />
         </template>
 
+        <ShutdownLossPanel
+          v-else-if="tab === 'shutdown-loss'"
+          :key="modelId"
+          :model="model"
+        />
         <ShutdownAnalysisPanel
           v-else-if="tab === TAB_SHUTDOWN"
           :key="modelId"

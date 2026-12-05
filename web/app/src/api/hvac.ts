@@ -14,6 +14,8 @@ import type {
   AcModelPublication,
   AcModelPublicationInput,
   AcShutdownAnalysis,
+  AcShutdownLoss,
+  AcShutdownLossInput,
   AcTrainingSchedule,
   AcTrainingScheduleInput,
   AcWorkflowBinding,
@@ -476,6 +478,17 @@ export function saveAcTrainingSchedule(
   return requestData<AcTrainingSchedule>(
     `/ac-models/${modelId}/training-schedule`,
     onPlatform({ method: 'PUT', body }),
+  )
+}
+
+export function predictShutdownLoss(
+  modelId: string,
+  body: AcShutdownLossInput,
+  signal: AbortSignal,
+): Promise<AcShutdownLoss> {
+  return requestData<AcShutdownLoss>(
+    `/ac-models/${modelId}:predict-shutdown-loss`,
+    onPlatform({ method: 'POST', body, signal }),
   )
 }
 
