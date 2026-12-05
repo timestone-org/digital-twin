@@ -16,3 +16,15 @@ pnpm exec playwright install --only-shell chromium
 pnpm build
 pnpm exec playwright test --config e2e/playwright.config.ts
 ```
+
+## 空调预测业务验收
+
+完成上述生产构建后，在仓库根目录加载隔离的 platform-server 测试数据库配置，运行以下命令。测试数据库需要应用当前迁移。房间、机组、模型和配置均在回滚事务中创建。
+
+```sh
+PYTHONPATH="$PWD/server/services/platform-server/tests" \
+  server/.venv/bin/python -m pytest -p conftest \
+  -c server/services/platform-server/pyproject.toml web/e2e/hvac_browser.py -s
+```
+
+Chromium 通过本地测试入口调用真实平台 API。EMS 驱动提供两台同房机组的分钟观测，包含三次关机、四分钟后首次失标及一份近期同步读数。三档浏览器均核对预测耗时、组合不符、开机时间倒推、工作流入口，以及失标点位的单独绑定、重新打开、下发回执和解绑。OPC UA 目录及写值端使用隔离测试节点。截图位于 `web/e2e/results/`。
