@@ -24,6 +24,8 @@ from auth_server.apps.auth.catalog.permissions import (
     FORMULA_VIEW,
     LLM_MANAGE,
     LLM_VIEW,
+    MODELING_PUBLISH,
+    MODELING_VIEW,
 )
 from auth_server.apps.auth.catalog.rules_dashboard import DASHBOARD_RULES
 from auth_server.apps.auth.catalog.specs import RouteRuleSpec
@@ -62,6 +64,27 @@ _HVAC_RULES: tuple[RouteRuleSpec, ...] = (
         codes=(AC_VIEW,),
         priority=906,
         description="开机策略推荐，读档权限即可",
+    ),
+    RouteRuleSpec(
+        f"{_PLATFORM}/ac-datasets/*/source-objects",
+        "GET",
+        codes=(AC_MANAGE,),
+        priority=907,
+        description="发现可绑定的数据源对象及外库结构",
+    ),
+    RouteRuleSpec(
+        f"{_PLATFORM}/ac-models/*/workflow-candidates",
+        "GET",
+        codes=(AC_VIEW, MODELING_VIEW),
+        priority=907,
+        description="查看可供空调预测绑定的工作流版本",
+    ),
+    RouteRuleSpec(
+        f"{_PLATFORM}/ac-models/*/workflow-bindings",
+        "PUT",
+        codes=(AC_MANAGE, MODELING_PUBLISH),
+        priority=907,
+        description="保存空调预测与已发布工作流版本的绑定",
     ),
     # ⚠ `fnmatch` 的 `*` 跨斜杠，故这五条按方法兜住 platform 的整个对外面。
     # 将来某个资源要单独的码，加一条更高 priority 的窄规则压过它，别改这五条。

@@ -25,6 +25,16 @@ EXPECTED: tuple[tuple[str, str, frozenset[str]], ...] = (
     (f"{KNOWLEDGE_PREFIX}/capabilities", "GET", frozenset({KNOWLEDGE_USE})),
     (f"{KNOWLEDGE_PREFIX}/speech/ws", "GET", frozenset({KNOWLEDGE_USE})),
     (
+        f"{KNOWLEDGE_PREFIX}/knowledge-bases/library:search",
+        "POST",
+        frozenset({KNOWLEDGE_USE}),
+    ),
+    (
+        f"{KNOWLEDGE_PREFIX}/knowledge-bases/library:ask",
+        "POST",
+        frozenset({KNOWLEDGE_USE}),
+    ),
+    (
         f"{KNOWLEDGE_PREFIX}/chat-sessions",
         "POST",
         frozenset({KNOWLEDGE_USE}),

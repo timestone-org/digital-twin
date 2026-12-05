@@ -2,6 +2,7 @@
 
 import pytest
 
+from auth_server.apps.auth.catalog import DATASET_MANAGE, MODELING_PUBLISH
 from auth_server.apps.auth.services.matching import find_rule
 from contract.rule_views import catalog_rule_views
 
@@ -33,3 +34,15 @@ def test_workflow_operation_permissions(method: str, suffix: str, code: str):
     rule = find_rule(catalog_rule_views(), path=PREFIX + suffix, method=method)
     assert rule is not None
     assert rule.permission_codes == frozenset((code,))
+
+
+def test_formula_registration_requires_both_permissions() -> None:
+    rule = find_rule(
+        catalog_rule_views(),
+        path=f"{PREFIX}/modeling-model-versions/version:register-formula",
+        method="POST",
+    )
+    assert rule is not None
+    expected = frozenset({MODELING_PUBLISH, DATASET_MANAGE})
+    assert rule.permission_codes == expected
+    assert rule.match_mode == "all"

@@ -57,6 +57,20 @@ KNOWLEDGE_RULES: tuple[RouteRuleSpec, ...] = (
         description="库详情与它下面的来源",
     ),
     RouteRuleSpec(
+        f"{_K}/knowledge-bases/*:search",
+        "POST",
+        codes=(KNOWLEDGE_USE,),
+        priority=890,
+        description="在知识库中检索",
+    ),
+    RouteRuleSpec(
+        f"{_K}/knowledge-bases/*:ask",
+        "POST",
+        codes=(KNOWLEDGE_USE,),
+        priority=890,
+        description="向知识库提问并获取带引用的答案",
+    ),
+    RouteRuleSpec(
         f"{_K}/knowledge-bases*",
         "*",
         codes=(KNOWLEDGE_MANAGE,),
