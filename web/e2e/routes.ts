@@ -141,11 +141,26 @@ export async function useRouteFixtures(
   page: Page,
   theme: string,
   signedIn: boolean,
+  extraPermissions: readonly string[] = [],
 ): Promise<string[]> {
   const unexpected: string[] = []
   const context = page.context()
   await context.route('**/*', (route) => respond(route, unexpected))
   await context.routeWebSocket('**/*', (socket) => socket.close())
+  const granted = [...permissions, ...extraPermissions]
+  const identity = { ...user, permissions: granted, role_permissions: granted }
+  if (signedIn && extraPermissions.length) {
+    await context.route(`${previewOrigin}/api/v1/auth/users/me`, (route) =>
+      route.fulfill({
+        json: {
+          code: 0,
+          message: 'fixture',
+          trace_id: 'fixture',
+          data: identity,
+        },
+      }),
+    )
+  }
   await page.addInitScript(
     ({ themeId, identity }) => {
       localStorage.setItem('dt.theme', themeId)
@@ -154,7 +169,7 @@ export async function useRouteFixtures(
         localStorage.setItem('dt.auth.user', JSON.stringify(identity))
       }
     },
-    { themeId: theme, identity: signedIn ? user : undefined },
+    { themeId: theme, identity: signedIn ? identity : undefined },
   )
   return unexpected
 }

@@ -1,0 +1,166 @@
+"""在可回滚的真实 PostgreSQL 与平台 API 上执行 HVAC 的 Playwright 验收。"""
+
+import asyncio
+import os
+import socket
+import uuid
+from collections.abc import Mapping
+from datetime import datetime, timedelta
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+import pytest
+import uvicorn
+from conftest import AppContext, SignHeaders
+from fastapi import FastAPI, Request, Response
+from integration.ac_model_helpers import _mark_trained, create_model, seed_room
+from unit.opcua_fakes import FakeNodeWriter
+from unit.source_fakes import FakeAcSource
+
+WEB = Path(__file__).resolve().parents[1]
+
+
+def _minute_samples() -> list[dict[str, object]]:
+    now = datetime.now(ZoneInfo("Asia/Shanghai")).replace(
+        tzinfo=None, second=0, microsecond=0
+    )
+
+    def row(at: datetime, running: bool, temperature: float) -> dict[str, object]:
+        return {
+            "CT": at,
+            "fan_frequency": 42.0 if running else 0.0,
+            "workshop_temp_avg": temperature,
+            "workshop_humidity_avg": 50.0,
+            "fresh_air_temp": 28.0,
+            "fresh_air_humidity": 65.0,
+            "chilled_water_supply_temp": 7.0,
+        }
+
+    rows = []
+    for days in (3, 2, 1):
+        start = now - timedelta(days=days)
+        rows.extend(
+            row(start + timedelta(minutes=i), i == 0, 27.0 if i == 5 else 23.0)
+            for i in range(6)
+        )
+    rows.append(row(now - timedelta(minutes=3), True, 23.0))
+    rows.append(row(now, True, 23.0))
+    return rows
+
+
+class WindowedAcSource(FakeAcSource):
+    """按真实驱动的半开时窗返回本次回放可见的分钟行。"""
+
+    async def fetch_all(
+        self, sql: str, params: Mapping[str, object]
+    ) -> list[dict[str, object]]:
+        start = params.get("anchor")
+        stop = params.get("range_end")
+        if not isinstance(start, datetime) or not isinstance(stop, datetime):
+            return await super().fetch_all(sql, params)
+        limit = params.get("row_limit")
+        assert isinstance(limit, int)
+        return [
+            row
+            for row in self.samples
+            if isinstance(at := row["CT"], datetime) and start <= at < stop
+        ][:limit]
+
+
+@pytest.fixture
+def ac_source() -> FakeAcSource:
+    return WindowedAcSource(samples=_minute_samples())
+
+
+def _bridge(context: AppContext, model: str, room: str) -> FastAPI:
+    app = FastAPI()
+    prefix = "/api/v1/platform/"
+    allowed = {
+        ("GET", f"ac-models/{model}"),
+        ("GET", f"ac-models/{model}/predictions"),
+        ("GET", f"ac-models/{model}/workflow-bindings"),
+        ("GET", f"ac-models/{model}/workflow-candidates"),
+        ("GET", f"rooms/{room}/live-readings"),
+        ("GET", "ac-units"),
+        ("GET", f"ac-models/{model}/publication"),
+        ("PUT", f"ac-models/{model}/publication"),
+        ("DELETE", f"ac-models/{model}/publication"),
+        ("POST", f"ac-models/{model}/publication:publish"),
+        ("POST", f"ac-models/{model}:predict-shutdown-loss"),
+        ("POST", f"ac-models/{model}:recommend"),
+    }
+    lock = asyncio.Lock()
+
+    @app.api_route(prefix + "{path:path}", methods=["GET", "POST", "PUT", "DELETE"])
+    async def forward(path: str, request: Request) -> Response:
+        if (request.method, path) not in allowed:
+            return Response(status_code=404)
+        headers = {"content-type": "application/json"}
+        if key := request.headers.get("Idempotency-Key"):
+            headers["Idempotency-Key"] = key
+        # 集成夹具的所有会话共用一条回滚连接。
+        async with lock:
+            result = await context.client.request(
+                request.method,
+                prefix + path,
+                params=request.query_params,
+                content=await request.body(),
+                headers=headers,
+            )
+        return Response(
+            result.content, result.status_code, media_type="application/json"
+        )
+
+    return app
+
+
+@pytest.mark.asyncio
+async def test_hvac_browser(
+    app_context: AppContext,
+    sign: SignHeaders,
+    ac_source: FakeAcSource,
+    node_writer: FakeNodeWriter,
+) -> None:
+    room = await seed_room(app_context.session)
+    model = await create_model(app_context.client, sign(), room)
+    await _mark_trained(
+        app_context.session, uuid.UUID(model["id"]), running_set=list(room.serials)
+    )
+    instance_id, node_id = uuid.uuid4(), uuid.uuid4()
+    node_writer.add(instance_id, node_id, data_type="double")
+    recent = ac_source.samples[-1]["CT"]
+    assert isinstance(recent, datetime)
+    replay = recent.replace(tzinfo=ZoneInfo("Asia/Shanghai")) - timedelta(minutes=2)
+    app = _bridge(app_context, model["id"], str(room.room_id))
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen()
+        server = uvicorn.Server(uvicorn.Config(app, log_level="error", lifespan="off"))
+        task = asyncio.create_task(server.serve(sockets=[listener]))
+        try:
+            process = await asyncio.create_subprocess_exec(
+                "pnpm",
+                "exec",
+                "playwright",
+                "test",
+                "--config",
+                "e2e/hvac.config.ts",
+                cwd=WEB,
+                env={
+                    **os.environ,
+                    "HVAC_BROWSER_MODEL_ID": model["id"],
+                    "HVAC_BROWSER_REPLAY": replay.isoformat(),
+                    "HVAC_BROWSER_OPCUA_INSTANCE": str(instance_id),
+                    "HVAC_BROWSER_OPCUA_NODE": str(node_id),
+                    "HVAC_BROWSER_BACKEND": f"http://127.0.0.1:{listener.getsockname()[1]}",
+                },
+            )
+            assert await process.wait() == 0
+            assert len(node_writer.writes) == 3
+            assert all(
+                target == instance_id and len(items) == 1 and items[0].id == node_id
+                for target, items in node_writer.writes
+            )
+        finally:
+            server.should_exit = True
+            await task
