@@ -2,17 +2,21 @@
 
 import uuid
 
-from sqlalchemy import ForeignKey, LargeBinary, Text, Uuid
+from sqlalchemy import CheckConstraint, ForeignKey, LargeBinary, Text, Uuid
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.schema import conv
 
 from platform_server.apps.hvac.models.base import Base
+
+_KIND_CHECK = "kind IN ('hvac_startup', 'hvac_shutdown', 'hvac_shutdown_loss')"
 
 
 class AcWorkflowBinding(Base):
     """同一空调模型、用途、机组只有一个版本，空机组表示房间。"""
 
     __tablename__ = "hvac_workflow_bindings"
+    __table_args__ = (CheckConstraint(_KIND_CHECK, name="kind"),)
 
     model_id: Mapped[uuid.UUID] = mapped_column(
         Uuid,
@@ -29,6 +33,9 @@ class AcWorkflowCombinationBinding(Base):
     """同一空调模型、用途、精确组合的固定版本。"""
 
     __tablename__ = "hvac_workflow_combination_bindings"
+    __table_args__ = (
+        CheckConstraint(_KIND_CHECK, name=conv("ck_hvac_workflow_combos_kind")),
+    )
 
     model_id: Mapped[uuid.UUID] = mapped_column(
         Uuid,

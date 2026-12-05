@@ -80,7 +80,12 @@ def to_utc(naive: datetime, zone: ZoneInfo) -> datetime:
     return naive.replace(tzinfo=zone).astimezone(UTC)
 
 
-def build_samples_sql(source_object: str, columns: Sequence[str]) -> str:
+def build_samples_sql(
+    source_object: str,
+    columns: Sequence[str],
+    *,
+    is_end_inclusive: bool = False,
+) -> str:
     """逐行取数的 SQL。
 
     ⚠ 这里确实在拼 SQL：标识符不能参数化。安全靠三条——对象名与列名全部过
@@ -91,13 +96,14 @@ def build_samples_sql(source_object: str, columns: Sequence[str]) -> str:
     """
     time_column = quote_identifier(SOURCE_TIME_COLUMN)
     selected = ", ".join(quote_identifier(name) for name in columns)
+    upper = "<=" if is_end_inclusive else "<"
     return (
         # 理由：两道防线——对象名与列名全部经 quote_identifier 的白名单
         # 校验并方括号引用（对象名入库前另经同一条正则），且所有取值
         # 一律走绑定参数，没有任何外部输入以字面量进入这段 SQL
         f"SELECT TOP (:row_limit) {time_column}, {selected}"  # noqa: S608
         f" FROM {quote_identifier(source_object)}"
-        f" WHERE {time_column} >= :anchor AND {time_column} < :range_end"
+        f" WHERE {time_column} >= :anchor AND {time_column} {upper} :range_end"
         f" ORDER BY {time_column} ASC"
     )
 
@@ -252,8 +258,36 @@ class AcSourceReader:
 
         Args: source_object, columns, window, row_limit。
         """
-        rows = await self._query(
+        return await self._sample_rows(
             build_samples_sql(source_object, columns),
+            columns,
+            window,
+            row_limit,
+        )
+
+    async def fetch_samples_through(
+        self,
+        *,
+        source_object: str,
+        columns: Sequence[str],
+        window: TimeWindow,
+        row_limit: int,
+    ) -> list[SourceRow]:
+        """读取两端均包含的分钟样本，用于严格截止于已知实测时刻的窗口。
+
+        Args: source_object, columns, window, row_limit。"""
+        sql = build_samples_sql(source_object, columns, is_end_inclusive=True)
+        return await self._sample_rows(sql, columns, window, row_limit)
+
+    async def _sample_rows(
+        self,
+        sql: str,
+        columns: Sequence[str],
+        window: TimeWindow,
+        row_limit: int,
+    ) -> list[SourceRow]:
+        rows = await self._query(
+            sql,
             {
                 "row_limit": row_limit,
                 "anchor": to_source_time(window.start, self._zone),

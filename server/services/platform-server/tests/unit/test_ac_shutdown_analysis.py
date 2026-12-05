@@ -1,5 +1,6 @@
 """停机分析只使用连续、同一达标口径的历史证据。"""
 
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
@@ -10,10 +11,13 @@ from platform_server.apps.hvac.rooms import (
     MetricBand,
     RoomUnit,
 )
+from platform_server.apps.hvac.seasons import WinterPeriod
 from platform_server.apps.hvac.services.ac_shutdown_analysis import (
     analyze,
     observe_shutdowns,
 )
+from platform_server.apps.hvac.services.ac_source_reader import SourceRow
+from platform_server.apps.hvac.services.ac_startup_frames import build_frames
 from platform_server.apps.hvac.services.ac_startup_rules import Frame
 
 TARGET = datetime(2026, 6, 30, 10, tzinfo=UTC)
@@ -78,3 +82,75 @@ def test_shutdown_observation_keeps_the_previous_running_frame() -> None:
     assert sample.started_at == frames[1].ts
     assert sample.preceding == frames[0]
     assert sample.hold_minutes == 8
+
+
+def test_first_loss_requires_continuous_confirmed_crossing() -> None:
+    complete = episode(4, 9)
+    missing = episode(3, 7)
+    already_outside = episode(2, 0)
+    already_outside[0] = replace(
+        already_outside[0],
+        is_compliant=False,
+        readings={
+            "K01": {
+                **already_outside[0].readings["K01"],
+                METRIC_WORKSHOP_TEMP: 27,
+            }
+        },
+    )
+    samples = observe_shutdowns(
+        complete + missing[:3] + missing[4:] + already_outside + episode(1, 0),
+        [UNIT],
+        timezone="Asia/Shanghai",
+    )
+    assert [sample.loss_minutes for sample in samples] == [9, None, None, 0]
+
+
+def test_reopening_and_season_boundary_censor_loss() -> None:
+    frames = episode(2, 5)
+    reopened = replace(frames[4], running=frozenset({"K01"}))
+    changed = replace(
+        UNIT, winter_period=WinterPeriod("07-01", "07-30"), winter_bands={}
+    )
+    boundary = datetime(2026, 6, 30, 23, 56, tzinfo=UTC)
+    crossing = [
+        replace(frame, ts=boundary + timedelta(minutes=i))
+        for i, frame in enumerate(frames)
+    ]
+    observed = observe_shutdowns(
+        [*frames[:4], reopened], [UNIT], timezone="UTC"
+    )
+    seasonal = observe_shutdowns(crossing, [changed], timezone="UTC")
+    assert len(observed) == len(seasonal) == 1
+    assert observed[0].hold_minutes == seasonal[0].hold_minutes == 2
+    assert observed[0].loss_minutes is None
+    assert seasonal[0].loss_minutes is None
+
+
+def test_peer_loss_and_missing_room_measurement_have_different_labels() -> None:
+    peer = replace(UNIT, serial="K02")
+    base = episode(1, 5)
+    rows = [SourceRow(frame.ts, dict(frame.readings["K01"])) for frame in base]
+    # K02 已停、K01 仍运行，随后全停；失标首先出现在 K02。
+    peer_rows = [
+        SourceRow(
+            row.ts,
+            {
+                **row.values,
+                METRIC_FAN_FREQUENCY: 0,
+                METRIC_WORKSHOP_TEMP: 27 if i >= 3 else 24,
+            },
+        )
+        for i, row in enumerate(rows)
+    ]
+    units = [UNIT, peer]
+    frames = build_frames(units, {"K01": rows, "K02": peer_rows})
+    [observed] = observe_shutdowns(frames, units, timezone="UTC")
+    assert observed.preceding.running == {"K01"}
+    assert observed.hold_minutes == 1
+    assert observed.loss_minutes == 2
+    peer_rows[2].values[METRIC_WORKSHOP_HUMIDITY] = None
+    interrupted = build_frames(units, {"K01": rows, "K02": peer_rows})
+    [censored] = observe_shutdowns(interrupted, units, timezone="UTC")
+    assert censored.hold_minutes == 0
+    assert censored.loss_minutes is None
