@@ -253,7 +253,7 @@ jobs:
           POSTGRES_USER: dt
           POSTGRES_PASSWORD: dt
           POSTGRES_DB: dt
-        ports: ['55432:5432']
+        ports: ["${{ vars.DT_ACT_POSTGRES_PORT && format('{0}:5432', vars.DT_ACT_POSTGRES_PORT) || '5432/tcp' }}"]
         options: >-
           --health-cmd "pg_isready -U dt"
           --health-interval 5s
@@ -261,7 +261,7 @@ jobs:
           --health-retries 20
       redis:
         image: redis:7.4-alpine
-        ports: ['56379:6379']
+        ports: ["${{ vars.DT_ACT_REDIS_PORT && format('{0}:6379', vars.DT_ACT_REDIS_PORT) || '6379/tcp' }}"]
         options: >-
           --health-cmd "redis-cli ping"
           --health-interval 5s
@@ -272,23 +272,17 @@ jobs:
       # 服务容器的端口映射到 runner 上，所以一律走 localhost——
       # act 也是这么映射的，两边不需要各写一套地址
       HIERARCHY_POSTGRES_HOST: localhost
-      HIERARCHY_POSTGRES_PORT: '55432'
       HIERARCHY_POSTGRES_USER: dt
       HIERARCHY_POSTGRES_PASSWORD: dt
       HIERARCHY_POSTGRES_DB: dt
       HIERARCHY_POSTGRES_SCHEMA: hierarchy
       HIERARCHY_REDIS_HOST: localhost
-      HIERARCHY_REDIS_PORT: '56379'
       AUTH_POSTGRES_HOST: localhost
-      AUTH_POSTGRES_PORT: '55432'
       AUTH_POSTGRES_USER: dt
       AUTH_POSTGRES_PASSWORD: dt
       AUTH_POSTGRES_DB: dt
       AUTH_POSTGRES_SCHEMA: auth
       AUTH_REDIS_HOST: localhost
-      AUTH_REDIS_PORT: '56379'
-      LIB_TEST_POSTGRES_DSN: postgresql+asyncpg://dt:dt@localhost:55432/dt
-      LIB_TEST_REDIS_URL: redis://localhost:56379/0
       # 只在 CI 进程里存在的测试用密钥，与任何环境的真实取值无关
       AUTH_JWT_SECRET: ci-only-jwt-secret-0123456789abcdef
       AUTH_EDGE_SIGNING_SECRET: ci-only-edge-signing-0123456789abcdef
@@ -296,7 +290,6 @@ jobs:
       # ⚠ 必须与集成用例里写死的口令一致：那几条用例是以种子管理员身份登录的
       AUTH_SEED_ADMIN_PASSWORD: Admin123456
       PLATFORM_POSTGRES_HOST: localhost
-      PLATFORM_POSTGRES_PORT: '55432'
       PLATFORM_POSTGRES_USER: dt
       PLATFORM_POSTGRES_PASSWORD: dt
       PLATFORM_POSTGRES_DB: dt
@@ -312,7 +305,6 @@ jobs:
       PLATFORM_SQLSERVER_DATABASE: ci
       # 分片队列，指向本作业的 redis 服务容器
       PLATFORM_REDIS_HOST: localhost
-      PLATFORM_REDIS_PORT: '56379'
       # ⚠ 与 AUTH_EDGE_SIGNING_SECRET 同值：这两个取值分叉就是全链路 401
       PLATFORM_EDGE_SIGNING_SECRET: ci-only-edge-signing-0123456789abcdef
       # ⚠ 与 COLLECT_EDGE_SERVICE_KEY 同值：它守 /internal/ 的计划下发端点。
@@ -330,24 +322,20 @@ jobs:
       PLATFORM_OBJECTSTORE_SECRET_KEY: ci-only-objectstore-0123456789abcdef
 
       OPCUA_POSTGRES_HOST: localhost
-      OPCUA_POSTGRES_PORT: '55432'
       OPCUA_POSTGRES_USER: dt
       OPCUA_POSTGRES_PASSWORD: dt
       OPCUA_POSTGRES_DB: dt
       OPCUA_POSTGRES_SCHEMA: opcua
       OPCUA_REDIS_HOST: localhost
-      OPCUA_REDIS_PORT: '56379'
 
       # ⚠ realtime-hub 的 JWT 密钥必须与 AUTH_JWT_SECRET 同值：它只验不签，
       # 分叉的表现是每一次 WS 握手都被判成伪造令牌
       REALTIME_POSTGRES_HOST: localhost
-      REALTIME_POSTGRES_PORT: '55432'
       REALTIME_POSTGRES_USER: dt
       REALTIME_POSTGRES_PASSWORD: dt
       REALTIME_POSTGRES_DB: dt
       REALTIME_POSTGRES_SCHEMA: realtime
       REALTIME_REDIS_HOST: localhost
-      REALTIME_REDIS_PORT: '56379'
       REALTIME_JWT_SECRET: ci-only-jwt-secret-0123456789abcdef
       REALTIME_EDGE_SIGNING_SECRET: ci-only-edge-signing-0123456789abcdef
       REALTIME_EDGE_SERVICE_KEY: ci-only-edge-service-0123456789abcdef
@@ -355,26 +343,22 @@ jobs:
       # ⚠ 助手的模型开关**在 CI 里保持关**：打开就要一把真密钥，而用例验的是
       # 编排与工具分派，模型本身由假件顶。开关关着时它照常构造得出 Settings
       ASSISTANT_POSTGRES_HOST: localhost
-      ASSISTANT_POSTGRES_PORT: '55432'
       ASSISTANT_POSTGRES_USER: dt
       ASSISTANT_POSTGRES_PASSWORD: dt
       ASSISTANT_POSTGRES_DB: dt
       ASSISTANT_POSTGRES_SCHEMA: assistant
       ASSISTANT_REDIS_HOST: localhost
-      ASSISTANT_REDIS_PORT: '56379'
       ASSISTANT_EDGE_SIGNING_SECRET: ci-only-edge-signing-0123456789abcdef
       ASSISTANT_EDGE_SERVICE_KEY: ci-only-edge-service-0123456789abcdef
 
       # ⚠ 知识库的嵌入档与对话档**在 CI 里保持关**：打开就要真密钥，而用例验的
       # 是解析、切块与检索的编排，模型本身由假件顶。关着时照常构造得出 Settings
       KNOWLEDGE_POSTGRES_HOST: localhost
-      KNOWLEDGE_POSTGRES_PORT: '55432'
       KNOWLEDGE_POSTGRES_USER: dt
       KNOWLEDGE_POSTGRES_PASSWORD: dt
       KNOWLEDGE_POSTGRES_DB: dt
       KNOWLEDGE_POSTGRES_SCHEMA: knowledge
       KNOWLEDGE_REDIS_HOST: localhost
-      KNOWLEDGE_REDIS_PORT: '56379'
       KNOWLEDGE_EDGE_SIGNING_SECRET: ci-only-edge-signing-0123456789abcdef
       KNOWLEDGE_EDGE_SERVICE_KEY: ci-only-edge-service-0123456789abcdef
       # 对象存储在 CI 里没有实例，摄取用例一律打假存储。⚠ endpoint 写成解析不
@@ -385,13 +369,11 @@ jobs:
       KNOWLEDGE_OBJECTSTORE_SECRET_KEY: ci-only-objectstore-0123456789abcdef
 
       COLLECT_POSTGRES_HOST: localhost
-      COLLECT_POSTGRES_PORT: '55432'
       COLLECT_POSTGRES_USER: dt
       COLLECT_POSTGRES_PASSWORD: dt
       COLLECT_POSTGRES_DB: dt
       COLLECT_POSTGRES_SCHEMA: collect
       COLLECT_REDIS_HOST: localhost
-      COLLECT_REDIS_PORT: '56379'
       # ⚠ 与 PLATFORM_EDGE_SERVICE_KEY 同值：这两个取值分叉，collector 拉计划
       # 就是 401，而现象只是「采不到数」
       COLLECT_EDGE_SERVICE_KEY: ci-only-edge-service-0123456789abcdef
@@ -403,6 +385,29 @@ jobs:
       OPCUA_EDGE_SERVICE_KEY: ci-only-edge-service-0123456789abcdef
 
     steps:
+      - &postgres_test_ports
+        name: 设置 PostgreSQL 测试端口
+        env:
+          CI_POSTGRES_PORT: ${{ job.services.postgres.ports['5432'] || vars.DT_ACT_POSTGRES_PORT }}
+        run: |
+          : "${CI_POSTGRES_PORT:?PostgreSQL host port is missing}"
+          {
+            for service in HIERARCHY AUTH PLATFORM OPCUA REALTIME ASSISTANT KNOWLEDGE COLLECT; do
+              printf '%s_POSTGRES_PORT=%s\n' "$service" "$CI_POSTGRES_PORT"
+            done
+            printf 'LIB_TEST_POSTGRES_DSN=postgresql+asyncpg://dt:dt@localhost:%s/dt\n' "$CI_POSTGRES_PORT"
+          } >> "$GITHUB_ENV"
+      - name: 设置 Redis 测试端口
+        env:
+          CI_REDIS_PORT: ${{ job.services.redis.ports['6379'] || vars.DT_ACT_REDIS_PORT }}
+        run: |
+          : "${CI_REDIS_PORT:?Redis host port is missing}"
+          {
+            for service in HIERARCHY AUTH PLATFORM OPCUA REALTIME ASSISTANT KNOWLEDGE COLLECT; do
+              printf '%s_REDIS_PORT=%s\n' "$service" "$CI_REDIS_PORT"
+            done
+            printf 'LIB_TEST_REDIS_URL=redis://localhost:%s/0\n' "$CI_REDIS_PORT"
+          } >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
@@ -586,7 +591,7 @@ jobs:
           POSTGRES_USER: dt
           POSTGRES_PASSWORD: dt
           POSTGRES_DB: dt
-        ports: ['55432:5432']
+        ports: ["${{ vars.DT_ACT_POSTGRES_PORT && format('{0}:5432', vars.DT_ACT_POSTGRES_PORT) || '5432/tcp' }}"]
         options: >-
           --health-cmd "pg_isready -U dt"
           --health-interval 5s
@@ -594,7 +599,6 @@ jobs:
           --health-retries 20
     env:
       HIERARCHY_POSTGRES_HOST: localhost
-      HIERARCHY_POSTGRES_PORT: '55432'
       HIERARCHY_POSTGRES_USER: dt
       HIERARCHY_POSTGRES_PASSWORD: dt
       HIERARCHY_POSTGRES_DB: dt
@@ -602,18 +606,15 @@ jobs:
       HIERARCHY_REDIS_HOST: localhost
       HIERARCHY_REDIS_PORT: '56379'
       AUTH_POSTGRES_HOST: localhost
-      AUTH_POSTGRES_PORT: '55432'
       AUTH_POSTGRES_USER: dt
       AUTH_POSTGRES_PASSWORD: dt
       AUTH_POSTGRES_DB: dt
       AUTH_POSTGRES_SCHEMA: auth
       AUTH_REDIS_HOST: redis-not-used-in-this-job
-      MIGRATION_DSN: postgresql+asyncpg://dt:dt@localhost:55432/dt
       AUTH_JWT_SECRET: ci-only-jwt-secret-0123456789abcdef
       AUTH_EDGE_SIGNING_SECRET: ci-only-edge-signing-0123456789abcdef
       AUTH_EDGE_SERVICE_KEY: ci-only-edge-service-0123456789abcdef
       PLATFORM_POSTGRES_HOST: localhost
-      PLATFORM_POSTGRES_PORT: '55432'
       PLATFORM_POSTGRES_USER: dt
       PLATFORM_POSTGRES_PASSWORD: dt
       PLATFORM_POSTGRES_DB: dt
@@ -633,11 +634,12 @@ jobs:
       PLATFORM_OBJECTSTORE_ACCESS_KEY: ci-only-objectstore-access
       PLATFORM_OBJECTSTORE_SECRET_KEY: ci-only-objectstore-0123456789abcdef
     steps:
+      - *postgres_test_ports
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: ./.github/actions/setup-server
 
       - name: 等依赖就绪
-        run: uv run --project server python scripts/wait_for_deps.py "$MIGRATION_DSN"
+        run: uv run --project server python scripts/wait_for_deps.py "$LIB_TEST_POSTGRES_DSN"
 
       # openapi.json 是前后端之间唯一的类型真源：重新生成必须逐字节一致
       - name: auth openapi.json 与代码一致
@@ -655,7 +657,6 @@ jobs:
         working-directory: server/services/opcua-server
         env:
           OPCUA_POSTGRES_HOST: localhost
-          OPCUA_POSTGRES_PORT: '55432'
           OPCUA_POSTGRES_USER: dt
           OPCUA_POSTGRES_PASSWORD: dt
           OPCUA_POSTGRES_DB: dt
@@ -669,7 +670,6 @@ jobs:
         working-directory: server/services/ai-assistant
         env:
           ASSISTANT_POSTGRES_HOST: localhost
-          ASSISTANT_POSTGRES_PORT: '55432'
           ASSISTANT_POSTGRES_USER: dt
           ASSISTANT_POSTGRES_PASSWORD: dt
           ASSISTANT_POSTGRES_DB: dt
@@ -694,7 +694,6 @@ jobs:
         working-directory: server/services/knowledge-server
         env:
           KNOWLEDGE_POSTGRES_HOST: localhost
-          KNOWLEDGE_POSTGRES_PORT: '55432'
           KNOWLEDGE_POSTGRES_USER: dt
           KNOWLEDGE_POSTGRES_PASSWORD: dt
           KNOWLEDGE_POSTGRES_DB: dt
@@ -727,7 +726,6 @@ jobs:
         working-directory: server/services/opcua-server
         env:
           OPCUA_POSTGRES_HOST: localhost
-          OPCUA_POSTGRES_PORT: '55432'
           OPCUA_POSTGRES_USER: dt
           OPCUA_POSTGRES_PASSWORD: dt
           OPCUA_POSTGRES_DB: dt
@@ -741,7 +739,6 @@ jobs:
         working-directory: server/services/realtime-hub
         env:
           REALTIME_POSTGRES_HOST: localhost
-          REALTIME_POSTGRES_PORT: '55432'
           REALTIME_POSTGRES_USER: dt
           REALTIME_POSTGRES_PASSWORD: dt
           REALTIME_POSTGRES_DB: dt
@@ -755,7 +752,6 @@ jobs:
         working-directory: server/services/ai-assistant
         env:
           ASSISTANT_POSTGRES_HOST: localhost
-          ASSISTANT_POSTGRES_PORT: '55432'
           ASSISTANT_POSTGRES_USER: dt
           ASSISTANT_POSTGRES_PASSWORD: dt
           ASSISTANT_POSTGRES_DB: dt
@@ -769,7 +765,6 @@ jobs:
         working-directory: server/services/knowledge-server
         env:
           KNOWLEDGE_POSTGRES_HOST: localhost
-          KNOWLEDGE_POSTGRES_PORT: '55432'
           KNOWLEDGE_POSTGRES_USER: dt
           KNOWLEDGE_POSTGRES_PASSWORD: dt
           KNOWLEDGE_POSTGRES_DB: dt
