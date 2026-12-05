@@ -144,15 +144,22 @@ describe('配置字段', () => {
     expect(field(TABLE_COLUMNS_KEY)?.itemLabelKey).toBe('name')
   })
 
-  it('列内六个子字段就是列键、列名、单位、小数位、对齐与列宽', () => {
+  it('列配置包含绑定、格式与布局字段，百分比细轨默认关闭', () => {
     expect(columnFields().map((item) => item.key)).toEqual([
       'key',
       'name',
       'unit',
       'precision',
+      'showPercentRail',
       'align',
       'width',
     ])
+    expect(
+      columnFields().find((item) => item.key === 'showPercentRail'),
+    ).toMatchObject({
+      type: 'boolean',
+      default: false,
+    })
   })
 
   it('列键与对齐的档位取自取值表，列键出厂 c1', () => {

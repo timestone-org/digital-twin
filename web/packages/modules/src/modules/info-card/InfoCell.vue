@@ -137,6 +137,23 @@ function onPick(event: MouseEvent): void {
           compare.label
         }}</i>
       </span>
+      <span
+        v-if="cell.percentRail !== null"
+        class="ic-percent-rail"
+        :class="{ 'ic-percent-rail--scaled': cell.percentRail.min > 0 }"
+        aria-hidden="true"
+      >
+        <span :style="{ width: cell.percentRail.fill + '%' }" />
+      </span>
+      <span
+        v-if="cell.percentRail && cell.percentRail.min > 0"
+        class="ic-percent-scale"
+        aria-hidden="true"
+      >
+        <span>{{ cell.percentRail.min }}%</span>
+        <span>{{ (cell.percentRail.min + 100) / 2 }}%</span>
+        <span>100%</span>
+      </span>
     </div>
     <i
       v-if="cell.dot !== null"

@@ -93,6 +93,7 @@ export interface TableColumn {
   unit: string
   /** 留空 = 跟随整块的小数位。 */
   precision: number | null
+  showPercentRail: boolean
   align: TableAlign
   /** 定宽 px；`0` = 跟其余不定宽的列分剩下的地方。 */
   width: number
@@ -111,6 +112,7 @@ export interface TableCellView {
   /** 命中规则给的颜色；空串 = 跟随整表。 */
   color: string
   blink: boolean
+  percentRail: number | null
 }
 
 /** 一行要画的全部东西。 */
@@ -179,10 +181,13 @@ function toColumn(raw: unknown): TableColumn | null {
   const key = TABLE_COLUMN_KEY_VALUES.find((item) => item === row.key)
   if (key === undefined) return null
   const precision = readLooseNumber(row.precision)
+  const unit = readText(row.unit)
   return {
     key,
     name: readTrimmedText(row.name),
-    unit: readText(row.unit),
+    unit,
+    showPercentRail:
+      readBoolean(row.showPercentRail) && /^[%％]$/u.test(unit.trim()),
     precision:
       precision === null
         ? null
@@ -291,6 +296,13 @@ interface CellInput {
   format: TableFormat
 }
 
+/** 有效百分比读数的细轨填充长度。 */
+function percentRailOf(input: CellInput): number | null {
+  return input.column.showPercentRail && isPresent(input.raw)
+    ? clamp(input.raw, 0, 100)
+    : null
+}
+
 /**
  * 一格读数。
  * ⚠ 非 `ok` 档一律不带单位：「— kV」看着像是有读数的。
@@ -307,6 +319,7 @@ function toCell(input: CellInput, rules: readonly TableRule[]): TableCellView {
       title: reasonOf(state, input.slot),
       color: '',
       blink: false,
+      percentRail: null,
     }
   }
   const digits = input.column.precision ?? input.format.precision
@@ -318,6 +331,7 @@ function toCell(input: CellInput, rules: readonly TableRule[]): TableCellView {
     title: hit?.label ?? '',
     color: hit?.color ?? '',
     blink: hit?.blink ?? false,
+    percentRail: percentRailOf(input),
   }
 }
 

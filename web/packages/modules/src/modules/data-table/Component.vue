@@ -108,6 +108,12 @@ function onPick(row: TableRowView, event: MouseEvent): void {
             :title="cell.title === '' ? undefined : cell.title"
           >
             {{ cell.text }}
+            <span
+              v-if="cell.percentRail !== null"
+              class="dtb-percent-rail"
+              :style="{ backgroundSize: cell.percentRail + '% 100%' }"
+              aria-hidden="true"
+            />
           </span>
         </div>
       </div>

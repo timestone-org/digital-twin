@@ -116,6 +116,69 @@ describe('骨架', () => {
   })
 })
 
+describe('列内百分比细轨', () => {
+  const selector = '.dtb-percent-rail'
+
+  it('仅显式开启的百分比列出现，轨长截断而读数保留原值', () => {
+    const wrapper = render(
+      {
+        columns: [
+          { key: 'c1', unit: '%', precision: 1, showPercentRail: true },
+          { key: 'c2', unit: '％', precision: 0, showPercentRail: true },
+          { key: 'c3', unit: '%', showPercentRail: false },
+          { key: 'c4', unit: '%' },
+          { key: 'c5', unit: '°C', showPercentRail: true },
+        ],
+      },
+      readings(
+        { c1: 64.2, c2: 125, c3: 50, c4: 13, c5: 37 },
+        { c1: -1, c2: 0 },
+      ),
+    )
+    const rails = wrapper.findAll(selector)
+    expect(
+      rails.map((rail) => rail.element.parentElement?.textContent?.trim()),
+    ).toEqual(['64.2 %', '125 ％', '-1.0 %', '0 ％'])
+    expect(rails.map((rail) => rail.attributes('style'))).toEqual([
+      'background-size: 64.2% 100%;',
+      'background-size: 100% 100%;',
+      'background-size: 0% 100%;',
+      'background-size: 0% 100%;',
+    ])
+    expect(
+      rails.every((rail) => rail.attributes('aria-hidden') === 'true'),
+    ).toBe(true)
+  })
+
+  it('四档中仅有效的有限数值出现，字符串、布尔与非有限值仍按原规则显示', () => {
+    const samples = ['72', true, Infinity, 92, 70, 40]
+    const slots: Slots = {
+      [cellFieldKey(0, 'c1')]: { state: 'ok' },
+      [cellFieldKey(1, 'c1')]: { state: 'ok' },
+      [cellFieldKey(2, 'c1')]: { state: 'ok' },
+      [cellFieldKey(3, 'c1')]: { state: 'pending' },
+      [cellFieldKey(4, 'c1')]: { state: 'error' },
+    }
+    const wrapper = render(
+      {
+        rows: samples.map(() => ({})),
+        columns: [{ key: 'c1', unit: '%', showPercentRail: true }],
+      },
+      readings(...samples.map((c1) => ({ c1 }))),
+      slots,
+    )
+    expect(wrapper.find(selector).exists()).toBe(false)
+    expect(wrapper.findAll('.dtb-cell').map((cell) => cell.text())).toEqual([
+      '72 %',
+      'true %',
+      '— %',
+      CELL_MARKS.pending,
+      CELL_MARKS.error,
+      CELL_MARKS.unbound,
+    ])
+  })
+})
+
 describe('逐格四档', () => {
   const SLOTS: Slots = {
     [cellFieldKey(0, 'c1')]: { state: 'ok' },

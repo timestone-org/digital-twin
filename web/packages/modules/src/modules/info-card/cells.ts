@@ -42,6 +42,7 @@ import {
   CARD_VALUE_FILL_VALUES,
   CARD_VALUE_KIND_VALUES,
   LEVEL_TEXT,
+  PERCENT_RAIL_MIN_MAX,
   type CardCompareMode,
   type CardValueKind,
 } from './options'
@@ -130,6 +131,11 @@ export interface CellDot {
   text: string
 }
 
+interface PercentRail {
+  min: number
+  fill: number
+}
+
 /** 一格要画的全部东西。 */
 export interface CardCell {
   /** `v-for` 的键：格签名，配置重排时同一逻辑格的键不变。 */
@@ -150,6 +156,7 @@ export interface CardCell {
   reason: string
   /** 这个值有没有资格用数字字体。 */
   digit: boolean
+  percentRail: PercentRail | null
   /** 渐变文字的三个前提都成立。 */
   gradient: boolean
   blink: boolean
@@ -184,6 +191,7 @@ interface CellReading {
   unit: string
   reason: string
   digit: boolean
+  percentRail: PercentRail | null
 }
 
 interface CellContext {
@@ -196,6 +204,8 @@ interface CellContext {
   grouping: boolean
   /** 按小数位补零，读数跳动时位数不变。 */
   fixed: boolean
+  showPercentRail: boolean
+  percentRailMin: number
   gradientOn: boolean
   /** 文本值与缺值回退正文字体 + 纯色。 */
   textPlain: boolean
@@ -206,6 +216,12 @@ interface CellContext {
 
 function clamp(value: number, low: number, high: number): number {
   return Math.min(high, Math.max(low, value))
+}
+
+/** 将实际百分比映射到细轨量程。 */
+function percentRailOf(value: number, min: number): PercentRail {
+  const span = PERCENT - min
+  return { min, fill: clamp(value - min, 0, span) * (PERCENT / span) }
 }
 
 /**
@@ -466,6 +482,10 @@ function readingOf(
     unit: ok ? item.unit : '',
     reason: reasonOf(state, slot),
     digit: numeric || !ctx.textPlain,
+    percentRail:
+      ctx.showPercentRail && numeric && /^[%％]$/u.test(item.unit.trim())
+        ? percentRailOf(raw, ctx.percentRailMin)
+        : null,
   }
 }
 
@@ -572,6 +592,12 @@ function cellContext(input: CardCellsInput): CellContext {
     emptyText: readTrimmedText(config.emptyText) || NO_DATA,
     grouping: readBoolean(config.thousands),
     fixed: readBoolean(config.fixedDecimals),
+    showPercentRail: readBoolean(config.showPercentRail),
+    percentRailMin: clamp(
+      Math.round(readNumber(config.percentRailMin, 0)),
+      0,
+      PERCENT_RAIL_MIN_MAX,
+    ),
     gradientOn:
       readEnum(config.valueFill, CARD_VALUE_FILL_VALUES, 'solid') ===
       'gradient',

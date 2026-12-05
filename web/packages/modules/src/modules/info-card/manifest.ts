@@ -35,6 +35,7 @@ import {
   CARD_VALUE_FILLS,
   CARD_VALUE_FONTS,
   CARD_VALUE_KINDS,
+  PERCENT_RAIL_MIN_MAX,
 } from './options'
 import { INFO_CARD_PRESETS } from './presets'
 import { valueRulesField } from '../../shared/valueRules'
@@ -383,6 +384,28 @@ export default defineModule({
       default: 'var(--accent-primary)',
       span: 'half',
       help: '设置未命中取值规则时的颜色；规则命中后优先使用规则颜色。',
+    },
+    {
+      key: 'showPercentRail',
+      label: '显示百分比细轨',
+      type: 'boolean',
+      group: '数值',
+      default: false,
+      span: 'half',
+      help: '数值型百分比读数下方显示细轨。超出量程时保留原读数，轨长限制在两端。',
+    },
+    {
+      key: 'percentRailMin',
+      label: '细轨下限 (%)',
+      type: 'range',
+      group: '数值',
+      default: 0,
+      min: 0,
+      max: PERCENT_RAIL_MIN_MAX,
+      step: 1,
+      span: 'half',
+      when: { key: 'showPercentRail', in: [true] },
+      help: '上限固定为 100%。下限大于 0 时，细轨标出下限、中点和上限。',
     },
     {
       key: 'valueFill',
