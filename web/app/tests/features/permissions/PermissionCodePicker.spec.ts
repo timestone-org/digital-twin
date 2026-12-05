@@ -78,7 +78,7 @@ describe('PermissionCodePicker', () => {
   it('锁定的码禁用并标注来源，不能被当成直权勾掉', () => {
     const wrapper = render({
       locked: new Set(['user:view']),
-      lockedLabel: '角色已含',
+      inherited: new Set(['user:view']),
     })
     expect(wrapper.findAll('input[type="checkbox"]:disabled')).toHaveLength(1)
     expect(wrapper.text()).toContain('角色已含')

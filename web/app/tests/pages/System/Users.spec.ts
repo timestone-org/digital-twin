@@ -168,14 +168,15 @@ describe('用户管理页', () => {
     expect(wrapper.find('[aria-label="改派角色"]').exists()).toBe(false)
   })
 
-  it('持 user:manage 才出现新建与编辑', async () => {
+  it('只有用户管理权限时可以编辑资料，不能新建带角色的账号', async () => {
     const wrapper = await render(['user:view', 'user:manage'])
-    expect(wrapper.text()).toContain('新建用户')
+    expect(wrapper.text()).not.toContain('新建用户')
     expect(wrapper.find('[aria-label="编辑资料"]').exists()).toBe(true)
   })
 
   it('持 user:grant 才出现授权入口', async () => {
     const wrapper = await render(['user:view', 'user:grant'])
+    expect(wrapper.text()).not.toContain('新建用户')
     expect(wrapper.find('[aria-label="改派角色"]').exists()).toBe(true)
     expect(wrapper.find('[aria-label="设置直权"]').exists()).toBe(true)
   })
@@ -406,8 +407,8 @@ describe('用户管理页 · 取数与筛选', () => {
 })
 
 describe('用户管理页 · 弹窗联动', () => {
-  it('点新建打开的是空表单', async () => {
-    const wrapper = await render(['user:view', 'user:manage'])
+  it('同时拥有用户管理与授权权限时可打开新建表单', async () => {
+    const wrapper = await render(['user:view', 'user:manage', 'user:grant'])
     await wrapper
       .findAll('button')
       .filter((node) => node.text() === '新建用户')[0]
@@ -628,7 +629,8 @@ describe('用户管理页 · 停用与自己那一行', () => {
     const wrapper = await renderWithHosts(['user:view', 'user:manage'])
     await wrapper.find('[aria-label="停用"]').trigger('click')
     await flushPromises()
-    expect(document.body.textContent).toContain('立刻不能登录')
+    expect(document.body.textContent).toContain('无法登录或续期')
+    expect(document.body.textContent).toContain('重新登录')
     useConfirm().resolve(false)
     await flushPromises()
     expect(setActive).not.toHaveBeenCalled()

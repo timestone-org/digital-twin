@@ -10,20 +10,19 @@ import { DtCheckbox, DtTag } from '@dt/ui'
 
 import { hasRisk, riskTag } from './riskTags'
 
-const props = withDefaults(
-  defineProps<{
-    groups: readonly PermissionGroup[]
-    modelValue: ReadonlySet<string>
-    /** 已由别处授予、这里改不动的码（如角色带来的），只读展示。 */
-    locked?: ReadonlySet<string> | undefined
-    lockedLabel?: string
-  }>(),
-  { lockedLabel: '已含' },
-)
+const props = defineProps<{
+  groups: readonly PermissionGroup[]
+  modelValue: ReadonlySet<string>
+  /** 只读展示的码。 */
+  locked?: ReadonlySet<string> | undefined
+  /** 同时由其他来源授予的码。 */
+  inherited?: ReadonlySet<string> | undefined
+}>()
 
 const emit = defineEmits<{ 'update:modelValue': [value: Set<string>] }>()
 
 function toggle(code: string, checked: boolean): void {
+  if (props.locked?.has(code)) return
   const next = new Set(props.modelValue)
   if (checked) next.add(code)
   else next.delete(code)
@@ -54,8 +53,8 @@ function toggle(code: string, checked: boolean): void {
               item.code
             }}</code>
           </DtCheckbox>
-          <DtTag v-if="locked?.has(item.code)" intent="primary">
-            {{ lockedLabel }}
+          <DtTag v-if="inherited?.has(item.code)" intent="primary">
+            角色已含
           </DtTag>
           <DtTag
             v-else-if="hasRisk(item.kind)"

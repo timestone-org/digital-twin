@@ -216,6 +216,30 @@ describe('DirectPermissionsDialog', () => {
     expect(disabled.length).toBe(1)
   })
 
+  it('可撤销角色已含的重复直权，保留其他直权', async () => {
+    vi.spyOn(admin, 'getUser').mockResolvedValue(
+      user({ direct_permissions: ['user:view', 'user:grant'] }),
+    )
+    const save = vi
+      .spyOn(admin, 'setDirectPermissions')
+      .mockResolvedValue(user())
+    mount(DirectPermissionsDialog, { props: { user: listItem() } })
+    await flushPromises()
+
+    const roleCode = document.querySelector<HTMLInputElement>(
+      'input[type="checkbox"]',
+    )
+    expect(roleCode?.checked).toBe(true)
+    expect(roleCode?.disabled).toBe(false)
+    expect(bodyText()).toContain('角色已含')
+    roleCode?.click()
+    await flushPromises()
+    expect(bodyText()).toContain('角色已含')
+    saveButton()?.click()
+    await flushPromises()
+    expect(save).toHaveBeenCalledWith('u1', ['user:grant'])
+  })
+
   it('现有直权来自详情，不是入参的列表项', async () => {
     // 入参只说「有 1 条直权」，码要靠 getUser 拿。照列表项预填会是空集，
     // 而覆盖式提交空集 = 把这个人的直权清光。
@@ -436,6 +460,18 @@ describe('RoleFormDialog', () => {
     expect(create).not.toHaveBeenCalled()
   })
 
+  it('等待权限目录时不能新建角色', async () => {
+    vi.mocked(authApi.fetchPermissionCatalog).mockReturnValue(
+      new Promise<PermissionCatalog>(() => {}),
+    )
+    const create = vi.spyOn(admin, 'createRole')
+    mount(RoleFormDialog, { props: { task: createTask({ name: 'ops' }) } })
+    await flushPromises()
+    expect(save()?.disabled).toBe(true)
+    save()?.click()
+    expect(create).not.toHaveBeenCalled()
+  })
+
   it('目录取不到不影响编辑形态', async () => {
     __resetPermissionCatalog()
     vi.spyOn(authApi, 'fetchPermissionCatalog').mockRejectedValue(
@@ -465,6 +501,47 @@ describe('RoleFormDialog', () => {
 })
 
 describe('RuleFormDialog', () => {
+  it('目录加载期间禁用保存，成功后才开放', async () => {
+    const save = vi.spyOn(admin, 'createRouteRule')
+    let finishLoading = (): void => {
+      throw new Error('权限目录请求尚未建立')
+    }
+    const catalog = new Promise<PermissionCatalog>((resolve) => {
+      finishLoading = () => resolve(CATALOG)
+    })
+    vi.mocked(authApi.fetchPermissionCatalog).mockReturnValue(catalog)
+    mount(RuleFormDialog, { props: { modelValue: true, rule: null } })
+    await flushPromises()
+
+    const button = [...document.querySelectorAll('button')].find((node) =>
+      node.textContent?.includes('保存'),
+    )
+    expect(button?.disabled).toBe(true)
+    button?.click()
+    expect(save).not.toHaveBeenCalled()
+
+    finishLoading()
+    await flushPromises()
+    expect(button?.disabled).toBe(false)
+  })
+
+  it('目录加载失败时显示原因，禁止保存', async () => {
+    const save = vi.spyOn(admin, 'createRouteRule')
+    vi.mocked(authApi.fetchPermissionCatalog).mockRejectedValue(
+      new BizError(40103, '权限目录不可用', 403, 't'),
+    )
+    mount(RuleFormDialog, { props: { modelValue: true, rule: null } })
+    await flushPromises()
+
+    const button = [...document.querySelectorAll('button')].find((node) =>
+      node.textContent?.includes('保存'),
+    )
+    expect(button?.disabled).toBe(true)
+    expect(bodyText()).toContain('权限目录不可用')
+    button?.click()
+    expect(save).not.toHaveBeenCalled()
+  })
+
   it('把空码的语义写在界面上，而不是留给人猜', async () => {
     mount(RuleFormDialog, { props: { modelValue: true, rule: null } })
     await flushPromises()
@@ -707,6 +784,22 @@ describe('弹窗的取消与失败路径', () => {
     await flushPromises()
     expect(save).not.toHaveBeenCalled()
     expect(wrapper.emitted('close')).toHaveLength(1)
+  })
+
+  it('RolePermissionsDialog：权限目录不可用时禁止覆盖现有权限', async () => {
+    vi.mocked(authApi.fetchPermissionCatalog).mockRejectedValue(
+      new BizError(50000, '权限目录不可用', 500, 't'),
+    )
+    const write = vi.spyOn(admin, 'setRolePermissions')
+    mount(RolePermissionsDialog, { props: { role: role() } })
+    await flushPromises()
+    const button = [...document.querySelectorAll('button')].find((node) =>
+      node.textContent?.includes('保存'),
+    )
+    expect(button?.disabled).toBe(true)
+    expect(bodyText()).toContain('权限目录不可用')
+    button?.click()
+    expect(write).not.toHaveBeenCalled()
   })
 
   it('RolePermissionsDialog：被拒时显示原因', async () => {

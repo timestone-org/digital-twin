@@ -13,6 +13,11 @@ import { isAiPageEnabled } from '@/config/aiFeatures'
 
 import { installAuthGuard } from './guards'
 
+const DASHBOARD_EDITOR_PERMISSIONS = [
+  PERMISSION_CODES.dashboardView,
+  PERMISSION_CODES.dashboardEdit,
+]
+
 const ALL_ROUTES: RouteRecordRaw[] = [
   {
     path: '/login',
@@ -68,7 +73,7 @@ const ALL_ROUTES: RouteRecordRaw[] = [
     component: () => import('@/pages/DashboardEditor/index.vue'),
     meta: {
       title: '大屏编辑器',
-      permissions: [PERMISSION_CODES.dashboardEdit],
+      permissions: DASHBOARD_EDITOR_PERMISSIONS,
     },
   },
   {
@@ -78,7 +83,7 @@ const ALL_ROUTES: RouteRecordRaw[] = [
     component: () => import('@/pages/TwinEditor/index.vue'),
     meta: {
       title: '孪生编辑器',
-      permissions: [PERMISSION_CODES.dashboardEdit],
+      permissions: DASHBOARD_EDITOR_PERMISSIONS,
     },
   },
   {
@@ -90,7 +95,7 @@ const ALL_ROUTES: RouteRecordRaw[] = [
     component: () => import('@/pages/Twin2dEditor/index.vue'),
     meta: {
       title: '2D 孪生编辑器',
-      permissions: [PERMISSION_CODES.dashboardEdit],
+      permissions: DASHBOARD_EDITOR_PERMISSIONS,
     },
   },
   {
@@ -102,7 +107,7 @@ const ALL_ROUTES: RouteRecordRaw[] = [
     component: () => import('@/pages/CardEditor/index.vue'),
     meta: {
       title: '自定义卡片',
-      permissions: [PERMISSION_CODES.dashboardEdit],
+      permissions: DASHBOARD_EDITOR_PERMISSIONS,
     },
   },
   {
@@ -488,7 +493,8 @@ const ALL_ROUTES: RouteRecordRaw[] = [
     component: () => import('@/pages/System/Roles/index.vue'),
     meta: {
       title: '角色管理',
-      permissions: [PERMISSION_CODES.userView],
+      permissions: [PERMISSION_CODES.userView, PERMISSION_CODES.roleManage],
+      permissionMode: 'any',
     },
   },
   {
@@ -497,8 +503,11 @@ const ALL_ROUTES: RouteRecordRaw[] = [
     component: () => import('@/pages/System/Permissions/index.vue'),
     meta: {
       title: '权限目录',
-      // 配角色的人不一定有用户面的读码，但角色编辑弹窗必须铺得出权限树
-      permissions: [PERMISSION_CODES.userView, PERMISSION_CODES.roleManage],
+      permissions: [
+        PERMISSION_CODES.userView,
+        PERMISSION_CODES.roleManage,
+        PERMISSION_CODES.routeRuleManage,
+      ],
       permissionMode: 'any',
     },
   },
