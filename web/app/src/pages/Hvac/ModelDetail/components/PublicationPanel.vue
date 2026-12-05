@@ -35,6 +35,7 @@ import type { PublicationController } from '../scripts/usePublication'
 
 /** 区域推荐那一行的行键。⚠ 与任何 set_key 都不会撞：组合键里没有空格。 */
 const REGION_ROW = ' region '
+const LOSS_ROW = ' shutdown loss '
 
 const props = defineProps<{ publication: PublicationController }>()
 const emit = defineEmits<{ saved: []; unbound: []; published: [] }>()
@@ -67,11 +68,18 @@ const rows = computed<BindingRow[]>(() => {
   }
   const durations = durationOptions(state.value.nodes.value)
   return [
+    {
+      key: LOSS_ROW,
+      target: '全停至失标（分钟）',
+      dataType: 'float / double',
+      options: durations,
+      nodeId: state.value.draft.value.shutdownLossNodeId,
+    },
     region,
     ...state.value.servingKeys.value.map((key) => ({
       key,
       target: key,
-      dataType: 'double',
+      dataType: 'float / double',
       options: durations,
       nodeId: state.value.draft.value.setNodes[key] ?? '',
     })),
@@ -100,7 +108,10 @@ const isInstanceStopped = computed(() => {
 })
 
 function pick(key: string, nodeId: string): void {
-  if (key === REGION_ROW) state.value.selectRecommendationNode(nodeId)
+  if (key === REGION_ROW)
+    state.value.selectModelNode('recommendationNodeId', nodeId)
+  else if (key === LOSS_ROW)
+    state.value.selectModelNode('shutdownLossNodeId', nodeId)
   else state.value.selectSetNode(key, nodeId)
 }
 
@@ -131,7 +142,7 @@ async function publishNow(): Promise<void> {
     <!-- ⚠ 没训练成功过的模型照样能存绑定并自动下发，写进点位的却是「无预测」
          占位值与 -1；必须说在前面 -->
     <DtNotice v-if="!state.hasArtifact.value" intent="warning">
-      这个模型还没有训练成功过：下发只会写入「无预测」占位值，训练成功前不要打开自动下发。
+      开机模型还没有训练成功，开机点位将收到「无预测」占位值。
     </DtNotice>
     <DtNotice
       v-if="!state.isPublicationConfirmed.value && !state.isLoading.value"
@@ -213,13 +224,21 @@ async function publishNow(): Promise<void> {
       </div>
 
       <DtNotice v-if="total === 0" intent="warning">
-        这个模型没有服务组合，没有可下发的数。
+        这个模型没有开机服务组合，仍可单独绑定全停至失标时长。
       </DtNotice>
 
+      <p class="m-0 text-xs text-text-secondary">
+        全停至失标可单独发布，按当前同步实测和绑定的失标工作流计算。缺少读数或适用版本时写入
+        -1。配置开机推荐时，需同时绑定区域推荐和全部服务组合。
+      </p>
       <div
-        v-else
         class="grid items-center gap-x-3 gap-y-1.5"
-        style="grid-template-columns: max-content max-content 18rem"
+        style="
+          grid-template-columns: minmax(5rem, max-content) max-content minmax(
+              8rem,
+              18rem
+            );
+        "
       >
         <template v-for="row in rows" :key="row.key">
           <span class="truncate font-mono text-xs text-text-primary">
@@ -229,7 +248,7 @@ async function publishNow(): Promise<void> {
           <DtSelect
             size="sm"
             :model-value="row.nodeId"
-            :options="row.options"
+            :options="[{ value: '', label: '未绑定' }, ...row.options]"
             :aria-label="`${row.target} 的点位`"
             :display="{
               placeholder: '未绑定',
@@ -287,7 +306,8 @@ async function publishNow(): Promise<void> {
           !state.isPublicationConfirmed.value ||
           state.saved.value === null ||
           !state.saved.value.is_fully_bound ||
-          !state.hasArtifact.value ||
+          (!state.hasArtifact.value &&
+            !state.saved.value.shutdown_loss_node_id) ||
           state.isPublishing.value
         "
         @click="publishNow"

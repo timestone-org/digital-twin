@@ -10,6 +10,8 @@ import { emptyDraft } from '@/features/hvac/publication'
 import { createPublicationActions } from './publicationActions'
 import { createPublicationState, derive } from './publicationState'
 
+type ModelNode = 'recommendationNodeId' | 'shutdownLossNodeId'
+
 /**
  * 点位绑定页签的全部状态与动作。
  * @param modelId 当前模型 id
@@ -46,8 +48,8 @@ export function usePublication(
     }
   }
 
-  function selectRecommendationNode(nodeId: string): void {
-    state.draft.value = { ...state.draft.value, recommendationNodeId: nodeId }
+  function selectModelNode(key: ModelNode, nodeId: string): void {
+    state.draft.value = { ...state.draft.value, [key]: nodeId }
   }
 
   function selectSetNode(setKey: string, nodeId: string): void {
@@ -66,7 +68,7 @@ export function usePublication(
     ...derived,
     ...actions,
     selectInstance,
-    selectRecommendationNode,
+    selectModelNode,
     selectSetNode,
     setEnabled,
   }

@@ -1,8 +1,9 @@
 """预测下发的取值目录：一拍的去向、点位类型、哨兵值。
 
-口径见 docs/AC_PUBLISH_DESIGN.md §4。这里只放**字面量**，判定与拼装在
-`services/ac_publish_*`。
+口径见 docs/AC_PUBLISH_DESIGN.md §4、§11。
 """
+
+from typing import Literal
 
 from platform_server.apps.hvac.startups import sql_values
 
@@ -30,3 +31,15 @@ DURATION_DATA_TYPES = frozenset({"float", "double"})
 NO_PREDICTION = -1.0
 # 字符串点位在降级时写的前缀，后面接人话原因
 NO_PREDICTION_PREFIX = "无预测："
+
+# 全停对应空的运行组合。对外开机组合键至少一个字符。
+ALL_STOPPED_SET = ""
+
+PublicationKind = Literal["recommendation", "startup_duration", "shutdown_loss"]
+
+
+def publication_kind(key: str | None) -> PublicationKind:
+    """按发布目标标记逐点回执。Args: key。"""
+    if key is None:
+        return "recommendation"
+    return "shutdown_loss" if key == ALL_STOPPED_SET else "startup_duration"

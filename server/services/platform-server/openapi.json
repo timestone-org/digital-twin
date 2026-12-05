@@ -23211,6 +23211,29 @@
             "title": "Set Bindings",
             "type": "array"
           },
+          "shutdown_loss_identifier": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shutdown Loss Identifier"
+          },
+          "shutdown_loss_node_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shutdown Loss Node Id"
+          },
           "unbound_set_keys": {
             "items": {
               "type": "string"
@@ -23224,6 +23247,8 @@
           "opcua_instance_id",
           "recommendation_node_id",
           "recommendation_identifier",
+          "shutdown_loss_node_id",
+          "shutdown_loss_identifier",
           "is_enabled",
           "is_fully_bound",
           "unbound_set_keys",
@@ -23268,6 +23293,18 @@
             "maxItems": 64,
             "title": "Set Bindings",
             "type": "array"
+          },
+          "shutdown_loss_node_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shutdown Loss Node Id"
           }
         },
         "required": [
@@ -23304,6 +23341,15 @@
           "is_written": {
             "title": "Is Written",
             "type": "boolean"
+          },
+          "kind": {
+            "enum": [
+              "recommendation",
+              "startup_duration",
+              "shutdown_loss"
+            ],
+            "title": "Kind",
+            "type": "string"
           },
           "set_key": {
             "anyOf": [
@@ -23342,7 +23388,7 @@
         "type": "object"
       },
       "PublishOut": {
-        "description": "一次下发的结果。\n\n⚠ `status` 三档分开：`degraded` 是「写进去了但写的是哨兵值」，\n`failed` 是「一个字节都没写进去」——后者上位机读到的还是旧值。",
+        "description": "一次下发的结果。\n\nstatus 为 degraded 表示写入了哨兵值，failed 表示一个或多个点位写入失败。",
         "properties": {
           "error": {
             "anyOf": [

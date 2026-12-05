@@ -524,9 +524,11 @@ export interface AcModelPublication {
   model_id: string
   opcua_instance_id: string
   recommendation_node_id: string | null
+  shutdown_loss_node_id: string | null
+  shutdown_loss_identifier: string | null
   recommendation_identifier: string | null
   is_enabled: boolean
-  /** 实例 + 区域点位 + 每一个服务组合都绑齐了才会发布。 */
+  /** 单独绑定失标点，或绑齐开机推荐及所有服务组合。 */
   is_fully_bound: boolean
   /** 还差哪几个组合没绑，set_key 升序。 */
   unbound_set_keys: string[]
@@ -540,12 +542,14 @@ export interface AcModelPublication {
 export interface AcModelPublicationInput {
   opcua_instance_id: string
   recommendation_node_id?: string | null
+  shutdown_loss_node_id?: string | null
   set_bindings: { set_key: string; node_id: string }[]
   is_enabled: boolean
 }
 
-/** 一次下发里一个点位的去向。`set_key` 为 null 即区域推荐点位。 */
+/** 一次下发中某个点位的结果。只有开机组合时长带 set_key。 */
 export interface ModelPublishItem {
+  kind?: 'recommendation' | 'startup_duration' | 'shutdown_loss'
   set_key: string | null
   identifier: string | null
   value: string | number | null

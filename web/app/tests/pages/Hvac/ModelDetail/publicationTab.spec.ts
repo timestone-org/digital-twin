@@ -15,7 +15,7 @@ import {
 import { effectScope } from 'vue'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import type { AcModelPublication, ModelPublishResult } from '@dt/contracts'
-import { DtButton, useConfirm, useToast } from '@dt/ui'
+import { DtButton, DtSelect, useConfirm, useToast } from '@dt/ui'
 
 import { BizError } from '@/api/client'
 import * as hvac from '@/api/hvac'
@@ -158,6 +158,8 @@ function publication(
     opcua_instance_id: INSTANCE,
     recommendation_node_id: REGION,
     recommendation_identifier: 'Recommend',
+    shutdown_loss_node_id: null,
+    shutdown_loss_identifier: null,
     is_enabled: true,
     is_fully_bound: true,
     unbound_set_keys: [],
@@ -185,6 +187,7 @@ function publishResult(): ModelPublishResult {
     written_count: 3,
     items: [
       {
+        kind: 'recommendation',
         set_key: null,
         identifier: 'Recommend',
         value: 'K11+K12',
@@ -192,6 +195,7 @@ function publishResult(): ModelPublishResult {
         error: null,
       },
       {
+        kind: 'startup_duration',
         set_key: 'K11',
         identifier: 'SetA',
         value: 12.4,
@@ -199,6 +203,7 @@ function publishResult(): ModelPublishResult {
         error: null,
       },
       {
+        kind: 'startup_duration',
         set_key: 'K11+K12',
         identifier: 'SetB',
         value: 0,
@@ -257,6 +262,68 @@ describe('点位绑定页签', () => {
     mount(DetailPage, { attachTo: document.body })
     await flushPromises()
     expect(opcua.listInstances).not.toHaveBeenCalled()
+  })
+
+  it('选择关机时长点位后单独保存，并在回执中辨认其用途', async () => {
+    const saved = publication({
+      recommendation_node_id: null,
+      recommendation_identifier: null,
+      set_bindings: [],
+      shutdown_loss_node_id: NODE_A,
+      shutdown_loss_identifier: 'SetA',
+    })
+    vi.spyOn(hvac, 'getModelPublication')
+      .mockResolvedValueOnce({
+        ...saved,
+        shutdown_loss_node_id: null,
+        shutdown_loss_identifier: null,
+        is_fully_bound: false,
+      })
+      .mockResolvedValue(saved)
+    const update = vi
+      .spyOn(hvac, 'putModelPublication')
+      .mockResolvedValue(saved)
+    const response = publishResult()
+    vi.spyOn(hvac, 'publishModelNow').mockResolvedValue({
+      ...response,
+      written_count: 1,
+      items: [
+        {
+          kind: 'shutdown_loss',
+          set_key: null,
+          identifier: 'SetA',
+          value: 14.5,
+          error: null,
+          is_written: true,
+        },
+      ],
+    })
+    const { wrapper } = await openPublication()
+    const control = wrapper
+      .findAllComponents(DtSelect)
+      .find((item) => item.props('ariaLabel') === '全停至失标（分钟） 的点位')
+    if (!control) throw new Error('关机失标点位选择器缺失')
+    control.vm.$emit('update:modelValue', NODE_A)
+    await flushPromises()
+    const press = async (label: string) => {
+      const button = wrapper
+        .findAllComponents(DtButton)
+        .find((item) => item.text() === label)
+      if (!button) throw new Error('缺少按钮 ' + label)
+      await button.trigger('click')
+      await flushPromises()
+    }
+    await press('保存绑定')
+    expect(update).toHaveBeenCalledWith('m1', {
+      opcua_instance_id: INSTANCE,
+      recommendation_node_id: null,
+      shutdown_loss_node_id: NODE_A,
+      set_bindings: [],
+      is_enabled: true,
+    })
+    await press('立刻下发一次')
+    expect(wrapper.text()).toContain('14.5')
+    expect(wrapper.text()).toContain('写进 1 个点位')
   })
 
   it('点进去才拉实例与已保存的配置', async () => {

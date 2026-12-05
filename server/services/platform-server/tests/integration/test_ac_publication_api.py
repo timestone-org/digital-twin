@@ -21,6 +21,7 @@ from integration.ac_model_helpers import (
     seed_room,
 )
 from platform_server.apps.hvac.catalog import AC_MANAGE, AC_VIEW
+from platform_server.apps.hvac.services.ac_publication_service import due_models
 from platform_server.opcua import OpcuaCallFailed
 
 
@@ -482,3 +483,73 @@ async def test_an_unknown_model_is_not_found(
     """模型不存在时报模型不存在，不是「没配过下发」。"""
     response = await app_client.get(_path(MISSING_ID), headers=sign([AC_VIEW]))
     assert response.status_code == NOT_FOUND
+
+
+async def test_shutdown_only_binding_survives_a_legacy_save(
+    app_client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    sign: SignHeaders,
+    node_writer: FakeNodes,
+) -> None:
+    """失标点可独立使用，旧客户端保存不会解绑，显式 null 解绑。"""
+    model, _ = await _seeded_model(app_client, db_session, sign)
+    node = uuid.uuid4()
+    node_writer.add(INSTANCE, node, data_type="double")
+    headers = sign([AC_MANAGE])
+    path = _path(model["id"])
+    for payload in (
+        _body(shutdown_loss_node_id=str(node), is_enabled=True),
+        _body(is_enabled=True),
+    ):
+        response = await app_client.put(path, json=payload, headers=headers)
+        assert response.status_code == OK, response.text
+        saved = response.json()["data"]
+        assert saved["is_fully_bound"]
+        assert saved["shutdown_loss_node_id"] == str(node)
+        assert saved["set_bindings"] == []
+        assert saved["unbound_set_keys"] == []
+    due = await due_models(db_session)
+    assert uuid.UUID(model["id"]) in due.ready
+    published = await app_client.post(f"{path}:publish", headers=headers)
+    assert published.status_code == OK, published.text
+    (item,) = published.json()["data"]["items"]
+    assert (item["kind"], item["set_key"], item["value"]) == (
+        "shutdown_loss",
+        None,
+        -1,
+    )
+    removed = await app_client.put(
+        path, json=_body(shutdown_loss_node_id=None), headers=headers
+    )
+    assert removed.json()["data"]["shutdown_loss_node_id"] is None
+    assert not removed.json()["data"]["is_fully_bound"]
+
+
+async def test_shutdown_node_shares_numeric_node_ownership(
+    app_client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    sign: SignHeaders,
+    node_writer: FakeNodes,
+) -> None:
+    """全停点位与组合点位互斥，换实例的旧客户端不会沿用旧节点。"""
+    first, _ = await _seeded_model(app_client, db_session, sign)
+    second, keys = await _seeded_model(app_client, db_session, sign)
+    node = uuid.uuid4()
+    path, headers = _path(first["id"]), sign([AC_MANAGE])
+    node_writer.add(INSTANCE, node, data_type="string")
+    payload = _body(shutdown_loss_node_id=str(node), is_enabled=True)
+    wrong_type = await app_client.put(path, json=payload, headers=headers)
+    assert wrong_type.status_code == UNPROCESSABLE
+    node_writer.add(INSTANCE, node, data_type="float")
+    saved = await app_client.put(path, json=payload, headers=headers)
+    assert saved.status_code == OK
+    from_key = _body(set_bindings=[{"set_key": keys[0], "node_id": str(node)}])
+    clash = await app_client.put(
+        _path(second["id"]), json=from_key, headers=headers
+    )
+    assert clash.status_code == CONFLICT
+    changed = await app_client.put(
+        path, json=_body(opcua_instance_id=str(uuid.uuid4())), headers=headers
+    )
+    assert changed.status_code == OK
+    assert changed.json()["data"]["shutdown_loss_node_id"] is None
