@@ -7,7 +7,7 @@ import type { RacedFetch } from '@/composables/useRacedFetch'
 import { draftFromUnits } from '@/features/hvac/liveTest'
 import type { LiveState } from './liveTestState'
 
-async function blankRoomReadings(
+export async function blankRoomReadings(
   room: string,
   signal: AbortSignal,
 ): Promise<AcUnitLiveReading[]> {

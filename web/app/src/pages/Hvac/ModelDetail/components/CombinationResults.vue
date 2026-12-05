@@ -4,6 +4,7 @@ import { PERMISSION_CODES, type AcModel } from '@dt/contracts'
 import { DtButton, DtNotice, DtSpinner, DtTag } from '@dt/ui'
 import PermGuard from '@/components/PermGuard.vue'
 import type { useLiveTest } from '../scripts/useLiveTest'
+import StartupSchedule from './StartupSchedule.vue'
 import ComparisonRange from './ComparisonRange.vue'
 import RecommendEntryCard from './RecommendEntryCard.vue'
 
@@ -77,6 +78,14 @@ const emit = defineEmits<{ retrain: [] }>()
         {{ live.result.value.items.length }}
         个组合。推荐在服务组合中先比预计用时，再比区间上限，仍并列时优先少开机组。
       </p>
+      <StartupSchedule
+        v-if="
+          !live.canRecompute.value &&
+          live.result.value.items.some((item) => item.is_recommended)
+        "
+        :entries="live.result.value.items"
+        :now="live.now.value"
+      />
       <div
         class="grid max-h-[45vh] gap-2 overflow-y-auto p-1 sm:grid-cols-2"
         tabindex="0"

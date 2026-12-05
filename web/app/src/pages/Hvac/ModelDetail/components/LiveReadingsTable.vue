@@ -49,7 +49,7 @@ const props = defineProps<{
   /** 服务端取数时刻，用来判断每台的读数有多旧。 */
   asOf: string
   /** 参照「现在」，由弹窗每 30 秒推一次。 */
-  now: Date
+  now?: Date
   draft: Readonly<ReadingDraft>
   isTuning: boolean
 }>()
