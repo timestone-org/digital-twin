@@ -2,6 +2,7 @@
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import type { VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
+import { createMemoryHistory, createRouter } from 'vue-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AcWorkflowBinding, AcWorkflowCandidate } from '@dt/contracts'
 import { DtSelect } from '@dt/ui'
@@ -11,6 +12,9 @@ import { useAuthStore } from '@/stores/auth'
 
 enableAutoUnmount(afterEach)
 afterEach(() => vi.restoreAllMocks())
+
+const READ_PERMISSIONS = ['ac:view', 'modeling:view']
+const WRITE_PERMISSIONS = [...READ_PERMISSIONS, 'ac:manage', 'modeling:publish']
 
 const VERSION: AcWorkflowCandidate = {
   kind: 'hvac_startup',
@@ -24,14 +28,14 @@ const VERSION: AcWorkflowCandidate = {
 }
 
 function setup(
-  canWrite: boolean,
+  permissions: readonly string[],
   available: AcWorkflowCandidate[] = [VERSION],
   current: AcWorkflowBinding[] = [],
 ) {
   const pinia = createPinia()
   setActivePinia(pinia)
   vi.spyOn(useAuthStore(), 'can').mockImplementation((codes) => {
-    return canWrite || codes.every((code) => code.endsWith(':view'))
+    return codes.every((code) => permissions.includes(code))
   })
   vi.spyOn(hvac, 'listAcWorkflowBindings').mockResolvedValue(current)
   vi.spyOn(hvac, 'listAcWorkflowCandidates').mockResolvedValue(available)
@@ -40,9 +44,13 @@ function setup(
   const update = vi
     .spyOn(hvac, 'saveAcWorkflowBindings')
     .mockResolvedValue([binding])
+  const router = createRouter({
+    history: createMemoryHistory('/ai'),
+    routes: [{ path: '/:pathMatch(.*)*', component: { template: '<div />' } }],
+  })
   const panel = mount(WorkflowBindingPanel, {
     props: { modelId: 'room-model' },
-    global: { plugins: [pinia], stubs: { RouterLink: true } },
+    global: { plugins: [pinia, router] },
   })
   return { panel, update, binding }
 }
@@ -54,7 +62,7 @@ async function chooseVersion(panel: VueWrapper, value: string): Promise<void> {
 
 describe('空调工作流绑定', () => {
   it('可绑定版本沿用共享选择器，保留版本和适用范围', async () => {
-    const { panel } = setup(true)
+    const { panel } = setup(WRITE_PERMISSIONS)
     await flushPromises()
     const field = panel.getComponent(DtSelect)
     expect(field.props('label')).toBe('可绑定版本')
@@ -64,7 +72,7 @@ describe('空调工作流绑定', () => {
   })
 
   it('把已发布的单机工作流固定到空调预测', async () => {
-    const { panel, update, binding } = setup(true)
+    const { panel, update, binding } = setup(WRITE_PERMISSIONS)
     await flushPromises()
     await chooseVersion(panel, 'version-2')
     const actions = panel.findAll('button')
@@ -77,11 +85,11 @@ describe('空调工作流绑定', () => {
   })
 
   it('从所选版本打开训练工作流并查看发布时冻结的误差', async () => {
-    const { panel } = setup(true)
+    const { panel } = setup(WRITE_PERMISSIONS)
     await flushPromises()
     await chooseVersion(panel, VERSION.model_version_id)
     expect(
-      panel.find('[to="/modeling/pipelines/scope-workflow"]').exists(),
+      panel.find('a[href="/ai/modeling/pipelines/scope-workflow"]').exists(),
     ).toBe(true)
     expect(panel.text()).toContain('平均绝对误差（MAE）0')
     expect(panel.text()).toContain('均方根误差（RMSE）2.5')
@@ -89,19 +97,36 @@ describe('空调工作流绑定', () => {
   })
 
   it('没有冻结指标的版本保留工作流入口', async () => {
-    const { panel } = setup(true, [
+    const { panel } = setup(WRITE_PERMISSIONS, [
       { ...VERSION, evaluation_mae: null, evaluation_rmse: null },
     ])
     await flushPromises()
     await chooseVersion(panel, VERSION.model_version_id)
     expect(
-      panel.find('[to="/modeling/pipelines/scope-workflow"]').exists(),
+      panel.find('a[href="/ai/modeling/pipelines/scope-workflow"]').exists(),
     ).toBe(true)
     expect(panel.text()).toContain('此版本没有记录回归误差')
   })
 
+  it('建模查看账号可以从绑定页进入空调预测工作流目录', async () => {
+    const { panel } = setup(READ_PERMISSIONS)
+    await flushPromises()
+    const link = panel.get('a[href="/ai/modeling/pipelines?folder=hvac"]')
+    expect(link.text()).toBe('打开空调预测工作流')
+  })
+
+  it('只有空调查看权限时隐藏工作流入口并跳过候选版本读取', async () => {
+    const { panel } = setup(['ac:view'])
+    await flushPromises()
+    expect(panel.text()).not.toContain('打开空调预测工作流')
+    expect(
+      panel.find('a[href="/ai/modeling/pipelines?folder=hvac"]').exists(),
+    ).toBe(false)
+    expect(hvac.listAcWorkflowCandidates).not.toHaveBeenCalled()
+  })
+
   it('只读账号可以打开面板', async () => {
-    const { panel, update } = setup(false)
+    const { panel, update } = setup(READ_PERMISSIONS)
     await flushPromises()
     expect(panel.findComponent(DtSelect).exists()).toBe(false)
     expect(update).not.toHaveBeenCalled()
@@ -120,7 +145,7 @@ describe('空调工作流绑定', () => {
       model_version_id: 'combination-version',
     }
     const { panel, update } = setup(
-      true,
+      WRITE_PERMISSIONS,
       [{ ...VERSION, ...combination, name: '双机开机', version: 3 }],
       [fallback],
     )
