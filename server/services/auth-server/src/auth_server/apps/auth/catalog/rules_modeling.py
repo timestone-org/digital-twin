@@ -7,6 +7,7 @@
 """
 
 from auth_server.apps.auth.catalog.permissions import (
+    DATASET_MANAGE,
     DATASET_RECORD_EXPORT,
     MODELING_MANAGE,
     MODELING_PUBLISH,
@@ -112,6 +113,13 @@ MODELING_RULES: tuple[RouteRuleSpec, ...] = (
             "发布与退役模型版本。⚠ 与运行分家：发布之后，引用那条公式的每一张"
             "台账的数值都会跟着模型走"
         ),
+    ),
+    RouteRuleSpec(
+        f"{_PLATFORM}/modeling-model-versions/*:register-formula",
+        "POST",
+        codes=(MODELING_PUBLISH, DATASET_MANAGE),
+        priority=989,
+        description="创建公式并绑定到指定模型版本",
     ),
     RouteRuleSpec(
         f"{_PLATFORM}/modeling-bindings*",
