@@ -1,5 +1,5 @@
 /**
- * @fileoverview 守信息卡片清单的声明：字段预算（顶层 33 / 行内 10）、每个簇都有整块缺省
+ * @fileoverview 守信息卡片清单的声明：字段预算（顶层 35 / 行内 10）、每个簇都有整块缺省
  * 且子键顺序就是预设的基准、没有第三层容器字段、枚举档位取自本模块那张取值表而不是手抄、
  * 两个绑定子槽逐字对上、行钉在配置里的格上、四档状态由模块自己交代。
  *
@@ -111,12 +111,12 @@ describe('信息卡片清单的身份', () => {
 })
 
 describe('信息卡片的字段预算', () => {
-  it('顶层三十三个字段，键唯一', () => {
-    expect(SCHEMA).toHaveLength(33)
-    expect(TOP_KEYS.size).toBe(33)
+  it('顶层三十五个字段，键唯一', () => {
+    expect(SCHEMA).toHaveLength(35)
+    expect(TOP_KEYS.size).toBe(35)
   })
 
-  it('三十三个字段分段摆开，每一段的字段数就是设计里的那份预算', () => {
+  it('三十五个字段分段摆开，每一段的字段数就是设计里的那份预算', () => {
     const counts = new Map<string, number>()
     for (const item of SCHEMA) {
       const group = item.group ?? ''
@@ -128,7 +128,7 @@ describe('信息卡片的字段预算', () => {
       ['排布', 6],
       ['外壳', 4],
       ['标签', 5],
-      ['数值', 8],
+      ['数值', 10],
       ['单位', 1],
       ['格式', 2],
       ['图标', 1],
@@ -250,6 +250,18 @@ describe('信息卡片的缺省', () => {
 
   it('读数字号缺省是自适应那一档的哨兵零，不是某个具体字号', () => {
     expect(field('valueSize')?.default).toBe(0)
+    expect(field('showPercentRail')).toMatchObject({
+      type: 'boolean',
+      default: false,
+    })
+    expect(field('percentRailMin')).toMatchObject({
+      type: 'range',
+      default: 0,
+      min: 0,
+      max: 95,
+      step: 1,
+      when: { key: 'showPercentRail', in: [true] },
+    })
     expect(field('valueSize')?.min).toBe(0)
     expect(field('valueSize')?.max).toBe(200)
   })

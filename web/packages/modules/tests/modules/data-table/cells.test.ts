@@ -99,6 +99,7 @@ describe('列的归一化', () => {
       name: '',
       unit: '',
       precision: null,
+      showPercentRail: false,
       align: 'right',
       width: 0,
     } satisfies TableColumn)

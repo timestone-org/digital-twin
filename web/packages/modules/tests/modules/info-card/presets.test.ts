@@ -124,7 +124,7 @@ describe('预设写的键', () => {
     )
 
     expect(new Set(shapes).size).toBe(1)
-    expect(Object.keys(INFO_CARD_PRESETS[0]?.config ?? {})).toHaveLength(29)
+    expect(Object.keys(INFO_CARD_PRESETS[0]?.config ?? {})).toHaveLength(31)
   })
 
   it('观感键一个不落：顶层字段里除去四个内容键，全在预设里', () => {

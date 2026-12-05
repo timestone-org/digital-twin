@@ -106,6 +106,102 @@ describe('信息卡片的骨架', () => {
   })
 })
 
+describe('百分比细轨', () => {
+  const rail = '.ic-percent-rail'
+  const items = [{ unit: '%' }]
+
+  it('默认和关闭时不显示细轨', () => {
+    expect(render({ items }, readings(56)).find(rail).exists()).toBe(false)
+    expect(
+      render({ items, showPercentRail: false }, readings(56))
+        .find(rail)
+        .exists(),
+    ).toBe(false)
+  })
+
+  it('按有效读数绘制，越界时只截断轨长，读屏沿用数字', async () => {
+    const wrapper = render({ items, showPercentRail: true }, readings(98.4))
+    expect(wrapper.find('.ic-percent-scale').exists()).toBe(false)
+    for (const [value, width] of [
+      [98.4, '98.4%'],
+      [115, '100%'],
+      [-5, '0%'],
+      [0, '0%'],
+    ] as const) {
+      await wrapper.setProps({ values: readings(value) })
+      expect(wrapper.get(rail).attributes('aria-hidden')).toBe('true')
+      expect(wrapper.get(rail + ' > span').attributes('style')).toContain(
+        'width: ' + width,
+      )
+      expect(wrapper.get('.ic-value').text()).toBe(String(value))
+    }
+  })
+
+  it.each([
+    [95, 98.4, 68],
+    [95, 99.1, 82],
+    [120, 98.4, 68],
+    [95, 85, 0],
+    [95, 101, 100],
+    [60, 72, 30],
+  ])('量程下限 %s 下的真实读数 %s 落在轨长的百分之 %s', (min, value, width) => {
+    const wrapper = render(
+      { items, showPercentRail: true, percentRailMin: min },
+      readings(value),
+    )
+    const scaleMin = Math.min(min, 95)
+    expect(texts(wrapper, '.ic-percent-scale > span')).toEqual([
+      scaleMin + '%',
+      (scaleMin + 100) / 2 + '%',
+      '100%',
+    ])
+    const style = wrapper.get(rail + ' > span').attributes('style') ?? ''
+    expect(Number(/width: ([\d.]+)%/.exec(style)?.[1])).toBeCloseTo(width, 6)
+    expect(wrapper.get('.ic-value').text()).toBe(String(value))
+  })
+
+  it.each([0, -2, Infinity, null])(
+    '零或无效下限 %s 沿用完整量程且不增加刻度',
+    (min) => {
+      const wrapper = render(
+        { items, showPercentRail: true, percentRailMin: min },
+        readings(76),
+      )
+      expect(wrapper.find('.ic-percent-scale').exists()).toBe(false)
+      expect(wrapper.get(rail + ' > span').attributes('style')).toContain(
+        'width: 76%',
+      )
+    },
+  )
+
+  it('只为数值型百分比绘制，排除文本、布尔、非有限值与取数失败', () => {
+    const items = [
+      { unit: '％' },
+      { unit: '件' },
+      { unit: '%', valueKind: 'text' },
+      { unit: '%', valueKind: 'boolean' },
+      { unit: '%' },
+      { unit: '%' },
+      { unit: '%' },
+    ]
+    const slots: Slots = Object.fromEntries(
+      items.map((_, index) => [
+        cardFieldKey(index, 'value'),
+        { state: index === 6 ? 'error' : 'ok' },
+      ]),
+    )
+    const wrapper = render(
+      { items, showPercentRail: true, percentRailMin: 50 },
+      readings(71, 12, '30', true, Infinity, '29', 38),
+      slots,
+    )
+    expect(
+      wrapper.findAll('.ic-cell').map((cell) => cell.find(rail).exists()),
+    ).toEqual([true, false, false, false, false, false, false])
+    expect(wrapper.findAll('.ic-percent-scale')).toHaveLength(1)
+  })
+})
+
 describe('排布自动那一档', () => {
   it('只有一格时走单格大字', () => {
     const wrapper = render({ items: [{ label: '总产热' }] })

@@ -18,6 +18,9 @@ function valuesOf<T extends string>(
   return options.map((option) => option.value)
 }
 
+/** 百分比细轨下限上界。 */
+export const PERCENT_RAIL_MIN_MAX = 95
+
 /** 三种排布容器。`auto` = 只有一项时大字居中、多项时按网格。 */
 export const CARD_LAYOUTS = [
   { value: 'auto', label: '自动' },

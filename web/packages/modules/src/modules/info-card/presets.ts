@@ -3,7 +3,7 @@
  * 三个各写一遍的卡片模块，逐值落成这里的前四套，第五套是它们去掉外壳与图标的密排档
  * （MODULE_INFO_CARD_DESIGN §1.3 与 §7）。
  *
- * ⚠ 每套都把「观感」那 30 个键写全，且簇内子键顺序与该字段 `default` 逐字相同。
+ * ⚠ 每套都把「观感」键写全，且簇内子键顺序与该字段 `default` 逐字相同。
  * 应用预设是**浅合并**：少写一个键，上一套留在 configJson 里的那个值就原样残留，
  * 而点亮判定做的是子集比较、照样把按钮点亮——既错了又没有任何提示。
  * ⚠ `title` / `items` / `emptyText` 三个内容键一个都不写：预设换的是观感，
@@ -38,6 +38,8 @@ export const INFO_CARD_PRESETS: ConfigPreset[] = [
       labelOpacity: 1,
       valueSize: 0,
       valueColor: 'var(--accent-primary)',
+      showPercentRail: false,
+      percentRailMin: 0,
       valueFill: 'solid',
       valueGradient: [],
       gradientAngle: 0,
@@ -88,6 +90,8 @@ export const INFO_CARD_PRESETS: ConfigPreset[] = [
       labelOpacity: 1,
       valueSize: 0,
       valueColor: 'var(--accent-primary)',
+      showPercentRail: false,
+      percentRailMin: 0,
       valueFill: 'solid',
       valueGradient: [],
       gradientAngle: 0,
@@ -139,6 +143,8 @@ export const INFO_CARD_PRESETS: ConfigPreset[] = [
       labelOpacity: 0.6,
       valueSize: 26,
       valueColor: 'var(--accent-primary)',
+      showPercentRail: false,
+      percentRailMin: 0,
       valueFill: 'solid',
       valueGradient: [],
       gradientAngle: 0,
@@ -194,6 +200,8 @@ export const INFO_CARD_PRESETS: ConfigPreset[] = [
       labelOpacity: 0.6,
       valueSize: 26,
       valueColor: 'var(--accent-primary)',
+      showPercentRail: false,
+      percentRailMin: 0,
       valueFill: 'solid',
       valueGradient: [],
       gradientAngle: 0,
@@ -243,6 +251,8 @@ export const INFO_CARD_PRESETS: ConfigPreset[] = [
       labelOpacity: 1,
       valueSize: 0,
       valueColor: 'var(--accent-primary)',
+      showPercentRail: false,
+      percentRailMin: 0,
       valueFill: 'solid',
       valueGradient: [],
       gradientAngle: 0,

@@ -189,6 +189,15 @@ export default defineModule({
           help: '本列数值按指定小数位补零，例如填 2 会显示 9.00。留空跟随模块的小数位，阈值始终比较原始读数。',
         },
         {
+          key: 'showPercentRail',
+          label: '显示百分比细轨',
+          group: '读数格式',
+          type: 'boolean',
+          default: false,
+          span: 'half',
+          help: '单位为 % 或 ％ 时，在有效数值下方显示细轨。轨长限制在 0–100%，数字保留实际读数。',
+        },
+        {
           key: 'align',
           label: '对齐',
           group: '列布局',

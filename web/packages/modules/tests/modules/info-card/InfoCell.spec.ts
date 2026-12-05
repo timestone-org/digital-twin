@@ -27,6 +27,7 @@ function cell(over: Partial<CardCell> = {}): CardCell {
     unit: 'kWh',
     reason: '',
     digit: true,
+    percentRail: null,
     gradient: false,
     blink: false,
     dot: null,

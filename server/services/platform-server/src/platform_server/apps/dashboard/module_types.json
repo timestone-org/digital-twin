@@ -4272,6 +4272,15 @@
               "step": 1
             },
             {
+              "key": "showPercentRail",
+              "label": "显示百分比细轨",
+              "type": "boolean",
+              "default": false,
+              "group": "读数格式",
+              "help": "单位为 % 或 ％ 时，在有效数值下方显示细轨。轨长限制在 0–100%，数字保留实际读数。",
+              "span": "half"
+            },
+            {
               "key": "align",
               "label": "对齐",
               "type": "enum",
@@ -7847,6 +7856,33 @@
           "span": "half"
         },
         {
+          "key": "showPercentRail",
+          "label": "显示百分比细轨",
+          "type": "boolean",
+          "default": false,
+          "group": "数值",
+          "help": "数值型百分比读数下方显示细轨。超出量程时保留原读数，轨长限制在两端。",
+          "span": "half"
+        },
+        {
+          "key": "percentRailMin",
+          "label": "细轨下限 (%)",
+          "type": "range",
+          "default": 0,
+          "group": "数值",
+          "help": "上限固定为 100%。下限大于 0 时，细轨标出下限、中点和上限。",
+          "span": "half",
+          "when": {
+            "key": "showPercentRail",
+            "in": [
+              true
+            ]
+          },
+          "min": 0,
+          "max": 95,
+          "step": 1
+        },
+        {
           "key": "valueFill",
           "label": "读数填充",
           "type": "enum",
@@ -8523,6 +8559,8 @@
             "labelOpacity": 1,
             "valueSize": 0,
             "valueColor": "var(--accent-primary)",
+            "showPercentRail": false,
+            "percentRailMin": 0,
             "valueFill": "solid",
             "valueGradient": [],
             "gradientAngle": 0,
@@ -8582,6 +8620,8 @@
             "labelOpacity": 1,
             "valueSize": 0,
             "valueColor": "var(--accent-primary)",
+            "showPercentRail": false,
+            "percentRailMin": 0,
             "valueFill": "solid",
             "valueGradient": [],
             "gradientAngle": 0,
@@ -8641,6 +8681,8 @@
             "labelOpacity": 0.6,
             "valueSize": 26,
             "valueColor": "var(--accent-primary)",
+            "showPercentRail": false,
+            "percentRailMin": 0,
             "valueFill": "solid",
             "valueGradient": [],
             "gradientAngle": 0,
@@ -8700,6 +8742,8 @@
             "labelOpacity": 0.6,
             "valueSize": 26,
             "valueColor": "var(--accent-primary)",
+            "showPercentRail": false,
+            "percentRailMin": 0,
             "valueFill": "solid",
             "valueGradient": [],
             "gradientAngle": 0,
@@ -8759,6 +8803,8 @@
             "labelOpacity": 1,
             "valueSize": 0,
             "valueColor": "var(--accent-primary)",
+            "showPercentRail": false,
+            "percentRailMin": 0,
             "valueFill": "solid",
             "valueGradient": [],
             "gradientAngle": 0,
