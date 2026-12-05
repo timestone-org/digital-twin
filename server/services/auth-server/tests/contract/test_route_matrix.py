@@ -18,7 +18,7 @@ from auth_server.apps.auth.deps import (
     REQUIRED_CODES_ATTR,
     REQUIRED_MODE_ATTR,
 )
-from auth_server.apps.auth.services.matching import find_rule
+from auth_server.apps.auth.services.matching import decide, find_rule
 from auth_server.settings import API_PREFIX, INTERNAL_PREFIX
 from contract.rule_views import catalog_rule_views
 
@@ -131,3 +131,45 @@ def test_internal_routes_have_no_seeded_rule() -> None:
     assert (
         find_rule(rules, path=f"{INTERNAL_PREFIX}/verify", method="GET") is None
     )
+
+
+@pytest.mark.parametrize(
+    ("codes", "is_allowed"),
+    [
+        ({"user:manage"}, False),
+        ({"user:grant"}, False),
+        ({"user:manage", "user:grant"}, True),
+    ],
+)
+def test_user_creation_also_requires_initial_role_grant(
+    codes: set[str], is_allowed: bool
+) -> None:
+    verdict = decide(
+        catalog_rule_views(),
+        path=f"{API_PREFIX}/users",
+        method="POST",
+        held_codes=frozenset(codes),
+    )
+    assert verdict.is_allowed is is_allowed
+
+
+@pytest.mark.parametrize(
+    ("path", "codes", "is_allowed"),
+    [
+        ("/roles", {"role:manage"}, True),
+        (f"/roles/{SAMPLE_ID}", {"role:manage"}, True),
+        ("/users", {"role:manage"}, False),
+        ("/permissions", {"route_rule:manage"}, True),
+        ("/permissions", {"route_rule:view"}, False),
+    ],
+)
+def test_admin_workflows_can_read_only_their_required_catalogs(
+    path: str, codes: set[str], is_allowed: bool
+) -> None:
+    verdict = decide(
+        catalog_rule_views(),
+        path=f"{API_PREFIX}{path}",
+        method="GET",
+        held_codes=frozenset(codes),
+    )
+    assert verdict.is_allowed is is_allowed

@@ -15,6 +15,11 @@ from auth_server.apps.auth.crud import (
     role_crud,
     user_crud,
 )
+from auth_server.apps.auth.errors import (
+    AccountDisabled,
+    PermissionRequired,
+    TokenInvalid,
+)
 from auth_server.apps.auth.schemas import (
     AssignRoleIn,
     SetPermissionsIn,
@@ -28,13 +33,30 @@ from auth_server.apps.auth.services.identity import (
     load_identity,
 )
 from auth_server.apps.auth.services.presenters import to_user_detail
-from lib.errors import NotFound, ValidationFailed
+from lib.errors import Conflict, NotFound, ValidationFailed
 from lib.errors.base import FieldError
 
 TARGET_TYPE = "user"
 
 # 改自己的授权时必须保住的码，否则会把自己锁在门外且无法自救
 SELF_LOCK_GUARD_CODES = frozenset({USER_GRANT, ROLE_MANAGE})
+
+
+async def lock_operator_for_write(
+    session: AsyncSession, user_id: uuid.UUID, *codes: str
+) -> Identity:
+    """锁住授权写入并重验操作者。Args: session, user_id, codes。"""
+    if not await permission_crud.try_lock_authorization(session):
+        raise Conflict("其他授权变更正在提交，请刷新后再操作")
+    user = await user_crud.get_with_role(session, user_id, should_refresh=True)
+    if user is None:
+        raise TokenInvalid("令牌对应的账号不存在")
+    if not user.is_active:
+        raise AccountDisabled("账号已停用，请联系管理员")
+    identity = await load_identity(session, user)
+    if not identity.has_all(frozenset(codes)):
+        raise PermissionRequired("没有该操作的权限")
+    return identity
 
 
 async def assign_role(

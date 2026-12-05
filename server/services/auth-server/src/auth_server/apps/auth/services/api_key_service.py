@@ -12,11 +12,12 @@
 import hashlib
 import secrets
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from auth_server.apps.auth.catalog import USER_MANAGE
 from auth_server.apps.auth.crud import api_key_crud
 from auth_server.apps.auth.crud.api_key import DEFAULT_ORDER
 from auth_server.apps.auth.errors import TokenInvalid
@@ -35,6 +36,7 @@ from auth_server.apps.auth.services.audit import (
     record,
 )
 from auth_server.apps.auth.services.bounded_hasher import BoundedHasher
+from auth_server.apps.auth.services.grant_service import lock_operator_for_write
 from auth_server.apps.auth.services.guards import assert_target_not_higher
 from auth_server.apps.auth.services.identity import (
     Identity,
@@ -183,22 +185,27 @@ class ApiKeyService:
 
         Args: session, operation, payload。
         """
+        minted = mint_key()
+        hashed_secret = await self.hasher.hash(minted.secret)
+        operator = await lock_operator_for_write(
+            session, operation.operator.user.id, USER_MANAGE
+        )
+        operation = replace(operation, operator=operator)
         owner = await self._require_owner(session, payload.user_id)
         assert_target_not_higher(
-            operator_codes=operation.operator.codes,
+            operator_codes=operator.codes,
             target_codes=owner.codes,
-            is_super=operation.operator.is_super,
+            is_super=operator.is_super,
             action="签发 API 密钥",
         )
-        minted = mint_key()
         now = self.clock()
         row = ApiKey(
             user_id=owner.user.id,
             name=payload.name,
             prefix=minted.prefix,
-            hashed_secret=await self.hasher.hash(minted.secret),
+            hashed_secret=hashed_secret,
             expires_at=_expiry(now, payload.expires_in_days),
-            issued_by=operation.operator.user.id,
+            issued_by=operator.user.id,
         )
         session.add(row)
         await session.flush()

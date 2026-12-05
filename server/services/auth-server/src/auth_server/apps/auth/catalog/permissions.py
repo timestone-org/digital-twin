@@ -102,7 +102,7 @@ PERMISSIONS: tuple[PermissionSpec, ...] = (
         group_code="user",
         group_label="用户与角色",
         sort_order=20,
-        description="新建用户、编辑资料、启停账号、重置他人密码",
+        description="编辑资料、启停账号、重置他人密码。创建用户还需授予权限",
     ),
     PermissionSpec(
         code=USER_DELETE,
@@ -120,7 +120,7 @@ PERMISSIONS: tuple[PermissionSpec, ...] = (
         group_code="user",
         group_label="用户与角色",
         sort_order=40,
-        description="改派角色、覆盖式写用户直权。提权入口",
+        description="授予新用户的初始角色、改派角色、覆盖式设置直权",
     ),
     PermissionSpec(
         code=ROLE_MANAGE,

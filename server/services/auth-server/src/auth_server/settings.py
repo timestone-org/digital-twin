@@ -34,7 +34,7 @@ class Settings(HttpAppSettings, PostgresSettings, RedisSettings):
     # 轮换期同时接受的旧密钥；缺省即不接受旧令牌
     jwt_previous_secret: SecretStr | None = None
     jwt_issuer: str = SERVICE_NAME
-    jwt_access_ttl_s: int = 900
+    jwt_access_ttl_s: int = Field(default=900, gt=0, le=900)
     jwt_refresh_ttl_s: int = 1_209_600
 
     # 边缘注入上游的签名头密钥，与各上游服务共享同一取值

@@ -2332,7 +2332,7 @@
     },
     "/api/v1/auth/permissions": {
       "get": {
-        "description": "扁平表与分组视图各给一份。\n\nArgs: session, _reader。",
+        "description": "返回权限目录，允许 `user:view`、`role:manage` 或 `route_rule:manage`。\n\nArgs: session, _reader。",
         "operationId": "read_catalog_api_v1_auth_permissions_get",
         "parameters": [
           {
@@ -2443,7 +2443,7 @@
     },
     "/api/v1/auth/roles": {
       "get": {
-        "description": "分页列出角色。\n\nArgs: session, page, _viewer, q, sort。",
+        "description": "分页列出角色，允许 `user:view` 或 `role:manage`。\n\nArgs: session, page, _viewer, q, sort。",
         "operationId": "list_roles_api_v1_auth_roles_get",
         "parameters": [
           {
@@ -2546,7 +2546,7 @@
         ]
       },
       "post": {
-        "description": "建角色，可同时授予一组权限码。\n\nArgs: payload, session, operation, _manager。",
+        "description": "建角色，可同时授予一组权限码。\n\nArgs: payload, session, operation。",
         "operationId": "create_role_api_v1_auth_roles_post",
         "parameters": [
           {
@@ -2657,7 +2657,7 @@
         ]
       },
       "get": {
-        "description": "角色详情。\n\nArgs: role_id, session, _viewer。",
+        "description": "角色详情，允许 `user:view` 或 `role:manage`。\n\nArgs: role_id, session, _viewer。",
         "operationId": "read_role_api_v1_auth_roles__role_id__get",
         "parameters": [
           {
@@ -2785,7 +2785,7 @@
     },
     "/api/v1/auth/roles/{role_id}/permissions": {
       "put": {
-        "description": "提权入口，受「授予不超过自身」与「角色不高于自身」两条约束。\n\nArgs: role_id, payload, session, operation, _manager。",
+        "description": "提权入口，受「授予不超过自身」与「角色不高于自身」两条约束。\n\nArgs: role_id, payload, session, operation。",
         "operationId": "set_role_permissions_api_v1_auth_roles__role_id__permissions_put",
         "parameters": [
           {
@@ -3518,7 +3518,7 @@
         ]
       },
       "post": {
-        "description": "建号。目标角色的权限集不得超过操作者。\n\nArgs: payload, session, container, operation, _manager。",
+        "description": "建号并授予初始角色，需要 `user:manage` 和 `user:grant`。\n\nArgs: payload, session, container, operation, _creator。",
         "operationId": "create_user_api_v1_auth_users_post",
         "parameters": [
           {
@@ -3739,7 +3739,7 @@
     },
     "/api/v1/auth/users/{user_id}": {
       "delete": {
-        "description": "删已删的返回 404；不可删自己与最后一个全权账号。\n\nArgs: user_id, session, operation, _deleter。",
+        "description": "删已删的返回 404；不可删自己与最后一个全权账号。\n\nArgs: user_id, session, operation。",
         "operationId": "delete_user_api_v1_auth_users__user_id__delete",
         "parameters": [
           {
@@ -3918,7 +3918,7 @@
     },
     "/api/v1/auth/users/{user_id}/permissions": {
       "put": {
-        "description": "给什么就是什么，不做增量合并。\n\nArgs: user_id, payload, session, operation, _granter。",
+        "description": "给什么就是什么，不做增量合并。\n\nArgs: user_id, payload, session, operation。",
         "operationId": "set_permissions_api_v1_auth_users__user_id__permissions_put",
         "parameters": [
           {
@@ -3988,7 +3988,7 @@
     },
     "/api/v1/auth/users/{user_id}:activate": {
       "post": {
-        "description": "启用账号。\n\nArgs: user_id, session, operation, _manager。",
+        "description": "启用账号。\n\nArgs: user_id, session, operation。",
         "operationId": "activate_user_api_v1_auth_users__user_id__activate_post",
         "parameters": [
           {
@@ -4048,7 +4048,7 @@
     },
     "/api/v1/auth/users/{user_id}:assign-role": {
       "post": {
-        "description": "提权入口，受四条授权不变式约束。\n\nArgs: user_id, payload, session, operation, _granter。",
+        "description": "提权入口，受四条授权不变式约束。\n\nArgs: user_id, payload, session, operation。",
         "operationId": "assign_role_api_v1_auth_users__user_id__assign_role_post",
         "parameters": [
           {
@@ -4118,7 +4118,7 @@
     },
     "/api/v1/auth/users/{user_id}:deactivate": {
       "post": {
-        "description": "停用账号。\n\nArgs: user_id, session, operation, _manager。",
+        "description": "停用账号。\n\nArgs: user_id, session, operation。",
         "operationId": "deactivate_user_api_v1_auth_users__user_id__deactivate_post",
         "parameters": [
           {
