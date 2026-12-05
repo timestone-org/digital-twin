@@ -29,8 +29,10 @@ COPY domain/timeseries/ domain/timeseries/
 COPY domain/collectwire/ domain/collectwire/
 COPY domain/llmcore/ domain/llmcore/
 COPY services/platform-server/ services/platform-server/
+# 内置素材包只进入部署迁移镜像。
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --package platform-server --frozen --no-dev
+    rm -rf services/platform-server/seed-assets \
+ && uv sync --package platform-server --frozen --no-dev
 
 
 # glTF 压缩工具链。⚠ Python 侧没有可用的 glTF Draco 编码器，这是这个镜像里

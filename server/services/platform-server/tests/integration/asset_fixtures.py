@@ -1,8 +1,12 @@
 """面向素材确认测试的标准小文件。"""
 
 import json
+import uuid
 from base64 import b64decode
+from hashlib import sha256
+from pathlib import Path
 from struct import pack
+from zipfile import ZipFile
 
 PNG = b64decode(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNQitn5"
@@ -55,3 +59,37 @@ def glb_bytes(name: str) -> bytes:
         pack("<4sIII4s", b"glTF", 2, 20 + len(aligned), len(aligned), b"JSON")
         + aligned
     )
+
+
+def seed_manifest_record(
+    asset_id: uuid.UUID, file: str, payload: bytes, kind: str, content_type: str
+) -> dict[str, object]:
+    """构建内置素材清单项。
+
+    Args: asset_id, file, payload, kind, content_type。
+    """
+    return {
+        "id": str(asset_id),
+        "name": file,
+        "kind": kind,
+        "content_type": content_type,
+        "file": file,
+        "size_bytes": len(payload),
+        "sha256": sha256(payload).hexdigest(),
+    }
+
+
+def write_seed_pack(
+    directory: Path,
+    manifest: list[dict[str, object]],
+    payloads: dict[str, bytes],
+) -> Path:
+    """写入内置素材清单与压缩包。Args: directory, manifest, payloads。"""
+    (directory / "manifest.json").write_text(
+        json.dumps(manifest), encoding="utf-8"
+    )
+    archive_path = directory / "assets.zip"
+    with ZipFile(archive_path, "w") as archive:
+        for name, payload in payloads.items():
+            archive.writestr(name, payload)
+    return archive_path

@@ -628,6 +628,8 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:?必填}
       MIGRATION_DATABASE_WAIT_TIMEOUT_S: ${MIGRATION_DATABASE_WAIT_TIMEOUT_S:-120}
       MIGRATION_COMMAND_TIMEOUT_S: ${MIGRATION_COMMAND_TIMEOUT_S:-600}
+    depends_on:
+      minio-init: {condition: service_completed_successfully}
     restart: 'no'
 
   hierarchy-server:
