@@ -263,12 +263,9 @@ auth-server 的 `AUTH_EDGE_SIGNING_SECRET` 逐字相同。
 - **内部面 `/internal/v1/platform/collect-plan` 不走权限码**，走服务级密钥
   （`X-Service-Key`，逐字 `compare_digest`，未配置即拒绝）：它要挡的是「任何人」，
   而权限码挂在人身上（ADR-0005）。边缘对 `/internal/` 一律 deny。
-- ⚠ **`GET /ac-datasets/{dataset}/source-objects` 要 `ac:manage` 而不是 `ac:view`**：
-  它列的是外库里有哪些对象、列形状如何，暴露的是外部库的结构而不是业务数据。
-  边缘的闸 1 只按方法兜（`GET` → `ac:view`），故这是本服务唯一一处闸 2 严于闸 1
-  的端点。方向是安全的（边缘放行、端点拒绝），但**反过来会是一个静默的越权洞**，
-  所以它登记在 `tests/contract/test_route_matrix.py` 的 `STRICTER_THAN_GATE_ONE`
-  表里，并由两条断言守着：只许收紧到 `ac:manage`，且必须指向真实存在的路由。
+- **`GET /ac-datasets/{dataset}/source-objects` 要 `ac:manage`**，因为它列出外部数据库的对象结构。
+  查看空调预测工作流候选同时要求 `ac:view` 和 `modeling:view`，保存工作流绑定同时要求
+  `ac:manage` 和 `modeling:publish`。边缘与端点对三条路由使用同一组权限码。
 - ⚠ **闸 1 按方法兜住 `/api/v1/platform/*` 整个对外面**，这意味着一个**忘了写闸 2
   的新端点不会被边缘拦下**——任何持 `ac:view` 的人都能打到它。堵住这个洞的是本服务
   `tests/contract/test_route_matrix.py::test_no_public_route_is_left_unguarded`

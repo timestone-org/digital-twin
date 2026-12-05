@@ -123,8 +123,8 @@ DATASET_RAW_MINUTE = "raw_minute"
 
 ## 5. 对外接口
 
-全部挂在 `/api/v1/platform` 下，读 `ac:view`、写 `ac:manage`——沿用既有的两个权限码，
-不新增。边缘的路由规则已按方法兜住 `/api/v1/platform/*`，无需改 auth-server。
+全部挂在 `/api/v1/platform` 下，常规读面要求 `ac:view`，写面与数据源对象发现要求
+`ac:manage`。边缘与端点使用同一组权限码。
 
 ### 5.1 目录
 
@@ -153,10 +153,7 @@ GET /ac-datasets/{dataset}/source-objects        权限：ac:manage
 ⚠ `row_count_hint` **恒为 `null`**：可绑定的都是视图，SQL Server 不为视图存行数统计，
 真去数一次就是一次 190 万行的全扫描。字段留在契约里，等有便宜的估算来源再填。
 
-⚠ 这条 GET 要 `ac:manage`，而边缘的闸 1 只按方法兜（`GET` → `ac:view`），故它是全仓
-唯一一处**闸 2 严于闸 1** 的端点。方向是安全的，但反过来会是静默的越权洞，因此它
-登记在 `tests/contract/test_route_matrix.py` 的 `STRICTER_THAN_GATE_ONE` 表里，另有
-两条断言守着「只许收紧到 `ac:manage`」与「必须指向真实存在的路由」。
+数据源对象发现会列出外部数据库的对象结构，因此边缘和端点均校验 `ac:manage`。
 
 ### 5.3 绑定
 

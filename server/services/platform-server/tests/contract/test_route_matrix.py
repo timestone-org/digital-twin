@@ -74,18 +74,25 @@ EXPECTED: dict[str, frozenset[str]] = {
     "PATCH": frozenset({AC_MANAGE}),
     "DELETE": frozenset({AC_MANAGE}),
 }
-# 闸 1 里为个别端点开的**窄放行**（更高 priority 的窄规则压过按方法的兜底），
-# 同样只能逐条复述。⚠ 方向是放松，所以每一条都必须对应 auth catalog 里一条
-# 真实存在的窄规则——这里单方面登记等于绕过边缘口径给自己开洞。
-NARROWED_IN_GATE_ONE: dict[tuple[str, str], frozenset[str]] = {
-    # auth catalog：POST /api/v1/platform/ac-models/*:predict → ac:view（905）
+# 空调专用规则与 auth-server 的 rules_platform.py 对应。
+HVAC_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     (f"{API_PREFIX}/ac-models/{{model_id}}:predict", "POST"): frozenset(
         {AC_VIEW}
     ),
-    # auth catalog：POST /api/v1/platform/ac-models/*:recommend → ac:view（906）
     (f"{API_PREFIX}/ac-models/{{model_id}}:recommend", "POST"): frozenset(
         {AC_VIEW}
     ),
+    (f"{API_PREFIX}/ac-datasets/{{dataset}}/source-objects", "GET"): frozenset(
+        {AC_MANAGE}
+    ),
+    (
+        f"{API_PREFIX}/ac-models/{{model_id}}/workflow-bindings",
+        "PUT",
+    ): frozenset({AC_MANAGE, MODELING_PUBLISH}),
+    (
+        f"{API_PREFIX}/ac-models/{{model_id}}/workflow-candidates",
+        "GET",
+    ): frozenset({AC_VIEW, MODELING_VIEW}),
 }
 
 # 大屏面自带一套权限码，闸 1 里对应的是按前缀的窄规则（priority 高于按方法
@@ -199,28 +206,6 @@ def dashboard_expectation(path: str, method: str) -> frozenset[str] | None:
         return frozenset({DASHBOARD_MANAGE})
     return frozenset({DASHBOARD_EDIT})
 
-
-# ⚠ 闸 2 严于闸 1 的端点必须逐条登记。闸 1 只按方法兜（GET → ac:view），而
-# 这条 GET 暴露的是外库的结构，故端点自己再收一道到 ac:manage。方向是安全的
-# （边缘放行、端点拒绝），但反过来——端点比边缘松——是一个静默的越权洞，
-# 所以下面的断言仍然要求「不在这张表里的端点必须与闸 1 逐字相同」。
-STRICTER_THAN_GATE_ONE: dict[tuple[str, str], frozenset[str]] = {
-    (f"{API_PREFIX}/ac-datasets/{{dataset}}/source-objects", "GET"): frozenset(
-        {AC_MANAGE}
-    ),
-}
-
-# 空调预测沿用边缘空调权限，服务端同时校验分析建模权限。
-HVAC_WORKFLOW_PERMISSIONS = {
-    (
-        f"{API_PREFIX}/ac-models/{{model_id}}/workflow-bindings",
-        "PUT",
-    ): frozenset({AC_MANAGE, MODELING_PUBLISH}),
-    (
-        f"{API_PREFIX}/ac-models/{{model_id}}/workflow-candidates",
-        "GET",
-    ): frozenset({AC_VIEW, MODELING_VIEW}),
-}
 
 # 公开大屏：全服务唯一一条**业务**匿名端点（ADR-0014）。凭据是 URL 里的
 # 公开令牌，由端点自己按「已发布」核对，故它没有、也不该有任何权限码。
@@ -347,24 +332,10 @@ def test_gate_two_requires_the_code_gate_one_requires(
         or collect_expectation(path, method)
         or runtime_param_expectation(path, method)
         or dataset_expectation(path, method)
-        or HVAC_WORKFLOW_PERMISSIONS.get((path, method))
-        or STRICTER_THAN_GATE_ONE.get(
-            (path, method),
-            NARROWED_IN_GATE_ONE.get((path, method), EXPECTED[method]),
-        )
+        or HVAC_PERMISSIONS.get((path, method), EXPECTED[method])
     )
     assert codes == expected
     assert mode == "all"
-
-
-def test_overrides_only_ever_tighten_to_the_manage_code() -> None:
-    # 只允许收紧到写权限。收紧成别的码等于给这条路由发明了第三套口径，
-    # 而登记成与闸 1 相同的码则是白留一个豁免位，下次有人会顺手用它放松
-    assert [
-        codes
-        for codes in STRICTER_THAN_GATE_ONE.values()
-        if codes != frozenset({AC_MANAGE})
-    ] == []
 
 
 def test_every_dashboard_route_carries_exactly_one_dashboard_code() -> None:
@@ -411,11 +382,8 @@ def test_the_dataset_record_reads_stay_on_the_view_code() -> None:
     ] == []
 
 
-def test_every_override_still_points_at_a_live_route() -> None:
-    # 端点改名后这张表会静默失效，那条路由于是悄悄退回闸 1 的宽口径
-    assert set(STRICTER_THAN_GATE_ONE) <= set(ROUTE_CASES)
-    assert set(NARROWED_IN_GATE_ONE) <= set(ROUTE_CASES)
-    assert set(HVAC_WORKFLOW_PERMISSIONS) <= set(ROUTE_CASES)
+def test_every_hvac_permission_entry_points_at_a_live_route() -> None:
+    assert set(HVAC_PERMISSIONS) <= set(ROUTE_CASES)
 
 
 def test_no_public_route_is_left_unguarded() -> None:
