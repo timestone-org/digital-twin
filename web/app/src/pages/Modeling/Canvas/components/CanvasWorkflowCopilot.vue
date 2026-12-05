@@ -136,7 +136,7 @@ async function selectStep(nodeId: string): Promise<void> {
     <WorkflowCopilotDialog
       :open="isOpen"
       :messages="copilot.messages.value"
-      :is-loading="copilot.isLoading.value"
+      :phase="copilot.phase.value"
       :error="copilot.error.value"
       :context="context"
       :optimization="optimization.view.value"

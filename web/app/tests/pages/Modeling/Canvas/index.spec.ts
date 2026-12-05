@@ -228,6 +228,7 @@ describe('画布内的独立工作流助手', () => {
     expect(suggest).toHaveBeenCalledWith(
       expect.objectContaining({ pipeline_id: 'p1', run_id: 'r1' }),
       expect.any(AbortSignal),
+      expect.any(Function),
     )
     expect(modal.text()).toContain('读取运行结果')
     expect(modal.text()).toContain('已经检查这次运行的算子。')
@@ -285,6 +286,7 @@ describe('画布内的独立工作流助手', () => {
     expect(suggest).toHaveBeenLastCalledWith(
       expect.objectContaining({ run_id: RUN.id }),
       expect.any(AbortSignal),
+      expect.any(Function),
     )
     expect(modal.text()).toContain('已分析本轮训练。')
   })
@@ -344,6 +346,7 @@ describe('画布内的独立工作流助手', () => {
         run_id: 'r1',
       }),
       expect.any(AbortSignal),
+      expect.any(Function),
     )
     expect(modal.text()).toContain('添加取数')
     expect(wrapper.find('.dt-ml-node').exists()).toBe(false)

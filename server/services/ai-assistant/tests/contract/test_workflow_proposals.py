@@ -1,5 +1,6 @@
 """工作流助手的独立权限、算子目录及运行反馈契约。"""
 
+import asyncio
 import json
 from collections.abc import Iterable
 from dataclasses import replace
@@ -9,6 +10,7 @@ from unittest.mock import AsyncMock
 import httpx
 import pytest
 from langchain_core.messages import AIMessage
+from starlette.types import Message, Scope
 
 from ai_assistant.app import build_app
 from ai_assistant.settings import Settings
@@ -19,6 +21,7 @@ OTHER = "9210c950-95ac-45bf-ada6-9f1ef4426437"
 RUN = "4c7c1c5a-6018-4a6f-a069-a60c9267c195"
 BASELINE = "fd0bf8a4-0ac2-477f-9da0-709cedea5899"
 CODES = ("modeling:view", "modeling:manage")
+STREAM_HEADERS = {"Accept": "text/event-stream"}
 
 
 def _node() -> dict[str, object]:
@@ -157,6 +160,7 @@ def _arrange(
     return app, responder, calls
 
 
+@pytest.mark.parametrize("accept", ["application/json", "text/event-stream"])
 @pytest.mark.parametrize(
     ("codes", "status"),
     [
@@ -167,10 +171,15 @@ def _arrange(
     ],
 )
 async def test_workflow_proposals_require_both_modeling_permissions(
-    settings: Settings, sign, codes: Iterable[str] | None, status: int
+    settings: Settings,
+    sign,
+    codes: Iterable[str] | None,
+    status: int,
+    accept: str,
 ) -> None:
     app, model, calls = _arrange(settings, _proposal(), PIPELINE)
     headers = sign(codes) if codes is not None else {}
+    headers["Accept"] = accept
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://test"
     ) as client:
@@ -317,3 +326,153 @@ async def test_workflow_proposal_rejects_unregistered_model_output(
     assert response.json()["code"] == 52215
     assert not any("/modeling-runs/" in one.url.path for one in calls)
     model.respond.assert_awaited_once()
+
+
+def _frames(response: httpx.Response) -> list[tuple[str, object]]:
+    frames: list[tuple[str, object]] = []
+    for frame in response.text.strip().split("\n\n"):
+        event, data = frame.split("\n", maxsplit=1)
+        frames.append((event.removeprefix("event: "), json.loads(data[6:])))
+    return frames
+
+
+async def test_workflow_stream_reports_progress_and_the_validated_proposal(
+    settings: Settings, sign
+) -> None:
+    proposal = _proposal()
+    app, model, _ = _arrange(settings, proposal, PIPELINE)
+    model.respond.return_value.additional_kwargs["reasoning_content"] = (
+        "private provider reasoning"
+    )
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        response = await client.post(
+            PATH, json=_body(), headers={**sign(CODES), **STREAM_HEADERS}
+        )
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/event-stream")
+    assert response.headers["x-accel-buffering"] == "no"
+    assert _frames(response) == [
+        ("step", {"phase": "reading_context"}),
+        ("step", {"phase": "waiting_for_model"}),
+        ("step", {"phase": "validating"}),
+        ("turn.done", proposal),
+    ]
+
+
+async def test_workflow_stream_reports_graph_failure_as_terminal_error(
+    settings: Settings, sign
+) -> None:
+    app, _, _ = _arrange(settings, _proposal("invented"), PIPELINE)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        response = await client.post(
+            PATH, json=_body(), headers={**sign(CODES), **STREAM_HEADERS}
+        )
+    frames = _frames(response)
+    assert [name for name, _ in frames] == ["step", "step", "step", "error"]
+    error = frames[-1][1]
+    assert isinstance(error, dict)
+    assert error["code"] == 52215
+    assert error["trace_id"]
+
+
+async def test_workflow_stream_reports_progress_and_cancels_on_disconnect(
+    settings: Settings, sign
+) -> None:
+    app, model, _ = _arrange(settings, _proposal(), PIPELINE)
+    waiting, started, cancelled = (
+        asyncio.Event(),
+        asyncio.Event(),
+        asyncio.Event(),
+    )
+    headers = {
+        **sign(CODES),
+        **STREAM_HEADERS,
+        "Content-Type": "application/json",
+    }
+    scope: Scope = {
+        "type": "http",
+        "asgi": {"version": "3.0", "spec_version": "2.3"},
+        "method": "POST",
+        "path": PATH,
+        "query_string": b"",
+        "headers": [
+            (name.lower().encode(), value.encode())
+            for name, value in headers.items()
+        ],
+    }
+    consume_body = iter([json.dumps(_body()).encode()])
+
+    async def receive() -> Message:
+        body = next(consume_body, None)
+        if body is not None:
+            return {"type": "http.request", "body": body}
+        await waiting.wait()
+        await started.wait()
+        return {"type": "http.disconnect"}
+
+    async def send(message: Message) -> None:
+        if b"waiting_for_model" in message.get("body", b""):
+            waiting.set()
+
+    async def respond(**_kwargs: object) -> None:
+        started.set()
+        try:
+            await asyncio.Future[None]()
+        finally:
+            cancelled.set()
+
+    model.respond.side_effect = respond
+    await asyncio.wait_for(app(scope, receive, send), timeout=3)
+    assert cancelled.is_set()
+    model.respond.assert_awaited_once()
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "想分析哪个指标？",
+        '{"reply":"想分析哪个指标？"}',
+        '```json\n{"reply":"想分析哪个指标？"}\n```',
+        "<think>private provider reasoning</think>想分析哪个指标？",
+    ],
+)
+async def test_workflow_accepts_dialogue_without_a_graph_proposal(
+    settings: Settings, sign, reply: str
+) -> None:
+    app, model, _ = _arrange(settings, _proposal(), PIPELINE)
+    model.respond.return_value = AIMessage(content=reply)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        response = await client.post(PATH, json=_body(), headers=sign(CODES))
+    assert response.status_code == 200
+    assert response.json()["data"] == {
+        "reply": "想分析哪个指标？",
+        "proposal": None,
+    }
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        '{"reply":"建议", "proposal":',
+        '```json\n{"reply":"想分析哪个指标？"}',
+        "<think>unfinished provider reasoning",
+        "分析" * 1601,
+    ],
+)
+async def test_workflow_rejects_incomplete_or_oversized_model_replies(
+    settings: Settings, sign, reply: str
+) -> None:
+    app, model, _ = _arrange(settings, _proposal(), PIPELINE)
+    model.respond.return_value = AIMessage(content=reply)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        response = await client.post(PATH, json=_body(), headers=sign(CODES))
+    assert response.status_code == 502
+    assert response.json()["code"] == 52215

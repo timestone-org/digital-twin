@@ -1,4 +1,7 @@
 /** @fileoverview 工作流助手对话与建议审阅的界面数据。 */
+import type { WorkflowProposalPhase } from '@/api/modelingCopilot'
+
+export type WorkflowCopilotPhase = WorkflowProposalPhase | 'submitting'
 
 export interface WorkflowCopilotMessage {
   id: string

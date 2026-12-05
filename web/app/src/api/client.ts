@@ -414,6 +414,34 @@ export async function requestData<T>(
   return data
 }
 
+/** 请求事件流，兼容同一地址上的 JSON 信封。 */
+export async function requestEventData<T>(
+  path: string,
+  options: RequestOptions,
+  read: (chunks: AsyncIterable<string>) => Promise<T>,
+): Promise<T> {
+  const streaming = {
+    ...options,
+    headers: { ...options.headers, Accept: 'text/event-stream' },
+  }
+  const response = await authorizedResponse(streaming, (token) =>
+    send(path, streaming, token),
+  )
+  const mediaType = response.headers.get('content-type')?.split(';')[0]
+  if (response.ok && mediaType === 'text/event-stream' && response.body) {
+    try {
+      return await read(streamChunks(response.body))
+    } catch (error) {
+      if (isTimeout(error)) throw timeoutError(response.status)
+      throw error
+    }
+  }
+  const data = await unwrap<T>(response)
+  if (data === null)
+    throw new TransportError(response.status, '服务端未返回数据')
+  return data
+}
+
 /**
  * 发一个**流式**请求，把响应体逐块交出去。
  *
@@ -439,7 +467,13 @@ export async function* openStream(
       `事件流打不开（HTTP ${response.status}）`,
     )
   }
-  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
+  yield* streamChunks(response.body)
+}
+
+async function* streamChunks(
+  body: ReadableStream<Uint8Array>,
+): AsyncGenerator<string> {
+  const reader = body.pipeThrough(new TextDecoderStream()).getReader()
   try {
     for (;;) {
       const { done, value } = await reader.read()

@@ -2358,7 +2358,7 @@
     },
     "/api/v1/assistant/workflow-proposals:generate": {
       "post": {
-        "description": "根据画布与运行反馈生成候选图。\n\nArgs: body, request, container, _actor。",
+        "description": "生成工作流建议。Args: body, request, response, container, _actor。",
         "operationId": "suggest_workflow_api_v1_assistant_workflow_proposals_generate_post",
         "requestBody": {
           "content": {
@@ -2376,6 +2376,11 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponse_WorkflowProposalOut_"
+                }
+              },
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
                 }
               }
             },
