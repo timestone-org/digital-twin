@@ -1,4 +1,4 @@
-"""角色面。读用 `user:view`，写用 `role:manage`。"""
+"""角色面供查看用户与管理角色的操作者读取，写用 `role:manage`。"""
 
 import uuid
 from typing import Annotated
@@ -11,6 +11,7 @@ from auth_server.apps.auth.deps import (
     get_operation,
     get_session,
     require,
+    require_serialized_operation,
 )
 from auth_server.apps.auth.schemas import (
     RoleCreateIn,
@@ -27,8 +28,13 @@ router = APIRouter(prefix=f"{API_PREFIX}/roles", tags=["role"])
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
 PageDep = Annotated[PageParams, Depends(page_params)]
 OperationDep = Annotated[Operation, Depends(get_operation)]
-ViewDep = Annotated[Identity, Depends(require(USER_VIEW))]
+ViewDep = Annotated[
+    Identity, Depends(require(USER_VIEW, ROLE_MANAGE, mode="any"))
+]
 ManageDep = Annotated[Identity, Depends(require(ROLE_MANAGE))]
+RoleEditDep = Annotated[
+    Operation, Depends(require_serialized_operation(ROLE_MANAGE))
+]
 
 
 @router.get("", response_model=ApiResponse[Page[RoleOut]], summary="角色列表")
@@ -39,7 +45,7 @@ async def list_roles(
     q: str | None = None,
     sort: str | None = None,
 ) -> ApiResponse[Page[RoleOut]]:
-    """分页列出角色。
+    """分页列出角色，允许 `user:view` 或 `role:manage`。
 
     Args: session, page, _viewer, q, sort。
     """
@@ -58,12 +64,11 @@ async def list_roles(
 async def create_role(
     payload: RoleCreateIn,
     session: SessionDep,
-    operation: OperationDep,
-    _manager: ManageDep,
+    operation: RoleEditDep,
 ) -> ApiResponse[RoleOut]:
     """建角色，可同时授予一组权限码。
 
-    Args: payload, session, operation, _manager。
+    Args: payload, session, operation。
     """
     created = await role_service.create_role(
         session, operation, payload=payload
@@ -79,7 +84,7 @@ async def create_role(
 async def read_role(
     role_id: uuid.UUID, session: SessionDep, _viewer: ViewDep
 ) -> ApiResponse[RoleOut]:
-    """角色详情。
+    """角色详情，允许 `user:view` 或 `role:manage`。
 
     Args: role_id, session, _viewer。
     """
@@ -117,12 +122,11 @@ async def set_role_permissions(
     role_id: uuid.UUID,
     payload: RolePermissionsIn,
     session: SessionDep,
-    operation: OperationDep,
-    _manager: ManageDep,
+    operation: RoleEditDep,
 ) -> ApiResponse[RoleOut]:
     """提权入口，受「授予不超过自身」与「角色不高于自身」两条约束。
 
-    Args: role_id, payload, session, operation, _manager。
+    Args: role_id, payload, session, operation。
     """
     updated = await role_service.set_role_permissions(
         session, operation, role_id=role_id, payload=payload

@@ -39,7 +39,7 @@
 ⚠ **一个服务前缀的规则必须待在同一个文件里**：`fnmatch` 的 `*` 跨斜杠，窄规则
 与兜底的优先级阶梯只有并排看才检查得出来。
 
-当前 25 码 / 8 组 / 2 个内置角色 / 101 条内置路由规则。
+岗位角色配置、授权来源与发布顺序见 [认证与权限治理](../../../docs/AUTHORIZATION_DESIGN.md)。
 
 ## 3. 三道闸
 
@@ -82,6 +82,8 @@
 
 全权账号对前三条豁免。判定看的是**内置码集**，不是角色名。
 
+并发授权写请求使用同一 PostgreSQL 事务锁。锁内重新读取操作者权限与账号状态，并在同一事务里完成授权判定、写入和审计。生成口令或密钥散列在取锁前完成。锁冲突返回 409，调用者读取最新状态后重新确认写请求。
+
 ## 5. URL 形状
 
 对外 `/api/v1/auth/<资源复数>`，动作端点 `POST …:verb`。内部面挂 `/internal/v1/`，
@@ -93,12 +95,14 @@
 | `POST /sessions:from-api-key` | （空，但仍经边缘用 API 密钥认证；端点内再次校验） |
 | `POST /registrations` | （空，同上；默认未开放） |
 | `GET|PATCH /users/me` · `POST /users/me:change-password` | （空，任意登录用户） |
-| `GET /users*` · `GET /roles*` | `user:view` |
-| `POST /users` · `PATCH|POST /users/*` | `user:manage` |
+| `GET /users*` | `user:view` |
+| `GET /roles*` | `user:view` **或** `role:manage` |
+| `POST /users` | `user:manage` **且** `user:grant` |
+| `PATCH|POST /users/*` | `user:manage` |
 | `DELETE /users/*` | `user:delete` |
 | `POST /users/*:assign-role` · `PUT /users/*/permissions` | `user:grant` |
 | `POST|PATCH|PUT|DELETE /roles*` | `role:manage` |
-| `GET /permissions*` | `user:view` **或** `role:manage` |
+| `GET /permissions*` | `user:view`、`role:manage`、`route_rule:manage` 任一 |
 | `GET /route-rules*` | `route_rule:view` |
 | `POST|PATCH|DELETE /route-rules*` | `route_rule:manage` |
 
@@ -194,7 +198,10 @@
 
 更改自己的密码或管理员重置密码时，账号在同一事务中获得新的刷新代次。此前签发的刷新令牌在下一次续期时收到 401，使用新密码登录会签发当前代次的令牌。未改密的存量账号继续接受原有刷新令牌，散列参数维护沿用当前代次。
 
-先扩展数据库，再将正常登录、本人改密、管理员重置和会话续期都切换到已升级的 auth 副本。旧版本忽略刷新代次，回滚窗口内这四个入口需要继续由识别代次的副本提供服务。
+停用账号时同样更换刷新代次。重新启用允许重新登录，此前的刷新令牌保持失效。
+账号令牌的访问时长配置范围为 1 至 900 秒。
+
+先扩展数据库，再将正常登录、本人改密、管理员重置、账号停用和会话续期都切换到已升级的 auth 副本。回滚到忽略刷新代次的版本时，这些入口需要继续由识别代次的副本提供服务。
 
 ⚠ **access token 不可吊销**：名单只在 `consume_refresh` 里查，`decode_access` 不查。
 它靠的是 900 秒的短有效期，所以**有效期不许调长**——那等于签一把收不回来的钥匙。

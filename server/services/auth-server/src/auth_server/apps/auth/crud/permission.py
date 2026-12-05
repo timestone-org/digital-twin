@@ -8,12 +8,25 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from auth_server.apps.auth.models import Permission
 from lib.db import CrudBase
 
+_AUTHORIZATION_MUTATION_LOCK = "auth:authorization-mutation"
+
 
 class PermissionCrud(CrudBase[Permission]):
     """`auth_permissions` 的数据访问。"""
 
     def __init__(self) -> None:
         super().__init__(Permission)
+
+    async def try_lock_authorization(self, session: AsyncSession) -> bool:
+        """尝试取得授权写锁，事务结束后由数据库释放。Args: session。"""
+        locked = await session.scalar(
+            select(
+                func.pg_try_advisory_xact_lock(
+                    func.hashtextextended(_AUTHORIZATION_MUTATION_LOCK, 0)
+                )
+            )
+        )
+        return locked is True
 
     async def list_all(self, session: AsyncSession) -> list[Permission]:
         """取全部权限码，按分组与组内序号排列。"""

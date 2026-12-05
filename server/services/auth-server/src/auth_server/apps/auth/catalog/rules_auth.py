@@ -81,9 +81,9 @@ AUTH_RULES: tuple[RouteRuleSpec, ...] = (
     RouteRuleSpec(
         f"{_P}/users",
         "POST",
-        codes=(USER_MANAGE,),
+        codes=(USER_MANAGE, USER_GRANT),
         priority=965,
-        description="创建用户",
+        description="创建用户并授予初始角色",
     ),
     RouteRuleSpec(
         f"{_P}/users/*",
@@ -109,7 +109,8 @@ AUTH_RULES: tuple[RouteRuleSpec, ...] = (
     RouteRuleSpec(
         f"{_P}/roles*",
         "GET",
-        codes=(USER_VIEW,),
+        codes=(USER_VIEW, ROLE_MANAGE),
+        match_mode="any",
         priority=955,
         description="角色列表与详情",
     ),
@@ -144,10 +145,10 @@ AUTH_RULES: tuple[RouteRuleSpec, ...] = (
     RouteRuleSpec(
         f"{_P}/permissions*",
         "GET",
-        codes=(USER_VIEW, ROLE_MANAGE),
+        codes=(USER_VIEW, ROLE_MANAGE, ROUTE_RULE_MANAGE),
         match_mode="any",
         priority=945,
-        description="权限目录只读。配角色的人不一定有用户面的读码",
+        description="权限目录供查看用户及配置角色、路由规则的操作者读取",
     ),
     RouteRuleSpec(
         f"{_P}/route-rules*",

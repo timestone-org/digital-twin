@@ -26,6 +26,7 @@ from auth_server.apps.auth.services import (
     load_identity_by_id,
     looks_like_api_key,
 )
+from auth_server.apps.auth.services.grant_service import lock_operator_for_write
 from auth_server.apps.auth.services.token_service import parse_bearer
 from auth_server.container import Container
 
@@ -134,6 +135,26 @@ def require(
 
     setattr(dependency, REQUIRED_CODES_ATTR, required)
     setattr(dependency, REQUIRED_MODE_ATTR, mode)
+    return dependency
+
+
+def require_serialized_operation(
+    code: str,
+) -> Callable[
+    [Request, Identity, AsyncSession, Container], Awaitable[Operation]
+]:
+    """授权写入通过事务锁串行，并重新验证操作者权限。Args: code。"""
+    check = require(code)
+
+    async def dependency(
+        request: Request,
+        identity: Annotated[Identity, Depends(check)],
+        session: Annotated[AsyncSession, Depends(get_session)],
+        container: Annotated[Container, Depends(get_container)],
+    ) -> Operation:
+        current = await lock_operator_for_write(session, identity.user.id, code)
+        return await get_operation(request, current, container)
+
     return dependency
 
 

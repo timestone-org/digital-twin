@@ -23,6 +23,7 @@ from auth_server.apps.auth.deps import (
     get_operation,
     get_session,
     require,
+    require_serialized_operation,
 )
 from auth_server.apps.auth.schemas import (
     AssignRoleIn,
@@ -71,8 +72,16 @@ def user_filters(
 FiltersDep = Annotated[UserFilters, Depends(user_filters)]
 ViewDep = Annotated[Identity, Depends(require(USER_VIEW))]
 ManageDep = Annotated[Identity, Depends(require(USER_MANAGE))]
-DeleteDep = Annotated[Identity, Depends(require(USER_DELETE))]
-GrantDep = Annotated[Identity, Depends(require(USER_GRANT))]
+CreateDep = Annotated[Identity, Depends(require(USER_MANAGE, USER_GRANT))]
+DeleteOperationDep = Annotated[
+    Operation, Depends(require_serialized_operation(USER_DELETE))
+]
+GrantOperationDep = Annotated[
+    Operation, Depends(require_serialized_operation(USER_GRANT))
+]
+StatusOperationDep = Annotated[
+    Operation, Depends(require_serialized_operation(USER_MANAGE))
+]
 
 
 @router.get(
@@ -163,11 +172,11 @@ async def create_user(
     session: SessionDep,
     container: ContainerDep,
     operation: OperationDep,
-    _manager: ManageDep,
+    _creator: CreateDep,
 ) -> ApiResponse[UserDetailOut]:
-    """建号。目标角色的权限集不得超过操作者。
+    """建号并授予初始角色，需要 `user:manage` 和 `user:grant`。
 
-    Args: payload, session, container, operation, _manager。
+    Args: payload, session, container, operation, _creator。
     """
     created = await user_service.create_user(
         session, operation, payload=payload, hasher=container.hasher
@@ -220,12 +229,11 @@ async def update_user(
 async def delete_user(
     user_id: uuid.UUID,
     session: SessionDep,
-    operation: OperationDep,
-    _deleter: DeleteDep,
+    operation: DeleteOperationDep,
 ) -> Response:
     """删已删的返回 404；不可删自己与最后一个全权账号。
 
-    Args: user_id, session, operation, _deleter。
+    Args: user_id, session, operation。
     """
     await user_service.delete_user(session, operation, user_id=user_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
@@ -239,12 +247,11 @@ async def delete_user(
 async def activate_user(
     user_id: uuid.UUID,
     session: SessionDep,
-    operation: OperationDep,
-    _manager: ManageDep,
+    operation: StatusOperationDep,
 ) -> ApiResponse[UserDetailOut]:
     """启用账号。
 
-    Args: user_id, session, operation, _manager。
+    Args: user_id, session, operation。
     """
     updated = await user_service.set_active(
         session, operation, user_id=user_id, is_active=True
@@ -260,12 +267,11 @@ async def activate_user(
 async def deactivate_user(
     user_id: uuid.UUID,
     session: SessionDep,
-    operation: OperationDep,
-    _manager: ManageDep,
+    operation: StatusOperationDep,
 ) -> ApiResponse[UserDetailOut]:
     """停用账号。
 
-    Args: user_id, session, operation, _manager。
+    Args: user_id, session, operation。
     """
     updated = await user_service.set_active(
         session, operation, user_id=user_id, is_active=False
@@ -309,12 +315,11 @@ async def assign_role(
     user_id: uuid.UUID,
     payload: AssignRoleIn,
     session: SessionDep,
-    operation: OperationDep,
-    _granter: GrantDep,
+    operation: GrantOperationDep,
 ) -> ApiResponse[UserDetailOut]:
     """提权入口，受四条授权不变式约束。
 
-    Args: user_id, payload, session, operation, _granter。
+    Args: user_id, payload, session, operation。
     """
     updated = await grant_service.assign_role(
         session, operation, user_id=user_id, payload=payload
@@ -331,12 +336,11 @@ async def set_permissions(
     user_id: uuid.UUID,
     payload: SetPermissionsIn,
     session: SessionDep,
-    operation: OperationDep,
-    _granter: GrantDep,
+    operation: GrantOperationDep,
 ) -> ApiResponse[UserDetailOut]:
     """给什么就是什么，不做增量合并。
 
-    Args: user_id, payload, session, operation, _granter。
+    Args: user_id, payload, session, operation。
     """
     updated = await grant_service.set_direct_permissions(
         session, operation, user_id=user_id, payload=payload

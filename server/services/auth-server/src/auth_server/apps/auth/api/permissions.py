@@ -1,15 +1,15 @@
-"""权限目录（只读）。
-
-⚠ 读码是 `user:view` **或** `role:manage`：配角色的人不一定有用户面的读码，
-但角色编辑弹窗必须铺得出权限树。
-"""
+"""权限目录供查看用户及配置角色、路由规则的操作者读取。"""
 
 from typing import Annotated
 
 from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from auth_server.apps.auth.catalog import ROLE_MANAGE, USER_VIEW
+from auth_server.apps.auth.catalog import (
+    ROLE_MANAGE,
+    ROUTE_RULE_MANAGE,
+    USER_VIEW,
+)
 from auth_server.apps.auth.deps import get_session, require
 from auth_server.apps.auth.schemas import PermissionCatalogOut
 from auth_server.apps.auth.services import Identity, permission_service
@@ -19,7 +19,8 @@ from lib.web import ApiResponse, ok
 router = APIRouter(prefix=f"{API_PREFIX}/permissions", tags=["permission"])
 
 CatalogReaderDep = Annotated[
-    Identity, Depends(require(USER_VIEW, ROLE_MANAGE, mode="any"))
+    Identity,
+    Depends(require(USER_VIEW, ROLE_MANAGE, ROUTE_RULE_MANAGE, mode="any")),
 ]
 
 
@@ -32,7 +33,7 @@ async def read_catalog(
     session: Annotated[AsyncSession, Depends(get_session)],
     _reader: CatalogReaderDep,
 ) -> ApiResponse[PermissionCatalogOut]:
-    """扁平表与分组视图各给一份。
+    """返回权限目录，允许 `user:view`、`role:manage` 或 `route_rule:manage`。
 
     Args: session, _reader。
     """

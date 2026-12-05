@@ -124,24 +124,26 @@ async def test_deactivated_account_cannot_log_in_and_reactivation_restores(
     app_client: httpx.AsyncClient,
 ) -> None:
     headers = await admin(app_client)
-    created = await new_user(app_client, "mgmt-toggle")
-    await app_client.post(
+    name = "mgmt-toggle"
+    created = await new_user(app_client, name)
+    original = await _login_tokens(app_client, name, NEW_PASSWORD)
+    deactivated = await app_client.post(
         f"{API_PREFIX}/users/{created['id']}:deactivate", headers=headers
     )
+    assert deactivated.status_code == 200
     blocked = await app_client.post(
         f"{API_PREFIX}/sessions",
-        json={"username": "mgmt-toggle", "password": NEW_PASSWORD},
+        json={"username": name, "password": NEW_PASSWORD},
     )
-    await app_client.post(
+    activated = await app_client.post(
         f"{API_PREFIX}/users/{created['id']}:activate", headers=headers
     )
-    restored = await app_client.post(
-        f"{API_PREFIX}/sessions",
-        json={"username": "mgmt-toggle", "password": NEW_PASSWORD},
-    )
+    assert activated.status_code == 200
     assert blocked.status_code == 401
     assert blocked.json()["code"] == 40104
-    assert restored.status_code == 201
+    assert (await _renew(app_client, original)).status_code == 401
+    fresh = await _login_tokens(app_client, name, NEW_PASSWORD)
+    assert (await _renew(app_client, fresh)).is_success
 
 
 async def test_reset_password_invalidates_the_old_one(

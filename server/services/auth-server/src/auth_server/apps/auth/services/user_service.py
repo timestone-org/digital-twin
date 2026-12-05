@@ -1,10 +1,12 @@
 """用户管理面。每个写路径**最先**跑授权不变式（guards），再动数据。"""
 
 import uuid
+from dataclasses import replace
 
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from auth_server.apps.auth.catalog import USER_GRANT, USER_MANAGE
 from auth_server.apps.auth.crud import role_crud, user_crud
 from auth_server.apps.auth.crud.user import DEFAULT_ORDER as USER_ORDER
 from auth_server.apps.auth.crud.user import SORTABLE as USER_SORTABLE
@@ -19,6 +21,7 @@ from auth_server.apps.auth.schemas import (
 )
 from auth_server.apps.auth.services import audit, guards
 from auth_server.apps.auth.services.bounded_hasher import BoundedHasher
+from auth_server.apps.auth.services.grant_service import lock_operator_for_write
 from auth_server.apps.auth.services.identity import (
     Identity,
     Operation,
@@ -30,6 +33,7 @@ from auth_server.apps.auth.services.presenters import (
     to_user_list_item,
 )
 from lib.errors import Conflict, NotFound
+from lib.utils.ids import uuid7
 from lib.web import Page, PageParams
 
 TARGET_TYPE = "user"
@@ -93,19 +97,24 @@ async def create_user(
 
     Args: session, operation, payload, hasher。
     """
+    hashed_password = await hasher.hash(payload.password)
+    operator = await lock_operator_for_write(
+        session, operation.operator.user.id, USER_MANAGE, USER_GRANT
+    )
+    operation = replace(operation, operator=operator)
     role = await role_crud.get(session, payload.role_id)
     if role is None:
         raise NotFound("角色不存在")
     role_codes = await role_crud.codes_of(session, role.id)
     guards.assert_grantable(
-        operator_codes=operation.operator.codes,
+        operator_codes=operator.codes,
         granted_codes=role_codes,
-        is_super=operation.operator.is_super,
+        is_super=operator.is_super,
     )
     user = User(
         username=payload.username,
         email=payload.email,
-        hashed_password=await hasher.hash(payload.password),
+        hashed_password=hashed_password,
         full_name=payload.full_name,
         phone=payload.phone,
         is_active=payload.is_active,
@@ -205,6 +214,8 @@ async def set_active(
             action="停用",
         )
     before = _snapshot(target.user)
+    if target.user.is_active and not is_active:
+        target.user.refresh_generation = uuid7()
     target.user.is_active = is_active
     await _flush(session)
     _audit(
@@ -233,12 +244,17 @@ async def reset_password(
 
     Args: session, operation, user_id, payload, hasher。
     """
+    hashed_password = await hasher.hash(payload.new_password)
+    operator = await lock_operator_for_write(
+        session, operation.operator.user.id, USER_MANAGE
+    )
+    operation = replace(operation, operator=operator)
     target = await _require_identity(session, user_id)
     _assert_can_touch(operation, target, action="重置密码")
     changed = await user_crud.rotate_password(
         session,
         target.user,
-        await hasher.hash(payload.new_password),
+        hashed_password,
     )
     if not changed:
         raise Conflict("账号密码已被其他请求更新，请重新确认")
