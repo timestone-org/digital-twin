@@ -251,6 +251,28 @@ async def test_a_key_for_a_disabled_account_stops_working(
     assert (await app_client.get(VERIFY, headers=headers)).status_code == 401
 
 
+async def test_viewer_forecasts_shutdown_loss_but_cannot_publish(
+    app_client: httpx.AsyncClient,
+) -> None:
+    """已播种的规则允许查看者试算，发布点位仍需管理权限。Args: app_client。"""
+    viewer = await make_viewer(app_client, "hvac-viewer")
+    key = await issue_key(app_client, user_id=viewer)
+    credentials = {"Authorization": f"Bearer {key['secret']}"}
+    path = "/api/v1/platform/ac-models/019bfdab-fed2-7c62-98c0-a46b33bd8bf4"
+    preview = probe(path + ":predict-shutdown-loss", "POST")
+    publish = probe(path + "/publication:publish", "POST")
+    assert (
+        await app_client.get(VERIFY, headers=credentials | preview)
+    ).status_code == 200
+    assert (
+        await app_client.get(VERIFY, headers=credentials | publish)
+    ).status_code == 403
+    manager = await admin_headers(app_client)
+    assert (
+        await app_client.get(VERIFY, headers=manager | publish)
+    ).status_code == 200
+
+
 async def test_the_key_only_carries_its_owners_permissions(
     app_client: httpx.AsyncClient,
 ) -> None:

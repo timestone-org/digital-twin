@@ -17,6 +17,10 @@ PREFIX = "/api/v1/platform"
 @pytest.mark.parametrize(
     ("method", "suffix", "codes"),
     [
+        ("POST", "/ac-models/model:predict-shutdown-loss", (AC_VIEW,)),
+        ("POST", "/ac-models/model/publication:publish", (AC_MANAGE,)),
+        ("PUT", "/ac-models/model/publication", (AC_MANAGE,)),
+        ("POST", "/ac-models/model:retrain", (AC_MANAGE,)),
         ("GET", "/ac-datasets/raw_minute/source-objects", (AC_MANAGE,)),
         (
             "PUT",

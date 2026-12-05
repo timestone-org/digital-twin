@@ -136,8 +136,10 @@
 | 915 | `dashboard-projects` 与 `dashboards` 的建删 | `dashboard:manage` |
 | 912 | `dashboard*` · `module-types*`（GET） | `dashboard:view` |
 | 910 | `dashboard*`（`*` 方法） | `dashboard:edit` |
-| 906 / 905 | `ac-models/*:recommend` · `…:predict` | `ac:view` |
+| 906 / 905 | `ac-models/*:recommend` · `…:predict` · `…:predict-shutdown-loss`（POST） | `ac:view` |
 | 900 | `/api/v1/platform/*` 按五种方法兜底 | `ac:view` / `ac:manage` |
+
+已有安装由部署作业重新运行认证种子，按路径和方法补入失标试算规则。点位配置及 `POST ac-models/{id}/publication:publish` 仍由 900 级写规则要求 `ac:manage`。
 
 ⚠ 动作端点（含 `:verb`）必须排在前缀兜底之上：`*` 跨斜杠，`dashboard*` 同样
 匹配 `…:validate` 的完整路径，排反了就是「只读用户点自检被 403」。
