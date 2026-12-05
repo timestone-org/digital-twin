@@ -12,6 +12,7 @@ import { PIPELINE_TEMPLATES } from '@/pages/Modeling/Pipelines/scripts/templates
 
 import anomalyGraph from '../fixtures/deviceAnomalyGraph.json'
 import energyGraphs from '../fixtures/dailyEnergyGraphs.json'
+import hvacGraphs from '../fixtures/hvacDurationGraphs.json'
 import loadGraph from '../fixtures/shortTermLoadGraph.json'
 
 /** 后端算子花名册里确实有的那些。⚠ 与 `operators/__init__.py` 同源。 */
@@ -23,6 +24,8 @@ const KNOWN_OPERATORS = new Set([
   'anomaly_model',
   'split_samples',
   'bdm_source',
+  'hvac_startup_source',
+  'hvac_shutdown_source',
   'fill_missing',
   'standardize',
   'split_dataset',
@@ -41,34 +44,65 @@ const KNOWN_OPERATORS = new Set([
 ])
 
 describe('新建流水线的开箱模板', () => {
-  it.each(PIPELINE_TEMPLATES.filter((item) => item.key !== 'blank'))(
-    '「$label」默认从能管取数，真实标识由用户选择',
-    (template) => {
-      const graph = template.build()
-      const sources = graph.nodes.filter(
-        (node) => !graph.edges.some((edge) => edge.to_node === node.id),
-      )
-      expect(sources.length).toBeGreaterThan(0)
-      for (const source of sources) {
-        expect(source.operator).toBe('bdm_source')
-        expect(source.config).toMatchObject({
-          kind: 'point',
-          identifiers: [],
-          since: expect.stringMatching(/^-\d+d$/),
-          value_type: 'number',
-        })
-        expect(source.config).not.toHaveProperty('table_code')
-        expect(source.config).not.toHaveProperty('row_source')
-        expect(source.config).not.toHaveProperty('columns')
-      }
-      expect(template.hint).toContain('能管')
-    },
-  )
+  it.each(
+    PIPELINE_TEMPLATES.filter(
+      (item) => item.key !== 'blank' && !item.key.startsWith('hvac_'),
+    ),
+  )('「$label」默认从能管取数，真实标识由用户选择', (template) => {
+    const graph = template.build()
+    const sources = graph.nodes.filter(
+      (node) => !graph.edges.some((edge) => edge.to_node === node.id),
+    )
+    expect(sources.length).toBeGreaterThan(0)
+    for (const source of sources) {
+      expect(source.operator).toBe('bdm_source')
+      expect(source.config).toMatchObject({
+        kind: 'point',
+        identifiers: [],
+        since: expect.stringMatching(/^-\d+d$/),
+        value_type: 'number',
+      })
+      expect(source.config).not.toHaveProperty('table_code')
+      expect(source.config).not.toHaveProperty('row_source')
+      expect(source.config).not.toHaveProperty('columns')
+    }
+    expect(template.hint).toContain('能管')
+  })
+  it.each([
+    ['hvac_startup', 'hvac_startup_source', 'duration_minutes'],
+    ['hvac_shutdown_loss', 'hvac_shutdown_source', 'loss_minutes'],
+  ])('%s 从房间观测训练并按时序评估', (key, source, target) => {
+    const graph = PIPELINE_TEMPLATES.find((item) => item.key === key)?.build()
+    if (!graph) throw new Error(`缺少空调模板 ${key}`)
+    const input = graph.nodes.find((item) => item.operator === source)
+    expect(input?.config).toMatchObject({ feature_set: 'room' })
+    expect(input?.config).not.toHaveProperty('room_id')
+    if (target === 'loss_minutes') expect(input?.config['target']).toBe(target)
+    expect(
+      graph.nodes.find((item) => item.operator === 'split_dataset')?.config,
+    ).toMatchObject({ target_column: target, method: 'time_order' })
+    expect(
+      graph.nodes.find((item) => item.operator === 'regression_model')?.config,
+    ).toEqual({
+      algorithm: target === 'loss_minutes' ? 'ridge' : 'random_forest',
+    })
+    expect(
+      graph.nodes.some((item) => item.operator === 'regression_metrics'),
+    ).toBe(true)
+  })
   it('设备异常模板与后端执行验收图一致', () => {
     expect(
       PIPELINE_TEMPLATES.find((item) => item.key === 'device_anomaly')?.build(),
     ).toEqual(anomalyGraph)
   })
+  it.each(Object.entries(hvacGraphs))(
+    '%s 与后台实际训练的图一致',
+    (key, graph) => {
+      expect(
+        PIPELINE_TEMPLATES.find((item) => item.key === key)?.build(),
+      ).toEqual(graph)
+    },
+  )
   it('半小时负荷模板与后端真实执行的图一致', () => {
     expect(
       PIPELINE_TEMPLATES.find(

@@ -1,6 +1,6 @@
 /** @fileoverview 空调观测配置使用带权限的房间和机组目录。 */
 import type { AcUnit, Room, StartupBatch, StartupBatches } from '@dt/contracts'
-import { DtCheckbox, DtSelect } from '@dt/ui'
+import { DtCheckbox, DtInput, DtSelect } from '@dt/ui'
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, expect, it, vi } from 'vitest'
 
@@ -111,6 +111,53 @@ function mountBatchForm(selected: string | null = null) {
 }
 
 afterEach(() => vi.restoreAllMocks())
+
+it('切回维持时长目标会清除趋势，清空截止恢复训练时钟', async () => {
+  vi.spyOn(hvac, 'listRooms').mockResolvedValue({
+    items: [],
+    page: 1,
+    size: 200,
+    total: 0,
+  })
+  const config = {
+    target: 'loss_minutes',
+    input_mode: 'trend_5m',
+    until: '2026-08-07T00:00:00Z',
+  }
+  const wrapper = mount(HvacSourceConfigForm, {
+    props: {
+      config,
+      isReadonly: false,
+      fields: fieldsOf({
+        type: 'object',
+        properties: {
+          target: {
+            type: 'string',
+            title: '停机训练目标',
+            enum: ['hold_minutes', 'loss_minutes'],
+          },
+          until: { type: 'string', title: '历史窗口结束时刻' },
+        },
+      }),
+      options: {
+        tables: [],
+        tablesState: 'ready',
+        tablesNote: '',
+        columns: [],
+        columnsNote: '',
+      },
+    },
+  })
+  await flushPromises()
+  wrapper.getComponent(DtSelect).vm.$emit('update:modelValue', 'hold_minutes')
+  wrapper.getComponent(DtInput).vm.$emit('update:modelValue', '')
+  expect(wrapper.emitted('change')).toEqual([
+    ['input_mode', 'snapshot'],
+    ['target', 'hold_minutes'],
+    ['until', null],
+  ])
+  wrapper.unmount()
+})
 
 it('按所选房间检索真实机组并保留单机序号', async () => {
   vi.spyOn(hvac, 'listRooms').mockResolvedValue({

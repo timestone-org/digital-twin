@@ -6,6 +6,7 @@ export type { PipelineTemplate } from './templateGraph'
 
 import { deviceAnomalyGraph } from './anomalyTemplates'
 import { dailyEnergyGraph } from './energyTemplates'
+import { HVAC_TEMPLATES } from './hvacTemplates'
 import { shortTermLoadGraph } from './loadTemplates'
 import { ENERGY_RULE_TEMPLATES } from './ruleTemplates'
 
@@ -17,6 +18,7 @@ export const PIPELINE_TEMPLATES: readonly PipelineTemplate[] = [
     build: () => ({ format_version: '1.0', nodes: [], edges: [] }),
   },
   ...MODEL_FAMILY_TEMPLATES,
+  ...HVAC_TEMPLATES,
   {
     key: 'daily_energy',
     label: '每日能耗预测（同源）',

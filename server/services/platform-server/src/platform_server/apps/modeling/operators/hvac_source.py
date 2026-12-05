@@ -4,7 +4,13 @@ import uuid
 from dataclasses import asdict, dataclass
 from typing import Annotated, Any, Literal, Self
 
-from pydantic import Field, StringConstraints, field_validator, model_validator
+from pydantic import (
+    AwareDatetime,
+    Field,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
 
 from platform_server.apps.modeling.operators.base import (
     CONTRACT_FRAME,
@@ -29,7 +35,12 @@ SHUTDOWN_SOURCE = "hvac_shutdown_source"
 HVAC_SOURCES = frozenset({STARTUP_SOURCE, SHUTDOWN_SOURCE})
 STARTUP_TARGET = "duration_minutes"
 SHUTDOWN_TARGET = "hold_minutes"
+LOSS_TARGET = "loss_minutes"
 HVAC_CONTRACT = "hvac_source"
+type HvacSourceKind = Literal[
+    "hvac_startup", "hvac_shutdown", "hvac_shutdown_loss"
+]
+type ShutdownInputMode = Literal["snapshot", "trend_5m"]
 
 type _Serial = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)
@@ -56,6 +67,11 @@ class HvacSourceConfig(OperatorConfig):
         json_schema_extra={"uniqueItems": True},
     )
     row_limit: int = Field(default=5000, ge=1, le=20000, title="行数上限")
+    feature_set: Literal["all", "room"] = Field(
+        default="all",
+        title="特征范围",
+        description="all=含达标余量和扩展测点；room=房间温湿度、逐台运行位和时间",
+    )
 
     @field_validator("running_set")
     @classmethod
@@ -96,13 +112,42 @@ class HvacShutdownSourceConfig(HvacSourceConfig):
     """从有限的 EMS 时间窗抽取停机样本。"""
 
     lookback_days: int = Field(default=14, ge=1, le=14, title="回看天数")
+    until: AwareDatetime | None = Field(
+        default=None,
+        title="历史窗口结束时刻",
+        description=(
+            "带时区的 RFC3339 时刻，例如 2026-08-07T00:00:00+08:00。"
+            "留空使用训练时刻。"
+        ),
+    )
+    target: Literal["hold_minutes", "loss_minutes"] = Field(
+        default="hold_minutes",
+        title="停机训练目标",
+        description=(
+            "hold_minutes=最后确认达标的分钟数；"
+            "loss_minutes=首次确认失标的分钟数（仅使用完整观测）"
+        ),
+    )
+    input_mode: ShutdownInputMode = Field(
+        default="snapshot",
+        title="停前特征",
+        description="snapshot=停前读数；trend_5m=停前读数和连续五分钟温湿度变化率",
+        json_schema_extra={"x-dt-visible-when": {"target": [LOSS_TARGET]}},
+    )
+
+    @model_validator(mode="after")
+    def check_trend_target(self) -> Self:
+        """只有失标时长模型使用趋势输入。"""
+        if self.input_mode == "trend_5m" and self.target != LOSS_TARGET:
+            raise ValueError("停前五分钟趋势仅适用于首次失标目标")
+        return self
 
 
 @dataclass(frozen=True)
 class HvacSourceContract:
     """训练数据对应的房间、机组范围及达标配置。"""
 
-    kind: Literal["hvac_startup", "hvac_shutdown"]
+    kind: HvacSourceKind
     room_id: str
     serial: str | None
     configuration_fingerprint: str
@@ -111,6 +156,7 @@ class HvacSourceContract:
     precomputed_batch_id: str | None = None
     precomputed_batch_fingerprint: str | None = None
     precomputed_batch_logic_version: int | None = None
+    input_mode: ShutdownInputMode = "snapshot"
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -142,6 +188,8 @@ class _HvacSource(OperatorBase):
             return None
         source = self._frame.source
         fitted = asdict(source)
+        if source.input_mode == "snapshot":
+            fitted.pop("input_mode")
         if source.running_set is None:
             fitted.pop("running_set")
         else:
@@ -183,5 +231,5 @@ class HvacShutdownSource(_HvacSource):
 
     CODE = SHUTDOWN_SOURCE
     NAME = "空调停机观测"
-    DESCRIPTION = "读取空调全停观测，目标列为已观察的达标维持分钟 hold_minutes"
+    DESCRIPTION = "读取全停观测，可训练达标维持下界或首次实测失标所需分钟数"
     CONFIG_MODEL = HvacShutdownSourceConfig
