@@ -172,7 +172,17 @@ function resetRunningScope(): void {
   if (batchId.value) emit('change', 'precomputed_batch_id', null)
 }
 
+function resetIncompatibleMode(key: string, value: unknown): void {
+  if (
+    key === 'target' &&
+    value === 'hold_minutes' &&
+    props.config['input_mode'] === 'trend_5m'
+  )
+    emit('change', 'input_mode', 'snapshot')
+}
+
 function change(key: string, value: unknown): void {
+  resetIncompatibleMode(key, value)
   if (key === 'running_set') {
     changeRunningSet(value)
     return
@@ -182,7 +192,7 @@ function change(key: string, value: unknown): void {
     emit('change', key, value === '' ? null : value)
     return
   }
-  if (key === 'precomputed_batch_id') {
+  if (['until', 'precomputed_batch_id'].includes(key)) {
     emit('change', key, value === '' ? null : value)
     return
   }

@@ -2,7 +2,7 @@
 
 import math
 from collections.abc import Sequence
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
 from lib.errors import AppError
 from platform_server.apps.hvac.services.ac_model_trainer import (
@@ -14,14 +14,23 @@ from platform_server.apps.hvac.services.ac_room_configuration import (
     load_configuration,
 )
 from platform_server.apps.hvac.services.ac_shutdown_analysis import (
+    ShutdownObservation,
     observe_shutdowns,
     read_shutdown_frames,
+)
+from platform_server.apps.hvac.services.ac_shutdown_trend import (
+    TREND_COLUMNS,
+    TREND_FRAME_COUNT,
+    shutdown_trend,
 )
 from platform_server.apps.hvac.services.ac_source_reader import AcSourceReader
 from platform_server.apps.hvac.services.ac_startup_frames import (
     DECISION_METRICS,
 )
-from platform_server.apps.hvac.services.ac_startup_rules import ExtractionRules
+from platform_server.apps.hvac.services.ac_startup_rules import (
+    ExtractionRules,
+    Frame,
+)
 from platform_server.apps.hvac.services.ac_workflow_samples import (
     FEATURE_VERSION,
     PREDICTION_READING_METRICS,
@@ -42,6 +51,7 @@ from platform_server.apps.modeling.operators import (
 )
 from platform_server.apps.modeling.operators.hvac_source import (
     HVAC_SOURCES,
+    LOSS_TARGET,
     SHUTDOWN_TARGET,
     STARTUP_TARGET,
     HvacFrame,
@@ -71,6 +81,26 @@ _UNAVAILABLE = frozenset(
 _SHUTDOWN_METRICS = tuple(
     dict.fromkeys((*DECISION_METRICS, *PREDICTION_READING_METRICS))
 )
+_ROOM_FEATURES = frozenset(
+    {
+        "mean_temp",
+        "mean_humidity",
+        "temp_spread",
+        "humidity_spread",
+        "running_count",
+        "hour_sin",
+        "hour_cos",
+        "month_sin",
+        "month_cos",
+        "is_work_hours",
+        "workshop_enthalpy",
+    }
+)
+_TARGETS = {
+    "hvac_startup": STARTUP_TARGET,
+    "hvac_shutdown": SHUTDOWN_TARGET,
+    "hvac_shutdown_loss": LOSS_TARGET,
+}
 type _Sample = tuple[StartConditions, int]
 
 
@@ -149,6 +179,7 @@ async def _shutdown(
     now: datetime,
 ) -> HvacFrame:
     """观测全停后的连续达标时长。Args: sessions, config, reader, now。"""
+    window = _shutdown_window(config, now)
     async with sessions.session() as session:
         configuration = await load_configuration(
             session,
@@ -159,35 +190,94 @@ async def _shutdown(
     units = [bound.unit for bound in configuration.units]
     if not units or len(units) != len(configuration.members):
         raise OperatorError("停机观测需要房间所有空调均绑定数据源")
-    window = TimeWindow(
-        start=now - timedelta(days=config.lookback_days), end=now
-    )
     frames = await read_shutdown_frames(
         reader, configuration, window, columns=_SHUTDOWN_METRICS
     )
-    samples = [
-        (
-            StartConditions(
-                started_at=observed.started_at,
-                running_set=tuple(sorted(observed.preceding.running)),
-                idle_minutes=None,
-                readings=observed.preceding.readings,
-            ),
-            observed.hold_minutes,
-        )
-        for observed in observe_shutdowns(
-            frames, units, timezone=reader.timezone
-        )
-    ]
+    samples = _shutdown_samples(
+        observe_shutdowns(frames, units, timezone=reader.timezone),
+        config,
+        frames,
+        units,
+        reader.timezone,
+    )
     source = HvacSourceContract(
-        "hvac_shutdown",
+        (
+            "hvac_shutdown_loss"
+            if config.target == LOSS_TARGET
+            else "hvac_shutdown"
+        ),
         str(config.room_id),
         config.serial,
         configuration.fingerprint(),
         FEATURE_VERSION,
         running_set=config.running_set,
+        input_mode=config.input_mode,
     )
     return _make_frame(samples, configuration, config, source)
+
+
+def _shutdown_window(
+    config: HvacShutdownSourceConfig, now: datetime
+) -> TimeWindow:
+    """按指定历史截止时刻或训练时刻生成回看区间。Args: config, now。"""
+    try:
+        end = (config.until or now).astimezone(UTC)
+        start = end - timedelta(days=config.lookback_days)
+    except OverflowError as error:
+        raise OperatorError("历史窗口超出支持的日期范围") from error
+    if end > now:
+        raise OperatorError("历史窗口结束时刻不能晚于训练时刻")
+    return TimeWindow(start=start, end=end)
+
+
+def _shutdown_samples(
+    observations: Sequence[ShutdownObservation],
+    config: HvacShutdownSourceConfig,
+    frames: Sequence[Frame],
+    units: Sequence[RoomUnit],
+    timezone: str,
+) -> list[_Sample]:
+    """取所选时长的已知标签和全停前可用的条件。
+
+    Args: observations, config, frames, units, timezone。
+    """
+    samples: list[_Sample] = []
+    positions = (
+        {frame.ts: i for i, frame in enumerate(frames)}
+        if config.input_mode == "trend_5m"
+        else {}
+    )
+    for observed in observations:
+        minutes = (
+            observed.loss_minutes
+            if config.target == LOSS_TARGET
+            else observed.hold_minutes
+        )
+        if minutes is None:
+            continue
+        preceding = observed.preceding
+        trend = None
+        if config.input_mode == "trend_5m":
+            end = positions[preceding.ts] + 1
+            trend = shutdown_trend(
+                frames[max(0, end - TREND_FRAME_COUNT) : end],
+                units,
+                preceding.running,
+                timezone=timezone,
+            )
+            if trend is None:
+                continue
+        conditions = StartConditions(
+            started_at=observed.started_at,
+            running_set=tuple(sorted(preceding.running)),
+            idle_minutes=None,
+            readings=preceding.readings,
+            shutdown_trend=trend,
+        )
+        samples.append((conditions, minutes))
+    if config.target == LOSS_TARGET and not samples:
+        raise OperatorError("没有同时具备所选停前特征与首次实测失标标签的事件")
+    return samples
 
 
 def _make_frame(
@@ -209,17 +299,18 @@ def _make_frame(
     selected = _select_samples(samples, units, config.selected_set)
     retained = selected[-config.row_limit :]
     names = feature_names(units)
-    positions = tuple(
-        at for at, name in enumerate(names) if name not in _UNAVAILABLE
-    )
-    target = (
-        STARTUP_TARGET if source.kind == "hvac_startup" else SHUTDOWN_TARGET
-    )
+    positions = _feature_positions(names, config)
+    target = _TARGETS[source.kind]
     return HvacFrame(
         columns=(
             *(
                 FrameColumn(names[at], names[at], DTYPE_NUMBER)
                 for at in positions
+            ),
+            *(
+                FrameColumn(name, name, DTYPE_NUMBER)
+                for name in TREND_COLUMNS
+                if source.input_mode == "trend_5m"
             ),
             FrameColumn(target, target, DTYPE_NUMBER, unit="min"),
         ),
@@ -237,6 +328,21 @@ def _make_frame(
             is_truncated=len(retained) < len(selected),
         ),
         source=source,
+    )
+
+
+def _feature_positions(
+    names: Sequence[str], config: HvacSourceConfig
+) -> tuple[int, ...]:
+    """保留可在推理时取得的所选特征。Args: names, config。"""
+    if config.feature_set == "room":
+        return tuple(
+            at
+            for at, name in enumerate(names)
+            if name in _ROOM_FEATURES or name.startswith(("run_", "winter_"))
+        )
+    return tuple(
+        at for at, name in enumerate(names) if name not in _UNAVAILABLE
     )
 
 
@@ -284,5 +390,6 @@ def _row(
             values[at] if math.isfinite(values[at]) else None
             for at in positions
         ),
+        *(conditions.shutdown_trend or ()),
         float(minutes),
     )

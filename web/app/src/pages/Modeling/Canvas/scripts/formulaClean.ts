@@ -480,7 +480,13 @@ function hvacStartupRows(context: FormulaContext): FormulaSpec {
 }
 
 function hvacShutdownRows(context: FormulaContext): FormulaSpec {
-  return hvacRows(context, '停机', '全停后连续达标的已观测分钟数')
+  return hvacRows(
+    context,
+    '停机',
+    context.config['target'] === 'loss_minutes'
+      ? '从全停到首次实测失标的分钟数'
+      : '全停后连续达标的已观测分钟数',
+  )
 }
 
 function hvacRows(

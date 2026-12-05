@@ -31,7 +31,10 @@ from platform_server.apps.modeling.operators.hvac_source import (
     HvacStartupSource,
     HvacStartupSourceConfig,
 )
-from platform_server.apps.modeling.services.hvac_frame import _make_frame
+from platform_server.apps.modeling.services.hvac_frame import (
+    _make_frame,
+    _shutdown_window,
+)
 
 _ROOM_ID = UUID("00000000-0000-0000-0000-000000000001")
 _START = datetime(2026, 9, 1, tzinfo=UTC)
@@ -95,6 +98,30 @@ def test_single_unit_source_uses_only_exact_observations() -> None:
     assert frame.source == source
 
 
+def test_shutdown_history_requires_a_bounded_past_window() -> None:
+    config = HvacShutdownSourceConfig(room_id=_ROOM_ID)
+    window = _shutdown_window(config, _START)
+    assert window.start == _START - timedelta(days=14)
+    assert window.end == _START
+    with pytest.raises(ValidationError, match="timezone"):
+        HvacShutdownSourceConfig.model_validate(
+            {"room_id": _ROOM_ID, "until": "2026-08-14T00:00:00"}
+        )
+    for at in ("2026-12-31T00:00:00Z", "0001-01-01T00:00:00Z"):
+        invalid = HvacShutdownSourceConfig.model_validate(
+            {"room_id": _ROOM_ID, "until": at}
+        )
+        with pytest.raises(OperatorError, match="历史窗口"):
+            _shutdown_window(invalid, _START)
+
+
+def test_censored_hold_target_rejects_trend_mode() -> None:
+    with pytest.raises(ValidationError, match="仅适用于首次失标"):
+        HvacShutdownSourceConfig.model_validate(
+            {"room_id": _ROOM_ID, "input_mode": "trend_5m"}
+        )
+
+
 def test_single_unit_source_refuses_to_manufacture_training_rows() -> None:
     config = _configuration()
     source = HvacSourceContract(
@@ -107,6 +134,35 @@ def test_single_unit_source_refuses_to_manufacture_training_rows() -> None:
             HvacSourceConfig(room_id=_ROOM_ID, serial="K02"),
             source,
         )
+
+
+def test_loss_source_freezes_exact_target_without_hold_label() -> None:
+    configuration = _configuration()
+    config = HvacShutdownSourceConfig.model_validate(
+        {"room_id": _ROOM_ID, "target": "loss_minutes", "feature_set": "room"}
+    )
+    assert HvacShutdownSourceConfig(room_id=_ROOM_ID).target == "hold_minutes"
+    source = HvacSourceContract(
+        "hvac_shutdown_loss",
+        str(_ROOM_ID),
+        None,
+        configuration.fingerprint(),
+        4,
+    )
+    frame = _make_frame(
+        [(_conditions(("K01",), 1), 7)], configuration, config, source
+    )
+    assert frame.values_of("loss_minutes") == [7.0]
+    assert "hold_minutes" not in frame.keys
+    assert "duration_minutes" not in frame.keys
+    assert "fresh_air_temp" not in frame.keys
+    assert frame.values_of("run_K02") == [0.0]
+    assert frame.values_of("temp_spread") == [4.0]
+    operator = HvacShutdownSource(config)
+    operator.run({PREFETCHED_KEY: frame})
+    fitted = operator.dump_fitted()
+    assert fitted is not None
+    assert fitted["kind"] == "hvac_shutdown_loss"
 
 
 def test_startup_source_preserves_explicit_precomputed_batch_provenance() -> (

@@ -26,7 +26,11 @@ export const CARD_CONFIG_FIELDS: Readonly<Record<string, readonly string[]>> = {
   ledger_source: ['table_code', 'since until'],
   bdm_source: ['identifiers', 'granularity interval_minutes'],
   hvac_startup_source: ['room_id serial running_set', 'precomputed_batch_id'],
-  hvac_shutdown_source: ['room_id serial running_set', 'lookback_days'],
+  hvac_shutdown_source: [
+    'room_id serial running_set',
+    'target',
+    'lookback_days until',
+  ],
   ledger_join: ['how', 'tolerance_ms'],
   key_join: ['left_key right_key', 'how'],
   concat_rows: ['columns_mode'],
