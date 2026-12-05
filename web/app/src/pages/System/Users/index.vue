@@ -25,6 +25,7 @@ import PermGuard from '@/components/PermGuard.vue'
 import { AppShell } from '@/components/layout'
 import { describeError, useAsyncList } from '@/composables/useAsyncList'
 import { useViewMode } from '@/composables/useViewMode'
+import { useAuthStore } from '@/stores/auth'
 import { formatDateTime } from '@/utils/datetime'
 import UserFormDialog from './components/UserFormDialog.vue'
 import AssignRoleDialog from './components/AssignRoleDialog.vue'
@@ -58,6 +59,12 @@ const SORT_FIELDS: Record<string, string> = {
 
 const toast = useToast()
 const confirm = useConfirm()
+const auth = useAuthStore()
+
+const CREATE_USER_CODES = [
+  PERMISSION_CODES.userManage,
+  PERMISSION_CODES.userGrant,
+]
 
 const filters = ref({ q: '', roleId: '', active: '' })
 
@@ -95,6 +102,11 @@ const list = useAsyncList<UserListItem>((query) => {
 
 const editing = ref<UserListItem | null>(null)
 const formOpen = ref(false)
+const canOpenForm = computed(() =>
+  auth.can(
+    editing.value === null ? CREATE_USER_CODES : [PERMISSION_CODES.userManage],
+  ),
+)
 const roleDialogFor = ref<UserListItem | null>(null)
 const permDialogFor = ref<UserListItem | null>(null)
 const resetDialogFor = ref<UserListItem | null>(null)
@@ -131,11 +143,10 @@ async function afterWrite(message: string): Promise<void> {
 }
 
 async function toggleActive(user: UserListItem): Promise<void> {
-  // 停用即刻踢掉对方所有会话，先问；启用没有副作用，不问
   if (user.is_active) {
     const ok = await confirm.ask({
       title: '停用账号',
-      message: `停用后「${user.username}」立刻不能登录，已登录的会话也会失效。`,
+      message: `停用后，「${user.username}」无法登录或续期。重新启用后需要重新登录才能开启新会话。`,
       confirmText: '停用',
       danger: true,
     })
@@ -173,7 +184,7 @@ onMounted(async () => {
 <template>
   <AppShell title="用户管理" subtitle="账号、角色与直权">
     <template #actions>
-      <PermGuard :codes="[PERMISSION_CODES.userManage]" explain>
+      <PermGuard :codes="CREATE_USER_CODES">
         <DtButton
           size="sm"
           variant="solid"
@@ -183,6 +194,9 @@ onMounted(async () => {
         >
           新建用户
         </DtButton>
+        <template #fallback>
+          <DtTag size="sm">建号需用户管理和授权权限</DtTag>
+        </template>
       </PermGuard>
     </template>
 
@@ -272,6 +286,7 @@ onMounted(async () => {
     </div>
 
     <UserFormDialog
+      v-if="canOpenForm"
       v-model="formOpen"
       :user="editing"
       :roles="roles"

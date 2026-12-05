@@ -81,6 +81,16 @@ describe('导航清单', () => {
     }
   })
 
+  it.each([
+    ['/system/roles', ['user:view', 'role:manage']],
+    ['/system/permissions', ['user:view', 'role:manage', 'route_rule:manage']],
+  ])('%s 允许单独持任一对应权限码的账号访问', (path, permissions) => {
+    expect(router.resolve(path).meta).toMatchObject({
+      permissions,
+      permissionMode: 'any',
+    })
+  })
+
   it('每条要权限的固定路由都进得了导航，或者被明确豁免', () => {
     // ⚠ 这条守的是**反方向**：只钉「导航项→路由」的话，一个有路由、没导航项
     // 的页面在界面上完全不存在，而 typecheck、lint、全部单测一律放行——

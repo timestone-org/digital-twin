@@ -16,6 +16,7 @@ import {
   DtModal,
   DtNotice,
   DtSelect,
+  DtSpinner,
 } from '@dt/ui'
 
 import { useFormDirty } from '@/composables/useFormDirty'
@@ -78,13 +79,12 @@ const isEdit = computed(() => props.rule !== null)
 
 watch(
   () => props.modelValue,
-  async (open) => {
+  (open) => {
     if (!open) return
     error.value = null
     form.value = toForm(props.rule)
     selected.value = new Set(props.rule?.permission_codes ?? [])
-    await catalog.ensure()
-    error.value = catalog.error.value
+    void catalog.ensure()
   },
   // ⚠ immediate：组件在「已经是打开态」时被挂载（深链、或标记与挂载同一 tick）
   // 时，只监听变化的 watch 一次都不会跑，表单会是空的。
@@ -95,6 +95,7 @@ watch(
 const PRIORITY_PATTERN = /^\d+$/
 
 async function onSubmit(): Promise<void> {
+  if (busy.value || !catalog.ready.value) return
   // ⚠ 输入框是文本：不拦的话空串经 Number 变成 0（最后才判），乱写变成 NaN 发成 null
   if (!PRIORITY_PATTERN.test(String(form.value.priority).trim())) {
     error.value = '优先级要填非负整数'
@@ -181,7 +182,12 @@ async function onSubmit(): Promise<void> {
             （一个都不选 = 任意已登录用户放行，并非匿名放行）
           </span>
         </p>
+        <DtNotice v-if="catalog.error.value" intent="danger">
+          {{ catalog.error.value }}
+        </DtNotice>
+        <DtSpinner v-else-if="!catalog.ready.value" label="读取权限目录" />
         <PermissionCodePicker
+          v-else
           v-model="selected"
           :groups="catalog.groups.value"
         />
@@ -198,7 +204,13 @@ async function onSubmit(): Promise<void> {
       >
         取消
       </DtButton>
-      <DtButton :loading="busy" @click="onSubmit">保存</DtButton>
+      <DtButton
+        :loading="busy"
+        :disabled="!catalog.ready.value"
+        @click="onSubmit"
+      >
+        保存
+      </DtButton>
     </template>
   </DtModal>
 </template>

@@ -6,7 +6,7 @@
  */
 import { ref, watch } from 'vue'
 import type { RoleSummary } from '@dt/contracts'
-import { DtButton, DtModal, DtNotice } from '@dt/ui'
+import { DtButton, DtModal, DtNotice, DtSpinner } from '@dt/ui'
 
 import * as admin from '@/api/admin'
 import { describeError } from '@/composables/useAsyncList'
@@ -23,12 +23,11 @@ const error = ref<string | null>(null)
 
 watch(
   () => props.role,
-  async (role) => {
+  (role) => {
     error.value = null
     if (!role) return
     selected.value = new Set(role.permissions)
-    await catalog.ensure()
-    error.value = catalog.error.value
+    void catalog.ensure()
   },
   // ⚠ immediate：组件在「已经是打开态」时被挂载（深链、或标记与挂载同一 tick）
   // 时，只监听变化的 watch 一次都不会跑，表单会是空的。
@@ -37,7 +36,7 @@ watch(
 
 async function onSubmit(): Promise<void> {
   const role = props.role
-  if (!role) return
+  if (!role || busy.value || !catalog.ready.value) return
   busy.value = true
   error.value = null
   try {
@@ -63,14 +62,28 @@ async function onSubmit(): Promise<void> {
     "
     @update:model-value="emit('close')"
   >
-    <PermissionCodePicker v-model="selected" :groups="catalog.groups.value" />
+    <DtNotice v-if="catalog.error.value" intent="danger">
+      {{ catalog.error.value }}
+    </DtNotice>
+    <DtSpinner v-else-if="!catalog.ready.value" label="读取权限目录" />
+    <PermissionCodePicker
+      v-else
+      v-model="selected"
+      :groups="catalog.groups.value"
+    />
     <DtNotice v-if="error" intent="danger">{{ error }}</DtNotice>
 
     <template #footer>
       <DtButton variant="ghost" intent="neutral" @click="emit('close')">
         取消
       </DtButton>
-      <DtButton :loading="busy" @click="onSubmit">保存</DtButton>
+      <DtButton
+        :loading="busy"
+        :disabled="!catalog.ready.value"
+        @click="onSubmit"
+      >
+        保存
+      </DtButton>
     </template>
   </DtModal>
 </template>

@@ -18,13 +18,14 @@ import * as admin from '@/api/admin'
 import { describeError } from '@/composables/useAsyncList'
 import type { RoleFormTask } from '../scripts/roleFormTask'
 import RolePermissionsField from './RolePermissionsField.vue'
+import { usePermissionCatalog } from '@/features/permissions/usePermissionCatalog'
 
 const props = defineProps<{ task: RoleFormTask | null }>()
 const emit = defineEmits<{ close: []; saved: [message: string] }>()
 
 const form = ref({ name: '', description: '' })
 const codes = ref<Set<string>>(new Set())
-const codesReady = ref(true)
+const catalog = usePermissionCatalog()
 const busy = ref(false)
 const error = ref<string | null>(null)
 
@@ -51,7 +52,6 @@ watch(
   () => props.task,
   (task) => {
     error.value = null
-    codesReady.value = true
     if (task === null) return
     if (task.mode === 'edit') {
       form.value = {
@@ -100,7 +100,7 @@ async function onSubmit(): Promise<void> {
   if (busy.value) return
   const task = props.task
   if (task === null) return
-  if (task.mode === 'create' && !codesReady.value) return
+  if (task.mode === 'create' && !catalog.ready.value) return
   busy.value = true
   error.value = null
   try {
@@ -139,7 +139,7 @@ async function onSubmit(): Promise<void> {
         <h3 class="m-0 mb-2 text-xs font-semibold text-text-secondary">
           权限码
         </h3>
-        <RolePermissionsField v-model="codes" @ready="codesReady = $event" />
+        <RolePermissionsField v-model="codes" />
       </section>
 
       <DtNotice v-if="error" intent="danger">{{ error }}</DtNotice>
@@ -153,7 +153,7 @@ async function onSubmit(): Promise<void> {
       </DtButton>
       <DtButton
         :loading="busy"
-        :disabled="!isEdit && !codesReady"
+        :disabled="!isEdit && !catalog.ready.value"
         @click="onSubmit"
       >
         保存

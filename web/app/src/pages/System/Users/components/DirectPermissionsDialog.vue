@@ -22,6 +22,7 @@ const emit = defineEmits<{ close: []; saved: [message: string] }>()
 
 const catalog = usePermissionCatalog()
 const roleCodes = ref<Set<string>>(new Set())
+const roleOnlyCodes = ref<Set<string>>(new Set())
 const selected = ref<Set<string>>(new Set())
 const loading = ref(false)
 /** 详情已到位。没到位就提交等于用空集覆盖，故它同时是保存按钮的开关。 */
@@ -40,6 +41,7 @@ watch(
     ready.value = false
     selected.value = new Set()
     roleCodes.value = new Set()
+    roleOnlyCodes.value = new Set()
     if (!user) {
       raced.cancel()
       return
@@ -57,6 +59,9 @@ watch(
           }
           selected.value = new Set(detail.direct_permissions)
           roleCodes.value = new Set(detail.role_permissions)
+          roleOnlyCodes.value = new Set(
+            detail.role_permissions.filter((code) => !selected.value.has(code)),
+          )
           ready.value = true
         },
         fail: (caught) => (error.value = describeError(caught)),
@@ -93,7 +98,7 @@ async function onSubmit(): Promise<void> {
     width="52rem"
     :description="
       user
-        ? `目标账号：${user.username}。提交的即为最终集合，未勾选的会被移除`
+        ? `目标账号：${user.username}。勾选表示单独授予的直权，标有「角色已含」的权限仍由角色授予。`
         : undefined
     "
     @update:model-value="emit('close')"
@@ -110,8 +115,8 @@ async function onSubmit(): Promise<void> {
       <PermissionCodePicker
         v-model="selected"
         :groups="catalog.groups.value"
-        :locked="roleCodes"
-        locked-label="角色已含"
+        :locked="roleOnlyCodes"
+        :inherited="roleCodes"
       />
       <DtNotice v-if="error" intent="danger">{{ error }}</DtNotice>
     </template>

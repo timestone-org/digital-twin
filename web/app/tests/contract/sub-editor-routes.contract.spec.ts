@@ -9,12 +9,14 @@
  * 最后把「按钮 → 入口 → 真路由表」这一段整个走一遍：三条静态检查各自都绿、
  * 连起来仍可能跳不动（面板没画按钮、参数没喂上），只有点一次才看得出来。
  */
+import { PERMISSION_CODES } from '@dt/contracts'
 import type { DashboardNodePayload, ModuleManifest } from '@dt/contracts'
 import {
   __resetConfigControls,
   listModules,
   registerBuiltinModules,
 } from '@dt/modules'
+import { isAllowed } from '@dt/security'
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { computed, defineComponent, h } from 'vue'
@@ -125,6 +127,22 @@ describe('子编辑器的声明', () => {
       expect(keys).toContain(subEditor.configKey)
     },
   )
+})
+
+it.each([
+  'dashboard-editor',
+  ...declared.map(({ subEditor }) => subEditor.routeName),
+])('%s 同时要求读取与编辑大屏权限', (name) => {
+  const route = routes.find((item) => item.name === name)
+  const required = route?.meta?.permissions ?? []
+  const mode = route?.meta?.permissionMode
+  const { dashboardView, dashboardEdit } = PERMISSION_CODES
+
+  expect(isAllowed(new Set([dashboardView]), required, mode)).toBe(false)
+  expect(isAllowed(new Set([dashboardEdit]), required, mode)).toBe(false)
+  expect(
+    isAllowed(new Set([dashboardView, dashboardEdit]), required, mode),
+  ).toBe(true)
 })
 
 describe('入口真的跳得过去', () => {

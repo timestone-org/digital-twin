@@ -259,14 +259,18 @@ const ALL_NAV_ITEMS: readonly NavItem[] = [
         label: '角色管理',
         icon: 'shield-check',
         to: '/system/roles',
-        permission: [PERMISSION_CODES.userView],
+        permission: [PERMISSION_CODES.userView, PERMISSION_CODES.roleManage],
       },
       {
         key: 'permissions',
         label: '权限目录',
         icon: 'key-round',
         to: '/system/permissions',
-        permission: [PERMISSION_CODES.userView, PERMISSION_CODES.roleManage],
+        permission: [
+          PERMISSION_CODES.userView,
+          PERMISSION_CODES.roleManage,
+          PERMISSION_CODES.routeRuleManage,
+        ],
       },
       {
         key: 'route-rules',
