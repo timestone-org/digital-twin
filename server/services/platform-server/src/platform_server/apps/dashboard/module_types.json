@@ -14113,6 +14113,15 @@
           "step": 1
         },
         {
+          "key": "showTimeGrid",
+          "label": "显示时间网格线",
+          "type": "boolean",
+          "default": false,
+          "group": "坐标轴",
+          "help": "在时间轴刻度处绘制竖向网格线。",
+          "span": "half"
+        },
+        {
           "key": "yScale",
           "label": "数值轴自适应",
           "type": "boolean",
@@ -14147,6 +14156,30 @@
           "default": true,
           "group": "图例与数值标签",
           "span": "half"
+        },
+        {
+          "key": "legendPosition",
+          "label": "图例位置",
+          "type": "enum",
+          "default": "bottom",
+          "options": [
+            {
+              "value": "bottom",
+              "label": "底部"
+            },
+            {
+              "value": "top",
+              "label": "顶部"
+            }
+          ],
+          "group": "图例与数值标签",
+          "span": "half",
+          "when": {
+            "key": "showLegend",
+            "in": [
+              true
+            ]
+          }
         },
         {
           "key": "showTooltip",
@@ -14357,9 +14390,11 @@
             "showSymbol": false,
             "symbolSize": 6,
             "showDataZoom": false,
+            "showTimeGrid": false,
             "yScale": true,
             "boundaryGap": false,
             "showLegend": true,
+            "legendPosition": "bottom",
             "showTooltip": true,
             "showValueLabel": false,
             "animation": false,
@@ -14387,9 +14422,11 @@
             "showSymbol": false,
             "symbolSize": 6,
             "showDataZoom": false,
+            "showTimeGrid": false,
             "yScale": false,
             "boundaryGap": false,
             "showLegend": true,
+            "legendPosition": "bottom",
             "showTooltip": true,
             "showValueLabel": false,
             "animation": false,
@@ -14417,9 +14454,11 @@
             "showSymbol": false,
             "symbolSize": 4,
             "showDataZoom": true,
+            "showTimeGrid": false,
             "yScale": true,
             "boundaryGap": false,
             "showLegend": false,
+            "legendPosition": "bottom",
             "showTooltip": true,
             "showValueLabel": false,
             "animation": false,
@@ -14748,6 +14787,20 @@
           "span": "half"
         },
         {
+          "key": "centerSceneControls",
+          "label": "底部操作栏居中",
+          "type": "boolean",
+          "group": "运行态",
+          "help": "将底部的场景工具、视点和其它操作收在画面中央。视点采用下拉方式时可减少占用空间。",
+          "span": "half",
+          "when": {
+            "key": "controlsAtBottom",
+            "in": [
+              true
+            ]
+          }
+        },
+        {
           "key": "showStructureTree",
           "label": "结构树",
           "type": "boolean",
@@ -14899,6 +14952,7 @@
         "showSceneTools",
         "collapseSceneTools",
         "controlsAtBottom",
+        "centerSceneControls",
         "showStructureTree",
         "navigationMode",
         "twin"

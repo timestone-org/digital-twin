@@ -58,6 +58,7 @@ export default defineModule({
     'showSceneTools',
     'collapseSceneTools',
     'controlsAtBottom',
+    'centerSceneControls',
     'showStructureTree',
     'navigationMode',
     TWIN_CONFIG_KEY,
@@ -139,6 +140,15 @@ export default defineModule({
       span: 'half',
       default: false,
       help: '将视角和场景工具收到底部。场景配有信息牌时可一键隐藏或恢复读数牌。',
+    },
+    {
+      key: 'centerSceneControls',
+      label: '底部操作栏居中',
+      type: 'boolean',
+      group: '运行态',
+      span: 'half',
+      when: { key: 'controlsAtBottom', in: [true] },
+      help: '将底部的场景工具、视点和其它操作收在画面中央。视点采用下拉方式时可减少占用空间。',
     },
     {
       key: 'showStructureTree',

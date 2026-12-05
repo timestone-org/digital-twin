@@ -121,6 +121,30 @@ describe('播放控件画不画', () => {
 })
 
 describe('按钮', () => {
+  it('底部居中时仍可操作漫游播放', async () => {
+    const wrapper = mountScene({ enabled: true, showControls: true })
+    try {
+      await wrapper.setProps({
+        showSceneTools: {
+          enabled: false,
+          bottom: true,
+          collapsed: false,
+          centered: true,
+        },
+      })
+      await flushPromises()
+      const controls = wrapper
+        .get('.twin-scene__controls--centered')
+        .get(CONTROLS)
+      const play = controls.get('.twin-roam__play')
+      expect(play.text()).toBe('播放漫游')
+      await play.trigger('click')
+      expect(play.text()).toBe('暂停漫游')
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
   it('导出期间只发起一次合成，失败可见并可重试', async () => {
     let rejectCapture: (reason: Error) => void = () => undefined
     const exportScene = vi.fn(

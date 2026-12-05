@@ -6,13 +6,14 @@ import TwinSceneTools from './TwinSceneTools.vue'
 import TwinStructurePanel from './TwinStructurePanel.vue'
 import TwinViewpointBar from './TwinViewpointBar.vue'
 import TwinRoamControls from './TwinRoamControls.vue'
+import type { SceneToolsLayout } from './panelVisibility'
 import type { StructureTree } from './useStructureTree'
 import type { RoamTourController } from './useRoamTour'
 import type { ViewpointSwitch } from './useViewpointSwitch'
 import type { TwinViewpointSwitcher } from '@dt/twin-config'
 
 const props = defineProps<{
-  layout: { enabled: boolean; bottom: boolean; collapsed: boolean }
+  layout: SceneToolsLayout
   tree: StructureTree | null
   viewpoints: ViewpointSwitch
   switcher: TwinViewpointSwitcher
@@ -28,12 +29,23 @@ const hasNavigation = computed(
     props.roam.showControls.value ||
     (props.layout.bottom && props.hasPanels),
 )
+const isCentered = computed(
+  () =>
+    props.layout.bottom &&
+    props.layout.centered === true &&
+    (props.layout.enabled || hasNavigation.value),
+)
 </script>
 <template>
   <div
     v-if="layout.enabled || tree || hasNavigation"
     class="twin-scene__controls"
-    :class="{ 'twin-scene__controls--bottom': layout.bottom }"
+    :class="{
+      'twin-scene__controls--bottom': layout.bottom,
+      'twin-scene__controls--centered': isCentered,
+    }"
+    :role="isCentered ? 'group' : undefined"
+    :aria-label="isCentered ? '场景操作' : undefined"
   >
     <TwinSceneTools
       v-if="layout.enabled"
@@ -54,8 +66,8 @@ const hasNavigation = computed(
           switcher.mode === 'buttons' && viewpoints.items.value.length > 0,
       }"
       data-test="twin-scene-toolbar"
-      :role="layout.bottom ? 'group' : undefined"
-      :aria-label="layout.bottom ? '场景操作' : undefined"
+      :role="layout.bottom && !isCentered ? 'group' : undefined"
+      :aria-label="layout.bottom && !isCentered ? '场景操作' : undefined"
     >
       <TwinViewpointBar
         v-if="viewpoints.items.value.length > 0"
@@ -89,6 +101,12 @@ const hasNavigation = computed(
   </div>
 </template>
 <style scoped lang="scss">
+@layer components {
+  :global(.twin-scene:has(> .twin-scene__controls--centered > .twin-tools)) {
+    container-type: size;
+  }
+}
+
 .twin-scene__controls,
 .twin-scene__navigation {
   display: contents;
@@ -147,5 +165,78 @@ const hasNavigation = computed(
 }
 .twin-scene__panel-toggle {
   min-width: 112px;
+}
+
+.twin-scene__controls--centered {
+  --twin-centered-control-height: var(--ctl-h-sm);
+
+  width: max-content;
+  max-width: calc(100% - 24px);
+  margin-inline: auto;
+  justify-content: center;
+  flex-wrap: wrap;
+
+  .twin-scene__navigation--dock {
+    --ctl-h-sm: var(--twin-centered-control-height);
+
+    margin-inline-start: 0;
+    justify-content: center;
+    padding: 0;
+    background: transparent;
+    border: 0;
+    box-shadow: none;
+  }
+
+  .twin-scene__navigation--dock :deep(.twin-viewpoints--dropdown) {
+    flex: 0 1 auto;
+    width: max-content;
+    min-width: min(8rem, 100%);
+    max-width: min(11rem, 100%);
+  }
+
+  :deep(.twin-tools) {
+    width: max-content;
+    max-width: 100%;
+    overflow: visible;
+    background: transparent;
+    border: 0;
+    box-shadow: none;
+    backdrop-filter: none;
+  }
+
+  :deep(.twin-tools .dt-disclosure__summary) {
+    box-sizing: border-box;
+    min-height: var(--twin-centered-control-height);
+    border-radius: var(--radius-md);
+  }
+
+  :deep(.twin-tools > .dt-disclosure__body) {
+    position: absolute;
+    inset: auto auto calc(100% + 6px) 50%;
+    box-sizing: border-box;
+    width: min(16.75rem, calc(100cqw - 24px));
+    // 100% 是整个操作栏的高度，换行也计入实际占用。
+    max-height: min(
+      60vh,
+      26rem,
+      max(0px, calc(100cqh - 100% - var(--twin-bottom-inset, 12px) - 14px))
+    );
+    padding: 8px;
+    overflow: auto;
+    transform: translateX(-50%);
+    background: var(--surface-overlay);
+    border: 1px solid var(--border-default);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--fx-shadow-modal);
+  }
+
+  &:not(:has(.twin-structure, .twin-scene__navigation--list)) {
+    align-items: center;
+    padding: 3px 4px;
+    background: var(--surface-overlay);
+    border: 1px solid var(--border-default);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--fx-shadow-modal);
+  }
 }
 </style>

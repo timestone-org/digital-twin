@@ -1,5 +1,5 @@
 /**
- * @fileoverview trend-chart 的取值表：画法、轴别与线型三组枚举，外加线宽与
+ * @fileoverview trend-chart 的取值表：画法、轴别、线型与图例位置，外加线宽与
  * 时间刻度分档的几个常量。清单的下拉与渲染侧的白名单共用这一份。
  * ⚠ 各抄一份的话，加一档必然有一边漏，表现是面板能选、渲染静默回落缺省档——
  * 「选了没反应」最常见的来源。
@@ -54,6 +54,13 @@ export const TREND_LINE_TYPES = [
 
 export type TrendLineType = (typeof TREND_LINE_TYPES)[number]['value']
 export const TREND_LINE_TYPE_VALUES = valuesOf(TREND_LINE_TYPES)
+
+export const TREND_LEGEND_POSITIONS = [
+  { value: 'bottom', label: '底部' },
+  { value: 'top', label: '顶部' },
+] as const satisfies readonly ConfigOption[]
+
+export const TREND_LEGEND_POSITION_VALUES = valuesOf(TREND_LEGEND_POSITIONS)
 
 /** 曲线宽度：1 在墙屏上远看断断续续，3 会把两条挨得近的线糊成一条。 */
 export const TREND_LINE_WIDTH = 2

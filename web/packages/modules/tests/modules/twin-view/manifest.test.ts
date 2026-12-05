@@ -51,6 +51,7 @@ describe('孪生清单的声明', () => {
       'showSceneTools',
       'collapseSceneTools',
       'controlsAtBottom',
+      'centerSceneControls',
       'showStructureTree',
       'navigationMode',
       TWIN_CONFIG_KEY,
@@ -69,6 +70,15 @@ describe('孪生清单的分组', () => {
   // ⚠ 给了 default 会 materialize 进每一次渲染，等于把存量大屏统统打开工具条
   it('工具条开关刻意不给 default，缺省即不显示', () => {
     expect(field('showSceneTools')?.default).toBeUndefined()
+  })
+
+  it('场景工具居中只有底部操作栏开启才可配置，且缺省关闭', () => {
+    expect(field('centerSceneControls')).toMatchObject({
+      type: 'boolean',
+      group: '运行态',
+      when: { key: 'controlsAtBottom', in: [true] },
+    })
+    expect(field('centerSceneControls')?.default).toBeUndefined()
   })
 
   it('每个字段都落在自己那一组里', () => {

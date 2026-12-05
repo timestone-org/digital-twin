@@ -1268,6 +1268,97 @@ describe('视点切换控件', () => {
     wrapper.unmount()
   })
 
+  it('居中操作栏保持工具、命名视点和信息牌的操作顺序', async () => {
+    const wrapper = mountScene({
+      showSceneTools: {
+        enabled: true,
+        bottom: true,
+        collapsed: true,
+        centered: true,
+      },
+      config: normalizeTwinConfig({
+        ...withViewpoints({ mode: 'dropdown' }),
+        panels: [{ id: 'overview' }],
+      }),
+    })
+    try {
+      await flushPromises()
+      const dock = wrapper.get('.twin-scene__controls--centered')
+      expect(dock.attributes('aria-label')).toBe('场景操作')
+      const focusOrder = dock.findAll(
+        'summary, [aria-label="视点切换"], [data-test="toggle-world-panels"]',
+      )
+      expect(focusOrder.map((control) => control.element.tagName)).toEqual([
+        'SUMMARY',
+        'BUTTON',
+        'BUTTON',
+      ])
+      expect(dock.get('[aria-label="视点切换"]').text()).toContain('总览')
+      const tools = dock.get('summary')
+      await tools.trigger('click')
+      expect(tools.attributes('aria-expanded')).toBe('true')
+      const panels = dock.get('[data-test="toggle-world-panels"]')
+      await panels.trigger('click')
+      expect(panels.attributes('aria-pressed')).toBe('false')
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('只有结构树时不会多画一个居中操作栏', async () => {
+    const wrapper = mountScene({
+      showSceneTools: {
+        enabled: false,
+        bottom: true,
+        collapsed: false,
+        centered: true,
+      },
+      showStructureTree: true,
+    })
+    try {
+      await flushPromises()
+      expect(wrapper.find('[data-test="twin-structure-panel"]').exists()).toBe(
+        true,
+      )
+      expect(wrapper.find('.twin-scene__controls--centered').exists()).toBe(
+        false,
+      )
+      expect(wrapper.find('[data-test="twin-scene-toolbar"]').exists()).toBe(
+        false,
+      )
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it.each([undefined, false])(
+    '旧底部配置不启用居中样式（%s）',
+    async (centered) => {
+      const wrapper = mountScene({
+        showSceneTools: {
+          enabled: true,
+          bottom: true,
+          collapsed: true,
+          ...(centered === undefined ? {} : { centered }),
+        },
+        config: withViewpoints({ mode: 'dropdown' }),
+      })
+      try {
+        await flushPromises()
+        expect(wrapper.find('.twin-scene__controls--centered').exists()).toBe(
+          false,
+        )
+        expect(
+          wrapper
+            .get('[data-test="twin-scene-toolbar"]')
+            .attributes('aria-label'),
+        ).toBe('场景操作')
+      } finally {
+        wrapper.unmount()
+      }
+    },
+  )
+
   it('开关关着时一个控件都不画', async () => {
     const wrapper = mountScene()
     await flushPromises()

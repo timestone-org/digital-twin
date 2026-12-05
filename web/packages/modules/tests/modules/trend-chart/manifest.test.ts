@@ -179,6 +179,21 @@ describe('配置面', () => {
     expect(field('showSymbol')?.default).toBe(false)
   })
 
+  it('图例位置与时间网格沿用旧配置的外观作为默认值', () => {
+    expect(field('legendPosition')).toMatchObject({
+      type: 'enum',
+      group: GROUP.annotations,
+      default: 'bottom',
+      when: { key: 'showLegend', in: [true] },
+    })
+    expect(optionValues(field('legendPosition'))).toEqual(['bottom', 'top'])
+    expect(field('showTimeGrid')).toMatchObject({
+      type: 'boolean',
+      group: GROUP.axis,
+      default: false,
+    })
+  })
+
   it('空态文案与逐条小数位的缺省：一个有兜底，一个刻意留空', () => {
     expect(field('emptyText')?.default).toBe(TREND_EMPTY_TEXT)
     expect(itemField('precision')?.default).toBeUndefined()

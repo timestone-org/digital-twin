@@ -12,6 +12,7 @@ export interface SceneToolsLayout {
   enabled: boolean
   bottom: boolean
   collapsed: boolean
+  centered?: boolean
 }
 
 function currentCamera(config: TwinConfig, id: string): string {

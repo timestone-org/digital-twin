@@ -57,6 +57,7 @@ import {
   SPAN_SECOND_LIMIT_MS,
   SPAN_YEAR_MS,
   TREND_AXIS_GAP,
+  TREND_LEGEND_POSITION_VALUES,
   TREND_LINE_TYPE_VALUES,
   TREND_LINE_WIDTH,
   TREND_STYLE_VALUES,
@@ -66,6 +67,14 @@ import { spanOf, type SeriesView } from './series'
 
 /** 图例与刻度的字号，与 chartKit 各处缺省同值。 */
 const LABEL_FONT_SIZE = 11
+
+/** 顶部图例的内边距与绘图区净空。 */
+const TOP_LEGEND_SPACING = 24
+
+/** 右上角堆叠告警按钮的留白。 */
+const STACK_NOTICE_INSET = 24
+
+type LegendPlacement = (typeof TREND_LEGEND_POSITION_VALUES)[number] | 'hidden'
 
 /** 提示框里名字与读数之间那个分隔。 */
 const JOIN = '：'
@@ -325,7 +334,9 @@ function timeAxis(
       ? { show: false }
       : { lineStyle: { ...withColor(theme.axisLine) } },
     axisTick: { show: false },
-    splitLine: { show: false },
+    splitLine: readBoolean(config.showTimeGrid, false)
+      ? { show: true, lineStyle: withColor(theme.splitLine) }
+      : { show: false },
     nameTextStyle: {
       fontSize: readNumber(config.axisNameFontSize, LABEL_FONT_SIZE),
       ...withColor(theme.textMuted),
@@ -535,20 +546,24 @@ function trendSeries(
 }
 
 /**
- * 绘图区的边距。刻度文字与轴名收在留白之内那一档由 `cartesianGrid` 缺省给出。
- * ⚠ 开了缩放条时底部让出来的高度由 `bottomBand` 一处算：图例与滑块都锚在画布底，
- * 各让各的会让选窗条横穿图例的字。
- * @param showLegend 图例开着没有
+ * 为图例与缩放条预留绘图区边距。
+ * ⚠ 底部图例与滑块共用一条留白，由 `bottomBand` 统一计算。
+ * @param legendPlacement 图例位置或隐藏状态
  * @param showZoom 缩放条开着没有
  * @param band 底部那条带子里各自的位置
+ * @param legendFontSize 图例字号
  */
 function gridOf(
-  showLegend: boolean,
+  legendPlacement: LegendPlacement,
   showZoom: boolean,
   band: BottomBand,
+  legendFontSize: number,
 ): OptionFragment {
   return cartesianGrid({
-    legend: showLegend,
+    legend: legendPlacement === 'bottom',
+    ...(legendPlacement === 'top'
+      ? { top: Math.max(0, Math.round(legendFontSize)) + TOP_LEGEND_SPACING }
+      : {}),
     ...(showZoom ? { bottom: band.grid } : {}),
   })
 }
@@ -573,13 +588,16 @@ function tooltipOf(
 function legendOf(
   views: readonly SeriesView[],
   layout: TrendLayout,
-  showLegend: boolean,
+  legendPlacement: LegendPlacement,
   fontSize: number,
 ): OptionFragment {
-  if (!showLegend) return { show: false }
+  if (legendPlacement === 'hidden') return { show: false }
+  const top = legendPlacement === 'top'
   return legendStyle(layout.theme, {
     data: legendData(views, layout.theme, layout),
     fontSize,
+    ...(top ? { top: 0 } : {}),
+    ...(top && !layout.stackAligned ? { right: STACK_NOTICE_INSET } : {}),
   })
 }
 
@@ -597,11 +615,16 @@ export function buildTrendOption(
   resolve: ColorResolver,
 ): ECOption {
   const palette = resolvePalette(config, theme, resolve)
-  const showLegend = readBoolean(config.showLegend, true)
+  const legendPlacement = readBoolean(config.showLegend, true)
+    ? readEnum(config.legendPosition, TREND_LEGEND_POSITION_VALUES, 'bottom')
+    : 'hidden'
   const showZoom = readBoolean(config.showDataZoom, false)
   const dualAxis = views.some((view) => view.axis === 'right')
   const legendFontSize = readNumber(config.legendFontSize, LABEL_FONT_SIZE)
-  const band = bottomBand({ legend: showLegend, legendFontSize })
+  const band = bottomBand({
+    legend: legendPlacement === 'bottom',
+    legendFontSize,
+  })
   const style = readEnum(config.chartStyle, TREND_STYLE_VALUES, 'line')
   const stackAligned = stackWarningOf(config, views) === ''
   const layout: TrendLayout = {
@@ -615,9 +638,9 @@ export function buildTrendOption(
   return {
     ...TRANSPARENT_BG,
     ...animationOpts(config),
-    grid: gridOf(showLegend, showZoom, band),
+    grid: gridOf(legendPlacement, showZoom, band, legendFontSize),
     tooltip: tooltipOf(config, views, theme),
-    legend: legendOf(views, layout, showLegend, legendFontSize),
+    legend: legendOf(views, layout, legendPlacement, legendFontSize),
     xAxis: timeAxis(config, theme, spanOf(views)),
     yAxis: valueAxes(
       config,
