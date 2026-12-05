@@ -1,9 +1,12 @@
 """停机趋势只用可同步重建的关机前读数。"""
 
+import uuid
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from unittest.mock import AsyncMock, MagicMock, create_autospec
 
+import pytest
 
 from lib.errors import DependencyUnavailable
 from platform_server.apps.hvac.modeling.features import StartConditions
@@ -14,7 +17,13 @@ from platform_server.apps.hvac.rooms import (
     MetricBand,
     RoomUnit,
 )
+from platform_server.apps.hvac.schemas import (
+    LiveReadingsOut,
+    LiveReadingValuesOut,
+    LiveUnitReadingOut,
+)
 from platform_server.apps.hvac.seasons import WinterPeriod
+from platform_server.apps.hvac.services import ac_shutdown_loss
 from platform_server.apps.hvac.services.ac_room_configuration import (
     BoundUnit,
     RoomConfiguration,
@@ -27,6 +36,13 @@ from platform_server.apps.hvac.services.ac_source_reader import AcSourceReader
 from platform_server.apps.hvac.services.ac_startup_rules import (
     ExtractionRules,
     Frame,
+)
+from platform_server.apps.hvac.services.ac_workflow import (
+    WorkflowInference,
+    WorkflowTargets,
+)
+from platform_server.apps.modeling.services.workflow_inference import (
+    FrozenRegression,
 )
 from unit.source_fakes import FakeAcSource
 
@@ -122,3 +138,123 @@ async def test_live_window_ends_at_first_sample_and_checks_the_endpoint() -> (
     assert await read_live_trend(reader, config, conditions, end.ts) is None
     backend.failure = DependencyUnavailable("offline")
     assert await read_live_trend(reader, config, conditions, end.ts) is None
+
+
+def _live_case() -> (
+    tuple[AcSourceReader, RoomConfiguration, FrozenRegression, LiveReadingsOut]
+):
+    anchor = START + timedelta(minutes=5)
+    reader = AcSourceReader(source=FakeAcSource(), timezone="UTC")
+    config = RoomConfiguration(
+        (BoundUnit(A, "AC1"),), ("K01",), "UTC", "", ExtractionRules()
+    )
+    source = {
+        "room_id": str(uuid.uuid4()),
+        "kind": "hvac_shutdown_loss",
+        "serial": None,
+        "feature_version": 1,
+        "configuration_fingerprint": "current",
+    }
+    version = FrozenRegression(
+        uuid.uuid4(),
+        "test",
+        1,
+        "loss_minutes",
+        ("mean_temp",),
+        {"hvac_source": source},
+        None,
+        uuid.uuid4(),
+        None,
+        None,
+    )
+    values = LiveReadingValuesOut(
+        workshop_temp_avg=24,
+        workshop_humidity_avg=55,
+        fresh_air_temp=None,
+        fresh_air_humidity=None,
+        chilled_water_supply_temp=None,
+    )
+    measurement = LiveUnitReadingOut(
+        serial=A.serial, sampled_at=anchor, is_running=True, readings=values
+    )
+    live = LiveReadingsOut(
+        as_of=anchor, lookback_minutes=15, units=[measurement]
+    )
+    return reader, config, version, live
+
+
+async def test_publication_requires_a_version_and_complete_live_group(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    reader, config, version, live = _live_case()
+    measurement = live.units[0]
+    anchor = live.as_of
+    inference = create_autospec(WorkflowInference, instance=True)
+    inference.estimate.return_value = 8.5
+    load = AsyncMock(
+        return_value=WorkflowTargets(
+            config, {("hvac_shutdown_loss", ()): version}
+        )
+    )
+    monkeypatch.setattr(ac_shutdown_loss, "load_targets", load)
+    sessions = MagicMock()
+
+    async def estimate(snapshot: LiveReadingsOut) -> float | None:
+        return await ac_shutdown_loss.predict_live(
+            sessions, uuid.uuid4(), snapshot, reader=reader, inference=inference
+        )
+
+    assert await estimate(live) == 8.5
+    inference.estimate.return_value = -2
+    assert await estimate(live) is None
+    unconfigured = replace(
+        config, units=(BoundUnit(replace(A, bands={}), "AC1"),)
+    )
+    load.return_value = WorkflowTargets(
+        unconfigured, {("hvac_shutdown_loss", ()): version}
+    )
+    assert await estimate(live) is None
+    load.return_value = WorkflowTargets(config, {})
+    assert await estimate(live) is None
+    load.return_value = None
+    assert await estimate(live) is None
+    load.reset_mock()
+    assert await estimate(live.model_copy(update={"units": []})) is None
+    expired = live.model_copy(update={"as_of": anchor + timedelta(minutes=16)})
+    stopped = measurement.model_copy(update={"is_running": False})
+    assert await estimate(expired) is None
+    assert await estimate(live.model_copy(update={"units": [stopped]})) is None
+    load.assert_not_awaited()
+
+
+async def test_live_trend_stops_at_a_changed_shutdown_threshold() -> None:
+    end = datetime(2026, 6, 30, 23, 59, tzinfo=UTC)
+    seasonal = replace(A, winter_period=WinterPeriod("07-01", "07-31"))
+    config = RoomConfiguration(
+        (BoundUnit(seasonal, "AC1"),), ("K01",), "UTC", "", ExtractionRules()
+    )
+    source = FakeAcSource()
+    for offset in range(-5, 1):
+        source.samples.append(
+            {
+                "CT": end.replace(tzinfo=None) + timedelta(minutes=offset),
+                METRIC_WORKSHOP_TEMP: 22.0,
+                METRIC_WORKSHOP_HUMIDITY: 50.0,
+                METRIC_FAN_FREQUENCY: 30,
+            }
+        )
+    conditions = StartConditions(
+        end + timedelta(minutes=1),
+        ("K01",),
+        None,
+        {"K01": {METRIC_WORKSHOP_TEMP: 22.0, METRIC_WORKSHOP_HUMIDITY: 50.0}},
+    )
+    assert (
+        await read_live_trend(
+            AcSourceReader(source=source, timezone="UTC"),
+            config,
+            conditions,
+            end,
+        )
+        is None
+    )

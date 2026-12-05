@@ -79,6 +79,10 @@ HVAC_PERMISSIONS: dict[tuple[str, str], frozenset[str]] = {
     (f"{API_PREFIX}/ac-models/{{model_id}}:predict", "POST"): frozenset(
         {AC_VIEW}
     ),
+    (
+        f"{API_PREFIX}/ac-models/{{model_id}}:predict-shutdown-loss",
+        "POST",
+    ): frozenset({AC_VIEW}),
     (f"{API_PREFIX}/ac-models/{{model_id}}:recommend", "POST"): frozenset(
         {AC_VIEW}
     ),

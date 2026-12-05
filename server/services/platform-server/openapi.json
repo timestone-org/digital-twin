@@ -6508,6 +6508,51 @@
         "title": "ApiResponse[ShutdownAnalysisOut]",
         "type": "object"
       },
+      "ApiResponse_ShutdownLossPredictOut_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ShutdownLossPredictOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "details": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/FieldErrorOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Details"
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          },
+          "trace_id": {
+            "default": "",
+            "title": "Trace Id",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[ShutdownLossPredictOut]",
+        "type": "object"
+      },
       "ApiResponse_SourceObjectsOut_": {
         "properties": {
           "code": {
@@ -26326,6 +26371,140 @@
         "title": "ShutdownAnalysisOut",
         "type": "object"
       },
+      "ShutdownLossPredictIn": {
+        "additionalProperties": false,
+        "description": "关机前运行组合与房间工况。省略读数时查关机时刻前的同步实测。",
+        "properties": {
+          "at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
+          },
+          "lookback_days": {
+            "default": 7,
+            "maximum": 14.0,
+            "minimum": 1.0,
+            "title": "Lookback Days",
+            "type": "integer"
+          },
+          "readings": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/PredictReadingsIn"
+                },
+                "maxProperties": 1024,
+                "propertyNames": {
+                  "maxLength": 64,
+                  "minLength": 1
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Readings"
+          },
+          "running_set": {
+            "items": {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 32,
+            "minItems": 1,
+            "title": "Running Set",
+            "type": "array"
+          }
+        },
+        "required": [
+          "running_set"
+        ],
+        "title": "ShutdownLossPredictIn",
+        "type": "object"
+      },
+      "ShutdownLossPredictOut": {
+        "description": "关机到首次越界的分钟数以及预计失标时刻。",
+        "properties": {
+          "is_trend_unavailable": {
+            "default": false,
+            "description": "已绑定的趋势版本缺少停前连续五分钟工况",
+            "title": "Is Trend Unavailable",
+            "type": "boolean"
+          },
+          "predicted_loss_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Predicted Loss At"
+          },
+          "predicted_loss_minutes": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Predicted Loss Minutes"
+          },
+          "sample_count": {
+            "default": 0,
+            "description": "历史回退实际使用的完整失标样本数",
+            "title": "Sample Count",
+            "type": "integer"
+          },
+          "shutdown_at": {
+            "format": "date-time",
+            "title": "Shutdown At",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "predicted",
+              "insufficient_samples",
+              "no_compliance",
+              "incomplete_sources",
+              "missing_readings"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "workflow_model_version_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workflow Model Version Id"
+          }
+        },
+        "required": [
+          "status",
+          "shutdown_at"
+        ],
+        "title": "ShutdownLossPredictOut",
+        "type": "object"
+      },
       "SourceCreateIn": {
         "additionalProperties": false,
         "description": "新建一个数据源。",
@@ -28629,7 +28808,8 @@
       "WorkflowKind": {
         "enum": [
           "hvac_startup",
-          "hvac_shutdown"
+          "hvac_shutdown",
+          "hvac_shutdown_loss"
         ],
         "type": "string"
       },
@@ -29752,6 +29932,59 @@
           }
         },
         "summary": "试算：给一个假想开机条件出三分位达标时长",
+        "tags": [
+          "ac-models"
+        ]
+      }
+    },
+    "/api/v1/platform/ac-models/{model_id}:predict-shutdown-loss": {
+      "post": {
+        "operationId": "predict_shutdown_loss_api_v1_platform_ac_models__model_id__predict_shutdown_loss_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "model_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Model Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShutdownLossPredictIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ShutdownLossPredictOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "依据关机前工况预测房间全停到首次失标的时间",
         "tags": [
           "ac-models"
         ]

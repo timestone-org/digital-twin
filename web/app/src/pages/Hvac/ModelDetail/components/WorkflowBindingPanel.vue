@@ -57,7 +57,12 @@ const error = ref('')
 const saved = ref(false)
 
 function kindLabel(kind: AcWorkflowBinding['kind']): string {
-  return kind === 'hvac_startup' ? '开机达标时间' : '停机后保持达标时间'
+  const labels: Record<AcWorkflowBinding['kind'], string> = {
+    hvac_startup: '开机达标时间',
+    hvac_shutdown: '停机后保持达标时间',
+    hvac_shutdown_loss: '关机至首次失标时间',
+  }
+  return labels[kind]
 }
 
 function versionLabel(item: AcWorkflowBinding): string {
@@ -182,6 +187,13 @@ onBeforeUnmount(read.cancel)
       将空调工作流训练并发布后，可分别为服务组合、单台机组和整个房间选择固定版本。
     </p>
     <RouterLink
+      v-if="mayChoose"
+      to="/modeling/pipelines?folder=hvac"
+      class="self-start text-sm text-accent-on-surface"
+      >打开空调预测工作流</RouterLink
+    >
+    <RouterLink
+      v-if="mayChoose"
       class="self-start text-sm text-accent-on-surface"
       to="/modeling/models"
     >
@@ -223,10 +235,7 @@ onBeforeUnmount(read.cancel)
           @saved="updated"
         />
       </template>
-      <ul
-        v-if="bindings.length > 0"
-        class="m-0 flex list-none flex-col gap-2 p-0"
-      >
+      <ul v-if="bindings.length" class="m-0 flex list-none flex-col gap-2 p-0">
         <li
           v-for="{ item, candidate } in boundVersions"
           :key="bindingKey(item)"
@@ -242,7 +251,7 @@ onBeforeUnmount(read.cancel)
               :to="`/modeling/pipelines/${candidate.pipeline_id}`"
               class="text-sm text-accent-on-surface"
             >
-              <span>打开工作流</span>
+              打开工作流
             </RouterLink>
           </p>
           <DtButton
@@ -251,7 +260,7 @@ onBeforeUnmount(read.cancel)
             :disabled="saving || editingSets"
             @click="remove(item)"
           >
-            <span>解除</span>
+            解除
           </DtButton>
         </li>
       </ul>
@@ -263,8 +272,9 @@ onBeforeUnmount(read.cancel)
         v-model="selected"
         label="可绑定版本"
         :display="{
-          placeholder:
-            versionChoices.length > 0 ? '选择已发布版本' : '暂无可用版本',
+          placeholder: versionChoices.length
+            ? '选择已发布版本'
+            : '暂无可用版本',
         }"
         :options="versionChoices"
         :disabled="saving || versionChoices.length === 0"

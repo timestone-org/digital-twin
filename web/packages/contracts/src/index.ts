@@ -686,6 +686,8 @@ export type {
   AcCompliancePolicyInput,
   AcEffectiveCompliance,
   AcShutdownAnalysis,
+  AcShutdownLoss,
+  AcShutdownLossInput,
   AcTrainingSchedule,
   AcTrainingScheduleInput,
   AcWinterPeriod,

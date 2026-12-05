@@ -21,6 +21,8 @@ from platform_server.apps.hvac.schemas.ac_model_maintenance import (
     AcTrainingScheduleIn,
     AcTrainingScheduleOut,
     ShutdownAnalysisOut,
+    ShutdownLossPredictIn,
+    ShutdownLossPredictOut,
 )
 from platform_server.apps.hvac.schemas.ac_workflow_binding import (
     AcWorkflowBindingOut,
@@ -30,6 +32,7 @@ from platform_server.apps.hvac.schemas.ac_workflow_binding import (
 from platform_server.apps.hvac.schemas.common import UtcIn
 from platform_server.apps.hvac.services import (
     ac_shutdown_analysis,
+    ac_shutdown_loss,
     ac_training_schedule,
     ac_workflow,
     ac_workflow_shutdown,
@@ -168,3 +171,23 @@ async def get_workflow_candidates(
     timezone: TimezoneDep,
 ) -> ApiResponse[list[AcWorkflowCandidateOut]]:
     return ok(await ac_workflow.list_candidates(session, model_id, timezone))
+
+
+@router.post(
+    "/ac-models/{model_id}:predict-shutdown-loss",
+    response_model=ApiResponse[ShutdownLossPredictOut],
+    summary="依据关机前工况预测房间全停到首次失标的时间",
+    dependencies=[Depends(require(AC_VIEW))],
+)
+async def predict_shutdown_loss(
+    model_id: uuid.UUID,
+    payload: ShutdownLossPredictIn,
+    sessions: SessionsDep,
+    reader: ReaderDep,
+    inference: InferenceDep,
+) -> ApiResponse[ShutdownLossPredictOut]:
+    return ok(
+        await ac_shutdown_loss.predict(
+            sessions, reader, model_id, payload, inference
+        )
+    )
