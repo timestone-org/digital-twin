@@ -1355,6 +1355,31 @@
           "span": "half"
         },
         {
+          "key": "barShape",
+          "label": "柱体形状",
+          "type": "enum",
+          "default": "rect",
+          "options": [
+            {
+              "value": "rect",
+              "label": "矩形"
+            },
+            {
+              "value": "peak",
+              "label": "峰形"
+            }
+          ],
+          "group": "样式",
+          "help": "峰形从零线绘到实时读数。切换到历史取数时，柱体恢复为矩形。",
+          "span": "half",
+          "when": {
+            "key": "chartStyle",
+            "in": [
+              "grouped"
+            ]
+          }
+        },
+        {
           "key": "barWidth",
           "label": "柱宽上限（px）",
           "type": "number",
@@ -1759,6 +1784,7 @@
           "hint": "使用并排竖柱与柱顶读数，便于比较各项高低，适合实时数据。",
           "config": {
             "chartStyle": "grouped",
+            "barShape": "rect",
             "barWidth": null,
             "barRadius": 2,
             "palette": [],
@@ -1789,6 +1815,7 @@
           "hint": "类目显示在左侧，适合较长名称；读数显示在条形右侧，适用于窄高模块。",
           "config": {
             "chartStyle": "horizontal",
+            "barShape": "rect",
             "barWidth": 18,
             "barRadius": 2,
             "palette": [],
@@ -1819,6 +1846,7 @@
           "hint": "按时间桶堆叠以展示总量与构成，并提供缩放条；时间桶较多时自动抽稀标签。",
           "config": {
             "chartStyle": "stacked",
+            "barShape": "rect",
             "barWidth": null,
             "barRadius": 0,
             "palette": [],
@@ -1849,6 +1877,7 @@
           "hint": "每列归一化为 100%，用于比较构成而非总量。整列数据缺失时保持空白，不显示为 0%。",
           "config": {
             "chartStyle": "percent",
+            "barShape": "rect",
             "barWidth": null,
             "barRadius": 0,
             "palette": [],
@@ -1879,6 +1908,7 @@
           "hint": "数值轴按最大绝对值向两侧对称展开，便于比较回馈与用电；负值按实际方向向下显示。",
           "config": {
             "chartStyle": "diverging",
+            "barShape": "rect",
             "barWidth": null,
             "barRadius": 2,
             "palette": [],
@@ -12760,12 +12790,56 @@
           }
         },
         {
+          "key": "centerLabelFontSize",
+          "label": "环心说明字号",
+          "type": "range",
+          "default": 11,
+          "group": "读数格式",
+          "span": "half",
+          "when": {
+            "key": "centerText",
+            "in": [
+              "sum",
+              "max",
+              "count"
+            ]
+          },
+          "min": 8,
+          "max": 24,
+          "step": 1
+        },
+        {
           "key": "showLegend",
           "label": "显示图例",
           "type": "boolean",
           "default": true,
           "group": "图例与数值标签",
           "span": "half"
+        },
+        {
+          "key": "legendPosition",
+          "label": "图例位置",
+          "type": "enum",
+          "default": "bottom",
+          "options": [
+            {
+              "value": "bottom",
+              "label": "底部"
+            },
+            {
+              "value": "right",
+              "label": "右侧"
+            }
+          ],
+          "group": "图例与数值标签",
+          "help": "平面图可将图例放在底部或右侧。右侧图例显示分项读数或状态。倾斜厚环固定使用右侧图例。",
+          "span": "half",
+          "when": {
+            "key": "showLegend",
+            "in": [
+              true
+            ]
+          }
         },
         {
           "key": "showTooltip",
@@ -12838,7 +12912,9 @@
             "outerRadius": 70,
             "sliceRadius": null,
             "palette": [],
+            "centerLabelFontSize": 11,
             "showLegend": true,
+            "legendPosition": "bottom",
             "showTooltip": true,
             "showValueLabel": false,
             "animation": false,
@@ -12856,7 +12932,9 @@
             "outerRadius": 66,
             "sliceRadius": null,
             "palette": [],
+            "centerLabelFontSize": 11,
             "showLegend": true,
+            "legendPosition": "bottom",
             "showTooltip": true,
             "showValueLabel": true,
             "animation": false,
@@ -12874,7 +12952,9 @@
             "outerRadius": 76,
             "sliceRadius": null,
             "palette": [],
+            "centerLabelFontSize": 11,
             "showLegend": true,
+            "legendPosition": "bottom",
             "showTooltip": true,
             "showValueLabel": false,
             "animation": false,
@@ -12892,7 +12972,9 @@
             "outerRadius": 78,
             "sliceRadius": null,
             "palette": [],
+            "centerLabelFontSize": 11,
             "showLegend": false,
+            "legendPosition": "bottom",
             "showTooltip": true,
             "showValueLabel": false,
             "animation": true,

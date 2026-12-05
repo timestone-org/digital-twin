@@ -186,8 +186,8 @@ echarts 只认两条认领路径：名字等于某个系列的 `name`，或名�
 | 分段 | 键 |
 |---|---|
 | 数据 | `title`（工厂） · `slices`（array，行内 `name` / `color` / `unit` / `precision`） · `emptyText` · `centerText` · `centerUnit` |
-| 样式 | `chartStyle`（工厂） · `innerRadius` · `outerRadius` · `palette`（工厂） · `unit` / `precision`（工厂） |
-| 图例 / 提示框 / 数据标签 / 动画 | 四个工厂各自产出 |
+| 样式 | `chartStyle`（工厂） · `innerRadius` · `outerRadius` · `centerLabelFontSize` · `palette`（工厂） · `unit` / `precision`（工厂） |
+| 图例 / 提示框 / 数据标签 / 动画 | 四个工厂各自产出，另有 `legendPosition` |
 
 - **不 spread `cartesianAxisFields()`**：饼图没有坐标轴，摆出「X 轴名称」是纯噪声。
 - `centerText` 与 `innerRadius` 只在 `donut` / `rose` 中显示；`centerUnit` 进一步只在
@@ -202,6 +202,8 @@ echarts 只认两条认领路径：名字等于某个系列的 `name`，或名�
   **显示 0 而渲染按整块那一档走**，两边对不上；而且拖过一次就再也回不到「跟随整块」。
   顶层那个同样要表达「留空自动」的 `precision` 用的正是 `number`。
 - `showLegend` 缺省 `true`，见 §4。
+- 平面图的 `legendPosition` 缺省为 `bottom`。选 `right` 时，左侧保留扇区与环心读数，右侧图例优先显示每片的读数或状态，再显示名称。窄画布将该图例移到底部，让读数可使用整块宽度。超宽文字省略显示。倾斜厚环固定使用原有右侧图例。
+- `centerLabelFontSize` 调整环心读数下方说明的字号，缺省沿用 11 px。
 
 ### 6.1 内半径压回去，而不是画成宽度 0
 

@@ -100,10 +100,56 @@ function seriesOf(option: Record<string, unknown>): Record<string, unknown> {
 const BASE = { [SLICE_ITEMS_KEY]: THREE }
 
 describe('扇区', () => {
+  it('环心说明可调字号且存量默认仍为 11 像素', () => {
+    const config = { ...BASE, centerText: 'sum' }
+    const views = viewsOf(config, [60, 20, 20])
+    const size = (value: Record<string, unknown>) =>
+      asRecord(asRecord(optionOf(value, views).title).subtextStyle).fontSize
+
+    expect(size(config)).toBe(11)
+    expect(size({ ...config, centerLabelFontSize: 15 })).toBe(15)
+    expect(size({ ...config, centerLabelFontSize: 100 })).toBe(24)
+  })
+
+  it('平面环图可在右侧显示绑定读数，并将扇区与合计留在左侧', () => {
+    const config = { ...BASE, legendPosition: 'right', centerText: 'sum' }
+    const views = viewsOf(config, [60, 20, null], ['ok', 'ok', 'pending'])
+    const option = optionOf(config, views)
+    const legend = asRecord(option.legend)
+
+    expect(asArray(option.series)).toHaveLength(1)
+    expect(seriesOf(option)).toMatchObject({
+      right: '44%',
+      center: ['50%', '50%'],
+    })
+    expect(asRecord(option.title)).toMatchObject({ left: '28%', text: '80' })
+    expect(legend).toMatchObject({ orient: 'vertical', selectedMode: false })
+    expect(call(legend.formatter, '光伏')).toContain('60kWh')
+    expect(call(legend.formatter, '储能（等首帧）')).toBe('等首帧 · 储能')
+  })
+
+  it('缺省、显式底部与关闭图例时保留原有平面几何', () => {
+    const views = viewsOf(BASE, [60, 20, 20])
+    const legacy = optionOf(BASE, views)
+    expect(seriesOf(legacy).center).toEqual(['50%', '45%'])
+    expect(
+      optionOf({ ...BASE, legendPosition: 'bottom' }, views).legend,
+    ).toEqual(legacy.legend)
+    const hidden = optionOf(
+      { ...BASE, legendPosition: 'right', showLegend: false },
+      views,
+    )
+    expect(seriesOf(hidden).center).toEqual(['50%', '50%'])
+    expect(seriesOf(hidden).right).toBeUndefined()
+    expect(hidden.legend).toEqual({ show: false })
+    expect(hidden.media).toBeUndefined()
+  })
+
   it('倾斜厚环的侧壁不接收点击，右侧图例显示相同的绑定读数', () => {
     const config = { ...BASE, chartStyle: 'raised', showLegend: true }
     const views = viewsOf(config, [60, 20, 20])
     const option = optionOf(config, views)
+    expect(option.media).toBeUndefined()
     const layers = asArray(option.series).map(asRecord)
     expect(layers.slice(0, -1).every((layer) => layer.silent === true)).toBe(
       true,

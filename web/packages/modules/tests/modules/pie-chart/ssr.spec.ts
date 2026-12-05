@@ -65,14 +65,18 @@ function asArray(value: unknown): unknown[] {
  * 三片各按传进来的档取值，读数一律取得到。
  * @param states 逐片所在的档，文档序
  */
-function viewsOf(states: readonly ('ok' | 'pending' | 'error')[]): SliceView[] {
+function viewsOf(
+  states: readonly ('ok' | 'pending' | 'error')[],
+  config = CONFIG,
+  firstValue = 30,
+): SliceView[] {
   const slots: Record<string, { state: 'ok' | 'pending' | 'error' }> = {}
   states.forEach((state, index) => {
     slots[sliceFieldKey(index)] = { state }
   })
   return buildSliceViews({
-    config: CONFIG,
-    rows: states.map((_, index) => ({ value: 30 + index })),
+    config,
+    rows: states.map((_, index) => ({ value: firstValue + index })),
     slots,
   })
 }
@@ -105,7 +109,113 @@ function dropBlankSlices(
   return { ...option, series: [{ ...series, data: kept }] }
 }
 
+/** 绘出的文字和它实际占用的画布区域。 */
+function drawnText(chart: ECharts) {
+  return chart
+    .getZr()
+    .storage.getDisplayList(true)
+    .flatMap((item) => {
+      const label = asRecord(item.style).text
+      if (item.type !== 'tspan' || typeof label !== 'string') return []
+      const rect = item.getBoundingRect().clone()
+      const transform = item.getComputedTransform()
+      if (transform) rect.applyTransform(transform)
+      return [{ label, rect }]
+    })
+}
+
 describe('真 echarts 画得出逐片状态没有', () => {
+  it.each([148, 160, 250, 360])(
+    '右侧图例在 %ipx 内显示读数和取数状态',
+    (width) => {
+      const config = {
+        ...CONFIG,
+        legendPosition: 'right',
+        centerText: 'count',
+        precision: 2,
+        [SLICE_ITEMS_KEY]: [
+          { name: '大型光伏发电系统的长图例名称', unit: 'kWh' },
+          { name: '接入配网的市电计量系统', unit: 'kWh' },
+          { name: '持续电力供应的储能系统', unit: 'kWh' },
+        ],
+      }
+      const chart = init(null, undefined, {
+        renderer: 'svg',
+        ssr: true,
+        width: 560,
+        height: 160,
+      })
+      onTestFinished(() => chart.dispose())
+      const views = viewsOf(['ok', 'pending', 'error'], config, 120.42)
+      chart.setOption(buildPieOption(config, views, THEME, resolve))
+      chart.resize({ width, height: 160 })
+
+      const labels = drawnText(chart).map(({ label, rect }) => {
+        expect(rect.x).toBeGreaterThanOrEqual(0)
+        expect(rect.x + rect.width).toBeLessThanOrEqual(width)
+        expect(rect.y).toBeGreaterThanOrEqual(0)
+        expect(rect.y + rect.height).toBeLessThanOrEqual(160)
+        return label
+      })
+
+      expect(labels.join(' ')).toContain('120.42kWh')
+      expect(labels.join(' ')).toContain(SLICE_NOTES.pending)
+      expect(labels.join(' ')).toContain(SLICE_NOTES.error)
+    },
+  )
+
+  it.each([148, 160])(
+    '窄幅 %ipx 环图保留完整大读数和环心，放宽后恢复右侧图例',
+    (width) => {
+      const config = {
+        ...CONFIG,
+        legendPosition: 'right',
+        centerText: 'sum',
+        precision: 2,
+      }
+      const normalWidth = 333
+      const height = 160
+      const chart = init(null, undefined, {
+        renderer: 'svg',
+        ssr: true,
+        width: normalWidth,
+        height,
+      })
+      onTestFinished(() => chart.dispose())
+      const views = viewsOf(['ok', 'pending', 'error'], config, 12345678.9)
+      chart.setOption(buildPieOption(config, views, THEME, resolve))
+      chart.resize({ width, height })
+
+      const text = drawnText(chart)
+      for (const label of [
+        '12345678.9kWh',
+        SLICE_NOTES.pending,
+        SLICE_NOTES.error,
+      ]) {
+        const found = text.find((item) => item.label.includes(label))
+        expect(found, label).toBeDefined()
+        expect(found?.rect.y).toBeGreaterThan(height / 2)
+      }
+      for (const { rect } of text) {
+        expect(rect.x).toBeGreaterThanOrEqual(0)
+        expect(rect.x + rect.width).toBeLessThanOrEqual(width)
+        expect(rect.y).toBeGreaterThanOrEqual(0)
+        expect(rect.y + rect.height).toBeLessThanOrEqual(height)
+      }
+      const title = text.find((item) => item.label === '12345678.9')
+      if (!title) throw new Error('环心读数没有绘制')
+      expect(
+        Math.abs(title.rect.x + title.rect.width / 2 - width / 2),
+      ).toBeLessThanOrEqual(6)
+
+      chart.resize({ width: normalWidth, height })
+      const pending = drawnText(chart).find((item) =>
+        item.label.includes(SLICE_NOTES.pending),
+      )
+      expect(pending?.rect.x).toBeGreaterThan(normalWidth / 2)
+    },
+  )
+
   it('非 ok 的那两片，带原因的图例名真的出现在 SVG 里', () => {
     const svg = renderSvg(optionOf(viewsOf(['ok', 'pending', 'error'])))
 

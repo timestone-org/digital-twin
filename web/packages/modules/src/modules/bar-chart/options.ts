@@ -36,6 +36,13 @@ export const BAR_STYLES = [
 export type BarStyle = (typeof BAR_STYLES)[number]['value']
 export const BAR_STYLE_VALUES = valuesOf(BAR_STYLES)
 
+export const BAR_SHAPES = [
+  { value: 'rect', label: '矩形' },
+  { value: 'peak', label: '峰形' },
+] as const satisfies readonly ConfigOption[]
+
+export const BAR_SHAPE_VALUES = valuesOf(BAR_SHAPES)
+
 /**
  * 这一块读哪一路。
  * ⚠ 两路都绑了也只读这一档指定的那一路，另一路在图例后缀上标出来——

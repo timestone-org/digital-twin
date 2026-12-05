@@ -221,12 +221,14 @@ echarts 的图例只认两条路径来认领一个名字：**名字等于某条 
 | 分段 | 键 |
 |---|---|
 | 数据 | `title` · `items`（数组，7 个子字段） · `valueSource` · `emptyText` |
-| 样式 | `chartStyle` · `barWidth` · `barRadius` · `palette` · `barGradient` / `barGradientTo` / `barTopAlpha` / `barOpacity` · `unit` · `precision` |
+| 样式 | `chartStyle` · `barShape` · `barWidth` · `barRadius` · `palette` · `barGradient` / `barGradientTo` / `barTopAlpha` / `barOpacity` · `unit` · `precision` |
 | 坐标轴 | `xAxisName` · `yAxisName` · `xLabelInterval` · `yScale` · `boundaryGap` · `axisLabelFontSize` · `axisNameFontSize` |
 | 图例 / 提示框 / 数据标签 | `showLegend`（缺省**开**） · `showTooltip` · `showValueLabel`（缺省关） · 三个字号 · `labelColor` |
 | 参考线 / 动画 | `refLines` · `animation` · `animationDuration` |
 
 行内 7 个子字段：`name` · `unit` · `precision` · `color` · `stack` · `plot` · `axis`。
+
+- `barShape` 缺省为 `rect`。实时纵向并排档可以选择 `peak`，每个类目用一个从零线到实际读数的峰形。绑定、轴归属、标签和联动值沿用原系列。只有绘制峰形的数值轴需要包含零点，其他轴按自适应配置计算量程。历史并排柱始终绘制为矩形。
 
 ⚠ **`showLegend` 缺省开**（片段工厂的缺省是关）：图例是逐行四档唯一的承载面，
 关着的话「取不到」与「等首帧」在屏上一个字都没有。

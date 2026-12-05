@@ -14,6 +14,7 @@ import manifest from '../../../src/modules/pie-chart/manifest'
 import {
   PIE_CENTER_TEXTS,
   PIE_INNER_RADIUS_DEFAULT,
+  PIE_LEGEND_POSITIONS,
   PIE_OUTER_RADIUS_DEFAULT,
   PIE_RADIUS_MAX,
   PIE_RADIUS_MIN,
@@ -175,6 +176,15 @@ describe('配置字段', () => {
 
   it('图例缺省开着：它是逐片四档唯一的承载面', () => {
     expect(field('showLegend')?.default).toBe(true)
+  })
+
+  it('右侧读数图例为可选样式，旧屏沿用底部图例默认值', () => {
+    const legend = field('legendPosition')
+    expect(legend?.default).toBe('bottom')
+    expect(legend?.when).toEqual({ key: 'showLegend', in: [true] })
+    expect(optionValues(legend)).toEqual(
+      PIE_LEGEND_POSITIONS.map((option) => option.value),
+    )
   })
 
   it('行内四个子字段就是名称、颜色、单位与小数位', () => {

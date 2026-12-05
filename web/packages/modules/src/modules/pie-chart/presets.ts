@@ -15,7 +15,11 @@
  */
 import type { ConfigPreset } from '@dt/contracts'
 
-import { PIE_INNER_RADIUS_DEFAULT, PIE_OUTER_RADIUS_DEFAULT } from './options'
+import {
+  PIE_CENTER_LABEL_FONT_SIZE_DEFAULT,
+  PIE_INNER_RADIUS_DEFAULT,
+  PIE_OUTER_RADIUS_DEFAULT,
+} from './options'
 
 export const PIE_CHART_PRESETS: ConfigPreset[] = [
   {
@@ -29,7 +33,9 @@ export const PIE_CHART_PRESETS: ConfigPreset[] = [
       outerRadius: 70,
       sliceRadius: null,
       palette: [],
+      centerLabelFontSize: PIE_CENTER_LABEL_FONT_SIZE_DEFAULT,
       showLegend: true,
+      legendPosition: 'bottom',
       showTooltip: true,
       // 图例已经逐条写了名字，扇区外再挂一圈标签只会把圆挤小
       showValueLabel: false,
@@ -49,8 +55,10 @@ export const PIE_CHART_PRESETS: ConfigPreset[] = [
       outerRadius: PIE_OUTER_RADIUS_DEFAULT,
       sliceRadius: null,
       palette: [],
+      centerLabelFontSize: PIE_CENTER_LABEL_FONT_SIZE_DEFAULT,
       // 取不到数的那几片不进扇区、也就没有标签，只有图例说得出它们的原因
       showLegend: true,
+      legendPosition: 'bottom',
       showTooltip: true,
       showValueLabel: true,
       animation: false,
@@ -68,7 +76,9 @@ export const PIE_CHART_PRESETS: ConfigPreset[] = [
       outerRadius: 76,
       sliceRadius: null,
       palette: [],
+      centerLabelFontSize: PIE_CENTER_LABEL_FONT_SIZE_DEFAULT,
       showLegend: true,
+      legendPosition: 'bottom',
       showTooltip: true,
       showValueLabel: false,
       animation: false,
@@ -86,8 +96,10 @@ export const PIE_CHART_PRESETS: ConfigPreset[] = [
       outerRadius: 78,
       sliceRadius: null,
       palette: [],
+      centerLabelFontSize: PIE_CENTER_LABEL_FONT_SIZE_DEFAULT,
       // 四套里唯一关掉图例的一套：窄块摆不下，逐片状态因此只剩读屏摘要那一面
       showLegend: false,
+      legendPosition: 'bottom',
       showTooltip: true,
       showValueLabel: false,
       animation: true,
