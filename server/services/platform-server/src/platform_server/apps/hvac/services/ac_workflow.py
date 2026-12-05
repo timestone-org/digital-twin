@@ -6,6 +6,7 @@ import math
 import uuid
 from dataclasses import dataclass
 from hashlib import sha256
+from typing import Literal
 
 from pydantic import BaseModel, ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -42,6 +43,7 @@ from platform_server.apps.hvac.services.ac_room_configuration import (
     RoomConfiguration,
     load_configuration,
 )
+from platform_server.apps.hvac.services.ac_shutdown_trend import TREND_COLUMNS
 from platform_server.apps.hvac.services.ac_startup_rules import ExtractionRules
 from platform_server.apps.modeling.services.artifact_store import (
     ArtifactRejected,
@@ -55,7 +57,11 @@ from platform_server.apps.modeling.services.workflow_inference import (
     regressions_for_scope,
 )
 
-_TARGETS = {"hvac_startup": "duration_minutes", "hvac_shutdown": "hold_minutes"}
+_TARGETS = {
+    "hvac_startup": "duration_minutes",
+    "hvac_shutdown": "hold_minutes",
+    "hvac_shutdown_loss": "loss_minutes",
+}
 # 进程按需冷启动；留出装配工件和排队的时间，外层请求仍有独立预算。
 _TIMEOUT_S = 8.0
 _logger = get_logger("platform.hvac.workflow")
@@ -72,6 +78,7 @@ class _Source(BaseModel):
     precomputed_batch_logic_version: int | None = None
     configuration_fingerprint: str
     feature_version: int
+    input_mode: Literal["snapshot", "trend_5m"] = "snapshot"
 
 
 @dataclass(frozen=True)
@@ -98,6 +105,12 @@ class WorkflowInference:
             timezone=configuration.timezone,
         )
         by_name = dict(zip(feature_names(units), values, strict=True))
+        if conditions.shutdown_trend is not None:
+            by_name.update(
+                zip(TREND_COLUMNS, conditions.shutdown_trend, strict=True)
+            )
+        if not set(target.columns) <= by_name.keys():
+            return None
         args = [
             value if math.isfinite(value) else None
             for value in (by_name[key] for key in target.columns)
@@ -135,6 +148,16 @@ class WorkflowTargets:
         return self.targets.get(
             (kind, tuple(sorted(serials)))
         ) or self.targets.get((kind, ()))
+
+    def needs_loss_trend(self, serials: tuple[str, ...]) -> bool:
+        """失标版本是否冻结五分钟趋势输入。Args: serials。"""
+        target = self.for_group("hvac_shutdown_loss", list(serials))
+        if target is None:
+            return False
+        return (
+            _Source.model_validate(target.serving.get("hvac_source")).input_mode
+            == "trend_5m"
+        )
 
 
 def _scope(item: AcWorkflowBindingIn) -> _Scope:
@@ -380,6 +403,10 @@ def _validate_source(
         key=lambda unit: unit.serial,
     )
     allowed = set(feature_names(units))
+    if source.input_mode == "trend_5m":
+        if source.kind != "hvac_shutdown_loss":
+            raise ModelConfigInvalid("五分钟趋势只适用于首次失标预测")
+        allowed.update(TREND_COLUMNS)
     columns = version.columns
     if (
         not columns

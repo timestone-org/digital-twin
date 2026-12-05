@@ -11,7 +11,9 @@ from platform_server.apps.hvac.schemas.common import (
     OutputModel,
 )
 
-type WorkflowKind = Literal["hvac_startup", "hvac_shutdown"]
+type WorkflowKind = Literal[
+    "hvac_startup", "hvac_shutdown", "hvac_shutdown_loss"
+]
 type WorkflowRunningSet = Annotated[
     tuple[Label, ...], Field(min_length=2, max_length=32)
 ]

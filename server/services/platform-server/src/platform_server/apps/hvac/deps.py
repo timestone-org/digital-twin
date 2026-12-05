@@ -11,6 +11,7 @@ from fastapi import BackgroundTasks, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.auth import CallerContext
+from lib.objectstore import ObjectStore
 from lib.stream import StreamGroup, StreamLike
 from platform_server.apps.hvac.catalog import AC_MANAGE
 from platform_server.apps.hvac.services.ac_dispatch import (
@@ -35,6 +36,7 @@ from platform_server.deps import (
     get_caller,
     get_container,
     get_idempotency_key,
+    get_object_store,
     get_session,
     require,
 )
@@ -98,9 +100,10 @@ class Dispatcher:
 
 def get_workflow_inference(
     container: Annotated[Container, Depends(get_container)],
+    store: Annotated[ObjectStore, Depends(get_object_store)],
 ) -> WorkflowInference:
     """复用数据分析推理池和制品存储。"""
-    return WorkflowInference(container.model_inference, container.object_store)
+    return WorkflowInference(container.model_inference, store)
 
 
 def get_sessions(

@@ -14,6 +14,8 @@ import type {
   AcCompliancePolicyInput,
   AcEffectiveCompliance,
   AcShutdownAnalysis,
+  AcShutdownLoss,
+  AcShutdownLossInput,
   AcTrainingSchedule,
   AcTrainingScheduleInput,
   AcWinterPeriod,
@@ -547,6 +549,22 @@ const SHAPES: Record<string, Record<string, true>> = {
     total: true,
   } satisfies Keys<Page<ModelPrediction>>,
 
+  ShutdownLossPredictIn: {
+    at: true,
+    lookback_days: true,
+    readings: true,
+    running_set: true,
+  } satisfies Keys<AcShutdownLossInput>,
+  ShutdownLossPredictOut: {
+    is_trend_unavailable: true,
+    predicted_loss_at: true,
+    predicted_loss_minutes: true,
+    sample_count: true,
+    shutdown_at: true,
+    status: true,
+    workflow_model_version_id: true,
+  } satisfies Keys<AcShutdownLoss>,
+
   PublicationOut: {
     model_id: true,
     opcua_instance_id: true,
@@ -620,10 +638,24 @@ describe('@dt/contracts 与 platform openapi.json 的字段一致', () => {
     expect(properties.updated_at?.format).toBe('date-time')
   })
 
+  it('首次失标状态与接口一致', () => {
+    const states = {
+      predicted: true,
+      insufficient_samples: true,
+      no_compliance: true,
+      incomplete_sources: true,
+      missing_readings: true,
+    } satisfies Record<AcShutdownLoss['status'], true>
+    expect(
+      schemas['ShutdownLossPredictOut']?.properties?.['status'],
+    ).toMatchObject({ enum: Object.keys(states) })
+  })
+
   it('空调工作流用途与接口枚举逐项一致', () => {
     const kinds = {
       hvac_startup: true,
       hvac_shutdown: true,
+      hvac_shutdown_loss: true,
     } satisfies Record<AcWorkflowBinding['kind'], true>
     expect([...(schemas['WorkflowKind']?.enum ?? [])].sort()).toEqual(
       Object.keys(kinds).sort(),
