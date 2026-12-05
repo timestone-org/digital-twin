@@ -30,7 +30,12 @@ import {
   tooltipFields,
   unitPrecisionFields,
 } from '../../shared/chart/chart-config'
-import { TREND_AXES, TREND_LINE_TYPES, TREND_STYLES } from './options'
+import {
+  TREND_AXES,
+  TREND_LEGEND_POSITIONS,
+  TREND_LINE_TYPES,
+  TREND_STYLES,
+} from './options'
 import { TREND_CHART_PRESETS } from './presets'
 import {
   SERIES_ITEMS_KEY,
@@ -206,6 +211,15 @@ export default defineModule({
       span: 'half',
       help: '时间轴按数据范围选择接近此数量的整刻度。窄面板可设为 4，重叠的时间标签自动隐藏。',
     },
+    {
+      key: 'showTimeGrid',
+      label: '显示时间网格线',
+      type: 'boolean',
+      group: GROUP.axis,
+      default: false,
+      span: 'half',
+      help: '在时间轴刻度处绘制竖向网格线。',
+    },
     // ⚠ 数值轴缺省不强制含 0：工艺温度这类高基线上的窄幅波动，含 0 的轴上是一条直线
     ...axisIntervalFields({ yScale: true, boundaryGap: false }).filter(
       (field) => field.key !== CATEGORY_ONLY_AXIS_FIELD,
@@ -223,6 +237,16 @@ export default defineModule({
     // ⚠ 缺省开着：图例是逐条四档唯一的承载面（`ownsStatusDisplay` 让整格浮层不出），
     //   关着的话「取不到」与「等首帧」在屏上一个字都没有
     ...legendFields({ default: true }),
+    {
+      key: 'legendPosition',
+      label: '图例位置',
+      type: 'enum',
+      group: GROUP.annotations,
+      options: [...TREND_LEGEND_POSITIONS],
+      default: 'bottom',
+      span: 'half',
+      when: { key: 'showLegend', in: [true] },
+    },
     ...tooltipFields(),
     // ⚠ 缺省关：一条曲线动辄几百个点，逐点挂标签会把整块糊成一片
     ...dataLabelFields({ default: false }),

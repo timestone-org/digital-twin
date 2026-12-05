@@ -140,6 +140,20 @@ describe('绘图区', () => {
     expect(asRecord(axis.axisLabel).hideOverlap).toBe(true)
   })
 
+  it('时间网格默认关闭，开启时使用主题分隔线', () => {
+    const defaults = optionOf(BASE, [])
+    const enabled = optionOf({ ...BASE, showTimeGrid: true }, [])
+
+    expect(asRecord(defaults.xAxis).splitLine).toEqual({ show: false })
+    expect(asRecord(enabled.xAxis).splitLine).toEqual({
+      show: true,
+      lineStyle: { color: THEME.splitLine },
+    })
+    expect(asRecord(asArray(enabled.yAxis)[0]).splitLine).toEqual(
+      asRecord(asArray(defaults.yAxis)[0]).splitLine,
+    )
+  })
+
   it('刻度文字用 echarts 6 的那一对键收进绘图区，不写作废了的 containLabel', () => {
     const grid = asRecord(optionOf(BASE, []).grid)
 
@@ -565,6 +579,39 @@ describe('提示框、标签与缩放条', () => {
     expect(asRecord(bare.grid).bottom).toBe(34)
   })
 
+  it('旧配置与显式底部图例使用相同留白', () => {
+    const legacy = optionOf(BASE, [])
+    const bottom = optionOf({ ...BASE, legendPosition: 'bottom' }, [])
+    const unknown = optionOf({ ...BASE, legendPosition: 'side' }, [])
+
+    for (const option of [legacy, bottom, unknown]) {
+      expect(asRecord(option.legend).bottom).toBe(0)
+      expect(asRecord(option.legend)).not.toHaveProperty('top')
+      expect(option.grid).toMatchObject({ top: 16, bottom: 26 })
+    }
+  })
+
+  it('顶部图例按字号留位并释放底部给缩放条', () => {
+    const top = { ...BASE, legendPosition: 'top' }
+    const defaultFont = optionOf(top, [])
+    const zoomed = optionOf(
+      { ...top, legendFontSize: 32, showDataZoom: true },
+      [],
+    )
+    const hidden = optionOf(
+      { ...top, showLegend: false, showDataZoom: true },
+      [],
+    )
+
+    expect(defaultFont.grid).toMatchObject({ top: 35, bottom: 6 })
+    expect(asRecord(zoomed.legend).top).toBe(0)
+    expect(asRecord(zoomed.legend)).not.toHaveProperty('bottom')
+    expect(zoomed.grid).toMatchObject({ top: 56, bottom: 34 })
+    expect(asRecord(asArray(zoomed.dataZoom)[0]).bottom).toBe(4)
+    expect(hidden.legend).toEqual({ show: false })
+    expect(hidden.grid).toMatchObject({ top: 16, bottom: 34 })
+  })
+
   it('点某一条线上抛配置里写的名称，不是带去重后缀的图例名', () => {
     const config = { [SERIES_ITEMS_KEY]: [{ name: '甲' }, { name: '甲' }] }
     const views = viewsOf(config, ROWS)
@@ -603,6 +650,87 @@ describe('真 echarts 画出来的样子', () => {
     chart.dispose()
     return svg
   }
+
+  it('大字号顶部图例在启用缩放条时也完整落在绘图区上方', () => {
+    const config = {
+      ...BASE,
+      legendPosition: 'top',
+      legendFontSize: 32,
+      showDataZoom: true,
+    }
+    const option = optionOf(config, viewsOf(config, ROWS))
+    const svg = renderSvg(option)
+    const items = [
+      ...svg.matchAll(
+        /<path d="M0 (-?[\d.]+)l[\d.]+ 0l0 ([\d.]+)[^"]*" transform="translate\([\d.]+ ([\d.]+)\)"[^>]*ecmeta_ssr_type="legend"/g,
+      ),
+    ]
+    const plotTop = Number(asRecord(option.grid).top)
+
+    expect(items).toHaveLength(2)
+    for (const [, offset, height, position] of items) {
+      expect(Number(position) + Number(offset) + Number(height)).toBeLessThan(
+        plotTop,
+      )
+    }
+  })
+
+  it('时间轴错开的顶部图例在告警按钮左侧保留翻页空间', () => {
+    const width = 240
+    const pageIconColor = '#123abc'
+    const start = 1_700_000_000_000
+    const config = {
+      ...BASE,
+      chartStyle: 'stackedArea',
+      legendPosition: 'top',
+      [SERIES_ITEMS_KEY]: ['一号', '二号', '三号', '四号'].map((name) => ({
+        name: `${name}机组历史测点趋势`,
+      })),
+    }
+    const views = (step: number) =>
+      viewsOf(
+        config,
+        config[SERIES_ITEMS_KEY].map((_, index) => ({
+          series: 2,
+          seriesPoints: points(start + step * index, 1, 2),
+        })),
+      )
+    const chart = echarts.init(null, null, {
+      renderer: 'svg',
+      ssr: true,
+      width,
+      height: 180,
+    })
+    onTestFinished(() => chart.dispose())
+    const aligned = views(0)
+    const unaligned = views(60_000)
+    const pagerRight = (option: Record<string, unknown>) => {
+      chart.setOption(
+        { ...option, legend: { ...asRecord(option.legend), pageIconColor } },
+        { replaceMerge: ['series', 'legend'] },
+      )
+      const next = chart
+        .getZr()
+        .storage.getDisplayList(true)
+        .find((item) => asRecord(item.style).fill === pageIconColor)
+      if (!next) throw new Error('找不到图例下一页箭头')
+      const bounds = next.getBoundingRect().clone()
+      const transform = next.getComputedTransform()
+      if (transform) bounds.applyTransform(transform)
+      return bounds.x + bounds.width
+    }
+
+    expect(stackWarningOf(config, aligned)).toBe('')
+    expect(stackWarningOf(config, unaligned)).not.toBe('')
+    const alignedOption = optionOf(config, aligned)
+    const rightWithoutWarning = pagerRight(alignedOption)
+    expect(pagerRight(optionOf(config, unaligned))).toBeLessThanOrEqual(
+      width - 18,
+    )
+    expect(pagerRight(alignedOption)).toBe(rightWithoutWarning)
+    const bottom = optionOf({ ...config, legendPosition: 'bottom' }, unaligned)
+    expect(asRecord(bottom.legend)).not.toHaveProperty('right')
+  })
 
   it('等首帧与取不到的那两条，名字真的画在了图例上', () => {
     const config = {

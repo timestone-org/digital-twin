@@ -18,6 +18,7 @@ const scene = vi.hoisted(() => ({
       config: { type: Object, required: true },
       values: { type: Object, default: undefined },
       navigationMode: { type: String, default: undefined },
+      showSceneTools: { type: Object, default: undefined },
     },
     template: '<div class="scene-stub" />',
   },
@@ -167,6 +168,28 @@ describe('孪生场景的装配', () => {
     const wrapper = await render({})
 
     expect(wrapper.find('.scene-stub').exists()).toBe(true)
+  })
+
+  it.each([
+    { config: { controlsAtBottom: true }, expected: { bottom: true } },
+    {
+      config: { controlsAtBottom: true, centerSceneControls: false },
+      expected: { bottom: true },
+    },
+    { config: { centerSceneControls: true }, expected: { bottom: false } },
+    {
+      config: { controlsAtBottom: true, centerSceneControls: true },
+      expected: { bottom: true, centered: true },
+    },
+  ])('只把明确开启的底部居中选项传给 3D 宿主', async ({ config, expected }) => {
+    const wrapper = await render(config)
+    try {
+      expect(
+        wrapper.getComponent(scene.TwinScene).props('showSceneTools'),
+      ).toEqual({ enabled: false, collapsed: false, ...expected })
+    } finally {
+      wrapper.unmount()
+    }
   })
 
   it('预览操作模式独立按模块配置传给 3D 宿主', async () => {

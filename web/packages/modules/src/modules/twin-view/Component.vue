@@ -86,7 +86,17 @@ const TwinScene = defineAsyncComponent(async () => {
 // 就地改字段不会重绘，而 computed 只在 config 换了对象时才产出新引用
 const scene = computed(() => normalizeTwinConfig(props.config[TWIN_CONFIG_KEY]))
 const title = computed(() => readText(props.config.title))
-const showSceneTools = computed(() => readBoolean(props.config.showSceneTools))
+const sceneTools = computed(() => {
+  const bottom = readBoolean(props.config.controlsAtBottom)
+  return {
+    enabled: readBoolean(props.config.showSceneTools),
+    bottom,
+    collapsed: readBoolean(props.config.collapseSceneTools),
+    ...(bottom && readBoolean(props.config.centerSceneControls)
+      ? { centered: true }
+      : {}),
+  }
+})
 const showStructureTree = computed(() =>
   readBoolean(props.config.showStructureTree),
 )
@@ -263,11 +273,7 @@ const edgeInset = computed(() =>
     <TwinScene
       :config="scene"
       :values="live"
-      :show-scene-tools="{
-        enabled: showSceneTools,
-        bottom: readBoolean(config.controlsAtBottom),
-        collapsed: readBoolean(config.collapseSceneTools),
-      }"
+      :show-scene-tools="sceneTools"
       :show-structure-tree="showStructureTree"
       :navigation-mode="navigationMode"
       :scene-title="title"
