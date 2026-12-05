@@ -59,6 +59,13 @@ _HVAC_RULES: tuple[RouteRuleSpec, ...] = (
         description="达标时长试算，读档权限即可",
     ),
     RouteRuleSpec(
+        f"{_PLATFORM}/ac-models/*:predict-shutdown-loss",
+        "POST",
+        codes=(AC_VIEW,),
+        priority=905,
+        description="房间全停至首次失标试算",
+    ),
+    RouteRuleSpec(
         f"{_PLATFORM}/ac-models/*:recommend",
         "POST",
         codes=(AC_VIEW,),
