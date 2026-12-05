@@ -266,6 +266,16 @@ MinIO 初始化只公开 `models/`、`images/`、`icons/`，`staging/` 保持私
 `postgres-data`、`redis-data`、`minio-data` 与 `opcua-pki` 四个命名卷。
 PostgreSQL 的初始化变量只对空数据卷生效，已有数据库的密码须通过数据库另行修改。
 
+### 内置素材
+
+完整应用栈和无 AI 应用栈在素材桶就绪后执行平台种子。种子校验随部署镜像提供的
+[素材包清单](../server/services/platform-server/seed-assets/manifest.json)，把缺失的文件写入
+MinIO，并在素材库登记固定的 ID。大屏可通过这些 `asset:<uuid>` 引用选择模型、图片和图标。
+重复执行保留已经登记的素材名称及其当前内容版本。MinIO 恢复时，种子会根据登记的
+类型、大小和内容摘要补齐可核对的内置原件。同名对象与登记记录或素材包冲突时，初始化
+会报错。已上传的素材、替换版本和压缩档须从对象存储备份恢复。
+ [素材来源和许可证](../server/services/platform-server/seed-assets/SOURCES.md)
+
 ### 必配项
 
 密钥与地址类**都没有默认值，缺失即拒绝启动**——进程会在第一秒把缺的变量名逐个

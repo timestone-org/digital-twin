@@ -1,6 +1,7 @@
 """素材行的数据访问。只做查询与写入，**不提交**——事务边界归 service 层。"""
 
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 from sqlalchemy import delete, select, update
@@ -56,6 +57,14 @@ async def get(session: AsyncSession, asset_id: uuid.UUID) -> Asset | None:
     Args: session, asset_id。
     """
     return await session.get(Asset, asset_id)
+
+
+async def registered_assets(
+    session: AsyncSession, asset_ids: Sequence[uuid.UUID]
+) -> dict[uuid.UUID, Asset]:
+    """按一组素材 ID 读取已登记记录。Args: session, asset_ids。"""
+    rows = await session.scalars(select(Asset).where(Asset.id.in_(asset_ids)))
+    return {row.id: row for row in rows}
 
 
 # LIKE 的两个通配符与转义符自身。⚠ 不转义的话，搜「50%」会退化成「列全部」，

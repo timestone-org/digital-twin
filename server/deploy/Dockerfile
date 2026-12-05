@@ -50,6 +50,7 @@ COPY --chown=app:app services/platform-server/src/ services/platform-server/src/
 COPY --chown=app:app services/platform-server/migrations/ services/platform-server/migrations/
 COPY --chown=app:app services/platform-server/alembic.ini services/platform-server/alembic.ini
 COPY --chown=app:app services/platform-server/scripts/seed.py services/platform-server/scripts/seed.py
+COPY --chown=app:app services/platform-server/seed-assets/ services/platform-server/seed-assets/
 COPY --chown=app:app services/collector-server/src/ services/collector-server/src/
 COPY --chown=app:app services/collector-server/migrations/ services/collector-server/migrations/
 COPY --chown=app:app services/collector-server/alembic.ini services/collector-server/alembic.ini

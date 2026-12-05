@@ -38,35 +38,41 @@ async def check_upload_content(store: ObjectStore, stat: ObjectStat) -> None:
         raise AssetStoreUnavailable("素材服务暂时不可用") from error
     if len(prefix) != min(stat.size_bytes, HEADER_BYTES):
         raise AssetUploadMissing("上传文件不完整，请重新上传")
-    if not _has_format(prefix, stat):
+    if not matches_content_format(
+        prefix, size_bytes=stat.size_bytes, content_type=stat.content_type
+    ):
         raise AssetTypeRejected("文件内容与声明的素材类型不符")
 
 
-def _has_format(prefix: bytes, stat: ObjectStat) -> bool:
-    """识别目录允许的素材格式。Args: prefix, stat。"""
-    match stat.content_type:
+def matches_content_format(
+    prefix: bytes, *, size_bytes: int, content_type: str
+) -> bool:
+    """从文件前缀识别素材格式。Args: prefix, size_bytes, content_type。"""
+    match content_type:
         case "image/png":
             return prefix.startswith(b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR")
         case "image/jpeg":
             return prefix.startswith(b"\xff\xd8\xff")
         case "image/webp":
-            return _is_webp(prefix, stat.size_bytes)
+            return _is_webp(prefix, size_bytes)
         case "image/svg+xml":
             return _is_svg(prefix)
         case _:
-            return _has_model_format(prefix, stat)
+            return _has_model_format(prefix, size_bytes, content_type)
 
 
-def _has_model_format(prefix: bytes, stat: ObjectStat) -> bool:
-    """识别两种模型封装及浏览器类型兜底。Args: prefix, stat。"""
-    match stat.content_type:
+def _has_model_format(
+    prefix: bytes, size_bytes: int, content_type: str
+) -> bool:
+    """识别模型封装。Args: prefix, size_bytes, content_type。"""
+    match content_type:
         case "model/gltf-binary":
-            return _is_glb(prefix, stat.size_bytes)
+            return _is_glb(prefix, size_bytes)
         case "model/gltf+json":
-            return _is_gltf_json(prefix, stat.size_bytes)
+            return _is_gltf_json(prefix, size_bytes)
         case "application/octet-stream":
-            return _is_glb(prefix, stat.size_bytes) or _is_gltf_json(
-                prefix, stat.size_bytes
+            return _is_glb(prefix, size_bytes) or _is_gltf_json(
+                prefix, size_bytes
             )
         case _:
             return False
