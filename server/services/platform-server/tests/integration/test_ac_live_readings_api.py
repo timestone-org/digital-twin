@@ -196,8 +196,8 @@ async def test_the_window_asked_of_the_source_is_local_and_fifteen_minutes(
 
 @pytest.mark.parametrize(
     ("frequency", "expected"),
-    [(None, None), (0.0, False), (42.0, True)],
-    ids=["null", "stopped", "running"],
+    [(None, None), (-2.0, None), (0.0, False), (42.0, True)],
+    ids=["null", "invalid", "stopped", "running"],
 )
 async def test_a_null_frequency_is_unknown_not_stopped(
     app_client: httpx.AsyncClient,

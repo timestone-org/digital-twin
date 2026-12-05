@@ -5,9 +5,10 @@
 数据兜底（docs/adr/0006）。
 """
 
+import math
 import uuid
 from collections.abc import Mapping, Sequence
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -92,16 +93,20 @@ async def load_live_units(
 
 
 async def fetch_live(
-    reader: AcSourceReader, units: Sequence[BoundUnit]
+    reader: AcSourceReader,
+    units: Sequence[BoundUnit],
+    *,
+    at: datetime | None = None,
 ) -> LiveReadingsOut:
     """逐台向外库取回看窗内的最后一行。⚠ 打的是外库，调用方不要开着事务。
 
     Args: reader, units。
     """
-    as_of = utcnow()
+    as_of = at or utcnow()
     window = TimeWindow(
         start=as_of - timedelta(minutes=LOOKBACK_MINUTES),
-        end=as_of + _LOOKAHEAD,
+        # 历史关机的第一帧已全停，试算用转变之前的工况。
+        end=as_of + _LOOKAHEAD if at is None else as_of,
     )
     return LiveReadingsOut(
         as_of=as_of,
@@ -129,10 +134,17 @@ async def _unit_reading(
     if found is None:
         return _unknown(bound.unit.serial)
     row, values = found
+    frequency = values.get(METRIC_FAN_FREQUENCY)
     return LiveUnitReadingOut(
         serial=bound.unit.serial,
         sampled_at=row.ts,
-        is_running=running_state(values),
+        is_running=(
+            running_state(values)
+            if frequency is not None
+            and math.isfinite(frequency)
+            and frequency >= 0
+            else None
+        ),
         readings=_values_out(values),
     )
 

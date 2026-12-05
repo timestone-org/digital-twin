@@ -84,6 +84,11 @@ class ShutdownObservation:
     started_at: datetime
     preceding: Frame
     hold_minutes: int = 0
+    loss_minutes: int | None = None
+
+    def with_loss_at(self, at: datetime) -> "ShutdownObservation":
+        """记录连续全停序列的首次越界。Args: at。"""
+        return replace(self, loss_minutes=(at - self.started_at) // _MINUTE)
 
 
 def observe_shutdowns(
@@ -120,10 +125,14 @@ def observe_shutdowns(
             observed.append(active)
         if active is None:
             continue
-        if not _is_comparable(units, bands, frame.ts, timezone) or not all(
-            unit.is_in_band(frame.readings.get(unit.serial, {}))
-            for unit in bands
-        ):
+        if not _is_comparable(units, bands, frame.ts, timezone):
+            active = None
+            continue
+        if not _in_band(frame, bands):
+            if _in_band(active.preceding, bands) and _is_comparable(
+                units, bands, active.preceding.ts, timezone
+            ):
+                observed[-1] = active.with_loss_at(frame.ts)
             active = None
             continue
         active = replace(
@@ -131,6 +140,13 @@ def observe_shutdowns(
         )
         observed[-1] = active
     return observed
+
+
+def _in_band(frame: Frame, bands: Sequence[RoomUnit]) -> bool:
+    """核对全房在指定范围内的温湿度。Args: frame, bands。"""
+    return all(
+        unit.is_in_band(frame.readings.get(unit.serial, {})) for unit in bands
+    )
 
 
 def _is_contiguous_stop(previous: Frame, current: Frame) -> bool:
