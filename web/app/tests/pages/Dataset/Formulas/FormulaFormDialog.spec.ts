@@ -13,13 +13,18 @@ import type {
   DatasetFormulaDefWithUsages,
   DatasetFormulaParam,
   DatasetFormulaUsage,
+  DatasetTableSummary,
+  DatasetColumn,
 } from '@dt/contracts'
-import { ERROR_CODES } from '@dt/contracts'
+import { ERROR_CODES, PERMISSION_CODES } from '@dt/contracts'
 import { DtSelect } from '@dt/ui'
 
 import { BizError } from '@/api/client'
+import * as dataset from '@/api/dataset'
 import * as formulas from '@/api/datasetFormulas'
 import FormulaFormDialog from '@/pages/Dataset/Formulas/components/FormulaFormDialog.vue'
+import { useAuthStore } from '@/stores/auth'
+import { createPinia, setActivePinia } from 'pinia'
 
 const STAMP = '2026-01-01T00:00:00.000Z'
 
@@ -73,6 +78,7 @@ function withUsages(
 }
 
 beforeEach(() => {
+  setActivePinia(createPinia())
   vi.spyOn(formulas, 'createDatasetFormula').mockResolvedValue(def())
   vi.spyOn(formulas, 'updateDatasetFormula').mockResolvedValue(withUsages())
 })
@@ -125,6 +131,57 @@ async function fillNew(): Promise<void> {
 }
 
 describe('建 / 改库公式弹窗', () => {
+  it('插入形参与其他台账列时替换光标选区并恢复焦点', async () => {
+    const auth = useAuthStore()
+    vi.spyOn(auth, 'can').mockImplementation((codes) =>
+      codes.includes(PERMISSION_CODES.datasetView),
+    )
+    const table = {
+      id: 'water-1',
+      code: 'water',
+      name: '水量台账',
+    } as DatasetTableSummary
+    const column = {
+      id: 'column-1',
+      key: 'usage',
+      name: '耗水量',
+    } as DatasetColumn
+    vi.spyOn(dataset, 'listDatasetTables').mockResolvedValue({
+      items: [table],
+      total: 1,
+      page: 1,
+      size: 20,
+    })
+    vi.spyOn(dataset, 'listDatasetColumns').mockResolvedValue([column])
+    await open(def({ expression: 'A + X' }))
+    const editor = textareas()[0]
+    expect(editor).toBeDefined()
+    if (!editor) return
+    editor.focus()
+    editor.setSelectionRange(0, 1)
+    editor.dispatchEvent(new Event('select', { bubbles: true }))
+    clickByText('{电耗}')
+    await flushPromises()
+    expect(editor.value).toBe('{电耗} + X')
+    expect(document.activeElement).toBe(editor)
+    editor.setSelectionRange(7, 8)
+    editor.dispatchEvent(new Event('select', { bubbles: true }))
+    document
+      .querySelector<HTMLButtonElement>('button[aria-label="选一张其他台账"]')
+      ?.click()
+    await flushPromises()
+    const option = [
+      ...document.querySelectorAll<HTMLElement>('[role=option]'),
+    ].find((node) => node.textContent?.includes('水量台账'))
+    expect(option).toBeDefined()
+    option?.click()
+    await flushPromises()
+    clickByText('耗水量')
+    await flushPromises()
+    expect(editor.value).toBe('{电耗} + {water.usage}')
+    expect(document.activeElement).toBe(editor)
+  })
+
   it('新建时是空表单', async () => {
     await open(null)
     expect(inputs()[0]?.value).toBe('')

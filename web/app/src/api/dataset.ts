@@ -93,6 +93,7 @@ export function cancelDatasetBackfill(
 export type DatasetTableQuery = {
   page?: number | undefined
   size?: number | undefined
+  q?: string | undefined
 }
 
 export interface DatasetTableCreateInput {

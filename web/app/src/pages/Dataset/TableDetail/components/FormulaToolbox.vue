@@ -13,7 +13,7 @@ import { computed, ref } from 'vue'
 import type { DatasetFormulaCatalog } from '@dt/contracts'
 import { DtInput } from '@dt/ui'
 
-import FormulaCrossTable from './FormulaCrossTable.vue'
+import FormulaCrossTable from '@/features/dataset-formula/FormulaCrossTable.vue'
 import FormulaFunctionPicker from './FormulaFunctionPicker.vue'
 import {
   columnRef,

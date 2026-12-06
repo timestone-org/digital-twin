@@ -26,7 +26,7 @@ import {
   type BranchDraft,
   type InsertPayload,
 } from '../scripts/formulaText'
-import { useTextInsertion } from '../scripts/useTextInsertion'
+import { useTextInsertion } from '@/features/dataset-formula/useTextInsertion'
 import { useFormulaCatalog } from '../scripts/useFormulaCatalog'
 import { useFormulaValidation } from '../scripts/useFormulaValidation'
 

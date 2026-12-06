@@ -13,7 +13,7 @@
  */
 import { computed, ref, watch } from 'vue'
 import type { DatasetFormulaDef, FieldError } from '@dt/contracts'
-import { ERROR_CODES } from '@dt/contracts'
+import { ERROR_CODES, PERMISSION_CODES } from '@dt/contracts'
 import {
   DtButton,
   DtInput,
@@ -27,6 +27,10 @@ import * as formulas from '@/api/datasetFormulas'
 import { BizError } from '@/api/client'
 import { describeError } from '@/composables/useAsyncList'
 import { useFormDirty } from '@/composables/useFormDirty'
+import FormulaCrossTable from '@/features/dataset-formula/FormulaCrossTable.vue'
+import { columnRef, type InsertPayload } from '@/features/dataset-formula/text'
+import { useTextInsertion } from '@/features/dataset-formula/useTextInsertion'
+import { useAuthStore } from '@/stores/auth'
 
 import FormulaParamRows from './FormulaParamRows.vue'
 import {
@@ -75,6 +79,8 @@ const code = ref('')
 const name = ref('')
 const category = ref('')
 const expression = ref('')
+const area = ref<{ textareaEl?: HTMLTextAreaElement | null } | null>(null)
+const text = useTextInsertion(() => area.value?.textareaEl ?? null)
 const description = ref('')
 const params = ref<ParamDraft[]>([])
 const errors = ref<FormulaFormErrors>(NO_ERRORS)
@@ -83,6 +89,9 @@ const rejected = ref('')
 const failure = ref<string | null>(null)
 const incompatible = ref<readonly FieldError[]>([])
 const busy = ref(false)
+const auth = useAuthStore()
+const canReadTables = computed(() => auth.can([PERMISSION_CODES.datasetView]))
+const namedParams = computed(() => params.value.filter((p) => p.name.trim()))
 
 // ⚠ 填了一半误点遮罩就全没了；脏着时由 DtModal 拦下误关
 const { isDirty } = useFormDirty(
@@ -125,8 +134,21 @@ function resetTo(formula: DatasetFormulaDef | null): void {
   name.value = next.name
   category.value = next.category
   expression.value = next.expression
+  text.moveToEnd(next.expression.length)
   description.value = next.description
   params.value = next.params
+}
+
+function insertReference(payload: InsertPayload): void {
+  if (busy.value) return
+  void text.insert(expression.value, payload, (next) => {
+    expression.value = next
+  })
+}
+
+function insertParam(name: string): void {
+  const snippet = columnRef(name.trim())
+  insertReference({ snippet, caret: snippet.length })
 }
 
 /** 标识被占用是一句**指向某一格**的话，公式写不通同理。 */
@@ -246,6 +268,7 @@ async function onSubmit(): Promise<void> {
       />
 
       <DtTextarea
+        ref="area"
         v-model="expression"
         label="公式体"
         mono
@@ -254,6 +277,31 @@ async function onSubmit(): Promise<void> {
         :error="errors.expression || rejected"
         :maxlength="EXPRESSION_MAX"
         hint="形参写作 {形参名}，跨表取值写作 {台账编码.列标识}。"
+        @input="text.sync"
+        @click="text.sync"
+        @keyup="text.sync"
+        @select="text.sync"
+      />
+      <div
+        v-if="namedParams.length"
+        class="flex flex-wrap items-center gap-2"
+        role="group"
+        aria-label="插入形参"
+      >
+        <span class="text-caption text-text-secondary">插入形参</span>
+        <DtButton
+          v-for="param in namedParams"
+          :key="param.rowId"
+          variant="outline"
+          size="sm"
+          :disabled="busy"
+          @click="insertParam(param.name)"
+          >{{ columnRef(param.name.trim()) }}</DtButton
+        >
+      </div>
+      <FormulaCrossTable
+        v-if="props.modelValue && canReadTables"
+        @insert="insertReference"
       />
 
       <!-- 缺默认值的报错指向的是校验用的样例调用，不是公式体——不说这一句，

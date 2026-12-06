@@ -12,7 +12,7 @@ import type { DatasetColumn, DatasetTableSummary } from '@dt/contracts'
 import { DtSelect } from '@dt/ui'
 
 import * as dataset from '@/api/dataset'
-import FormulaCrossTable from '@/pages/Dataset/TableDetail/components/FormulaCrossTable.vue'
+import FormulaCrossTable from '@/features/dataset-formula/FormulaCrossTable.vue'
 
 const STAMP = '2026-01-01T00:00:00.000Z'
 

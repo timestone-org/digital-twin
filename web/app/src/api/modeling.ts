@@ -601,8 +601,8 @@ export async function listModelingBindings(
 export async function createModelingBinding(input: {
   fx_code: string
   model_version_id: string
-}): Promise<ModelingBindingImpact> {
-  return await requestData<ModelingBindingImpact>(
+}): Promise<ModelingBinding> {
+  return await requestData<ModelingBinding>(
     '/modeling-bindings',
     onPlatform({
       method: 'POST',
@@ -618,6 +618,7 @@ export async function updateModelingBinding(
   input: {
     model_version_id?: string | undefined
     is_enabled?: boolean | undefined
+    is_remap_confirmed?: boolean | undefined
   },
 ): Promise<ModelingBindingImpact> {
   return await requestData<ModelingBindingImpact>(

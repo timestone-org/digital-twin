@@ -4,6 +4,7 @@
  */
 import { PERMISSION_CODES } from '@dt/contracts'
 import type {
+  DatasetFormulaDef,
   ModelingBinding,
   ModelingVersion,
   ModelingVersionSummary,
@@ -13,6 +14,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import * as modeling from '@/api/modeling'
+import * as formulas from '@/api/datasetFormulas'
 import ModelsPage from '@/pages/Modeling/Models/index.vue'
 import { impactText } from '@/pages/Modeling/Models/scripts/useBindingOps'
 import { useAuthStore } from '@/stores/auth'
@@ -496,10 +498,14 @@ describe('绑公式弹窗', () => {
     }
   }
 
-  async function openBind() {
+  async function openBind(canReadFormula = false) {
     stub([version({ feature_keys: ['temp', 'shift=day', 'shift=night'] })], [])
     vi.spyOn(modeling, 'getModelingVersion').mockResolvedValue(detailed())
-    signIn([PERMISSION_CODES.modelingView, PERMISSION_CODES.modelingPublish])
+    signIn([
+      PERMISSION_CODES.modelingView,
+      PERMISSION_CODES.modelingPublish,
+      ...(canReadFormula ? [PERMISSION_CODES.formulaView] : []),
+    ])
     const wrapper = open()
     await flushPromises()
     await wrapper
@@ -538,6 +544,114 @@ describe('绑公式弹窗', () => {
     expect(wrapper.get<HTMLInputElement>('.dt-modal input').element.value).toBe(
       'predict_power',
     )
+  })
+
+  function mockFormula() {
+    const formula: DatasetFormulaDef = {
+      id: 'f1',
+      code: 'predict_power',
+      name: '生产功率预测',
+      category: 'energy',
+      expression: "PREDICT('predict_power', {进气温度}, {运行班次})",
+      params: ['进气温度', '运行班次'].map((name) => ({
+        name,
+        kind: 'column',
+        label: '',
+        hint: '',
+        default: null,
+      })),
+      is_builtin: false,
+      is_enabled: true,
+      description: null,
+      signature: '@predict_power(进气温度, 运行班次)',
+      created_at: STAMP,
+      updated_at: STAMP,
+    }
+    vi.spyOn(formulas, 'listDatasetFormulas').mockResolvedValue([formula])
+  }
+
+  async function pickFormula(searchText: string) {
+    document
+      .querySelector<HTMLButtonElement>('button[aria-label="选择已有公式"]')
+      ?.click()
+    await flushPromises()
+    const search = document.querySelector<HTMLInputElement>(
+      'input[placeholder="搜索公式名称或编码"]',
+    )
+    expect(search).not.toBeNull()
+    if (!search) return
+    search.value = searchText
+    search.dispatchEvent(new Event('input', { bubbles: true }))
+    await flushPromises()
+    const option = [
+      ...document.querySelectorAll<HTMLElement>('[role=option]'),
+    ].find((node) => node.textContent?.includes('生产功率预测'))
+    expect(option).toBeDefined()
+    option?.click()
+    await flushPromises()
+  }
+
+  it('可按编码选已有公式，首次绑定成功后根据绑定回执关闭弹窗', async () => {
+    mockFormula()
+    const wrapper = await openBind(true)
+    const create = vi
+      .spyOn(modeling, 'createModelingBinding')
+      .mockResolvedValue(binding())
+    await pickFormula('predict_power')
+    await wrapper
+      .findAll('button')
+      .find((button) => button.text() === '绑定')
+      ?.trigger('click')
+    await flushPromises()
+
+    expect(create).toHaveBeenCalledWith({
+      fx_code: 'predict_power',
+      model_version_id: 'v1',
+    })
+    expect(wrapper.find('.dt-ml-bind__params').exists()).toBe(false)
+  })
+
+  it('可按名称选已有公式，确认旧映射变化后更新原绑定', async () => {
+    mockFormula()
+    const wrapper = await openBind(true)
+    const existing = binding({
+      model_version_id: 'v-old',
+      param_map: [
+        { param: '进气温度', feature: 'inlet' },
+        { param: '运行班次', feature: 'period' },
+      ],
+    })
+    vi.spyOn(modeling, 'listModelingBindings').mockResolvedValue({
+      items: [existing],
+      page: 1,
+      size: 20,
+      total: 1,
+    })
+    const create = vi.spyOn(modeling, 'createModelingBinding')
+    const update = vi
+      .spyOn(modeling, 'updateModelingBinding')
+      .mockResolvedValue({
+        ...existing,
+        model_version_id: 'v1',
+        usages: [],
+      })
+    await pickFormula('生产功率')
+    expect(wrapper.text()).toContain('进气温度')
+    expect(wrapper.text()).toContain('inlet')
+    const submit = wrapper
+      .findAll('button')
+      .find((button) => button.text() === '确认换版')
+    expect(submit?.attributes('disabled')).toBeDefined()
+    await wrapper
+      .get('input[type=checkbox][aria-label="确认新的形参与入口列对应关系"]')
+      .setValue(true)
+    await submit?.trigger('click')
+    await flushPromises()
+    expect(update).toHaveBeenCalledWith('b1', {
+      model_version_id: 'v1',
+      is_remap_confirmed: true,
+    })
+    expect(create).not.toHaveBeenCalled()
   })
 })
 
