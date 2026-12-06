@@ -35,6 +35,7 @@ from platform_server.apps.hvac.modeling.features import (
     instant_compliance,
 )
 from platform_server.apps.hvac.models import AcModel
+from platform_server.apps.hvac.prediction_modes import require_startup
 from platform_server.apps.hvac.schemas import (
     PredictIn,
     PredictReadingsIn,
@@ -326,6 +327,7 @@ async def _load_bundle(
     Args: session, model_id。
     """
     model = await ac_model_service.get_model(session, model_id)
+    require_startup(model.prediction_mode)
     stored = await ac_model_artifact_crud.get(session, model_id)
     if stored is None or model.trained_at is None:
         raise ModelNotReady("模型还没有一次成功的训练，先训练再试算")

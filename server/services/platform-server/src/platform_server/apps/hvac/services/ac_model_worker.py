@@ -30,6 +30,7 @@ from platform_server.apps.hvac.models import AcModel
 from platform_server.apps.hvac.services import ac_dispatch, ac_model_queue
 from platform_server.apps.hvac.services.ac_model_trainer import (
     TRAIN_RUN_FAILED,
+    TRAIN_RUN_NOT_REQUESTED,
     TRAIN_RUN_ORPHANED,
     TRAIN_RUN_RETAINED,
     TRAIN_RUN_TRAINED,
@@ -265,6 +266,13 @@ class TrainingConsumer:
         与训通的一模一样（同 ac_startup_worker 的教训）。
         Args: message, run。
         """
+        if run.outcome == TRAIN_RUN_NOT_REQUESTED:
+            _logger.info(
+                "ac_model_train_not_requested",
+                "仅关机预测配置已跳过开机训练消息",
+                model_id=str(message.model_id),
+            )
+            return
         if run.outcome == TRAIN_RUN_TRAINED:
             _logger.info(
                 "ac_model_train_done",

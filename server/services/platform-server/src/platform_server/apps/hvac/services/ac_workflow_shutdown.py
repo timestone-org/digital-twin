@@ -6,12 +6,14 @@ from dataclasses import replace
 from datetime import timedelta
 
 from lib.errors import AppError
-from platform_server.apps.hvac.modeling.features import StartConditions
 from platform_server.apps.hvac.services.ac_live_readings import fetch_live
 from platform_server.apps.hvac.services.ac_shutdown_analysis import (
     ShutdownAnalysis,
     ShutdownQuery,
     for_model,
+)
+from platform_server.apps.hvac.services.ac_shutdown_conditions import (
+    ShutdownSnapshot,
 )
 from platform_server.apps.hvac.services.ac_source_reader import AcSourceReader
 from platform_server.apps.hvac.services.ac_workflow import (
@@ -72,24 +74,19 @@ async def _live_estimate(
         live = await fetch_live(reader, targets.configuration.units)
     except AppError:
         return None
-    if any(unit.is_running is None for unit in live.units):
+    snapshot = ShutdownSnapshot.from_live(live)
+    if snapshot is None:
         return None
-    running = sorted(unit.serial for unit in live.units if unit.is_running)
-    if not running or (query.serial is not None and running != [query.serial]):
+    conditions = snapshot.for_room(
+        targets.configuration.members,
+        at=query.target_at - timedelta(minutes=advance_minutes),
+    )
+    if conditions is None or (
+        query.serial is not None and conditions.running_set != (query.serial,)
+    ):
         return None
-    target = targets.for_group("hvac_shutdown", running)
+    target = targets.for_group("hvac_shutdown", list(conditions.running_set))
     if target is None:
         return None
-    value = await inference.estimate(
-        target,
-        targets.configuration,
-        StartConditions(
-            started_at=query.target_at - timedelta(minutes=advance_minutes),
-            running_set=tuple(running),
-            idle_minutes=None,
-            readings={
-                unit.serial: unit.readings.model_dump() for unit in live.units
-            },
-        ),
-    )
+    value = await inference.estimate(target, targets.configuration, conditions)
     return (value, target.id) if value is not None else None

@@ -31,6 +31,10 @@ from platform_server.apps.hvac.models import (
     AcModelPublication,
     AcModelSetBinding,
 )
+from platform_server.apps.hvac.prediction_modes import (
+    require_shutdown,
+    require_startup,
+)
 from platform_server.apps.hvac.publications import (
     ALL_STOPPED_SET,
     DURATION_DATA_TYPES,
@@ -214,15 +218,26 @@ async def put_publication(
     """
     async with sessions.session() as read:
         model = await ac_model_service.get_model(read, model_id)
-        _require_known_sets(payload.set_bindings, serving_keys_of(model))
+        _require_publication_scope(model, payload)
     _require_distinct_nodes(payload)
     found = await _require_bindable(nodes, payload=payload)
     async with sessions.session() as write:
         current = await ac_model_crud.lock(write, model_id)
         if current is None:
             raise ModelNotFound("模型不存在")
-        _require_known_sets(payload.set_bindings, serving_keys_of(current))
+        _require_publication_scope(current, payload)
         return await _save(write, model=current, payload=payload, found=found)
+
+
+def _require_publication_scope(
+    model: AcModel, payload: PublicationPutIn
+) -> None:
+    """按用途核对要写入的点位和组合。Args: model, payload。"""
+    if payload.shutdown_loss_node_id is not None:
+        require_shutdown(model.prediction_mode)
+    if payload.recommendation_node_id is not None or payload.set_bindings:
+        require_startup(model.prediction_mode)
+    _require_known_sets(payload.set_bindings, serving_keys_of(model))
 
 
 def _require_known_sets(
