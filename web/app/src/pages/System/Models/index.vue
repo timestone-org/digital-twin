@@ -1,6 +1,7 @@
 <script setup lang="ts">
 /** @fileoverview 模型供应商、用途分配和消费方的生效状态（ADR-0041）。 */
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 import type { DtSegmentedOption, LlmProvider } from '@dt/contracts'
 import { PERMISSION_CODES } from '@dt/contracts'
 import {
@@ -17,6 +18,7 @@ import * as llm from '@/api/llmProviders'
 import PermGuard from '@/components/PermGuard.vue'
 import { AppShell } from '@/components/layout'
 import { describeError } from '@/composables/useAsyncList'
+import { EMBEDDING_PURPOSE } from '@/features/knowledge/embeddingSetup'
 import { useAuthStore } from '@/stores/auth'
 import EffectiveModelsCard from './components/EffectiveModelsCard.vue'
 import ProviderFormDialog from './components/ProviderFormDialog.vue'
@@ -34,22 +36,64 @@ const toast = useToast()
 const confirm = useConfirm()
 const auth = useAuthStore()
 const catalog = useModelCatalog()
+const route = useRoute()
+const router = useRouter()
 
 const section = ref('providers')
 const selectedId = ref<string | null>(null)
 const formOpen = ref(false)
 const editing = ref<LlmProvider | null>(null)
 const probing = ref<string | null>(null)
+const creatingEmbedding = ref(false)
 
 const canManage = computed(() => auth.can([PERMISSION_CODES.llmManage], 'all'))
+const guided = computed(
+  () =>
+    route.path === '/system/models' &&
+    route.query.purpose === EMBEDDING_PURPOSE,
+)
+const returnBase = computed(() =>
+  typeof route.query.baseId === 'string' ? route.query.baseId : undefined,
+)
+const returnTo = computed(() => ({
+  path: '/knowledge',
+  query: { baseId: returnBase.value },
+}))
+const visiblePurposes = computed(() =>
+  guided.value
+    ? catalog.purposes.value.filter((row) => row.purpose === EMBEDDING_PURPOSE)
+    : catalog.purposes.value,
+)
+const embeddingKinds = computed(() =>
+  catalog.kinds.value.filter(
+    (kind) =>
+      kind.consumers.includes('knowledge') &&
+      kind.model_kinds.includes('embedding'),
+  ),
+)
+watch(
+  guided,
+  (show) => {
+    if (show) section.value = 'purposes'
+  },
+  { immediate: true },
+)
 
 function openCreate(): void {
   section.value = 'providers'
+  creatingEmbedding.value = false
+  editing.value = null
+  formOpen.value = true
+}
+
+function openEmbeddingProvider(): void {
+  creatingEmbedding.value = true
   editing.value = null
   formOpen.value = true
 }
 
 function openEdit(provider: LlmProvider): void {
+  creatingEmbedding.value = false
   editing.value = provider
   formOpen.value = true
 }
@@ -116,10 +160,16 @@ async function assign(
 ): Promise<void> {
   if (assigning.has(purpose)) return
   assigning.add(purpose)
+  const target =
+    guided.value && purpose === EMBEDDING_PURPOSE ? returnTo.value : null
   try {
     await catalog.assign(purpose, providerId, modelName)
     toast.success('用途已更新，两侧十秒内生效')
-    await catalog.reloadEffective()
+    if (target && guided.value && target.query.baseId === returnBase.value) {
+      await router.push(target)
+    } else {
+      await catalog.reloadEffective()
+    }
   } catch (caught) {
     toast.error(describeError(caught))
   } finally {
@@ -159,6 +209,20 @@ onMounted(() => void catalog.reload())
 
     <div class="flex h-full min-h-0 flex-col gap-4">
       <PermGuard :codes="[PERMISSION_CODES.llmView]" explain>
+        <div
+          v-if="guided"
+          class="flex shrink-0 flex-wrap items-center gap-3 text-sm"
+        >
+          <RouterLink class="text-accent-on-surface underline" :to="returnTo">
+            返回原知识库
+          </RouterLink>
+          <RouterLink
+            class="text-accent-on-surface underline"
+            to="/system/models"
+          >
+            查看全部模型用途
+          </RouterLink>
+        </div>
         <DtSegmented
           v-model="section"
           :options="SECTIONS"
@@ -208,16 +272,19 @@ onMounted(() => void catalog.reload())
                 catalog.isLoading.value && !catalog.purposes.value.length
               "
               :error="catalog.error.value"
-              :empty="catalog.purposes.value.length === 0"
+              :empty="visiblePurposes.length === 0"
               empty-title="暂无可配置的用途"
               @retry="catalog.reload()"
             >
               <PurposeBoard
-                :purposes="catalog.purposes.value"
+                :purposes="visiblePurposes"
                 :providers="catalog.providers.value"
                 :can-manage="canManage"
+                :enabled-only="guided"
+                :can-add-provider="guided && embeddingKinds.length !== 0"
                 @assign="assign"
                 @clear="clear"
+                @create-provider="openEmbeddingProvider"
               />
             </DtPageState>
           </DtCard>
@@ -240,7 +307,8 @@ onMounted(() => void catalog.reload())
     <ProviderFormDialog
       v-model="formOpen"
       :provider="editing"
-      :kinds="catalog.kinds.value"
+      :kinds="creatingEmbedding ? embeddingKinds : catalog.kinds.value"
+      :default-model-kind="creatingEmbedding ? 'embedding' : undefined"
       @saved="afterSave"
     />
   </AppShell>

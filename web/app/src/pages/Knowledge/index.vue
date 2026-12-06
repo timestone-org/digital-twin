@@ -8,8 +8,8 @@
  * 而这句提示是在传文档之前唯一看得见它的地方（ADR-0045）。
  * 交互编排在 `scripts/useKnowledgePage.ts`，摄取轮询在 `scripts/useIngestPolling.ts`。
  */
-import { onMounted, ref } from 'vue'
-import { RouterLink } from 'vue-router'
+import { computed, ref, watch } from 'vue'
+import { RouterLink, useRoute } from 'vue-router'
 import { PERMISSION_CODES } from '@dt/contracts'
 import {
   DtButton,
@@ -26,7 +26,9 @@ import {
 import type { KnowledgeBase, KnowledgeDocument } from '@/api/knowledge'
 import { AppShell } from '@/components/layout'
 import KnowledgeMascot from '@/features/knowledge/components/KnowledgeMascot.vue'
+import { EMBEDDING_PURPOSE } from '@/features/knowledge/embeddingSetup'
 import PermGuard from '@/components/PermGuard.vue'
+import { useAuthStore } from '@/stores/auth'
 import KnowledgeBaseFormDialog from './components/KnowledgeBaseFormDialog.vue'
 import KnowledgeBaseHeader from './components/KnowledgeBaseHeader.vue'
 import KnowledgeBaseList from './components/KnowledgeBaseList.vue'
@@ -38,6 +40,8 @@ import { useIngestPolling } from './scripts/useIngestPolling'
 import { useKnowledgePage } from './scripts/useKnowledgePage'
 
 const page = useKnowledgePage()
+const route = useRoute()
+const auth = useAuthStore()
 const toast = useToast()
 const confirm = useConfirm()
 
@@ -50,7 +54,19 @@ const isSourcesOpen = ref(false)
 /** 正在预览的那一份；为空即弹窗关着。 */
 const previewing = ref<KnowledgeDocument | null>(null)
 
-onMounted(() => void page.reload())
+const canConfigureEmbedding = computed(() =>
+  auth.can([PERMISSION_CODES.llmView, PERMISSION_CODES.llmManage], 'all'),
+)
+const returnBase = computed(() =>
+  typeof route.query.baseId === 'string' ? route.query.baseId : '',
+)
+watch(
+  [() => route.path, returnBase],
+  ([path, baseId]) => {
+    if (path === '/knowledge') void page.reload(baseId)
+  },
+  { immediate: true },
+)
 
 function openCreate(): void {
   createError.value = ''
@@ -170,14 +186,30 @@ async function removeDocument(doc: KnowledgeDocument): Promise<void> {
         icon="alert-triangle"
       >
         这套部署还没给「知识库嵌入」分配模型，传上来的文档都会摄取失败，
-        所以暂时不能传文档。请先到
+        所以暂时不能传文档。
         <RouterLink
-          to="/system/models"
+          v-if="canConfigureEmbedding"
+          :to="{
+            path: '/system/models',
+            query: {
+              purpose: EMBEDDING_PURPOSE,
+              baseId: page.selectedId.value || undefined,
+            },
+          }"
           class="text-accent-on-surface underline"
         >
-          模型管理
+          配置知识库嵌入
         </RouterLink>
-        分配后再来。
+        <span v-else>请联系管理员分配「知识库嵌入」模型。</span>
+        <DtButton
+          size="sm"
+          variant="ghost"
+          intent="neutral"
+          :loading="page.isLoading.value"
+          @click="page.reload()"
+        >
+          重新检查
+        </DtButton>
       </DtNotice>
 
       <!-- ⚠ 索引有毛病时如实说出来：维数对不上会让每一份文档都摄取失败，
