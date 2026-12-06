@@ -270,6 +270,8 @@ onMounted(() => {
           :from="rebuildFrom"
           :to="rebuildTo"
           :source-range="batches.sourceRange.value"
+          :source-checks="batches.sourceChecks.value"
+          @retry="batches.load()"
           @rebuild="onRebuild"
           @update:from="rebuildFrom = $event"
           @update:to="rebuildTo = $event"

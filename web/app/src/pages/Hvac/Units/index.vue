@@ -7,6 +7,7 @@
  * `room_id` NOT NULL。空间本身在「空间配置」页维护，这里只选不建。
  */
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import type { AcUnit, DtDataColumn } from '@dt/contracts'
 import { PERMISSION_CODES } from '@dt/contracts'
 import {
@@ -23,6 +24,8 @@ import PermGuard from '@/components/PermGuard.vue'
 import { AppShell } from '@/components/layout'
 import { describeError, useAsyncList } from '@/composables/useAsyncList'
 import { useViewMode } from '@/composables/useViewMode'
+import { useRacedFetch } from '@/composables/useRacedFetch'
+import { useAuthStore } from '@/stores/auth'
 import {
   PARTIAL_WORKSHOPS_HINT,
   useLocationPicker,
@@ -75,6 +78,31 @@ const editing = ref<AcUnit | null>(null)
 const isFormOpen = ref(false)
 const configuring = ref<AcUnit | null>(null)
 const isDataOpen = ref(false)
+const linked = useRacedFetch()
+const route = useRoute()
+const router = useRouter()
+const auth = useAuthStore()
+const selectedLink = computed(() => {
+  const id = route.query['configure']
+  return typeof id === 'string' && auth.can([PERMISSION_CODES.acManage])
+    ? id
+    : ''
+})
+watch(
+  selectedLink,
+  (id) => {
+    linked.cancel()
+    if (!id) return
+    isDataOpen.value = false
+    void linked.run((signal) => hvac.getAcUnit(id, signal), {
+      ok: openData,
+      fail: (caught) => toast.error(describeError(caught)),
+      settled: () => undefined,
+    })
+  },
+  { immediate: true },
+)
+onUnmounted(linked.cancel)
 
 const list = useAsyncList<AcUnit>((query) =>
   hvac.listAcUnits({
@@ -131,8 +159,16 @@ function openEdit(unit: AcUnit): void {
 }
 
 function openData(unit: AcUnit): void {
+  linked.cancel()
   configuring.value = unit
   isDataOpen.value = true
+}
+
+function setDataOpen(open: boolean): void {
+  isDataOpen.value = open
+  if (!open && selectedLink.value) {
+    void router.replace({ query: { ...route.query, configure: undefined } })
+  }
 }
 
 async function afterWrite(message: string): Promise<void> {
@@ -251,6 +287,10 @@ onMounted(() => {
       @saved="afterWrite($event)"
     />
 
-    <AcDataDialog v-model="isDataOpen" :unit="configuring" />
+    <AcDataDialog
+      :model-value="isDataOpen"
+      :unit="configuring"
+      @update:model-value="setDataOpen"
+    />
   </AppShell>
 </template>

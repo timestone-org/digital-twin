@@ -77,6 +77,11 @@ function render(props: Record<string, unknown> = {}) {
       ...props,
     },
     attachTo: document.body,
+    global: {
+      stubs: {
+        RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' },
+      },
+    },
   })
 }
 
@@ -100,11 +105,105 @@ describe('BatchStatusStrip', () => {
     expect(rebuildButton(render())?.text()).toBe('重新抽取')
   })
 
-  it('没绑数据源时给去处，且不渲染那两个填了也没用的 picker', () => {
-    const wrapper = render({ sourceRange: null })
-    expect(wrapper.text()).toContain('数据与达标')
+  it('逐台指出缺少绑定的空调，并可打开这台的配置', () => {
+    const wrapper = render({
+      sourceRange: null,
+      sourceChecks: [
+        {
+          serial: 'K1',
+          ac_unit_id: 'u1',
+          status: 'missing_binding',
+          available_range: null,
+        },
+        {
+          serial: 'K2',
+          ac_unit_id: 'u2',
+          status: 'no_history',
+          available_range: null,
+        },
+      ],
+    })
+    expect(wrapper.text()).toContain('K1')
+    expect(wrapper.text()).toContain('K2')
+    expect(wrapper.text()).toContain('没有分钟历史')
+    expect(wrapper.get('a[href="/hvac/units?configure=u1"]').text()).toContain(
+      '数据与达标',
+    )
+    expect(wrapper.get('a[href="/hvac/ac-units/u2/data"]').text()).toContain(
+      '原始数据',
+    )
     expect(wrapper.findAll('input[type="datetime-local"]')).toHaveLength(0)
     expect(rebuildButton(wrapper)?.attributes('disabled')).toBeDefined()
+  })
+
+  it('EMS 暂不可用时可重读，保留已有批次摘要', async () => {
+    const wrapper = render({
+      sourceRange: null,
+      sourceChecks: [
+        {
+          serial: 'K1',
+          ac_unit_id: 'u1',
+          status: 'unavailable',
+          available_range: null,
+        },
+      ],
+    })
+    expect(wrapper.text()).toContain('120 条事件')
+    expect(wrapper.text()).toContain('EMS')
+    const retry = wrapper
+      .findAll('button')
+      .find((b) => b.text() === '重试读取范围')
+    expect(retry).toBeDefined()
+    await retry?.trigger('click')
+    expect(wrapper.emitted('retry')).toHaveLength(1)
+    expect(wrapper.text()).not.toContain('数据与达标')
+  })
+
+  it('有完整历史的绑定仍能抽取，缺绑定的台号逐项列出', () => {
+    const wrapper = render({
+      sourceChecks: [
+        {
+          serial: 'K1',
+          ac_unit_id: 'u1',
+          status: 'available',
+          available_range: SOURCE,
+        },
+        {
+          serial: 'K2',
+          ac_unit_id: 'u2',
+          status: 'missing_binding',
+          available_range: null,
+        },
+      ],
+    })
+    expect(wrapper.get('details').attributes('open')).toBeDefined()
+    expect(wrapper.text()).toContain('有分钟历史')
+    expect(wrapper.text()).toContain('K2')
+    expect(rebuildButton(wrapper)?.attributes('disabled')).toBeUndefined()
+  })
+
+  it('只读账号看见缺绑定机组，配置动作按管理权限显示', () => {
+    signIn(['ac:view'])
+    const wrapper = render({
+      sourceRange: null,
+      sourceChecks: [
+        {
+          serial: 'K1',
+          ac_unit_id: 'u1',
+          status: 'missing_binding',
+          available_range: null,
+        },
+      ],
+    })
+    expect(wrapper.text()).toContain('缺少分钟数据源绑定')
+    expect(wrapper.find('a[href*="configure"]').exists()).toBe(false)
+    expect(rebuildButton(wrapper)).toBeUndefined()
+  })
+
+  it('旧版缺少逐台诊断时只说明范围未知', () => {
+    const wrapper = render({ sourceRange: null })
+    expect(wrapper.text()).toContain('尚未取得')
+    expect(wrapper.text()).not.toContain('绑上数据源')
   })
 
   it('两端都空时标成「全部历史」，填了就是自定义区间', () => {
