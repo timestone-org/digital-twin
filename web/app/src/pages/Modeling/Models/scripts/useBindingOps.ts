@@ -73,7 +73,9 @@ export function useBindingOps(onDone: () => void) {
       )
       if (result === null) return false
       toast.success(
-        'usages' in result ? impactText(result) : `已绑定公式「${result.fx_code}」`,
+        'usages' in result
+          ? impactText(result)
+          : `已绑定公式「${result.fx_code}」`,
       )
       return true
     },
