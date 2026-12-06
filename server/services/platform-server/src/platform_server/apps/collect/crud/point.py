@@ -215,15 +215,17 @@ class PointCrud(CrudBase[CollectPoint]):
         )
         return frozenset(rows.scalars().all())
 
-    async def lock_by_codes(
+    async def list_by_codes(
         self,
         session: AsyncSession,
         source_id: uuid.UUID,
         codes: Sequence[str],
+        *,
+        should_lock: bool = False,
     ) -> list[CollectPoint]:
-        """按源与编码批量锁定已有点位。
+        """按源与编码读取点位，写入时锁定并重读。
 
-        Args: session, source_id, codes。
+        Args: session, source_id, codes, should_lock。
         """
         statement = (
             select(CollectPoint)
@@ -232,11 +234,12 @@ class PointCrud(CrudBase[CollectPoint]):
                 CollectPoint.code.in_(list(codes)),
             )
             .order_by(CollectPoint.code)
-            .with_for_update()
         )
-        result = await session.execute(
-            statement.execution_options(populate_existing=True)
-        )
+        if should_lock:
+            statement = statement.with_for_update().execution_options(
+                populate_existing=True
+            )
+        result = await session.execute(statement)
         return list(result.scalars().all())
 
     async def retention_days_of(

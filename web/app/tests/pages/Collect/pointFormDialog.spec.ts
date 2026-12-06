@@ -69,6 +69,35 @@ describe('误关保护', () => {
   })
 })
 
+it('Modbus 按解码类型保存，拒绝跨越地址末端的点位', async () => {
+  const wrapper = await render('modbus_tcp')
+  await wrapper.get('input[placeholder="如：outlet_temp"]').setValue('speed')
+  await wrapper.get('input[placeholder="如：出口温度"]').setValue('转速')
+  const address = wrapper.get('input[placeholder="holding:0:float32"]')
+  const save = wrapper
+    .findAll('button')
+    .find((button) => /保存|创建|添加/.test(button.text()))
+  if (!save) throw new Error('找不到保存按钮')
+  await address.setValue('holding:0:uint16')
+  await save.trigger('click')
+  expect(wrapper.emitted('create')?.[0]?.[0]).toMatchObject({
+    data_type: 'int',
+  })
+  await address.setValue('coil:65535:bool')
+  await save.trigger('click')
+  expect(wrapper.emitted('create')?.[1]?.[0]).toMatchObject({
+    data_type: 'bool',
+    deadband: 0,
+  })
+  await address.setValue('holding:65535:float32')
+  await save.trigger('click')
+  expect(wrapper.emitted('create')).toHaveLength(2)
+  expect(wrapper.text()).toContain('越过地址上限')
+  await address.setValue('holding:0:float32')
+  expect(wrapper.text()).not.toContain('越过地址上限')
+  wrapper.unmount()
+})
+
 it('HTTP 显示 JSON Pointer 配置，并保留相同的点位归档参数', async () => {
   const wrapper = await render('http')
   await wrapper.find('input[placeholder="如：outlet_temp"]').setValue('temp')

@@ -21805,6 +21805,7 @@
           },
           "data_type": {
             "default": "float",
+            "description": "Modbus TCP 省略时按地址的解码类型填写；其他协议默认 float。",
             "enum": [
               "bool",
               "float",

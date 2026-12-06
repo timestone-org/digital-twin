@@ -29,6 +29,10 @@ from platform_server.apps.collect.services.command_bus import CommandBus
 from platform_server.apps.collect.services.http_profile import (
     validate_http_address,
 )
+from platform_server.apps.collect.services.point_profile import (
+    check_modbus_update,
+    checked_item,
+)
 from platform_server.apps.collect.services.presenters import to_point_out
 from platform_server.apps.collect.services.transactions import (
     release_read_transaction,
@@ -49,20 +53,7 @@ async def import_points(
     point_service.raise_if_duplicated_codes(
         [item.code for item in payload.items]
     )
-    source = await source_service.require_source(session, payload.source_id)
-    existing = await point_crud.taken_codes(
-        session, payload.source_id, [item.code for item in payload.items]
-    )
-    addresses: dict[str, str] = {}
-    for position, item in enumerate(payload.items):
-        if item.code not in existing:
-            _new_item(item, position)
-        elif payload.is_skipping_existing:
-            continue
-        if item.address is not None:
-            field = f"items[{position}].address"
-            validate_http_address(source.protocol, item.address, field=field)
-            addresses.setdefault(item.address, field)
+    addresses = await _import_addresses(session, payload)
     await release_read_transaction(session)
     checks = (
         await check_addresses(
@@ -84,6 +75,34 @@ async def import_points(
     return result
 
 
+async def _import_addresses(
+    session: AsyncSession, payload: PointImportIn
+) -> dict[str, str]:
+    """静态预检整批有效字段，返回需现场复核的寻址串与行号。"""
+    source = await source_service.require_source(session, payload.source_id)
+    points = await point_crud.list_by_codes(
+        session, payload.source_id, [item.code for item in payload.items]
+    )
+    existing = {point.code: point for point in points}
+    addresses: dict[str, str] = {}
+    for position, item in enumerate(payload.items):
+        point = existing.get(item.code)
+        prefix = f"items[{position}]."
+        if point is None:
+            _new_item(item, position, source.protocol)
+        elif payload.is_skipping_existing:
+            continue
+        else:
+            check_modbus_update(source.protocol, point, item, prefix=prefix)
+            if item.address is not None:
+                validate_http_address(
+                    source.protocol, item.address, field=f"{prefix}address"
+                )
+        if item.address is not None:
+            addresses.setdefault(item.address, f"{prefix}address")
+    return addresses
+
+
 async def _save_import(
     session: AsyncSession,
     payload: PointImportIn,
@@ -92,13 +111,14 @@ async def _save_import(
 ) -> PointImportOut:
     """锁定匹配项后应用非空字段。Args: session, payload, checks, actor。"""
     # 与来源级联删除采用相同的加锁顺序。
-    await source_service.require_source(
+    source = await source_service.require_source(
         session, payload.source_id, should_lock=True
     )
-    found = await point_crud.lock_by_codes(
+    found = await point_crud.list_by_codes(
         session,
         payload.source_id,
         [item.code for item in payload.items],
+        should_lock=True,
     )
     existing = {point.code: point for point in found}
     points: list[CollectPoint] = []
@@ -107,15 +127,13 @@ async def _save_import(
     for position, item in enumerate(payload.items):
         point = existing.get(item.code)
         if point is None:
-            validated = _new_item(item, position)
-            point = CollectPoint(
-                source_id=payload.source_id, **validated.model_dump()
-            )
+            validated = _new_item(item, position, source.protocol)
+            point = CollectPoint(source_id=source.id, **validated.model_dump())
             point_crud.add(session, point)
             created.append(point)
         elif not payload.is_skipping_existing:
             before = audit.snapshot(point)
-            if _apply_item(point, item):
+            if _apply_item(point, item, source.protocol, position):
                 updated_count += 1
                 audit.record_update(
                     session, actor, point, before, item.model_fields_set
@@ -147,8 +165,11 @@ async def _flush_import(session: AsyncSession) -> None:
         ) from error
 
 
-def _apply_item(point: CollectPoint, item: PointImportItemIn) -> bool:
-    """只赋值实际变化的字段，保留空白和未变化的更新时间。Args: point, item。"""
+def _apply_item(
+    point: CollectPoint, item: PointImportItemIn, protocol: str, position: int
+) -> bool:
+    """用锁定行核对最终类型，只写入实际变化的字段。"""
+    check_modbus_update(protocol, point, item, prefix=f"items[{position}].")
     changes = {
         name: value
         for name, value in item.model_dump(
@@ -160,10 +181,15 @@ def _apply_item(point: CollectPoint, item: PointImportItemIn) -> bool:
     return bool(changes)
 
 
-def _new_item(item: PointImportItemIn, position: int) -> PointItemIn:
+def _new_item(
+    item: PointImportItemIn, position: int, protocol: str
+) -> PointItemIn:
     """新增项使用创建约束，错误指回导入行。Args: item, position。"""
     try:
-        return PointItemIn.model_validate(item.model_dump(exclude_unset=True))
+        created = PointItemIn.model_validate(
+            item.model_dump(exclude_unset=True)
+        )
+        return checked_item(protocol, created, position)
     except ValidationError as error:
         raise PointInvalid(
             "新增点位需要完整的名称与寻址串",

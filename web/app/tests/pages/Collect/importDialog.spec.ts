@@ -9,7 +9,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import type { VueWrapper } from '@vue/test-utils'
-import type { CollectPoint } from '@dt/contracts'
+import type { CollectPoint, CollectProtocol } from '@dt/contracts'
 import { DtFilePicker, DtSwitch } from '@dt/ui'
 
 import * as collectApi from '@/api/collect'
@@ -51,10 +51,13 @@ function listing(items: CollectPoint[]): {
   return { items, page: 1, size: 100, total: items.length }
 }
 
-async function render(existing: CollectPoint[] = []): Promise<VueWrapper> {
+async function render(
+  existing: CollectPoint[] = [],
+  protocol: CollectProtocol = 'opcua',
+): Promise<VueWrapper> {
   vi.spyOn(collectApi, 'listPoints').mockResolvedValue(listing(existing))
   const wrapper = mount(ImportPointsDialog, {
-    props: { modelValue: false, sourceId: 's1' },
+    props: { modelValue: false, source: { id: 's1', protocol } },
     attachTo: document.body,
   })
   // 弹窗在「打开」的那一刻才扫已有编码，故先合后开
@@ -90,6 +93,36 @@ afterEach(() => {
 })
 
 describe('预检', () => {
+  it('Modbus 预检按完整地址和已有类型识别冲突，新点留空类型可派生', async () => {
+    const wrapper = await render(
+      [{ ...point('old'), address: 'holding:0:uint16', data_type: 'int' }],
+      'modbus_tcp',
+    )
+    await select(
+      wrapper,
+      'code,name,address,data_type\nnew,转速,holding:0:uint16,\nwrong,压力,input:1:float32,int\nold,,,float\nwide,宽值,holding:65534:float64,',
+    )
+    expect(document.body.textContent).toContain('可导入 1 行')
+    expect(document.body.textContent).toContain('读不了 3 行')
+    expect(document.body.textContent).toContain('越过地址上限')
+    const imported = vi.spyOn(collectApi, 'importPoints').mockResolvedValue({
+      items: [],
+      address_checks: [],
+      created_count: 1,
+      updated_count: 0,
+      unchanged_count: 0,
+    })
+    bodyButton('导入 1 个点位')?.click()
+    await flushPromises()
+    expect(imported.mock.calls[0]?.[0].items).toEqual([
+      {
+        code: 'new',
+        name: '转速',
+        address: 'holding:0:uint16',
+      },
+    ])
+  })
+
   it('可导入的行数报出来', async () => {
     const wrapper = await render()
     await select(wrapper, `${HEADER}\nt1,温度,ns=2;s=T1\nt2,压力,ns=2;s=P1`)
@@ -150,7 +183,7 @@ describe('预检', () => {
       total: 2,
     })
     const wrapper = mount(ImportPointsDialog, {
-      props: { modelValue: false, sourceId: 's1' },
+      props: { modelValue: false, source: { id: 's1', protocol: 'opcua' } },
       attachTo: document.body,
     })
     await wrapper.setProps({ modelValue: true })
@@ -164,7 +197,7 @@ describe('预检', () => {
   it('已有编码取不到时如实说，不假装预检过了', async () => {
     vi.spyOn(collectApi, 'listPoints').mockRejectedValue(new Error('库挂了'))
     const wrapper = mount(ImportPointsDialog, {
-      props: { modelValue: false, sourceId: 's1' },
+      props: { modelValue: false, source: { id: 's1', protocol: 'opcua' } },
       attachTo: document.body,
     })
     await wrapper.setProps({ modelValue: true })
@@ -184,13 +217,13 @@ describe('预检', () => {
       .mockReturnValueOnce(pending)
       .mockResolvedValueOnce(listing([point('new_source_point')]))
     const wrapper = mount(ImportPointsDialog, {
-      props: { modelValue: false, sourceId: 's1' },
+      props: { modelValue: false, source: { id: 's1', protocol: 'opcua' } },
       attachTo: document.body,
     })
     await wrapper.setProps({ modelValue: true })
     await flushPromises()
     expect(bodyButton('导入')?.disabled).toBe(true)
-    await wrapper.setProps({ sourceId: 's2' })
+    await wrapper.setProps({ source: { id: 's2', protocol: 'opcua' } })
     await flushPromises()
     await select(wrapper, '点位编码\nnew_source_point')
     finishOld(listing([point('old_source_point')]))
