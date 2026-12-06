@@ -7,13 +7,11 @@
  */
 import { getModule } from '@dt/modules'
 import {
-  INTERACTION_KEY,
   NodeModal,
   NodeTree,
   buildNodeTree,
   mergeCardChrome,
   computeStageGeometry,
-  createInteractionRuntime,
   type GetModuleManifest,
 } from '@dt/runtime'
 import { DtButton, DtEmpty, DtPageState, DtSpinner } from '@dt/ui'
@@ -24,26 +22,21 @@ import {
   ref,
   watch,
   type CSSProperties,
-  provide,
 } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import { fetchPointHistory } from '@/api/pointHistories'
 import {
-  installDashboardDataSources,
   installDashboardModules,
   installDashboardSeries,
   useSeriesEpoch,
 } from '@/bootstrap/dashboard'
 import { useDashboardDoc } from '@/composables/useDashboardDoc'
-import { loadInteractions } from '@/features/dashboard/loadInteractions'
-import { useDashboardRoamNavigation } from '@/features/dashboard/dashboardRoamNavigation'
+import { useDashboardPlayback } from '@/features/dashboard/useDashboardPlayback'
 import { useDashboardTheme } from '@/features/dashboard/useDashboardTheme'
 import RealtimeOfflineNotice from '@/components/RealtimeOfflineNotice.vue'
-import { useDashboardValues } from '@/composables/useDashboardValues'
 import { useRealtimeChannel } from '@/composables/useRealtimeChannel'
 import { dashboardTopic } from '@/runtime/pointFrames'
-import { createPointSubscribe } from '@/runtime/pointStream'
 import { fetchDatasetSeries } from '@/runtime/seriesReader'
 import { useEmbedContext } from '@/features/embed/context'
 
@@ -65,24 +58,25 @@ const file = useDashboardDoc()
 
 const channel = useRealtimeChannel()
 
-const subscribe = createPointSubscribe(channel, () => {
-  const current = file.dashboard.value
-  return current === null ? null : dashboardTopic(current.id)
-})
-installDashboardDataSources({
-  subscribe,
-  fetchHistory: fetchPointHistory,
-  fetchDatasetSeries,
-})
-
-const nodes = computed(() => file.dashboard.value?.nodes ?? [])
-// ⚠ 取当前**已加载**的那张屏而不是地址栏里的 id：切屏期间地址已经换了、文档还没到，
-// 按地址走会让上一屏的画面配上新屏的订阅
-// 第三支是连接态：通道断了、屏上还挂着最后已知值时，每一格自己标出「数据可能过期」
-const values = useDashboardValues(
-  () => nodes.value,
-  () => file.dashboard.value?.id ?? '',
-  { subscribe, connectionState: () => channel.connectionState.value },
+const { nodes, displayedHandle, interaction, values } = useDashboardPlayback(
+  file,
+  {
+    requested: dashboardId,
+    handleOf: (current) => current.id,
+    push: (target) =>
+      router.push({ name: 'dashboard-view', params: { dashboardId: target } }),
+    replace: (target) =>
+      router.replace({
+        name: 'dashboard-view',
+        params: { dashboardId: target },
+      }),
+  },
+  {
+    channel,
+    topic: dashboardTopic,
+    fetchHistory: fetchPointHistory,
+    fetchDatasetSeries,
+  },
 )
 
 // 时序槽的取数与刷新节拍叠在实时那一份之上，整屏一个节拍。
@@ -99,37 +93,6 @@ const tree = computed(() => buildNodeTree(nodes.value, getManifest))
 // 大屏级卡片外观缺省；模块级覆盖由渲染宿主自己读 config.__cardStyle
 const cardChrome = computed(() =>
   mergeCardChrome(file.dashboard.value?.chromeJson.card, null),
-)
-
-const goToDashboard = useDashboardRoamNavigation({
-  routeHandle: dashboardId,
-  loadedHandle: () => file.dashboard.value?.id ?? '',
-  loadError: () => file.error.value,
-  push: (target) =>
-    router.push({ name: 'dashboard-view', params: { dashboardId: target } }),
-  replace: (target) =>
-    router.replace({ name: 'dashboard-view', params: { dashboardId: target } }),
-})
-
-// 联动引擎：规则来自 chromeJson，节点表一换整套易失态清零重放。
-// ⚠ 当前句柄取**已加载**的那张屏而不是地址栏：切屏期间地址已经换了、文档还没到，
-// 按地址走会让上一屏的页签先跳到新屏那一格
-const interaction = createInteractionRuntime({
-  navigate: goToDashboard,
-  currentHandle: () => file.dashboard.value?.id ?? '',
-})
-provide(INTERACTION_KEY, interaction)
-watch(
-  () => file.dashboard.value,
-  (current) => {
-    loadInteractions(
-      interaction,
-      current?.chromeJson ?? {},
-      nodes.value,
-      getManifest,
-    )
-  },
-  { immediate: true },
 )
 
 const design = computed(() => ({
@@ -230,6 +193,7 @@ onBeforeUnmount(() => {
       :style="stageStyle"
     >
       <NodeTree
+        :key="displayedHandle"
         :nodes="tree.roots"
         :design="design"
         :get-manifest="getManifest"

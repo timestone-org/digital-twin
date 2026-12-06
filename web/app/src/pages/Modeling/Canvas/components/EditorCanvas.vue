@@ -38,6 +38,7 @@ import CanvasObserverCard from './CanvasObserverCard.vue'
 import { observerSource, observerStatus } from '../scripts/observerCanvasState'
 import type { ObserverCanvasState } from '../scripts/observerCanvasState'
 import { observerWire } from '../scripts/observerWire'
+import { observationSources } from '../scripts/observerCatalog'
 import { inputLabelsFor, modelTargetFor } from '../scripts/nodeCardConfig'
 import ModelingNode from './ModelingNode.vue'
 
@@ -124,6 +125,7 @@ const wiringFrom = computed<WireEnd | null>(() =>
 const openPorts = computed(() =>
   openPortsOf(props.graph, props.operators, wiringFrom.value),
 )
+const sources = computed(() => observationSources(props.observerState?.check))
 const edges = computed<DrawnEdge[]>(() =>
   props.graph.edges.flatMap((edge) => {
     const from = anchorAt(edge.from_node, edge.from_port, 'out')
@@ -147,12 +149,7 @@ const pending = computed<DrawnEdge | null>(() => {
 
 /** 松手时判一次：合法就连上，不合法把人话原样报给页面去弹提示。 */
 function wire(from: WireEnd, target: HTMLElement | null): void {
-  const attempt = observerWire(
-    props.graph,
-    props.observerState?.check?.observation_kinds,
-    from,
-    target,
-  )
+  const attempt = observerWire(props.graph, sources.value, from, target)
   if (attempt) {
     if ('reason' in attempt) emit('reject', attempt.reason)
     else emit('observe', attempt.node, attempt.port, attempt.existing)
@@ -356,12 +353,8 @@ defineExpose({
           :is-readonly="isReadonly"
           :is-selected="selectedNodes.has(item.id)"
           :can-wire="
-            Boolean(
-              wiringFrom?.side === 'out' &&
-              observerState?.check?.observation_kinds?.[wiringFrom.node]?.[
-                wiringFrom.port
-              ]?.includes(item.kind),
-            )
+            wiringFrom?.side === 'out' &&
+            sources.permits(wiringFrom.node, wiringFrom.port, item.kind)
           "
           @edit="emit('observe', item.source_node, item.source_port, item.id)"
           @remove="emit('removeObservation', item.id)"

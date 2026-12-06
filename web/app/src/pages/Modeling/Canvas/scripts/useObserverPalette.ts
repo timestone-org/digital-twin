@@ -1,9 +1,10 @@
 /** @fileoverview 从图型反查当前工作流的兼容输出，选择完成前只保留临时挂载意图。 */
-import type { ModelingGraphCheck, ModelingObservationKind } from '@dt/contracts'
+import type { ModelingObservationKind } from '@dt/contracts'
 import { computed, watch } from 'vue'
 import type { ComputedRef, ShallowRef } from 'vue'
 import type { CanvasPoint } from './useCanvasViewport'
 import type { useCanvasPage } from './useCanvasPage'
+import type { ObservationSources } from './observerCatalog'
 
 export interface ObserverTarget {
   node: string
@@ -29,11 +30,9 @@ export interface PaletteChoice {
 }
 
 type Page = ReturnType<typeof useCanvasPage>
-type CurrentCheck = ComputedRef<ModelingGraphCheck | undefined>
-
-function sourcesFor(
+function sourceOptions(
   page: Page,
-  check: ModelingGraphCheck | undefined,
+  sources: ObservationSources,
   kind: ModelingObservationKind,
 ): SourceOption[] {
   const nodes = page.graph.graph.value.nodes
@@ -48,17 +47,15 @@ function sourcesFor(
       names.indexOf(name) === names.lastIndexOf(name)
         ? name
         : name + '（' + node.id + '）'
-    return Object.entries(check?.observation_kinds?.[node.id] ?? {})
-      .filter(([, kinds]) => kinds.includes(kind))
-      .map(([port]) => ({
-        node: node.id,
-        port,
-        value: JSON.stringify([node.id, port]),
-        label:
-          label +
-          ' › ' +
-          (spec?.outputs.find((out) => out.name === port)?.label || port),
-      }))
+    return sources.portsFor(node.id, kind).map((port) => ({
+      node: node.id,
+      port,
+      value: JSON.stringify([node.id, port]),
+      label:
+        label +
+        ' › ' +
+        (spec?.outputs.find((out) => out.name === port)?.label || port),
+    }))
   })
 }
 
@@ -76,29 +73,29 @@ function preferred(
 }
 
 function hintFor(
-  current: ModelingGraphCheck | undefined,
+  sources: ObservationSources,
   empty: boolean,
   failed: boolean,
   options: SourceOption[],
 ): string {
   if (empty) return '画布上还没有算子。先添加能提供所需输出的算子，再来挂图。'
-  if (failed && !current) return '挂载条件读取失败，请关闭后重试。'
-  if (!current) return '正在核对挂载条件…'
-  if (!current.observation_kinds) return '当前平台未返回可视化端口清单。'
+  if (sources.status === 'unchecked')
+    return failed ? '挂载条件读取失败，请关闭后重试。' : '正在核对挂载条件…'
+  if (sources.status === 'unreported') return '当前平台未返回可视化端口清单。'
   return options.length ? '' : '当前工作流没有兼容的输出口。'
 }
 
 function paletteChoice(
   page: Page,
   target: ObserverTarget | null,
-  current: ModelingGraphCheck | undefined,
+  sources: ObservationSources,
   failed: boolean,
 ): PaletteChoice | undefined {
   if (!target?.kind) return undefined
-  const options = sourcesFor(page, current, target.kind)
+  const options = sourceOptions(page, sources, target.kind)
   const choice = preferred(options, target)
   const hint = hintFor(
-    current,
+    sources,
     !page.graph.graph.value.nodes.length,
     failed,
     options,
@@ -115,8 +112,9 @@ function paletteChoice(
   }
 }
 
-function validateSources(page: Page, current: CurrentCheck): void {
-  if (current.value || !page.graph.graph.value.nodes.length) return
+function validateSources(page: Page, sources: ObservationSources): void {
+  if (sources.status !== 'unchecked' || !page.graph.graph.value.nodes.length)
+    return
   page.stopChecking()
   void page.doc.validate(page.graph.graph.value)
 }
@@ -124,14 +122,14 @@ function validateSources(page: Page, current: CurrentCheck): void {
 export function useObserverPalette(
   page: Page,
   target: ShallowRef<ObserverTarget | null>,
-  current: CurrentCheck,
+  sources: ComputedRef<ObservationSources>,
   isReadonly: () => boolean,
 ) {
   const palette = computed(() =>
     paletteChoice(
       page,
       target.value,
-      current.value,
+      sources.value,
       page.doc.failedCheckGraph.value === page.graph.graph.value,
     ),
   )
@@ -167,7 +165,7 @@ export function useObserverPalette(
     }
     if (at && !node) request.position = at
     target.value = request
-    validateSources(page, current)
+    validateSources(page, sources.value)
   }
   return { palette, fromPalette, selectSource }
 }

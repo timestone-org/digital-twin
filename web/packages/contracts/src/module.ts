@@ -565,6 +565,8 @@ export interface ModuleMeta {
    * 推不出（没有按值跳转规则 / 没有一条指向本屏）时缺席。
    */
   activeValue?: string
+  /** 文档正在切换时，以已展示文档的选中值为准。 */
+  holdActiveValue?: boolean
 }
 
 /**
