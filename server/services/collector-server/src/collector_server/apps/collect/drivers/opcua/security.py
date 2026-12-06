@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 from hashlib import sha256
 from ipaddress import ip_address
 from pathlib import Path
+from typing import Protocol, cast
 from urllib.parse import urlsplit
 
 from asyncua import Client, ua
@@ -152,7 +153,7 @@ def _server_certificate(
     fingerprint: str,
     hostname: str,
     certificate_der: str | None,
-) -> bytes:
+) -> tuple[bytes, str]:
     if certificate_der is None:
         certificate = _read(
             directory / "trusted" / f"{fingerprint}.der",
@@ -164,8 +165,7 @@ def _server_certificate(
         raise UnsupportedSecurity(
             "可信服务端证书与数据源配置的 SHA-256 指纹不一致"
         )
-    validate_server_certificate(certificate, hostname)
-    return certificate
+    return certificate, validate_server_certificate(certificate, hostname)
 
 
 def _decode_certificate(encoded: str) -> bytes:
@@ -182,8 +182,11 @@ def _decode_certificate(encoded: str) -> bytes:
 
 def validate_server_certificate(
     certificate: bytes, hostname: str, application_uri: str | None = None
-) -> None:
-    """验证端点证书。Args: certificate, hostname, application_uri。"""
+) -> str:
+    """验证端点证书并返回应用 URI。
+
+    Args: certificate, hostname, application_uri。
+    """
     parsed = _certificate(certificate, "服务端应用证书")
     names = _san(parsed)
     try:
@@ -197,12 +200,33 @@ def validate_server_certificate(
         matches = address in names.get_values_for_type(x509.IPAddress)
     if not matches:
         raise UnsupportedSecurity("Endpoint 主机名与可信服务端证书不一致")
-    if (
-        application_uri is not None
-        and application_uri
-        not in names.get_values_for_type(x509.UniformResourceIdentifier)
-    ):
+    uris = names.get_values_for_type(x509.UniformResourceIdentifier)
+    if len(uris) != 1 or not uris[0]:
+        raise UnsupportedSecurity("服务端应用证书须含一个 Application URI")
+    if application_uri is not None and application_uri != uris[0]:
         raise UnsupportedSecurity("Endpoint Application URI 与服务端证书不一致")
+    return uris[0]
+
+
+class _SessionClient(Protocol):
+    async def create_session(
+        self, parameters: ua.CreateSessionParameters
+    ) -> ua.CreateSessionResult: ...
+
+
+def _use_server_uri(client: Client, server_uri: str) -> None:
+    """让会话请求使用可信证书中的 URI。Args: client, server_uri。"""
+    session = cast(_SessionClient, client.uaclient)
+    create_session = session.create_session
+
+    async def create_with_uri(
+        parameters: ua.CreateSessionParameters,
+    ) -> ua.CreateSessionResult:
+        parameters.ServerUri = ua.String(server_uri)
+        return await create_session(parameters)
+
+    # asyncua 1.1.8 根据 Endpoint 拼 ServerUri，严格服务端会拒绝。
+    session.create_session = create_with_uri
 
 
 async def configure_security(
@@ -215,7 +239,7 @@ async def configure_security(
 
     Args: client, directory, fingerprint, certificate_der。
     """
-    server_cert = await asyncio.to_thread(
+    server_cert, server_uri = await asyncio.to_thread(
         _server_certificate,
         directory,
         fingerprint,
@@ -236,3 +260,4 @@ async def configure_security(
         server_certificate=server_cert,
         mode=ua.MessageSecurityMode.SignAndEncrypt,
     )
+    _use_server_uri(client, server_uri)

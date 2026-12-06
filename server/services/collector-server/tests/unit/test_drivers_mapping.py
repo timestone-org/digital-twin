@@ -9,6 +9,7 @@ import pytest
 from asyncua import ua
 from asyncua.ua.uaerrors import (
     BadNodeIdUnknown,
+    BadServerUriInvalid,
     BadUserAccessDenied,
     UaStringParsingError,
 )
@@ -72,12 +73,21 @@ def test_fallback_is_used_when_both_timestamps_are_absent() -> None:
     [
         (BadUserAccessDenied(), "auth"),
         (BadNodeIdUnknown(), "config"),
+        (BadServerUriInvalid(), "config"),
         (UaStringParsingError("坏串"), "config"),
         (ConnectionResetError(), "transient"),
         (TimeoutError(), "transient"),
         (RuntimeError("谁知道"), "transient"),
     ],
-    ids=["auth", "unknown-node", "bad-address", "reset", "timeout", "unknown"],
+    ids=[
+        "auth",
+        "unknown-node",
+        "server-uri",
+        "bad-address",
+        "reset",
+        "timeout",
+        "unknown",
+    ],
 )
 def test_error_category(error: Exception, expected: str) -> None:
     assert mapping.category_of(error) == expected

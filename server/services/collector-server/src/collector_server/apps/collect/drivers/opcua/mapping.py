@@ -22,6 +22,7 @@ from asyncua.ua.uaerrors import (
     BadNotWritable,
     BadSecurityChecksFailed,
     BadSecurityPolicyRejected,
+    BadServerUriInvalid,
     BadTypeMismatch,
     BadUserAccessDenied,
     BadUserSignatureInvalid,
@@ -55,6 +56,7 @@ class UnsupportedSecurity(ValueError):
 # 寻址串或数据类型配错了，要人去改配置，不是等它自己好
 _CONFIG_ERRORS = (
     UnsupportedSecurity,
+    BadServerUriInvalid,
     BadNodeIdUnknown,
     BadNodeIdInvalid,
     BadAttributeIdInvalid,
