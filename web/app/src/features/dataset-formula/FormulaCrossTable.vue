@@ -9,14 +9,19 @@
  * （docs/DATASET_DESIGN.md §7.13）。
  */
 import { computed, onUnmounted, ref } from 'vue'
-import type { DatasetColumn, DatasetFormulaTable } from '@dt/contracts'
+import type {
+  DatasetColumn,
+  DatasetFormulaTable,
+  DatasetTableSummary,
+} from '@dt/contracts'
 import { DtSelect } from '@dt/ui'
 
 import * as dataset from '@/api/dataset'
+import DirectorySelect from '@/components/directory/DirectorySelect.vue'
 import { useRacedFetch } from '@/composables/useRacedFetch'
-import { externalRef, type InsertPayload } from '../scripts/formulaText'
+import { externalRef, type InsertPayload } from './text'
 
-const props = defineProps<{ tables: readonly DatasetFormulaTable[] }>()
+const props = defineProps<{ tables?: readonly DatasetFormulaTable[] }>()
 
 const emit = defineEmits<{ insert: [payload: InsertPayload] }>()
 
@@ -24,6 +29,7 @@ const emit = defineEmits<{ insert: [payload: InsertPayload] }>()
 const TABLE_PAGE_SIZE = 200
 
 const picked = ref('')
+const selected = ref<DatasetTableSummary | null>(null)
 const columns = ref<DatasetColumn[]>([])
 const loading = ref(false)
 /** 取不到列时的一句实话，不是错误弹窗。 */
@@ -33,8 +39,27 @@ const raced = useRacedFetch()
 let idsByCode: Map<string, string> | null = null
 
 const options = computed(() =>
-  props.tables.map((one) => ({ value: one.code, label: one.name })),
+  (props.tables ?? []).map((one) => ({ value: one.code, label: one.name })),
 )
+
+function readTables(q: string, page: number, signal: AbortSignal) {
+  return dataset.listDatasetTables(
+    { q: q || undefined, page, size: 20 },
+    signal,
+  )
+}
+
+function tableOptions(tables: DatasetTableSummary[]) {
+  return tables.map(({ id, name, code }) => ({
+    value: id,
+    label: `${name}（${code}）`,
+  }))
+}
+
+function selectTable(table: DatasetTableSummary): void {
+  selected.value = table
+  readColumns(table.code, () => Promise.resolve(table.id))
+}
 
 /**
  * 取一份 code → id 换算表。
@@ -62,17 +87,25 @@ async function idOf(code: string, signal: AbortSignal): Promise<string | null> {
 }
 
 function onPick(code: string): void {
+  readColumns(code, (signal) => idOf(code, signal))
+}
+
+function readColumns(
+  code: string,
+  loadId: (signal: AbortSignal) => Promise<string | null>,
+): void {
   picked.value = code
   columns.value = []
   failure.value = ''
   if (code === '') {
     raced.cancel()
+    loading.value = false
     return
   }
   loading.value = true
   void raced.run(
     async (signal) => {
-      const id = await idOf(code, signal)
+      const id = await loadId(signal)
       return id === null ? null : await dataset.listDatasetColumns(id, signal)
     },
     {
@@ -96,18 +129,36 @@ function insert(column: DatasetColumn): void {
 </script>
 
 <template>
-  <section v-if="props.tables.length > 0" class="flex flex-col gap-1">
+  <section
+    v-if="props.tables === undefined || props.tables.length > 0"
+    class="flex flex-col gap-1"
+  >
     <span class="text-2xs text-text-disabled">
       其他台账的列（按本行的时刻取对方最近的一条）
     </span>
     <div class="max-w-xs">
       <DtSelect
+        v-if="props.tables !== undefined"
         :model-value="picked"
         :options="options"
         size="sm"
         aria-label="选一张其他台账"
         :display="{ placeholder: '选一张表' }"
         @update:model-value="onPick"
+      />
+      <DirectorySelect
+        v-else
+        :model-value="selected?.id ?? ''"
+        :read-page="readTables"
+        :options-of="tableOptions"
+        aria-label="选一张其他台账"
+        size="sm"
+        :display="{
+          placeholder: '选一张表',
+          searchPlaceholder: '搜索台账名称或编码',
+          selectedLabel: selected?.name,
+        }"
+        @select="selectTable"
       />
     </div>
     <p v-if="loading" class="text-2xs text-text-disabled">载入中…</p>

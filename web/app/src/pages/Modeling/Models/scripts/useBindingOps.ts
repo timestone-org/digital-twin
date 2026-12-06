@@ -6,12 +6,13 @@
  * ⚠ 重算**不在这里做**：那是 `dataset:backfill` 档位的权限，由用户到台账页
  * 显式发起。
  */
-import type { ModelingBindingImpact } from '@dt/contracts'
+import type { ModelingBinding, ModelingBindingImpact } from '@dt/contracts'
 import { useToast } from '@dt/ui'
 import { ref } from 'vue'
 
 import * as modeling from '@/api/modeling'
 import { describeError } from '@/composables/useAsyncList'
+import type { BindingReplacement } from './useFormulaBindingChoice'
 
 export type Toast = ReturnType<typeof useToast>
 
@@ -54,15 +55,26 @@ export function useBindingOps(onDone: () => void) {
   return {
     isBusy,
     /** 把一个版本绑到一条已有的公式条目上；返回是否绑成。 */
-    bind: async (fxCode: string, versionId: string): Promise<boolean> => {
-      const impact = await run(() =>
-        modeling.createModelingBinding({
-          fx_code: fxCode,
-          model_version_id: versionId,
-        }),
+    bind: async (
+      fxCode: string,
+      versionId: string,
+      replace?: BindingReplacement,
+    ): Promise<boolean> => {
+      const result = await run<ModelingBinding | ModelingBindingImpact>(() =>
+        replace
+          ? modeling.updateModelingBinding(replace.id, {
+              model_version_id: versionId,
+              is_remap_confirmed: replace.isRemapConfirmed,
+            })
+          : modeling.createModelingBinding({
+              fx_code: fxCode,
+              model_version_id: versionId,
+            }),
       )
-      if (impact === null) return false
-      toast.success(impactText(impact))
+      if (result === null) return false
+      toast.success(
+        'usages' in result ? impactText(result) : `已绑定公式「${result.fx_code}」`,
+      )
       return true
     },
     /** 换版本或启停。 */

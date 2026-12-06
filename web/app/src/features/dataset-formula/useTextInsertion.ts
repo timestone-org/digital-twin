@@ -8,7 +8,7 @@
 
 import { nextTick, ref, type Ref } from 'vue'
 
-import { spliceText, type InsertPayload } from './formulaText'
+import { spliceText, type InsertPayload } from './text'
 
 export interface TextInsertion {
   selection: Ref<{ start: number; end: number }>

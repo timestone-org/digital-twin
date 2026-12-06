@@ -23,6 +23,7 @@ import { useRacedFetch } from '@/composables/useRacedFetch'
 import { useViewMode } from '@/composables/useViewMode'
 
 import BindDialog from './components/BindDialog.vue'
+import type { BindingReplacement } from './scripts/useFormulaBindingChoice'
 import BindingTable from './components/BindingTable.vue'
 import VersionDetailDialog from './components/VersionDetailDialog.vue'
 import VersionTable from './components/VersionTable.vue'
@@ -199,10 +200,13 @@ async function register(fxCode: string): Promise<void> {
   if (done !== null) detail.value = null
 }
 
-async function submitBind(fxCode: string): Promise<void> {
+async function submitBind(
+  fxCode: string,
+  replace?: BindingReplacement,
+): Promise<void> {
   const version = binding.value
   if (version === null || isWriting.value) return
-  if (await ops.bind(fxCode, version.id)) binding.value = null
+  if (await ops.bind(fxCode, version.id, replace)) binding.value = null
 }
 
 async function openBinding(row: ModelingVersionSummary): Promise<void> {
@@ -424,7 +428,7 @@ onBeforeUnmount(versionRead.cancel)
     <BindDialog
       :version="binding"
       :is-busy="isWriting"
-      @submit="(code) => void submitBind(code)"
+      @submit="(code, replace) => void submitBind(code, replace)"
       @close="binding = null"
     />
     <VersionNameDialog
