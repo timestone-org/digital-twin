@@ -3,13 +3,18 @@ import type { BindingPayload, DashboardPayload } from '@dt/contracts'
 import type * as ThreeCore from '@dt/three-core'
 import type { EditorSceneOptions } from '@dt/three-core'
 import { TWIN_CONFIG_KEY, type TwinConfig } from '@dt/twin-config'
-import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import {
+  enableAutoUnmount,
+  flushPromises,
+  mount,
+  type VueWrapper,
+} from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as dashboardApi from '@/api/dashboard'
 import { BizError } from '@/api/client'
 import { DASHBOARD_VERSION_CONFLICT_CODE } from '@/api/dashboard'
-import { useConfirm } from '@dt/ui'
+import { DtSelect, useConfirm, useToast } from '@dt/ui'
 import type * as RealtimeChannel from '@/composables/useRealtimeChannel'
 import TwinEditor from '@/pages/TwinEditor/index.vue'
 import TwinLeftPane from '@/pages/TwinEditor/components/TwinLeftPane.vue'
@@ -94,7 +99,6 @@ function mountEditor() {
       stubs: {
         AppShell: { template: '<div><slot name="actions" /><slot /></div>' },
         TwinConfigPreview: true,
-        TwinRightPane: true,
         TwinOverlays: true,
         TwinBatchConfig: true,
       },
@@ -116,6 +120,23 @@ async function setup(
   return { wrapper, left, currentConfig }
 }
 
+async function selectEmptyLivePoint(wrapper: VueWrapper): Promise<void> {
+  await wrapper
+    .get('[aria-label="右栏分页"] button[aria-pressed="false"]')
+    .trigger('click')
+  const bind = wrapper
+    .findAll('fieldset button')
+    .find((button) => button.text() === '绑定')
+  if (bind === undefined) throw new Error('找不到绑定按钮')
+  await bind.trigger('click')
+  const source = wrapper
+    .findAllComponents(DtSelect)
+    .find((select) => select.props('ariaLabel') === '数据来源')
+  if (source === undefined) throw new Error('找不到数据来源')
+  source.vm.$emit('update:modelValue', 'opcua')
+  await flushPromises()
+}
+
 function press(init: KeyboardEventInit): void {
   window.dispatchEvent(
     new KeyboardEvent('keydown', { cancelable: true, ...init }),
@@ -129,7 +150,10 @@ beforeEach(() => {
   localStorage.clear()
   vi.spyOn(Math, 'random').mockReturnValue(0.25)
 })
-afterEach(() => vi.restoreAllMocks())
+afterEach(() => {
+  useToast().clear()
+  vi.restoreAllMocks()
+})
 
 it('打开孪生失败后可以重试并进入编辑器', async () => {
   vi.spyOn(dashboardApi, 'getDashboard')
@@ -212,5 +236,106 @@ describe('版本冲突', () => {
     await flushPromises()
 
     expect(reloads.mock.calls.length).toBe(before + 1)
+  })
+
+  it('取消重载后保留草稿，再保存仍提示重载且不再写入旧版本', async () => {
+    const { wrapper, left, currentConfig } = await setup({
+      anchors: [{ id: 'a1', name: '进口温度' }],
+    })
+    left.vm.$emit('add', 'cameras')
+    await flushPromises()
+    const draft = currentConfig()
+    const replace = vi
+      .spyOn(dashboardApi, 'replaceLayout')
+      .mockRejectedValue(
+        new BizError(DASHBOARD_VERSION_CONFLICT_CODE, '版本旧了', 409, 't'),
+      )
+
+    await wrapper.get('[data-test="save"]').trigger('click')
+    await flushPromises()
+    expect(useConfirm().pending.value?.confirmText).toBe('重新加载')
+    useConfirm().resolve(false)
+    await flushPromises()
+
+    await selectEmptyLivePoint(wrapper)
+    await wrapper.get('[data-test="save"]').trigger('click')
+    await flushPromises()
+    expect(useConfirm().pending.value?.confirmText).toBe('重新加载')
+    useConfirm().resolve(false)
+    await flushPromises()
+    expect(currentConfig()).toBe(draft)
+
+    await wrapper.get('[aria-label="解除绑定"]').trigger('click')
+    await wrapper.get('[data-test="save"]').trigger('click')
+    await flushPromises()
+    expect(useConfirm().pending.value?.confirmText).toBe('重新加载')
+    useConfirm().resolve(false)
+    await flushPromises()
+    expect(replace).toHaveBeenCalledOnce()
+    expect(currentConfig()).toBe(draft)
+  })
+})
+
+describe('保存与继续编辑', () => {
+  it('切换到实时点位后留空，提示具体绑定槽并允许解除绑定后保存', async () => {
+    const config = { anchors: [{ id: 'a1', name: '进口温度' }] }
+    const { wrapper } = await setup(config)
+    const replace = vi
+      .spyOn(dashboardApi, 'replaceLayout')
+      .mockImplementation((_dashboardId, input) => {
+        if (
+          input.nodes[0]?.bindings.some(
+            (item) => item.source_kind === 'opcua' && item.node_key === null,
+          )
+        ) {
+          return Promise.reject(new BizError(41011, '绑定来源不合法', 400, 't'))
+        }
+        return Promise.resolve(payload(config))
+      })
+
+    await selectEmptyLivePoint(wrapper)
+    expect(wrapper.text()).toContain('还没挑点位')
+
+    await wrapper.get('[data-test="save"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('还没挑点位')
+    expect(replace).not.toHaveBeenCalled()
+    expect(useToast().toasts.value.at(-1)?.message).toMatch(
+      /进口温度.*选择点位/,
+    )
+
+    await wrapper.get('[aria-label="解除绑定"]').trigger('click')
+    await wrapper.get('[data-test="save"]').trigger('click')
+    await flushPromises()
+
+    expect(replace).toHaveBeenCalledOnce()
+    expect(replace.mock.calls[0]?.[1].nodes[0]?.bindings).toEqual([])
+  })
+
+  it('服务端拒绝保存后保留编辑区和草稿，原地重试成功', async () => {
+    const { wrapper, left, currentConfig } = await setup()
+    left.vm.$emit('add', 'cameras')
+    await flushPromises()
+    const draft = currentConfig()
+    const replace = vi
+      .spyOn(dashboardApi, 'replaceLayout')
+      .mockRejectedValueOnce(new BizError(41011, '绑定的点位已失效', 400, 't'))
+      .mockResolvedValue(payload({}))
+
+    await wrapper.get('[data-test="save"]').trigger('click')
+    await flushPromises()
+
+    const visibleEditor = wrapper.findComponent(TwinLeftPane)
+    expect(visibleEditor.exists()).toBe(true)
+    expect(visibleEditor.props('config')).toBe(draft)
+    expect(useToast().toasts.value.at(-1)?.message).toBe('绑定的点位已失效')
+    await wrapper.get('[data-test="save"]').trigger('click')
+    await flushPromises()
+
+    expect(replace).toHaveBeenCalledTimes(2)
+    expect(
+      replace.mock.calls[1]?.[1].nodes[0]?.config_json[TWIN_CONFIG_KEY],
+    ).toEqual(draft)
   })
 })

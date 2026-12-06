@@ -220,7 +220,7 @@ async function save(): Promise<void> {
   const ok = await page.save()
   if (ok) toast.success('孪生场景已保存')
   else if (page.conflict.value !== null) await offerReload(page.conflict.value)
-  else toast.error('保存失败，请重试')
+  else toast.error(page.saveError.value ?? '保存失败，请重试')
 }
 
 /** 版本冲突后给一条出路：按最新那一版重读，代价是这里没保存的改动。 */
