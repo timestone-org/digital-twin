@@ -1,5 +1,5 @@
 /** @fileoverview 观察图的展示名称、数据要求和端口选择。允许关系来自平台校验。 */
-import type { ModelingObservationKind } from '@dt/contracts'
+import type { ModelingGraphCheck, ModelingObservationKind } from '@dt/contracts'
 
 export const MAX_OBSERVATIONS = 32
 export const OBSERVER_LIMIT_MESSAGE = '每个工作流最多可添加 32 张观察图'
@@ -34,3 +34,27 @@ export function isObserverKind(
 ): value is ModelingObservationKind {
   return typeof value === 'string' && Object.hasOwn(OBSERVER_LABELS, value)
 }
+
+/** 当前图校验报告的观察节点来源；旧回执可能缺少端口清单。 */
+export function observationSources(check: ModelingGraphCheck | undefined) {
+  const kinds = check?.observation_kinds
+  const status: 'unchecked' | 'unreported' | 'ready' = !check
+    ? 'unchecked'
+    : kinds === undefined
+      ? 'unreported'
+      : 'ready'
+
+  function permits(node: string, port: string, kind: ModelingObservationKind) {
+    return kinds?.[node]?.[port]?.includes(kind) ?? false
+  }
+
+  function portsFor(node: string, kind: ModelingObservationKind): string[] {
+    return Object.keys(kinds?.[node] ?? {}).filter((port) =>
+      permits(node, port, kind),
+    )
+  }
+
+  return { status, permits, portsFor }
+}
+
+export type ObservationSources = ReturnType<typeof observationSources>

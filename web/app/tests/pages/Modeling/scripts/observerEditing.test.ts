@@ -27,6 +27,7 @@ import {
   observerPosition,
 } from '@/pages/Modeling/Canvas/scripts/observerInputs'
 import { observerWire } from '@/pages/Modeling/Canvas/scripts/observerWire'
+import { observationSources } from '@/pages/Modeling/Canvas/scripts/observerCatalog'
 import { EMPTY_RUNTIME } from '@/pages/Modeling/Canvas/scripts/nodeState'
 import { useCanvasPlacement } from '@/pages/Modeling/Canvas/scripts/useCanvasPlacement'
 import { useNodeAnchors } from '@/pages/Modeling/Canvas/scripts/useNodeAnchors'
@@ -200,29 +201,29 @@ it('从观察回连到切分卡身须选择端口，错误方向和观察互连�
   const g = graph()
   const from = { node: 'chart', port: 'observe', side: 'in' } as const
   const output = { node: 'p', port: 'test', side: 'out' } as const
-  const kinds = checked.observation_kinds
-  expect(observerWire(g, kinds, from, host('p'))).toEqual({
+  const sources = observationSources(checked)
+  expect(observerWire(g, sources, from, host('p'))).toEqual({
     existing: 'chart',
     node: 'p',
     port: '',
   })
-  expect(observerWire(g, kinds, from, host('s'))).toEqual({
+  expect(observerWire(g, sources, from, host('s'))).toEqual({
     existing: 'chart',
     node: 's',
     port: 'frame',
   })
   expect(
-    observerWire(g, kinds, output, host('chart', 'observe', 'in')),
+    observerWire(g, sources, output, host('chart', 'observe', 'in')),
   ).toEqual({ existing: 'chart', node: 'p', port: 'test' })
-  expect(observerWire(g, kinds, from, host('p', 'frame', 'in'))).toHaveProperty(
+  expect(
+    observerWire(g, sources, from, host('p', 'frame', 'in')),
+  ).toHaveProperty('reason')
+  expect(observerWire(g, sources, from, host('chart'))).toHaveProperty('reason')
+  expect(observerWire(g, sources, from, host('s', 'unknown'))).toHaveProperty(
     'reason',
   )
-  expect(observerWire(g, kinds, from, host('chart'))).toHaveProperty('reason')
-  expect(observerWire(g, kinds, from, host('s', 'unknown'))).toHaveProperty(
-    'reason',
-  )
-  expect(observerWire(g, kinds, from, null)).toHaveProperty('reason')
-  expect(observerWire(g, kinds, output, host('s'))).toBeNull()
+  expect(observerWire(g, sources, from, null)).toHaveProperty('reason')
+  expect(observerWire(g, sources, output, host('s'))).toBeNull()
 })
 
 it('fallback 图同一性忽略顺序和编辑布局，但识别下游切分的真实配置变化', () => {
@@ -512,6 +513,13 @@ it('校验抵达后才预选先前选中的兼容来源', async () => {
   page.selection.selectNodes(['s'])
   vi.spyOn(page.doc, 'validate').mockResolvedValue('valid')
   observers.fromPalette('missing_rate')
+  expect(observers.palette.value?.options).toEqual([])
+  expect(observers.palette.value?.hint).toContain('正在核对')
+  page.doc.checked.value = {
+    graph: page.graph.graph.value,
+    result: { is_valid: true, issues: [], known_columns: {} },
+  }
+  expect(observers.palette.value?.hint).toContain('未返回可视化端口清单')
   expect(observers.palette.value?.options).toEqual([])
   page.doc.checked.value = { graph: page.graph.graph.value, result: checked }
   await flushPromises()

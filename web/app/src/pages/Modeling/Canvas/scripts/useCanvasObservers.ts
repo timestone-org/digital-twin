@@ -1,11 +1,11 @@
 /** @fileoverview 观察节点的挂载、结果来源匹配与有界按需读取。 */
-import type { ModelingObservationKind, ModelingGraphCheck } from '@dt/contracts'
+import type { ModelingObservationKind } from '@dt/contracts'
 import { useToast } from '@dt/ui'
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import type { ComputedRef, ShallowRef } from 'vue'
 import type { CanvasHandle } from './useCanvasActions'
 import type { useCanvasPage } from './useCanvasPage'
-import { OBSERVER_LIMIT_MESSAGE } from './observerCatalog'
+import { observationSources, OBSERVER_LIMIT_MESSAGE } from './observerCatalog'
 import {
   computationShape,
   observerPosition,
@@ -40,7 +40,8 @@ function useObserverRun(page: Page) {
       ? key !== run.value.computation_key
       : shape.value !== computationShape(run.value.graph)
   })
-  return { currentCheck, isStale }
+  const sources = computed(() => observationSources(currentCheck.value))
+  return { currentCheck, sources, isStale }
 }
 function useVisibleResults(
   page: Page,
@@ -107,14 +108,6 @@ function useObserverTarget(page: Page, target: Target) {
   )
   return { source, spec, existing }
 }
-function permits(
-  check: ModelingGraphCheck | undefined,
-  node: string,
-  port: string,
-  kind: ModelingObservationKind,
-) {
-  return Boolean(check?.observation_kinds?.[node]?.[port]?.includes(kind))
-}
 function writer(
   page: Page,
   canvas: () => CanvasHandle | null,
@@ -123,7 +116,7 @@ function writer(
   context: ReturnType<typeof useObserverTarget> &
     ReturnType<typeof useObserverRun>,
 ) {
-  const { source, existing, currentCheck } = context
+  const { source, existing, sources } = context
   const toast = useToast()
   function positionFor(node: NonNullable<typeof source.value>) {
     return (
@@ -141,11 +134,7 @@ function writer(
     if (requested?.kind && (requested.kind !== kind || requested.port !== port))
       return
     const node = source.value
-    if (
-      !node ||
-      isReadonly() ||
-      !permits(currentCheck.value, node.id, port, kind)
-    )
+    if (!node || isReadonly() || !sources.value.permits(node.id, port, kind))
       return
     const id = page.graph.setObservation(
       {
@@ -173,7 +162,7 @@ export function useCanvasObservers(
   const target = shallowRef<ObserverTarget | null>(null)
   const graph = page.graph.graph
   const run = useObserverRun(page)
-  const palette = useObserverPalette(page, target, run.currentCheck, isReadonly)
+  const palette = useObserverPalette(page, target, run.sources, isReadonly)
   const context = useObserverTarget(page, target)
   const visibility = useVisibleResults(page, target, run.isStale)
   const apply = writer(page, canvas, isReadonly, target, { ...context, ...run })
