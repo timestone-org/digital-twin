@@ -8,7 +8,7 @@
  */
 
 import type { PublicDashboardPayload } from '@dt/contracts'
-import { ref, type Ref } from 'vue'
+import { ref, shallowRef, type Ref } from 'vue'
 
 import { BizError } from '@/api/client'
 import {
@@ -18,8 +18,10 @@ import {
 import { describeError } from '@/composables/useAsyncList'
 import { useRacedFetch } from '@/composables/useRacedFetch'
 
+type PublishedDocument = PublicDashboardPayload & { publicToken: string }
+
 export interface PublicDashboardDoc {
-  dashboard: Ref<PublicDashboardPayload | null>
+  dashboard: Ref<PublishedDocument | null>
   loading: Ref<boolean>
   error: Ref<string | null>
   /** 按令牌加载；被更晚的一次加载顶掉时什么都不写。 */
@@ -40,7 +42,7 @@ function isUnpublished(caught: unknown): boolean {
 
 /** 装一份公开大屏的加载状态。须在 setup 内调用（只为拿到响应式引用）。 */
 export function usePublicDashboardDoc(): PublicDashboardDoc {
-  const dashboard = ref<PublicDashboardPayload | null>(null)
+  const dashboard = shallowRef<PublishedDocument | null>(null)
   const loading = ref(false)
   const error = ref<string | null>(null)
   const raced = useRacedFetch()
@@ -53,7 +55,7 @@ export function usePublicDashboardDoc(): PublicDashboardDoc {
     error.value = null
     await raced.run((signal) => getPublicDashboard(publicToken, signal), {
       ok: (payload) => {
-        dashboard.value = payload
+        dashboard.value = { ...payload, publicToken }
       },
       fail: (caught) => {
         // 令牌查不到与已撤回是同一个 404，文案不区分——区分等于告诉持链接
@@ -76,7 +78,7 @@ export function usePublicDashboardDoc(): PublicDashboardDoc {
     await raced.run((signal) => getPublicDashboard(publicToken, signal), {
       ok: (payload) => {
         if (dashboard.value !== null) return
-        dashboard.value = payload
+        dashboard.value = { ...payload, publicToken }
         error.value = null
       },
       fail: (caught) => {

@@ -111,10 +111,26 @@ describe('页签栏的选中态', () => {
     expect(activeLabels(wrapper)).toEqual(['设备'])
   })
 
-  it('刚点过的那一格赢过宿主推的那一格：跳转在途时先给出反馈', async () => {
+  it('宿主允许本地选择时，刚点过的那一格赢过宿主推的那一格', async () => {
     const wrapper = render({ items: THREE_TABS }, 'overview')
     await wrapper.findAll('button')[1]?.trigger('click')
 
+    expect(activeLabels(wrapper)).toEqual(['能耗'])
+  })
+
+  it('宿主等待文档时保持已展示的选中格，解除等待后恢复本地选择', async () => {
+    const wrapper = render({ items: THREE_TABS }, 'overview')
+    await wrapper.setProps({
+      meta: { activeValue: 'overview', holdActiveValue: true },
+    })
+    await wrapper.findAll('button')[1]?.trigger('click')
+    expect(activeLabels(wrapper)).toEqual(['总览'])
+    expect(interactions(wrapper)).toEqual([
+      [{ event: 'select', value: 'energy' }],
+    ])
+
+    await wrapper.setProps({ meta: { activeValue: 'overview' } })
+    await wrapper.findAll('button')[1]?.trigger('click')
     expect(activeLabels(wrapper)).toEqual(['能耗'])
   })
 
