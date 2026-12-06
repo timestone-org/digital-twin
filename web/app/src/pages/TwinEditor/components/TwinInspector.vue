@@ -23,8 +23,8 @@ import type {
 import {
   TWIN_PART_BINDING_KEY,
   TWIN_PART_EFFECT_BINDING_KEY,
-  arrayRowFieldKey,
   flattenPartFields,
+  partEffectRowFieldKey,
   partRowFieldKey,
   twinRowsOfEntity,
 } from '@dt/twin-config'
@@ -69,6 +69,7 @@ const emit = defineEmits<{
   captureCamera: [string]
   capturePartView: [string]
   editPartDetailView: [string]
+  pickPoint: [fieldKey: string]
   previewRoam: []
   stopRoamPreview: []
   'update:gizmoMode': [GizmoMode]
@@ -110,20 +111,20 @@ const partTintBound = computed(() => {
 })
 
 /** 状态效果的点位绑定按它自己的文档序行号查找。 */
-const partEffectBound = computed(() => {
+const partEffectField = computed(() => {
   const current = part.value
-  if (
-    current === null ||
-    current.effect === null ||
-    current.effect === undefined
-  )
-    return false
+  if (current?.effect == null) return null
   const rows = twinRowsOfEntity(props.config, 'parts', current.id)
-  const keys = new Set(props.bindings.map((item) => item.fieldKey))
-  return (rows?.[TWIN_PART_EFFECT_BINDING_KEY] ?? []).some((row) =>
-    keys.has(arrayRowFieldKey(TWIN_PART_EFFECT_BINDING_KEY, row, 'value')),
-  )
+  const index = rows?.[TWIN_PART_EFFECT_BINDING_KEY]?.[0]
+  return index === undefined ? null : partEffectRowFieldKey(index)
 })
+const partEffectBound = computed(() =>
+  props.bindings.some((item) => item.fieldKey === partEffectField.value),
+)
+
+function pickEffectPoint(): void {
+  if (partEffectField.value !== null) emit('pickPoint', partEffectField.value)
+}
 
 /**
  * 这个部件之前已有多少行摊平的详情字段，字段列表按它标行号。
@@ -233,6 +234,7 @@ function writeFlow(next: TwinFlowLink): void {
       @cancel-pick="emit('cancelPick')"
       @capture-view="emit('capturePartView', part.id)"
       @edit-detail-view="emit('editPartDetailView', part.id)"
+      @pick-effect-point="pickEffectPoint"
       @select-part="emit('selectPart', $event)"
     />
     <AnchorInspector

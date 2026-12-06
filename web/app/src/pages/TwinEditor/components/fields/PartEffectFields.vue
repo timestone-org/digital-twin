@@ -31,7 +31,10 @@ const props = defineProps<{
   modelValue: TwinPartEffect | null
   bound: boolean
 }>()
-const emit = defineEmits<{ 'update:modelValue': [TwinPartEffect | null] }>()
+const emit = defineEmits<{
+  'update:modelValue': [TwinPartEffect | null]
+  pickPoint: []
+}>()
 
 const effect = computed(() => props.modelValue)
 const MODE_LABELS = { point: '点位控制', always: '始终触发' } as const
@@ -141,7 +144,15 @@ function applyPreset(id: string): void {
 
       <template v-if="effect.mode === 'point'">
         <DtNotice v-if="!bound" intent="warning" icon="alert-triangle">
-          尚未绑定状态点位：去右栏「绑定」为此部件的「状态效果」选择点位，保存后开始接收实时数据。
+          尚未绑定状态点位。选择点位并保存后开始接收实时数据。
+          <DtButton
+            class="ml-1"
+            size="sm"
+            variant="outline"
+            data-test="pick-part-effect-point"
+            @click="emit('pickPoint')"
+            >选择状态点位</DtButton
+          >
         </DtNotice>
         <div class="flex items-start gap-2">
           <DtSelect

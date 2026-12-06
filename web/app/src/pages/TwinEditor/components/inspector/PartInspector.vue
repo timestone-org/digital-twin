@@ -58,6 +58,7 @@ const emit = defineEmits<{
   cancelPick: []
   captureView: []
   editDetailView: []
+  pickEffectPoint: []
   /** 跳到另一个部件。 */
   selectPart: [partId: string]
 }>()
@@ -175,6 +176,7 @@ function togglePick(): void {
         :model-value="modelValue.effect ?? null"
         :bound="effectBound"
         @update:model-value="writeEffect"
+        @pick-point="emit('pickEffectPoint')"
       />
     </InspectorSection>
 

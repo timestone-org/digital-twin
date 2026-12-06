@@ -96,6 +96,7 @@ function onTab(value: string): void {
       @capture-camera="emit('captureCamera', $event)"
       @capture-part-view="emit('capturePartView', $event)"
       @edit-part-detail-view="emit('editPartDetailView', $event)"
+      @pick-point="emit('pickPoint', $event)"
       @preview-roam="emit('previewRoam')"
       @stop-roam-preview="emit('stopRoamPreview')"
       @update:gizmo-mode="emit('update:gizmoMode', $event)"
