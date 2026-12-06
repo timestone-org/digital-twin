@@ -1,8 +1,7 @@
 <script setup lang="ts">
 /**
  * @fileoverview nav-tabs 的渲染：一排原生 `<button>`，点一格上抛一次 `select`
- * 联动事件。选中态不写回配置——高亮由「用户刚点的那一格 > 宿主推出来的当前屏
- * 那一格（`meta.activeValue`）> 配置里的默认选中」三档定。
+ * 联动事件。换屏期间保留展示中文档的选中格；本地选择只在当前挂载期生效。
  * ⚠ 形态全部收敛在 `look.ts`，本文件只摆模板与那一次上抛。
  */
 import type { InteractionEvent, ModuleMeta } from '@dt/contracts'
@@ -37,7 +36,8 @@ const boundAt = computed(() =>
 // 改了「默认选中」、或宿主说这一屏换了，都回到推出来的那一档：编辑器里改一个数
 // 要当场看得见，而不是还停在上一次点过的那一格上
 watch(
-  () => [spec.value.activeAt, boundAt.value] as const,
+  () =>
+    [spec.value.activeAt, boundAt.value, props.meta?.holdActiveValue] as const,
   () => {
     picked.value = null
   },
@@ -59,7 +59,7 @@ const activeAt = computed(() => {
 function onPick(at: number): void {
   const tab = spec.value.items[at]
   if (tab === undefined || tab.isDisabled) return
-  picked.value = at
+  if (!props.meta?.holdActiveValue) picked.value = at
   if (tab.emitValue === '') return
   emit('interaction', { event: 'select', value: tab.emitValue })
 }
