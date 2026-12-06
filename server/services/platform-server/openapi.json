@@ -208,6 +208,10 @@
             ],
             "title": "Precomputed Batch Id"
           },
+          "prediction_mode": {
+            "$ref": "#/components/schemas/PredictionMode",
+            "default": "both"
+          },
           "room": {
             "$ref": "#/components/schemas/RoomRef"
           },
@@ -22507,6 +22511,14 @@
         },
         "title": "PredictReadingsIn",
         "type": "object"
+      },
+      "PredictionMode": {
+        "enum": [
+          "startup",
+          "shutdown",
+          "both"
+        ],
+        "type": "string"
       },
       "PresignUploadIn": {
         "additionalProperties": false,

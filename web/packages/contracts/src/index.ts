@@ -684,6 +684,8 @@ export type * from './modelingTransfer'
 export type {
   AcCompliancePolicy,
   AcCompliancePolicyInput,
+  AcModelCreateInput,
+  AcModelPredictionMode,
   AcEffectiveCompliance,
   AcShutdownAnalysis,
   AcShutdownLoss,

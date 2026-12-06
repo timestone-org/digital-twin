@@ -11,6 +11,7 @@ import type {
   AcCompliancePolicyInput,
   AcDataBinding,
   AcModel,
+  AcModelCreateInput,
   AcModelPublication,
   AcModelPublicationInput,
   AcShutdownAnalysis,
@@ -421,17 +422,10 @@ export async function listAcModels(roomId?: string): Promise<AcModel[]> {
   )
 }
 
-export interface AcModelCreateInput {
-  room_id: string
-  name: string
-  description?: string
-  serving_sets: string[][]
-  half_life_days?: number
-}
+export type { AcModelCreateInput } from '@dt/contracts'
 
 /**
- * 建模并入队训练。
- * ⚠ 只入队立刻返回（202），训练进度要回头轮 `getAcModel`。
+ * 创建房间预测模型；含开机用途时入队训练。
  * @param input 房间、名称与服务组合
  */
 export async function createAcModel(

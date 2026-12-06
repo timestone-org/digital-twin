@@ -9,6 +9,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { PREDICTION_MODES } from '@/features/hvac/modelView'
 import type {
   AcCompliancePolicy,
   AcCompliancePolicyInput,
@@ -423,6 +424,7 @@ const SHAPES: Record<string, Record<string, true>> = {
     description: true,
     room: true,
     workshop: true,
+    prediction_mode: true,
     serving_sets: true,
     half_life_days: true,
     status: true,
@@ -671,6 +673,12 @@ describe('@dt/contracts 与 platform openapi.json 的字段一致', () => {
     } satisfies Record<AcWorkflowBinding['kind'], true>
     expect([...(schemas['WorkflowKind']?.enum ?? [])].sort()).toEqual(
       Object.keys(kinds).sort(),
+    )
+  })
+
+  it('房间模型的预测用途与读取契约一致', () => {
+    expect([...(schemas['PredictionMode']?.enum ?? [])].sort()).toEqual(
+      PREDICTION_MODES.map(({ value }) => value).sort(),
     )
   })
 

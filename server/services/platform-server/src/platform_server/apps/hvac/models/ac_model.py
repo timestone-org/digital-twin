@@ -24,6 +24,7 @@ from platform_server.apps.hvac.model_statuses import (
     MODEL_STATUSES,
 )
 from platform_server.apps.hvac.models.base import Base
+from platform_server.apps.hvac.prediction_modes import PredictionMode
 from platform_server.apps.hvac.startups import sql_values
 
 _STATUS_VALUES = sql_values(MODEL_STATUSES)
@@ -52,6 +53,9 @@ class AcModel(UuidPrimaryKeyMixin, TimestampMixin, Base):
     )
     name: Mapped[str] = mapped_column(Text, nullable=False)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    prediction_mode: Mapped[PredictionMode | None] = mapped_column(
+        Text, nullable=True
+    )
     # 服务组合：组合列表，每个组合是 serial 升序数组。选的是服务面不是训练集
     serving_sets: Mapped[list[list[str]]] = mapped_column(JSONB, nullable=False)
     half_life_days: Mapped[float] = mapped_column(Float, nullable=False)
@@ -93,6 +97,15 @@ class AcModel(UuidPrimaryKeyMixin, TimestampMixin, Base):
             "room_id", "name", name="uq_hvac_ac_models_room_id_name"
         ),
         CheckConstraint(f"status IN ({_STATUS_VALUES})", name="status_known"),
+        CheckConstraint(
+            "prediction_mode IN ('startup', 'shutdown', 'both')",
+            name="prediction_mode_known",
+        ),
+        CheckConstraint(
+            "(status = 'not_requested') = "
+            "(prediction_mode IS NOT DISTINCT FROM 'shutdown')",
+            name="startup_training_mode",
+        ),
         CheckConstraint("half_life_days > 0", name="half_life_positive"),
         # 失败必须留人话原因，不许静默失败
         CheckConstraint(

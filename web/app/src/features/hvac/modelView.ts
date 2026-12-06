@@ -8,6 +8,7 @@
  */
 import type {
   AcModel,
+  AcModelPredictionMode,
   AcModelStatus,
   DtIntent,
   DtTableSort,
@@ -38,10 +39,34 @@ export const HIT_RATE_HELP =
   '判零率 = 零行里被判成 0 的占比；判出率 = 热行里被判成非零的占比。' +
   '判出率低意味着模型在漏报「这次要等」。'
 
+export const PREDICTION_MODES = [
+  { value: 'startup', label: '仅开机' },
+  { value: 'shutdown', label: '仅关机' },
+  { value: 'both', label: '开机和关机' },
+] as const satisfies readonly { value: AcModelPredictionMode; label: string }[]
+
+export function predictionModeLabel(
+  mode: AcModelPredictionMode | undefined,
+): string {
+  return (
+    PREDICTION_MODES.find((item) => item.value === (mode ?? 'both'))?.label ??
+    ''
+  )
+}
+
+export function hasStartup(mode: AcModelPredictionMode | undefined): boolean {
+  return mode !== 'shutdown'
+}
+
+export function hasShutdown(mode: AcModelPredictionMode | undefined): boolean {
+  return mode !== 'startup'
+}
+
 export const MODEL_STATUS_VIEW: Record<
   AcModelStatus,
   { label: string; intent: DtIntent }
 > = {
+  not_requested: { label: '无需开机训练', intent: 'neutral' },
   queued: { label: '排队中', intent: 'info' },
   training: { label: '训练中', intent: 'info' },
   ready: { label: '就绪', intent: 'success' },

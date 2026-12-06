@@ -6,6 +6,7 @@ from typing import Annotated
 from pydantic import Field
 
 from platform_server.apps.hvac.model_statuses import MIN_HALF_LIFE_DAYS
+from platform_server.apps.hvac.prediction_modes import PredictionMode
 from platform_server.apps.hvac.schemas.ac_compliance import (
     EffectiveComplianceOut,
 )
@@ -82,6 +83,7 @@ class AcModelOut(OutputModel):
     description: str | None
     room: RoomRef
     workshop: WorkshopRef
+    prediction_mode: PredictionMode = "both"
     serving_sets: list[list[str]]
     half_life_days: float
     status: str
