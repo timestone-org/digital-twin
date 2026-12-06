@@ -5,6 +5,8 @@
  * 删供应商要二次确认，还被用途指着的一路根本删不了；没有 `llm:view` 的人
  * 看不到目录；订阅账号仅在所选供应商需要登录且持 `llm:manage` 时可操作。
  */
+import { reactive } from 'vue'
+import { RouterLink, useRoute } from 'vue-router'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
@@ -22,11 +24,21 @@ import PurposeBoard from '@/pages/System/Models/components/PurposeBoard.vue'
 import ModelsPage from '@/pages/System/Models/index.vue'
 import { useAuthStore } from '@/stores/auth'
 
-vi.mock('vue-router', () => ({
-  useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
-  useRoute: () => ({ path: '/system/models', query: {} }),
-  RouterLink: { template: '<a><slot /></a>' },
-}))
+const routing = vi.hoisted(() => ({ replace: vi.fn(), push: vi.fn() }))
+vi.mock('vue-router', () => {
+  const route = reactive<{
+    path: string
+    query: Record<string, string | undefined>
+  }>({
+    path: '/system/models',
+    query: {},
+  })
+  return {
+    useRouter: () => routing,
+    useRoute: () => route,
+    RouterLink: { props: ['to'], template: '<a><slot /></a>' },
+  }
+})
 
 const VIEW = 'llm:view'
 const MANAGE = 'llm:manage'
@@ -134,6 +146,8 @@ function page<T>(items: T[]) {
 
 beforeEach(() => {
   setActivePinia(createPinia())
+  Object.assign(useRoute().query, { purpose: undefined, baseId: undefined })
+  routing.push.mockReset()
   localStorage.clear()
   vi.spyOn(llm, 'listProviders').mockResolvedValue(page([provider()]))
   vi.spyOn(llm, 'listKinds').mockResolvedValue([KIND])
@@ -493,5 +507,74 @@ describe('模型管理页', () => {
     await click(wrapper, '当前生效')
     expect(wrapper.text()).toContain('检索重排')
     expect(wrapper.text()).toContain('还没给「知识库重排」分配模型')
+  })
+})
+
+it('定向链接直接打开知识库嵌入用途并保留返回的库', async () => {
+  Object.assign(useRoute().query, {
+    purpose: 'knowledge.embedding',
+    baseId: 'b2',
+  })
+  const embedding = purpose({
+    purpose: 'knowledge.embedding',
+    label: '知识库嵌入',
+    consumer: 'knowledge',
+    kind: 'embedding',
+  })
+  vi.mocked(llm.listPurposes).mockResolvedValue([purpose(), embedding])
+  const wrapper = await render()
+  expect(wrapper.get('[data-purpose="knowledge.embedding"]').isVisible()).toBe(
+    true,
+  )
+  expect(wrapper.find('[data-purpose="assistant.chat"]').exists()).toBe(false)
+  const link = wrapper
+    .findAllComponents(RouterLink)
+    .find((item) => item.text().includes('返回原知识库'))
+  expect(link?.props('to')).toEqual({
+    path: '/knowledge',
+    query: { baseId: 'b2' },
+  })
+  await click(wrapper, '新建嵌入供应商')
+  expect(wrapper.getComponent(ProviderFormDialog).props('modelValue')).toBe(
+    true,
+  )
+  expect(
+    wrapper.getComponent(ProviderFormDialog).props('defaultModelKind'),
+  ).toBe('embedding')
+})
+
+it('已有兼容供应商时完成分配后返回原知识库', async () => {
+  Object.assign(useRoute().query, {
+    purpose: 'knowledge.embedding',
+    baseId: 'b2',
+  })
+  const embedding = purpose({
+    purpose: 'knowledge.embedding',
+    label: '知识库嵌入',
+    consumer: 'knowledge',
+    kind: 'embedding',
+  })
+  const ready = provider({
+    models: [
+      { name: 'embed', kind: 'embedding', has_vision: false, dimensions: 1536 },
+    ],
+  })
+  vi.mocked(llm.listProviders).mockResolvedValue(page([ready]))
+  vi.mocked(llm.listPurposes).mockResolvedValue([embedding])
+  vi.spyOn(llm, 'assignPurpose').mockResolvedValue({
+    ...embedding,
+    provider_id: ready.id,
+    provider_name: ready.name,
+    model_name: 'embed',
+  })
+  const wrapper = await render()
+  expect(wrapper.text()).not.toContain('新建嵌入供应商')
+  wrapper
+    .getComponent(PurposeBoard)
+    .vm.$emit('assign', embedding.purpose, ready.id, 'embed')
+  await flushPromises()
+  expect(routing.push).toHaveBeenCalledWith({
+    path: '/knowledge',
+    query: { baseId: 'b2' },
   })
 })

@@ -14,7 +14,7 @@ export function useKnowledgePage() {
   const state = createState()
   return {
     ...state,
-    reload: () => actions.reload(state),
+    reload: (baseId?: string) => actions.reload(state, baseId),
     select: (baseId: string) => actions.select(state, baseId),
     refreshDocuments: () => refreshLibrary(state),
     // ⚠ 摄取轮询只重读文档：走 refreshLibrary 会每 5 秒抹掉页面错误并重读库统计

@@ -3,6 +3,7 @@
 import { computed, ref, watch } from 'vue'
 import type {
   DtSelectOption,
+  LlmModelKind,
   LlmProvider,
   LlmProviderKind,
 } from '@dt/contracts'
@@ -44,6 +45,7 @@ const props = defineProps<{
   provider: LlmProvider | null
   /** 后端下发的形态清单；空着说明目录还没拉到 */
   kinds: readonly LlmProviderKind[]
+  defaultModelKind?: LlmModelKind | undefined
 }>()
 
 const emit = defineEmits<{
@@ -51,8 +53,6 @@ const emit = defineEmits<{
   saved: [message: string, providerId: string]
 }>()
 
-// 方言体那一格的示例。⚠ 绑成表达式而不是写在模板属性里：JSON 里的双引号会让
-// 模板属性的引号风格在 prettier 与 eslint 之间打架
 const EXTRA_BODY_EXAMPLE = '例如 {"enable_thinking": true}'
 
 const form = ref<ProviderForm>(emptyForm())
@@ -66,7 +66,6 @@ const { probe, probing, mustSaveBeforeProbe, onProbe } = useProviderProbe(
 
 const isEdit = computed(() => props.provider !== null)
 
-/** 此刻选中的那一形态；认不出（清单还没拉到）时是 null。 */
 const kind = computed(() => kindOf(props.kinds, form.value.kind))
 
 const kindOptions = computed<DtSelectOption[]>(() =>
@@ -143,7 +142,13 @@ const hasDialects = computed(
 /** 换类型清掉上一类专属的格子，名称与备注是各类共有的，留着。 */
 function pickKind(code: string): void {
   const { name, notes } = form.value
-  form.value = { ...emptyForm(code), name, notes }
+  form.value = { ...newForm(code), name, notes }
+}
+
+function newForm(code: string): ProviderForm {
+  const draft = emptyForm(code)
+  if (props.defaultModelKind) draft.models = [emptyRow(props.defaultModelKind)]
+  return draft
 }
 
 function applyPreset(baseUrl: string): void {
@@ -163,7 +168,7 @@ watch(
     error.value = null
     form.value = props.provider
       ? formOf(props.provider)
-      : emptyForm(props.kinds[0]?.code ?? DEFAULT_KIND)
+      : newForm(props.kinds[0]?.code ?? DEFAULT_KIND)
   },
   // 组件在「已经是打开态」时挂载，只监听变化的 watch 一次都不会跑
   { immediate: true },

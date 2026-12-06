@@ -28,10 +28,14 @@ import type { KnowledgeState } from './knowledgeState'
 const DEFAULT_STRATEGY = 'hybrid'
 
 /**
- * 取能力与库清单，并选中第一个。
+ * 取能力与库清单，恢复仍可见的目标库。
  * @param state 页面状态
+ * @param baseId 从配置页返回的知识库标识
  */
-export async function reload(state: KnowledgeState): Promise<void> {
+export async function reload(
+  state: KnowledgeState,
+  baseId?: string,
+): Promise<void> {
   if (state.isDisposed.value) return
   state.error.value = ''
   state.isLoading.value = true
@@ -58,9 +62,11 @@ export async function reload(state: KnowledgeState): Promise<void> {
     },
   )
   if (!isCurrent || state.isDisposed.value) return
-  const first = state.bases.value[0]
-  if (state.selectedId.value === '' && first !== undefined) {
-    state.selectedId.value = first.id
+  const target = state.bases.value.find((base) => base.id === baseId)
+  if (target && target.id !== state.selectedId.value) {
+    await select(state, target.id)
+  } else if (state.selectedId.value === '' && state.bases.value[0]) {
+    state.selectedId.value = state.bases.value[0].id
     await refreshDocuments(state)
   }
 }

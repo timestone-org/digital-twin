@@ -7,6 +7,7 @@
  * 盯着一个不动的「待处理」）；写权限的入口按权限码收起来——收不住的话，用户
  * 点了才在后端撞 403。
  */
+import { reactive } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
@@ -20,6 +21,7 @@ import type {
 } from '@/api/knowledge'
 import * as reembedding from '@/api/knowledgeReembedding'
 import KnowledgePage from '@/pages/Knowledge/index.vue'
+import { useRoute, RouterLink } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 
 const api = vi.hoisted(() => ({
@@ -44,11 +46,17 @@ const api = vi.hoisted(() => ({
 
 vi.mock('@/api/knowledge', () => api)
 
-vi.mock('vue-router', () => ({
-  useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
-  useRoute: () => ({ path: '/knowledge', query: {} }),
-  RouterLink: { template: '<a><slot /></a>' },
-}))
+vi.mock('vue-router', () => {
+  const route = reactive({
+    path: '/knowledge',
+    query: { baseId: undefined as string | undefined },
+  })
+  return {
+    useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
+    useRoute: () => route,
+    RouterLink: { props: ['to'], template: '<a><slot /></a>' },
+  }
+})
 
 const confirmSpy = vi.fn<() => Promise<boolean>>()
 const toastSuccess = vi.fn()
@@ -130,6 +138,7 @@ function signIn(codes: string[]): void {
 
 beforeEach(() => {
   setActivePinia(createPinia())
+  Object.assign(useRoute().query, { baseId: undefined })
   vi.resetAllMocks()
   api.readCapability.mockResolvedValue({
     ...READY,
@@ -406,6 +415,47 @@ describe('没接嵌入模型', () => {
       .findAll('button')
       .find((one) => one.text().includes('传文档'))
     expect(picker?.attributes('disabled')).toBeDefined()
+  })
+
+  it('管理员可从阻塞提示直达嵌入用途，重读服务能力后才恢复上传', async () => {
+    const returnBase = { ...BASE, id: 'b2', name: '巡检记录' }
+    Object.assign(useRoute().query, { baseId: returnBase.id })
+    api.listBases.mockResolvedValue([BASE, returnBase])
+    api.readCapability
+      .mockResolvedValueOnce({ ...READY, isEmbeddingEnabled: false })
+      .mockResolvedValue(READY)
+    const wrapper = await render([...ALL_CODES, 'llm:view', 'llm:manage'])
+    const link = wrapper
+      .findAllComponents(RouterLink)
+      .find((item) => item.text().includes('配置知识库嵌入'))
+    expect(link?.props('to')).toEqual({
+      path: '/system/models',
+      query: { purpose: 'knowledge.embedding', baseId: 'b2' },
+    })
+    expect(wrapper.get('button[aria-current="true"]').text()).toContain(
+      '巡检记录',
+    )
+    expect(wrapper.getComponent(DtFilePicker).props('disabled')).toBe(true)
+    await wrapper
+      .findAll('button')
+      .find((item) => item.text() === '重新检查')
+      ?.trigger('click')
+    await flushPromises()
+    expect(wrapper.getComponent(DtFilePicker).props('disabled')).toBe(false)
+  })
+
+  it('缺少分配权限时显示需要告知管理员的用途', async () => {
+    api.readCapability.mockResolvedValue({
+      ...READY,
+      isEmbeddingEnabled: false,
+    })
+    const wrapper = await render([...ALL_CODES, 'llm:view'])
+    expect(wrapper.text()).toContain('请联系管理员分配「知识库嵌入」模型')
+    expect(
+      wrapper
+        .findAllComponents(RouterLink)
+        .some((item) => item.text().includes('配置知识库嵌入')),
+    ).toBe(false)
   })
 
   it('接好了就不摆这条', async () => {

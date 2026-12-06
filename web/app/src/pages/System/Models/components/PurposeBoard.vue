@@ -17,11 +17,14 @@ const props = defineProps<{
   purposes: readonly LlmPurpose[]
   providers: readonly LlmProvider[]
   canManage: boolean
+  enabledOnly?: boolean
+  canAddProvider?: boolean
 }>()
 
 const emit = defineEmits<{
   assign: [purpose: string, providerId: string, modelName: string]
   clear: [purpose: string]
+  createProvider: []
 }>()
 
 /** 消费方在界面上叫什么。⚠ 与后端 `enums.py` 的 consumer 取值逐字对应 */
@@ -99,7 +102,11 @@ function fittingModels(provider: LlmProvider, purpose: LlmPurpose) {
 
 function providerOptions(purpose: LlmPurpose): readonly DtSelectOption[] {
   return props.providers
-    .filter((provider) => fittingModels(provider, purpose).length > 0)
+    .filter(
+      (provider) =>
+        (!props.enabledOnly || provider.is_enabled) &&
+        fittingModels(provider, purpose).length > 0,
+    )
     .map((provider) => ({
       value: provider.id,
       label: provider.is_enabled ? provider.name : `${provider.name}（已停用）`,
@@ -148,6 +155,7 @@ function canSave(purpose: LlmPurpose): boolean {
     draft !== undefined &&
     draft.providerId !== '' &&
     draft.modelName !== '' &&
+    providerOptions(purpose).some((item) => item.value === draft.providerId) &&
     isChanged(purpose)
   )
 }
@@ -202,6 +210,16 @@ function save(purpose: LlmPurpose): void {
             当前：{{ purpose.provider_name }} / {{ purpose.model_name }}
           </p>
         </div>
+        <DtButton
+          v-if="
+            canManage && canAddProvider && providerOptions(purpose).length === 0
+          "
+          size="sm"
+          variant="outline"
+          @click="emit('createProvider')"
+        >
+          新建嵌入供应商
+        </DtButton>
 
         <div v-if="canManage" class="purpose-row__controls">
           <DtSelect
