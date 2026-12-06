@@ -31,6 +31,7 @@ import { computed } from 'vue'
 
 import { enumOptions } from '../../../scripts/inspectorFields'
 import ColorField from '../../fields/ColorField.vue'
+import Twin2dAssetPicker from '../../fields/Twin2dAssetPicker.vue'
 import DrawPartList from './DrawPartList.vue'
 import PrimBaseFields from './PrimBaseFields.vue'
 
@@ -66,7 +67,7 @@ const SRC_LABELS: Readonly<Record<Twin2dIcoSrcKind, string>> = {
   none: '不画图标',
   name: '注册图标名',
   sprite: '内置图标集',
-  asset: '素材库图片',
+  asset: '图标素材或图片网址',
   draw: '手绘',
 }
 
@@ -229,6 +230,12 @@ function writeParts(parts: readonly Twin2dDrawPart[]): void {
         :error="assetRef === '' ? NEED_REF : ''"
         data-test="ico-asset"
         @update:model-value="writeSrc({ kind: 'asset', ref: $event })"
+      />
+      <Twin2dAssetPicker
+        v-if="src.kind === 'asset'"
+        :current="assetRef"
+        kind="icon"
+        @pick="writeSrc({ kind: 'asset', ref: $event })"
       />
     </section>
 

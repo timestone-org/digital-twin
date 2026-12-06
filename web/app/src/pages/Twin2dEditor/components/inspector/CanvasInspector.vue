@@ -33,6 +33,7 @@ import { computed } from 'vue'
 
 import { enumOptions, fieldsChanged } from '../../scripts/inspectorFields'
 import ColorField from '../fields/ColorField.vue'
+import Twin2dAssetPicker from '../fields/Twin2dAssetPicker.vue'
 
 const props = defineProps<{
   /** 整份配置；画布就是它的 `canvas` 那一块。 */
@@ -210,6 +211,11 @@ function writeGrid(next: number | undefined): void {
         size="sm"
         data-test="canvas-background"
         @update:model-value="writeMerged({ background: $event }, 'background')"
+      />
+      <Twin2dAssetPicker
+        :current="canvas.background"
+        kind="image"
+        @pick="write({ background: $event })"
       />
       <p class="text-xs text-text-disabled">
         四种写法：素材库的 asset:编号、图片网址、data: 内联图，或一段 CSS

@@ -48,6 +48,27 @@ async function openTab(
 }
 
 describe('顶层分页', () => {
+  it('在状态效果旁选择点位时定位当前部件的效果槽', async () => {
+    const wrapper = mountPane()
+    await wrapper.setProps({
+      config: normalizeTwinConfig({
+        parts: [
+          { id: 'shell', name: '外壳' },
+          { id: 'fan', name: '风扇', effect: { enabled: false } },
+          { id: 'pump', name: '水泵', effect: { enabled: true } },
+        ],
+      }),
+      selection: { kind: 'parts', id: 'pump' },
+    })
+
+    await wrapper.get('[data-test="pick-part-effect-point"]').trigger('click')
+
+    expect(wrapper.emitted('pickPoint')).toEqual([
+      ['partEffectValues[1].value'],
+    ])
+    expect(wrapper.props('selection')).toEqual({ kind: 'parts', id: 'pump' })
+  })
+
   it('独立视角编辑从实际按钮穿过整个右栏，带上选中部件 id', async () => {
     const wrapper = mountPane()
     await wrapper.setProps({
