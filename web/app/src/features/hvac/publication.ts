@@ -151,10 +151,14 @@ export function durationOptions(nodes: readonly OpcuaNode[]): DtSelectOption[] {
   )
 }
 
+export function nodeLabel(node: OpcuaNode): string {
+  return `${node.browse_name}（${node.node_id}）`
+}
+
 function toOptions(nodes: readonly OpcuaNode[]): DtSelectOption[] {
   return nodes.map((node) => ({
     value: node.id,
-    label: `${node.browse_name}（${node.node_id}）`,
+    label: nodeLabel(node),
   }))
 }
 

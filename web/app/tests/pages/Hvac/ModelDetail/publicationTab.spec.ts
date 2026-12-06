@@ -224,6 +224,12 @@ beforeEach(() => {
   vi.spyOn(hvac, 'listModelPredictions').mockResolvedValue(predictionPage([]))
   vi.spyOn(opcua, 'listInstances').mockResolvedValue(instancePage())
   vi.spyOn(opcua, 'listNodes').mockResolvedValue(nodePage())
+  vi.spyOn(opcua, 'getNode').mockImplementation((_instanceId, id) => {
+    const matched = nodePage().items.find((row) => row.id === id)
+    return matched
+      ? Promise.resolve(matched)
+      : Promise.reject(new Error('节点不存在'))
+  })
 })
 
 enableAutoUnmount(afterEach)
@@ -327,6 +333,106 @@ describe('点位绑定页签', () => {
     await press('立刻下发一次')
     expect(wrapper.text()).toContain('14.5')
     expect(wrapper.text()).toContain('写进 1 个点位')
+  })
+
+  it('第 201 个可写节点可按标识查找，已绑定值跨搜索保留', async () => {
+    const saved = publication()
+    vi.spyOn(hvac, 'getModelPublication').mockResolvedValue(saved)
+    const base = nodePage().items[1]
+    if (!base) throw new Error('缺少节点夹具')
+    const late = {
+      ...base,
+      id: 'node-201',
+      browse_name: '尾部',
+      identifier: 'Tail',
+      node_id: 'ns=2;s=Tail',
+    }
+    const nodes = Array.from({ length: 200 }, (_, index) => ({
+      ...base,
+      id: String(index),
+      access_level: 1,
+    })).concat(late)
+    const search = vi
+      .mocked(opcua.listNodes)
+      .mockImplementation((_id, query = {}) => {
+        const page = query.page ?? 1
+        const size = query.size ?? 200
+        const items = query.q
+          ? nodes.filter((n) => n.node_id.includes(query.q ?? ''))
+          : nodes
+        return Promise.resolve({
+          items: items.slice((page - 1) * size, page * size),
+          page,
+          size,
+          total: items.length,
+        })
+      })
+    const page = await openTab()
+    const trigger = page.get('[aria-label="K11 的点位"]')
+    expect(trigger.text()).toContain('SetA')
+    await trigger.trigger('click')
+    await flushPromises()
+    const input = document.querySelector<HTMLInputElement>(
+      '.dt-select-menu input',
+    )
+    if (!input) throw new Error('缺少点位搜索')
+    input.value = 'ns=2;s=Tail'
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    await vi.waitFor(() =>
+      expect(
+        search.mock.calls.some(([, query]) => query?.q === 'ns=2;s=Tail'),
+      ).toBe(true),
+    )
+    const option = [
+      ...document.querySelectorAll<HTMLElement>('[role="option"]'),
+    ].find((o) => o.textContent?.includes('尾部'))
+    if (!option) throw new Error('第 201 个节点不可选')
+    input.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
+    )
+    await flushPromises()
+    await trigger.trigger('click')
+    await flushPromises()
+    expect(trigger.text()).toContain('尾部')
+  })
+
+  it('节点目录跨页变更时放弃混合数据，可重新读取当前版本', async () => {
+    vi.spyOn(hvac, 'getModelPublication').mockResolvedValue(publication())
+    const current = nodePage()
+    const read = vi
+      .mocked(opcua.listNodes)
+      .mockResolvedValueOnce({ ...current, total: 201, revision: 'first' })
+      .mockResolvedValueOnce({
+        ...current,
+        page: 2,
+        total: 201,
+        revision: 'second',
+      })
+      .mockResolvedValueOnce({ ...current, revision: 'second' })
+    const wrapper = await openTab()
+    await wrapper.get('[aria-label="K11 的点位"]').trigger('click')
+    await flushPromises()
+    const click = async (label: string) => {
+      const action = [
+        ...document.querySelectorAll<HTMLButtonElement>(
+          '.dt-select-menu button',
+        ),
+      ].find((el) => el.textContent?.trim() === label)
+      if (!action) throw new Error('目录操作缺失：' + label)
+      action.click()
+      await flushPromises()
+    }
+    await click('加载更多')
+    expect(document.querySelector('.dt-select-menu')?.textContent).toContain(
+      '目录已变化',
+    )
+    await click('重新读取')
+    expect(read.mock.calls.map(([, query]) => query?.page)).toEqual([1, 2, 1])
+    expect(
+      [...document.querySelectorAll('[role="option"]')].map((n) =>
+        n.textContent?.trim(),
+      ),
+    ).toContain('SetA（ns=2;s=SetA）')
   })
 
   it('点进去才拉实例与已保存的配置', async () => {

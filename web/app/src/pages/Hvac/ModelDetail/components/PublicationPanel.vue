@@ -11,7 +11,11 @@
  * 猜哪个点位能用。
  */
 import { computed } from 'vue'
-import type { AcModelPredictionMode, DtSelectOption } from '@dt/contracts'
+import type {
+  AcModelPredictionMode,
+  DtSelectOption,
+  OpcuaNode,
+} from '@dt/contracts'
 import {
   DtButton,
   DtNotice,
@@ -26,10 +30,14 @@ import {
   PUBLISH_STATUS_VIEW,
   boundCount,
   durationOptions,
+  nodeLabel,
   orphanedBindings,
   recommendationOptions,
 } from '@/features/hvac/publication'
 import { hasStartup, hasShutdown } from '@/features/hvac/modelView'
+import DirectorySelect from '@/components/directory/DirectorySelect.vue'
+import { getNode, listNodes } from '@/api/opcua'
+import { useDirectoryLabels } from '@/composables/useDirectoryLabels'
 import { formatSince } from '@/utils/datetime'
 import PublishResultList from './PublishResultList.vue'
 import type { PublicationController } from '../scripts/usePublication'
@@ -58,7 +66,7 @@ interface BindingRow {
   key: string
   target: string
   dataType: string
-  options: DtSelectOption[]
+  optionsOf: (nodes: OpcuaNode[]) => DtSelectOption[]
   nodeId: string
 }
 
@@ -67,15 +75,14 @@ const rows = computed<BindingRow[]>(() => {
     key: REGION_ROW,
     target: '区域推荐',
     dataType: 'string',
-    options: recommendationOptions(state.value.nodes.value),
+    optionsOf: recommendationOptions,
     nodeId: state.value.draft.value.recommendationNodeId,
   }
-  const durations = durationOptions(state.value.nodes.value)
   const loss: BindingRow = {
     key: LOSS_ROW,
     target: '全停至失标（分钟）',
     dataType: 'float / double',
-    options: durations,
+    optionsOf: durationOptions,
     nodeId: state.value.draft.value.shutdownLossNodeId,
   }
   if (!hasStartup(props.mode)) return [loss]
@@ -86,11 +93,62 @@ const rows = computed<BindingRow[]>(() => {
       key,
       target: key,
       dataType: 'float / double',
-      options: durations,
+      optionsOf: durationOptions,
       nodeId: state.value.draft.value.setNodes[key] ?? '',
     })),
   ]
 })
+
+const savedLabels = computed(() => {
+  const labels = new Map<string, string>()
+  const saved = state.value.saved.value
+  if (!saved || saved.opcua_instance_id !== state.value.draft.value.instanceId)
+    return labels
+  if (saved.recommendation_node_id)
+    labels.set(
+      saved.recommendation_node_id,
+      saved.recommendation_identifier ?? saved.recommendation_node_id,
+    )
+  if (saved.shutdown_loss_node_id)
+    labels.set(
+      saved.shutdown_loss_node_id,
+      saved.shutdown_loss_identifier ?? saved.shutdown_loss_node_id,
+    )
+  for (const binding of saved.set_bindings)
+    labels.set(binding.node_id, binding.identifier)
+  return labels
+})
+const foundLabels = useDirectoryLabels(
+  () =>
+    rows.value
+      .map((row) => row.nodeId)
+      .filter((id) => !state.value.nodeLabels.value.has(id)),
+  async (id, signal) => {
+    const node = await getNode(state.value.draft.value.instanceId, id, signal)
+    return nodeLabel(node)
+  },
+)
+const selectedLabels = computed(
+  () =>
+    new Map([
+      ...savedLabels.value,
+      ...foundLabels.value,
+      ...state.value.nodeLabels.value,
+    ]),
+)
+function readNodes(q: string, page: number, signal: AbortSignal) {
+  return listNodes(
+    state.value.draft.value.instanceId,
+    { q: q || undefined, page, size: 200 },
+    signal,
+  )
+}
+function rememberNode(node: OpcuaNode, label: string): void {
+  state.value.nodeLabels.value = new Map(state.value.nodeLabels.value).set(
+    node.id,
+    label,
+  )
+}
 
 const orphans = computed(() => orphanedBindings(state.value.saved.value))
 const bound = computed(() =>
@@ -258,31 +316,31 @@ async function publishNow(): Promise<void> {
             );
         "
       >
-        <template v-for="row in rows" :key="row.key">
+        <template
+          v-for="row in rows"
+          :key="state.draft.value.instanceId + row.key"
+        >
           <span class="truncate font-mono text-xs text-text-primary">
             {{ row.target }}
           </span>
           <DtTag mono size="sm">{{ row.dataType }}</DtTag>
-          <DtSelect
+          <DirectorySelect
             size="sm"
             :model-value="row.nodeId"
-            :options="[{ value: '', label: '未绑定' }, ...row.options]"
+            :read-page="readNodes"
+            :options-of="row.optionsOf"
             :aria-label="`${row.target} 的点位`"
             :display="{
+              selectedLabel: selectedLabels.get(row.nodeId) ?? row.nodeId,
               placeholder: '未绑定',
-              emptyText: `这台实例上没有可写的 ${row.dataType} 点位`,
+              searchPlaceholder: '搜索点位名称或标识',
+              clearLabel: '未绑定',
             }"
+            @select="rememberNode"
             @update:model-value="pick(row.key, $event)"
           />
         </template>
       </div>
-
-      <p
-        v-if="state.isNodeListTruncated.value"
-        class="m-0 text-2xs text-text-disabled"
-      >
-        这台实例的节点太多，上面只列出了前 200 个。
-      </p>
     </section>
 
     <section

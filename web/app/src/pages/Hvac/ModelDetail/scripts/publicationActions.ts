@@ -1,15 +1,5 @@
-/**
- * @fileoverview 点位绑定页签的动作：读、存、解绑、立刻下发一次。
- *
- * ⚠ 换实例要立刻换掉节点清单，而换清单是一次异步请求——**必须防竞态**：
- * 连点两个实例时，先发的那次可能后回来，把 B 的清单换成 A 的，而用户看到的
- * 实例名是 B。
- */
-import type {
-  AcModelPublication,
-  OpcuaInstance,
-  OpcuaNode,
-} from '@dt/contracts'
+/** @fileoverview 点位绑定页签的读取、保存、解绑与单次下发。 */
+import type { AcModelPublication, OpcuaInstance } from '@dt/contracts'
 
 import { BizError } from '@/api/client'
 import * as hvac from '@/api/hvac'
@@ -25,7 +15,6 @@ import type { PublicationDerived, PublicationState } from './publicationState'
 
 /** 一次拉多少个实例 / 节点。⚠ 超了要说出来，不许静默截断。 */
 const INSTANCE_LIMIT = 100
-export const NODE_LIMIT = 200
 
 const PUBLICATION_NOT_FOUND = 41625
 
@@ -34,64 +23,15 @@ export function createPublicationActions(
   derived: PublicationDerived,
   modelId: () => string,
 ) {
-  const nodes = useRacedFetch()
   const publication = useRacedFetch()
-
-  async function loadNodes(instanceId: string): Promise<void> {
-    // ⚠ 回来时不再是最后一次就整份丢弃：这一份属于上一个实例
-    await nodes.run(() => fetchNodes(state, instanceId), {
-      ok: (found) => apply(state, found),
-      fail: () => {},
-      settled: () => {},
-    })
-  }
 
   return {
     load: () => load(state, derived, modelId(), publication),
-    loadNodes,
     save: () => save(state, derived, modelId()),
     unbind: () => unbind(state, modelId()),
     publishNow: () => publishNow(state, modelId()),
-    dispose: () => {
-      nodes.cancel()
-      publication.cancel()
-    },
+    dispose: publication.cancel,
   }
-}
-
-/** 一次取数的结果：节点、有没有被截断、以及出错时的那句话。 */
-interface NodeFetch {
-  nodes: readonly OpcuaNode[]
-  isTruncated: boolean
-  error: string | null
-}
-
-async function fetchNodes(
-  state: PublicationState,
-  instanceId: string,
-): Promise<NodeFetch> {
-  if (instanceId === '') {
-    return { nodes: [], isTruncated: false, error: null }
-  }
-  try {
-    const page = await opcua.listNodes(instanceId, {
-      page: 1,
-      size: NODE_LIMIT,
-    })
-    return {
-      nodes: page.items,
-      isTruncated: page.total > page.items.length,
-      error: state.error.value,
-    }
-  } catch (caught) {
-    return { nodes: [], isTruncated: false, error: describeError(caught) }
-  }
-}
-
-function apply(state: PublicationState, found: NodeFetch): void {
-  state.nodes.value = found.nodes
-  state.isNodeListTruncated.value = found.isTruncated
-  state.error.value = found.error
 }
 
 async function load(

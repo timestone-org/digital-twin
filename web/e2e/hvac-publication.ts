@@ -61,15 +61,16 @@ export async function verifyPublication(
   await page.route(
     `${previewOrigin}/api/v1/opcua/instances**`,
     async (route) => {
-      const items = new URL(route.request().url()).pathname.endsWith('/nodes')
-        ? [loss, region]
-        : [instance]
+      const path = new URL(route.request().url()).pathname
+      const items = path.endsWith('/nodes') ? [loss, region] : [instance]
       await route.fulfill({
         json: {
           code: 0,
           message: 'ok',
           trace_id: 'browser',
-          data: { page: 1, size: 100, total: items.length, items },
+          data: [loss, region].find((node) =>
+            path.endsWith('/nodes/' + node.id),
+          ) ?? { page: 1, size: 100, total: items.length, items },
         },
       })
     },
