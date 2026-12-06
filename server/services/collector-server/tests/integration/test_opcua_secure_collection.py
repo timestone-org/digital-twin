@@ -26,6 +26,9 @@ from collector_server.apps.collect.drivers.opcua.discovery import (
 from collector_server.apps.collect.drivers.opcua.mapping import (
     UnsupportedSecurity,
 )
+from collector_server.apps.collect.drivers.opcua.security import (
+    validate_server_certificate,
+)
 from collector_server.apps.collect.drivers.registry import create_driver
 from collector_server.apps.collect.runtime.sink import ValueBuffer
 from collector_server.settings import Settings
@@ -39,7 +42,17 @@ from pathlib import Path
 
 from asyncua import Server, ua
 from asyncua.common.utils import ServiceError
+from asyncua.server.internal_session import InternalSession
 from cryptography.hazmat.primitives.serialization import Encoding
+
+
+create_session = InternalSession.create_session
+
+
+async def require_server_uri(self, params, sockname=None):
+    if params.ServerUri != 'urn:test:aveva':
+        raise ServiceError(ua.StatusCodes.BadServerUriInvalid)
+    return await create_session(self, params, sockname)
 
 
 async def main():
@@ -54,6 +67,7 @@ async def main():
             raise ServiceError(ua.StatusCodes.BadCertificateUriInvalid)
         (root / 'client-connected').touch()
 
+    InternalSession.create_session = require_server_uri
     server = Server()
     await server.init()
     await server.set_application_uri('urn:test:aveva')
@@ -94,7 +108,7 @@ class SecureEndpoint:
         )
 
 
-def _identity(name: str, uri: str, path: Path) -> bytes:
+def _identity(name: str, path: Path, *uris: str) -> bytes:
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, name)])
     now = datetime.now(UTC)
@@ -109,7 +123,7 @@ def _identity(name: str, uri: str, path: Path) -> bytes:
         .add_extension(
             x509.SubjectAlternativeName(
                 [
-                    x509.UniformResourceIdentifier(uri),
+                    *(x509.UniformResourceIdentifier(uri) for uri in uris),
                     x509.IPAddress(IPv4Address("127.0.0.1")),
                 ]
             ),
@@ -129,12 +143,30 @@ def _identity(name: str, uri: str, path: Path) -> bytes:
     return data
 
 
+@pytest.mark.parametrize(
+    "uris",
+    [(), ("urn:test:aveva", "urn:test:other")],
+    ids=["missing", "ambiguous"],
+)
+def test_server_certificate_requires_one_application_uri(
+    tmp_path: Path, uris: tuple[str, ...]
+) -> None:
+    certificate = _identity("server", tmp_path, *uris)
+    for advertised_uri in (None, "urn:test:aveva"):
+        with pytest.raises(
+            UnsupportedSecurity, match="须含一个 Application URI"
+        ):
+            validate_server_certificate(
+                certificate, "127.0.0.1", advertised_uri
+            )
+
+
 @pytest.fixture
 async def secure_endpoint(
     tmp_path: Path, unused_tcp_port: int
 ) -> AsyncIterator[SecureEndpoint]:
-    _identity("client", "urn:test:collector", tmp_path)
-    certificate = _identity("server", "urn:test:aveva", tmp_path)
+    _identity("client", tmp_path, "urn:test:collector")
+    certificate = _identity("server", tmp_path, "urn:test:aveva")
     fingerprint = sha256(certificate).hexdigest()
     trusted = tmp_path / "trusted"
     trusted.mkdir()
@@ -209,7 +241,7 @@ async def test_secure_collection_requires_a_matching_local_certificate(
 async def test_secure_collection_rejects_a_different_peer_certificate(
     secure_endpoint: SecureEndpoint,
 ) -> None:
-    another = _identity("other", "urn:test:aveva", secure_endpoint.pki)
+    another = _identity("other", secure_endpoint.pki, "urn:test:aveva")
     fingerprint = sha256(another).hexdigest()
     (secure_endpoint.pki / "trusted" / f"{fingerprint}.der").write_bytes(
         another
@@ -282,10 +314,10 @@ def test_secure_pki_configuration_requires_a_readable_application_identity(
     (tmp_path / "trusted").mkdir()
     with pytest.raises(ValueError, match="无法读取采集器应用证书"):
         Settings.model_validate(mounted)
-    _identity("client", "urn:test:collector", tmp_path)
+    _identity("client", tmp_path, "urn:test:collector")
     assert Settings.model_validate(mounted).opcua_pki_dir == tmp_path
 
-    _identity("other", "urn:test:other", tmp_path)
+    _identity("other", tmp_path, "urn:test:other")
     (tmp_path / "client.key.pem").write_bytes(
         (tmp_path / "other.key.pem").read_bytes()
     )
