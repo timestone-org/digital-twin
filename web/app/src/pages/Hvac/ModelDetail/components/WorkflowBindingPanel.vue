@@ -5,6 +5,7 @@ import {
   PERMISSION_CODES,
   type AcModel,
   type AcWorkflowBinding,
+  type AcWorkflowBindingInput,
   type AcWorkflowCandidate,
 } from '@dt/contracts'
 import { DtButton, DtPageState, DtSelect } from '@dt/ui'
@@ -32,6 +33,7 @@ const maySave = computed(() =>
 )
 const bindings = ref<AcWorkflowBinding[]>([])
 const options = ref<AcWorkflowCandidate[]>([])
+const replacement = ref<AcWorkflowBinding | null>(null)
 function acceptsKind(kind: AcWorkflowBinding['kind']): boolean {
   const mode = props.model?.prediction_mode
   return kind === 'hvac_startup' ? hasStartup(mode) : hasShutdown(mode)
@@ -40,10 +42,14 @@ const allowedOptions = computed(() =>
   options.value.filter((option) => acceptsKind(option.kind)),
 )
 const versionChoices = computed(() =>
-  allowedOptions.value.map((option) => ({
-    value: option.model_version_id,
-    label: `${option.name} · v${option.version} · ${kindLabel(option.kind)} · ${bindingScope(option)}`,
-  })),
+  allowedOptions.value
+    .filter(
+      (option) => !replacement.value || sameScope(option, replacement.value),
+    )
+    .map((option) => ({
+      value: option.model_version_id,
+      label: `${option.name} · v${option.version} · ${kindLabel(option.kind)} · ${bindingScope(option)}`,
+    })),
 )
 const selected = ref('')
 const candidatesById = computed(
@@ -58,7 +64,9 @@ const boundVersions = computed(() =>
     .filter((item) => acceptsKind(item.kind))
     .map((item) => ({
       item,
-      candidate: candidatesById.value.get(item.model_version_id),
+      pipelineId:
+        item.assessment?.pipeline_id ??
+        candidatesById.value.get(item.model_version_id)?.pipeline_id,
     })),
 )
 const loading = ref(false)
@@ -78,6 +86,9 @@ function kindLabel(kind: AcWorkflowBinding['kind']): string {
 }
 
 function versionLabel(item: AcWorkflowBinding): string {
+  const assessment = item.assessment
+  if (assessment?.name && assessment.version != null)
+    return `${assessment.name} · v${assessment.version}`
   const match = candidatesById.value.get(item.model_version_id)
   return match ? `${match.name} · v${match.version}` : item.model_version_id
 }
@@ -88,7 +99,12 @@ function bindingScope(item: AcWorkflowBinding): string {
 
 function startupSource(group: string[]): string {
   const key = JSON.stringify([...group].sort())
-  const startup = bindings.value.filter((item) => item.kind === 'hvac_startup')
+  const startup = bindings.value.filter(
+    (item) =>
+      item.kind === 'hvac_startup' &&
+      (item.assessment?.is_eligible ??
+        candidatesById.value.has(item.model_version_id)),
+  )
   const exact = startup.find(
     (item) =>
       JSON.stringify(item.running_set ?? (item.serial ? [item.serial] : [])) ===
@@ -98,7 +114,7 @@ function startupSource(group: string[]): string {
   const binding = exact ?? fallback
   return binding
     ? `${exact ? '专用工作流' : '房间工作流'} · ${versionLabel(binding)}`
-    : '内置预测'
+    : '未确认适用的工作流，按内置预测条件处理'
 }
 
 async function updated(model: AcModel): Promise<void> {
@@ -114,20 +130,30 @@ function sameScope(left: AcWorkflowBinding, right: AcWorkflowBinding): boolean {
   return bindingKey(left) === bindingKey(right)
 }
 
+function chooseReplacement(item: AcWorkflowBinding | null): void {
+  replacement.value = item
+  selected.value = ''
+}
+
+function bindingInput(item: AcWorkflowBinding): AcWorkflowBindingInput {
+  const { kind, serial, model_version_id, running_set } = item
+  return {
+    kind,
+    serial,
+    model_version_id,
+    ...(running_set ? { running_set } : {}),
+  }
+}
+
 function setBinding(): void {
   const choice = selectedVersion.value
-  if (!choice) return
-  const { kind, serial, running_set, model_version_id } = choice
+  if (!choice || (replacement.value && !sameScope(choice, replacement.value)))
+    return
   bindings.value = [
     ...bindings.value.filter((item) => !sameScope(item, choice)),
-    {
-      kind,
-      serial,
-      model_version_id,
-      ...(running_set ? { running_set } : {}),
-    },
+    { ...bindingInput(choice), serial: choice.serial },
   ]
-  selected.value = ''
+  chooseReplacement(null)
   dirty.value = true
   saved.value = false
 }
@@ -142,7 +168,7 @@ function remove(item: AcWorkflowBinding): void {
 
 async function load(): Promise<void> {
   dirty.value = false
-  selected.value = ''
+  chooseReplacement(null)
   saved.value = false
   loading.value = true
   error.value = ''
@@ -176,7 +202,7 @@ async function save(): Promise<void> {
   saved.value = false
   try {
     bindings.value = await saveAcWorkflowBindings(props.modelId, {
-      bindings: bindings.value,
+      bindings: bindings.value.map(bindingInput),
     })
     dirty.value = false
     saved.value = true
@@ -202,8 +228,9 @@ onBeforeUnmount(read.cancel)
       v-if="mayChoose"
       to="/modeling/pipelines?folder=hvac"
       class="self-start text-sm text-accent-on-surface"
-      >打开空调预测工作流</RouterLink
     >
+      打开空调预测工作流
+    </RouterLink>
     <RouterLink
       v-if="mayChoose"
       class="self-start text-sm text-accent-on-surface"
@@ -252,7 +279,7 @@ onBeforeUnmount(read.cancel)
         class="m-0 flex list-none flex-col gap-2 p-0"
       >
         <li
-          v-for="{ item, candidate } in boundVersions"
+          v-for="{ item, pipelineId } in boundVersions"
           :key="bindingKey(item)"
           class="flex flex-wrap items-center justify-between gap-2 rounded border border-border-subtle p-2"
         >
@@ -261,14 +288,36 @@ onBeforeUnmount(read.cancel)
             <span class="break-all text-text-secondary">
               {{ versionLabel(item) }}
             </span>
+            <span
+              v-if="item.assessment?.is_eligible === false"
+              class="text-state-warning"
+            >
+              当前不可用：{{ item.assessment.reason }}
+            </span>
+            <span
+              v-else-if="item.assessment?.is_eligible"
+              class="text-text-secondary"
+            >
+              当前配置适用
+            </span>
+            <span v-else class="text-text-secondary">待确认适用状态</span>
             <RouterLink
-              v-if="candidate?.pipeline_id"
-              :to="`/modeling/pipelines/${candidate.pipeline_id}`"
+              v-if="mayChoose && pipelineId"
+              :to="`/modeling/pipelines/${pipelineId}`"
               class="text-sm text-accent-on-surface"
             >
               打开工作流
             </RouterLink>
           </p>
+          <DtButton
+            v-if="maySave && item.assessment?.is_eligible === false"
+            size="sm"
+            variant="outline"
+            :disabled="saving || editingSets"
+            @click="chooseReplacement(item)"
+          >
+            选择替换版本
+          </DtButton>
           <DtButton
             v-if="maySave"
             size="sm"
@@ -282,6 +331,15 @@ onBeforeUnmount(read.cancel)
       <p v-else-if="!error" class="m-0 text-sm text-text-secondary">
         尚无工作流绑定。
       </p>
+      <div v-if="replacement" class="flex items-center gap-2 text-sm">
+        <span>
+          替换 {{ kindLabel(replacement.kind) }} ·
+          {{ bindingScope(replacement) }}
+        </span>
+        <DtButton size="sm" variant="ghost" @click="chooseReplacement(null)">
+          显示全部版本
+        </DtButton>
+      </div>
       <DtSelect
         v-if="maySave && !editingSets && (!error || dirty)"
         v-model="selected"
@@ -293,21 +351,21 @@ onBeforeUnmount(read.cancel)
         }"
         :options="versionChoices"
         :disabled="saving || versionChoices.length === 0"
+      />
+      <div
+        v-if="maySave && !editingSets && (!error || dirty)"
+        class="flex gap-2"
       >
-        <template #actions>
-          <DtButton
-            variant="outline"
-            intent="neutral"
-            :disabled="saving || !selected"
-            @click="setBinding"
-          >
-            选用
-          </DtButton>
-          <DtButton :disabled="saving || !dirty" @click="save"
-            >保存绑定</DtButton
-          >
-        </template>
-      </DtSelect>
+        <DtButton
+          variant="outline"
+          intent="neutral"
+          :disabled="saving || !selected"
+          @click="setBinding"
+        >
+          选用
+        </DtButton>
+        <DtButton :disabled="saving || !dirty" @click="save">保存绑定</DtButton>
+      </div>
       <WorkflowCandidateDetails
         v-if="selectedVersion && maySave"
         :candidate="selectedVersion"

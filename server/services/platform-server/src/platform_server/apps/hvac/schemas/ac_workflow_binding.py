@@ -46,8 +46,8 @@ class AcWorkflowBindingsIn(InputModel):
     bindings: list[AcWorkflowBindingIn] = Field(max_length=128)
 
 
-class AcWorkflowBindingOut(OutputModel):
-    """当前固定版本。"""
+class AcWorkflowScopeOut(OutputModel):
+    """工作流版本适用的房间、机组或组合。"""
 
     kind: WorkflowKind
     serial: str | None
@@ -55,7 +55,23 @@ class AcWorkflowBindingOut(OutputModel):
     model_version_id: uuid.UUID
 
 
-class AcWorkflowCandidateOut(AcWorkflowBindingOut):
+class AcWorkflowBindingAssessmentOut(OutputModel):
+    """固定版本对当前预测配置的适用性。"""
+
+    is_eligible: bool
+    reason: str | None = None
+    name: str | None = None
+    version: int | None = None
+    pipeline_id: uuid.UUID | None = None
+
+
+class AcWorkflowBindingOut(AcWorkflowScopeOut):
+    """当前固定版本及其适用性。"""
+
+    assessment: AcWorkflowBindingAssessmentOut | None = None
+
+
+class AcWorkflowCandidateOut(AcWorkflowScopeOut):
     """此房间可以选择的已发布模型版本。"""
 
     name: str

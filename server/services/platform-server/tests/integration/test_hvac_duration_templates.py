@@ -3,12 +3,15 @@
 import json
 import uuid
 from datetime import datetime, timedelta
+from decimal import Decimal
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import httpx
 import pytest
 from conftest import AppContext
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 from unit.opcua_fakes import FakeNodeWriter
 from unit.source_fakes import FakeAcSource
 
@@ -29,11 +32,15 @@ from integration.hvac_workflow_helpers import (
 from integration.modeling_helpers import data_of
 from platform_server.apps.hvac.catalog import AC_MANAGE, AC_VIEW
 from platform_server.apps.hvac.crud import ac_startup_batch_crud
+from platform_server.apps.hvac.models import AcMetricLimit, AcUnit
 from platform_server.apps.hvac.schemas.ac_model_maintenance import (
     ShutdownLossPredictOut,
 )
 from platform_server.apps.hvac.services.ac_source_reader import AcSourceReader
-from platform_server.apps.modeling.catalog import MODELING_PUBLISH
+from platform_server.apps.modeling.catalog import (
+    MODELING_PUBLISH,
+    MODELING_VIEW,
+)
 from platform_server.apps.modeling.schemas.graph import PipelineGraph
 
 pytestmark = pytest.mark.requires_postgres
@@ -365,6 +372,57 @@ async def _bind_exact_loss(
     return version
 
 
+async def test_binding_reports_changed_limits_and_rebound_version_is_used(
+    app_context: AppContext, ac_source: FakeAcSource, sign: SignHeaders
+) -> None:
+    room = await seed_room(app_context.session, has_startup_batch=False)
+    client = app_context.client
+    made = await client.post(
+        f"{PREFIX}/ac-models",
+        json={
+            "room_id": str(room.room_id),
+            "name": "关机预测",
+            "prediction_mode": "shutdown",
+        },
+    )
+    path = f"{PREFIX}/ac-models/{data_of(made)['id']}"
+    old_version = await _bind_exact_loss(app_context, room, path, ac_source)
+    headers = sign([AC_VIEW, MODELING_VIEW])
+    before = await client.get(f"{path}/workflow-bindings", headers=headers)
+    (row,) = data_of(before)
+    assert row["assessment"]["is_eligible"] is True
+    assert row["assessment"]["pipeline_id"]
+
+    await _change_temperature_limit(app_context.session, room.serials[0])
+    changed = await client.get(f"{path}/workflow-bindings", headers=headers)
+    (row,) = data_of(changed)
+    assert row["model_version_id"] == old_version
+    assert row["assessment"]["is_eligible"] is False
+    assert "达标范围" in row["assessment"]["reason"]
+    assert row["assessment"]["name"]
+    restricted = await client.get(
+        f"{path}/workflow-bindings", headers=sign([AC_VIEW])
+    )
+    assert data_of(restricted)[0]["assessment"]["name"] is None
+
+    new_version = await _bind_exact_loss(app_context, room, path, ac_source)
+    trial = await _predict_loss(
+        client,
+        f"{path}:predict-shutdown-loss",
+        {
+            "running_set": list(room.serials),
+            "at": "2026-08-07T03:00:00Z",
+            "readings": {
+                serial: {"workshop_temp_avg": 23, "workshop_humidity_avg": 55}
+                for serial in room.serials
+            },
+        },
+        headers,
+    )
+    assert new_version != old_version
+    assert str(trial.workflow_model_version_id) == new_version
+
+
 async def _verify_loss_publication(
     client: httpx.AsyncClient, path: str, writer: FakeNodeWriter
 ) -> None:
@@ -392,3 +450,13 @@ async def _verify_loss_publication(
     assert target == instance
     assert written.id == node
     assert written.value == pytest.approx(5)
+
+
+async def _change_temperature_limit(session: AsyncSession, serial: str) -> None:
+    """修改指定机组的温度上限，触发冻结配置失配。"""
+    limit = await session.scalar(
+        select(AcMetricLimit).join(AcUnit).where(AcUnit.serial == serial)
+    )
+    assert limit is not None
+    limit.upper_limit = Decimal(27)
+    await session.flush()

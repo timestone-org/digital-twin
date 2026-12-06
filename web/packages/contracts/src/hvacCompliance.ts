@@ -116,7 +116,15 @@ export interface HvacComplianceSchemas {
     running_set?: HvacComplianceSchemas['WorkflowRunningSet'] | null
     serial?: string | null
   }
+  AcWorkflowBindingAssessmentOut: {
+    is_eligible: boolean
+    name?: string | null
+    pipeline_id?: string | null
+    reason?: string | null
+    version?: number | null
+  }
   AcWorkflowBindingOut: {
+    assessment?: HvacComplianceSchemas['AcWorkflowBindingAssessmentOut'] | null
     kind: HvacComplianceSchemas['WorkflowKind']
     model_version_id: string
     running_set?: HvacComplianceSchemas['WorkflowRunningSet'] | null
@@ -154,6 +162,8 @@ export type AcShutdownLossInput = HvacComplianceSchemas['ShutdownLossPredictIn']
 export type AcShutdownLoss = HvacComplianceSchemas['ShutdownLossPredictOut']
 export type AcWorkflowBindingInput =
   HvacComplianceSchemas['AcWorkflowBindingIn']
+export type AcWorkflowBindingAssessment =
+  HvacComplianceSchemas['AcWorkflowBindingAssessmentOut']
 export type AcWorkflowBinding = HvacComplianceSchemas['AcWorkflowBindingOut']
 export type AcWorkflowBindingsInput =
   HvacComplianceSchemas['AcWorkflowBindingsIn']

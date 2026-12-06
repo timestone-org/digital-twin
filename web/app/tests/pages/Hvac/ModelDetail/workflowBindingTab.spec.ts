@@ -62,6 +62,42 @@ async function chooseVersion(panel: VueWrapper, value: string): Promise<void> {
 }
 
 describe('空调工作流绑定', () => {
+  it('区分已绑定但失配的专用版本与仍适用的房间版本，并保留重训入口', async () => {
+    const { panel } = setup(
+      WRITE_PERMISSIONS,
+      [],
+      [
+        {
+          kind: VERSION.kind,
+          serial: VERSION.serial,
+          model_version_id: 'old',
+          assessment: {
+            is_eligible: false,
+            reason: '达标范围已变化，请按当前配置重新训练',
+            name: '原开机模型',
+            version: 2,
+            pipeline_id: 'old-pipeline',
+          },
+        },
+        {
+          kind: VERSION.kind,
+          serial: null,
+          model_version_id: 'room',
+          assessment: { is_eligible: true, name: '房间通用', version: 3 },
+        },
+      ],
+    )
+    await panel.setProps({ model: model({ serving_sets: [['K09']] }) })
+    await flushPromises()
+    expect(panel.text()).toContain('原开机模型 · v2')
+    expect(panel.text()).toContain('当前不可用')
+    expect(panel.text()).toContain('达标范围已变化')
+    expect(panel.text()).toContain('房间工作流 · 房间通用 · v3')
+    expect(
+      panel.get('a[href="/ai/modeling/pipelines/old-pipeline"]').text(),
+    ).toContain('打开工作流')
+  })
+
   it('可绑定版本沿用共享选择器，保留版本和适用范围', async () => {
     const { panel } = setup(WRITE_PERMISSIONS)
     await flushPromises()
