@@ -34,17 +34,12 @@ export interface DashboardValues {
   readBinding: () => BindingValueReader
 }
 
-export interface DashboardDatasetPorts {
-  readLatest: DatasetLatestReader
-  scope: () => string
-}
-
 interface DashboardValueOptions {
   subscribe?: SubscribePoints | undefined
   connectionState?: (() => ModuleConnectionState) | undefined
   currentConnection?: (() => ModuleConnectionState | undefined) | undefined
   hasDatasetAccess?: boolean
-  dataset?: DashboardDatasetPorts
+  readDatasetLatest?: DatasetLatestReader
 }
 
 /**
@@ -64,7 +59,7 @@ export function useDashboardValues(
     connectionState,
     currentConnection,
     hasDatasetAccess = true,
-    dataset,
+    readDatasetLatest,
   } = options
   const samples = usePointSamples(
     () => boundPointKeys(nodes()),
@@ -78,9 +73,9 @@ export function useDashboardValues(
       : connectedPointReader(samples.read, currentConnection)
   const readDataset = useDatasetLatestValues(
     () => nodes().flatMap((node) => node.bindings),
-    dataset?.scope ?? scope,
+    scope,
     hasDatasetAccess,
-    dataset?.readLatest,
+    readDatasetLatest,
   )
   const readBinding = (): BindingValueReader =>
     createBindingReader(read, readDataset)

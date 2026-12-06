@@ -65,6 +65,8 @@ type InitialSelections =
   readonly InitialSelection[] | (() => readonly InitialSelection[])
 
 export interface InteractionRuntime {
+  /** 正在换文档时，保持当前文档对应的选中值。 */
+  readonly holdActiveValue?: boolean
   /** 重新装载规则与节点；易失显隐态与弹窗一并清零。 */
   init(
     rules: readonly InteractionRule[],

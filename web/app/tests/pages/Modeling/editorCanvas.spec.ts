@@ -73,6 +73,21 @@ const GRAPH: ModelingGraph = {
   edges: [],
 }
 
+const OBSERVED_GRAPH: ModelingGraph = {
+  ...GRAPH,
+  format_version: '1.1',
+  observations: [
+    {
+      id: 'o',
+      kind: 'missing_rate',
+      source_node: 'a',
+      source_port: 'out',
+      columns: [],
+      position: { left: 10, top: 20 },
+    },
+  ],
+}
+
 function open(
   over: {
     isReadonly?: boolean
@@ -352,22 +367,7 @@ describe('从面板拖入观察图', () => {
     ])
   })
   it('已有观察卡不作为另一张观察图的来源', async () => {
-    const wrapper = open({
-      graph: {
-        ...GRAPH,
-        format_version: '1.1',
-        observations: [
-          {
-            id: 'o',
-            kind: 'missing_rate',
-            source_node: 'a',
-            source_port: 'out',
-            columns: [],
-            position: { left: 10, top: 20 },
-          },
-        ],
-      },
-    })
+    const wrapper = open({ graph: OBSERVED_GRAPH })
     await wrapper
       .get('[data-observation-id="o"]')
       .trigger('drop', observerDrag('missing_rate'))
@@ -389,6 +389,47 @@ describe('从面板拖入观察图', () => {
     expect(wrapper.emitted('dropOperator')).toBeUndefined()
   })
 })
+
+it.each([
+  { node: 'a', permitted: true },
+  { node: 'b', permitted: false },
+])(
+  '从 $node 的输出回连时，观察卡高亮与松手结果相符',
+  async ({ node, permitted }) => {
+    const wrapper = open({ graph: OBSERVED_GRAPH })
+    await wrapper.setProps({
+      observerState: {
+        runLabel: '',
+        isStale: false,
+        pollError: null,
+        errors: new Map(),
+        check: {
+          is_valid: true,
+          issues: [],
+          known_columns: {},
+          observation_kinds: {
+            a: { out: ['missing_rate'] },
+            b: { out: ['time_series'] },
+          },
+        },
+      },
+    })
+    const port = wrapper.get(`[data-node-id="${node}"] [data-port-side="out"]`)
+    const anchor = wrapper.get('[data-port-node="o"][data-port-name="observe"]')
+    await port.trigger('pointerdown')
+    expect(anchor.classes().includes('dt-observer-card__anchor--active')).toBe(
+      permitted,
+    )
+    move(300, 0)
+    up(anchor.element)
+    expect(wrapper.emitted('observe') ?? []).toEqual(
+      permitted ? [[node, 'out', 'o']] : [],
+    )
+    expect(wrapper.emitted('reject') ?? []).toHaveLength(permitted ? 0 : 1)
+    wrapper.unmount()
+  },
+)
+
 describe('从算子面板拖进来', () => {
   it('松手落在哪就在哪落一张卡片', async () => {
     const wrapper = open()

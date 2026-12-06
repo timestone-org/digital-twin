@@ -10,6 +10,7 @@ import type {
 import { DtButton, DtModal, DtNotice, DtSelect } from '@dt/ui'
 import { computed, ref, watch } from 'vue'
 import {
+  observationSources,
   OBSERVER_KINDS,
   OBSERVER_LABELS,
   OBSERVER_REQUIREMENTS,
@@ -57,10 +58,7 @@ const outputs = computed(() =>
     label: p.label || p.name,
   })),
 )
-const allowed = computed(
-  () =>
-    props.check?.observation_kinds?.[props.nodeId]?.[selectedPort.value] ?? [],
-)
+const sources = computed(() => observationSources(props.check))
 const axis = computed(() =>
   timeColumns(
     props.check?.observation_outputs?.[props.nodeId]?.[selectedPort.value],
@@ -91,7 +89,8 @@ const extraColumns = computed(() => {
 function reason(value: ModelingObservationKind): string {
   if (!props.check) return '正在核对输出端口'
   if (!selectedPort.value) return '请选择具体的输出端口'
-  if (!allowed.value.includes(value)) return OBSERVER_REQUIREMENTS[value]
+  if (!sources.value.permits(props.nodeId, selectedPort.value, value))
+    return OBSERVER_REQUIREMENTS[value]
   if (value === 'time_series') {
     if (axis.value.hasIndex === false) return '该输出没有时间索引'
     if (axis.value.hasIndex !== true || !columns.value.length)

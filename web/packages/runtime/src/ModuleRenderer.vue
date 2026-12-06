@@ -201,6 +201,7 @@ const { evaluated, meta, showStatusOverlay } = useModuleEvaluation({
     interaction !== null && props.nodeId !== undefined
       ? interactive.value
       : undefined,
+  holdActiveValue: () => interaction?.holdActiveValue === true,
   activeValue: () =>
     interaction === null || props.nodeId === undefined
       ? ''

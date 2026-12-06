@@ -14,16 +14,25 @@ import type { DashboardPayload } from '@dt/contracts'
 import { __resetDashboardBootstrap } from '@/bootstrap/dashboard'
 import DashboardView from '@/pages/DashboardView/index.vue'
 
+const requested = ref('d-1')
 vi.mock('vue-router', () => ({
-  useRoute: () => ({ params: { dashboardId: 'd-1' }, path: '/dashboards/d-1' }),
+  useRoute: () => ({
+    get params() {
+      return { dashboardId: requested.value }
+    },
+  }),
   useRouter: () => ({ push: vi.fn(), back: vi.fn() }),
 }))
 
+const unsubscribe = vi.fn()
+const subscribe = vi.fn<(topic: string) => typeof unsubscribe>(
+  () => unsubscribe,
+)
 vi.mock('@/composables/useRealtimeChannel', () => ({
   useRealtimeChannel: () => ({
     isConnected: ref(true),
     connectionState: ref('open'),
-    subscribe: vi.fn(() => () => undefined),
+    subscribe,
     onSystem: vi.fn(() => () => undefined),
   }),
 }))
@@ -83,6 +92,9 @@ vi.mock('@/composables/useDashboardDoc', () => ({
 }))
 
 beforeEach(() => {
+  requested.value = 'd-1'
+  subscribe.mockClear()
+  unsubscribe.mockClear()
   dashboard.value = null
   loading.value = false
   error.value = null
@@ -119,6 +131,54 @@ describe('切屏时的画面', () => {
     expect(wrapper.find('[data-test="dashboard-switching"]').exists()).toBe(
       true,
     )
+    wrapper.unmount()
+  })
+
+  it('新文档就绪才用目标 id 重新订阅相同点位', async () => {
+    const withPoint = (id: string) => {
+      const doc = payload(id, id)
+      doc.nodes = doc.nodes.map((node) => ({
+        ...node,
+        moduleType: 'info-card',
+        configJson: { items: [{ label: '温度' }] },
+        bindings: [
+          {
+            id: 'b-1',
+            nodeId: node.id,
+            fieldKey: 'cardValues[0].value',
+            sourceKind: 'opcua',
+            nodeKey: 'p:temp',
+            staticValueJson: null,
+            computeJson: null,
+            detailJson: null,
+            transformJson: null,
+            createdAt: node.createdAt,
+            updatedAt: node.updatedAt,
+          },
+        ],
+      }))
+      return doc
+    }
+    dashboard.value = withPoint('d-1')
+    const wrapper = mount(DashboardView)
+    await flushPromises()
+    expect(subscribe.mock.calls.map(([topic]) => topic)).toEqual([
+      'dashboard:d-1',
+    ])
+
+    requested.value = 'd-2'
+    loading.value = true
+    await flushPromises()
+    expect(unsubscribe).toHaveBeenCalledTimes(1)
+    expect(subscribe).toHaveBeenCalledTimes(1)
+
+    dashboard.value = withPoint('d-2')
+    loading.value = false
+    await flushPromises()
+    expect(subscribe.mock.calls.map(([topic]) => topic)).toEqual([
+      'dashboard:d-1',
+      'dashboard:d-2',
+    ])
     wrapper.unmount()
   })
 
