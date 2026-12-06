@@ -137,7 +137,7 @@ async def get_workflow_bindings(
             session,
             model_id,
             timezone,
-            show_metadata=MODELING_VIEW in viewer.permissions,
+            should_show_metadata=MODELING_VIEW in viewer.permissions,
         )
     )
 

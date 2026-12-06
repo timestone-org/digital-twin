@@ -239,7 +239,7 @@ async def list_bindings(
     model_id: uuid.UUID,
     timezone: str,
     *,
-    show_metadata: bool,
+    should_show_metadata: bool,
 ) -> list[AcWorkflowBindingOut]:
     """读取绑定及当前适用状态。"""
     model = await ac_model_crud.get(session, model_id)
@@ -260,7 +260,7 @@ async def list_bindings(
             versions.get(item.model_version_id),
             model,
             configuration,
-            show_metadata=show_metadata,
+            should_show_metadata=should_show_metadata,
         )
         for item in items
     ]
@@ -272,7 +272,7 @@ def _assessed_binding(
     model: AcModel,
     configuration: RoomConfiguration,
     *,
-    show_metadata: bool,
+    should_show_metadata: bool,
 ) -> AcWorkflowBindingOut:
     """以推理使用的规则评估绑定，不加载工件或读取现场数据。"""
     reason = None
@@ -282,7 +282,7 @@ def _assessed_binding(
         )
     except ModelConfigInvalid as error:
         reason = error.message
-    metadata = version if show_metadata else None
+    metadata = version if should_show_metadata else None
     assessment = AcWorkflowBindingAssessmentOut(
         is_eligible=reason is None,
         reason=reason,
@@ -399,7 +399,7 @@ async def save_bindings(
             versions.get(item.model_version_id),
             model,
             configuration,
-            show_metadata=False,
+            should_show_metadata=False,
         )
         for item in sorted(payload.bindings, key=_scope)
     ]
