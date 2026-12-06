@@ -78,6 +78,18 @@ async def list_history(
     )
 
 
+@router.get(
+    "/latest",
+    response_model=ApiResponse[HistoryPointOut | None],
+    summary="单个点位最近保留的原始归档",
+)
+async def get_latest_history(
+    node_key: str, source: HistoryDep, _viewer: ViewDep
+) -> ApiResponse[HistoryPointOut | None]:
+    """返回最近采样时刻的归档，没有记录时 data 为空。"""
+    return ok(await history_service.latest_record(source, node_key))
+
+
 @router.post(
     ":aggregate",
     response_model=ApiResponse[AggregateOut],

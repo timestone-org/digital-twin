@@ -12,8 +12,15 @@
  * ⚠ 主题一订就是整个数据源，不按可见行细分：hub 只认「一个不透明的主题」，
  * 一个点位一个主题会让一屏几十行变成几十次订阅往返。
  */
-import { onBeforeUnmount, ref, watch, type Ref, type ComputedRef } from 'vue'
-import type { PointSample } from '@dt/contracts'
+import {
+  onBeforeUnmount,
+  ref,
+  shallowReactive,
+  watch,
+  type Ref,
+  type ComputedRef,
+} from 'vue'
+import type { PointReadingSample, PointSample } from '@dt/contracts'
 
 import { useRealtimeChannel } from '@/composables/useRealtimeChannel'
 import { useSampleFreshness } from './useSampleFreshness'
@@ -22,6 +29,7 @@ import { collectTopic, decodePointItems } from '@/runtime/pointFrames'
 export interface LiveValues {
   /** 按 `node_key` 索引的最新读数。没收到过的点位不在表里。 */
   samples: Ref<Map<string, PointSample>>
+  lastGood: ReadonlyMap<string, PointReadingSample>
   /** WS 通道此刻通不通。断了要在界面上说出来，不能让旧值冒充现值。 */
   isConnected: Ref<boolean>
   staleKeys: ComputedRef<Set<string>>
@@ -34,6 +42,7 @@ export interface LiveValues {
 export function useLiveValues(sourceId: Ref<string>): LiveValues {
   const channel = useRealtimeChannel()
   const samples = ref(new Map<string, PointSample>())
+  const lastGood = shallowReactive(new Map<string, PointReadingSample>())
   const freshness = useSampleFreshness(channel.isConnected)
   let unsubscribe: (() => void) | null = null
 
@@ -47,6 +56,7 @@ export function useLiveValues(sourceId: Ref<string>): LiveValues {
     // ⚠ 换源时连同旧值一起丢：留着的话，新源那些还没收到值的行会摆着上一个
     // 源的读数，而两者在界面上完全分不出来
     samples.value = new Map()
+    lastGood.clear()
     freshness.reset()
     if (id === '') return
     unsubscribe = channel.subscribe(collectTopic(id), (payload) => {
@@ -56,6 +66,15 @@ export function useLiveValues(sourceId: Ref<string>): LiveValues {
       for (const { nodeKey, sample } of decodePointItems(payload)) {
         if (!nodeKey.startsWith(`${id}:`)) continue
         next.set(nodeKey, sample)
+        if (
+          sample.state === 'ok' &&
+          sample.quality === 'good' &&
+          sample.value != null &&
+          sample.timestampMs >=
+            (lastGood.get(nodeKey)?.timestampMs ?? -Infinity)
+        ) {
+          lastGood.set(nodeKey, sample)
+        }
         keys.push(nodeKey)
       }
       freshness.mark(keys)
@@ -70,6 +89,7 @@ export function useLiveValues(sourceId: Ref<string>): LiveValues {
 
   return {
     samples,
+    lastGood,
     isConnected: channel.isConnected,
     staleKeys: freshness.staleKeys,
   }

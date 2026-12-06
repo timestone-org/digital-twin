@@ -22,6 +22,7 @@ from platform_server.apps.collect.crud import (
     build_aggregate_query,
     build_range_query,
 )
+from platform_server.apps.collect.crud.history import latest_row
 from platform_server.apps.collect.errors import HistoryQueryInvalid
 from platform_server.apps.collect.schemas import (
     AGGREGATE_SQL,
@@ -109,6 +110,15 @@ async def aggregate_history(
     )
 
 
+async def latest_record(
+    source: HistorySource, node_key: str
+) -> HistoryPointOut | None:
+    """按点位身份取最近保留的原始样本。Args: source, node_key。"""
+    _validate_node_key("node_key", node_key)
+    row = await latest_row(source, _point_ref(node_key))
+    return _to_reading(row) if row is not None else None
+
+
 def build_query(
     *,
     node_keys: Sequence[str],
@@ -131,7 +141,7 @@ def build_query(
             ),
         )
     for position, node_key in enumerate(node_keys):
-        _reject_bad_node_key(position, node_key)
+        _validate_node_key(f"node_keys[{position}]", node_key)
     return HistoryQuery(
         node_keys=tuple(node_keys),
         range_start=range_start,
@@ -235,7 +245,7 @@ def _reject_unknown_timezone(timezone: str) -> None:
         ) from error
 
 
-def _reject_bad_node_key(position: int, node_key: str) -> None:
+def _validate_node_key(field: str, node_key: str) -> None:
     try:
         split_node_key(node_key)
     except InvalidNodeKey as error:
@@ -243,7 +253,7 @@ def _reject_bad_node_key(position: int, node_key: str) -> None:
             "点位标识不合法",
             details=(
                 FieldError(
-                    field=f"node_keys[{position}]",
+                    field=field,
                     code="invalid_node_key",
                     message="应为 `{数据源 id}:{点位编码}`",
                 ),

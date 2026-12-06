@@ -508,7 +508,8 @@ def test_the_collect_face_was_actually_covered() -> None:
         if collect_expectation(path, method) is not None
     ]
     # 配置、动作、语义检索与采集运行参数面
-    assert len(covered) == 22
+    assert len(covered) == 23
+    assert (f"{API_PREFIX}/point-histories/latest", "GET") in covered
     assert (f"{API_PREFIX}/collect-points:import", "POST") in covered
     assert (
         f"{API_PREFIX}/collect-sources:discover-certificate",

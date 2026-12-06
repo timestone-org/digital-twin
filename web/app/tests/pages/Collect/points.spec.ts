@@ -1077,6 +1077,7 @@ describe('紧凑点位卡片', () => {
   })
 
   it('点击名称打开原有详情，完整寻址串仍可查到', async () => {
+    vi.spyOn(histories, 'fetchLatestPointArchive').mockResolvedValue(null)
     vi.spyOn(histories, 'fetchPointAggregate').mockResolvedValue({
       items: [],
       interval: '1m',

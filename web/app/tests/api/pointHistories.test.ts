@@ -8,6 +8,7 @@ import { DataSourceError } from '@dt/datasources'
 
 import * as client from '@/api/client'
 import {
+  fetchLatestPointArchive,
   fetchPointAggregate,
   fetchPointHistory,
   resolveWindow,
@@ -272,4 +273,27 @@ describe('分桶聚合', () => {
     })
     expect(result.is_truncated).toBe(true)
   })
+})
+
+it('详情按稳定点位身份读取最近保留的归档，保留空结果与采样质量', async () => {
+  const entry = {
+    node_key: 's1:temp',
+    ts: '2025-07-01T01:00:00Z',
+    value: '待机',
+    quality: 'uncertain',
+  }
+  const signal = new AbortController().signal
+  const read = vi
+    .spyOn(client, 'request')
+    .mockResolvedValueOnce(entry)
+    .mockResolvedValueOnce(null)
+  expect(await fetchLatestPointArchive('s1:temp', signal)).toEqual(entry)
+  expect(read).toHaveBeenCalledWith(
+    '/point-histories/latest',
+    expect.objectContaining({
+      signal,
+      query: { node_key: 's1:temp' },
+    }),
+  )
+  expect(await fetchLatestPointArchive('s1:temp', signal)).toBeNull()
 })

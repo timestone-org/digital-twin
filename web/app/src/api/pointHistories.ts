@@ -21,7 +21,7 @@ import { DataSourceError } from '@dt/datasources'
 
 import { PLATFORM_BASE_URL } from '@/config/app'
 import { calendarDayStart } from '@/utils/calendarDay'
-import { requestData, type RequestOptions } from './client'
+import { request, requestData, type RequestOptions } from './client'
 
 /** 服务端单页上限（openapi 钉死 200），翻页时按它取满。 */
 const PAGE_LIMIT = 200
@@ -42,6 +42,17 @@ export interface HistoryPointWire {
 
 function onPlatform(options: RequestOptions = {}): RequestOptions {
   return { ...options, baseUrl: PLATFORM_BASE_URL }
+}
+
+/** 按稳定点位身份取最近保留的原始归档，时间由设备采样决定。 */
+export function fetchLatestPointArchive(
+  nodeKey: string,
+  signal: AbortSignal,
+): Promise<HistoryPointWire | null> {
+  return request<HistoryPointWire>(
+    '/point-histories/latest',
+    onPlatform({ signal, query: { node_key: nodeKey } }),
+  )
 }
 
 /**

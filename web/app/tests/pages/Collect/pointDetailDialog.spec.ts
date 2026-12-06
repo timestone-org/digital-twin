@@ -1,11 +1,17 @@
 /** @fileoverview 详情弹窗接线：完整时间、陈旧提示、历史空态与关闭。 */
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
-import type { CollectPoint } from '@dt/contracts'
+import type { CollectPoint, CollectSourceRuntime } from '@dt/contracts'
 import PointDetailDialog from '@/pages/Collect/components/PointDetailDialog.vue'
-import { fetchPointAggregate } from '@/api/pointHistories'
+import {
+  fetchLatestPointArchive,
+  fetchPointAggregate,
+} from '@/api/pointHistories'
 
-vi.mock('@/api/pointHistories', () => ({ fetchPointAggregate: vi.fn() }))
+vi.mock('@/api/pointHistories', () => ({
+  fetchPointAggregate: vi.fn(),
+  fetchLatestPointArchive: vi.fn(),
+}))
 const point: CollectPoint = {
   id: 'p1',
   source_id: 's1',
@@ -20,9 +26,19 @@ const point: CollectPoint = {
   archive_enabled: false,
   archive_max_interval_ms: 60000,
   archive_retention_days: null,
-  created_at: '',
+  created_at: '2026-08-01T00:00:00Z',
   updated_at: '',
 }
+const runtime: CollectSourceRuntime = {
+  state: 'online',
+  point_count: 1,
+  error_category: null,
+  error_detail: null,
+  leader_instance: null,
+  updated_at: '2026-08-01T13:00:00Z',
+}
+const source = { is_enabled: true, runtime }
+beforeEach(() => vi.mocked(fetchLatestPointArchive).mockResolvedValue(null))
 enableAutoUnmount(afterEach)
 afterEach(() => vi.restoreAllMocks())
 it('陈旧读数有完整日期，关闭历史记录后仍可查旧历史', async () => {
@@ -35,6 +51,8 @@ it('陈旧读数有完整日期，关闭历史记录后仍可查旧历史', asyn
   })
   const wrapper = mount(PointDetailDialog, {
     props: {
+      source,
+      lastGood: undefined,
       point,
       sample: {
         state: 'ok',
@@ -58,6 +76,8 @@ it('非数值点位不会发起数值聚合查询', async () => {
   vi.mocked(fetchPointAggregate).mockClear()
   const wrapper = mount(PointDetailDialog, {
     props: {
+      source,
+      lastGood: undefined,
       point: { ...point, data_type: 'string' },
       sample: undefined,
       stale: false,
@@ -67,4 +87,83 @@ it('非数值点位不会发起数值聚合查询', async () => {
   await flushPromises()
   expect(wrapper.text()).toContain('非数值类型')
   expect(fetchPointAggregate).not.toHaveBeenCalled()
+})
+
+it('源已连通但点位无首值时，单独显示最近实际保存的布尔样本', async () => {
+  vi.mocked(fetchLatestPointArchive).mockResolvedValue({
+    node_key: point.node_key,
+    ts: '2026-08-01T10:00:00Z',
+    value: false,
+    quality: 'good',
+  })
+  const wrapper = mount(PointDetailDialog, {
+    props: {
+      point: { ...point, data_type: 'bool' },
+      sample: undefined,
+      stale: false,
+      source,
+      lastGood: undefined,
+    },
+    global: { stubs: { teleport: true } },
+  })
+  await flushPromises()
+  expect(wrapper.text()).toContain('采集中')
+  expect(wrapper.text()).toContain('等待有效采样')
+  expect(wrapper.text()).toContain('最近实际归档')
+  expect(wrapper.text()).toContain('false')
+  expect(wrapper.text()).toContain('质量良好')
+  const sample = {
+    state: 'ok',
+    value: false,
+    timestampMs: 1789088400000,
+    quality: 'good',
+  } as const
+  await wrapper.setProps({ sample, lastGood: sample })
+  expect(wrapper.text()).not.toContain('等待有效采样')
+})
+
+it('换点时丢弃迟到归档，读取失败后可以单独重试', async () => {
+  type ArchiveRow = Awaited<ReturnType<typeof fetchLatestPointArchive>>
+  let finish: (row: ArchiveRow) => void = () => {
+    throw new Error('请求未启动')
+  }
+  const delayed = new Promise<ArchiveRow>((resolve) => {
+    finish = resolve
+  })
+  vi.mocked(fetchLatestPointArchive)
+    .mockReturnValueOnce(delayed)
+    .mockRejectedValueOnce(new Error('归档暂不可用'))
+    .mockResolvedValueOnce(null)
+  const wrapper = mount(PointDetailDialog, {
+    props: {
+      point: { ...point, data_type: 'string' },
+      sample: undefined,
+      stale: false,
+      lastGood: undefined,
+      source,
+    },
+    global: { stubs: { teleport: true } },
+  })
+  await wrapper.setProps({
+    point: {
+      ...point,
+      id: 'p2',
+      node_key: 's1:p2',
+      data_type: 'string',
+      archive_enabled: true,
+    },
+  })
+  await flushPromises()
+  finish({
+    node_key: point.node_key,
+    ts: '2026-08-01T10:00:00Z',
+    value: '旧点位归档',
+    quality: 'good',
+  })
+  await flushPromises()
+  expect(wrapper.text()).toContain('归档读取失败')
+  expect(wrapper.text()).not.toContain('旧点位归档')
+  await wrapper.get('[aria-label="刷新归档记录"]').trigger('click')
+  await flushPromises()
+  expect(wrapper.text()).toContain('尚无保留的归档记录')
 })

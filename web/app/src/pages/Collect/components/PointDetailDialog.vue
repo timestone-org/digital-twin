@@ -1,7 +1,12 @@
 <script setup lang="ts">
 /** @fileoverview 点位实时状态、采集配置与历史趋势的只读详情。 */
 import { computed } from 'vue'
-import type { CollectPoint, PointSample } from '@dt/contracts'
+import type {
+  CollectPoint,
+  CollectSource,
+  PointReadingSample,
+  PointSample,
+} from '@dt/contracts'
 import {
   DtField,
   DtLineChart,
@@ -10,12 +15,17 @@ import {
   DtSelect,
   DtIconButton,
 } from '@dt/ui'
-import { formatTimestampMs } from '@/utils/datetime'
+import { formatDateTime, formatTimestampMs } from '@/utils/datetime'
+import { qualityLabel, formatPointValue } from '../scripts/liveFormat'
+import PointArchiveEvidence from './PointArchiveEvidence.vue'
+import SourceStateTag from './SourceStateTag.vue'
 import { HISTORY_WINDOWS, usePointHistory } from '../scripts/usePointHistory'
 import PointValueCell from './PointValueCell.vue'
 
 const props = defineProps<{
   point: CollectPoint | null
+  source: Pick<CollectSource, 'is_enabled' | 'runtime'>
+  lastGood: PointReadingSample | undefined
   sample: PointSample | undefined
   stale: boolean
 }>()
@@ -47,21 +57,37 @@ const aggregateOptions = [
   >
     <div v-if="point" class="flex flex-col gap-4">
       <div class="grid gap-3 sm:grid-cols-3">
+        <DtField label="数据源连接">
+          <SourceStateTag
+            :runtime="source.runtime"
+            :is-enabled="source.is_enabled"
+          />
+          <span
+            v-if="source.runtime.updated_at"
+            class="text-xs text-text-secondary"
+          >
+            上报于 {{ formatDateTime(source.runtime.updated_at) }}
+          </span>
+        </DtField>
         <DtField label="当前读数"
           ><PointValueCell :sample="sample" :unit="point.unit" :stale="stale"
         /></DtField>
-        <DtField label="完整采样时间"
-          ><span class="text-sm">
-            {{ sampleTime }}
-          </span></DtField
-        >
-        <DtField label="历史配置"
-          ><span class="text-sm">
-            {{ point.archive_enabled ? '已开启记录' : '未开启记录' }}
-          </span></DtField
-        >
+        <DtField label="最近有效采样">
+          <span v-if="lastGood" class="text-sm">
+            {{ formatTimestampMs(lastGood.timestampMs) }} ·
+            {{ formatPointValue(lastGood.value, point.unit) }} ·
+            {{ qualityLabel(lastGood.quality) }}
+          </span>
+          <span v-else class="text-sm text-text-secondary">等待有效采样</span>
+        </DtField>
       </div>
       <dl class="grid grid-cols-[6rem_minmax(0,1fr)] gap-2 text-sm">
+        <dt>完整采样时间</dt>
+        <dd class="m-0">{{ sampleTime }}</dd>
+        <dt>归档配置</dt>
+        <dd class="m-0">
+          {{ point.archive_enabled ? '已开启记录' : '未开启记录' }}
+        </dd>
         <dt>编码</dt>
         <dd class="m-0 break-all font-mono">{{ point.code }}</dd>
         <dt>寻址串</dt>
@@ -80,6 +106,7 @@ const aggregateOptions = [
       <DtNotice v-if="!point.archive_enabled" intent="info">
         当前未开启记录历史，仍可查看此前已保存的历史。
       </DtNotice>
+      <PointArchiveEvidence :point="point" />
       <template v-if="numeric">
         <div class="flex flex-wrap items-end gap-3">
           <DtSelect

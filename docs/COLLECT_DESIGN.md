@@ -413,10 +413,16 @@ PUT    /api/v1/platform/collect-runtime-params/{section}  写覆盖值（写完�
 POST   /api/v1/platform/collect-runtime-params/{section}:reset  整组恢复默认
 
 GET    /api/v1/platform/point-histories?node_keys=&range_start=&range_end=&limit=&after=   游标分页
+GET    /api/v1/platform/point-histories/latest?node_key=   单个点位保留的最近原始归档，按采样时刻倒序取一条
 POST   /api/v1/platform/point-histories:aggregate         分桶聚合，回 is_truncated
 
 GET    /internal/v1/platform/collect-plan                collector 拉计划，服务级密钥
 ```
+
+点位详情分别展示源的最后上报状态、实时通道观察到的最近有效采样和归档库实际保留的最近一行。
+陈旧快照、空值、错误或异常质量不会推进有效采样时间。单点最新归档沿用 `collect:view`，
+按 `(source_id, point_code)` 精确查询并取最大采样时刻，保留布尔、文本、零值和质量。
+设备给出的源时刻可能早于配置创建时间，因此这项单点查询不使用浏览器时间窗；多点历史查询继续要求起止时刻。
 
 点位列表的 `status` 是可选白名单参数，默认 `all`。`code` 按原编码区分大小写，和
 `source_id` 一起可定位一个点位。`q` 仍按名称和编码模糊匹配，所有已提供的条件共同

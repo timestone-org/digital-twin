@@ -74,6 +74,24 @@ async def test_the_last_page_has_no_cursor(
     assert page["next"] is None
 
 
+async def test_latest_archive_returns_one_row_or_null(
+    app_client: httpx.AsyncClient, collect_fakes: CollectFakes
+) -> None:
+    path = f"{HISTORIES}/latest"
+    collect_fakes.history.rows = [archive_row(4, 0.0)]
+    found = await app_client.get(path, params={"node_key": NODE_KEY})
+    assert found.status_code == 200, found.text
+    assert payload(found)["value"] == 0.0
+    assert "ORDER BY ts DESC LIMIT 1" in collect_fakes.history.last_sql
+    collect_fakes.history.rows = []
+    empty = await app_client.get(path, params={"node_key": NODE_KEY})
+    assert empty.status_code == 200
+    assert empty.json()["data"] is None
+    invalid = await app_client.get(path, params={"node_key": "invalid"})
+    assert invalid.status_code == 400
+    assert invalid.json()["details"][0]["field"] == "node_key"
+
+
 async def test_a_page_response_has_no_total(
     app_client: httpx.AsyncClient, collect_fakes: CollectFakes
 ) -> None:
