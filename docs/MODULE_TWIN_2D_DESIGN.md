@@ -504,7 +504,7 @@ export interface Twin2dIcoPrim extends Twin2dPrimBase {
     | { kind: 'none' }
     | { kind: 'name'; name: string }                 // @dt/ui 的 DtIcon 注册名（lucide 单色线性）
     | { kind: 'sprite'; id: Twin2dSpriteId }         // 内置手绘图标集（§5）
-    | { kind: 'asset'; ref: string }                 // asset:<uuid> / URL / data:
+    | { kind: 'asset'; ref: string }                 // asset:<uuid> 或 HTTPS 图片地址
     | { kind: 'draw'; viewBox: [number, number]; parts: readonly Twin2dDrawPart[] }
   /** 缺省 'currentColor'。⚠ 对 `sprite` 一档无效——那批图标是硬编码多色的（§5）。 */
   color: string
@@ -1713,7 +1713,8 @@ function applyEnumMap(value: unknown, spec: BindingSpec | undefined): unknown {
 `bootstrap/dashboard.ts` 里的 `configureAssetImages` 把 kind 写死成 `'image'`。
 
 本模块有**两个**素材落点：`ico.src = {kind:'asset'}` 要的是 `'icon'`，
-`canvas.background` 的 `asset:<uuid>` 要的是 `'image'`。所以注入槽收两个函数：
+`canvas.background` 的 `asset:<uuid>` 要的是 `'image'`。图标的 HTTPS 图片地址由浏览器
+直接加载，保留查询参数。素材库引用走以下两条解析槽：
 
 ```ts
 // @dt/twin2d
@@ -1733,7 +1734,7 @@ configureTwin2dAssets({
 
 > ⚠ 一个函数服务两种 kind 时，装错的表现是**图标 404**（碎图或空白），零报错——
 > 正是本节要避开的那类故障。`twin2d-asset-injection.test.ts` 两种 kind 各一条用例。
-> ⚠ 未注入时 `resolve` 返回空串 → 图元 `src` 落成 `{kind:'none'}` → **图标静默消失**。
+> ⚠ 素材库解析未注入时，素材引用落成 `{kind:'none'}`，HTTPS 图片地址仍可渲染。
 > 用例断言未注入时的行为是「空 + 进诊断」，不是静默。
 > ⚠ 编辑器页直接刷新进来时，`installDashboardModules()` 必须在 `index.vue` 顶层调
 > （`TwinEditor` 就是因为漏了这一步，模型地址解析恒回空串）。

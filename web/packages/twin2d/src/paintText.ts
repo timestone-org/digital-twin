@@ -326,12 +326,22 @@ export function isFixedColorSprite(
   return TWIN_2D_FIXED_COLOR_SPRITES.some((item) => item === id)
 }
 
+/** 读取可直接交给 img 的 HTTPS 地址，保留原始查询参数。Args: value。 */
+function httpsIconUrl(value: string): string {
+  const ref = value.trim()
+  if (!/^https:\/\/[^/?#\\\s]/i.test(ref)) return ''
+  try {
+    const parsed = new URL(ref)
+    return parsed.username === '' && parsed.password === '' ? ref : ''
+  } catch {
+    return ''
+  }
+}
+
 /**
- * 图标来源 → 渲染层的判定结果；`asset` 一档解析不出地址就落回空档。
- * ⚠ 地址的取法归注入的 `resolveIcon`：`assetUrl` 的 `kind` 对图标是 `'icon'`、
- * 对画布底图是 `'image'`，一个函数服务两种 kind 时装错的表现是**图标 404**（§11.4）。
+ * 将图标来源交给渲染层，素材库引用和 HTTPS 地址共用图片图元（§11.4）。
  * @param src 图标四来源（外加一个空档）
- * @param resolveIcon 素材地址解析槽，缺省走应用壳注入的那一条；未注入即回空档
+ * @param resolveIcon 素材库图标解析槽，缺省走应用壳配置
  */
 export function resolveIcoSrc(
   src: Twin2dIcoSrc,
@@ -349,7 +359,7 @@ export function resolveIcoSrc(
         fixedColor: isFixedColorSprite(src.id),
       }
     case 'asset': {
-      const url = resolveIcon(src.ref).trim()
+      const url = httpsIconUrl(src.ref) || resolveIcon(src.ref).trim()
       return url === '' ? NO_ICO : { kind: 'asset', url }
     }
     case 'draw':
