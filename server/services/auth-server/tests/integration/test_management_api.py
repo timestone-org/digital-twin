@@ -59,6 +59,12 @@ async def test_created_user_appears_in_the_list_and_detail(
     detail = await app_client.get(
         f"{API_PREFIX}/users/{created['id']}", headers=headers
     )
+    by_id = await app_client.get(
+        f"{API_PREFIX}/users", params={"q": created["id"]}, headers=headers
+    )
+    assert [user["id"] for user in by_id.json()["data"]["items"]] == [
+        created["id"]
+    ]
     assert listed.json()["data"]["total"] == 1
     assert detail.json()["data"]["username"] == "mgmt-created"
 

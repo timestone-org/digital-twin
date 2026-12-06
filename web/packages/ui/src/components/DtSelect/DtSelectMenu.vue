@@ -14,6 +14,7 @@ import DtIcon from '../DtIcon/DtIcon.vue'
 /** 搜索这件事的四个取值：要不要、当前词、占位、无结果时的文案。 */
 export interface DtSelectMenuSearch {
   enabled: boolean
+  remote?: boolean
   query: string
   placeholder: string
   emptyText: string
@@ -46,6 +47,16 @@ function scrollActiveIntoView(): void {
   el.value
     ?.querySelector<HTMLElement>('[data-active="true"]')
     ?.scrollIntoView({ block: 'nearest' })
+}
+
+function searchKeydown(event: KeyboardEvent): void {
+  const action = el.value?.querySelector<HTMLButtonElement>(
+    '.dt-select-menu__actions button:not([disabled])',
+  )
+  if (props.search.remote && event.key === 'Tab' && !event.shiftKey && action) {
+    event.preventDefault()
+    action.focus()
+  } else emit('keydown', event)
 }
 
 function focusSearch(): void {
@@ -84,11 +95,16 @@ defineExpose({ el, focusSearch, scrollActiveIntoView })
               ($event.target as HTMLInputElement | null)?.value ?? '',
             )
           "
-          @keydown="emit('keydown', $event)"
+          @keydown="searchKeydown"
         />
       </div>
 
-      <div v-if="$slots.actions" class="dt-select-menu__actions">
+      <div
+        v-if="$slots.actions"
+        class="dt-select-menu__actions"
+        @click="search.remote && focusSearch()"
+        @keydown.esc.stop.prevent="focusSearch"
+      >
         <slot name="actions" />
       </div>
       <ul

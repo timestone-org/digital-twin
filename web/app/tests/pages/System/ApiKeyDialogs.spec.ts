@@ -11,6 +11,7 @@ import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { DtToastHost, useToast } from '@dt/ui'
 
 import * as apiKeys from '@/api/apiKeys'
+import * as admin from '@/api/admin'
 import IssueKeyDialog from '@/pages/System/ApiKeys/components/IssueKeyDialog.vue'
 import SecretRevealDialog from '@/pages/System/ApiKeys/components/SecretRevealDialog.vue'
 import * as clipboard from '@/utils/clipboard'
@@ -95,13 +96,105 @@ async function pickInSelect(index: number, label: string): Promise<void> {
 describe('签发弹窗', () => {
   beforeEach(() => {
     vi.spyOn(apiKeys, 'issueApiKey').mockResolvedValue(issuedKey())
+    vi.spyOn(admin, 'listUsers').mockResolvedValue({
+      page: 1,
+      size: 200,
+      total: 1,
+      items: [listItem({ direct_permission_count: 2 })],
+    })
+  })
+
+  it('支持目录翻页和服务端检索，清除检索后第 201 个账号仍可回显', async () => {
+    const late = listItem({
+      id: 'u201',
+      username: 'tail-201',
+      direct_permission_count: 2,
+    })
+    const search = vi.spyOn(admin, 'listUsers').mockImplementation((query) => {
+      const page = query.page ?? 1
+      const size = query.size ?? 200
+      const found = query.q
+        ? [late]
+        : [
+            ...Array.from({ length: 200 }, (_, i) =>
+              listItem({ id: String(i), username: 'user-' + i }),
+            ),
+            late,
+          ]
+      return Promise.resolve({
+        page,
+        size,
+        total: found.length,
+        items: found.slice((page - 1) * size, page * size),
+      })
+    })
+    mount(IssueKeyDialog, { props: { modelValue: true } })
+    await clickByText('选择一个账号')
+    await clickByText('加载更多')
+    expect(search.mock.calls.some(([q]) => q.page === 2)).toBe(true)
+    await typeInInput('搜索账号名称或标识', 'tail-201')
+    await vi.waitFor(() =>
+      expect(search.mock.calls.some(([q]) => q.q === 'tail-201')).toBe(true),
+    )
+    const option = [
+      ...document.querySelectorAll<HTMLElement>('[role="option"]'),
+    ].find((o) => o.textContent?.includes('tail-201'))
+    if (!option) throw new Error('第 201 个账号不可选')
+    option.click()
+    await flushPromises()
+    await clickByText('tail-201（viewer）')
+    expect(document.querySelector('[role="combobox"]')?.textContent).toContain(
+      'tail-201',
+    )
+    expect(document.body.textContent).toContain('2 条直权')
+  })
+
+  it('新检索忽略旧查询迟到响应，失败后可在原弹窗重试', async () => {
+    const first = listItem({ id: 'first', username: '已过期账号' })
+    const last = listItem({ id: 'last', username: '当前账号' })
+    const ok = (items: ReturnType<typeof listItem>[]) => ({
+      page: 1,
+      size: 200,
+      total: items.length,
+      items,
+    })
+    let reply: (() => void) | undefined
+    let failed = false
+    const lookup = vi.mocked(admin.listUsers).mockImplementation((input) => {
+      if (input.q === 'first')
+        return new Promise((resolve) => {
+          reply = () => resolve(ok([first]))
+        })
+      if (input.q === 'last' && !failed) {
+        failed = true
+        return Promise.reject(new Error('临时不可用'))
+      }
+      return Promise.resolve(ok(input.q === 'last' ? [last] : []))
+    })
+    mount(IssueKeyDialog, { props: { modelValue: true } })
+    await clickByText('选择一个账号')
+    await typeInInput('搜索账号名称或标识', 'first')
+    await vi.waitFor(() => expect(reply).toBeDefined())
+    await typeInInput('搜索账号名称或标识', 'last')
+    await vi.waitFor(() =>
+      expect(document.body.textContent).toContain('重新读取'),
+    )
+    expect(lookup.mock.calls.find(([q]) => q.q === 'first')?.[1]?.aborted).toBe(
+      true,
+    )
+    await clickByText('重新读取')
+    reply?.()
+    await flushPromises()
+    const choices = [...document.querySelectorAll('[role="option"]')].map(
+      (el) => el.textContent?.trim(),
+    )
+    expect(choices).toEqual(['当前账号（viewer）'])
   })
 
   it('把归属账号的权限摊开说——不让人凭账号名猜这把钥匙能开哪些门', async () => {
     mount(IssueKeyDialog, {
       props: {
         modelValue: true,
-        users: [listItem({ direct_permission_count: 2 })],
       },
     })
     await flushPromises()
@@ -111,7 +204,7 @@ describe('签发弹窗', () => {
   })
 
   it('没选账号或没填用途就提交，当场拦下且不发请求', async () => {
-    mount(IssueKeyDialog, { props: { modelValue: true, users: [listItem()] } })
+    mount(IssueKeyDialog, { props: { modelValue: true } })
     await flushPromises()
     await clickByText('签发')
     expect(apiKeys.issueApiKey).not.toHaveBeenCalled()
@@ -120,7 +213,7 @@ describe('签发弹窗', () => {
 
   it('默认一年；选「永不过期」才发 null——它得是主动选的', async () => {
     mount(IssueKeyDialog, {
-      props: { modelValue: true, users: [listItem()] },
+      props: { modelValue: true },
     })
     await flushPromises()
     await pickInSelect(0, 'svc-third-party（viewer）')
@@ -138,7 +231,7 @@ describe('签发弹窗', () => {
 
   it('签发成功后把明文交给上层，并关掉自己', async () => {
     const wrapper = mount(IssueKeyDialog, {
-      props: { modelValue: true, users: [listItem()] },
+      props: { modelValue: true },
     })
     await flushPromises()
     await pickInSelect(0, 'svc-third-party（viewer）')

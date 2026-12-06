@@ -10,8 +10,8 @@
  *
  * ⚠ 只吊销不删除，所以已吊销的行会一直堆着——默认筛掉，要看得自己勾。
  */
-import { computed, onMounted, ref } from 'vue'
-import type { ApiKey, DtDataColumn, UserListItem } from '@dt/contracts'
+import { onMounted, ref } from 'vue'
+import type { ApiKey, DtDataColumn } from '@dt/contracts'
 import { PERMISSION_CODES } from '@dt/contracts'
 import { DtButton, DtDataView, DtSwitch, useConfirm, useToast } from '@dt/ui'
 
@@ -20,6 +20,7 @@ import * as apiKeys from '@/api/apiKeys'
 import PermGuard from '@/components/PermGuard.vue'
 import { AppShell } from '@/components/layout'
 import { describeError, useAsyncList } from '@/composables/useAsyncList'
+import { useDirectoryLabels } from '@/composables/useDirectoryLabels'
 import { useViewMode } from '@/composables/useViewMode'
 import { formatDateTime } from '@/utils/datetime'
 import IssueKeyDialog from './components/IssueKeyDialog.vue'
@@ -45,7 +46,6 @@ const toast = useToast()
 const confirm = useConfirm()
 
 const view = useViewMode('system-api-keys')
-const users = ref<UserListItem[]>([])
 const showRevoked = ref(false)
 const issueOpen = ref(false)
 const issued = ref<{ name: string; secret: string } | null>(null)
@@ -57,21 +57,10 @@ const list = useAsyncList<ApiKey>((query) =>
   }),
 )
 
-/** user_id → 账号名。列表只回 id，光看 UUID 认不出这是哪个系统的钥匙。 */
-const userNames = computed(() => {
-  const names = new Map<string, string>()
-  for (const user of users.value) names.set(user.id, user.username)
-  return names
-})
-
-async function loadUsers(): Promise<void> {
-  try {
-    users.value = (await admin.listUsers({ size: 200 })).items
-  } catch {
-    // 只用于归属列与签发下拉，拉不到不该让整页红
-    users.value = []
-  }
-}
+const userNames = useDirectoryLabels(
+  () => list.items.value.map((row) => row.user_id),
+  async (id, signal) => (await admin.getUser(id, signal)).username,
+)
 
 async function toggleRevoked(next: boolean): Promise<void> {
   showRevoked.value = next
@@ -106,9 +95,7 @@ async function revoke(row: ApiKey): Promise<void> {
   }
 }
 
-onMounted(async () => {
-  await Promise.all([loadUsers(), list.reload()])
-})
+onMounted(() => void list.reload())
 </script>
 
 <template>
@@ -192,7 +179,7 @@ onMounted(async () => {
       </DtDataView>
     </div>
 
-    <IssueKeyDialog v-model="issueOpen" :users="users" @issued="onIssued" />
+    <IssueKeyDialog v-model="issueOpen" @issued="onIssued" />
     <SecretRevealDialog :issued="issued" @close="issued = null" />
   </AppShell>
 </template>
