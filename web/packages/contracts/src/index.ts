@@ -137,6 +137,11 @@ export type {
   KnowledgeUploadTicket,
   KnowledgeVectorLane,
 } from './knowledge'
+export type {
+  PlatformSourceConfig,
+  PlatformSourcePreview,
+  PlatformSourcePreviewSample,
+} from './knowledgeSourcePreview'
 export {
   KNOWLEDGE_VECTOR_STATUSES,
   KNOWLEDGE_REEMBEDDING_STATUSES,

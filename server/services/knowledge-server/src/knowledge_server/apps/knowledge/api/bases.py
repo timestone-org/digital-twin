@@ -14,17 +14,32 @@ from knowledge_server.apps.knowledge.schemas import (
     SourceIn,
     SourceOut,
 )
-from knowledge_server.apps.knowledge.services import library_service
+from knowledge_server.apps.knowledge.schemas.source_config import (
+    PlatformSourceConfig,
+    PlatformSourcePreview,
+)
+from knowledge_server.apps.knowledge.services import (
+    library_service,
+    source_management,
+)
 from knowledge_server.apps.knowledge.services.embedding.space import (
     current,
     model_label,
 )
+from knowledge_server.apps.knowledge.services.sources import KnowledgeSource
+from knowledge_server.apps.knowledge.services.sync_service import Sessions
 from knowledge_server.catalog import (
     KNOWLEDGE_MANAGE,
     KNOWLEDGE_USE,
 )
 from knowledge_server.container import Container
-from knowledge_server.deps import get_container, get_session, require
+from knowledge_server.deps import (
+    get_container,
+    get_session,
+    get_sync_sessions,
+    request_sources,
+    require,
+)
 from knowledge_server.settings import API_PREFIX
 from lib.auth import CallerContext
 from lib.web import ApiResponse, Page, PageParams, ok, page_params
@@ -36,6 +51,8 @@ ContainerDep = Annotated[Container, Depends(get_container)]
 UseDep = Annotated[CallerContext, Depends(require(KNOWLEDGE_USE))]
 ManageDep = Annotated[CallerContext, Depends(require(KNOWLEDGE_MANAGE))]
 PageDep = Annotated[PageParams, Depends(page_params)]
+SessionsDep = Annotated[Sessions, Depends(get_sync_sessions)]
+SourcesDep = Annotated[tuple[KnowledgeSource, ...], Depends(request_sources)]
 
 
 def _initial_embedding(container: Container) -> library_service.EmbeddingChoice:
@@ -178,3 +195,19 @@ async def add_source(
     Args: session, _actor, base_id, body。
     """
     return ok(await library_service.add_source(session, base_id, body))
+
+
+@router.post(
+    "/{base_id}/sources:preview",
+    response_model=ApiResponse[PlatformSourcePreview],
+    summary="用当前账号试读平台来源的首条记录",
+)
+async def preview_source(
+    sessions: SessionsDep,
+    _actor: ManageDep,
+    base_id: uuid.UUID,
+    body: PlatformSourceConfig,
+    sources: SourcesDep,
+) -> ApiResponse[PlatformSourcePreview]:
+    """试读行标识和显示标题。Args: sessions, _actor, base_id, body, sources。"""
+    return ok(await source_management.preview(sessions, sources, base_id, body))

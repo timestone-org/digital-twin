@@ -40,6 +40,20 @@ class UploadSourceConfig(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
 
+class PlatformSourcePreviewSample(BaseModel):
+    """试读样例的行标识、显示标题与标题回退状态。"""
+
+    id: str
+    title: str
+    is_title_fallback: bool
+
+
+class PlatformSourcePreview(BaseModel):
+    """试读的空结果与首行样例。"""
+
+    sample: PlatformSourcePreviewSample | None
+
+
 def validate_source_config(kind: str, config: Mapping[str, Any]) -> None:
     """拒绝没有接入的来源或无效配置，不让数据库 CHECK 代为报错。
 

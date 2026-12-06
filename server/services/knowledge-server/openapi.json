@@ -496,6 +496,51 @@
         "title": "ApiResponse[Page[ReembeddingJobOut]]",
         "type": "object"
       },
+      "ApiResponse_PlatformSourcePreview_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlatformSourcePreview"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "details": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/FieldErrorOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Details"
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          },
+          "trace_id": {
+            "default": "",
+            "title": "Trace Id",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[PlatformSourcePreview]",
+        "type": "object"
+      },
       "ApiResponse_ReembeddingJobOut_": {
         "properties": {
           "code": {
@@ -2175,6 +2220,43 @@
         "title": "ParsingCapabilityOut",
         "type": "object"
       },
+      "PlatformSourceConfig": {
+        "additionalProperties": false,
+        "description": "平台来源只接受路径和字符串分页、显示字段配置。",
+        "properties": {
+          "id_field": {
+            "default": "row_id",
+            "title": "Id Field",
+            "type": "string"
+          },
+          "page_param": {
+            "default": "page",
+            "title": "Page Param",
+            "type": "string"
+          },
+          "path": {
+            "minLength": 1,
+            "pattern": "^/(?!/)",
+            "title": "Path",
+            "type": "string"
+          },
+          "size_param": {
+            "default": "size",
+            "title": "Size Param",
+            "type": "string"
+          },
+          "title_field": {
+            "default": "",
+            "title": "Title Field",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "title": "PlatformSourceConfig",
+        "type": "object"
+      },
       "PlatformSourcePatch": {
         "additionalProperties": false,
         "description": "平台路径、记录标识、标题及分页参数的部分更新。",
@@ -2197,6 +2279,50 @@
           }
         },
         "title": "PlatformSourcePatch",
+        "type": "object"
+      },
+      "PlatformSourcePreview": {
+        "description": "试读的空结果与首行样例。",
+        "properties": {
+          "sample": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlatformSourcePreviewSample"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "sample"
+        ],
+        "title": "PlatformSourcePreview",
+        "type": "object"
+      },
+      "PlatformSourcePreviewSample": {
+        "description": "试读样例的行标识、显示标题与标题回退状态。",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "is_title_fallback": {
+            "title": "Is Title Fallback",
+            "type": "boolean"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "is_title_fallback"
+        ],
+        "title": "PlatformSourcePreviewSample",
         "type": "object"
       },
       "ReembeddingJobOut": {
@@ -4245,6 +4371,60 @@
           }
         },
         "summary": "Add Source",
+        "tags": [
+          "library"
+        ]
+      }
+    },
+    "/api/v1/knowledge/knowledge-bases/{base_id}/sources:preview": {
+      "post": {
+        "description": "试读行标识和显示标题。Args: sessions, _actor, base_id, body, sources。",
+        "operationId": "preview_source_api_v1_knowledge_knowledge_bases__base_id__sources_preview_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "base_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Base Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlatformSourceConfig"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_PlatformSourcePreview_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "用当前账号试读平台来源的首条记录",
         "tags": [
           "library"
         ]
