@@ -58,13 +58,13 @@ export class Controller {
       clearTimeout(this.state.timer)
     })
   }
-  install = (project: HierarchyProject) => {
+  install = (project: HierarchyProject | null) => {
     clearTimeout(this.state.timer)
     this.state.savedProject.value = project
-    this.state.projectId.value = project.id
-    this.state.revision.value = project.revision
-    this.state.savedSignature.value = signature(project.document)
-    this.state.editor.install(project.document)
+    this.state.projectId.value = project?.id ?? ''
+    this.state.revision.value = project?.revision ?? 0
+    this.state.savedSignature.value = signature(project?.document ?? null)
+    this.state.editor.install(project?.document ?? null)
     this.state.error.value = ''
   }
   writeChanges = async () => {

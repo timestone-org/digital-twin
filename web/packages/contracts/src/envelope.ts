@@ -127,6 +127,7 @@ export const ERROR_CODES = {
   modelConfigInvalid: 41620,
   /** 对话在别处改过了，手上这份是旧的：重新拉取再改，不做无条件覆盖。 */
   knowledgeChatConflict: 42323,
+  hierarchyProjectUnavailable: 42501,
   internal: 50000,
   dependencyUnavailable: 50001,
   /** 外部数据源不可用。⚠ 后端刻意不给陈旧数据兜底，前端也不许显示旧值。 */

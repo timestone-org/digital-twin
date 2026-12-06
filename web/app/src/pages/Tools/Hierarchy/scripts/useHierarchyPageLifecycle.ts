@@ -6,6 +6,7 @@ import { useHierarchyCapabilitiesStore } from '@/stores/hierarchyCapabilities'
 import type { useConfirm } from '@dt/ui'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import type { useHierarchyDocument } from './useHierarchyDocument'
+import { useHierarchyProjectAddress } from './useHierarchyProjectAddress'
 import type { useHierarchyProjects } from './useHierarchyProjects'
 import type { useHierarchySaving } from './useHierarchySaving'
 
@@ -24,12 +25,17 @@ export function useHierarchyPageLifecycle(
   const available = ref(false)
   const checking = ref(true)
   const availabilityError = ref('')
+  const address = useHierarchyProjectAddress(
+    projects,
+    saving,
+    () => available.value,
+  )
   let alive = true
   onBeforeUnmount(() => {
     alive = false
     request.cancel()
   })
-  useLeaveGuard(saving, confirm, () => alive)
+  useLeaveGuard(saving, confirm, () => alive, address.requiresGuard)
 
   async function initialize(): Promise<void> {
     checking.value = true
@@ -49,17 +55,34 @@ export function useHierarchyPageLifecycle(
         checking.value = false
       },
     })
-    if (!ready || !alive) return
-    await projects.refresh()
-    if (!alive) return
-    const first = projects.items.value[0]
-    if (first) await projects.open(first.id)
+    if (ready && alive) await loadInitialProject(projects, address, () => alive)
   }
 
   onMounted(() => {
     void initialize()
   })
-  return { available, checking, availabilityError, initialize }
+  return { available, checking, availabilityError, initialize, address }
+}
+
+async function loadInitialProject(
+  projects: Projects,
+  address: ReturnType<typeof useHierarchyProjectAddress>,
+  isAlive: () => boolean,
+): Promise<void> {
+  const list = projects.refresh()
+  if (address.projectId.value !== undefined) {
+    await Promise.all([list, address.restore()])
+    return
+  }
+  await list
+  if (
+    !isAlive() ||
+    address.projectId.value !== undefined ||
+    projects.loading.value
+  )
+    return
+  const first = projects.items.value[0]
+  if (first) await projects.open(first.id)
 }
 
 /** 离开时优先保存，失败后保留草稿供用户选择。 */
@@ -67,6 +90,7 @@ function useLeaveGuard(
   saving: Saving,
   confirm: Confirm,
   isAlive: () => boolean,
+  changed: NonNullable<Parameters<typeof useWorkspaceGuard>[1]>,
 ) {
   useUnsavedGuard(() => saving.dirty.value || saving.saving.value)
   useWorkspaceGuard(async () => {
@@ -85,7 +109,7 @@ function useLeaveGuard(
         danger: true,
       })
     }
-  })
+  }, changed)
 }
 
 /** 展示稿件应用与保存状态。 */

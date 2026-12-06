@@ -35,6 +35,7 @@ const {
   available,
   checking,
   availabilityError,
+  address,
   mode,
   drawing,
   busy,
@@ -167,6 +168,11 @@ function onOpen(id: string) {
     compactPane.value = 'canvas'
   })
 }
+async function showProjectList() {
+  await address.showList()
+  showProjects.value = true
+  compactPane.value = 'projects'
+}
 function onExport(format: ExportFormat) {
   void page.safe(() => page.exportFile(format))
 }
@@ -212,6 +218,24 @@ function onRestore(revision: number) {
         </DtButton>
       </DtNotice>
       <template v-else>
+        <DtNotice v-if="address.issue.value" intent="warning">
+          {{ address.issue.value.text }}
+          <DtButton
+            v-if="address.issue.value.canRetry"
+            variant="ghost"
+            size="sm"
+            @click="address.restore"
+          >
+            重新打开
+          </DtButton>
+          <DtButton
+            variant="outline"
+            size="sm"
+            @click="page.safe(showProjectList)"
+          >
+            返回项目列表
+          </DtButton>
+        </DtNotice>
         <DtNotice v-if="saving.error.value" intent="danger">
           {{ saving.error.value }}。可先导出 JSON 保留草稿。
           <DtButton

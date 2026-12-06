@@ -57,8 +57,8 @@ export class Controller {
     this.state.selectedIds.value = ids
     this.state.edgeId.value = ''
   }
-  install = (value: GraphDocument) => {
-    this.state.document.value = clone(value)
+  install = (value: GraphDocument | null) => {
+    this.state.document.value = value === null ? null : clone(value)
     this.state.drafts.value = {}
     this.state.past.value = []
     this.state.future.value = []
