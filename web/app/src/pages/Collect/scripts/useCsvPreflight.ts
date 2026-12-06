@@ -1,15 +1,22 @@
 /** @fileoverview CSV 预检：全量比对编码、检查新增缺项与文件重复。 */
-import { computed, onScopeDispose, ref, type ComputedRef, type Ref } from 'vue'
-import type { CollectPointImportItemInput } from '@dt/contracts'
+import {
+  computed,
+  onScopeDispose,
+  ref,
+  shallowRef,
+  type ComputedRef,
+  type Ref,
+} from 'vue'
+import type {
+  CollectPoint,
+  CollectPointImportItemInput,
+  CollectProtocol,
+} from '@dt/contracts'
 
 import { describeError } from '@/composables/useAsyncList'
 import { useRacedFetch, type RacedFetch } from '@/composables/useRacedFetch'
-import {
-  duplicatedCodes,
-  parsePointCsv,
-  type ParseResult,
-  type ParsedRow,
-} from './pointCsv'
+import { duplicatedCodes, parsePointCsv, type ParseResult } from './pointCsv'
+import { checkCsvRow } from './pointCsvRow'
 import { listAllPoints } from './listAllPoints'
 
 /** 表格里的一条「读不了」。`id` 只是给表格做键。 */
@@ -54,16 +61,21 @@ type Derived = Pick<
 
 function derive(
   parsed: Ref<ParseResult | null>,
-  existing: Ref<Set<string>>,
+  existing: Ref<Map<string, CollectPoint>>,
+  protocol: () => CollectProtocol | undefined,
   isSkipping: Ref<boolean>,
 ): Derived {
   const rows = computed(() =>
-    (parsed.value?.rows ?? []).map((row) => checkNewRow(row, existing.value)),
+    (parsed.value?.rows ?? []).map((row) => {
+      const stored = row.item && existing.value.get(row.item.code)
+      if (stored && isSkipping.value) return row
+      return checkCsvRow(row, stored ?? undefined, protocol())
+    }),
   )
   const good = computed(() =>
     rows.value.flatMap((row) => (row.item === null ? [] : [row.item])),
   )
-  const duplicated = computed(() => duplicatedCodes(rows.value))
+  const duplicated = computed(() => duplicatedCodes(parsed.value?.rows ?? []))
   return {
     goodCount: computed(() => good.value.length),
     errorRows: computed(() =>
@@ -77,9 +89,9 @@ function derive(
     ),
     duplicated,
     conflicting: computed(() =>
-      good.value
-        .filter((item) => existing.value.has(item.code))
-        .map((item) => item.code),
+      (parsed.value?.rows ?? []).flatMap(({ item }) =>
+        item && existing.value.has(item.code) ? [item.code] : [],
+      ),
     ),
     submittable: computed(() =>
       good.value.filter(
@@ -90,25 +102,15 @@ function derive(
   }
 }
 
-function checkNewRow(row: ParsedRow, existing: ReadonlySet<string>): ParsedRow {
-  const item = row.item
-  if (item === null || existing.has(item.code)) return row
-  const missing = [
-    item.name === undefined ? '名称' : '',
-    item.address === undefined ? '寻址串' : '',
-  ].filter(Boolean)
-  return missing.length === 0
-    ? row
-    : { ...row, item: null, error: `新增点位的${missing.join('、')}不能为空` }
-}
-
-export function useCsvPreflight(): CsvPreflight {
+export function useCsvPreflight(
+  protocol: () => CollectProtocol | undefined,
+): CsvPreflight {
   const fileName = ref('')
   const parsed = ref<ParseResult | null>(null)
   const scanError = ref<string | null>(null)
   const isSkippingExisting = ref(false)
   const isScanning = ref(false)
-  const existingCodes = ref(new Set<string>())
+  const existingPoints = shallowRef(new Map<string, CollectPoint>())
   const scan = useRacedFetch()
   const fileRead = useRacedFetch()
 
@@ -124,11 +126,11 @@ export function useCsvPreflight(): CsvPreflight {
     parsed.value = null
     scanError.value = null
     fileRead.cancel()
-    existingCodes.value = new Set<string>()
+    existingPoints.value = new Map()
     isScanning.value = true
     await scan.run((signal) => scanExisting(sourceId, signal), {
-      ok: (codes) => {
-        existingCodes.value = codes
+      ok: (points) => {
+        existingPoints.value = points
       },
       fail: (caught) => {
         scanError.value = describeError(caught)
@@ -145,7 +147,7 @@ export function useCsvPreflight(): CsvPreflight {
     scanError,
     isSkippingExisting,
     isScanning,
-    ...derive(parsed, existingCodes, isSkippingExisting),
+    ...derive(parsed, existingPoints, protocol, isSkippingExisting),
     reset,
     take: (file) => readCsvFile(file, { fileName, parsed }, fileRead),
     cancel,
@@ -174,7 +176,7 @@ async function readCsvFile(
 async function scanExisting(
   sourceId: string,
   signal: AbortSignal,
-): Promise<Set<string>> {
+): Promise<Map<string, CollectPoint>> {
   const points = await listAllPoints(sourceId, signal)
-  return new Set(points.map((point) => point.code))
+  return new Map(points.map((point) => [point.code, point]))
 }

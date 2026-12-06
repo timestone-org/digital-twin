@@ -428,7 +428,7 @@ watch(list.items, (rows) => {
 
     <ImportPointsDialog
       v-model="editing.importOpen.value"
-      :source-id="source.id"
+      :source="source"
       @imported="afterImport"
     />
     <HttpPointMappingDialog

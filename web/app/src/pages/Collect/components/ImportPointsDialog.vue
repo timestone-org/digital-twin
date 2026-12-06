@@ -8,7 +8,7 @@
  * 进库了——只说「失败」会让用户以为一条都没进，然后重导一次撞一堆 409。
  */
 import { computed, ref, watch } from 'vue'
-import type { DtTableColumn } from '@dt/contracts'
+import type { CollectSource, DtTableColumn } from '@dt/contracts'
 import { COLLECT_POINT_BATCH_MAX } from '@dt/contracts'
 import {
   DtButton,
@@ -29,7 +29,7 @@ import { useCsvPreflight } from '../scripts/useCsvPreflight'
 
 const props = defineProps<{
   modelValue: boolean
-  sourceId: string
+  source: Pick<CollectSource, 'id' | 'protocol'>
 }>()
 const emit = defineEmits<{
   'update:modelValue': [value: boolean]
@@ -60,14 +60,14 @@ const {
   reset,
   take,
   cancel,
-} = useCsvPreflight()
+} = useCsvPreflight(() => props.source.protocol)
 
 const busy = ref(false)
 const progress = ref({ done: 0, total: 0 })
 const outcome = ref<CsvImportOutcome | null>(null)
 
 watch(
-  () => [props.modelValue, props.sourceId] as const,
+  () => [props.modelValue, props.source.id] as const,
   ([open]) => {
     if (!open) {
       cancel()
@@ -75,7 +75,7 @@ watch(
     }
     outcome.value = null
     progress.value = { done: 0, total: 0 }
-    void reset(props.sourceId)
+    void reset(props.source.id)
   },
 )
 
@@ -97,7 +97,7 @@ async function onSelect(files: File[]): Promise<void> {
 }
 
 function downloadTemplate(): void {
-  downloadCsv(templateCsv(), '点位导入模板')
+  downloadCsv(templateCsv(props.source.protocol), '点位导入模板')
 }
 
 async function submit(): Promise<void> {
@@ -114,7 +114,7 @@ async function submit(): Promise<void> {
   progress.value = { done: 0, total: items.length }
   try {
     outcome.value = await importCsvPoints(
-      props.sourceId,
+      props.source.id,
       items,
       (next) => (progress.value = next),
       isSkippingExisting.value,

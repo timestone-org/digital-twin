@@ -136,7 +136,9 @@ async def test_racing_point_codes_read_as_taken(
     session = colliding("uq_collect_points_source_id_code")
 
     with pytest.raises(PointCodeTaken):
-        await point_service._insert_points(session, SOURCE_ID, point_payload())
+        await point_service._insert_points(
+            session, SOURCE_ID, point_payload().items
+        )
 
 
 async def test_racing_source_codes_read_as_taken(

@@ -50,6 +50,10 @@ from platform_server.apps.collect.services.command_bus import CommandBus
 from platform_server.apps.collect.services.http_profile import (
     validate_http_address,
 )
+from platform_server.apps.collect.services.point_profile import (
+    check_modbus_update,
+    checked_item,
+)
 from platform_server.apps.collect.services.presenters import to_point_out
 from platform_server.apps.collect.services.transactions import (
     release_read_transaction,
@@ -101,10 +105,10 @@ async def create_points(
     Args: session, bus, payload, actor。
     """
     source = await source_service.require_source(session, payload.source_id)
-    for position, item in enumerate(payload.items):
-        validate_http_address(
-            source.protocol, item.address, field=f"items[{position}].address"
-        )
+    items = [
+        checked_item(source.protocol, item, index)
+        for index, item in enumerate(payload.items)
+    ]
     source_id = source.id
     await release_read_transaction(session)
     checks = await check_addresses(
@@ -113,7 +117,7 @@ async def create_points(
         addresses=[item.address for item in payload.items],
     )
     raise_if_rejected(checks, field_of=_address_fields(payload))
-    created = await _insert_points(session, source_id, payload)
+    created = await _insert_points(session, source_id, items)
     for point in created:
         audit.record_configuration(
             session, actor, point, audit.ConfigurationChange("created")
@@ -139,11 +143,17 @@ async def update_point(
     """
     point = await require_point(session, point_id)
     source_id, address = point.source_id, payload.address
-    if address is not None:
+    protocol = None
+    if address is not None or payload.data_type is not None:
         source = await source_service.require_source(session, source_id)
-        validate_http_address(source.protocol, address, field="address")
+        protocol = source.protocol
+        if address is not None:
+            validate_http_address(protocol, address, field="address")
+        check_modbus_update(protocol, point, payload)
     check = await _recheck(session, bus, source_id=source_id, address=address)
     point = await require_point(session, point_id, should_lock=True)
+    if protocol is not None:
+        check_modbus_update(protocol, point, payload)
     before = audit.snapshot(point)
     point_crud.apply_changes(point, given_changes(payload))
     audit.record_update(session, actor, point, before, payload.model_fields_set)
@@ -298,20 +308,20 @@ async def _recheck(
 
 
 async def _insert_points(
-    session: AsyncSession, source_id: uuid.UUID, payload: PointCreateIn
+    session: AsyncSession, source_id: uuid.UUID, items: Sequence[PointItemIn]
 ) -> list[CollectPoint]:
     """落库一批点位。编码撞了就整批 409，不部分成功。
 
-    Args: session, source_id, payload。
+    Args: session, source_id, items。
     """
-    raise_if_duplicated_codes([item.code for item in payload.items])
-    codes = [item.code for item in payload.items]
+    raise_if_duplicated_codes([item.code for item in items])
+    codes = [item.code for item in items]
     taken = await point_crud.taken_codes(session, source_id, codes)
     if taken:
         raise PointCodeTaken(
             f"这些点位编码在该数据源下已存在：{'、'.join(sorted(taken))}"
         )
-    created = [_new_point(source_id, item) for item in payload.items]
+    created = [_new_point(source_id, item) for item in items]
     for point in created:
         point_crud.add(session, point)
     await _flush_new_points(session)

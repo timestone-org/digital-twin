@@ -60,7 +60,12 @@ class PointItemIn(InputModel):
     name: Label
     description: str | None = Field(default=None, max_length=1000)
     address: Address
-    data_type: DataType = "float"
+    data_type: DataType = Field(
+        default="float",
+        description=(
+            "Modbus TCP 省略时按地址的解码类型填写；" "其他协议默认 float。"
+        ),
+    )
     unit: str | None = Field(default=None, max_length=32)
     sampling_interval_ms: int = Field(default=1000, ge=MIN_INTERVAL_MS)
     deadband: float = Field(default=0.0, ge=0.0)

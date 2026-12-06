@@ -161,10 +161,10 @@ describe('弹窗的对外面', () => {
     ])
   })
 
-  it('CSV 导入弹窗只收数据源 id，已有编码由它自己全量扫', () => {
+  it('CSV 导入弹窗接收数据源身份和协议，已有编码由它自己全量扫', () => {
     expect(propNames(ImportPointsDialog).sort()).toEqual([
       'modelValue',
-      'sourceId',
+      'source',
     ])
   })
 

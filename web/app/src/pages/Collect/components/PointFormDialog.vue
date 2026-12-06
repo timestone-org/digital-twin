@@ -36,6 +36,7 @@ import {
 import { useFormDirty } from '@/composables/useFormDirty'
 import { validateHttpPointer } from '../scripts/httpPointMapping'
 import { pointCodeProblem } from '../scripts/pointCode'
+import { checkModbusAddress } from '../scripts/modbusAddress'
 
 const props = defineProps<{
   modelValue: boolean
@@ -174,12 +175,16 @@ watch(
   { immediate: true },
 )
 
+const modbus = computed(() =>
+  props.protocol === 'modbus_tcp' ? checkModbusAddress(address.value) : null,
+)
+const effectiveType = computed(() => modbus.value?.dataType ?? dataType.value)
 /**
  * DtSelect 只认 `string`；越界取值落回 float 而不是断言过去——
  * 断言会让一个后端不认识的类型一路发出去，换回一个说不清字段的 422。
  */
 const dataTypeValue = computed<string>({
-  get: () => dataType.value,
+  get: () => (modbus.value ? (modbus.value.dataType ?? '') : dataType.value),
   set: (next) => {
     dataType.value = COLLECT_DATA_TYPES.find((type) => type === next) ?? 'float'
   },
@@ -187,7 +192,13 @@ const dataTypeValue = computed<string>({
 
 /** 死区只对数值型有意义：布尔与字符串上它永远不触发。 */
 const isNumeric = computed(
-  () => dataType.value === 'float' || dataType.value === 'int',
+  () => effectiveType.value === 'float' || effectiveType.value === 'int',
+)
+
+const addressProblem = computed(() =>
+  props.protocol === 'http'
+    ? validateHttpPointer(address.value.trim())
+    : (modbus.value?.error ?? null),
 )
 
 function validate(): string | null {
@@ -197,10 +208,8 @@ function validate(): string | null {
   }
   if (name.value.trim() === '') return '请填写名称'
   if (address.value.trim() === '') return '请填写寻址串'
-  if (props.protocol === 'http') {
-    const problem = validateHttpPointer(address.value.trim())
-    if (problem !== null) return problem
-  }
+  const problem = addressProblem.value
+  if (problem !== null) return problem
   const numbers = numberFields()
   if (typeof numbers === 'string') return numbers
   if (numbers.sampling < COLLECT_MIN_INTERVAL_MS)
@@ -253,14 +262,15 @@ function close(open: boolean): void {
 
 function submit(): void {
   if (props.busy === true) return
-  error.value = validate()
+  const problem = validate()
+  error.value = problem === modbus.value?.error ? null : problem
   const numbers = numberFields()
-  if (error.value !== null || typeof numbers === 'string') return
+  if (problem !== null || typeof numbers === 'string') return
   const shared = {
     name: name.value.trim(),
     description: description.value.trim() || null,
     address: address.value.trim(),
-    data_type: dataType.value,
+    data_type: effectiveType.value,
     unit: unit.value.trim() === '' ? null : unit.value.trim(),
     sampling_interval_ms: numbers.sampling,
     deadband: numbers.band,
@@ -318,6 +328,7 @@ function submit(): void {
 
       <DtField
         label="寻址串"
+        :error="address.trim() && modbus?.error ? modbus.error : undefined"
         class="dt-form-grid__wide"
         required
         :hint="
@@ -342,8 +353,15 @@ function submit(): void {
       </DtField>
 
       <div class="dt-form-grid dt-form-grid__wide">
-        <DtField label="数据类型">
-          <DtSelect v-model="dataTypeValue" :options="DATA_TYPES" />
+        <DtField
+          label="数据类型"
+          :hint="modbus ? '由寻址串中的解码类型决定。' : undefined"
+        >
+          <DtSelect
+            v-model="dataTypeValue"
+            :options="DATA_TYPES"
+            :disabled="!!modbus"
+          />
         </DtField>
         <DtField label="单位">
           <DtInput v-model="unit" placeholder="如：℃" />

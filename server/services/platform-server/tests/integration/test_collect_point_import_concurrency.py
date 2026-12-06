@@ -57,20 +57,26 @@ async def import_database(settings: Settings) -> AsyncIterator[Database]:
 
 @pytest.fixture
 def simultaneous_lookup(monkeypatch: pytest.MonkeyPatch) -> None:
-    original = point_crud.lock_by_codes
+    original = point_crud.list_by_codes
     barrier = asyncio.Barrier(2)
 
     async def synchronized(
-        session: AsyncSession, source_id: uuid.UUID, codes: Sequence[str]
+        session: AsyncSession,
+        source_id: uuid.UUID,
+        codes: Sequence[str],
+        *,
+        should_lock: bool = False,
     ) -> list[CollectPoint]:
-        found = await original(session, source_id, codes)
+        found = await original(
+            session, source_id, codes, should_lock=should_lock
+        )
         async with asyncio.timeout(5):
             await barrier.wait()
         return found
 
     # 绕开来源锁以构造两次都未命中，由真实唯一约束裁决。
     monkeypatch.setattr(source_crud, "get_for_update", source_crud.get)
-    monkeypatch.setattr(point_crud, "lock_by_codes", synchronized)
+    monkeypatch.setattr(point_crud, "list_by_codes", synchronized)
 
 
 async def import_batch(database: Database, unique_code: str) -> object:
