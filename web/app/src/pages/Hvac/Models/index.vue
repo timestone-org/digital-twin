@@ -190,16 +190,13 @@ async function remove(row: ModelRow): Promise<void> {
 
 function onCreated(modelId: string): void {
   isCreating.value = false
-  toast.success('训练已排队')
+  toast.success('模型已创建')
   void router.push(`/hvac/models/${modelId}`)
 }
 </script>
 
 <template>
-  <AppShell
-    title="达标预测"
-    subtitle="给定当前条件与一个运行组合，预测多久达标"
-  >
+  <AppShell title="达标预测" subtitle="按房间管理开机达标和关机失标预测">
     <DtResizableLayout
       class="h-full min-h-0"
       storage-key="dt.hvac-models.layout"

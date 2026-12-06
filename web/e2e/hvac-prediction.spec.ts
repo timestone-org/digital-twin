@@ -1,5 +1,6 @@
 /** @fileoverview 从真实模型详情路由回放全停失标、开机排程及工作流绑定。 */
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page, type TestInfo } from '@playwright/test'
+import { verifyModeCreation } from './hvac-mode-creation'
 import { verifyPublication } from './hvac-publication'
 import { previewOrigin, useRouteFixtures } from './routes'
 
@@ -9,7 +10,7 @@ function required(name: string): string {
     throw new Error(`请通过 hvac_browser.py 启动隔离验收，缺少 ${name}`)
   return value
 }
-test('从房间工况试算开机时刻与全停失标时长', async ({ page }, info) => {
+async function platformPage(page: Page, info: TestInfo) {
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
   const unexpected = await useRouteFixtures(
@@ -19,7 +20,6 @@ test('从房间工况试算开机时刻与全停失标时长', async ({ page }, 
     ['ac:view', 'ac:manage', 'modeling:publish'],
   )
   const backend = required('HVAC_BROWSER_BACKEND')
-  const modelId = required('HVAC_BROWSER_MODEL_ID')
   await page.route(`${previewOrigin}/api/v1/platform/**`, async (route) => {
     const url = new URL(route.request().url())
     const response = await route.fetch({
@@ -27,6 +27,28 @@ test('从房间工况试算开机时刻与全停失标时长', async ({ page }, 
     })
     await route.fulfill({ response })
   })
+  return { errors, unexpected }
+}
+
+for (const mode of ['shutdown', 'startup'] as const) {
+  test(`从新建入口设置${mode === 'shutdown' ? '仅关机' : '仅开机'}预测`, async ({
+    page,
+  }, info) => {
+    const { errors, unexpected } = await platformPage(page, info)
+    const room = required(
+      mode === 'shutdown'
+        ? 'HVAC_BROWSER_SHUTDOWN_ROOM'
+        : 'HVAC_BROWSER_STARTUP_ROOM',
+    )
+    await verifyModeCreation(page, info, room, mode)
+    expect(errors).toEqual([])
+    expect(unexpected).toEqual([])
+  })
+}
+
+test('从房间工况试算开机时刻与全停失标时长', async ({ page }, info) => {
+  const { errors, unexpected } = await platformPage(page, info)
+  const modelId = required('HVAC_BROWSER_MODEL_ID')
   await page.goto(`${previewOrigin}/ai/hvac/models/${modelId}`)
   await page.getByRole('button', { name: '关机失标', exact: true }).click()
   const panel = page.getByRole('region', { name: '全停至首次失标预测' })
@@ -97,7 +119,9 @@ test('从房间工况试算开机时刻与全停失标时长', async ({ page }, 
   await expect(
     page.getByRole('link', { name: '打开空调预测工作流' }),
   ).toHaveAttribute('href', '/ai/modeling/pipelines?folder=hvac')
-  await expect(page.getByText('尚无工作流绑定，使用内置预测。')).toBeVisible()
+  await expect(
+    page.getByText('尚无工作流绑定。', { exact: true }),
+  ).toBeVisible()
   await verifyPublication(
     page,
     info,

@@ -14,6 +14,7 @@ import uvicorn
 from conftest import AppContext, SignHeaders
 from fastapi import FastAPI, Request, Response
 from integration.ac_model_helpers import _mark_trained, create_model, seed_room
+from integration.hvac_workflow_helpers import seed_training_episodes
 from unit.opcua_fakes import FakeNodeWriter
 from unit.source_fakes import FakeAcSource
 
@@ -72,16 +73,12 @@ def ac_source() -> FakeAcSource:
     return WindowedAcSource(samples=_minute_samples())
 
 
-def _bridge(context: AppContext, model: str, room: str) -> FastAPI:
-    app = FastAPI()
-    prefix = "/api/v1/platform/"
-    allowed = {
+def _model_routes(model: str) -> set[tuple[str, str]]:
+    return {
         ("GET", f"ac-models/{model}"),
         ("GET", f"ac-models/{model}/predictions"),
         ("GET", f"ac-models/{model}/workflow-bindings"),
         ("GET", f"ac-models/{model}/workflow-candidates"),
-        ("GET", f"rooms/{room}/live-readings"),
-        ("GET", "ac-units"),
         ("GET", f"ac-models/{model}/publication"),
         ("PUT", f"ac-models/{model}/publication"),
         ("DELETE", f"ac-models/{model}/publication"),
@@ -89,6 +86,24 @@ def _bridge(context: AppContext, model: str, room: str) -> FastAPI:
         ("POST", f"ac-models/{model}:predict-shutdown-loss"),
         ("POST", f"ac-models/{model}:recommend"),
     }
+
+
+def _bridge(context: AppContext, model: str, rooms: tuple[str, str]) -> FastAPI:
+    app = FastAPI()
+    prefix = "/api/v1/platform/"
+    allowed = _model_routes(model) | {
+        ("GET", "rooms"),
+        ("GET", "ac-units"),
+        ("GET", "ac-models"),
+        ("POST", "ac-models"),
+    }
+    for room in rooms:
+        allowed.update(
+            {
+                ("GET", f"rooms/{room}/live-readings"),
+                ("GET", f"rooms/{room}/startup-batches"),
+            }
+        )
     lock = asyncio.Lock()
 
     @app.api_route(prefix + "{path:path}", methods=["GET", "POST", "PUT", "DELETE"])
@@ -107,6 +122,10 @@ def _bridge(context: AppContext, model: str, room: str) -> FastAPI:
                 content=await request.body(),
                 headers=headers,
             )
+            if path == "ac-models" and request.method == "POST" and result.is_success:
+                allowed.update(
+                    _model_routes(str(uuid.UUID(result.json()["data"]["id"])))
+                )
         return Response(
             result.content, result.status_code, media_type="application/json"
         )
@@ -122,6 +141,8 @@ async def test_hvac_browser(
     node_writer: FakeNodeWriter,
 ) -> None:
     room = await seed_room(app_context.session)
+    shutdown_room = await seed_room(app_context.session, has_startup_batch=False)
+    await seed_training_episodes(app_context.session, room)
     model = await create_model(app_context.client, sign(), room)
     await _mark_trained(
         app_context.session, uuid.UUID(model["id"]), running_set=list(room.serials)
@@ -131,7 +152,9 @@ async def test_hvac_browser(
     recent = ac_source.samples[-1]["CT"]
     assert isinstance(recent, datetime)
     replay = recent.replace(tzinfo=ZoneInfo("Asia/Shanghai")) - timedelta(minutes=2)
-    app = _bridge(app_context, model["id"], str(room.room_id))
+    app = _bridge(
+        app_context, model["id"], (str(room.room_id), str(shutdown_room.room_id))
+    )
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         listener.listen()
@@ -149,6 +172,8 @@ async def test_hvac_browser(
                 env={
                     **os.environ,
                     "HVAC_BROWSER_MODEL_ID": model["id"],
+                    "HVAC_BROWSER_STARTUP_ROOM": str(room.room_id),
+                    "HVAC_BROWSER_SHUTDOWN_ROOM": str(shutdown_room.room_id),
                     "HVAC_BROWSER_REPLAY": replay.isoformat(),
                     "HVAC_BROWSER_OPCUA_INSTANCE": str(instance_id),
                     "HVAC_BROWSER_OPCUA_NODE": str(node_id),

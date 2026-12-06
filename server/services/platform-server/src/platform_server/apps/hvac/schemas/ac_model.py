@@ -1,12 +1,15 @@
 """达标时长模型面的对外模型。口径见 docs/AC_MODEL_DESIGN.md §5。"""
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Self
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from platform_server.apps.hvac.model_statuses import MIN_HALF_LIFE_DAYS
-from platform_server.apps.hvac.prediction_modes import PredictionMode
+from platform_server.apps.hvac.prediction_modes import (
+    PredictionMode,
+    includes_startup,
+)
 from platform_server.apps.hvac.schemas.ac_compliance import (
     EffectiveComplianceOut,
 )
@@ -110,10 +113,18 @@ class AcModelCreateIn(InputModel):
     room_id: uuid.UUID
     name: Label
     description: str | None = Field(default=None, max_length=MAX_DESCRIPTION)
-    serving_sets: list[list[str]] = Field(min_length=1)
+    prediction_mode: PredictionMode = "both"
+    serving_sets: list[list[str]] = Field(default_factory=list[list[str]])
     half_life_days: float = Field(
         default=180.0, ge=MIN_HALF_LIFE_DAYS, le=_MAX_HALF_LIFE_DAYS
     )
+
+    @model_validator(mode="after")
+    def check_startup_sets(self) -> Self:
+        """启用开机预测时至少选择一个服务组合。"""
+        if includes_startup(self.prediction_mode) and not self.serving_sets:
+            raise ValueError("开机预测至少需要一个服务组合")
+        return self
 
 
 class AcModelPatchIn(InputModel):
@@ -122,7 +133,7 @@ class AcModelPatchIn(InputModel):
     name: Label | None = None
     # 空串（含纯空白）即清空成 NULL；省略或 null 不改
     description: str | None = Field(default=None, max_length=MAX_DESCRIPTION)
-    serving_sets: list[list[str]] | None = Field(default=None, min_length=1)
+    serving_sets: list[list[str]] | None = None
 
 
 class AcModelRetrainIn(InputModel):

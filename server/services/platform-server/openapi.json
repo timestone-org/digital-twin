@@ -95,6 +95,10 @@
             "title": "Name",
             "type": "string"
           },
+          "prediction_mode": {
+            "$ref": "#/components/schemas/PredictionMode",
+            "default": "both"
+          },
           "room_id": {
             "format": "uuid",
             "title": "Room Id",
@@ -107,15 +111,13 @@
               },
               "type": "array"
             },
-            "minItems": 1,
             "title": "Serving Sets",
             "type": "array"
           }
         },
         "required": [
           "room_id",
-          "name",
-          "serving_sets"
+          "name"
         ],
         "title": "AcModelCreateIn",
         "type": "object"
@@ -348,7 +350,6 @@
                   },
                   "type": "array"
                 },
-                "minItems": 1,
                 "type": "array"
               },
               {
@@ -29152,7 +29153,7 @@
         ]
       },
       "post": {
-        "description": "建一个模型并排进训练队列，立刻返回。带幂等键的重试拿回首次结果。\n\nArgs: payload, session, timezone, dispatcher, gate。",
+        "description": "创建预测配置并返回首次创建结果。\n\nArgs: payload, response, deps。",
         "operationId": "create_ac_model_api_v1_platform_ac_models_post",
         "parameters": [
           {
@@ -29183,6 +29184,23 @@
           "required": true
         },
         "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_AcModelOut_"
+                }
+              }
+            },
+            "description": "仅关机配置已创建",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
           "202": {
             "content": {
               "application/json": {
@@ -29204,7 +29222,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "建模并入队训练",
+        "summary": "创建预测配置，启用开机时入队训练",
         "tags": [
           "ac-models"
         ]

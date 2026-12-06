@@ -1,7 +1,6 @@
 """达标时长模型面：建、看、改、删、重训与试算。读 `ac:view`，写 `ac:manage`。
 
-⚠ 建模与 `:retrain` 只入队：训练跑几十秒，放进请求路径就是必然超时的 HTTP
-调用；入队的事务由 service 自己提交，投递排在提交之后。
+启用开机的配置与重训在提交后投递。仅关机配置创建后即可绑定工作流。
 """
 
 import uuid
@@ -60,8 +59,8 @@ ViewDep = Annotated[CallerContext, Depends(require(AC_VIEW))]
 ManageDep = Annotated[CallerContext, Depends(require(AC_MANAGE))]
 
 
-class RetrainDeps:
-    """重训事务、投递及幂等依赖。"""
+class TrainingDeps:
+    """预测配置创建与重训的事务、投递及幂等依赖。"""
 
     def __init__(
         self,
@@ -98,43 +97,50 @@ async def list_ac_models(
     "/ac-models",
     response_model=ApiResponse[AcModelOut],
     status_code=status.HTTP_202_ACCEPTED,
-    summary="建模并入队训练",
+    responses={
+        201: {
+            "model": ApiResponse[AcModelOut],
+            "description": "仅关机配置已创建",
+            "headers": {"Location": {"schema": {"type": "string"}}},
+        }
+    },
+    summary="创建预测配置，启用开机时入队训练",
 )
 async def create_ac_model(
     payload: AcModelCreateIn,
-    session: SessionDep,
-    timezone: TimezoneDep,
-    dispatcher: DispatchDep,
-    gate: GateDep,
+    response: Response,
+    deps: Annotated[TrainingDeps, Depends()],
 ) -> ApiResponse[AcModelOut]:
-    """建一个模型并排进训练队列，立刻返回。带幂等键的重试拿回首次结果。
+    """创建预测配置并返回首次创建结果。
 
-    Args: payload, session, timezone, dispatcher, gate。
+    Args: payload, response, deps。
     """
-    out = await gate.run_once(
+    out = await deps.gate.run_once(
         endpoint="hvac_ac_model_create",
         model=AcModelOut,
-        action=lambda: _create(session, payload, timezone, dispatcher, gate),
+        action=lambda: _create(payload, deps),
     )
+    if out.prediction_mode == "shutdown":
+        response.status_code = status.HTTP_201_CREATED
+        response.headers["Location"] = f"{API_PREFIX}/ac-models/{out.id}"
+        return ok(out, message="预测配置已创建")
     return ok(out, message="训练已排队")
 
 
 async def _create(
-    session: AsyncSession,
     payload: AcModelCreateIn,
-    timezone: str,
-    dispatcher: Dispatcher,
-    gate: WriteGate,
+    deps: TrainingDeps,
 ) -> AcModelOut:
     """建模、排一次提交后的训练投递，给出对外形态。
 
-    Args: session, payload, timezone, dispatcher, gate（建模人取自它的身份）。
+    Args: payload, deps。
     """
     model, message = await ac_model_service.create_model(
-        session, payload, created_by=gate.caller.username
+        deps.session, payload, created_by=deps.gate.caller.username
     )
-    dispatcher.after_commit_training(message)
-    return await _present(session, model.id, timezone=timezone)
+    if message is not None:
+        deps.dispatcher.after_commit_training(message)
+    return await _present(deps.session, model.id, timezone=deps.timezone)
 
 
 @router.get(
@@ -203,7 +209,7 @@ async def delete_ac_model(
 )
 async def retrain_ac_model(
     model_id: uuid.UUID,
-    deps: Annotated[RetrainDeps, Depends()],
+    deps: Annotated[TrainingDeps, Depends()],
     payload: AcModelRetrainIn | None = None,
 ) -> ApiResponse[AcModelOut]:
     """按当前配置与当前批次重训，立刻返回。带幂等键的重试拿回首次结果。
@@ -221,7 +227,7 @@ async def retrain_ac_model(
 
 
 async def _retrain(
-    deps: RetrainDeps,
+    deps: TrainingDeps,
     model_id: uuid.UUID,
     precomputed_batch_id: uuid.UUID | None,
 ) -> AcModelOut:

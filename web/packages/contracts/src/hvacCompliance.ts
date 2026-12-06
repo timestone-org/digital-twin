@@ -5,8 +5,9 @@ export interface HvacComplianceSchemas {
     description?: string | null
     half_life_days?: number
     name: string
+    prediction_mode?: HvacComplianceSchemas['PredictionMode']
     room_id: string
-    serving_sets: string[][]
+    serving_sets?: string[][]
   }
   MetricLimitIn: {
     lower_limit?: string | null

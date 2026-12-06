@@ -65,11 +65,13 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-async function open() {
+async function open(mode: '仅开机' | '仅关机' | '开机和关机' = '仅开机') {
   const wrapper = mount(CreateModelDialog, {
     attachTo: document.body,
     props: { open: true, rooms: [room('r1', '注塑房'), room('r2', '仓库')] },
   })
+  await flushPromises()
+  findButton(mode)?.click()
   await flushPromises()
   return wrapper
 }
@@ -117,8 +119,11 @@ describe('组合勾选', () => {
     expect(bodyText()).toContain('先去开机事件页重算')
   })
 
-  it('提交载荷：勾选的组合按 serial 升序，名称去掉首尾空白', async () => {
-    const wrapper = await open()
+  it.each([
+    ['仅开机', 'startup'],
+    ['开机和关机', 'both'],
+  ] as const)('%s 提交对应的用途、排序的组合与名称', async (label, mode) => {
+    const wrapper = await open(label)
     await pickRoom('注塑房')
     const checkbox = document.body.querySelector<HTMLInputElement>(
       'input[type="checkbox"]',
@@ -138,6 +143,7 @@ describe('组合勾选', () => {
     expect(hvac.createAcModel).toHaveBeenCalledWith({
       room_id: 'r1',
       name: '早班模型',
+      prediction_mode: mode,
       serving_sets: [['K11', 'K12']],
       half_life_days: 180,
     })
@@ -177,7 +183,8 @@ describe('对话框状态', () => {
     await wrapper.setProps({ open: false })
     await wrapper.setProps({ open: true })
     await flushPromises()
-    expect(bodyText()).toContain('先选房间')
+    expect(findButton('仅开机')?.getAttribute('aria-pressed')).toBe('false')
+    expect(bodyText()).not.toContain('服务组合')
   })
 
   it('覆盖度取不回来时给出人话原因', async () => {
@@ -311,7 +318,7 @@ describe('覆盖度的几种落点', () => {
 })
 
 describe('误关保护', () => {
-  it('⚠ 只勾了组合也算填过，误点遮罩要拦下', async () => {
+  it('选用途与组合也算填过，误点遮罩要拦下', async () => {
     const wrapper = mount(CreateModelDialog, {
       attachTo: document.body,
       props: { open: false, rooms: [room('r1', '注塑房')], roomId: 'r1' },
@@ -319,6 +326,8 @@ describe('误关保护', () => {
     await wrapper.setProps({ open: true })
     await flushPromises()
     expect(wrapper.getComponent(DtModal).props('dirty')).toBe(false)
+    findButton('仅开机')?.click()
+    await flushPromises()
     const box = document.body.querySelector<HTMLInputElement>(
       'input[type="checkbox"]',
     )
@@ -326,4 +335,46 @@ describe('误关保护', () => {
     await flushPromises()
     expect(wrapper.getComponent(DtModal).props('dirty')).toBe(true)
   })
+})
+
+it('仅关机可从无开机批次的房间创建，返回模型详情', async () => {
+  const wrapper = await open('仅关机')
+  await pickRoom('注塑房')
+  expect(hvac.getStartupBatches).not.toHaveBeenCalled()
+  expect(bodyText()).not.toContain('服务组合')
+  const name =
+    document.body.querySelector<HTMLInputElement>('input[type="text"]')
+  if (!name) throw new Error('缺少模型名称')
+  name.value = '关机试算'
+  name.dispatchEvent(new Event('input'))
+  await flushPromises()
+  findButton('创建模型')?.click()
+  await flushPromises()
+  expect(hvac.createAcModel).toHaveBeenCalledWith({
+    prediction_mode: 'shutdown',
+    room_id: 'r1',
+    name: '关机试算',
+  })
+  expect(wrapper.emitted('created')).toEqual([['m1']])
+})
+
+it('切到仅关机时作废在途的开机覆盖请求，重新选择双用途再加载', async () => {
+  let complete: (value: StartupBatches) => void = () => undefined
+  vi.mocked(hvac.getStartupBatches).mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        complete = resolve
+      }),
+  )
+  await open()
+  await pickRoom('注塑房')
+  findButton('仅关机')?.click()
+  await flushPromises()
+  complete(batches())
+  await flushPromises()
+  expect(bodyText()).not.toContain('K11（可用')
+  findButton('开机和关机')?.click()
+  await flushPromises()
+  expect(hvac.getStartupBatches).toHaveBeenCalledTimes(2)
+  expect(bodyText()).toContain('K11（可用')
 })

@@ -56,17 +56,19 @@ SignHeaders = Callable[..., dict[str, str]]
 
 
 class Seeded:
-    """一个可建模的房间：两台绑了数据源的机组 + 当前批次。"""
+    """一个可建模的房间及其两台已绑定数据源的机组。"""
 
     def __init__(self, room_id: uuid.UUID, serials: tuple[str, str]) -> None:
         self.room_id = room_id
         self.serials = serials
 
 
-async def seed_room(session: AsyncSession) -> Seeded:
-    """种房间、机组、绑定与当前批次。
+async def seed_room(
+    session: AsyncSession, *, has_startup_batch: bool = True
+) -> Seeded:
+    """种房间、机组与数据源绑定，按需附带当前开机批次。
 
-    Args: session。
+    Args: session, has_startup_batch。
     """
     suffix = uuid.uuid4().hex[:6]
     serials = (f"K11-{suffix}", f"K12-{suffix}")
@@ -81,6 +83,8 @@ async def seed_room(session: AsyncSession) -> Seeded:
     for serial in serials:
         await _seed_bound_unit(session, room.id, serial)
     await session.flush()
+    if not has_startup_batch:
+        return Seeded(room.id, serials)
     configuration = await load_configuration(
         session, room.id, timezone=TZ, rules=ExtractionRules()
     )
