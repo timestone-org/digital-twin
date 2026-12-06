@@ -19,6 +19,7 @@ from platform_server.apps.hvac.model_statuses import (
     MODEL_STATUS_TRAINING,
 )
 from platform_server.apps.hvac.models import AcModel, AcTrainingSchedule
+from platform_server.apps.hvac.prediction_modes import require_startup
 from platform_server.apps.hvac.schemas.ac_model_maintenance import (
     AcTrainingScheduleIn,
     AcTrainingScheduleOut,
@@ -49,8 +50,11 @@ async def save_schedule(
     session: AsyncSession, model_id: uuid.UUID, payload: AcTrainingScheduleIn
 ) -> AcTrainingScheduleOut:
     """在模型锁内校验修订并保存计划。"""
-    if await ac_model_crud.lock(session, model_id) is None:
+    model = await ac_model_crud.lock(session, model_id)
+    if model is None:
         raise ModelNotFound("模型不存在")
+    if payload.is_enabled:
+        require_startup(model.prediction_mode)
     rule = await session.get(AcTrainingSchedule, model_id)
     revision = rule.revision if rule else 0
     if revision != payload.expected_revision:

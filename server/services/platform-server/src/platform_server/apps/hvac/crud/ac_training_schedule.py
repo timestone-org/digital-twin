@@ -16,7 +16,9 @@ async def lock_due(
         select(AcModel)
         .join(AcTrainingSchedule, AcTrainingSchedule.model_id == AcModel.id)
         .where(
-            AcTrainingSchedule.is_enabled, AcTrainingSchedule.next_run_at <= now
+            AcTrainingSchedule.is_enabled,
+            AcTrainingSchedule.next_run_at <= now,
+            AcModel.prediction_mode.is_distinct_from("shutdown"),
         )
         .order_by(AcTrainingSchedule.next_run_at, AcTrainingSchedule.model_id)
         .limit(limit)

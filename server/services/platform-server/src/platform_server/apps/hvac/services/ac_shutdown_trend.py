@@ -17,11 +17,13 @@ from platform_server.apps.hvac.schemas import TimeWindow
 from platform_server.apps.hvac.services.ac_room_configuration import (
     RoomConfiguration,
 )
+from platform_server.apps.hvac.services.ac_shutdown_conditions import (
+    has_shutdown_readings,
+)
 from platform_server.apps.hvac.services.ac_source_reader import AcSourceReader
 from platform_server.apps.hvac.services.ac_startup_frames import (
     DECISION_METRICS,
     build_frames,
-    is_plausible_celsius,
 )
 from platform_server.apps.hvac.services.ac_startup_rules import Frame
 
@@ -30,20 +32,14 @@ TREND_FRAME_COUNT = 6
 _MINUTE = timedelta(minutes=1)
 _WINDOW_MINUTES = TREND_FRAME_COUNT - 1
 _METRICS = (METRIC_WORKSHOP_TEMP, METRIC_WORKSHOP_HUMIDITY)
-_HUMIDITY_MAX = 100
 _READ_TIMEOUT_S = 5.0
 
 
 def _observed(frame: Frame, unit: RoomUnit) -> bool:
     readings = frame.readings.get(unit.serial, {})
-    temperature, humidity = (readings.get(name) for name in _METRICS)
     frequency = readings.get(METRIC_FAN_FREQUENCY)
     return (
-        temperature is not None
-        and temperature != 0
-        and is_plausible_celsius(temperature)
-        and humidity is not None
-        and 0 <= humidity <= _HUMIDITY_MAX
+        has_shutdown_readings(readings)
         and frequency is not None
         and math.isfinite(frequency)
         and frequency >= 0

@@ -65,6 +65,7 @@ from platform_server.apps.hvac.models import (
     AcStartupEpisode,
     AcTrainingSchedule,
 )
+from platform_server.apps.hvac.prediction_modes import includes_startup
 from platform_server.apps.hvac.rooms import RoomUnit
 from platform_server.apps.hvac.services.ac_room_configuration import (
     RoomConfiguration,
@@ -91,6 +92,7 @@ TRAIN_RUN_TRAINED = "trained"
 TRAIN_RUN_FAILED = "failed"
 TRAIN_RUN_ORPHANED = "orphaned"
 TRAIN_RUN_RETAINED = "retained"
+TRAIN_RUN_NOT_REQUESTED = "not_requested"
 
 
 @dataclass(frozen=True)
@@ -140,8 +142,8 @@ async def run_training(
     try:
         async with database.session() as session:
             job = await _begin_training(session, model_id)
-        if job is None:
-            return TrainRun(TRAIN_RUN_ORPHANED, reason="模型已被删除")
+        if isinstance(job, TrainRun):
+            return job
         async with database.session() as session:
             inputs = await load_training_inputs(
                 session,
@@ -169,10 +171,12 @@ async def run_training(
 
 async def _begin_training(
     session: AsyncSession, model_id: uuid.UUID
-) -> _TrainingJob | None:
+) -> _TrainingJob | TrainRun:
     model = await ac_model_crud.lock(session, model_id)
     if model is None:
-        return None
+        return TrainRun(TRAIN_RUN_ORPHANED, reason="模型已被删除")
+    if not includes_startup(model.prediction_mode):
+        return TrainRun(TRAIN_RUN_NOT_REQUESTED)
     model.status = MODEL_STATUS_TRAINING
     scheduled = await _scheduled_rule(session, model)
     incumbent = None
@@ -511,6 +515,8 @@ async def _mark_failed(
         model = await ac_model_crud.lock(session, model_id)
         if model is None:
             return TrainRun(TRAIN_RUN_ORPHANED, reason="模型已被删除")
+        if not includes_startup(model.prediction_mode):
+            return TrainRun(TRAIN_RUN_NOT_REQUESTED)
         return _set_failure(
             model, await _scheduled_rule(session, model), reason
         )

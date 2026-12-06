@@ -1,7 +1,7 @@
 """以训练、固定版本绑定、试算和点位发布验证空调工作流。"""
 
 import uuid
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
@@ -40,6 +40,7 @@ from platform_server.apps.hvac.crud import ac_startup_batch_crud
 from platform_server.apps.hvac.models import (
     AcModel,
 )
+from platform_server.apps.hvac.services import ac_live_readings
 from platform_server.apps.hvac.services.ac_source_reader import AcSourceReader
 from platform_server.apps.modeling.catalog import (
     MODELING_PUBLISH,
@@ -327,6 +328,7 @@ async def test_shutdown_workflow_obeys_conservative_advice(
     sign: SignHeaders,
     ac_source: FakeAcSource,
     expected: tuple[int, int, str],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """工作流可缩短提前量，上限取历史实证。"""
     client = app_context.client
@@ -350,6 +352,11 @@ async def test_shutdown_workflow_obeys_conservative_advice(
     )
     assert applied.status_code == 200, applied.text
     ac_source.samples = _shutdown_rows(9)
+    monkeypatch.setattr(
+        ac_live_readings,
+        "utcnow",
+        lambda: datetime(2026, 8, 6, 5, 51, tzinfo=UTC),
+    )
 
     prediction = await client.get(
         f"{path}/shutdown-analysis",

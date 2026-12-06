@@ -12,6 +12,7 @@ from typing import Literal
 from lib.utils.timeutils import utcnow
 from platform_server.apps.hvac.crud import ac_model_crud
 from platform_server.apps.hvac.errors import ModelNotFound, SourceUnavailable
+from platform_server.apps.hvac.prediction_modes import require_shutdown
 from platform_server.apps.hvac.rooms import (
     METRIC_FAN_FREQUENCY,
     METRIC_WORKSHOP_HUMIDITY,
@@ -255,6 +256,7 @@ async def for_model(
         model = await ac_model_crud.get(session, model_id)
         if model is None:
             raise ModelNotFound("模型不存在")
+        require_shutdown(model.prediction_mode)
         configuration = await load_configuration(
             session,
             model.room_id,

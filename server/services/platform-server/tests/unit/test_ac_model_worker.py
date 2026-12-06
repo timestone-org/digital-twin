@@ -27,6 +27,7 @@ from platform_server.apps.hvac.services import (
 )
 from platform_server.apps.hvac.services.ac_model_trainer import (
     TRAIN_RUN_FAILED,
+    TRAIN_RUN_NOT_REQUESTED,
     TRAIN_RUN_ORPHANED,
     TRAIN_RUN_TRAINED,
     TrainRun,
@@ -439,13 +440,14 @@ async def test_drain_waits_out_the_inflight_message(
     assert stream.acked == ["4-1"]
 
 
-async def test_failed_and_orphaned_runs_are_logged_not_retried(
+async def test_untrained_deliveries_are_acknowledged(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """拒训与孤儿都确认丢弃：结果已落库（或无处可落），重放没有意义。"""
+    """未启用开机、样本不足或模型已删除时确认原消息。"""
     outcomes = [
         TrainRun(TRAIN_RUN_FAILED, reason="样本不够"),
         TrainRun(TRAIN_RUN_ORPHANED, reason="模型已被删除"),
+        TrainRun(TRAIN_RUN_NOT_REQUESTED),
     ]
 
     async def fake_run(*args: object, **kwargs: object) -> TrainRun:
@@ -453,9 +455,9 @@ async def test_failed_and_orphaned_runs_are_logged_not_retried(
         return outcomes.pop(0)
 
     monkeypatch.setattr(ac_model_worker, "run_training", fake_run)
-    stream = FakeStream(batches=[[entry("5-1"), entry("5-2")]])
+    stream = FakeStream(batches=[[entry("5-1"), entry("5-2"), entry("5-3")]])
     await build(stream)._tick()
-    assert stream.acked == ["5-1", "5-2"]
+    assert stream.acked == ["5-1", "5-2", "5-3"]
 
 
 async def test_a_failed_dispatch_marks_the_model_failed(

@@ -31,6 +31,12 @@ from platform_server.apps.hvac.models.workflow_binding import (
     AcWorkflowBinding,
     AcWorkflowCombinationBinding,
 )
+from platform_server.apps.hvac.prediction_modes import (
+    PredictionMode,
+    includes_startup,
+    require_shutdown,
+    require_startup,
+)
 from platform_server.apps.hvac.schemas.ac_workflow_binding import (
     AcWorkflowBindingIn,
     AcWorkflowBindingOut,
@@ -205,6 +211,24 @@ def _write_binding(
     )
 
 
+def _check_binding_scope(
+    item: AcWorkflowBindingIn,
+    mode: PredictionMode | None,
+    serving: set[tuple[str, ...]],
+) -> None:
+    """核对用途及服务组合。仅关机的组合由训练来源与房间成员核对。"""
+    if item.kind == "hvac_startup":
+        require_startup(mode)
+    else:
+        require_shutdown(mode)
+    if (
+        includes_startup(mode)
+        and item.running_set is not None
+        and item.running_set not in serving
+    ):
+        raise ModelConfigInvalid("工作流组合必须是当前模型的服务组合")
+
+
 def _serving_groups(model: AcModel) -> set[tuple[str, ...]]:
     return {tuple(sorted(group)) for group in model.serving_sets}
 
@@ -254,8 +278,7 @@ async def list_candidates(
                 running_set=source.running_set,
                 model_version_id=row.id,
             )
-            if item.running_set is not None and item.running_set not in serving:
-                continue
+            _check_binding_scope(item, model.prediction_mode, serving)
             _validate_source(row, item, model, configuration)
         except (ModelConfigInvalid, ValidationError):
             continue
@@ -301,13 +324,13 @@ async def save_bindings(
     keys = {_scope(item) for item in payload.bindings}
     if len(keys) != len(payload.bindings):
         raise ModelConfigInvalid("同一预测范围和用途只能绑定一个工作流版本")
+    serving = _serving_groups(model)
+    for item in payload.bindings:
+        _check_binding_scope(item, model.prediction_mode, serving)
     version_ids = {item.model_version_id for item in payload.bindings}
     await lock_regressions(session, version_ids)
     versions = await regressions_by_id(session, version_ids)
-    serving = _serving_groups(model)
     for item in payload.bindings:
-        if item.running_set is not None and item.running_set not in serving:
-            raise ModelConfigInvalid("工作流组合必须是当前模型的服务组合")
         _resolve(versions, item, model, configuration)
     await workflow_binding.replace(
         session,
@@ -327,6 +350,27 @@ async def load_targets(
     model = await ac_model_crud.get(session, model_id)
     if model is None:
         return None
+    return await _room_targets(session, model, timezone, bindings)
+
+
+async def shutdown_trial_targets(
+    session: AsyncSession, model_id: uuid.UUID, timezone: str
+) -> WorkflowTargets:
+    """取关机试算的房间配置；未绑定工作流时可按历史观测估计。"""
+    model = await ac_model_crud.get(session, model_id)
+    if model is None:
+        raise ModelNotFound("模型不存在")
+    require_shutdown(model.prediction_mode)
+    bindings = await _bindings(session, model_id)
+    return await _room_targets(session, model, timezone, bindings)
+
+
+async def _room_targets(
+    session: AsyncSession,
+    model: AcModel,
+    timezone: str,
+    bindings: list[AcWorkflowBindingIn],
+) -> WorkflowTargets:
     configuration = await load_configuration(
         session,
         model.room_id,
@@ -334,14 +378,15 @@ async def load_targets(
         rules=ExtractionRules(),
     )
     resolved: dict[_Scope, FrozenRegression] = {}
+    if not bindings:
+        return WorkflowTargets(configuration, resolved)
     serving = _serving_groups(model)
     versions = await regressions_by_id(
         session, {item.model_version_id for item in bindings}
     )
     for item in bindings:
-        if item.running_set is not None and item.running_set not in serving:
-            continue
         try:
+            _check_binding_scope(item, model.prediction_mode, serving)
             resolved[_scope(item)] = _resolve(
                 versions,
                 item,
