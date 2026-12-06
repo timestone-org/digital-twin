@@ -4,7 +4,7 @@
 import type { GetModuleManifest } from '@dt/runtime'
 import type { Ref } from 'vue'
 import type { DashboardNodePayload, ModuleManifest } from '@dt/contracts'
-import type { CollectPoint } from '@dt/contracts'
+import type { CollectPoint, DashboardPayload } from '@dt/contracts'
 import type { DashboardEditor } from '@/composables/useDashboardEditor'
 import type { useDashboardDoc } from '@/composables/useDashboardDoc'
 import type {
@@ -43,6 +43,7 @@ export interface EditorPageOpsDeps {
   dashboardId: () => string
   pickingFieldKey: Ref<string | null>
   getManifest: GetModuleManifest
+  captureThumbnail: (dashboard: DashboardPayload) => Promise<void>
 }
 
 export interface EditorPageOps {

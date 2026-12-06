@@ -136,6 +136,22 @@ afterEach(() => {
 })
 
 describe('挂载与释放', () => {
+  it('静态首帧直接画完已启用入场动画的图表', async () => {
+    const wrapper = mount(Host, {
+      attrs: { 'data-static-frame': '' },
+      props: { hooks: { build: () => ({ animation: true }) } },
+      attachTo: document.body,
+    })
+    try {
+      await flushPromises()
+      expect(lastHandle().setOption.mock.calls[0]?.[0]).toMatchObject({
+        animation: false,
+      })
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
   it('挂载后在图区元素上建实例并画首帧全量', async () => {
     const wrapper = await mountChart()
 

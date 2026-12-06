@@ -1,4 +1,4 @@
-/** @fileoverview 编辑器周边接线：预览、右键菜单、导出、保存截图、助手与快捷键。 */
+/** @fileoverview 编辑器周边接线：预览、右键菜单、导出、助手与快捷键。 */
 import type { ReadRenderedSeries } from '@/runtime/renderedSeries'
 import { ref, type Ref } from 'vue'
 import type { DashboardPayload } from '@dt/contracts'
@@ -22,8 +22,6 @@ import {
   useEditorContextMenu,
   type EditorContextMenu,
 } from './useEditorContextMenu'
-import { clearDraft } from './editorDraft'
-import { captureThumbnail } from './editorThumbnail'
 import { exportDashboardFile } from './editorDashboardExport'
 
 export interface EditorExtrasDeps {
@@ -45,9 +43,8 @@ export interface EditorExtrasDeps {
   /** Esc 的前置出口（关挑点面板）。 */
   consumePicker: () => boolean
   modalOpen?: () => boolean
-  /** ops.save；截图挂在它成功之后。回执带失败原因，助手那条保存工具要如实抛。 */
+  /** 统一保存出口；助手将回执中的失败原因交还调用方。 */
   save: () => Promise<SaveOutcome>
-  isMetaDirty: () => boolean
   /** 确认弹窗宿主；由页面统一注入。 */
   confirm: {
     ask: (input: {
@@ -72,8 +69,6 @@ export interface EditorExtras {
   previewOpen: Ref<boolean>
   helpOpen: Ref<boolean>
   contextMenu: EditorContextMenu
-  /** 工具栏保存入口：保存成功后顺手截缩略图并清草稿。 */
-  saveWithThumbnail: () => Promise<SaveOutcome>
   exportJson: () => void
   confirmExport: (includePointBindings: boolean) => Promise<void>
   /** 未部署助手时入口隐藏，见 features/ai/ports.ts。 */
@@ -83,12 +78,8 @@ export interface EditorExtras {
 /**
  * 助手的工作面要认得画布节点是什么模块，所以清单解析器也要给它。
  * @param deps 页面周边件的依赖
- * @param save 工具栏那条保存路径；`dashboard.save` 走的就是它
  */
-function aiPanelOf(
-  deps: EditorExtrasDeps,
-  save: () => Promise<SaveOutcome>,
-): AiPanel {
+function aiPanelOf(deps: EditorExtrasDeps): AiPanel {
   return useAiPanel({
     surface: () =>
       createEditorSurface({
@@ -102,7 +93,7 @@ function aiPanelOf(
         ...(deps.readSeries === undefined
           ? {}
           : { readSeries: deps.readSeries }),
-        save,
+        save: deps.save,
         savedVersion: () => deps.dashboard.value?.rowVersion ?? null,
       }),
     refId: deps.dashboardId,
@@ -123,34 +114,18 @@ function contextMenuOf(deps: EditorExtrasDeps): EditorContextMenu {
   })
 }
 
-/** 工具栏那条保存：存上了就清草稿并顺手截一张缩略图。 */
-function saverOf(deps: EditorExtrasDeps): () => Promise<SaveOutcome> {
-  return async () => {
-    const outcome = await deps.save()
-    const current = deps.dashboard.value
-    if (current === null) return outcome
-    // ⚠ 元数据保存失败时节点树仍可能干净，必须同时检查保存回执。
-    if (outcome.isSaved && !deps.editor.isDirty.value && !deps.isMetaDirty()) {
-      clearDraft(current.id)
-      void captureThumbnail(current.id, deps.stageEl())
-    }
-    return outcome
-  }
-}
-
 export function useEditorExtras(deps: EditorExtrasDeps): EditorExtras {
   const previewOpen = ref(false)
   const exportOpen = ref(false)
-  const saveWithThumbnail = saverOf(deps)
 
   // ⚠ 助手与工具栏共用保存出口，确保清草稿与缩略图一致
-  const ai = aiPanelOf(deps, saveWithThumbnail)
+  const ai = aiPanelOf(deps)
 
   // 快捷键：帮助/预览任一浮层打开时全让位，Esc 先关浮层再收挑点面板
   const { helpOpen } = useEditorHotkeys({
     editor: deps.editor,
     arrange: deps.arrange,
-    save: () => void saveWithThumbnail(),
+    save: () => void deps.save(),
     removeSelected: deps.removeSelected,
     design: deps.design,
     snap: deps.snap,
@@ -172,7 +147,6 @@ export function useEditorExtras(deps: EditorExtrasDeps): EditorExtras {
     previewOpen,
     helpOpen,
     contextMenu: contextMenuOf(deps),
-    saveWithThumbnail,
     exportJson: () => {
       exportOpen.value = true
     },

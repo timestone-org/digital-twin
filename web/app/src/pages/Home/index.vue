@@ -6,11 +6,12 @@
  * 守卫互相弹成死循环）。所以「没有 dashboard:view」只能靠不发请求 + 渲染空态
  * 表达；落成错误态的话，只管账号的角色一进系统就撞上一片红。
  */
-import { computed, onMounted } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { PERMISSION_CODES } from '@dt/contracts'
 import { DtButton, DtEmpty, DtPageState, DtSkeleton, useToast } from '@dt/ui'
 
 import { updateProject } from '@/api/dashboard'
+import { onDashboardThumbnailSaved } from '@/api/dashboardThumbnail'
 import { AppShell } from '@/components/layout'
 import PermGuard from '@/components/PermGuard.vue'
 import PointBindingChoiceDialog from '@/features/dashboard/PointBindingChoiceDialog.vue'
@@ -59,6 +60,14 @@ const {
   reloadDashboards,
   selectProject,
 } = useWorkbench()
+
+// 列表请求可能早于首次上传，回执也可能早于卡片挂载。
+const thumbnailVersions = ref(new Map<string, number>())
+const stopWatchingThumbnails = onDashboardThumbnailSaved((dashboardId) => {
+  const versions = thumbnailVersions.value
+  versions.set(dashboardId, (versions.get(dashboardId) ?? 0) + 1)
+})
+onBeforeUnmount(stopWatchingThumbnails)
 
 /**
  * 大屏增删之后重拉。⚠ 项目列表也要重拉：侧栏每一行带着大屏计数，只刷网格的话
@@ -235,6 +244,7 @@ onMounted(() => {
                 class="dt-animate-rise-in"
                 :style="{ animationDelay: cardDelay(index) }"
                 :dashboard="item"
+                :thumbnail-version="thumbnailVersions.get(item.id) ?? 0"
                 :busy="cards.busyDashboardId.value === item.id"
                 :busy-label="cards.busyLabel.value"
                 @preview="cards.preview(item)"

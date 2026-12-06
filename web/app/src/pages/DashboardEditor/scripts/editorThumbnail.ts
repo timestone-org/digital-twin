@@ -1,80 +1,147 @@
-/**
- * @fileoverview 保存后的缩略图截取：把画布舞台渲染成 dataUrl 交给缩略图接口。
- * ⚠ best-effort：截图失败或超时**不算保存失败**——缩略图是锦上添花，
- * 让它挡保存等于让一个装饰把主流程弄挂。
- * ⚠ 三维区域（WebGL canvas）截图库直接读不到，孪生模块会截成空白——
- * 走 `withGlSubstitutes` 的快照替身（见 `@dt/three-core/glCapture`）。
- * ⚠ 截的是编辑画布：图层眼睛藏掉的节点不在舞台上，截不进去；选中描边是节点自己
- * 的样式，滤不掉。网格、落点高亮、参考线与手柄这几样独立元素在截图时滤掉。
- */
+/** @fileoverview 从已保存大屏的预览首屏生成缩略图，同一张屏按保存顺序上传。 */
+import type { DashboardPayload } from '@dt/contracts'
+import {
+  designSize,
+  provideRuntimeData,
+  type GetModuleManifest,
+  type RuntimeDataSource,
+} from '@dt/runtime'
 import { withGlSubstitutes } from '@dt/three-core/glCapture'
 import { toPng } from 'html-to-image'
+import {
+  defineComponent,
+  getCurrentInstance,
+  h,
+  render,
+  type AppContext,
+} from 'vue'
 
 import { saveDashboardThumbnail } from '@/api/dashboardThumbnail'
+import EditorPreview from '../components/EditorPreview.vue'
 
-/** 超时上限：大屏节点多时序列化可能拖秒，超过就放弃这一次。 */
-const CAPTURE_TIMEOUT_MS = 3000
+const THUMBNAIL_SIZE_PX = 640
+// 限制总像素，复杂图像的 PNG data URL 也能落在服务端 1.5 MiB 上限内。
+const THUMBNAIL_MAX_PIXELS = 640 * 360
+const CAPTURE_TIMEOUT_MS = 90_000
+const captures = new Map<string, Promise<void>>()
 
-/** 输出宽度（像素）：缩略图卡片显示用，不必全尺寸。 */
-const CAPTURE_WIDTH_PX = 640
-
-/** 编辑器自己画在舞台上的东西，缩略图里不该出现。 */
-const EDITOR_CHROME_SELECTOR =
-  '.dt-canvas__grid, .dt-canvas__drop, .dt-guides, .dt-marquee, .dt-readout, .dt-node__handle'
-
-/** 截图时留不留这个元素；编辑器自己的网格、参考线与手柄一律不留。 */
-function keepInThumbnail(node: HTMLElement): boolean {
-  return !(node instanceof HTMLElement && node.matches(EDITOR_CHROME_SELECTOR))
+interface PreviewContext {
+  app: AppContext | undefined
+  getManifest: GetModuleManifest
+  data: RuntimeDataSource
 }
 
-function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => {
-      reject(new Error('截图超时'))
-    }, ms)
-    work.then(
-      (value) => {
-        clearTimeout(timer)
-        resolve(value)
+/** 挂载独立的首屏预览，沿用应用的路由、权限与编辑器取数。 */
+function mountPreview(
+  host: HTMLElement,
+  dashboard: DashboardPayload,
+  context: PreviewContext,
+  onCaptureReady: (stage: HTMLElement) => void,
+): void {
+  const preview = h(
+    defineComponent({
+      setup() {
+        provideRuntimeData(context.data)
+        return () =>
+          h(EditorPreview, {
+            thumbnail: true,
+            dashboardId: dashboard.id,
+            nodes: dashboard.nodes,
+            design: designSize(dashboard.designWidth, dashboard.designHeight),
+            getManifest: context.getManifest,
+            themeJson: dashboard.themeJson,
+            chromeJson: dashboard.chromeJson,
+            onCaptureReady,
+          })
       },
-      (error: unknown) => {
-        clearTimeout(timer)
-        reject(error instanceof Error ? error : new Error(String(error)))
-      },
-    )
-  })
+    }),
+  )
+  preview.appContext = context.app ?? null
+  render(preview, host)
 }
 
-/**
- * 截取舞台并上传缩略图；任何失败静默返回 false。
- * @param dashboardId 大屏 id
- * @param stage 画布舞台元素；还没挂载时给 null，直接跳过
- */
-export async function captureThumbnail(
-  dashboardId: string,
-  stage: HTMLElement | null,
-): Promise<boolean> {
-  if (stage === null) return false
+/** 只读取首屏舞台；长边限宽也覆盖竖向大屏。 */
+async function encodeStage(
+  stage: HTMLElement,
+  signal: AbortSignal,
+): Promise<string> {
   const width = stage.offsetWidth
-  if (width === 0) return false
-  try {
-    const dataUrl = await withTimeout(
-      withGlSubstitutes(stage, () =>
-        toPng(stage, {
-          pixelRatio: CAPTURE_WIDTH_PX / width,
-          cacheBust: true,
-          filter: keepInThumbnail,
-          // ⚠ 舞台身上带着编辑器此刻的缩放，而截图库克隆节点时把计算样式原样复制
-          // 过去——留着它，画布仍是设计尺寸而内容只画在左上角那一小块，四周全是空。
-          // 缩到 640 宽这件事由 pixelRatio 一个人负责。
-          style: { transform: 'none' },
-        }),
+  const height = stage.offsetHeight
+  if (width === 0 || height === 0) throw new Error('预览舞台没有尺寸')
+  return withGlSubstitutes(stage, () =>
+    toPng(stage, {
+      pixelRatio: Math.min(
+        1,
+        THUMBNAIL_SIZE_PX / Math.max(width, height),
+        Math.sqrt(THUMBNAIL_MAX_PIXELS / (width * height)),
       ),
-      CAPTURE_TIMEOUT_MS,
-    )
-    await saveDashboardThumbnail(dashboardId, dataUrl)
-    return true
-  } catch {
-    return false
+      fetchRequestInit: { signal },
+      style: { transform: 'none' },
+    }),
+  )
+}
+
+async function renderThumbnail(
+  dashboard: DashboardPayload,
+  context: PreviewContext,
+): Promise<string> {
+  const host = document.createElement('div')
+  host.inert = true
+  host.setAttribute('aria-hidden', 'true')
+  document.body.append(host)
+  const request = new AbortController()
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    return await new Promise<string>((resolve, reject) => {
+      // 后台标签会暂停预览和图像解码所需的绘制帧。
+      function armTimeout(): void {
+        clearTimeout(timer)
+        if (!document.hidden) {
+          timer = setTimeout(
+            () => reject(new Error('预览首屏截图超时')),
+            CAPTURE_TIMEOUT_MS,
+          )
+        }
+      }
+      document.addEventListener('visibilitychange', armTimeout, {
+        signal: request.signal,
+      })
+      armTimeout()
+      mountPreview(host, dashboard, context, (stage) => {
+        void encodeStage(stage, request.signal).then(resolve, reject)
+      })
+    })
+  } finally {
+    clearTimeout(timer)
+    request.abort()
+    render(null, host)
+    host.remove()
+  }
+}
+
+/** 为同一编辑会话装配缩略图生成器；页面切换后已保存的任务可继续完成。 */
+export function useEditorThumbnail(
+  getManifest: GetModuleManifest,
+  data: RuntimeDataSource,
+): (dashboard: DashboardPayload) => Promise<void> {
+  const context = { app: getCurrentInstance()?.appContext, getManifest, data }
+  return (dashboard) => {
+    const previous = captures.get(dashboard.id)
+    const work = (previous ?? Promise.resolve())
+      .then(async () => {
+        // 排队时若又保存，只渲染最后一版。
+        if (captures.get(dashboard.id) !== work) return
+        try {
+          const url = await renderThumbnail(dashboard, context)
+          await saveDashboardThumbnail(dashboard.id, url)
+        } catch {
+          // 保留已有缩略图，整屏保存已成功。
+        }
+      })
+      .finally(() => {
+        if (captures.get(dashboard.id) === work) captures.delete(dashboard.id)
+      })
+    captures.set(dashboard.id, work)
+    return work
   }
 }

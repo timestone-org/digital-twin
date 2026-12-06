@@ -95,7 +95,7 @@ onBeforeUnmount(() => {
       v-else-if="imageUrl !== null"
       :src="imageUrl"
       alt=""
-      class="h-full w-full object-cover"
+      class="h-full w-full object-contain"
       draggable="false"
     />
 
