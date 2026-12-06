@@ -18,6 +18,7 @@
 """
 
 import json
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from http import HTTPStatus
@@ -31,6 +32,11 @@ from knowledge_server.apps.knowledge.errors import (
     SourceReadFailed,
 )
 from knowledge_server.apps.knowledge.models.document import TITLE_MAX_LENGTH
+from knowledge_server.apps.knowledge.schemas.source_config import (
+    PlatformSourceConfig,
+    PlatformSourcePreview,
+    PlatformSourcePreviewSample,
+)
 from knowledge_server.apps.knowledge.services.parsing import RawItem
 from knowledge_server.apps.knowledge.services.sources.ports import (
     DiscoveredItem,
@@ -47,6 +53,7 @@ PAGE_SIZE = 50
 MAX_ITEM_CHARS = 20_000
 # 条目标题的后缀，解析器按它分派
 _SUFFIX = ".md"
+_RECORDS_PATH = re.compile(r"/api/v1/platform/dataset-tables/[^/]+/records/?")
 TEMPORARY_HTTP_STATUSES = (
     HTTPStatus.REQUEST_TIMEOUT,
     HTTPStatus.TOO_MANY_REQUESTS,
@@ -93,13 +100,15 @@ def _config(raw: Mapping[str, Any], key: str, fallback: str) -> str:
     return value if isinstance(value, str) and value else fallback
 
 
-def _rows(body: object) -> list[Mapping[str, Any]]:
+def _rows(
+    body: object, *, should_reject_cursor: bool = False
+) -> list[Mapping[str, Any]]:
     """从统一信封里把 `data.items` 摘出来。
 
     ⚠ 认信封而不是认裸数组：本仓全服务同一套 `{code,message,data}`，
     直接当数组读的话，第一次遇到分页响应就整个读不出来。
 
-    Args: body。
+    Args: body, should_reject_cursor。
     """
     if not isinstance(body, dict):
         raise SourceReadFailed("来源响应格式无效，请检查平台路径后重新同步")
@@ -107,7 +116,12 @@ def _rows(body: object) -> list[Mapping[str, Any]]:
     if isinstance(data, list):
         items = cast("list[object]", data)
     elif isinstance(data, dict):
-        items = cast("dict[str, object]", data).get("items")
+        page = cast("dict[str, object]", data)
+        if should_reject_cursor and {"next", "has_more"} <= page.keys():
+            raise ValidationFailed(
+                "平台来源暂不支持游标分页，请选择页码分页接口"
+            )
+        items = page.get("items")
     else:
         raise SourceReadFailed("来源响应格式无效，请检查平台路径后重新同步")
     if not isinstance(items, list):
@@ -151,6 +165,17 @@ class PlatformSource:
         """这一路要配什么。"""
         return _SCHEMA
 
+    async def preview(
+        self, config: PlatformSourceConfig
+    ) -> PlatformSourcePreview:
+        """按同步的读取规则试读首行。Args: config。"""
+        _check_preview_path(config.path)
+        raw = config.model_dump()
+        rows = await self._page(raw, 1, is_preview=True)
+        return PlatformSourcePreview(
+            sample=_sample(raw, rows[0]) if rows else None
+        )
+
     async def discover(
         self, config: Mapping[str, Any], cursor: str | None
     ) -> DiscoveredPage:
@@ -170,14 +195,16 @@ class PlatformSource:
         return DiscoveredPage(items=items, cursor=more)
 
     async def _page(
-        self, config: Mapping[str, Any], page: int
+        self, config: Mapping[str, Any], page: int, *, is_preview: bool = False
     ) -> list[Mapping[str, Any]]:
         path = _config(config, "path", "")
         if not path.startswith("/"):
             raise ValidationFailed("这一路来源的路径没配，或者不是一条平台路径")
         params = {
             _config(config, "page_param", "page"): str(page),
-            _config(config, "size_param", "size"): str(PAGE_SIZE),
+            _config(config, "size_param", "size"): (
+                "1" if is_preview else str(PAGE_SIZE)
+            ),
         }
         try:
             answer = await self.client.get(
@@ -198,7 +225,7 @@ class PlatformSource:
                 "无法读取来源，请检查来源配置后重新同步"
             ) from error
         try:
-            return _rows(answer.json())
+            return _rows(answer.json(), should_reject_cursor=is_preview)
         except ValueError as error:
             raise SourceReadFailed(
                 "来源响应不是有效 JSON，请检查平台路径后重新同步"
@@ -216,14 +243,48 @@ class PlatformSource:
         raise SourceReadFailed("这一路来源不支持单独读取原件，请重新同步来源")
 
 
+def _check_preview_path(path: str) -> None:
+    """试读只访问业务平台的公开路径。Args: path。"""
+    try:
+        parsed = httpx.URL(path)
+    except httpx.InvalidURL as error:
+        raise ValidationFailed("请输入有效的业务平台接口路径") from error
+    if (
+        not path.startswith("/api/v1/platform/")
+        or not parsed.path.startswith("/api/v1/platform/")
+        or "\\" in parsed.path
+        or {".", ".."}.intersection(parsed.path.split("/"))
+    ):
+        raise ValidationFailed("试读只支持 /api/v1/platform/ 下的业务接口")
+    if _RECORDS_PATH.fullmatch(parsed.path):
+        raise ValidationFailed("平台来源暂不支持游标分页，请选择页码分页接口")
+
+
+def _sample(
+    config: Mapping[str, Any], row: Mapping[str, Any]
+) -> PlatformSourcePreviewSample:
+    """用同一标识与标题规则读取样例。Args: config, row。"""
+    try:
+        identity = _row_identity(config, row)
+    except SourceReadFailed as error:
+        raise ValidationFailed(
+            "样例缺少有效的行标识，请核对行标识字段（须为非空字符串或整数）"
+        ) from error
+    title = _configured_title(config, row)
+    return PlatformSourcePreviewSample(
+        id=identity,
+        title=_title_of(title, identity),
+        is_title_fallback=not title.strip(),
+    )
+
+
 def _item(config: Mapping[str, Any], row: Mapping[str, Any]) -> DiscoveredItem:
     """一行记录摊成一个待摄取条目。
 
     Args: config, row。
     """
-    identity = _identity_of(row.get(_config(config, "id_field", "row_id")))
-    title_field = _config(config, "title_field", "")
-    title = str(row.get(title_field, "")) if title_field else ""
+    identity = _row_identity(config, row)
+    title = _configured_title(config, row)
     content = _rendered(row)
     return DiscoveredItem(
         external_ref=identity,
@@ -233,6 +294,16 @@ def _item(config: Mapping[str, Any], row: Mapping[str, Any]) -> DiscoveredItem:
         byte_size=len(content),
         content=content,
     )
+
+
+def _row_identity(config: Mapping[str, Any], row: Mapping[str, Any]) -> str:
+    return _identity_of(row.get(_config(config, "id_field", "row_id")))
+
+
+def _configured_title(config: Mapping[str, Any], row: Mapping[str, Any]) -> str:
+    field = _config(config, "title_field", "")
+    value = row.get(field) if field else None
+    return str(value) if value is not None else ""
 
 
 def _title_of(title: str, identity: str) -> str:

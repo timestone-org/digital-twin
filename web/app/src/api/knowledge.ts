@@ -10,6 +10,8 @@
 import type {
   KnowledgeBaseMetadataPatch,
   KnowledgeSourceMetadataPatch,
+  PlatformSourceConfig as PlatformSourceWireConfig,
+  PlatformSourcePreview,
 } from '@dt/contracts'
 import type { Page } from '@dt/contracts'
 
@@ -181,12 +183,18 @@ export async function listSources(
 }
 
 /** 已注册平台来源的配置；不存调用者凭据。 */
-export interface PlatformSourceConfig {
-  path: string
-  id_field: string
-  title_field: string
-  page_param: string
-  size_param: string
+export type PlatformSourceConfig = Required<PlatformSourceWireConfig>
+
+/** 用当前账号试读来源配置的一条样例。 */
+export async function previewPlatformSource(
+  baseId: string,
+  config: PlatformSourceConfig,
+  signal: AbortSignal,
+): Promise<PlatformSourcePreview> {
+  return requestData<PlatformSourcePreview>(
+    `${BASES}/${encodeURIComponent(baseId)}/sources:preview`,
+    onKnowledge({ method: 'POST', body: config, signal }),
+  )
 }
 
 /** 给库添加已注册的平台来源。 */

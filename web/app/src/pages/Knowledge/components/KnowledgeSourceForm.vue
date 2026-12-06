@@ -1,12 +1,14 @@
 <script setup lang="ts">
 /** @fileoverview 平台来源配置：显式字段，不收 URL 或凭据。 */
 import { computed, ref, watch } from 'vue'
-import { DtButton, DtCheckbox, DtInput, DtNotice } from '@dt/ui'
+import { DtButton, DtCheckbox, DtDisclosure, DtInput, DtNotice } from '@dt/ui'
 import { sourceConfig } from '../scripts/sourceMetadata'
 import type { KnowledgeSource, PlatformSourceConfig } from '@/api/knowledge'
 import { isCursorPlatformPath } from '../scripts/sourcePath'
+import { usePlatformSourcePreview } from '../scripts/usePlatformSourcePreview'
 
 const props = defineProps<{
+  baseId: string
   isBusy: boolean
   source?: KnowledgeSource | undefined
 }>()
@@ -22,6 +24,10 @@ const titleField = ref('')
 const pageParam = ref('page')
 const sizeParam = ref('size')
 const isAcknowledged = ref(false)
+const PRESETS = [
+  { label: '台账目录', path: '/api/v1/platform/dataset-tables' },
+  { label: '空调台账', path: '/api/v1/platform/ac-units' },
+]
 const initial = computed(() => sourceConfig(props.source))
 watch(
   () => props.source,
@@ -58,17 +64,25 @@ const config = computed<PlatformSourceConfig>(() => ({
   page_param: pageParam.value.trim(),
   size_param: sizeParam.value.trim(),
 }))
+watch(
+  () => config.value.path,
+  () => {
+    isAcknowledged.value = false
+  },
+)
 const hasStoredPath = computed(
   () => props.source !== undefined && config.value.path === initial.value.path,
 )
+const isCursorPath = computed(() => isCursorPlatformPath(config.value.path))
+const hasValidPath = computed(
+  () => !isCursorPath.value && isPlatformPath(config.value.path),
+)
 const pathError = computed(() =>
-  hasStoredPath.value
-    ? ''
-    : isCursorPlatformPath(config.value.path)
-      ? '目前只支持 page/size 页码集合，不能读取使用 after 游标的台账记录。'
-      : path.value !== '' && !isPlatformPath(config.value.path)
-        ? '填写 /api/v1/platform/ 开头的平台路径，不含域名、查询参数或片段。'
-        : '',
+  isCursorPath.value
+    ? '目前只支持 page/size 页码集合，不能读取使用 after 游标的台账记录。'
+    : !hasStoredPath.value && path.value !== '' && !hasValidPath.value
+      ? '填写 /api/v1/platform/ 开头的平台路径，不含域名、查询参数或片段。'
+      : '',
 )
 const nameError = computed(() =>
   [...name.value.trim()].length > 120 ? '来源名称最多 120 个字符。' : '',
@@ -79,15 +93,23 @@ const hasValidPaging = computed(
     config.value.size_param !== '' &&
     config.value.page_param !== config.value.size_param,
 )
+const usesCustomPaging = computed(
+  () =>
+    initial.value.page_param !== 'page' || initial.value.size_param !== 'size',
+)
+const hasValidFields = computed(
+  () => config.value.id_field !== '' && hasValidPaging.value,
+)
+const canPreview = computed(
+  () => props.baseId !== '' && hasValidPath.value && hasValidFields.value,
+)
+const preview = usePlatformSourcePreview(() => props.baseId, config)
 const isValid = computed(
   () =>
     name.value.trim().length > 0 &&
     nameError.value === '' &&
-    (hasStoredPath.value ||
-      (isPlatformPath(config.value.path) &&
-        !isCursorPlatformPath(config.value.path))) &&
-    config.value.id_field !== '' &&
-    hasValidPaging.value &&
+    (hasStoredPath.value || hasValidPath.value) &&
+    hasValidFields.value &&
     (!needsAcknowledgement.value || isAcknowledged.value),
 )
 
@@ -96,6 +118,24 @@ function isPlatformPath(value: string): boolean {
     /^\/api\/v1\/platform\/[A-Za-z0-9/_-]+$/.test(value) &&
     !value.includes('//')
   )
+}
+
+function usePreset(preset: (typeof PRESETS)[number]): void {
+  if (
+    name.value.trim() === '' ||
+    PRESETS.some((one) => one.label === name.value)
+  ) {
+    name.value = preset.label
+  }
+  path.value = preset.path
+  idField.value = 'id'
+  titleField.value = 'name'
+  pageParam.value = 'page'
+  sizeParam.value = 'size'
+}
+
+function readPreview(): void {
+  if (canPreview.value && !props.isBusy) void preview.read()
 }
 
 function submit(): void {
@@ -110,9 +150,21 @@ function submit(): void {
       {{ source ? '编辑平台来源' : '添加平台来源' }}
     </h3>
     <DtNotice intent="info"
-      >使用当前账号读取平台，不保存凭据。添加后不会自动同步。仅支持 page/size
-      页码集合，暂不支持 after 游标接口。</DtNotice
+      >使用当前账号读取，不保存凭据。添加后请手动同步。</DtNotice
     >
+    <div v-if="!source" class="flex flex-wrap items-center gap-2">
+      <span class="text-sm text-text-secondary">常用来源</span>
+      <DtButton
+        v-for="preset in PRESETS"
+        :key="preset.path"
+        variant="outline"
+        size="sm"
+        :disabled="isBusy"
+        @click="usePreset(preset)"
+      >
+        {{ preset.label }}
+      </DtButton>
+    </div>
     <DtInput
       v-model="name"
       name="source-name"
@@ -127,7 +179,7 @@ function submit(): void {
       label="平台路径"
       required
       placeholder="/api/v1/platform/dataset-tables"
-      hint="照示例读台账目录时，把下面的行标识改成 id、标题填 name；读台账行用默认的 row_id。"
+      hint="仅支持 page/size 页码集合。"
       :error="pathError"
       :disabled="isBusy || source?.canChangeIdentity === false"
     />
@@ -146,20 +198,6 @@ function submit(): void {
         hint="留空则用行标识"
         :disabled="isBusy"
       />
-      <DtInput
-        v-model="pageParam"
-        name="source-page-param"
-        label="页码参数名"
-        required
-        :disabled="isBusy"
-      />
-      <DtInput
-        v-model="sizeParam"
-        name="source-size-param"
-        label="每页条数参数名"
-        required
-        :disabled="isBusy"
-      />
     </div>
     <DtNotice
       v-if="pageParam.trim() !== '' && pageParam.trim() === sizeParam.trim()"
@@ -169,6 +207,53 @@ function submit(): void {
     <DtNotice v-if="source?.canChangeIdentity === false" intent="info"
       >已有导入资料；更换路径或行标识字段请新建来源。</DtNotice
     >
+    <DtButton
+      variant="outline"
+      :disabled="!canPreview || isBusy"
+      :loading="preview.isReading.value"
+      @click="readPreview"
+    >
+      试读一条记录
+    </DtButton>
+    <DtNotice
+      v-if="preview.error.value !== ''"
+      class="break-all"
+      intent="danger"
+    >
+      {{ preview.error.value }}
+    </DtNotice>
+    <DtNotice
+      v-else-if="preview.result.value?.sample"
+      class="break-all"
+      intent="success"
+    >
+      样例标识 {{ preview.result.value.sample.id }}，标题
+      {{ preview.result.value.sample.title
+      }}{{
+        preview.result.value.sample.is_title_fallback ? '（沿用行标识）' : ''
+      }}
+    </DtNotice>
+    <DtNotice v-else-if="preview.result.value" intent="info">
+      连接正常，当前账号未读到可供核对的样例。
+    </DtNotice>
+    <DtDisclosure title="分页参数" :default-open="usesCustomPaging">
+      <div class="grid grid-cols-2 gap-3">
+        <DtInput
+          v-model="pageParam"
+          name="source-page-param"
+          label="页码参数名"
+          required
+          :disabled="isBusy"
+        />
+        <DtInput
+          v-model="sizeParam"
+          name="source-size-param"
+          label="每页条数参数名"
+          required
+          :disabled="isBusy"
+        />
+      </div>
+    </DtDisclosure>
     <DtCheckbox
       v-if="needsAcknowledgement"
       v-model="isAcknowledged"

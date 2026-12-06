@@ -15,14 +15,44 @@ from knowledge_server.apps.knowledge.models import KnowledgeSource
 from knowledge_server.apps.knowledge.schemas import SourceOut
 from knowledge_server.apps.knowledge.schemas.source_config import (
     PlatformSourceConfig,
+    PlatformSourcePreview,
 )
 from knowledge_server.apps.knowledge.schemas.source_patch import (
     SourceMetadataIn,
 )
-from knowledge_server.apps.knowledge.services.library_service import source_out
-from knowledge_server.apps.knowledge.services.sources import PLATFORM_KIND
+from knowledge_server.apps.knowledge.services.library_service import (
+    read_base,
+    source_out,
+)
+from knowledge_server.apps.knowledge.services.sources import (
+    PLATFORM_KIND,
+    PlatformSource,
+    SourceUnavailable,
+)
+from knowledge_server.apps.knowledge.services.sources import (
+    KnowledgeSource as SourceAdapter,
+)
+from knowledge_server.apps.knowledge.services.sync_service import Sessions
 from lib.errors import ValidationFailed
 from lib.utils.timeutils import utcnow
+
+
+async def preview(
+    sessions: Sessions,
+    sources: tuple[SourceAdapter, ...],
+    base_id: uuid.UUID,
+    config: PlatformSourceConfig,
+) -> PlatformSourcePreview:
+    """确认知识库存在后，在事务外试读。
+
+    Args: sessions, sources, base_id, config。
+    """
+    async with sessions() as session:
+        await read_base(session, base_id)
+    for adapter in sources:
+        if isinstance(adapter, PlatformSource):
+            return await adapter.preview(config)
+    raise SourceUnavailable("当前部署无法读取平台来源")
 
 
 async def _platform_source(

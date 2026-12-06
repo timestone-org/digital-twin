@@ -122,6 +122,7 @@ async function sync(source: KnowledgeSource): Promise<void> {
         <KnowledgeSourceForm
           v-if="modelValue && sourceKinds.includes('platform')"
           :key="formKey"
+          :base-id="base?.id ?? ''"
           :source="editing"
           :is-busy="page.isBusy.value || page.isLoading.value"
           @submit="save"
