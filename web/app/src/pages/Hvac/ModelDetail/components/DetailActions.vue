@@ -12,7 +12,7 @@ import { PERMISSION_CODES } from '@dt/contracts'
 import { DtButton, DtTooltip, DtIconButton } from '@dt/ui'
 
 import PermGuard from '@/components/PermGuard.vue'
-import { isModelBusy } from '@/features/hvac/modelView'
+import { hasStartup, isModelBusy } from '@/features/hvac/modelView'
 
 const props = defineProps<{ model: AcModel | null }>()
 
@@ -22,6 +22,7 @@ const emit = defineEmits<{ liveTest: []; retrain: []; remove: [] }>()
 <template>
   <div class="flex items-center gap-2">
     <DtTooltip
+      v-if="props.model && hasStartup(props.model.prediction_mode)"
       :content="
         props.model !== null && props.model.trained_at === null
           ? '还没有一次成功的训练，训练完成后可用'
@@ -40,6 +41,7 @@ const emit = defineEmits<{ liveTest: []; retrain: []; remove: [] }>()
     </DtTooltip>
     <PermGuard :codes="[PERMISSION_CODES.acManage]">
       <DtButton
+        v-if="props.model && hasStartup(props.model.prediction_mode)"
         variant="outline"
         intent="neutral"
         size="sm"

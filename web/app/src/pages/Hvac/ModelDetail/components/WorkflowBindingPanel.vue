@@ -14,6 +14,7 @@ import {
   listAcWorkflowCandidates,
   saveAcWorkflowBindings,
 } from '@/api/hvac'
+import { hasStartup, hasShutdown } from '@/features/hvac/modelView'
 import { describeError } from '@/composables/useAsyncList'
 import { useRacedFetch } from '@/composables/useRacedFetch'
 import { useAuthStore } from '@/stores/auth'
@@ -31,8 +32,15 @@ const maySave = computed(() =>
 )
 const bindings = ref<AcWorkflowBinding[]>([])
 const options = ref<AcWorkflowCandidate[]>([])
+function acceptsKind(kind: AcWorkflowBinding['kind']): boolean {
+  const mode = props.model?.prediction_mode
+  return kind === 'hvac_startup' ? hasStartup(mode) : hasShutdown(mode)
+}
+const allowedOptions = computed(() =>
+  options.value.filter((option) => acceptsKind(option.kind)),
+)
 const versionChoices = computed(() =>
-  options.value.map((option) => ({
+  allowedOptions.value.map((option) => ({
     value: option.model_version_id,
     label: `${option.name} · v${option.version} · ${kindLabel(option.kind)} · ${bindingScope(option)}`,
   })),
@@ -40,14 +48,18 @@ const versionChoices = computed(() =>
 const selected = ref('')
 const candidatesById = computed(
   () =>
-    new Map(options.value.map((option) => [option.model_version_id, option])),
+    new Map(
+      allowedOptions.value.map((option) => [option.model_version_id, option]),
+    ),
 )
 const selectedVersion = computed(() => candidatesById.value.get(selected.value))
 const boundVersions = computed(() =>
-  bindings.value.map((item) => ({
-    item,
-    candidate: candidatesById.value.get(item.model_version_id),
-  })),
+  bindings.value
+    .filter((item) => acceptsKind(item.kind))
+    .map((item) => ({
+      item,
+      candidate: candidatesById.value.get(item.model_version_id),
+    })),
 )
 const loading = ref(false)
 const saving = ref(false)
@@ -211,7 +223,7 @@ onBeforeUnmount(read.cancel)
       <p v-if="saved" role="status" class="m-0 text-sm text-text-secondary">
         工作流绑定已保存
       </p>
-      <template v-if="model && !error">
+      <template v-if="model && hasStartup(model.prediction_mode) && !error">
         <h3 class="m-0 text-base font-semibold">服务组合与开机工作流</h3>
         <p class="m-0 text-xs text-text-secondary">
           优先使用组合或单机绑定，其次使用房间绑定。实际生效的模型见本次推荐结果。
@@ -235,7 +247,10 @@ onBeforeUnmount(read.cancel)
           @saved="updated"
         />
       </template>
-      <ul v-if="bindings.length" class="m-0 flex list-none flex-col gap-2 p-0">
+      <ul
+        v-if="boundVersions.length"
+        class="m-0 flex list-none flex-col gap-2 p-0"
+      >
         <li
           v-for="{ item, candidate } in boundVersions"
           :key="bindingKey(item)"
@@ -265,7 +280,7 @@ onBeforeUnmount(read.cancel)
         </li>
       </ul>
       <p v-else-if="!error" class="m-0 text-sm text-text-secondary">
-        尚无工作流绑定，使用内置预测。
+        尚无工作流绑定。
       </p>
       <DtSelect
         v-if="maySave && !editingSets && (!error || dirty)"

@@ -565,3 +565,19 @@ describe('训练中轮询', () => {
     expect(wrapper.text()).toContain('这个房间还没有模型')
   })
 })
+
+it('只有仅关机模型的房间展示用途，隐藏开机评估与重训', async () => {
+  vi.mocked(hvac.listAcModels).mockResolvedValue([
+    model({
+      prediction_mode: 'shutdown',
+      status: 'not_requested',
+      serving_sets: [],
+    }),
+  ])
+  const wrapper = await open()
+  expect(wrapper.text()).toContain('仅关机')
+  expect(wrapper.text()).not.toContain('热行指标')
+  expect(
+    wrapper.findAll('button').map((button) => button.text()),
+  ).not.toContain('重训')
+})

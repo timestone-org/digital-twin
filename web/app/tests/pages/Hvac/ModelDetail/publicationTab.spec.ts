@@ -299,6 +299,9 @@ describe('点位绑定页签', () => {
       ],
     })
     const { wrapper } = await openPublication()
+    await wrapper.setProps({ mode: 'shutdown' })
+    expect(wrapper.text()).not.toContain('区域推荐')
+    expect(wrapper.text()).not.toContain('个组合已绑')
     const control = wrapper
       .findAllComponents(DtSelect)
       .find((item) => item.props('ariaLabel') === '全停至失标（分钟） 的点位')
