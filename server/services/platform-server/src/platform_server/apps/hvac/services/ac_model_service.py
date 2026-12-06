@@ -46,6 +46,7 @@ from platform_server.apps.hvac.models import (
     Room,
     Workshop,
 )
+from platform_server.apps.hvac.prediction_modes import require_startup
 from platform_server.apps.hvac.schemas import (
     AcModelCreateIn,
     AcModelPatchIn,
@@ -250,6 +251,7 @@ async def request_retrain(
     model = await ac_model_crud.lock(session, model_id)
     if model is None:
         raise ModelNotFound("模型不存在")
+    require_startup(model.prediction_mode)
     if model.status in (MODEL_STATUS_QUEUED, MODEL_STATUS_TRAINING):
         raise ModelTrainingInProgress(
             "这个模型已经排队或正在训练，重复触发只会白算一遍"
@@ -282,6 +284,7 @@ def stage_training(
     precomputed_batch_id: uuid.UUID | None = None,
 ) -> TrainMessage:
     """保存训练请求及消息。Args: session, model, precomputed_batch_id。"""
+    require_startup(model.prediction_mode)
     dispatch_id = uuid7()
     model.training_dispatch_id = dispatch_id
     message = ac_model_queue.new_message(
