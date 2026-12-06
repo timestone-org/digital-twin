@@ -125,6 +125,20 @@ def build_range_query(
     return sql, params
 
 
+async def latest_row(
+    source: HistorySource, point: PointRef
+) -> dict[str, object] | None:
+    """按单个点位的主键前缀倒序取最近的归档。Args: source, point。"""
+    rows = await source.fetch_all(
+        f"SELECT {_SELECT_COLUMNS} FROM {TABLE}"  # noqa: S608 - 固定的归档列和表
+        " WHERE source_id = CAST(:source_id AS uuid)"
+        " AND point_code = :point_code"
+        " ORDER BY ts DESC LIMIT 1",
+        {"source_id": point.source_id, "point_code": point.point_code},
+    )
+    return rows[0] if rows else None
+
+
 def build_aggregate_query(
     window: HistoryWindow,
     *,

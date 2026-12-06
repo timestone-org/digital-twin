@@ -7008,6 +7008,51 @@
         "title": "ApiResponse[ThumbnailOut]",
         "type": "object"
       },
+      "ApiResponse_Union_HistoryPointOut__NoneType__": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HistoryPointOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "details": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/FieldErrorOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Details"
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          },
+          "trace_id": {
+            "default": "",
+            "title": "Trace Id",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[Union[HistoryPointOut, NoneType]]",
+        "type": "object"
+      },
       "ApiResponse_Union_Page_ModelVersionSummaryOut___CursorPage_ModelVersionSummaryOut___": {
         "properties": {
           "code": {
@@ -44403,6 +44448,49 @@
           }
         },
         "summary": "点位历史",
+        "tags": [
+          "point-history"
+        ]
+      }
+    },
+    "/api/v1/platform/point-histories/latest": {
+      "get": {
+        "description": "返回最近采样时刻的归档，没有记录时 data 为空。",
+        "operationId": "get_latest_history_api_v1_platform_point_histories_latest_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "node_key",
+            "required": true,
+            "schema": {
+              "title": "Node Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Union_HistoryPointOut__NoneType__"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "单个点位最近保留的原始归档",
         "tags": [
           "point-history"
         ]

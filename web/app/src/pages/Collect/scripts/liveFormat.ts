@@ -31,6 +31,11 @@ const QUALITY_LABELS: Record<PointQuality, string> = {
   bad: '质量不可用',
 }
 
+/** 采样和归档记录的质量文案。 */
+export function qualityLabel(quality: PointQuality): string {
+  return QUALITY_LABELS[quality] || '质量良好'
+}
+
 const MISSING: SampleLook = {
   text: '—',
   badge: '未上报',
@@ -57,7 +62,10 @@ function numberText(value: number): string {
 }
 
 /** 值转成能显示的一行。⚠ `0` / `false` / `''` 都是合法读数，不当成「没有值」。 */
-function textOf(value: unknown, unit: string | null | undefined): string {
+export function formatPointValue(
+  value: unknown,
+  unit: string | null | undefined,
+): string {
   if (value === null) return 'null'
   if (typeof value === 'boolean') return value ? 'true' : 'false'
   const body =
@@ -113,7 +121,7 @@ export function formatSample(
   const isStale = isStreamStale || sample.state === 'stale'
   const badge = [isStale ? '陈旧' : '', quality].filter(Boolean).join(' · ')
   return {
-    text: textOf(sample.value, unit),
+    text: formatPointValue(sample.value, unit),
     badge: badge || null,
     intent: badge ? 'warning' : 'success',
     at: timeOf(sample.timestampMs, nowMs),

@@ -116,6 +116,28 @@ async def test_the_cursor_anchor_survives_a_sub_millisecond_moment(
     assert [item.value for item in second.items] == [2.0]
 
 
+async def test_latest_preserved_sample_is_independent_of_display_time(
+    history_source: ReadOnlyHistorySource, archive: ArchiveWriter
+) -> None:
+    key = await seed(archive, 3)
+    await archive.write(
+        POINT_CODE,
+        [Sample(ts=minute(9), value_text="false")],
+    )
+    found = await history_service.latest_record(history_source, key)
+    assert found is not None
+    assert found.node_key == key
+    assert found.ts == minute(9)
+    assert found.value is False
+    assert found.quality == "good"
+    assert (
+        await history_service.latest_record(
+            history_source, archive.node_key("empty")
+        )
+        is None
+    )
+
+
 async def test_buckets_come_back_from_the_real_time_bucket(
     history_source: ReadOnlyHistorySource, archive: ArchiveWriter
 ) -> None:

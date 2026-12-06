@@ -179,3 +179,22 @@ describe('整源分片实时值', () => {
     expect(state.samples.value.get('s2:PT1119')).toMatchObject({ value: 23.5 })
   })
 })
+
+it('有效的零值可在质量变坏或读数报错后核对，换源后作废', async () => {
+  const { state, sourceId } = mountLive()
+  const item = pointItem(1, 's1', 0)
+  emit([{ ...item, state: 'stale' }])
+  expect(state.lastGood.has(item.nodeKey)).toBe(false)
+  emit([item])
+  emit([{ ...item, quality: 'bad', value: 9, timestampMs: 2 }])
+  emit([{ nodeKey: item.nodeKey, state: 'error', errorMessage: '读取失败' }])
+  expect(state.lastGood.get(item.nodeKey)).toMatchObject({
+    quality: 'good',
+    value: 0,
+    timestampMs: 1,
+  })
+  expect(state.samples.value.get(item.nodeKey)?.state).toBe('error')
+  sourceId.value = 's2'
+  await nextTick()
+  expect(state.lastGood.size).toBe(0)
+})

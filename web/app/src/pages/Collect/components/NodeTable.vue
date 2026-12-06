@@ -404,6 +404,8 @@ watch(list.items, (rows) => {
     />
     <PointDetailDialog
       :point="detail"
+      :source="source"
+      :last-good="detail ? live.lastGood.get(detail.node_key) : undefined"
       :sample="detailSample"
       :stale="detailStale"
       @close="detail = null"
