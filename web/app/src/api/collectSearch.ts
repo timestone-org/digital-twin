@@ -23,7 +23,7 @@ export function searchCollectPoints(
 
 /** 按候选的稳定身份读取完整配置，避免将相似编码写入绑定。 */
 export async function resolveCollectPoint(
-  match: PointMatchOut,
+  match: Pick<PointMatchOut, 'id' | 'source_id' | 'code' | 'node_key'>,
   signal: AbortSignal,
 ): Promise<CollectPoint> {
   let page = 1

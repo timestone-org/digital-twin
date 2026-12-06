@@ -21,9 +21,13 @@ import {
 } from '@dt/ui'
 
 import TrendSurface from '@/components/trend/TrendSurface.vue'
+import { resolveCollectPoint } from '@/api/collectSearch'
+import { useRacedFetch } from '@/composables/useRacedFetch'
+import { describeError } from '@/composables/useAsyncList'
 import { POINT_PICKER_PAGE_SIZE } from '@/composables/usePointPicker'
 import { trendBucketChoices } from '@/features/trend/trendBucket'
 import { resolveTrendRange } from '@/features/trend/trendRange'
+import type { PointTrendLink } from '@/features/trend/trendLink'
 import { usePointTrend } from '../scripts/usePointTrend'
 
 /** 各档折算的说法。⚠ 与 `COLLECT_AGGREGATES` 一一对应，少一条就是下拉里少一项。 */
@@ -35,7 +39,33 @@ const AGGREGATE_LABELS: Record<string, string> = {
   count: '样本数',
 }
 
+const props = defineProps<{
+  initial?: PointTrendLink | undefined
+  initialError?: string | undefined
+}>()
 const trend = usePointTrend()
+const linked = useRacedFetch()
+
+async function openLinkedPoint(link: PointTrendLink): Promise<void> {
+  trend.range.value = link.range
+  trend.interval.value = link.interval
+  trend.aggregate.value = link.aggregate
+  await linked.run((signal) => resolveCollectPoint(link.identity, signal), {
+    ok: (point) => {
+      trend.selectPoint(point)
+      void trend.query()
+    },
+    fail: (caught) => {
+      trend.failure.value = describeError(caught)
+    },
+    settled: () => undefined,
+  })
+}
+
+function togglePoint(key: string): void {
+  linked.cancel()
+  trend.toggle(key)
+}
 
 const aggregateOptions: readonly DtSelectOption[] = COLLECT_AGGREGATES.map(
   (value) => ({ value, label: AGGREGATE_LABELS[value] ?? value }),
@@ -78,9 +108,14 @@ const footnote = computed(() => {
 
 onMounted(() => {
   void trend.picker.search()
+  trend.failure.value = props.initialError ?? null
+  if (props.initial) void openLinkedPoint(props.initial)
 })
 
-onUnmounted(trend.dispose)
+onUnmounted(() => {
+  linked.cancel()
+  trend.dispose()
+})
 </script>
 
 <template>
@@ -94,8 +129,8 @@ onUnmounted(trend.dispose)
     :failure="trend.failure.value"
     :range="trend.range.value"
     :footnote="footnote"
-    blank-hint="换个关键字搜搜看；只有开了「记录历史」的点位才画得出曲线。"
-    @toggle="trend.toggle($event)"
+    blank-hint="可更换关键词，或关闭筛选查看已停止归档点位的留存数据。"
+    @toggle="togglePoint"
     @clear="trend.clear()"
     @query="trend.query()"
     @update:range="trend.range.value = $event"

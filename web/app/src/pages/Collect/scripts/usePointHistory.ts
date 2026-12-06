@@ -2,7 +2,10 @@
 import { computed, ref, watch, onBeforeUnmount, type Ref } from 'vue'
 import type { CollectPoint, CollectHistoryAggregate } from '@dt/contracts'
 import { pointHistorySeries } from './pointHistorySeries'
-import { fetchPointAggregate } from '@/api/pointHistories'
+import {
+  fetchPointAggregate,
+  type PointAggregateQuery,
+} from '@/api/pointHistories'
 import { describeError } from '@/composables/useAsyncList'
 import { useRacedFetch } from '@/composables/useRacedFetch'
 
@@ -16,6 +19,7 @@ export function usePointHistory(point: Ref<CollectPoint | null>) {
   const windowMinutes = ref('60')
   const aggregate = ref('avg')
   const result = ref<CollectHistoryAggregate | null>(null)
+  const requested = ref<PointAggregateQuery | null>(null)
   const loading = ref(false)
   const error = ref<string | null>(null)
   const raced = useRacedFetch()
@@ -23,25 +27,23 @@ export function usePointHistory(point: Ref<CollectPoint | null>) {
   async function reload(): Promise<void> {
     raced.cancel()
     result.value = null
+    requested.value = null
     error.value = null
     loading.value = false
     const target = point.value
     if (target === null || !['float', 'int'].includes(target.data_type)) return
     loading.value = true
-    await raced.run(
-      (signal) =>
-        readHistory(
-          target.node_key,
-          windowMinutes.value,
-          aggregate.value,
-          signal,
-        ),
-      {
-        ok: (value) => (result.value = value),
-        fail: (caught) => (error.value = describeError(caught)),
-        settled: () => (loading.value = false),
-      },
+    const query = historyQuery(
+      target.node_key,
+      windowMinutes.value,
+      aggregate.value,
     )
+    requested.value = query
+    await raced.run((signal) => fetchPointAggregate(query, signal), {
+      ok: (value) => (result.value = value),
+      fail: (caught) => (error.value = describeError(caught)),
+      settled: () => (loading.value = false),
+    })
   }
   watch(
     [() => point.value?.node_key, windowMinutes, aggregate],
@@ -51,25 +53,30 @@ export function usePointHistory(point: Ref<CollectPoint | null>) {
     { immediate: true },
   )
   const series = computed(() => pointHistorySeries(point.value, result.value))
-  return { windowMinutes, aggregate, result, loading, error, series, reload }
+  return {
+    windowMinutes,
+    aggregate,
+    result,
+    requested,
+    loading,
+    error,
+    series,
+    reload,
+  }
 }
 
-function readHistory(
+function historyQuery(
   nodeKey: string,
   minutesText: string,
   aggregate: string,
-  signal: AbortSignal,
-) {
+): PointAggregateQuery {
   const minutes = Number(minutesText)
   const toMs = Date.now()
-  return fetchPointAggregate(
-    {
-      nodeKeys: [nodeKey],
-      fromMs: toMs - minutes * 60_000,
-      toMs,
-      interval: minutes <= 60 ? '1m' : '15m',
-      aggregate,
-    },
-    signal,
-  )
+  return {
+    nodeKeys: [nodeKey],
+    fromMs: toMs - minutes * 60_000,
+    toMs,
+    interval: minutes <= 60 ? '1m' : '15m',
+    aggregate,
+  }
 }

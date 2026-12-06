@@ -4,11 +4,11 @@
  *
  * ⚠ 勾选与搜索结果是两份东西：搜完下一个关键字，已经勾上的点位仍要留在清单里，
  * 否则用户会以为自己取消了勾选，而图上那条线还在。
- * ⚠ 「只看记录历史的」默认开着：没开归档的点位勾得上、查得动、永远画不出线，
- * 而现场往往几十个点位里只有几个开了归档——不筛的话满屏都是画不出的东西。
+ * 默认筛选正在归档的点位；从详情带来的已选点位始终保留。
  */
 import { computed, ref, type ComputedRef, type Ref } from 'vue'
 
+import type { CollectPoint } from '@dt/contracts'
 import type { DtChartSeries } from '@dt/ui'
 
 import { usePointPicker, type PointPicker } from '@/composables/usePointPicker'
@@ -22,7 +22,7 @@ import {
   defaultTrendRange,
   type TrendRangeValue,
 } from '@/features/trend/trendRange'
-import { toTrendItem } from './pointTrendData'
+import { distinctPointLabels, toTrendItem } from './pointTrendData'
 import {
   createPointState,
   listedItems,
@@ -32,6 +32,7 @@ import {
   pointTruncation,
   runPointQuery,
   type PointQueryChoice,
+  type PointState,
 } from './pointTrendState'
 
 /** 进来先看哪一档折算。平均是唯一一档对温度、压力这类瞬时量说得通的。 */
@@ -58,50 +59,65 @@ export interface PointTrend {
   /** 一次取消全部勾选。 */
   clear: () => void
   query: () => Promise<void>
+  selectPoint: (point: CollectPoint) => void
   dispose: () => void
 }
 
-export function usePointTrend(): PointTrend {
-  const picker = usePointPicker()
-  const state = createPointState()
-  const range = ref<TrendRangeValue>(defaultTrendRange())
-  const aggregate = ref(DEFAULT_AGGREGATE)
-  const interval = ref(TREND_BUCKET_AUTO)
+function useChosenPoints(state: PointState, picker: PointPicker) {
   const drawableOnly = ref(true)
-  const raced = useRacedFetch()
-  const choice = (): PointQueryChoice => ({
-    range: range.value,
-    aggregate: aggregate.value,
-    interval: interval.value,
-  })
-
   const selected = computed(() => state.chosen.value.map((item) => item.key))
-  const items = computed<TrendItem[]>(() =>
+  const catalog = computed(() =>
     listedItems(
       state.chosen.value,
       picker.items.value.map(toTrendItem),
       drawableOnly.value,
     ),
   )
+  return {
+    drawableOnly,
+    selected,
+    items: computed(() => distinctPointLabels(catalog.value)),
+    toggle: (key: string) => {
+      state.chosen.value = nextChosen(catalog.value, selected.value, key)
+    },
+    selectPoint: (point: CollectPoint) => {
+      state.chosen.value = [toTrendItem(point)]
+    },
+    clear: () => {
+      state.chosen.value = []
+    },
+  }
+}
 
+export function usePointTrend(): PointTrend {
+  const picker = usePointPicker()
+  const state = createPointState()
+  const selection = useChosenPoints(state, picker)
+  const range = ref<TrendRangeValue>(defaultTrendRange())
+  const aggregate = ref(DEFAULT_AGGREGATE)
+  const interval = ref(TREND_BUCKET_AUTO)
+  const raced = useRacedFetch()
+  const choice = (): PointQueryChoice => ({
+    range: range.value,
+    aggregate: aggregate.value,
+    interval: interval.value,
+  })
   return {
     picker,
-    drawableOnly,
-    items,
-    selected,
+    ...selection,
     range,
     aggregate,
     interval,
     bucket: state.bucket,
-    series: computed(() => pointSeries(state, items.value, selected.value)),
+    series: computed(() =>
+      pointSeries(state, selection.items.value, selection.selected.value),
+    ),
     loading: state.loading,
     failure: state.failure,
-    dirty: computed(() => pointDirty(state, selected.value, choice())),
+    dirty: computed(() =>
+      pointDirty(state, selection.selected.value, choice()),
+    ),
     truncation: computed(() => pointTruncation(state)),
-    toggle: (key) => {
-      state.chosen.value = nextChosen(items.value, selected.value, key)
-    },
-    clear: () => (state.chosen.value = []),
     query: () => runPointQuery(state, raced, choice()),
     dispose: () => {
       picker.dispose()

@@ -50,3 +50,33 @@ describe('台账 → 趋势分析的深链', () => {
     )
   })
 })
+
+describe('点位比较链接', () => {
+  const query = {
+    source: 'point',
+    pointId: 'point',
+    nodeKey: 'source:temperature',
+    from: '2026-08-01T00:00:00Z',
+    to: '2026-08-01T00:15:00Z',
+    interval: '1m',
+    aggregate: 'min',
+  }
+  it.each([
+    { nodeKey: 'source:' },
+    { nodeKey: ['source:temperature'] },
+    { pointId: '' },
+    { nodeKey: 's:t:x' },
+    { from: 'invalid' },
+    { to: undefined },
+    { aggregate: 'median' },
+    { interval: null },
+  ])('无效输入会说明原因并保持空选择', (over) => {
+    const result = readTrendDeepLink({ ...query, ...over })
+    expect(result.pointError).toContain('链接不完整或查询条件无效')
+    expect(result.point).toBeUndefined()
+  })
+  it('不兼容的桶宽沿用趋势分析自动档', () => {
+    const result = readTrendDeepLink({ ...query, interval: 'unsupported' })
+    expect(result.point?.interval).toBe('5s')
+  })
+})

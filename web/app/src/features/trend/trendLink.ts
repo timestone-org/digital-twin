@@ -1,12 +1,17 @@
-/**
- * @fileoverview 趋势分析页的深链契约：「谁跳过来、预选哪一张台账」只在这里
- * 定义一次，跳转方与接收方共用。
- *
- * ⚠ 两端各写一份 query 键名的字面量时，写歪一个字符不会有任何报错：跳过去了、
- * 页面也打开了，只是什么都没预选中，用户以为这个入口没做完。故跳转方一律用
- * `datasetTrendTo()`，接收方一律用 `readTrendDeepLink()`，谁都不许直接摸
- * `route.query` 里的这两个键。
- */
+/** @fileoverview 台账和采集点位进入趋势分析的站内深链。 */
+import {
+  COLLECT_AGGREGATES,
+  type CollectAggregate,
+  type CollectPoint,
+} from '@dt/contracts'
+import type { PointAggregateQuery } from '@/api/pointHistories'
+import { resolveTrendBucket } from './trendBucket'
+import {
+  TREND_RANGE_CUSTOM,
+  resolveTrendRange,
+  toIsoWindow,
+  type TrendRangeValue,
+} from './trendRange'
 
 /** 趋势分析页的两个数据源。 */
 export const TREND_SOURCES = ['point', 'dataset'] as const
@@ -36,11 +41,72 @@ export function datasetTrendTo(tableId: string): TrendLocation {
   }
 }
 
+export interface PointTrendLink {
+  identity: Pick<CollectPoint, 'id' | 'source_id' | 'code' | 'node_key'>
+  range: TrendRangeValue
+  aggregate: CollectAggregate
+  interval: string
+}
+
+/** 固定详情实际查询的窗口，点位名称和可改的寻址串由接收页重新读取。 */
+export function pointTrendTo(
+  point: CollectPoint,
+  query: PointAggregateQuery,
+): TrendLocation {
+  const { since, until } = toIsoWindow(query)
+  return {
+    path: TREND_PATH,
+    query: {
+      source: 'point',
+      pointId: point.id,
+      nodeKey: point.node_key,
+      from: since,
+      to: until,
+      interval: query.interval,
+      aggregate: query.aggregate,
+    },
+  }
+}
+
+function pointIdentity(
+  pointId: unknown,
+  nodeKey: unknown,
+): PointTrendLink['identity'] | null {
+  if (
+    typeof pointId !== 'string' ||
+    !pointId.trim() ||
+    typeof nodeKey !== 'string'
+  )
+    return null
+  const [sourceId, code, extra] = nodeKey.split(':')
+  if (!sourceId || !code || extra !== undefined) return null
+  return { id: pointId, source_id: sourceId, code, node_key: nodeKey }
+}
+
+function readPoint(query: Record<string, unknown>): PointTrendLink | null {
+  const { from, to, aggregate, interval } = query
+  const identity = pointIdentity(query.pointId, query.nodeKey)
+  if (!identity || typeof from !== 'string' || typeof to !== 'string')
+    return null
+  const range = { preset: TREND_RANGE_CUSTOM, from, to }
+  const { window } = resolveTrendRange(range)
+  const selected = COLLECT_AGGREGATES.find((value) => value === aggregate)
+  if (!window || !selected || typeof interval !== 'string') return null
+  return {
+    identity,
+    range,
+    aggregate: selected,
+    interval: resolveTrendBucket(window.toMs - window.fromMs, interval).value,
+  }
+}
+
 /** 从地址里读出来的预选。 */
 export interface TrendDeepLink {
   source: TrendSource
   /** 没带、带空串或带了重复键（`?tableId=a&tableId=b`）时为 null。 */
   tableId: string | null
+  point?: PointTrendLink
+  pointError?: string
 }
 
 /**
@@ -56,5 +122,16 @@ export function readTrendDeepLink(
   const source: TrendSource = rawSource === 'dataset' ? 'dataset' : 'point'
   const rawId = query[KEY_TABLE_ID]
   const tableId = typeof rawId === 'string' && rawId !== '' ? rawId : null
+  if (rawSource === 'point' && ('pointId' in query || 'nodeKey' in query)) {
+    const point = readPoint(query)
+    return point
+      ? { source, tableId, point }
+      : {
+          source,
+          tableId,
+          pointError:
+            '点位比较链接不完整或查询条件无效，请从点位详情重新打开。',
+        }
+  }
   return { source, tableId }
 }

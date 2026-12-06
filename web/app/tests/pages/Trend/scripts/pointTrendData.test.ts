@@ -91,7 +91,7 @@ describe('摊成勾选项', () => {
     expect(item.isDrawable).toBe(true)
   })
 
-  it('⚠ 没开归档的点位当场标出来：它永远取不到一条读数', () => {
+  it('在清单中标明当前停止归档的点位', () => {
     const item = toTrendItem(point({ archive_enabled: false }))
     expect(item.label).toContain('未记录历史')
     expect(item.isDrawable).toBe(false)
