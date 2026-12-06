@@ -6,7 +6,7 @@
  * （AC_MODEL_DESIGN §6）。轮询到终态即停，卸载时清定时器。
  * ⚠ 训练由 busy 转终态那一刻，折外预测被整体换掉：全量与分页两处都要刷新。
  */
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import type { AcModel, ModelPrediction } from '@dt/contracts'
 import { DtNotice, DtSegmented, DtTag, useConfirm, useToast } from '@dt/ui'
@@ -27,7 +27,13 @@ import WorkflowBindingPanel from './components/WorkflowBindingPanel.vue'
 import LiveTestDialog from './components/LiveTestDialog.vue'
 import { useOutOfFold } from './scripts/useOutOfFold'
 import { usePublication } from './scripts/usePublication'
-import { MODEL_STATUS_VIEW, isModelBusy } from '@/features/hvac/modelView'
+import {
+  MODEL_STATUS_VIEW,
+  isModelBusy,
+  hasStartup,
+  hasShutdown,
+  predictionModeLabel,
+} from '@/features/hvac/modelView'
 
 // 训练中的刷新间隔；一页逐条对比的行数
 const POLL_INTERVAL_MS = 5000
@@ -60,12 +66,26 @@ const model = ref<AcModel | null>(null)
 const error = ref<string | null>(null)
 const isLiveTestOpen = ref(false)
 const tab = ref<string>(TAB_METRICS)
+const startup = computed(
+  () => model.value !== null && hasStartup(model.value.prediction_mode),
+)
+const shutdown = computed(
+  () => model.value !== null && hasShutdown(model.value.prediction_mode),
+)
+const tabs = computed(() =>
+  TABS.filter(({ value }) => {
+    if (value === TAB_METRICS || value === TAB_SCHEDULE) return startup.value
+    if (value === 'shutdown-loss' || value === TAB_SHUTDOWN)
+      return shutdown.value
+    return true
+  }),
+)
 
 /** 全页唯一的组合过滤；空串 = 全部。组合键是 `+` 拼的，后端要逗号分隔。 */
 const setFilter = ref('')
 
 const outOfFold = useOutOfFold(
-  () => modelId.value,
+  () => (startup.value ? modelId.value : ''),
   () => setFilter.value,
 )
 
@@ -93,7 +113,7 @@ const predictions = useAsyncList<ModelPrediction>(
 
 // 换过滤条件必须回第一页：旧页码在新过滤下多半是空页
 watch(setFilter, () => {
-  void predictions.reloadFromFirstPage()
+  if (startup.value) void predictions.reloadFromFirstPage()
 })
 
 const statusView = computed(() =>
@@ -114,11 +134,19 @@ const backTo = computed(() =>
     : `/hvac/models?room=${model.value.room.id}`,
 )
 
-onMounted(() => {
-  void load()
-  void predictions.reload()
-  outOfFold.reload()
-})
+watch(
+  modelId,
+  () => {
+    model.value = null
+    error.value = null
+    tab.value = TAB_METRICS
+    isLiveTestOpen.value = false
+    setFilter.value = ''
+    polling.stop()
+    void load()
+  },
+  { immediate: true },
+)
 
 onBeforeUnmount(() => fetcher.cancel())
 
@@ -126,13 +154,15 @@ async function load(): Promise<void> {
   if (polling.isDisposed()) return
   await fetcher.run(() => hvac.getAcModel(modelId.value), {
     ok: (found) => {
+      const firstLoad = model.value === null
       const wasBusy = model.value ? isModelBusy(model.value) : false
       model.value = found
       error.value = null
       polling.sync(isModelBusy(found))
       // 训练刚结束这一刻，折外预测已整体换掉，两处都跟着刷新
-      if (wasBusy && !isModelBusy(found)) {
-        void predictions.reload()
+      if (firstLoad && !startup.value) tab.value = 'shutdown-loss'
+      if (startup.value && (firstLoad || (wasBusy && !isModelBusy(found)))) {
+        void predictions.reloadFromFirstPage()
         outOfFold.reload()
       }
     },
@@ -204,6 +234,9 @@ async function remove(): Promise<void> {
 
       <template v-if="model">
         <div class="flex flex-wrap items-center gap-2">
+          <DtTag size="sm">{{
+            predictionModeLabel(model.prediction_mode)
+          }}</DtTag>
           <DtTag v-if="statusView" size="sm" :intent="statusView.intent">
             {{ statusView.label }}
           </DtTag>
@@ -224,7 +257,7 @@ async function remove(): Promise<void> {
 
         <DtSegmented
           v-model="tab"
-          :options="TABS"
+          :options="tabs"
           variant="tabs"
           aria-label="模型详情页签"
         />
@@ -232,6 +265,7 @@ async function remove(): Promise<void> {
         <template v-if="tab === TAB_PUBLICATION">
           <PublicationPanel
             :publication="publication"
+            :mode="model.prediction_mode"
             @saved="toast.success('绑定已保存')"
             @unbound="toast.success('已解绑')"
             @published="toast.success('已下发一次')"
@@ -247,7 +281,7 @@ async function remove(): Promise<void> {
           v-else-if="tab === TAB_SHUTDOWN"
           :key="modelId"
           :model-id="modelId"
-          :serials="[...new Set(model.serving_sets.flat())].sort()"
+          :room-id="model.room.id"
         />
         <TrainingSchedulePanel
           v-else-if="tab === TAB_SCHEDULE"
@@ -264,7 +298,7 @@ async function remove(): Promise<void> {
         />
 
         <MetricsPanel
-          v-else
+          v-else-if="startup"
           :model="model"
           :out-of-fold="outOfFold"
           :predictions="predictions"
@@ -275,6 +309,7 @@ async function remove(): Promise<void> {
     </div>
 
     <LiveTestDialog
+      v-if="startup"
       :open="isLiveTestOpen"
       :model="model"
       @close="isLiveTestOpen = false"

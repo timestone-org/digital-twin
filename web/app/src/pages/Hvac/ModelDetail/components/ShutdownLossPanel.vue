@@ -177,7 +177,7 @@ onBeforeUnmount(() => {
         <DtDateTimeInput
           v-model="at"
           label="关机时刻"
-          hint="留空使用当前工况，历史时刻读取当时的工况，未来时刻沿用最近实测。"
+          hint="留空使用当前工况，历史时刻读取当时的工况，未来时刻请手动录入房间工况。"
         />
         <DtNumberInput
           v-model="days"

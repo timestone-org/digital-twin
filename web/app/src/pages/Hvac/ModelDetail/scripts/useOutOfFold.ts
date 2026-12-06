@@ -10,6 +10,7 @@ import {
   onBeforeUnmount,
   ref,
   shallowRef,
+  watch,
   type ComputedRef,
   type Ref,
 } from 'vue'
@@ -68,6 +69,17 @@ function usePagedRows(modelId: () => string) {
   // 卸载时也靠作废它让在途的翻页循环自己退出
   const raced = useRacedFetch()
 
+  watch(
+    modelId,
+    () => {
+      raced.cancel()
+      rows.value = []
+      total.value = 0
+      loading.value = false
+      error.value = null
+    },
+    { flush: 'sync' },
+  )
   onBeforeUnmount(() => raced.cancel())
 
   async function run(): Promise<void> {

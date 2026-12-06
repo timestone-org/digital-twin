@@ -8,6 +8,7 @@ import type { AcWorkflowBinding, AcWorkflowCandidate } from '@dt/contracts'
 import { DtSelect } from '@dt/ui'
 import * as hvac from '@/api/hvac'
 import WorkflowBindingPanel from '@/pages/Hvac/ModelDetail/components/WorkflowBindingPanel.vue'
+import { model } from '@/testing/modelFixtures'
 import { useAuthStore } from '@/stores/auth'
 
 enableAutoUnmount(afterEach)
@@ -163,5 +164,39 @@ describe('空调工作流绑定', () => {
     expect(update).toHaveBeenCalledWith('room-model', {
       bindings: [fallback, combination],
     })
+  })
+})
+
+it('仅关机可选择同房间的关机版本且保留完整组合', async () => {
+  const loss: AcWorkflowCandidate = {
+    ...VERSION,
+    kind: 'hvac_shutdown_loss',
+    serial: null,
+    running_set: ['K09', 'K10'],
+    model_version_id: 'loss-version',
+    name: '首次失标',
+  }
+  const { panel, update } = setup(WRITE_PERMISSIONS, [VERSION, loss])
+  await panel.setProps({
+    model: model({ prediction_mode: 'shutdown', serving_sets: [] }),
+  })
+  await flushPromises()
+  expect(panel.getComponent(DtSelect).props('options')).toEqual([
+    expect.objectContaining({ value: 'loss-version' }),
+  ])
+  expect(panel.text()).not.toContain('服务组合与开机工作流')
+  await chooseVersion(panel, 'loss-version')
+  const buttons = panel.findAll('button')
+  await buttons.find((button) => button.text() === '选用')?.trigger('click')
+  await buttons.find((button) => button.text() === '保存绑定')?.trigger('click')
+  expect(update).toHaveBeenCalledWith('room-model', {
+    bindings: [
+      {
+        kind: 'hvac_shutdown_loss',
+        model_version_id: 'loss-version',
+        serial: null,
+        running_set: ['K09', 'K10'],
+      },
+    ],
   })
 })

@@ -6,12 +6,15 @@
  * 是逐列比大小的活儿，同一指标钉在同一条竖线上眼睛才扫得下来。窄屏用户可以
  * 用内置切换器自己换成卡片。
  */
+import { computed } from 'vue'
 import type { DtDataColumn, DtDataViewMode, DtTableSort } from '@dt/contracts'
 import { PERMISSION_CODES } from '@dt/contracts'
 import { DtButton, DtDataView, DtHelpTip, DtTag, DtIconButton } from '@dt/ui'
 
 import PermGuard from '@/components/PermGuard.vue'
 import {
+  hasStartup,
+  predictionModeLabel,
   HOT_METRICS_HELP,
   R2_HELP,
   type ModelRow,
@@ -19,6 +22,7 @@ import {
 
 const COLUMNS: readonly DtDataColumn[] = [
   { key: 'name', label: '名称', width: '16rem', card: 'title' },
+  { key: 'purpose', label: '预测用途', width: '7rem', card: 'meta' },
   { key: 'status', label: '状态', width: '6rem' },
   { key: 'sets', label: '服务组合', width: '10rem', card: 'meta' },
   {
@@ -60,6 +64,16 @@ const props = defineProps<{
   view: DtDataViewMode
 }>()
 
+const showStartupColumns = computed(() =>
+  props.rows.some((row) => hasStartup(row.model.prediction_mode)),
+)
+const columns = computed(() =>
+  showStartupColumns.value
+    ? COLUMNS
+    : COLUMNS.filter(({ key }) =>
+        ['name', 'purpose', 'status', 'actions'].includes(key),
+      ),
+)
 const emit = defineEmits<{
   open: [row: ModelRow]
   retrain: [row: ModelRow]
@@ -74,15 +88,19 @@ const emit = defineEmits<{
   <DtDataView
     class="min-h-0 flex-1"
     :view="props.view"
-    :columns="COLUMNS"
+    :columns="columns"
     :rows="props.rows"
     :loading="props.loading"
     :error="props.error"
     :sort="props.sort"
-    :layout="{ minWidth: '72rem', cardColumns: 2, cardMinWidth: '20rem' }"
+    :layout="{
+      minWidth: showStartupColumns ? '72rem' : '40rem',
+      cardColumns: 2,
+      cardMinWidth: '20rem',
+    }"
     :empty="{
       title: '这个房间还没有模型',
-      hint: '用右上角的「新建模型」，拿它已抽出的开机事件训练一个。',
+      hint: '选择「新建模型」，配置这个房间的预测用途。',
     }"
     @retry="emit('retry')"
     @update:sort="emit('update:sort', $event)"
@@ -90,6 +108,7 @@ const emit = defineEmits<{
   >
     <template #toolbar>
       <div
+        v-if="showStartupColumns"
         class="flex flex-wrap items-center gap-x-3 gap-y-1 text-2xs text-text-secondary"
       >
         <span class="inline-flex items-center gap-1">
@@ -132,6 +151,9 @@ const emit = defineEmits<{
         </span>
       </div>
     </template>
+    <template #cell-purpose="{ row }">{{
+      predictionModeLabel(row.model.prediction_mode)
+    }}</template>
     <template #cell-status="{ row }">
       <DtTag size="sm" :intent="row.statusIntent">{{ row.statusLabel }}</DtTag>
     </template>
@@ -167,7 +189,9 @@ const emit = defineEmits<{
     </template>
     <template #cell-training="{ row }">
       <div class="flex flex-col">
-        <span :title="row.trainedTitle">{{ row.trained }}</span>
+        <span :title="row.trainedTitle">{{
+          hasStartup(row.model.prediction_mode) ? row.trained : '—'
+        }}</span>
         <span v-if="row.window" class="text-2xs text-text-disabled">
           {{ row.window }}
         </span>
@@ -185,6 +209,7 @@ const emit = defineEmits<{
         </DtButton>
         <PermGuard :codes="[PERMISSION_CODES.acManage]">
           <DtButton
+            v-if="hasStartup(row.model.prediction_mode)"
             variant="ghost"
             intent="neutral"
             size="sm"

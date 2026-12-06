@@ -4,6 +4,7 @@
  * ⚠ 训练中必须继续显示上一次的评估（半份/空数据比旧数据危险），
  * 到终态那一刻折外预测（全量与分页两处）要跟着刷新——训练把它整体换掉了。
  */
+import { reactive } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
@@ -23,12 +24,13 @@ import {
 } from '@/testing/modelFixtures'
 
 const pushMock = vi.fn()
+const detailParams = reactive({ modelId: 'm1' })
 
 vi.mock('vue-router', () => ({
   useRouter: () => ({ replace: vi.fn(), push: pushMock }),
   useRoute: () => ({
     path: '/hvac/models/m1',
-    params: { modelId: 'm1' },
+    params: detailParams,
     query: {},
   }),
   RouterLink: { template: '<a><slot /></a>' },
@@ -56,11 +58,18 @@ function signIn(codes: string[]): void {
 }
 
 beforeEach(() => {
+  detailParams.modelId = 'm1'
   setActivePinia(createPinia())
   signIn(['ac:view', 'ac:manage'])
   document.body.innerHTML = ''
   useToast().clear()
   pushMock.mockClear()
+  vi.spyOn(hvac, 'listAcUnits').mockResolvedValue({
+    items: [],
+    total: 0,
+    page: 1,
+    size: 200,
+  })
   vi.spyOn(hvac, 'getAcModel').mockResolvedValue(model())
   vi.spyOn(hvac, 'getRoomLiveReadings').mockResolvedValue(liveReadings())
   vi.spyOn(hvac, 'listModelPredictions').mockResolvedValue(
@@ -630,4 +639,66 @@ describe('操作', () => {
     expect(wrapper.text()).not.toContain('删除')
     expect(wrapper.text()).toContain('开机组合推荐')
   })
+})
+
+it.each([
+  {
+    mode: 'startup' as const,
+    buttons: ['评估', '开机组合推荐', '自动重训', '重训'],
+    hidden: ['关机失标', '提前关机'],
+  },
+  {
+    mode: 'shutdown' as const,
+    buttons: ['关机失标', '提前关机'],
+    hidden: ['评估', '开机组合推荐', '自动重训', '重训'],
+  },
+])('$mode 详情只显示对应操作及数据', async ({ mode, buttons, hidden }) => {
+  vi.mocked(hvac.getAcModel).mockResolvedValue(
+    model({
+      prediction_mode: mode,
+      status: mode === 'shutdown' ? 'not_requested' : 'ready',
+    }),
+  )
+  const wrapper = await open()
+  const labels = wrapper.findAll('button').map((button) => button.text())
+  for (const label of [...buttons, '工作流绑定', '点位绑定'])
+    expect(labels).toContain(label)
+  for (const label of hidden) expect(labels).not.toContain(label)
+  if (mode === 'shutdown') {
+    expect(hvac.listModelPredictions).not.toHaveBeenCalled()
+    expect(hvac.listAcUnits).toHaveBeenCalled()
+  } else {
+    expect(hvac.listModelPredictions).toHaveBeenCalled()
+    expect(hvac.listAcUnits).not.toHaveBeenCalled()
+  }
+})
+
+it('进入仅关机模型后，先前模型迟到的响应不能恢复开机训练数据', async () => {
+  let finish: (value: ReturnType<typeof model>) => void = () => undefined
+  vi.mocked(hvac.getAcModel)
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve
+        }),
+    )
+    .mockResolvedValueOnce(
+      model({
+        id: 'loss',
+        prediction_mode: 'shutdown',
+        status: 'not_requested',
+      }),
+    )
+  const wrapper = mount(DetailPage, { attachTo: document.body })
+  detailParams.modelId = 'loss'
+  await flushPromises()
+  finish(model({ prediction_mode: 'startup' }))
+  await flushPromises()
+  expect(
+    wrapper
+      .get('[aria-label="模型详情页签"] button[aria-pressed="true"]')
+      .text(),
+  ).toBe('关机失标')
+  expect(wrapper.text()).not.toContain('开机组合推荐')
+  expect(hvac.listModelPredictions).not.toHaveBeenCalled()
 })

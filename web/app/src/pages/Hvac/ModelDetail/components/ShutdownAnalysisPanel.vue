@@ -12,16 +12,40 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 
 import { getAcShutdownAnalysis } from '@/api/hvac'
 import { describeError } from '@/composables/useAsyncList'
+import { listRoomUnits } from '@/features/hvac/locationCatalog'
 import { useRacedFetch } from '@/composables/useRacedFetch'
 import { formatDateTime } from '@/utils/datetime'
 
-const props = defineProps<{ modelId: string; serials?: readonly string[] }>()
+const props = defineProps<{ modelId: string; roomId: string }>()
 const read = useRacedFetch()
 const target = ref('')
 const serial = ref('')
+const catalog = useRacedFetch()
+const roomSerials = ref<string[]>([])
+const catalogError = ref('')
+watch(
+  () => props.roomId,
+  (roomId) => {
+    catalog.cancel()
+    roomSerials.value = []
+    serial.value = ''
+    catalogError.value = ''
+    void catalog.run((signal) => listRoomUnits(roomId, signal), {
+      ok: (found) => {
+        roomSerials.value = found.map((unit) => unit.serial).sort()
+      },
+      fail: (caught) => {
+        catalogError.value = describeError(caught)
+      },
+      settled: () => undefined,
+    })
+  },
+  { immediate: true },
+)
+onBeforeUnmount(catalog.cancel)
 const units = computed(() => [
   { value: '', label: '整个房间' },
-  ...(props.serials ?? []).map((value) => ({ value, label: value })),
+  ...roomSerials.value.map((value) => ({ value, label: value })),
 ])
 const days = ref<number | undefined>(7)
 const margin = ref<number | undefined>(10)
@@ -94,6 +118,9 @@ onBeforeUnmount(read.cancel)
     <p class="m-0 text-sm text-text-secondary">
       按房间历史全停后的连续达标观测估算关机时刻，供调度参考。
     </p>
+    <DtNotice v-if="catalogError" intent="warning"
+      >读取房间机组失败：{{ catalogError }}</DtNotice
+    >
     <div
       class="grid gap-3"
       :class="

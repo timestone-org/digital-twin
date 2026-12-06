@@ -11,7 +11,7 @@
  * 猜哪个点位能用。
  */
 import { computed } from 'vue'
-import type { DtSelectOption } from '@dt/contracts'
+import type { AcModelPredictionMode, DtSelectOption } from '@dt/contracts'
 import {
   DtButton,
   DtNotice,
@@ -29,6 +29,7 @@ import {
   orphanedBindings,
   recommendationOptions,
 } from '@/features/hvac/publication'
+import { hasStartup, hasShutdown } from '@/features/hvac/modelView'
 import { formatSince } from '@/utils/datetime'
 import PublishResultList from './PublishResultList.vue'
 import type { PublicationController } from '../scripts/usePublication'
@@ -37,7 +38,10 @@ import type { PublicationController } from '../scripts/usePublication'
 const REGION_ROW = ' region '
 const LOSS_ROW = ' shutdown loss '
 
-const props = defineProps<{ publication: PublicationController }>()
+const props = defineProps<{
+  publication: PublicationController
+  mode?: AcModelPredictionMode | undefined
+}>()
 const emit = defineEmits<{ saved: []; unbound: []; published: [] }>()
 
 const state = computed(() => props.publication)
@@ -67,14 +71,16 @@ const rows = computed<BindingRow[]>(() => {
     nodeId: state.value.draft.value.recommendationNodeId,
   }
   const durations = durationOptions(state.value.nodes.value)
+  const loss: BindingRow = {
+    key: LOSS_ROW,
+    target: '全停至失标（分钟）',
+    dataType: 'float / double',
+    options: durations,
+    nodeId: state.value.draft.value.shutdownLossNodeId,
+  }
+  if (!hasStartup(props.mode)) return [loss]
   return [
-    {
-      key: LOSS_ROW,
-      target: '全停至失标（分钟）',
-      dataType: 'float / double',
-      options: durations,
-      nodeId: state.value.draft.value.shutdownLossNodeId,
-    },
+    ...(hasShutdown(props.mode) ? [loss] : []),
     region,
     ...state.value.servingKeys.value.map((key) => ({
       key,
@@ -141,7 +147,10 @@ async function publishNow(): Promise<void> {
   <div class="flex min-w-0 flex-col gap-3">
     <!-- ⚠ 没训练成功过的模型照样能存绑定并自动下发，写进点位的却是「无预测」
          占位值与 -1；必须说在前面 -->
-    <DtNotice v-if="!state.hasArtifact.value" intent="warning">
+    <DtNotice
+      v-if="hasStartup(mode) && !state.hasArtifact.value"
+      intent="warning"
+    >
       开机模型还没有训练成功，开机点位将收到「无预测」占位值。
     </DtNotice>
     <DtNotice
@@ -211,6 +220,7 @@ async function publishNow(): Promise<void> {
       <div class="flex items-center justify-between gap-2">
         <span class="text-xs text-text-disabled">点位绑定</span>
         <span
+          v-if="hasStartup(mode)"
           class="text-2xs"
           :class="
             state.isFullyBound.value
@@ -223,13 +233,21 @@ async function publishNow(): Promise<void> {
         </span>
       </div>
 
-      <DtNotice v-if="total === 0" intent="warning">
+      <DtNotice
+        v-if="hasStartup(mode) && hasShutdown(mode) && total === 0"
+        intent="warning"
+      >
         这个模型没有开机服务组合，仍可单独绑定全停至失标时长。
       </DtNotice>
 
       <p class="m-0 text-xs text-text-secondary">
-        全停至失标可单独发布，按当前同步实测和绑定的失标工作流计算。缺少读数或适用版本时写入
-        -1。配置开机推荐时，需同时绑定区域推荐和全部服务组合。
+        <template v-if="hasShutdown(mode)"
+          >全停至失标按同步实测和绑定的失标工作流计算，缺少读数或适用版本时写入
+          -1。</template
+        >
+        <template v-if="hasStartup(mode)"
+          >配置开机推荐时，需同时绑定区域推荐和全部服务组合。</template
+        >
       </p>
       <div
         class="grid items-center gap-x-3 gap-y-1.5"
@@ -268,7 +286,7 @@ async function publishNow(): Promise<void> {
     </section>
 
     <section
-      v-if="orphans.length > 0"
+      v-if="hasStartup(mode) && orphans.length > 0"
       class="flex flex-col gap-1 rounded-md border border-border-subtle p-3"
     >
       <span class="text-xs text-state-warning">
