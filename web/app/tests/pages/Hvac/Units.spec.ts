@@ -13,9 +13,11 @@ import * as hvac from '@/api/hvac'
 import UnitsPage from '@/pages/Hvac/Units/index.vue'
 import { useAuthStore } from '@/stores/auth'
 
+const routeQuery = vi.hoisted((): Record<string, string> => ({}))
+
 vi.mock('vue-router', () => ({
   useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
-  useRoute: () => ({ path: '/hvac/units', query: {} }),
+  useRoute: () => ({ path: '/hvac/units', query: routeQuery }),
   RouterLink: { template: '<a><slot /></a>' },
 }))
 
@@ -77,6 +79,7 @@ function signIn(codes: string[]): void {
 
 beforeEach(() => {
   setActivePinia(createPinia())
+  delete routeQuery.configure
   // ⚠ 视图偏好落在 localStorage 里：不清的话上一条用例切过的视图会带进下一条，
   // 而用例顺序是随机的
   localStorage.clear()
@@ -109,6 +112,19 @@ afterEach(() => {
   useConfirm().resolve(false)
   vi.restoreAllMocks()
 })
+
+function mockConfigurationReads(): void {
+  vi.spyOn(hvac, 'listAcDatasets').mockResolvedValue([])
+  vi.spyOn(hvac, 'listAcDataBindings').mockResolvedValue([])
+  vi.spyOn(hvac, 'getAcCompliancePolicy').mockResolvedValue({
+    non_winter: [],
+    winter: [],
+    winter_period: null,
+    effective_season: 'non_winter',
+    effective_at: '2026-01-01T00:00:00Z',
+    timezone: 'Asia/Shanghai',
+  })
+}
 
 async function render(codes: string[]) {
   signIn(codes)
@@ -185,16 +201,7 @@ describe('空调台账页', () => {
   })
 
   it('点数据与达标打开的是这一台的配置', async () => {
-    vi.spyOn(hvac, 'listAcDatasets').mockResolvedValue([])
-    vi.spyOn(hvac, 'listAcDataBindings').mockResolvedValue([])
-    vi.spyOn(hvac, 'getAcCompliancePolicy').mockResolvedValue({
-      non_winter: [],
-      winter: [],
-      winter_period: null,
-      effective_season: 'non_winter',
-      effective_at: '2026-01-01T00:00:00Z',
-      timezone: 'Asia/Shanghai',
-    })
+    mockConfigurationReads()
     const wrapper = await render(['ac:view', 'ac:manage'])
     await wrapper.find('[aria-label="数据与达标"]').trigger('click')
     await flushPromises()
@@ -377,4 +384,15 @@ describe('两种空态', () => {
     // ⚠ 断在引导原文上：「空间配置」四个字在左侧导航里也有一条同名菜单
     expect(wrapper.text()).not.toContain('再来这里逐台建档')
   })
+})
+
+it('从开机事件页按机组 ID 打开数据与达标，不依赖台账当前页', async () => {
+  mockConfigurationReads()
+  routeQuery.configure = 'other-page-unit'
+  const get = vi
+    .spyOn(hvac, 'getAcUnit')
+    .mockResolvedValue(acUnit({ id: 'other-page-unit', serial: 'K209' }))
+  await render(['ac:view', 'ac:manage'])
+  expect(get).toHaveBeenCalledWith('other-page-unit', expect.any(AbortSignal))
+  expect(document.body.textContent).toContain('数据与达标 · K209')
 })

@@ -302,7 +302,9 @@ describe('房间筛选', () => {
   it('选定房间后按房间取批次与事件', async () => {
     await open()
     await selectRoom()
-    expect(hvac.getStartupBatches).toHaveBeenCalledWith('r1')
+    expect(hvac.getStartupBatches).toHaveBeenCalledWith('r1', {
+      signal: expect.any(AbortSignal),
+    })
     expect(vi.mocked(hvac.listStartupEpisodes).mock.calls[0]?.[0]).toBe('r1')
   })
 })
@@ -488,7 +490,17 @@ describe('批次状态', () => {
 
   it('房间没绑数据源时给去处，而不是一个填了就报错的空 picker', async () => {
     vi.mocked(hvac.getStartupBatches).mockResolvedValue(
-      batches({ source_range: null }),
+      batches({
+        source_range: null,
+        source_checks: [
+          {
+            ac_unit_id: 'a1',
+            serial: 'K01',
+            status: 'missing_binding',
+            available_range: null,
+          },
+        ],
+      }),
     )
     const wrapper = await open()
     await selectRoom()

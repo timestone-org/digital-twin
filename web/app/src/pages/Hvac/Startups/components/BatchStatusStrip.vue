@@ -12,7 +12,11 @@
  * 时间窗摆着，写成「逻辑版本」会被读成每抽一次就 +1 的计数器。
  */
 import { computed } from 'vue'
-import type { SourceRange, StartupBatch } from '@dt/contracts'
+import type {
+  SourceRange,
+  StartupBatch,
+  StartupSourceCheck,
+} from '@dt/contracts'
 import { PERMISSION_CODES } from '@dt/contracts'
 import {
   DtButton,
@@ -23,6 +27,7 @@ import {
   DtTag,
 } from '@dt/ui'
 
+import SourceChecks from './SourceChecks.vue'
 import PermGuard from '@/components/PermGuard.vue'
 import {
   batchProgress,
@@ -41,12 +46,14 @@ const props = defineProps<{
   /** 要抽哪一段，UTC RFC3339；两端都是空串表示全部可用历史。 */
   from: string
   to: string
-  /** 数据源实际有数据的那一段；null 表示没绑数据源或外库不可达。 */
+  /** 整房可用历史并集；为空时由逐台诊断说明原因。 */
   sourceRange: SourceRange | null
+  sourceChecks?: StartupSourceCheck[] | null
 }>()
 
 const emit = defineEmits<{
   rebuild: []
+  retry: []
   'update:from': [value: string]
   'update:to': [value: string]
 }>()
@@ -104,19 +111,14 @@ const unmatched = computed(() => props.batch?.unmatched_exclusion_count ?? 0)
       </PermGuard>
     </div>
 
-    <!-- ⚠ 抽哪一段由这里给，不再拿上一批次的窗口顶上：那样窗口会被第一次跑的
-       取值永久钉死，用户改不动，界面上也看不出它从哪来。
-       ⚠ 这块与「有没有批次」无关：塞进 batch !== null 里，第一次抽取就没处填
-       区间，而那恰恰是最需要它的时候。档位一律 sm，与整条工具带齐平。 -->
+    <SourceChecks
+      v-if="sourceChecks || (sourceRange === null && !loading)"
+      :checks="sourceChecks ?? null"
+      :loading="loading ?? false"
+      @retry="emit('retry')"
+    />
     <PermGuard :codes="[PERMISSION_CODES.acManage]">
-      <!-- ⚠ 取不到数据源范围时不给空picker：没有上下界的区间填出来只会在提交时
-         报一个看不懂的错，不如直接说清该去哪儿绑数据源 -->
-      <template v-if="sourceRange === null && batch === null && loading" />
-      <DtNotice v-else-if="sourceRange === null" intent="warning">
-        这个房间还没有可用的数据源，抽不出开机事件。
-        先在台账页的「数据与达标」里给房间内的空调绑上数据源。
-      </DtNotice>
-      <div v-else class="flex flex-wrap items-end gap-2">
+      <div v-if="sourceRange" class="flex flex-wrap items-end gap-2">
         <div class="w-52">
           <DtDateTimeInput
             size="sm"

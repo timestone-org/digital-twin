@@ -143,6 +143,17 @@ export async function listAcUnits(
   )
 }
 
+/** 按台账 ID 读取配置目标，包含完整房间和车间信息。 */
+export async function getAcUnit(
+  id: string,
+  signal?: AbortSignal,
+): Promise<AcUnit> {
+  return requestData<AcUnit>(
+    `/ac-units/${encodeURIComponent(id)}`,
+    onPlatform({ signal }),
+  )
+}
+
 export interface AcUnitInput {
   serial: string
   name: string

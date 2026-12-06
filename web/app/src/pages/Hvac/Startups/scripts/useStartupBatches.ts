@@ -7,10 +7,11 @@
  * 数据安全得多——半份数据看起来是完整的，没有任何迹象说明它只抽到一半
  * （AC_STARTUP_DESIGN §5）。
  */
-import { computed, ref, type ComputedRef, type Ref } from 'vue'
+import { onScopeDispose, computed, ref, type ComputedRef, type Ref } from 'vue'
 import type {
   CombinationCoverage,
   SourceRange,
+  StartupSourceCheck,
   StartupBatch,
   StartupRebuildResult,
 } from '@dt/contracts'
@@ -24,8 +25,9 @@ export interface StartupBatchesView {
   coverage: Ref<CombinationCoverage[]>
   /** 指纹对不上：现在屏幕上这份数据是按**另一套规则**算出来的。 */
   isStale: Ref<boolean>
-  /** 外库实际有数据的那一段；null 表示没绑数据源或外库此刻不可达。 */
+  /** 整房可用历史并集；为空时由逐台诊断说明原因。 */
   sourceRange: Ref<SourceRange | null>
+  sourceChecks: Ref<StartupSourceCheck[] | null>
   /** 有没有算过。没算过与该重算，要人做的事不同。 */
   hasBatch: ComputedRef<boolean>
   isRunning: ComputedRef<boolean>
@@ -49,6 +51,7 @@ interface BatchesState {
   coverage: Ref<CombinationCoverage[]>
   isStale: Ref<boolean>
   sourceRange: Ref<SourceRange | null>
+  sourceChecks: Ref<StartupSourceCheck[] | null>
   loading: Ref<boolean>
   rebuilding: Ref<boolean>
   error: Ref<string | null>
@@ -67,17 +70,20 @@ export function useStartupBatches(roomId: () => string): StartupBatchesView {
     coverage: ref<CombinationCoverage[]>([]),
     isStale: ref(false),
     sourceRange: ref<SourceRange | null>(null),
+    sourceChecks: ref<StartupSourceCheck[] | null>(null),
     loading: ref(false),
     rebuilding: ref(false),
     error: ref<string | null>(null),
     raced: useRacedFetch(),
     loadedRoom: null,
   }
+  onScopeDispose(state.raced.cancel, true)
   return {
     current: state.current,
     coverage: state.coverage,
     isStale: state.isStale,
     sourceRange: state.sourceRange,
+    sourceChecks: state.sourceChecks,
     loading: state.loading,
     rebuilding: state.rebuilding,
     error: state.error,
@@ -97,6 +103,7 @@ function clear(state: BatchesState): void {
   state.coverage.value = []
   state.isStale.value = false
   state.sourceRange.value = null
+  state.sourceChecks.value = null
   state.loadedRoom = null
 }
 
@@ -109,6 +116,8 @@ function clear(state: BatchesState): void {
 async function load(state: BatchesState): Promise<void> {
   const room = state.roomId()
   if (room === '') {
+    state.raced.cancel()
+    state.loading.value = false
     clear(state)
     return
   }
@@ -117,16 +126,21 @@ async function load(state: BatchesState): Promise<void> {
     state.error.value = null
   }
   state.loading.value = true
-  await state.raced.run(() => hvac.getStartupBatches(room), {
+  await state.raced.run((signal) => hvac.getStartupBatches(room, { signal }), {
     ok: (found) => {
       state.current.value = found.current
       state.coverage.value = found.coverage
       state.isStale.value = found.is_stale
       state.sourceRange.value = found.source_range
+      state.sourceChecks.value = found.source_checks ?? null
       state.error.value = null
       state.loadedRoom = room
     },
-    fail: (caught) => (state.error.value = describeError(caught)),
+    fail: (caught) => {
+      state.sourceRange.value = null
+      state.sourceChecks.value = null
+      state.error.value = describeError(caught)
+    },
     settled: () => (state.loading.value = false),
   })
 }
