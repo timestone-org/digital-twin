@@ -2,7 +2,14 @@
 import { useAuthStore } from '@/stores/auth'
 import { PERMISSION_CODES } from '@dt/contracts'
 import { useConfirm, useToast } from '@dt/ui'
-import { computed, ref, shallowRef, type Ref, type ShallowRef } from 'vue'
+import {
+  computed,
+  ref,
+  shallowRef,
+  watch,
+  type Ref,
+  type ShallowRef,
+} from 'vue'
 import { blank, clone, signature, drawingSignature } from './mutations'
 import { SAMPLE } from './sample'
 import type { Drawing, ExportFormat } from './types'
@@ -34,6 +41,11 @@ export function createState() {
     isNewOpen = ref(false),
     newTitle = ref('未命名层级图'),
     useSample = ref(false)
+  watch(saving.projectId, () => {
+    mode.value = 'edit'
+    drawing.value = null
+    isHistoryOpen.value = false
+  })
   const busy = computed(
     () => projects.loading.value || compute.busy.value || files.busy.value,
   )
@@ -98,8 +110,6 @@ export class Controller {
     document.title = this.state.newTitle.value
     await this.state.projects.create(document)
     this.state.isNewOpen.value = false
-    this.state.mode.value = 'edit'
-    this.state.drawing.value = null
   }
   duplicate = async () => {
     this.state.editor.applyDrafts()
@@ -109,16 +119,13 @@ export class Controller {
       ...clone(document),
       title: `${document.title.slice(0, 75)} · 副本`,
     })
-    this.state.mode.value = 'edit'
   }
   remove = async () => {
     if (!(await this.state.projects.remove())) return
-    this.state.editor.document.value = null
-    this.state.saving.projectId.value = ''
-    this.state.drawing.value = null
-    this.state.mode.value = 'edit'
+    this.state.saving.install(null)
     const first = this.state.projects.items.value[0]
     if (first) await this.state.projects.open(first.id)
+    if (!this.state.saving.projectId.value) await this.state.address.showList()
   }
   arrange = async () => {
     this.state.editor.applyDrafts()
@@ -171,11 +178,7 @@ export class Controller {
     const file = selected[0]
     if (!file) return
     const document = await this.state.files.importFile(file)
-    if (document) {
-      await this.state.projects.create(document)
-      this.state.mode.value = 'edit'
-      this.state.drawing.value = null
-    }
+    if (document) await this.state.projects.create(document)
   }
   history = async () => {
     await this.state.saving.flush()

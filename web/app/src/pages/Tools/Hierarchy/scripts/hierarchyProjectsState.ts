@@ -3,14 +3,21 @@ import * as api from '@/api/hierarchy'
 import { useRacedFetch } from '@/composables/useRacedFetch'
 import type { HierarchyVersion } from '@dt/contracts'
 import { useConfirm } from '@dt/ui'
-import { onBeforeUnmount, ref, shallowRef } from 'vue'
+import { computed, onBeforeUnmount, ref, shallowRef } from 'vue'
 import type { GraphDocument } from './types'
 import { useHierarchyProjectList } from './useHierarchyProjectList'
 import type { useHierarchySaving } from './useHierarchySaving'
 
+interface ProjectOpenOptions {
+  saveCurrent?: boolean
+  onError?: (error: unknown) => void
+}
+
 export function createState(saving: ReturnType<typeof useHierarchySaving>) {
   const versions = shallowRef<HierarchyVersion[]>([])
-  const loading = ref(false)
+  const reading = ref(false),
+    writing = ref(false)
+  const loading = computed(() => reading.value || writing.value)
   const error = ref('')
   const projectRequest = useRacedFetch()
   const historyRequest = useRacedFetch()
@@ -24,6 +31,8 @@ export function createState(saving: ReturnType<typeof useHierarchySaving>) {
   return {
     ...list,
     versions,
+    reading,
+    writing,
     loading,
     error,
     projectRequest,
@@ -44,12 +53,13 @@ export class Controller {
       this.state.historyRequest.cancel()
     })
   }
-  open = async (id: string) => {
-    if (!this.state.alive) return
-    this.state.loading.value = true
+  open = async (id: string, options: ProjectOpenOptions = {}) => {
+    if (!this.state.alive || this.state.writing.value) return
+    this.state.reading.value = true
     await this.state.projectRequest.run(
       async (signal) => {
-        await this.state.saving.flush()
+        if (options.saveCurrent !== false) await this.state.saving.flush()
+        signal.throwIfAborted()
         return api.getProject(id, signal)
       },
       {
@@ -57,12 +67,16 @@ export class Controller {
           this.state.saving.install(project)
           this.state.error.value = ''
         },
-        fail: this.state.fail,
+        fail: options.onError ?? this.state.fail,
         settled: () => {
-          if (this.state.alive) this.state.loading.value = false
+          if (this.state.alive) this.state.reading.value = false
         },
       },
     )
+  }
+  cancelRead = () => {
+    this.state.projectRequest.cancel()
+    this.state.reading.value = false
   }
   reloadCurrent = async () => {
     if (
@@ -72,7 +86,7 @@ export class Controller {
     )
       return
     const id = this.state.saving.projectId.value
-    this.state.loading.value = true
+    this.state.reading.value = true
     await this.state.projectRequest.run(
       (signal) => api.getProject(id, signal),
       {
@@ -82,7 +96,7 @@ export class Controller {
         },
         fail: this.state.fail,
         settled: () => {
-          this.state.loading.value = false
+          this.state.reading.value = false
         },
       },
     )
@@ -90,7 +104,7 @@ export class Controller {
   create = async (document: GraphDocument) => {
     if (!this.state.alive) return
     if (this.state.loading.value) return
-    this.state.loading.value = true
+    this.state.writing.value = true
     this.state.projectRequest.cancel()
     try {
       await this.state.saving.flush()
@@ -101,13 +115,13 @@ export class Controller {
         await this.state.refresh()
       }
     } finally {
-      if (this.state.alive) this.state.loading.value = false
+      if (this.state.alive) this.state.writing.value = false
     }
   }
   remove = async () => {
     if (this.state.loading.value || !this.state.alive) return false
     const id = this.state.saving.projectId.value
-    this.state.loading.value = true
+    this.state.writing.value = true
     try {
       const confirmed = await this.state.confirm.ask({
         title: '删除层级图项目？',
@@ -124,7 +138,7 @@ export class Controller {
       await this.state.refresh()
       return true
     } finally {
-      if (this.state.alive) this.state.loading.value = false
+      if (this.state.alive) this.state.writing.value = false
     }
   }
   loadHistory = async () => {
@@ -144,7 +158,7 @@ export class Controller {
   restore = async (target: number) => {
     if (!this.state.alive || this.state.loading.value) return
     const id = this.state.saving.projectId.value
-    this.state.loading.value = true
+    this.state.writing.value = true
     try {
       const confirmed = await this.state.confirm.ask({
         title: '恢复保存版本？',
@@ -167,7 +181,7 @@ export class Controller {
         return true
       }
     } finally {
-      if (this.state.alive) this.state.loading.value = false
+      if (this.state.alive) this.state.writing.value = false
     }
   }
 }

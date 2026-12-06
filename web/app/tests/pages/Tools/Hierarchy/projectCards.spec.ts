@@ -6,7 +6,11 @@ import Projects from '../../../../src/pages/Tools/Hierarchy/components/Hierarchy
 import { useHierarchyDocument } from '../../../../src/pages/Tools/Hierarchy/scripts/useHierarchyDocument'
 import { useHierarchySaving } from '../../../../src/pages/Tools/Hierarchy/scripts/useHierarchySaving'
 import { useHierarchyProjects } from '../../../../src/pages/Tools/Hierarchy/scripts/useHierarchyProjects'
-import { harness } from '../../../../src/testing/hierarchyHarness'
+import {
+  deferred,
+  harness,
+  project,
+} from '../../../../src/testing/hierarchyHarness'
 
 afterEach(() => {
   localStorage.clear()
@@ -54,13 +58,16 @@ it('项目卡片自身可点击，名称和版本不再包含独立按钮', asyn
 
 it('加载期间整卡禁用，表格视图保留项目和版本信息', async () => {
   const { parent, wrapper } = setup()
-  parent.state.loading.value = true
+  const loading = deferred<Awaited<ReturnType<typeof api.getProject>>>()
+  vi.spyOn(api, 'getProject').mockReturnValueOnce(loading.promise)
+  const opening = parent.state.open('water')
   await wrapper.vm.$nextTick()
   const card = wrapper.get('.dt-data-view__grid > button')
   expect(card.attributes('disabled')).toBeDefined()
   await card.trigger('click')
   expect(wrapper.emitted('open')).toBeUndefined()
-  parent.state.loading.value = false
+  loading.resolve({ ...project('water', 34), title: '水', node_count: 10 })
+  await opening
   await wrapper.get('[aria-label="表格视图"]').trigger('click')
   expect(wrapper.text()).toContain('水')
   expect(wrapper.get('tbody').text()).toContain('10 个')

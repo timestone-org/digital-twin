@@ -13,13 +13,14 @@ import {
   DtFilePicker,
   DtNumberInput,
 } from '@dt/ui'
+import { BizError } from '@/api/client'
 import * as api from '@/api/hierarchy'
 import { useAuthStore } from '@/stores/auth'
 import HierarchyPage from '../../../../src/pages/Tools/Hierarchy/index.vue'
 import HierarchyToolbar from '../../../../src/pages/Tools/Hierarchy/components/HierarchyToolbar.vue'
 import HierarchyCanvas from '../../../../src/pages/Tools/Hierarchy/components/HierarchyCanvas.vue'
 import HierarchyInspector from '../../../../src/pages/Tools/Hierarchy/components/HierarchyInspector.vue'
-import { project } from '../../../../src/testing/hierarchyHarness'
+import { deferred, project } from '../../../../src/testing/hierarchyHarness'
 import { WorkerFake } from '../../../../src/testing/hierarchyWorkerFake'
 vi.mock('@/api/hierarchy')
 const effects = {
@@ -116,7 +117,7 @@ afterEach(() => {
   vi.resetAllMocks()
   localStorage.clear()
 })
-async function setup(write = true) {
+async function setup(write = true, url = '/tools/hierarchy') {
   const pinia = createPinia()
   setActivePinia(pinia)
   useAuthStore().user = user(write)
@@ -128,7 +129,7 @@ async function setup(write = true) {
       { path: '/profile', component: { template: '<div>个人中心</div>' } },
     ],
   })
-  await router.push('/tools/hierarchy')
+  await router.push(url)
   await router.isReady()
   const wrapper = mount(
     defineComponent({
@@ -152,6 +153,145 @@ function button(wrapper: ReturnType<typeof mount>, text: string) {
   if (!found) throw new Error(`按钮不存在：${text}`)
   return found
 }
+
+it('打开第二个层级图项目成功后把其 ID 写入地址', async () => {
+  stored.push({ ...project('project-2'), title: '第二个项目' })
+  const wrapper = await setup(true, '/tools/hierarchy?theme=light#canvas')
+  await button(wrapper, '第二个项目').trigger('click')
+  await flushPromises()
+
+  expect(button(wrapper, '第二个项目').attributes('aria-pressed')).toBe('true')
+  expect(wrapper.vm.$route.query).toEqual({
+    theme: 'light',
+    project: 'project-2',
+  })
+  expect(wrapper.vm.$route.hash).toBe('#canvas')
+  wrapper.unmount()
+})
+
+it('按书签直接打开不在首屏列表里的层级图项目', async () => {
+  const second = project('project-2')
+  second.document.title = '书签中的项目'
+  stored.push(second)
+  const list = deferred<Awaited<ReturnType<typeof api.listProjects>>>()
+  vi.mocked(api.listProjects).mockReturnValueOnce(list.promise)
+
+  const wrapper = await setup(false, '/tools/hierarchy?project=project-2')
+  expect(wrapper.get('[aria-label="层级图工具栏"]').text()).toContain(
+    '书签中的项目',
+  )
+  const first = project()
+  list.resolve({ items: [first], page: 1, size: 20, total: 2 })
+  await flushPromises()
+  expect(api.getProject).toHaveBeenCalledExactlyOnceWith(
+    'project-2',
+    expect.any(AbortSignal),
+  )
+  wrapper.unmount()
+})
+
+it.each([
+  [42501, 404],
+  [40106, 403],
+])('书签项目不可查看（%s）时可返回列表', async (code, status) => {
+  vi.mocked(api.getProject).mockRejectedValueOnce(
+    new BizError(code, '项目不存在或不可访问', status, 'missing-project'),
+  )
+  const wrapper = await setup(false, '/tools/hierarchy?project=missing')
+
+  expect(wrapper.text()).toContain('该项目已删除或当前账号无权查看。')
+  expect(wrapper.find('[aria-label="层级图工具栏"]').exists()).toBe(false)
+  await button(wrapper, '返回项目列表').trigger('click')
+  await flushPromises()
+  expect(wrapper.vm.$route.query['project']).toBeUndefined()
+  expect(wrapper.text()).not.toContain('当前账号无权查看')
+  await button(wrapper, '蒸汽计量系统').trigger('click')
+  await flushPromises()
+  expect(wrapper.vm.$route.query['project']).toBe('project-1')
+  wrapper.unmount()
+})
+
+it('临时读取失败可以用书签重试', async () => {
+  vi.mocked(api.getProject).mockRejectedValueOnce(
+    new BizError(50001, '服务忙', 503, 'temporarily-unavailable'),
+  )
+  const wrapper = await setup(false, '/tools/hierarchy?project=project-1')
+  expect(wrapper.text()).toContain('暂时无法打开该项目。服务忙')
+  await button(wrapper, '重新打开').trigger('click')
+  await flushPromises()
+  expect(wrapper.find('[aria-label="层级图工具栏"]').exists()).toBe(true)
+  wrapper.unmount()
+})
+
+it('空的项目地址有可恢复提示，且不会打开列表第一项', async () => {
+  const wrapper = await setup(false, '/tools/hierarchy?project=')
+  expect(wrapper.text()).toContain('层级图项目地址无效。')
+  expect(api.getProject).not.toHaveBeenCalled()
+  wrapper.unmount()
+})
+
+it('快速切换项目地址时，较早的结果不会覆盖当前画布', async () => {
+  const second = project('project-2')
+  second.document.title = '当前项目'
+  stored.push(second)
+  const wrapper = await setup(false)
+  await button(wrapper, '生成层级图').trigger('click')
+  await flushPromises()
+  expect(wrapper.find('img[alt="标准计量层级图"]').exists()).toBe(true)
+  const stale = deferred<HierarchyProject>()
+  vi.mocked(api.getProject).mockReturnValueOnce(stale.promise)
+
+  await wrapper.vm.$router.replace('/tools/hierarchy?project=slow')
+  await flushPromises()
+  const signal = vi.mocked(api.getProject).mock.lastCall?.[1]
+  await wrapper.vm.$router.replace('/tools/hierarchy?project=project-2')
+  await flushPromises()
+  stale.resolve(project('slow'))
+  await flushPromises()
+
+  expect(signal?.aborted).toBe(true)
+  expect(wrapper.vm.$route.query['project']).toBe('project-2')
+  expect(wrapper.get('[aria-label="层级图工具栏"]').text()).toContain(
+    '当前项目',
+  )
+  expect(wrapper.find('img[alt="标准计量层级图"]').exists()).toBe(false)
+  wrapper.unmount()
+})
+
+it('修改项目地址时先保存，保存失败可保留草稿或确认切换', async () => {
+  stored.push({ ...project('project-2'), title: '第二个项目' })
+  const wrapper = await setup()
+  await wrapper.get('.hierarchy-node').trigger('keydown', { key: 'Enter' })
+  await wrapper
+    .getComponent(HierarchyInspector)
+    .get('textarea')
+    .setValue('待保存节点')
+  await button(wrapper, '应用修改').trigger('click')
+  vi.mocked(api.saveProject).mockRejectedValue(new Error('保存失败'))
+  const url = '/tools/hierarchy?project=project-2'
+  const canceled = wrapper.vm.$router.replace(url)
+  await flushPromises()
+  expect(useConfirm().pending.value?.title).toBe('仍有未保存的层级图')
+  useConfirm().resolve(false)
+  await canceled
+  expect(wrapper.vm.$route.query['project']).toBe('project-1')
+  expect(
+    wrapper.getComponent(HierarchyInspector).get('textarea').element.value,
+  ).toBe('待保存节点')
+
+  const confirmed = wrapper.vm.$router.replace(url)
+  await flushPromises()
+  expect(useConfirm().pending.value?.title).toBe('仍有未保存的层级图')
+  useConfirm().resolve(true)
+  await confirmed
+  await flushPromises()
+  expect(button(wrapper, '第二个项目').attributes('aria-pressed')).toBe('true')
+  expect(vi.mocked(api.saveProject).mock.calls.map(([id]) => id)).toEqual([
+    'project-1',
+    'project-1',
+  ])
+  wrapper.unmount()
+})
 
 it('关闭守卫等待保存时页面已销毁，迟到的失败不会弹出旧草稿确认', async () => {
   const wrapper = await setup()

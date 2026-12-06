@@ -20,6 +20,7 @@ export function useHierarchyProjects(
     setQuery: state.setQuery,
     goToPage: state.goToPage,
     open: controller.open,
+    cancelRead: controller.cancelRead,
     reloadCurrent: controller.reloadCurrent,
     create: controller.create,
     remove: controller.remove,

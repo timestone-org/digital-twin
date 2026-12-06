@@ -12,6 +12,7 @@ export function useHierarchyPage() {
     available: state.available,
     checking: state.checking,
     availabilityError: state.availabilityError,
+    address: state.address,
     mode: state.mode,
     drawing: state.drawing,
     busy: state.busy,
