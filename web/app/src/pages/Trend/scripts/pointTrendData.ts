@@ -14,13 +14,12 @@ import type { TrendItem } from '@/features/trend/trendSeries'
 
 /**
  * 把一个采集点位摊成勾选项。
- * ⚠ 没开归档的点位要在名字上标出来：它勾得上、也查得动，只是**永远**取不到
- * 一条读数。不标的话那条空曲线会被读成「这段时间设备停了」。
+ * 停止归档的点位也可查此前记录，标签指明的是当前归档状态。
  * @param point 采集点位
  */
 export function toTrendItem(point: CollectPoint): TrendItem {
   const unit = point.unit === null ? '' : `（${point.unit}）`
-  const mark = point.archive_enabled ? '' : ' · 未记录历史'
+  const mark = point.archive_enabled ? '' : ' · 当前未记录历史'
   return {
     key: point.node_key,
     label: `${point.name}${unit}${mark}`,
@@ -28,6 +27,18 @@ export function toTrendItem(point: CollectPoint): TrendItem {
     isDrawable: point.archive_enabled,
     holdMs: point.archive_max_interval_ms,
   }
+}
+
+/** 不同数据源可有同名点，选择和图例用同一身份区分它们。 */
+export function distinctPointLabels(items: readonly TrendItem[]): TrendItem[] {
+  const counts = new Map<string, number>()
+  for (const item of items)
+    counts.set(item.label, (counts.get(item.label) ?? 0) + 1)
+  return items.map((item) =>
+    counts.get(item.label) === 1
+      ? item
+      : { ...item, label: `${item.label} · ${item.key}` },
+  )
 }
 
 /** 一个点位一段窗口的读数。 */

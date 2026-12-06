@@ -5,6 +5,7 @@
  *
  * ⚠ 「两个源的读码互不蕴含」是产品判断：只有一个码的账号该看得到自己那一半。
  */
+import { ref } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
@@ -30,14 +31,19 @@ import * as histories from '@/api/pointHistories'
 import TrendPage from '@/pages/Trend/index.vue'
 import { useAuthStore } from '@/stores/auth'
 
-const query = vi.hoisted(() => {
-  const holder: { value: Record<string, unknown> } = { value: {} }
-  return holder
-})
+const query = ref<Record<string, unknown>>({})
 
 vi.mock('vue-router', () => ({
   useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
-  useRoute: () => ({ path: '/trend', query: query.value }),
+  useRoute: () => ({
+    path: '/trend',
+    get query() {
+      return query.value
+    },
+    get fullPath() {
+      return JSON.stringify(query.value)
+    },
+  }),
   RouterLink: { template: '<a><slot /></a>' },
 }))
 
@@ -259,8 +265,101 @@ describe('深链', () => {
   })
 })
 
+describe('从点位详情进入比较', () => {
+  const link = {
+    source: 'point',
+    pointId: 'p2',
+    nodeKey: 's2:p1',
+    from: '2026-08-24T02:15:00.000Z',
+    to: '2026-08-24T02:30:00.000Z',
+    interval: '1m',
+    aggregate: 'max',
+  }
+
+  it('链接中的对象已删除时说明原因，手工选择后仍可查询', async () => {
+    signIn([PERMISSION_CODES.collectView])
+    query.value = link
+    const wrapper = await open()
+    expect(wrapper.text()).toContain('点位已不存在')
+    expect(histories.fetchPointAggregate).not.toHaveBeenCalled()
+    await wrapper.get('input[type="checkbox"]').setValue(true)
+    await wrapper.get('button[aria-label="查询"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('点位已不存在')
+    expect(histories.fetchPointAggregate).toHaveBeenCalledWith(
+      expect.objectContaining({ nodeKeys: ['s1:p1'] }),
+      expect.any(AbortSignal),
+    )
+  })
+
+  it('快速切换到同一路由的新链接丢弃旧点位确认结果', async () => {
+    signIn([PERMISSION_CODES.collectView])
+    query.value = link
+    let finish: (() => void) | undefined
+    vi.mocked(collect.listPoints).mockImplementation((args) => {
+      if (args?.sourceId === 's2')
+        return new Promise((resolve) => {
+          finish = () =>
+            resolve(
+              pointPage([
+                point({ id: 'p2', source_id: 's2', node_key: 's2:p1' }),
+              ]),
+            )
+        })
+      return Promise.resolve(pointPage([point()]))
+    })
+    const wrapper = await open()
+    expect(finish).toBeDefined()
+    query.value = { ...link, pointId: 'p1', nodeKey: 's1:p1' }
+    await flushPromises()
+    finish?.()
+    await flushPromises()
+    expect(histories.fetchPointAggregate).toHaveBeenCalledTimes(1)
+    expect(wrapper.get('[data-test="chart"]').text()).toBe('s1:p1')
+  })
+
+  it('按稳定身份打开已停止归档的同名点，追加第二个点时保留原窗口、桶宽和统计方式', async () => {
+    signIn([PERMISSION_CODES.collectView])
+    const sourcePoint = point({
+      id: 'p2',
+      source_id: 's2',
+      node_key: 's2:p1',
+      archive_enabled: false,
+    })
+    const other = point()
+    query.value = link
+    vi.mocked(collect.listPoints).mockImplementation((args) =>
+      Promise.resolve(
+        pointPage(args?.sourceId === 's2' ? [sourcePoint] : [other]),
+      ),
+    )
+    const wrapper = await open()
+    const expected = {
+      nodeKeys: ['s2:p1'],
+      fromMs: Date.parse('2026-08-24T02:15:00.000Z'),
+      toMs: Date.parse('2026-08-24T02:30:00.000Z'),
+      interval: '1m',
+      aggregate: 'max',
+    }
+    expect(histories.fetchPointAggregate).toHaveBeenCalledWith(
+      expected,
+      expect.any(AbortSignal),
+    )
+    const choices = wrapper.findAll('input[type="checkbox"]')
+    expect(choices).toHaveLength(2)
+    expect(choices[0]?.element).toHaveProperty('checked', true)
+    await choices[1]?.setValue(true)
+    await wrapper.get('button[aria-label="查询"]').trigger('click')
+    await flushPromises()
+    expect(histories.fetchPointAggregate).toHaveBeenLastCalledWith(
+      { ...expected, nodeKeys: ['s2:p1', 's1:p1'] },
+      expect.any(AbortSignal),
+    )
+  })
+})
+
 describe('点位历史那一面', () => {
-  it('⚠ 没开归档的点位默认筛掉：它勾得上、查得动，却永远画不出一条线', async () => {
+  it('默认筛选当前已启用归档的点位', async () => {
     signIn([PERMISSION_CODES.collectView])
     vi.mocked(collect.listPoints).mockResolvedValue(
       pointPage([point({ archive_enabled: false })]),

@@ -1,6 +1,11 @@
 /** @fileoverview 详情弹窗接线：完整时间、陈旧提示、历史空态与关闭。 */
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import {
+  enableAutoUnmount,
+  flushPromises,
+  mount,
+  RouterLinkStub,
+} from '@vue/test-utils'
 import type { CollectPoint, CollectSourceRuntime } from '@dt/contracts'
 import PointDetailDialog from '@/pages/Collect/components/PointDetailDialog.vue'
 import {
@@ -62,13 +67,31 @@ it('陈旧读数有完整日期，关闭历史记录后仍可查旧历史', asyn
       },
       stale: true,
     },
-    global: { stubs: { teleport: true, DtLineChart: true } },
+    global: {
+      stubs: { teleport: true, DtLineChart: true, RouterLink: RouterLinkStub },
+    },
   })
   await flushPromises()
   expect(wrapper.text()).toContain('陈旧')
   expect(wrapper.text()).toContain('2026')
   expect(wrapper.text()).toContain('仍可查看此前已保存的历史')
   expect(wrapper.text()).toContain('历史结果未完整返回')
+  const link = wrapper.getComponent(RouterLinkStub)
+  const sent = vi.mocked(fetchPointAggregate).mock.lastCall?.[0]
+  if (!sent) throw new Error('缺少详情历史请求')
+  expect(link.text()).toContain('在趋势分析中比较')
+  expect(link.props('to')).toEqual({
+    path: '/trend',
+    query: {
+      source: 'point',
+      pointId: 'p1',
+      nodeKey: 's1:p1',
+      from: new Date(sent.fromMs).toISOString(),
+      to: new Date(sent.toMs).toISOString(),
+      interval: '1m',
+      aggregate: 'avg',
+    },
+  })
   await wrapper.find('button[aria-label="关闭"]').trigger('click')
   expect(wrapper.emitted('close')).toHaveLength(1)
 })
@@ -82,7 +105,9 @@ it('非数值点位不会发起数值聚合查询', async () => {
       sample: undefined,
       stale: false,
     },
-    global: { stubs: { teleport: true, DtLineChart: true } },
+    global: {
+      stubs: { teleport: true, DtLineChart: true, RouterLink: RouterLinkStub },
+    },
   })
   await flushPromises()
   expect(wrapper.text()).toContain('非数值类型')

@@ -1,6 +1,8 @@
 <script setup lang="ts">
 /** @fileoverview 点位实时状态、采集配置与历史趋势的只读详情。 */
 import { computed } from 'vue'
+import { RouterLink } from 'vue-router'
+import { pointTrendTo } from '@/features/trend/trendLink'
 import type {
   CollectPoint,
   CollectSource,
@@ -32,6 +34,12 @@ const props = defineProps<{
 const emit = defineEmits<{ close: [] }>()
 const pointRef = computed(() => props.point)
 const history = usePointHistory(pointRef)
+const compareLink = computed(() => {
+  const read = history.requested.value
+  return props.point && read?.nodeKeys[0] === props.point.node_key
+    ? pointTrendTo(props.point, read)
+    : null
+})
 const numeric = computed(
   () =>
     props.point !== null && ['float', 'int'].includes(props.point.data_type),
@@ -119,6 +127,13 @@ const aggregateOptions = [
             :options="aggregateOptions"
             label="统计方式"
           />
+          <RouterLink
+            v-if="compareLink"
+            :to="compareLink"
+            class="inline-flex items-center rounded-md px-2 py-1 text-sm text-accent-on-surface underline"
+          >
+            在趋势分析中比较
+          </RouterLink>
           <DtIconButton
             variant="outline"
             :loading="history.loading.value"
