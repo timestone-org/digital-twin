@@ -1,7 +1,14 @@
 <script setup lang="ts">
 /** @fileoverview 生成记录、状态轮询、产物下载与警告。 */
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
-import { RouterLink } from 'vue-router'
+import {
+  computed,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  shallowRef,
+  watch,
+} from 'vue'
+import { RouterLink, useRoute } from 'vue-router'
 import {
   DtButton,
   DtCursorPager,
@@ -37,6 +44,13 @@ const trail = ref<readonly (string | undefined)[]>([undefined])
 const error = ref<string | null>(null)
 const loading = ref(false)
 const selected = ref<ReportRender | null>(null)
+const route = useRoute()
+const renderId = computed(() =>
+  typeof route.query.render === 'string' ? route.query.render : undefined,
+)
+const templateId = computed(() =>
+  typeof route.query.template === 'string' ? route.query.template : undefined,
+)
 const view = useViewMode('report-renders')
 const raced = useRacedFetch()
 const catalog = useRacedFetch()
@@ -57,10 +71,20 @@ const labels = {
   failed: '失败',
 }
 let timer: ReturnType<typeof setInterval> | undefined
+
+function fetchRows(after: string | undefined, signal: AbortSignal) {
+  const id = renderId.value
+  return id
+    ? api
+        .getReportRender(id, signal)
+        .then((row) => ({ items: [row], next: null, has_more: false }))
+    : api.listReportRenders(after, templateId.value, signal)
+}
+
 async function reload(after = current.value): Promise<void> {
   loading.value = true
   error.value = null
-  await raced.run(() => api.listReportRenders(after), {
+  await raced.run((signal) => fetchRows(after, signal), {
     ok: (page) => {
       rows.value = page.items
       next.value = page.next
@@ -73,8 +97,20 @@ async function reload(after = current.value): Promise<void> {
     },
   })
 }
+
+watch(
+  [renderId, templateId],
+  () => {
+    rows.value = []
+    trail.value = [undefined]
+    next.value = null
+    selected.value = null
+    void reload()
+  },
+  { immediate: true },
+)
+
 onMounted(() => {
-  void reload()
   void catalog.run(() => api.listReportChoices(), {
     ok: (items) => {
       templateNames.value = Object.fromEntries(
@@ -85,7 +121,7 @@ onMounted(() => {
     settled: () => undefined,
   })
   timer = setInterval(() => {
-    if (active.value) void reload()
+    if (active.value && !loading.value) void reload()
   }, 2000)
 })
 onBeforeUnmount(() => {
@@ -160,6 +196,21 @@ function forgetDownload(id: string): void {
       />
     </template>
     <div class="flex h-full min-h-0 flex-col gap-3">
+      <div
+        v-if="renderId || templateId"
+        class="flex items-center gap-3 text-sm"
+      >
+        <span v-if="renderId">当前生成记录</span>
+        <span v-else-if="templateId">
+          模板：{{ templateNames[templateId] ?? templateId }}
+        </span>
+        <RouterLink
+          class="text-accent-on-surface underline"
+          to="/reports/renders"
+        >
+          查看全部记录
+        </RouterLink>
+      </div>
       <DtDataView
         v-model:view="view"
         class="min-h-0 flex-1"
@@ -177,8 +228,9 @@ function forgetDownload(id: string): void {
           <RouterLink
             v-if="row.template_id"
             :to="`/reports/templates/${row.template_id}`"
-            >{{ templateNames[row.template_id] ?? row.template_id }}</RouterLink
           >
+            {{ templateNames[row.template_id] ?? row.template_id }}
+          </RouterLink>
           <span v-else>Word 导入</span>
         </template>
         <template #cell-period="{ row }">{{
@@ -213,8 +265,9 @@ function forgetDownload(id: string): void {
             size="sm"
             icon="activity"
             @click="selected = row"
-            >{{ row.error || `${row.warnings.length} 条提示` }}</DtButton
           >
+            {{ row.error || `${row.warnings.length} 条提示` }}
+          </DtButton>
         </template>
         <template #cell-actions="{ row }">
           <PermGuard :codes="[PERMISSION_CODES.reportRender]">
@@ -231,6 +284,7 @@ function forgetDownload(id: string): void {
         </template>
       </DtDataView>
       <DtCursorPager
+        v-if="!renderId"
         class="shrink-0"
         aria-label="报告生成记录翻页"
         :page="pageNumber"

@@ -90,6 +90,9 @@ it('含 Word 水印旋转角时真实 Umo 仍能挂载正文页', async () => {
     await vi.waitFor(() => {
       expect(wrapper.find('.report-data-node').exists()).toBe(true)
     })
+    await wrapper.setProps({ disabled: true })
+    await wrapper.setProps({ disabled: false })
+    expect(wrapper.emitted('update:modelValue')).toBeUndefined()
     await wrapper.get('.report-data-node').trigger('click')
     const expression = wrapper
       .findAllComponents(DtInput)

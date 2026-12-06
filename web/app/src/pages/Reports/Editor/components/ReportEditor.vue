@@ -7,7 +7,7 @@ import type {
   UmoEditorInstance,
   UmoEditorOptions,
 } from '@umoteam/editor'
-import type { Editor as TiptapEditor } from '@tiptap/core'
+import type { Editor as TiptapEditor, EditorEvents } from '@tiptap/core'
 import '@umoteam/editor/style'
 import type {
   ReportBody,
@@ -274,15 +274,24 @@ function initialOptions(): UmoEditorOptions {
 const options = initialOptions()
 
 function onCreated(payload: UmoCreatedPayload | undefined): void {
+  tiptap.value?.off('update', onDocumentUpdate)
   tiptap.value = payload?.editor ?? null
+  tiptap.value?.on('update', onDocumentUpdate)
 }
 
-function onChanged(): void {
+function onDocumentUpdate({
+  transaction,
+  appendedTransactions,
+}: EditorEvents['update']): void {
+  // Tiptap 切换只读也会发 update，只有正文事务可以回写草稿。
+  if (
+    !transaction.docChanged &&
+    !appendedTransactions.some((item) => item.docChanged)
+  )
+    return
   const json = editorRef.value?.getJSON()
   if (!json) return
   const document = documentFrom(json)
-  // ⚠ 切只读等动作也会触发 changed：正文语义没变就不回写，否则草稿换成 Umo 的
-  // 键序后整页被判成「有未保存修改」，刚发起的试算也被判成过期
   if (canonicalDocument(document) === canonicalDocument(props.modelValue))
     return
   emitted = JSON.stringify(document)
@@ -340,6 +349,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  tiptap.value?.off('update', onDocumentUpdate)
   themeObserver?.disconnect()
   if (previousTheme === null)
     document.documentElement.removeAttribute(THEME_ATTRIBUTE)
@@ -372,7 +382,6 @@ defineExpose({ insert, signatures })
       ref="editorRef"
       v-bind="options"
       @created="onCreated"
-      @changed="onChanged"
       @changed:page-size="onPageSize"
       @changed:page-orientation="onPageOrientation"
       @changed:page-margin="onPageMargin"

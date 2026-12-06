@@ -1,4 +1,5 @@
 /** @fileoverview 报告页面的列表、创建、轮询与权限门禁。 */
+import { reactive } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -25,14 +26,26 @@ import { BizError } from '@/api/client'
 import Templates from '@/pages/Reports/Templates/index.vue'
 import Renders from '@/pages/Reports/Renders/index.vue'
 import Schedules from '@/pages/Reports/Schedules/index.vue'
+import { RouterLink, useRoute } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 
 const routing = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }))
-vi.mock('vue-router', () => ({
-  useRouter: () => routing,
-  useRoute: () => ({ path: '/reports', query: {}, params: {} }),
-  RouterLink: { template: '<a><slot /></a>' },
-}))
+vi.mock('vue-router', () => {
+  const route = reactive<{
+    path: string
+    query: Record<string, string | undefined>
+    params: Record<string, string>
+  }>({
+    path: '/reports',
+    query: {},
+    params: {},
+  })
+  return {
+    useRouter: () => routing,
+    useRoute: () => route,
+    RouterLink: { props: ['to'], template: '<a><slot /></a>' },
+  }
+})
 const stamp = '2026-08-01T00:00:00.000Z'
 function summary(): ReportTemplateSummary {
   return {
@@ -89,6 +102,7 @@ function signIn(permissions: string[]): void {
   auth.accessToken = 'test-token'
 }
 beforeEach(() => {
+  Object.assign(useRoute().query, { render: undefined, template: undefined })
   vi.spyOn(api, 'listReportChoices').mockResolvedValue([summary()])
   setActivePinia(createPinia())
   signIn(['report:view'])
@@ -252,12 +266,20 @@ describe('报告页面', () => {
 
     pager.vm.$emit('next')
     await flushPromises()
-    expect(api.listReportRenders).toHaveBeenLastCalledWith('cursor')
+    expect(api.listReportRenders).toHaveBeenLastCalledWith(
+      'cursor',
+      undefined,
+      expect.any(AbortSignal),
+    )
     expect(pager.props('page')).toBe(2)
 
     pager.vm.$emit('prev')
     await flushPromises()
-    expect(api.listReportRenders).toHaveBeenLastCalledWith(undefined)
+    expect(api.listReportRenders).toHaveBeenLastCalledWith(
+      undefined,
+      undefined,
+      expect.any(AbortSignal),
+    )
     expect(pager.props('page')).toBe(1)
     wrapper.unmount()
   })
@@ -739,4 +761,123 @@ it('没有提示也没有错误的记录不摆一颗「0 条提示」按钮', as
       .some((button) => button.text() === '0 条提示'),
   ).toBe(false)
   wrapper.unmount()
+})
+
+it('只读取刚提交的任务，跟踪直到显示该任务的失败原因', async () => {
+  vi.useFakeTimers()
+  Object.assign(useRoute().query, { render: 'j2' })
+  const other = vi.spyOn(api, 'listReportRenders').mockResolvedValue({
+    items: [job('succeeded')],
+    next: null,
+    has_more: false,
+  })
+  const details = vi
+    .spyOn(api, 'getReportRender')
+    .mockResolvedValueOnce({ ...job(), id: 'j2', period: '2026-09' })
+    .mockResolvedValue({
+      ...job('failed'),
+      id: 'j2',
+      period: '2026-09',
+      error: '报告取数失败',
+    })
+  const wrapper = mount(Renders, { global: { stubs: { teleport: true } } })
+  try {
+    await flushPromises()
+    expect(wrapper.text()).toContain('排队中')
+    expect(wrapper.text()).toContain('查看全部记录')
+    expect(wrapper.text()).not.toContain('2026-08')
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(wrapper.text()).toContain('报告取数失败')
+    expect(details).toHaveBeenLastCalledWith('j2', expect.any(AbortSignal))
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(details).toHaveBeenCalledTimes(2)
+    expect(other).not.toHaveBeenCalled()
+  } finally {
+    wrapper.unmount()
+  }
+})
+
+it('按定时规则给出的模板筛选生成记录', async () => {
+  Object.assign(useRoute().query, { template: 'r1' })
+  const renders = vi.spyOn(api, 'listReportRenders').mockResolvedValue({
+    items: [job('succeeded')],
+    next: null,
+    has_more: false,
+  })
+  const wrapper = mount(Renders, { global: { stubs: { teleport: true } } })
+  try {
+    await flushPromises()
+    expect(renders).toHaveBeenCalledWith(
+      undefined,
+      'r1',
+      expect.any(AbortSignal),
+    )
+    expect(wrapper.text()).toContain('查看全部记录')
+  } finally {
+    wrapper.unmount()
+  }
+})
+
+it('定时规则的已生成报告期链接包含对应模板筛选', async () => {
+  const rule: ReportSchedule = {
+    id: 's2',
+    template_id: 'r1',
+    name: '指定报告',
+    granularity: 'month',
+    delay_hours: 24,
+    is_enabled: true,
+    row_version: 1,
+    last_run_period: '2026-08',
+    created_at: stamp,
+    updated_at: stamp,
+  }
+  vi.spyOn(api, 'listReportSchedules').mockResolvedValue({
+    items: [rule],
+    page: 1,
+    size: 20,
+    total: 1,
+  })
+  vi.spyOn(api, 'reportRuntime').mockResolvedValue({
+    is_schedule_enabled: true,
+    timezone: 'UTC',
+  })
+  const wrapper = mount(Schedules, { global: { stubs: { teleport: true } } })
+  try {
+    await flushPromises()
+    const link = wrapper
+      .findAllComponents(RouterLink)
+      .find((item) => item.text() === '2026-08')
+    expect(link?.props('to')).toEqual({
+      path: '/reports/renders',
+      query: { template: 'r1' },
+    })
+  } finally {
+    wrapper.unmount()
+  }
+})
+
+it('切换任务时丢弃旧详情回执', async () => {
+  Object.assign(useRoute().query, { render: 'j1' })
+  let respond: (row: ReportRender) => void = () => {
+    throw new Error('任务请求未发出')
+  }
+  const pending = new Promise<ReportRender>((resolve) => {
+    respond = resolve
+  })
+  const details = vi
+    .spyOn(api, 'getReportRender')
+    .mockReturnValueOnce(pending)
+    .mockResolvedValue({ ...job('succeeded'), id: 'j2', period: '2026-09' })
+  const wrapper = mount(Renders, { global: { stubs: { teleport: true } } })
+  try {
+    expect(details).toHaveBeenCalledWith('j1', expect.any(AbortSignal))
+    Object.assign(useRoute().query, { render: 'j2' })
+    await flushPromises()
+    respond({ ...job('failed'), error: '上一任务失败' })
+    await flushPromises()
+    expect(wrapper.text()).toContain('2026-09')
+    expect(wrapper.text()).not.toContain('上一任务失败')
+  } finally {
+    wrapper.unmount()
+  }
 })

@@ -146,7 +146,10 @@ describe('报告 HTTP 契约', () => {
     fetcher.mockImplementation(
       responseFor({ ...render, imported: null, preview: null }),
     )
-    await reports.getReportRender(id)
+    await reports.getReportRender('nested/resource?query')
+    expect(fetcher.mock.calls.at(-1)?.[0]).toContain(
+      '/report-renders/nested%2Fresource%3Fquery',
+    )
     fetcher.mockImplementation(
       responseFor({ is_schedule_enabled: true, timezone: 'UTC' }),
     )

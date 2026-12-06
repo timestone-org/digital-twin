@@ -29,7 +29,6 @@ vi.mock('@umoteam/editor', async () => {
     },
     emits: [
       'created',
-      'changed',
       'changed:pageSize',
       'changed:pageOrientation',
       'changed:pageMargin',
@@ -44,6 +43,12 @@ vi.mock('@umoteam/editor', async () => {
         isRecord(initial) ? initial : { type: 'doc' },
       )
       let pending: Record<string, unknown> | null = null
+      let onUpdate:
+        | ((event: {
+            transaction: { docChanged: boolean }
+            appendedTransactions: []
+          }) => void)
+        | undefined
       const chain = {
         focus: () => chain,
         insertContent: (node: Record<string, unknown>) => {
@@ -60,7 +65,10 @@ vi.mock('@umoteam/editor', async () => {
               content: [...content, pending],
             }
             pending = null
-            emit('changed')
+            onUpdate?.({
+              transaction: { docChanged: true },
+              appendedTransactions: [],
+            })
           }
           return true
         },
@@ -75,7 +83,19 @@ vi.mock('@umoteam/editor', async () => {
         setWatermark: umo.setWatermark,
       })
       umo.emit = emit as (event: string, payload?: unknown) => void
-      onMounted(() => emit('created', { editor: { chain: () => chain } }))
+      onMounted(() =>
+        emit('created', {
+          editor: {
+            chain: () => chain,
+            on: (_event: 'update', listener: typeof onUpdate) => {
+              onUpdate = listener
+            },
+            off: () => {
+              onUpdate = undefined
+            },
+          },
+        }),
+      )
       return () =>
         h('div', { class: 'umo-stub' }, JSON.stringify(document.value))
     },

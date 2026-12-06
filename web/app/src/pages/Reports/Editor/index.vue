@@ -277,8 +277,8 @@ async function generate(): Promise<void> {
   error.value = ''
   isBusy.value = true
   try {
-    await api.generateReport(id.value, period.value)
-    await router.push('/reports/renders')
+    const job = await api.generateReport(id.value, period.value)
+    await router.push({ path: '/reports/renders', query: { render: job.id } })
   } catch (caught) {
     error.value = describeError(caught)
   } finally {
