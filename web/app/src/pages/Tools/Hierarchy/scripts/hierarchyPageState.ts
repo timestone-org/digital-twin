@@ -110,8 +110,6 @@ export class Controller {
     document.title = this.state.newTitle.value
     await this.state.projects.create(document)
     this.state.isNewOpen.value = false
-    this.state.mode.value = 'edit'
-    this.state.drawing.value = null
   }
   duplicate = async () => {
     this.state.editor.applyDrafts()
@@ -121,13 +119,10 @@ export class Controller {
       ...clone(document),
       title: `${document.title.slice(0, 75)} · 副本`,
     })
-    this.state.mode.value = 'edit'
   }
   remove = async () => {
     if (!(await this.state.projects.remove())) return
     this.state.saving.install(null)
-    this.state.drawing.value = null
-    this.state.mode.value = 'edit'
     const first = this.state.projects.items.value[0]
     if (first) await this.state.projects.open(first.id)
     if (!this.state.saving.projectId.value) await this.state.address.showList()
@@ -183,11 +178,7 @@ export class Controller {
     const file = selected[0]
     if (!file) return
     const document = await this.state.files.importFile(file)
-    if (document) {
-      await this.state.projects.create(document)
-      this.state.mode.value = 'edit'
-      this.state.drawing.value = null
-    }
+    if (document) await this.state.projects.create(document)
   }
   history = async () => {
     await this.state.saving.flush()
