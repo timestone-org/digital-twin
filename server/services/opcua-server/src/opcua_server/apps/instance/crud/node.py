@@ -3,7 +3,7 @@
 import uuid
 from collections.abc import Collection
 
-from sqlalchemy import Select, func, select
+from sqlalchemy import Select, String, case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.db import CrudBase
@@ -133,8 +133,20 @@ class NodeCrud(CrudBase[Node]):
         statement = select(Node).where(Node.instance_id == instance_id)
         if keyword:
             pattern = f"%{keyword.lower()}%"
+            node_id = (
+                case(
+                    (Node.identifier_kind == "numeric", "ns=2;i="),
+                    else_="ns=2;s=",
+                )
+                + Node.identifier
+            )
             statement = statement.where(
-                func.lower(Node.browse_name).like(pattern)
+                or_(
+                    func.lower(Node.browse_name).like(pattern),
+                    func.lower(Node.identifier).like(pattern),
+                    node_id == keyword,
+                    Node.id.cast(String) == keyword.lower(),
+                )
             )
         return statement
 

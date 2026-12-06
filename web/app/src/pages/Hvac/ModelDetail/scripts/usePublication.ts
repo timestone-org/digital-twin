@@ -3,7 +3,7 @@
  *
  * 状态在 `publicationState.ts`，动作在 `publicationActions.ts`。
  */
-import { onScopeDispose, watch } from 'vue'
+import { onScopeDispose } from 'vue'
 import type { AcModel } from '@dt/contracts'
 
 import { emptyDraft } from '@/features/hvac/publication'
@@ -30,17 +30,10 @@ export function usePublication(
   )
   onScopeDispose(dispose)
 
-  // 换实例就换节点清单
-  watch(
-    () => state.draft.value.instanceId,
-    (instanceId) => {
-      void actions.loadNodes(instanceId)
-    },
-  )
-
   /** 选实例。⚠ 换实例必须清掉已选的点位：那些 node_id 属于旧实例。 */
   function selectInstance(instanceId: string): void {
     if (state.draft.value.instanceId === instanceId) return
+    state.nodeLabels.value = new Map()
     state.draft.value = {
       ...emptyDraft(),
       instanceId,

@@ -129,8 +129,11 @@ export async function listNodes(
 export async function getNode(
   instanceId: string,
   nodeId: string,
+  signal?: AbortSignal,
 ): Promise<OpcuaNode> {
-  return await opcua<OpcuaNode>(`/instances/${instanceId}/nodes/${nodeId}`)
+  return await opcua<OpcuaNode>(`/instances/${instanceId}/nodes/${nodeId}`, {
+    signal,
+  })
 }
 
 export async function createNode(

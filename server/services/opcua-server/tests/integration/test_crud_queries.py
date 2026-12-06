@@ -174,17 +174,18 @@ async def test_node_keyword_filter_matches_browse_name(
                 instance_id=owner.id,
                 browse_name=name,
                 node_class="variable",
-                identifier=name,
+                identifier=f"sensor-{name}",
                 data_type="double",
             ),
         )
     await session.flush()
-    statement = node_crud.build_query(instance_id=owner.id, keyword="temp")
-    rows, total = await node_crud.list_page(
-        session, statement=statement, offset=0, limit=PAGE_LIMIT
-    )
-    assert total == 1
-    assert rows[0].browse_name == "Temperature"
+    for keyword in ("temp", "sensor-temperature", "ns=2;s=sensor-Temperature"):
+        statement = node_crud.build_query(instance_id=owner.id, keyword=keyword)
+        rows, total = await node_crud.list_page(
+            session, statement=statement, offset=0, limit=PAGE_LIMIT
+        )
+        assert total == 1, keyword
+        assert rows[0].browse_name == "Temperature"
 
 
 async def test_type_query_filters_by_kind(session: AsyncSession) -> None:

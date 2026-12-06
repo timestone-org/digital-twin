@@ -9,7 +9,6 @@ import type {
   AcModelPublication,
   ModelPublishResult,
   OpcuaInstance,
-  OpcuaNode,
 } from '@dt/contracts'
 
 import { formatSet } from '@/features/hvac/modelView'
@@ -25,9 +24,7 @@ export function createPublicationState() {
     draft: ref<PublicationDraft>(emptyDraft()),
     saved: shallowRef<AcModelPublication | null>(null),
     instances: shallowRef<readonly OpcuaInstance[]>([]),
-    nodes: shallowRef<readonly OpcuaNode[]>([]),
-    /** 节点太多被截断了。⚠ 必须说出来，静默截断会让人以为那个点位不存在。 */
-    isNodeListTruncated: ref(false),
+    nodeLabels: shallowRef(new Map<string, string>()),
     isLoading: ref(false),
     isSaving: ref(false),
     isPublishing: ref(false),
