@@ -64,7 +64,7 @@ const props = defineProps<{
   prim: Twin2dIcoPrim
   /** 节点实例、父级盒尺寸与本次挂载的实例前缀。 */
   ctx: Twin2dPaintCtx
-  /** 素材地址解析槽；不给即「未注入」，`asset` 一档整枝不渲染。 */
+  /** 素材库图标解析槽，缺省走应用壳配置。 */
   resolveIcon?: Twin2dIconResolver
 }>()
 

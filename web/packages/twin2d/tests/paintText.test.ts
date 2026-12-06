@@ -567,6 +567,28 @@ describe('resolveIcoSrc 的四来源', () => {
     ).toEqual({ kind: 'none' })
   })
 
+  it.each([
+    'https://cdn.example.test/icon.png',
+    'HTTPS://cdn.example.test/icon.svg?token=abc%2B123#glyph',
+  ])('HTTPS 图标无需素材库解析即可使用原地址 %s', (url) => {
+    expect(resolveIcoSrc({ kind: 'asset', ref: url })).toEqual({
+      kind: 'asset',
+      url,
+    })
+  })
+
+  it.each([
+    '//cdn.example.test/icon.png',
+    'http://cdn.example.test/icon.png',
+    'https:///cdn.example.test/icon.png',
+    'https://[invalid',
+    'https://user:pass@cdn.example.test/icon.png',
+    'javascript:noop()',
+    'data:text/html,example',
+  ])('不把无效或不受支持的输入用作图标地址 %s', (ref) => {
+    expect(resolveIcoSrc({ kind: 'asset', ref })).toEqual({ kind: 'none' })
+  })
+
   it('draw 一档带出 viewBox 与逐笔几何', () => {
     const src: Twin2dIcoSrc = {
       kind: 'draw',

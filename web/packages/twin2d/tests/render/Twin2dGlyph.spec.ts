@@ -201,6 +201,15 @@ describe('asset 档', () => {
     expect(wrapper.get('img').attributes('src')).toBe('/oss/icons/asset:7f3a')
   })
 
+  it('素材库未解析到的 HTTPS 图片地址仍渲染成图标', () => {
+    const url = 'https://cdn.example.test/pump.svg?sig=a%2Bb%2F#icon'
+    const src: Twin2dIcoSrc = { kind: 'asset', ref: `  ${url}  ` }
+
+    const wrapper = render({ src }, () => '')
+
+    expect(wrapper.get('img').attributes('src')).toBe(url)
+  })
+
   // ⚠ 空 src 的 <img> 会让浏览器把当前页地址重新请求一遍；这一档该整枝不渲染，
   // 「图标为什么没了」由诊断面板说，不是靠一个空壳暗示
   it('未注入解析槽时整枝不渲染，不留一个空 src', () => {
