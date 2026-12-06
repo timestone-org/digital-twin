@@ -78,7 +78,10 @@ export const listReportRenders = (
     options({ query: { after, limit: 20, template_id: templateId }, signal }),
   )
 export const getReportRender = (id: string, signal?: AbortSignal) =>
-  requestData<ReportRenderDetail>(`/report-renders/${id}`, options({ signal }))
+  requestData<ReportRenderDetail>(
+    `/report-renders/${encodeURIComponent(id)}`,
+    options({ signal }),
+  )
 export const downloadReport = (id: string, signal?: AbortSignal) =>
   requestBytes(`/report-renders/${id}/files`, options({ signal }))
 export const listReportSchedules = (page = 1) =>

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 /** @fileoverview 定时生成规则与真实运行开关。 */
 import { computed, onMounted, ref } from 'vue'
+import { RouterLink } from 'vue-router'
 import {
   DtButton,
   DtDataView,
@@ -240,9 +241,20 @@ async function remove(id: string): Promise<void> {
             {{ row.is_enabled ? '已启用' : '已停用' }}
           </DtTag>
         </template>
-        <template #cell-last="{ row }">{{
-          row.last_run_period ?? '尚未生成'
-        }}</template>
+        <template #cell-last="{ row }">
+          <RouterLink
+            v-if="row.last_run_period"
+            class="text-accent-on-surface underline"
+            :aria-label="`查看 ${row.name} 对应模板的生成记录`"
+            :to="{
+              path: '/reports/renders',
+              query: { template: row.template_id },
+            }"
+          >
+            {{ row.last_run_period }}
+          </RouterLink>
+          <span v-else>尚未生成</span>
+        </template>
         <template #cell-actions="{ row }">
           <PermGuard :codes="[PERMISSION_CODES.reportSchedule]">
             <DtIconButton

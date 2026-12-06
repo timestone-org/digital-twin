@@ -34,6 +34,7 @@ vi.mock('@/pages/Reports/Editor/components/ReportEditor.vue', async () => {
   }
 })
 
+const routing = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }))
 vi.mock('vue-router', () => {
   const route = reactive({
     path: '/reports/templates/r1',
@@ -42,7 +43,7 @@ vi.mock('vue-router', () => {
   })
   return {
     useRoute: () => route,
-    useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+    useRouter: () => routing,
     onBeforeRouteLeave: vi.fn(),
     onBeforeRouteUpdate: vi.fn(),
     RouterLink: { template: '<a><slot /></a>' },
@@ -357,6 +358,10 @@ it('保存、试算、生成及配置修改走完整页面接线', async () => {
   expect(wrapper.text()).toContain('正文显示 2026-08 的试算数据')
   await click('生成已保存模板')
   expect(api.generateReport).toHaveBeenCalledWith('r1', '2026-08')
+  expect(routing.push).toHaveBeenCalledWith({
+    path: '/reports/renders',
+    query: { render: 'j1' },
+  })
   wrapper.findComponent(DtSelect).vm.$emit('update:modelValue', 'year')
   wrapper.findComponent(DtCheckbox).vm.$emit('update:modelValue', false)
   wrapper
