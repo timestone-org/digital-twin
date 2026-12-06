@@ -21,6 +21,7 @@ import type {
   AcTrainingScheduleInput,
   AcWinterPeriod,
   AcWorkflowBinding,
+  AcWorkflowBindingAssessment,
   AcWorkflowCandidate,
   AcModel,
   AcModelPublication,
@@ -336,7 +337,15 @@ const SHAPES: Record<string, Record<string, true>> = {
     serial: true,
     running_set: true,
     model_version_id: true,
+    assessment: true,
   } satisfies Keys<AcWorkflowBinding>,
+  AcWorkflowBindingAssessmentOut: {
+    is_eligible: true,
+    reason: true,
+    name: true,
+    version: true,
+    pipeline_id: true,
+  } satisfies Keys<AcWorkflowBindingAssessment>,
   AcWorkflowCandidateOut: {
     pipeline_id: true,
     evaluation_mae: true,

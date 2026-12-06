@@ -693,6 +693,65 @@
         "title": "AcUnitUpdateIn",
         "type": "object"
       },
+      "AcWorkflowBindingAssessmentOut": {
+        "description": "固定版本对当前预测配置的适用性。",
+        "properties": {
+          "is_eligible": {
+            "title": "Is Eligible",
+            "type": "boolean"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "pipeline_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pipeline Id"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "required": [
+          "is_eligible"
+        ],
+        "title": "AcWorkflowBindingAssessmentOut",
+        "type": "object"
+      },
       "AcWorkflowBindingIn": {
         "additionalProperties": false,
         "description": "房间、机组或服务组合的固定版本。",
@@ -737,8 +796,18 @@
         "type": "object"
       },
       "AcWorkflowBindingOut": {
-        "description": "当前固定版本。",
+        "description": "当前固定版本及其适用性。",
         "properties": {
+          "assessment": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AcWorkflowBindingAssessmentOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "kind": {
             "$ref": "#/components/schemas/WorkflowKind"
           },

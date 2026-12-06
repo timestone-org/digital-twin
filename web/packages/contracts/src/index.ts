@@ -695,6 +695,7 @@ export type {
   AcTrainingScheduleInput,
   AcWinterPeriod,
   AcWorkflowBinding,
+  AcWorkflowBindingAssessment,
   AcWorkflowBindingInput,
   AcWorkflowBindingsInput,
   AcWorkflowCandidate,

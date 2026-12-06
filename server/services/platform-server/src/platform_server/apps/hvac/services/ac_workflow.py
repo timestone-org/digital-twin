@@ -38,6 +38,7 @@ from platform_server.apps.hvac.prediction_modes import (
     require_startup,
 )
 from platform_server.apps.hvac.schemas.ac_workflow_binding import (
+    AcWorkflowBindingAssessmentOut,
     AcWorkflowBindingIn,
     AcWorkflowBindingOut,
     AcWorkflowBindingsIn,
@@ -234,15 +235,64 @@ def _serving_groups(model: AcModel) -> set[tuple[str, ...]]:
 
 
 async def list_bindings(
-    session: AsyncSession, model_id: uuid.UUID
+    session: AsyncSession,
+    model_id: uuid.UUID,
+    timezone: str,
+    *,
+    show_metadata: bool,
 ) -> list[AcWorkflowBindingOut]:
-    """查给空调详情页。"""
-    if await ac_model_crud.get(session, model_id) is None:
+    """读取绑定及当前适用状态。"""
+    model = await ac_model_crud.get(session, model_id)
+    if model is None:
         raise ModelNotFound("模型不存在")
+    items = await _bindings(session, model_id)
+    if not items:
+        return []
+    configuration = await load_configuration(
+        session, model.room_id, timezone=timezone, rules=ExtractionRules()
+    )
+    versions = await regressions_by_id(
+        session, {item.model_version_id for item in items}
+    )
     return [
-        AcWorkflowBindingOut.model_validate(item.model_dump())
-        for item in await _bindings(session, model_id)
+        _assessed_binding(
+            item,
+            versions.get(item.model_version_id),
+            model,
+            configuration,
+            show_metadata=show_metadata,
+        )
+        for item in items
     ]
+
+
+def _assessed_binding(
+    item: AcWorkflowBindingIn,
+    version: FrozenRegression | None,
+    model: AcModel,
+    configuration: RoomConfiguration,
+    *,
+    show_metadata: bool,
+) -> AcWorkflowBindingOut:
+    """以推理使用的规则评估绑定，不加载工件或读取现场数据。"""
+    reason = None
+    try:
+        _validated_version(
+            version, item, model, configuration, _serving_groups(model)
+        )
+    except ModelConfigInvalid as error:
+        reason = error.message
+    metadata = version if show_metadata else None
+    assessment = AcWorkflowBindingAssessmentOut(
+        is_eligible=reason is None,
+        reason=reason,
+        name=metadata.name if metadata else None,
+        version=metadata.version if metadata else None,
+        pipeline_id=metadata.pipeline_id if metadata else None,
+    )
+    return AcWorkflowBindingOut.model_validate(
+        {**item.model_dump(), "assessment": assessment}
+    )
 
 
 async def list_candidates(
@@ -331,13 +381,28 @@ async def save_bindings(
     await lock_regressions(session, version_ids)
     versions = await regressions_by_id(session, version_ids)
     for item in payload.bindings:
-        _resolve(versions, item, model, configuration)
+        _validated_version(
+            versions.get(item.model_version_id),
+            item,
+            model,
+            configuration,
+            serving,
+        )
     await workflow_binding.replace(
         session,
         model_id,
         [_write_binding(model_id, item, actor) for item in payload.bindings],
     )
-    return await list_bindings(session, model_id)
+    return [
+        _assessed_binding(
+            item,
+            versions.get(item.model_version_id),
+            model,
+            configuration,
+            show_metadata=False,
+        )
+        for item in sorted(payload.bindings, key=_scope)
+    ]
 
 
 async def load_targets(
@@ -386,27 +451,30 @@ async def _room_targets(
     )
     for item in bindings:
         try:
-            _check_binding_scope(item, model.prediction_mode, serving)
-            resolved[_scope(item)] = _resolve(
-                versions,
+            resolved[_scope(item)] = _validated_version(
+                versions.get(item.model_version_id),
                 item,
                 model,
                 configuration,
+                serving,
             )
         except ModelConfigInvalid:
             continue
     return WorkflowTargets(configuration, resolved)
 
 
-def _resolve(
-    versions: dict[uuid.UUID, FrozenRegression],
+def _validated_version(
+    version: FrozenRegression | None,
     item: AcWorkflowBindingIn,
     model: AcModel,
     configuration: RoomConfiguration,
+    serving: set[tuple[str, ...]],
 ) -> FrozenRegression:
-    version = versions.get(item.model_version_id)
+    _check_binding_scope(item, model.prediction_mode, serving)
     if version is None:
-        raise ModelConfigInvalid("请选择已发布且可推理的对应空调回归版本")
+        raise ModelConfigInvalid(
+            "固定版本已归档、未发布或推理制品不可用，请选择可用版本"
+        )
     _validate_source(version, item, model, configuration)
     return version
 
@@ -430,11 +498,13 @@ def _validate_source(
         or source.kind != item.kind
         or source.serial != item.serial
         or source.running_set != item.running_set
-        or source.feature_version != FEATURE_VERSION
-        or source.configuration_fingerprint != configuration.fingerprint()
     ):
+        raise ModelConfigInvalid("房间、运行组合或用途与训练来源不匹配")
+    if source.feature_version != FEATURE_VERSION:
+        raise ModelConfigInvalid("工作流特征版本已过期，请重新训练")
+    if source.configuration_fingerprint != configuration.fingerprint():
         raise ModelConfigInvalid(
-            "房间、运行组合、用途或达标配置和训练来源不匹配"
+            "房间成员、数据源、达标范围或时区已变化，请按当前配置重新训练"
         )
     if source.kind == "hvac_startup":
         _validate_startup_batch(source, model)
@@ -442,7 +512,12 @@ def _validate_source(
         bound.unit.serial for bound in configuration.units
     }:
         raise ModelConfigInvalid("预测范围内的机组必须具有房间内的数据源绑定")
+    _validate_columns(version, source, configuration)
 
+
+def _validate_columns(
+    version: FrozenRegression, source: _Source, configuration: RoomConfiguration
+) -> None:
     units = sorted(
         (unit.unit for unit in configuration.units),
         key=lambda unit: unit.serial,

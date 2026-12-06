@@ -129,9 +129,17 @@ async def put_training_schedule(
 async def get_workflow_bindings(
     model_id: uuid.UUID,
     session: SessionDep,
-    _viewer: ViewDep,
+    viewer: ViewDep,
+    timezone: TimezoneDep,
 ) -> ApiResponse[list[AcWorkflowBindingOut]]:
-    return ok(await ac_workflow.list_bindings(session, model_id))
+    return ok(
+        await ac_workflow.list_bindings(
+            session,
+            model_id,
+            timezone,
+            show_metadata=MODELING_VIEW in viewer.permissions,
+        )
+    )
 
 
 @router.put(
