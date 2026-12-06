@@ -1,8 +1,8 @@
 # 空调达标时长的建模设计
 
-在 [`AC_STARTUP_DESIGN.md`](AC_STARTUP_DESIGN.md) 抽出的开机事件之上做训练与
-预测：给定房间当前条件与一个运行组合，回答「多久达标」。§6 已定的口径本期落地，
-本文档只补落地层面的决策；与 §6 相同的内容不重复，只标节号。
+房间预测配置可以选择仅开机、仅关机或两者。开机预测使用
+[`AC_STARTUP_DESIGN.md`](AC_STARTUP_DESIGN.md) 的开机事件，估计指定运行组合的达标时长。
+关机预测使用全房停机观测，估计达标保持时长或首次失标时刻。仅关机的房间可直接创建配置、试算和绑定工作流。
 
 ---
 
@@ -10,7 +10,7 @@
 
 | 词                                    | 指什么                                                           | 不叫什么        |
 | ------------------------------------- | ---------------------------------------------------------------- | --------------- |
-| **模型** `model`                      | 一个房间的达标时长预测器：一份配置 + 最近一次训练的产物          | 不叫算法 / 任务 |
+| **模型** `model`                      | 一个房间的预测配置，按用途关联开机训练产物和已选的工作流版本     | 不叫算法 / 任务 |
 | **训练** `training`                   | worker 上跑的一次拟合，产出工件、评估与逐条折外预测              | 不叫作业 / run  |
 | **服务组合** `serving sets`           | 建模时勾选的那几个运行组合：页面重点评估它们、试算默认从它们里选 | 不叫目标组合    |
 | **折外预测** `out-of-fold prediction` | 一条事件在**它不参与训练的折**上得到的预测                       | 不叫回测        |
@@ -172,7 +172,8 @@ R² 记为无定义。观察期内未达标的事件保留原判定，另行统�
 
 `id` · `room_id` FK · `name`（房间内唯一）· `description` · `serving_sets`
 jsonb（组合列表，每个组合是 serial 升序数组）· `half_life_days` int ·
-`status`（`queued` / `training` / `ready` / `failed`）· `error` text ·
+`prediction_mode`（`startup` / `shutdown` / `both`）·
+`status`（`not_requested` / `queued` / `training` / `ready` / `failed`）· `error` text ·
 `feature_version` int · `trained_at` · 训练出处快照（`batch_fingerprint` /
 `logic_version` / `window_start` / `window_end` / `sample_count` /
 `usable_count`）· `metrics` jsonb（总体 + 按服务组合）· `created_by` · 时间戳
@@ -180,7 +181,8 @@ jsonb（组合列表，每个组合是 serial 升序数组）· `half_life_days`
 - ⚠ **训练出处是快照不是外键**：批次每房间只留 3 个（§4.1），外键会让老模型
   跟着批次清理一起消失或挡住清理。快照记「当时用的哪份数据」，页面比对当前
   批次指纹给出「数据已更新，可重训」提示。
-- 状态机只有一条路：`queued → training → ready|failed`；重训回到 `queued`。
+- `status` 描述内置开机训练。启用开机时经过 `queued → training → ready|failed`，重训回到 `queued`。
+  仅关机的状态为 `not_requested`，可以在没有开机批次、服务组合和开机工件的情况下使用。
   ⚠ 重训失败**保留上一份工件与评估**并标 `failed` + 原因——坏一次训练不该
   把能用的模型变成不能用的。
 
@@ -246,7 +248,7 @@ jsonb（组合列表，每个组合是 serial 升序数组）· `half_life_days`
 
 ```
 GET    /api/v1/platform/ac-models                 （?room_id= 过滤）
-POST   /api/v1/platform/ac-models                 （建模并入队训练，202）
+POST   /api/v1/platform/ac-models                 （仅关机同步创建返回 201；包含开机时入队训练返回 202）
 GET    /api/v1/platform/ac-models/{id}            （含指标、出处、过期提示位）
 PATCH  /api/v1/platform/ac-models/{id}            （name/description/serving_sets；改组合就地重汇总，不重训）
 DELETE /api/v1/platform/ac-models/{id}

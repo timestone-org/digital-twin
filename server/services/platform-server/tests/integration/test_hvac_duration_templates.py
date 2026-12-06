@@ -4,10 +4,12 @@ import json
 import uuid
 from datetime import datetime, timedelta
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import httpx
 import pytest
 from conftest import AppContext
+from unit.opcua_fakes import FakeNodeWriter
 from unit.source_fakes import FakeAcSource
 
 from integration.ac_model_helpers import (
@@ -26,6 +28,7 @@ from integration.hvac_workflow_helpers import (
 )
 from integration.modeling_helpers import data_of
 from platform_server.apps.hvac.catalog import AC_MANAGE, AC_VIEW
+from platform_server.apps.hvac.crud import ac_startup_batch_crud
 from platform_server.apps.hvac.schemas.ac_model_maintenance import (
     ShutdownLossPredictOut,
 )
@@ -274,3 +277,118 @@ async def _predict_loss(
     response = await client.post(path, headers=headers, json=payload)
     assert response.status_code == 200, response.text
     return ShutdownLossPredictOut.model_validate(data_of(response))
+
+
+async def test_shutdown_only_version_serves_exact_group_without_startup_batch(
+    app_context: AppContext,
+    ac_source: FakeAcSource,
+    node_writer: FakeNodeWriter,
+) -> None:
+    room = await seed_room(app_context.session, has_startup_batch=False)
+    client = app_context.client
+    assert (
+        await ac_startup_batch_crud.find_current(
+            app_context.session, room.room_id
+        )
+        is None
+    )
+    made = await client.post(
+        f"{PREFIX}/ac-models",
+        json={
+            "room_id": str(room.room_id),
+            "name": "关机预测",
+            "prediction_mode": "shutdown",
+        },
+    )
+    assert made.status_code == 201, made.text
+    model = data_of(made)
+    assert model["status"] == "not_requested"
+    assert model["trained_at"] is None
+    path = f"{PREFIX}/ac-models/{model['id']}"
+    version = await _bind_exact_loss(app_context, room, path, ac_source)
+    trial = await client.post(
+        f"{path}:predict-shutdown-loss",
+        json={
+            "running_set": list(room.serials),
+            "at": "2026-08-07T03:00:00Z",
+            "readings": {
+                serial: {"workshop_temp_avg": 23, "workshop_humidity_avg": 55}
+                for serial in room.serials
+            },
+        },
+    )
+    assert trial.status_code == 200, trial.text
+    assert data_of(trial)["workflow_model_version_id"] == version
+    assert data_of(trial)["predicted_loss_minutes"] == pytest.approx(5)
+    now = datetime.now(ZoneInfo(TZ)).replace(
+        tzinfo=None, second=0, microsecond=0
+    )
+    ac_source.samples = _running_minutes(now + timedelta(minutes=1))
+    await _verify_loss_publication(client, path, node_writer)
+
+
+async def _bind_exact_loss(
+    app_context: AppContext, room: Seeded, path: str, ac_source: FakeAcSource
+) -> str:
+    """用该房间的全部停机行训练精确组合版本，再从候选中绑定它。"""
+    graph = PipelineGraph.model_validate(
+        _configured_graph("hvac_shutdown_loss", room.room_id)
+    )
+    graph.nodes[0].config["running_set"] = list(room.serials)
+    ac_source.samples = _shutdown_rows()
+    version = await train_graph(
+        app_context,
+        graph.model_dump(mode="json"),
+        AcSourceReader(source=ac_source, timezone=TZ),
+    )
+    client = app_context.client
+    candidates = await client.get(f"{path}/workflow-candidates")
+    assert candidates.status_code == 200, candidates.text
+    assert any(
+        item["model_version_id"] == version
+        and item["running_set"] == list(room.serials)
+        for item in candidates.json()["data"]
+    )
+    saved = await client.put(
+        f"{path}/workflow-bindings",
+        json={
+            "bindings": [
+                {
+                    "kind": "hvac_shutdown_loss",
+                    "running_set": list(room.serials),
+                    "model_version_id": version,
+                }
+            ]
+        },
+    )
+    assert saved.status_code == 200, saved.text
+    return version
+
+
+async def _verify_loss_publication(
+    client: httpx.AsyncClient, path: str, writer: FakeNodeWriter
+) -> None:
+    """按真实平台发布流程核对单个失标浮点点位。"""
+    instance, node = uuid.uuid4(), uuid.uuid4()
+    writer.add(instance, node, data_type="double")
+    bound = await client.put(
+        f"{path}/publication",
+        json={
+            "opcua_instance_id": str(instance),
+            "shutdown_loss_node_id": str(node),
+        },
+    )
+    assert bound.status_code == 200, bound.text
+    pushed = await client.post(f"{path}/publication:publish")
+    assert pushed.status_code == 200, pushed.text
+    outcome = data_of(pushed)
+    assert outcome["status"] == "ok"
+    assert outcome["written_count"] == 1
+    (item,) = outcome["items"]
+    assert item["kind"] == "shutdown_loss"
+    assert item["is_written"] is True
+    assert item["value"] == pytest.approx(5)
+    ((target, [written]),) = writer.writes
+    assert target == instance
+    assert written.id == node
+    assert written.value == pytest.approx(5)

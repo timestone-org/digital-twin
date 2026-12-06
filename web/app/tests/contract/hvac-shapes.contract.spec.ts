@@ -676,10 +676,16 @@ describe('@dt/contracts 与 platform openapi.json 的字段一致', () => {
     )
   })
 
-  it('房间模型的预测用途与读取契约一致', () => {
+  it('新建房间模型可选择的预测用途与创建契约一致', () => {
     expect([...(schemas['PredictionMode']?.enum ?? [])].sort()).toEqual(
       PREDICTION_MODES.map(({ value }) => value).sort(),
     )
+    expect(
+      schemas['AcModelCreateIn']?.properties?.['prediction_mode'],
+    ).toMatchObject({
+      $ref: '#/components/schemas/PredictionMode',
+      default: 'both',
+    })
   })
 
   it('空调工作流的精确组合为有界数组', () => {

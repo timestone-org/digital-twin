@@ -8,8 +8,13 @@
  * ⚠ 换房间会触发覆盖度取数，防竞态：慢的那次后返回会把勾选项刷成上一个
  * 房间的组合。
  */
-import { computed, ref, watch } from 'vue'
-import type { CombinationCoverage, Room, StartupBatches } from '@dt/contracts'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import type {
+  AcModelPredictionMode,
+  CombinationCoverage,
+  Room,
+  StartupBatches,
+} from '@dt/contracts'
 import { MODEL_HALF_LIFE_DEFAULT_DAYS } from '@dt/contracts'
 import {
   DtButton,
@@ -20,6 +25,7 @@ import {
   DtNotice,
   DtNumberInput,
   DtSelect,
+  DtSegmented,
 } from '@dt/ui'
 
 import { useFormDirty } from '@/composables/useFormDirty'
@@ -28,7 +34,11 @@ import * as hvac from '@/api/hvac'
 import { describeError } from '@/composables/useAsyncList'
 import { useRacedFetch } from '@/composables/useRacedFetch'
 import PlanCombination from '@/features/hvac/PlanCombination.vue'
-import { formatSet } from '@/features/hvac/modelView'
+import {
+  formatSet,
+  PREDICTION_MODES,
+  hasStartup,
+} from '@/features/hvac/modelView'
 
 const props = defineProps<{
   open: boolean
@@ -45,6 +55,12 @@ const emit = defineEmits<{
 const coverageFetch = useRacedFetch()
 
 const pickedRoom = ref('')
+const mode = ref<AcModelPredictionMode | ''>('')
+const needsStartup = computed(() => mode.value !== '' && hasStartup(mode.value))
+function selectMode(value: string): void {
+  const choice = PREDICTION_MODES.find((item) => item.value === value)
+  if (choice && !busy.value) mode.value = choice.value
+}
 const name = ref('')
 const description = ref('')
 const halfLife = ref(MODEL_HALF_LIFE_DEFAULT_DAYS)
@@ -61,6 +77,7 @@ const problem = ref<string | null>(null)
 const { isDirty } = useFormDirty(
   () => [
     pickedRoom.value,
+    mode.value,
     name.value,
     description.value,
     halfLife.value,
@@ -91,7 +108,8 @@ const canSubmit = computed(
   () =>
     pickedRoom.value !== '' &&
     name.value.trim() !== '' &&
-    picked.value.size > 0 &&
+    mode.value !== '' &&
+    (!needsStartup.value || picked.value.size > 0) &&
     !busy.value,
 )
 
@@ -101,25 +119,31 @@ watch(
     if (!open) return
     // ⚠ 重置成预填值而不是空串：写 '' 会把 roomId prop 的预填立刻抹掉
     pickedRoom.value = props.roomId ?? ''
+    mode.value = ''
     name.value = ''
     description.value = ''
     halfLife.value = MODEL_HALF_LIFE_DEFAULT_DAYS
     isAdvancedOpen.value = false
     problem.value = null
   },
+  { immediate: true },
 )
 
 // ⚠ 打开与换房间合成一条：只盯 roomId 的话，带着同一个预填房间第二次打开时
 // 取值没变，覆盖度就永远停在「正在取…」
-watch([() => props.open, pickedRoom], ([open, room]) => {
-  coverageFetch.cancel()
-  coverage.value = []
-  picked.value = new Set()
-  coverageError.value = null
-  coverageLoading.value = false
-  if (!open || room === '') return
-  void loadCoverage(room)
-})
+onBeforeUnmount(coverageFetch.cancel)
+watch(
+  [() => props.open, pickedRoom, needsStartup],
+  ([open, room, needsCoverage]) => {
+    coverageFetch.cancel()
+    coverage.value = []
+    picked.value = new Set()
+    coverageError.value = null
+    coverageLoading.value = false
+    if (!open || room === '' || !needsCoverage) return
+    void loadCoverage(room)
+  },
+)
 
 /**
  * 覆盖度为空时的那一句；有组合就是 null。
@@ -176,7 +200,7 @@ function toggle(key: string): void {
 }
 
 async function submit(): Promise<void> {
-  if (!canSubmit.value) return
+  if (!canSubmit.value || mode.value === '') return
   busy.value = true
   problem.value = null
   try {
@@ -190,8 +214,10 @@ async function submit(): Promise<void> {
       ...(description.value.trim() === ''
         ? {}
         : { description: description.value.trim() }),
-      serving_sets: sets,
-      half_life_days: halfLife.value,
+      prediction_mode: mode.value,
+      ...(needsStartup.value
+        ? { serving_sets: sets, half_life_days: halfLife.value }
+        : {}),
     })
     emit('created', model.id)
   } catch (caught) {
@@ -207,7 +233,7 @@ async function submit(): Promise<void> {
     :model-value="props.open"
     :dirty="isDirty"
     title="新建模型"
-    description="每份模型独立训练。选择这个房间要参与正式推荐的开机组合。"
+    description="选择房间和预测用途。"
     width="46rem"
     @update:model-value="emit('close')"
   >
@@ -218,9 +244,22 @@ async function submit(): Promise<void> {
         :options="roomOptions"
         required
       />
+      <DtField label="预测用途" required class="dt-form-grid__wide">
+        <DtSegmented
+          :model-value="mode"
+          :options="PREDICTION_MODES"
+          aria-label="预测用途"
+          @update:model-value="selectMode"
+        />
+      </DtField>
       <DtInput v-model="name" label="模型名称" required maxlength="64" />
 
-      <DtField label="服务组合" required class="dt-form-grid__wide">
+      <DtField
+        v-if="needsStartup"
+        label="服务组合"
+        required
+        class="dt-form-grid__wide"
+      >
         <DtNotice v-if="coverageError" intent="warning">
           {{ coverageError }}
         </DtNotice>
@@ -267,6 +306,7 @@ async function submit(): Promise<void> {
       />
 
       <button
+        v-if="needsStartup"
         type="button"
         class="dt-form-grid__wide justify-self-start text-xs text-text-secondary hover:text-text-primary"
         :aria-expanded="isAdvancedOpen"
@@ -275,7 +315,7 @@ async function submit(): Promise<void> {
         {{ isAdvancedOpen ? '收起高级参数' : '高级参数…' }}
       </button>
       <DtNumberInput
-        v-if="isAdvancedOpen"
+        v-if="needsStartup && isAdvancedOpen"
         v-model="halfLife"
         class="dt-form-grid__wide"
         label="样本半衰期（天）"
@@ -298,7 +338,7 @@ async function submit(): Promise<void> {
         :loading="busy"
         @click="submit"
       >
-        建模并训练
+        {{ needsStartup ? '建模并训练' : '创建模型' }}
       </DtButton>
     </template>
   </DtModal>

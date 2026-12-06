@@ -31,6 +31,7 @@ from platform_server.apps.hvac.errors import (
 )
 from platform_server.apps.hvac.model_statuses import (
     MODEL_STATUS_FAILED,
+    MODEL_STATUS_NOT_REQUESTED,
     MODEL_STATUS_QUEUED,
     MODEL_STATUS_TRAINING,
 )
@@ -46,7 +47,10 @@ from platform_server.apps.hvac.models import (
     Room,
     Workshop,
 )
-from platform_server.apps.hvac.prediction_modes import require_startup
+from platform_server.apps.hvac.prediction_modes import (
+    includes_startup,
+    require_startup,
+)
 from platform_server.apps.hvac.schemas import (
     AcModelCreateIn,
     AcModelPatchIn,
@@ -117,15 +121,16 @@ async def get_model(session: AsyncSession, model_id: uuid.UUID) -> AcModel:
 
 async def create_model(
     session: AsyncSession, payload: AcModelCreateIn, *, created_by: str
-) -> tuple[AcModel, TrainMessage]:
-    """建模并入队第一次训练。**本函数自己提交**。
+) -> tuple[AcModel, TrainMessage | None]:
+    """创建房间预测配置，启用开机时同时登记首次训练。
 
     Args: session, payload, created_by。
     """
     room = await session.get(Room, payload.room_id)
     if room is None:
         raise RoomNotFound("房间不存在")
-    if (
+    train_startup = includes_startup(payload.prediction_mode)
+    if train_startup and (
         await ac_startup_batch_crud.find_current(session, payload.room_id)
         is None
     ):
@@ -142,18 +147,22 @@ async def create_model(
         room_id=payload.room_id,
         name=payload.name,
         description=_description(payload.description),
+        prediction_mode=payload.prediction_mode,
         serving_sets=serving_sets,
         half_life_days=payload.half_life_days,
-        status=MODEL_STATUS_QUEUED,
+        status=(
+            MODEL_STATUS_QUEUED if train_startup else MODEL_STATUS_NOT_REQUESTED
+        ),
         created_by=created_by,
     )
     session.add(model)
     await _flush_named(session)
-    message = stage_training(session, model)
+    message = stage_training(session, model) if train_startup else None
     await commit_before_receipt(session)
     _logger.info(
         "ac_model_created",
-        "模型已建并入队训练",
+        "房间预测配置已创建",
+        prediction_mode=payload.prediction_mode,
         model_id=str(model.id),
         room_id=str(payload.room_id),
     )
@@ -179,6 +188,8 @@ async def patch_model(
     if payload.description is not None:
         model.description = _description(payload.description)
     if payload.serving_sets is not None:
+        if not payload.serving_sets and includes_startup(model.prediction_mode):
+            raise ModelConfigInvalid("开机预测至少需要一个服务组合")
         serials = await _room_serials(session, model.room_id)
         model.serving_sets = _normalized_sets(payload.serving_sets, serials)
         await _resummarize(session, model)
