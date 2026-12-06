@@ -72,5 +72,5 @@ export function useTwinAi(
  */
 async function saveOnce(page: TwinEditorPage): Promise<SaveOutcome> {
   const isSaved = await page.save()
-  return { isSaved, message: page.conflict.value }
+  return { isSaved, message: page.conflict.value ?? page.saveError.value }
 }

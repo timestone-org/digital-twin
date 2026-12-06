@@ -69,6 +69,7 @@ const SAMPLE: PointSample = {
 
 interface Harness {
   save: ReturnType<typeof vi.fn<() => Promise<boolean>>>
+  saveError: Ref<string | null>
   conflict: Ref<string | null>
   selection: Ref<TwinSelection>
   /** 助手问过哪几个点位；「读的是页面那份缓存」这条断言看它。 */
@@ -102,6 +103,7 @@ function pageOf(harness: Harness, doc: TwinDoc | null): TwinEditorPage {
     loading: ref(false),
     saving: ref(false),
     error: computed(() => null),
+    saveError: computed(() => harness.saveError.value),
     conflict: harness.conflict,
     save: harness.save,
     reload: vi.fn(() => Promise.resolve()),
@@ -137,6 +139,7 @@ function bindingsOf(
 function setup(bindings: BindingPayload[] = [], doc: TwinDoc | null = null) {
   const harness: Harness = {
     save: vi.fn(() => Promise.resolve(true)),
+    saveError: ref<string | null>(null),
     conflict: ref<string | null>(null),
     selection: ref<TwinSelection>(TWIN_SELECT_MODEL),
     asked: [],
@@ -310,10 +313,10 @@ describe('落库', () => {
     expect(got).toMatchObject({ ok: true, saved_version: 9 })
   })
 
-  // ⚠ 静默吞掉会让模型接着往下绑，而每一条都存不进去
-  it('冲突时抛，且抛的是这一次保存写下的那句话', async () => {
+  it('版本冲突优先提示重新加载', async () => {
     const { harness } = setup()
     harness.save.mockImplementation(() => {
+      harness.saveError.value = '绑定的点位已失效'
       harness.conflict.value = '这张屏已被别人改过，请重新加载'
       return Promise.resolve(false)
     })
@@ -325,5 +328,21 @@ describe('落库', () => {
         arguments: {},
       }),
     ).rejects.toThrow(/重新加载/)
+  })
+
+  it('普通保存失败时报告页面给出的原因', async () => {
+    const { harness } = setup()
+    harness.save.mockImplementation(() => {
+      harness.saveError.value = '绑定的点位已失效'
+      return Promise.resolve(false)
+    })
+
+    await expect(
+      surface().run({
+        call_id: 'c1',
+        name: 'dashboard.save',
+        arguments: {},
+      }),
+    ).rejects.toThrow('绑定的点位已失效')
   })
 })

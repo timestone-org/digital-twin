@@ -1,11 +1,5 @@
 /**
- * @fileoverview 孪生编辑器一页的取数与落库：从大屏上取出某个节点的孪生配置，
- * 改完整树替换回去。
- *
- * ⚠ 落库走的是大屏的**整树替换**，不是只存这一个节点——服务端没有单节点写入口。
- * 所以这里必须把同屏其余节点原样带回去，漏一个就是把它删了。
- * ⚠ 页面上的「保存」会推进大屏行版本，大屏编辑器那边的本地草稿会因此失效。
- * 入口处（`useSubEditorEntry`）已经挡过一次脏状态，这里不再重复挡。
+ * @fileoverview 孪生配置与绑定的加载及版本化保存，整树替换见 ADR-0012。
  */
 import type { DashboardNodePayload, DashboardPayload } from '@dt/contracts'
 import { TWIN_CONFIG_KEY, normalizeTwinConfig } from '@dt/twin-config'
@@ -22,6 +16,7 @@ import type { ComputedRef, Ref } from 'vue'
 import { useDashboardDoc } from '@/composables/useDashboardDoc'
 import { toLayoutInput } from '@/features/dashboard/editorDoc'
 
+import { twinPickLabel } from './pickLabel'
 import { createReentrantSave } from './reentrantSave'
 import { createTwinDoc, type TwinDoc } from './twinDoc'
 
@@ -39,6 +34,7 @@ export interface TwinEditorPage {
   saving: Ref<boolean>
   /** 取数失败、或这张屏上根本没有这个节点。 */
   error: ComputedRef<string | null>
+  saveError: ComputedRef<string | null>
   conflict: Ref<string | null>
   save: () => Promise<boolean>
   /** 丢掉本地草稿，按服务端最新的那一版重读；版本冲突后走这里。 */
@@ -108,13 +104,23 @@ async function saveTwin(
   beforeSave?: (doc: TwinDoc) => void,
 ): Promise<boolean> {
   const current = file.dashboard.value
-  if (current === null || editing === null) return false
+  if (current === null || editing === null || file.conflict.value !== null)
+    return false
   beforeSave?.(editing)
-  editing.endMerge()
   const snapshot = {
     config: editing.config.value,
     bindings: editing.bindings.value,
   }
+  const incomplete = snapshot.bindings.find(
+    (binding) =>
+      binding.sourceKind === 'opcua' && (binding.nodeKey?.trim() ?? '') === '',
+  )
+  if (incomplete !== undefined) {
+    const label = twinPickLabel(snapshot.config, incomplete.fieldKey)
+    file.error.value = `「${label}」尚未选择点位，请选择点位或解除绑定后再保存。`
+    return false
+  }
+  editing.endMerge()
   const saved = await file.save({
     expectedVersion: current.rowVersion,
     nodes: toLayoutInput(nodesWithTwin(current, nodeId, editing)),
@@ -181,11 +187,11 @@ export function useTwinEditorPage(
     }),
     loading: file.loading,
     saving: file.saving,
-    error: computed(() =>
-      missing.value
-        ? '这张大屏上没有这个节点，可能已被删除。'
-        : file.error.value,
-    ),
+    error: computed(() => {
+      if (missing.value) return '这张大屏上没有这个节点，可能已被删除。'
+      return doc.value === null ? file.error.value : null
+    }),
+    saveError: computed(() => (doc.value === null ? null : file.error.value)),
     conflict: file.conflict,
     reload: () => reload(dashboardId()),
     dispose: file.dispose,
