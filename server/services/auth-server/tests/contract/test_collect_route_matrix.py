@@ -43,6 +43,7 @@ EXPECTED: tuple[tuple[str, str, frozenset[str]], ...] = (
     (POINT, "DELETE", MANAGE),
     (f"{POINT}:write", "POST", OPERATE),
     (HISTORIES, "GET", VIEW),
+    (f"{HISTORIES}/latest", "GET", VIEW),
     (f"{HISTORIES}:aggregate", "POST", VIEW),
     # 采集/归档运行参数：`collect-*` 前缀的 930/932 两条兜底正好给出
     # 读 view、写 manage 的口径，不必为它添新规则
@@ -56,7 +57,7 @@ EXPECTED: tuple[tuple[str, str, frozenset[str]], ...] = (
 )
 
 # 采集面对外端点的条数。写死是为了让「加了端点没加规则」在这里红
-COLLECT_ROUTE_COUNT = 19
+COLLECT_ROUTE_COUNT = 20
 # 会在现场设备上产生真实往返的四条
 FIELD_ACTIONS = (
     (f"{SOURCE}:test", "POST"),

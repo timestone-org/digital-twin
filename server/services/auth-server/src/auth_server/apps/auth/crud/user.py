@@ -5,7 +5,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 
-from sqlalchemy import Select, func, or_, select, update
+from sqlalchemy import Select, String, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload, selectinload
 from sqlalchemy.orm.attributes import InstrumentedAttribute
@@ -258,6 +258,7 @@ class UserCrud(CrudBase[User]):
             pattern = f"%{keyword.lower()}%"
             statement = statement.where(
                 or_(
+                    User.id.cast(String) == keyword.lower(),
                     func.lower(User.username).like(pattern),
                     func.lower(User.email).like(pattern),
                     func.lower(func.coalesce(User.full_name, "")).like(pattern),

@@ -32,12 +32,19 @@ export type PageQuery = {
  */
 export async function listUsers(
   filters: UserListFilters & PageQuery,
+  signal?: AbortSignal,
 ): Promise<Page<UserListItem>> {
-  return await requestData<Page<UserListItem>>('/users', { query: filters })
+  return await requestData<Page<UserListItem>>('/users', {
+    query: filters,
+    signal,
+  })
 }
 
-export async function getUser(userId: string): Promise<AuthUser> {
-  return await requestData<AuthUser>(`/users/${userId}`)
+export async function getUser(
+  userId: string,
+  signal?: AbortSignal,
+): Promise<AuthUser> {
+  return await requestData<AuthUser>(`/users/${userId}`, { signal })
 }
 
 export interface UserCreateInput {

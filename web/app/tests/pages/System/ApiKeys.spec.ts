@@ -67,6 +67,7 @@ beforeEach(() => {
   setActivePinia(createPinia())
   // 视图模式落在 localStorage 里，不清会跨用例串
   localStorage.clear()
+  vi.spyOn(admin, 'getUser').mockResolvedValue(listItem())
   vi.spyOn(admin, 'listUsers').mockResolvedValue({
     items: [listItem()],
     page: 1,

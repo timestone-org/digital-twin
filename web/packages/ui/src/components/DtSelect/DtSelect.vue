@@ -37,7 +37,9 @@ export interface DtSelectDisplay {
   closeOnSelect?: boolean
   placeholder?: string
   /** 要不要搜索框。`'auto'`（缺省）按选项数量决定，≥8 才给。 */
-  searchable?: boolean | 'auto'
+  searchable?: boolean | 'auto' | 'remote'
+  /** 当前值不在远端结果这一页时，触发器仍显示该值的标签。 */
+  selectedLabel?: string | undefined
   searchPlaceholder?: string
   emptyText?: string
   /** 首选展开方向；空间不足时运行时翻到对侧。 */
@@ -71,13 +73,18 @@ const DISPLAY_DEFAULTS = {
   placeholder: '请选择',
   searchable: 'auto',
   searchPlaceholder: '搜索…',
+  selectedLabel: '',
   emptyText: '无匹配项',
   placement: 'bottom',
 } as const satisfies Required<DtSelectDisplay>
 
 const display = computed(() => ({ ...DISPLAY_DEFAULTS, ...props.display }))
 
-const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
+const emit = defineEmits<{
+  'update:modelValue': [value: string]
+  search: [keyword: string]
+  close: []
+}>()
 
 const menuId = useId()
 const trigger = ref<HTMLButtonElement | null>(null)
@@ -100,6 +107,7 @@ const menuProps = computed(() => ({
   style: panel.style.value,
   search: {
     enabled: showSearch.value,
+    remote: display.value.searchable === 'remote',
     query: query.value,
     placeholder: display.value.searchPlaceholder,
     emptyText: display.value.emptyText,
@@ -107,17 +115,34 @@ const menuProps = computed(() => ({
   to: panel.host.value,
 }))
 
-const visible = computed(() => filterOptions(props.options, query.value))
+const visible = computed(() =>
+  display.value.searchable === 'remote'
+    ? props.options
+    : filterOptions(props.options, query.value),
+)
+watch(
+  [open, query],
+  ([isOpen, keyword], [wasOpen]) => {
+    if (display.value.searchable !== 'remote') return
+    if (isOpen) emit('search', keyword)
+    else if (wasOpen) emit('close')
+  },
+  { flush: 'sync' },
+)
+
 const selectedOption = computed(() =>
   props.options.find((option) => option.value === props.modelValue),
 )
 const showSearch = computed(() =>
   display.value.searchable === 'auto'
     ? props.options.length >= SEARCHABLE_THRESHOLD
-    : display.value.searchable,
+    : display.value.searchable !== false,
 )
 const displayLabel = computed(
-  () => selectedOption.value?.label ?? display.value.placeholder,
+  () =>
+    selectedOption.value?.label ??
+    ((props.modelValue && display.value.selectedLabel) ||
+      display.value.placeholder),
 )
 // 有搜索框时焦点在输入框上，活动项由输入框的 aria-activedescendant 表达
 const activeDescendant = computed(() =>
@@ -274,7 +299,10 @@ watch(
         >
           <span
             class="dt-select__value"
-            :class="{ 'is-placeholder': !selectedOption }"
+            :class="{
+              'is-placeholder':
+                !selectedOption && !(modelValue && display.selectedLabel),
+            }"
           >
             {{ displayLabel }}
           </span>

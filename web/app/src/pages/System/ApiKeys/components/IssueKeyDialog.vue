@@ -8,10 +8,12 @@
  *
  * ⚠ 有效期没有「不填即永久」这一档：`null` 要主动选。
  */
-import { computed, ref, watch } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import type { DtSelectOption, UserListItem } from '@dt/contracts'
 import { DtButton, DtInput, DtModal, DtNotice, DtSelect, DtTag } from '@dt/ui'
 
+import DirectorySelect from '@/components/directory/DirectorySelect.vue'
+import * as admin from '@/api/admin'
 import { useFormDirty } from '@/composables/useFormDirty'
 
 import * as apiKeys from '@/api/apiKeys'
@@ -29,7 +31,6 @@ const NEVER = '0'
 
 const props = defineProps<{
   modelValue: boolean
-  users: readonly UserListItem[]
 }>()
 
 const emit = defineEmits<{
@@ -46,21 +47,25 @@ const error = ref<string | null>(null)
 // ⚠ 填了一半误点遮罩就全没了；脏着时由 DtModal 拦下误关
 const { isDirty } = useFormDirty([userId, name, ttl], () => props.modelValue)
 
-const userOptions = computed<readonly DtSelectOption[]>(() =>
-  props.users.map((user) => ({
-    value: user.id,
-    label: `${user.username}（${user.role.name}）`,
-  })),
+const picked = shallowRef<UserListItem | null>(null)
+const selectedLabel = computed(() =>
+  picked.value ? userLabel(picked.value) : '',
 )
-
-const picked = computed<UserListItem | null>(
-  () => props.users.find((user) => user.id === userId.value) ?? null,
-)
+function userLabel(user: UserListItem): string {
+  return `${user.username}（${user.role.name}）`
+}
+function optionsOf(users: UserListItem[]): DtSelectOption[] {
+  return users.map((user) => ({ value: user.id, label: userLabel(user) }))
+}
+function readUsers(q: string, page: number, signal: AbortSignal) {
+  return admin.listUsers({ page, size: 200, q: q || undefined }, signal)
+}
 
 watch(
   () => props.modelValue,
   (open) => {
     if (!open) return
+    picked.value = null
     userId.value = ''
     name.value = ''
     ttl.value = '365'
@@ -105,11 +110,17 @@ async function onSubmit(): Promise<void> {
     @update:model-value="emit('update:modelValue', $event)"
   >
     <div class="flex flex-col gap-3">
-      <DtSelect
+      <DirectorySelect
         v-model="userId"
         label="归属账号"
-        :options="userOptions"
-        :display="{ placeholder: '选择一个账号', searchable: true }"
+        :read-page="readUsers"
+        :options-of="optionsOf"
+        :display="{
+          selectedLabel,
+          placeholder: '选择一个账号',
+          searchPlaceholder: '搜索账号名称或标识',
+        }"
+        @select="picked = $event"
       />
 
       <!-- 摆出权限码，而不是让人凭账号名猜这把钥匙能开哪些门 -->
