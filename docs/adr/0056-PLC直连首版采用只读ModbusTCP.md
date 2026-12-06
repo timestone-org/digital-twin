@@ -22,6 +22,9 @@ Redis 快照、归档 Stream、TimescaleDB 与实时 WebSocket 链路。
 字节序与字序由数据源选项明确配置。字符串、数组、缩放公式、串口 Modbus RTU、
 Siemens S7、EtherNet/IP 与 Mitsubishi 私有协议不在本次范围。
 
+平台保存点位与采集器装载点位共用 `collectwire.modbus` 的静态地址、宽度和类型规则。
+这样配置人员在提交时即可发现不匹配，现场连接及寄存器数据解码仍归采集驱动。
+
 选用 `pymodbus` 的异步客户端而不自行实现 Modbus 报文栈：协议异常、取消、连接
 生命周期和设备差异具有隐藏复杂度；依赖固定到已验证版本，且 import 只允许位于
 `drivers/modbus_tcp/`。只读仍会占用 PLC 通信资源，现场启用前必须由设备负责人

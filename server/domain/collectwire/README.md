@@ -47,6 +47,7 @@ platform 与 collector 之间有四条真实的缝。它们不能靠 import 彼�
 | `commands` | 请求与应答键、`reply_key`、动作与状态字面量、采集侧回的稳定 `reason` |
 | `snapshot` | 租约键、快照键、快照属主键、哈希值里的三个字段名 |
 | `state` | 运行态表名与列名、三档状态、三档错误分类 |
+| `modbus` | 只读点位地址的零基偏移、寄存器宽度与平台类型静态校验 |
 | `http` | HTTP 非秘密配置形状、端点与 JSON Pointer 静态校验（平台与采集两侧共用） |
 
 设计口径见 [`docs/COLLECT_DESIGN.md`](../../../docs/COLLECT_DESIGN.md) §4、§5，

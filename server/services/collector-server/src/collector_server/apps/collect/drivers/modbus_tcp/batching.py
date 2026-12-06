@@ -3,10 +3,10 @@
 from dataclasses import dataclass
 
 from collector_server.apps.collect.drivers.modbus_tcp.address import (
-    BIT_AREAS,
     AddressInvalid,
     ModbusPoint,
 )
+from collectwire.modbus import BIT_AREAS
 
 
 @dataclass(frozen=True)
