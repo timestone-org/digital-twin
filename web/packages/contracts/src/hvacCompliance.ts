@@ -1,5 +1,13 @@
 /** @fileoverview 从 platform OpenAPI 生成的空调模型契约。 */
 export interface HvacComplianceSchemas {
+  PredictionMode: 'startup' | 'shutdown' | 'both'
+  AcModelCreateIn: {
+    description?: string | null
+    half_life_days?: number
+    name: string
+    room_id: string
+    serving_sets: string[][]
+  }
   MetricLimitIn: {
     lower_limit?: string | null
     metric: string
@@ -116,6 +124,8 @@ export interface HvacComplianceSchemas {
     version: number
   }
 }
+export type AcModelPredictionMode = HvacComplianceSchemas['PredictionMode']
+export type AcModelCreateInput = HvacComplianceSchemas['AcModelCreateIn']
 export type AcCompliancePolicyInput =
   HvacComplianceSchemas['CompliancePolicyIn']
 export type AcCompliancePolicy = HvacComplianceSchemas['CompliancePolicyOut']

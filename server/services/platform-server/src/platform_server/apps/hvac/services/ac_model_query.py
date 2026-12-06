@@ -15,6 +15,10 @@ from platform_server.apps.hvac.models import (
     Room,
     Workshop,
 )
+from platform_server.apps.hvac.prediction_modes import (
+    effective_mode,
+    includes_startup,
+)
 from platform_server.apps.hvac.schemas import (
     AcModelOut,
     ErrorStatsOut,
@@ -48,6 +52,7 @@ def to_model_out(
         description=model.description,
         room=RoomRef(id=room.id, name=room.name),
         workshop=WorkshopRef(id=workshop.id, name=workshop.name),
+        prediction_mode=effective_mode(model.prediction_mode),
         serving_sets=[list(item) for item in model.serving_sets],
         half_life_days=model.half_life_days,
         status=model.status,
@@ -80,17 +85,22 @@ async def stale_flags(
 
     Args: session, models。
     """
-    batches = await ac_model_service.current_batch_identities(
-        session, [model.room_id for model in models]
-    )
-    found = ac_model_service.batch_stale_map(models, batches)
+    found = {model.id: False for model in models}
+    startup = [
+        model for model in models if includes_startup(model.prediction_mode)
+    ]
+    if not startup:
+        return found
+    room_ids = list({model.room_id for model in startup})
+    batches = await ac_model_service.current_batch_identities(session, room_ids)
+    found.update(ac_model_service.batch_stale_map(startup, batches))
     current = await load_configurations(
         session,
-        list({model.room_id for model in models}),
+        room_ids,
         timezone=timezone,
         rules=ExtractionRules(),
     )
-    for model in models:
+    for model in startup:
         if model.trained_at is not None:
             found[model.id] = found[
                 model.id

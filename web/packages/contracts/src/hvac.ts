@@ -8,7 +8,10 @@
  */
 
 /** 车间的引用形态：只给指认它所需的最少字段。 */
-import type { AcEffectiveCompliance } from './hvacCompliance'
+import type {
+  AcEffectiveCompliance,
+  AcModelPredictionMode,
+} from './hvacCompliance'
 
 export interface WorkshopRef {
   id: string
@@ -302,10 +305,11 @@ export interface StartupExclusion {
 export const STARTUP_EXCLUSION_REASON_MAX = 500
 
 /**
- * 模型状态。queued → training → ready|failed；重训回到 queued。
+ * 内置开机训练状态。仅关机的模型为 not_requested。
  * ⚠ failed 行上可能仍带着上一次成功的评估（重训失败保留上一份产物）。
  */
 export const AC_MODEL_STATUSES = [
+  'not_requested',
   'queued',
   'training',
   'ready',
@@ -361,6 +365,8 @@ export interface AcModel {
   description: string | null
   room: RoomRef
   workshop: WorkshopRef
+  /** 旧响应省略用途时沿用开机与关机两项能力。 */
+  prediction_mode?: AcModelPredictionMode
   /** 服务组合：选的是服务面不是训练集——训练永远用房间全部可用事件。 */
   serving_sets: string[][]
   half_life_days: number
