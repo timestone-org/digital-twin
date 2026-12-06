@@ -11,6 +11,7 @@
 import type {
   AcEffectiveCompliance,
   AcModelPredictionMode,
+  StartupSourceCheck,
 } from './hvacCompliance'
 
 export interface WorkshopRef {
@@ -269,12 +270,10 @@ export interface StartupBatches {
    * 页面该说的是「还没算过」而不是「该重算了」——两者要人做的事不同。
    */
   is_stale: boolean
-  /**
-   * 外库里实际有数据的那一段，用来给区间控件定上下界。
-   * ⚠ 为 null 有两种可能：房间一台都没绑数据源，或外库此刻不可达。
-   * 两种情况页面都只能不预设范围，因此不细分。
-   */
+  /** 可确定的房间历史并集；无法确定时为空。 */
   source_range: SourceRange | null
+  /** 旧响应省略；跳过 EMS 范围读取时为空。 */
+  source_checks?: StartupSourceCheck[] | null
 }
 
 /** 外部数据源里实际有数据的那一段。 */

@@ -1,6 +1,7 @@
 """开机事件面的对外模型。口径见 docs/AC_STARTUP_DESIGN.md §7。"""
 
 import uuid
+from typing import Literal
 
 from pydantic import Field
 
@@ -76,13 +77,27 @@ class SourceRangeOut(OutputModel):
     end: Utc
 
 
+class StartupSourceCheckOut(OutputModel):
+    """房间内一台空调的分钟数据绑定和可用观测范围。"""
+
+    ac_unit_id: uuid.UUID
+    serial: str
+    status: Literal[
+        "available",
+        "missing_binding",
+        "no_history",
+        "unavailable",
+        "not_checked",
+    ]
+    available_range: SourceRangeOut | None
+
+
 class StartupBatchesOut(OutputModel):
     """批次列表页要的全部东西，一次取回。
 
     ⚠ `is_stale` 只在**有**当前批次且指纹对不上时为真：一个房间还没算过时
     它是假，页面显示的是「还没算过」而不是「该重算了」——两者要人做的事不同。
-    ⚠ `source_range` 为 null 有两种可能：房间一台都没绑数据源，或外库此刻不
-    可达。页面两种情况都只能不预设范围，故不再细分。
+    `source_checks` 按机组解释数据范围，跳过范围读取时为 null。
     """
 
     items: list[StartupBatchOut]
@@ -91,6 +106,7 @@ class StartupBatchesOut(OutputModel):
     expected_fingerprint: str
     is_stale: bool
     source_range: SourceRangeOut | None
+    source_checks: list[StartupSourceCheckOut] | None = None
 
 
 class StartupRebuildIn(InputModel):

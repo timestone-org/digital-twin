@@ -3,14 +3,12 @@
 写侧与生命周期在 `ac_startup_service.py`。口径见 docs/AC_STARTUP_DESIGN.md §7。
 """
 
-import asyncio
 import uuid
 from datetime import datetime
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.errors import FieldError, ValidationFailed
-from lib.logging import get_logger
 from lib.utils.timeutils import format_rfc3339
 from lib.web import CursorPage, CursorParams, decode_cursor, encode_cursor
 from platform_server.apps.hvac.crud import (
@@ -21,7 +19,7 @@ from platform_server.apps.hvac.crud import (
     ac_startup_shard_crud,
     room_crud,
 )
-from platform_server.apps.hvac.errors import RoomNotFound, SourceUnavailable
+from platform_server.apps.hvac.errors import RoomNotFound
 from platform_server.apps.hvac.models import (
     AcStartupBatch,
     AcStartupEpisode,
@@ -30,7 +28,6 @@ from platform_server.apps.hvac.models import (
 from platform_server.apps.hvac.schemas import (
     MAX_FILTER_SERIALS,
     CombinationCoverageOut,
-    SourceRangeOut,
     StartupBatchesOut,
     StartupBatchOut,
     StartupEpisodeOut,
@@ -39,17 +36,16 @@ from platform_server.apps.hvac.services.ac_compliance_service import (
     effective_compliance,
 )
 from platform_server.apps.hvac.services.ac_room_configuration import (
-    BoundUnit,
     RoomConfiguration,
     legacy_startup_assessment,
     load_configuration,
     read_batch_configuration,
 )
 from platform_server.apps.hvac.services.ac_source_reader import AcSourceReader
-from platform_server.apps.hvac.services.ac_startup_extract import (
-    merge_extents,
-)
 from platform_server.apps.hvac.services.ac_startup_rules import ExtractionRules
+from platform_server.apps.hvac.services.ac_startup_sources import (
+    check_source_ranges,
+)
 from platform_server.apps.hvac.services.sessions import Sessions
 from platform_server.apps.hvac.startup_assessment import ColdStartAssessment
 from platform_server.apps.hvac.startups import (
@@ -59,8 +55,6 @@ from platform_server.apps.hvac.startups import (
     OUTCOMES,
     SHARD_STATUS_DONE,
 )
-
-_logger = get_logger("platform.hvac.ac_startup_query")
 
 # 游标里锚点字段的名字，客户端不许解析
 CURSOR_TIME_FIELD = "before"
@@ -259,52 +253,22 @@ async def list_batches(
         is_stale = (
             current is not None and current.params_fingerprint != expected
         )
+    extent, checks = (
+        await check_source_ranges(
+            reader, room_id, configuration, SOURCE_RANGE_BUDGET_S
+        )
+        if should_include_source_range
+        else (None, None)
+    )
     return StartupBatchesOut(
         items=items,
         current=active,
         coverage=coverage,
         expected_fingerprint=expected,
         is_stale=is_stale,
-        source_range=(
-            await _source_range(reader, room_id, configuration.units)
-            if should_include_source_range
-            else None
-        ),
+        source_range=extent,
+        source_checks=checks,
     )
-
-
-async def _source_range(
-    reader: AcSourceReader, room_id: uuid.UUID, units: tuple[BoundUnit, ...]
-) -> SourceRangeOut | None:
-    """外库里实际有数据的那一段；没绑或外库不可达都给 None。
-
-    ⚠ 外库抖一下不该让整页 503：这一页的主体是我们自己的批次数据，只有这一个
-    字段依赖厂商库（CONTEXT §5）。取不到就说不知道，不返回陈旧值。
-    ⚠ 限时只罩外库那一段：罩住会话上的查询的话，超时取消会把这个请求的连接
-    留在半截状态。
-    Args: reader, room_id, units。
-    """
-    try:
-        async with asyncio.timeout(SOURCE_RANGE_BUDGET_S):
-            extent = await merge_extents(reader, units)
-    except TimeoutError:
-        _logger.warning(
-            "ac_startup_source_range_timeout",
-            "外库响应超时，批次页不预设抽取范围",
-            room_id=str(room_id),
-        )
-        return None
-    except SourceUnavailable as error:
-        _logger.warning(
-            "ac_startup_source_range_unavailable",
-            "外库不可达，批次页不预设抽取范围",
-            room_id=str(room_id),
-            error=error,
-        )
-        return None
-    if extent is None:
-        return None
-    return SourceRangeOut(start=extent.start, end=extent.end)
 
 
 async def _coverage(

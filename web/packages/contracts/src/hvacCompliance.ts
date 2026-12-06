@@ -1,5 +1,17 @@
 /** @fileoverview 从 platform OpenAPI 生成的空调模型契约。 */
 export interface HvacComplianceSchemas {
+  SourceRangeOut: { end: string; start: string }
+  StartupSourceCheckOut: {
+    ac_unit_id: string
+    available_range: HvacComplianceSchemas['SourceRangeOut'] | null
+    serial: string
+    status:
+      | 'available'
+      | 'missing_binding'
+      | 'no_history'
+      | 'unavailable'
+      | 'not_checked'
+  }
   PredictionMode: 'startup' | 'shutdown' | 'both'
   AcModelCreateIn: {
     description?: string | null
@@ -125,6 +137,7 @@ export interface HvacComplianceSchemas {
     version: number
   }
 }
+export type StartupSourceCheck = HvacComplianceSchemas['StartupSourceCheckOut']
 export type AcModelPredictionMode = HvacComplianceSchemas['PredictionMode']
 export type AcModelCreateInput = HvacComplianceSchemas['AcModelCreateIn']
 export type AcCompliancePolicyInput =
