@@ -91,7 +91,9 @@ collector-server 的迁移里，读侧的查询在 platform 里，两边引用�
 
 PLC 直连的只读与负载边界见 [PLC_COLLECTION.md](PLC_COLLECTION.md)：Modbus TCP
 按数据源独立建会话，按点位周期调度、连续地址合批，并在进程级限制总在途请求数。
-`COLLECT_PLC_READ_ENABLED` 默认关闭，现场目标须精确列入允许清单。
+`COLLECT_PLC_READ_ENABLED` 默认关闭，现场目标须精确列入允许清单。 新建 Modbus 点位省略数据类型时按地址的解码类型填写；
+显式填写须与解码类型相符。更新和 CSV 导入已有编码时，未提交的类型保持原值；
+改变解码类型需同时更新数据类型。配置面在提交现场寻址校验前检查这两项，写入时再按锁定的记录核对。
 
 新代码单元。端口 **8007**，schema **`collect`**，环境变量前缀 **`COLLECT_`**，
 无业务 HTTP 面（只有 `/health` 与 `/ready` 探针）。骨架照 `opcua-server` 抄
