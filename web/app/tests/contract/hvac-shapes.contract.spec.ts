@@ -56,6 +56,7 @@ import type {
   SeriesPoint,
   StartupBatch,
   StartupBatches,
+  StartupSourceCheck,
   StartupEpisode,
   StartupExclusion,
   SourceRange,
@@ -377,7 +378,15 @@ const SHAPES: Record<string, Record<string, true>> = {
     updated_at: true,
   } satisfies Keys<StartupBatch>,
 
+  StartupSourceCheckOut: {
+    ac_unit_id: true,
+    serial: true,
+    status: true,
+    available_range: true,
+  } satisfies Keys<StartupSourceCheck>,
+
   StartupBatchesOut: {
+    source_checks: true,
     items: true,
     current: true,
     coverage: true,

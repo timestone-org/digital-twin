@@ -131,10 +131,14 @@ async def resolve_window(
         units = await load_bound_units(read, room_id)
     if asked.window_start is not None and asked.window_end is not None:
         _require_ordered(asked.window_start, asked.window_end)
+    if not units:
+        raise StartupSourceUnbound(
+            "房间没有已绑定分钟数据源的空调，请先配置数据源"
+        )
     extent = await merge_extents(reader, units)
     if extent is None:
         raise StartupSourceUnbound(
-            "这个房间还没有可用的原始数据：先给空调绑定数据源，再重算"
+            "已绑定的分钟数据源没有历史记录，请先核对 EMS 中的分钟数据"
         )
     start = max(asked.window_start or extent.start, extent.start)
     end = min(asked.window_end or extent.end, extent.end)

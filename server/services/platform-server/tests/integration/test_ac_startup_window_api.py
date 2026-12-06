@@ -277,6 +277,10 @@ async def test_the_batches_summary_exposes_the_source_range(
         "start": SOURCE_START,
         "end": SOURCE_END,
     }
+    (check,) = response.json()["data"]["source_checks"]
+    assert check["status"] == "available"
+    assert check["serial"] == "K11-数据范围"
+    assert check["available_range"] == response.json()["data"]["source_range"]
 
 
 async def test_an_unbound_room_reports_no_source_range(
@@ -284,9 +288,20 @@ async def test_an_unbound_room_reports_no_source_range(
 ) -> None:
     """一台都没绑时没有范围可报。"""
     room_id = await make_room(db_session, "无范围")
+    unit = AcUnit(room_id=room_id, serial="K11-尚未绑定", name="未绑定机组")
+    db_session.add(unit)
+    await db_session.flush()
     response = await app_client.get(f"{PREFIX}/rooms/{room_id}/startup-batches")
     assert response.status_code == 200
     assert response.json()["data"]["source_range"] is None
+    assert response.json()["data"]["source_checks"] == [
+        {
+            "ac_unit_id": str(unit.id),
+            "serial": unit.serial,
+            "status": "missing_binding",
+            "available_range": None,
+        }
+    ]
 
 
 async def test_an_unreachable_source_does_not_break_the_batches_page(
@@ -296,10 +311,15 @@ async def test_an_unreachable_source_does_not_break_the_batches_page(
 ) -> None:
     """⚠ 外库抖一下只该让这一个字段变空，不该把整页打成 503。"""
     room_id = await bound_room(db_session, "外库不可用")
+    await make_batch(db_session, room_id)
     ac_source.failure = DependencyUnavailable("外部数据源暂时不可用")
     response = await app_client.get(f"{PREFIX}/rooms/{room_id}/startup-batches")
     assert response.status_code == 200
     assert response.json()["data"]["source_range"] is None
+    assert (
+        response.json()["data"]["source_checks"][0]["status"] == "unavailable"
+    )
+    assert response.json()["data"]["current"]["status"] == "ready"
 
 
 async def test_a_slow_source_does_not_hold_the_batches_page(
@@ -318,6 +338,9 @@ async def test_a_slow_source_does_not_hold_the_batches_page(
         )
     assert response.status_code == 200
     assert response.json()["data"]["source_range"] is None
+    assert (
+        response.json()["data"]["source_checks"][0]["status"] == "unavailable"
+    )
 
 
 async def test_an_unreachable_source_fails_a_rebuild(
@@ -345,6 +368,7 @@ async def test_a_bound_room_whose_source_is_empty_has_no_range(
     ac_source.extent = []
     listed = await app_client.get(f"{PREFIX}/rooms/{room_id}/startup-batches")
     assert listed.json()["data"]["source_range"] is None
+    assert listed.json()["data"]["source_checks"][0]["status"] == "no_history"
     rebuilt = await app_client.post(
         f"{PREFIX}/rooms/{room_id}/startup-batches:rebuild", json={}
     )

@@ -10,6 +10,8 @@ from scripts.export_report_types import OpenApi, type_of
 ROOT = Path(__file__).resolve().parents[4]
 OUTPUT = ROOT / "web/packages/contracts/src/hvacCompliance.ts"
 NAMES = (
+    "SourceRangeOut",
+    "StartupSourceCheckOut",
     "PredictionMode",
     "AcModelCreateIn",
     "MetricLimitIn",
@@ -32,6 +34,7 @@ NAMES = (
     "AcWorkflowCandidateOut",
 )
 ALIASES = (
+    ("StartupSourceCheck", "StartupSourceCheckOut"),
     ("AcModelPredictionMode", "PredictionMode"),
     ("AcModelCreateInput", "AcModelCreateIn"),
     ("AcCompliancePolicyInput", "CompliancePolicyIn"),

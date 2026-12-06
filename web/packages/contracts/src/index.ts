@@ -686,6 +686,7 @@ export type {
   AcCompliancePolicyInput,
   AcModelCreateInput,
   AcModelPredictionMode,
+  StartupSourceCheck,
   AcEffectiveCompliance,
   AcShutdownAnalysis,
   AcShutdownLoss,

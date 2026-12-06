@@ -27145,7 +27145,7 @@
         "type": "object"
       },
       "StartupBatchesOut": {
-        "description": "批次列表页要的全部东西，一次取回。\n\n⚠ `is_stale` 只在**有**当前批次且指纹对不上时为真：一个房间还没算过时\n它是假，页面显示的是「还没算过」而不是「该重算了」——两者要人做的事不同。\n⚠ `source_range` 为 null 有两种可能：房间一台都没绑数据源，或外库此刻不\n可达。页面两种情况都只能不预设范围，故不再细分。",
+        "description": "批次列表页要的全部东西，一次取回。\n\n⚠ `is_stale` 只在**有**当前批次且指纹对不上时为真：一个房间还没算过时\n它是假，页面显示的是「还没算过」而不是「该重算了」——两者要人做的事不同。\n`source_checks` 按机组解释数据范围，跳过范围读取时为 null。",
         "properties": {
           "coverage": {
             "items": {
@@ -27178,6 +27178,20 @@
             },
             "title": "Items",
             "type": "array"
+          },
+          "source_checks": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/StartupSourceCheckOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Checks"
           },
           "source_range": {
             "anyOf": [
@@ -27428,6 +27442,49 @@
           "is_clamped"
         ],
         "title": "StartupRebuildOut",
+        "type": "object"
+      },
+      "StartupSourceCheckOut": {
+        "description": "房间内一台空调的分钟数据绑定和可用观测范围。",
+        "properties": {
+          "ac_unit_id": {
+            "format": "uuid",
+            "title": "Ac Unit Id",
+            "type": "string"
+          },
+          "available_range": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SourceRangeOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "serial": {
+            "title": "Serial",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "available",
+              "missing_binding",
+              "no_history",
+              "unavailable",
+              "not_checked"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ac_unit_id",
+          "serial",
+          "status",
+          "available_range"
+        ],
+        "title": "StartupSourceCheckOut",
         "type": "object"
       },
       "SubtreeIn": {

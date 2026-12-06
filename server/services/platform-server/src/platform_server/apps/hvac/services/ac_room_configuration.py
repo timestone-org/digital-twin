@@ -4,7 +4,7 @@ import hashlib
 import json
 import uuid
 from collections.abc import Mapping, Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from decimal import Decimal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -58,6 +58,13 @@ class RoomConfiguration:
     timezone: str
     rules_fingerprint: str
     rules: ExtractionRules
+    # 实时台账定位键，不参与已冻结的计算配置。
+    member_ids: Mapping[str, uuid.UUID] = field(
+        default_factory=dict[str, uuid.UUID],
+        compare=False,
+        repr=False,
+        kw_only=True,
+    )
 
     def snapshot(self) -> dict[str, object]:
         return RoomConfigurationSnapshot(
@@ -211,7 +218,9 @@ async def _room_data(
     room_ids: Sequence[uuid.UUID],
     *,
     should_lock_units: bool = False,
-) -> tuple[dict[uuid.UUID, list[str]], dict[uuid.UUID, list[BoundUnit]]]:
+) -> tuple[
+    dict[uuid.UUID, dict[str, uuid.UUID]], dict[uuid.UUID, list[BoundUnit]]
+]:
     """单次查询读完整配置，避免两次查询夹入一次配置提交。
 
     Args: session, room_ids, should_lock_units。
@@ -252,11 +261,13 @@ async def _room_data(
 def _group_units(
     units: Mapping[uuid.UUID, tuple[AcUnit, str | None]],
     limits: Mapping[uuid.UUID, Mapping[str, MetricBand]],
-) -> tuple[dict[uuid.UUID, list[str]], dict[uuid.UUID, list[BoundUnit]]]:
-    members: dict[uuid.UUID, list[str]] = {}
+) -> tuple[
+    dict[uuid.UUID, dict[str, uuid.UUID]], dict[uuid.UUID, list[BoundUnit]]
+]:
+    members: dict[uuid.UUID, dict[str, uuid.UUID]] = {}
     bound: dict[uuid.UUID, list[BoundUnit]] = {}
     for unit, source in units.values():
-        members.setdefault(unit.room_id, []).append(unit.serial)
+        members.setdefault(unit.room_id, {})[unit.serial] = unit.id
         if source is not None:
             winter = (
                 None
@@ -297,10 +308,11 @@ async def load_configurations(
     return {
         room_id: RoomConfiguration(
             tuple(bound.get(room_id, [])),
-            tuple(members.get(room_id, [])),
+            tuple(members.get(room_id, {})),
             timezone,
             rules.fingerprint(),
             rules,
+            member_ids=members.get(room_id, {}),
         )
         for room_id in room_ids
     }
