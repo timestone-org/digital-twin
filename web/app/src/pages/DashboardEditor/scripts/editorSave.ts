@@ -2,7 +2,7 @@
  * @fileoverview 双轴保存的编排。顺序不变量：元数据轴先行——PATCH 会推进行版本，
  * 布局轴的 `expected_version` 必须取推进后的值，反过来做布局轴必 409。
  */
-import type { DashboardNodePayload } from '@dt/contracts'
+import type { DashboardNodePayload, DashboardPayload } from '@dt/contracts'
 import type { GetModuleManifest } from '@dt/runtime'
 
 import type { DashboardEditor } from '@/composables/useDashboardEditor'
@@ -10,6 +10,7 @@ import type { useDashboardDoc } from '@/composables/useDashboardDoc'
 import type { SaveOutcome } from '@/features/ai/saveTool'
 import { toLayoutInput } from '@/features/dashboard/editorDoc'
 import { moduleConfigIssues } from '@/features/dashboard/moduleConfigIssues'
+import { clearDraft } from './editorDraft'
 import type { EditorMeta } from './useEditorMeta'
 
 export interface SaveDeps {
@@ -67,6 +68,7 @@ export async function saveDashboard(deps: SaveDeps): Promise<boolean> {
 }
 
 interface SaveWithFeedbackDeps {
+  captureThumbnail: (dashboard: DashboardPayload) => Promise<void>
   editor: DashboardEditor
   file: ReturnType<typeof useDashboardDoc>
   meta: EditorMeta
@@ -88,6 +90,7 @@ export async function saveDashboardWithFeedback(
     return { isSaved: false, message }
   }
   const failure: { message: string | null } = { message: null }
+  const generation = deps.file.resourceVersion
   const done = await saveDashboard({
     editor: deps.editor,
     file: deps.file,
@@ -98,6 +101,14 @@ export async function saveDashboardWithFeedback(
       deps.toast.error(failure.message)
     },
   })
-  if (done) deps.toast.success('大屏已保存')
+  if (done) {
+    deps.toast.success('大屏已保存')
+    const dashboard = deps.file.dashboard.value
+    if (dashboard !== null && generation === deps.file.resourceVersion) {
+      if (!deps.editor.isDirty.value && !deps.meta.isDirty.value)
+        clearDraft(dashboard.id)
+      void deps.captureThumbnail(dashboard)
+    }
+  }
   return { isSaved: done, message: failure.message }
 }

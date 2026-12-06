@@ -1,131 +1,254 @@
-/**
- * @fileoverview 保存后截缩略图的契约。
- * ⚠ 舞台身上带着编辑器的缩放（`transform: scale()`），而截图库克隆节点时会把计算
- * 样式原样复制过去——不把它打成 none，画出来的就是「内容缩在左上角、四周一大片空」。
- * ⚠ 截图是锦上添花：任何失败都只能返回 false，不许把保存流程带挂。
- */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import {
-  __resetGlSnapshots,
-  registerGlSnapshot,
-} from '@dt/three-core/glCapture'
+/** @fileoverview 从独立首屏取得慢截图、连续保存的上传顺序和资源清理。 */
+import { flushPromises, mount } from '@vue/test-utils'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { defineComponent, h, onMounted, ref } from 'vue'
+import type { DashboardPayload } from '@dt/contracts'
+import { emptyRuntimeData } from '@dt/runtime'
+import { registerGlSnapshot } from '@dt/three-core/glCapture'
+import { useEditorThumbnail } from '@/pages/DashboardEditor/scripts/editorThumbnail'
 
-const toPng =
+const toPng = vi.hoisted(() =>
   vi.fn<
-    (node: HTMLElement, options: Record<string, unknown>) => Promise<string>
-  >()
-const saveDashboardThumbnail =
-  vi.fn<(id: string, dataUrl: string) => Promise<void>>()
-
+    (stage: HTMLElement, options: Record<string, unknown>) => Promise<string>
+  >(),
+)
+const saveDashboardThumbnail = vi.hoisted(() =>
+  vi.fn<(id: string, data: string) => Promise<void>>(),
+)
 vi.mock('html-to-image', () => ({ toPng }))
 vi.mock('@/api/dashboardThumbnail', () => ({ saveDashboardThumbnail }))
 
-const { captureThumbnail } =
-  await import('@/pages/DashboardEditor/scripts/editorThumbnail')
+const stageMounted = vi.fn<(stage: HTMLElement, ready: () => void) => void>()
+vi.mock('@/pages/DashboardEditor/components/EditorPreview.vue', () => ({
+  default: defineComponent({
+    inheritAttrs: false,
+    props: { dashboardId: { type: String, required: true } },
+    emits: ['captureReady'],
+    setup(props, { emit }) {
+      const stage = ref<HTMLElement | null>(null)
+      onMounted(() => {
+        const element = stage.value
+        if (!element) throw new Error('测试舞台尚未挂载')
+        Object.defineProperties(element, {
+          offsetWidth: { value: 1920, configurable: true },
+          offsetHeight: { value: 1080, configurable: true },
+        })
+        stageMounted(element, () => emit('captureReady', element))
+      })
+      return () => h('div', { ref: stage }, props.dashboardId)
+    },
+  }),
+}))
 
-/** 造一个设计尺寸 1920 宽、正带着适应窗口缩放的舞台。 */
-function stageEl(width = 1920, scale = 0.47): HTMLElement {
-  const el = document.createElement('div')
-  el.style.transform = `scale(${scale})`
-  el.style.transformOrigin = 'top left'
-  Object.defineProperty(el, 'offsetWidth', { value: width, configurable: true })
-  return el
+const dashboard: DashboardPayload = {
+  id: 'db',
+  projectId: 'p',
+  name: '预览',
+  description: null,
+  designWidth: 1920,
+  designHeight: 1080,
+  themeJson: {},
+  chromeJson: {},
+  rowVersion: 1,
+  schemaVersion: 2,
+  isPublic: false,
+  createdAt: '',
+  updatedAt: '',
+  nodes: [],
 }
+const PNG = 'data:image/png;base64,AA'
 
-/** 这一次截图交给库的选项。 */
-function options(): Record<string, unknown> {
-  return toPng.mock.calls.at(-1)?.[1] ?? {}
+function setup() {
+  let save: ReturnType<typeof useEditorThumbnail> | undefined
+  const wrapper = mount(
+    defineComponent({
+      setup() {
+        save = useEditorThumbnail(() => undefined, emptyRuntimeData())
+        return () => h('div')
+      },
+    }),
+  )
+  if (!save) throw new Error('测试编辑器尚未挂载')
+  return { save, wrapper }
 }
 
 beforeEach(() => {
-  toPng.mockReset()
-  saveDashboardThumbnail.mockReset()
-  toPng.mockResolvedValue('data:image/png;base64,AA')
-  saveDashboardThumbnail.mockResolvedValue()
+  stageMounted.mockReset().mockImplementation((_stage, ready) => ready())
+  toPng.mockReset().mockResolvedValue(PNG)
+  saveDashboardThumbnail.mockReset().mockResolvedValue()
 })
 
-afterEach(() => {
-  __resetGlSnapshots()
-})
-
-describe('captureThumbnail', () => {
-  it('⚠ 把舞台的缩放打成 none：留着它内容只占画面左上角一小块', async () => {
-    await captureThumbnail('d1', stageEl())
-
-    expect(options().style).toEqual({ transform: 'none' })
-  })
-
-  // ⚠ 舞台里还摆着网格、落点高亮、参考线与缩放手柄：截进去的话列表缩略图上全是编辑器的东西
-  it('截图时滤掉编辑器自己的网格、参考线与手柄，模块照常截', async () => {
-    await captureThumbnail('d1', stageEl())
-    const filter = options().filter as (node: HTMLElement) => boolean
-    const of = (className: string): HTMLElement => {
-      const el = document.createElement('div')
-      el.className = className
-      return el
-    }
-
-    expect(filter(of('dt-canvas__grid absolute inset-0'))).toBe(false)
-    expect(filter(of('dt-canvas__drop'))).toBe(false)
-    expect(filter(of('dt-guides'))).toBe(false)
-    expect(filter(of('dt-node__handle absolute'))).toBe(false)
-    expect(filter(of('dt-node absolute'))).toBe(true)
-  })
-
-  it('输出宽度按设计宽度折算，缩放不参与', async () => {
-    await captureThumbnail('d1', stageEl(1920))
-
-    expect(options().pixelRatio).toBeCloseTo(640 / 1920)
-  })
-
-  it('截到的图交给缩略图接口', async () => {
-    await captureThumbnail('d1', stageEl())
-
-    expect(saveDashboardThumbnail).toHaveBeenCalledWith(
-      'd1',
-      'data:image/png;base64,AA',
-    )
-  })
-
-  it('舞台还没挂上就跳过，不去打接口', async () => {
-    expect(await captureThumbnail('d1', null)).toBe(false)
+describe('保存首屏缩略图', () => {
+  it('等候首屏就绪，即使编辑器已关闭也会完成上传并卸载舞台', async () => {
+    const { save, wrapper } = setup()
+    stageMounted.mockImplementationOnce(() => {})
+    const work = save(dashboard)
+    await flushPromises()
     expect(toPng).not.toHaveBeenCalled()
-  })
 
-  it('量不到宽度时跳过：pixelRatio 会算成除零', async () => {
-    expect(await captureThumbnail('d1', stageEl(0))).toBe(false)
-    expect(toPng).not.toHaveBeenCalled()
-  })
+    const mounted = stageMounted.mock.calls[0]
+    if (!mounted) throw new Error('没有挂载首屏')
+    const [stage, ready] = mounted
+    expect(stage.closest('[aria-hidden="true"]')).not.toBeNull()
+    wrapper.unmount()
+    ready()
+    await work
 
-  it('⚠ 开拍那一刻 WebGL 替身已就位：直接截 3D 画布出来是空白', async () => {
-    const stage = stageEl()
-    const host = document.createElement('canvas')
-    stage.append(host)
-    const copy = document.createElement('canvas')
-    registerGlSnapshot({ host, snapshot: () => copy })
-    toPng.mockImplementation(() => {
-      // 此刻替身顶着 WebGL 画布：本体隐身、替身是它的下一个兄弟
-      expect(host.style.visibility).toBe('hidden')
-      expect(host.nextSibling).toBe(copy)
-      return Promise.resolve('data:image/png;base64,AA')
+    expect(toPng).toHaveBeenCalledWith(stage, {
+      pixelRatio: 640 / 1920,
+      fetchRequestInit: { signal: expect.any(AbortSignal) },
+      style: { transform: 'none' },
     })
+    expect(saveDashboardThumbnail).toHaveBeenCalledWith(dashboard.id, PNG)
+    expect(stage.isConnected).toBe(false)
+  })
 
-    expect(await captureThumbnail('d1', stage)).toBe(true)
+  it('方形屏按面积约束 PNG 体积且保留设计比例', async () => {
+    const { save, wrapper } = setup()
+    stageMounted.mockImplementationOnce((stage, ready) => {
+      Object.defineProperty(stage, 'offsetWidth', { value: 1080 })
+      ready()
+    })
+    await save(dashboard)
+    expect(toPng.mock.calls[0]?.[1].pixelRatio).toBeCloseTo(480 / 1080)
+    wrapper.unmount()
+  })
 
+  it('慢机器四秒后才得到的截图仍会上传', async () => {
+    vi.useFakeTimers()
+    const { save, wrapper } = setup()
+    try {
+      toPng.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            setTimeout(() => resolve(PNG), 4000)
+          }),
+      )
+      const work = save(dashboard)
+      await vi.advanceTimersByTimeAsync(4000)
+      await work
+      expect(saveDashboardThumbnail).toHaveBeenCalledWith(dashboard.id, PNG)
+    } finally {
+      wrapper.unmount()
+      vi.useRealTimers()
+    }
+  })
+
+  it('后台标签暂停绘制时不耗尽截图预算，回到前台仍可完成首屏', async () => {
+    vi.useFakeTimers()
+    const { save, wrapper } = setup()
+    const visibility = vi
+      .spyOn(document, 'hidden', 'get')
+      .mockReturnValue(false)
+    stageMounted.mockImplementationOnce(() => {})
+    try {
+      const work = save(dashboard)
+      await vi.advanceTimersByTimeAsync(100)
+      visibility.mockReturnValue(true)
+      document.dispatchEvent(new Event('visibilitychange'))
+      await vi.advanceTimersByTimeAsync(120_000)
+      const mounted = stageMounted.mock.calls[0]
+      if (!mounted) throw new Error('没有挂载首屏')
+      expect(mounted[0].isConnected).toBe(true)
+      visibility.mockReturnValue(false)
+      document.dispatchEvent(new Event('visibilitychange'))
+      mounted[1]()
+      await work
+      expect(saveDashboardThumbnail).toHaveBeenCalledWith(dashboard.id, PNG)
+    } finally {
+      visibility.mockRestore()
+      wrapper.unmount()
+      vi.useRealTimers()
+    }
+  })
+
+  it('截图期间放入 WebGL 快照，完成后清理', async () => {
+    const { save, wrapper } = setup()
+    const canvas = document.createElement('canvas')
+    const copy = document.createElement('canvas')
+    const unregister = registerGlSnapshot({
+      host: canvas,
+      snapshot: () => copy,
+    })
+    try {
+      stageMounted.mockImplementationOnce((stage, ready) => {
+        stage.append(canvas)
+        ready()
+      })
+      toPng.mockImplementationOnce(() => {
+        expect(canvas.nextSibling).toBe(copy)
+        return Promise.resolve(PNG)
+      })
+      await save(dashboard)
+      expect(saveDashboardThumbnail).toHaveBeenCalledOnce()
+      expect(canvas.nextSibling).toBeNull()
+    } finally {
+      unregister()
+      wrapper.unmount()
+    }
+  })
+
+  it('同一张屏串行写入，跳过等待期间已被取代的版本', async () => {
+    const { save, wrapper } = setup()
+    let finishUpload = () => {}
+    saveDashboardThumbnail.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishUpload = resolve
+        }),
+    )
+    toPng.mockResolvedValueOnce('first').mockResolvedValueOnce('last')
+    const first = save(dashboard)
+    await flushPromises()
+    const second = save({ ...dashboard, rowVersion: 2 })
+    const last = save({ ...dashboard, rowVersion: 3 })
+    await flushPromises()
     expect(toPng).toHaveBeenCalledTimes(1)
-    expect(stage.contains(copy)).toBe(false)
-    expect(host.style.visibility).toBe('')
+
+    finishUpload()
+    await Promise.all([first, second, last])
+    expect(saveDashboardThumbnail.mock.calls).toEqual([
+      ['db', 'first'],
+      ['db', 'last'],
+    ])
+    wrapper.unmount()
   })
 
-  it('⚠ 截图失败只返回 false：让一个装饰把保存流程弄挂才是灾难', async () => {
-    toPng.mockRejectedValue(new Error('canvas 炸了'))
-
-    expect(await captureThumbnail('d1', stageEl())).toBe(false)
+  it('等待超时释放预览且不会在事后上传过期截图', async () => {
+    vi.useFakeTimers()
+    const { save, wrapper } = setup()
+    try {
+      let finish = () => {}
+      toPng.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finish = () => resolve(PNG)
+          }),
+      )
+      const work = save(dashboard)
+      await vi.runAllTimersAsync()
+      await work
+      expect(stageMounted.mock.calls[0]?.[0].isConnected).toBe(false)
+      finish()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(saveDashboardThumbnail).not.toHaveBeenCalled()
+    } finally {
+      wrapper.unmount()
+      vi.useRealTimers()
+    }
   })
 
-  it('上传失败同样只返回 false', async () => {
-    saveDashboardThumbnail.mockRejectedValue(new Error('502'))
-
-    expect(await captureThumbnail('d1', stageEl())).toBe(false)
+  it('编码或上传失败仍可重新保存', async () => {
+    const { save, wrapper } = setup()
+    toPng.mockRejectedValueOnce(new Error('canvas 失败'))
+    saveDashboardThumbnail.mockRejectedValueOnce(new Error('上传失败'))
+    await save(dashboard)
+    await save(dashboard)
+    await save(dashboard)
+    expect(saveDashboardThumbnail).toHaveBeenCalledTimes(2)
+    expect(stageMounted.mock.calls.every(([stage]) => !stage.isConnected)).toBe(
+      true,
+    )
+    wrapper.unmount()
   })
 })

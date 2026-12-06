@@ -17,6 +17,16 @@ export const THUMBNAIL_NOT_FOUND_CODE = 41017
 /** data URL 超过服务端上限，HTTP 413。截图前调低分辨率或改用 JPEG。 */
 export const THUMBNAIL_TOO_LARGE_CODE = 41018
 
+const savedListeners = new Set<(dashboardId: string) => void>()
+
+/** 订阅当前工作区已成功写入的缩略图，返回退订函数。 */
+export function onDashboardThumbnailSaved(
+  listener: (dashboardId: string) => void,
+): () => void {
+  savedListeners.add(listener)
+  return () => savedListeners.delete(listener)
+}
+
 /**
  * 读一张屏的缩略图；没存过时给 null，调用方据此显示占位图。
  * ⚠ 只把 404 收成 null：403 与 5xx 必须继续往上抛，否则「没权限看」会显示成
@@ -51,5 +61,6 @@ export async function saveDashboardThumbnail(
     `/dashboards/${dashboardId}/thumbnail`,
     onPlatform({ method: 'PUT', body: { data: dataUrl } }),
   )
+  for (const listener of savedListeners) listener(dashboardId)
   return toThumbnail(wire)
 }

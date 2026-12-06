@@ -31,7 +31,8 @@ vi.mock('vue-router', () => ({
   RouterLink: { props: ['to'], template: '<a><slot /></a>' },
 }))
 
-vi.mock('@/api/dashboardThumbnail', () => ({
+vi.mock(import('@/api/dashboardThumbnail'), async (importOriginal) => ({
+  ...(await importOriginal()),
   getDashboardThumbnail: vi.fn().mockResolvedValue(null),
 }))
 

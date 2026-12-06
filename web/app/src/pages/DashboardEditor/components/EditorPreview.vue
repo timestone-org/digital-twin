@@ -18,6 +18,7 @@ import {
 import { DtButton, DtNotice } from '@dt/ui'
 import {
   computed,
+  inject,
   onBeforeUnmount,
   onMounted,
   ref,
@@ -25,7 +26,11 @@ import {
 } from 'vue'
 
 import { usePreviewInteraction } from '../scripts/usePreviewInteraction'
-import { useDashboardTheme } from '@/features/dashboard/useDashboardTheme'
+import {
+  DASHBOARD_THEME_KEY,
+  useDashboardTheme,
+} from '@/features/dashboard/useDashboardTheme'
+import { usePreviewCapture } from '../scripts/usePreviewCapture'
 
 const props = defineProps<{
   nodes: readonly DashboardNodePayload[]
@@ -35,9 +40,11 @@ const props = defineProps<{
   chromeJson: Record<string, unknown>
   /** 正在编辑的这张屏；页签栏靠它认出「当前在哪一格」。 */
   dashboardId: string
+  thumbnail?: boolean
+  themeJson?: Record<string, unknown>
 }>()
 
-const emit = defineEmits<{ close: [] }>()
+const emit = defineEmits<{ close: []; captureReady: [stage: HTMLElement] }>()
 
 const tree = computed(() => buildNodeTree(props.nodes, props.getManifest))
 const cardChrome = computed(() => mergeCardChrome(props.chromeJson.card, null))
@@ -51,7 +58,20 @@ const interaction = usePreviewInteraction({
 })
 
 const host = ref<HTMLElement | null>(null)
-useDashboardTheme(host)
+const inheritedTheme = inject(DASHBOARD_THEME_KEY, () => undefined)
+useDashboardTheme(host, () => props.themeJson ?? inheritedTheme())
+const stageEl = ref<HTMLElement | null>(null)
+const capture = usePreviewCapture(
+  () => props.thumbnail === true,
+  stageEl,
+  (element) => emit('captureReady', element),
+)
+const treeProps = computed(() => ({
+  nodes: tree.value.roots,
+  design: props.design,
+  getManifest: props.getManifest,
+  cardChrome: cardChrome.value,
+}))
 const viewport = ref({ width: 0, height: 0 })
 let observer: ResizeObserver | null = null
 
@@ -60,11 +80,14 @@ const stage = computed(() => computeStageGeometry(viewport.value, props.design))
 const stageStyle = computed<CSSProperties>(() => ({
   width: `${props.design.width}px`,
   height: `${props.design.height}px`,
-  transform: `translate(${stage.value.offsetX}px, ${stage.value.offsetY}px) scale(${stage.value.scale})`,
+  transform: props.thumbnail
+    ? 'none'
+    : `translate(${stage.value.offsetX}px, ${stage.value.offsetY}px) scale(${stage.value.scale})`,
   transformOrigin: 'top left',
 }))
 
 onMounted(() => {
+  if (props.thumbnail) return
   observer = new ResizeObserver((entries) => {
     const box = entries[0]?.contentRect
     if (box) viewport.value = { width: box.width, height: box.height }
@@ -81,20 +104,30 @@ onBeforeUnmount(() => {
 <template>
   <div
     ref="host"
-    class="dt-animate-surface-in fixed inset-0 z-50 overflow-hidden bg-surface-base text-text-primary"
-    role="dialog"
-    aria-modal="true"
-    aria-label="预览"
+    class="overflow-hidden bg-surface-base text-text-primary"
+    :class="
+      thumbnail
+        ? 'dt-preview-thumbnail'
+        : 'dt-animate-surface-in fixed inset-0 z-50'
+    "
+    :data-static-frame="thumbnail ? '' : undefined"
+    :inert="thumbnail"
+    :aria-hidden="thumbnail || undefined"
+    :role="thumbnail ? undefined : 'dialog'"
+    :aria-modal="thumbnail ? undefined : true"
+    :aria-label="thumbnail ? undefined : '预览'"
   >
-    <div class="dt-dashboard-stage" :style="stageStyle">
-      <NodeTree
-        :nodes="tree.roots"
-        :design="design"
-        :get-manifest="getManifest"
-        :card-chrome="cardChrome"
-      />
+    <div
+      ref="stageEl"
+      class="dt-dashboard-stage bg-surface-base"
+      :style="stageStyle"
+    >
+      <Suspense v-if="thumbnail" @resolve="capture">
+        <NodeTree v-bind="treeProps" />
+      </Suspense>
+      <NodeTree v-else v-bind="treeProps" />
       <NodeModal
-        v-if="interaction.activeModal.value"
+        v-if="!thumbnail && interaction.activeModal.value"
         :nodes="nodes"
         :root-id="interaction.activeModal.value.nodeId"
         :title="interaction.activeModal.value.title"
@@ -116,7 +149,7 @@ onBeforeUnmount(() => {
       </DtNotice>
     </div>
 
-    <div class="absolute right-4 top-4">
+    <div v-if="!thumbnail" class="absolute right-4 top-4">
       <DtButton
         size="sm"
         variant="soft"
@@ -129,3 +162,16 @@ onBeforeUnmount(() => {
     </div>
   </div>
 </template>
+
+<style scoped lang="scss">
+.dt-preview-thumbnail {
+  position: fixed;
+  top: 0;
+  right: 100%;
+  pointer-events: none;
+}
+
+.dt-preview-thumbnail :deep(.dt-node) {
+  animation: none;
+}
+</style>

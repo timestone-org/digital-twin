@@ -18,6 +18,10 @@ import {
   useDashboardEditor,
   type DashboardEditor,
 } from '@/composables/useDashboardEditor'
+import {
+  readDraft,
+  writeDraft,
+} from '@/pages/DashboardEditor/scripts/editorDraft'
 import { createEditorActions } from '@/pages/DashboardEditor/scripts/editorActions'
 import { createArrangeActions } from '@/pages/DashboardEditor/scripts/editorArrange'
 import {
@@ -115,6 +119,7 @@ interface Harness {
   picking: ReturnType<typeof ref<string | null>>
   toast: { error: ReturnType<typeof vi.fn>; success: ReturnType<typeof vi.fn> }
   confirm: { ask: ReturnType<typeof vi.fn> }
+  captureThumbnail: ReturnType<typeof vi.fn>
   wrapper: ReturnType<typeof mount>
 }
 
@@ -123,6 +128,7 @@ function setup(
   manifest?: ModuleManifest,
   targetDashboardId = 'db1',
 ): Harness {
+  const captureThumbnail = vi.fn(() => Promise.resolve())
   const picking = ref<string | null>(null)
   const file = fakeDoc()
   let editor!: DashboardEditor
@@ -156,6 +162,7 @@ function setup(
         notify: vi.fn(),
       })
       ops = createEditorPageOps({
+        captureThumbnail,
         editor,
         actions,
         arrange,
@@ -171,7 +178,17 @@ function setup(
     },
   })
   const wrapper = mount(host)
-  return { editor, meta, file, ops, picking, toast, confirm, wrapper }
+  return {
+    editor,
+    meta,
+    file,
+    ops,
+    picking,
+    toast,
+    confirm,
+    captureThumbnail,
+    wrapper,
+  }
 }
 
 beforeEach(() => {
@@ -391,6 +408,86 @@ describe('保存前配置校验', () => {
     expect(ctx.toast.error).toHaveBeenCalledWith(
       '配置无效：仪表：上限必须大于下限',
     )
+    ctx.wrapper.unmount()
+  })
+})
+
+describe('保存后的缩略图和草稿', () => {
+  function startThemeEdit() {
+    const ctx = setup([node('a')])
+    ctx.meta.setTheme('light')
+    const { id, updatedAt } = payload()
+    writeDraft(id, updatedAt, ctx.editor.nodes.value, ctx.meta.draft.value)
+    return ctx
+  }
+
+  it('截图使用服务器确认的版本，清除已保存草稿', async () => {
+    const ctx = startThemeEdit()
+    const saved = {
+      ...payload(),
+      themeJson: { __base: 'light' },
+      rowVersion: 8,
+    }
+    vi.mocked(ctx.file.saveMeta).mockImplementationOnce(() => {
+      ctx.file.dashboard.value = saved
+      return Promise.resolve(saved)
+    })
+
+    expect((await ctx.ops.save()).isSaved).toBe(true)
+    expect(ctx.captureThumbnail).toHaveBeenCalledWith(saved)
+    expect(readDraft(saved.id, saved.updatedAt)).toBeNull()
+    ctx.wrapper.unmount()
+  })
+
+  it('保存失败保留草稿与已有缩略图', async () => {
+    const ctx = startThemeEdit()
+    const { id, updatedAt } = payload()
+
+    expect((await ctx.ops.save()).isSaved).toBe(false)
+    expect(ctx.captureThumbnail).not.toHaveBeenCalled()
+    expect(readDraft(id, updatedAt)?.meta?.themeJson).toEqual({
+      __base: 'light',
+    })
+    ctx.wrapper.unmount()
+  })
+
+  it('保存期间继续编辑时保留新草稿，并为服务器已保存的版本截图', async () => {
+    const ctx = startThemeEdit()
+    const saved = {
+      ...payload(),
+      themeJson: { __base: 'light' },
+      rowVersion: 8,
+    }
+    vi.mocked(ctx.file.saveMeta).mockImplementationOnce(() => {
+      ctx.meta.setTheme('emerald')
+      writeDraft(
+        saved.id,
+        saved.updatedAt,
+        ctx.editor.nodes.value,
+        ctx.meta.draft.value,
+      )
+      ctx.file.dashboard.value = saved
+      return Promise.resolve(saved)
+    })
+
+    expect((await ctx.ops.save()).isSaved).toBe(true)
+    expect(ctx.captureThumbnail).toHaveBeenCalledWith(saved)
+    expect(readDraft(saved.id, saved.updatedAt)?.meta?.themeJson).toEqual({
+      __base: 'emerald',
+    })
+    ctx.wrapper.unmount()
+  })
+
+  it('保存期间换屏时不对新屏截图', async () => {
+    const ctx = startThemeEdit()
+    vi.mocked(ctx.file.saveMeta).mockImplementationOnce(() => {
+      Object.defineProperty(ctx.file, 'resourceVersion', { value: 1 })
+      ctx.file.dashboard.value = { ...payload(), id: 'other' }
+      return Promise.resolve(payload())
+    })
+
+    expect((await ctx.ops.save()).isSaved).toBe(true)
+    expect(ctx.captureThumbnail).not.toHaveBeenCalled()
     ctx.wrapper.unmount()
   })
 })

@@ -42,7 +42,9 @@ function paint(
   const update = full
     ? { notMerge: true }
     : { replaceMerge: opts.partialMerge ?? ['series'] }
-  chart.setOption(opts.build(full), update)
+  const option = opts.build(full)
+  const still = opts.chartRef.value?.closest('[data-static-frame]')
+  chart.setOption(still ? { ...option, animation: false } : option, update)
 }
 
 /** echarts 点击回调里我们要用的几样东西（zrender 事件裹着原生事件）。 */

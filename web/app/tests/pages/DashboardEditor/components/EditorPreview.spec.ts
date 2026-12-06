@@ -5,6 +5,9 @@
  * 一句话都没有，与「模块坏了」分不出来。
  */
 import type { DashboardNodePayload, ModuleManifest } from '@dt/contracts'
+import { RUNTIME_DATA_KEY, useRuntimeData, type BindingSlot } from '@dt/runtime'
+import { DtSpinner } from '@dt/ui'
+import { defineComponent, onMounted, ref } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 
@@ -205,5 +208,224 @@ describe('预览里的联动', () => {
       false,
     )
     wrapper.unmount()
+  })
+})
+
+describe('保存用的预览首屏', () => {
+  it('等可见模块完成加载，交出带底色、采用初始显隐的独立画面', async () => {
+    let release = (): void => {}
+    const loading = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const manifest = {
+      ...PLAIN,
+      component: async () => {
+        await loading
+        return { default: { template: '<i class="first-frame" />' } }
+      },
+    }
+    const wrapper = mount(EditorPreview, {
+      props: {
+        thumbnail: true,
+        themeJson: { __background: 'solid' },
+        nodes: [
+          node('visible', 'plain'),
+          node('popup', 'plain', { isVisible: false }),
+        ],
+        design: { width: 900, height: 600 },
+        getManifest: () => manifest,
+        chromeJson: {},
+        dashboardId: 'd-1',
+      },
+    })
+    try {
+      await flushPromises()
+      expect(wrapper.emitted('captureReady')).toBeUndefined()
+      release()
+      await vi.waitFor(() =>
+        expect(wrapper.emitted('captureReady')).toHaveLength(1),
+      )
+      const stage = wrapper.get('.dt-dashboard-stage')
+      expect(wrapper.emitted('captureReady')?.[0]).toEqual([stage.element])
+      expect(stage.findAll('.first-frame')).toHaveLength(1)
+      expect(stage.classes()).toContain('bg-surface-base')
+      expect(stage.attributes('style')).toContain('width: 900px')
+      expect(wrapper.attributes('data-static-frame')).toBeDefined()
+      expect(wrapper.attributes('data-dashboard-background')).toBe('solid')
+      expect(wrapper.find('[data-test="close-preview"]').exists()).toBe(false)
+      expect(wrapper.attributes('inert')).toBeDefined()
+    } finally {
+      wrapper.unmount()
+    }
+  })
+})
+
+describe('首屏素材就绪', () => {
+  it.each([false, true])(
+    '慢图表、模型和图片完成后才回调，提前卸载=%s',
+    async (leave) => {
+      const showChart = ref(false)
+      const loadingModel = ref(true)
+      let finishImage = (): void => {}
+      const imageLoad = new Promise<void>((resolve) => {
+        finishImage = resolve
+      })
+      const decode = vi.fn(() => imageLoad)
+      let finishHistory = (): void => {}
+      const fixture = defineComponent({
+        setup() {
+          finishHistory =
+            useRuntimeData().observeSeries?.(
+              'history',
+              [],
+              new Map([['series', { state: 'pending' }]]),
+            ) ?? (() => {})
+          const image = ref<HTMLImageElement | null>(null)
+          onMounted(() => {
+            if (image.value)
+              Object.defineProperty(image.value, 'decode', { value: decode })
+          })
+          return { showChart, loadingModel, image }
+        },
+        template: `<div>
+        <div class="dt-chart__body"><canvas v-if="showChart" /></div>
+        <span v-if="loadingModel" class="twin-overlay__progress">模型加载中</span>
+        <img ref="image" loading="lazy" src="screen.png" />
+      </div>`,
+      })
+      const wrapper = mount(EditorPreview, {
+        props: {
+          thumbnail: true,
+          nodes: [node('n-plain', 'plain')],
+          design: { width: 900, height: 600 },
+          getManifest: () => ({
+            ...PLAIN,
+            component: () => Promise.resolve({ default: fixture }),
+          }),
+          chromeJson: {},
+          dashboardId: 'd-1',
+        },
+      })
+      const nextPaint = () =>
+        new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+      try {
+        await vi.waitFor(() => expect(wrapper.find('img').exists()).toBe(true))
+        if (leave) finishHistory()
+        await nextPaint()
+        expect(decode).not.toHaveBeenCalled()
+        loadingModel.value = false
+        await nextPaint()
+        expect(decode).not.toHaveBeenCalled()
+        showChart.value = true
+        if (!leave) {
+          await nextPaint()
+          expect(decode).not.toHaveBeenCalled()
+          finishHistory()
+        }
+        await vi.waitFor(() => expect(decode).toHaveBeenCalledOnce())
+        expect(wrapper.get('img').element.loading).toBe('eager')
+        expect(wrapper.emitted('captureReady')).toBeUndefined()
+        if (leave) wrapper.unmount()
+        finishImage()
+        await flushPromises()
+        await nextPaint()
+        if (leave) expect(wrapper.emitted('captureReady')).toBeUndefined()
+        else expect(wrapper.emitted('captureReady')).toHaveLength(1)
+      } finally {
+        if (!leave) wrapper.unmount()
+      }
+    },
+  )
+})
+
+describe('预览首屏的数据', () => {
+  it.each(['resolved', 'offline'])(
+    '等待已绑定点位的首值，离线也能出图：%s',
+    async (outcome) => {
+      vi.useFakeTimers()
+      const slot = ref<BindingSlot>({ state: 'pending' })
+      const sample = node('n-value', PLAIN.type)
+      sample.bindings = [
+        {
+          id: 'b-value',
+          nodeId: sample.id,
+          fieldKey: 'reading',
+          sourceKind: 'opcua',
+          nodeKey: 's:p',
+          staticValueJson: null,
+          computeJson: null,
+          detailJson: null,
+          transformJson: null,
+          createdAt: sample.createdAt,
+          updatedAt: sample.updatedAt,
+        },
+      ]
+      const wrapper = mount(EditorPreview, {
+        props: {
+          thumbnail: true,
+          nodes: [sample],
+          design: { width: 900, height: 600 },
+          getManifest,
+          chromeJson: {},
+          dashboardId: 'd-1',
+        },
+        global: {
+          provide: {
+            [RUNTIME_DATA_KEY]: { readBinding: () => () => slot.value },
+          },
+        },
+      })
+      try {
+        await flushPromises()
+        await vi.advanceTimersByTimeAsync(500)
+        expect(wrapper.emitted('captureReady')).toBeUndefined()
+        if (outcome === 'resolved') slot.value = { state: 'ok', value: 21 }
+        await vi.advanceTimersByTimeAsync(outcome === 'offline' ? 15000 : 100)
+        expect(wrapper.emitted('captureReady')).toHaveLength(1)
+      } finally {
+        wrapper.unmount()
+        vi.useRealTimers()
+      }
+    },
+  )
+
+  it('报告从请求进入异步文档组件后，等到正文渲染才截首屏', async () => {
+    vi.useFakeTimers()
+    const step = ref<'request' | 'import' | 'rendered'>('request')
+    const report = defineComponent({
+      components: { DtSpinner },
+      setup: () => ({ step }),
+      template: `<div class="report-host">
+        <DtSpinner v-if="step === 'request'" />
+        <div v-else class="report-host__body"><div v-if="step === 'rendered'" class="report-document">报告正文</div></div>
+      </div>`,
+    })
+    const wrapper = mount(EditorPreview, {
+      props: {
+        thumbnail: true,
+        nodes: [node('n-report', PLAIN.type)],
+        design: { width: 900, height: 600 },
+        getManifest: () => ({
+          ...PLAIN,
+          component: () => Promise.resolve({ default: report }),
+        }),
+        chromeJson: {},
+        dashboardId: 'd-1',
+      },
+    })
+    try {
+      await flushPromises()
+      await vi.advanceTimersByTimeAsync(300)
+      expect(wrapper.emitted('captureReady')).toBeUndefined()
+      step.value = 'import'
+      await vi.advanceTimersByTimeAsync(300)
+      expect(wrapper.emitted('captureReady')).toBeUndefined()
+      step.value = 'rendered'
+      await vi.advanceTimersByTimeAsync(100)
+      expect(wrapper.emitted('captureReady')).toHaveLength(1)
+    } finally {
+      wrapper.unmount()
+      vi.useRealTimers()
+    }
   })
 })

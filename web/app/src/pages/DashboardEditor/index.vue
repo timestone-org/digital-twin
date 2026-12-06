@@ -29,6 +29,8 @@ import { useEditorDataSources } from './scripts/useEditorDataSources'
 import { createArrangeActions } from './scripts/editorArrange'
 import { useEditorChrome } from './scripts/useEditorChrome'
 import { useEditorCanvasState } from './scripts/useEditorCanvasState'
+import { readDashboardSeries } from '@/runtime/seriesReader'
+import { useEditorThumbnail } from './scripts/editorThumbnail'
 import { useEditorExtras } from './scripts/useEditorExtras'
 import { useEditorMeta } from './scripts/useEditorMeta'
 import { createEditorPageOps } from './scripts/useEditorPageOps'
@@ -116,7 +118,13 @@ const inspector = createEditorInspector({
   centerOn,
 })
 
+const captureThumbnail = useEditorThumbnail(getManifest, {
+  readBinding: values.readBinding,
+  readSeries: readDashboardSeries,
+})
+
 const ops = createEditorPageOps({
+  captureThumbnail,
   editor,
   actions,
   arrange,
@@ -153,8 +161,7 @@ const extras = useEditorExtras({
   grid: () => grid.value,
   zoom,
   fitScale: () => fitScale.value,
-  save: () => ops.save(),
-  isMetaDirty: () => meta.isDirty.value,
+  save: ops.save,
   removeSelected: () => void ops.removeSelected(),
   openSubEditor: ops.openSubEditor,
   consumePicker: () => {
@@ -211,7 +218,7 @@ onUnmounted(file.dispose)
         @undo="editor.undo"
         @redo="editor.redo"
         @reload="reloadFromToolbar"
-        @save="extras.saveWithThumbnail"
+        @save="ops.save"
         @update:zoom="zoom = $event"
         @set-snap="chrome.setSnap"
         @tidy="arrange.tidyTopLevel"

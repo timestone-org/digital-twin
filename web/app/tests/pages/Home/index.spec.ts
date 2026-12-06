@@ -12,6 +12,11 @@ import { PERMISSION_CODES } from '@dt/contracts'
 import type { Page } from '@dt/contracts'
 
 import * as dashboardApi from '@/api/dashboard'
+import * as client from '@/api/client'
+import {
+  getDashboardThumbnail,
+  saveDashboardThumbnail,
+} from '@/api/dashboardThumbnail'
 import { listDashboardTemplates } from '@/api/dashboardTemplates'
 import { listRuntimeParams } from '@/api/runtimeParams'
 import * as transferApi from '@/api/dashboardTransfer'
@@ -46,7 +51,8 @@ vi.mock('vue-router', () => ({
   RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' },
 }))
 
-vi.mock('@/api/dashboardThumbnail', () => ({
+vi.mock(import('@/api/dashboardThumbnail'), async (importOriginal) => ({
+  ...(await importOriginal()),
   getDashboardThumbnail: vi.fn().mockResolvedValue(null),
 }))
 
@@ -239,6 +245,94 @@ describe('取数与渲染', () => {
   it('项目下没有大屏时给空态', async () => {
     stubList(PROJECTS, [])
     expect((await render()).text()).toContain('还没有大屏')
+  })
+})
+
+describe('缩略图保存回执', () => {
+  const saved = {
+    dashboardId: 'thumbnail-receipt',
+    data: 'data:image/png;base64,AAAA',
+    updatedAt: '2026-08-01T00:00:00Z',
+  }
+  beforeEach(() => {
+    vi.stubGlobal('IntersectionObserver', undefined)
+    vi.mocked(getDashboardThumbnail).mockReset().mockResolvedValue(saved)
+    vi.spyOn(client, 'requestData').mockResolvedValue({
+      dashboard_id: saved.dashboardId,
+      data: saved.data,
+      updated_at: saved.updatedAt,
+    })
+  })
+  afterEach(() => vi.unstubAllGlobals())
+
+  it.each(['卡片挂载前', '卡片挂载后'])(
+    '首次上传在%s完成，返回工作台就显示新图',
+    async (timing) => {
+      stubList()
+      let finish = (): void => undefined
+      vi.mocked(dashboardApi.listDashboards).mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finish = () =>
+              resolve(
+                pageOf([
+                  dashboard({ id: saved.dashboardId, hasThumbnail: false }),
+                ]),
+              )
+          }),
+      )
+      const wrapper = await render()
+      if (timing === '卡片挂载后') {
+        finish()
+        await flushPromises()
+        expect(wrapper.find('[data-test="thumb-placeholder"]').exists()).toBe(
+          true,
+        )
+      }
+      await saveDashboardThumbnail(saved.dashboardId, saved.data)
+      if (timing === '卡片挂载前') finish()
+      await flushPromises()
+      expect(
+        wrapper.find('[data-test="dashboard-card"] img').attributes('src'),
+      ).toBe(saved.data)
+      wrapper.unmount()
+    },
+  )
+
+  it('旧图读取晚于新图上传完成，卡片仍显示新图', async () => {
+    stubList(PROJECTS, [dashboard({ id: saved.dashboardId })])
+    let finish = (): void => undefined
+    vi.mocked(getDashboardThumbnail).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = () =>
+            resolve({ ...saved, data: 'data:image/png;base64,OLD' })
+        }),
+    )
+    const wrapper = await render()
+    expect(getDashboardThumbnail).toHaveBeenCalledTimes(1)
+    await saveDashboardThumbnail(saved.dashboardId, saved.data)
+    finish()
+    await flushPromises()
+    expect(
+      wrapper.get('[data-test="dashboard-card"] img').attributes('src'),
+    ).toBe(saved.data)
+    wrapper.unmount()
+  })
+
+  it('首次上传失败时继续显示占位，不请求缺失的缩略图', async () => {
+    stubList(PROJECTS, [
+      dashboard({ id: saved.dashboardId, hasThumbnail: false }),
+    ])
+    const wrapper = await render()
+    vi.mocked(client.requestData).mockRejectedValueOnce(new Error('上传失败'))
+    await expect(
+      saveDashboardThumbnail(saved.dashboardId, saved.data),
+    ).rejects.toThrow('上传失败')
+    await flushPromises()
+    expect(getDashboardThumbnail).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-test="thumb-placeholder"]').exists()).toBe(true)
+    wrapper.unmount()
   })
 })
 

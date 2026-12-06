@@ -93,6 +93,7 @@ describe('懒加载', () => {
 
     expect(fetch).toHaveBeenCalledTimes(1)
     expect(fetch).toHaveBeenCalledWith('d-1')
+    expect(wrapper.get('img').classes()).toContain('object-contain')
     expect(wrapper.get('img').attributes('src')).toBe(
       'data:image/png;base64,AAA',
     )
