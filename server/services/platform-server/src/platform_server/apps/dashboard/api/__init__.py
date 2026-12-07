@@ -12,6 +12,7 @@ from platform_server.apps.dashboard.api import (
     dashboard_transfer,
     dashboards,
     module_types,
+    node_edits,
     project_themes,
     public_dashboards,
 )
@@ -20,6 +21,7 @@ ROUTERS: tuple[APIRouter, ...] = (
     dashboard_projects.router,
     project_themes.router,
     dashboards.router,
+    node_edits.router,
     dashboard_transfer.router,
     dashboard_share.router,
     dashboard_thumbnails.router,
