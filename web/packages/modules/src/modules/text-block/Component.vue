@@ -94,7 +94,9 @@ const style = computed<TextBlockStyle>(() => {
     readEnum(props.config.fontFamily, FONT_FAMILY_KINDS, 'sans'),
     readTrimmedText(props.config.fontFamilyCustom),
   )
+  const softness = clamp(readNumber(props.config.softness, 0), 0, 2)
   const value: TextBlockStyle = {
+    ...(softness > 0 ? { filter: `blur(${softness}px)` } : {}),
     padding: `${clamp(readNumber(props.config.padding, 8), 0, 48)}px`,
     // 兜底与清单里的 default 必须逐字同值：先看画布的正文字色，画布也没配才走主题色
     color: readText(
