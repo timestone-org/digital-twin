@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { expect, it } from 'vitest'
 import { normalizeTwinConfig } from '@dt/twin-config'
 import { normalizeTwin2dConfig } from '@dt/twin2d'
-import { documentSchema } from '../../../scripts/module-guide/document-schema'
+import { createDocumentSchemaReader } from '../../../scripts/module-guide/document-schema'
 import { registerBuiltinModules } from '../src/registerBuiltins'
 import { listModules } from '../src/registry'
 
@@ -22,6 +22,7 @@ it('手册覆盖注册模块、联动和孪生子文档', async () => {
         },
       ]),
   )
+  const documentSchema = createDocumentSchemaReader()
   const schemas = {
     compute: documentSchema('packages/contracts/src/binding.ts', 'ComputeSpec'),
     bindingDetail: documentSchema(

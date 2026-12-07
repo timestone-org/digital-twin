@@ -89,15 +89,37 @@ class SchemaWriter {
   }
 }
 
-export function documentSchema(file: string, root: string): Schema {
-  const path = resolve(file)
-  const program = ts.createProgram([path], {
+/** 共用编译宿主，各文档独立解析，保持联合类型的导出顺序。 */
+export function createDocumentSchemaReader() {
+  const options: ts.CompilerOptions = {
     target: ts.ScriptTarget.ES2022,
     module: ts.ModuleKind.ESNext,
     moduleResolution: ts.ModuleResolutionKind.Bundler,
     strict: true,
     skipLibCheck: true,
-  })
+  }
+  const host = ts.createCompilerHost(options)
+  const readSource = host.getSourceFile
+  const sources = new Map<string, ts.SourceFile>()
+  host.getSourceFile = (file, target, onError, fresh) => {
+    const cached = sources.get(file)
+    if (cached && !fresh) return cached
+    const source = readSource(file, target, onError, fresh)
+    if (source) sources.set(file, source)
+    return source
+  }
+  return (file: string, root: string): Schema => {
+    const path = resolve(file)
+    const program = ts.createProgram([path], options, host)
+    return schemaFromProgram(program, path, root)
+  }
+}
+
+function schemaFromProgram(
+  program: ts.Program,
+  path: string,
+  root: string,
+): Schema {
   const checker = program.getTypeChecker()
   const source = program.getSourceFile(path)
   const decl = source?.statements.find(
