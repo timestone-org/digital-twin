@@ -1,0 +1,606 @@
+{
+  "common": [
+    {
+      "key": "bg",
+      "label": "卡片背景",
+      "kind": "color",
+      "help": "可选择颜色，或输入 CSS 颜色与主题变量。"
+    },
+    {
+      "key": "panelAngle",
+      "label": "面板旋转",
+      "kind": "num",
+      "range": {
+        "min": -6,
+        "max": 6,
+        "step": 0.5
+      },
+      "hint": "°",
+      "help": "绕中心旋转面板。两侧可设置相反角度，请为旋转后的边缘留出空间。"
+    },
+    {
+      "key": "panelSkewY",
+      "label": "纵向斜切",
+      "kind": "num",
+      "range": {
+        "min": -15,
+        "max": 15,
+        "step": 0.1
+      },
+      "hint": "°",
+      "help": "正值让右端下降、负值让右端上升。左右侧边保持竖直，可直接形成平行四边形。"
+    },
+    {
+      "key": "panelSkewX",
+      "label": "横向斜切",
+      "kind": "num",
+      "range": {
+        "min": -15,
+        "max": 15,
+        "step": 0.1
+      },
+      "hint": "°",
+      "help": "正值使底边向右错开，负值向左错开。"
+    },
+    {
+      "key": "panelYaw",
+      "label": "侧向透视",
+      "kind": "num",
+      "range": {
+        "min": -30,
+        "max": 30,
+        "step": 0.5
+      },
+      "hint": "°",
+      "help": "绕竖轴转动。正值让右边远离观众，负值让左边远离观众；与斜切组合可形成朝向中央的两翼。"
+    },
+    {
+      "key": "radius",
+      "label": "圆角",
+      "kind": "num",
+      "placeholder": "8",
+      "range": {
+        "min": 0,
+        "max": 60
+      },
+      "hint": "px"
+    },
+    {
+      "key": "contentPadding",
+      "label": "卡片内边距",
+      "kind": "num",
+      "range": {
+        "min": 0,
+        "max": 80
+      },
+      "hint": "px",
+      "help": "玻璃细边默认为 14px，其余边框默认为 0。模块自身的留白另行设置。"
+    },
+    {
+      "key": "backdropBlur",
+      "label": "毛玻璃模糊",
+      "kind": "num",
+      "placeholder": "0",
+      "range": {
+        "min": 0,
+        "max": 40
+      },
+      "hint": "px，0=关",
+      "help": "让卡片背后的大屏内容变模糊。使用半透明背景时能看到磨砂效果。"
+    },
+    {
+      "key": "corners",
+      "label": "四角辉光",
+      "kind": "bool",
+      "defaultOn": true
+    },
+    {
+      "key": "showTitle",
+      "label": "显示标题",
+      "kind": "bool",
+      "defaultOn": true
+    }
+  ],
+  "groups": [
+    {
+      "id": "border",
+      "label": "边框",
+      "fields": [
+        {
+          "key": "borderStyle",
+          "label": "边框样式",
+          "kind": "enum",
+          "options": [
+            {
+              "value": "",
+              "label": "跟随平台默认"
+            },
+            {
+              "value": "solid",
+              "label": "标准细线"
+            },
+            {
+              "value": "glow",
+              "label": "霓虹辉光"
+            },
+            {
+              "value": "double",
+              "label": "双层描边"
+            },
+            {
+              "value": "dashed",
+              "label": "虚线描边"
+            },
+            {
+              "value": "bracket",
+              "label": "角括号"
+            },
+            {
+              "value": "cut",
+              "label": "切角边框"
+            },
+            {
+              "value": "breathe",
+              "label": "呼吸描边"
+            },
+            {
+              "value": "glass",
+              "label": "玻璃细边"
+            },
+            {
+              "value": "none",
+              "label": "无边框"
+            }
+          ]
+        },
+        {
+          "key": "border",
+          "label": "边框色",
+          "kind": "color"
+        },
+        {
+          "key": "borderHover",
+          "label": "悬停边框色",
+          "kind": "color",
+          "help": "鼠标停留时使用这个颜色。开启呼吸描边后，它也用作描边最亮时的颜色。"
+        },
+        {
+          "key": "cornerColor",
+          "label": "角标色",
+          "kind": "color",
+          "help": "同时影响角标与辉光、双线等边框的强调色。"
+        },
+        {
+          "key": "borderPulse",
+          "label": "呼吸描边",
+          "kind": "bool",
+          "help": "给任意边框样式叠一层明暗呼吸。「呼吸描边」这个边框样式本身已自带该效果，本开关是把它叠到辉光 / 虚线 / 角括号等其他样式上的通路。"
+        },
+        {
+          "key": "borderPulseDuration",
+          "label": "呼吸周期",
+          "kind": "num",
+          "placeholder": "6",
+          "range": {
+            "min": 0.5,
+            "max": 60,
+            "step": 0.5
+          },
+          "hint": "秒",
+          "help": "一次由暗变亮再变暗的时长。选择呼吸描边样式或打开呼吸描边开关后生效。"
+        },
+        {
+          "key": "borderSide",
+          "label": "描边边数",
+          "kind": "enum",
+          "options": [
+            {
+              "value": "",
+              "label": "四边（默认）"
+            },
+            {
+              "value": "top",
+              "label": "仅上边"
+            },
+            {
+              "value": "bottom",
+              "label": "仅下边"
+            },
+            {
+              "value": "left",
+              "label": "仅左边"
+            },
+            {
+              "value": "right",
+              "label": "仅右边"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "corner",
+      "label": "四角",
+      "fields": [
+        {
+          "key": "cornerStyle",
+          "label": "角标形状",
+          "kind": "enum",
+          "options": [
+            {
+              "value": "",
+              "label": "方形辉光（默认）"
+            },
+            {
+              "value": "bracket",
+              "label": "L 形角括号"
+            },
+            {
+              "value": "dot",
+              "label": "小方点"
+            }
+          ]
+        },
+        {
+          "key": "cornerSize",
+          "label": "角标尺寸",
+          "kind": "num",
+          "placeholder": "10",
+          "range": {
+            "min": 0,
+            "max": 60
+          },
+          "hint": "px",
+          "help": "「角括号」边框的括号长度、「切角边框」的切角大小也读这一项——那两档的四角与角标是同一处装饰，分开配必然对不齐。"
+        },
+        {
+          "key": "cornerGlow",
+          "label": "角标辉光",
+          "kind": "num",
+          "placeholder": "5",
+          "range": {
+            "min": 0,
+            "max": 40
+          },
+          "hint": "px",
+          "help": "「角括号」与「切角边框」两档不吃这一项：那两档的四角画在卡片自身上，加辉光描出来的是整张卡片的轮廓光。"
+        },
+        {
+          "key": "cornerOpacity",
+          "label": "角标透明度",
+          "kind": "num",
+          "placeholder": "0.9",
+          "range": {
+            "min": 0,
+            "max": 1,
+            "step": 0.1,
+            "precision": 2
+          },
+          "hint": "0–1"
+        },
+        {
+          "key": "cornerOffset",
+          "label": "角标内缩",
+          "kind": "num",
+          "placeholder": "0",
+          "range": {
+            "min": 0,
+            "max": 40
+          },
+          "hint": "px，贴框内沿"
+        }
+      ]
+    },
+    {
+      "id": "title",
+      "label": "标题条",
+      "fields": [
+        {
+          "key": "titleColor",
+          "label": "标题色",
+          "kind": "color"
+        },
+        {
+          "key": "titleAlign",
+          "label": "纵向对齐",
+          "kind": "enum",
+          "options": [
+            {
+              "value": "",
+              "label": "居中（默认）"
+            },
+            {
+              "value": "bottom",
+              "label": "底对齐"
+            }
+          ]
+        },
+        {
+          "key": "titlePadding",
+          "label": "标题内边距",
+          "kind": "pad3"
+        },
+        {
+          "key": "titleGap",
+          "label": "竖条与文字间距",
+          "kind": "num",
+          "placeholder": "8",
+          "range": {
+            "min": 1,
+            "max": 40
+          },
+          "hint": "px"
+        },
+        {
+          "key": "titleFontSize",
+          "label": "标题字号",
+          "kind": "num",
+          "placeholder": "13",
+          "range": {
+            "min": 8,
+            "max": 48
+          },
+          "hint": "px"
+        },
+        {
+          "key": "titleFontWeight",
+          "label": "标题字重",
+          "kind": "enum",
+          "options": [
+            {
+              "value": "",
+              "label": "半粗 600（默认）"
+            },
+            {
+              "value": "400",
+              "label": "常规 400"
+            },
+            {
+              "value": "500",
+              "label": "中黑 500"
+            },
+            {
+              "value": "600",
+              "label": "半粗 600"
+            },
+            {
+              "value": "700",
+              "label": "粗体 700"
+            }
+          ]
+        },
+        {
+          "key": "titleLetterSpacing",
+          "label": "标题字距",
+          "kind": "num",
+          "placeholder": "默认",
+          "range": {
+            "min": 0,
+            "max": 20,
+            "step": 0.5
+          },
+          "hint": "px，留空 0.025em"
+        },
+        {
+          "key": "titleBarWidth",
+          "label": "竖条宽度",
+          "kind": "num",
+          "placeholder": "3",
+          "range": {
+            "min": 0,
+            "max": 20
+          },
+          "hint": "px"
+        },
+        {
+          "key": "titleBarFull",
+          "label": "竖条贯穿整行",
+          "kind": "bool",
+          "hint": "竖条高度拉满标题行"
+        },
+        {
+          "key": "titleBarRadius",
+          "label": "竖条圆角",
+          "kind": "num",
+          "placeholder": "胶囊",
+          "range": {
+            "min": 0,
+            "max": 20
+          },
+          "hint": "px，0=方角"
+        },
+        {
+          "key": "titleBarGlow",
+          "label": "竖条辉光",
+          "kind": "num",
+          "placeholder": "6",
+          "range": {
+            "min": 0,
+            "max": 40
+          },
+          "hint": "px"
+        },
+        {
+          "key": "titleBarColor",
+          "label": "竖条颜色",
+          "kind": "color"
+        },
+        {
+          "key": "titleBarColorAlt",
+          "label": "竖条脉动辅色",
+          "kind": "color",
+          "help": "开启标题脉动后，竖条会在主色与这个辅色之间过渡。"
+        },
+        {
+          "key": "titlePulse",
+          "label": "标题脉动",
+          "kind": "bool",
+          "hint": "竖条主辅色互换 + 文字辉光呼吸"
+        },
+        {
+          "key": "titlePulseDuration",
+          "label": "脉动周期",
+          "kind": "num",
+          "placeholder": "3",
+          "range": {
+            "min": 0.5,
+            "max": 60,
+            "step": 0.5
+          },
+          "hint": "秒"
+        },
+        {
+          "key": "titleRule",
+          "label": "右侧装饰带",
+          "kind": "enum",
+          "options": [
+            {
+              "value": "",
+              "label": "跟随上级"
+            },
+            {
+              "value": "none",
+              "label": "无装饰带"
+            },
+            {
+              "value": "line",
+              "label": "细线"
+            },
+            {
+              "value": "hatch",
+              "label": "45° 斜纹"
+            },
+            {
+              "value": "ribbon",
+              "label": "切角横幅"
+            }
+          ]
+        },
+        {
+          "key": "titleRuleHeight",
+          "label": "装饰带高度",
+          "kind": "num",
+          "placeholder": "13",
+          "range": {
+            "min": 0,
+            "max": 40
+          },
+          "hint": "px"
+        },
+        {
+          "key": "titleRuleOpacity",
+          "label": "装饰带透明度",
+          "kind": "num",
+          "placeholder": "0.3",
+          "range": {
+            "min": 0,
+            "max": 1,
+            "step": 0.1,
+            "precision": 2
+          },
+          "hint": "0–1"
+        }
+      ]
+    },
+    {
+      "id": "text",
+      "label": "文字",
+      "fields": [
+        {
+          "key": "fontFamily",
+          "label": "正文字体",
+          "kind": "enum",
+          "options": [
+            {
+              "value": "",
+              "label": "跟随主题（默认）"
+            },
+            {
+              "value": "sans",
+              "label": "无衬线"
+            },
+            {
+              "value": "display",
+              "label": "标题体"
+            },
+            {
+              "value": "mono",
+              "label": "等宽"
+            }
+          ]
+        },
+        {
+          "key": "digitFont",
+          "label": "读数字体",
+          "kind": "enum",
+          "options": [
+            {
+              "value": "",
+              "label": "继承上级"
+            },
+            {
+              "value": "harmony",
+              "label": "默认字体"
+            },
+            {
+              "value": "ds-digital",
+              "label": "DS-Digital"
+            }
+          ],
+          "help": "只影响模块内标记为读数的数字；日期、标识和说明文字保持默认字体。"
+        },
+        {
+          "key": "fontSize",
+          "label": "正文字号",
+          "kind": "num",
+          "placeholder": "跟随主题",
+          "range": {
+            "min": 8,
+            "max": 72
+          },
+          "hint": "px"
+        },
+        {
+          "key": "textColor",
+          "label": "正文字色",
+          "kind": "color",
+          "help": "模块没有自己的颜色设置时用这个色；文本块这类有专属颜色控件的，以它自己的为准。"
+        }
+      ]
+    },
+    {
+      "id": "fx",
+      "label": "交互",
+      "fields": [
+        {
+          "key": "hoverLift",
+          "label": "悬停上浮",
+          "kind": "num",
+          "placeholder": "0",
+          "range": {
+            "min": 0,
+            "max": 40
+          },
+          "hint": "px"
+        },
+        {
+          "key": "hoverGlow",
+          "label": "悬停辉光",
+          "kind": "bool",
+          "hint": "悬停时叠加内外双层辉光"
+        }
+      ]
+    }
+  ],
+  "bareHidden": [
+    "bg",
+    "contentPadding",
+    "backdropBlur",
+    "hoverLift",
+    "hoverGlow"
+  ],
+  "glassVisible": [
+    "bg",
+    "backdropBlur"
+  ]
+}
