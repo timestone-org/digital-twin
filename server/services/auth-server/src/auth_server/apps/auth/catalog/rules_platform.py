@@ -450,6 +450,9 @@ _LLM_RULES: tuple[RouteRuleSpec, ...] = (
 )
 
 PLATFORM_RULES: tuple[RouteRuleSpec, ...] = (
+    RouteRuleSpec(
+        f"{_PLATFORM}/mcp", "*", priority=950, description="账号接入平台 MCP"
+    ),
     *_PROBE_RULES,
     *_HVAC_RULES,
     *DASHBOARD_RULES,
