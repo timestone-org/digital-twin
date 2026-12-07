@@ -23,6 +23,7 @@ async def test_the_listing_names_every_registered_module(
         "action-button",
         "bar-chart",
         "calendar-heat",
+        "category-combo-chart",
         "clock",
         "container",
         "data-card",
