@@ -2372,6 +2372,11 @@
         }
       ],
       "bindings": [],
+      "default_config": {
+        "__cardStyle": {
+          "borderStyle": "none"
+        }
+      },
       "content_keys": [
         "timezone",
         "showDate",
@@ -2576,6 +2581,10 @@
         }
       ],
       "bindings": [],
+      "default_config": {
+        "showTitle": false,
+        "showDotGrid": false
+      },
       "content_keys": [
         "title",
         "showTitle",
@@ -4937,6 +4946,12 @@
         }
       ],
       "bindings": [],
+      "default_config": {
+        "__cardStyle": {
+          "borderStyle": "none"
+        },
+        "sweepOpacity": 0
+      },
       "content_keys": [
         "__container"
       ]
@@ -7379,6 +7394,11 @@
         }
       ],
       "bindings": [],
+      "default_config": {
+        "__cardStyle": {
+          "borderStyle": "none"
+        }
+      },
       "content_keys": [
         "title",
         "src",
@@ -13748,6 +13768,12 @@
         }
       ],
       "bindings": [],
+      "default_config": {
+        "__cardStyle": {
+          "borderStyle": "none"
+        },
+        "padding": 0
+      },
       "content_keys": [
         "title",
         "text"

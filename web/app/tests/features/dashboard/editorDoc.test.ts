@@ -3,6 +3,7 @@
  * 顺序钉死在 `(parentId, zIndex, id)`，整树替换的入参与这份顺序逐条对应（ADR-0012）。
  */
 import { describe, expect, it } from 'vitest'
+import { getModule, registerBuiltinModules } from '@dt/modules'
 import type {
   BindingPayload,
   ConfigField,
@@ -81,6 +82,32 @@ function binding(over: Partial<BindingPayload> = {}): BindingPayload {
 }
 
 describe('新建节点', () => {
+  it('新建布局与装饰节点带入创建配置，同屏旧节点按原配置保存', () => {
+    registerBuiltinModules()
+    const frameless = { borderStyle: 'none' }
+    const defaults = {
+      'text-block': { __cardStyle: frameless, padding: 0 },
+      clock: { __cardStyle: frameless },
+      'image-block': { __cardStyle: frameless },
+      footer: { __cardStyle: frameless, sweepOpacity: 0 },
+      container: { showTitle: false, showDotGrid: false },
+    }
+    for (const [moduleType, expected] of Object.entries(defaults)) {
+      const manifest = getModule(moduleType)
+      if (!manifest) throw new Error(moduleType)
+      const existing = node({ moduleType })
+      const added = createNode({
+        dashboardId: existing.dashboardId,
+        manifest,
+        parentId: null,
+        siblingCount: 1,
+        zIndex: 1,
+      })
+      const saved = toLayoutInput([existing, added])
+      expect(saved.map((row) => row.config_json)).toEqual([{}, expected])
+    }
+  })
+
   it('取清单的缺省尺寸，初始可见，没有绑定', () => {
     const created = createNode({
       dashboardId: 'd1',

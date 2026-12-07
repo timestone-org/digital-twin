@@ -13,6 +13,7 @@ export default defineModule({
   icon: 'image',
   keywords: ['image', 'picture', 'tupian', '图片', '图', 'logo'],
   chrome: 'bare',
+  defaultConfig: { __cardStyle: { borderStyle: 'none' } },
   hostClickable: true,
   contentKeys: ['title', 'src', 'alt', 'emptyText', 'errorText'],
   defaultSize: { width: 240, height: 108, minWidth: 40, minHeight: 24 },

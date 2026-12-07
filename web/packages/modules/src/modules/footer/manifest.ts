@@ -18,6 +18,7 @@ export default defineModule({
   icon: 'panel-bottom',
   keywords: ['footer', 'yejiao', '页脚', '底部', '页尾'],
   chrome: 'bare',
+  defaultConfig: { __cardStyle: { borderStyle: 'none' }, sweepOpacity: 0 },
   isContainer: true,
   region: 'footer',
   contentKeys: [CONTAINER_CONFIG_KEY],

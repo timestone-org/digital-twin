@@ -8,6 +8,7 @@ export default defineModule({
   category: '装饰',
   icon: 'gauge',
   chrome: 'bare',
+  defaultConfig: { __cardStyle: { borderStyle: 'none' } },
   contentKeys: ['timezone', 'showDate', 'showSeconds'],
   unsupportedChromeKeys: [
     ...CHROME_KEYS.map((spec) => spec.key).filter(
