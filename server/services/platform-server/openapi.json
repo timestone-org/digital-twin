@@ -39051,6 +39051,83 @@
         ]
       }
     },
+    "/api/v1/platform/mcp": {
+      "post": {
+        "description": "处理单条 JSON-RPC 消息。Args: request, catalog。",
+        "operationId": "mcp_api_v1_platform_mcp_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "id": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "title": "Id"
+                  },
+                  "jsonrpc": {
+                    "const": "2.0",
+                    "title": "Jsonrpc",
+                    "type": "string"
+                  },
+                  "method": {
+                    "title": "Method",
+                    "type": "string"
+                  },
+                  "params": {
+                    "additionalProperties": true,
+                    "title": "Params",
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "jsonrpc",
+                  "method"
+                ],
+                "title": "Rpc",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "202": {
+            "description": "通知已接受"
+          },
+          "400": {
+            "description": "协议错误"
+          },
+          "401": {
+            "description": "凭据无效"
+          },
+          "403": {
+            "description": "来源或权限被拒绝"
+          }
+        },
+        "summary": "平台 MCP Streamable HTTP",
+        "tags": [
+          "platform-mcp"
+        ]
+      }
+    },
     "/api/v1/platform/modeling-bdm-capabilities": {
       "get": {
         "operationId": "get_bdm_capabilities_api_v1_platform_modeling_bdm_capabilities_get",

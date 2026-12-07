@@ -3,6 +3,8 @@
 中间件、异常映射、探针由 `lib.web.create_app` 统一给。
 """
 
+import asyncio
+
 from fastapi import FastAPI
 
 from lib.lifespan import LifespanHook
@@ -15,6 +17,7 @@ from platform_server.apps.dataset.api import ROUTERS as DATASET_ROUTERS
 from platform_server.apps.dataset.services import register_provider
 from platform_server.apps.hvac.api import ROUTERS as HVAC_ROUTERS
 from platform_server.apps.llm_providers.api import ROUTERS as LLM_ROUTERS
+from platform_server.apps.mcp.api import router as mcp_router
 from platform_server.apps.modeling.api import ROUTERS as MODELING_ROUTERS
 from platform_server.apps.modeling.api.modeling_commands import (
     handle_command_pending,
@@ -56,6 +59,7 @@ def build_app(settings: Settings) -> FastAPI:
         title="DigitalTwin Platform Server",
         prefix=API_PREFIX,
         routers=(
+            mcp_router,
             *HVAC_ROUTERS,
             *DASHBOARD_ROUTERS,
             *COLLECT_ROUTERS,
@@ -78,6 +82,7 @@ def build_app(settings: Settings) -> FastAPI:
     register_provider(ModelingAnalysisProvider(store=container.object_store))
     app.add_exception_handler(CommandPending, handle_command_pending)
     app.add_exception_handler(ModelingRateLimited, handle_model_rate_limit)
+    app.state.mcp_preview_slots = asyncio.Semaphore(2)
     app.state.container = container
     return app
 
