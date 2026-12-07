@@ -360,7 +360,7 @@ def test_the_dashboard_face_was_actually_covered() -> None:
         for path, method in ROUTE_CASES
         if dashboard_expectation(path, method) is not None
     ]
-    assert len(covered) == 40
+    assert len(covered) == 43
 
 
 def test_every_manage_entry_still_points_at_a_live_route() -> None:
