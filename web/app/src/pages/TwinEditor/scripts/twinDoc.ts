@@ -10,6 +10,11 @@ import { type TwinConfig, remapTwinBindings } from '@dt/twin-config'
 import { computed, ref, shallowRef } from 'vue'
 import type { ComputedRef, Ref } from 'vue'
 
+import {
+  removedSavedBindings,
+  withoutRemovedBindings,
+} from '@/features/dashboard/missingPointBindings'
+
 /** 撤销栈上限。⚠ 每一帧存的是整份配置，不封顶时长会话能吃掉几十兆。 */
 export const TWIN_HISTORY_LIMIT = 100
 
@@ -51,8 +56,11 @@ export interface TwinDoc {
   commitBindings: (next: readonly BindingPayload[], mergeKey?: string) => void
   undo: () => void
   redo: () => void
-  /** 保存成功后调；以实际发送的帧为基准，省略时使用当前帧。 */
-  markSaved: (snapshot?: TwinFrame) => void
+  /** 标记已发送的帧，并同步回执确认移除的绑定。 */
+  markSaved: (
+    snapshot?: TwinFrame,
+    receivedBindings?: readonly BindingPayload[],
+  ) => void
 }
 
 /**
@@ -129,13 +137,24 @@ function moveHistory(history: History, delta: number): void {
   )
 }
 
-/** 保存的是发送时的帧；等待期间的新改动仍保持未保存。 */
-function markSavedFrame(history: History, snapshot: TwinFrame): void {
+/** 标记已保存的发送帧，并从历史中剔除回执已移除的绑定。 */
+function markSavedFrame(
+  history: History,
+  snapshot: TwinFrame,
+  receivedBindings?: readonly BindingPayload[],
+): void {
   history.mergeKey = null
   history.savedIndex.value = history.frames.value.findIndex(
     (frame) =>
       frame.config === snapshot.config && frame.bindings === snapshot.bindings,
   )
+  if (receivedBindings === undefined) return
+  const removed = removedSavedBindings(snapshot.bindings, receivedBindings)
+  if (removed.length === 0) return
+  history.frames.value = history.frames.value.map((frame) => {
+    const bindings = withoutRemovedBindings(frame.bindings, removed)
+    return bindings === frame.bindings ? frame : { ...frame, bindings }
+  })
 }
 
 /**
@@ -195,6 +214,7 @@ export function createTwinDoc(initial: TwinFrame): TwinDoc {
 
     redo: () => moveHistory(history, 1),
 
-    markSaved: (snapshot = current.value) => markSavedFrame(history, snapshot),
+    markSaved: (snapshot = current.value, receivedBindings) =>
+      markSavedFrame(history, snapshot, receivedBindings),
   }
 }

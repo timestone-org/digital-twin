@@ -1,9 +1,13 @@
-/** @fileoverview 卡片文档的加载归属与保存前资源校验。 */
+/** @fileoverview 卡片文档的资源归属、保存校验与回执对账。 */
 import type { DashboardPayload } from '@dt/contracts'
 import type { Ref } from 'vue'
 
 import type { RacedFetch } from '@/composables/useRacedFetch'
 import type { DocState } from '@/features/dashboard/docIo'
+import {
+  removedSavedBindings,
+  withoutRemovedBindings,
+} from '@/features/dashboard/missingPointBindings'
 
 export interface CardPageState {
   doc: DocState
@@ -48,4 +52,38 @@ export function cardSaveSnapshot(
   )
     return null
   return current
+}
+
+/** 回填当前资源的保存版本，同时保留请求期间新增的草稿。 */
+export function acceptSavedCard(
+  state: CardPageState,
+  current: DashboardPayload,
+  saved: DashboardPayload,
+  generation: number,
+): void {
+  if (generation !== (state.doc.loadGeneration ?? 0)) return
+  const draft = state.doc.dashboard.value
+  if (draft === null || draft.id !== current.id) return
+  if (draft === current || draft === saved) {
+    state.doc.dashboard.value = saved
+    state.isDirty.value = false
+    return
+  }
+  const sentById = new Map(current.nodes.map((node) => [node.id, node]))
+  const receivedById = new Map(saved.nodes.map((node) => [node.id, node]))
+  state.doc.dashboard.value = {
+    ...draft,
+    rowVersion: saved.rowVersion,
+    updatedAt: saved.updatedAt,
+    nodes: draft.nodes.map((node) => {
+      const sent = sentById.get(node.id)
+      const received = receivedById.get(node.id)
+      if (sent === undefined || received === undefined) return node
+      const removed = removedSavedBindings(sent.bindings, received.bindings)
+      const bindings = withoutRemovedBindings(node.bindings, removed)
+      return bindings === node.bindings
+        ? node
+        : { ...node, bindings: [...bindings] }
+    }),
+  }
 }

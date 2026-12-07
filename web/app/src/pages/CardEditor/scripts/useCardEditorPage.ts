@@ -21,6 +21,7 @@ import { createSaver, disposeDoc } from '@/features/dashboard/docIo'
 import type { DocState } from '@/features/dashboard/docIo'
 import { toLayoutInput } from '@/features/dashboard/editorDoc'
 import {
+  acceptSavedCard,
   cardSaveSnapshot,
   prepareCardLoad,
   type CardPageState,
@@ -99,28 +100,6 @@ function setConfigOn(
     ),
   }
   state.isDirty.value = true
-}
-
-/** 回填当前资源的保存版本，同时保留请求期间新增的草稿。 */
-function acceptSavedCard(
-  state: CardPageState,
-  current: DashboardPayload,
-  saved: DashboardPayload,
-  generation: number,
-): void {
-  if (generation !== (state.doc.loadGeneration ?? 0)) return
-  const draft = state.doc.dashboard.value
-  if (draft === null || draft.id !== current.id) return
-  if (draft === current || draft === saved) {
-    state.doc.dashboard.value = saved
-    state.isDirty.value = false
-  } else {
-    state.doc.dashboard.value = {
-      ...draft,
-      rowVersion: saved.rowVersion,
-      updatedAt: saved.updatedAt,
-    }
-  }
 }
 
 /**

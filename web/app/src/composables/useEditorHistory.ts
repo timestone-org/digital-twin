@@ -32,6 +32,8 @@ export interface EditorHistory {
   flush: () => void
   undo: () => void
   redo: () => void
+  /** 同步所有快照中的已保存结果，保留已有的撤销和重做步骤。 */
+  mapSnapshots: (map: (snapshot: EditorSnapshot) => EditorSnapshot) => void
   /** 丢掉全部历史，从一个新的基线重新开始（加载完与保存完各一次）。 */
   reset: (value: EditorSnapshot) => void
 }
@@ -127,6 +129,11 @@ export function useEditorHistory(
     },
     undo: () => undoIn(state),
     redo: () => redoIn(state),
+    mapSnapshots: (map) => {
+      state.past = state.past.map(map)
+      state.future = state.future.map(map)
+      state.present.value = map(state.present.value)
+    },
     reset: (value) => resetIn(state, value),
   }
 }

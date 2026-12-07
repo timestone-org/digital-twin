@@ -102,13 +102,14 @@ export function createTwin2dSave(
     if (current === null || editing === null) return false
     editing.endMerge()
     const generation = page.file.loadGeneration ?? 0
+    const targetNodeId = nodeId()
     const snapshot = {
       config: editing.config.value,
       bindings: editing.bindings.value,
     }
     const saved = await replace({
       expectedVersion: current.rowVersion,
-      nodes: toLayoutInput(nodesWithTwin2d(current, nodeId(), editing)),
+      nodes: toLayoutInput(nodesWithTwin2d(current, targetNodeId, editing)),
     })
     page.saveError.value = page.file.error.value
     page.file.error.value = null
@@ -117,7 +118,10 @@ export function createTwin2dSave(
       generation === (page.file.loadGeneration ?? 0) &&
       page.doc.value === editing
     )
-      editing.markSaved(snapshot)
+      editing.markSaved(
+        snapshot,
+        saved.nodes.find((node) => node.id === targetNodeId)?.bindings,
+      )
     return true
   }
 }

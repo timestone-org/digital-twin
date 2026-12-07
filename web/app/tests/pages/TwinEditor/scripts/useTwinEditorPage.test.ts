@@ -164,6 +164,34 @@ describe('取数', () => {
 })
 
 describe('落库', () => {
+  it('用保存回执同步该节点解绑的旧点位', async () => {
+    const configured = node('n1', { anchors: [{ id: 'a1' }] })
+    getMock.mockResolvedValue(
+      payload([
+        {
+          ...configured,
+          bindings: [
+            {
+              ...createBinding('n1', 'anchorValues[0].value'),
+              sourceKind: 'opcua',
+              nodeKey: 'fixture:old_point',
+            },
+          ],
+        },
+      ]),
+    )
+    saveMock.mockResolvedValue({ ...payload([configured]), rowVersion: 8 })
+    const page = useTwinEditorPage(
+      () => 'd1',
+      () => 'n1',
+    )
+    await flushPromises()
+
+    expect(await page.save()).toBe(true)
+    expect(page.doc.value?.bindings.value).toEqual([])
+    expect(page.doc.value?.isDirty.value).toBe(false)
+  })
+
   it.each(['config', 'binding', 'undo'] as const)(
     '保存等待期间的 %s 操作不会被标记为已保存',
     async (operation) => {

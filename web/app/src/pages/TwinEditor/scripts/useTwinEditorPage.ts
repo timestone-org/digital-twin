@@ -42,11 +42,6 @@ export interface TwinEditorPage {
   dispose: () => void
 }
 
-/** 读出节点上那段孪生配置；没有就是一份空配置。 */
-function twinOf(node: DashboardNodePayload): unknown {
-  return node.configJson[TWIN_CONFIG_KEY]
-}
-
 /**
  * 把这个节点上的孪生配置与绑定装成一份文档态。
  * @param nodes 服务端返回的整棵节点树
@@ -59,7 +54,7 @@ function docOf(
   const target = nodes.find((item) => item.id === nodeId)
   if (target === undefined) return null
   return createTwinDoc({
-    config: normalizeTwinConfig(twinOf(target)),
+    config: normalizeTwinConfig(target.configJson[TWIN_CONFIG_KEY]),
     bindings: target.bindings,
   })
 }
@@ -121,12 +116,17 @@ async function saveTwin(
     return false
   }
   editing.endMerge()
+  const generation = file.resourceVersion
   const saved = await file.save({
     expectedVersion: current.rowVersion,
     nodes: toLayoutInput(nodesWithTwin(current, nodeId, editing)),
   })
   if (saved === null) return false
-  editing.markSaved(snapshot)
+  if (file.resourceVersion === generation)
+    editing.markSaved(
+      snapshot,
+      saved.nodes.find((node) => node.id === nodeId)?.bindings,
+    )
   return true
 }
 

@@ -23,6 +23,7 @@ import {
   replaceLayout,
 } from '@/api/dashboard'
 import { BizError } from '@/api/client'
+import { createBinding } from '@/features/dashboard/editorDoc'
 import { useTwin2dEditorPage } from '@/pages/Twin2dEditor/scripts/useTwin2dEditorPage'
 
 function node(id: string, twin2d?: unknown): DashboardNodePayload {
@@ -240,6 +241,31 @@ describe('切节点', () => {
 })
 
 describe('落库', () => {
+  it('用保存回执同步该节点解绑的旧点位', async () => {
+    const configured = node('n1', { nodes: [{ id: 'pump' }] })
+    getMock.mockResolvedValue(
+      payload([
+        {
+          ...configured,
+          bindings: [
+            {
+              ...createBinding('n1', 'nodeStatus[0].status'),
+              sourceKind: 'opcua',
+              nodeKey: 'fixture:old_point',
+            },
+          ],
+        },
+      ]),
+    )
+    saveMock.mockResolvedValue({ ...payload([configured]), rowVersion: 8 })
+    const editor = page()
+    await flushPromises()
+
+    expect(await editor.save()).toBe(true)
+    expect(editor.doc.value?.bindings.value).toEqual([])
+    expect(editor.doc.value?.isDirty.value).toBe(false)
+  })
+
   it('跨大屏加载B后迟到的A保存不覆盖B，下一次保存仍写B', async () => {
     const id = ref('d1')
     const first = deferred()
