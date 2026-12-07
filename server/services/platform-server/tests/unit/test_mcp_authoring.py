@@ -162,10 +162,8 @@ def test_common_appearance_and_indexed_missing_fields() -> None:
         field("series[].notAProperty")
 
 
-async def test_wire_guide_and_outline_select_only_requested_fields() -> None:
-    catalog = Catalog(json.loads(_SCHEMAS.read_text()))
+def _guide_transport(identifier: str) -> httpx.MockTransport:
     modules = load_module_catalog()
-    identifier = "891d0394-e0b2-41f1-b4a1-a65ba88bcfe4"
     node = {
         "id": identifier,
         "parent_id": None,
@@ -195,8 +193,15 @@ async def test_wire_guide_and_outline_select_only_requested_fields() -> None:
             data = spec
         return httpx.Response(200, json={"data": data})
 
+    return httpx.MockTransport(edge)
+
+
+async def test_wire_guide_and_outline_select_only_requested_fields() -> None:
+    catalog = Catalog(json.loads(_SCHEMAS.read_text()))
+    modules = load_module_catalog()
+    identifier = "891d0394-e0b2-41f1-b4a1-a65ba88bcfe4"
     async with httpx.AsyncClient(
-        base_url="http://edge", transport=httpx.MockTransport(edge)
+        base_url="http://edge", transport=_guide_transport(identifier)
     ) as client:
         context = ToolContext(catalog, client, asyncio.Semaphore(1), modules)
         response = await invoke(
@@ -233,6 +238,19 @@ async def test_wire_guide_and_outline_select_only_requested_fields() -> None:
             )
 
 
+def _candidate_arguments(identifier: str) -> dict[str, object]:
+    return {
+        "dashboard_id": identifier,
+        "focus_node_id": identifier,
+        "probe_bindings": True,
+        "diagnostics": True,
+        "changes": {
+            "expected_version": 4,
+            "edits": [{"node_id": identifier, "set_config": {"text": "新"}}],
+        },
+    }
+
+
 async def test_rendered_candidate_attaches_diff_and_inspection(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -267,19 +285,9 @@ async def test_rendered_candidate_attaches_diff_and_inspection(
         context = ToolContext(
             catalog, client, asyncio.Semaphore(1), load_module_catalog()
         )
-        args = {
-            "dashboard_id": identifier,
-            "focus_node_id": identifier,
-            "probe_bindings": True,
-            "diagnostics": True,
-            "changes": {
-                "expected_version": 4,
-                "edits": [
-                    {"node_id": identifier, "set_config": {"text": "新"}}
-                ],
-            },
-        }
-        reply = await invoke(context, "dashboard_preview", args)
+        reply = await invoke(
+            context, "dashboard_preview", _candidate_arguments(identifier)
+        )
     assert not reply["structuredContent"]["persisted"]
     assert (
         reply["structuredContent"]["diff"][0]["changes"]["config_json.text"][
