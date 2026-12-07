@@ -125,9 +125,7 @@ export function createNode(input: {
     h: input.manifest.defaultSize.height,
     zIndex: input.zIndex,
     isVisible: true,
-    // 出厂配置**深克隆**落库。⚠ 与 `ConfigField.default` 不是一回事：那个是不落库的
-    // 渲染兜底，这里是显式写进节点的初值，给的是 schema 之外的段（`__cardStyle` 一类），
-    // 少了它属性面板显示的与实际渲染的会对不上。只影响新节点，存量不变
+    // 深克隆使每个新节点独立持有嵌套的外观配置。
     configJson: structuredClone(input.manifest.defaultConfig ?? {}),
     createdAt: moment,
     updatedAt: moment,

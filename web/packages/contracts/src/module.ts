@@ -344,9 +344,8 @@ export interface ModuleManifest {
    */
   contentKeys?: readonly string[]
   /**
-   * 新建节点时种入 config 的初始值（深克隆落库）。与 `ConfigField.default` 的
-   * 区别同 `ConfigPreset` 注释：这里是显式落库的出厂配置，用于 schema 之外的段，
-   * 保证属性面板显示与实际渲染一致。只影响新节点，存量不变。
+   * 创建节点时深克隆并保存的配置，可包含模块字段和 `__cardStyle` 等通用外观。
+   * 已有节点缺少字段时仍按 `ConfigField.default` 渲染。
    */
   defaultConfig?: Record<string, unknown>
   bindings: BindingSpec[]

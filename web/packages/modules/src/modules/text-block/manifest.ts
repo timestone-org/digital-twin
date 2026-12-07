@@ -13,6 +13,7 @@ export default defineModule({
   icon: 'type',
   keywords: ['text', 'wenben', '文本', '文字', '说明', '标注'],
   chrome: 'bare',
+  defaultConfig: { __cardStyle: { borderStyle: 'none' }, padding: 0 },
   hostClickable: true,
   contentKeys: ['title', 'text'],
   defaultSize: { width: 320, height: 72, minWidth: 40, minHeight: 24 },
