@@ -42,6 +42,7 @@ EXPECTED_TYPES = frozenset(
         "action-button",
         "bar-chart",
         "calendar-heat",
+        "category-combo-chart",
         "clock",
         "container",
         "data-card",

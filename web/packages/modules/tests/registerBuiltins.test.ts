@@ -30,6 +30,7 @@ const BUILTIN_TYPES = [
   'action-button',
   'bar-chart',
   'calendar-heat',
+  'category-combo-chart',
   'clock',
   'container',
   'data-card',

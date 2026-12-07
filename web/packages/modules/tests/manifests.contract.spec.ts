@@ -253,6 +253,7 @@ describe('一个模块 = 一个目录', () => {
       'action-button',
       'bar-chart',
       'calendar-heat',
+      'category-combo-chart',
       'clock',
       'container',
       'data-card',
