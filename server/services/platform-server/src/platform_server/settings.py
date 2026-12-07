@@ -8,7 +8,13 @@ from typing import Self
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import Field, SecretStr, field_validator, model_validator
+from pydantic import (
+    AnyHttpUrl,
+    Field,
+    SecretStr,
+    field_validator,
+    model_validator,
+)
 from pydantic_settings import SettingsConfigDict
 
 from lib.config import (
@@ -218,6 +224,9 @@ class Settings(
     collect_live_max_points: int = Field(default=1000, ge=1)
     # 点位清单的重读周期。它同时是「新建的点位多久之后开始有实时值」的上界
     collect_live_plan_ttl_s: float = Field(default=10.0, gt=0)
+
+    # MCP 受控业务调用与前端静态资源的网关地址
+    mcp_edge_url: AnyHttpUrl = AnyHttpUrl("http://edge-gateway")
 
     # 大屏实时发布（publisher 角色），见 docs/DASHBOARD_DESIGN.md §6
     # realtime-hub 的地址。主题登记/注销与批推都打它
