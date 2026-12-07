@@ -2442,6 +2442,51 @@
         "title": "ApiResponse[DashboardOut]",
         "type": "object"
       },
+      "ApiResponse_DashboardOutline_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DashboardOutline"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "details": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/FieldErrorOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Details"
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          },
+          "trace_id": {
+            "default": "",
+            "title": "Trace Id",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[DashboardOutline]",
+        "type": "object"
+      },
       "ApiResponse_DashboardPublicationStateOut_": {
         "properties": {
           "code": {
@@ -2575,6 +2620,51 @@
           }
         },
         "title": "ApiResponse[DatasetsOut]",
+        "type": "object"
+      },
+      "ApiResponse_EditReceiptOut_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EditReceiptOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "details": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/FieldErrorOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Details"
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          },
+          "trace_id": {
+            "default": "",
+            "title": "Trace Id",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[EditReceiptOut]",
         "type": "object"
       },
       "ApiResponse_FormulaDefOut_": {
@@ -11763,6 +11853,43 @@
         "title": "DashboardOut",
         "type": "object"
       },
+      "DashboardOutline": {
+        "properties": {
+          "design_height": {
+            "title": "Design Height",
+            "type": "integer"
+          },
+          "design_width": {
+            "title": "Design Width",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "nodes": {
+            "items": {
+              "$ref": "#/components/schemas/OutlineNode"
+            },
+            "title": "Nodes",
+            "type": "array"
+          },
+          "row_version": {
+            "title": "Row Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "row_version",
+          "design_width",
+          "design_height",
+          "nodes"
+        ],
+        "title": "DashboardOutline",
+        "type": "object"
+      },
       "DashboardPublicationStateOut": {
         "description": "已授权的发布态读取及跳转提示。",
         "properties": {
@@ -12369,6 +12496,80 @@
           }
         },
         "title": "DuplicateDashboardIn",
+        "type": "object"
+      },
+      "EditBatch": {
+        "additionalProperties": false,
+        "properties": {
+          "edits": {
+            "items": {
+              "$ref": "#/components/schemas/NodeEdit"
+            },
+            "maxItems": 200,
+            "minItems": 1,
+            "title": "Edits",
+            "type": "array"
+          },
+          "expected_version": {
+            "minimum": 1.0,
+            "title": "Expected Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "expected_version",
+          "edits"
+        ],
+        "title": "EditBatch",
+        "type": "object"
+      },
+      "EditReceiptOut": {
+        "properties": {
+          "base_version": {
+            "title": "Base Version",
+            "type": "integer"
+          },
+          "command_id": {
+            "format": "uuid",
+            "title": "Command Id",
+            "type": "string"
+          },
+          "dashboard_id": {
+            "format": "uuid",
+            "title": "Dashboard Id",
+            "type": "string"
+          },
+          "digest": {
+            "title": "Digest",
+            "type": "string"
+          },
+          "is_replay": {
+            "title": "Is Replay",
+            "type": "boolean"
+          },
+          "node_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Node Ids",
+            "type": "array"
+          },
+          "saved_version": {
+            "title": "Saved Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "command_id",
+          "dashboard_id",
+          "base_version",
+          "saved_version",
+          "node_ids",
+          "digest",
+          "is_replay"
+        ],
+        "title": "EditReceiptOut",
         "type": "object"
       },
       "EffectiveComplianceOut": {
@@ -13597,6 +13798,87 @@
           "window"
         ],
         "title": "FormulaWindowDepOut",
+        "type": "object"
+      },
+      "Geometry": {
+        "additionalProperties": false,
+        "properties": {
+          "h": {
+            "anyOf": [
+              {
+                "maximum": 100000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "H"
+          },
+          "is_visible": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Visible"
+          },
+          "w": {
+            "anyOf": [
+              {
+                "maximum": 100000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "W"
+          },
+          "x": {
+            "anyOf": [
+              {
+                "maximum": 100000.0,
+                "minimum": -100000.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "X"
+          },
+          "y": {
+            "anyOf": [
+              {
+                "maximum": 100000.0,
+                "minimum": -100000.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Y"
+          },
+          "z_index": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Z Index"
+          }
+        },
+        "title": "Geometry",
         "type": "object"
       },
       "GraphCheckIn": {
@@ -18571,6 +18853,32 @@
         "title": "NodeCreateIn",
         "type": "object"
       },
+      "NodeEdit": {
+        "additionalProperties": false,
+        "properties": {
+          "geometry": {
+            "$ref": "#/components/schemas/Geometry"
+          },
+          "node_id": {
+            "format": "uuid",
+            "title": "Node Id",
+            "type": "string"
+          },
+          "set_config": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "maxProperties": 128,
+            "title": "Set Config",
+            "type": "object"
+          }
+        },
+        "required": [
+          "node_id"
+        ],
+        "title": "NodeEdit",
+        "type": "object"
+      },
       "NodeOut": {
         "description": "一个画布节点。id 一经创建永不改变，整树替换也按 id 三路比对。",
         "properties": {
@@ -19924,6 +20232,97 @@
           "metrics"
         ],
         "title": "OperatorResultOut",
+        "type": "object"
+      },
+      "OutlineNode": {
+        "properties": {
+          "binding_count": {
+            "title": "Binding Count",
+            "type": "integer"
+          },
+          "client_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Key"
+          },
+          "h": {
+            "title": "H",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "is_visible": {
+            "title": "Is Visible",
+            "type": "boolean"
+          },
+          "module_type": {
+            "title": "Module Type",
+            "type": "string"
+          },
+          "parent_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Id"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "w": {
+            "title": "W",
+            "type": "integer"
+          },
+          "x": {
+            "title": "X",
+            "type": "integer"
+          },
+          "y": {
+            "title": "Y",
+            "type": "integer"
+          },
+          "z_index": {
+            "title": "Z Index",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "parent_id",
+          "client_key",
+          "module_type",
+          "title",
+          "x",
+          "y",
+          "w",
+          "h",
+          "z_index",
+          "is_visible",
+          "binding_count"
+        ],
+        "title": "OutlineNode",
         "type": "object"
       },
       "OverrideBulkClearIn": {
@@ -34689,6 +35088,103 @@
         ]
       }
     },
+    "/api/v1/platform/dashboards/{dashboard_id}/edit-receipts/{command_id}": {
+      "get": {
+        "description": "丢包后按原大屏和 UUID 键查询，404 表示暂未查到已提交回执。",
+        "operationId": "read_edit_receipt_api_v1_platform_dashboards__dashboard_id__edit_receipts__command_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dashboard_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Dashboard Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "command_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Command Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_EditReceiptOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "核对本账号已提交的局部编辑回执",
+        "tags": [
+          "dashboard"
+        ]
+      }
+    },
+    "/api/v1/platform/dashboards/{dashboard_id}/node-outlines": {
+      "get": {
+        "operationId": "read_node_outline_api_v1_platform_dashboards__dashboard_id__node_outlines_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dashboard_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Dashboard Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_DashboardOutline_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "大屏结构、版本与节点定位信息（省略配置载荷）",
+        "tags": [
+          "dashboard"
+        ]
+      }
+    },
     "/api/v1/platform/dashboards/{dashboard_id}/nodes": {
       "post": {
         "description": "建节点。支持 `Idempotency-Key`。\n\nArgs: dashboard_id, payload, session, response, write。",
@@ -34910,6 +35406,70 @@
           }
         },
         "summary": "保存大屏缩略图",
+        "tags": [
+          "dashboard"
+        ]
+      }
+    },
+    "/api/v1/platform/dashboards/{dashboard_id}:apply-node-edits": {
+      "post": {
+        "description": "配置按顶层键合并。使用 UUID 幂等键，原参数重发返回首次事务回执。",
+        "operationId": "apply_node_edits_api_v1_platform_dashboards__dashboard_id__apply_node_edits_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dashboard_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Dashboard Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EditBatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_EditReceiptOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "按版本批量修改指定节点的配置和布局",
         "tags": [
           "dashboard"
         ]
@@ -38488,6 +39048,83 @@
         "summary": "给一个用途指定模型",
         "tags": [
           "llm-purpose"
+        ]
+      }
+    },
+    "/api/v1/platform/mcp": {
+      "post": {
+        "description": "处理单条 JSON-RPC 消息。Args: request, catalog。",
+        "operationId": "mcp_api_v1_platform_mcp_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "id": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "title": "Id"
+                  },
+                  "jsonrpc": {
+                    "const": "2.0",
+                    "title": "Jsonrpc",
+                    "type": "string"
+                  },
+                  "method": {
+                    "title": "Method",
+                    "type": "string"
+                  },
+                  "params": {
+                    "additionalProperties": true,
+                    "title": "Params",
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "jsonrpc",
+                  "method"
+                ],
+                "title": "Rpc",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "202": {
+            "description": "通知已接受"
+          },
+          "400": {
+            "description": "协议错误"
+          },
+          "401": {
+            "description": "凭据无效"
+          },
+          "403": {
+            "description": "来源或权限被拒绝"
+          }
+        },
+        "summary": "平台 MCP Streamable HTTP",
+        "tags": [
+          "platform-mcp"
         ]
       }
     },

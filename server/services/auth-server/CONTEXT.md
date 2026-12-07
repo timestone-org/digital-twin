@@ -281,3 +281,5 @@ uv run pytest -q                # 全量测试
 `hierarchy:view` 查看和导出自己的层级图，`hierarchy:manage` 创建、编辑、导入、删除
 和恢复自己的项目。闸 1 规则集中在 `catalog/rules_hierarchy.py`，与层级图端点
 按实际路由逐项比对；项目归属由 hierarchy-server 再次校验。
+
+外部 Agent 连接平台 MCP 时复用账号 API 密钥。对 MCP 入口的认证允许发现操作，具体读写仍按目标业务路径重新鉴权，见 [ADR-0068](../../../docs/adr/0068-外部Agent通过平台MCP操作配置面.md)。

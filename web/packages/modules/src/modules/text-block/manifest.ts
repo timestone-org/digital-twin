@@ -18,6 +18,18 @@ export default defineModule({
   defaultSize: { width: 320, height: 72, minWidth: 40, minHeight: 24 },
   configSchema: [
     {
+      key: 'softness',
+      label: '字形柔化（像素）',
+      type: 'number',
+      span: 'half',
+      min: 0,
+      max: 2,
+      step: 0.1,
+      default: 0,
+      help: '平滑文字边缘。0 使用原生字形。',
+    },
+
+    {
       key: 'title',
       label: '标题',
       type: 'string',

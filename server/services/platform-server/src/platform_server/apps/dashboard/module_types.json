@@ -2268,6 +2268,398 @@
       ]
     },
     {
+      "type": "category-combo-chart",
+      "display_name": "类目组合图",
+      "category": "图表",
+      "description": "按工序、业务类型或日期标签对比多组已知数值。类目按每行一个标签排列，各系列用逗号分隔读数，可独立选择柱、折线、面积和左右轴，空项保留缺口。适合运营报表与离散类目设计稿；随时间窗口滚动的采集历史请使用趋势曲线。",
+      "icon": "chart-column",
+      "default_size": {
+        "width": 640,
+        "height": 320
+      },
+      "chrome": "bare",
+      "version": 1,
+      "config_schema": [
+        {
+          "key": "axisLineColor",
+          "label": "坐标轴线色",
+          "type": "color",
+          "help": "留空沿用网格颜色。",
+          "span": "half"
+        },
+        {
+          "key": "gridAxis",
+          "label": "网格依据",
+          "type": "enum",
+          "default": "left",
+          "options": [
+            {
+              "value": "left",
+              "label": "左轴"
+            },
+            {
+              "value": "right",
+              "label": "右轴"
+            }
+          ],
+          "help": "双轴时按选定数值轴的刻度绘制网格。",
+          "span": "half"
+        },
+        {
+          "key": "gridDashLength",
+          "label": "虚线段长",
+          "type": "number",
+          "default": 4,
+          "span": "half",
+          "min": 1,
+          "max": 24
+        },
+        {
+          "key": "softness",
+          "label": "边缘柔化（像素）",
+          "type": "number",
+          "default": 0,
+          "help": "对图形与文字共同柔化。0 保留清晰边缘。",
+          "span": "half",
+          "min": 0,
+          "max": 2,
+          "step": 0.1
+        },
+        {
+          "key": "axisBold",
+          "label": "加粗刻度",
+          "type": "boolean",
+          "default": false,
+          "span": "half"
+        },
+        {
+          "key": "showAxisLine",
+          "label": "显示纵轴线",
+          "type": "boolean",
+          "default": false,
+          "span": "half"
+        },
+        {
+          "key": "gridWidth",
+          "label": "网格线宽",
+          "type": "number",
+          "default": 1,
+          "span": "half",
+          "min": 0.1,
+          "max": 5,
+          "step": 0.1
+        },
+        {
+          "key": "categories",
+          "label": "类目标签",
+          "type": "textarea",
+          "default": "一月\n二月\n三月",
+          "help": "每行一个类目；单个标签内用 | 表示换行。"
+        },
+        {
+          "key": "series",
+          "label": "数据系列",
+          "type": "array",
+          "default": [
+            {
+              "name": "业务量",
+              "kind": "bar",
+              "values": "8,12,10",
+              "color": "#26c8ef"
+            }
+          ],
+          "help": "每项独立配置类型、数值轴、颜色及读数。读数按类目顺序对齐；空项保留间隔。",
+          "item_schema": [
+            {
+              "key": "gradientStart",
+              "label": "渐变起点",
+              "type": "number",
+              "default": 0,
+              "help": "从顶色开始过渡的位置，按图形高度的比例填写。",
+              "span": "half",
+              "min": 0,
+              "max": 1,
+              "step": 0.05
+            },
+            {
+              "key": "gradientEnd",
+              "label": "渐变终点",
+              "type": "number",
+              "default": 1,
+              "help": "到达底色的位置，后续区域保持底色。",
+              "span": "half",
+              "min": 0,
+              "max": 1,
+              "step": 0.05
+            },
+            {
+              "key": "tension",
+              "label": "曲线平滑度",
+              "type": "number",
+              "default": 0.5,
+              "help": "开启平滑曲线时生效，0 为分段直线。",
+              "span": "half",
+              "min": 0,
+              "max": 1,
+              "step": 0.05
+            },
+            {
+              "key": "layer",
+              "label": "系列层级",
+              "type": "number",
+              "help": "数值大的系列绘制在上方。",
+              "span": "half",
+              "min": 0,
+              "max": 20
+            },
+            {
+              "key": "symbolColor",
+              "label": "数据点颜色",
+              "type": "color",
+              "help": "留空沿用曲线颜色。",
+              "span": "half"
+            },
+            {
+              "key": "fillOpacity",
+              "label": "面积不透明度",
+              "type": "number",
+              "default": 0.45,
+              "span": "half",
+              "min": 0,
+              "max": 1,
+              "step": 0.05
+            },
+            {
+              "key": "barGapPercent",
+              "label": "相邻柱间距（柱宽百分比）",
+              "type": "number",
+              "default": 30,
+              "span": "half",
+              "min": 0,
+              "max": 300
+            },
+            {
+              "key": "name",
+              "label": "系列名称",
+              "type": "string",
+              "span": "half"
+            },
+            {
+              "key": "kind",
+              "label": "绘制方式",
+              "type": "enum",
+              "default": "line",
+              "options": [
+                {
+                  "value": "line",
+                  "label": "折线"
+                },
+                {
+                  "value": "area",
+                  "label": "面积"
+                },
+                {
+                  "value": "bar",
+                  "label": "柱形"
+                }
+              ],
+              "span": "half"
+            },
+            {
+              "key": "values",
+              "label": "类目读数",
+              "type": "textarea",
+              "help": "每个类目一个数值，使用英文逗号分隔。空项或 null 为缺测。"
+            },
+            {
+              "key": "axis",
+              "label": "数值轴",
+              "type": "enum",
+              "default": "left",
+              "options": [
+                {
+                  "value": "left",
+                  "label": "左轴"
+                },
+                {
+                  "value": "right",
+                  "label": "右轴"
+                }
+              ],
+              "span": "half"
+            },
+            {
+              "key": "color",
+              "label": "线条或柱顶颜色",
+              "type": "color",
+              "default": "#26c8ef",
+              "span": "half"
+            },
+            {
+              "key": "endColor",
+              "label": "渐变底色",
+              "type": "color",
+              "help": "柱或面积的底色，可用透明色。",
+              "span": "half"
+            },
+            {
+              "key": "smooth",
+              "label": "平滑曲线",
+              "type": "boolean",
+              "default": false,
+              "span": "half"
+            },
+            {
+              "key": "width",
+              "label": "线宽或柱宽",
+              "type": "number",
+              "span": "half",
+              "min": 1,
+              "max": 64
+            },
+            {
+              "key": "symbolSize",
+              "label": "数据点直径",
+              "type": "number",
+              "default": 3,
+              "span": "half",
+              "min": 0,
+              "max": 24
+            }
+          ],
+          "item_label_key": "name",
+          "max_items": 24
+        },
+        {
+          "key": "leftMax",
+          "label": "左轴上限",
+          "type": "number",
+          "help": "留空自动计算。",
+          "span": "half"
+        },
+        {
+          "key": "leftStep",
+          "label": "左轴刻度间隔",
+          "type": "number",
+          "span": "half",
+          "min": 0.001
+        },
+        {
+          "key": "leftUnit",
+          "label": "左轴单位",
+          "type": "string",
+          "span": "half"
+        },
+        {
+          "key": "rightMax",
+          "label": "右轴上限",
+          "type": "number",
+          "help": "留空自动计算。",
+          "span": "half"
+        },
+        {
+          "key": "rightStep",
+          "label": "右轴刻度间隔",
+          "type": "number",
+          "span": "half",
+          "min": 0.001
+        },
+        {
+          "key": "rightUnit",
+          "label": "右轴单位",
+          "type": "string",
+          "span": "half"
+        },
+        {
+          "key": "gridColor",
+          "label": "水平网格颜色",
+          "type": "color",
+          "default": "#384462",
+          "span": "half"
+        },
+        {
+          "key": "gridDashed",
+          "label": "虚线网格",
+          "type": "boolean",
+          "default": false,
+          "span": "half"
+        },
+        {
+          "key": "labelColor",
+          "label": "刻度文字颜色",
+          "type": "color",
+          "default": "#e1e3f0",
+          "span": "half"
+        },
+        {
+          "key": "fontSize",
+          "label": "刻度字号",
+          "type": "number",
+          "default": 12,
+          "span": "half",
+          "min": 8,
+          "max": 40
+        },
+        {
+          "key": "categoryInterval",
+          "label": "横轴跳过标签数",
+          "type": "number",
+          "default": 0,
+          "span": "half",
+          "min": 0,
+          "max": 200
+        },
+        {
+          "key": "boundaryGap",
+          "label": "类目两端留白",
+          "type": "boolean",
+          "default": true,
+          "span": "half"
+        },
+        {
+          "key": "insetLeft",
+          "label": "绘图区左距",
+          "type": "number",
+          "default": 45,
+          "span": "half",
+          "min": 0,
+          "max": 250
+        },
+        {
+          "key": "insetRight",
+          "label": "绘图区右距",
+          "type": "number",
+          "default": 32,
+          "span": "half",
+          "min": 0,
+          "max": 250
+        },
+        {
+          "key": "insetTop",
+          "label": "绘图区上距",
+          "type": "number",
+          "default": 18,
+          "span": "half",
+          "min": 0,
+          "max": 250
+        },
+        {
+          "key": "insetBottom",
+          "label": "绘图区下距",
+          "type": "number",
+          "default": 38,
+          "span": "half",
+          "min": 0,
+          "max": 250
+        }
+      ],
+      "bindings": [],
+      "content_keys": [
+        "categories",
+        "series"
+      ]
+    },
+    {
       "type": "clock",
       "display_name": "数字时钟",
       "category": "装饰",
@@ -13505,6 +13897,17 @@
       "chrome": "bare",
       "version": 1,
       "config_schema": [
+        {
+          "key": "softness",
+          "label": "字形柔化（像素）",
+          "type": "number",
+          "default": 0,
+          "help": "平滑文字边缘。0 使用原生字形。",
+          "span": "half",
+          "min": 0,
+          "max": 2,
+          "step": 0.1
+        },
         {
           "key": "title",
           "label": "标题",

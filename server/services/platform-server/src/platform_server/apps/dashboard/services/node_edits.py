@@ -1,0 +1,144 @@
+"""持有大屏行锁，在同一事务写局部修改与带请求摘要的回执。"""
+
+import hashlib
+import json
+from dataclasses import dataclass
+from uuid import UUID
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from lib.errors import Conflict, FieldError, NotFound
+from platform_server.apps.dashboard.crud.edit_receipts import (
+    edit_targets,
+    find_receipt,
+)
+from platform_server.apps.dashboard.errors import NodeNotFound
+from platform_server.apps.dashboard.models import EditReceipt
+from platform_server.apps.dashboard.schemas.node_edits import (
+    EditBatch,
+    EditReceiptOut,
+)
+from platform_server.apps.dashboard.services.dashboard_service import (
+    bump_version,
+    locked_dashboard,
+    require_version,
+)
+from platform_server.apps.dashboard.services.edit_values import check_edit
+from platform_server.apps.dashboard.services.module_catalog import ModuleCatalog
+
+__all__ = ["EditBatch", "EditIdentity", "apply_edits", "read_receipt"]
+
+_GEOMETRY = {
+    "x": "x_px",
+    "y": "y_px",
+    "w": "width_px",
+    "h": "height_px",
+    "z_index": "z_index",
+    "is_visible": "is_visible",
+}
+
+
+@dataclass(frozen=True)
+class EditIdentity:
+    dashboard: UUID
+    caller: UUID
+    command: UUID
+
+
+def _out(row: EditReceipt, *, is_replay: bool) -> EditReceiptOut:
+    return EditReceiptOut(
+        command_id=row.command_id,
+        dashboard_id=row.dashboard_id,
+        base_version=row.base_version,
+        saved_version=row.saved_version,
+        node_ids=row.node_ids,
+        digest=row.digest,
+        is_replay=is_replay,
+    )
+
+
+async def read_receipt(
+    session: AsyncSession, identity: EditIdentity
+) -> EditReceiptOut:
+    row = await find_receipt(
+        session, identity.dashboard, identity.caller, identity.command
+    )
+    if row is None:
+        raise NotFound("该账号在此大屏尚无此命令的已提交回执")
+    return _out(row, is_replay=True)
+
+
+async def apply_edits(
+    session: AsyncSession,
+    identity: EditIdentity,
+    batch: EditBatch,
+    catalog: ModuleCatalog,
+) -> EditReceiptOut:
+    dashboard = await locked_dashboard(session, identity.dashboard)
+    digest = hashlib.sha256(
+        json.dumps(
+            batch.model_dump(mode="json"), sort_keys=True, separators=(",", ":")
+        ).encode()
+    ).hexdigest()
+    previous = await find_receipt(
+        session, identity.dashboard, identity.caller, identity.command
+    )
+    if previous is not None:
+        if previous.digest != digest:
+            raise Conflict(
+                "此幂等键已用于其他参数",
+                details=(
+                    FieldError(
+                        field="idempotency_key",
+                        code="key_payload_mismatch",
+                        message="请用原键原参数核对原命令",
+                    ),
+                ),
+            )
+        return _out(previous, is_replay=True)
+    require_version(dashboard, batch.expected_version)
+    changed = await _apply_targets(session, identity.dashboard, batch, catalog)
+    if changed:
+        bump_version(dashboard)
+    row = EditReceipt(
+        dashboard_id=dashboard.id,
+        caller_id=identity.caller,
+        command_id=identity.command,
+        digest=digest,
+        base_version=batch.expected_version,
+        saved_version=dashboard.row_version,
+        node_ids=changed,
+    )
+    session.add(row)
+    await session.flush()
+    return _out(row, is_replay=False)
+
+
+async def _apply_targets(
+    session: AsyncSession,
+    dashboard_id: UUID,
+    batch: EditBatch,
+    catalog: ModuleCatalog,
+) -> list[UUID]:
+    ids = [e.node_id for e in batch.edits]
+    nodes = await edit_targets(session, dashboard_id, ids)
+    if len(nodes) != len(ids):
+        raise NodeNotFound("修改目标不在此大屏内")
+    changed: list[UUID] = []
+    for edit in batch.edits:
+        node = nodes[edit.node_id]
+        check_edit(edit, node.module_type, catalog)
+        shape = edit.geometry.model_dump(exclude_none=True, by_alias=True)
+        different = any(
+            getattr(node, _GEOMETRY[key]) != value
+            for key, value in shape.items()
+        )
+        config = {**node.config_json, **edit.set_config}
+        if different or config != node.config_json:
+            changed.append(node.id)
+        node.config_json = config
+        for key, value in edit.geometry.model_dump(
+            exclude_none=True, by_alias=True
+        ).items():
+            setattr(node, _GEOMETRY[key], value)
+    return changed

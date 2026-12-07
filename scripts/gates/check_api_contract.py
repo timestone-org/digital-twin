@@ -78,6 +78,9 @@ def check_url_shape() -> list[Violation]:
 
 
 def _url_violations(path: Path, url: str) -> list[Violation]:
+    # MCP 使用单个 JSON-RPC 协议端点（ADR-0068）。
+    if url == "/api/v1/platform/mcp":
+        return []
     if PATH_PREFIX.match(url) is None:
         return [
             Violation(

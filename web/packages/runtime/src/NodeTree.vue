@@ -106,6 +106,7 @@ function childDesignOf(node: RuntimeNode): DesignSize {
       v-for="node in visibleNodes"
       :key="node.id"
       class="dt-node"
+      :data-dashboard-node-id="node.id"
       :style="styleOf(node)"
     >
       <ModuleRenderer

@@ -35,9 +35,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
  && uv sync --package platform-server --frozen --no-dev
 
 
-# glTF 压缩工具链。⚠ Python 侧没有可用的 glTF Draco 编码器，这是这个镜像里
-# 出现 Node 的唯一原因（ADR-0022）。只有 worker 角色会用到它，但三个角色共用
-# 一个镜像，故 api 与 publisher 也白背着——拆成两个镜像的代价是构建与部署各多一套
+# 共享 Node 工具链用于 worker 压缩 glTF 和 API 渲染大屏预览。
 FROM node:22-bookworm-slim AS nodetools
 
 WORKDIR /nodetools
@@ -47,13 +45,13 @@ COPY services/platform-server/nodetools/package.json \
 # ⚠ `npm ci` 而不是 `npm install`：前者严格照锁文件装，后者会在锁文件与清单
 # 不一致时**默默改锁文件**，于是镜像里装的和仓里锁的不是同一批
 RUN npm ci --omit=dev --no-audit --no-fund
-COPY services/platform-server/nodetools/compress-model.mjs ./
+COPY services/platform-server/nodetools/*.mjs ./
 
 
 FROM python:3.12-slim-bookworm AS runtime
 
 RUN apt-get update \
- && apt-get install -y --no-install-recommends fonts-noto-cjk libgomp1 \
+ && apt-get install -y --no-install-recommends chromium fonts-noto-cjk libgomp1 \
  && rm -rf /var/lib/apt/lists/*
 
 # 非 root 运行
