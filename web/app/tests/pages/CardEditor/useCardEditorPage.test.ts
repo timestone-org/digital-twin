@@ -5,7 +5,11 @@
  * 慢的那次后返回不许盖掉新文档；落库走大屏整树替换，同屏其余节点必须原样带回去，
  * 漏一个就是把它删了而界面只说「保存成功」；`expectedVersion` 撞了要落在冲突出口上。
  */
-import type { DashboardNodePayload, DashboardPayload } from '@dt/contracts'
+import type {
+  BindingPayload,
+  DashboardNodePayload,
+  DashboardPayload,
+} from '@dt/contracts'
 import { flushPromises } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ref } from 'vue'
@@ -94,6 +98,41 @@ beforeEach(() => {
 })
 
 describe('保存资源隔离', () => {
+  it('保存回执清除兄弟节点的旧点位，保留卡片的新草稿', async () => {
+    const removed: BindingPayload = {
+      id: 'b1',
+      nodeId: 'n2',
+      fieldKey: 'value',
+      sourceKind: 'opcua',
+      nodeKey: 'fixture:old_point',
+      staticValueJson: null,
+      computeJson: null,
+      detailJson: null,
+      transformJson: null,
+      createdAt: '',
+      updatedAt: '',
+    }
+    getMock.mockResolvedValue(
+      payload([node('n1'), { ...node('n2'), bindings: [removed] }]),
+    )
+    const first = deferred()
+    saveMock.mockReturnValueOnce(first.promise)
+    const editor = page()
+    await editor.load()
+    editor.setConfig({ title: '已发送' })
+    const saving = editor.save()
+    editor.setConfig({ title: '新草稿' })
+    first.settle({
+      ...payload([node('n1', { title: '已发送' }), node('n2')]),
+      rowVersion: 8,
+    })
+
+    expect(await saving).toBe(true)
+    expect(editor.node.value?.configJson).toEqual({ title: '新草稿' })
+    expect(editor.dashboard.value?.nodes[1]?.bindings).toEqual([])
+    expect(editor.isDirty.value).toBe(true)
+  })
+
   it('同大屏保存A期间编辑B，响应仅推进版本且保持B脏，第二次保存提交B', async () => {
     getMock.mockResolvedValue(payload([node('n1')]))
     const first = deferred()

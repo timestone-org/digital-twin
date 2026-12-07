@@ -249,6 +249,28 @@ describe('撤销与重做', () => {
 })
 
 describe('脏标记', () => {
+  it('保存回执清除旧点位，撤销和重做不会重新绑定它', () => {
+    const removed = binding(statusRowFieldKey(1))
+    const retained = binding(statusRowFieldKey(2))
+    const doc = createTwin2dDoc({
+      config: THREE,
+      bindings: [removed, retained],
+    })
+    doc.commit({ ...THREE, canvas: { ...THREE.canvas, background: '#112233' } })
+    const sent = { config: doc.config.value, bindings: doc.bindings.value }
+
+    doc.markSaved(sent, [retained])
+
+    expect(doc.bindings.value).toEqual([retained])
+    expect(doc.isDirty.value).toBe(false)
+    doc.undo()
+    expect(doc.config.value.canvas.background).toBe(THREE.canvas.background)
+    expect(doc.bindings.value).toEqual([retained])
+    doc.redo()
+    expect(doc.bindings.value).toEqual([retained])
+    expect(doc.isDirty.value).toBe(false)
+  })
+
   it('已保存分支被撤销后替换，同索引的新帧仍是未保存', () => {
     const doc = docWithThreeNodes()
     doc.commit(configWith(['n1']))

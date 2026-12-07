@@ -4,14 +4,20 @@
  * （ADR-0012）；其余 409 走普通错误。
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { DashboardPayload } from '@dt/contracts'
+import type {
+  BindingPayload,
+  DashboardNodePayload,
+  DashboardPayload,
+} from '@dt/contracts'
+import { useToast } from '@dt/ui'
 
 import * as dashboardApi from '@/api/dashboard'
-import { BizError } from '@/api/client'
+import { BizError, TransportError } from '@/api/client'
 import {
   VERSION_CONFLICT_MESSAGE,
   useDashboardDoc,
 } from '@/composables/useDashboardDoc'
+import { toLayoutInput } from '@/features/dashboard/editorDoc'
 
 function payload(id: string, rowVersion = 1): DashboardPayload {
   return {
@@ -32,6 +38,66 @@ function payload(id: string, rowVersion = 1): DashboardPayload {
   }
 }
 
+function pointBinding(
+  id: string,
+  fieldKey: string,
+  nodeKey: string,
+): BindingPayload {
+  return {
+    id,
+    nodeId: 'twin-node',
+    fieldKey,
+    sourceKind: 'opcua',
+    nodeKey,
+    staticValueJson: null,
+    computeJson: null,
+    detailJson: null,
+    transformJson: null,
+    createdAt: '',
+    updatedAt: '',
+  }
+}
+
+function twinNode(bindings: BindingPayload[]): DashboardNodePayload {
+  return {
+    id: 'twin-node',
+    dashboardId: 'd1',
+    parentId: null,
+    clientKey: null,
+    moduleType: 'twin-view',
+    x: 0,
+    y: 0,
+    w: 1920,
+    h: 1080,
+    zIndex: 0,
+    isVisible: true,
+    configJson: {},
+    bindings,
+    createdAt: '',
+    updatedAt: '',
+  }
+}
+
+const missingBinding = pointBinding(
+  'old-binding',
+  'partFieldValues[127].value',
+  'source:removed',
+)
+const liveBinding = pointBinding(
+  'live-binding',
+  'partFieldValues[128].value',
+  'source:live',
+)
+const missingPoint = {
+  field: 'nodes[0].bindings[0].node_key',
+  code: 'point_not_found',
+  message: '点位不存在',
+}
+
+function sourceError(details = [missingPoint]): BizError {
+  return new BizError(41011, '绑定来源不合法', 400, 'test', details)
+}
+
 /** 手动决定何时返回的假请求。 */
 function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
   let resolve: (value: T) => void = () => undefined
@@ -43,6 +109,7 @@ function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
 
 afterEach(() => {
   vi.restoreAllMocks()
+  useToast().clear()
 })
 
 describe('加载', () => {
@@ -216,6 +283,200 @@ describe('加载', () => {
 })
 
 describe('保存', () => {
+  it('解除已失效的旧点位绑定后，同版本保存其它修改并提示用户', async () => {
+    const loaded = {
+      ...payload('d1', 7),
+      nodes: [twinNode([missingBinding, liveBinding])],
+    }
+    const sent = { ...twinNode([missingBinding, liveBinding]), x: 16 }
+    const saved = {
+      ...payload('d1', 8),
+      nodes: [{ ...sent, bindings: [liveBinding] }],
+    }
+    vi.spyOn(dashboardApi, 'getDashboard').mockResolvedValue(loaded)
+    const replace = vi
+      .spyOn(dashboardApi, 'replaceLayout')
+      .mockRejectedValueOnce(sourceError())
+      .mockResolvedValueOnce(saved)
+    const doc = useDashboardDoc()
+    await doc.load('d1')
+
+    expect(
+      await doc.save({ expectedVersion: 7, nodes: toLayoutInput([sent]) }),
+    ).toEqual(saved)
+
+    expect(replace).toHaveBeenCalledTimes(2)
+    expect(replace).toHaveBeenLastCalledWith('d1', {
+      expectedVersion: 7,
+      nodes: toLayoutInput(saved.nodes),
+    })
+    expect(sent.bindings).toEqual([missingBinding, liveBinding])
+    expect(doc.dashboard.value?.nodes[0]?.bindings).toEqual([liveBinding])
+    expect(useToast().toasts.value[0]?.message).toContain('1 条')
+  })
+
+  it('同次保存按错误路径清理不同节点的旧绑定，重复诊断只计一次', async () => {
+    const another = {
+      ...missingBinding,
+      id: 'second-binding',
+      nodeId: 'second-node',
+    }
+    const primary = twinNode([missingBinding, liveBinding])
+    const second = { ...twinNode([another]), id: another.nodeId }
+    const loaded = { ...payload('d1'), nodes: [primary, second] }
+    const saved = {
+      ...payload('d1', 2),
+      nodes: [
+        { ...primary, bindings: [liveBinding] },
+        { ...second, bindings: [] },
+      ],
+    }
+    vi.spyOn(dashboardApi, 'getDashboard').mockResolvedValue(loaded)
+    const replace = vi
+      .spyOn(dashboardApi, 'replaceLayout')
+      .mockRejectedValueOnce(
+        sourceError([
+          missingPoint,
+          missingPoint,
+          { ...missingPoint, field: 'nodes[1].bindings[0].node_key' },
+        ]),
+      )
+      .mockResolvedValueOnce(saved)
+    const doc = useDashboardDoc()
+    await doc.load('d1')
+
+    expect(
+      await doc.save({
+        expectedVersion: 1,
+        nodes: toLayoutInput(loaded.nodes),
+      }),
+    ).toEqual(saved)
+    expect(replace).toHaveBeenLastCalledWith('d1', {
+      expectedVersion: 1,
+      nodes: toLayoutInput(saved.nodes),
+    })
+    expect(useToast().toasts.value[0]?.message).toContain('2 条')
+  })
+
+  it.each([
+    {
+      name: '目录不可用',
+      error: new TransportError(503, '目录暂不可用'),
+      old: [missingBinding],
+      sent: [missingBinding],
+    },
+    {
+      name: '新绑的点位',
+      error: sourceError(),
+      old: [],
+      sent: [missingBinding],
+    },
+    {
+      name: '改绑后选中的点位',
+      error: sourceError(),
+      old: [{ ...missingBinding, nodeKey: 'source:original' }],
+      sent: [missingBinding],
+    },
+    {
+      name: '归档序列',
+      error: sourceError([
+        { ...missingPoint, field: 'nodes[0].bindings[0].detail_json' },
+      ]),
+      old: [missingBinding],
+      sent: [missingBinding],
+    },
+    {
+      name: '含其它校验错误',
+      error: sourceError([
+        missingPoint,
+        { ...missingPoint, code: 'source_payload_missing' },
+      ]),
+      old: [missingBinding],
+      sent: [missingBinding],
+    },
+    {
+      name: '没有字段明细',
+      error: sourceError([]),
+      old: [missingBinding],
+      sent: [missingBinding],
+    },
+    {
+      name: '诊断越界',
+      error: sourceError([
+        { ...missingPoint, field: 'nodes[0].bindings[9].node_key' },
+      ]),
+      old: [missingBinding],
+      sent: [missingBinding],
+    },
+  ])('$name继续提示保存错误，保留原绑定', async ({ error, old, sent }) => {
+    vi.spyOn(dashboardApi, 'getDashboard').mockResolvedValue({
+      ...payload('d1'),
+      nodes: [twinNode(old)],
+    })
+    const replace = vi
+      .spyOn(dashboardApi, 'replaceLayout')
+      .mockRejectedValue(error)
+    const doc = useDashboardDoc()
+    await doc.load('d1')
+
+    expect(
+      await doc.save({
+        expectedVersion: 1,
+        nodes: toLayoutInput([twinNode(sent)]),
+      }),
+    ).toBeNull()
+    expect(replace).toHaveBeenCalledTimes(1)
+    expect(doc.dashboard.value?.nodes[0]?.bindings).toEqual(old)
+    expect(useToast().toasts.value).toHaveLength(0)
+  })
+
+  it('保存清理后的布局遇到版本冲突仍停止，不提示解除成功', async () => {
+    const original = twinNode([missingBinding, liveBinding])
+    vi.spyOn(dashboardApi, 'getDashboard').mockResolvedValue({
+      ...payload('d1'),
+      nodes: [original],
+    })
+    const replace = vi
+      .spyOn(dashboardApi, 'replaceLayout')
+      .mockRejectedValueOnce(sourceError())
+      .mockRejectedValueOnce(new BizError(41007, '版本冲突', 409, 'test'))
+    const doc = useDashboardDoc()
+    await doc.load('d1')
+
+    expect(
+      await doc.save({ expectedVersion: 1, nodes: toLayoutInput([original]) }),
+    ).toBeNull()
+    expect(replace).toHaveBeenCalledTimes(2)
+    expect(doc.conflict.value).toBe(VERSION_CONFLICT_MESSAGE)
+    expect(doc.dashboard.value?.nodes[0]?.bindings).toEqual(original.bindings)
+    expect(useToast().toasts.value).toHaveLength(0)
+  })
+
+  it('离开原大屏后收到失效诊断时不再发送保存', async () => {
+    const original = twinNode([missingBinding])
+    vi.spyOn(dashboardApi, 'getDashboard')
+      .mockResolvedValueOnce({ ...payload('d1'), nodes: [original] })
+      .mockResolvedValueOnce(payload('d2'))
+    const pending = deferred<DashboardPayload>()
+    const replace = vi.spyOn(dashboardApi, 'replaceLayout').mockReturnValueOnce(
+      pending.promise.then(() => {
+        throw sourceError()
+      }),
+    )
+    const doc = useDashboardDoc()
+    await doc.load('d1')
+    const saving = doc.save({
+      expectedVersion: 1,
+      nodes: toLayoutInput([original]),
+    })
+    await doc.load('d2')
+    pending.resolve(payload('d1'))
+
+    expect(await saving).toBeNull()
+    expect(replace).toHaveBeenCalledTimes(1)
+    expect(doc.dashboard.value?.id).toBe('d2')
+  })
+
   it('带上当前行版本作为断言', async () => {
     vi.spyOn(dashboardApi, 'getDashboard').mockResolvedValue(payload('d1', 7))
     const replace = vi

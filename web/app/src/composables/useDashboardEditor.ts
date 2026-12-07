@@ -8,10 +8,15 @@
  */
 
 import { computed, shallowRef, type ComputedRef } from 'vue'
-import type { DashboardNodePayload } from '@dt/contracts'
+import type { BindingPayload, DashboardNodePayload } from '@dt/contracts'
 import type { GetModuleManifest } from '@dt/runtime'
 
-import { useEditorHistory } from '@/composables/useEditorHistory'
+import {
+  useEditorHistory,
+  type EditorHistory,
+  type EditorSnapshot,
+} from '@/composables/useEditorHistory'
+import { isSameNodeList } from '@/features/dashboard/editorDoc'
 import {
   layoutFrames,
   type EditorLayout,
@@ -21,6 +26,10 @@ import {
   type EditorMutations,
 } from '@/features/dashboard/editorMutations'
 import { prunedSelection } from '@/features/dashboard/editorSelection'
+import {
+  removedSavedBindings,
+  withoutRemovedBindings,
+} from '@/features/dashboard/missingPointBindings'
 
 export type { NodeChange } from '@/features/dashboard/editorMutations'
 
@@ -40,11 +49,43 @@ export interface DashboardEditor extends EditorMutations {
   flush: () => void
   undo: () => void
   redo: () => void
-  /** 只把已发送节点设为保存基准；响应期间的后续编辑保留在撤销栈中。 */
+  /** 更新已发送草稿的基线，并把回执确认的解绑同步到后续编辑。 */
   markSaved: (
     sent: readonly DashboardNodePayload[],
     received: readonly DashboardNodePayload[],
   ) => void
+}
+
+function withoutRemovedPoints(
+  snapshot: EditorSnapshot,
+  removed: readonly BindingPayload[],
+): EditorSnapshot {
+  const next = snapshot.map((node) => {
+    if (node.bindings.length === 0) return node
+    const bindings = withoutRemovedBindings(node.bindings, removed)
+    return bindings === node.bindings
+      ? node
+      : { ...node, bindings: [...bindings] }
+  })
+  return isSameNodeList(next, snapshot) ? snapshot : next
+}
+
+function reconcileSavedHistory(
+  history: EditorHistory,
+  sent: EditorSnapshot,
+  received: EditorSnapshot,
+): EditorSnapshot {
+  const removed = removedSavedBindings(
+    sent.flatMap((node) => node.bindings),
+    received.flatMap((node) => node.bindings),
+  )
+  if (removed.length === 0) return sent
+  const saved = withoutRemovedPoints(sent, removed)
+  // ⚠ 撤销到已发送的那一步时，必须与保存基线共用引用。
+  history.mapSnapshots((snapshot) =>
+    snapshot === sent ? saved : withoutRemovedPoints(snapshot, removed),
+  )
+  return saved
 }
 
 /**
@@ -102,7 +143,7 @@ export function useDashboardEditor(
     redo: travel(history.redo),
     markSaved: (sent, received) => {
       if (nodes.value === sent) mutations.reset(received)
-      else baseline.value = sent
+      else baseline.value = reconcileSavedHistory(history, sent, received)
     },
     ...mutations,
   }

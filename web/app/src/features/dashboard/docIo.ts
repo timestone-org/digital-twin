@@ -7,6 +7,7 @@
  */
 import type { Ref } from 'vue'
 import type { DashboardPayload } from '@dt/contracts'
+import { useToast } from '@dt/ui'
 
 import { BizError } from '@/api/client'
 import {
@@ -19,6 +20,7 @@ import {
 } from '@/api/dashboard'
 import { describeError } from '@/composables/useAsyncList'
 import { useRacedFetch } from '@/composables/useRacedFetch'
+import { recoverMissingPointBindings } from './missingPointBindings'
 
 /** 版本冲突时给用户看的一句话。 */
 export const VERSION_CONFLICT_MESSAGE =
@@ -103,7 +105,7 @@ export function createLoader(state: DocState): {
 /** 一次保存动作的公共外壳：忙碌态、409 与其余错误的口径都在这里。 */
 async function guarded(
   state: DocState,
-  action: () => Promise<DashboardPayload>,
+  action: (stillCurrent: () => boolean) => Promise<DashboardPayload>,
 ): Promise<DashboardPayload | null> {
   if (state.isDisposed === true) return null
   const generation = state.loadGeneration ?? 0
@@ -115,7 +117,9 @@ async function guarded(
   state.saving.value = true
   state.error.value = null
   try {
-    const saved = await action()
+    const saved = await action(
+      () => isCurrent() && state.dashboard.value === current,
+    )
     if (isCurrent() && state.dashboard.value === current) {
       state.dashboard.value = saved
       state.conflict.value = null
@@ -141,7 +145,22 @@ export function createSaver(
   return async (input) => {
     const current = state.dashboard.value
     if (current === null) return null
-    return guarded(state, () => replaceLayout(current.id, input))
+    return guarded(state, async (stillCurrent) => {
+      try {
+        return await replaceLayout(current.id, input)
+      } catch (error) {
+        const recovery = recoverMissingPointBindings(input, current, error)
+        if (recovery === null || !stillCurrent()) throw error
+        // 第一次校验没有落库，同一行版本下重新提交清理过的绑定。
+        const saved = await replaceLayout(current.id, recovery.input)
+        if (stillCurrent()) {
+          useToast().warning(
+            `已解除 ${recovery.removedCount} 条失效点位绑定，相关字段设为不绑定`,
+          )
+        }
+        return saved
+      }
+    })
   }
 }
 

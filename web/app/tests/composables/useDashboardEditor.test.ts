@@ -3,7 +3,11 @@
  * 换基线时历史与脏标记一起归零。
  */
 import { describe, expect, it } from 'vitest'
-import type { DashboardNodePayload, ModuleManifest } from '@dt/contracts'
+import type {
+  BindingPayload,
+  DashboardNodePayload,
+  ModuleManifest,
+} from '@dt/contracts'
 
 import { useDashboardEditor } from '@/composables/useDashboardEditor'
 import { setConfigValue, setVisible } from '@/features/dashboard/editorDoc'
@@ -48,6 +52,22 @@ function editorWith(nodes: DashboardNodePayload[]) {
   return editor
 }
 
+function pointBinding(id: string, code: string): BindingPayload {
+  return {
+    id,
+    nodeId: 'a',
+    fieldKey: id,
+    sourceKind: 'opcua',
+    nodeKey: `01934e2a-0000-7000-8000-000000000001:${code}`,
+    staticValueJson: null,
+    computeJson: null,
+    detailJson: null,
+    transformJson: null,
+    createdAt: '',
+    updatedAt: '',
+  }
+}
+
 describe('基线与脏标记', () => {
   it('刚换过基线时不脏', () => {
     const editor = editorWith([node('a')])
@@ -72,6 +92,81 @@ describe('基线与脏标记', () => {
 
     expect(editor.isDirty.value).toBe(false)
     expect(editor.canUndo.value).toBe(false)
+  })
+})
+
+describe('保存回执确认解除失效绑定', () => {
+  it('保留保存期间的编辑，撤销与重做都不会恢复已解除的绑定', () => {
+    const stale = pointBinding('obsolete', 'removed')
+    const healthy = pointBinding('healthy', 'live')
+    const untouched = node('b')
+    const editor = editorWith([
+      node('a', { bindings: [stale, healthy] }),
+      untouched,
+    ])
+    editor.apply((nodes) => setConfigValue(nodes, 'a', ['title'], '已发送'))
+    const sent = editor.nodes.value
+    editor.apply((nodes) => setConfigValue(nodes, 'a', ['title'], '草稿'))
+    editor.apply((nodes) => setConfigValue(nodes, 'a', ['title'], '重做草稿'))
+    editor.undo()
+
+    editor.markSaved(sent, [
+      node('a', {
+        bindings: [healthy],
+        configJson: { title: '已发送' },
+      }),
+      untouched,
+    ])
+
+    expect(editor.nodes.value[0]?.configJson.title).toBe('草稿')
+    expect(editor.nodes.value[0]?.bindings).toEqual([healthy])
+    expect(editor.nodes.value[1]).toBe(untouched)
+    expect(editor.isDirty.value).toBe(true)
+    editor.undo()
+    expect(editor.nodes.value[0]?.configJson.title).toBe('已发送')
+    expect(editor.nodes.value[0]?.bindings).toEqual([healthy])
+    expect(editor.isDirty.value).toBe(false)
+    editor.undo()
+    expect(editor.nodes.value[0]?.bindings).toEqual([healthy])
+    editor.redo()
+    editor.redo()
+    editor.redo()
+    expect(editor.nodes.value[0]?.configJson.title).toBe('重做草稿')
+    expect(editor.nodes.value[0]?.bindings).toEqual([healthy])
+  })
+
+  it('保留保存期间用同一绑定 ID 改接的新点位', () => {
+    const stale = pointBinding('same', 'removed')
+    const replacement = pointBinding('same', 'new')
+    const editor = editorWith([node('a', { bindings: [stale] })])
+    const sent = editor.nodes.value
+    editor.apply(() => [node('a', { bindings: [replacement] })])
+    const draft = editor.nodes.value
+
+    editor.markSaved(sent, [node('a')])
+
+    expect(editor.nodes.value).toBe(draft)
+    expect(editor.nodes.value[0]?.bindings).toEqual([replacement])
+    editor.undo()
+    expect(editor.nodes.value[0]?.bindings).toEqual([])
+    expect(editor.isDirty.value).toBe(false)
+    editor.redo()
+    expect(editor.nodes.value[0]?.bindings).toEqual([replacement])
+  })
+
+  it('回执未解除绑定时保留现有编辑与撤销快照的引用', () => {
+    const live = pointBinding('same', 'live')
+    const editor = editorWith([node('a', { bindings: [live] })])
+    const sent = editor.nodes.value
+    editor.apply((nodes) => setConfigValue(nodes, 'a', ['title'], '草稿'))
+    const draft = editor.nodes.value
+
+    editor.markSaved(sent, sent)
+
+    expect(editor.nodes.value).toBe(draft)
+    editor.undo()
+    expect(editor.nodes.value).toBe(sent)
+    expect(editor.isDirty.value).toBe(false)
   })
 })
 

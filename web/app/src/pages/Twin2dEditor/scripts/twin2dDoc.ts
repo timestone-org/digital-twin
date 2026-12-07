@@ -14,6 +14,11 @@ import type { Twin2dConfig } from '@dt/twin2d'
 import { computed, ref, shallowRef } from 'vue'
 import type { ComputedRef, Ref } from 'vue'
 
+import {
+  removedSavedBindings,
+  withoutRemovedBindings,
+} from '@/features/dashboard/missingPointBindings'
+
 /** 撤销栈上限。⚠ 每一帧存的是整份配置，不封顶时长会话能吃掉几十兆。 */
 export const TWIN_2D_HISTORY_LIMIT = 100
 
@@ -55,8 +60,11 @@ export interface Twin2dDoc {
   commitBindings: (next: readonly BindingPayload[], mergeKey?: string) => void
   undo: () => void
   redo: () => void
-  /** 保存成功后只标记已发送的帧；省略快照时使用当前帧。 */
-  markSaved: (snapshot?: Twin2dFrame) => void
+  /** 标记已发送的帧，并同步回执确认移除的绑定。 */
+  markSaved: (
+    snapshot?: Twin2dFrame,
+    receivedBindings?: readonly BindingPayload[],
+  ) => void
 }
 
 /** 撤销栈的三件套；收成一个对象是为了让下面几支不必逐个传。 */
@@ -144,16 +152,28 @@ function pushBindingsFrame(
 }
 
 /**
- * 将已发送快照设为基准；快照已被历史丢弃时保持脏标记。
+ * 标记已保存的发送帧，并从历史中剔除回执已移除的绑定。
  * @param history 撤销栈
  * @param snapshot 已落库的配置与绑定
+ * @param receivedBindings 服务端保存回执的绑定
  */
-function markSavedFrame(history: History, snapshot: Twin2dFrame): void {
+function markSavedFrame(
+  history: History,
+  snapshot: Twin2dFrame,
+  receivedBindings?: readonly BindingPayload[],
+): void {
   history.mergeKey = null
   history.savedIndex.value = history.frames.value.findIndex(
     (frame) =>
       frame.config === snapshot.config && frame.bindings === snapshot.bindings,
   )
+  if (receivedBindings === undefined) return
+  const removed = removedSavedBindings(snapshot.bindings, receivedBindings)
+  if (removed.length === 0) return
+  history.frames.value = history.frames.value.map((frame) => {
+    const bindings = withoutRemovedBindings(frame.bindings, removed)
+    return bindings === frame.bindings ? frame : { ...frame, bindings }
+  })
 }
 
 /**
@@ -219,6 +239,7 @@ export function createTwin2dDoc(initial: Twin2dFrame): Twin2dDoc {
       if (index.value < frames.value.length - 1) index.value += 1
     },
 
-    markSaved: (snapshot = current.value) => markSavedFrame(history, snapshot),
+    markSaved: (snapshot = current.value, receivedBindings) =>
+      markSavedFrame(history, snapshot, receivedBindings),
   }
 }

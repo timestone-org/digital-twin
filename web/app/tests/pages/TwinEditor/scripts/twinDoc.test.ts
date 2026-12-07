@@ -180,6 +180,32 @@ describe('撤销与重做', () => {
 })
 
 describe('脏标记', () => {
+  it('保存回执清除旧点位，但保留在途期间换绑到的新点位', () => {
+    const removed = binding('anchorValues[0].value')
+    const retained = binding('anchorValues[1].value')
+    const doc = createTwinDoc({ config: CONFIG, bindings: [removed, retained] })
+    doc.commit({
+      ...CONFIG,
+      viewpoints: { ...CONFIG.viewpoints, enabled: true },
+    })
+    const sent = { config: doc.config.value, bindings: doc.bindings.value }
+    const rebound = { ...removed, nodeKey: 'fixture:new_point' }
+    doc.commitBindings([rebound, retained])
+
+    doc.markSaved(sent, [retained])
+
+    expect(doc.bindings.value).toEqual([rebound, retained])
+    expect(doc.isDirty.value).toBe(true)
+    doc.undo()
+    expect(doc.bindings.value).toEqual([retained])
+    expect(doc.isDirty.value).toBe(false)
+    doc.undo()
+    expect(doc.bindings.value).toEqual([retained])
+    doc.redo()
+    doc.redo()
+    expect(doc.bindings.value).toEqual([rebound, retained])
+  })
+
   it('已保存的未来帧被新分支替换后仍为未保存', () => {
     const doc = docWithThreeAnchors()
     doc.commit(normalizeTwinConfig({ anchors: [{ id: 'saved' }] }))
