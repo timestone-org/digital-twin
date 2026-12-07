@@ -210,6 +210,13 @@ describe('文本块的溢出与辉光', () => {
     expect(boxStyle({ glowRadius: 24 })).not.toContain('--dt-text-glow-radius')
   })
 
+  it('柔化半径为零时保留原生字形，正值夹到清单上限', () => {
+    expect(boxStyle({ softness: 0 })).not.toContain('filter:')
+    expect(boxStyle({ softness: -1 })).not.toContain('filter:')
+    expect(boxStyle({ softness: 0.8 })).toContain('filter: blur(0.8px)')
+    expect(boxStyle({ softness: 9 })).toContain('filter: blur(2px)')
+  })
+
   it('空配置与清单缺省摊出来的配置渲染逐字相同', () => {
     const fromEmpty = render({}).html()
     const fromDefaults = render(configDefaults(textBlockManifest.configSchema))
