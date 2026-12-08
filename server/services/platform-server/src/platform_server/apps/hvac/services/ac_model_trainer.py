@@ -65,8 +65,6 @@ from platform_server.apps.hvac.services.ac_training_inputs import (
     TrainingInputs,
     TrainingRejected,
     load_training_inputs,
-)
-from platform_server.apps.hvac.services.ac_training_inputs import (
     require_precomputed_batch,
 )
 from platform_server.apps.hvac.services.ac_workflow import bind_training_result
