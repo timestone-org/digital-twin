@@ -37,8 +37,12 @@ from platform_server.apps.hvac.services import (
     ac_workflow,
     ac_workflow_shutdown,
 )
+from platform_server.apps.hvac.services.ac_model_service import get_model
 from platform_server.apps.hvac.services.ac_source_reader import AcSourceReader
 from platform_server.apps.hvac.services.sessions import Sessions
+from platform_server.apps.modeling.services.hvac_training_run import (
+    require_workflow_training,
+)
 from platform_server.apps.modeling.services.workflow_inference import (
     MODELING_PUBLISH,
     MODELING_VIEW,
@@ -114,8 +118,13 @@ async def put_training_schedule(
     model_id: uuid.UUID,
     payload: AcTrainingScheduleIn,
     session: SessionDep,
-    _manager: ManageDep,
+    manager: ManageDep,
 ) -> ApiResponse[AcTrainingScheduleOut]:
+    if (
+        payload.is_enabled
+        and (await get_model(session, model_id)).training_pipeline_id
+    ):
+        require_workflow_training(frozenset(manager.permissions))
     return ok(
         await ac_training_schedule.save_schedule(session, model_id, payload)
     )

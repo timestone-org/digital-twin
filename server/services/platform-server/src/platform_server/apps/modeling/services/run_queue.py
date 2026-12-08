@@ -12,6 +12,7 @@ from dataclasses import dataclass, replace
 
 from lib.logging import current_traceparent
 from lib.stream import StreamGroup, StreamLike
+from platform_server.settings import Settings
 
 # 信封版本。字段改形状时 +1，消费端据此拒掉读不懂的消息而不是猜
 ENVELOPE_VERSION = "1"
@@ -83,4 +84,13 @@ def rules_target(target: StreamGroup) -> StreamGroup:
     """规则运行与旧worker的训练流隔离。Args: target。"""
     return replace(
         target, stream=f"{target.stream}:rules", group=f"{target.group}:rules"
+    )
+
+
+def modeling_target(settings: Settings) -> StreamGroup:
+    """按平台配置取得建模运行流。Args: settings。"""
+    return StreamGroup(
+        stream=settings.modeling_stream,
+        group=settings.modeling_group,
+        consumer=settings.app_instance,
     )

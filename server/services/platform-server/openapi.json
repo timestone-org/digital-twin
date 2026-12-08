@@ -113,6 +113,18 @@
             },
             "title": "Serving Sets",
             "type": "array"
+          },
+          "training_pipeline_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Training Pipeline Id"
           }
         },
         "required": [
@@ -254,6 +266,18 @@
             ],
             "title": "Trained At"
           },
+          "training_pipeline_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Training Pipeline Id"
+          },
           "updated_at": {
             "format": "date-time",
             "title": "Updated At",
@@ -282,6 +306,18 @@
               }
             ],
             "title": "Window Start"
+          },
+          "workflow_run_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workflow Run Id"
           },
           "workshop": {
             "$ref": "#/components/schemas/WorkshopRef"
@@ -42811,6 +42847,23 @@
               "default": true,
               "title": "Include Instances",
               "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "hvac_startup_room_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Hvac Startup Room Id"
             }
           },
           {

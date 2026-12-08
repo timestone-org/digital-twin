@@ -55,6 +55,9 @@ from platform_server.apps.hvac.services.ac_startup_rules import ExtractionRules
 from platform_server.apps.modeling.services.artifact_store import (
     ArtifactRejected,
 )
+from platform_server.apps.modeling.services.hvac_training_run import (
+    trained_version_id,
+)
 from platform_server.apps.modeling.services.inference_pool import InferencePool
 from platform_server.apps.modeling.services.inference_task import ScoreRows
 from platform_server.apps.modeling.services.workflow_inference import (
@@ -403,6 +406,37 @@ async def save_bindings(
         )
         for item in sorted(payload.bindings, key=_scope)
     ]
+
+
+async def bind_training_result(
+    session: AsyncSession, model: AcModel, configuration: RoomConfiguration
+) -> None:
+    """绑定本次训练版本。Args: session, model, configuration。"""
+    if model.training_pipeline_id is None:
+        return
+    if (
+        model.workflow_run_id is None
+        or model.workflow_dispatch_id != model.training_dispatch_id
+    ):
+        raise ModelConfigInvalid("当前训练没有对应的工作流运行")
+    version_id = await trained_version_id(session, model.workflow_run_id)
+    if version_id is None:
+        raise ModelConfigInvalid("本次工作流训练没有生成可用版本")
+    await lock_regressions(session, {version_id})
+    frozen = (await regressions_by_id(session, {version_id})).get(version_id)
+    if frozen is None:
+        raise ModelConfigInvalid("本次工作流的产物不可用于预测")
+    source = _Source.model_validate(frozen.serving.get("hvac_source"))
+    item = AcWorkflowBindingIn(
+        kind="hvac_startup",
+        serial=source.serial,
+        running_set=source.running_set,
+        model_version_id=version_id,
+    )
+    _validated_version(
+        frozen, item, model, configuration, _serving_groups(model)
+    )
+    await session.merge(_write_binding(model.id, item, model.created_by))
 
 
 async def load_targets(

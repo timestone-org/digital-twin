@@ -359,6 +359,8 @@ export interface ModelMetrics {
 
 /** 一个达标时长模型：一个房间一份配置 + 最近一次训练的产物。 */
 export interface AcModel {
+  training_pipeline_id?: string | null
+  workflow_run_id?: string | null
   id: string
   name: string
   description: string | null

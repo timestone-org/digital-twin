@@ -91,6 +91,8 @@ class AcModelOut(OutputModel):
     half_life_days: float
     status: str
     error: str | None
+    training_pipeline_id: uuid.UUID | None = None
+    workflow_run_id: uuid.UUID | None = None
     feature_version: int | None
     trained_at: Utc | None
     sample_count: int | None
@@ -111,6 +113,7 @@ class AcModelCreateIn(InputModel):
     """建模入参。服务组合选的是服务面不是训练集（AC_MODEL_DESIGN §1）。"""
 
     room_id: uuid.UUID
+    training_pipeline_id: uuid.UUID | None = None
     name: Label
     description: str | None = Field(default=None, max_length=MAX_DESCRIPTION)
     prediction_mode: PredictionMode = "both"
@@ -122,6 +125,10 @@ class AcModelCreateIn(InputModel):
     @model_validator(mode="after")
     def check_startup_sets(self) -> Self:
         """启用开机预测时至少选择一个服务组合。"""
+        if self.training_pipeline_id and not includes_startup(
+            self.prediction_mode
+        ):
+            raise ValueError("开机训练工作流需要启用开机预测")
         if includes_startup(self.prediction_mode) and not self.serving_sets:
             raise ValueError("开机预测至少需要一个服务组合")
         return self

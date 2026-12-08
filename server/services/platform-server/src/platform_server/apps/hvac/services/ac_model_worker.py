@@ -13,7 +13,6 @@ from functools import partial
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from lib.db import Database
 from lib.errors import DependencyUnavailable
 from lib.logging import (
     bind_log_context,
@@ -38,6 +37,10 @@ from platform_server.apps.hvac.services.ac_model_trainer import (
     mark_failed,
     run_training,
 )
+from platform_server.apps.hvac.services.ac_workflow_training import (
+    WorkflowTrainer,
+)
+from platform_server.apps.hvac.services.sessions import Sessions
 
 _logger = get_logger("platform.hvac.ac_model_worker")
 
@@ -102,11 +105,13 @@ class TrainingConsumer:
     def __init__(
         self,
         *,
-        database: Database,
+        database: Sessions,
         stream: StreamLike,
         pool: TrainerPool,
         options: TrainerOptions,
+        workflow_trainer: WorkflowTrainer | None = None,
     ) -> None:
+        self._workflow_trainer = workflow_trainer
         self._database = database
         self._stream = stream
         self._pool = pool
@@ -221,12 +226,15 @@ class TrainingConsumer:
         """
         try:
             async with asyncio.timeout(self._options.train_timeout_s):
+                batch_id = message.precomputed_batch_id
+                if self._workflow_trainer is not None:
+                    batch_id = await self._workflow_trainer.prepare(message)
                 run = await run_training(
                     self._database,
                     executor=self._pool.executor,
                     timezone=self._options.timezone,
                     model_id=message.model_id,
-                    precomputed_batch_id=message.precomputed_batch_id,
+                    precomputed_batch_id=batch_id,
                 )
         except TimeoutError:
             # ⚠ 掐断的只是等待，拟合还在子进程里烧：必须杀进程换池，

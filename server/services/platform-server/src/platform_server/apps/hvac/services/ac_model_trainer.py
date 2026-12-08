@@ -13,7 +13,6 @@ from functools import partial
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from lib.db import Database
 from lib.logging import get_logger
 from lib.utils.timeutils import utcnow
 from platform_server.apps.hvac.crud import (
@@ -74,6 +73,8 @@ from platform_server.apps.hvac.services.ac_room_configuration import (
     read_batch_configuration,
 )
 from platform_server.apps.hvac.services.ac_startup_rules import ExtractionRules
+from platform_server.apps.hvac.services.ac_workflow import bind_training_result
+from platform_server.apps.hvac.services.sessions import Sessions
 from platform_server.apps.hvac.startup_assessment import cold_start_assessment
 from platform_server.apps.hvac.startups import (
     BATCH_STATUS_READY,
@@ -125,7 +126,7 @@ class _TrainingJob:
 
 
 async def run_training(
-    database: Database,
+    database: Sessions,
     *,
     executor: Executor,
     timezone: str,
@@ -461,6 +462,7 @@ async def _save_trained(
         rows=_prediction_rows(model.id, trained),
     )
     _snapshot(model, inputs, trained, metrics)
+    await bind_training_result(session, model, inputs.configuration)
     return TrainRun(TRAIN_RUN_TRAINED)
 
 
@@ -503,7 +505,7 @@ def metrics_to_json(metrics: ModelMetrics) -> dict[str, object]:
 
 
 async def _mark_failed(
-    database: Database, model_id: uuid.UUID, *, reason: str
+    database: Sessions, model_id: uuid.UUID, *, reason: str
 ) -> TrainRun:
     """标记失败并带上人话原因。
 
@@ -537,7 +539,7 @@ def _set_failure(
 
 
 async def mark_failed(
-    database: Database, model_id: uuid.UUID, *, reason: str
+    database: Sessions, model_id: uuid.UUID, *, reason: str
 ) -> None:
     """给消费者的失败出口（超时或未知异常时调用）。
 

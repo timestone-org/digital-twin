@@ -56,6 +56,15 @@ class AcModel(UuidPrimaryKeyMixin, TimestampMixin, Base):
     prediction_mode: Mapped[PredictionMode | None] = mapped_column(
         Text, nullable=True
     )
+    training_pipeline_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True)
+    )
+    workflow_run_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True)
+    )
+    workflow_dispatch_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True)
+    )
     # 服务组合：组合列表，每个组合是 serial 升序数组。选的是服务面不是训练集
     serving_sets: Mapped[list[list[str]]] = mapped_column(JSONB, nullable=False)
     half_life_days: Mapped[float] = mapped_column(Float, nullable=False)

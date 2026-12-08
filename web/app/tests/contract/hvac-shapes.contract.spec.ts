@@ -447,6 +447,8 @@ const SHAPES: Record<string, Record<string, true>> = {
     half_life_days: true,
     status: true,
     error: true,
+    training_pipeline_id: true,
+    workflow_run_id: true,
     feature_version: true,
     trained_at: true,
     precomputed_batch_id: true,

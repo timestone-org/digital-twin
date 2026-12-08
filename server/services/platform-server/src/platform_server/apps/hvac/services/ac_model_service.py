@@ -147,6 +147,7 @@ async def create_model(
         room_id=payload.room_id,
         name=payload.name,
         description=_description(payload.description),
+        training_pipeline_id=payload.training_pipeline_id,
         prediction_mode=payload.prediction_mode,
         serving_sets=serving_sets,
         half_life_days=payload.half_life_days,
@@ -298,6 +299,8 @@ def stage_training(
     require_startup(model.prediction_mode)
     dispatch_id = uuid7()
     model.training_dispatch_id = dispatch_id
+    model.workflow_run_id = None
+    model.workflow_dispatch_id = None
     message = ac_model_queue.new_message(
         model.id, dispatch_id, precomputed_batch_id=precomputed_batch_id
     )

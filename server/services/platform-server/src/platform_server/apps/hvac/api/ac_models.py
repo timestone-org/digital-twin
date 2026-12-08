@@ -23,6 +23,7 @@ from platform_server.apps.hvac.deps import (
     get_workflow_inference,
     require,
 )
+from platform_server.apps.hvac.errors import ModelConfigInvalid
 from platform_server.apps.hvac.modeling.gating import reliability
 from platform_server.apps.hvac.schemas import (
     AcModelCreateIn,
@@ -44,6 +45,10 @@ from platform_server.apps.hvac.services import (
 from platform_server.apps.hvac.services.ac_startup_query import parse_filters
 from platform_server.apps.hvac.services.ac_workflow import WorkflowInference
 from platform_server.apps.hvac.services.sessions import Sessions
+from platform_server.apps.modeling.services.hvac_training_run import (
+    require_workflow_training,
+    training_source,
+)
 from platform_server.settings import API_PREFIX
 
 router = APIRouter(prefix=API_PREFIX, tags=["ac-models"])
@@ -135,6 +140,16 @@ async def _create(
 
     Args: payload, deps。
     """
+    if payload.training_pipeline_id:
+        require_workflow_training(frozenset(deps.gate.caller.permissions))
+        source = await training_source(
+            deps.session, payload.training_pipeline_id, payload.room_id
+        )
+        if source.running_set and not any(
+            sorted(group) == sorted(source.running_set)
+            for group in payload.serving_sets
+        ):
+            raise ModelConfigInvalid("请在服务组合中选择训练工作流的精确组合")
     model, message = await ac_model_service.create_model(
         deps.session, payload, created_by=deps.gate.caller.username
     )
@@ -235,6 +250,9 @@ async def _retrain(
 
     Args: deps, model_id, precomputed_batch_id。
     """
+    model = await ac_model_service.get_model(deps.session, model_id)
+    if model.training_pipeline_id:
+        require_workflow_training(frozenset(deps.gate.caller.permissions))
     _, message = await ac_model_service.request_retrain(
         deps.session, model_id, precomputed_batch_id=precomputed_batch_id
     )
