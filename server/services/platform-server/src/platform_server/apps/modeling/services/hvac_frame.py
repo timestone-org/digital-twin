@@ -5,7 +5,7 @@ from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 
 from lib.errors import AppError
-from platform_server.apps.hvac.services.ac_model_trainer import (
+from platform_server.apps.hvac.services.ac_training_inputs import (
     TrainingRejected,
     load_training_inputs,
 )
