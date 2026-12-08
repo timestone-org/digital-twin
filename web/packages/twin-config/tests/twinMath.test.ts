@@ -80,6 +80,18 @@ describe('formatAnchorText', () => {
     expect(formatAnchorText(anchorAt(0), 25.46)).toBe('进口 25.5 ℃')
   })
 
+  it('已选显示精度的极大读数使用三位有效数字', () => {
+    const meter = { ...anchorAt(0), label: '累计量', unit: 't', decimals: 0 }
+    expect(formatAnchorText(meter, '3.0469173084769315e+22')).toBe(
+      '累计量 3.05e+22 t',
+    )
+    expect(formatAnchorText(meter, -1e21)).toBe('累计量 -1.00e+21 t')
+    expect(formatAnchorText(meter, 1e20)).toBe('累计量 100000000000000000000 t')
+    expect(
+      formatAnchorText({ ...meter, decimals: null }, '3.0469173084769315e+22'),
+    ).toBe('累计量 3.0469173084769315e+22 t')
+  })
+
   it('非有限数不上屏，只剩前缀与单位', () => {
     expect(formatAnchorText(anchorAt(0), Number.NaN)).toBe('进口 ℃')
     expect(formatAnchorText(anchorAt(0), Number.NEGATIVE_INFINITY)).toBe(
