@@ -54,7 +54,7 @@ const loading = ref(false)
 const error = ref<string | null>(null)
 const isCreating = ref(false)
 const roomId = ref('')
-const sort = ref<DtTableSort | null>(null)
+const sort = ref<DtTableSort | null>({ key: 'r2', desc: true })
 
 const listing = computed(() => buildRoomListing(rooms.value, models.value))
 const current = computed(

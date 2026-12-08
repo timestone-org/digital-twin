@@ -3,8 +3,7 @@
  *
  * ⚠ `failed` 行上可能带着上一次成功的评估（重训失败保留上一份产物），
  * 所以「失败」与「有指标」可以同时成立，映射时不许互斥。
- * ⚠ 不带限定词的 MAE / 覆盖率 / R² 一律指**热行**（实际 > 0）：整体口径被大量
- * 「一开机就已达标」的零行灌水，理由见 docs/AC_MODEL_UI_DESIGN.md §0。
+ * R² 与 MSE 取含零行的全部折外预测。
  */
 import type {
   AcModel,
@@ -24,16 +23,13 @@ import { formatMonthDay, formatDateTime, formatSince } from '@/utils/datetime'
 export const R2_WEAK = 0.3
 export const COVERAGE_LOW = 0.7
 
-/** 列表页与详情页共用的「热行」口径说明。 */
-export const HOT_METRICS_HELP =
-  '只统计「实际达标时长 > 0」的那些开机。半数以上的开机一开机就已达标，' +
-  '把它们算进来会让误差看起来比真实情况小得多。'
-
 /** R² 的说明，含「—」的两种成因——写死「重训后可见」在第二种下是错误建议。 */
 export const R2_HELP =
   '决定系数：1 = 完美，0 = 与「永远猜平均值」一样，负数 = 比猜平均值还差。' +
-  '这里只用热行算。显示「—」有两种可能：这次评估是旧口径算的（重训后补齐），' +
-  '或者热行的实际时长没有差异（只有一条热行时就会这样），后者算不出 R²。'
+  '统计全部折外预测，包括实际达标时长为 0 的开机。实际时长都相同或旧评估缺少该指标时显示「—」。'
+
+export const MSE_HELP =
+  '全部折外预测的 P50 与实际时长之差的平方均值，包括实际时长为 0 的开机。单位是分钟²，越小越好。'
 
 export const HIT_RATE_HELP =
   '判零率 = 零行里被判成 0 的占比；判出率 = 热行里被判成非零的占比。' +
@@ -93,6 +89,19 @@ export function formatMinutes(value: number | null | undefined): string {
     return '—'
   }
   return `${value.toFixed(1)} 分钟`
+}
+
+/** 同一批折外样本的均方误差，使用未舍入的 RMSE。 */
+export function meanSquaredError(
+  block: ModelMetricsBlock | null,
+): number | null {
+  return block === null ? null : block.rmse ** 2
+}
+
+export function formatMse(value: number | null): string {
+  return value !== null && Number.isFinite(value)
+    ? `${value.toFixed(2)} 分钟²`
+    : '—'
 }
 
 /** 覆盖率的显示：百分比整数。 */
@@ -169,6 +178,7 @@ export interface ModelRow {
   sampleSplit: string | null
   r2: string
   r2Class: string
+  mse: string
   mae: string
   coverage: string | null
   isCoverageLow: boolean
@@ -182,11 +192,17 @@ export interface ModelRow {
   model: AcModel
 }
 
-export const MODEL_SORT_KEYS = ['sample', 'r2', 'mae', 'training'] as const
+export const MODEL_SORT_KEYS = [
+  'sample',
+  'r2',
+  'mse',
+  'mae',
+  'training',
+] as const
 export type ModelSortKey = (typeof MODEL_SORT_KEYS)[number]
 
 /**
- * 模型 → 列表行。⚠ 误差与覆盖率优先取热行统计：整体值被零行灌水。
+ * 模型列表的指标与排序取值。
  * @param models 全量模型
  * @param now 计算「几天前」的参照时刻
  */
@@ -201,6 +217,8 @@ function toModelRow(model: AcModel, now: Date): ModelRow {
   const status = MODEL_STATUS_VIEW[model.status]
   const overall = model.metrics?.overall ?? null
   const graded = overall?.hot ?? overall
+  const r2 = overall?.r2 ?? null
+  const mse = meanSquaredError(overall)
   return {
     id: model.id,
     name: model.name,
@@ -211,11 +229,15 @@ function toModelRow(model: AcModel, now: Date): ModelRow {
     statusIntent: status.intent,
     ...setsOf(model.serving_sets),
     ...sampleCells(model.sample_count, overall),
+    r2: formatR2(r2),
+    r2Class: r2Class(r2),
+    mse: formatMse(mse),
     ...gradeCells(graded),
     ...trainingCells(model, now),
     sortValues: {
       sample: model.sample_count,
-      r2: graded?.r2 ?? null,
+      r2,
+      mse,
       mae: graded?.mae ?? null,
       training: trainedAtMs(model.trained_at),
     },
@@ -238,8 +260,6 @@ function sampleCells(total: number | null, overall: ModelMetricsBlock | null) {
 /** 热行口径的三格；没有评估时一律占位符，不给 0。 */
 function gradeCells(graded: ModelErrorStats | null) {
   return {
-    r2: formatR2(graded?.r2),
-    r2Class: r2Class(graded?.r2),
     mae: graded === null ? '—' : formatMinutes(graded.mae),
     coverage: graded === null ? null : formatCoverage(graded.coverage),
     isCoverageLow: graded !== null && graded.coverage < COVERAGE_LOW,
@@ -330,9 +350,10 @@ export interface SetMetricsRow {
   set: string
   /** 「热 n / 零 m」；老评估没有拆分时退回总数。 */
   count: string
-  /** 热行 R² / MAE / 覆盖率 / 区间宽度；没有热行（或老评估）退回整体值。 */
+  /** R² 与 MSE 使用本组合的全部折外样本。 */
   r2: string
   r2Class: string
+  mse: string
   mae: string
   coverage: string
   width: string
@@ -343,7 +364,7 @@ export interface SetMetricsRow {
   hasSamples: boolean
 }
 
-/** 分组评估 → 表行，键序即行序。误差列优先取热行统计。 */
+/** 分组评估 → 表行，键序即行序。 */
 export function toSetRows(
   bySet: Record<string, ModelMetricsBlock | null>,
 ): SetMetricsRow[] {
@@ -359,6 +380,7 @@ function emptySetRow(key: string): SetMetricsRow {
     set: key,
     count: '0',
     r2: '—',
+    mse: '—',
     r2Class: 'text-text-disabled',
     mae: '—',
     coverage: '—',
@@ -381,8 +403,9 @@ function filledSetRow(key: string, block: ModelMetricsBlock): SetMetricsRow {
       block.zero_count === null
         ? String(block.count)
         : `热 ${block.hot?.count ?? 0} / 零 ${block.zero_count}`,
-    r2: formatR2(graded.r2),
-    r2Class: r2Class(graded.r2),
+    r2: formatR2(block.r2),
+    r2Class: r2Class(block.r2),
+    mse: formatMse(meanSquaredError(block)),
     mae: formatMinutes(graded.mae),
     coverage: formatCoverage(graded.coverage),
     width: formatMinutes(graded.mean_width),

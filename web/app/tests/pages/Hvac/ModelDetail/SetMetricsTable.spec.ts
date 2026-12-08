@@ -14,6 +14,7 @@ function rowOf(set: string, over: Partial<SetMetricsRow> = {}): SetMetricsRow {
     set,
     count: '热 12 / 零 3',
     r2: '0.91',
+    mse: '0.16 分钟²',
     r2Class: 'text-state-success',
     mae: '0.4',
     coverage: '92%',

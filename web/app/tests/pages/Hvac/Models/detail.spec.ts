@@ -201,11 +201,15 @@ describe('评估呈现', () => {
     expect(wrapper.text()).toContain('95%')
   })
 
-  it('⚠ 整体口径只出现一次且带「含零行，仅供对照」', async () => {
+  it('摘要和组合表各用本组含零行的 R² 与 MSE', async () => {
     const wrapper = await open()
-    expect(wrapper.text()).toContain('含零行，仅供对照')
+    expect(wrapper.text()).toContain('R²（含零行）')
+    expect(wrapper.text()).toContain('MSE（含零行）')
+    expect(wrapper.text()).toContain('16.81 分钟²')
+    expect(wrapper.text()).toContain('15.21 分钟²')
+    expect(wrapper.text()).not.toContain('热行 R²')
     expect(wrapper.text()).toContain('0.81')
-    expect(wrapper.text()).toContain('0.64')
+    expect(wrapper.text()).not.toContain('0.64')
   })
 
   it('出处条把窗口、样本、半衰期与特征版本收进一行', async () => {
@@ -243,7 +247,8 @@ describe('评估呈现', () => {
           ...base.metrics,
           overall: {
             ...base.metrics.overall,
-            hot: { ...hot, r2: -0.14, coverage: 0.5 },
+            r2: -0.14,
+            hot: { ...hot, coverage: 0.5 },
           },
         },
       }),

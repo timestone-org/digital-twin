@@ -10,12 +10,10 @@
 
 ## 0. 三条贯穿全文的口径
 
-1. **热行是主口径。** 五到八成开机「一开机就已达标」（实际时长 0），整体 MAE
-   被这些零误差行灌水。凡页面上不带限定词的「MAE / 覆盖率 / R² / 中位误差」
-   一律指**热行**（实际 > 0）；整体口径必须带「含零行」字样且视觉上退居次要。
-   反过来摆是本次重构要修掉的问题之一。
+1. **R² 和 MSE 均含零行。** 列表与评估摘要采用该模型的全部折外样本，按组合表采用该组合的全部折外样本。
+   两项指标均标「含零行」。热行 MAE、中位误差与区间指标继续用于观察实际等待时长大于零的开机。
 2. **缺席不是零。** `null` 一律渲染占位符或专门文案，绝不渲染 `0` / `0%` /
-   `0.0`。R² 为 null 写「重训后可见」，读数为 null 写「无数据」，无样本的组合
+   `0.0`。R² 为 null 显示「—」，读数为 null 写「无数据」，无样本的组合
    写「无样本」。
 3. **陈旧要标注。** 训练中显示上一次评估、推荐用上一次工件、EMS 读数超过阈值，
    三处都必须在界面上说出来，不许静默端上来。
@@ -251,10 +249,11 @@ AppShell  title="达标预测"  subtitle="给定当前条件与一个运行组�
 ```ts
 const COLUMNS: readonly DtDataColumn[] = [
   { key: 'name',     label: '名称',     width: '16rem',  card: 'title' },
+  { key: 'r2',       label: 'R²（含零行）', width: '8rem', align: 'right', sortable: true },
+  { key: 'mse',      label: 'MSE（含零行）', width: '9rem', align: 'right', sortable: true },
   { key: 'status',   label: '状态',     width: '6rem' },
   { key: 'sets',     label: '服务组合', width: '10rem',  card: 'meta' },
   { key: 'sample',   label: '样本',     width: '7.5rem', align: 'right', sortable: true },
-  { key: 'r2',       label: '热行 R²',  width: '6rem',   align: 'right', sortable: true },
   { key: 'mae',      label: '热行 MAE', width: '8rem',   align: 'right', sortable: true },
   { key: 'training', label: '训练',     width: '10rem',  sortable: true },
   { key: 'actions',  label: '操作',     width: '9rem',   align: 'right', card: 'actions' },
@@ -272,6 +271,7 @@ const COLUMNS: readonly DtDataColumn[] = [
 | `sets` | 前两个组合键，`font-mono text-xs`，多出来的写 `+n`；`:title` 给全部组合键换行拼接 | — |
 | `sample` | `sample_count`（null → `—`） | `热 410 · 零 390`（`zero_count` 为 null 时不渲染副行） |
 | `r2` | 见下「R² 的呈现」 | — |
+| `mse` | 同一份整体 RMSE 的平方，显示两位小数和单位分钟² | — |
 | `mae` | 热行 MAE，`formatMinutes` | `覆盖 62%`；`coverage < 0.7` 时 `text-state-warning`，否则 `text-text-disabled` |
 | `training` | 相对训练时间「3 天前」，`:title` 给绝对时刻；`trained_at` 为 null → `未训练` | 数据窗口 `06-01 → 08-10`（`window_start`/`window_end` 取 `MM-DD`），任一为 null 则不渲染 |
 | `actions` | `详情` / `重训` / `删除`，见下 | — |
@@ -282,8 +282,7 @@ const COLUMNS: readonly DtDataColumn[] = [
 （重训 toast「重训已排队」；删除走 `useConfirm` 危险确认）。
 
 **列出去了什么，为什么**：MedAE / RMSE / 区间宽度 / 判零率 / 判出率 / 可靠性
-一律不进列表。列表回答的是「哪个模型好、哪个新、哪个该重训」，三个数字
-（R² · MAE · 覆盖率）足够排序；细分口径是诊断，属于详情页。覆盖率之所以留下，
+一律不进列表。列表回答的是「哪个模型好、哪个新、哪个该重训」，R²、MSE 和 MAE 可按列排序；细分口径是诊断，属于详情页。覆盖率之所以留下，
 是因为 §2.3 明写「覆盖率显著低于 80% 要在页面上标出来」——它比 MAE 高更危险。
 
 #### R² 的呈现
@@ -299,18 +298,16 @@ r2 ≥ 0.3             → text-text-primary
 平均值还差」，是真信号，不能夹到 0。
 
 ⚠ **null 的占位符是 `—`，不要写「重训后可见」**。后端 `ErrorStatsOut.r2` 的
-null 有两种成因：老评估没算过（重训能补），以及**热行实际值没有离散度**
-（例如只有一条热行，R² 数学上无定义——重训多少次都还是 null）。写死「重训后
+null 有两种成因：老评估没算过（重训能补），以及**全部样本的实际时长相同**
+（例如只有一条样本，R² 数学上无定义——重训多少次都还是 null）。写死「重训后
 可见」在第二种情况下是错误建议。成因由 help tip 一次讲清（§3.3），单元格保持
 与 `formatMinutes` / `formatRate` 一致的 `—`。
 
-R² 的解释挂在表格 `#toolbar` 插槽里（`DtDataView` 没有表头插槽），一枚
-`DtHelpTip label="热行指标" text="…"`，内容见 §3.3 的同一段文案，两处共用一个常量。
+列表工具栏和详情摘要共用 R² 与 MSE 的指标说明。
 
 #### 排序
 
-`sortable` 的四列走 `DtDataView` 的 `:sort` + `@update:sort`（组件只抛事件，
-排序由页面做）。默认序：**`created_at` 降序**（最新建的在最上）。
+五个可排序列通过 `DtDataView` 的 `:sort` 与 `@update:sort` 交互。初始按含零行 R² 降序，点击 MSE 表头可按误差从小到大比较。排序使用未舍入数值。
 
 ⚠ 三条排序纪律：
 
@@ -353,9 +350,9 @@ R² 的解释挂在表格 `#toolbar` 插槽里（`DtDataView` 没有表头插槽
 ├──────────────────────────────────────────────────────────────────────────┤
 │ ③ 评估摘要 MetricsSummary   grid gap-3 sm:grid-cols-2 lg:grid-cols-4      │
 │  ┌────────┬────────┬────────┬────────┐                                   │
-│  │训练样本│热行 R² │热行 MAE│热行中位│                                   │
+│  │训练样本│整体 R² │整体 MSE│热行 MAE│                                   │
 │  ├────────┼────────┼────────┼────────┤                                   │
-│  │热行覆盖│区间宽度│判零/判出│整体口径│  ← 第 8 格明确标「含零行」          │
+│  │热行中位│热行覆盖│区间宽度│判零/判出│                                     │
 │  └────────┴────────┴────────┴────────┘                                   │
 ├──────────────────────────────────────────────────────────────────────────┤
 │ ④ 折外总览 OutOfFoldCard（DtCard，全宽）                                   │
@@ -417,22 +414,14 @@ R² 的解释挂在表格 `#toolbar` 插槽里（`DtDataView` 没有表头插槽
 | # | 标题 | 值 | 备注 |
 |---|---|---|---|
 | 1 | 训练样本 | `热 402 / 零 383`；`zero_count` 为 null 时退回 `sample_count` | — |
-| 2 | 热行 R² | `graded.r2`，格式与配色同 §2.4 | 标题后挂 `DtHelpTip` |
-| 3 | 热行 MAE | `formatMinutes(graded.mae)` | — |
-| 4 | 热行中位误差 | `formatMinutes(graded.medae)` | — |
-| 5 | 热行覆盖率<br/>`（标称 80%）` | `formatCoverage(graded.coverage)`，`< 0.7` 标 `text-state-warning` | — |
-| 6 | 平均区间宽度 | `formatMinutes(graded.mean_width)` + `DtTag` 可靠性 | 走 `RELIABILITY_VIEW` |
-| 7 | 判零 / 判出 | `formatRate(zero_hit_rate) / formatRate(hot_hit_rate)` | 标题后挂 `DtHelpTip` |
-| 8 | 整体口径<br/>`（含零行，仅供对照）` | 一格里两个小数字：`R² 0.81` `MAE 3.2 分钟`，字号降到 `text-sm` | 见下 |
+| 2 | R²（含零行） | `overall.r2`，格式与配色同 §2.4 | 帮助说明含零行与缺值含义 |
+| 3 | MSE（含零行） | `overall.rmse ** 2`，单位分钟² | 与 R² 使用同一批折外样本 |
+| 4 | 热行 MAE | `formatMinutes(graded.mae)` | 副行给含零行 MAE |
+| 5 | 热行中位误差 | `formatMinutes(graded.medae)` | — |
+| 6 | 热行覆盖率（标称 80%） | `formatCoverage(graded.coverage)` | 低于 0.7 时显示警示色 |
+| 7 | 平均区间宽度 | `formatMinutes(graded.mean_width)` | 附可靠性标签 |
+| 8 | 判零 / 判出 | `formatRate(zero_hit_rate) / formatRate(hot_hit_rate)` | 标题后挂帮助 |
 
-第 8 格是整个页面上唯一出现整体口径的地方，且必须带「含零行，仅供对照」。
-它的存在是为了让人看见「整体 3.2 分钟 vs 热行 14 分钟」这个落差本身——
-那正是零膨胀的证据。⚠ 不许把它做得和前七格一样大一样亮。
-
-`DtHelpTip` 文案（抽成常量，与 §2.4 列表页共用）：
-
-- **热行**：`只统计「实际达标时长 > 0」的那些开机。半数以上的开机一开机就已达标，把它们算进来会让误差看起来比真实情况小得多。`
-- **R²**：`决定系数：1 = 完美，0 = 与「永远猜平均值」一样，负数 = 比猜平均值还差。这里只用热行算。显示「—」有两种可能：这次评估是旧口径算的（重训后补齐），或者热行的实际时长没有差异（只有一条热行时就会这样），后者算不出 R²。`
 - **判零 / 判出**：`判零率 = 零行里被判成 0 的占比；判出率 = 热行里被判成非零的占比。判出率低意味着模型在漏报「这次要等」。`
 
 `metrics` 为 null 且非训练中时，整块换成 `DtNotice intent="info"`「还没有一次成功的训练。」（现状即如此，保留）。
@@ -604,7 +593,8 @@ interface OutOfFold {
 [
   { key: 'set',         label: '组合',       width: '14rem',  card: 'title' },
   { key: 'count',       label: '样本',       width: '8rem',   align: 'right' },
-  { key: 'r2',          label: '热行 R²',    width: '6.5rem', align: 'right' },
+  { key: 'r2',          label: 'R²（含零行）', width: '8rem', align: 'right' },
+  { key: 'mse',         label: 'MSE（含零行）', width: '9rem', align: 'right' },
   { key: 'mae',         label: '热行 MAE',   width: '8rem',   align: 'right' },
   { key: 'coverage',    label: '热行覆盖率', width: '7rem',   align: 'right' },
   { key: 'width',       label: '区间宽度',   width: '8rem',   align: 'right' },
@@ -967,9 +957,7 @@ export const LIVE_STALE_MINUTES = 5
 | `AcUnitLiveReading` | `LiveUnitReadingOut` |
 | `RoomLiveReadings` | `LiveReadingsOut` |
 
-`r2` 后端已加在 `ErrorStatsOut` **与** `MetricsBlockOut` 两处，所以
-`graded = overall.hot ?? overall` 之后 `graded.r2` 在两个分支上都存在，
-前端不需要为「整体 / 热行」分叉。
+列表和详情摘要读取 `overall.r2`，组合表读取对应的 `by_set[key].r2`。MSE 取同一指标块内 RMSE 的平方。
 
 ```ts
 /** 一台机组的五项实时读数。⚠ 全部可空，null = 窗内没读到，不是 0。 */
@@ -1012,9 +1000,9 @@ export interface RoomLiveReadings {
 | 7 | **训练由 busy 转终态** | 详情页要主动刷新 §3.4a 的全量折外与 §3.6 的分页表（折外预测在训练完成时被整体替换）。现有 `wasBusy && !isBusy` 的判断保留并扩展到 `useOutOfFold.reload()` |
 | 8 | **`failed` 且带着上一次的评估** | 状态 Tag = 失败（danger）+ `DtNotice` 显示 `error` 全文；**指标区照常渲染**上一次的数字，不清空。⚠「失败」与「有指标」可以同时成立，不许写成互斥分支 |
 | 9 | **`failed` 且从未训练成功** | `metrics === null` → ③ 位置换成 `DtNotice intent="info"`「还没有一次成功的训练。」；④⑤⑥ 不渲染；「实时测试」按钮 disabled |
-| 10 | **`r2 === null`** | 渲染 `—`（`text-text-disabled`），**绝不渲染 0.00**；成因（老评估 / 热行无离散度）由 help tip 讲，不在单元格里猜；按 R² 排序时这些行恒排末尾 |
+| 10 | **`r2 === null`** | 渲染 `—`（`text-text-disabled`），**绝不渲染 0.00**；成因（旧评估缺少记录 / 实际时长相同）由 help tip 讲，不在单元格里猜；按 R² 排序时这些行恒排末尾 |
 | 11 | **`r2` 为负数** | 照实显示（`-0.14`）并标 `text-state-danger`。它的含义是「比永远猜平均值还差」，是真信号 |
-| 12 | **老评估没有热行拆分**（`hot === null`） | `graded = overall.hot ?? overall` 退回整体值照旧渲染；此时第 8 格「整体口径」与前几格同源，不做特殊处理（重训后自然分开） |
+| 12 | **老评估没有热行拆分**（`hot === null`） | `graded = overall.hot ?? overall` 供 MAE 等诊断项回退使用；R² 和 MSE 始终读取整体评估 |
 | 13 | **`is_batch_stale`** | 列表：名称副行「数据已更新，可重训」（warning）。详情：状态条同文案。⚠ 它**不是失效**——训练产物照常可用，措辞不能吓人 |
 | 14 | **`is_feature_stale`** | 同上，文案「特征口径已更新，建议重训」。两者同时为真时**只显示 batch 那条**（一行只说最要紧的一件事，沿用现有 `noticeOf` 的优先级） |
 | 15 | **`by_set` 里某组合是 null** | ⑤ 表照常列出该行、标「无样本」、`opacity-50`、行不可点。⚠ 藏起来 = 把「这个组合没数据」说成「这个组合没问题」 |
