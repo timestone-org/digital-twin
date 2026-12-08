@@ -6,7 +6,7 @@ packages:
 overrides:
   'vite@>=6.0.0 <6.4.6': '6.4.6'
   # ExcelJS 的 Node 解压依赖使用不含无许可 buffers 的兼容版本。
-  'exceljs@4.4.0>unzipper': '0.12.3'
+  'exceljs@4.4.0>unzipper': '0.12.5'
   # ExcelJS 的 Node 入口使用 uuid 的 CommonJS 版本。
   'exceljs@4.4.0>uuid': '11.1.1'
   'eslint-plugin-vue@9.33.0>postcss-selector-parser': '6.1.5'
