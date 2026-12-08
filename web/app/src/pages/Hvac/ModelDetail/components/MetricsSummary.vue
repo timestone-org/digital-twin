@@ -1,13 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 总体评估八格。全部数字来自折外预测——模型没见过答案的那次。
- *
- * ⚠ 主口径是热行（实际>0）：五到八成开机「一开机就已达标」，整体 MAE 被
- * 大量误差为零的行灌水，只看它会把差模型读成好模型。老评估没有热行拆分时
- * 退回整体值并照旧渲染。
- * ⚠ 第 8 格是全页唯一出现整体口径的地方，必须带「含零行，仅供对照」并且
- * 明显小于前七格——那道落差本身就是零膨胀的证据。
- */
+/** @fileoverview 开机达标时长模型的折外评估摘要。 */
 import { computed } from 'vue'
 import type { ModelMetricsBlock } from '@dt/contracts'
 import { DtCard, DtHelpTip, DtTag } from '@dt/ui'
@@ -16,6 +8,9 @@ import {
   COVERAGE_LOW,
   HIT_RATE_HELP,
   R2_HELP,
+  MSE_HELP,
+  formatMse,
+  meanSquaredError,
   RELIABILITY_VIEW,
   formatCoverage,
   formatMinutes,
@@ -49,17 +44,29 @@ const sampleText = computed(() => {
     </DtCard>
     <DtCard>
       <p class="flex items-center gap-1 text-xs text-text-secondary">
-        热行 R²
-        <DtHelpTip label="热行 R²" :text="R2_HELP" />
+        R²（含零行）
+        <DtHelpTip label="R²（含零行）" :text="R2_HELP" />
       </p>
-      <p class="mt-1 text-lg font-semibold" :class="r2Class(graded.r2)">
-        {{ formatR2(graded.r2) }}
+      <p class="mt-1 text-lg font-semibold" :class="r2Class(props.overall.r2)">
+        {{ formatR2(props.overall.r2) }}
+      </p>
+    </DtCard>
+    <DtCard>
+      <p class="flex items-center gap-1 text-xs text-text-secondary">
+        MSE（含零行）
+        <DtHelpTip label="MSE（含零行）" :text="MSE_HELP" />
+      </p>
+      <p class="mt-1 text-lg font-semibold text-text-primary">
+        {{ formatMse(meanSquaredError(props.overall)) }}
       </p>
     </DtCard>
     <DtCard>
       <p class="text-xs text-text-secondary">热行 MAE</p>
       <p class="mt-1 text-lg font-semibold text-text-primary">
         {{ formatMinutes(graded.mae) }}
+      </p>
+      <p class="text-xs text-text-secondary">
+        含零行 MAE {{ formatMinutes(props.overall.mae) }}
       </p>
     </DtCard>
     <DtCard>
@@ -104,23 +111,6 @@ const sampleText = computed(() => {
         {{ formatRate(props.overall.zero_hit_rate) }}
         <span class="text-text-disabled">/</span>
         {{ formatRate(props.overall.hot_hit_rate) }}
-      </p>
-    </DtCard>
-    <DtCard>
-      <p class="text-xs text-text-secondary">
-        整体口径
-        <span class="text-text-disabled">（含零行，仅供对照）</span>
-      </p>
-      <p class="mt-1 flex flex-wrap items-baseline gap-x-3 text-sm">
-        <span class="text-text-secondary">
-          R²
-          <span :class="r2Class(props.overall.r2)">{{
-            formatR2(props.overall.r2)
-          }}</span>
-        </span>
-        <span class="text-text-secondary">
-          MAE {{ formatMinutes(props.overall.mae) }}
-        </span>
       </p>
     </DtCard>
   </div>

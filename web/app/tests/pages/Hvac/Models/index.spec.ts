@@ -12,7 +12,7 @@ import * as hvac from '@/api/hvac'
 import CreateModelDialog from '@/pages/Hvac/Models/components/CreateModelDialog.vue'
 import ModelsPage from '@/pages/Hvac/Models/index.vue'
 import { useAuthStore } from '@/stores/auth'
-import { STAMP, model } from '@/testing/modelFixtures'
+import { STAMP, metrics, model } from '@/testing/modelFixtures'
 
 const pushMock = vi.fn()
 const replaceMock = vi.fn()
@@ -131,25 +131,27 @@ describe('列表', () => {
     expect(wrapper.text()).toContain('就绪')
     expect(wrapper.text()).toContain('4.2 分钟')
     expect(wrapper.text()).toContain('覆盖 82%')
+    expect(wrapper.text()).toContain('0.81')
+    expect(wrapper.text()).toContain('16.81 分钟²')
+    expect(wrapper.text()).not.toContain('热行 R²')
     expect(wrapper.text()).toContain('热 80 · 零 40')
   })
 
   it('⚠ R² 算不出时渲染破折号而不是 0.00', async () => {
     const base = model()
     if (base.metrics === null) throw new Error('夹具里应有评估')
-    const hot = base.metrics.overall.hot
-    if (hot === null) throw new Error('夹具里应有热行')
     vi.mocked(hvac.listAcModels).mockResolvedValue([
       model({
         metrics: {
           ...base.metrics,
-          overall: { ...base.metrics.overall, hot: { ...hot, r2: null } },
+          overall: { ...base.metrics.overall, r2: null },
         },
       }),
     ])
     const wrapper = await open()
     expect(wrapper.text()).not.toContain('0.00')
-    expect(wrapper.find('.text-text-disabled').exists()).toBe(true)
+    expect(wrapper.findAll('td').some((cell) => cell.text() === '—')).toBe(true)
+    expect(wrapper.text()).not.toContain('0.64')
   })
 
   it('失败的行把人话原因亮出来', async () => {
@@ -180,13 +182,14 @@ describe('列表', () => {
     expect(hvac.listAcModels).toHaveBeenCalledTimes(2)
   })
 
-  it('默认序是最新建的在最上，点表头改按样本排', async () => {
+  it('默认展示整体 R² 最高的模型，点表头可改按样本排', async () => {
     vi.mocked(hvac.listAcModels).mockResolvedValue([
       model({
         id: 'm1',
         name: '早班模型',
         sample_count: 900,
-        created_at: '2026-03-01T00:00:00.000Z',
+        metrics: { ...metrics(), overall: { ...metrics().overall, r2: 0.92 } },
+        created_at: '2025-03-01T00:00:00.000Z',
       }),
       model({
         id: 'm2',

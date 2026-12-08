@@ -15,7 +15,8 @@ import type { SetMetricsRow } from '@/features/hvac/modelView'
 const COLUMNS: readonly DtDataColumn[] = [
   { key: 'set', label: '组合', width: '14rem', card: 'title' },
   { key: 'count', label: '样本', width: '8rem', align: 'right' },
-  { key: 'r2', label: '热行 R²', width: '6.5rem', align: 'right' },
+  { key: 'r2', label: 'R²（含零行）', width: '8rem', align: 'right' },
+  { key: 'mse', label: 'MSE（含零行）', width: '9rem', align: 'right' },
   { key: 'mae', label: '热行 MAE', width: '8rem', align: 'right' },
   { key: 'coverage', label: '热行覆盖率', width: '7rem', align: 'right' },
   { key: 'width', label: '区间宽度', width: '8rem', align: 'right' },
@@ -70,6 +71,7 @@ function toggle(key: string): void {
     <template #cell-r2="{ row }">
       <span :class="row.r2Class">{{ row.r2 }}</span>
     </template>
+    <template #cell-mse="{ row }">{{ row.mse }}</template>
     <template #cell-mae="{ row }">{{ row.mae }}</template>
     <template #cell-coverage="{ row }">{{ row.coverage }}</template>
     <template #cell-width="{ row }">{{ row.width }}</template>

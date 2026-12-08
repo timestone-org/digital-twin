@@ -15,13 +15,27 @@ import PermGuard from '@/components/PermGuard.vue'
 import {
   hasStartup,
   predictionModeLabel,
-  HOT_METRICS_HELP,
+  MSE_HELP,
   R2_HELP,
   type ModelRow,
 } from '@/features/hvac/modelView'
 
 const COLUMNS: readonly DtDataColumn[] = [
   { key: 'name', label: '名称', width: '16rem', card: 'title' },
+  {
+    key: 'r2',
+    label: 'R²（含零行）',
+    width: '8rem',
+    align: 'right',
+    sortable: true,
+  },
+  {
+    key: 'mse',
+    label: 'MSE（含零行）',
+    width: '9rem',
+    align: 'right',
+    sortable: true,
+  },
   { key: 'purpose', label: '预测用途', width: '7rem', card: 'meta' },
   { key: 'status', label: '状态', width: '6rem' },
   { key: 'sets', label: '服务组合', width: '10rem', card: 'meta' },
@@ -29,13 +43,6 @@ const COLUMNS: readonly DtDataColumn[] = [
     key: 'sample',
     label: '样本',
     width: '7.5rem',
-    align: 'right',
-    sortable: true,
-  },
-  {
-    key: 'r2',
-    label: '热行 R²',
-    width: '6rem',
     align: 'right',
     sortable: true,
   },
@@ -112,12 +119,12 @@ const emit = defineEmits<{
         class="flex flex-wrap items-center gap-x-3 gap-y-1 text-2xs text-text-secondary"
       >
         <span class="inline-flex items-center gap-1">
-          热行指标
-          <DtHelpTip label="热行指标" :text="HOT_METRICS_HELP" />
+          R²
+          <DtHelpTip label="R²（含零行）" :text="R2_HELP" />
         </span>
         <span class="inline-flex items-center gap-1">
-          热行 R²
-          <DtHelpTip label="热行 R²" :text="R2_HELP" />
+          MSE
+          <DtHelpTip label="MSE（含零行）" :text="MSE_HELP" />
         </span>
       </div>
     </template>
@@ -173,6 +180,7 @@ const emit = defineEmits<{
     <template #cell-r2="{ row }">
       <span :class="row.r2Class">{{ row.r2 }}</span>
     </template>
+    <template #cell-mse="{ row }">{{ row.mse }}</template>
     <template #cell-mae="{ row }">
       <div class="flex flex-col">
         <span>{{ row.mae }}</span>

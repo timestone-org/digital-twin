@@ -102,6 +102,8 @@ describe('行映射', () => {
     const rows = toModelRows([
       model({ metrics: null, sample_count: null, trained_at: null }),
     ])
+    expect(rows[0]?.mse).toBe('—')
+    expect(rows[0]?.sortValues.mse).toBeNull()
     expect(rows[0]?.sample).toBe('—')
     expect(rows[0]?.mae).toBe('—')
     expect(rows[0]?.r2).toBe('—')
@@ -185,6 +187,31 @@ describe('列表排序', () => {
     ).toEqual(['a', 'c', 'b'])
   })
 
+  it('整体 R² 降序与 MSE 升序各自按原值排列，真实零误差排在最前', () => {
+    const base = metrics()
+    const entries = toModelRows([
+      model({ id: 'base' }),
+      model({ id: 'missing', metrics: null }),
+      model({
+        id: 'zero',
+        metrics: { ...base, overall: { ...base.overall, r2: null, rmse: 0 } },
+      }),
+      model({
+        id: 'best-fit',
+        metrics: { ...base, overall: { ...base.overall, r2: 0.814, rmse: 2 } },
+      }),
+    ])
+    expect(entries[0]?.mse).toBe('16.81 分钟²')
+    expect(entries[2]?.mse).toBe('0.00 分钟²')
+    expect(entries[2]?.r2).toBe('—')
+    expect(sortModelRows(entries, { key: 'r2', desc: true })[0]?.id).toBe(
+      'best-fit',
+    )
+    expect(
+      sortModelRows(entries, { key: 'mse', desc: false }).map((row) => row.id),
+    ).toEqual(['zero', 'best-fit', 'base', 'missing'])
+  })
+
   it('不认识的排序键退回默认序，不炸也不乱排', () => {
     expect(
       sortModelRows(rows, { key: 'nonsense', desc: true }).map((row) => row.id),
@@ -211,9 +238,11 @@ describe('按组合分组', () => {
     expect(solo?.coverage).toBe('84%')
     expect(solo?.zeroHit).toBe('96%')
     expect(solo?.hotHit).toBe('94%')
-    expect(solo?.r2).toBe('0.61')
+    expect(solo?.r2).toBe('0.79')
+    expect(solo?.mse).toBe('15.21 分钟²')
     const empty = rows.find((row) => row.set === 'K11+K12')
     expect(empty?.r2).toBe('—')
+    expect(empty?.mse).toBe('—')
     expect(empty?.hotHit).toBe('—')
   })
 
