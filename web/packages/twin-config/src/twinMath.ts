@@ -187,6 +187,8 @@ function formatReading(value: unknown, decimals: number | null): string {
   if (decimals === null) {
     return typeof value === 'string' ? value.trim() : String(parsed)
   }
+  // 绝对值达到 10²¹ 时，toFixed 会忽略小数位并输出完整指数尾数。
+  if (Math.abs(parsed) >= 1e21) return parsed.toExponential(2)
   return parsed.toFixed(decimals)
 }
 
