@@ -1,10 +1,12 @@
 <script setup lang="ts">
 /** @fileoverview 读取训练运行及其冻结版本的评估，旧绑定按版本回溯运行。 */
 import { defineAsyncComponent, onBeforeUnmount, ref, watch } from 'vue'
-import type { AcModel, ModelingRun, ModelingVersion } from '@dt/contracts'
+import type { AcModel } from '@dt/contracts'
 import { DtButton, DtCard, DtNotice } from '@dt/ui'
-import { listAcWorkflowBindings } from '@/api/hvac'
-import { getModelingRun, getModelingVersion } from '@/api/modeling'
+import {
+  readWorkflowEvaluations,
+  type WorkflowEvaluation,
+} from '@/features/hvac/workflowEvaluation'
 import { describeError } from '@/composables/useAsyncList'
 import { useRacedFetch } from '@/composables/useRacedFetch'
 import { runLabel } from '@/pages/Modeling/scripts/instancePresentation'
@@ -12,53 +14,26 @@ import { runLabel } from '@/pages/Modeling/scripts/instancePresentation'
 const RunResultsDialog = defineAsyncComponent(
   () => import('@/pages/Modeling/Runs/components/RunResultsDialog.vue'),
 )
+const emit = defineEmits<{ evaluated: [hasWorkflow: boolean] }>()
 const props = defineProps<{ model: AcModel }>()
 const fetcher = useRacedFetch()
-interface Entry {
-  run: ModelingRun
-  version: ModelingVersion | null
-  scope: string
-}
-const entries = ref<Entry[]>([])
-const opened = ref<Entry | null>(null)
+const entries = ref<WorkflowEvaluation[]>([])
+const opened = ref<WorkflowEvaluation | null>(null)
 const error = ref('')
 const loading = ref(false)
 const metricNames = ['mae', 'rmse', 'r2'] as const
 const labels = { mae: 'MAE（分钟）', rmse: 'RMSE（分钟）', r2: 'R²' }
 const format = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 3 })
 
-async function read(signal: AbortSignal): Promise<Entry[]> {
-  if (props.model.training_pipeline_id) {
-    if (!props.model.workflow_run_id) return []
-    const run = await getModelingRun(props.model.workflow_run_id, signal)
-    const version = run.published_version_id
-      ? await getModelingVersion(run.published_version_id, signal)
-      : null
-    return [{ run, version, scope: '本次工作流训练' }]
-  }
-  const bindings = await listAcWorkflowBindings(props.model.id, signal)
-  return Promise.all(
-    bindings
-      .filter((b) => b.kind === 'hvac_startup')
-      .map(async (b) => {
-        const version = await getModelingVersion(b.model_version_id, signal)
-        return {
-          version,
-          run: await getModelingRun(version.run_id, signal),
-          scope: b.running_set?.join(' + ') ?? b.serial ?? '整个房间',
-        }
-      }),
-  )
-}
-
 function reload(): void {
   opened.value = null
   entries.value = []
   error.value = ''
   loading.value = true
-  void fetcher.run(read, {
+  void fetcher.run((signal) => readWorkflowEvaluations(props.model, signal), {
     ok: (value) => {
       entries.value = value
+      emit('evaluated', value.length > 0)
     },
     fail: (cause) => {
       error.value = describeError(cause)

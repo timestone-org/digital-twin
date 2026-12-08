@@ -162,6 +162,7 @@ export function isModelBusy(model: AcModel): boolean {
 }
 
 export interface ModelRow {
+  evaluationSource: string
   id: string
   name: string
   /** 副行：有提示就说提示，否则说描述——提示优先于描述。 */
@@ -222,6 +223,7 @@ function toModelRow(model: AcModel, now: Date): ModelRow {
   return {
     id: model.id,
     name: model.name,
+    evaluationSource: hasStartup(model.prediction_mode) ? '内置折外评估' : '',
     notice: noticeOf(model),
     description: model.description,
     status: model.status,

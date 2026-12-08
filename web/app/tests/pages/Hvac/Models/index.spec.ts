@@ -9,6 +9,7 @@ import type { Page, Room } from '@dt/contracts'
 import { DtConfirmHost, DtToastHost, useToast } from '@dt/ui'
 
 import * as hvac from '@/api/hvac'
+import * as modeling from '@/api/modeling'
 import CreateModelDialog from '@/pages/Hvac/Models/components/CreateModelDialog.vue'
 import ModelsPage from '@/pages/Hvac/Models/index.vue'
 import { useAuthStore } from '@/stores/auth'
@@ -76,6 +77,7 @@ beforeEach(() => {
   pushMock.mockClear()
   replaceMock.mockClear()
   for (const key of Object.keys(query)) delete query[key]
+  vi.spyOn(hvac, 'listAcWorkflowBindings').mockResolvedValue([])
   vi.spyOn(hvac, 'listAcModels').mockResolvedValue([model()])
   vi.spyOn(hvac, 'listRooms').mockResolvedValue(page([room('r1', '注塑房', 2)]))
   // 新建对话框一打开就取覆盖度；不打桩会真去 fetch
@@ -117,6 +119,84 @@ async function clickConfirm(): Promise<void> {
 }
 
 describe('列表', () => {
+  it('相同内置评估的两条配置按各自工作流的 R² 展示并排序', async () => {
+    signIn(['ac:view', 'modeling:view'])
+    vi.mocked(hvac.listAcModels).mockResolvedValue([
+      model({
+        id: 'a',
+        name: '森林',
+        training_pipeline_id: 'p-a',
+        workflow_run_id: 'run-a',
+      }),
+      model({
+        id: 'b',
+        name: '岭回归',
+        training_pipeline_id: 'p-b',
+        workflow_run_id: 'run-b',
+      }),
+    ])
+    vi.spyOn(modeling, 'getModelingRun')
+    vi.mocked(modeling.getModelingRun, { partial: true }).mockImplementation(
+      (id) =>
+        Promise.resolve({
+          id,
+          published_version_id: 'v-' + id,
+          status: 'succeeded',
+          row_count: 333,
+          finished_at: '2026-12-08T01:00:00Z',
+        }),
+    )
+    vi.spyOn(modeling, 'getModelingVersion')
+    vi.mocked(modeling.getModelingVersion, {
+      partial: true,
+    }).mockImplementation((id) =>
+      Promise.resolve({
+        id,
+        version: 2,
+        metrics:
+          id === 'v-run-a'
+            ? { r2: -0.06844, rmse: 12.63574, mae: 11.0996 }
+            : { r2: 0.29152, rmse: 10.28937, mae: 8.33943 },
+      }),
+    )
+    const wrapper = await open()
+    const data = wrapper.findAll('tbody tr')
+    expect(data[0]?.text()).toContain('岭回归')
+    expect(data[0]?.text()).toContain('0.292')
+    expect(data[0]?.text()).toContain('105.87 分钟²')
+    expect(data[1]?.text()).toContain('-0.068')
+    expect(data[1]?.text()).toContain('11.100 分钟')
+  })
+
+  it('固定绑定按指定版本读取，读取失败不回显内置分数', async () => {
+    signIn(['ac:view', 'modeling:view'])
+    vi.mocked(hvac.listAcWorkflowBindings).mockResolvedValue([
+      { kind: 'hvac_startup', serial: null, model_version_id: 'frozen-legacy' },
+    ])
+    const getVersion = vi
+      .spyOn(modeling, 'getModelingVersion')
+      .mockRejectedValue(new Error('版本读取失败'))
+    const wrapper = await open()
+    expect(getVersion).toHaveBeenCalledWith(
+      'frozen-legacy',
+      expect.any(AbortSignal),
+    )
+    expect(wrapper.text()).toContain('请求失败，请重试')
+    expect(wrapper.text()).not.toContain('16.81 分钟²')
+  })
+
+  it('仅有空调查看权限时，绑定模型提示评估权限', async () => {
+    signIn(['ac:view'])
+    vi.mocked(hvac.listAcWorkflowBindings).mockResolvedValue([
+      { kind: 'hvac_startup', serial: null, model_version_id: 'protected' },
+    ])
+    const getVersion = vi.spyOn(modeling, 'getModelingVersion')
+    const wrapper = await open()
+    expect(wrapper.text()).toContain('查看工作流评估需要建模查看权限')
+    expect(wrapper.text()).not.toContain('16.81 分钟²')
+    expect(getVersion).not.toHaveBeenCalled()
+  })
+
   it('房间和模型之间提供可聚焦的尺寸分隔线', async () => {
     const wrapper = await open()
     const splitter = wrapper.get('[role="separator"]')

@@ -5,7 +5,7 @@
  * ⚠ 训练中继续显示上一次的评估——半份/空数据比旧数据危险（AC_MODEL_DESIGN §6）。
  * 组合过滤是全页唯一的一个，由父页面持有，这里只转发。
  */
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import type { AcModel, ModelPrediction } from '@dt/contracts'
 import { DtCard, DtNotice } from '@dt/ui'
 
@@ -29,6 +29,13 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ 'update:filter': [value: string] }>()
 
+const hasBoundWorkflow = ref(false)
+watch(
+  () => props.model.id,
+  () => {
+    hasBoundWorkflow.value = false
+  },
+)
 const setRows = computed(() =>
   props.model.metrics ? toSetRows(props.model.metrics.by_set) : [],
 )
@@ -38,11 +45,14 @@ const setRows = computed(() =>
   <PermGuard
     :codes="[PERMISSION_CODES.modelingView]"
     :explain="Boolean(model.training_pipeline_id)"
-    ><WorkflowTrainingResults :key="model.id" :model="model"
+    ><WorkflowTrainingResults
+      :key="model.id"
+      :model="model"
+      @evaluated="hasBoundWorkflow = $event"
   /></PermGuard>
   <details
     :key="model.id"
-    :open="!model.training_pipeline_id"
+    :open="!model.training_pipeline_id && !hasBoundWorkflow"
     class="space-y-3"
   >
     <summary class="cursor-pointer text-sm font-semibold">

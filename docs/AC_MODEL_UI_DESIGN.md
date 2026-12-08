@@ -957,7 +957,7 @@ export const LIVE_STALE_MINUTES = 5
 | `AcUnitLiveReading` | `LiveUnitReadingOut` |
 | `RoomLiveReadings` | `LiveReadingsOut` |
 
-列表和详情摘要读取 `overall.r2`，组合表读取对应的 `by_set[key].r2`。MSE 取同一指标块内 RMSE 的平方。
+内置模型的 R² 取整体折外评估。房间列表有工作流配置时，各行标注评估来源：工作流读取该配置冻结运行所产版本的 R²、MAE 和 MSE（缺少 MSE 时使用未舍入 RMSE 的平方），内置配置读取整体折外评估。样本与时间跟随各自行的来源，排序沿用未舍入的指标。一个配置有多个独立的工作流评估范围时，详情逐个展示，列表不汇总不同范围的指标。
 
 ```ts
 /** 一台机组的五项实时读数。⚠ 全部可空，null = 窗内没读到，不是 0。 */
