@@ -1,0 +1,170 @@
+"""按现用房间模型发布有观测证据的额外组合 P50。"""
+
+from collections import Counter
+from dataclasses import dataclass, field
+
+from sqlalchemy import text
+
+from lib.errors import AppError
+from lib.utils.ids import uuid7
+from platform_server.apps.hvac.modeling.training import MIN_SAMPLES
+from platform_server.apps.hvac.models import AcModel
+from platform_server.apps.hvac.publications import NO_PREDICTION
+from platform_server.apps.hvac.schemas import PredictIn
+from platform_server.apps.hvac.schemas.ac_observed_publication import (
+    ObservedNode,
+    ObservedReceipt,
+    ObservedRoom,
+)
+from platform_server.apps.hvac.services.ac_live_readings import read_live
+from platform_server.apps.hvac.services.ac_model_predictor import (
+    predict_with_workflow,
+)
+from platform_server.apps.hvac.services.ac_observed_coverage import (
+    ObservedCoverage,
+)
+from platform_server.apps.hvac.services.ac_publication_service import (
+    PublicationView,
+    get_view,
+)
+from platform_server.apps.hvac.services.ac_publish_service import (
+    live_conditions,
+)
+from platform_server.apps.hvac.services.ac_source_reader import AcSourceReader
+from platform_server.apps.hvac.services.ac_training_inputs import (
+    TrainingRejected,
+)
+from platform_server.apps.hvac.services.ac_workflow import WorkflowInference
+from platform_server.apps.hvac.services.sessions import Sessions
+from platform_server.opcua import NodeWrite, NodeWriter, OpcuaCallFailed
+
+
+def _extra_nodes(
+    view: PublicationView, spec: ObservedRoom
+) -> tuple[ObservedNode, ...]:
+    """正式点位及服务组合由房间推荐发布器独占。Args: view, spec。"""
+    if (
+        view.room_id != spec.room
+        or not view.publication.is_enabled
+        or view.publication.opcua_instance_id != spec.instance
+    ):
+        return ()
+    reserved = {row.node_id for row in view.bindings}
+    if view.shutdown_binding:
+        reserved.add(view.shutdown_binding.node_id)
+    return tuple(
+        n
+        for n in spec.nodes
+        if n.group not in view.serving_keys
+        and n.id not in reserved
+        and n.id != view.publication.recommendation_node_id
+    )
+
+
+@dataclass
+class _Forecast:
+    minutes: dict[str, float] = field(default_factory=dict[str, float])
+    as_of: str | None = None
+    error: str | None = None
+
+
+@dataclass
+class ObservedPublisher:
+    database: Sessions
+    reader: AcSourceReader
+    nodes: NodeWriter
+    inference: WorkflowInference
+    coverage: ObservedCoverage = field(
+        default_factory=ObservedCoverage, init=False
+    )
+
+    async def publish_room(self, spec: ObservedRoom) -> ObservedReceipt:
+        """发布一个房间中独立映射的额外点位。Args: spec。"""
+        forecast = _Forecast()
+        async with self.database.session() as session:
+            await session.execute(
+                text(
+                    "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY"
+                )
+            )
+            targets = _extra_nodes(await get_view(session, spec.model), spec)
+            if not targets:
+                return ObservedReceipt(
+                    spec.name, str(spec.model), is_paused=True
+                )
+            model = await session.get(AcModel, spec.model)
+            if model is None:
+                raise TrainingRejected("房间预测模型不存在")
+            try:
+                counts = await self.coverage.counts(
+                    session, model, self.reader.timezone
+                )
+            except (TrainingRejected, AppError) as error:
+                counts = Counter[str]()
+                forecast.error = type(error).__name__
+        if not forecast.error:
+            try:
+                await self._predict(spec, targets, counts, forecast)
+            except AppError as error:
+                forecast.error = type(error).__name__
+        values = {
+            n.group: forecast.minutes.get(n.group, NO_PREDICTION)
+            for n in targets
+        }
+        items = [NodeWrite(id=n.id, value=values[n.group]) for n in targets]
+        result = await self.nodes.write(
+            instance_id=spec.instance,
+            items=items,
+            idempotency_key=f"hvac-observed-{uuid7()}",
+        )
+        if len(result) != len(items) or {
+            r.id for r in result if r.is_written
+        } != {n.id for n in targets}:
+            raise OpcuaCallFailed("额外组合点位写入不完整")
+        return ObservedReceipt(
+            spec.name,
+            str(spec.model),
+            values,
+            len(forecast.minutes),
+            len(result),
+            forecast.error,
+            forecast.as_of,
+        )
+
+    async def _predict(
+        self,
+        spec: ObservedRoom,
+        targets: tuple[ObservedNode, ...],
+        counts: Counter[str],
+        forecast: _Forecast,
+    ) -> None:
+        live = await read_live(self.database, self.reader, room_id=spec.room)
+        conditions = live_conditions(live)
+        if conditions is None or any(
+            u.readings.workshop_temp_avg is None
+            or u.readings.workshop_humidity_avg is None
+            for u in live.units
+        ):
+            forecast.error = "missing_readings"
+            return
+        forecast.as_of = live.as_of.isoformat()
+        for target in targets:
+            if counts[target.group] < MIN_SAMPLES:
+                continue
+            query = PredictIn(
+                running_set=target.group.split("+"),
+                readings=conditions.readings,
+                at=conditions.at,
+            )
+            try:
+                prediction = await predict_with_workflow(
+                    self.database,
+                    spec.model,
+                    query,
+                    timezone=self.reader.timezone,
+                    inference=self.inference,
+                )
+            except AppError as error:
+                forecast.error = type(error).__name__
+            else:
+                forecast.minutes[target.group] = prediction.p50

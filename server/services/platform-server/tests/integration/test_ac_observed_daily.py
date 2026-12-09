@@ -1,0 +1,78 @@
+"""每日增量、进程冷启动及人工排除下的真实批次计数。"""
+
+from datetime import timedelta
+from uuid import uuid4
+
+import pytest
+from sqlalchemy.ext.asyncio import AsyncSession
+from unit.database_fakes import MakerSessions
+
+from integration.ac_model_helpers import BASE, TZ, seed_room
+from integration.hvac_workflow_helpers import seed_training_episodes
+from integration.test_ac_startup_daily import context_for, one_startup
+from platform_server.apps.hvac.crud import ac_startup_batch_crud
+from platform_server.apps.hvac.models import AcModel, AcStartupExclusion
+from platform_server.apps.hvac.services.ac_observed_coverage import (
+    ObservedCoverage,
+)
+from platform_server.apps.hvac.services.ac_startup_daily import (
+    DAILY_RUN_APPENDED,
+    append_day,
+)
+from platform_server.apps.hvac.services.ac_training_inputs import (
+    TrainingRejected,
+)
+
+pytestmark = pytest.mark.requires_postgres
+
+
+async def test_daily_append_and_recreated_publisher_keep_frozen_counts(
+    db_session: AsyncSession, worker_sessions: MakerSessions
+) -> None:
+    room = await seed_room(db_session)
+    await seed_training_episodes(db_session, room)
+    batch = await ac_startup_batch_crud.find_current(db_session, room.room_id)
+    assert batch is not None
+    model = AcModel(
+        id=uuid4(),
+        room_id=room.room_id,
+        window_start=batch.window_start,
+        window_end=batch.window_end,
+        trained_at=batch.created_at + timedelta(seconds=1),
+        batch_logic_version=batch.logic_version,
+        batch_fingerprint=batch.params_fingerprint,
+        sample_count=80,
+    )
+    cache = ObservedCoverage()
+    before = await cache.counts(db_session, model, TZ)
+    assert sorted(before.values()) == [40, 40]
+    assert await cache.counts(db_session, model, TZ) is before
+    new = batch.window_end + timedelta(days=2, hours=1)
+    run = await append_day(
+        worker_sessions,
+        context_for(one_startup(new, new + timedelta(minutes=20))),
+        room_id=room.room_id,
+        day=new.date(),
+        timezone=TZ,
+    )
+    assert run.outcome == DAILY_RUN_APPENDED
+    assert run.appended == 1
+    await db_session.refresh(batch)
+    assert model.window_end is not None
+    assert batch.window_end > model.window_end
+    after = await cache.counts(db_session, model, TZ)
+    assert after == before
+    assert after is not before
+    model.precomputed_batch_id = batch.id
+    assert await ObservedCoverage().counts(db_session, model, TZ) == before
+    db_session.add(
+        AcStartupExclusion(
+            room_id=room.room_id,
+            started_at=BASE,
+            reason="传感器维护",
+            excluded_by="test",
+        )
+    )
+    await db_session.flush()
+    with pytest.raises(TrainingRejected, match="样本数"):
+        await cache.counts(db_session, model, TZ)

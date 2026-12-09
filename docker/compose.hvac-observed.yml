@@ -1,0 +1,26 @@
+# 由 local16 的同名服务 extends，镜像版本由主 Compose 配置指定。
+services:
+  hvac-observed-publisher:
+    restart: unless-stopped
+    env_file:
+      - path: ./platform-server.env
+        format: raw
+    environment:
+      OMP_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+      MPLCONFIGDIR: /tmp/hvac-observed-mpl
+    volumes:
+      - type: bind
+        source: ./hvac-observed/observed.json
+        target: /opt/hvac-observed/observed.json
+        read_only: true
+        bind:
+          create_host_path: false
+    entrypoint: ["/src/.venv/bin/python", "-u", "-m", "scripts.publish_observed", "/opt/hvac-observed/observed.json"]
+    stop_grace_period: 60s
+    healthcheck:
+      test: ["CMD", "/src/.venv/bin/python", "-c", "import json,time; assert time.time()-json.load(open('/tmp/hvac-observed-status.json'))['time'] < 180"]
+      interval: 60s
+      timeout: 5s
+      start_period: 120s
+      retries: 2

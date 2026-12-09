@@ -551,3 +551,19 @@ Nginx 模板；用 `docker compose exec edge-gateway nginx -t` 验证加载配�
 
 项目默认按账号隔离。JSON 与 Excel 可与 Layerflow v1 案例互导；PDF 导出打开
 浏览器打印窗口，选择“保存为 PDF”。SVG / PNG 均导出完整图纸。
+
+### local16 额外开机组合点位
+
+额外组合发布器使用包含该入口的 `digitaltwin/platform-server` 镜像。发布程序及训练窗口校验随镜像交付。现场保留 `platform-server.env` 和 `hvac-observed/observed.json`；迁移主机时须一并恢复这两份配置。映射内每个房间包含 `name`、`room`（房间 UUID）、`model`（已训练模型 UUID）、`instance`（OPC UA 实例 UUID）及 `nodes`。每个点位包含 `id`、`identifier` 和按序号排序的精确 `group`，例如 `A+B`。
+
+将本目录的 `compose.hvac-observed.yml` 随版本复制到 local16 的 `compose.yaml` 旁。在主文件的 `services` 中保留以下服务，并将 `<版本和提交>` 换成此发布的实际平台镜像标签。升级旧部署时用该段替换原服务定义，只保留点位配置文件挂载。
+
+```yaml
+  hvac-observed-publisher:
+    image: digitaltwin/platform-server:<版本和提交>
+    extends:
+      file: ./compose.hvac-observed.yml
+      service: hvac-observed-publisher
+```
+
+在部署目录运行 `docker compose config --quiet` 和 `docker compose up -d --no-deps --force-recreate hvac-observed-publisher`。用 `docker compose exec -T hvac-observed-publisher cat /tmp/hvac-observed-status.json` 查看本轮实测时刻、模型、写值数与各组合的 P50 分钟数，并通过原生 OPC UA 客户端核对值、质量与源时间戳。每个目标变量由一个发布器写入，正式推荐和正式组合沿用原发布配置。
