@@ -534,6 +534,7 @@ const SHAPES: Record<string, Record<string, true>> = {
     reliability: true,
     is_in_serving_sets: true,
     is_dedicated: true,
+    selection_model_id: true,
     trained_at: true,
     effective_at: true,
     compliance: true,
@@ -558,6 +559,7 @@ const SHAPES: Record<string, Record<string, true>> = {
 
   RecommendOut: {
     items: true,
+    selection_model_id: true,
     trained_at: true,
     effective_at: true,
     compliance: true,

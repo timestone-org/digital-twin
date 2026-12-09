@@ -87,6 +87,7 @@ class PredictResult:
     is_dedicated: bool
     trained_at: datetime
     timezone: str
+    selection_model_id: uuid.UUID | None = None
     effective_at: datetime | None = None
     compliance: tuple[EffectiveComplianceOut, ...] = ()
     workflow_model_version_id: uuid.UUID | None = None
@@ -115,6 +116,7 @@ class RecommendResult:
     entries: list[RecommendEntry]
     trained_at: datetime
     timezone: str
+    selection_model_id: uuid.UUID | None = None
     effective_at: datetime | None = None
     compliance: tuple[EffectiveComplianceOut, ...] = ()
 

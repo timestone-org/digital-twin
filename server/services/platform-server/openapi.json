@@ -22963,6 +22963,18 @@
             "title": "Reliability",
             "type": "string"
           },
+          "selection_model_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Selection Model Id"
+          },
           "timezone": {
             "default": "Asia/Shanghai",
             "title": "Timezone",
@@ -24431,6 +24443,18 @@
             },
             "title": "Items",
             "type": "array"
+          },
+          "selection_model_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Selection Model Id"
           },
           "timezone": {
             "default": "Asia/Shanghai",

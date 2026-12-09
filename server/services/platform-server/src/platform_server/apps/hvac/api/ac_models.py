@@ -41,6 +41,7 @@ from platform_server.apps.hvac.services import (
     ac_model_predictor,
     ac_model_query,
     ac_model_service,
+    ac_selected_prediction,
 )
 from platform_server.apps.hvac.services.ac_startup_query import parse_filters
 from platform_server.apps.hvac.services.ac_workflow import WorkflowInference
@@ -298,7 +299,7 @@ async def predict_with_ac_model(
 
     Args: model_id, payload, sessions, timezone, inference。
     """
-    found = await ac_model_predictor.predict_with_workflow(
+    found = await ac_selected_prediction.predict_with_workflow(
         sessions, model_id, payload, timezone=timezone, inference=inference
     )
     return ok(_predict_out(found))
@@ -321,7 +322,7 @@ async def recommend_with_ac_model(
 
     Args: model_id, payload, sessions, timezone, inference。
     """
-    found = await ac_model_predictor.recommend_with_workflow(
+    found = await ac_selected_prediction.recommend_with_workflow(
         sessions, model_id, payload, timezone=timezone, inference=inference
     )
     return ok(_recommend_out(found))
@@ -400,6 +401,7 @@ def _predict_out(found: ac_model_predictor.PredictResult) -> PredictOut:
         is_in_serving_sets=found.is_in_serving_sets,
         is_dedicated=found.is_dedicated,
         trained_at=found.trained_at,
+        selection_model_id=found.selection_model_id,
         workflow_model_version_id=found.workflow_model_version_id,
         effective_at=found.effective_at,
         compliance=list(found.compliance),
@@ -417,6 +419,7 @@ def _recommend_out(
     return RecommendOut(
         items=[_recommend_entry_out(entry) for entry in found.entries],
         trained_at=found.trained_at,
+        selection_model_id=found.selection_model_id,
         effective_at=found.effective_at,
         compliance=list(found.compliance),
         timezone=found.timezone,

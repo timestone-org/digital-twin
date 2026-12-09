@@ -19,6 +19,7 @@ from lib.utils.ids import uuid7
 from platform_server.apps.hvac.crud import (
     ac_model_crud,
     ac_model_prediction_crud,
+    ac_selection,
     ac_startup_batch_crud,
 )
 from platform_server.apps.hvac.errors import (
@@ -315,6 +316,8 @@ async def delete_model(session: AsyncSession, model_id: uuid.UUID) -> None:
 
     Args: session, model_id。
     """
+    if await ac_selection.is_candidate(session, model_id):
+        raise ModelConfigInvalid("该模型被开机择模配置引用，请先解除策略引用")
     model = await ac_model_crud.get(session, model_id)
     if model is None:
         return

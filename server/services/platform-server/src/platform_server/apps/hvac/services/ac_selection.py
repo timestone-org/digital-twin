@@ -1,0 +1,68 @@
+"""单机预测按此前九十天的同工况误差选用已核对的候选。"""
+
+import uuid
+from dataclasses import dataclass
+from datetime import datetime
+
+from platform_server.apps.hvac.crud import ac_selection
+from platform_server.apps.hvac.models import AcSelectionPolicy
+from platform_server.apps.hvac.schemas.ac_model import PredictReadingsIn
+from platform_server.apps.hvac.services.sessions import Sessions
+
+_MIN_PAIRS = 12
+
+
+@dataclass(frozen=True)
+class Selection:
+    policy: AcSelectionPolicy
+    acute: bool
+    recent: bool
+    count: int
+
+    @property
+    def model_id(self) -> uuid.UUID:
+        return self.policy.recent_id if self.recent else self.policy.balanced_id
+
+
+def prefer_recent(pairs: list[ac_selection.Comparison]) -> bool:
+    """近期方案须同时降低 MAE 且不增加 MSE。
+
+    Args: pairs。
+    """
+    if len(pairs) < _MIN_PAIRS:
+        return False
+    ae = sum(
+        abs(recent - y) - abs(balanced - y) for y, balanced, recent in pairs
+    )
+    se = sum(
+        (recent - y) ** 2 - (balanced - y) ** 2 for y, balanced, recent in pairs
+    )
+    return ae < 0 and se <= 0
+
+
+async def decide(
+    sessions: Sessions,
+    model_id: uuid.UUID,
+    at: datetime,
+    readings: dict[str, PredictReadingsIn],
+) -> Selection | None:
+    """一次预测使用同一策略和已完成的配对记录。
+
+    Args: sessions, model_id, at, readings。
+    """
+    async with sessions.session() as session:
+        policy = await ac_selection.policy_for(session, model_id)
+        if policy is None or not await ac_selection.candidates_match(
+            session, policy
+        ):
+            return None
+        unit = readings.get(policy.serial)
+        acute = unit is not None and ac_selection.qualifies(
+            policy, unit.workshop_temp_avg, unit.workshop_humidity_avg
+        )
+        pairs = (
+            await ac_selection.completed_pairs(session, policy, at)
+            if acute
+            else []
+        )
+        return Selection(policy, acute, prefer_recent(pairs), len(pairs))

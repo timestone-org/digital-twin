@@ -205,6 +205,7 @@ class PredictOut(OutputModel):
     is_in_serving_sets: bool
     # 真 = 这个组合的专属子模型在答话；假 = 组合样本不足，房间共用模型兜底
     is_dedicated: bool
+    selection_model_id: uuid.UUID | None = None
     trained_at: Utc
 
     workflow_model_version_id: uuid.UUID | None = None
@@ -252,6 +253,7 @@ class RecommendOut(OutputModel):
     """推荐结果：全部服务组合按「更快达标」排好序，第一名带推荐标。"""
 
     items: list[RecommendEntryOut]
+    selection_model_id: uuid.UUID | None = None
     trained_at: Utc
     effective_at: Utc | None = None
     compliance: list[EffectiveComplianceOut] = Field(
