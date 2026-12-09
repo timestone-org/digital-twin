@@ -8,7 +8,7 @@ import {
   watch,
 } from 'vue'
 import type { ModelingPipelineSummary, ModelingRunSummary } from '@dt/contracts'
-import { DtButton, DtNotice, DtPageState, DtSelect, DtTag } from '@dt/ui'
+import { DtButton, DtNotice, DtPageState, DtRadioGroup, DtTag } from '@dt/ui'
 import { PERMISSION_CODES } from '@dt/contracts'
 import { useAuthStore } from '@/stores/auth'
 import UseVersionDialog from './UseVersionDialog.vue'
@@ -123,7 +123,7 @@ onBeforeUnmount(() => {
     aria-label="房间工作流"
   >
     <h3 class="mb-3 font-display text-base font-semibold text-text-title">
-      房间工作流
+      房间工作流<span v-if="workflows.length">（{{ workflows.length }}）</span>
     </h3>
     <DtNotice v-if="error" intent="danger">
       {{ error }}
@@ -131,13 +131,8 @@ onBeforeUnmount(() => {
     </DtNotice>
     <DtPageState v-else-if="loading" :loading="true" :empty="false" />
     <div v-else-if="workflow" class="flex flex-col gap-3">
-      <div class="flex flex-wrap items-end justify-between gap-3">
-        <DtSelect
-          v-model="selected"
-          label="工作流"
-          class="min-w-56 flex-1"
-          :options="options"
-        />
+      <DtRadioGroup v-model="selected" aria-label="工作流" :options="options" />
+      <div class="flex flex-wrap items-center gap-3">
         <RouterLink
           class="text-sm text-accent-on-surface underline"
           :to="'/modeling/pipelines/' + workflow.id"

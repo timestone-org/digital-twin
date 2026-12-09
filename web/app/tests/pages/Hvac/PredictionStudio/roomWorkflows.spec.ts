@@ -7,7 +7,6 @@ import {
 } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { DtSelect } from '@dt/ui'
 import * as modeling from '@/api/modeling'
 import { useAuthStore } from '@/stores/auth'
 import Workflows from '@/pages/Hvac/PredictionStudio/components/RoomWorkflows.vue'
@@ -58,7 +57,13 @@ it('工作流读取失败可恢复，换工作流重新加载历史，训练后�
     expect.objectContaining({ hvacRoomId: room.id }),
     expect.any(AbortSignal),
   )
-  wrapper.getComponent(DtSelect).vm.$emit('update:modelValue', 'second')
+  const choices = wrapper.findAll('[role="radio"]')
+  expect(choices.map((choice) => choice.text())).toEqual([
+    workflow.name,
+    '关机工作流',
+  ])
+  expect(choices[0]?.attributes('aria-checked')).toBe('true')
+  await wrapper.get('[role="radio"][aria-checked="false"]').trigger('click')
   await flushPromises()
   expect(vi.mocked(modeling.listModelingRunHistory).mock.lastCall?.[0]).toBe(
     'second',
