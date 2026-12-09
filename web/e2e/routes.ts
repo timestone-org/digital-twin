@@ -142,12 +142,13 @@ export async function useRouteFixtures(
   theme: string,
   signedIn: boolean,
   extraPermissions: readonly string[] = [],
+  basePermissions: readonly string[] = permissions,
 ): Promise<string[]> {
   const unexpected: string[] = []
   const context = page.context()
   await context.route('**/*', (route) => respond(route, unexpected))
   await context.routeWebSocket('**/*', (socket) => socket.close())
-  const granted = [...permissions, ...extraPermissions]
+  const granted = [...basePermissions, ...extraPermissions]
   const identity = { ...user, permissions: granted, role_permissions: granted }
   if (signedIn && extraPermissions.length) {
     await context.route(`${previewOrigin}/api/v1/auth/users/me`, (route) =>

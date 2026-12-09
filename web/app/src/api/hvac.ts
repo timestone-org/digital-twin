@@ -436,15 +436,21 @@ export async function listAcModels(roomId?: string): Promise<AcModel[]> {
 export type { AcModelCreateInput } from '@dt/contracts'
 
 /**
- * 创建房间预测模型；含开机用途时入队训练。
+ * 创建房间预测模型或采用已训练版本。
  * @param input 房间、名称与服务组合
+ * @param key 同一份请求重试时复用的幂等键
  */
 export async function createAcModel(
   input: AcModelCreateInput,
+  key = newIdempotencyKey(),
 ): Promise<AcModel> {
   return await requestData<AcModel>(
     '/ac-models',
-    onPlatform({ method: 'POST', body: input }),
+    onPlatform({
+      method: 'POST',
+      body: input,
+      headers: { 'Idempotency-Key': key },
+    }),
   )
 }
 

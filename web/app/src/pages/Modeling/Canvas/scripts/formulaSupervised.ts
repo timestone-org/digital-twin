@@ -256,6 +256,30 @@ function supervised(
   })
 }
 export const SUPERVISED_FORMULAS = {
+  hvac_startup_model: [
+    (context: FormulaContext) =>
+      tableExplanation(context, {
+        id: 'startup_duration',
+        title: '开机达标时间的两段式预测',
+        expressions: [
+          '起始达标时 p₀ = 1，已知未达标时 p₀ = 0，未知时取分类器的即时达标概率',
+          'q ≤ p₀ 时 Q(q) = 0 分钟',
+          'q > p₀ 时 Q(q) = Q₊((q − p₀) / (1 − p₀))',
+        ],
+        parameters: [
+          ['serving_sets', '服务组合'],
+          ['half_life_days', '样本半衰期（天）'],
+        ],
+        legend: [
+          { symbol: 'q', text: '取 0.1、0.5 或 0.9，分别得到 P10、P50、P90' },
+          { symbol: 'Q₊', text: '需要等待的开机事件中，给定工况的时长分位数' },
+        ],
+        notes: [
+          '训练按开机时间加权。满足训练条件时，服务组合使用专属模型，其余组合使用房间共用模型。',
+          '每个前向验证折只使用较早的开机事件拟合。评估节点接收折外预测，包括实测即时达标的零分钟事件。',
+        ],
+      }),
+  ],
   regression_model: [
     (context: FormulaContext) => supervised(context, 'regression'),
   ],

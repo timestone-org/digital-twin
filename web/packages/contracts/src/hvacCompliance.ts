@@ -20,6 +20,8 @@ export interface HvacComplianceSchemas {
     prediction_mode?: HvacComplianceSchemas['PredictionMode']
     room_id: string
     serving_sets?: string[][]
+    shutdown_workflow_version_id?: string | null
+    startup_workflow_version_id?: string | null
   }
   MetricLimitIn: {
     lower_limit?: string | null

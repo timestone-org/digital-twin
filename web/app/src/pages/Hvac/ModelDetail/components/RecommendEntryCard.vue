@@ -77,7 +77,7 @@ const props = defineProps<{
     <p class="m-0 text-xs text-text-secondary">
       {{
         hotCount && hotMae !== undefined
-          ? `内置模型历史验证 · 等待达标 ${hotCount} 次 · 平均误差 ${formatMinutes(hotMae)} · 区间覆盖 ${formatRate(hotCoverage)}`
+          ? `开机模型折外验证 · 等待达标 ${hotCount} 次 · 平均误差 ${formatMinutes(hotMae)} · 区间覆盖 ${formatRate(hotCoverage)}`
           : '暂无该组合的历史等待误差'
       }}
     </p>

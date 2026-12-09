@@ -36,6 +36,7 @@ const live = useLiveTest(() => props.model)
 watch(
   () => props.open,
   (open) => (open ? live.start() : live.stop()),
+  { immediate: true },
 )
 
 const notices = computed(() =>

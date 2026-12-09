@@ -393,6 +393,12 @@ const ALL_ROUTES: RouteRecordRaw[] = [
     },
   },
   {
+    path: '/hvac/prediction-studio',
+    name: 'hvac-prediction-studio',
+    component: () => import('@/pages/Hvac/PredictionStudio/index.vue'),
+    meta: { title: '空调预测工作台', permissions: [PERMISSION_CODES.acView] },
+  },
+  {
     path: '/hvac/models',
     name: 'hvac-models',
     component: () => import('@/pages/Hvac/Models/index.vue'),

@@ -41,10 +41,12 @@ export interface RoomListing {
  * 那些模型从界面上消失且无法删除。
  * @param rooms 全量房间
  * @param models 全量模型，用来数每个房间的模型
+ * @param includeEmpty 保留暂无机组的房间，以便查看历史工作流。
  */
 export function buildRoomListing(
   rooms: readonly Room[],
   models: readonly AcModel[],
+  includeEmpty = false,
 ): RoomListing {
   const counts = new Map<string, number>()
   const training = new Set<string>()
@@ -53,7 +55,12 @@ export function buildRoomListing(
     if (isModelBusy(model)) training.add(model.room.id)
   }
   const entries = rooms
-    .filter((room) => room.ac_unit_count > 0 || (counts.get(room.id) ?? 0) > 0)
+    .filter(
+      (room) =>
+        includeEmpty ||
+        room.ac_unit_count > 0 ||
+        (counts.get(room.id) ?? 0) > 0,
+    )
     .map((room) => ({
       id: room.id,
       name: room.name,

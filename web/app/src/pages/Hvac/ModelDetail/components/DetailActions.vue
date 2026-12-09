@@ -14,7 +14,10 @@ import { DtButton, DtTooltip, DtIconButton } from '@dt/ui'
 import PermGuard from '@/components/PermGuard.vue'
 import { hasStartup, isModelBusy } from '@/features/hvac/modelView'
 
-const props = defineProps<{ model: AcModel | null }>()
+const props = defineProps<{
+  model: AcModel | null
+  workflowTraining?: boolean
+}>()
 
 const emit = defineEmits<{ liveTest: []; retrain: []; remove: [] }>()
 </script>
@@ -41,7 +44,11 @@ const emit = defineEmits<{ liveTest: []; retrain: []; remove: [] }>()
     </DtTooltip>
     <PermGuard :codes="[PERMISSION_CODES.acManage]">
       <DtButton
-        v-if="props.model && hasStartup(props.model.prediction_mode)"
+        v-if="
+          !props.workflowTraining &&
+          props.model &&
+          hasStartup(props.model.prediction_mode)
+        "
         variant="outline"
         intent="neutral"
         size="sm"

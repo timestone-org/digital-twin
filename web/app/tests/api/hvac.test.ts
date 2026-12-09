@@ -365,15 +365,21 @@ describe('达标时长模型面', () => {
   })
 
   it('建模是 POST /ac-models，载荷原样带过去', async () => {
-    await hvac.createAcModel({
-      room_id: 'r1',
-      name: '早班',
-      serving_sets: [['K11']],
-      half_life_days: 90,
-    })
+    await hvac.createAcModel(
+      {
+        room_id: 'r1',
+        name: '早班',
+        serving_sets: [['K11']],
+        half_life_days: 90,
+      },
+      'same-room-operation',
+    )
     const [url, options] = call()
     expect(url).toBe('/ac-models')
     expect(options.method).toBe('POST')
+    expect(options.headers).toMatchObject({
+      'Idempotency-Key': 'same-room-operation',
+    })
     expect(options.body).toEqual({
       room_id: 'r1',
       name: '早班',
