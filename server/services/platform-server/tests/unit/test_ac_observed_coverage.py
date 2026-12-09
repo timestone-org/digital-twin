@@ -5,12 +5,12 @@ from decimal import Decimal
 from uuid import uuid4
 
 import pytest
+from integration.legacy_hvac.training import MIN_SAMPLES
 
 from platform_server.apps.hvac.modeling.features import (
     EpisodeSample,
     StartConditions,
 )
-from platform_server.apps.hvac.modeling.training import MIN_SAMPLES
 from platform_server.apps.hvac.models import AcModel, AcStartupBatch
 from platform_server.apps.hvac.rooms import (
     METRIC_WORKSHOP_TEMP,

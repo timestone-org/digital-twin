@@ -8,7 +8,7 @@ import math
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 
-from platform_server.apps.hvac.modeling.artifact import (
+from integration.legacy_hvac.artifact import (
     MixturePrediction,
     ModelBundle,
     SealedArtifact,
@@ -16,13 +16,13 @@ from platform_server.apps.hvac.modeling.artifact import (
     predict_mixture_many,
     seal,
 )
+from integration.legacy_hvac.estimators import (
+    DurationForest,
+    ZeroClassifier,
+)
 from platform_server.apps.hvac.modeling.curation import (
     MAX_NORMAL_DURATION_MINUTES,
     curate,
-)
-from platform_server.apps.hvac.modeling.estimators import (
-    DurationForest,
-    ZeroClassifier,
 )
 from platform_server.apps.hvac.modeling.evaluation import (
     OofPrediction,

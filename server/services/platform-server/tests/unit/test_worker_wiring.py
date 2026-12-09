@@ -6,7 +6,6 @@
 
 import asyncio
 import sys
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import cast
@@ -19,7 +18,6 @@ from platform_server.apps.assets.services.compress_runtime import (
     CompressorRuntime,
 )
 from platform_server.apps.hvac.services.ac_model_worker import (
-    TrainerPool,
     TrainingConsumer,
 )
 from platform_server.apps.hvac.services.ac_startup_worker import (
@@ -96,11 +94,7 @@ def test_the_consumer_takes_its_identity_from_config() -> None:
 
 def test_the_trainer_takes_its_identity_from_config() -> None:
     """训练消费循环的流名、消费组与时区都由配置决定。"""
-    pool = TrainerPool(lambda: ThreadPoolExecutor(max_workers=1))
-    try:
-        trainer = build_trainer(build_container([]), pool=pool)
-    finally:
-        pool.shutdown()
+    trainer = build_trainer(build_container([]))
     options = trainer._options
     assert options.target.stream == "platform:ac-model:train"
     assert options.target.group == "ac-model-trainers"
@@ -264,8 +258,7 @@ async def test_serving_wires_the_container_and_shuts_it_down(
         lambda _: cast(ShardConsumer, FakeConsumer(ledger)),
     )
 
-    def fake_trainer(_: Container, *, pool: object) -> TrainingConsumer:
-        del pool
+    def fake_trainer(_: Container) -> TrainingConsumer:
         return cast(TrainingConsumer, FakeConsumer(ledger))
 
     monkeypatch.setattr(worker, "build_trainer", fake_trainer)

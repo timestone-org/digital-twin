@@ -19,7 +19,9 @@ from platform_server.apps.modeling.crud import (
 from platform_server.apps.modeling.errors import GraphInvalid, RunNotPublishable
 from platform_server.apps.modeling.operators import registry
 from platform_server.apps.modeling.operators.hvac_source import (
+    SHUTDOWN_SOURCE,
     STARTUP_SOURCE,
+    HvacShutdownSourceConfig,
     HvacStartupSourceConfig,
 )
 from platform_server.apps.modeling.schemas.graph import PipelineGraph
@@ -28,6 +30,22 @@ from platform_server.apps.modeling.services.run_service import (
     RunContext,
     start_run,
 )
+
+
+def is_shutdown_training(
+    source: HvacStartupSourceConfig | HvacShutdownSourceConfig,
+) -> bool:
+    return isinstance(source, HvacShutdownSourceConfig)
+
+
+def startup_batch(
+    source: HvacStartupSourceConfig | HvacShutdownSourceConfig,
+) -> uuid.UUID | None:
+    return (
+        source.precomputed_batch_id
+        if isinstance(source, HvacStartupSourceConfig)
+        else None
+    )
 
 
 def require_workflow_training(permissions: frozenset[str]) -> None:
@@ -43,7 +61,7 @@ def require_workflow_training(permissions: frozenset[str]) -> None:
 
 async def training_source(
     session: AsyncSession, pipeline_id: uuid.UUID, room_id: uuid.UUID
-) -> HvacStartupSourceConfig:
+) -> HvacStartupSourceConfig | HvacShutdownSourceConfig:
     """锁定并校验房间训练源。Args: session, pipeline_id, room_id。"""
     pipeline = await pipeline_crud.lock(session, pipeline_id)
     if pipeline is None:
@@ -54,7 +72,7 @@ async def training_source(
 
 def _source(
     graph: PipelineGraph, room_id: uuid.UUID
-) -> HvacStartupSourceConfig:
+) -> HvacStartupSourceConfig | HvacShutdownSourceConfig:
     if any(not registry.has(node.operator) for node in graph.nodes):
         raise GraphInvalid("所选工作流包含未注册的算子")
     sources = [
@@ -62,10 +80,22 @@ def _source(
         for node in graph.nodes
         if registry.get(node.operator).CATEGORY == "source"
     ]
-    if len(sources) != 1 or sources[0].operator != STARTUP_SOURCE:
-        raise GraphInvalid("请选择只有一个空调开机观测源的工作流")
+    if len(sources) != 1 or sources[0].operator not in (
+        STARTUP_SOURCE,
+        SHUTDOWN_SOURCE,
+    ):
+        raise GraphInvalid("请选择只有一个空调观测源的工作流")
     try:
-        source = HvacStartupSourceConfig.model_validate(sources[0].config)
+        source = (
+            HvacStartupSourceConfig.model_validate(sources[0].config)
+            if sources[0].operator == STARTUP_SOURCE
+            else HvacShutdownSourceConfig.model_validate(sources[0].config)
+        )
+        if (
+            isinstance(source, HvacShutdownSourceConfig)
+            and source.target != "loss_minutes"
+        ):
+            raise GraphInvalid("关机训练工作流必须使用首次失标目标")
     except ValidationError as error:
         raise GraphInvalid("所选工作流的开机观测源配置不完整") from error
     if source.room_id != room_id:
@@ -80,9 +110,14 @@ async def frozen_batch(
     previous = await run_crud.get(session, run_id)
     if previous is None:
         raise RunNotPublishable("本次派发的工作流运行已不存在")
-    return _source(
+    source = _source(
         PipelineGraph.model_validate(previous.graph_snapshot), room_id
-    ).precomputed_batch_id
+    )
+    return (
+        source.precomputed_batch_id
+        if isinstance(source, HvacStartupSourceConfig)
+        else None
+    )
 
 
 async def start_hvac_run(

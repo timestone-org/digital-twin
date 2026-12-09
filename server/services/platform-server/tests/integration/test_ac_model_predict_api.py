@@ -16,13 +16,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from integration import ac_model_helpers
 from integration.ac_model_helpers import (
     PREFIX,
+    TRAIN_PERMISSIONS,
     SignHeaders,
     _mark_trained,
     add_unit,
     create_model,
     seed_room,
 )
-from platform_server.apps.hvac.catalog import AC_MANAGE, AC_VIEW
+from platform_server.apps.hvac.catalog import AC_VIEW
 from platform_server.apps.hvac.models import (
     AcMetricLimit,
     AcModelArtifact,
@@ -33,12 +34,12 @@ from platform_server.apps.hvac.services import ac_startup_rules
 pytestmark = pytest.mark.requires_postgres
 
 
-async def test_predict_returns_quantiles_and_marks_extrapolation(
+async def test_point_workflow_leaves_quantiles_empty_and_marks_extrapolation(
     app_client: httpx.AsyncClient, db_session: AsyncSession, sign: SignHeaders
 ) -> None:
     """试算：三分位有序非负；服务组合之外标外推不拒绝。"""
     seeded = await seed_room(db_session)
-    manager = sign([AC_MANAGE])
+    manager = sign(TRAIN_PERMISSIONS)
     data = await create_model(
         app_client, manager, seeded, serving_sets=[[seeded.serials[0]]]
     )
@@ -55,11 +56,13 @@ async def test_predict_returns_quantiles_and_marks_extrapolation(
     )
     assert served.status_code == 200, served.text
     found = served.json()["data"]
-    assert 0 <= found["p10"] <= found["p50"] <= found["p90"]
+    assert found["p10"] is None
+    assert found["p90"] is None
+    assert found["p50"] >= 0
     assert found["is_in_serving_sets"] is True
     # 30 条全是这一个组合的样本 → 它有专属子模型
     assert found["is_dedicated"] is True
-    assert found["reliability"] in {"reliable", "indicative", "weak"}
+    assert found["reliability"] is None
     outside = await app_client.post(
         f"{PREFIX}/ac-models/{model_id}:predict",
         json={**body, "running_set": list(seeded.serials)},
@@ -89,7 +92,11 @@ async def test_v3_model_survives_only_the_compatible_revision(
         first, second = limits
         await db_session.delete(second)
         await db_session.flush()
-        data = await create_model(app_client, sign([AC_MANAGE]), seeded)
+        data = await create_model(
+            app_client,
+            sign(TRAIN_PERMISSIONS),
+            seeded,
+        )
         model_id = uuid.UUID(data["id"])
         await _mark_trained(
             db_session, model_id, running_set=[seeded.serials[0]]
@@ -116,7 +123,7 @@ async def test_predict_before_training_is_a_conflict(
 ) -> None:
     """没训过就试算：409 且说清先训练。"""
     seeded = await seed_room(db_session)
-    manager = sign([AC_MANAGE])
+    manager = sign(TRAIN_PERMISSIONS)
     data = await create_model(app_client, manager, seeded)
     response = await app_client.post(
         f"{PREFIX}/ac-models/{data['id']}:predict",
@@ -132,7 +139,7 @@ async def test_predict_rejects_an_unknown_serial(
 ) -> None:
     """组合里有模型不认识的机组：422 且点名。"""
     seeded = await seed_room(db_session)
-    manager = sign([AC_MANAGE])
+    manager = sign(TRAIN_PERMISSIONS)
     data = await create_model(app_client, manager, seeded)
     model_id = uuid.UUID(data["id"])
     await _mark_trained(db_session, model_id, running_set=[seeded.serials[0]])
@@ -145,12 +152,12 @@ async def test_predict_rejects_an_unknown_serial(
     assert "K99" in response.json()["message"]
 
 
-async def test_predict_reports_the_instant_probability(
+async def test_point_workflow_has_no_instant_probability(
     app_client: httpx.AsyncClient, db_session: AsyncSession, sign: SignHeaders
 ) -> None:
     """试算带出「开机即达标」概率，取值在 [0,1]。"""
     seeded = await seed_room(db_session)
-    manager = sign([AC_MANAGE])
+    manager = sign(TRAIN_PERMISSIONS)
     data = await create_model(app_client, manager, seeded)
     model_id = uuid.UUID(data["id"])
     await _mark_trained(db_session, model_id, running_set=[seeded.serials[0]])
@@ -161,7 +168,7 @@ async def test_predict_reports_the_instant_probability(
     )
     assert response.status_code == 200, response.text
     found = response.json()["data"]
-    assert 0.0 <= found["instant_probability"] <= 1.0
+    assert found["instant_probability"] is None
 
 
 async def test_predict_rejects_an_infinite_reading(
@@ -169,7 +176,7 @@ async def test_predict_rejects_an_infinite_reading(
 ) -> None:
     """⚠ JSON 里的 Infinity 是校验失败，不能在推理里炸成 500。"""
     seeded = await seed_room(db_session)
-    manager = sign([AC_MANAGE])
+    manager = sign(TRAIN_PERMISSIONS)
     data = await create_model(app_client, manager, seeded)
     model_id = uuid.UUID(data["id"])
     await _mark_trained(db_session, model_id, running_set=[seeded.serials[0]])
@@ -191,7 +198,7 @@ async def test_an_implausible_temperature_counts_as_missing(
 ) -> None:
     """⚠ 越出可信区间的温度按缺测算，与训练同口径：-265.5 曾让焓值公式除零。"""
     seeded = await seed_room(db_session)
-    manager = sign([AC_MANAGE])
+    manager = sign(TRAIN_PERMISSIONS)
     data = await create_model(app_client, manager, seeded)
     model_id = uuid.UUID(data["id"])
     await _mark_trained(db_session, model_id, running_set=[seeded.serials[0]])
@@ -219,7 +226,7 @@ async def test_recommend_ranks_every_serving_set(
 ) -> None:
     """推荐：每个服务组合各出一份预测，按更快达标排序，第一名带推荐标。"""
     seeded = await seed_room(db_session)
-    manager = sign([AC_MANAGE])
+    manager = sign(TRAIN_PERMISSIONS)
     data = await create_model(app_client, manager, seeded)
     model_id = uuid.UUID(data["id"])
     await _mark_trained(db_session, model_id, running_set=[seeded.serials[0]])
@@ -241,7 +248,7 @@ async def test_recommend_ranks_every_serving_set(
     assert by_key[seeded.serials[0]]["is_dedicated"] is True
     assert by_key["+".join(sorted(seeded.serials))]["is_dedicated"] is False
     for item in items:
-        assert 0.0 <= item["instant_probability"] <= 1.0
+        assert item["instant_probability"] is None
         assert item["running_set"] == sorted(item["running_set"])
 
 
@@ -251,7 +258,10 @@ async def test_compare_room_combinations_without_changing_recommendation(
     seeded = await seed_room(db_session)
     single = [seeded.serials[0]]
     data = await create_model(
-        app_client, sign([AC_MANAGE]), seeded, serving_sets=[single]
+        app_client,
+        sign(TRAIN_PERMISSIONS),
+        seeded,
+        serving_sets=[single],
     )
     model_id = uuid.UUID(data["id"])
     await _mark_trained(db_session, model_id, running_set=single)
@@ -269,7 +279,10 @@ async def test_compare_room_combinations_without_changing_recommendation(
     assert [
         row["running_set"] for row in rows if row["is_in_serving_sets"]
     ] == [single]
-    assert all(0 <= row["p10"] <= row["p50"] <= row["p90"] for row in rows)
+    assert all(
+        row["p10"] is None and row["p90"] is None and row["p50"] >= 0
+        for row in rows
+    )
     regular = await app_client.post(path, headers=viewer, json={})
     assert len(regular.json()["data"]["items"]) == 1
     invalid = await app_client.post(
@@ -283,7 +296,7 @@ async def test_recommend_before_training_is_a_conflict(
 ) -> None:
     """没训过就推荐：409 且说清先训练。"""
     seeded = await seed_room(db_session)
-    manager = sign([AC_MANAGE])
+    manager = sign(TRAIN_PERMISSIONS)
     data = await create_model(app_client, manager, seeded)
     response = await app_client.post(
         f"{PREFIX}/ac-models/{data['id']}:recommend",
@@ -299,7 +312,7 @@ async def test_membership_changes_require_reextract_and_retrain(
 ) -> None:
     """成员变化后拒绝按旧配置推荐，要求重抽和重训。"""
     seeded = await seed_room(db_session)
-    manager = sign([AC_MANAGE])
+    manager = sign(TRAIN_PERMISSIONS)
     data = await create_model(app_client, manager, seeded)
     model_id = uuid.UUID(data["id"])
     await _mark_trained(db_session, model_id, running_set=[seeded.serials[0]])
@@ -332,12 +345,12 @@ async def test_membership_changes_require_reextract_and_retrain(
     assert refused.json()["code"] == 41622
 
 
-async def test_a_corrupted_artifact_is_a_conflict_with_a_reason(
+async def test_corrupt_historical_room_artifact_does_not_override_bound_version(
     app_client: httpx.AsyncClient, db_session: AsyncSession, sign: SignHeaders
 ) -> None:
     """⚠ 工件没过护栏：409 + 人话原因，不静默降级也不 500。"""
     seeded = await seed_room(db_session)
-    manager = sign([AC_MANAGE])
+    manager = sign(TRAIN_PERMISSIONS)
     data = await create_model(app_client, manager, seeded)
     model_id = uuid.UUID(data["id"])
     await _mark_trained(db_session, model_id, running_set=[seeded.serials[0]])
@@ -350,6 +363,5 @@ async def test_a_corrupted_artifact_is_a_conflict_with_a_reason(
         json={"running_set": [seeded.serials[0]]},
         headers=sign([AC_VIEW]),
     )
-    assert response.status_code == 409
-    assert response.json()["code"] == 41624
-    assert "摘要不符" in response.json()["message"]
+    assert response.status_code == 200
+    assert response.json()["data"]["workflow_model_version_id"] is not None

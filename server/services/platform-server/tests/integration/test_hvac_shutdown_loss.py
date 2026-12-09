@@ -9,6 +9,7 @@ from unit.source_fakes import FakeAcSource
 
 from integration.ac_model_helpers import (
     PREFIX,
+    TRAIN_PERMISSIONS,
     SignHeaders,
     create_model,
     seed_room,
@@ -47,7 +48,13 @@ async def test_trial_uses_completed_events_of_the_exact_running_group(
 ) -> None:
     seeded = await seed_room(app_context.session)
     client = app_context.client
-    model = await create_model(client, sign([AC_MANAGE]), seeded)
+    model = await create_model(
+        client,
+        sign(TRAIN_PERMISSIONS),
+        seeded,
+        prediction_mode="shutdown",
+        serving_sets=[],
+    )
     path = f"{PREFIX}/ac-models/{model['id']}:predict-shutdown-loss"
     readings = {
         serial: {"workshop_temp_avg": 24, "workshop_humidity_avg": 51}
@@ -62,30 +69,20 @@ async def test_trial_uses_completed_events_of_the_exact_running_group(
     )
     response = await client.post(path, headers=sign([AC_VIEW]), json=body)
     assert response.status_code == 200, response.text
-    assert response.json()["data"] == {
-        "status": "predicted",
-        "sample_count": 3,
-        "shutdown_at": "2026-06-06T06:00:00.000Z",
-        "predicted_loss_minutes": 10,
-        "predicted_loss_at": "2026-06-06T06:10:00.000Z",
-        "workflow_model_version_id": None,
-        "is_trend_unavailable": False,
-    }
+    assert response.json()["data"]["status"] == "workflow_unavailable"
+    assert response.json()["data"]["predicted_loss_minutes"] is None
     other = await client.post(
         path,
         headers=sign([AC_VIEW]),
         json={**body, "running_set": [seeded.serials[0]]},
     )
-    assert other.json()["data"]["status"] == "insufficient_samples"
+    assert other.json()["data"]["status"] == "workflow_unavailable"
     assert other.json()["data"]["sample_count"] == 0
     reads_before = len(ac_source.queries)
     readings[seeded.serials[1]]["workshop_temp_avg"] = 27
     immediate = await client.post(path, headers=sign([AC_VIEW]), json=body)
-    assert immediate.json()["data"]["predicted_loss_minutes"] == 0
-    assert (
-        immediate.json()["data"]["predicted_loss_at"]
-        == "2026-06-06T06:00:00.000Z"
-    )
+    assert immediate.json()["data"]["predicted_loss_minutes"] is None
+    assert immediate.json()["data"]["predicted_loss_at"] is None
     assert len(ac_source.queries) == reads_before
 
 
@@ -94,13 +91,19 @@ async def test_as_of_trial_accepts_only_complete_measured_group(
 ) -> None:
     seeded = await seed_room(app_context.session)
     client = app_context.client
-    model = await create_model(client, sign([AC_MANAGE]), seeded)
+    model = await create_model(
+        client,
+        sign(TRAIN_PERMISSIONS),
+        seeded,
+        prediction_mode="shutdown",
+        serving_sets=[],
+    )
     path = f"{PREFIX}/ac-models/{model['id']}:predict-shutdown-loss"
     body = {"running_set": list(seeded.serials), "at": AT}
     row = _samples(6, 1)[0]
     ac_source.samples = [{**row, "workshop_temp_avg": 27}]
     response = await client.post(path, headers=sign([AC_VIEW]), json=body)
-    assert response.json()["data"]["predicted_loss_minutes"] == 0
+    assert response.json()["data"]["predicted_loss_minutes"] is None
     assert ac_source.queries[-1][1]["range_end"] == datetime.fromisoformat(
         "2026-06-06T14:00:00"
     )
@@ -120,7 +123,13 @@ async def test_loss_reports_missing_inputs_before_loading_history(
 ) -> None:
     client, session = app_context.client, app_context.session
     seeded = await seed_room(session)
-    model = await create_model(client, sign([AC_MANAGE]), seeded)
+    model = await create_model(
+        client,
+        sign(TRAIN_PERMISSIONS),
+        seeded,
+        prediction_mode="shutdown",
+        serving_sets=[],
+    )
     path = f"{PREFIX}/ac-models/{model['id']}:predict-shutdown-loss"
     body = {"running_set": list(seeded.serials), "at": AT, "readings": {}}
     incomplete = await client.post(path, headers=sign([AC_VIEW]), json=body)
@@ -158,7 +167,13 @@ async def test_future_trials_require_readings_and_reject_extreme_dates(
 ) -> None:
     client = app_context.client
     seeded = await seed_room(app_context.session)
-    model = await create_model(client, sign([AC_MANAGE]), seeded)
+    model = await create_model(
+        client,
+        sign(TRAIN_PERMISSIONS),
+        seeded,
+        prediction_mode="shutdown",
+        serving_sets=[],
+    )
     path = f"{PREFIX}/ac-models/{model['id']}:predict-shutdown-loss"
     body = {"at": "2080-01-01T08:00:00Z", "running_set": seeded.serials}
     real = await client.post(path, headers=sign([AC_VIEW]), json=body)
@@ -171,9 +186,7 @@ async def test_future_trials_require_readings_and_reject_extreme_dates(
     trial = await client.post(
         path, headers=sign([AC_VIEW]), json={**body, "readings": readings}
     )
-    assert (
-        trial.json()["data"]["predicted_loss_at"] == "2080-01-01T08:00:00.000Z"
-    )
+    assert trial.json()["data"]["predicted_loss_at"] is None
     for at in ("0001-01-01T00:00:00+08:00", "9999-12-31T23:59:59Z"):
         invalid = await client.post(
             path, headers=sign([AC_VIEW]), json={**body, "at": at}

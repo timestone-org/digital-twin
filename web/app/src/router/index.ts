@@ -401,7 +401,10 @@ const ALL_ROUTES: RouteRecordRaw[] = [
   {
     path: '/hvac/models',
     name: 'hvac-models',
-    component: () => import('@/pages/Hvac/Models/index.vue'),
+    redirect: (to) => ({
+      name: 'hvac-prediction-studio',
+      query: { ...to.query, view: 'assessment' },
+    }),
     meta: {
       title: '达标预测',
       permissions: [PERMISSION_CODES.acView],

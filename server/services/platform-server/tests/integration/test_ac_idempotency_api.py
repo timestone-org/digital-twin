@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from integration.ac_model_helpers import (
     PREFIX,
+    TRAIN_PERMISSIONS,
     SignHeaders,
     _mark_trained,
     create_body,
@@ -19,7 +20,6 @@ from integration.ac_model_helpers import (
     seed_room,
 )
 from integration.test_ac_startup_window_api import bound_room
-from platform_server.apps.hvac.catalog import AC_MANAGE
 
 pytestmark = pytest.mark.requires_postgres
 
@@ -30,7 +30,10 @@ async def test_a_retried_create_returns_the_first_model(
     app_client: httpx.AsyncClient, db_session: AsyncSession, sign: SignHeaders
 ) -> None:
     seeded = await seed_room(db_session)
-    headers = {**sign([AC_MANAGE]), "Idempotency-Key": "create-model-1"}
+    headers = {
+        **sign(TRAIN_PERMISSIONS),
+        "Idempotency-Key": "create-model-1",
+    }
     body = create_body(seeded)
     first = await app_client.post(
         f"{PREFIX}/ac-models", json=body, headers=headers
@@ -47,10 +50,17 @@ async def test_a_retried_retrain_is_not_a_conflict(
     app_client: httpx.AsyncClient, db_session: AsyncSession, sign: SignHeaders
 ) -> None:
     seeded = await seed_room(db_session)
-    data = await create_model(app_client, sign([AC_MANAGE]), seeded)
+    data = await create_model(
+        app_client,
+        sign(TRAIN_PERMISSIONS),
+        seeded,
+    )
     model_id = uuid.UUID(data["id"])
     await _mark_trained(db_session, model_id, running_set=[seeded.serials[0]])
-    headers = {**sign([AC_MANAGE]), "Idempotency-Key": "retrain-1"}
+    headers = {
+        **sign(TRAIN_PERMISSIONS),
+        "Idempotency-Key": "retrain-1",
+    }
     path = f"{PREFIX}/ac-models/{model_id}:retrain"
     first = await app_client.post(path, headers=headers)
     second = await app_client.post(path, headers=headers)
@@ -81,7 +91,7 @@ async def test_a_key_reused_on_another_model_is_not_replayed(
 ) -> None:
     """⚠ 幂等键按路径上的模型分开：同一个键换一个模型，回放的是别人的结果。"""
     seeded = await seed_room(db_session)
-    manage = sign([AC_MANAGE])
+    manage = sign(TRAIN_PERMISSIONS)
     first_id = (await create_model(app_client, manage, seeded))["id"]
     second_id = (await create_model(app_client, manage, seeded, name="晚班"))[
         "id"

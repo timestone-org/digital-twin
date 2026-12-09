@@ -18,7 +18,8 @@ const starts = computed(() => {
   return [
     { label: '预计开机（P50）', duration: entry.p50 },
     { label: '保守开机（P90）', duration: entry.p90 },
-  ].map(({ label, duration }) => {
+  ].flatMap(({ label, duration }) => {
+    if (duration == null) return []
     const start = targetMs.value - duration * 60_000
     return {
       label,

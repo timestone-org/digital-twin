@@ -9,7 +9,7 @@ import pickle
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from platform_server.apps.hvac.modeling.estimators import (
+from integration.legacy_hvac.estimators import (
     DurationForest,
     ZeroClassifier,
     sklearn_version,

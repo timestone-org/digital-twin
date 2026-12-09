@@ -4,18 +4,18 @@ from dataclasses import replace
 from datetime import timedelta
 
 import pytest
+from integration.legacy_ac_predictor import score_set
+from integration.legacy_hvac.artifact import ModelBundle, load, seal
+from integration.legacy_hvac.candidate import compare
+from integration.legacy_hvac.estimators import ZeroClassifier
+from integration.legacy_hvac.training import train
 
 from platform_server.apps.hvac.errors import (
     ModelArtifactUnusable,
     ModelNotReady,
 )
-from platform_server.apps.hvac.modeling.artifact import ModelBundle, load, seal
-from platform_server.apps.hvac.modeling.candidate import compare
-from platform_server.apps.hvac.modeling.estimators import ZeroClassifier
 from platform_server.apps.hvac.modeling.features import EpisodeSample
-from platform_server.apps.hvac.modeling.training import train
 from platform_server.apps.hvac.schemas import PredictIn
-from platform_server.apps.hvac.services.ac_model_predictor import score_set
 from unit.test_ac_model_features import TZ, UNITS
 from unit.test_ac_model_training import BASE, sample
 

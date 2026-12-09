@@ -3,7 +3,7 @@
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.auth import CallerContext
@@ -20,7 +20,6 @@ from platform_server.apps.hvac.deps import (
 from platform_server.apps.hvac.schemas.ac_model_maintenance import (
     AcTrainingScheduleIn,
     AcTrainingScheduleOut,
-    ShutdownAnalysisOut,
     ShutdownLossPredictIn,
     ShutdownLossPredictOut,
 )
@@ -29,13 +28,10 @@ from platform_server.apps.hvac.schemas.ac_workflow_binding import (
     AcWorkflowBindingsIn,
     AcWorkflowCandidateOut,
 )
-from platform_server.apps.hvac.schemas.common import UtcIn
 from platform_server.apps.hvac.services import (
-    ac_shutdown_analysis,
     ac_shutdown_loss,
     ac_training_schedule,
     ac_workflow,
-    ac_workflow_shutdown,
 )
 from platform_server.apps.hvac.services.ac_model_service import get_model
 from platform_server.apps.hvac.services.ac_source_reader import AcSourceReader
@@ -60,42 +56,6 @@ InferenceDep = Annotated[
     ac_workflow.WorkflowInference, Depends(get_workflow_inference)
 ]
 _WORKFLOWS = "/ac-models/{model_id}/workflow-bindings"
-
-
-class ShutdownParams:
-    """分析目标、向前读取天数与提前量余量。"""
-
-    def __init__(
-        self,
-        target_at: UtcIn,
-        lookback_days: Annotated[int, Query(ge=1, le=14)] = 7,
-        margin_minutes: Annotated[int, Query(ge=0, le=180)] = 10,
-        serial: Annotated[
-            str | None, Query(min_length=1, max_length=64)
-        ] = None,
-    ) -> None:
-        self.query = ac_shutdown_analysis.ShutdownQuery(
-            target_at, lookback_days, margin_minutes, serial
-        )
-
-
-@router.get(
-    "/ac-models/{model_id}/shutdown-analysis",
-    response_model=ApiResponse[ShutdownAnalysisOut],
-    summary="按历史全停观测分析可提前关机的时间",
-    dependencies=[Depends(require(AC_VIEW))],
-)
-async def get_shutdown_analysis(
-    model_id: uuid.UUID,
-    request: Annotated[ShutdownParams, Depends()],
-    sessions: SessionsDep,
-    reader: ReaderDep,
-    inference: InferenceDep,
-) -> ApiResponse[ShutdownAnalysisOut]:
-    result = await ac_workflow_shutdown.analyze(
-        sessions, reader, model_id, request.query, inference
-    )
-    return ok(ShutdownAnalysisOut.model_validate(result))
 
 
 @router.get(

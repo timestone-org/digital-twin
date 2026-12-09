@@ -16,6 +16,7 @@ from unit.source_fakes import FakeAcSource, InMemoryStream
 
 from integration.ac_model_helpers import (
     PREFIX,
+    TRAIN_PERMISSIONS,
     Seeded,
     SignHeaders,
     create_body,
@@ -26,7 +27,6 @@ from lib.idempotency import IdempotencyStore
 from lib.stream import RedisStream, StreamEntry, StreamGroup
 from lib.testing import InMemoryCache, deferred_commit_failure
 from platform_server.app import build_app
-from platform_server.apps.hvac.catalog import AC_MANAGE
 from platform_server.apps.hvac.models import (
     AcDataBinding,
     AcDispatch,
@@ -156,7 +156,10 @@ async def hvac_case(
     )
     async with database.session() as session:
         room = await seed_room(session)
-    headers = {**sign([AC_MANAGE]), "Idempotency-Key": "hvac-commit-retry"}
+    headers = {
+        **sign(TRAIN_PERMISSIONS),
+        "Idempotency-Key": "hvac-commit-retry",
+    }
     transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
     try:
         async with httpx.AsyncClient(

@@ -31,14 +31,11 @@ const frozen = {
   published_version_id: versionSummary.id,
   graph: {
     nodes: [
-      { operator: 'hvac_startup_source', config: { room_id: room.id } },
       {
-        operator: 'hvac_startup_model',
-        config: {
-          serving_sets: first.serving_sets,
-          half_life_days: first.half_life_days,
-        },
+        operator: 'hvac_startup_source',
+        config: { room_id: room.id, running_set: ['K11'] },
       },
+      { operator: 'regression_model', config: { algorithm: 'random_forest' } },
     ],
   },
 }
@@ -56,6 +53,7 @@ async function fixtures(page: Page) {
     ['modeling-pipelines', pageOf([pipeline])],
     ['modeling-runs', { items: [frozen], next_cursor: null, has_more: false }],
     ['modeling-runs/' + run.id, frozen],
+    ['modeling-pipelines/' + pipeline.id, { ...pipeline, graph: frozen.graph }],
     ['ac-models/m2', model({ ...first, id: 'm2' })],
     ['ac-models/m2/predictions', pageOf([])],
     ['rooms/r1/startup-batches', { items: [], coverage: [], current: null }],
@@ -121,15 +119,20 @@ test('选择房间模板并从冻结的开机训练版本建立预测配置', as
   await expect(dialog.getByRole('radio', { name: /关机失标/ })).toBeChecked()
   await dialog.getByRole('radio', { name: /开机达标/ }).check()
   await dialog.getByRole('button', { name: '调整训练参数' }).click()
-  await expect(dialog.getByText(/半衰期 120 天/)).toBeVisible()
+  await expect(
+    dialog.getByRole('combobox', { name: '开机事件批次' }),
+  ).toBeVisible()
   await page.screenshot({ path: info.outputPath('workflow-create.png') })
   await page.keyboard.press('Escape')
-  await page.getByRole('button', { name: '开始训练', exact: true }).click()
-  await expect
-    .poll(() => submitted.some((item) => item.resource.endsWith(':run')))
-    .toBeTruthy()
-  await page.getByRole('button', { name: '用于房间预测', exact: true }).click()
-  await expect(dialog.getByText(/半衰期 120 天/)).toBeVisible()
+  await page.getByRole('button', { name: '绑定工作流并训练' }).click()
+  await expect(
+    dialog.getByRole('button', { name: '绑定并训练', exact: true }),
+  ).toBeEnabled()
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: '用于房间预测' }).click()
+  await expect(
+    dialog.getByRole('textbox', { name: '预测配置名称' }),
+  ).toBeVisible()
   const keys: string[] = []
   await page.route('**/api/v1/platform/ac-models', async (route) => {
     if (route.request().method() !== 'POST') return route.fallback()
@@ -147,7 +150,7 @@ test('选择房间模板并从冻结的开机训练版本建立预测配置', as
     return route.fallback()
   })
   const useVersion = dialog.getByRole('button', {
-    name: '使用此版本',
+    name: '采用此版本',
     exact: true,
   })
   await useVersion.click()
@@ -158,7 +161,7 @@ test('选择房间模板并从冻结的开机训练版本建立预测配置', as
   await dialog
     .getByRole('textbox', { name: '预测配置名称' })
     .fill('注塑房 · 早班达标方案')
-  await dialog.getByRole('button', { name: '使用此版本', exact: true }).click()
+  await dialog.getByRole('button', { name: '采用此版本', exact: true }).click()
   expect(keys[0]).toBeTruthy()
   expect(keys[0]).toBe(keys[1])
   expect(keys[2]).not.toBe(keys[1])
@@ -169,8 +172,7 @@ test('选择房间模板并从冻结的开机训练版本建立预测配置', as
       room_id: 'r1',
       prediction_mode: 'startup',
       startup_workflow_version_id: versionSummary.id,
-      half_life_days: 120,
-      serving_sets: first.serving_sets,
+      serving_sets: [['K11']],
     })
   await page.getByRole('combobox', { name: 'OPC UA 实例' }).click()
   await page.getByRole('option', { name: /房间预测服务器/ }).click()
@@ -188,7 +190,11 @@ test('选择房间模板并从冻结的开机训练版本建立预测配置', as
 test('从房间直接创建关机工作流，训练提交失败仍可查看已保存的工作流', async ({
   page,
 }) => {
-  await useRouteFixtures(page, 'light', true, ['ac:view', 'ac:manage'])
+  await useRouteFixtures(page, 'light', true, [
+    'ac:view',
+    'ac:manage',
+    'modeling:publish',
+  ])
   const requests = await fixtures(page)
   await page.route('**/modeling-pipelines/*:run', (route) =>
     route.fulfill({
@@ -205,9 +211,9 @@ test('从房间直接创建关机工作流，训练提交失败仍可查看已�
   await page.getByRole('button', { name: '创建工作流', exact: true }).click()
   const dialog = page.getByRole('dialog')
   await dialog.getByRole('radio', { name: /关机失标/ }).check()
-  await dialog.getByRole('button', { name: '创建并训练' }).click()
+  await dialog.getByRole('button', { name: '创建并绑定' }).click()
   await expect(
-    dialog.getByRole('button', { name: '查看训练记录' }),
+    dialog.getByRole('button', { name: '绑定并训练', exact: true }),
   ).toBeVisible()
   expect(
     requests.filter((item) => item.resource === 'modeling-pipelines'),
@@ -243,7 +249,7 @@ test('空调只读账号能查看无配置房间且不会请求建模数据', as
   })
   await page.goto(previewOrigin + '/ai/hvac/prediction-studio')
   await expect(
-    page.getByText(/查看训练工作流需要分析建模查看权限/),
+    page.getByRole('button', { name: '模型评估', exact: true }),
   ).toBeVisible()
   await expect(page.getByRole('button', { name: '创建工作流' })).toHaveCount(0)
   expect(calls.some((path) => path.includes('modeling'))).toBe(false)
@@ -253,7 +259,11 @@ test('空调只读账号能查看无配置房间且不会请求建模数据', as
 test('房间已分配机组并且没有历史配置时可直接创建模板工作流', async ({
   page,
 }) => {
-  await useRouteFixtures(page, 'light', true, ['ac:view'])
+  await useRouteFixtures(page, 'light', true, [
+    'ac:view',
+    'ac:manage',
+    'modeling:publish',
+  ])
   await fixtures(page)
   await page.route('**/api/v1/platform/ac-models', (route) =>
     route.fulfill({
@@ -264,8 +274,35 @@ test('房间已分配机组并且没有历史配置时可直接创建模板工�
   await page.getByRole('button', { name: '创建工作流', exact: true }).click()
   const dialog = page.getByRole('dialog')
   await expect(dialog.getByRole('radio', { name: /开机达标/ })).toBeChecked()
-  await expect(dialog.getByRole('button', { name: '创建并训练' })).toBeEnabled()
+  await expect(dialog.getByRole('button', { name: '创建并绑定' })).toBeEnabled()
   await expect(
     dialog.getByRole('combobox', { name: '服务组合与样本半衰期' }),
   ).toHaveCount(0)
+})
+
+test('从已绑定房间的工作流创建配置并进入训练评估', async ({ page }) => {
+  await useRouteFixtures(page, 'light', true, [
+    'ac:view',
+    'ac:manage',
+    'modeling:publish',
+  ])
+  const requests = await fixtures(page)
+  await page.goto(previewOrigin + '/ai/hvac/prediction-studio?room=r1')
+  await page.getByRole('button', { name: '绑定工作流并训练' }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog
+    .getByRole('textbox', { name: '预测配置名称' })
+    .fill('房间工作流验收')
+  await dialog.getByRole('button', { name: '绑定并训练', exact: true }).click()
+  await expect
+    .poll(() => requests.find((r) => r.resource === 'ac-models')?.body)
+    .toMatchObject({
+      name: '房间工作流验收',
+      room_id: 'r1',
+      training_pipeline_id: pipeline.id,
+      prediction_mode: 'startup',
+      serving_sets: [['K11']],
+    })
+  await expect(page).toHaveURL(/view=assessment/)
+  await expect(page).toHaveURL(/model=m2/)
 })

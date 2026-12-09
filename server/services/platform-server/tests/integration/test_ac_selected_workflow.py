@@ -1,8 +1,6 @@
 """创建与重训各自产生独立工作流运行，成功版本供房间试算。"""
 
 import uuid
-from collections.abc import AsyncIterator
-from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 from conftest import AppContext
@@ -21,13 +19,16 @@ from integration.hvac_workflow_helpers import (
     workflow_graph,
 )
 from integration.modeling_helpers import create_pipeline, data_of, drive_run
+from integration.test_hvac_duration_templates import (
+    _configured_graph,
+    _shutdown_rows,
+)
 from integration.workflow_training_driver import train_selected_workflow
 from lib.stream import RedisStream, StreamGroup
-from platform_server.apps.hvac.models.ac_model import AcModel
+from platform_server.apps.hvac.models import AcModel, AcModelArtifact
 from platform_server.apps.hvac.services.ac_model_queue import TrainMessage
 from platform_server.apps.hvac.services.ac_model_worker import (
     TrainerOptions,
-    TrainerPool,
     TrainingConsumer,
 )
 from platform_server.apps.hvac.services.ac_source_reader import AcSourceReader
@@ -37,15 +38,6 @@ from platform_server.apps.hvac.services.ac_workflow_training import (
 from platform_server.apps.modeling.schemas.graph import PipelineGraph
 
 pytestmark = pytest.mark.requires_postgres
-
-
-@pytest.fixture
-async def training_stream(redis_url: str) -> AsyncIterator[RedisStream]:
-    stream = RedisStream(url=redis_url, should_delete_on_ack=True)
-    try:
-        yield stream
-    finally:
-        await stream.close()
 
 
 async def _room_pipeline(context: AppContext) -> tuple[Seeded, str]:
@@ -94,6 +86,7 @@ async def test_room_workflow_creation_and_retraining(
         run_id = await train_selected_workflow(context, model_id, trainer)
         runs.add(run_id)
         detail = data_of(await context.client.get(path))
+        assert await context.session.get(AcModelArtifact, model_id) is None
         assert detail["workflow_run_id"] == str(run_id)
         assert detail["status"] == "ready"
         run = data_of(
@@ -153,18 +146,13 @@ async def _failed_retry(
 async def _consume_failed(
     context: AppContext, trainer: WorkflowTrainer, message: TrainMessage
 ) -> None:
-    pool = TrainerPool(lambda: ThreadPoolExecutor(max_workers=1))
     consumer = TrainingConsumer(
         database=context.sessions,
         stream=trainer.stream,
-        pool=pool,
         options=TrainerOptions(trainer.target, 1, 100, 1000, 30, TZ),
         workflow_trainer=trainer,
     )
-    try:
-        await consumer._process(message)
-    finally:
-        pool.shutdown()
+    await consumer._process(message)
 
 
 async def test_same_room_keeps_each_workflows_own_evaluation(
@@ -225,3 +213,137 @@ async def _count_pipeline(context: AppContext, room_id: uuid.UUID) -> str:
         graph.model_dump(mode="json"),
     )
     return str(group_pipeline["id"])
+
+
+async def test_loss_configuration_trains_and_serves_only_its_bound_workflow(
+    app_context: AppContext,
+    ac_source: FakeAcSource,
+    training_stream: RedisStream,
+) -> None:
+    context = app_context
+    seeded = await seed_room(context.session)
+    ac_source.samples = _shutdown_rows()
+    await context.session.commit()
+    flow = await create_pipeline(
+        context.client,
+        "loss-" + uuid.uuid4().hex[:8],
+        _configured_graph("hvac_shutdown_loss", seeded.room_id),
+    )
+    response = await context.client.post(
+        PREFIX + "/ac-models",
+        json={
+            "room_id": str(seeded.room_id),
+            "prediction_mode": "shutdown",
+            "name": "关机流程验证",
+            "training_pipeline_id": flow["id"],
+        },
+    )
+    assert response.status_code == 202, response.text
+    mid = uuid.UUID(data_of(response)["id"])
+    path = f"{PREFIX}/ac-models/{mid}"
+    trainer = WorkflowTrainer(
+        context.sessions,
+        training_stream,
+        StreamGroup(
+            stream="test:loss:" + uuid.uuid4().hex,
+            group="runs",
+            consumer="worker",
+        ),
+    )
+    run_id = await train_selected_workflow(
+        context, mid, trainer, AcSourceReader(source=ac_source, timezone=TZ)
+    )
+    version = data_of(
+        await context.client.get(f"{PREFIX}/modeling-runs/{run_id}")
+    )["published_version_id"]
+    await _assert_loss_version(context, path, seeded, version)
+
+
+async def _assert_loss_version(
+    context: AppContext, path: str, seeded: Seeded, version: object
+) -> None:
+    trial = {
+        "running_set": seeded.serials,
+        "at": "2026-08-07T03:00:00Z",
+        "readings": {
+            k: {"workshop_temp_avg": 23, "workshop_humidity_avg": 55}
+            for k in seeded.serials
+        },
+    }
+    result = data_of(
+        await context.client.post(path + ":predict-shutdown-loss", json=trial)
+    )
+    assert result["status"] == "predicted"
+    assert result["workflow_model_version_id"] == version
+    assert result["predicted_loss_minutes"] == pytest.approx(5)
+    assert (
+        await context.client.put(
+            path + "/workflow-bindings", json={"bindings": []}
+        )
+    ).status_code == 200
+    missing = data_of(
+        await context.client.post(path + ":predict-shutdown-loss", json=trial)
+    )
+    assert missing["status"] == "workflow_unavailable"
+    assert missing["predicted_loss_minutes"] is None
+
+
+async def test_rebinding_keeps_model_id_and_rejects_foreign_room(
+    app_context: AppContext,
+    sign: SignHeaders,
+    training_stream: RedisStream,
+) -> None:
+    context = app_context
+    seeded, first = await _room_pipeline(context)
+    model = data_of(
+        await context.client.post(
+            f"{PREFIX}/ac-models",
+            json=create_body(seeded, training_pipeline_id=first),
+        )
+    )
+    mid = uuid.UUID(model["id"])
+    path = f"{PREFIX}/ac-models/{mid}"
+    trainer = _rebind_trainer(context, training_stream)
+    await train_selected_workflow(context, mid, trainer)
+    current = data_of(await context.client.get(path + "/workflow-bindings"))
+    _, foreign = await _room_pipeline(context)
+    assert (
+        await context.client.post(
+            path + ":retrain", json={"training_pipeline_id": foreign}
+        )
+    ).status_code == 400
+    second = str(seeded.workflows["startup"])
+    denied = await context.client.post(
+        path + ":retrain",
+        headers=sign(["ac:manage"]),
+        json={"training_pipeline_id": second},
+    )
+    assert denied.status_code == 403
+    assert (
+        data_of(await context.client.get(path))["training_pipeline_id"] == first
+    )
+    queued = data_of(
+        await context.client.post(
+            path + ":retrain", json={"training_pipeline_id": second}
+        )
+    )
+    assert queued["id"] == str(mid)
+    assert queued["training_pipeline_id"] == second
+    assert (
+        data_of(await context.client.get(path + "/workflow-bindings"))
+        == current
+    )
+
+
+def _rebind_trainer(
+    context: AppContext, training_stream: RedisStream
+) -> WorkflowTrainer:
+    return WorkflowTrainer(
+        context.sessions,
+        training_stream,
+        StreamGroup(
+            stream="test:rebind:" + uuid.uuid4().hex,
+            group="runs",
+            consumer="worker",
+        ),
+    )

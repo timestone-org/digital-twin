@@ -4,37 +4,25 @@
 """
 
 import asyncio
+import math
 import uuid
 from dataclasses import dataclass, replace
 from datetime import datetime
 from itertools import combinations
 
-from sqlalchemy.ext.asyncio import AsyncSession
-
 from lib.utils.timeutils import utcnow
-from platform_server.apps.hvac.crud import ac_model_artifact_crud
 from platform_server.apps.hvac.datasets import (
     GROUP_TEMPERATURE,
     RAW_MINUTE_METRICS,
 )
 from platform_server.apps.hvac.errors import (
-    ModelArtifactUnusable,
     ModelConfigInvalid,
     ModelNotReady,
-)
-from platform_server.apps.hvac.modeling.artifact import (
-    ArtifactRejected,
-    ModelBundle,
-    load,
-    predict_mixture,
 )
 from platform_server.apps.hvac.modeling.evaluation import set_key
 from platform_server.apps.hvac.modeling.features import (
     StartConditions,
-    build_row,
-    instant_compliance,
 )
-from platform_server.apps.hvac.models import AcModel
 from platform_server.apps.hvac.prediction_modes import require_startup
 from platform_server.apps.hvac.schemas import (
     PredictIn,
@@ -48,22 +36,19 @@ from platform_server.apps.hvac.services import ac_model_service
 from platform_server.apps.hvac.services.ac_compliance_service import (
     effective_compliance,
 )
-from platform_server.apps.hvac.services.ac_room_configuration import (
-    load_configuration,
-    model_matches_configuration,
-)
 from platform_server.apps.hvac.services.ac_startup_frames import (
     is_plausible_celsius,
 )
-from platform_server.apps.hvac.services.ac_startup_rules import ExtractionRules
 from platform_server.apps.hvac.services.ac_workflow import (
     WorkflowInference,
     WorkflowTargets,
     load_targets,
-    supported_startup,
 )
 from platform_server.apps.hvac.services.sessions import Sessions
-from platform_server.apps.hvac.startup_assessment import cold_start_assessment
+from platform_server.apps.modeling.services.jsonshape import as_dict
+from platform_server.apps.modeling.services.workflow_inference import (
+    FrozenRegression,
+)
 
 # 摄氏读数的指标：越出可信区间按缺测处理，与训练、实时读数同一口径
 _CELSIUS_METRICS = frozenset(
@@ -78,10 +63,10 @@ _WORKFLOW_RECOMMEND_TIMEOUT_S = 10.0
 class PredictResult:
     """一次试算的结果。"""
 
-    p10: float
+    p10: float | None
     p50: float
-    p90: float
-    instant_probability: float
+    p90: float | None
+    instant_probability: float | None
     is_in_serving_sets: bool
     # 答话的是这个组合的专属子模型，还是房间共用模型在兜底
     is_dedicated: bool
@@ -91,6 +76,7 @@ class PredictResult:
     effective_at: datetime | None = None
     compliance: tuple[EffectiveComplianceOut, ...] = ()
     workflow_model_version_id: uuid.UUID | None = None
+    training_coverage: int | None = None
 
 
 @dataclass(frozen=True)
@@ -99,10 +85,10 @@ class RecommendEntry:
 
     running_set: tuple[str, ...]
     set_key: str
-    instant_probability: float
-    p10: float
+    instant_probability: float | None
+    p10: float | None
     p50: float
-    p90: float
+    p90: float | None
     is_dedicated: bool
     is_recommended: bool
     is_in_serving_sets: bool = True
@@ -121,80 +107,45 @@ class RecommendResult:
     compliance: tuple[EffectiveComplianceOut, ...] = ()
 
 
-async def predict(
-    session: AsyncSession,
-    model_id: uuid.UUID,
-    payload: PredictIn,
-    *,
-    timezone: str,
-) -> PredictResult:
-    """试算：读工件、算特征、出三分位。
+async def _serving_context(
+    sessions: Sessions, model_id: uuid.UUID, timezone: str
+) -> tuple[WorkflowTargets, list[list[str]]]:
+    async with sessions.session() as session:
+        model = await ac_model_service.get_model(session, model_id)
+        require_startup(model.prediction_mode)
+        targets = await load_targets(session, model_id, timezone)
+        if targets is None:
+            raise ModelNotReady("该预测配置尚未绑定可用的开机工作流版本")
+        return targets, model.serving_sets
 
-    Args: session, model_id, payload, timezone（业务时区，取自配置）。
-    """
-    model, bundle = await _load_bundle(session, model_id, timezone=timezone)
-    at = payload.at or utcnow()
-    payload = payload.model_copy(update={"at": at})
-    running = sorted(set(payload.running_set))
-    unknown = [item for item in running if item not in bundle.serials]
+
+async def _estimate(
+    targets: WorkflowTargets,
+    inference: WorkflowInference | None,
+    payload: PredictIn | RecommendIn,
+    group: list[str],
+) -> tuple[float, FrozenRegression] | None:
+    unknown = sorted(set(group) - set(targets.configuration.members))
     if unknown:
-        raise ModelConfigInvalid(
-            f"组合里有模型不认识的机组：{'、'.join(unknown)}"
-        )
-    found = score_set(bundle, running, payload=payload)
-    if model.trained_at is None:  # pragma: no cover - _load_bundle 已挡
-        raise ModelNotReady("模型还没有一次成功的训练，先训练再试算")
-    return PredictResult(
-        p10=found.p10,
-        p50=found.p50,
-        p90=found.p90,
-        instant_probability=found.instant_probability,
-        is_in_serving_sets=set_key(running)
-        in {set_key(serving) for serving in model.serving_sets},
-        is_dedicated=found.is_dedicated,
-        trained_at=model.trained_at,
-        effective_at=at,
-        compliance=tuple(effective_compliance(bundle.units, at, timezone)),
-        timezone=timezone,
+        raise ModelConfigInvalid(f"开机组合含未知机组：{unknown}")
+    version = targets.for_group("hvac_startup", group)
+    if inference is None or version is None:
+        return None
+    value = await inference.estimate(
+        version, targets.configuration, _conditions_of(payload, group)
     )
+    if value is None or not math.isfinite(value) or value < 0:
+        return None
+    return value, version
 
 
-async def recommend(
-    session: AsyncSession,
-    model_id: uuid.UUID,
-    payload: RecommendIn,
-    *,
-    timezone: str,
-) -> RecommendResult:
-    """同一个起始条件下让全部服务组合同台比，排好序、第一名带推荐标。
-
-    排序口径（AC_MODEL_DESIGN §5.4）：p50 快者优先，再比 p90，
-    最后少开机组优先——同样快就选省电的。
-    Args: session, model_id, payload, timezone（业务时区，取自配置）。
-    """
-    model, bundle = await _load_bundle(session, model_id, timezone=timezone)
-    at = payload.at or utcnow()
-    payload = payload.model_copy(update={"at": at})
-    scored = [
-        score_set(bundle, sorted(set(serving)), payload=payload)
-        for serving in model.serving_sets
-        if all(item in bundle.serials for item in serving)
-    ]
-    if not scored:
-        raise ModelConfigInvalid(
-            "服务组合里的机组都不在训练时的机组清单里，先重训再推荐"
-        )
-    if payload.comparison_units:
-        scored.extend(_extra_entries(bundle, payload, scored))
-    if model.trained_at is None:  # pragma: no cover - _load_bundle 已挡
-        raise ModelNotReady("模型还没有一次成功的训练，先训练再推荐")
-    return RecommendResult(
-        entries=_rank(scored),
-        trained_at=model.trained_at,
-        effective_at=at,
-        compliance=tuple(effective_compliance(bundle.units, at, timezone)),
-        timezone=timezone,
-    )
+def _training_coverage(version: FrozenRegression, key: str) -> int | None:
+    """工作流实际读入的该组合行数；缺少冻结计数时返回空值。"""
+    source = as_dict(version.serving.get("hvac_source"))
+    if "training_group_counts" not in source:
+        return None
+    count = as_dict(source["training_group_counts"]).get(key)
+    return count if isinstance(count, int) and count > 0 else 0
 
 
 async def predict_with_workflow(
@@ -205,29 +156,34 @@ async def predict_with_workflow(
     timezone: str,
     inference: WorkflowInference | None,
 ) -> PredictResult:
-    """先准备内置预测，再在事务外尝试固定工作流。"""
-    payload = payload.model_copy(update={"at": payload.at or utcnow()})
-    async with sessions.session() as session:
-        baseline = await predict(session, model_id, payload, timezone=timezone)
-        targets = (
-            await load_targets(session, model_id, timezone)
-            if inference
-            else None
-        )
-    if targets is None or inference is None or baseline.p50 == 0:
-        return baseline
-    running = sorted(set(payload.running_set))
-    target = targets.for_group("hvac_startup", running)
-    if target is None:
-        return baseline
-    value = await inference.estimate(
-        target, targets.configuration, _conditions_of(payload, running)
+    """使用对应房间与组合的冻结工作流版本进行试算。"""
+    targets, groups = await _serving_context(sessions, model_id, timezone)
+    at = payload.at or utcnow()
+    group = sorted(set(payload.running_set))
+    scored = await _estimate(
+        targets, inference, payload.model_copy(update={"at": at}), group
     )
-    if value is not None and supported_startup(
-        value, baseline.p10, baseline.p90
-    ):
-        return replace(baseline, p50=value, workflow_model_version_id=target.id)
-    return baseline
+    if scored is None:
+        raise ModelNotReady("当前组合没有可用的工作流预测")
+    value, version = scored
+    return PredictResult(
+        p10=None,
+        p50=value,
+        p90=None,
+        instant_probability=None,
+        is_in_serving_sets=any(sorted(g) == group for g in groups),
+        is_dedicated=("hvac_startup", tuple(group)) in targets.targets,
+        trained_at=version.created_at,
+        timezone=timezone,
+        effective_at=at,
+        workflow_model_version_id=version.id,
+        training_coverage=_training_coverage(version, set_key(group)),
+        compliance=tuple(
+            effective_compliance(
+                [u.unit for u in targets.configuration.units], at, timezone
+            )
+        ),
+    )
 
 
 async def recommend_with_workflow(
@@ -238,162 +194,89 @@ async def recommend_with_workflow(
     timezone: str,
     inference: WorkflowInference | None,
 ) -> RecommendResult:
-    """沿用内置区间和瞬时判定，按应用后的 P50 排序。"""
-    payload = payload.model_copy(update={"at": payload.at or utcnow()})
-    async with sessions.session() as session:
-        baseline = await recommend(
-            session, model_id, payload, timezone=timezone
-        )
-        targets = (
-            await load_targets(session, model_id, timezone)
-            if inference
-            else None
-        )
-    if targets is None or inference is None:
-        return baseline
+    """按可用工作流的预测分钟数排序；正式组合优先。"""
+    targets, serving = await _serving_context(sessions, model_id, timezone)
+    at = payload.at or utcnow()
+    payload = payload.model_copy(update={"at": at})
+    configured = {tuple(sorted(g)) for g in serving}
+    units = sorted(set(payload.comparison_units))
+    if not set(units) <= set(targets.configuration.members):
+        raise ModelConfigInvalid("比较范围含其他房间的机组")
+    groups = sorted(
+        configured
+        | {
+            g
+            for size in range(1, len(units) + 1)
+            for g in combinations(units, size)
+        }
+    )
     try:
         async with asyncio.timeout(_WORKFLOW_RECOMMEND_TIMEOUT_S):
-            entries = await asyncio.gather(
+            scores = await asyncio.gather(
                 *(
-                    _workflow_entry(entry, payload, targets, inference)
-                    for entry in baseline.entries
+                    _estimate(targets, inference, payload, list(g))
+                    for g in groups
                 )
             )
-    except TimeoutError:
-        return baseline
-    return replace(baseline, entries=_rank(entries))
-
-
-def _extra_entries(
-    bundle: ModelBundle, payload: RecommendIn, served: list[RecommendEntry]
-) -> list[RecommendEntry]:
-    """对所选机组的非服务组合做同条件试算。"""
-    units = sorted(set(payload.comparison_units))
-    if not set(units).issubset(bundle.serials):
-        raise ModelConfigInvalid("比较范围含训练工件未收录的机组")
-    configured = {row.running_set for row in served}
-    return [
-        replace(
-            score_set(bundle, list(group), payload=payload),
-            is_in_serving_sets=False,
-        )
-        for size in range(1, len(units) + 1)
-        for group in combinations(units, size)
-        if group not in configured
-    ]
-
-
-def _rank(entries: list[RecommendEntry]) -> list[RecommendEntry]:
-    """按达标时长排服务组合，额外试算列在其后。"""
-    ordered = sorted(
+    except TimeoutError as exc:
+        raise ModelNotReady("等待工作流预测超时") from exc
+    entries, trained_at = _rank_workflow_results(
+        groups, scores, targets, configured
+    )
+    return RecommendResult(
         entries,
+        trained_at,
+        timezone,
+        effective_at=at,
+        compliance=tuple(
+            effective_compliance(
+                [u.unit for u in targets.configuration.units], at, timezone
+            )
+        ),
+    )
+
+
+def _rank_workflow_results(
+    groups: list[tuple[str, ...]],
+    scores: list[tuple[float, FrozenRegression] | None],
+    targets: WorkflowTargets,
+    configured: set[tuple[str, ...]],
+) -> tuple[list[RecommendEntry], datetime]:
+    entries: list[RecommendEntry] = []
+    dates: list[datetime] = []
+    for group, score in zip(groups, scores, strict=True):
+        if score is None:
+            continue
+        value, version = score
+        dates.append(version.created_at)
+        entries.append(
+            RecommendEntry(
+                group,
+                set_key(group),
+                None,
+                None,
+                value,
+                None,
+                ("hvac_startup", group) in targets.targets,
+                False,
+                group in configured,
+                version.id,
+            )
+        )
+    if not dates:
+        raise ModelNotReady("该房间没有可用的工作流预测，请核对版本绑定或重训")
+    entries.sort(
         key=lambda row: (
             not row.is_in_serving_sets,
             row.p50,
-            row.p90,
             len(row.running_set),
             row.set_key,
-        ),
-    )
-    return [
-        replace(row, is_recommended=index == 0)
-        for index, row in enumerate(ordered)
-    ]
-
-
-async def _workflow_entry(
-    baseline: RecommendEntry,
-    payload: RecommendIn,
-    targets: WorkflowTargets,
-    inference: WorkflowInference,
-) -> RecommendEntry:
-    running = list(baseline.running_set)
-    target = targets.for_group("hvac_startup", running)
-    if target is None or baseline.p50 == 0:
-        return baseline
-    value = await inference.estimate(
-        target, targets.configuration, _conditions_of(payload, running)
-    )
-    if value is not None and supported_startup(
-        value, baseline.p10, baseline.p90
-    ):
-        return replace(baseline, p50=value, workflow_model_version_id=target.id)
-    return baseline
-
-
-async def _load_bundle(
-    session: AsyncSession, model_id: uuid.UUID, *, timezone: str
-) -> tuple[AcModel, ModelBundle]:
-    """取模型与过完护栏的工件；没训过或工件不可用都在这里拒绝。
-
-    Args: session, model_id。
-    """
-    model = await ac_model_service.get_model(session, model_id)
-    require_startup(model.prediction_mode)
-    stored = await ac_model_artifact_crud.get(session, model_id)
-    if stored is None or model.trained_at is None:
-        raise ModelNotReady("模型还没有一次成功的训练，先训练再试算")
-    try:
-        bundle = load(
-            stored.payload,
-            digest=stored.digest,
-            format_version=stored.format_version,
-            trained_sklearn_version=stored.sklearn_version,
         )
-    except ArtifactRejected as error:
-        raise ModelArtifactUnusable(str(error)) from error
-    configuration = await load_configuration(
-        session, model.room_id, timezone=timezone, rules=ExtractionRules()
     )
-    if not model_matches_configuration(model, configuration):
-        raise ModelNotReady(
-            "季节、达标范围或数据配置已变更，请先重算开机事件并重训模型"
-        )
-    return model, bundle
-
-
-def score_set(
-    bundle: ModelBundle,
-    running: list[str],
-    *,
-    payload: PredictIn | RecommendIn,
-) -> RecommendEntry:
-    """一个组合在给定起始条件下的成绩（推荐标位由调用方定）。
-
-    ⚠ 按工件自己的机组清单拼行，不按房间当前清单：房间变动不改老工件的列。
-    Args: bundle, running（已排序去重）, payload。
-    """
-    conditions = _conditions_of(payload, running)
-    if not cold_start_assessment(bundle.units, bundle.timezone).allows(
-        conditions.started_at
-    ):
-        raise ModelNotReady("这个房间当前季节没有有效达标条件")
-    row = build_row(
-        conditions,
-        units=bundle.units,
-        timezone=bundle.timezone,
+    entries[0] = replace(
+        entries[0], is_recommended=entries[0].is_in_serving_sets
     )
-    known = instant_compliance(
-        conditions, units=bundle.units, timezone=bundle.timezone
-    )
-    pair, is_dedicated = bundle.pair_for(
-        set_key(running), known_compliance=known
-    )
-    if not pair.supports_start(known):
-        raise ModelArtifactUnusable(
-            "模型没有非零时长训练样本，需确认当前已达标或补充样本后重训"
-        )
-    found = predict_mixture(pair, row, known_compliance=known)
-    return RecommendEntry(
-        running_set=tuple(running),
-        set_key=set_key(running),
-        instant_probability=found.instant_probability,
-        p10=found.p10,
-        p50=found.p50,
-        p90=found.p90,
-        is_dedicated=is_dedicated,
-        is_recommended=False,
-    )
+    return entries, max(dates)
 
 
 def _conditions_of(

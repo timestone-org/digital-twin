@@ -5,12 +5,13 @@ from dataclasses import dataclass
 from datetime import datetime
 from statistics import mean
 
-from platform_server.apps.hvac.modeling.artifact import (
+from integration.legacy_hvac.artifact import (
     ModelBundle,
     SealedArtifact,
     load,
     predict_mixture,
 )
+from integration.legacy_hvac.training import TrainedModel, train
 from platform_server.apps.hvac.modeling.curation import curate
 from platform_server.apps.hvac.modeling.evaluation import set_key
 from platform_server.apps.hvac.modeling.features import (
@@ -19,7 +20,6 @@ from platform_server.apps.hvac.modeling.features import (
     instant_compliance,
     prediction_conditions,
 )
-from platform_server.apps.hvac.modeling.training import TrainedModel, train
 from platform_server.apps.hvac.rooms import RoomUnit
 
 _MIN_VALIDATION_ROWS = 5

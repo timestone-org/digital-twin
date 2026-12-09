@@ -2,7 +2,6 @@
 
 import uuid
 from dataclasses import asdict, dataclass
-from datetime import datetime
 from typing import Annotated, Any, Literal, Self
 
 from pydantic import (
@@ -13,10 +12,6 @@ from pydantic import (
     model_validator,
 )
 
-from platform_server.apps.hvac.services.ac_workflow_samples import (
-    EpisodeSample,
-    RoomUnit,
-)
 from platform_server.apps.modeling.operators.base import (
     CONTRACT_FRAME,
     PREFETCHED_KEY,
@@ -112,9 +107,6 @@ class HvacSourceConfig(OperatorConfig):
 class HvacStartupSourceConfig(HvacSourceConfig):
     """读取开机观测，可显式使用已计算的批次。"""
 
-    is_native_training: bool = Field(
-        default=False, title="使用默认开机模型的完整训练特征"
-    )
     precomputed_batch_id: uuid.UUID | None = Field(
         default=None,
         title="已计算的开机批次",
@@ -177,6 +169,10 @@ class HvacSourceContract:
     precomputed_batch_fingerprint: str | None = None
     precomputed_batch_logic_version: int | None = None
     input_mode: ShutdownInputMode = "snapshot"
+    training_window_start: str | None = None
+    training_window_end: str | None = None
+    training_sample_count: int | None = None
+    training_group_counts: dict[str, int] | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -184,18 +180,6 @@ class HvacFrame(Frame):
     """携带来源身份的样本帧。"""
 
     source: HvacSourceContract
-
-
-@dataclass(frozen=True, kw_only=True)
-class StartupTrainingFrame(HvacFrame):
-    """携带与特征行逐条对应的原始开机条件，供默认训练器使用。"""
-
-    batch_id: uuid.UUID
-    window_start: datetime
-    window_end: datetime
-    samples: tuple[EpisodeSample, ...]
-    units: tuple[RoomUnit, ...]
-    timezone: str
 
 
 class _HvacSource(OperatorBase):
@@ -228,9 +212,9 @@ class _HvacSource(OperatorBase):
             fitted["running_set"] = list(source.running_set)
         if source.precomputed_batch_id is None:
             fitted.pop("precomputed_batch_id")
-            fitted.pop("precomputed_batch_fingerprint")
-            fitted.pop("precomputed_batch_logic_version")
-        return fitted
+        return {
+            k: v for k, v in fitted.items() if v is not None or k == "serial"
+        }
 
     def report(self) -> tuple[ReportBlock, ...]:
         frame = self._frame

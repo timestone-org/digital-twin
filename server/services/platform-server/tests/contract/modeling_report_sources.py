@@ -6,7 +6,6 @@ from contract.modeling_report_bdm import bdm_frames, bdm_loads
 from contract.modeling_report_hvac import (
     ROOM_ID,
     hvac_frames,
-    startup_training_frame,
 )
 from platform_server.apps.modeling.operators.base import PREFETCHED_KEY
 from platform_server.apps.modeling.operators.frame import Frame
@@ -19,14 +18,12 @@ def source_frames(wide: Frame, categorical: Frame) -> dict[str, Frame]:
     return {
         **bdm_frames(wide, categorical),
         **hvac_frames(wide),
-        "startup_training": startup_training_frame(wide.row_count),
     }
 
 
 def source_loads(pool: dict[str, Frame]) -> dict[str, tuple[_Case, ...]]:
     """来源算子的最坏配置。Args: pool。"""
     return {
-        "hvac_startup_model": (({"train": pool["startup_training"]}, {}),),
         "bdm_source": bdm_loads(pool),
         **{
             f"{kind}_source": (

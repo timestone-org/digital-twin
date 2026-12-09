@@ -36,7 +36,7 @@ beforeEach(() => {
 })
 const open = () =>
   mount(Workflows, {
-    props: { roomId: room.id },
+    props: { roomId: room.id, models: [] },
     global: {
       stubs: {
         RouterLink: RouterLinkStub,
@@ -68,9 +68,9 @@ it('工作流读取失败可恢复，换工作流重新加载历史，训练后�
   expect(vi.mocked(modeling.listModelingRunHistory).mock.lastCall?.[0]).toBe(
     'second',
   )
-  await clickButton(wrapper, '开始训练')
-  expect(modeling.startModelingRun).toHaveBeenCalledWith('second')
-  expect(vi.mocked(modeling.listModelingRunHistory).mock.calls.length).toBe(3)
+  await clickButton(wrapper, '绑定工作流并训练')
+  expect(wrapper.getComponent(Use).props('pipelineId')).toBe('second')
+  expect(modeling.startModelingRun).not.toHaveBeenCalled()
 })
 it('历史请求和训练失败各给出处理入口', async () => {
   vi.mocked(modeling.listModelingRunHistory).mockRejectedValueOnce(
@@ -82,8 +82,8 @@ it('历史请求和训练失败各给出处理入口', async () => {
   const wrapper = open()
   await flushPromises()
   await clickButton(wrapper, '重试')
-  await clickButton(wrapper, '开始训练')
-  expect(wrapper.text()).toContain('请在训练记录核对提交结果')
+  await clickButton(wrapper, '绑定工作流并训练')
+  expect(wrapper.findComponent(Use).exists()).toBe(true)
   await clickButton(wrapper, '查看结果')
   expect(
     wrapper.findComponent({ name: 'Dialog' }).exists() ||
@@ -94,7 +94,7 @@ it('从明确版本采用模型，返回配置身份供页面跳转', async () =
   const wrapper = open()
   await flushPromises()
   await clickButton(wrapper, '用于房间预测')
-  expect(wrapper.getComponent(Use).props('run').published_version_id).toBe(
+  expect(wrapper.getComponent(Use).props('run')?.published_version_id).toBe(
     'version-1',
   )
   wrapper.getComponent(Use).vm.$emit('close')

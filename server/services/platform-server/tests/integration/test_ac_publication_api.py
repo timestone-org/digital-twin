@@ -16,11 +16,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from integration.ac_model_helpers import (
     MISSING_ID,
     PREFIX,
+    TRAIN_PERMISSIONS,
     SignHeaders,
     create_model,
     seed_room,
 )
-from platform_server.apps.hvac.catalog import AC_MANAGE, AC_VIEW
+from platform_server.apps.hvac.catalog import AC_VIEW
 from platform_server.apps.hvac.services.ac_publication_service import due_models
 from platform_server.opcua import OpcuaCallFailed
 
@@ -66,7 +67,11 @@ async def _seeded_model(
 ) -> tuple[dict[str, Any], list[str]]:
     """建一个带两个服务组合的模型，返回它与两个组合的 set_key。"""
     seeded = await seed_room(session)
-    model = await create_model(client, sign([AC_MANAGE]), seeded)
+    model = await create_model(
+        client,
+        sign(TRAIN_PERMISSIONS),
+        seeded,
+    )
     keys = ["+".join(sorted(seeded.serials)), seeded.serials[0]]
     return model, sorted(keys)
 
@@ -115,7 +120,7 @@ async def test_saving_binds_every_point_and_reports_full_binding(
             ],
             is_enabled=True,
         ),
-        headers=sign([AC_MANAGE]),
+        headers=sign(TRAIN_PERMISSIONS),
     )
     assert response.status_code == OK, response.text
     data = response.json()["data"]
@@ -143,7 +148,7 @@ async def test_a_partly_bound_model_lists_what_is_missing(
             recommendation_node_id=str(region),
             set_bindings=[{"set_key": keys[0], "node_id": str(first)}],
         ),
-        headers=sign([AC_MANAGE]),
+        headers=sign(TRAIN_PERMISSIONS),
     )
     assert response.status_code == OK, response.text
     data = response.json()["data"]
@@ -170,7 +175,7 @@ async def test_a_model_without_the_region_point_is_not_fully_bound(
                 for key, node in zip(keys, nodes, strict=True)
             ]
         ),
-        headers=sign([AC_MANAGE]),
+        headers=sign(TRAIN_PERMISSIONS),
     )
     assert response.status_code == OK, response.text
     assert response.json()["data"]["is_fully_bound"] is False
@@ -192,7 +197,7 @@ async def test_saving_rejects_a_wrong_data_type_on_the_region_point(
     response = await app_client.put(
         _path(model["id"]),
         json=_body(recommendation_node_id=str(region)),
-        headers=sign([AC_MANAGE]),
+        headers=sign(TRAIN_PERMISSIONS),
     )
     assert response.status_code == UNPROCESSABLE, response.text
     assert "string" in response.json()["message"]
@@ -211,7 +216,7 @@ async def test_saving_rejects_a_wrong_data_type_on_a_set_point(
     response = await app_client.put(
         _path(model["id"]),
         json=_body(set_bindings=[{"set_key": keys[0], "node_id": str(node)}]),
-        headers=sign([AC_MANAGE]),
+        headers=sign(TRAIN_PERMISSIONS),
     )
     assert response.status_code == UNPROCESSABLE, response.text
 
@@ -229,7 +234,7 @@ async def test_saving_rejects_a_node_that_is_not_writable(
     response = await app_client.put(
         _path(model["id"]),
         json=_body(recommendation_node_id=str(region)),
-        headers=sign([AC_MANAGE]),
+        headers=sign(TRAIN_PERMISSIONS),
     )
     assert response.status_code == UNPROCESSABLE, response.text
 
@@ -242,7 +247,7 @@ async def test_saving_rejects_a_node_that_no_longer_exists(
     response = await app_client.put(
         _path(model["id"]),
         json=_body(recommendation_node_id=str(uuid.uuid4())),
-        headers=sign([AC_MANAGE]),
+        headers=sign(TRAIN_PERMISSIONS),
     )
     assert response.status_code == UNPROCESSABLE, response.text
 
@@ -260,7 +265,7 @@ async def test_saving_rejects_a_set_that_is_not_a_serving_set(
     response = await app_client.put(
         _path(model["id"]),
         json=_body(set_bindings=[{"set_key": "K99+K98", "node_id": str(node)}]),
-        headers=sign([AC_MANAGE]),
+        headers=sign(TRAIN_PERMISSIONS),
     )
     assert response.status_code == UNPROCESSABLE, response.text
 
@@ -283,7 +288,7 @@ async def test_saving_rejects_the_same_point_twice_in_one_payload(
                 {"set_key": keys[1], "node_id": str(node)},
             ]
         ),
-        headers=sign([AC_MANAGE]),
+        headers=sign(TRAIN_PERMISSIONS),
     )
     assert response.status_code == UNPROCESSABLE, response.text
 
@@ -300,7 +305,7 @@ async def test_saving_rejects_a_point_another_model_already_writes(
     而两边的日志都报成功。
     """
     seeded = await seed_room(db_session)
-    manager = sign([AC_MANAGE])
+    manager = sign(TRAIN_PERMISSIONS)
     first = await create_model(app_client, manager, seeded, name="模型甲")
     second = await create_model(app_client, manager, seeded, name="模型乙")
     region = uuid.uuid4()
@@ -330,7 +335,7 @@ async def test_saving_fails_loudly_when_opcua_is_unreachable(
     response = await app_client.put(
         _path(model["id"]),
         json=_body(recommendation_node_id=str(uuid.uuid4())),
-        headers=sign([AC_MANAGE]),
+        headers=sign(TRAIN_PERMISSIONS),
     )
     assert response.status_code == SERVICE_UNAVAILABLE, response.text
 
@@ -350,7 +355,7 @@ async def test_switching_instance_replaces_every_binding(
     old_node, new_node = uuid.uuid4(), uuid.uuid4()
     node_writer.add(INSTANCE, old_node, data_type="double")
     node_writer.add(other, new_node, data_type="double")
-    manager = sign([AC_MANAGE])
+    manager = sign(TRAIN_PERMISSIONS)
     await app_client.put(
         _path(model["id"]),
         json=_body(
@@ -383,7 +388,7 @@ async def test_a_binding_whose_set_left_the_model_is_kept_but_flagged(
     ⚠ 悄悄删掉的话，用户把组合改回去时会发现绑定没了，还以为自己没配过。
     """
     seeded = await seed_room(db_session)
-    manager = sign([AC_MANAGE])
+    manager = sign(TRAIN_PERMISSIONS)
     model = await create_model(app_client, manager, seeded)
     both = "+".join(sorted(seeded.serials))
     node = uuid.uuid4()
@@ -416,7 +421,7 @@ async def test_delete_is_idempotent(
     model, _ = await _seeded_model(app_client, db_session, sign)
     region = uuid.uuid4()
     node_writer.add(INSTANCE, region, data_type="string")
-    manager = sign([AC_MANAGE])
+    manager = sign(TRAIN_PERMISSIONS)
     await app_client.put(
         _path(model["id"]),
         json=_body(recommendation_node_id=str(region)),
@@ -438,7 +443,7 @@ async def test_deleting_the_model_takes_the_publication_with_it(
     model, keys = await _seeded_model(app_client, db_session, sign)
     node = uuid.uuid4()
     node_writer.add(INSTANCE, node, data_type="double")
-    manager = sign([AC_MANAGE])
+    manager = sign(TRAIN_PERMISSIONS)
     await app_client.put(
         _path(model["id"]),
         json=_body(set_bindings=[{"set_key": keys[0], "node_id": str(node)}]),
@@ -492,10 +497,16 @@ async def test_shutdown_only_binding_survives_a_legacy_save(
     node_writer: FakeNodes,
 ) -> None:
     """失标点可独立使用，旧客户端保存不会解绑，显式 null 解绑。"""
-    model, _ = await _seeded_model(app_client, db_session, sign)
+    model = await create_model(
+        app_client,
+        sign(),
+        await seed_room(db_session),
+        prediction_mode="shutdown",
+        serving_sets=[],
+    )
     node = uuid.uuid4()
     node_writer.add(INSTANCE, node, data_type="double")
-    headers = sign([AC_MANAGE])
+    headers = sign(TRAIN_PERMISSIONS)
     path = _path(model["id"])
     for payload in (
         _body(shutdown_loss_node_id=str(node), is_enabled=True),
@@ -532,10 +543,16 @@ async def test_shutdown_node_shares_numeric_node_ownership(
     node_writer: FakeNodes,
 ) -> None:
     """全停点位与组合点位互斥，换实例的旧客户端不会沿用旧节点。"""
-    first, _ = await _seeded_model(app_client, db_session, sign)
+    first = await create_model(
+        app_client,
+        sign(),
+        await seed_room(db_session),
+        prediction_mode="shutdown",
+        serving_sets=[],
+    )
     second, keys = await _seeded_model(app_client, db_session, sign)
     node = uuid.uuid4()
-    path, headers = _path(first["id"]), sign([AC_MANAGE])
+    path, headers = _path(first["id"]), sign(TRAIN_PERMISSIONS)
     node_writer.add(INSTANCE, node, data_type="string")
     payload = _body(shutdown_loss_node_id=str(node), is_enabled=True)
     wrong_type = await app_client.put(path, json=payload, headers=headers)

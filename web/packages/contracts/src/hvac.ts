@@ -422,13 +422,13 @@ export interface ModelPredictInput {
 export interface ModelPredictResult {
   selection_model_id?: string | null
   workflow_model_version_id?: string | null
-  p10: number
+  p10: number | null
   p50: number
-  p90: number
-  interval_width_minutes: number
+  p90: number | null
+  interval_width_minutes: number | null
   /** 开机即达标（时长 0）的概率，0~1。 */
-  instant_probability: number
-  reliability: ModelReliability
+  instant_probability: number | null
+  reliability: ModelReliability | null
   is_in_serving_sets: boolean
   /** 真 = 组合专属子模型在答话；假 = 组合样本不足，房间共用模型兜底。 */
   is_dedicated: boolean
@@ -452,12 +452,12 @@ export interface ModelRecommendEntry {
   workflow_model_version_id?: string | null
   running_set: string[]
   set_key: string
-  p10: number
+  p10: number | null
   p50: number
-  p90: number
-  interval_width_minutes: number
-  instant_probability: number
-  reliability: ModelReliability
+  p90: number | null
+  interval_width_minutes: number | null
+  instant_probability: number | null
+  reliability: ModelReliability | null
   is_dedicated: boolean
   /** 排序：p50 快者优先 → p90 → 少开机组；第一名为真。 */
   is_recommended: boolean

@@ -4,6 +4,7 @@ import sys
 import uuid
 from collections.abc import AsyncIterator, Collection
 from dataclasses import dataclass
+from datetime import datetime
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -19,11 +20,6 @@ from platform_server.apps.modeling.operators import (
     CHANNEL_BINARY,
     OperatorError,
 )
-from platform_server.apps.modeling.operators.hvac_default import (
-    HvacStartupModel,
-    StartupEvidence,
-    StartupModelConfig,
-)
 from platform_server.apps.modeling.services.inference_task import (
     ArtifactIdentity,
 )
@@ -33,10 +29,7 @@ __all__ = [
     "MODELING_PUBLISH",
     "MODELING_VIEW",
     "FrozenRegression",
-    "HvacStartupModel",
     "OperatorError",
-    "StartupEvidence",
-    "StartupModelConfig",
     "lock_regressions",
     "regressions_by_id",
     "regressions_for_scope",
@@ -57,6 +50,8 @@ class FrozenRegression:
     pipeline_id: uuid.UUID
     evaluation_mae: float | None
     evaluation_rmse: float | None
+    created_at: datetime
+    run_id: uuid.UUID
 
 
 def _freeze(
@@ -88,6 +83,8 @@ def _freeze(
         row.pipeline_id,
         _error_metric(row.metrics_json.get("mae")),
         _error_metric(row.metrics_json.get("rmse")),
+        row.created_at,
+        row.run_id,
     )
 
 

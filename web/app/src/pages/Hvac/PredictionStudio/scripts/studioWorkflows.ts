@@ -1,11 +1,11 @@
 /** @fileoverview 从空调模板创建房间工作流，并按观测源房间查找工作流。 */
-import type { AcModel, ModelingPipelineSummary, Room } from '@dt/contracts'
+import type { ModelingPipelineSummary, Room } from '@dt/contracts'
 import { createModelingPipeline, listModelingPipelines } from '@/api/modeling'
 import { HVAC_TEMPLATES } from '@/pages/Modeling/Pipelines/scripts/hvacTemplates'
 
 export const PREDICTION_TARGETS = [
   {
-    value: 'hvac_startup_default',
+    value: 'hvac_startup',
     label: '开机达标',
     hint: '从开机到温湿度进入达标范围',
   },
@@ -42,8 +42,6 @@ interface WorkflowInput {
   target: PredictionTarget
   name: string
   nonce: string
-  reference: AcModel | undefined
-  servingSets?: string[][]
   batchId: string
 }
 
@@ -62,15 +60,6 @@ export async function createStudioWorkflow(input: WorkflowInput) {
   for (const node of graph.nodes) {
     if (node.id === 's')
       node.config = { ...node.config, ...sourceSettings(input) }
-    if (node.id === 'm' && input.target === 'hvac_startup_default') {
-      node.config = {
-        ...node.config,
-        serving_sets: input.reference?.serving_sets ?? input.servingSets ?? [],
-        ...(input.reference
-          ? { half_life_days: input.reference.half_life_days }
-          : {}),
-      }
-    }
   }
   return createModelingPipeline({
     name: input.name,

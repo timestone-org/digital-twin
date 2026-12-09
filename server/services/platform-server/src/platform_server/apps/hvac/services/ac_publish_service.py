@@ -44,12 +44,10 @@ from platform_server.apps.hvac.services.ac_live_readings import (
 )
 from platform_server.apps.hvac.services.ac_model_predictor import (
     RecommendResult,
+    recommend_with_workflow,
 )
 from platform_server.apps.hvac.services.ac_publication_service import (
     PublicationView,
-)
-from platform_server.apps.hvac.services.ac_selected_prediction import (
-    selected_recommend,
 )
 from platform_server.apps.hvac.services.ac_source_reader import AcSourceReader
 from platform_server.apps.hvac.services.ac_workflow import WorkflowInference
@@ -217,17 +215,12 @@ async def _startup_plan(
     if conditions is None:
         return _degraded(view, reason="回看窗没有房间温湿度实测")
     try:
-        sample = (
-            live.units[0].sampled_at
-            if len(live.units) == 1 and live.units[0].is_running
-            else None
-        )
-        result = await selected_recommend(
+        result = await recommend_with_workflow(
             database,
             view.publication.model_id,
             conditions,
-            (timezone, inference),
-            sample,
+            timezone=timezone,
+            inference=inference,
         )
     except AppError as error:
         return _degraded(view, reason=str(error))

@@ -1,5 +1,6 @@
 """空调来源的特征帧契约。"""
 
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Literal
@@ -95,7 +96,7 @@ def test_single_unit_source_uses_only_exact_observations() -> None:
     assert frame.values_of("worst_temp_over") == [3.0, 3.0]
     assert frame.values_of("run_K02") == [0.0, 0.0]
     assert "idle_minutes" not in frame.keys
-    assert frame.source == source
+    assert frame.source == replace(source, training_group_counts={"K01": 2})
 
 
 def test_shutdown_history_requires_a_bounded_past_window() -> None:

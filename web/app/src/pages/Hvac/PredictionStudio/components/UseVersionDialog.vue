@@ -1,18 +1,24 @@
 <script setup lang="ts">
 /** @fileoverview 直接使用已训练的固定版本创建房间预测配置。 */
 import { computed, onBeforeUnmount, ref } from 'vue'
-import { type ModelingRunSummary } from '@dt/contracts'
+import { type AcModel, type ModelingRunSummary } from '@dt/contracts'
 import {
   DtButton,
   DtCheckbox,
   DtInput,
+  DtSelect,
   DtModal,
   DtNotice,
   DtPageState,
 } from '@dt/ui'
 import { newIdempotencyKey } from '@/api/idempotency'
-import { createAcModel, getStartupBatches } from '@/api/hvac'
-import { getModelingRun } from '@/api/modeling'
+import {
+  adoptAcVersion,
+  retrainAcModel,
+  createAcModel,
+  getStartupBatches,
+} from '@/api/hvac'
+import { getModelingPipeline, getModelingRun } from '@/api/modeling'
 import { describeError } from '@/composables/useAsyncList'
 import { useRacedFetch } from '@/composables/useRacedFetch'
 import PlanCombination from '@/features/hvac/PlanCombination.vue'
@@ -22,10 +28,16 @@ import {
 } from '../scripts/frozenPrediction'
 const props = defineProps<{
   roomId: string
-  run: ModelingRunSummary
+  run?: ModelingRunSummary | undefined
+  pipelineId: string
+  models: readonly AcModel[]
   workflowName: string
 }>()
-const emit = defineEmits<{ close: []; created: [id: string] }>()
+const emit = defineEmits<{
+  close: []
+  created: [id: string]
+  trainingStarted: [id: string]
+}>()
 const name = ref('')
 const loading = ref(true)
 const saving = ref(false)
@@ -34,7 +46,17 @@ const warnings = ref('')
 const frozen = ref<ReturnType<typeof frozenPrediction> | null>(null)
 const offered = ref<string[][]>([])
 const chosen = ref<string[][]>([])
-const version = computed(() => props.run.published_version_id)
+const version = computed(() => props.run?.published_version_id)
+const destination = ref('')
+const options = computed(() => [
+  { value: '', label: '新建预测配置' },
+  ...props.models
+    .filter(
+      (m) =>
+        m.prediction_mode !== (frozen.value?.startup ? 'shutdown' : 'startup'),
+    )
+    .map((m) => ({ value: m.id, label: m.name })),
+])
 const read = useRacedFetch()
 const keyOf = (group: string[]) => JSON.stringify([...group].sort())
 function add(group: string[]): void {
@@ -49,51 +71,56 @@ function pick(group: string[], checked: boolean): void {
   else
     chosen.value = chosen.value.filter((item) => keyOf(item) !== keyOf(group))
 }
+async function loadTrainingScope(signal: AbortSignal) {
+  const run = props.run
+    ? await getModelingRun(props.run.id, signal)
+    : await getModelingPipeline(props.pipelineId, signal)
+  const context = frozenPrediction(run.graph, props.roomId)
+  if (!context.startup || context.sets.length)
+    return { context, groups: context.sets, warning: '' }
+  try {
+    const result = await getStartupBatches(props.roomId, {
+      includeSourceRange: false,
+      signal,
+    })
+    return {
+      context,
+      groups: result.coverage.map((item) => item.running_set),
+      warning: '',
+    }
+  } catch (ex) {
+    return {
+      context,
+      groups: [],
+      warning: '无法读取观测组合，可手动添加。' + describeError(ex),
+    }
+  }
+}
 function load(): void {
   name.value ||= Array.from(props.workflowName).slice(0, 64).join('')
   loading.value = true
   error.value = ''
   warnings.value = ''
-  void read.run(
-    async (signal) => {
-      const run = await getModelingRun(props.run.id, signal)
-      const context = frozenPrediction(run.graph, props.roomId)
-      if (!context.startup || context.sets.length)
-        return { context, groups: context.sets, warning: '' }
-      try {
-        const result = await getStartupBatches(props.roomId, {
-          includeSourceRange: false,
-          signal,
-        })
-        return {
-          context,
-          groups: result.coverage.map((item) => item.running_set),
-          warning: '',
-        }
-      } catch (ex) {
-        return {
-          context,
-          groups: [],
-          warning: '无法读取观测组合，可手动添加。' + describeError(ex),
-        }
-      }
+  void read.run(loadTrainingScope, {
+    ok: (result) => {
+      frozen.value = result.context
+      const bound = props.models.filter(
+        (m) => m.training_pipeline_id === props.pipelineId,
+      )
+      if (!props.run && bound.length === 1)
+        destination.value = bound[0]?.id ?? ''
+      offered.value = [...result.groups]
+      chosen.value = [...result.context.sets]
+      warnings.value = result.warning
     },
-    {
-      ok: (result) => {
-        frozen.value = result.context
-        offered.value = [...result.groups]
-        chosen.value = [...result.context.sets]
-        warnings.value = result.warning
-      },
-      fail: (ex) => {
-        error.value =
-          ex instanceof IncompatiblePrediction ? ex.message : describeError(ex)
-      },
-      settled: () => {
-        loading.value = false
-      },
+    fail: (ex) => {
+      error.value =
+        ex instanceof IncompatiblePrediction ? ex.message : describeError(ex)
     },
-  )
+    settled: () => {
+      loading.value = false
+    },
+  })
 }
 let attempt: { payload: string; key: string } | null = null
 function submissionKey(body: unknown): string {
@@ -105,33 +132,60 @@ function submissionKey(body: unknown): string {
 const valid = computed(
   () =>
     frozen.value &&
-    version.value &&
-    name.value.trim() &&
-    (!frozen.value.startup || chosen.value.length),
+    (!props.run || version.value) &&
+    (destination.value ||
+      (name.value.trim() && (!frozen.value.startup || chosen.value.length))),
 )
+async function useExisting(id: string) {
+  if (version.value)
+    await adoptAcVersion(
+      id,
+      version.value,
+      submissionKey({ id: id, version: version.value }),
+    )
+  else
+    await retrainAcModel(
+      id,
+      submissionKey({ id: id, pipeline: props.pipelineId }),
+      props.pipelineId,
+    )
+}
+function notifySaved(id: string) {
+  if (version.value) emit('created', id)
+  else emit('trainingStarted', id)
+}
 async function save(): Promise<void> {
-  if (!valid.value || !frozen.value || !version.value || saving.value) return
+  if (!valid.value || !frozen.value || saving.value) return
   saving.value = true
   error.value = ''
   try {
+    if (destination.value) {
+      await useExisting(destination.value)
+      notifySaved(destination.value)
+      return
+    }
+    const source = version.value
+      ? frozen.value.startup
+        ? { startup_workflow_version_id: version.value }
+        : { shutdown_workflow_version_id: version.value }
+      : { training_pipeline_id: props.pipelineId }
     const binding = frozen.value.startup
       ? {
           prediction_mode: 'startup' as const,
-          startup_workflow_version_id: version.value,
+
           serving_sets: chosen.value,
-          half_life_days: frozen.value.halfLife,
         }
       : {
           prediction_mode: 'shutdown' as const,
-          shutdown_workflow_version_id: version.value,
         }
     const body = {
       room_id: props.roomId,
       name: name.value.trim(),
       ...binding,
+      ...source,
     }
     const created = await createAcModel(body, submissionKey(body))
-    emit('created', created.id)
+    notifySaved(created.id)
   } catch (ex) {
     error.value = describeError(ex)
   } finally {
@@ -144,8 +198,8 @@ onBeforeUnmount(read.cancel)
 <template>
   <DtModal
     :model-value="true"
-    title="用于房间预测"
-    description="使用本次训练的固定版本创建预测配置，可继续关联 OPC UA 点位。"
+    :title="run ? '采用工作流版本' : '绑定工作流并训练'"
+    :description="workflowName"
     width="36rem"
     @update:model-value="!saving && emit('close')"
   >
@@ -158,18 +212,24 @@ onBeforeUnmount(read.cancel)
         </DtButton>
       </DtNotice>
       <template v-if="frozen">
+        <DtSelect
+          v-model="destination"
+          label="房间预测配置"
+          :options="options"
+          :disabled="saving"
+        />
         <DtInput
+          v-if="!destination"
           v-model="name"
           label="预测配置名称"
           :disabled="saving"
           required
           maxlength="64"
         />
-        <fieldset v-if="frozen.startup" :disabled="saving">
+        <fieldset v-if="!destination && frozen.startup" :disabled="saving">
           <legend class="mb-2 text-sm font-medium">用于推荐的开机组合</legend>
           <p v-if="frozen.sets.length" class="text-sm text-text-secondary">
-            {{ chosen.map((item) => item.join(' + ')).join('、') }} · 半衰期
-            {{ frozen.halfLife }} 天
+            {{ chosen.map((item) => item.join(' + ')).join('、') }}
           </p>
           <template v-else>
             <DtNotice v-if="warnings" intent="warning">
@@ -202,7 +262,7 @@ onBeforeUnmount(read.cancel)
         :loading="saving"
         @click="save"
       >
-        使用此版本
+        {{ run ? '采用此版本' : '绑定并训练' }}
       </DtButton>
     </template>
   </DtModal>

@@ -6,8 +6,6 @@ at-least-once（docs/agents/runtime-resilience.md §5）。
 """
 
 import asyncio
-from collections.abc import Callable
-from concurrent.futures import BrokenExecutor, Executor, ProcessPoolExecutor
 from dataclasses import dataclass
 from functools import partial
 
@@ -27,60 +25,13 @@ from platform_server.apps.hvac.model_statuses import (
 )
 from platform_server.apps.hvac.models import AcModel
 from platform_server.apps.hvac.services import ac_dispatch, ac_model_queue
-from platform_server.apps.hvac.services.ac_model_trainer import (
-    TRAIN_RUN_FAILED,
-    TRAIN_RUN_NOT_REQUESTED,
-    TRAIN_RUN_ORPHANED,
-    TRAIN_RUN_RETAINED,
-    TRAIN_RUN_TRAINED,
-    TrainRun,
-    mark_failed,
-    run_training,
-)
+from platform_server.apps.hvac.services.ac_model_trainer import mark_failed
 from platform_server.apps.hvac.services.ac_workflow_training import (
     WorkflowTrainer,
 )
 from platform_server.apps.hvac.services.sessions import Sessions
 
 _logger = get_logger("platform.hvac.ac_model_worker")
-
-
-class TrainerPool:
-    """训练用的进程池，超时或整池损坏后换新。
-
-    ⚠ `ProcessPoolExecutor` 没有公开的「杀掉在跑任务」的口：cancel 只对还没
-    开跑的生效，`shutdown(cancel_futures=True)` 也一样。超时被掐断的拟合会
-    继续在子进程里烧 CPU，而单工池的下一个任务要排在它后面——僵尸拟合等于
-    把训练面整个堵死。唯一的出路是杀进程、换新池；`_processes` 是私有面，
-    sklearn 拟合无副作用，杀了没有半成品要收拾。
-    """
-
-    def __init__(self, factory: Callable[[], Executor] | None = None) -> None:
-        self._factory = factory or (lambda: ProcessPoolExecutor(max_workers=1))
-        self._executor = self._factory()
-
-    @property
-    def executor(self) -> Executor:
-        """当前可用的执行器。"""
-        return self._executor
-
-    def recycle(self) -> None:
-        """杀掉旧池里的子进程并换新池。超时与整池损坏都走它。"""
-        old = self._executor
-        self._executor = self._factory()
-        self._terminate(old)
-
-    def shutdown(self) -> None:
-        """进程收摊时释放当前池。"""
-        self._terminate(self._executor)
-
-    @staticmethod
-    def _terminate(executor: Executor) -> None:
-        # ⚠ 先拍成列表再遍历：池坏掉时管理线程正在清这本字典，边清边遍历会抛
-        # 「dictionary changed size」，而这一句正跑在消费循环的异常出口上
-        for process in list(getattr(executor, "_processes", {}).values()):
-            process.kill()
-        executor.shutdown(wait=False, cancel_futures=True)
 
 
 @dataclass(frozen=True)
@@ -107,14 +58,12 @@ class TrainingConsumer:
         *,
         database: Sessions,
         stream: StreamLike,
-        pool: TrainerPool,
         options: TrainerOptions,
-        workflow_trainer: WorkflowTrainer | None = None,
+        workflow_trainer: WorkflowTrainer,
     ) -> None:
         self._workflow_trainer = workflow_trainer
         self._database = database
         self._stream = stream
-        self._pool = pool
         self._options = options
         self._is_stopping = False
         self._idle = asyncio.Event()
@@ -226,34 +175,12 @@ class TrainingConsumer:
         """
         try:
             async with asyncio.timeout(self._options.train_timeout_s):
-                batch_id = message.precomputed_batch_id
-                if self._workflow_trainer is not None:
-                    batch_id = await self._workflow_trainer.prepare(message)
-                run = await run_training(
-                    self._database,
-                    executor=self._pool.executor,
-                    timezone=self._options.timezone,
-                    model_id=message.model_id,
-                    precomputed_batch_id=batch_id,
+                await self._workflow_trainer.train(
+                    message, self._options.timezone
                 )
         except TimeoutError:
-            # ⚠ 掐断的只是等待，拟合还在子进程里烧：必须杀进程换池，
-            # 否则单工池被僵尸拟合占着，下一次训练永远排不上
-            self._pool.recycle()
             reason = f"训练超过 {self._options.train_timeout_s:.0f} 秒被掐断"
             await self._record_failure(message, reason=reason)
-            return
-        except BrokenExecutor as error:
-            # ⚠ 子进程猝死（如它自己 import 就炸）会把整池永久标记为坏：不换
-            # 池，这个 worker 进程往后每一次 submit 都秒抛，训练面就此哑掉
-            self._pool.recycle()
-            _logger.error(
-                "ac_model_pool_broken",
-                "训练子进程猝死，已换新池",
-                model_id=str(message.model_id),
-                error=error,
-            )
-            await self._record_failure(message, reason=str(error))
             return
         except Exception as error:
             _logger.error(
@@ -264,56 +191,22 @@ class TrainingConsumer:
             )
             await self._record_failure(message, reason=str(error))
             return
-        self._log_run(message, run)
-
-    @staticmethod
-    def _log_run(message: ac_model_queue.TrainMessage, run: TrainRun) -> None:
-        """按这一次训练真实的去向记一条日志。
-
-        ⚠ 训完/拒训/孤儿必须是三个 event：混成一条，卡住的模型在日志里
-        与训通的一模一样（同 ac_startup_worker 的教训）。
-        Args: message, run。
-        """
-        if run.outcome == TRAIN_RUN_NOT_REQUESTED:
-            _logger.info(
-                "ac_model_train_not_requested",
-                "仅关机预测配置已跳过开机训练消息",
-                model_id=str(message.model_id),
-            )
-            return
-        if run.outcome == TRAIN_RUN_TRAINED:
-            _logger.info(
-                "ac_model_train_done",
-                "训练完成",
-                model_id=str(message.model_id),
-            )
-        elif run.outcome == TRAIN_RUN_RETAINED:
-            _logger.info(
-                "ac_model_candidate_retained",
-                "候选未替换现用空调模型",
-                model_id=str(message.model_id),
-                reason=run.reason,
-            )
-        elif run.outcome == TRAIN_RUN_FAILED:
-            _logger.warning(
-                "ac_model_train_rejected",
-                "训练失败已落库",
-                model_id=str(message.model_id),
-                reason=run.reason,
-            )
-        elif run.outcome == TRAIN_RUN_ORPHANED:
-            _logger.warning(
-                "ac_model_train_orphaned",
-                "模型已不存在，消息丢弃",
-                model_id=str(message.model_id),
-                reason=run.reason,
-            )
+        _logger.info(
+            "ac_workflow_training_completed",
+            "工作流训练派发已处理",
+            model_id=str(message.model_id),
+        )
 
     async def _record_failure(
         self, message: ac_model_queue.TrainMessage, *, reason: str
     ) -> None:
         try:
-            await mark_failed(self._database, message.model_id, reason=reason)
+            await mark_failed(
+                self._database,
+                message.model_id,
+                dispatch_id=message.dispatch_id,
+                reason=reason,
+            )
         # 连失败都记不下来时只剩日志，但循环必须活着
         except Exception as error:  # pragma: no cover - 依赖库同时不可用
             _logger.error(

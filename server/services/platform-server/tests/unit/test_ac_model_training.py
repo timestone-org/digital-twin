@@ -10,25 +10,25 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import pytest
-
-from platform_server.apps.hvac.modeling.artifact import (
+from integration.legacy_hvac.artifact import (
     FORMAT_VERSION,
     ArtifactRejected,
     load,
     predict_mixture,
     predict_quantiles,
 )
-from platform_server.apps.hvac.modeling.estimators import DurationForest
-from platform_server.apps.hvac.modeling.features import (
-    EpisodeSample,
-    StartConditions,
-    build_row,
-)
-from platform_server.apps.hvac.modeling.training import (
+from integration.legacy_hvac.estimators import DurationForest
+from integration.legacy_hvac.training import (
     MIN_SAMPLES,
     InsufficientSamples,
     TrainedModel,
     train,
+)
+
+from platform_server.apps.hvac.modeling.features import (
+    EpisodeSample,
+    StartConditions,
+    build_row,
 )
 from unit.test_ac_model_features import TZ, UNITS
 

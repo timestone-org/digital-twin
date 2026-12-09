@@ -15,6 +15,7 @@ from unit.database_fakes import MakerSessions
 from unit.opcua_fakes import FakeNodeWriter
 from unit.source_fakes import FakeAcSource
 
+from integration import legacy_ac_trainer as ac_model_trainer
 from integration.ac_seasonal_helpers import (
     SeasonalModel,
     historical_rows,
@@ -29,7 +30,6 @@ from platform_server.apps.hvac.models import AcModelArtifact, AcUnit
 from platform_server.apps.hvac.schemas import TimeWindow
 from platform_server.apps.hvac.services import (
     ac_live_readings,
-    ac_model_trainer,
 )
 from platform_server.apps.hvac.services.ac_startup_extract import (
     ExtractionContext,

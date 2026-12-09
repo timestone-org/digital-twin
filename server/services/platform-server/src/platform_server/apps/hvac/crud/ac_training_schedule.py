@@ -18,7 +18,6 @@ async def lock_due(
         .where(
             AcTrainingSchedule.is_enabled,
             AcTrainingSchedule.next_run_at <= now,
-            AcModel.prediction_mode.is_distinct_from("shutdown"),
         )
         .order_by(AcTrainingSchedule.next_run_at, AcTrainingSchedule.model_id)
         .limit(limit)

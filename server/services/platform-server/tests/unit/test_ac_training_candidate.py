@@ -4,21 +4,22 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
-from platform_server.apps.hvac.modeling.artifact import (
+from integration.legacy_hvac.artifact import (
     ModelBundle,
     StagePair,
     seal,
 )
-from platform_server.apps.hvac.modeling.candidate import (
+from integration.legacy_hvac.candidate import (
     FitSettings,
     Incumbent,
     compare,
     fit_candidate,
 )
-from platform_server.apps.hvac.modeling.estimators import (
+from integration.legacy_hvac.estimators import (
     DurationForest,
     ZeroClassifier,
 )
+
 from platform_server.apps.hvac.modeling.features import (
     FEATURE_VERSION,
     EpisodeSample,

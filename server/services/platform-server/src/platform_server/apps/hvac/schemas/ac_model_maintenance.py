@@ -97,6 +97,7 @@ class ShutdownLossPredictOut(OutputModel):
 
     status: Literal[
         "predicted",
+        "workflow_unavailable",
         "insufficient_samples",
         "no_compliance",
         "incomplete_sources",

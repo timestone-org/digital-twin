@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** @fileoverview 所选房间预测配置的训练状态、开机折外评估和工作流版本评估。 */
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import type { AcModel } from '@dt/contracts'
 import { DtEmpty, DtNotice, DtSelect, DtTag } from '@dt/ui'
 import {
@@ -11,8 +11,18 @@ import {
 import RoomTrainingStartup from './RoomTrainingStartup.vue'
 import RoomTrainingWorkflows from './RoomTrainingWorkflows.vue'
 
-const props = defineProps<{ models: readonly AcModel[] }>()
+const props = defineProps<{
+  models: readonly AcModel[]
+  initialModel?: string
+}>()
 const selectedId = ref('')
+watch(
+  () => props.initialModel,
+  (id) => {
+    selectedId.value = id ?? ''
+  },
+  { immediate: true },
+)
 const selected = computed(
   () =>
     props.models.find((item) => item.id === selectedId.value) ??
@@ -49,11 +59,11 @@ const options = computed(() =>
       :class="{ 'has-startup': hasStartup(selected.prediction_mode) }"
     >
       <div
-        v-if="hasStartup(selected.prediction_mode)"
+        v-if="hasStartup(selected.prediction_mode) && selected.metrics"
         class="flex flex-col gap-3"
       >
         <div class="flex flex-wrap items-center gap-2">
-          <h3 class="m-0 text-base font-semibold">开机达标时间 · 折外评估</h3>
+          <h3 class="m-0 text-base font-semibold">历史开机折外评估</h3>
           <DtTag
             size="sm"
             :intent="MODEL_STATUS_VIEW[selected.status].intent"

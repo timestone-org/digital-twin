@@ -70,7 +70,9 @@ async def _add_stale_versions(session: AsyncSession, pooled: str) -> None:
 async def test_candidates_retain_older_versions_without_individual_lookups(
     app_context: AppContext, sign: SignHeaders
 ) -> None:
-    author = sign([AC_MANAGE, AC_VIEW, MODELING_PUBLISH, MODELING_VIEW])
+    author = sign(
+        [AC_MANAGE, AC_VIEW, MODELING_PUBLISH, MODELING_VIEW, "modeling:run"]
+    )
     _, model_id, single, pooled = await calibrated_room(app_context, author)
     session = app_context.session
     await _add_stale_versions(session, pooled)

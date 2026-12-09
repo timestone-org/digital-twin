@@ -1,49 +1,30 @@
 <script setup lang="ts">
 /** @fileoverview 在选定房间使用默认模板创建工作流，可沿用既有模型的训练参数。 */
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import {
-  PERMISSION_CODES,
-  type AcModel,
-  type Room,
-  type StartupBatch,
-} from '@dt/contracts'
+import { PERMISSION_CODES, type Room, type StartupBatch } from '@dt/contracts'
 import { DtButton, DtInput, DtModal, DtNotice, DtSelect } from '@dt/ui'
 import { newClientUuid } from '@/api/idempotency'
 import { getStartupBatches } from '@/api/hvac'
-import { startModelingRun } from '@/api/modeling'
 import { useRacedFetch } from '@/composables/useRacedFetch'
 import { describeError } from '@/composables/useAsyncList'
 import { useAuthStore } from '@/stores/auth'
 import { formatDay } from '@/utils/datetime'
-import PlanCombination from '@/features/hvac/PlanCombination.vue'
-import { hasStartup } from '@/features/hvac/modelView'
 import {
   createStudioWorkflow,
   PREDICTION_TARGETS,
   type PredictionTarget,
 } from '../scripts/studioWorkflows'
 
-const props = defineProps<{ room: Room; models: readonly AcModel[] }>()
+const props = defineProps<{ room: Room }>()
 const emit = defineEmits<{
   close: []
   created: [id: string]
   trained: [id: string]
 }>()
 const auth = useAuthStore()
-const target = ref<PredictionTarget>('hvac_startup_default')
-const startup = computed(() => target.value === 'hvac_startup_default')
-const references = computed(() =>
-  props.models.filter((item) => hasStartup(item.prediction_mode)),
-)
-const referenceId = ref(references.value[0]?.id ?? '')
-const reference = computed(() =>
-  references.value.find((item) => item.id === referenceId.value),
-)
-const referenceOptions = computed(() => [
-  { value: '', label: '使用房间默认参数' },
-  ...references.value.map((item) => ({ value: item.id, label: item.name })),
-])
-const batchId = ref(reference.value?.precomputed_batch_id ?? '')
+const target = ref<PredictionTarget>('hvac_startup')
+const startup = computed(() => target.value === 'hvac_startup')
+const batchId = ref('')
 const batches = ref<StartupBatch[]>([])
 const batchError = ref('')
 const batchRead = useRacedFetch()
@@ -55,9 +36,6 @@ const batchOptions = computed(() => {
   if (batchId.value && !options.some((item) => item.value === batchId.value))
     options.push({ value: batchId.value, label: '沿用配置固定的历史批次' })
   return [{ value: '', label: '训练时使用当前有效批次' }, ...options]
-})
-watch(reference, (item) => {
-  batchId.value = item?.precomputed_batch_id ?? ''
 })
 function loadBatches(): void {
   batchError.value = ''
@@ -76,19 +54,6 @@ function loadBatches(): void {
       settled: () => undefined,
     },
   )
-}
-const customSets = ref<string[][]>([])
-function addSet(group: string[]): void {
-  const members = [...group].sort()
-  if (
-    !customSets.value.some(
-      (item) => JSON.stringify(item) === JSON.stringify(members),
-    )
-  )
-    customSets.value.push(members)
-}
-function removeSet(group: string[]): void {
-  customSets.value = customSets.value.filter((item) => item !== group)
 }
 const name = ref('')
 const defaultName = computed(
@@ -119,8 +84,6 @@ async function create(train: boolean): Promise<void> {
       target: target.value,
       name: name.value.trim() || defaultName.value,
       nonce,
-      reference: reference.value,
-      servingSets: customSets.value,
       batchId: batchId.value,
     })
     createdId.value = workflow.id
@@ -128,7 +91,7 @@ async function create(train: boolean): Promise<void> {
       emit('created', workflow.id)
       return
     }
-    await startModelingRun(workflow.id)
+
     emit('trained', workflow.id)
   } catch (error) {
     problem.value =
@@ -188,18 +151,7 @@ async function create(train: boolean): Promise<void> {
         :disabled="busy || Boolean(createdId)"
         maxlength="128"
       />
-      <template v-if="startup && references.length">
-        <DtSelect
-          v-model="referenceId"
-          label="服务组合与样本半衰期"
-          :options="referenceOptions"
-          :disabled="busy || Boolean(createdId)"
-        />
-        <p v-if="reference" class="text-xs text-text-secondary">
-          {{ reference.serving_sets.length }} 个服务组合 · 半衰期
-          {{ reference.half_life_days }} 天
-        </p>
-      </template>
+
       <button
         v-if="startup"
         type="button"
@@ -210,24 +162,6 @@ async function create(train: boolean): Promise<void> {
         {{ advanced ? '收起训练参数' : '调整训练参数' }}
       </button>
       <template v-if="advanced && startup">
-        <fieldset v-if="!reference" :disabled="busy || Boolean(createdId)">
-          <legend class="mb-2 text-sm font-medium">组合专属模型</legend>
-          <p class="mb-2 text-xs text-text-secondary">
-            可添加需要单独拟合的组合；其余组合使用房间共用模型。
-          </p>
-          <div class="mb-2 flex flex-wrap gap-2">
-            <DtButton
-              v-for="group in customSets"
-              :key="JSON.stringify(group)"
-              size="sm"
-              variant="outline"
-              :aria-label="'移除组合 ' + group.join(' + ')"
-              @click="removeSet(group)"
-              >{{ group.join(' + ') }} ×</DtButton
-            >
-          </div>
-          <PlanCombination :room-id="room.id" @add="addSet" />
-        </fieldset>
         <DtSelect
           v-model="batchId"
           label="开机事件批次"
@@ -247,19 +181,25 @@ async function create(train: boolean): Promise<void> {
     </div>
     <template #footer>
       <DtButton v-if="createdId && !busy" @click="emit('trained', createdId)">
-        查看训练记录
+        选择预测配置
       </DtButton>
       <template v-else>
         <DtButton variant="outline" :disabled="busy" @click="create(false)">
           创建并编辑
         </DtButton>
         <DtButton
-          v-if="auth.can([PERMISSION_CODES.modelingRun])"
+          v-if="
+            auth.can([
+              PERMISSION_CODES.acManage,
+              PERMISSION_CODES.modelingRun,
+              PERMISSION_CODES.modelingPublish,
+            ])
+          "
           intent="primary"
           :loading="busy"
           @click="create(true)"
         >
-          创建并训练
+          创建并绑定
         </DtButton>
       </template>
     </template>

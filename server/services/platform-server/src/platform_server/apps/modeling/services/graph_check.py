@@ -89,29 +89,10 @@ def check_graph(graph: PipelineGraph) -> list[GraphIssue]:
         _check_ports_wired(graph)
         + _check_acyclic(graph)
         + _check_isolated(graph)
-        + _check_native_input(graph, nodes)
         + _check_columns(graph, nodes)
         + _check_fit_before_split(graph, nodes)
         + _check_postprocess(graph, nodes)
     )
-
-
-def _check_native_input(
-    graph: PipelineGraph, nodes: dict[str, GraphNode]
-) -> list[GraphIssue]:
-    return [
-        GraphIssue(
-            "开机默认模型须直接连到启用完整训练特征的开机观测源",
-            node_id=edge.to_node,
-        )
-        for edge in graph.edges
-        if nodes[edge.to_node].operator == "hvac_startup_model"
-        and (
-            nodes[edge.from_node].operator != "hvac_startup_source"
-            or nodes[edge.from_node].config.get("is_native_training")
-            is not True
-        )
-    ]
 
 
 def check_graph_structure(graph: PipelineGraph) -> list[GraphIssue]:

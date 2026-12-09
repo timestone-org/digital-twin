@@ -1,24 +1,14 @@
 /** @fileoverview 仅加载当前房间的模型评估，按指标实际来源填充列表与排序值。 */
 import type { AcModel, ModelingVersion } from '@dt/contracts'
-import { listAcWorkflowBindings } from '@/api/hvac'
 import { describeError } from '@/composables/useAsyncList'
 import { formatDateTime, formatSince } from '@/utils/datetime'
-import {
-  COVERAGE_LOW,
-  formatCoverage,
-  formatMinutes,
-  formatMse,
-  hasStartup,
-  r2Class,
-  type ModelRow,
-} from '@/features/hvac/modelView'
+import { formatMse, r2Class, type ModelRow } from '@/features/hvac/modelView'
 import {
   readWorkflowEvaluations,
   type WorkflowEvaluation,
 } from '@/features/hvac/workflowEvaluation'
 
 type Result =
-  | { kind: 'builtin' }
   | { kind: 'workflow'; entry: WorkflowEvaluation }
   | { kind: 'unavailable'; reason: string }
 
@@ -27,19 +17,10 @@ export async function readRowEvaluation(
   mayView: boolean,
   signal: AbortSignal,
 ): Promise<Result> {
-  if (!hasStartup(model.prediction_mode)) return { kind: 'builtin' }
   try {
-    if (!mayView) {
-      const bound =
-        model.training_pipeline_id ||
-        (await listAcWorkflowBindings(model.id, signal)).some(
-          (b) => b.kind === 'hvac_startup',
-        )
-      return bound
-        ? { kind: 'unavailable', reason: '查看工作流评估需要建模查看权限' }
-        : { kind: 'builtin' }
-    }
-    const entries = await readWorkflowEvaluations(model, signal)
+    if (!mayView)
+      return { kind: 'unavailable', reason: '查看工作流评估需要建模查看权限' }
+    const entries = await readWorkflowEvaluations(model, signal, true)
     const [entry] = entries
     if (entries.length > 1)
       return {
@@ -47,23 +28,9 @@ export async function readRowEvaluation(
         reason: '多个预测范围，进入详情查看各自评估',
       }
     if (entry) return { kind: 'workflow', entry }
-    return model.training_pipeline_id
-      ? { kind: 'unavailable', reason: '等待工作流训练结果' }
-      : { kind: 'builtin' }
+    return { kind: 'unavailable', reason: '尚未采用工作流版本' }
   } catch (cause) {
     return { kind: 'unavailable', reason: describeError(cause) }
-  }
-}
-
-function nativeRow(row: ModelRow, mixed: boolean): ModelRow {
-  const overall = row.model.metrics?.overall
-  if (!mixed || !overall || !hasStartup(row.model.prediction_mode)) return row
-  return {
-    ...row,
-    mae: formatMinutes(overall.mae),
-    coverage: formatCoverage(overall.coverage),
-    isCoverageLow: overall.coverage < COVERAGE_LOW,
-    sortValues: { ...row.sortValues, mae: overall.mae },
   }
 }
 
@@ -116,13 +83,8 @@ function workflowRow(
   }
 }
 
-function displayRow(
-  row: ModelRow,
-  result: Result | undefined,
-  mixed: boolean,
-): ModelRow {
+function displayRow(row: ModelRow, result: Result | undefined): ModelRow {
   if (!result) return workflowRow(row, null, '正在读取评估')
-  if (result.kind === 'builtin') return nativeRow(row, mixed)
   if (result.kind === 'unavailable')
     return workflowRow(row, null, result.reason)
   const version = result.entry.version
@@ -137,10 +99,5 @@ export function applyRoomEvaluations(
   rows: ModelRow[],
   evaluations: ReadonlyMap<string, Result>,
 ): ModelRow[] {
-  const mixed = rows.some(
-    (row) =>
-      hasStartup(row.model.prediction_mode) &&
-      evaluations.get(row.id)?.kind !== 'builtin',
-  )
-  return rows.map((row) => displayRow(row, evaluations.get(row.id), mixed))
+  return rows.map((row) => displayRow(row, evaluations.get(row.id)))
 }

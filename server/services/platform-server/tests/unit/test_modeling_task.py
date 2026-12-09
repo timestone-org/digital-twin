@@ -1,7 +1,6 @@
 """模型任务声明、运行产物与模板图的类型保持一致。"""
 
 import pytest
-from contract.modeling_report_hvac import startup_training_frame
 
 from platform_server.apps.modeling.errors import GraphInvalid
 from platform_server.apps.modeling.operators import (
@@ -16,7 +15,6 @@ from platform_server.apps.modeling.services import configuration
 from unit.anomaly_fakes import training_pair
 
 MODEL_TASKS = {
-    "hvac_startup_model": "regression",
     "regression_model": "regression",
     "classification_model": "classification",
     "anomaly_model": "anomaly_detection",
@@ -41,8 +39,6 @@ def _supervised_frame() -> Frame:
 
 
 def _inputs(code: str) -> dict[str, Frame]:
-    if code == "hvac_startup_model":
-        return {"train": startup_training_frame()}
     if code in {"anomaly_distance", "anomaly_model"}:
         return training_pair()
     if code == "energy_rules":

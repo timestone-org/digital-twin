@@ -14,7 +14,6 @@ import type {
   AcModelCreateInput,
   AcModelPublication,
   AcModelPublicationInput,
-  AcShutdownAnalysis,
   AcShutdownLoss,
   AcShutdownLossInput,
   AcTrainingSchedule,
@@ -426,6 +425,21 @@ export async function deleteStartupExclusion(
 /* 达标时长模型 —— docs/AC_MODEL_DESIGN.md */
 
 /** 全部模型；`roomId` 给了就按房间过滤。 */
+export function adoptAcVersion(
+  id: string,
+  versionId: string,
+  key: string,
+): Promise<AcModel> {
+  return requestData<AcModel>(
+    `/ac-models/${id}:adopt-version`,
+    onPlatform({
+      method: 'POST',
+      body: { version_id: versionId },
+      headers: { 'Idempotency-Key': key },
+    }),
+  )
+}
+
 export async function listAcModels(roomId?: string): Promise<AcModel[]> {
   return await requestData<AcModel[]>(
     '/ac-models',
@@ -503,22 +517,6 @@ export function predictShutdownLoss(
   )
 }
 
-export function getAcShutdownAnalysis(
-  modelId: string,
-  query: {
-    target_at: string
-    lookback_days: number
-    margin_minutes: number
-    serial?: string
-  },
-  signal: AbortSignal,
-): Promise<AcShutdownAnalysis> {
-  return requestData<AcShutdownAnalysis>(
-    `/ac-models/${modelId}/shutdown-analysis`,
-    onPlatform({ query, signal }),
-  )
-}
-
 export function listAcWorkflowBindings(
   modelId: string,
   signal: AbortSignal,
@@ -555,10 +553,18 @@ export async function deleteAcModel(modelId: string): Promise<void> {
 }
 
 /** 重训入队（202）。queued/training 期间再点是 409。 */
-export async function retrainAcModel(modelId: string): Promise<AcModel> {
+export async function retrainAcModel(
+  modelId: string,
+  key = newIdempotencyKey(),
+  pipelineId?: string,
+): Promise<AcModel> {
   return await requestData<AcModel>(
     `/ac-models/${modelId}:retrain`,
-    onPlatform({ method: 'POST' }),
+    onPlatform({
+      method: 'POST',
+      ...(pipelineId ? { body: { training_pipeline_id: pipelineId } } : {}),
+      headers: { 'Idempotency-Key': key },
+    }),
   )
 }
 

@@ -4,12 +4,11 @@ import math
 import uuid
 from dataclasses import replace
 from datetime import datetime, timedelta
-from statistics import median
 
 from lib.utils.timeutils import utcnow
 from platform_server.apps.hvac.errors import ModelConfigInvalid
 from platform_server.apps.hvac.modeling.features import StartConditions
-from platform_server.apps.hvac.schemas import LiveReadingsOut, TimeWindow
+from platform_server.apps.hvac.schemas import LiveReadingsOut
 from platform_server.apps.hvac.schemas.ac_model_maintenance import (
     ShutdownLossPredictIn,
     ShutdownLossPredictOut,
@@ -17,10 +16,6 @@ from platform_server.apps.hvac.schemas.ac_model_maintenance import (
 from platform_server.apps.hvac.services.ac_live_readings import fetch_live
 from platform_server.apps.hvac.services.ac_room_configuration import (
     RoomConfiguration,
-)
-from platform_server.apps.hvac.services.ac_shutdown_analysis import (
-    observe_shutdowns,
-    read_shutdown_frames,
 )
 from platform_server.apps.hvac.services.ac_shutdown_conditions import (
     ShutdownSnapshot,
@@ -85,11 +80,6 @@ async def _estimate(
 
     Args: targets, conditions, inference。"""
     config, at = targets.configuration, conditions.started_at
-    units = [bound.unit.at(at, config.timezone) for bound in config.units]
-    if not all(
-        unit.is_in_band(conditions.readings[unit.serial]) for unit in units
-    ):
-        return _predicted(at, 0)
     target = targets.for_group(
         "hvac_shutdown_loss", list(conditions.running_set)
     )
@@ -164,39 +154,6 @@ async def predict_live(
     return result.predicted_loss_minutes if result else None
 
 
-async def _historical(
-    reader: AcSourceReader,
-    targets: WorkflowTargets,
-    conditions: StartConditions,
-    window: TimeWindow,
-) -> ShutdownLossPredictOut:
-    """同范围同组合已观测失标样本的中位数。
-
-    Args: reader, targets, conditions, window。"""
-    config, at = targets.configuration, conditions.started_at
-    units = [bound.unit for bound in config.units]
-    frames = await read_shutdown_frames(reader, config, window)
-    rows = observe_shutdowns(
-        frames,
-        units,
-        timezone=config.timezone,
-        expected=[unit.at(at, config.timezone) for unit in units],
-    )
-    group = frozenset(conditions.running_set)
-    values = [
-        row.loss_minutes
-        for row in rows
-        if row.preceding.running == group and row.loss_minutes is not None
-    ]
-    if len(values) < _MIN_COMPLETE:
-        return ShutdownLossPredictOut(
-            status="insufficient_samples",
-            shutdown_at=at,
-            sample_count=len(values),
-        )
-    return _predicted(at, median(values), count=len(values))
-
-
 async def _conditions_for_trial(
     reader: AcSourceReader,
     targets: WorkflowTargets,
@@ -265,11 +222,9 @@ async def predict(
     found = await _estimate(targets, conditions, inference)
     if found is not None:
         return found
-    window = TimeWindow(
-        start=end - timedelta(days=payload.lookback_days), end=end
+    return ShutdownLossPredictOut(
+        status="workflow_unavailable",
+        shutdown_at=at,
+        is_trend_unavailable=targets.needs_loss_trend(group)
+        and conditions.shutdown_trend is None,
     )
-    historical = await _historical(reader, targets, conditions, window)
-    historical.is_trend_unavailable = (
-        targets.needs_loss_trend(group) and conditions.shutdown_trend is None
-    )
-    return historical

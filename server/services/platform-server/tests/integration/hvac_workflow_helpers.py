@@ -15,6 +15,15 @@ from integration.ac_model_helpers import (
     create_model,
     seed_room,
 )
+from integration.legacy_hvac.artifact import (
+    ModelBundle,
+    StagePair,
+    seal,
+)
+from integration.legacy_hvac.estimators import (
+    DurationForest,
+    ZeroClassifier,
+)
 from integration.modeling_helpers import (
     PIPELINES,
     RUNS,
@@ -26,15 +35,6 @@ from integration.modeling_helpers import (
 )
 from platform_server.apps.hvac.crud import ac_startup_batch_crud
 from platform_server.apps.hvac.model_statuses import MODEL_STATUS_READY
-from platform_server.apps.hvac.modeling.artifact import (
-    ModelBundle,
-    StagePair,
-    seal,
-)
-from platform_server.apps.hvac.modeling.estimators import (
-    DurationForest,
-    ZeroClassifier,
-)
 from platform_server.apps.hvac.modeling.features import (
     FEATURE_VERSION,
     feature_names,

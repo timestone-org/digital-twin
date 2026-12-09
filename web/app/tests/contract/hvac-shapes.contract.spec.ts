@@ -14,7 +14,6 @@ import type {
   AcCompliancePolicy,
   AcCompliancePolicyInput,
   AcEffectiveCompliance,
-  AcShutdownAnalysis,
   AcShutdownLoss,
   AcShutdownLossInput,
   AcTrainingSchedule,
@@ -324,14 +323,6 @@ const SHAPES: Record<string, Record<string, true>> = {
     incumbent_mae: true,
     candidate_mae: true,
   } satisfies Keys<AcTrainingSchedule>,
-  ShutdownAnalysisOut: {
-    status: true,
-    sample_count: true,
-    observed_minutes: true,
-    advance_minutes: true,
-    recommended_shutdown_at: true,
-    workflow_model_version_id: true,
-  } satisfies Keys<AcShutdownAnalysis>,
   AcWorkflowBindingOut: {
     kind: true,
     serial: true,
@@ -669,6 +660,7 @@ describe('@dt/contracts 与 platform openapi.json 的字段一致', () => {
   it('首次失标状态及发布点位用途与接口一致', () => {
     const states = {
       predicted: true,
+      workflow_unavailable: true,
       insufficient_samples: true,
       no_compliance: true,
       incomplete_sources: true,
@@ -706,7 +698,7 @@ describe('@dt/contracts 与 platform openapi.json 的字段一致', () => {
       schemas['AcModelCreateIn']?.properties?.['prediction_mode'],
     ).toMatchObject({
       $ref: '#/components/schemas/PredictionMode',
-      default: 'both',
+      default: 'startup',
     })
   })
 

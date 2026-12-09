@@ -134,7 +134,7 @@ onBeforeUnmount(() => {
         />
       </div>
       <DtNotice intent="info">
-        已有模型时，用同一组未参与拟合的历史样本比较误差，候选误差下降才替换。
+        到期后运行已绑定的工作流。已有生效版本时，请在工作台比较候选版本的评估后采用。
       </DtNotice>
       <p v-if="schedule.next_run_at" class="m-0 text-sm text-text-secondary">
         下次训练 {{ formatDateTime(schedule.next_run_at) }}

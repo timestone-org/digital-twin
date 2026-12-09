@@ -693,7 +693,6 @@ export type {
   AcModelPredictionMode,
   StartupSourceCheck,
   AcEffectiveCompliance,
-  AcShutdownAnalysis,
   AcShutdownLoss,
   AcShutdownLossInput,
   AcTrainingSchedule,
