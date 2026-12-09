@@ -1,0 +1,271 @@
+/** @fileoverview 三档桌面检查默认图创建、冻结版本转房间配置及发布入口。 */
+import { expect, test, type Page, type Route } from '@playwright/test'
+import { STAMP, model } from '../app/src/testing/modelFixtures'
+import {
+  run,
+  versionSummary,
+} from '../app/src/testing/modelingTemplateFixtures'
+import { previewOrigin, useRouteFixtures } from './routes'
+
+const first = model({ half_life_days: 120, precomputed_batch_id: 'batch-one' })
+const room = {
+  ...first.room,
+  workshop: first.workshop,
+  ac_unit_count: 2,
+  created_at: STAMP,
+  updated_at: STAMP,
+}
+const pipeline = {
+  id: run.pipeline_id,
+  code: 'hvac.r1.preview',
+  name: '注塑房 · 开机达标时间预测',
+  node_count: 3,
+  description: null,
+  source_table_codes: [],
+  created_by_name: null,
+  created_at: STAMP,
+  updated_at: STAMP,
+}
+const frozen = {
+  ...run,
+  published_version_id: versionSummary.id,
+  graph: {
+    nodes: [
+      { operator: 'hvac_startup_source', config: { room_id: room.id } },
+      {
+        operator: 'hvac_startup_model',
+        config: {
+          serving_sets: first.serving_sets,
+          half_life_days: first.half_life_days,
+        },
+      },
+    ],
+  },
+}
+const pageOf = (items: unknown[]) => ({
+  items,
+  page: 1,
+  size: 200,
+  total: items.length,
+})
+async function fixtures(page: Page) {
+  const submitted: { method: string; resource: string; body: unknown }[] = []
+  const endpoints = new Map<string, unknown>([
+    ['rooms', pageOf([room])],
+    ['ac-models', [first]],
+    ['modeling-pipelines', pageOf([pipeline])],
+    ['modeling-runs', { items: [frozen], next_cursor: null, has_more: false }],
+    ['modeling-runs/' + run.id, frozen],
+    ['ac-models/m2', model({ ...first, id: 'm2' })],
+    ['ac-models/m2/predictions', pageOf([])],
+    ['rooms/r1/startup-batches', { items: [], coverage: [], current: null }],
+  ])
+  await page.route('**/api/v1/platform/**', async (route: Route) => {
+    const resource =
+      new URL(route.request().url()).pathname.split('/platform/')[1] ?? ''
+    if (resource === 'ac-models/m2/publication')
+      return route.fulfill({
+        status: 404,
+        json: {
+          code: 41625,
+          message: '尚未绑定',
+          data: null,
+          trace_id: 'fixture',
+        },
+      })
+    const method = route.request().method()
+    let data = endpoints.get(resource)
+    if (method === 'POST') {
+      submitted.push({ method, resource, body: route.request().postDataJSON() })
+      if (resource === 'modeling-pipelines') data = pipeline
+      if (resource === 'modeling-pipelines/' + pipeline.id + ':run')
+        data = frozen
+      if (resource === 'ac-models') data = model({ ...first, id: 'm2' })
+    }
+    if (data === undefined) return route.fallback()
+    await route.fulfill({
+      json: { code: 0, message: 'fixture', data, trace_id: 'studio' },
+    })
+  })
+  await page.route('**/api/v1/opcua/instances*', (route) =>
+    route.fulfill({
+      json: {
+        code: 0,
+        message: 'fixture',
+        data: pageOf([{ id: 'fixture-server', name: '房间预测服务器' }]),
+        trace_id: 'studio',
+      },
+    }),
+  )
+  return submitted
+}
+
+test('选择房间模板并从冻结的开机训练版本建立预测配置', async ({
+  page,
+}, info) => {
+  const unexpected = await useRouteFixtures(
+    page,
+    info.project.name === '1080p' ? 'light' : 'dark-tech',
+    true,
+    ['ac:view', 'ac:manage', 'modeling:publish', 'opcua:view'],
+  )
+  const submitted = await fixtures(page)
+  const errors: string[] = []
+  page.on('pageerror', (error) => errors.push(error.message))
+  await page.goto(previewOrigin + '/ai/hvac/prediction-studio?room=r1')
+  await expect(page.getByRole('heading', { name: room.name })).toBeVisible()
+  await page.getByRole('button', { name: '创建工作流', exact: true }).click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog.getByRole('radio', { name: /开机达标/ })).toBeChecked()
+  await dialog.getByRole('radio', { name: /关机失标/ }).check()
+  await expect(dialog.getByRole('radio', { name: /关机失标/ })).toBeChecked()
+  await dialog.getByRole('radio', { name: /开机达标/ }).check()
+  await dialog.getByRole('button', { name: '调整训练参数' }).click()
+  await expect(dialog.getByText(/半衰期 120 天/)).toBeVisible()
+  await page.screenshot({ path: info.outputPath('workflow-create.png') })
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: '开始训练', exact: true }).click()
+  await expect
+    .poll(() => submitted.some((item) => item.resource.endsWith(':run')))
+    .toBeTruthy()
+  await page.getByRole('button', { name: '用于房间预测', exact: true }).click()
+  await expect(dialog.getByText(/半衰期 120 天/)).toBeVisible()
+  const keys: string[] = []
+  await page.route('**/api/v1/platform/ac-models', async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback()
+    keys.push(route.request().headers()['idempotency-key'] ?? '')
+    if (keys.length < 3)
+      return route.fulfill({
+        status: 503,
+        json: {
+          code: 45000,
+          message: '服务暂时不可用',
+          data: null,
+          trace_id: 'fixture',
+        },
+      })
+    return route.fallback()
+  })
+  const useVersion = dialog.getByRole('button', {
+    name: '使用此版本',
+    exact: true,
+  })
+  await useVersion.click()
+  await expect(dialog.getByRole('alert')).toContainText('服务暂时不可用')
+  await useVersion.click()
+  await expect.poll(() => keys.length).toBe(2)
+  await expect(useVersion).toBeEnabled()
+  await dialog
+    .getByRole('textbox', { name: '预测配置名称' })
+    .fill('注塑房 · 早班达标方案')
+  await dialog.getByRole('button', { name: '使用此版本', exact: true }).click()
+  expect(keys[0]).toBeTruthy()
+  expect(keys[0]).toBe(keys[1])
+  expect(keys[2]).not.toBe(keys[1])
+  await expect(page).toHaveURL(/hvac\/models\/m2\?from=studio&tab=publication/)
+  await expect
+    .poll(() => submitted.find((item) => item.resource === 'ac-models')?.body)
+    .toMatchObject({
+      room_id: 'r1',
+      prediction_mode: 'startup',
+      startup_workflow_version_id: versionSummary.id,
+      half_life_days: 120,
+      serving_sets: first.serving_sets,
+    })
+  await page.getByRole('combobox', { name: 'OPC UA 实例' }).click()
+  await page.getByRole('option', { name: /房间预测服务器/ }).click()
+  await expect(page.getByText('区域推荐', { exact: true })).toBeVisible()
+  await page.screenshot({ path: info.outputPath('publication.png') })
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true)
+  expect(errors).toEqual([])
+  expect(unexpected).toEqual([])
+})
+
+test('从房间直接创建关机工作流，训练提交失败仍可查看已保存的工作流', async ({
+  page,
+}) => {
+  await useRouteFixtures(page, 'light', true, ['ac:view', 'ac:manage'])
+  const requests = await fixtures(page)
+  await page.route('**/modeling-pipelines/*:run', (route) =>
+    route.fulfill({
+      status: 503,
+      json: {
+        code: 45000,
+        message: '训练队列暂时不可用',
+        data: null,
+        trace_id: 'fixture',
+      },
+    }),
+  )
+  await page.goto(previewOrigin + '/ai/hvac/prediction-studio?room=r1')
+  await page.getByRole('button', { name: '创建工作流', exact: true }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByRole('radio', { name: /关机失标/ }).check()
+  await dialog.getByRole('button', { name: '创建并训练' }).click()
+  await expect(
+    dialog.getByRole('button', { name: '查看训练记录' }),
+  ).toBeVisible()
+  expect(
+    requests.filter((item) => item.resource === 'modeling-pipelines'),
+  ).toHaveLength(1)
+  expect(
+    requests.find((item) => item.resource === 'modeling-pipelines')?.body,
+  ).toMatchObject({
+    name: '注塑房 · 关机失标时间预测',
+    graph: {
+      nodes: expect.arrayContaining([
+        expect.objectContaining({
+          operator: 'hvac_shutdown_source',
+          config: expect.objectContaining({
+            room_id: 'r1',
+            target: 'loss_minutes',
+          }),
+        }),
+      ]),
+    },
+  })
+})
+
+test('空调只读账号能查看无配置房间且不会请求建模数据', async ({ page }) => {
+  await useRouteFixtures(page, 'light', true, ['ac:view'], [])
+  const calls: string[] = []
+  await page.route('**/api/v1/platform/**', async (route) => {
+    const path = new URL(route.request().url()).pathname
+    calls.push(path)
+    const data = path.endsWith('/rooms') ? pageOf([room]) : []
+    await route.fulfill({
+      json: { code: 0, message: 'ok', trace_id: 'viewer', data },
+    })
+  })
+  await page.goto(previewOrigin + '/ai/hvac/prediction-studio')
+  await expect(
+    page.getByText(/查看训练工作流需要分析建模查看权限/),
+  ).toBeVisible()
+  await expect(page.getByRole('button', { name: '创建工作流' })).toHaveCount(0)
+  expect(calls.some((path) => path.includes('modeling'))).toBe(false)
+  await page.getByRole('button', { name: '推荐与发布', exact: true }).click()
+  await expect(page.getByText(/该房间尚无预测配置/)).toBeVisible()
+})
+test('房间已分配机组并且没有历史配置时可直接创建模板工作流', async ({
+  page,
+}) => {
+  await useRouteFixtures(page, 'light', true, ['ac:view'])
+  await fixtures(page)
+  await page.route('**/api/v1/platform/ac-models', (route) =>
+    route.fulfill({
+      json: { code: 0, message: 'ok', trace_id: 'new-room', data: [] },
+    }),
+  )
+  await page.goto(previewOrigin + '/ai/hvac/prediction-studio')
+  await page.getByRole('button', { name: '创建工作流', exact: true }).click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog.getByRole('radio', { name: /开机达标/ })).toBeChecked()
+  await expect(dialog.getByRole('button', { name: '创建并训练' })).toBeEnabled()
+  await expect(
+    dialog.getByRole('combobox', { name: '服务组合与样本半衰期' }),
+  ).toHaveCount(0)
+})

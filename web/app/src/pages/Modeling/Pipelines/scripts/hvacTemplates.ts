@@ -1,6 +1,6 @@
 /** @fileoverview 用同房机组的观测特征和时间留出集训练空调时长模型。 */
 import type { ModelingGraph } from '@dt/contracts'
-import { chain, type PipelineTemplate } from './templateGraph'
+import { chain, edge, node, type PipelineTemplate } from './templateGraph'
 
 function roomDuration(
   target: 'duration_minutes' | 'loss_minutes',
@@ -41,6 +41,26 @@ function roomDuration(
 }
 
 export const HVAC_TEMPLATES: readonly PipelineTemplate[] = [
+  {
+    key: 'hvac_startup_default',
+    label: '空调开机到达标（默认模型）',
+    hint: '按房间完整开机观测训练原两段式模型。保留即时达标判定、组合专属模型、时间衰减与前向折外评估。',
+    build: () => ({
+      format_version: '1.0',
+      nodes: [
+        node('s', 'hvac_startup_source', 0, {
+          is_native_training: true,
+          row_limit: 20000,
+        }),
+        node('m', 'hvac_startup_model', 1),
+        node('v', 'regression_metrics', 2),
+      ],
+      edges: [
+        edge('et', 's', 'frame', 'm', 'train'),
+        edge('ev', 'm', 'scored', 'v', 'scored'),
+      ],
+    }),
+  },
   {
     key: 'hvac_startup',
     label: '空调开机到达标',

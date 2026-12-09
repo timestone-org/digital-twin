@@ -206,6 +206,13 @@ const ALL_NAV_ITEMS: readonly NavItem[] = [
         permission: [PERMISSION_CODES.acView],
       },
       {
+        key: 'hvac-prediction-studio',
+        label: '预测工作台',
+        icon: 'activity',
+        to: '/hvac/prediction-studio',
+        permission: [PERMISSION_CODES.acView],
+      },
+      {
         key: 'hvac-models',
         label: '达标预测',
         icon: 'sparkles',

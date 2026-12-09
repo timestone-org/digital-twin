@@ -36,6 +36,7 @@ const live = useLiveTest(() => props.model)
 watch(
   () => props.open,
   (open) => (open ? live.start() : live.stop()),
+  { immediate: true },
 )
 
 const notices = computed(() =>
@@ -104,6 +105,12 @@ function onEdit(
       </template>
 
       <template v-else>
+        <RouterLink
+          v-if="live.result.value?.selection_model_id"
+          class="text-sm text-accent-on-surface"
+          :to="`/hvac/models/${live.result.value.selection_model_id}`"
+          >查看本次自动选用的模型</RouterLink
+        >
         <ComplianceSummary :items="live.result.value?.compliance ?? []" />
         <DtNotice
           v-for="notice in notices"

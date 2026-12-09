@@ -17,6 +17,10 @@ from platform_server.apps.hvac.models.ac_model_publication import (
 from platform_server.apps.hvac.models.ac_model_set_binding import (
     AcModelSetBinding,
 )
+from platform_server.apps.hvac.models.ac_selection import (
+    AcSelectionForecast,
+    AcSelectionPolicy,
+)
 from platform_server.apps.hvac.models.ac_startup_batch import AcStartupBatch
 from platform_server.apps.hvac.models.ac_startup_episode import (
     AcStartupEpisode,
@@ -46,6 +50,8 @@ __all__ = [
     "AcModelPrediction",
     "AcModelPublication",
     "AcModelSetBinding",
+    "AcSelectionForecast",
+    "AcSelectionPolicy",
     "AcStartupBatch",
     "AcStartupEpisode",
     "AcStartupExclusion",

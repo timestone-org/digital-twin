@@ -72,9 +72,11 @@ const startup = computed(
 const shutdown = computed(
   () => model.value !== null && hasShutdown(model.value.prediction_mode),
 )
+const studio = computed(() => route.query?.['from'] === 'studio')
 const tabs = computed(() =>
   TABS.filter(({ value }) => {
-    if (value === TAB_METRICS || value === TAB_SCHEDULE) return startup.value
+    if (value === TAB_SCHEDULE) return startup.value && !studio.value
+    if (value === TAB_METRICS) return startup.value
     if (value === 'shutdown-loss' || value === TAB_SHUTDOWN)
       return shutdown.value
     return true
@@ -129,9 +131,11 @@ const staleNotice = computed(() => {
 })
 /** 回列表时把房间带回去，选中态才不会丢。 */
 const backTo = computed(() =>
-  model.value === null
-    ? '/hvac/models'
-    : `/hvac/models?room=${model.value.room.id}`,
+  studio.value
+    ? `/hvac/prediction-studio?view=service&room=${model.value?.room.id ?? ''}`
+    : model.value === null
+      ? '/hvac/models'
+      : `/hvac/models?room=${model.value.room.id}`,
 )
 
 watch(
@@ -150,6 +154,15 @@ watch(
 
 onBeforeUnmount(() => fetcher.cancel())
 
+function selectInitialTab(found: AcModel): void {
+  const requested = route.query?.['tab']
+  tab.value =
+    tabs.value.find((item) => item.value === requested)?.value ??
+    (startup.value ? TAB_METRICS : 'shutdown-loss')
+  if (requested === 'recommend' && startup.value && found.trained_at)
+    isLiveTestOpen.value = true
+}
+
 async function load(): Promise<void> {
   if (polling.isDisposed()) return
   await fetcher.run(() => hvac.getAcModel(modelId.value), {
@@ -160,7 +173,7 @@ async function load(): Promise<void> {
       error.value = null
       polling.sync(isModelBusy(found))
       // 训练刚结束这一刻，折外预测已整体换掉，两处都跟着刷新
-      if (firstLoad && !startup.value) tab.value = 'shutdown-loss'
+      if (firstLoad) selectInitialTab(found)
       if (startup.value && (firstLoad || (wasBusy && !isModelBusy(found)))) {
         void predictions.reloadFromFirstPage()
         outOfFold.reload()
@@ -187,7 +200,12 @@ async function retrain(): Promise<void> {
 /** E4 的「去重训」：先关弹窗，再走与头部同一条重训路径。 */
 function retrainFromDialog(): void {
   isLiveTestOpen.value = false
-  void retrain()
+  if (studio.value) {
+    void router.push({
+      path: '/hvac/prediction-studio',
+      query: { room: model.value?.room.id, view: 'workflows' },
+    })
+  } else void retrain()
 }
 
 async function remove(): Promise<void> {
@@ -217,11 +235,12 @@ async function remove(): Promise<void> {
       model ? `${model.workshop.name} · ${model.room.name}` : undefined
     "
     :back-to="backTo"
-    back-label="达标预测"
+    :back-label="studio ? '预测工作台' : '达标预测'"
   >
     <template #actions>
       <DetailActions
         :model="model"
+        :workflow-training="studio"
         @live-test="isLiveTestOpen = true"
         @retrain="retrain"
         @remove="remove"

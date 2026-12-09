@@ -58,6 +58,15 @@ BUILTIN_TEMPLATE_CATALOG: tuple[tuple[str, str, str, str], ...] = (
         "prediction",
     ),
     (
+        "hvac_startup_default",
+        "空调开机到达标（默认模型）",
+        (
+            "按房间完整开机观测训练原两段式模型。保留即时达标"
+            "判定、组合专属模型、时间衰减与前向折外评估。"
+        ),
+        "prediction",
+    ),
+    (
         "hvac_startup",
         "空调开机到达标",
         (

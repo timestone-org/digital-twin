@@ -131,3 +131,51 @@ test('从房间工况试算开机时刻与全停失标时长', async ({ page }, 
   expect(errors).toEqual([])
   expect(unexpected).toEqual([])
 })
+
+test('创建时选择房间工作流，详情展示该次运行与冻结版本', async ({
+  page,
+}, info) => {
+  const { errors } = await platformPage(page, info)
+  await page.goto(
+    `${previewOrigin}/ai/hvac/models?room=${required('HVAC_BROWSER_STARTUP_ROOM')}`,
+  )
+  await page.getByRole('button', { name: '新建模型' }).click()
+  const dialog = page.getByRole('dialog', { name: '新建模型' })
+  await dialog
+    .getByRole('group', { name: '预测用途' })
+    .getByRole('button', { name: '仅开机', exact: true })
+    .click()
+  await dialog.getByLabel('模型名称').fill(`工作流验收 · ${info.project.name}`)
+  await dialog
+    .getByRole('checkbox', { name: /可用 .* 条/ })
+    .first()
+    .press('Space')
+  await dialog.getByRole('combobox', { name: '训练工作流' }).click()
+  await page
+    .getByRole('option', {
+      name: required('HVAC_BROWSER_TRAIN_PIPELINE'),
+      exact: true,
+    })
+    .click()
+  await page.screenshot({ path: info.outputPath('workflow-create.png') })
+  await dialog.getByRole('button', { name: '建模并训练' }).click()
+  await expect(
+    page.getByRole('heading', { name: '工作流训练结果' }),
+  ).toBeVisible()
+  await expect(page.getByText('RMSE（分钟）', { exact: true })).toBeVisible()
+  const calibration = page
+    .locator('details')
+    .filter({ hasText: '内置模型折外评估' })
+  await expect(calibration).toHaveCount(1)
+  await expect(calibration).not.toHaveAttribute('open', '')
+  await page.screenshot({ path: info.outputPath('workflow-assessment.png') })
+  await page.getByRole('button', { name: '查看本次训练结果' }).click()
+  await expect(
+    page.getByRole('dialog').getByText('训练记录 ID', { exact: true }),
+  ).toBeVisible()
+  await expect(
+    page.getByRole('dialog').getByText('本次评估关键指标', { exact: true }),
+  ).toBeVisible()
+  await page.screenshot({ path: info.outputPath('workflow-run.png') })
+  expect(errors).toEqual([])
+})

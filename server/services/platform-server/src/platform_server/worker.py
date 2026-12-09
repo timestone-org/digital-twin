@@ -60,6 +60,9 @@ from platform_server.apps.hvac.services.ac_training_schedule import (
     AcTrainingScheduler,
 )
 from platform_server.apps.hvac.services.ac_workflow import WorkflowInference
+from platform_server.apps.hvac.services.ac_workflow_training import (
+    WorkflowTrainer,
+)
 from platform_server.apps.modeling.services import (
     NodePool,
     RunConsumer,
@@ -75,7 +78,10 @@ from platform_server.apps.modeling.services.retention import (
     ModelingRetention,
     RetentionOptions,
 )
-from platform_server.apps.modeling.services.run_queue import rules_target
+from platform_server.apps.modeling.services.run_queue import (
+    modeling_target,
+    rules_target,
+)
 from platform_server.apps.modeling.services.schedule_worker import (
     ModelingScheduler,
 )
@@ -181,16 +187,15 @@ def build_model_compressor(
 def build_trainer(
     container: Container, *, pool: TrainerPool
 ) -> TrainingConsumer:
-    """按配置装出训练消费者。
-
-    Args: container, pool（⚠ 必须是进程池：拟合是 CPU 密集，线程池救不了
-    GIL，会把同一事件循环上的分片消费一起卡住）。
-    """
+    """装配训练消费者及其进程池。Args: container, pool。"""
     settings = container.settings
     return TrainingConsumer(
         database=container.database,
         stream=container.stream,
         pool=pool,
+        workflow_trainer=WorkflowTrainer(
+            container.database, container.stream, modeling_target(settings)
+        ),
         options=TrainerOptions(
             target=StreamGroup(
                 stream=settings.acmodel_stream,
@@ -211,11 +216,7 @@ def build_modeling_runner(
 ) -> RunConsumer:
     """装出训练或规则消费者。Args: container, pool, is_rule_calculation。"""
     settings = container.settings
-    target = StreamGroup(
-        stream=settings.modeling_stream,
-        group=settings.modeling_group,
-        consumer=settings.app_instance,
-    )
+    target = modeling_target(settings)
     if is_rule_calculation:
         target = rules_target(target)
     return RunConsumer(

@@ -19,6 +19,11 @@ from platform_server.apps.modeling.operators import (
     CHANNEL_BINARY,
     OperatorError,
 )
+from platform_server.apps.modeling.operators.hvac_default import (
+    HvacStartupModel,
+    StartupEvidence,
+    StartupModelConfig,
+)
 from platform_server.apps.modeling.services.inference_task import (
     ArtifactIdentity,
 )
@@ -28,6 +33,10 @@ __all__ = [
     "MODELING_PUBLISH",
     "MODELING_VIEW",
     "FrozenRegression",
+    "HvacStartupModel",
+    "OperatorError",
+    "StartupEvidence",
+    "StartupModelConfig",
     "lock_regressions",
     "regressions_by_id",
     "regressions_for_scope",

@@ -245,5 +245,59 @@
         "to_port": "scored"
       }
     ]
+  },
+  "hvac_startup_default": {
+    "format_version": "1.0",
+    "nodes": [
+      {
+        "id": "s",
+        "operator": "hvac_startup_source",
+        "alias": "",
+        "config": {
+          "is_native_training": true,
+          "row_limit": 20000
+        },
+        "position": {
+          "left": 80,
+          "top": 200
+        }
+      },
+      {
+        "id": "m",
+        "operator": "hvac_startup_model",
+        "alias": "",
+        "config": {},
+        "position": {
+          "left": 400,
+          "top": 200
+        }
+      },
+      {
+        "id": "v",
+        "operator": "regression_metrics",
+        "alias": "",
+        "config": {},
+        "position": {
+          "left": 720,
+          "top": 200
+        }
+      }
+    ],
+    "edges": [
+      {
+        "id": "et",
+        "from_node": "s",
+        "from_port": "frame",
+        "to_node": "m",
+        "to_port": "train"
+      },
+      {
+        "id": "ev",
+        "from_node": "m",
+        "from_port": "scored",
+        "to_node": "v",
+        "to_port": "scored"
+      }
+    ]
   }
 }

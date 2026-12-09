@@ -74,9 +74,23 @@ const props = defineProps<{
 const showStartupColumns = computed(() =>
   props.rows.some((row) => hasStartup(row.model.prediction_mode)),
 )
+const mixed = computed(() =>
+  props.rows.some(
+    (row) =>
+      hasStartup(row.model.prediction_mode) &&
+      row.evaluationSource !== '内置折外评估',
+  ),
+)
+const metricLabels: Readonly<Record<string, string>> = {
+  r2: 'R²',
+  mse: 'MSE',
+  mae: 'MAE',
+}
 const columns = computed(() =>
   showStartupColumns.value
-    ? COLUMNS
+    ? mixed.value
+      ? COLUMNS.map((c) => ({ ...c, label: metricLabels[c.key] ?? c.label }))
+      : COLUMNS
     : COLUMNS.filter(({ key }) =>
         ['name', 'purpose', 'status', 'actions'].includes(key),
       ),
@@ -120,11 +134,25 @@ const emit = defineEmits<{
       >
         <span class="inline-flex items-center gap-1">
           R²
-          <DtHelpTip label="R²（含零行）" :text="R2_HELP" />
+          <DtHelpTip
+            :label="mixed ? 'R²' : 'R²（含零行）'"
+            :text="
+              mixed
+                ? '工作流读取本次训练评估节点的决定系数；内置模型读取含零行的全部折外预测。'
+                : R2_HELP
+            "
+          />
         </span>
         <span class="inline-flex items-center gap-1">
           MSE
-          <DtHelpTip label="MSE（含零行）" :text="MSE_HELP" />
+          <DtHelpTip
+            :label="mixed ? 'MSE' : 'MSE（含零行）'"
+            :text="
+              mixed
+                ? '均方误差，单位分钟²。按行使用对应工作流评估或内置折外评估。'
+                : MSE_HELP
+            "
+          />
         </span>
       </div>
     </template>
@@ -142,6 +170,11 @@ const emit = defineEmits<{
         >
           {{ row.name }}
         </DtButton>
+        <span
+          v-if="mixed && row.evaluationSource"
+          class="text-2xs text-text-secondary"
+          >{{ row.evaluationSource }}</span
+        >
         <span
           v-if="row.notice"
           class="truncate text-2xs text-state-warning"

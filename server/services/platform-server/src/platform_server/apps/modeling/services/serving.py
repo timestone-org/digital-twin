@@ -102,6 +102,9 @@ class CompiledModel:
     ) -> None:
         self._features = features
         self._steps = steps
+        self._native_missing = bool(
+            steps and steps[0].operator == "hvac_startup_model"
+        )
         self._estimator = estimator
         self._input_defaults = dict(input_defaults or {})
 
@@ -182,6 +185,9 @@ class CompiledModel:
         for key, value in zip(self._features, args, strict=True):
             resolved = self._input_defaults.get(key) if value is None else value
             if resolved is None:
+                if self._native_missing:
+                    values.append(float("nan"))
+                    continue
                 return None
             values.append(
                 resolved if isinstance(resolved, str) else float(resolved)

@@ -13,6 +13,7 @@ from platform_server.apps.hvac.rooms import (
 )
 from platform_server.apps.hvac.seasons import WinterPeriod
 from platform_server.apps.hvac.services.ac_shutdown_analysis import (
+    ShutdownObserver,
     analyze,
     observe_shutdowns,
 )
@@ -154,3 +155,16 @@ def test_peer_loss_and_missing_room_measurement_have_different_labels() -> None:
     [censored] = observe_shutdowns(interrupted, units, timezone="UTC")
     assert censored.hold_minutes == 0
     assert censored.loss_minutes is None
+
+
+def test_shutdown_crossing_chunk_boundary_is_measured_once() -> None:
+    frames = episode(1, 9)
+    for boundary in range(1, len(frames)):
+        observer = ShutdownObserver([UNIT], "Asia/Shanghai")
+        observer.feed(frames[:boundary])
+        observer.feed(frames[boundary:])
+        assert [row.loss_minutes for row in observer.observed] == [9]
+    interrupted = ShutdownObserver([UNIT], "Asia/Shanghai")
+    interrupted.feed(frames[:3])
+    interrupted.feed(frames[4:])
+    assert [row.loss_minutes for row in interrupted.observed] == [None]

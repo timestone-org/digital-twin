@@ -5,17 +5,13 @@ from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 
 from lib.errors import AppError
-from platform_server.apps.hvac.services.ac_model_trainer import (
-    TrainingRejected,
-    load_training_inputs,
-)
 from platform_server.apps.hvac.services.ac_room_configuration import (
     RoomConfiguration,
     load_configuration,
 )
 from platform_server.apps.hvac.services.ac_shutdown_analysis import (
     ShutdownObservation,
-    observe_shutdowns,
+    ShutdownObserver,
     read_shutdown_frames,
 )
 from platform_server.apps.hvac.services.ac_shutdown_trend import (
@@ -31,15 +27,22 @@ from platform_server.apps.hvac.services.ac_startup_rules import (
     ExtractionRules,
     Frame,
 )
+from platform_server.apps.hvac.services.ac_training_inputs import (
+    TrainingInputs,
+    TrainingRejected,
+    load_training_inputs,
+)
 from platform_server.apps.hvac.services.ac_workflow_samples import (
     FEATURE_VERSION,
     PREDICTION_READING_METRICS,
+    EpisodeSample,
     RoomUnit,
     StartConditions,
     TimeWindow,
     build_row,
     curate,
     feature_names,
+    instant_compliance,
     prediction_conditions,
 )
 from platform_server.apps.modeling.operators import (
@@ -59,6 +62,7 @@ from platform_server.apps.modeling.operators.hvac_source import (
     HvacSourceConfig,
     HvacSourceContract,
     HvacStartupSourceConfig,
+    StartupTrainingFrame,
 )
 from platform_server.apps.modeling.schemas.graph import PipelineGraph
 from platform_server.apps.modeling.services.run_executor import Sources
@@ -169,7 +173,59 @@ async def _startup(
         precomputed_batch_fingerprint=inputs.batch.params_fingerprint,
         precomputed_batch_logic_version=inputs.batch.logic_version,
     )
+    if config.is_native_training:
+        selected = _select_samples(samples, inputs.units, config.selected_set)
+        return _native_frame(source, selected, inputs, timezone)
     return _make_frame(samples, inputs.configuration, config, source)
+
+
+def _native_frame(
+    source: HvacSourceContract,
+    samples: Sequence[_Sample],
+    inputs: TrainingInputs,
+    timezone: str,
+) -> StartupTrainingFrame:
+    """读取完整开机批次。Args: source, samples, inputs, timezone。"""
+    ordered = tuple(sorted(inputs.units, key=lambda unit: unit.serial))
+    names = feature_names(ordered)
+    rows: list[tuple[float | None, ...]] = []
+    for conditions, minutes in samples:
+        observed = prediction_conditions(conditions, should_keep_idle=True)
+        values = build_row(observed, units=ordered, timezone=timezone)
+        fact = instant_compliance(observed, units=ordered, timezone=timezone)
+        rows.append(
+            (
+                *[value if math.isfinite(value) else None for value in values],
+                fact,
+                minutes,
+            )
+        )
+    return StartupTrainingFrame(
+        batch_id=inputs.batch.id,
+        window_start=inputs.batch.window_start,
+        window_end=inputs.batch.window_end,
+        columns=(
+            *[FrameColumn(key, key, DTYPE_NUMBER) for key in names],
+            FrameColumn("instant_compliance", "起始达标事实", DTYPE_NUMBER),
+            FrameColumn(STARTUP_TARGET, "达标时长", DTYPE_NUMBER, unit="min"),
+        ),
+        rows=tuple(rows),
+        index=tuple(
+            int(row[0].started_at.timestamp() * 1000) for row in samples
+        ),
+        provenance=Provenance(
+            since=samples[0][0].started_at,
+            until=samples[-1][0].started_at,
+            observed_until=samples[-1][0].started_at,
+        ),
+        source=source,
+        samples=tuple(
+            EpisodeSample(conditions, minutes)
+            for conditions, minutes in samples
+        ),
+        units=ordered,
+        timezone=timezone,
+    )
 
 
 async def _shutdown(
@@ -190,15 +246,8 @@ async def _shutdown(
     units = [bound.unit for bound in configuration.units]
     if not units or len(units) != len(configuration.members):
         raise OperatorError("停机观测需要房间所有空调均绑定数据源")
-    frames = await read_shutdown_frames(
-        reader, configuration, window, columns=_SHUTDOWN_METRICS
-    )
-    samples = _shutdown_samples(
-        observe_shutdowns(frames, units, timezone=reader.timezone),
-        config,
-        frames,
-        units,
-        reader.timezone,
+    samples = await _read_shutdown_samples(
+        reader, configuration, config, window
     )
     source = HvacSourceContract(
         (
@@ -230,23 +279,71 @@ def _shutdown_window(
     return TimeWindow(start=start, end=end)
 
 
+_READ_WINDOW = timedelta(days=14)
+type _Trends = dict[datetime, tuple[float, float] | None]
+
+
+async def _read_shutdown_samples(
+    reader: AcSourceReader,
+    configuration: RoomConfiguration,
+    config: HvacShutdownSourceConfig,
+    window: TimeWindow,
+) -> list[_Sample]:
+    units = [entry.unit for entry in configuration.units]
+    observer = ShutdownObserver(units, reader.timezone)
+    trends: _Trends = {}
+    tail: Sequence[Frame] = ()
+    cursor = window.start
+    while cursor < window.end:
+        upper = min(cursor + _READ_WINDOW, window.end)
+        frames = await read_shutdown_frames(
+            reader,
+            configuration,
+            TimeWindow(cursor, upper),
+            columns=_SHUTDOWN_METRICS,
+        )
+        start = len(observer.observed)
+        observer.feed(frames)
+        if config.input_mode == "trend_5m":
+            context = [*tail, *frames]
+            _capture_trends(
+                trends,
+                context,
+                observer.observed[start:],
+                units,
+                reader.timezone,
+            )
+            tail = context[-TREND_FRAME_COUNT:]
+        cursor = upper
+    return _shutdown_samples(observer.observed, config, trends)
+
+
+def _capture_trends(
+    trends: _Trends,
+    frames: Sequence[Frame],
+    observations: Sequence[ShutdownObservation],
+    units: Sequence[RoomUnit],
+    timezone: str,
+) -> None:
+    positions = {frame.ts: index for index, frame in enumerate(frames)}
+    for observed in observations:
+        prior = observed.preceding
+        end = positions[prior.ts] + 1
+        trends[prior.ts] = shutdown_trend(
+            frames[max(0, end - TREND_FRAME_COUNT) : end],
+            units,
+            prior.running,
+            timezone=timezone,
+        )
+
+
 def _shutdown_samples(
     observations: Sequence[ShutdownObservation],
     config: HvacShutdownSourceConfig,
-    frames: Sequence[Frame],
-    units: Sequence[RoomUnit],
-    timezone: str,
+    trends: _Trends,
 ) -> list[_Sample]:
-    """取所选时长的已知标签和全停前可用的条件。
-
-    Args: observations, config, frames, units, timezone。
-    """
+    """按已观察标签生成训练行。Args: observations, config, trends。"""
     samples: list[_Sample] = []
-    positions = (
-        {frame.ts: i for i, frame in enumerate(frames)}
-        if config.input_mode == "trend_5m"
-        else {}
-    )
     for observed in observations:
         minutes = (
             observed.loss_minutes
@@ -256,17 +353,9 @@ def _shutdown_samples(
         if minutes is None:
             continue
         preceding = observed.preceding
-        trend = None
-        if config.input_mode == "trend_5m":
-            end = positions[preceding.ts] + 1
-            trend = shutdown_trend(
-                frames[max(0, end - TREND_FRAME_COUNT) : end],
-                units,
-                preceding.running,
-                timezone=timezone,
-            )
-            if trend is None:
-                continue
+        trend = trends.get(preceding.ts)
+        if config.input_mode == "trend_5m" and trend is None:
+            continue
         conditions = StartConditions(
             started_at=observed.started_at,
             running_set=tuple(sorted(preceding.running)),

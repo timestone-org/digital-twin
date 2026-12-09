@@ -67,6 +67,9 @@ from platform_server.apps.modeling.operators.frame import (
     Provenance,
 )
 from platform_server.apps.modeling.operators.grouping import GroupAggregate
+from platform_server.apps.modeling.operators.hvac_default import (
+    HvacStartupModel,
+)
 from platform_server.apps.modeling.operators.hvac_source import (
     HvacShutdownSource,
     HvacStartupSource,
@@ -232,6 +235,7 @@ __all__ = [
     "FrameColumn",
     "GroupAggregate",
     "HvacShutdownSource",
+    "HvacStartupModel",
     "HvacStartupSource",
     "KeyJoin",
     "LagFeature",

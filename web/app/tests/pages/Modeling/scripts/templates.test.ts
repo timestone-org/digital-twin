@@ -24,6 +24,7 @@ const KNOWN_OPERATORS = new Set([
   'anomaly_model',
   'split_samples',
   'bdm_source',
+  'hvac_startup_model',
   'hvac_startup_source',
   'hvac_shutdown_source',
   'fill_missing',
@@ -169,12 +170,38 @@ describe('新建流水线的开箱模板', () => {
         item.key !== 'clustering_analysis' &&
         !item.key.startsWith('rule_'),
     ),
-  )('「$label」的切分给建模那一步喂了 train 与 test 两路', (template) => {
-    const ports = template
-      .build()
-      .edges.filter((edge) => edge.to_node === 'm')
-      .map((edge) => edge.to_port)
-    expect(ports.sort()).toEqual(['test', 'train'])
+  )('「$label」按算子的训练与评估契约连接', (template) => {
+    const graph = template.build()
+    const inputs = graph.edges.filter((edge) => edge.to_node === 'm')
+    if (
+      graph.nodes.find((node) => node.id === 'm')?.operator ===
+      'hvac_startup_model'
+    ) {
+      expect(inputs).toEqual([
+        expect.objectContaining({
+          from_node: 's',
+          from_port: 'frame',
+          to_port: 'train',
+        }),
+      ])
+      expect(graph.nodes.find((node) => node.id === 's')).toMatchObject({
+        operator: 'hvac_startup_source',
+        config: { is_native_training: true },
+      })
+      expect(graph.nodes.find((node) => node.id === 'v')?.operator).toBe(
+        'regression_metrics',
+      )
+      expect(graph.edges).toContainEqual(
+        expect.objectContaining({
+          from_node: 'm',
+          from_port: 'scored',
+          to_node: 'v',
+          to_port: 'scored',
+        }),
+      )
+      return
+    }
+    expect(inputs.map((edge) => edge.to_port).sort()).toEqual(['test', 'train'])
   })
 
   it.each([

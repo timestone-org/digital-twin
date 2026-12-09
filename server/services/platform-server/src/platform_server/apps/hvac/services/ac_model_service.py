@@ -1,8 +1,7 @@
 """模型面的写侧应用服务：建、改、删与重训入队。
 
 推理侧（试算/推荐）在 `ac_model_predictor`，读侧组装在 `ac_model_query`。
-⚠ 建模与重训只入队不训练（API 角色永不跑重任务）；入队沿用
-`request_rebuild` 的先例：**自己提交，之后才投消息**。
+首次创建的事务同时保存工作流绑定。需要训练时，调用方提交后再投消息。
 """
 
 import uuid
@@ -19,6 +18,7 @@ from lib.utils.ids import uuid7
 from platform_server.apps.hvac.crud import (
     ac_model_crud,
     ac_model_prediction_crud,
+    ac_selection,
     ac_startup_batch_crud,
 )
 from platform_server.apps.hvac.errors import (
@@ -129,7 +129,10 @@ async def create_model(
     room = await session.get(Room, payload.room_id)
     if room is None:
         raise RoomNotFound("房间不存在")
-    train_startup = includes_startup(payload.prediction_mode)
+    train_startup = (
+        includes_startup(payload.prediction_mode)
+        and payload.startup_workflow_version_id is None
+    )
     if train_startup and (
         await ac_startup_batch_crud.find_current(session, payload.room_id)
         is None
@@ -147,25 +150,20 @@ async def create_model(
         room_id=payload.room_id,
         name=payload.name,
         description=_description(payload.description),
+        training_pipeline_id=payload.training_pipeline_id,
         prediction_mode=payload.prediction_mode,
         serving_sets=serving_sets,
         half_life_days=payload.half_life_days,
         status=(
-            MODEL_STATUS_QUEUED if train_startup else MODEL_STATUS_NOT_REQUESTED
+            MODEL_STATUS_QUEUED
+            if includes_startup(payload.prediction_mode)
+            else MODEL_STATUS_NOT_REQUESTED
         ),
         created_by=created_by,
     )
     session.add(model)
     await _flush_named(session)
     message = stage_training(session, model) if train_startup else None
-    await commit_before_receipt(session)
-    _logger.info(
-        "ac_model_created",
-        "房间预测配置已创建",
-        prediction_mode=payload.prediction_mode,
-        model_id=str(model.id),
-        room_id=str(payload.room_id),
-    )
     return model, message
 
 
@@ -298,6 +296,8 @@ def stage_training(
     require_startup(model.prediction_mode)
     dispatch_id = uuid7()
     model.training_dispatch_id = dispatch_id
+    model.workflow_run_id = None
+    model.workflow_dispatch_id = None
     message = ac_model_queue.new_message(
         model.id, dispatch_id, precomputed_batch_id=precomputed_batch_id
     )
@@ -312,6 +312,8 @@ async def delete_model(session: AsyncSession, model_id: uuid.UUID) -> None:
 
     Args: session, model_id。
     """
+    if await ac_selection.is_candidate(session, model_id):
+        raise ModelConfigInvalid("该模型被开机择模配置引用，请先解除策略引用")
     model = await ac_model_crud.get(session, model_id)
     if model is None:
         return
