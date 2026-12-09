@@ -15,7 +15,7 @@ import RoomSidebar from '@/pages/Hvac/Models/components/RoomSidebar.vue'
 import { listAcModels } from '@/api/hvac'
 import { listCatalogRooms } from '@/features/hvac/locationCatalog'
 import { useAuthStore } from '@/stores/auth'
-import { room, service, clickButton } from './studioFixtures'
+import { room, service, clickButton } from '@/testing/hvacStudioFixtures'
 const push = vi.fn()
 const replace = vi.fn()
 let query: Record<string, string> = {}

@@ -17,7 +17,7 @@ import {
   batchList,
   clickButton,
   dialogStubs,
-} from './studioFixtures'
+} from '@/testing/hvacStudioFixtures'
 vi.mock('@/api/hvac')
 vi.mock('@/api/modeling')
 enableAutoUnmount(afterEach)

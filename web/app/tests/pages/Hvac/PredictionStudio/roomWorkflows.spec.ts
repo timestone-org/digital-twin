@@ -12,7 +12,12 @@ import * as modeling from '@/api/modeling'
 import { useAuthStore } from '@/stores/auth'
 import Workflows from '@/pages/Hvac/PredictionStudio/components/RoomWorkflows.vue'
 import Use from '@/pages/Hvac/PredictionStudio/components/UseVersionDialog.vue'
-import { workflow, room, frozen, clickButton } from './studioFixtures'
+import {
+  workflow,
+  room,
+  frozen,
+  clickButton,
+} from '@/testing/hvacStudioFixtures'
 vi.mock('@/api/modeling')
 enableAutoUnmount(afterEach)
 const history = { items: [frozen()], next: null, has_more: false }
