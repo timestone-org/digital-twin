@@ -3,7 +3,7 @@
 import uuid
 from datetime import datetime, timedelta
 
-from sqlalchemy import delete, or_, select
+from sqlalchemy import Exists, delete, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -61,7 +61,7 @@ async def candidates_match(
 ) -> bool:
     """核对同房间、组合、工件时间和冻结版本。
 
-    Args: session, p。
+    Args: session, policy。
     """
     owner = await session.get(AcModel, policy.model_id)
     if owner is None or owner.serving_sets != [[policy.serial]]:
@@ -98,23 +98,27 @@ async def candidates_match(
     }
 
 
+def _excluded_event() -> Exists:
+    """当前事件是否在房间排除清单中。"""
+    return (
+        select(AcStartupExclusion.id)
+        .where(
+            AcStartupExclusion.room_id == AcStartupEpisode.room_id,
+            AcStartupExclusion.started_at == AcStartupEpisode.started_at,
+        )
+        .exists()
+    )
+
+
 async def completed_pairs(
     session: AsyncSession, policy: AcSelectionPolicy, at: datetime
 ) -> list[Comparison]:
     """按当前可用标签筛取预测前已完成且未排除的配对观测。
 
-    Args: session, p, at。
+    Args: session, policy, at。
     """
     episode = AcStartupEpisode
     forecast = AcSelectionForecast
-    excluded = (
-        select(AcStartupExclusion.id)
-        .where(
-            AcStartupExclusion.room_id == episode.room_id,
-            AcStartupExclusion.started_at == episode.started_at,
-        )
-        .exists()
-    )
     query = (
         select(
             episode.duration_minutes,
@@ -136,7 +140,7 @@ async def completed_pairs(
             episode.running_set == [policy.serial],
             episode.started_at >= at - HISTORY_WINDOW,
             episode.complied_at < at,
-            ~excluded,
+            ~_excluded_event(),
             or_(
                 forecast.source == "replay",
                 forecast.recorded_at < episode.complied_at,
@@ -162,7 +166,7 @@ def qualifies(
 ) -> bool:
     """温度达标且湿度低于下限至少两个百分点。
 
-    Args: p, temp, humidity。
+    Args: policy, temperature, humidity。
     """
     return (
         temperature is not None
@@ -181,7 +185,7 @@ async def record(
 ) -> None:
     """同一真实采样只保留首次预测。
 
-    Args: session, p, sample, captured, values。
+    Args: session, policy, sample, captured, values。
     """
     forecast = AcSelectionForecast
     await session.execute(

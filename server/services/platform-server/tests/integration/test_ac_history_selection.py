@@ -147,8 +147,8 @@ def test_minimum_count_error_ties_and_humidity_threshold() -> None:
 async def _verify_routes(
     context: AppContext, policy: AcSelectionPolicy
 ) -> None:
-    """同一组样本下试算及推荐走同一候选。Args: context, p。"""
-    from_url = f"/api/v1/platform/ac-models/{p.model_id}"
+    """同一组样本下试算及推荐走同一候选。Args: context, policy。"""
+    from_url = f"/api/v1/platform/ac-models/{policy.model_id}"
     for humidity, expected in [
         (50, policy.recent_id),
         (52, policy.balanced_id),
