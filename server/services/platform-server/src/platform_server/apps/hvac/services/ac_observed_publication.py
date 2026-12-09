@@ -107,6 +107,15 @@ class ObservedPublisher:
                 await self._predict(spec, targets, counts, forecast)
             except AppError as error:
                 forecast.error = type(error).__name__
+        return await self._write(spec, targets, forecast)
+
+    async def _write(
+        self,
+        spec: ObservedRoom,
+        targets: tuple[ObservedNode, ...],
+        forecast: _Forecast,
+    ) -> ObservedReceipt:
+        """核对这一轮全部额外点位的写入回执。Args: spec, targets, forecast。"""
         values = {
             n.group: forecast.minutes.get(n.group, NO_PREDICTION)
             for n in targets
