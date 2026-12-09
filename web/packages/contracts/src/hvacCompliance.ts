@@ -71,7 +71,6 @@ export interface HvacComplianceSchemas {
     revision?: number
     sample_count?: number | null
   }
-
   PredictReadingsIn: {
     chilled_water_supply_temp?: number | null
     fresh_air_humidity?: number | null
@@ -93,11 +92,11 @@ export interface HvacComplianceSchemas {
     shutdown_at: string
     status:
       | 'predicted'
+      | 'workflow_unavailable'
       | 'insufficient_samples'
       | 'no_compliance'
       | 'incomplete_sources'
       | 'missing_readings'
-      | 'workflow_unavailable'
     workflow_model_version_id?: string | null
   }
   WorkflowKind: 'hvac_startup' | 'hvac_shutdown' | 'hvac_shutdown_loss'

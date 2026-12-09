@@ -527,7 +527,7 @@ def test_every_registered_operator_has_a_worst_load_here() -> None:
     """反向遍历的入口：花名册上多一个算子，这张表就得跟着多一行。"""
     assert set(loads()) == set(CODES) - set(UNREACHABLE)
     assert UNREACHABLE == ()
-    assert len(CODES) == 57
+    assert len(CODES) == 56
 
 
 def test_the_shared_frames_really_are_the_worst_ones() -> None:

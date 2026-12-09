@@ -9,7 +9,7 @@ from datetime import UTC, datetime
 
 import httpx
 import pytest
-from sqlalchemy import delete, select, update
+from sqlalchemy import select, update
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 from unit.source_fakes import FakeAcSource, InMemoryStream
@@ -19,6 +19,7 @@ from integration.ac_model_helpers import (
     TRAIN_PERMISSIONS,
     Seeded,
     SignHeaders,
+    cleanup_committed_room,
     create_body,
     seed_room,
 )
@@ -28,15 +29,10 @@ from lib.stream import RedisStream, StreamEntry, StreamGroup
 from lib.testing import InMemoryCache, deferred_commit_failure
 from platform_server.app import build_app
 from platform_server.apps.hvac.models import (
-    AcDataBinding,
     AcDispatch,
-    AcMetricLimit,
     AcModel,
     AcStartupBatch,
     AcStartupShard,
-    AcUnit,
-    Room,
-    Workshop,
 )
 from platform_server.apps.hvac.schemas import TimeWindow
 from platform_server.apps.hvac.services import (
@@ -105,39 +101,6 @@ class HvacCase:
         )
 
 
-async def _cleanup(session: AsyncSession, room: Seeded) -> None:
-    workshop_id = await session.scalar(
-        select(Room.workshop_id).where(Room.id == room.room_id)
-    )
-    models = await session.scalars(
-        select(AcModel.id).where(AcModel.room_id == room.room_id)
-    )
-    batches = await session.scalars(
-        select(AcStartupBatch.id).where(AcStartupBatch.room_id == room.room_id)
-    )
-    await session.execute(
-        delete(AcDispatch).where(
-            AcDispatch.fields["model_id"].astext.in_(
-                [str(model) for model in models]
-            )
-            | AcDispatch.fields["batch_id"].astext.in_(
-                [str(batch) for batch in batches]
-            )
-        )
-    )
-    units = select(AcUnit.id).where(AcUnit.room_id == room.room_id)
-    for dependent in (AcDataBinding, AcMetricLimit):
-        await session.execute(
-            delete(dependent).where(dependent.ac_unit_id.in_(units))
-        )
-    for model in (AcModel, AcStartupBatch, AcUnit):
-        await session.execute(
-            delete(model).where(model.room_id == room.room_id)
-        )
-    await session.execute(delete(Room).where(Room.id == room.room_id))
-    await session.execute(delete(Workshop).where(Workshop.id == workshop_id))
-
-
 @pytest.fixture
 async def hvac_case(
     settings: Settings, db_session: AsyncSession, sign: SignHeaders
@@ -171,7 +134,7 @@ async def hvac_case(
             yield HvacCase(client, database, room)
     finally:
         async with database.session() as session:
-            await _cleanup(session, room)
+            await cleanup_committed_room(session, room)
         await database.dispose()
 
 

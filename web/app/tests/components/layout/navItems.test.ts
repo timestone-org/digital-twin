@@ -20,6 +20,8 @@ const leaves = NAV_ITEMS.flatMap((item) => item.children ?? [item]).filter(
 const NAV_EXEMPT = new Set([
   // 大屏没有独立入口：项目与大屏都在工作台里管（见 navItems 文件头）
   '/dashboards',
+  // 达标预测旧书签转入所选房间的工作台评估页。
+  '/hvac/models',
   // 历史实例兼容旧接入，模板旧地址回工作流，接入说明从发布模型访问。
   '/modeling/instances',
   '/modeling/templates',
@@ -32,6 +34,14 @@ describe('导航清单', () => {
       router.getRoutes().find((route) => route.path === '/modeling/templates')
         ?.redirect,
     ).toBe('/modeling/pipelines')
+  })
+  it('达标预测旧书签在工作台打开同一房间的评估', () => {
+    const old = router.resolve('/hvac/models?room=room-1')
+    const redirect = old.matched.at(-1)?.redirect
+    if (typeof redirect !== 'function') throw new Error('缺少房间跳转')
+    expect(
+      router.resolve(redirect(old, router.currentRoute.value)).fullPath,
+    ).toBe('/hvac/prediction-studio?room=room-1&view=assessment')
   })
   it('分析建模只提供工作流、训练记录、模型与发布入口', () => {
     expect(
