@@ -213,7 +213,7 @@ async def _startup_plan(
     """
     if view.shutdown_only:
         return ()
-    conditions = _conditions(live)
+    conditions = live_conditions(live)
     if conditions is None:
         return _degraded(view, reason="回看窗没有房间温湿度实测")
     try:
@@ -234,7 +234,7 @@ async def _startup_plan(
     return _normal(view, result)
 
 
-def _conditions(live: LiveReadingsOut) -> RecommendIn | None:
+def live_conditions(live: LiveReadingsOut) -> RecommendIn | None:
     """房间实时读数 → 推荐入参。
 
     ⚠ 缺测的字段**整个省略**而不是填 None 或 0：省略在特征层记 NaN，
@@ -256,6 +256,9 @@ def _conditions(live: LiveReadingsOut) -> RecommendIn | None:
     ):
         return None
     return RecommendIn(readings=readings, at=live.as_of, idle_minutes=None)
+
+
+_conditions = live_conditions
 
 
 def _normal(
