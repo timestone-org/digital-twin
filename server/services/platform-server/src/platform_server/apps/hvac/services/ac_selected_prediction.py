@@ -108,7 +108,7 @@ async def selected_recommend(
                 model_id=str(model_id),
             )
         else:
-            if sampled_at and choice.acute and inference:
+            if sampled_at and choice.is_acute and inference:
                 await _shadow(
                     sessions,
                     choice,
@@ -136,7 +136,9 @@ async def _shadow(
     policy = choice.policy
     if sample < max(policy.balanced_trained_at, policy.recent_trained_at):
         return
-    other_id = policy.balanced_id if choice.recent else policy.recent_id
+    other_id = (
+        policy.balanced_id if choice.should_use_recent else policy.recent_id
+    )
     try:
         async with asyncio.timeout(4):
             other = await predictor.recommend_with_workflow(
@@ -152,7 +154,9 @@ async def _shadow(
         second = next(
             r.p50 for r in other.entries if r.set_key == policy.serial
         )
-        values = (second, first) if choice.recent else (first, second)
+        values = (
+            (second, first) if choice.should_use_recent else (first, second)
+        )
         async with sessions.session() as session:
             if await ac_selection.candidates_match(session, policy):
                 await ac_selection.record(

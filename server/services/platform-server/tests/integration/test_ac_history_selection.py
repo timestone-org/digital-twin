@@ -37,27 +37,27 @@ NOW = datetime(2026, 12, 9, 2, tzinfo=UTC)
 pytestmark = pytest.mark.requires_postgres
 
 
-async def policy(
+async def make_policy(
     context: AppContext,
 ) -> tuple[AcSelectionPolicy, uuid.UUID, uuid.UUID]:
     session = context.session
     seeded = await seed_room(session)
     await seed_training_episodes(session, seeded)
     await session.commit()
-    bv = uuid.UUID(await train_version(context, seeded, None))
-    rv = uuid.UUID(await train_version(context, seeded, None))
+    balanced_version = uuid.UUID(await train_version(context, seeded, None))
+    recent_version = uuid.UUID(await train_version(context, seeded, None))
     serial = seeded.serials[0]
     owner, balanced, recent = await _models(session, seeded.room_id, serial)
     for model in [owner, balanced, recent]:
         await seed_native_artifact(session, str(model.id), seeded)
     batch = await ac_startup_batch_crud.find_current(session, seeded.room_id)
     assert batch is not None
-    p = AcSelectionPolicy(
+    policy = AcSelectionPolicy(
         model_id=owner.id,
         balanced_id=balanced.id,
         recent_id=recent.id,
-        balanced_version=bv,
-        recent_version=rv,
+        balanced_version=balanced_version,
+        recent_version=recent_version,
         balanced_trained_at=balanced.trained_at,
         recent_trained_at=recent.trained_at,
         serial=serial,
@@ -66,29 +66,32 @@ async def policy(
         humidity_limit=53,
         fingerprint=batch.params_fingerprint,
     )
-    session.add(p)
-    for m, v in [(balanced, bv), (recent, rv)]:
+    session.add(policy)
+    for candidate, version_id in [
+        (balanced, balanced_version),
+        (recent, recent_version),
+    ]:
         session.add(
             AcWorkflowBinding(
-                model_id=m.id,
+                model_id=candidate.id,
                 kind="hvac_startup",
                 serial="",
-                model_version_id=v,
+                model_version_id=version_id,
                 updated_by="test",
             )
         )
     await session.flush()
-    return p, seeded.room_id, batch.id
+    return policy, seeded.room_id, batch.id
 
 
 async def test_evidence_uses_only_prior_observable_pairs(
     app_context: AppContext,
 ) -> None:
     db_session = app_context.session
-    p, room, batch = await policy(app_context)
-    assert await ac_selection.candidates_match(db_session, p)
-    for i in range(15):
-        at = NOW - timedelta(days=i)
+    policy, room, batch = await make_policy(app_context)
+    assert await ac_selection.candidates_match(db_session, policy)
+    for offset in range(15):
+        at = NOW - timedelta(days=offset)
         db_session.add(
             AcStartupEpisode(
                 batch_id=batch,
@@ -96,10 +99,10 @@ async def test_evidence_uses_only_prior_observable_pairs(
                 started_at=at,
                 complied_at=at + timedelta(minutes=15),
                 duration_minutes=15,
-                running_set=[p.serial],
+                running_set=[policy.serial],
                 outcome=OUTCOME_USABLE,
                 readings={
-                    p.serial: {
+                    policy.serial: {
                         "workshop_temp_avg": 25,
                         "workshop_humidity_avg": 50,
                     }
@@ -108,47 +111,52 @@ async def test_evidence_uses_only_prior_observable_pairs(
         )
         await ac_selection.record(
             db_session,
-            p,
+            policy,
             at,
-            at + timedelta(minutes=16 if i == 1 else 1),
+            at + timedelta(minutes=16 if offset == 1 else 1),
             (9, 14),
         )
         await ac_selection.record(
-            db_session, p, at, at + timedelta(minutes=2), (99, 99)
+            db_session, policy, at, at + timedelta(minutes=2), (99, 99)
         )
     await db_session.flush()
-    pairs = await ac_selection.completed_pairs(db_session, p, NOW)
+    pairs = await ac_selection.completed_pairs(db_session, policy, NOW)
     assert len(pairs) == 13
     assert set(pairs) == {(15.0, 9.0, 14.0)}
     assert prefer_recent(pairs)
-    await _verify_routes(app_context, p)
-    candidate = await db_session.get(AcModel, p.recent_id)
+    await _verify_routes(app_context, policy)
+    candidate = await db_session.get(AcModel, policy.recent_id)
     assert candidate is not None
     candidate.trained_at = NOW
     await db_session.flush()
-    assert not await ac_selection.candidates_match(db_session, p)
+    assert not await ac_selection.candidates_match(db_session, policy)
 
 
 def test_minimum_count_error_ties_and_humidity_threshold() -> None:
-    p = AcSelectionPolicy(min_temp=23, max_temp=27, humidity_limit=53)
-    assert ac_selection.qualifies(p, 23, 51)
-    assert not ac_selection.qualifies(p, 25, 51.01)
-    assert not ac_selection.qualifies(p, 28, 49)
-    assert not ac_selection.qualifies(p, 25, None)
+    policy = AcSelectionPolicy(min_temp=23, max_temp=27, humidity_limit=53)
+    assert ac_selection.qualifies(policy, 23, 51)
+    assert not ac_selection.qualifies(policy, 25, 51.01)
+    assert not ac_selection.qualifies(policy, 28, 49)
+    assert not ac_selection.qualifies(policy, 25, None)
     assert not prefer_recent([(15, 10, 14)] * 11)
     assert prefer_recent([(15, 10, 14)] * 12)
     assert not prefer_recent([(15, 11, 11)] * 12)
     assert not prefer_recent([(15, 13, 15)] * 11 + [(15, 13, 24)])
 
 
-async def _verify_routes(context: AppContext, p: AcSelectionPolicy) -> None:
+async def _verify_routes(
+    context: AppContext, policy: AcSelectionPolicy
+) -> None:
     """同一组样本下试算及推荐走同一候选。Args: context, p。"""
     from_url = f"/api/v1/platform/ac-models/{p.model_id}"
-    for humidity, expected in [(50, p.recent_id), (52, p.balanced_id)]:
+    for humidity, expected in [
+        (50, policy.recent_id),
+        (52, policy.balanced_id),
+    ]:
         raw = {
             "at": NOW.isoformat(),
             "readings": {
-                p.serial: {
+                policy.serial: {
                     "workshop_temp_avg": 27,
                     "workshop_humidity_avg": humidity,
                 }
@@ -156,7 +164,7 @@ async def _verify_routes(context: AppContext, p: AcSelectionPolicy) -> None:
         }
         for action in ["recommend", "predict"]:
             body = (
-                {**raw, "running_set": [p.serial]}
+                {**raw, "running_set": [policy.serial]}
                 if action == "predict"
                 else raw
             )
@@ -175,7 +183,7 @@ async def _models(
     models = [
         AcModel(
             room_id=room_id,
-            name=n,
+            name=name,
             serving_sets=[[serial]],
             half_life_days=30,
             created_by="test",
@@ -183,7 +191,7 @@ async def _models(
             metrics={},
             status="ready",
         )
-        for n in ["正式", "均衡", "近期"]
+        for name in ["正式", "均衡", "近期"]
     ]
     session.add_all(models)
     await session.flush()
@@ -194,12 +202,12 @@ async def _models(
 async def test_publisher_records_a_pair_but_trial_does_not(
     app_context: AppContext,
 ) -> None:
-    p, _, _ = await policy(app_context)
+    policy, _, _ = await make_policy(app_context)
     at = datetime.now(UTC)
     payload = RecommendIn(
         at=at,
         readings={
-            p.serial: PredictReadingsIn(
+            policy.serial: PredictReadingsIn(
                 workshop_temp_avg=27, workshop_humidity_avg=50
             )
         },
@@ -211,18 +219,20 @@ async def test_publisher_records_a_pair_but_trial_does_not(
             WorkflowInference(pool, app_context.object_store),
         )
         manual = await selected_recommend(
-            app_context.sessions, p.model_id, payload, runtime, None
+            app_context.sessions, policy.model_id, payload, runtime, None
         )
-        assert manual.selection_model_id == p.balanced_id
+        assert manual.selection_model_id == policy.balanced_id
         assert (
-            await app_context.session.get(AcSelectionForecast, (p.id, at))
+            await app_context.session.get(AcSelectionForecast, (policy.id, at))
             is None
         )
         live = await selected_recommend(
-            app_context.sessions, p.model_id, payload, runtime, at
+            app_context.sessions, policy.model_id, payload, runtime, at
         )
         assert live.selection_model_id == manual.selection_model_id
-        pair = await app_context.session.get(AcSelectionForecast, (p.id, at))
+        pair = await app_context.session.get(
+            AcSelectionForecast, (policy.id, at)
+        )
         assert pair is not None
         assert pair.source == "observed"
         assert pair.balanced == live.entries[0].p50

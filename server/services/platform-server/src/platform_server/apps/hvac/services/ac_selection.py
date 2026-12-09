@@ -15,13 +15,17 @@ _MIN_PAIRS = 12
 @dataclass(frozen=True)
 class Selection:
     policy: AcSelectionPolicy
-    acute: bool
-    recent: bool
+    is_acute: bool
+    should_use_recent: bool
     count: int
 
     @property
     def model_id(self) -> uuid.UUID:
-        return self.policy.recent_id if self.recent else self.policy.balanced_id
+        return (
+            self.policy.recent_id
+            if self.should_use_recent
+            else self.policy.balanced_id
+        )
 
 
 def prefer_recent(pairs: list[ac_selection.Comparison]) -> bool:
@@ -57,12 +61,12 @@ async def decide(
         ):
             return None
         unit = readings.get(policy.serial)
-        acute = unit is not None and ac_selection.qualifies(
+        is_acute = unit is not None and ac_selection.qualifies(
             policy, unit.workshop_temp_avg, unit.workshop_humidity_avg
         )
         pairs = (
             await ac_selection.completed_pairs(session, policy, at)
-            if acute
+            if is_acute
             else []
         )
-        return Selection(policy, acute, prefer_recent(pairs), len(pairs))
+        return Selection(policy, is_acute, prefer_recent(pairs), len(pairs))

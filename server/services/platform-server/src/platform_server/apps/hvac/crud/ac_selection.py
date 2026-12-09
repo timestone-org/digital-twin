@@ -39,25 +39,32 @@ async def policy_for(
 
 async def is_candidate(session: AsyncSession, model_id: uuid.UUID) -> bool:
     """判断模型是否仍被择模策略引用。Args: session, model_id。"""
-    p = AcSelectionPolicy
+    policy = AcSelectionPolicy
     return bool(
         await session.scalar(
             select(
-                select(p.id)
-                .where(or_(p.balanced_id == model_id, p.recent_id == model_id))
+                select(policy.id)
+                .where(
+                    or_(
+                        policy.balanced_id == model_id,
+                        policy.recent_id == model_id,
+                    )
+                )
                 .exists()
             )
         )
     )
 
 
-async def candidates_match(session: AsyncSession, p: AcSelectionPolicy) -> bool:
+async def candidates_match(
+    session: AsyncSession, policy: AcSelectionPolicy
+) -> bool:
     """核对同房间、组合、工件时间和冻结版本。
 
     Args: session, p。
     """
-    owner = await session.get(AcModel, p.model_id)
-    if owner is None or owner.serving_sets != [[p.serial]]:
+    owner = await session.get(AcModel, policy.model_id)
+    if owner is None or owner.serving_sets != [[policy.serial]]:
         return False
     rows = (
         await session.execute(
@@ -69,64 +76,80 @@ async def candidates_match(session: AsyncSession, p: AcSelectionPolicy) -> bool:
             )
             .join(AcWorkflowBinding, AcWorkflowBinding.model_id == AcModel.id)
             .where(
-                AcModel.id.in_([p.balanced_id, p.recent_id]),
+                AcModel.id.in_([policy.balanced_id, policy.recent_id]),
                 AcModel.room_id == owner.room_id,
                 AcModel.status == "ready",
-                AcModel.serving_sets == [[p.serial]],
+                AcModel.serving_sets == [[policy.serial]],
                 AcWorkflowBinding.kind == "hvac_startup",
             )
         )
     ).all()
-    return {(m, t, v, serial) for m, t, v, serial in rows} == {
-        (p.balanced_id, p.balanced_trained_at, p.balanced_version, ""),
-        (p.recent_id, p.recent_trained_at, p.recent_version, ""),
+    return {
+        (candidate_id, trained_at, version_id, serial)
+        for candidate_id, trained_at, version_id, serial in rows
+    } == {
+        (
+            policy.balanced_id,
+            policy.balanced_trained_at,
+            policy.balanced_version,
+            "",
+        ),
+        (policy.recent_id, policy.recent_trained_at, policy.recent_version, ""),
     }
 
 
 async def completed_pairs(
-    session: AsyncSession, p: AcSelectionPolicy, at: datetime
+    session: AsyncSession, policy: AcSelectionPolicy, at: datetime
 ) -> list[Comparison]:
     """按当前可用标签筛取预测前已完成且未排除的配对观测。
 
     Args: session, p, at。
     """
-    e = AcStartupEpisode
-    f = AcSelectionForecast
+    episode = AcStartupEpisode
+    forecast = AcSelectionForecast
     excluded = (
         select(AcStartupExclusion.id)
         .where(
-            AcStartupExclusion.room_id == e.room_id,
-            AcStartupExclusion.started_at == e.started_at,
+            AcStartupExclusion.room_id == episode.room_id,
+            AcStartupExclusion.started_at == episode.started_at,
         )
         .exists()
     )
     query = (
-        select(e.duration_minutes, f.balanced, f.recent, e.readings)
-        .select_from(f)
-        .join(e, e.started_at == f.sampled_at)
-        .join(AcStartupBatch, AcStartupBatch.id == e.batch_id)
-        .join(AcModel, AcModel.room_id == e.room_id)
+        select(
+            episode.duration_minutes,
+            forecast.balanced,
+            forecast.recent,
+            episode.readings,
+        )
+        .select_from(forecast)
+        .join(episode, episode.started_at == forecast.sampled_at)
+        .join(AcStartupBatch, AcStartupBatch.id == episode.batch_id)
+        .join(AcModel, AcModel.room_id == episode.room_id)
         .where(
-            AcModel.id == p.model_id,
-            f.policy_id == p.id,
+            AcModel.id == policy.model_id,
+            forecast.policy_id == policy.id,
             AcStartupBatch.is_current.is_(True),
-            AcStartupBatch.params_fingerprint == p.fingerprint,
-            e.outcome == OUTCOME_USABLE,
-            e.duration_minutes.between(1, 60),
-            e.running_set == [p.serial],
-            e.started_at >= at - HISTORY_WINDOW,
-            e.complied_at < at,
+            AcStartupBatch.params_fingerprint == policy.fingerprint,
+            episode.outcome == OUTCOME_USABLE,
+            episode.duration_minutes.between(1, 60),
+            episode.running_set == [policy.serial],
+            episode.started_at >= at - HISTORY_WINDOW,
+            episode.complied_at < at,
             ~excluded,
-            or_(f.source == "replay", f.recorded_at < e.complied_at),
+            or_(
+                forecast.source == "replay",
+                forecast.recorded_at < episode.complied_at,
+            ),
         )
     )
     pairs: list[Comparison] = []
     for actual, balanced, recent, readings in (
         await session.execute(query)
     ).all():
-        values = readings.get(p.serial, {})
+        values = readings.get(policy.serial, {})
         if actual is not None and qualifies(
-            p,
+            policy,
             values.get("workshop_temp_avg"),
             values.get("workshop_humidity_avg"),
         ):
@@ -135,23 +158,23 @@ async def completed_pairs(
 
 
 def qualifies(
-    p: AcSelectionPolicy, temp: float | None, humidity: float | None
+    policy: AcSelectionPolicy, temperature: float | None, humidity: float | None
 ) -> bool:
     """温度达标且湿度低于下限至少两个百分点。
 
     Args: p, temp, humidity。
     """
     return (
-        temp is not None
+        temperature is not None
         and humidity is not None
-        and p.min_temp <= temp <= p.max_temp
-        and 0 <= humidity <= p.humidity_limit - 2
+        and policy.min_temp <= temperature <= policy.max_temp
+        and 0 <= humidity <= policy.humidity_limit - 2
     )
 
 
 async def record(
     session: AsyncSession,
-    p: AcSelectionPolicy,
+    policy: AcSelectionPolicy,
     sample: datetime,
     captured: datetime,
     values: tuple[float, float],
@@ -160,23 +183,25 @@ async def record(
 
     Args: session, p, sample, captured, values。
     """
-    f = AcSelectionForecast
+    forecast = AcSelectionForecast
     await session.execute(
-        delete(f).where(
-            f.policy_id == p.id,
-            f.source == "observed",
-            f.sampled_at < captured - HISTORY_WINDOW,
+        delete(forecast).where(
+            forecast.policy_id == policy.id,
+            forecast.source == "observed",
+            forecast.sampled_at < captured - HISTORY_WINDOW,
         )
     )
     await session.execute(
-        insert(f)
+        insert(forecast)
         .values(
-            policy_id=p.id,
+            policy_id=policy.id,
             sampled_at=sample,
             recorded_at=captured,
             source="observed",
             balanced=values[0],
             recent=values[1],
         )
-        .on_conflict_do_nothing(index_elements=[f.policy_id, f.sampled_at])
+        .on_conflict_do_nothing(
+            index_elements=[forecast.policy_id, forecast.sampled_at]
+        )
     )
