@@ -5,8 +5,14 @@
  * ⚠ 训练是异步的：列表上有 queued/training 的行就轮询刷新，全部到终态即停。
  * 轮询只替换模型数组，**不许顺带重置左栏选中或表格排序态**。
  */
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { PERMISSION_CODES } from '@dt/contracts'
+import { useAuthStore } from '@/stores/auth'
+import {
+  applyRoomEvaluations,
+  readRowEvaluation,
+} from './scripts/roomEvaluations'
 import type { AcModel, DtTableSort, Room } from '@dt/contracts'
 import {
   DtButton,
@@ -64,8 +70,65 @@ const current = computed(
 const roomModels = computed(() =>
   models.value.filter((model) => model.room.id === roomId.value),
 )
+const evalFetch = useRacedFetch()
+const auth = useAuthStore()
+const mayViewEvaluations = computed(() =>
+  auth.can([PERMISSION_CODES.modelingView]),
+)
+type RoomEvaluation = Awaited<ReturnType<typeof readRowEvaluation>>
+const evaluations = ref(new Map<string, RoomEvaluation>())
+const evaluationRevision = computed(() =>
+  JSON.stringify(
+    roomModels.value.map((m) => [
+      m.id,
+      m.status,
+      m.updated_at,
+      m.training_pipeline_id,
+      m.workflow_run_id,
+    ]),
+  ),
+)
+watch(
+  [roomId, evaluationRevision, mayViewEvaluations],
+  () => {
+    const items = roomModels.value
+    const mayView = mayViewEvaluations.value
+    evaluations.value = new Map()
+    void evalFetch.run(
+      async (signal) => {
+        const results = new Map<string, RoomEvaluation>()
+        for (
+          let offset = 0;
+          offset < items.length && !signal.aborted;
+          offset += 4
+        ) {
+          await Promise.all(
+            items.slice(offset, offset + 4).map(async (m) => {
+              results.set(m.id, await readRowEvaluation(m, mayView, signal))
+            }),
+          )
+        }
+        return results
+      },
+      {
+        ok: (value) => {
+          evaluations.value = value
+        },
+        fail: (cause) => {
+          error.value = describeError(cause)
+        },
+        settled: () => undefined,
+      },
+    )
+  },
+  { immediate: true },
+)
+onBeforeUnmount(evalFetch.cancel)
 const rows = computed<ModelRow[]>(() =>
-  sortModelRows(toModelRows(roomModels.value), sort.value),
+  sortModelRows(
+    applyRoomEvaluations(toModelRows(roomModels.value), evaluations.value),
+    sort.value,
+  ),
 )
 // ⚠ 只有还挂着空调的房间才预填：左栏为了保住历史模型也收没有空调的房间，
 // 而新建对话框的房间选择器只列有空调的，预填一个不在选项里的 id 会让它显示空白

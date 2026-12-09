@@ -447,6 +447,8 @@ const SHAPES: Record<string, Record<string, true>> = {
     half_life_days: true,
     status: true,
     error: true,
+    training_pipeline_id: true,
+    workflow_run_id: true,
     feature_version: true,
     trained_at: true,
     precomputed_batch_id: true,
@@ -532,6 +534,7 @@ const SHAPES: Record<string, Record<string, true>> = {
     reliability: true,
     is_in_serving_sets: true,
     is_dedicated: true,
+    selection_model_id: true,
     trained_at: true,
     effective_at: true,
     compliance: true,
@@ -556,6 +559,7 @@ const SHAPES: Record<string, Record<string, true>> = {
 
   RecommendOut: {
     items: true,
+    selection_model_id: true,
     trained_at: true,
     effective_at: true,
     compliance: true,

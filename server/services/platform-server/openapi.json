@@ -137,6 +137,18 @@
               }
             ],
             "title": "Startup Workflow Version Id"
+          },
+          "training_pipeline_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Training Pipeline Id"
           }
         },
         "required": [
@@ -278,6 +290,18 @@
             ],
             "title": "Trained At"
           },
+          "training_pipeline_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Training Pipeline Id"
+          },
           "updated_at": {
             "format": "date-time",
             "title": "Updated At",
@@ -306,6 +330,18 @@
               }
             ],
             "title": "Window Start"
+          },
+          "workflow_run_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workflow Run Id"
           },
           "workshop": {
             "$ref": "#/components/schemas/WorkshopRef"
@@ -22951,6 +22987,18 @@
             "title": "Reliability",
             "type": "string"
           },
+          "selection_model_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Selection Model Id"
+          },
           "timezone": {
             "default": "Asia/Shanghai",
             "title": "Timezone",
@@ -24419,6 +24467,18 @@
             },
             "title": "Items",
             "type": "array"
+          },
+          "selection_model_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Selection Model Id"
           },
           "timezone": {
             "default": "Asia/Shanghai",
@@ -42852,6 +42912,23 @@
                 }
               ],
               "title": "Hvac Room Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "hvac_startup_room_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Hvac Startup Room Id"
             }
           },
           {

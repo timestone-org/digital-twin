@@ -359,6 +359,8 @@ export interface ModelMetrics {
 
 /** 一个达标时长模型：一个房间一份配置 + 最近一次训练的产物。 */
 export interface AcModel {
+  training_pipeline_id?: string | null
+  workflow_run_id?: string | null
   id: string
   name: string
   description: string | null
@@ -418,6 +420,7 @@ export interface ModelPredictInput {
 
 /** 试算结果。⚠ `is_in_serving_sets` 为假 = 对服务组合之外的外推。 */
 export interface ModelPredictResult {
+  selection_model_id?: string | null
   workflow_model_version_id?: string | null
   p10: number
   p50: number
@@ -462,6 +465,7 @@ export interface ModelRecommendEntry {
 
 /** 推荐结果：全部服务组合按「更快达标」排好序。 */
 export interface ModelRecommendResult {
+  selection_model_id?: string | null
   items: ModelRecommendEntry[]
   trained_at: string
   effective_at?: string | null

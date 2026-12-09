@@ -14,9 +14,19 @@ import uvicorn
 from conftest import AppContext, SignHeaders
 from fastapi import FastAPI, Request, Response
 from integration.ac_model_helpers import _mark_trained, create_model, seed_room
-from integration.hvac_workflow_helpers import seed_training_episodes
+from integration.hvac_workflow_helpers import (
+    seed_training_episodes,
+    workflow_graph,
+)
+from integration.modeling_helpers import create_pipeline
+from integration.workflow_training_driver import train_selected_workflow
 from unit.opcua_fakes import FakeNodeWriter
-from unit.source_fakes import FakeAcSource
+from unit.source_fakes import FakeAcSource, InMemoryStream
+
+from lib.stream import StreamGroup
+from platform_server.apps.hvac.services.ac_workflow_training import (
+    WorkflowTrainer,
+)
 
 WEB = Path(__file__).resolve().parents[1]
 
@@ -26,7 +36,9 @@ def _minute_samples() -> list[dict[str, object]]:
         tzinfo=None, second=0, microsecond=0
     )
 
-    def row(at: datetime, running: bool, temperature: float) -> dict[str, object]:
+    def row(
+        at: datetime, running: bool, temperature: float
+    ) -> dict[str, object]:
         return {
             "CT": at,
             "fan_frequency": 42.0 if running else 0.0,
@@ -94,6 +106,7 @@ def _bridge(context: AppContext, model: str, rooms: tuple[str, str]) -> FastAPI:
     allowed = _model_routes(model) | {
         ("GET", "rooms"),
         ("GET", "ac-units"),
+        ("GET", "modeling-pipelines"),
         ("GET", "ac-models"),
         ("POST", "ac-models"),
     }
@@ -106,9 +119,18 @@ def _bridge(context: AppContext, model: str, rooms: tuple[str, str]) -> FastAPI:
         )
     lock = asyncio.Lock()
 
-    @app.api_route(prefix + "{path:path}", methods=["GET", "POST", "PUT", "DELETE"])
+    @app.api_route(
+        prefix + "{path:path}", methods=["GET", "POST", "PUT", "DELETE"]
+    )
     async def forward(path: str, request: Request) -> Response:
-        if (request.method, path) not in allowed:
+        modeling_read = request.method == "GET" and path.split("/", maxsplit=1)[
+            0
+        ] in {
+            "modeling-runs",
+            "modeling-model-versions",
+            "modeling-operators",
+        }
+        if (request.method, path) not in allowed and not modeling_read:
             return Response(status_code=404)
         headers = {"content-type": "application/json"}
         if key := request.headers.get("Idempotency-Key"):
@@ -122,7 +144,22 @@ def _bridge(context: AppContext, model: str, rooms: tuple[str, str]) -> FastAPI:
                 content=await request.body(),
                 headers=headers,
             )
-            if path == "ac-models" and request.method == "POST" and result.is_success:
+            if (
+                path == "ac-models"
+                and request.method == "POST"
+                and result.is_success
+            ):
+                if result.json()["data"].get("training_pipeline_id"):
+                    target = StreamGroup(
+                        stream="browser:run", group="test", consumer="test"
+                    )
+                    await train_selected_workflow(
+                        context,
+                        uuid.UUID(result.json()["data"]["id"]),
+                        WorkflowTrainer(
+                            context.sessions, InMemoryStream(), target
+                        ),
+                    )
                 allowed.update(
                     _model_routes(str(uuid.UUID(result.json()["data"]["id"])))
                 )
@@ -141,24 +178,39 @@ async def test_hvac_browser(
     node_writer: FakeNodeWriter,
 ) -> None:
     room = await seed_room(app_context.session)
-    shutdown_room = await seed_room(app_context.session, has_startup_batch=False)
+    shutdown_room = await seed_room(
+        app_context.session, has_startup_batch=False
+    )
     await seed_training_episodes(app_context.session, room)
+    pipeline = await create_pipeline(
+        app_context.client,
+        "room-browser-" + uuid.uuid4().hex[:8],
+        workflow_graph(room.room_id, None, "hvac_startup"),
+    )
     model = await create_model(app_context.client, sign(), room)
     await _mark_trained(
-        app_context.session, uuid.UUID(model["id"]), running_set=list(room.serials)
+        app_context.session,
+        uuid.UUID(model["id"]),
+        running_set=list(room.serials),
     )
     instance_id, node_id = uuid.uuid4(), uuid.uuid4()
     node_writer.add(instance_id, node_id, data_type="double")
     recent = ac_source.samples[-1]["CT"]
     assert isinstance(recent, datetime)
-    replay = recent.replace(tzinfo=ZoneInfo("Asia/Shanghai")) - timedelta(minutes=2)
+    replay = recent.replace(tzinfo=ZoneInfo("Asia/Shanghai")) - timedelta(
+        minutes=2
+    )
     app = _bridge(
-        app_context, model["id"], (str(room.room_id), str(shutdown_room.room_id))
+        app_context,
+        model["id"],
+        (str(room.room_id), str(shutdown_room.room_id)),
     )
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         listener.listen()
-        server = uvicorn.Server(uvicorn.Config(app, log_level="error", lifespan="off"))
+        server = uvicorn.Server(
+            uvicorn.Config(app, log_level="error", lifespan="off")
+        )
         task = asyncio.create_task(server.serve(sockets=[listener]))
         try:
             process = await asyncio.create_subprocess_exec(
@@ -171,6 +223,7 @@ async def test_hvac_browser(
                 cwd=WEB,
                 env={
                     **os.environ,
+                    "HVAC_BROWSER_TRAIN_PIPELINE": pipeline["name"],
                     "HVAC_BROWSER_MODEL_ID": model["id"],
                     "HVAC_BROWSER_STARTUP_ROOM": str(room.room_id),
                     "HVAC_BROWSER_SHUTDOWN_ROOM": str(shutdown_room.room_id),
@@ -183,7 +236,9 @@ async def test_hvac_browser(
             assert await process.wait() == 0
             assert len(node_writer.writes) == 3
             assert all(
-                target == instance_id and len(items) == 1 and items[0].id == node_id
+                target == instance_id
+                and len(items) == 1
+                and items[0].id == node_id
                 for target, items in node_writer.writes
             )
         finally:

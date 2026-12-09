@@ -5,11 +5,6 @@ from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 
 from lib.errors import AppError
-from platform_server.apps.hvac.services.ac_model_trainer import (
-    TrainingInputs,
-    TrainingRejected,
-    load_training_inputs,
-)
 from platform_server.apps.hvac.services.ac_room_configuration import (
     RoomConfiguration,
     load_configuration,
@@ -31,6 +26,11 @@ from platform_server.apps.hvac.services.ac_startup_frames import (
 from platform_server.apps.hvac.services.ac_startup_rules import (
     ExtractionRules,
     Frame,
+)
+from platform_server.apps.hvac.services.ac_training_inputs import (
+    TrainingInputs,
+    TrainingRejected,
+    load_training_inputs,
 )
 from platform_server.apps.hvac.services.ac_workflow_samples import (
     FEATURE_VERSION,

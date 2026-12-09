@@ -57,6 +57,8 @@ def to_model_out(
         half_life_days=model.half_life_days,
         status=model.status,
         error=model.error,
+        training_pipeline_id=model.training_pipeline_id,
+        workflow_run_id=model.workflow_run_id,
         feature_version=model.feature_version,
         trained_at=model.trained_at,
         sample_count=model.sample_count,

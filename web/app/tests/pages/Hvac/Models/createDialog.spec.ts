@@ -3,6 +3,7 @@
  *
  * ⚠ 换房间会触发覆盖度取数：慢的那次后返回不许把勾选项刷成上一个房间的组合。
  */
+import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import type { Room, StartupBatches } from '@dt/contracts'
@@ -54,6 +55,7 @@ function batches(over: Partial<StartupBatches> = {}): StartupBatches {
 }
 
 beforeEach(() => {
+  setActivePinia(createPinia())
   document.body.innerHTML = ''
   vi.spyOn(hvac, 'getStartupBatches').mockResolvedValue(batches())
   vi.spyOn(hvac, 'createAcModel').mockResolvedValue(model())

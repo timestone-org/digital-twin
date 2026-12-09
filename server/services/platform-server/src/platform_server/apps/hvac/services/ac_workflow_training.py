@@ -1,0 +1,83 @@
+"""房间训练任务使用所选工作流的冻结运行，并按运行身份取回训练产物。"""
+
+import asyncio
+import uuid
+from dataclasses import dataclass
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from lib.stream import StreamGroup, StreamLike
+from lib.utils.timeutils import utcnow
+from platform_server.apps.hvac.crud import ac_model_crud
+from platform_server.apps.hvac.errors import ModelConfigInvalid
+from platform_server.apps.hvac.model_statuses import MODEL_STATUS_TRAINING
+from platform_server.apps.hvac.services.ac_model_queue import TrainMessage
+from platform_server.apps.hvac.services.sessions import Sessions
+from platform_server.apps.modeling.services.hvac_training_run import (
+    frozen_batch,
+    start_hvac_run,
+    trained_version_id,
+    training_source,
+)
+from platform_server.apps.modeling.services.pipeline_service import Actor
+from platform_server.apps.modeling.services.run_service import RunContext
+
+
+@dataclass(frozen=True)
+class WorkflowTrainer:
+    database: Sessions
+    stream: StreamLike
+    target: StreamGroup
+
+    async def prepare(self, message: TrainMessage) -> uuid.UUID | None:
+        """启动或恢复同一次训练派发，并等待分析模型封存。Args: message。"""
+        async with self.database.session() as session:
+            run_id, batch_id = await self.start(session, message)
+        if run_id is None:
+            return batch_id
+        while True:
+            async with self.database.session() as session:
+                if await trained_version_id(session, run_id):
+                    return batch_id
+            await asyncio.sleep(1)
+
+    async def start(
+        self, session: AsyncSession, message: TrainMessage
+    ) -> tuple[uuid.UUID | None, uuid.UUID | None]:
+        """为本次派发登记唯一运行和训练批次。Args: session, message。"""
+        model = await ac_model_crud.lock(session, message.model_id)
+        if (
+            model is None
+            or model.training_dispatch_id != message.dispatch_id
+            or model.training_pipeline_id is None
+        ):
+            return None, message.precomputed_batch_id
+        if (
+            model.workflow_dispatch_id == message.dispatch_id
+            and model.workflow_run_id
+        ):
+            return model.workflow_run_id, await frozen_batch(
+                session, model.workflow_run_id, model.room_id
+            )
+        source = await training_source(
+            session, model.training_pipeline_id, model.room_id
+        )
+        if (
+            message.precomputed_batch_id is not None
+            and source.precomputed_batch_id != message.precomputed_batch_id
+        ):
+            raise ModelConfigInvalid("工作流训练与房间训练须选择同一开机批次")
+        context = RunContext(
+            Actor(user_id="hvac-training", name="空调工作流训练"),
+            self.stream,
+            self.target,
+            utcnow(),
+            can_read_hvac=True,
+        )
+        run_id = await start_hvac_run(
+            session, model.training_pipeline_id, context
+        )
+        model.workflow_run_id = run_id
+        model.workflow_dispatch_id = message.dispatch_id
+        model.status = MODEL_STATUS_TRAINING
+        return run_id, source.precomputed_batch_id

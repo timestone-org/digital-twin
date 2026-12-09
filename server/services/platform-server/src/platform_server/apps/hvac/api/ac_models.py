@@ -26,6 +26,7 @@ from platform_server.apps.hvac.deps import (
     get_workflow_inference,
     require,
 )
+from platform_server.apps.hvac.errors import ModelConfigInvalid
 from platform_server.apps.hvac.modeling.gating import reliability
 from platform_server.apps.hvac.schemas import (
     AcModelCreateIn,
@@ -43,11 +44,16 @@ from platform_server.apps.hvac.services import (
     ac_model_predictor,
     ac_model_query,
     ac_model_service,
+    ac_selected_prediction,
     ac_workflow_adoption,
 )
 from platform_server.apps.hvac.services.ac_startup_query import parse_filters
 from platform_server.apps.hvac.services.ac_workflow import WorkflowInference
 from platform_server.apps.hvac.services.sessions import Sessions
+from platform_server.apps.modeling.services.hvac_training_run import (
+    require_workflow_training,
+    training_source,
+)
 from platform_server.apps.modeling.services.workflow_inference import (
     MODELING_PUBLISH,
 )
@@ -145,6 +151,21 @@ def _require_version_permission(
         raise PermissionDenied("采用工作流版本需要建模发布权限")
 
 
+async def _check_training_pipeline(
+    payload: AcModelCreateIn, deps: TrainingDeps
+) -> None:
+    if payload.training_pipeline_id:
+        require_workflow_training(frozenset(deps.gate.caller.permissions))
+        source = await training_source(
+            deps.session, payload.training_pipeline_id, payload.room_id
+        )
+        if source.running_set and not any(
+            sorted(group) == sorted(source.running_set)
+            for group in payload.serving_sets
+        ):
+            raise ModelConfigInvalid("请在服务组合中选择训练工作流的精确组合")
+
+
 async def _create(
     payload: AcModelCreateIn,
     deps: TrainingDeps,
@@ -154,6 +175,7 @@ async def _create(
 
     Args: payload, deps。
     """
+    await _check_training_pipeline(payload, deps)
     adopted = await ac_workflow_adoption.prepare_startup(
         deps.dispatcher.database, payload, deps.timezone, inference
     )
@@ -268,6 +290,9 @@ async def _retrain(
 
     Args: deps, model_id, precomputed_batch_id。
     """
+    model = await ac_model_service.get_model(deps.session, model_id)
+    if model.training_pipeline_id:
+        require_workflow_training(frozenset(deps.gate.caller.permissions))
     _, message = await ac_model_service.request_retrain(
         deps.session, model_id, precomputed_batch_id=precomputed_batch_id
     )
@@ -313,7 +338,7 @@ async def predict_with_ac_model(
 
     Args: model_id, payload, sessions, timezone, inference。
     """
-    found = await ac_model_predictor.predict_with_workflow(
+    found = await ac_selected_prediction.predict_with_workflow(
         sessions, model_id, payload, timezone=timezone, inference=inference
     )
     return ok(_predict_out(found))
@@ -336,7 +361,7 @@ async def recommend_with_ac_model(
 
     Args: model_id, payload, sessions, timezone, inference。
     """
-    found = await ac_model_predictor.recommend_with_workflow(
+    found = await ac_selected_prediction.recommend_with_workflow(
         sessions, model_id, payload, timezone=timezone, inference=inference
     )
     return ok(_recommend_out(found))
@@ -415,6 +440,7 @@ def _predict_out(found: ac_model_predictor.PredictResult) -> PredictOut:
         is_in_serving_sets=found.is_in_serving_sets,
         is_dedicated=found.is_dedicated,
         trained_at=found.trained_at,
+        selection_model_id=found.selection_model_id,
         workflow_model_version_id=found.workflow_model_version_id,
         effective_at=found.effective_at,
         compliance=list(found.compliance),
@@ -432,6 +458,7 @@ def _recommend_out(
     return RecommendOut(
         items=[_recommend_entry_out(entry) for entry in found.entries],
         trained_at=found.trained_at,
+        selection_model_id=found.selection_model_id,
         effective_at=found.effective_at,
         compliance=list(found.compliance),
         timezone=found.timezone,

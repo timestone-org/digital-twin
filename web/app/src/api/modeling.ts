@@ -71,6 +71,7 @@ export interface ModelingPageQuery {
 }
 
 export interface ModelingPipelinePageQuery extends ModelingPageQuery {
+  hvacStartupRoomId?: string
   hvacRoomId?: string
   folderId?: string | undefined
 }
@@ -214,6 +215,9 @@ export async function listModelingPipelines(
         size: query.size,
         ...keywordQuery(query.q),
         ...(query.hvacRoomId ? { hvac_room_id: query.hvacRoomId } : {}),
+        ...(query.hvacStartupRoomId
+          ? { hvac_startup_room_id: query.hvacStartupRoomId }
+          : {}),
         ...(query.includeInstances === undefined
           ? {}
           : { include_instances: query.includeInstances }),

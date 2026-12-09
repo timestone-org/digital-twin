@@ -15,7 +15,7 @@ import type {
   Room,
   StartupBatches,
 } from '@dt/contracts'
-import { MODEL_HALF_LIFE_DEFAULT_DAYS } from '@dt/contracts'
+import { PERMISSION_CODES, MODEL_HALF_LIFE_DEFAULT_DAYS } from '@dt/contracts'
 import {
   DtButton,
   DtCheckbox,
@@ -30,6 +30,8 @@ import {
 
 import { useFormDirty } from '@/composables/useFormDirty'
 
+import TrainingWorkflowPicker from './TrainingWorkflowPicker.vue'
+import { useAuthStore } from '@/stores/auth'
 import * as hvac from '@/api/hvac'
 import { describeError } from '@/composables/useAsyncList'
 import { useRacedFetch } from '@/composables/useRacedFetch'
@@ -51,6 +53,17 @@ const emit = defineEmits<{
   close: []
   created: [modelId: string]
 }>()
+
+const trainingWorkflow = ref('builtin')
+const auth = useAuthStore()
+const canTrainWorkflow = computed(() =>
+  auth.can([
+    PERMISSION_CODES.acView,
+    PERMISSION_CODES.modelingView,
+    PERMISSION_CODES.modelingRun,
+    PERMISSION_CODES.modelingPublish,
+  ]),
+)
 
 const coverageFetch = useRacedFetch()
 
@@ -77,6 +90,7 @@ const problem = ref<string | null>(null)
 const { isDirty } = useFormDirty(
   () => [
     pickedRoom.value,
+    trainingWorkflow.value,
     mode.value,
     name.value,
     description.value,
@@ -119,6 +133,7 @@ watch(
     if (!open) return
     // ⚠ 重置成预填值而不是空串：写 '' 会把 roomId prop 的预填立刻抹掉
     pickedRoom.value = props.roomId ?? ''
+    trainingWorkflow.value = 'builtin'
     mode.value = ''
     name.value = ''
     description.value = ''
@@ -131,6 +146,9 @@ watch(
 
 // ⚠ 打开与换房间合成一条：只盯 roomId 的话，带着同一个预填房间第二次打开时
 // 取值没变，覆盖度就永远停在「正在取…」
+watch([pickedRoom, needsStartup], () => {
+  trainingWorkflow.value = 'builtin'
+})
 onBeforeUnmount(coverageFetch.cancel)
 watch(
   [() => props.open, pickedRoom, needsStartup],
@@ -215,6 +233,11 @@ async function submit(): Promise<void> {
         ? {}
         : { description: description.value.trim() }),
       prediction_mode: mode.value,
+      ...(needsStartup.value &&
+      canTrainWorkflow.value &&
+      trainingWorkflow.value !== 'builtin'
+        ? { training_pipeline_id: trainingWorkflow.value }
+        : {}),
       ...(needsStartup.value
         ? { serving_sets: sets, half_life_days: halfLife.value }
         : {}),
@@ -252,6 +275,11 @@ async function submit(): Promise<void> {
           @update:model-value="selectMode"
         />
       </DtField>
+      <TrainingWorkflowPicker
+        v-if="open && needsStartup && pickedRoom && canTrainWorkflow"
+        v-model="trainingWorkflow"
+        :room-id="pickedRoom"
+      />
       <DtInput v-model="name" label="模型名称" required maxlength="64" />
 
       <DtField
