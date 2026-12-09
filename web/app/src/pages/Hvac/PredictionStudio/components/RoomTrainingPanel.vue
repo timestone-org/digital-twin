@@ -11,8 +11,11 @@ import {
 import RoomTrainingStartup from './RoomTrainingStartup.vue'
 import RoomTrainingWorkflows from './RoomTrainingWorkflows.vue'
 
-const props = defineProps<{ models: readonly AcModel[] }>()
-const selectedId = ref('')
+const props = defineProps<{
+  models: readonly AcModel[]
+  initialModel?: string
+}>()
+const selectedId = ref(props.initialModel ?? '')
 const selected = computed(
   () =>
     props.models.find((item) => item.id === selectedId.value) ??
@@ -49,11 +52,11 @@ const options = computed(() =>
       :class="{ 'has-startup': hasStartup(selected.prediction_mode) }"
     >
       <div
-        v-if="hasStartup(selected.prediction_mode)"
+        v-if="hasStartup(selected.prediction_mode) && selected.metrics"
         class="flex flex-col gap-3"
       >
         <div class="flex flex-wrap items-center gap-2">
-          <h3 class="m-0 text-base font-semibold">开机达标时间 · 折外评估</h3>
+          <h3 class="m-0 text-base font-semibold">历史开机折外评估</h3>
           <DtTag
             size="sm"
             :intent="MODEL_STATUS_VIEW[selected.status].intent"

@@ -46,18 +46,19 @@ function submittedGraph() {
 beforeEach(() => vi.clearAllMocks())
 describe('房间默认工作流', () => {
   it('从开机配置复用组合、时间权重和同一观测批次', async () => {
-    await createStudioWorkflow({ ...draft, target: 'hvac_startup_default' })
+    await createStudioWorkflow({ ...draft, target: 'hvac_startup' })
     const graph = submittedGraph()
     expect(graph.nodes.find((item) => item.id === 's')?.config).toMatchObject({
       room_id: room.id,
-      is_native_training: true,
       precomputed_batch_id: 'history',
     })
     expect(frozenPrediction(graph, room.id)).toEqual({
       startup: true,
-      sets: config.serving_sets,
-      halfLife: 65,
+      sets: [],
     })
+    expect(
+      graph.nodes.some((node) => node.operator === 'hvac_startup_model'),
+    ).toBe(false)
     expect(() => frozenPrediction(graph, 'another')).toThrow('当前房间')
   })
   it('关机工作流只使用可观察的首次失标目标且不继承开机配置', async () => {
@@ -79,17 +80,15 @@ describe('房间默认工作流', () => {
     expect(() => frozenPrediction(graph, room.id)).toThrow('首次失标')
   })
   it('每次创建独立图，默认参数不会继承上次的批次或组合', async () => {
-    await createStudioWorkflow({ ...draft, target: 'hvac_startup_default' })
+    await createStudioWorkflow({ ...draft, target: 'hvac_startup' })
     await createStudioWorkflow({
       ...draft,
-      target: 'hvac_startup_default',
-      reference: undefined,
+      target: 'hvac_startup',
       batchId: '',
     })
     expect(frozenPrediction(submittedGraph(), room.id)).toEqual({
       startup: true,
       sets: [],
-      halfLife: 180,
     })
     expect(submittedGraph().nodes[0]?.config).not.toHaveProperty(
       'precomputed_batch_id',

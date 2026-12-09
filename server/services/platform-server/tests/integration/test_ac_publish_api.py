@@ -22,13 +22,14 @@ from unit.source_fakes import FakeAcSource
 
 from integration.ac_model_helpers import (
     PREFIX,
+    TRAIN_PERMISSIONS,
     SignHeaders,
     _mark_trained,
     create_model,
     seed_room,
 )
 from lib.errors import DependencyUnavailable
-from platform_server.apps.hvac.catalog import AC_MANAGE, AC_VIEW
+from platform_server.apps.hvac.catalog import AC_VIEW
 from platform_server.apps.hvac.publications import (
     NO_PREDICTION,
     NO_PREDICTION_PREFIX,
@@ -117,7 +118,7 @@ async def _bound_model(
 ) -> Bound:
     """建模 → （可选）训练 → 绑齐点位。"""
     seeded = await seed_room(session)
-    manager = sign([AC_MANAGE])
+    manager = sign(TRAIN_PERMISSIONS)
     model = await create_model(client, manager, seeded)
     keys = sorted({"+".join(sorted(seeded.serials)), seeded.serials[0]})
     if is_trained:
@@ -153,7 +154,7 @@ async def _publish(
 ) -> dict[str, Any]:
     response = await client.post(
         f"{PREFIX}/ac-models/{model_id}/publication:publish",
-        headers=sign([AC_MANAGE]),
+        headers=sign(TRAIN_PERMISSIONS),
     )
     assert response.status_code == OK, response.text
     data: dict[str, Any] = response.json()["data"]
@@ -327,7 +328,7 @@ async def test_publishing_a_partly_bound_model_is_refused_loudly(
     """没绑齐就拒绝，且说出差哪几个组合——不许静默跳过。"""
     ac_source.samples = [_sample_row()]
     seeded = await seed_room(db_session)
-    manager = sign([AC_MANAGE])
+    manager = sign(TRAIN_PERMISSIONS)
     model = await create_model(app_client, manager, seeded)
     region = uuid.uuid4()
     node_writer.add(INSTANCE, region, data_type="string")
@@ -362,7 +363,7 @@ async def test_a_set_the_artifact_cannot_answer_gets_the_sentinel_alone(
     """
     ac_source.samples = [_sample_row()]
     seeded = await seed_room(db_session)
-    manager = sign([AC_MANAGE])
+    manager = sign(TRAIN_PERMISSIONS)
     # 只在「两台一起开」这个组合上训练，另一个组合的机组工件同样认识，
     # 故这里换个角度：把服务组合缩到一个、让绑定多出一个落空的键做不到——
     # 落空的键在 `due_models` 里就被判成没绑齐。这条用例因此只验「答得出来
@@ -471,7 +472,10 @@ async def test_a_retried_publish_returns_the_first_outcome(
     ac_source.samples = [_sample_row()]
     bound = await _bound_model(app_client, db_session, sign, node_writer)
     path = f"{PREFIX}/ac-models/{bound.model_id}/publication:publish"
-    headers = {**sign([AC_MANAGE]), "Idempotency-Key": "publish-1"}
+    headers = {
+        **sign(TRAIN_PERMISSIONS),
+        "Idempotency-Key": "publish-1",
+    }
     first = await app_client.post(path, headers=headers)
     written = len(node_writer.writes)
     second = await app_client.post(path, headers=headers)

@@ -12,8 +12,9 @@ export interface WorkflowEvaluation {
 export async function readWorkflowEvaluations(
   model: AcModel,
   signal: AbortSignal,
+  activeOnly = false,
 ): Promise<WorkflowEvaluation[]> {
-  if (model.training_pipeline_id) {
+  if (!activeOnly && model.training_pipeline_id) {
     if (!model.workflow_run_id) return []
     const run = await getModelingRun(model.workflow_run_id, signal)
     const version = run.published_version_id
@@ -24,7 +25,9 @@ export async function readWorkflowEvaluations(
   const bindings = await listAcWorkflowBindings(model.id, signal)
   return Promise.all(
     bindings
-      .filter((b) => b.kind === 'hvac_startup')
+      .filter(
+        (b) => b.kind === 'hvac_startup' || b.kind === 'hvac_shutdown_loss',
+      )
       .map(async (b) => {
         const version = await getModelingVersion(b.model_version_id, signal)
         const run = await getModelingRun(version.run_id, signal)

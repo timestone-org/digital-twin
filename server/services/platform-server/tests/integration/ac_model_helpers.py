@@ -4,16 +4,21 @@
 各占一份，跨服务解析到谁全看 sys.path 顺序。
 """
 
+import asyncio
+import json
 import uuid
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from pathlib import Path
 from typing import Any
 
 import httpx
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from integration.ac_frozen_version_fixture import seed_workflow_version
+from integration.legacy_hvac.training import train
 from platform_server.apps.hvac.model_statuses import (
     MODEL_STATUS_READY,
 )
@@ -21,7 +26,6 @@ from platform_server.apps.hvac.modeling.features import (
     EpisodeSample,
     StartConditions,
 )
-from platform_server.apps.hvac.modeling.training import train
 from platform_server.apps.hvac.models import (
     AcDataBinding,
     AcMetricLimit,
@@ -45,11 +49,23 @@ from platform_server.apps.hvac.services.ac_startup_rules import (
     ExtractionRules,
 )
 from platform_server.apps.hvac.startups import BATCH_STATUS_READY
+from platform_server.apps.modeling.schemas.pipeline import PipelineCreateIn
+from platform_server.apps.modeling.services.pipeline_service import (
+    Actor,
+    create_pipeline,
+)
 
 PREFIX = "/api/v1/platform"
 BASE = datetime(2026, 1, 5, tzinfo=UTC)
 MISSING_ID = "3fa85f64-5717-4562-b3fc-2c963f66afa6"
 TZ = "Asia/Shanghai"
+TRAIN_PERMISSIONS = (
+    "ac:manage",
+    "ac:view",
+    "modeling:view",
+    "modeling:run",
+    "modeling:publish",
+)
 
 # conftest 的 `sign` fixture 形状
 SignHeaders = Callable[..., dict[str, str]]
@@ -58,9 +74,44 @@ SignHeaders = Callable[..., dict[str, str]]
 class Seeded:
     """一个可建模的房间及其两台已绑定数据源的机组。"""
 
-    def __init__(self, room_id: uuid.UUID, serials: tuple[str, str]) -> None:
+    def __init__(
+        self,
+        room_id: uuid.UUID,
+        serials: tuple[str, str],
+        workflows: dict[str, uuid.UUID],
+    ) -> None:
         self.room_id = room_id
         self.serials = serials
+        self.workflows = workflows
+
+
+_GRAPH_FIXTURE = (
+    Path(__file__).resolve().parents[5]
+    / "web/app/tests/pages/Modeling/fixtures/hvacDurationGraphs.json"
+)
+
+
+async def _workflow_fixture(
+    session: AsyncSession, room_id: uuid.UUID, mode: str
+) -> uuid.UUID:
+    template = "hvac_startup" if mode == "startup" else "hvac_shutdown_loss"
+    graph = json.loads(await asyncio.to_thread(_GRAPH_FIXTURE.read_text))[
+        template
+    ]
+    graph["nodes"][0]["config"]["room_id"] = str(room_id)
+    return (
+        await create_pipeline(
+            session,
+            payload=PipelineCreateIn.model_validate(
+                {
+                    "code": f"room.{mode}.{room_id.hex}",
+                    "name": "验证用房间工作流",
+                    "graph": graph,
+                }
+            ),
+            actor=Actor(user_id="fixture", name="测试员"),
+        )
+    ).id
 
 
 async def seed_room(
@@ -83,8 +134,16 @@ async def seed_room(
     for serial in serials:
         await _seed_bound_unit(session, room.id, serial)
     await session.flush()
+    seeded = Seeded(
+        room.id,
+        serials,
+        {
+            mode: await _workflow_fixture(session, room.id, mode)
+            for mode in ("startup", "shutdown")
+        },
+    )
     if not has_startup_batch:
-        return Seeded(room.id, serials)
+        return seeded
     configuration = await load_configuration(
         session, room.id, timezone=TZ, rules=ExtractionRules()
     )
@@ -103,7 +162,7 @@ async def seed_room(
         )
     )
     await session.flush()
-    return Seeded(room.id, serials)
+    return seeded
 
 
 async def add_unit(
@@ -130,6 +189,19 @@ def create_body(seeded: Seeded, **over: Any) -> dict[str, Any]:
         "name": "早班模型",
         "serving_sets": [[seeded.serials[0]], list(seeded.serials)],
     }
+    if not any(
+        k in over
+        for k in ("startup_workflow_version_id", "shutdown_workflow_version_id")
+    ):
+        body["training_pipeline_id"] = str(
+            seeded.workflows[
+                (
+                    "shutdown"
+                    if over.get("prediction_mode") == "shutdown"
+                    else "startup"
+                )
+            ]
+        )
     body.update(over)
     return body
 
@@ -185,6 +257,10 @@ async def _mark_trained(
     configuration = await load_configuration(
         session, model.room_id, timezone=TZ, rules=ExtractionRules()
     )
+    if model.training_pipeline_id:
+        await seed_workflow_version(
+            session, model, configuration.fingerprint(), running_set
+        )
     model.batch_fingerprint = configuration.fingerprint()
     model.configuration_snapshot = configuration.snapshot()
     for row in _seed_predictions(model_id, running_set, prediction_count):

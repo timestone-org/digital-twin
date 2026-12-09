@@ -71,19 +71,7 @@ export interface HvacComplianceSchemas {
     revision?: number
     sample_count?: number | null
   }
-  ShutdownAnalysisOut: {
-    advance_minutes: number | null
-    observed_minutes: number | null
-    recommended_shutdown_at: string | null
-    sample_count: number
-    status:
-      | 'recommended'
-      | 'insufficient_samples'
-      | 'no_compliance'
-      | 'no_advance'
-      | 'incomplete_sources'
-    workflow_model_version_id?: string | null
-  }
+
   PredictReadingsIn: {
     chilled_water_supply_temp?: number | null
     fresh_air_humidity?: number | null
@@ -109,6 +97,7 @@ export interface HvacComplianceSchemas {
       | 'no_compliance'
       | 'incomplete_sources'
       | 'missing_readings'
+      | 'workflow_unavailable'
     workflow_model_version_id?: string | null
   }
   WorkflowKind: 'hvac_startup' | 'hvac_shutdown' | 'hvac_shutdown_loss'
@@ -160,7 +149,6 @@ export type AcWinterPeriod = HvacComplianceSchemas['WinterPeriodIn']
 export type AcTrainingScheduleInput =
   HvacComplianceSchemas['AcTrainingScheduleIn']
 export type AcTrainingSchedule = HvacComplianceSchemas['AcTrainingScheduleOut']
-export type AcShutdownAnalysis = HvacComplianceSchemas['ShutdownAnalysisOut']
 export type AcShutdownLossInput = HvacComplianceSchemas['ShutdownLossPredictIn']
 export type AcShutdownLoss = HvacComplianceSchemas['ShutdownLossPredictOut']
 export type AcWorkflowBindingInput =

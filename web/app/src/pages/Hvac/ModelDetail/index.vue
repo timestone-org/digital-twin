@@ -21,7 +21,6 @@ import DetailActions from './components/DetailActions.vue'
 import MetricsPanel from './components/MetricsPanel.vue'
 import PublicationPanel from './components/PublicationPanel.vue'
 import ShutdownLossPanel from './components/ShutdownLossPanel.vue'
-import ShutdownAnalysisPanel from './components/ShutdownAnalysisPanel.vue'
 import TrainingSchedulePanel from './components/TrainingSchedulePanel.vue'
 import WorkflowBindingPanel from './components/WorkflowBindingPanel.vue'
 import LiveTestDialog from './components/LiveTestDialog.vue'
@@ -42,14 +41,12 @@ const PREDICTION_PAGE_SIZE = 20
 /** 模型详情页签。 */
 const TAB_METRICS = 'metrics'
 const TAB_PUBLICATION = 'publication'
-const TAB_SHUTDOWN = 'shutdown'
 const TAB_SCHEDULE = 'schedule'
 const TAB_WORKFLOW = 'workflow'
 const TABS = [
   { value: TAB_METRICS, label: '评估' },
   { value: TAB_PUBLICATION, label: '点位绑定' },
   { value: 'shutdown-loss', label: '关机失标' },
-  { value: TAB_SHUTDOWN, label: '提前关机' },
   { value: TAB_SCHEDULE, label: '自动重训' },
   { value: TAB_WORKFLOW, label: '工作流绑定' },
 ] as const
@@ -72,13 +69,12 @@ const startup = computed(
 const shutdown = computed(
   () => model.value !== null && hasShutdown(model.value.prediction_mode),
 )
-const studio = computed(() => route.query?.['from'] === 'studio')
 const tabs = computed(() =>
   TABS.filter(({ value }) => {
-    if (value === TAB_SCHEDULE) return startup.value && !studio.value
+    if (value === TAB_SCHEDULE)
+      return Boolean(model.value?.training_pipeline_id)
     if (value === TAB_METRICS) return startup.value
-    if (value === 'shutdown-loss' || value === TAB_SHUTDOWN)
-      return shutdown.value
+    if (value === 'shutdown-loss') return shutdown.value
     return true
   }),
 )
@@ -130,12 +126,9 @@ const staleNotice = computed(() => {
   return null
 })
 /** 回列表时把房间带回去，选中态才不会丢。 */
-const backTo = computed(() =>
-  studio.value
-    ? `/hvac/prediction-studio?view=service&room=${model.value?.room.id ?? ''}`
-    : model.value === null
-      ? '/hvac/models'
-      : `/hvac/models?room=${model.value.room.id}`,
+const backTo = computed(
+  () =>
+    `/hvac/prediction-studio?view=service&room=${model.value?.room.id ?? ''}`,
 )
 
 watch(
@@ -200,7 +193,7 @@ async function retrain(): Promise<void> {
 /** E4 的「去重训」：先关弹窗，再走与头部同一条重训路径。 */
 function retrainFromDialog(): void {
   isLiveTestOpen.value = false
-  if (studio.value) {
+  if (!model.value?.training_pipeline_id) {
     void router.push({
       path: '/hvac/prediction-studio',
       query: { room: model.value?.room.id, view: 'workflows' },
@@ -221,7 +214,7 @@ async function remove(): Promise<void> {
   try {
     await hvac.deleteAcModel(modelId.value)
     toast.success('已删除')
-    void router.push('/hvac/models')
+    void router.push(backTo.value)
   } catch (caught) {
     toast.error(describeError(caught))
   }
@@ -235,12 +228,12 @@ async function remove(): Promise<void> {
       model ? `${model.workshop.name} · ${model.room.name}` : undefined
     "
     :back-to="backTo"
-    :back-label="studio ? '预测工作台' : '达标预测'"
+    back-label="预测工作台"
   >
     <template #actions>
       <DetailActions
         :model="model"
-        :workflow-training="studio"
+        :workflow-training="!model?.training_pipeline_id"
         @live-test="isLiveTestOpen = true"
         @retrain="retrain"
         @remove="remove"
@@ -295,12 +288,6 @@ async function remove(): Promise<void> {
           v-else-if="tab === 'shutdown-loss'"
           :key="modelId"
           :model="model"
-        />
-        <ShutdownAnalysisPanel
-          v-else-if="tab === TAB_SHUTDOWN"
-          :key="modelId"
-          :model-id="modelId"
-          :room-id="model.room.id"
         />
         <TrainingSchedulePanel
           v-else-if="tab === TAB_SCHEDULE"

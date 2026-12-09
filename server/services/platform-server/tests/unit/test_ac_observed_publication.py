@@ -130,7 +130,7 @@ async def test_tick_writes_only_extra_points(
     s = spec()
     pub, _, nodes, coverage = setup_publisher(monkeypatch, s)
     read = AsyncMock(return_value=live(None if mode == "missing" else 28))
-    score = AsyncMock(return_value=MagicMock(p50=value))
+    score = AsyncMock(return_value=MagicMock(p50=value, training_coverage=30))
     monkeypatch.setattr(observed, "read_live", read)
     monkeypatch.setattr(observed, "predict_with_workflow", score)
     if mode == "batch":

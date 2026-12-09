@@ -84,9 +84,8 @@ it('快速创建成功进入画布或训练记录，采用版本则进入对应�
   expect(push).toHaveBeenCalledWith('/modeling/pipelines/p')
   await clickButton(wrapper, '创建工作流')
   wrapper.getComponent(Create).vm.$emit('trained', 'p')
-  expect(push).toHaveBeenCalledWith({
-    path: '/modeling/runs',
-    query: { pipeline_id: 'p' },
+  expect(replace).toHaveBeenCalledWith({
+    query: expect.objectContaining({ view: 'workflows' }),
   })
   wrapper.getComponent(Workflows).vm.$emit('applied', 'm')
   expect(push).toHaveBeenCalledWith({
@@ -130,7 +129,7 @@ it('仅空调查看权限的账号保留房间入口，空配置显示权限说�
   vi.mocked(listAcModels).mockResolvedValue([])
   const wrapper = open()
   await flushPromises()
-  expect(wrapper.text()).toContain('需要分析建模查看权限')
+  expect(wrapper.text()).toContain('模型评估')
   expect(wrapper.findComponent(Workflows).exists()).toBe(false)
   query = { room: room.id, view: 'service' }
   const empty = open()

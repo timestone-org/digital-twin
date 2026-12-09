@@ -118,7 +118,7 @@ class AcModelCreateIn(InputModel):
     startup_workflow_version_id: uuid.UUID | None = None
     shutdown_workflow_version_id: uuid.UUID | None = None
     description: str | None = Field(default=None, max_length=MAX_DESCRIPTION)
-    prediction_mode: PredictionMode = "both"
+    prediction_mode: PredictionMode = "startup"
     serving_sets: list[list[str]] = Field(default_factory=list[list[str]])
     half_life_days: float = Field(
         default=180.0, ge=MIN_HALF_LIFE_DAYS, le=_MAX_HALF_LIFE_DAYS
@@ -137,11 +137,23 @@ class AcModelCreateIn(InputModel):
             and self.shutdown_workflow_version_id is not None
         ):
             raise ValueError("仅开机配置不能采用关机工作流")
-        if self.training_pipeline_id and not includes_startup(
-            self.prediction_mode
+        if not (
+            self.training_pipeline_id
+            or self.startup_workflow_version_id
+            or self.shutdown_workflow_version_id
         ):
-            raise ValueError("开机训练工作流需要启用开机预测")
-        if self.training_pipeline_id and self.startup_workflow_version_id:
+            raise ValueError("请先绑定本房间的工作流或采用已训练的工作流版本")
+        if self.training_pipeline_id and self.prediction_mode == "both":
+            raise ValueError("每个训练工作流须明确选择开机达标或关机失标")
+        if self.prediction_mode == "both" and not (
+            self.startup_workflow_version_id
+            and self.shutdown_workflow_version_id
+        ):
+            raise ValueError("双用途预测配置需分别提供开机和关机工作流版本")
+        if self.training_pipeline_id and (
+            self.startup_workflow_version_id
+            or self.shutdown_workflow_version_id
+        ):
             raise ValueError("开机预测请选择训练工作流或已训练版本中的一种")
         if includes_startup(self.prediction_mode) and not self.serving_sets:
             raise ValueError("开机预测至少需要一个服务组合")
@@ -157,9 +169,16 @@ class AcModelPatchIn(InputModel):
     serving_sets: list[list[str]] | None = None
 
 
+class AcVersionAdoptIn(InputModel):
+    """采用已完成训练的固定版本。"""
+
+    version_id: uuid.UUID
+
+
 class AcModelRetrainIn(InputModel):
     """可明确选择已经计算好的开机事件批次。"""
 
+    training_pipeline_id: uuid.UUID | None = None
     precomputed_batch_id: uuid.UUID | None = None
 
 
@@ -209,13 +228,13 @@ class PredictOut(OutputModel):
     但要说清楚。
     """
 
-    p10: float
+    p10: float | None
     p50: float
-    p90: float
-    interval_width_minutes: float
+    p90: float | None
+    interval_width_minutes: float | None
     # 开机即达标（时长 0）的概率，0~1
-    instant_probability: float
-    reliability: str
+    instant_probability: float | None
+    reliability: str | None
     is_in_serving_sets: bool
     # 真 = 这个组合的专属子模型在答话；假 = 组合样本不足，房间共用模型兜底
     is_dedicated: bool
@@ -250,12 +269,12 @@ class RecommendEntryOut(OutputModel):
 
     running_set: list[str]
     set_key: str
-    p10: float
+    p10: float | None
     p50: float
-    p90: float
-    interval_width_minutes: float
-    instant_probability: float
-    reliability: str
+    p90: float | None
+    interval_width_minutes: float | None
+    instant_probability: float | None
+    reliability: str | None
     is_dedicated: bool
     # 排序口径见 AC_MODEL_DESIGN §5.4：先比 p50，再比 p90，最后少开机组优先
     is_recommended: bool

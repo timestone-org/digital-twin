@@ -166,6 +166,8 @@ def _live_case() -> (
         uuid.uuid4(),
         None,
         None,
+        anchor,
+        uuid.uuid4(),
     )
     values = LiveReadingValuesOut(
         workshop_temp_avg=24,

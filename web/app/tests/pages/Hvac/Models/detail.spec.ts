@@ -108,38 +108,6 @@ async function open() {
 }
 
 describe('模型维护', () => {
-  it('输入目标时间后显示建议关机时刻与提前量', async () => {
-    const analyze = vi.spyOn(hvac, 'getAcShutdownAnalysis').mockResolvedValue({
-      status: 'recommended',
-      sample_count: 12,
-      observed_minutes: 18,
-      advance_minutes: 8,
-      recommended_shutdown_at: STAMP,
-    })
-    const wrapper = await open()
-    const clickButton = async (text: string) => {
-      const button = wrapper
-        .findAll('button')
-        .find((item) => item.text() === text)
-      expect(button).toBeDefined()
-      await button?.trigger('click')
-      await flushPromises()
-    }
-    await clickButton('提前关机')
-    await wrapper
-      .get('input[type="datetime-local"]')
-      .setValue('2026-12-03T09:00')
-    await clickButton('分析提前关机')
-
-    expect(analyze).toHaveBeenCalledWith(
-      'm1',
-      { target_at: expect.any(String), lookback_days: 7, margin_minutes: 10 },
-      expect.any(AbortSignal),
-    )
-    expect(wrapper.text()).toContain('可提前 8 分钟')
-    expect(wrapper.text()).toContain('有效历史停机样本 12 条')
-  })
-
   it('读取并保存默认周期，展示共同验证误差', async () => {
     vi.spyOn(hvac, 'getAcTrainingSchedule').mockResolvedValue({
       is_enabled: false,
@@ -157,6 +125,9 @@ describe('模型维护', () => {
       incumbent_mae: 8,
       candidate_mae: 5,
     })
+    vi.mocked(hvac.getAcModel).mockResolvedValue(
+      model({ training_pipeline_id: 'p' }),
+    )
     const wrapper = await open()
     await wrapper
       .findAll('button')
@@ -590,6 +561,9 @@ describe('操作', () => {
     vi.spyOn(hvac, 'retrainAcModel').mockResolvedValue(
       model({ status: 'queued' }),
     )
+    vi.mocked(hvac.getAcModel).mockResolvedValue(
+      model({ training_pipeline_id: 'p' }),
+    )
     const wrapper = await open()
     const retrain = wrapper
       .findAll('button')
@@ -617,7 +591,9 @@ describe('操作', () => {
     await flushPromises()
     await clickConfirm()
     expect(hvac.deleteAcModel).toHaveBeenCalledWith('m1')
-    expect(pushMock).toHaveBeenCalledWith('/hvac/models')
+    expect(pushMock).toHaveBeenCalledWith(
+      '/hvac/prediction-studio?view=service&room=r1',
+    )
   })
 
   it('取模型失败时把原因亮出来', async () => {
@@ -654,13 +630,14 @@ it.each([
   },
   {
     mode: 'shutdown' as const,
-    buttons: ['关机失标', '提前关机'],
-    hidden: ['评估', '开机组合推荐', '自动重训', '重训'],
+    buttons: ['关机失标', '自动重训', '重训'],
+    hidden: ['评估', '开机组合推荐', '提前关机'],
   },
 ])('$mode 详情只显示对应操作及数据', async ({ mode, buttons, hidden }) => {
   vi.mocked(hvac.getAcModel).mockResolvedValue(
     model({
       prediction_mode: mode,
+      training_pipeline_id: 'p',
       status: mode === 'shutdown' ? 'not_requested' : 'ready',
     }),
   )

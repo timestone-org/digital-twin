@@ -40,7 +40,6 @@ from platform_server.apps.hvac.services.ac_daily_worker import (
 )
 from platform_server.apps.hvac.services.ac_model_worker import (
     TrainerOptions,
-    TrainerPool,
     TrainingConsumer,
 )
 from platform_server.apps.hvac.services.ac_publish_worker import (
@@ -184,15 +183,12 @@ def build_model_compressor(
     )
 
 
-def build_trainer(
-    container: Container, *, pool: TrainerPool
-) -> TrainingConsumer:
+def build_trainer(container: Container) -> TrainingConsumer:
     """装配训练消费者及其进程池。Args: container, pool。"""
     settings = container.settings
     return TrainingConsumer(
         database=container.database,
         stream=container.stream,
-        pool=pool,
         workflow_trainer=WorkflowTrainer(
             container.database, container.stream, modeling_target(settings)
         ),
@@ -543,7 +539,6 @@ async def serve(settings: Settings, *, wait: Wait) -> None:
     register_provider(ModelingAnalysisProvider(store=container.object_store))
     await selfcheck(container)
     # 单 worker 进程池：训练一次只跑一个，防止两次训练互相抢核
-    pool = TrainerPool()
     # 建模使用独立算子池，防止长时间的空调训练阻塞建模。
     node_pool = NodePool()
     word_pool = WordPool()
@@ -556,7 +551,7 @@ async def serve(settings: Settings, *, wait: Wait) -> None:
             WorkerRuntime(
                 consumers=(
                     build_consumer(container),
-                    build_trainer(container, pool=pool),
+                    build_trainer(container),
                     build_ac_dispatcher(container),
                     AcTrainingScheduler(container.database),
                     publisher,
@@ -581,7 +576,6 @@ async def serve(settings: Settings, *, wait: Wait) -> None:
             drain_timeout_s=settings.app_drain_timeout_s,
         )
     finally:
-        pool.shutdown()
         node_pool.shutdown()
         word_pool.close()
 

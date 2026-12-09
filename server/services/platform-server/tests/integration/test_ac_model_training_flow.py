@@ -17,6 +17,16 @@ import pytest
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from integration.legacy_ac_predictor import predict
+from integration.legacy_ac_trainer import (
+    TRAIN_RUN_FAILED,
+    TRAIN_RUN_ORPHANED,
+    TRAIN_RUN_TRAINED,
+    load_training_inputs,
+    mark_failed,
+    run_training,
+)
+from integration.legacy_hvac.artifact import load
 from lib.db import Database
 from platform_server.apps.hvac.crud import (
     ac_model_artifact_crud,
@@ -28,7 +38,6 @@ from platform_server.apps.hvac.model_statuses import (
     MODEL_STATUS_FAILED,
     MODEL_STATUS_READY,
 )
-from platform_server.apps.hvac.modeling.artifact import load
 from platform_server.apps.hvac.models import (
     AcDataBinding,
     AcMetricLimit,
@@ -41,15 +50,6 @@ from platform_server.apps.hvac.models import (
     Workshop,
 )
 from platform_server.apps.hvac.schemas.ac_model import PredictIn
-from platform_server.apps.hvac.services.ac_model_predictor import predict
-from platform_server.apps.hvac.services.ac_model_trainer import (
-    TRAIN_RUN_FAILED,
-    TRAIN_RUN_ORPHANED,
-    TRAIN_RUN_TRAINED,
-    load_training_inputs,
-    mark_failed,
-    run_training,
-)
 from platform_server.apps.hvac.services.ac_room_configuration import (
     load_configuration,
 )

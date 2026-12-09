@@ -51,6 +51,7 @@ from lib.config import load_settings
 from lib.db import Database, run_after_commit_hooks
 from lib.idempotency import IdempotencyStore
 from lib.logging import configure_logging
+from lib.stream import RedisStream
 from lib.testing import FakeObjectStore
 from lib.utils.timeutils import utcnow
 from platform_server.app import build_app
@@ -540,3 +541,12 @@ async def object_store(app_context: AppContext) -> FakeObjectStore:
     从来没被应用碰过的空桶，而断言「没搬过去」会恒真。
     """
     return app_context.object_store
+
+
+@pytest.fixture
+async def training_stream(redis_url: str) -> AsyncIterator[RedisStream]:
+    stream = RedisStream(url=redis_url, should_delete_on_ack=True)
+    try:
+        yield stream
+    finally:
+        await stream.close()

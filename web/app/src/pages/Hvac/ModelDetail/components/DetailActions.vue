@@ -44,11 +44,7 @@ const emit = defineEmits<{ liveTest: []; retrain: []; remove: [] }>()
     </DtTooltip>
     <PermGuard :codes="[PERMISSION_CODES.acManage]">
       <DtButton
-        v-if="
-          !props.workflowTraining &&
-          props.model &&
-          hasStartup(props.model.prediction_mode)
-        "
+        v-if="!props.workflowTraining && props.model"
         variant="outline"
         intent="neutral"
         size="sm"

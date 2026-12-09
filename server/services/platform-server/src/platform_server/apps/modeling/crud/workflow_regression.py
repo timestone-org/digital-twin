@@ -28,6 +28,8 @@ def _regressions() -> (
                 model.id,
                 model.name,
                 model.pipeline_id,
+                model.created_at,
+                model.run_id,
                 model.metrics_json,
                 model.version,
                 model.target_key,

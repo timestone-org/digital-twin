@@ -50,13 +50,17 @@ const setRows = computed(() =>
       :model="model"
       @evaluated="hasBoundWorkflow = $event"
   /></PermGuard>
+  <DtNotice v-if="!model.trained_at && !isModelBusy(model)" intent="info"
+    >还没有一次成功的训练。</DtNotice
+  >
   <details
+    v-if="model.metrics"
     :key="model.id"
     :open="!model.training_pipeline_id && !hasBoundWorkflow"
     class="space-y-3"
   >
     <summary class="cursor-pointer text-sm font-semibold">
-      内置模型折外评估
+      历史开机折外评估
     </summary>
     <ProvenanceStrip :model="model" />
 

@@ -17,6 +17,7 @@ from unit.source_fakes import FakeAcSource
 
 from integration.ac_model_helpers import (
     PREFIX,
+    TRAIN_PERMISSIONS,
     TZ,
     Seeded,
     SignHeaders,
@@ -30,7 +31,7 @@ from integration.hvac_workflow_helpers import (
     train_graph,
 )
 from integration.modeling_helpers import data_of
-from platform_server.apps.hvac.catalog import AC_MANAGE, AC_VIEW
+from platform_server.apps.hvac.catalog import AC_VIEW
 from platform_server.apps.hvac.crud import ac_startup_batch_crud
 from platform_server.apps.hvac.models import AcMetricLimit, AcUnit
 from platform_server.apps.hvac.schemas.ac_model_maintenance import (
@@ -38,7 +39,6 @@ from platform_server.apps.hvac.schemas.ac_model_maintenance import (
 )
 from platform_server.apps.hvac.services.ac_source_reader import AcSourceReader
 from platform_server.apps.modeling.catalog import (
-    MODELING_PUBLISH,
     MODELING_VIEW,
 )
 from platform_server.apps.modeling.schemas.graph import PipelineGraph
@@ -139,8 +139,10 @@ async def test_loss_template_freezes_only_confirmed_first_crossings(
     )
     _assert_historical_sql(ac_source)
     client = app_context.client
-    author = sign([AC_MANAGE, MODELING_PUBLISH])
-    model = await create_model(client, author, seeded)
+    author = sign(TRAIN_PERMISSIONS)
+    model = await create_model(
+        client, author, seeded, prediction_mode="shutdown", serving_sets=[]
+    )
     path = f"{PREFIX}/ac-models/{model['id']}"
     wrong = await client.put(
         f"{path}/workflow-bindings",
@@ -183,7 +185,7 @@ async def test_startup_template_trains_on_partial_readings_and_serves_room(
     version = await train_graph(
         app_context, _configured_graph("hvac_startup", seeded.room_id)
     )
-    author = sign([AC_MANAGE, MODELING_PUBLISH])
+    author = sign(TRAIN_PERMISSIONS)
     model = await create_model(client, author, seeded)
     await seed_native_artifact(app_context.session, model["id"], seeded)
     path = f"{PREFIX}/ac-models/{model['id']}"
@@ -229,8 +231,10 @@ async def _bind_trend(
         AcSourceReader(source=ac_source, timezone=TZ),
     )
     client = app_context.client
-    author = sign([AC_MANAGE, MODELING_PUBLISH])
-    model = await create_model(client, author, seeded)
+    author = sign(TRAIN_PERMISSIONS)
+    model = await create_model(
+        client, author, seeded, prediction_mode="shutdown", serving_sets=[]
+    )
     path = f"{PREFIX}/ac-models/{model['id']}"
     chosen = await client.put(
         f"{path}/workflow-bindings",
@@ -271,8 +275,8 @@ async def test_loss_trend_training_and_scoring_require_the_same_five_minutes(
     manual = await _predict_loss(client, route, payload, headers)
     assert manual.is_trend_unavailable
     assert manual.workflow_model_version_id is None
-    assert manual.sample_count == 15
-    assert manual.predicted_loss_minutes == pytest.approx(5)
+    assert manual.sample_count == 0
+    assert manual.predicted_loss_minutes is None
 
 
 async def _predict_loss(
@@ -304,12 +308,13 @@ async def test_shutdown_only_version_serves_exact_group_without_startup_batch(
         json={
             "room_id": str(room.room_id),
             "name": "关机预测",
+            "training_pipeline_id": str(room.workflows["shutdown"]),
             "prediction_mode": "shutdown",
         },
     )
-    assert made.status_code == 201, made.text
+    assert made.status_code == 202, made.text
     model = data_of(made)
-    assert model["status"] == "not_requested"
+    assert model["status"] == "queued"
     assert model["trained_at"] is None
     path = f"{PREFIX}/ac-models/{model['id']}"
     version = await _bind_exact_loss(app_context, room, path, ac_source)
@@ -382,6 +387,7 @@ async def test_binding_reports_changed_limits_and_rebound_version_is_used(
         json={
             "room_id": str(room.room_id),
             "name": "关机预测",
+            "training_pipeline_id": str(room.workflows["shutdown"]),
             "prediction_mode": "shutdown",
         },
     )

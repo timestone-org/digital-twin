@@ -31,7 +31,6 @@ from platform_server.apps.hvac.errors import (
 )
 from platform_server.apps.hvac.model_statuses import (
     MODEL_STATUS_FAILED,
-    MODEL_STATUS_NOT_REQUESTED,
     MODEL_STATUS_QUEUED,
     MODEL_STATUS_TRAINING,
 )
@@ -48,7 +47,9 @@ from platform_server.apps.hvac.models import (
     Workshop,
 )
 from platform_server.apps.hvac.prediction_modes import (
+    PredictionMode,
     includes_startup,
+    require_shutdown,
     require_startup,
 )
 from platform_server.apps.hvac.schemas import (
@@ -57,12 +58,16 @@ from platform_server.apps.hvac.schemas import (
 )
 from platform_server.apps.hvac.services import ac_dispatch, ac_model_queue
 from platform_server.apps.hvac.services.ac_model_queue import TrainMessage
-from platform_server.apps.hvac.services.ac_model_trainer import (
+from platform_server.apps.hvac.services.ac_model_trainer import metrics_to_json
+from platform_server.apps.hvac.services.ac_training_inputs import (
     TrainingRejected,
-    metrics_to_json,
     require_precomputed_batch,
 )
 from platform_server.apps.hvac.services.sessions import Sessions
+from platform_server.apps.modeling.services.hvac_training_run import (
+    is_shutdown_training,
+    training_source,
+)
 
 # 同房间模型名的唯一约束，见 models/ac_model.py
 _NAME_CONSTRAINT = "uq_hvac_ac_models_room_id_name"
@@ -119,6 +124,29 @@ async def get_model(session: AsyncSession, model_id: uuid.UUID) -> AcModel:
     return model
 
 
+async def require_room(session: AsyncSession, room_id: uuid.UUID) -> None:
+    if await session.get(Room, room_id) is None:
+        raise RoomNotFound("房间不存在")
+
+
+async def _validate_pipeline(
+    session: AsyncSession,
+    pipeline_id: uuid.UUID,
+    room_id: uuid.UUID,
+    mode: PredictionMode | None,
+    groups: list[list[str]],
+) -> None:
+    source = await training_source(session, pipeline_id, room_id)
+    if is_shutdown_training(source):
+        require_shutdown(mode)
+        return
+    require_startup(mode)
+    if source.running_set and not any(
+        sorted(group) == list(source.running_set) for group in groups
+    ):
+        raise ModelConfigInvalid("请在服务组合中选择训练工作流的精确组合")
+
+
 async def create_model(
     session: AsyncSession, payload: AcModelCreateIn, *, created_by: str
 ) -> tuple[AcModel, TrainMessage | None]:
@@ -126,20 +154,23 @@ async def create_model(
 
     Args: session, payload, created_by。
     """
-    room = await session.get(Room, payload.room_id)
-    if room is None:
-        raise RoomNotFound("房间不存在")
-    train_startup = (
-        includes_startup(payload.prediction_mode)
-        and payload.startup_workflow_version_id is None
-    )
-    if train_startup and (
-        await ac_startup_batch_crud.find_current(session, payload.room_id)
+    await require_room(session, payload.room_id)
+    if payload.training_pipeline_id is not None:
+        await _validate_pipeline(
+            session,
+            payload.training_pipeline_id,
+            payload.room_id,
+            payload.prediction_mode,
+            payload.serving_sets,
+        )
+    should_train = payload.training_pipeline_id is not None
+    if (
+        should_train
+        and includes_startup(payload.prediction_mode)
+        and await ac_startup_batch_crud.find_current(session, payload.room_id)
         is None
     ):
-        raise ModelBatchMissing(
-            "这个房间还没有抽取出来的开机事件，先在开机事件页重算一次"
-        )
+        raise ModelBatchMissing("这个房间还没有开机事件，请先抽取事件")
     serials = await _room_serials(session, payload.room_id)
     serving_sets = _normalized_sets(payload.serving_sets, serials)
     if await ac_model_crud.get_by_name(
@@ -154,16 +185,12 @@ async def create_model(
         prediction_mode=payload.prediction_mode,
         serving_sets=serving_sets,
         half_life_days=payload.half_life_days,
-        status=(
-            MODEL_STATUS_QUEUED
-            if includes_startup(payload.prediction_mode)
-            else MODEL_STATUS_NOT_REQUESTED
-        ),
+        status=(MODEL_STATUS_QUEUED),
         created_by=created_by,
     )
     session.add(model)
     await _flush_named(session)
-    message = stage_training(session, model) if train_startup else None
+    message = stage_training(session, model) if should_train else None
     return model, message
 
 
@@ -251,6 +278,7 @@ async def request_retrain(
     session: AsyncSession,
     model_id: uuid.UUID,
     *,
+    training_pipeline_id: uuid.UUID | None = None,
     precomputed_batch_id: uuid.UUID | None = None,
 ) -> tuple[AcModel, TrainMessage]:
     """重训入队。**本函数自己提交**（同 create_model）。
@@ -260,11 +288,21 @@ async def request_retrain(
     model = await ac_model_crud.lock(session, model_id)
     if model is None:
         raise ModelNotFound("模型不存在")
-    require_startup(model.prediction_mode)
     if model.status in (MODEL_STATUS_QUEUED, MODEL_STATUS_TRAINING):
         raise ModelTrainingInProgress(
             "这个模型已经排队或正在训练，重复触发只会白算一遍"
         )
+    pipeline = training_pipeline_id or model.training_pipeline_id
+    if pipeline is None:
+        raise ModelConfigInvalid("请先为预测配置绑定训练工作流")
+    await _validate_pipeline(
+        session,
+        pipeline,
+        model.room_id,
+        model.prediction_mode,
+        model.serving_sets,
+    )
+    model.training_pipeline_id = pipeline
     if precomputed_batch_id is not None:
         try:
             await require_precomputed_batch(
@@ -293,11 +331,10 @@ def stage_training(
     precomputed_batch_id: uuid.UUID | None = None,
 ) -> TrainMessage:
     """保存训练请求及消息。Args: session, model, precomputed_batch_id。"""
-    require_startup(model.prediction_mode)
+    if model.training_pipeline_id is None:
+        raise ModelConfigInvalid("请先绑定训练工作流")
     dispatch_id = uuid7()
     model.training_dispatch_id = dispatch_id
-    model.workflow_run_id = None
-    model.workflow_dispatch_id = None
     message = ac_model_queue.new_message(
         model.id, dispatch_id, precomputed_batch_id=precomputed_batch_id
     )

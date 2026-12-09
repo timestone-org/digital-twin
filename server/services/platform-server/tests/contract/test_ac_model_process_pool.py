@@ -17,15 +17,15 @@ from functools import partial
 from multiprocessing import get_context
 
 import pytest
+from integration.legacy_hvac.training import (
+    MIN_SAMPLES,
+    InsufficientSamples,
+    train,
+)
 
 from platform_server.apps.hvac.modeling.features import (
     EpisodeSample,
     StartConditions,
-)
-from platform_server.apps.hvac.modeling.training import (
-    MIN_SAMPLES,
-    InsufficientSamples,
-    train,
 )
 from platform_server.apps.hvac.rooms import (
     METRIC_FAN_FREQUENCY,
@@ -38,9 +38,9 @@ from platform_server.apps.hvac.rooms import (
 # 子进程解 pickle 时从零 import 的就是这几个模块；父进程里 services 早已装好，
 # 环被装配顺序盖住，故必须开一个新解释器才验得到
 COLD_IMPORT_MODULES = (
-    "platform_server.apps.hvac.modeling.training",
+    "legacy_hvac.training",
     "platform_server.apps.hvac.modeling.features",
-    "platform_server.apps.hvac.modeling.artifact",
+    "legacy_hvac.artifact",
 )
 # 库里存量工件的 pickle 里写死的旧类路径
 LEGACY_MODULE = "platform_server.apps.hvac.services.ac_startup_frames"

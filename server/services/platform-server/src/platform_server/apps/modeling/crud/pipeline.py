@@ -97,6 +97,15 @@ class PipelineCrud(CrudBase[ModelingPipeline]):
             statement = statement.where(
                 ModelingPipeline.folder_id == query.folder_id
             )
+        if (
+            query.hvac_room_id is not None
+            or query.hvac_startup_room_id is not None
+        ):
+            statement = statement.where(
+                ~ModelingPipeline.graph_json["nodes"].contains(
+                    [{"operator": "hvac_startup_model"}]
+                )
+            )
         if query.hvac_room_id is not None:
             statement = statement.where(
                 _source_scope(HVAC_SOURCES, query.hvac_room_id)

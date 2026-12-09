@@ -6,6 +6,7 @@ import { formatDateTime } from '@/utils/datetime'
 import { formatMinutes } from '@/features/hvac/modelView'
 defineProps<{ result: AcShutdownLoss }>()
 const reasons = {
+  workflow_unavailable: '当前工况没有可用的关机失标工作流预测。',
   insufficient_samples:
     '同一达标范围和运行组合下，已观测到首次失标的历史样本不足。',
   no_compliance: '关机时刻缺少有效的房间达标范围。',

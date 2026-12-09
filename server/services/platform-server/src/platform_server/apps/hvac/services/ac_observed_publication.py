@@ -7,7 +7,6 @@ from sqlalchemy import text
 
 from lib.errors import AppError
 from lib.utils.ids import uuid7
-from platform_server.apps.hvac.modeling.training import MIN_SAMPLES
 from platform_server.apps.hvac.models import AcModel
 from platform_server.apps.hvac.publications import NO_PREDICTION
 from platform_server.apps.hvac.schemas import PredictIn
@@ -59,6 +58,10 @@ def _extra_nodes(
         and n.id not in reserved
         and n.id != view.publication.recommendation_node_id
     )
+
+
+# 额外组合发布所需的最少观测事件
+MIN_SAMPLES = 30
 
 
 @dataclass
@@ -176,4 +179,8 @@ class ObservedPublisher:
             except AppError as error:
                 forecast.error = type(error).__name__
             else:
-                forecast.minutes[target.group] = prediction.p50
+                if (
+                    prediction.training_coverage is None
+                    or prediction.training_coverage >= MIN_SAMPLES
+                ):
+                    forecast.minutes[target.group] = prediction.p50

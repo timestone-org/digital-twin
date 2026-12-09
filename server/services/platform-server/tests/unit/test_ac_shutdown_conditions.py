@@ -6,6 +6,11 @@ from decimal import Decimal
 from unittest.mock import AsyncMock, MagicMock, create_autospec
 
 import pytest
+from integration.legacy_hvac import shutdown_workflow as ac_workflow_shutdown
+from integration.legacy_hvac.shutdown_analysis import (
+    ShutdownAnalysis,
+    ShutdownQuery,
+)
 
 from platform_server.apps.hvac.rooms import (
     METRIC_WORKSHOP_TEMP,
@@ -22,15 +27,10 @@ from platform_server.apps.hvac.schemas.ac_model_maintenance import (
 )
 from platform_server.apps.hvac.services import (
     ac_shutdown_loss,
-    ac_workflow_shutdown,
 )
 from platform_server.apps.hvac.services.ac_room_configuration import (
     BoundUnit,
     RoomConfiguration,
-)
-from platform_server.apps.hvac.services.ac_shutdown_analysis import (
-    ShutdownAnalysis,
-    ShutdownQuery,
 )
 from platform_server.apps.hvac.services.ac_source_reader import AcSourceReader
 from platform_server.apps.hvac.services.ac_startup_rules import ExtractionRules
@@ -173,8 +173,6 @@ async def test_unconfirmed_room_skips_workflows_and_history_fallback(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     live = _live(units, monkeypatch)
-    history = AsyncMock()
-    monkeypatch.setattr(ac_shutdown_loss, "read_shutdown_frames", history)
     sessions, model_id = MagicMock(), uuid.uuid4()
     reader = AcSourceReader(source=FakeAcSource(), timezone="UTC")
     advice = await ac_workflow_shutdown.analyze(
@@ -196,4 +194,3 @@ async def test_unconfirmed_room_skips_workflows_and_history_fallback(
         is None
     )
     inference.estimate.assert_not_awaited()
-    history.assert_not_awaited()

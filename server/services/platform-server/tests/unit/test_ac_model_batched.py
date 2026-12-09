@@ -1,13 +1,12 @@
 """成批预测必须与逐行预测逐位相同：成批只是省掉逐棵树的 Python 调用。"""
 
 import numpy as np
-
-from platform_server.apps.hvac.modeling.artifact import (
+from integration.legacy_hvac.artifact import (
     StagePair,
     predict_mixture,
     predict_mixture_many,
 )
-from platform_server.apps.hvac.modeling.estimators import (
+from integration.legacy_hvac.estimators import (
     DurationForest,
     ZeroClassifier,
 )

@@ -168,7 +168,7 @@ POST /internal/v1/opcua/nodes:write     批量写值，逐项回执
 对每个「已启用且绑定完整」的模型，依次：
 
 1. 从外部 EMS 只读库读取房间实时读数
-2. 按 `ac_model_predictor.recommend_with_workflow()` 使用有效工作流绑定和内置预测排序
+2. 按 `ac_model_predictor.recommend_with_workflow()` 按有效工作流的预测分钟数排序
 3. 拼出 1 + N 个写值项
 4. 一次 `POST /internal/v1/opcua/nodes:write`
 5. 把结果记回 `last_published_at` / `last_status` / `last_error`

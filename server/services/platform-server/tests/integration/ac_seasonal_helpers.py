@@ -11,13 +11,15 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from unit.database_fakes import MakerSessions
 
+from integration.ac_frozen_version_fixture import seed_workflow_version
+from integration.ac_model_helpers import _workflow_fixture
+from integration.legacy_ac_trainer import run_training
 from integration.test_ac_model_training_flow import OneSessionDatabase
 from integration.test_ac_startup_batches_api import PREFIX, bound_room
 from integration.test_ac_startup_daily import StubReader
 from lib.db import Database
-from platform_server.apps.hvac.models import AcUnit
+from platform_server.apps.hvac.models import AcModel, AcUnit
 from platform_server.apps.hvac.schemas import TimeWindow
-from platform_server.apps.hvac.services.ac_model_trainer import run_training
 from platform_server.apps.hvac.services.ac_source_reader import SourceRow
 from platform_server.apps.hvac.services.ac_startup_extract import (
     ExtractionContext,
@@ -125,6 +127,9 @@ async def train_seasons(
         json={
             "room_id": str(room_id),
             "name": "两季模型",
+            "training_pipeline_id": str(
+                await _workflow_fixture(session, room_id, "startup")
+            ),
             "serving_sets": [[unit.serial]],
         },
     )
@@ -138,4 +143,14 @@ async def train_seasons(
             model_id=model_id,
         )
     assert trained.outcome == "trained", trained.reason
+    model = await session.get(AcModel, model_id)
+    assert model is not None
+    assert model.batch_fingerprint
+    await seed_workflow_version(
+        session,
+        model,
+        model.batch_fingerprint,
+        [unit.serial],
+        feature="winter_" + unit.serial,
+    )
     return SeasonalModel(room_id, unit.id, unit.serial, model_id)

@@ -27,14 +27,13 @@ export const workflow = {
 }
 export function frozen(startup = true, groups: string[][] = [['K11']]) {
   const graph = HVAC_TEMPLATES.find(
-    (item) =>
-      item.key === (startup ? 'hvac_startup_default' : 'hvac_shutdown_loss'),
+    (item) => item.key === (startup ? 'hvac_startup' : 'hvac_shutdown_loss'),
   )?.build()
   if (!graph) throw new Error('缺少模板')
   for (const node of graph.nodes) {
     if (node.id === 's') node.config['room_id'] = room.id
-    if (node.operator === 'hvac_startup_model')
-      node.config['serving_sets'] = groups
+    if (startup && node.id === 's' && groups[0])
+      node.config['running_set'] = groups[0]
   }
   return {
     ...run,

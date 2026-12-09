@@ -7,13 +7,18 @@
 import asyncio
 import uuid
 from collections.abc import AsyncIterator, Callable
-from concurrent.futures import Executor
-from concurrent.futures.process import BrokenProcessPool
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from typing import cast
 
 import pytest
+from integration.legacy_ac_trainer import (
+    TRAIN_RUN_FAILED,
+    TRAIN_RUN_NOT_REQUESTED,
+    TRAIN_RUN_ORPHANED,
+    TRAIN_RUN_TRAINED,
+    TrainRun,
+)
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.db import Database
@@ -25,17 +30,12 @@ from platform_server.apps.hvac.services import (
     ac_model_service,
     ac_model_worker,
 )
-from platform_server.apps.hvac.services.ac_model_trainer import (
-    TRAIN_RUN_FAILED,
-    TRAIN_RUN_NOT_REQUESTED,
-    TRAIN_RUN_ORPHANED,
-    TRAIN_RUN_TRAINED,
-    TrainRun,
-)
 from platform_server.apps.hvac.services.ac_model_worker import (
     TrainerOptions,
-    TrainerPool,
     TrainingConsumer,
+)
+from platform_server.apps.hvac.services.ac_workflow_training import (
+    WorkflowTrainer,
 )
 
 TARGET = StreamGroup(stream="s", group="g", consumer="c")
@@ -142,28 +142,10 @@ class FakeExecutor:
         self.shutdowns += 1
 
 
-class FakePool:
-    """记下换池次数的假池；executor 只是占位，run_training 已被打桩。"""
-
-    def __init__(self) -> None:
-        self.recycled = 0
-
-    @property
-    def executor(self) -> Executor:
-        return cast(Executor, object())
-
-    def recycle(self) -> None:
-        self.recycled += 1
-
-    def shutdown(self) -> None:
-        return None
-
-
 def build(
     stream: FakeStream,
     *,
     timeout_s: float = 5.0,
-    pool: FakePool | None = None,
 ) -> TrainingConsumer:
     """一个装着假件的训练消费者。
 
@@ -172,7 +154,9 @@ def build(
     return TrainingConsumer(
         database=cast(Database, FakeDatabase()),
         stream=cast(StreamLike, stream),
-        pool=cast(TrainerPool, pool or FakePool()),
+        workflow_trainer=WorkflowTrainer(
+            cast(Database, FakeDatabase()), cast(StreamLike, stream), TARGET
+        ),
         options=TrainerOptions(
             target=TARGET,
             prefetch=1,
@@ -195,20 +179,20 @@ async def test_a_trained_message_is_acked(
     seen: list[tuple[uuid.UUID, str | None, uuid.UUID | None]] = []
 
     async def fake_run(
-        database: Database,
-        *,
-        executor: object,
-        timezone: str,
-        model_id: uuid.UUID,
-        precomputed_batch_id: uuid.UUID | None,
+        _trainer: WorkflowTrainer,
+        message: ac_model_queue.TrainMessage,
+        _timezone: str,
     ) -> TrainRun:
-        del database, executor, timezone
         seen.append(
-            (model_id, current_log_context().trace_id, precomputed_batch_id)
+            (
+                message.model_id,
+                current_log_context().trace_id,
+                message.precomputed_batch_id,
+            )
         )
         return TrainRun(TRAIN_RUN_TRAINED)
 
-    monkeypatch.setattr(ac_model_worker, "run_training", fake_run)
+    monkeypatch.setattr(WorkflowTrainer, "train", fake_run)
     original = entry("1-1")
     fields = dict(original.fields)
     if precomputed_batch_id is not None:
@@ -231,7 +215,7 @@ async def test_an_unreadable_message_is_acked_and_dropped(
         del args, kwargs
         raise AssertionError("不该走到训练")
 
-    monkeypatch.setattr(ac_model_worker, "run_training", fail_run)
+    monkeypatch.setattr(WorkflowTrainer, "train", fail_run)
     stream = FakeStream(
         batches=[[StreamEntry(entry_id="9-9", fields={"who": "?"})]]
     )
@@ -250,12 +234,16 @@ async def test_a_training_exception_marks_the_model_failed(
         raise RuntimeError("拟合炸了")
 
     async def record(
-        database: Database, model_id: uuid.UUID, *, reason: str
+        database: Database,
+        model_id: uuid.UUID,
+        *,
+        reason: str,
+        dispatch_id: uuid.UUID | None = None,
     ) -> None:
-        del database, model_id
+        del database, model_id, dispatch_id
         failures.append(reason)
 
-    monkeypatch.setattr(ac_model_worker, "run_training", explode)
+    monkeypatch.setattr(WorkflowTrainer, "train", explode)
     monkeypatch.setattr(ac_model_worker, "mark_failed", record)
     stream = FakeStream(batches=[[entry("2-2")]])
     await build(stream)._tick()
@@ -275,65 +263,23 @@ async def test_a_timeout_is_recorded_as_a_failure(
         return TrainRun(TRAIN_RUN_TRAINED)
 
     async def record(
-        database: Database, model_id: uuid.UUID, *, reason: str
+        database: Database,
+        model_id: uuid.UUID,
+        *,
+        reason: str,
+        dispatch_id: uuid.UUID | None = None,
     ) -> None:
-        del database, model_id
+        del database, model_id, dispatch_id
         failures.append(reason)
 
-    monkeypatch.setattr(ac_model_worker, "run_training", hang)
+    monkeypatch.setattr(WorkflowTrainer, "train", hang)
     monkeypatch.setattr(ac_model_worker, "mark_failed", record)
     stream = FakeStream(batches=[[entry("3-3")]])
-    pool = FakePool()
-    await build(stream, timeout_s=0.01, pool=pool)._tick()
+    await build(stream, timeout_s=0.01)._tick()
     assert len(failures) == 1
     assert "秒" in failures[0]
     assert stream.acked == ["3-3"]
     # ⚠ 掐断的拟合还在子进程里烧：必须换池，否则下一次训练排不上
-    assert pool.recycled == 1
-
-
-async def test_a_broken_pool_is_replaced_not_kept(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """⚠ 子进程猝死会把整池永久标记为坏：不换池，往后每次 submit 都秒抛。"""
-    failures: list[str] = []
-
-    async def broken(*args: object, **kwargs: object) -> TrainRun:
-        del args, kwargs
-        raise BrokenProcessPool("子进程没了")
-
-    async def record(
-        database: Database, model_id: uuid.UUID, *, reason: str
-    ) -> None:
-        del database, model_id
-        failures.append(reason)
-
-    monkeypatch.setattr(ac_model_worker, "run_training", broken)
-    monkeypatch.setattr(ac_model_worker, "mark_failed", record)
-    stream = FakeStream(batches=[[entry("3-4")]])
-    pool = FakePool()
-    await build(stream, pool=pool)._tick()
-    assert failures == ["子进程没了"]
-    assert stream.acked == ["3-4"]
-    assert pool.recycled == 1
-
-
-def test_recycling_swaps_in_a_fresh_pool_and_kills_the_old_one() -> None:
-    """⚠ 换池必须真把旧子进程杀掉：单工池被僵尸拟合占着，下一次训练排不上。"""
-    made: list[FakeExecutor] = []
-
-    def factory() -> Executor:
-        made.append(FakeExecutor())
-        return cast(Executor, made[-1])
-
-    pool = TrainerPool(factory)
-    first = pool.executor
-    pool.recycle()
-    assert pool.executor is not first
-    assert made[0].process.killed == 1
-    assert made[0].shutdowns == 1
-    pool.shutdown()
-    assert made[1].process.killed == 1
 
 
 def test_the_envelope_round_trips() -> None:
@@ -367,7 +313,7 @@ async def test_the_loop_runs_until_stopped(
         del args, kwargs
         return TrainRun(TRAIN_RUN_TRAINED)
 
-    monkeypatch.setattr(ac_model_worker, "run_training", fake_run)
+    monkeypatch.setattr(WorkflowTrainer, "train", fake_run)
     stream = FakeStream(claims=[[entry("0-1")]], batches=[[entry("1-1")]])
     consumer = build(stream)
     stream.on_empty = consumer.stop
@@ -385,7 +331,7 @@ async def test_a_fetch_failure_is_a_warning_not_a_crash(
         del args, kwargs
         return TrainRun(TRAIN_RUN_TRAINED)
 
-    monkeypatch.setattr(ac_model_worker, "run_training", fake_run)
+    monkeypatch.setattr(WorkflowTrainer, "train", fake_run)
     stream = FakeStream(
         failure=DependencyUnavailable("队列暂时不可用"),
         batches=[[entry("2-1")]],
@@ -407,7 +353,7 @@ async def test_stopping_mid_batch_leaves_the_rest_unacked(
         consumer_box[0].stop()
         return TrainRun(TRAIN_RUN_TRAINED)
 
-    monkeypatch.setattr(ac_model_worker, "run_training", fake_run)
+    monkeypatch.setattr(WorkflowTrainer, "train", fake_run)
     stream = FakeStream(batches=[[entry("3-1"), entry("3-2")]])
     consumer = build(stream)
     consumer_box.append(consumer)
@@ -429,7 +375,7 @@ async def test_drain_waits_out_the_inflight_message(
         await release.wait()
         return TrainRun(TRAIN_RUN_TRAINED)
 
-    monkeypatch.setattr(ac_model_worker, "run_training", slow_run)
+    monkeypatch.setattr(WorkflowTrainer, "train", slow_run)
     stream = FakeStream(batches=[[entry("4-1")]])
     busy = build(stream)
     tick = asyncio.create_task(busy._tick())
@@ -454,7 +400,7 @@ async def test_untrained_deliveries_are_acknowledged(
         del args, kwargs
         return outcomes.pop(0)
 
-    monkeypatch.setattr(ac_model_worker, "run_training", fake_run)
+    monkeypatch.setattr(WorkflowTrainer, "train", fake_run)
     stream = FakeStream(batches=[[entry("5-1"), entry("5-2"), entry("5-3")]])
     await build(stream)._tick()
     assert stream.acked == ["5-1", "5-2", "5-3"]
@@ -473,9 +419,13 @@ async def test_a_failed_dispatch_marks_the_model_failed(
             raise DependencyUnavailable("队列暂时不可用")
 
     async def record(
-        database: Database, model_id: uuid.UUID, *, reason: str
+        database: Database,
+        model_id: uuid.UUID,
+        *,
+        reason: str,
+        dispatch_id: uuid.UUID | None = None,
     ) -> None:
-        del database, model_id
+        del database, model_id, dispatch_id
         marked.append(reason)
 
     monkeypatch.setattr(ac_model_service, "_open_and_fail", None)

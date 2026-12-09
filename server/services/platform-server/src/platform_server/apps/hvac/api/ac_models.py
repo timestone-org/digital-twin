@@ -26,7 +26,6 @@ from platform_server.apps.hvac.deps import (
     get_workflow_inference,
     require,
 )
-from platform_server.apps.hvac.errors import ModelConfigInvalid
 from platform_server.apps.hvac.modeling.gating import reliability
 from platform_server.apps.hvac.schemas import (
     AcModelCreateIn,
@@ -40,11 +39,11 @@ from platform_server.apps.hvac.schemas import (
     RecommendIn,
     RecommendOut,
 )
+from platform_server.apps.hvac.schemas.ac_model import AcVersionAdoptIn
 from platform_server.apps.hvac.services import (
     ac_model_predictor,
     ac_model_query,
     ac_model_service,
-    ac_selected_prediction,
     ac_workflow_adoption,
 )
 from platform_server.apps.hvac.services.ac_startup_query import parse_filters
@@ -52,7 +51,6 @@ from platform_server.apps.hvac.services.ac_workflow import WorkflowInference
 from platform_server.apps.hvac.services.sessions import Sessions
 from platform_server.apps.modeling.services.hvac_training_run import (
     require_workflow_training,
-    training_source,
 )
 from platform_server.apps.modeling.services.workflow_inference import (
     MODELING_PUBLISH,
@@ -125,16 +123,15 @@ async def create_ac_model(
     payload: AcModelCreateIn,
     response: Response,
     deps: Annotated[TrainingDeps, Depends()],
-    inference: InferenceDep,
 ) -> ApiResponse[AcModelOut]:
     """创建房间配置或排队训练。Args: payload, response, deps, inference。"""
     _require_version_permission(payload, deps.gate.caller)
     out = await deps.gate.run_once(
         endpoint="hvac_ac_model_create",
         model=AcModelOut,
-        action=lambda: _create(payload, deps, inference),
+        action=lambda: _create(payload, deps),
     )
-    if out.prediction_mode == "shutdown" or out.status == "ready":
+    if out.status != "queued":
         response.status_code = status.HTTP_201_CREATED
         response.headers["Location"] = f"{API_PREFIX}/ac-models/{out.id}"
         return ok(out, message="预测配置已创建")
@@ -151,39 +148,21 @@ def _require_version_permission(
         raise PermissionDenied("采用工作流版本需要建模发布权限")
 
 
-async def _check_training_pipeline(
-    payload: AcModelCreateIn, deps: TrainingDeps
-) -> None:
-    if payload.training_pipeline_id:
-        require_workflow_training(frozenset(deps.gate.caller.permissions))
-        source = await training_source(
-            deps.session, payload.training_pipeline_id, payload.room_id
-        )
-        if source.running_set and not any(
-            sorted(group) == sorted(source.running_set)
-            for group in payload.serving_sets
-        ):
-            raise ModelConfigInvalid("请在服务组合中选择训练工作流的精确组合")
-
-
 async def _create(
     payload: AcModelCreateIn,
     deps: TrainingDeps,
-    inference: WorkflowInference,
 ) -> AcModelOut:
     """建模、排一次提交后的训练投递，给出对外形态。
 
     Args: payload, deps。
     """
-    await _check_training_pipeline(payload, deps)
-    adopted = await ac_workflow_adoption.prepare_startup(
-        deps.dispatcher.database, payload, deps.timezone, inference
-    )
+    if payload.training_pipeline_id:
+        require_workflow_training(frozenset(deps.gate.caller.permissions))
     model, message = await ac_model_service.create_model(
         deps.session, payload, created_by=deps.gate.caller.username
     )
     await ac_workflow_adoption.apply_versions(
-        deps.session, model, payload, adopted, deps.timezone
+        deps.session, model, payload, deps.timezone
     )
     await commit_before_receipt(deps.session)
     _logger.info(
@@ -257,6 +236,41 @@ async def delete_ac_model(
 
 
 @router.post(
+    "/ac-models/{model_id}:adopt-version",
+    response_model=ApiResponse[AcModelOut],
+    summary="在现有房间配置采用已训练的固定版本",
+)
+async def adopt_ac_version(
+    model_id: uuid.UUID,
+    payload: AcVersionAdoptIn,
+    deps: Annotated[TrainingDeps, Depends()],
+) -> ApiResponse[AcModelOut]:
+    if MODELING_PUBLISH not in deps.gate.caller.permissions:
+        raise PermissionDenied("采用工作流版本需要建模发布权限")
+
+    return ok(
+        await deps.gate.run_once(
+            endpoint=f"hvac_ac_model_adopt.{model_id}",
+            model=AcModelOut,
+            action=lambda: _adopt_version(deps, model_id, payload),
+        )
+    )
+
+
+async def _adopt_version(
+    deps: TrainingDeps, model_id: uuid.UUID, payload: AcVersionAdoptIn
+) -> AcModelOut:
+    await ac_workflow_adoption.update_version(
+        deps.session,
+        model_id,
+        payload.version_id,
+        deps.timezone,
+        deps.gate.caller.username,
+    )
+    return await _present(deps.session, model_id, timezone=deps.timezone)
+
+
+@router.post(
     "/ac-models/{model_id}:retrain",
     response_model=ApiResponse[AcModelOut],
     status_code=status.HTTP_202_ACCEPTED,
@@ -271,30 +285,24 @@ async def retrain_ac_model(
 
     Args: model_id, deps, payload。
     """
-    batch_id = payload.precomputed_batch_id if payload else None
     out = await deps.gate.run_once(
         # ⚠ 端点名带上路径 id：同一个键换个对象重用时，不能回放别人的结果
         endpoint=f"hvac_ac_model_retrain.{model_id}",
         model=AcModelOut,
-        action=lambda: _retrain(deps, model_id, batch_id),
+        action=lambda: _retrain(deps, model_id, payload or AcModelRetrainIn()),
     )
     return ok(out, message="重训已排队")
 
 
 async def _retrain(
-    deps: TrainingDeps,
-    model_id: uuid.UUID,
-    precomputed_batch_id: uuid.UUID | None,
+    deps: TrainingDeps, model_id: uuid.UUID, payload: AcModelRetrainIn
 ) -> AcModelOut:
-    """排一次重训、排一次提交后的训练投递，给出对外形态。
-
-    Args: deps, model_id, precomputed_batch_id。
-    """
-    model = await ac_model_service.get_model(deps.session, model_id)
-    if model.training_pipeline_id:
-        require_workflow_training(frozenset(deps.gate.caller.permissions))
+    require_workflow_training(frozenset(deps.gate.caller.permissions))
     _, message = await ac_model_service.request_retrain(
-        deps.session, model_id, precomputed_batch_id=precomputed_batch_id
+        deps.session,
+        model_id,
+        training_pipeline_id=payload.training_pipeline_id,
+        precomputed_batch_id=payload.precomputed_batch_id,
     )
     deps.dispatcher.after_commit_training(message)
     return await _present(deps.session, model_id, timezone=deps.timezone)
@@ -338,7 +346,7 @@ async def predict_with_ac_model(
 
     Args: model_id, payload, sessions, timezone, inference。
     """
-    found = await ac_selected_prediction.predict_with_workflow(
+    found = await ac_model_predictor.predict_with_workflow(
         sessions, model_id, payload, timezone=timezone, inference=inference
     )
     return ok(_predict_out(found))
@@ -361,7 +369,7 @@ async def recommend_with_ac_model(
 
     Args: model_id, payload, sessions, timezone, inference。
     """
-    found = await ac_selected_prediction.recommend_with_workflow(
+    found = await ac_model_predictor.recommend_with_workflow(
         sessions, model_id, payload, timezone=timezone, inference=inference
     )
     return ok(_recommend_out(found))
@@ -429,14 +437,18 @@ def _predict_out(found: ac_model_predictor.PredictResult) -> PredictOut:
 
     Args: found。
     """
-    width = found.p90 - found.p10
+    width = (
+        None
+        if found.p90 is None or found.p10 is None
+        else found.p90 - found.p10
+    )
     return PredictOut(
         p10=found.p10,
         p50=found.p50,
         p90=found.p90,
         interval_width_minutes=width,
         instant_probability=found.instant_probability,
-        reliability=reliability(width),
+        reliability=reliability(width) if width is not None else None,
         is_in_serving_sets=found.is_in_serving_sets,
         is_dedicated=found.is_dedicated,
         trained_at=found.trained_at,
@@ -472,7 +484,11 @@ def _recommend_entry_out(
 
     Args: entry。
     """
-    width = entry.p90 - entry.p10
+    width = (
+        None
+        if entry.p90 is None or entry.p10 is None
+        else entry.p90 - entry.p10
+    )
     return RecommendEntryOut(
         running_set=list(entry.running_set),
         set_key=entry.set_key,
@@ -481,7 +497,7 @@ def _recommend_entry_out(
         p90=entry.p90,
         interval_width_minutes=width,
         instant_probability=entry.instant_probability,
-        reliability=reliability(width),
+        reliability=reliability(width) if width is not None else None,
         is_dedicated=entry.is_dedicated,
         is_recommended=entry.is_recommended,
         is_in_serving_sets=entry.is_in_serving_sets,

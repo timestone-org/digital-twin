@@ -1,7 +1,9 @@
 """把已核对的空调观测装配成时序建模特征帧。"""
 
 import math
+from collections import Counter
 from collections.abc import Sequence
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 from lib.errors import AppError
@@ -28,21 +30,18 @@ from platform_server.apps.hvac.services.ac_startup_rules import (
     Frame,
 )
 from platform_server.apps.hvac.services.ac_training_inputs import (
-    TrainingInputs,
     TrainingRejected,
     load_training_inputs,
 )
 from platform_server.apps.hvac.services.ac_workflow_samples import (
     FEATURE_VERSION,
     PREDICTION_READING_METRICS,
-    EpisodeSample,
     RoomUnit,
     StartConditions,
     TimeWindow,
     build_row,
     curate,
     feature_names,
-    instant_compliance,
     prediction_conditions,
 )
 from platform_server.apps.modeling.operators import (
@@ -62,7 +61,6 @@ from platform_server.apps.modeling.operators.hvac_source import (
     HvacSourceConfig,
     HvacSourceContract,
     HvacStartupSourceConfig,
-    StartupTrainingFrame,
 )
 from platform_server.apps.modeling.schemas.graph import PipelineGraph
 from platform_server.apps.modeling.services.run_executor import Sources
@@ -172,60 +170,11 @@ async def _startup(
         ),
         precomputed_batch_fingerprint=inputs.batch.params_fingerprint,
         precomputed_batch_logic_version=inputs.batch.logic_version,
+        training_window_start=inputs.batch.window_start.isoformat(),
+        training_window_end=inputs.batch.window_end.isoformat(),
+        training_sample_count=len(checked.kept),
     )
-    if config.is_native_training:
-        selected = _select_samples(samples, inputs.units, config.selected_set)
-        return _native_frame(source, selected, inputs, timezone)
     return _make_frame(samples, inputs.configuration, config, source)
-
-
-def _native_frame(
-    source: HvacSourceContract,
-    samples: Sequence[_Sample],
-    inputs: TrainingInputs,
-    timezone: str,
-) -> StartupTrainingFrame:
-    """读取完整开机批次。Args: source, samples, inputs, timezone。"""
-    ordered = tuple(sorted(inputs.units, key=lambda unit: unit.serial))
-    names = feature_names(ordered)
-    rows: list[tuple[float | None, ...]] = []
-    for conditions, minutes in samples:
-        observed = prediction_conditions(conditions, should_keep_idle=True)
-        values = build_row(observed, units=ordered, timezone=timezone)
-        fact = instant_compliance(observed, units=ordered, timezone=timezone)
-        rows.append(
-            (
-                *[value if math.isfinite(value) else None for value in values],
-                fact,
-                minutes,
-            )
-        )
-    return StartupTrainingFrame(
-        batch_id=inputs.batch.id,
-        window_start=inputs.batch.window_start,
-        window_end=inputs.batch.window_end,
-        columns=(
-            *[FrameColumn(key, key, DTYPE_NUMBER) for key in names],
-            FrameColumn("instant_compliance", "起始达标事实", DTYPE_NUMBER),
-            FrameColumn(STARTUP_TARGET, "达标时长", DTYPE_NUMBER, unit="min"),
-        ),
-        rows=tuple(rows),
-        index=tuple(
-            int(row[0].started_at.timestamp() * 1000) for row in samples
-        ),
-        provenance=Provenance(
-            since=samples[0][0].started_at,
-            until=samples[-1][0].started_at,
-            observed_until=samples[-1][0].started_at,
-        ),
-        source=source,
-        samples=tuple(
-            EpisodeSample(conditions, minutes)
-            for conditions, minutes in samples
-        ),
-        units=ordered,
-        timezone=timezone,
-    )
 
 
 async def _shutdown(
@@ -416,8 +365,19 @@ def _make_frame(
             observed_until=retained[-1][0].started_at,
             is_truncated=len(retained) < len(selected),
         ),
-        source=source,
+        source=_with_coverage(source, retained),
     )
+
+
+def _with_coverage(
+    source: HvacSourceContract, retained: Sequence[_Sample]
+) -> HvacSourceContract:
+    if source.kind == "hvac_startup":
+        counts = Counter(
+            "+".join(sorted(row.running_set)) for row, _ in retained
+        )
+        source = replace(source, training_group_counts=dict(counts))
+    return source
 
 
 def _feature_positions(

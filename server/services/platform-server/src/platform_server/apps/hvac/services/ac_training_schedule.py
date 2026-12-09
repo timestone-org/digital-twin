@@ -10,6 +10,7 @@ from lib.logging import bind_log_context, get_logger, reset_log_context
 from lib.utils.timeutils import utcnow
 from platform_server.apps.hvac.crud import ac_model_crud, ac_training_schedule
 from platform_server.apps.hvac.errors import (
+    ModelConfigInvalid,
     ModelNotFound,
     TimeRangeInvalid,
     TrainingScheduleChanged,
@@ -19,7 +20,6 @@ from platform_server.apps.hvac.model_statuses import (
     MODEL_STATUS_TRAINING,
 )
 from platform_server.apps.hvac.models import AcModel, AcTrainingSchedule
-from platform_server.apps.hvac.prediction_modes import require_startup
 from platform_server.apps.hvac.schemas.ac_model_maintenance import (
     AcTrainingScheduleIn,
     AcTrainingScheduleOut,
@@ -53,8 +53,8 @@ async def save_schedule(
     model = await ac_model_crud.lock(session, model_id)
     if model is None:
         raise ModelNotFound("模型不存在")
-    if payload.is_enabled:
-        require_startup(model.prediction_mode)
+    if payload.is_enabled and not model.training_pipeline_id:
+        raise ModelConfigInvalid("请先绑定训练工作流，再开启自动重训")
     rule = await session.get(AcTrainingSchedule, model_id)
     revision = rule.revision if rule else 0
     if revision != payload.expected_revision:
@@ -115,6 +115,10 @@ def _reserve_one(
     period = timedelta(minutes=rule.interval_minutes)
     rule.next_run_at = due + (1 + (now - due) // period) * period
     if model.status in (MODEL_STATUS_QUEUED, MODEL_STATUS_TRAINING):
+        return False
+    if model.training_pipeline_id is None:
+        rule.last_status = "retained"
+        rule.last_reason = "未绑定训练工作流，请先采用工作流版本"
         return False
     model.status = MODEL_STATUS_QUEUED
     rule.last_dispatch_id = stage_training(session, model).dispatch_id

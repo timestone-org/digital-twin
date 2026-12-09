@@ -5,6 +5,7 @@ import json
 import math
 import uuid
 from dataclasses import dataclass
+from datetime import datetime
 from hashlib import sha256
 from typing import Literal
 
@@ -16,9 +17,6 @@ from lib.logging import get_logger
 from lib.objectstore import ObjectStore
 from platform_server.apps.hvac.crud import ac_model_crud, workflow_binding
 from platform_server.apps.hvac.errors import ModelConfigInvalid, ModelNotFound
-from platform_server.apps.hvac.modeling.curation import (
-    MAX_NORMAL_DURATION_MINUTES,
-)
 from platform_server.apps.hvac.modeling.features import (
     FEATURE_VERSION,
     StartConditions,
@@ -56,11 +54,9 @@ from platform_server.apps.hvac.services.ac_workflow_features import (
 from platform_server.apps.modeling.services.artifact_store import (
     ArtifactRejected,
 )
-from platform_server.apps.modeling.services.hvac_training_run import (
-    trained_version_id,
-)
 from platform_server.apps.modeling.services.inference_pool import InferencePool
 from platform_server.apps.modeling.services.inference_task import ScoreRows
+from platform_server.apps.modeling.services.jsonshape import as_dict, as_list
 from platform_server.apps.modeling.services.workflow_inference import (
     FrozenRegression,
     lock_regressions,
@@ -90,6 +86,9 @@ class _Source(BaseModel):
     configuration_fingerprint: str
     feature_version: int
     input_mode: Literal["snapshot", "trend_5m"] = "snapshot"
+    training_window_start: datetime | None = None
+    training_window_end: datetime | None = None
+    training_sample_count: int | None = None
 
 
 @dataclass(frozen=True)
@@ -105,7 +104,7 @@ class WorkflowInference:
         configuration: RoomConfiguration,
         conditions: StartConditions,
     ) -> float | None:
-        """返回有限的分钟数或让调用方使用内置结果。"""
+        """返回工作流输出的有限分钟数，推理不可用时返回空值。"""
         by_name = workflow_features(configuration, conditions, target.columns)
         if not set(target.columns) <= by_name.keys():
             return None
@@ -122,8 +121,8 @@ class WorkflowInference:
                 )
         except (AppError, ArtifactRejected, TimeoutError) as error:
             _logger.warning(
-                "hvac_workflow_inference_fallback",
-                "工作流推理不可用，回退到内置预测",
+                "hvac_workflow_inference_unavailable",
+                "工作流推理不可用，本次无预测",
                 model_version_id=str(target.id),
                 reason=type(error).__name__,
             )
@@ -396,41 +395,54 @@ async def save_bindings(
     ]
 
 
-async def bind_training_result(
-    session: AsyncSession, model: AcModel, configuration: RoomConfiguration
-) -> None:
-    """绑定本次训练版本。Args: session, model, configuration。"""
-    if model.training_pipeline_id is None:
-        return
-    if (
-        model.workflow_run_id is None
-        or model.workflow_dispatch_id != model.training_dispatch_id
-    ):
-        raise ModelConfigInvalid("当前训练没有对应的工作流运行")
-    version_id = await trained_version_id(session, model.workflow_run_id)
-    if version_id is None:
-        raise ModelConfigInvalid("本次工作流训练没有生成可用版本")
+async def adopt_version(
+    session: AsyncSession,
+    model: AcModel,
+    version_id: uuid.UUID,
+    configuration: RoomConfiguration,
+    actor: str,
+) -> AcWorkflowBindingIn:
+    """校验冻结版本，并仅替换相同用途和范围的绑定。"""
     await lock_regressions(session, {version_id})
-    frozen = (await regressions_by_id(session, {version_id})).get(version_id)
-    if frozen is None:
-        raise ModelConfigInvalid("本次工作流的产物不可用于预测")
-    source = _Source.model_validate(frozen.serving.get("hvac_source"))
+    version = (await regressions_by_id(session, {version_id})).get(version_id)
+    if version is None:
+        raise ModelConfigInvalid("该工作流版本无法用于预测")
+    try:
+        source = _Source.model_validate(version.serving.get("hvac_source"))
+    except ValidationError as exc:
+        raise ModelConfigInvalid("该版本缺少空调训练来源") from exc
     item = AcWorkflowBindingIn(
-        kind="hvac_startup",
+        kind=source.kind,
         serial=source.serial,
         running_set=source.running_set,
-        model_version_id=version_id,
+        model_version_id=version.id,
     )
     _validated_version(
-        frozen, item, model, configuration, _serving_groups(model)
+        version, item, model, configuration, _serving_groups(model)
     )
-    await session.merge(_write_binding(model.id, item, model.created_by))
+    await session.merge(_write_binding(model.id, item, actor))
+    model.status = "ready"
+    model.error = None
+    model.trained_at = version.created_at
+    model.configuration_snapshot = configuration.snapshot()
+    model.feature_version = source.feature_version
+    if source.kind == "hvac_startup":
+        model.precomputed_batch_id = source.precomputed_batch_id
+        model.batch_fingerprint = source.precomputed_batch_fingerprint
+        model.batch_logic_version = source.precomputed_batch_logic_version
+        model.window_start = source.training_window_start
+        model.window_end = source.training_window_end
+        model.sample_count = source.training_sample_count
+        model.metrics = None
+    model.training_pipeline_id = version.pipeline_id
+    model.workflow_run_id = version.run_id
+    return item
 
 
 async def load_targets(
     session: AsyncSession, model_id: uuid.UUID, timezone: str
 ) -> WorkflowTargets | None:
-    """读取可用绑定，配置变化或归档时自动回到内置预测。"""
+    """读取当前仍适用的冻结版本；失效范围不参与预测。"""
     bindings = await _bindings(session, model_id)
     if not bindings:
         return None
@@ -507,6 +519,13 @@ def _validate_source(
     model: AcModel,
     configuration: RoomConfiguration,
 ) -> None:
+    if any(
+        as_dict(step).get("operator") == "hvac_startup_model"
+        for step in as_list(version.serving.get("steps"))
+    ):
+        raise ModelConfigInvalid("内置模型已停用，请绑定工作流回归版本")
+    if item.kind == "hvac_shutdown":
+        raise ModelConfigInvalid("提前关机建议已停用，请选择首次失标工作流版本")
     if version.target_key != _TARGETS[item.kind]:
         raise ModelConfigInvalid("模型的预测目标与空调用途不一致")
     try:
@@ -528,8 +547,6 @@ def _validate_source(
         raise ModelConfigInvalid(
             "房间成员、数据源、达标范围或时区已变化，请按当前配置重新训练"
         )
-    if source.kind == "hvac_startup":
-        _validate_startup_batch(source, model)
     if not set(_scope(item)[1]) <= {
         bound.unit.serial for bound in configuration.units
     }:
@@ -558,25 +575,3 @@ def _validate_columns(
         or not set(columns) <= allowed
     ):
         raise ModelConfigInvalid("分析模型的入口列与空调读数不匹配")
-
-
-def _validate_startup_batch(source: _Source, model: AcModel) -> None:
-    """已计算标签模式下，内置区间和工作流必须使用同一批标签。"""
-    if source.precomputed_batch_id != model.precomputed_batch_id:
-        raise ModelConfigInvalid("工作流与房间模型必须使用同一已计算开机批次")
-    if source.precomputed_batch_id is None:
-        return
-    if (
-        source.precomputed_batch_fingerprint != model.batch_fingerprint
-        or source.precomputed_batch_logic_version != model.batch_logic_version
-    ):
-        raise ModelConfigInvalid("工作流的开机批次出处与房间模型不匹配")
-
-
-def supported_startup(value: float | None, lower: float, upper: float) -> bool:
-    """仅允许工作流给出位于现有区间内的非零正常达标时长。"""
-    return (
-        value is not None
-        and 0 < value <= MAX_NORMAL_DURATION_MINUTES
-        and lower <= value <= upper
-    )

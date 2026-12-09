@@ -28,6 +28,10 @@ async function studioFixtures(page: Page): Promise<void> {
     ['ac-models', [training, shutdown]],
     ['ac-models/m1/workflow-bindings', []],
     [
+      'modeling-runs/' + version.run_id,
+      { id: version.run_id, row_count: 16, finished_at: version.created_at },
+    ],
+    [
       'ac-models/shutdown/workflow-bindings',
       [
         {

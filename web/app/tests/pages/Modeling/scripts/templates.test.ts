@@ -24,7 +24,6 @@ const KNOWN_OPERATORS = new Set([
   'anomaly_model',
   'split_samples',
   'bdm_source',
-  'hvac_startup_model',
   'hvac_startup_source',
   'hvac_shutdown_source',
   'fill_missing',
@@ -96,14 +95,20 @@ describe('新建流水线的开箱模板', () => {
       PIPELINE_TEMPLATES.find((item) => item.key === 'device_anomaly')?.build(),
     ).toEqual(anomalyGraph)
   })
-  it.each(Object.entries(hvacGraphs))(
-    '%s 与后台实际训练的图一致',
-    (key, graph) => {
-      expect(
-        PIPELINE_TEMPLATES.find((item) => item.key === key)?.build(),
-      ).toEqual(graph)
-    },
-  )
+  it.each(
+    Object.entries(hvacGraphs).filter(
+      ([key]) => key !== 'hvac_startup_default',
+    ),
+  )('%s 与后台实际训练的图一致', (key, graph) => {
+    expect(
+      PIPELINE_TEMPLATES.find((item) => item.key === key)?.build(),
+    ).toEqual(graph)
+  })
+  it('已退役内置模型没有新建入口', () => {
+    expect(
+      PIPELINE_TEMPLATES.some((item) => item.key === 'hvac_startup_default'),
+    ).toBe(false)
+  })
   it('半小时负荷模板与后端真实执行的图一致', () => {
     expect(
       PIPELINE_TEMPLATES.find(
@@ -173,34 +178,6 @@ describe('新建流水线的开箱模板', () => {
   )('「$label」按算子的训练与评估契约连接', (template) => {
     const graph = template.build()
     const inputs = graph.edges.filter((edge) => edge.to_node === 'm')
-    if (
-      graph.nodes.find((node) => node.id === 'm')?.operator ===
-      'hvac_startup_model'
-    ) {
-      expect(inputs).toEqual([
-        expect.objectContaining({
-          from_node: 's',
-          from_port: 'frame',
-          to_port: 'train',
-        }),
-      ])
-      expect(graph.nodes.find((node) => node.id === 's')).toMatchObject({
-        operator: 'hvac_startup_source',
-        config: { is_native_training: true },
-      })
-      expect(graph.nodes.find((node) => node.id === 'v')?.operator).toBe(
-        'regression_metrics',
-      )
-      expect(graph.edges).toContainEqual(
-        expect.objectContaining({
-          from_node: 'm',
-          from_port: 'scored',
-          to_node: 'v',
-          to_port: 'scored',
-        }),
-      )
-      return
-    }
     expect(inputs.map((edge) => edge.to_port).sort()).toEqual(['test', 'train'])
   })
 

@@ -6,32 +6,23 @@
  * 是逐列比大小的活儿，同一指标钉在同一条竖线上眼睛才扫得下来。窄屏用户可以
  * 用内置切换器自己换成卡片。
  */
-import { computed } from 'vue'
 import type { DtDataColumn, DtDataViewMode, DtTableSort } from '@dt/contracts'
-import { PERMISSION_CODES } from '@dt/contracts'
-import { DtButton, DtDataView, DtHelpTip, DtTag, DtIconButton } from '@dt/ui'
+import { DtButton, DtDataView, DtHelpTip, DtTag } from '@dt/ui'
 
-import PermGuard from '@/components/PermGuard.vue'
-import {
-  hasStartup,
-  predictionModeLabel,
-  MSE_HELP,
-  R2_HELP,
-  type ModelRow,
-} from '@/features/hvac/modelView'
+import { predictionModeLabel, type ModelRow } from '@/features/hvac/modelView'
 
 const COLUMNS: readonly DtDataColumn[] = [
   { key: 'name', label: '名称', width: '16rem', card: 'title' },
   {
     key: 'r2',
-    label: 'R²（含零行）',
+    label: 'R²',
     width: '8rem',
     align: 'right',
     sortable: true,
   },
   {
     key: 'mse',
-    label: 'MSE（含零行）',
+    label: 'MSE',
     width: '9rem',
     align: 'right',
     sortable: true,
@@ -48,7 +39,7 @@ const COLUMNS: readonly DtDataColumn[] = [
   },
   {
     key: 'mae',
-    label: '热行 MAE',
+    label: 'MAE',
     width: '8rem',
     align: 'right',
     sortable: true,
@@ -71,34 +62,9 @@ const props = defineProps<{
   view: DtDataViewMode
 }>()
 
-const showStartupColumns = computed(() =>
-  props.rows.some((row) => hasStartup(row.model.prediction_mode)),
-)
-const mixed = computed(() =>
-  props.rows.some(
-    (row) =>
-      hasStartup(row.model.prediction_mode) &&
-      row.evaluationSource !== '内置折外评估',
-  ),
-)
-const metricLabels: Readonly<Record<string, string>> = {
-  r2: 'R²',
-  mse: 'MSE',
-  mae: 'MAE',
-}
-const columns = computed(() =>
-  showStartupColumns.value
-    ? mixed.value
-      ? COLUMNS.map((c) => ({ ...c, label: metricLabels[c.key] ?? c.label }))
-      : COLUMNS
-    : COLUMNS.filter(({ key }) =>
-        ['name', 'purpose', 'status', 'actions'].includes(key),
-      ),
-)
+const columns = COLUMNS
 const emit = defineEmits<{
   open: [row: ModelRow]
-  retrain: [row: ModelRow]
-  remove: [row: ModelRow]
   retry: []
   'update:sort': [value: DtTableSort]
   'update:view': [value: DtDataViewMode]
@@ -115,13 +81,13 @@ const emit = defineEmits<{
     :error="props.error"
     :sort="props.sort"
     :layout="{
-      minWidth: showStartupColumns ? '72rem' : '40rem',
+      minWidth: '72rem',
       cardColumns: 2,
       cardMinWidth: '20rem',
     }"
     :empty="{
       title: '这个房间还没有模型',
-      hint: '选择「新建模型」，配置这个房间的预测用途。',
+      hint: '在工作流与训练中绑定房间、训练并采用一个版本。',
     }"
     @retry="emit('retry')"
     @update:sort="emit('update:sort', $event)"
@@ -129,30 +95,15 @@ const emit = defineEmits<{
   >
     <template #toolbar>
       <div
-        v-if="showStartupColumns"
         class="flex flex-wrap items-center gap-x-3 gap-y-1 text-2xs text-text-secondary"
       >
         <span class="inline-flex items-center gap-1">
           R²
-          <DtHelpTip
-            :label="mixed ? 'R²' : 'R²（含零行）'"
-            :text="
-              mixed
-                ? '工作流读取本次训练评估节点的决定系数；内置模型读取含零行的全部折外预测。'
-                : R2_HELP
-            "
-          />
+          <DtHelpTip label="R²" text="冻结工作流评估节点记录的决定系数。" />
         </span>
         <span class="inline-flex items-center gap-1">
           MSE
-          <DtHelpTip
-            :label="mixed ? 'MSE' : 'MSE（含零行）'"
-            :text="
-              mixed
-                ? '均方误差，单位分钟²。按行使用对应工作流评估或内置折外评估。'
-                : MSE_HELP
-            "
-          />
+          <DtHelpTip label="MSE" text="冻结工作流的均方误差，单位为分钟²。" />
         </span>
       </div>
     </template>
@@ -171,7 +122,7 @@ const emit = defineEmits<{
           {{ row.name }}
         </DtButton>
         <span
-          v-if="mixed && row.evaluationSource"
+          v-if="row.evaluationSource"
           class="text-2xs text-text-secondary"
           >{{ row.evaluationSource }}</span
         >
@@ -230,9 +181,7 @@ const emit = defineEmits<{
     </template>
     <template #cell-training="{ row }">
       <div class="flex flex-col">
-        <span :title="row.trainedTitle">{{
-          hasStartup(row.model.prediction_mode) ? row.trained : '—'
-        }}</span>
+        <span :title="row.trainedTitle">{{ row.trained }}</span>
         <span v-if="row.window" class="text-2xs text-text-disabled">
           {{ row.window }}
         </span>
@@ -248,26 +197,6 @@ const emit = defineEmits<{
         >
           详情
         </DtButton>
-        <PermGuard :codes="[PERMISSION_CODES.acManage]">
-          <DtButton
-            v-if="hasStartup(row.model.prediction_mode)"
-            variant="ghost"
-            intent="neutral"
-            size="sm"
-            :disabled="row.status === 'queued' || row.status === 'training'"
-            @click="emit('retrain', row)"
-          >
-            重训
-          </DtButton>
-          <DtIconButton
-            variant="ghost"
-            intent="danger"
-            size="sm"
-            icon="trash"
-            label="删除"
-            @click="emit('remove', row)"
-          />
-        </PermGuard>
       </div>
     </template>
   </DtDataView>

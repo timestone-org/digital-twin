@@ -47,16 +47,22 @@ const props = defineProps<{
         <span class="text-xs font-normal text-text-secondary">预计达标</span>
         {{ formatMinutes(props.entry.p50) }}
       </span>
-      <span class="text-xs text-text-secondary">
-        P10–P90 {{ props.entry.p10.toFixed(1) }} –
-        {{ props.entry.p90.toFixed(1) }} 分钟
+      <span
+        v-if="entry.p10 != null && entry.p90 != null"
+        class="text-xs text-text-secondary"
+      >
+        P10–P90 {{ entry.p10.toFixed(1) }} – {{ entry.p90.toFixed(1) }} 分钟
       </span>
     </p>
     <p class="flex flex-wrap items-center gap-2">
-      <span class="text-xs text-text-secondary">
+      <span
+        v-if="entry.instant_probability != null"
+        class="text-xs text-text-secondary"
+      >
         开机即达标 {{ formatRate(props.entry.instant_probability) }}
       </span>
       <DtTag
+        v-if="props.entry.reliability"
         size="sm"
         :intent="RELIABILITY_VIEW[props.entry.reliability].intent"
       >

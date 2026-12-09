@@ -8,6 +8,11 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 import pytest
+from integration.legacy_hvac.training import (
+    MIN_SAMPLES,
+    InsufficientSamples,
+    train,
+)
 
 from platform_server.apps.hvac.modeling.curation import (
     curate,
@@ -17,11 +22,6 @@ from platform_server.apps.hvac.modeling.features import (
     EpisodeSample,
     StartConditions,
     instant_compliance,
-)
-from platform_server.apps.hvac.modeling.training import (
-    MIN_SAMPLES,
-    InsufficientSamples,
-    train,
 )
 from platform_server.apps.hvac.rooms import (
     METRIC_WORKSHOP_HUMIDITY,

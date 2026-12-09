@@ -97,7 +97,7 @@
           },
           "prediction_mode": {
             "$ref": "#/components/schemas/PredictionMode",
-            "default": "both"
+            "default": "startup"
           },
           "room_id": {
             "format": "uuid",
@@ -437,6 +437,18 @@
               }
             ],
             "title": "Precomputed Batch Id"
+          },
+          "training_pipeline_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Training Pipeline Id"
           }
         },
         "title": "AcModelRetrainIn",
@@ -751,6 +763,22 @@
           }
         },
         "title": "AcUnitUpdateIn",
+        "type": "object"
+      },
+      "AcVersionAdoptIn": {
+        "additionalProperties": false,
+        "description": "采用已完成训练的固定版本。",
+        "properties": {
+          "version_id": {
+            "format": "uuid",
+            "title": "Version Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version_id"
+        ],
+        "title": "AcVersionAdoptIn",
         "type": "object"
       },
       "AcWorkflowBindingAssessmentOut": {
@@ -6685,51 +6713,6 @@
           }
         },
         "title": "ApiResponse[SeriesOut]",
-        "type": "object"
-      },
-      "ApiResponse_ShutdownAnalysisOut_": {
-        "properties": {
-          "code": {
-            "default": 0,
-            "title": "Code",
-            "type": "integer"
-          },
-          "data": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ShutdownAnalysisOut"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "details": {
-            "anyOf": [
-              {
-                "items": {
-                  "$ref": "#/components/schemas/FieldErrorOut"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Details"
-          },
-          "message": {
-            "default": "ok",
-            "title": "Message",
-            "type": "string"
-          },
-          "trace_id": {
-            "default": "",
-            "title": "Trace Id",
-            "type": "string"
-          }
-        },
-        "title": "ApiResponse[ShutdownAnalysisOut]",
         "type": "object"
       },
       "ApiResponse_ShutdownLossPredictOut_": {
@@ -22956,12 +22939,26 @@
             "title": "Effective At"
           },
           "instant_probability": {
-            "title": "Instant Probability",
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Instant Probability"
           },
           "interval_width_minutes": {
-            "title": "Interval Width Minutes",
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Interval Width Minutes"
           },
           "is_dedicated": {
             "title": "Is Dedicated",
@@ -22972,20 +22969,41 @@
             "type": "boolean"
           },
           "p10": {
-            "title": "P10",
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "P10"
           },
           "p50": {
             "title": "P50",
             "type": "number"
           },
           "p90": {
-            "title": "P90",
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "P90"
           },
           "reliability": {
-            "title": "Reliability",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reliability"
           },
           "selection_model_id": {
             "anyOf": [
@@ -24315,12 +24333,26 @@
         "description": "推荐结果里一个组合的成绩。",
         "properties": {
           "instant_probability": {
-            "title": "Instant Probability",
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Instant Probability"
           },
           "interval_width_minutes": {
-            "title": "Interval Width Minutes",
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Interval Width Minutes"
           },
           "is_dedicated": {
             "title": "Is Dedicated",
@@ -24336,20 +24368,41 @@
             "type": "boolean"
           },
           "p10": {
-            "title": "P10",
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "P10"
           },
           "p50": {
             "title": "P50",
             "type": "number"
           },
           "p90": {
-            "title": "P90",
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "P90"
           },
           "reliability": {
-            "title": "Reliability",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reliability"
           },
           "running_set": {
             "items": {
@@ -26953,81 +27006,6 @@
         "title": "SetBindingOut",
         "type": "object"
       },
-      "ShutdownAnalysisOut": {
-        "description": "按历史同口径样本给出建议或无法建议的原因。",
-        "properties": {
-          "advance_minutes": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Advance Minutes"
-          },
-          "observed_minutes": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Observed Minutes"
-          },
-          "recommended_shutdown_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Recommended Shutdown At"
-          },
-          "sample_count": {
-            "title": "Sample Count",
-            "type": "integer"
-          },
-          "status": {
-            "enum": [
-              "recommended",
-              "insufficient_samples",
-              "no_compliance",
-              "no_advance",
-              "incomplete_sources"
-            ],
-            "title": "Status",
-            "type": "string"
-          },
-          "workflow_model_version_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Workflow Model Version Id"
-          }
-        },
-        "required": [
-          "status",
-          "sample_count",
-          "observed_minutes",
-          "advance_minutes",
-          "recommended_shutdown_at"
-        ],
-        "title": "ShutdownAnalysisOut",
-        "type": "object"
-      },
       "ShutdownLossPredictIn": {
         "additionalProperties": false,
         "description": "关机前运行组合与房间工况。省略读数时查关机时刻前的同步实测。",
@@ -27134,6 +27112,7 @@
           "status": {
             "enum": [
               "predicted",
+              "workflow_unavailable",
               "insufficient_samples",
               "no_compliance",
               "incomplete_sources",
@@ -30288,101 +30267,6 @@
         ]
       }
     },
-    "/api/v1/platform/ac-models/{model_id}/shutdown-analysis": {
-      "get": {
-        "operationId": "get_shutdown_analysis_api_v1_platform_ac_models__model_id__shutdown_analysis_get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "model_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Model Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "target_at",
-            "required": true,
-            "schema": {
-              "format": "date-time",
-              "title": "Target At",
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "lookback_days",
-            "required": false,
-            "schema": {
-              "default": 7,
-              "maximum": 14,
-              "minimum": 1,
-              "title": "Lookback Days",
-              "type": "integer"
-            }
-          },
-          {
-            "in": "query",
-            "name": "margin_minutes",
-            "required": false,
-            "schema": {
-              "default": 10,
-              "maximum": 180,
-              "minimum": 0,
-              "title": "Margin Minutes",
-              "type": "integer"
-            }
-          },
-          {
-            "in": "query",
-            "name": "serial",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "maxLength": 64,
-                  "minLength": 1,
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Serial"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponse_ShutdownAnalysisOut_"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "按历史全停观测分析可提前关机的时间",
-        "tags": [
-          "ac-models"
-        ]
-      }
-    },
     "/api/v1/platform/ac-models/{model_id}/training-schedule": {
       "get": {
         "operationId": "get_training_schedule_api_v1_platform_ac_models__model_id__training_schedule_get",
@@ -30609,6 +30493,75 @@
           }
         },
         "summary": "列出可用的空调预测工作流版本",
+        "tags": [
+          "ac-models"
+        ]
+      }
+    },
+    "/api/v1/platform/ac-models/{model_id}:adopt-version": {
+      "post": {
+        "operationId": "adopt_ac_version_api_v1_platform_ac_models__model_id__adopt_version_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "model_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Model Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AcVersionAdoptIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_AcModelOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "在现有房间配置采用已训练的固定版本",
         "tags": [
           "ac-models"
         ]

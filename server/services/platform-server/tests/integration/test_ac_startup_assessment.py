@@ -11,6 +11,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from unit.database_fakes import MakerSessions
 from unit.source_fakes import FakeAcSource
 
+from integration.legacy_ac_trainer import (
+    load_training_inputs,
+)
 from integration.test_ac_startup_api import PREFIX, at, make_batch
 from integration.test_ac_startup_window_api import bound_room
 from platform_server.apps.hvac.crud import ac_startup_episode_crud
@@ -18,9 +21,6 @@ from platform_server.apps.hvac.models import AcStartupBatch, AcStartupEpisode
 from platform_server.apps.hvac.rooms import MetricBand, RoomUnit
 from platform_server.apps.hvac.schemas import TimeWindow
 from platform_server.apps.hvac.seasons import WinterPeriod
-from platform_server.apps.hvac.services.ac_model_trainer import (
-    load_training_inputs,
-)
 from platform_server.apps.hvac.services.ac_room_configuration import (
     BoundUnit,
     restore_configuration,

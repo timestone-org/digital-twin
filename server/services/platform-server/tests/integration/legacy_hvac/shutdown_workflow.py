@@ -5,13 +5,13 @@ import uuid
 from dataclasses import replace
 from datetime import timedelta
 
-from lib.errors import AppError
-from platform_server.apps.hvac.services.ac_live_readings import fetch_live
-from platform_server.apps.hvac.services.ac_shutdown_analysis import (
+from integration.legacy_hvac.shutdown_analysis import (
     ShutdownAnalysis,
     ShutdownQuery,
     for_model,
 )
+from lib.errors import AppError
+from platform_server.apps.hvac.services.ac_live_readings import fetch_live
 from platform_server.apps.hvac.services.ac_shutdown_conditions import (
     ShutdownSnapshot,
 )

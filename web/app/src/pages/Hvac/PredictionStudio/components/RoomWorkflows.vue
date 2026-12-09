@@ -3,16 +3,21 @@
 import {
   computed,
   defineAsyncComponent,
+  nextTick,
   onBeforeUnmount,
   ref,
   watch,
 } from 'vue'
-import type { ModelingPipelineSummary, ModelingRunSummary } from '@dt/contracts'
+import type {
+  AcModel,
+  ModelingPipelineSummary,
+  ModelingRunSummary,
+} from '@dt/contracts'
 import { DtButton, DtNotice, DtPageState, DtRadioGroup, DtTag } from '@dt/ui'
 import { PERMISSION_CODES } from '@dt/contracts'
 import { useAuthStore } from '@/stores/auth'
 import UseVersionDialog from './UseVersionDialog.vue'
-import { listModelingRunHistory, startModelingRun } from '@/api/modeling'
+import { listModelingRunHistory } from '@/api/modeling'
 import { describeError } from '@/composables/useAsyncList'
 import { useBusyPolling } from '@/composables/useBusyPolling'
 import { useRacedFetch } from '@/composables/useRacedFetch'
@@ -20,12 +25,19 @@ import { formatDateTime } from '@/utils/datetime'
 import { runLabel } from '@/pages/Modeling/scripts/instancePresentation'
 import { listStudioWorkflows } from '../scripts/studioWorkflows'
 
-const props = defineProps<{ roomId: string }>()
+const props = defineProps<{
+  roomId: string
+  initialBinding?: string
+  models: readonly AcModel[]
+}>()
 const auth = useAuthStore()
-const emit = defineEmits<{ applied: [id: string] }>()
+const emit = defineEmits<{
+  applied: [id: string]
+  bindingOpened: []
+  trainingStarted: [id: string]
+}>()
 const applying = ref<ModelingRunSummary | null>(null)
-const training = ref(false)
-const trainError = ref('')
+const binding = ref(false)
 const Dialog = defineAsyncComponent(
   () => import('@/pages/Modeling/Runs/components/RunResultsDialog.vue'),
 )
@@ -46,19 +58,9 @@ const options = computed(() =>
   workflows.value.map((item) => ({ value: item.id, label: item.name })),
 )
 const poll = useBusyPolling(loadRuns, 5000)
-async function train(): Promise<void> {
-  if (training.value || !selected.value) return
-  const id = selected.value
-  training.value = true
-  trainError.value = ''
-  try {
-    await startModelingRun(id)
-    if (selected.value === id && !poll.isDisposed()) await loadRuns()
-  } catch (caught) {
-    if (selected.value === id) trainError.value = describeError(caught)
-  } finally {
-    training.value = false
-  }
+function closeBinding(): void {
+  applying.value = null
+  binding.value = false
 }
 function load(): void {
   loading.value = true
@@ -66,7 +68,16 @@ function load(): void {
   void page.run((signal) => listStudioWorkflows(props.roomId, signal), {
     ok: (items) => {
       workflows.value = items
-      selected.value = items[0]?.id ?? ''
+      selected.value =
+        items.find((item) => item.id === props.initialBinding)?.id ??
+        items[0]?.id ??
+        ''
+      if (props.initialBinding && selected.value === props.initialBinding) {
+        void nextTick(() => {
+          binding.value = true
+          emit('bindingOpened')
+        })
+      }
     },
     fail: (caught) => {
       error.value = describeError(caught)
@@ -102,8 +113,8 @@ async function loadRuns(): Promise<void> {
   )
 }
 watch(selected, () => {
+  binding.value = false
   applying.value = null
-  trainError.value = ''
   rows.value = []
   runError.value = ''
   viewing.value = null
@@ -140,24 +151,27 @@ onBeforeUnmount(() => {
           打开工作流画布
         </RouterLink>
         <DtButton
-          v-if="auth.can([PERMISSION_CODES.modelingRun])"
+          v-if="
+            auth.can([
+              PERMISSION_CODES.acManage,
+              PERMISSION_CODES.modelingView,
+              PERMISSION_CODES.modelingRun,
+              PERMISSION_CODES.modelingPublish,
+            ])
+          "
           size="sm"
           variant="outline"
-          :loading="training"
           :disabled="
             readingRuns ||
             rows.some((item) =>
               ['pending', 'running', 'cancelling'].includes(item.status),
             )
           "
-          @click="train"
+          @click="binding = true"
         >
-          开始训练
+          绑定工作流并训练
         </DtButton>
       </div>
-      <DtNotice v-if="trainError" intent="warning">
-        {{ trainError }} 请在训练记录核对提交结果。
-      </DtNotice>
       <div class="flex flex-wrap items-baseline justify-between gap-2">
         <h4 class="font-medium">最近训练</h4>
         <RouterLink
@@ -214,12 +228,15 @@ onBeforeUnmount(() => {
         </li>
       </ul>
       <UseVersionDialog
-        v-if="applying"
+        v-if="applying || binding"
         :room-id="roomId"
-        :run="applying"
+        :run="applying ?? undefined"
+        :pipeline-id="workflow.id"
+        :models="models"
         :workflow-name="workflow.name"
-        @close="applying = null"
+        @close="closeBinding"
         @created="emit('applied', $event)"
+        @training-started="emit('trainingStarted', $event)"
       />
       <Dialog
         v-if="viewing"

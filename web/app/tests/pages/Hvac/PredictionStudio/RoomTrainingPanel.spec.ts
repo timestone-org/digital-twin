@@ -144,7 +144,7 @@ it('切换配置时迟到的评估不会污染另一房间配置', async () => {
   finish(frozen)
   await flushPromises()
   expect(wrapper.text()).toContain('夜班')
-  expect(wrapper.text()).toContain('本配置还没有可展示的开机折外评估')
+  expect(wrapper.text()).toContain('尚未绑定工作流版本')
   expect(wrapper.text()).not.toContain(frozen.name)
 })
 it('仅查看空调权限读到绑定范围，跳过建模版本请求', async () => {

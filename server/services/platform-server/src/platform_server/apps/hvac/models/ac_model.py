@@ -111,7 +111,7 @@ class AcModel(UuidPrimaryKeyMixin, TimestampMixin, Base):
             name="prediction_mode_known",
         ),
         CheckConstraint(
-            "(status = 'not_requested') = "
+            "status <> 'not_requested' OR "
             "(prediction_mode IS NOT DISTINCT FROM 'shutdown')",
             name="startup_training_mode",
         ),
@@ -123,7 +123,8 @@ class AcModel(UuidPrimaryKeyMixin, TimestampMixin, Base):
         # ready 必然训练过；反过来不成立（failed 行可能带着上一次的产物）
         CheckConstraint(
             "status <> 'ready' OR "
-            "(trained_at IS NOT NULL AND metrics IS NOT NULL)",
+            "(trained_at IS NOT NULL AND "
+            "(metrics IS NOT NULL OR workflow_run_id IS NOT NULL))",
             name="ready_is_trained",
         ),
         CheckConstraint(

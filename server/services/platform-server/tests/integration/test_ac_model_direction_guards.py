@@ -10,12 +10,12 @@ from unit.source_fakes import FakeAcSource
 
 from integration.ac_model_helpers import (
     PREFIX,
+    TRAIN_PERMISSIONS,
     SignHeaders,
     create_body,
     seed_room,
 )
-from platform_server.apps.hvac.catalog import AC_MANAGE, AC_VIEW
-from platform_server.apps.modeling.catalog import MODELING_PUBLISH
+from platform_server.apps.hvac.catalog import AC_VIEW
 
 pytestmark = pytest.mark.requires_postgres
 
@@ -37,15 +37,13 @@ async def test_unused_direction_rejects_trials_and_bindings(
     mode, kind, field, data_type = case
     room = await seed_room(app_context.session)
     client = app_context.client
-    manager = sign([AC_MANAGE, MODELING_PUBLISH])
+    manager = sign(TRAIN_PERMISSIONS)
     created = await client.post(
         f"{PREFIX}/ac-models",
         headers=manager,
         json=create_body(room, prediction_mode=mode),
     )
-    assert created.status_code == (
-        202 if mode == "startup" else 201
-    ), created.text
+    assert created.status_code == 202, created.text
     path = f"{PREFIX}/ac-models/{created.json()['data']['id']}"
     await _assert_trials_rejected(
         client, path, mode, list(room.serials), sign([AC_VIEW])
@@ -92,5 +90,8 @@ async def _assert_trials_rejected(
             f"{path}:predict", headers=reader, json=running
         )
         other = await client.post(f"{path}:recommend", headers=reader, json={})
-    assert (trial.status_code, other.status_code) == (422, 422)
-    assert trial.json()["code"] == other.json()["code"] == 41620
+    assert (trial.status_code, other.status_code) == (
+        422,
+        404 if mode == "startup" else 422,
+    )
+    assert trial.json()["code"] == 41620

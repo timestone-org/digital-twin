@@ -18,6 +18,7 @@ import { buildRoomListing, resolveRoomId } from '../Models/scripts/roomGroups'
 import WorkflowCreateDialog from './components/WorkflowCreateDialog.vue'
 import RoomWorkflows from './components/RoomWorkflows.vue'
 import RoomServices from './components/RoomServices.vue'
+import RoomModelComparison from './components/RoomModelComparison.vue'
 import RoomTrainingPanel from './components/RoomTrainingPanel.vue'
 
 const route = useRoute()
@@ -32,6 +33,8 @@ const loadingModels = ref(true)
 const roomError = ref('')
 const modelError = ref('')
 const creating = ref(false)
+const bindPipeline = ref('')
+const draftRevision = ref(0)
 const listing = computed(() =>
   buildRoomListing(rooms.value, models.value, true),
 )
@@ -62,7 +65,7 @@ const tabs = [
 const tab = computed(
   () =>
     tabs.find((item) => item.value === route.query['view'])?.value ??
-    'workflows',
+    (auth.can([PERMISSION_CODES.modelingView]) ? 'workflows' : 'assessment'),
 )
 const polling = useBusyPolling(loadModels, 5000)
 function filter(query: Record<string, string>): void {
@@ -101,11 +104,15 @@ async function loadModels(): Promise<void> {
 }
 function workflowDone(id: string, trained: boolean): void {
   creating.value = false
-  void router.push(
-    trained
-      ? { path: '/modeling/runs', query: { pipeline_id: id } }
-      : '/modeling/pipelines/' + id,
-  )
+  if (trained) {
+    bindPipeline.value = id
+    draftRevision.value++
+    filter({ view: 'workflows' })
+  } else void router.push('/modeling/pipelines/' + id)
+}
+function trainingStarted(id: string): void {
+  filter({ view: 'assessment', model: id })
+  void loadModels()
 }
 function serviceCreated(id: string): void {
   void router.push({
@@ -197,17 +204,30 @@ onBeforeUnmount(() => {
           <template v-if="tab === 'workflows'">
             <RoomWorkflows
               v-if="auth.can([PERMISSION_CODES.modelingView])"
+              :key="draftRevision"
+              :initial-binding="bindPipeline"
               :room-id="room.id"
+              :models="roomModels"
+              @binding-opened="bindPipeline = ''"
               @applied="serviceCreated"
+              @training-started="trainingStarted"
             />
             <DtNotice v-else intent="info">
               查看训练工作流需要分析建模查看权限。房间的模型评估可在「模型评估」查看。
             </DtNotice>
           </template>
-          <RoomTrainingPanel
-            v-else-if="tab === 'assessment'"
-            :models="roomModels"
-          />
+          <section v-else-if="tab === 'assessment'" class="grid gap-5">
+            <RoomModelComparison
+              v-if="roomModels.length"
+              :models="roomModels"
+            />
+            <RoomTrainingPanel
+              :initial-model="
+                typeof route.query.model === 'string' ? route.query.model : ''
+              "
+              :models="roomModels"
+            />
+          </section>
           <RoomServices v-else :models="roomModels" />
         </div>
       </div>
@@ -215,7 +235,6 @@ onBeforeUnmount(() => {
         v-if="creating"
         :key="'create-' + room.id"
         :room="room"
-        :models="roomModels"
         @close="creating = false"
         @created="workflowDone($event, false)"
         @trained="workflowDone($event, true)"
