@@ -22,10 +22,7 @@ from platform_server.apps.hvac.modeling.curation import (
 from platform_server.apps.hvac.modeling.features import (
     FEATURE_VERSION,
     StartConditions,
-    build_row,
     feature_names,
-    instant_compliance,
-    prediction_conditions,
 )
 from platform_server.apps.hvac.models.ac_model import AcModel
 from platform_server.apps.hvac.models.workflow_binding import (
@@ -53,6 +50,9 @@ from platform_server.apps.hvac.services.ac_room_configuration import (
 )
 from platform_server.apps.hvac.services.ac_shutdown_trend import TREND_COLUMNS
 from platform_server.apps.hvac.services.ac_startup_rules import ExtractionRules
+from platform_server.apps.hvac.services.ac_workflow_features import (
+    workflow_features,
+)
 from platform_server.apps.modeling.services.artifact_store import (
     ArtifactRejected,
 )
@@ -106,7 +106,7 @@ class WorkflowInference:
         conditions: StartConditions,
     ) -> float | None:
         """返回有限的分钟数或让调用方使用内置结果。"""
-        by_name = _features(configuration, conditions, target.columns)
+        by_name = workflow_features(configuration, conditions, target.columns)
         if not set(target.columns) <= by_name.keys():
             return None
         args = [
@@ -130,36 +130,6 @@ class WorkflowInference:
             return None
         value = result[0] if result else None
         return value if value is not None and math.isfinite(value) else None
-
-
-def _features(
-    configuration: RoomConfiguration,
-    conditions: StartConditions,
-    columns: tuple[str, ...],
-) -> dict[str, float]:
-    units = sorted(
-        (unit.unit for unit in configuration.units),
-        key=lambda unit: unit.serial,
-    )
-    values = build_row(
-        prediction_conditions(
-            conditions,
-            should_keep_idle="instant_compliance" in columns,
-        ),
-        units=units,
-        timezone=configuration.timezone,
-    )
-    by_name = dict(zip(feature_names(units), values, strict=True))
-    if "instant_compliance" in columns:
-        fact = instant_compliance(
-            conditions, units=units, timezone=configuration.timezone
-        )
-        by_name["instant_compliance"] = float("nan") if fact is None else fact
-    if conditions.shutdown_trend is not None:
-        by_name.update(
-            zip(TREND_COLUMNS, conditions.shutdown_trend, strict=True)
-        )
-    return by_name
 
 
 @dataclass(frozen=True)

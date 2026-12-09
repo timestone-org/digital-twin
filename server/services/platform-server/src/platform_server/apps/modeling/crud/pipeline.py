@@ -1,9 +1,11 @@
 """流水线定义的数据访问。"""
 
 import uuid
+from collections.abc import Set
 
 from sqlalchemy import Exists, Select, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql.elements import ColumnElement
 
 from lib.db import CrudBase
 from platform_server.apps.modeling.models import ModelingPipeline
@@ -97,50 +99,16 @@ class PipelineCrud(CrudBase[ModelingPipeline]):
             )
         if query.hvac_room_id is not None:
             statement = statement.where(
-                or_(
-                    *(
-                        ModelingPipeline.graph_json.contains(
-                            {
-                                "nodes": [
-                                    {
-                                        "operator": source,
-                                        "config": {
-                                            "room_id": str(query.hvac_room_id)
-                                        },
-                                    }
-                                ]
-                            }
-                        )
-                        for source in sorted(HVAC_SOURCES)
-                    )
-                )
+                _source_scope(HVAC_SOURCES, query.hvac_room_id)
             )
         if query.hvac_startup_room_id is not None:
             statement = statement.where(
-                ModelingPipeline.graph_json.contains(
-                    {
-                        "nodes": [
-                            {
-                                "operator": "hvac_startup_source",
-                                "config": {
-                                    "room_id": str(query.hvac_startup_room_id)
-                                },
-                            }
-                        ]
-                    }
+                _source_scope(
+                    {"hvac_startup_source"}, query.hvac_startup_room_id
                 )
             )
         if query.folder == "hvac":
-            statement = statement.where(
-                or_(
-                    *(
-                        ModelingPipeline.graph_json.contains(
-                            {"nodes": [{"operator": operator}]}
-                        )
-                        for operator in sorted(HVAC_SOURCES)
-                    )
-                )
-            )
+            statement = statement.where(_source_scope(HVAC_SOURCES))
         if not query.q:
             return statement
         pattern = f"%{query.q.translate(_LIKE_SPECIALS)}%"
@@ -148,6 +116,21 @@ class PipelineCrud(CrudBase[ModelingPipeline]):
             ModelingPipeline.name.ilike(pattern, escape="\\")
             | ModelingPipeline.code.ilike(pattern, escape="\\")
         )
+
+
+def _source_scope(
+    operators: Set[str], room_id: uuid.UUID | None = None
+) -> ColumnElement[bool]:
+    """匹配工作流图内同一个观测源及其房间。Args: operators, room_id。"""
+    config = {} if room_id is None else {"config": {"room_id": str(room_id)}}
+    return or_(
+        *(
+            ModelingPipeline.graph_json.contains(
+                {"nodes": [{"operator": name, **config}]}
+            )
+            for name in sorted(operators)
+        )
+    )
 
 
 def workflow_is_instance() -> Exists:
