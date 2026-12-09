@@ -35,12 +35,11 @@ from platform_server.apps.hvac.rooms import (
     RoomUnit,
 )
 
-# 子进程解 pickle 时从零 import 的就是这几个模块；父进程里 services 早已装好，
-# 环被装配顺序盖住，故必须开一个新解释器才验得到
+# 工作流训练、房间特征与冻结版本推理的冷启动入口
 COLD_IMPORT_MODULES = (
-    "legacy_hvac.training",
+    "platform_server.apps.modeling.services.node_task",
     "platform_server.apps.hvac.modeling.features",
-    "legacy_hvac.artifact",
+    "platform_server.apps.modeling.services.inference_task",
 )
 # 库里存量工件的 pickle 里写死的旧类路径
 LEGACY_MODULE = "platform_server.apps.hvac.services.ac_startup_frames"

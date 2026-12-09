@@ -32,7 +32,8 @@ describe.each([
     }
     expect(NAV_ITEMS.some((item) => item.key === 'knowledge')).toBe(isEnabled)
     expect(paths).toContain('/modeling/pipelines')
-    expect(paths).toContain('/hvac/models')
+    expect(paths).toContain('/hvac/prediction-studio')
+    expect(paths).not.toContain('/hvac/models')
     expect(paths).toContain('/reports')
   })
 

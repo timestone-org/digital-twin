@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from integration.ac_frozen_version_fixture import seed_workflow_version
@@ -28,6 +28,7 @@ from platform_server.apps.hvac.modeling.features import (
 )
 from platform_server.apps.hvac.models import (
     AcDataBinding,
+    AcDispatch,
     AcMetricLimit,
     AcModel,
     AcModelArtifact,
@@ -49,6 +50,7 @@ from platform_server.apps.hvac.services.ac_startup_rules import (
     ExtractionRules,
 )
 from platform_server.apps.hvac.startups import BATCH_STATUS_READY
+from platform_server.apps.modeling.models import ModelingPipeline
 from platform_server.apps.modeling.schemas.pipeline import PipelineCreateIn
 from platform_server.apps.modeling.services.pipeline_service import (
     Actor,
@@ -163,6 +165,45 @@ async def seed_room(
     )
     await session.flush()
     return seeded
+
+
+async def cleanup_committed_room(session: AsyncSession, room: Seeded) -> None:
+    """清除房间夹具已提交的配置、工作流与派发记录。"""
+    workshop_id = await session.scalar(
+        select(Room.workshop_id).where(Room.id == room.room_id)
+    )
+    models = await session.scalars(
+        select(AcModel.id).where(AcModel.room_id == room.room_id)
+    )
+    batches = await session.scalars(
+        select(AcStartupBatch.id).where(AcStartupBatch.room_id == room.room_id)
+    )
+    await session.execute(
+        delete(AcDispatch).where(
+            AcDispatch.fields["model_id"].astext.in_(
+                [str(model) for model in models]
+            )
+            | AcDispatch.fields["batch_id"].astext.in_(
+                [str(batch) for batch in batches]
+            )
+        )
+    )
+    units = select(AcUnit.id).where(AcUnit.room_id == room.room_id)
+    for dependent in (AcDataBinding, AcMetricLimit):
+        await session.execute(
+            delete(dependent).where(dependent.ac_unit_id.in_(units))
+        )
+    for model in (AcModel, AcStartupBatch, AcUnit):
+        await session.execute(
+            delete(model).where(model.room_id == room.room_id)
+        )
+    await session.execute(
+        delete(ModelingPipeline).where(
+            ModelingPipeline.id.in_(tuple(room.workflows.values()))
+        )
+    )
+    await session.execute(delete(Room).where(Room.id == room.room_id))
+    await session.execute(delete(Workshop).where(Workshop.id == workshop_id))
 
 
 async def add_unit(
