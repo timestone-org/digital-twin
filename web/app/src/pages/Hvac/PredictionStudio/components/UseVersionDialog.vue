@@ -71,58 +71,56 @@ function pick(group: string[], checked: boolean): void {
   else
     chosen.value = chosen.value.filter((item) => keyOf(item) !== keyOf(group))
 }
+async function loadTrainingScope(signal: AbortSignal) {
+  const run = props.run
+    ? await getModelingRun(props.run.id, signal)
+    : await getModelingPipeline(props.pipelineId, signal)
+  const context = frozenPrediction(run.graph, props.roomId)
+  if (!context.startup || context.sets.length)
+    return { context, groups: context.sets, warning: '' }
+  try {
+    const result = await getStartupBatches(props.roomId, {
+      includeSourceRange: false,
+      signal,
+    })
+    return {
+      context,
+      groups: result.coverage.map((item) => item.running_set),
+      warning: '',
+    }
+  } catch (ex) {
+    return {
+      context,
+      groups: [],
+      warning: '无法读取观测组合，可手动添加。' + describeError(ex),
+    }
+  }
+}
 function load(): void {
   name.value ||= Array.from(props.workflowName).slice(0, 64).join('')
   loading.value = true
   error.value = ''
   warnings.value = ''
-  void read.run(
-    async (signal) => {
-      const run = props.run
-        ? await getModelingRun(props.run.id, signal)
-        : await getModelingPipeline(props.pipelineId, signal)
-      const context = frozenPrediction(run.graph, props.roomId)
-      if (!context.startup || context.sets.length)
-        return { context, groups: context.sets, warning: '' }
-      try {
-        const result = await getStartupBatches(props.roomId, {
-          includeSourceRange: false,
-          signal,
-        })
-        return {
-          context,
-          groups: result.coverage.map((item) => item.running_set),
-          warning: '',
-        }
-      } catch (ex) {
-        return {
-          context,
-          groups: [],
-          warning: '无法读取观测组合，可手动添加。' + describeError(ex),
-        }
-      }
+  void read.run(loadTrainingScope, {
+    ok: (result) => {
+      frozen.value = result.context
+      const bound = props.models.filter(
+        (m) => m.training_pipeline_id === props.pipelineId,
+      )
+      if (!props.run && bound.length === 1)
+        destination.value = bound[0]?.id ?? ''
+      offered.value = [...result.groups]
+      chosen.value = [...result.context.sets]
+      warnings.value = result.warning
     },
-    {
-      ok: (result) => {
-        frozen.value = result.context
-        const bound = props.models.filter(
-          (m) => m.training_pipeline_id === props.pipelineId,
-        )
-        if (!props.run && bound.length === 1)
-          destination.value = bound[0]?.id ?? ''
-        offered.value = [...result.groups]
-        chosen.value = [...result.context.sets]
-        warnings.value = result.warning
-      },
-      fail: (ex) => {
-        error.value =
-          ex instanceof IncompatiblePrediction ? ex.message : describeError(ex)
-      },
-      settled: () => {
-        loading.value = false
-      },
+    fail: (ex) => {
+      error.value =
+        ex instanceof IncompatiblePrediction ? ex.message : describeError(ex)
     },
-  )
+    settled: () => {
+      loading.value = false
+    },
+  })
 }
 let attempt: { payload: string; key: string } | null = null
 function submissionKey(body: unknown): string {
@@ -138,26 +136,32 @@ const valid = computed(
     (destination.value ||
       (name.value.trim() && (!frozen.value.startup || chosen.value.length))),
 )
+async function useExisting(id: string) {
+  if (version.value)
+    await adoptAcVersion(
+      id,
+      version.value,
+      submissionKey({ id: id, version: version.value }),
+    )
+  else
+    await retrainAcModel(
+      id,
+      submissionKey({ id: id, pipeline: props.pipelineId }),
+      props.pipelineId,
+    )
+}
+function notifySaved(id: string) {
+  if (version.value) emit('created', id)
+  else emit('trainingStarted', id)
+}
 async function save(): Promise<void> {
   if (!valid.value || !frozen.value || saving.value) return
   saving.value = true
   error.value = ''
   try {
     if (destination.value) {
-      if (version.value)
-        await adoptAcVersion(
-          destination.value,
-          version.value,
-          submissionKey({ id: destination.value, version: version.value }),
-        )
-      else
-        await retrainAcModel(
-          destination.value,
-          submissionKey({ id: destination.value, pipeline: props.pipelineId }),
-          props.pipelineId,
-        )
-      if (version.value) emit('created', destination.value)
-      else emit('trainingStarted', destination.value)
+      await useExisting(destination.value)
+      notifySaved(destination.value)
       return
     }
     const source = version.value
@@ -181,8 +185,7 @@ async function save(): Promise<void> {
       ...source,
     }
     const created = await createAcModel(body, submissionKey(body))
-    if (version.value) emit('created', created.id)
-    else emit('trainingStarted', created.id)
+    notifySaved(created.id)
   } catch (ex) {
     error.value = describeError(ex)
   } finally {

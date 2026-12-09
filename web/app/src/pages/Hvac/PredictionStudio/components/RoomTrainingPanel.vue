@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** @fileoverview 所选房间预测配置的训练状态、开机折外评估和工作流版本评估。 */
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import type { AcModel } from '@dt/contracts'
 import { DtEmpty, DtNotice, DtSelect, DtTag } from '@dt/ui'
 import {
@@ -15,7 +15,14 @@ const props = defineProps<{
   models: readonly AcModel[]
   initialModel?: string
 }>()
-const selectedId = ref(props.initialModel ?? '')
+const selectedId = ref('')
+watch(
+  () => props.initialModel,
+  (id) => {
+    selectedId.value = id ?? ''
+  },
+  { immediate: true },
+)
 const selected = computed(
   () =>
     props.models.find((item) => item.id === selectedId.value) ??
