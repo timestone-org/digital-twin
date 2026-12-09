@@ -113,6 +113,30 @@
             },
             "title": "Serving Sets",
             "type": "array"
+          },
+          "shutdown_workflow_version_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shutdown Workflow Version Id"
+          },
+          "startup_workflow_version_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Startup Workflow Version Id"
           }
         },
         "required": [
@@ -29724,7 +29748,7 @@
         ]
       },
       "post": {
-        "description": "创建预测配置并返回首次创建结果。\n\nArgs: payload, response, deps。",
+        "description": "创建房间配置或排队训练。Args: payload, response, deps, inference。",
         "operationId": "create_ac_model_api_v1_platform_ac_models_post",
         "parameters": [
           {
@@ -29763,7 +29787,7 @@
                 }
               }
             },
-            "description": "仅关机配置已创建",
+            "description": "采用已训练版本或仅关机的配置已创建",
             "headers": {
               "Location": {
                 "schema": {
@@ -29793,7 +29817,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "创建预测配置，启用开机时入队训练",
+        "summary": "从已训练工作流创建预测配置，或登记首次训练",
         "tags": [
           "ac-models"
         ]
@@ -42811,6 +42835,23 @@
               "default": true,
               "title": "Include Instances",
               "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "hvac_room_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Hvac Room Id"
             }
           },
           {

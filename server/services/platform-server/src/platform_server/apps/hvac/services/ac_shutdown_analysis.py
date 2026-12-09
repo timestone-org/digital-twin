@@ -6,7 +6,6 @@ import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
-from itertools import pairwise
 from typing import Literal
 
 from lib.utils.timeutils import utcnow
@@ -92,6 +91,67 @@ class ShutdownObservation:
         return replace(self, loss_minutes=(at - self.started_at) // _MINUTE)
 
 
+class ShutdownObserver:
+    """跨分段延续同一次连续全停的观测。"""
+
+    def __init__(
+        self,
+        units: Sequence[RoomUnit],
+        timezone: str,
+        expected: Sequence[RoomUnit] | None = None,
+    ) -> None:
+        self.units = units
+        self.timezone = timezone
+        self.expected = expected
+        self.bands: Sequence[RoomUnit] = ()
+        self.active: ShutdownObservation | None = None
+        self.previous: Frame | None = None
+        self.observed: list[ShutdownObservation] = []
+
+    def feed(self, frames: Sequence[Frame]) -> None:
+        """按时序接入新的一段，跨段亦检查真实分钟间隔。Args: frames。"""
+        for frame in frames:
+            if self.previous is not None:
+                self._observe(self.previous, frame)
+            self.previous = frame
+
+    def _observe(self, previous: Frame, frame: Frame) -> None:
+        if not _is_contiguous_stop(previous, frame):
+            self.active = None
+            return
+        if previous.running and _has_observations(previous):
+            self.bands = (
+                self.expected
+                if self.expected is not None
+                else [unit.at(frame.ts, self.timezone) for unit in self.units]
+            )
+            if not any(unit.bands for unit in self.bands) or not _is_comparable(
+                self.units, self.bands, frame.ts, self.timezone
+            ):
+                return
+            self.active = ShutdownObservation(
+                started_at=frame.ts, preceding=previous
+            )
+            self.observed.append(self.active)
+        if self.active is None:
+            return
+        if not _is_comparable(self.units, self.bands, frame.ts, self.timezone):
+            self.active = None
+            return
+        if not _in_band(frame, self.bands):
+            if _in_band(self.active.preceding, self.bands) and _is_comparable(
+                self.units, self.bands, self.active.preceding.ts, self.timezone
+            ):
+                self.observed[-1] = self.active.with_loss_at(frame.ts)
+            self.active = None
+            return
+        self.active = replace(
+            self.active,
+            hold_minutes=(frame.ts - self.active.started_at) // _MINUTE,
+        )
+        self.observed[-1] = self.active
+
+
 def observe_shutdowns(
     frames: Sequence[Frame],
     units: Sequence[RoomUnit],
@@ -103,44 +163,9 @@ def observe_shutdowns(
 
     Args: frames, units, timezone, expected。
     """
-    observed: list[ShutdownObservation] = []
-    active: ShutdownObservation | None = None
-    bands: Sequence[RoomUnit] = ()
-    for previous, frame in pairwise(frames):
-        if not _is_contiguous_stop(previous, frame):
-            active = None
-            continue
-        if previous.running and _has_observations(previous):
-            bands = (
-                expected
-                if expected is not None
-                else [unit.at(frame.ts, timezone) for unit in units]
-            )
-            if not any(unit.bands for unit in bands) or not _is_comparable(
-                units, bands, frame.ts, timezone
-            ):
-                continue
-            active = ShutdownObservation(
-                started_at=frame.ts, preceding=previous
-            )
-            observed.append(active)
-        if active is None:
-            continue
-        if not _is_comparable(units, bands, frame.ts, timezone):
-            active = None
-            continue
-        if not _in_band(frame, bands):
-            if _in_band(active.preceding, bands) and _is_comparable(
-                units, bands, active.preceding.ts, timezone
-            ):
-                observed[-1] = active.with_loss_at(frame.ts)
-            active = None
-            continue
-        active = replace(
-            active, hold_minutes=(frame.ts - active.started_at) // _MINUTE
-        )
-        observed[-1] = active
-    return observed
+    observer = ShutdownObserver(units, timezone, expected)
+    observer.feed(frames)
+    return observer.observed
 
 
 def _in_band(frame: Frame, bands: Sequence[RoomUnit]) -> bool:

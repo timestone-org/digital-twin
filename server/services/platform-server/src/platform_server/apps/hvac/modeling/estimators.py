@@ -52,6 +52,22 @@ class ZeroClassifier:
             sample_weight=np.asarray(sample_weight, dtype=float),
         )
 
+    def export_state(self) -> bool | RandomForestClassifier:
+        """工作流二进制工件只保存常数或 sklearn 森林。"""
+        return self._forest if self._only_class is None else self._only_class
+
+    @classmethod
+    def from_state(
+        cls, state: bool | RandomForestClassifier
+    ) -> "ZeroClassifier":
+        """恢复已训练的分类器。Args: state。"""
+        model = cls()
+        if isinstance(state, bool):
+            model._only_class = state
+        else:
+            model._forest = state
+        return model
+
     def proba_zero(self, row: Sequence[float]) -> float:
         """这一行「瞬时达标」的概率。
 
@@ -119,6 +135,17 @@ class DurationForest:
             np.log1p(np.asarray(minutes, dtype=float)),
             sample_weight=np.asarray(sample_weight, dtype=float),
         )
+
+    def export_state(self) -> RandomForestRegressor:
+        """返回已拟合的原生回归森林。"""
+        return self._forest
+
+    @classmethod
+    def from_state(cls, state: RandomForestRegressor) -> "DurationForest":
+        """恢复已训练的时长森林。Args: state。"""
+        model = cls()
+        model._forest = state
+        return model
 
     def quantiles_at(
         self, row: Sequence[float], levels: Sequence[float]

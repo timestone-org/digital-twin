@@ -50,3 +50,29 @@ async def test_hvac_folder_filters_before_pagination(
     assert (
         await app_client.get(PIPELINES, params={"folder": "other"})
     ).status_code == 400
+
+
+async def test_room_filter_matches_imported_graph_regardless_of_code(
+    app_client: httpx.AsyncClient,
+) -> None:
+    room = str(uuid.uuid4())
+    for code, operator in (
+        ("imported", "hvac_startup_source"),
+        ("external", "hvac_shutdown_source"),
+    ):
+        graph = {
+            "format_version": "1.0",
+            "nodes": [node("source", operator, room_id=room)],
+            "edges": [],
+        }
+        await create_pipeline(app_client, code, graph)
+    await create_pipeline(
+        app_client, "unrelated", _source("hvac_startup_source")
+    )
+    page = data_of(
+        await app_client.get(
+            PIPELINES, params={"hvac_room_id": room, "size": 1}
+        )
+    )
+    assert page["total"] == 2
+    assert [item["code"] for item in page["items"]] == ["external"]

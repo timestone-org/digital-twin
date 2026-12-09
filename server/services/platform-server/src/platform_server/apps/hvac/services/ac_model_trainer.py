@@ -444,6 +444,15 @@ async def _save_trained(
     trained = result.trained
     if trained is None:
         return _set_failure(model, None, "训练未生成可用工件")
+    await store_training_result(session, model, trained)
+    _snapshot(model, inputs, trained)
+    return TrainRun(TRAIN_RUN_TRAINED)
+
+
+async def store_training_result(
+    session: AsyncSession, model: AcModel, trained: TrainedModel
+) -> None:
+    """保存工件、折外行和组合评估。Args: session, model, trained。"""
     metrics = summarize(trained.oof, model.serving_sets)
     await ac_model_artifact_crud.put(
         session,
@@ -460,19 +469,17 @@ async def _save_trained(
         model_id=model.id,
         rows=_prediction_rows(model.id, trained),
     )
-    _snapshot(model, inputs, trained, metrics)
-    return TrainRun(TRAIN_RUN_TRAINED)
+    model.metrics = metrics_to_json(metrics)
 
 
 def _snapshot(
     model: AcModel,
     inputs: TrainingInputs,
     trained: TrainedModel,
-    metrics: ModelMetrics,
 ) -> None:
     """把训练出处与评估写到模型行上。
 
-    Args: model, inputs, trained, metrics。
+    Args: model, inputs, trained。
     """
     model.configuration_snapshot = inputs.configuration.snapshot()
     model.status = MODEL_STATUS_READY
@@ -485,7 +492,6 @@ def _snapshot(
     model.window_start = inputs.batch.window_start
     model.window_end = inputs.batch.window_end
     model.sample_count = trained.sample_count
-    model.metrics = metrics_to_json(metrics)
 
 
 def metrics_to_json(metrics: ModelMetrics) -> dict[str, object]:

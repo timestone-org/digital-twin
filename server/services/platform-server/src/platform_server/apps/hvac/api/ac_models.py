@@ -10,6 +10,9 @@ from fastapi import APIRouter, Depends, Query, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.auth import CallerContext
+from lib.db import commit_before_receipt
+from lib.errors import PermissionDenied
+from lib.logging import get_logger
 from lib.web import ApiResponse, Page, PageParams, ok, page_params
 from platform_server.apps.hvac.catalog import AC_MANAGE, AC_VIEW
 from platform_server.apps.hvac.deps import (
@@ -40,11 +43,17 @@ from platform_server.apps.hvac.services import (
     ac_model_predictor,
     ac_model_query,
     ac_model_service,
+    ac_workflow_adoption,
 )
 from platform_server.apps.hvac.services.ac_startup_query import parse_filters
 from platform_server.apps.hvac.services.ac_workflow import WorkflowInference
 from platform_server.apps.hvac.services.sessions import Sessions
+from platform_server.apps.modeling.services.workflow_inference import (
+    MODELING_PUBLISH,
+)
 from platform_server.settings import API_PREFIX
+
+_logger = get_logger("platform.hvac.ac_models")
 
 router = APIRouter(prefix=API_PREFIX, tags=["ac-models"])
 
@@ -100,43 +109,67 @@ async def list_ac_models(
     responses={
         201: {
             "model": ApiResponse[AcModelOut],
-            "description": "仅关机配置已创建",
+            "description": "采用已训练版本或仅关机的配置已创建",
             "headers": {"Location": {"schema": {"type": "string"}}},
         }
     },
-    summary="创建预测配置，启用开机时入队训练",
+    summary="从已训练工作流创建预测配置，或登记首次训练",
 )
 async def create_ac_model(
     payload: AcModelCreateIn,
     response: Response,
     deps: Annotated[TrainingDeps, Depends()],
+    inference: InferenceDep,
 ) -> ApiResponse[AcModelOut]:
-    """创建预测配置并返回首次创建结果。
-
-    Args: payload, response, deps。
-    """
+    """创建房间配置或排队训练。Args: payload, response, deps, inference。"""
+    _require_version_permission(payload, deps.gate.caller)
     out = await deps.gate.run_once(
         endpoint="hvac_ac_model_create",
         model=AcModelOut,
-        action=lambda: _create(payload, deps),
+        action=lambda: _create(payload, deps, inference),
     )
-    if out.prediction_mode == "shutdown":
+    if out.prediction_mode == "shutdown" or out.status == "ready":
         response.status_code = status.HTTP_201_CREATED
         response.headers["Location"] = f"{API_PREFIX}/ac-models/{out.id}"
         return ok(out, message="预测配置已创建")
     return ok(out, message="训练已排队")
 
 
+def _require_version_permission(
+    payload: AcModelCreateIn, caller: CallerContext
+) -> None:
+    if (
+        payload.startup_workflow_version_id
+        or payload.shutdown_workflow_version_id
+    ) and MODELING_PUBLISH not in caller.permissions:
+        raise PermissionDenied("采用工作流版本需要建模发布权限")
+
+
 async def _create(
     payload: AcModelCreateIn,
     deps: TrainingDeps,
+    inference: WorkflowInference,
 ) -> AcModelOut:
     """建模、排一次提交后的训练投递，给出对外形态。
 
     Args: payload, deps。
     """
+    adopted = await ac_workflow_adoption.prepare_startup(
+        deps.dispatcher.database, payload, deps.timezone, inference
+    )
     model, message = await ac_model_service.create_model(
         deps.session, payload, created_by=deps.gate.caller.username
+    )
+    await ac_workflow_adoption.apply_versions(
+        deps.session, model, payload, adopted, deps.timezone
+    )
+    await commit_before_receipt(deps.session)
+    _logger.info(
+        "ac_model_created",
+        "房间预测配置已创建",
+        prediction_mode=payload.prediction_mode,
+        model_id=str(model.id),
+        room_id=str(payload.room_id),
     )
     if message is not None:
         deps.dispatcher.after_commit_training(message)

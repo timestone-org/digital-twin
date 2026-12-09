@@ -112,6 +112,8 @@ class AcModelCreateIn(InputModel):
 
     room_id: uuid.UUID
     name: Label
+    startup_workflow_version_id: uuid.UUID | None = None
+    shutdown_workflow_version_id: uuid.UUID | None = None
     description: str | None = Field(default=None, max_length=MAX_DESCRIPTION)
     prediction_mode: PredictionMode = "both"
     serving_sets: list[list[str]] = Field(default_factory=list[list[str]])
@@ -122,6 +124,16 @@ class AcModelCreateIn(InputModel):
     @model_validator(mode="after")
     def check_startup_sets(self) -> Self:
         """启用开机预测时至少选择一个服务组合。"""
+        if (
+            self.prediction_mode == "shutdown"
+            and self.startup_workflow_version_id is not None
+        ):
+            raise ValueError("仅关机配置不能采用开机工作流")
+        if (
+            self.prediction_mode == "startup"
+            and self.shutdown_workflow_version_id is not None
+        ):
+            raise ValueError("仅开机配置不能采用关机工作流")
         if includes_startup(self.prediction_mode) and not self.serving_sets:
             raise ValueError("开机预测至少需要一个服务组合")
         return self

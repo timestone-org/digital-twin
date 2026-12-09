@@ -2,6 +2,7 @@
 
 import uuid
 from dataclasses import asdict, dataclass
+from datetime import datetime
 from typing import Annotated, Any, Literal, Self
 
 from pydantic import (
@@ -12,6 +13,10 @@ from pydantic import (
     model_validator,
 )
 
+from platform_server.apps.hvac.services.ac_workflow_samples import (
+    EpisodeSample,
+    RoomUnit,
+)
 from platform_server.apps.modeling.operators.base import (
     CONTRACT_FRAME,
     PREFETCHED_KEY,
@@ -66,7 +71,13 @@ class HvacSourceConfig(OperatorConfig):
         description="选择至少两台空调，只取该组合的样本；与单机序号都留空时取整个房间",
         json_schema_extra={"uniqueItems": True},
     )
-    row_limit: int = Field(default=5000, ge=1, le=20000, title="行数上限")
+    row_limit: int = Field(
+        default=5000,
+        ge=1,
+        le=20000,
+        title="行数上限",
+        description="通用建模保留最近观测行数；默认开机模型使用完整批次。",
+    )
     feature_set: Literal["all", "room"] = Field(
         default="all",
         title="特征范围",
@@ -101,6 +112,9 @@ class HvacSourceConfig(OperatorConfig):
 class HvacStartupSourceConfig(HvacSourceConfig):
     """读取开机观测，可显式使用已计算的批次。"""
 
+    is_native_training: bool = Field(
+        default=False, title="使用默认开机模型的完整训练特征"
+    )
     precomputed_batch_id: uuid.UUID | None = Field(
         default=None,
         title="已计算的开机批次",
@@ -111,7 +125,13 @@ class HvacStartupSourceConfig(HvacSourceConfig):
 class HvacShutdownSourceConfig(HvacSourceConfig):
     """从有限的 EMS 时间窗抽取停机样本。"""
 
-    lookback_days: int = Field(default=14, ge=1, le=14, title="回看天数")
+    lookback_days: int = Field(
+        default=14,
+        ge=1,
+        le=90,
+        title="回看天数",
+        description="最多 90 天，训练按连续时间段依次读取",
+    )
     until: AwareDatetime | None = Field(
         default=None,
         title="历史窗口结束时刻",
@@ -164,6 +184,18 @@ class HvacFrame(Frame):
     """携带来源身份的样本帧。"""
 
     source: HvacSourceContract
+
+
+@dataclass(frozen=True, kw_only=True)
+class StartupTrainingFrame(HvacFrame):
+    """携带与特征行逐条对应的原始开机条件，供默认训练器使用。"""
+
+    batch_id: uuid.UUID
+    window_start: datetime
+    window_end: datetime
+    samples: tuple[EpisodeSample, ...]
+    units: tuple[RoomUnit, ...]
+    timezone: str
 
 
 class _HvacSource(OperatorBase):

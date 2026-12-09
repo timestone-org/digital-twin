@@ -55,6 +55,7 @@ EXPECTED_CODES = (
     "filter_rows",
     "group_aggregate",
     "hvac_shutdown_source",
+    "hvac_startup_model",
     "hvac_startup_source",
     "key_join",
     "lag_feature",

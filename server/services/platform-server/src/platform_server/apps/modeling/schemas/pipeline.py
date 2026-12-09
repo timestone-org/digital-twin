@@ -30,6 +30,7 @@ class PipelineListQuery(InputModel):
     should_include_instances: bool = Field(
         default=True, alias="include_instances"
     )
+    hvac_room_id: uuid.UUID | None = None
     folder: Literal["hvac"] | None = None
     folder_id: uuid.UUID | Literal["root"] | None = None
 

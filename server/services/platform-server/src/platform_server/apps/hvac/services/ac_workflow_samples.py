@@ -5,9 +5,11 @@ from platform_server.apps.hvac.modeling.curation import curate
 from platform_server.apps.hvac.modeling.features import (
     FEATURE_VERSION,
     PREDICTION_READING_METRICS,
+    EpisodeSample,
     StartConditions,
     build_row,
     feature_names,
+    instant_compliance,
     prediction_conditions,
 )
 from platform_server.apps.hvac.rooms import RoomUnit
@@ -17,11 +19,13 @@ __all__ = [
     "AC_VIEW",
     "FEATURE_VERSION",
     "PREDICTION_READING_METRICS",
+    "EpisodeSample",
     "RoomUnit",
     "StartConditions",
     "TimeWindow",
     "build_row",
     "curate",
     "feature_names",
+    "instant_compliance",
     "prediction_conditions",
 ]

@@ -12,7 +12,11 @@ import pytest
 from unit.anomaly_fakes import training_pair
 
 from contract.modeling_report_families import family_cases
-from contract.modeling_report_hvac import ROOM_ID, hvac_frames
+from contract.modeling_report_hvac import (
+    ROOM_ID,
+    hvac_frames,
+    startup_training_frame,
+)
 from contract.modeling_report_tabular import tabular_cases
 from platform_server.apps.modeling.operators import (
     BLOCK_KINDS,
@@ -224,6 +228,7 @@ def cases() -> dict[str, Case]:
             f"{kind}_source": ({PREFETCHED_KEY: found}, {"room_id": ROOM_ID})
             for kind, found in hvac_frames(source).items()
         },
+        "hvac_startup_model": ({"train": startup_training_frame()}, {}),
         **frame_cases(source),
         **other_cases(source),
         **tabular_cases(source),
@@ -258,7 +263,7 @@ def test_every_registered_operator_has_a_minimal_input_here() -> None:
     """反向遍历的入口：花名册上多一个算子，这张表就得跟着多一行。"""
     assert set(cases()) == set(CODES) - set(UNREACHABLE)
     assert UNREACHABLE == ()
-    assert len(CODES) == 56
+    assert len(CODES) == 57
 
 
 @pytest.mark.parametrize("code", CODES)
