@@ -1,4 +1,4 @@
-/** @fileoverview 预测后处理三个算子的公式骨架。 */
+/** @fileoverview 预测后处理算子的公式骨架。 */
 import { cases, nameOf, numOf, opOf, run, varOf } from './formula'
 import type { FormulaContext, FormulaSpec } from './formulaArgs'
 import { NO_CONFIG, numberAt, textAt } from './formulaArgs'
@@ -113,8 +113,30 @@ function roundRule(context: FormulaContext): FormulaSpec {
   }
 }
 
+function complianceRule(): FormulaSpec {
+  return {
+    id: 'compliance',
+    title: '什么时候将等待时间归零',
+    symbolic: [
+      cases([
+        { when: '开机前已达标且有预测值', then: [run(numOf(0))] },
+        { when: '其余', then: [run(varOf('ŷ'))] },
+      ]),
+    ],
+    filled: null,
+    fallback: '按每次开机前的实测状态判断，无需填写参数。',
+    isOpen: false,
+    legend: [{ symbol: 'ŷ', text: '原预测等待时间（分钟）' }],
+    notes: [
+      '房间内所有机组的实测温湿度均达标时才归零。缺失的预测值保持为空。',
+      EVALUATE_NOTE,
+    ],
+  }
+}
+
 export const POSTPROCESS_FORMULAS = {
   clamp_prediction: [clampRule],
+  hvac_compliance_zero: [complianceRule],
   replace_prediction: [replaceRule],
   round_prediction: [roundRule],
 } as const

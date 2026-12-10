@@ -71,6 +71,7 @@ const CELL_LABELS: Readonly<Record<string, string>> = {
   clip_outlier: '裁剪',
   standardize: '标准化',
   clamp_prediction: '修改预测',
+  hvac_compliance_zero: '预测归零',
   replace_prediction: '修改预测',
   round_prediction: '修改预测',
 }

@@ -17,6 +17,7 @@ from contract.modeling_report_hvac import (
     full_events,
     hvac_frames,
 )
+from contract.modeling_report_postprocess import compliance_inputs
 from contract.modeling_report_tabular import tabular_cases
 from platform_server.apps.modeling.operators import (
     BLOCK_KINDS,
@@ -212,6 +213,7 @@ def other_cases(source: Frame) -> dict[str, Case]:
         "linear_regression": (pair, {}),
         "logistic_regression": (binary, {}),
         "clamp_prediction": ({"scored": scored()}, {"upper": 10.0}),
+        "hvac_compliance_zero": (compliance_inputs(scored()), {}),
         "replace_prediction": ({"scored": scored()}, {"threshold": 5.0}),
         "round_prediction": ({"scored": scored()}, {}),
         "regression_metrics": ({"scored": scored()}, {}),
@@ -270,7 +272,7 @@ def test_every_registered_operator_has_a_minimal_input_here() -> None:
     """反向遍历的入口：花名册上多一个算子，这张表就得跟着多一行。"""
     assert set(cases()) == set(CODES) - set(UNREACHABLE)
     assert UNREACHABLE == ()
-    assert len(CODES) == 58
+    assert len(CODES) == 59
 
 
 @pytest.mark.parametrize("code", CODES)
