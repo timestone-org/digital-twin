@@ -1,41 +1,87 @@
-/** @fileoverview 按预测配置的运行或固定绑定读取工作流训练结果。 */
-import type { AcModel, ModelingRun, ModelingVersion } from '@dt/contracts'
-import { listAcWorkflowBindings } from '@/api/hvac'
-import { getModelingRun, getModelingVersion } from '@/api/modeling'
+/** @fileoverview 从实际绑定的工作流版本读取测试指标及切分事件数。 */
+import type { ModelingRun, ModelingVersion } from '@dt/contracts'
+import {
+  getModelingNodeRun,
+  getModelingRun,
+  getModelingVersion,
+} from '@/api/modeling'
+import { recordOf } from '@/pages/Modeling/Canvas/scripts/reportBlocks'
 
 export interface WorkflowEvaluation {
   run: ModelingRun
-  version: ModelingVersion | null
-  scope: string
+  version: ModelingVersion
+  training: number | null
+  testing: number | null
+  immediate: number | null
 }
 
-export async function readWorkflowEvaluations(
-  model: AcModel,
+function count(value: unknown): number | null {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+    ? value
+    : null
+}
+
+function rows(port: unknown): number | null {
+  return count(recordOf(recordOf(port)['shape'])['rows'])
+}
+
+async function preview(
+  run: ModelingRun,
+  operator: string,
   signal: AbortSignal,
-  activeOnly = false,
-): Promise<WorkflowEvaluation[]> {
-  if (!activeOnly && model.training_pipeline_id) {
-    if (!model.workflow_run_id) return []
-    const run = await getModelingRun(model.workflow_run_id, signal)
-    const version = run.published_version_id
-      ? await getModelingVersion(run.published_version_id, signal)
-      : null
-    return [{ run, version, scope: '本次工作流训练' }]
-  }
-  const bindings = await listAcWorkflowBindings(model.id, signal)
-  return Promise.all(
-    bindings
-      .filter(
-        (b) => b.kind === 'hvac_startup' || b.kind === 'hvac_shutdown_loss',
-      )
-      .map(async (b) => {
-        const version = await getModelingVersion(b.model_version_id, signal)
-        const run = await getModelingRun(version.run_id, signal)
-        return {
-          version,
-          run,
-          scope: b.running_set?.join(' + ') ?? b.serial ?? '整个房间',
-        }
-      }),
+): Promise<Record<string, unknown>> {
+  const nodes = run.nodes.filter((step) => step.operator === operator)
+  const [node] = nodes
+  if (nodes.length !== 1 || !node?.has_preview) return {}
+  return (await getModelingNodeRun(run.id, node.node_id, signal)).preview
+}
+
+function immediateCount(
+  metrics: Record<string, unknown>,
+  total: number | null,
+) {
+  const pairs = metrics['pairs']
+  // 抽样散点不能代表完整测试集。
+  if (
+    metrics['pairs_truncated'] !== false ||
+    !Array.isArray(pairs) ||
+    pairs.length !== total
   )
+    return null
+  let immediate = 0
+  for (const pair of pairs) {
+    if (
+      !Array.isArray(pair) ||
+      typeof pair[0] !== 'number' ||
+      !Number.isFinite(pair[0])
+    )
+      return null
+    if (pair[0] === 0) immediate++
+  }
+  return immediate
+}
+
+export async function readWorkflowEvaluation(
+  versionId: string,
+  signal: AbortSignal,
+): Promise<WorkflowEvaluation> {
+  const version = await getModelingVersion(versionId, signal)
+  const run = await getModelingRun(version.run_id, signal)
+  if (run.id !== version.run_id || run.pipeline_id !== version.pipeline_id) {
+    throw new Error('训练记录与绑定版本不一致，请重新读取。')
+  }
+  const [split, evaluation] = await Promise.all([
+    preview(run, 'split_dataset', signal),
+    preview(run, 'regression_metrics', signal),
+  ])
+  const metrics = recordOf(evaluation['metrics'])
+  const testing =
+    count(metrics['evaluation_sample_rows']) ?? rows(split['test'])
+  return {
+    run,
+    version,
+    training: rows(split['train']),
+    testing,
+    immediate: immediateCount(metrics, testing),
+  }
 }

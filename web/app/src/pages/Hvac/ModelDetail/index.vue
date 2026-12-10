@@ -167,7 +167,12 @@ async function load(): Promise<void> {
       polling.sync(isModelBusy(found))
       // 训练刚结束这一刻，折外预测已整体换掉，两处都跟着刷新
       if (firstLoad) selectInitialTab(found)
-      if (startup.value && (firstLoad || (wasBusy && !isModelBusy(found)))) {
+      if (
+        startup.value &&
+        !found.training_pipeline_id &&
+        !found.workflow_run_id &&
+        (firstLoad || (wasBusy && !isModelBusy(found)))
+      ) {
         void predictions.reloadFromFirstPage()
         outOfFold.reload()
       }

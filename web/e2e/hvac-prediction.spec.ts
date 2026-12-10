@@ -162,12 +162,8 @@ test('创建时选择房间工作流，详情展示该次运行与冻结版本',
   await expect(
     page.getByRole('heading', { name: '工作流训练结果' }),
   ).toBeVisible()
-  await expect(page.getByText('RMSE（分钟）', { exact: true })).toBeVisible()
-  const calibration = page
-    .locator('details')
-    .filter({ hasText: '内置模型折外评估' })
-  await expect(calibration).toHaveCount(1)
-  await expect(calibration).not.toHaveAttribute('open', '')
+  await expect(page.getByText('均方误差 MSE', { exact: true })).toBeVisible()
+  await expect(page.getByText('历史开机折外评估')).toHaveCount(0)
   await page.screenshot({ path: info.outputPath('workflow-assessment.png') })
   await page.getByRole('button', { name: '查看本次训练结果' }).click()
   await expect(

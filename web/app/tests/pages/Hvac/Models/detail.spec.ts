@@ -646,11 +646,11 @@ it.each([
   for (const label of [...buttons, '工作流绑定', '点位绑定'])
     expect(labels).toContain(label)
   for (const label of hidden) expect(labels).not.toContain(label)
+  expect(hvac.listModelPredictions).not.toHaveBeenCalled()
+  expect(wrapper.text()).not.toContain('历史开机折外评估')
   if (mode === 'shutdown') {
-    expect(hvac.listModelPredictions).not.toHaveBeenCalled()
     expect(hvac.listAcUnits).toHaveBeenCalled()
   } else {
-    expect(hvac.listModelPredictions).toHaveBeenCalled()
     expect(hvac.listAcUnits).not.toHaveBeenCalled()
   }
 })

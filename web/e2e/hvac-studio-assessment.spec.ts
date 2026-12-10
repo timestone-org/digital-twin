@@ -1,7 +1,7 @@
-/** @fileoverview 三档桌面视口下核对房间切换、开机误差分组与关机版本来源。 */
+/** @fileoverview 三档桌面视口下核对房间切换、开机测试样本与关机版本来源。 */
 import { expect, test, type Page } from '@playwright/test'
 import { model, metrics, STAMP } from '../app/src/testing/modelFixtures'
-import { version } from '../app/src/testing/modelingTemplateFixtures'
+import { run, version } from '../app/src/testing/modelingTemplateFixtures'
 import { previewOrigin, useRouteFixtures } from './routes'
 
 async function studioFixtures(page: Page): Promise<void> {
@@ -26,10 +26,58 @@ async function studioFixtures(page: Page): Promise<void> {
   const endpoints = new Map<string, unknown>([
     ['rooms', { items: rooms, total: rooms.length, page: 1, size: 200 }],
     ['ac-models', [training, shutdown]],
-    ['ac-models/m1/workflow-bindings', []],
+    [
+      'ac-models/m1/workflow-bindings',
+      [
+        {
+          kind: 'hvac_startup',
+          model_version_id: 'current',
+          serial: null,
+          assessment: { is_eligible: true },
+        },
+      ],
+    ],
+    [
+      'modeling-model-versions/current',
+      {
+        ...version,
+        id: 'current',
+        run_id: 'active',
+        version: 3,
+        metrics: { mae: 3.16437, r2: 0.1281, rmse: 4.16597 },
+      },
+    ],
+    ['modeling-runs/active', { ...run, id: 'active', row_count: 2242 }],
+    [
+      'modeling-runs/active/nodes/split',
+      {
+        preview: {
+          train: { shape: { rows: 128 } },
+          test: { shape: { rows: 13 } },
+        },
+      },
+    ],
+    [
+      'modeling-runs/active/nodes/evaluation',
+      {
+        preview: {
+          metrics: {
+            evaluation_sample_rows: 13,
+            pairs_truncated: false,
+            pairs: Array.from({ length: 13 }, (_, i) => [i, i + 1]),
+          },
+        },
+      },
+    ],
     [
       'modeling-runs/' + version.run_id,
-      { id: version.run_id, row_count: 16, finished_at: version.created_at },
+      {
+        ...run,
+        id: version.run_id,
+        nodes: [],
+        row_count: 16,
+        finished_at: version.created_at,
+      },
     ],
     [
       'ac-models/shutdown/workflow-bindings',
@@ -62,7 +110,7 @@ async function studioFixtures(page: Page): Promise<void> {
   }
 }
 
-test('查看房间误差分组、空组合和关机训练版本', async ({ page }, info) => {
+test('按当前工作流展示测试误差、样本划分和关机版本', async ({ page }, info) => {
   const unexpected = await useRouteFixtures(
     page,
     info.project.name === '1080p' ? 'light' : 'dark-tech',
@@ -76,29 +124,25 @@ test('查看房间误差分组、空组合和关机训练版本', async ({ page 
     previewOrigin + '/ai/hvac/prediction-studio?room=r1&view=assessment',
   )
   const assessment = page.getByRole('region', { name: '房间训练评估' })
-  const comparison = assessment.getByRole('button', {
-    name: /^K11，平均绝对误差/,
-  })
-  await comparison.focus()
-  await comparison.press('Enter')
-  await expect(comparison).toHaveAttribute('aria-pressed', 'true')
+  await expect(assessment.getByText('128 次', { exact: true })).toBeVisible()
+  await expect(assessment.getByText('13 次', { exact: true })).toBeVisible()
+  await expect(assessment.getByText('0.128', { exact: true })).toHaveCount(1)
   await expect(
-    assessment.getByRole('row', { name: /^全部开机/ }),
-  ).toContainText('110')
-  const chooser = assessment.getByRole('combobox', { name: /评估组合/ })
-  await chooser.click()
-  await page.getByRole('option', { name: 'K11+K12', exact: true }).click()
-  await expect(assessment.getByText('此组合尚无折外评估样本。')).toBeVisible()
-  await chooser.click()
-  await page.getByRole('option', { name: '全部组合', exact: true }).click()
-  await expect(
-    assessment.getByRole('row', { name: /^全部开机/ }),
-  ).toContainText('16.81')
+    assessment.getByText('17.36 分钟²', { exact: true }),
+  ).toBeVisible()
+  await expect(assessment.getByText(/其中 1 次开机即达标/)).toBeVisible()
+  await expect(assessment).not.toContainText('折外')
+  await expect(assessment).not.toContainText('2242')
+  const detail = assessment.getByText('评估明细', { exact: true })
+  await detail.press('Enter')
+  await expect(assessment.getByText('0.128', { exact: true })).toBeHidden()
+  await detail.press('Enter')
+  await expect(assessment.getByText('0.128', { exact: true })).toBeVisible()
   await page.evaluate(() => document.fonts.ready)
   await page.screenshot({ path: info.outputPath('startup-assessment.png') })
   await page.getByRole('button', { name: /包装间/ }).click()
   await expect(page).toHaveURL(/room=r2/)
-  await expect(assessment.getByText('-0.32', { exact: true })).toBeVisible()
+  await expect(assessment.getByText('-0.320', { exact: true })).toBeVisible()
   await expect(
     assessment.getByText('9.00 分钟²', { exact: true }),
   ).toBeVisible()

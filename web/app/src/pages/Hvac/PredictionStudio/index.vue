@@ -18,7 +18,6 @@ import { buildRoomListing, resolveRoomId } from '../Models/scripts/roomGroups'
 import WorkflowCreateDialog from './components/WorkflowCreateDialog.vue'
 import RoomWorkflows from './components/RoomWorkflows.vue'
 import RoomServices from './components/RoomServices.vue'
-import RoomModelComparison from './components/RoomModelComparison.vue'
 import RoomTrainingPanel from './components/RoomTrainingPanel.vue'
 
 const route = useRoute()
@@ -217,10 +216,6 @@ onBeforeUnmount(() => {
             </DtNotice>
           </template>
           <section v-else-if="tab === 'assessment'" class="grid gap-5">
-            <RoomModelComparison
-              v-if="roomModels.length"
-              :models="roomModels"
-            />
             <RoomTrainingPanel
               :initial-model="
                 typeof route.query.model === 'string' ? route.query.model : ''

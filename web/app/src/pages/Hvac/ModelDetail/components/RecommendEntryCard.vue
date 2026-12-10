@@ -80,7 +80,10 @@ const props = defineProps<{
       </DtTag>
       <DtTag v-else size="sm" intent="info"> 房间共用模型 </DtTag>
     </p>
-    <p class="m-0 text-xs text-text-secondary">
+    <p
+      v-if="!entry.workflow_model_version_id"
+      class="m-0 text-xs text-text-secondary"
+    >
       {{
         hotCount && hotMae !== undefined
           ? `开机模型折外验证 · 等待达标 ${hotCount} 次 · 平均误差 ${formatMinutes(hotMae)} · 区间覆盖 ${formatRate(hotCoverage)}`
