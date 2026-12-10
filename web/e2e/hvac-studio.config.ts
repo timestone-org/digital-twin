@@ -2,8 +2,12 @@
 import { defineConfig } from '@playwright/test'
 import base from './playwright.config'
 
+const preview = base.webServer
+
 export default defineConfig({
   ...base,
   testMatch: 'hvac-studio-*.spec.ts',
-  webServer: { ...base.webServer, reuseExistingServer: true },
+  ...(preview && !Array.isArray(preview)
+    ? { webServer: { ...preview, reuseExistingServer: true } }
+    : {}),
 })
