@@ -103,7 +103,9 @@ def get_workflow_inference(
     store: Annotated[ObjectStore, Depends(get_object_store)],
 ) -> WorkflowInference:
     """复用数据分析推理池和制品存储。"""
-    return WorkflowInference(container.model_inference, store)
+    return WorkflowInference(
+        container.model_inference, store, get_ac_source_reader(container)
+    )
 
 
 def get_sessions(

@@ -1,13 +1,17 @@
 """装配全部开机事件与审计字段；筛选由下游算子执行。"""
 
 import math
-from dataclasses import astuple
+from dataclasses import astuple, replace
 
 from platform_server.apps.hvac.services.ac_event_observations import (
     EventBatch,
     read_event_batch,
 )
 from platform_server.apps.hvac.services.ac_source_reader import AcSourceReader
+from platform_server.apps.hvac.services.ac_startup_windows import (
+    WINDOW_COLUMNS,
+    startup_windows,
+)
 from platform_server.apps.hvac.services.ac_workflow_features import (
     startup_raw_columns,
     workflow_features,
@@ -53,6 +57,13 @@ async def all_startup_events(
     samples = await load_prestart_samples(
         reader, data.configuration, data.observations
     )
+    windows = await startup_windows(
+        reader, data.configuration.units, [c.started_at for c, _ in samples]
+    )
+    samples = [
+        (replace(c, minute_windows=windows[c.started_at]), y)
+        for c, y in samples
+    ]
     units = sorted(
         (entry.unit for entry in data.configuration.units),
         key=lambda unit: unit.serial,
@@ -94,6 +105,7 @@ def _features(units: list[RoomUnit]) -> tuple[FrameColumn, ...]:
             FrameColumn(m.key, m.name, DTYPE_NUMBER, unit=m.unit)
             for m in OUTDOOR_METRICS
         ),
+        *(FrameColumn(key, key, DTYPE_NUMBER) for key in WINDOW_COLUMNS),
         FrameColumn("instant_compliance", "开机前温湿度达标", DTYPE_NUMBER),
     )
 

@@ -364,6 +364,25 @@ def _check_postprocess(
     for edge in graph.edges:
         if not _is_postprocess(nodes[edge.to_node]):
             continue
+        if (
+            nodes[edge.to_node].operator == "hvac_compliance_zero"
+            and edge.to_port == "facts"
+        ):
+            if (
+                nodes[edge.from_node].operator != "hvac_startup_events"
+                or sum(
+                    node.operator == "hvac_startup_events"
+                    for node in nodes.values()
+                )
+                != 1
+            ):
+                issues.append(
+                    GraphIssue(
+                        "达标状态必须来自本图唯一的原始开机事件源",
+                        node_id=edge.to_node,
+                    )
+                )
+            continue
         feeder = (edge.from_node, edge.from_port)
         if feeder in feeders:
             issues.append(
@@ -403,7 +422,12 @@ def _reaches_regression(
                 and current.from_port == "scored"
             )
         current = next(
-            (item for item in graph.edges if item.to_node == source.id), None
+            (
+                item
+                for item in graph.edges
+                if item.to_node == source.id and item.to_port == "scored"
+            ),
+            None,
         )
     return False
 

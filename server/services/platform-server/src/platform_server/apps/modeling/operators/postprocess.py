@@ -89,8 +89,8 @@ class PredictionPostprocess(OperatorBase):
 
     def __init__(self, config: OperatorConfig) -> None:
         super().__init__(config)
-        self._before: list[float | None] = []
-        self._after: list[float | None] = []
+        self.before: list[float | None] = []
+        self.after: list[float | None] = []
 
     def adjust(self, value: float) -> float:
         """把一个有限的预测值改成该有的样子。
@@ -121,20 +121,20 @@ class PredictionPostprocess(OperatorBase):
         Args: inputs。
         """
         frame = frame_input(inputs, PORT)
-        self._before = numbers_of(frame, SCORED_PRED)
-        self._after = self.adjust_rows(self._before)
-        return {PORT: with_column_values(frame, SCORED_PRED, [*self._after])}
+        self.before = numbers_of(frame, SCORED_PRED)
+        self.after = self.adjust_rows(self.before)
+        return {PORT: with_column_values(frame, SCORED_PRED, [*self.after])}
 
     def report(self) -> tuple[ReportBlock, ...]:
         """后处理的两块：改了多少个数、改前改后的分布。"""
-        if not self._before:
+        if not self.before:
             return ()
         return (self._changed_block(), *self._bins_blocks())
 
     def _changed_block(self) -> ReportBlock:
         changed = [
             before
-            for before, after in zip(self._before, self._after, strict=True)
+            for before, after in zip(self.before, self.after, strict=True)
             if before is not None and math.isfinite(before) and before != after
         ]
         made = cells_block(
@@ -160,7 +160,7 @@ class PredictionPostprocess(OperatorBase):
         """两列共用一条轴：各按各的跨度分桶的话看不出被改动了多少。"""
         numbers = [
             value
-            for value in (*self._before, *self._after)
+            for value in (*self.before, *self.after)
             if value is not None and math.isfinite(value)
         ]
         if not numbers:
@@ -177,10 +177,10 @@ class PredictionPostprocess(OperatorBase):
                 ),
                 (
                     column_bins(
-                        "改前", spread_of(self._before, low=low, high=high)
+                        "改前", spread_of(self.before, low=low, high=high)
                     ),
                     column_bins(
-                        "改后", spread_of(self._after, low=low, high=high)
+                        "改后", spread_of(self.after, low=low, high=high)
                     ),
                 ),
             ),
@@ -322,3 +322,52 @@ class RoundPrediction(PredictionPostprocess):
                 context=Context(prec=_DECIMAL_PRECISION),
             )
         )
+
+
+COMPLIANCE_FACT = "instant_compliance"
+
+
+def apply_compliance(
+    values: Sequence[float | None], facts: Sequence[object]
+) -> list[float | None]:
+    """保留缺测与未达标时的预测。Args: values, facts。"""
+    return [
+        (
+            0.0
+            if fact == 1 and value is not None and math.isfinite(value)
+            else value
+        )
+        for value, fact in zip(values, facts, strict=True)
+    ]
+
+
+@register_operator
+class HvacComplianceZero(PredictionPostprocess):
+    """按同一事件的开机前实测状态归零。"""
+
+    CODE = "hvac_compliance_zero"
+    NAME = "开机前已达标归零"
+    DESCRIPTION = "房间各机组的实测值均满足当时生效的范围时，输出零分钟"
+    CONFIG_MODEL = OperatorConfig
+    INPUTS = (
+        *PredictionPostprocess.INPUTS,
+        PortSpec(name="facts", contract=CONTRACT_FRAME, label="原始开机事件"),
+    )
+
+    def run(self, inputs: dict[str, Any]) -> dict[str, Any]:
+        scored = frame_input(inputs, PORT)
+        facts = frame_input(inputs, "facts")
+        if scored.index is None or facts.index is None:
+            raise OperatorError("开机事件与模型打分均需保留时间索引")
+        by_time = dict(
+            zip(facts.index, facts.values_of(COMPLIANCE_FACT), strict=True)
+        )
+        if len(by_time) != len(facts.index) or not by_time.keys() >= set(
+            scored.index
+        ):
+            raise OperatorError("打分与开机事件时间无法唯一对应")
+        self.before = numbers_of(scored, SCORED_PRED)
+        self.after = apply_compliance(
+            self.before, [by_time[t] for t in scored.index]
+        )
+        return {PORT: with_column_values(scored, SCORED_PRED, [*self.after])}

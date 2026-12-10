@@ -54,6 +54,7 @@ EXPECTED_CODES = (
     "fill_missing",
     "filter_rows",
     "group_aggregate",
+    "hvac_compliance_zero",
     "hvac_shutdown_source",
     "hvac_startup_events",
     "hvac_startup_filter",

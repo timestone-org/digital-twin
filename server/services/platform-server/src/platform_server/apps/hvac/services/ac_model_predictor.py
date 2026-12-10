@@ -39,6 +39,10 @@ from platform_server.apps.hvac.services.ac_compliance_service import (
 from platform_server.apps.hvac.services.ac_startup_frames import (
     is_plausible_celsius,
 )
+from platform_server.apps.hvac.services.ac_startup_windows import (
+    WINDOW_COLUMNS,
+    startup_windows,
+)
 from platform_server.apps.hvac.services.ac_workflow import (
     WorkflowInference,
     WorkflowTargets,
@@ -119,11 +123,32 @@ async def _serving_context(
         return targets, model.serving_sets
 
 
+async def _windows(
+    targets: WorkflowTargets,
+    inference: WorkflowInference | None,
+    at: datetime,
+    groups: list[list[str]],
+) -> dict[str, float] | None:
+    needs_windows = any(
+        target is not None
+        and not set(WINDOW_COLUMNS).isdisjoint(target.columns)
+        for group in groups
+        for target in [targets.for_group("hvac_startup", group)]
+    )
+    if not needs_windows or inference is None or inference.reader is None:
+        return None
+    found = await startup_windows(
+        inference.reader, targets.configuration.units, [at]
+    )
+    return found[at]
+
+
 async def _estimate(
     targets: WorkflowTargets,
     inference: WorkflowInference | None,
     payload: PredictIn | RecommendIn,
     group: list[str],
+    windows: dict[str, float] | None = None,
 ) -> tuple[float, FrozenRegression] | None:
     unknown = sorted(set(group) - set(targets.configuration.members))
     if unknown:
@@ -139,7 +164,11 @@ async def _estimate(
         conditions.readings or conditions.raw_readings
     ):
         return None
-    value = await inference.estimate(version, targets.configuration, conditions)
+    value = await inference.estimate(
+        version,
+        targets.configuration,
+        replace(conditions, minute_windows=windows),
+    )
     if value is None or not math.isfinite(value) or value < 0:
         return None
     return value, version
@@ -167,7 +196,11 @@ async def predict_with_workflow(
     at = payload.at or utcnow()
     group = sorted(set(payload.running_set))
     scored = await _estimate(
-        targets, inference, payload.model_copy(update={"at": at}), group
+        targets,
+        inference,
+        payload.model_copy(update={"at": at}),
+        group,
+        await _windows(targets, inference, at, [group]),
     )
     if scored is None:
         raise ModelNotReady("当前组合没有可用的工作流预测")
@@ -216,16 +249,7 @@ async def recommend_with_workflow(
             for g in combinations(units, size)
         }
     )
-    try:
-        async with asyncio.timeout(_WORKFLOW_RECOMMEND_TIMEOUT_S):
-            scores = await asyncio.gather(
-                *(
-                    _estimate(targets, inference, payload, list(g))
-                    for g in groups
-                )
-            )
-    except TimeoutError as exc:
-        raise ModelNotReady("等待工作流预测超时") from exc
+    scores = await _score_groups(targets, inference, payload, groups, at)
     entries, trained_at = _rank_workflow_results(
         groups, scores, targets, configured
     )
@@ -240,6 +264,28 @@ async def recommend_with_workflow(
             )
         ),
     )
+
+
+async def _score_groups(
+    targets: WorkflowTargets,
+    inference: WorkflowInference | None,
+    payload: RecommendIn,
+    groups: list[tuple[str, ...]],
+    at: datetime,
+) -> list[tuple[float, FrozenRegression] | None]:
+    try:
+        async with asyncio.timeout(_WORKFLOW_RECOMMEND_TIMEOUT_S):
+            windows = await _windows(
+                targets, inference, at, [list(g) for g in groups]
+            )
+            return await asyncio.gather(
+                *(
+                    _estimate(targets, inference, payload, list(g), windows)
+                    for g in groups
+                )
+            )
+    except TimeoutError as exc:
+        raise ModelNotReady("等待工作流预测超时") from exc
 
 
 def _rank_workflow_results(

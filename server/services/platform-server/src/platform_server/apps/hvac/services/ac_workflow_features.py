@@ -20,6 +20,7 @@ from platform_server.apps.hvac.services.ac_room_configuration import (
     RoomConfiguration,
 )
 from platform_server.apps.hvac.services.ac_shutdown_trend import TREND_COLUMNS
+from platform_server.apps.hvac.services.ac_startup_windows import WINDOW_COLUMNS
 
 
 def startup_raw_columns(
@@ -98,6 +99,9 @@ def workflow_features(
             conditions, units=units, timezone=configuration.timezone
         )
         by_name["instant_compliance"] = float("nan") if fact is None else fact
+    if any(key in WINDOW_COLUMNS for key in columns):
+        for key in WINDOW_COLUMNS:
+            by_name[key] = (conditions.minute_windows or {}).get(key, math.nan)
     if conditions.shutdown_trend is not None:
         by_name.update(
             zip(TREND_COLUMNS, conditions.shutdown_trend, strict=True)

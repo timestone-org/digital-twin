@@ -13,7 +13,12 @@ TIME_SOURCES = frozenset(
     }
 )
 POSTPROCESSORS = frozenset(
-    {"clamp_prediction", "replace_prediction", "round_prediction"}
+    {
+        "clamp_prediction",
+        "replace_prediction",
+        "round_prediction",
+        "hvac_compliance_zero",
+    }
 )
 REGRESSORS = frozenset(
     {"linear_regression", "tree_regressor", "regression_model"}

@@ -47,7 +47,9 @@ from platform_server.apps.hvac.services.ac_room_configuration import (
     load_configuration,
 )
 from platform_server.apps.hvac.services.ac_shutdown_trend import TREND_COLUMNS
+from platform_server.apps.hvac.services.ac_source_reader import AcSourceReader
 from platform_server.apps.hvac.services.ac_startup_rules import ExtractionRules
+from platform_server.apps.hvac.services.ac_startup_windows import WINDOW_COLUMNS
 from platform_server.apps.hvac.services.ac_workflow_features import (
     OUTDOOR_METRICS,
     startup_raw_columns,
@@ -99,6 +101,7 @@ class WorkflowInference:
 
     pool: InferencePool
     store: ObjectStore
+    reader: AcSourceReader | None = None
 
     async def estimate(
         self,
@@ -575,6 +578,7 @@ def _validate_columns(
         allowed.add("instant_compliance")
         allowed.update(metric.key for metric in OUTDOOR_METRICS)
         allowed.update(startup_raw_columns(units))
+        allowed.update(WINDOW_COLUMNS)
     if source.input_mode == "trend_5m":
         if source.kind != "hvac_shutdown_loss":
             raise ModelConfigInvalid("五分钟趋势只适用于首次失标预测")

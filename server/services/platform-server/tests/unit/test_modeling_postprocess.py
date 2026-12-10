@@ -304,3 +304,14 @@ async def test_evaluation_downstream_scores_the_processed_prediction() -> None:
         plain["e"].preview["metrics"]["metrics"]["rmse"]
         != processed["e"].preview["metrics"]["metrics"]["rmse"]
     )
+
+
+def test_startup_zero_uses_unfilled_observation_at_matching_event() -> None:
+    operator, _ = registry.build("hvac_compliance_zero", {})
+    facts = Frame(
+        (FrameColumn("instant_compliance", "达标", "number"),),
+        ((None,), (1.0,), (0.0,)),
+        index=(20, 10, 30),
+    )
+    made = operator.run({"scored": scored_frame(), "facts": facts})["scored"]
+    assert made.rows == ((1.0, 0.0), (2.0, 3.0), (3.0, None))

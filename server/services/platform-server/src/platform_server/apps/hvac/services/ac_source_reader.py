@@ -300,6 +300,40 @@ class AcSourceReader:
                 )
         return result
 
+    async def startup_history(
+        self,
+        source_object: str,
+        moments: Sequence[datetime],
+        columns: Sequence[str],
+    ) -> dict[datetime, list[SourceRow]]:
+        """读取前半小时。Args: source_object, moments, columns。"""
+        if not moments:
+            return {}
+        ct = quote_identifier(SOURCE_TIME_COLUMN)
+        selected = ", ".join(quote_identifier(col) for col in columns)
+        params = {
+            f"t{i}": to_source_time(at, self._zone)
+            for i, at in enumerate(moments)
+        }
+        slots = ", ".join(f"(CAST(:{key} AS datetime2))" for key in params)
+        table = quote_identifier(source_object)
+        # 标识符经白名单引用，时间参数由驱动绑定。
+        sql = (
+            f"SELECT events.started_at, {ct}, {selected} FROM (VALUES {slots}) "  # noqa: S608
+            f"AS events(started_at) JOIN {table} ON {ct} >= "
+            "DATEADD(minute, -30, events.started_at) "
+            f"AND {ct} < events.started_at"
+        )
+        result: dict[datetime, list[SourceRow]] = {}
+        for row in await self._query(sql, params):
+            at = row["started_at"]
+            if not isinstance(at, datetime):
+                raise SourceObjectShapeMismatch("开机时刻不是时间类型")
+            result.setdefault(to_utc(at, self._zone), []).append(
+                self._to_row(row, SOURCE_TIME_COLUMN, columns)
+            )
+        return result
+
     async def fetch_samples_through(
         self,
         *,
