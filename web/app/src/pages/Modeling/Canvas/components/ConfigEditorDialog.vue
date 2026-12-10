@@ -19,6 +19,7 @@ const props = defineProps<{
   fields: readonly FormField[]
   options: FormOptions
   isReadonly: boolean
+  upstreamRoomId?: string | undefined
 }>()
 const emit = defineEmits<{
   change: [key: string, value: unknown]
@@ -29,6 +30,7 @@ const emit = defineEmits<{
 function isHvacSource(code: string | undefined): boolean {
   return [
     'hvac_startup_events',
+    'hvac_startup_filter',
     'hvac_startup_source',
     'hvac_shutdown_source',
   ].includes(code ?? '')
@@ -83,6 +85,7 @@ function setStatus(value: ConfigStatus): void {
       <HvacSourceConfigForm
         v-else-if="props.node && isHvacSource(props.operator?.code)"
         :key="`hvac:${props.node.id}`"
+        :upstream-room-id="props.upstreamRoomId"
         :fields="props.fields"
         :config="props.node.config"
         :options="props.options"

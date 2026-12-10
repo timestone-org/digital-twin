@@ -442,6 +442,8 @@ function boundLine(
 export const CLEAN_FORMULAS = {
   bdm_source: [bdmRows],
   hvac_startup_source: [hvacStartupRows],
+  hvac_startup_events: [allStartupEvents],
+  hvac_startup_filter: [startupTrainingFilter],
   hvac_shutdown_source: [hvacShutdownRows],
   ledger_source: [windowRows],
   ledger_join: [joinMatch],
@@ -507,5 +509,26 @@ function hvacRows(
     isOpen: false,
     legend: [{ symbol: 'y', text: '训练目标，单位分钟' }],
     notes: [],
+  }
+}
+
+function allStartupEvents(context: FormulaContext): FormulaSpec {
+  const info = hvacStartupRows(context)
+  return {
+    ...info,
+    title: '批次内全部开机事件',
+    filled: null,
+    fallback: null,
+    notes: ['每次开机一行；未观测到达标时长的标签保留为空，人工排除仅作标记。'],
+  }
+}
+
+function startupTrainingFilter(context: FormulaContext): FormulaSpec {
+  return {
+    ...hvacStartupRows(context),
+    title: '筛选可训练事件',
+    notes: [
+      '零分钟是已知标签，保留；无标签事件停留在源表。其他条件由本节点参数决定。',
+    ],
   }
 }

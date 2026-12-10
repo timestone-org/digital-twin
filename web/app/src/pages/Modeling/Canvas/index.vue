@@ -112,6 +112,14 @@ const saving = useCanvasSaving(
   () => isKeepingFrames.value,
   () => config.blockReason.value,
 )
+const filterRoomId = computed(() => {
+  const node = config.node.value
+  if (node?.operator !== 'hvac_startup_filter') return undefined
+  const graph = page.graph.graph.value
+  const parent = graph.edges.find((edge) => edge.to_node === node.id)?.from_node
+  const room = graph.nodes.find((item) => item.id === parent)?.config['room_id']
+  return typeof room === 'string' ? room : undefined
+})
 useCanvasLeaveGuard(() => page.graph.isDirty.value || config.hasDraft.value)
 
 const actions = useCanvasActions({
@@ -441,6 +449,7 @@ watch(
     />
     <CanvasMenu :menu="menu.menu.value" @pick="menu.run" @close="menu.close" />
     <ConfigEditorDialog
+      :upstream-room-id="filterRoomId"
       :node="config.node.value"
       :operator="config.spec.value"
       :fields="config.fields.value"

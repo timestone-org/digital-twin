@@ -5,6 +5,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 
+from contract.modeling_report_hvac import full_events
+
 from platform_server.apps.modeling.operators import (
     CellValue,
     Frame,
@@ -404,6 +406,7 @@ def fitted_cases() -> tuple[ExecutionCase, ...]:
 
 def execution_cases() -> tuple[ExecutionCase, ...]:
     return (
+        _event_filter_case(),
         *cleaning_cases(),
         *row_cases(),
         *combination_cases(),
@@ -413,3 +416,21 @@ def execution_cases() -> tuple[ExecutionCase, ...]:
         *window_cases(),
         *fitted_cases(),
     )
+
+
+def _event_filter_case() -> ExecutionCase:
+    source = full_events(numbers([1.0, 2.0]))
+    moment = datetime(1970, 1, 1, 0, 1, tzinfo=UTC)
+    expected = Frame(
+        columns=source.columns[:2],
+        rows=((2.0, 0.0),),
+        index=(MINUTE,),
+        provenance=replace(
+            PROVENANCE,
+            since=moment,
+            until=moment,
+            observed_until=moment,
+            is_truncated=True,
+        ),
+    )
+    return unary("hvac_startup_filter", {"row_limit": 1}, source, expected)

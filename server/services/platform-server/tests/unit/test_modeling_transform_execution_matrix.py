@@ -18,7 +18,7 @@ def test_execution_matrix_covers_every_preprocess_and_feature_operator() -> (
         for spec in registry.specs()
         if spec.category in {"preprocess", "feature"}
     }
-    assert len(CASES) == len({case.code for case in CASES}) == 30
+    assert len(CASES) == len({case.code for case in CASES}) == 31
     assert {case.code for case in CASES} == expected
 
 

@@ -9,6 +9,8 @@ from pydantic import Field
 
 from platform_server.apps.modeling.operators.base import (
     CONTRACT_FRAME,
+    ColumnsByPort,
+    OperatorConfig,
     OperatorError,
     PortSpec,
 )
@@ -91,6 +93,20 @@ class HvacEventFilter(HvacFrameOutput):
         PortSpec(name="frame", label="全部开机事件", contract=CONTRACT_FRAME),
     )
     CHANGES_ROW_COUNT = True
+
+    @classmethod
+    def describe_columns(
+        cls, config: OperatorConfig, inputs: ColumnsByPort
+    ) -> ColumnsByPort:
+        del config
+        keys = inputs.get("frame")
+        return {
+            "frame": (
+                tuple(key for key in keys if key not in AUDIT_KEYS)
+                if keys is not None
+                else None
+            )
+        }
 
     def run(self, inputs: dict[str, Any]) -> dict[str, Any]:
         frame = inputs.get("frame")

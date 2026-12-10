@@ -715,8 +715,8 @@ describe('骨架表的边界', () => {
     ).toEqual([])
   })
 
-  it('56 个算子逐个都登记了', () => {
-    expect(formulaCodes()).toHaveLength(56)
+  it('58 个算子逐个都登记了', () => {
+    expect(formulaCodes()).toHaveLength(58)
     for (const code of [
       'split_dataset',
       'linear_regression',

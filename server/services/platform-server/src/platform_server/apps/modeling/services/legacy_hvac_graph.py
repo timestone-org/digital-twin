@@ -35,6 +35,7 @@ def explicit_event_filters(graph: PipelineGraph) -> PipelineGraph:
         or len(graph.edges) + count > MAX_EDGES
     ):
         raise GraphInvalid("展开旧开机筛选将超过图容量，请拆分工作流")
+    graph = _make_space(graph)
     nodes: list[GraphNode] = []
     replacements: dict[str, str] = {}
     occupied = {n.id for n in graph.nodes} | {
@@ -81,14 +82,48 @@ def _expand_node(n: GraphNode, sid: str) -> tuple[GraphNode, GraphNode]:
         k: n.config[k] for k in ("serial", "running_set") if n.config.get(k)
     }
     selected["row_limit"] = n.config.get("row_limit", 5000)
-    full = n.model_copy(update={"operator": EVENT_SOURCE, "config": config})
+    full = n.model_copy(
+        update={
+            "operator": EVENT_SOURCE,
+            "config": config,
+            "position": n.position.model_copy(
+                update={"left": n.position.left - 320}
+            ),
+        }
+    )
     gate = GraphNode(
         id=sid,
         operator=EVENT_FILTER,
         alias="开机训练样本筛选",
         config=selected,
-        position=NodePosition(
-            left=n.position.left + 220, top=n.position.top + 168
-        ),
+        position=n.position,
     )
     return full, gate
+
+
+def _make_space(graph: PipelineGraph) -> PipelineGraph:
+    """按旧源所在列预留一张卡片的水平间隔。Args: graph。"""
+    columns = sorted(
+        {n.position.left for n in graph.nodes if n.operator == STARTUP_SOURCE}
+    )
+
+    def shifted(point: NodePosition) -> NodePosition:
+        return point.model_copy(
+            update={
+                "left": point.left + 320 * sum(x <= point.left for x in columns)
+            }
+        )
+
+    nodes = [
+        n.model_copy(update={"position": shifted(n.position)})
+        for n in graph.nodes
+    ]
+    observations = graph.observations
+    if observations is not None:
+        observations = [
+            o.model_copy(update={"position": shifted(o.position)})
+            for o in observations
+        ]
+    return graph.model_copy(
+        update={"nodes": nodes, "observations": observations}
+    )

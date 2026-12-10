@@ -16,7 +16,11 @@ def test_old_source_becomes_full_source_and_one_idempotent_filter() -> None:
             "row_limit": 141,
         },
     }
-    clean = {"id": "event_filter_1", "operator": "fill_missing"}
+    clean = {
+        "id": "event_filter_1",
+        "operator": "fill_missing",
+        "position": {"left": 320, "top": 0},
+    }
     edge = {
         "id": "events_to_filter_1",
         "from_node": "s",
@@ -34,6 +38,11 @@ def test_old_source_becomes_full_source_and_one_idempotent_filter() -> None:
     assert gate.operator == "hvac_startup_filter"
     assert gate.config == {"running_set": ["K01", "K02"], "row_limit": 141}
     assert gate.id != "event_filter_1"
+    assert gate.position.left - full.position.left >= 320
+    assert (
+        converted.nodes[-1].position.left
+        == clean.get("position", {}).get("left", 0) + 320
+    )
     assert [(e.from_node, e.to_node) for e in converted.edges] == [
         ("s", gate.id),
         (gate.id, "event_filter_1"),
