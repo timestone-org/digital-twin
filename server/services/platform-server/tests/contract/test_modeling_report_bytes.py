@@ -11,6 +11,7 @@ from contract.modeling_report_families import family_loads
 from contract.modeling_report_postprocess import (
     compliance_inputs,
     postprocess_loads,
+    scored_row,
 )
 from contract.modeling_report_sources import source_frames, source_loads
 from contract.modeling_report_tabular import lookup_frame, tabular_loads
@@ -214,7 +215,7 @@ def _scored(rows: int, *, classes: int = 0, has_proba: bool = False) -> Frame:
             FrameColumn(key="y_proba", name="正类概率", dtype=DTYPE_NUMBER)
         )
     body = tuple(
-        _scored_row(row, classes=classes, has_proba=has_proba)
+        scored_row(row, classes=classes, has_proba=has_proba)
         for row in range(rows)
     )
     return Frame(
@@ -222,21 +223,6 @@ def _scored(rows: int, *, classes: int = 0, has_proba: bool = False) -> Frame:
         rows=body,
         index=_moments(rows, has_gaps=False),
     )
-
-
-def _scored_row(
-    row: int, *, classes: int, has_proba: bool
-) -> tuple[CellValue, ...]:
-    """打分帧的一行。概率那一路把 1000 个不同的概率值都摆出来。
-
-    Args: row, classes, has_proba。
-    """
-    if classes:
-        return (float(row % classes), float(row * 7 // 3 % classes))
-    if has_proba:
-        chance = (row * 37 % 1000) / 1000.0
-        return (float(row % 2), 1.0 if chance >= 0.5 else 0.0, chance)
-    return (float(row) + 0.5, float(row) * 1.001 - 0.7)
 
 
 @cache
