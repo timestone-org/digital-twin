@@ -1,12 +1,11 @@
 /**
- * @fileoverview 指标口径表：中文名、单位、分档，以及「按列名建的键不查这张表」
+ * @fileoverview 指标口径表：中文名、单位、说明，以及「按列名建的键不查这张表」
  * 那道开关（设计规格 R-34）。
  */
 import { describe, expect, it } from 'vitest'
 
 import {
-  bandHintOf,
-  bandOf,
+  metricHintOf,
   labelOf,
   metricSpaceOf,
   unitOf,
@@ -47,22 +46,13 @@ describe('指标的中文名', () => {
   })
 })
 
-describe('那句口径说明', () => {
-  it('无量纲的分数波动说的是「没有公认的好坏线」，不是量纲', () => {
-    expect(bandHintOf('score_std')).toBe('这个数没有公认的好坏线')
-  })
-
-  it('跟着目标列量纲走的那些数说的才是量纲', () => {
-    expect(bandHintOf('rmse')).toContain('量纲')
-    expect(bandHintOf('residual_p95')).toContain('量纲')
-  })
-
-  it('没登记的指标也不许被说成「取决于量纲」', () => {
-    expect(bandHintOf('someday_metric')).toBe('这个数没有公认的好坏线')
-  })
-
-  it('有阈值的指标把两道界连单位一起写出来', () => {
-    expect(bandHintOf('mape')).toBe('≤ 10% 算好，≤ 20% 算一般')
+describe('指标说明', () => {
+  it('说明指标含义和单位，不按阈值给读数分档', () => {
+    expect(metricHintOf('r2')).toContain('决定系数')
+    expect(metricHintOf('mape')).toContain('平均绝对百分比误差')
+    expect(metricHintOf('rmse')).toContain('单位与预测目标相同')
+    expect(metricHintOf('score_std')).toContain('标准差')
+    expect(metricHintOf('someday_metric')).toBe('')
   })
 })
 
@@ -80,16 +70,11 @@ describe('键空间', () => {
   })
 })
 
-describe('列名语境不查阈值表与单位表', () => {
+describe('列名与指标名同名', () => {
   // ⚠ 某一列恰好叫 mape 时，无量纲的 ΔR²=0.12 会被印成「0.12%」（规格 R-34）
   it('一列叫 mape 的重要性值不带百分号', () => {
     expect(unitOf('mape', 'column')).toBe('')
     expect(unitOf('mape')).toBe('%')
-  })
-
-  it('一列叫 r2 的重要性值不被套上 R² 的阈值', () => {
-    expect(bandOf('r2', 0.95, 'column')).toBe('unknown')
-    expect(bandOf('r2', 0.95)).toBe('good')
   })
 
   it('列名原样显示，不被换成指标的中文名', () => {
@@ -97,23 +82,7 @@ describe('列名语境不查阈值表与单位表', () => {
     expect(labelOf('mape')).toBe('MAPE')
   })
 
-  it('列名不配那句阈值说明', () => {
-    expect(bandHintOf('r2', 'column')).toBe('')
-  })
-})
-
-describe('分档', () => {
-  it('越小越好的指标按它自己的方向判', () => {
-    expect(bandOf('mape', 8)).toBe('good')
-    expect(bandOf('mape', 15)).toBe('fair')
-    expect(bandOf('mape', 30)).toBe('poor')
-  })
-
-  it('无定义的值不给颜色', () => {
-    expect(bandOf('r2', null)).toBe('unknown')
-  })
-
-  it('没有阈值口径的指标一律不给颜色', () => {
-    expect(bandOf('mae', 3)).toBe('unknown')
+  it('列名不配指标说明', () => {
+    expect(metricHintOf('r2', 'column')).toBe('')
   })
 })
