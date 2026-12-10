@@ -14,11 +14,20 @@ import {
 import { describeError } from '@/composables/useAsyncList'
 import { useRacedFetch } from '@/composables/useRacedFetch'
 
+import {
+  hasSampleSplit,
+  readRunSamples,
+  type RunSamples,
+} from '../../scripts/runSamples'
+
 function createState() {
   return {
     run: shallowRef<ModelingRun | null>(null),
     node: shallowRef<ModelingNodeRun | null>(null),
     nodeId: ref(''),
+    samples: shallowRef<RunSamples | null>(null),
+    sampleError: ref(''),
+    sampleRead: useRacedFetch(),
     operators: shallowRef<readonly ModelingOperator[]>([]),
     loading: ref(false),
     error: ref(''),
@@ -48,6 +57,9 @@ function preferredNode(run: ModelingRun, preferred: string): string {
 }
 function clearRun(state: State): void {
   state.runRead.cancel()
+  state.sampleRead.cancel()
+  state.samples.value = null
+  state.sampleError.value = ''
   state.nodeRead.cancel()
   state.run.value = null
   state.node.value = null
@@ -63,6 +75,24 @@ function clearAll(state: State): void {
   state.operators.value = []
   state.catalogError.value = ''
 }
+function loadSamples(
+  state: State,
+  run: ModelingRun,
+  node: ModelingNodeRun,
+): void {
+  if (state.samples.value || !hasSampleSplit(run)) return
+  state.sampleError.value = ''
+  void state.sampleRead.run((signal) => readRunSamples(run, signal, node), {
+    ok: (counts) => {
+      state.samples.value = counts
+    },
+    fail: (cause) => {
+      state.sampleError.value = describeError(cause)
+    },
+    settled: () => {},
+  })
+}
+
 async function loadNode(state: State, nodeId: string): Promise<void> {
   state.nodeRead.cancel()
   state.node.value = null
@@ -77,6 +107,7 @@ async function loadNode(state: State, nodeId: string): Promise<void> {
     {
       ok: (result) => {
         state.node.value = result
+        loadSamples(state, run, result)
       },
       fail: (caught) => {
         state.nodeError.value = describeError(caught)

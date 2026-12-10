@@ -39,7 +39,7 @@ describe('派发', () => {
     })
     const list = wrapper.get('.dt-ml-metrics__list')
     expect(list.text()).toContain('0.128')
-    expect(list.text()).toContain('8.4%')
+    expect(list.text()).toContain('8.400%')
     expect(list.find('.dt-tag').exists()).toBe(false)
     expect(list.html()).not.toContain('算好')
   })

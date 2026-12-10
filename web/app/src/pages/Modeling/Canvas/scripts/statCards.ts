@@ -1,7 +1,7 @@
 /** @fileoverview 将评估指标映射为卡片读数和缺值说明。 */
 import type { MetricSpace } from './metricBands'
 import { metricHintOf, labelOf, unitOf } from './metricBands'
-import { niceNumber } from './numbers'
+import { metricNumber, niceNumber } from './numbers'
 
 /** ② 区最多摆几张卡；再多要标注截断（规格 §3.2）。 */
 export const MAX_STAT_CARDS = 8
@@ -35,9 +35,12 @@ export interface StatCardView {
 }
 
 /** 一个读数印成什么。Args: item。 */
-function textOf(item: StatItem): string {
+function textOf(item: StatItem, space: MetricSpace): string {
   if (item.text !== undefined && item.text !== '') return item.text
-  return item.value === null ? UNDEFINED_TEXT : niceNumber(item.value)
+  if (item.value === null) return UNDEFINED_TEXT
+  return space === 'column'
+    ? niceNumber(item.value)
+    : metricNumber(item.key, item.value)
 }
 
 function cardOf(item: StatItem, space: MetricSpace): StatCardView {
@@ -49,7 +52,7 @@ function cardOf(item: StatItem, space: MetricSpace): StatCardView {
       item.label !== undefined && item.label !== ''
         ? item.label
         : labelOf(item.key, space),
-    text: textOf(item),
+    text: textOf(item, space),
     unit: isUndefined ? '' : unitOf(item.key, space),
     hint,
     isUndefined,

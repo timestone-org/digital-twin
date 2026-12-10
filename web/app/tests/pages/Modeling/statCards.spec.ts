@@ -32,7 +32,7 @@ describe('指标卡不显示评级', () => {
     expect(wrapper.findAllComponents(DtTag)).toHaveLength(0)
     expect(
       wrapper.findAllComponents(DtDigits).map((item) => item.props('value')),
-    ).toEqual(['-0.15', '0.8', '0.4', '8.4'])
+    ).toEqual(['-0.150', '0.8', '0.4', '8.400'])
     expect(wrapper.get('.dt-ml-stats__unit').text()).toBe('%')
   })
 
@@ -57,7 +57,7 @@ describe('指标卡不显示评级', () => {
 })
 
 describe('读数', () => {
-  it('中文名与单位都取自口径表，数走 niceNumber', () => {
+  it('中文名与单位都取自口径表，回归指标按统一精度显示', () => {
     const wrapper = cardsOf(REGRESSION)
     const names = wrapper.findAll('.dt-ml-stats__name').map((one) => one.text())
     const reads = wrapper
@@ -70,7 +70,7 @@ describe('读数', () => {
       'MAE',
       'MAPE',
     ])
-    expect(reads).toEqual(['0.9312', '3.4157', '2.6', '8.4'])
+    expect(reads).toEqual(['0.931', '3.416', '2.600', '8.400'])
     expect(
       wrapper.findAll('.dt-ml-stats__unit').map((one) => one.text()),
     ).toEqual(['%'])
@@ -154,7 +154,7 @@ describe('退化', () => {
   it('全是 0 时照实印 0，不当成无定义', () => {
     const wrapper = cardsOf([{ key: 'residual_mean', value: 0 }])
 
-    expect(wrapper.findComponent(DtDigits).props('value')).toBe('0')
+    expect(wrapper.findComponent(DtDigits).props('value')).toBe('0.000')
     expect(wrapper.find('.dt-ml-stats__value--none').exists()).toBe(false)
   })
 

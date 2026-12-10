@@ -67,6 +67,7 @@ const SPECS: Record<string, MetricSpec> = {
     hint: '独立验证样本的异常占比，按 0–1 表示；它不是检测准确率',
   },
   mae: { label: 'MAE', hint: '平均绝对误差，单位与预测目标相同' },
+  mse: { label: 'MSE', hint: '均方误差，单位为预测目标单位的平方' },
   rmse: { label: 'RMSE', hint: '均方根误差，单位与预测目标相同' },
   max_error: { label: '最大误差', hint: SCALED },
   residual_mean: { label: '偏均值', hint: SCALED },

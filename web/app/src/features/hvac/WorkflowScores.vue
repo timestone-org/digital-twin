@@ -3,7 +3,7 @@
 import { computed, defineAsyncComponent, ref } from 'vue'
 import { DtButton } from '@dt/ui'
 import { formatMinuteStamp } from '@/utils/datetime'
-import { formatMse } from './modelView'
+import { metricNumber } from '@/pages/Modeling/Canvas/scripts/numbers'
 import type { WorkflowEvaluation } from './workflowEvaluation'
 
 const RunResultsDialog = defineAsyncComponent(
@@ -18,11 +18,9 @@ const opened = ref(false)
 const metrics = computed(() => props.result.version.metrics)
 const mse = computed(() => {
   const { mse, rmse } = metrics.value
-  return formatMse(mse ?? (rmse == null ? null : rmse ** 2))
+  const value = metricNumber('mse', mse ?? (rmse == null ? null : rmse ** 2))
+  return value === '—' ? value : value + ' 分钟²'
 })
-function decimal(value: number | null | undefined) {
-  return value != null && Number.isFinite(value) ? value.toFixed(3) : '—'
-}
 function events(value: number | null) {
   return value === null ? '—' : value + ' 次'
 }
@@ -33,7 +31,7 @@ function events(value: number | null) {
       <div>
         <dt class="text-sm text-text-secondary">预测与实际平均相差</dt>
         <dd class="m-0 mt-2 text-3xl font-semibold text-accent-on-surface">
-          {{ decimal(metrics.mae)
+          {{ metricNumber('mae', metrics.mae)
           }}<span v-if="metrics.mae != null" class="ml-1 text-base"> 分钟</span>
         </dd>
       </div>
@@ -61,7 +59,7 @@ function events(value: number | null) {
         <div>
           <dt class="text-sm text-text-secondary">决定系数 R²</dt>
           <dd class="m-0 mt-1 text-xl font-semibold">
-            {{ decimal(metrics.r2) }}
+            {{ metricNumber('r2', metrics.r2) }}
           </dd>
           <dd class="m-0 mt-1 text-xs text-text-secondary">
             越接近 1，预测越能反映实际用时的变化。

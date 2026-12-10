@@ -11,7 +11,7 @@ import {
   metricSpaceOf,
   unitOf,
 } from '../scripts/metricBands'
-import { niceNumber } from '../scripts/numbers'
+import { metricNumber } from '../scripts/numbers'
 import type { MetricsPreview } from '../scripts/preview'
 
 import ClassificationMetricsView from './ClassificationMetricsView.vue'
@@ -124,7 +124,9 @@ const cards = computed(() =>
           key,
           label: labelOf(key),
           text:
-            value === null ? '无定义' : `${niceNumber(value)}${unitOf(key)}`,
+            value === null
+              ? '无定义'
+              : `${metricNumber(key, value)}${unitOf(key)}`,
           hint: metricHintOf(key),
         })),
 )

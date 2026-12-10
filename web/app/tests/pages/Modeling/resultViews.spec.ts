@@ -355,10 +355,10 @@ describe('评估结果', () => {
     expect(wrapper.text()).toContain('无定义')
   })
 
-  it('MAPE 按百分数显示，阈值也按百分数判', () => {
+  it('MAPE 按百分数显示并保留三位小数', () => {
     const wrapper = mount(ResultView, { props: { payload: METRICS } })
 
-    expect(wrapper.text()).toContain('8%')
+    expect(wrapper.text()).toContain('8.000%')
   })
 })
 
