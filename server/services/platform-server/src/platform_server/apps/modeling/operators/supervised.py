@@ -327,9 +327,7 @@ def _check_budget(
     limit = (
         MAX_KERNEL_ROWS
         if config.algorithm in {"svr", "svc"}
-        else MAX_MLP_ROWS
-        if config.algorithm == "mlp"
-        else MAX_TRAIN_ROWS
+        else MAX_MLP_ROWS if config.algorithm == "mlp" else MAX_TRAIN_ROWS
     )
     if frame.row_count * len(keys) > MAX_TRAIN_CELLS:
         raise OperatorError("训练矩阵超过 1280 万个特征值，请减少行数或列数")

@@ -485,9 +485,11 @@ def _row(
     """列序与现有空调特征向量一致。Args: sample, units, timezone, positions。"""
     conditions, minutes = sample
     values = build_row(
-        conditions
-        if raw
-        else prediction_conditions(conditions, should_keep_idle=False),
+        (
+            conditions
+            if raw
+            else prediction_conditions(conditions, should_keep_idle=False)
+        ),
         units=units,
         timezone=timezone,
     )

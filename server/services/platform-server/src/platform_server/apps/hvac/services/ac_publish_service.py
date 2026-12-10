@@ -245,9 +245,11 @@ def live_conditions(live: LiveReadingsOut) -> RecommendIn | None:
                 {
                     **values,
                     "sampled_at": unit.sampled_at,
-                    "raw_values": unit.raw_values.model_dump()
-                    if unit.raw_values
-                    else None,
+                    "raw_values": (
+                        unit.raw_values.model_dump()
+                        if unit.raw_values
+                        else None
+                    ),
                     "raw_sampled_at": unit.raw_sampled_at,
                 }
             )

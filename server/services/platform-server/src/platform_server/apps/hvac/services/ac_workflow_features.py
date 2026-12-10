@@ -74,11 +74,13 @@ def workflow_features(
         key=lambda unit: unit.serial,
     )
     values = build_row(
-        conditions
-        if is_complete_startup
-        else prediction_conditions(
-            conditions,
-            should_keep_idle="instant_compliance" in columns,
+        (
+            conditions
+            if is_complete_startup
+            else prediction_conditions(
+                conditions,
+                should_keep_idle="instant_compliance" in columns,
+            )
         ),
         units=units,
         timezone=configuration.timezone,

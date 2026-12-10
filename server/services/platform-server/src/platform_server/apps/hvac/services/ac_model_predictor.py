@@ -300,9 +300,11 @@ def _conditions_of(
         running_set=tuple(running),
         idle_minutes=payload.idle_minutes,
         raw_readings={
-            serial: reading.raw_values
-            if reading.raw_values is not None
-            else _numeric_input(reading)
+            serial: (
+                reading.raw_values
+                if reading.raw_values is not None
+                else _numeric_input(reading)
+            )
             for serial, reading in payload.readings.items()
             if _in_window(
                 reading.raw_sampled_at or reading.sampled_at,
