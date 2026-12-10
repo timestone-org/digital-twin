@@ -7,6 +7,7 @@
 from platform_server.apps.hvac import errors
 from platform_server.apps.hvac.datasets import (
     DATASET_RAW_MINUTE,
+    OUTDOOR_METRICS,
     find_dataset,
     metric_keys,
 )
@@ -15,7 +16,6 @@ from platform_server.apps.hvac.schemas import (
     PredictReadingsIn,
     RawSampleOut,
 )
-from platform_server.apps.hvac.services.ac_live_readings import LIVE_METRICS
 
 # 设计文档 §7 登记的码，改一个都要先改这里
 EXPECTED_CODES = {
@@ -54,9 +54,14 @@ def test_every_metric_field_accepts_a_null_reading() -> None:
 
 def test_the_live_reading_fields_match_the_metrics_fetched_for_them() -> None:
     # ⚠ 对外字段名与取数列名各写一份：漂了不报错，只会让那一格永远为空
-    assert tuple(LiveReadingValuesOut.model_fields) == LIVE_METRICS
-    assert tuple(PredictReadingsIn.model_fields) == LIVE_METRICS
-    assert set(LIVE_METRICS) <= set(catalog_metrics())
+    metrics = set(catalog_metrics()) | {item.key for item in OUTDOOR_METRICS}
+    assert set(LiveReadingValuesOut.model_fields) == metrics
+    assert tuple(PredictReadingsIn.model_fields) == (
+        "sampled_at",
+        "raw_sampled_at",
+        "raw_values",
+        *LiveReadingValuesOut.model_fields,
+    )
 
 
 def test_each_error_code_matches_the_designed_number_and_status() -> None:

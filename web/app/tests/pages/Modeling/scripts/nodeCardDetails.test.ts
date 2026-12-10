@@ -11,7 +11,7 @@ import { backendResults, freshCatalog } from '@/testing/modelingCatalogProbe'
 import { fieldsOf } from '@/features/modeling-config/scripts/schemaForm'
 
 describe('算子卡片呈现', () => {
-  it('58 个算子的配置项和结果都能在真实目录上解析', async () => {
+  it('59 个算子的配置项和结果都能在真实目录上解析', async () => {
     const catalog = await freshCatalog()
     expect(Object.keys(CARD_CONFIG_FIELDS).sort()).toEqual(
       catalog.map((one) => one.operator.code).sort(),
@@ -46,7 +46,7 @@ describe('算子卡片呈现', () => {
       })),
     )
     expect(actual.errors).toEqual([])
-    expect(actual.results).toHaveLength(58)
+    expect(actual.results).toHaveLength(59)
     for (const result of actual.results) {
       const shown = cardResultsOf(
         {

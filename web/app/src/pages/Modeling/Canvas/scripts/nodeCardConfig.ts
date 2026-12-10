@@ -79,6 +79,7 @@ export const CARD_CONFIG_FIELDS: Readonly<Record<string, readonly string[]>> = {
   clustering_analysis: ['algorithm', 'columns'],
   energy_rules: ['kind', 'fields'],
   clamp_prediction: ['lower upper'],
+  hvac_compliance_zero: [],
   replace_prediction: ['op threshold', 'value'],
   round_prediction: ['decimals', 'mode'],
   describe_stats: ['columns', 'ddof'],
@@ -243,6 +244,8 @@ export function cardConfigOf(
   spec: ModelingOperator | undefined,
 ): CardFact[] {
   if (!spec) return []
+  if (node.operator === 'hvac_compliance_zero')
+    return [{ label: '开机前已达标', value: '输出 0 分钟' }]
   const all = fieldsOf(spec.config_schema)
   const config = { ...defaultsOf(all), ...node.config }
   const fields = new Map(
