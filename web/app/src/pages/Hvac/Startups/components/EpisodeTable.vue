@@ -19,7 +19,7 @@ import type { EpisodeRow } from '../scripts/startupView'
 // 不固定的话一条长排除原因就把表撑宽，操作列被挤出视口且看不到滚动条
 const COLUMNS: readonly DtDataColumn[] = [
   { key: 'started', label: '起始时刻', width: '10rem', card: 'title' },
-  { key: 'combination', label: '运行组合', width: '12rem', card: 'meta' },
+  { key: 'combination', label: '运行组合', width: '11rem', card: 'meta' },
   { key: 'duration', label: '达标时长', width: '6.5rem', align: 'right' },
   { key: 'outcome', label: '结果', width: '7rem' },
   { key: 'state', label: '排除' },
@@ -61,7 +61,7 @@ const emit = defineEmits<{
       :rows="props.rows"
       :loading="props.loading"
       :error="props.error"
-      :layout="{ toggle: false, minWidth: '48rem', fixedLayout: true }"
+      :layout="{ toggle: false, minWidth: '47rem', fixedLayout: true }"
       :empty="{
         title: '这个房间还没有开机事件',
         hint: '换一个房间，或先跑一次抽取。',

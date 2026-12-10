@@ -35,7 +35,13 @@ export interface SampleRow {
  */
 export function toSampleColumns(metrics: readonly AcMetric[]): SampleColumn[] {
   return [
-    { key: 'ts', slot: 'cell-ts', label: '时刻', width: '12rem' },
+    {
+      key: 'ts',
+      slot: 'cell-ts',
+      label: '时刻',
+      width: '12rem',
+      sticky: 'start',
+    },
     ...metrics.map((metric) => ({
       key: metric.key,
       slot: `cell-${metric.key}` as const,

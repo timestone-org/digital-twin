@@ -134,20 +134,20 @@ async function save(): Promise<void> {
         :options="roomOptions"
       />
       <DtNotice
-        class="col-span-full"
         v-if="workshopId !== '' && rooms.length === 0"
+        class="col-span-full"
         intent="warning"
       >
         这个车间下还没有房间，请先到「空间配置」建一个。
       </DtNotice>
       <DtNotice
-        class="col-span-full"
         v-if="isWorkshopListPartial"
+        class="col-span-full"
         intent="warning"
       >
         {{ PARTIAL_WORKSHOPS_HINT }}
       </DtNotice>
-      <DtNotice class="col-span-full" v-if="error" intent="danger">{{
+      <DtNotice v-if="error" class="col-span-full" intent="danger">{{
         error
       }}</DtNotice>
     </form>
