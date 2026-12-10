@@ -202,7 +202,7 @@ async function publishNow(): Promise<void> {
 </script>
 
 <template>
-  <div class="flex min-w-0 flex-col gap-3">
+  <div class="flex w-full min-w-0 max-w-6xl flex-col gap-4">
     <!-- ⚠ 没训练成功过的模型照样能存绑定并自动下发，写进点位的却是「无预测」
          占位值与 -1；必须说在前面 -->
     <DtNotice
@@ -230,7 +230,7 @@ async function publishNow(): Promise<void> {
 
     <!-- 下发目标：实例、开关与心跳收在一条里，它们回答的是同一个问题 -->
     <section
-      class="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-md border border-border-subtle p-3"
+      class="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border border-border-subtle bg-surface-raised p-4"
     >
       <label class="flex items-center gap-2">
         <span class="shrink-0 text-xs text-text-disabled">实例</span>
@@ -273,10 +273,10 @@ async function publishNow(): Promise<void> {
          目标、类型与选择器在行与行之间才对得齐 -->
     <section
       v-if="state.draft.value.instanceId"
-      class="flex flex-col gap-2 rounded-md border border-border-subtle p-3"
+      class="flex flex-col gap-2 rounded-lg border border-border-subtle bg-surface-raised p-4"
     >
       <div class="flex items-center justify-between gap-2">
-        <span class="text-xs text-text-disabled">点位绑定</span>
+        <span class="text-base font-semibold text-text-primary">点位绑定</span>
         <span
           v-if="hasStartup(mode)"
           class="text-2xs"
@@ -308,22 +308,21 @@ async function publishNow(): Promise<void> {
         >
       </p>
       <div
-        class="grid items-center gap-x-3 gap-y-1.5"
-        style="
-          grid-template-columns: minmax(5rem, max-content) max-content minmax(
-              8rem,
-              18rem
-            );
-        "
+        class="mt-1 grid grid-cols-[minmax(10rem,1fr)_9rem_minmax(16rem,2fr)] items-center gap-x-4 gap-y-3"
       >
+        <span class="text-xs text-text-secondary">预测内容</span>
+        <span class="text-xs text-text-secondary">数据类型</span>
+        <span class="text-xs text-text-secondary">OPC UA 点位</span>
         <template
           v-for="row in rows"
           :key="state.draft.value.instanceId + row.key"
         >
-          <span class="truncate font-mono text-xs text-text-primary">
+          <span class="break-all font-mono text-sm text-text-primary">
             {{ row.target }}
           </span>
-          <DtTag mono size="sm">{{ row.dataType }}</DtTag>
+          <DtTag class="justify-self-start" mono size="sm">{{
+            row.dataType
+          }}</DtTag>
           <DirectorySelect
             size="sm"
             :model-value="row.nodeId"
@@ -345,7 +344,7 @@ async function publishNow(): Promise<void> {
 
     <section
       v-if="hasStartup(mode) && orphans.length > 0"
-      class="flex flex-col gap-1 rounded-md border border-border-subtle p-3"
+      class="flex flex-col gap-1 rounded-lg border border-border-subtle bg-surface-raised p-4"
     >
       <span class="text-xs text-state-warning">
         已落空的绑定
@@ -364,16 +363,18 @@ async function publishNow(): Promise<void> {
 
     <div class="flex flex-wrap items-center gap-2">
       <DtButton
+        class="mr-auto"
         size="sm"
+        variant="ghost"
+        intent="danger"
         :disabled="
           !state.isPublicationConfirmed.value ||
-          !state.isDirty.value ||
-          state.isSaving.value ||
-          state.draft.value.instanceId === ''
+          state.saved.value === null ||
+          state.isSaving.value
         "
-        @click="save"
+        @click="unbind"
       >
-        保存绑定
+        解绑
       </DtButton>
       <DtButton
         size="sm"
@@ -392,18 +393,16 @@ async function publishNow(): Promise<void> {
         立刻下发一次
       </DtButton>
       <DtButton
-        class="ml-auto"
         size="sm"
-        variant="ghost"
-        intent="danger"
         :disabled="
           !state.isPublicationConfirmed.value ||
-          state.saved.value === null ||
-          state.isSaving.value
+          !state.isDirty.value ||
+          state.isSaving.value ||
+          state.draft.value.instanceId === ''
         "
-        @click="unbind"
+        @click="save"
       >
-        解绑
+        保存绑定
       </DtButton>
     </div>
 

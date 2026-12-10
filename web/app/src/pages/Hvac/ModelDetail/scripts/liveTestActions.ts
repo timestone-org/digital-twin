@@ -146,7 +146,9 @@ async function runRecommend(
       state.resultBlind.value = Object.keys(readings).length === 0
       state.appliedReadings.value = JSON.stringify(readings)
       state.resultEdited.value =
-        edited || state.manualAt.value !== null || idle !== undefined
+        edited ||
+        state.manualAt.value !== null ||
+        idle !== (live?.idle_minutes ?? undefined)
       state.appliedIdle.value = idle
     },
     fail: (caught) => {

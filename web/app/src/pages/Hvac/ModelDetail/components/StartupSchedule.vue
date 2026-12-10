@@ -33,7 +33,7 @@ const starts = computed(() => {
 <template>
   <div
     v-if="chosen"
-    class="flex flex-col gap-2 rounded border border-border-subtle p-3"
+    class="grid items-center gap-3 rounded-md border border-border-subtle p-3 sm:grid-cols-[minmax(15rem,1fr)_1fr]"
   >
     <DtDateTimeInput
       v-model="target"

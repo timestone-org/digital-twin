@@ -54,7 +54,7 @@ onBeforeUnmount(request.cancel)
   </DtButton>
   <fieldset
     v-else
-    class="flex flex-col gap-2 rounded-md border border-border-subtle p-3"
+    class="m-0 grid w-full min-w-0 gap-3 rounded-md border border-border-subtle bg-surface-sunken p-3"
   >
     <legend class="px-1 text-sm">选择同时启动的机组</legend>
     <DtNotice v-if="error" intent="danger">
@@ -64,7 +64,10 @@ onBeforeUnmount(request.cancel)
       正在读取房间机组…
     </span>
     <span v-else-if="!choices.length" class="text-sm">这个房间尚无机组。</span>
-    <div v-else class="flex flex-wrap gap-3">
+    <div
+      v-else
+      class="grid grid-cols-[repeat(auto-fit,minmax(min(100%,10rem),1fr))] gap-3"
+    >
       <DtCheckbox
         v-for="unit in choices"
         :key="unit.serial"
@@ -77,7 +80,7 @@ onBeforeUnmount(request.cancel)
         @update:model-value="toggle(unit.serial, $event)"
       />
     </div>
-    <div class="flex gap-2">
+    <div class="flex items-center justify-end gap-2">
       <DtButton size="sm" :disabled="!picked.length" @click="add">
         加入组合
       </DtButton>

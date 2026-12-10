@@ -134,6 +134,24 @@ async function toggleTuning(on: boolean): Promise<void> {
 }
 
 describe('打开即出结果', () => {
+  it.each([0, 30])(
+    '自动读取到全停 %i 分钟时仅在手动修改后显示调整标记',
+    async (idle) => {
+      vi.mocked(hvac.getRoomLiveReadings).mockResolvedValue({
+        ...liveReadings(),
+        idle_minutes: idle,
+      })
+      await open()
+      expect(bodyText()).not.toContain('已手动调整')
+      await typeNumber(0, '40')
+      await click('按调整后条件重算')
+      expect(bodyText()).toContain('已手动调整')
+      await typeNumber(0, String(idle))
+      await click('按调整后条件重算')
+      expect(bodyText()).not.toContain('已手动调整')
+    },
+  )
+
   it('取数与推荐各发一次，结果卡直接摆出来', async () => {
     await open()
     expect(hvac.getRoomLiveReadings).toHaveBeenCalledWith('r1')

@@ -59,12 +59,12 @@ const options = computed(() => [
 ])
 const read = useRacedFetch()
 const keyOf = (group: string[]) => JSON.stringify([...group].sort())
+const selectedKeys = computed(() => new Set(chosen.value.map(keyOf)))
 function add(group: string[]): void {
   const key = keyOf(group)
   if (!offered.value.some((item) => keyOf(item) === key))
     offered.value.push(group)
-  if (!chosen.value.some((item) => keyOf(item) === key))
-    chosen.value.push(group)
+  if (!selectedKeys.value.has(key)) chosen.value.push(group)
 }
 function pick(group: string[], checked: boolean): void {
   if (checked) add(group)
@@ -200,11 +200,11 @@ onBeforeUnmount(read.cancel)
     :model-value="true"
     :title="run ? '采用工作流版本' : '绑定工作流并训练'"
     :description="workflowName"
-    width="36rem"
+    :width="!destination && offered.length > 4 ? '48rem' : '36rem'"
     @update:model-value="!saving && emit('close')"
   >
     <DtPageState v-if="loading" :loading="true" :empty="false" />
-    <div v-else class="flex flex-col gap-3">
+    <div v-else class="grid min-w-0 gap-4">
       <DtNotice v-if="error" intent="danger" role="alert">
         {{ error }}
         <DtButton v-if="!frozen" variant="ghost" size="sm" @click="load">
@@ -218,6 +218,16 @@ onBeforeUnmount(read.cancel)
           :options="options"
           :disabled="saving"
         />
+        <p
+          v-if="destination"
+          class="m-0 rounded-md bg-surface-sunken px-3 py-2 text-xs text-text-secondary"
+        >
+          {{
+            run
+              ? '采用后，这份配置将使用所选训练版本进行预测。'
+              : '将使用所选工作流重新训练这份配置。'
+          }}
+        </p>
         <DtInput
           v-if="!destination"
           v-model="name"
@@ -226,8 +236,21 @@ onBeforeUnmount(read.cancel)
           required
           maxlength="64"
         />
-        <fieldset v-if="!destination && frozen.startup" :disabled="saving">
-          <legend class="mb-2 text-sm font-medium">用于推荐的开机组合</legend>
+        <fieldset
+          v-if="!destination && frozen.startup"
+          class="m-0 min-w-0 border-0 p-0"
+          :disabled="saving"
+        >
+          <legend
+            class="mb-2 flex w-full items-center justify-between gap-2 text-sm font-medium"
+          >
+            用于推荐的开机组合
+            <span
+              v-if="!frozen.sets.length && offered.length"
+              class="text-xs tabular-nums text-text-secondary"
+              >已选 {{ chosen.length }} / {{ offered.length }} 组</span
+            >
+          </legend>
           <p v-if="frozen.sets.length" class="text-sm text-text-secondary">
             {{ chosen.map((item) => item.join(' + ')).join('、') }}
           </p>
@@ -235,13 +258,25 @@ onBeforeUnmount(read.cancel)
             <DtNotice v-if="warnings" intent="warning">
               {{ warnings }}
             </DtNotice>
-            <DtCheckbox
-              v-for="group in offered"
-              :key="keyOf(group)"
-              :label="group.join(' + ')"
-              :model-value="chosen.some((item) => keyOf(item) === keyOf(group))"
-              @update:model-value="pick(group, $event)"
-            />
+            <div
+              v-if="offered.length"
+              class="mb-3 grid max-h-[min(35vh,20rem)] gap-2 overflow-y-auto p-1"
+              :class="offered.length > 4 ? 'grid-cols-2' : 'grid-cols-1'"
+            >
+              <DtCheckbox
+                v-for="group in offered"
+                :key="keyOf(group)"
+                class="min-h-9 min-w-0 rounded-md border px-3 py-2 text-sm"
+                :class="
+                  selectedKeys.has(keyOf(group))
+                    ? 'border-accent-primary bg-accent-primary/10'
+                    : 'border-border-subtle hover:bg-surface-raised'
+                "
+                :label="group.join(' + ')"
+                :model-value="selectedKeys.has(keyOf(group))"
+                @update:model-value="pick(group, $event)"
+              />
+            </div>
             <PlanCombination :room-id="roomId" @add="add" />
           </template>
         </fieldset>
