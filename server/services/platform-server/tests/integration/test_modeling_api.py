@@ -36,6 +36,7 @@ from integration.modeling_helpers import (
 from lib.utils.ids import uuid7
 from lib.utils.timeutils import utcnow
 from platform_server.apps.dataset.models import DatasetRecord
+from platform_server.apps.modeling.operators import registry
 
 pytestmark = pytest.mark.requires_postgres
 
@@ -54,8 +55,6 @@ SLOPE_LOAD = 3.0
 INTERCEPT = 5.0
 ROWS = 120
 STEP_MS = 3_600_000
-# 算子目录里有几个。⚠ 与契约用例里那份写死的名单同源，加算子两处都要改
-CATALOG_SIZE = 56
 # 示例图的节点数与边数。⚠ 与目录大小**分开**：两者一度都是 6，共用一个常量
 # 之后，加一个算子会让「图存回来对不对」跟着目录一起红，而它根本没变
 LINEAR_GRAPH_NODES = 6
@@ -126,9 +125,13 @@ async def test_the_operator_catalog_exposes_ports_and_schemas(
     response = await app_client.get(OPERATORS)
     assert response.status_code == HTTP_OK
     catalog = data_of(response)
-    assert len(catalog) == CATALOG_SIZE
-    assert "hvac_startup_model" not in {item["code"] for item in catalog}
-    source = next(item for item in catalog if item["code"] == "ledger_source")
+    codes = tuple(sorted(item["code"] for item in catalog))
+    assert codes == registry.codes()
+    assert "hvac_startup_model" not in codes
+    by_code = {item["code"]: item for item in catalog}
+    zero = by_code["hvac_compliance_zero"]
+    assert {port["name"] for port in zero["inputs"]} == {"scored", "facts"}
+    source = by_code["ledger_source"]
     assert [port["name"] for port in source["outputs"]] == ["frame"]
     assert source["config_schema"]["properties"]["table_code"]
 

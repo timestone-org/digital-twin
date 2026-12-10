@@ -8,7 +8,10 @@ import pytest
 
 from contract.modeling_report_bdm import BDM_COLUMNS
 from contract.modeling_report_families import family_loads
-from contract.modeling_report_postprocess import postprocess_loads
+from contract.modeling_report_postprocess import (
+    compliance_inputs,
+    postprocess_loads,
+)
 from contract.modeling_report_sources import source_frames, source_loads
 from contract.modeling_report_tabular import lookup_frame, tabular_loads
 from platform_server.apps.modeling.operators import (
@@ -251,6 +254,7 @@ def frames() -> dict[str, Frame]:
     )
     cut = FIT_ROWS * 4 // 5
     wide = _numeric(YEAR_ROWS)
+    regression = compliance_inputs(_scored(SCORED_ROWS))
     return {
         "anomaly_train": replace(
             anomaly, rows=anomaly.rows[:cut], index=(anomaly.index or ())[:cut]
@@ -269,7 +273,8 @@ def frames() -> dict[str, Frame]:
         "long_dense": _roled(_numeric(YEAR_ROWS, is_dense=True)),
         "labelled": _labelled(trained),
         "categorical": _categorical(FIT_ROWS, TEXT_COLUMNS),
-        "regression_scored": _scored(SCORED_ROWS),
+        "regression_scored": regression["scored"],
+        "compliance_facts": regression["facts"],
         "class_scored": _scored(SCORED_ROWS, classes=CLASSES),
         "proba_scored": _scored(SCORED_ROWS, has_proba=True),
     }
@@ -487,7 +492,7 @@ def _evaluate_loads() -> dict[str, tuple[Case, ...]]:
         "residual_analysis": (
             ({"scored": pool["regression_scored"]}, {"bins": 100}),
         ),
-        **postprocess_loads(pool["regression_scored"]),
+        **postprocess_loads(pool),
     }
 
 
@@ -545,6 +550,8 @@ def test_the_shared_frames_really_are_the_worst_ones() -> None:
         assert all(column.dtype == value_type for column in frame.columns)
         assert frame.provenance.is_truncated
     assert len(pool["gapped"].columns) == WIDE_COLUMNS
+    assert pool["compliance_facts"].row_count == SCORED_ROWS
+    assert pool["compliance_facts"].index == pool["regression_scored"].index
     assert len({row[0] for row in pool["class_scored"].rows}) == CLASSES
     assert len({row[2] for row in pool["proba_scored"].rows}) > CLASSES
     assert loads()["cross_validate"][0][1]["folds"] == FOLDS
