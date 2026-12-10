@@ -69,20 +69,25 @@ class FakeAcSource:
             return list(self.captions)
         if "MIN(" in sql:
             return list(self.extent)
-        if "JOIN" in sql and "DATEADD(minute, -30, events.started_at)" in sql:
-            return [
-                {**row, "started_at": at}
-                for at in params.values()
-                if isinstance(at, datetime)
-                for row in self.samples
-                if isinstance(ct := row.get("CT"), datetime)
-                and at - timedelta(minutes=30) <= ct < at
-            ]
-        if "CROSS APPLY" in sql:
-            return self._preceding_rows(params)
+        if "events.started_at" in sql:
+            return self._event_rows(sql, params)
         if "DATEADD" in sql:
             return list(self.buckets)
         return list(self.samples)[: _row_limit(params)]
+
+    def _event_rows(
+        self, sql: str, params: Mapping[str, object]
+    ) -> list[dict[str, object]]:
+        if "CROSS APPLY" in sql:
+            return self._preceding_rows(params)
+        return [
+            {**row, "started_at": at}
+            for at in params.values()
+            if isinstance(at, datetime)
+            for row in self.samples
+            if isinstance(ct := row.get("CT"), datetime)
+            and at - timedelta(minutes=30) <= ct < at
+        ]
 
     def _preceding_rows(
         self, params: Mapping[str, object]
