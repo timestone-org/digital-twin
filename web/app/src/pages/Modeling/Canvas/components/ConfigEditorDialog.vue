@@ -17,9 +17,8 @@ const props = defineProps<{
   node: ModelingGraphNode | null
   operator: ModelingOperator | undefined
   fields: readonly FormField[]
-  options: FormOptions
+  options: FormOptions & { upstreamRoomId?: string | undefined }
   isReadonly: boolean
-  upstreamRoomId?: string | undefined
 }>()
 const emit = defineEmits<{
   change: [key: string, value: unknown]
@@ -85,7 +84,7 @@ function setStatus(value: ConfigStatus): void {
       <HvacSourceConfigForm
         v-else-if="props.node && isHvacSource(props.operator?.code)"
         :key="`hvac:${props.node.id}`"
-        :upstream-room-id="props.upstreamRoomId"
+        :upstream-room-id="props.options.upstreamRoomId"
         :fields="props.fields"
         :config="props.node.config"
         :options="props.options"

@@ -77,6 +77,16 @@ function columnsFor(
   }
 }
 
+function filterRoomOf(
+  graph: ModelingGraph,
+  node: ModelingGraphNode | null,
+): string | undefined {
+  if (node?.operator !== 'hvac_startup_filter') return undefined
+  const parent = graph.edges.find((edge) => edge.to_node === node.id)?.from_node
+  const room = graph.nodes.find((item) => item.id === parent)?.config['room_id']
+  return typeof room === 'string' ? room : undefined
+}
+
 /** 当前开着的那个节点、它的算子与摊平后的字段表。 */
 function viewsOf(
   deps: ConfigPanelDeps,
@@ -98,16 +108,19 @@ function viewsOf(
     fields: computed(() =>
       spec.value === undefined ? [] : fieldsOf(spec.value.config_schema),
     ),
-    options: computed<FormOptions>(() => {
-      const picked = columnsFor(deps, ledger, nodeId.value)
-      return {
-        tables: ledger.tables.value,
-        tablesState: ledger.state.value,
-        tablesNote: ledger.note.value,
-        columns: picked.columns,
-        columnsNote: picked.note,
-      }
-    }),
+    options: computed<FormOptions & { upstreamRoomId: string | undefined }>(
+      () => {
+        const picked = columnsFor(deps, ledger, nodeId.value)
+        return {
+          upstreamRoomId: filterRoomOf(deps.graph.value, node.value),
+          tables: ledger.tables.value,
+          tablesState: ledger.state.value,
+          tablesNote: ledger.note.value,
+          columns: picked.columns,
+          columnsNote: picked.note,
+        }
+      },
+    ),
   }
 }
 
