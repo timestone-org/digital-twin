@@ -246,7 +246,9 @@ async function remove(): Promise<void> {
     </template>
 
     <!-- h-full + min-h-0 见 AppShell 的契约：main 不滚，高度由页面自己吃满 -->
-    <div class="flex h-full min-h-0 flex-col gap-3 overflow-y-auto">
+    <div
+      class="flex h-full min-h-0 w-full max-w-6xl flex-col gap-3 overflow-y-auto"
+    >
       <DtNotice v-if="error" intent="danger">{{ error }}</DtNotice>
 
       <template v-if="model">

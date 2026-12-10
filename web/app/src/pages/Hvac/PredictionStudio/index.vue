@@ -156,7 +156,10 @@ onBeforeUnmount(() => {
         :selected="roomId"
         @select="filter({ room: $event })"
       />
-      <div :key="room.id" class="min-h-0 min-w-0 overflow-y-auto">
+      <div
+        :key="room.id"
+        class="min-h-0 w-full min-w-0 max-w-[100rem] overflow-y-auto"
+      >
         <header
           class="mb-4 flex flex-wrap items-center justify-between gap-4 rounded-lg border border-border-subtle bg-surface-raised p-4"
         >
