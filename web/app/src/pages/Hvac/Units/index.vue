@@ -38,7 +38,7 @@ import AcUnitRowActions from './components/AcUnitRowActions.vue'
 import UnitFilters from './components/UnitFilters.vue'
 
 const COLUMNS: readonly DtDataColumn[] = [
-  { key: 'serial', label: '序号', width: '12rem', card: 'title' },
+  { key: 'serial', label: '序号', width: '8rem', card: 'title' },
   { key: 'name', label: '名称', width: '14rem', card: 'meta' },
   { key: 'location', label: '所属位置' },
   { key: 'created_at', label: '建档时间', width: '12rem' },
@@ -46,7 +46,7 @@ const COLUMNS: readonly DtDataColumn[] = [
     key: 'actions',
     label: '操作',
     align: 'right',
-    width: '7rem',
+    width: '11rem',
     card: 'actions',
   },
 ]
@@ -199,7 +199,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <AppShell title="空调台账" subtitle="全场空调的建档与检索">
+  <AppShell title="空调台账" subtitle="管理空调信息、数据源和达标范围">
     <template #actions>
       <PermGuard :codes="[PERMISSION_CODES.acManage]" explain>
         <DtButton
@@ -230,7 +230,7 @@ onMounted(() => {
         :error="list.error.value"
         :pagination="list.pager.value"
         :empty="emptyState"
-        :layout="{ minWidth: '52rem', cardColumns: 3, cardMinWidth: '18rem' }"
+        :layout="{ minWidth: '53rem', cardColumns: 3, cardMinWidth: '21rem' }"
         @update:page="list.goToPage"
         @update:size="list.setSize"
         @retry="list.reload()"

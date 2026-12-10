@@ -32,7 +32,7 @@ const emit = defineEmits<{
 </script>
 
 <template>
-  <DtCard padding="sm" class="room-group">
+  <DtCard padding="sm" class="room-group min-w-0">
     <template #header>
       <div class="room-group__title">
         <span class="room-group__name">{{ props.room.name }}</span>
@@ -112,7 +112,7 @@ const emit = defineEmits<{
   &__grid {
     display: grid;
     gap: 8px;
-    grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
   }
 
   // 空房间的那句话画成一格虚线占位：它与上面那些实线小卡占同一条格线，

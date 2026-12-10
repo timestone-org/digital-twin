@@ -39,7 +39,9 @@ function onView(value: string): void {
 </script>
 
 <template>
-  <div class="flex flex-wrap items-end gap-3">
+  <div
+    class="flex shrink-0 flex-wrap items-end gap-3 rounded-lg border border-border-subtle bg-surface-raised p-3"
+  >
     <DtSelect
       v-if="datasetOptions.length > 1"
       class="w-44"
@@ -67,7 +69,7 @@ function onView(value: string): void {
         @update:model-value="emit('update:to', $event)"
       />
     </div>
-    <div class="flex items-center gap-1">
+    <div class="flex items-center gap-1 rounded-md bg-surface-sunken">
       <DtButton
         v-for="preset in presets"
         :key="preset.hours"

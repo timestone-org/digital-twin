@@ -72,7 +72,9 @@ const unmatched = computed(() => props.batch?.unmatched_exclusion_count ?? 0)
 </script>
 
 <template>
-  <div class="flex flex-col gap-2">
+  <div
+    class="flex max-h-[35vh] shrink-0 flex-col gap-2 overflow-y-auto rounded-lg border border-border-subtle bg-surface-raised px-4 py-3"
+  >
     <div class="flex flex-wrap items-center gap-3 text-xs">
       <template v-if="batch === null && loading">
         <span class="text-text-disabled">正在读取抽取批次…</span>
@@ -93,13 +95,56 @@ const unmatched = computed(() => props.batch?.unmatched_exclusion_count ?? 0)
           />
         </span>
       </template>
-      <!-- ⚠ 触发重算要 ac:manage（后端挂的是 ManageDep），页面本身只要
+      <SourceChecks
+        v-if="sourceChecks || (sourceRange === null && !loading)"
+        :checks="sourceChecks ?? null"
+        :loading="loading ?? false"
+        @retry="emit('retry')"
+      />
+    </div>
+
+    <PermGuard :codes="[PERMISSION_CODES.acManage]">
+      <div class="flex flex-wrap items-center gap-3">
+        <template v-if="sourceRange">
+          <div class="w-52">
+            <DtDateTimeInput
+              size="sm"
+              :model-value="from"
+              label="抽取起始"
+              :min="sourceRange?.start"
+              :max="sourceRange?.end"
+              :aria-invalid="rangeProblem !== null"
+              @update:model-value="emit('update:from', $event)"
+            />
+          </div>
+          <div class="w-52">
+            <DtDateTimeInput
+              size="sm"
+              :model-value="to"
+              label="抽取结束"
+              :min="sourceRange?.start"
+              :max="sourceRange?.end"
+              @update:model-value="emit('update:to', $event)"
+            />
+          </div>
+          <div class="flex min-w-0 flex-1 flex-col gap-1 text-xs">
+            <span
+              :class="isFull ? 'text-accent-primary' : 'text-text-disabled'"
+            >
+              {{ isFull ? '当前：全部历史' : '当前：自定义区间' }}
+            </span>
+            <span v-if="sourceText !== ''" class="text-text-secondary">
+              {{ sourceText }}
+            </span>
+          </div>
+        </template>
+        <!-- ⚠ 触发重算要 ac:manage（后端挂的是 ManageDep），页面本身只要
          ac:view——只读账号不该看见一颗点了就 403 的键 -->
-      <!-- ⚠ 这颗键在「还没抽取过」时也必须在：把它放进 v-else 分支里，
+        <!-- ⚠ 这颗键在「还没抽取过」时也必须在：把它放进 v-else 分支里，
          第一次抽取就没有入口，而没抽过恰恰是最需要这颗键的时候 -->
-      <PermGuard :codes="[PERMISSION_CODES.acManage]">
+
         <DtButton
-          class="ml-auto"
+          class="ml-auto self-end"
           size="sm"
           variant="outline"
           :loading="rebuilding"
@@ -108,49 +153,10 @@ const unmatched = computed(() => props.batch?.unmatched_exclusion_count ?? 0)
         >
           {{ batch === null ? '开始抽取' : '重新抽取' }}
         </DtButton>
-      </PermGuard>
-    </div>
-
-    <SourceChecks
-      v-if="sourceChecks || (sourceRange === null && !loading)"
-      :checks="sourceChecks ?? null"
-      :loading="loading ?? false"
-      @retry="emit('retry')"
-    />
-    <PermGuard :codes="[PERMISSION_CODES.acManage]">
-      <div v-if="sourceRange" class="flex flex-wrap items-end gap-2">
-        <div class="w-52">
-          <DtDateTimeInput
-            size="sm"
-            :model-value="from"
-            label="抽取起始"
-            :min="sourceRange?.start"
-            :max="sourceRange?.end"
-            :error="rangeProblem ?? undefined"
-            hint="留空即从最早一条起"
-            @update:model-value="emit('update:from', $event)"
-          />
-        </div>
-        <div class="w-52">
-          <DtDateTimeInput
-            size="sm"
-            :model-value="to"
-            label="抽取结束"
-            :min="sourceRange?.start"
-            :max="sourceRange?.end"
-            hint="留空即到最后一条止"
-            @update:model-value="emit('update:to', $event)"
-          />
-        </div>
-        <div class="flex flex-col gap-1 pb-2 text-xs">
-          <span :class="isFull ? 'text-accent-primary' : 'text-text-disabled'">
-            {{ isFull ? '当前：全部历史' : '当前：自定义区间' }}
-          </span>
-          <span v-if="sourceText !== ''" class="text-text-disabled">
-            {{ sourceText }}
-          </span>
-        </div>
       </div>
+      <p v-if="rangeProblem" role="alert" class="m-0 text-xs text-state-danger">
+        {{ rangeProblem }}
+      </p>
     </PermGuard>
 
     <template v-if="batch !== null">

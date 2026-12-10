@@ -28,8 +28,12 @@ const isFull = computed(() => props.selected.length >= MAX_CHARTED_METRICS)
 </script>
 
 <template>
-  <div class="flex min-h-0 flex-1 flex-col gap-3">
-    <fieldset class="flex flex-wrap items-center gap-x-4 gap-y-2">
+  <div
+    class="flex min-h-0 flex-1 flex-col gap-3 rounded-lg border border-border-subtle bg-surface-raised p-4"
+  >
+    <fieldset
+      class="m-0 grid min-w-0 grid-cols-[repeat(auto-fit,minmax(9.5rem,1fr))] items-center gap-x-3 gap-y-2 border-0 p-0"
+    >
       <legend class="sr-only">要画哪些指标</legend>
       <DtCheckbox
         v-for="metric in metrics"

@@ -86,15 +86,15 @@ async function onSaveLimits(): Promise<void> {
   <DtModal
     :model-value="props.modelValue"
     :title="title"
-    description="配置这台空调的数据来源与各指标的达标范围"
+    description="数据源和达标范围分别保存。"
     width="52rem"
     @update:model-value="emit('update:modelValue', $event)"
   >
-    <div class="flex flex-col gap-6">
+    <div class="flex flex-col gap-4">
       <DtSpinner v-if="config.loading.value" label="正在读取当前配置" />
 
       <section class="flex flex-col gap-3">
-        <h3 class="text-sm font-medium">数据源绑定</h3>
+        <h3 class="text-base font-semibold">数据源绑定</h3>
         <DtSelect
           v-if="hasDatasetChoice"
           :model-value="config.datasetKey.value"
@@ -106,20 +106,43 @@ async function onSaveLimits(): Promise<void> {
           {{ config.dataset.value.name }} ——
           {{ config.dataset.value.description }}
         </p>
-        <DtSelect
-          v-model="config.sourceObject.value"
-          label="数据源对象"
-          :disabled="config.loadingObjects.value"
-          :options="config.objectOptions.value"
-          :display="{
-            placeholder: config.loadingObjects.value
-              ? '正在读取外部库里的对象…'
-              : '选择外部库里的一个对象',
-            emptyText: '外部库里没有列结构匹配的对象',
-          }"
-          :error="config.objectsError.value ?? undefined"
-          hint="只列出列结构与该数据集相符的对象，因此不能手填"
-        />
+        <div class="flex flex-wrap items-end gap-3">
+          <DtSelect
+            v-model="config.sourceObject.value"
+            label="数据源对象"
+            :disabled="config.loadingObjects.value"
+            :options="config.objectOptions.value"
+            :display="{
+              placeholder: config.loadingObjects.value
+                ? '正在读取外部库里的对象…'
+                : '选择外部库里的一个对象',
+              emptyText: '外部库里没有列结构匹配的对象',
+            }"
+            :error="config.objectsError.value ?? undefined"
+            class="min-w-0 flex-1"
+          />
+          <div class="flex shrink-0 items-center gap-2">
+            <DtButton
+              size="sm"
+              :loading="config.busy.value"
+              :disabled="config.sourceObject.value === ''"
+              variant="outline"
+              @click="onSaveBinding"
+            >
+              保存绑定
+            </DtButton>
+            <DtButton
+              v-if="config.boundObject.value !== ''"
+              size="sm"
+              variant="ghost"
+              intent="danger"
+              :loading="config.busy.value"
+              @click="onRemoveBinding"
+            >
+              解除绑定
+            </DtButton>
+          </div>
+        </div>
         <div v-if="config.objectsError.value">
           <DtButton
             size="sm"
@@ -130,65 +153,70 @@ async function onSaveLimits(): Promise<void> {
             重试
           </DtButton>
         </div>
-        <div class="flex items-center gap-2">
-          <DtButton
-            size="sm"
-            :loading="config.busy.value"
-            :disabled="config.sourceObject.value === ''"
-            @click="onSaveBinding"
-          >
-            保存绑定
-          </DtButton>
-          <DtButton
-            v-if="config.boundObject.value !== ''"
-            size="sm"
-            variant="ghost"
-            intent="danger"
-            :loading="config.busy.value"
-            @click="onRemoveBinding"
-          >
-            解除绑定
-          </DtButton>
-        </div>
       </section>
 
       <section class="flex flex-col gap-3">
-        <h3 class="text-sm font-medium">达标范围</h3>
-        <DtCheckbox
-          v-model="config.winter.value.isEnabled"
-          :disabled="config.loading.value"
-          label="配置冬季时间"
-        />
+        <div
+          class="flex flex-wrap items-center justify-between gap-2 border-t border-border-subtle pt-4"
+        >
+          <h3 class="text-base font-semibold">达标范围</h3>
+          <DtCheckbox
+            v-model="config.winter.value.isEnabled"
+            :disabled="config.loading.value"
+            label="配置冬季时间"
+          />
+        </div>
         <p class="text-xs text-text-secondary">
-          未配置冬季时间时，全年使用非冬季范围。日期按业务时区每年重复，起止日均包含，支持跨年。
+          {{
+            config.winter.value.isEnabled
+              ? '冬季日期按业务时区每年重复，包含起止日，支持跨年。'
+              : '全年使用非冬季达标范围。'
+          }}
         </p>
-        <div v-if="config.winter.value.isEnabled" class="flex flex-wrap gap-3">
+        <div
+          v-if="config.winter.value.isEnabled"
+          class="grid grid-cols-2 gap-3"
+        >
           <DtInput
             v-model="config.winter.value.start"
             label="冬季开始（月-日）"
             placeholder="如 11-15"
-            class="w-40"
+            size="sm"
           />
           <DtInput
             v-model="config.winter.value.end"
             label="冬季结束（月-日）"
             placeholder="如 03-15"
-            class="w-40"
+            size="sm"
           />
         </div>
-        <h4 class="text-sm font-medium">非冬季达标范围</h4>
-        <AcLimitRanges
-          :rows="config.rows.value"
-          season="非冬季"
-          @update:rows="config.rows.value = $event"
-        />
+        <div
+          class="grid gap-3"
+          :class="{ 'grid-cols-2': config.winter.value.isEnabled }"
+        >
+          <section
+            class="grid min-w-0 gap-2 rounded-md border border-border-subtle bg-surface-sunken p-3"
+          >
+            <h4 class="m-0 text-sm font-medium">非冬季达标范围</h4>
+            <AcLimitRanges
+              :rows="config.rows.value"
+              season="非冬季"
+              @update:rows="config.rows.value = $event"
+            />
+          </section>
+          <section
+            v-if="config.winter.value.isEnabled"
+            class="grid min-w-0 gap-2 rounded-md border border-border-subtle bg-surface-sunken p-3"
+          >
+            <h4 class="m-0 text-sm font-medium">冬季达标范围</h4>
+            <AcLimitRanges
+              :rows="config.winter.value.rows"
+              season="冬季"
+              @update:rows="config.winter.value.rows = $event"
+            />
+          </section>
+        </div>
         <template v-if="config.winter.value.isEnabled">
-          <h4 class="text-sm font-medium">冬季达标范围</h4>
-          <AcLimitRanges
-            :rows="config.winter.value.rows"
-            season="冬季"
-            @update:rows="config.winter.value.rows = $event"
-          />
           <p class="text-xs text-text-secondary">
             两季的温度、湿度上下限都必须填写。
           </p>
@@ -209,16 +237,6 @@ async function onSaveLimits(): Promise<void> {
         <DtNotice v-if="config.rows.value.length === 0" intent="info">
           这个数据集里没有可配达标范围的指标。
         </DtNotice>
-        <div>
-          <DtButton
-            size="sm"
-            :loading="config.busy.value"
-            :disabled="config.loading.value"
-            @click="onSaveLimits"
-          >
-            保存达标范围
-          </DtButton>
-        </div>
       </section>
 
       <DtNotice v-if="config.error.value" intent="danger">
@@ -234,6 +252,12 @@ async function onSaveLimits(): Promise<void> {
       >
         关闭
       </DtButton>
+      <DtButton
+        :loading="config.busy.value"
+        :disabled="config.loading.value"
+        @click="onSaveLimits"
+        >保存达标范围</DtButton
+      >
     </template>
   </DtModal>
 </template>

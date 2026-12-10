@@ -18,8 +18,8 @@ import type { EpisodeRow } from '../scripts/startupView'
 // ⚠ 列宽按固定排布写死、最小表宽要装得进 1280 宽屏下事件那一栏（约 48rem）：
 // 不固定的话一条长排除原因就把表撑宽，操作列被挤出视口且看不到滚动条
 const COLUMNS: readonly DtDataColumn[] = [
-  { key: 'started', label: '起始时刻', width: '11rem', card: 'title' },
-  { key: 'combination', label: '运行组合', width: '11rem', card: 'meta' },
+  { key: 'started', label: '起始时刻', width: '10rem', card: 'title' },
+  { key: 'combination', label: '运行组合', width: '12rem', card: 'meta' },
   { key: 'duration', label: '达标时长', width: '6.5rem', align: 'right' },
   { key: 'outcome', label: '结果', width: '7rem' },
   { key: 'state', label: '排除' },
@@ -78,7 +78,7 @@ const emit = defineEmits<{
       </template>
       <template #cell-combination="{ row }">
         <span
-          class="block truncate"
+          class="block text-xs leading-5"
           :class="{ 'opacity-50': row.isExcluded }"
           :title="row.combination"
         >
@@ -107,7 +107,7 @@ const emit = defineEmits<{
         <span v-else class="text-xs text-text-disabled">—</span>
       </template>
       <template #cell-actions="{ row }">
-        <div class="flex items-center justify-end gap-1">
+        <div class="flex items-center justify-end gap-1 whitespace-nowrap">
           <DtButton
             variant="ghost"
             intent="neutral"

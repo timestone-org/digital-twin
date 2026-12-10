@@ -236,7 +236,7 @@ onMounted(() => {
 
 <template>
   <AppShell title="开机事件" subtitle="每一次从全停到达标的过程，供人工核对">
-    <div class="flex h-full min-h-0 flex-col gap-4">
+    <div class="flex h-full min-h-0 flex-col gap-3">
       <StartupFilters
         :workshop-id="picker.workshopId.value"
         :workshop-options="picker.workshopOptions.value"
@@ -258,7 +258,7 @@ onMounted(() => {
         {{ PARTIAL_WORKSHOPS_HINT }}
       </DtNotice>
       <DtNotice v-else-if="picker.roomId.value === ''" intent="info">
-        先选一个房间——开机事件是房间级的，不是某一台空调的。
+        开机事件是房间级的。请依次选择车间和房间，查看开机记录。
       </DtNotice>
 
       <template v-else>

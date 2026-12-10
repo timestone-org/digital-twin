@@ -166,10 +166,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <AppShell
-    title="空间配置"
-    subtitle="车间 → 房间 → 空调；同一房间内的空调会互相影响"
-  >
+  <AppShell title="空间配置" subtitle="选择车间查看房间，选中空调可批量改派">
     <template #actions>
       <PermGuard :codes="[PERMISSION_CODES.acManage]" explain>
         <DtButton

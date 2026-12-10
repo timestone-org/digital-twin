@@ -32,9 +32,11 @@ const combinations = computed(() => combinationOptions(props.coverage))
 </script>
 
 <template>
-  <div class="flex shrink-0 flex-wrap items-end gap-3">
+  <div
+    class="grid shrink-0 grid-cols-[1fr_1.3fr_1fr_1.6fr] items-end gap-3 rounded-lg border border-border-subtle bg-surface-raised px-4 py-3"
+  >
     <DtSelect
-      class="w-44"
+      class="min-w-0"
       size="sm"
       :model-value="props.workshopId"
       label="车间"
@@ -42,7 +44,7 @@ const combinations = computed(() => combinationOptions(props.coverage))
       @update:model-value="emit('update:workshopId', $event)"
     />
     <DtSelect
-      class="w-44"
+      class="min-w-0"
       size="sm"
       :model-value="props.roomId"
       label="房间"
@@ -51,7 +53,7 @@ const combinations = computed(() => combinationOptions(props.coverage))
       @update:model-value="emit('update:roomId', $event)"
     />
     <DtSelect
-      class="w-40"
+      class="min-w-0"
       size="sm"
       :model-value="props.outcome"
       label="结果"
@@ -59,7 +61,7 @@ const combinations = computed(() => combinationOptions(props.coverage))
       @update:model-value="emit('update:outcome', $event)"
     />
     <DtSelect
-      class="w-56"
+      class="min-w-0"
       size="sm"
       :model-value="props.combination"
       label="运行组合"
