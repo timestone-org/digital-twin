@@ -69,6 +69,15 @@ class FakeAcSource:
             return list(self.captions)
         if "MIN(" in sql:
             return list(self.extent)
+        if "JOIN" in sql and "DATEADD(minute, -30, events.started_at)" in sql:
+            return [
+                {**row, "started_at": at}
+                for at in params.values()
+                if isinstance(at, datetime)
+                for row in self.samples
+                if isinstance(ct := row.get("CT"), datetime)
+                and at - timedelta(minutes=30) <= ct < at
+            ]
         if "CROSS APPLY" in sql:
             return self._preceding_rows(params)
         if "DATEADD" in sql:

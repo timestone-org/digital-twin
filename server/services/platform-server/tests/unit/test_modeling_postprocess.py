@@ -315,3 +315,32 @@ def test_startup_zero_uses_unfilled_observation_at_matching_event() -> None:
     )
     made = operator.run({"scored": scored_frame(), "facts": facts})["scored"]
     assert made.rows == ((1.0, 0.0), (2.0, 3.0), (3.0, None))
+
+
+def test_frozen_zero_uses_actual_input_before_median_fill() -> None:
+    key = "instant_compliance"
+    model = compile_model(
+        {
+            "format_version": "2.1",
+            "entry_columns": [{"key": key}],
+            "steps": [
+                {
+                    "operator": "fill_missing",
+                    "config": {"strategy": "median"},
+                    "fitted": {key: 1.0},
+                },
+                {
+                    "operator": "linear_regression",
+                    "fitted": {"coef": {key: 0.0}, "intercept": 0.25},
+                },
+                {"operator": "hvac_compliance_zero"},
+            ],
+        }
+    )
+    rows = [[None], [0.0], [1.0]]
+    assert [model.predict(row) for row in rows] == [0.25, 0.25, 0.0]
+    assert model.predict_many([(row, None) for row in rows]) == [
+        0.25,
+        0.25,
+        0.0,
+    ]

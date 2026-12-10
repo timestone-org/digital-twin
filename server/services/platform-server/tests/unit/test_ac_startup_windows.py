@@ -9,10 +9,10 @@ from platform_server.apps.hvac.services.ac_startup_windows import summarize
 AT = datetime(2026, 1, 1, tzinfo=UTC)
 
 
-def sample(age: float, temp: float, outdoor: float = 0) -> SourceRow:
+def sample(age: float, temperature: float, outdoor: float = 0) -> SourceRow:
     return SourceRow(
         AT - timedelta(minutes=age),
-        {"workshop_temp_avg": temp, "outdoor_temp": outdoor},
+        {"workshop_temp_avg": temperature, "outdoor_temp": outdoor},
     )
 
 
