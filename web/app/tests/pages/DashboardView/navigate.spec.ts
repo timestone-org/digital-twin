@@ -18,10 +18,18 @@ import { __resetDashboardBootstrap } from '@/bootstrap/dashboard'
 import DashboardView from '@/pages/DashboardView/index.vue'
 
 const push = vi.fn()
+const back = vi.fn()
+const replace = vi.fn()
+const historyState = { back: null as string | null }
 
 vi.mock('vue-router', () => ({
   useRoute: () => ({ params: { dashboardId: 'd-1' }, path: '/dashboards/d-1' }),
-  useRouter: () => ({ push, back: vi.fn() }),
+  useRouter: () => ({
+    push,
+    back,
+    replace,
+    options: { history: { state: historyState } },
+  }),
 }))
 
 vi.mock('@/composables/useRealtimeChannel', () => ({
@@ -96,11 +104,40 @@ function payloadJumpingTo(target: string): DashboardPayload {
 
 beforeEach(() => {
   push.mockClear()
+  back.mockClear()
+  replace.mockClear()
+  historyState.back = null
   dashboard.value = null
   __resetModules()
   __resetConfigControls()
   __resetProviders()
   __resetDashboardBootstrap()
+})
+
+describe('运行页返回', () => {
+  it('从上一张大屏进入时，返回按钮后退一条历史', async () => {
+    historyState.back = '/dashboards/d-0'
+    const wrapper = mount(DashboardView)
+    try {
+      await wrapper.get('.dashboard-back button').trigger('click')
+      expect(back).toHaveBeenCalledOnce()
+      expect(push).not.toHaveBeenCalled()
+      expect(replace).not.toHaveBeenCalled()
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('没有站内来路时回到工作台', async () => {
+    const wrapper = mount(DashboardView)
+    try {
+      await wrapper.get('.dashboard-back button').trigger('click')
+      expect(replace).toHaveBeenCalledWith('/')
+      expect(back).not.toHaveBeenCalled()
+    } finally {
+      wrapper.unmount()
+    }
+  })
 })
 
 /** 挂上页面并点那块可点的模块。 */

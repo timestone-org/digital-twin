@@ -32,6 +32,7 @@ import {
   useSeriesEpoch,
 } from '@/bootstrap/dashboard'
 import { useDashboardDoc } from '@/composables/useDashboardDoc'
+import { usePreviousPage } from '@/composables/usePreviousPage'
 import { useDashboardPlayback } from '@/features/dashboard/useDashboardPlayback'
 import { useDashboardTheme } from '@/features/dashboard/useDashboardTheme'
 import RealtimeOfflineNotice from '@/components/RealtimeOfflineNotice.vue'
@@ -45,6 +46,7 @@ const CHROME_IDLE_MS = 2400
 
 const route = useRoute()
 const router = useRouter()
+const previous = usePreviousPage(router)
 const embed = useEmbedContext()
 
 // ⚠ 运行态页面必须自己装配：直连本路由时没有任何别的页面替它注册过模块，
@@ -137,7 +139,11 @@ function dashboardId(): string {
 }
 
 function back(): void {
-  void router.push('/')
+  if (previous.value !== null) {
+    router.back()
+    return
+  }
+  void router.replace('/')
 }
 
 // 地址栏里换一张屏（联动的跨屏跳转）也要重新加载，不能只在挂载时取一次
@@ -246,7 +252,7 @@ onBeforeUnmount(() => {
       :style="backStyle"
     >
       <DtButton size="sm" variant="soft" icon="chevron-left" @click="back">
-        返回工作台
+        {{ previous === null ? '返回工作台' : '返回上一页' }}
       </DtButton>
     </div>
   </div>

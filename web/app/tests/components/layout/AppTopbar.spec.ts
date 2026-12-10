@@ -9,6 +9,7 @@ import AppTopbar from '@/components/layout/AppTopbar.vue'
 import { activateEmbed, resetEmbedContext } from '@/features/embed/context'
 
 vi.mock('vue-router', () => ({
+  useRouter: () => ({}),
   RouterLink: {
     props: ['to'],
     template: '<a :href="to"><slot /></a>',

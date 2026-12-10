@@ -139,7 +139,7 @@ export function createInteractionRuntime(ports: InteractionPorts = {}): Interact
 1. 源控件是一张图、一段文字或一块指标卡，它**根本不知道自己身上挂了跳转规则**
    （模块只拿到固定三件套 props，`meta.interactive` 只说"我是某条规则的源"）。
    没有地方画"这个入口失效了"。
-2. 目标页 `DashboardView` 本来就有 `DtPageState` 的错误态与「返回工作台」，
+2. 目标页 `DashboardView` 本来就有 `DtPageState` 的错误态与返回入口，
    跳进一个已删的屏不会白屏，看得见也回得来。
 3. 悬空引用在**配置态**就看得见：`DashboardRefControl` 对不在列表里的 id
    会显示「（列表外 xxx）」。这比运行态多发一次 HTTP 划算得多，
@@ -249,7 +249,8 @@ A 一旦被删或改了绑定，B 屏当场没数据，且现场看不出这跟�
 
 ### 7.3 用 `push` 不用 `replace`
 
-浏览器/触摸屏的返回键回到上一张屏符合直觉。悬浮的「返回工作台」照旧，两者不冲突。
+浏览器返回键和悬浮的「返回上一页」都沿当前标签页的站内导航历史后退。
+直接打开运行页且没有站内上一页时，悬浮入口回到工作台。
 
 ---
 
