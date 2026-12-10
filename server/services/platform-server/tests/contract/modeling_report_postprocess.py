@@ -2,7 +2,27 @@
 
 from typing import Any
 
-from platform_server.apps.modeling.operators import Frame, FrameColumn, registry
+from platform_server.apps.modeling.operators import (
+    CellValue,
+    Frame,
+    FrameColumn,
+    registry,
+)
+
+
+def scored_row(
+    row: int, *, classes: int, has_proba: bool
+) -> tuple[CellValue, ...]:
+    """打分帧的一行。概率那一路把 1000 个不同的概率值都摆出来。
+
+    Args: row, classes, has_proba。
+    """
+    if classes:
+        return (float(row % classes), float(row * 7 // 3 % classes))
+    if has_proba:
+        chance = (row * 37 % 1000) / 1000.0
+        return (float(row % 2), 1.0 if chance >= 0.5 else 0.0, chance)
+    return (float(row) + 0.5, float(row) * 1.001 - 0.7)
 
 
 def compliance_inputs(scored: Frame) -> dict[str, Frame]:
