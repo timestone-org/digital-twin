@@ -47,8 +47,12 @@ from platform_server.apps.hvac.services.ac_room_configuration import (
     load_configuration,
 )
 from platform_server.apps.hvac.services.ac_shutdown_trend import TREND_COLUMNS
+from platform_server.apps.hvac.services.ac_source_reader import AcSourceReader
 from platform_server.apps.hvac.services.ac_startup_rules import ExtractionRules
+from platform_server.apps.hvac.services.ac_startup_windows import WINDOW_COLUMNS
 from platform_server.apps.hvac.services.ac_workflow_features import (
+    OUTDOOR_METRICS,
+    startup_raw_columns,
     workflow_features,
 )
 from platform_server.apps.modeling.services.artifact_store import (
@@ -97,6 +101,7 @@ class WorkflowInference:
 
     pool: InferencePool
     store: ObjectStore
+    reader: AcSourceReader | None = None
 
     async def estimate(
         self,
@@ -105,7 +110,14 @@ class WorkflowInference:
         conditions: StartConditions,
     ) -> float | None:
         """返回工作流输出的有限分钟数，推理不可用时返回空值。"""
-        by_name = workflow_features(configuration, conditions, target.columns)
+        source = as_dict(target.serving.get("hvac_source"))
+        by_name = workflow_features(
+            configuration,
+            conditions,
+            target.columns,
+            is_complete_startup=source.get("readings_window")
+            == "preceding_minute",
+        )
         if not set(target.columns) <= by_name.keys():
             return None
         args = [
@@ -564,6 +576,9 @@ def _validate_columns(
     allowed = set(feature_names(units))
     if source.kind == "hvac_startup":
         allowed.add("instant_compliance")
+        allowed.update(metric.key for metric in OUTDOOR_METRICS)
+        allowed.update(startup_raw_columns(units))
+        allowed.update(WINDOW_COLUMNS)
     if source.input_mode == "trend_5m":
         if source.kind != "hvac_shutdown_loss":
             raise ModelConfigInvalid("五分钟趋势只适用于首次失标预测")

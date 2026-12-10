@@ -52,6 +52,9 @@ from platform_server.apps.modeling.services.graph_walk import (
     known_columns_by_node,
     source_table_codes,
 )
+from platform_server.apps.modeling.services.legacy_hvac_graph import (
+    explicit_event_filters,
+)
 from platform_server.apps.modeling.services.observation_outputs import (
     observation_outputs,
 )
@@ -109,7 +112,8 @@ async def create_pipeline(
 
     Args: session, payload, actor。
     """
-    require_observations(payload.graph)
+    graph = explicit_event_filters(payload.graph)
+    require_observations(graph)
     if await pipeline_crud.get_by_code(session, payload.code) is not None:
         raise PipelineCodeTaken("这个流水线编码已经被占用了")
     if payload.folder_id is not None:
@@ -121,8 +125,8 @@ async def create_pipeline(
             name=payload.name,
             description=payload.description,
             folder_id=payload.folder_id,
-            graph_json=payload.graph.model_dump(),
-            source_table_codes=list(source_table_codes(payload.graph)),
+            graph_json=graph.model_dump(),
+            source_table_codes=list(source_table_codes(graph)),
             created_by=actor.user_id,
             created_by_name=actor.name,
         ),
@@ -162,9 +166,10 @@ async def update_pipeline(
         require_current(
             row.graph_json, payload.graph, payload.expected_graph_revision
         )
-        require_observations(payload.graph)
-        row.graph_json = payload.graph.model_dump()
-        row.source_table_codes = list(source_table_codes(payload.graph))
+        graph = explicit_event_filters(payload.graph)
+        require_observations(graph)
+        row.graph_json = graph.model_dump()
+        row.source_table_codes = list(source_table_codes(graph))
     await session.flush()
     return presenters.to_pipeline_out(row)
 
@@ -235,7 +240,7 @@ async def check_pipeline(
     row = await require_pipeline(session, pipeline_id)
     if graph is not None:
         return check_result(graph)
-    return check_result(presenters.graph_of(row.graph_json))
+    return check_result(presenters.editable_graph(row.graph_json))
 
 
 def check_result(graph: PipelineGraph) -> GraphCheckOut:

@@ -241,14 +241,29 @@ def live_conditions(live: LiveReadingsOut) -> RecommendIn | None:
     for unit in live.units:
         values = unit.readings.model_dump(exclude_none=True)
         if values:
-            readings[unit.serial] = PredictReadingsIn.model_validate(values)
+            readings[unit.serial] = PredictReadingsIn.model_validate(
+                {
+                    **values,
+                    "sampled_at": unit.sampled_at,
+                    "raw_values": (
+                        unit.raw_values.model_dump()
+                        if unit.raw_values
+                        else None
+                    ),
+                    "raw_sampled_at": unit.raw_sampled_at,
+                }
+            )
     if not any(
         reading.workshop_temp_avg is not None
         or reading.workshop_humidity_avg is not None
         for reading in readings.values()
     ):
         return None
-    return RecommendIn(readings=readings, at=live.as_of, idle_minutes=None)
+    return RecommendIn(
+        readings=readings,
+        at=live.prediction_at or live.as_of,
+        idle_minutes=live.idle_minutes,
+    )
 
 
 _conditions = live_conditions

@@ -15,11 +15,20 @@ from platform_server.apps.hvac.rooms import (
     MetricBand,
     RoomUnit,
 )
+from platform_server.apps.hvac.schemas import PredictIn
+from platform_server.apps.hvac.services.ac_model_predictor import _conditions_of
 from platform_server.apps.hvac.services.ac_room_configuration import (
     BoundUnit,
     RoomConfiguration,
 )
+from platform_server.apps.hvac.services.ac_source_reader import AcSourceReader
 from platform_server.apps.hvac.services.ac_startup_rules import ExtractionRules
+from platform_server.apps.hvac.services.ac_workflow_features import (
+    workflow_features,
+)
+from platform_server.apps.hvac.services.ac_workflow_samples import (
+    load_prestart_samples,
+)
 from platform_server.apps.modeling.operators import OperatorError
 from platform_server.apps.modeling.operators.base import PREFETCHED_KEY
 from platform_server.apps.modeling.operators.hvac_source import (
@@ -36,6 +45,7 @@ from platform_server.apps.modeling.services.hvac_frame import (
     _make_frame,
     _shutdown_window,
 )
+from unit.source_fakes import FakeAcSource
 
 _ROOM_ID = UUID("00000000-0000-0000-0000-000000000001")
 _START = datetime(2026, 9, 1, tzinfo=UTC)
@@ -95,7 +105,7 @@ def test_single_unit_source_uses_only_exact_observations() -> None:
     assert frame.values_of(STARTUP_TARGET) == [11.0, 13.0]
     assert frame.values_of("worst_temp_over") == [3.0, 3.0]
     assert frame.values_of("run_K02") == [0.0, 0.0]
-    assert "idle_minutes" not in frame.keys
+    assert frame.values_of("idle_minutes") == [5.0, 5.0]
     assert frame.source == replace(source, training_group_counts={"K01": 2})
 
 
@@ -265,3 +275,99 @@ def test_running_set_rejects_invalid_scope(
         HvacSourceConfig(
             room_id=_ROOM_ID, serial=serial, running_set=running_set
         )
+
+
+def _prestart_query() -> PredictIn:
+    return PredictIn.model_validate(
+        {
+            "running_set": ["K01"],
+            "at": _START,
+            "readings": {
+                "K01": {
+                    "fan_frequency": 0.0,
+                    "outdoor_temp": -3.0,
+                    "outdoor_humidity": 73,
+                    "raw_values": {
+                        "fan_frequency": 0.0,
+                        "heat_steam_temp": 121.0,
+                        "workshop_temp_avg": 89.0,
+                        "outdoor_temp": -3.0,
+                        "outdoor_humidity": 73.0,
+                    },
+                    "heat_steam_temp": 121.0,
+                    "sampled_at": _START - timedelta(minutes=1),
+                },
+                "K02": {
+                    "supply_air_temp": 18.5,
+                    "sampled_at": _START - timedelta(seconds=1),
+                },
+            },
+        }
+    )
+
+
+def test_startup_raw_columns_match_inference_and_keep_stopped_units() -> None:
+    configuration = _configuration()
+    query = _prestart_query()
+    conditions = _conditions_of(query, ["K01"], True)
+    source = HvacSourceContract(
+        "hvac_startup", str(_ROOM_ID), None, configuration.fingerprint(), 4
+    )
+    frame = _make_frame(
+        [(conditions, 12)],
+        configuration,
+        HvacStartupSourceConfig(room_id=_ROOM_ID, feature_set="room"),
+        source,
+    )
+    raw = tuple(k for k in frame.keys if k.startswith("raw_"))
+    assert len(raw) == 38
+    values = workflow_features(
+        configuration, conditions, frame.keys, is_complete_startup=True
+    )
+    for key, expected in {
+        "outdoor_temp": -3.0,
+        "outdoor_humidity": 73.0,
+        "raw_K01_workshop_temp_avg": 89.0,
+        "raw_K01_fan_frequency": 0.0,
+        "raw_K01_heat_steam_temp": 121.0,
+        "raw_K02_supply_air_temp": 18.5,
+    }.items():
+        assert frame.values_of(key) == [expected]
+        assert values[key] == expected
+    assert frame.values_of("raw_K02_fan_frequency") == [None]
+    query.readings["K02"].sampled_at = _START
+    assert "K02" not in _conditions_of(query, ["K01"], True).readings
+    query.readings["K01"].sampled_at = _START - timedelta(seconds=61)
+    assert not _conditions_of(query, ["K01"], True).readings
+    assert set(_conditions_of(query, ["K01"], False).readings) == {"K01", "K02"}
+
+
+async def test_training_replaces_first_running_frame_with_previous_minute() -> (
+    None
+):
+    start = _conditions(("K01",), 0)
+    local = start.started_at.replace(tzinfo=None)
+    reader = AcSourceReader(
+        timezone="UTC",
+        source=FakeAcSource(
+            samples=[
+                {
+                    "CT": local - timedelta(seconds=1),
+                    "workshop_temp_avg": 23.0,
+                    "fan_frequency": 0.0,
+                },
+                {"CT": local, "workshop_temp_avg": 28.0, "fan_frequency": 42.0},
+            ]
+        ),
+    )
+    later = replace(start, started_at=start.started_at + timedelta(minutes=3))
+    prior, missing = await load_prestart_samples(
+        reader, _configuration(), [(start, 11), (later, 15)]
+    )
+    conditions, minutes = prior
+    assert conditions.started_at == start.started_at
+    assert minutes == 11
+    assert conditions.readings["K01"]["fan_frequency"] == 0
+    assert conditions.readings["K01"]["workshop_temp_avg"] == 23
+    assert conditions.readings["K01"]["supply_air_temp"] is None
+    assert missing[0].readings == {}

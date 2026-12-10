@@ -5,24 +5,21 @@ import {
   PERMISSION_CODES,
   type AcModel,
   type AcWorkflowBinding,
-  type ModelingVersion,
 } from '@dt/contracts'
 import { DtButton, DtNotice, DtSelect } from '@dt/ui'
 import { listAcWorkflowBindings } from '@/api/hvac'
-import { getModelingVersion } from '@/api/modeling'
+import {
+  readWorkflowEvaluation,
+  type WorkflowEvaluation,
+} from './workflowEvaluation'
+import WorkflowScores from './WorkflowScores.vue'
 import { describeError } from '@/composables/useAsyncList'
 import { useRacedFetch } from '@/composables/useRacedFetch'
-import {
-  formatMinutes,
-  formatMse,
-  formatR2,
-  hasStartup,
-  hasShutdown,
-} from '@/features/hvac/modelView'
+import { hasStartup, hasShutdown } from '@/features/hvac/modelView'
 import { useAuthStore } from '@/stores/auth'
-import { formatMinuteStamp } from '@/utils/datetime'
 
-const props = defineProps<{ model: AcModel }>()
+const props = defineProps<{ model: AcModel; detail?: boolean }>()
+const emit = defineEmits<{ evaluated: [hasWorkflow: boolean] }>()
 const auth = useAuthStore()
 const mayRead = computed(() => auth.can([PERMISSION_CODES.modelingView]))
 const read = useRacedFetch()
@@ -30,7 +27,7 @@ const bindings = ref<AcWorkflowBinding[]>([])
 const loading = ref(false)
 const error = ref('')
 const selectedId = ref('')
-const version = ref<ModelingVersion | null>(null)
+const result = ref<WorkflowEvaluation | null>(null)
 const versionRead = useRacedFetch()
 const versionPending = ref(false)
 const versionError = ref('')
@@ -60,25 +57,14 @@ const selected = computed(
     options.value.find((option) => option.value === selectedId.value) ??
     options.value[0],
 )
-const stats = computed(() => {
-  const metrics = version.value?.metrics
-  const rmse = metrics?.['rmse']
-  return [
-    { label: '决定系数 R²', text: formatR2(metrics?.['r2']) },
-    {
-      label: '均方误差 MSE',
-      text: formatMse(metrics?.['mse'] ?? (rmse == null ? null : rmse ** 2)),
-    },
-    { label: '平均绝对误差 MAE', text: formatMinutes(metrics?.['mae']) },
-  ]
-})
-
 async function loadBindings(): Promise<void> {
+  bindings.value = []
   loading.value = true
   error.value = ''
   await read.run((signal) => listAcWorkflowBindings(props.model.id, signal), {
     ok: (items) => {
       bindings.value = items
+      emit('evaluated', items.length > 0)
     },
     fail: (caught) => {
       error.value = describeError(caught)
@@ -91,15 +77,15 @@ async function loadBindings(): Promise<void> {
 
 async function loadVersion(): Promise<void> {
   versionRead.cancel()
-  version.value = null
+  result.value = null
   versionError.value = ''
   versionPending.value = false
   const id = selected.value?.item.model_version_id
   if (!id || !mayRead.value) return
   versionPending.value = true
-  await versionRead.run((signal) => getModelingVersion(id, signal), {
+  await versionRead.run((signal) => readWorkflowEvaluation(id, signal), {
     ok: (item) => {
-      version.value = item
+      result.value = item
     },
     fail: (caught) => {
       versionError.value = describeError(caught)
@@ -110,7 +96,11 @@ async function loadVersion(): Promise<void> {
   })
 }
 
-watch(() => props.model.updated_at, loadBindings, { immediate: true })
+watch(
+  () => [props.model.id, props.model.updated_at, props.model.workflow_run_id],
+  loadBindings,
+  { immediate: true },
+)
 watch([() => selected.value?.item.model_version_id, mayRead], loadVersion, {
   immediate: true,
 })
@@ -121,7 +111,7 @@ onBeforeUnmount(() => {
 </script>
 <template>
   <section class="flex flex-col gap-3" aria-label="绑定工作流评估">
-    <h3 class="m-0 text-base font-semibold">工作流版本评估</h3>
+    <h2 v-if="detail" class="m-0 text-base font-semibold">工作流训练结果</h2>
     <template v-if="error">
       <DtNotice intent="danger">{{ error }}</DtNotice>
       <DtButton
@@ -138,7 +128,7 @@ onBeforeUnmount(() => {
     </p>
     <div
       v-else-if="selected"
-      class="flex flex-col gap-4 rounded-lg border border-border-subtle bg-surface-raised p-4"
+      class="flex min-w-0 flex-col gap-4 rounded-lg border border-border-subtle bg-surface-raised p-5"
     >
       <DtSelect
         v-if="options.length !== 1"
@@ -175,38 +165,12 @@ onBeforeUnmount(() => {
           重新读取评估
         </DtButton>
       </template>
-      <template v-else-if="version">
-        <div class="flex flex-wrap items-center justify-between gap-2 text-sm">
-          <span>{{ version.name }} · v{{ version.version }}</span>
-          <time :datetime="version.created_at">{{
-            formatMinuteStamp(version.created_at)
-          }}</time>
-          <RouterLink
-            class="text-accent-on-surface underline"
-            :to="{
-              path: '/modeling/pipelines/' + version.pipeline_id,
-              query: { run_id: version.run_id },
-            }"
-          >
-            查看本次训练记录
-          </RouterLink>
-        </div>
-        <dl
-          class="m-0 grid grid-cols-3 gap-2 border-y border-border-subtle py-3 tabular-nums"
-        >
-          <template v-for="stat in stats" :key="stat.label">
-            <dt class="row-start-1 text-xs text-text-secondary">
-              {{ stat.label }}
-            </dt>
-            <dd class="row-start-2 m-0 mt-1 text-lg font-semibold">
-              {{ stat.text }}
-            </dd>
-          </template>
-        </dl>
-        <p class="text-xs text-text-secondary">
-          指标取自该版本训练时保存的评估。可在训练记录中核对样本划分和逐步结果。
-        </p>
-      </template>
+      <WorkflowScores
+        v-else-if="result"
+        :result="result"
+        :startup="selected.item.kind === 'hvac_startup'"
+        :detail="detail ?? false"
+      />
     </div>
     <p
       v-else

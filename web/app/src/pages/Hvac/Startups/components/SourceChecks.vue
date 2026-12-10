@@ -30,13 +30,15 @@ const needsRetry = computed(() => props.checks === null || hasIssue.value)
 <template>
   <details
     v-if="checks?.length"
-    class="text-xs text-text-secondary"
+    class="ml-auto min-w-0 text-xs text-text-secondary open:basis-full"
     :open="hasIssue"
   >
     <summary class="cursor-pointer">
       房间分钟数据源（{{ checks.length }} 台）
     </summary>
-    <ul class="m-0 mt-1 flex list-none flex-col gap-1 p-0">
+    <ul
+      class="m-0 mt-2 grid list-none gap-2 rounded-md bg-surface-sunken p-3 lg:grid-cols-2"
+    >
       <li
         v-for="item in checks"
         :key="item.ac_unit_id"

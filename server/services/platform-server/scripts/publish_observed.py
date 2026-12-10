@@ -91,13 +91,16 @@ async def cycle(
 async def serve(settings: Settings, rooms: tuple[ObservedRoom, ...]) -> None:
     """发布并排空当前房间。Args: settings, rooms。"""
     container = build_container(settings)
+    reader = AcSourceReader(
+        source=container.ac_source, timezone=settings.acsource_timezone
+    )
     publisher = ObservedPublisher(
         container.database,
-        AcSourceReader(
-            source=container.ac_source, timezone=settings.acsource_timezone
-        ),
+        reader,
         container.nodes,
-        WorkflowInference(container.model_inference, container.object_store),
+        WorkflowInference(
+            container.model_inference, container.object_store, reader
+        ),
     )
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()

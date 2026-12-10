@@ -130,7 +130,7 @@ onBeforeUnmount(() => {
 </script>
 <template>
   <section
-    class="max-w-6xl rounded-lg border border-border-subtle bg-surface-raised p-4"
+    class="max-w-[100rem] rounded-lg border border-border-subtle bg-surface-raised p-5"
     aria-label="房间工作流"
   >
     <h3 class="mb-3 font-display text-base font-semibold text-text-title">
@@ -143,9 +143,9 @@ onBeforeUnmount(() => {
     <DtPageState v-else-if="loading" :loading="true" :empty="false" />
     <div v-else-if="workflow" class="flex flex-col gap-3">
       <DtRadioGroup v-model="selected" aria-label="工作流" :options="options" />
-      <div class="flex flex-wrap items-center gap-3">
+      <div class="flex flex-wrap items-center gap-2">
         <RouterLink
-          class="text-sm text-accent-on-surface underline"
+          class="inline-flex h-8 items-center rounded-md border border-border-default px-3 text-sm text-accent-on-surface hover:bg-accent-primary/10"
           :to="'/modeling/pipelines/' + workflow.id"
         >
           打开工作流画布
@@ -160,7 +160,8 @@ onBeforeUnmount(() => {
             ])
           "
           size="sm"
-          variant="outline"
+          variant="solid"
+          intent="primary"
           :disabled="
             readingRuns ||
             rows.some((item) =>
@@ -172,10 +173,12 @@ onBeforeUnmount(() => {
           绑定工作流并训练
         </DtButton>
       </div>
-      <div class="flex flex-wrap items-baseline justify-between gap-2">
+      <div
+        class="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-border-subtle pt-4"
+      >
         <h4 class="font-medium">最近训练</h4>
         <RouterLink
-          class="text-sm text-accent-on-surface"
+          class="inline-flex min-h-8 items-center text-sm text-accent-on-surface hover:underline"
           :to="{ path: '/modeling/runs', query: { pipeline_id: workflow.id } }"
         >
           全部训练记录
@@ -192,39 +195,48 @@ onBeforeUnmount(() => {
             : '尚无训练记录，可在画布中配置并开始训练。'
         }}
       </p>
-      <ul v-else class="divide-y divide-border-subtle">
+      <ul
+        v-else
+        class="m-0 list-none divide-y divide-border-subtle rounded-md border border-border-subtle p-0"
+      >
         <li
           v-for="run in rows"
           :key="run.id"
-          class="flex flex-wrap items-center gap-3 py-2 text-sm"
+          class="grid grid-cols-[10rem_5rem_1fr_auto] items-center gap-3 px-3 py-2 text-sm hover:bg-accent-primary/5"
         >
           <time class="tabular-nums" :datetime="run.created_at">
             {{ formatDateTime(run.created_at) }}
           </time>
-          <DtTag size="sm">
+          <DtTag
+            size="sm"
+            class="justify-self-start"
+            :intent="run.status === 'succeeded' ? 'success' : 'neutral'"
+          >
             {{ runLabel(run.status) }}
           </DtTag>
-          <span v-if="run.row_count != null" class="text-text-secondary">
-            {{ run.row_count }} 行
+          <span class="text-xs tabular-nums text-text-secondary">
+            {{ run.row_count == null ? '' : '输入 ' + run.row_count + ' 行' }}
           </span>
-          <DtButton variant="ghost" size="sm" @click="viewing = run">
-            查看结果
-          </DtButton>
-          <DtButton
-            v-if="
-              run.status === 'succeeded' &&
-              run.published_version_id &&
-              auth.can([
-                PERMISSION_CODES.acManage,
-                PERMISSION_CODES.modelingPublish,
-              ])
-            "
-            size="sm"
-            variant="outline"
-            @click="applying = run"
-          >
-            用于房间预测
-          </DtButton>
+          <div class="flex items-center justify-end gap-2">
+            <DtButton variant="ghost" size="sm" @click="viewing = run">
+              查看结果
+            </DtButton>
+            <DtButton
+              v-if="
+                run.status === 'succeeded' &&
+                run.published_version_id &&
+                auth.can([
+                  PERMISSION_CODES.acManage,
+                  PERMISSION_CODES.modelingPublish,
+                ])
+              "
+              size="sm"
+              variant="outline"
+              @click="applying = run"
+            >
+              用于房间预测
+            </DtButton>
+          </div>
         </li>
       </ul>
       <UseVersionDialog

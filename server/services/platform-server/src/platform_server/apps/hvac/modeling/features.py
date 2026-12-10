@@ -55,6 +55,8 @@ class StartConditions:
     idle_minutes: int | None
     readings: Readings
     shutdown_trend: tuple[float, float] | None = None
+    raw_readings: Readings | None = None
+    minute_windows: Mapping[str, float] | None = None
 
 
 @dataclass(frozen=True)
@@ -180,17 +182,21 @@ def instant_compliance(
     if not units:
         return None
     has_missing = False
+    has_limit = False
     for unit in units:
         values = conditions.readings.get(unit.serial, {})
         for metric, band in unit.at(
             conditions.started_at, timezone
         ).bands.items():
+            if band.lower is None and band.upper is None:
+                continue
+            has_limit = True
             value = values.get(metric)
             if value is None or not math.isfinite(value):
                 has_missing = True
             elif not band.contains(value):
                 return 0.0
-    return None if has_missing else 1.0
+    return None if has_missing or not has_limit else 1.0
 
 
 def _season_flags(

@@ -56,7 +56,12 @@ async function save(): Promise<void> {
 </script>
 
 <template>
-  <DtButton v-if="!editing" size="sm" variant="outline" @click="start"
+  <DtButton
+    v-if="!editing"
+    class="self-start"
+    size="sm"
+    variant="outline"
+    @click="start"
     >编辑服务组合</DtButton
   >
   <div
@@ -85,16 +90,16 @@ async function save(): Promise<void> {
       <PlanCombination :room-id="model.room.id" @add="add" />
     </fieldset>
     <DtNotice v-if="error" intent="danger">{{ error }}</DtNotice>
-    <div class="flex gap-2">
+    <div class="flex flex-wrap items-center justify-end gap-2">
+      <DtButton size="sm" variant="ghost" :disabled="saving" @click="close"
+        >取消</DtButton
+      >
       <DtButton
         size="sm"
         :disabled="!changed || !groups.length"
         :loading="saving"
         @click="save"
         >保存服务组合</DtButton
-      >
-      <DtButton size="sm" variant="ghost" :disabled="saving" @click="close"
-        >取消</DtButton
       >
     </div>
   </div>

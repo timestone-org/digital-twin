@@ -25,6 +25,11 @@ from platform_server.apps.modeling.operators.frame import (
     DTYPE_STRING,
     numbers_of,
 )
+from platform_server.apps.modeling.operators.postprocess import (
+    COMPLIANCE_FACT,
+    HvacComplianceZero,
+    apply_compliance,
+)
 from platform_server.apps.modeling.operators.timefeature import (
     FITTED_TIMEZONE,
     TimeFeature,
@@ -146,8 +151,11 @@ class CompiledModel:
             [args for _index, args, _at in live],
             index=tuple(_epoch_ms(at) for _index, _args, at in live),
         )
+        facts = self._compliance_facts(
+            [rows[index][0] for index, _, _at in live]
+        )
         for step in self._steps:
-            frame = _apply(step, frame, self._estimator)
+            frame = _apply(step, frame, self._estimator, facts)
         for slot, (index, _args, _at) in enumerate(live):
             answers[index] = _value_at(frame, slot)
         return answers
@@ -222,9 +230,22 @@ class CompiledModel:
             values,
             at=at,
         )
+        facts = self._compliance_facts([args])
         for step in self._steps:
-            frame = _apply(step, frame, self._estimator)
+            frame = _apply(step, frame, self._estimator, facts)
         return _single_value(frame)
+
+    def _compliance_facts(
+        self, rows: Sequence[Sequence[PredictionValue]]
+    ) -> list[PredictionValue]:
+        if not any(
+            step.operator == HvacComplianceZero.CODE for step in self._steps
+        ):
+            return []
+        if COMPLIANCE_FACT not in self._features:
+            raise OperatorError("达标归零需要在推理入口保留原始达标状态")
+        position = self._features.index(COMPLIANCE_FACT)
+        return [row[position] for row in rows]
 
 
 def compile_model(
@@ -327,7 +348,12 @@ def _step_of(raw: Any) -> _Step:
     )
 
 
-def _apply(step: _Step, frame: Frame, estimator: object | None) -> Frame:
+def _apply(
+    step: _Step,
+    frame: Frame,
+    estimator: object | None,
+    facts: Sequence[PredictionValue],
+) -> Frame:
     """跑一步。列集与训练时对不上就**显式失败**，不硬算。
 
     ⚠ 产模型的那一步走 `predict_rows` 而不是 `run`：`run` 是训练路径，它会拿
@@ -350,15 +376,13 @@ def _apply(step: _Step, frame: Frame, estimator: object | None) -> Frame:
     if step.fitted or operator.accepts_empty_fit(operator.config):
         operator.load_fitted(step.fitted)
     if isinstance(operator, PredictionPostprocess):
-        return _rows(
-            (PREDICTION_KEY,),
-            [
-                [value]
-                for value in operator.adjust_rows(
-                    numbers_of(frame, PREDICTION_KEY)
-                )
-            ],
+        values = numbers_of(frame, PREDICTION_KEY)
+        adjusted = (
+            apply_compliance(values, facts)
+            if operator.CODE == HvacComplianceZero.CODE
+            else operator.adjust_rows(values)
         )
+        return _rows((PREDICTION_KEY,), [[value] for value in adjusted])
     channel = registry.get(step.operator).SERVING_CHANNEL
     if channel == CHANNEL_BINARY and estimator is not None:
         operator.attach_estimator(estimator)

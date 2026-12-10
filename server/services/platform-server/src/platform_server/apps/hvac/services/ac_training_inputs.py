@@ -60,7 +60,7 @@ async def load_training_inputs(
 
     Args: session, room_id, timezone, precomputed_batch_id。
     """
-    batch = await _training_batch(session, room_id, precomputed_batch_id)
+    batch = await resolve_training_batch(session, room_id, precomputed_batch_id)
     configuration = await load_configuration(
         session, room_id, timezone=timezone, rules=ExtractionRules()
     )
@@ -98,7 +98,7 @@ async def load_training_inputs(
     )
 
 
-async def _training_batch(
+async def resolve_training_batch(
     session: AsyncSession, room_id: uuid.UUID, batch_id: uuid.UUID | None
 ) -> AcStartupBatch:
     if batch_id is not None:

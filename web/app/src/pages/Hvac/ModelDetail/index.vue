@@ -167,7 +167,12 @@ async function load(): Promise<void> {
       polling.sync(isModelBusy(found))
       // 训练刚结束这一刻，折外预测已整体换掉，两处都跟着刷新
       if (firstLoad) selectInitialTab(found)
-      if (startup.value && (firstLoad || (wasBusy && !isModelBusy(found)))) {
+      if (
+        startup.value &&
+        !found.training_pipeline_id &&
+        !found.workflow_run_id &&
+        (firstLoad || (wasBusy && !isModelBusy(found)))
+      ) {
         void predictions.reloadFromFirstPage()
         outOfFold.reload()
       }
@@ -241,7 +246,9 @@ async function remove(): Promise<void> {
     </template>
 
     <!-- h-full + min-h-0 见 AppShell 的契约：main 不滚，高度由页面自己吃满 -->
-    <div class="flex h-full min-h-0 flex-col gap-3 overflow-y-auto">
+    <div
+      class="flex h-full min-h-0 w-full max-w-6xl flex-col gap-3 overflow-y-auto"
+    >
       <DtNotice v-if="error" intent="danger">{{ error }}</DtNotice>
 
       <template v-if="model">

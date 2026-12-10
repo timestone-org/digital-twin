@@ -10,6 +10,7 @@ from typing import Any, cast
 
 from platform_server.apps.modeling.operators import DTYPE_NUMBER, registry
 from platform_server.apps.modeling.operators.hvac_source import (
+    EVENT_FILTER,
     HVAC_CONTRACT,
     HVAC_SOURCES,
 )
@@ -90,7 +91,15 @@ def serving_input_scope(
         if node.id in ancestors and not registry.get(node.operator).INPUTS
     ]
     if len(roots) == 1 and roots[0].operator in HVAC_SOURCES:
-        source = as_dict(record_of(records, roots[0].id).fitted)
+        filters = [
+            node
+            for node in graph.nodes
+            if node.id in ancestors and node.operator == EVENT_FILTER
+        ]
+        if len(filters) > 1:
+            return scope
+        origin = filters[0] if filters else roots[0]
+        source = as_dict(record_of(records, origin.id).fitted)
         if source:
             scope[HVAC_CONTRACT] = source
     return scope

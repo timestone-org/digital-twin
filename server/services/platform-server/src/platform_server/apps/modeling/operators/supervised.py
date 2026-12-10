@@ -56,7 +56,8 @@ from platform_server.apps.modeling.operators.supervised_report import (
 )
 
 MAX_TRAIN_ROWS = 100_000
-MAX_FEATURES = 128
+MAX_FEATURES = 256
+MAX_TRAIN_CELLS = 100_000 * 128
 MAX_CLASSES = 100
 MIN_CLASSES = 2
 MAX_KERNEL_ROWS = 5000
@@ -284,9 +285,7 @@ class SupervisedModel(OperatorBase):
 class RegressionModel(SupervisedModel):
     CODE = "regression_model"
     NAME = "通用回归模型"
-    DESCRIPTION = (
-        "18种常用回归；最多10万行128特征，核模型最多5000行，支持冻结后预测"
-    )
+    DESCRIPTION = "18种回归；最多10万行、256特征，核模型最多5000行"
     MODEL_TASK = "regression"
     CONFIG_MODEL = RegressionModelConfig
 
@@ -330,10 +329,10 @@ def _check_budget(
         if config.algorithm in {"svr", "svc"}
         else MAX_MLP_ROWS if config.algorithm == "mlp" else MAX_TRAIN_ROWS
     )
+    if frame.row_count * len(keys) > MAX_TRAIN_CELLS:
+        raise OperatorError("训练矩阵超过 1280 万个特征值，请减少行数或列数")
     if frame.row_count > limit or len(keys) > MAX_FEATURES:
-        raise OperatorError(
-            f"该模型最多训练 {limit} 行、128 个特征，请抽样或选择更适合的算法"
-        )
+        raise OperatorError(f"该模型最多训练 {limit} 行、{MAX_FEATURES} 个特征")
     if config.algorithm == "knn" and config.n_neighbors > frame.row_count:
         raise OperatorError("近邻数量不能超过训练集行数")
 

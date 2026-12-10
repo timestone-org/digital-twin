@@ -219,26 +219,27 @@ onBeforeUnmount(read.cancel)
 
 <template>
   <section
-    class="flex max-w-4xl flex-col gap-4 rounded border border-border-subtle p-4"
+    class="flex w-full min-w-0 max-w-6xl flex-col gap-4 rounded-lg border border-border-subtle bg-surface-raised p-5"
   >
-    <p class="m-0 text-sm text-text-secondary">
-      将空调工作流训练并发布后，可分别为服务组合、单台机组和整个房间选择固定版本。
-    </p>
-    <RouterLink
-      v-if="mayChoose"
-      to="/modeling/pipelines?folder=hvac"
-      class="self-start text-sm text-accent-on-surface"
+    <header
+      class="flex flex-wrap items-center justify-between gap-3 border-b border-border-subtle pb-3"
     >
-      打开空调预测工作流
-    </RouterLink>
-    <RouterLink
-      v-if="mayChoose"
-      class="self-start text-sm text-accent-on-surface"
-      to="/modeling/models"
-    >
-      <span>查看分析模型版本</span>
-    </RouterLink>
-
+      <h2 class="m-0 text-base font-semibold">工作流绑定</h2>
+      <div
+        v-if="mayChoose"
+        class="flex flex-wrap items-center gap-4 text-sm text-accent-on-surface"
+      >
+        <RouterLink
+          class="hover:underline"
+          to="/modeling/pipelines?folder=hvac"
+        >
+          <span>打开空调预测工作流</span>
+        </RouterLink>
+        <RouterLink class="hover:underline" to="/modeling/models">
+          <span>查看分析模型版本</span>
+        </RouterLink>
+      </div>
+    </header>
     <DtPageState v-if="loading" :loading="true" :empty="false" />
     <template v-else>
       <p v-if="error" role="alert" class="m-0 text-sm text-danger">
@@ -255,11 +256,14 @@ onBeforeUnmount(read.cancel)
         <p class="m-0 text-xs text-text-secondary">
           优先使用组合或单机绑定，其次使用房间绑定。实际生效的模型见本次推荐结果。
         </p>
-        <ul class="m-0 grid w-full list-none gap-2 p-0 sm:grid-cols-2">
+        <ul
+          class="m-0 grid w-full list-none gap-3 p-0"
+          :class="{ 'sm:grid-cols-2': model.serving_sets.length > 1 }"
+        >
           <li
             v-for="group in model.serving_sets"
             :key="JSON.stringify(group)"
-            class="flex min-w-0 flex-col gap-1 rounded border border-border-subtle p-2"
+            class="flex min-w-0 flex-col gap-2 rounded-md border border-border-subtle bg-surface-sunken p-3"
           >
             <strong class="text-sm">{{ group.join(' + ') }}</strong>
             <span class="break-all text-xs text-text-secondary">{{
@@ -281,9 +285,9 @@ onBeforeUnmount(read.cancel)
         <li
           v-for="{ item, pipelineId } in boundVersions"
           :key="bindingKey(item)"
-          class="flex flex-wrap items-center justify-between gap-2 rounded border border-border-subtle p-2"
+          class="flex flex-wrap items-center gap-3 rounded-md border border-border-subtle p-3"
         >
-          <p class="m-0 flex flex-col gap-1 text-sm">
+          <p class="m-0 flex min-w-0 flex-1 flex-col gap-1 text-sm">
             <span> {{ kindLabel(item.kind) }} · {{ bindingScope(item) }} </span>
             <span class="break-all text-text-secondary">
               {{ versionLabel(item) }}
@@ -320,6 +324,8 @@ onBeforeUnmount(read.cancel)
           </DtButton>
           <DtButton
             v-if="maySave"
+            intent="danger"
+            variant="ghost"
             size="sm"
             :disabled="saving || editingSets"
             @click="remove(item)"
@@ -340,22 +346,22 @@ onBeforeUnmount(read.cancel)
           显示全部版本
         </DtButton>
       </div>
-      <DtSelect
-        v-if="maySave && !editingSets && (!error || dirty)"
-        v-model="selected"
-        label="可绑定版本"
-        :display="{
-          placeholder: versionChoices.length
-            ? '选择已发布版本'
-            : '暂无可用版本',
-        }"
-        :options="versionChoices"
-        :disabled="saving || versionChoices.length === 0"
-      />
       <div
         v-if="maySave && !editingSets && (!error || dirty)"
-        class="flex gap-2"
+        class="flex flex-wrap items-end gap-3 border-t border-border-subtle pt-3"
       >
+        <DtSelect
+          v-model="selected"
+          class="min-w-0 flex-1"
+          label="可绑定版本"
+          :display="{
+            placeholder: versionChoices.length
+              ? '选择已发布版本'
+              : '暂无可用版本',
+          }"
+          :options="versionChoices"
+          :disabled="saving || versionChoices.length === 0"
+        />
         <DtButton
           variant="outline"
           intent="neutral"

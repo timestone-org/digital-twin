@@ -403,11 +403,30 @@ export interface ModelPrediction {
 
 /** 试算时一台机组的读数。⚠ 缺测就省略字段，不要填 0——0 是真实读数。 */
 export interface ModelPredictReadings {
+  raw_values?: Record<string, number | null>
+  raw_sampled_at?: string
+  sampled_at?: string
   workshop_temp_avg?: number
   workshop_humidity_avg?: number
   fresh_air_temp?: number
   fresh_air_humidity?: number
   chilled_water_supply_temp?: number
+  ac_temp_setpoint?: number
+  ac_humidity_setpoint?: number
+  supply_air_temp?: number
+  supply_air_humidity?: number
+  return_air_temp?: number
+  return_air_humidity?: number
+  mixed_air_temp?: number
+  mixed_air_humidity?: number
+  chilled_water_supply_pressure?: number
+  heat_steam_temp?: number
+  heat_steam_pressure?: number
+  humidify_steam_temp?: number
+  humidify_steam_pressure?: number
+  fan_frequency?: number
+  outdoor_temp?: number
+  outdoor_humidity?: number
 }
 
 /** 试算入参：一个假想的开机条件。`at` 省略即当下。 */
@@ -482,10 +501,28 @@ export interface AcUnitReadingValues {
   fresh_air_temp: number | null
   fresh_air_humidity: number | null
   chilled_water_supply_temp: number | null
+  ac_temp_setpoint?: number | null
+  ac_humidity_setpoint?: number | null
+  supply_air_temp?: number | null
+  supply_air_humidity?: number | null
+  return_air_temp?: number | null
+  return_air_humidity?: number | null
+  mixed_air_temp?: number | null
+  mixed_air_humidity?: number | null
+  chilled_water_supply_pressure?: number | null
+  heat_steam_temp?: number | null
+  heat_steam_pressure?: number | null
+  humidify_steam_temp?: number | null
+  humidify_steam_pressure?: number | null
+  fan_frequency?: number | null
+  outdoor_temp?: number | null
+  outdoor_humidity?: number | null
 }
 
 /** 回看窗内某台的最后一行。⚠ `is_running` 三态：null = 未知，不等于停机。 */
 export interface AcUnitLiveReading {
+  raw_values?: AcUnitReadingValues | null
+  raw_sampled_at?: string | null
   serial: string
   sampled_at: string | null
   is_running: boolean | null
@@ -494,6 +531,8 @@ export interface AcUnitLiveReading {
 
 /** 房间的实时工况快照。⚠ 外库不可达时是 503，绝不返回旧数据。 */
 export interface RoomLiveReadings {
+  prediction_at?: string | null
+  idle_minutes?: number | null
   as_of: string
   lookback_minutes: number
   units: AcUnitLiveReading[]

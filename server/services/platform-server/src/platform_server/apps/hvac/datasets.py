@@ -172,6 +172,14 @@ RAW_MINUTE_METRICS: tuple[MetricSpec, ...] = (
     ),
 )
 
+# 现场 EMS 视图可选的共享气象站列
+OUTDOOR_METRICS = (
+    MetricSpec("outdoor_temp", "室外温度", UNIT_CELSIUS, GROUP_TEMPERATURE),
+    MetricSpec(
+        "outdoor_humidity", "室外相对湿度", UNIT_PERCENT, GROUP_HUMIDITY
+    ),
+)
+
 DATASETS: tuple[DatasetSpec, ...] = (
     DatasetSpec(
         key=DATASET_RAW_MINUTE,

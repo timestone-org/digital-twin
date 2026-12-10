@@ -1,13 +1,6 @@
 <script setup lang="ts">
-/**
- * @fileoverview ② 区「关键数字」：4–8 张指标卡，每卡最小 12rem。
- *
- * ⚠ 只有有公认好坏线的那几个指标才三档染色（规格 §2-P3）：MAE / RMSE / 残差
- * 统计 / 置换重要性跟着目标列的量纲走，替它们拍一个颜色就是替用户下结论。
- * ⚠ 算不出来的写「无定义」不写 0，且把那条口径说明直接摊在卡片上——藏进小
- * 问号之后，用户看到的只是一个说不清为什么的空格（规格 §2-P4）。
- */
-import { DtCard, DtDigits, DtHelpTip, DtTag } from '@dt/ui'
+/** @fileoverview 关键指标的数值卡片，无定义的指标就地说明原因。 */
+import { DtCard, DtDigits, DtHelpTip } from '@dt/ui'
 import { computed } from 'vue'
 
 import type { MetricSpace } from '../scripts/metricBands'
@@ -17,7 +10,7 @@ import { statCardsMore, statCardsOf } from '../scripts/statCards'
 const props = withDefaults(
   defineProps<{
     items: readonly StatItem[]
-    /** 键是后端定死的指标名还是列名。列名档一律不查阈值表与单位表。 */
+    /** 键是后端定死的指标名还是列名。列名按原样显示。 */
     space?: MetricSpace
   }>(),
   { space: 'metric' },
@@ -49,9 +42,6 @@ const moreText = computed(() => statCardsMore(props.items))
             <span v-if="card.unit !== ''" class="dt-ml-stats__unit">{{
               card.unit
             }}</span>
-            <DtTag v-if="card.word !== ''" :intent="card.intent">
-              {{ card.word }}
-            </DtTag>
           </p>
           <p
             v-if="card.isUndefined && card.hint !== ''"

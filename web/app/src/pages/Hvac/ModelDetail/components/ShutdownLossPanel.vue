@@ -137,7 +137,7 @@ onBeforeUnmount(() => {
 <template>
   <section
     aria-label="全停至首次失标预测"
-    class="flex max-w-4xl flex-col gap-4 rounded border border-border-subtle p-4"
+    class="flex w-full min-w-0 max-w-6xl flex-col gap-4 rounded-lg border border-border-subtle bg-surface-raised p-5"
   >
     <header class="flex flex-col gap-1">
       <h2 class="m-0 text-base font-semibold">全停至首次失标</h2>
@@ -194,7 +194,7 @@ onBeforeUnmount(() => {
         :is-tuning="true"
         @edit="edit"
       />
-      <div>
+      <div class="flex justify-end border-t border-border-subtle pt-4">
         <DtButton :disabled="!canRun" :loading="pending" @click="predict"
           >预测失标时间</DtButton
         >

@@ -92,7 +92,7 @@ function onEdit(
     :model-value="props.open"
     :title="'开机组合推荐 · ' + (props.model?.room.name ?? '房间')"
     description="按房间当前的实时工况，比较各个开机组合要等多久"
-    width="60rem"
+    width="66rem"
     @update:model-value="emit('close')"
   >
     <div class="flex flex-col gap-3">
@@ -206,9 +206,12 @@ function onEdit(
 
           <section
             v-if="live.readings.value || live.manualAt.value"
-            class="flex flex-col gap-2 border-t border-border-subtle pt-3"
+            class="flex min-w-0 flex-col gap-3 border-t border-border-subtle pt-3"
           >
-            <p class="text-xs text-text-secondary">{{ asOfText }}</p>
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <h3 class="m-0 text-sm font-semibold">机组读数</h3>
+              <p class="m-0 text-xs text-text-secondary">{{ asOfText }}</p>
+            </div>
             <LiveReadingsTable
               :units="live.units.value"
               :as-of="live.readings.value?.as_of ?? live.manualAt.value ?? ''"
@@ -217,18 +220,19 @@ function onEdit(
               :is-tuning="live.isTuning.value"
               @edit="onEdit"
             />
-            <DtNumberInput
-              v-model="live.idleMinutes.value"
-              label="全停时长（分钟，可空）"
-              hint="开机前房间停了多久；不知道就留空——留空按未知处理，不会当成刚停就开"
-              size="sm"
-              :steppers="false"
-              :range="{ min: 0, max: 100000 }"
-            />
-            <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex flex-wrap items-end gap-4">
+              <DtNumberInput
+                v-model="live.idleMinutes.value"
+                class="w-52"
+                label="全停时长（分钟，可空）"
+                size="sm"
+                :steppers="false"
+                :range="{ min: 0, max: 100000 }"
+              />
               <DtCheckbox
                 v-if="!live.manualAt.value"
                 :model-value="live.isTuning.value"
+                class="min-h-8"
                 label="手动微调读数"
                 @update:model-value="live.setTuning($event)"
               />
@@ -241,6 +245,7 @@ function onEdit(
                     ? undefined
                     : '改动全停时长或读数后可用'
                 "
+                class="ml-auto"
                 @click="live.recommend()"
               >
                 {{

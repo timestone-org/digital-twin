@@ -481,14 +481,32 @@ const SHAPES: Record<string, Record<string, true>> = {
   } satisfies Keys<ModelMetricsBlock>,
 
   LiveReadingValuesOut: {
+    outdoor_temp: true,
+    outdoor_humidity: true,
     workshop_temp_avg: true,
     workshop_humidity_avg: true,
+    ac_temp_setpoint: true,
+    ac_humidity_setpoint: true,
     fresh_air_temp: true,
     fresh_air_humidity: true,
+    supply_air_temp: true,
+    supply_air_humidity: true,
+    return_air_temp: true,
+    return_air_humidity: true,
+    mixed_air_temp: true,
+    mixed_air_humidity: true,
     chilled_water_supply_temp: true,
+    chilled_water_supply_pressure: true,
+    heat_steam_temp: true,
+    heat_steam_pressure: true,
+    humidify_steam_temp: true,
+    humidify_steam_pressure: true,
+    fan_frequency: true,
   } satisfies Keys<AcUnitReadingValues>,
 
   LiveUnitReadingOut: {
+    raw_sampled_at: true,
+    raw_values: true,
     serial: true,
     sampled_at: true,
     is_running: true,
@@ -496,6 +514,8 @@ const SHAPES: Record<string, Record<string, true>> = {
   } satisfies Keys<AcUnitLiveReading>,
 
   LiveReadingsOut: {
+    prediction_at: true,
+    idle_minutes: true,
     as_of: true,
     lookback_minutes: true,
     units: true,
@@ -722,10 +742,10 @@ describe('缺席不是零', () => {
     expect(detailed().ErrorStatsOut?.required ?? []).toContain('r2')
   })
 
-  it('实时读数五项全可空，null = 窗内没读到', () => {
+  it('实时原始读数全部可空，null = 窗内没读到', () => {
     const properties = detailed().LiveReadingValuesOut?.properties ?? {}
     const entries = Object.entries(properties)
-    expect(entries).toHaveLength(5)
+    expect(entries).toHaveLength(21)
     for (const [key, property] of entries) {
       expect(
         property?.anyOf?.map((item) => item.type),

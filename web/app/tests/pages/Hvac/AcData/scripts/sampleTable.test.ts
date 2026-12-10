@@ -54,6 +54,7 @@ function sample(over: Partial<RawSample> = {}): RawSample {
 
 describe('toSampleColumns', () => {
   it('第一列是时刻，其余按目录顺序一个指标一列', () => {
+    expect(toSampleColumns(CATALOG)[0]?.sticky).toBe('start')
     expect(toSampleColumns(CATALOG).map((item) => item.key)).toEqual([
       'ts',
       'workshop_temp_avg',

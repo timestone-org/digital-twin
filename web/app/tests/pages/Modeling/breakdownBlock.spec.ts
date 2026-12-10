@@ -88,6 +88,29 @@ function mounted(payload: Record<string, unknown>, tier = 1) {
 }
 
 describe('标量档摆成指标卡', () => {
+  it('具名评估指标沿用训练摘要精度，普通列名保持原有读数', () => {
+    const wrapper = mounted(
+      {
+        ...SHAPE_PAYLOAD,
+        items: [
+          { key: 'r2', name: 'R²', value: 0.1281064 },
+          { key: 'mae', name: 'MAE', value: 3.1643719 },
+          { key: 'mse', name: 'MSE', value: 17.3553 },
+          { key: 'mape', name: 'MAPE', value: 28.131858, unit: '%' },
+          { name: 'r2', value: 0.1281064 },
+        ],
+      },
+      0,
+    )
+    expect(wrapper.findAll(READOUT).map((item) => item.text())).toEqual([
+      '0.128',
+      '3.164',
+      '17.36',
+      '28.132 %',
+      '0.1281',
+    ])
+  })
+
   it('量纲各不相同的几个数不共用一根轴，走 ② 区那套指标卡', () => {
     const wrapper = mounted(SHAPE_PAYLOAD, 0)
 

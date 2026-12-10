@@ -67,8 +67,12 @@ from platform_server.apps.modeling.operators.frame import (
     Provenance,
 )
 from platform_server.apps.modeling.operators.grouping import GroupAggregate
+from platform_server.apps.modeling.operators.hvac_event_filter import (
+    HvacEventFilter,
+)
 from platform_server.apps.modeling.operators.hvac_source import (
     HvacShutdownSource,
+    HvacStartupEvents,
     HvacStartupSource,
 )
 from platform_server.apps.modeling.operators.join import LedgerJoin
@@ -231,7 +235,9 @@ __all__ = [
     "Frame",
     "FrameColumn",
     "GroupAggregate",
+    "HvacEventFilter",
     "HvacShutdownSource",
+    "HvacStartupEvents",
     "HvacStartupSource",
     "KeyJoin",
     "LagFeature",

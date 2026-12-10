@@ -98,14 +98,6 @@ class Dispatcher:
         )
 
 
-def get_workflow_inference(
-    container: Annotated[Container, Depends(get_container)],
-    store: Annotated[ObjectStore, Depends(get_object_store)],
-) -> WorkflowInference:
-    """复用数据分析推理池和制品存储。"""
-    return WorkflowInference(container.model_inference, store)
-
-
 def get_sessions(
     container: Annotated[Container, Depends(get_container)],
 ) -> Sessions:
@@ -156,6 +148,15 @@ def get_ac_source_reader(
         source=container.ac_source,
         timezone=container.settings.acsource_timezone,
     )
+
+
+def get_workflow_inference(
+    container: Annotated[Container, Depends(get_container)],
+    store: Annotated[ObjectStore, Depends(get_object_store)],
+    reader: Annotated[AcSourceReader, Depends(get_ac_source_reader)],
+) -> WorkflowInference:
+    """复用数据分析推理池和制品存储。"""
+    return WorkflowInference(container.model_inference, store, reader)
 
 
 def get_hvac_timezone(

@@ -11,7 +11,7 @@
 import type { BarListItem, BarListRule, BarTone } from './barList'
 import type { BlockNote } from './blockNotes'
 import { notesOf, sortedNotes } from './blockNotes'
-import { niceNumber } from './numbers'
+import { metricNumber, niceNumber } from './numbers'
 import type { Breakdown, BreakdownItem } from './reportBlocks'
 import { breakdownOf, recordOf } from './reportBlocks'
 import type { StatItem } from './statCards'
@@ -47,6 +47,7 @@ export interface BreakdownView {
 
 /** 一项上那几个共用读取器没读的键。 */
 interface Extra {
+  readonly key: string
   readonly unit: string
   /** 留没留下；null = 这一块不谈去留。 */
   readonly kept: boolean | null
@@ -65,7 +66,11 @@ function extrasOf(payload: Item): Extra[] {
   const list = Array.isArray(raw) ? raw : []
   return list.map((one) => {
     const item = recordOf(one)
-    return { unit: textOf(item['unit']), kept: keptOf(item['kept']) }
+    return {
+      key: textOf(item['key']),
+      unit: textOf(item['unit']),
+      kept: keptOf(item['kept']),
+    }
   })
 }
 
@@ -127,7 +132,10 @@ function cardsOf(scale: Breakdown, extras: readonly Extra[]): StatItem[] {
     }
     return item.value === null
       ? card
-      : { ...card, text: `${niceNumber(item.value)}${spread}${tail}` }
+      : {
+          ...card,
+          text: `${metricNumber(extras[seat]?.key ?? '', item.value)}${spread}${tail}`,
+        }
   })
 }
 

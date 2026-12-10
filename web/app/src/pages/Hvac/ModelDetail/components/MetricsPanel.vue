@@ -13,7 +13,7 @@ import type { useAsyncList } from '@/composables/useAsyncList'
 import { isModelBusy, toSetRows } from '@/features/hvac/modelView'
 import { PERMISSION_CODES } from '@dt/contracts'
 import PermGuard from '@/components/PermGuard.vue'
-import WorkflowTrainingResults from './WorkflowTrainingResults.vue'
+import WorkflowEvaluation from '@/features/hvac/WorkflowEvaluation.vue'
 import MetricsSummary from './MetricsSummary.vue'
 import OutOfFoldCard from './OutOfFoldCard.vue'
 import PredictionTable from './PredictionTable.vue'
@@ -45,8 +45,9 @@ const setRows = computed(() =>
   <PermGuard
     :codes="[PERMISSION_CODES.modelingView]"
     :explain="Boolean(model.training_pipeline_id)"
-    ><WorkflowTrainingResults
+    ><WorkflowEvaluation
       :key="model.id"
+      detail
       :model="model"
       @evaluated="hasBoundWorkflow = $event"
   /></PermGuard>
@@ -54,9 +55,14 @@ const setRows = computed(() =>
     >还没有一次成功的训练。</DtNotice
   >
   <details
-    v-if="model.metrics"
+    v-if="
+      model.metrics &&
+      !model.training_pipeline_id &&
+      !model.workflow_run_id &&
+      !hasBoundWorkflow
+    "
     :key="model.id"
-    :open="!model.training_pipeline_id && !hasBoundWorkflow"
+    open
     class="space-y-3"
   >
     <summary class="cursor-pointer text-sm font-semibold">

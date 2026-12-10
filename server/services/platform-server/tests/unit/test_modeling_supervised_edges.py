@@ -84,14 +84,14 @@ def test_training_rejects_empty_rows_no_features_and_excessive_width() -> None:
     columns = (
         *(
             FrameColumn(key=f"x{seat}", name=f"x{seat}", dtype="number")
-            for seat in range(129)
+            for seat in range(257)
         ),
         train.columns[-1],
     )
-    with pytest.raises(OperatorError, match="128"):
+    with pytest.raises(OperatorError, match="256"):
         model.run(
             {
-                "train": Frame(columns=columns, rows=((1.0,) * 130,)),
+                "train": Frame(columns=columns, rows=((1.0,) * 258,)),
                 "test": test,
             }
         )

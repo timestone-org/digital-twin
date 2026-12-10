@@ -109,7 +109,7 @@ async function save(): Promise<void> {
     :model-value="props.modelValue"
     :dirty="isDirty"
     :title="isEdit ? '编辑空调' : '新建空调'"
-    description="序号是全场唯一的设备编号，不是排序号"
+    description="序号是全场唯一的设备编号。选择车间后即可选择所在房间。"
     @update:model-value="emit('update:modelValue', $event)"
   >
     <form class="dt-form-grid" @submit.prevent="onSubmit">
@@ -117,7 +117,7 @@ async function save(): Promise<void> {
         v-model="serial"
         label="空调序号"
         required
-        hint="铭牌号或资产号，全场不重复"
+        placeholder="填写铭牌号或资产号"
       />
       <DtInput v-model="name" label="空调名称" required />
       <DtSelect
@@ -132,15 +132,24 @@ async function save(): Promise<void> {
         required
         :disabled="workshopId === ''"
         :options="roomOptions"
-        hint="同一房间内的空调共处一个热力空间，会互相影响"
       />
-      <DtNotice v-if="workshopId !== '' && rooms.length === 0" intent="warning">
+      <DtNotice
+        v-if="workshopId !== '' && rooms.length === 0"
+        class="col-span-full"
+        intent="warning"
+      >
         这个车间下还没有房间，请先到「空间配置」建一个。
       </DtNotice>
-      <DtNotice v-if="isWorkshopListPartial" intent="warning">
+      <DtNotice
+        v-if="isWorkshopListPartial"
+        class="col-span-full"
+        intent="warning"
+      >
         {{ PARTIAL_WORKSHOPS_HINT }}
       </DtNotice>
-      <DtNotice v-if="error" intent="danger">{{ error }}</DtNotice>
+      <DtNotice v-if="error" class="col-span-full" intent="danger">{{
+        error
+      }}</DtNotice>
     </form>
 
     <template #footer>

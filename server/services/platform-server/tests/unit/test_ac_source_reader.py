@@ -284,3 +284,30 @@ async def test_an_unreachable_source_fails_the_extent_query() -> None:
     source = StubSource(failure=DependencyUnavailable("down"))
     with pytest.raises(SourceUnavailable):
         await reader_over(source).fetch_extent(OBJECT)
+
+
+async def test_before_startups_uses_only_the_minute_before_each_event() -> None:
+    start = datetime(2026, 9, 1, tzinfo=UTC)
+    samples = StubSource(
+        rows=[
+            {
+                "started_at": source_time("2026-09-01T08:00:00"),
+                "CT": source_time("2026-09-01T07:59:00"),
+                "fan_frequency": 0.0,
+            }
+        ]
+    )
+    missing = start + timedelta(days=1)
+    found = await reader_over(samples).before_startups(
+        OBJECT, [start, missing], TWO_COLUMNS
+    )
+    assert set(found) == {start}
+    assert found[start].ts == start - timedelta(minutes=1)
+    assert found[start].values == {
+        "workshop_temp_avg": None,
+        "fan_frequency": 0.0,
+    }
+    sql, params = samples.asked
+    assert "[CT] >= DATEADD(minute, -1, events.started_at)" in sql
+    assert "[CT] < events.started_at ORDER BY [CT] DESC" in sql
+    assert params["t0"] == source_time("2026-09-01T08:00:00")

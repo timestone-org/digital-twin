@@ -83,3 +83,26 @@ export function percentText(value: number | null | undefined): string {
 export function grouped(value: number): string {
   return String(value).replace(/\B(?=(\d{3})+(?!\d))/g, ',')
 }
+
+const REGRESSION_KEYS = new Set([
+  'r2',
+  'mae',
+  'rmse',
+  'mape',
+  'max_error',
+  'residual_mean',
+  'residual_std',
+  'residual_p05',
+  'residual_p95',
+  'residual_max_abs',
+])
+
+/** 评估页和训练结果按同一精度显示，保留原始数值供计算。 */
+export function metricNumber(
+  key: string,
+  value: number | null | undefined,
+): string {
+  if (value == null || !Number.isFinite(value)) return '—'
+  if (key === 'mse') return value.toFixed(2)
+  return REGRESSION_KEYS.has(key) ? value.toFixed(3) : niceNumber(value)
+}

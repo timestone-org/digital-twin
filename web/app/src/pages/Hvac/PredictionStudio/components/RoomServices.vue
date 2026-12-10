@@ -12,7 +12,7 @@ function detail(id: string, target: string) {
 </script>
 <template>
   <section
-    class="max-w-6xl rounded-lg border border-border-subtle bg-surface-raised p-4"
+    class="max-w-[100rem] rounded-lg border border-border-subtle bg-surface-raised p-5"
   >
     <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
       <h3 class="font-display text-base font-semibold">预测配置</h3>
@@ -27,9 +27,9 @@ function detail(id: string, target: string) {
     <article
       v-for="model in models"
       :key="model.id"
-      class="flex flex-wrap items-center justify-between gap-3 border-t border-border-subtle py-3"
+      class="flex flex-wrap items-center justify-between gap-4 border-t border-border-subtle pt-4 [&+article]:mt-4"
     >
-      <div class="flex flex-wrap items-center gap-2">
+      <div class="flex flex-wrap items-center gap-3">
         <h4 class="font-medium">
           {{ model.name }}
         </h4>
@@ -37,7 +37,9 @@ function detail(id: string, target: string) {
           {{ predictionModeLabel(model.prediction_mode) }}
         </DtTag>
       </div>
-      <div class="flex flex-wrap gap-4 text-sm text-accent-on-surface">
+      <div
+        class="service-actions flex flex-wrap items-center gap-2 text-sm text-accent-on-surface"
+      >
         <RouterLink :to="detail(model.id, 'workflow')">
           {{
             auth.can([
@@ -50,6 +52,7 @@ function detail(id: string, target: string) {
         </RouterLink>
         <RouterLink
           v-if="model.trained_at || model.prediction_mode === 'shutdown'"
+          class="service-actions__primary"
           :to="
             detail(
               model.id,
@@ -68,3 +71,22 @@ function detail(id: string, target: string) {
     </article>
   </section>
 </template>
+
+<style scoped lang="scss">
+.service-actions a {
+  display: inline-flex;
+  min-height: var(--ctl-h-sm);
+  align-items: center;
+  justify-content: center;
+  padding: 0 12px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+
+  &:hover,
+  &:focus-visible,
+  &.service-actions__primary {
+    border-color: var(--accent-primary);
+    background: rgba(var(--accent-primary-rgb), 0.1);
+  }
+}
+</style>

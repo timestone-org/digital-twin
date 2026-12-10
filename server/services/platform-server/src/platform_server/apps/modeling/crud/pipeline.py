@@ -113,7 +113,8 @@ class PipelineCrud(CrudBase[ModelingPipeline]):
         if query.hvac_startup_room_id is not None:
             statement = statement.where(
                 _source_scope(
-                    {"hvac_startup_source"}, query.hvac_startup_room_id
+                    {"hvac_startup_source", "hvac_startup_events"},
+                    query.hvac_startup_room_id,
                 )
             )
         if query.folder == "hvac":

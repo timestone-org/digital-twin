@@ -16,20 +16,24 @@ const emit = defineEmits<{ retrain: [] }>()
 </script>
 <template>
   <section class="flex flex-col gap-2">
-    <h3 class="flex items-center gap-2 text-sm font-semibold text-text-primary">
-      组合建议
-      <DtTag v-if="live.resultEdited.value" size="sm" intent="warning">
-        已手动调整
-      </DtTag>
-    </h3>
+    <header class="flex flex-wrap items-center justify-between gap-2">
+      <h3
+        class="m-0 flex items-center gap-2 text-sm font-semibold text-text-primary"
+      >
+        组合建议
+        <DtTag v-if="live.resultEdited.value" size="sm" intent="warning">
+          已手动调整
+        </DtTag>
+      </h3>
 
-    <ComparisonRange
-      v-if="live.units.value.length > 1"
-      :serials="live.units.value.map((unit) => unit.serial)"
-      :active="live.comparisonUnits.value"
-      :busy="live.recommending.value"
-      @compare="live.compare"
-    />
+      <ComparisonRange
+        v-if="live.units.value.length > 1"
+        :serials="live.units.value.map((unit) => unit.serial)"
+        :active="live.comparisonUnits.value"
+        :busy="live.recommending.value"
+        @compare="live.compare"
+      />
+    </header>
     <p
       v-if="live.recommending.value"
       class="flex items-center gap-2 text-xs text-text-secondary"
@@ -78,16 +82,9 @@ const emit = defineEmits<{ retrain: [] }>()
         {{ live.result.value.items.length }}
         个组合。推荐在服务组合中先比预计用时，再比区间上限，仍并列时优先少开机组。
       </p>
-      <StartupSchedule
-        v-if="
-          !live.canRecompute.value &&
-          live.result.value.items.some((item) => item.is_recommended)
-        "
-        :entries="live.result.value.items"
-        :now="live.now.value"
-      />
       <div
-        class="grid max-h-[45vh] gap-2 overflow-y-auto p-1 sm:grid-cols-2"
+        class="grid max-h-[40vh] gap-3 overflow-y-auto py-1"
+        :class="{ 'sm:grid-cols-2': live.result.value.items.length > 1 }"
         tabindex="0"
         role="region"
         aria-label="组合达标时间对比"
@@ -101,6 +98,14 @@ const emit = defineEmits<{ retrain: [] }>()
           :hot-mae="model?.metrics?.by_set[entry.set_key]?.hot?.mae"
         />
       </div>
+      <StartupSchedule
+        v-if="
+          !live.canRecompute.value &&
+          live.result.value.items.some((item) => item.is_recommended)
+        "
+        :entries="live.result.value.items"
+        :now="live.now.value"
+      />
       <!-- ⚠ 缺席的组合必须列出来：静默少几行 = 用户以为那些组合不存在 -->
       <DtNotice v-if="live.missingSets.value.length > 0" intent="warning">
         有 {{ live.missingSets.value.length }} 个服务组合没有出数：{{

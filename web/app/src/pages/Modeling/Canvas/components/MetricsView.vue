@@ -2,18 +2,16 @@
 /**
  * @fileoverview 按评估算子身份派发指标、分类、回归、交叉验证和重要性结果。
  */
-import { DtNotice, DtTag } from '@dt/ui'
+import { DtNotice } from '@dt/ui'
 import { computed } from 'vue'
 
 import {
-  BAND_INTENTS,
-  bandHintOf,
-  bandOf,
+  metricHintOf,
   labelOf,
   metricSpaceOf,
   unitOf,
 } from '../scripts/metricBands'
-import { niceNumber } from '../scripts/numbers'
+import { metricNumber } from '../scripts/numbers'
 import type { MetricsPreview } from '../scripts/preview'
 
 import ClassificationMetricsView from './ClassificationMetricsView.vue'
@@ -54,7 +52,7 @@ const SHAPES_BY_CODE: Readonly<Record<string, MetricsShape>> = {
 
 const keys = computed(() => props.preview.metrics.map(([key]) => key))
 
-/** 键是指标名还是列名。列名那一档不查阈值表也不拼单位（规格 R-34）。 */
+/** 键是指标名还是列名。列名按原样显示（规格 R-34）。 */
 const space = computed(() => {
   if (props.code === 'feature_importance') return 'column'
   if (props.code !== '') return 'metric'
@@ -126,9 +124,10 @@ const cards = computed(() =>
           key,
           label: labelOf(key),
           text:
-            value === null ? '无定义' : `${niceNumber(value)}${unitOf(key)}`,
-          intent: BAND_INTENTS[bandOf(key, value)],
-          hint: bandHintOf(key),
+            value === null
+              ? '无定义'
+              : `${metricNumber(key, value)}${unitOf(key)}`,
+          hint: metricHintOf(key),
         })),
 )
 </script>
@@ -138,7 +137,9 @@ const cards = computed(() =>
     <ul v-if="cards.length > 0" class="dt-ml-metrics__list">
       <li v-for="card in cards" :key="card.key" :title="card.hint">
         <span class="dt-ml-metrics__name">{{ card.label }}</span>
-        <DtTag :intent="card.intent" size="sm">{{ card.text }}</DtTag>
+        <span class="font-mono font-semibold tabular-nums text-text-title">{{
+          card.text
+        }}</span>
       </li>
     </ul>
     <DtNotice v-if="isSilent" intent="warning">

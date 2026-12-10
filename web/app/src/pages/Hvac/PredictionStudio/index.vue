@@ -18,7 +18,6 @@ import { buildRoomListing, resolveRoomId } from '../Models/scripts/roomGroups'
 import WorkflowCreateDialog from './components/WorkflowCreateDialog.vue'
 import RoomWorkflows from './components/RoomWorkflows.vue'
 import RoomServices from './components/RoomServices.vue'
-import RoomModelComparison from './components/RoomModelComparison.vue'
 import RoomTrainingPanel from './components/RoomTrainingPanel.vue'
 
 const route = useRoute()
@@ -157,7 +156,10 @@ onBeforeUnmount(() => {
         :selected="roomId"
         @select="filter({ room: $event })"
       />
-      <div :key="room.id" class="min-h-0 min-w-0 overflow-y-auto">
+      <div
+        :key="room.id"
+        class="min-h-0 w-full min-w-0 max-w-[100rem] overflow-y-auto"
+      >
         <header
           class="mb-4 flex flex-wrap items-center justify-between gap-4 rounded-lg border border-border-subtle bg-surface-raised p-4"
         >
@@ -217,10 +219,6 @@ onBeforeUnmount(() => {
             </DtNotice>
           </template>
           <section v-else-if="tab === 'assessment'" class="grid gap-5">
-            <RoomModelComparison
-              v-if="roomModels.length"
-              :models="roomModels"
-            />
             <RoomTrainingPanel
               :initial-model="
                 typeof route.query.model === 'string' ? route.query.model : ''

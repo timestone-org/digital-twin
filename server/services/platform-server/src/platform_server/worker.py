@@ -265,19 +265,20 @@ def build_modeling_scheduler(container: Container) -> ModelingScheduler:
 def build_publish_loop(container: Container) -> PublishLoop:
     """按配置装出预测下发循环。Args: container。"""
     settings = container.settings
+    reader = AcSourceReader(
+        source=container.ac_source, timezone=settings.acsource_timezone
+    )
     return PublishLoop(
         database=container.database,
         lease=container.ac_publish_lease,
-        reader=AcSourceReader(
-            source=container.ac_source, timezone=settings.acsource_timezone
-        ),
+        reader=reader,
         nodes=container.nodes,
         options=PublishLoopOptions(
             interval_s=settings.acpublish_interval_s,
             budget_s=settings.acpublish_budget_s,
             model_timeout_s=settings.acpublish_model_timeout_s,
             workflow=WorkflowInference(
-                container.model_inference, container.object_store
+                container.model_inference, container.object_store, reader
             ),
         ),
     )

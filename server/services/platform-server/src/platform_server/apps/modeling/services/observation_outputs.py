@@ -21,6 +21,7 @@ _TIME_SOURCES = {
     "bdm_source",
     "hvac_shutdown_source",
     "hvac_startup_source",
+    "hvac_startup_events",
     "resample",
 }
 _NO_INDEX = {"group_aggregate", "describe_stats", "correlation"}
@@ -32,6 +33,7 @@ _COPY_TYPES = {
     "drop_missing",
     "clip_outlier",
     "filter_rows",
+    "hvac_startup_filter",
     "deduplicate",
     "sample_rows",
     "sort_rows",

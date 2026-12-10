@@ -32,7 +32,9 @@ from platform_server.apps.modeling.operators.reporting import (
 
 STARTUP_SOURCE = "hvac_startup_source"
 SHUTDOWN_SOURCE = "hvac_shutdown_source"
-HVAC_SOURCES = frozenset({STARTUP_SOURCE, SHUTDOWN_SOURCE})
+EVENT_SOURCE = "hvac_startup_events"
+EVENT_FILTER = "hvac_startup_filter"
+HVAC_SOURCES = frozenset({STARTUP_SOURCE, EVENT_SOURCE, SHUTDOWN_SOURCE})
 STARTUP_TARGET = "duration_minutes"
 SHUTDOWN_TARGET = "hold_minutes"
 LOSS_TARGET = "loss_minutes"
@@ -47,10 +49,9 @@ type _Serial = Annotated[
 ]
 
 
-class HvacSourceConfig(OperatorConfig):
+class HvacScopeConfig(OperatorConfig):
     """按房间、单机或指定运行组合读取观测样本。"""
 
-    room_id: uuid.UUID = Field(title="房间 UUID")
     serial: str | None = Field(
         default=None,
         min_length=1,
@@ -65,18 +66,6 @@ class HvacSourceConfig(OperatorConfig):
         title="运行组合",
         description="选择至少两台空调，只取该组合的样本；与单机序号都留空时取整个房间",
         json_schema_extra={"uniqueItems": True},
-    )
-    row_limit: int = Field(
-        default=5000,
-        ge=1,
-        le=20000,
-        title="行数上限",
-        description="通用建模保留最近观测行数；默认开机模型使用完整批次。",
-    )
-    feature_set: Literal["all", "room"] = Field(
-        default="all",
-        title="特征范围",
-        description="all=含达标余量和扩展测点；room=房间温湿度、逐台运行位和时间",
     )
 
     @field_validator("running_set")
@@ -102,6 +91,33 @@ class HvacSourceConfig(OperatorConfig):
     def selected_set(self) -> tuple[str, ...] | None:
         """返回需筛选的精确组合，留空时使用房间样本。"""
         return (self.serial,) if self.serial is not None else self.running_set
+
+
+class HvacSourceConfig(HvacScopeConfig):
+    """历史开机源和关机源的读取配置。"""
+
+    room_id: uuid.UUID = Field(title="房间 UUID")
+    row_limit: int = Field(
+        default=5000,
+        ge=1,
+        le=20000,
+        title="行数上限",
+        description="通用建模保留最近观测行数；默认开机模型使用完整批次。",
+    )
+    feature_set: Literal["all", "room"] = Field(
+        default="all",
+        title="特征范围",
+        description="all=完整扩展特征；room=房间温湿度及运行组合",
+    )
+
+
+class HvacEventSourceConfig(OperatorConfig):
+    """全量事件的数据范围。"""
+
+    room_id: uuid.UUID = Field(title="房间 UUID")
+    precomputed_batch_id: uuid.UUID | None = Field(
+        default=None, title="已计算的开机批次"
+    )
 
 
 class HvacStartupSourceConfig(HvacSourceConfig):
@@ -173,6 +189,7 @@ class HvacSourceContract:
     training_window_end: str | None = None
     training_sample_count: int | None = None
     training_group_counts: dict[str, int] | None = None
+    readings_window: Literal["preceding_minute"] | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -182,7 +199,7 @@ class HvacFrame(Frame):
     source: HvacSourceContract
 
 
-class _HvacSource(OperatorBase):
+class HvacFrameOutput(OperatorBase):
     CATEGORY = "source"
     ICON = "table"
     ENABLED_IN_SERVING = False
@@ -190,19 +207,19 @@ class _HvacSource(OperatorBase):
 
     def __init__(self, config: OperatorConfig) -> None:
         super().__init__(config)
-        self._frame: HvacFrame | None = None
+        self.result_frame: HvacFrame | None = None
 
     def run(self, inputs: dict[str, Any]) -> dict[str, Any]:
         frame = inputs.get(PREFETCHED_KEY)
         if not isinstance(frame, HvacFrame):
             raise OperatorError("空调观测样本尚未预取")
-        self._frame = frame
+        self.result_frame = frame
         return {"frame": frame}
 
     def dump_fitted(self) -> dict[str, Any] | None:
-        if self._frame is None:
+        if self.result_frame is None:
             return None
-        source = self._frame.source
+        source = self.result_frame.source
         fitted = asdict(source)
         if source.input_mode == "snapshot":
             fitted.pop("input_mode")
@@ -217,11 +234,11 @@ class _HvacSource(OperatorBase):
         }
 
     def report(self) -> tuple[ReportBlock, ...]:
-        frame = self._frame
+        frame = self.result_frame
         if frame is None:
             return ()
         block = rows_block(
-            BlockAt(zone="step", title="有效空调观测样本", port="frame"),
+            BlockAt(zone="step", title="空调观测样本", port="frame"),
             RowCounts(before=frame.row_count, after=frame.row_count),
         )
         if frame.provenance.is_truncated:
@@ -232,17 +249,27 @@ class _HvacSource(OperatorBase):
 
 
 @register_operator
-class HvacStartupSource(_HvacSource):
+class HvacStartupSource(HvacFrameOutput):
     """把可用冷启动事件转成特征帧。"""
 
     CODE = STARTUP_SOURCE
-    NAME = "空调开机观测"
+    NAME = "空调开机观测（旧图）"
     DESCRIPTION = "读取空调冷启动观测，目标列为达标分钟 duration_minutes"
     CONFIG_MODEL = HvacStartupSourceConfig
 
 
 @register_operator
-class HvacShutdownSource(_HvacSource):
+class HvacStartupEvents(HvacFrameOutput):
+    """房间批次中每条开机事件及其观测与审计列。"""
+
+    CODE = EVENT_SOURCE
+    NAME = "全部开机事件"
+    DESCRIPTION = "读取选定房间和批次的全部事件与全部列，无标签时长保留为空"
+    CONFIG_MODEL = HvacEventSourceConfig
+
+
+@register_operator
+class HvacShutdownSource(HvacFrameOutput):
     """把全停后有观测证据的达标维持时长转成特征帧。"""
 
     CODE = SHUTDOWN_SOURCE

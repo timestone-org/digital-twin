@@ -108,19 +108,19 @@ async function create(train: boolean): Promise<void> {
     :model-value="true"
     title="创建预测工作流"
     :description="room.workshop.name + ' · ' + room.name"
-    width="36rem"
+    width="40rem"
     @update:model-value="!busy && emit('close')"
   >
     <div class="flex flex-col gap-4">
       <fieldset
-        class="m-0 grid grid-cols-2 gap-2 border-0 p-0"
+        class="m-0 grid min-w-0 grid-cols-2 gap-3 border-0 p-0"
         :disabled="busy || Boolean(createdId)"
       >
         <legend class="mb-2 text-sm font-medium">预测目标</legend>
         <label
           v-for="item in PREDICTION_TARGETS"
           :key="item.value"
-          class="flex cursor-pointer items-start gap-2 rounded border p-3"
+          class="flex cursor-pointer items-start gap-3 rounded-md border p-4 transition-colors hover:border-accent-primary"
           :class="
             target === item.value
               ? 'border-accent-primary bg-accent-primary/10'
@@ -135,7 +135,7 @@ async function create(train: boolean): Promise<void> {
             class="mt-1"
           />
           <span>
-            <strong class="block text-sm">
+            <strong class="mb-1 block text-sm">
               {{ item.label }}
             </strong>
             <span class="text-xs text-text-secondary">
@@ -156,7 +156,7 @@ async function create(train: boolean): Promise<void> {
         v-if="startup"
         type="button"
         :aria-expanded="advanced"
-        class="self-start text-sm text-accent-on-surface"
+        class="inline-flex min-h-8 items-center self-start rounded-md text-sm text-accent-on-surface hover:underline"
         @click="showAdvanced"
       >
         {{ advanced ? '收起训练参数' : '调整训练参数' }}
@@ -180,6 +180,13 @@ async function create(train: boolean): Promise<void> {
       </DtNotice>
     </div>
     <template #footer>
+      <DtButton
+        variant="ghost"
+        intent="neutral"
+        :disabled="busy"
+        @click="emit('close')"
+        >取消</DtButton
+      >
       <DtButton v-if="createdId && !busy" @click="emit('trained', createdId)">
         选择预测配置
       </DtButton>

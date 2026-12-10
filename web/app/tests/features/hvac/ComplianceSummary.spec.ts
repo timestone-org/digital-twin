@@ -51,3 +51,17 @@ it('未配置范围与没有快照是两种不同的展示', () => {
   })
   expect(unrestricted.text()).toContain('未限制范围')
 })
+
+it('只合并季节和范围相同的机组，保留所有空调序号', () => {
+  const wrapper = mount(ComplianceSummary, {
+    props: {
+      items: [
+        { serial: 'K11', season: 'winter', limits: [] },
+        { serial: 'K12', season: 'winter', limits: [] },
+        { serial: 'K13', season: 'non_winter', limits: [] },
+      ],
+    },
+  })
+  expect(wrapper.text()).toContain('K11、K12 · 冬季 · 未限制范围')
+  expect(wrapper.text()).toContain('K13 · 非冬季 · 未限制范围')
+})

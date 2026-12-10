@@ -21,6 +21,7 @@ const props = defineProps<{
   config: Record<string, unknown>
   options: FormOptions
   isReadonly: boolean
+  upstreamRoomId?: string | undefined
 }>()
 const emit = defineEmits<{
   change: [key: string, value: unknown]
@@ -37,7 +38,9 @@ const roomRequest = useRacedFetch()
 const unitRequest = useRacedFetch()
 const batchRequest = useRacedFetch()
 const roomId = computed(() =>
-  typeof props.config['room_id'] === 'string' ? props.config['room_id'] : '',
+  typeof props.config['room_id'] === 'string'
+    ? props.config['room_id']
+    : (props.upstreamRoomId ?? ''),
 )
 const batchId = computed(() =>
   typeof props.config['precomputed_batch_id'] === 'string'
@@ -153,7 +156,13 @@ watch(roomId, loadUnits, { immediate: true })
 watch([roomId, hasBatchField], ([id, hasField]) => loadBatches(id, hasField), {
   immediate: true,
 })
-loadRooms()
+watch(
+  () => props.fields.some((field) => field.key === 'room_id'),
+  (hasRoomField) => {
+    if (hasRoomField) loadRooms()
+  },
+  { immediate: true },
+)
 onBeforeUnmount(() => {
   roomRequest.cancel()
   unitRequest.cancel()

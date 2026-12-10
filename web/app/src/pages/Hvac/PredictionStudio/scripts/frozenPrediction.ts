@@ -6,20 +6,24 @@ export class IncompatiblePrediction extends Error {}
 export function frozenPrediction(graph: ModelingGraph, roomId: string) {
   const sources = graph.nodes.filter(
     (node) =>
+      node.operator === 'hvac_startup_events' ||
       node.operator === 'hvac_startup_source' ||
       node.operator === 'hvac_shutdown_source',
   )
   const [source] = sources
   if (sources.length !== 1 || !source || source.config['room_id'] !== roomId)
     throw new IncompatiblePrediction('这次训练的观测来源与当前房间不匹配。')
-  const startup = source.operator === 'hvac_startup_source'
+  const startup = source.operator !== 'hvac_shutdown_source'
   if (graph.nodes.some((node) => node.operator === 'hvac_startup_model'))
     throw new IncompatiblePrediction(
       '该版本来自已停用的内置训练器，请改用工作流回归算子重新训练。',
     )
   if (!startup && source.config['target'] !== 'loss_minutes')
     throw new IncompatiblePrediction('这次训练的关机目标不是首次失标时间。')
-  return { startup, sets: scopeGroups(source.config) }
+  const filter = graph.nodes.find(
+    (node) => node.operator === 'hvac_startup_filter',
+  )
+  return { startup, sets: scopeGroups(filter?.config ?? source.config) }
 }
 function scopeGroups(config: Record<string, unknown>): string[][] {
   const group = config['running_set']

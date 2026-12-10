@@ -6,6 +6,7 @@ import { computed } from 'vue'
 import { formatDateTime } from '@/utils/datetime'
 import { STATE_LABELS, stateOf } from '../../Canvas/scripts/nodeState'
 import { runLabel } from '../../scripts/instancePresentation'
+import { hasSampleSplit } from '../../scripts/runSamples'
 import { useRunResults } from '../scripts/useRunResults'
 import RunResultContent from './RunResultContent.vue'
 const props = defineProps<{
@@ -15,6 +16,18 @@ const props = defineProps<{
 const emit = defineEmits<{ close: [] }>()
 const results = useRunResults(() => props.run?.id ?? null)
 const shownRun = computed(() => results.run.value ?? props.run)
+const split = computed(
+  () => results.run.value && hasSampleSplit(results.run.value),
+)
+const samples = results.samples
+const sampleUnit = computed(() =>
+  results.nodes.value.some((node) => node.operator.startsWith('hvac_'))
+    ? '次'
+    : '条',
+)
+function sampleText(amount: number | null | undefined): string {
+  return amount == null ? '—' : amount + ' ' + sampleUnit.value
+}
 const options = computed(() =>
   results.nodes.value.map((node, index) => ({
     value: node.node_id,
@@ -39,7 +52,17 @@ const options = computed(() =>
           <dt>状态</dt>
           <dd>{{ runLabel(shownRun.status) }}</dd>
         </div>
-        <div>
+        <template v-if="split">
+          <div>
+            <dt>训练样本</dt>
+            <dd>{{ sampleText(samples?.training) }}</dd>
+          </div>
+          <div>
+            <dt>测试样本</dt>
+            <dd>{{ sampleText(samples?.testing) }}</dd>
+          </div>
+        </template>
+        <div v-else-if="results.run.value">
           <dt>数据行数</dt>
           <dd>{{ shownRun.row_count ?? '未记录' }}</dd>
         </div>
@@ -50,6 +73,9 @@ const options = computed(() =>
           </dd>
         </div>
       </dl>
+      <DtNotice v-if="results.sampleError.value" intent="warning">
+        样本数读取失败，{{ results.sampleError.value }}
+      </DtNotice>
       <DtNotice v-if="shownRun?.error_text" intent="warning">{{
         shownRun.error_text
       }}</DtNotice>
@@ -121,7 +147,7 @@ const options = computed(() =>
   gap: 1rem;
   &__summary {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 1rem;
     margin: 0;
     padding-bottom: 1rem;

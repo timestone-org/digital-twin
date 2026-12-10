@@ -114,7 +114,7 @@ onBeforeUnmount(() => {
 
 <template>
   <section
-    class="flex max-w-4xl flex-col gap-4 rounded border border-border-subtle p-4"
+    class="flex w-full min-w-0 max-w-6xl flex-col gap-4 rounded-lg border border-border-subtle bg-surface-raised p-5"
   >
     <DtPageState v-if="loading && !schedule" :loading="true" :empty="false" />
     <template v-if="schedule">
@@ -159,7 +159,15 @@ onBeforeUnmount(() => {
     </template>
     <DtNotice v-if="message" intent="success">{{ message }}</DtNotice>
     <DtNotice v-if="error" intent="danger">{{ error }}</DtNotice>
-    <div class="flex gap-2">
+    <div
+      class="flex flex-wrap items-center justify-end gap-2 border-t border-border-subtle pt-4"
+    >
+      <DtButton
+        variant="outline"
+        :disabled="loading || saving"
+        @click="void load()"
+        >刷新状态</DtButton
+      >
       <DtButton
         v-if="schedule && canEdit"
         :disabled="locked || !intervalValid"
@@ -168,12 +176,6 @@ onBeforeUnmount(() => {
       >
         保存周期
       </DtButton>
-      <DtButton
-        variant="ghost"
-        :disabled="loading || saving"
-        @click="void load()"
-        >刷新状态</DtButton
-      >
     </div>
   </section>
 </template>

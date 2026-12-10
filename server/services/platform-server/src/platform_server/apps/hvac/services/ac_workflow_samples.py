@@ -1,6 +1,11 @@
 """分析工作流使用的空调数据公开面。"""
 
+from collections.abc import Sequence
+from dataclasses import replace
+from datetime import datetime
+
 from platform_server.apps.hvac.catalog import AC_VIEW
+from platform_server.apps.hvac.datasets import OUTDOOR_METRICS, MetricSpec
 from platform_server.apps.hvac.modeling.curation import curate
 from platform_server.apps.hvac.modeling.features import (
     FEATURE_VERSION,
@@ -14,12 +19,23 @@ from platform_server.apps.hvac.modeling.features import (
 )
 from platform_server.apps.hvac.rooms import RoomUnit
 from platform_server.apps.hvac.schemas.ac_data import TimeWindow
+from platform_server.apps.hvac.services.ac_live_readings import (
+    observation_columns,
+    original_values,
+    raw_readings,
+)
+from platform_server.apps.hvac.services.ac_room_configuration import (
+    RoomConfiguration,
+)
+from platform_server.apps.hvac.services.ac_source_reader import AcSourceReader
 
 __all__ = [
     "AC_VIEW",
     "FEATURE_VERSION",
+    "OUTDOOR_METRICS",
     "PREDICTION_READING_METRICS",
     "EpisodeSample",
+    "MetricSpec",
     "RoomUnit",
     "StartConditions",
     "TimeWindow",
@@ -27,5 +43,40 @@ __all__ = [
     "curate",
     "feature_names",
     "instant_compliance",
+    "load_prestart_samples",
     "prediction_conditions",
 ]
+
+
+async def load_prestart_samples[T](
+    reader: AcSourceReader,
+    configuration: RoomConfiguration,
+    samples: Sequence[tuple[StartConditions, T]],
+) -> list[tuple[StartConditions, T]]:
+    """按事件时刻关联逐机开机前的测点。Args: reader, configuration, samples。"""
+    moments = [conditions.started_at for conditions, _ in samples]
+    readings: dict[datetime, dict[str, dict[str, float | None]]] = {
+        at: {} for at in moments
+    }
+    raw: dict[datetime, dict[str, dict[str, float | None]]] = {
+        at: {} for at in moments
+    }
+    for bound in configuration.units:
+        columns = await observation_columns(reader, bound.source_object)
+        rows = await reader.before_startups(
+            bound.source_object, moments, columns
+        )
+        for at, row in rows.items():
+            readings[at][bound.unit.serial] = raw_readings(row)
+            raw[at][bound.unit.serial] = original_values(row)
+    return [
+        (
+            replace(
+                conditions,
+                readings=readings[conditions.started_at],
+                raw_readings=raw[conditions.started_at],
+            ),
+            minutes,
+        )
+        for conditions, minutes in samples
+    ]

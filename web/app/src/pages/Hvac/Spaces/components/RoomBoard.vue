@@ -43,7 +43,7 @@ function unitsOf(room: Room): readonly AcUnit[] {
       <!-- items-start：房间卡按自己的内容定高。拉伸的话，空房间会被同排那张
            塞满空调的卡撑出一大截死白 -->
       <div
-        class="grid grid-cols-[repeat(auto-fill,minmax(22rem,1fr))] items-start gap-3"
+        class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,21rem),1fr))] items-start gap-3"
       >
         <RoomGroup
           v-for="room in props.rooms"

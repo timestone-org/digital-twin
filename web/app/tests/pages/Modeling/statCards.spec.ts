@@ -1,11 +1,4 @@
-/**
- * @fileoverview ② 区外壳：只有有公认好坏线的指标才三档染色，算不出来的写
- * 「无定义」并把那条口径说明摊在卡片上，超过 8 张要标注截断。
- *
- * ⚠ 键与取值照抄后端真正产出的那几组（`evaluate.py::_metrics_of`、
- * `diagnostics.py::_residual_stats`）：手编一份键名漂了的，染色与单位会整片
- * 退化成灰，而用例照绿。
- */
+/** @fileoverview 指标卡显示名称、值和单位，缺值与截断需明确标注。 */
 import { DtCard, DtDigits, DtHelpTip, DtTag } from '@dt/ui'
 import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
@@ -20,12 +13,6 @@ function cardsOf(items: readonly StatItem[], space?: 'metric' | 'column') {
   })
 }
 
-function tagIntents(wrapper: ReturnType<typeof cardsOf>): string[] {
-  return wrapper
-    .findAllComponents(DtTag)
-    .map((one) => String(one.props('intent')))
-}
-
 // 回归评估真正产出的那四个键
 const REGRESSION: StatItem[] = [
   { key: 'r2', value: 0.9312 },
@@ -34,26 +21,19 @@ const REGRESSION: StatItem[] = [
   { key: 'mape', value: 8.4 },
 ]
 
-describe('三档染色', () => {
-  it('有公认好坏线的指标才染色，且颜色不是唯一编码', () => {
+describe('指标卡不显示评级', () => {
+  it('不同读数只显示原值与单位，包含负数和百分比', () => {
     const wrapper = cardsOf([
-      { key: 'r2', value: 0.95 },
+      { key: 'r2', value: -0.15 },
       { key: 'accuracy', value: 0.8 },
       { key: 'f1', value: 0.4 },
+      { key: 'mape', value: 8.4 },
     ])
-
-    expect(tagIntents(wrapper)).toEqual(['success', 'warning', 'danger'])
-    expect(wrapper.findAllComponents(DtTag).map((one) => one.text())).toEqual([
-      '好',
-      '一般',
-      '差',
-    ])
-  })
-
-  it('MAPE 越小越好，与 R² 用的不是同一个方向', () => {
-    expect(tagIntents(cardsOf([{ key: 'mape', value: 8.4 }]))).toEqual([
-      'success',
-    ])
+    expect(wrapper.findAllComponents(DtTag)).toHaveLength(0)
+    expect(
+      wrapper.findAllComponents(DtDigits).map((item) => item.props('value')),
+    ).toEqual(['-0.150', '0.8', '0.4', '8.400'])
+    expect(wrapper.get('.dt-ml-stats__unit').text()).toBe('%')
   })
 
   it('跟着量纲走的那几个一律不染色，也不摆档位词', () => {
@@ -77,7 +57,7 @@ describe('三档染色', () => {
 })
 
 describe('读数', () => {
-  it('中文名与单位都取自口径表，数走 niceNumber', () => {
+  it('指标名称与单位匹配，R² 和误差保留三位小数', () => {
     const wrapper = cardsOf(REGRESSION)
     const names = wrapper.findAll('.dt-ml-stats__name').map((one) => one.text())
     const reads = wrapper
@@ -90,7 +70,7 @@ describe('读数', () => {
       'MAE',
       'MAPE',
     ])
-    expect(reads).toEqual(['0.9312', '3.4157', '2.6', '8.4'])
+    expect(reads).toEqual(['0.931', '3.416', '2.600', '8.400'])
     expect(
       wrapper.findAll('.dt-ml-stats__unit').map((one) => one.text()),
     ).toEqual(['%'])
@@ -126,8 +106,7 @@ describe('无定义', () => {
     const wrapper = cardsOf(NONE)
 
     expect(wrapper.find('.dt-ml-stats__why').text()).toBe(
-      '≤ 10% 算好，≤ 20% 算一般；真值里有 0，除以它算不出百分比，' +
-        '这几行整条剔掉后就一行都不剩了',
+      '真值里有 0，除以它算不出百分比，' + '这几行整条剔掉后就一行都不剩了',
     )
     expect(wrapper.findComponent(DtHelpTip).exists()).toBe(false)
   })
@@ -144,7 +123,7 @@ describe('无定义', () => {
     const wrapper = cardsOf([{ key: 'mae', value: 2.6 }])
 
     expect(wrapper.findComponent(DtHelpTip).props('text')).toBe(
-      '好坏取决于这一列的量纲，这里不替你下结论',
+      '平均绝对误差，单位与预测目标相同',
     )
     expect(wrapper.find('.dt-ml-stats__why').exists()).toBe(false)
   })
@@ -175,7 +154,7 @@ describe('退化', () => {
   it('全是 0 时照实印 0，不当成无定义', () => {
     const wrapper = cardsOf([{ key: 'residual_mean', value: 0 }])
 
-    expect(wrapper.findComponent(DtDigits).props('value')).toBe('0')
+    expect(wrapper.findComponent(DtDigits).props('value')).toBe('0.000')
     expect(wrapper.find('.dt-ml-stats__value--none').exists()).toBe(false)
   })
 

@@ -27,12 +27,12 @@ const RUNNING_HELP =
   '运行状态只供你判断读数可不可信，不参与推荐计算。'
 
 const COLUMNS: readonly DtDataColumn[] = [
-  { key: 'serial', label: '机组', width: '6rem', card: 'title' },
-  { key: 'sampled', label: '采样', width: '7rem' },
+  { key: 'serial', label: '机组', width: '4.5rem', card: 'title' },
+  { key: 'sampled', label: '采样', width: '6.5rem' },
   { key: 'running', label: '运行', width: '5rem' },
-  { key: 'room', label: '房间温/湿', width: '9rem', align: 'right' },
-  { key: 'fresh', label: '新风温/湿', width: '9rem', align: 'right' },
-  { key: 'chilled', label: '冷冻水供水', width: '8rem', align: 'right' },
+  { key: 'room', label: '房间温/湿', width: '13rem', align: 'right' },
+  { key: 'fresh', label: '新风温/湿', width: '13rem', align: 'right' },
+  { key: 'chilled', label: '冷冻水供水', width: '8.5rem', align: 'right' },
 ]
 
 /** ⚠ 三态：null 是「未知」，不许折成「停机」。 */
@@ -99,7 +99,12 @@ function onEdit(
     :rows="rows"
     :loading="false"
     :error="null"
-    :layout="{ toggle: false, minWidth: '40rem', fill: false }"
+    :layout="{
+      toggle: false,
+      minWidth: '51rem',
+      fill: false,
+      fixedLayout: true,
+    }"
     :empty="{ title: '这个房间没有绑定数据的机组' }"
   >
     <template #toolbar>
@@ -129,8 +134,12 @@ function onEdit(
       </DtTag>
     </template>
     <template #cell-room="{ row }">
-      <div v-if="props.isTuning" class="flex items-center gap-1">
+      <div
+        v-if="props.isTuning"
+        class="grid min-w-0 grid-cols-2 items-center gap-1.5"
+      >
         <DtNumberInput
+          class="min-w-0"
           :model-value="row.values.workshop_temp_avg ?? undefined"
           size="sm"
           :steppers="false"
@@ -138,6 +147,7 @@ function onEdit(
           @update:model-value="onEdit(row.serial, 'workshop_temp_avg', $event)"
         />
         <DtNumberInput
+          class="min-w-0"
           :model-value="row.values.workshop_humidity_avg ?? undefined"
           size="sm"
           :steppers="false"
@@ -154,8 +164,12 @@ function onEdit(
       </span>
     </template>
     <template #cell-fresh="{ row }">
-      <div v-if="props.isTuning" class="flex items-center gap-1">
+      <div
+        v-if="props.isTuning"
+        class="grid min-w-0 grid-cols-2 items-center gap-1.5"
+      >
         <DtNumberInput
+          class="min-w-0"
           :model-value="row.values.fresh_air_temp ?? undefined"
           size="sm"
           :steppers="false"
@@ -163,6 +177,7 @@ function onEdit(
           @update:model-value="onEdit(row.serial, 'fresh_air_temp', $event)"
         />
         <DtNumberInput
+          class="min-w-0"
           :model-value="row.values.fresh_air_humidity ?? undefined"
           size="sm"
           :steppers="false"
@@ -179,6 +194,7 @@ function onEdit(
     <template #cell-chilled="{ row }">
       <DtNumberInput
         v-if="props.isTuning"
+        class="min-w-0"
         :model-value="row.values.chilled_water_supply_temp ?? undefined"
         size="sm"
         :steppers="false"

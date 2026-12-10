@@ -17,17 +17,30 @@ const rows = computed(() =>
       .join('，'),
   })),
 )
+const groups = computed(() => {
+  const byRange = new Map<string, string[]>()
+  for (const row of rows.value) {
+    const label = row.season + ' · ' + (row.ranges || '未限制范围')
+    const serials = byRange.get(label) ?? []
+    serials.push(row.serial)
+    byRange.set(label, serials)
+  }
+  return Array.from(byRange, ([label, serials]) => ({ label, serials }))
+})
 </script>
 
 <template>
   <div
     v-if="rows.length > 0"
-    class="flex flex-col gap-1 text-xs text-text-secondary"
+    class="grid gap-2 rounded-md border border-border-subtle bg-surface-sunken px-3 py-2 text-xs text-text-secondary"
     aria-label="本次采用的达标范围"
   >
-    <p>本次采用的达标范围</p>
-    <p v-for="row in rows" :key="row.serial">
-      {{ row.serial }} · {{ row.season }} · {{ row.ranges || '未限制范围' }}
-    </p>
+    <p class="m-0 font-medium text-text-primary">本次采用的达标范围</p>
+    <div v-for="group in groups" :key="group.label" class="leading-5">
+      <span class="font-mono text-accent-on-surface">{{
+        group.serials.join('、')
+      }}</span>
+      · {{ group.label }}
+    </div>
   </div>
 </template>

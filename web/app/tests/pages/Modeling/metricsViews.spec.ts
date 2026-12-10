@@ -32,6 +32,18 @@ const CLASSIFY = {
 }
 
 describe('派发', () => {
+  it('评估摘要以普通文本显示读数，移除评级色块和分档提示', () => {
+    const wrapper = screen({
+      task: 'regression',
+      metrics: { r2: 0.128, mape: 8.4 },
+    })
+    const list = wrapper.get('.dt-ml-metrics__list')
+    expect(list.text()).toContain('0.128')
+    expect(list.text()).toContain('8.400%')
+    expect(list.find('.dt-tag').exists()).toBe(false)
+    expect(list.html()).not.toContain('算好')
+  })
+
   it('有混淆矩阵就画分类那一屏', () => {
     const wrapper = screen(CLASSIFY)
 

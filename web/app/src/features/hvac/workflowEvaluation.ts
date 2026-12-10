@@ -1,41 +1,24 @@
-/** @fileoverview 按预测配置的运行或固定绑定读取工作流训练结果。 */
-import type { AcModel, ModelingRun, ModelingVersion } from '@dt/contracts'
-import { listAcWorkflowBindings } from '@/api/hvac'
+/** @fileoverview 从实际绑定的工作流版本读取测试指标及切分事件数。 */
+import type { ModelingRun, ModelingVersion } from '@dt/contracts'
 import { getModelingRun, getModelingVersion } from '@/api/modeling'
+import {
+  readRunSamples,
+  type RunSamples,
+} from '@/pages/Modeling/scripts/runSamples'
 
-export interface WorkflowEvaluation {
+export interface WorkflowEvaluation extends RunSamples {
   run: ModelingRun
-  version: ModelingVersion | null
-  scope: string
+  version: ModelingVersion
 }
 
-export async function readWorkflowEvaluations(
-  model: AcModel,
+export async function readWorkflowEvaluation(
+  versionId: string,
   signal: AbortSignal,
-  activeOnly = false,
-): Promise<WorkflowEvaluation[]> {
-  if (!activeOnly && model.training_pipeline_id) {
-    if (!model.workflow_run_id) return []
-    const run = await getModelingRun(model.workflow_run_id, signal)
-    const version = run.published_version_id
-      ? await getModelingVersion(run.published_version_id, signal)
-      : null
-    return [{ run, version, scope: '本次工作流训练' }]
+): Promise<WorkflowEvaluation> {
+  const version = await getModelingVersion(versionId, signal)
+  const run = await getModelingRun(version.run_id, signal)
+  if (run.id !== version.run_id || run.pipeline_id !== version.pipeline_id) {
+    throw new Error('训练记录与绑定版本不一致，请重新读取。')
   }
-  const bindings = await listAcWorkflowBindings(model.id, signal)
-  return Promise.all(
-    bindings
-      .filter(
-        (b) => b.kind === 'hvac_startup' || b.kind === 'hvac_shutdown_loss',
-      )
-      .map(async (b) => {
-        const version = await getModelingVersion(b.model_version_id, signal)
-        const run = await getModelingRun(version.run_id, signal)
-        return {
-          version,
-          run,
-          scope: b.running_set?.join(' + ') ?? b.serial ?? '整个房间',
-        }
-      }),
-  )
+  return { run, version, ...(await readRunSamples(run, signal)) }
 }

@@ -17,7 +17,7 @@ const props = defineProps<{
   node: ModelingGraphNode | null
   operator: ModelingOperator | undefined
   fields: readonly FormField[]
-  options: FormOptions
+  options: FormOptions & { upstreamRoomId?: string | undefined }
   isReadonly: boolean
 }>()
 const emit = defineEmits<{
@@ -27,7 +27,12 @@ const emit = defineEmits<{
   close: []
 }>()
 function isHvacSource(code: string | undefined): boolean {
-  return code === 'hvac_startup_source' || code === 'hvac_shutdown_source'
+  return [
+    'hvac_startup_events',
+    'hvac_startup_filter',
+    'hvac_startup_source',
+    'hvac_shutdown_source',
+  ].includes(code ?? '')
 }
 const feedback = { status: ref<ConfigStatus>({ message: '', hasDraft: false }) }
 watch(
@@ -79,6 +84,7 @@ function setStatus(value: ConfigStatus): void {
       <HvacSourceConfigForm
         v-else-if="props.node && isHvacSource(props.operator?.code)"
         :key="`hvac:${props.node.id}`"
+        :upstream-room-id="props.options.upstreamRoomId"
         :fields="props.fields"
         :config="props.node.config"
         :options="props.options"

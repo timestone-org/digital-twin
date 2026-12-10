@@ -85,7 +85,7 @@ async def start_run(
         raise RunAlreadyActive("上次训练仍在保存或发布模型，请等待完成")
     await require_active_instance(session, pipeline_id)
     pipeline = await require_pipeline(session, pipeline_id)
-    graph = presenters.graph_of(pipeline.graph_json)
+    graph = presenters.editable_graph(pipeline.graph_json)
     require_canvas(graph.format_version)
     _require_valid(graph)
     _require_source_access(graph, can_read_hvac=context.can_read_hvac)

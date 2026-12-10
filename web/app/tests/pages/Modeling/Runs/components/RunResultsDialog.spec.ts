@@ -427,13 +427,13 @@ it('顶层关键指标保留null且按输出端口区分，原有报告仍完整
     sections[0]
       ?.findAll('.dt-ml-stats__value .dt-digits__text')
       .map((item) => item.text()),
-  ).toEqual(['无定义', '100'])
+  ).toEqual(['无定义', '100.000'])
   expect(sections[1]?.get('h3').text()).toContain('testing')
   expect(
     sections[1]
       ?.findAll('.dt-ml-stats__value .dt-digits__text')
       .map((item) => item.text()),
-  ).toEqual(['200'])
+  ).toEqual(['200.000'])
   expect(wrapper.getComponent(ResultView).props('report')).toEqual(report)
   expect(wrapper.text()).toContain('本次评估说明')
   wrapper.unmount()
@@ -627,5 +627,63 @@ it('只在本次训练真实标记取数截断时显示数据范围说明', asyn
   await wrapper.setProps({ run: complete })
   await flushPromises()
   expect(wrapper.text()).not.toContain('本次训练取数达到上限')
+  wrapper.unmount()
+})
+
+it('从切分节点和实际评估范围显示样本数，切换步骤保留本次计数', async () => {
+  const history = withNodes(run('room', 'active'), [
+    { ...summary('groups', 0), operator: 'split_dataset' },
+    { ...summary('weighted', 1), operator: 'concat_rows' },
+    summary('evaluation', 2),
+  ])
+  history.row_count = 2242
+  mockReads(history)
+  vi.mocked(modeling.getModelingNodeRun).mockImplementation((_id, step) => {
+    const detail = node(0)
+    detail.node_id = step
+    if (step === 'evaluation') {
+      detail.preview = {
+        metrics: {
+          kind: 'metrics',
+          task: 'regression',
+          evaluation_sample_rows: 13,
+          metrics: {
+            r2: 0.128106,
+            mae: 3.164371,
+            mse: 17.3553,
+            rmse: 4.165972,
+          },
+        },
+      }
+    } else if (step === 'groups') {
+      detail.operator = 'split_dataset'
+      detail.preview = {
+        train: { shape: { rows: 128 } },
+        test: { shape: { rows: 14 } },
+      }
+    } else {
+      detail.preview = { frame: { shape: { rows: 225 } } }
+    }
+    return Promise.resolve(detail)
+  })
+  const wrapper = open(history)
+  await flushPromises()
+  const header = wrapper.get('.run-results__summary')
+  expect(header.text()).toContain('训练样本128')
+  expect(header.text()).toContain('测试样本13')
+  expect(header.text()).not.toContain('2242')
+  const readings = wrapper.get('[aria-label="本次评估关键指标"]')
+  expect(readings.findAll('.dt-digits__text').map((el) => el.text())).toEqual([
+    '0.128',
+    '3.164',
+    '17.36',
+    '4.166',
+  ])
+  expect(wrapper.get('.dt-ml-metrics__list').text()).toContain('3.164')
+  expect(wrapper.get('.dt-ml-metrics__list').text()).not.toContain('3.1644')
+  wrapper.getComponent(DtSelect).vm.$emit('update:modelValue', 'weighted')
+  await flushPromises()
+  expect(header.text()).toContain('训练样本128')
+  expect(header.text()).toContain('测试样本13')
   wrapper.unmount()
 })
