@@ -25,6 +25,7 @@ const KNOWN_OPERATORS = new Set([
   'split_samples',
   'bdm_source',
   'hvac_startup_source',
+  'hvac_compliance_zero',
   'hvac_startup_events',
   'hvac_startup_filter',
   'hvac_shutdown_source',

@@ -1,6 +1,6 @@
 /** @fileoverview 用同房机组的观测特征和时间留出集训练空调时长模型。 */
 import type { ModelingGraph } from '@dt/contracts'
-import { chain, type PipelineTemplate } from './templateGraph'
+import { chain, edge, node, type PipelineTemplate } from './templateGraph'
 
 function roomDuration(
   target: 'duration_minutes' | 'loss_minutes',
@@ -18,6 +18,20 @@ function roomDuration(
     'regression_model',
     'regression_metrics',
   )
+  if (!loss) {
+    const at = graph.nodes.length - 1
+    graph.nodes = [
+      ...graph.nodes.filter((item) => item.id !== 'v'),
+      node('z', 'hvac_compliance_zero', at),
+      node('v', 'regression_metrics', at + 1),
+    ]
+    graph.edges = [
+      ...graph.edges.filter((item) => item.id !== 'ev'),
+      edge('ez', 'm', 'scored', 'z', 'scored'),
+      edge('facts', 's', 'frame', 'z', 'facts'),
+      edge('ev', 'z', 'scored', 'v', 'scored'),
+    ]
+  }
   const settings: Record<
     string,
     { config: Record<string, unknown>; alias?: string }
@@ -55,7 +69,7 @@ export const HVAC_TEMPLATES: readonly PipelineTemplate[] = [
   {
     key: 'hvac_startup',
     label: '空调开机到达标',
-    hint: '选择已抽取开机事件的房间，读取完整批次，训练标签、机组组合与行数由后续筛选节点决定。使用开机前最后一分钟的逐机原始测点和计划运行组合预测达标分钟数，按时间留出最近样本评估回归误差。',
+    hint: '选择已抽取开机事件的房间，读取完整批次，训练标签、机组组合与行数由后续筛选节点决定。读取开机前原始测点及室内外温湿度的 5、15、30 分钟统计。实测已达标时将预测归零，再按时间留出评估。',
     build: () => roomDuration('duration_minutes'),
   },
   {

@@ -88,12 +88,22 @@
         }
       },
       {
+        "id": "z",
+        "operator": "hvac_compliance_zero",
+        "alias": "",
+        "config": {},
+        "position": {
+          "left": 2320,
+          "top": 200
+        }
+      },
+      {
         "id": "v",
         "operator": "regression_metrics",
         "alias": "",
         "config": {},
         "position": {
-          "left": 2320,
+          "left": 2640,
           "top": 200
         }
       }
@@ -149,8 +159,22 @@
         "to_port": "test"
       },
       {
-        "id": "ev",
+        "id": "ez",
         "from_node": "m",
+        "from_port": "scored",
+        "to_node": "z",
+        "to_port": "scored"
+      },
+      {
+        "id": "facts",
+        "from_node": "s",
+        "from_port": "frame",
+        "to_node": "z",
+        "to_port": "facts"
+      },
+      {
+        "id": "ev",
+        "from_node": "z",
         "from_port": "scored",
         "to_node": "v",
         "to_port": "scored"
