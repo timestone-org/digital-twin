@@ -33,7 +33,7 @@ const props = withDefaults(
     focusMode?: boolean
     title?: string | undefined
     subtitle?: string | undefined
-    /** 给了才在标题左侧显示返回入口，取值是站内路径。 */
+    /** 给了才在标题左侧显示返回入口，作为没有站内来路时的回退路径。 */
     backTo?: string | undefined
     backLabel?: string | undefined
     sidebarVisible?: boolean

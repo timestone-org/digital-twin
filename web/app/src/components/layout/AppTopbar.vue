@@ -4,10 +4,11 @@
  * 导航不在这里：它常驻最左侧的 AppNavRail。
  */
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { RouterLink } from 'vue-router'
+import { RouterLink, useRouter } from 'vue-router'
 import { DtDigits, DtIcon } from '@dt/ui'
 
 import { formatTimeOfDay } from '@/utils/datetime'
+import { usePreviousPage } from '@/composables/usePreviousPage'
 import { useEmbedContext } from '@/features/embed/context'
 
 import ThemeSwitcher from './ThemeSwitcher.vue'
@@ -16,14 +17,24 @@ const props = defineProps<{
   compact?: boolean
   title?: string | undefined
   subtitle?: string | undefined
-  /** 给了才显示返回入口；取值是站内路径，如 `/system/users`。 */
+  /** 给了才显示返回入口，作为没有站内来路时的回退路径。 */
   backTo?: string | undefined
   backLabel?: string | undefined
 }>()
 
 const embed = useEmbedContext()
+const router = useRouter()
+const previous = usePreviousPage(router)
 
-const backText = computed(() => props.backLabel ?? '返回')
+const backText = computed(() =>
+  previous.value === null ? (props.backLabel ?? '返回') : '返回',
+)
+
+function followBack(event: MouseEvent): void {
+  if (event.defaultPrevented || previous.value === null) return
+  event.preventDefault()
+  router.back()
+}
 
 // 初值在 setup 里就取：只在 onMounted 里赋值的话时钟位置会空一帧
 const now = ref(formatTimeOfDay())
@@ -65,15 +76,16 @@ onBeforeUnmount(() => {
     >
       <slot name="navigation" />
       <!--
-        用 RouterLink 而不是按钮：返回是导航、地址会变，中键新标签打开与复制链接
-        都该照常可用。同理不用 router.back()——那条路径在直接进子页面时会退出站外。
+        普通点击在 RouterLink 处理前后退，保留链接的中键打开与复制。
       -->
       <RouterLink
         v-if="backTo"
-        :to="backTo"
+        :to="previous ?? backTo"
+        replace
         class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-border-default text-text-secondary transition-colors hover:border-accent-primary hover:text-accent-on-surface"
         :aria-label="backText"
         :title="backText"
+        @click.left.exact.capture="followBack"
       >
         <DtIcon name="arrow-right" :size="16" class="rotate-180" />
       </RouterLink>
