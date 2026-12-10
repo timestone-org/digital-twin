@@ -57,7 +57,7 @@ describe('指标卡不显示评级', () => {
 })
 
 describe('读数', () => {
-  it('中文名与单位都取自口径表，回归指标按统一精度显示', () => {
+  it('指标名称与单位匹配，R² 和误差保留三位小数', () => {
     const wrapper = cardsOf(REGRESSION)
     const names = wrapper.findAll('.dt-ml-stats__name').map((one) => one.text())
     const reads = wrapper
