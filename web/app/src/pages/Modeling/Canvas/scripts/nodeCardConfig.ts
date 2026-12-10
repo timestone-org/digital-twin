@@ -25,6 +25,8 @@ export interface CardFact {
 export const CARD_CONFIG_FIELDS: Readonly<Record<string, readonly string[]>> = {
   ledger_source: ['table_code', 'since until'],
   bdm_source: ['identifiers', 'granularity interval_minutes'],
+  hvac_startup_events: ['room_id', 'precomputed_batch_id'],
+  hvac_startup_filter: ['max_minutes row_limit', 'serial running_set'],
   hvac_startup_source: ['room_id serial running_set', 'precomputed_batch_id'],
   hvac_shutdown_source: [
     'room_id serial running_set',

@@ -32,7 +32,7 @@ export function frozen(startup = true, groups: string[][] = [['K11']]) {
   if (!graph) throw new Error('缺少模板')
   for (const node of graph.nodes) {
     if (node.id === 's') node.config['room_id'] = room.id
-    if (startup && node.id === 's' && groups[0])
+    if (startup && node.operator === 'hvac_startup_filter' && groups[0])
       node.config['running_set'] = groups[0]
   }
   return {

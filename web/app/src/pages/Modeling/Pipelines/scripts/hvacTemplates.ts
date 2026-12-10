@@ -8,7 +8,8 @@ function roomDuration(
   const loss = target === 'loss_minutes'
   const graph = chain(
     [
-      ['s', loss ? 'hvac_shutdown_source' : 'hvac_startup_source'],
+      ['s', loss ? 'hvac_shutdown_source' : 'hvac_startup_events'],
+      ...(loss ? [] : [['events', 'hvac_startup_filter'] as const]),
       ['f', 'fill_missing'],
       ['n', 'fill_missing'],
       ...(loss ? [] : [['k', 'select_feature'] as const]),
@@ -23,10 +24,10 @@ function roomDuration(
   > = {
     s: {
       config: {
-        feature_set: loss ? 'room' : 'all',
-        ...(loss ? { target } : {}),
+        ...(loss ? { feature_set: 'room', target } : {}),
       },
     },
+    events: { alias: '开机训练样本筛选', config: {} },
     f: {
       alias: '按训练段中位数填缺失',
       config: { strategy: 'median', on_all_null: 'skip' },
@@ -54,7 +55,7 @@ export const HVAC_TEMPLATES: readonly PipelineTemplate[] = [
   {
     key: 'hvac_startup',
     label: '空调开机到达标',
-    hint: '选择已抽取开机事件的房间，可限定单台机组或运行组合。使用开机前最后一分钟的逐机原始测点和计划运行组合预测达标分钟数，按时间留出最近样本评估回归误差。',
+    hint: '选择已抽取开机事件的房间，读取完整批次，训练标签、机组组合与行数由后续筛选节点决定。使用开机前最后一分钟的逐机原始测点和计划运行组合预测达标分钟数，按时间留出最近样本评估回归误差。',
     build: () => roomDuration('duration_minutes'),
   },
   {

@@ -27,7 +27,11 @@ const emit = defineEmits<{
   close: []
 }>()
 function isHvacSource(code: string | undefined): boolean {
-  return code === 'hvac_startup_source' || code === 'hvac_shutdown_source'
+  return [
+    'hvac_startup_events',
+    'hvac_startup_source',
+    'hvac_shutdown_source',
+  ].includes(code ?? '')
 }
 const feedback = { status: ref<ConfigStatus>({ message: '', hasDraft: false }) }
 watch(

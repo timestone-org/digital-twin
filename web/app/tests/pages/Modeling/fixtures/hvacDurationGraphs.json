@@ -4,13 +4,21 @@
     "nodes": [
       {
         "id": "s",
-        "operator": "hvac_startup_source",
+        "operator": "hvac_startup_events",
         "alias": "",
-        "config": {
-          "feature_set": "all"
-        },
+        "config": {},
         "position": {
           "left": 80,
+          "top": 200
+        }
+      },
+      {
+        "id": "events",
+        "operator": "hvac_startup_filter",
+        "alias": "开机训练样本筛选",
+        "config": {},
+        "position": {
+          "left": 400,
           "top": 200
         }
       },
@@ -23,7 +31,7 @@
           "on_all_null": "skip"
         },
         "position": {
-          "left": 400,
+          "left": 720,
           "top": 200
         }
       },
@@ -36,7 +44,7 @@
           "value": 0
         },
         "position": {
-          "left": 720,
+          "left": 1040,
           "top": 200
         }
       },
@@ -49,7 +57,7 @@
           "top_k": 256
         },
         "position": {
-          "left": 1040,
+          "left": 1360,
           "top": 200
         }
       },
@@ -63,7 +71,7 @@
           "min_test_rows": 3
         },
         "position": {
-          "left": 1360,
+          "left": 1680,
           "top": 200
         }
       },
@@ -75,7 +83,7 @@
           "algorithm": "random_forest"
         },
         "position": {
-          "left": 1680,
+          "left": 2000,
           "top": 200
         }
       },
@@ -85,7 +93,7 @@
         "alias": "",
         "config": {},
         "position": {
-          "left": 2000,
+          "left": 2320,
           "top": 200
         }
       }
@@ -95,25 +103,32 @@
         "id": "e1",
         "from_node": "s",
         "from_port": "frame",
-        "to_node": "f",
+        "to_node": "events",
         "to_port": "frame"
       },
       {
         "id": "e2",
+        "from_node": "events",
+        "from_port": "frame",
+        "to_node": "f",
+        "to_port": "frame"
+      },
+      {
+        "id": "e3",
         "from_node": "f",
         "from_port": "frame",
         "to_node": "n",
         "to_port": "frame"
       },
       {
-        "id": "e3",
+        "id": "e4",
         "from_node": "n",
         "from_port": "frame",
         "to_node": "k",
         "to_port": "frame"
       },
       {
-        "id": "e4",
+        "id": "e5",
         "from_node": "k",
         "from_port": "frame",
         "to_node": "p",

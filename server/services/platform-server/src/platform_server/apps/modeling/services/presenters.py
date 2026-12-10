@@ -37,6 +37,14 @@ from platform_server.apps.modeling.services.graph_revision import (
     draft_computation_key,
     revision_of,
 )
+from platform_server.apps.modeling.services.jsonshape import as_dict, as_list
+from platform_server.apps.modeling.services.legacy_hvac_graph import (
+    explicit_event_filters,
+)
+
+
+def editable_graph(raw: dict[str, Any]) -> PipelineGraph:
+    return explicit_event_filters(graph_of(raw))
 
 
 def graph_of(raw: dict[str, Any]) -> PipelineGraph:
@@ -61,17 +69,18 @@ def to_pipeline_summary(row: ModelingPipeline) -> PipelineSummaryOut:
 
     Args: row。
     """
-    raw_nodes = row.graph_json.get("nodes")
+    raw_nodes = as_list(row.graph_json.get("nodes"))
     return PipelineSummaryOut(
         id=row.id,
         code=row.code,
         name=row.name,
         description=row.description,
         folder_id=row.folder_id,
-        node_count=(
-            len(cast("list[object]", raw_nodes))
-            if isinstance(raw_nodes, list)
-            else 0
+        node_count=len(raw_nodes)
+        + sum(
+            1
+            for node in raw_nodes
+            if as_dict(node).get("operator") == "hvac_startup_source"
         ),
         source_table_codes=[str(item) for item in row.source_table_codes],
         created_by_name=row.created_by_name,
@@ -86,7 +95,7 @@ def to_pipeline_out(row: ModelingPipeline) -> PipelineOut:
     Args: row。
     """
     summary = to_pipeline_summary(row)
-    graph = graph_of(row.graph_json)
+    graph = editable_graph(row.graph_json)
     require_canvas(graph.format_version)
     return PipelineOut(
         **summary.model_dump(),

@@ -25,6 +25,8 @@ const KNOWN_OPERATORS = new Set([
   'split_samples',
   'bdm_source',
   'hvac_startup_source',
+  'hvac_startup_events',
+  'hvac_startup_filter',
   'hvac_shutdown_source',
   'fill_missing',
   'standardize',
@@ -70,15 +72,13 @@ describe('新建流水线的开箱模板', () => {
     expect(template.hint).toContain('能管')
   })
   it.each([
-    ['hvac_startup', 'hvac_startup_source', 'duration_minutes', 'all'],
+    ['hvac_startup', 'hvac_startup_events', 'duration_minutes', undefined],
     ['hvac_shutdown_loss', 'hvac_shutdown_source', 'loss_minutes', 'room'],
   ])('%s 从房间观测训练并按时序评估', (key, source, target, features) => {
     const graph = PIPELINE_TEMPLATES.find((item) => item.key === key)?.build()
     if (!graph) throw new Error(`缺少空调模板 ${key}`)
     const input = graph.nodes.find((item) => item.operator === source)
-    expect(input?.config).toMatchObject({
-      feature_set: features,
-    })
+    expect(input?.config['feature_set']).toBe(features)
     expect(input?.config).not.toHaveProperty('room_id')
     if (target === 'loss_minutes') expect(input?.config['target']).toBe(target)
     expect(

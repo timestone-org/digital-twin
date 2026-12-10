@@ -19,6 +19,7 @@ from platform_server.apps.modeling.crud import (
 from platform_server.apps.modeling.errors import GraphInvalid, RunNotPublishable
 from platform_server.apps.modeling.operators import registry
 from platform_server.apps.modeling.operators.hvac_source import (
+    EVENT_SOURCE,
     SHUTDOWN_SOURCE,
     STARTUP_SOURCE,
     HvacShutdownSourceConfig,
@@ -82,13 +83,14 @@ def _source(
     ]
     if len(sources) != 1 or sources[0].operator not in (
         STARTUP_SOURCE,
+        EVENT_SOURCE,
         SHUTDOWN_SOURCE,
     ):
         raise GraphInvalid("请选择只有一个空调观测源的工作流")
     try:
         source = (
             HvacStartupSourceConfig.model_validate(sources[0].config)
-            if sources[0].operator == STARTUP_SOURCE
+            if sources[0].operator in (STARTUP_SOURCE, EVENT_SOURCE)
             else HvacShutdownSourceConfig.model_validate(sources[0].config)
         )
         if (

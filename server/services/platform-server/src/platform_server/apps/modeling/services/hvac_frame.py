@@ -60,11 +60,13 @@ from platform_server.apps.modeling.operators import (
     Provenance,
     registry,
 )
+from platform_server.apps.modeling.operators.base import OperatorConfig
 from platform_server.apps.modeling.operators.hvac_source import (
     HVAC_SOURCES,
     LOSS_TARGET,
     SHUTDOWN_TARGET,
     STARTUP_TARGET,
+    HvacEventSourceConfig,
     HvacFrame,
     HvacShutdownSourceConfig,
     HvacSourceConfig,
@@ -72,6 +74,9 @@ from platform_server.apps.modeling.operators.hvac_source import (
     HvacStartupSourceConfig,
 )
 from platform_server.apps.modeling.schemas.graph import PipelineGraph
+from platform_server.apps.modeling.services.hvac_event_frame import (
+    all_startup_events,
+)
 from platform_server.apps.modeling.services.run_executor import Sources
 from platform_server.apps.modeling.services.sessions import Sessions
 
@@ -130,20 +135,29 @@ async def prefetch(
         config = registry.get(node.operator).CONFIG_MODEL.model_validate(
             node.config
         )
+        if reader is None:
+            result.failures[node.id] = "工作进程未配置空调历史读数"
+            continue
         try:
-            if reader is None:
-                raise OperatorError("工作进程未配置空调历史读数")
-            if isinstance(config, HvacShutdownSourceConfig):
+            if isinstance(config, HvacEventSourceConfig):
+                frame = await all_startup_events(sessions, config, reader)
+            elif isinstance(config, HvacShutdownSourceConfig):
                 frame = await _shutdown(sessions, config, reader, now)
-            elif isinstance(config, HvacStartupSourceConfig):
-                frame = await _startup(sessions, config, reader)
             else:
-                raise OperatorError("无法识别空调观测源配置")
+                frame = await _legacy_startup_frame(sessions, config, reader)
         except (AppError, OperatorError, TrainingRejected) as error:
             result.failures[node.id] = str(error)
         else:
             result.frames[node.id] = frame
     return result
+
+
+async def _legacy_startup_frame(
+    sessions: Sessions, config: OperatorConfig, reader: AcSourceReader
+) -> HvacFrame:
+    if not isinstance(config, HvacStartupSourceConfig):
+        raise OperatorError("无法识别空调观测源配置")
+    return await _startup(sessions, config, reader)
 
 
 async def _startup(

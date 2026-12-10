@@ -114,9 +114,9 @@ async def _failed_retry(
         f"{PREFIX}/modeling-pipelines/{model['training_pipeline_id']}"
     )
     graph = data_of(await context.client.get(pipeline_path))["graph"]
-    next(n for n in graph["nodes"] if n["id"] == "source")["config"][
-        "row_limit"
-    ] = 1
+    next(n for n in graph["nodes"] if n["operator"] == "hvac_startup_filter")[
+        "config"
+    ]["row_limit"] = 1
     changed = await context.client.patch(pipeline_path, json={"graph": graph})
     assert changed.status_code == 200
     response = await context.client.post(model_path + ":retrain")

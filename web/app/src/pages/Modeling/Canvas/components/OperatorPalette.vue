@@ -129,6 +129,7 @@ const matched = computed(() => {
   const needle = keyword.value.trim().toLowerCase()
   return props.operators.filter(
     (item) =>
+      item.code !== 'hvac_startup_source' &&
       (category.value === '' || item.category === category.value) &&
       (needle === '' ||
         (searchTexts.value.get(item.code) ?? '').includes(needle)),

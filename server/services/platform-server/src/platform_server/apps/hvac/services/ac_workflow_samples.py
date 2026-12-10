@@ -48,11 +48,11 @@ __all__ = [
 ]
 
 
-async def load_prestart_samples(
+async def load_prestart_samples[T](
     reader: AcSourceReader,
     configuration: RoomConfiguration,
-    samples: Sequence[tuple[StartConditions, int]],
-) -> list[tuple[StartConditions, int]]:
+    samples: Sequence[tuple[StartConditions, T]],
+) -> list[tuple[StartConditions, T]]:
     """按事件时刻关联逐机开机前的测点。Args: reader, configuration, samples。"""
     moments = [conditions.started_at for conditions, _ in samples]
     readings: dict[datetime, dict[str, dict[str, float | None]]] = {
