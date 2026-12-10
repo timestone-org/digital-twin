@@ -13,14 +13,18 @@ import httpx
 import pytest
 
 from lib.errors import DependencyUnavailable
+from platform_server.apps.hvac.datasets import (
+    OUTDOOR_METRICS,
+    RAW_MINUTE_METRICS,
+)
 
 PREFIX = "/api/v1/platform"
 DATASET = "raw_minute"
 OBJECT = "KTStartData_K01"
 SECOND_OBJECT = "KTStartData_K02"
 MISSING_ID = "3fa85f64-5717-4562-b3fc-2c963f66afa6"
-# 回看窗 15 分钟加上右端多留的 1 分钟
-WINDOW_MINUTES = 16
+# 实测回看窗（分钟）
+WINDOW_MINUTES = 15
 
 SignHeaders = Callable[..., dict[str, str]]
 
@@ -171,11 +175,8 @@ async def test_the_last_row_in_the_window_is_reported_in_utc(
     # 上海比 UTC 早 8 小时：库里的 08:05 就是 UTC 的 00:05
     assert unit["sampled_at"] == "2026-08-12T00:05:00.000Z"
     assert unit["readings"] == {
-        "workshop_temp_avg": 24.5,
-        "workshop_humidity_avg": 55.0,
-        "fresh_air_temp": 30.0,
-        "fresh_air_humidity": 70.0,
-        "chilled_water_supply_temp": 7.5,
+        metric.key: sample_row().get(metric.key)
+        for metric in (*RAW_MINUTE_METRICS, *OUTDOOR_METRICS)
     }
 
 
@@ -236,14 +237,12 @@ async def test_a_unit_with_no_row_in_the_window_is_all_unknown(
         {
             "serial": serial,
             "sampled_at": None,
+            "raw_sampled_at": None,
+            "raw_values": None,
             "is_running": None,
-            "readings": {
-                "workshop_temp_avg": None,
-                "workshop_humidity_avg": None,
-                "fresh_air_temp": None,
-                "fresh_air_humidity": None,
-                "chilled_water_supply_temp": None,
-            },
+            "readings": dict.fromkeys(
+                metric.key for metric in (*RAW_MINUTE_METRICS, *OUTDOOR_METRICS)
+            ),
         }
     ]
 

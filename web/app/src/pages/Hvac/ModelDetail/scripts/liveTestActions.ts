@@ -15,6 +15,7 @@ import {
   hasRoomCondition,
   isDraftEdited,
   toRecommendReadings,
+  withSampleTimes,
 } from '@/features/hvac/liveTest'
 import { loadManualReadings } from './manualReadings'
 import { classifyProblem, type LiveState } from './liveTestState'
@@ -97,6 +98,7 @@ async function runLoadReadings(
     ok: (got) => {
       state.readings.value = got
       state.draft.value = draftFromUnits(got.units)
+      state.idleMinutes.value = got.idle_minutes ?? undefined
       state.isTuning.value = false
       // 窗内一台都没读到时不自动推荐：给用户一次「仍要按未知条件试算」的选择
       if (got.units.some(hasRoomCondition)) void recommend()
@@ -124,15 +126,14 @@ async function runRecommend(
   if (found === null) return
   const readings = toRecommendReadings(state.draft.value)
   const idle = state.idleMinutes.value
-  const edited = isDraftEdited(
-    state.draft.value,
-    state.readings.value?.units ?? [],
-  )
+  const units = state.readings.value?.units ?? []
+  const edited = isDraftEdited(state.draft.value, units)
   state.recommending.value = true
   state.recommendProblem.value = null
-  const at = state.readings.value?.as_of ?? state.manualAt.value
+  const live = state.readings.value
+  const at = live ? (live.prediction_at ?? live.as_of) : state.manualAt.value
   const body = {
-    readings,
+    readings: withSampleTimes(readings, state.draft.value, units),
     ...(state.comparisonUnits.value.length
       ? { comparison_units: [...state.comparisonUnits.value] }
       : {}),

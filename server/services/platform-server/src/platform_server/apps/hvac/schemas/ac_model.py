@@ -202,11 +202,30 @@ FiniteFloat = Annotated[float, Field(allow_inf_nan=False)]
 class PredictReadingsIn(InputModel):
     """试算时一台机组的读数。⚠ 缺测就省略字段，不要填 0——0 是真实读数。"""
 
+    sampled_at: UtcIn | None = None
+    raw_sampled_at: UtcIn | None = None
+    raw_values: dict[Label, FiniteFloat | None] | None = None
     workshop_temp_avg: FiniteFloat | None = None
     workshop_humidity_avg: FiniteFloat | None = None
     fresh_air_temp: FiniteFloat | None = None
     fresh_air_humidity: FiniteFloat | None = None
     chilled_water_supply_temp: FiniteFloat | None = None
+    ac_temp_setpoint: FiniteFloat | None = None
+    ac_humidity_setpoint: FiniteFloat | None = None
+    supply_air_temp: FiniteFloat | None = None
+    supply_air_humidity: FiniteFloat | None = None
+    return_air_temp: FiniteFloat | None = None
+    return_air_humidity: FiniteFloat | None = None
+    mixed_air_temp: FiniteFloat | None = None
+    mixed_air_humidity: FiniteFloat | None = None
+    chilled_water_supply_pressure: FiniteFloat | None = None
+    heat_steam_temp: FiniteFloat | None = None
+    heat_steam_pressure: FiniteFloat | None = None
+    humidify_steam_temp: FiniteFloat | None = None
+    humidify_steam_pressure: FiniteFloat | None = None
+    fan_frequency: FiniteFloat | None = None
+    outdoor_temp: FiniteFloat | None = None
+    outdoor_humidity: FiniteFloat | None = None
 
 
 class PredictIn(InputModel):

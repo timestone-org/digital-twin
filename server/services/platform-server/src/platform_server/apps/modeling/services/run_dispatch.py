@@ -251,7 +251,6 @@ async def _load_sources(
         claimed.graph,
         now,
         reader=reader,
-        timezone=reader.timezone if reader else options.business_timezone,
     )
     return Sources(
         frames=prefetched.frames | external.frames | hvac.frames,

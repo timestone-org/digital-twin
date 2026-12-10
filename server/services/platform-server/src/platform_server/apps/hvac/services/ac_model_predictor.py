@@ -7,7 +7,7 @@ import asyncio
 import math
 import uuid
 from dataclasses import dataclass, replace
-from datetime import datetime
+from datetime import datetime, timedelta
 from itertools import combinations
 
 from lib.utils.timeutils import utcnow
@@ -54,7 +54,7 @@ from platform_server.apps.modeling.services.workflow_inference import (
 _CELSIUS_METRICS = frozenset(
     metric.key
     for metric in RAW_MINUTE_METRICS
-    if metric.group == GROUP_TEMPERATURE
+    if metric.group == GROUP_TEMPERATURE and "steam" not in metric.key
 )
 _WORKFLOW_RECOMMEND_TIMEOUT_S = 10.0
 
@@ -131,9 +131,15 @@ async def _estimate(
     version = targets.for_group("hvac_startup", group)
     if inference is None or version is None:
         return None
-    value = await inference.estimate(
-        version, targets.configuration, _conditions_of(payload, group)
+    source = as_dict(version.serving.get("hvac_source"))
+    conditions = _conditions_of(
+        payload, group, source.get("readings_window") == "preceding_minute"
     )
+    if payload.readings and not (
+        conditions.readings or conditions.raw_readings
+    ):
+        return None
+    value = await inference.estimate(version, targets.configuration, conditions)
     if value is None or not math.isfinite(value) or value < 0:
         return None
     return value, version
@@ -280,20 +286,52 @@ def _rank_workflow_results(
 
 
 def _conditions_of(
-    payload: PredictIn | RecommendIn, running: list[str]
+    payload: PredictIn | RecommendIn,
+    running: list[str],
+    should_use_preceding_minute: bool,
 ) -> StartConditions:
     """试算/推荐入参 → 起始条件。
 
     Args: payload, running（已排序去重）。
     """
+    at = payload.at or utcnow()
     return StartConditions(
-        started_at=payload.at or utcnow(),
+        started_at=at,
         running_set=tuple(running),
         idle_minutes=payload.idle_minutes,
+        raw_readings={
+            serial: reading.raw_values
+            if reading.raw_values is not None
+            else _numeric_input(reading)
+            for serial, reading in payload.readings.items()
+            if _in_window(
+                reading.raw_sampled_at or reading.sampled_at,
+                at,
+                should_use_preceding_minute,
+            )
+        },
         readings={
             serial: _plausible(reading)
             for serial, reading in payload.readings.items()
+            if _in_window(reading.sampled_at, at, should_use_preceding_minute)
         },
+    )
+
+
+def _in_window(
+    sample: datetime | None, at: datetime, should_check: bool
+) -> bool:
+    return (
+        not should_check
+        or sample is None
+        or at - timedelta(minutes=1) <= sample < at
+    )
+
+
+def _numeric_input(reading: PredictReadingsIn) -> dict[str, float]:
+    return reading.model_dump(
+        exclude={"sampled_at", "raw_sampled_at", "raw_values"},
+        exclude_none=True,
     )
 
 
@@ -306,6 +344,6 @@ def _plausible(reading: PredictReadingsIn) -> dict[str, float]:
     """
     return {
         metric: value
-        for metric, value in reading.model_dump(exclude_none=True).items()
+        for metric, value in _numeric_input(reading).items()
         if metric not in _CELSIUS_METRICS or is_plausible_celsius(value)
     }

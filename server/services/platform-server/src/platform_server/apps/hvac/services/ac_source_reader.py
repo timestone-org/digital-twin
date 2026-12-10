@@ -117,8 +117,7 @@ def build_series_sql(source_object: str, columns: Sequence[str]) -> str:
     """
     time_column = quote_identifier(SOURCE_TIME_COLUMN)
     bucket = (
-        f"DATEDIFF(minute, '{BUCKET_ORIGIN}', {time_column})"
-        " / :bucket_minutes"
+        f"DATEDIFF(minute, '{BUCKET_ORIGIN}', {time_column}) / :bucket_minutes"
     )
     averages = ", ".join(
         f"AVG({quote_identifier(name)}) AS {quote_identifier(name)}"
@@ -264,6 +263,42 @@ class AcSourceReader:
             window,
             row_limit,
         )
+
+    async def before_startups(
+        self,
+        source_object: str,
+        moments: Sequence[datetime],
+        columns: Sequence[str],
+    ) -> dict[datetime, SourceRow]:
+        """读取开机前一分钟末行。Args: source_object, moments, columns。"""
+        result: dict[datetime, SourceRow] = {}
+        selected = ", ".join(quote_identifier(col) for col in columns)
+        ct = quote_identifier(SOURCE_TIME_COLUMN)
+        table = quote_identifier(source_object)
+        for offset in range(0, len(moments), 256):
+            batch = moments[offset : offset + 256]
+            params = {
+                f"t{i}": to_source_time(ts, self._zone)
+                for i, ts in enumerate(batch)
+            }
+            slots = ", ".join(f"(CAST(:{key} AS datetime2))" for key in params)
+            # 标识符由目录校验，时刻仅通过绑定参数传入。
+            sql = (
+                f"SELECT events.started_at, samples.* FROM (VALUES {slots}) "  # noqa: S608
+                "AS events(started_at) CROSS APPLY "
+                f"(SELECT TOP (1) {ct}, {selected} "
+                f"FROM {table} WHERE {ct} >= "
+                "DATEADD(minute, -1, events.started_at) "
+                f"AND {ct} < events.started_at ORDER BY {ct} DESC) AS samples"
+            )
+            for row in await self._query(sql, params):
+                at = row["started_at"]
+                if not isinstance(at, datetime):
+                    raise SourceObjectShapeMismatch("开机时刻不是时间类型")
+                result[to_utc(at, self._zone)] = self._to_row(
+                    row, SOURCE_TIME_COLUMN, columns
+                )
+        return result
 
     async def fetch_samples_through(
         self,

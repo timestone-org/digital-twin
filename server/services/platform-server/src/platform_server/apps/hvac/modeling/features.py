@@ -55,6 +55,7 @@ class StartConditions:
     idle_minutes: int | None
     readings: Readings
     shutdown_trend: tuple[float, float] | None = None
+    raw_readings: Readings | None = None
 
 
 @dataclass(frozen=True)

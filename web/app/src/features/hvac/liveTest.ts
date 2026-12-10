@@ -25,13 +25,29 @@ import { formatSet } from './modelView'
  */
 export const LIVE_STALE_MINUTES = 5
 
-/** 五项读数的键序，与推荐入参逐一对应。 */
+/** 逐机读数的键序，与推荐入参逐一对应。 */
 export const LIVE_READING_KEYS = [
   'workshop_temp_avg',
   'workshop_humidity_avg',
   'fresh_air_temp',
   'fresh_air_humidity',
   'chilled_water_supply_temp',
+  'ac_temp_setpoint',
+  'ac_humidity_setpoint',
+  'supply_air_temp',
+  'supply_air_humidity',
+  'return_air_temp',
+  'return_air_humidity',
+  'mixed_air_temp',
+  'mixed_air_humidity',
+  'chilled_water_supply_pressure',
+  'heat_steam_temp',
+  'heat_steam_pressure',
+  'humidify_steam_temp',
+  'humidify_steam_pressure',
+  'fan_frequency',
+  'outdoor_temp',
+  'outdoor_humidity',
 ] as const satisfies readonly (keyof AcUnitReadingValues)[]
 
 /** 一台的读数草稿：预填实时值，清空 = 缺测。 */
@@ -44,14 +60,14 @@ export function toPredictReadings(
   const out: ModelPredictReadings = {}
   for (const key of LIVE_READING_KEYS) {
     const value = values[key]
-    if (value !== null) out[key] = value
+    if (value != null) out[key] = value
   }
   return out
 }
 
-/** 五项全缺 = 这台没有任何可用读数。 */
+/** 逐机全缺 = 这台没有任何可用读数。 */
 export function hasAnyReading(values: AcUnitReadingValues): boolean {
-  return LIVE_READING_KEYS.some((key) => values[key] !== null)
+  return LIVE_READING_KEYS.some((key) => values[key] != null)
 }
 
 /** 当前工况自动推荐与下发都需要房间温度或湿度实测。 */
@@ -65,7 +81,7 @@ export function hasRoomCondition(unit: AcUnitLiveReading): boolean {
 
 /**
  * 草稿 → 推荐入参字典。
- * ⚠ 五个字段全省的那台**整台不进**字典：空对象与「没有这台」对模型是两回事。
+ * ⚠ 测点全省的那台**整台不进**字典：空对象与「没有这台」对模型是两回事。
  * @param draft 逐台的读数草稿
  */
 export function toRecommendReadings(
@@ -76,6 +92,27 @@ export function toRecommendReadings(
     if (hasAnyReading(values)) out[serial] = toPredictReadings(values)
   }
   return out
+}
+
+/** 为仍使用实测值的机组保留采样时间。 */
+export function withSampleTimes(
+  readings: Record<string, ModelPredictReadings>,
+  draft: ReadingDraft,
+  units: readonly AcUnitLiveReading[],
+): Record<string, ModelPredictReadings> {
+  const timed = { ...readings }
+  for (const unit of units) {
+    const reading = readings[unit.serial]
+    if (reading && unit.sampled_at && !isDraftEdited(draft, [unit])) {
+      timed[unit.serial] = {
+        ...reading,
+        sampled_at: unit.sampled_at,
+        ...(unit.raw_values ? { raw_values: { ...unit.raw_values } } : {}),
+        ...(unit.raw_sampled_at ? { raw_sampled_at: unit.raw_sampled_at } : {}),
+      }
+    }
+  }
+  return timed
 }
 
 /** 实时读数 → 可编辑草稿。 */

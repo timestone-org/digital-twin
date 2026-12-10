@@ -3,6 +3,7 @@
 import uuid
 from collections.abc import Sequence
 from datetime import timedelta
+from zoneinfo import ZoneInfo
 
 from conftest import AppContext
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -73,6 +74,20 @@ class FixedDuration(DurationForest):
         del rows
         known = {0.1: 1.0, 0.5: NATIVE_P50, 0.9: self._upper_minutes}
         return [[known[level] for level in group] for group in levels]
+
+
+def startup_training_reader() -> AcSourceReader:
+    """提供训练事件前一分钟的 EMS 原始读数。"""
+    local = BASE.astimezone(ZoneInfo(TZ)).replace(tzinfo=None)
+    samples: list[dict[str, object]] = [
+        {
+            "CT": local + timedelta(days=index, minutes=-1),
+            "workshop_temp_avg": 30.0,
+            "fan_frequency": 0.0,
+        }
+        for index in range(80)
+    ]
+    return AcSourceReader(source=FakeAcSource(samples=samples), timezone=TZ)
 
 
 async def seed_training_episodes(session: AsyncSession, seeded: Seeded) -> None:
@@ -247,8 +262,7 @@ async def train_graph(
         context.sessions,
         run_id,
         context.object_store,
-        hvac_reader=hvac_reader
-        or AcSourceReader(source=FakeAcSource(), timezone=TZ),
+        hvac_reader=hvac_reader or startup_training_reader(),
     )
     run = data_of(await client.get(f"{RUNS}/{run_id}"))
     assert run["status"] == "succeeded", run

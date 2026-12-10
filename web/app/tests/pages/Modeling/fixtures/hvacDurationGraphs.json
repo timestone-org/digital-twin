@@ -7,7 +7,7 @@
         "operator": "hvac_startup_source",
         "alias": "",
         "config": {
-          "feature_set": "room"
+          "feature_set": "all"
         },
         "position": {
           "left": 80,
@@ -41,6 +41,19 @@
         }
       },
       {
+        "id": "k",
+        "operator": "select_feature",
+        "alias": "按训练段相关性保留最多 256 个特征",
+        "config": {
+          "method": "correlation",
+          "top_k": 256
+        },
+        "position": {
+          "left": 1040,
+          "top": 200
+        }
+      },
+      {
         "id": "p",
         "operator": "split_dataset",
         "alias": "",
@@ -50,7 +63,7 @@
           "min_test_rows": 3
         },
         "position": {
-          "left": 1040,
+          "left": 1360,
           "top": 200
         }
       },
@@ -62,7 +75,7 @@
           "algorithm": "random_forest"
         },
         "position": {
-          "left": 1360,
+          "left": 1680,
           "top": 200
         }
       },
@@ -72,7 +85,7 @@
         "alias": "",
         "config": {},
         "position": {
-          "left": 1680,
+          "left": 2000,
           "top": 200
         }
       }
@@ -95,6 +108,13 @@
       {
         "id": "e3",
         "from_node": "n",
+        "from_port": "frame",
+        "to_node": "k",
+        "to_port": "frame"
+      },
+      {
+        "id": "e4",
+        "from_node": "k",
         "from_port": "frame",
         "to_node": "p",
         "to_port": "frame"

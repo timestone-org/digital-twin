@@ -35,6 +35,7 @@ const KNOWN_OPERATORS = new Set([
   'regression_metrics',
   'classification_metrics',
   'select_columns',
+  'select_feature',
   'resample',
   'drop_missing',
   'ledger_join',
@@ -69,13 +70,15 @@ describe('新建流水线的开箱模板', () => {
     expect(template.hint).toContain('能管')
   })
   it.each([
-    ['hvac_startup', 'hvac_startup_source', 'duration_minutes'],
-    ['hvac_shutdown_loss', 'hvac_shutdown_source', 'loss_minutes'],
-  ])('%s 从房间观测训练并按时序评估', (key, source, target) => {
+    ['hvac_startup', 'hvac_startup_source', 'duration_minutes', 'all'],
+    ['hvac_shutdown_loss', 'hvac_shutdown_source', 'loss_minutes', 'room'],
+  ])('%s 从房间观测训练并按时序评估', (key, source, target, features) => {
     const graph = PIPELINE_TEMPLATES.find((item) => item.key === key)?.build()
     if (!graph) throw new Error(`缺少空调模板 ${key}`)
     const input = graph.nodes.find((item) => item.operator === source)
-    expect(input?.config).toMatchObject({ feature_set: 'room' })
+    expect(input?.config).toMatchObject({
+      feature_set: features,
+    })
     expect(input?.config).not.toHaveProperty('room_id')
     if (target === 'loss_minutes') expect(input?.config['target']).toBe(target)
     expect(

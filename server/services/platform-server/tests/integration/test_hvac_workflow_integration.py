@@ -2,6 +2,7 @@
 
 import uuid
 from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import httpx
 import pytest
@@ -89,7 +90,9 @@ def _use_warm_readings(ac_source: FakeAcSource) -> None:
     """给下发链路提供相同的超限房间读数。"""
     ac_source.samples = [
         {
-            "CT": datetime.fromisoformat("2026-08-12T08:05:00"),
+            "CT": (
+                datetime.now(ZoneInfo("Asia/Shanghai")) - timedelta(seconds=20)
+            ).replace(tzinfo=None),
             "workshop_temp_avg": 30.0,
             "fan_frequency": 42.0,
         }

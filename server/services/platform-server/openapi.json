@@ -14500,6 +14500,39 @@
       "LiveReadingValuesOut": {
         "description": "一台机组当下的几个关键读数，字段与试算入参逐一对应。\n\n⚠ 缺测一律 null 不折成 0（0 是真实读数）；超出可信区间的温度按缺测处理，\n口径与抽取层同一份。",
         "properties": {
+          "ac_humidity_setpoint": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ac Humidity Setpoint"
+          },
+          "ac_temp_setpoint": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ac Temp Setpoint"
+          },
+          "chilled_water_supply_pressure": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chilled Water Supply Pressure"
+          },
           "chilled_water_supply_temp": {
             "anyOf": [
               {
@@ -14510,6 +14543,17 @@
               }
             ],
             "title": "Chilled Water Supply Temp"
+          },
+          "fan_frequency": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fan Frequency"
           },
           "fresh_air_humidity": {
             "anyOf": [
@@ -14532,6 +14576,138 @@
               }
             ],
             "title": "Fresh Air Temp"
+          },
+          "heat_steam_pressure": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Heat Steam Pressure"
+          },
+          "heat_steam_temp": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Heat Steam Temp"
+          },
+          "humidify_steam_pressure": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Humidify Steam Pressure"
+          },
+          "humidify_steam_temp": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Humidify Steam Temp"
+          },
+          "mixed_air_humidity": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mixed Air Humidity"
+          },
+          "mixed_air_temp": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mixed Air Temp"
+          },
+          "outdoor_humidity": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outdoor Humidity"
+          },
+          "outdoor_temp": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outdoor Temp"
+          },
+          "return_air_humidity": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Return Air Humidity"
+          },
+          "return_air_temp": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Return Air Temp"
+          },
+          "supply_air_humidity": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Supply Air Humidity"
+          },
+          "supply_air_temp": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Supply Air Temp"
           },
           "workshop_humidity_avg": {
             "anyOf": [
@@ -14574,10 +14750,33 @@
             "title": "As Of",
             "type": "string"
           },
+          "idle_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Idle Minutes"
+          },
           "lookback_minutes": {
             "exclusiveMinimum": 0.0,
             "title": "Lookback Minutes",
             "type": "integer"
+          },
+          "prediction_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prediction At"
           },
           "units": {
             "items": {
@@ -14608,6 +14807,28 @@
               }
             ],
             "title": "Is Running"
+          },
+          "raw_sampled_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Raw Sampled At"
+          },
+          "raw_values": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LiveReadingValuesOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "readings": {
             "$ref": "#/components/schemas/LiveReadingValuesOut"
@@ -23058,6 +23279,39 @@
         "additionalProperties": false,
         "description": "试算时一台机组的读数。⚠ 缺测就省略字段，不要填 0——0 是真实读数。",
         "properties": {
+          "ac_humidity_setpoint": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ac Humidity Setpoint"
+          },
+          "ac_temp_setpoint": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ac Temp Setpoint"
+          },
+          "chilled_water_supply_pressure": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chilled Water Supply Pressure"
+          },
           "chilled_water_supply_temp": {
             "anyOf": [
               {
@@ -23068,6 +23322,17 @@
               }
             ],
             "title": "Chilled Water Supply Temp"
+          },
+          "fan_frequency": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fan Frequency"
           },
           "fresh_air_humidity": {
             "anyOf": [
@@ -23090,6 +23355,187 @@
               }
             ],
             "title": "Fresh Air Temp"
+          },
+          "heat_steam_pressure": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Heat Steam Pressure"
+          },
+          "heat_steam_temp": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Heat Steam Temp"
+          },
+          "humidify_steam_pressure": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Humidify Steam Pressure"
+          },
+          "humidify_steam_temp": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Humidify Steam Temp"
+          },
+          "mixed_air_humidity": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mixed Air Humidity"
+          },
+          "mixed_air_temp": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mixed Air Temp"
+          },
+          "outdoor_humidity": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outdoor Humidity"
+          },
+          "outdoor_temp": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outdoor Temp"
+          },
+          "raw_sampled_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Raw Sampled At"
+          },
+          "raw_values": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "propertyNames": {
+                  "maxLength": 64,
+                  "minLength": 1
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Raw Values"
+          },
+          "return_air_humidity": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Return Air Humidity"
+          },
+          "return_air_temp": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Return Air Temp"
+          },
+          "sampled_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sampled At"
+          },
+          "supply_air_humidity": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Supply Air Humidity"
+          },
+          "supply_air_temp": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Supply Air Temp"
           },
           "workshop_humidity_avg": {
             "anyOf": [

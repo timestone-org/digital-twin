@@ -179,6 +179,22 @@ class LiveReadingValuesOut(OutputModel):
     fresh_air_temp: float | None
     fresh_air_humidity: float | None
     chilled_water_supply_temp: float | None
+    ac_temp_setpoint: float | None = None
+    ac_humidity_setpoint: float | None = None
+    supply_air_temp: float | None = None
+    supply_air_humidity: float | None = None
+    return_air_temp: float | None = None
+    return_air_humidity: float | None = None
+    mixed_air_temp: float | None = None
+    mixed_air_humidity: float | None = None
+    chilled_water_supply_pressure: float | None = None
+    heat_steam_temp: float | None = None
+    heat_steam_pressure: float | None = None
+    humidify_steam_temp: float | None = None
+    humidify_steam_pressure: float | None = None
+    fan_frequency: float | None = None
+    outdoor_temp: float | None = None
+    outdoor_humidity: float | None = None
 
 
 class LiveUnitReadingOut(OutputModel):
@@ -193,6 +209,8 @@ class LiveUnitReadingOut(OutputModel):
     serial: str
     sampled_at: Utc | None
     is_running: bool | None
+    raw_values: LiveReadingValuesOut | None = None
+    raw_sampled_at: Utc | None = None
     readings: LiveReadingValuesOut
 
 
@@ -204,6 +222,8 @@ class LiveReadingsOut(OutputModel):
     """
 
     as_of: Utc
+    prediction_at: Utc | None = None
+    idle_minutes: int | None = None
     lookback_minutes: PositiveInt
     units: list[LiveUnitReadingOut]
 

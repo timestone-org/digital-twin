@@ -46,6 +46,12 @@ describe('读数 → 推荐入参', () => {
     expect('fresh_air_temp' in out).toBe(false)
   })
 
+  it('逐机风机频率零值与蒸汽温度进入试算', () => {
+    expect(
+      toPredictReadings({ ...BLANK, fan_frequency: 0, heat_steam_temp: 120 }),
+    ).toEqual({ fan_frequency: 0, heat_steam_temp: 120 })
+  })
+
   it('0 是真实读数，照发不误', () => {
     expect(toPredictReadings({ ...BLANK, fresh_air_temp: 0 })).toEqual({
       fresh_air_temp: 0,

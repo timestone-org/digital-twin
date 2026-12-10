@@ -159,7 +159,7 @@ class ObservedPublisher:
         ):
             forecast.error = "missing_readings"
             return
-        forecast.as_of = live.as_of.isoformat()
+        forecast.as_of = (conditions.at or live.as_of).isoformat()
         for target in targets:
             if counts[target.group] < MIN_SAMPLES:
                 continue
@@ -167,6 +167,7 @@ class ObservedPublisher:
                 running_set=target.group.split("+"),
                 readings=conditions.readings,
                 at=conditions.at,
+                idle_minutes=conditions.idle_minutes,
             )
             try:
                 prediction = await predict_with_workflow(

@@ -76,7 +76,7 @@ class HvacSourceConfig(OperatorConfig):
     feature_set: Literal["all", "room"] = Field(
         default="all",
         title="特征范围",
-        description="all=含达标余量和扩展测点；room=房间温湿度、逐台运行位和时间",
+        description="开机源输出全部列；关机源可选 all 或 room",
     )
 
     @field_validator("running_set")
@@ -173,6 +173,7 @@ class HvacSourceContract:
     training_window_end: str | None = None
     training_sample_count: int | None = None
     training_group_counts: dict[str, int] | None = None
+    readings_window: Literal["preceding_minute"] | None = None
 
 
 @dataclass(frozen=True, kw_only=True)

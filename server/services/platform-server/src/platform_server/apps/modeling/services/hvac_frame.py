@@ -33,15 +33,24 @@ from platform_server.apps.hvac.services.ac_training_inputs import (
     TrainingRejected,
     load_training_inputs,
 )
+from platform_server.apps.hvac.services.ac_workflow_features import (
+    outdoor_value,
+    raw_value,
+    startup_raw_columns,
+)
 from platform_server.apps.hvac.services.ac_workflow_samples import (
     FEATURE_VERSION,
+    OUTDOOR_METRICS,
     PREDICTION_READING_METRICS,
+    MetricSpec,
     RoomUnit,
     StartConditions,
     TimeWindow,
     build_row,
     curate,
     feature_names,
+    instant_compliance,
+    load_prestart_samples,
     prediction_conditions,
 )
 from platform_server.apps.modeling.operators import (
@@ -66,7 +75,7 @@ from platform_server.apps.modeling.schemas.graph import PipelineGraph
 from platform_server.apps.modeling.services.run_executor import Sources
 from platform_server.apps.modeling.services.sessions import Sessions
 
-# 自动下发没有停机时长、设定值、送回风读数。
+# 既有派生列的范围；完整开机特征另含逐机原值
 _UNAVAILABLE = frozenset(
     {
         "idle_minutes",
@@ -112,7 +121,6 @@ async def prefetch(
     now: datetime,
     *,
     reader: AcSourceReader | None,
-    timezone: str | None,
 ) -> Sources:
     """对 HVAC 源准备帧。Args: sessions, graph, now, reader, timezone。"""
     result = Sources(frames={})
@@ -123,17 +131,14 @@ async def prefetch(
             node.config
         )
         try:
+            if reader is None:
+                raise OperatorError("工作进程未配置空调历史读数")
             if isinstance(config, HvacShutdownSourceConfig):
-                if reader is None:
-                    raise OperatorError("工作进程未配置空调历史读数")
                 frame = await _shutdown(sessions, config, reader, now)
-            elif (
-                isinstance(config, HvacStartupSourceConfig)
-                and timezone is not None
-            ):
-                frame = await _startup(sessions, config, timezone)
+            elif isinstance(config, HvacStartupSourceConfig):
+                frame = await _startup(sessions, config, reader)
             else:
-                raise OperatorError("工作进程未配置空调业务时区")
+                raise OperatorError("无法识别空调观测源配置")
         except (AppError, OperatorError, TrainingRejected) as error:
             result.failures[node.id] = str(error)
         else:
@@ -142,9 +147,10 @@ async def prefetch(
 
 
 async def _startup(
-    sessions: Sessions, config: HvacStartupSourceConfig, timezone: str
+    sessions: Sessions, config: HvacStartupSourceConfig, reader: AcSourceReader
 ) -> HvacFrame:
-    """沿用冷启动有效事件口径。Args: sessions, config, timezone。"""
+    """沿用冷启动有效事件口径。Args: sessions, config, reader。"""
+    timezone = reader.timezone
     async with sessions.session() as session:
         inputs = await load_training_inputs(
             session,
@@ -173,8 +179,18 @@ async def _startup(
         training_window_start=inputs.batch.window_start.isoformat(),
         training_window_end=inputs.batch.window_end.isoformat(),
         training_sample_count=len(checked.kept),
+        readings_window="preceding_minute",
     )
-    return _make_frame(samples, inputs.configuration, config, source)
+    selected = _select_samples(samples, inputs.units, config.selected_set)
+    retained = selected[-config.row_limit :]
+    prior = await load_prestart_samples(reader, inputs.configuration, retained)
+    frame = _make_frame(prior, inputs.configuration, config, source)
+    return replace(
+        frame,
+        provenance=replace(
+            frame.provenance, is_truncated=len(retained) < len(selected)
+        ),
+    )
 
 
 async def _shutdown(
@@ -337,23 +353,23 @@ def _make_frame(
     selected = _select_samples(samples, units, config.selected_set)
     retained = selected[-config.row_limit :]
     names = feature_names(units)
-    positions = _feature_positions(names, config)
-    target = _TARGETS[source.kind]
+    positions = (
+        tuple(range(len(names)))
+        if source.kind == "hvac_startup"
+        else _feature_positions(names, config)
+    )
+    raw = startup_raw_columns(units) if source.kind == "hvac_startup" else {}
+    metrics = tuple(raw.values())
     return HvacFrame(
-        columns=(
-            *(
-                FrameColumn(names[at], names[at], DTYPE_NUMBER)
-                for at in positions
-            ),
-            *(
-                FrameColumn(name, name, DTYPE_NUMBER)
-                for name in TREND_COLUMNS
-                if source.input_mode == "trend_5m"
-            ),
-            FrameColumn(target, target, DTYPE_NUMBER, unit="min"),
-        ),
+        columns=_frame_columns([names[i] for i in positions], raw, source),
         rows=tuple(
-            _row(row, units, configuration.timezone, positions)
+            _row(
+                row,
+                units,
+                configuration.timezone,
+                positions,
+                metrics,
+            )
             for row in retained
         ),
         index=tuple(
@@ -366,6 +382,44 @@ def _make_frame(
             is_truncated=len(retained) < len(selected),
         ),
         source=_with_coverage(source, retained),
+    )
+
+
+def _frame_columns(
+    derived: Sequence[str],
+    raw: dict[str, tuple[str, MetricSpec]],
+    source: HvacSourceContract,
+) -> tuple[FrameColumn, ...]:
+    """组织派生列、带单位的原始测点及标签。Args: derived, raw, source。"""
+    names = (
+        (*derived, *TREND_COLUMNS)
+        if source.input_mode == "trend_5m"
+        else derived
+    )
+    target = _TARGETS[source.kind]
+    return (
+        *(FrameColumn(name, name, DTYPE_NUMBER) for name in names),
+        *(
+            FrameColumn(
+                key, f"{serial} {metric.name}", DTYPE_NUMBER, unit=metric.unit
+            )
+            for key, (serial, metric) in raw.items()
+        ),
+        *(
+            FrameColumn(metric.key, metric.name, DTYPE_NUMBER, unit=metric.unit)
+            for metric in OUTDOOR_METRICS
+            if source.kind == "hvac_startup"
+        ),
+        *(
+            (
+                FrameColumn(
+                    "instant_compliance", "开机前温湿度达标", DTYPE_NUMBER
+                ),
+            )
+            if source.kind == "hvac_startup"
+            else ()
+        ),
+        FrameColumn(target, target, DTYPE_NUMBER, unit="min"),
     )
 
 
@@ -426,11 +480,14 @@ def _row(
     units: Sequence[RoomUnit],
     timezone: str,
     positions: tuple[int, ...],
+    raw: Sequence[tuple[str, MetricSpec]],
 ) -> tuple[float | None, ...]:
     """列序与现有空调特征向量一致。Args: sample, units, timezone, positions。"""
     conditions, minutes = sample
     values = build_row(
-        prediction_conditions(conditions, should_keep_idle=False),
+        conditions
+        if raw
+        else prediction_conditions(conditions, should_keep_idle=False),
         units=units,
         timezone=timezone,
     )
@@ -440,5 +497,16 @@ def _row(
             for at in positions
         ),
         *(conditions.shutdown_trend or ()),
+        *(raw_value(conditions, serial, metric) for serial, metric in raw),
+        *(
+            outdoor_value(conditions, metric)
+            for metric in OUTDOOR_METRICS
+            if raw
+        ),
+        *(
+            (instant_compliance(conditions, units=units, timezone=timezone),)
+            if raw
+            else ()
+        ),
         float(minutes),
     )

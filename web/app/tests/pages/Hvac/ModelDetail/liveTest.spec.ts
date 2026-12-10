@@ -141,6 +141,7 @@ describe('打开即出结果', () => {
       at: '2026-08-12T03:00:00.000Z',
       readings: {
         K11: {
+          sampled_at: '2026-08-12T02:59:00.000Z',
           workshop_temp_avg: 24.1,
           workshop_humidity_avg: 58,
           fresh_air_temp: 31.2,

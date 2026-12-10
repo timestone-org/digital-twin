@@ -72,9 +72,28 @@ export interface HvacComplianceSchemas {
     sample_count?: number | null
   }
   PredictReadingsIn: {
+    ac_humidity_setpoint?: number | null
+    ac_temp_setpoint?: number | null
+    chilled_water_supply_pressure?: number | null
     chilled_water_supply_temp?: number | null
+    fan_frequency?: number | null
     fresh_air_humidity?: number | null
     fresh_air_temp?: number | null
+    heat_steam_pressure?: number | null
+    heat_steam_temp?: number | null
+    humidify_steam_pressure?: number | null
+    humidify_steam_temp?: number | null
+    mixed_air_humidity?: number | null
+    mixed_air_temp?: number | null
+    outdoor_humidity?: number | null
+    outdoor_temp?: number | null
+    raw_sampled_at?: string | null
+    raw_values?: Record<string, number | null> | null
+    return_air_humidity?: number | null
+    return_air_temp?: number | null
+    sampled_at?: string | null
+    supply_air_humidity?: number | null
+    supply_air_temp?: number | null
     workshop_humidity_avg?: number | null
     workshop_temp_avg?: number | null
   }

@@ -10,6 +10,7 @@
 import asyncio
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta
 
 from lib.stream import StreamEntry, StreamGroup
 from platform_server.apps.hvac.datasets import (
@@ -68,9 +69,28 @@ class FakeAcSource:
             return list(self.captions)
         if "MIN(" in sql:
             return list(self.extent)
+        if "CROSS APPLY" in sql:
+            return self._preceding_rows(params)
         if "DATEADD" in sql:
             return list(self.buckets)
         return list(self.samples)[: _row_limit(params)]
+
+    def _preceding_rows(
+        self, params: Mapping[str, object]
+    ) -> list[dict[str, object]]:
+        rows: list[dict[str, object]] = []
+        for at in params.values():
+            if not isinstance(at, datetime):
+                continue
+            selected = [
+                row
+                for row in self.samples
+                if isinstance(ct := row.get("CT"), datetime)
+                and at - timedelta(minutes=1) <= ct < at
+            ]
+            if selected:
+                rows.append({**selected[-1], "started_at": at})
+        return rows
 
     async def describe_columns(
         self, object_names: Sequence[str]

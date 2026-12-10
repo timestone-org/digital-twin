@@ -3,11 +3,11 @@
 import uuid
 
 from conftest import AppContext
-from unit.source_fakes import FakeAcSource
 
 from integration.ac_model_helpers import (
     TZ,
 )
+from integration.hvac_workflow_helpers import startup_training_reader
 from integration.modeling_helpers import drive_run
 from platform_server.apps.hvac.models.ac_model import AcModel
 from platform_server.apps.hvac.services.ac_model_queue import TrainMessage
@@ -41,8 +41,7 @@ async def train_selected_workflow(
         context.sessions,
         run_id,
         context.object_store,
-        hvac_reader=reader
-        or AcSourceReader(source=FakeAcSource(), timezone=TZ),
+        hvac_reader=reader or startup_training_reader(),
     )
     await trainer.stream.ack(trainer.target, deliveries[0].entry_id)
     await trainer.train(msg, TZ)
