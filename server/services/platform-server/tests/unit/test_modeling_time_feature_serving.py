@@ -46,7 +46,7 @@ def _hour_after(fitted: dict[str, object]) -> object:
         fitted=dict(fitted),
         expected=(),
     )
-    return _apply(step, _one_row(), None).values_of("ts_hour")[0]
+    return _apply(step, _one_row(), None, facts=[]).values_of("ts_hour")[0]
 
 
 async def test_publish_freezes_the_business_offset_into_the_step() -> None:

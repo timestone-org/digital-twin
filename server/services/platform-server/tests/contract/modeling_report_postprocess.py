@@ -17,17 +17,15 @@ def compliance_inputs(scored: Frame) -> dict[str, Frame]:
 
 
 def postprocess_loads(
-    scored: Frame,
+    pool: dict[str, Frame],
 ) -> dict[str, tuple[tuple[dict[str, Any], dict[str, Any]], ...]]:
-    """为各后处理算子补齐所需的输入端口。Args: scored。"""
+    """从共享帧中为各后处理算子补齐所需的输入端口。Args: pool。"""
     loads: dict[str, tuple[tuple[dict[str, Any], dict[str, Any]], ...]] = {}
     for code in registry.codes():
         if registry.get(code).CATEGORY != "postprocess":
             continue
-        inputs = (
-            compliance_inputs(scored)
-            if code == "hvac_compliance_zero"
-            else {"scored": scored}
-        )
+        inputs = {"scored": pool["regression_scored"]}
+        if code == "hvac_compliance_zero":
+            inputs["facts"] = pool["compliance_facts"]
         loads[code] = ((inputs, {}),)
     return loads
