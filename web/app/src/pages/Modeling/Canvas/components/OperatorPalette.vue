@@ -1,12 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 建模节点库：检索计算算子或观察图型，通过点击或拖动开始添加。
- *
- * 目录**整份来自后端**（`GET /modeling-operators`）：新增一个算子不用改前端，
- * 这是「可扩展」那条要求落到界面上的样子（MODELING_DESIGN §9.3）。
- * ⚠ 拖拽走自定义 MIME：认 `text/plain` 的话，从别处拖进来的任意文本都会被当成
- * 一次添加。
- */
+/** @fileoverview 检索并拖放计算算子，选择或拖放观察图型。 */
 import type {
   ModelingCategory,
   ModelingObservationKind,
@@ -45,7 +38,6 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  pick: [code: string]
   pickObserver: [kind: ModelingObservationKind]
 }>()
 const mode = ref('operators')
@@ -243,12 +235,11 @@ function onDragStart(event: DragEvent, operator: ModelingOperator): void {
             variant="ghost"
             intent="neutral"
             size="sm"
-            class="dt-ml-palette__item"
+            class="dt-ml-palette__item dt-ml-palette__operator"
             :draggable="!props.isReadonly"
             :disabled="props.isReadonly"
             :title="item.description"
             @dragstart="onDragStart($event, item)"
-            @click="emit('pick', item.code)"
           >
             <DtIcon :name="item.icon" :size="14" />
             <span class="dt-ml-palette__name">{{ item.name }}</span>
@@ -266,7 +257,7 @@ function onDragStart(event: DragEvent, operator: ModelingOperator): void {
       {{
         mode === 'observations'
           ? '点击或拖到画布，再选择数据来源'
-          : '拖到画布上摆放，或点一下落在视野正中'
+          : '将算子拖到画布上添加'
       }}
     </p>
   </aside>
@@ -317,6 +308,13 @@ function onDragStart(event: DragEvent, operator: ModelingOperator): void {
     display: flex;
     align-items: center;
     gap: 0.5rem;
+  }
+
+  &__operator[draggable='true'] {
+    cursor: grab;
+    &:active {
+      cursor: grabbing;
+    }
   }
 
   &__name {

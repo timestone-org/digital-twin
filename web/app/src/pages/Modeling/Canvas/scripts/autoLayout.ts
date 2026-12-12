@@ -1,11 +1,7 @@
-/**
- * @fileoverview 一键整理：按拓扑分层把整张图重新排开。
- *
- * ⚠ 层号取**最长路径**而不是最短：按最短算的话，一个直接连到末端的旁路会把
- * 末端节点拽到很靠前的一层，于是边要往回画，读起来像是图接反了。
- */
-import type { ModelingGraph } from '@dt/contracts'
+/** @fileoverview 按最长依赖路径分列，按卡片实测尺寸与旁路位置排版。 */
+import type { ModelingGraph, ModelingOperator } from '@dt/contracts'
 
+import { orderColumns } from './layoutOrder'
 import { CARD_SIZE, OBSERVATION_SIZE } from './nodeCardSize'
 import type { CanvasPoint } from './useCanvasViewport'
 
@@ -25,8 +21,7 @@ function ranksOf(graph: ModelingGraph): Map<string, number> {
   for (const edge of graph.edges) {
     incoming.get(edge.to_node)?.push(edge.from_node)
   }
-  // ⚠ 轮数必须封顶：连线时挡过成环，但一份从别处导入或被旧版本存坏的图仍可能
-  // 带环，不封顶的话这里会转死循环——表现是整个页面卡住，连不上原因
+  // ⚠ 导入的异常图可能带环，须限制分层轮数。
   let changed = true
   for (let round = 0; changed && round <= graph.nodes.length; round += 1) {
     changed = false
@@ -67,30 +62,51 @@ function heightOf(ids: readonly string[], sizes: Sizes): number {
   return boxes + ROW_GAP * Math.max(0, ids.length - 1)
 }
 
+/** 直连旁路的两端独占一列时，沿端口的另一侧摆放中间的单张卡片。 */
+function positionColumns(
+  { columns, bypasses }: ReturnType<typeof orderColumns>,
+  sizes: Sizes,
+) {
+  const boxes = columns.map((ids) => {
+    const height = heightOf(ids, sizes)
+    return { ids, height, top: -height / 2 }
+  })
+  for (const { start, end, isAbove } of bypasses) {
+    const clearance =
+      Math.max(boxes[start]?.height ?? 0, boxes[end]?.height ?? 0) / 2 + ROW_GAP
+    for (const box of boxes.slice(start + 1, end)) {
+      if (box.ids.length !== 1) continue
+      box.top = isAbove ? clearance : -clearance - box.height
+    }
+  }
+  const minTop = Math.min(0, ...boxes.map((box) => box.top))
+  for (const box of boxes) box.top -= minTop
+  return boxes
+}
+
 /**
  * 整张图重排后每个节点的新位置。
  *
  * @param graph 当前这张图
  * @param sizes 各卡片的实测尺寸；量不到的按兜底算
  * @param origin 整块版面的左上角
+ * @param operators 画布上各算子的输入输出端口顺序
  */
 export function layoutGraph(
   graph: ModelingGraph,
   sizes: Sizes,
   origin: CanvasPoint = { left: 80, top: 80 },
+  operators?: ReadonlyMap<string, ModelingOperator>,
 ): Map<string, CanvasPoint> {
-  const columns = columnsOf(graph, ranksOf(graph))
-  const tallest = Math.max(
-    0,
-    ...columns.map((column) => heightOf(column, sizes)),
-  )
+  const order = orderColumns(columnsOf(graph, ranksOf(graph)), graph, operators)
   const moves = new Map<string, CanvasPoint>()
   let left = origin.left
-  for (const column of columns) {
-    // 每列在整块版面里居中，读起来像一条主干而不是一排左对齐的阶梯
-    let top = origin.top + (tallest - heightOf(column, sizes)) / 2
+  let bottom = origin.top
+  for (const box of positionColumns(order, sizes)) {
+    let top = origin.top + box.top
+    bottom = Math.max(bottom, top + box.height)
     let widest = FALLBACK.width
-    for (const id of column) {
+    for (const id of box.ids) {
       const size = sizes.get(id) ?? FALLBACK
       moves.set(id, { left, top })
       top += size.height + ROW_GAP
@@ -98,7 +114,7 @@ export function layoutGraph(
     }
     left += widest + COLUMN_GAP
   }
-  layoutObservations(graph, sizes, moves, origin.top + tallest + ROW_GAP)
+  layoutObservations(graph, sizes, moves, bottom + ROW_GAP)
   return moves
 }
 

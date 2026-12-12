@@ -168,8 +168,6 @@ describe('画布上的图状态', () => {
     expect(graph.isDirty.value).toBe(false)
   })
 
-  // 错开落点由调用方用 `cascadeFrom` 算好再传进来——拖拽落件要的是指哪落哪，
-  // 而点算子面板要的是错开。两种落法共用一个 `addNode`，位置一律由外面给
   it('落点原样落下，不在这里悄悄改', () => {
     const graph = useModelingGraph()
 

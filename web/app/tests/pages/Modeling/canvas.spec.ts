@@ -20,6 +20,7 @@ import * as modeling from '@/api/modeling'
 import * as workflow from '@/api/modelingWorkflow'
 import CanvasPage from '@/pages/Modeling/Canvas/index.vue'
 import { useAuthStore } from '@/stores/auth'
+import { dragOperator } from '@/testing/dragOperator'
 
 // 台账读取是进程外边界：只桩这两条 API，其余未知请求仍由测试环境报错。
 vi.mock('@/api/dataset', async () => {
@@ -257,7 +258,7 @@ describe('未保存画布回看历史', () => {
     signIn(WRITER)
     const wrapper = open()
     await flushPromises()
-    await wrapper.find('.dt-ml-palette__item').trigger('click')
+    await dragOperator(wrapper)
     await wrapper
       .findAll('button')
       .find((button) => button.text() === '训练历史')
@@ -314,12 +315,12 @@ describe('画布页', () => {
     const start = vi.spyOn(modeling, 'startModelingRun')
     const wrapper = open()
     await flushPromises()
-    await wrapper.find('.dt-ml-palette__item').trigger('click')
+    await dragOperator(wrapper)
     await wrapper
       .findAll('button')
       .find((button) => button.text() === '保存')
       ?.trigger('click')
-    await wrapper.find('.dt-ml-palette__item').trigger('click')
+    await dragOperator(wrapper)
     reject(new Error('服务不可用'))
     await flushPromises()
     expect(save).toHaveBeenCalledTimes(1)
@@ -360,7 +361,7 @@ describe('画布页', () => {
       .mockResolvedValue(runOf('succeeded'))
     const wrapper = open()
     await flushPromises()
-    await wrapper.find('.dt-ml-palette__item').trigger('click')
+    await dragOperator(wrapper)
     await wrapper
       .findAll('button')
       .find((button) => button.text() === '保存')
@@ -376,7 +377,7 @@ describe('画布页', () => {
       graph: save.mock.calls[0]?.[1].graph ?? pipeline().graph,
     })
     await flushPromises()
-    await wrapper.find('.dt-ml-palette__item').trigger('click')
+    await dragOperator(wrapper)
     save.mockImplementationOnce(
       () =>
         new Promise((resolve) => {
@@ -387,7 +388,7 @@ describe('画布页', () => {
       .findAll('button')
       .find((button) => button.text() === '开始训练')
       ?.trigger('click')
-    await wrapper.find('.dt-ml-palette__item').trigger('click')
+    await dragOperator(wrapper)
     const sent = save.mock.calls[1]?.[1].graph
     finish({ ...pipeline(), graph: sent ?? pipeline().graph })
     await flushPromises()
@@ -420,13 +421,13 @@ describe('画布页', () => {
       )
     const wrapper = open()
     await flushPromises()
-    await wrapper.find('.dt-ml-palette__item').trigger('click')
+    await dragOperator(wrapper)
     const saveButton = () =>
       wrapper.findAll('button').find((button) => button.text() === '保存')
     await saveButton()?.trigger('click')
     const sent = save.mock.calls[0]?.[1].graph
     expect(sent?.nodes).toHaveLength(1)
-    await wrapper.find('.dt-ml-palette__item').trigger('click')
+    await dragOperator(wrapper)
     finish({ ...pipeline(), graph: sent ?? pipeline().graph })
     await flushPromises()
     expect(wrapper.findAll('.dt-ml-node')).toHaveLength(2)
@@ -459,13 +460,25 @@ describe('画布页', () => {
     expect(wrapper.text()).toContain('将来才有的算子')
   })
 
-  it('点一个算子就往画布上落一个节点，参数带着 schema 的默认值', async () => {
+  it('算子拖到画布上才添加，点击和取消拖动都不产生修改', async () => {
     stubApi()
     signIn(WRITER)
     const wrapper = open()
     await flushPromises()
 
-    await wrapper.findAll('.dt-ml-palette__item')[0]?.trigger('click')
+    const item = wrapper.get('.dt-ml-palette__item')
+    await item.trigger('click')
+    expect(wrapper.findAll('.dt-ml-node')).toHaveLength(0)
+    const dataTransfer = new DataTransfer()
+    await item.trigger('dragstart', { dataTransfer })
+    await item.trigger('dragend', { dataTransfer })
+    expect(wrapper.findAll('.dt-ml-node')).toHaveLength(0)
+    expect(
+      wrapper.get('button[aria-label="撤销"]').attributes('disabled'),
+    ).toBeDefined()
+    expect(wrapper.text()).not.toContain('有未保存修改')
+
+    await dragOperator(wrapper)
     await flushPromises()
 
     const node = wrapper.find('.dt-ml-node')
@@ -559,7 +572,7 @@ describe('画布页', () => {
     signIn(WRITER)
     const wrapper = open()
     await flushPromises()
-    await wrapper.findAll('.dt-ml-palette__item')[0]?.trigger('click')
+    await dragOperator(wrapper)
     await flushPromises()
     await wrapper.find('.dt-ml-canvas__node').trigger('pointerdown')
     await flushPromises()
@@ -575,7 +588,7 @@ describe('画布页', () => {
     signIn(WRITER)
     const wrapper = open()
     await flushPromises()
-    await wrapper.findAll('.dt-ml-palette__item')[0]?.trigger('click')
+    await dragOperator(wrapper)
     await flushPromises()
     await wrapper.find('.dt-ml-canvas__node').trigger('pointerdown')
     await flushPromises()
@@ -595,7 +608,7 @@ describe('画布页', () => {
     signIn(WRITER)
     const wrapper = open()
     await flushPromises()
-    await wrapper.findAll('.dt-ml-palette__item')[0]?.trigger('click')
+    await dragOperator(wrapper)
     await flushPromises()
     const key = (init: KeyboardEventInit) =>
       window.dispatchEvent(new KeyboardEvent('keydown', init))
@@ -703,22 +716,14 @@ describe('画布页', () => {
 })
 
 describe('摆算子', () => {
-  /** 打开页面并把算子面板第一项点一下。 */
-  async function addOnce(wrapper: ReturnType<typeof open>): Promise<void> {
-    await wrapper.find('.dt-ml-palette__item').trigger('click')
-    await wrapper.vm.$nextTick()
-  }
-
-  // ⚠ 落点全一样的话，卡片会叠成一摞，下面那张的接点根本点不到——
-  // 表象就是「模块连不上线」
-  it('连着点两次，两张卡片不落在同一个点上', async () => {
+  it('分别拖到两个位置，两张卡片各自落在指针处', async () => {
     stubApi()
     signIn(WRITER)
     const wrapper = open()
     await flushPromises()
 
-    await addOnce(wrapper)
-    await addOnce(wrapper)
+    await dragOperator(wrapper, 300)
+    await dragOperator(wrapper, 600)
 
     const spots = wrapper
       .findAll('.dt-ml-canvas__node')
@@ -753,7 +758,7 @@ describe('摆算子', () => {
 describe('参数面板', () => {
   /** 开页面、落一个节点、点开它的「参数」。 */
   async function openConfig(wrapper: ReturnType<typeof open>): Promise<void> {
-    await wrapper.find('.dt-ml-palette__item').trigger('click')
+    await dragOperator(wrapper)
     await wrapper.vm.$nextTick()
     await wrapper
       .findAll('.dt-ml-node__action')
@@ -915,7 +920,7 @@ describe('没有台账查看权限时', () => {
     const wrapper = open()
     await flushPromises()
 
-    await wrapper.find('.dt-ml-palette__item').trigger('click')
+    await dragOperator(wrapper)
     await wrapper.vm.$nextTick()
     await wrapper
       .findAll('.dt-ml-node__action')
@@ -1110,7 +1115,7 @@ describe('保存前的整图校验', () => {
       const wrapper = open()
       await vi.runOnlyPendingTimersAsync()
 
-      await wrapper.find('.dt-ml-palette__item').trigger('click')
+      await dragOperator(wrapper)
       await vi.runOnlyPendingTimersAsync()
 
       expect(wrapper.text()).toContain('参数「数据台账」不能留空')
@@ -1175,7 +1180,7 @@ describe('运行前那次校验被边改边校验顶掉', () => {
         .find((b) => b.text() === '开始训练')
         ?.trigger('click')
       await vi.advanceTimersByTimeAsync(0)
-      await wrapper.find('.dt-ml-palette__item').trigger('click')
+      await dragOperator(wrapper)
       await vi.advanceTimersByTimeAsync(450)
       finishRunCheck?.(valid)
       await vi.advanceTimersByTimeAsync(0)
@@ -1216,7 +1221,7 @@ describe('参数草稿与保存运行闭环', () => {
     signIn(WRITER)
     const wrapper = open(isTeleporting)
     await flushPromises()
-    await wrapper.find('.dt-ml-palette__item').trigger('click')
+    await dragOperator(wrapper)
     await wrapper
       .findAll('.dt-ml-node__action')
       .find((button) => button.text() === '参数')
@@ -1328,7 +1333,7 @@ describe('参数草稿与保存运行闭环', () => {
   })
 })
 
-it('自动整理入口只调整位置，可撤销并随工作流保存', async () => {
+it('一键整理按汇合端口分列，重复整理一次撤销，仅保存位置变化', async () => {
   const initial = pipeline()
   initial.graph = {
     format_version: '1',
@@ -1339,6 +1344,13 @@ it('自动整理入口只调整位置，可撤销并随工作流保存', async (
         alias: '输入',
         config: { row_limit: 123 },
         position: { left: 700, top: 400 },
+      },
+      {
+        id: 'upper',
+        operator: 'ledger_source',
+        alias: '上方输入',
+        config: {},
+        position: { left: 120, top: 400 },
       },
       {
         id: 'target',
@@ -1356,6 +1368,13 @@ it('自动整理入口只调整位置，可撤销并随工作流保存', async (
         to_node: 'target',
         to_port: 'in',
       },
+      {
+        id: 'upper-target',
+        from_node: 'upper',
+        from_port: 'out',
+        to_node: 'target',
+        to_port: 'first',
+      },
     ],
   }
   stubApi({
@@ -1366,6 +1385,13 @@ it('自动整理入口只调整位置，可撤销并随工作流保存', async (
         code: 'transform',
         category: 'preprocess',
         inputs: [
+          {
+            name: 'first',
+            label: '第一路',
+            contract: 'frame',
+            is_required: true,
+            description: '',
+          },
           {
             name: 'in',
             label: '输入',
@@ -1399,6 +1425,8 @@ it('自动整理入口只调整位置，可撤销并随工作流保存', async (
   if (!arrange) throw new Error('缺少自动整理入口')
   await arrange.trigger('click')
   await flushPromises()
+  await arrange.trigger('click')
+  await flushPromises()
   expect(wrapper.text()).toContain('有未保存修改')
   await wrapper.get('button[aria-label="撤销"]').trigger('click')
   expect(wrapper.text()).not.toContain('有未保存修改')
@@ -1417,9 +1445,14 @@ it('自动整理入口只调整位置，可撤销并随工作流保存', async (
       config,
     }))
   expect(definitions(graph)).toEqual(definitions(initial.graph))
-  const first = graph?.nodes.find((node) => node.id === 'source')
-  const next = graph?.nodes.find((node) => node.id === 'target')
-  expect(first?.position.left).toBeLessThan(next?.position.left ?? 0)
+  function positionOf(id: string) {
+    const node = graph?.nodes.find((item) => item.id === id)
+    if (!node) throw new Error('缺少节点 ' + id)
+    return node.position
+  }
+  expect(positionOf('upper').left).toBe(positionOf('source').left)
+  expect(positionOf('upper').top).toBeLessThan(positionOf('source').top)
+  expect(positionOf('source').left).toBeLessThan(positionOf('target').left)
 })
 
 describe('运行结束之后', () => {
@@ -1497,7 +1530,7 @@ describe('运行结束之后', () => {
     signIn(WRITER)
     const wrapper = open()
     await flushPromises()
-    await wrapper.findAll('.dt-ml-palette__item')[0]?.trigger('click')
+    await dragOperator(wrapper)
     await flushPromises()
     await wrapper.find('.dt-ml-canvas__node').trigger('pointerdown')
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'F2' }))

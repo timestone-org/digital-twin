@@ -17,6 +17,7 @@ import * as modeling from '@/api/modeling'
 import * as copilotApi from '@/api/modelingCopilot'
 import CanvasPage from '@/pages/Modeling/Canvas/index.vue'
 import { useAuthStore } from '@/stores/auth'
+import { dragOperator } from '@/testing/dragOperator'
 
 const STAMP = '2026-01-01T00:00:00.000Z'
 const PIPELINE: ModelingPipeline = {
@@ -144,7 +145,7 @@ async function open(path = '/modeling/pipelines/p1', isAddingNode = true) {
   })
   mounted.push(wrapper)
   await flushPromises()
-  if (isAddingNode) await wrapper.find('.dt-ml-palette__item').trigger('click')
+  if (isAddingNode) await dragOperator(wrapper)
   return { router, wrapper }
 }
 
@@ -438,13 +439,13 @@ describe('普通未保存画布离开', () => {
     const palette = wrapper.find('.dt-ml-palette__item')
     const wasEditable = palette.exists()
     if (wasEditable) {
-      await palette.trigger('click')
+      await dragOperator(wrapper)
       expect(wrapper.findAll('.dt-ml-node')).toHaveLength(1)
     }
     finish({ items: [], page: 1, size: 50, total: 0 })
     await flushPromises()
     expect(wasEditable).toBe(false)
-    await wrapper.find('.dt-ml-palette__item').trigger('click')
+    await dragOperator(wrapper)
     expect(wrapper.findAll('.dt-ml-node')).toHaveLength(1)
   })
 
@@ -559,7 +560,7 @@ describe('普通未保存画布离开', () => {
     useConfirm().resolve(true)
     await switching
     await flushPromises()
-    await wrapper.find('.dt-ml-palette__item').trigger('click')
+    await dragOperator(wrapper)
     vi.mocked(modeling.validateModelingGraph).mockClear()
     finish({
       ...PIPELINE,

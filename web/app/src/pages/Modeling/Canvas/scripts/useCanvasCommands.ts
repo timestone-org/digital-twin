@@ -1,9 +1,8 @@
 /** @fileoverview 画布编辑命令与键盘入口共用同一组选中及参数动作。 */
 import { ref } from 'vue'
-import { cascadeFrom } from './nodeLayout'
 import { defaultsOf, fieldsOf } from './schemaForm'
 import type { CanvasPoint } from './useCanvasViewport'
-import type { CanvasHandle, useCanvasActions } from './useCanvasActions'
+import type { useCanvasActions } from './useCanvasActions'
 import type { useCanvasPage } from './useCanvasPage'
 import type { useCanvasSaving } from './useCanvasSaving'
 import type { useConfigPanel } from './useConfigPanel'
@@ -14,16 +13,9 @@ interface Commands {
   config: ReturnType<typeof useConfigPanel>
   actions: ReturnType<typeof useCanvasActions>
   saving: ReturnType<typeof useCanvasSaving>
-  canvas: () => CanvasHandle | null
   canEdit: () => boolean
 }
-function operatorCommands({ canvas, page }: Commands) {
-  /** 点算子面板：落在视野正中，连着点几次就错开一点，免得叠在一起。 */
-  function addOperator(code: string): void {
-    const at = canvas()?.center() ?? { left: 80, top: 80 }
-    dropOperator(code, cascadeFrom(at, page.graph.graph.value.nodes.length))
-  }
-
+function operatorCommands({ page }: Commands) {
   /** 拖进画布：落在指针指的那一点。 */
   function dropOperator(code: string, at: CanvasPoint): void {
     const spec = page.operatorMap.value.get(code)
@@ -36,7 +28,7 @@ function operatorCommands({ canvas, page }: Commands) {
     page.selection.select({ kind: 'node', id })
   }
 
-  return { addOperator, dropOperator }
+  return { dropOperator }
 }
 function useRenameCommands({ page }: Commands) {
   const renameNodeId = ref<string | null>(null)

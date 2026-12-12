@@ -33,6 +33,31 @@ function graph(ids: string[], edges: [string, string][] = []): ModelingGraph {
 }
 
 describe('按数据流方向重排', () => {
+  it('两条分支按上下游对应关系同列排开，创建顺序相反也不交叉', () => {
+    const input = graph(
+      ['source', 'a', 'b', 'd', 'c', 'join'],
+      [
+        ['source', 'a'],
+        ['source', 'b'],
+        ['a', 'c'],
+        ['b', 'd'],
+        ['c', 'join'],
+        ['d', 'join'],
+      ],
+    )
+    const moves = layoutGraph(input, SIZES)
+    for (const [upper, lower] of [
+      ['a', 'b'],
+      ['c', 'd'],
+    ] as const) {
+      const first = moves.get(upper)
+      const second = moves.get(lower)
+      if (!first || !second) throw new Error('缺少分支节点')
+      expect(first.left).toBe(second.left)
+      expect(first.top).toBeLessThan(second.top)
+    }
+  })
+
   it('一条链排成一行，越靠下游越靠右', () => {
     const moves = layoutGraph(
       graph(
@@ -48,6 +73,28 @@ describe('按数据流方向重排', () => {
     const left = (id: string): number => moves.get(id)?.left ?? 0
     expect(left('a')).toBeLessThan(left('b'))
     expect(left('b')).toBeLessThan(left('c'))
+  })
+
+  it('两侧都要换序的多路汇合可以消除全部交叉', () => {
+    const input = graph(
+      ['a', 'b', 'c', 'x', 'y', 'z'],
+      [
+        ['a', 'x'],
+        ['a', 'z'],
+        ['b', 'x'],
+        ['b', 'y'],
+        ['c', 'z'],
+      ],
+    )
+    const moves = layoutGraph(input, new Map())
+    const top = (id: string) => moves.get(id)?.top ?? 0
+    for (const first of input.edges) {
+      for (const second of input.edges) {
+        const source = top(first.from_node) - top(second.from_node)
+        const target = top(first.to_node) - top(second.to_node)
+        expect(source * target).toBeGreaterThanOrEqual(0)
+      }
+    }
   })
 
   it('没有上游的节点都在第一层，纵向排开互不重叠', () => {
@@ -73,6 +120,25 @@ describe('按数据流方向重排', () => {
 
     const left = (id: string): number => moves.get(id)?.left ?? 0
     expect(left('c')).toBeGreaterThan(left('b'))
+  })
+
+  it('直接连到汇合节点的旁路留出通道，中间算子不盖住连线', () => {
+    const input = graph(
+      ['a', 'b', 'c'],
+      [
+        ['a', 'b'],
+        ['b', 'c'],
+        ['a', 'c'],
+      ],
+    )
+    const moves = layoutGraph(input, SIZES)
+    const source = moves.get('a')
+    const middle = moves.get('b')
+    const target = moves.get('c')
+    if (!source || !middle || !target) throw new Error('缺少旁路节点')
+    expect(source.top).toBe(target.top)
+    expect(Math.abs(middle.top - source.top)).toBeGreaterThan(60)
+    expect(Math.min(source.top, middle.top)).toBe(80)
   })
 
   it('量不到尺寸时按兜底算，而不是把所有卡片摞在一点上', () => {
