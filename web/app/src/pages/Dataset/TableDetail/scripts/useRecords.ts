@@ -30,7 +30,7 @@ export interface RecordsView {
   error: Ref<string | null>
   /** 1 起的页序。游标分页给不出总数，所以只说得出这个。 */
   page: ComputedRef<number>
-  hasPrev: ComputedRef<boolean>
+  size: Ref<number>
   hasNext: Ref<boolean>
   /**
    * 有没有行的跨行公式结果已经过期。
@@ -46,8 +46,8 @@ export interface RecordsView {
   refresh: () => Promise<void>
   refreshInBackground: () => Promise<void>
   cancel: () => void
-  next: () => Promise<void>
-  prev: () => Promise<void>
+  goToPage: (page: number) => Promise<void>
+  setSize: (size: number) => Promise<void>
 }
 
 /**
@@ -56,12 +56,13 @@ export interface RecordsView {
  */
 export function useRecords(tableId: () => string): RecordsView {
   const isStale = ref(false)
+  const size = ref(RECORD_PAGE_SIZE)
   const pages = useCursorPages(
     (after, signal) =>
       dataset.listDatasetRecords(
         tableId(),
         {
-          limit: RECORD_PAGE_SIZE,
+          limit: size.value,
           ...(after === null ? {} : { after }),
         },
         signal,
@@ -77,7 +78,7 @@ export function useRecords(tableId: () => string): RecordsView {
     isFetching: pages.isFetching,
     error: pages.problem,
     page: pages.pageNumber,
-    hasPrev: pages.hasPrev,
+    size,
     hasNext: pages.hasNext,
     isStale,
     range: computed(() => pageRange(rows.value)),
@@ -90,7 +91,11 @@ export function useRecords(tableId: () => string): RecordsView {
     refresh: () => pages.refresh(),
     refreshInBackground: () => pages.refresh({ background: true }),
     cancel: pages.cancel,
-    next: () => pages.next(),
-    prev: () => pages.prev(),
+    goToPage: pages.goToPage,
+    setSize: async (next) => {
+      if (next === size.value) return
+      size.value = next
+      await pages.reload()
+    },
   }
 }

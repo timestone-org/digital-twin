@@ -11,7 +11,7 @@ import {
 import { RouterLink, useRoute } from 'vue-router'
 import {
   DtButton,
-  DtCursorPager,
+  DtPagination,
   DtDataView,
   DtModal,
   DtNotice,
@@ -26,6 +26,7 @@ import { AppShell } from '@/components/layout'
 import PermGuard from '@/components/PermGuard.vue'
 import { useRacedFetch, type RacedFetch } from '@/composables/useRacedFetch'
 import { describeError } from '@/composables/useAsyncList'
+import { useCursorPages } from '@/composables/useCursorPages'
 import { useViewMode } from '@/composables/useViewMode'
 import { downloadBytes } from '@/utils/downloadJson'
 import { formatDateTime } from '@/utils/datetime'
@@ -38,11 +39,7 @@ const COLUMNS: readonly DtDataColumn[] = [
   { key: 'warnings', label: '提示' },
   { key: 'actions', label: '操作', card: 'actions' },
 ]
-const rows = ref<ReportRender[]>([])
-const next = ref<string | null>(null)
-const trail = ref<readonly (string | undefined)[]>([undefined])
-const error = ref<string | null>(null)
-const loading = ref(false)
+const limit = ref(20)
 const selected = ref<ReportRender | null>(null)
 const route = useRoute()
 const renderId = computed(() =>
@@ -52,13 +49,11 @@ const templateId = computed(() =>
   typeof route.query.template === 'string' ? route.query.template : undefined,
 )
 const view = useViewMode('report-renders')
-const raced = useRacedFetch()
 const catalog = useRacedFetch()
 const downloads = shallowRef(new Map<string, RacedFetch>())
 const templateNames = ref<Record<string, string>>({})
-const current = computed(() => trail.value[trail.value.length - 1])
-const pageNumber = computed(() => trail.value.length)
-const hasPrev = computed(() => trail.value.length > 1)
+const pages = useCursorPages<ReportRender, string>(fetchRows, describeError)
+const { items: rows, problem: error, loading, pageNumber, hasNext } = pages
 const active = computed(() =>
   rows.value.some(
     (row) => row.status === 'pending' || row.status === 'running',
@@ -72,40 +67,25 @@ const labels = {
 }
 let timer: ReturnType<typeof setInterval> | undefined
 
-function fetchRows(after: string | undefined, signal: AbortSignal) {
+function fetchRows(after: string | null, signal: AbortSignal) {
   const id = renderId.value
   return id
     ? api
         .getReportRender(id, signal)
         .then((row) => ({ items: [row], next: null, has_more: false }))
-    : api.listReportRenders(after, templateId.value, signal)
-}
-
-async function reload(after = current.value): Promise<void> {
-  loading.value = true
-  error.value = null
-  await raced.run((signal) => fetchRows(after, signal), {
-    ok: (page) => {
-      rows.value = page.items
-      next.value = page.next
-    },
-    fail: (caught) => {
-      error.value = describeError(caught)
-    },
-    settled: () => {
-      loading.value = false
-    },
-  })
+    : api.listReportRenders(
+        after ?? undefined,
+        templateId.value,
+        signal,
+        limit.value,
+      )
 }
 
 watch(
-  [renderId, templateId],
+  [renderId, templateId, limit],
   () => {
-    rows.value = []
-    trail.value = [undefined]
-    next.value = null
     selected.value = null
-    void reload()
+    void pages.reload()
   },
   { immediate: true },
 )
@@ -121,27 +101,15 @@ onMounted(() => {
     settled: () => undefined,
   })
   timer = setInterval(() => {
-    if (active.value && !loading.value) void reload()
+    if (active.value && !loading.value) void pages.refresh()
   }, 2000)
 })
 onBeforeUnmount(() => {
   if (timer) clearInterval(timer)
-  raced.cancel()
   catalog.cancel()
   for (const transfer of downloads.value.values()) transfer.cancel()
   downloads.value.clear()
 })
-async function nextPage(): Promise<void> {
-  if (next.value === null || loading.value) return
-  const after = next.value
-  trail.value = [...trail.value, after]
-  await reload(after)
-}
-async function prevPage(): Promise<void> {
-  if (!hasPrev.value || loading.value) return
-  trail.value = trail.value.slice(0, -1)
-  await reload()
-}
 const toast = useToast()
 /**
  * 下载文件名：模板名-报告期，几份下下来分得清；模板名取不到时退回记录 id。
@@ -192,7 +160,7 @@ function forgetDownload(id: string): void {
         intent="neutral"
         icon="refresh-cw"
         label="刷新"
-        @click="reload()"
+        @click="pages.refresh()"
       />
     </template>
     <div class="flex h-full min-h-0 flex-col gap-3">
@@ -222,7 +190,7 @@ function forgetDownload(id: string): void {
           title: '还没有生成记录',
           hint: '从报告编辑页选择报告期并生成后，任务状态与 Word 产物会显示在这里。',
         }"
-        @retry="reload()"
+        @retry="pages.refresh()"
       >
         <template #cell-template="{ row }">
           <RouterLink
@@ -282,19 +250,20 @@ function forgetDownload(id: string): void {
             />
           </PermGuard>
         </template>
+        <template #pagination>
+          <DtPagination
+            v-if="!renderId"
+            class="dt-data-view__pager shrink-0"
+            aria-label="报告生成记录翻页"
+            :page="pageNumber"
+            :size="limit"
+            :cursor="{ count: rows.length, hasNext }"
+            :disabled="loading"
+            @update:page="pages.goToPage"
+            @update:size="limit = $event"
+          />
+        </template>
       </DtDataView>
-      <DtCursorPager
-        v-if="!renderId"
-        class="shrink-0"
-        aria-label="报告生成记录翻页"
-        :page="pageNumber"
-        :count="rows.length"
-        :has-prev="hasPrev"
-        :has-next="next !== null"
-        :loading="loading"
-        @prev="prevPage"
-        @next="nextPage"
-      />
     </div>
     <DtModal
       :model-value="selected !== null"

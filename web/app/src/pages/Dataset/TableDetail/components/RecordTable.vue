@@ -14,7 +14,7 @@
 import { computed } from 'vue'
 import type { DatasetColumn, DtDataColumn } from '@dt/contracts'
 import { PERMISSION_CODES } from '@dt/contracts'
-import { DtButton, DtCursorPager, DtDataView } from '@dt/ui'
+import { DtButton, DtPagination, DtDataView } from '@dt/ui'
 
 import PermGuard from '@/components/PermGuard.vue'
 import RecordCell from './RecordCell.vue'
@@ -50,15 +50,15 @@ const props = defineProps<{
   error: string | null
   /** 1 起的页序。游标分页没有总数，所以只说得出这个。 */
   page: number
-  hasPrev: boolean
+  size: number
   hasNext: boolean
   /** 有一次写在飞：行内动作跟着禁用。 */
   busy: boolean
 }>()
 
 const emit = defineEmits<{
-  prev: []
-  next: []
+  'update:page': [page: number]
+  'update:size': [size: number]
   retry: []
   edit: [row: RecordRow]
   remove: [row: RecordRow]
@@ -175,19 +175,19 @@ const medians = computed(() => sampleMedians(props.columns, props.rows))
           </PermGuard>
         </div>
       </template>
+      <template #pagination>
+        <DtPagination
+          class="dt-data-view__pager shrink-0"
+          aria-label="数据行翻页"
+          :page="props.page"
+          :size="props.size"
+          :cursor="{ count: props.rows.length, hasNext: props.hasNext }"
+          :disabled="props.loading || props.busy"
+          @update:page="emit('update:page', $event)"
+          @update:size="emit('update:size', $event)"
+        />
+      </template>
     </DtDataView>
-
-    <DtCursorPager
-      class="shrink-0"
-      aria-label="数据行翻页"
-      :page="props.page"
-      :count="props.rows.length"
-      :has-prev="props.hasPrev"
-      :has-next="props.hasNext"
-      :loading="props.loading"
-      @prev="emit('prev')"
-      @next="emit('next')"
-    />
   </div>
 </template>
 

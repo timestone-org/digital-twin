@@ -5,7 +5,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   DtButton,
-  DtCursorPager,
+  DtPagination,
   DtInput,
   DtSelect,
   DtModal,
@@ -256,31 +256,40 @@ describe('报告页面', () => {
     const wrapper = mount(Renders, { global: { stubs: { teleport: true } } })
     await flushPromises()
 
-    const pager = wrapper.findComponent(DtCursorPager)
+    const pager = wrapper.findComponent(DtPagination)
     expect(pager.props()).toMatchObject({
       page: 1,
-      count: 1,
-      hasPrev: false,
-      hasNext: true,
+      cursor: { count: 1, hasNext: true },
     })
 
-    pager.vm.$emit('next')
+    pager.vm.$emit('update:page', 2)
     await flushPromises()
     expect(api.listReportRenders).toHaveBeenLastCalledWith(
       'cursor',
       undefined,
       expect.any(AbortSignal),
+      20,
     )
     expect(pager.props('page')).toBe(2)
 
-    pager.vm.$emit('prev')
+    pager.vm.$emit('update:page', 1)
     await flushPromises()
     expect(api.listReportRenders).toHaveBeenLastCalledWith(
       undefined,
       undefined,
       expect.any(AbortSignal),
+      20,
     )
     expect(pager.props('page')).toBe(1)
+    pager.vm.$emit('update:size', 50)
+    await flushPromises()
+    expect(api.listReportRenders).toHaveBeenLastCalledWith(
+      undefined,
+      undefined,
+      expect.any(AbortSignal),
+      50,
+    )
+    expect(api.listReportRenders).toHaveBeenCalledTimes(4)
     wrapper.unmount()
   })
 })
@@ -811,6 +820,7 @@ it('按定时规则给出的模板筛选生成记录', async () => {
       undefined,
       'r1',
       expect.any(AbortSignal),
+      20,
     )
     expect(wrapper.text()).toContain('查看全部记录')
   } finally {
