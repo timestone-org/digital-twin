@@ -116,7 +116,6 @@ const fullTime = computed(() =>
           <DtIconButton
             icon="send"
             label="写值"
-            size="xs"
             intent="primary"
             @click="emit('write')"
           />
