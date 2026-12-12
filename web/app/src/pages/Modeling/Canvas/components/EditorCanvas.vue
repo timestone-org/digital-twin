@@ -259,9 +259,10 @@ defineExpose({
   /** 各卡片的实测矩形与尺寸；对齐、分布与一键整理都要它。 */
   rects: () => anchors.rectsOf(props.graph),
   sizes: () => anchors.sizes,
+  layoutOperators: () => props.operators,
   layoutSizes,
   isInteracting: () => gesture.value.kind !== 'idle',
-  /** 视口正中那一点的画布坐标，点算子面板时新卡片落在这里。 */
+  /** 粘贴时使用的视口中心坐标。 */
   center: (): CanvasPoint => {
     const box = host.value?.getBoundingClientRect()
     return view.toCanvas(

@@ -6,9 +6,6 @@
  */
 import type { CanvasPoint } from './useCanvasViewport'
 
-/** 新卡片连着落时的错开步长。 */
-const CASCADE_STEP = 40
-
 /** 栅格吸附的步长（画布像素）。 */
 export const GRID_STEP = 8
 
@@ -128,12 +125,6 @@ export function distributeAlong(
     cursor += sized(rect) + gap
   }
   return moves
-}
-
-/** 连着落好几张卡片时错开一点，免得叠在一起。 */
-export function cascadeFrom(at: CanvasPoint, count: number): CanvasPoint {
-  const offset = (count % 6) * CASCADE_STEP
-  return { left: at.left + offset, top: at.top + offset }
 }
 
 /** 吸到栅格上。 */

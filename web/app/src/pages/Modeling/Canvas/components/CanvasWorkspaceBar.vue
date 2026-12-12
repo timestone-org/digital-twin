@@ -66,7 +66,7 @@ defineEmits<{
           variant="outline"
           intent="neutral"
           icon="distribute-horizontal"
-          title="按数据流整理节点，支持撤销"
+          title="按依赖分列，尽量减少连线交叉，支持撤销"
           :disabled="state.isReadonly || state.nodeCount === 0"
           @click="$emit('autoLayout')"
           >一键整理</DtButton

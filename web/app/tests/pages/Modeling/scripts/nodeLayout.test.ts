@@ -1,5 +1,5 @@
 /**
- * @fileoverview 对齐、等距分布、级联落点与拖动吸附的几何。
+ * @fileoverview 对齐、等距分布、拖动吸附的几何。
  */
 import { describe, expect, it } from 'vitest'
 
@@ -7,7 +7,6 @@ import type { NodeRect } from '@/pages/Modeling/Canvas/scripts/nodeLayout'
 import {
   ALIGN_KINDS,
   alignTo,
-  cascadeFrom,
   distributeAlong,
   snapAgainst,
   snapToGrid,
@@ -100,17 +99,6 @@ describe('等距分布', () => {
 })
 
 describe('落点', () => {
-  it('连着落好几张时逐个错开，不叠在一起', () => {
-    const first = cascadeFrom({ left: 80, top: 80 }, 0)
-    const second = cascadeFrom({ left: 80, top: 80 }, 1)
-
-    expect(second).not.toEqual(first)
-  })
-
-  it('错开量绕圈，不会一路跑出视野', () => {
-    expect(cascadeFrom({ left: 0, top: 0 }, 6)).toEqual({ left: 0, top: 0 })
-  })
-
   it('吸到栅格上', () => {
     expect(snapToGrid({ left: 11, top: 3 }, 8)).toEqual({ left: 8, top: 0 })
   })

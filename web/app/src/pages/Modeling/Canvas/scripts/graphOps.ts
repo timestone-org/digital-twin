@@ -35,8 +35,7 @@ export function advance(
   return draft
 }
 
-/** 落一个新节点，回它的 id。位置由调用方算好——落点是拖拽给的还是级联给的，
- * 这里不该管。 */
+/** 在指定位置添加节点并返回它的 id。 */
 export function pushNode(
   draft: ModelingGraph,
   operator: string,

@@ -127,14 +127,12 @@ const {
   renameAlias,
   openRename,
   applyRename,
-  addOperator,
   dropOperator,
 } = useCanvasCommands({
   page,
   config,
   actions,
   saving,
-  canvas: () => canvasRef.value,
   canEdit: () => !isReadonly.value,
 })
 const menu = useCanvasMenu({
@@ -342,7 +340,6 @@ watch(
           style="width: 100%; min-height: 0; flex: 1"
           :operators="page.operators.value"
           :is-readonly="isReadonly"
-          @pick="addOperator"
           @pick-observer="observers.fromPalette"
         />
       </template>

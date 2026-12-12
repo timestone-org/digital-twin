@@ -57,7 +57,14 @@ describe('算子目录筛选', () => {
     category.vm.$emit('update:modelValue', '')
     await wrapper.vm.$nextTick()
     await wrapper.get('.dt-ml-palette__item').trigger('click')
-    expect(wrapper.emitted('pick')).toEqual([['numeric_transform']])
+    expect(wrapper.emitted('pick')).toBeUndefined()
+    const dataTransfer = new DataTransfer()
+    await wrapper
+      .get('.dt-ml-palette__item')
+      .trigger('dragstart', { dataTransfer })
+    expect(dataTransfer.getData('application/x-dt-modeling-operator')).toBe(
+      'numeric_transform',
+    )
     wrapper.getComponent(DtInput).vm.$emit('update:modelValue', '')
     await wrapper.vm.$nextTick()
     expect(wrapper.findAll('.dt-ml-palette__item')).toHaveLength(3)
@@ -120,7 +127,14 @@ it('检索族内算法的英文值和中文名，目录只保留一个族入口'
   }
   expect(wrapper.get('.dt-ml-palette__item').text()).toContain('3')
   await wrapper.get('.dt-ml-palette__item').trigger('click')
-  expect(wrapper.emitted('pick')).toEqual([['regression_model']])
+  expect(wrapper.emitted('pick')).toBeUndefined()
+  const dataTransfer = new DataTransfer()
+  await wrapper
+    .get('.dt-ml-palette__item')
+    .trigger('dragstart', { dataTransfer })
+  expect(dataTransfer.getData('application/x-dt-modeling-operator')).toBe(
+    'regression_model',
+  )
   wrapper.unmount()
 })
 
