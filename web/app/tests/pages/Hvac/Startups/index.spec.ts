@@ -178,8 +178,7 @@ function selectValue(field: string): string {
   )
 }
 
-/** 在某个下拉里点一项。 */
-async function pick(field: string, label: string): Promise<void> {
+async function openSelect(field: string): Promise<void> {
   const trigger = [...document.querySelectorAll('label')]
     .find((node) => node.textContent?.trim().startsWith(field))
     ?.getAttribute('for')
@@ -187,6 +186,11 @@ async function pick(field: string, label: string): Promise<void> {
     .getElementById(trigger ?? '')
     ?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
   await flushPromises()
+}
+
+/** 在某个下拉里点一项。 */
+async function pick(field: string, label: string): Promise<void> {
+  await openSelect(field)
   const option = [...document.querySelectorAll('[role="option"]')].find(
     (node) => node.textContent?.trim() === label,
   )
@@ -278,6 +282,62 @@ async function open() {
 }
 
 describe('房间筛选', () => {
+  it('车间为全部时可以直接选择房间查看开机事件', async () => {
+    await open()
+    expect(selectValue('车间')).toBe('全部')
+    await pick('房间', '注塑房')
+    expect(vi.mocked(hvac.listStartupEpisodes).mock.calls[0]?.[0]).toBe('r1')
+  })
+
+  it('车间列表未取全时仍可在全部范围选房间并查看事件', async () => {
+    vi.mocked(hvac.listWorkshops).mockResolvedValue({
+      ...page([workshop()]),
+      total: 201,
+    })
+    const wrapper = await open()
+    await pick('房间', '注塑房')
+    expect(wrapper.text()).toContain('车间超过 200 个')
+    expect(wrapper.text()).toContain('25 分钟')
+  })
+
+  it('切回全部后能按车间区分同名房间，选到下一页的房间', async () => {
+    const west = { id: 'w2', name: '西车间' }
+    vi.mocked(hvac.listWorkshops).mockResolvedValue(
+      page([workshop(), { ...workshop(), ...west }]),
+    )
+    const eastRoom = room('r1', '注塑房', 2)
+    const westRoom = { ...room('r9', '注塑房', 1), workshop: west }
+    vi.mocked(hvac.listRooms).mockImplementation((query) => {
+      if (query?.workshop_id === 'w1') return Promise.resolve(page([eastRoom]))
+      const current = query?.page ?? 1
+      return Promise.resolve({
+        items: [current === 1 ? eastRoom : westRoom],
+        page: current,
+        size: 1,
+        total: 2,
+      })
+    })
+    await open()
+    await selectRoom()
+    await pick('车间', '全部')
+    await pick('房间', '西车间 · 注塑房')
+    await pick('房间', '东车间 · 注塑房')
+    expect(
+      vi.mocked(hvac.listStartupEpisodes).mock.calls.map(([id]) => id),
+    ).toEqual(['r1', 'r9', 'r1'])
+  })
+
+  it('从全部切到指定车间后，迟到的全量房间列表不会覆盖当前选项', async () => {
+    const slow = deferred<Page<Room>>()
+    vi.mocked(hvac.listRooms).mockReturnValueOnce(slow.promise)
+    await open()
+    await pick('车间', '东车间')
+    slow.resolve(page([room('r3', '装配房', 1)]))
+    await flushPromises()
+    await pick('房间', '注塑房')
+    expect(vi.mocked(hvac.listStartupEpisodes).mock.calls[0]?.[0]).toBe('r1')
+  })
+
   it('车间取不回来时说出原因，而不是给一串空下拉', async () => {
     vi.mocked(hvac.listWorkshops).mockRejectedValue(new Error('boom'))
     const wrapper = await open()
@@ -290,13 +350,13 @@ describe('房间筛选', () => {
     expect(hvac.getStartupBatches).not.toHaveBeenCalled()
   })
 
-  it('只列装了空调的房间——没有空调的房间谈不上开机', async () => {
+  it('全部车间只列装了空调的房间', async () => {
     await open()
-    await pick('车间', '东车间')
+    await openSelect('房间')
     const options = [...document.querySelectorAll('[role="option"]')].map(
       (node) => node.textContent?.trim(),
     )
-    expect(options).not.toContain('空房')
+    expect(options).toEqual(['注塑房'])
   })
 
   it('选定房间后按房间取批次与事件', async () => {

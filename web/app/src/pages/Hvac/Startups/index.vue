@@ -46,7 +46,7 @@ import { useStartupBatches } from './scripts/useStartupBatches'
 
 const toast = useToast()
 const confirm = useConfirm()
-const picker = useLocationPicker('全部')
+const picker = useLocationPicker('全部', { allowAllWorkshops: true })
 const units = useRacedFetch()
 const curve = useEpisodeCurve()
 
@@ -79,11 +79,16 @@ const episodes = useCursorPages(
 )
 
 // 只有装了空调的房间才谈得上开机事件
-const roomOptions = computed(() =>
-  picker.rooms.value
+const roomOptions = computed(() => {
+  const showWorkshop =
+    picker.workshopId.value === '' && picker.workshops.value.length > 1
+  return picker.rooms.value
     .filter((room) => room.ac_unit_count > 0)
-    .map((room) => ({ value: room.id, label: room.name })),
-)
+    .map((room) => ({
+      value: room.id,
+      label: showWorkshop ? `${room.workshop.name} · ${room.name}` : room.name,
+    }))
+})
 const rows = computed(() => toEpisodeRows(episodes.items.value))
 // 指标目录只为下钻曲线取名字与量纲
 const datasets = ref<AcDataset[]>([])
@@ -245,7 +250,7 @@ onMounted(() => {
         :outcome="outcome"
         :combination="combination"
         :coverage="batches.coverage.value"
-        @update:workshop-id="picker.workshopId.value = $event"
+        @update:workshop-id="picker.select($event)"
         @update:room-id="picker.roomId.value = $event"
         @update:outcome="outcome = $event"
         @update:combination="combination = $event"
@@ -254,14 +259,17 @@ onMounted(() => {
       <DtNotice v-if="picker.error.value" intent="danger">
         {{ picker.error.value }}
       </DtNotice>
-      <DtNotice v-else-if="picker.isWorkshopListPartial.value" intent="warning">
+      <DtNotice v-if="picker.isWorkshopListPartial.value" intent="warning">
         {{ PARTIAL_WORKSHOPS_HINT }}
       </DtNotice>
-      <DtNotice v-else-if="picker.roomId.value === ''" intent="info">
-        开机事件是房间级的。请依次选择车间和房间，查看开机记录。
+      <DtNotice
+        v-if="picker.roomId.value === '' && !picker.error.value"
+        intent="info"
+      >
+        开机事件是房间级的。请选择房间查看开机记录，也可以先按车间筛选。
       </DtNotice>
 
-      <template v-else>
+      <template v-else-if="picker.roomId.value !== ''">
         <BatchStatusStrip
           :batch="batches.current.value"
           :loading="batches.loading.value"

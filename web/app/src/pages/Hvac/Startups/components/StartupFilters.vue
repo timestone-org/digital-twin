@@ -48,7 +48,7 @@ const combinations = computed(() => combinationOptions(props.coverage))
       size="sm"
       :model-value="props.roomId"
       label="房间"
-      :disabled="props.workshopId === ''"
+      :disabled="props.roomOptions.length === 0"
       :options="props.roomOptions"
       @update:model-value="emit('update:roomId', $event)"
     />

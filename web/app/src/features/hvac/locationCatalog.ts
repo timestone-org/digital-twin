@@ -19,9 +19,23 @@ async function allOptions<T extends { id: string }>(
   return [...items.values()]
 }
 
-/** 获取房间选项。@param signal 界面切换时取消剩余分页请求。 */
-export function listCatalogRooms(signal: AbortSignal): Promise<Room[]> {
-  return allOptions((query) => listRooms(query, signal), signal)
+/**
+ * 分页获取房间选项。
+ * @param signal 界面切换时取消剩余分页请求
+ * @param workshopId 留空时读取所有车间
+ */
+export function listCatalogRooms(
+  signal: AbortSignal,
+  workshopId?: string,
+): Promise<Room[]> {
+  return allOptions(
+    (query) =>
+      listRooms(
+        workshopId ? { ...query, workshop_id: workshopId } : query,
+        signal,
+      ),
+    signal,
+  )
 }
 
 /** 获取房间内的机组。@param roomId 房间标识。@param signal 取消信号。 */
