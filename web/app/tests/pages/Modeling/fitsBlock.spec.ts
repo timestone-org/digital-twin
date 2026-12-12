@@ -5,6 +5,7 @@
  * ⚠ 夹具照抄后端真实产出（`operators/fitreport.py` / `featureblocks.py` /
  * `pcablocks.py` 跑出来的 payload）：手编一份形状漂了的，用例全绿而界面全错。
  */
+import '@/testing/katexDom'
 import { DtEmpty, DtTooltip } from '@dt/ui'
 import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
@@ -281,7 +282,10 @@ describe('几率比不是比率', () => {
   it('表上那个数与算式里的那个数逐字相同', () => {
     const wrapper = blockOf(ODDS, '系数与几率比')
 
-    expect(wrapper.find('.dt-ml-fits__fx-row').text()).toContain('e^β=8.3362')
+    expect(headers(wrapper)).toContain('几率比')
+    expect(wrapper.get('.dt-ml-fits__fx-row .katex-html').text()).toContain(
+      'eβ=8.3362',
+    )
     expect(cells(wrapper).at(-1)).toBe('8.3362')
   })
 
@@ -360,7 +364,7 @@ describe('图下那行结论', () => {
 describe('表下逐列的算式', () => {
   function formulaTexts(payload: Record<string, unknown>): string[] {
     return blockOf(payload)
-      .findAll('.dt-ml-fits__fx-row')
+      .findAll('.dt-ml-fits__fx-row .katex-html')
       .map((one) => one.text())
   }
 
@@ -375,14 +379,15 @@ describe('表下逐列的算式', () => {
   it('尺度那一条是分式，分子分母各自成段', () => {
     const wrapper = blockOf(SCALE)
 
-    expect(wrapper.find('.dt-fx__frac').exists()).toBe(true)
-    expect(formulaTexts(SCALE)).toEqual(['温度′=(温度−2.5)1.118'])
+    const fraction = wrapper.get('math mfrac')
+    expect(fraction.get(':scope > :first-child').text()).toBe('(温度−2.5)')
+    expect(fraction.get(':scope > :last-child').text()).toBe('1.118')
   })
 
   it('主成分一列一行，负权重走减号而不是「+ -0.7071」', () => {
     expect(formulaTexts(PCA)).toEqual([
-      'pc1=0.7071·(温度−2.5)+0.7071·(湿度−2.5)',
-      'pc2=0.7071·(湿度−2.5)−0.7071·(温度−2.5)',
+      'pc1=0.7071⋅(温度−2.5)+0.7071⋅(湿度−2.5)',
+      'pc2=0.7071⋅(湿度−2.5)−0.7071⋅(温度−2.5)',
     ])
   })
 
@@ -402,10 +407,12 @@ describe('表下逐列的算式', () => {
     }
     const wrapper = blockOf(cut)
 
-    expect(wrapper.find('.dt-fx__t--warn').text()).toBe('另有 20 项没列出')
+    expect(
+      wrapper.get('.dt-ml-fits__fx-row .katex-html').text().replace(/\s/g, ''),
+    ).toContain('另有20项没列出')
   })
 
-  it('系数表那一条印成 β(列名)，跳过的那一列不占一行', () => {
+  it('可比贡献紧跟列系数，跳过的列只展示系数', () => {
     // linear_regression 的系数块：σ=0 的列拿不出可比贡献，照实跳过
     const coef = {
       method: 'ols',
@@ -425,7 +432,11 @@ describe('表下逐列的算式', () => {
       ],
     }
 
-    expect(formulaTexts(coef)).toEqual(['β(温度)=3.21', 'β(常数列)=0.5'])
+    expect(headers(blockOf(coef))).toContain('可比贡献')
+    expect(formulaTexts(coef)).toEqual([
+      'β(温度)=3.21,∣β⋅σ∣=3.852',
+      'β(常数列)=0.5',
+    ])
   })
 
   it('几率比接在系数后面：logit 那一路要的是 e^β 那个读法', () => {
@@ -442,7 +453,8 @@ describe('表下逐列的算式', () => {
       ],
     }
 
-    expect(formulaTexts(odds)).toEqual(['β(温度)=3.21,e^β=24.7783'])
+    expect(blockOf(odds).get('math msup').text()).toBe('eβ')
+    expect(formulaTexts(odds)).toEqual(['β(温度)=3.21,eβ=24.7783'])
   })
 
   it('凑不出公式的块下面一段都不摆', () => {

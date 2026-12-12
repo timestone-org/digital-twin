@@ -72,7 +72,9 @@ function errorFormulas(context: FormulaContext): FormulaSpec {
       run(opOf(','), nameOf('MAE'), opOf('=')),
       frac([run(varOf('Σ |e_i|'))], [run(varOf('n'))]),
       run(opOf(','), nameOf('MAPE'), opOf('=')),
-      frac([run(varOf('100 · Σ_{i∈Z} |e_i| / |y_i|'))], [run(varOf('|Z|'))]),
+      frac([run(numOf(100))], [run(varOf('|Z|'))]),
+      run(opOf('·'), varOf('Σ_{i∈Z}')),
+      frac([run(varOf('|e_i|'))], [run(varOf('|y_i|'))]),
     ],
     filled:
       rmse === null
@@ -145,22 +147,22 @@ function confusionFormula(context: FormulaContext): FormulaSpec {
     id: 'confusion',
     title: '精确率与召回率是从矩阵哪几格来的',
     symbolic: [
-      run(nameOf('P'), opOf('=')),
+      run(varOf('P'), opOf('=')),
       frac([run(varOf('TP'))], [run(varOf('TP + FP'))]),
-      run(opOf(','), nameOf('R'), opOf('=')),
+      run(opOf(','), varOf('R'), opOf('=')),
       frac([run(varOf('TP'))], [run(varOf('TP + FN'))]),
-      run(opOf(','), nameOf('F₁'), opOf('=')),
+      run(opOf(','), varOf('F₁'), opOf('=')),
       frac([run(varOf('2PR'))], [run(varOf('P + R'))]),
     ],
     filled: blind
       ? null
       : [
           run(
-            nameOf('P'),
+            varOf('P'),
             opOf('='),
             numOf(precision),
             opOf(','),
-            nameOf('R'),
+            varOf('R'),
             opOf('='),
             numOf(recall),
           ),

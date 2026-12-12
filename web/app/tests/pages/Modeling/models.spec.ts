@@ -2,6 +2,7 @@
  * @fileoverview 模型库页：不可用要说出原因、孤儿绑定照实标出来、形参按位置
  * 对应特征列、换绑回执里的影响面要报给用户。
  */
+import '@/testing/katexDom'
 import { PERMISSION_CODES } from '@dt/contracts'
 import type {
   DatasetFormulaDef,
@@ -534,6 +535,9 @@ describe('绑公式弹窗', () => {
       new Error('公式库里没有这条条目'),
     )
     await wrapper.get('.dt-modal input').setValue('predict_power')
+    expect(wrapper.get('.dt-predict-formula .katex-html').text()).toContain(
+      'predict_power',
+    )
     await wrapper
       .findAll('button')
       .find((b) => b.text() === '绑定')

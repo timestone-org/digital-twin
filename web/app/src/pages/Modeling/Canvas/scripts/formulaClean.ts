@@ -5,7 +5,17 @@
  * 用户核对不了「界是怎么定出来的」，而那正是他打开这一屏要问的事。
  */
 import type { FormulaCase, FormulaNode } from './formula'
-import { cases, frac, nameOf, numOf, opOf, run, sqrt, varOf } from './formula'
+import {
+  cases,
+  columnOf,
+  frac,
+  nameOf,
+  numOf,
+  opOf,
+  run,
+  sqrt,
+  varOf,
+} from './formula'
 import type { FormulaContext, FormulaSpec } from './formulaArgs'
 import {
   NO_BLOCK,
@@ -35,7 +45,7 @@ function windowRows(context: FormulaContext): FormulaSpec {
       run(
         varOf('rows'),
         opOf('='),
-        nameOf('last'),
+        varOf('last'),
         varOf('L'),
         varOf('{ r ∈ T : t_since ≤ t(r) ≤ t_until }'),
       ),
@@ -47,9 +57,9 @@ function windowRows(context: FormulaContext): FormulaSpec {
             run(
               varOf('rows'),
               opOf('='),
-              nameOf('last'),
+              varOf('last'),
               numOf(limit),
-              varOf(`{ r ∈ ${table === '' ? 'T' : table} : 时间窗内 }`),
+              columnOf(table || 'T', '{ r ∈ ', ' : 时间窗内 }'),
               ...(took === null ? [] : [opOf('='), numOf(took), nameOf('行')]),
             ),
           ],
@@ -73,8 +83,8 @@ function joinMatch(context: FormulaContext): FormulaSpec {
     id: 'match',
     title: '左边这一行去右边找谁',
     symbolic: [
-      run(varOf('j(i)'), opOf('='), nameOf('argmin')),
-      run(varOf('|t_j^R − t_i^L|'), nameOf('，且这个差 ≤ τ')),
+      run(varOf('j(i)'), opOf('='), varOf('argmin')),
+      run(varOf('|t_j^R − t_i^L|'), varOf('，且这个差 ≤ τ')),
     ],
     filled:
       tolerance === null
@@ -144,7 +154,7 @@ function castRule(context: FormulaContext): FormulaSpec {
   return {
     id: 'cast',
     title: '一个格子怎么换类型',
-    symbolic: [run(nameOf('cast(v)'), opOf('=')), cases(rows)],
+    symbolic: [run(varOf('cast(v)'), opOf('=')), cases(rows)],
     filled: null,
     fallback: null,
     isOpen: false,
@@ -159,11 +169,11 @@ function dropShape(isColumn: boolean, isAny: boolean): FormulaNode[] {
     return [
       run(varOf('ρ_c'), opOf('=')),
       frac([run(varOf('这一列空着的格数'))], [run(varOf('n'))]),
-      run(nameOf('，丢掉 c ⟺ ρ_c > θ')),
+      run(varOf('，丢掉 c ⟺ ρ_c > θ')),
     ]
   }
   const rule = isAny ? '判据列里一个空都没有' : '判据列不是全空（全空才丢）'
-  return [run(nameOf('keep(i)'), opOf('⟺'), varOf(rule))]
+  return [run(varOf('keep(i)'), opOf('⟺'), varOf(rule))]
 }
 
 function dropRule(context: FormulaContext): FormulaSpec {
@@ -223,7 +233,7 @@ function filterRule(context: FormulaContext): FormulaSpec {
     id: 'keep',
     title: '哪些行留下来',
     symbolic: [
-      run(nameOf('keep(i)'), opOf('⟺')),
+      run(varOf('keep(i)'), opOf('⟺')),
       cases([
         { when: 'op 是比较', then: [run(varOf('xᵢ ≠ ∅ 且 xᵢ ⋈ v'))] },
         { when: 'op = is_blank', then: [run(varOf('xᵢ = ∅'))] },
@@ -234,11 +244,11 @@ function filterRule(context: FormulaContext): FormulaSpec {
       isCompare && value !== null
         ? [
             run(
-              nameOf('keep(i)'),
+              varOf('keep(i)'),
               opOf('⟺'),
-              varOf(`${name} ≠ ∅`),
+              columnOf(name, '', ' ≠ ∅'),
               opOf('且'),
-              varOf(`${name} ${mark} ${niceNumber(value)}`),
+              columnOf(name, '', ` ${mark} ${niceNumber(value)}`),
             ),
           ]
         : null,
@@ -285,7 +295,7 @@ function resampleBucket(context: FormulaContext): FormulaSpec {
     title: '一行落进哪个桶',
     symbolic: [
       run(
-        nameOf('b(t)'),
+        varOf('b(t)'),
         opOf('='),
         varOf('⌊(t + Δ) / w⌋'),
         opOf('·'),
@@ -332,7 +342,7 @@ function fillValue(context: FormulaContext): FormulaSpec {
     filled:
       head === null || value === null
         ? null
-        : [run(varOf(`x̂(${head[0]})`), opOf('='), numOf(value))],
+        : [run(columnOf(head[0], 'x̂(', ')'), opOf('='), numOf(value))],
     fallback: head === null || value === null ? NO_BLOCK : null,
     isOpen: false,
     legend: [

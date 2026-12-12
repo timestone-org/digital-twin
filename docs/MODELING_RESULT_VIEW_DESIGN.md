@@ -484,16 +484,14 @@ RUN_REPORT_MAX_BYTES  = 2 * 1024 * 1024
 
 ## 6. 公式渲染方案
 
-### 决策：HTML + CSS 手排，骨架在前端、实参从摘要与 config 代入。不引 KaTeX / MathJax，不用 MathML。
+### LaTeX 排版与离线显示
 
-**为什么不引 KaTeX**（离线、包体、主题、无障碍四条全占）：
-- **离线无 CDN**：产品跑在工控内网。KaTeX 的公开发布件是 JS 数十 KB gzip + **一整套 woff2 数学字体（约 60 个文件）** + 一份必须**全局引入**的 dist CSS，全部要打进产物。仓里已有前科：nginx 不认 `.mjs`、字体走 CDN 在内网拿不到。
-- **包体敏感**：全局 dist CSS 计入首屏 **100KB CSS 预算**（`scripts/gates/check_bundle_budget.py:20-23`）；样式表只能是 `.scss`（`check_web_styles.py:96-120`），第三方 dist CSS 只能经 `.scss` 转手；引依赖还要单独的锁文件 PR + 许可闸（KaTeX 是 MIT，进白名单，但流程照走）+ 一份 ADR（引新依赖类别是 ADR 的四条触发条件之一）。
-- **跟随暗色主题**：主题引擎把 token 写成宿主元素的**内联变量**（`packages/tokens/src/theme.ts:30-57`），HTML 排的公式六套预设白拿；KaTeX 的内建配色要另行覆盖。
-- **无障碍**：HTML 公式就是普通文本——读屏原生朗读、可选中、可复制（KaTeX 的 HTML 输出选中复制是乱的）、能被 Ctrl+F 找到。
-- **需求量根本不够**：本模块真正需要二维排版的只有**分式 8 处、根号 3 处、Σ 上下限 4 处**，其余全是行内线性式。
+算子结果、逐列拟合、图例和模型库的 `PREDICT` 预览共用 `MathFormula.vue`。
+KaTeX、样式与数学字体由应用本地提供，随建模页面按需加载。公式继承当前主题文字颜色，
+同时输出可视公式和供辅助技术读取的 MathML。中文说明使用应用字体。
 
-**为什么不用 MathML**：零依赖、常青浏览器都支持（构建目标 `es2022`，`web/app/vite.config.ts:44`），但字形依赖**系统数学字体**——Linux 容器里若无 STIX 会退化成普通字形，且不带自动断行。本产品要在客户现场的 Windows 与容器里都长一个样。
+`formulaLatex.ts` 将目录约定的符号、函数和结构化公式转换成 LaTeX。列名、形参和配置值经过
+`mathText` 转义，按原文展示。渲染器关闭可信命令并限制展开次数及尺寸，排版失败时显示纯文本。
 
 ### 数据模型：公式**不进摘要**
 
@@ -502,20 +500,24 @@ RUN_REPORT_MAX_BYTES  = 2 * 1024 * 1024
 ```ts
 // scripts/formula.ts
 type FormulaNode =
-  | { node: 'run';   terms: FormulaTerm[] }
+  | { node: 'run';   terms: FormulaTerm[]; startsLine?: boolean }
   | { node: 'frac';  over: FormulaNode[]; under: FormulaNode[] }
   | { node: 'sqrt';  of: FormulaNode[] }
   | { node: 'sum';   from: string; to: string; of: FormulaNode[] }
   | { node: 'cases'; rows: { when: string; then: FormulaNode[] }[] }
-interface FormulaTerm { text: string; kind: 'var' | 'num' | 'op' | 'name' | 'warn' }
+interface FormulaTerm {
+  text: string
+  kind: 'var' | 'num' | 'op' | 'name' | 'warn'
+  label?: { before: string; value: string; after: string }
+}
 ```
 
 - **骨架**在 `scripts/formulaCatalog.ts`，按 `operator code + formula id` 建键。
 - **实参**从该次 `report` / `preview.fitted` / 模型 `hyper_params` / `ModelingRun.graph.nodes[].config` 取。新运行冻结校验后的有效配置，包含实际默认值；旧记录缺失时显示条件式或缺失说明，不能拿当前 schema 的默认值冒充历史参数。
 
-**排版**：分式 = 两行 + `border-top: 1px solid currentColor`；根号 = `√` + 一个带 `border-top` 的 span；上下标 `<sub>/<sup>`；`cases` = 左侧 `border-left` + grid 两列。变量名 `--font-mono`，数值 `--font-digit`，运算符前后各 `0.25em`。
-
-**折行**：`display:flex; flex-wrap:wrap; column-gap:.25em`，每一「项」（`+ 3.21·温度`）是一个不可断的 `<span class="term">` → **换行只发生在运算符前，永不断在变量名中间**。这是 CSS 天然能做而 KaTeX 做不到的。
+分式、根式、求和及分段条件分别使用 `\frac`、`\sqrt`、`\sum` 和 `cases`。
+并列等式按基线对齐，空间不足时各自换行。长线性组合按项折行，保留系数与列名的对应关系。
+单项超宽时允许在公式区域内横向滚动，不截断列名。
 
 **两态**：
 - 符号态（折叠时那一行）：`ŷ = β₀ + Σ βⱼ·xⱼ`
@@ -525,11 +527,9 @@ interface FormulaTerm { text: string; kind: 'var' | 'num' | 'op' | 'name' | 'war
 - **有实参且实参就是结论**的展开：`clip_outlier` 的定界、`standardize` 的 z、`linear`/`logistic` 的判别式、`pca` 的 pc 展开、`split_dataset` 的 $n_{\text{test}}$。共 6 处。
 - **纯口径说明**的折叠：MAPE 定义、分位数插值、总体 vs 样本标准差、各类 keep 判据。指标为 `null` 时对应那一条**自动展开**（回答「为什么是无定义」）。
 
-**复制**：右上角一个按钮，复制**纯文本 ASCII**：`y = 1403.2 + 3.21*温度 - 0.84*负荷`。**不复制 LaTeX**——用户要拿它去 Excel 或台账 `PREDICT()` 公式里核对，LaTeX 对他没用。
-
-**代价**：`formula.ts` ~110 行 + `formulaCatalog.ts` ~280 行 + `FormulaBlock.vue` ~140 行 = 约 530 行、零依赖、零字节、全部可被行覆盖闸覆盖。
-
-**复议条件**（写进 `formula.ts` 文件头）：若将来要展示矩阵推导、多行等式对齐或积分超过三处，再单独开 ADR + 锁文件 PR 引 KaTeX。
+右上角的复制按钮调用 `formulaText`，保留当前符号态或代入态的纯文本，例如
+`y = 1403.2 + 3.21*温度 - 0.84*负荷`。模型注册与绑定预览直接复制原始 `PREDICT` 调用，
+保留引号、参数顺序和列占位符。
 
 ---
 
@@ -621,7 +621,7 @@ interface FormulaTerm { text: string; kind: 'var' | 'num' | 'op' | 'name' | 'war
 | `components/ScatterPlot.vue` | 图元件：四 mode 散点（由 `ScatterChart.vue` 升级） | 250 |
 | `components/TimelineBand.vue` | 图元件：时间/行区间段 | 190 |
 | `components/MatrixTable.vue` | 图元件：n×n 热力表 + 边栏（`DtTable`） | 210 |
-| `components/FormulaBlock.vue` | ④ 区：公式（自引用递归） | 140 |
+| `components/FormulaBlock.vue` | ④ 区的公式、图例与代入切换 | 140 |
 | `components/UnknownBlock.vue` | 认不出的块：照实说明 + 折叠 JSON | 45 |
 | `components/UnknownView.vue` | 兑现 §8.4 的「格式化 JSON 兜底」，替换 `ResultView.vue:93` 的 `DtEmpty` | 55 |
 | `components/TruncationNotice.vue` | 四档截断 | 85 |
