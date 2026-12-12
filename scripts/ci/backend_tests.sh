@@ -12,6 +12,7 @@ check_result() {
 
 record_suite() {
   local directory=$1 module=$2 report=$3
+  [[ " ${CI_SUITES:?} " == *" $report "* ]] || return 0
   (
     cd "$root/server/$directory"
     uv run pytest -q --cov="$module" --cov-branch \
@@ -33,6 +34,7 @@ run_rest() {
   record_suite services/hierarchy-server hierarchy_server hierarchy
   record_suite services/knowledge-server knowledge_server knowledge
 
+  [[ " ${CI_SUITES:?} " == *" deployment "* ]] || return 0
   cd "$root"
   PYTHONPATH=server:scripts:scripts/gates uv run --project server pytest \
     server/deploy/tests scripts/gates/tests -q -W error \
@@ -46,7 +48,11 @@ run_rest() {
 run_shard() {
   local suite=$1 module=$2
   local flags=(-q -p ci.pytest_shard --cov="$module" --cov-report= --cov-fail-under=0)
-  if [[ "$suite" == opcua ]]; then
+  # --test 不汇总分片，只需单次执行和 JUnit 自检。
+  if [[ -n ${ACT:-} && ${CI_LOCAL_TEST:-} == 1 ]]; then
+    [[ ${CI_SHARD_COUNT:?} == 1 ]] || exit 2
+    flags=(-q)
+  elif [[ "$suite" == opcua ]]; then
     # ADR-0008：真实握手使用 sysmon 行覆盖。
     export COVERAGE_CORE=sysmon
   else
@@ -60,7 +66,9 @@ run_shard() {
       --junitxml="$reports/junit.xml" 2>&1 | tee "$reports/pytest.log"
   )
   check_result "$reports/junit.xml" "$reports/pytest.log"
-  test -s "$reports/coverage.data"
+  if [[ -z ${ACT:-} || ${CI_LOCAL_TEST:-} != 1 ]]; then
+    test -s "$reports/coverage.data"
+  fi
 }
 
 case "$1" in

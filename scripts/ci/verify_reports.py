@@ -1,6 +1,7 @@
 """校验 CI 分片产物，按 JUnit 耗时更新下一轮的分片权重。"""
 
 import json
+import os
 import shutil
 import sys
 from collections import defaultdict
@@ -29,13 +30,13 @@ def backend_report(folder: Path) -> tuple[Manifest, dict[str, float]]:
 
 
 def verify_backend(
-    reports: Path, attempt: str, profile: str
+    reports: Path, attempt: str, profile: str, suites: set[str] | None = None
 ) -> dict[str, dict[str, float]]:
-    """核对后端实际产物与计划。Args: reports, attempt, profile。"""
+    """核对后端实际产物与计划。Args: reports, attempt, profile, suites。"""
     collected: dict[str, list[str]] = {}
     partitions: dict[str, list[list[str]]] = defaultdict(list)
     timings: dict[str, dict[str, float]] = defaultdict(dict)
-    shards = backend_plan(profile)
+    shards = backend_plan(profile, suites)
     verify_folders(
         reports, {backend_folder(attempt, shard) for shard in shards}
     )
@@ -99,7 +100,12 @@ def prepare_web_merge(
 if __name__ == "__main__":
     _, kind, reports_path, attempt, source, destination = sys.argv
     if kind == "backend":
-        timings = verify_backend(Path(reports_path), attempt, source)
+        timings = verify_backend(
+            Path(reports_path),
+            attempt,
+            source,
+            set(os.environ["CI_SUITES"].split()),
+        )
         Path(destination).write_text(json.dumps(timings))
     elif kind == "web":
         prepare_web_merge(

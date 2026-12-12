@@ -23,6 +23,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+from ci_scope import selected_service
+
 from _report import GateError, Violation, main, service_dirs
 
 SERVER = Path(__file__).resolve().parents[2] / "server"
@@ -164,6 +166,8 @@ def check_services_declare_what_they_import() -> list[Violation]:
     """每个服务按自己声明的依赖装完之后，它的模块必须全部 import 得动。"""
     found: list[Violation] = []
     for service in service_dirs():
+        if not selected_service(service.name):
+            continue
         packages = _packages_of(service)
         if not packages:
             continue

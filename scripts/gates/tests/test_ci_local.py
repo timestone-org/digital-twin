@@ -26,7 +26,13 @@ def _run_fast(
     pnpm.chmod(0o700)
 
     result = subprocess.run(
-        ["bash", str(ROOT / "scripts/ci-local.sh"), "--fast", *options],
+        [
+            "bash",
+            str(ROOT / "scripts/ci-local.sh"),
+            "--fast",
+            "--full",
+            *options,
+        ],
         env={
             "PATH": f"{tmp_path}{os.pathsep}{os.defpath}",
             "DIGITALTWIN_WEB_FIXTURE": str(ROOT / "web"),

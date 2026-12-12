@@ -16,6 +16,13 @@ htmlcov/
 .vite/
 
 # CI 在工作区里落的中间产物：闸门读完就丢，不进版本库
+/ci-backend/
+/ci-download/
+/.ci-test-timings.json
+/*-combined.data
+/web/ci-test-results/
+/web/ci-test-inventory.json
+/web/ci-merge/
 *-coverage.xml
 *-junit.xml
 *-pytest.log

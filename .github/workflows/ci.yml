@@ -1,8 +1,6 @@
-# 主流水线。**只跑 main 的 push**：改动进了主干之后在真运行器上验一次，
-# 快闸通过后并行执行，覆盖率作业只等待各自的测试分片。
-#
+# main push 按改动选测。手动补验与每周定时运行全量，详见 docs/agents/ci-gates.md。
 # ⚠ 不收 pull_request：分支提交前跑 `scripts/ci-local.sh --fast` 与定向测试，
-# 完整验证在 main 的 push 上执行；`--all` 只在高风险或 CI 改动时选跑。两个
+# 正式验证在 main 的 push 上执行；`--all` 只在高风险或 CI 改动时选跑。两个
 # 触发器都收全部分支会让一个开着
 # PR 的分支每推一次跑**两条**完整流水线（push 与 pull_request 分属不同
 # concurrency 组，互不取消），队列会被拖死——真发生过，45 个 run 积压 9 小时。
@@ -23,6 +21,8 @@ name: CI
 on:
   push:
     branches: [main]
+  schedule:
+    - cron: '17 19 * * 6' # 北京时间周日 03:17
   # 手动补跑：改了流水线本身、或要在真运行器上验一次分支时用。
   # 平时不用——日常提交前跑 scripts/ci-local.sh --fast；这里用于分支的真运行器补验
   workflow_dispatch:
@@ -37,9 +37,9 @@ on:
         type: string
 
 # ⚠ main 上**不取消**在跑的那一轮：它是唯一一次真运行器上的验证，接连合两个
-# PR 时取消掉正在运行的一轮会丢失结果。同组等待由 GitHub 调度，手动补跑的分支照旧取消。
+# PR 时取消掉正在运行的一轮会丢失结果。每次 push 独立排队，避免覆盖尚未开始的局部验证，手动补跑的分支照旧取消。
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.ref }}-${{ github.ref == 'refs/heads/main' && github.run_id || 'branch' }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 permissions:
@@ -81,11 +81,22 @@ jobs:
     name: 1·结构与规范闸
     runs-on: ubuntu-24.04
     outputs:
+      jobs: ${{ steps.scope.outputs.jobs }}
+      suites: ${{ steps.scope.outputs.suites }}
+      pages: ${{ steps.scope.outputs.pages }}
+      wire: ${{ steps.scope.outputs.wire }}
       backend: ${{ steps.plan.outputs.backend }}
       timings: ${{ steps.plan.outputs.timings }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
       - uses: ./.github/actions/setup-gates
+      - name: 计算本轮验证范围
+        id: scope
+        env:
+          LOCAL_SCOPE: ${{ github.event.ci_scope }}
+        run: uv run --python 3.12 --no-project python scripts/gates/ci_scope.py workflow
 
       # 这一批只读源码、只用标准库，所以排在最前面——它们是最便宜的红灯
       - name: 后端结构（project-structure-python §7）
@@ -132,6 +143,8 @@ jobs:
           restore-keys: ci-test-timings-v1-
       - name: 生成后端测试矩阵
         id: plan
+        env:
+          CI_SUITES: ${{ steps.scope.outputs.suites }}
         run: |
           uv run --python 3.12 --no-project python scripts/ci/sharding.py \
             "$CI_PROFILE" .ci-test-timings.json "$GITHUB_OUTPUT"
@@ -140,6 +153,9 @@ jobs:
   server-static:
     name: 2·后端格式/lint/类型
     needs: [secrets, hygiene, structure]
+    if: contains(needs.structure.outputs.jobs, 'server-static')
+    env:
+      CI_SUITES: ${{ needs.structure.outputs.suites }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -181,6 +197,7 @@ jobs:
   web-static:
     name: 2·前端格式/类型/构建
     needs: [secrets, hygiene, structure]
+    if: contains(needs.structure.outputs.jobs, 'web-static')
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -220,6 +237,7 @@ jobs:
   web-lint:
     name: 2·前端 lint ${{ matrix.shard }}/2
     needs: [secrets, hygiene, structure]
+    if: contains(needs.structure.outputs.jobs, 'web-lint')
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -232,6 +250,7 @@ jobs:
       - name: ESLint
         env:
           NODE_OPTIONS: --max-old-space-size=4096
+          CI_PAGES: ${{ needs.structure.outputs.pages }}
           CI_LINT_SHARD: ${{ matrix.shard }}
         run: bash scripts/ci/web_lint.sh "$CI_LINT_SHARD"
 
@@ -239,6 +258,7 @@ jobs:
   server-test:
     name: 3·后端测试 ${{ matrix.suite }} ${{ matrix.index }}/${{ matrix.count }}
     needs: [secrets, hygiene, structure]
+    if: contains(needs.structure.outputs.jobs, 'server-test')
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -269,6 +289,7 @@ jobs:
           --health-retries 20
 
     env:
+      CI_SUITES: ${{ needs.structure.outputs.suites }}
       # 服务容器的端口映射到 runner 上，所以一律走 localhost——
       # act 也是这么映射的，两边不需要各写一套地址
       HIERARCHY_POSTGRES_HOST: localhost
@@ -420,38 +441,47 @@ jobs:
             "$LIB_TEST_POSTGRES_DSN" "$LIB_TEST_REDIS_URL"
 
       - name: 建 schema 与种子
+        if: matrix.suite == 'rest' && contains(env.CI_SUITES, 'auth')
         working-directory: server/services/auth-server
         run: |
           uv run alembic upgrade head
           uv run python -m scripts.seed
 
       - name: 建 platform schema
+        if: matrix.suite == 'platform'
         working-directory: server/services/platform-server
         run: uv run alembic upgrade head
 
       - name: 建 opcua schema
+        if: matrix.suite == 'opcua'
         working-directory: server/services/opcua-server
         run: uv run alembic upgrade head
 
+      # 平台集成用例会访问采集历史表和实时订阅表。
       - name: 建 collect schema
+        if: matrix.suite == 'platform' || (matrix.suite == 'rest' && contains(env.CI_SUITES, 'collector'))
         working-directory: server/services/collector-server
         run: uv run alembic upgrade head
 
       - name: 建 realtime schema
+        if: matrix.suite == 'platform' || (matrix.suite == 'rest' && contains(env.CI_SUITES, 'realtime'))
         working-directory: server/services/realtime-hub
         run: uv run alembic upgrade head
 
       - name: 建 assistant schema
+        if: matrix.suite == 'rest' && contains(env.CI_SUITES, 'assistant')
         working-directory: server/services/ai-assistant
         run: uv run alembic upgrade head
 
       - name: 建 hierarchy schema
+        if: matrix.suite == 'rest' && contains(env.CI_SUITES, 'hierarchy')
         working-directory: server/services/hierarchy-server
         run: uv run alembic upgrade head
 
       # ⚠ 这一步会 `CREATE EXTENSION vector / pg_trgm`（ADR-0045）：检索的两路
       # 都是硬依赖，装不上就该在这里红，而不是留到线上「检索悄悄少一路」
       - name: 建 knowledge schema
+        if: matrix.suite == 'rest' && contains(env.CI_SUITES, 'knowledge')
         working-directory: server/services/knowledge-server
         run: uv run alembic upgrade head
 
@@ -481,7 +511,9 @@ jobs:
 
   server-coverage:
     name: 3·后端覆盖率汇总
-    needs: [server-test]
+    needs: [structure, server-test]
+    env:
+      CI_SUITES: ${{ needs.structure.outputs.suites }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -499,7 +531,7 @@ jobs:
       - name: 合并后端覆盖率并执行闸门
         run: bash scripts/ci/backend_coverage.sh
       - name: 保存通过的测试耗时
-        if: ${{ !env.ACT && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        if: ${{ !env.ACT && github.ref == 'refs/heads/main' && contains(env.CI_SUITES, 'platform') && contains(env.CI_SUITES, 'opcua') }}
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
           path: .ci-test-timings.json
@@ -511,9 +543,27 @@ jobs:
           path: '*-coverage.xml'
           retention-days: 7
 
+  web-focused:
+    name: 3·页面与跨端契约选测
+    needs: [secrets, hygiene, structure]
+    if: contains(needs.structure.outputs.jobs, 'web-focused')
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/setup-web
+      - uses: ./.github/actions/setup-server
+      - name: 检查选中用例与页面增量覆盖率
+        env:
+          CI_PAGES: ${{ needs.structure.outputs.pages }}
+          CI_WIRE: ${{ needs.structure.outputs.wire }}
+        run: bash scripts/ci/web_focused.sh --ci
+
   web-test:
     name: 3·前端测试 ${{ matrix.shard }}/3
     needs: [secrets, hygiene, structure]
+    if: contains(needs.structure.outputs.jobs, 'web-test')
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -583,6 +633,7 @@ jobs:
   contracts:
     name: 4·契约与迁移可逆性
     needs: [secrets, hygiene, structure]
+    if: contains(needs.structure.outputs.jobs, 'contracts')
     runs-on: ubuntu-24.04
     services:
       postgres:
@@ -598,6 +649,7 @@ jobs:
           --health-timeout 3s
           --health-retries 20
     env:
+      CI_SUITES: ${{ needs.structure.outputs.suites }}
       HIERARCHY_POSTGRES_HOST: localhost
       HIERARCHY_POSTGRES_USER: dt
       HIERARCHY_POSTGRES_PASSWORD: dt
@@ -643,10 +695,12 @@ jobs:
 
       # openapi.json 是前后端之间唯一的类型真源：重新生成必须逐字节一致
       - name: auth openapi.json 与代码一致
+        if: contains(env.CI_SUITES, 'auth')
         working-directory: server/services/auth-server
         run: uv run python -m scripts.export_openapi --check
 
       - name: platform openapi.json 与代码一致
+        if: contains(env.CI_SUITES, 'platform')
         working-directory: server/services/platform-server
         run: uv run python -m scripts.export_openapi --check
 
@@ -654,6 +708,7 @@ jobs:
       # 它打进 wheel，同一个 venv 里两份会互相覆盖，导出脚本可能改写**另一个
       # 服务**的 openapi.json。理由与实测见 opcua-server 的 pyproject。
       - name: opcua-server 的 openapi.json 与代码一致
+        if: contains(env.CI_SUITES, 'opcua')
         working-directory: server/services/opcua-server
         env:
           OPCUA_POSTGRES_HOST: localhost
@@ -667,6 +722,7 @@ jobs:
         run: uv run python scripts/export_openapi.py --check
 
       - name: ai-assistant 的 openapi.json 与代码一致
+        if: contains(env.CI_SUITES, 'assistant')
         working-directory: server/services/ai-assistant
         env:
           ASSISTANT_POSTGRES_HOST: localhost
@@ -680,10 +736,12 @@ jobs:
         run: uv run python scripts/export_openapi.py --check
 
       - name: hierarchy-server 的 openapi.json 与代码一致
+        if: contains(env.CI_SUITES, 'hierarchy')
         working-directory: server/services/hierarchy-server
         run: uv run python scripts/export_openapi.py --check
 
       - name: hierarchy-server 的迁移 upgrade → downgrade → upgrade
+        if: contains(env.CI_SUITES, 'hierarchy')
         working-directory: server/services/hierarchy-server
         run: |
           uv run alembic upgrade head
@@ -691,6 +749,7 @@ jobs:
           uv run alembic upgrade head
 
       - name: knowledge-server 的 openapi.json 与代码一致
+        if: contains(env.CI_SUITES, 'knowledge')
         working-directory: server/services/knowledge-server
         env:
           KNOWLEDGE_POSTGRES_HOST: localhost
@@ -709,6 +768,7 @@ jobs:
 
       # ⚠ 代码可以回滚、数据库不回滚，所以每个迁移都必须真的能上能下
       - name: auth 迁移 upgrade → downgrade → upgrade
+        if: contains(env.CI_SUITES, 'auth')
         working-directory: server/services/auth-server
         run: |
           uv run alembic upgrade head
@@ -716,6 +776,7 @@ jobs:
           uv run alembic upgrade head
 
       - name: platform 迁移 upgrade → downgrade → upgrade
+        if: contains(env.CI_SUITES, 'platform')
         working-directory: server/services/platform-server
         run: |
           uv run alembic upgrade head
@@ -723,6 +784,7 @@ jobs:
           uv run alembic upgrade head
 
       - name: opcua-server 的迁移 upgrade → downgrade → upgrade
+        if: contains(env.CI_SUITES, 'opcua')
         working-directory: server/services/opcua-server
         env:
           OPCUA_POSTGRES_HOST: localhost
@@ -736,6 +798,7 @@ jobs:
           uv run alembic upgrade head
 
       - name: realtime-hub 的迁移 upgrade → downgrade → upgrade
+        if: contains(env.CI_SUITES, 'realtime')
         working-directory: server/services/realtime-hub
         env:
           REALTIME_POSTGRES_HOST: localhost
@@ -749,6 +812,7 @@ jobs:
           uv run alembic upgrade head
 
       - name: ai-assistant 的迁移 upgrade → downgrade → upgrade
+        if: contains(env.CI_SUITES, 'assistant')
         working-directory: server/services/ai-assistant
         env:
           ASSISTANT_POSTGRES_HOST: localhost
@@ -762,6 +826,7 @@ jobs:
           uv run alembic upgrade head
 
       - name: knowledge-server 的迁移 upgrade → downgrade → upgrade
+        if: contains(env.CI_SUITES, 'knowledge')
         working-directory: server/services/knowledge-server
         env:
           KNOWLEDGE_POSTGRES_HOST: localhost
@@ -777,6 +842,7 @@ jobs:
   supply-chain:
     name: 4·依赖漏洞与许可证
     needs: [secrets, hygiene, structure]
+    if: contains(needs.structure.outputs.jobs, 'supply-chain')
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -813,20 +879,16 @@ jobs:
       - web-lint
       - server-test
       - server-coverage
+      - web-focused
       - web-test
       - web-coverage
       - contracts
       - supply-chain
     runs-on: ubuntu-24.04
     steps:
-      # 只有这个作业需要设成分支保护里的必需检查：任一上游没成功即失败，
-      # 包括被跳过的——跳过的闸门不算通过
-      - name: 汇总
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: 仅允许计划外作业跳过
         env:
-          GATE_RESULTS: ${{ join(needs.*.result, ' ') }}
-        run: |
-          if [[ ! "$GATE_RESULTS" =~ ^success(\ success)*$ ]]; then
-            echo '::error::有闸门未通过，见上面的作业'
-            exit 1
-          fi
-          echo '全部闸门通过'
+          RESULTS: ${{ toJSON(needs) }}
+          EXPECTED: ${{ needs.structure.outputs.jobs }}
+        run: python3 scripts/gates/ci_scope.py gate

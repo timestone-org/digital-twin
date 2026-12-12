@@ -25,6 +25,8 @@ import shlex
 import subprocess
 from pathlib import Path
 
+from ci_scope import selected_service
+
 from _report import ROOT, GateError, Violation, main, read
 
 WORKFLOW = ROOT / ".github" / "workflows" / "ci.yml"
@@ -83,6 +85,8 @@ def _checked() -> list[Violation]:
     """逐个服务重新导出一遍，与仓里那份比。"""
     made: list[Violation] = []
     for where, command in _steps():
+        if not selected_service(where.name):
+            continue
         done = subprocess.run(
             command,
             cwd=where,
