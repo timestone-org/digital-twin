@@ -29,9 +29,17 @@ const sampledAt = computed(() =>
 </script>
 
 <template>
-  <div class="flex flex-col gap-0.5">
-    <div class="flex items-center gap-1.5">
-      <span class="font-mono">{{ look.text }}</span>
+  <div class="flex min-w-0 flex-col gap-0.5">
+    <div class="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
+      <DtTooltip
+        v-if="sample && sample.state !== 'error'"
+        class="min-w-0 max-w-full"
+        :content="look.text"
+        tabindex="0"
+      >
+        <span class="truncate font-mono">{{ look.text }}</span>
+      </DtTooltip>
+      <span v-else class="font-mono">{{ look.text }}</span>
       <DtTooltip v-if="look.reason" :content="look.reason">
         <DtTag :intent="look.intent" size="sm">{{ look.badge }}</DtTag>
       </DtTooltip>
