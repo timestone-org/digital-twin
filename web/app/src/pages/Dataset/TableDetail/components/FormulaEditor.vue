@@ -200,6 +200,7 @@ onMounted(() => {
     <DtTextarea
       v-if="face === 'text'"
       ref="area"
+      class="fe-source"
       :model-value="formula"
       :rows="3"
       size="sm"
@@ -225,6 +226,7 @@ onMounted(() => {
     </template>
 
     <FormulaReadback
+      :source="formula"
       :status="status"
       :error="checkError"
       :failure="checkFailure"
@@ -259,6 +261,11 @@ onMounted(() => {
 </template>
 
 <style scoped lang="scss">
+.fe-source :deep(textarea.dt-textarea__el) {
+  max-height: min(12rem, 22vh);
+  overflow-y: auto;
+}
+
 /* 分段面下把拼出来的那一行如实显示：落库的是它，不是各档 */
 .fe-composed {
   overflow-x: auto;

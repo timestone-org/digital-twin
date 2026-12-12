@@ -8,6 +8,7 @@
  * ⚠ 这里**不摆批量重算**：后端只有按表的 `:recompute`，没有按公式的批量作业。
  * 摆一个按不动的按钮不如老实指路。
  */
+import FormulaDisplay from '@/features/dataset-formula/FormulaDisplay.vue'
 import { RouterLink } from 'vue-router'
 import type { DtDataColumn } from '@dt/contracts'
 import { DtButton, DtDataView, DtModal, DtTag } from '@dt/ui'
@@ -97,12 +98,7 @@ const emit = defineEmits<{
         </template>
 
         <template #cell-formula="{ row }">
-          <code
-            class="block truncate text-xs text-text-secondary"
-            :title="row.formula"
-          >
-            {{ row.formula }}
-          </code>
+          <FormulaDisplay :source="row.formula" />
         </template>
 
         <template #cell-actions="{ row }">

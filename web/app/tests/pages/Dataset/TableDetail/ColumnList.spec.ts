@@ -2,6 +2,7 @@
  * @fileoverview 列配置表的契约：只读账号看得见列与顺序、看不见动作；
  * 「来源详情」一格答得出「这个数是哪种汇总算出来的」；上下移在两端各禁一边。
  */
+import '@/testing/katexDom'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
@@ -114,7 +115,10 @@ describe('列配置表', () => {
 
   it('公式列把公式原文摆在来源详情那一格', async () => {
     const wrapper = await render(['dataset:view'])
-    expect(wrapper.text()).toContain('{kwh}/{inflow}')
+    expect(wrapper.get('.dt-ledger-formula').attributes('title')).toBe(
+      '{kwh}/{inflow}',
+    )
+    expect(wrapper.find('math mfrac').exists()).toBe(true)
   })
 
   it('必填标记跟着人工录入列走', async () => {
