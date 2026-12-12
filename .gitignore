@@ -39,7 +39,9 @@ docker/nginx/*.bj.conf
 # Codex 的本地工作树
 .codex/worktrees/
 
-.agents/skills/
+# 仅跟踪仓库自带的提交技能
+.agents/skills/*
+!/.agents/skills/submit-changes/
 skills-lock.json
 
 logs/
