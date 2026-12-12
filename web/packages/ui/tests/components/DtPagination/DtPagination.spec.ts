@@ -159,6 +159,38 @@ describe('DtPagination 上一页 / 下一页', () => {
   })
 })
 
+describe('DtPagination 游标与固定页大小', () => {
+  it('只给出已有游标可到达的页码，无下一页时不推断总数', async () => {
+    const wrapper = mount(DtPagination, {
+      props: { page: 3, size: 10, cursor: { count: 8, hasNext: true } },
+    })
+    expect(pageLabels(wrapper)).toEqual(['1', '2', '3', '4'])
+    expect(wrapper.text()).toContain('第 3 页 · 本页 8 条')
+    expect(wrapper.text()).not.toContain('共')
+    await step(wrapper, '1')?.trigger('click')
+    await step(wrapper, '下一页')?.trigger('click')
+    expect(wrapper.emitted('update:page')).toEqual([[1], [4]])
+    await wrapper.setProps({ cursor: { count: 1, hasNext: false } })
+    expect(pageLabels(wrapper)).toEqual(['1', '2', '3'])
+    expect(step(wrapper, '下一页')?.attributes('disabled')).toBeDefined()
+  })
+
+  it('禁用时锁住页码、前后页和每页条数', () => {
+    const wrapper = render({ page: 2, disabled: true })
+    expect(
+      wrapper.findAll('button').every((item) => item.element.disabled),
+    ).toBe(true)
+  })
+
+  it('固定条数时隐藏只有一档的选择器', () => {
+    expect(
+      render({ sizeOptions: [10] })
+        .find('[aria-label="每页条数"]')
+        .exists(),
+    ).toBe(false)
+  })
+})
+
 describe('DtPagination 每页条数', () => {
   it('备选值来自 sizeOptions', async () => {
     render({ size: 5, sizeOptions: [5, 25] })

@@ -42,6 +42,7 @@ export interface CursorPages<TItem, TProblem> {
   cancel: () => void
   next: () => Promise<void>
   prev: () => Promise<void>
+  goToPage: (page: number) => Promise<void>
 }
 
 /** 走过的每一页各自的入口游标；首项恒为 null——第一页不带 `after`。 */
@@ -106,7 +107,8 @@ export function useCursorPages<TItem, TProblem>(
     refresh: (options) => go(state, state.trail.value, options?.background),
     cancel,
     next: () => next(state),
-    prev: () => prev(state),
+    prev: () => goToPage(state, state.trail.value.length - 1),
+    goToPage: (page) => goToPage(state, page),
   }
 }
 
@@ -168,11 +170,13 @@ async function next<TItem, TProblem>(
   await go(state, [...state.trail.value, after])
 }
 
-/** 回上一页靠重放来时那个游标，翻回去拿到的是同一批行。 */
-async function prev<TItem, TProblem>(
+/** 只重放已有入口或使用服务端返回的下一个游标。 */
+async function goToPage<TItem, TProblem>(
   state: PagesState<TItem, TProblem>,
+  page: number,
 ): Promise<void> {
   const trail = state.trail.value
-  if (trail.length <= 1 || state.loading.value) return
-  await go(state, trail.slice(0, -1))
+  if (state.loading.value || !Number.isInteger(page) || page < 1) return
+  if (page === trail.length + 1) return next(state)
+  if (page < trail.length) await go(state, trail.slice(0, page))
 }

@@ -6,7 +6,7 @@
  * 拿 has_more 编一个总页数出来，用户会照着它去核对，而那个数是假的。
  * ⚠ 页码分页请用 `DtPagination`；时序集合按页码翻会静默重复或漏行。
  */
-import DtButton from '../DtButton/DtButton.vue'
+import DtPagination from '../DtPagination/DtPagination.vue'
 
 withDefaults(
   defineProps<{
@@ -27,51 +27,11 @@ const emit = defineEmits<{ prev: []; next: [] }>()
 </script>
 
 <template>
-  <nav class="dt-cursor-pager" :aria-label="ariaLabel">
-    <p class="dt-cursor-pager__summary">
-      第 {{ page }} 页 · 本页 {{ count }} 条
-    </p>
-    <div class="dt-cursor-pager__actions">
-      <DtButton
-        variant="ghost"
-        intent="neutral"
-        size="sm"
-        :disabled="!hasPrev || loading"
-        @click="emit('prev')"
-      >
-        上一页
-      </DtButton>
-      <DtButton
-        variant="ghost"
-        intent="neutral"
-        size="sm"
-        :disabled="!hasNext || loading"
-        @click="emit('next')"
-      >
-        下一页
-      </DtButton>
-    </div>
-  </nav>
+  <DtPagination
+    :aria-label="ariaLabel"
+    :page="page"
+    :cursor="{ count, hasPrev, hasNext }"
+    :disabled="loading"
+    @update:page="$event < page ? emit('prev') : emit('next')"
+  />
 </template>
-
-<style scoped lang="scss">
-.dt-cursor-pager {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 12px;
-
-  &__summary {
-    margin: 0;
-    font-size: 12px;
-    color: var(--text-disabled);
-  }
-
-  &__actions {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    margin-left: auto;
-  }
-}
-</style>
