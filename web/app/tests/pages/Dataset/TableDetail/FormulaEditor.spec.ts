@@ -11,6 +11,7 @@
  * 另外两条：校验防抖 400ms 且慢的那次回来不许覆盖新结论；`is_ok=false` 是
  * 正常的编辑器状态，不是请求失败。
  */
+import '@/testing/katexDom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import type {
@@ -147,7 +148,7 @@ describe('实时校验', () => {
   it('挂上就校验一次现有公式，通过后亮「可用」并画出读法', async () => {
     const wrapper = await open()
     expect(wrapper.text()).toContain('可用')
-    expect(wrapper.find('.nt-col').exists()).toBe(true)
+    expect(wrapper.find('.fe-math math').exists()).toBe(true)
     expect(lastValidity(wrapper)).toBe(true)
   })
 
@@ -225,7 +226,7 @@ describe('时序规矩三：文本一变立刻熄灯', () => {
     expect(wrapper.text()).toContain('可用')
     await type(wrapper, '{进水量} + ')
     expect(wrapper.text()).not.toContain('可用')
-    expect(wrapper.find('.nt-col').exists()).toBe(false)
+    expect(wrapper.find('.fe-math math').exists()).toBe(false)
     expect(lastValidity(wrapper)).toBe(false)
   })
 

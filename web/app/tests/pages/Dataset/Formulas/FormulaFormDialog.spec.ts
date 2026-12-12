@@ -6,6 +6,7 @@
  * 保存键永远灰着。本仓压根没有库公式的校验端点（公式体离开形参无法单独解析），
  * 保存的成败由那一次 400 说了算，这条用例就钉在这个差别上。
  */
+import '@/testing/katexDom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import type {
@@ -186,6 +187,25 @@ describe('建 / 改库公式弹窗', () => {
     await open(null)
     expect(inputs()[0]?.value).toBe('')
     expect(inputs()[1]?.value).toBe('')
+  })
+
+  it('公式体随输入更新分式、根式和分段预览，清空后隐藏', async () => {
+    await open(def())
+    const editor = textareas()[0]
+    if (!editor) throw new Error('没有公式编辑器')
+    editor.value = 'IF({总量}>0, SQRT({电耗}/{总量}), 0)'
+    editor.dispatchEvent(new Event('input', { bubbles: true }))
+    await flushPromises()
+    expect(
+      document.querySelectorAll('.dt-ledger-formula math mtr'),
+    ).toHaveLength(2)
+    expect(
+      document.querySelector('.dt-ledger-formula math msqrt mfrac'),
+    ).toBeTruthy()
+    editor.value = ''
+    editor.dispatchEvent(new Event('input', { bubbles: true }))
+    await flushPromises()
+    expect(document.querySelector('.dt-ledger-formula')).toBeNull()
   })
 
   it('编辑时打开即铺好名称、标识与公式体', async () => {

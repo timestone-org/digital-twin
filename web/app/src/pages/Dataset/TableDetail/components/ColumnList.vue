@@ -6,6 +6,7 @@
  * 只是不给上下移的按钮。整格藏掉会让人以为列是随机排的。
  * ⚠ 行内不开 `explain`：每行挂一句「只读」是纯噪音，页面顶上那一句已经说清了。
  */
+import FormulaDisplay from '@/features/dataset-formula/FormulaDisplay.vue'
 import type { DatasetColumn, DtDataColumn } from '@dt/contracts'
 import { PERMISSION_CODES } from '@dt/contracts'
 import { DtButton, DtDataView, DtTag } from '@dt/ui'
@@ -113,7 +114,12 @@ const emit = defineEmits<{
     <!-- ⚠ 点位列先摆聚合口径再摆点位：这一格的数到底是均值、末值还是增量，
          是看数据时的头号疑问，不该非要点进编辑弹窗才知道 -->
     <template #cell-detail="{ row }">
+      <FormulaDisplay
+        v-if="row.source === 'formula' && row.formula"
+        :source="row.formula"
+      />
       <div
+        v-else
         class="flex min-w-0 items-center gap-1.5"
         :title="sourceDetail(row).title"
       >

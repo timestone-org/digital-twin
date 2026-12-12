@@ -11,6 +11,7 @@
  * ⚠ 启用开关不在这张表单里：停用是一次会被后端 409 拦下的独立动作，混进来会
  * 让「改个名字」被一句「还有 3 个台账列在用它」挡下。
  */
+import FormulaDisplay from '@/features/dataset-formula/FormulaDisplay.vue'
 import { computed, ref, watch } from 'vue'
 import type { DatasetFormulaDef, FieldError } from '@dt/contracts'
 import { ERROR_CODES, PERMISSION_CODES } from '@dt/contracts'
@@ -282,6 +283,10 @@ async function onSubmit(): Promise<void> {
         @keyup="text.sync"
         @select="text.sync"
       />
+      <div v-if="expression.trim()" class="min-w-0">
+        <p class="mb-1 text-xs text-text-secondary">排版预览</p>
+        <FormulaDisplay :source="expression" preview />
+      </div>
       <div
         v-if="namedParams.length"
         class="flex flex-wrap items-center gap-2"
