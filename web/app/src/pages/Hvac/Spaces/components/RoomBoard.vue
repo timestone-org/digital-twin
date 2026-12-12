@@ -4,7 +4,7 @@
  * ⚠ 空房间也画框：房间是空调互相影响的边界，一个还没装机的房间同样是现场的
  * 一个事实，只列有空调的房间会让人以为它不存在。
  */
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import type { AcUnit, Room } from '@dt/contracts'
 import { DtPageState } from '@dt/ui'
 
@@ -30,7 +30,7 @@ const grid = ref<HTMLElement | null>(null)
 const columnCount = ref(1)
 
 // 让 auto-fill 负责列宽和断点，读取浏览器排好的实际列数。
-watch(grid, (host, _, onCleanup) => {
+const stopWatchingGrid = watch(grid, (host, _, onCleanup) => {
   if (!host) return
   const measure = (): void => {
     const tracks = getComputedStyle(host).gridTemplateColumns
@@ -41,6 +41,7 @@ watch(grid, (host, _, onCleanup) => {
   observer.observe(host)
   onCleanup(() => observer.disconnect())
 })
+onBeforeUnmount(stopWatchingGrid)
 
 const columns = computed(() => {
   const groups: { id: string; rooms: Room[] }[] = []
