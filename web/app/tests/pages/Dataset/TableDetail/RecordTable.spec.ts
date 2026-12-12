@@ -10,7 +10,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import type { DatasetColumn, DatasetRecord } from '@dt/contracts'
-import { DtCursorPager } from '@dt/ui'
+import { DtPagination } from '@dt/ui'
 
 import RecordCell from '@/pages/Dataset/TableDetail/components/RecordCell.vue'
 import RecordTable from '@/pages/Dataset/TableDetail/components/RecordTable.vue'
@@ -113,7 +113,7 @@ async function render(
       loading: false,
       error: null,
       page: 1,
-      hasPrev: false,
+      size: 50,
       hasNext: false,
       busy: false,
       ...over,
@@ -226,12 +226,11 @@ describe('游标翻页', () => {
   it('只报页序与本页条数——这个端点根本给不出总数', async () => {
     const wrapper = await render(['dataset:view'], THREE, [record()], {
       page: 3,
-      hasPrev: true,
       hasNext: true,
     })
-    const pager = wrapper.findComponent(DtCursorPager)
+    const pager = wrapper.findComponent(DtPagination)
     expect(pager.props('page')).toBe(3)
-    expect(pager.props('count')).toBe(1)
+    expect(pager.props('cursor')?.count).toBe(1)
     expect(wrapper.text()).not.toContain('共')
   })
 
@@ -239,9 +238,9 @@ describe('游标翻页', () => {
     const wrapper = await render(['dataset:view'], THREE, [record()], {
       hasNext: true,
     })
-    wrapper.findComponent(DtCursorPager).vm.$emit('next')
+    wrapper.findComponent(DtPagination).vm.$emit('update:page', 2)
     await flushPromises()
-    expect(wrapper.emitted('next')).toHaveLength(1)
+    expect(wrapper.emitted('update:page')).toEqual([[2]])
   })
 })
 

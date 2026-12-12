@@ -76,11 +76,11 @@ describe('数据分区的对外面', () => {
     expect(propNames(RecordTable)).toContain('columns')
     expect(emitNames(RecordTable).sort()).toEqual([
       'edit',
-      'next',
-      'prev',
       'remove',
       'retry',
       'revoke',
+      'update:page',
+      'update:size',
     ])
   })
 

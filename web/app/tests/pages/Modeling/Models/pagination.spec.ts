@@ -299,6 +299,24 @@ it('切换页签保留另一张表的搜索词，不重新取数', async () => {
   expect(list.mock.calls.length).toBe(calls)
 })
 
+it('模型文件夹使用通用页码选择，保留每页 12 个的请求上限', async () => {
+  const list = vi
+    .spyOn(modeling, 'listModelingVersionFolders')
+    .mockResolvedValue(page([{ id: 'south', name: '南区模型' }], 36))
+  const wrapper = open()
+  await flushPromises()
+  await wrapper.get('button[aria-label="模型文件夹"]').trigger('click')
+  await flushPromises()
+  const pager = wrapper.get('nav.dt-pagination[aria-label="模型文件夹分页"]')
+  expect(pager.findAll('.dt-pagination__page')).toHaveLength(3)
+  await pager.findAll('.dt-pagination__page')[2]?.trigger('click')
+  await flushPromises()
+  expect(list).toHaveBeenLastCalledWith(
+    { page: 3, size: 12 },
+    expect.any(AbortSignal),
+  )
+})
+
 it('用文件夹筛选服务器分页，也能把模型从文件夹移出', async () => {
   vi.spyOn(modeling, 'listModelingVersionFolders').mockResolvedValue(
     page([{ id: 'south', name: '南区模型' }]),

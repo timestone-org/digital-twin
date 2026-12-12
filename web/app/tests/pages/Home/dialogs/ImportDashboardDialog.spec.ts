@@ -267,7 +267,9 @@ describe('旧包联动', () => {
     })
     await wrapper.setProps({ open: false })
     await wrapper.setProps({ open: true })
-    expect(wrapper.text()).toContain('第 1 / 3 页')
+    expect(
+      wrapper.get('nav.dt-pagination[aria-label="联动节点分页"]').text(),
+    ).toContain('第 1–8 条，共 17 条')
     expect(selects().every((item) => item.props('modelValue') === '')).toBe(
       true,
     )

@@ -5,13 +5,7 @@ import type {
   ModelingRunSummary,
   ModelingRunStatus,
 } from '@dt/contracts'
-import {
-  DtButton,
-  DtCursorPager,
-  DtIconButton,
-  DtInput,
-  DtSelect,
-} from '@dt/ui'
+import { DtButton, DtPagination, DtIconButton, DtInput, DtSelect } from '@dt/ui'
 import {
   computed,
   defineAsyncComponent,
@@ -56,10 +50,7 @@ const statusOptions: { value: ModelingRunStatus | ''; label: string }[] = [
   { value: 'failed', label: '已失败' },
   { value: 'cancelled', label: '已取消' },
 ]
-const sizeOptions = [20, 50, 100, 200].map((size) => ({
-  value: String(size),
-  label: `${size} 条/页`,
-}))
+const SIZE_OPTIONS = [20, 50, 100, 200]
 const pipelineRead = useRacedFetch()
 const view = useViewMode('modeling-runs')
 const runs = useCursorPages<ModelingRunSummary, string>(
@@ -122,10 +113,6 @@ async function search(): Promise<void> {
 function setStatus(value: string): void {
   const option = statusOptions.find((item) => item.value === value)
   if (option) status.value = option.value
-}
-function setLimit(value: string): void {
-  const next = Number(value)
-  if ([20, 50, 100, 200].includes(next)) limit.value = next
 }
 function selectWorkflow(row: ModelingPipelineSummary | null): void {
   selectedPipeline.value = row
@@ -278,27 +265,20 @@ onBeforeUnmount(() => {
           </form>
         </template>
         <template #pagination>
-          <div class="dt-data-view__pager flex flex-wrap items-center gap-3">
-            <DtCursorPager
-              class="min-w-0 flex-1"
-              :page="runs.pageNumber.value"
-              :count="runs.items.value.length"
-              :has-prev="runs.hasPrev.value"
-              :has-next="runs.hasNext.value"
-              :loading="runs.loading.value || bulk.batch.isBusy.value"
-              aria-label="训练记录分页"
-              @prev="void runs.prev()"
-              @next="void runs.next()"
-            />
-            <DtSelect
-              :model-value="String(limit)"
-              :options="sizeOptions"
-              aria-label="每页条数"
-              size="sm"
-              :display="{ searchable: false }"
-              @update:model-value="setLimit"
-            />
-          </div>
+          <DtPagination
+            class="dt-data-view__pager shrink-0"
+            :page="runs.pageNumber.value"
+            :size="limit"
+            :size-options="SIZE_OPTIONS"
+            :cursor="{
+              count: runs.items.value.length,
+              hasNext: runs.hasNext.value,
+            }"
+            :disabled="runs.loading.value || bulk.batch.isBusy.value"
+            aria-label="训练记录分页"
+            @update:page="runs.goToPage"
+            @update:size="limit = $event"
+          />
         </template>
       </RunTable>
     </div>
