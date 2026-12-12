@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # 本地跑 CI。默认用 act 在容器里跑真流水线；带 --fast 只跑不需要容器的闸门。
 #
-# ⚠ GitHub 上的完整流水线只在 main 的 push 上跑，分支与 PR 上都不跑。日常
-# 提交前跑 `--fast` 并补定向测试；`--all` 只在高风险变更、CI 自身改动或明确
+# ⚠ GitHub 上的主流水线按 main 的 push 选测，分支与 PR 上都不跑。日常
+# 提交前跑 `--fast` 并用 `--test` 定向测试；`--all` 只在高风险变更、CI 自身改动或明确
 # 要求时选跑。推送 main 后监控正式 CI 到终态。规矩见 docs/agents/ci-gates.md §4。
 #
 # ⚠ 流水线跑在 GitHub 托管运行器上（runs-on: ubuntu-24.04），.actrc 里把这个
@@ -12,6 +12,9 @@
 # 等待；二是 act 没有真的缓存后端，`enable-cache` / `cache: pnpm` 那几层在本地
 # 既不命中也不保存，只有推上去才验得到。
 #
+#   scripts/ci-local.sh --plan          打印本次选测范围
+#   scripts/ci-local.sh --test          本机 Vitest 与 act 后端选测
+#   scripts/ci-local.sh --affected      act 跑本次改动涉及的完整验证
 #   scripts/ci-local.sh --fast          自动分配本地快闸并行数（不起容器）
 #   scripts/ci-local.sh --fast -j 2     最多同时运行两项
 #   scripts/ci-local.sh                 act 逐个跑第 1–2 段的作业
@@ -48,8 +51,7 @@ act_push() {
   if [[ -z "${EVENT}" ]]; then
     EVENT=$(mktemp)
     ARTIFACTS=$(mktemp -d)
-    printf '{"ref":"refs/heads/main","before":"%s"}\n' \
-      "$(git merge-base origin/main HEAD 2>/dev/null || true)" >"${EVENT}"
+    python3 scripts/gates/ci_scope.py event $force >"$EVENT"
   fi
   act push --env-file /dev/null --eventpath "${EVENT}" \
     --artifact-server-path "$ARTIFACTS" "$@"
@@ -129,6 +131,12 @@ auto_plan() {
 
 run_check() {
   local python=(uv run --project server python)
+  if [[ -n ${CI_PAGES:-} ]]; then
+    case "$1" in
+      lint:app-src) exec bash scripts/ci/web_lint.sh 1 ;;
+      lint:app-tests) exec bash scripts/ci/web_lint.sh 2 ;;
+    esac
+  fi
   case "$1" in
     check_*) exec "${python[@]}" "scripts/gates/$1.py" ;;
     lint:app-src)
@@ -209,18 +217,70 @@ run_fast() {
   (( failed == 0 ))
 }
 
+# 计划只传递模块名和固定作业名，不执行来自路径的命令。
+load_scope() {
+  local output key value
+  output=$(python3 scripts/gates/ci_scope.py local $force)
+  printf '%s\n' "$output"
+  while IFS='=' read -r key value; do
+    case "$key" in
+      jobs) planned=$value ;;
+      suites) export CI_SUITES=$value ;;
+      pages) export CI_PAGES=$value ;;
+      wire) export CI_WIRE=$value ;;
+    esac
+  done <<< "$output"
+  : "${planned:?无法读取选测计划}"
+}
+
+select_checks() {
+  local name job
+  local -a selected=()
+  for name in "${checks[@]}"; do
+    case "$name" in
+      lint:config|lint:packages)
+        if [[ -n $CI_PAGES ]]; then continue; fi
+        job=web-lint
+        ;;
+      lint:*) job=web-lint ;;
+      prettier|typecheck|check_structure_web|check_web_*|check_ts_style) job=web-static ;;
+      check_openapi_sync) job=contracts ;;
+      check_licenses) job=supply-chain ;;
+      check_ci_hygiene|check_tests|check_comments|check_wire_shapes|check_logic_version) job='' ;;
+      *) job=server-static ;;
+    esac
+    if [[ $planned == *"$job"* ]]; then selected+=("$name"); fi
+  done
+  checks=("${selected[@]}")
+}
+
+force=''
 case "${1:-}" in
+  --plan) load_scope ;;
   --fast)
     shift
+    if [[ ${1:-} == --full ]]; then force=--full; shift; fi
+    load_scope
+    select_checks
     run_fast "$@"
     ;;
+  --test)
+    load_scope
+    if [[ $planned == *web-focused* ]]; then bash scripts/ci/web_focused.sh; fi
+    if [[ $planned == *web-test* ]]; then (cd web && pnpm test); fi
+    if [[ $planned == *server-test* ]]; then act_push --env CI_LOCAL_TEST=1 -j server-test; fi
+    ;;
+  --affected) act_push ;;
   --all)
-    act_push
+    shift
+    force=--full
+    act_push "$@"
     ;;
   '')
-    # ⚠ act 的 -j 是单值旗标，传多次只有最后一个生效——`-j a -j b` 会静默地
-    # 只跑 b，而输出里看不出少跑了谁（依赖作业照样出现在日志里）。逐个跑。
+    load_scope
+    # act 的 -j 只能传一个作业名。
     for job in hygiene structure server-static web-static web-lint; do
+      if [[ $job != hygiene && $job != structure && $planned != *"$job"* ]]; then continue; fi
       echo "── act: ${job} ──"
       act_push -j "${job}"
     done

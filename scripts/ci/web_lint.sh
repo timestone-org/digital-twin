@@ -2,6 +2,25 @@
 # 执行与本地 lint 相同范围的半套 ESLint 检查。
 set -euo pipefail
 
+if [[ -n ${CI_PAGES:-} ]]; then
+  cd web
+  case "$1" in
+    1) area=src ;;
+    2) area=tests ;;
+    *) exit 2 ;;
+  esac
+  read -r -a pages <<< "$CI_PAGES"
+  directories=()
+  for page in "${pages[@]}"; do
+    [[ $page =~ ^[A-Za-z][A-Za-z0-9]*$ ]] || exit 2
+    path="app/$area/pages/$page"
+    if [[ -d $path ]]; then directories+=("$path"); fi
+  done
+  # Profile 等页面的用例在 pages/ 根目录。
+  if [[ $area == tests ]]; then directories+=('app/tests/pages/*.ts'); fi
+  exec pnpm exec eslint --max-warnings=0 -- "${directories[@]}"
+fi
+
 selected=$(mktemp)
 trap 'rm -f "$selected"' EXIT
 cd web

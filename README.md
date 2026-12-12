@@ -65,12 +65,12 @@ uv sync --project server --all-packages --frozen
 Vite 页面默认位于 [http://localhost:5173/ai/](http://localhost:5173/ai/)，API、WebSocket 和素材请求代理到本地边缘网关的 `8080` 端口。网关地址不同时，在启动 Vite 的环境中设置 `VITE_DEV_API_TARGET`。各服务的启动命令和配置示例见 [`server/services/`](server/services/)，前端环境变量见[前端文档](web/README.md)。
 
 ```bash
-scripts/ci-local.sh --fast
-# 针对前端改动运行相应测试，也可运行前端全量测试。
-(cd web && pnpm test)
+scripts/ci-local.sh --plan  # 预览改动影响的测试范围
+scripts/ci-local.sh --fast  # 按范围执行静态检查
+scripts/ci-local.sh --test  # 前端使用本机 Vitest，后端需要 act 和 Docker
 ```
 
-提交前运行快闸和修改范围内的定向测试。主流水线在推送 `main` 时自动运行，快闸通过后并行执行静态检查、测试分片、构建、契约和供应链检查，合并覆盖率后给出最终结果。PR 检查抽取逻辑版本一致性，慢闸门由每日流水线执行。参见 [CI 闸门地图](docs/agents/ci-gates.md)。
+提交前运行快闸和修改范围内的定向测试。主流水线在推送 `main` 时按同一规则选测。手动触发或每周定时运行全量检查，本地全量使用 `scripts/ci-local.sh --all`。PR 检查抽取逻辑版本一致性，慢闸门由每日流水线执行。参见 [CI 闸门地图](docs/agents/ci-gates.md)。
 
 ## 贡献与支持
 

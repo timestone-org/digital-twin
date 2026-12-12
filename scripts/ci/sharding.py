@@ -2,6 +2,7 @@
 
 import json
 import math
+import os
 import sys
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping, Sequence
@@ -22,16 +23,19 @@ class Manifest(TypedDict):
     selected: list[str]
 
 
-def backend_plan(profile: str) -> list[Shard]:
-    """按并发档生成后端矩阵。Args: profile。"""
-    platform_count = {"18": 6, "20": 8}[profile]
+def backend_plan(profile: str, selected: set[str] | None = None) -> list[Shard]:
+    """按并发档和选中模块生成后端矩阵。Args: profile, selected。"""
+    platform_count = {"18": 6, "20": 8, "local": 1}[profile]
     return [
         Shard(suite, index, count)
         for suite, count in (
             ("platform", platform_count),
-            ("opcua", 2),
+            ("opcua", 1 if profile == "local" else 2),
             ("rest", 1),
         )
+        if selected is None
+        or suite in selected
+        or (suite == "rest" and selected - {"platform", "opcua"})
         for index in range(1, count + 1)
     ]
 
@@ -95,7 +99,17 @@ def write_plan(profile: str, path: Path, output: Path) -> None:
     timings = {
         suite: timing_weights(raw.get(suite)) for suite in ("platform", "opcua")
     }
-    matrix = {"include": [asdict(shard) for shard in backend_plan(profile)]}
+    # act 串行执行，单独选测时避免多次装依赖和建库。
+    if os.environ.get("ACT") and os.environ.get("CI_LOCAL_TEST") == "1":
+        profile = "local"
+    matrix = {
+        "include": [
+            asdict(shard)
+            for shard in backend_plan(
+                profile, set(os.environ["CI_SUITES"].split())
+            )
+        ]
+    }
     with output.open("a", encoding="utf-8") as target:
         target.write(f"backend={json.dumps(matrix, separators=(',', ':'))}\n")
         target.write(f"timings={json.dumps(timings, separators=(',', ':'))}\n")
