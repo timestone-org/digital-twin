@@ -654,6 +654,34 @@ describe('左右分栏', () => {
 })
 
 describe('事件列表', () => {
+  it('曲线和排除操作显示图标，键盘聚焦时说明操作含义', async () => {
+    vi.mocked(hvac.listStartupEpisodes).mockResolvedValue(
+      cursor([
+        episode(),
+        episode({
+          started_at: SOURCE_START,
+          is_excluded: true,
+          exclusion_reason: '检修',
+        }),
+      ]),
+    )
+    const wrapper = await open()
+    await selectRoom()
+    for (const [label, hint] of [
+      ['曲线', '查看开机曲线'],
+      ['排除', '从训练中排除本次开机事件'],
+      ['撤销排除', '撤销排除，允许本次事件参与训练'],
+    ] as const) {
+      const button = wrapper.get(`tbody button[aria-label="${label}"]`)
+      expect(button.find('svg').exists()).toBe(true)
+      await button.trigger('focusin')
+      await flushPromises()
+      expect(document.querySelector('[role="tooltip"]')?.textContent).toBe(hint)
+      await button.trigger('focusout')
+      await flushPromises()
+    }
+  })
+
   it('达标时长 0 显示成 0 分钟，不是空也不是破折号', async () => {
     vi.mocked(hvac.listStartupEpisodes).mockResolvedValue(
       cursor([episode({ duration_minutes: 0, complied_at: STAMP })]),

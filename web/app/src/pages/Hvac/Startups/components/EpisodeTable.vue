@@ -10,7 +10,7 @@
  */
 import type { DtDataColumn } from '@dt/contracts'
 import { PERMISSION_CODES } from '@dt/contracts'
-import { DtButton, DtPagination, DtDataView, DtTag } from '@dt/ui'
+import { DtDataView, DtIconButton, DtPagination, DtTag } from '@dt/ui'
 
 import PermGuard from '@/components/PermGuard.vue'
 import type { EpisodeRow } from '../scripts/startupView'
@@ -26,7 +26,7 @@ const COLUMNS: readonly DtDataColumn[] = [
   {
     key: 'actions',
     label: '操作',
-    width: '9rem',
+    width: '6rem',
     align: 'right',
     card: 'actions',
   },
@@ -108,34 +108,28 @@ const emit = defineEmits<{
       </template>
       <template #cell-actions="{ row }">
         <div class="flex items-center justify-end gap-1 whitespace-nowrap">
-          <DtButton
-            variant="ghost"
-            intent="neutral"
-            size="sm"
+          <DtIconButton
+            icon="chart-line"
+            label="曲线"
+            tooltip="查看开机曲线"
             @click="emit('inspect', row)"
-          >
-            曲线
-          </DtButton>
-          <!-- ⚠ 排除是写操作，要 ac:manage；只读账号看得到曲线，看不到这两颗 -->
+          />
           <PermGuard :codes="[PERMISSION_CODES.acManage]">
-            <DtButton
+            <DtIconButton
               v-if="row.isExcluded"
-              variant="ghost"
-              intent="neutral"
-              size="sm"
+              icon="undo"
+              label="撤销排除"
+              tooltip="撤销排除，允许本次事件参与训练"
               @click="emit('restore', row)"
-            >
-              撤销排除
-            </DtButton>
-            <DtButton
+            />
+            <DtIconButton
               v-else
-              variant="ghost"
+              icon="ban"
+              label="排除"
+              tooltip="从训练中排除本次开机事件"
               intent="danger"
-              size="sm"
               @click="emit('exclude', row)"
-            >
-              排除
-            </DtButton>
+            />
           </PermGuard>
         </div>
       </template>
