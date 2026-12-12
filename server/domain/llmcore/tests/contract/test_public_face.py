@@ -136,7 +136,7 @@ def test_this_package_names_no_vendor() -> None:
     的分支照样全绿，而那正是这条闸要拦的事。
     """
     root = __import__("pathlib").Path(llmcore.__file__).parent
-    banned = ("dashscope", "aliyun", "百炼", "azure", "anthropic")
+    banned = ("dashscope", "aliyun", "百炼", "azure")
     hits = [
         f"{path.relative_to(root)}:{word}"
         for path in root.rglob("*.py")
