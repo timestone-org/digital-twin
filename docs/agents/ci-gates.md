@@ -196,16 +196,34 @@ docstring 不去，它可能被程序读走。
 PR 流水线检查抽取逻辑版本一致性。
 
 ```bash
-scripts/ci-local.sh --fast          # 本地快闸（不起容器）
+scripts/ci-local.sh --fast          # 本地快闸，默认自动分配并行数（不起容器）
+scripts/ci-local.sh --fast -j 2     # 最多同时运行 2 项
+scripts/ci-local.sh --fast --jobs 1 # 串行运行
 scripts/ci-local.sh                 # act 跑第 1–2 段
 scripts/ci-local.sh -j server-test  # act 跑指定作业（含服务容器）
 scripts/ci-local.sh --all           # 可选：高风险或 CI 改动时用 act 跑整条流水线
 ```
 
+`--fast` 优先启动耗时较长的检查，有空位就启动下一项。每项完成时打印结果和耗时，
+失败时一起打印该项日志。其余检查继续执行，最后汇总失败数和总耗时，任一失败则退出码为 1。
+
+在 `--fast` 后用 `--jobs N` 或 `-j N` 指定并行上限，也可设置环境变量
+`CI_LOCAL_JOBS`，命令行优先。取值为 `auto` 或正整数。数字限制同时运行的检查项数，
+工具内部仍可能启动多个进程。内存紧张时可降到 2 或 1。直接使用
+`scripts/ci-local.sh -j 作业名` 仍交给 act 选择作业。
+
+`auto` 在启动时用 Node.js 采样 400 毫秒，取空闲核数、可用 CPU 核数减一、
+可用内存预留 2 GiB 后每 3 GiB 一路这三者的最小值，至少运行一路。
+应用源码 ESLint 通常分得一半预算（向下取整，最少 1、最多 8 个线程），
+剩余预算用于其他检查。启动时会打印分配结果，本轮运行中保持不变。
+内存用量是估算值。资源采样失败时使用两路检查和单线程 ESLint。
+
 `--fast` 运行 21 道闸门脚本，以及七项格式、lint 和类型检查。`pyright` 检查后端
 并自检覆盖范围，`pyright-scripts` 用 strict 模式检查 `scripts/gates/` 和
 `scripts/ci/`。其余五项是 `prettier`、`black`、`ruff`、`eslint` 和
-`typecheck`。ESLint 在本地检查全量文件，在 CI 中分片执行。
+`typecheck`。本地将 `pnpm lint` 的配置、应用源码、测试和组件包四个子命令
+分别调度，覆盖全量文件，因此共显示 31 项。手动指定并行上限至少为 4 时，
+应用源码检查使用两个 ESLint 工作线程。GitHub CI 仍按文件分片执行。
 
 正式 CI 的第 1–2 段还扫描完整 Git 历史中的密钥，生成后端测试矩阵，核对层级图、
 报告和空调季节的生成类型是否与 OpenAPI 一致，并执行前端构建和首屏包体预算检查。

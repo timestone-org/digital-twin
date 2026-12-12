@@ -12,7 +12,8 @@
 # 等待；二是 act 没有真的缓存后端，`enable-cache` / `cache: pnpm` 那几层在本地
 # 既不命中也不保存，只有推上去才验得到。
 #
-#   scripts/ci-local.sh --fast          本地快闸（不起容器）
+#   scripts/ci-local.sh --fast          自动分配本地快闸并行数（不起容器）
+#   scripts/ci-local.sh --fast -j 2     最多同时运行两项
 #   scripts/ci-local.sh                 act 逐个跑第 1–2 段的作业
 #   scripts/ci-local.sh -j server-test  act 跑指定作业
 #   scripts/ci-local.sh --all           可选：用 act 跑整条流水线
@@ -27,7 +28,17 @@ cd "$(dirname "$0")/.."
 # 「这条分支相对 main 改了什么」与合并后在 GitHub 上判的是同一段 diff。
 EVENT=""
 ARTIFACTS=""
+FAST_DIR=""
 cleanup() {
+  if [[ -n "$FAST_DIR" ]]; then
+    # 每项检查有独立进程组，取消时一并停止 pnpm、uv 启动的子进程。
+    local pid
+    for pid in $(jobs -pr); do
+      kill -TERM -- "-$pid" 2>/dev/null || true
+    done
+    wait
+    rm -rf "$FAST_DIR"
+  fi
   rm -f "${EVENT:-}"
   if [[ -n "$ARTIFACTS" ]]; then rm -rf "$ARTIFACTS"; fi
 }
@@ -44,10 +55,17 @@ act_push() {
     --artifact-server-path "$ARTIFACTS" "$@"
 }
 
-# 闸门脚本只用标准库，但要 3.12：系统 python3 可能是 3.9
-PYTHON=(uv run --project server python)
-
-gates=(
+# 先启动耗时较长的检查，避免最后只剩一项在跑。
+checks=(
+  lint:app-src
+  check_service_deps
+  lint:app-tests
+  pyright
+  check_openapi_sync
+  typecheck
+  lint:packages
+  lint:config
+  prettier
   check_ci_hygiene
   check_structure_python
   check_structure_web
@@ -66,60 +84,135 @@ gates=(
   check_wire_shapes
   check_tests
   check_licenses
-  # 要拿基线比，本地按 origin/main 算；CI 上它只在 PR 流水线里跑
   check_logic_version
-  # 比其余快闸门慢一档（要按服务各装一次），但仍是秒级
-  check_service_deps
-  # ⚠ 它在 CI 里排在第 4 段，而那一段要等前三段跑完：留到 `--all` 才暴露的话，
-  # 「改了 docstring 忘了重导 openapi」只能等合进 main 才发现（本轮踩过两次）。
-  # 代价是它要把每个服务的应用各构造一遍，十几秒
-  check_openapi_sync
+  black
+  ruff
+  pyright-scripts
 )
 
-run_web() (
-  cd web && pnpm "$@"
-)
+# 用两次累计 CPU 时间之差估算空闲核数，避免一分钟负载受上一轮 CI 影响。
+sample_resources() {
+  node <<'NODE'
+const os = require('node:os')
+const idleMs = () => os.cpus().reduce((sum, cpu) => sum + cpu.times.idle, 0)
+const before = idleMs()
+const start = performance.now()
+setTimeout(() => {
+  const idle = (idleMs() - before) / (performance.now() - start)
+  const memory = process.availableMemory?.() ?? os.freemem()
+  console.log(os.availableParallelism(), Math.round(idle), Math.floor(memory / 2 ** 30))
+}, 400)
+NODE
+}
 
-# 第 2 段的格式、lint 和类型检查。ESLint 在本地全量运行。
-statics=(
-  'prettier|run_web format:check'
-  "black|${PYTHON[*]} -m black --check --config server/pyproject.toml server scripts"
-  "ruff|${PYTHON[*]} -m ruff check --config server/pyproject.toml server scripts"
-  'eslint|run_web lint'
-  'typecheck|run_web typecheck'
-  'pyright|scripts/run_pyright.sh'
-  'pyright-scripts|uv run --project server pyright --project scripts'
-)
-
-run_one() {
-  printf '%-28s' "$1"
-  shift
-  if output=$("$@" 2>&1); then
-    echo '✅'
-    return 0
+auto_plan() {
+  local sample cores idle memory budget workers
+  if ! sample=$(sample_resources 2>/dev/null) || [[ ! $sample =~ ^[0-9]+\ [0-9]+\ [0-9]+$ ]]; then
+    echo '无法读取系统资源，使用 2 路并行' >&2
+    echo '2 1'
+    return
   fi
-  echo '❌'
-  printf '%s\n' "$output" | sed 's/^/    /'
-  return 1
+  read -r cores idle memory <<< "$sample"
+  printf '自动分配，CPU %d 核，采样空闲约 %d 核，可用内存 %d GiB\n' "$cores" "$idle" "$memory" >&2
+  # 至少留一个核、2 GiB 内存，每路按 3 GiB 估算。
+  budget=$((cores - 1))
+  if (( idle < budget )); then budget=$idle; fi
+  if (( (memory - 2) / 3 < budget )); then budget=$(((memory - 2) / 3)); fi
+  if (( budget < 1 )); then budget=1; fi
+
+  # 源码 ESLint 是最慢的一项，分一半预算给它。它本身已占一个检查位。
+  workers=$((budget / 2))
+  if (( workers < 1 )); then workers=1; fi
+  if (( workers > 8 )); then workers=8; fi
+  echo "$((budget - workers + 1)) $workers"
+}
+
+run_check() {
+  local python=(uv run --project server python)
+  case "$1" in
+    check_*) exec "${python[@]}" "scripts/gates/$1.py" ;;
+    lint:app-src)
+      cd web
+      if (( $2 > 1 )); then exec pnpm "$1" --concurrency "$2"; fi
+      exec pnpm "$1"
+      ;;
+    lint:*) cd web && exec pnpm "$1" ;;
+    prettier) cd web && exec pnpm format:check ;;
+    typecheck) cd web && exec pnpm typecheck ;;
+    black) exec "${python[@]}" -m black --check --config server/pyproject.toml server scripts ;;
+    ruff) exec "${python[@]}" -m ruff check --config server/pyproject.toml server scripts ;;
+    pyright) exec scripts/run_pyright.sh ;;
+    pyright-scripts) exec uv run --project server pyright --project scripts ;;
+    *) echo "未知检查项 $1" >&2; return 2 ;;
+  esac
 }
 
 run_fast() {
-  local failed=0
-  for gate in "${gates[@]}"; do
-    run_one "$gate" "${PYTHON[@]}" "scripts/gates/${gate}.py" || failed=1
-  done
-  # 让 Pyright 包装器使用本机 Node。
+  local limit=${CI_LOCAL_JOBS-auto} workers=1 start=$SECONDS
+  if [[ $# == 2 && ( $1 == --jobs || $1 == -j ) ]]; then
+    limit=$2
+  elif [[ $# != 0 ]]; then
+    limit=''
+  fi
+  if [[ $limit == auto ]]; then
+    read -r limit workers < <(auto_plan)
+  elif [[ ! $limit =~ ^[1-9][0-9]*$ ]]; then
+    echo '用法：scripts/ci-local.sh --fast [--jobs|-j auto或正整数]' >&2
+    return 2
+  elif (( ${#limit} > 1 || limit >= 4 )); then
+    workers=2
+  fi
+  local total=${#checks[@]} next=0 finished=0 failed=0
+  if (( ${#limit} > ${#total} || limit > total )); then limit=$total; fi
   local -x PYRIGHT_PYTHON_GLOBAL_NODE=true
-  for entry in "${statics[@]}"; do
-    # shellcheck disable=SC2086 # 命令串按空白切成词，正是这里要的
-    run_one "${entry%%|*}" ${entry#*|} || failed=1
+  local -a pids started
+  local index pid name
+  FAST_DIR=$(mktemp -d)
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  trap 'exit 129' HUP
+  printf '本地快闸共 %d 项，最多 %d 项并行，源码 ESLint %d 线程\n' "$total" "$limit" "$workers"
+  while (( finished < total )); do
+    while (( next < total && next - finished < limit )); do
+      name=${checks[next]}
+      started[next]=$SECONDS
+      printf '启动 %s\n' "$name"
+      # 仅在启动时启用作业控制，让后台命令各自拥有进程组。
+      set -m
+      run_check "$name" "$workers" >"$FAST_DIR/$name" 2>&1 &
+      pids[next]=$!
+      set +m
+      next=$((next + 1))
+    done
+
+    # macOS 自带 Bash 3.2 没有 wait -n。只对已结束的任务调用 wait 取退出码。
+    for index in "${!pids[@]}"; do
+      pid=${pids[index]}
+      if kill -0 "$pid" 2>/dev/null; then continue; fi
+      name=${checks[index]}
+      finished=$((finished + 1))
+      printf '[%2d/%d] %-28s %3ds ' "$finished" "$total" "$name" "$((SECONDS - started[index]))"
+      if wait "$pid"; then
+        echo '✅'
+      else
+        echo '❌'
+        sed 's/^/    /' "$FAST_DIR/$name"
+        failed=$((failed + 1))
+      fi
+      unset 'pids[index]'
+    done
+    if (( finished < total && (next == total || next - finished == limit) )); then
+      sleep 0.05
+    fi
   done
-  return "$failed"
+  printf '共 %d 项，失败 %d 项，总耗时 %ds\n' "$total" "$failed" "$((SECONDS - start))"
+  (( failed == 0 ))
 }
 
 case "${1:-}" in
   --fast)
-    run_fast
+    shift
+    run_fast "$@"
     ;;
   --all)
     act_push
