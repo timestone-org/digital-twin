@@ -3,7 +3,7 @@
 import { computed } from 'vue'
 import type { CollectPoint, PointSample } from '@dt/contracts'
 import { PERMISSION_CODES } from '@dt/contracts'
-import { DtButton, DtCard, DtCheckbox, DtSwitch } from '@dt/ui'
+import { DtButton, DtCard, DtCheckbox, DtIconButton, DtSwitch } from '@dt/ui'
 import PermGuard from '@/components/PermGuard.vue'
 import { useAuthStore } from '@/stores/auth'
 import { formatTimestampMs } from '@/utils/datetime'
@@ -113,9 +113,13 @@ const fullTime = computed(() =>
       </div>
       <div class="point-card__actions">
         <PermGuard v-if="canWrite" :codes="[PERMISSION_CODES.collectOperate]">
-          <DtButton variant="ghost" size="xs" @click="emit('write')"
-            >写值</DtButton
-          >
+          <DtIconButton
+            icon="send"
+            label="写值"
+            size="xs"
+            intent="primary"
+            @click="emit('write')"
+          />
         </PermGuard>
         <PermGuard :codes="[PERMISSION_CODES.collectManage]">
           <DtButton
