@@ -16,6 +16,8 @@ import PermGuard from '@/components/PermGuard.vue'
 import { postprocessText } from '../scripts/postprocessText'
 import SignatureTable from './SignatureTable.vue'
 
+import PredictFormula from './PredictFormula.vue'
+
 const props = defineProps<{
   version: ModelingVersion | null
   isBusy: boolean
@@ -43,12 +45,9 @@ const fingerprint = computed(() =>
 )
 
 /** 注册出来的公式体长什么样。⚠ 形参顺序 = 入口契约的顺序，位置天然对齐。 */
-const preview = computed(() => {
-  const slots = inputs.value
-    .map((item) => `{${item.label || item.key}}`)
-    .join(', ')
-  return `PREDICT('${fxCode.value || '公式标识'}'${slots ? `, ${slots}` : ''})`
-})
+const parameters = computed(() =>
+  inputs.value.map((item) => `{${item.label || item.key}}`),
+)
 
 watch(
   () => props.version,
@@ -150,7 +149,10 @@ watch(
               </DtButton>
             </template>
           </DtInput>
-          <p class="dt-ml-detail__preview">{{ preview }}</p>
+          <PredictFormula
+            :code="fxCode || '公式标识'"
+            :parameters="parameters"
+          />
         </section>
       </PermGuard>
       <DtNotice v-else intent="info">
@@ -199,17 +201,6 @@ watch(
     margin: 0.375rem 0 0;
     color: var(--text-secondary);
     font-size: var(--ctl-hint-fs-md);
-  }
-
-  &__preview {
-    margin: 0.5rem 0 0;
-    padding: 0.375rem 0.5rem;
-    border-radius: var(--radius-sm);
-    background: var(--surface-sunken);
-    color: var(--text-title);
-    font-family: var(--font-mono);
-    font-size: var(--ctl-hint-fs-md);
-    overflow-x: auto;
   }
 
   code {

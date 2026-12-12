@@ -15,6 +15,7 @@
 import type { FormulaNode, FormulaTerm } from './formula'
 import {
   cases,
+  columnOf,
   frac,
   nameOf,
   numOf,
@@ -90,7 +91,7 @@ function weightTerms(model: ModelPreview, isHead: boolean): FormulaTerm[] {
     } else {
       terms.push(opOf(weight < 0 ? '−' : '+'))
     }
-    terms.push(numOf(Math.abs(weight)), opOf('·'), varOf(key))
+    terms.push(numOf(Math.abs(weight)), opOf('·'), columnOf(key))
   }
   return terms
 }
@@ -145,7 +146,7 @@ function linearShape(
 }
 
 function linearPredict(context: FormulaContext): FormulaSpec {
-  return linearShape(context, 'predict', '预测值', nameOf('ŷ'), [
+  return linearShape(context, 'predict', '预测值', varOf('ŷ'), [
     '系数的大小跟着各列的量纲走：上游没做标准化时，单位小的列天然拿到大系数，按 |β| 排出来的先后不是重要性。',
   ])
 }
@@ -178,7 +179,7 @@ function linearFit(context: FormulaContext): FormulaSpec {
   const [kind, ridgeAlpha] = ridgeOf(context)
   const alpha = kind === 'none' ? 0 : kind === 'ridge' ? ridgeAlpha : null
   const head = [
-    run(varOf('β'), opOf('='), nameOf('argmin')),
+    run(varOf('β'), opOf('='), varOf('argmin')),
     sum('i = 1', 'n', [run(varOf('eᵢ²'))]),
   ]
   const penalty: FormulaNode[] =
@@ -386,7 +387,7 @@ function logitDecide(context: FormulaContext): FormulaSpec {
   const known = low !== undefined && high !== undefined
   const line = niceNumber(thresholdOf(context))
   const rule = (small: FormulaTerm, large: FormulaTerm): FormulaNode[] => [
-    run(nameOf('ŷ'), opOf('=')),
+    run(varOf('ŷ'), opOf('=')),
     cases([
       { when: `p(x) ≥ ${line}`, then: [run(large)] },
       { when: `p(x) < ${line}`, then: [run(small)] },
@@ -444,7 +445,7 @@ function treeEnsemble(context: FormulaContext): FormulaSpec {
     symbolic: isBoost
       ? [
           run(
-            nameOf('ŷ(x)'),
+            varOf('ŷ(x)'),
             opOf('='),
             varOf('F₀'),
             opOf('+'),
@@ -454,7 +455,7 @@ function treeEnsemble(context: FormulaContext): FormulaSpec {
           sum('m = 1', 'M', [run(varOf('hₘ(x)'))]),
         ]
       : [
-          run(nameOf('ŷ(x)'), opOf('=')),
+          run(varOf('ŷ(x)'), opOf('=')),
           frac([run(varOf('1'))], [run(varOf('M'))]),
           run(opOf('·')),
           sum('m = 1', 'M', [run(varOf('Tₘ(x)'))]),

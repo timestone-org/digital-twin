@@ -21,6 +21,8 @@ import {
   type BindingReplacement,
 } from '../scripts/useFormulaBindingChoice'
 
+import PredictFormula from './PredictFormula.vue'
+
 const props = defineProps<{
   version: ModelingVersion | null
   isBusy: boolean
@@ -57,12 +59,11 @@ const slots = computed(() => {
   return (props.version?.feature_keys ?? []).map((key) => ({ key, text: key }))
 })
 
-const signature = computed(() => {
-  const args = slots.value
-    .map((_, at) => selected.value?.params[at]?.name ?? `参数${at + 1}`)
-    .join(', ')
-  return `PREDICT('${fxCode.value || '公式编码'}'${args ? `, ${args}` : ''})`
-})
+const parameters = computed(() =>
+  slots.value.map(
+    (_, at) => selected.value?.params[at]?.name ?? `参数${at + 1}`,
+  ),
+)
 
 const incompatibility = computed(() => {
   const formula = selected.value
@@ -164,7 +165,7 @@ function submit(): void {
             }}
           </li>
         </ol>
-        <p class="dt-ml-bind__signature">{{ signature }}</p>
+        <PredictFormula :code="fxCode || '公式编码'" :parameters="parameters" />
       </section>
       <p
         v-if="choice.loading.value"
@@ -226,16 +227,6 @@ function submit(): void {
       color: var(--text-primary);
       font-size: var(--ctl-fs-sm);
     }
-  }
-
-  &__signature {
-    margin: 0.5rem 0 0;
-    padding: 0.375rem 0.5rem;
-    border-radius: var(--radius-sm);
-    background: var(--surface-sunken);
-    color: var(--text-title);
-    font-family: var(--font-mono);
-    font-size: var(--ctl-hint-fs-md);
   }
 }
 </style>

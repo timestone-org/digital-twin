@@ -9,6 +9,7 @@
 import type { FormulaNode } from './formula'
 import {
   cases,
+  columnOf,
   frac,
   nameOf,
   numOf,
@@ -50,8 +51,11 @@ function scaleLine(head: [string, Record<string, unknown>] | null) {
   const scale = numberIn(head[1], 'scale')
   if (center === null || scale === null || scale === 0) return null
   return [
-    run(varOf(`z(${head[0]})`), opOf('=')),
-    frac([run(varOf(head[0]), opOf('−'), numOf(center))], [run(numOf(scale))]),
+    run(columnOf(head[0], 'z(', ')'), opOf('=')),
+    frac(
+      [run(columnOf(head[0]), opOf('−'), numOf(center))],
+      [run(numOf(scale))],
+    ),
   ]
 }
 
@@ -105,7 +109,7 @@ function oneHotRule(context: FormulaContext): FormulaSpec {
     filled:
       names.length === 0
         ? null
-        : [run(nameOf('这一步造出'), ...names.map((one) => varOf(one)))],
+        : [run(nameOf('这一步造出'), ...names.map((one) => columnOf(one)))],
     fallback: names.length === 0 ? NO_BLOCK : null,
     isOpen: false,
     legend: [
@@ -235,14 +239,14 @@ function pcTerms(
   const terms = raw.slice(0, MAX_TERMS).map((one) => pcTerm(one))
   const kept = terms.filter((one) => one !== null)
   if (kept.length === 0) return null
-  const line = [varOf(key), opOf('=')]
+  const line = [columnOf(key), opOf('=')]
   for (const one of kept) {
     if (line.length > 2) line.push(opOf(one.weight < 0 ? '−' : '+'))
     else if (one.weight < 0) line.push(opOf('−'))
     line.push(
       numOf(Math.abs(one.weight)),
       opOf('·'),
-      varOf(`(${one.key} − ${niceNumber(one.center)})`),
+      columnOf(one.key, '(', ` − ${niceNumber(one.center)})`),
     )
   }
   const total = numberIn(params, 'terms_total') ?? kept.length

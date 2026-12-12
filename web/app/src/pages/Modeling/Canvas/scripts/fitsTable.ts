@@ -6,7 +6,16 @@
  * 就整片空着，而每个格子看着都很正常（MODELING_RESULT_VIEW_DESIGN §5-8）。
  */
 import type { FormulaNode, FormulaTerm } from './formula'
-import { frac, nameOf, numOf, opOf, run, varOf, warnOf } from './formula'
+import {
+  columnOf,
+  frac,
+  nameOf,
+  numOf,
+  opOf,
+  run,
+  varOf,
+  warnOf,
+} from './formula'
 import { niceNumber, percentText } from './numbers'
 import type { FitSummary } from './reportBlocks'
 import { recordOf } from './reportBlocks'
@@ -92,8 +101,8 @@ const PARAM_LABELS: Record<string, string> = {
   terms_total: '项数',
   coef: '系数 β',
   sigma: '这一列的 σ',
-  contribution: '可比贡献 |β·σ|',
-  odds_ratio: '几率比 e^β',
+  contribution: '可比贡献',
+  odds_ratio: '几率比',
 }
 
 /**
@@ -265,7 +274,7 @@ function axisFormula(
 ): FormulaNode[] | null {
   const raw = params['terms']
   if (!Array.isArray(raw)) return null
-  const terms: FormulaTerm[] = [varOf(key), opOf('=')]
+  const terms: FormulaTerm[] = [columnOf(key), opOf('=')]
   let placed = 0
   for (const item of raw) {
     const one = recordOf(item)
@@ -273,7 +282,7 @@ function axisFormula(
     const center = asNumber(one['center'])
     if (weight === null) continue
     terms.push(...signedTerms(weight, placed === 0))
-    terms.push(opOf('·'), opOf('('), varOf(asText(one['key'])))
+    terms.push(opOf('·'), opOf('('), columnOf(asText(one['key'])))
     if (center !== null) terms.push(opOf('−'), numOf(center))
     terms.push(opOf(')'))
     placed += 1
@@ -295,9 +304,17 @@ export function fitFormulaOf(row: FitRow): FormulaNode[] | null {
   const scale = asNumber(params['scale'])
   if (center !== null && scale !== null && scale !== 0) {
     return [
-      run(varOf(`${row.key}′`), opOf('=')),
+      run(columnOf(row.key, '', '′'), opOf('=')),
       frac(
-        [run(opOf('('), varOf(row.key), opOf('−'), numOf(center), opOf(')'))],
+        [
+          run(
+            opOf('('),
+            columnOf(row.key),
+            opOf('−'),
+            numOf(center),
+            opOf(')'),
+          ),
+        ],
         [run(numOf(scale))],
       ),
     ]
@@ -307,13 +324,13 @@ export function fitFormulaOf(row: FitRow): FormulaNode[] | null {
   if (low !== null && high !== null) {
     return [
       run(
-        varOf(row.key),
+        columnOf(row.key),
         opOf('='),
         opOf('min'),
         opOf('('),
         opOf('max'),
         opOf('('),
-        varOf(row.key),
+        columnOf(row.key),
         opOf(','),
         numOf(low),
         opOf(')'),
@@ -335,7 +352,7 @@ function plainFormulaOf(
   if (fill !== null) {
     return [
       run(
-        varOf(row.key),
+        columnOf(row.key),
         opOf('='),
         numOf(fill),
         nameOf('（原值为空的那些行）'),
@@ -347,11 +364,15 @@ function plainFormulaOf(
   const terms: FormulaTerm[] = [
     varOf('β'),
     opOf('('),
-    varOf(row.key),
+    columnOf(row.key),
     opOf(')'),
     opOf('='),
     numOf(coef),
   ]
+  const contribution = asNumber(params['contribution'])
+  if (contribution !== null) {
+    terms.push(opOf(','), varOf('|β·σ|'), opOf('='), numOf(contribution))
+  }
   const odds = asNumber(params['odds_ratio'])
   if (odds !== null) {
     terms.push(opOf(','), varOf('e^β'), opOf('='), numOf(odds))

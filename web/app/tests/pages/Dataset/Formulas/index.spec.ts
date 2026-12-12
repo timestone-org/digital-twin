@@ -6,6 +6,7 @@
  * 是刻意的——改一条库公式会同时改掉所有引用它的台账列（DATASET_DESIGN §9）。
  * 拿 dataset:manage 放行这一页的写入口，就是把那条判断悄悄作废。
  */
+import '@/testing/katexDom'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
@@ -149,7 +150,10 @@ describe('公式库页', () => {
     const wrapper = await render(['formula:view'])
     expect(wrapper.text()).toContain('折标煤')
     expect(wrapper.text()).toContain('@折标煤(电耗)')
-    expect(wrapper.text()).toContain('{电耗} * 0.1229')
+    expect(wrapper.get('.dt-ledger-formula').attributes('title')).toBe(
+      '{电耗} * 0.1229',
+    )
+    expect(wrapper.get('.dt-ledger-formula .katex-html').text()).toContain('×')
     expect(wrapper.text()).toContain('预设')
   })
 

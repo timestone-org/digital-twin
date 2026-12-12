@@ -1,23 +1,14 @@
-/**
- * @fileoverview 算子公式的数据模型：一棵可排版的树，外加一份纯 ASCII 序列化。
- *
- * 用 HTML + CSS 手排，不引 KaTeX / MathJax、不用 MathML：工控内网离线拿不到
- * CDN 字体、全局 dist CSS 计入首屏预算、HTML 排的式子跟着全部内置主题白拿且读屏
- * 能念（MODELING_RESULT_VIEW_DESIGN §6）。复议条件：要展示矩阵推导、多行等式
- * 对齐或积分超过三处时，另开 ADR + 锁文件 PR 引 KaTeX。
- *
- * ⚠ 序列化出来的是 ASCII 不是 LaTeX：用户拿它去 Excel 或台账 `PREDICT()` 里
- * 核对，LaTeX 对他没用。
- */
+/** @fileoverview 算子公式树与复制用的纯文本序列化，显示排版见 formulaLatex。 */
 import { niceNumber } from './numbers'
 
-/** 一项在式子里的角色。数值走 `--font-digit`，变量与运算符走 `--font-mono`。 */
+/** var 和 op 使用目录数学记法，name 保留原始文字。 */
 export type FormulaTermKind = 'var' | 'num' | 'op' | 'name' | 'warn'
 
 /** 式子里的一项。 */
 export interface FormulaTerm {
   text: string
   kind: FormulaTermKind
+  label?: { before: string; value: string; after: string }
 }
 
 /** 分档式的一档：条件 + 这一档的式子。 */
@@ -28,7 +19,7 @@ export interface FormulaCase {
 
 /** 一段式子。`run` 是行内线性式，其余四种要二维排版。 */
 export type FormulaNode =
-  | { node: 'run'; terms: FormulaTerm[] }
+  | { node: 'run'; terms: FormulaTerm[]; startsLine?: boolean }
   | { node: 'frac'; over: FormulaNode[]; under: FormulaNode[] }
   | { node: 'sqrt'; of: FormulaNode[] }
   | { node: 'sum'; from: string; to: string; of: FormulaNode[] }
@@ -37,6 +28,14 @@ export type FormulaNode =
 export const varOf = (text: string): FormulaTerm => ({ text, kind: 'var' })
 export const opOf = (text: string): FormulaTerm => ({ text, kind: 'op' })
 export const nameOf = (text: string): FormulaTerm => ({ text, kind: 'name' })
+/** 公式片段里的动态列名必须逐字保留。 */
+export function columnOf(value: string, before = '', after = ''): FormulaTerm {
+  return {
+    kind: 'var',
+    text: before + value + after,
+    label: { before, value, after },
+  }
+}
 export const warnOf = (text: string): FormulaTerm => ({ text, kind: 'warn' })
 
 /** 一个数。⚠ 一律过 `niceNumber`：自己格式化会把小系数印成 0。 */
@@ -48,6 +47,11 @@ export const numOf = (value: number): FormulaTerm => ({
 export const run = (...terms: FormulaTerm[]): FormulaNode => ({
   node: 'run',
   terms,
+})
+export const equation = (...terms: FormulaTerm[]): FormulaNode => ({
+  node: 'run',
+  terms,
+  startsLine: true,
 })
 export const frac = (
   over: FormulaNode[],
@@ -185,8 +189,12 @@ const BREAKING = new Set(['+', '−', '=', '≥', '≤', '<', '>', '≠', '≈',
 export function termItems(terms: readonly FormulaTerm[]): FormulaTerm[][] {
   const items: FormulaTerm[][] = []
   let current: FormulaTerm[] = []
+  let depth = 0
   for (const term of terms) {
-    if (term.kind === 'op' && BREAKING.has(term.text) && current.length > 0) {
+    const op = term.kind === 'op' ? term.text : ''
+    if (op === '(') depth++
+    if (op === ')') depth--
+    if (depth === 0 && BREAKING.has(op) && current.length > 0) {
       items.push(current)
       current = []
     }

@@ -4,6 +4,7 @@
  * ⚠ 四档「没有」一档都不许合并（规格 §2-P5），而「没有讲解的老运行」必须
  * 一个字不多地退回升级前的样子（§4.7）——这两条一旦破，界面上看着都很正常。
  */
+import '@/testing/katexDom'
 import type { ModelingNodeRun } from '@dt/contracts'
 import { DtModal } from '@dt/ui'
 import { mount } from '@vue/test-utils'
@@ -634,7 +635,9 @@ describe('④ 区的公式', () => {
   // ⚠ 这条是整个 ④ 区的入口：公式目录写好了却没有一处调它的话，两侧用例、
   // 契约闸与 typecheck 全绿，而屏幕上一条公式都没有
   it('线性拟合摆得出代入了系数的那一行整式', () => {
-    expect(opened().text()).toContain('ŷ=5+2·温度+3·负荷')
+    const row = opened().get('.dt-fx__row')
+    expect(row.get('math mover').text()).toBe('y^')
+    expect(row.get('.katex-html').text()).toContain('=5+2⋅温度+3⋅负荷')
   })
 
   it('代入态默认就是展开的，不用点一下才看得到', () => {
@@ -645,7 +648,7 @@ describe('④ 区的公式', () => {
   })
 
   it('符号态那一行也在，且与代入态不是同一串', () => {
-    expect(opened().text()).toContain('β₀')
+    expect(opened().get('.dt-fx__legend msub').text()).toBe('β0')
   })
 
   it('公式摆在 ④ 区里，不另起一个同名分区', () => {
