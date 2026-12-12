@@ -1,6 +1,6 @@
 # 建模管理与命令恢复接入
 
-接口版本 v1，文档版本 1.0，日期 2026-10-30。
+接口版本 v1，文档版本 1.1，更新日期 2026-12-12。
 
 本文补充 [全流程接入说明](MODELING_THIRD_PARTY_API.md)。路径均相对于 `/api/v1/platform`，使用 `Authorization: Bearer <账号 APIKey>`；成功业务码为 0，HTTP 状态码必须同时检查。需先完成本文末尾的迁移和版本升级步骤，不能据代码存在判断客户环境已经可用。
 
@@ -14,7 +14,9 @@
 |---|---|
 | `GET /modeling-instances` | `q` 名称/编码模糊匹配、`code` 精确编码、`template_id`、`latest_run_status`、`has_runs`、`archived` |
 | `GET /modeling-runs` | `instance_id`、兼容 `pipeline_id`、`q` 所属流水线名称/编码、创建人或运行 UUID、`status`、`created_at__gte`、`created_at__lt` |
-| `GET /modeling-model-versions` | `instance_id`、兼容 `pipeline_id`、`q` 版本名称/算法/说明或流水线名称/编码、`task`、`is_servable`、`archived`、`created_at__gte`、`created_at__lt` |
+| `GET /modeling-model-versions` | `instance_id`、兼容 `pipeline_id`、`q` 版本名称/算法/说明或流水线名称/编码、`task`、`is_servable`、`archived`、`folder_id`、`is_unfiled`、`created_at__gte`、`created_at__lt` |
+
+模型版本可按 `folder_id` 筛选文件夹，或用 `is_unfiled=true` 只看未归类版本。两者同时指定会返回 HTTP 400。
 
 `GET /modeling-deployments` 与 `GET /modeling-bindings` 未传 `page` 和 `size` 时保持 `data` 数组；显式传任一参数则返回 `{items,page,size,total}`，缺省的另一项取 `page=1`、`size=20`，页大小为 1–200。
 部署支持 `q` 服务名称/编码/说明、固定模型名称或流水线名称/编码，以及 `code` 精确编码、`model_version_id`、`instance_id`、`is_enabled` 组合过滤。不传过滤仍返回启用、停用及不可服务的全部部署，不能由前端把停用记录当不存在。`instance_id` 仅匹配真实模板实例，不能将普通设计流水线 UUID 冒充实例。
@@ -50,7 +52,7 @@ Authorization: Bearer <账号 APIKey>
 
 ## 3. 部署修订、换版与回滚
 
-部署输出增加整数 `revision`，存量部署有效初始值为 1。`PATCH /modeling-deployments/{deployment_id}` 新增可选 `expected_revision`；给出时在同一更新事务中检查，冲突返回 409。新客户端应提交修订号。旧客户端仍可省略修订号修改名称、配额或启停，包括表单回传当前版本的请求。此类修改不检查覆盖冲突。
+部署输出增加整数 `revision`，存量部署有效初始值为 1。`PATCH /modeling-deployments/{deployment_id}` 新增可选 `expected_revision`；给出时在同一更新事务中检查，冲突返回 409。新客户端应提交修订号。旧客户端仍可省略修订号修改名称、配额或启停，包括表单回传当前版本的请求。此类修改不检查覆盖冲突，成功响应带有 `Deprecation: true`。
 
 PATCH 选择不同版本时，必须提交当前修订号。签名变化需要显式确认。版本与同批元数据在同一事务生效，修订号只增加一次，切换历史可用于回滚。专用切换动作接受相同的换版条件。
 
@@ -71,7 +73,9 @@ Content-Type: application/json
 }
 ```
 
-需要 `modeling:publish`，成功 200 返回完整部署，`code` 保持不变。目标必须属于同一建模对象、任务类型相同、可服务且未归档。比较完整输入输出契约，包括类型、必填、默认值与时间要求；规则输出仍为通用 object 时，其冻结规则配置变化也要求确认，避免漏掉结果结构改变。签名改变时返回 409，调用方核对兼容性后才可显式提交 `is_signature_change_confirmed=true`。此确认不代表客户端已经完成适配。
+需要 `modeling:publish`，成功 200 返回完整部署，`code` 保持不变。目标必须属于同一建模对象、任务类型相同、可服务且未归档。服务端核对输入字段、类型、必填与缺值策略、时间要求、数据周期和输出定义。规则模型还要比较冻结的规则配置。签名不兼容时返回 409/41435，调用方核对兼容性后才可用新幂等键提交 `is_signature_change_confirmed=true`。
+
+当两个版本都能从冻结步骤核实同一字段使用均值填充，且其余契约相同时，重新训练得到的均值可以变化。手工固定值、缺值策略或无法核实来源的默认值变化仍需确认。仅调整回归预测后处理无需签名确认。换版后应重新读取签名，核对生效的默认值。
 
 `GET /modeling-deployments/{deployment_id}/switches?limit=100` 需要 `modeling:view`，返回游标集合。条目含 `id`、`deployment_id`、`deployment_code`、`from_model_version_id`、`to_model_version_id`、`revision`、`rollback_of_id`、`is_signature_change_confirmed`、`created_by_name`、`created_at`。版本引用与审计同事务保存。
 
@@ -95,6 +99,15 @@ Content-Type: application/json
 
 | operation | 对应请求 | resource_id |
 |---|---|---|
+| create_workflow_from_template | POST /modeling-templates/{id}:create-workflow | 模板 UUID |
+| import_pipeline | POST /modeling-pipelines:import | 不传 |
+| deploy_run | POST /modeling-runs/{id}:deploy | 运行 UUID |
+| create_pipeline_folder | POST /modeling-pipeline-folders | 不传 |
+| rename_pipeline_folder | PATCH /modeling-pipeline-folders/{id} | 工作流文件夹 UUID |
+| delete_pipeline_folder | DELETE /modeling-pipeline-folders/{id} | 工作流文件夹 UUID |
+| move_pipelines | POST /modeling-pipelines:move | 不传 |
+| create_model_folder | POST /modeling-model-versions/folders | 不传 |
+| rename_model_folder | PATCH /modeling-model-versions/folders/{id} | 模型版本文件夹 UUID |
 | create_instance | POST /modeling-instances | 不传 |
 | configure_instance | PUT /modeling-instances/{id}/configuration | 实例 UUID |
 | train_instance | POST /modeling-instances/{id}:train | 实例 UUID |
@@ -113,16 +126,24 @@ Content-Type: application/json
 | archive_version / restore_version | 版本归档 / 恢复 | 版本 UUID |
 | switch_deployment / rollback_deployment | 受控换版 / 回滚 | 部署 UUID |
 
-带键提交后保存响应头 `Modeling-Command-Id`。未带键仍执行正常写入，但不提供跨请求命令恢复保证。删除命令保留小型 `{id}` 回执用于核查，HTTP 成功及同键重放仍为 204、无响应体。取消命令提交成功不表示运行已进入终态。模板设计、通用流水线创建和公式绑定维护保留原有机制，不在此持久操作清单内。
+持久回执要求提交时携带幂等键。收到 `Modeling-Command-Id` 响应头时请保存。删除命令保留 `{id}` 回执用于核查，成功及同键重放均返回 HTTP 204，无响应体。旧入口 `DELETE /modeling-runs/{id}` 成功时不返回命令 ID，可用 `operation=delete_run`、运行 UUID 和原键核查。取消命令受理后仍需查询运行终态。
 
-确认删除先读取资源的 `/deletion-impact`，再提交预览的 `confirmation_token`。
+直接创建工作流和创建模板沿用通用幂等缓存。公式绑定的创建、修改和删除均未接入持久命令，超时后应读取绑定核对结果。整图配置和定时规则使用各自的修订号。
+
+确认删除前，用 `modeling:view` 权限读取工作流、运行或版本的 `GET …/deletion-impact`。
+核对 `run_count`、`version_count`、`switch_count`、`has_schedule` 和将下线的 `deployments`。
+若 `blocked_reason` 有值，先处理权限、在途运行、空调绑定或公式引用。确认范围后，将预览返回的 `confirmation_token` 放入 JSON 请求体提交给同一资源的 `POST …:delete`。
+删除运行或版本需要 `modeling:publish`。删除工作流需要 `modeling:manage`，涉及模型版本时还需要 `modeling:publish`。
 删除范围变化时返回 409/41446，需重新预览并确认。升级先执行新增产物清理队列的迁移，
 再部署 auth 路由规则和使用新锁顺序的 platform API 与 worker，最后开放确认删除并发布前端。
 删除成功后 worker 按批清理对象存储，失败项保留在队列中供后续认领。应用回滚须保留清理队列直到积压处理完成。
 
 按键找回：`GET /modeling-commands?operation=train_instance&resource_id={instance_id}`，并携带原 `Idempotency-Key`。按 ID 找回：`GET /modeling-commands/{command_id}`。两者需要 `modeling:view` 和该操作对应的管理、训练或发布权限，仅允许当前认证账号自己的记录；查询其他账号的记录返回 404。
-普通工作流用 `operation=run_pipeline` 找回运行命令。按 ID 查询新命令会显示实际入口；升级前的结果仍显示 `train_instance`。以旧操作名按键读取时保留旧标签。两个查询名指向同一笔训练预约；重试写请求应沿用原路径、请求体和键。未确认结果仍须查询核查。
-
+普通工作流用 `operation=run_pipeline&resource_id={pipeline_id}` 找回训练命令，按运行发布用
+`operation=deploy_run&resource_id={run_id}`，从模板创建用
+`operation=create_workflow_from_template&resource_id={template_id}`。
+同一账号、工作流 UUID 和幂等键下，`run_pipeline` 和 `train_instance` 可查到同一笔训练预约。写请求的指纹包含路径，跨入口复用同一个键会返回 409/41442。
+按 ID 查询新命令显示实际入口，旧结果保留原有操作名。重放写请求时沿用原路径、请求体和键。
 
 返回的 `data` 包括 `id/operation/resource_id/state/http_status/result/error/created_at/completed_at/trace_id/is_verification_required`。`result` 是原操作的 data，不含外层响应信封；`trace_id` 是原命令的排障标识，当前查询请求另有外层 trace。状态含义：
 
@@ -135,7 +156,7 @@ Content-Type: application/json
 | succeeded | 业务写入和结果已同事务提交；可按同键回放，不依赖 Redis 的 24 小时结果缓存 |
 | failed | 已知 4xx 拒绝且动作保存点已回滚，error 含原错误；重放仍返回该失败 |
 
-`succeeded` 表示管理写操作完成。对 `train_instance`，结果仍可能只是 HTTP 202 的 pending 运行，必须继续按 run_id 查询训练终态。通过编码人工核查实例时使用 `code=...&archived=all`，避免把已归档实例误当成从未创建。
+`succeeded` 表示管理写操作完成。对 `run_pipeline` 和 `train_instance`，结果仍可能只是 HTTP 202 的 pending 运行，必须继续按 run_id 查询训练终态。通过编码人工核查实例时使用 `code=...&archived=all`，避免把已归档实例误当成从未创建。
 
 处理中重放返回 409、错误码 41443，并带 `Retry-After: 1` 和命令 ID；这个等待头只指导查询/核查节奏，不授权自动重新执行未知写操作。查询 404 只证明当前账号及给定范围下没有命令记录，不能据此断定旧版本操作未生效。
 
@@ -145,13 +166,15 @@ Content-Type: application/json
 
 平台账号始终是认证主体。需要区分能管操作人时，由部署方将专用网关账号 UUID 配入 `PLATFORM_MODELING_TRUSTED_OPERATOR_ACCOUNTS`（JSON 数组，默认空），该账号才可传 `X-Modeling-Operator-Id`。值必须是 1–128 个无空白可打印 ASCII 字符，建议使用能管内部不可变 ID；重复请求头、非法标识或未授权账号均拒绝。
 
-外部标识是受信任网关的声明，不是平台用户，不授予额外权限，也不替换 `X-Auth-*`。上述 17 种管理命令的审计保留平台账号、外部操作人、操作、目标、命令关联、来源 IP 和 trace；审计与业务写入同事务保存，成功回放不产生第二次业务审计。模板/流水线设计、公式绑定等未列操作不因此自动获得此委托审计。模型调用日志独立记录认证账号、可选外部操作人和 trace，不记录完整特征输入或密钥；签名读取、鉴权和配额阶段的拒绝仍不属于已记录推理调用。
+外部标识是受信任网关的声明，授权仍以认证的平台账号为准。上述持久管理命令的审计保留平台账号、外部操作人、操作、目标、命令关联、来源 IP 和 trace。审计与业务写入同事务保存，成功回放不产生第二次业务审计。模型调用日志独立记录认证账号、可选外部操作人和 trace；调用统计覆盖实际记录的推理请求。
 
 当前仍为共享权限域，不按客户或创建者隔离模型。独立账号只分权限和配额，不能自动形成模型资源隔离。
 
 模型部署配额的 429 返回原统一错误信封和 `Retry-After: 60`；这是保守等待一个完整窗口。边缘 IP 限流是另一层机制，可能返回不同格式，不能假定边缘 429 也有此头。
 
 ## 6. 新错误与发布顺序
+
+按接口、HTTP 状态和业务码共同判断。下表的 41441、41442 适用于命令查询和写入。保存定时规则（`PUT /modeling-pipelines/{id}/schedule`）时，409/41441 表示修订冲突，400/41442 表示定时配置无效。
 
 | code | HTTP | 含义 |
 |---|---|---|
@@ -161,6 +184,8 @@ Content-Type: application/json
 | 41434 | 409 | 换版对象或任务不匹配 |
 | 41435 | 409 | 签名改变，需要明确确认 |
 | 41436 | 404 | 切换记录不存在或不属于当前部署 |
+| 41437 | 409 | 训练记录当前不可删除 |
+| 41438 | 409 | 创建重复部署，或发布时存在多个历史部署 |
 | 41441 | 404 | 当前账号的命令记录不存在 |
 | 41442 | 409 | 同一幂等键的参数指纹改变 |
 | 41443 | 409 | 已受理命令结果尚未确认 |
@@ -171,10 +196,12 @@ Content-Type: application/json
 1. `modeling_management_20261030`：归档字段、部署修订和切换记录的原子结构扩展。
 2. `modeling_management_idx_20261030`：管理查询与切换引用的独立并发索引。
 3. `modeling_commands_20261030`：命令、操作者审计和调用账号的原子结构扩展。
-4. `modeling_commands_idx_20261030`：命令审计的独立并发索引；当前链头。
+4. `modeling_commands_idx_20261030`：命令审计的独立并发索引。
+
+这些是管理接口的基础迁移。部署当前版本时继续执行后续迁移至该版本的平台迁移链头。
 
 结构阶段不进入 autocommit；其后的索引阶段先提交已完成的结构及对应迁移版本，再并发建索引。索引失败时部署停止，修复故障后显式重新执行 `upgrade head`，会从索引阶段续跑，先并发删除同名残留或无效索引再重建，不会重复增加表列。迁移不会自动重试。迁移不回填，不删除既有表列，存量 nullable revision 按 1 解释。
 
-扩展结构允许旧代码继续读取旧数据，但旧代码不能执行归档和新修订语义；归档功能启用后回滚必须使用理解新管理状态的兼容版本。旧代码也不支持服务格式 2.1，产生新格式模型后不得回退到不认识该格式的服务。数据库不随应用回滚，不能删除命令、归档或切换记录来“恢复”旧行为。
+扩展结构允许旧代码继续读取旧数据，但旧代码不能执行归档和新修订语义；归档功能启用后回滚必须使用理解新管理状态的兼容版本。生成含拟合默认值的 2.1 模型、含命名时区的 2.2 模型或带预测后处理的模型后，回滚版本的 API 和 worker 都必须支持已保存的推理格式及算子。数据库不随应用回滚，不能删除命令、归档或切换记录来“恢复”旧行为。
 
 相关边界见 [平台 ADR-0008](../server/services/platform-server/docs/adr/0008-建模归档保留身份并显式切换部署版本.md) 与 [平台 ADR-0009](../server/services/platform-server/docs/adr/0009-建模写命令持久预留且未知结果不自动重做.md)。
