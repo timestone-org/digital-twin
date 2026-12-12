@@ -378,7 +378,9 @@ describe('寻址串那一列', () => {
 describe('下发写值', () => {
   async function openWriteDialog(): Promise<VueWrapper> {
     const wrapper = await render()
-    await clickByText(wrapper, '写值')
+    const button = wrapper.get('button[aria-label="写值"]')
+    expect(button.find('svg').exists()).toBe(true)
+    await button.trigger('click')
     await flushPromises()
     return wrapper
   }
@@ -1004,7 +1006,9 @@ describe('操作反馈与实时有效性', () => {
         }),
     )
     const wrapper = await render()
-    await clickByText(wrapper, '写值')
+    const button = wrapper.get('button[aria-label="写值"]')
+    expect(button.find('svg').exists()).toBe(true)
+    await button.trigger('click')
     await flushPromises()
     await typeAndSubmit('42')
     await typeAndSubmit('43')
@@ -1099,7 +1103,9 @@ describe('紧凑点位卡片', () => {
       is_written: true,
     })
     const wrapper = await render()
-    await clickByText(wrapper, '写值')
+    const button = wrapper.get('button[aria-label="写值"]')
+    expect(button.find('svg').exists()).toBe(true)
+    await button.trigger('click')
     await flushPromises()
     await typeAndSubmit('42')
     expect(write).toHaveBeenCalledWith('p1', 42, expect.any(String))

@@ -11,6 +11,7 @@ import {
   DtCard,
   DtCheckbox,
   DtDataView,
+  DtIconButton,
   DtSwitch,
   DtSelect,
   DtTag,
@@ -366,13 +367,12 @@ watch(list.items, (rows) => {
               v-if="source.protocol === 'opcua'"
               :codes="[PERMISSION_CODES.collectOperate]"
             >
-              <DtButton
-                variant="ghost"
-                size="sm"
+              <DtIconButton
+                icon="send"
+                label="写值"
+                intent="primary"
                 @click="editing.openWrite(row)"
-              >
-                写值
-              </DtButton>
+              />
             </PermGuard>
             <PermGuard :codes="[PERMISSION_CODES.collectManage]">
               <DtButton
