@@ -84,10 +84,13 @@ interface DtDataViewSelection<TRow extends { id: string }> {
 
 ## 列表分页
 
-`DtDataView` 保留原有 `pagination` 页码配置，也提供 `#pagination` 插槽用于放置
-`DtCursorPager` 等后端游标控件；提供该插槽时不会同时渲染内置页码器。
-插槽内的分页根组件使用 `dt-data-view__pager` 类，保持翻页区域固定在列表底部。
-游标页序仅表示当前浏览位置，不应编造总页数或总记录数。
+列表统一使用 `DtPagination`。有总数时传 `page`、`size`、`total`，也可直接使用
+`DtDataView` 的 `pagination` 配置。固定条数时传 `:size-options="[size]"` 隐藏条数选择器。
+
+游标列表在 `#pagination` 插槽中使用 `DtPagination`，传 `page`、`size` 和
+`cursor="{ count, hasNext }"`。页码只覆盖可回放的历史页与有游标的下一页，不推算总数。
+由调用方处理 `update:page` 以重放已保存的游标。调整条数只触发 `update:size`，
+调用方使用新条数重新从首页查询。`DtCursorPager` 为仅支持前后翻页的兼容入口。
 
 ## 折叠分区
 
