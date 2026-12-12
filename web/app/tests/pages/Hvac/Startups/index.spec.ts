@@ -735,6 +735,42 @@ describe('事件列表', () => {
 })
 
 describe('翻页', () => {
+  it('通用分页器能按游标选页、跳回已访问页，改每页条数只重取一次首页', async () => {
+    const list = vi.mocked(hvac.listStartupEpisodes)
+    list
+      .mockResolvedValueOnce(cursor([episode()], 'C1'))
+      .mockResolvedValueOnce(cursor([episode()], 'C2'))
+      .mockResolvedValueOnce(cursor([episode()]))
+      .mockResolvedValueOnce(cursor([episode()], 'C1'))
+    const wrapper = await open()
+    await selectRoom()
+    const pager = wrapper.get('nav.dt-pagination[aria-label="开机事件翻页"]')
+    expect(pager.text()).not.toContain('共')
+    await click('2')
+    await click('3')
+    expect(pager.get('[aria-current="page"]').text()).toBe('3')
+    await click('1')
+    await click('下一页')
+    await pager.get('[aria-label="每页条数"]').trigger('click')
+    await flushPromises()
+    const option = [
+      ...document.querySelectorAll<HTMLElement>('[role="option"]'),
+    ].find((item) => item.textContent?.trim() === '50 条/页')
+    expect(option).toBeDefined()
+    option?.click()
+    await flushPromises()
+    expect(list.mock.calls.map(([, query]) => query?.after)).toEqual([
+      undefined,
+      'C1',
+      'C2',
+      undefined,
+      'C1',
+      undefined,
+    ])
+    expect(list.mock.calls.at(-1)?.[1]?.limit).toBe(50)
+    expect(pager.get('[aria-current="page"]').text()).toBe('1')
+  })
+
   it('下一页把游标原样带回，并**替换**当前页——DOM 里始终只有一页', async () => {
     vi.mocked(hvac.listStartupEpisodes)
       .mockResolvedValueOnce(cursor([episode()], 'CURSOR-1'))

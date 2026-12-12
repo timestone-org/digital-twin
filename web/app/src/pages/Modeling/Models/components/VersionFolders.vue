@@ -5,7 +5,14 @@ import type {
   ModelingVersionSummary,
 } from '@dt/contracts'
 import { PERMISSION_CODES } from '@dt/contracts'
-import { DtButton, DtInput, DtModal, DtSpinner, useToast } from '@dt/ui'
+import {
+  DtButton,
+  DtInput,
+  DtModal,
+  DtPagination,
+  DtSpinner,
+  useToast,
+} from '@dt/ui'
 import { computed, ref, watch } from 'vue'
 
 import {
@@ -35,9 +42,6 @@ const editing = ref<ModelingVersionFolder | 'new' | null>(null)
 const name = ref('')
 const busy = ref(false)
 const error = ref('')
-const nextPage = computed(
-  () => page.pager.value.page * page.pager.value.size < page.total.value,
-)
 
 watch(visible, (open) => {
   if (open) void page.reloadFromFirstPage()
@@ -210,25 +214,17 @@ async function pick(id: string | null, label: string): Promise<void> {
             </PermGuard>
           </li>
         </ul>
-        <div
-          v-if="page.pager.value.page > 1 || nextPage"
-          class="flex justify-end gap-2"
-        >
-          <DtButton
-            variant="ghost"
-            :disabled="page.loading.value || page.pager.value.page <= 1"
-            @click="void page.goToPage(page.pager.value.page - 1)"
-          >
-            上一页
-          </DtButton>
-          <DtButton
-            variant="ghost"
-            :disabled="page.loading.value || !nextPage"
-            @click="void page.goToPage(page.pager.value.page + 1)"
-          >
-            下一页
-          </DtButton>
-        </div>
+        <DtPagination
+          v-if="
+            page.total.value > page.pager.value.size ||
+            page.pager.value.page > 1
+          "
+          v-bind="page.pager.value"
+          :size-options="[page.pager.value.size]"
+          :disabled="page.loading.value || busy"
+          aria-label="模型文件夹分页"
+          @update:page="void page.goToPage($event)"
+        />
       </template>
     </div>
   </DtModal>

@@ -18,6 +18,7 @@ import type {
   DatasetTable,
 } from '@dt/contracts'
 
+import { DtPagination } from '@dt/ui'
 import * as dataset from '@/api/dataset'
 import { TransportError } from '@/api/client'
 import { WORKSPACE_PAGE_KEY } from '@/features/workspace/context'
@@ -299,6 +300,23 @@ describe('取数', () => {
     const wrapper = await render(['dataset:view'])
     expect(wrapper.text()).toContain('数据迁移带进来')
   })
+})
+
+it('数据行更换每页条数后丢弃旧游标，只请求一次首页', async () => {
+  const list = vi.mocked(dataset.listDatasetRecords)
+  list.mockResolvedValueOnce({ ...page(), next: 'older', has_more: true })
+  const wrapper = await render(['dataset:view'])
+  await button(wrapper, '下一页')?.trigger('click')
+  await flushPromises()
+  wrapper.getComponent(DtPagination).vm.$emit('update:size', 100)
+  await flushPromises()
+  expect(
+    list.mock.calls.map(([, query]) => [query?.limit, query?.after]),
+  ).toEqual([
+    [50, undefined],
+    [50, 'older'],
+    [100, undefined],
+  ])
 })
 
 describe('自动刷新', () => {

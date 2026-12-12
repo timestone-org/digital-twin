@@ -72,10 +72,11 @@ export const listReportRenders = (
   after?: string,
   templateId?: string,
   signal?: AbortSignal,
+  limit = 20,
 ) =>
   requestData<CursorPage<ReportRender>>(
     '/report-renders',
-    options({ query: { after, limit: 20, template_id: templateId }, signal }),
+    options({ query: { after, limit, template_id: templateId }, signal }),
   )
 export const getReportRender = (id: string, signal?: AbortSignal) =>
   requestData<ReportRenderDetail>(

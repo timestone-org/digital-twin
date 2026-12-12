@@ -91,7 +91,9 @@ it('原样传递游标、上一页重放入口，刷新保留当前页且不伪�
   expect(modeling.listModelingPipelines).not.toHaveBeenCalled()
   expect(wrapper.text()).toContain('后端工作流 r1')
   expect(wrapper.text()).toContain('第 1 页 · 本页 1 条')
-  expect(wrapper.findComponent({ name: 'DtPagination' }).exists()).toBe(false)
+  expect(
+    wrapper.get('nav.dt-pagination[aria-label="训练记录分页"]').text(),
+  ).not.toContain('共')
   list.mockResolvedValueOnce(page('r2', false))
   await button(wrapper, '下一页').trigger('click')
   await flushPromises()

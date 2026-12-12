@@ -11,6 +11,7 @@ import {
   DtCard,
   DtEmpty,
   DtInput,
+  DtPagination,
   DtSkeleton,
   DtTag,
   DtIconButton,
@@ -48,12 +49,6 @@ defineEmits<{
 /** 头上的计数跟分页器一样给总数；没给总数时退回本页条数。 */
 const count = computed(() => props.total ?? props.sources.length)
 const hasPages = computed(() => (props.total ?? 0) > (props.size ?? 100))
-const previousDisabled = computed(() => props.loading || (props.page ?? 1) <= 1)
-const nextDisabled = computed(
-  () =>
-    props.loading ||
-    (props.page ?? 1) * (props.size ?? 100) >= (props.total ?? 0),
-)
 </script>
 
 <template>
@@ -137,27 +132,16 @@ const nextDisabled = computed(
         </div>
       </div>
     </div>
-    <div
+    <DtPagination
       v-if="hasPages"
-      class="mt-3 flex items-center justify-between gap-2 text-xs"
-    >
-      <DtButton
-        variant="ghost"
-        size="sm"
-        :disabled="previousDisabled"
-        @click="$emit('page', (page ?? 1) - 1)"
-      >
-        上一页
-      </DtButton>
-      <span> 第 {{ page }} 页 · 共 {{ total }} 个 </span>
-      <DtButton
-        variant="ghost"
-        size="sm"
-        :disabled="nextDisabled"
-        @click="$emit('page', (page ?? 1) + 1)"
-      >
-        下一页
-      </DtButton>
-    </div>
+      class="mt-3 shrink-0"
+      aria-label="数据源分页"
+      :page="page ?? 1"
+      :size="size ?? 100"
+      :size-options="[size ?? 100]"
+      :total="count"
+      :disabled="loading"
+      @update:page="$emit('page', $event)"
+    />
   </DtCard>
 </template>

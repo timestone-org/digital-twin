@@ -17,14 +17,16 @@ import {
 
 const props = withDefaults(
   defineProps<{
-    /** 1 起的当前页。越界值会被收回范围内再渲染。 */
     page: number
-    size: number
-    total: number
+    /** 游标列表省略 size 时仅显示前后页。 */
+    size?: number
+    total?: number
+    cursor?: { count: number; hasNext: boolean; hasPrev?: boolean }
+    disabled?: boolean | undefined
     sizeOptions?: readonly number[] | undefined
     ariaLabel?: string | undefined
   }>(),
-  { sizeOptions: () => DT_PAGE_SIZE_OPTIONS, ariaLabel: '分页' },
+  { total: 0, sizeOptions: () => DT_PAGE_SIZE_OPTIONS, ariaLabel: '分页' },
 )
 
 const emit = defineEmits<{
@@ -32,8 +34,13 @@ const emit = defineEmits<{
   'update:size': [value: number]
 }>()
 
-const count = computed(() => pageCount(props.total, props.size))
-const current = computed(() => clampPage(props.page, count.value))
+// 游标只覆盖可回放的历史页和有入口的下一页。
+const lastReachable = computed(() =>
+  props.cursor
+    ? Math.max(1, props.page) + Number(props.cursor.hasNext)
+    : pageCount(props.total, props.size ?? 0),
+)
+const current = computed(() => clampPage(props.page, lastReachable.value))
 
 /**
  * 入参越界时把修正回吐给父组件。
@@ -48,17 +55,24 @@ watch(
   },
   { immediate: true },
 )
-const items = computed(() => buildPageItems(current.value, count.value))
-const hasPrev = computed(() => current.value > 1)
-const hasNext = computed(() => current.value < count.value)
+const items = computed(() =>
+  props.size === undefined
+    ? []
+    : buildPageItems(current.value, lastReachable.value),
+)
+const hasPrev = computed(() => props.cursor?.hasPrev ?? current.value > 1)
+const hasNext = computed(() => current.value < lastReachable.value)
 
 const summary = computed(() => {
-  if (props.total <= 0) return '共 0 条'
+  if (props.cursor)
+    return `第 ${current.value} 页 · 本页 ${props.cursor.count} 条`
+  if (props.total <= 0 || props.size === undefined) return '共 0 条'
   const range = itemRange(current.value, props.size, props.total)
   return `第 ${range.from}–${range.to} 条，共 ${props.total} 条`
 })
 
 const sizeChoices = computed<DtSelectOption[]>(() => {
+  if (props.size === undefined) return []
   // 当前档不在备选里就补进去，否则下拉显示的是 placeholder，看着像没设过每页条数
   const values = props.sizeOptions.includes(props.size)
     ? [...props.sizeOptions]
@@ -70,7 +84,9 @@ const sizeChoices = computed<DtSelectOption[]>(() => {
 })
 
 function go(page: number): void {
-  if (page < 1 || page > count.value || page === current.value) return
+  if (props.disabled || page === current.value || page > lastReachable.value)
+    return
+  if (page < 1 && !props.cursor?.hasPrev) return
   emit('update:page', page)
 }
 
@@ -81,7 +97,10 @@ function go(page: number): void {
  * @param value DtSelect 抛回的字符串取值
  */
 function onSize(value: string): void {
-  emit('update:page', 1)
+  if (props.disabled || !sizeChoices.value.some((item) => item.value === value))
+    return
+  // 游标由调用方按新条数重建，先发页码会用旧条数重复请求首页。
+  if (!props.cursor) emit('update:page', 1)
   emit('update:size', Number(value))
 }
 </script>
@@ -95,7 +114,7 @@ function onSize(value: string): void {
         variant="ghost"
         intent="neutral"
         size="sm"
-        :disabled="!hasPrev"
+        :disabled="disabled || !hasPrev"
         @click="go(current - 1)"
       >
         上一页
@@ -105,6 +124,7 @@ function onSize(value: string): void {
         <DtButton
           v-if="item.kind === 'page'"
           class="dt-pagination__page"
+          :disabled="disabled"
           size="sm"
           :variant="item.page === current ? 'soft' : 'ghost'"
           :intent="item.page === current ? 'primary' : 'neutral'"
@@ -120,7 +140,7 @@ function onSize(value: string): void {
         variant="ghost"
         intent="neutral"
         size="sm"
-        :disabled="!hasNext"
+        :disabled="disabled || !hasNext"
         @click="go(current + 1)"
       >
         下一页
@@ -128,6 +148,8 @@ function onSize(value: string): void {
     </div>
 
     <DtSelect
+      v-if="sizeChoices.length > 1"
+      :disabled="disabled"
       class="dt-pagination__size"
       size="sm"
       :model-value="String(size)"

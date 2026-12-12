@@ -51,6 +51,7 @@ const units = useRacedFetch()
 const curve = useEpisodeCurve()
 
 const roomUnits = ref<AcUnit[]>([])
+const episodeSize = ref(EPISODE_PAGE_SIZE)
 const outcome = ref('')
 const combination = ref('')
 const excluding = ref<EpisodeRow | null>(null)
@@ -70,7 +71,7 @@ const batchPolling = useBusyPolling(() => batches.load(), BATCH_POLL_MS)
 const episodes = useCursorPages(
   (after) =>
     hvac.listStartupEpisodes(picker.roomId.value, {
-      limit: EPISODE_PAGE_SIZE,
+      limit: episodeSize.value,
       outcome: outcome.value || undefined,
       running_set: combination.value || undefined,
       ...(after === null ? {} : { after }),
@@ -216,7 +217,7 @@ watch(
   },
 )
 // 换车间作废房间时组合也跟着清空，这时没有房间可取
-watch([outcome, combination], () => {
+watch([outcome, combination, episodeSize], () => {
   if (picker.roomId.value !== '') void episodes.reload()
 })
 watch(serial, loadCurve)
@@ -312,11 +313,11 @@ onMounted(() => {
               :rows="rows"
               :loading="episodes.loading.value"
               :page="episodes.pageNumber.value"
-              :has-prev="episodes.hasPrev.value"
+              :size="episodeSize"
               :has-next="episodes.hasNext.value"
               :error="episodes.problem.value"
-              @prev="episodes.prev"
-              @next="episodes.next"
+              @update:page="episodes.goToPage"
+              @update:size="episodeSize = $event"
               @retry="episodes.reload"
               @inspect="onInspect"
               @exclude="excluding = $event"

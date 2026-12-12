@@ -10,7 +10,7 @@
  */
 import type { DtDataColumn } from '@dt/contracts'
 import { PERMISSION_CODES } from '@dt/contracts'
-import { DtCursorPager, DtDataView, DtIconButton, DtTag } from '@dt/ui'
+import { DtDataView, DtIconButton, DtPagination, DtTag } from '@dt/ui'
 
 import PermGuard from '@/components/PermGuard.vue'
 import type { EpisodeRow } from '../scripts/startupView'
@@ -37,14 +37,14 @@ const props = defineProps<{
   loading: boolean
   /** 1 起的页序；没有总数，所以只报到这里。 */
   page: number
-  hasPrev: boolean
+  size: number
   hasNext: boolean
   error: string | null
 }>()
 
 const emit = defineEmits<{
-  prev: []
-  next: []
+  'update:page': [page: number]
+  'update:size': [size: number]
   retry: []
   inspect: [row: EpisodeRow]
   exclude: [row: EpisodeRow]
@@ -133,18 +133,18 @@ const emit = defineEmits<{
           </PermGuard>
         </div>
       </template>
+      <template #pagination>
+        <DtPagination
+          class="dt-data-view__pager shrink-0"
+          aria-label="开机事件翻页"
+          :page="props.page"
+          :size="props.size"
+          :cursor="{ count: props.rows.length, hasNext: props.hasNext }"
+          :disabled="props.loading"
+          @update:page="emit('update:page', $event)"
+          @update:size="emit('update:size', $event)"
+        />
+      </template>
     </DtDataView>
-
-    <DtCursorPager
-      class="shrink-0"
-      aria-label="开机事件翻页"
-      :page="props.page"
-      :count="props.rows.length"
-      :has-prev="props.hasPrev"
-      :has-next="props.hasNext"
-      :loading="props.loading"
-      @prev="emit('prev')"
-      @next="emit('next')"
-    />
   </div>
 </template>
