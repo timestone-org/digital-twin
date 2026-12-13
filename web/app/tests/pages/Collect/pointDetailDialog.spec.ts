@@ -72,6 +72,9 @@ it('陈旧读数有完整日期，关闭历史记录后仍可查旧历史', asyn
     },
   })
   await flushPromises()
+  expect(wrapper.text()).toContain('连接状态上报')
+  expect(wrapper.text()).toContain('查询于')
+  expect(wrapper.text()).toContain('距今')
   expect(wrapper.text()).toContain('陈旧')
   expect(wrapper.text()).toContain('2026')
   expect(wrapper.text()).toContain('仍可查看此前已保存的历史')
@@ -191,4 +194,51 @@ it('换点时丢弃迟到归档，读取失败后可以单独重试', async () =
   await wrapper.get('[aria-label="刷新归档记录"]').trigger('click')
   await flushPromises()
   expect(wrapper.text()).toContain('尚无保留的归档记录')
+})
+
+it('稳定订阅走心跳，轮询间隔超限、掉线和错误分别说明', async () => {
+  const { sampleEvidence } =
+    await import('@/pages/Collect/scripts/sampleEvidence')
+  const input = {
+    point,
+    source: { is_enabled: true, read_mode: 'subscribe' as const },
+    sample: {
+      state: 'ok' as const,
+      quality: 'good' as const,
+      value: 0,
+      timestampMs: 1000,
+    },
+  }
+  expect(sampleEvidence(input, 3601000)).toMatchObject({
+    stale: false,
+    age: '距今 1 小时 0 分钟',
+  })
+  expect(
+    sampleEvidence(
+      { ...input, source: { read_mode: 'poll', poll_interval_ms: 3000 } },
+      11000,
+    ),
+  ).toMatchObject({ stale: true, age: '距今 10 秒' })
+  expect(sampleEvidence({ ...input, stale: true }, 62000).reason).toContain(
+    '缺少心跳',
+  )
+  expect(
+    sampleEvidence(
+      { ...input, sample: { ...input.sample, state: 'stale' } },
+      2000,
+    ).reason,
+  ).toContain('采集端')
+  expect(
+    sampleEvidence({ ...input, source: { is_enabled: false } }, 2000).reason,
+  ).toContain('停用')
+  expect(
+    sampleEvidence(
+      { ...input, sample: { state: 'error', errorMessage: 'offline' } },
+      2000,
+    ).reason,
+  ).toContain('读取失败')
+  expect(
+    sampleEvidence({ ...input, sample: undefined }, 2000).reason,
+  ).toContain('等待')
+  expect(sampleEvidence(input, 900).age).toContain('时钟')
 })

@@ -105,6 +105,22 @@ async function remove(
   })
 }
 
+async function previewDashboard(
+  router: Router,
+  ctx: ActionContext,
+  id: string,
+): Promise<void> {
+  ctx.busyDashboardId.value = id
+  ctx.busyLabel.value = '正在打开大屏…'
+  try {
+    await router.push({ name: 'dashboard-view', params: { dashboardId: id } })
+  } catch (error) {
+    ctx.toast.error(describeError(error))
+  } finally {
+    if (ctx.busyDashboardId.value === id) ctx.busyDashboardId.value = null
+  }
+}
+
 function goTo(router: Router, name: string, dashboardId: string): void {
   void router.push({ name, params: { dashboardId } })
 }
@@ -145,7 +161,8 @@ export function useCardActions(onChanged: () => Promise<void>): CardActions {
     confirmTransfer,
     busyDashboardId: context.busyDashboardId,
     busyLabel: context.busyLabel,
-    preview: (dashboard) => goTo(router, 'dashboard-view', dashboard.id),
+    preview: (dashboard) =>
+      void previewDashboard(router, context, dashboard.id),
     edit: (dashboard) => goTo(router, 'dashboard-editor', dashboard.id),
     duplicate: (dashboard) => {
       transfer.value = { operation: 'copy', dashboard }

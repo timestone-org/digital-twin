@@ -35,11 +35,12 @@ export function onDashboardThumbnailSaved(
  */
 export async function getDashboardThumbnail(
   dashboardId: string,
+  signal?: AbortSignal,
 ): Promise<DashboardThumbnail | null> {
   try {
     const wire = await requestData<DashboardThumbnailWire>(
       `/dashboards/${dashboardId}/thumbnail`,
-      onPlatform(),
+      onPlatform({ signal, timeoutMs: 60_000 }),
     )
     return toThumbnail(wire)
   } catch (error) {

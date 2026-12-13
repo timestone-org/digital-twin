@@ -5,10 +5,11 @@
  * ⚠ 一个项目下几十张卡片同时挂载，不懒加载就是几十个并发请求外加几十份
  * data URL 常驻内存。observer 在卸载与命中之后都要 disconnect。
  */
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { inject, computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { DtIcon } from '@dt/ui'
 
 import { getDashboardThumbnail } from '@/api/dashboardThumbnail'
+import { CARD_IMAGE } from '../scripts/thumbnailCache'
 import { placeholderBlocks } from '../scripts/thumbnailPlaceholder'
 
 // ⚠ 缺省必须显式给 true：可选的布尔 prop 不传时会被强转成 false，于是所有
@@ -16,6 +17,7 @@ import { placeholderBlocks } from '../scripts/thumbnailPlaceholder'
 const props = withDefaults(
   defineProps<{
     dashboardId: string
+    version?: string
     /** 列表报的有没有存过图；false 时直接画占位不去取。缺省 = 不知道，照常取。 */
     hasThumbnail?: boolean
   }>(),
@@ -25,6 +27,7 @@ const props = withDefaults(
 /** 提前一屏开始取图，滚动到位时图已经在了。 */
 const PRELOAD_MARGIN = '160px'
 
+const cached = inject(CARD_IMAGE, null)
 const rootEl = ref<HTMLElement | null>(null)
 const imageUrl = ref<string | null>(null)
 const isLoading = ref(true)
@@ -38,9 +41,11 @@ async function load(): Promise<void> {
   if (hasStarted) return
   hasStarted = true
   try {
-    const thumbnail = await getDashboardThumbnail(props.dashboardId)
+    const data = cached
+      ? await cached(props.dashboardId, props.version ?? '')
+      : (await getDashboardThumbnail(props.dashboardId))?.data
     // ⚠ await 之后组件可能已经卸载：再写响应式状态会在死实例上触发更新
-    if (isAlive) imageUrl.value = thumbnail?.data ?? null
+    if (isAlive) imageUrl.value = data ?? null
   } catch {
     // 取不到图不是错误态，画占位就行——错误在这里弹一排 toast 才是灾难
     if (isAlive) imageUrl.value = null

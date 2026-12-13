@@ -15,6 +15,8 @@ const props = withDefaults(
     projects: readonly ProjectSummary[]
     selectedProjectId: string | null
     /** 能不能建项目与改项目名（`dashboard:manage`）。 */
+    pending?: boolean
+    failed?: boolean
     canManage?: boolean
   }>(),
   { canManage: false },
@@ -49,7 +51,9 @@ function onRenamed(projectId: string, name: string): void {
       >
         <DtIcon name="folder" :size="13" />
         项目
-        <span class="text-text-disabled">{{ projects.length }}</span>
+        <span class="text-text-disabled">{{
+          pending || failed ? '—' : projects.length
+        }}</span>
       </p>
       <DtButton
         v-if="canManage"
@@ -68,7 +72,7 @@ function onRenamed(projectId: string, name: string): void {
         v-if="projects.length === 0"
         class="px-3 py-6 text-center text-xs text-text-disabled"
       >
-        暂无项目
+        {{ pending ? '正在加载项目…' : failed ? '项目列表不可用' : '暂无项目' }}
       </p>
 
       <TransitionGroup name="project-row">

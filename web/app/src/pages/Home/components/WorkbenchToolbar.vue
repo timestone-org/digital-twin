@@ -18,6 +18,7 @@ const props = defineProps<{
   page?: number
   matches?: number
   busy?: boolean
+  failed?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -36,6 +37,7 @@ const SETTINGS_CODES = [
 const MANAGE_CODES = [PERMISSION_CODES.dashboardManage]
 
 const summary = computed(() => {
+  if (props.failed) return '大屏数量暂不可用'
   if (props.busy) return '正在加载大屏…'
   if (props.search.trim() && props.matches !== undefined)
     return `匹配 ${props.matches} / 全部 ${props.project?.dashboardCount ?? props.total}`

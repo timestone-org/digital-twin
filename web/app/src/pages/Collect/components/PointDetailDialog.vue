@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** @fileoverview 点位实时状态、采集配置与历史趋势的只读详情。 */
-import { computed } from 'vue'
+import { computed, ref, watch, onBeforeUnmount } from 'vue'
 import { RouterLink } from 'vue-router'
 import { pointTrendTo } from '@/features/trend/trendLink'
 import type {
@@ -22,11 +22,13 @@ import { qualityLabel, formatPointValue } from '../scripts/liveFormat'
 import PointArchiveEvidence from './PointArchiveEvidence.vue'
 import SourceStateTag from './SourceStateTag.vue'
 import { HISTORY_WINDOWS, usePointHistory } from '../scripts/usePointHistory'
+import { sampleEvidence } from '../scripts/sampleEvidence'
 import PointValueCell from './PointValueCell.vue'
 
 const props = defineProps<{
   point: CollectPoint | null
-  source: Pick<CollectSource, 'is_enabled' | 'runtime'>
+  source: Pick<CollectSource, 'is_enabled' | 'runtime'> &
+    Partial<Pick<CollectSource, 'read_mode' | 'poll_interval_ms'>>
   lastGood: PointReadingSample | undefined
   sample: PointSample | undefined
   stale: boolean
@@ -49,6 +51,21 @@ const sampleTime = computed(() =>
     ? formatTimestampMs(props.sample.timestampMs)
     : '—',
 )
+const now = ref(Date.now())
+const stopClock = watch(
+  pointRef,
+  (point, _, cleanup) => {
+    if (!point) return
+    now.value = Date.now()
+    const timer = setInterval(() => {
+      now.value = Date.now()
+    }, 1000)
+    cleanup(() => clearInterval(timer))
+  },
+  { immediate: true },
+)
+onBeforeUnmount(stopClock)
+const evidence = computed(() => sampleEvidence(props, now.value))
 const aggregateOptions = [
   { value: 'avg', label: '平均值' },
   { value: 'max', label: '最大值' },
@@ -74,11 +91,14 @@ const aggregateOptions = [
             v-if="source.runtime.updated_at"
             class="text-xs text-text-secondary"
           >
-            上报于 {{ formatDateTime(source.runtime.updated_at) }}
+            连接状态上报于 {{ formatDateTime(source.runtime.updated_at) }}
           </span>
         </DtField>
         <DtField label="当前读数"
-          ><PointValueCell :sample="sample" :unit="point.unit" :stale="stale"
+          ><PointValueCell
+            :sample="sample"
+            :unit="point.unit"
+            :stale="evidence.stale"
         /></DtField>
         <DtField label="最近有效采样">
           <span v-if="lastGood" class="text-sm">
@@ -90,8 +110,12 @@ const aggregateOptions = [
         </DtField>
       </div>
       <dl class="grid grid-cols-[6rem_minmax(0,1fr)] gap-2 text-sm">
-        <dt>完整采样时间</dt>
-        <dd class="m-0">{{ sampleTime }}</dd>
+        <dt>最近采样</dt>
+        <dd class="m-0">完整采样时间 {{ sampleTime }} · {{ evidence.age }}</dd>
+        <dt>判断依据</dt>
+        <dd class="m-0" :class="{ 'text-state-warning': evidence.stale }">
+          {{ evidence.reason }}
+        </dd>
         <dt>归档配置</dt>
         <dd class="m-0">
           {{ point.archive_enabled ? '已开启记录' : '未开启记录' }}

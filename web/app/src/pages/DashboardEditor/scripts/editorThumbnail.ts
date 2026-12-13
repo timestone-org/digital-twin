@@ -17,6 +17,7 @@ import {
 } from 'vue'
 
 import { saveDashboardThumbnail } from '@/api/dashboardThumbnail'
+import { compactThumbnail } from './compactThumbnail'
 import EditorPreview from '../components/EditorPreview.vue'
 
 const THUMBNAIL_SIZE_PX = 640
@@ -133,7 +134,10 @@ export function useEditorThumbnail(
         if (captures.get(dashboard.id) !== work) return
         try {
           const url = await renderThumbnail(dashboard, context)
-          await saveDashboardThumbnail(dashboard.id, url)
+          await saveDashboardThumbnail(
+            dashboard.id,
+            await compactThumbnail(url),
+          )
         } catch {
           // 保留已有缩略图，整屏保存已成功。
         }
