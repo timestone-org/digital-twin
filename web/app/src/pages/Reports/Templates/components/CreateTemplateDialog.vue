@@ -4,6 +4,7 @@ import { ref } from 'vue'
 import { DtButton, DtInput, DtNotice, DtModal } from '@dt/ui'
 import type { ReportTemplate } from '@dt/contracts'
 import * as api from '@/api/reports'
+import { useFormDirty } from '@/composables/useFormDirty'
 import { describeError } from '@/composables/useAsyncList'
 import { blankReport } from '../../scripts/reportDocument'
 const isOpen = defineModel<boolean>({ required: true })
@@ -11,6 +12,7 @@ defineProps<{ forSchedule?: boolean }>()
 const emit = defineEmits<{ created: [template: ReportTemplate] }>()
 const name = ref('')
 const code = ref('')
+const { isDirty } = useFormDirty([name, code], () => isOpen.value)
 const error = ref('')
 const codeError = ref('')
 const isSaving = ref(false)
@@ -41,7 +43,12 @@ async function create(): Promise<void> {
 }
 </script>
 <template>
-  <DtModal v-model="isOpen" :close-on-backdrop="!isSaving" title="新建报告模板">
+  <DtModal
+    v-model="isOpen"
+    :dirty="isDirty"
+    :close-on-backdrop="!isSaving"
+    title="新建报告模板"
+  >
     <div class="flex flex-col gap-3">
       <DtInput v-model="name" label="报告名称" size="sm" />
       <DtInput
