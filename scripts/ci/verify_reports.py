@@ -37,6 +37,10 @@ def verify_backend(
     partitions: dict[str, list[list[str]]] = defaultdict(list)
     timings: dict[str, dict[str, float]] = defaultdict(dict)
     shards = backend_plan(profile, suites)
+    if suites and len(shards) == 1 and shards[0].suite == "rest":
+        _normalize_rest_download(
+            reports, backend_folder(attempt, shards[0]), suites
+        )
     verify_folders(
         reports, {backend_folder(attempt, shard) for shard in shards}
     )
@@ -61,6 +65,25 @@ def verify_backend(
 def backend_folder(attempt: str, shard: Shard) -> str:
     """后端作业的产物目录。Args: attempt, shard。"""
     return f"backend-{attempt}-{shard.suite}-{shard.index}"
+
+
+def _normalize_rest_download(
+    reports: Path, folder_name: str, suites: set[str]
+) -> None:
+    """统一单个 rest 制品的解压目录。Args: reports, folder_name, suites。"""
+    folder = reports / folder_name
+    if folder.is_dir():
+        return
+    # download-artifact 仅匹配一个制品时可能把 XML 直接解压到根目录。
+    entries = list(reports.iterdir())
+    expected = {f"{suite}-coverage.xml" for suite in suites}
+    if {entry.name for entry in entries} != expected or any(
+        not entry.is_file() or not entry.stat().st_size for entry in entries
+    ):
+        raise ValueError(f"测试分片产物不齐全或重复：{reports}")
+    folder.mkdir()
+    for entry in entries:
+        entry.rename(folder / entry.name)
 
 
 def verify_folders(reports: Path, expected: set[str]) -> None:
