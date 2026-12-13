@@ -79,7 +79,7 @@
 
 ### 2.3 点位身份：`node_key`
 
-⚠ **本仓的点位身份是 `node_key = {source_id}:{point_code}`**（`server/domain/timeseries/node_key.py`），
+⚠ **本仓的点位身份是 `node_key = {source_id}:{point_code}`**（`server/domain/timeseries/src/timeseries/node_key.py`），
 不是「服务器 + NodeId」那种协议寻址串。台账的点位汇总列绑的就是这个串，与大屏绑定、
 点位历史读侧完全同一套口径。
 
@@ -87,8 +87,7 @@
 
 ### 2.4 可重新汇总的范围 = 点位历史的保留期
 
-台账行一旦写出就是快照。**比点位历史保留期更早的桶重新汇总不出来**——原始样本已被清理，
-重算只会得到一整段空行。界面必须明说这条边界（§7），回填也会据此 clamp（§14.3）。
+台账行是写出时的快照。回填按绑定点位中最短的有限保留期限制读取范围（§14.3）。这是[回填计划](../server/services/platform-server/src/platform_server/apps/dataset/services/backfill_plan.py)的边界，不能据此推断更早的原始样本已被删除。见[点位历史归档](COLLECT_DESIGN.md#6-归档表)。
 
 ## 3. 决策记录（已拍板）
 
@@ -141,13 +140,13 @@ CSV 导出——一律走它，出参里的 `values` **已经是 effective**，�
 
 > ⚠ 这是与参考实现的一处**有意偏离**：那边这条自动化只在前端做，绕开界面就拿不到。
 
-### D6 调度：向前算扫原始表，回填走连续聚合，每 tick 重算最近 2 桶
+### D6 向前采集和历史回填均读原始表
 
 - 向前采集只读原始表——刚关闭的桶在连续聚合里**还没有**，不是慢是没有；
 - 回填在参考实现里可以吃连续聚合的快路，**本仓没有那张视图**，故只走原始表（§14.4）；
 - 每 tick 额外重算最近 `RECOMPUTE_TAIL_BUCKETS` 个已关闭的桶，兜住迟到数据。
 
-### D7 保留期：点位历史按全局配置，台账默认永久
+### D7 点位回填下界与台账行保留期分别配置
 
 `dataset_tables.retention_days` 为 `null` 即永久。夜间清理任务消费它（§15），**默认关**。
 
@@ -1294,7 +1293,7 @@ contextvars 不跨任务传播，不绑就取到一串全零。
 
 ### 13.2 运行参数：`dataset` 分组
 
-界面路径 `GET/PUT/POST /api/v1/platform/dataset-tables/runtime-params[/{section}][:reset]`，
+界面读取 `GET /api/v1/platform/dataset-tables/runtime-params`，更新用 `PUT /api/v1/platform/dataset-tables/runtime-params/{section}`，重置用 `POST /api/v1/platform/dataset-tables/runtime-params/{section}:reset`，
 读用 `dataset:view`，写用 `dataset:manage`。
 
 ⚠ 挂在 `dataset-tables/` 之下而不是另起一个顶层资源段：闸 1 的规则表在 **auth-server**，
@@ -1404,7 +1403,7 @@ POST → 取运行参数有效值 + 保留期下界 → 定计划（三道 clamp
 
 | clamp | 口径 | 为什么 |
 |---|---|---|
-| 保留期下界 | `now − min(绑定点位的 archive_retention_days)`，边界桶**向上**取整 | 更早的原始样本已被清理，重算只会得到空行（§2.4）。向上取整是因为跨在边界上的桶只剩半桶样本，折算出来是个**错的数**，而它一旦写出去就永久留在台账里 |
+| 保留期下界 | `now − min(绑定点位的 archive_retention_days)`，边界桶**向上**取整 | 不依赖保留范围以外的样本。排除横跨下界的桶，避免部分样本产生错误汇总（§2.4） |
 | 尾部避让 | `min(最后一个已关闭的桶, 采集器下一拍的起点) − 1 个桶` | 两边同时写同一行只会互相覆盖。⚠ 采集器从**水位**往下算，不是从最后一个已关闭的桶：开关关了很久的表，它的射程整段压在过去 |
 | 桶数上限 | 20 万个桶（= `MAX_RECOMPUTE_ROWS`），留**较新**的那一段 | 补出来的行紧接着就要重算，两个上限不一致的话，多出来的那一截会写出行却永远没有公式值 |
 

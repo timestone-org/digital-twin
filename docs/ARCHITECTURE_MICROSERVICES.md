@@ -24,8 +24,8 @@
 |---|---|---|---|---|
 | OPC UA 连接、订阅、采样、归档 | **工控网** | PLC 分片，单活 | 高：重复会话击穿 PLC 会话上限 | 独立服务 |
 | 对上位系统暴露 opc.tcp 端点 | 独占宿主机端口段 | 不水平扩，单活 | 中：重启期间端点整体不可用 | 独立服务 |
-| 报告渲染 / 台账重算回填 / 建模训练 / 3D 拆分 | 无 | 队列深度、CPU 核 | 高：OOM 拖垮 API | 独立进程角色 |
-| 看板实时发布 | 无 | 活跃看板数 | 中 | 独立进程角色 |
+| 报告渲染 / 台账重算回填 / 建模训练 / 3D 模型压缩 | 无 | 队列深度、CPU 核 | 高：OOM 拖垮 API | 独立进程角色 |
+| 大屏实时发布 | 无 | 活跃大屏数 | 中 | 独立进程角色 |
 | WebSocket 连接与扇出 | 无 | 连接数 | 中 | 独立服务 |
 | 认证与授权判定 | 无 | QPS，且是全站前置 | 高：挂了全站不可用 | 独立服务 |
 | 组态大屏 / 点位配置 / 台账 / 报告 / 素材的查询与 CRUD | 无 | QPS | 低 | 同一个无状态 API 服务 |
@@ -51,23 +51,25 @@
 
 ### 2.2 部署单元（12 个，含可选服务）
 
+名称对应[含 AI 编排](../docker/compose.yml)。表中扩缩策略描述可采用的部署方式，Compose 默认不创建 HPA，也不会自动为采集器启动热备。一次性作业和外部存储不计入应用单元。
+
 | # | 部署单元 | 代码单元 | 角色 | 副本策略 |
 |---|---|---|---|---|
 | 1 | `edge-gateway` | `docker/nginx` | — | 边缘，1–2 |
 | 2 | `auth-server` | auth-server | api | HPA（QPS） |
 | 3 | `realtime-hub` | realtime-hub | hub | 按连接数 |
-| 4 | `collector` | collector-server | leader | **单活 + 热备**（租约竞选，`replicas: 2`） |
+| 4 | `collector-server` | collector-server | collector | **单活，可另启热备**（Redis 租约竞选） |
 | 5 | `opcua-server` | opcua-server | api | **单活无热备**（`replicas: 1`，端口独占，不做租约竞选，见 [ADR-0006](adr/0006-opcua服务端独立成代码单元.md)） |
-| 6 | `platform-api` | platform-server | `api` | HPA（QPS），**完全无状态** |
+| 6 | `platform-server` | platform-server | `api` | HPA（QPS），**完全无状态** |
 | 7 | `platform-worker` | platform-server | `worker` | HPA（队列深度） |
 | 8 | `platform-publisher` | platform-server | `publisher` | **单活**（租约） |
 | 9 | `ai-assistant` | ai-assistant | api | HPA |
-| 10 | `knowledge-api` | knowledge-server | `api` | HPA（QPS），**完全无状态** |
+| 10 | `knowledge-server` | knowledge-server | `api` | HPA（QPS），**完全无状态** |
 | 11 | `knowledge-worker` | knowledge-server | `worker` | HPA（队列深度） |
 | 12 | `hierarchy-server` | hierarchy-server | `api` | 可选安装，按 QPS 扩缩 |
-| — | `migrate` | 各服务 | one-shot | 部署前 Job |
+| — | `database-migrate` | server/deploy | one-shot | 启动前按属主执行迁移和种子 |
 
-`platform-publisher` 与 `platform-worker` 可以合成一个进程（`ROLE=worker,publisher`）省一份内存。一旦实测批任务的 CPU 抖动把推送延迟拉高就拆开——两者是同一镜像换启动参数，拆分成本接近零。
+同一服务的多个角色复用镜像，每个进程只选一个角色。平台通过 `PLATFORM_APP_ROLE` 选择 `api`、`worker` 或 `publisher`，知识库通过 `KNOWLEDGE_APP_ROLE` 选择 `api` 或 `worker`。见[平台入口](../server/services/platform-server/src/platform_server/__main__.py)与[迁移调度](adr/0058-数据库迁移由单一部署作业调度.md)。
 
 ---
 
@@ -75,7 +77,7 @@
 
 ### 3.1 `edge-gateway`
 
-唯一的入口。它做**且只做**：TLS 终结、按前缀反向代理、`auth_request` 前置鉴权（子请求打 auth-server 的 `/verify`）、公开面限流、前端静态资源发布、对象存储的只读代理。
+浏览器和第三方 HTTP 客户端的入口。默认 [Nginx 模板](../docker/nginx/nginx.conf.template) 监听 HTTP，HTTPS 部署需配置 TLS 终结。网关负责反向代理、前置鉴权、限流、静态资源与对象存储代理。原生 `opc.tcp` 直连实例端口。
 
 它**不做**：业务逻辑、数据聚合、协议转换。任何需要读库才能回答的问题都不属于边缘。
 
@@ -87,35 +89,25 @@
 
 ### 3.3 `collector-server`
 
-它是唯一持有 PLC 连接的进程。职责：按采集计划建立与维持会话、订阅节点、接收数据变更、写实时快照（Redis）、写历史归档（TimescaleDB），并响应来自 platform 的地址空间浏览请求。
+采集器独占现场连接，按计划订阅或轮询，写 Redis 快照和 TimescaleDB 归档。OPC UA、只读 Modbus TCP 和只读 HTTP JSON 的能力边界见[采集设计](COLLECT_DESIGN.md)。
 
-**它不认识大屏、不认识绑定、不认识台账**。它只认识"服务器端点 + 节点集合 + 采样参数"，也就是**采集计划**。
-
-采集计划由 platform 下发（内部 API + Redis pub/sub 变更通知），collector 侧缓存。这是 collector 能被单独放到工控网侧机器上的前提——它对 platform 的数据库零依赖。
-
-浏览 PLC 地址空间必须由持连接的进程执行，走命令总线 RPC：platform 发命令、collector 执行并回值。
+采集器通过平台内部 HTTP 接口拉取全量计划，在内存中比较版本。平台用 Redis 通知变更，并经命令总线请求采集器执行浏览、测试与支持的读写操作。
 
 ### 3.4 `platform-server`
 
-系统的业务主体，按 `apps/<feature>/` 分模块：`dashboard`（组态大屏与绑定）、`opcua`（点位服务器与节点配置）、`dataset`（数据台账与公式）、`report`（报告模板与渲染）、`modeling`（AI 建模流水线）、`asset`（素材）、`runtime_params`（运行参数）。
+[业务模块](../server/services/platform-server/src/platform_server/apps/)按功能组织。采集配置在 `collect`，以便删除点位时检查大屏和台账引用。对上位机开放的 OPC UA 实例与节点归独立的 opcua-server。
 
-三种运行角色：
-
-| 角色 | 跑什么 | 状态 |
-|---|---|---|
-| `api` | 全部 HTTP 路由 | 完全无状态，可任意扩缩 |
-| `worker` | 队列消费：报告渲染与定时生成、台账聚合采集与重算回填、保留期清理、建模训练、3D 模型拆分、素材暂存 GC | 无全局单例，多副本各取各的任务 |
-| `publisher` | 看板实时发布循环 | 全局单例，Redis 租约选主 |
-
-**API 角色永不跑重任务**。发起训练或渲染的 HTTP 请求只做一件事：入队。CPU 密集的进程池只在 worker 角色里存在，否则 sklearn 的内存与 BLAS 线程会落进每一个 API 副本。
-
-点位配置面（`apps/opcua`）留在 platform 而不是 collector：删除一个节点要检查"还有没有大屏绑着它"，构建实时计划要读绑定表，这两个问题的答案都在 platform 的表里。放在一起，这些是普通的进程内调用；分开，就要造一条反向 RPC。
+| 角色 | 主要职责 |
+|---|---|
+| [api](../server/services/platform-server/src/platform_server/app.py) | HTTP 业务接口、在线推理、模型供应商目录及平台 MCP |
+| [worker](../server/services/platform-server/src/platform_server/worker.py) | 台账采集与重算、报告生成、工作流训练、素材压缩、点位语义索引、空调事件抽取与预测下发。定时任务按各自的租约或认领机制执行 |
+| [publisher](../server/services/platform-server/src/platform_server/publisher.py) | 持租约对账主题，按订阅向实时通道推送大屏和采集页面的点位读数 |
 
 ### 3.5 `realtime-hub`
 
 管理 WebSocket 连接与订阅关系，把其它服务推来的消息按订阅扇出给客户端。
 
-**它不读任何业务表。** 它认识的是"连接、用户、主题、载荷"，不认识大屏、点位或台账。看板实时发布器因此不放在这里——那需要读绑定表并按绑定计划求值，会让通道服务重新长出业务知识。
+**它不读任何业务表。** 它认识的是"连接、用户、主题、载荷"，不认识大屏、点位或台账。大屏实时发布器因此不放在这里——那需要读绑定表并按绑定计划求值，会让通道服务重新长出业务知识。
 
 对外只有两类接口：客户端的 WebSocket 端点（带鉴权），以及服务端的推送端点（服务级密钥，不是用户权限码——权限码挂在人身上，而这里要挡的正是"任何人"）。
 
@@ -137,7 +129,7 @@
 
 ### 3.8 `knowledge-server`
 
-知识库。它是本仓第二个**数据属主兼消费方**的服务：拥有自己的文档、块与向量（schema `knowledge`），同时经 HTTP 调 platform 取外部系统来源的数据。`api` 角色只做读写与检索，解析、嵌入、来源同步这些重活全在 `worker` 角色（[ADR-0032](adr/0032-知识库独立成代码单元且LLM客户端下沉domain.md)）。
+知识库拥有来源、文档、块、向量和对话。API 处理检索、对话和来源同步，按用户权限读取平台数据并登记快照。worker 根据已登记的对象执行摄取、解析、嵌入和整库重嵌。详见[来源版本与解绑](../server/services/knowledge-server/docs/adr/0003-来源记录显式解绑并保留历史文档.md)。
 
 它与 `ai-assistant` 共用 `server/domain/llmcore/` 的模型与对话机制，但**两者互不
 import、知识库也不回调助手**；助手只经知识库的受保护 HTTP 面使用检索能力。设计见
@@ -153,7 +145,8 @@ import、知识库也不回调助手**；助手只经知识库的受保护 HTTP 
 server/
 ├── lib/          ← 通用基础设施，零项目名词
 ├── domain/       ← 领域共享包，可含项目名词，不含 ORM 模型
-└── services/     ← 可部署单元
+├── deploy/       ← 迁移作业
+└── services/     ← 服务代码单元
 ```
 
 `domain/*` 的入场券极窄：**必须已经有 ≥ 2 个服务真实消费它**。"将来可能共用"不构成理由——先放在使用它的那个服务里，第二个消费方出现时再抽。
@@ -164,7 +157,7 @@ server/
 |---|---|---|
 | `domain/timeseries` | 点位历史宽表的 DDL 契约、值编解码、`node_key` 拆分口径 | collector（写）、platform（读） |
 | `domain/collectwire` | 采集计划、命令、快照与运行态的跨进程线形 | collector、platform |
-| `domain/llmcore` | 模型调用与产品无关的对话机制 | ai-assistant、knowledge |
+| `domain/llmcore` | 模型调用与产品无关的对话机制 | ai-assistant、knowledge、platform（点位语义索引） |
 
 完整约束见 [ADR-0004](adr/0004-server分三层且domain承载领域共享包.md)，结构闸见 [`agents/project-structure-python.md`](agents/project-structure-python.md) §7。
 
@@ -177,7 +170,7 @@ server/
 | schema | 内容 | 属主 |
 |---|---|---|
 | `auth` | 用户、角色、权限码、路由规则、API 密钥 | auth-server |
-| `opcua` | 服务器实例、地址空间节点与类型、方法定义、实例凭据与信任证书 | opcua-server |
+| `opcua` | 服务器实例、地址空间节点与类型、实例凭据与信任证书 | opcua-server |
 | `realtime` | 主题声明、订阅、公开授权 | realtime-hub |
 | `assistant` | 会话、消息、回合步骤、长期记忆 | ai-assistant |
 | `platform` | 大屏、绑定、项目、模板、素材、点位配置、台账、报告、建模 | platform-server |
@@ -185,7 +178,7 @@ server/
 | `hierarchy` | 层级图项目与最近 50 个保存版本 | hierarchy-server |
 | `knowledge` | 知识库、来源、文档、块、向量与对话 | knowledge-server |
 
-口径是 **写独占、读放行**：一张表只有一个属主，只有属主能写、只有属主管迁移；跨 schema 只读允许，但要用独立的只读 DB role 授权，不靠自觉。
+口径是 **写独占、读放行**：一张表只有一个属主，只有属主能写、只有属主管迁移；跨 schema 读取应由独立只读数据库角色授权。默认编排共用业务账号，当前只读连接池和事务限制与数据库角色授权的区别见 [ADR-0003 部署核对](adr/0003-一库多schema且写独占读放行.md#部署核对)。
 
 三条禁令保住将来分库的可能：**禁止跨 schema JOIN、禁止跨 schema 外键、禁止跨 schema 事务。** 做到这三条，任何一个 schema 都能整体搬到独立实例，只改连接串。
 
@@ -197,12 +190,14 @@ server/
 
 | 场景 | 机制 | 说明 |
 |---|---|---|
-| 客户端 → 任意服务 | HTTP，经 edge-gateway | 边缘统一鉴权，服务侧只读 `X-Auth-*` 头 |
-| 边缘 → auth-server | `auth_request` 子请求 | 每个受保护请求一次，必须快 |
-| platform → collector | 内部 HTTP（采集计划）+ Redis 命令总线（浏览 RPC） | collector 无业务 HTTP 面 |
-| collector → platform | **无**（单向） | 采集结果经 Redis 快照与 `collect` schema 落地，platform 自取 |
-| 任意服务 → 客户端 | HTTP 打 realtime-hub 推送端点 | 服务级密钥鉴权 |
-| ai-assistant → platform | 内部 HTTP | 带调用方身份头 |
+| 客户端 → 网关 | HTTP、WebSocket | 受保护 HTTP 接口核验签名身份。实时连接由 hub 校验子协议凭据，公开大屏使用票据 |
+| 边缘 → auth-server | `auth_request` 子请求 | 受保护请求访问 `/internal/v1/verify` |
+| collector → platform | 内部 HTTP 拉取采集计划 | 平台通过 Redis 通知计划变化 |
+| platform → collector | Redis 命令总线与应答 | 采集器无业务 HTTP 面。平台读取快照与归档 |
+| platform → opcua-server | 内部 HTTP | 校验预测点位、批量写入并读取逐项回执 |
+| 推送方 → realtime-hub | 内部 HTTP | 登记主题和授权，推送消息 |
+| ai-assistant、knowledge → platform | 业务 HTTP 与内部 HTTP | 业务请求带用户身份，模型目录和短期凭据使用服务鉴权 |
+| ai-assistant → knowledge | 受保护的 HTTP 接口 | 按用户权限检索和读取原文 |
 | 服务 → 自己的重任务 | Redis Stream + consumer group | 入队与消费分属 `api` 与 `worker` 角色 |
 
 **不允许**的通信：任何服务直连另一个服务的 schema 做写入；任何两个服务之间的双向同步 RPC（会形成分布式死锁与循环等待）。
@@ -214,28 +209,17 @@ server/
 `collector` 与其余服务同集群。跨网段靠**宿主机多网卡**（外网 + 工控网），不靠服务拆分。由此产生两条硬约束：
 
 - collector 必须**调度到有工控网卡的节点**：K8s 用 `nodeSelector`，compose 用固定宿主机。
-- collector 的容器网络必须能路由到工控网段（host network、macvlan，或宿主机侧静态路由）。这是节点级配置，属部署前置条件，不是应用配置——写进部署手册，并在 collector 启动时做一次可达性自检，**连不通就响亮失败**，不要静默退化成一个连不上 PLC 的采集器。
+- collector 的容器网络必须能路由到工控网段（host network、macvlan，或宿主机侧静态路由）。这是节点级配置，属部署前置条件，不是应用配置——写进部署手册，并在 collector 启动时做一次可达性自检，对支持启动探测的来源，连接失败记录 `plant_unreachable`。单个来源不可达不会直接终止进程，见[启动探测](../server/services/collector-server/src/collector_server/app.py)。
 
 `platform-worker` 需要单独一档资源画像（训练、渲染、几何处理都吃 CPU 与内存）。其余服务无特殊调度约束。
 
 ---
 
-## 8. 建设顺序
+## 8. 启动与验证
 
-依赖关系决定顺序，每一步结束都应当是可部署、可验证的：
+存储就绪后先运行迁移作业，成功后再启动应用。已有环境先核对各服务的兼容与回滚要求。具体依赖由 [Compose](../docker/compose.yml) 声明，操作见 [Docker 部署指南](../docker/README.md) 与 [Windows 手册](DEPLOY_WINDOWS_NSSM.md)。
 
-1. **`server/` workspace 骨架**：`lib` 的配置、日志、异常、响应包封、DB 会话、Redis 客户端，加 `create_app()` 工厂与结构闸。此时没有任何业务。
-2. **`auth-server` + `edge-gateway`**：鉴权链路是所有其它服务的前提。先跑通"匿名被拒、带 token 放行、权限码不足被拒"三条路径。
-3. **`opcua-server`**：它自成闭环——纯人造数据，不依赖任何未建成的服务，单独跑通就有完整价值（上位机能连、能读、能写）。它同时就是第 6 步所需的那个**可控 OPC UA 假件**，采集链路不必再另造一个。
-4. **`realtime-hub`**（先不带 `platform-publisher`）：hub 建成时需要一个真实推送方来趟通主题登记与推送端点，`opcua-server` 正是它的第一个消费方。跨服务耦合点靠假件验证不出来。
-5. **`platform-server` 的 `api` 角色**，随后接上 `platform-publisher`：从点位配置与组态大屏两个模块起步，此时数据全部来自手工录入；发布器接上后大屏能收到变化。
-6. **`collector-server`**：接上真实 PLC，采集计划下发 → 快照 → 历史归档。至此实时数据面完整。
-7. **`platform-worker`**：队列骨架 + 台账聚合，再逐个接入报告渲染、建模、3D 拆分。
-8. **`ai-assistant`**：它是纯消费方，最后接。
-
-第 2 步之前不写任何业务代码，第 6 步之前不接真实 PLC——用第 3 步产出的那台可控 OPC UA 服务器把采集链路先验证完。
-
----
+验收时分别检查网关鉴权、服务就绪、采集会话、实时订阅及后台任务。采集器就绪只说明可参与工作，当前主副本与数据源在线状态需单独核实。
 
 ## 9. 什么情况下重新审视这份划分
 
