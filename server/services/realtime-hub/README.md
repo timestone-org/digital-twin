@@ -2,15 +2,17 @@
 
 维持 WebSocket 长连接、管理订阅关系、把其它服务推来的消息按订阅扇出给客户端。对外前缀 `/api/v1/realtime`，端口 8000。
 
-它**不读任何业务表**：认识的是连接、用户、主题、载荷，不认识实例、点位或大屏。边界见 [ADR-0005](../../../docs/adr/0005-实时通道与边缘网关的职责分界.md)，形态见 [ADR-0007](../../../docs/adr/0007-实时通道薄化与开放主题命名空间.md)——**开放主题命名空间，订阅授权由推送方在登记主题时声明**。
+它**不读任何业务表**：认识的是连接、用户、主题、载荷，不认识实例、点位或大屏。边界见 [ADR-0005](../../../docs/adr/0005-实时通道与边缘网关的职责分界.md)——**开放主题命名空间，订阅授权由推送方在登记主题时声明**。
 
 设计与不变量见 [`CONTEXT.md`](CONTEXT.md)。
 
-## 建设状态
+## 运行与检查
 
-本目录当前只有文档与依赖声明，**尚无 Python 代码**。骨架与业务面按 issue #5 的交付序列分批落地（PR-5b）。第一个推送方是 `opcua-server`（PR-6）。
+在本服务目录按 [.env.example](.env.example) 配置隔离开发库、Redis、认证地址和签名密钥。单服务调试时依次执行 `uv run alembic upgrade head` 与 `uv run realtime-hub`。整栈部署交给统一迁移作业。
 
-## 结构（落地后）
+连接和授权协议见 [CONTEXT.md](CONTEXT.md#6-连接的鉴权与时效)。[HTTP 契约](openapi.json) 与 [通道测试](tests/) 分别覆盖 HTTP 和实时交互。
+
+## 结构
 
 ```
 src/realtime_hub/
@@ -31,7 +33,7 @@ tests/{unit,integration,contract,e2e}
 
 ## 依赖
 
-只有 `lib[auth,db,redis,web]` 一档，没有第三方新增。**四个 extra 一个都不能省**，理由写在 `pyproject.toml` 里：开发用的是 workspace 共享 venv，漏声明在本地与全部用例里都发现不了，只有独立镜像会启动即崩。
+运行依赖包括 `lib[auth,db,redis,web]` 与调用认证服务的 `httpx`，见 [pyproject.toml](pyproject.toml)。
 
 `redis` 那一档是**跨副本扇出**用的：本服务按连接数水平扩，一条 HTTP 推送只落在一个副本上，而订阅连接分布在所有副本上（`CONTEXT.md` §4）。
 
@@ -39,10 +41,10 @@ tests/{unit,integration,contract,e2e}
 
 | 变量 | 说明 |
 |---|---|
-| `REALTIME_SERVICE_KEY` | 内部端点的服务级密钥。**不给默认值**，未配置即拒绝一切内部调用 |
+| `REALTIME_EDGE_SERVICE_KEY` | 内部端点的服务级密钥。**不给默认值**，启动时校验 |
 | `REALTIME_AUTH_BASE_URL` | auth-server 地址，登记主题时校验声明的权限码 |
 
-完整清单随骨架落地补齐。
+登录态握手还需核对 `REALTIME_JWT_SECRET`、`REALTIME_JWT_ISSUER` 与认证服务的配置。
 
 ## 两条最容易踩空的
 

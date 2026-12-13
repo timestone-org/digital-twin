@@ -5,15 +5,11 @@
 
 ---
 
-## 1. 这份设计要解决的问题
+## 1. 已接入的图表与数据来源
 
-本仓大屏今天有 14 个模块（`packages/modules/src/modules/` 实测），能画**当前值**的一切形态（KPI 网格 `info-card`、可组合卡 `data-card`、五档几何仪表 `gauge-card`、行清单 `info-list`、事件流 `info-feed`、3D/2D 孪生），但：
+大屏支持实时标量、点位归档和台账序列。时序槽由应用壳提供异步读取能力，模块按槽展示结果、缺失和截断状态。详细约束见[大屏数据来源](DASHBOARD_DESIGN.md#55-开放度来自注册表不来自把类型放开)。
 
-- **一条曲线都画不出来。** 全仓没有任何模块声明 `isTimeSeries`（`module_types.json` 里 `is_time_series` 出现 **0** 次），求值内核是同步的，`app/src/runtime/bindingReader.ts:66-68` 对 `archive` / `dataset` 一律返回 `{state:'error', message:'序列要异步取数，画布上不展开'}`。
-- **画不出「谁比谁高」的共享值轴。** `info-list` 的进度件能表达单行占比，但没有共享值轴、没有类目轴、没有分组/堆叠、没有负值。
-- **画不出占比构成、多维评价、长周期分布。**
-
-同时，一套完整的图表基建**已经躺在仓里且零消费者**：`web/packages/modules/src/shared/chart/`（`chart-config.ts` 588 行 / `chartKit.ts` 531 行 / `theme.ts` 184 行 / `echarts.ts` 158 行 / `useEChart.ts` 140 行 / `ChartShell.vue` 103 行，六份测试齐备），`echarts: "^6.1.0"` 已在 `@dt/modules` 的 dependencies 里。**本设计不新建基建，只接上它、补那一段断掉的取数、并补两处基建自己的缺口（分辨率、无障碍）。**
+本设计集中说明趋势曲线、对比柱图、构成环图、多维雷达和日历热力。其他已注册模块包括[类目组合图](MODULE_CATEGORY_COMBO_CHART_DESIGN.md)、[风向罗盘](MODULE_WIND_COMPASS_DESIGN.md)、[区域地图](MODULE_GREEN_PRODUCTION_MIGRATION.md)和[数据表格](MODULE_DATA_TABLE_DESIGN.md)。
 
 ### 1.1 一条贯穿全文的红线
 
@@ -33,18 +29,9 @@
 | 4 | `radar-chart` | 多维雷达 | 绿色工厂评价、设备健康度、多维达标情况 | 多轴各自量程归一后叠成一个封闭形状，本仓没有这个几何 | P2 |
 | 5 | `calendar-heat` | 日历热力 | 每日能耗/每日达标率的长周期分布，一眼找异常日 | 一年 365 格的密度，`info-list` 的行结构摆不下；也没有色阶映射 | P2 |
 
-### 2.1 明确不做的
+### 2.1 选型边界
 
-| 不做 | 理由 |
-|---|---|
-| ECharts 仪表盘族（旧系统 `gauge-chart`，1354 行） | `gauge-card` 已有五档几何、量程链、目标标记、`bindingRowCounts` 实体钉行。多指针与等级盘若真有需求，扩 `gauge-card` 而不是新建 |
-| 旧系统的 `kpi-card` / `kpi-group` / `metric-status-table` / `progress-gauge` / `target-progress` | 被 `info-card` / `info-list` / `gauge-card` / `data-card` 完全覆盖，且本仓那几个做得更好 |
-| 旧系统的 `compare-chart`（同环比） | **不另建模块**，用 `bar-chart` 的行级 `plot(bar\|line)` + `axis(left\|right)` 覆盖。`BarChart` 与 `LineChart` 都已注册 |
-| 桑基 / 关系网络 / 层级树 | 结构是拓扑、值是绑定——这正是 `twin-2d-view` 在做的事 |
-| 区域地图（旧系统 `geo-map`） | 1 MB 底图 + 懒注册红线。工厂大屏要地理分布，用素材库放厂区底图 + `twin-2d-view` 打点更贴切 |
-| 散点/气泡 | **不是做不了**（`:aggregate` 一次收 50 个点位、按 `bucket_start` 天然对齐，就是配对取数），是这一轮优先级不够 |
-| K 线 / 箱线 / 风向罗盘 / `efficiency-overview` / `generic-chart` | 分别是：金融图硬套、需要原始样本而本仓只存归档读数、气象专用、领域硬编码 1421 行、旧系统自己都说它是历史遗留 |
-| 表格模块 `data-table` | 它不是 ECharts 模块，但它是真缺口（§15 Q4） |
+仪表读数使用 `gauge-card`，表格使用 `data-table`，拓扑用 `twin-2d-view`，区域分布用 `geo-map`。可配置字段以[模块目录](../server/services/platform-server/src/platform_server/apps/dashboard/module_types.json)为准。
 
 ### 2.2 五个模块零新增 echarts 注册项
 
@@ -84,32 +71,13 @@
 
 ## 4. 铺路一：序列注入链路
 
-### 4.1 今天断在哪
+### 4.1 同步求值与序列读取
 
-| 段 | 现状 |
-|---|---|
-| 配置面（选 archive/dataset、挑点位/台账列、填相对窗） | ✅ 完整 |
-| 落库线形 `detail_json` ↔ `detailJson` | ✅ 完整（`app/src/api/dashboardWire.ts:209-236` 逐字段显式映射） |
-| 服务端存储 | ❌ **`dataset` 存进去会 500**（§4.2） |
-| provider 实现 | ✅ `createHistoryProvider` / `createDatasetProvider` 都写好且有测试 |
-| provider 注册 | ⚠ `fetchHistory` **两处**装配点注了；`fetchDatasetSeries` 全仓零注入，dataset provider 从未被 register 过 |
-| 「读一条绑定 → 槽结果」 | ❌ `bindingReader.ts:66-68` 一律 error |
-| 求值内核 | ❌ `BindingSlot`（`moduleValues.ts:19-29`）只有单标量的 ok/pending/error，`BindingValueReader`（:36-39）是同步签名 |
-| 异步驱动器 | ❌ 完全不存在 |
-| `isTimeSeries` 消费点 | ❌ 死字段，只有 `catalog.ts:110` 序列化它 |
+实时订阅、静态值与计算表达式沿用各自的取值路径。时序槽通过 `RuntimeDataSource.readSeries` 请求序列，不能把整个数组当作一个标量。
 
-### 4.2 修 `dataset` 存不进去（真缺陷）
+### 4.2 保存前校验
 
-```python
-# server/services/platform-server/src/platform_server/apps/dashboard/services/binding_rules.py:34-40
-_REQUIRED_PAYLOAD = { "opcua": …, "static": …, "computed": …, "archive": … }   # 缺 dataset
-#                                                                        :211
-name, message = _REQUIRED_PAYLOAD[binding.source_kind]                          # KeyError('dataset')
-```
-
-`apps/dashboard/source_kinds.py:9` 的 `SourceKind` 与 DB CHECK 都已含 `dataset`，于是它先过了 `:203` 那道「来源已注册」，再撞 `:211` 的下标。`BindingSlotEditor.vue:41` 对每个槽都摆出全部 5 种来源，用户随手一选就撞得上。`tests/unit/test_dashboard_binding_rules.py` 里 `source_kind='dataset'` 零覆盖。
-
-**修法**：补 `"dataset": ("detail_json", "台账绑定必须给出取数说明")`，并补两条用例（修复前 `KeyError` 必红 / `detail_json` 缺失应 400 而不是 500）。
+台账绑定需要取数说明。核对模块清单中的槽类型和服务端对 `detail_json` 的校验，并覆盖正确配置与缺失参数两条路径。
 
 ### 4.3 序列槽的契约与求值注入
 
@@ -436,7 +404,7 @@ CanvasRenderer，canvas 在 node 里出不了可断言的文本。
 
 echarts 自带的 `AriaComponent` 未注册（注册它要改 `echarts.ts` 与 `echarts.test.ts` 的 `REGISTERED` 逐项断言）。本设计选**不注册**，改在 `ChartShell` 的宿主 div 上挂一段由 views 派生的 `aria-label` 文本摘要（新增可选 prop `ariaSummary`）——模块侧可控、零注册变更。
 
-> 注：`nightly.yml:60-67` 的 axe 作业当前是空转（`web/e2e` 不存在），所以这不是闸门问题，是真空白。
+> 每日流水线已运行[关键页面可访问性扫描](../web/e2e/README.md)。单个图表的可访问名称与空态仍要通过对应组件测试验证。
 
 ---
 
@@ -470,17 +438,9 @@ echarts 自带的 `AriaComponent` 未注册（注册它要改 `echarts.ts` 与 `
 
 **图标分配（零新增，不动 `DtIcon/registry.ts`）**：`trend-chart` → `chart-line`（:261）、`bar-chart` → `chart-column`（:262）、`pie-chart` → `chart-pie`（:263）、`radar-chart` → `chart-mixed`（:268，妥协：本仓没有雷达图标）、`calendar-heat` → `calendar`（:184）。
 
-> ⚠ 加新图标要改 `packages/ui/src/components/DtIcon/registry.ts`，那**不在新模块 PR 的豁免集合内**，会让整个 PR 掉回 400 行硬闸。为一个图标另开一个铺路 PR 不值，故接受 `chart-mixed`。
+## 12. 模块登记与契约
 
----
-
-## 12. 每个模块要改的六处花名册
-
-一个模块 PR 的**全部**可评审改动只许落在这四类路径（`check_pr_policy.py:178-200`，**一个文件落在集合外就整体不豁免**，而错误信息只说「超 400 行」）：
-
-1. `web/packages/modules/src/modules/<type>/**`
-2. `web/packages/modules/tests/modules/<type>/**`
-3. **六份花名册**（`MODULE_REGISTRY`，逐字）：
+模块源码位于 `web/packages/modules/src/modules/<type>/`，测试位于 `web/packages/modules/tests/modules/<type>/`。新增或删除模块时核对以下目录和测试。
 
 | # | 路径 | 改什么 |
 |---|---|---|
@@ -491,82 +451,19 @@ echarts 自带的 `AriaComponent` 未注册（注册它要改 `echarts.ts` 与 `
 | 5 | `server/services/platform-server/tests/unit/test_dashboard_module_catalog.py` | `known_types()` 断言集合加一项 |
 | 6 | `server/services/platform-server/tests/integration/test_dashboard_module_types_api.py` | 断言集合加一项 |
 
-4. `^docs/MODULE_[\w-]+\.md$`（必须直接在 `docs/` 下，不能有子目录）
-
-> ⚠ #4 与 #5 **同名不同目录**，只改一份的表现是另一份当场红。
-> ⚠ **一个 PR 最多一个新模块目录**：`_new_module()` 在 `len(fresh) != 1` 时返回 `None`，两个新模块 = 豁免整体失效。
-> ⚠ **顺手改一行 `shared/chart/` 就整体失效**——这是本方案把 span、dpr、aria 全部前置成独立轮次的唯一原因。
-> ⚠ `registerBuiltins.ts` / `registry.ts` / `catalog.ts` / `ModuleRenderer.vue` / 任何编辑器页面 / 任何服务端 Python 源码**都不用改**——glob 自动发现，`BindingSpecOut` 已有 `is_time_series: bool = False`（`schemas/module_type.py:98`）。
-> ⚠ `module_types.json` 是**烤进 platform-server 镜像**的，改了要重建镜像。
-
-在仓库根目录执行以下命令重生成模块目录。
+模块目录随平台镜像发布。修改清单后从仓库根目录更新快照，检查生成差异，再执行对应前后端契约测试。
 
 ```bash
-export NVM_DIR="$HOME/.nvm"; export PATH="$NVM_DIR/versions/node/v24.18.0/bin:$PATH"
-pnpm --dir web vitest run packages/modules/tests/catalog.contract.spec.ts -u
+cd web
+pnpm exec vitest run packages/modules/tests/catalog.contract.spec.ts -u
+pnpm exec vitest run packages/modules/tests/manifests.contract.spec.ts packages/modules/tests/registerBuiltins.test.ts
 ```
 
----
+## 13. 验证
 
-## 13. 分轮实施（一轮一个 PR）
+### 13.1 运行条件
 
-| 轮 | 类型 | 范围 | 行数量级 | 规模豁免 |
-|---|---|---|---|---|
-| **R0** | `fix` | dataset 绑定过校验（platform-server） | ~30 | 不需要 |
-| **R1** | `feat` | `chart-config.ts` 15 个工厂补 `span` | ~70 | 不需要 |
-| **R2** | `feat` | **`pie-chart`**（试金石，不依赖序列链路） | ~2000 | ✅ 新模块豁免 |
-| **R3** | `feat` | `shared/chart` 铺路：舞台缩放下的 dpr + `ariaSummary` | ~200 | 不需要 |
-| **R4** | `feat` | 分桶取数口径进绑定（contracts + wire + 绑点面板） | ~280 | 不需要 |
-| **R5** | `feat` | 序列槽的契约与求值注入（contracts + runtime/moduleValues） | ~340 | 不需要 |
-| **R6** | `feat` | 序列取数驱动器（runtime：seriesSlots / useSeriesSlots / runtimeData / ModuleRenderer） | ~380 | 不需要 |
-| **R7** | `feat` | 点位与台账序列的批量取数适配器（web/app 的 api 层） | ~390 | 不需要 |
-| **R8** | `feat` | 应用壳接线（bootstrap + 两处装配点 + 节拍） | ~230 | 不需要 |
-| **R9** | `chore` | 看屏角色补 `collect:view` / `dataset:view` 并重跑种子 | ~60（**未确认**：先查种子文件形状再定，可能只是配置） | 不需要 |
-| **R10** | `feat` | `trend-chart` | ~4000 | ✅ |
-| **R11** | `feat` | `bar-chart` | ~3700 | ✅ |
-| **R12** | `feat` | `radar-chart` | ~2200 | ✅ |
-| **R13** | `feat` | `calendar-heat` | ~2050 | ✅ |
-| R14 | `feat` | `data-table`（待拍板，§15 Q4） | ~3000 | ✅ |
-
-**为什么把 `pie-chart` 提到第三轮**：它纯 `opcua` 标量、不依赖序列链路，是验证「ChartShell 用法 + 图例式逐槽状态 + 六份花名册 + catalog 快照 + 规模豁免」整条落地流程最便宜的试金石。序列链路那五轮风险高，先用一块低风险的模块把流程走通。它只需要 R1（span）。
-
-**为什么 R5–R8 不能合并**：`check_pr_policy.py:216` 只有三条出路——`[机械]` 标题、新代码单元首次落地、新模块目录首次落地。这四轮碰的是 `packages/contracts` / `packages/runtime` / `web/app`，一条都不沾。「在描述里逐字交代动机/验证/风险」是 `pr-policy.yml:75` 里**另一个作业**，跟规模闸无关，救不了。另有 `MAX_CHANGED_FILES` 一档同样生效。
-
-### 13.1 每一轮的过闸命令
-
-在仓库根目录执行。
-
-```bash
-export NVM_DIR="$HOME/.nvm"; export PATH="$NVM_DIR/versions/node/v24.18.0/bin:$PATH"
-
-# 秒级（开发循环）
-uv run --project server python scripts/gates/check_ts_style.py
-uv run --project server python scripts/gates/check_comments.py
-uv run --project server python scripts/gates/check_structure_web.py
-uv run --project server python scripts/gates/check_web_deps.py
-
-# 模块 PR 专有
-cd web && pnpm vitest run packages/modules/tests/catalog.contract.spec.ts -u && cd ..
-
-# 提交前
-scripts/ci-local.sh --fast          # 已含 pnpm --dir web typecheck（-r）与 prettier/black
-
-# --fast 漏掉、必须手补的三样
-cd web && pnpm test:coverage && pnpm build && cd ..
-#   ⚠ 逐文件阈值：packages/*/src/**/*.ts 各自要 ≥95 行 / ≥90 分支（vitest.config.ts:63），
-#     diff-cover 替代不了它，报告里逐个文件看
-uv run --project server python scripts/gates/check_lcov_paths.py web/coverage/lcov.info
-uv run --project server python scripts/gates/check_coverage.py web web/coverage/lcov.info
-uv run --project server diff-cover web/coverage/lcov.info --compare-branch origin/main --fail-under=85
-uv run --project server python scripts/gates/check_bundle_budget.py
-
-# 规模豁免自验（不在 --fast 里）
-PR_TITLE='feat(dashboard): trend-chart 趋势曲线模块' \
-  uv run --project server python scripts/gates/check_pr_policy.py origin/main HEAD
-
-# 合并并推送 main 后
-gh run watch --exit-status
-```
+涉及历史或台账的测试要覆盖具备相应数据权限、缺少权限和匿名访问的场景。下表的 R 编号沿用原验收用例编号。
 
 ### 13.2 验收标准
 
@@ -581,20 +478,15 @@ gh run watch --exit-status
 | R6 | 驱动器四条竞态用例绿（键变即 abort / 结果晚到不写 / 不依赖槽表故不自激 / 取不到落 error）；时序槽绑 opcua 落 error 而不是空图；`sourceLiterals` 绿 |
 | R7 | 同表 3 列合并成一次 `:series`；同窗 8 个点位合并成一次 `:aggregate`；台账 code 解析失败诚实报错；`has_more` 为真时报错而非当没这张表；认不出的相对窗落 `invalid-query` |
 | R8 | 手工给一个临时的时序 spec 用例断言注入链路通；`document.hidden` 时不发请求；编辑器不装节拍 |
-| R9 | **用一个只有看屏权限的真账号**打开一张挂了 archive 与 dataset 绑定的屏，五格全部出数（不是 403） |
+| R9 | **用具备看屏及相应数据读取权限的账号**打开一张挂了 archive 与 dataset 绑定的屏，五格全部出数（不是 403） |
 | R10 | 真库里三条 archive 绑定画出三条曲线；拔掉其中一条的点位后另外两条照画、图例上那条标「取不到」并置灰；1s 点位配 `1h` 窗时曲线画到**现在**而不是断在前 16 分钟；换肤后轴/图例/提示框颜色全跟着变 |
 | R11 | 实时档 8 个点位摆成 8 根柱；历史档 3 条台账列按天堆叠；`percent` 档在某桶全缺时整桶留空而不是 0%；一行切成 `plot: line` + `axis: right` 后画在右轴 |
 | R12 | 某根轴 `max ≤ min` 时该轴留空不画；轴少于 3 根走空态 |
 | R13 | 跨零点的东八区样本落在正确的那一天（`timezone` 配 `Asia/Shanghai` 与留空两组用例）；一年窗被切成多段聚合后日历铺满而不是后半年空白；触顶时早期空白那一段有明确文案 |
 
-### 13.3 合并纪律
+### 13.3 提交与合并
 
-- **分支与 PR 上不触发 `ci.yml`**；提交前跑 `scripts/ci-local.sh --fast` 与本节定向验证，合并并推送 main 后监控对应的正式 CI 到终态，红了先定位再决定修复或回滚。
-- 并发组只留一个 pending run，连着合几个 PR 会让中间的提交 cancelled 且零作业，要跟着 runner 的节奏合。
-- PR 正文必须逐字含 **`动机`**、**`验证`**、**`风险`** 三个词（`pr-policy.yml:75` 是 `grep -q`）。⚠ 它与规模闸是两个作业，写了不换来规模豁免。
-- 提交标题 `^(feat|fix|refactor|perf|test|docs|build|chore)(\(范围\))?!?: 一句话`；分支名 `^(同类型)/[\w./-]+$`（`feature/x` 不合规）。
-
----
+按[工程协作规范](agents/engineering-workflow.md)组织改动，按[CI 闸门地图](agents/ci-gates.md)选择检查范围。
 
 ## 14. 坑清单（照着这张表逐条自查）
 
@@ -644,25 +536,17 @@ gh run watch --exit-status
 
 **结论**：选甲，并把三条约束写死进实现：① 同一个 detailJson 原文的多个槽共用一次取数（批量合并层已经做到）；② document.hidden 时停拍、可见时立刻补一拍；③ 周期先写死 60s 常量，二期再接平台运行参数。选乙会让 trend-chart 交付即被判「曲线不动」；选丙会多出 5 处定时器与 5 组清理用例，且正撞 provider.ts 那段注释。
 
-### Q2 · 公开大屏（匿名令牌页）要不要能画历史？
+### Q2 · 公开屏能否读取历史
 
-不做=trend-chart / calendar-heat / bar-chart 历史档在公开屏上永久显示「公开屏不提供历史数据」；做=需要一条新的后端工作流：public-dashboards 前缀下的历史读代理端点（权限跟着公开令牌走）+ auth 目录里新增匿名规则 + 边缘免认证 location + 限流，且要重新审「匿名可读多久的历史」。
-事实：PublicDashboard/index.vue:74-76 明令不装 history provider；auth-server rules_platform.py 的 _PUBLIC_RULES 只有 public-dashboards/* 一条，注释写着它是整个 platform 唯一的匿名可达前缀；point-histories* 与 dataset-tables* 都按 collect:view / dataset:view 收着。
+公开票据仅提供已发布范围内的实时点位及已绑定台账列的最新标量，不开放通用历史序列。缺少历史数据时显示说明，见 [ADR-0014](adr/0014-公开大屏是平台唯一的匿名可达面.md)。
 
-**结论**：本轮不做，且**应用壳接线那一轮不碰 PublicDashboard**。在三个时序模块的空态里给一句专门的文案（不是通用「暂无数据」），并把它写进各自的 MODULE_*.md。公开屏历史另开一个独立议题，先决定匿名能读多久、限不限流，再动代码。
+### Q3 · 登录账号需要哪些权限
 
-### Q3 · 看屏账号的授权怎么补？只有 dashboard:view 的账号打开一张挂了 5 块图表的屏，每一格都是 403。
+`dashboard:view` 允许查看大屏。按需查询点位历史与台账序列还应分别核对 `collect:view` 和 `dataset:view`，以账号实际有效权限为准。
 
-甲=给「看屏」角色补 collect:view + dataset:view 并重跑种子（改的是角色的码集合，不改路由规则）；乙=在大屏面做一条 /dashboards/{id}/series 代理读端点，权限跟着大屏走（顺带把公开屏那条也解决），但那是一整轮后端工作；丙=不管，让部署时手工加码。
-事实：rules_platform.py:176-181 point-histories* GET → collect:view；:281 dataset-tables* GET → dataset:view；dataset_series.py:59 ViewDep = require(DATASET_VIEW)。仓内既有经验是「加功能必重跑种子否则新端点全 403」。
+### Q4 · 表格
 
-**结论**：一期选甲，单独一轮 PR，且验收必须是「用一个只有看屏权限的真账号打开一张挂了 archive 与 dataset 绑定的屏，五格全部出数」。乙留作二期——它同时解决公开屏那条，但会把取数从 provider 分派改成大屏代理，属于架构级改动，不该塞进本次。丙不可接受：那正是「本机绿、部署红」的老坑。
-
-### Q4 · 要不要顺带做 data-table（列头 + N 行 × M 列的表格模块）？
-
-做=多一轮 PR（约 3000 行，12 个固定子槽的行数组槽 + 列格式），不依赖序列链路，可以紧跟 pie-chart；不做=「12 台逆变器 × 5 列」这类矩阵只能用 info-list 凑，凑出来没有列头也没有列对齐。
-
-**结论**：建议做，排在五个图表模块之后。它是本次盘点里唯一一个「不需要任何铺路就能落、且现有 14 个模块真凑不出来」的缺口。若人力紧张就明确写进模块文档的「一期不做」清单，而不是留白。
+多行多列展示使用已注册的 [data-table](MODULE_DATA_TABLE_DESIGN.md)。
 
 ### Q5 · 散点/气泡还做不做？原方案给的否决理由（「本仓没有配对取数接口」）经核实不成立。
 

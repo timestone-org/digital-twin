@@ -45,7 +45,7 @@
 
 | # | 参考实现 | 本仓 | 不改会怎样 |
 |---|---|---|---|
-| 1 | 绑定 id 每次保存重新生成 | id 永不改变，替换按 id 三路比对 | 实时推送的 `binding_id` 关联键每次保存断一次；Agent 上一步建的绑定下一步不可寻址 |
+| 1 | 绑定 id 每次保存重新生成 | id 永不改变，替换按 id 三路比对 | 编辑器和 Agent 无法按原 ID 继续修改绑定。实时点位帧另按 `nodeKey` 合并 |
 | 2 | `client_key` 撞键 `setdefault` 先到先得 | 唯一约束，撞了 `409` | 第二个节点被安静地并进第一个 |
 | 3 | 关系无 `order_by` | 节点按 `(parent_id, z_index, id)`、绑定按 `(field_key, id)` | 两次导出不一致，Agent 无法 diff |
 | 4 | 无乐观锁，最后写入者获胜 | `expected_version` 不符即 `409` | 人与 Agent 同时编辑，一方的改动被静默抹掉 |
@@ -56,13 +56,13 @@
 
 ### 2.3 校验：写错就响亮失败
 
-以下一律 `400`，`details[]` 指到具体字段。参考实现全部是静默降级 + `200`：
+以下是[业务校验](../server/services/platform-server/src/platform_server/apps/dashboard/services/validation.py)对应的 HTTP 400 错误，`details[]` 标出具体字段。若同批存在键冲突，冲突优先返回 409。
 
-- `parent_id` 不存在 / 指向自己 / 成环 → `40010`
-- `module_type` 未在模块清单里 → `40010`
-- `field_key` 不是该模块声明的绑定槽 → `40010`
-- `source_kind` 未注册 → `40011`
-- 绑定的 `node_key` 查无此点位 → `40011`
+- `parent_id` 不存在 / 指向自己 / 成环 → `41010`
+- `module_type` 未在模块清单里 → `41010`
+- `field_key` 不是该模块声明的绑定槽 → `41010`
+- `source_kind` 未注册 → `41011`
+- 绑定的 `node_key` 查无此点位 → `41011`
 
 成环检查必须做在服务端。参考实现把它写在模型注释里交给前端，那条注释本身就是这个洞的自述。
 
@@ -504,11 +504,9 @@ ModuleSlotMeta = { state: 'ok' | 'pending' | 'error', message?, timestampMs? }
 - `unbound` / `error` / `loading` 这类**硬问题优先**：它们是这一格自己的毛病，
   说它们比说「可能过期」有用。
 
-### 5.7 一期实现的模块
+### 5.7 模块与配置入口
 
-`header`（页头）与 `twin-view`（数字孪生）。选这两个不是随意的：
-一个是纯配置无绑定的最简模块，一个是带 3D 资源与数组绑定的最复杂模块——
-两端都跑通，中间的图表类模块就只是填空。
+模块目录由[各模块清单](../web/packages/modules/src/modules/)生成并同步到[平台目录](../server/services/platform-server/src/platform_server/apps/dashboard/module_types.json)。查字段、默认值和绑定槽时以对应版本的清单为准。下文选取几个模块说明交互方式，按任务选型见[大屏模块索引](README.md#大屏模块)。
 
 `twin-view` 的 three.js 依赖收在 `@dt/three-core` 并**异步加载**：
 不打开孪生模块的大屏不该为它付首屏包体。
@@ -596,16 +594,7 @@ publisher 在下一拍补发全量；本地已有视图的监听保持。首个�
 
 ## 7. 前端包分层
 
-依赖表已由 [`project-structure-typescript.md`](agents/project-structure-typescript.md) §2 定死，
-本次新增四个包，**只能向上依赖**：
-
-| 包 | 依赖 | 装什么 |
-|---|---|---|
-| `@dt/twin-config` | contracts | 孪生场景的纯数据与数学，无 Vue 无 three |
-| `@dt/datasources` | contracts | 取数 provider 的实现（实时/静态/计算/历史） |
-| `@dt/three-core` | contracts, tokens, twin-config, ui | three.js 封装，异步加载的重资源 |
-| `@dt/modules` | contracts, three-core, tokens, twin-config, ui | 模块清单与渲染组件 |
-| `@dt/runtime` | contracts, modules, security, ui | 节点树递归渲染、几何、绑定求值、模块状态 |
+包间允许的依赖见[前端分层](agents/project-structure-typescript.md#2-包的分层与依赖方向)。`@dt/twin-config` 与 `@dt/three-core` 负责 3D 配置和渲染，`@dt/twin2d` 提供 2D 文档与渲染能力，`@dt/modules` 提供模块清单和渲染组件，`@dt/runtime` 负责运行态装配。
 
 ⚠ **`@dt/runtime` 不许依赖 `@dt/datasources`**（依赖表里没有这条边）。
 provider 由应用壳注入，接口类型定在 `@dt/contracts`（L0）。
@@ -617,9 +606,9 @@ WS 客户端留在应用壳（它要读 auth store），`@dt/datasources` 的 pr
 
 ---
 
-## 8. 一期不做
+## 8. 相关功能
 
-- 图表与表格类模块（读数类已有 `info-card` / `data-card`，见 §5.7）。
-- 大屏模板库、素材对象存储、导入导出。
-- 节点联动（点击显隐、弹窗）。
-- 拓扑图编辑器。
+- [序列图表](DASHBOARD_CHART_MODULES_DESIGN.md)与[数据表格](MODULE_DATA_TABLE_DESIGN.md)各自声明所需的槽与取数方式。
+- 模板与导入导出沿用大屏文档契约。[素材与派生版本](adr/0015-素材字节走对象存储且浏览器直传直取.md)由对象存储承载。
+- 节点联动和[跨屏跳转](DASHBOARD_NAV_DESIGN.md)在运行态处理。公开访问只提供发布范围内的数据，见[公开大屏](adr/0014-公开大屏是平台唯一的匿名可达面.md)。
+- [2D 孪生](MODULE_TWIN_2D_DESIGN.md)编辑可配置图元与连线。[层级图](HIERARCHY_DESIGN.md)是独立工具，使用自己的项目和版本。

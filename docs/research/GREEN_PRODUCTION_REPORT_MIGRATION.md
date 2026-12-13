@@ -54,7 +54,7 @@ body = {
 
 当前报告属于 `platform` schema，模板、定时规则、生成记录、审计分表保存。
 正文仍是 ProseMirror AST，四类业务节点名称保持一致。
-依据：[平台上下文](../../server/services/platform-server/CONTEXT.md#L533)、
+依据：[平台上下文](../../server/services/platform-server/CONTEXT.md#报告模板与自动生成)、
 [实体](../../server/services/platform-server/src/platform_server/apps/report/models/entities.py#L31)、
 [业务节点](../../server/services/platform-server/src/platform_server/apps/report/services/document.py#L20)。
 
@@ -150,7 +150,7 @@ worker 完成了报告生成并保留陈旧提示。`preview()` 把警告计入�
 依据：[模块薄壳](../../web/packages/modules/src/modules/report-view/Component.vue#L9)、
 [宿主注入口](../../web/packages/modules/src/modules/report-view/host.ts#L1)、
 [异步启动装配](../../web/app/src/bootstrap/dashboard.ts#L77)、
-[包依赖约束](../agents/project-structure-typescript.md#L72)。
+[包依赖约束](../agents/project-structure-typescript.md#2-包的分层与依赖方向)。
 
 原节点的模板 UUID 应解析到对应的迁移模板编码。宿主按该编码找到
 模板，再分页查其生成记录，只选 `kind=render` 且 `status=succeeded` 的第一条；
@@ -188,7 +188,7 @@ worker 完成了报告生成并保留陈旧提示。`preview()` 把警告计入�
 依据：[模板权限](../../server/services/platform-server/src/platform_server/apps/report/api/templates.py#L34)、
 [生成与下载权限](../../server/services/platform-server/src/platform_server/apps/report/api/renders.py#L33)、
 [匿名路由禁读](../../web/app/src/features/reports/DashboardReportHost.vue#L17)、
-[ADR-0014](../adr/0014-公开大屏是平台唯一的匿名可达面.md#L8)。
+[ADR-0014](../adr/0014-公开大屏是平台唯一的匿名可达面.md)。
 
 ## 定时语义与本次选择
 
@@ -221,7 +221,7 @@ worker 完成了报告生成并保留陈旧提示。`preview()` 把警告计入�
    错误与卸载清理；报告期切换和手动生成在模板编辑页验证，保留原来无定时规则的状态。
 
 上述建议对应现有规格的验收及真实数据库/worker用例，不能以“SQL 行数相同”替代功能验证。
-依据：[验收规格](../REPORT_TEMPLATE_DESIGN.md#L46)、
+依据：[验收规格](../REPORT_TEMPLATE_DESIGN.md#验收)、
 [可下载 Word 集成用例](../../server/services/platform-server/tests/integration/test_report_runtime.py#L50)、
 [定时幂等用例](../../server/services/platform-server/tests/integration/test_report_runtime.py#L102)、
 [报告期与缺源集成用例](../../server/services/platform-server/tests/integration/test_report_api.py#L255)。
@@ -242,4 +242,4 @@ pnpm vitest run app/tests/pages/Reports app/tests/api/reports.test.ts \
   app/tests/contract/report-shapes.contract.spec.ts
 ```
 
-测试范围和覆盖率配置依据：[验证说明](../REPORT_TEMPLATE_DESIGN.md#L99)。
+测试范围和覆盖率配置依据：[验证说明](../REPORT_TEMPLATE_DESIGN.md#类型与验证命令)。
