@@ -22,7 +22,7 @@ DOCX 交给 MinerU：那会违反 ADR-0043 的解析分层，并丢掉本地解�
 任务覆盖同一个确定键。代价是 knowledge 镜像增加 LibreOffice 与中文字体；由于
 API/worker 共用同一镜像（ADR-0002），API 角色也承担这部分镜像体积。
 
-摄取仍只有一条队列消息：整份任务有总超时，处理期间按 pending idle 的三分之一
+DOCX 预览与正文摄取共用一次任务，不单独投递预览消息。普通摄取流与[来源版本专用流](../../server/services/knowledge-server/docs/adr/0003-来源记录显式解绑并保留历史文档.md)由同一 worker 交替消费。整份任务有总超时，处理期间按 pending idle 的三分之一
 用 Lua 原子续期，且只有当前 owner 能续期或确认。每个 worker 进程使用带随机后缀
 的 consumer 名，开工前先核对 owner；`XAUTOCLAIM` 续用返回游标，不能反复扫描 PEL
 前缀。续期失败、所有权转移时旧 worker 立即取消本次摄取且不确认。
@@ -36,7 +36,7 @@ generation 为空的存量行，因此不会把任一版本的消息当坏信封
 不过“旧 worker 会忽略”也意味着它**不会执行 generation 栅栏**。因此采用符合
 engineering-workflow §6.2 的两次滚动发布：第一版加可空列并发布能读取 generation
 的新代码，但 `KNOWLEDGE_INGEST_GENERATION_WRITE_ENABLED=false`，重新解析沿用当前
-期次；确认全部旧 worker 消失后，第二版只把该开关改成 `true`，生产者才为重排写新
+期次；确认全部旧 worker 消失后，第二版只把该开关改成 `true`，生产者才为重新解析写入新
 期次。第二次滚动期间所有新旧副本都已理解字段，不需要停写；fresh install 可在首次
 启动前直接设 `true`。
 

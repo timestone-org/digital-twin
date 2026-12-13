@@ -1,17 +1,6 @@
 # 知识库效果专项：从「能查」到「查得准、指得出、看得见」
 
-一次把六件事做完的实施计划：接 MinerU、图片落位、页码映射、引用展示、会话自动命名、
-预处理与切分。分七期（P0–P6），**一期一个 PR**，前后有依赖但每一期自己可验收。
-
-设计基线见 [KNOWLEDGE_BASE_DESIGN.md](KNOWLEDGE_BASE_DESIGN.md)、
-[KNOWLEDGE_CHAT_DESIGN.md](KNOWLEDGE_CHAT_DESIGN.md)，
-以及 ADR [0033](adr/0033-知识来源与解析按注册表分层.md)、
-[0035](adr/0035-检索编排是策略注册表.md)、
-[0042](adr/0042-重排是第三种模型种类且方言可插拔.md)、
-[0043](adr/0043-解析后端可插拔且外部解析服务留口.md)、
-[0045](adr/0045-向量与关键词索引改为硬依赖.md)。
-
----
+> 历史方案与实验记录。P0–P6 的测量、默认值和缺口对应当时的模型与环境。当前部署和故障处理见[知识库指南](KNOWLEDGE_BASE_GUIDE.md)，功能边界见[知识库设计](KNOWLEDGE_BASE_DESIGN.md)和[知识库对话](KNOWLEDGE_CHAT_DESIGN.md)。
 
 ## 0. 先摆事实：现在这套的效果差在哪
 
@@ -628,33 +617,3 @@ GET /api/v1/knowledge/documents/{document_id}/figures/{figure_id}
 | 为写图新增一个摄取状态 | 状态是线上契约（CHECK + 前端文案），而写图本来就属于 `parsing` |
 
 ---
-
-## 8. 要你拍板的五件事
-
-1. **MinerU 装在哪、有没有 GPU。** 官方 docker 走 vllm，要 Volta 以上 + 8 GB 显存；
-   `pipeline` 后端能跑 CPU，但一页几秒到几十秒。这决定 P0 怎么起。
-2. **取图走流字节还是预签名 URL。** 我推荐流字节（每次都过权限），代价是字节过一趟服务。
-3. **存量文档要不要全量重解析。** P1 落地后老块仍是旧口径。本部署只有 1 份文档，
-   建议直接重跑；将来库大了要按库分批。
-4. **角标形态：`[[S3]]` / `[3]` / `③`。** `[[Sn]]` 与正文冲突概率最低，但最丑；
-   `③` 好看但模型打字容易漂。
-5. **现在就配 `knowledge.rerank` 吗。** 零代码，纯配置，且是 P1 效果对照的一部分。
-
----
-
-## 9. 一期一个 PR，以及它们的闸门
-
-| PR | 范围 | 只碰 | 逐行评审项 |
-|---|---|---|---|
-| P0 | 夹具 + compose profile | docker/、tests/fixtures/ | — |
-| P1 | 切块层 | `services/chunking/`、`services/embedding/ports.py` | 无 |
-| P2 | 解析层 + 注册表 builder | `services/parsing/`、装配三处 | 对外契约（accept 名单） |
-| P3 | 迁移 + 对象存储 + 取图端点 | 迁移、`crud/`、`api/documents.py` | **迁移、对外契约** |
-| P4 | 引用链路（后端 + 前端） | `apps/chat/`、`web/…/KnowledgeChat/`、`DtMarkdown` | 对外契约 |
-| P5 | 自动命名 | `apps/chat/services/` | 无 |
-
-⚠ P3 与 P4 都会超 400 行。按本仓既有先例（新模块落地、UI 统一），
-**PR 描述里写清豁免理由，并把铺路的改动先单独开 PR**。
-
-每一期提交前本地跑 `scripts/ci-local.sh --fast` 与该期定向测试；⚠ 分支与 PR 上不触发
-主流水线，合并并推送 main 后要监控对应运行到终态，失败后先定位再决定修复或回滚。
