@@ -25,6 +25,7 @@ export type TrendCutEnd = 'earlier' | 'later'
 /** 勾选清单里的一项。 */
 export interface TrendItem {
   sourceId?: string
+  decimals?: number | undefined
   key: string
   label: string
   /** 量纲，同量纲共用一条 Y 轴。 */
@@ -65,6 +66,7 @@ export function columnTrendItems(
     key: column.key,
     label:
       column.unit === null ? column.name : `${column.name}（${column.unit}）`,
+    ...(column.decimals == null ? {} : { decimals: column.decimals }),
     unit: column.unit ?? '',
     isDrawable: true,
     holdMs: 0,
@@ -128,6 +130,7 @@ export function datasetChartSeries(
       key: item.key,
       name: item.label,
       unit: item.unit,
+      ...(item.decimals === undefined ? {} : { decimals: item.decimals }),
       axis: item.unit,
       points: points.map<DtChartPoint>((point) => [
         point.ts,

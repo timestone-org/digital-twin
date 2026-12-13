@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** @fileoverview 定时生成规则与真实运行开关。 */
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onBeforeUnmount, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import {
   DtButton,
@@ -25,6 +25,11 @@ import PermGuard from '@/components/PermGuard.vue'
 import { useAsyncList, describeError } from '@/composables/useAsyncList'
 import { useViewMode } from '@/composables/useViewMode'
 import { granularityLabel } from '../scripts/reportDocument'
+import { useAuthStore } from '@/stores/auth'
+import { useRacedFetch } from '@/composables/useRacedFetch'
+import ImportDialog from '../Templates/components/ImportDialog.vue'
+import CreateTemplateDialog from '../Templates/components/CreateTemplateDialog.vue'
+import { firstScheduleHint } from './scripts/firstScheduleHint'
 import EditScheduleDialog from './components/EditScheduleDialog.vue'
 import {
   emptyScheduleErrors,
@@ -44,6 +49,15 @@ const list = useAsyncList<ReportSchedule>((query) =>
   api.listReportSchedules(query.page),
 )
 const view = useViewMode('report-schedules')
+const auth = useAuthStore()
+const canManage = computed(() => auth.can([PERMISSION_CODES.reportManage]))
+const canSchedule = computed(() => auth.can([PERMISSION_CODES.reportSchedule]))
+const templateRequest = useRacedFetch()
+const loadingTemplates = ref(true)
+const templateError = ref('')
+const timezone = ref('')
+const templateDialog = ref(false)
+const importDialog = ref(false)
 const runtime = ref<boolean | null>(null)
 const isOpen = ref(false)
 const isCreating = ref(false)
@@ -60,7 +74,9 @@ const busyIds = ref<string[]>([])
 const confirm = useConfirm()
 const CREATE_LABEL = '新建规则'
 const options = computed(() =>
-  templates.value.map((row) => ({ value: row.id, label: row.name })),
+  templates.value
+    .filter((row) => row.is_enabled)
+    .map((row) => ({ value: row.id, label: row.name })),
 )
 /** 新建时选中的模板；规则的周期跟着它走。 */
 const pickedTemplate = computed(() =>
@@ -81,21 +97,58 @@ onMounted(() => {
 })
 async function loadRuntime(): Promise<void> {
   try {
-    runtime.value = (await api.reportRuntime()).is_schedule_enabled
+    const settings = await api.reportRuntime()
+    runtime.value = settings.is_schedule_enabled
+    timezone.value = settings.timezone
   } catch (caught) {
     error.value = describeError(caught)
   }
 }
 async function loadTemplates(): Promise<void> {
-  try {
-    templates.value = await api.listReportChoices()
-  } catch (caught) {
-    error.value = describeError(caught)
-  }
+  loadingTemplates.value = true
+  templateError.value = ''
+  await templateRequest.run(() => api.listReportChoices(), {
+    ok: (items) => {
+      templates.value = items
+    },
+    fail: (caught) => {
+      templateError.value = describeError(caught)
+    },
+    settled: () => {
+      loadingTemplates.value = false
+    },
+  })
+}
+onBeforeUnmount(templateRequest.cancel)
+const activeCount = computed(
+  () => list.items.value.filter((item) => item.is_enabled).length,
+)
+const ready = computed(
+  () =>
+    !loadingTemplates.value && !templateError.value && options.value.length > 0,
+)
+const timeHint = computed(() =>
+  pickedTemplate.value
+    ? firstScheduleHint(
+        pickedTemplate.value.granularity,
+        delay.value,
+        timezone.value,
+      )
+    : '',
+)
+function selectCreated(template: ReportTemplateSummary): void {
+  templates.value = [
+    template,
+    ...templates.value.filter((item) => item.id !== template.id),
+  ]
+  templateId.value = template.is_enabled ? template.id : ''
+  templateDialog.value = false
+  importDialog.value = false
+  if (canSchedule.value && template.is_enabled) openCreate()
 }
 async function create(): Promise<void> {
   const template = templates.value.find((row) => row.id === templateId.value)
-  if (isCreating.value || !template) return
+  if (isCreating.value || !template?.is_enabled || !ready.value) return
   const checked = validateScheduleFields(name.value, delay.value)
   fieldErrors.value = checked.errors
   createError.value = ''
@@ -194,6 +247,7 @@ async function remove(id: string): Promise<void> {
       />
       <PermGuard :codes="[PERMISSION_CODES.reportSchedule]">
         <DtButton
+          v-if="ready"
           size="sm"
           icon="plus"
           :disabled="isCreating"
@@ -208,11 +262,46 @@ async function remove(id: string): Promise<void> {
         定时生成总开关已关闭。规则会保存，开启后才自动运行。
       </DtNotice>
       <DtNotice v-if="runtime === true" intent="info">
-        定时生成已启用。
+        定时生成服务已启用。<span
+          v-if="!list.loading.value && !list.error.value"
+        >
+          共 {{ list.total.value }} 条规则，本页启用 {{ activeCount }} 条。
+        </span>
       </DtNotice>
       <DtNotice v-if="error" intent="danger">
         {{ error }}
       </DtNotice>
+      <DtNotice v-if="loadingTemplates" intent="info">
+        正在读取报告模板…
+      </DtNotice>
+      <DtNotice v-else-if="templateError" intent="danger"
+        >模板加载失败。{{ templateError }}
+        <DtButton size="sm" @click="loadTemplates">重试</DtButton></DtNotice
+      >
+      <div
+        v-else-if="!ready"
+        class="flex flex-wrap items-center gap-3 rounded border border-border-subtle p-3 text-sm"
+      >
+        <span>
+          {{
+            templates.length ? '没有已启用的模板' : '还没有报告模板'
+          }}，请先准备可用模板。
+        </span>
+        <template v-if="canManage && canSchedule">
+          <DtButton size="sm" icon="plus" @click="templateDialog = true">
+            新建模板
+          </DtButton>
+          <DtButton
+            size="sm"
+            icon="upload"
+            variant="outline"
+            @click="importDialog = true"
+          >
+            导入 Word
+          </DtButton>
+        </template>
+        <span v-else>请联系管理员配置模板和定时规则。</span>
+      </div>
       <DtDataView
         v-model:view="view"
         class="min-h-0 flex-1"
@@ -288,8 +377,16 @@ async function remove(id: string): Promise<void> {
         </template>
       </DtDataView>
     </div>
+    <template v-if="canManage && canSchedule">
+      <CreateTemplateDialog
+        v-model="templateDialog"
+        for-schedule
+        @created="selectCreated"
+      />
+      <ImportDialog v-model="importDialog" @created="selectCreated" />
+    </template>
     <DtModal
-      :model-value="isOpen"
+      :model-value="isOpen && !templateDialog && !importDialog && canSchedule"
       title="新建定时规则"
       :close-on-backdrop="!isCreating"
       @update:model-value="!isCreating && (isOpen = $event)"
@@ -317,6 +414,24 @@ async function remove(id: string): Promise<void> {
               : undefined
           "
         />
+        <div v-if="canManage" class="flex gap-2">
+          <DtButton
+            size="sm"
+            variant="outline"
+            :disabled="isCreating"
+            @click="templateDialog = true"
+          >
+            新建模板
+          </DtButton>
+          <DtButton
+            size="sm"
+            variant="outline"
+            :disabled="isCreating"
+            @click="importDialog = true"
+          >
+            导入 Word
+          </DtButton>
+        </div>
         <DtInput
           v-model="delay"
           label="期末延迟小时数"
@@ -326,6 +441,10 @@ async function remove(id: string): Promise<void> {
           :error="fieldErrors.delayHours"
           inputmode="numeric"
         />
+        <p v-if="timeHint" class="m-0 text-xs text-text-secondary">
+          {{ timeHint }}
+          {{ runtime === false ? '服务已关闭，开启后才会调度。' : '' }}
+        </p>
       </div>
       <template #footer>
         <DtButton

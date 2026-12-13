@@ -17,9 +17,10 @@
  * 就把它自己的控件顶上去，整条工具条当场错位。同理，这一行里任何控件都不许
  * 带 `error` / `hint`。
  */
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 
 import {
+  DtButton,
   DtCheckbox,
   DtDateTimeInput,
   DtEmpty,
@@ -68,6 +69,19 @@ const rangeOptions: readonly DtSelectOption[] = TREND_RANGE_PRESETS.map(
   (preset) => ({ value: preset.value, label: preset.label }),
 )
 
+const raw = ref(false)
+const plotted = computed(
+  () =>
+    props.series.filter((item) =>
+      item.points.some(([, value]) => value !== null),
+    ).length,
+)
+const chartSeries = computed(() =>
+  props.series.map((item) => ({
+    ...item,
+    decimals: raw.value ? undefined : (item.decimals ?? 2),
+  })),
+)
 const isCustom = computed(() => props.range.preset === TREND_RANGE_CUSTOM)
 const isFull = computed(() => props.selected.length >= MAX_TREND_SERIES)
 // ⚠ 传 0 当「现在」：预设档不看时钟就定得下合不合法，自定义档也只比两端的先后
@@ -109,21 +123,24 @@ function patchRange(patch: Partial<TrendRangeValue>): void {
           @update:model-value="patchRange({ to: $event })"
         />
         <slot name="options" />
-        <DtIconButton
+        <DtButton
           size="sm"
           :loading="loading"
           :disabled="!canQuery"
           variant="solid"
           intent="primary"
           icon="chart-line"
-          label="查询"
+          aria-label="查询"
           @click="emit('query')"
-        />
+        >
+          查询 {{ selected.length }} 条
+        </DtButton>
         <span
           v-if="caption.completedAt && selected.length && !loading && !failure"
           class="self-center text-xs text-text-secondary"
-          >查询于 {{ caption.completedAt }}</span
         >
+          查询于 {{ caption.completedAt }}
+        </span>
       </div>
 
       <p v-if="rangeProblem" class="text-xs text-state-danger" role="alert">
@@ -137,7 +154,8 @@ function patchRange(patch: Partial<TrendRangeValue>): void {
 
         <div class="flex items-center justify-between gap-2">
           <span class="text-xs text-text-secondary">
-            已选 {{ selected.length }} / {{ MAX_TREND_SERIES }} 条
+            已选 {{ selected.length }} / {{ MAX_TREND_SERIES }} 条 · 已绘制
+            {{ plotted }}
           </span>
           <DtIconButton
             variant="ghost"
@@ -150,6 +168,15 @@ function patchRange(patch: Partial<TrendRangeValue>): void {
           />
         </div>
 
+        <DtButton
+          size="sm"
+          variant="ghost"
+          intent="neutral"
+          :aria-pressed="raw"
+          @click="raw = !raw"
+        >
+          {{ raw ? '恢复显示精度' : '悬浮显示原值' }}
+        </DtButton>
         <fieldset
           class="min-h-0 max-h-48 flex-1 overflow-y-auto rounded-md border border-border-subtle bg-surface-sunken/40 p-2 xl:max-h-none"
         >
@@ -215,7 +242,7 @@ function patchRange(patch: Partial<TrendRangeValue>): void {
           v-else
           class="min-h-0 flex-1"
           height="100%"
-          :series="series"
+          :series="chartSeries"
           :loading="loading"
           aria-label="趋势曲线"
         />

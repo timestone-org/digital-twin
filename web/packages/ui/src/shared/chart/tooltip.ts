@@ -52,7 +52,14 @@ function seriesRow(
   dot.style.color = param.color ?? 'inherit'
   dot.style.marginRight = '6px'
   const reading = numberAt(param.value, 1)
-  const text = reading === null ? MISSING : `${reading}${series?.unit ?? ''}`
+  const digits = series?.decimals
+  const shown =
+    reading === null
+      ? MISSING
+      : digits === undefined
+        ? String(reading)
+        : reading.toFixed(Math.max(0, Math.min(12, digits)))
+  const text = reading === null ? MISSING : shown + (series?.unit ?? '')
   row.append(dot, textNode('span', `${series?.name ?? ''} ${text}`))
   return row
 }

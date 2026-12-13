@@ -417,6 +417,8 @@ describe('点位历史那一面', () => {
     signIn([PERMISSION_CODES.collectView])
     const wrapper = await open()
     await wrapper.get('input[type="checkbox"]').setValue(true)
+    expect(wrapper.text()).toContain('查询 1 条')
+    expect(wrapper.text()).toContain('已绘制 0')
     await wrapper
       .findAll('button')
       .find((one) => one.text().includes('查询'))
