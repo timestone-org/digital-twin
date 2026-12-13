@@ -238,14 +238,17 @@ MCP 工具默认限于明确标记为只读的操作。写操作需要部署白�
 
 ## 2. 技能
 
-| 技能                     | 工作面                  | 干什么                                                     |
-| ------------------------ | ----------------------- | ---------------------------------------------------------- |
-| `dashboard-binding`      | 大屏编辑器 / 孪生编辑器 | 批量把数据槽绑到采集点位，可带参考文件（点表或文本资料）   |
-| `dashboard-compose`      | 大屏编辑器              | 摆模块、改配置与外观、对齐排版                             |
-| `dashboard-review`       | 大屏编辑器 / 孪生编辑器 | 截图看版面，给改进建议                                     |
-| `formula-author`         | 台账详情                | 写台账公式，验过、试算过再交给用户                         |
-| `report-template-author` | 报告模板编辑器          | 配置指标、正文数据节点与页面设置，并校验、试算             |
-| `twin-configure`         | 孪生编辑器              | 修改模型、部件、锚点、视点、信息牌、箭头、能量流与漫游配置 |
+内建对话技能见[技能目录](../server/services/ai-assistant/src/ai_assistant/apps/chat/skills/library/)。具体推荐由[页面映射](../server/services/ai-assistant/src/ai_assistant/apps/chat/skills/routes.json)和[工具集成](../server/services/ai-assistant/src/ai_assistant/apps/chat/skills/integrations.json)共同决定。
+
+| 页面 | 任务 |
+|---|---|
+| 大屏编辑器 | 模块组态、点位绑定、联动和画面审查 |
+| 3D 与 2D 孪生编辑器 | 对应文档的配置与绑定。3D 另有画面审查 |
+| 台账详情与报告模板 | 公式编写、报告模板配置与试算 |
+| 采集页面 | `collect-inspect` 协助检查点位 |
+| 多个工作面 | 按权限提供 `knowledge-qa` |
+
+分析建模的[工作流助手](adr/0067-工作流助手生成可校验的画布提案.md)使用独立的[技能包](../server/services/ai-assistant/src/ai_assistant/apps/workflow/skills/analysis-workflow/SKILL.md)与模型用途。
 
 技能是 `library/<name>/SKILL.md` 标准目录，YAML frontmatter 定义 name 与 description，
 正文按需加载，专项说明进入 references/。组合根读取本地目录和显式路径映射，不执行
@@ -533,11 +536,9 @@ MCP 工具默认限于明确标记为只读的操作。写操作需要部署白�
 
 ---
 
-## 11. 还没做的
+## 11. 停止与验收边界
 
-- 采集页的工作面（技能已声明适用，页面尚未登记 surface）。
-- 会话标题的自动摘要（现在留空，界面显示时刻）。
-- 用户按「停下」时那半个回合不落库：浏览器一撒手，生成器就在落库之前被掐了。
+- 停止回合后，已经执行的客户端调用仍可提交回执。未收到回执的调用保留未知状态，不能据此重发写入。详见[回执协议](../server/services/ai-assistant/CONTEXT.md#客户端实际回执停止回合仍记录)。
 - 真实模型的全面性能基线与部署验收：隔离环境已验证真实摘要压缩和浏览器
   流式用量，详见 [验收记录](validation/2026-11-02-assistant-real-runtime.md)；
   单次合成验收不代表生产容量或 SLA。
