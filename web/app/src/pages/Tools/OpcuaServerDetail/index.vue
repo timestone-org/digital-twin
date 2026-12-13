@@ -15,7 +15,7 @@ import { DtButton, DtNotice, DtPageState, DtTag } from '@dt/ui'
 import * as opcua from '@/api/opcua'
 import PermGuard from '@/components/PermGuard.vue'
 import type { AppTabItem } from '@/components/layout'
-import { AppShell, AppTabNav } from '@/components/layout'
+import { AppShell, AppTabNav, PageWarning } from '@/components/layout'
 import { describeError } from '@/composables/useAsyncList'
 import { useRacedFetch } from '@/composables/useRacedFetch'
 import InstanceStatusTag from '../components/InstanceStatusTag.vue'
@@ -59,6 +59,12 @@ const tabs = computed<AppTabItem[]>(() => {
 const pendingLabels = computed(() =>
   pendingFieldLabels(instance.value?.pending_fields ?? []),
 )
+const pendingMessage = computed(() => {
+  const base = '配置已保存但尚未生效，重启实例后才对上位机可见。'
+  return pendingLabels.value.length
+    ? base + `待生效的实例配置包括${pendingLabels.value.join('、')}。`
+    : base
+})
 
 async function load(): Promise<void> {
   loading.value = true
@@ -153,19 +159,14 @@ onMounted(() => {
           </DtTag>
         </div>
 
-        <DtNotice
+        <PageWarning
           v-if="
             instance.is_running &&
             (instance.has_pending_restart || pendingLabels.length > 0)
           "
-          intent="warning"
-          icon="alert-triangle"
-        >
-          配置已保存但尚未生效，重启实例后才对上位机可见。
-          <span v-if="pendingLabels.length > 0">
-            待生效的实例配置包括{{ pendingLabels.join('、') }}。
-          </span>
-        </DtNotice>
+          title="实例需要重启"
+          :message="pendingMessage"
+        />
 
         <DtNotice
           v-if="instance.certificate.expires_at === null"

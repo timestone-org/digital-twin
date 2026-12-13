@@ -7,6 +7,7 @@
  */
 import type { ModelingRun } from '@dt/contracts'
 import { DtNotice, useToast } from '@dt/ui'
+import PageWarning from '@/components/layout/PageWarning.vue'
 import { watch } from 'vue'
 
 const props = defineProps<{
@@ -27,11 +28,11 @@ watch(
 </script>
 
 <template>
-  <DtNotice v-if="props.staleReason" intent="warning">
-    读不到运行状态了：{{
-      props.staleReason
-    }}；下面停在最后一次读到的样子，可能已过期。
-  </DtNotice>
+  <PageWarning
+    v-if="props.staleReason"
+    title="运行状态可能已过期"
+    :message="`读不到运行状态了：${props.staleReason}。当前显示上一次读取的结果。`"
+  />
   <DtNotice v-if="props.run?.publication_status === 'failed'" intent="danger">
     模型训练成功，但自动发布没有成功：{{
       props.run.publication_error || '原因未知'

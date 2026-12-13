@@ -21,6 +21,7 @@ import {
   useToast,
   DtIconButton,
 } from '@dt/ui'
+import PageWarning from '@/components/layout/PageWarning.vue'
 
 import PermGuard from '@/components/PermGuard.vue'
 import { describeError } from '@/composables/useAsyncList'
@@ -207,10 +208,11 @@ onMounted(() => {
     </template>
 
     <div class="flex min-h-0 flex-1 flex-col gap-3">
-      <DtNotice v-if="isOffline" intent="warning" icon="alert-triangle">
-        这个数据源当前不在采集，地址空间由持有会话的采集进程读取——现在多半浏览
-        不出东西。空树的意思是「读不到」，不是「设备没有点位」。
-      </DtNotice>
+      <PageWarning
+        v-if="isOffline"
+        title="地址空间暂不可用"
+        message="这个数据源当前不在采集，可能无法读取地址空间。空树不代表设备没有点位。"
+      />
 
       <DtNotice v-if="takenError" intent="danger" icon="alert-triangle">
         {{ takenErrorMessage }}

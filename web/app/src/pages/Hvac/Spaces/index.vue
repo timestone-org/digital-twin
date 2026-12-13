@@ -12,7 +12,6 @@ import type { AcUnit, DtSelectOption, Room, Workshop } from '@dt/contracts'
 import { PERMISSION_CODES } from '@dt/contracts'
 import {
   DtEmpty,
-  DtNotice,
   DtResizableLayout,
   useConfirm,
   useToast,
@@ -21,7 +20,7 @@ import {
 
 import * as hvac from '@/api/hvac'
 import PermGuard from '@/components/PermGuard.vue'
-import { AppShell } from '@/components/layout'
+import { AppShell, PageWarning } from '@/components/layout'
 import { describeError } from '@/composables/useAsyncList'
 import { useAuthStore } from '@/stores/auth'
 import RelocateBar from './components/RelocateBar.vue'
@@ -250,9 +249,11 @@ onMounted(async () => {
       </template>
       <template #rooms>
         <div class="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
-          <DtNotice v-if="board.partialHint.value" intent="warning">
-            {{ board.partialHint.value }}
-          </DtNotice>
+          <PageWarning
+            v-if="board.partialHint.value"
+            title="空间数据不完整"
+            :message="board.partialHint.value"
+          />
 
           <DtButton
             v-if="

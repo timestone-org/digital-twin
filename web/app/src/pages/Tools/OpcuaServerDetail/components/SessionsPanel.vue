@@ -13,6 +13,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 
 import type { DtDataColumn, OpcuaInstance, OpcuaSession } from '@dt/contracts'
 import { DtDataView, DtNotice } from '@dt/ui'
+import PageWarning from '@/components/layout/PageWarning.vue'
 
 import * as opcua from '@/api/opcua'
 import { describeError } from '@/composables/useAsyncList'
@@ -94,13 +95,11 @@ onBeforeUnmount(() => {
       实例未运行，不会有任何上位机会话。
     </DtNotice>
 
-    <DtNotice
+    <PageWarning
       v-if="error !== null && rows.length > 0"
-      intent="warning"
-      icon="alert-triangle"
-    >
-      刷新失败，下面是 {{ fetchedAt }} 的数据：{{ error }}
-    </DtNotice>
+      title="会话列表未更新"
+      :message="`刷新失败，当前显示的是 ${fetchedAt} 的数据。${error}`"
+    />
 
     <DtDataView
       v-model:view="view"

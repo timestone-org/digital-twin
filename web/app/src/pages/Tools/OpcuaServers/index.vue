@@ -14,7 +14,6 @@ import {
   DtDataView,
   DtIcon,
   DtInput,
-  DtNotice,
   DtTag,
   DtIconButton,
 } from '@dt/ui'
@@ -22,7 +21,7 @@ import {
 import * as opcua from '@/api/opcua'
 import { listEmptyState } from '@/utils/listEmpty'
 import PermGuard from '@/components/PermGuard.vue'
-import { AppShell } from '@/components/layout'
+import { AppShell, PageWarning } from '@/components/layout'
 import { useAsyncList } from '@/composables/useAsyncList'
 import { useViewMode } from '@/composables/useViewMode'
 import InstanceFormDialog from './components/InstanceFormDialog.vue'
@@ -96,11 +95,11 @@ onMounted(() => {
     </template>
 
     <div class="flex h-full min-h-0 flex-col gap-4">
-      <DtNotice v-if="pendingCount > 0" intent="warning" icon="alert-triangle">
-        有
-        {{ pendingCount }}
-        个实例存在已保存但未生效的改动，需重启后才对上位机可见。
-      </DtNotice>
+      <PageWarning
+        v-if="pendingCount"
+        title="部分实例需要重启"
+        :message="`有 ${pendingCount} 个实例存在已保存但未生效的改动，需重启后才对上位机可见。`"
+      />
 
       <DtDataView
         v-model:view="view"

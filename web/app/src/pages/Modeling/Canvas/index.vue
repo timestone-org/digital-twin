@@ -14,7 +14,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import PermGuard from '@/components/PermGuard.vue'
-import { AppShell } from '@/components/layout'
+import { AppShell, PageWarning } from '@/components/layout'
 import { nowStamp } from '@/utils/datetime'
 import { useAuthStore } from '@/stores/auth'
 import PublishTemplateButton from '../components/PublishTemplateButton.vue'
@@ -349,9 +349,11 @@ watch(
             :run="page.runner.run.value"
             :stale-reason="page.runner.staleReason.value"
           />
-          <DtNotice v-if="config.blockReason.value" intent="warning">
-            {{ config.blockReason.value }}；请先改正或应用参数，再保存或运行。
-          </DtNotice>
+          <PageWarning
+            v-if="config.blockReason.value"
+            title="参数尚未应用"
+            :message="`${config.blockReason.value}。请先改正或应用参数，再保存或运行。`"
+          />
           <p class="m-0 text-caption text-text-secondary">
             双击算子配置参数，点击训练后可查看输出。
           </p>

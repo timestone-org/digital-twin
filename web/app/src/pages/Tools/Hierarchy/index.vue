@@ -13,7 +13,7 @@ import {
   DtSegmented,
   DtEmpty,
 } from '@dt/ui'
-import { AppShell } from '@/components/layout'
+import { AppShell, PageWarning } from '@/components/layout'
 import HierarchyProjectActions from './components/HierarchyProjectActions.vue'
 import HierarchyDrawingError from './components/HierarchyDrawingError.vue'
 import HierarchyCanvas from './components/HierarchyCanvas.vue'
@@ -294,17 +294,11 @@ function onRestore(revision: number) {
               v-if="document"
               class="canvas-panel flex min-h-0 min-w-0 flex-1 flex-col"
             >
-              <DtNotice v-if="outdated && mode === 'drawing'" intent="warning">
-                配置已更新，当前预览尚未刷新。
-                <DtButton
-                  size="sm"
-                  variant="ghost"
-                  :disabled="busy"
-                  @click="page.safe(draw)"
-                >
-                  重新生成预览
-                </DtButton>
-              </DtNotice>
+              <PageWarning
+                v-if="outdated && mode === 'drawing'"
+                title="层级图预览已过期"
+                message="配置已更新，当前预览尚未刷新。请点击「重新生成」。"
+              />
               <HierarchyCanvas
                 v-show="mode === 'edit'"
                 ref="canvas"

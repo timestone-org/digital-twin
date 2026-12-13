@@ -7,18 +7,11 @@ import type {
   CollectSourceCreateInput,
 } from '@dt/contracts'
 import { PERMISSION_CODES } from '@dt/contracts'
-import {
-  DtButton,
-  DtCard,
-  DtEmpty,
-  DtNotice,
-  DtResizableLayout,
-  useToast,
-} from '@dt/ui'
+import { DtButton, DtCard, DtEmpty, DtResizableLayout, useToast } from '@dt/ui'
 
 import * as collect from '@/api/collect'
 import PermGuard from '@/components/PermGuard.vue'
-import { AppShell } from '@/components/layout'
+import { AppShell, PageWarning } from '@/components/layout'
 import { COLLECT_PROTOCOL_PAGES } from '@/features/collect/protocols'
 import { SOURCE_LIST_SIZE, useSourceList } from '../scripts/useSourceList'
 import { useForceDelete } from '../scripts/useForceDelete'
@@ -140,14 +133,11 @@ const archiveParamsOpen = ref(false)
     </template>
 
     <div class="flex h-full min-h-0 flex-col gap-4">
-      <DtNotice
+      <PageWarning
         v-if="stalledCount !== 0"
-        intent="warning"
-        icon="alert-triangle"
-      >
-        当前列表中有 {{ stalledCount }}
-        个已启用的数据源当前不在采集，它们的点位不会产生任何数据。
-      </DtNotice>
+        title="部分数据源未采集"
+        :message="`当前列表中有 ${stalledCount} 个已启用的数据源不在采集，相关点位不会产生新数据。`"
+      />
 
       <DtResizableLayout
         class="min-h-0 flex-1"

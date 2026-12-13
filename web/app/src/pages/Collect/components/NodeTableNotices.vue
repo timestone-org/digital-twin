@@ -5,7 +5,7 @@
  * ⚠ 不能省：断了不说，最后一批值会一直挂着冒充现值。
  */
 import type { CollectSource } from '@dt/contracts'
-import { DtNotice } from '@dt/ui'
+import PageWarning from '@/components/layout/PageWarning.vue'
 
 defineProps<{
   source: CollectSource
@@ -15,7 +15,9 @@ defineProps<{
 </script>
 
 <template>
-  <DtNotice v-if="!isConnected" intent="warning" icon="alert-triangle">
-    实时通道未连接，下面的「实时值」可能不是现值。
-  </DtNotice>
+  <PageWarning
+    v-if="!isConnected"
+    title="点位数据可能已过期"
+    message="实时通道未连接，点位表中的「实时值」可能不是现值。"
+  />
 </template>

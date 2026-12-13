@@ -24,7 +24,7 @@ import {
 } from '@dt/ui'
 
 import type { KnowledgeBase, KnowledgeDocument } from '@/api/knowledge'
-import { AppShell } from '@/components/layout'
+import { AppShell, PageWarning } from '@/components/layout'
 import KnowledgeMascot from '@/features/knowledge/components/KnowledgeMascot.vue'
 import { EMBEDDING_PURPOSE } from '@/features/knowledge/embeddingSetup'
 import PermGuard from '@/components/PermGuard.vue'
@@ -214,13 +214,11 @@ async function removeDocument(doc: KnowledgeDocument): Promise<void> {
 
       <!-- ⚠ 索引有毛病时如实说出来：维数对不上会让每一份文档都摄取失败，
            而只看文档状态的话，那条错像是文档本身有问题 -->
-      <DtNotice
+      <PageWarning
         v-if="page.indexHint.value !== ''"
-        intent="warning"
-        icon="alert-triangle"
-      >
-        {{ page.indexHint.value }}
-      </DtNotice>
+        title="知识库索引异常"
+        :message="page.indexHint.value"
+      />
 
       <DtResizableLayout
         class="min-h-0 flex-1 shrink-0"
