@@ -1,9 +1,6 @@
 # web 上下文
 
-HTTP 的完整创建与编辑入口须在先行读取兼容版本交付、全部旧读者退出后发布。
-读取出参保留 `CollectReadableProtocol`；完整创建协议 `CollectProtocol` 已包含
-HTTP。先行兼容版本与安全回滚下限见
-[ADR-0003](docs/adr/0003-HTTP读取兼容先于创建入口.md)。
+HTTP 采集的发布顺序和回滚下限见[系统 ADR-0057](../docs/adr/0057-HTTP采集复用点位管线并限制出站目标.md#发布顺序与回滚下限)。读取出参保留 `CollectReadableProtocol`，完整创建协议 `CollectProtocol` 已包含 HTTP。兼容阶段的菜单与提交守卫见 [ADR-0003](docs/adr/0003-HTTP读取兼容先于创建入口.md)。
 
 前端整体算**一个上下文**。内部按能力切成若干 `@dt/*` 包，加一个应用壳。
 
@@ -25,21 +22,7 @@ HTTP。先行兼容版本与安全回滚下限见
 
 ## 2. 包与依赖方向
 
-结构选择与取舍见 [`web/docs/adr/0001`](docs/adr/0001-前端采用source-only-pnpm-workspace.md)。
-
-```
-L0  零依赖     contracts    tokens    security
-L1  基础                      ui
-L2  应用壳                    app
-```
-
-| 包              | 内容                                                          | 依赖              |
-| --------------- | ------------------------------------------------------------- | ----------------- |
-| `@dt/contracts` | 后端类型、错误码、权限码、控件轴                              | ——                |
-| `@dt/tokens`    | 设计 token（`tokens.scss`）、主题预设与注入引擎、运行时读取面 | ——                |
-| `@dt/security`  | 权限判定、令牌解析、登录态存储与跨标签同步                    | ——                |
-| `@dt/ui`        | 基础组件（DtButton / DtInput / DtField / DtIcon / DtSpinner） | contracts, tokens |
-| `@dt/app`       | 应用壳：路由、store、页面                                     | 全部              |
+共享包分四层，应用壳消费这些包。同层也有方向限制，例如 `modules` 可以引用 `twin2d`。结构选择见 [`web/docs/adr/0001`](docs/adr/0001-前端采用source-only-pnpm-workspace.md)。各层成员、同层依赖方向与允许的直接依赖统一查阅[前端分层表](../docs/agents/project-structure-typescript.md#2-包的分层与依赖方向)及[依赖检查](../scripts/gates/check_web_deps.py)。
 
 四条铁律：不许成环；`packages/*` 不许依赖 `app/`；只从包的公开出口引用，
 不许深链 `@dt/ui/src/...`；零依赖层保持零依赖。
@@ -179,7 +162,7 @@ api client ── 401 → 先 refresh 再重试一次 → 仍失败才登出
 
 1. **轮换必须串行**：刷新令牌一次性，服务端换出新的就把旧的拉黑。标签内靠
    `inFlightRefresh` 合并并发，标签之间靠 `withSessionLock` 排他且进临界区先
-   重读存储；少一层就会有标签拿着已作废的那枚去换，被判成重放后静默登出。
+   重读存储。Web Locks 不可用或等待超时时允许退化，失败后重新读取最新会话，避免清除其他标签已写入的新令牌。
 2. **别的标签动过登录态要跟上**：`subscribeSessionChange` 收 `storage` 事件。
    事件里的 `newValue` 可能已过时，回调一律重读存储，不信事件载荷。
 3. **回跳只允许站内相对路径**（`safeReturnTarget`），否则是开放重定向。
@@ -256,7 +239,7 @@ typecheck 与 lint 对下面这些**双双放行**，只能靠契约测试：
 
 ```bash
 cd web
-pnpm install
+pnpm install --frozen-lockfile
 pnpm dev            # 开发服务器默认 5173，/api 和 /oss 代理到边缘网关 127.0.0.1:8080
 pnpm format:check
 pnpm lint

@@ -36,24 +36,15 @@ web/
 
 ## 2. 包的分层与依赖方向
 
-内部依赖是一张**有向无环图**，分四层。箭头表示"允许依赖"，反向即违规：
+共享包按职责分四层，应用壳单独装配。层级表示职责，允许的直接依赖以表格和[依赖检查](../../scripts/gates/check_web_deps.py)为准。
 
 ```
- L0  零依赖          contracts        tokens        security
-                        │               │              │
-                        ├───────┬───────┤              │
- L1  基础             twin-config   datasources       ui ─┐
-                        │                              │  │
-                        └──────────┬───────────────────┘  │
- L2  领域能力       three-core ─┬──▶ modules ─────────────┘
-                        twin2d ─┘
-                                              │
- L3  运行态                                runtime
-                                              │
- L4  应用壳                                  app
+L0  契约与基础定义    contracts  tokens  security
+L1  基础能力          twin-config  datasources  ui
+L2  领域能力          three-core  twin2d  modules
+L3  运行态            runtime
+应用壳                app
 ```
-
-实际依赖表（与代码一致）：
 
 | 包 | 依赖 |
 |---|---|
@@ -71,7 +62,7 @@ web/
 
 四条铁律：
 
-1. **不许成环**。新增依赖前先看上表，只能向上依赖。
+1. **不许成环**。新增依赖前先看上表，只能引用对应行允许的包。
 2. **`packages/*` 不许依赖 `app/`**。应用壳是终点，任何被包需要的东西都说明它该下沉。
 3. **只能从包的公开导出入口引用**（`@dt/ui`），不许深链到内部路径（`@dt/ui/src/components/Foo.vue`）。深链会绕过包的公开面，让重构变成破坏性变更。
 4. **零依赖层保持零依赖**。`contracts` / `tokens` / `security` 一旦长出依赖，整张图的底座就塌了。

@@ -307,4 +307,3 @@ no-console
 ```
 
 ⚠ `no-floating-promises` 需要开启**类型感知**的 lint（`parserOptions.project`）。它拦的是 `doAsync()` 忘了 `await` ——这种代码不会报错，只是错误被静默吞掉、时序变得不可预测。这是 TS 项目里最值得为之付出 lint 速度代价的一条规则。
-</content>

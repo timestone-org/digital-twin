@@ -69,8 +69,8 @@ TypeScript：tsconfig 开满（含 `noUncheckedIndexedAccess`）；禁 `any`/`!`
 
 ### CI gates
 
-规范不是靠记的，是靠红灯守的。主流水线在 `.github/workflows/ci.yml`，快闸通过后并行执行，**只在 main 的 push 上跑**；PR 上的代码版本一致性由 `logic-version.yml` 检查，流水线不检查 PR 范围、提交格式、分支命名、锁文件分批与描述结构；慢闸门（E2E / a11y / 变异 / 镜像断言）在 `nightly.yml`。闸门脚本在 `scripts/gates/`，日常提交前跑 `scripts/ci-local.sh --fast` 并补修改范围内的定向测试；`--all` 只在高风险变更、CI 自身改动或明确要求时选跑。**⚠ 分支与 PR 上不触发主流水线**：改动合并并推送到 main 后，必须监控对应的正式 CI 到终态；失败后暂停后续合并，查明原因和影响范围，再由用户决定回滚还是直接修复，不预先重复一轮完整本地 CI。**规范条目 → 作业 → 命令的对照表见 `docs/agents/ci-gates.md`**。闸门自己也被守：`pyright` 的覆盖范围、CI 里的 skip、以及「禁止任何重试」都各有一道自检。
+规范不是靠记的，是靠红灯守的。主流水线在 `.github/workflows/ci.yml`，快闸通过后并行执行，**推送 main 时按改动选测，手动和每周定时触发时跑全量**；PR 上的代码版本一致性由 `logic-version.yml` 检查，流水线不检查 PR 范围、提交格式、分支命名、锁文件分批与描述结构；慢闸门（关键页面 a11y / 变异 / 镜像断言）在 `nightly.yml`。闸门脚本在 `scripts/gates/`，日常提交前跑 `scripts/ci-local.sh --fast` 并补修改范围内的定向测试；`--all` 只在高风险变更、CI 自身改动或明确要求时选跑。**⚠ 分支与 PR 上不自动触发主流水线**：改动合并并推送到 main 后，必须监控对应的正式 CI 到终态；失败后暂停后续合并，查明原因和影响范围，再由用户决定回滚还是直接修复，不预先重复一轮完整本地 CI。**规范条目 → 作业 → 命令的对照表见 `docs/agents/ci-gates.md`**。闸门自己也被守：`pyright` 的覆盖范围、CI 里的 skip、以及「禁止任何重试」都各有一道自检。
 
 ### Engineering workflow
 
-主干开发，分支 ≤2 天；PR 不设统一行数上限、≤20 文件且只碰一个服务，锁文件单独成 PR；迁移/鉴权/并发/对外契约/新增 `type: ignore` 必须逐行评审；**迁移先行且只做扩展步**——代码可回滚、数据库不回滚，故「新结构 + 旧代码」必须可用；镜像 tag 用版本+SHA、**禁 `latest`**；第三方 Action 按 commit SHA 固定；ADR 的四条触发条件见文档。见 `docs/agents/engineering-workflow.md`。
+主干开发，分支 ≤2 天；PR 不设统一行数上限、≤20 文件且只碰一个服务，锁文件单独成 PR；迁移/鉴权/并发/对外契约/新增 `type: ignore` 必须逐行评审；**迁移先行且只做扩展步**——代码可回滚、数据库不回滚，故「新结构 + 旧代码」必须可用；镜像 tag 用版本+SHA、**禁 `latest`**；第三方 Action 按 commit SHA 固定；ADR 的触发条件见文档。见 `docs/agents/engineering-workflow.md`。
