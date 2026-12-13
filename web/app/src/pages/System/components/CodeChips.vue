@@ -28,13 +28,27 @@ const rest = computed(() => props.codes.slice(props.max))
     <span v-if="codes.length === 0" class="text-xs text-text-disabled">
       {{ empty }}
     </span>
-    <DtTag v-for="code in shown" :key="code" mono>{{ code }}</DtTag>
+    <DtTag
+      v-for="code in shown"
+      :key="code"
+      class="max-w-full"
+      :title="code"
+      mono
+      ><span class="min-w-0 truncate">{{ code }}</span></DtTag
+    >
     <details v-if="rest.length > 0" class="code-chips__more min-w-0">
       <summary class="list-none">
         <DtTag mono :title="rest.join(' ')">+{{ rest.length }}</DtTag>
       </summary>
       <div class="mt-2 flex flex-wrap gap-1.5">
-        <DtTag v-for="code in rest" :key="code" mono>{{ code }}</DtTag>
+        <DtTag
+          v-for="code in rest"
+          :key="code"
+          class="max-w-full"
+          :title="code"
+          mono
+          ><span class="min-w-0 truncate">{{ code }}</span></DtTag
+        >
       </div>
     </details>
   </div>

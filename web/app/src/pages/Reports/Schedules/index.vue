@@ -43,7 +43,13 @@ const COLUMNS: readonly DtDataColumn[] = [
   { key: 'delay', label: '期末延迟' },
   { key: 'enabled', label: '状态' },
   { key: 'last', label: '已生成至' },
-  { key: 'actions', label: '操作', card: 'actions' },
+  {
+    key: 'actions',
+    label: '操作',
+    width: '8.5rem',
+    align: 'right',
+    card: 'actions',
+  },
 ]
 const list = useAsyncList<ReportSchedule>((query) =>
   api.listReportSchedules(query.page),
@@ -308,6 +314,7 @@ async function remove(id: string): Promise<void> {
         v-model:view="view"
         class="min-h-0 flex-1"
         :columns="COLUMNS"
+        :layout="{ fixedLayout: true, minWidth: '56rem' }"
         :rows="list.items.value"
         :loading="list.loading.value"
         :error="list.error.value"
@@ -319,9 +326,13 @@ async function remove(id: string): Promise<void> {
         @update:page="list.goToPage"
         @retry="list.reload"
       >
-        <template #cell-name="{ row }"> {{ row.name }} </template>
+        <template #cell-name="{ row }">
+          <span class="line-clamp-2" :title="row.name">{{ row.name }}</span>
+        </template>
         <template #cell-template="{ row }">
-          {{ templateName(row.template_id) }}
+          <span class="line-clamp-2" :title="templateName(row.template_id)">{{
+            templateName(row.template_id)
+          }}</span>
         </template>
         <template #cell-granularity="{ row }">
           <DtTag intent="info">{{ granularityLabel(row.granularity) }}</DtTag>
@@ -348,33 +359,34 @@ async function remove(id: string): Promise<void> {
         </template>
         <template #cell-actions="{ row }">
           <PermGuard :codes="[PERMISSION_CODES.reportSchedule]">
-            <DtIconButton
-              size="sm"
-              variant="ghost"
-              :disabled="busyIds.includes(row.id)"
-              intent="neutral"
-              icon="pencil"
-              label="编辑"
-              @click="openEdit(row)"
-            />
-            <DtButton
-              size="sm"
-              variant="ghost"
-              :icon="row.is_enabled ? 'toggle-left' : 'toggle-right'"
-              :disabled="busyIds.includes(row.id)"
-              @click="toggle(row)"
-            >
-              {{ row.is_enabled ? '停用' : '启用' }}
-            </DtButton>
-            <DtIconButton
-              size="sm"
-              variant="ghost"
-              intent="danger"
-              :disabled="busyIds.includes(row.id)"
-              icon="trash"
-              label="删除"
-              @click="remove(row.id)"
-            />
+            <div class="flex items-center justify-end gap-1">
+              <DtIconButton
+                size="sm"
+                variant="ghost"
+                :disabled="busyIds.includes(row.id)"
+                intent="neutral"
+                icon="pencil"
+                label="编辑"
+                @click="openEdit(row)"
+              />
+              <DtIconButton
+                size="sm"
+                variant="ghost"
+                :icon="row.is_enabled ? 'toggle-left' : 'toggle-right'"
+                :label="row.is_enabled ? '停用' : '启用'"
+                :disabled="busyIds.includes(row.id)"
+                @click="toggle(row)"
+              />
+              <DtIconButton
+                size="sm"
+                variant="ghost"
+                intent="danger"
+                :disabled="busyIds.includes(row.id)"
+                icon="trash"
+                label="删除"
+                @click="remove(row.id)"
+              />
+            </div>
           </PermGuard>
         </template>
       </DtDataView>
@@ -390,10 +402,11 @@ async function remove(id: string): Promise<void> {
     <DtModal
       :model-value="isOpen && !templateDialog && !importDialog && canSchedule"
       title="新建定时规则"
+      width="44rem"
       :close-on-backdrop="!isCreating"
       @update:model-value="!isCreating && (isOpen = $event)"
     >
-      <div class="flex flex-col gap-3">
+      <div class="dt-form-grid">
         <DtNotice v-if="createError" intent="danger">{{
           createError
         }}</DtNotice>
@@ -404,36 +417,6 @@ async function remove(id: string): Promise<void> {
           :disabled="isCreating"
           :error="fieldErrors.name"
         />
-        <DtSelect
-          v-model="templateId"
-          :options="options"
-          label="报告模板"
-          size="sm"
-          :disabled="isCreating"
-          :hint="
-            pickedTemplate
-              ? `周期随模板：${granularityLabel(pickedTemplate.granularity)}`
-              : undefined
-          "
-        />
-        <div v-if="canManage" class="flex gap-2">
-          <DtButton
-            size="sm"
-            variant="outline"
-            :disabled="isCreating"
-            @click="templateDialog = true"
-          >
-            新建模板
-          </DtButton>
-          <DtButton
-            size="sm"
-            variant="outline"
-            :disabled="isCreating"
-            @click="importDialog = true"
-          >
-            导入 Word
-          </DtButton>
-        </div>
         <DtInput
           v-model="delay"
           label="期末延迟小时数"
@@ -443,7 +426,46 @@ async function remove(id: string): Promise<void> {
           :error="fieldErrors.delayHours"
           inputmode="numeric"
         />
-        <p v-if="timeHint" class="m-0 text-xs text-text-secondary">
+        <DtSelect
+          v-model="templateId"
+          :options="options"
+          label="报告模板"
+          class="dt-form-grid__wide"
+          size="sm"
+          :disabled="isCreating"
+          :hint="
+            pickedTemplate
+              ? `周期随模板：${granularityLabel(pickedTemplate.granularity)}`
+              : undefined
+          "
+        >
+          <template v-if="canManage" #actions>
+            <DtButton
+              size="sm"
+              variant="outline"
+              intent="neutral"
+              :disabled="isCreating"
+              icon="plus"
+              @click="templateDialog = true"
+            >
+              新建模板
+            </DtButton>
+            <DtButton
+              size="sm"
+              variant="outline"
+              intent="neutral"
+              :disabled="isCreating"
+              icon="upload"
+              @click="importDialog = true"
+            >
+              导入 Word
+            </DtButton>
+          </template>
+        </DtSelect>
+        <p
+          v-if="timeHint"
+          class="dt-form-grid__wide m-0 text-xs text-text-secondary"
+        >
           {{ timeHint }}
           {{ runtime === false ? '服务已关闭，开启后才会调度。' : '' }}
         </p>

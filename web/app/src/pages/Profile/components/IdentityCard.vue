@@ -52,7 +52,9 @@ const fields = computed(() => [
           >
             {{ user.username }}
           </span>
-          <DtTag intent="primary">{{ user.role.name }}</DtTag>
+          <DtTag class="max-w-full" intent="primary" :title="user.role.name"
+            ><span class="min-w-0 truncate">{{ user.role.name }}</span></DtTag
+          >
           <DtTag :intent="user.is_active ? 'success' : 'danger'">
             {{ user.is_active ? '已启用' : '已停用' }}
           </DtTag>

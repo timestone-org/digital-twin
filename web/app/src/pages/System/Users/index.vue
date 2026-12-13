@@ -46,7 +46,7 @@ const COLUMNS: readonly DtDataColumn[] = [
     key: 'actions',
     label: '操作',
     align: 'right',
-    width: '14rem',
+    width: '15rem',
     card: 'actions',
   },
 ]
@@ -212,7 +212,12 @@ onMounted(async () => {
         :error="list.error.value"
         :sort="sort"
         :pagination="list.pager.value"
-        :layout="{ minWidth: '64rem', cardColumns: 3, cardMinWidth: '19rem' }"
+        :layout="{
+          fixedLayout: true,
+          minWidth: '63.5rem',
+          cardColumns: 3,
+          cardMinWidth: '19rem',
+        }"
         :empty="emptyState"
         @update:sort="onSort"
         @update:page="list.goToPage"
@@ -232,15 +237,24 @@ onMounted(async () => {
         <template #summary>共 {{ list.total.value }} 个账号</template>
 
         <template #cell-account="{ row }">
-          <p class="m-0 text-text-primary">{{ row.username }}</p>
-          <p class="m-0 text-2xs text-text-disabled">
+          <p class="m-0 truncate text-text-primary" :title="row.username">
+            {{ row.username }}
+          </p>
+          <p
+            class="m-0 truncate text-2xs text-text-disabled"
+            :title="`${row.full_name || '—'} · ${row.email}`"
+          >
             {{ row.full_name || '—' }} · {{ row.email }}
           </p>
         </template>
 
         <template #cell-role="{ row }">
-          <DtTag :intent="row.role.is_builtin ? 'primary' : 'neutral'">
-            {{ row.role.name }}
+          <DtTag
+            class="max-w-full"
+            :title="row.role.name"
+            :intent="row.role.is_builtin ? 'primary' : 'neutral'"
+          >
+            <span class="min-w-0 truncate">{{ row.role.name }}</span>
           </DtTag>
         </template>
 

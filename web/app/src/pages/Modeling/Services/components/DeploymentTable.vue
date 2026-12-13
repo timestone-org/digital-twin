@@ -20,18 +20,18 @@ import { taskLabel } from '../../scripts/taskPresentation'
 
 // ⚠ 定宽排布下每一列都要给宽度：留一列不给，列宽之和超出时它会被挤成 0，名称整列消失
 const COLUMNS: readonly DtDataColumn[] = [
-  { key: 'name', label: '名称', width: '11rem', card: 'title' },
-  { key: 'code', label: '对外标识', width: '10rem' },
-  { key: 'model', label: '钉住的版本', width: '11rem' },
-  { key: 'task', label: '模型类型', width: '6rem' },
-  { key: 'state', label: '状态', width: '9rem' },
-  { key: 'quota', label: '配额', width: '10rem', align: 'right' },
-  { key: 'created_at', label: '开通时间', width: '9.5rem' },
+  { key: 'name', label: '名称', width: '7.5rem', card: 'title' },
+  { key: 'code', label: '对外标识', width: '6.75rem' },
+  { key: 'model', label: '钉住的版本', width: '7.5rem' },
+  { key: 'task', label: '模型类型', width: '5rem' },
+  { key: 'state', label: '状态', width: '7rem' },
+  { key: 'quota', label: '配额', width: '7rem', align: 'right' },
+  { key: 'created_at', label: '开通时间', width: '6.5rem' },
   {
     key: 'actions',
     label: '操作',
     align: 'right',
-    width: '13rem',
+    width: '13.25rem',
     card: 'actions',
   },
 ]
@@ -76,7 +76,7 @@ defineEmits<{
     :pagination="props.pagination"
     :layout="{
       fixedLayout: true,
-      minWidth: '83rem',
+      minWidth: '63.5rem',
       cardColumns: 2,
       cardMinWidth: '24rem',
     }"
@@ -131,36 +131,41 @@ defineEmits<{
     </template>
     <template #cell-task="{ row }">{{ taskLabel(row.task) }}</template>
     <template #cell-quota="{ row }">
-      {{ row.rate_limit_per_minute }} 次/分 · {{ row.max_rows_per_call }} 行/次
+      <div class="flex flex-wrap justify-end gap-x-2 text-xs tabular-nums">
+        <span>{{ row.rate_limit_per_minute }} 次/分</span>
+        <span>{{ row.max_rows_per_call }} 行/次</span>
+      </div>
     </template>
     <template #cell-created_at="{ row }">
       {{ formatDateTime(row.created_at) }}
     </template>
     <template #cell-actions="{ row }">
-      <DtButton variant="ghost" size="sm" @click="$emit('access', row)">
-        调用说明
-      </DtButton>
-      <PermGuard :codes="[PERMISSION_CODES.modelingPublish]">
-        <DtIconButton
-          icon="pencil"
-          label="改配置"
-          :disabled="props.actionsDisabled"
-          @click="$emit('edit', row)"
-        />
-        <DtIconButton
-          :icon="row.is_enabled ? 'power-off' : 'play'"
-          :label="row.is_enabled ? '停用' : '启用'"
-          :disabled="props.actionsDisabled"
-          @click="$emit('toggle', row, !row.is_enabled)"
-        />
-        <DtIconButton
-          icon="trash"
-          label="删掉"
-          intent="danger"
-          :disabled="props.actionsDisabled"
-          @click="$emit('remove', row)"
-        />
-      </PermGuard>
+      <div class="flex flex-wrap items-center justify-end gap-1">
+        <DtButton variant="ghost" size="sm" @click="$emit('access', row)">
+          调用说明
+        </DtButton>
+        <PermGuard :codes="[PERMISSION_CODES.modelingPublish]">
+          <DtIconButton
+            icon="pencil"
+            label="改配置"
+            :disabled="props.actionsDisabled"
+            @click="$emit('edit', row)"
+          />
+          <DtIconButton
+            :icon="row.is_enabled ? 'power-off' : 'play'"
+            :label="row.is_enabled ? '停用' : '启用'"
+            :disabled="props.actionsDisabled"
+            @click="$emit('toggle', row, !row.is_enabled)"
+          />
+          <DtIconButton
+            icon="trash"
+            label="删掉"
+            intent="danger"
+            :disabled="props.actionsDisabled"
+            @click="$emit('remove', row)"
+          />
+        </PermGuard>
+      </div>
     </template>
   </DtDataView>
 </template>
@@ -176,6 +181,7 @@ defineEmits<{
 
   &__state {
     display: inline-flex;
+    flex-wrap: wrap;
     gap: 0.375rem;
     align-items: flex-start;
   }

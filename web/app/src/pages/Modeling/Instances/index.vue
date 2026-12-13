@@ -23,12 +23,18 @@ const columns: readonly DtDataColumn[] = [
   { key: 'name', label: '模型名称', card: 'title' },
   { key: 'code', label: '编码', card: 'meta' },
   { key: 'template_name', label: '来源工作流' },
-  { key: 'task', label: '模型类型', width: '8rem' },
-  { key: 'revision', label: '配置版本', width: '7rem' },
-  { key: 'status', label: '最近训练', width: '8rem' },
-  { key: 'archive', label: '归档状态', width: '8rem' },
-  { key: 'updated_at', label: '最近配置', width: '12rem' },
-  { key: 'actions', label: '操作', width: '8rem', card: 'actions' },
+  { key: 'task', label: '模型类型', width: '5.5rem' },
+  { key: 'revision', label: '配置版本', width: '5.5rem' },
+  { key: 'status', label: '最近训练', width: '6.5rem' },
+  { key: 'archive', label: '归档状态', width: '5.5rem' },
+  { key: 'updated_at', label: '最近配置', width: '7rem' },
+  {
+    key: 'actions',
+    label: '操作',
+    width: '7rem',
+    align: 'right',
+    card: 'actions',
+  },
 ]
 const keyword = ref('')
 const appliedKeyword = ref('')
@@ -152,7 +158,12 @@ onMounted(() => void list.reload())
         :error="list.error.value"
         :pagination="list.pager.value"
         :empty="emptyState"
-        :layout="{ minWidth: '68rem', cardColumns: 3, cardMinWidth: '22rem' }"
+        :layout="{
+          fixedLayout: true,
+          minWidth: '63.5rem',
+          cardColumns: 3,
+          cardMinWidth: '22rem',
+        }"
         @update:page="void list.goToPage($event)"
         @update:size="void list.setSize($event)"
         @update:selected-ids="batch.selectedIds.value = $event"
@@ -194,16 +205,25 @@ onMounted(() => void list.reload())
 
         <template #cell-name="{ row }">
           <RouterLink
-            class="text-accent-primary"
+            class="line-clamp-2 text-accent-on-surface hover:underline"
+            :title="row.name"
             :to="`/modeling/instances/${row.id}`"
           >
             {{ row.name }}
           </RouterLink>
         </template>
 
-        <template #cell-code="{ row }">{{ row.code }}</template>
+        <template #cell-code="{ row }">
+          <span class="block truncate font-mono text-xs" :title="row.code">{{
+            row.code
+          }}</span>
+        </template>
         <template #cell-template_name="{ row }">
-          {{ row.template_name }} · v{{ row.template_version }}
+          <span
+            class="line-clamp-2"
+            :title="`${row.template_name} · v${row.template_version}`"
+            >{{ row.template_name }} · v{{ row.template_version }}</span
+          >
         </template>
 
         <template #cell-revision="{ row }"> r{{ row.revision }} </template>

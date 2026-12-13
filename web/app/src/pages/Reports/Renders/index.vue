@@ -33,11 +33,17 @@ import { formatDateTime } from '@/utils/datetime'
 
 const COLUMNS: readonly DtDataColumn[] = [
   { key: 'template', label: '报告模板' },
-  { key: 'period', label: '报告期', card: 'title' },
-  { key: 'created', label: '提交时间' },
-  { key: 'status', label: '状态' },
+  { key: 'period', label: '报告期', width: '9rem', card: 'title' },
+  { key: 'created', label: '提交时间', width: '12rem' },
+  { key: 'status', label: '状态', width: '7rem' },
   { key: 'warnings', label: '提示' },
-  { key: 'actions', label: '操作', card: 'actions' },
+  {
+    key: 'actions',
+    label: '操作',
+    width: '5rem',
+    align: 'center',
+    card: 'actions',
+  },
 ]
 const limit = ref(20)
 const selected = ref<ReportRender | null>(null)
@@ -183,6 +189,7 @@ function forgetDownload(id: string): void {
         v-model:view="view"
         class="min-h-0 flex-1"
         :columns="COLUMNS"
+        :layout="{ fixedLayout: true, minWidth: '56rem' }"
         :rows="rows"
         :loading="loading"
         :error="error"
@@ -195,6 +202,8 @@ function forgetDownload(id: string): void {
         <template #cell-template="{ row }">
           <RouterLink
             v-if="row.template_id"
+            class="block truncate text-accent-on-surface hover:underline"
+            :title="templateNames[row.template_id] ?? row.template_id"
             :to="`/reports/templates/${row.template_id}`"
           >
             {{ templateNames[row.template_id] ?? row.template_id }}
@@ -231,6 +240,8 @@ function forgetDownload(id: string): void {
             v-else
             variant="ghost"
             size="sm"
+            class="max-w-full"
+            :title="row.error ?? undefined"
             icon="activity"
             @click="selected = row"
           >

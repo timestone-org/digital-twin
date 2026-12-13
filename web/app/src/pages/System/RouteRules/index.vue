@@ -181,7 +181,12 @@ onMounted(() => {
         :loading="list.loading.value"
         :error="list.error.value"
         :pagination="list.pager.value"
-        :layout="{ minWidth: '60rem', cardColumns: 3, cardMinWidth: '22rem' }"
+        :layout="{
+          fixedLayout: true,
+          minWidth: '60rem',
+          cardColumns: 3,
+          cardMinWidth: '22rem',
+        }"
         @update:page="list.goToPage"
         @update:size="list.setSize"
         @retry="list.reload()"
@@ -221,11 +226,12 @@ onMounted(() => {
         </template>
 
         <template #cell-pattern="{ row }">
-          <RulePattern :rule="row" />
+          <RulePattern class="block" :rule="row" />
           <!-- 表格行的次要行可以消失；卡片那边补 `—` 是为了每张卡等高 -->
           <p
             v-if="row.description"
-            class="m-0 mt-1 text-2xs text-text-disabled"
+            class="m-0 mt-1 line-clamp-2 text-2xs text-text-disabled"
+            :title="row.description"
           >
             {{ row.description }}
           </p>

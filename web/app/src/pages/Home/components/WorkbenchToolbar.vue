@@ -51,20 +51,24 @@ const summary = computed(() => {
 </script>
 
 <template>
-  <header class="flex flex-wrap items-end justify-between gap-3">
-    <div class="min-w-0 shrink grow basis-64">
+  <header class="flex flex-wrap items-center justify-between gap-3">
+    <div class="min-w-0 grow basis-52">
       <h2
+        :title="project?.name"
         class="dt-glow-text truncate font-display text-xl font-bold tracking-wide"
       >
         {{ project?.name ?? '—' }}
       </h2>
-      <p class="mt-1 truncate text-xs text-text-disabled">
+      <p
+        class="mt-1 truncate text-xs text-text-disabled"
+        :title="project?.description ?? undefined"
+      >
         <span class="text-text-secondary">{{ summary }}</span>
         <span v-if="project?.description">· {{ project.description }}</span>
       </p>
     </div>
 
-    <div class="flex flex-wrap items-center gap-2">
+    <div class="flex max-w-full flex-wrap items-center gap-2">
       <DtInput
         class="w-56"
         size="sm"
@@ -104,26 +108,26 @@ const summary = computed(() => {
       </PermGuard>
 
       <PermGuard :codes="MANAGE_CODES">
-        <DtIconButton
+        <DtButton
           size="sm"
-          variant="soft"
+          variant="outline"
           :disabled="project === null"
           data-test="open-import"
-          intent="primary"
+          intent="neutral"
           icon="upload"
-          label="导入"
           @click="emit('import')"
-        />
-        <DtIconButton
+          >导入</DtButton
+        >
+        <DtButton
           size="sm"
           :disabled="project === null"
           data-test="open-new-dashboard"
           variant="solid"
           intent="primary"
           icon="plus"
-          label="新建大屏"
           @click="emit('create')"
-        />
+          >新建大屏</DtButton
+        >
       </PermGuard>
     </div>
   </header>

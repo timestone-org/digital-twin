@@ -20,24 +20,24 @@ import { taskLabel } from '../../scripts/taskPresentation'
 
 // ⚠ 定宽排布下每一列都要给宽度：留一列不给，列宽之和超出时它会被挤成 0，名称整列消失
 const COLUMNS: readonly DtDataColumn[] = [
-  { key: 'name', label: '名称', width: '10rem', card: 'title' },
+  { key: 'name', label: '名称', width: '7.25rem', card: 'title' },
   {
     key: 'version',
     label: '版本',
-    width: '4rem',
+    width: '3.5rem',
     align: 'right',
     card: 'meta',
   },
-  { key: 'algo', label: '算法', width: '8rem' },
-  { key: 'task', label: '模型类型', width: '6rem' },
-  { key: 'target_key', label: '目标列', width: '8rem' },
-  { key: 'servable', label: '可用于取数', width: '9rem' },
-  { key: 'created_at', label: '生成时间', width: '9.5rem' },
+  { key: 'algo', label: '算法', width: '6rem' },
+  { key: 'task', label: '模型类型', width: '5rem' },
+  { key: 'target_key', label: '目标列', width: '5rem' },
+  { key: 'servable', label: '可用于取数', width: '6.25rem' },
+  { key: 'created_at', label: '生成时间', width: '6.5rem' },
   {
     key: 'actions',
     label: '操作',
     align: 'right',
-    width: '24rem',
+    width: '21rem',
     card: 'actions',
   },
 ]
@@ -85,9 +85,9 @@ defineEmits<{
     :selection="props.selection"
     :layout="{
       fixedLayout: true,
-      minWidth: '78rem',
+      minWidth: '63.5rem',
       cardColumns: 3,
-      cardMinWidth: '20rem',
+      cardMinWidth: '30rem',
     }"
     @update:page="$emit('update:page', $event)"
     @update:size="$emit('update:size', $event)"
@@ -129,66 +129,81 @@ defineEmits<{
       {{ formatDateTime(row.created_at) }}
     </template>
     <template #cell-actions="{ row }">
-      <DtIconButton
-        icon="eye"
-        label="详情"
-        tooltip="查看模型详情"
-        @click="$emit('detail', row)"
-      />
-      <PermGuard :codes="[PERMISSION_CODES.modelingPublish]">
-        <DtButton
-          variant="ghost"
-          size="sm"
-          :disabled="props.actionsDisabled || !row.is_servable"
-          @click="$emit('deploy', row)"
-          >发布模型</DtButton
-        >
+      <div class="dt-ml-versions__actions">
+        <PermGuard :codes="[PERMISSION_CODES.modelingPublish]">
+          <DtButton
+            variant="soft"
+            size="sm"
+            :disabled="props.actionsDisabled || !row.is_servable"
+            @click="$emit('deploy', row)"
+            >发布模型</DtButton
+          >
+          <DtButton
+            variant="ghost"
+            size="sm"
+            :disabled="
+              props.actionsDisabled ||
+              !row.is_servable ||
+              row.task === 'rule_calculation'
+            "
+            @click="$emit('bind', row)"
+          >
+            绑公式
+          </DtButton>
+        </PermGuard>
         <DtIconButton
-          icon="pencil"
-          label="改名"
-          tooltip="修改模型名称和说明"
-          :disabled="props.actionsDisabled"
-          @click="$emit('rename', row)"
+          icon="eye"
+          label="详情"
+          tooltip="查看模型详情"
+          @click="$emit('detail', row)"
         />
-        <DtButton
-          variant="ghost"
-          size="sm"
-          :disabled="props.actionsDisabled"
-          @click="$emit('move', row)"
-          >移动到文件夹</DtButton
-        >
-        <DtButton
-          variant="ghost"
-          size="sm"
-          :disabled="
-            props.actionsDisabled ||
-            !row.is_servable ||
-            row.task === 'rule_calculation'
-          "
-          @click="$emit('bind', row)"
-        >
-          绑公式
-        </DtButton>
-        <DtIconButton
-          icon="power-off"
-          label="下线"
-          :disabled="props.actionsDisabled"
-          @click="$emit('retire', row)"
-        />
-        <DtIconButton
-          icon="trash"
-          label="删除"
-          intent="danger"
-          :disabled="props.actionsDisabled"
-          @click="$emit('remove', row)"
-        />
-      </PermGuard>
+        <PermGuard :codes="[PERMISSION_CODES.modelingPublish]">
+          <DtIconButton
+            icon="pencil"
+            label="改名"
+            tooltip="修改模型名称和说明"
+            :disabled="props.actionsDisabled"
+            @click="$emit('rename', row)"
+          />
+          <DtIconButton
+            icon="folder"
+            label="移动到文件夹"
+            :disabled="props.actionsDisabled"
+            @click="$emit('move', row)"
+          />
+          <DtIconButton
+            icon="power-off"
+            label="下线"
+            :disabled="props.actionsDisabled"
+            @click="$emit('retire', row)"
+          />
+          <DtIconButton
+            icon="trash"
+            label="删除"
+            intent="danger"
+            :disabled="props.actionsDisabled"
+            @click="$emit('remove', row)"
+          />
+        </PermGuard>
+      </div>
     </template>
   </DtDataView>
 </template>
 
 <style scoped lang="scss">
 .dt-ml-versions {
+  &__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px;
+    align-items: center;
+    justify-content: flex-end;
+
+    > .dt-btn {
+      padding-inline: 8px;
+    }
+  }
+
   &__code {
     display: block;
     overflow: hidden;
@@ -198,6 +213,7 @@ defineEmits<{
 
   &__why {
     display: inline-flex;
+    flex-wrap: wrap;
     gap: 0.375rem;
     align-items: flex-start;
     color: var(--text-secondary);

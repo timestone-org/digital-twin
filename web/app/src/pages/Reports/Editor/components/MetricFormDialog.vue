@@ -248,13 +248,13 @@ function metricDraft(table: DatasetTableSummary | undefined): ReportMetric {
 </script>
 <template>
   <DtModal
-    width="32rem"
+    width="46rem"
     :model-value="modelValue"
     :title="editing ? `编辑指标 · ${editing}` : '添加指标'"
     :dirty="isDirty"
     @update:model-value="emit('update:modelValue', $event)"
   >
-    <div class="flex flex-col gap-3">
+    <div class="dt-form-grid">
       <DtInput
         v-model="name"
         label="指标名称"
@@ -307,6 +307,7 @@ function metricDraft(table: DatasetTableSummary | undefined): ReportMetric {
       <DtInput
         v-else
         v-model="expression"
+        class="dt-form-grid__wide"
         label="指标表达式"
         size="sm"
         placeholder="({本期}-{上期})/{上期}*100"
@@ -325,6 +326,7 @@ function metricDraft(table: DatasetTableSummary | undefined): ReportMetric {
       <DtButton
         size="sm"
         variant="ghost"
+        intent="neutral"
         @click="emit('update:modelValue', false)"
       >
         {{ editing ? '取消编辑' : '取消' }}
