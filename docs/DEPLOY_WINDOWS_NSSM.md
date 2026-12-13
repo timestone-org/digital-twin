@@ -1,6 +1,6 @@
 # Windows 单机部署手册（nssm）
 
-把整套平台装在**一台 Windows 机器**上：十一个部署单元（含边缘网关 nginx）各做成
+本手册覆盖**含 AI、未启用可选层级图**的 Windows 单机部署：十一个部署单元（含边缘网关 nginx）各做成
 一个 Windows 服务，由 [nssm](https://nssm.cc) 托管；PostgreSQL / Redis / 对象存储
 是同机的外部依赖，各自按自己的方式装。
 
@@ -36,21 +36,19 @@
 |---|---|---|---|---|---|
 | 1 | edge-gateway | `dt-edge` | `nginx.exe` | `0.0.0.0:82` | **是**（唯一入口）|
 | 2 | auth-server | `dt-auth` | `python -m auth_server` | `127.0.0.1:8004` | 否 |
-| 3 | platform-api | `dt-platform` | `python -m platform_server`（`ROLE=api`）| `127.0.0.1:8005` | 否 |
-| 4 | platform-worker | `dt-platform-worker` | 同上（`ROLE=worker`）| 不监听 | 否 |
-| 5 | platform-publisher | `dt-platform-publisher` | 同上（`ROLE=publisher`）| 不监听 | 否 |
+| 3 | platform-api | `dt-platform` | `python -m platform_server`（`PLATFORM_APP_ROLE=api`）| `127.0.0.1:8005` | 否 |
+| 4 | platform-worker | `dt-platform-worker` | 同上（`PLATFORM_APP_ROLE=worker`）| 不监听 | 否 |
+| 5 | platform-publisher | `dt-platform-publisher` | 同上（`PLATFORM_APP_ROLE=publisher`）| 不监听 | 否 |
 | 6 | realtime-hub | `dt-realtime` | `python -m realtime_hub` | `127.0.0.1:8000` | 否 |
 | 7 | opcua-server | `dt-opcua` | `python -m opcua_server` | `127.0.0.1:8008` + `0.0.0.0:4840-4859` | **opc.tcp 对外** |
 | 8 | collector | `dt-collector` | `python -m collector_server` | `127.0.0.1:8007` | 否 |
 | 9 | ai-assistant | `dt-assistant` | `python -m ai_assistant` | `127.0.0.1:8006` | 否（可缺席）|
-| 10 | knowledge-api | `dt-knowledge` | `python -m knowledge_server`（`ROLE=api`）| `127.0.0.1:8009` | 否（可缺席）|
-| 11 | knowledge-worker | `dt-knowledge-worker` | 同上（`ROLE=worker`）| 不监听 | 否（可缺席）|
+| 10 | knowledge-api | `dt-knowledge` | `python -m knowledge_server`（`KNOWLEDGE_APP_ROLE=api`）| `127.0.0.1:8009` | 否（可缺席）|
+| 11 | knowledge-worker | `dt-knowledge-worker` | 同上（`KNOWLEDGE_APP_ROLE=worker`）| 不监听 | 否（可缺席）|
 
-⚠ **knowledge 那两个是一对，不许只装 api。** 解析、切块、嵌入、来源同步全在
-worker 角色里（[ADR-0032](adr/0032-知识库独立成代码单元且LLM客户端下沉domain.md)）。
-只起 api 的表现是**检索面好好的、传上去的文档永远停在「处理中」**——队列里投得
-进去，没有人消费。反过来，两个角色**共用一份 Settings**：对象存储那四项每个角色
-都要给全，哪怕 worker 一个字节都不读（与 platform 三角色同一条规矩，§5.2）。
+知识库的 API 与 worker 需要一起启动。API 按用户身份同步来源并登记原件，worker 从对象存储读取原件，执行解析、切块、嵌入和重嵌。只启动 API 会造成任务积压。两个角色都需要配置对象存储、Redis 和数据库。
+
+可选[层级图](HIERARCHY_DESIGN.md)另占一个部署单元和 `hierarchy` schema。需要启用时还须配置 [hierarchy-server](../server/services/hierarchy-server/README.md)、执行其独立迁移、同步认证种子并检查 Windows 网关到 `127.0.0.1:8010` 的转发。下文的七条迁移与十一个服务均按基础拓扑计数。
 
 外部依赖（不属于十一个部署单元，但都装在同一台机器上）：
 
@@ -65,7 +63,7 @@ worker 角色里（[ADR-0032](adr/0032-知识库独立成代码单元且LLM客�
 
 | 外部件 | 谁调它 | 不给会怎样 |
 |---|---|---|
-| 嵌入 / 重排端点（OpenAI 兼容）| knowledge api + worker | 摄取照常、检索如实回「这个库还没建索引」；**不是**返回空表 |
+| 嵌入 / 重排端点（OpenAI 兼容）| knowledge api + worker | 嵌入缺失会使新文档摄取失败。重排缺失时保留融合排序 |
 | MinerU（[ADR-0043](adr/0043-解析后端可插拔且外部解析服务留口.md)）| knowledge worker | 上传面不收 PDF，给的是一句点得出名字的错。Office 与纯文本仍由 worker 本进程解 |
 | FunASR（[ADR-0038](adr/0038-语音输入走自建FunASR经知识库服务中继.md)）| knowledge api | 对话页没有麦克风键 |
 
@@ -79,10 +77,10 @@ worker 角色里（[ADR-0032](adr/0032-知识库独立成代码单元且LLM客�
 | compose 服务 | 这里 |
 |---|---|
 | `edge-gateway` | `dt-edge`，nginx 配置手工渲染（§8）|
-| `auth-migrate` … `knowledge-migrate`（7 个一次性作业）| §6 的七条命令，**人跑** |
+| `database-migrate`（统一迁移作业）| §6 的七条命令，**人跑** |
 | `minio-init` | §4.4 的建桶与匿名前缀，**人跑** |
 | `mineru` / `mineru-models`（`--profile mineru` 才起）| 本仓只给了容器构建，Windows 上没有对应物，见 §2.9 |
-| 其余 11 个服务 | 同名的 11 个 Windows 服务 |
+| 其余常驻应用 | 按 §1.1 的服务名和角色分别注册 |
 | Docker 内嵌 DNS（服务名互相解析）| 全部换成 `127.0.0.1:<端口>`（§5.3）|
 | `opcua-pki` 卷 | `C:\DigitalTwin\data\opcua-pki`（§5.4）|
 
@@ -191,7 +189,7 @@ Restart-Service postgresql-x64-17
 
 **要起知识库就还得有 pgvector（[ADR-0045](adr/0045-向量与关键词索引改为硬依赖.md)）。**
 向量走 `vector`、中文关键词走 `pg_trgm`，两个扩展与三个索引都由
-`knowledge-migrate` 那条迁移建——**装不上 = 迁移失败 = 知识库整个起不来**。
+知识库迁移创建。**装不上 = 迁移失败 = 知识库整个起不来**。
 **这是有意的**：如果留一条「装不上就不建索引也照跑」的回退档，它在界面上与真检索
 长得一模一样，坏了没人看得出来。
 
@@ -234,17 +232,17 @@ redis-cli -h 127.0.0.1 ping           # 期望 PONG（Memurai 是 memurai-cli）
 redis-cli -h 127.0.0.1 info server | findstr redis_version
 ```
 
-### 2.5 Node.js 22 + pnpm
+### 2.5 Node.js 与 pnpm
 
-两个用途：**前端构建**、**platform-worker 的 glTF 压缩子进程**（[ADR-0022](adr/0022-模型压缩分档由worker产出且档位由消费方选.md)）。
-前端可以在别的机器上构建后只拷 `dist`，但**压缩工具链必须装在这台机器上**——
-没有它，素材库里传上去的模型永远停在「压缩中」。
+前端构建与 [CI](../.github/actions/setup-web/action.yml) 使用 Node.js 24，pnpm 版本取自 [web/package.json](../web/package.json)。安装相应版本的 Node.js 后检查工具链。
 
 ```powershell
-winget install --id OpenJS.NodeJS.LTS -e   # v22.x
-corepack enable
-node --version    # v22.x
+node --version    # v24.x
+npm install --global pnpm@11.21.0
+pnpm --version    # 11.21.0
 ```
+
+前端可以在构建机生成后复制 `dist`。平台 worker 的 glTF 压缩仍需本机 Node 与 nodetools（§5.4）。启用[平台 MCP 画面预览](PLATFORM_MCP.md)还需让平台 API 的服务账号可以运行 Chromium，按实际安装位置配置 `PLATFORM_MCP_CHROMIUM`。将 `PLATFORM_MCP_EDGE_URL` 指向本机可信网关，如 `http://127.0.0.1:82`。
 
 ### 2.6 nginx for Windows
 
@@ -301,17 +299,14 @@ LibreOffice、MinerU、FunASR 四类）**各自还可以再缺席**，缺哪件�
 
 | 外部件 | 装在哪 | 缺席时 |
 |---|---|---|
-| 嵌入端点（OpenAI 兼容的 `/embeddings`）| 现场任意一台能跑推理的机器，或云上端点 | 文档照常摄取，检索**如实**回「这个库还没建索引」 |
-| 重排端点（[ADR-0042](adr/0042-重排是第三种模型种类且方言可插拔.md)）| 同上 | 检索照常，只是不重排。能力面分得清「没接」与「接了但排不成」 |
+| 嵌入端点（OpenAI 兼容的 `/embeddings`）| 现场任意一台能跑推理的机器，或云上端点 | 新文档无法完成摄取，查看失败原因并核对嵌入分配 |
+| 重排端点（[ADR-0041](adr/0041-订阅账号凭据归平台持有.md)）| 同上 | 检索照常，只是不重排。能力面分得清「没接」与「接了但排不成」 |
 | 对话档模型 | 同上 | agentic 检索策略如实不可用，**不悄悄退回 naive** |
 | LibreOffice Writer（[ADR-0054](adr/0054-DOCX原件预览由worker派生PDF.md)）| knowledge worker 同机 | DOCX 正文照常摄取，但形状、图表、SmartArt 只能兼容预览 |
 | MinerU（[ADR-0043](adr/0043-解析后端可插拔且外部解析服务留口.md)）| 见下 | 不收 PDF 与扫描件；Office 与纯文本仍由 worker 本进程解 |
 | FunASR（[ADR-0038](adr/0038-语音输入走自建FunASR经知识库服务中继.md)）| 现场任意一台机器 | 对话页没有麦克风键 |
 
-⚠ **前三样真正走哪一路由「系统管理 → 模型管理」说了算**
-（[ADR-0039](adr/0039-模型供应商目录由平台持有两端按用途取用.md)）：`.env` 里那几组
-`KNOWLEDGE_EMBEDDING_*` / `_MODEL_*` 只是**目录里没给这个用途分配时**的永久默认值。
-配好目录之后两侧十秒内生效，不用重启。
+嵌入、重排、对话、MinerU 及 FunASR 优先按[模型目录分配](adr/0041-订阅账号凭据归平台持有.md)解析。重排没有环境变量默认档。停用已分配的解析或语音供应商会关闭相应功能，清除分配后才重新使用环境默认值。
 
 ⚠ **嵌入模型的维数是部署期常量。** `KNOWLEDGE_EMBEDDING_DIMENSIONS` 同时是库上
 向量列的 `vector(N)`，迁移建表时定死。它与目录里分配的那个嵌入模型对不上时，
@@ -451,7 +446,7 @@ CREATE EXTENSION IF NOT EXISTS timescaledb;
 ```
 
 ⚠ **知识库那两个扩展不要在这里建。** `vector` 与 `pg_trgm` 由
-`knowledge-migrate` 建**进 `knowledge` 这个 schema**，不是 `public`：应用连库时
+知识库迁移创建在 **`knowledge` schema** 内，不是 `public`：应用连库时
 `search_path` 恰好只有本服务那一个 schema，装在 `public` 的话 `vector` 这个类型
 在运行期根本解析不出来，而报出来的是「type vector does not exist」——与「装没装
 扩展」这件事看起来毫无关系。这里只需保证 §2.3 那个 `vector.dll` 已经在 PG 的
@@ -754,7 +749,7 @@ icacls C:\DigitalTwin\app\server\services\*\.env /inheritance:r /grant "SYSTEM:(
 
 | 服务 | 新加的 | 缺了会怎样 |
 |---|---|---|
-| platform | `PLATFORM_LLM_PROVIDER_SECRET`、`PLATFORM_LLM_PROBE_TIMEOUT_S` | 模型管理页整个 503，助手与知识库退回各自 `.env` 那一档（[ADR-0039](adr/0039-模型供应商目录由平台持有两端按用途取用.md)）|
+| platform | `PLATFORM_LLM_PROVIDER_SECRET`、`PLATFORM_LLM_PROBE_TIMEOUT_S` | 模型管理页整个 503，助手与知识库退回各自 `.env` 那一档（[ADR-0041](adr/0041-订阅账号凭据归平台持有.md)）|
 | platform | `PLATFORM_MODELING_*` 九项（`STREAM` / `GROUP` / `BLOCK_MS` / `PREFETCH` / `CLAIM_IDLE_MS` / `NODE_TIMEOUT_S` / `STALE_MINUTES` / `RUN_RETENTION_DAYS` / `RUN_KEEP_PER_PIPELINE`）| 有默认值，取默认即可；只有要调建模流水线的节流与留存才动 |
 | assistant | **`ASSISTANT_AUTH_BASE_URL`** | ⚠ 默认值是容器服务名。表现是「**回合前半段好好的，后半段每个工具都报 platform 回了 401**」——委托身份几十秒就到期，续签走的正是这一格 |
 | assistant | `ASSISTANT_KNOWLEDGE_BASE_URL`、`_LLM_CATALOG_*`、`_LLM_LOGIN_TIMEOUT_S` | 助手查不到知识库；模型目录拉不动就一直沿用上一份 |
@@ -817,7 +812,7 @@ knowledge-worker 消费不到摄取任务。
 | 走哪一路 | 至少要填 |
 |---|---|
 | 按量计费的 OpenAI 兼容端点 | `ASSISTANT_MODEL_ENABLED=true` + `ASSISTANT_MODEL_API_KEY` + `_BASE_URL` / `_CHAT` / `_VISION` |
-| ChatGPT / Codex 订阅（ADR-0026 / ADR-0041）| 不配环境变量：`PLATFORM_LLM_PROVIDER_SECRET`（已生成）之外，去 系统管理 → 模型管理 建一路「Codex 订阅」形态的供应商，在那一行上走一次设备码登录 |
+| ChatGPT / Codex 订阅（ADR-0041）| 不配环境变量：`PLATFORM_LLM_PROVIDER_SECRET`（已生成）之外，去 系统管理 → 模型管理 建一路「Codex 订阅」形态的供应商，在那一行上走一次设备码登录 |
 
 ⚠ **开关为真却不给密钥/模型代号 = 启动即失败**，这是刻意的：「起来之后每次
 对话才报错」比起不来难查得多。
@@ -838,14 +833,13 @@ Windows 模板将 `ASSISTANT_VISION_TIMEOUT_S` 与 `ASSISTANT_EMBEDDING_TIMEOUT_
 
 | 开关 | 开了之后至少要填 | 关着时 |
 |---|---|---|
-| `KNOWLEDGE_EMBEDDING_ENABLED` | `_BASE_URL` / `_API_KEY` / `_MODEL` / `_DIMENSIONS` / `_MAX_INPUT_TOKENS` | 检索如实回「这个库还没建索引」 |
+| `KNOWLEDGE_EMBEDDING_ENABLED` | `_BASE_URL` / `_API_KEY` / `_MODEL` / `_DIMENSIONS` / `_MAX_INPUT_TOKENS` | 无有效的目录分配或环境默认时，新文档摄取失败 |
 | `KNOWLEDGE_MODEL_ENABLED` | `_BASE_URL` / `_API_KEY` / `_CHAT` / `_CONTEXT_TOKENS` | agentic 检索策略如实不可用 |
 | `KNOWLEDGE_MINERU_ENABLED` | `_BASE_URL` | 不收 PDF |
 | `KNOWLEDGE_OFFICE_PREVIEW_ENABLED` | `_COMMAND` / `_TIMEOUT_S` | DOCX 退回兼容预览，复杂图形可能缺失 |
 | `KNOWLEDGE_ASR_ENABLED` | `_URL` | 没有麦克风键 |
 
-⚠ **`KNOWLEDGE_EMBEDDING_DIMENSIONS` 要在跑迁移之前定好**：它同时是库上向量列的
-`vector(N)`（§6）。
+跑迁移前核对 `KNOWLEDGE_EMBEDDING_DIMENSIONS` 及实际模型的目标维数。2048 维使用独立的半精度表（§6）。
 
 ⚠ **`KNOWLEDGE_MODEL_CONTEXT_TOKENS` 不要凭印象填。** `0` 的语义是「不知道，
 一格都不收紧」；给了之后一次检索回执、历史、这一轮加起来的字数都按它折算
@@ -888,13 +882,10 @@ cd $svc\knowledge-server; & $al upgrade head
   目录的 `.env` 要先填全，否则会以「Field required」失败，而报出来的字段与建表
   这件事完全对不上号。
 - **`knowledge-server` 那条要先有 pgvector**（§2.3）。它装 `vector` 与 `pg_trgm`
-  两个扩展、建向量表与三个索引（[ADR-0045](adr/0045-向量与关键词索引改为硬依赖.md)）。
+  两个扩展、建向量表与配套索引（[ADR-0045](adr/0045-向量与关键词索引改为硬依赖.md)）。
   装不上就**响亮失败**，没有「退化成不带索引也能跑」那一档——那种退化在界面上
   与真检索长得一模一样，坏了没人看得出来。不起知识库就别跑这条，也不用装 pgvector。
-- ⚠ **`KNOWLEDGE_EMBEDDING_DIMENSIONS` 在这一步定死。** 迁移建的是
-  `vector(N)`，N 取自这一格，而服务两侧读的是同一格——所以**跑迁移前先把它改成
-  真值**。忘了改的话建出来的是默认的 1536 维，两边单看都对，现象是每一次写向量
-  都撞一条「expected 1536 dimensions」。改维数 = 一次新迁移 + 已有文档全部重解析。
+- [迁移设置](../server/services/knowledge-server/src/knowledge_server/settings.py)在目标为 2048 维时保留普通表的 1536 维布局，另建 `halfvec(2048)` 表。已有库换模型按[整库重嵌流程](KNOWLEDGE_BASE_GUIDE.md#135-切换嵌入模型)核对并切换代次。
 - 验证到位：
 
 ```powershell
@@ -1127,7 +1118,7 @@ New-NetFirewallRule -DisplayName 'DigitalTwin OPC UA' -Direction Inbound `
 ### 8.1 与仓库模板的差异
 
 权威模板是 [`docker/nginx/nginx.conf.template`](../docker/nginx/nginx.conf.template)。
-Windows 版只改这七处，**其余一行都不要动**：
+部署时使用 §8.2 的 Windows 站点文件。下表列出主要差异，升级时还要核对新增路由、认证头和静态资源入口。
 
 | # | 模板 | Windows | 为什么 |
 |---|---|---|---|
@@ -1138,6 +1129,8 @@ Windows 版只改这七处，**其余一行都不要动**：
 | 5 | `include /etc/nginx/conf.d/xxx.conf`（绝对路径）、`root /usr/share/nginx/html` | `include xxx.conf`（**裸文件名**）、`root` 指向真实 dist | ⚠ `include` 的相对路径按**主配置文件所在目录**解析：Windows 的主配置在 `conf\` 里，写成 `conf/xxx.conf` 会被拼成 `conf\conf\xxx.conf`，nginx 直接起不来。容器那份能带前缀是因为主配置在 `/etc/nginx/` 根上 |
 | 6 | 无 | `daemon off;` | nssm 靠「进程活着」判断服务状态；nginx 自我 daemon 化会让 nssm 看见进程立刻退出，于是无限重启 |
 | 7 | `types { text/javascript mjs; }` 在 http 块里 | **形态 A 已带**（`nginx.windows.conf`）；**形态 B 要自己补进对方的 http 块** | 自带的 `mime.types` 里没有 `.mjs`，ES 模块被发成 `application/octet-stream`、浏览器当场拒收。⚠ 不能写进 server/location：`types` 块**丢掉整份继承**，别的静态文件会跟着一起变成 octet-stream |
+
+认证审计来源另见 [ADR-0065](adr/0065-认证审计采用可信边缘来源地址.md)。Docker 模板为认证管理请求设置可信来源地址与服务证明。当前 Windows 站点配置没有设置这对头，缺少有效证明时认证服务记录其收到的连接地址。反向代理部署中，该值可能是本机代理地址。核对审计结果时须区分两种部署。
 
 ### 8.2 两份配置文件
 
@@ -1201,7 +1194,7 @@ http {
 ```powershell
 # 文件名带构建哈希，先从 dist 里找出真名
 $mjs = (Get-ChildItem D:\AI\DigitalTwin\web\app\dist\assets -Filter *.mjs | Select-Object -First 1).Name
-curl.exe -s -I "http://127.0.0.1:82/assets/$mjs" | findstr /i content-type
+curl.exe -s -I "http://127.0.0.1:82/ai/assets/$mjs" | findstr /i content-type
 # 期望 text/javascript，不是 application/octet-stream
 ```
 
@@ -1216,21 +1209,24 @@ curl.exe -s -I "http://127.0.0.1:82/assets/$mjs" | findstr /i content-type
 |---|---|---|
 | `listen` | `82` | 对外端口。换端口只改这一行——前端地址一律相对路径，不受影响 |
 | `root` | `D:/AI/DigitalTwin/web/app/dist` | 前端构建产物。⚠ **正斜杠**：反斜杠在 nginx 配置里是转义符 |
-| `X-Service-Key`（`location = /_auth`）| auth 的 `AUTH_EDGE_SERVICE_KEY` | 仓库里是占位符。与 auth-server 分叉 = 受管接口**全站 403** |
+| `X-Service-Key`（`/_auth` 与 `/_auth_ws`）| auth 的 `AUTH_EDGE_SERVICE_KEY` | 仓库里是占位符。与 auth-server 分叉 = 受管接口**全站 403** |
 
 密钥别手抄，从 `.env` 里取：
 
 ```powershell
 $f    = "$nginx\conf\sites-enabled\platform-82.conf"   # 形态 A 是 $nginx\conf\dt-edge.windows.conf
 $key  = ((Get-Content "$src\server\services\auth-server\.env") -match '^AUTH_EDGE_SERVICE_KEY=')[0].Split('=', 2)[1].Trim()
+if ([string]::IsNullOrWhiteSpace($key)) { throw '服务密钥未配置' }
 $conf = (Get-Content $f -Raw).Replace('<AUTH_EDGE_SERVICE_KEY>', $key)
 # ⚠ 必须写成**无 BOM 的 UTF-8**：nginx 把 BOM 当成指令，报 `unknown directive`
 [System.IO.File]::WriteAllText($f, $conf, (New-Object System.Text.UTF8Encoding($false)))
 
-# ⚠ **回读确认一遍**：应当打印 64 位十六进制，而不是 `<AUTH_EDGE_SERVICE_KEY>`。
-# 占位符没被替换掉时 `nginx -t` 照样通过（它只是一个合法的头值），而现象是
-# 登录正常、**其余接口一律 401**——那是 auth 的 40105「服务级密钥不符」
-[regex]::Match((Get-Content $f -Raw), 'X-Service-Key\s+"([^"]*)"').Groups[1].Value
+# 校验两处已替换，避免输出密钥
+$site = Get-Content $f -Raw
+if (-not $key -or $site.Contains('<AUTH_EDGE_SERVICE_KEY>') -or
+    ([regex]::Matches($site, [regex]::Escape('"' + $key + '"')).Count -ne 2)) {
+  throw '请核对 HTTP 和语音 WebSocket 两处服务密钥'
+}
 
 & "$nginx\nginx.exe" -t -p ($nginx -replace '\\','/')    # 必须 test is successful
 & "$nginx\nginx.exe" -s reload                            # ⚠ -t 通过不等于生效
@@ -1315,8 +1311,8 @@ foreach ($u in 'auth','platform','opcua','realtime','assistant','knowledge') {
 **② 前端发得出来**
 
 ```powershell
-curl.exe -s -o NUL -w "%{http_code}`n" $edge/                 # 200
-curl.exe -s -o NUL -w "%{http_code}`n" $edge/dashboards       # 200（SPA 深链，走 try_files）
+curl.exe -s -o NUL -w "%{http_code}`n" $edge/ai/              # 200
+curl.exe -s -o NUL -w "%{http_code}`n" $edge/ai/dashboards    # 200（SPA 深链，走 try_files）
 ```
 
 **③ 匿名被拒**
@@ -1386,11 +1382,9 @@ curl.exe -s -o NUL -w "%{http_code}`n" "$edge/oss/models/__probe__"
 - **摄取失败**且理由是维数 = `KNOWLEDGE_EMBEDDING_DIMENSIONS` 与目录里那个嵌入
   模型对不上（§6）。
 
-再检索一次刚传的内容：搜得到 = 嵌入端点通；如实回「这个库还没建索引」= 嵌入档
-没开，这**不是故障**（§2.9）。
+确认文档进入 `ready` 后，用文档中已知的内容检索并核对原文定位。摄取失败先查文档失败原因、嵌入模型分配和向量布局。
 
-传一份 PDF 是第二条判据：`KNOWLEDGE_MINERU_ENABLED=false` 时上传面**拒收**并给一句
-点得出名字的错——这是对的；收下了却永远解析不完，才是接了 MinerU 但连不上。
+PDF 上传以实际生效的解析能力为准。模型目录和部署默认都未提供 MinerU 时，上传面拒收 PDF。已启用却长时间未完成时检查解析端点、凭据和 worker 日志。
 
 ---
 
@@ -1480,7 +1474,7 @@ Restart-Service dt-auth, dt-platform, dt-realtime, dt-opcua, dt-assistant, dt-kn
 | WS **握手一律失败** | `REALTIME_JWT_SECRET` ≠ `AUTH_JWT_SECRET` | 改成同值并重启 `dt-realtime` |
 | 大屏**订不到任何主题**，auth 与 realtime 都健康 | `REALTIME_AUTH_BASE_URL` 还是容器默认值| 显式写成 `http://127.0.0.1:8004` |
 | 3D 模型 / 图片 / 图标 **403** | MinIO 匿名前缀没设（`minio-init` 那步从没在这台跑过）| §4.4，`__probe__` 回 404 才算对 |
-| 素材**上传 404** | `/oss/` 的桶名 rewrite、`PLATFORM_OBJECTSTORE_PUBLIC_BASE`、前端 `ASSET_BASE_URL` 三处分叉 | 三处必须同为 `/oss/` + 同一个桶 |
+| 素材**上传 404** | `/oss/` 的桶名 rewrite、`PLATFORM_OBJECTSTORE_PUBLIC_BASE`、前端素材路径 三处分叉 | 三处必须同为 `/oss/` + 同一个桶 |
 | 模型三档都报 **`WinError 2`** | Node 路径无效或服务账户的 PATH 找不到它 | §5.4：配置实际 `node.exe` 路径，重启 worker 后重压 |
 | 模型报 **`Cannot find module/package`** | 脚本路径不正确，或 `nodetools` 没 `npm ci` | §3.3、§5.4 |
 | 模型永远停在**「压缩中」** | worker 未启动或启动路径校验失败 | 查看 worker 日志，按 §5.4 修正 Node / 脚本路径 |
@@ -1501,10 +1495,10 @@ Restart-Service dt-auth, dt-platform, dt-realtime, dt-opcua, dt-assistant, dt-kn
 | 助手**回合前半段好好的、后半段每个工具都报 401**，而 platform 本身健康 | `ASSISTANT_AUTH_BASE_URL` 还是容器默认值。边缘签的委托身份只有几十秒，续签走的正是这一格 | 显式写成 `http://127.0.0.1:8004`（§5.3）|
 | 知识库入口**不出现** | `dt-knowledge` 没起 | **设计行为**。前端把 502 读成「这套部署没有知识库」|
 | 传上去的文档**永远停在「处理中」** | ① `dt-knowledge-worker` 没起；② `KNOWLEDGE_INGEST_STREAM`/`_GROUP` 两侧分叉；③ worker 那份少给了对象存储四项 | 检索面同时是好的正是这一类的特征（§1.1、§5.2）|
-| 摄取失败，理由是 **expected N dimensions** | `KNOWLEDGE_EMBEDDING_DIMENSIONS` 与目录里那个嵌入模型的维数对不上 | 两边对齐；已经建过表的要重跑一次迁移并把已有文档重新解析（§6）|
-| `knowledge-migrate` 失败：**type "vector" does not exist** / 加载 DLL 失败 | pgvector 没装，或编译用的 PG 头文件不是这个大版本 | §2.3 |
-| 检索永远回「**这个库还没建索引**」 | `KNOWLEDGE_EMBEDDING_ENABLED=false` | **设计行为**，不是空表。要真检索就接嵌入端点（§2.9）|
-| 上传面**不收 PDF** | `KNOWLEDGE_MINERU_ENABLED=false` | **设计行为**。接了 MinerU 之后 accept 名单自动多出 `.pdf`（§2.9）|
+| 摄取失败，理由是 **expected N dimensions** | `KNOWLEDGE_EMBEDDING_DIMENSIONS` 与目录里那个嵌入模型的维数对不上 | 核对目标空间、索引布局和重嵌代次（§6）|
+| 知识库迁移失败：**type "vector" does not exist** / 加载 DLL 失败 | pgvector 没装，或编译用的 PG 头文件不是这个大版本 | §2.3 |
+| 新文档嵌入失败 | 没有可用的嵌入模型或目标维数不符 | 核对模型目录、环境默认与文档失败原因（§2.9、§6） |
+| 上传面**不收 PDF** | 未启用有效的解析供应商 | 核对目录分配和 MinerU 部署默认（§2.9） |
 | PDF 收下了但**每一份都解析超时** | 开关开着却连不上 MinerU，或 `KNOWLEDGE_EXTERNAL_PARSE_TIMEOUT_S` 配小了（纯 CPU 上几十页按分钟算）| 先手工 `curl http://<mineru>/health`；连不通就把开关关回去 |
 | 知识库的 **PDF 预览一片空白**，那条请求却是 200 | nginx 少了 `.mjs` 的 media type，pdf.js 的 worker 被浏览器拒收 | §8.1 第 7 行；改完先清浏览器缓存再看 |
 | DOCX 正文能看，但**形状/图表/SmartArt 缺失** | worker 未生成 PDF 派生预览，或 LibreOffice 命令配置错误 | 查 `dt-knowledge-worker.err.log`；按 §2.9 验证 `soffice.com`，存量文档点一次重新解析 |

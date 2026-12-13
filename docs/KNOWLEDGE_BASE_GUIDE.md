@@ -4,14 +4,14 @@
 一份文档从上传到能被问出来中间经过了什么、每一段的判据与失败面是什么、
 配错了会以什么形态表现出来。
 
-三份既有文档各管一段，本文是把它们串起来的那一份：
+以下资料各管一段，本文是把它们串起来的那一份：
 
 | 文档 | 管什么 | 与本文的关系 |
 |---|---|---|
 | [KNOWLEDGE_BASE_DESIGN.md](KNOWLEDGE_BASE_DESIGN.md) | 为什么这么设计（支柱、七层、扩展点） | 本文第 8 章是它的索引 |
 | [KNOWLEDGE_CHAT_DESIGN.md](KNOWLEDGE_CHAT_DESIGN.md) | 对话页的设计口径 | 本文第 6 章是它的流程展开 |
-| [KNOWLEDGE_QUALITY_PLAN.md](KNOWLEDGE_QUALITY_PLAN.md) | 效果专项 P0–P7 的实施过程与实测数据 | 本文第 4、7、13 章的「实测」二字出自这里 |
-| [`server/services/knowledge-server/CONTEXT.md`](../server/services/knowledge-server/CONTEXT.md) | 通用语言、边界、11 条不变式 | 本文第 2 章复述术语，不变式散在各章 |
+| [KNOWLEDGE_QUALITY_PLAN.md](KNOWLEDGE_QUALITY_PLAN.md) | 效果专项 P0–P6 的实施过程与实测数据 | 本文第 4、7、13 章的「实测」二字出自这里 |
+| [`server/services/knowledge-server/CONTEXT.md`](../server/services/knowledge-server/CONTEXT.md) | 通用语言、边界、不变式 | 本文第 2 章复述术语，不变式散在各章 |
 
 ⚠ 遇到冲突时，**代码是真源**，其次是各服务的 `CONTEXT.md`，再次是本文。
 本文里凡是「实测」二字，出处都是 `KNOWLEDGE_QUALITY_PLAN.md` §0 与 §P0–P2。
@@ -50,7 +50,7 @@
 | | |
 |---|---|
 | 代码单元 | `server/services/knowledge-server/` |
-| 部署单元 | `knowledge-server`（`ROLE=api`）、`knowledge-worker`（`ROLE=worker`）、一次性作业 `knowledge-migrate`；可选 `mineru` profile |
+| 部署单元 | `knowledge-server`（`KNOWLEDGE_APP_ROLE=api`）、`knowledge-worker`（`KNOWLEDGE_APP_ROLE=worker`）、一次性作业 `database-migrate`；可选 `mineru` profile |
 | HTTP 端口 | `8009`（`expose`，不映射到宿主，只经边缘网关） |
 | 数据库 schema | `knowledge`，表前缀 `kb_` |
 | 对外前缀 | `/api/v1/knowledge`；内部面 `/internal/v1/knowledge` |
@@ -90,7 +90,7 @@ server/services/knowledge-server/
 │       │       ├── assembly.py  capability.py  search_service.py
 │       ├── chat/              # 对话：会话、回合、工具、引用、标题
 │       └── speech/            # 语音输入：到 FunASR 的 WebSocket 中继
-├── migrations/versions/       # 8 份 alembic 迁移
+├── migrations/versions/       # 本服务的 Alembic 迁移链
 └── tests/                     # unit / contract / integration，585 条
 ```
 
@@ -287,9 +287,7 @@ pending ──→ parsing ──→ chunking ──→ embedding ──→ index
 在提交之前谁都看不见——于是「界面上看得见它停在哪」这句话是假的，
 外面只看得到 `pending` 与终态两种。
 
-⚠ **第 1 步那次刷目录不能省**：worker 进程里没有别的地方刷它，`can_embed` 问的是
-手上那份快照。不刷的话它恒假，于是每一份文档都跳过嵌入走到 `ready`，
-而界面上的能力面（api 进程刷过）说的是「已接」。
+API 与 worker 的目录快照互不共享。worker 在摄取前刷新模型目录，缺少可用嵌入档时以失败终止，并保留可排查的原因。
 
 ⚠ **本地解析跑在进程池里**，不在事件循环里。docx/xlsx/pptx 的解析是纯 CPU 且阻塞的，
 放进 async 会把整条消费循环连同健康探针一起冻住，而现象是「服务好好的，队列不动了」。
@@ -724,7 +722,7 @@ import 顺序，而顺序在测试里与生产里可以不同。
 schema `knowledge`，域前缀 `kb_`。主键 UUIDv7，时刻一律 `timestamptz` 存 UTC，
 **禁原生 ENUM**（闭合集合用 CHECK）。
 
-### 9.1 表
+### 9.1 主要业务表
 
 | 表 | 是什么 | 要紧的列 |
 |---|---|---|
@@ -746,15 +744,7 @@ schema `knowledge`，域前缀 `kb_`。主键 UUIDv7，时刻一律 `timestamptz
   换嵌入模型 = 建一个新库或整库重嵌。
 - ⚠ **`content_hash` 是摄取的幂等键**（`UNIQUE(base_id, content_hash)`）。判据是内容哈希
   而不是文件名——文件名一改就当成新文档，是最常见的重复来源。
-- ⚠ **向量单独一张表**，不挂在 `kb_chunks` 上。取数形态完全不同：检索时先按向量收窄
-  再回表取正文，而列表页永远不需要向量。挂在一起的话，一次「列一下这个库有哪些块」
-  就把几千条 6 KB 的向量一起拖出来，而它只表现为「列表页有点慢」。
-- ⚠ **`kb_chunk_embeddings` 没有 ORM 模型**：`vector(N)` 没有对应的 SQLAlchemy 类型
-  （不引第三方包的话），读写都在 `services/indexing/pgvector.py` 里走裸 SQL。
-- ⚠ `vector(N)` 的 **N 建表时定死**，取自 `KNOWLEDGE_EMBEDDING_DIMENSIONS`，
-  **必须**等于模型目录里分配给「知识库嵌入」那个模型的维数。对不上时一份文档都摄不进来。
-- ⚠ HNSW（`vector_cosine_ops`，余弦距离 `<=>`）**不吃 `WHERE base_id = ?`**，
-  所以库过滤那一列另有一个 b-tree。
+- 向量与正文分表存储。基础表、重嵌代次及 2048 维并行布局见[向量与关键词索引](KNOWLEDGE_BASE_DESIGN.md#31-向量与关键词索引)。查询只读已发布空间，来源记录切换后保留历史引用。
 - ⚠ 重建索引**不必重算向量**：数据就在那一列上，`REINDEX` 读的也是它。
 - ⚠ 图那张表有**两个唯一键**：`(document_id, ordinal)` 与 `(document_id, content_hash)`。
   后者是因为每页都有的图框会被解析出很多份，留重复行的表现是引用里同一张图贴好几遍。
@@ -763,26 +753,9 @@ schema `knowledge`，域前缀 `kb_`。主键 UUIDv7，时刻一律 `timestamptz
 - ⚠ 跨 schema **不建外键**：`kb_chat_sessions.user_id` 不指向 auth 的用户表，
   `base_scope_ids` 也不指向 `kb_bases`。
 
-### 9.3 迁移史
+### 9.3 迁移与升级
 
-| 版本 | 做了什么 | 类型 |
-|---|---|---|
-| `a1c4e7b90d23` | 建五张表：库、来源、文档、块、块向量 | 扩展 |
-| `b7d2e9f04a15` | 加对话三张表 | 扩展 |
-| `c3f8a1d5e207` | 会话表加 `base_scope_ids`（可空 + CHECK 非空数组） | 扩展 |
-| `d4a9c6b3f018` | 装 `vector` / `pg_trgm`，建 `kb_chunk_embeddings` 与三个索引 | 扩展 |
-| `e5b7c2a91d46` | 删 bytea 那张旧向量表与运维脚本建的加速表 | **收缩** |
-| `f6c8d3b25e17` | 加 `kb_document_figures` 与 `kb_chunk_figures` | 扩展 |
-| `a7e1b4c96d38` | 消息表加 `citations_json`（可空） | 扩展 |
-
-⚠ **迁移按扩展—收缩两次发布**：加列必可空、删列两步、禁改名与原地改类型、
-迁移里**禁止回填数据**。`e5b7c2a91d46` 是本服务唯一一次收缩步，它只在「新结构 + 旧代码」
-这套组合确定不再运行之后才做。
-
-⚠ 这几张表建索引**不用 `CONCURRENTLY`**：那是给有活写入的存量表用的，
-而这几张是新建的、建索引时还是空的。
-
----
+完整版本顺序由 [Alembic 迁移链](../server/services/knowledge-server/migrations/versions/)维护。升级前核对[摄取期次](adr/0054-DOCX原件预览由worker派生PDF.md)、[重嵌代次](../server/services/knowledge-server/docs/adr/0002-知识库整库重嵌成功后切换代次.md)与[来源版本](../server/services/knowledge-server/docs/adr/0003-来源记录显式解绑并保留历史文档.md)的读写兼容要求。先扩展，升级读者和 worker，再启用新写入。
 
 ## 10. 对外接口
 
@@ -790,6 +763,8 @@ schema `knowledge`，域前缀 `kb_`。主键 UUIDv7，时刻一律 `timestamptz
 `openapi.json` 提交进仓、CI 校验一致，前端类型由它生成。
 
 ### 10.1 端点
+
+下表列常用操作。完整方法、路径和参数见[知识库 OpenAPI](../server/services/knowledge-server/openapi.json)。整库重嵌见 §13.5。
 
 | 方法 | 路径 | 权限码 | 说明 |
 |---|---|---|---|
@@ -896,11 +871,7 @@ schema `knowledge`，域前缀 `kb_`。主键 UUIDv7，时刻一律 `timestamptz
 | `knowledge:write` | 传文档、删文档、重新解析、跑来源同步 |
 | `knowledge:manage` | 建库删库、改嵌入档、改来源配置 |
 
-⚠ `knowledge:manage` 比另外两条严：改嵌入档等于让整库的既有向量作废，
-而那件事**没有任何运行期迹象**，只表现为召回忽然全错。
-
-⚠ **同一段路径按方法分档**：`GET /knowledge-bases*` 要 use，
-`POST/DELETE /knowledge-bases*` 要 manage。这正是闸 1 表达得了的形状。
+管理库、来源和整库重嵌需要 `knowledge:manage`，包括重嵌任务的查询与预览。`:search` 与 `:ask` 使用 POST，但要求 `knowledge:use`。逐项核对[认证路由目录](../server/services/auth-server/src/auth_server/apps/auth/catalog/rules_knowledge.py)。
 
 ⚠ **跑同步（write）与配来源（manage）分档**：能把外部记录摄进来不等于能改来源配置——
 前者用的是调用者自己的身份去打上游，后者决定的是**去打哪里**。
@@ -911,7 +882,7 @@ schema `knowledge`，域前缀 `kb_`。主键 UUIDv7，时刻一律 `timestamptz
 ⚠ **端点先落地、码再登记**：反过来的话，那个码没有任何规则要它，
 在角色配置界面上就是一个点了没效果的勾。
 
-⚠ 助手调知识库时**原样转发边缘注入的七个 `X-Auth-*` 签名头**，由知识库自己判权限。
+⚠ 助手调知识库时**原样转发边缘注入的`X-Auth-*` 签名头**，由知识库自己判权限。
 助手绝不用服务级密钥替用户读它本来读不到的库。
 
 ⚠ WebSocket 那条：token 走**子协议**（`dt.auth`）而不是 `Authorization` 头
@@ -940,7 +911,7 @@ schema `knowledge`，域前缀 `kb_`。主键 UUIDv7，时刻一律 `timestamptz
 | `KNOWLEDGE_LLM_CATALOG_TIMEOUT_S` | `3` | ⚠ 要比 platform 那条短：它在模型调用之前 |
 | `KNOWLEDGE_LLM_LOGIN_TIMEOUT_S` | `15` | 领订阅登录态那一跳 |
 | `KNOWLEDGE_EMBEDDING_ENABLED` | `false` | 开了就必须把 base_url / model / api_key 配全 |
-| `KNOWLEDGE_EMBEDDING_DIMENSIONS` | `1536` | ⚠ **同时是库上 `vector(N)` 的 N**，迁移作业也要给 |
+| `KNOWLEDGE_EMBEDDING_DIMENSIONS` | `1536` | 部署默认维数。2048 维使用独立的半精度表，迁移保留常规表 |
 | `KNOWLEDGE_EMBEDDING_MAX_INPUT_TOKENS` | `512` | ⚠ **切块上限由它折算**；换模型必须跟着改 |
 | `KNOWLEDGE_EMBEDDING_BATCH_SIZE` | `16` | 一次嵌入带几段；超了整批失败 |
 | `KNOWLEDGE_EMBEDDING_TIMEOUT_S` | `30` | |
@@ -1000,24 +971,20 @@ schema `knowledge`，域前缀 `kb_`。主键 UUIDv7，时刻一律 `timestamptz
 ### 13.1 编排里的几个单元
 
 ```
-knowledge-migrate   一次性作业：自己等库起来 → alembic upgrade head → 退出
-knowledge-server    ROLE=api，expose 8009，healthcheck 打 /api/v1/knowledge/health
-knowledge-worker    ROLE=worker，无 expose 无探针，可多副本
-mineru              profile: mineru，第三方镜像，tag 钉死版本
-mineru-models       profile: mineru，一次性下权重（约 2.4 GB）到具名卷
+database-migrate    统一执行已选服务的迁移与种子，成功后才启动应用
+knowledge-server    KNOWLEDGE_APP_ROLE=api，HTTP 端口 8009
+knowledge-worker    KNOWLEDGE_APP_ROLE=worker，负责摄取与重嵌
+mineru              可选的自建解析服务
+mineru-models       自建解析服务的模型准备作业
 ```
 
-⚠ 真服务用 `service_completed_successfully` 等迁移作业——这正是「迁移先行」：
-代码可回滚、数据库不回滚，故必须先让「新结构 + 旧代码」可用。
-
-⚠ 迁移作业**自己等库**：库在本编排之外（与对象存储同档），compose 没法给它挂
-healthcheck。不等就迁移，主机重启时 Docker 常比 Postgres 先起来，于是整栈拒绝启动。
+[默认编排](../docker/compose.yml)使用独立存储。迁移作业统一调度各服务原有的迁移链，参见 [ADR-0058](adr/0058-数据库迁移由单一部署作业调度.md)。
 
 ⚠ **compose 不给服务挂 `env_file`**：宿主 `.env` 里配了而 compose 里没列的变量
 **根本进不了容器**——而 `.env` 单看是配好的，两边都不报错。加一格配置要同时改
 两份 `.env.example` 与 `compose.yml`（闸门 `check_config_secrets` 守着样例列全）。
 
-⚠ MinerU 是**第三方镜像**：tag 钉死具体版本、**禁 `latest`**。它单开一个 profile，
+自建 MinerU 的[构建定义](../docker/mineru/Dockerfile)随仓库维护。它单开一个 profile，
 自建解析器时才需启动，使用远端部署可直接解析 PDF。权重挂卷不烤进镜像：
 它与代码无关，烤进去每次重建都要重下一遍。
 
@@ -1065,21 +1032,14 @@ arm64 上要先从 `download.pytorch.org/whl/cpu` 钉住 `torch` 再装 mineru�
 ⚠ 队列消息信封里必须带 `traceparent`，否则链路在异步处齐断。
 ⚠ 指标只用低基数标签——别拿 `document_id` 当标签。
 
-### 13.5 换嵌入模型的正确姿势
+### 13.5 切换嵌入模型
 
-这是最容易做错、且做错完全不报错的一次运维动作：
+1. 核对模型目录的目标端点、模型名、输出维数与输入窗口。确认 API 和 worker 均已升级，目标维数有匹配的数据库布局。仅修改环境变量不会改变已有列的维数。
+2. 管理员在目标库预览整库重嵌，核对目标空间、内容修订、文档和块数，确认计算量后发起任务。同一库同时只能运行一个任务。
+3. worker 分批生成新代次。核对任务状态和失败原因，完整性、内容修订与目标空间都通过检查才切换。取消或失败保留原文和已发布代次。
+4. 用已知问题验证检索和原文引用。旧空间暂时不可查时，关键词结果可能带有不完整提示。单份文档重新解析不能完成整库切换。
 
-1. 在模型管理页上确认新模型的**维数**与**窗口**。
-2. 改 `KNOWLEDGE_EMBEDDING_DIMENSIONS`（api / worker / **migrate 三处都要**）
-   与 `KNOWLEDGE_EMBEDDING_MAX_INPUT_TOKENS`。
-3. 重建向量表（新维数 = 新的 `vector(N)` = 一次新迁移）。
-4. 把已有文档**全部按「重新解析」重跑**——存量向量不搬，它是另一路嵌入档算出来的一堆数。
-5. 传一份文档验一遍，再看 `/capabilities.index.reason` 是不是空串。
-
-⚠ 漏掉第 3 或第 4 步的表现分别是「每一次写向量都撞一条 expected N dimensions」
-与「新老向量混在一个库里，召回忽然变差且一处不报错」。
-
----
+接口统一前缀为 `/api/v1/knowledge/knowledge-bases/{base_id}`。预览用 `POST /reembeddings:preview`，创建用 `POST /reembeddings`，查进度用 `GET /reembeddings/{job_id}`，取消用 `POST /reembeddings/{job_id}:cancel`。详见[代次切换决策](../server/services/knowledge-server/docs/adr/0002-知识库整库重嵌成功后切换代次.md)。
 
 ## 14. 前端
 
@@ -1163,11 +1123,11 @@ CI 到终态，失败后先定位再决定修复或回滚。**
 | 症状 | 多半是 | 怎么确认 |
 |---|---|---|
 | 文档一直「处理中」 | worker 没起 / 队列名两侧不一致 / 解析卡在池里 | 看 worker 日志有没有 `ingest_chunked`；`XINFO GROUPS knowledge:ingest` 看有没有消费者 |
-| 传上去状态 ready，检索查不到 | 嵌入档没接而 worker 那侧目录没刷（历史缺陷）/ 库还没建索引 | `/capabilities.is_embedding_enabled`；数一下 `kb_chunk_embeddings` 有没有行 |
+| 摄取失败或查询提示不完整 | 嵌入模型未启用、空间不符或代次尚未发布 | 检查能力面、文档失败原因、当前分配与重嵌任务 |
 | 一份文档都摄不进来，报 expected N dimensions | `KNOWLEDGE_EMBEDDING_DIMENSIONS` 与模型维数对不上 | `/capabilities.index.reason`——它会同时说出两个数字 |
 | 「这一段明明有，就是搜不到」 | 块超窗被端点静默截断 | `ingest_chunked` 的 `max_tokens`；对照 `KNOWLEDGE_EMBEDDING_MAX_INPUT_TOKENS` |
 | 检索忽然变慢，每次都卡十几秒 | 重排端点挂住不回 | `/capabilities.rerank.reason` 会说「已暂时短路」 |
-| 召回质量忽然变差且一处不报错 | 换过嵌入模型但没整库重嵌 | 库里混着两种维数 / 两种口径的向量 |
+| 切换模型后检索不完整 | 当前查询空间与已发布代次不同 | 核对空间标识，按 §13.5 检查整库重嵌结果 |
 | 传 PDF 被拒 | MinerU 没开，或开了但三处调用点漏改 | `/capabilities.parsing.external_backends` 与 `accepted_suffixes` |
 | 每一份 PDF 都解析失败，而能力面说「接了 mineru」 | MinerU 起不来 / 没带 `backend=pipeline` / 缺 `six` | 直接打 MinerU 的 `/health` |
 | 对话页整个用不了（409） | 没接对话档 | 错误码 `42321`，去模型管理页分配 `knowledge.chat` |
