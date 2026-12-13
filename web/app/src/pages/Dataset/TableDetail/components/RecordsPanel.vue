@@ -1,18 +1,10 @@
 <script setup lang="ts">
-/**
- * @fileoverview 台账详情的「数据」分区：过期横幅 + 工具条 + 数据表格 + 两个弹窗。
- *
- * ⚠ 「下游过期」的横幅**所有人可见**，只有「立即重算」那颗按钮挂码：过期是他
- * 改历史行造成的**事实**，得让他知道去找谁重算（docs/DATASET_DESIGN.md §7.4）。
- * ⚠ 列定义从详情页那一份来（受控），数据行则由本分区自己按游标翻页持有——
- * 它只喂给这一处，且带着游标栈与写后重取，摊到父级会让父级同时管四份状态。
- * ⚠ 一列都还没有的台账，录入表单是一张空表：这时该指路去配列，而不是让人
- * 对着一个只有「数据时间」的弹窗发呆。
- */
+/** @fileoverview 台账数据分区的记录、修正和下游重算，见 docs/DATASET_DESIGN.md §7.4。 */
 import { computed, onMounted, watch } from 'vue'
 import type { DatasetColumn, DatasetTable } from '@dt/contracts'
 import { PERMISSION_CODES } from '@dt/contracts'
-import { DtButton, DtNotice, DtIconButton } from '@dt/ui'
+import { DtButton, DtIconButton } from '@dt/ui'
+import PageWarning from '@/components/layout/PageWarning.vue'
 
 import PermGuard from '@/components/PermGuard.vue'
 import OverrideBulkDialog from './OverrideBulkDialog.vue'
@@ -73,29 +65,18 @@ function onRevoke(column: DatasetColumn, row: RecordRow): void {
 
 <template>
   <div class="flex min-h-0 flex-col gap-3">
-    <DtNotice v-if="!hasColumn" intent="warning" icon="alert-triangle">
-      这张台账还没有列，录不进也算不出任何数据。先去「列配置」加几列。
-    </DtNotice>
+    <PageWarning
+      v-if="!hasColumn"
+      title="台账缺少列配置"
+      message="这张台账还没有列，录不进也算不出任何数据。先去「列配置」加几列。"
+    />
 
-    <!-- 过期横幅：没有重算权限的人也要看见 -->
-    <DtNotice v-if="records.isStale.value" intent="warning" icon="alert-circle">
-      <span class="flex flex-wrap items-center gap-2">
-        <span>
-          刚刚动的是一条历史行，它之后那些行里的 PREV /
-          时间窗类公式结果仍是按旧数据算的。重算之后才准。
-        </span>
-        <PermGuard :codes="[PERMISSION_CODES.datasetBackfill]">
-          <DtButton
-            size="sm"
-            icon="refresh-cw"
-            :loading="ops.busy.value || ops.recomputing.value"
-            @click="ops.recompute()"
-          >
-            {{ ops.recomputing.value ? '重算中' : '立即重算' }}
-          </DtButton>
-        </PermGuard>
-      </span>
-    </DtNotice>
+    <!-- ⚠ 只有重算按钮受权限限制，所有读者都需要知道公式结果已过期。 -->
+    <PageWarning
+      v-if="records.isStale.value"
+      title="公式结果需要重算"
+      message="历史行已修改，后续行的 PREV 和时间窗公式仍是按旧数据算的，请重算。"
+    />
 
     <div class="flex flex-wrap items-center gap-2">
       <!-- 本页的修正总数：角标散在表里数不过来。迁移那一批单列一句，
@@ -131,19 +112,25 @@ function onRevoke(column: DatasetColumn, row: RecordRow): void {
         </PermGuard>
         <!-- 全表重算与回填同码：它大批量改写历史行且吃满数据库 -->
         <PermGuard
-          v-if="hasFormulaColumn"
+          v-if="hasFormulaColumn || records.isStale.value"
           :codes="[PERMISSION_CODES.datasetBackfill]"
         >
           <DtButton
-            variant="ghost"
-            intent="neutral"
+            :variant="records.isStale.value ? 'solid' : 'ghost'"
+            :intent="records.isStale.value ? 'primary' : 'neutral'"
             size="sm"
             icon="refresh-cw"
             :disabled="isBusy"
             :loading="ops.recomputing.value"
             @click="ops.recompute()"
           >
-            {{ ops.recomputing.value ? '重算中' : '重算公式列' }}
+            {{
+              ops.recomputing.value
+                ? '重算中'
+                : records.isStale.value
+                  ? '立即重算'
+                  : '重算公式列'
+            }}
           </DtButton>
         </PermGuard>
         <PermGuard :codes="[PERMISSION_CODES.datasetRecordWrite]">

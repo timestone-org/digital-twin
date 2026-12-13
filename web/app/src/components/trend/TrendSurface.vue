@@ -32,6 +32,7 @@ import {
 import type { DtSelectOption } from '@dt/contracts'
 import type { DtChartSeries } from '@dt/ui'
 
+import PageWarning from '@/components/layout/PageWarning.vue'
 import { MAX_TREND_SERIES, type TrendItem } from '@/features/trend/trendSeries'
 import {
   TREND_RANGE_CUSTOM,
@@ -211,13 +212,16 @@ function patchRange(patch: Partial<TrendRangeValue>): void {
       </aside>
 
       <section class="flex min-h-0 flex-1 flex-col gap-2">
-        <DtNotice v-if="dirty" intent="warning" icon="alert-triangle">
-          查询条件已经变了，图上画的还是上一次查询的结果。点「查询」刷新曲线。
-        </DtNotice>
-
-        <DtNotice v-if="truncation" intent="warning" icon="alert-triangle">
-          {{ truncation }}
-        </DtNotice>
+        <PageWarning
+          v-if="dirty"
+          title="查询条件已更改"
+          message="仍显示上次的结果，点「查询」刷新曲线。"
+        />
+        <PageWarning
+          v-if="truncation"
+          title="曲线数据已截断"
+          :message="truncation"
+        />
 
         <DtNotice v-if="failure" intent="danger" icon="alert-circle">
           {{ failure }}

@@ -14,6 +14,7 @@ import { onMounted, onUnmounted } from 'vue'
 import { DtEmpty, DtNotice, DtSelect } from '@dt/ui'
 
 import DatasetTrendChart from '@/components/trend/DatasetTrendChart.vue'
+import PageWarning from '@/components/layout/PageWarning.vue'
 import { useDatasetPicker } from '../scripts/useDatasetPicker'
 
 const props = defineProps<{
@@ -32,13 +33,11 @@ onUnmounted(picker.dispose)
 
 <template>
   <div class="flex min-h-0 flex-1 flex-col gap-3">
-    <DtNotice
-      v-if="picker.missingLink.value"
-      intent="warning"
-      icon="alert-triangle"
-    >
-      {{ picker.missingLink.value }}
-    </DtNotice>
+    <PageWarning
+      v-if="picker.missingLink.value && !picker.tableId.value"
+      title="未找到指定台账"
+      :message="picker.missingLink.value"
+    />
 
     <!-- 报错单独一格、不进下面的分支链：取列失败时选表框得留着，好换一张 -->
     <DtNotice v-if="picker.error.value" intent="danger" icon="alert-circle">

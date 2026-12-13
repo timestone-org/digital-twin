@@ -261,12 +261,18 @@ describe('台账列表页', () => {
     expect(wrapper.text()).not.toContain('燃气台账')
   })
 
-  it('⚠ 没取全时明说：本地筛只筛得到手上这一批', async () => {
+  it('未取全与采集开关关闭同时出现时都能在顶栏查看', async () => {
     vi.mocked(dataset.listDatasetTables).mockResolvedValue(
       pageOf([table()], 205),
     )
     const wrapper = await render(['dataset:view'])
-    expect(wrapper.text()).toContain('还有 204 张台账没取回来')
+    await wrapper.get('[aria-label="查看本页警告，共 2 条"]').trigger('click')
+    const panel = document.querySelector(
+      '[role="dialog"][aria-label="本页警告"]',
+    )
+    expect(panel?.textContent).toContain('还有 204 张台账没取回来')
+    expect(panel?.textContent).toContain('台账采集总开关当前是关的')
+    expect(wrapper.get('main').text()).not.toContain('没取回来')
   })
 
   it('取全了就不摆那句提示', async () => {
@@ -309,7 +315,8 @@ describe('两个总开关的实话', () => {
     expect(wrapper.text()).toContain('一号机组能耗台账')
     expect(wrapper.text()).toContain('采集状态未知')
     expect(wrapper.text()).toContain('清理状态未知')
-    expect(wrapper.text()).toContain('平台服务开小差')
+    expect(wrapper.get('header').text()).toContain('平台服务开小差')
+    expect(wrapper.get('main').text()).not.toContain('平台服务开小差')
     expect(wrapper.text()).not.toContain('未生效')
     expect(wrapper.text()).not.toContain('未清理')
     expect(wrapper.text()).not.toContain('台账采集总开关当前是关的')

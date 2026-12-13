@@ -12,6 +12,7 @@ import { usePreviousPage } from '@/composables/usePreviousPage'
 import { useEmbedContext } from '@/features/embed/context'
 
 import ThemeSwitcher from './ThemeSwitcher.vue'
+import PageWarningCenter from './PageWarningCenter.vue'
 
 const props = defineProps<{
   compact?: boolean
@@ -118,6 +119,7 @@ onBeforeUnmount(() => {
       :class="compact ? 'max-w-full flex-wrap gap-2' : 'gap-4'"
     >
       <slot name="actions" />
+      <PageWarningCenter :compact="compact ?? false" />
       <!-- 换肤是外壳常驻功能，不走 actions 槽——那个槽归页面自己 -->
       <ThemeSwitcher v-if="!embed.isEmbedded.value" />
       <div

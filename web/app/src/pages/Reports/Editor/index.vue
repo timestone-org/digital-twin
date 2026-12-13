@@ -28,7 +28,7 @@ import type {
 } from '@dt/contracts'
 import * as api from '@/api/reports'
 import AiDock from '@/components/ai/AiDock.vue'
-import { AppShell } from '@/components/layout'
+import { AppShell, PageWarning } from '@/components/layout'
 import PermGuard from '@/components/PermGuard.vue'
 import { useAuthStore } from '@/stores/auth'
 import { useUnsavedGuard } from '@/composables/useUnsavedGuard'
@@ -356,12 +356,12 @@ async function previewForAssistant(
       <DtNotice v-if="!template && !error" intent="info">
         {{ LOADING_MESSAGE }}
       </DtNotice>
-      <DtNotice v-if="error" intent="danger">
-        {{ error }}
-      </DtNotice>
-      <DtNotice v-if="periodWarning" intent="warning">
-        {{ periodWarning }}
-      </DtNotice>
+      <DtNotice v-if="error" intent="danger">{{ error }}</DtNotice>
+      <PageWarning
+        v-if="periodWarning"
+        title="报告期需要核对"
+        :message="periodWarning"
+      />
       <div
         v-if="template"
         class="flex flex-wrap items-center gap-3 text-sm text-text-secondary"
@@ -459,9 +459,11 @@ async function previewForAssistant(
               插入图表、表格或条件文本
             </DtButton>
             <div v-show="section === 'check'" class="flex flex-col gap-3">
-              <DtNotice v-if="previewStale" intent="warning">
-                配置或报告期已变更，请重新试算
-              </DtNotice>
+              <PageWarning
+                v-if="section === 'check' && previewStale"
+                title="报告试算结果已过期"
+                message="配置或报告期已变更，请重新试算"
+              />
               <DtNotice v-else-if="!preview" intent="info">
                 选择报告期并点击“试算”，查看指标、图表和 API
                 取数结果。试算使用当前草稿；生成会先保存修改。

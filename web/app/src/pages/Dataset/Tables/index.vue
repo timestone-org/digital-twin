@@ -19,7 +19,7 @@ import { DtButton, DtDataView, DtIcon, DtInput, DtNotice, DtTag } from '@dt/ui'
 
 import * as dataset from '@/api/dataset'
 import PermGuard from '@/components/PermGuard.vue'
-import { AppShell } from '@/components/layout'
+import { AppShell, PageWarning } from '@/components/layout'
 import RuntimeParamsDialog from '@/components/runtime/RuntimeParamsDialog.vue'
 import { useAsyncList } from '@/composables/useAsyncList'
 import { useViewMode } from '@/composables/useViewMode'
@@ -114,6 +114,20 @@ onMounted(() => {
 <template>
   <AppShell title="数据台账" subtitle="自定义表结构 · 人工录入 / 点位汇总">
     <template #actions>
+      <DtButton
+        v-if="switches.error.value"
+        size="sm"
+        variant="ghost"
+        icon="refresh-cw"
+        :disabled="switches.isLoading.value"
+        data-test="retry-dataset-switches"
+        @click="switches.load()"
+      >
+        重试读取
+      </DtButton>
+      <DtNotice v-else-if="switches.isLoading.value" intent="info">
+        正在读取运行开关状态…
+      </DtNotice>
       <!-- ⚠ 不挂 PermGuard：读这一组只要 `dataset:view`，与本页同码；改不改得动
            由弹窗按后端下发的写码自己决定 -->
       <DtButton
@@ -141,37 +155,25 @@ onMounted(() => {
 
     <!-- h-full + min-h-0 见 AppShell 的契约：main 不滚，高度由页面自己吃满 -->
     <div class="flex h-full min-h-0 flex-col gap-4">
-      <DtNotice
+      <PageWarning
         v-if="switches.error.value !== ''"
-        intent="warning"
-        icon="alert-triangle"
-      >
-        运行开关状态未知。{{ switches.error.value }}
-        <DtButton
-          size="sm"
-          variant="ghost"
-          :disabled="switches.isLoading.value"
-          data-test="retry-dataset-switches"
-          @click="switches.load()"
-        >
-          重试读取
-        </DtButton>
-      </DtNotice>
-      <DtNotice v-else-if="switches.isLoading.value" intent="info">
-        正在读取运行开关状态…
-      </DtNotice>
+        title="运行开关状态未知"
+        :message="switches.error.value"
+      />
 
-      <DtNotice v-if="missing > 0" intent="warning" icon="alert-triangle">
-        还有 {{ missing }} 张台账没取回来，搜索只筛得到已经列出的这
-        {{ list.items.value.length }} 张。
-      </DtNotice>
+      <PageWarning
+        v-if="missing > 0"
+        title="台账列表不完整"
+        :message="`还有 ${missing} 张台账没取回来，搜索范围仅限已加载的 ${list.items.value.length} 张。`"
+      />
 
       <!-- 配好了列却一行数据都不出，头号原因就是这个开关；不明说的话，那张表
            看起来只是「今天还没有数据」 -->
-      <DtNotice v-if="stalled" intent="warning" icon="alert-triangle">
-        台账采集总开关当前是关的，按周期汇总的台账不会出新行。在「运行参数」里
-        打开它；关闭期间的桶不会自己补回来，那一段要在详情页显式触发回填。
-      </DtNotice>
+      <PageWarning
+        v-if="stalled"
+        title="台账自动采集已停止"
+        message="台账采集总开关当前是关的，按周期汇总的台账不会出新行。请在「运行参数」中开启，关闭期间的数据需要在详情页手动回填。"
+      />
 
       <DtDataView
         v-model:view="view"

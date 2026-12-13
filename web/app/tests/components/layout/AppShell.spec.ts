@@ -7,8 +7,10 @@
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
+import { h, KeepAlive, ref } from 'vue'
 
 import AppShell from '@/components/layout/AppShell.vue'
+import PageWarning from '@/components/layout/PageWarning.vue'
 import { activateEmbed, resetEmbedContext } from '@/features/embed/context'
 import { useAuthStore } from '@/stores/auth'
 
@@ -38,8 +40,169 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  vi.useRealTimers()
   vi.restoreAllMocks()
   resetEmbedContext()
+})
+
+describe('顶栏警告', () => {
+  const trigger = 'header [aria-label^="查看本页警告"]'
+  const panel = '[role="dialog"][aria-label="本页警告"]'
+
+  it('最新警告预览 5 秒且不抢焦点，收起后可查看全部，解除后自动撤下', async () => {
+    vi.useFakeTimers()
+    const dirty = ref(false)
+    const truncated = ref(false)
+    const wrapper = mount(AppShell, {
+      attachTo: document.body,
+      slots: {
+        default: () => [
+          h('input'),
+          truncated.value &&
+            h(PageWarning, { title: '数据截断', message: '只显示前 500 条' }),
+          dirty.value &&
+            h(PageWarning, { title: '条件变化', message: '请刷新曲线' }),
+        ],
+      },
+    })
+    try {
+      expect(wrapper.find(trigger).exists()).toBe(false)
+      const input = wrapper.get<HTMLInputElement>('main input').element
+      input.focus()
+      truncated.value = true
+      await wrapper.vm.$nextTick()
+      await vi.advanceTimersByTimeAsync(3000)
+      dirty.value = true
+      await wrapper.vm.$nextTick()
+      expect(wrapper.get('header [role="status"]').text()).toContain(
+        '请刷新曲线',
+      )
+      expect(document.activeElement).toBe(input)
+      await vi.advanceTimersByTimeAsync(4999)
+      expect(wrapper.get('header').text()).toContain('请刷新曲线')
+      await vi.advanceTimersByTimeAsync(1)
+      expect(wrapper.get('header').text()).not.toContain('请刷新曲线')
+      expect(wrapper.get(trigger).text()).toBe('2')
+      await wrapper.get(trigger).trigger('click')
+      expect(document.querySelector(panel)?.textContent).toContain(
+        '只显示前 500 条',
+      )
+      expect(document.querySelector(panel)?.textContent).toContain('请刷新曲线')
+      await vi.advanceTimersByTimeAsync(5000)
+      expect(wrapper.get(trigger).attributes('aria-expanded')).toBe('true')
+      dirty.value = false
+      await wrapper.vm.$nextTick()
+      expect(wrapper.get(trigger).text()).toBe('1')
+      expect(document.querySelector(panel)?.textContent).not.toContain(
+        '请刷新曲线',
+      )
+      truncated.value = false
+      await wrapper.vm.$nextTick()
+      expect(document.querySelector(panel)).toBeNull()
+      expect(wrapper.find(trigger).exists()).toBe(false)
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('手动收起保留计数，内容更新后重新预览，取消时不重播旧警告', async () => {
+    const message = ref('缺少 2 条记录')
+    const other = ref(false)
+    const wrapper = mount(AppShell, {
+      slots: {
+        default: () => [
+          h(PageWarning, { title: '部分加载', message: message.value }),
+          other.value &&
+            h(PageWarning, { title: '结果过期', message: '请重新查询' }),
+        ],
+      },
+    })
+    await wrapper.vm.$nextTick()
+    await wrapper.get('[aria-label="收起警告预览"]').trigger('click')
+    expect(wrapper.get(trigger).text()).toBe('1')
+    expect(wrapper.text()).not.toContain('缺少 2 条记录')
+    message.value = '缺少 1 条记录'
+    await wrapper.vm.$nextTick()
+    expect(wrapper.get(trigger).text()).toBe('1')
+    expect(wrapper.text()).toContain('缺少 1 条记录')
+    other.value = true
+    await wrapper.vm.$nextTick()
+    expect(wrapper.get(trigger).text()).toBe('2')
+    expect(wrapper.text()).toContain('请重新查询')
+    other.value = false
+    await wrapper.vm.$nextTick()
+    expect(wrapper.text()).not.toContain('缺少 1 条记录')
+    expect(wrapper.text()).not.toContain('请重新查询')
+    wrapper.unmount()
+  })
+
+  it('离开缓存页关闭浮层，切回只保留当前页未解除的警告', async () => {
+    const current = ref('趋势')
+    const wrapper = mount(
+      {
+        render: () =>
+          h(KeepAlive, null, {
+            default: () =>
+              h(
+                AppShell,
+                { key: current.value, title: current.value },
+                {
+                  default: () =>
+                    current.value === '趋势'
+                      ? h(PageWarning, {
+                          title: '数据截断',
+                          message: '未显示更晚的数据',
+                        })
+                      : null,
+                },
+              ),
+          }),
+      },
+      { attachTo: document.body },
+    )
+    await wrapper.vm.$nextTick()
+    await wrapper.get(trigger).trigger('click')
+    expect(document.querySelector(panel)?.textContent).toContain(
+      '未显示更晚的数据',
+    )
+    current.value = '台账'
+    await wrapper.vm.$nextTick()
+    expect(document.querySelector(panel)).toBeNull()
+    expect(wrapper.find(trigger).exists()).toBe(false)
+    current.value = '趋势'
+    await wrapper.vm.$nextTick()
+    expect(wrapper.get(trigger).text()).toBe('1')
+    expect(wrapper.text()).not.toContain('未显示更晚的数据')
+    await wrapper.get(trigger).trigger('click')
+    await wrapper.vm.$nextTick()
+    document.querySelector<HTMLElement>('[aria-label="收起本页警告"]')?.click()
+    await wrapper.vm.$nextTick()
+    expect(document.querySelector(panel)).toBeNull()
+    wrapper.unmount()
+  })
+
+  it('紧凑顶栏通过角标查看本页警告，键盘可关闭', async () => {
+    const query = window.matchMedia('(max-width: 1440px)')
+    vi.spyOn(query, 'matches', 'get').mockReturnValue(true)
+    vi.spyOn(window, 'matchMedia').mockReturnValue(query)
+    const wrapper = mount(AppShell, {
+      slots: {
+        default: () =>
+          h(PageWarning, { title: '配置未保存', message: '请保存修改' }),
+      },
+      global: { stubs: { teleport: true } },
+    })
+    await wrapper.vm.$nextTick()
+    const badge = wrapper.get('header [role="status"][aria-label="1"]')
+    expect(badge.text()).toBe('1')
+    await badge.trigger('click')
+    expect(wrapper.get(panel).text()).toContain('请保存修改')
+    await wrapper.get(panel).trigger('keydown', { key: 'Escape' })
+    expect(wrapper.find(panel).exists()).toBe(false)
+    await wrapper.get(trigger).trigger('click')
+    expect(wrapper.get(panel).text()).toContain('请保存修改')
+    wrapper.unmount()
+  })
 })
 
 describe('AppShell', () => {

@@ -261,8 +261,16 @@ describe('深链', () => {
     query.value = { source: 'dataset', tableId: 'gone' }
     const wrapper = await open()
     expect(vi.mocked(dataset.getDatasetTable)).not.toHaveBeenCalled()
-    expect(wrapper.text()).toContain('不存在或已被删除')
+    expect(wrapper.get('header').text()).toContain('不存在或已被删除')
+    expect(wrapper.get('main').text()).not.toContain('不存在或已被删除')
     expect(wrapper.text()).not.toContain('加载失败')
+    await triggerOf(wrapper, '数据台账')?.trigger('click')
+    await flushPromises()
+    document.querySelector<HTMLElement>('.dt-select-menu__item')?.click()
+    await flushPromises()
+    expect(wrapper.find('header [aria-label^="查看本页警告"]').exists()).toBe(
+      false,
+    )
   })
 
   it('没带深链时落到第一张台账，进来就有东西看', async () => {
@@ -374,6 +382,16 @@ describe('从点位详情进入比较', () => {
 })
 
 describe('点位历史那一面', () => {
+  it('数据源名称不可用时在顶栏提示，点位清单仍可选', async () => {
+    signIn([PERMISSION_CODES.collectView])
+    vi.mocked(collect.listSources).mockRejectedValue(new Error('读取超时'))
+    const wrapper = await open()
+    expect(wrapper.get('header').text()).toContain('数据源名称暂不可用')
+    expect(wrapper.get('main').text()).not.toContain('重名点')
+    await wrapper.get('input[type="checkbox"]').setValue(true)
+    expect(wrapper.text()).toContain('查询 1 条')
+  })
+
   it('默认筛选当前已启用归档的点位', async () => {
     signIn([PERMISSION_CODES.collectView])
     vi.mocked(collect.listPoints).mockResolvedValue(
@@ -537,7 +555,7 @@ describe('取点间隔', () => {
 })
 
 describe('图已过期的提示', () => {
-  it('⚠ 只换了取点间隔时，提示说的是查询条件变了而不是勾选变了', async () => {
+  it('切换取点间隔时只在顶栏提示，重查后移除警告', async () => {
     signIn([PERMISSION_CODES.collectView])
     const wrapper = await open()
     await wrapper.get('input[type="checkbox"]').setValue(true)
@@ -553,8 +571,17 @@ describe('图已过期的提示', () => {
     )
     wanted?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     await flushPromises()
-    expect(wrapper.text()).toContain('查询条件已经变了')
-    expect(wrapper.text()).not.toContain('勾选已经变了')
+    expect(wrapper.get('main').text()).not.toContain('刷新曲线')
+    expect(wrapper.get('header').text()).toContain('查询条件已更改')
+    expect(
+      wrapper.get('header [aria-label="查看本页警告，共 1 条"]').text(),
+    ).toBe('1')
+    await wrapper.get('button[aria-label="查询"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('header [aria-label^="查看本页警告"]').exists()).toBe(
+      false,
+    )
+    expect(wrapper.text()).not.toContain('查询条件已更改')
   })
 })
 
