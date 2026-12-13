@@ -18,7 +18,11 @@ from platform_server.apps.modeling.crud import (
 )
 from platform_server.apps.modeling.errors import GraphInvalid, RunNotPublishable
 from platform_server.apps.modeling.operators import registry
+from platform_server.apps.modeling.operators.hvac_event_filter import (
+    StartupFilterConfig,
+)
 from platform_server.apps.modeling.operators.hvac_source import (
+    EVENT_FILTER,
     EVENT_SOURCE,
     SHUTDOWN_SOURCE,
     STARTUP_SOURCE,
@@ -27,6 +31,7 @@ from platform_server.apps.modeling.operators.hvac_source import (
 )
 from platform_server.apps.modeling.schemas.graph import PipelineGraph
 from platform_server.apps.modeling.schemas.run import RunStartIn
+from platform_server.apps.modeling.services.graph_walk import prediction_path
 from platform_server.apps.modeling.services.run_service import (
     RunContext,
     start_run,
@@ -93,6 +98,15 @@ def _source(
             if sources[0].operator in (STARTUP_SOURCE, EVENT_SOURCE)
             else HvacShutdownSourceConfig.model_validate(sources[0].config)
         )
+        if sources[0].operator == EVENT_SOURCE:
+            gate = _event_filter(graph)
+            if gate is not None:
+                source = source.model_copy(
+                    update={
+                        "serial": gate.serial,
+                        "running_set": gate.running_set,
+                    }
+                )
         if (
             isinstance(source, HvacShutdownSourceConfig)
             and source.target != "loss_minutes"
@@ -103,6 +117,35 @@ def _source(
     if source.room_id != room_id:
         raise GraphInvalid("工作流的开机观测源属于其他房间")
     return source
+
+
+def _event_filter(graph: PipelineGraph) -> StartupFilterConfig | None:
+    """仅追溯回归模型训练路径上的开机筛选。"""
+    filters = [n for n in graph.nodes if n.operator == EVENT_FILTER]
+    if not filters:
+        return None
+    path = {
+        key
+        for n in graph.nodes
+        if registry.get(n.operator).MODEL_TASK == "regression"
+        for key in prediction_path(graph, n.id)
+    }
+    active = [n for n in filters if n.id in path]
+    if len(active) > 1:
+        raise GraphInvalid("训练路径包含多个开机筛选，无法确定生效范围")
+    return (
+        StartupFilterConfig.model_validate(active[0].config) if active else None
+    )
+
+
+async def frozen_event_filter(
+    session: AsyncSession, run_id: uuid.UUID
+) -> StartupFilterConfig | None:
+    """读取采用版本的冻结图，不跟随之后的编辑或重训。"""
+    run = await run_crud.get(session, run_id)
+    if run is None:
+        raise RunNotPublishable("找不到已采用版本的训练记录")
+    return _event_filter(PipelineGraph.model_validate(run.graph_snapshot))
 
 
 async def frozen_batch(

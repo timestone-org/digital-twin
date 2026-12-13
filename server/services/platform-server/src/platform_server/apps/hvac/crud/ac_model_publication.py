@@ -2,8 +2,10 @@
 
 import uuid
 from collections.abc import Sequence
+from datetime import datetime, timedelta
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, or_, select, update
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.db import CrudBase
@@ -45,6 +47,23 @@ class AcModelPublicationCrud(CrudBase[AcModelPublication]):
         )
         return list(result.scalars().all())
 
+    async def claim_write(
+        self, session: AsyncSession, model_id: uuid.UUID
+    ) -> datetime | None:
+        """为正式发布保留当前配置直到写入完成。"""
+        return await session.scalar(
+            update(AcModelPublication)
+            .where(
+                AcModelPublication.model_id == model_id,
+                or_(
+                    AcModelPublication.writing_until.is_(None),
+                    AcModelPublication.writing_until <= func.now(),
+                ),
+            )
+            .values(writing_until=func.now() + timedelta(seconds=60))
+            .returning(AcModelPublication.writing_until)
+        )
+
     async def delete_by_model(
         self, session: AsyncSession, model_id: uuid.UUID
     ) -> bool:
@@ -76,6 +95,7 @@ class AcModelSetBindingCrud(CrudBase[AcModelSetBinding]):
         result = await session.execute(
             select(AcModelSetBinding)
             .where(AcModelSetBinding.model_id == model_id)
+            .where(AcModelSetBinding.observed_until.is_(None))
             .order_by(AcModelSetBinding.set_key.asc())
         )
         return list(result.scalars().all())
@@ -94,9 +114,88 @@ class AcModelSetBindingCrud(CrudBase[AcModelSetBinding]):
         result = await session.execute(
             select(AcModelSetBinding)
             .where(AcModelSetBinding.model_id.in_(set(model_ids)))
+            .where(AcModelSetBinding.observed_until.is_(None))
             .order_by(AcModelSetBinding.set_key.asc())
         )
         return list(result.scalars().all())
+
+    async def expire_claims(self, session: AsyncSession) -> None:
+        await session.execute(
+            delete(AcModelSetBinding).where(
+                AcModelSetBinding.observed_until <= func.now()
+            )
+        )
+
+    async def has_claim(
+        self, session: AsyncSession, model_id: uuid.UUID
+    ) -> bool:
+        if await session.scalar(
+            select(AcModelPublication.model_id).where(
+                AcModelPublication.model_id == model_id,
+                AcModelPublication.writing_until > func.now(),
+            )
+        ):
+            return True
+        return (
+            await session.scalar(
+                select(AcModelSetBinding.id)
+                .where(
+                    AcModelSetBinding.model_id == model_id,
+                    AcModelSetBinding.observed_until > func.now(),
+                )
+                .limit(1)
+            )
+            is not None
+        )
+
+    async def claim(
+        self, session: AsyncSession, rows: Sequence[AcModelSetBinding]
+    ) -> dict[uuid.UUID, uuid.UUID]:
+        """由实例和点位唯一键裁决并发写入。Args: session, rows。"""
+        if not rows:
+            return {}
+        await self.expire_claims(session)
+        reserved = await session.scalars(
+            select(AcModelPublication.recommendation_node_id).where(
+                AcModelPublication.opcua_instance_id
+                == rows[0].opcua_instance_id,
+                AcModelPublication.recommendation_node_id.in_(
+                    [r.node_id for r in rows]
+                ),
+            )
+        )
+        blocked = set(reserved)
+        entries = [
+            {
+                "model_id": r.model_id,
+                "opcua_instance_id": r.opcua_instance_id,
+                "node_id": r.node_id,
+                "identifier": r.identifier,
+                "set_key": r.set_key,
+                "observed_until": func.now() + timedelta(seconds=60),
+            }
+            for r in sorted(rows, key=lambda item: item.node_id)
+            if r.node_id not in blocked
+        ]
+        if not entries:
+            return {}
+        result = await session.execute(
+            insert(AcModelSetBinding)
+            .values(entries)
+            .on_conflict_do_nothing()
+            .returning(AcModelSetBinding.node_id, AcModelSetBinding.id)
+        )
+        return dict(result.tuples().all())
+
+    async def release(
+        self, session: AsyncSession, keys: Sequence[uuid.UUID]
+    ) -> None:
+        await session.execute(
+            delete(AcModelSetBinding).where(
+                AcModelSetBinding.id.in_(keys),
+                AcModelSetBinding.observed_until.is_not(None),
+            )
+        )
 
     async def clear(self, session: AsyncSession, model_id: uuid.UUID) -> None:
         """删光一个模型的组合绑定。

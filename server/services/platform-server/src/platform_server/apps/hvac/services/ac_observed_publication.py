@@ -1,13 +1,19 @@
 """按现用房间模型发布有观测证据的额外组合 P50。"""
 
+import asyncio
 from collections import Counter
 from dataclasses import dataclass, field
+from uuid import UUID
 
 from sqlalchemy import text
 
 from lib.errors import AppError
 from lib.utils.ids import uuid7
-from platform_server.apps.hvac.models import AcModel
+from platform_server.apps.hvac.crud import (
+    ac_model_crud,
+    ac_model_set_binding_crud,
+)
+from platform_server.apps.hvac.models import AcModel, AcModelSetBinding
 from platform_server.apps.hvac.publications import NO_PREDICTION
 from platform_server.apps.hvac.schemas import PredictIn
 from platform_server.apps.hvac.schemas.ac_observed_publication import (
@@ -110,7 +116,55 @@ class ObservedPublisher:
                 await self._predict(spec, targets, counts, forecast)
             except AppError as error:
                 forecast.error = type(error).__name__
-        return await self._write(spec, targets, forecast)
+        return await self._publish_available(spec, targets, forecast)
+
+    async def _publish_available(
+        self,
+        spec: ObservedRoom,
+        targets: tuple[ObservedNode, ...],
+        forecast: _Forecast,
+    ) -> ObservedReceipt:
+        async with asyncio.timeout(15):
+            claims = await self._claim(spec, targets)
+            allowed = tuple(n for n in targets if n.id in claims)
+            if not allowed:
+                return ObservedReceipt(
+                    spec.name,
+                    str(spec.model),
+                    error="point_reserved",
+                    is_paused=True,
+                )
+            if len(allowed) != len(targets):
+                forecast.error = "point_reserved"
+            receipt = await self._write(spec, allowed, forecast)
+        async with self.database.session() as session:
+            await ac_model_set_binding_crud.release(
+                session, list(claims.values())
+            )
+        return receipt
+
+    async def _claim(
+        self, spec: ObservedRoom, targets: tuple[ObservedNode, ...]
+    ) -> dict[UUID, UUID]:
+        """预测期间可能发生改绑，写前重新核对并短时占用数字点位。"""
+        async with self.database.session() as session:
+            if await ac_model_crud.lock(session, spec.model) is None:
+                return {}
+            current = _extra_nodes(await get_view(session, spec.model), spec)
+            return await ac_model_set_binding_crud.claim(
+                session,
+                [
+                    AcModelSetBinding(
+                        model_id=spec.model,
+                        opcua_instance_id=spec.instance,
+                        node_id=n.id,
+                        identifier=n.identifier,
+                        set_key=f"observed:{uuid7()}",
+                    )
+                    for n in current
+                    if n in targets
+                ],
+            )
 
     async def _write(
         self,
@@ -137,7 +191,7 @@ class ObservedPublisher:
             spec.name,
             str(spec.model),
             values,
-            len(forecast.minutes),
+            sum(n.group in forecast.minutes for n in targets),
             len(result),
             forecast.error,
             forecast.as_of,

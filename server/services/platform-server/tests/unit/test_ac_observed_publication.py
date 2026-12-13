@@ -86,6 +86,16 @@ def setup_publisher(monkeypatch: pytest.MonkeyPatch, s: ObservedRoom):
     )
     coverage = AsyncMock(return_value=Counter({"A": 60, "B": 30, "C": 29}))
     monkeypatch.setattr(publisher.coverage, "counts", coverage)
+    monkeypatch.setattr(
+        observed.ac_model_crud,
+        "lock",
+        AsyncMock(return_value=session.get.return_value),
+    )
+    monkeypatch.setattr(
+        observed.ac_model_set_binding_crud,
+        "claim",
+        AsyncMock(return_value={n.id: uuid4() for n in s.nodes}),
+    )
     return publisher, view, nodes, coverage
 
 

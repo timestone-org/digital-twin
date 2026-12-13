@@ -1,8 +1,10 @@
 """组合时间点位表：一个服务组合的预测达标分钟数写进哪个数字点位。"""
 
 import uuid
+from datetime import datetime
 
 from sqlalchemy import (
+    DateTime,
     ForeignKeyConstraint,
     Text,
     UniqueConstraint,
@@ -42,6 +44,10 @@ class AcModelSetBinding(UuidPrimaryKeyMixin, TimestampMixin, Base):
     )
     # 节点标识的快照，只为页面与日志好读。⚠ 判等一律用 id
     identifier: Mapped[str] = mapped_column(Text, nullable=False)
+
+    observed_until: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
 
     __table_args__ = (
         # 复合外键指回发布配置：两张表必须说的是同一台实例。

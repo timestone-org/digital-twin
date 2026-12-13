@@ -58,6 +58,9 @@ class AcModelPublication(TimestampMixin, Base):
         Boolean, nullable=False, default=False, server_default=text("false")
     )
     # ---- 最近一拍的去向。⚠ 这是这个功能的心跳，页面据此报「多久没发了」 ----
+    writing_until: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     last_published_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
