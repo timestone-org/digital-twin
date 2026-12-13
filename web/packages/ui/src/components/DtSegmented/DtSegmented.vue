@@ -113,9 +113,9 @@ $tab-fs: 13px;
     font-weight: 500;
     cursor: pointer;
     transition:
-      background 0.18s ease,
-      color 0.18s ease,
-      box-shadow 0.18s ease;
+      background var(--motion-fast) ease,
+      color var(--motion-fast) ease,
+      box-shadow var(--motion-fast) ease;
 
     @include ctl.focus-ring;
   }
@@ -159,7 +159,7 @@ $tab-fs: 13px;
 
     // 指示条：与模块标题栏那根强调竖条同一套观感（同色、同 6px 辉光）。
     // 宽度夹在 12–28px：纯图标档只有一个方块宽，按比例算会缩成一小截
-    &.is-active::after {
+    &::after {
       content: '';
       position: absolute;
       bottom: 0;
@@ -169,6 +169,15 @@ $tab-fs: 13px;
       border-radius: var(--radius-pill);
       background: var(--accent-primary);
       box-shadow: 0 0 6px var(--accent-primary);
+      opacity: 0;
+      transform: translateX(-50%) scaleX(0.5);
+      transition:
+        opacity var(--motion-fast) ease,
+        transform var(--motion-enter) var(--motion-ease-enter);
+    }
+
+    &.is-active::after {
+      opacity: 1;
       transform: translateX(-50%);
     }
   }

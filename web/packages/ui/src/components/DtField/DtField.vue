@@ -131,9 +131,21 @@ const describedby = computed(() => {
     min-width: 0;
   }
 
+  &__label,
+  &__hint,
+  &__error {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
   &__label {
     color: var(--text-secondary);
+    transition: color var(--motion-fast) ease;
     line-height: var(--line-height-body);
+  }
+
+  &:focus-within > .dt-field__label-row .dt-field__label {
+    color: var(--accent-on-surface);
   }
 
   &__required {
@@ -152,6 +164,8 @@ const describedby = computed(() => {
 
   &__error {
     color: var(--state-danger-on-surface);
+    --dt-overlay-y: -2px;
+    animation: dt-overlay-enter var(--motion-fast) var(--motion-ease-enter);
   }
 }
 

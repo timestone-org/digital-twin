@@ -52,6 +52,25 @@ const iconPx = computed(() => (isInline.value ? 12 : 26))
   gap: 8px;
   padding: 40px 16px;
   text-align: center;
+  overflow-wrap: anywhere;
+
+  &:not(.dt-empty--inline) {
+    .dt-empty__icon {
+      color: var(--accent-on-surface);
+      opacity: 0.8;
+      margin-bottom: 4px;
+    }
+
+    .dt-empty__title {
+      color: var(--text-title);
+      font-weight: 600;
+    }
+
+    .dt-empty__hint {
+      max-width: 32em;
+      text-wrap: pretty;
+    }
+  }
 
   &__icon {
     color: var(--text-disabled);
@@ -59,13 +78,13 @@ const iconPx = computed(() => (isInline.value ? 12 : 26))
 
   &__title {
     margin: 0;
-    font-size: 14px;
+    font-size: var(--font-size-body);
     color: var(--text-secondary);
   }
 
   &__hint {
     margin: 0;
-    font-size: 12px;
+    font-size: var(--font-size-caption);
     color: var(--text-disabled);
   }
 
@@ -76,7 +95,7 @@ const iconPx = computed(() => (isInline.value ? 12 : 26))
     text-align: left;
 
     .dt-empty__title {
-      font-size: 12px;
+      font-size: var(--font-size-caption);
     }
   }
 }

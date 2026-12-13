@@ -183,7 +183,7 @@ defineExpose({ el, focusSearch, scrollActiveIntoView })
     outline: none;
     color: var(--text-primary);
     font: inherit;
-    font-size: 13px;
+    font-size: var(--font-size-compact);
 
     &::placeholder {
       color: var(--text-disabled);
@@ -205,7 +205,7 @@ defineExpose({ el, focusSearch, scrollActiveIntoView })
     padding: 7px 10px;
     border-radius: var(--radius-sm);
     color: var(--text-secondary);
-    font-size: 13px;
+    font-size: var(--font-size-compact);
     cursor: pointer;
 
     // 高亮跟着键盘与指针走：两者共用一个状态，免得出现两条高亮
@@ -225,9 +225,9 @@ defineExpose({ el, focusSearch, scrollActiveIntoView })
   }
 
   &__label {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    line-height: var(--line-height-body);
   }
 
   &__tick {
@@ -238,7 +238,8 @@ defineExpose({ el, focusSearch, scrollActiveIntoView })
     padding: 16px 10px;
     text-align: center;
     color: var(--text-disabled);
-    font-size: 12px;
+    font-size: var(--font-size-caption);
+    overflow-wrap: anywhere;
   }
 }
 </style>

@@ -95,7 +95,9 @@ withDefaults(
   }
 
   &__titles {
+    align-self: center;
     min-width: 0;
+    overflow-wrap: anywhere;
   }
 
   &__title {
@@ -108,6 +110,10 @@ withDefaults(
     line-height: var(--line-height-heading);
     font-weight: 600;
     color: var(--text-title);
+
+    > .dt-icon {
+      color: var(--accent-on-surface);
+    }
   }
 
   &__subtitle {
@@ -120,6 +126,8 @@ withDefaults(
   &__actions {
     display: flex;
     flex-shrink: 0;
+    max-width: 100%;
+    flex-wrap: wrap;
     align-items: center;
     gap: 4px;
   }
