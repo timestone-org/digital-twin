@@ -121,4 +121,4 @@ Server(iserver=<InternalServer 子类>)      ← 构造参数，真实注入点
 
 ## 10. 本地命令
 
-（随骨架落地补齐）
+见 [运行与检查](README.md#运行与检查)。
