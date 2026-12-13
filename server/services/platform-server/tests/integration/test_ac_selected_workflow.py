@@ -347,3 +347,27 @@ def _rebind_trainer(
             consumer="worker",
         ),
     )
+
+
+async def test_training_rejects_an_unserved_filtered_combination(
+    app_context: AppContext,
+) -> None:
+    room = await seed_room(app_context.session)
+    await app_context.session.commit()
+    pipeline = await create_pipeline(
+        app_context.client,
+        "scope-" + uuid.uuid4().hex[:12],
+        workflow_graph(room.room_id, room.serials, "hvac_startup"),
+    )
+    graph = pipeline["graph"]
+    assert any(n["operator"] == "hvac_startup_filter" for n in graph["nodes"])
+    response = await app_context.client.post(
+        f"{PREFIX}/ac-models",
+        json=create_body(
+            room,
+            training_pipeline_id=pipeline["id"],
+            serving_sets=[[room.serials[0]]],
+        ),
+    )
+    assert response.status_code == 422, response.text
+    assert "精确组合" in response.json()["message"]

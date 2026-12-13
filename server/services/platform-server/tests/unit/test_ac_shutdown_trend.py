@@ -260,3 +260,31 @@ async def test_live_trend_stops_at_a_changed_shutdown_threshold() -> None:
         )
         is None
     )
+
+
+async def test_already_outside_with_bound_version_reports_zero(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    reader, config, version, live = _live_case()
+    live.units[0].readings.workshop_temp_avg = 27
+    inference = create_autospec(WorkflowInference, instance=True)
+    inference.estimate.return_value = 8.5
+    load = AsyncMock(
+        return_value=WorkflowTargets(
+            config, {("hvac_shutdown_loss", ()): version}
+        )
+    )
+    monkeypatch.setattr(ac_shutdown_loss, "load_targets", load)
+    assert (
+        await ac_shutdown_loss.predict_live(
+            MagicMock(), uuid.uuid4(), live, reader=reader, inference=inference
+        )
+        == 0
+    )
+    load.return_value = WorkflowTargets(config, {})
+    assert (
+        await ac_shutdown_loss.predict_live(
+            MagicMock(), uuid.uuid4(), live, reader=reader, inference=inference
+        )
+        is None
+    )

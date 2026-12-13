@@ -375,6 +375,8 @@ async def _save(
 
     Args: session, model, payload, found。
     """
+    await ac_model_service.require_no_active_write(session, model.id)
+    await ac_model_set_binding_crud.expire_claims(session)
     shutdown = await _shutdown_binding(session, model.id, payload, found)
     await ac_model_set_binding_crud.clear(session, model.id)
     await _upsert(session, model_id=model.id, payload=payload, found=found)
@@ -508,7 +510,9 @@ async def delete_publication(
 
     Args: session, model_id。
     """
-    await ac_model_service.get_model(session, model_id)
+    if await ac_model_crud.lock(session, model_id) is None:
+        raise ModelNotFound("模型不存在")
+    await ac_model_service.require_no_active_write(session, model_id)
     removed = await ac_model_publication_crud.delete_by_model(session, model_id)
     await commit_before_receipt(session)
     if removed:

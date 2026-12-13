@@ -7,7 +7,10 @@ from datetime import datetime, timedelta
 
 from lib.utils.timeutils import utcnow
 from platform_server.apps.hvac.errors import ModelConfigInvalid
-from platform_server.apps.hvac.modeling.features import StartConditions
+from platform_server.apps.hvac.modeling.features import (
+    StartConditions,
+    instant_compliance,
+)
 from platform_server.apps.hvac.schemas import LiveReadingsOut
 from platform_server.apps.hvac.schemas.ac_model_maintenance import (
     ShutdownLossPredictIn,
@@ -32,7 +35,6 @@ from platform_server.apps.hvac.services.ac_workflow import (
 from platform_server.apps.hvac.services.sessions import Sessions
 from platform_server.apps.hvac.startup_assessment import has_limits
 
-_MIN_COMPLETE = 3
 _MAX_LOSS_MINUTES = 14 * 24 * 60
 
 
@@ -83,19 +85,27 @@ async def _estimate(
     target = targets.for_group(
         "hvac_shutdown_loss", list(conditions.running_set)
     )
+    if target is None:
+        return None
+    fact = instant_compliance(
+        conditions,
+        units=[bound.unit for bound in config.units],
+        timezone=config.timezone,
+    )
+    if fact == 0:
+        return _predicted(at, 0, version_id=target.id)
     if (
         targets.needs_loss_trend(conditions.running_set)
         and conditions.shutdown_trend is None
     ):
         return None
-    if target is not None:
-        value = await inference.estimate(target, config, conditions)
-        if (
-            value is not None
-            and math.isfinite(value)
-            and 0 <= value <= _MAX_LOSS_MINUTES
-        ):
-            return _predicted(at, value, version_id=target.id)
+    value = await inference.estimate(target, config, conditions)
+    if (
+        value is not None
+        and math.isfinite(value)
+        and 0 <= value <= _MAX_LOSS_MINUTES
+    ):
+        return _predicted(at, value, version_id=target.id)
     return None
 
 

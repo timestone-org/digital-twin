@@ -80,6 +80,23 @@ class StartupFilterConfig(HvacScopeConfig):
         default=True, title="仅使用标签一致的事件"
     )
 
+    def accepts(
+        self,
+        duration: object,
+        *,
+        is_excluded: bool,
+        is_assessed: bool,
+        is_consistent: bool,
+    ) -> bool:
+        """对有标签的可用事件执行冻结的样本条件。"""
+        return (
+            isinstance(duration, int | float)
+            and (self.max_minutes is None or duration <= self.max_minutes)
+            and (not self.should_exclude_manual or not is_excluded)
+            and (not self.should_require_assessment or is_assessed)
+            and (not self.should_require_consistency or is_consistent)
+        )
+
 
 @register_operator
 class HvacEventFilter(HvacFrameOutput):
@@ -179,20 +196,11 @@ def _qualified(
     picked: list[int] = []
     for index, row in enumerate(frame.rows):
         duration = row[at[STARTUP_TARGET]]
-        if (
-            not isinstance(duration, int | float)
-            or row[at["outcome"]] != "usable"
-        ):
-            continue
-        if config.max_minutes is not None and duration > config.max_minutes:
-            continue
-        if config.should_exclude_manual and row[at["is_excluded"]]:
-            continue
-        if config.should_require_assessment and not row[at["is_assessed"]]:
-            continue
-        if (
-            config.should_require_consistency
-            and not row[at["is_label_consistent"]]
+        if row[at["outcome"]] != "usable" or not config.accepts(
+            duration,
+            is_excluded=bool(row[at["is_excluded"]]),
+            is_assessed=bool(row[at["is_assessed"]]),
+            is_consistent=bool(row[at["is_label_consistent"]]),
         ):
             continue
         qualified.append(index)

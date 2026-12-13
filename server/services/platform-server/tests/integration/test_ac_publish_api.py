@@ -43,7 +43,12 @@ from platform_server.apps.hvac.services.ac_source_reader import (
     AcSourceReader,
     SourceRow,
 )
-from platform_server.opcua import NodeWriter, OpcuaCallFailed
+from platform_server.opcua import (
+    NodeWrite,
+    NodeWriter,
+    OpcuaCallFailed,
+    WriteResult,
+)
 
 pytestmark = pytest.mark.requires_postgres
 
@@ -508,3 +513,75 @@ async def test_distinct_publications_in_the_same_second_reach_opcua(
     assert first["status"] == PUBLISH_STATUS_OK
     assert second["status"] == PUBLISH_STATUS_DEGRADED
     assert len(set(node_writer.keys)) == 2
+
+
+async def test_publication_cannot_write_a_binding_removed_during_read(
+    app_context: AppContext,
+    sign: SignHeaders,
+    node_writer: FakeNodeWriter,
+) -> None:
+    context = app_context
+    bound = await _bound_model(
+        context.client, context.session, sign, node_writer, is_trained=False
+    )
+
+    class UnbindingReader(AcSourceReader):
+        async def describe(self, source_object: str) -> dict[str, str]:
+            response = await context.client.delete(
+                f"{PREFIX}/ac-models/{bound.model_id}/publication",
+                headers=sign(TRAIN_PERMISSIONS),
+            )
+            assert response.status_code == 204
+            return await super().describe(source_object)
+
+    outcome = await publish_once(
+        context.sessions,
+        UnbindingReader(source=FakeAcSource(), timezone="Asia/Shanghai"),
+        node_writer,
+        model_id=uuid.UUID(bound.model_id),
+    )
+    assert not node_writer.writes
+    assert outcome.status == PUBLISH_STATUS_FAILED
+
+
+async def test_formal_write_protects_its_binding_until_receipt(
+    app_context: AppContext,
+    sign: SignHeaders,
+    node_writer: FakeNodeWriter,
+) -> None:
+    context = app_context
+    bound = await _bound_model(
+        context.client, context.session, sign, node_writer, is_trained=False
+    )
+    path = f"{PREFIX}/ac-models/{bound.model_id}/publication"
+
+    class CompetingWriter(FakeNodeWriter):
+        async def write(
+            self,
+            *,
+            instance_id: uuid.UUID,
+            items: Sequence[NodeWrite],
+            idempotency_key: str | None = None,
+        ) -> list[WriteResult]:
+            response = await context.client.delete(
+                path, headers=sign(TRAIN_PERMISSIONS)
+            )
+            assert response.status_code == 409, response.text
+            return await super().write(
+                instance_id=instance_id,
+                items=items,
+                idempotency_key=idempotency_key,
+            )
+
+    writer = CompetingWriter()
+    outcome = await publish_once(
+        context.sessions,
+        AcSourceReader(source=FakeAcSource(), timezone="Asia/Shanghai"),
+        writer,
+        model_id=uuid.UUID(bound.model_id),
+    )
+    assert outcome.written_count == 3
+    response = await context.client.delete(
+        path, headers=sign(TRAIN_PERMISSIONS)
+    )
+    assert response.status_code == 204

@@ -8,6 +8,7 @@
 0 是合法预测值（一开机就已达标，现网占 48.7%）。
 """
 
+import asyncio
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -17,9 +18,13 @@ from lib.errors import AppError
 from lib.logging import get_logger
 from lib.utils.ids import uuid7
 from lib.utils.timeutils import utcnow
-from platform_server.apps.hvac.crud import ac_model_publication_crud
+from platform_server.apps.hvac.crud import (
+    ac_model_crud,
+    ac_model_publication_crud,
+)
 from platform_server.apps.hvac.errors import (
     PublicationBindingInvalid,
+    PublicationNotFound,
 )
 from platform_server.apps.hvac.models import AcModelPublication
 from platform_server.apps.hvac.publications import (
@@ -123,7 +128,42 @@ async def publish_once(
         view = await ac_publication_service.get_view(session, model_id)
     _require_fully_bound(view)
     plan = await _plan(database, reader, view=view, inference=inference)
-    return await _write(database, nodes, view=view, plan=plan)
+    async with asyncio.timeout(15):
+        claim = await _claim_current(database, view)
+        if claim is None:
+            return _all_failed(
+                model_id, utcnow(), plan, "发布配置已变化或正在写入"
+            )
+        return await _write(database, nodes, view=view, plan=plan, claim=claim)
+
+
+def _binding_identity(view: PublicationView) -> tuple[object, ...]:
+    row = view.publication
+    return (
+        row.opcua_instance_id,
+        row.is_enabled,
+        row.recommendation_node_id,
+        view.serving_keys,
+        tuple((b.set_key, b.node_id) for b in view.bindings),
+        view.shutdown_binding.node_id if view.shutdown_binding else None,
+    )
+
+
+async def _claim_current(
+    database: Sessions, view: PublicationView
+) -> datetime | None:
+    """取数后在模型锁内核对绑定，提交短期占用后再访问 OPC UA。"""
+    model_id = view.publication.model_id
+    async with database.session() as session:
+        if await ac_model_crud.lock(session, model_id) is None:
+            return None
+        try:
+            current = await ac_publication_service.get_view(session, model_id)
+        except PublicationNotFound:
+            return None
+        if _binding_identity(current) != _binding_identity(view):
+            return None
+        return await ac_model_publication_crud.claim_write(session, model_id)
 
 
 def _require_fully_bound(view: PublicationView) -> None:
@@ -357,6 +397,7 @@ async def _write(
     *,
     view: PublicationView,
     plan: Sequence[PlanItem],
+    claim: datetime,
 ) -> PublishOutcome:
     """把这一拍写出去并记心跳。
 
@@ -376,10 +417,10 @@ async def _write(
     # 一处无法「把降级写进去」的情形，只能落在心跳上由页面报出来
     except OpcuaCallFailed as error:
         outcome = _all_failed(row.model_id, published_at, plan, str(error))
-        await _remember(database, outcome)
+        await _remember(database, outcome, claim)
         return outcome
     outcome = _outcome(row.model_id, published_at, plan, written)
-    await _remember(database, outcome)
+    await _remember(database, outcome, claim)
     return outcome
 
 
@@ -483,7 +524,9 @@ def _all_failed(
     )
 
 
-async def _remember(database: Sessions, outcome: PublishOutcome) -> None:
+async def _remember(
+    database: Sessions, outcome: PublishOutcome, claim: datetime
+) -> None:
     """把这一拍的去向记回发布配置——这是这个功能唯一的心跳。
 
     ⚠ 记不下来也不许把这一拍算失败：值已经写进现场了，改写心跳失败只是让
@@ -497,8 +540,9 @@ async def _remember(database: Sessions, outcome: PublishOutcome) -> None:
             row = await ac_model_publication_crud.find(
                 session, outcome.model_id
             )
-            if row is None:
+            if row is None or row.writing_until != claim:
                 return
+            row.writing_until = None
             _apply(row, outcome)
             await session.commit()
     except Exception as error:  # pragma: no cover - 依赖库同时不可用

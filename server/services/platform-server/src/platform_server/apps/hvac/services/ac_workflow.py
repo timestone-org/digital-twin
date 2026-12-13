@@ -439,16 +439,22 @@ async def adopt_version(
     model.configuration_snapshot = configuration.snapshot()
     model.feature_version = source.feature_version
     if source.kind == "hvac_startup":
-        model.precomputed_batch_id = source.precomputed_batch_id
-        model.batch_fingerprint = source.precomputed_batch_fingerprint
-        model.batch_logic_version = source.precomputed_batch_logic_version
-        model.window_start = source.training_window_start
-        model.window_end = source.training_window_end
-        model.sample_count = source.training_sample_count
+        apply_startup_evidence(model, version)
         model.metrics = None
     model.training_pipeline_id = version.pipeline_id
     model.workflow_run_id = version.run_id
     return item
+
+
+def apply_startup_evidence(model: AcModel, version: FrozenRegression) -> None:
+    """复制采用版本的训练凭据，避免混用房间与组合的记录。"""
+    source = _Source.model_validate(version.serving.get("hvac_source"))
+    model.precomputed_batch_id = source.precomputed_batch_id
+    model.batch_fingerprint = source.precomputed_batch_fingerprint
+    model.batch_logic_version = source.precomputed_batch_logic_version
+    model.window_start = source.training_window_start
+    model.window_end = source.training_window_end
+    model.sample_count = source.training_sample_count
 
 
 async def load_targets(

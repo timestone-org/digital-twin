@@ -18,6 +18,7 @@ from lib.utils.ids import uuid7
 from platform_server.apps.hvac.crud import (
     ac_model_crud,
     ac_model_prediction_crud,
+    ac_model_set_binding_crud,
     ac_selection,
     ac_startup_batch_crud,
 )
@@ -27,6 +28,7 @@ from platform_server.apps.hvac.errors import (
     ModelNameTaken,
     ModelNotFound,
     ModelTrainingInProgress,
+    PublicationNodeTaken,
     RoomNotFound,
 )
 from platform_server.apps.hvac.model_statuses import (
@@ -344,6 +346,13 @@ def stage_training(
     return message
 
 
+async def require_no_active_write(
+    session: AsyncSession, model_id: uuid.UUID
+) -> None:
+    if await ac_model_set_binding_crud.has_claim(session, model_id):
+        raise PublicationNodeTaken("预测结果正在写入，请稍后再修改发布配置")
+
+
 async def delete_model(session: AsyncSession, model_id: uuid.UUID) -> None:
     """删除模型（工件与折外预测级联跟走）。DELETE 必须幂等。
 
@@ -351,9 +360,10 @@ async def delete_model(session: AsyncSession, model_id: uuid.UUID) -> None:
     """
     if await ac_selection.is_candidate(session, model_id):
         raise ModelConfigInvalid("该模型被开机择模配置引用，请先解除策略引用")
-    model = await ac_model_crud.get(session, model_id)
+    model = await ac_model_crud.lock(session, model_id)
     if model is None:
         return
+    await require_no_active_write(session, model_id)
     await session.delete(model)
     await session.flush()
 

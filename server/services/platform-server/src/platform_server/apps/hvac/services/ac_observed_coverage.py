@@ -16,11 +16,24 @@ from platform_server.apps.hvac.modeling.evaluation import set_key
 from platform_server.apps.hvac.modeling.features import EpisodeSample
 from platform_server.apps.hvac.models import AcModel, AcStartupBatch
 from platform_server.apps.hvac.rooms import RoomUnit
+from platform_server.apps.hvac.services.ac_event_observations import (
+    read_event_batch,
+)
 from platform_server.apps.hvac.services.ac_training_inputs import (
     TrainingRejected,
     load_training_inputs,
 )
-from platform_server.apps.hvac.startups import BATCH_STATUS_READY
+from platform_server.apps.hvac.services.ac_workflow import (
+    apply_startup_evidence,
+    load_targets,
+)
+from platform_server.apps.hvac.startups import (
+    BATCH_STATUS_READY,
+    OUTCOME_USABLE,
+)
+from platform_server.apps.modeling.services.hvac_training_run import (
+    frozen_event_filter,
+)
 
 
 def training_window_counts(
@@ -34,6 +47,17 @@ def training_window_counts(
 
     Args: model, batch, samples, units, timezone。
     """
+    start, end = _window(model, batch)
+    window = [
+        row for row in samples if start <= row.conditions.started_at < end
+    ]
+    kept = curate(window, units=units, timezone=timezone).kept
+    if len(kept) != model.sample_count:
+        raise TrainingRejected("原训练窗口的有效样本数已变化")
+    return Counter(set_key(row.conditions.running_set) for row in kept)
+
+
+def _window(model: AcModel, batch: AcStartupBatch) -> tuple[datetime, datetime]:
     if (
         model.window_start is None
         or model.window_end is None
@@ -46,18 +70,49 @@ def training_window_counts(
         or batch.logic_version != model.batch_logic_version
     ):
         raise TrainingRejected("观测批次不能按原口径覆盖训练窗口")
-    window = [
-        row
-        for row in samples
-        if model.window_start <= row.conditions.started_at < model.window_end
-    ]
-    kept = curate(window, units=units, timezone=timezone).kept
-    if len(kept) != model.sample_count:
+    return model.window_start, model.window_end
+
+
+async def _counts(
+    session: AsyncSession,
+    model: AcModel,
+    timezone: str,
+    run_id: uuid.UUID | None,
+) -> Counter[str]:
+    rule = await frozen_event_filter(session, run_id) if run_id else None
+    if rule is None:
+        inputs = await load_training_inputs(
+            session,
+            model.room_id,
+            timezone=timezone,
+            precomputed_batch_id=model.precomputed_batch_id,
+        )
+        return training_window_counts(
+            model, inputs.batch, inputs.samples, inputs.units, timezone
+        )
+    batch = await read_event_batch(
+        session, model.room_id, model.precomputed_batch_id, timezone
+    )
+    start, end = _window(model, batch.batch)
+    groups: list[str] = []
+    for conditions, duration in batch.observations:
+        if not start <= conditions.started_at < end:
+            continue
+        fact = batch.facts[conditions.started_at]
+        if fact.outcome == OUTCOME_USABLE and rule.accepts(
+            duration,
+            is_excluded=fact.is_excluded,
+            is_assessed=fact.is_assessed,
+            is_consistent=fact.is_label_consistent,
+        ):
+            groups.append(fact.running_set)
+    if len(groups) != model.sample_count:
         raise TrainingRejected("原训练窗口的有效样本数已变化")
-    return Counter(set_key(row.conditions.running_set) for row in kept)
+    return Counter(groups[-rule.row_limit :] if rule.row_limit else groups)
 
 
 type _Version = tuple[
+    uuid.UUID | None,
     datetime | None,
     str | None,
     int | None,
@@ -82,6 +137,14 @@ class ObservedCoverage:
         self, session: AsyncSession, model: AcModel, timezone: str
     ) -> Counter[str]:
         """按同一快照取数。Args: session, model, timezone。"""
+        targets = await load_targets(session, model.id, timezone)
+        room = targets.for_group("hvac_startup", []) if targets else None
+        run_id = room.run_id if room else None
+        if room:
+            model = AcModel(
+                id=model.id, room_id=model.room_id, trained_at=room.created_at
+            )
+            apply_startup_evidence(model, room)
         if model.precomputed_batch_id is None:
             batch = await ac_startup_batch_crud.find_current(
                 session, model.room_id
@@ -96,6 +159,7 @@ class ObservedCoverage:
             session, model.room_id
         )
         version: _Version = (
+            run_id,
             model.trained_at,
             model.batch_fingerprint,
             model.batch_logic_version,
@@ -111,14 +175,6 @@ class ObservedCoverage:
         cached = self._cache.get(model.id)
         if cached and cached[0] == version:
             return cached[1]
-        inputs = await load_training_inputs(
-            session,
-            model.room_id,
-            timezone=timezone,
-            precomputed_batch_id=model.precomputed_batch_id,
-        )
-        counts = training_window_counts(
-            model, inputs.batch, inputs.samples, inputs.units, timezone
-        )
+        counts = await _counts(session, model, timezone, run_id)
         self._cache[model.id] = (version, counts)
         return counts
