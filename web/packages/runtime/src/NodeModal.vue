@@ -195,8 +195,8 @@ function onKeydown(event: KeyboardEvent): void {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
+  width: 32px;
+  height: 32px;
   font-size: 12px;
   line-height: 1;
   color: var(--text-secondary);

@@ -2149,3 +2149,44 @@ it('模型未加载时漫游请求等待就绪，暂停命令可取消播放', a
   ])
   wrapper.unmount()
 })
+
+it('模型失败后可单独重试，不丢失整个大屏', async () => {
+  seam.loadTwinModel.mockRejectedValueOnce(new Error('HTTP 404'))
+  const wrapper = mountScene()
+  await flushPromises()
+  expect(wrapper.text()).toContain('重试模型')
+  await wrapper.get('[data-test="retry-model"]').trigger('click')
+  await flushPromises()
+  expect(seam.loadTwinModel).toHaveBeenCalledTimes(2)
+  expect(wrapper.text()).not.toContain('HTTP 404')
+  wrapper.unmount()
+})
+
+it('下载超时会中止本轮，迟到模型不覆盖错误状态，只看数据后可重新装入', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  const pending = deferred<TwinModelAsset>()
+  seam.loadTwinModel.mockReturnValueOnce(pending.promise)
+  const wrapper = mountScene()
+  try {
+    await flushPromises()
+    await vi.advanceTimersByTimeAsync(90001)
+    expect(wrapper.text()).toContain('模型加载超时')
+    pending.settle(assetOf(fakeModel()))
+    await flushPromises()
+    expect(wrapper.text()).toContain('模型加载超时')
+    await wrapper
+      .findAll('button')
+      .find((b) => b.text() === '只看数据')
+      ?.trigger('click')
+    expect(wrapper.text()).not.toContain('超时')
+    await wrapper
+      .findAll('button')
+      .find((b) => b.text() === '加载模型')
+      ?.trigger('click')
+    await flushPromises()
+    expect(seam.loadTwinModel).toHaveBeenCalledTimes(2)
+  } finally {
+    wrapper.unmount()
+    vi.useRealTimers()
+  }
+})

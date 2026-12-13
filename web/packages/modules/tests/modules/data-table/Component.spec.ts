@@ -345,3 +345,29 @@ describe('行的 key', () => {
     ])
   })
 })
+
+it('运行页提供查看依据时按原始行和列键定位，不触发行联动', async () => {
+  const calls: unknown[] = []
+  const wrapper = mount(Component, {
+    props: {
+      config: { ...DEFAULTS, columns: TWO_COLUMNS, rows: TWO_ROWS },
+      values: {},
+      meta: { nodeId: 'node-1' },
+    },
+    global: {
+      provide: {
+        'dt.tableEvidence': (payload: unknown) => calls.push(payload),
+      },
+    },
+  })
+  const buttons = wrapper.findAll('[data-test="table-evidence"]')
+  expect(buttons).toHaveLength(2)
+  await buttons[1]?.trigger('click')
+  expect(calls[0]).toMatchObject({
+    nodeId: 'node-1',
+    name: '2# 机',
+    cells: [{ fieldKey: 'cellValues[1].c1' }, { fieldKey: 'cellValues[1].c3' }],
+  })
+  expect(wrapper.emitted('interaction')).toBeUndefined()
+  wrapper.unmount()
+})

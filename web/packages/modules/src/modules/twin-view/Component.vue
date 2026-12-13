@@ -28,7 +28,7 @@ import {
 } from '@dt/twin-config'
 import type { TwinBindingRow } from '@dt/twin-config'
 import { DtHelpTip, DtNotice } from '@dt/ui'
-import { computed, defineAsyncComponent, type CSSProperties } from 'vue'
+import { computed, h, defineAsyncComponent, type CSSProperties } from 'vue'
 
 import {
   readBoolean,
@@ -77,9 +77,11 @@ function clamp(value: number, low: number, high: number): number {
   return Math.min(high, Math.max(low, value))
 }
 
-const TwinScene = defineAsyncComponent(async () => {
-  const core = await import('@dt/three-core')
-  return core.TwinScene
+const TwinScene = defineAsyncComponent({
+  delay: 0,
+  loadingComponent: () =>
+    h('div', { role: 'status', class: 'dt-scene-progress' }, '正在准备场景…'),
+  loader: async () => (await import('@dt/three-core')).TwinScene,
 })
 
 // ⚠ TwinScene 按引用比对这份配置，所以只能是 normalizeTwinConfig 的输出本身：
