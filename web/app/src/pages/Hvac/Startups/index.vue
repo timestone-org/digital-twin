@@ -19,7 +19,7 @@ import {
 
 import * as hvac from '@/api/hvac'
 import PermGuard from '@/components/PermGuard.vue'
-import { AppShell } from '@/components/layout'
+import { AppShell, PageWarning } from '@/components/layout'
 import { describeError } from '@/composables/useAsyncList'
 import { useBusyPolling } from '@/composables/useBusyPolling'
 import { useCursorPages } from '@/composables/useCursorPages'
@@ -260,9 +260,11 @@ onMounted(() => {
       <DtNotice v-if="picker.error.value" intent="danger">
         {{ picker.error.value }}
       </DtNotice>
-      <DtNotice v-if="picker.isWorkshopListPartial.value" intent="warning">
-        {{ PARTIAL_WORKSHOPS_HINT }}
-      </DtNotice>
+      <PageWarning
+        v-if="picker.isWorkshopListPartial.value"
+        title="车间列表不完整"
+        :message="PARTIAL_WORKSHOPS_HINT"
+      />
       <DtNotice
         v-if="picker.roomId.value === '' && !picker.error.value"
         intent="info"

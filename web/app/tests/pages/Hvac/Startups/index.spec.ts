@@ -376,7 +376,8 @@ describe('批次状态', () => {
     )
     const wrapper = await open()
     await selectRoom()
-    expect(wrapper.text()).toContain('旧规则')
+    expect(wrapper.get('header').text()).toContain('旧规则')
+    expect(wrapper.get('main').text()).not.toContain('旧规则')
     expect(buttonByName('重新抽取')).toBeDefined()
   })
 

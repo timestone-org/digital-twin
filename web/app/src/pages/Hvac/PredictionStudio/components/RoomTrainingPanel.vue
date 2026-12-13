@@ -3,6 +3,7 @@
 import { computed, ref, watch } from 'vue'
 import type { AcModel } from '@dt/contracts'
 import { DtEmpty, DtNotice, DtSelect, DtTag } from '@dt/ui'
+import PageWarning from '@/components/layout/PageWarning.vue'
 import {
   isModelBusy,
   MODEL_STATUS_VIEW,
@@ -71,12 +72,11 @@ const options = computed(() =>
       <DtNotice v-if="isModelBusy(selected)" intent="info">
         训练进行中，当前展示已绑定版本的结果。
       </DtNotice>
-      <DtNotice
+      <PageWarning
         v-if="selected.is_batch_stale || selected.is_feature_stale"
-        intent="warning"
-      >
-        训练后数据批次或特征口径已更新。
-      </DtNotice>
+        title="训练数据已变更"
+        message="训练后数据批次或特征口径已更新。"
+      />
       <WorkflowEvaluation :key="selected.id" :model="selected" />
     </template>
     <DtEmpty

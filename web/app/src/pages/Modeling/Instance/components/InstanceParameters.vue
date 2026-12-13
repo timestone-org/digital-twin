@@ -2,6 +2,7 @@
 /** @fileoverview 模型参数的表单、完整 JSON 和 Schema 工作面。 */
 import { PERMISSION_CODES } from '@dt/contracts'
 import { DtButton, DtInput, DtNotice, DtTextarea } from '@dt/ui'
+import PageWarning from '@/components/layout/PageWarning.vue'
 import { computed, ref } from 'vue'
 import PermGuard from '@/components/PermGuard.vue'
 import type { useInstanceEditor } from '../scripts/useInstanceEditor'
@@ -84,9 +85,11 @@ const hasChanges = computed(
       />
     </div>
 
-    <DtNotice v-if="hasChanges" intent="warning">
-      有尚未保存的参数。保存全部配置后才能开始训练。
-    </DtNotice>
+    <PageWarning
+      v-if="hasChanges"
+      title="参数尚未保存"
+      message="有尚未保存的参数。保存全部配置后才能开始训练。"
+    />
 
     <DtNotice
       v-if="editor.parsed.value.error || editor.fieldError.value"

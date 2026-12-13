@@ -21,7 +21,7 @@ import {
 
 import * as hvac from '@/api/hvac'
 import PermGuard from '@/components/PermGuard.vue'
-import { AppShell } from '@/components/layout'
+import { AppShell, PageWarning } from '@/components/layout'
 import { describeError, useAsyncList } from '@/composables/useAsyncList'
 import { useViewMode } from '@/composables/useViewMode'
 import { useRacedFetch } from '@/composables/useRacedFetch'
@@ -271,9 +271,11 @@ onMounted(() => {
     <!-- h-full + min-h-0 见 AppShell 的契约：main 不滚，高度由页面自己吃满 -->
     <div class="flex h-full min-h-0 flex-col gap-4">
       <DtNotice v-if="pickerError" intent="danger">{{ pickerError }}</DtNotice>
-      <DtNotice v-else-if="isWorkshopListPartial" intent="warning">
-        {{ PARTIAL_WORKSHOPS_HINT }}
-      </DtNotice>
+      <PageWarning
+        v-else-if="isWorkshopListPartial"
+        title="车间列表不完整"
+        :message="PARTIAL_WORKSHOPS_HINT"
+      />
 
       <DtDataView
         v-model:view="view"

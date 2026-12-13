@@ -13,7 +13,7 @@ import { DtNotice, DtSegmented, DtTag, useConfirm, useToast } from '@dt/ui'
 
 import { BizError } from '@/api/client'
 import * as hvac from '@/api/hvac'
-import { AppShell } from '@/components/layout'
+import { AppShell, PageWarning } from '@/components/layout'
 import { describeError, useAsyncList } from '@/composables/useAsyncList'
 import { useBusyPolling } from '@/composables/useBusyPolling'
 import { useRacedFetch } from '@/composables/useRacedFetch'
@@ -262,9 +262,11 @@ async function remove(): Promise<void> {
           <span v-if="isModelBusy(model)" class="text-xs text-text-secondary">
             训练大约几十秒；期间显示的是上一次训练的评估。
           </span>
-          <span v-if="staleNotice" class="text-xs text-state-warning">
-            {{ staleNotice }}
-          </span>
+          <PageWarning
+            v-if="staleNotice"
+            title="模型需要更新"
+            :message="staleNotice"
+          />
         </div>
 
         <DtNotice

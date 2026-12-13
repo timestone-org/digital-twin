@@ -26,6 +26,7 @@ import {
   DtProgress,
   DtTag,
 } from '@dt/ui'
+import PageWarning from '@/components/layout/PageWarning.vue'
 
 import SourceChecks from './SourceChecks.vue'
 import PermGuard from '@/components/PermGuard.vue'
@@ -169,15 +170,17 @@ const unmatched = computed(() => props.batch?.unmatched_exclusion_count ?? 0)
         </span>
       </div>
 
-      <DtNotice v-if="isStale" intent="warning">
-        抽取参数或判定逻辑已经变过，屏幕上这份数据是按旧规则算出来的，
-        重新抽取后才与当前规则一致。
-      </DtNotice>
+      <PageWarning
+        v-if="isStale"
+        title="开机事件需要重新抽取"
+        message="抽取参数或判定逻辑已更改，当前数据仍按旧规则计算。请重新抽取。"
+      />
 
-      <DtNotice v-if="unmatched > 0" intent="warning">
-        有 {{ unmatched }} 条人工排除在这一批里对不上任何事件，
-        它们标记的那几次开机可能已经不在结果中了，请复核。
-      </DtNotice>
+      <PageWarning
+        v-if="unmatched > 0"
+        title="人工排除记录未匹配"
+        :message="`有 ${unmatched} 条人工排除在本批次中没有匹配的开机事件，请复核。`"
+      />
 
       <DtNotice v-if="batch.status === 'failed'" intent="danger">
         上一次抽取失败了，屏幕上的数据可能不完整，请重新抽取。
