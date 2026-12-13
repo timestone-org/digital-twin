@@ -97,7 +97,7 @@ function whyOf(row: ModelingRunSummary): string {
     :selection="props.selection"
     :layout="{
       fixedLayout: true,
-      minWidth: '64rem',
+      minWidth: '63.5rem',
       cardColumns: 2,
       cardMinWidth: '24rem',
     }"

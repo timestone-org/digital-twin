@@ -119,7 +119,12 @@ onMounted(() => void list.reload())
         :loading="list.loading.value"
         :error="list.error.value"
         :pagination="list.pager.value"
-        :layout="{ minWidth: '64rem', cardColumns: 3, cardMinWidth: '19rem' }"
+        :layout="{
+          fixedLayout: true,
+          minWidth: '63.5rem',
+          cardColumns: 3,
+          cardMinWidth: '19rem',
+        }"
         :empty="{
           hint: '还没有签发过密钥。第三方系统或嵌入页面需要凭据时，在这里发一枚',
         }"
@@ -139,7 +144,9 @@ onMounted(() => void list.reload())
         <template #summary>共 {{ list.total.value }} 枚密钥</template>
 
         <template #cell-name="{ row }">
-          <p class="m-0 text-text-primary">{{ row.name }}</p>
+          <p class="m-0 truncate text-text-primary" :title="row.name">
+            {{ row.name }}
+          </p>
           <!-- 明文只有这 8 位留得下来，吊销时靠它对上是哪一枚 -->
           <p class="m-0 font-mono text-2xs text-text-disabled">
             dtk_{{ row.prefix }}_••••
@@ -147,7 +154,11 @@ onMounted(() => void list.reload())
         </template>
 
         <template #cell-owner="{ row }">
-          {{ userNames.get(row.user_id) ?? row.user_id }}
+          <span
+            class="block truncate"
+            :title="userNames.get(row.user_id) ?? row.user_id"
+            >{{ userNames.get(row.user_id) ?? row.user_id }}</span
+          >
         </template>
 
         <template #cell-state="{ row }">

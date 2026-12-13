@@ -286,7 +286,12 @@ onMounted(() => {
         :error="list.error.value"
         :pagination="list.pager.value"
         :empty="emptyState"
-        :layout="{ minWidth: '53rem', cardColumns: 3, cardMinWidth: '21rem' }"
+        :layout="{
+          fixedLayout: true,
+          minWidth: '53rem',
+          cardColumns: 3,
+          cardMinWidth: '21rem',
+        }"
         @update:page="list.goToPage"
         @update:size="list.setSize"
         @retry="list.reload()"
@@ -307,15 +312,20 @@ onMounted(() => {
         <template #summary>共 {{ list.total.value }} 台</template>
 
         <template #cell-serial="{ row }">
-          <DtTag mono size="sm">{{ row.serial }}</DtTag>
+          <DtTag mono size="sm" class="max-w-full" :title="row.serial"
+            ><span class="min-w-0 truncate">{{ row.serial }}</span></DtTag
+          >
         </template>
 
         <template #cell-name="{ row }">
-          <span class="block truncate">{{ row.name }}</span>
+          <span class="block truncate" :title="row.name">{{ row.name }}</span>
         </template>
 
         <template #cell-location="{ row }">
-          <span class="block truncate text-text-secondary">
+          <span
+            class="block truncate text-text-secondary"
+            :title="`${row.workshop.name} · ${row.room.name}`"
+          >
             {{ row.workshop.name }} · {{ row.room.name }}
           </span>
         </template>

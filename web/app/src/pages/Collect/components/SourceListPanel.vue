@@ -61,6 +61,7 @@ const hasPages = computed(() => (props.total ?? 0) > (props.size ?? 100))
         variant="ghost"
         size="sm"
         icon="refresh-cw"
+        intent="neutral"
         aria-label="刷新数据源列表"
         :loading="loading"
         @click="$emit('reload')"
@@ -110,14 +111,14 @@ const hasPages = computed(() => (props.total ?? 0) > (props.size ?? 100))
           :hint="isFiltered ? '请调整搜索关键词。' : emptyHint"
         >
           <PermGuard :codes="[PERMISSION_CODES.collectManage]">
-            <DtIconButton
+            <DtButton
               size="sm"
               variant="solid"
               intent="primary"
               icon="plus"
-              label="新增数据源"
               @click="$emit('create')"
-            />
+              >新增数据源</DtButton
+            >
           </PermGuard>
         </DtEmpty>
         <!-- 列表 -->

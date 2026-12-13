@@ -146,7 +146,12 @@ onMounted(() => {
         :loading="list.loading.value"
         :error="list.error.value"
         :pagination="list.pager.value"
-        :layout="{ minWidth: '52rem', cardColumns: 3, cardMinWidth: '20rem' }"
+        :layout="{
+          fixedLayout: true,
+          minWidth: '52rem',
+          cardColumns: 3,
+          cardMinWidth: '20rem',
+        }"
         @update:page="list.goToPage"
         @update:size="list.setSize"
         @retry="list.reload()"
@@ -165,8 +170,12 @@ onMounted(() => {
 
         <template #cell-name="{ row }">
           <span class="flex items-center gap-1.5">
-            <span class="truncate">{{ row.name }}</span>
-            <DtTag v-if="row.is_builtin" intent="primary">内置</DtTag>
+            <span class="min-w-0 truncate" :title="row.name">{{
+              row.name
+            }}</span>
+            <DtTag v-if="row.is_builtin" class="shrink-0" intent="primary"
+              >内置</DtTag
+            >
           </span>
         </template>
 

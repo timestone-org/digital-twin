@@ -30,16 +30,16 @@ import { useInstanceOps } from './scripts/useInstanceOps'
 
 const COLUMNS: readonly DtDataColumn[] = [
   // ⚠ 名称必须给宽：不给的话端点那一串会把它挤到一百像素，实例名折成五行
-  { key: 'name', label: '名称', width: '16rem', card: 'title' },
+  { key: 'name', label: '名称', width: '13rem', card: 'title' },
   { key: 'endpoint', label: '端点' },
   { key: 'port', label: '端口', width: '6rem', card: 'meta' },
   { key: 'status', label: '状态', width: '11rem' },
-  { key: 'counts', label: '节点 / 会话', width: '9rem' },
+  { key: 'counts', label: '节点 / 会话', width: '8rem' },
   {
     key: 'actions',
     label: '操作',
     align: 'right',
-    width: '14rem',
+    width: '10rem',
     card: 'actions',
   },
 ]
@@ -111,7 +111,7 @@ onMounted(() => {
         :error="list.error.value"
         :pagination="list.pager.value"
         :layout="{
-          minWidth: '68rem',
+          minWidth: '63.5rem',
           fixedLayout: true,
           cardColumns: 3,
           cardMinWidth: '22rem',

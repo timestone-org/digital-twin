@@ -27,8 +27,14 @@ import ImportDialog from './components/ImportDialog.vue'
 const COLUMNS: readonly DtDataColumn[] = [
   { key: 'name', label: '报告名称', card: 'title' },
   { key: 'code', label: '编码' },
-  { key: 'granularity', label: '周期' },
-  { key: 'actions', label: '操作', card: 'actions' },
+  { key: 'granularity', label: '周期', width: '7rem' },
+  {
+    key: 'actions',
+    label: '操作',
+    width: '5rem',
+    align: 'center',
+    card: 'actions',
+  },
 ]
 const keyword = ref('')
 const list = useAsyncList<ReportTemplateSummary>((query) =>
@@ -123,6 +129,7 @@ async function remove(id: string): Promise<void> {
         v-model:view="view"
         class="min-h-0 flex-1"
         :columns="COLUMNS"
+        :layout="{ fixedLayout: true }"
         :rows="list.items.value"
         :loading="list.loading.value"
         :error="list.error.value"
@@ -142,12 +149,17 @@ async function remove(id: string): Promise<void> {
           />
         </template>
         <template #cell-name="{ row }">
-          <RouterLink :to="`/reports/templates/${row.id}`">{{
-            row.name
-          }}</RouterLink>
+          <RouterLink
+            class="block truncate text-accent-on-surface hover:underline"
+            :title="row.name"
+            :to="`/reports/templates/${row.id}`"
+            >{{ row.name }}</RouterLink
+          >
         </template>
         <template #cell-code="{ row }">
-          {{ row.code }}
+          <span class="block truncate font-mono text-xs" :title="row.code">{{
+            row.code
+          }}</span>
         </template>
         <template #cell-granularity="{ row }">
           <DtTag intent="info">{{

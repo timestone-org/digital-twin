@@ -16,7 +16,7 @@ import PermissionOriginTag from './PermissionOriginTag.vue'
 const COLUMNS: readonly DtDataColumn[] = [
   { key: 'name', label: '名称', width: '11rem', card: 'title' },
   { key: 'code', label: '权限码', width: '11rem', card: 'meta' },
-  { key: 'kind', label: '档位', width: '8rem' },
+  { key: 'kind', label: '档位', width: '9rem' },
   { key: 'held', label: '我是否持有', width: '6rem' },
   { key: 'description', label: '说明' },
 ]
@@ -24,7 +24,8 @@ const COLUMNS: readonly DtDataColumn[] = [
 const LAYOUT: DtDataViewLayout = {
   toggle: false,
   fill: false,
-  minWidth: '48rem',
+  fixedLayout: true,
+  minWidth: '50rem',
   cardColumns: 3,
   // 参考卡信息量小，可以比别处更早铺满三列
   cardMinWidth: '15rem',
@@ -41,14 +42,18 @@ defineProps<{
 <template>
   <DtCard :title="title" :subtitle="`${items.length} 个码`" padding="sm">
     <DtDataView :columns="COLUMNS" :rows="items" :view="view" :layout="LAYOUT">
-      <template #cell-name="{ row }">{{ row.name }}</template>
+      <template #cell-name="{ row }">
+        <span class="line-clamp-2" :title="row.name">{{ row.name }}</span>
+      </template>
 
       <template #cell-code="{ row }">
-        <code class="text-accent-secondary">{{ row.code }}</code>
+        <code class="text-accent-secondary text-xs" :title="row.code">{{
+          row.code
+        }}</code>
       </template>
 
       <template #cell-kind="{ row }">
-        <span class="flex items-center gap-1.5">
+        <span class="flex flex-wrap items-center gap-1.5">
           <PermissionKindTag :kind="row.kind" />
           <PermissionOriginTag :is-builtin="row.is_builtin" />
         </span>
