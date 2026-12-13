@@ -1,8 +1,8 @@
 /** @fileoverview 知识原块窗口的公开字段、续读标识和字符上限。 */
 import { describe, expect, it } from 'vitest'
-import specification from '../../../../server/services/knowledge-server/openapi.json'
+import specification from '../../../../server/services/ai-server/knowledge/openapi.json'
 
-describe('knowledge-server', () => {
+describe('knowledge', () => {
   it('ChunkWindowOut 保留证据身份、原文、出处和完整续读状态', () => {
     const schema = specification.components.schemas['ChunkWindowOut']
     const fields = [

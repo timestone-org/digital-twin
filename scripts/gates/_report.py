@@ -145,7 +145,25 @@ def service_dirs() -> list[Path]:
     """全部服务目录（`server/services/<svc>/`）。"""
     if not SERVICES.is_dir():
         return []
-    return sorted(p for p in SERVICES.iterdir() if p.is_dir())
+    return sorted(
+        p
+        for p in SERVICES.iterdir()
+        if p.is_dir()
+        and ((p / "pyproject.toml").is_file() or any(p.rglob("*.py")))
+    )
+
+
+def service_artifact_dirs() -> list[Path]:
+    """服务及独立持有契约、迁移和测试的 AI 功能目录。"""
+    return [
+        directory
+        for service in service_dirs()
+        for directory in (
+            (service, service / "assistant", service / "knowledge")
+            if service.name == "ai-server"
+            else (service,)
+        )
+    ]
 
 
 def python_production_roots() -> list[Path]:
@@ -158,14 +176,14 @@ def python_production_roots() -> list[Path]:
 def python_test_roots() -> list[Path]:
     """测试代码的根。"""
     roots = [SERVER / "lib" / "tests"]
-    roots.extend(service / "tests" for service in service_dirs())
+    roots.extend(service / "tests" for service in service_artifact_dirs())
     return [root for root in roots if root.is_dir()]
 
 
 def python_tool_roots() -> list[Path]:
     """闸门与服务脚本——它们同样守本仓的风格规范。"""
     roots = [ROOT / "scripts"]
-    roots.extend(service / "scripts" for service in service_dirs())
+    roots.extend(service / "scripts" for service in service_artifact_dirs())
     return [root for root in roots if root.is_dir()]
 
 

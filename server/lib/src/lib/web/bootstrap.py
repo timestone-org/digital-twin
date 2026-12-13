@@ -7,6 +7,7 @@ from dataclasses import dataclass
 
 from fastapi import APIRouter, FastAPI
 from fastapi.responses import JSONResponse
+from starlette.types import Lifespan
 
 from lib.errors.handlers import register_exception_handlers
 from lib.lifespan import LifespanHook, LifespanRunner, ReadinessGate
@@ -93,19 +94,62 @@ class Runtime:
 DEFAULT_RUNTIME = Runtime()
 
 
+@dataclass(frozen=True)
+class ApiSurface:
+    """一组独立发布的路由、OpenAPI 和就绪探针。"""
+
+    title: str
+    prefix: str
+    routers: Sequence[APIRouter]
+    readiness_probes: Sequence[ReadinessProbe] = ()
+    lifespan_hooks: Sequence[LifespanHook] = ()
+
+
+def _new_app(
+    *, title: str, prefix: str | None, lifespan: Lifespan[FastAPI] | None = None
+) -> FastAPI:
+    return FastAPI(
+        title=title,
+        docs_url=f"{prefix}/docs" if prefix is not None else None,
+        redoc_url=f"{prefix}/redoc" if prefix is not None else None,
+        openapi_url=f"{prefix}/openapi.json" if prefix is not None else None,
+        lifespan=lifespan,
+    )
+
+
+def _include_surface(
+    app: FastAPI, surface: ApiSurface, gate: ReadinessGate
+) -> None:
+    # 只合并路由，文档继续由各自的路由集合生成。
+    contract = _new_app(title=surface.title, prefix=surface.prefix)
+    _mount_probes(
+        contract,
+        prefix=surface.prefix,
+        gate=gate,
+        probes=surface.readiness_probes,
+    )
+    for router in surface.routers:
+        contract.include_router(router)
+    app.include_router(contract.router)
+
+
 def create_app(
     *,
     title: str,
     prefix: str,
     routers: Sequence[APIRouter] = (),
     runtime: Runtime = DEFAULT_RUNTIME,
+    surfaces: Sequence[ApiSurface] = (),
 ) -> FastAPI:
     """按统一约定装配 FastAPI 实例。
 
-    Args: title, prefix（对外路径前缀）, routers, runtime。
+    Args: title, prefix（主路径前缀）, routers, runtime, surfaces（独立契约）。
     """
     runner = LifespanRunner(
-        hooks=tuple(runtime.lifespan_hooks),
+        hooks=(
+            *runtime.lifespan_hooks,
+            *(hook for surface in surfaces for hook in surface.lifespan_hooks),
+        ),
         drain_timeout_s=runtime.drain_timeout_s,
     )
 
@@ -117,21 +161,22 @@ def create_app(
         finally:
             await runner.shutdown()
 
-    app = FastAPI(
+    app = _new_app(
         title=title,
-        docs_url=f"{prefix}/docs",
-        redoc_url=f"{prefix}/redoc",
-        openapi_url=f"{prefix}/openapi.json",
+        prefix=None if surfaces else prefix,
         lifespan=lifespan,
     )
     app.state.lifespan_runner = runner
-    app.add_middleware(
-        RequestContextMiddleware, health_paths=_health_paths(prefix)
+    health_paths = _health_paths(prefix).union(
+        *(_health_paths(surface.prefix) for surface in surfaces)
     )
+    app.add_middleware(RequestContextMiddleware, health_paths=health_paths)
     register_exception_handlers(app)
     _mount_probes(
         app, prefix=prefix, gate=runner.gate, probes=runtime.readiness_probes
     )
     for router in routers:
         app.include_router(router)
+    for surface in surfaces:
+        _include_surface(app, surface, runner.gate)
     return app

@@ -41,9 +41,9 @@ assumptions:
       服务返回明确52203而不循环请求；这不是支持任意小窗口的证明。
     source: >-
       postman/tests/verify_assistant_context.py;
-      server/services/ai-assistant/src/ai_assistant/apps/chat/services/context_model.py;
+      server/services/ai-server/src/ai_assistant/apps/chat/services/context_model.py;
       docs/validation/2026-11-01-assistant-runtime.md
-    updated_at: "2026-11-01"
+    updated_at: "2026-12-03"
   - id: local-receipt-continue
     status: supported
     claim: >-

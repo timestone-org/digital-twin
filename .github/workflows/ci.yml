@@ -448,7 +448,7 @@ jobs:
           uv run python -m scripts.seed
 
       - name: 建 platform schema
-        if: matrix.suite == 'platform'
+        if: matrix.suite == 'platform' || (matrix.suite == 'rest' && contains(env.CI_SUITES, 'assistant'))
         working-directory: server/services/platform-server
         run: uv run alembic upgrade head
 
@@ -470,8 +470,8 @@ jobs:
 
       - name: 建 assistant schema
         if: matrix.suite == 'rest' && contains(env.CI_SUITES, 'assistant')
-        working-directory: server/services/ai-assistant
-        run: uv run alembic upgrade head
+        working-directory: server/services/ai-server/assistant
+        run: uv run --project ../../.. alembic upgrade head
 
       - name: 建 hierarchy schema
         if: matrix.suite == 'rest' && contains(env.CI_SUITES, 'hierarchy')
@@ -482,8 +482,8 @@ jobs:
       # 都是硬依赖，装不上就该在这里红，而不是留到线上「检索悄悄少一路」
       - name: 建 knowledge schema
         if: matrix.suite == 'rest' && contains(env.CI_SUITES, 'knowledge')
-        working-directory: server/services/knowledge-server
-        run: uv run alembic upgrade head
+        working-directory: server/services/ai-server/knowledge
+        run: uv run --project ../../.. alembic upgrade head
 
       - name: 测试与运行结果自检
         env:
@@ -721,9 +721,9 @@ jobs:
           OPCUA_EDGE_SERVICE_KEY: ci-only-edge-service-0123456789abcdef
         run: uv run python scripts/export_openapi.py --check
 
-      - name: ai-assistant 的 openapi.json 与代码一致
+      - name: ai-server assistant 的 openapi.json 与代码一致
         if: contains(env.CI_SUITES, 'assistant')
-        working-directory: server/services/ai-assistant
+        working-directory: server/services/ai-server/assistant
         env:
           ASSISTANT_POSTGRES_HOST: localhost
           ASSISTANT_POSTGRES_USER: dt
@@ -733,7 +733,7 @@ jobs:
           ASSISTANT_REDIS_HOST: redis-not-used-in-this-job
           ASSISTANT_EDGE_SIGNING_SECRET: ci-only-edge-signing-0123456789abcdef
           ASSISTANT_EDGE_SERVICE_KEY: ci-only-edge-service-0123456789abcdef
-        run: uv run python scripts/export_openapi.py --check
+        run: uv run --project ../../.. python scripts/export_openapi.py --check
 
       - name: hierarchy-server 的 openapi.json 与代码一致
         if: contains(env.CI_SUITES, 'hierarchy')
@@ -748,9 +748,9 @@ jobs:
           uv run alembic downgrade base
           uv run alembic upgrade head
 
-      - name: knowledge-server 的 openapi.json 与代码一致
+      - name: ai-server knowledge 的 openapi.json 与代码一致
         if: contains(env.CI_SUITES, 'knowledge')
-        working-directory: server/services/knowledge-server
+        working-directory: server/services/ai-server/knowledge
         env:
           KNOWLEDGE_POSTGRES_HOST: localhost
           KNOWLEDGE_POSTGRES_USER: dt
@@ -764,7 +764,7 @@ jobs:
           KNOWLEDGE_OBJECTSTORE_SECRET_KEY: ci-only-objectstore-0123456789abcdef
           KNOWLEDGE_EDGE_SIGNING_SECRET: ci-only-edge-signing-0123456789abcdef
           KNOWLEDGE_EDGE_SERVICE_KEY: ci-only-edge-service-0123456789abcdef
-        run: uv run python scripts/export_openapi.py --check
+        run: uv run --project ../../.. python scripts/export_openapi.py --check
 
       # ⚠ 代码可以回滚、数据库不回滚，所以每个迁移都必须真的能上能下
       - name: auth 迁移 upgrade → downgrade → upgrade
@@ -811,9 +811,9 @@ jobs:
           uv run alembic downgrade base
           uv run alembic upgrade head
 
-      - name: ai-assistant 的迁移 upgrade → downgrade → upgrade
+      - name: ai-server assistant 的迁移 upgrade → downgrade → upgrade
         if: contains(env.CI_SUITES, 'assistant')
-        working-directory: server/services/ai-assistant
+        working-directory: server/services/ai-server/assistant
         env:
           ASSISTANT_POSTGRES_HOST: localhost
           ASSISTANT_POSTGRES_USER: dt
@@ -821,13 +821,13 @@ jobs:
           ASSISTANT_POSTGRES_DB: dt
           ASSISTANT_POSTGRES_SCHEMA: assistant
         run: |
-          uv run alembic upgrade head
-          uv run alembic downgrade base
-          uv run alembic upgrade head
+          uv run --project ../../.. alembic upgrade head
+          uv run --project ../../.. alembic downgrade base
+          uv run --project ../../.. alembic upgrade head
 
-      - name: knowledge-server 的迁移 upgrade → downgrade → upgrade
+      - name: ai-server knowledge 的迁移 upgrade → downgrade → upgrade
         if: contains(env.CI_SUITES, 'knowledge')
-        working-directory: server/services/knowledge-server
+        working-directory: server/services/ai-server/knowledge
         env:
           KNOWLEDGE_POSTGRES_HOST: localhost
           KNOWLEDGE_POSTGRES_USER: dt
@@ -835,9 +835,9 @@ jobs:
           KNOWLEDGE_POSTGRES_DB: dt
           KNOWLEDGE_POSTGRES_SCHEMA: knowledge
         run: |
-          uv run alembic upgrade head
-          uv run alembic downgrade base
-          uv run alembic upgrade head
+          uv run --project ../../.. alembic upgrade head
+          uv run --project ../../.. alembic downgrade base
+          uv run --project ../../.. alembic upgrade head
 
   supply-chain:
     name: 4·依赖漏洞与许可证

@@ -12,12 +12,11 @@ resolution-markers = [
 
 [manifest]
 members = [
-    "ai-assistant",
+    "ai-server",
     "auth-server",
     "collector-server",
     "collectwire",
     "hierarchy-server",
-    "knowledge-server",
     "lib",
     "llmcore",
     "opcua-server",
@@ -42,17 +41,22 @@ dev = [
 ]
 
 [[package]]
-name = "ai-assistant"
+name = "ai-server"
 version = "0.1.0"
-source = { editable = "services/ai-assistant" }
+source = { editable = "services/ai-server" }
 dependencies = [
     { name = "httpx" },
     { name = "langchain-openai" },
     { name = "langgraph" },
-    { name = "lib", extra = ["auth", "crypto", "db", "redis", "web"] },
+    { name = "lib", extra = ["auth", "crypto", "db", "redis", "s3", "web"] },
     { name = "llmcore" },
+    { name = "markdown-it-py" },
+    { name = "mdit-py-plugins" },
     { name = "openai" },
     { name = "openpyxl" },
+    { name = "python-docx" },
+    { name = "python-pptx" },
+    { name = "websockets" },
 ]
 
 [package.metadata]
@@ -60,10 +64,15 @@ requires-dist = [
     { name = "httpx", specifier = ">=0.28" },
     { name = "langchain-openai", specifier = ">=1.6" },
     { name = "langgraph", specifier = ">=1.2" },
-    { name = "lib", extras = ["auth", "crypto", "db", "redis", "web"], editable = "lib" },
+    { name = "lib", extras = ["auth", "crypto", "db", "redis", "s3", "web"], editable = "lib" },
     { name = "llmcore", editable = "domain/llmcore" },
+    { name = "markdown-it-py", specifier = ">=3.0" },
+    { name = "mdit-py-plugins", specifier = ">=0.4" },
     { name = "openai", specifier = ">=3.3" },
     { name = "openpyxl", specifier = ">=3.1" },
+    { name = "python-docx", specifier = ">=1.2" },
+    { name = "python-pptx", specifier = ">=1.0" },
+    { name = "websockets", specifier = ">=13" },
 ]
 
 [[package]]
@@ -1510,33 +1519,6 @@ wheels = [
 ]
 
 [[package]]
-name = "knowledge-server"
-version = "0.1.0"
-source = { editable = "services/knowledge-server" }
-dependencies = [
-    { name = "lib", extra = ["auth", "db", "redis", "s3", "web"] },
-    { name = "llmcore" },
-    { name = "markdown-it-py" },
-    { name = "mdit-py-plugins" },
-    { name = "openpyxl" },
-    { name = "python-docx" },
-    { name = "python-pptx" },
-    { name = "websockets" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "lib", extras = ["auth", "db", "redis", "s3", "web"], editable = "lib" },
-    { name = "llmcore", editable = "domain/llmcore" },
-    { name = "markdown-it-py", specifier = ">=3.0" },
-    { name = "mdit-py-plugins", specifier = ">=0.4" },
-    { name = "openpyxl", specifier = ">=3.1" },
-    { name = "python-docx", specifier = ">=1.2" },
-    { name = "python-pptx", specifier = ">=1.0" },
-    { name = "websockets", specifier = ">=13" },
-]
-
-[[package]]
 name = "langchain-core"
 version = "1.6.0"
 source = { registry = "https://pypi.org/simple" }
@@ -2458,7 +2440,6 @@ dependencies = [
     { name = "collectwire" },
     { name = "cryptography" },
     { name = "httpx" },
-    { name = "langchain-openai" },
     { name = "lib", extra = ["auth", "db", "mssql", "redis", "s3", "web"] },
     { name = "lightgbm" },
     { name = "llmcore" },
@@ -2479,7 +2460,6 @@ requires-dist = [
     { name = "collectwire", editable = "domain/collectwire" },
     { name = "cryptography", specifier = ">=43" },
     { name = "httpx", specifier = ">=0.28" },
-    { name = "langchain-openai", specifier = ">=1.6" },
     { name = "lib", extras = ["auth", "db", "mssql", "redis", "s3", "web"], editable = "lib" },
     { name = "lightgbm", specifier = ">=4.7.0" },
     { name = "llmcore", editable = "domain/llmcore" },

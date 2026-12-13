@@ -3,13 +3,13 @@
 助手是**技能驱动**的：常驻提示词里只有一份技能名录，正文与工具由模型按需拉取。
 它站在哪一页，就装哪一套技能；改画布的活不在服务端干，下发到浏览器执行。
 
-对应的代码单元是 `server/services/ai-assistant/`（端口 8006、schema `assistant`），
+助手是 `server/services/ai-server/` 的一个模块（API 默认端口 8009、schema `assistant`），
 前端在 `web/app/src/features/ai/` 与各页面的 `aiSurface.ts`。
 
 回合推进、计划和上下文排序遵循 [ADR-0023](adr/0023-助手改画布的工具在浏览器里执行.md)。
 助手与知识库通过 `llmcore` 共用模型适配器、回合与工具协议、SSE 事件和技能解析。
-各服务维护自己的指令、业务工具、权限规则和会话存储。
-[ADR-0032](adr/0032-知识库独立成代码单元且LLM客户端下沉domain.md) ·
+各模块维护自己的指令、业务工具、权限规则和会话存储。
+[ADR-0066](adr/0066-助手与知识库由同一AI服务承载.md) ·
 [llmcore](../server/domain/llmcore/README.md)
 
 ---
@@ -26,7 +26,7 @@
 
 |            | 服务端工具                                           | 客户端工具                                                           |
 | ---------- | ---------------------------------------------------- | -------------------------------------------------------------------- |
-| 在哪跑     | ai-assistant 进程内                                  | 用户的浏览器                                                         |
+| 在哪跑     | ai-server API 进程内                                  | 用户的浏览器                                                         |
 | 干什么     | 要密钥、要 IO、要处理大数据                          | 改画布、读页面此刻的样子                                             |
 | 例子       | `points.search` `modules.catalog` `formula.validate` | `dashboard.write_binding` `dashboard.add_module` `dashboard.capture` |
 | 失败意味着 | 我们这一侧坏了                                       | 这一页根本没实现它                                                   |
@@ -234,11 +234,11 @@ compression_count}`，`state` 为 `ready` / `compressing` / `compressed`。调�
 MCP 工具默认限于明确标记为只读的操作。写操作需要部署白名单、业务授权和
 用户明确确认，服务端凭一次性票据核对并执行。
 [MCP 决策](adr/0031-MCP工具只接HTTP传输且默认只读.md) ·
-[助手上下文](../server/services/ai-assistant/CONTEXT.md#mcp-写操作授权与确认)
+[助手上下文](../server/services/ai-server/assistant/CONTEXT.md#mcp-写操作授权与确认)
 
 ## 2. 技能
 
-内建对话技能见[技能目录](../server/services/ai-assistant/src/ai_assistant/apps/chat/skills/library/)。具体推荐由[页面映射](../server/services/ai-assistant/src/ai_assistant/apps/chat/skills/routes.json)和[工具集成](../server/services/ai-assistant/src/ai_assistant/apps/chat/skills/integrations.json)共同决定。
+内建对话技能见[技能目录](../server/services/ai-server/src/ai_assistant/apps/chat/skills/library/)。具体推荐由[页面映射](../server/services/ai-server/src/ai_assistant/apps/chat/skills/routes.json)和[工具集成](../server/services/ai-server/src/ai_assistant/apps/chat/skills/integrations.json)共同决定。
 
 | 页面 | 任务 |
 |---|---|
@@ -248,7 +248,7 @@ MCP 工具默认限于明确标记为只读的操作。写操作需要部署白�
 | 采集页面 | `collect-inspect` 协助检查点位 |
 | 多个工作面 | 按权限提供 `knowledge-qa` |
 
-分析建模的[工作流助手](adr/0067-工作流助手生成可校验的画布提案.md)使用独立的[技能包](../server/services/ai-assistant/src/ai_assistant/apps/workflow/skills/analysis-workflow/SKILL.md)与模型用途。
+分析建模的[工作流助手](adr/0067-工作流助手生成可校验的画布提案.md)使用独立的[技能包](../server/services/ai-server/src/ai_assistant/apps/workflow/skills/analysis-workflow/SKILL.md)与模型用途。
 
 技能是 `library/<name>/SKILL.md` 标准目录，YAML frontmatter 定义 name 与 description，
 正文按需加载，专项说明进入 references/。组合根读取本地目录和显式路径映射，不执行
@@ -464,7 +464,7 @@ MCP 工具默认限于明确标记为只读的操作。写操作需要部署白�
 | 层     | 怎么关                                            | 效果                           |
 | ------ | ------------------------------------------------- | ------------------------------ |
 | 编译期 | `web/app/src/main.ts` 不调 `installAiAssistant()` | 适配器不注册，`aiPorts()` 恒空 |
-| 部署期 | 编排里不起 `ai-assistant`                         | 能力探测失败 → 入口不出现      |
+| 部署期 | 设置 `AI_ASSISTANT_ENABLED=false` | 能力探测失败 → 入口不出现      |
 | 账号   | 不给 `assistant:use`                              | `PermGuard` 挡住入口           |
 
 ⚠ 探测失败一律读成「这套部署没有助手」，不是「暂时故障」。
@@ -519,7 +519,7 @@ MCP 工具默认限于明确标记为只读的操作。写操作需要部署白�
   建会话时只为支持推理档位的模型保存该缺省值。
 - 登录走**设备码**：页面给验证链接与用户码，人在任何设备上确认，浏览器轮询。
   轮询由浏览器驱动、服务端不起后台任务（api 角色无状态）。
-- **登录态归 platform**，与那一路供应商同属主（ADR-0041）：令牌整包加密进
+- **登录态归 AI 服务的模型目录模块**，与那一路供应商同属主（ADR-0041）：令牌整包加密进
   `platform.llm_provider_credentials`，一路一行，助手与知识库共用。本服务在每次
   造模型之前经内部面 `…/llm-credentials/{id}:token` 领一份短时令牌，**只领不刷**
   ——刷新是写操作，两个消费方各自去刷会互相把对方的令牌作废。
@@ -538,7 +538,7 @@ MCP 工具默认限于明确标记为只读的操作。写操作需要部署白�
 
 ## 11. 停止与验收边界
 
-- 停止回合后，已经执行的客户端调用仍可提交回执。未收到回执的调用保留未知状态，不能据此重发写入。详见[回执协议](../server/services/ai-assistant/CONTEXT.md#客户端实际回执停止回合仍记录)。
+- 停止回合后，已经执行的客户端调用仍可提交回执。未收到回执的调用保留未知状态，不能据此重发写入。详见[回执协议](../server/services/ai-server/assistant/CONTEXT.md#客户端实际回执停止回合仍记录)。
 - 真实模型的全面性能基线与部署验收：隔离环境已验证真实摘要压缩和浏览器
   流式用量，详见 [验收记录](validation/2026-11-02-assistant-real-runtime.md)；
   单次合成验收不代表生产容量或 SLA。

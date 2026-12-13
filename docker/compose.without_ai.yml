@@ -3,7 +3,7 @@
 name: digitaltwin-no-ai
 
 # 关停宽限：Docker 缺省 10s 就强杀，会抢在 drain（APP_DRAIN_TIMEOUT_S 缺省 20s，
-# knowledge-worker 写死 30s）前面，排在最后的归档 flush 与让租约都跑不到。
+# 脱离就绪所需的传播窗口）前面，排在最后的归档 flush 与让租约都跑不到。
 # ⚠ 调大任何一个 *_APP_DRAIN_TIMEOUT_S 时这里要跟着调（runtime-resilience §8）
 x-stop-grace-period: &stop-grace-period 45s
 
@@ -103,7 +103,7 @@ x-platform-environment: &platform-environment
   PLATFORM_EDGE_SIGNING_SECRET: ${AUTH_EDGE_SIGNING_SECRET:?必填}
   PLATFORM_EDGE_SERVICE_KEY: ${AUTH_EDGE_SERVICE_KEY:?必填}
   PLATFORM_COLLECT_CREDENTIAL_SECRET: ${PLATFORM_COLLECT_CREDENTIAL_SECRET:-${COLLECT_CREDENTIAL_SECRET:?必填}}
-  PLATFORM_LLM_PROVIDER_SECRET: 'null'
+  PLATFORM_AI_BASE_URL: 'null'
   PLATFORM_COLLECT_PLAN_CHANNEL: ${PLATFORM_COLLECT_PLAN_CHANNEL:-${COLLECT_PLAN_CHANNEL:-collect:plan:changed}}
   PLATFORM_COLLECT_BROWSE_TIMEOUT_S: ${PLATFORM_COLLECT_BROWSE_TIMEOUT_S:-10.0}
   PLATFORM_COLLECT_SUBTREE_TIMEOUT_S: ${PLATFORM_COLLECT_SUBTREE_TIMEOUT_S:-15.0}
@@ -637,7 +637,9 @@ services:
       OSS_BUCKET: ${OSS_BUCKET:-digitaltwin}
       OSS_UPSTREAM: ${OSS_UPSTREAM:?必填：host:port，不带协议}
       OPCUA_UPSTREAM: ${OPCUA_UPSTREAM:-opcua-server:8008}
-      NGINX_ENVSUBST_FILTER: '^(AUTH_|OSS_|OPCUA_UPSTREAM$)'
+      ASSISTANT_UPSTREAM: 127.0.0.1:1
+      KNOWLEDGE_UPSTREAM: 127.0.0.1:1
+      NGINX_ENVSUBST_FILTER: '^(AUTH_|OSS_|OPCUA_UPSTREAM$|ASSISTANT_UPSTREAM$|KNOWLEDGE_UPSTREAM$)'
       NGINX_ENVSUBST_OUTPUT_DIR: /etc/nginx
     build:
       context: ../web

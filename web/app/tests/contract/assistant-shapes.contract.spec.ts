@@ -52,7 +52,8 @@ const SPEC_PATH = join(
   '..',
   'server',
   'services',
-  'ai-assistant',
+  'ai-server',
+  'assistant',
   'openapi.json',
 )
 
@@ -66,7 +67,7 @@ const ENUMS_PATH = join(
   '..',
   'server',
   'services',
-  'ai-assistant',
+  'ai-server',
   'src',
   'ai_assistant',
   'apps',
@@ -95,7 +96,7 @@ const CLIENT_SPECS_PATH = join(
   '..',
   'server',
   'services',
-  'ai-assistant',
+  'ai-server',
   'src',
   'ai_assistant',
   'apps',

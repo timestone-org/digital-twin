@@ -34,7 +34,7 @@ async def list_matches(
     Args: container, _viewer, q, source_id, limit。
     """
     return ok(
-        await PointSearch(container.database, container.llm.cipher).search(
+        await PointSearch(container.database, container.ai).search(
             q.strip(), source_id, limit
         )
     )

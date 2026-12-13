@@ -45,5 +45,77 @@ class LibProjectNounTests(unittest.TestCase):
         assert self._check("entries are acknowledged with XACK") == []
 
 
+class ServiceOwnershipTests(unittest.TestCase):
+    """同一服务的代码包可协作，存储仍由所属功能独占。"""
+
+    def setUp(self) -> None:
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        replacement = patch.object(_report, "ROOT", self.root)
+        replacement.start()
+        self.addCleanup(replacement.stop)
+
+    def _write(self, path: Path, source: str) -> Path:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(source, encoding="utf-8")
+        return path
+
+    def test_service_relationship_uses_workspace_directory(self) -> None:
+        ai = self.root / "ai-server" / "src"
+        platform = self.root / "platform-server" / "src" / "platform_server"
+        path = self._write(
+            ai / "ai_assistant" / "worker.py",
+            "from ai_server import model_runtime\n"
+            "from platform_server import app\n",
+        )
+        with patch.object(
+            gate,
+            "_service_packages",
+            return_value={
+                "ai_assistant": path.parent,
+                "ai_server": ai / "ai_server",
+                "platform_server": platform,
+            },
+        ):
+            violations = gate.check_services_do_not_import_each_other()
+        assert [item.detail for item in violations] == ["platform_server"]
+
+    def test_ai_features_keep_persistence_private(self) -> None:
+        ai = self.root / "ai-server" / "src"
+        path = self._write(
+            ai / "ai_assistant" / "routes.py",
+            "from knowledge_server.apps.knowledge import models, services\n",
+        )
+        with patch.object(
+            gate,
+            "_service_packages",
+            return_value={"ai_assistant": path.parent},
+        ):
+            violations = gate.check_ai_features_do_not_share_persistence()
+        assert [item.detail for item in violations] == [
+            "knowledge_server.apps.knowledge.models"
+        ]
+
+    def test_ai_migration_chains_each_enforce_schema_ownership(self) -> None:
+        ai = self.root / "ai-server"
+        assistant = ai / "assistant" / "migrations" / "versions"
+        knowledge = ai / "knowledge" / "migrations" / "versions"
+        self._write(
+            assistant / "001.py",
+            'op.execute("ALTER TABLE knowledge.docs ADD COLUMN id INT")\n',
+        )
+        self._write(
+            knowledge / "001.py",
+            'op.drop_table("docs", schema="assistant")\n',
+        )
+        with patch.object(_report, "service_dirs", return_value=[ai]):
+            violations = gate.check_migrations_touch_one_schema_only()
+        assert [item.detail for item in violations] == [
+            "knowledge",
+            "assistant",
+        ]
+
+
 if __name__ == "__main__":
     unittest.main()

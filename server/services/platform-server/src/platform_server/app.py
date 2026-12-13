@@ -10,13 +10,13 @@ from fastapi import FastAPI
 from lib.lifespan import LifespanHook
 from lib.logging import configure_logging, get_logger
 from lib.web import ReadinessProbe, Runtime, create_app
+from platform_server.apps.ai_gateway.api import install_gateway
 from platform_server.apps.assets.api import ROUTERS as ASSET_ROUTERS
 from platform_server.apps.collect.api import ROUTERS as COLLECT_ROUTERS
 from platform_server.apps.dashboard.api import ROUTERS as DASHBOARD_ROUTERS
 from platform_server.apps.dataset.api import ROUTERS as DATASET_ROUTERS
 from platform_server.apps.dataset.services import register_provider
 from platform_server.apps.hvac.api import ROUTERS as HVAC_ROUTERS
-from platform_server.apps.llm_providers.api import ROUTERS as LLM_ROUTERS
 from platform_server.apps.mcp.api import router as mcp_router
 from platform_server.apps.modeling.api import ROUTERS as MODELING_ROUTERS
 from platform_server.apps.modeling.api.modeling_commands import (
@@ -67,7 +67,6 @@ def build_app(settings: Settings) -> FastAPI:
             *MODELING_ROUTERS,
             *RUNTIME_PARAM_ROUTERS,
             *ASSET_ROUTERS,
-            *LLM_ROUTERS,
             *REPORT_ROUTERS,
         ),
         runtime=Runtime(
@@ -84,6 +83,7 @@ def build_app(settings: Settings) -> FastAPI:
     app.add_exception_handler(ModelingRateLimited, handle_model_rate_limit)
     app.state.mcp_preview_slots = asyncio.Semaphore(2)
     app.state.container = container
+    install_gateway(app)
     return app
 
 
@@ -192,7 +192,7 @@ def _http_hooks(container: Container) -> tuple[LifespanHook, ...]:
 
     Args: container。
     """
-    oauth = container.llm.oauth_http
+    ai = container.ai
     return (
         LifespanHook(
             name="realtime",
@@ -207,11 +207,11 @@ def _http_hooks(container: Container) -> tuple[LifespanHook, ...]:
         # ⚠ 没开目录时它根本没建：装了才关，没装就不摆一个空钩子
         *(
             ()
-            if oauth is None
+            if ai is None
             else (
                 LifespanHook(
-                    name="llm_oauth",
-                    shutdown=oauth.aclose,
+                    name="ai",
+                    shutdown=ai.close,
                     shutdown_order=97,
                 ),
             )

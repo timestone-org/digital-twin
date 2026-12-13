@@ -43,9 +43,8 @@
 │       ├── collector-server/
 │       ├── realtime-hub/
 │       ├── opcua-server/
-│       ├── knowledge-server/
 │       ├── hierarchy-server/
-│       └── ai-assistant/
+│       └── ai-server/
 │
 └── web/                    ← 前端世界（pnpm workspace）
     ├── package.json
@@ -297,9 +296,9 @@ lib = { workspace = true }
 
 ## 8. 数据库迁移与数据所有权
 
-迁移链**按服务独立**，各自单头（single head），并各自绑定一个 schema（`version_table_schema`）。`lib` 与 `domain` 提供 ORM 基类、列混入与表结构契约，**都不定义任何表**，没有自己的迁移链。
+迁移链按数据属主独立，各自单头（single head），并各自绑定一个 schema（`version_table_schema`）。AI 服务的两条历史链各随对应模块保留。`lib` 与 `domain` 提供 ORM 基类、列混入与表结构契约，**都不定义任何表**，没有自己的迁移链。
 
-数据所有权的总口径见 [ADR-0003](../adr/0003-一库多schema且写独占读放行.md)：一个 database、每服务一个 schema，**写独占、读放行**，且禁止跨 schema 的 JOIN / 外键 / 事务。
+数据所有权采用一个 database、每个 schema 由一个数据属主**独占写入**，且禁止跨 schema 的 JOIN / 外键 / 事务。 [ADR-0003](../adr/0003-一库多schema且写独占读放行.md) · [ADR-0066](../adr/0066-助手与知识库由同一AI服务承载.md)
 
 **一张表被多个服务读**：它仍然只有一个属主，由属主定义并出迁移；其他服务按 ADR-0003 的只读口径读，或改走属主 API。**跨服务共享数据库写路径是分布式单体的典型症状**，比重复代码更难拆。
 

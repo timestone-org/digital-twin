@@ -33,7 +33,7 @@ ADR 只记录仍需长期记住的“决定与理由”。领域词、边界与�
 | 自绘图编辑器 | [ADR-0028](0028-2D编辑画布自绘而不引入图编辑框架.md) |
 | 助手长期记忆 | [ADR-0030](0030-助手建长期记忆的知识块表.md) |
 | 内置助手调用外部 MCP 的授权与确认 | [ADR-0031](0031-MCP工具只接HTTP传输且默认只读.md) |
-| 知识库与 llmcore 边界 | [ADR-0032](0032-知识库独立成代码单元且LLM客户端下沉domain.md) |
+| AI 助手与知识库的部署边界 | [ADR-0066](0066-助手与知识库由同一AI服务承载.md) |
 | 检索策略与会话范围 | [ADR-0035](0035-检索编排是策略注册表.md) |
 | 语音中继 | [ADR-0038](0038-语音输入走自建FunASR经知识库服务中继.md) |
 | 模型目录与凭据属主 | [ADR-0041](0041-订阅账号凭据归平台持有.md) |
@@ -74,6 +74,7 @@ ADR 只记录仍需长期记住的“决定与理由”。领域词、边界与�
 | 由 ADR-0062 取代 | ADR-0047 |
 | 并入 ADR-0028 | ADR-0036 |
 | 并入 ADR-0032 | ADR-0037 |
+| 由 ADR-0066 取代 | ADR-0032 |
 | 并入 ADR-0035 | ADR-0044 |
 | 设计文档接管 | ADR-0046 |
 | 并入 ADR-0051 | ADR-0052 |
@@ -84,8 +85,8 @@ ADR 只记录仍需长期记住的“决定与理由”。领域词、边界与�
 
 | 共用规则 | 各端独有约束 |
 |---|---|
-| [系统 ADR-0057 · HTTP 协议升级顺序与回滚下限](0057-HTTP采集复用点位管线并限制出站目标.md#发布顺序与回滚下限) | [助手的严格字段比对](../../server/services/ai-assistant/docs/adr/0001-点位候选读取先兼容HTTP.md) · [平台配置写入限制](../../server/services/platform-server/docs/adr/0002-HTTP先兼容读取再开放创建.md) · [前端菜单与提交守卫](../../web/docs/adr/0003-HTTP读取兼容先于创建入口.md) |
-| [系统 ADR-0032 · 技能包与宿主边界](0032-知识库独立成代码单元且LLM客户端下沉domain.md#技能包与宿主边界) | [助手的页面推荐与恢复](../../server/services/ai-assistant/docs/adr/0002-标准技能包与页面映射分离.md) · [知识库的范围、引用与预算](../../server/services/knowledge-server/docs/adr/0001-知识库对话使用标准技能且保留检索边界.md) |
+| [系统 ADR-0057 · HTTP 协议升级顺序与回滚下限](0057-HTTP采集复用点位管线并限制出站目标.md#发布顺序与回滚下限) | [助手的严格字段比对](../../server/services/ai-server/assistant/docs/adr/0001-点位候选读取先兼容HTTP.md) · [平台配置写入限制](../../server/services/platform-server/docs/adr/0002-HTTP先兼容读取再开放创建.md) · [前端菜单与提交守卫](../../web/docs/adr/0003-HTTP读取兼容先于创建入口.md) |
+| [系统 ADR-0066 · 技能包与宿主边界](0066-助手与知识库由同一AI服务承载.md#技能包与宿主边界) | [助手的页面推荐与恢复](../../server/services/ai-server/assistant/docs/adr/0002-标准技能包与页面映射分离.md) · [知识库的范围、引用与预算](../../server/services/ai-server/knowledge/docs/adr/0001-知识库对话使用标准技能且保留检索边界.md) |
 
 ## 上下文内决策
 
@@ -93,6 +94,6 @@ ADR 只记录仍需长期记住的“决定与理由”。领域词、边界与�
 - [业务平台](../../server/services/platform-server/docs/adr/)
 - [采集运行时](../../server/services/collector-server/docs/adr/)
 - [OPC UA 服务端](../../server/services/opcua-server/docs/adr/)
-- [AI 助手](../../server/services/ai-assistant/docs/adr/)
-- [知识库](../../server/services/knowledge-server/docs/adr/)
+- [AI 助手](../../server/services/ai-server/assistant/docs/adr/)
+- [知识库](../../server/services/ai-server/knowledge/docs/adr/)
 - [前端](../../web/docs/adr/)

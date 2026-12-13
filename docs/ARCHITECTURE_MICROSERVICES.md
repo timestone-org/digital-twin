@@ -1,6 +1,6 @@
 # 服务架构
 
-> 后端由 **8 个服务代码单元**构成，连同边缘网关共 **12 个部署单元**（含可选层级图服务）。本文定义它们各自的边界、通信方式与数据所有权。
+> 后端由 **7 个服务代码单元**构成，连同边缘网关共 **11 个部署单元**（含可选层级图服务）。本文定义它们各自的边界、通信方式与数据所有权。
 > 每条约束的理由见 [`adr/`](adr/)；代码结构见 [`agents/project-structure-python.md`](agents/project-structure-python.md)；镜像构建见 [`agents/docker-build.md`](agents/docker-build.md)。
 
 ---
@@ -36,7 +36,7 @@
 
 ## 2. 服务清单
 
-### 2.1 代码单元（`server/services/*`，8 个）
+### 2.1 代码单元（`server/services/*`，7 个）
 
 | 服务 | 职责 | 对外前缀 | 端口 |
 |---|---|---|---|
@@ -45,11 +45,10 @@
 | `collector-server` | 连接 PLC、订阅、采样、写快照与历史 | 无业务面（仅探针） | 8007 |
 | `opcua-server` | 对上位系统暴露 opc.tcp 端点，托管多个 OPC UA 服务器实例 | `/api/v1/opcua` | 8008 |
 | `realtime-hub` | WebSocket 连接与订阅、服务→客户端扇出、通知 | `/api/v1/realtime` | 8000 |
-| `ai-assistant` | 技能驱动的对话式助手：按页面装技能、点位召回、改画布的工具下发到浏览器 | `/api/v1/assistant` | 8006 |
-| `knowledge-server` | 知识库：可插拔的知识来源与文档解析、切块与嵌入、混合检索与 AgenticRAG 编排 | `/api/v1/knowledge` | 8009 |
+| `ai-server` | 模型目录与凭据、点位嵌入、AI 助手、知识库、检索与语音。摄取和重嵌由独立角色处理 | `/api/v1/assistant`、`/api/v1/knowledge` | 8009 |
 | `hierarchy-server` | 可选的计量层级图项目、版本与图文档校验 | `/api/v1/hierarchy` | 8010 |
 
-### 2.2 部署单元（12 个，含可选服务）
+### 2.2 部署单元（11 个，含可选服务）
 
 名称对应[含 AI 编排](../docker/compose.yml)。表中扩缩策略描述可采用的部署方式，Compose 默认不创建 HPA，也不会自动为采集器启动热备。一次性作业和外部存储不计入应用单元。
 
@@ -63,13 +62,12 @@
 | 6 | `platform-server` | platform-server | `api` | HPA（QPS），**完全无状态** |
 | 7 | `platform-worker` | platform-server | `worker` | HPA（队列深度） |
 | 8 | `platform-publisher` | platform-server | `publisher` | **单活**（租约） |
-| 9 | `ai-assistant` | ai-assistant | api | HPA |
-| 10 | `knowledge-server` | knowledge-server | `api` | HPA（QPS），**完全无状态** |
-| 11 | `knowledge-worker` | knowledge-server | `worker` | HPA（队列深度） |
-| 12 | `hierarchy-server` | hierarchy-server | `api` | 可选安装，按 QPS 扩缩 |
+| 9 | `ai-server` | ai-server | `api` | HPA（在线请求与连接），**完全无状态** |
+| 10 | `ai-worker` | ai-server | `worker` | HPA（队列深度） |
+| 11 | `hierarchy-server` | hierarchy-server | `api` | 可选安装，按 QPS 扩缩 |
 | — | `database-migrate` | server/deploy | one-shot | 启动前按属主执行迁移和种子 |
 
-同一服务的多个角色复用镜像，每个进程只选一个角色。平台通过 `PLATFORM_APP_ROLE` 选择 `api`、`worker` 或 `publisher`，知识库通过 `KNOWLEDGE_APP_ROLE` 选择 `api` 或 `worker`。见[平台入口](../server/services/platform-server/src/platform_server/__main__.py)与[迁移调度](adr/0058-数据库迁移由单一部署作业调度.md)。
+同一服务的多个角色复用镜像，每个进程只选一个角色。平台通过 `PLATFORM_APP_ROLE` 选择 `api`、`worker` 或 `publisher`，AI 服务通过 `AI_APP_ROLE` 选择 `api` 或 `worker`。见[平台入口](../server/services/platform-server/src/platform_server/__main__.py)与[迁移调度](adr/0058-数据库迁移由单一部署作业调度.md)。
 
 ---
 
@@ -99,7 +97,7 @@
 
 | 角色 | 主要职责 |
 |---|---|
-| [api](../server/services/platform-server/src/platform_server/app.py) | HTTP 业务接口、在线推理、模型供应商目录及平台 MCP |
+| [api](../server/services/platform-server/src/platform_server/app.py) | HTTP 业务接口、在线推理、模型管理兼容入口及平台 MCP |
 | [worker](../server/services/platform-server/src/platform_server/worker.py) | 台账采集与重算、报告生成、工作流训练、素材压缩、点位语义索引、空调事件抽取与预测下发。定时任务按各自的租约或认领机制执行 |
 | [publisher](../server/services/platform-server/src/platform_server/publisher.py) | 持租约对账主题，按订阅向实时通道推送大屏和采集页面的点位读数 |
 
@@ -123,17 +121,9 @@
 
 明确**不做**：OPC UA PubSub、GDS（全局发现服务）、Issued Token 身份令牌。
 
-### 3.7 `ai-assistant`
+### 3.7 `ai-server`
 
-对话式助手。它是**纯消费方**：经 HTTP 调 platform 取业务数据、调 auth 校验身份，不直连任何其它服务的数据库。
-
-### 3.8 `knowledge-server`
-
-知识库拥有来源、文档、块、向量和对话。API 处理检索、对话和来源同步，按用户权限读取平台数据并登记快照。worker 根据已登记的对象执行摄取、解析、嵌入和整库重嵌。详见[来源版本与解绑](../server/services/knowledge-server/docs/adr/0003-来源记录显式解绑并保留历史文档.md)。
-
-它与 `ai-assistant` 共用 `server/domain/llmcore/` 的模型与对话机制，但**两者互不
-import、知识库也不回调助手**；助手只经知识库的受保护 HTTP 面使用检索能力。设计见
-[KNOWLEDGE_BASE_DESIGN](KNOWLEDGE_BASE_DESIGN.md)。
+`api` 提供模型管理、点位嵌入、AI 助手、工作流提案、知识库与语音入口，`worker` 处理摄取、来源版本补偿、派生预览和整库重嵌。助手与知识库各自持有原有 schema、权限、会话、工具与公开契约。读取平台数据时沿用用户授权，在线模块使用受保护的进程内目录，worker 通过服务鉴权访问 AI API。 [AI 服务上下文](../server/services/ai-server/CONTEXT.md) · [ADR-0066](adr/0066-助手与知识库由同一AI服务承载.md)
 
 ---
 
@@ -157,7 +147,7 @@ server/
 |---|---|---|
 | `domain/timeseries` | 点位历史宽表的 DDL 契约、值编解码、`node_key` 拆分口径 | collector（写）、platform（读） |
 | `domain/collectwire` | 采集计划、命令、快照与运行态的跨进程线形 | collector、platform |
-| `domain/llmcore` | 模型调用与产品无关的对话机制 | ai-assistant、knowledge、platform（点位语义索引） |
+| `domain/llmcore` | 模型调用与产品无关的对话机制 | ai-server、platform-server（点位语义索引） |
 
 完整约束见 [ADR-0004](adr/0004-server分三层且domain承载领域共享包.md)，结构闸见 [`agents/project-structure-python.md`](agents/project-structure-python.md) §7。
 
@@ -165,18 +155,19 @@ server/
 
 ## 5. 数据所有权
 
-一个 database，每个服务独占一个 schema：
+一个 database，各 schema 的写入与迁移由相应属主独占：
 
 | schema | 内容 | 属主 |
 |---|---|---|
 | `auth` | 用户、角色、权限码、路由规则、API 密钥 | auth-server |
 | `opcua` | 服务器实例、地址空间节点与类型、实例凭据与信任证书 | opcua-server |
 | `realtime` | 主题声明、订阅、公开授权 | realtime-hub |
-| `assistant` | 会话、消息、回合步骤、长期记忆 | ai-assistant |
+| `platform.llm_*` | 供应商目录、用途分配、订阅凭据。仅保留历史建表链 | ai-server 目录模块 |
+| `assistant` | 会话、消息、回合步骤、长期记忆 | ai-server 助手模块 |
 | `platform` | 大屏、绑定、项目、模板、素材、点位配置、台账、报告、建模 | platform-server |
 | `collect` | 点位历史、采集运行态 | collector-server |
 | `hierarchy` | 层级图项目与最近 50 个保存版本 | hierarchy-server |
-| `knowledge` | 知识库、来源、文档、块、向量与对话 | knowledge-server |
+| `knowledge` | 知识库、来源、文档、块、向量与对话 | ai-server 知识库模块 |
 
 口径是 **写独占、读放行**：一张表只有一个属主，只有属主能写、只有属主管迁移；跨 schema 读取应由独立只读数据库角色授权。默认编排共用业务账号，当前只读连接池和事务限制与数据库角色授权的区别见 [ADR-0003 部署核对](adr/0003-一库多schema且写独占读放行.md#部署核对)。
 
@@ -196,11 +187,11 @@ server/
 | platform → collector | Redis 命令总线与应答 | 采集器无业务 HTTP 面。平台读取快照与归档 |
 | platform → opcua-server | 内部 HTTP | 校验预测点位、批量写入并读取逐项回执 |
 | 推送方 → realtime-hub | 内部 HTTP | 登记主题和授权，推送消息 |
-| ai-assistant、knowledge → platform | 业务 HTTP 与内部 HTTP | 业务请求带用户身份，模型目录和短期凭据使用服务鉴权 |
-| ai-assistant → knowledge | 受保护的 HTTP 接口 | 按用户权限检索和读取原文 |
+| ai-server → platform | HTTP | 读取业务数据沿用用户身份 |
+| platform → ai-server | 模型管理与点位嵌入 | 仅限不回调业务平台的独立处理路径，沿用原有身份或内部服务鉴权 |
 | 服务 → 自己的重任务 | Redis Stream + consumer group | 入队与消费分属 `api` 与 `worker` 角色 |
 
-**不允许**的通信：任何服务直连另一个服务的 schema 做写入；任何两个服务之间的双向同步 RPC（会形成分布式死锁与循环等待）。
+**不允许**的通信：任何服务直连另一个服务的 schema 做写入；会形成回调环路的同步 RPC（会形成分布式死锁与循环等待）。
 
 ---
 

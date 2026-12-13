@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import cast
 
 import yaml
+from _compose_config import interpolations
 
 ROOT: Path = Path(__file__).resolve().parents[3]
 COMPOSE_FILES: tuple[Path, ...] = (
@@ -16,10 +17,10 @@ COMPOSE_FILES: tuple[Path, ...] = (
 )
 # drain 收完之后还要关连接池、让租约、等 uvicorn 把在途请求送走
 SHUTDOWN_MARGIN_S = 10.0
-# knowledge-worker 的 drain 上限写死在代码里，不走 APP_DRAIN_TIMEOUT_S
-FIXED_DRAIN_S: dict[str, float] = {"knowledge-worker": 30.0}
+# ai-worker 的 drain 上限写死在代码里，不走 APP_DRAIN_TIMEOUT_S
+FIXED_DRAIN_S: dict[str, float] = {"ai-worker": 30.0}
 DRAIN_VARIABLE = re.compile(r"^[A-Z]+_APP_DRAIN_TIMEOUT_S$")
-DEFAULT_VALUE = re.compile(r"^\$\{[A-Z0-9_]+:-([0-9.]+)\}$")
+DEFAULT_VALUE = re.compile(r"^:-([0-9.]+)$")
 DURATION = re.compile(r"^(?:(\d+)m)?(?:(\d+)s)?$")
 
 type Mapping = dict[str, object]
@@ -52,13 +53,19 @@ def _drain_s(name: str, service: Mapping) -> float:
     if name in FIXED_DRAIN_S:
         return FIXED_DRAIN_S[name]
     environment = _mapping(service.get("environment"))
+    if name == "ai-server":
+        return _drain_default(name, environment.get("AI_APP_DRAIN_TIMEOUT_S"))
     for key, value in environment.items():
         if DRAIN_VARIABLE.fullmatch(key):
-            match = DEFAULT_VALUE.fullmatch(str(value))
-            if match is None:
-                raise AssertionError(f"{name} 的 {key} 没有缺省值")
-            return float(match[1])
+            return _drain_default(name, value)
     return 0.0
+
+
+def _drain_default(name: str, value: object) -> float:
+    for item in interpolations(str(value)):
+        if match := DEFAULT_VALUE.fullmatch(item.fallback):
+            return float(match[1])
+    raise AssertionError(f"{name} 的 drain 配置没有缺省值")
 
 
 def _seconds(raw: object) -> float:

@@ -13,7 +13,7 @@
  * 它随每一轮的提示词下发。
  */
 import { readFileSync } from 'node:fs'
-import integrations from '../../../../server/services/ai-assistant/src/ai_assistant/apps/chat/skills/integrations.json'
+import integrations from '../../../../server/services/ai-server/src/ai_assistant/apps/chat/skills/integrations.json'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { ASSISTANT_ASK_TOOL } from '@dt/contracts'
@@ -31,7 +31,7 @@ const CHAT_DIR = join(
   '..',
   'server',
   'services',
-  'ai-assistant',
+  'ai-server',
   'src',
   'ai_assistant',
   'apps',

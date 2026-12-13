@@ -27,6 +27,8 @@ APP_NETWORK_VARIABLES: frozenset[str] = frozenset(
     {"APP_NETWORK_NAME", "APP_NETWORK_EXTERNAL", "COMPOSE_PROJECT_NAME"}
 )
 AI_PREFIXES: tuple[str, ...] = (
+    "AI_",
+    "PLATFORM_AI_",
     "ASSISTANT_",
     "KNOWLEDGE_",
     "LLM_",
@@ -317,15 +319,9 @@ class NoAiComposeTests(unittest.TestCase):
                 ) == _read_variable_shapes(original[service])
 
     def test_frontend_and_provider_configuration_disable_ai(self) -> None:
-        config = _render_compose(
-            COMPOSE,
-            overrides={
-                "LLM_PROVIDER_SECRET": "no-ai-test-provider-value-1234567890",
-                "PLATFORM_LLM_PROVIDER_SECRET": (
-                    "no-ai-test-provider-value-1234567890"
-                ),
-            },
-        )
+        secret = "no-ai-test-provider-value-1234567890"
+        keys = [f"{p}LLM_PROVIDER_SECRET" for p in ("", "AI_", "PLATFORM_")]
+        config = _render_compose(COMPOSE, overrides=dict.fromkeys(keys, secret))
         gateway = _read_service(config, "edge-gateway")
         build = _read_object(gateway.get("build"))
         assert _read_object(build.get("args"))["VITE_AI_ENABLED"] == "false"
@@ -336,9 +332,12 @@ class NoAiComposeTests(unittest.TestCase):
         )
         for service in PLATFORM_ROLES:
             with self.subTest(service=service):
-                assert _read_environment(config, service).get(
-                    "PLATFORM_LLM_PROVIDER_SECRET"
-                ) in (None, "null")
+                params = _read_environment(config, service)
+                for key in (
+                    "PLATFORM_AI_BASE_URL",
+                    "PLATFORM_LLM_PROVIDER_SECRET",
+                ):
+                    assert params.get(key) in (None, "null")
 
     def test_default_frontend_builds_without_a_host_dist_directory(
         self,
@@ -383,9 +382,7 @@ class NoAiComposeTests(unittest.TestCase):
         assert network.get("name") == "compose-contract-storage"
         assert network.get("external") is True
         services = _read_object(linked.get("services"))
-        assert {"ai-assistant", "knowledge-server", "knowledge-worker"} <= set(
-            services
-        )
+        assert {"ai-server", "ai-worker"} <= set(services)
         assert not {"postgres", "redis", "minio"} & set(services)
 
     def test_storage_runs_only_infrastructure_on_a_reusable_network(

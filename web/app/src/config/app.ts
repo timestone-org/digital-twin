@@ -20,7 +20,7 @@ export const PLATFORM_BASE_URL = '/api/v1/platform'
 export const OPCUA_BASE_URL = '/api/v1/opcua'
 
 /**
- * ai-assistant 的对外前缀，与 server/services/ai-assistant 的 API_PREFIX 同值。
+ * AI 服务的助手对外前缀，与 ai_assistant.settings 的 API_PREFIX 同值。
  * ⚠ 这套服务在某些现场根本不部署——那时边缘直接 502，助手入口就该干净地
  * 不出现，而不是弹一条红色告警（见 features/ai/ports.ts）。
  */

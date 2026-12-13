@@ -27,13 +27,18 @@ for suite in "${suites[@]}"; do
     platform|opcua) merge_suite "$suite" ;;
     *) cp "$reports/backend-$GITHUB_RUN_ATTEMPT-rest-1/$report" . ;;
   esac
+  if [[ "$suite" == assistant ]]; then
+    cp "$reports/backend-$GITHUB_RUN_ATTEMPT-rest-1/ai-runtime-coverage.xml" .
+    uv run --project server python scripts/gates/check_coverage.py ai-server ai-runtime-coverage.xml
+    reports_to_check+=("ai-runtime-coverage.xml")
+  fi
   test -s "$report"
   reports_to_check+=("$report")
   case "$suite" in
     deployment) continue ;;
     lib|timeseries|collectwire|llmcore) name="$suite" ;;
     realtime) name=realtime-hub ;;
-    assistant) name=ai-assistant ;;
+    assistant|knowledge) name="ai-server/$suite" ;;
     *) name="$suite-server" ;;
   esac
   uv run --project server python scripts/gates/check_coverage.py "$name" "$report"

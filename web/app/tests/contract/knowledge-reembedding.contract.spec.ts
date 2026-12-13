@@ -6,7 +6,7 @@ import type {
 } from '@dt/contracts'
 import { KNOWLEDGE_REEMBEDDING_STATUSES } from '@dt/contracts'
 import { describe, expect, it } from 'vitest'
-import specification from '../../../../server/services/knowledge-server/openapi.json'
+import specification from '../../../../server/services/ai-server/knowledge/openapi.json'
 
 const previewFields = {
   target_model: true,
@@ -37,7 +37,7 @@ const startFields = {
   expected_revision: true,
 } satisfies Record<keyof KnowledgeReembeddingStart, true>
 
-describe('knowledge-server', () => {
+describe('knowledge', () => {
   it('ReembeddingPreviewOut、ReembeddingStartIn 和 ReembeddingJobOut 的字段与闭合状态一致', () => {
     const schemas = specification.components.schemas
     for (const [name, fields] of [

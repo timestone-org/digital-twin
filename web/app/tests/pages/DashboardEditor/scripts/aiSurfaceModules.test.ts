@@ -7,7 +7,7 @@ import { useDashboardEditor } from '@/composables/useDashboardEditor'
 import { createEditorActions } from '@/pages/DashboardEditor/scripts/editorActions'
 import { createArrangeActions } from '@/pages/DashboardEditor/scripts/editorArrange'
 import { createEditorSurface } from '@/pages/DashboardEditor/scripts/aiSurface'
-import configPathFixture from '../../../../../../server/services/ai-assistant/tests/fixtures/config_path.json'
+import configPathFixture from '../../../../../../server/services/ai-server/assistant/tests/fixtures/config_path.json'
 
 function setup(type: string) {
   registerBuiltinModules()

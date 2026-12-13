@@ -16,7 +16,7 @@ const CLIENT_PY = join(
   '..',
   'server',
   'services',
-  'knowledge-server',
+  'ai-server',
   'src',
   'knowledge_server',
   'apps',

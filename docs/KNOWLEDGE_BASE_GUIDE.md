@@ -11,7 +11,7 @@
 | [KNOWLEDGE_BASE_DESIGN.md](KNOWLEDGE_BASE_DESIGN.md) | 为什么这么设计（支柱、七层、扩展点） | 本文第 8 章是它的索引 |
 | [KNOWLEDGE_CHAT_DESIGN.md](KNOWLEDGE_CHAT_DESIGN.md) | 对话页的设计口径 | 本文第 6 章是它的流程展开 |
 | [KNOWLEDGE_QUALITY_PLAN.md](KNOWLEDGE_QUALITY_PLAN.md) | 效果专项 P0–P6 的实施过程与实测数据 | 本文第 4、7、13 章的「实测」二字出自这里 |
-| [`server/services/knowledge-server/CONTEXT.md`](../server/services/knowledge-server/CONTEXT.md) | 通用语言、边界、不变式 | 本文第 2 章复述术语，不变式散在各章 |
+| [`server/services/ai-server/knowledge/CONTEXT.md`](../server/services/ai-server/knowledge/CONTEXT.md) | 通用语言、边界、不变式 | 本文第 2 章复述术语，不变式散在各章 |
 
 ⚠ 遇到冲突时，**代码是真源**，其次是各服务的 `CONTEXT.md`，再次是本文。
 本文里凡是「实测」二字，出处都是 `KNOWLEDGE_QUALITY_PLAN.md` §0 与 §P0–P2。
@@ -49,8 +49,8 @@
 
 | | |
 |---|---|
-| 代码单元 | `server/services/knowledge-server/` |
-| 部署单元 | `knowledge-server`（`KNOWLEDGE_APP_ROLE=api`）、`knowledge-worker`（`KNOWLEDGE_APP_ROLE=worker`）、一次性作业 `database-migrate`；可选 `mineru` profile |
+| 代码单元 | `server/services/ai-server/` |
+| 部署单元 | `ai-server`（`AI_APP_ROLE=api`）、`ai-worker`（`AI_APP_ROLE=worker`）、一次性作业 `database-migrate`；可选 `mineru` profile |
 | HTTP 端口 | `8009`（`expose`，不映射到宿主，只经边缘网关） |
 | 数据库 schema | `knowledge`，表前缀 `kb_` |
 | 对外前缀 | `/api/v1/knowledge`；内部面 `/internal/v1/knowledge` |
@@ -60,23 +60,22 @@
 | 权限码 | `knowledge:use` / `knowledge:write` / `knowledge:manage` |
 | 错误码领域号 | 23（库与文档 `42301–42310`、对话 `42320+`、语音 `42340+`） |
 
-⚠ **代码单元 ≠ 部署单元**：一份镜像按 `KNOWLEDGE_APP_ROLE` 跑出两种进程，
-不为 worker 另建一个服务目录（ADR-0002）。两个角色**共用同一份 `Settings`**，
+同一 `ai-server` 镜像按 `AI_APP_ROLE` 运行在线服务和摄取进程。两个角色共用知识库设置，
 所以对象存储那四项每个角色都要给全，哪怕 api 角色一个字节都不读——启动即全量校验，
 少给一处就是这个角色起不来，而现象是「检索面好好的，传上去的文档一直不动」。
 
 ### 1.2 目录结构
 
 ```
-server/services/knowledge-server/
+server/services/ai-server/
 ├── src/knowledge_server/
 │   ├── app.py                 # api 角色的 FastAPI 装配、启停钩子、就绪探针
 │   ├── worker.py              # worker 角色的进程装配与关停编排
 │   ├── container.py           # 一个进程一份的长生命周期对象（库、缓存、目录、模型档）
 │   ├── settings.py            # 全部环境变量与启动即校验
-│   ├── catalog.py             # 模型目录缓存（从 platform 内部面拉）
+│   ├── catalog.py             # 知识库权限码
 │   ├── llm_adapters.py        # 对话档按「接入形态」装配（端点 / 订阅账号）
-│   ├── llm_purposes.py        # 三个用途码，与 platform 逐字一致
+│   ├── llm_purposes.py        # 三个用途码，与目录逐字一致
 │   ├── schema.py              # 启动时读一次库上向量列的真实维数
 │   └── apps/
 │       ├── knowledge/         # 库、来源、文档、块、图、检索
@@ -97,7 +96,7 @@ server/services/knowledge-server/
 依赖方向恒为 `services → domain → lib`：本服务用 `server/domain/llmcore/`
 （对话引擎、工具注册表、记忆窗口、事件帧），用 `server/lib/`
 （配置、日志、异常、响应信封、DB、缓存、对象存储、Redis Stream）。
-**不 import 任何别的服务**，也不被 ai-assistant 之外的服务调用。
+助手经知识库的受保护读接口列库、检索和读取块窗口。
 
 ### 1.3 外部依赖清单
 
@@ -107,7 +106,7 @@ server/services/knowledge-server/
 | Redis Stream | api 投递、worker 消费 | 投不进去 / 没人消费；就绪探针会红 |
 | 对象存储（RustFS/MinIO 口径） | 原件与插图字节 | 传不了文档、取不到图；**不进就绪探针**——它挂了不该让检索跟着不可用 |
 | LibreOffice Writer（ADR-0054） | worker 的 DOCX→PDF 派生 | DOCX 仍可检索并退回兼容预览，但复杂图形可能缺失 |
-| platform-server 内部面 | 模型目录、订阅账号登录态、`platform` 来源取数 | 退回环境变量那一档；拉不到不阻塞启动 |
+| platform-server 业务面 | `platform` 来源取数 | 按用户权限访问，来源失败显式报告 |
 | 嵌入端点（经模型目录） | worker 摄取 | **摄不进任何文档**，每份文档判 `failed` 并说清缺什么 |
 | 对话端点（经模型目录） | 对话页、`agentic` 策略 | 对话页 409、`agentic` 如实不可用（不退化成 hybrid） |
 | 重排端点（**只有目录一个来源**） | `hybrid` / `agentic` | 按融合名次返回，`/capabilities` 如实说没接 |
@@ -124,8 +123,8 @@ server/services/knowledge-server/
 | [0035](adr/0035-检索编排是策略注册表.md) | 检索编排是策略注册表，agentic 是其中一个 |
 | [0037](adr/0037-对话引擎并入domain-llmcore.md) | 通用对话引擎并入 `llmcore`，两侧各接各的工具 |
 | [0038](adr/0038-语音输入走自建FunASR经知识库服务中继.md) | 语音走自建 FunASR，由本服务中继 |
-| [0039](adr/0039-模型供应商目录由平台持有两端按用途取用.md) | 模型目录由 platform 持有，按用途取用 |
-| [0041](adr/0041-订阅账号凭据归平台持有.md) | 订阅账号凭据归平台，本服务只领不刷 |
+| [0039](adr/0039-模型供应商目录由平台持有两端按用途取用.md) | 模型目录由 AI 服务持有，按用途取用 |
+| [0041](adr/0041-订阅账号凭据归平台持有.md) | 订阅账号凭据归 AI 服务的目录模块，对话模块只领不刷 |
 | [0042](adr/0042-重排是第三种模型种类且方言可插拔.md) | 重排是第三种模型种类，方言可插拔 |
 | [0043](adr/0043-解析后端可插拔且外部解析服务留口.md) | 解析后端两级扩展点，外部服务留口 |
 | [0044](adr/0044-对话检索范围钉在会话上.md) | 检索范围钉在会话上，`NULL` ≠ 空列表 |
@@ -173,13 +172,13 @@ server/services/knowledge-server/
   │  auth_request → auth-server 判「这条路径 + 这个方法要哪几个码」
   │  过了就注入 7 个 X-Auth-* 签名头（用户 id、角色、权限码…）
   ▼
-knowledge-server (api)
+ai-server (api)
   │  lib.auth 验签 → CallerContext → require(KNOWLEDGE_USE) 之类的依赖
   ├─ 读侧：直接查 knowledge schema
   ├─ 写侧：落行 → 事务提交之后才把摄取任务投进 Redis Stream
   └─ 代表用户调 platform 时：原样转发那 7 个头，绝不用服务级密钥替他读
         ▼
-knowledge-worker  ← 消费 Redis Stream，跑摄取管线，状态写回文档行
+ai-worker  ← 消费 Redis Stream，跑摄取管线，状态写回文档行
 ```
 
 ⚠ **权限判定有两道**：边缘的闸 1（路径 + 方法 → 权限码，规则在
@@ -646,7 +645,7 @@ xlsx 用 `sheet` + `row`，md/docx 用 `path`。⚠ 给人看的那句 `label` *
 `knowledge.chat` 分配了哪一路就走哪一路，没分配才退 `KNOWLEDGE_MODEL_*` 那一档。
 
 - ⚠ 接不了的形态**如实缺席**，不退回环境变量那一档：静默改走另一路的差异只出现在账单上。
-- ⚠ 订阅账号那一路的登录态归 platform，本服务经内部面领一份短时令牌、**只领不刷**——
+- ⚠ 订阅账号那一路的登录态归 AI 服务的模型目录模块，本服务经内部面领一份短时令牌、**只领不刷**——
   刷新是写操作，两个消费方各自去刷会互相把对方的令牌作废，现象是「用着用着就掉登录」。
 - ⚠ 那一路的端点只认 `^[a-zA-Z0-9_-]+$` 的工具名，而三个工具都带点号：出去换成 `__`、
   回来换回去。不换是每一次带工具的对话都撞一条 400，而那条 400 里既不说是哪个工具、
@@ -666,7 +665,7 @@ xlsx 用 `sheet` + `row`，md/docx 用 `path`。⚠ 给人看的那句 `label` *
 
 ```
 浏览器 ──(wss, 子协议 dt.auth + token)──▶ 边缘 /_auth_ws 把子协议 token 映射成
-  Authorization 再问闸 1 ──▶ knowledge-server /api/v1/knowledge/speech/ws
+  Authorization 再问闸 1 ──▶ ai-server /api/v1/knowledge/speech/ws
                                     └──(ws, 内网明文)──▶ 自建 FunASR
 ```
 
@@ -755,7 +754,7 @@ schema `knowledge`，域前缀 `kb_`。主键 UUIDv7，时刻一律 `timestamptz
 
 ### 9.3 迁移与升级
 
-完整版本顺序由 [Alembic 迁移链](../server/services/knowledge-server/migrations/versions/)维护。升级前核对[摄取期次](adr/0054-DOCX原件预览由worker派生PDF.md)、[重嵌代次](../server/services/knowledge-server/docs/adr/0002-知识库整库重嵌成功后切换代次.md)与[来源版本](../server/services/knowledge-server/docs/adr/0003-来源记录显式解绑并保留历史文档.md)的读写兼容要求。先扩展，升级读者和 worker，再启用新写入。
+完整版本顺序由 [Alembic 迁移链](../server/services/ai-server/knowledge/migrations/versions/)维护。升级前核对[摄取期次](adr/0054-DOCX原件预览由worker派生PDF.md)、[重嵌代次](../server/services/ai-server/knowledge/docs/adr/0002-知识库整库重嵌成功后切换代次.md)与[来源版本](../server/services/ai-server/knowledge/docs/adr/0003-来源记录显式解绑并保留历史文档.md)的读写兼容要求。先扩展，升级读者和 worker，再启用新写入。
 
 ## 10. 对外接口
 
@@ -764,7 +763,7 @@ schema `knowledge`，域前缀 `kb_`。主键 UUIDv7，时刻一律 `timestamptz
 
 ### 10.1 端点
 
-下表列常用操作。完整方法、路径和参数见[知识库 OpenAPI](../server/services/knowledge-server/openapi.json)。整库重嵌见 §13.5。
+下表列常用操作。完整方法、路径和参数见[知识库 OpenAPI](../server/services/ai-server/knowledge/openapi.json)。整库重嵌见 §13.5。
 
 | 方法 | 路径 | 权限码 | 说明 |
 |---|---|---|---|
@@ -900,13 +899,14 @@ schema `knowledge`，域前缀 `kb_`。主键 UUIDv7，时刻一律 `timestamptz
 
 | 变量 | 缺省 | 说明 |
 |---|---|---|
-| `KNOWLEDGE_APP_ROLE` | `api` | `api` / `worker` |
+| `AI_APP_ROLE` | `api` | `api` / `worker` |
 | `KNOWLEDGE_POSTGRES_*` | — | 主机、端口、用户、密码、库；schema 恒 `knowledge` |
 | `KNOWLEDGE_REDIS_*` | — | 队列与缓存 |
 | `KNOWLEDGE_OBJECTSTORE_*` | — | endpoint / bucket / ak / sk / public_base；**两个角色都要给全** |
 | `KNOWLEDGE_EDGE_SIGNING_SECRET` | — | 验边缘身份头；⚠ 必须与 auth-server 取同一个值，分叉就是一律 401 |
 | `KNOWLEDGE_EDGE_SERVICE_KEY` | — | 打内部面用的服务级密钥 |
-| `KNOWLEDGE_PLATFORM_BASE_URL` | `http://platform-server:8005` | 模型目录、订阅登录态、外部来源 |
+| `KNOWLEDGE_PLATFORM_BASE_URL` | `http://platform-server:8005` | 外部来源 |
+| `KNOWLEDGE_LLM_BASE_URL` | `http://ai-server:8009` | worker 读取目录与订阅登录态 |
 | `KNOWLEDGE_LLM_CATALOG_REFRESH_S` | `10` | 目录重拉间隔 |
 | `KNOWLEDGE_LLM_CATALOG_TIMEOUT_S` | `3` | ⚠ 要比 platform 那条短：它在模型调用之前 |
 | `KNOWLEDGE_LLM_LOGIN_TIMEOUT_S` | `15` | 领订阅登录态那一跳 |
@@ -938,14 +938,14 @@ schema `knowledge`，域前缀 `kb_`。主键 UUIDv7，时刻一律 `timestamptz
 ### 12.2 取值优先级
 
 ```
-模型目录（platform 持有，按用途码分配）
+模型目录（AI 服务持有，按用途码分配）
    └─ 没分配 ──▶ KNOWLEDGE_EMBEDDING_* / KNOWLEDGE_MODEL_*   ← 永久默认值，不是一次性播种
 重排 knowledge.rerank
    └─ 没分配 ──▶ 不启用（没有环境变量那一档）
 ```
 
 三个用途码：`knowledge.chat` / `knowledge.embedding` / `knowledge.rerank`。
-⚠ 它们在 `llm_purposes.py` 与 platform 的 `apps/llm_providers/enums.py` 里各有一份，
+⚠ 它们在 `llm_purposes.py` 与 AI 目录的 `apps/llm_providers/enums.py` 里各有一份，
 **逐字一致**由前端契约用例对着三份源码比对——服务之间不许互相 import，故只能复述。
 漂开的表现是「界面上分配了、这一侧却还在用环境变量那一档」，而三边代码单看都对。
 
@@ -972,8 +972,8 @@ schema `knowledge`，域前缀 `kb_`。主键 UUIDv7，时刻一律 `timestamptz
 
 ```
 database-migrate    统一执行已选服务的迁移与种子，成功后才启动应用
-knowledge-server    KNOWLEDGE_APP_ROLE=api，HTTP 端口 8009
-knowledge-worker    KNOWLEDGE_APP_ROLE=worker，负责摄取与重嵌
+ai-server    AI_APP_ROLE=api，HTTP 端口 8009
+ai-worker    AI_APP_ROLE=worker，负责摄取与重嵌
 mineru              可选的自建解析服务
 mineru-models       自建解析服务的模型准备作业
 ```
@@ -1006,8 +1006,7 @@ arm64 上要先从 `download.pytorch.org/whl/cpu` 钉住 `torch` 再装 mineru�
 ⚠ **正则 location 压过前缀 location**，所以 `:advance` 与 `speech/ws` 两条必须写在
 `/api/v1/knowledge/` 之前。
 
-⚠ 这套部署不起 knowledge-server 时这几条一律 502——前端的能力探测把 502 读成
-「这套部署没有知识库」，入口干净地不出现，而不是「暂时故障」。
+关闭知识库模块时，现有前端通过能力探测隐藏入口。知识库启用时保留独立的 `/api/v1/knowledge/health`、`/api/v1/knowledge/ready` 和公开契约。
 
 ### 13.3 扩缩与关停
 
@@ -1039,7 +1038,7 @@ arm64 上要先从 `download.pytorch.org/whl/cpu` 钉住 `torch` 再装 mineru�
 3. worker 分批生成新代次。核对任务状态和失败原因，完整性、内容修订与目标空间都通过检查才切换。取消或失败保留原文和已发布代次。
 4. 用已知问题验证检索和原文引用。旧空间暂时不可查时，关键词结果可能带有不完整提示。单份文档重新解析不能完成整库切换。
 
-接口统一前缀为 `/api/v1/knowledge/knowledge-bases/{base_id}`。预览用 `POST /reembeddings:preview`，创建用 `POST /reembeddings`，查进度用 `GET /reembeddings/{job_id}`，取消用 `POST /reembeddings/{job_id}:cancel`。详见[代次切换决策](../server/services/knowledge-server/docs/adr/0002-知识库整库重嵌成功后切换代次.md)。
+接口统一前缀为 `/api/v1/knowledge/knowledge-bases/{base_id}`。预览用 `POST /reembeddings:preview`，创建用 `POST /reembeddings`，查进度用 `GET /reembeddings/{job_id}`，取消用 `POST /reembeddings/{job_id}:cancel`。详见[代次切换决策](../server/services/ai-server/knowledge/docs/adr/0002-知识库整库重嵌成功后切换代次.md)。
 
 ## 14. 前端
 
@@ -1106,7 +1105,7 @@ arm64 上要先从 `download.pytorch.org/whl/cpu` 钉住 `torch` 再装 mineru�
 - 配了 MinerU 之后 `/capabilities.accepted_suffixes` 里必须有 `.pdf`，
   且 `document_service` 的校验必须放行 `.pdf`（那三处调用点漏改的闸门）。
 - `STRATEGIES` 两处一致：`kb_bases` 上的 CHECK 与 `retrieval/registry.py` 的注册表。
-- 三个用途码在知识库、platform、前端三份源码里逐字一致。
+- 用途码在知识库、AI 目录、前端三份源码里逐字一致。
 - 语音协议常量前后端逐字一致。
 - 引用帧与落库那一列共用同一个摊法。
 

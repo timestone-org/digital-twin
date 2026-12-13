@@ -484,6 +484,8 @@ async def _release(container: Container) -> None:
     await container.stream.close()
     await container.cache.close()
     await container.nodes.close()
+    if container.ai is not None:
+        await container.ai.close()
     await container.model_inference.close()
     await container.ac_publish_lease.close()
     await container.ac_daily_lease.close()
@@ -568,7 +570,7 @@ async def serve(settings: Settings, *, wait: Wait) -> None:
                     build_modeling_retention(container),
                     build_modeling_scheduler(container),
                     *_report_consumers(container, word_pool),
-                    PointIndexWorker(container.database, container.llm.cipher),
+                    PointIndexWorker(container.database, container.ai),
                 ),
                 leaseholders=(publisher, scheduler, collector, retention),
                 container=container,

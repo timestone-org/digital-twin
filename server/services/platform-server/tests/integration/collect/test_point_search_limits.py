@@ -7,7 +7,7 @@ from conftest import AppContext
 from integration.collect_helpers import create_points, create_source, point_item
 from pydantic import SecretStr
 
-from llmcore.endpoints import EmbeddingEndpoint
+from platform_server.ai_client import AiClient
 from platform_server.apps.collect.api import point_matches
 from platform_server.apps.collect.crud import point_semantic
 from platform_server.apps.collect.services import point_search as search_module
@@ -19,13 +19,7 @@ from platform_server.apps.collect.services.point_search import PointSearch
 pytestmark = pytest.mark.requires_postgres
 MATCHES = "/api/v1/platform/collect-point-matches"
 PROFILE = PointEmbeddingProfile(
-    EmbeddingEndpoint(
-        base_url="https://embedding.test/v1",
-        api_key=SecretStr("test"),
-        model="test",
-        timeout_s=1,
-        dimensions=2,
-    ),
+    AiClient("http://ai.test", SecretStr("test")),
     "point-search-limits",
 )
 
@@ -54,8 +48,8 @@ async def seed_points(context: AppContext) -> str:
     return source["id"]
 
 
-async def profile(_database: object, _cipher: object) -> PointEmbeddingProfile:
-    """读取固定测试嵌入档。Args: _database, _cipher。"""
+async def profile(_client: object) -> PointEmbeddingProfile:
+    """读取固定测试嵌入档。Args: _client。"""
     return PROFILE
 
 

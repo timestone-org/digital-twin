@@ -3,13 +3,13 @@
 知识库是**来源驱动**的：它不是「文档库」，是「知识来源库」。文档上传只是其中一路来源，
 外部系统（台账、工单、ERP）是并列的另一路，**加一路来源不改任何调用方**。
 
-对应的代码单元是 `server/services/knowledge-server/`（端口 8009、schema `knowledge`），
+知识库模块由 `server/services/ai-server/` 提供（端口 8009、schema `knowledge`），
 两个部署单元：`api` 角色与 `worker` 角色。前端在 `web/app/src/pages/Knowledge/`。
 
 每层使用 Protocol、显式注册表与实现目录；能力分层不是物理执行流水线。扩展一层
 仍是加实现、登记注册项并补契约测试。
 
-决策见 [ADR-0032](adr/0032-知识库独立成代码单元且LLM客户端下沉domain.md)（服务边界）、
+决策见 [ADR-0066](adr/0066-助手与知识库由同一AI服务承载.md)（服务边界）、
 [ADR-0035](adr/0035-检索编排是策略注册表.md)（检索）、
 [ADR-0041](adr/0041-订阅账号凭据归平台持有.md)（模型目录）、
 [ADR-0043](adr/0043-解析后端可插拔且外部解析服务留口.md)（来源与解析）及
@@ -53,7 +53,7 @@ pending ──→ parsing ──→ chunking ──→ embedding ──→ index
 - 状态与失败原因**落在 `kb_documents` 行上**，不留内存：worker 是多副本、可重启的，
   留内存的话一次重启就把「它到底卡在哪一步」全丢了，而界面上表现为「一直在处理中」。
 - 队列是 Redis Stream 消费组（复用 `platform_server/stream.py` 那一套，
-  [ADR-0032](adr/0032-知识库独立成代码单元且LLM客户端下沉domain.md) 决策五要求它上移到 `lib`）。
+  [ADR-0066](adr/0066-助手与知识库由同一AI服务承载.md) 决策五要求它上移到 `lib`）。
   **at-least-once 是常态**，所以消费者按**当前状态 + 摄取 generation** 判幂等：
   `ready` / `failed` 与旧期次直接跳过。⚠ 「先查再插」不是幂等——认领必须是一条
   带 generation 条件的原子更新；重新解析只允许待投递或终态开启新期次。
@@ -267,7 +267,7 @@ schema `knowledge`，域前缀 `kb_`（database-standard §1）。
 单文档重解析和来源同步不会触发整库付费操作。部署向量列的维数仍由迁移固定。
 启动和取消都在提交后返回。提交应答意外丢失时，服务用第二个短事务核对已经持久化的任务和状态。
 核查暂不可用时会返回 503。管理员可查询原任务或用原幂等键重发启动请求。
-[知识库代次与切换条件](../server/services/knowledge-server/docs/adr/0002-知识库整库重嵌成功后切换代次.md)
+[知识库代次与切换条件](../server/services/ai-server/knowledge/docs/adr/0002-知识库整库重嵌成功后切换代次.md)
 
 
 ⚠ **`content_hash` 是摄取的幂等键。** 同一份文件传两次不该解两遍、更不该在检索里
@@ -279,7 +279,7 @@ schema `knowledge`，域前缀 `kb_`（database-standard §1）。
 
 ### 3.1 向量与关键词索引
 
-[ADR-0045](adr/0045-向量与关键词索引改为硬依赖.md) 要求 pgvector 与 pg_trgm。迁移建立向量 HNSW 索引和正文 GIN trigram 索引。既有库的基础向量和重嵌代次分别存放，按[向量格式](../server/services/knowledge-server/src/knowledge_server/apps/knowledge/crud/vector_format.py)选择 `vector(N)` 或并行的 `halfvec(2048)` 表。应用不维护第二份 bytea 向量。
+[ADR-0045](adr/0045-向量与关键词索引改为硬依赖.md) 要求 pgvector 与 pg_trgm。迁移建立向量 HNSW 索引和正文 GIN trigram 索引。既有库的基础向量和重嵌代次分别存放，按[向量格式](../server/services/ai-server/src/knowledge_server/apps/knowledge/crud/vector_format.py)选择 `vector(N)` 或并行的 `halfvec(2048)` 表。应用不维护第二份 bytea 向量。
 
 重建索引不改变向量空间。更换嵌入空间需[显式整库重嵌](KNOWLEDGE_BASE_GUIDE.md#135-切换嵌入模型)，不能靠重建索引或逐份重解析代替。
 
@@ -420,7 +420,7 @@ worker 取到 DOCX 原件后，除本地结构化解析外再用 LibreOffice 派
 | 层 | 怎么关 | 效果 |
 |---|---|---|
 | 编译期 | 前端不注册知识库路由 | 入口不出现 |
-| 部署期 | 编排里不起 `knowledge-server` | 能力探测失败 → 入口不出现，助手侧那一路工具缺席 |
+| 部署期 | 设置 `AI_KNOWLEDGE_ENABLED=false` | 能力探测失败 → 入口不出现，助手侧那一路工具缺席 |
 | 账号 | 不给 `knowledge:use` | `PermGuard` 挡住入口 |
 
 ⚠ 探测失败一律读成「这套部署没有知识库」，不是「暂时故障」。

@@ -5,7 +5,7 @@ import type {
   PlatformSourcePreviewSample,
 } from '@dt/contracts'
 import { expect, it } from 'vitest'
-import specification from '../../../../server/services/knowledge-server/openapi.json'
+import specification from '../../../../server/services/ai-server/knowledge/openapi.json'
 
 const config = {
   path: true,

@@ -1,7 +1,7 @@
 # edge-gateway —— 唯一的入口。
 #
 # ⚠ 这是 envsubst 模板：官方 nginx 镜像在启动时渲染 /etc/nginx/templates/*.template。
-# 必须设 NGINX_ENVSUBST_FILTER='^(AUTH_|OSS_|OPCUA_UPSTREAM$)'，且过滤器只能这么窄：放开的话
+# 必须用 Compose 中的 NGINX_ENVSUBST_FILTER：放开的话
 # $uri / $host / $request_uri 这些 nginx 变量会被一起替换成空串。
 # 它做且只做：TLS 终结、按前缀反代、auth_request 前置鉴权、公开面限流、静态资源发布。
 # 它不做：业务逻辑、数据聚合、协议转换。
@@ -76,8 +76,8 @@ http {
   map $host $opcua_upstream    { default '${OPCUA_UPSTREAM}'; }
   map $host $realtime_upstream { default 'realtime-hub:8000'; }
   # 含 AI 部署经变量解析上游。无 AI 编排加载独立规则，提前返回 404。
-  map $host $assistant_upstream { default 'ai-assistant:8006'; }
-  map $host $knowledge_upstream { default 'knowledge-server:8009'; }
+  map $host $assistant_upstream { default '${ASSISTANT_UPSTREAM}'; }
+  map $host $knowledge_upstream { default '${KNOWLEDGE_UPSTREAM}'; }
 map $host $hierarchy_upstream { default 'hierarchy-server:8010'; }
   # 素材字节面。⚠ 字节永远不穿过 platform：一个 200MB 的模型经过 API 进程
   # 会把一个 worker 占住几十秒。
@@ -550,8 +550,7 @@ map $host $hierarchy_upstream { default 'hierarchy-server:8010'; }
 
     # 语音输入的 WebSocket（ADR-0038）。⚠ 与 realtime 那条不同，这里**挂**
     # auth_request：token 走子协议，上面那条 map 把它映射成 Authorization，由
-    # /_auth_ws 去问 auth-server，再把签名身份头注进去——knowledge-server 只认
-    # 那组头，不自己验 JWT。
+    # /_auth_ws 去问 auth-server，再把签名身份头注入知识库的语音中继。
     # ⚠ 精确匹配：`location =` 在任何顺序下都最先命中，压过下面 :advance 那条
     # 正则与 `/api/v1/knowledge/` 那条前缀；写在它们前面只是让人看得出来。
     # ⚠ 不 include auth-inject.conf：那份里的 `auth_request /_auth;` 会覆盖成

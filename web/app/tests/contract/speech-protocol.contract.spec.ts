@@ -21,7 +21,7 @@ const SERVICE_SRC = join(
   '..',
   'server',
   'services',
-  'knowledge-server',
+  'ai-server',
   'src',
   'knowledge_server',
 )

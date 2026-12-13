@@ -236,27 +236,38 @@ class ModelCatalog:
         Args: purpose, timeout_s。
         """
         found = self.resolve(purpose)
-        if found is None or found.model.kind != MODEL_KIND_EMBEDDING:
+        if found is None:
+            return None
+        return self.embedding_on(
+            found.provider, found.model, timeout_s=timeout_s
+        )
+
+    @staticmethod
+    def embedding_on(
+        provider: ProviderSpec, model: ModelSpec, *, timeout_s: float
+    ) -> EmbeddingEndpoint | None:
+        """解析已分配或历史空间的嵌入档。Args: provider, model, timeout_s。"""
+        if not provider.is_enabled or model.kind != MODEL_KIND_EMBEDDING:
             return None
         # ⚠ 形态闸：不是 OpenAI 兼容的那些路没有端点与密钥，下发空地址等于
         # 让每一次嵌入都撞一条连不上的网络错
-        if not found.provider.is_endpoint_based:
+        if not provider.is_endpoint_based:
             return None
-        if found.model.dimensions is None:
+        if model.dimensions is None:
             return None
-        source: object = (found.provider.options or {}).get(
+        source: object = (provider.options or {}).get(
             OPTION_MRL_SOURCE_DIMENSIONS
         )
         if source is not None and (
-            not isinstance(source, int) or source <= found.model.dimensions
+            not isinstance(source, int) or source <= model.dimensions
         ):
             return None
         return EmbeddingEndpoint(
-            base_url=found.provider.base_url,
-            api_key=found.provider.api_key,
-            model=found.model.name,
+            base_url=provider.base_url,
+            api_key=provider.api_key,
+            model=model.name,
             timeout_s=timeout_s,
-            dimensions=found.model.dimensions,
+            dimensions=model.dimensions,
             source_dimensions=source,
         )
 

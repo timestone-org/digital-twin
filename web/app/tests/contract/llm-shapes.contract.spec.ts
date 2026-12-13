@@ -45,9 +45,9 @@ const SPEC_PATH = join(SERVER, 'services', 'platform-server', 'openapi.json')
 const PLATFORM_ENUMS = join(
   SERVER,
   'services',
-  'platform-server',
+  'ai-server',
   'src',
-  'platform_server',
+  'ai_server',
   'apps',
   'llm_providers',
   'enums.py',
@@ -55,7 +55,7 @@ const PLATFORM_ENUMS = join(
 const ASSISTANT_PORTS = join(
   SERVER,
   'services',
-  'ai-assistant',
+  'ai-server',
   'src',
   'ai_assistant',
   'llm',
@@ -64,7 +64,7 @@ const ASSISTANT_PORTS = join(
 const KNOWLEDGE_PURPOSES = join(
   SERVER,
   'services',
-  'knowledge-server',
+  'ai-server',
   'src',
   'knowledge_server',
   'llm_purposes.py',
