@@ -4,14 +4,14 @@
  */
 import type { ComputedRef, Ref } from 'vue'
 
-import { listDashboards, listProjects } from '@/api/dashboard'
+import type { AuthUser } from '@dt/contracts'
+import { takeProjects } from '@/features/dashboard/projectPrefetch'
+import { listDashboards } from '@/api/dashboard'
 import type { DashboardSummary, ProjectSummary } from '@/api/dashboardWire'
 import { describeError } from '@/composables/useAsyncList'
 import type { RacedFetch } from '@/composables/useRacedFetch'
 
-/** 一屏卡片够铺满 1920 宽的网格若干行；再多就靠搜索缩小范围。 */
-const DASHBOARD_PAGE_SIZE = 60
-const PROJECT_PAGE_SIZE = 100
+export const DASHBOARD_PAGE_SIZE = 60
 
 export interface WorkbenchState {
   canView: ComputedRef<boolean>
@@ -28,14 +28,18 @@ export interface WorkbenchState {
  * ⚠ 没有 `dashboard:view` 就一个请求都不发：工作台是路由守卫的兜底目的地，
  * 自身不挂 `meta.permissions`，两个 403 只会把落地页糊成一片错误态。
  * @param state 工作台状态
+ * @param user 当前会话的用户
  */
-export async function loadProjects(state: WorkbenchState): Promise<void> {
+export async function loadProjects(
+  state: WorkbenchState,
+  user: AuthUser | null = null,
+): Promise<void> {
   if (!state.canView.value) {
     state.projects.value = []
     return
   }
   try {
-    const page = await listProjects({ size: PROJECT_PAGE_SIZE })
+    const page = await takeProjects(user)
     state.projects.value = page.items
     state.error.value = null
     const selected = state.selectedProjectId.value
@@ -54,22 +58,34 @@ export async function loadProjects(state: WorkbenchState): Promise<void> {
  * 界面上显示的是上一个项目的屏，且没有任何报错。
  * @param state 工作台状态
  * @param raced 序号法竞态闸
+ * @param query 当前页码与跨页搜索词
  */
 export async function loadDashboards(
   state: WorkbenchState,
   raced: RacedFetch,
-): Promise<void> {
+  query: { page: number; q?: string | undefined } = { page: 1 },
+): Promise<boolean> {
+  let applied = false
   const projectId = state.selectedProjectId.value
   if (!state.canView.value || projectId === null) {
+    raced.cancel()
     state.dashboards.value = []
     state.dashboardTotal.value = 0
-    return
+    state.isLoading.value = false
+    return false
   }
   state.isLoading.value = true
   await raced.run(
-    () => listDashboards({ projectId, size: DASHBOARD_PAGE_SIZE }),
+    (signal) =>
+      listDashboards({
+        projectId,
+        size: DASHBOARD_PAGE_SIZE,
+        signal,
+        ...query,
+      }),
     {
       ok: (page) => {
+        applied = true
         state.dashboards.value = page.items
         state.dashboardTotal.value = page.total
         state.error.value = null
@@ -84,4 +100,38 @@ export async function loadDashboards(
       },
     },
   )
+  return applied
+}
+
+/** 处理首屏返回前输入的搜索词，以及删除末页最后一条后的页码回退。 */
+export function createPageLoader(
+  state: WorkbenchState,
+  raced: RacedFetch,
+  params: {
+    page: Ref<number>
+    search: Ref<string>
+    serverSearch: Ref<boolean>
+  },
+) {
+  async function reloadDashboards(): Promise<void> {
+    const { page, search, serverSearch } = params
+    const q = serverSearch.value ? search.value.trim() : ''
+    const applied = await loadDashboards(state, raced, {
+      page: page.value,
+      q: q || undefined,
+    })
+    if (!applied) return
+    if (!q) {
+      serverSearch.value = state.dashboardTotal.value > DASHBOARD_PAGE_SIZE
+      if (serverSearch.value && search.value.trim()) {
+        await reloadDashboards()
+        return
+      }
+    }
+    if (page.value > 1 && state.dashboards.value.length === 0) {
+      page.value = 1
+      await reloadDashboards()
+    }
+  }
+  return reloadDashboards
 }

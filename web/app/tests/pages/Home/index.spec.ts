@@ -543,6 +543,8 @@ describe('弹窗回来的三条信号', () => {
   it('改了大屏连项目一起重拉——侧栏的大屏计数要跟着变', async () => {
     stubList()
     const wrapper = await render()
+    await wrapper.get('[data-test="sidebar-create-project"]').trigger('click')
+    await flushPromises()
     wrapper.getComponent(WorkbenchDialogs).vm.$emit('changed', 'dashboards')
     await flushPromises()
     expect(dashboardApi.listDashboards).toHaveBeenCalledTimes(2)
@@ -552,6 +554,8 @@ describe('弹窗回来的三条信号', () => {
   it('改了大屏后项目重拉失败要停在错误态，不能被大屏的成功盖掉', async () => {
     stubList()
     const wrapper = await render()
+    await wrapper.get('[data-test="sidebar-create-project"]').trigger('click')
+    await flushPromises()
     vi.mocked(dashboardApi.listProjects).mockRejectedValue(
       new Error('后端挂了'),
     )
@@ -564,6 +568,8 @@ describe('弹窗回来的三条信号', () => {
   it('改了项目连大屏一起重拉——删掉当前项目后网格不能还留着它的屏', async () => {
     stubList()
     const wrapper = await render()
+    await wrapper.get('[data-test="sidebar-create-project"]').trigger('click')
+    await flushPromises()
     wrapper.getComponent(WorkbenchDialogs).vm.$emit('changed', 'projects')
     await flushPromises()
     expect(dashboardApi.listProjects).toHaveBeenCalledTimes(2)
@@ -573,6 +579,8 @@ describe('弹窗回来的三条信号', () => {
   it('select-project 切到新项目并拉它的大屏', async () => {
     stubList()
     const wrapper = await render()
+    await wrapper.get('[data-test="sidebar-create-project"]').trigger('click')
+    await flushPromises()
     wrapper.getComponent(WorkbenchDialogs).vm.$emit('select-project', 'p-2')
     await flushPromises()
     expect(dashboardApi.listDashboards).toHaveBeenLastCalledWith(
@@ -587,6 +595,7 @@ describe('弹窗回来的三条信号', () => {
     await button.trigger('click')
     expect(button.attributes('aria-expanded')).toBe('true')
 
+    await flushPromises()
     wrapper.getComponent(WorkbenchDialogs).vm.$emit('close')
     await flushPromises()
     expect(button.attributes('aria-expanded')).toBe('false')
@@ -743,4 +752,65 @@ describe('卡片动作接线', () => {
     await flushPromises()
     expect(toastError).toHaveBeenCalled()
   })
+})
+
+it('跨页搜索并清除条件后可走到末页', async () => {
+  stubList([project({ dashboardCount: 61 })])
+  const list = vi.mocked(dashboardApi.listDashboards)
+  list.mockResolvedValueOnce(pageOf([dashboard()], 61))
+  const wrapper = await render()
+  const match = dashboard({ id: 'd61', name: '锅炉房总览' })
+  list.mockResolvedValueOnce(pageOf([match]))
+  const search = wrapper.get('[data-test="dashboard-search"]')
+  await search.setValue('锅炉房')
+  await search.trigger('keydown', { key: 'Enter' })
+  await flushPromises()
+  expect(list).toHaveBeenLastCalledWith(
+    expect.objectContaining({ q: '锅炉房', page: 1, projectId: 'p-1' }),
+  )
+  expect(wrapper.text()).toContain('锅炉房总览')
+  list.mockResolvedValueOnce(pageOf([dashboard()], 61))
+  await wrapper.get('[data-test="clear-search"]').trigger('click')
+  await flushPromises()
+  list.mockResolvedValueOnce({ ...pageOf([match], 61), page: 2 })
+  await wrapper
+    .findAll('[aria-label="大屏分页"] button')
+    .find((one) => one.text() === '下一页')
+    ?.trigger('click')
+  await flushPromises()
+  expect(list).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2 }))
+  expect(wrapper.text()).toContain('锅炉房总览')
+  wrapper.unmount()
+})
+
+it('搜索尚未返回时切换项目，取消旧请求并拒绝迟到的结果', async () => {
+  stubList()
+  const list = vi.mocked(dashboardApi.listDashboards)
+  list.mockResolvedValueOnce(pageOf([dashboard()], 121))
+  const wrapper = await render()
+  let finish: ((result: Page<DashboardSummary>) => void) | undefined
+  list.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve
+      }),
+  )
+  const search = wrapper.get('[data-test="dashboard-search"]')
+  await search.setValue('锅炉')
+  await search.trigger('keydown', { key: 'Enter' })
+  const query = list.mock.calls.at(-1)?.[0]
+  expect(query?.q).toBe('锅炉')
+  list.mockResolvedValueOnce(
+    pageOf([
+      dashboard({ id: 'fresh', name: '二号项目大屏', projectId: 'p-2' }),
+    ]),
+  )
+  await projectRows(wrapper)[1]?.trigger('click')
+  await flushPromises()
+  expect(query?.signal?.aborted).toBe(true)
+  finish?.(pageOf([dashboard({ name: '锅炉旧大屏' })]))
+  await flushPromises()
+  expect(wrapper.text()).toContain('二号项目大屏')
+  expect(wrapper.text()).not.toContain('锅炉旧大屏')
+  wrapper.unmount()
 })

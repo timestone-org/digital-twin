@@ -8,6 +8,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { ERROR_CODES } from '@dt/contracts'
 
 import { BizError, TransportError } from '@/api/client'
+import { takeProjects } from '@/features/dashboard/projectPrefetch'
 import { useAuthStore } from '@/stores/auth'
 import LoginPage from '@/pages/Login/index.vue'
 
@@ -171,4 +172,30 @@ describe('登录页', () => {
     await reveal.trigger('click')
     expect(wrapper.findAll('input')[1]?.attributes('type')).toBe('text')
   })
+})
+
+it('认证成功后先取项目，跳转期间提示正在加载工作台', async () => {
+  const api = await import('@/api/dashboard')
+  const projects = vi
+    .spyOn(api, 'listProjects')
+    .mockResolvedValue({ items: [], total: 0, size: 100, page: 1 })
+  const auth = useAuthStore()
+  vi.spyOn(auth, 'login').mockResolvedValue({} as never)
+  auth.user = { permissions: ['dashboard:view'] } as never
+  let finish = () => {}
+  replace.mockReturnValue(
+    new Promise<void>((resolve) => {
+      finish = resolve
+    }),
+  )
+  const wrapper = mountPage()
+  await fillAndSubmit(wrapper)
+  expect(projects).toHaveBeenCalledTimes(1)
+  expect(wrapper.text()).toContain('正在加载工作台')
+  await takeProjects(auth.user)
+  expect(projects).toHaveBeenCalledTimes(1)
+  await takeProjects(auth.user)
+  expect(projects).toHaveBeenCalledTimes(2)
+  finish()
+  wrapper.unmount()
 })
