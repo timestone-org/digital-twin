@@ -311,12 +311,7 @@ ORDER BY bucket_ts ASC
 - `@dt/ui` 补两件：`DtDateTimeInput`（值口径是 UTC RFC3339，显示按本地）与
   `DtLineChart`（echarts，**动态 import**，`onUnmounted` 里 `dispose()`）。
   ⚠ echarts 在 `check_bundle_budget.HEAVY` 里，进首屏 chunk 即红灯。
-- 新页 `app/src/pages/Hvac/AcData/`，路由 `/hvac/ac-units/:acUnitId/data`，
-  `meta.permissions = [acView]`。它是详情页、**不进 `NAV_ITEMS`**，靠 `AppShell`
-  的 `backTo` 回台账。
-- 台账页 `pages/Hvac/Units/`：行操作加「查看数据」，另加一个「数据与达标」弹窗
-  （绑定 + 上下限）。⚠ `index.vue` 已 208 行，SFC 上限 500 行，新逻辑一律放
-  page-private 组件与 composable。
+- [原始数据页](../web/app/src/pages/Hvac/AcData/)位于 `/hvac/ac-units/:acUnitId/data`，从[空调台账](../web/app/src/pages/Hvac/Units/)进入。数据绑定与季节范围按机组维护。
 - 取数竞态：时间段切换是
   [code-style-typescript §7.1](agents/code-style-typescript.md) 点名的快速切换场景，
   表格与图表两条取数路径都必须防竞态，且各要一条乱序返回的用例。
