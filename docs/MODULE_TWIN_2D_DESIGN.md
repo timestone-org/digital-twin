@@ -5,7 +5,7 @@ N 条**连线**、若干**标注**，节点长什么样由一组**可配置的�
 一个新形状、新图标、新配色、新字段布局。它是模块系统那条判据
 （[DASHBOARD_DESIGN](DASHBOARD_DESIGN.md) §5：新增一个模块 = 一个目录 + 一行注册）
 在「文档型模块」上的第二次兑现（第一次是 `twin-view`），也是
-[ADR-0016](adr/0016-复杂config段由清单声明的整页子编辑器接管.md) 的第二个使用者。
+[ADR-0012](adr/0012-大屏组态以节点为可寻址资源而非整文档替换.md) 的第二个使用者。
 
 旧系统里对应的模块叫另一个名字，本文只在 §16「与参考项目的对应关系」
 一节里为了溯源提一次那个旧名。除那一节以外，全文、全部配置字段、全部 UI 文案里
@@ -34,7 +34,7 @@ N 条**连线**、若干**标注**，节点长什么样由一组**可配置的�
 | 13 | 编辑器取数走 `app/src/composables/useRacedFetch.ts`，`useUnsavedGuard` 提取排在最前一轮 | §13.5 §19 |
 | 14 | 素材注入槽拆成两个函数（`resolveIcon` / `resolveImage`）：`assetUrl` 的 `kind` 决定对象键前缀，装错一档表现为图标 404 而零报错 | §11.4 |
 | 15 | 新建包的理由是首屏包体预算与既有先例，**不是**包体闸的 HEAVY 名单（那是固定的第三方库名单，与 `@dt` 包无关） | §3.1 |
-| 16 | 行数量级整体上调 2–3 倍：全程约 **31k 行**、按 400 行/PR 约 **66–81 个 PR**；`paint.ts` 明确拆成四个文件 | §3.4 §19 |
+| 16 | 绘制职责拆分，历史实现记录见 §19 | §3.4 §19 |
 
 ---
 
@@ -50,7 +50,7 @@ N 条**连线**、若干**标注**，节点长什么样由一组**可配置的�
 | 新增的包 | `@dt/twin2d`（文档契约 + 归一化 + 几何 + 只读渲染件），照 `@dt/twin-config` / `@dt/three-core` 的先例 |
 | 要不要 vue-flow | 不要，画布自绘（§13.2 给了理由） |
 | 电路图 | 端口/旋转镜像/正交走线/任意符号几何/8 枚 GB/T 符号**本期做**；跳线、网表、自动避障**不做**（§12） |
-| 规模 | 约 31k 行（源 ≈ 19k、测试 ≈ 12k），13 个工作轮、66–81 个 PR（§19） |
+| 实现 | [2D 包](../web/packages/twin2d/)与[模块入口](../web/packages/modules/src/modules/twin-2d-view/) |
 
 ---
 
@@ -267,8 +267,7 @@ web/packages/modules/src/modules/twin-2d-view/
 | `manifests.contract.spec.ts` 的 `KEY_CONSTANTS` | 从 `@dt/twin2d` 导入并登记 `TWIN_2D_CONFIG_KEY` / `TWIN_2D_NODE_BINDING_KEY` / `TWIN_2D_STATUS_BINDING_KEY` / `TWIN_2D_EDGE_BINDING_KEY` | 扫描器把 `values[TWIN_2D_NODE_BINDING_KEY]` 读成字符串「未登记的键常量 …」，「绑定槽键两侧逐一对上」当场红 |
 | `Component.vue` 的行数预算 | 从「薄壳」上调到 **≈ 260 行**（读 7 个配置键 + 缝三个槽 + 状态归一 + 四档 + 联动） | 无 |
 
-`manifests.contract.spec.ts` 本身在 `check_pr_policy.py` 的 `MODULE_REGISTRY` 白名单里，
-所以这条改动可以留在模块落地那一个 PR 里，不破坏规模豁免（§19 R7）。
+模块键与清单需通过 [manifest 契约测试](../web/packages/modules/tests/manifests.contract.spec.ts)。
 
 ### 3.3 编辑器页
 
@@ -2089,7 +2088,7 @@ export default defineModule({
 
 ### 15.2 为什么必须走 subEditor
 
-[ADR-0016](adr/0016-复杂config段由清单声明的整页子编辑器接管.md) 给的三条判据，
+[ADR-0012](adr/0012-大屏组态以节点为可寻址资源而非整文档替换.md) 的子编辑器机制在这里有三条适用判据，
 这段配置**全部命中**（`twin-view` 只命中前两条半）：
 
 1. **元组**：`waypoints: {x,y}[]`、`ports[].at.{x,y}`、`poly.points: [number,number][]`、
@@ -2278,14 +2277,9 @@ export default defineModule({
 
 ---
 
-## 19. 实施轮次表
+## 19. 历史实施记录
 
-R0–R13 已全部落地。「新增行」是各轮提交的实测新增行数（含测试与文档），
-§19.1 的「落点实测」是当前的 `wc -l` 与用例数。日常提交前跑
-`scripts/ci-local.sh --fast`（含 black + prettier）与当轮定向测试；覆盖率棘轮、
-`diff-cover --fail-under=85`、包体预算和 gitleaks 由 main push 的正式 CI 验证并监控
-到终态。`--all` 只在高风险或明确要求时选跑，跑 act 期间不要动工作树。
-⚠ 开发期不要推分支等 GitHub 的主流水线——分支与 PR 上根本不触发。
+以下行数与用例数量均为当时的测量。当前检查范围见 [CI 闸门地图](agents/ci-gates.md)。
 
 | 轮 | 落下的东西 | 新增行 | 兑现的验收点 |
 |---|---|---|---|
@@ -2332,20 +2326,3 @@ R0–R13 已全部落地。「新增行」是各轮提交的实测新增行数�
   `ConfigField.default` 同源的口径。
 - [**ADR-0028 · 2D 编辑画布自绘而不引入图编辑框架**](adr/0028-2D编辑画布自绘而不引入图编辑框架.md)
   ——§13.2 那笔账，特别是 `as unknown as` 撞 lint 这条硬约束。
-
-### 19.3 顺序上不能换的四处
-
-拆 PR 时这四条是硬的：
-
-- **R0a 在 R0c 之前**：新目录存在而不在 `check_web_deps` 的 ALLOWED 表里，会让闸门
-  在 main 上红。
-- **R0b 在 R8 之前**：第一个用到未保存守卫的分片 PR 若要连带把提取带进来，
-  那个 PR 的规模豁免整体失效。
-- **R0d 在 R7 之前**：`Component.vue` 落地时状态词表就该在真源里，否则那个 PR 要么
-  带一份本地副本、要么顺手改 `packages/modules/src/shared/`——后者会让 R7 的机械化
-  豁免整体失效。
-- **R7 独占一个 PR，`subEditor` 留到 R13**：机械化豁免只认「只有这一个新模块目录」；
-  而在编辑器路由存在之前声明 `subEditor`，`sub-editor-routes` 契约当场红。
-
-⚠ R7b 只能排在 R7 之后且不能与它合成一个 PR：R7 的豁免不允许碰 `packages/twin2d/**`，
-而 R7b 改的正是那个包。

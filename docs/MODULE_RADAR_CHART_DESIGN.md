@@ -309,14 +309,9 @@ web/packages/modules/src/modules/radar-chart/
 ⚠ 类型 id 叫 `radar-chart` 而不是 `radar`：「零模块类型字面量」那条闸按已注册的 type
 逐个 grep 源码，短词会红在一堆与模块毫不相干的属性上。
 
-### 12.1 图标是一处有意的妥协
+### 12.1 图标
 
-本仓的 `DtIcon` 注册表里**没有雷达图标**，本模块借用 `chart-mixed`。
-加一个图标要改 `packages/ui/src/components/DtIcon/registry.ts`，那**不在新模块 PR 的
-豁免集合内**（`check_pr_policy.py` 的路径集合），一个文件落在集合外就整体不豁免、
-整个 PR 掉回 400 行硬闸。为一个图标另开一个铺路 PR 不值。
-
----
+[模块清单](../web/packages/modules/src/modules/radar-chart/manifest.ts)使用已注册的 `chart-mixed` 图标。
 
 ## 13. 测试
 

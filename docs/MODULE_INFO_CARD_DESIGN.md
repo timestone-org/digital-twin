@@ -19,14 +19,14 @@
 | 2 | `entity-gauge` **本期做**，与 `target-progress` 一起进 `gauge-card` | 它的 arc / linear / tank / thermometer 四档是纯 SVG + CSS，`index.ts` 与 `Component.vue` 零 echarts 依赖（对照 `efficiency-overview/Component.vue` 真的 `import` 了 `shared/chart/echarts`）。「暂不迁 echarts 模块」这条豁免覆盖不到它 |
 | 3 | 行结构改成**声明式**：`lead ｜ 最多三段 lines ｜ tail` 外加一条扩展指标行 | 固定纵向段序表达不出四个参考模块的真实排版（`.vsl-meta-row` / `.tl-row2` / `.al-row` / `.src-foot` 全是「同一行左右分列」）。逐个取值见 §2.2 |
 | 4 | 每行**两个**徽章位：`badge` + `tag` | `source-list` 的 `.src-meta` 与 `terminal-list-v2` 的 `.tl-row1` 同时挂 `StatusBadge` 与一个分类文字 chip。单选枚举装不下两个，选了 device 就整片丢掉分类标签 |
-| 5 | 值驱动的颜色走**模块自带的规则表**（带 `color` 子字段） | `shared/thresholds.ts` 的 `levelColor` 是四色硬映射，`ThresholdRule` 的行里只有 `op/value/value2/level/label/blink`，没有颜色。能源类型五色、水温色相梯度、工单三档状态色一条都配不出来。见 §3 |
-| 6 | `metric-card` **并存**，不加 `replacedBy` | 三处不等价（`density` 的行/列不同 gap、`showStatusDot` 的 normal 档、`valueColor` 缺省值）正是并存的理由，见 §1.4 |
+| 5 | 值驱动的颜色走**共享值规则表**（带 `color` 子字段） | `shared/thresholds.ts` 的 `levelColor` 是四色硬映射，`ThresholdRule` 的行里只有 `op/value/value2/level/label/blink`，没有颜色。能源类型五色、水温色相梯度、工单三档状态色一条都配不出来。见 §3 |
+| 6 | 新建数值展示使用 `info-card` | 已移除的 `metric-card` 及旧配置处理见 §1.4 |
 | 7 | 每模块顶层字段 **上限 35 个**、行内子字段 **≤10 个**（绑定子槽另计，它摊在绑点面板上）；三套阈值输入收成**一张整块规则表** | `PropertyPanel.vue` 只有 `section` + `h3`，**没有折叠**；`ArrayControl.vue` 也不折行——每行一个描边 div，可见子字段全部同时渲染。行内再嵌 9 个阈值子字段，10 项的模块会一次摊出几百个控件 |
 | 8 | 每轮 PR 的覆盖目标是 **行 95 / 分支 90** | `web/vitest.config.ts:63` 有一条 per-glob 阈值 `'packages/*/src/**/*.ts': { lines: 95, branches: 90 }`。四个模块的取值逻辑全落在这个 glob 里，先红的是它而不是全局的 80/75 |
 | 9 | 定时器的**持有与释放放回 `Component.vue`** | `check_ts_style.py` 的 `check_unmount_cleans_up` 只扫 `_components()`（`.vue`）与 `_composables()`（文件名以 `use` 开头的 `.ts`）。放在 `hold.ts` 里等于同时买下「这条闸对它失效」 |
 | 10 | 时刻来源单独一档 `timeSource`（采样 / 告警起始 / 绑定文本） | `alarm-list` 的 `.al-time` 显示的是**告警起始时刻**（组件侧 `sinceMap`，key 来自 `compute.ts` 的 `rowSignature`），不是采样时刻。两个语义占同一档时落地必然二选一，而墙上那个时刻错了看不出来 |
 | 11 | `work-order-list` 的四个字符串槽由**绑定**供给 | 它的 `bindings` 里 `dept / status / desc / time` 四个子槽全可绑，`status` 还带 `enumMap { 0:'pending', 1:'running', 2:'done' }`。收成一个文本槽就做不出「后端推送的工单列表」。改法见 §6.2 |
-| 12 | 四个模块 = **四轮 PR、四次机械豁免**，一次超限例外都不申请 | [AC_DATA_LANDING](AC_DATA_LANDING.md) 的「记录在案的例外」自陈**不能借用旧条款**（那篇的原文：这是一次新的、需要显式批准的例外）。而 `_is_module_landing()` 对每个 base 上不存在的模块目录各给一次豁免 |
+| 12 | 共享值规则 | 规整与求值见 §3.2 |
 | 13 | 领域公式与计算源浮层都不迁 | 净产能三级回退 / COP 推导 / `V×ΔT×1.163` 水储能是旧系统的领域算法；`kpi-group` 的 ⓘ 计算源浮层三个子字段吃掉行内预算的三成。两者都进 §14 |
 
 ---
@@ -35,35 +35,18 @@
 
 ### 1.1 四个模块
 
-| type id | displayName | category | icon | chrome | 默认尺寸 | 顶层字段 | 行内字段 |
-|---|---|---|---|---|---|---|---|
-| `info-card` | 信息卡片 | 数据 | `layout-grid` | `card`（缺省） | 420×220，min 120×64 | 33 | 10 |
-| `info-list` | 信息列表 | 数据 | `table` | `card`（缺省） | 360×420，min 160×96 | 35 | 10 |
-| `info-feed` | 信息流 | 数据 | `activity` | `card`（缺省） | 400×260，min 160×96 | 18 | 0（行全来自绑定） |
-| `gauge-card` | 仪表卡片 | 数据 | `gauge` | `card`（缺省） | 320×220，min 120×96 | 30 | 8 |
+| 模块 | 使用场景 |
+|---|---|
+| `info-card` | 一组指标卡片 |
+| `info-list` | 行列表、分组、排序与筛选 |
+| `info-feed` | 信息流与级别展示 |
+| `gauge-card` | 带量程、刻度和目标的仪表读数 |
 
-对照已落地的三个：`action-button` 30 个顶层字段、`metric-card` 13 个（行内 11）、
-`header` 18 个（含 `SCAN_FIELDS` 展开的 4 个）。**35 是这个仓里的上限，不是舒适区**——
-`info-list` 恰好 35、零余量，`info-card` 33 与 `gauge-card` 30 也贴着上限，靠预设让绝大多数
-用户一次都不用碰。`info-feed` 只有 18，它是唯一不贴上限的一个：行全部来自绑定，行结构、
-行外壳与 hover、分组、副读数、进度件、告警规则这六段它一段都没有（它只有一个
-`rowBorderStyle` 管行间分隔线，不是 `info-list` 那整段行外壳）。
-
-⚠ 四个 type id 都在 `app/src`、`packages/runtime/src`、`packages/modules/src`（排除
-`src/modules`）与 `server/` 里 grep 过，零命中。两道「零模块类型字面量」闸
-（`packages/modules/tests/moduleTypeLiterals.contract.spec.ts` 与
-`app/tests/contract/dashboard-module-literals.contract.spec.ts`）按**已注册的 type**
-逐个 grep 源码，撞常见词（`card` / `list` / `table` / `feed`）会红在一堆与模块毫不相干的
-属性上——`action-button` 当年就是为这个才没叫 `button`。
-
-⚠ **`layout-grid` 与 `gauge` 两个图标名已被 `header` 与 `metric-card` 用着。**
-`manifests.contract.spec.ts` 只查「图标名在 DtIcon 注册表里」，**不查唯一性**，所以重复不会红。
-但给 DtIcon 加一个新图标要动 `packages/ui/src`，那一个文件就让 `_is_module_landing()`
-整体返回 `False`，而错误信息只会说「超 400 行」。所以只能在已注册的名字里挑，重复接受。
+具体尺寸、图标与字段以[当前模块清单](../server/services/platform-server/src/platform_server/apps/dashboard/module_types.json)为准。新增图标需要同步检查 UI 注册表与模块契约。
 
 ### 1.2 为什么是 4 个而不是 2 个
 
-**「单卡 / 多卡网格」与「行列表」不是同一个模块的两档。** 目标仓的 `metric-card` 确实用一个
+**「单卡 / 多卡网格」与「行列表」不是同一个模块的两档。** 旧版 `metric-card` 曾用一个
 `layout: auto|grid|list` 枚举供着三者，但它只有 13 个字段、没有滚动 / 分组 / 表头 / 行筛选
 / 进度条。一旦把这些加进来，两档各自的死配置就超过一半，而每条 `when` 只指定一个控制字段：
 `scrollConfigFields` 返回的 `scrollSpeed` 已经占用了 `when: { key: 'autoScroll', in: [true] }`，
@@ -79,7 +62,7 @@
 外壳（`plain` / `card`）、图标形态（无 / 圆形容器）、图标方位（左 / 上）、数值填充（纯色 / 渐变文字）。
 「20+ 字段」是**没有维度化**的后果。
 
-**`feed-list` 必须分家，理由在契约层而不在观感层。** 目标仓的数组绑定槽有两种，差别只在
+**`feed-list` 必须分家，理由在契约层而不在观感层。** 本仓的数组绑定槽有两种，差别只在
 `isEntityPinned` 这一个**静态清单字段**上：
 
 - 声明 `isEntityPinned: true` + `bindingRowCounts` → 行**钉在配置里的实体上**，行数由 config
@@ -138,30 +121,9 @@ icon: {
 ⚠ 预设摆的是**观感**。`source-card`（第 7 行）与 `vessel-card`（第 9 行）还各带一条领域算式
 （COP / 净产能 / 水储能），它们落在**绑定层**的 `computed` 来源上，配法与缺值口径见 §6.5。
 
-### 1.4 与已有 `metric-card` 的分工：并存
+### 1.4 旧数值卡片
 
-`metric-card` **一个字都不动**，不加 `replacedBy`，它的四个文件与 655 行测试继续留仓里跑。
-
-| 场景 | 拖哪个 |
-|---|---|
-| 一块摆 1..N 个点位读数，四段带阈值，逐格状态点 | `metric-card` |
-| 要定制外观（外壳 / 图标容器 / 渐变文字 / 进度条 / 徽章 / 分组 / 表头 / 行筛选） | `info-card` / `info-list` |
-
-三处**不等价**，它们正是并存而不是让位的理由：
-
-1. **`density` 的三档枚举。** `metric-card/Component.vue` 的三档是 `gap: 6px 10px` /
-   `12px 16px` / `20px 24px`——**行间距与列间距不同**。`info-card` 用 `gapX` / `gapY` 两个标量
-   能逐值复刻，但没有 `density` 这个枚举本身：调一次疏密要动两个滑块。
-2. **`showStatusDot` 的 normal 档。** `metric-card/metrics.ts` 在「值 ok 且这一项配过任一边界」
-   时把 level 判成 `'normal'`，于是画一个绿点。`info-card` 的 `statusDot: 'auto'` 只在**命中规则**
-   时画点——「没有判据就连正常都不该说」这条口径被推得更远，代价是屏上少一个绿点。
-3. **`valueColor` 缺省值。** `metric-card` 是 `var(--card-text, var(--text-primary))`（跟随卡片
-   文字色），`info-card` 是 `var(--accent-primary)`（跟随它替代的 `icon-kpi-group`）。
-
-⚠ 不需要 ADR：按 [engineering-workflow](agents/engineering-workflow.md) 的四条触发条件，
-只加走通用控件的模块不触发。`metric-card` 与 `action-button` 都只写了 `MODULE_*_DESIGN.md`。
-
----
+`metric-card` 已退出模块注册表。新建大屏可选 `info-card` 或 `info-list`。遇到存量未知模块时，先核对配置、绑定、阈值与触发值，再按[旧模块处理说明](MODULE_DATA_CARD_DESIGN.md#93-处置已删)转换。注意间距、状态点和默认文字色的差异。
 
 ## 2. `info-list` 的行结构模型（本设计的支点）
 
@@ -256,7 +218,7 @@ icon: {
 ⚠ **`status` 子槽刻意不声明 `enumMap`，`dataType` 也刻意写 `number`。**
 `packages/runtime/src/moduleValues.ts` 的 `applyEnumMap` 会**真的把数值换成 `enumMap` 的值**
 再交给模块（`enumMap[String(value)] ?? value`）。参考仓的 map 值是语义 key（`{0:'offline'}`），
-而目标仓契约把 `enumMap` 定义成「数值 → 中文文案」（`BindingSpec.enumMap` 的注释里就是
+而本仓契约把 `enumMap` 定义成「数值 → 中文文案」（`BindingSpec.enumMap` 的注释里就是
 `{ '0': '离线' }`）——照抄后者会让 `toDeviceStatus('离线')` 落到 `unknown`，全屏状态徽章
 集体变成灰色虚线的「无数据」，而且不报错。不声明时数值原样到达，走
 `shared/status.ts` 的 `NUMERIC_STATUSES` 旁路（`0→offline / 1→running / 2→standby / 3→alarm`），
@@ -302,7 +264,7 @@ icon: {
 
 ---
 
-## 3. 值驱动的颜色：模块自带的规则表
+## 3. 值驱动的颜色：共享值规则表
 
 ### 3.1 为什么不能只用 `shared/thresholds.ts`
 
@@ -317,31 +279,9 @@ icon: {
 - `work-order-list` 的三档状态色（`--state-info` / `--state-warning` / `--state-success`）
   能凑出颜色，但它们语义上不是「正常/预警/危险」。
 
-⚠ **千万不要给 `shared/thresholds.ts` 加一个 `color` 字段。** 那一个文件就让
-`_is_module_landing()` 整体返回 `False`（它的判据是「所有改动文件都落在这个模块自己的目录、
-`MODULE_REGISTRY` 六处花名册、或 `docs/MODULE_*.md` 之内」），而报错只会说「超 400 行」。
+### 3.2 共享值规则
 
-### 3.2 模块自带的 `rules.ts`
-
-`info-card` / `info-list` / `gauge-card` **各自目录里各带一份 `rules.ts`**（约 90 行），
-`info-feed` 不需要（它走 `levels` 表）。每份出三样：
-
-```ts
-/** 一条值规则。`color` 空串 = 跟随 level 的语义色。 */
-export interface ValueRule {
-  op: ThresholdOp        // 复用 shared 的 8 档运算符，不另立一套
-  value: number
-  value2?: number
-  level: ThresholdLevel  // 只管严重度排序（rowSort）与「算不算告警」（rowFilter）
-  color: string
-  label: string
-  blink: boolean
-}
-
-export function valueRulesField(key: string, label: string): ConfigField
-export function normalizeValueRules(raw: unknown): ValueRule[]
-export function evaluateValueRules(value: unknown, rules: readonly ValueRule[]): ValueHit | null
-```
+`info-card`、`info-list` 与 `gauge-card` 复用 [shared/valueRules.ts](../web/packages/modules/src/shared/valueRules.ts)。`normalizeValueRules` 校验配置，区间上界未配置时 `value2` 为 null。`valueRulesField` 提供字段定义。`info-feed` 使用级别配置。
 
 `evaluateValueRules` **不重写匹配语义**：它按声明序对每条规则单独调一次
 `evaluateThresholds(value, [rule])`，第一个非 null 即命中，然后用该规则自己的 `color`
@@ -451,7 +391,7 @@ N 次调用的代价可以忽略。
 只填 `label` 不填 `color` 的条目仍回落内置色；未知级别 → 不注入颜色变量、不渲染级别文字
 （不伪装成一档状态）。
 
-⚠ **橙色（`#ff8000`）刻意没有内置映射。** 中国气象预警五色里的橙在目标仓没有对应语义色，
+⚠ **橙色（`#ff8000`）刻意没有内置映射。** 中国气象预警五色里的橙在本仓没有对应语义色，
 「顺手映到 `--state-warning`」会让橙与黄两档在屏上同色。要精确橙必须在 `levels` 里配
 ——`weather-alert` 预设就是这么给的。代码里零颜色字面量。
 
@@ -468,7 +408,7 @@ N 次调用的代价可以忽略。
 
 所以字段预算是硬约束，不是审美：
 
-- **顶层上限 35 个**（`action-button` 30 / `header` 16 / `metric-card` 13 是仓里的现有刻度）。
+- **顶层上限 35 个**（`action-button` 30 / `header` 16 / `metric-card` 13 是设计阶段的参照）。
 - **行内 ≤10 个**，数的是 `itemSchema`——`ArrayControl` 摊在属性面板上的就是这一份。三套阈值输入
   （四段带 / 规则表 / 两点式）一律**上提到整块级的一张规则表**，行内不留任何阈值字段——参考仓
   `metric-status-table` 的 `autoStatus/statusDir/warnAt/dangerAt` 与 `alarm-list` 的
@@ -733,7 +673,7 @@ bindings: [{
   只让 `BindingPanel.vue` 那份「行 × 子槽」的平铺变长（§5.1）。
 - **`bindingRowLabels` 的键是该行第一个子槽的 `fieldKey`**（`cardValues[0].value`），
   返回 `{ title, id }` 两样：没有 `id` 时两个同名指标在绑点面板上长得一模一样。
-- **`isTimeSeries` 一个都不给**：目标仓它对 `archive` / `dataset` 一律返回「序列要异步取数，
+- **`isTimeSeries` 一个都不给**：本仓它对 `archive` / `dataset` 一律返回「序列要异步取数，
   画布上不展开」。见 §14。
 
 ### 6.2 「后端推送的工单列表」怎么做出来
@@ -907,84 +847,9 @@ bindings: [{
 
 ---
 
-## 9. 目录树与行数
+## 9. 代码位置
 
-> ⚠ **这张表是落地前的估算，不是实况。已落地的 `info-list` 与它对不上**——
-> 树上画的 `hold.ts` / `bindingRows.ts` / `RowMeter.vue` / `RowBadge.vue` / `_list.scss`
-> 一个都不存在（实际 14 个文件，树上 19 个）。
->
-> **定死一条口径，后续三个模块照它走，不要照这张表走**：
-> 槽键与项键常量、`fieldKey`、`rowLabels` / `rowCounts` 一律与派生同住一个文件
-> （`info-list` 是 `rows.ts`、`info-card` 是 `cells.ts`），**不另建 `bindingRows.ts`**。
-> 先例是 `metric-card/metrics.ts`——常量与派生同处一地，改一处不会漏另一处。
->
-> ⚠ 这张表连续误导过两轮 agent 去建不该建的文件。**估算表与实况冲突时，以已落地的模块为准。**
-
-
-```
-web/packages/modules/src/modules/info-card/          ≈ 2950 行
-  manifest.ts     ~180  身份 · 拼 schema · bindings · presets · 派生行数行名 · preview
-  schema.ts       ~480  33 个顶层字段（按分段一个函数）
-  itemSchema.ts   ~120  行内 10 字段
-  presets.ts      ~200  5 个 configPresets
-  options.ts      ~160  全部枚举取值表 + valuesOf() 推 readEnum 白名单
-  rules.ts        ~90   带 color 的规则字段 + 规整 + 逐条求值（§3.2）
-  look.ts         ~280  config → CardLook（夹取 · 修饰类 · --ic-* 变量 · 哨兵 0）
-  cells.ts        ~380  config+values+slots → InfoCell[]（四档 · 规则 · 格式化 · 渐变三前提）
-  bindingRows.ts  ~70   槽键/项键常量 · fieldKey · rowLabels · rowCounts
-  Component.vue   ~200  三排布容器 · 空态 · 上抛
-  InfoCell.vue    ~240  一格四段
-  CellCompare.vue ~90   涨跌块（arrow + delta + label）
-  _grid.scss / _variants.scss / _cell.scss  ~110 / ~200 / ~150
-
-web/packages/modules/src/modules/info-list/           ≈ 3500 行
-  manifest.ts ~200 · schema.ts ~500 · itemSchema.ts ~140 · presets.ts ~300（8 个）
-  options.ts ~180 · rules.ts ~90 · look.ts ~300
-  rows.ts ~200 · rowValue.ts ~180 · rowAlarm.ts ~170   ← 一个文件装不下（见下）
-  hold.ts ~80（纯函数，定时器在 Component.vue）· bindingRows.ts ~70
-  Component.vue ~280（分组/tab/表头/ScrollList/空态三档）
-  InfoRow.vue ~260（lead ｜ 三段 lines ｜ tail ｜ extras）
-  RowMeter.vue ~150 · RowBadge.vue ~90
-  _list.scss ~140 · _variants.scss ~240 · _row.scss ~180
-
-web/packages/modules/src/modules/gauge-card/          ≈ 2750 行
-  manifest.ts ~170 · schema.ts ~420 · itemSchema.ts ~100 · presets.ts ~180（6 个）
-  options.ts ~150 · rules.ts ~90 · geometry.ts ~160（describeArc / polarToCartesian / 弧长）
-  look.ts ~250 · gauges.ts ~250 · bindingRows.ts ~70 · Component.vue ~180
-  GaugeArc.vue ~140 · GaugeLinear.vue ~110 · GaugeTank.vue ~110 · GaugeThermo.vue ~110
-  _gauge.scss ~260
-
-web/packages/modules/src/modules/info-feed/           ≈ 1030 行
-  manifest.ts ~230 · levels.ts ~130 · rows.ts ~130 · look.ts ~120
-  Component.vue ~190 · FeedRow.vue ~120 · _feed.scss ~110
-```
-
-⚠ **四个模块都落地了，四棵树逐个都与实况不同。** `info-feed` 实际是 8 个文件：
-`manifest.ts` · `options.ts`（级别档表，树上叫 `levels.ts`）· `feed.ts`（行组装，树上叫 `rows.ts`）·
-`look.ts` · `presets.ts`（树上漏画了，而每个模块都有）· `Component.vue` · `FeedRow.vue` ·
-`_variants.scss`（树上叫 `_feed.scss`；四个模块统一叫这个名字）。合计 1 118 行源码 + 2 219 行测试。
-
-四个模块合计约 **10 200 行源码 + 4 000 行测试**。这是一个大程序，不是一次小补丁——
-参照物：`metric-card` 用 1 074 行源码 + 655 行测试供了 13 个字段与一套四段带阈值，
-`action-button` 用 1 171 行供了 30 个字段与 3 套预设。
-
-拆分理由与闸门：
-
-- **单文件组件 ≤500 行**（`check_ts_style.py` 的 `MAX_SFC_LINES`，按**全文行数不跳空行**，
-  比 eslint 的 `max-lines` + `skipBlankLines` 更严）。
-- ⚠ 普通 `.ts` **不限行数**（eslint 的 `max-lines` 只对 `**/*.vue` 与 `**/stores/*.ts` 开），
-  但**文件名以 `use` 开头的 `.ts` 上限 200 行**。所以逻辑文件叫 `look.ts` / `rows.ts` / `hold.ts`
-  而不是 `useLook.ts`。
-- ⚠ eslint 另有 `complexity: 10` / `max-depth: 4` / `max-params: 5` /
-  `max-lines-per-function: 50`（skipBlankLines + skipComments）。`info-list` 的行取值逻辑
-  （四档状态 × 规则求值 × 格式化 × 万换算 × 占比含全表正数合计 × 筛选 × 严重度排序 ×
-  boolean/text 分支）在这些约束下必然是十几个小函数——**放一个文件里没人读得动**，
-  所以预先切成 `rows.ts` / `rowValue.ts` / `rowAlarm.ts` 三份。
-- ⚠ `packages/*` 不许 Tailwind（`check_web_styles.py`），全部 scoped SCSS + `var(--…)`；
-  `.vue` 的 `<style>` 与所有 `.scss` 里**不许硬编码色值**（`#hex` / `rgba(` / `hsl(`）。
-- ⚠ 所有文件都在**模块目录顶层**：`manifests.contract.spec.ts` 的 `moduleFiles()` 只
-  `readdirSync` 一层，把取值搬进 `render/` 子目录会让「绑定槽键两侧逐一对上」这条闸判成
-  「声明了没人读」。
+各模块由清单、渲染组件、选项和预设组成。实现见 [info-card](../web/packages/modules/src/modules/info-card/)、[info-list](../web/packages/modules/src/modules/info-list/)、[info-feed](../web/packages/modules/src/modules/info-feed/) 和 [gauge-card](../web/packages/modules/src/modules/gauge-card/)。共用规则与显示逻辑在 [shared](../web/packages/modules/src/shared/)。
 
 ### 9.1 CSS 变量命名空间
 
@@ -1207,7 +1072,7 @@ config + values + meta.slots ──► rows.ts / cells.ts ──► RowView[] / 
 15. **`kpi-card` 的 `valueScale` 不迁。** 参考仓它是叠在自适应字号上的 0.5–2 倍率，
     用来「自动但再大一点」。`info-card` 只有 `valueSize`（`0` = 自适应，非 0 = 钉死一个字号），
     想微调只能放弃自适应。
-16. **`metric-card` 的三处不等价不补齐**（§1.4）——它们是并存的理由。
+16. 旧数值卡片的转换边界见 §1.4。
 17. **`source-list` 的行级告警态做成叠加修饰类，不是 `rowShell` 的第六档**（§5.2）。描边色
     （`--state-danger`）、`src-alarm` 1.2s 呼吸与 `prefers-reduced-motion` 下的静态回退逐字照搬；
     偏离在**判据**上：参考仓只看设备状态 `row.src.status === 'alarm'`，新模型在 `badge.kind`
@@ -1239,9 +1104,9 @@ config + values + meta.slots ──► rows.ts / cells.ts ──► RowView[] / 
 |---|---|---|
 | `defaultSize: { w, h, minW, minH }` | 多余键在 TS 上会红（好），但经变量/spread 绕过后初始尺寸变 `undefined` | `{ width, height, minWidth, minHeight }` |
 | `required` / `array` / `timeSeries` | `BindingSpec` 上是**多余可选属性**：TS 不报错，绑点面板永远不认为它必绑 | `isRequired` / `isArray` / `isTimeSeries` |
-| `type: 'image', assetKind: 'icon'` | 目标仓 `ConfigField` **没有 `assetKind`** | 只写 `type: 'image'` + `help`（`image-block` 的做法） |
+| `type: 'image', assetKind: 'icon'` | 本仓 `ConfigField` **没有 `assetKind`** | 只写 `type: 'image'` + `help`（`image-block` 的做法） |
 | `index.ts` 当模块入口 | `registerBuiltins.ts` 的 glob 只扫 `./modules/*/manifest.ts`，模块从模块库里**消失且不报错** | `manifest.ts` |
-| `class="dt-digit"` | 目标仓没有这个全局类（`.dt-digits__*` 是 `DtDigits` 组件内部的），数字静默回落正文字体、丢 `tabular-nums`，大屏上宽度开始抖 | `var(--font-mono)` + `font-variant-numeric: tabular-nums` + `600`（`metric-card` 的既定口径）。也**不用** `DtDigits`：它按 grapheme 逐字包 `<span>`，会打断 `background-clip: text` 的渐变与 `text-shadow`，且一屏几百个读数会多出几千个节点 |
+| `class="dt-digit"` | 本仓没有这个全局类（`.dt-digits__*` 是 `DtDigits` 组件内部的），数字静默回落正文字体、丢 `tabular-nums`，大屏上宽度开始抖 | `var(--font-mono)` + `font-variant-numeric: tabular-nums` + `600`（`metric-card` 的既定口径）。也**不用** `DtDigits`：它按 grapheme 逐字包 `<span>`，会打断 `background-clip: text` 的渐变与 `text-shadow`，且一屏几百个读数会多出几千个节点 |
 | `var(--card-icon-bg-start / -end / -border / -glow)` | 四个 token 不存在：图标底变透明、描边没了 | `color-mix(in srgb, var(--accent-primary) N%, transparent)` |
 | `var(--chart-series-1..5)` / `var(--chart-cold)` / `var(--chart-hot)` | 都不存在：能源类型色与水温色相全丢 | 逐行 `item.color` 或规则的 `color`（§3.3） |
 | `var(--chart-value-g1..g4)` | 渐变文字回落成一个非法 `linear-gradient`，整个数值可能不可见 | 缺省色标 `[var(--accent-secondary), var(--accent-primary)]`，且 **<2 个色标整组回落**（`linear-gradient(0deg, x)` 在部分浏览器直接非法） |
@@ -1250,7 +1115,7 @@ config + values + meta.slots ──► rows.ts / cells.ts ──► RowView[] / 
 | `meta.status === 'stale'` | `MODULE_STATUSES` 没有这一档，编译不过；改成可选字段绕过去就是永不显示的死代码 | `meta.valueTimeMs` / `slots[key].timestampMs` 照实说 |
 | `cfgNum` / `cfgBool` / `cfgStr` | `readNumber` 不吃数字字符串、`readBoolean` 只认严格 `true`（`showDot: 0` 在参考仓是 false、在这里是 fallback `true`，**开关方向会反**） | 「留空 = 不判」的用 `readLooseNumber`；布尔的默认值按「关掉是安全的那一侧」选 |
 | `asRows(config.items)` | `readArray` 丢了 JSON 字符串兼容路径 | 跨仓迁移没有「items 存成 JSON 串」的存量，直接 `readArray` |
-| `enumMap: { 0: 'offline' }` | 目标仓契约把 enumMap 定义成「数值 → 中文文案」，且 `applyEnumMap` 真的替换值；照抄会让 `toDeviceStatus` 落到 `unknown`，全屏徽章变灰 | `status` 子槽不声明 `enumMap`，走 `NUMERIC_STATUSES` 旁路 |
+| `enumMap: { 0: 'offline' }` | 本仓契约把 enumMap 定义成「数值 → 中文文案」，且 `applyEnumMap` 真的替换值；照抄会让 `toDeviceStatus` 落到 `unknown`，全屏徽章变灰 | `status` 子槽不声明 `enumMap`，走 `NUMERIC_STATUSES` 旁路 |
 | `:key="index"` | `check_ts_style.py` 的 `INDEX_KEY` 直接红 | 行号 + 标签拼键；`alarm-rows` 用行签名（§2.5） |
 | 注释里写「原先 / 改造前 / 旧实现 / legacy behavior」 | `check_comments.py` 的 `CHANGE_HISTORY` 整片红——跨仓迁移时这是最自然的写法 | 只写当前功能与原因，见 [comment-style-typescript](agents/comment-style-typescript.md) |
 
@@ -1317,81 +1182,10 @@ config + values + meta.slots ──► rows.ts / cells.ts ──► RowView[] / 
 
 ---
 
-## 13. 实施轮次
+## 13. 维护与验收
 
-关键约束：`check_pr_policy.py` 的 `_is_module_landing()` 给「新大屏模块首次落地」一次
-机械豁免，但
+检查[模块测试](../web/packages/modules/tests/modules/)和[共享逻辑测试](../web/packages/modules/tests/shared/)，覆盖真实零值、缺值、规则顺序、分组筛选和交互。修改字段时同步[模块目录与契约](DASHBOARD_CHART_MODULES_DESIGN.md#12-模块登记与契约)。
 
-- 只对 base 上**不存在**的模块目录生效（故一个模块只能用一次）；
-- `_new_module()` 在见到**两个**新模块目录时返回 `None`，豁免整体失效
-  （`len(fresh) != 1`）；
-- 全部改动文件必须落在 `src/modules/<type>/`、`tests/modules/<type>/`、
-  `MODULE_REGISTRY` 六处花名册、`docs/MODULE_*.md` 之内——**只要有一个文件落在允许集合外
-  就整体不豁免**，而错误信息只会说「超 400 行」。
+## 14. 模块边界
 
-六处花名册（`MODULE_REGISTRY`，逐字）：
-`web/packages/modules/tests/manifests.contract.spec.ts`（目录 `toEqual` 数组 + `KEY_CONSTANTS`）·
-`web/packages/modules/tests/registerBuiltins.test.ts`（`BUILTIN_TYPES`）·
-`server/services/platform-server/src/platform_server/apps/dashboard/module_types.json` ·
-`server/services/platform-server/tests/contract/test_dashboard_module_catalog.py` ·
-`server/services/platform-server/tests/unit/test_dashboard_module_catalog.py` ·
-`server/services/platform-server/tests/integration/test_dashboard_module_types_api.py`。
-⚠ contract 与 unit 那两份**同名不同目录**，只改一份的表现是另一份当场红。
-
-| 轮 | 范围 | 产出 | 行数量级 | 过闸命令 | 验收标准 |
-|---|---|---|---|---|---|
-| **R0** | 本设计文档 + `docs/DASHBOARD_DESIGN.md` §5.7 尾部补一段（四个模块是什么、是哪条机制的使用者、链到本文） | `docs/MODULE_INFO_CARD_DESIGN.md` · `docs/DASHBOARD_DESIGN.md` | ~50（纯文档） | `scripts/ci-local.sh --fast` | 文档评审通过；`check_comments` 不扫 `.md`，但仍按 [comment-style-typescript](agents/comment-style-typescript.md) 写 |
-| **R1** | **`info-card` 落地**：三排布 · 外壳三档 · hover · 四段编排 · 图标四档 · 数值八旋钮（含渐变三前提）· 单位四档 · 标签 · 格式 · 带 color 的规则表 · 逐格四档 · 涨跌块 · 空态 · 行点击上抛 · 5 个预设 | `src/modules/info-card/*`（15 个文件）+ `tests/modules/info-card/{manifest,look,cells,rules,presets,Component}.*` + 六处花名册 | ~2 950 src + ~1 100 test | `pnpm vitest run packages/modules/tests/catalog.contract.spec.ts -u` → `scripts/ci-local.sh --fast` → 推送 main 后监控正式 CI | **机械豁免适用**（全部文件在允许集合内）；目录 `toEqual` +1、`KEY_CONSTANTS` +2、`BUILTIN_TYPES` +1、平台三份花名册 +1；5 个预设逐个挂载通过；`.ts` 行 ≥95 / 分支 ≥90 |
-| **R2** | **`info-list` 落地**：行结构模型（lead ｜ 三段 lines ｜ tail ｜ extras）· `columns` 档与表头 · 两个徽章位 · 进度件（bar / 双条 / 圆点 / 占比 / 定宽）· 分组三档（组头计数 / tab 条 role=tablist + 键盘）· 滚动 · 行筛选与严重度排序 · 迟滞（定时器在 `Component.vue`）· 三档时刻来源 · 8 个预设 | `src/modules/info-list/*`（19 个文件）+ `tests/modules/info-list/{manifest,look,rules,rows,hold,presets,Component}.*` + 六处花名册 | ~3 500 src + ~1 400 test | 同上 | **机械豁免适用**；⚠ **绝不能与 R1 合并**（两个新目录 → `_new_module()` 返回 `None`）；断言表头与行共用同一份 `--il-cols-tpl`、tab 计数用全量而非当前子集、同签名行插删重排后 `since` 不串行 |
-| **R3** | **`gauge-card` 落地**：五档几何（arc 270° + `pathLength` / linear / track 18px + 刻度 + 目标标记 + pill / tank / thermometer）· 量程与万格式（`max < 10000` 整卡回落）· 读数三处（居中 / 并排 / 下方）· 带 color 的规则表 · 网格多仪表 · 6 个预设 | `src/modules/gauge-card/*`（16 个文件）+ `tests/modules/gauge-card/{manifest,geometry,look,gauges,rules,presets,Component}.*` + 六处花名册 | ~2 750 src + ~1 000 test | 同上 | **机械豁免适用**；`geometry.test.ts` 覆盖 `largeArc` 翻转点与 `min >= max` 给 null；tank 档断言 DOM 里**没有** `mix-blend-mode` |
-| **R4** | **`info-feed` 落地**：列表式数组槽（刻意不给 `isEntityPinned` 与 `bindingRowCounts`）· 11 键内置级别档 + 用户 `levels` 覆盖（橙色刻意不映射）· 六个尺寸旋钮下发到 CSS 变量 · `rowBorderStyle` 四档 · `sortByRank`（index 做 tiebreak）· 逐行四档 · 空态 · 2 个预设 | `src/modules/info-feed/*`（7 个文件）+ `tests/modules/info-feed/{manifest,levels,rows,presets,Component}.*` + 六处花名册 | ~1 030 src + ~500 test | 同上 | **机械豁免适用**；`manifest.test` 必须有一条断言 `isEntityPinned === undefined` **且** `bindingRowCounts === undefined`；`levels.test` 必须有一条断言 `orange` 不映射到任何 token |
-| **R5**（可选） | 三份 `rules.ts` 收进 `shared/valueRules.ts`，三个模块改 import | `shared/valueRules.ts` + `tests/shared/valueRules.test.ts` + 三个模块各一行 import | ~150（净减约 180） | 同上 | 只在四个模块全部落地之后做。**≤400 行、不需要任何豁免**，走标准规模闸。三份重复本来就是为了保住 R1–R4 的豁免才留下的 |
-
-⚠ **不引「记录在案的例外」。** [AC_DATA_LANDING](AC_DATA_LANDING.md) 里那条出路自陈
-「§3.1 的『机械化改动』例外**不适用**……这是一次新的、需要显式批准的例外，
-**不能借用旧条款**」。四轮各拿一次机械豁免，一次都不用申请。
-
-分支与提交：分支名走 `feat/…`（`feature/x` 不合规）；`base..head` 的**每一条**提交标题都要匹配
-`<类型>(<范围>): <一句话>`；PR 正文必须含「动机」「验证」「风险」三个词。
-
-本地过闸：`scripts/ci-local.sh --fast`（含 black + prettier）与当轮定向测试。覆盖率棘轮、
-增量覆盖、包体和真库由合并并推送 main 后的正式 CI 验证，必须监控到终态。
-⚠ **GitHub 上分支与 PR 都不触发 `ci.yml`**；`pr-policy.yml` 虽在 PR 上跑但红了不拦
-合并。`--all` 仅在高风险或明确要求时选跑，跑 act 期间不要动工作树。见
-[ci-gates](agents/ci-gates.md)。
-
----
-
-## 14. 这一版不做
-
-1. **`efficiency-overview`** —— **部分做了，整块仍不迁**。`Component.vue` 真的
-   `import` 了 `shared/chart/echarts`：`PieChart` 半环 + `GaugeChart` COP 仪表 +
-   40 段光谱离散化的渐变弧 + 最大余数法配比修正 + `heroSignature` 防重复 `setOption`。
-
-   **已经绕开 echarts 做出来的那一半**：COP 那只弧走纯 SVG——`gauge-card` 补了
-   「满弧 + 指针」的读数指示与可配色标（预设 `arc-spectrum`），`data-card` 的进度条
-   补了分段格子档。⚠ 与参考实现有一处**有意的**差别：参考是把弧**离散成 40 段**分别
-   上色，这里用的是一条连续的 `<linearGradient>`。连续渐变省掉 40 个节点，代价是
-   色标沿**直线**投影而不是沿弧长分布——张角接近半圆时两者肉眼难分，张角越大差得越多。
-
-   **仍然不迁的**：半环饼图与最大余数法配比修正。那两件绕不开图表库，前提照旧是先把
-   图表族的第一个模块落地（`shared/chart/*` 与 `ChartShell.vue` 已就位但一个使用者
-   都还没有），并确认它不会被 `check_bundle_budget.py` 的 `HEAVY` 名单拦在首屏。
-2. **`kpi-group` 的计算源浮层**。三个行内字段 + 一个 Teleport 浮层（手算 fixed 定位避开舞台
-   `transform: scale` 的裁剪 + hover/focus 双来源生命周期 + esc + scroll/resize 关闭 +
-   `role=tooltip` / `aria-describedby`）。前提是行内字段预算腾得出三格，或者它做成一个
-   跨模块可复用的 `shared/` 件。
-3. **趋势 / 曲线 / 历史序列**。`isTimeSeries` 在目标仓是死字段：`bindingReader.ts` 对
-   `archive` / `dataset` 一律返回「序列要异步取数，画布上不展开」。任何需要历史的卡片现在是
-   一块永远「取数失败」的卡，而且看起来像配错了点位。前提是先补一条异步取数链路。
-4. **`connectionState` 相关的连接态指示**。`ModuleMeta.connectionState` 全仓零处设置。
-5. **格内/行内的自由布局（拖拽摆件）**。`rowLines` 的声明式段位已经能表达八个参考模块的行结构；
-   真要自由摆位，按 [ADR-0016](adr/0016-复杂config段由清单声明的整页子编辑器接管.md) 的三条判据
-   （元组 / 跨集合 id 互引 / 必须靠视口才配得准的几何）该上 `subEditor` 而不是继续加维度。
-   卡片类模块目前一条都不命中——`action-button` 30 个旋钮、`header` 18 个都是纯通用控件走完的。
-6. **`density` 这类疏密预设档**。`gapX` / `gapY` / `padX` / `padY` 四个数值旋钮已经能表达，
-   再加一层三档枚举会与它们语义重叠——重叠的两个旋钮只开其一必然是「配了不生效」。
-   真要它就放进 `configPresets`。
-7. **属性面板的折叠**。这是编辑器的事而不是模块的事：`PropertyPanel.vue` 加一层
-   `<details>` 能让所有模块受益，但它落在四轮落地豁免的允许集合之外，必须单独一个 PR。
-   本设计按「面板不会折叠」这个既成事实做字段预算（§5.1）。
+历史序列交由[趋势曲线](MODULE_TREND_CHART_DESIGN.md)等支持时序槽的模块显示。可组合部件使用 [data-card](MODULE_DATA_CARD_DESIGN.md)。仪表图形由 `gauge-card` 提供，复杂图表的配置与取数规则见[图表设计](DASHBOARD_CHART_MODULES_DESIGN.md)。
