@@ -39,6 +39,7 @@ export interface DatasetTrend {
   selected: Ref<string[]>
   range: Ref<TrendRangeValue>
   series: ComputedRef<DtChartSeries[]>
+  hasQueried: Ref<boolean>
   pointCount: ComputedRef<number>
   loading: Ref<boolean>
   /** 取数失败的那一句；有它时不许再画图。 */
@@ -160,6 +161,7 @@ export function useDatasetTrend(
     selected,
     range,
     series,
+    hasQueried: state.hasQueried,
     pointCount: computed(() => countTrendPoints(series.value)),
     loading: state.loading,
     failure: state.failure,

@@ -14,6 +14,9 @@ import { computed, onMounted, onUnmounted } from 'vue'
 import type { DatasetColumn } from '@dt/contracts'
 
 import { useDatasetTrend } from '@/features/trend/useDatasetTrend'
+import DatasetTrendEmpty from './DatasetTrendEmpty.vue'
+import type { TrendRangeValue } from '@/features/trend/trendRange'
+import { useTrendRefresh } from '@/features/trend/useTrendRefresh'
 import TrendSurface from './TrendSurface.vue'
 
 const props = withDefaults(
@@ -39,6 +42,21 @@ onMounted(() => {
 // ⚠ 在途那次回来会写一个已经没人看的状态，也白占一条连接
 onUnmounted(trend.dispose)
 
+const completedAt = useTrendRefresh(trend, () => trend.range.value)
+const empty = computed(
+  () =>
+    trend.hasQueried.value &&
+    !trend.loading.value &&
+    !props.busy &&
+    !trend.dirty.value &&
+    !trend.failure.value &&
+    trend.pointCount.value === 0,
+)
+function changeRange(range: TrendRangeValue): void {
+  trend.range.value = range
+  void trend.query()
+}
+
 const footnote = computed(() =>
   trend.pointCount.value > 0 ? `共 ${trend.pointCount.value} 个数据点。` : '',
 )
@@ -55,12 +73,19 @@ const footnote = computed(() =>
     :failure="trend.failure.value"
     :range="trend.range.value"
     blank-hint="趋势图只画数值列，先去「列配置」加一个数值类型的列。"
-    :footnote="footnote"
+    :caption="{ footnote, completedAt }"
     @toggle="trend.toggle($event)"
     @clear="trend.clear()"
     @query="trend.query()"
     @update:range="trend.range.value = $event"
   >
+    <template v-if="empty" #empty>
+      <DatasetTrendEmpty
+        :table-id="tableId"
+        :preset="trend.range.value.preset"
+        @query="changeRange"
+      />
+    </template>
     <template #filters><slot name="filters" /></template>
   </TrendSurface>
 </template>

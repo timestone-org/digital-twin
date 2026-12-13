@@ -24,6 +24,7 @@ export type TrendCutEnd = 'earlier' | 'later'
 
 /** 勾选清单里的一项。 */
 export interface TrendItem {
+  sourceId?: string
   key: string
   label: string
   /** 量纲，同量纲共用一条 Y 轴。 */

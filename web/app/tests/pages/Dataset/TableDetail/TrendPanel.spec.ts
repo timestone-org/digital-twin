@@ -163,7 +163,14 @@ describe('勾选与取数不同步这件事', () => {
     const wrapper = await open()
     await wrapper.findAll('input[type="checkbox"]')[3]?.setValue(true)
     vi.mocked(dataset.getDatasetSeries).mockResolvedValue(
-      series({ series: { a: [], b: [], c: [], d: [] } }),
+      series({
+        series: {
+          a: [],
+          b: [],
+          c: [],
+          d: [{ ts: '2026-08-24T00:00:00.000Z', value: 1 }],
+        },
+      }),
     )
     const query = wrapper
       .findAll('button')
@@ -298,4 +305,69 @@ describe('台账还没取回来时', () => {
     expect(wrapper.find('[data-test="chart"]').exists()).toBe(false)
     expect(wrapper.find('[data-test="deep-link"]').exists()).toBe(false)
   })
+})
+
+it('查询成功但没有点时显示独立空态，一键扩大到最近 30 天', async () => {
+  vi.mocked(dataset.getDatasetSeries).mockResolvedValueOnce(
+    series({ series: { a: [], b: [], c: [] } }),
+  )
+  vi.spyOn(dataset, 'listDatasetRecords').mockResolvedValue({
+    items: [],
+    next: null,
+    has_more: false,
+  })
+  const wrapper = await open()
+  expect(wrapper.text()).toContain('所选时段没有记录')
+  await wrapper.get('[data-test="trend-30d"]').trigger('click')
+  await flushPromises()
+  expect(wrapper.text()).toContain('共 1 个数据点')
+  expect(wrapper.text()).not.toContain('所选时段没有记录')
+})
+
+it('末条记录时间对齐后包含它本身，并保留已选列', async () => {
+  const ts = '2026-08-24T06:25:40.000Z'
+  vi.mocked(dataset.getDatasetSeries).mockResolvedValueOnce(
+    series({ series: { a: [], b: [], c: [] } }),
+  )
+  vi.spyOn(dataset, 'listDatasetRecords').mockResolvedValue({
+    items: [
+      {
+        ts,
+        row_id: 'r',
+        computed: {},
+        values: {},
+        compute_error: null,
+        overrides: null,
+        samples: null,
+        source: 'manual',
+        created_at: ts,
+        updated_at: ts,
+        created_by_name: null,
+      },
+    ],
+    next: null,
+    has_more: false,
+  })
+  const wrapper = await open()
+  await wrapper.get('[data-test="trend-last"]').trigger('click')
+  await flushPromises()
+  expect(
+    vi.mocked(dataset.getDatasetSeries).mock.calls.at(-1)?.slice(1, 3),
+  ).toEqual([
+    ['a', 'b', 'c'],
+    { since: '2026-08-23T06:26:00.000Z', until: '2026-08-24T06:26:00.000Z' },
+  ])
+  expect(wrapper.text()).toContain('共 1 个数据点')
+})
+
+it('末条记录查询失败时不误判为从未录入', async () => {
+  vi.mocked(dataset.getDatasetSeries).mockResolvedValue(
+    series({ series: { a: [], b: [], c: [] } }),
+  )
+  vi.spyOn(dataset, 'listDatasetRecords').mockRejectedValue(
+    new Error('timeout'),
+  )
+  const wrapper = await open()
+  expect(wrapper.text()).toContain('暂时无法读取最近记录')
+  expect(wrapper.find('[data-test="trend-last"]').exists()).toBe(false)
 })

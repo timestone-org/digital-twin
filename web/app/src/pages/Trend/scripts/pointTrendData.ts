@@ -22,6 +22,7 @@ export function toTrendItem(point: CollectPoint): TrendItem {
   const mark = point.archive_enabled ? '' : ' · 当前未记录历史'
   return {
     key: point.node_key,
+    sourceId: point.source_id,
     label: `${point.name}${unit}${mark}`,
     unit: point.unit ?? '',
     isDrawable: point.archive_enabled,
@@ -30,14 +31,36 @@ export function toTrendItem(point: CollectPoint): TrendItem {
 }
 
 /** 不同数据源可有同名点，选择和图例用同一身份区分它们。 */
-export function distinctPointLabels(items: readonly TrendItem[]): TrendItem[] {
-  const counts = new Map<string, number>()
-  for (const item of items)
-    counts.set(item.label, (counts.get(item.label) ?? 0) + 1)
+export function distinctPointLabels(
+  items: readonly TrendItem[],
+  sourceName: (id: string) => string,
+): TrendItem[] {
+  const labeled = items.map((item) => {
+    const name = item.sourceId ? sourceName(item.sourceId) : ''
+    return name ? { ...item, label: name + ' / ' + item.label } : item
+  })
+  const shortLabels = disambiguate(labeled, (item) => {
+    const [id = '', code = ''] = item.key.split(':')
+    return id.slice(-6) + ' · ' + code
+  })
+  // 极少数源连短码都相同，保留稳定键以免图例串线。
+  return disambiguate(shortLabels, (item) => item.key)
+}
+
+function disambiguate(
+  items: readonly TrendItem[],
+  suffix: (item: TrendItem) => string,
+): TrendItem[] {
+  const seen = new Set<string>()
+  const duplicates = new Set<string>()
+  for (const item of items) {
+    if (seen.has(item.label)) duplicates.add(item.label)
+    seen.add(item.label)
+  }
   return items.map((item) =>
-    counts.get(item.label) === 1
-      ? item
-      : { ...item, label: `${item.label} · ${item.key}` },
+    duplicates.has(item.label)
+      ? { ...item, label: item.label + ' · ' + suffix(item) }
+      : item,
   )
 }
 

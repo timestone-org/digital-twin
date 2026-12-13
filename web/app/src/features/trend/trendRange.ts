@@ -96,3 +96,13 @@ export function toIsoWindow(window: TrendWindow): {
     until: new Date(window.toMs).toISOString(),
   }
 }
+
+/** 最近一条记录所在的 24 小时窗口，右端向上对齐到下一分钟以包含末条。
+ * @param timestamp 末条记录的 UTC 时刻
+ */
+export function rangeEndingAtRecord(timestamp: string): TrendRangeValue {
+  const minute = 60_000
+  const toMs = (Math.floor(Date.parse(timestamp) / minute) + 1) * minute
+  const { since, until } = toIsoWindow({ fromMs: toMs - 24 * HOUR_MS, toMs })
+  return { preset: TREND_RANGE_CUSTOM, from: since, to: until }
+}

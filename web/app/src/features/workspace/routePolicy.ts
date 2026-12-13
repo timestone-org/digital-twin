@@ -8,6 +8,7 @@ const CACHED_PAGES = new Set([
   'card-editor',
   'modeling-canvas',
   'report-editor',
+  'trend',
 ])
 const STANDALONE_PAGES = new Set([
   'login',
@@ -26,4 +27,15 @@ export function isWorkspaceRoute(route: RouteLocationNormalized): boolean {
 
 export function shouldCacheRoute(route: RouteLocationNormalized): boolean {
   return CACHED_PAGES.has(String(route.name))
+}
+
+/** 同张台账的各分区共用工作页签，路由仍保留最后访问的分区。
+ * @param route 当前业务路由
+ */
+export function workspaceKey(route: RouteLocationNormalized): string {
+  const tableId = route.params['tableId']
+  return typeof tableId === 'string' &&
+    String(route.name).startsWith('dataset-table-')
+    ? '/datasets/' + encodeURIComponent(tableId)
+    : route.path
 }

@@ -17,6 +17,7 @@ import {
 import type {
   CollectHistoryAggregate,
   CollectPoint,
+  CollectSource,
   DatasetSeries,
   DatasetTable,
   DatasetTableSummary,
@@ -173,6 +174,17 @@ beforeEach(() => {
   )
   vi.spyOn(dataset, 'getDatasetTable').mockResolvedValue(detail('t1'))
   vi.spyOn(dataset, 'getDatasetSeries').mockResolvedValue(series())
+  vi.spyOn(dataset, 'listDatasetRecords').mockResolvedValue({
+    items: [],
+    next: null,
+    has_more: false,
+  })
+  vi.spyOn(collect, 'listSources').mockResolvedValue({
+    items: [],
+    total: 0,
+    page: 1,
+    size: 200,
+  })
   vi.spyOn(collect, 'listPoints').mockResolvedValue(pointPage([point()]))
   vi.spyOn(histories, 'fetchPointAggregate').mockResolvedValue(aggregate())
 })
@@ -201,6 +213,7 @@ describe('两个数据源各按各的读码', () => {
     signIn([PERMISSION_CODES.collectView])
     const wrapper = await open()
     expect(vi.mocked(dataset.listDatasetTables)).not.toHaveBeenCalled()
+    expect(dataset.listDatasetRecords).not.toHaveBeenCalled()
     expect(wrapper.find('[role="group"]').exists()).toBe(false)
   })
 
@@ -208,6 +221,8 @@ describe('两个数据源各按各的读码', () => {
     signIn([PERMISSION_CODES.datasetView])
     await open()
     expect(vi.mocked(collect.listPoints)).not.toHaveBeenCalled()
+    expect(collect.listSources).not.toHaveBeenCalled()
+    expect(dataset.listDatasetRecords).toHaveBeenCalledTimes(1)
     expect(vi.mocked(dataset.listDatasetTables)).toHaveBeenCalledTimes(1)
   })
 
@@ -570,4 +585,54 @@ describe('点位那一面的搜索', () => {
     await flushPromises()
     expect(vi.mocked(collect.listPoints).mock.calls.at(-1)?.[0]?.q).toBe('温度')
   })
+})
+
+function source(over: Partial<CollectSource> = {}): CollectSource {
+  return {
+    id: 's1',
+    name: '一号车间 PLC',
+    code: 'plant1',
+    protocol: 'opcua',
+    description: null,
+    endpoint: 'opc.tcp://10.0.0.2:4840',
+    username: null,
+    has_credential: false,
+    options_json: {},
+    read_mode: 'subscribe',
+    poll_interval_ms: 1000,
+    is_enabled: true,
+    point_count: 1,
+    live_point_limit: 1000,
+    runtime: {
+      state: 'online',
+      point_count: 1,
+      error_category: null,
+      error_detail: null,
+      leader_instance: 'c1',
+      updated_at: null,
+    },
+    created_at: '2026-08-01T00:00:00.000Z',
+    updated_at: '2026-08-01T00:00:00.000Z',
+    ...over,
+  }
+}
+
+it('同名点按可读的数据源名称区分，图例不暴露长键', async () => {
+  signIn([PERMISSION_CODES.collectView])
+  vi.mocked(collect.listSources).mockResolvedValue({
+    items: [source(), source({ id: 's2', name: '二号车间 PLC' })],
+    total: 2,
+    page: 1,
+    size: 200,
+  })
+  vi.mocked(collect.listPoints).mockResolvedValue(
+    pointPage([
+      point(),
+      point({ id: 'p2', source_id: 's2', node_key: 's2:p1' }),
+    ]),
+  )
+  const wrapper = await open()
+  expect(wrapper.text()).toContain('一号车间 PLC')
+  expect(wrapper.text()).toContain('二号车间 PLC')
+  expect(wrapper.text()).not.toContain('s1:p1')
 })
