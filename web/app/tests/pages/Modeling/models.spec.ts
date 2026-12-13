@@ -10,10 +10,11 @@ import type {
   ModelingVersion,
   ModelingVersionSummary,
 } from '@dt/contracts'
-import { flushPromises, mount } from '@vue/test-utils'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import * as clipboard from '@/utils/clipboard'
 import * as modeling from '@/api/modeling'
 import * as formulas from '@/api/datasetFormulas'
 import ModelsPage from '@/pages/Modeling/Models/index.vue'
@@ -112,6 +113,7 @@ beforeEach(() => {
   replace.mockReset()
 })
 
+enableAutoUnmount(afterEach)
 afterEach(() => {
   vi.restoreAllMocks()
 })
@@ -594,6 +596,41 @@ describe('绑公式弹窗', () => {
     option?.click()
     await flushPromises()
   }
+
+  it.each(['重复列', '含 空格'])(
+    '注册预览形参不合法或重名时回退入口键 %s',
+    async (label) => {
+      stub([version()], [])
+      const item = detailed()
+      for (const input of item.signature.inputs) input.label = label
+      vi.spyOn(modeling, 'getModelingVersion').mockResolvedValue(item)
+      signIn([
+        PERMISSION_CODES.modelingView,
+        PERMISSION_CODES.modelingPublish,
+        PERMISSION_CODES.datasetManage,
+      ])
+      const copy = vi.spyOn(clipboard, 'copyText').mockResolvedValue(true)
+      const wrapper = open()
+      await flushPromises()
+      await wrapper.get('button[aria-label="详情"]').trigger('click')
+      await flushPromises()
+      await wrapper.get('[aria-label="复制台账公式"]').trigger('click')
+      expect(copy).toHaveBeenCalledWith(
+        expect.stringContaining('{temp}, {shift}'),
+      )
+    },
+  )
+
+  it('复制已选台账公式保留列形参花括号', async () => {
+    mockFormula()
+    const copy = vi.spyOn(clipboard, 'copyText').mockResolvedValue(true)
+    const wrapper = await openBind(true)
+    await pickFormula('predict_power')
+    await wrapper.get('[aria-label="复制台账公式"]').trigger('click')
+    expect(copy).toHaveBeenCalledWith(
+      "PREDICT('predict_power', {进气温度}, {运行班次})",
+    )
+  })
 
   it('可按编码选已有公式，首次绑定成功后根据绑定回执关闭弹窗', async () => {
     mockFormula()

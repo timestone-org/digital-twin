@@ -126,3 +126,28 @@ it('没有任何工作流和没有训练历史显示各自空态，只读账号�
     viewer.findAll('button').some((item) => item.text() === '开始训练'),
   ).toBe(false)
 })
+
+it('成功记录等待封存完成后自动出现版本采用入口', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+  try {
+    vi.mocked(modeling.listModelingRunHistory).mockResolvedValueOnce({
+      ...history,
+      items: [
+        {
+          ...frozen(),
+          status: 'succeeded',
+          publication_status: 'pending',
+          published_version_id: null,
+        },
+      ],
+    })
+    const wrapper = open()
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('用于房间预测')
+    await vi.advanceTimersByTimeAsync(5000)
+    await flushPromises()
+    expect(wrapper.text()).toContain('用于房间预测')
+  } finally {
+    vi.useRealTimers()
+  }
+})

@@ -16,6 +16,7 @@ import PermGuard from '@/components/PermGuard.vue'
 import { postprocessText } from '../scripts/postprocessText'
 import SignatureTable from './SignatureTable.vue'
 
+import { KEY_PATTERN } from '@/pages/Dataset/scripts/datasetKey'
 import PredictFormula from './PredictFormula.vue'
 
 const props = defineProps<{
@@ -45,9 +46,22 @@ const fingerprint = computed(() =>
 )
 
 /** 注册出来的公式体长什么样。⚠ 形参顺序 = 入口契约的顺序，位置天然对齐。 */
-const parameters = computed(() =>
-  inputs.value.map((item) => `{${item.label || item.key}}`),
-)
+const parameters = computed(() => {
+  if (!inputs.value.length) return props.version?.feature_keys ?? []
+  const chosen = inputs.value.map(({ label, key }) =>
+    label && KEY_PATTERN.test(label) ? label : key,
+  )
+  const seen = new Set<string>()
+  const duplicates = new Set<string>()
+  for (const name of chosen) {
+    if (seen.has(name)) duplicates.add(name)
+    seen.add(name)
+  }
+  return inputs.value.map(({ key }, i) => {
+    const name = chosen[i] ?? key
+    return duplicates.has(name) ? key : name
+  })
+})
 
 watch(
   () => props.version,
@@ -150,7 +164,7 @@ watch(
             </template>
           </DtInput>
           <PredictFormula
-            :code="fxCode || '公式标识'"
+            :code="fxCode.trim() || '公式标识'"
             :parameters="parameters"
           />
         </section>

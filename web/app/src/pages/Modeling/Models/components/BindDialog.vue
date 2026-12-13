@@ -165,7 +165,11 @@ function submit(): void {
             }}
           </li>
         </ol>
-        <PredictFormula :code="fxCode || '公式编码'" :parameters="parameters" />
+        <PredictFormula
+          :code="fxCode || '公式编码'"
+          :parameters="parameters"
+          :expression="selected?.expression"
+        />
       </section>
       <p
         v-if="choice.loading.value"

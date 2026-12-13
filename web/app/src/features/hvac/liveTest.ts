@@ -94,23 +94,48 @@ export function toRecommendReadings(
   return out
 }
 
+function inPreviousMinute(age: number) {
+  return age > 0 && age <= 60_000
+}
+
+function manualOverrides(
+  reading: ModelPredictReadings,
+  original: AcUnitReadingValues,
+) {
+  const overrides: ModelPredictReadings = {}
+  for (const key of LIVE_READING_KEYS) {
+    const value = reading[key]
+    if (value != null && value !== original[key]) overrides[key] = value
+  }
+  return overrides
+}
+
 /** 为仍使用实测值的机组保留采样时间。 */
 export function withSampleTimes(
   readings: Record<string, ModelPredictReadings>,
   draft: ReadingDraft,
   units: readonly AcUnitLiveReading[],
+  at: string | null | undefined,
 ): Record<string, ModelPredictReadings> {
   const timed = { ...readings }
   for (const unit of units) {
     const reading = readings[unit.serial]
-    if (reading && unit.sampled_at && !isDraftEdited(draft, [unit])) {
+    if (!reading || !unit.sampled_at) continue
+    if (!isDraftEdited(draft, [unit])) {
       timed[unit.serial] = {
         ...reading,
         sampled_at: unit.sampled_at,
         ...(unit.raw_values ? { raw_values: { ...unit.raw_values } } : {}),
         ...(unit.raw_sampled_at ? { raw_sampled_at: unit.raw_sampled_at } : {}),
       }
+      continue
     }
+    const age = Date.parse(at ?? '') - Date.parse(unit.sampled_at)
+    if (inPreviousMinute(age)) continue
+    // 手动值没有采样时间，不能让同机未修改的过期读数随之进入试算。
+    const overrides = manualOverrides(reading, unit.readings)
+    if (Object.keys(overrides).length) timed[unit.serial] = overrides
+    else delete timed[unit.serial]
   }
   return timed
 }

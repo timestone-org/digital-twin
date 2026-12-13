@@ -56,6 +56,7 @@ async function open() {
 it('历史回放携带关机时刻及整组机号，并展示同组合证据', async () => {
   const call = vi.spyOn(hvac, 'predictShutdownLoss').mockResolvedValue(outcome)
   const { wrapper, submit, select } = await open()
+  expect(wrapper.text()).not.toContain('历史回看')
   expect(submit.attributes('disabled')).toBeDefined()
   await select('B')
   await select('A')
@@ -64,13 +65,13 @@ it('历史回放携带关机时刻及整组机号，并展示同组合证据', a
   await flushPromises()
   expect(call).toHaveBeenCalledWith(
     model().id,
-    { running_set: ['A', 'B'], lookback_days: 7, at: STAMP },
+    { running_set: ['A', 'B'], at: STAMP },
     expect.any(AbortSignal),
   )
   expect(wrapper.text()).toContain('14.0 分钟')
   expect(wrapper.text()).toContain('失标样本 4 条')
   expect(wrapper.text()).not.toContain('完整 5 分钟趋势不可用')
-  wrapper.getComponent(DtNumberInput).vm.$emit('update:modelValue', 8)
+  wrapper.getComponent(DtDateTimeInput).vm.$emit('update:modelValue', '')
   await flushPromises()
   expect(wrapper.text()).not.toContain('14.0 分钟')
 })
@@ -101,7 +102,6 @@ it('手工读数区分合法零值和缺测，只显示实际采用的工作流�
     model().id,
     {
       running_set: ['A'],
-      lookback_days: 7,
       readings: { A: { workshop_temp_avg: 0 } },
     },
     expect.any(AbortSignal),

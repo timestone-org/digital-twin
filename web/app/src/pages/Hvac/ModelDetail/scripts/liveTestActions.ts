@@ -133,7 +133,7 @@ async function runRecommend(
   const live = state.readings.value
   const at = live ? (live.prediction_at ?? live.as_of) : state.manualAt.value
   const body = {
-    readings: withSampleTimes(readings, state.draft.value, units),
+    readings: withSampleTimes(readings, state.draft.value, units, at),
     ...(state.comparisonUnits.value.length
       ? { comparison_units: [...state.comparisonUnits.value] }
       : {}),
@@ -143,7 +143,7 @@ async function runRecommend(
   await fetcher.run(() => hvac.recommendWithAcModel(found.id, body), {
     ok: (got) => {
       state.result.value = got
-      state.resultBlind.value = Object.keys(readings).length === 0
+      state.resultBlind.value = Object.keys(body.readings).length === 0
       state.appliedReadings.value = JSON.stringify(readings)
       state.resultEdited.value =
         edited ||

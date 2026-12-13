@@ -9,6 +9,7 @@ import type {
   DashboardNodePayload,
   DashboardPayload,
 } from '@dt/contracts'
+import { registerBuiltinModules } from '@dt/modules'
 import { useToast } from '@dt/ui'
 
 import * as dashboardApi from '@/api/dashboard'
@@ -283,6 +284,72 @@ describe('加载', () => {
 })
 
 describe('保存', () => {
+  it('派生槽仍依赖失效点位时禁止自动改接到补位行', async () => {
+    registerBuiltinModules()
+    const node = {
+      ...twinNode([
+        { ...missingBinding, fieldKey: 'feedValues[0].text' },
+        { ...liveBinding, fieldKey: 'feedValues[1].text' },
+        {
+          ...liveBinding,
+          id: 'derived',
+          fieldKey: 'feedValues[1].level',
+          sourceKind: 'computed',
+          nodeKey: null,
+          computeJson: { op: 'sum', inputs: ['feedValues[0].text'] },
+        },
+      ]),
+      moduleType: 'info-feed',
+    }
+    vi.spyOn(dashboardApi, 'getDashboard').mockResolvedValue({
+      ...payload('d1'),
+      nodes: [node],
+    })
+    const replace = vi
+      .spyOn(dashboardApi, 'replaceLayout')
+      .mockRejectedValue(sourceError())
+    const doc = useDashboardDoc()
+    await doc.load('d1')
+    await doc.save({ expectedVersion: 1, nodes: toLayoutInput([node]) })
+    expect(replace).toHaveBeenCalledTimes(1)
+    expect(doc.error.value).toContain('派生')
+  })
+
+  it('解除信息流唯一首行后重排其余行和派生引用', async () => {
+    registerBuiltinModules()
+    const first = { ...missingBinding, fieldKey: 'feedValues[0].text' }
+    const last = { ...liveBinding, fieldKey: 'feedValues[1].text' }
+    const derived: BindingPayload = {
+      ...last,
+      id: 'computed',
+      fieldKey: 'feedValues[1].level',
+      nodeKey: null,
+      sourceKind: 'computed',
+      computeJson: { op: 'sum', inputs: ['feedValues[1].text'] },
+    }
+    const node = {
+      ...twinNode([first, last, derived]),
+      moduleType: 'info-feed',
+    }
+    vi.spyOn(dashboardApi, 'getDashboard').mockResolvedValue({
+      ...payload('d1'),
+      nodes: [node],
+    })
+    const replace = vi
+      .spyOn(dashboardApi, 'replaceLayout')
+      .mockRejectedValueOnce(sourceError())
+      .mockResolvedValueOnce(payload('d1', 2))
+    const doc = useDashboardDoc()
+    await doc.load('d1')
+    await doc.save({ expectedVersion: 1, nodes: toLayoutInput([node]) })
+    const saved = replace.mock.calls[1]?.[1].nodes[0]?.bindings
+    expect(saved?.map((b) => b.field_key)).toEqual([
+      'feedValues[0].text',
+      'feedValues[0].level',
+    ])
+    expect(saved?.[1]?.compute_json?.['inputs']).toEqual(['feedValues[0].text'])
+  })
+
   it('解除已失效的旧点位绑定后，同版本保存其它修改并提示用户', async () => {
     const loaded = {
       ...payload('d1', 7),
