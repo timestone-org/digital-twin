@@ -1,12 +1,6 @@
-# 助手向用户提问：给选项，不要让人打字
+# 助手的结构化提问
 
-助手需要用户拿主意时，现在的做法是**在正文里问一句**，然后等用户打字回答。
-两个问题：用户得自己把选项想出来；他打的字与模型心里的候选常常对不上，于是
-再问一轮。本文把这件事改成**结构化提问 + 前端出选项**。
-
-三条支柱不动（工具两侧分派、POST+SSE 客户端驱动、技能渐进披露）。
-
----
+助手用客户端工具 `user.ask` 展示选项，允许用户选择、按需补充文字或取消。浏览器返回回执后才继续对话。取消不代表同意执行任何操作。
 
 ## 1. 一个工具就够：`user.ask`
 
@@ -78,11 +72,6 @@ user.ask(
 
 ---
 
-## 4. 分工
+## 4. 实现位置
 
-| PR | 范围 |
-|---|---|
-| A | `server/services/ai-assistant/**`：工具规格、按工作面选工具时恒带上它、提示词与技能正文 |
-| B | `web/**`：内建客户端工具、提问桥、`AiAskCard.vue`、时间线条目、输入框门禁 |
-
-⚠ 顺序：两边可并行，但工具名与参数形状以本文 §1 为准，逐字对齐。
+[客户端工具声明](../server/services/ai-assistant/src/ai_assistant/apps/chat/services/tools/providers/client_specs/core.py)定义问题和选项形状，[提问卡片](../web/app/src/components/ai/AiAskCard.vue)处理用户输入。回执按[助手上下文](../server/services/ai-assistant/CONTEXT.md)记录。

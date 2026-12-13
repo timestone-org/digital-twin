@@ -7,7 +7,7 @@
 
 ```bash
 cd server/services/ai-assistant
-uv run alembic upgrade head          # 建 assistant schema 与三张表
+uv run alembic upgrade head          # 升级 assistant schema
 uv run ai-assistant                  # 起服务，默认 8006
 ```
 
@@ -19,9 +19,8 @@ uv run ai-assistant                  # 起服务，默认 8006
 
 ## 它不做什么
 
-- 不直连别的服务的 schema。业务数据一律经 platform 的 HTTP 面拿。
-- 改画布的工具在**浏览器**里执行。除实时绑定可在先告知用户后调用
-  `dashboard.save` 外，落库仍由用户自己确认。
+- 不直连别的服务的 schema。业务配置和知识检索分别通过平台与知识库的授权 HTTP 接口读取。
+- 改画布的工具在浏览器执行。草稿默认由用户保存。用户明确要求保存，或实时绑定需要落库时，可按[保存边界](../../../docs/adr/0023-助手改画布的工具在浏览器里执行.md)调用 `dashboard.save`。首次调用前须告知会保存整份草稿。
 - 不在公开大屏上出现。那是全站唯一的匿名面，不给它接模型。
 
 ## 导出 openapi
