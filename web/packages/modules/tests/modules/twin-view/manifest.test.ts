@@ -27,6 +27,10 @@ function groupOf(key: string): string | undefined {
 }
 
 describe('孪生清单的声明', () => {
+  it('异步组件未就绪时的场景提示由清单提供', () => {
+    expect(manifest.loadingTitle).toBe('正在准备场景…')
+  })
+
   it('3D 画布自己就是整块内容，不套卡片框', () => {
     expect(manifest.type).toBe('twin-view')
     expect(manifest.category).toBe('孪生')

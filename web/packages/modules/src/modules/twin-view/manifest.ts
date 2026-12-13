@@ -22,6 +22,7 @@ export default defineModule({
   description:
     '3D 数字孪生模块，用于在模型中呈现部件、锚点、信息牌、箭头和能量流。场景文档由孪生编辑器维护；属性面板仅配置标题及运行态工具，平面流程或接线图应选择 2D 孪生。八个实体钉定的数组绑定槽按归一化文档顺序关联数据，部件状态效果与状态染色独立取数，未绑定行不会改变后续实体索引。部件点击发送以稳定部件 id 为值的 `click` 事件。',
   displayName: '数字孪生',
+  loadingTitle: '正在准备场景…',
   category: '孪生',
   icon: 'building',
   keywords: ['twin', 'luansheng', '孪生', '三维', '3d', '模型'],

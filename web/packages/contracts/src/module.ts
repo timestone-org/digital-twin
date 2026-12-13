@@ -433,6 +433,8 @@ export interface ModuleManifest {
   replacedBy?: string
   /** ⚠ 只在编辑器画布生效，运行时绝不读取。 */
   preview?: ModulePreview
+  /** 运行页等待异步渲染组件时的提示；省略时不显示。 */
+  loadingTitle?: string
   /**
    * 异步加载真正的渲染组件。
    * ⚠ 必须异步：不打开孪生模块的大屏不该为 three.js 付首屏包体。

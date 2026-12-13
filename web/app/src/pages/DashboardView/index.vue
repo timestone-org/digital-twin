@@ -93,8 +93,9 @@ installDashboardSeries({
   seriesEpoch: useSeriesEpoch(),
 })
 
-provide('dt.moduleLoading', (type: string) =>
-  type === 'twin-view' ? '正在准备场景…' : '',
+provide(
+  'dt.moduleLoading',
+  (type: string) => getManifest(type)?.loadingTitle ?? '',
 )
 const selected = shallowRef<TableEvidence | null>(null)
 function closeEvidence() {
