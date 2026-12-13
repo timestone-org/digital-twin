@@ -93,3 +93,5 @@ bearer_token_env_var = "DIGITALTWIN_API_KEY"
 - `dashboard_preview` 可传 `focus_node_id`、`diagnostics=true` 和临时 `changes`。补丁形如 `{"expected_version":21,"edits":[{"node_id":"<UUID>","set_config":{"gridColor":"#218dbb"}}]}`。基础版本须为实读值。返回候选 PNG、基础版本、字段差异和诊断；不会推进版本。配置仅合并指定顶层键，数组作为单个值替换。可选 geometry 支持位置、尺寸、图层及显隐。
 - 确定候选后，`platform_write` 调用 `design.apply_node_edits`，body 传同一 changes，并生成一次 UUID 作为 `idempotency_key`。回包丢失时，用 `design.read_edit_receipt` 按大屏 ID 和原 `command_id` 查回执；未查到时允许同键原参数重发。回执标记曾提交的版本，最新状态需读取结构核对。同键异参及过期基础版本是两种不同冲突。既有操作的恢复策略逐项见详情中的 recovery。
 - 视觉检查报告越界、疑似遮挡、文本溢出和素材故障。用 `intentional_overlaps` 中的 covered / covering 节点 ID 对排除已知叠放。对指定节点启用 `probe_bindings=true` 通过账号原有业务权限核对前八项绑定，并明确是否截断。点位样本取最近归档，不能证明实时通道健康；静态配置模块可以没有绑定。
+
+预览的文档读取与可选绑定核对共用 4 秒，浏览器渲染最多 17 秒。文档读取超时则预览失败。可选核对超时时仍返回截图，`binding_status.state` 为 `timeout`，`truncated` 为 true，并保留已完成的槽位。历史点位从 `detail_json.node_key` 读取，缺失的键标记为 `invalid_node_key`。
