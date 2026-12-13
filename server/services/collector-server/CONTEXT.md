@@ -2,7 +2,7 @@
 
 采集运行时：唯一持有现场连接的进程。按采集计划建会话、订阅采样、写实时快照与历史归档，并执行来自 platform 的浏览与读写命令。数据在 `collect` schema，写独占（[ADR-0003](../../../docs/adr/0003-一库多schema且写独占读放行.md)）。切线与驱动分层见 [ADR-0001](../../../docs/adr/0001-采集运行时独立成服务而配置面留在平台.md)。
 
-⚠ 与 platform 之间的四条线形口径（计划、命令信封、快照键、运行态列名）**不在本服务里声明**，两侧 import `domain/collectwire` 的同一份（ADR-0001）。本服务只留传输实现与驱动适配。
+采集计划、命令信封、快照键与运行态列名共用 [`domain/collectwire`](../../domain/collectwire/README.md#内容)。采集器负责传输实现与驱动适配，配置面的校验规则见[平台上下文](../platform-server/CONTEXT.md)。
 
 ---
 
@@ -40,17 +40,11 @@
 
 ## 3. 驱动接口
 
-签名逐条照 [`COLLECT_DESIGN.md` §4.1](../../../docs/COLLECT_DESIGN.md)。两处与设计文档的字面差异，都是被闸门逼出来的、语义不变：
+[驱动协议](src/collector_server/apps/collect/drivers/base.py)定义能力、连接、点位登记、订阅、轮询、写入和分页浏览。[注册表](src/collector_server/apps/collect/drivers/registry.py)装配 OPC UA、只读 Modbus TCP 和只读 HTTP JSON 驱动。
 
-| 设计文档 | 本仓实现 | 为什么 |
-|---|---|---|
-| `capabilities.supports_subscribe` | `capabilities.is_subscribe_supported` | 命名闸要求布尔带 `is_/has_/should_` 前缀（`browse` / `write` 同理） |
-| （未列） | `load_points(points)` | 轮询模式不订阅，而 `read_many` / `write` 只认已登记的 `point_code`。这不是给未来协议预留的字段，是 OPC UA 今天就需要的能力 |
-| `fingerprint()` | （不实现） | 重连判据在计划层：supervisor 比较 `without_points(旧) != without_points(新)`，驱动不参与。留一个没人调用的指纹方法只会让人以为重连靠它 |
+运行时按能力选择订阅或轮询。轮询前用 `load_points` 登记点位，`read_many` 和 `write` 按编码寻址。浏览分页与游标释放见[采集设计](../../../docs/COLLECT_DESIGN.md#52-接口)。
 
-计划到驱动那一步的换手在 `apps/collect/plan/adapt.py`：`to_connection` / `specs_of` / `without_points`。**共享的计划形状上不许挂驱动方法**——那会让协议知识出现在协议无关的那一侧。
-
-**不为未来协议预留字段。** 接口只覆盖 OPC UA 已经需要的能力；第二个驱动进来时按实测差异改接口——那时有两个实现可以互相校验，改漏了会编译失败。
+计划通过 [adapt.py](src/collector_server/apps/collect/plan/adapt.py) 转换成连接与点位定义。共享计划只携带跨进程配置，协议操作保留在驱动内部。
 
 ## 4. 关停顺序
 
@@ -103,8 +97,8 @@ HTTP 为只读 JSON 采集，支持常用认证与同响应多个 JSON Pointer �
 |---|---|
 | Modbus TCP 之外的新 PLC 驱动 | 首个 PLC 直连协议限定为只读 Modbus TCP（ADR-0056） |
 | 业务 HTTP 面 | 配置面留在 platform，这里只有探针 |
-| 归档的 continuous aggregate | 先让原始表跑起来，聚合查询直接扫原始表（COLLECT_DESIGN §8） |
-| 按点位的保留期执行 | 全局压缩策略在迁移里，按点位的清理归 `platform-worker` 夜间批处理——迁移里禁止回填与删数据 |
+| 归档的 continuous aggregate | 先让原始表跑起来，聚合查询直接扫原始表（COLLECT_DESIGN §6） |
+| 按点位的保留期执行 | 压缩与保留期分开。点位配置影响台账回填下界，`platform-worker` 尚未按点位自动删除历史，详见[归档表](../../../docs/COLLECT_DESIGN.md#6-归档表) |
 | 采集侧的 consumer group | 单活租约已经保证单消费者 |
 | 命令总线的 `validate` 动作 | 线上已有这个动作（platform 会发），本服务一期不实现，回 `unknown_action`；发起方据此记「未校验」而不是「通过」（ADR-0001）。实现集是 `SUPPORTED_ACTIONS`，它是 `collectwire.ACTIONS` 的真子集 |
 | 直接推 WebSocket | 只写 Redis 快照，推送归 `platform-publisher`（ADR-0005） |
@@ -125,7 +119,7 @@ HTTP 为只读 JSON 采集，支持常用认证与同响应多个 JSON Pointer �
 | `compress_segmentby = 'source_id, point_code'` | 21.56× 压缩，且按点位删除退化成丢弃整段、零解压。**永远不要从段键里拿掉 `point_code`** |
 | 主键 `(source_id, point_code, ts)` | Timescale 要求分区列进每个唯一约束；这个键一物三用——幂等去重 / 主查询索引 / 分区约束 |
 
-压缩策略是 `add_compression_policy(…, INTERVAL '7 days')`：热区盖住迟到数据，比它更老的块自动压缩。**保留期不设**——静默删历史是不可逆的，按点位的清理归 `platform-worker`（COLLECT_DESIGN §6）。
+压缩策略是 `add_compression_policy(…, INTERVAL '7 days')`：热区盖住迟到数据，比它更老的块自动压缩。**迁移不设全局保留期**。按点位的处理边界见 §7。
 
 ⚠ 归档表里**不加 `protocol` 列**：它会破坏段键，而协议是数据源的属性，查得到，不必在每一行里重复。
 ⚠ 建表要求库里能装 `timescaledb` 扩展（迁移里 `CREATE EXTENSION IF NOT EXISTS`）。装不上就该响亮失败——退化成一张普通大表要等到几亿行才会被发现。

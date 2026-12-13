@@ -1,7 +1,7 @@
 # 数据采集与归档 — 设计
 
 > 采集运行时在 `collector-server`，配置面在 `platform-server/apps/collect`（[ADR-0001](adr/0001-采集运行时独立成服务而配置面留在平台.md)）。
-> 多协议靠驱动适配器，归档在协议无关侧（[ADR-0011](adr/0011-采集按驱动适配器分协议而采集计划保持协议无关.md)）。
+> 多协议通过驱动适配，归档使用统一的采样格式。
 > 已实现 OPC UA、只读 Modbus TCP 与 HTTP JSON；PLC 直连边界见 ADR-0056 与
 > [PLC_COLLECTION.md](PLC_COLLECTION.md)。
 > HTTP 接口的接入步骤与运行时允许清单见 [HTTP_COLLECT_GUIDE.md](HTTP_COLLECT_GUIDE.md)。
@@ -95,31 +95,11 @@ PLC 直连的只读与负载边界见 [PLC_COLLECTION.md](PLC_COLLECTION.md)：M
 显式填写须与解码类型相符。更新和 CSV 导入已有编码时，未提交的类型保持原值；
 改变解码类型需同时更新数据类型。配置面在提交现场寻址校验前检查这两项，写入时再按锁定的记录核对。
 
-新代码单元。端口 **8007**，schema **`collect`**，环境变量前缀 **`COLLECT_`**，
-无业务 HTTP 面（只有 `/health` 与 `/ready` 探针）。骨架照 `opcua-server` 抄
-（`settings.py` / `container.py` / `app.py` / `__main__.py` 四件套）。
+端口 **8007**，schema **`collect`**，环境变量前缀 **`COLLECT_`**。HTTP 只提供 `/api/v1/collector/health` 与 `/api/v1/collector/ready` 两个探针。
 
 ### 4.1 驱动接口
 
-```python
-# apps/collect/drivers/base.py
-class Driver(Protocol):
-    """一种协议的实现。协议知识只允许存在于本接口的实现里。"""
-
-    capabilities: DriverCapabilities        # supports_subscribe / supports_browse / supports_write
-
-    async def connect(self) -> None
-    async def disconnect(self) -> None
-    async def healthcheck(self) -> None                     # 心跳探针，抛异常即判断线
-    async def subscribe(self, points, on_value: ValueSink) -> SubscribeResult
-    async def unsubscribe(self, point_codes: Sequence[str]) -> int
-    async def read_many(self, point_codes) -> list[Sample]
-    async def write(self, point_code: str, value: object) -> None
-    async def browse(self, parent: str | None) -> list[BrowseItem]  # 完整小目录，超限明确失败
-    async def browse_page(self, parent, *, limit=200, continuation_token=None) -> BrowsePage
-    async def release_browse(self, continuation_token: str) -> None
-    def classify_error(self, error: BaseException) -> ErrorCategory
-```
+完整签名见 [Driver 与 DriverCapabilities](../server/services/collector-server/src/collector_server/apps/collect/drivers/base.py)。`load_points` 登记点位编码和寻址串，返回可读点位数。按 `is_subscribe_supported`、`is_browse_supported`、`is_write_supported` 分别判断能力。大目录使用 `browse_page` 续读，并用 `release_browse` 释放未消费的游标。
 
 ```python
 ValueSink = Callable[[str, object, int, Quality], None]     # (point_code, value, ts_ms, quality)
@@ -132,7 +112,7 @@ Sample = tuple[object, int, Quality]
   只要有一个 `await`，事件循环当场被压垮。参考实现在这里踩过，注释写死了这条。
 - **`browse` 不支持时抛 `BrowseNotSupported`，不返回空列表。** 空列表与"这台设备确实没有点位"
   分不开，会让配置界面静默摆出一棵空树。
-- **`capabilities.supports_subscribe` 为假时，运行时自动降级为轮询**，
+- **`capabilities.is_subscribe_supported` 为假时，运行时自动降级为轮询**，
   轮询循环由运行时提供，不由每个驱动各写一遍。
 - **驱动内部就要把协议特有信息决断掉**：取哪个时间戳、状态码映射到哪一档，
   理由写在驱动里。管道侧只看得到干净的四元组，信息在哪一步丢的必须在驱动里查得到。
@@ -145,20 +125,21 @@ apps/collect/
 │   ├── base.py          Driver 协议、Sample、BrowseItem、DriverCapabilities、异常
 │   ├── registry.py      protocol -> 驱动工厂；新增协议只在这里加一行
 │   ├── opcua/           OPC UA 驱动（asyncua 只许出现在这个目录里）
+│   ├── http/            只读 HTTP JSON 驱动
 │   └── modbus_tcp/      只读 PLC 驱动（pymodbus 只许出现在这个目录里）
 ├── runtime/
 │   ├── supervisor.py    租约选主 + 计划比对 + 收敛（哪些连接该活着）
 │   ├── session.py       单个数据源的一生：连→订阅/轮询→心跳→退避→拆
 │   ├── sink.py          buffer/archive_buffer 的原子交换与定期落 Redis
-│   └── poller.py        supports_subscribe 为假时的通用轮询循环
+│   └── poller.py        is_subscribe_supported 为假时的通用轮询循环
 ├── archive/
 │   ├── buffer.py        Redis Stream 生产端
 │   └── writer.py        Stream → TimescaleDB，先写库成功再 XDEL
 ├── plan/
 │   ├── client.py        从 platform 拉全量计划（HTTP，5s 超时）
 │   └── store.py         本地缓存 + 版本比对
-├── bus/consumer.py      命令总线消费端（browse / browse_subtree / read / write）
-└── models/, migrations/ collect schema
+├── bus/consumer.py      命令总线消费端（浏览、证书发现、读与写）
+└── models/             collect schema 的模型，迁移在服务根目录 migrations/
 ```
 
 **`asyncua` 只许出现在 `drivers/opcua/` 下**，由结构闸守住——这是"协议知识不外泄"这条
@@ -248,7 +229,7 @@ TimescaleDB collect.point_history
   重新启用后的值由新建立的会话现产，点位清单则随计划从库里重新下发。
 - **拿不到计划时空转并响亮告警，不许用过期缓存猜**（ADR-0001）。
   用错的计划采数据比不采更糟：它会写出看似正常的错误历史。
-- 启动时做一次工控网可达性自检，**连不通就响亮失败**（ARCHITECTURE §7）。
+- 启动时对支持探测的来源做 TCP 自检，不可达记录 `plant_unreachable`。实际连接状态仍由采集会话上报（ARCHITECTURE §7）。
 
 **滚动发布。** 先部署可空的运行态上报顺序列，再升级采集副本，确认旧采集写者全部
 退出后再启用新平台发布器。旧二进制仍能用原来的三字段快照和运行态列，但它不会在
@@ -559,8 +540,7 @@ timestamptz 与 interval，喂字符串是当场 `DataError`，对外表现为�
 这一条**假件测不出来**——只断言 SQL 文本的用例会全绿放行，故读侧必须有一条
 对着真库跑的用例（`test_collect_history_archive.py`）。
 
-保留期：全局 Timescale 策略是上限；按点位的 `archive_retention_days` 由
-`platform-worker` 的夜间批处理执行——**迁移里禁止回填数据**。
+[归档迁移](../server/services/collector-server/migrations/versions/2026_08_14_1500-9b7d4e2a61c8_add_point_history_hypertable.py)仅设置压缩策略，没有设置全局自动删除。`archive_retention_days` 约束[台账回填范围](DATASET_DESIGN.md#14-历史回填)，平台 worker 尚未按点位执行清理。若后续启用清理，应使用独立批处理，迁移中禁止回填和清理历史数据。
 批删除有三条硬约束（实测）：谓词必须是字面量数组不能是子查询（否则触发解压元组上限），
 必须带双向有界的 `ts` 范围，且删除后要周期性 `REINDEX`（压缩块上的 DML 会让索引膨胀 29×）。
 
@@ -695,8 +675,7 @@ CSV，而带 BOM 的 UTF-8 CSV 在 Excel 里双击就能开、改完另存回 CS
 
 ## 10. 一期不做
 
-- Modbus TCP 之外的新 PLC 驱动（第二个驱动已按实测差异调整接口，
-  那时有两个实现可以互相校验——现在预留字段是在猜）。
+- Modbus TCP 之外的新 PLC 驱动。
 - 归档的 continuous aggregate（先让原始表跑起来，聚合查询直接扫原始表）。
 - 采集侧的 consumer group（单活租约已经保证单消费者）。
 - 配置页上的历史趋势（点位历史接口已经有了，趋势页另算一件事）。
