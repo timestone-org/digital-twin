@@ -426,7 +426,10 @@ it('修改报告期后将旧试算标记为失效', async () => {
   expect(wrapper.text()).toContain('旧指标')
   await wrapper.get('input[aria-label="报告期"]').setValue('2026-09')
   expect(wrapper.text()).not.toContain('旧指标')
-  expect(wrapper.text()).toContain('配置或报告期已变更，请重新试算')
+  expect(wrapper.get('header').text()).toContain(
+    '配置或报告期已变更，请重新试算',
+  )
+  expect(wrapper.get('main').text()).not.toContain('配置或报告期已变更')
   wrapper.unmount()
 })
 

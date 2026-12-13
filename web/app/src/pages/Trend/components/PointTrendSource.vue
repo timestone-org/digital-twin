@@ -27,6 +27,7 @@ import {
 } from '@dt/ui'
 
 import { useTrendRefresh } from '@/features/trend/useTrendRefresh'
+import PageWarning from '@/components/layout/PageWarning.vue'
 import TrendSurface from '@/components/trend/TrendSurface.vue'
 import { resolveCollectPoint } from '@/api/collectSearch'
 import { useRacedFetch } from '@/composables/useRacedFetch'
@@ -223,12 +224,11 @@ onUnmounted(() => {
       >
         {{ trend.picker.error.value }}
       </DtNotice>
-      <p
+      <PageWarning
         v-if="trend.picker.sourceError.value"
-        class="text-xs text-state-warning"
-      >
-        数据源名称暂不可用，重名点显示短码。
-      </p>
+        title="数据源名称暂不可用"
+        message="名称相同的点位暂用短码区分。"
+      />
       <p v-if="listNote" class="text-xs text-text-disabled">
         {{ listNote }}
       </p>

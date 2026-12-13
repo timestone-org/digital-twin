@@ -12,12 +12,12 @@
 import { computed, onMounted } from 'vue'
 import { RouterView, useRoute } from 'vue-router'
 import { PERMISSION_CODES } from '@dt/contracts'
-import { DtButton, DtNotice, DtPageState, DtTag } from '@dt/ui'
+import { DtButton, DtPageState, DtTag } from '@dt/ui'
 
 import AiDock from '@/components/ai/AiDock.vue'
 import PermGuard from '@/components/PermGuard.vue'
 import type { AppTabItem } from '@/components/layout'
-import { AppShell, AppTabNav } from '@/components/layout'
+import { AppShell, AppTabNav, PageWarning } from '@/components/layout'
 import ColumnFormDialog from './components/ColumnFormDialog.vue'
 import DatasetBackfill from './components/DatasetBackfill.vue'
 import FormulaProposalCard from './components/FormulaProposalCard.vue'
@@ -102,6 +102,15 @@ onMounted(() => {
     back-label="返回台账列表"
   >
     <template #actions>
+      <DtButton
+        v-if="detail.columnsError.value && detail.table.value"
+        size="sm"
+        variant="ghost"
+        icon="refresh-cw"
+        @click="detail.reloadColumns()"
+      >
+        重新读取列
+      </DtButton>
       <PermGuard
         v-if="isColumnsTab && detail.table.value"
         :codes="[PERMISSION_CODES.datasetManage]"
@@ -162,12 +171,11 @@ onMounted(() => {
 
           <DatasetBackfill :table="detail.table.value" />
 
-          <DtNotice v-if="detail.columnsError.value" intent="warning">
-            列已保存，但刷新列清单失败：{{ detail.columnsError.value }}
-            <DtButton size="sm" variant="ghost" @click="detail.reloadColumns()">
-              重试
-            </DtButton>
-          </DtNotice>
+          <PageWarning
+            v-if="detail.columnsError.value"
+            title="列已保存，列清单刷新失败"
+            :message="detail.columnsError.value"
+          />
 
           <AppTabNav :items="tabs" label="台账详情分区" />
 

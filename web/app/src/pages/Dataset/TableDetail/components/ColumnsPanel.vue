@@ -10,6 +10,7 @@
 import { computed } from 'vue'
 import type { DatasetColumn, DatasetTable } from '@dt/contracts'
 import { DtNotice } from '@dt/ui'
+import PageWarning from '@/components/layout/PageWarning.vue'
 
 import ColumnList from './ColumnList.vue'
 import { formatInterval } from '../../scripts/collectSummary'
@@ -52,9 +53,11 @@ const period = computed(() => {
 
 <template>
   <div class="flex min-h-0 flex-col gap-3">
-    <DtNotice v-if="mismatch" intent="warning" icon="alert-triangle">
-      {{ mismatch }}
-    </DtNotice>
+    <PageWarning
+      v-if="mismatch"
+      title="点位列不会自动取数"
+      :message="mismatch"
+    />
     <DtNotice v-else-if="period && hasPointColumn" intent="info">
       {{ period }}
     </DtNotice>

@@ -20,7 +20,7 @@ import type {
   ReportTemplateSummary,
 } from '@dt/contracts'
 import * as api from '@/api/reports'
-import { AppShell } from '@/components/layout'
+import { AppShell, PageWarning } from '@/components/layout'
 import PermGuard from '@/components/PermGuard.vue'
 import { useAsyncList, describeError } from '@/composables/useAsyncList'
 import { useViewMode } from '@/composables/useViewMode'
@@ -258,9 +258,11 @@ async function remove(id: string): Promise<void> {
       </PermGuard>
     </template>
     <div class="flex h-full min-h-0 flex-col gap-4">
-      <DtNotice v-if="runtime === false" intent="warning">
-        定时生成总开关已关闭。规则会保存，开启后才自动运行。
-      </DtNotice>
+      <PageWarning
+        v-if="runtime === false"
+        title="定时生成已暂停"
+        message="定时生成总开关已关闭。规则会保存，开启后才自动运行。"
+      />
       <DtNotice v-if="runtime === true" intent="info">
         定时生成服务已启用。<span
           v-if="!list.loading.value && !list.error.value"
