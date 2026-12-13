@@ -9,13 +9,14 @@ import {
 } from '@/api/pointHistories'
 import { describeError } from '@/composables/useAsyncList'
 import { useRacedFetch } from '@/composables/useRacedFetch'
-import { formatDateTime } from '@/utils/datetime'
+import { formatTimeOfDay, formatDateTime } from '@/utils/datetime'
 import { formatPointValue, qualityLabel } from '../scripts/liveFormat'
 
 const props = defineProps<{ point: CollectPoint }>()
 const row = ref<HistoryPointWire | null>(null)
 const error = ref('')
 const loading = ref(false)
+const queried = ref('')
 const request = useRacedFetch()
 
 async function reload(): Promise<void> {
@@ -33,6 +34,7 @@ async function reload(): Promise<void> {
         error.value = describeError(caught)
       },
       settled: () => {
+        queried.value = formatTimeOfDay()
         loading.value = false
       },
     },
@@ -53,6 +55,9 @@ onBeforeUnmount(request.cancel)
   >
     <div class="flex items-center gap-2">
       <h3 class="m-0 text-sm font-semibold">最近实际归档</h3>
+      <span v-if="queried && !loading" class="text-xs text-text-secondary"
+        >归档查询结果 · 查询于 {{ queried }}</span
+      >
       <DtIconButton
         label="刷新归档记录"
         icon="refresh-cw"

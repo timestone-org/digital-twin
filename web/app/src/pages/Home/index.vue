@@ -7,6 +7,7 @@
  * 表达；落成错误态的话，只管账号的角色一进系统就撞上一片红。
  */
 import {
+  provide,
   defineAsyncComponent,
   watch,
   computed,
@@ -36,6 +37,7 @@ import DashboardGridEmpty from './components/DashboardGridEmpty.vue'
 import ProjectSidebar from './components/ProjectSidebar.vue'
 import { DASHBOARD_PAGE_SIZE } from './scripts/workbenchLoad'
 import WorkbenchToolbar from './components/WorkbenchToolbar.vue'
+import { CARD_IMAGE, createThumbnailCache } from './scripts/thumbnailCache'
 import { useCardActions } from './scripts/useCardActions'
 import { useWorkbench } from './scripts/useWorkbench'
 import { useWorkbenchDialogs } from './scripts/useWorkbenchDialogs'
@@ -59,6 +61,10 @@ const GRID_CLASS =
 
 const auth = useAuthStore()
 const toast = useToast()
+const images = createThumbnailCache()
+provide(CARD_IMAGE, images.load)
+watch(() => auth.user?.id, images.clear, { flush: 'sync' })
+onBeforeUnmount(images.clear)
 const dialogs = useWorkbenchDialogs()
 // 模板与导入弹窗有后续步骤，首次打开后保持宿主挂载。
 const dialogsMounted = ref(false)
@@ -88,10 +94,12 @@ const {
   reloadDashboards,
   selectProject,
 } = useWorkbench()
+watch(selectedProjectId, images.cancelPending)
 
 // 列表请求可能早于首次上传，回执也可能早于卡片挂载。
 const thumbnailVersions = ref(new Map<string, number>())
 const stopWatchingThumbnails = onDashboardThumbnailSaved((dashboardId) => {
+  images.invalidate(dashboardId)
   const versions = thumbnailVersions.value
   versions.set(dashboardId, (versions.get(dashboardId) ?? 0) + 1)
 })
@@ -168,6 +176,8 @@ onMounted(() => {
       <ProjectSidebar
         v-if="canView"
         :projects="projects"
+        :pending="isLoading && !projects.length"
+        :failed="!!error && !projects.length"
         :selected-project-id="selectedProjectId"
         :can-manage="canManage"
         @select="selectProject"
@@ -218,12 +228,14 @@ onMounted(() => {
 
       <template v-else>
         <WorkbenchToolbar
+          v-if="projects.length || (!error && !isLoading)"
           :project="selectedProject"
           :total="dashboardTotal"
           :listed="dashboards.length"
           :matches="matches"
           :page="page"
           :busy="isLoading"
+          :failed="!!error"
           :search="search"
           @submit="submitSearch"
           @update:search="onSearch"
@@ -276,7 +288,7 @@ onMounted(() => {
             <div v-else :class="GRID_CLASS">
               <DashboardCard
                 v-for="(item, index) in visibleDashboards"
-                :key="item.id"
+                :key="(auth.user?.id ?? '') + item.id"
                 class="dt-animate-rise-in"
                 :style="{ animationDelay: cardDelay(index) }"
                 :dashboard="item"

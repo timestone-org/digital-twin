@@ -814,3 +814,50 @@ it('搜索尚未返回时切换项目，取消旧请求并拒绝迟到的结果'
   expect(wrapper.text()).not.toContain('锅炉旧大屏')
   wrapper.unmount()
 })
+
+it('项目请求失败时不把未知数量渲染为空列表或零个大屏', async () => {
+  vi.spyOn(dashboardApi, 'listProjects').mockRejectedValue(new Error('离线'))
+  const wrapper = await render()
+  expect(wrapper.text()).toContain('加载失败')
+  expect(wrapper.text()).not.toContain('暂无项目')
+  expect(wrapper.text()).not.toContain('0 个大屏')
+  wrapper.unmount()
+})
+
+it('清除筛选后复用同版本缩略图', async () => {
+  vi.stubGlobal('IntersectionObserver', undefined)
+  try {
+    stubList()
+    vi.mocked(getDashboardThumbnail).mockReset().mockResolvedValue({
+      dashboardId: 'd1',
+      data: 'data:image/png;base64,AAAA',
+      updatedAt: '',
+    })
+    const wrapper = await render()
+    const search = wrapper.get('[data-test="dashboard-search"]')
+    await search.setValue('不存在')
+    await search.setValue('')
+    await flushPromises()
+    expect(getDashboardThumbnail).toHaveBeenCalledTimes(1)
+    wrapper.unmount()
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})
+
+it('预览路由尚未完成时卡片立即反馈', async () => {
+  stubList()
+  let finish = () => {}
+  push.mockReturnValueOnce(
+    new Promise<void>((resolve) => {
+      finish = resolve
+    }),
+  )
+  const wrapper = await render()
+  await wrapper.get('[data-test="card-preview"]').trigger('click')
+  expect(wrapper.text()).toContain('正在打开大屏')
+  finish()
+  await flushPromises()
+  expect(wrapper.text()).not.toContain('正在打开大屏')
+  wrapper.unmount()
+})

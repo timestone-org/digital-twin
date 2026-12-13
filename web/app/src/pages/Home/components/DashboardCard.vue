@@ -125,7 +125,8 @@ function onCardClick(event: MouseEvent): void {
   >
     <div class="relative">
       <DashboardThumbnail
-        :key="props.thumbnailVersion"
+        :key="dashboard.rowVersion + '-' + props.thumbnailVersion"
+        :version="dashboard.rowVersion + '-' + props.thumbnailVersion"
         :dashboard-id="dashboard.id"
         :has-thumbnail="
           props.thumbnailVersion > 0 || (dashboard.hasThumbnail ?? true)

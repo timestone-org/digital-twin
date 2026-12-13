@@ -201,7 +201,7 @@ const stateUpdatedAt = computed(() =>
         {{ missingGap }} 个没订上
       </span>
       <span v-if="stateUpdatedAt" class="text-text-secondary">
-        状态更新于
+        连接状态上报于
         <span class="text-text-primary">{{ stateUpdatedAt }}</span>
       </span>
       <span
