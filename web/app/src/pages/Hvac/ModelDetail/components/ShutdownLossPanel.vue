@@ -6,13 +6,7 @@ import type {
   AcUnitLiveReading,
   AcUnitReadingValues,
 } from '@dt/contracts'
-import {
-  DtButton,
-  DtCheckbox,
-  DtDateTimeInput,
-  DtNotice,
-  DtNumberInput,
-} from '@dt/ui'
+import { DtButton, DtCheckbox, DtDateTimeInput, DtNotice } from '@dt/ui'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
 import { predictShutdownLoss } from '@/api/hvac'
@@ -33,7 +27,6 @@ const forecast = useRacedFetch()
 const units = ref<AcUnitLiveReading[]>([])
 const selected = ref<string[]>([])
 const at = ref('')
-const days = ref<number | undefined>(7)
 const manual = ref(false)
 const draft = ref<ReadingDraft>({})
 const result = ref<AcShutdownLoss | null>(null)
@@ -47,10 +40,6 @@ const canRun = computed(
   () =>
     selected.value.length > 0 &&
     selected.value.length <= 32 &&
-    days.value !== undefined &&
-    Number.isInteger(days.value) &&
-    days.value >= 1 &&
-    days.value <= 14 &&
     (!manual.value || Object.keys(readings.value).length > 0),
 )
 
@@ -91,10 +80,9 @@ function select(serial: string, value: boolean): void {
 }
 
 async function predict(): Promise<void> {
-  if (!canRun.value || days.value === undefined || pending.value) return
+  if (!canRun.value || pending.value) return
   const body = {
     running_set: [...selected.value],
-    lookback_days: days.value,
     ...(at.value ? { at: at.value } : {}),
     ...(manual.value ? { readings: readings.value } : {}),
   }
@@ -118,7 +106,7 @@ async function predict(): Promise<void> {
 }
 
 watch(
-  [selected, at, days, manual, draft],
+  [selected, at, manual, draft],
   () => {
     forecast.cancel()
     pending.value = false
@@ -173,16 +161,11 @@ onBeforeUnmount(() => {
           @update:model-value="select(unit.serial, $event)"
         />
       </fieldset>
-      <div class="grid gap-3 sm:grid-cols-2">
+      <div class="max-w-md">
         <DtDateTimeInput
           v-model="at"
           label="关机时刻"
           hint="留空使用当前工况，历史时刻读取当时的工况，未来时刻请手动录入房间工况。"
-        />
-        <DtNumberInput
-          v-model="days"
-          label="历史回看（天）"
-          :range="{ min: 1, max: 14, step: 1 }"
         />
       </div>
       <DtCheckbox v-model="manual" label="手动录入房间工况" />

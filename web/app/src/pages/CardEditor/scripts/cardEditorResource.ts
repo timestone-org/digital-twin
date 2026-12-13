@@ -80,7 +80,11 @@ export function acceptSavedCard(
       const received = receivedById.get(node.id)
       if (sent === undefined || received === undefined) return node
       const removed = removedSavedBindings(sent.bindings, received.bindings)
-      const bindings = withoutRemovedBindings(node.bindings, removed)
+      const bindings = withoutRemovedBindings(
+        node.bindings,
+        removed,
+        node.moduleType,
+      )
       return bindings === node.bindings
         ? node
         : { ...node, bindings: [...bindings] }

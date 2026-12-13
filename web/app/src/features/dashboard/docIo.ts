@@ -20,7 +20,10 @@ import {
 } from '@/api/dashboard'
 import { describeError } from '@/composables/useAsyncList'
 import { useRacedFetch } from '@/composables/useRacedFetch'
-import { recoverMissingPointBindings } from './missingPointBindings'
+import {
+  MissingPointDependency,
+  recoverMissingPointBindings,
+} from './missingPointBindings'
 
 /** 版本冲突时给用户看的一句话。 */
 export const VERSION_CONFLICT_MESSAGE =
@@ -127,7 +130,9 @@ async function guarded(
     return saved
   } catch (caught) {
     if (!isCurrent()) return null
-    if (isVersionConflict(caught)) {
+    if (caught instanceof MissingPointDependency) {
+      state.error.value = caught.message
+    } else if (isVersionConflict(caught)) {
       state.conflict.value = VERSION_CONFLICT_MESSAGE
     } else {
       state.error.value = describeError(caught)

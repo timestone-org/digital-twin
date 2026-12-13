@@ -87,6 +87,12 @@ function load(): void {
     },
   })
 }
+function isBusy(run: ModelingRunSummary): boolean {
+  return (
+    run.publication_status === 'pending' ||
+    ['pending', 'running', 'cancelling'].includes(run.status)
+  )
+}
 async function loadRuns(): Promise<void> {
   if (!selected.value) return
   readingRuns.value = true
@@ -96,11 +102,7 @@ async function loadRuns(): Promise<void> {
       ok: (result) => {
         rows.value = result.items
         runError.value = ''
-        poll.sync(
-          result.items.some((item) =>
-            ['pending', 'running', 'cancelling'].includes(item.status),
-          ),
-        )
+        poll.sync(result.items.some(isBusy))
       },
       fail: (caught) => {
         runError.value = describeError(caught)
@@ -162,12 +164,7 @@ onBeforeUnmount(() => {
           size="sm"
           variant="solid"
           intent="primary"
-          :disabled="
-            readingRuns ||
-            rows.some((item) =>
-              ['pending', 'running', 'cancelling'].includes(item.status),
-            )
-          "
+          :disabled="readingRuns || rows.some(isBusy)"
           @click="binding = true"
         >
           绑定工作流并训练

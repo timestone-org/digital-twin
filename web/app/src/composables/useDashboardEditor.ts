@@ -62,7 +62,11 @@ function withoutRemovedPoints(
 ): EditorSnapshot {
   const next = snapshot.map((node) => {
     if (node.bindings.length === 0) return node
-    const bindings = withoutRemovedBindings(node.bindings, removed)
+    const bindings = withoutRemovedBindings(
+      node.bindings,
+      removed,
+      node.moduleType,
+    )
     return bindings === node.bindings
       ? node
       : { ...node, bindings: [...bindings] }

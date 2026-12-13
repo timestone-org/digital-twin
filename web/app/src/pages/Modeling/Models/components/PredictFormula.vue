@@ -6,13 +6,24 @@ import { copyText } from '@/utils/clipboard'
 import MathFormula from '@/components/MathFormula.vue'
 import { mathText } from '@/utils/mathText'
 
-const props = defineProps<{ code: string; parameters: readonly string[] }>()
+const props = defineProps<{
+  code: string
+  parameters: readonly string[]
+  expression?: string | undefined
+}>()
 const toast = useToast()
-const args = computed(() => [`'${props.code}'`, ...props.parameters])
-const source = computed(() => `PREDICT(${args.value.join(', ')})`)
-const latex = computed(
-  () =>
-    `\\operatorname{PREDICT}(${args.value.map(mathText).join(', \\allowbreak ')})`,
+const args = computed(() => [
+  `'${props.code}'`,
+  ...props.parameters.map((name) =>
+    name.startsWith('{') && name.endsWith('}') ? name : `{${name}}`,
+  ),
+])
+const generated = computed(() => `PREDICT(${args.value.join(', ')})`)
+const source = computed(() => props.expression ?? generated.value)
+const latex = computed(() =>
+  source.value !== generated.value
+    ? mathText(source.value)
+    : `\\operatorname{PREDICT}(${args.value.map(mathText).join(', \\allowbreak ')})`,
 )
 
 async function copy(): Promise<void> {

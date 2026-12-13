@@ -387,6 +387,31 @@ describe('模型自身的状态', () => {
 })
 
 describe('微调与重算', () => {
+  it('清空过期机组一个读数且没有有效输入时显示无读数提示', async () => {
+    vi.mocked(hvac.getRoomLiveReadings).mockResolvedValue(
+      liveReadings([liveUnit({ sampled_at: '2026-08-12T02:50:00.000Z' })]),
+    )
+    await open()
+    await toggleTuning(true)
+    await typeNumber(0, '')
+    await click('按调整后条件重算')
+    expect(bodyText()).toContain('这次没有任何实时读数')
+  })
+
+  it('过期机组只提交人工覆盖的字段', async () => {
+    vi.mocked(hvac.getRoomLiveReadings).mockResolvedValue(
+      liveReadings([liveUnit({ sampled_at: '2026-08-12T02:50:00.000Z' })]),
+    )
+    await open()
+    await toggleTuning(true)
+    await typeNumber(4, '9')
+    await click('按调整后条件重算')
+    const last = vi.mocked(hvac.recommendWithAcModel).mock.calls.at(-1)
+    expect(last?.[1].readings?.['K11']).toEqual({
+      chilled_water_supply_temp: 9,
+    })
+  })
+
   it('微调默认收起；不改动时「按调整后条件重算」点不动', async () => {
     await open()
     // 只有「全停时长」那一个，五项读数还是纯文本
