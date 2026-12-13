@@ -16,7 +16,7 @@ from platform_server.apps.mcp.gateway import Arguments
 
 View = Literal["720p", "1080p", "4k", "design"]
 _VIEWPORTS = {"720p": (1280, 720), "1080p": (1920, 1080), "4k": (3840, 2160)}
-_RENDER_BUDGET = 17
+RENDER_BUDGET = 17
 _BROWSER_ENV = (
     "PATH",
     "HOME",
@@ -158,7 +158,7 @@ async def _browser(payload: bytes) -> bytes:
         start_new_session=os.name == "posix",
     )
     try:
-        async with asyncio.timeout(_RENDER_BUDGET):
+        async with asyncio.timeout(RENDER_BUDGET):
             png, _ = await process.communicate(payload)
     finally:
         if process.returncode is None:

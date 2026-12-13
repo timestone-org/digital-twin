@@ -297,3 +297,79 @@ async def test_rendered_candidate_attaches_diff_and_inspection(
     )
     assert reply["structuredContent"]["binding_status"]["binding_count"] == 0
     assert doc["nodes"][0]["config_json"]["text"] == "旧"
+
+
+async def test_archive_probe_reads_detail_and_isolates_missing_key() -> None:
+    catalog = Catalog(json.loads(_SCHEMAS.read_text()))
+
+    def edge(request: httpx.Request) -> httpx.Response:
+        assert request.url.params["node_key"] == "src:meter"
+        return httpx.Response(200, json={"data": {"value": 0}})
+
+    archive = {"source_kind": "archive", "node_key": None, "field_key": "a"}
+    async with httpx.AsyncClient(
+        base_url="http://edge", transport=httpx.MockTransport(edge)
+    ) as client:
+        info = await probe_node(
+            catalog,
+            client,
+            {
+                "bindings": [
+                    {**archive, "detail_json": {"node_key": "src:meter"}},
+                    {**archive, "field_key": "b"},
+                ]
+            },
+        )
+    assert [slot["state"] for slot in info["slots"]] == [
+        "sample_available",
+        "invalid_node_key",
+    ]
+
+
+async def test_timeout_in_optional_probe_preserves_preview_and_prior_slots(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    identifier = "891d0394-e0b2-41f1-b4a1-a65ba88bcfe4"
+    node = {
+        "id": identifier,
+        "module_type": "text-block",
+        "config_json": {},
+        "bindings": [
+            {"field_key": "a", "source_kind": "static"},
+            {"field_key": "b", "source_kind": "opcua", "node_key": "src:b"},
+        ],
+    }
+
+    def edge(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/point-histories/latest"):
+            raise httpx.ReadTimeout("slow archive")
+        return httpx.Response(
+            200, json={"data": {"row_version": 4, "nodes": [node]}}
+        )
+
+    monkeypatch.setattr(
+        tools,
+        "render",
+        AsyncMock(
+            return_value=[
+                {"type": "image"},
+                {"type": "text", "text": "{}"},
+            ]
+        ),
+    )
+    async with httpx.AsyncClient(
+        base_url="http://edge", transport=httpx.MockTransport(edge)
+    ) as client:
+        context = ToolContext(
+            Catalog(json.loads(_SCHEMAS.read_text())),
+            client,
+            asyncio.Semaphore(1),
+            load_module_catalog(),
+        )
+        reply = await invoke(
+            context, "dashboard_preview", _candidate_arguments(identifier)
+        )
+    assert reply["content"][0]["type"] == "image"
+    status = reply["structuredContent"]["binding_status"]
+    assert status["truncated"]
+    assert status["slots"] == [{"slot": "a", "state": "static_value"}]

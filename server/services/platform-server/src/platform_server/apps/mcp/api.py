@@ -14,6 +14,7 @@ from platform_server.apps.mcp.catalog import Catalog
 from platform_server.apps.mcp.feedback import InputIssue, failure
 from platform_server.apps.mcp.permissions import route_guards
 from platform_server.apps.mcp.tools import (
+    TOOL_BUDGET,
     ToolContext,
     definitions,
     invoke,
@@ -211,7 +212,7 @@ async def _call(
             get_container(request).module_catalog,
         )
         try:
-            async with asyncio.timeout(22):
+            async with asyncio.timeout(TOOL_BUDGET):
                 return await invoke(context, call.name, call.arguments)
         except (
             ValidationError,

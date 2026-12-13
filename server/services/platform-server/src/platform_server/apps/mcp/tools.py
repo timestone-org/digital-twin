@@ -27,7 +27,11 @@ from platform_server.apps.mcp.manual import (
     module_manual,
 )
 from platform_server.apps.mcp.outline import select_nodes
-from platform_server.apps.mcp.preview import Preview, render
+from platform_server.apps.mcp.preview import RENDER_BUDGET, Preview, render
+
+TOOL_BUDGET = 22
+# 为浏览器和响应编码留出时间
+_PREVIEW_READ_BUDGET = TOOL_BUDGET - RENDER_BUDGET - 1
 
 
 class Discover(Arguments):
@@ -176,22 +180,27 @@ async def _preview(context: ToolContext, preview: Preview) -> dict[str, object]:
     if context.preview_slots.locked():
         raise ValueError("渲染任务繁忙，请稍后再读")
     async with context.preview_slots:
+        deadline_s = asyncio.get_running_loop().time() + _PREVIEW_READ_BUDGET
         op = context.catalog.lookup("design.read_dashboard")
         args = Execute(
             operation=op.name, path={"dashboard_id": str(preview.dashboard_id)}
         )
-        outcome = await request_operation(context.client, op, args)
+        async with asyncio.timeout_at(deadline_s):
+            outcome = await request_operation(context.client, op, args)
         if outcome.has_failed:
             return _business_result(outcome)
         if not isinstance(outcome.value, dict) or not isinstance(
             doc := outcome.value.get("data"), dict
         ):
             raise ValueError("大屏文档形状无效")
-        return await _render_document(context, preview, doc)
+        return await _render_document(context, preview, doc, deadline_s)
 
 
 async def _render_document(
-    context: ToolContext, preview: Preview, doc: dict[str, Any]
+    context: ToolContext,
+    preview: Preview,
+    doc: dict[str, Any],
+    deadline_s: float,
 ) -> dict[str, object]:
     diff = []
     if preview.changes:
@@ -212,7 +221,9 @@ async def _render_document(
         )
         if target is None:
             raise InputIssue("focus_node_id", "绑定核对需要本屏的目标节点")
-        probe = await probe_node(context.catalog, context.client, target)
+        probe = await probe_node(
+            context.catalog, context.client, target, deadline_s=deadline_s
+        )
     view = (doc, preview.viewport, str(context.client.base_url))
     content = (
         await render(*view, options=preview) if extra else await render(*view)
