@@ -46,3 +46,49 @@ def test_coverage_aggregation_rejects_a_missing_artifact(
     (tmp_path / "backend-1-rest-1").mkdir()
     with pytest.raises(ValueError, match="产物不齐全"):
         verify_backend(tmp_path, "1", "18")
+
+
+@pytest.mark.parametrize(
+    "suites", [{"collector"}, {"knowledge"}, {"collector", "knowledge"}]
+)
+def test_single_rest_download_exposes_reports_to_coverage_merge(
+    tmp_path: Path, suites: set[str]
+) -> None:
+    for suite in suites:
+        (tmp_path / f"{suite}-coverage.xml").write_text(suite)
+
+    assert verify_backend(tmp_path, "2", "18", suites) == {}
+    folder = tmp_path / "backend-2-rest-1"
+    for suite in suites:
+        assert (folder / f"{suite}-coverage.xml").read_text() == suite
+    assert verify_backend(tmp_path, "2", "18", suites) == {}
+
+
+@pytest.mark.parametrize(
+    ("suites", "report"),
+    [
+        ({"collector", "knowledge"}, "collector"),
+        ({"collector"}, "knowledge"),
+        ({"collector"}, ""),
+        ({"collector", "platform"}, "collector"),
+    ],
+)
+def test_flat_download_cannot_hide_missing_or_unexpected_reports(
+    tmp_path: Path, suites: set[str], report: str
+) -> None:
+    path = tmp_path / f"{report or 'collector'}-coverage.xml"
+    path.write_text(report)
+    with pytest.raises(ValueError, match="产物不齐全"):
+        verify_backend(tmp_path, "1", "18", suites)
+    assert path.read_text() == report
+
+
+def test_flat_and_nested_copies_of_the_same_report_are_rejected(
+    tmp_path: Path,
+) -> None:
+    folder = tmp_path / "backend-1-rest-1"
+    folder.mkdir()
+    for root in (tmp_path, folder):
+        (root / "knowledge-coverage.xml").write_text("duplicate")
+    with pytest.raises(ValueError, match="产物不齐全"):
+        verify_backend(tmp_path, "1", "18", {"knowledge"})
