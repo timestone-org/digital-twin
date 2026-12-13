@@ -40,8 +40,7 @@ GitHub 托管运行器使用 Node.js 24 的制品 Action 交接分片。本地 `
 前端关键页面扫描使用生产构建与本地合成响应，页面、视口和验收边界见
 [`web/e2e/README.md`](../../web/e2e/README.md)。
 
-E2E、a11y、变异测试不进 PR 闸门是 `testing-standard-*.md` §9 的明确要求——它们太慢，
-每个 PR 都等十几分钟的代价大于收益。
+后端服务的 pytest 用例与 Web 的 Playwright 验收分开运行。后者在每日流水线的 a11y 作业中执行。
 
 ### 1.1 ⚠ 开发期不等 GitHub 的 CI
 
@@ -128,7 +127,7 @@ PR 上另有 `logic-version.yml` 检查抽取逻辑版本一致性。
 | 规范 | 闸门 |
 |---|---|
 | api-contract §1 URL 形状、§5.2 分页上限、§6 序列化口径、§4.1 错误码 | `check_api_contract.py`（读提交进仓的 `openapi.json`） |
-| 同 §9 openapi 与代码逐字节一致 | `contracts` 作业的 `python -m scripts.export_openapi --check`（每个服务各一次）；本地由 `check_openapi_sync.py` 跑同一批命令——它从 `ci.yml` 里现读，不另抄一份 |
+| 同 §9 openapi 与代码逐字节一致 | `contracts` 作业的 `python -m scripts.export_openapi --check`（按选测范围检查已导出契约的服务）；本地由 `check_openapi_sync.py` 跑同一批命令——它从 `ci.yml` 里现读，不另抄一份 |
 | database-standard §5 扩展—收缩、lock_timeout、禁回填/改名/改类型；§5.2 存量表加约束必须分两步（CHECK/外键先 `NOT VALID` 再 `VALIDATE`，唯一约束走 `USING INDEX`） | `check_migrations.py` |
 | 同 §5.5 可逆性 | `contracts` 作业的 `upgrade → downgrade → upgrade` |
 
@@ -261,9 +260,7 @@ scripts/ci-local.sh --all           # 可选：高风险或 CI 改动时用 act 
 正式 CI 的第 1–2 段还扫描完整 Git 历史中的密钥，生成后端测试矩阵，核对层级图、
 报告和空调季节的生成类型是否与 OpenAPI 一致，并执行前端构建和首屏包体预算检查。
 
-⚠ **`--fast` 里还有一道本属第 4 段的闸**：`check_openapi_sync.py`，因为
-「改了 docstring 忘了重导 openapi」这一类只有它拦得住，而第 4 段要等前三段
-跑完——留到那时等于每次都用一轮 main 的流水线去发现它。
+快闸按选测范围调用 `check_openapi_sync.py`，提前发现路由或说明已经更改而提交的契约没有重新导出的情况。主流水线的契约作业在快闸通过后与测试并行执行。
 
 正式 CI 在 main 上检查增量覆盖（diff-cover）并运行真库用例。高风险变更若要
 在合并前验证增量覆盖，可运行带 `--cov-branch` 的 pytest，再运行
@@ -289,7 +286,7 @@ GitHub 会等服务容器的 `health-cmd` 通过再执行步骤。流水线通�
 
 ## 5. 分支保护怎么配
 
-⚠ **没有必需的状态检查可设**：主流水线在 PR 上不跑，把 `5·全部闸门` 设成必需
+**主流水线汇总不适合作为 PR 必需检查**：主流水线在 PR 上不跑，把 `5·全部闸门` 设成必需
 只会让每个 PR 永远卡在 pending。合并前的基础绿灯由
 `scripts/ci-local.sh --fast` 与定向测试给出；main 上的汇总作业核对选测计划与所有上游结果。
 仅允许计划外作业跳过。计划内作业跳过、缺失、失败或取消均阻断通过。

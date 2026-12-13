@@ -10,13 +10,13 @@
 |---|---|
 | Python | ≥ 3.12 |
 | 包与环境 | `uv`（`uv.lock` 必须提交并锁定） |
-| 测试框架 | `pytest` ≥ 9 |
+| 测试框架 | `pytest`，约束见 [workspace 清单](../../server/pyproject.toml)，安装版本见 [uv.lock](../../server/uv.lock) |
 | 异步 | `pytest-asyncio`，`asyncio_mode = "auto"`（无需给每个协程测试加装饰器） |
-| 覆盖率 | `pytest-cov` ≥ 7 |
+| 覆盖率 | `pytest-cov`，使用 workspace 锁定版本 |
 | 测试内数据库 | `aiosqlite`（仅限单元层，见 §6.3 的硬性限制） |
 | 格式化 | `black`，line-length 80 |
 | 类型 | `pyright` |
-| 测试目录 | `testpaths = ["tests"]`，`pythonpath = ["."]` |
+| 测试目录 | 各成员的 `tests/`，从成员目录运行 |
 
 ## 1. 测试分层
 
@@ -58,7 +58,7 @@
 
 ```
 <service>/
-├── apps/...                       ← 被测代码
+├── src/<包名>/apps/...                       ← 被测代码
 └── tests/
     ├── conftest.py                ← 全局 fixture，只放真正全局的
     ├── unit/
@@ -126,43 +126,17 @@
 
 ```bash
 # ✅ 点号模块名
-uv run pytest tests/ -q --cov=apps.dataset.formula --cov-report=term-missing
+uv run pytest tests/ -q --cov=platform_server.apps.dataset.formula --cov-report=term-missing
 
 # ❌ 路径形式：coverage 静默跳过，报 module-not-imported，数字虚高
-uv run pytest tests/ -q --cov=apps/dataset/api/formula.py
+uv run pytest tests/ -q --cov=src/platform_server/apps/dataset/formula/evaluator.py
 ```
 
 CI 里必须校验 coverage 输出中不含 `module-not-imported` 警告，否则闸门形同虚设。
 
 ### 4.4 配置
 
-写进 `pyproject.toml`，让本地与 CI 口径一致——阈值不写在命令行里，避免两处漂移：
-
-```toml
-[tool.coverage.run]
-branch = true
-source = ["apps"]
-omit = [
-    "*/migrations/*",
-    "*/alembic/*",
-    "*/__main__.py",
-    "*/conftest.py",
-]
-
-[tool.coverage.report]
-fail_under = 80
-show_missing = true
-skip_covered = false
-exclude_also = [
-    "if TYPE_CHECKING:",
-    "raise NotImplementedError",
-    "@overload",
-    "\\.\\.\\.",
-]
-
-[tool.coverage.xml]
-output = "coverage.xml"
-```
+使用各成员自己的 `pyproject.toml`。例如[平台配置](../../server/services/platform-server/pyproject.toml)按 `platform_server` 采集，异步 ORM 路径同时声明 thread 和 greenlet。OPC UA 服务的分支覆盖例外与补偿措施见 [ADR-0008](../adr/0008-opcua服务端放弃分支覆盖并以变异测试补偿.md)。
 
 ### 4.5 豁免
 
@@ -261,43 +235,20 @@ output = "coverage.xml"
 
 ## 9. CI 闸门
 
-> ⚠ **CI 必须在第一个服务对外提供服务之前建立。** 在那之前，上述所有阈值都只是约定——而只是约定的阈值等于没有阈值。
+提交前运行本地快闸和定向测试。PR 自动检查抽取逻辑版本。推送 main 后按影响范围执行静态检查、测试、覆盖率、接口契约、迁移和供应链检查，手动及每周定时运行全量。服务的 pytest 套件包含其测试目录下的端到端用例。变异测试在每日流水线执行。
 
-合并到主干前，以下检查**全部**必须通过，任一失败即阻断（不允许管理员绕过合并）：
-
-| 闸门 | 命令 | 失败即阻断 |
-|---|---|---|
-| 格式 | `uv run black --check .` | ✅ |
-| 类型 | `pyright` | ✅ |
-| 单元 + 集成 + 契约 | `uv run pytest -q` | ✅ |
-| 整体覆盖率阈值 | `--cov --cov-fail-under=80` | ✅ |
-| 覆盖率棘轮（不低于基线，基线按 90%/80% 封顶） | 与目标分支基线比对 | ✅ |
-| 增量覆盖 ≥ 85% | `diff-cover coverage.xml --compare-branch=origin/main --fail-under=85` | ✅ |
-| `module-not-imported` 检查 | 扫描 coverage 输出 | ✅ |
-| 依赖漏洞扫描 | `uv run pip-audit` 或等价物 | ✅ 高危 |
-| 机密扫描 | `gitleaks detect` | ✅ |
-| 迁移可逆性 | upgrade → downgrade → upgrade | ✅ |
-
-E2E 与变异测试不进 PR 闸门（太慢），进**每日定时**流水线，失败开 issue。
+各级覆盖率要求见 §4，实际作业、阈值与触发条件见 [CI 闸门地图](ci-gates.md)。
 
 ### 本地命令速查
 
+从仓库根目录进入目标成员。以下以平台为例，涉及真实存储的用例应使用隔离测试环境。
+
 ```bash
-# 全量
-uv run pytest -q
-
-# 带覆盖率（注意点号模块名）
-uv run pytest -q --cov=apps --cov-branch --cov-report=term-missing
-
-# 只跑一层
-uv run pytest tests/unit -q
-
-# 单个文件 / 单条用例
-uv run pytest tests/unit/dataset/test_evaluator.py -q
-uv run pytest tests/unit/dataset/test_evaluator.py::test_blank_is_unknown -q
-
-# 乱序验证测试间无耦合
-uv run pytest -q -p no:cacheprovider --random-order
+cd server/services/platform-server
+uv run pytest tests/unit/test_ac_startup_rules.py -q
+uv run pytest tests/contract/test_dashboard_module_catalog.py -q
+uv run pytest tests/unit -q --randomly-seed=1234
+uv run pytest -q --cov=platform_server --cov-branch --cov-report=term-missing
 ```
 
 ## 10. 定义完成（DoD）

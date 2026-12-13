@@ -14,7 +14,7 @@ src/auth_server/
 ├── container.py     组合根：配置 → 各协作对象
 ├── settings.py      继承 lib 的配置基类，只加本服务字段
 └── apps/auth/
-    ├── catalog.py   权限码目录 / 内置角色 / 内置路由规则（全系统唯一真源）
+    ├── catalog/     权限码目录 / 内置角色 / 内置路由规则（全系统唯一真源）
     ├── deps.py      闸 2：require(...) 与会话、身份注入
     ├── errors.py    领域异常（错误码领域号 01）
     ├── api/         路由；只取参 → 调 service → 包封

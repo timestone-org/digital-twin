@@ -13,7 +13,7 @@
 | 组件测试 | `@vue/test-utils` ≥ 2.4 |
 | DOM 环境 | `happy-dom`（默认）；`jsdom` 仅在 happy-dom 缺能力时按文件覆盖 |
 | 覆盖率 | `@vitest/coverage-v8`，reporter `text-summary` / `html` / `lcov` |
-| Lint | `eslint . --max-warnings=0` |
+| Lint | `pnpm lint`，分配置、应用源码、应用测试与组件包执行 |
 | 类型 | `pnpm -r --if-present typecheck` |
 | 组件文档 | Storybook（`@dt/ui`） |
 
@@ -44,7 +44,7 @@
 
 真实浏览器、真实后端，覆盖关键用户路径，数量控制在两位数以内。
 
-> E2E 框架用 **Playwright**，它同时承担 §7.4 的可访问性检查与 §8 的包体检查。必须在公网发布之前接上。
+> 浏览器验收使用 [Playwright](../../web/e2e/README.md)，含关键页面可访问性检查。包体检查由[构建产物检查脚本](../../scripts/gates/check_bundle_budget.py)执行。
 
 ### 分层配比
 
@@ -66,8 +66,8 @@ web/
 │       ├── BindingField.spec.ts        ← L2
 │       └── binding.contract.spec.ts    ← L3
 └── app/
-    ├── src/pages/login/LoginPage.vue
-    └── tests/pages/login/LoginPage.spec.ts
+    ├── src/pages/Login/index.vue
+    └── tests/pages/Login/index.spec.ts
 ```
 
 分层靠**文件名后缀**区分，不靠目录：`.test.ts` = L1 纯逻辑，
@@ -118,7 +118,7 @@ E2E 另有 `web/e2e/`（Playwright，不进 vitest）。
 
 基线在比对时按**行 90% / 分支 80%** 封顶（`check_coverage.py` 的 `CEILING`）：覆盖一度冲到 99% 不会把之后每个 PR 的门槛也锁死在 99%——防稀释守的是水位线，不是历史最高点。
 
-### 4.3 ⚠ 两个会让数字失真的口径问题
+### 4.3 覆盖率复核
 
 1. **`**/index.ts` 与 `**/src/testing/**` 已被排除**（现有配置）。
    覆盖率的 `include` 只收 `**/src/**`，`tests/` 天然不在统计里。排除桶文件与测试设施是对的，但**不允许把真实逻辑塞进 `index.ts` 来躲避统计**。评审时检查被排除文件里是否有分支逻辑。
@@ -128,35 +128,11 @@ E2E 另有 `web/e2e/`（Playwright，不进 vitest）。
    弹窗取消、失败分支。本仓一度把这一档从 80 降到 55 并写了「口径不可比」，
    后来照着未覆盖清单逐条补交互用例，同一份代码从 67% 直接到 90%：
    缺的不是口径，是写操作的测试。**阈值 85，不许再往下调。**
-3. **v8 provider 对 `.vue` 模板的分支计数存在已知口径差异**——模板里的 `v-if`/`v-for` 经编译后再由 sourcemap 映射回来，分支数可能偏乐观。某个组件的分支覆盖数字与直觉严重不符时，用 `--coverage.provider=istanbul` 复核一次再下结论。
+3. **v8 provider 对 `.vue` 模板的分支计数存在已知口径差异**——模板里的 `v-if`/`v-for` 经编译后再由 sourcemap 映射回来，分支数可能偏乐观。某个组件的分支覆盖数字与直觉严重不符时，结合模板条件、分支用例和覆盖率报告复核。当前工作区安装的是 v8 provider。
 
 ### 4.4 配置
 
-阈值写进 `vitest.config.ts`，让本地与 CI 口径一致，不写在命令行里：
-
-```ts
-coverage: {
-  provider: 'v8',
-  reporter: ['text-summary', 'html', 'lcov'],
-  reportsDirectory: './coverage',
-  include: ['packages/**/src/**/*.{ts,vue}', 'app/src/**/*.{ts,vue}'],
-  exclude: [
-    '**/tests/**',
-    '**/*.stories.ts',
-    '**/index.ts',
-    '**/*.d.ts',
-    '**/src/testing/**',
-  ],
-  thresholds: {
-    lines: 80,
-    branches: 75,
-    functions: 85,
-    statements: 80,
-    // 核心逻辑包单独抬高
-    'packages/*/src/**/*.ts': { lines: 95, branches: 90 },
-  },
-},
-```
+覆盖率收集范围、排除项和实际阈值见 [vitest.config.ts](../../web/vitest.config.ts)。LCOV 路径以仓库根为基准。全量分片在合并后统一判断阈值，页面选测按[选测范围](ci-gates.md#12-选测范围)核对改动行。
 
 ### 4.5 豁免
 
@@ -263,54 +239,21 @@ coverage: {
 
 ## 9. CI 闸门
 
-> ⚠ **CI 必须在第一次对外发布之前建立。** 在那之前，上述所有阈值都只是约定——而只是约定的阈值等于没有阈值。
+提交前运行本地快闸和定向测试。PR 自动检查抽取逻辑版本。推送 main 后按影响范围执行格式、Lint、类型、构建、包体、测试、覆盖率与供应链检查。手动和每周定时运行全量。每日流水线用 Playwright 检查关键页面及可访问性，范围见 [E2E 说明](../../web/e2e/README.md)。
 
-合并到主干前，以下检查**全部**必须通过，任一失败即阻断：
-
-| 闸门 | 命令 | 失败即阻断 |
-|---|---|---|
-| 格式 | `pnpm format:check` | ✅ |
-| Lint | `pnpm lint`（`--max-warnings=0`） | ✅ |
-| 类型 | `pnpm typecheck` | ✅ |
-| 单元 + 组件 + 契约 | `pnpm test` | ✅ |
-| 覆盖率阈值 | `pnpm test:coverage` | ✅ |
-| 覆盖率棘轮（不低于基线，基线按 90%/80% 封顶） | 与目标分支基线比对 | ✅ |
-| 增量覆盖 ≥ 85% | `diff-cover coverage/lcov.info --compare-branch=origin/main --fail-under=85` | ✅ |
-| 构建 | `pnpm build` | ✅ |
-| 包体预算 | 产物体积比对 | ✅ |
-| 依赖漏洞 | `pnpm audit --audit-level=high` | ✅ 高危 |
-| 机密扫描 | `gitleaks detect` | ✅ |
-
-⚠ **`pnpm build` 不能省，它是 SFC 里 `<style lang="scss">` 的唯一编译者。**
-vitest 挂载组件时不编译 scoped 样式块，所以一段花括号不配对的 SCSS 能一路通过
-format / lint / typecheck / 全部用例，只在 build 时才炸。本仓真踩过。
-
-E2E、a11y 全站扫描、变异测试不进 PR 闸门（太慢），进**每日定时**流水线，失败开 issue。
-
-本仓已有 `web/.githooks`（`prepare` 脚本会设置 `core.hooksPath`）。钩子用于快速反馈，**不能替代 CI**——钩子可被 `--no-verify` 绕过。
+组件测试无法覆盖生产构建的所有样式与资源处理步骤。构建和测试都应按[CI 闸门地图](ci-gates.md)验证。
 
 ### 本地命令速查
 
-> Node 经 nvm 安装，非交互 shell 中需先补 PATH 前缀再执行 `pnpm`。
+从仓库根进入 [Web 工作区](../../web/package.json)后调用项目锁定的 pnpm。
 
 ```bash
-# 全量
+cd web
 pnpm test
-
-# 覆盖率
 pnpm test:coverage
-
-# 单个文件
-pnpm vitest run packages/binding/src/binding.test.ts
-
-# 单条用例
-pnpm vitest run -t '缺少 node_id 时按 trackKey 回退匹配'
-
-# 监听
+pnpm exec vitest run packages/modules/tests/catalog.contract.spec.ts
+pnpm exec vitest run packages/modules/tests/catalog.contract.spec.ts -t '服务端目录就是本仓清单的序列化结果'
 pnpm test:watch
-
-# 覆盖率口径复核（v8 数字可疑时）
-pnpm vitest run --coverage.enabled --coverage.provider=istanbul
 ```
 
 ## 10. 定义完成（DoD）
