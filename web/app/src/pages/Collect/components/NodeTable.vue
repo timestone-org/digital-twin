@@ -23,7 +23,10 @@ import PermGuard from '@/components/PermGuard.vue'
 import { useViewMode } from '@/composables/useViewMode'
 import { useAuthStore } from '@/stores/auth'
 import { POINT_STATUS_OPTIONS } from '../scripts/pointStatus'
-import { nodeTableColumns } from '../scripts/nodeTableColumns'
+import {
+  nodeTableColumns,
+  useCompactPointTable,
+} from '../scripts/nodeTableColumns'
 import { useArchiveOps } from '../scripts/useArchiveOps'
 import { useForceDelete } from '../scripts/useForceDelete'
 import { useLiveValues } from '../scripts/useLiveValues'
@@ -71,7 +74,8 @@ const canManage = computed(() =>
   auth.can([PERMISSION_CODES.collectManage], 'all'),
 )
 
-const COLUMNS = computed(() => nodeTableColumns(canManage.value))
+const { tableArea, layout, minWidth } = useCompactPointTable()
+const COLUMNS = computed(() => nodeTableColumns(canManage.value, layout.value))
 
 const sourceId = computed(() => props.source.id)
 const sourceProtocol = computed(() => props.source.protocol)
@@ -179,14 +183,14 @@ watch(list.items, (rows) => {
 </script>
 
 <template>
-  <DtCard icon="table" title="点位" class="flex min-h-0 flex-col">
+  <DtCard icon="table" title="点位" padding="sm" class="flex min-h-0 flex-col">
     <template #actions>
       <DtTag v-if="hasPoints" size="sm">
         {{ list.total.value }}
       </DtTag>
     </template>
 
-    <div class="flex min-h-0 flex-1 flex-col gap-3">
+    <div ref="tableArea" class="flex min-h-0 flex-1 flex-col gap-3">
       <NodeTableNotices
         :source="source"
         :is-connected="live.isConnected.value"
@@ -212,7 +216,7 @@ watch(list.items, (rows) => {
         :pagination="list.pager.value"
         :empty="emptyState"
         :layout="{
-          minWidth: '83rem',
+          minWidth,
           fixedLayout: true,
           cardColumns: 4,
           cardMinWidth: '18rem',
@@ -287,9 +291,7 @@ watch(list.items, (rows) => {
           />
         </template>
 
-        <!-- ⚠ 这三个单元格的 `block` 不能省：`truncate` 是
-             `overflow/text-overflow/white-space` 三件套，而它们对行内盒不生效。
-             表格开着 fixedLayout、单元格不再被内容撑开，不截就直接压到相邻列上 -->
+        <!-- 行内盒没有宽度约束，截断文本必须使用块级元素。 -->
         <template #cell-name="{ row }">
           <DtButton
             variant="ghost"
@@ -316,9 +318,7 @@ watch(list.items, (rows) => {
           </DtTag>
         </template>
 
-        <!-- ⚠ 寻址串一律单行截断，绝不换行：它没有空格，换行只能按字符断
-             （`break-all`），一条 76 字符的寻址串会把行撑到 200px 以上，一屏就只
-             剩两三行。完整值挂在 title 上，卡片视图里也摆得下 -->
+        <!-- 寻址串保留单行，完整值由标题和详情展示。 -->
         <template #cell-address="{ row }">
           <span class="block truncate font-mono text-xs" :title="row.address">
             {{ row.address }}
@@ -345,8 +345,7 @@ watch(list.items, (rows) => {
           />
         </template>
 
-        <!-- 记录历史开关置灰而非消失（无改点位权限时）：整列藏掉会被误当成
-             「不支持归档」 -->
+        <!-- 无改点权限时仍展示历史开关的状态。 -->
         <template #cell-archive="{ row }">
           <DtSwitch
             size="sm"

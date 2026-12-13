@@ -6,9 +6,23 @@
  * 守卫互相弹成死循环）。所以「没有 dashboard:view」只能靠不发请求 + 渲染空态
  * 表达；落成错误态的话，只管账号的角色一进系统就撞上一片红。
  */
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import {
+  defineAsyncComponent,
+  watch,
+  computed,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+} from 'vue'
 import { PERMISSION_CODES } from '@dt/contracts'
-import { DtButton, DtEmpty, DtPageState, DtSkeleton, useToast } from '@dt/ui'
+import {
+  DtButton,
+  DtPagination,
+  DtEmpty,
+  DtPageState,
+  DtSkeleton,
+  useToast,
+} from '@dt/ui'
 
 import { updateProject } from '@/api/dashboard'
 import { onDashboardThumbnailSaved } from '@/api/dashboardThumbnail'
@@ -20,12 +34,15 @@ import { useAuthStore } from '@/stores/auth'
 import DashboardCard from './components/DashboardCard.vue'
 import DashboardGridEmpty from './components/DashboardGridEmpty.vue'
 import ProjectSidebar from './components/ProjectSidebar.vue'
-import WorkbenchDialogs from './components/WorkbenchDialogs.vue'
+import { DASHBOARD_PAGE_SIZE } from './scripts/workbenchLoad'
 import WorkbenchToolbar from './components/WorkbenchToolbar.vue'
 import { useCardActions } from './scripts/useCardActions'
 import { useWorkbench } from './scripts/useWorkbench'
 import { useWorkbenchDialogs } from './scripts/useWorkbenchDialogs'
 
+const WorkbenchDialogs = defineAsyncComponent(
+  () => import('./components/WorkbenchDialogs.vue'),
+)
 const VIEW_CODES = [PERMISSION_CODES.dashboardView]
 const MANAGE_CODES = [PERMISSION_CODES.dashboardManage]
 
@@ -43,6 +60,14 @@ const GRID_CLASS =
 const auth = useAuthStore()
 const toast = useToast()
 const dialogs = useWorkbenchDialogs()
+// 模板与导入弹窗有后续步骤，首次打开后保持宿主挂载。
+const dialogsMounted = ref(false)
+watch(
+  () => dialogs.openName.value,
+  (name) => {
+    if (name !== null) dialogsMounted.value = true
+  },
+)
 
 const {
   canView,
@@ -52,6 +77,9 @@ const {
   selectedProject,
   selectedProjectId,
   search,
+  page,
+  goToPage,
+  submitSearch,
   visibleDashboards,
   isLoading,
   error,
@@ -81,6 +109,10 @@ async function reloadAfterDashboardsChanged(): Promise<void> {
 
 const cards = useCardActions(reloadAfterDashboardsChanged)
 
+const paginated = computed(() => dashboardTotal.value > DASHBOARD_PAGE_SIZE)
+const matches = computed(() =>
+  paginated.value ? dashboardTotal.value : visibleDashboards.value.length,
+)
 const canManage = computed(() => auth.can(MANAGE_CODES))
 
 function onSearch(keyword: string): void {
@@ -189,14 +221,18 @@ onMounted(() => {
           :project="selectedProject"
           :total="dashboardTotal"
           :listed="dashboards.length"
+          :matches="matches"
+          :page="page"
+          :busy="isLoading"
           :search="search"
+          @submit="submitSearch"
           @update:search="onSearch"
           @settings="dialogs.open('project-settings')"
           @import="dialogs.open('import')"
           @create="dialogs.open('new-dashboard')"
         />
 
-        <div class="min-h-0 flex-1 overflow-y-auto pr-1">
+        <div :key="page" class="min-h-0 flex-1 overflow-y-auto pr-1">
           <div v-if="isLoading" :class="GRID_CLASS" aria-busy="true">
             <DtSkeleton
               v-for="key in SKELETON_KEYS"
@@ -260,6 +296,15 @@ onMounted(() => {
             </div>
           </DtPageState>
         </div>
+        <DtPagination
+          v-if="!isLoading && !error && paginated"
+          :page="page"
+          :size="DASHBOARD_PAGE_SIZE"
+          :size-options="[DASHBOARD_PAGE_SIZE]"
+          :total="dashboardTotal"
+          aria-label="大屏分页"
+          @update:page="goToPage"
+        />
       </template>
     </div>
 
@@ -273,6 +318,7 @@ onMounted(() => {
 
     <!-- 十个弹窗聚合成一个标签，理由见 WorkbenchDialogs.vue 的文件头 -->
     <WorkbenchDialogs
+      v-if="dialogsMounted"
       :open-name="dialogs.openName.value"
       :target="dialogs.target.value"
       :projects="projects"

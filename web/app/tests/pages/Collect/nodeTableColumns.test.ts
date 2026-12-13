@@ -38,3 +38,35 @@ describe('列配置', () => {
     expect(83 - fixedRem).toBeGreaterThanOrEqual(20)
   })
 })
+
+it('窄表保留读数和操作，长地址与编码在点位详情中查看', () => {
+  expect(nodeTableColumns(true, 'narrow').map((x) => x.key)).toEqual([
+    'select',
+    'name',
+    'value',
+    'archive',
+    'actions',
+  ])
+  expect(nodeTableColumns(false, 'narrow').map((x) => x.key)).toEqual([
+    'name',
+    'value',
+    'archive',
+    'actions',
+  ])
+})
+
+it('中等宽度仍能识别编码与寻址串，单位随读数呈现', () => {
+  const columns = nodeTableColumns(true, 'medium')
+  expect(columns.map((col) => col.key)).toEqual([
+    'select',
+    'name',
+    'code',
+    'value',
+    'archive',
+    'address',
+    'actions',
+  ])
+  expect(
+    columns.reduce((n, col) => n + Number.parseFloat(col.width ?? '0'), 0),
+  ).toBeLessThanOrEqual(50)
+})

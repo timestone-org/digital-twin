@@ -15,10 +15,14 @@ const props = defineProps<{
   total: number
   listed: number
   search: string
+  page?: number
+  matches?: number
+  busy?: boolean
 }>()
 
 const emit = defineEmits<{
   'update:search': [keyword: string]
+  submit: []
   settings: []
   import: []
   create: []
@@ -32,6 +36,11 @@ const SETTINGS_CODES = [
 const MANAGE_CODES = [PERMISSION_CODES.dashboardManage]
 
 const summary = computed(() => {
+  if (props.busy) return '正在加载大屏…'
+  if (props.search.trim() && props.matches !== undefined)
+    return `匹配 ${props.matches} / 全部 ${props.project?.dashboardCount ?? props.total}`
+  if ((props.page ?? 1) > 1)
+    return `${props.total} 个大屏 · 第 ${props.page} 页`
   const hidden = props.total - props.listed
   const scale = `${props.total} 个大屏`
   // ⚠ 截断要说出来：不说的话「搜不到」看起来就是这张屏不存在
@@ -61,6 +70,7 @@ const summary = computed(() => {
         placeholder="搜索当前项目的大屏"
         aria-label="搜索当前项目的大屏"
         data-test="dashboard-search"
+        @enter="emit('submit')"
         @update:model-value="emit('update:search', $event)"
       >
         <template #leading><DtIcon name="search" :size="14" /></template>

@@ -5,12 +5,13 @@
  */
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ERROR_CODES } from '@dt/contracts'
+import { PERMISSION_CODES, ERROR_CODES } from '@dt/contracts'
 import { DtButton, DtIcon, DtInput } from '@dt/ui'
 
 import { BizError, TransportError } from '@/api/client'
 import { appConfig } from '@/config/app'
 import { safeReturnTarget } from '@/router/guards'
+import { prefetchProjects } from '@/features/dashboard/projectPrefetch'
 import { useAuthStore } from '@/stores/auth'
 import LoginMobileBrand from './LoginMobileBrand.vue'
 
@@ -21,6 +22,7 @@ const auth = useAuthStore()
 const form = ref({ username: '', password: '' })
 const showPassword = ref(false)
 const loading = ref(false)
+const openingHome = ref(false)
 const error = ref<string | null>(null)
 const capsOn = ref(false)
 const isSecureConnection = window.location.protocol === 'https:'
@@ -63,10 +65,20 @@ async function onSubmit(): Promise<void> {
   loading.value = true
   try {
     await auth.login(form.value.username.trim(), form.value.password)
-    await router.replace(safeReturnTarget(route.query.returnUrl))
+    const target = safeReturnTarget(route.query.returnUrl)
+    if (
+      target === '/' &&
+      auth.user &&
+      auth.can([PERMISSION_CODES.dashboardView])
+    ) {
+      openingHome.value = true
+      prefetchProjects(auth.user)
+    }
+    await router.replace(target)
   } catch (caught) {
     error.value = loginErrorMessage(caught)
   } finally {
+    openingHome.value = false
     loading.value = false
   }
 }
@@ -147,7 +159,7 @@ async function onSubmit(): Promise<void> {
         class="login-form__submit dt-animate-fade-up login-form__field"
         style="--i: 3"
       >
-        {{ loading ? '登录中…' : '登 录' }}
+        {{ openingHome ? '正在加载工作台…' : loading ? '登录中…' : '登 录' }}
       </DtButton>
     </form>
 

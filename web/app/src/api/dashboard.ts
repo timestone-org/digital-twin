@@ -71,6 +71,7 @@ export interface ReplaceLayoutInput {
 }
 
 export interface DashboardListQuery {
+  signal?: AbortSignal | undefined
   projectId?: string | undefined
   q?: string | undefined
   page?: number | undefined
@@ -195,6 +196,7 @@ export async function listDashboards(
   const page = await requestData<Page<DashboardSummaryWire>>(
     '/dashboards',
     onPlatform({
+      signal: query.signal,
       query: {
         project_id: query.projectId,
         q: query.q,

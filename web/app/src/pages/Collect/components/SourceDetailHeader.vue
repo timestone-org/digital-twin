@@ -6,11 +6,12 @@
  * ⚠ 「连接 / 断开」按钮改的是 `is_enabled`（采集器按计划自动收敛），旁边的
  * 状态徽标显示最后上报的运行态，停用时标出历史状态。
  */
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import type { CollectSource } from '@dt/contracts'
 import { PERMISSION_CODES } from '@dt/contracts'
 import { DtButton, DtCard, DtIcon, DtTag } from '@dt/ui'
 
+import { useCompactNavigation } from '@/composables/useCompactNavigation'
 import PermGuard from '@/components/PermGuard.vue'
 import { formatDateTime } from '@/utils/datetime'
 import { errorSummary, missingPoints } from '../scripts/sourceState'
@@ -34,6 +35,9 @@ defineEmits<{
   remove: []
 }>()
 
+const compact = useCompactNavigation(() => 1440)
+const expanded = ref(false)
+const details = computed(() => !compact.value || expanded.value)
 const historical = computed(
   () => !props.source.is_enabled && props.source.runtime.updated_at !== null,
 )
@@ -54,7 +58,7 @@ const stateUpdatedAt = computed(() =>
 </script>
 
 <template>
-  <DtCard>
+  <DtCard :padding="compact ? 'sm' : 'md'">
     <div class="flex flex-wrap items-start justify-between gap-3">
       <div class="min-w-0">
         <div class="flex flex-wrap items-center gap-2.5">
@@ -68,23 +72,32 @@ const stateUpdatedAt = computed(() =>
             :runtime="source.runtime"
             :is-enabled="source.is_enabled"
           />
-          <DtTag mono size="sm">{{ source.code }}</DtTag>
+          <DtTag v-if="details" mono size="sm">{{ source.code }}</DtTag>
+          <DtButton
+            v-if="compact"
+            size="sm"
+            variant="ghost"
+            :aria-expanded="expanded"
+            @click="expanded = !expanded"
+            >{{ expanded ? '收起详情' : '数据源详情' }}</DtButton
+          >
         </div>
         <p
+          v-if="details"
           class="mt-1 truncate font-mono text-xs text-text-secondary"
           :title="source.endpoint"
         >
           {{ source.endpoint }}
         </p>
         <p
-          v-if="source.description"
+          v-if="details && source.description"
           class="mt-1 truncate text-xs text-text-secondary"
         >
           {{ source.description }}
         </p>
       </div>
 
-      <div class="flex shrink-0 flex-wrap items-center gap-2">
+      <div v-if="details" class="flex shrink-0 flex-wrap items-center gap-2">
         <!-- 连接/断开 = 启停采集配置，采集器按计划自动收敛；
              与「编辑/删除配置」同为 collect:manage -->
         <PermGuard :codes="[PERMISSION_CODES.collectManage]">
@@ -156,6 +169,7 @@ const stateUpdatedAt = computed(() =>
 
     <!-- 元信息行 -->
     <div
+      v-if="details || reason || missingGap !== null"
       class="mt-3 flex flex-wrap items-center gap-x-5 gap-y-1.5 border-t border-border-subtle pt-3 text-xs"
     >
       <span class="text-text-secondary">
