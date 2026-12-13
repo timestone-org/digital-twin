@@ -9,6 +9,7 @@
 import type { BindingView, CardChrome, InteractionEvent } from '@dt/contracts'
 import {
   computed,
+  h,
   defineAsyncComponent,
   inject,
   onErrorCaptured,
@@ -52,6 +53,10 @@ const LOAD_ATTEMPT_LIMIT = 1
 /** 异步 chunk 的加载超时（ms）。 */
 const LOAD_TIMEOUT_MS = 15_000
 
+const loadingTitle = inject<((type: string) => string) | null>(
+  'dt.moduleLoading',
+  null,
+)
 const runtimeData = useRuntimeData()
 
 const manifest = computed(() => props.getManifest(props.moduleType))
@@ -81,6 +86,17 @@ function toAsyncComponent(
     // 而清单契约允许 `Promise.resolve({ default: C })`（第三方不走 import() 时就是它），
     // 直接交给 Vue 会把整个 `{ default: C }` 当组件，表现是这一格既不渲染也不占位
     loader: async () => (await loader()).default,
+    ...(loadingTitle?.(props.moduleType)
+      ? {
+          delay: 0,
+          loadingComponent: () =>
+            h(
+              'div',
+              { role: 'status', class: 'dt-scene-progress' },
+              loadingTitle(props.moduleType),
+            ),
+        }
+      : {}),
     timeout: LOAD_TIMEOUT_MS,
     onError(error, retry, fail, attempts) {
       if (attempts <= LOAD_ATTEMPT_LIMIT) {

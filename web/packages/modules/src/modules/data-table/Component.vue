@@ -10,11 +10,17 @@
  * 变成「最后一行消失、其余全部错位」。
  */
 import type { InteractionEvent, ModuleMeta } from '@dt/contracts'
-import { computed } from 'vue'
+import { computed, inject, ref } from 'vue'
+import { TABLE_EVIDENCE, type TableEvidence } from '../../shared/tableEvidence'
 
 import { readText } from '../../shared/config'
 import ModulePanel from '../../shared/ModulePanel.vue'
-import { buildTableView, CELL_SLOT_KEY, type TableRowView } from './cells'
+import {
+  buildTableView,
+  cellFieldKey,
+  CELL_SLOT_KEY,
+  type TableRowView,
+} from './cells'
 import { readTableLook, type TableVars } from './look'
 
 const props = defineProps<{
@@ -25,6 +31,29 @@ const props = defineProps<{
 
 const emit = defineEmits<{ interaction: [event: InteractionEvent] }>()
 
+const showEvidence = inject<((row: TableEvidence) => void) | null>(
+  TABLE_EVIDENCE,
+  null,
+)
+const activeRow = ref('')
+function inspectRow(row: TableRowView) {
+  if (!showEvidence || !props.meta?.nodeId) return
+  activeRow.value = row.key
+  showEvidence({
+    nodeId: props.meta.nodeId,
+    name: row.name,
+    clear: () => {
+      activeRow.value = ''
+    },
+    cells: row.cells.map((cell) => ({
+      fieldKey: cellFieldKey(row.index, cell.key),
+      label:
+        view.value.columns.find((col) => col.key === cell.key)?.name ||
+        cell.key,
+      text: cell.text,
+    })),
+  })
+}
 const title = computed(() => readText(props.config.title))
 
 const look = computed(() => readTableLook(props.config))
@@ -87,11 +116,23 @@ function onPick(row: TableRowView, event: MouseEvent): void {
           :class="{
             'dtb-row--pick': row.emitValue !== '',
             'dtb-row--alt': at % 2 === 1,
+            'dtb-row--active': activeRow === row.key,
           }"
           role="row"
           @click="onPick(row, $event)"
         >
           <span class="dtb-name" role="rowheader" :title="row.name">
+            <button
+              v-if="showEvidence && meta?.nodeId"
+              type="button"
+              class="dtb-evidence"
+              data-test="table-evidence"
+              :aria-label="row.name + ' 查看依据'"
+              @click.stop="inspectRow(row)"
+              @keydown.stop
+            >
+              依据
+            </button>
             {{ row.name }}
           </span>
           <span
@@ -124,4 +165,18 @@ function onPick(row: TableRowView, event: MouseEvent): void {
 
 <style scoped lang="scss">
 @use './variants';
+.dtb-evidence {
+  margin-right: 6px;
+  border: 1px solid currentColor;
+  border-radius: var(--radius-sm);
+  color: var(--accent-on-surface);
+  cursor: pointer;
+  padding: 1px 5px;
+  font-size: inherit;
+  pointer-events: auto;
+}
+.dtb-row.dtb-row--active {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: -2px;
+}
 </style>

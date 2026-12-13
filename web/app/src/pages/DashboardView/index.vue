@@ -5,7 +5,7 @@
  * ⚠ 这一页刻意不套 AppShell：大屏是拿去投到墙上的，左边挂一条导航就废掉了
  * 设计尺寸的等比关系。返回入口做成悬浮的，鼠标不动时淡出。
  */
-import { getModule } from '@dt/modules'
+import { TABLE_EVIDENCE, type TableEvidence, getModule } from '@dt/modules'
 import {
   NodeModal,
   NodeTree,
@@ -16,6 +16,8 @@ import {
 } from '@dt/runtime'
 import { DtButton, DtEmpty, DtPageState, DtSpinner } from '@dt/ui'
 import {
+  provide,
+  shallowRef,
   computed,
   onBeforeUnmount,
   onMounted,
@@ -25,6 +27,7 @@ import {
 } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
+import ReadingEvidenceDialog from './components/ReadingEvidenceDialog.vue'
 import { fetchPointHistory } from '@/api/pointHistories'
 import {
   installDashboardModules,
@@ -90,6 +93,23 @@ installDashboardSeries({
   seriesEpoch: useSeriesEpoch(),
 })
 
+provide('dt.moduleLoading', (type: string) =>
+  type === 'twin-view' ? '正在准备场景…' : '',
+)
+const selected = shallowRef<TableEvidence | null>(null)
+function closeEvidence() {
+  selected.value?.clear()
+  selected.value = null
+}
+if (!embed.isEmbedded.value)
+  provide(TABLE_EVIDENCE, (row: TableEvidence) => {
+    selected.value = row
+  })
+const rowBindings = computed(
+  () =>
+    nodes.value.find((n) => n.id === selected.value?.nodeId)?.bindings ?? [],
+)
+watch([displayedHandle, interaction.activeModal], closeEvidence)
 const tree = computed(() => buildNodeTree(nodes.value, getManifest))
 
 // 大屏级卡片外观缺省；模块级覆盖由渲染宿主自己读 config.__cardStyle
@@ -184,6 +204,12 @@ onBeforeUnmount(() => {
       v-if="file.dashboard.value === null"
       class="flex h-full items-center justify-center"
     >
+      <span
+        v-if="file.loading.value"
+        role="status"
+        class="text-sm text-text-secondary"
+        >正在打开大屏…</span
+      >
       <DtPageState
         :loading="file.loading.value"
         :error="file.error.value"
@@ -244,6 +270,13 @@ onBeforeUnmount(() => {
 
     <!-- ⚠ 摆在 chrome 的淡出之外：这条是故障告知，不是装饰 -->
     <RealtimeOfflineNotice />
+    <ReadingEvidenceDialog
+      v-if="selected && !embed.isEmbedded.value"
+      :row="selected"
+      :bindings="rowBindings"
+      :read="values.read"
+      @close="closeEvidence"
+    />
 
     <div
       v-if="!embed.isEmbedded.value"

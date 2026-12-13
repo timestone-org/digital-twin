@@ -57,3 +57,13 @@
     @include t.glow-text;
   }
 }
+
+@layer components {
+  .dt-scene-progress {
+    display: grid;
+    height: 100%;
+    place-items: center;
+    color: var(--text-secondary);
+    font-size: var(--font-size-body);
+  }
+}

@@ -2,8 +2,6 @@
 /**
  * @fileoverview 孪生场景宿主：渲染循环、模型装载与进度、部件显隐、锚点、箭头、信息牌、能量流与场景特效。
  * ⚠ 本组件静态依赖整个 three，只能被异步加载（DASHBOARD_DESIGN §5.4）。
- * ⚠ 根元素上的 `tabindex` 不是装饰：没有它这个 div 收不到 keydown，视点的数字键
- * 快捷方式整片失效，而按钮照常显示——界面上看不出快捷键为什么不响应。
  */
 import type {
   TwinConfig,
@@ -96,10 +94,8 @@ let groundGrid: GroundGridLayer | null = null
 let animations: ModelAnimations | null = null
 let gameNavigation: GameNavigationControls | null = null
 
-/** 摆放之后量下的模型包围盒对角线；`placeModel` 里更新。 */
 let spanCache = 0
 
-/** 相机与图层共用的模型尺寸缓存，每帧读取时无需遍历模型。 */
 function modelSpan(): number {
   return model.root() === null ? 0 : spanCache
 }
@@ -207,7 +203,6 @@ function closePartDetail(): void {
   emit('partDetailClose')
 }
 
-/** 弹窗里那块 3D 要克隆的对象；模型没加载时是空数组。 */
 function partObjectsOf(partId: string): readonly THREE.Object3D[] {
   return layers?.parts.objectsOf(partId) ?? []
 }
@@ -221,7 +216,6 @@ function focusPart(part: TwinPart, box: THREE.Box3 | null): void {
   if (box !== null) flight.flyToBox(core, box)
 }
 
-/** 执行远距点击动作。 */
 function onFarClick(part: TwinPart, box: THREE.Box3 | null): void {
   if (part.click.far === 'none' || core === null) return
   if (part.click.far === 'view') return focusPart(part, box)
@@ -259,7 +253,6 @@ const backgroundStyle = computed(() => {
   return { background: spec.startsWith('--') ? `var(${spec})` : spec }
 })
 
-/** 一帧多少毫秒；帧钟给的是秒。 */
 const MS_PER_S = 1000
 
 const loop = useRenderLoop({
@@ -460,6 +453,12 @@ watch(
       :progress-percent="model.progressPercent.value"
       :error-message="model.errorMessage.value"
       :missing-nodes="model.missingNodes.value"
+      :can-reload="
+        !!config.model.asset &&
+        model.errorMessage.value !== WEBGL_UNAVAILABLE_MESSAGE
+      "
+      @retry="model.load()"
+      @skip="model.skip()"
     />
     <TwinSceneControlDock
       :layout="toolsLayout"
