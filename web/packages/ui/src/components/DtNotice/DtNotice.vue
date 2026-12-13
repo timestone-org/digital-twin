@@ -31,8 +31,18 @@ const foreground = computed(() => INTENT_COLORS[props.intent].foreground)
 <style scoped lang="scss">
 .dt-notice {
   display: flex;
-  align-items: center;
-  gap: 6px;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+
+  > .dt-icon {
+    margin-block-start: calc((1lh - 14px) / 2);
+  }
+
+  > span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
   margin: 0;
   font-size: var(--font-size-compact);
   line-height: 1.6;

@@ -267,6 +267,14 @@ onBeforeUnmount(() => {
     z-index: var(--z-modal);
   }
 
+  &--dialog {
+    overflow-wrap: anywhere;
+
+    .dt-modal__head {
+      background: linear-gradient(105deg, var(--surface-raised), transparent);
+    }
+  }
+
   &--confirm {
     z-index: var(--z-confirm);
   }
@@ -287,7 +295,9 @@ onBeforeUnmount(() => {
     overflow: hidden;
     border: 1px solid var(--border-default);
     border-radius: var(--radius-lg);
-    background: var(--surface-overlay);
+    background:
+      linear-gradient(var(--surface-overlay), var(--surface-overlay)),
+      var(--surface-base);
     box-shadow: var(--fx-shadow-modal);
     font-size: var(--font-size-body);
     line-height: var(--line-height-body);
@@ -296,10 +306,10 @@ onBeforeUnmount(() => {
   &__head {
     display: flex;
     flex-shrink: 0;
-    align-items: flex-start;
+    align-items: center;
     justify-content: space-between;
-    gap: 16px;
-    padding: 18px 20px 12px;
+    gap: 12px;
+    padding: 14px 20px;
     border-bottom: 1px solid var(--border-subtle);
 
     > div {
@@ -326,7 +336,7 @@ onBeforeUnmount(() => {
   &__desc {
     margin: 4px 0 0;
     font-size: var(--font-size-compact);
-    color: var(--text-disabled);
+    color: var(--text-secondary);
   }
 
   &__guard {
@@ -350,10 +360,17 @@ onBeforeUnmount(() => {
     display: flex;
     flex-shrink: 0;
     flex-wrap: wrap;
+    align-items: center;
     justify-content: flex-end;
     gap: 8px;
-    padding: 12px 20px 18px;
+    padding: 14px 20px;
     border-top: 1px solid var(--border-subtle);
+    background: var(--surface-panel);
+
+    > :deep(.dt-btn:not(.dt-btn--icon-only)) {
+      min-inline-size: 4.5rem;
+      max-inline-size: 100%;
+    }
   }
 
   @media (max-width: 640px), (max-height: 600px) {
@@ -406,7 +423,7 @@ onBeforeUnmount(() => {
 
   .dt-modal__panel {
     opacity: 0;
-    transform: translateY(12px) scale(0.98);
+    transform: translateY(8px);
   }
 }
 

@@ -68,3 +68,42 @@ for (const target of targets) {
     })
   }
 }
+
+for (const theme of themes) {
+  test(`长标题和连续编码不挤压表单控件 · ${theme.id}`, async ({ page }) => {
+    const unexpected = await useRouteFixtures(page, theme.id, true)
+    await page.goto(`${previewOrigin}/ai/modeling/pipelines`)
+    const trigger = page.getByRole('button', {
+      name: '新建工作流',
+      exact: true,
+    })
+    await trigger.click()
+    const dialog = page.getByRole('dialog', { name: '新建工作流' })
+    const close = dialog.getByRole('button', { name: '关闭', exact: true })
+    const submit = dialog.getByRole('button', { name: '创建并进入流程图' })
+    await expect(close).toBeVisible()
+    await page.evaluate(() => document.fonts.ready)
+    const initialWidth = await close.evaluate((button) => button.clientWidth)
+    const longCode = '冷站_' + 'AHU_1234567890_'.repeat(16)
+    for (const selector of ['.dt-modal__title', '.dt-field__hint']) {
+      await dialog
+        .locator(selector)
+        .first()
+        .evaluate((label, value) => {
+          label.textContent = value
+        }, longCode)
+    }
+    expect
+      .soft(await close.evaluate((button) => button.clientWidth))
+      .toBe(initialWidth)
+    const body = dialog.locator('.dt-modal__body')
+    expect(
+      await body.evaluate((el) => el.scrollWidth - el.clientWidth),
+    ).toBeLessThanOrEqual(1)
+    await expect(submit).toBeInViewport({ ratio: 1 })
+    await close.click()
+    await expect(dialog).toBeHidden()
+    await expect(trigger).toBeFocused()
+    expect(unexpected).toEqual([])
+  })
+}

@@ -145,22 +145,22 @@ function onClick(event: MouseEvent): void {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: 6px;
   font-family: inherit;
   font-weight: 600;
-  line-height: 1;
+  line-height: 1.35;
   white-space: nowrap;
   border: 1px solid transparent;
   border-radius: var(--radius-md);
   cursor: pointer;
   user-select: none;
   transition:
-    background-color 0.18s ease,
-    border-color 0.18s ease,
-    color 0.18s ease,
-    box-shadow 0.18s ease,
-    filter 0.18s ease,
-    opacity 0.12s ease;
+    background-color var(--motion-fast) ease,
+    border-color var(--motion-fast) ease,
+    color var(--motion-fast) ease,
+    box-shadow var(--motion-fast) ease,
+    filter var(--motion-fast) ease,
+    opacity var(--motion-fast) ease;
 
   @include ctl.focus-ring(var(--_a-rgb));
 
@@ -172,6 +172,10 @@ function onClick(event: MouseEvent): void {
   &:disabled {
     cursor: not-allowed;
     opacity: 0.5;
+  }
+
+  &--icon-only {
+    flex-shrink: 0;
   }
 
   &--block {
@@ -204,6 +208,7 @@ function onClick(event: MouseEvent): void {
   min-height: 20px;
   // 横向内边距是 sm 档（--ctl-btn-px-sm: 12px）的一半：xs 不在 --ctl-* 尺寸轴上，
   // 与上面那 20px / 12px 一样只能就地写
+  gap: 4px;
   padding: 0 6px;
   border-radius: var(--radius-sm);
   font-size: 12px;
@@ -217,15 +222,20 @@ function onClick(event: MouseEvent): void {
 .dt-btn--solid {
   background: var(--_a);
   color: var(--_on);
-  box-shadow: 0 0 12px -4px rgba(var(--_a-rgb), 0.7);
+  box-shadow:
+    inset 0 1px 0 var(--fx-sheen),
+    0 2px 8px -4px rgba(var(--_a-rgb), 0.5);
 
   &:hover:not(:disabled) {
     filter: brightness(1.06);
-    box-shadow: 0 0 16px -2px rgba(var(--_a-rgb), 0.9);
+    box-shadow:
+      inset 0 1px 0 var(--fx-sheen),
+      0 3px 12px -4px rgba(var(--_a-rgb), 0.65);
   }
 
   // 只压透明度时禁用的实心键仍是一整块主题色；提交中（aria-busy）保留主题色
   &:disabled:not([aria-busy='true']) {
+    opacity: 1;
     background: rgba(var(--neutral-fg-rgb), 0.12);
     color: var(--text-disabled);
     box-shadow: none;
@@ -269,6 +279,11 @@ function onClick(event: MouseEvent): void {
       inset 0 1px 0 var(--fx-sheen),
       0 0 14px -4px rgba(var(--_tint-rgb), 0.6);
   }
+}
+
+.dt-btn__spinner,
+.dt-btn__affix {
+  flex-shrink: 0;
 }
 
 .dt-btn__spinner {

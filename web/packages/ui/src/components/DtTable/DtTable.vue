@@ -189,6 +189,10 @@ $row-hover: rgba(var(--accent-primary-rgb), 0.04);
 
   &.is-fixed {
     table-layout: fixed;
+
+    td {
+      overflow-wrap: anywhere;
+    }
   }
 
   &__hidden-label {
@@ -217,7 +221,7 @@ $row-hover: rgba(var(--accent-primary-rgb), 0.04);
     @include opaque-fill;
     box-shadow: inset 0 -1px 0 var(--border-subtle);
     font-size: var(--font-size-compact);
-    font-weight: 500;
+    font-weight: 600;
     color: var(--text-secondary);
     white-space: nowrap;
     // 定宽列里列名长过列宽时截成省略号：表头不裁切会直接盖到相邻表头上
@@ -268,7 +272,9 @@ $row-hover: rgba(var(--accent-primary-rgb), 0.04);
   }
 
   tbody tr {
-    transition: background 0.15s ease;
+    td:not(.is-sticky-start, .is-sticky-end) {
+      transition: background-color var(--motion-fast) ease;
+    }
 
     &:hover td {
       background: $row-hover;
@@ -311,12 +317,6 @@ $row-hover: rgba(var(--accent-primary-rgb), 0.04);
 
     &:hover {
       color: var(--text-secondary);
-    }
-  }
-
-  @include ctl.reduced-motion {
-    tbody tr {
-      transition: none;
     }
   }
 }

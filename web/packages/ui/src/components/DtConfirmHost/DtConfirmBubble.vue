@@ -70,14 +70,14 @@ onBeforeUnmount(() => {
       <p :id="id + '-message'">{{ request.message }}</p>
       <footer>
         <DtButton
-          size="xs"
+          size="sm"
           variant="ghost"
           intent="neutral"
           @click="emit('cancel')"
           >{{ request.cancelText ?? '取消' }}</DtButton
         >
         <DtButton
-          size="xs"
+          size="sm"
           :intent="request.danger ? 'danger' : 'primary'"
           @click="emit('confirm')"
           >{{ request.confirmText ?? '确定' }}</DtButton
@@ -121,21 +121,28 @@ onBeforeUnmount(() => {
   }
   h2 {
     margin: 0;
-    font-size: 13px;
+    font-size: var(--font-size-body);
+    overflow-wrap: anywhere;
     line-height: 1.4;
     font-weight: 600;
   }
   p {
     margin: 6px 0 12px 32px;
     color: var(--text-secondary);
-    font-size: 12px;
+    font-size: var(--font-size-caption);
     line-height: 1.6;
     overflow-wrap: anywhere;
   }
   footer {
     display: flex;
+    flex-wrap: wrap;
     justify-content: flex-end;
-    gap: 6px;
+    gap: 8px;
+
+    > .dt-btn {
+      max-width: 100%;
+      min-width: 4rem;
+    }
   }
 }
 </style>
