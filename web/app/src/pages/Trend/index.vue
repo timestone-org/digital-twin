@@ -45,8 +45,9 @@ const options = computed<DtSegmentedOption[]>(() => [
  */
 const source = ref('')
 watch(
-  deepLink,
-  (link) => {
+  () => route.fullPath,
+  () => {
+    const link = deepLink.value
     source.value =
       link.source === 'dataset' && canReadDatasets.value
         ? 'dataset'

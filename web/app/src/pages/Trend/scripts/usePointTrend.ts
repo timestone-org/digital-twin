@@ -69,14 +69,19 @@ function useChosenPoints(state: PointState, picker: PointPicker) {
   const catalog = computed(() =>
     listedItems(
       state.chosen.value,
-      picker.items.value.map(toTrendItem),
+      picker.items.value.map(toTrendItem).sort((a, b) => {
+        const source = state.chosen.value[0]?.sourceId
+        return Number(b.sourceId === source) - Number(a.sourceId === source)
+      }),
       drawableOnly.value,
     ),
   )
   return {
     drawableOnly,
     selected,
-    items: computed(() => distinctPointLabels(catalog.value)),
+    items: computed(() =>
+      distinctPointLabels(catalog.value, picker.sourceName),
+    ),
     toggle: (key: string) => {
       state.chosen.value = nextChosen(catalog.value, selected.value, key)
     },

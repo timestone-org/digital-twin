@@ -12,6 +12,7 @@ import type { CollectHistoryAggregate, CollectPoint } from '@dt/contracts'
 
 import * as histories from '@/api/pointHistories'
 import {
+  distinctPointLabels,
   readPointReadings,
   toTrendItem,
 } from '@/pages/Trend/scripts/pointTrendData'
@@ -217,4 +218,26 @@ describe('取一批点位的分桶读数', () => {
     )
     await expect(readPointReadings(query())).rejects.toThrow('归档库连不上')
   })
+})
+
+it('来源也同名时采用短码，短码冲突时仍能区分，绑定键始终不变', () => {
+  const make = (id: string) =>
+    toTrendItem(point({ source_id: id, node_key: id + ':temp' }))
+  const distinct = distinctPointLabels(
+    [make('a123456'), make('b654321')],
+    () => '生产车间',
+  )
+  expect(distinct.map((item) => item.label)).toEqual([
+    '生产车间 / 车间温度（℃） · 123456 · temp',
+    '生产车间 / 车间温度（℃） · 654321 · temp',
+  ])
+  const collision = distinctPointLabels(
+    [make('a123456'), make('b123456')],
+    () => '',
+  )
+  expect(collision[0]?.label).not.toBe(collision[1]?.label)
+  expect(collision.map((item) => item.key)).toEqual([
+    'a123456:temp',
+    'b123456:temp',
+  ])
 })

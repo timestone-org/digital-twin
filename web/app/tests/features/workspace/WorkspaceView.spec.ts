@@ -115,6 +115,18 @@ async function setup(withNavigation = false) {
     history: createMemoryHistory(),
     routes: [
       {
+        path: '/trend',
+        name: 'trend',
+        component: Editor,
+        meta: { title: '趋势分析' },
+      },
+      ...['columns', 'records', 'trend'].map((part) => ({
+        path: '/datasets/:tableId/' + part,
+        name: 'dataset-table-' + part,
+        component: { template: '<p>台账详情</p>' },
+        meta: { title: '详情' },
+      })),
+      {
         path: '/',
         name: 'home',
         component: { template: '<div>工作台</div>' },
@@ -667,5 +679,19 @@ it('权限撤销会销毁对应缓存并显示无权访问', async () => {
   expect(wrapper.text()).toContain('无权访问')
   expect(wrapper.find('input').exists()).toBe(false)
   expect(unmounted).toHaveBeenCalledWith('secret')
+  wrapper.unmount()
+})
+
+it('趋势页签保留选择，同一台账三个分区只占一个页签', async () => {
+  const { wrapper, router } = await setup()
+  await router.push('/trend')
+  await wrapper.get('input').setValue('温度和压力')
+  for (const part of ['columns', 'records', 'trend'])
+    await router.push('/datasets/t1/' + part)
+  await router.push('/trend')
+  await flushPromises()
+  expect(wrapper.get('input').element.value).toBe('温度和压力')
+  expect(wrapper.findAll('a[href^="/datasets/t1/"]')).toHaveLength(1)
+  expect(wrapper.find('a[href="/datasets/t1/trend"]').exists()).toBe(true)
   wrapper.unmount()
 })

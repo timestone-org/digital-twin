@@ -7,7 +7,13 @@
  * ⚠ 清单只列一页，列不下的必须**说出来**：现场一个数据源上百个点位，不说的话
  * 用户会以为看到的就是全部，然后在清单里找一个明明存在的点位怎么也找不到。
  */
-import { computed, onMounted, onUnmounted } from 'vue'
+import {
+  computed,
+  onActivated,
+  onDeactivated,
+  onMounted,
+  onUnmounted,
+} from 'vue'
 
 import { COLLECT_AGGREGATES } from '@dt/contracts'
 import type { DtSelectOption } from '@dt/contracts'
@@ -20,6 +26,7 @@ import {
   DtIconButton,
 } from '@dt/ui'
 
+import { useTrendRefresh } from '@/features/trend/useTrendRefresh'
 import TrendSurface from '@/components/trend/TrendSurface.vue'
 import { resolveCollectPoint } from '@/api/collectSearch'
 import { useRacedFetch } from '@/composables/useRacedFetch'
@@ -45,8 +52,23 @@ const props = defineProps<{
 }>()
 const trend = usePointTrend()
 const linked = useRacedFetch()
+let resolving = false
+let resumeLink = false
+let interruptedSearch = false
+onDeactivated(() => {
+  resumeLink = resolving
+  interruptedSearch = trend.picker.loading.value
+  linked.cancel()
+})
+onActivated(() => {
+  if (interruptedSearch) void trend.picker.search()
+  interruptedSearch = false
+  if (resumeLink && props.initial) void openLinkedPoint(props.initial)
+  resumeLink = false
+})
 
 async function openLinkedPoint(link: PointTrendLink): Promise<void> {
+  resolving = true
   trend.range.value = link.range
   trend.interval.value = link.interval
   trend.aggregate.value = link.aggregate
@@ -58,11 +80,14 @@ async function openLinkedPoint(link: PointTrendLink): Promise<void> {
     fail: (caught) => {
       trend.failure.value = describeError(caught)
     },
-    settled: () => undefined,
+    settled: () => {
+      resolving = false
+    },
   })
 }
 
 function togglePoint(key: string): void {
+  resolving = false
   linked.cancel()
   trend.toggle(key)
 }
@@ -107,11 +132,17 @@ const footnote = computed(() => {
 })
 
 onMounted(() => {
+  void trend.picker.loadSources()
   void trend.picker.search()
   trend.failure.value = props.initialError ?? null
   if (props.initial) void openLinkedPoint(props.initial)
 })
 
+const completedAt = useTrendRefresh(trend, () => [
+  trend.range.value,
+  trend.interval.value,
+  trend.aggregate.value,
+])
 onUnmounted(() => {
   linked.cancel()
   trend.dispose()
@@ -128,7 +159,7 @@ onUnmounted(() => {
     :truncation="trend.truncation.value"
     :failure="trend.failure.value"
     :range="trend.range.value"
-    :footnote="footnote"
+    :caption="{ footnote, completedAt }"
     blank-hint="可更换关键词，或关闭筛选查看已停止归档点位的留存数据。"
     @toggle="togglePoint"
     @clear="trend.clear()"
@@ -192,7 +223,13 @@ onUnmounted(() => {
       >
         {{ trend.picker.error.value }}
       </DtNotice>
-      <p v-else-if="listNote" class="text-xs text-text-disabled">
+      <p
+        v-if="trend.picker.sourceError.value"
+        class="text-xs text-state-warning"
+      >
+        数据源名称暂不可用，重名点显示短码。
+      </p>
+      <p v-if="listNote" class="text-xs text-text-disabled">
         {{ listNote }}
       </p>
     </template>

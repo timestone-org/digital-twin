@@ -2,7 +2,7 @@
 import { computed, shallowRef, type ComputedRef, type Ref } from 'vue'
 import type { RouteLocationNormalized, Router } from 'vue-router'
 import type { Workspace, WorkspaceTab } from './context'
-import { isWorkspaceRoute, shouldCacheRoute } from './routePolicy'
+import { isWorkspaceRoute, shouldCacheRoute, workspaceKey } from './routePolicy'
 
 export interface WorkspaceAccess {
   enabled: Readonly<Ref<boolean>>
@@ -31,7 +31,7 @@ export class WorkspaceTabs implements Workspace {
   ) {
     this.activeKey = computed(() =>
       access.enabled.value && isWorkspaceRoute(router.currentRoute.value)
-        ? router.currentRoute.value.path
+        ? workspaceKey(router.currentRoute.value)
         : '',
     )
   }
@@ -56,7 +56,8 @@ export class WorkspaceTabs implements Workspace {
       !this.access.canAccess(route)
     )
       return
-    const existing = this.tabs.value.find((tab) => tab.key === route.path)
+    const key = workspaceKey(route)
+    const existing = this.tabs.value.find((tab) => tab.key === key)
     if (existing !== undefined) {
       this.tabs.value = this.tabs.value.map((tab) =>
         tab === existing ? { ...tab, route } : tab,
@@ -66,7 +67,7 @@ export class WorkspaceTabs implements Workspace {
     this.tabs.value = [
       ...this.tabs.value,
       {
-        key: route.path,
+        key,
         route,
         title: route.meta.title ?? '页面',
         cached: shouldCacheRoute(route),

@@ -54,8 +54,7 @@ const props = defineProps<{
   range: TrendRangeValue
   /** 一条可勾的都没有时的引导语。 */
   blankHint: string
-  /** 图底下那一行说明，例如这次用的桶宽。没有就不占位。 */
-  footnote?: string | undefined
+  caption: { completedAt: string; footnote: string }
 }>()
 
 const emit = defineEmits<{
@@ -120,6 +119,11 @@ function patchRange(patch: Partial<TrendRangeValue>): void {
           label="查询"
           @click="emit('query')"
         />
+        <span
+          v-if="caption.completedAt && selected.length && !loading && !failure"
+          class="self-center text-xs text-text-secondary"
+          >查询于 {{ caption.completedAt }}</span
+        >
       </div>
 
       <p v-if="rangeProblem" class="text-xs text-state-danger" role="alert">
@@ -162,7 +166,7 @@ function patchRange(patch: Partial<TrendRangeValue>): void {
             v-else
             :key="item.key"
             class="w-full py-1"
-            :title="item.label"
+            :title="item.sourceId ? item.label + ' · ' + item.key : item.label"
             :model-value="selected.includes(item.key)"
             :label="item.label"
             :disabled="isFull && !selected.includes(item.key)"
@@ -206,6 +210,7 @@ function patchRange(patch: Partial<TrendRangeValue>): void {
           title="还没有勾选要画的量"
           hint="在左边勾上任意一项，再点「查询」就能看到曲线。"
         />
+        <slot v-else-if="$slots.empty" name="empty" />
         <DtLineChart
           v-else
           class="min-h-0 flex-1"
@@ -215,8 +220,8 @@ function patchRange(patch: Partial<TrendRangeValue>): void {
           aria-label="趋势曲线"
         />
 
-        <p v-if="footnote" class="text-xs text-text-disabled">
-          {{ footnote }}
+        <p v-if="caption.footnote" class="text-xs text-text-disabled">
+          {{ caption.footnote }}
         </p>
       </section>
     </div>
