@@ -21,6 +21,8 @@ import {
 const props = defineProps<{
   modelValue: boolean
   unit: AcUnit | null
+  initialWorkshop?: string
+  initialRoom?: string
 }>()
 
 const emit = defineEmits<{
@@ -66,13 +68,19 @@ watch(
     serial.value = props.unit?.serial ?? ''
     name.value = props.unit?.name ?? ''
     void loadWorkshops()
-    select(props.unit?.workshop.id ?? '', props.unit?.room.id ?? '')
+    selectLocation()
   },
   // ⚠ immediate：组件在「已经是打开态」时被挂载（深链、或标记与挂载同一 tick）
   // 时，只监听变化的 watch 一次都不会跑，表单会是空的。
   { immediate: true },
 )
 
+function selectLocation() {
+  select(
+    props.unit?.workshop.id ?? props.initialWorkshop ?? '',
+    props.unit?.room.id ?? props.initialRoom ?? '',
+  )
+}
 async function onSubmit(): Promise<void> {
   if (!canSubmit.value) return
   busy.value = true

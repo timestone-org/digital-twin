@@ -6,8 +6,6 @@ import {
   DtButton,
   DtDataView,
   DtInput,
-  DtModal,
-  DtNotice,
   DtTag,
   useToast,
   useConfirm,
@@ -21,8 +19,9 @@ import { AppShell } from '@/components/layout'
 import { useAsyncList, describeError } from '@/composables/useAsyncList'
 import { useViewMode } from '@/composables/useViewMode'
 import { listEmptyState } from '@/utils/listEmpty'
-import { blankReport, GRANULARITIES } from '../scripts/reportDocument'
+import { GRANULARITIES } from '../scripts/reportDocument'
 
+import CreateTemplateDialog from './components/CreateTemplateDialog.vue'
 import ImportDialog from './components/ImportDialog.vue'
 
 const COLUMNS: readonly DtDataColumn[] = [
@@ -43,13 +42,6 @@ const toast = useToast()
 const confirm = useConfirm()
 const isOpen = ref(false)
 const isImportOpen = ref(false)
-const name = ref('')
-const code = ref('')
-const error = ref('')
-const codeError = ref('')
-const isSaving = ref(false)
-/** 模板编码的口径，与后端校验同一条正则。 */
-const CODE_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/
 watch(keyword, () => void list.reloadFromFirstPage())
 const emptyState = computed(() =>
   listEmptyState({
@@ -63,27 +55,6 @@ const emptyState = computed(() =>
   }),
 )
 onMounted(() => void list.reload())
-async function create(): Promise<void> {
-  // 先在这一格说清：交给后端只会得到一句不指向字段的「参数校验失败」
-  codeError.value = CODE_PATTERN.test(code.value)
-    ? ''
-    : '只能用英文字母、数字和下划线，且不能以数字开头'
-  if (codeError.value !== '') return
-  isSaving.value = true
-  error.value = ''
-  try {
-    const created = await api.createReport({
-      ...blankReport(name.value),
-      code: code.value,
-    })
-    isOpen.value = false
-    await router.push(`/reports/templates/${created.id}`)
-  } catch (caught) {
-    error.value = describeError(caught)
-  } finally {
-    isSaving.value = false
-  }
-}
 async function remove(id: string): Promise<void> {
   if (
     !(await confirm.ask({
@@ -201,31 +172,9 @@ async function remove(id: string): Promise<void> {
       v-model="isImportOpen"
       @created="router.push(`/reports/templates/${$event.id}`)"
     />
-    <DtModal v-model="isOpen" title="新建报告模板">
-      <div class="flex flex-col gap-3">
-        <DtInput v-model="name" label="报告名称" size="sm" />
-        <DtInput
-          v-model="code"
-          label="模板编码"
-          size="sm"
-          hint="字母开头，使用英文字母、数字、下划线"
-          :error="codeError"
-        />
-        <DtNotice v-if="error" intent="danger">
-          {{ error }}
-        </DtNotice>
-      </div>
-      <template #footer>
-        <DtButton
-          :loading="isSaving"
-          :disabled="!name || !code"
-          size="sm"
-          icon="plus"
-          @click="create"
-        >
-          创建并编辑
-        </DtButton>
-      </template>
-    </DtModal>
+    <CreateTemplateDialog
+      v-model="isOpen"
+      @created="router.push(`/reports/templates/${$event.id}`)"
+    />
   </AppShell>
 </template>

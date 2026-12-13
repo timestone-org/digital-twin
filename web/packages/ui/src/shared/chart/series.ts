@@ -15,6 +15,7 @@ export interface DtChartSeries {
   unit: string
   /** Y 轴分组键。首次出现的顺序决定这条轴挂左还是挂右。 */
   axis: string
+  decimals?: number | undefined
   points: readonly DtChartPoint[]
 }
 

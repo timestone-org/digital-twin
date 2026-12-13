@@ -396,3 +396,33 @@ it('从开机事件页按机组 ID 打开数据与达标，不依赖台账当前
   expect(get).toHaveBeenCalledWith('other-page-unit', expect.any(AbortSignal))
   expect(document.body.textContent).toContain('数据与达标 · K209')
 })
+
+it('没有车间时先提供新建车间入口', async () => {
+  vi.mocked(hvac.listWorkshops).mockResolvedValue({
+    items: [],
+    total: 0,
+    page: 1,
+    size: 200,
+  })
+  vi.mocked(hvac.listAcUnits).mockResolvedValue({
+    items: [],
+    total: 0,
+    page: 1,
+    size: 20,
+  })
+  const wrapper = await render(['ac:view', 'ac:manage'])
+  expect(wrapper.text()).toContain('新建车间')
+  expect(wrapper.text()).not.toContain('新建空调')
+})
+
+it('只有车间且无房间时直接引导建房间', async () => {
+  vi.mocked(hvac.listWorkshops).mockResolvedValue({
+    items: [{ ...workshop(), room_count: 0 }],
+    total: 1,
+    page: 1,
+    size: 200,
+  })
+  const wrapper = await render(['ac:view', 'ac:manage'])
+  expect(wrapper.text()).toContain('新建房间')
+  expect(wrapper.text()).not.toContain('新建空调')
+})

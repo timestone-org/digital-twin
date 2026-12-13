@@ -117,3 +117,14 @@ describe('tooltip formatter', () => {
     expect(node.textContent).toBe('')
   })
 })
+
+it('趋势提示按精度展示且输入读数保持不变', () => {
+  const input = [STAMP, 24.896551724137932]
+  const formatted = createTooltipFormatter([
+    { ...series('温度', '℃'), decimals: 2 },
+  ])
+  expect(formatted([{ seriesIndex: 0, value: input }]).textContent).toContain(
+    '24.90℃',
+  )
+  expect(input[1]).toBe(24.896551724137932)
+})

@@ -63,6 +63,8 @@ const toast = useToast()
 const confirm = useConfirm()
 const view = useViewMode('hvac-units', 'table')
 const {
+  workshops,
+  select,
   workshopId,
   roomId,
   rooms,
@@ -73,6 +75,17 @@ const {
   error: pickerError,
 } = useLocationPicker('全部')
 
+const locationsReady = ref(false)
+const setupStep = computed(() => {
+  if (!locationsReady.value || pickerError.value) return 'loading'
+  if (!workshops.value.length) return 'workshop'
+  if (
+    !isWorkshopListPartial.value &&
+    workshops.value.every((item) => item.room_count === 0)
+  )
+    return 'room'
+  return 'unit'
+})
 const keyword = ref('')
 const editing = ref<AcUnit | null>(null)
 const isFormOpen = ref(false)
@@ -144,10 +157,42 @@ const emptyState = computed(() =>
       roomId.value !== '',
     subject: '空调',
     keyword: keyword.value,
-    blank: BLANK_EMPTY,
+    blank: {
+      ...BLANK_EMPTY,
+      hint: !auth.can([PERMISSION_CODES.acManage])
+        ? '请联系管理员配置空间并登记空调。'
+        : setupStep.value === 'unit'
+          ? '已有可用房间，点击新建空调即可登记。'
+          : BLANK_EMPTY.hint,
+    },
   }),
 )
 
+function startSetup(): void {
+  if (setupStep.value === 'unit') {
+    openCreate()
+    return
+  }
+  void router.push({
+    path: '/hvac/spaces',
+    query: { onboard: 'unit', workshop: workshopId.value || undefined },
+  })
+}
+async function loadLocations(): Promise<void> {
+  await loadWorkshops()
+  locationsReady.value = true
+  if (!auth.can([PERMISSION_CODES.acManage]) || pickerError.value) return
+  const { workshop, room } = route.query
+  if (
+    typeof workshop !== 'string' ||
+    typeof room !== 'string' ||
+    !workshops.value.some((w) => w.id === workshop)
+  )
+    return
+  select(workshop, room)
+  openCreate()
+  void router.replace({ path: '/hvac/units' })
+}
 function openCreate(): void {
   editing.value = null
   isFormOpen.value = true
@@ -193,7 +238,7 @@ async function removeUnit(unit: AcUnit): Promise<void> {
 }
 
 onMounted(() => {
-  void loadWorkshops()
+  void loadLocations()
   void list.reload()
 })
 </script>
@@ -207,9 +252,18 @@ onMounted(() => {
           variant="solid"
           intent="primary"
           icon="plus"
-          @click="openCreate"
+          :disabled="setupStep === 'loading'"
+          @click="startSetup"
         >
-          新建空调
+          {{
+            setupStep === 'workshop'
+              ? '新建车间'
+              : setupStep === 'room'
+                ? '新建房间'
+                : setupStep === 'unit'
+                  ? '新建空调'
+                  : '读取空间…'
+          }}
         </DtButton>
       </PermGuard>
     </template>
@@ -284,6 +338,8 @@ onMounted(() => {
     <AcUnitFormDialog
       v-model="isFormOpen"
       :unit="editing"
+      :initial-workshop="workshopId"
+      :initial-room="roomId"
       @saved="afterWrite($event)"
     />
 

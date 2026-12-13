@@ -891,3 +891,73 @@ it('切换任务时丢弃旧详情回执', async () => {
     wrapper.unmount()
   }
 })
+
+it('没有模板时先创建模板，规则弹窗不可进入', async () => {
+  signIn(['report:view', 'report:manage', 'report:schedule'])
+  vi.mocked(api.listReportChoices).mockResolvedValue([])
+  vi.spyOn(api, 'listReportSchedules').mockResolvedValue({
+    items: [],
+    total: 0,
+    page: 1,
+    size: 20,
+  })
+  vi.spyOn(api, 'reportRuntime').mockResolvedValue({
+    is_schedule_enabled: true,
+    timezone: 'Asia/Shanghai',
+  })
+  const wrapper = mount(Schedules, { global: { stubs: { teleport: true } } })
+  await flushPromises()
+  expect(wrapper.text()).toContain('新建模板')
+  expect(wrapper.text()).toContain('导入 Word')
+  expect(wrapper.text()).not.toContain('新建规则')
+  wrapper.unmount()
+})
+
+it('定时规则里补建模板后自动选中并保留规则草稿', async () => {
+  signIn(['report:view', 'report:schedule', 'report:manage'])
+  vi.spyOn(api, 'listReportSchedules').mockResolvedValue({
+    items: [],
+    total: 0,
+    page: 1,
+    size: 20,
+  })
+  vi.spyOn(api, 'reportRuntime').mockResolvedValue({
+    timezone: 'Asia/Shanghai',
+    is_schedule_enabled: true,
+  })
+  vi.spyOn(api, 'createReport').mockResolvedValue({
+    ...report(),
+    id: 'new',
+    name: '补建月报',
+  })
+  const wrapper = mount(Schedules, { global: { stubs: { teleport: true } } })
+  await flushPromises()
+  async function click(label: string) {
+    const btn = wrapper
+      .findAllComponents(DtButton)
+      .find((item) => item.text() === label)
+    if (!btn) throw new Error(label)
+    await btn.trigger('click')
+    await flushPromises()
+  }
+  function fill(label: string, value: string) {
+    wrapper
+      .findAllComponents(DtInput)
+      .find((item) => item.props('label') === label)
+      ?.vm.$emit('update:modelValue', value)
+  }
+  await click('新建规则')
+  fill('规则名称', '留存草稿')
+  fill('期末延迟小时数', '16')
+  await click('新建模板')
+  fill('报告名称', '补建月报')
+  fill('模板编码', 'monthly')
+  await flushPromises()
+  await click('创建并选用')
+  expect(wrapper.text()).toContain('补建月报')
+  expect(wrapper.text()).toContain('首次调度')
+  expect(wrapper.findAll('input').map((x) => x.element.value)).toEqual(
+    expect.arrayContaining(['留存草稿', '16']),
+  )
+  wrapper.unmount()
+})

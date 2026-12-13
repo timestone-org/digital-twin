@@ -55,18 +55,19 @@ export function copyOf(task: SpaceTask): TaskCopy {
 }
 
 /** 按形态调对应的接口。调用方负责 try/catch 与刷新。 */
-export async function submitTask(task: SpaceTask, name: string): Promise<void> {
+export async function submitTask(
+  task: SpaceTask,
+  name: string,
+): Promise<string | undefined> {
   if (task.kind === 'workshop-create') {
-    await hvac.createWorkshop(name)
-    return
+    return (await hvac.createWorkshop(name)).id
   }
   if (task.kind === 'workshop-rename') {
     await hvac.updateWorkshop(task.workshop.id, name)
     return
   }
   if (task.kind === 'room-create') {
-    await hvac.createRoom({ workshop_id: task.workshopId, name })
-    return
+    return (await hvac.createRoom({ workshop_id: task.workshopId, name })).id
   }
   await hvac.updateRoom(task.room.id, { name })
 }

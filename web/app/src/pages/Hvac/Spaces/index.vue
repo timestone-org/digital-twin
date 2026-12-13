@@ -6,6 +6,7 @@
  * 容器而不是一列文字，空房间也照样画框——空房间同样是现场的一个事实。
  * 单台空调的建档与改名在「空调台账」页，这里只管它落在哪个房间。
  */
+import { useRoute, useRouter } from 'vue-router'
 import { computed, onMounted, ref } from 'vue'
 import type { AcUnit, DtSelectOption, Room, Workshop } from '@dt/contracts'
 import { PERMISSION_CODES } from '@dt/contracts'
@@ -34,6 +35,27 @@ const toast = useToast()
 const confirm = useConfirm()
 const auth = useAuthStore()
 const board = useSpaceBoard()
+const router = useRouter()
+const route = useRoute()
+const onboarding = computed(
+  () => route.query.onboard === 'unit' && canManage.value,
+)
+const initialized = ref(false)
+const recentRoom = ref('')
+function registerUnit(room: string) {
+  void router.push({
+    path: '/hvac/units',
+    query: { workshop: board.workshopId.value, room },
+  })
+}
+function nextStep() {
+  const workshopId = board.workshopId.value
+  openTask(
+    workshopId
+      ? { kind: 'room-create', workshopId }
+      : { kind: 'workshop-create' },
+  )
+}
 
 const selectedIds = ref<string[]>([])
 const task = ref<SpaceTask | null>(null)
@@ -77,10 +99,13 @@ async function submitName(name: string): Promise<void> {
   isDialogBusy.value = true
   dialogError.value = null
   try {
-    await submitTask(current, name)
+    const created = await submitTask(current, name)
     task.value = null
     toast.success(copyOf(current).done)
+    if (current.kind === 'workshop-create' && created)
+      board.workshopId.value = created
     await refresh()
+    if (created) continueSetup(current, created)
   } catch (caught) {
     dialogError.value = describeError(caught)
   } finally {
@@ -88,6 +113,21 @@ async function submitName(name: string): Promise<void> {
   }
 }
 
+function continueSetup(current: SpaceTask, created: string) {
+  if (
+    current.kind === 'workshop-create' &&
+    onboarding.value &&
+    created === board.workshopId.value
+  )
+    nextStep()
+  if (
+    current.kind === 'room-create' &&
+    current.workshopId === board.workshopId.value
+  ) {
+    recentRoom.value = created
+    if (onboarding.value) registerUnit(created)
+  }
+}
 async function removeWorkshop(workshop: Workshop): Promise<void> {
   // ⚠ 删不成就别问：摆一个红色「删除」去发一个注定被拒的请求，等于教人做一件
   // 做不成的事。这时候该说的是「为什么不行、先做什么」
@@ -160,8 +200,13 @@ async function refresh(): Promise<void> {
   await board.loadBoard()
 }
 
-onMounted(() => {
-  void refresh()
+onMounted(async () => {
+  if (onboarding.value && typeof route.query.workshop === 'string')
+    board.workshopId.value = route.query.workshop
+  await refresh()
+  initialized.value = true
+  if (onboarding.value && !board.workshopsError.value && !board.error.value)
+    nextStep()
 })
 </script>
 
@@ -171,18 +216,13 @@ onMounted(() => {
       <PermGuard :codes="[PERMISSION_CODES.acManage]" explain>
         <DtButton
           size="sm"
-          :disabled="board.workshopId.value === ''"
+          :disabled="!initialized || !!board.workshopsError.value"
           variant="solid"
           intent="primary"
           icon="plus"
-          @click="
-            openTask({
-              kind: 'room-create',
-              workshopId: board.workshopId.value,
-            })
-          "
+          @click="nextStep"
         >
-          新建房间
+          {{ board.workshopId.value ? '新建房间' : '新建车间' }}
         </DtButton>
       </PermGuard>
     </template>
@@ -214,6 +254,17 @@ onMounted(() => {
             {{ board.partialHint.value }}
           </DtNotice>
 
+          <DtButton
+            v-if="
+              canManage &&
+              recentRoom &&
+              board.rooms.value.some((room) => room.id === recentRoom)
+            "
+            class="self-start"
+            size="sm"
+            @click="registerUnit(recentRoom)"
+            >为新房间登记空调</DtButton
+          >
           <RelocateBar
             v-if="selectedIds.length > 0"
             :count="selectedIds.length"
@@ -247,7 +298,11 @@ onMounted(() => {
             class="flex-1"
             icon="building"
             title="先选一个车间"
-            hint="左侧还没有车间时，先建一个。"
+            :hint="
+              canManage
+                ? '请先新建车间，再建立房间并登记空调。'
+                : '请联系管理员建立车间和房间。'
+            "
           />
         </div>
       </template>
