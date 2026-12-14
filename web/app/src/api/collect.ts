@@ -13,6 +13,7 @@ import type {
   CollectPointImportResult,
   CollectBrowseResult,
   CollectCertificateDiscovery,
+  CollectClientCertificate,
   CollectConnectivity,
   CollectPoint,
   CollectPointBatch,
@@ -107,6 +108,16 @@ export async function discoverOpcuaCertificate(
   return await requestData<CollectCertificateDiscovery>(
     '/collect-sources:discover-certificate',
     onPlatform({ method: 'POST', body: { endpoint }, signal }),
+  )
+}
+
+/** 读取当前采集器已有的客户端证书。@param signal 取消信号 */
+export function readOpcuaClientCertificate(
+  signal: AbortSignal,
+): Promise<CollectClientCertificate | null> {
+  return request<CollectClientCertificate>(
+    '/collect-sources:read-client-certificate',
+    onPlatform({ method: 'POST', signal }),
   )
 }
 
