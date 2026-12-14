@@ -188,7 +188,7 @@ export function useTwinEditorPage(
     loading: file.loading,
     saving: file.saving,
     error: computed(() => {
-      if (missing.value) return '这张大屏上没有这个节点，可能已被删除。'
+      if (missing.value) return '当前大屏中未找到指定节点，该节点可能已被删除。'
       return doc.value === null ? file.error.value : null
     }),
     saveError: computed(() => (doc.value === null ? null : file.error.value)),

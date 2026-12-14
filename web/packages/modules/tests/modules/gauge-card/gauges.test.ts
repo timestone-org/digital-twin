@@ -123,14 +123,14 @@ describe('四档状态', () => {
   })
 
   it('两档的原因是两句不同的话，完整原因挂 title', () => {
-    expect(reasonOf('unbound', undefined)).toBe('这个仪表还没绑定数据来源')
-    expect(reasonOf('pending', undefined)).toBe('已绑定，还没收到第一帧')
+    expect(reasonOf('unbound', undefined)).toBe('当前仪表未绑定数据来源')
+    expect(reasonOf('pending', undefined)).toBe('已绑定，正在等待首个读数')
     expect(reasonOf('ok', undefined)).toBe('')
   })
 
   it('取不到那一档带上取数侧给的原因', () => {
     expect(reasonOf('error', { state: 'error', message: '点位已下线' })).toBe(
-      '取不到：点位已下线',
+      '读取失败：点位已下线',
     )
   })
 

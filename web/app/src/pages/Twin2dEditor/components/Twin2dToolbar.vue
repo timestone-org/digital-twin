@@ -52,7 +52,7 @@ const cropTitle = computed(() =>
 /** 对齐那一下会做什么，写在悬浮提示里——它改的是画布尺寸，不是视口缩放。 */
 const alignTitle = computed(() => {
   if (props.alignCrops) {
-    return '按不动：这张图比大屏格子大，按格子缩画布会把外面的节点整个裁掉——先把图收小，或把大屏上这块格子调大'
+    return '当前图形超出大屏模块的尺寸，缩小画布将裁剪部分节点。请先缩小图形范围或增大模块尺寸。'
   }
   return props.parityExact
     ? '画布已经按大屏格子配好，编辑的一像素就是大屏上的一像素'

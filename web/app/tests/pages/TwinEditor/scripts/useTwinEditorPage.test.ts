@@ -159,7 +159,7 @@ describe('取数', () => {
     await flushPromises()
 
     expect(page.doc.value).toBeNull()
-    expect(page.error.value).toContain('没有这个节点')
+    expect(page.error.value).toContain('未找到指定节点')
   })
 })
 

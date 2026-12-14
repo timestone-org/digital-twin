@@ -110,7 +110,7 @@ const unreachableText = computed(
       {{ unreachableText }}
     </DtNotice>
     <p v-if="children.length === 0" class="text-xs text-text-disabled">
-      还没有部件挂在它下面。挂法是选中那个部件，把它的「上级部件」指到这里。
+      暂无下级部件。请在目标部件的「上级部件」中选择当前部件。
     </p>
   </div>
 </template>

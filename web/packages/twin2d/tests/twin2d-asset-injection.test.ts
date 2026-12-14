@@ -156,6 +156,6 @@ describe('图标为什么没了要有人说', () => {
 
     expect(issues).toHaveLength(1)
     expect(issues[0]?.at).toBe('styles[0].prims[0].src.id')
-    expect(issues[0]?.message).toContain('图标会整个消失')
+    expect(issues[0]?.message).toContain('无法显示该图标')
   })
 })

@@ -327,11 +327,11 @@ describe('取数三态', () => {
   })
 
   it('出错时把话摆出来', () => {
-    controls.error.value = '这张大屏上没有这个节点，可能已被删除。'
+    controls.error.value = '当前大屏中未找到指定节点，该节点可能已被删除。'
 
     const wrapper = mountPage()
 
-    expect(wrapper.text()).toContain('没有这个节点')
+    expect(wrapper.text()).toContain('未找到指定节点')
     expect(wrapper.find('[data-test="canvas"]').exists()).toBe(false)
   })
 
@@ -682,7 +682,7 @@ describe('素材解析没装配', () => {
     await wrapper.find('[data-test="issues"]').trigger('click')
 
     expect(wrapper.find('[data-test="setup-issue"]').text()).toContain(
-      '素材解析还没装配',
+      '素材解析服务尚未就绪',
     )
   })
 

@@ -34,7 +34,7 @@ function editingGroups(mod: string): ShortcutGroup[] {
       items: [
         { keys: `${mod} Z`, desc: '撤销' },
         { keys: `${mod} ⇧ Z  /  ${mod} Y`, desc: '重做' },
-        { keys: `${mod} C`, desc: '复制选中节点（可切到别的大屏粘贴）' },
+        { keys: `${mod} C`, desc: '复制所选节点，支持跨大屏粘贴。' },
         { keys: `${mod} V`, desc: '粘贴（选中容器时粘入其中）' },
         { keys: `${mod} D`, desc: '再制选中节点' },
         { keys: 'Delete  /  ⌫', desc: '删除选中节点' },
@@ -72,7 +72,7 @@ function viewGroups(mod: string): ShortcutGroup[] {
         { keys: '方向键', desc: '按吸附步进微调位置' },
         { keys: 'Alt 方向键', desc: '1px 精调（临时忽略吸附）' },
         { keys: 'Shift 方向键', desc: '10 倍步进粗调' },
-        { keys: 'Alt 拖拽', desc: '临时自由放置（不吸附、不认参考线）' },
+        { keys: 'Alt 拖拽', desc: '临时关闭吸附和参考线，自由移动节点。' },
         { keys: 'Shift 拖拽', desc: '移动锁定主轴 / 缩放锁定宽高比' },
         { keys: '双击图层名', desc: '重命名节点' },
       ],

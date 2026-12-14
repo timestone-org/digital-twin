@@ -175,8 +175,8 @@ const liveLabel = computed(() => {
           variant="ghost"
           intent="neutral"
           icon="close"
-          aria-label="关掉预览"
-          title="关掉预览"
+          aria-label="关闭预览"
+          title="关闭预览"
           data-test="close-preview"
           @click="open = false"
         />
@@ -207,7 +207,7 @@ const liveLabel = computed(() => {
         </div>
       </div>
       <DtNotice v-else intent="neutral" data-test="preview-blocked">
-        这块在大屏上的尺寸或模块取不到，预览不了。
+        无法获取模块或其在大屏中的尺寸，暂不支持预览。
       </DtNotice>
 
       <p

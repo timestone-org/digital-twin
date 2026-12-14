@@ -244,7 +244,7 @@ describe('离开守卫', () => {
     expect(ctx.confirmSpy).toHaveBeenCalledWith(
       expect.objectContaining({
         title: '离开编辑器',
-        confirmText: '仍要离开',
+        confirmText: '保留草稿并离开',
         danger: true,
       }),
     )

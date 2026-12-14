@@ -8,7 +8,7 @@ export default defineCardPart({
   kind: 'divider',
   label: '分隔线',
   icon: 'minus',
-  hint: '两段之间的一道线或一段空。不接数据，只管间隔。',
+  hint: '在两个区域之间显示分隔线或留白，无需绑定数据。',
   slots: [],
   fields: [
     {
@@ -41,7 +41,7 @@ export default defineCardPart({
       span: 'half',
       placeholder: '留空 = 跟随卡片边框色',
       // ⚠ 只填 var(--…) 引用：填死色值换肤时不跟着走
-      help: '留空则跟随卡片边框色。只填 var(--…) 引用，填死色值换肤时不跟着走。',
+      help: '留空时沿用卡片边框颜色。请使用 var(--…) 引用主题变量，以便颜色随主题切换。',
       when: { key: 'look', in: ['line', 'dashed'] },
     },
   ],

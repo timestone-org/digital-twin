@@ -14,7 +14,7 @@ import type { Twin2dDoc } from './twin2dDoc'
 
 /** 这张大屏上没有这个节点时给用户看的一句话。 */
 export const TWIN_2D_MISSING_NODE_MESSAGE =
-  '这张大屏上没有这个节点，可能已被删除。'
+  '当前大屏中未找到指定节点，该节点可能已被删除。'
 
 /**
  * 把这个节点上的配置与绑定装成一份文档态；节点不在就返回 null。

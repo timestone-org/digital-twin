@@ -228,7 +228,7 @@ async function reload(): Promise<void> {
   if (page.isDirty.value) {
     const ok = await confirm.ask({
       title: '重新加载',
-      message: '这一页没保存的改动会被库里的版本覆盖。',
+      message: '重新加载将使用服务器版本覆盖当前未保存的修改。',
       confirmText: '重新加载',
       danger: true,
     })
@@ -247,8 +247,8 @@ onMounted(() => void page.load())
 onBeforeUnmount(page.dispose)
 useUnsavedGuard(() => page.isDirty.value)
 useSubEditorRouteGuard(() => page.isDirty.value, {
-  title: '还有没保存的改动',
-  message: '离开这一页会丢掉它们。',
+  title: '放弃未保存的修改？',
+  message: '离开后，当前卡片中未保存的修改将丢失。',
   confirmText: '离开',
   danger: true,
 })

@@ -137,7 +137,7 @@ describe('来源分派', () => {
     const outcome: SeriesOutcome | undefined = found.get('x')
     expect(outcome?.state).toBe('error')
     expect(outcome).toMatchObject({
-      message: expect.stringContaining('认不出'),
+      message: expect.stringContaining('无法确定数据来源'),
     })
     expect(readPointSeries).not.toHaveBeenCalled()
     expect(readDatasetSeries).not.toHaveBeenCalled()
@@ -218,6 +218,6 @@ describe('台账 provider 的单条口', () => {
     }).catch((caught: unknown) => caught)
 
     expect(isDataSourceError(failure)).toBe(true)
-    expect(String(failure)).toContain('没有回这一条')
+    expect(String(failure)).toContain('未返回该项数据')
   })
 })

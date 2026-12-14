@@ -218,10 +218,10 @@ function versionReason(raw: unknown): string | null {
     !Number.isInteger(version) ||
     version < FIRST_VERSION
   ) {
-    return '这份 JSON 没写版本号（version），不像是从这里导出的样式包。'
+    return 'JSON 文件缺少版本号（version），请确认文件为本系统导出的样式包。'
   }
   if (version > TWIN_2D_STYLE_PACKAGE_VERSION) {
-    return `这份样式包是第 ${version} 版，本编辑器只认到第 ${TWIN_2D_STYLE_PACKAGE_VERSION} 版，请升级后再导入。`
+    return `样式包版本为 ${version}，当前编辑器最高支持版本 ${TWIN_2D_STYLE_PACKAGE_VERSION}。请升级编辑器后重新导入。`
   }
   return null
 }
@@ -245,7 +245,8 @@ export function readTwin2dStylePackage(text: string): Twin2dPackageRead {
   if (!isList(rawStyles) && !isList(rawEdgeStyles)) {
     return {
       ok: false,
-      reason: '这份 JSON 里没有 styles 或 edgeStyles，不是一份样式包。',
+      reason:
+        'JSON 文件缺少样式定义，请提供包含 styles 或 edgeStyles 的样式包。',
     }
   }
   const styles = normalizeNodeStyles(rawStyles)

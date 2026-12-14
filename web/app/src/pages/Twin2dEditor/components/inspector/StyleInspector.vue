@@ -305,8 +305,7 @@ function onPickPrim(primId: string): void {
       icon="alert-circle"
       data-test="style-builtin"
     >
-      这是内置样式。在这里改任何一项，都会在本图里落一份同 id
-      的覆盖，预置库本身不动。
+      修改内置样式会在当前图中创建相同 ID 的自定义样式，内置样式库保持不变。
     </DtNotice>
 
     <div
@@ -315,7 +314,7 @@ function onPickPrim(primId: string): void {
       data-test="style-override"
     >
       <DtNotice intent="warning" icon="alert-triangle">
-        本图里有一份覆盖压着同 id 的内置样式，改动只在这张图里生效。
+        当前图使用自定义样式覆盖相同 ID 的内置样式。修改仅对当前图生效。
       </DtNotice>
       <DtButton
         size="sm"
@@ -331,7 +330,8 @@ function onPickPrim(primId: string): void {
     </div>
 
     <p v-else class="text-2xs text-text-disabled" data-test="style-custom">
-      自建样式：预置库里没有同 id 的一份，删掉就没了。
+      当前样式为自定义样式。内置库中没有相同 ID
+      的样式，删除后无法恢复为内置样式。
     </p>
 
     <DtInput

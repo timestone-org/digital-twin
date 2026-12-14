@@ -33,7 +33,7 @@ export function windReading(
     state === 'pending'
       ? '等待数据'
       : state === 'error'
-        ? '取不到'
+        ? '读取失败'
         : fmtNumber(value, precision)
   return {
     value,

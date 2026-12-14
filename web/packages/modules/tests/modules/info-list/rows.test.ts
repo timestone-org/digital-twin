@@ -1017,7 +1017,7 @@ describe('绑点面板那两份派生', () => {
 describe('取值原语的边角', () => {
   it('有值那一档问「为什么没有值」时一个字都不说', () => {
     expect(reasonOf('ok', undefined)).toBe('')
-    expect(reasonOf('error', undefined)).toBe('取不到')
+    expect(reasonOf('error', undefined)).toBe('读取失败')
   })
 
   it('布尔的假值照实显示，不落成占位符', () => {

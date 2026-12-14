@@ -88,7 +88,7 @@ function confirm(): void {
   >
     <div class="dt-bulk">
       <p class="dt-bulk__hint text-2xs">
-        勾中的每个节点建一个部件，部件名就取节点名，之后可以再改。
+        每个选中节点将创建一个同名部件，创建后可修改部件名称。
       </p>
 
       <DtInput
@@ -99,7 +99,7 @@ function confirm(): void {
       />
 
       <div v-if="candidates.length === 0" class="dt-bulk__empty text-sm">
-        模型还没加载出节点。先在「模型与场景」里选一个模型。
+        未加载模型节点。请先在「模型与场景」中选择模型。
       </div>
 
       <template v-else>

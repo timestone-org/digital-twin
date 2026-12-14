@@ -156,7 +156,7 @@ function onNavigateTarget(raw: unknown): void {
           label="选中值"
           :model-value="row.group.value"
           placeholder="触发事件携带的值"
-          help="当事件携带的值与这里一致时，显示本组所选节点。"
+          help="事件值与设定值一致时，显示本组所选节点。"
           data-test="ix-group-value"
           @update:model-value="onGroupValue(row.key, $event)"
         >
@@ -222,7 +222,7 @@ function onNavigateTarget(raw: unknown): void {
         intent="warning"
         icon="alert-triangle"
       >
-        还没挑目标，这条规则点了不会跳。
+        未选择目标大屏，触发此规则时无法跳转。
       </DtNotice>
     </template>
     <InteractionValueRoutes

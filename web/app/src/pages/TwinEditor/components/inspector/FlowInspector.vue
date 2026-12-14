@@ -62,7 +62,11 @@ function write(patch: Partial<TwinFlowLink>): void {
         />
       </DtField>
 
-      <DtField label="能源种类" hint="只决定配色；不指定就用缺省色" size="sm">
+      <DtField
+        label="能源种类"
+        hint="仅影响配色，留空时使用默认颜色。"
+        size="sm"
+      >
         <DtSelect
           :model-value="modelValue.kind"
           :options="kindOptions"

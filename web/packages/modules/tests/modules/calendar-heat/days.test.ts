@@ -435,7 +435,7 @@ describe('空态那四句各说各的', () => {
     })
 
     expect(emptyStateOf(config, views).text).toBe(
-      `${CALENDAR_BLANK_TEXT}：能耗（取不到）、产量（等首帧）`,
+      `${CALENDAR_BLANK_TEXT}：能耗（读取失败）、产量（等待读数）`,
     )
   })
 
@@ -465,7 +465,7 @@ describe('空态那四句各说各的', () => {
 
     expect(historyUnavailable(views)).toBe(false)
     expect(emptyStateOf(config, views).text).toBe(
-      `${CALENDAR_BLANK_TEXT}：能耗（取不到）、产量（取不到）`,
+      `${CALENDAR_BLANK_TEXT}：能耗（读取失败）、产量（读取失败）`,
     )
   })
 
@@ -520,7 +520,7 @@ describe('读屏摘要与值签名', () => {
 
     expect(summary).toContain('共 1 张')
     expect(summary).toContain('能耗 3 天，2kWh 至 9kWh')
-    expect(summary).toContain('另有 1 张没有读数：产量（取不到）')
+    expect(summary).toContain('另有 1 张没有读数：产量（读取失败）')
   })
 
   it('一张都没配来源时摘要给空串，免得读屏念一个没名字的图形', () => {
@@ -532,7 +532,7 @@ describe('读屏摘要与值签名', () => {
       [metricFieldKey(0)]: { state: 'pending' },
     })
 
-    expect(ariaSummaryOf(views)).toContain('一天的读数都没取到')
+    expect(ariaSummaryOf(views)).toContain('所选时段内未获取到日读数')
   })
 
   it('天数与首尾都不变、只有最后一格在长时签名也跟着变', () => {

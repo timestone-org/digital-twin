@@ -211,7 +211,7 @@ function forwardPreset(preset: ConfigPreset): void {
           :key="item.mode"
           size="sm"
           variant="outline"
-          :title="`${item.label}：以最后选中的节点为基准，只改宽高不动位置`"
+          :title="`${item.label}。以最后选中的节点为基准，仅调整宽高，位置保持不变。`"
           :data-test="`multi-size-${item.mode}`"
           @click="emit('size-batch', item.mode)"
         >

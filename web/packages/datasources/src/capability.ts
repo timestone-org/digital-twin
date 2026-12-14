@@ -36,7 +36,7 @@ export function refuseHistory(kind: BindingSourceKind): Promise<never> {
   return Promise.reject(
     new DataSourceError(
       'unsupported-history',
-      `${kind} 来源没有历史序列，取不到就是取不到，不给空序列`,
+      `${kind} 来源不提供历史序列，无法获取历史数据。`,
     ),
   )
 }

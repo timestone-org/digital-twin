@@ -29,7 +29,7 @@ export interface Twin2dScan {
 
 /** 素材解析没装配时说的那一句。 */
 export const TWIN_2D_ASSETS_UNWIRED =
-  '素材解析还没装配：这张图上的自带图标与画布底图都取不回来。'
+  '素材解析服务尚未就绪，无法加载自定义图标和画布背景图。'
 
 /**
  * 诊断一份配置。

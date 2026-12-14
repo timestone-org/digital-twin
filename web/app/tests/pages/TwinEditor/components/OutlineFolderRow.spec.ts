@@ -186,7 +186,7 @@ describe('夹头菜单', () => {
     await wrapper.get('[data-test="folder-menu"]').trigger('click')
     await flushPromises()
     const item = menuItem('删除文件夹')
-    expect(item?.textContent).toContain('不删里面的实体')
+    expect(item?.textContent).toContain('保留其中的对象')
 
     item?.click()
     await flushPromises()

@@ -190,7 +190,7 @@ describe('读数的四档', () => {
     const pending = await withSlot({ state: 'pending' })
     const error = await withSlot({ state: 'error', message: '通道断了' })
 
-    expect(pending.attributes('title')).toContain('还没收到第一帧')
+    expect(pending.attributes('title')).toContain('正在等待首个读数')
     expect(error.attributes('title')).toContain('通道断了')
   })
 

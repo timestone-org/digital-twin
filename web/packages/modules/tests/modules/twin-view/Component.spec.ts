@@ -322,7 +322,7 @@ describe('取不到就说取不到', () => {
     })
     await flushPromises()
 
-    expect(wrapper.get('.dt-twin__error').text()).toBe('孪生数据取不到')
+    expect(wrapper.get('.dt-twin__error').text()).toBe('孪生数据读取失败')
   })
 
   it('状态正常时不画提示条', async () => {

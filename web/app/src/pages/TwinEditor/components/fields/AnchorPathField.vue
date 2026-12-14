@@ -178,7 +178,7 @@ function move(index: number, delta: number): void {
     </div>
 
     <DtNotice v-if="resolved < 2" intent="warning" icon="alert-triangle">
-      可解析的路径点不足两个，这条流画不出来——一条线至少要两站。
+      可用路径点不足，无法绘制能量流。请至少配置两个有效路径点。
     </DtNotice>
     <p class="text-xs text-text-disabled">
       同一个锚点可以重复出现（往返、回环都靠它）。

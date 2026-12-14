@@ -312,7 +312,7 @@ describe('逐槽取数四档在墙上各自可辨', () => {
 
     expect(readingText(wrapper)).toBe('--')
     expect(readout.classes()).toContain('dt-twin2d__readout--pending')
-    expect(readout.text()).toBe('1 个读数还没来')
+    expect(readout.text()).toBe('正在等待 1 个读数')
     expect(readout.attributes('title')).toBeUndefined()
   })
 

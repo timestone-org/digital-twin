@@ -69,7 +69,7 @@ describe('风向罗盘', () => {
       },
     })
     expect(wrapper.find('[data-testid="wind-pointer"]').exists()).toBe(false)
-    expect(wrapper.text()).toContain('取不到')
+    expect(wrapper.text()).toContain('读取失败')
     expect(wrapper.text()).toContain('等待数据')
     expect(wrapper.text()).toContain('数据已陈旧')
     expect(wrapper.html()).toContain('连接断开')

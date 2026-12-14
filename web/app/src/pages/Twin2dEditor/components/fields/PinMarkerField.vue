@@ -113,7 +113,7 @@ function writeFillKind(next: string): void {
 
     <StrokePassList
       :model-value="modelValue.strokes"
-      hint="一遍都不给时，落盘会补一遍 2px 的缺省描边"
+      hint="未配置描边时，保存后将使用 2 px 的默认描边。"
       @update:model-value="write({ strokes: $event })"
       @blur="emit('blur')"
     />

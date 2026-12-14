@@ -241,8 +241,8 @@ function onMerge(next: Twin2dConfig, key: string): void {
               variant="ghost"
               intent="danger"
               icon="trash"
-              :aria-label="`删掉变体 ${variant.id}`"
-              :title="`删掉变体 ${variant.id}`"
+              :aria-label="`删除变体 ${variant.id}`"
+              :title="`删除变体 ${variant.id}`"
               :data-test="`style-pane-drop-${variant.id}`"
               @click="onRemoveVariant(variant.id)"
             />
@@ -264,8 +264,8 @@ function onMerge(next: Twin2dConfig, key: string): void {
       v-else
       size="inline"
       icon="palette"
-      title="这份样式已经不在了"
-      hint="它可能刚被删掉，或者从别的图里带过来时没落地。"
+      title="未找到指定样式"
+      hint="该样式可能已被删除或未随图形导入。请检查样式库。"
       data-test="style-pane-empty"
     />
   </div>

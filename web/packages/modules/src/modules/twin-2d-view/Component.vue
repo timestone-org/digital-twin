@@ -353,7 +353,7 @@ const readout = computed<Twin2dReadout | null>(() => {
   if (failed.length > 0) {
     return {
       tone: 'error',
-      text: `${failed.length} 个读数取不到`,
+      text: `${failed.length} 个读数获取失败`,
       detail: issueDetails(failed, '取数失败'),
     }
   }
@@ -362,7 +362,7 @@ const readout = computed<Twin2dReadout | null>(() => {
   const pending = entries.filter((entry) => entry[1].state === 'pending')
   return {
     tone: 'pending',
-    text: `${waiting} 个读数还没来`,
+    text: `正在等待 ${waiting} 个读数`,
     detail: issueDetails(pending, '等待首帧'),
   }
 })

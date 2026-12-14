@@ -95,7 +95,7 @@ describe('空态', () => {
       global: { stubs: { Teleport: true } },
     })
 
-    expect(wrapper.text()).toContain('先在「模型与场景」里选一个模型')
+    expect(wrapper.text()).toContain('先在「模型与场景」中选择模型')
     wrapper.unmount()
   })
 })

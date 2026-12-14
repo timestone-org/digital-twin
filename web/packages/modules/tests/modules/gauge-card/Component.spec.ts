@@ -228,7 +228,7 @@ describe('逐个仪表的四档', () => {
     )
     const values = wrapper.findAll('.gc-value')
 
-    expect(values[0]?.attributes('title')).toBe('取不到：点位已删除')
+    expect(values[0]?.attributes('title')).toBe('读取失败：点位已删除')
     expect(values[1]?.attributes('title')).toBeUndefined()
   })
 

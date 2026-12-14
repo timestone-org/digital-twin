@@ -153,7 +153,7 @@ function summaryOf(
   clipped: boolean,
 ): string {
   const head = exact ? '1:1 与大屏一致' : `上屏后 ${percent(x, y)}`
-  return clipped ? `${head} · 超出格子的部分会被裁掉` : head
+  return clipped ? `${head} · 超出模块边界的部分将被裁剪` : head
 }
 
 /**

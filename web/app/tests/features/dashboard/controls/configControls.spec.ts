@@ -239,7 +239,7 @@ describe('对象与数组', () => {
     await wrapper.find('textarea').setValue('{ 坏掉的 json')
 
     expect(wrapper.emitted('update')).toBeUndefined()
-    expect(wrapper.text()).toContain('不是合法的 JSON')
+    expect(wrapper.text()).toContain('JSON 格式无效')
   })
 
   it('JSON 清空即取消这一项的配置', async () => {
@@ -282,7 +282,7 @@ describe('对象与数组', () => {
   it('数组没声明行内字段时说清楚，而不是给一个空框', () => {
     const wrapper = mountField(field({ type: 'array' }), [])
 
-    expect(wrapper.text()).toContain('没声明行内字段')
+    expect(wrapper.text()).toContain('未定义行内字段')
   })
 
   it('删一行写回去的是少了那一行的整表', async () => {
@@ -295,7 +295,7 @@ describe('对象与数组', () => {
     )
     const remove = wrapper
       .findAll('button')
-      .filter((item) => item.attributes('aria-label') === '删除这一行')
+      .filter((item) => item.attributes('aria-label') === '删除数据行')
 
     await remove[0]?.trigger('click')
 

@@ -144,7 +144,7 @@ const COMMON_FIELDS: readonly CardField[] = [
     placeholder: '0',
     range: { min: 0, max: 40 },
     hint: 'px，0=关',
-    help: '让卡片背后的大屏内容变模糊。使用半透明背景时能看到磨砂效果。',
+    help: '模糊卡片背后的大屏内容。配合半透明背景可形成磨砂效果。',
   },
   { key: 'corners', label: '四角辉光', kind: 'bool', defaultOn: true },
   { key: 'showTitle', label: '显示标题', kind: 'bool', defaultOn: true },
@@ -173,7 +173,7 @@ const BORDER_FIELDS: readonly CardField[] = [
     key: 'borderHover',
     label: '悬停边框色',
     kind: 'color',
-    help: '鼠标停留时使用这个颜色。开启呼吸描边后，它也用作描边最亮时的颜色。',
+    help: '鼠标悬停时的颜色。启用呼吸描边后，该颜色也用于描边亮度最高的时刻。',
   },
   {
     key: 'cornerColor',
@@ -185,7 +185,7 @@ const BORDER_FIELDS: readonly CardField[] = [
     key: 'borderPulse',
     label: '呼吸描边',
     kind: 'bool',
-    help: '给任意边框样式叠一层明暗呼吸。「呼吸描边」这个边框样式本身已自带该效果，本开关是把它叠到辉光 / 虚线 / 角括号等其他样式上的通路。',
+    help: '为边框叠加明暗交替的动画，适用于辉光、虚线和角括号等样式。「呼吸描边」样式已包含此效果。',
   },
   // 呼吸周期。上面的开关与「呼吸描边」样式两条路都读它，故不随开关隐藏
   {
@@ -225,7 +225,7 @@ const CORNER_FIELDS: readonly CardField[] = [
     placeholder: '10',
     range: { min: 0, max: 60 },
     hint: 'px',
-    help: '「角括号」边框的括号长度、「切角边框」的切角大小也读这一项——那两档的四角与角标是同一处装饰，分开配必然对不齐。',
+    help: '角标尺寸同时决定角括号的长度和切角的大小，使边框与角标对齐。',
   },
   {
     key: 'cornerGlow',
@@ -234,7 +234,7 @@ const CORNER_FIELDS: readonly CardField[] = [
     placeholder: '5',
     range: { min: 0, max: 40 },
     hint: 'px',
-    help: '「角括号」与「切角边框」两档不吃这一项：那两档的四角画在卡片自身上，加辉光描出来的是整张卡片的轮廓光。',
+    help: '「角括号」和「切角边框」不使用此设置。为这两种样式添加辉光时，光效沿整个卡片轮廓显示。',
   },
   {
     key: 'cornerOpacity',
@@ -342,7 +342,7 @@ const TITLE_FIELDS: readonly CardField[] = [
     key: 'titleBarColorAlt',
     label: '竖条脉动辅色',
     kind: 'color',
-    help: '开启标题脉动后，竖条会在主色与这个辅色之间过渡。',
+    help: '启用标题脉动后，竖条颜色将在主色和辅色之间渐变。',
   },
   {
     key: 'titlePulse',
@@ -431,7 +431,7 @@ const TEXT_FIELDS: readonly CardField[] = [
     key: 'textColor',
     label: '正文字色',
     kind: 'color',
-    help: '模块没有自己的颜色设置时用这个色；文本块这类有专属颜色控件的，以它自己的为准。',
+    help: '用于未单独设置颜色的模块。文本块等模块的独立颜色设置优先。',
   },
 ]
 

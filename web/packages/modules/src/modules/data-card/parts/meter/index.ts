@@ -12,17 +12,17 @@ export default defineCardPart({
   kind: 'meter',
   label: '进度条',
   icon: 'gauge',
-  hint: '把读数画成一条占比。三种口径：直读占比槽、按量程折算、或占全卡之和的比。一格里摆两条就是摆两个这件、各自选槽。',
+  hint: '进度条支持直接读取占比、按量程折算或计算当前读数占全卡合计值的比例。可添加多个进度条，分别指定读数来源。',
   slots: ['value', 'ratio', 'aux', 'aux2', 'extra1', 'extra2', 'extra3'],
   fields: [
     {
       key: 'source',
       group: '占比与量程',
-      label: '占比怎么来',
+      label: '占比计算方式',
       type: 'enum',
       default: 'auto',
       span: 'half',
-      help: '自动优先读取已绑定的占比槽，未绑定才用主读数按量程折算。直读占比将 75 显示为 75%。占全卡之比用本格读数除以全卡同一槽的合计。',
+      help: '自动模式优先使用已绑定的占比槽，未绑定时按主读数和量程计算。直接读取时，75 显示为 75%。按全卡合计计算时，以所有数据格中同一槽位的读数之和为分母。',
       options: [
         { value: 'auto', label: '自动' },
         { value: 'ratio', label: '直读占比' },
@@ -33,12 +33,12 @@ export default defineCardPart({
     {
       key: 'slot',
       group: '占比与量程',
-      label: '读哪个槽',
+      label: '读数来源',
       type: 'enum',
       default: 'value',
       span: 'half',
       when: { key: 'source', in: ['ratio', 'range', 'share'] },
-      help: '选择当前数据格中已绑定的数值。直读占比按百分数显示，其他两档用它计算占比。',
+      help: '选择已绑定的数值槽位。直接读取时按百分数显示，其他方式按所选读数计算占比。',
       options: [
         { value: 'ratio', label: '占比' },
         { value: 'value', label: '主读数' },
@@ -56,7 +56,7 @@ export default defineCardPart({
       type: 'enum',
       default: 'bar',
       span: 'half',
-      help: '细条 = 小字 + 占比读数 + 轨道；粗轨道另带四根刻度与目标标记；分段格子按占比点亮前 N 格。',
+      help: '细条显示文字、占比和轨道。粗轨道另显示四条刻度线和目标标记。分段模式按占比依次点亮各段。',
       options: [
         { value: 'bar', label: '细条' },
         { value: 'track', label: '粗轨道' },
@@ -101,7 +101,7 @@ export default defineCardPart({
       step: 1,
       span: 'half',
       when: { key: 'look', in: ['segments'] },
-      help: '⚠ 一格代表 1/N：读数落在格与格之间时看不出来，要精确读数就同时开占比读数。',
+      help: '每段代表总量的 1/N，段内变化无法单独显示。如需查看精确值，请同时启用占比读数。',
     },
     {
       key: 'gap',
@@ -136,7 +136,7 @@ export default defineCardPart({
       max: 400,
       step: 4,
       span: 'half',
-      help: '0 = 铺满整格。',
+      help: '设为 0 时占满数据格宽度。',
     },
     {
       key: 'color',
@@ -146,7 +146,7 @@ export default defineCardPart({
       default: '',
       span: 'half',
       placeholder: '留空 = 跟随强调色',
-      help: '只填 var(--…) 引用，填死色值换肤时不跟着走。',
+      help: '请使用 var(--…) 引用主题变量，以便颜色随主题切换。',
     },
     {
       key: 'glow',
@@ -184,7 +184,7 @@ export default defineCardPart({
       type: 'boolean',
       default: false,
       span: 'half',
-      help: '在粗轨道上标出同一数据格的副读数（aux）相对于上下限的位置。需先绑定这个数值。',
+      help: '在粗轨道上标记副读数（aux）相对量程的位置。请先绑定当前数据格的副读数。',
       when: { key: 'look', in: ['track'] },
     },
     {

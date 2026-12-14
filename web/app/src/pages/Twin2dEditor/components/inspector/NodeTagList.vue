@@ -96,8 +96,8 @@ function addTag(): void {
       v-if="rows.length === 0"
       size="inline"
       class="flex-wrap"
-      title="还没有标签"
-      hint="子类等「不改结构只改外观」的维度靠它，键值都自定。"
+      title="暂无标签"
+      hint="标签使用自定义键值对，可用于区分仅外观不同的节点子类。"
       data-test="tag-empty"
     />
 
@@ -126,8 +126,8 @@ function addTag(): void {
         variant="ghost"
         intent="danger"
         icon="trash"
-        aria-label="删除这条标签"
-        title="删除这条标签"
+        aria-label="删除标签"
+        title="删除标签"
         :data-test="`tag-remove-${row.key}`"
         @click="removeTag(row.key)"
       />

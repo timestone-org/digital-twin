@@ -48,7 +48,7 @@ export const TWIN_2D_PRIM_MOVE_BLOCK_LABELS: Readonly<
   Record<Twin2dPrimMoveBlock, string>
 > = {
   none: '',
-  missing: '这枚图元或落点已经不在了',
+  missing: '未找到指定图元或目标位置',
   cycle: '不能把一枚图元拖进它自己的子树里',
   depth: `图元最多嵌 ${TWIN_2D_MAX_PRIM_DEPTH} 层，再深会在保存时被截断`,
 }

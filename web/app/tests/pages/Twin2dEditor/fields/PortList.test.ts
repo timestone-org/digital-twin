@@ -119,7 +119,7 @@ describe('改 id', () => {
     const box = wrapper.find('[data-test="port-id-p1"]')
 
     await box.setValue('p2')
-    expect(wrapper.text()).toContain('已经被另一个引脚占着')
+    expect(wrapper.text()).toContain('引脚 ID 已被占用')
 
     await box.trigger('focusout')
     expect(wrapper.emitted('update:modelValue')).toBeUndefined()

@@ -82,9 +82,9 @@ export type GaugeState = CellState
 
 /** 各档没有值时给看的人的一句话，鼠标停上去才看得全。 */
 export const GAUGE_REASONS: Record<Exclude<GaugeState, 'ok'>, string> = {
-  unbound: '这个仪表还没绑定数据来源',
-  pending: '已绑定，还没收到第一帧',
-  error: '取不到',
+  unbound: '当前仪表未绑定数据来源',
+  pending: '已绑定，正在等待首个读数',
+  error: '读取失败',
 }
 
 /**

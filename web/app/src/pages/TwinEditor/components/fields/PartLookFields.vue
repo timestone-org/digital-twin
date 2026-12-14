@@ -51,7 +51,7 @@ function clearColor(): void {
       :model-value="modelValue.opacity"
       :range="UNIT_RANGE"
       label="不透明度"
-      hint="乘在模型自带的透明度上；1 = 不动它"
+      hint="按模型原有透明度乘以此系数，设为 1 时保持不变。"
       size="sm"
       show-value
       @update:model-value="write({ opacity: $event })"
@@ -63,7 +63,7 @@ function clearColor(): void {
       size="sm"
       placeholder="留空 = 保留模型原色"
       :swatches="SWATCHES"
-      hint="状态染色没命中任何一档时也用它。"
+      hint="未匹配到状态染色规则时使用该颜色。"
       @update:model-value="write({ color: $event })"
     />
 

@@ -281,7 +281,7 @@ function reportText(what: string, report: Twin2dImportReport): string {
 async function importFrom(file: File): Promise<void> {
   const text = await twin2dFileText(file)
   if (text === null) {
-    toast.error('读不出这个文件')
+    toast.error('文件读取失败，请检查文件格式。')
     return
   }
   const read = readTwin2dStylePackage(text)
@@ -291,7 +291,8 @@ async function importFrom(file: File): Promise<void> {
   }
   const result = importTwin2dStyles(props.config, read.pkg, mode.value)
   push(result.config)
-  const dropped = read.dropped > 0 ? `，丢弃 ${read.dropped} 条读不出的` : ''
+  const dropped =
+    read.dropped > 0 ? `，已跳过 ${read.dropped} 条无法解析的样式` : ''
   toast.success(
     `${reportText('节点样式', result.styles)}；${reportText(
       '连线样式',
@@ -465,7 +466,7 @@ function close(): void {
             :title="
               row.usedBy === 0
                 ? '删除样式'
-                : `删除样式（还有 ${row.usedBy} 个在用）`
+                : `删除样式（当前有 ${row.usedBy} 个对象引用）`
             "
             :data-test="`style-lib-remove-${row.key}`"
             @click="onRemove(row)"

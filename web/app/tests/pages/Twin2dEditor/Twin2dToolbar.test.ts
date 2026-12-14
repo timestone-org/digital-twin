@@ -238,7 +238,7 @@ describe('对齐会裁到内容时', () => {
     const button = wrapper.find('[data-test="align-cell"]')
 
     expect(button.attributes('disabled')).toBeDefined()
-    expect(button.attributes('title')).toContain('裁掉')
+    expect(button.attributes('title')).toContain('裁剪')
     await button.trigger('click')
 
     expect(wrapper.emitted('alignCell')).toBeUndefined()

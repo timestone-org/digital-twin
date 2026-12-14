@@ -124,19 +124,19 @@ describe('四档状态', () => {
     const unbound = slotCell(undefined)
 
     expect([pending.state, unbound.state]).toEqual(['pending', 'unbound'])
-    expect(pending.reason).toBe('已绑定，还没收到第一帧')
-    expect(unbound.reason).toBe('这一格还没绑定数据来源')
+    expect(pending.reason).toBe('已绑定，正在等待首个读数')
+    expect(unbound.reason).toBe('当前数据格未绑定数据来源')
   })
 
   it('取不到那一档把取数侧给的原因缀在后面', () => {
     const cell = slotCell({ state: 'error', message: '点位不存在' })
 
     expect(cell.state).toBe('error')
-    expect(cell.reason).toBe('取不到：点位不存在')
+    expect(cell.reason).toBe('读取失败：点位不存在')
   })
 
   it('取不到但没给原因时只留那一句话', () => {
-    expect(slotCell({ state: 'error' }).reason).toBe('取不到')
+    expect(slotCell({ state: 'error' }).reason).toBe('读取失败')
   })
 
   it('单位只在有值那一档画——「— kV」看着像是有读数的', () => {

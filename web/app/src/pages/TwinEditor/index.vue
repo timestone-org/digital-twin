@@ -226,8 +226,8 @@ async function save(): Promise<void> {
 /** 版本冲突后给一条出路：按最新那一版重读，代价是这里没保存的改动。 */
 async function offerReload(conflict: string): Promise<void> {
   const ok = await confirm.ask({
-    title: '大屏在别处被改过',
-    message: `${conflict}重新加载会丢弃这里还没保存的改动。`,
+    title: '大屏版本已更新',
+    message: `${conflict}重新加载将覆盖当前未保存的修改。`,
     confirmText: '重新加载',
     danger: true,
   })

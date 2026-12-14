@@ -165,8 +165,8 @@ function writeFill(seat: number, fill: Twin2dPaint): void {
           variant="ghost"
           intent="danger"
           icon="trash"
-          aria-label="删掉这一笔"
-          title="删掉这一笔"
+          aria-label="删除绘制项"
+          title="删除绘制项"
           :data-test="`draw-remove-${seat}`"
           @click="removePart(seat)"
         />
@@ -188,7 +188,7 @@ function writeFill(seat: number, fill: Twin2dPaint): void {
 
       <StrokePassList
         :model-value="part.strokes"
-        hint="一遍都没有 = 按 SVG 缺省的 1px 画"
+        hint="未配置描边时，使用 SVG 默认线宽 1 px。"
         :data-test="`draw-strokes-${seat}`"
         @update:model-value="patchPart(seat, { strokes: $event })"
       />

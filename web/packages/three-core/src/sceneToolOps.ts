@@ -78,7 +78,7 @@ export async function saveScreenshot(
   title: string,
 ): Promise<void> {
   const stage = core?.renderer.domElement.parentElement
-  if (core === null || stage == null) throw new Error('场景还没有准备好')
+  if (core === null || stage == null) throw new Error('场景尚未就绪')
   const link = document.createElement('a')
   link.download = screenshotFileName(
     title,

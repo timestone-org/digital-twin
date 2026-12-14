@@ -164,7 +164,7 @@ describe('颜色', () => {
 
       expect(locked.exists(), id).toBe(true)
       expect(locked.attributes('disabled'), id).toBeDefined()
-      expect(wrapper.text()).toContain('颜色写死在图形里')
+      expect(wrapper.text()).toContain('使用内置配色')
     }
   })
 

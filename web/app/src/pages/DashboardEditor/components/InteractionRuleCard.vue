@@ -96,7 +96,7 @@ function onRemove(): void {
         class="dt-config-grid__wide"
         size="sm"
         label="事件源"
-        help="选择触发这条规则的模块。可选事件由该模块提供。"
+        help="选择触发联动的模块，可选事件取决于模块类型。"
         :model-value="rule.source.nodeId"
         :options="sourceOptions"
         aria-label="事件源"

@@ -88,7 +88,7 @@ describe('来源', () => {
       src: { kind: 'slot', slot: '' },
     })
 
-    expect(wrapper.text()).toContain('取不到槽键')
+    expect(wrapper.text()).toContain('请填写槽位标识')
   })
 
   it('槽键写回文档', async () => {

@@ -248,7 +248,7 @@ describe('逐格四档', () => {
     const broken = wrapper.findAll('.ic-value')[1]
 
     expect(broken?.text()).toBe('—')
-    expect(broken?.attributes('title')).toBe('取不到：点位不存在')
+    expect(broken?.attributes('title')).toBe('读取失败：点位不存在')
   })
 
   it('没下发逐槽结论时只退回「有没有值」这一条判据', () => {

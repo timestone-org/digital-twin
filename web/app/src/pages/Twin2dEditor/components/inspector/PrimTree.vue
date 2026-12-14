@@ -258,7 +258,7 @@ function onRemove(primId: string): void {
 const ROW_ACTIONS: readonly Twin2dRowAction[] = [
   {
     key: 'copy',
-    label: '复制这一枚（连子树）',
+    label: '复制图元及子树',
     icon: 'copy',
     danger: false,
     run: onDuplicate,
@@ -279,7 +279,7 @@ const ROW_ACTIONS: readonly Twin2dRowAction[] = [
   },
   {
     key: 'remove',
-    label: '删掉这一枚（连子树）',
+    label: '删除图元及子树',
     icon: 'trash',
     danger: true,
     run: onRemove,
@@ -301,8 +301,8 @@ const ROW_ACTIONS: readonly Twin2dRowAction[] = [
     <DtEmpty
       v-if="nodeStyle.prims.length === 0"
       size="inline"
-      title="这份样式还没有图元"
-      hint="加一枚盒或矢量，它就是这个符号画出来的样子。"
+      title="当前样式暂无图元"
+      hint="添加矩形或矢量图元，定义节点外观。"
       data-test="prim-empty"
     />
 
@@ -382,7 +382,7 @@ const ROW_ACTIONS: readonly Twin2dRowAction[] = [
         variant="ghost"
         intent="neutral"
         :disabled="selected === ''"
-        tooltip="把选中那一枚（连子树）打进剪贴板，⌘C 同效"
+        tooltip="将所选图元及其子树复制到剪贴板（⌘C）"
         data-test="prim-clip-copy"
         icon="copy"
         label="复制"
@@ -392,7 +392,7 @@ const ROW_ACTIONS: readonly Twin2dRowAction[] = [
         size="xs"
         variant="ghost"
         intent="neutral"
-        title="把剪贴板里那份图元粘到这棵树最上层，⌘V 同效"
+        title="将剪贴板中的图元粘贴到图元树顶层（⌘V）"
         data-test="prim-clip-paste"
         @click="emit('paste')"
       >

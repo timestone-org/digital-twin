@@ -85,7 +85,7 @@ export const TREND_CHART_PRESETS: ConfigPreset[] = [
   {
     id: 'long-window',
     label: '长窗回放',
-    hint: '带缩放条，适合查看长时间窗的局部区间。关闭图例后，取不到数据的系列不会显示状态说明。',
+    hint: '提供缩放条，用于查看较长时间范围内的局部数据。关闭图例后，不再显示数据读取失败的系列状态。',
     config: {
       chartStyle: 'line',
       palette: [],

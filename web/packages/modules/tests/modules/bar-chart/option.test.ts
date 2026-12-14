@@ -186,7 +186,7 @@ describe('系列', () => {
     const option = optionOf(BASE_CONFIG, view)
 
     expect(asArray(option.series)).toHaveLength(3)
-    expect(seriesAt(option, 1).name).toBe('2# 线（等首帧）')
+    expect(seriesAt(option, 1).name).toBe('2# 线（等待读数）')
     expect(seriesAt(option, 1).data).toEqual([])
     expect(seriesAt(option, 2).data).toEqual([])
   })

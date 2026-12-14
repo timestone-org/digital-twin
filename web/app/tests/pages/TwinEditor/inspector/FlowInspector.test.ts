@@ -117,7 +117,7 @@ describe('路径与反向', () => {
   it('不足两点的提示由路径件给出，检查器里看得见', () => {
     const wrapper = mountInspector(flowOf({ pathAnchors: ['a1'] }))
 
-    expect(wrapper.text()).toContain('画不出来')
+    expect(wrapper.text()).toContain('无法绘制能量流')
   })
 
   it('反向开关写回布尔', async () => {

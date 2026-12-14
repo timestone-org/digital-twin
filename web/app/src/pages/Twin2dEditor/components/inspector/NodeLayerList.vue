@@ -229,7 +229,7 @@ function setPatchOpacity(
       size="inline"
       class="flex-wrap"
       title="没有节点级追加图元"
-      hint="传感器药丸算在传感器那一段里。"
+      hint="传感器读数标签计入传感器图层。"
       data-test="layer-empty"
     />
 
@@ -248,8 +248,8 @@ function setPatchOpacity(
           variant="ghost"
           intent="danger"
           icon="trash"
-          aria-label="删除这枚图元"
-          title="删除这枚图元"
+          aria-label="删除图元"
+          title="删除图元"
           :data-test="`layer-remove-${prim.id}`"
           @click="removeLayer(prim.id)"
         />
@@ -287,8 +287,8 @@ function setPatchOpacity(
           variant="ghost"
           intent="danger"
           icon="trash"
-          aria-label="撤掉这条覆盖"
-          title="撤掉这条覆盖"
+          aria-label="移除属性覆盖"
+          title="移除属性覆盖"
           :data-test="`patch-clear-${row.primId}`"
           @click="clearPatch(row.primId)"
         />
@@ -307,7 +307,7 @@ function setPatchOpacity(
         :model-value="row.opacity"
         :range="TWIN_2D_UNIT_RANGE"
         label="不透明度"
-        hint="留空 = 这一格不覆盖"
+        hint="留空时沿用样式中的值。"
         size="sm"
         :steppers="false"
         :data-test="`patch-opacity-${row.primId}`"
@@ -319,9 +319,9 @@ function setPatchOpacity(
       v-if="patchable.length > 0"
       model-value=""
       :options="patchable"
-      :display="{ placeholder: '覆盖样式里的一枚图元…' }"
+      :display="{ placeholder: '覆盖样式中的图元…' }"
       size="sm"
-      aria-label="覆盖样式里的一枚图元"
+      aria-label="选择要覆盖的图元"
       data-test="patch-add"
       @update:model-value="addPatch"
     />

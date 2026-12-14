@@ -85,7 +85,7 @@ const ISSUE_LABELS: Readonly<Record<Twin2dIssueCode, string>> = {
   'dangling-style': '样式找不到',
   'dangling-port': '端口找不到',
   'dangling-slot': '槽位找不到',
-  'dangling-prim': '覆盖补丁落空',
+  'dangling-prim': '图元属性覆盖失效',
   'dangling-variant-prim': '变体补丁落空',
   'dangling-gradient': '渐变找不到',
   'dangling-icon-name': '图标名找不到',
@@ -223,7 +223,7 @@ function pick(row: Twin2dIssueRow): void {
       size="inline"
       icon="check"
       title="没有发现配置问题"
-      hint="悬空引用、被丢掉的条目与越界拐点都会在这里逐条列出"
+      hint="列出无效引用、加载时忽略的配置项及越界拐点。"
       data-test="diagnostics-empty"
     />
     <div v-else class="flex items-center gap-1.5 text-3xs text-text-disabled">

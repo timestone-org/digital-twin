@@ -28,7 +28,7 @@ import {
 } from './cardEditorResource'
 
 /** 这张屏读出来了，但里面没有这个节点。 */
-export const CARD_MISSING_NODE_MESSAGE = '这张大屏上没有这个卡片节点'
+export const CARD_MISSING_NODE_MESSAGE = '当前大屏中未找到指定的卡片节点'
 
 export interface CardEditorPage {
   dashboard: Ref<DashboardPayload | null>

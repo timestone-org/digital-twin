@@ -147,7 +147,7 @@ describe('逐条四档', () => {
     ])
     expect(views.map((view) => view.points.length)).toEqual([0, 0])
     expect(views[1]?.message).toBe('表被删了')
-    expect(views[1]?.legendName).toBe('回水（取不到）')
+    expect(views[1]?.legendName).toBe('回水（读取失败）')
   })
 
   it('取到了但窗内没有点，与取不到分得开', () => {
@@ -369,7 +369,7 @@ describe('跨度、签名与读屏摘要', () => {
     expect(ariaSummaryOf([])).toBe('')
     expect(
       ariaSummaryOf(build({ [SERIES_ITEMS_KEY]: TWO }, [row(1, [])], allOk(1))),
-    ).toContain('一条都画不出来')
+    ).toContain('暂无可绘制的曲线')
   })
 
   it('画得出线的判据是 ok 且至少有一个点', () => {

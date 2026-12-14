@@ -148,7 +148,7 @@ describe('信息流的空态', () => {
     expect(wrapper.find('.if-empty').exists()).toBe(false)
     expect(wrapper.get('.if-status').text()).toBe('⋯')
     expect(wrapper.findComponent(DtTooltip).props('content')).toContain(
-      '第一帧',
+      '等待首个读数',
     )
   })
 })

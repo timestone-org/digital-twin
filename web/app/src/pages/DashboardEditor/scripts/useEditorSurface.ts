@@ -103,7 +103,7 @@ function treeHandlers(
       const manifest = deps.getManifest(moduleType)
       if (manifest === undefined) return
       if (!actions.addModuleAt(manifest, at)) {
-        deps.onRejected('这类钉位模块每张大屏最多一个')
+        deps.onRejected('每张大屏最多添加一个此类固定位置模块')
       }
     },
     onRename: (nodeId, name) => {

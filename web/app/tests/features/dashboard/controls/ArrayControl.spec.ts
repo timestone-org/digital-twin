@@ -73,23 +73,23 @@ describe('行移动', () => {
     const wrapper = mountArray(rows('一', '二', '三'))
 
     expect(
-      rowButton(wrapper, 0, '上移这一行').attributes('disabled'),
+      rowButton(wrapper, 0, '上移数据行').attributes('disabled'),
     ).toBeDefined()
     expect(
-      rowButton(wrapper, 0, '下移这一行').attributes('disabled'),
+      rowButton(wrapper, 0, '下移数据行').attributes('disabled'),
     ).toBeUndefined()
     expect(
-      rowButton(wrapper, 2, '下移这一行').attributes('disabled'),
+      rowButton(wrapper, 2, '下移数据行').attributes('disabled'),
     ).toBeDefined()
     expect(
-      rowButton(wrapper, 1, '上移这一行').attributes('disabled'),
+      rowButton(wrapper, 1, '上移数据行').attributes('disabled'),
     ).toBeUndefined()
   })
 
   it('下移与相邻行交换数据，作为一次离散动作抛出', async () => {
     const wrapper = mountArray(rows('一', '二', '三'))
 
-    await rowButton(wrapper, 0, '下移这一行').trigger('click')
+    await rowButton(wrapper, 0, '下移数据行').trigger('click')
 
     expect(lastUpdate(wrapper)).toEqual([rows('二', '一', '三'), false])
   })
@@ -97,7 +97,7 @@ describe('行移动', () => {
   it('上移同理，方向相反', async () => {
     const wrapper = mountArray(rows('一', '二', '三'))
 
-    await rowButton(wrapper, 2, '上移这一行').trigger('click')
+    await rowButton(wrapper, 2, '上移数据行').trigger('click')
 
     expect(lastUpdate(wrapper)).toEqual([rows('一', '三', '二'), false])
   })
@@ -112,7 +112,7 @@ describe('行移动', () => {
       },
     })
 
-    for (const label of ['上移这一行', '下移这一行', '删除这一行']) {
+    for (const label of ['上移数据行', '下移数据行', '删除数据行']) {
       expect(
         rowButton(wrapper, 1, label).attributes('disabled'),
         label,
@@ -126,7 +126,7 @@ describe('行移动', () => {
     const wrapper = mountArray(rows('一', '二'))
     markRow(wrapper, 0, 'row-one')
 
-    await rowButton(wrapper, 0, '下移这一行').trigger('click')
+    await rowButton(wrapper, 0, '下移数据行').trigger('click')
     const [next] = lastUpdate(wrapper)
     await wrapper.setProps({ value: next })
 
@@ -144,7 +144,7 @@ describe('行内编辑', () => {
     ).toEqual(['true', 'false', 'false'])
     await panels()[1]?.trigger('click')
     expect(wrapper.emitted('update')).toBeUndefined()
-    await rowButton(wrapper, 1, '下移这一行').trigger('click')
+    await rowButton(wrapper, 1, '下移数据行').trigger('click')
     const [next] = lastUpdate(wrapper)
     await wrapper.setProps({ value: next })
     expect(
@@ -210,7 +210,7 @@ describe('删行与 key 对齐', () => {
     markRow(wrapper, 1, 'row-two')
     markRow(wrapper, 2, 'row-three')
 
-    await rowButton(wrapper, 0, '删除这一行').trigger('click')
+    await rowButton(wrapper, 0, '删除数据行').trigger('click')
     const [next] = lastUpdate(wrapper)
     expect(next).toEqual(rows('二', '三'))
     await wrapper.setProps({ value: next })
@@ -223,7 +223,7 @@ describe('删行与 key 对齐', () => {
     const wrapper = mountArray(rows('一', '二', '三'))
 
     // 模拟：删第 2 行 → 撤销把三行原样放回来
-    await rowButton(wrapper, 1, '删除这一行').trigger('click')
+    await rowButton(wrapper, 1, '删除数据行').trigger('click')
     await wrapper.setProps({ value: rows('一', '三') })
     await wrapper.setProps({ value: rows('一', '二', '三') })
 

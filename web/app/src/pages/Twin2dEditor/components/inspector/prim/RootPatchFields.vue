@@ -43,7 +43,7 @@ const SCALE_RANGE = { min: 0.01, step: 0.005 }
 const STEP_RANGE = { step: 1 }
 
 /** 阴影空表时的说明。 */
-const SHADOW_HINT = '空表 = 不覆盖阴影；要去掉外发光请给一条透明阴影'
+const SHADOW_HINT = '留空时沿用原阴影。若需移除外发光，可设置透明阴影。'
 
 const patch = computed(() => props.modelValue)
 
@@ -111,7 +111,7 @@ function writeShadows(shadows: readonly Twin2dShadow[]): void {
       :range="STEP_RANGE"
       label="向上抬"
       unit="px"
-      hint="与等比缩放是同一条位移上的两段，hover 那一档两样都要给"
+      hint="悬停效果同时包含位移和等比缩放时，请分别设置两个参数。"
       size="sm"
       :steppers="false"
       data-test="root-lift"
@@ -145,8 +145,8 @@ function writeShadows(shadows: readonly Twin2dShadow[]): void {
       v-if="patch.z !== undefined"
       :model-value="patch.z"
       :range="STEP_RANGE"
-      label="抬到第几层"
-      hint="悬浮卡一类不抬它会被右邻节点整块盖住"
+      label="目标层级"
+      hint="提高悬停时的显示层级，可避免浮层被相邻节点遮挡。"
       size="sm"
       :steppers="false"
       data-test="root-z"

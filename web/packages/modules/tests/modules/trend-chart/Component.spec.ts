@@ -208,7 +208,7 @@ describe('六条先接两条', () => {
       },
     )
 
-    expect(seriesNames()).toEqual(['进水', '回水（取不到）'])
+    expect(seriesNames()).toEqual(['进水', '回水（读取失败）'])
     expect(
       asArray(asRecord(lastOption().legend).data).map(
         (item) => asRecord(item).name,

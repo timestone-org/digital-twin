@@ -200,10 +200,10 @@ describe('六片先接两片', () => {
 
     expect(asArray(legend.data).map((item) => asRecord(item).name)).toEqual([
       '光伏',
-      '市电（取不到）',
+      '市电（读取失败）',
     ])
     // 图例条的名字在扇区数据里找不到就连图元都不会被创建，那一档状态因此静默消失
-    expect(sliceNames()).toEqual(['光伏', '市电（取不到）'])
+    expect(sliceNames()).toEqual(['光伏', '市电（读取失败）'])
     wrapper.unmount()
   })
 

@@ -313,7 +313,7 @@ describe('预览不了的时候', () => {
 
     expect(wrapper.find('[data-test="preview-box"]').exists()).toBe(false)
     expect(wrapper.get('[data-test="preview-blocked"]').text()).toContain(
-      '预览不了',
+      '暂不支持预览',
     )
   })
 
@@ -363,7 +363,7 @@ describe('取数与运行态同源', () => {
     const wrapper = await opened({ bindings: [BOUND] })
 
     const line = wrapper.get('[data-test="preview-live"]')
-    expect(line.text()).toContain('还没收到读数')
+    expect(line.text()).toContain('暂未收到点位读数')
     expect(line.text()).toContain('0/1')
     expect(line.attributes('data-state')).toBe('waiting')
   })
@@ -383,7 +383,7 @@ describe('取数与运行态同源', () => {
     const wrapper = await opened()
 
     const line = wrapper.get('[data-test="preview-live"]')
-    expect(line.text()).toBe('这张图没有绑实时点位')
+    expect(line.text()).toBe('当前图未绑定实时点位')
     expect(line.attributes('data-state')).toBe('idle')
   })
 })

@@ -36,9 +36,9 @@ const rows = computed(() => {
       route,
       warning:
         route.value === ''
-          ? '值留空，这一条永远不会命中'
+          ? '匹配值为空，此规则不会生效。'
           : shadowed
-            ? '值与上面某条重复，命中的永远是上面那条'
+            ? '匹配值重复，仅列表中的首条匹配规则生效。'
             : '',
     }
   })
@@ -91,7 +91,7 @@ function onTarget(key: string, raw: unknown): void {
       label="选中值"
       :model-value="row.route.value"
       placeholder="触发事件携带的值"
-      help="匹配到这个值时跳转到下面选择的大屏。相同值按列表顺序匹配第一条。"
+      help="事件值匹配时跳转至所选大屏。存在重复值时，使用列表中首条匹配规则。"
       data-test="ix-route-value"
       @update:model-value="onValue(row.key, $event)"
     >
@@ -108,7 +108,7 @@ function onTarget(key: string, raw: unknown): void {
       </template>
     </DtInput>
     <fieldset class="m-0 min-w-0 border-0 p-0">
-      <legend class="mb-1.5 text-xs text-text-secondary">跳到这张大屏</legend>
+      <legend class="mb-1.5 text-xs text-text-secondary">目标大屏</legend>
       <DashboardRefControl
         :field="NAVIGATE_TARGET_FIELD"
         :value="row.route.target"

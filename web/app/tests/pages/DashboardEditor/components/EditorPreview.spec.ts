@@ -183,7 +183,7 @@ describe('预览里的联动', () => {
     await wrapper.get('[data-test="pick-b"]').trigger('click')
 
     expect(wrapper.get('[data-test="preview-jump-notice"]').text()).toContain(
-      '预览里不跳走',
+      '预览模式不执行跳转',
     )
     wrapper.unmount()
   })

@@ -11,7 +11,7 @@ export default defineCardPart({
   kind: 'icon',
   label: '图标',
   icon: 'image',
-  hint: '画这一格配的图标（素材库）。格上没配时用这里的回落图标；两处都没有则整件不画。',
+  hint: '优先显示数据格指定的素材图标。未指定时显示默认图标，均未设置时不显示图标。',
   slots: [],
   fields: [
     {
@@ -20,7 +20,7 @@ export default defineCardPart({
       type: 'image',
       default: '',
       span: 'full',
-      help: '格上没配图标时画它。整卡用同一个图标时只配这里即可。',
+      help: '数据格未指定图标时使用此图标。所有数据格可共用同一默认图标。',
     },
     {
       key: 'size',

@@ -853,7 +853,10 @@ describe('照抄绑定', () => {
 
     expect(plan.copied).toEqual([])
     expect(plan.skipped).toEqual([
-      { from_field_key: 'panelValues[1].value', reason: '目标处没有同名的行' },
+      {
+        from_field_key: 'panelValues[1].value',
+        reason: '目标中未找到同名数据行。',
+      },
     ])
     expect(writeMany).not.toHaveBeenCalled()
   })
@@ -964,11 +967,11 @@ describe('截视口', () => {
   })
 
   it('截不到时如实抛，不给一张空图', async () => {
-    captureCanvas.mockRejectedValue(new Error('画布还没准备好，截不到图'))
+    captureCanvas.mockRejectedValue(new Error('画布尚未就绪，无法生成截图。'))
     const { surface } = setup()
 
     await expect(surface.run(call('dashboard.capture', {}))).rejects.toThrow(
-      /截不到/,
+      /无法生成截图/,
     )
   })
 })

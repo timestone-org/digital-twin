@@ -55,7 +55,7 @@ const SPAN_RANGE = { min: 1, step: 4 }
 const FIRST_SPRITE: Twin2dSpriteId = 'ico-vsl-tank'
 
 /** 那四枚多色图标的说明。 */
-const FIXED_COLOR = '这一枚是插画式多色图标，颜色写死在图形里，这一格对它无效'
+const FIXED_COLOR = '当前多色图标使用内置配色，此处设置的颜色不生效。'
 
 /** 未登记的注册名的说明。 */
 const UNKNOWN_NAME = '这个名字不在图标表里，画出来会是一片空白'
@@ -206,7 +206,7 @@ function writeParts(parts: readonly Twin2dDrawPart[]): void {
         label="图标名"
         size="sm"
         :error="nameError"
-        :display="{ searchable: true, placeholder: '挑一个图标' }"
+        :display="{ searchable: true, placeholder: '请选择图标' }"
         data-test="ico-name"
         @update:model-value="writeSrc({ kind: 'name', name: $event })"
       />

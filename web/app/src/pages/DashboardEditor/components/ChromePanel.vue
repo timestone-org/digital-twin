@@ -209,7 +209,7 @@ function cardOf(draft: EditorMetaDraft | null): CardChrome {
           <template #label-extra
             ><DtHelpTip
               label="画布背景说明"
-              text="「跟随主题」使用主题底纹。也可以单独为这张画布选择纯色、渐变或点阵。"
+              text="选择「跟随主题」时使用主题底纹，也可为当前画布指定纯色、渐变或点阵背景。"
           /></template>
         </DtSelect>
         <DtNumberInput
@@ -319,7 +319,7 @@ function cardOf(draft: EditorMetaDraft | null): CardChrome {
           卡片外观缺省
           <DtHelpTip
             label="卡片外观缺省说明"
-            text="本页卡片共享这些设置。每个模块可以在「通用」里调整自己的外观。"
+            text="以下设置适用于当前页面的所有卡片。可在单个模块的「通用」面板中单独调整外观。"
           />
         </h3>
         <!-- 模块可在自己的属性面板逐个覆盖；这里改的是全屏兜底 -->

@@ -56,10 +56,10 @@ const SPACING_RANGE = { step: 0.1 }
 const NEED_NOWRAP = '要跟「不换行」一起勾才看得见：会换行的文本溢不出去'
 
 /** 空槽键的说明。 */
-const NEED_SLOT = '必填：取不到槽键的这一档会退成空文本'
+const NEED_SLOT = '请填写槽位标识，否则将显示空文本。'
 
 const SRC_LABELS: Readonly<Record<Twin2dTxtSrcKind, string>> = {
-  lit: '写死一段文字',
+  lit: '固定文本',
   slot: '槽位读数',
   label: '节点显示名',
   id: '节点 id',
@@ -188,7 +188,7 @@ function writeOutline(patch: Partial<Twin2dTextOutline>): void {
         v-if="src.kind === 'lit'"
         :model-value="literal"
         label="文字"
-        hint="首尾空格是排版的一部分，不会被去掉"
+        hint="文本首尾的空格将保留。"
         size="sm"
         data-test="txt-literal"
         @update:model-value="writeSrc({ kind: 'lit', text: $event })"
@@ -314,7 +314,7 @@ function writeOutline(patch: Partial<Twin2dTextOutline>): void {
       <h4 class="text-xs font-medium text-text-secondary">阴影与描边</h4>
       <ShadowList
         :model-value="modelValue.shadows"
-        hint="没有阴影层 = 不投影"
+        hint="未设置阴影层时，不显示阴影。"
         data-test="txt-shadows"
         @update:model-value="write({ shadows: $event })"
       />

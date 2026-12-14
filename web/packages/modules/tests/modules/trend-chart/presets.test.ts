@@ -112,7 +112,7 @@ describe('趋势曲线的三套预设', () => {
 
     expect(zoomed.map((preset) => preset.id)).toEqual(['long-window'])
     expect(noLegend.map((preset) => preset.id)).toEqual(['long-window'])
-    expect(noLegend[0]?.hint ?? '').toContain('取不到')
+    expect(noLegend[0]?.hint ?? '').toContain('读取失败')
   })
 
   it('三套一律不画数据点与数值标签：几百个点逐点标会糊成一片', () => {

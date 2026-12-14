@@ -127,7 +127,7 @@ export const TWIN_ISSUE_LABELS: Readonly<
   'dangling-anchor': '锚点丢失',
   'flow-too-short': '流画不出',
   'dangling-part-camera': '视点丢失',
-  'part-focus-no-target': '取景没配全',
+  'part-focus-no-target': '取景参数不完整',
   'part-far-unreachable': '远档没分界',
   'part-detail-unreachable': '详情弹不出来',
   'part-detail-empty': '详情没有字段',
