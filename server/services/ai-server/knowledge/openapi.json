@@ -989,6 +989,11 @@
             "title": "Accepted Suffixes",
             "type": "array"
           },
+          "chat_max_active_live_cards": {
+            "default": 0,
+            "title": "Chat Max Active Live Cards",
+            "type": "integer"
+          },
           "index": {
             "$ref": "#/components/schemas/IndexCapabilityOut"
           },
