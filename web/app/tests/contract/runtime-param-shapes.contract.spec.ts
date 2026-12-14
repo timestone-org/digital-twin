@@ -86,3 +86,24 @@ it.each([
     Object.keys(WIRE_KEYS).sort(),
   )
 })
+
+it('OPC UA 推送参数与运行参数页面字段一致', () => {
+  const schema = JSON.parse(
+    readFileSync(
+      join(
+        process.cwd(),
+        '..',
+        'server',
+        'services',
+        'opcua-server',
+        'openapi.json',
+      ),
+      'utf8',
+    ),
+  ) as typeof spec
+  expect(
+    Object.keys(
+      schema.components.schemas['PublishParamOut']?.properties ?? {},
+    ).sort(),
+  ).toEqual(Object.keys(WIRE_KEYS).sort())
+})

@@ -23,8 +23,16 @@ NODES = "opcua.opcua_nodes"
 TYPES = "opcua.opcua_types"
 CREDENTIALS = "opcua.opcua_instance_credentials"
 TRUSTED_CERTS = "opcua.opcua_instance_trusted_certs"
+PUBLISH_PARAM_CHANGES = "opcua.opcua_publish_param_changes"
 
-EXPECTED_TABLES = {INSTANCES, NODES, TYPES, CREDENTIALS, TRUSTED_CERTS}
+EXPECTED_TABLES = {
+    INSTANCES,
+    NODES,
+    TYPES,
+    CREDENTIALS,
+    TRUSTED_CERTS,
+    PUBLISH_PARAM_CHANGES,
+}
 # PostgreSQL 的标识符上限
 IDENTIFIER_LIMIT = 63
 
@@ -55,9 +63,18 @@ def _unique_columns(name: str) -> set[tuple[str, ...]]:
     }
 
 
-def test_schema_holds_exactly_the_five_owned_tables() -> None:
-    """本服务独占 opcua schema，且只有这五张表。"""
+def test_schema_holds_exactly_the_six_owned_tables() -> None:
+    """本服务独占 opcua schema，且只有这六张表。"""
     assert set(Base.metadata.tables) == EXPECTED_TABLES
+
+
+def test_publish_param_changes_columns_match_migration() -> None:
+    """推送参数覆盖记录表列口径与迁移一致。"""
+    columns = set(_table(PUBLISH_PARAM_CHANGES).columns.keys())
+    assert columns == {"revision", "overrides", "actor_id", "created_at"}
+    assert "pk_opcua_publish_param_changes" in _constraint_names(
+        PUBLISH_PARAM_CHANGES
+    )
 
 
 def test_every_table_lives_in_the_opcua_schema() -> None:

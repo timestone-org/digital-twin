@@ -545,6 +545,55 @@
         "title": "ApiResponse[list[CredentialOut]]",
         "type": "object"
       },
+      "ApiResponse_list_PublishParamOut__": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/PublishParamOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data"
+          },
+          "details": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/FieldErrorOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Details"
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          },
+          "trace_id": {
+            "default": "",
+            "title": "Trace Id",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[list[PublishParamOut]]",
+        "type": "object"
+      },
       "ApiResponse_list_SessionOut__": {
         "properties": {
           "code": {
@@ -1701,6 +1750,167 @@
           "free_ports"
         ],
         "title": "PortPoolOut",
+        "type": "object"
+      },
+      "PublishParamOut": {
+        "description": "单项推送参数对外形态（与前端 RuntimeParamItemWire 对齐）。",
+        "properties": {
+          "danger": {
+            "title": "Danger",
+            "type": "null"
+          },
+          "default_value": {
+            "title": "Default Value",
+            "type": "integer"
+          },
+          "env_name": {
+            "title": "Env Name",
+            "type": "string"
+          },
+          "hint": {
+            "title": "Hint",
+            "type": "string"
+          },
+          "is_overridden": {
+            "title": "Is Overridden",
+            "type": "boolean"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "kind": {
+            "const": "int",
+            "default": "int",
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "maximum": {
+            "title": "Maximum",
+            "type": "integer"
+          },
+          "minimum": {
+            "title": "Minimum",
+            "type": "integer"
+          },
+          "previous_value": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Value"
+          },
+          "section": {
+            "const": "opcua",
+            "default": "opcua",
+            "title": "Section",
+            "type": "string"
+          },
+          "step": {
+            "default": 1,
+            "title": "Step",
+            "type": "integer"
+          },
+          "tier": {
+            "const": "instant",
+            "default": "instant",
+            "title": "Tier",
+            "type": "string"
+          },
+          "unit": {
+            "title": "Unit",
+            "type": "string"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          },
+          "updated_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated By"
+          },
+          "updated_by_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated By Name"
+          },
+          "value": {
+            "title": "Value",
+            "type": "integer"
+          },
+          "write_code": {
+            "const": "opcua:manage",
+            "default": "opcua:manage",
+            "title": "Write Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "env_name",
+          "unit",
+          "minimum",
+          "maximum",
+          "hint",
+          "value",
+          "default_value",
+          "previous_value",
+          "is_overridden",
+          "updated_at",
+          "updated_by",
+          "updated_by_name"
+        ],
+        "title": "PublishParamOut",
+        "type": "object"
+      },
+      "PublishPatch": {
+        "additionalProperties": false,
+        "description": "值推送参数修改请求体。",
+        "properties": {
+          "values": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "maxProperties": 2,
+            "minProperties": 1,
+            "title": "Values",
+            "type": "object"
+          }
+        },
+        "required": [
+          "values"
+        ],
+        "title": "PublishPatch",
         "type": "object"
       },
       "SessionOut": {
@@ -3129,6 +3339,92 @@
         "summary": "就绪探针",
         "tags": [
           "probe"
+        ]
+      }
+    },
+    "/api/v1/opcua/runtime-params": {
+      "get": {
+        "description": "读取 OPC UA 推送参数与当前覆盖状态。",
+        "operationId": "read_params_api_v1_opcua_runtime_params_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_list_PublishParamOut__"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Read Params",
+        "tags": [
+          "runtime-params"
+        ]
+      }
+    },
+    "/api/v1/opcua/runtime-params/opcua": {
+      "put": {
+        "description": "修改 OPC UA 推送参数，提交后立即作用于下一次推送。",
+        "operationId": "write_params_api_v1_opcua_runtime_params_opcua_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublishPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_list_PublishParamOut__"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Write Params",
+        "tags": [
+          "runtime-params"
+        ]
+      }
+    },
+    "/api/v1/opcua/runtime-params/opcua:reset": {
+      "post": {
+        "description": "恢复 OPC UA 推送参数为部署环境默认值。",
+        "operationId": "reset_params_api_v1_opcua_runtime_params_opcua_reset_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_list_PublishParamOut__"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Reset Params",
+        "tags": [
+          "runtime-params"
         ]
       }
     }

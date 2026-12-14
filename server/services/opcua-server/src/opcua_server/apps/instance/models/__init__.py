@@ -16,6 +16,9 @@ from opcua_server.apps.instance.models.node import (
     NODE_CLASSES,
     Node,
 )
+from opcua_server.apps.instance.models.publish_param_change import (
+    OpcuaPublishParamChange,
+)
 from opcua_server.apps.instance.models.trusted_certificate import (
     TrustedCertificate,
 )
@@ -35,6 +38,7 @@ __all__ = [
     "Credential",
     "Instance",
     "Node",
+    "OpcuaPublishParamChange",
     "TrustedCertificate",
     "TypeDefinition",
 ]
