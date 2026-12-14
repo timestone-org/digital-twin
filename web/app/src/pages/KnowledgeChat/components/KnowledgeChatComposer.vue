@@ -143,7 +143,9 @@ function onKeydown(event: KeyboardEvent): void {
         autosize
         :disabled="props.asking"
         :readonly="isRecording || isFinishing"
-        :placeholder="props.asking ? '先回答上面的问题' : '问一句资料里的事…'"
+        :placeholder="
+          props.asking ? '请先回答当前问题' : '输入有关知识库资料的问题…'
+        "
         aria-label="问知识库"
         @keydown="onKeydown"
       />

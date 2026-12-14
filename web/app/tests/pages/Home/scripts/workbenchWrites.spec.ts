@@ -207,14 +207,14 @@ describe('按起手方式分派', () => {
 
     await expect(
       createDashboardFrom({ ...BLANK, startMode: 'copy' }),
-    ).rejects.toThrow('没有选复制来源')
+    ).rejects.toThrow('请选择复制来源')
     expect(spy).not.toHaveBeenCalled()
   })
 
   it('套模板却没给模板时当场拒', async () => {
     await expect(
       createDashboardFrom({ ...BLANK, startMode: 'template' }),
-    ).rejects.toThrow('没有选模板')
+    ).rejects.toThrow('请选择模板')
   })
 })
 

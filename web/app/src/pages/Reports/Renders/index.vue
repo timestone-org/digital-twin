@@ -194,8 +194,8 @@ function forgetDownload(id: string): void {
         :loading="loading"
         :error="error"
         :empty="{
-          title: '还没有生成记录',
-          hint: '从报告编辑页选择报告期并生成后，任务状态与 Word 产物会显示在这里。',
+          title: '暂无生成记录',
+          hint: '在报告编辑页选择报告期并生成报告后，可在此查看任务状态和下载 Word 文件。',
         }"
         @retry="pages.refresh()"
       >

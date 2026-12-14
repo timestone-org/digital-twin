@@ -32,7 +32,7 @@ const text = computed(() => ({
   busy: props.busyLabel ?? '正在处理…',
   keys: props.keysHint ?? '⏎ 发送 · ⇧⏎ 换行',
   send: props.sendLabel ?? '发送',
-  stop: props.stopLabel ?? '停止这个回合',
+  stop: props.stopLabel ?? '停止本轮对话',
   sendTitle: props.sendTitle ?? '发送（Enter）',
   stopTitle: props.stopTitle ?? '停止（Esc）',
 }))

@@ -62,13 +62,13 @@ watch(
       <div class="ai-stream__empty">
         <AiCoreIcon :size="72" />
         <p class="ai-stream__empty-title">
-          {{ emptyTitle ?? '说说你想做什么' }}
+          {{ emptyTitle ?? '请输入问题或操作需求' }}
         </p>
         <p
           v-if="starters === undefined || starters.length === 0"
           class="ai-stream__empty-hint"
         >
-          比如「把 1 号机组的温度绑到这个数值卡上」
+          例如「将 1 号空调的温度点位绑定到当前数值卡」
         </p>
         <ul v-else class="ai-stream__starters">
           <li v-for="one in starters" :key="one">

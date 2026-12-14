@@ -250,7 +250,7 @@ describe('PDF 原件的画法', () => {
     const wrapper = await render()
 
     // ⚠ 不摆 pdf.js 那句英文原文：用户能做的只有一件事——下载下来用别的软件打开
-    expect(wrapper.text()).toContain('这份 PDF 画不出来')
+    expect(wrapper.text()).toContain('PDF 预览失败')
     expect(wrapper.find('.dt-spinner').exists()).toBe(false)
   })
 })

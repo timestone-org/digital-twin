@@ -456,6 +456,6 @@ describe('取字节', () => {
 
     expect(caught).toBeInstanceOf(TransportError)
     if (!(caught instanceof TransportError)) throw new Error('缺少传输错误')
-    expect(caught.message).toBe('这个文件取不回来')
+    expect(caught.message).toBe('文件下载失败')
   })
 })

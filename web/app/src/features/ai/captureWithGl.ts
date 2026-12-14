@@ -26,9 +26,9 @@ const CAPTURE_WIDTH_PX = 1280
 export async function captureCanvas(
   stage: HTMLElement | null,
 ): Promise<string> {
-  if (stage === null) throw new Error('画布还没准备好，截不到图')
+  if (stage === null) throw new Error('画布尚未就绪，无法生成截图。')
   const width = stage.offsetWidth
-  if (width === 0) throw new Error('画布此刻没有宽度，截不到图')
+  if (width === 0) throw new Error('画布宽度为零，无法生成截图。')
   const dataUrl = await withTimeout(
     withGlSubstitutes(stage, () =>
       toPng(stage, {

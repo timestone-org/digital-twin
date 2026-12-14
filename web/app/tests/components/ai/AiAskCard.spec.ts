@@ -144,7 +144,7 @@ describe('答完之后', () => {
       }),
     )
     expect(wrapper.findAll('.ai-ask__option')).toHaveLength(0)
-    expect(wrapper.find('.ai-ask__answer').text()).toBe('你选了：台账列')
+    expect(wrapper.find('.ai-ask__answer').text()).toBe('已选择 台账列')
   })
 
   it('自己写的那句也留在这一行上', () => {
@@ -158,7 +158,7 @@ describe('答完之后', () => {
       }),
     )
     expect(wrapper.find('.ai-ask__answer').text()).toBe(
-      '你选了：实时点位、一号机组',
+      '已选择 实时点位、一号机组',
     )
   })
 
@@ -168,7 +168,7 @@ describe('答完之后', () => {
         answer: { picked: [], free_text: null, is_cancelled: true },
       }),
     )
-    expect(wrapper.find('.ai-ask__answer').text()).toContain('自己讲')
+    expect(wrapper.find('.ai-ask__answer').text()).toContain('自定义回复')
     expect(wrapper.find('.ai-ask__mine').exists()).toBe(false)
   })
 
@@ -178,6 +178,6 @@ describe('答完之后', () => {
         answer: { picked: ['gone'], free_text: null, is_cancelled: false },
       }),
     )
-    expect(wrapper.find('.ai-ask__answer').text()).toBe('你选了：gone')
+    expect(wrapper.find('.ai-ask__answer').text()).toBe('已选择 gone')
   })
 })

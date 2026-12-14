@@ -51,7 +51,7 @@ export function createSender(
     const id = parts.sessionId()
     const advance = aiPorts()?.advance
     if (id === null || advance === undefined) {
-      parts.edit((log) => withSaid(log, 'error', '助手在这套部署里不可用'))
+      parts.edit((log) => withSaid(log, 'error', '当前部署未启用助手服务'))
       return
     }
     // 连着发两句时先掐掉上一个，否则两条流的步骤会交替写进同一个列表
@@ -126,5 +126,5 @@ function sinkOf(parts: SenderParts): Parameters<typeof runTurn>[1] {
 
 function reason(error: unknown): string {
   if (error instanceof Error) return error.message
-  return '助手没能答上来'
+  return '助手未能完成本次回答'
 }

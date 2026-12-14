@@ -148,7 +148,7 @@ async function uploadStandalone(): Promise<void> {
   if (!canChoose.value || entry === null) return
   const accepted = await confirm.ask({
     title: '确认模型可独立读取？',
-    message: '请确认这个 glTF 不依赖本地缓冲文件或贴图。确认后将原样上传。',
+    message: '请确认 glTF 文件不依赖外部缓冲文件或贴图。确认后将按原文件上传。',
     confirmText: '确认并上传',
   })
   if (!accepted || !canChoose.value || standalone.value !== entry) return

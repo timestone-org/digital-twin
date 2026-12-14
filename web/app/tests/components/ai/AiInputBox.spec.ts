@@ -14,7 +14,7 @@ describe('AiInputBox', () => {
       props: { running: true, canSend: false },
     })
 
-    expect(wrapper.find('button[aria-label="停止这个回合"]').exists()).toBe(
+    expect(wrapper.find('button[aria-label="停止本轮对话"]').exists()).toBe(
       true,
     )
     expect(wrapper.find('button[aria-label="发送"]').exists()).toBe(false)
@@ -50,7 +50,7 @@ describe('AiInputBox', () => {
     expect(wrapper.emitted('send')).toHaveLength(1)
 
     await wrapper.setProps({ running: true })
-    await wrapper.find('button[aria-label="停止这个回合"]').trigger('click')
+    await wrapper.find('button[aria-label="停止本轮对话"]').trigger('click')
     expect(wrapper.emitted('stop')).toHaveLength(1)
   })
 

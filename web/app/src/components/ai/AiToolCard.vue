@@ -122,12 +122,12 @@ function toggle(): void {
         <button
           type="button"
           class="ai-step__shot-btn"
-          aria-label="放大看这张截图"
+          aria-label="放大查看画布截图"
           @click="isZoomed = true"
         >
-          <img :src="step.image" alt="助手看到的这一屏" />
+          <img :src="step.image" alt="助手读取的画布截图" />
         </button>
-        <figcaption>助手看到的就是这一屏</figcaption>
+        <figcaption>助手读取的画布截图</figcaption>
       </figure>
       <p v-else-if="step.isImageDropped === true" class="ai-step__gone">
         截图已释放，只留最近几张。
@@ -141,11 +141,11 @@ function toggle(): void {
     <DtModal
       v-if="step.image !== undefined"
       v-model="isZoomed"
-      title="助手看到的这一屏"
+      title="助手读取的画布截图"
       width="min(72rem, 92vw)"
     >
       <div class="ai-step__zoom">
-        <img :src="step.image" alt="助手看到的这一屏" />
+        <img :src="step.image" alt="助手读取的画布截图" />
       </div>
     </DtModal>
   </li>

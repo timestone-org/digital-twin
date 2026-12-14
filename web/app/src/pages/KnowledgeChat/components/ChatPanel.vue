@@ -128,7 +128,7 @@ function send(text: string): void {
       role="status"
     >
       <KnowledgeMascot scene="search" compact active />
-      <span>正在处理你的问题…</span>
+      <span>正在处理问题…</span>
     </div>
 
     <KnowledgeChatComposer

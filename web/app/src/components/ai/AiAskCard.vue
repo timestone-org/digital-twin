@@ -76,12 +76,12 @@ function labelOf(value: string): string {
 const answeredText = computed(() => {
   const answer = props.ask.answer
   if (answer === null) return ''
-  if (answer.is_cancelled) return '你说要自己讲'
+  if (answer.is_cancelled) return '已选择自定义回复'
   const parts = answer.picked.map(labelOf)
   if (answer.free_text !== null && answer.free_text !== '') {
     parts.push(answer.free_text)
   }
-  return `你选了：${parts.join('、')}`
+  return `已选择 ${parts.join('、')}`
 })
 
 const freeTextLabel = computed(
@@ -137,7 +137,7 @@ const freeTextLabel = computed(
           variant="ghost"
           intent="neutral"
           size="sm"
-          title="不按选项来，自己在下面打字说"
+          title="使用自定义回复，在输入框中填写内容"
           @click="cancel"
         >
           我自己说

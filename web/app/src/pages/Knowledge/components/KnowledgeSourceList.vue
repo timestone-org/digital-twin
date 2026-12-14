@@ -34,7 +34,7 @@ defineEmits<{
         @click="$emit('reload')"
       />
     </div>
-    <DtEmpty v-if="!isLoading && sources.length === 0" title="还没有来源" />
+    <DtEmpty v-if="!isLoading && sources.length === 0" title="暂无资料来源" />
     <ul class="flex max-h-120 min-w-0 flex-col gap-3 overflow-y-auto">
       <KnowledgeSourceCard
         v-for="source in sources"

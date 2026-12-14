@@ -52,7 +52,7 @@ const DOCUMENT_COLUMNS: readonly DtDataColumn[] = [
 ]
 
 const DOCUMENT_EMPTY = {
-  title: '还没有文档',
+  title: '暂无文档',
   hint: '点右上角「传文档」，传完后台会解析、切块、嵌入。',
 }
 

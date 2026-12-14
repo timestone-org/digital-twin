@@ -12,9 +12,7 @@ defineEmits<{ starter: [text: string] }>()
     <KnowledgeMascot />
     <p class="knowledge-welcome__eyebrow">让知识触手可及</p>
     <h2>带上好奇心，一起找答案</h2>
-    <p class="knowledge-welcome__hint">
-      查资料，也能查看实时数据。把问题交给我，从这里开始探索。
-    </p>
+    <p class="knowledge-welcome__hint">可检索知识库资料或查询实时数据。</p>
     <div class="knowledge-welcome__starters">
       <DtButton
         v-for="one in starters"

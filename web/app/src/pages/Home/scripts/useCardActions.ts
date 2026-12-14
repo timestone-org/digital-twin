@@ -93,8 +93,8 @@ async function remove(
   const confirmed = await confirm.ask({
     title: '删除大屏',
     message:
-      `「${dashboard.name}」的布局、${dashboard.nodeCount} 个模块与它们的` +
-      '数据绑定会一并删除，此操作不可恢复。',
+      `删除「${dashboard.name}」将同时移除大屏布局、${dashboard.nodeCount} 个模块及其` +
+      '数据绑定。此操作不可撤销。',
     confirmText: '删除',
     danger: true,
   })

@@ -72,11 +72,11 @@ describe('截画布', () => {
   })
 
   it('还没挂载就抛，不给一张空图', async () => {
-    await expect(captureCanvas(null)).rejects.toThrow(/截不到/)
+    await expect(captureCanvas(null)).rejects.toThrow(/无法生成截图/)
   })
 
   it('舞台此刻没有宽度也抛', async () => {
-    await expect(captureCanvas(stage(0))).rejects.toThrow(/截不到/)
+    await expect(captureCanvas(stage(0))).rejects.toThrow(/无法生成截图/)
   })
 
   it('截图库自己失败时如实抛出去', async () => {

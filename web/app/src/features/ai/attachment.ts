@@ -101,7 +101,7 @@ export function toPendingImage(file: File, base64: string): PendingAttachment {
   const type = file.type === '' ? 'image/png' : file.type
   return {
     name: file.name,
-    meta: '图片 · 只这一轮看得见',
+    meta: '图片 · 仅本轮对话可见',
     text: '',
     dataUri: `data:${type};base64,${base64}`,
   }

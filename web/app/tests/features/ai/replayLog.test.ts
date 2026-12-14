@@ -170,9 +170,9 @@ describe('步骤标题', () => {
       ]),
     )
     expect(log.entries.map((one) => one.text)).toEqual([
-      'points.search 跑完了',
-      'points.search 没跑成',
-      'points.search 没跑完',
+      'points.search 执行成功',
+      'points.search 执行失败',
+      'points.search 未完成',
     ])
     expect(log.entries[1]?.step?.error).toBe('点位不存在')
   })
@@ -220,8 +220,8 @@ describe('步骤标题', () => {
     )
     expect(log.entries.map((one) => one.text)).toEqual([
       '决定调用 2 个工具',
-      'points.search 跑完了',
-      'points.search 跑完了',
+      'points.search 执行成功',
+      'points.search 执行成功',
       '给出答复',
     ])
   })
@@ -236,7 +236,7 @@ describe('步骤标题', () => {
         }),
       ]),
     )
-    expect(log.entries[0]?.text).toBe('server_tool 跑完了')
+    expect(log.entries[0]?.text).toBe('server_tool 执行成功')
   })
 })
 

@@ -135,7 +135,9 @@ export async function setScope(
         cause.code === KNOWLEDGE_CHAT_CONFLICT_CODE
       ) {
         await loadSessions(state)
-        throw new Error('这个对话的范围在别处改过了，已重新载入，请再改一次')
+        throw new Error(
+          '其他会话已更新检索范围。系统已加载最新配置，请重新修改。',
+        )
       }
       throw cause
     }

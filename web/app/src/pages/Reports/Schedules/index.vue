@@ -320,7 +320,7 @@ async function remove(id: string): Promise<void> {
         :error="list.error.value"
         :pagination="list.pager.value"
         :empty="{
-          title: '还没有定时规则',
+          title: '暂无定时规则',
           hint: '配置完成后，系统会在报告期结束并等待指定小时数后自动生成。',
         }"
         @update:page="list.goToPage"

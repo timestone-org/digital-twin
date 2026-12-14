@@ -111,7 +111,7 @@ export function useProjectThemes(
   async function drop(theme: ProjectThemePayload): Promise<void> {
     const agreed = await confirm.ask({
       title: '删除主题',
-      message: `删除「${theme.name}」后，引用它的大屏会回退到项目默认或内置配色。`,
+      message: `删除主题「${theme.name}」后，引用该主题的大屏将改用项目默认配色或内置配色。`,
       confirmText: '删除',
       danger: true,
     })

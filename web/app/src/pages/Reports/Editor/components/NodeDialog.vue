@@ -237,7 +237,7 @@ function submit(): void {
         v-if="props.node"
         class="dt-form-grid__wide text-sm text-text-secondary"
       >
-        仅修改当前这一处内容；应用后请保存模板，试算后正文里即显示新数据。
+        应用后仅更新当前内容。请保存模板并重新试算，以查看最新数据。
       </p>
     </div>
     <template #footer>

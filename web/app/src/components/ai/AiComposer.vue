@@ -128,8 +128,7 @@ async function attach(files: File[]): Promise<void> {
       : toPending(file.name, await parseAttachment(file.name, base64))
     props.compose.setAttachments([...props.compose.attachments.value, one])
   } catch (error) {
-    attachError.value =
-      error instanceof Error ? error.message : '读不了这个文件'
+    attachError.value = error instanceof Error ? error.message : '文件读取失败'
   } finally {
     attaching.value = false
   }
@@ -199,7 +198,7 @@ defineExpose({ focusInput })
         autosize
         :disabled="asking === true"
         :placeholder="
-          asking === true ? '先回答上面那个问题…' : '说说你想做什么…'
+          asking === true ? '请先回答当前问题…' : '请输入问题或操作需求…'
         "
         aria-label="对助手说"
         @update:model-value="compose.setDraft"
@@ -220,7 +219,7 @@ defineExpose({ focusInput })
               icon="paperclip"
               :loading="attaching"
               aria-label="附一份参考文件"
-              title="附文件或图片：表格附成竖线表，图只这一轮看得见"
+              title="添加文件或图片。表格将转换为竖线分隔的文本，图片仅用于本轮对话。"
               @click="open"
             />
           </template>

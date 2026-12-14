@@ -70,7 +70,7 @@ function submit(): void {
   >
     <div class="flex flex-col gap-4">
       <DtNotice icon="layers">
-        模板存的是另存这一刻的整包，源屏之后改版不会回溯到模板里。
+        模板保留另存时的大屏配置。后续对原大屏的修改不会同步到模板。
       </DtNotice>
       <DtInput v-model="name" label="模板名称" required @enter="submit" />
       <DtInput

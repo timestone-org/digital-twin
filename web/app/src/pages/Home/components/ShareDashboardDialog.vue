@@ -146,10 +146,10 @@ async function publish(): Promise<void> {
   if (
     isPublic.value &&
     !(await confirm.ask({
-      title: '重新发布会换一条链接',
+      title: '重新发布公开链接',
       message:
-        '重新发布会生成新的公开令牌，当前这条链接立即失效——已经发出去的人会打不开。确定要换吗？',
-      confirmText: '换新链接',
+        '重新发布将生成新的公开链接，原链接立即失效。请将新链接提供给需要访问的用户。',
+      confirmText: '重新发布',
       danger: true,
     }))
   ) {
@@ -172,8 +172,7 @@ async function unpublish(): Promise<void> {
   if (target === null || busy.value) return
   const agreed = await confirm.ask({
     title: '撤回公开链接',
-    message:
-      '撤回后这条链接立即失效，且再次发布会是一条新链接，撤不回原来那条。',
+    message: '撤回后，当前链接立即失效。再次发布将生成新链接，原链接无法恢复。',
     confirmText: '撤回',
     danger: true,
   })
@@ -181,7 +180,7 @@ async function unpublish(): Promise<void> {
   beginWrite()
   try {
     absorb(await unpublishDashboard(target.id))
-    toast.success('已撤回，链接立即失效')
+    toast.success('已撤回公开分享，原链接已失效')
   } catch (caught) {
     toast.error(reason(caught, '撤回失败'))
   } finally {
@@ -213,12 +212,12 @@ async function copyLink(): Promise<void> {
   >
     <div class="flex flex-col gap-4">
       <DtNotice v-if="isPublic" intent="success" icon="share">
-        这张屏已公开，任何人拿到下面的链接都能匿名只读访问，不需要登录。
-        画面上的数值是<strong>实时</strong>的；配了跳转的目标屏若也已发布，
-        同样能从这条链接点进去。
+        当前大屏已公开。任何获得链接的人均可免登录查看，访问权限为只读。
+        公开页面支持<strong>实时</strong>读数。
+        访问者还可通过页面联动跳转至已公开的目标大屏。
       </DtNotice>
       <DtNotice v-else icon="circle-question">
-        还没有公开。发布后会生成一条匿名可读的链接，随时可以撤回。
+        当前大屏尚未公开。发布后，持有链接的人可免登录查看。可随时撤回公开分享。
       </DtNotice>
 
       <DtNotice
@@ -227,7 +226,7 @@ async function copyLink(): Promise<void> {
         icon="alert-triangle"
       >
         <strong>跳转目标尚未发布</strong>
-        <p>公开访问者要等这些目标发布后才能从本屏跳转过去。</p>
+        <p>以下目标大屏发布后，访问者才能通过当前页面跳转。</p>
         <ul class="list-disc ps-5">
           <li v-for="target in unpublishedTargets" :key="target.dashboardId">
             {{ target.projectName }} / {{ target.name }}
@@ -242,16 +241,14 @@ async function copyLink(): Promise<void> {
         readonly
       />
       <DtNotice v-else-if="isPublic && loading" icon="circle-question">
-        正在取这张屏当前的公开链接。
+        正在获取当前大屏的公开链接…
       </DtNotice>
       <DtNotice v-else-if="isPublic" intent="warning" icon="alert-triangle">
-        取不到这张屏当前的公开链接。「重新发布」能换一条新的，
-        但已经发出去的那条会立即失效。
+        当前公开链接加载失败。请重新打开窗口，或选择「重新发布」获取新链接。
       </DtNotice>
 
       <DtNotice intent="warning" icon="alert-triangle">
-        每次发布都会换一个新令牌：已经公开的屏再点一次「重新发布」，
-        之前发出去的链接会立即失效。
+        重新发布会生成新的公开链接，原链接将立即失效。
       </DtNotice>
     </div>
 

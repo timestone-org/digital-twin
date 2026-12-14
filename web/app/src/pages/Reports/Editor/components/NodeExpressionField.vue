@@ -49,7 +49,7 @@ function append(text: string): void {
       size="sm"
       :hint="
         props.conditional
-          ? '引号里写要显示的文字；引号里不要写花括号'
+          ? '引号内填写显示文本，不支持花括号。'
           : '指标写作 {指标名}，可加减乘除'
       "
       placeholder="IF({本期}>{上期}, '升高', '降低')"
@@ -73,7 +73,7 @@ function append(text: string): void {
       </DtButton>
     </div>
     <p v-else class="text-sm text-text-secondary">
-      还没有指标：先在「报告数据 → 报告指标」里添加，再回来点选。
+      暂无指标，请先在「报告数据 → 报告指标」中添加指标。
     </p>
     <div
       v-if="templates.length"

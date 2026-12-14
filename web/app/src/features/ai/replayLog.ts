@@ -160,9 +160,9 @@ function runnerStepOf(step: AssistantStep, toolCount: number): RunnerStep {
 
 /** 服务端一步的三种结局在回放里的说法；其余（running / awaiting_client）不会再动了。 */
 const SERVER_STEP_ENDINGS: Readonly<Record<string, string>> = {
-  failed: '没跑成',
-  succeeded: '跑完了',
-  aborted: '停下了',
+  failed: '执行失败',
+  succeeded: '执行成功',
+  aborted: '已中止',
 }
 
 /** 已结束的状态收窄成客户端标题认的三档；没结束给 null。 */
@@ -185,7 +185,7 @@ function titleOf(step: AssistantStep, toolCount: number): string {
   if (step.kind === 'client_tool' && settled !== null) {
     return clientStepTitle(name, settled)
   }
-  return `${name} ${SERVER_STEP_ENDINGS[step.state] ?? '没跑完'}`
+  return `${name} ${SERVER_STEP_ENDINGS[step.state] ?? '未完成'}`
 }
 
 function readText(given: unknown): string {

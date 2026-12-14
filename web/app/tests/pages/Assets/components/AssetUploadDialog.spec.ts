@@ -303,7 +303,7 @@ it('仅在用户确认单独选择的大型自包含 glTF 后原样上传', asyn
   const upload = buttonNamed(wrapper, '按独立 glTF 上传')
   await upload.trigger('click')
   const confirm = useConfirm()
-  expect(confirm.pending.value?.message).toContain('不依赖本地缓冲文件或贴图')
+  expect(confirm.pending.value?.message).toContain('不依赖外部缓冲文件或贴图')
   expect(wrapper.emitted('upload')).toBeUndefined()
   confirm.resolve(false)
   await flushPromises()

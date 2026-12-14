@@ -20,7 +20,7 @@ describe('时间线欢迎插槽', () => {
       slots: { empty: '<p>定制欢迎</p>' },
     })
     expect(wrapper.text()).toContain('定制欢迎')
-    expect(wrapper.text()).not.toContain('说说你想做什么')
+    expect(wrapper.text()).not.toContain('请输入问题或操作需求')
     await wrapper.setProps({
       entries: [{ id: 'user-1', role: 'user', text: '你好' }],
     })
@@ -30,6 +30,6 @@ describe('时间线欢迎插槽', () => {
 
   it('其他助手保留默认空态', () => {
     const wrapper = mount(AiTimeline, { props: { entries: [] } })
-    expect(wrapper.text()).toContain('说说你想做什么')
+    expect(wrapper.text()).toContain('请输入问题或操作需求')
   })
 })

@@ -52,7 +52,7 @@ describe('toPendingImage', () => {
   it('概况里说清只这一轮看得见', () => {
     // 不说的话，用户第二句「再看看那张图」会得到一个它自己都解释不了的答复
     const file = new File([''], '现场.png', { type: 'image/png' })
-    expect(toPendingImage(file, 'AAAA').meta).toContain('只这一轮')
+    expect(toPendingImage(file, 'AAAA').meta).toContain('仅本轮')
   })
 })
 

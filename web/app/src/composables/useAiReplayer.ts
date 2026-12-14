@@ -21,7 +21,7 @@ export function createReplayer(chat: AiConversation): {
       ok: (detail) => {
         if (detail !== null) chat.restore(detail)
       },
-      fail: () => chat.note('没能读回这个会话的历史，先从空白继续'),
+      fail: () => chat.note('对话历史加载失败，当前将从空白会话继续。'),
       settled: () => {},
     })
   }

@@ -139,7 +139,7 @@ onUnmounted(() => {
         <img
           v-if="shown[fig.id]"
           :src="shown[fig.id]"
-          :alt="fig.caption || '资料里的一张图'"
+          :alt="fig.caption || '引用文档中的图片'"
         />
         <figcaption v-if="fig.caption">{{ fig.caption }}</figcaption>
       </figure>

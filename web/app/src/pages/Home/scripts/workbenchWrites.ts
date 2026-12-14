@@ -34,7 +34,7 @@ async function copyExisting(
   input: NewDashboardPayload,
 ): Promise<CreatedDashboard> {
   const sourceId = input.sourceDashboardId
-  if (sourceId === undefined) throw new Error('没有选复制来源')
+  if (sourceId === undefined) throw new Error('请选择复制来源')
   const copy = await duplicateDashboard(sourceId, {
     newName: input.name,
     targetProjectId: input.projectId,
@@ -48,7 +48,7 @@ async function fromTemplate(
   input: NewDashboardPayload,
 ): Promise<CreatedDashboard> {
   const templateId = input.templateId
-  if (templateId === undefined) throw new Error('没有选模板')
+  if (templateId === undefined) throw new Error('请选择模板')
   const made = await instantiateDashboardTemplate(templateId, {
     targetProjectId: input.projectId,
     name: input.name === '' ? undefined : input.name,

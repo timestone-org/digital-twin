@@ -243,7 +243,7 @@ function initialOptions(): UmoEditorOptions {
     document: {
       autoSave: { enabled: false },
       content: editorDocument(props.modelValue),
-      placeholder: '在这里编写报告正文；指标、条件文本、图表和表格从右侧插入',
+      placeholder: '请输入报告正文。可从右侧插入指标、条件文本、图表和表格。',
       readOnly: props.disabled,
       title: props.title,
     },
@@ -251,7 +251,11 @@ function initialOptions(): UmoEditorOptions {
     locale: 'zh-CN',
     onSave: async () => {
       if (!props.saveDocument) {
-        return { status: 'error', message: '保存动作未连接', showMessage: true }
+        return {
+          status: 'error',
+          message: '保存功能暂不可用',
+          showMessage: true,
+        }
       }
       return {
         status: (await props.saveDocument()) ? 'success' : 'error',

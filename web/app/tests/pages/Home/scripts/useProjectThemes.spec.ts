@@ -127,7 +127,9 @@ describe('删除要先问', () => {
       expect.objectContaining({ danger: true }),
     )
     expect(confirmAsk).toHaveBeenCalledWith(
-      expect.objectContaining({ message: expect.stringContaining('回退') }),
+      expect.objectContaining({
+        message: expect.stringContaining('改用项目默认配色或内置配色'),
+      }),
     )
     expect(remove).not.toHaveBeenCalled()
   })

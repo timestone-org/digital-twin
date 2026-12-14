@@ -68,7 +68,7 @@ describe('取数', () => {
 
     await flushPromises()
 
-    expect(wrapper.text()).toContain('还没有模板')
+    expect(wrapper.text()).toContain('暂无大屏模板')
   })
 
   it('取数失败时把原因摆出来', async () => {

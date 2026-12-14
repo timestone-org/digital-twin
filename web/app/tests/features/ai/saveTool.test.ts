@@ -23,7 +23,7 @@ describe('保存工具', () => {
       save: () => Promise.resolve({ isSaved: true, message: null }),
       version: () => 1,
     })
-    expect(found.note).toContain('整份草稿')
+    expect(found.note).toContain('完整草稿')
   })
 
   it('版本取不到时给 null，不编一个数出来', async () => {

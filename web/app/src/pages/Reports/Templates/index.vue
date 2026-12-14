@@ -55,7 +55,7 @@ const emptyState = computed(() =>
     subject: '报告模板',
     keyword: keyword.value,
     blank: {
-      title: '还没有报告模板',
+      title: '暂无报告模板',
       hint: '新建模板后即可编辑正文并按报告期生成 Word。',
     },
   }),

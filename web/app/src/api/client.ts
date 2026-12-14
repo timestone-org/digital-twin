@@ -370,7 +370,7 @@ async function unwrapBytes(response: Response): Promise<Blob> {
   if (response.ok) return await readBlob(response)
   const envelope = await readErrorEnvelope(response)
   if (envelope === null) {
-    throw new TransportError(response.status, '这个文件取不回来')
+    throw new TransportError(response.status, '文件下载失败')
   }
   throw new BizError(
     envelope.code,

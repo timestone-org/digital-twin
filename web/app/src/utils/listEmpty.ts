@@ -31,7 +31,7 @@ export function listEmptyState(input: ListEmptyInput): DtDataViewEmpty {
     title: `没有匹配的${input.subject}`,
     hint:
       keyword === ''
-        ? `当前筛选条件下一个${input.subject}都没有，换个条件试试。`
-        : `没有名字含「${keyword}」的${input.subject}，换个词或清掉筛选条件试试。`,
+        ? `当前筛选条件下未找到${input.subject}，请调整筛选条件。`
+        : `未找到名称包含「${keyword}」的${input.subject}，请更换关键词或清空筛选条件。`,
   }
 }

@@ -32,7 +32,7 @@ describe('三态', () => {
       issues: [],
     })
 
-    expect(wrapper.text()).toContain('全部引用都能解析')
+    expect(wrapper.text()).toContain('所有绑定引用均可解析')
   })
 
   it('有问题时逐条摆出字段路径、错误码与原因', () => {
@@ -48,7 +48,7 @@ describe('三态', () => {
       ],
     })
 
-    expect(wrapper.text()).toContain('有 1 处引用解析不了')
+    expect(wrapper.text()).toContain('有 1 处绑定引用无法解析')
     expect(wrapper.text()).toContain('nodes[2].bindings[0].nodeKey')
     expect(wrapper.text()).toContain('point_missing')
     expect(wrapper.text()).toContain('点位不存在')
@@ -57,7 +57,7 @@ describe('三态', () => {
   it('还没有结果时说明白，而不是渲染一片空', () => {
     const wrapper = mountDialog(false, null)
 
-    expect(wrapper.text()).toContain('还没有自检结果')
+    expect(wrapper.text()).toContain('暂无自检结果')
   })
 })
 

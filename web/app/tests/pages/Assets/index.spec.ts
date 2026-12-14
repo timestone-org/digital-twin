@@ -324,7 +324,7 @@ describe('素材库页', () => {
     const wrapper = await renderWithHosts()
     await openDelete(wrapper)
     expect(document.body.textContent).toContain(
-      '正在引用它的大屏和孪生将无法加载该素材',
+      '引用该素材的大屏和孪生场景将无法加载此素材',
     )
   })
 

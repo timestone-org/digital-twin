@@ -22,7 +22,7 @@ onMounted(() => {
     ok: (received) => (blob.value = received),
     fail: (caught) => {
       failure.value =
-        caught instanceof Error ? caught.message : 'PDF 原件取不回来'
+        caught instanceof Error ? caught.message : 'PDF 原件加载失败'
     },
     settled: () => undefined,
   })

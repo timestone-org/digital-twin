@@ -91,7 +91,7 @@ async function createBase(name: string, description: string): Promise<void> {
 async function dropBase(base: KnowledgeBase): Promise<void> {
   const accepted = await confirm.ask({
     title: '删除知识库',
-    message: `「${base.name}」名下的文档、它们的块与原件会一起删，不可恢复。`,
+    message: `删除知识库「${base.name}」将同时删除其中的文档、文档片段和原件，且无法恢复。`,
     confirmText: '删除',
     danger: true,
   })
@@ -124,7 +124,7 @@ async function reparse(doc: KnowledgeDocument): Promise<void> {
 async function removeDocument(doc: KnowledgeDocument): Promise<void> {
   const accepted = await confirm.ask({
     title: '删除文档',
-    message: `「${doc.title}」的块与原件会一起删，不可恢复。`,
+    message: `删除「${doc.title}」将同时删除文档片段和原件，且无法恢复。`,
     confirmText: '删除',
     danger: true,
   })
@@ -185,8 +185,8 @@ async function removeDocument(doc: KnowledgeDocument): Promise<void> {
         intent="warning"
         icon="alert-triangle"
       >
-        这套部署还没给「知识库嵌入」分配模型，传上来的文档都会摄取失败，
-        所以暂时不能传文档。
+        尚未为「知识库嵌入」分配模型，当前无法完成文档索引。
+        请先完成模型配置再上传文档。
         <RouterLink
           v-if="canConfigureEmbedding"
           :to="{
@@ -316,7 +316,7 @@ async function removeDocument(doc: KnowledgeDocument): Promise<void> {
               <DtEmpty
                 icon="folder-open"
                 title="选择一个知识库"
-                hint="从左侧选一个，或者新建一个再往里传文档。"
+                hint="请从左侧选择知识库，或创建知识库后上传文档。"
               />
             </DtCard>
           </section>

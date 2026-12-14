@@ -132,7 +132,7 @@ export async function replaySelected(state: KnowledgeChatState): Promise<void> {
   await state.replayRace.run((signal) => readSession(id, signal), {
     ok: (detail) => state.chat.restore(detail),
     // 回放失败不挡对话：空时间线照样能问，只是提醒一句
-    fail: () => state.chat.note('没能读回这个对话的历史，先从空白继续'),
+    fail: () => state.chat.note('对话历史加载失败，当前将从空白会话继续。'),
     settled: () => undefined,
   })
 }

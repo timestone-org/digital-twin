@@ -80,8 +80,8 @@ async function remove(
   const agreed = await context.confirm.ask({
     title: '删除项目',
     message:
-      `「${project.name}」以及它下面的 ${project.dashboardCount} 张大屏` +
-      '会一并删除，此操作不可恢复。',
+      `删除项目「${project.name}」将同时删除项目内的 ${project.dashboardCount} 张大屏，` +
+      '且无法恢复。',
     confirmText: '删除',
     danger: true,
   })

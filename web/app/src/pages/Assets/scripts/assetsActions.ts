@@ -50,7 +50,7 @@ export function createAssetsActions(
 
   async function copyRef(row: Asset): Promise<void> {
     if (await copyText(row.ref)) toast.success('引用已复制')
-    else toast.error('复制失败，请手动选中')
+    else toast.error('复制失败，请手动选择并复制。')
   }
 
   function download(row: Asset): void {
@@ -122,7 +122,7 @@ async function renameDetail(
   if (deps.detail.value?.id === target.id) {
     deps.detail.value = { ...deps.detail.value, name }
   }
-  deps.toast.success('已改名')
+  deps.toast.success('素材名称已更新')
 }
 
 /** 确认删除指定素材。 @param deps 详情状态 @param confirm 确认框 @param row 待删素材 */
@@ -157,7 +157,7 @@ function askToDelete(
     title: '删除素材',
     message:
       `「${row.name}」会永久删除。系统无法核实全部引用。` +
-      '删除后，正在引用它的大屏和孪生将无法加载该素材。',
+      '删除后，引用该素材的大屏和孪生场景将无法加载此素材。',
     confirmText: '删除',
     danger: true,
   })

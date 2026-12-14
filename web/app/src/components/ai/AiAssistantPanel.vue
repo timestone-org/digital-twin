@@ -94,7 +94,7 @@ function onEscape(event: KeyboardEvent): void {
         variant="ghost"
         size="xs"
         icon="trash"
-        aria-label="清空这一屏的对话"
+        aria-label="清空当前对话内容"
         title="清空对话"
         :disabled="chat.entries.value.length === 0"
         @click="chat.clear"

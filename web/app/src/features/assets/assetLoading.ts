@@ -66,7 +66,7 @@ async function ensureKinds(
     if (!signal.aborted) state.kinds.value = kinds
   } catch (caught) {
     if (!signal.aborted) {
-      state.error.value = messageOf(caught, '素材类型取不到')
+      state.error.value = messageOf(caught, '素材类型加载失败')
     }
   }
 }
@@ -118,7 +118,7 @@ export function createLoader(
         fail: (caught) => {
           state.listFailure.value = {
             mode,
-            message: messageOf(caught, '素材列表取不到'),
+            message: messageOf(caught, '素材列表加载失败'),
           }
         },
         settled: () => (state.isLoading.value = false),
