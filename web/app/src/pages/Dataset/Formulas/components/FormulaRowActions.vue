@@ -37,7 +37,7 @@ defineOptions({ inheritAttrs: false })
       size="sm"
       icon="link"
       aria-label="查看引用"
-      title="哪些台账列在用它"
+      title="查看引用此公式的台账列"
       @click="emit('usages', props.formula)"
     />
     <PermGuard :codes="[PERMISSION_CODES.formulaManage]">

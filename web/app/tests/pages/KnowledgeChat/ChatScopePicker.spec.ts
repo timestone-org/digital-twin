@@ -150,7 +150,7 @@ describe('面板里勾选', () => {
 
     await open(wrapper)
 
-    expect(document.body.textContent).toContain('这套部署还没有知识库')
+    expect(document.body.textContent).toContain('暂无可用知识库')
   })
 })
 

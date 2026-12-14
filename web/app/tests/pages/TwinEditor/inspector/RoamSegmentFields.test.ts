@@ -76,7 +76,7 @@ describe('逐段列表', () => {
 
     // 面板寸土寸金：空态走行内单行档，不带图标
     const empty = wrapper.get('.dt-empty--inline')
-    expect(empty.text()).toContain('还没有可飞的段')
+    expect(empty.text()).toContain('至少添加两个站点')
     expect(empty.find('svg').exists()).toBe(false)
   })
 

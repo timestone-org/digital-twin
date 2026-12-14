@@ -69,7 +69,7 @@ function toggle(baseId: string): void {
           aria-haspopup="dialog"
           :aria-expanded="isOpen"
           :aria-controls="panelId"
-          :title="`这次对话只查：${label}`"
+          :title="`当前对话检索范围为${label}`"
           @click="open"
         >
           <DtIcon name="layers" :size="14" />
@@ -79,7 +79,7 @@ function toggle(baseId: string): void {
 
       <template #content>
         <div class="chat-scope__panel">
-          <p class="chat-scope__head">这次对话去哪几个库找</p>
+          <p class="chat-scope__head">对话检索范围</p>
 
           <DtCheckbox
             :model-value="scope === null"
@@ -109,7 +109,7 @@ function toggle(baseId: string): void {
           />
 
           <p v-if="bases.length === 0" class="chat-scope__empty">
-            这套部署还没有知识库
+            暂无可用知识库
           </p>
 
           <ul v-if="missing.length > 0" class="chat-scope__list">

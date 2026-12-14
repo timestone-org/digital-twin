@@ -1,7 +1,7 @@
 /**
  * @fileoverview 网格空态的两种形态与它们的入口。
  *
- * ⚠ 「还没有大屏」必须把新建与导入两个入口摆在空态里：那是新用户第一眼看到的
+ * ⚠ 「暂无大屏」必须把新建与导入两个入口摆在空态里：那是新用户第一眼看到的
  * 地方。这两条断言是它们唯一的防线——空态少一个入口不会让 typecheck、lint 或
  * 任何别的用例报错，界面上只是安静地少一个按钮。
  */
@@ -34,7 +34,7 @@ beforeEach(() => {
   setActivePinia(createPinia())
 })
 
-describe('还没有大屏', () => {
+describe('暂无大屏', () => {
   beforeEach(() => {
     signIn([PERMISSION_CODES.dashboardManage])
   })
@@ -63,7 +63,7 @@ describe('还没有大屏', () => {
   it('有建屏权限时文案是引导，没有时是解释', () => {
     const guided = render({ search: '', canManage: true }).text()
 
-    expect(guided).toContain('模板库')
+    expect(guided).toContain('使用模板')
     expect(render({ search: '', canManage: false }).text()).toContain(
       '联系管理员',
     )
@@ -110,7 +110,7 @@ describe('搜不到', () => {
 
   it('只有空白的搜索词不算在搜索', () => {
     expect(render({ search: '   ', canManage: true }).text()).toContain(
-      '还没有大屏',
+      '暂无大屏',
     )
   })
 })

@@ -55,24 +55,20 @@ const stability = computed(() => {
   const mean = valueOf('score_mean')
   const sd = valueOf('score_std')
   if (mean === null || sd === null || mean === 0) return ''
-  return `波动与平均分之比 ${niceNumber(Math.abs(sd / mean))}——比值越大，说明换一折结果就变。`
+  return `标准差与平均分绝对值之比为 ${niceNumber(Math.abs(sd / mean))}，比值越大表示各折评分波动越大。`
 })
 
 const caption = computed(
-  () => `每折的分：回归是 R²、分类是准确率；误差棒是 ±1σ。${stability.value}`,
+  () =>
+    `各折评分采用回归 R² 或分类准确率，误差棒表示 ±1 个标准差。${stability.value}`,
 )
 </script>
 
 <template>
   <div class="dt-ml-folds">
-    <BarList
-      :items="rows"
-      :caption="caption"
-      empty-text="这一步没有带回可画的分数"
-    />
+    <BarList :items="rows" :caption="caption" empty-text="暂无交叉验证评分" />
     <DtNotice v-if="!props.hasFoldBlocks" intent="info">
-      逐折的分数没有随这份摘要带回来，这里只有它们的均值、波动与最差的那一折；
-      每折各自的分与训练/测试段的摆法要等后端补上。
+      当前摘要仅包含各折评分的均值、标准差及最低分，未提供逐折评分与训练集、测试集的划分明细。
     </DtNotice>
   </div>
 </template>

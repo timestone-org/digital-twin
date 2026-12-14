@@ -317,10 +317,10 @@ function onRestore(revision: number) {
             >
               <DtEmpty
                 icon="network"
-                title="从一张层级图开始"
+                title="计量层级图"
                 :hint="
                   canEdit
-                    ? '建立计量关系，生成清晰的标准图纸。可从空白项目、示例或配置文件开始。'
+                    ? '新建项目、使用示例或导入配置文件，建立计量关系并生成图纸。'
                     : '暂无可查看的项目。可在“我的项目”中搜索打开。'
                 "
               />

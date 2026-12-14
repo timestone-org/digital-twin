@@ -162,7 +162,7 @@ describe('空屏', () => {
     await flushPromises()
 
     expect(wrapper.find('[data-test="dashboard-empty"]').exists()).toBe(true)
-    expect(wrapper.text()).toContain('这张大屏还没有内容')
+    expect(wrapper.text()).toContain('当前大屏暂无内容')
   })
 
   it('有节点时不摆空态', async () => {

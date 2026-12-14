@@ -167,7 +167,7 @@ describe('打开与关闭', () => {
     const wrapper = await render(true, { current: ASSET.ref })
 
     expect(document.body.textContent).toContain('后端挂了')
-    expect(document.body.textContent).not.toContain('还没有素材')
+    expect(document.body.textContent).not.toContain('暂无素材')
     expect(buttonByText('选用').hasAttribute('disabled')).toBe(true)
 
     await click(buttonByText('重试'))
@@ -188,7 +188,7 @@ describe('打开与关闭', () => {
     api.listAssets.mockResolvedValue([])
     await render()
 
-    expect(document.body.textContent).toContain('还没有素材')
+    expect(document.body.textContent).toContain('暂无素材')
   })
 
   it('上限随类型目录一起显示，界面不自己写一份', async () => {

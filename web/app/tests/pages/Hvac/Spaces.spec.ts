@@ -206,7 +206,7 @@ describe('空间配置页', () => {
     await flushPromises()
     const submit = wrapper
       .findAll('.relocate-bar button')
-      .find((node) => node.text().includes('改派到这个房间'))
+      .find((node) => node.text().includes('确认改派'))
     expect(submit?.attributes('disabled')).toBeDefined()
   })
 
@@ -231,7 +231,7 @@ describe('空间配置页', () => {
     await wrapper.findAll('.ac-chip')[0]?.trigger('click')
     await flushPromises()
     await pickRoom(wrapper, '装配房')
-    await clickByText(wrapper, '改派到这个房间')
+    await clickByText(wrapper, '确认改派')
     expect(relocate).toHaveBeenCalledWith(['a1'], 'r2')
     expect(wrapper.find('.relocate-bar').exists()).toBe(false)
   })
@@ -340,7 +340,7 @@ describe('空间配置页', () => {
     await wrapper.findAll('.ac-chip')[0]?.trigger('click')
     await flushPromises()
     await pickRoom(wrapper, '装配房')
-    await clickInWrapper(wrapper, '改派到这个房间')
+    await clickInWrapper(wrapper, '确认改派')
     expect(document.body.textContent).toContain('请求失败')
     expect(wrapper.find('.relocate-bar').exists()).toBe(true)
   })
@@ -348,7 +348,7 @@ describe('空间配置页', () => {
   it('车间列表取回失败时说出来，且不去取房间', async () => {
     vi.mocked(hvac.listWorkshops).mockRejectedValue(new Error('boom'))
     const wrapper = await render(['ac:view'])
-    expect(wrapper.text()).toContain('车间列表取不到')
+    expect(wrapper.text()).toContain('车间列表加载失败')
     expect(wrapper.text()).not.toContain('先选一个车间')
     expect(hvac.listRooms).not.toHaveBeenCalled()
   })
@@ -504,12 +504,12 @@ describe('房间按钮的读屏名', () => {
   })
 })
 
-describe('车间列表取不到', () => {
+describe('车间列表加载失败', () => {
   it('⚠ 照实报错并给重试，不冒充「还没有车间」', async () => {
     vi.mocked(hvac.listWorkshops).mockRejectedValueOnce(new Error('boom'))
     const wrapper = await render(['ac:view', 'ac:manage'])
     expect(wrapper.text()).toContain('请求失败')
-    expect(wrapper.text()).not.toContain('还没有车间')
+    expect(wrapper.text()).not.toContain('暂无车间')
     expect(wrapper.text()).not.toContain('左侧还没有车间时')
     const retry = wrapper
       .findAll('button')

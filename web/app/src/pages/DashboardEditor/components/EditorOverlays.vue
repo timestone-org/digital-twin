@@ -72,7 +72,7 @@ const emit = defineEmits<{
   <AiDock
     :ai="ai"
     surface-label="大屏编辑器"
-    hint="助手改的是草稿，保存要你自己按。"
+    hint="助手仅修改草稿，请核对后手动保存。"
     :starters="[
       '把 1 号机组的温度绑到选中的数值卡上',
       '截一张当前画布，说说布局哪里能改',

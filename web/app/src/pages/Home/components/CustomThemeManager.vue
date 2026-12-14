@@ -138,7 +138,7 @@ function submit(): void {
     </div>
 
     <p v-if="themes.length === 0" class="text-2xs text-text-disabled">
-      还没有自定义主题。新建一套后，项目内的大屏就能选它当配色。
+      暂无自定义主题。创建后可在项目内的大屏中使用。
     </p>
 
     <div v-for="theme in themes" :key="theme.id" class="dt-theme-row">

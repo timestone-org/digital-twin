@@ -76,8 +76,8 @@ class ResidualAnalysisConfig(OperatorConfig):
         default=DEFAULT_RESIDUAL_BINS,
         ge=5,
         le=100,
-        title="直方图桶数",
-        description="残差分布切成多少个区间",
+        title="直方图区间数",
+        description="用于绘制残差分布直方图",
     )
 
 
@@ -92,7 +92,7 @@ class ResidualAnalysis(OperatorBase):
 
     CODE = "residual_analysis"
     NAME = "残差分析"
-    DESCRIPTION = "看残差偏在哪一边、散得多开，以及它的分布形状"
+    DESCRIPTION = "分析残差的偏移方向、离散程度和分布形态"
     CATEGORY = "evaluate"
     ICON = "chart-mixed"
     CONFIG_MODEL = ResidualAnalysisConfig
@@ -168,15 +168,15 @@ class FeatureImportanceConfig(OperatorConfig):
         default=5,
         ge=1,
         le=50,
-        title="打乱几遍",
-        description="每一列打乱这么多次取平均，遍数越多越稳、越慢",
+        title="每列置换次数",
+        description="对多次随机置换后的评分变化取平均。增加次数可减少随机波动，但会延长计算时间",
     )
     random_state: int = Field(
         default=42,
         ge=0,
         le=2**32 - 1,
         title="随机种子",
-        description="定住它，同一份数据每次算出来的重要性一样",
+        description="固定种子便于复现特征置换顺序",
     )
 
 
@@ -192,7 +192,7 @@ class FeatureImportance(OperatorBase):
     CODE = "feature_importance"
     REQUIRES_MODEL_ARTIFACT = True
     NAME = "特征重要性"
-    DESCRIPTION = "把每一列打乱再打分，掉得越多说明这一列越重要"
+    DESCRIPTION = "根据单列随机置换前后的模型评分变化评估特征重要性"
     CATEGORY = "evaluate"
     ICON = "chart-column"
     CONFIG_MODEL = FeatureImportanceConfig
@@ -416,15 +416,15 @@ class CrossValidateConfig(OperatorConfig):
         ge=MIN_FOLDS,
         le=MAX_FOLDS,
         title="折数",
-        description="切成这么多份轮流当测试集",
+        description="前向链验证中，首段仅用于训练",
     )
     method: FoldMethod = Field(
         default="forward_chain",
-        title="怎么折",
+        title="交叉验证方法",
         description=(
-            "forward_chain=前向链，每一折都拿它之前的行训、这一折的行测；"
-            "kfold=顺序等分轮流当测试集；"
-            "⚠ 时序数据用 kfold 会拿未来的行去训练过去的行，指标虚高"
+            "forward_chain=前向链（仅用测试段之前的数据训练）；"
+            "kfold=K 折（各段轮流作为测试集）；"
+            "时序数据使用 K 折可能引入未来信息，导致评估结果偏高"
         ),
     )
 
@@ -441,7 +441,7 @@ class CrossValidate(OperatorBase):
 
     CODE = "cross_validate"
     NAME = "交叉验证"
-    DESCRIPTION = "在若干折上各训一遍，给出每折指标与它们的均值和波动"
+    DESCRIPTION = "分轮训练并汇总各折评估指标、均值与波动情况"
     CATEGORY = "evaluate"
     ICON = "refresh-cw"
     CONFIG_MODEL = CrossValidateConfig

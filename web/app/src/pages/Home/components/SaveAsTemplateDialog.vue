@@ -82,7 +82,7 @@ function submit(): void {
         v-model="description"
         label="描述"
         rows="3"
-        placeholder="这套模板适合什么场景"
+        placeholder="请输入模板的适用场景"
       />
     </div>
 

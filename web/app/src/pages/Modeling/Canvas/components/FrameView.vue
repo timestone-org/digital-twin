@@ -130,14 +130,13 @@ function statOf(column: ColumnStat, key: string): string {
       intent="warning"
       icon="alert-triangle"
     >
-      取数触了行数上限：只留下了最新的那一批，更早的那些数据根本没有取进来，模型
-      是在半截数据上训的。要么把「行数上限」调大，要么把时间范围的起点往后挪。
+      取数已达行数上限，仅保留最新记录。更早的数据未参与本次计算，请提高「行数上限」或缩短查询时段。
     </DtNotice>
     <p class="dt-ml-frame__shape">
       {{ grouped(props.preview.rowCount) }} 行 × {{ props.preview.colCount }} 列
     </p>
     <DtNotice v-if="props.preview.isColsTruncated" intent="warning">
-      列太多，这里只列出前面一部分
+      列数超出展示上限，仅显示部分列。
     </DtNotice>
     <DtTable :columns="STAT_COLUMNS" :rows="statRows" min-width="52rem">
       <template #cell-name="{ row }">
@@ -174,12 +173,12 @@ function statOf(column: ColumnStat, key: string): string {
       </template>
     </DtTable>
     <p v-if="props.preview.isRowsTruncated" class="dt-ml-frame__note">
-      只显示了开头这几行。
+      当前仅展示前几行。
       <template v-if="props.hasFullExport">
         已保留的全量结果可从下载入口获取。
       </template>
       <template v-else>
-        本次运行未保留全量结果；需要完整数据时，请开启“留全量结果”后重新运行流水线。
+        本次运行未保留完整结果。如需下载，请启用「保留完整结果」后重新训练工作流。
       </template>
     </p>
   </div>

@@ -63,8 +63,8 @@ const emit = defineEmits<{
       :error="props.error"
       :layout="{ toggle: false, minWidth: '47rem', fixedLayout: true }"
       :empty="{
-        title: '这个房间还没有开机事件',
-        hint: '换一个房间，或先跑一次抽取。',
+        title: '当前房间暂无开机事件',
+        hint: '请切换房间或执行开机事件抽取。',
       }"
       @retry="emit('retry')"
     >

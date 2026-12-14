@@ -255,7 +255,9 @@ def _cast_cells_block(run: CastRun) -> ReportBlock:
         key=lambda key: (-run.failed[key].count, key),
     )
     return cells_block(
-        BlockAt(zone="step", title="转不动的格", port=PORT, tier=TIER_SMALL),
+        BlockAt(
+            zone="step", title="类型转换失败统计", port=PORT, tier=TIER_SMALL
+        ),
         [
             CellChange(
                 key=key,
@@ -308,7 +310,7 @@ def _cast_bins_block(run: CastRun) -> ReportBlock | None:
     return bins_block(
         BlockAt(
             zone="charts",
-            title="空值率前后",
+            title="转换前后空值率",
             port=PORT,
             tier=TIER_SMALL,
             is_primary=True,
@@ -327,7 +329,9 @@ def _holed_rows_block(run: HoledRun) -> ReportBlock:
     before = run.before.row_count
     after = run.after.row_count
     return rows_block(
-        BlockAt(zone="step", title="丢缺失", port=PORT, tier=TIER_SCALAR),
+        BlockAt(
+            zone="step", title="缺失行删除统计", port=PORT, tier=TIER_SCALAR
+        ),
         RowCounts(
             before=before,
             after=after,
@@ -385,7 +389,9 @@ def _empty_rows_block(run: EmptyRun) -> ReportBlock:
     kept = [key for key in run.ratios if key not in gone]
     peak = max((run.ratios[key] for key in kept), default=None)
     return rows_block(
-        BlockAt(zone="step", title="丢空列", port=PORT, tier=TIER_SCALAR),
+        BlockAt(
+            zone="step", title="空值率超限列统计", port=PORT, tier=TIER_SCALAR
+        ),
         RowCounts(
             before=rows,
             after=rows,
@@ -413,7 +419,7 @@ def _empty_columns_block(run: EmptyRun) -> ReportBlock:
     Args: run。
     """
     return columns_block(
-        BlockAt(zone="step", title="丢掉的列", port=PORT, tier=TIER_SMALL),
+        BlockAt(zone="step", title="已删除列", port=PORT, tier=TIER_SMALL),
         ColumnChange(
             removed=run.removed,
             kept=len(run.after.columns),

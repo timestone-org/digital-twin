@@ -143,8 +143,8 @@ function onTab(value: string): void {
     <DtEmpty
       v-if="selected === null"
       icon="layout-grid"
-      title="没有选中节点"
-      hint="在画布或图层树上点一个节点"
+      title="未选中节点"
+      hint="请在画布或图层树中选择节点。"
     />
     <template v-else>
       <DtSegmented

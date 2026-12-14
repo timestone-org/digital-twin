@@ -208,8 +208,9 @@ function onAddCell(): void {
 /** ⚠ 删中间一格之后，它之后每一格的绑定都会改喂前一格——必须先说清再删。 */
 async function onRemoveCell(index: number): Promise<void> {
   const ok = await confirm.ask({
-    title: '删除这一格',
-    message: '它之后每一格的数据绑定都会改喂前一格。删完请回大屏核对绑点面板。',
+    title: '删除当前单元格',
+    message:
+      '删除后，后续单元格的数据绑定将依次前移一格。请在大屏编辑器中核对点位绑定。',
     confirmText: '删除',
     danger: true,
   })

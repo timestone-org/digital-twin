@@ -275,7 +275,7 @@ onMounted(async () => {
             @clear="selectedIds = []"
           />
 
-          <!-- 一个车间都没有时只留下面那句「先选一个车间」，不再叠一句「还没有房间」 -->
+          <!-- 一个车间都没有时只留下面那句「请选择车间」，不再叠一句「还没有房间」 -->
           <RoomBoard
             v-if="board.workshopId.value !== '' || board.loading.value"
             :rooms="board.rooms.value"
@@ -298,7 +298,7 @@ onMounted(async () => {
             "
             class="flex-1"
             icon="building"
-            title="先选一个车间"
+            title="请选择车间"
             :hint="
               canManage
                 ? '请先新建车间，再建立房间并登记空调。'

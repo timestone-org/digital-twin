@@ -11,16 +11,16 @@ import { DtDataView, DtTag } from '@dt/ui'
 import { computed } from 'vue'
 
 const COLUMNS: readonly DtDataColumn[] = [
-  { key: 'label', label: '要提供的列', card: 'title' },
-  { key: 'key', label: '训练时的列 key', width: '12rem' },
+  { key: 'label', label: '输入字段名称', card: 'title' },
+  { key: 'key', label: '字段标识', width: '12rem' },
   { key: 'dtype', label: '类型', width: '6rem' },
   { key: 'unit', label: '单位', width: '6rem' },
   { key: 'required', label: '必填', width: '9rem' },
 ]
 
 const EMPTY = {
-  title: '这个版本没有留下输入契约',
-  hint: '它早于「模型签名」这次升级——重跑一遍那条流水线再发布就有了。',
+  title: '当前版本缺少输入字段定义',
+  hint: '请重新训练工作流并发布模型版本，以获取完整的输入字段定义。',
 }
 
 const props = defineProps<{ rows: readonly ModelingSignatureInput[] }>()

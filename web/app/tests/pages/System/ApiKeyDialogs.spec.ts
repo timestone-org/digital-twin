@@ -251,7 +251,7 @@ describe('明文回执弹窗', () => {
     })
     await flushPromises()
     expect(document.body.textContent).toContain(SECRET)
-    expect(document.body.textContent).toContain('只能吊销后重发')
+    expect(document.body.textContent).toContain('遗失后需吊销并重新签发')
   })
 
   it('示例里把密钥直接放进 Bearer——不需要登录、不需要刷新循环', async () => {
@@ -282,7 +282,7 @@ describe('明文回执弹窗', () => {
     document.querySelector<HTMLElement>('.dt-modal__backdrop')?.click()
     await flushPromises()
     expect(wrapper.emitted('close')).toBeUndefined()
-    await clickByText('我已抄走')
+    await clickByText('我已保存密钥')
     expect(wrapper.emitted('close')).toHaveLength(1)
   })
 
@@ -305,6 +305,6 @@ describe('明文回执弹窗', () => {
     mount(DtToastHost)
     await flushPromises()
     await clickByText('复制')
-    expect(document.body.textContent).toContain('请手动选中')
+    expect(document.body.textContent).toContain('请手动复制')
   })
 })

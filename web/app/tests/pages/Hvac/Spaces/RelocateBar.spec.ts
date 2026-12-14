@@ -31,7 +31,7 @@ describe('改派条', () => {
     await flushPromises()
     const submit = wrapper
       .findAll('button')
-      .find((node) => node.text().includes('改派到这个房间'))
+      .find((node) => node.text().includes('确认改派'))
     expect(submit?.attributes('disabled')).toBeUndefined()
 
     await wrapper.setProps({ roomOptions: SECOND })

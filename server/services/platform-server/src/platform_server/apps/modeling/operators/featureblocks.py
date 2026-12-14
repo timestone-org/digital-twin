@@ -189,7 +189,7 @@ def _scale_cells(run: ScaleRun) -> ReportBlock:
     ]
     counted.sort(key=lambda pair: (-pair[1], pair[0]))
     block = cells_block(
-        BlockAt(zone="step", title="换了多少个数", port=PORT, tier=TIER_SCALAR),
+        BlockAt(zone="step", title="特征缩放统计", port=PORT, tier=TIER_SCALAR),
         [
             CellChange(
                 key=key,
@@ -305,7 +305,9 @@ def _one_hot_columns(run: OneHotRun) -> ReportBlock:
         for category in run.categories.get(key, ())
     ]
     return columns_block(
-        BlockAt(zone="step", title="列 diff", port=PORT, tier=TIER_SMALL),
+        BlockAt(
+            zone="step", title="编码前后列对比", port=PORT, tier=TIER_SMALL
+        ),
         ColumnChange(
             added=made,
             removed=[key for key in run.keys if key in run.categories],

@@ -92,7 +92,7 @@ describe('结果视图按 kind 派发', () => {
     const wrapper = mount(ResultView, { props: { payload: FRAME } })
 
     expect(wrapper.text()).toContain('500 行 × 2 列')
-    expect(wrapper.text()).toContain('只显示了开头这几行')
+    expect(wrapper.text()).toContain('当前仅展示前几行')
   })
 
   it('帧：空值显示成「—」而不是一格空白', () => {
@@ -386,7 +386,7 @@ describe('取数溯源', () => {
   it('取数触顶时给一条告警，说清是数据没进来', () => {
     const wrapper = mount(ResultView, { props: { payload: SOURCED } })
 
-    expect(wrapper.text()).toContain('根本没有取进来')
+    expect(wrapper.text()).toContain('更早的数据未参与本次计算')
   })
 
   it('列角色印在列名旁边', () => {
@@ -404,7 +404,7 @@ describe('摘要按端口建键', () => {
     const wrapper = mount(ResultView, { props: { payload: FRAME } })
 
     expect(wrapper.text()).toContain('500 行 × 2 列')
-    expect(wrapper.text()).not.toContain('这一步没有可展示的结果')
+    expect(wrapper.text()).not.toContain('当前步骤暂无结果')
   })
 
   it('多路输出逐路摆开，小标题用算子声明的端口标签', () => {
@@ -431,7 +431,7 @@ describe('摘要按端口建键', () => {
   it('一路输出都没有时照实说一句，不是一片空白', () => {
     const wrapper = mount(ResultView, { props: { payload: {} } })
 
-    expect(wrapper.text()).toContain('这一步没有可展示的结果')
+    expect(wrapper.text()).toContain('当前步骤暂无结果')
   })
 })
 

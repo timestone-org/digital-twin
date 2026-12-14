@@ -35,8 +35,8 @@ defineExpose({ reload })
     title="模板库"
     :description="
       canDelete
-        ? '点一张模板即可基于它新建大屏；卡片右上角可删除模板。'
-        : '点一张模板即可基于它新建大屏。'
+        ? '选择模板即可创建大屏。可在卡片右上角删除模板。'
+        : '选择模板即可创建大屏。'
     "
     width="52rem"
     @update:model-value="emit('update:open', $event)"

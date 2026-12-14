@@ -64,8 +64,8 @@ function unitsOf(room: Room): readonly AcUnit[] {
       :loading="props.isLoading"
       :error="props.error"
       :empty="props.rooms.length === 0"
-      empty-title="这个车间还没有房间"
-      empty-hint="房间是空调互相影响的边界，先把它分出来。"
+      empty-title="当前车间暂无房间"
+      empty-hint="请先创建房间，再将空调分配至相应房间。"
       @retry="emit('retry')"
     >
       <div

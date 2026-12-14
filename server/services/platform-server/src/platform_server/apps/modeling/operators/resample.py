@@ -1,4 +1,4 @@
-"""时间重采样算子：把行按时间桶合并成更粗的粒度。
+"""时间重采样算子：按指定时间间隔汇总原始记录。
 
 单独成一个模块，是因为它是清洗那几个里**唯一看时间轴**的：桶宽、业务时区对齐、
 以及那张必须与台账同集合的八档聚合表，都只服务它一个。
@@ -98,26 +98,26 @@ class ResampleConfig(OperatorConfig):
 
     bucket: BucketWidth = Field(
         default="1h",
-        title="桶宽",
+        title="聚合间隔",
         description="1m=一分钟；5m=五分钟；15m=十五分钟；30m=半小时；1h=一小时；"
         "6h=六小时；1d=一天",
     )
     agg: AggFunc = Field(
         default="avg",
-        title="怎么聚",
+        title="默认聚合方式",
         description=(
-            "avg=平均；count=非空个数；delta=末值减初值；first=桶内第一个；"
-            "last=桶内最后一个；max=最大；min=最小；sum=求和"
+            "avg=平均；count=非空个数；delta=末值减初值；first=首值；"
+            "last=末值；max=最大；min=最小；sum=求和"
         ),
     )
     column_aggregations: dict[Annotated[str, Field(min_length=1)], AggFunc] = (
         Field(
             default_factory=dict,
             max_length=256,
-            title="各列的汇总方式",
+            title="分列聚合方式",
             description=(
-                "avg=平均；count=非空个数；delta=末值减初值；first=桶内第一个；"
-                "last=桶内最后一个；max=最大；min=最小；sum=求和"
+                "avg=平均；count=非空个数；delta=末值减初值；first=首值；"
+                "last=末值；max=最大；min=最小；sum=求和"
             ),
             json_schema_extra={
                 "x-dt-widget": "column-aggregations",
@@ -127,12 +127,12 @@ class ResampleConfig(OperatorConfig):
     )
     missing_policy: Literal["ignore", "propagate"] = Field(
         default="ignore",
-        title="桶内有缺失值时",
+        title="区间内缺失值处理",
         description="ignore=只用非空值汇总；propagate=该列该桶保持空值，避免把部分能耗当全天总量",
     )
     should_keep_complete_buckets: bool = Field(
         default=False,
-        title="只保留完整时间桶",
+        title="仅保留完整时间区间",
         description="只保留查询窗口完整覆盖的桶，排除首尾半天；取数触顶或没有窗口时停止",
     )
 
@@ -150,7 +150,7 @@ class Resample(OperatorBase):
 
     CODE = "resample"
     NAME = "时间重采样"
-    DESCRIPTION = "把行按时间桶合并成更粗的粒度"
+    DESCRIPTION = "按指定时间间隔汇总原始记录"
     CATEGORY = "preprocess"
     ICON = "calendar"
     CONFIG_MODEL = ResampleConfig

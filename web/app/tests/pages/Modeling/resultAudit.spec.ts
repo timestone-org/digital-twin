@@ -169,13 +169,13 @@ describe('摘要与全量结果的边界', () => {
       },
     })
     expect(wrapper.text()).toContain('结果摘要达到保存上限')
-    expect(wrapper.text()).not.toContain('有几块没能存下来')
+    expect(wrapper.text()).not.toContain('部分说明未保存')
   })
 
   it('未留全量的末端结果不把用户指向不存在的下游', () => {
     const wrapper = mount(ResultView, { props: { payload: truncatedFrame() } })
-    expect(wrapper.text()).toContain('本次运行未保留全量结果')
-    expect(wrapper.text()).toContain('留全量结果')
+    expect(wrapper.text()).toContain('本次运行未保留完整结果')
+    expect(wrapper.text()).toContain('请启用「保留完整结果」')
     expect(wrapper.text()).not.toContain('完整结果在下游算子里')
   })
 
@@ -189,7 +189,7 @@ describe('摘要与全量结果的边界', () => {
       },
     })
     expect(wrapper.text()).toContain('已保留的全量结果')
-    expect(wrapper.text()).not.toContain('本次运行未保留全量结果')
+    expect(wrapper.text()).not.toContain('本次运行未保留完整结果')
     expect(
       wrapper
         .findAll('button')

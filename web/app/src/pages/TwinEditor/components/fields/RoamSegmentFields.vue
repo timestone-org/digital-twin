@@ -93,7 +93,7 @@ function writeHold(id: string, seconds: number | undefined): void {
     <DtEmpty
       v-if="rows.length === 0"
       size="inline"
-      title="轨迹上还没有可飞的段，先把站点凑够两个。"
+      title="至少添加两个站点后才能配置漫游路径。"
     />
     <div
       v-for="row in rows"
@@ -105,7 +105,7 @@ function writeHold(id: string, seconds: number | undefined): void {
         <DtNumberInput
           :model-value="row.flySeconds"
           :range="flyRange"
-          label="飞行（秒）"
+          label="飞行时长（秒）"
           size="sm"
           :steppers="false"
           @update:model-value="writeFly(row.id, $event)"

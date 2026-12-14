@@ -252,8 +252,8 @@ onBeforeUnmount(() => {
     >
       <DtEmpty
         icon="layout-grid"
-        title="这张大屏还没有内容"
-        hint="在编辑器里加上模块并保存后，这里就会显示。"
+        title="当前大屏暂无内容"
+        hint="请在编辑器中添加模块并保存。"
       />
     </div>
 

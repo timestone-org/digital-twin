@@ -56,8 +56,8 @@ describe('派发', () => {
   it('这一张矩阵写明数的是打分真判出来的那份结果', () => {
     const text = screen(CLASSIFY).find('.dt-ml-matrix__caption').text()
 
-    expect(text).toContain('这一次打分真判出来的那份结果')
-    expect(text).toContain('不是换个阈值之后的假设')
+    expect(text).toContain('本次评估的实际结果')
+    expect(text).toContain('调整试算阈值不会改变该矩阵')
   })
 
   it('有真值预测对就画散点那一屏', () => {
@@ -133,7 +133,7 @@ describe('派发', () => {
     })
 
     expect(wrapper.findAll('.dt-ml-bars__piece--dropped')).toHaveLength(1)
-    expect(wrapper.text()).toContain('噪声列')
+    expect(wrapper.text()).toContain('负值（斜纹）表示置换后评分上升')
   })
 
   it('只有几个标量、连图都画不出来时就只摆指标卡', () => {
@@ -153,17 +153,17 @@ describe('派发', () => {
     })
 
     expect(wrapper.findAll('.dt-ml-bars__row')).toHaveLength(1)
-    expect(wrapper.text()).not.toContain('波动与平均分之比')
+    expect(wrapper.text()).not.toContain('标准差与平均分绝对值之比')
   })
 
   // ⚠ 平均分是 0 时那个比值是除以零，不许印出 Infinity
-  it('平均分为 0 时不报波动与平均分之比', () => {
+  it('平均分为 0 时不报标准差与平均分绝对值之比', () => {
     const wrapper = screen({
       task: 'regression',
       metrics: { folds: 3, score_mean: 0, score_std: 0.1, score_worst: -0.2 },
     })
 
-    expect(wrapper.text()).not.toContain('波动与平均分之比')
+    expect(wrapper.text()).not.toContain('标准差与平均分绝对值之比')
     expect(wrapper.text()).not.toContain('Infinity')
   })
 
@@ -182,7 +182,7 @@ describe('派发', () => {
   it('什么都没带回来时说一句，不是一片空白', () => {
     const wrapper = screen({ task: 'regression', metrics: {} })
 
-    expect(wrapper.text()).toContain('这一步没有产出任何指标')
+    expect(wrapper.text()).toContain('当前步骤暂无评估指标')
   })
 
   // ⚠ 0 分的条长就是 0，警示色与斜纹在唯一会触发它们的场景里一个都看不见——
@@ -195,15 +195,15 @@ describe('派发', () => {
 
     const names = wrapper.findAll('.dt-ml-bars__label').map((o) => o.text())
     expect(names).toEqual(['power'])
-    expect(wrapper.text()).toContain('这 2 列打乱后一分都没掉，模型没用上')
+    expect(wrapper.text()).toContain('以下 2 列置换后评分不变')
     expect(wrapper.text()).toContain('noise、uptime')
   })
 
   it('一列都没用上时空态说的是没用上，不是没算出来', () => {
     const wrapper = screen({ task: 'regression', metrics: { a: 0, b: 0 } })
 
-    expect(wrapper.text()).toContain('这个模型没有用上任何一列')
-    expect(wrapper.text()).not.toContain('没有算出任何一列的重要性')
+    expect(wrapper.text()).toContain('各特征置换后模型评分均未变化')
+    expect(wrapper.text()).not.toContain('暂无特征重要性结果')
   })
 
   it('没用上的列多到点不过来时补一句还有多少', () => {
@@ -215,7 +215,7 @@ describe('派发', () => {
       metrics: { power: 0.3, ...many },
     })
 
-    expect(wrapper.text()).toContain('这 15 列打乱后一分都没掉')
+    expect(wrapper.text()).toContain('以下 15 列置换后评分不变')
     expect(wrapper.text()).toContain('另有 3 列')
   })
 })
@@ -268,13 +268,13 @@ describe('同屏已经画出来的事不许再说没有', () => {
 
     expect(wrapper.text()).toContain('第 1 折')
     expect(wrapper.text()).toContain('最差一折')
-    expect(wrapper.text()).not.toContain('逐折的分数没有随这份摘要带回来')
+    expect(wrapper.text()).not.toContain('未提供逐折评分')
   })
 
   it('老运行只有那四个标量时照旧说清逐折的分没带回来', () => {
     const wrapper = screen(FOLD_METRICS)
 
-    expect(wrapper.text()).toContain('逐折的分数没有随这份摘要带回来')
+    expect(wrapper.text()).toContain('未提供逐折评分')
   })
 
   it('指标搬进块里之后不许再报「没有产出任何指标」', async () => {
@@ -283,7 +283,7 @@ describe('同屏已经画出来的事不许再说没有', () => {
     ])
 
     expect(wrapper.text()).toContain('特征重要性')
-    expect(wrapper.text()).not.toContain('这一步没有产出任何指标')
+    expect(wrapper.text()).not.toContain('当前步骤暂无评估指标')
   })
 
   it('摘要与块双空才是真的什么都没有', async () => {
@@ -291,7 +291,7 @@ describe('同屏已经画出来的事不许再说没有', () => {
       blockOf({ port: 'other', title: '别的一路的账' }),
     ])
 
-    expect(wrapper.text()).toContain('这一步没有产出任何指标')
+    expect(wrapper.text()).toContain('当前步骤暂无评估指标')
   })
 })
 
@@ -356,7 +356,7 @@ describe('分类这一屏', () => {
       matrix: [[6]],
     })
 
-    expect(wrapper.text()).toContain('一次都没出现过')
+    expect(wrapper.text()).toContain('没有实际正类样本')
     expect(wrapper.text()).not.toContain('正类：')
   })
 
@@ -371,7 +371,7 @@ describe('分类这一屏', () => {
       ],
     })
 
-    expect(wrapper.text()).toContain('认不出哪一类是正类')
+    expect(wrapper.text()).toContain('无法从摘要确定正类')
     expect(wrapper.text()).not.toContain('正类：')
   })
 
@@ -383,7 +383,7 @@ describe('分类这一屏', () => {
       matrix: [],
     })
 
-    expect(wrapper.text()).toContain('一行都没有')
+    expect(wrapper.text()).toContain('测试集为空')
     expect(wrapper.find('.dt-ml-matrix__board').exists()).toBe(false)
   })
 

@@ -229,7 +229,7 @@ onBeforeUnmount(() => {
         v-if="nodes.length === 0"
         class="pointer-events-none absolute inset-0"
         icon="layout-grid"
-        title="这张大屏还没有内容"
+        title="当前大屏暂无内容"
       />
 
       <!-- 换屏期间上一屏留在原地，所以必须说出来 -->

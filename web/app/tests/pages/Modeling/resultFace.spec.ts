@@ -96,24 +96,24 @@ describe('四档截断各说各的', () => {
   it('字节预算那一档说的是摘要装不下，不是数据没进来', () => {
     const text = mount(TruncationNotice, { props: { kind: 'budget' } }).text()
 
-    expect(text).toContain('没能存下来')
-    expect(text).toContain('数据本身没受影响')
+    expect(text).toContain('部分说明未保存')
+    expect(text).toContain('本次计算结果不受影响')
     expect(text).not.toContain('取数')
-    expect(text).not.toContain('重跑')
+    expect(text).not.toContain('重新运行')
   })
 
   it('上游被削与这一屏被削不是同一句话', () => {
     const upstream = mount(TruncationNotice, { props: { kind: 'upstream' } })
     const budget = mount(TruncationNotice, { props: { kind: 'budget' } })
 
-    expect(upstream.text()).toContain('上一步')
+    expect(upstream.text()).toContain('上游步骤')
     expect(upstream.text()).not.toBe(budget.text())
   })
 
   it('老运行没记这一项，说的是重跑而不是数据不全', () => {
     const text = mount(TruncationNotice, { props: { kind: 'missing' } }).text()
 
-    expect(text).toContain('重跑')
+    expect(text).toContain('重新运行')
     expect(text).not.toContain('取数')
   })
 })
@@ -135,7 +135,7 @@ describe('没有讲解的运行退回升级前的样子', () => {
     })
 
     expect(wrapper.findComponent(ProvenanceBar).exists()).toBe(false)
-    expect(wrapper.text()).not.toContain('这一步讲的话太长')
+    expect(wrapper.text()).not.toContain('结果摘要达到容量上限')
   })
 
   // ⚠ 那时没有 ⑥ 区，表自己那行就是这一屏唯一的出处，删不得
@@ -170,7 +170,7 @@ describe('有讲解时铺成六区', () => {
       .findAll('.dt-ml-result__anchor')
       .map((node) => node.text())
 
-    expect(names).toEqual(['这一步做了什么', '对比图', '完整数据'])
+    expect(names).toEqual(['步骤概览', '对比图', '完整数据'])
   })
 
   it('完整数据默认折叠，标题上写着点开有多少', () => {
@@ -657,15 +657,15 @@ describe('④ 区的公式', () => {
       .map((one) => one.attributes('data-zone'))
 
     expect(zones).toEqual(['stats', 'formula'])
-    expect(countOf(opened().text(), '怎么算的')).toBe(2)
+    expect(countOf(opened().text(), '计算公式')).toBe(2)
   })
 
-  it('锚点条上多出「怎么算的」这一格', () => {
+  it('锚点条上多出「计算公式」这一格', () => {
     const anchors = opened()
       .findAll('.dt-ml-result__anchor')
       .map((one) => one.text())
 
-    expect(anchors).toContain('怎么算的')
+    expect(anchors).toContain('计算公式')
   })
 
   // ⚠ 参数取的是**运行时冻结的那份**：拿画布上现在那份的话，改过参数再回看
@@ -820,7 +820,7 @@ describe('④ 区跟着有块的那一段块流走', () => {
   })
 
   // ⚠ 这条钉的是规格 §2-P1「同一种信息永远在同一位置」：④ 区一旦挂到空的那段
-  // 块流上，公式会铺在整屏最前，读者按锚点条找东西时第一块就是「怎么算的」
+  // 块流上，公式会铺在整屏最前，读者按锚点条找东西时第一块就是「计算公式」
   it('分区座次一路单调不减，④ 区不会被顶到整屏最上面', () => {
     for (const one of CASES) {
       const seats = zonesOf(one.props).map((zone) => SEATS.indexOf(zone))
@@ -832,7 +832,7 @@ describe('④ 区跟着有块的那一段块流走', () => {
     }
   })
 
-  it('同一屏只出现一个「怎么算的」', () => {
+  it('同一屏只出现一个「计算公式」', () => {
     for (const one of CASES) {
       const seats = zonesOf(one.props).filter((zone) => zone === 'formula')
 

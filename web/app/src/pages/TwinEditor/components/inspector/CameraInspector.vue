@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 视点检查器：名字、机位与注视点、视野，以及「打开大屏时用它」。
+ * @fileoverview 视点检查器：名字、机位与注视点、视野，以及「设为初始视点」。
  *
  * ⚠ `position` 与 `target` 都是**世界坐标**，与「方位角 / 俯仰角」那套不通用：
  * 两套混着填不会报错，只会让镜头飞到一个谁也没想到的地方。所以界面上要写死这句话。
@@ -45,7 +45,7 @@ function write(patch: Partial<TwinCamera>): void {
     <InspectorSection title="视点">
       <DtInput
         :model-value="modelValue.name"
-        label="名字"
+        label="视点名称"
         size="sm"
         @update:model-value="write({ name: $event })"
       />
@@ -69,8 +69,7 @@ function write(patch: Partial<TwinCamera>): void {
         />
       </div>
       <p class="text-xs text-text-disabled">
-        两组都是坐标点，不是方位角 /
-        俯仰角。填错不会报错，只会让镜头飞到一个谁也没想到的地方。
+        相机位置和注视点均使用三维坐标。相机从指定位置朝向注视点。
       </p>
       <DtButton
         variant="soft"
@@ -79,7 +78,7 @@ function write(patch: Partial<TwinCamera>): void {
         block
         @click="emit('captureCurrent')"
       >
-        取当前机位
+        使用当前机位
       </DtButton>
       <DtSlider
         :model-value="modelValue.fov"
@@ -94,12 +93,12 @@ function write(patch: Partial<TwinCamera>): void {
     <InspectorSection title="初始视点">
       <DtSwitch
         :model-value="modelValue.isDefault"
-        label="打开大屏时用它"
+        label="设为初始视点"
         size="sm"
         @update:model-value="write({ isDefault: $event })"
       />
       <p class="text-xs text-text-disabled">
-        多个视点都标了初始时只认列表里的第一个；其余的标记不会生效。
+        设置多个初始视点时，打开大屏将使用列表中的第一个。
       </p>
     </InspectorSection>
   </div>

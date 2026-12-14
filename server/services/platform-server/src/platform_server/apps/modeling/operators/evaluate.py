@@ -76,8 +76,8 @@ class RegressionMetricsConfig(OperatorConfig):
         default=DEFAULT_RESIDUAL_BINS,
         ge=5,
         le=100,
-        title="残差直方图桶数",
-        description="残差分布切成多少个区间",
+        title="残差直方图区间数",
+        description="用于绘制残差分布直方图",
     )
     max_scatter_points: int = Field(
         default=DEFAULT_SCATTER_POINTS,
@@ -256,8 +256,8 @@ class ClassificationMetricsConfig(OperatorConfig):
     )
     positive_label: float = Field(
         default=1.0,
-        title="哪一类算「正类」",
-        description="指定类口径下，精确率 / 召回率 / F1 都是相对它算的",
+        title="正类标签",
+        description="按指定类别计算精确率、召回率和 F1 分数",
         json_schema_extra={"x-dt-visible-when": {"average": ["binary"]}},
     )
 

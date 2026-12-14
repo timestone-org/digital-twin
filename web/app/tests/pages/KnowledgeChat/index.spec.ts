@@ -281,8 +281,8 @@ describe('首屏', () => {
 
     const wrapper = await render()
 
-    expect(wrapper.text()).toContain('还没有对话')
-    expect(wrapper.text()).toContain('直接在右边发第一句')
+    expect(wrapper.text()).toContain('暂无对话记录')
+    expect(wrapper.text()).toContain('发送消息后将自动创建对话')
   })
 })
 
@@ -290,7 +290,7 @@ describe('左栏加载态', () => {
   it('清单还在取时不闪「还没有对话」', async () => {
     api.listSessions.mockReturnValue(new Promise(() => undefined))
     const wrapper = await render()
-    expect(wrapper.find('main aside').text()).not.toContain('还没有对话')
+    expect(wrapper.find('main aside').text()).not.toContain('暂无对话记录')
   })
 })
 
@@ -377,7 +377,9 @@ describe('发一句', () => {
     await wrapper.get('button[aria-label="发送"]').trigger('click')
     await flushPromises()
     expect(wrapper.text()).toContain('模型暂时不可用')
-    expect(wrapper.getComponent(ChatSessionList).text()).toContain('还没有对话')
+    expect(wrapper.getComponent(ChatSessionList).text()).toContain(
+      '暂无对话记录',
+    )
     await wrapper.get('textarea').setValue('请再试一次')
     await wrapper.get('button[aria-label="发送"]').trigger('click')
     await flushPromises()
@@ -408,7 +410,9 @@ describe('发一句', () => {
     finish()
     await flushPromises()
     expect(wrapper.get('.chat-panel__where').text()).toBe('新对话')
-    expect(wrapper.getComponent(ChatSessionList).text()).toContain('还没有对话')
+    expect(wrapper.getComponent(ChatSessionList).text()).toContain(
+      '暂无对话记录',
+    )
     expect(wrapper.text()).not.toContain('迟到')
   })
 
@@ -424,7 +428,9 @@ describe('发一句', () => {
     await create?.trigger('click')
     await flushPromises()
     expect(api.createSession).not.toHaveBeenCalled()
-    expect(wrapper.getComponent(ChatSessionList).text()).toContain('还没有对话')
+    expect(wrapper.getComponent(ChatSessionList).text()).toContain(
+      '暂无对话记录',
+    )
     expect(wrapper.get('textarea').element.value).toBe('尚未发送的问题')
   })
 
@@ -444,7 +450,9 @@ describe('发一句', () => {
     await wrapper.get('textarea').setValue('上限多少')
     await wrapper.get('button[aria-label="发送"]').trigger('click')
     await flushPromises()
-    expect(wrapper.getComponent(ChatSessionList).text()).toContain('还没有对话')
+    expect(wrapper.getComponent(ChatSessionList).text()).toContain(
+      '暂无对话记录',
+    )
     finish()
     await flushPromises()
     expect(

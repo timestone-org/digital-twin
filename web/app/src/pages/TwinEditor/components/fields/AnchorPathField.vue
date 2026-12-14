@@ -157,7 +157,7 @@ function move(index: number, delta: number): void {
     <DtEmpty
       v-if="anchors.length === 0"
       size="inline"
-      title="场景里还没有锚点，先加锚点再连能量流。"
+      title="请先在场景中添加锚点，再配置能量流路径。"
     />
     <div v-else class="grid grid-cols-[minmax(0,1fr)_auto] gap-1.5">
       <DtSelect

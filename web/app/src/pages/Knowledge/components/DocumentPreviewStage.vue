@@ -71,8 +71,8 @@ const props = defineProps<{
     <DtEmpty
       v-else
       icon="paperclip"
-      title="这个格式没法在页面里预览"
-      hint="下载原件后用对应的软件打开。它照常会被解析、切块、进检索。"
+      title="当前格式不支持在线预览"
+      hint="请下载原件后查看。预览限制不影响文档解析、分段和检索。"
     />
   </div>
 </template>

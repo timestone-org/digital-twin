@@ -31,7 +31,7 @@ const emit = defineEmits<{
 <template>
   <DtModal
     :model-value="modelValue"
-    title="这次开机的温湿度曲线"
+    title="开机过程温湿度曲线"
     :description="
       row === null ? undefined : `起始 ${row.started} · ${row.combination}`
     "
@@ -44,12 +44,12 @@ const emit = defineEmits<{
         v-if="options.length > 1"
         :model-value="serial"
         :options="options"
-        aria-label="看哪一台"
+        aria-label="选择空调"
         @update:model-value="emit('update:serial', $event)"
       />
       <DtNotice v-if="error" intent="danger">{{ error }}</DtNotice>
       <DtNotice v-else-if="options.length === 0" intent="info">
-        这次开机的运行组合里没有台账上认得的空调，画不出曲线。
+        本次运行组合未匹配到台账中的空调，无法绘制曲线。
       </DtNotice>
       <DtLineChart
         v-else

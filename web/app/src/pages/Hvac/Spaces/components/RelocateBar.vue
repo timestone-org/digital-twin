@@ -37,7 +37,7 @@ watch(
       <DtSelect
         v-model="targetRoomId"
         size="sm"
-        aria-label="改派到哪个房间"
+        aria-label="目标房间"
         :options="props.roomOptions"
         :disabled="props.isBusy"
       />
@@ -48,7 +48,7 @@ watch(
       :disabled="targetRoomId === ''"
       @click="emit('relocate', targetRoomId)"
     >
-      改派到这个房间
+      确认改派
     </DtButton>
     <DtButton
       variant="ghost"

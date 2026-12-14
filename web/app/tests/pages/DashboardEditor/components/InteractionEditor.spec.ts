@@ -420,7 +420,7 @@ describe('联动规则编辑面', () => {
     const wrapper = mountEditor([], [node('n3', 'plain')])
 
     expect(wrapper.find('[data-test="ix-empty"]').text()).toContain(
-      '还没有可交互的模块',
+      '添加支持交互的模块',
     )
     expect(wrapper.findAllComponents(DtSelect)).toHaveLength(0)
     expect(wrapper.find('[data-test="ix-add"]').exists()).toBe(false)

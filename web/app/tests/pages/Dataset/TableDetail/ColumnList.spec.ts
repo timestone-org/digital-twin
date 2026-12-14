@@ -131,7 +131,7 @@ describe('列配置表', () => {
 
   it('一列都没有时说清下一步去哪按', async () => {
     const wrapper = await render(['dataset:view'], [])
-    expect(wrapper.text()).toContain('这张台账还没有列')
+    expect(wrapper.text()).toContain('当前台账暂无数据列')
     expect(wrapper.text()).toContain('新增列')
   })
 })

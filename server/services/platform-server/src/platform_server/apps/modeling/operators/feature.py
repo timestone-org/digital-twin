@@ -56,17 +56,17 @@ class StandardizeConfig(OperatorConfig):
     method: ScaleMethod = Field(
         default="zscore",
         title="标准化方式",
-        description="zscore=减均值除标准差；minmax=线性压到 0~1",
+        description="zscore=Z 分数标准化；minmax=最小值与最大值归一化",
     )
     columns: list[str] = column_field(
-        title="处理哪些列",
+        title="处理列",
         description="留空表示除目标列外的全部数值列",
         default_factory=list[str],
     )
     on_constant_column: ConstantColumnAction = Field(
         default="error",
-        title="常量列时",
-        description="error=报错；skip=这一列原样放过不缩放",
+        title="常量列处理方式",
+        description="error=报错并停止；skip=保留原值",
     )
 
 
@@ -76,7 +76,7 @@ class Standardize(OperatorBase):
 
     CODE = "standardize"
     NAME = "标准化"
-    DESCRIPTION = "把数值列按 z-score 或 min-max 压到同一尺度"
+    DESCRIPTION = "通过标准化或归一化统一数值列的尺度"
     CATEGORY = "feature"
     ICON = "ruler"
     CONFIG_MODEL = StandardizeConfig
@@ -260,7 +260,7 @@ DEFAULT_MAX_CATEGORIES = 20
 MAX_CATEGORIES_LIMIT = 200
 # 编出来的列名接法：`原列名=类目`
 CATEGORY_JOINER = "="
-# 类目太多时的处置。keep_top 只留最常见的那几个，其余落全零
+# 类别超限处理方式的处置。keep_top 只留最常见的那几个，其余落全零
 type ManyCategoriesAction = Literal["error", "keep_top"]
 
 
@@ -268,21 +268,21 @@ class OneHotConfig(OperatorConfig):
     """独热编码的参数。"""
 
     columns: list[str] = column_field(
-        title="编哪几列",
-        description="留空表示一列都不编",
+        title="编码列",
+        description="留空时不对任何列编码",
         default_factory=list[str],
     )
     max_categories: int = Field(
         default=DEFAULT_MAX_CATEGORIES,
         ge=2,
         le=MAX_CATEGORIES_LIMIT,
-        title="每列最多几个类目",
-        description="超过它按下面那一档处置",
+        title="单列类别数上限",
+        description="超过上限时应用下方的处理方式",
     )
     on_many_categories: ManyCategoriesAction = Field(
         default="error",
-        title="类目太多时",
-        description="error=报错；keep_top=只留最常见的那几个，其余落全零",
+        title="类别超限处理方式",
+        description="error=报错并停止；keep_top=保留高频类别，其余编码为全零",
     )
 
 
@@ -298,7 +298,7 @@ class OneHot(OperatorBase):
 
     CODE = "one_hot"
     NAME = "独热编码"
-    DESCRIPTION = "把类目列编成一组 0/1 列，类目在训练行上定"
+    DESCRIPTION = "根据训练样本中的类别生成对应的二元特征列"
     CATEGORY = "feature"
     ICON = "layout-grid"
     CONFIG_MODEL = OneHotConfig

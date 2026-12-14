@@ -121,7 +121,7 @@ onMounted(() => {
       :options="tableOptions"
       size="sm"
       aria-label="台账"
-      :display="{ placeholder: '选一张台账' }"
+      :display="{ placeholder: '请选择台账' }"
       @update:model-value="pickTable"
     />
     <DtSelect
@@ -131,14 +131,14 @@ onMounted(() => {
       size="sm"
       aria-label="列"
       :disabled="tableId === ''"
-      :display="{ placeholder: '选一列' }"
+      :display="{ placeholder: '请选择数据列' }"
       @update:model-value="pickColumn"
     />
   </div>
   <DtNotice v-if="tablesFailure" intent="warning" icon="alert-triangle">
-    台账清单没取到：{{ tablesFailure }}。已配好的绑定不受影响。
+    台账列表加载失败：{{ tablesFailure }}。现有绑定不受影响。
   </DtNotice>
   <DtNotice v-else-if="columnsFailure" intent="warning" icon="alert-triangle">
-    这张台账的列没取到：{{ columnsFailure }}。已配好的绑定不受影响。
+    台账列加载失败：{{ columnsFailure }}。现有绑定不受影响。
   </DtNotice>
 </template>

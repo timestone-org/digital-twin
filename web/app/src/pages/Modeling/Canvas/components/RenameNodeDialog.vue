@@ -27,8 +27,8 @@ function apply(): void {
 <template>
   <DtModal
     :model-value="props.alias !== null"
-    title="给这一步改个名"
-    description="留空就用算子本来的名字。"
+    title="重命名工作流节点"
+    description="留空时使用算子默认名称。"
     width="22rem"
     @update:model-value="emit('close')"
   >

@@ -79,9 +79,9 @@ function send(text: string): void {
       <AiCoreIcon :size="22" />
       <span class="chat-panel__name">知识库对话</span>
       <span class="chat-panel__where">{{ title ?? '新对话' }}</span>
-      <!-- 反问期间回合也还跑着，先认「等你选择」：那才是此刻要用户做的事 -->
+      <!-- 反问期间回合也还跑着，先认「等待选择」：那才是此刻要用户做的事 -->
       <DtTag v-if="chat.isAsking.value" intent="warning" size="sm">
-        等你选择
+        等待选择
       </DtTag>
       <DtTag v-else-if="chat.isRunning.value" intent="info" size="sm">
         回答中
@@ -91,7 +91,7 @@ function send(text: string): void {
         size="xs"
         icon="plus"
         aria-label="开新对话"
-        title="开新对话（这一段仍留在左栏，可以回来接着问）"
+        title="新建对话，当前对话仍保留在历史记录中"
         :disabled="chat.entries.value.length === 0"
         @click="$emit('restart')"
       />
@@ -100,7 +100,7 @@ function send(text: string): void {
     <AiTimeline
       :entries="cardRows.entries"
       :starters="starters"
-      empty-title="查资料，也能查看实时数据"
+      empty-title="知识检索与实时数据查询"
       @starter="send"
       @answer="chat.answerAsk"
     >

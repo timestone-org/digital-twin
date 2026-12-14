@@ -40,8 +40,8 @@ const LAYOUT: DtDataViewLayout = {
 }
 
 const EMPTY = {
-  title: '还没有台账列在用它',
-  hint: '现在改它的口径不会影响任何已有数据。',
+  title: '暂无台账列引用此公式',
+  hint: '当前公式未关联台账列。',
 }
 
 const props = defineProps<{

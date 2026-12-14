@@ -13,7 +13,7 @@ import PermGuard from '@/components/PermGuard.vue'
 const props = defineProps<{
   workshops: readonly Workshop[]
   activeId: string
-  /** 车间列表取不到时的那一句；有它就不说「还没有车间」。 */
+  /** 车间列表加载失败时的那一句；有它就不说「暂无车间」。 */
   error?: string | null
 }>()
 
@@ -102,7 +102,7 @@ const emit = defineEmits<{
       v-else-if="props.error"
       class="flex-1"
       icon="alert-triangle"
-      title="车间列表取不到"
+      title="车间列表加载失败"
       :hint="props.error"
     >
       <DtButton size="sm" variant="outline" @click="emit('retry')">
@@ -113,8 +113,8 @@ const emit = defineEmits<{
       v-else
       class="flex-1"
       icon="building"
-      title="还没有车间"
-      hint="先建一个车间，再往里分房间。"
+      title="暂无车间"
+      hint="请先创建车间，再为车间添加房间。"
     />
   </DtCard>
 </template>

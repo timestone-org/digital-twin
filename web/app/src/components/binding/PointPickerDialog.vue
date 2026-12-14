@@ -80,7 +80,7 @@ async function choose(point: CollectPoint | PointMatchOut): Promise<void> {
 <template>
   <DtModal
     :model-value="modelValue"
-    title="挑一个采集点位"
+    title="选择采集点位"
     :description="label ?? fieldKey ?? undefined"
     :layer="props.layer"
     width="40rem"
@@ -115,7 +115,7 @@ async function choose(point: CollectPoint | PointMatchOut): Promise<void> {
           :maxlength="picker.ranked.value ? 300 : undefined"
           :placeholder="
             picker.semantic.value
-              ? '描述要找的点位，回车搜索'
+              ? '输入点位描述后按回车键搜索'
               : picker.ranked.value
                 ? '按名称、编码或描述搜索'
                 : '按名称或编码搜索'
@@ -138,7 +138,7 @@ async function choose(point: CollectPoint | PointMatchOut): Promise<void> {
         intent="warning"
         icon="alert-circle"
       >
-        数据源清单没取到（{{ picker.sourceError.value }}），仍可搜索点位。
+        数据源列表加载失败（{{ picker.sourceError.value }}），仍可搜索点位。
       </DtNotice>
 
       <DtNotice
@@ -166,7 +166,7 @@ async function choose(point: CollectPoint | PointMatchOut): Promise<void> {
         v-else-if="!picker.error.value && candidates.length === 0"
         icon="search"
         title="没有匹配的点位"
-        hint="试试设备名、位置、测量量或准确编码"
+        hint="请按设备名称、位置、测量指标或点位编码搜索。"
       />
       <div
         v-else-if="candidates.length"

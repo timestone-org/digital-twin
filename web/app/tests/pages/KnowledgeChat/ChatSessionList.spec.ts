@@ -1,4 +1,4 @@
-/** @fileoverview 对话左栏：加载中不闪「还没有对话」；行内改名没改或改成空白时不提交。 */
+/** @fileoverview 对话左栏：加载中不闪「暂无对话记录」；行内改名没改或改成空白时不提交。 */
 import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 import type { KnowledgeChatSession } from '@dt/contracts'
@@ -21,19 +21,19 @@ function sessionOf(id: string, title = ''): KnowledgeChatSession {
 }
 
 describe('ChatSessionList', () => {
-  it('还在取清单时给骨架，不说「还没有对话」', () => {
+  it('还在取清单时给骨架，不说「暂无对话记录」', () => {
     const wrapper = mount(ChatSessionList, {
       props: { sessions: [], selectedId: null, loading: true },
     })
-    expect(wrapper.text()).not.toContain('还没有对话')
+    expect(wrapper.text()).not.toContain('暂无对话记录')
     expect(wrapper.find('.dt-skeleton').exists()).toBe(true)
   })
 
-  it('取完确实没有才说「还没有对话」', () => {
+  it('取完确实没有才说「暂无对话记录」', () => {
     const wrapper = mount(ChatSessionList, {
       props: { sessions: [], selectedId: null, loading: false },
     })
-    expect(wrapper.text()).toContain('还没有对话')
+    expect(wrapper.text()).toContain('暂无对话记录')
   })
 })
 

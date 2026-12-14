@@ -39,7 +39,7 @@ watch(
 <template>
   <DtModal
     :model-value="props.modelValue"
-    title="排除这次开机"
+    title="排除开机事件"
     description="被排除的事件不参与训练，但仍留在列表里置灰显示"
     @update:model-value="emit('update:modelValue', $event)"
   >
@@ -50,7 +50,7 @@ watch(
         label="排除原因"
         required
         :maxlength="STARTUP_EXCLUSION_REASON_MAX"
-        hint="写清为什么这次不该用于训练，例如现场检修、传感器异常"
+        hint="请说明排除此事件的原因，例如现场检修或传感器异常。"
       />
       <DtNotice v-if="error" intent="danger">{{ error }}</DtNotice>
     </div>

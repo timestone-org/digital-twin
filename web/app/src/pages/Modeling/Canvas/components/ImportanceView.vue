@@ -33,7 +33,7 @@ const sorted = computed(() =>
   ),
 )
 
-/** 一分都没掉的那几列：模型压根没用上它们。 */
+/** 置换后评分无变化的特征。 */
 const unused = computed(() =>
   sorted.value.filter(([, value]) => value === 0).map(([name]) => name),
 )
@@ -42,28 +42,27 @@ const rows = computed<BarListItem[]>(() =>
   sorted.value
     .filter(([, value]) => value !== 0)
     .map(([name, value]) =>
-      // ⚠ 打乱反而变好 = 噪声列，是一条能直接照做的结论
       value !== null && value < 0
         ? { name, value, tone: 'dropped' as const }
         : { name, value },
     ),
 )
 
-/** 没用上的那几列点名；多到点不过来就补一句还有多少。 */
+/** 评分不变的特征名称与剩余数量。 */
 const unusedText = computed(() => {
   const names = unused.value
   if (names.length === 0) return ''
   const rest = names.length - MAX_NAMES
   const tail = rest > 0 ? `，另有 ${grouped(rest)} 列` : ''
-  const head = `这 ${grouped(names.length)} 列打乱后一分都没掉，模型没用上：`
+  const head = `以下 ${grouped(names.length)} 列置换后评分不变：`
   return `${head}${names.slice(0, MAX_NAMES).join('、')}${tail}`
 })
 
 /** 一列都没剩下时，空态要说的是「全都没用上」而不是「没算出来」。 */
 const emptyText = computed(() =>
   unused.value.length > 0
-    ? '每一列打乱后都一分没掉：这个模型没有用上任何一列'
-    : '这一步没有算出任何一列的重要性',
+    ? '各特征置换后模型评分均未变化'
+    : '暂无特征重要性结果',
 )
 </script>
 
@@ -71,15 +70,14 @@ const emptyText = computed(() =>
   <div class="dt-ml-importance">
     <BarList
       :items="rows"
-      caption="把这一列打乱后掉的分：越长越重要；负值（斜纹）是打乱反而变好，那是噪声列"
+      caption="数值表示随机置换单个特征后的平均评分降幅。负值（斜纹）表示置换后评分上升。"
       :empty-text="emptyText"
     />
     <p v-if="unusedText !== ''" class="dt-ml-importance__unused">
       {{ unusedText }}
     </p>
     <DtNotice intent="info">
-      基线分没有随这份摘要带回来：同一个 0.12，在 R²=0.9 的模型上是砍掉 13% 的
-      解释力，在 R²=0.2 上是砍掉 60%——没有基线分读不出这一层。
+      当前摘要未包含基准评分，无法判断评分下降的相对幅度。
     </DtNotice>
   </div>
 </template>

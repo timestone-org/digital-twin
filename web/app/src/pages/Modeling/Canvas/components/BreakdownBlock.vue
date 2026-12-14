@@ -76,8 +76,8 @@ const isPlain = computed(
     <DtEmpty
       v-if="view.isEmpty"
       size="inline"
-      title="这一块一项数都没有"
-      hint="不是算成了 0，是这一步压根没产出可列的项"
+      title="暂无分项统计"
+      hint="当前步骤未生成统计项，缺失结果不计为零。"
     />
     <ThresholdSlider
       v-else-if="kind === 'grid'"
@@ -115,7 +115,7 @@ const isPlain = computed(
       :items="view.rows"
       :unit="view.unit"
       :reference="view.reference"
-      empty-text="这一块一项数都没有"
+      empty-text="暂无分项统计"
     />
     <p v-if="isPlain && view.summary !== ''" class="dt-ml-breakdown__summary">
       {{ view.summary }}

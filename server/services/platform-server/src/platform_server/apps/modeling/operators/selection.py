@@ -28,7 +28,7 @@ class SelectColumnsConfig(OperatorConfig):
     columns: list[Annotated[str, Field(min_length=1)]] = Field(
         min_length=1,
         max_length=256,
-        title="保留哪些列",
+        title="保留列",
         description="只保留这些列；训练时须包含目标列。排除编号和预测时未知的字段",
         json_schema_extra={"x-dt-widget": "column"},
     )

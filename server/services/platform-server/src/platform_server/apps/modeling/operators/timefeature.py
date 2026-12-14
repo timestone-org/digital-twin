@@ -81,7 +81,7 @@ class TimeFeatureConfig(OperatorConfig):
     parts: list[TimePart] = Field(
         default_factory=lambda: list(DEFAULT_TIME_PARTS),
         min_length=1,
-        title="造哪几档",
+        title="时间特征类型",
         description=(
             "hour=小时(0-23)；dayofweek=星期(周一0…周日6)；month=月份(1-12)；"
             "dayofyear=年内第几天(1-366)；is_weekend=是否周末(0/1)"
@@ -100,7 +100,7 @@ class TimeFeature(OperatorBase):
 
     CODE = "time_feature"
     NAME = "时间特征"
-    DESCRIPTION = "从每一行的时刻造出小时 / 星期 / 月份这类列"
+    DESCRIPTION = "从记录时间提取小时、星期或月份等特征"
     CATEGORY = "feature"
     ICON = "calendar"
     CONFIG_MODEL = TimeFeatureConfig

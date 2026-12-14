@@ -28,7 +28,7 @@ class DeduplicateConfig(OperatorConfig):
     """重复行判据与保留方式。"""
 
     columns: list[str] = column_field(
-        title="按哪些列判重",
+        title="重复记录判定列",
         description="留空按全部列；空值与空值视为相同",
         default_factory=list[str],
     )
