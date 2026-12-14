@@ -32,6 +32,16 @@ EXPECTED: tuple[tuple[str, str, frozenset[str]], ...] = (
     (f"{PLATFORM_PREFIX}/collect-sources", "POST", MANAGE),
     (f"{PLATFORM_PREFIX}/collect-sources:discover-certificate", "POST", MANAGE),
     (
+        f"{PLATFORM_PREFIX}/collect-sources:create-client-certificate",
+        "POST",
+        MANAGE,
+    ),
+    (
+        f"{PLATFORM_PREFIX}/collect-sources:replace-client-certificate",
+        "POST",
+        MANAGE,
+    ),
+    (
         f"{PLATFORM_PREFIX}/collect-sources:read-client-certificate",
         "POST",
         MANAGE,
@@ -62,7 +72,7 @@ EXPECTED: tuple[tuple[str, str, frozenset[str]], ...] = (
 )
 
 # 采集面对外端点的条数。写死是为了让「加了端点没加规则」在这里红
-COLLECT_ROUTE_COUNT = 21
+COLLECT_ROUTE_COUNT = 23
 # 会在现场设备上产生真实往返的四条
 FIELD_ACTIONS = (
     (f"{SOURCE}:test", "POST"),
