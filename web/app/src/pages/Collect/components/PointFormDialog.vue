@@ -300,7 +300,8 @@ function submit(): void {
       <DtField
         label="点位编码"
         required
-        hint="点位的身份，历史按它归档；建好之后不可更改。"
+        help="点位编码与数据源共同标识一个点位，用于关联历史数据和大屏绑定。"
+        hint="同一数据源内唯一，创建后不可修改。"
       >
         <DtInput
           v-model="code"
@@ -310,14 +311,14 @@ function submit(): void {
         />
       </DtField>
 
-      <DtField label="名称" required>
+      <DtField label="点位名称" required>
         <DtInput v-model="name" placeholder="如：出口温度" />
       </DtField>
 
       <DtField
-        label="描述"
+        label="点位描述"
         class="dt-form-grid__wide"
-        hint="写明设备、位置、用途及常用叫法，保存后用于语义查找。"
+        hint="可填写设备、位置、用途及常用名称，便于语义检索。"
       >
         <DtInput
           v-model="description"
@@ -328,6 +329,7 @@ function submit(): void {
 
       <DtField
         label="寻址串"
+        help="采集协议用于定位数据的地址。修改地址后，系统仍按原点位编码关联历史数据。"
         :error="address.trim() && modbus?.error ? modbus.error : undefined"
         class="dt-form-grid__wide"
         required
@@ -336,7 +338,7 @@ function submit(): void {
             ? '零基偏移：holding|input:偏移:uint16|int16|uint32|int32|float32|float64，或 coil|discrete:偏移:bool。'
             : protocol === 'http'
               ? 'JSON Pointer：/data/0/value；~0 表示 ~，~1 表示 /；根标量用 $。多个点位共享同一次接口响应。'
-              : 'OPC UA NodeId，可以改；点位身份与历史不变。'
+              : '请输入 OPC UA 节点标识（NodeId）。'
         "
       >
         <DtInput
@@ -375,7 +377,7 @@ function submit(): void {
       </div>
 
       <DtField label="归档">
-        <DtSwitch v-model="archiveEnabled" label="把历史值写进归档表" />
+        <DtSwitch v-model="archiveEnabled" label="启用历史归档" />
       </DtField>
 
       <div v-if="archiveEnabled" class="dt-form-grid dt-form-grid__wide">
@@ -383,20 +385,21 @@ function submit(): void {
         <DtField
           v-if="isNumeric"
           label="归档死区"
-          hint="变化不超过它就不落库；0 表示每次变化都记。"
+          help="数值与上次归档值的差值绝对值超过死区时，系统记录新值。质量变化或心跳到期也会触发归档。"
+          hint="设为 0 时，数值变化即归档。"
         >
           <DtNumberInput v-model="deadband" :range="DEADBAND_RANGE" />
         </DtField>
         <DtField
           label="归档心跳（毫秒）"
-          hint="值不变时也至少每隔这么久落一条，曲线才不会断成一段一段。"
+          help="读数稳定时的归档间隔。即使数值未变化，在线订阅的点位也会按此间隔补记，便于区分稳定读数与数据中断。"
         >
           <DtNumberInput
             v-model="archiveMaxIntervalMs"
             :range="HEARTBEAT_RANGE"
           />
         </DtField>
-        <DtField label="保留天数" hint="填 0 表示跟随全局保留策略。">
+        <DtField label="保留天数" hint="设为 0 时使用全局保留策略。">
           <DtNumberInput v-model="retentionDays" :range="RETENTION_RANGE" />
         </DtField>
       </div>

@@ -72,7 +72,7 @@ const footnote = computed(() =>
     :truncation="trend.truncation.value"
     :failure="trend.failure.value"
     :range="trend.range.value"
-    blank-hint="趋势图只画数值列，先去「列配置」加一个数值类型的列。"
+    blank-hint="趋势图仅支持数值列。请在「列配置」中添加数值列。"
     :caption="{ footnote, completedAt }"
     @toggle="trend.toggle($event)"
     @clear="trend.clear()"

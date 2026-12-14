@@ -268,7 +268,7 @@ async function submit(): Promise<void> {
           /></DtField>
           <DtSwitch
             v-model="archiveEnabled"
-            label="导入后默认开启记录历史"
+            label="导入时启用历史归档"
             :disabled="isBusy"
           />
         </div>
@@ -276,13 +276,16 @@ async function submit(): Promise<void> {
           v-if="archiveEnabled"
           class="grid grid-cols-1 gap-3 sm:grid-cols-2"
         >
-          <DtField label="归档死区"
+          <DtField
+            label="归档死区"
+            help="数值与上次归档值的差值绝对值超过死区时，系统记录新值。质量变化或心跳到期也会触发归档。"
+            hint="设为 0 时，数值变化即归档。"
             ><DtNumberInput
               v-model="deadband"
               :range="{ min: 0, step: 0.1 }"
               :disabled="isBusy"
           /></DtField>
-          <DtField label="保留期（天）" hint="0 = 跟随全局策略。"
+          <DtField label="保留期（天）" hint="设为 0 时使用全局保留策略。"
             ><DtNumberInput
               v-model="retentionDays"
               :range="{ min: 0, step: 1 }"

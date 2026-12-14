@@ -247,7 +247,7 @@ describe('误关保护', () => {
     await wrapper.find('.dt-modal__backdrop').trigger('click')
 
     expect(wrapper.emitted('update:modelValue')).toBeUndefined()
-    expect(wrapper.text()).toContain('有还没提交的内容')
+    expect(wrapper.text()).toContain('存在未提交的更改')
   })
 })
 

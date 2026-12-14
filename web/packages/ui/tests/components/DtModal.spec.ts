@@ -114,7 +114,7 @@ describe('填了一半的弹窗', () => {
     await nextTick()
 
     expect(closedTimes(wrapper)).toBe(0)
-    expect(document.body.textContent).toContain('有还没提交的内容')
+    expect(document.body.textContent).toContain('存在未提交的更改')
     wrapper.unmount()
   })
 
@@ -175,7 +175,7 @@ describe('填了一半的弹窗', () => {
 
     // 关一次是上面 setProps 自己造的，这里只看 Esc 有没有再关一次
     expect(closedTimes(wrapper)).toBe(0)
-    expect(document.body.textContent).toContain('有还没提交的内容')
+    expect(document.body.textContent).toContain('存在未提交的更改')
     wrapper.unmount()
   })
 })

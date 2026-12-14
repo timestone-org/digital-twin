@@ -181,12 +181,12 @@ function patchRange(patch: Partial<TrendRangeValue>): void {
         <fieldset
           class="min-h-0 max-h-48 flex-1 overflow-y-auto rounded-md border border-border-subtle bg-surface-sunken/40 p-2 xl:max-h-none"
         >
-          <legend class="sr-only">要画哪几条曲线</legend>
+          <legend class="sr-only">趋势指标选择</legend>
           <!-- 竖排档：这一栏只有 18rem 宽，行式空态会把标题挤成两行 -->
           <DtEmpty
             v-if="items.length === 0"
             icon="chart-line"
-            title="没有可画的量"
+            title="暂无可选指标"
             :hint="blankHint"
           />
           <DtCheckbox
@@ -205,8 +205,8 @@ function patchRange(patch: Partial<TrendRangeValue>): void {
         <p class="text-xs text-text-disabled">
           {{
             isFull
-              ? `最多同时画 ${MAX_TREND_SERIES} 条，要换别的先取消一条。`
-              : `最多同时画 ${MAX_TREND_SERIES} 条；曲线上的缺口表示那一段没有取到值。`
+              ? `最多选择 ${MAX_TREND_SERIES} 条曲线。请先取消已选项再添加。`
+              : `最多显示 ${MAX_TREND_SERIES} 条曲线。断点表示该时段缺少数据。`
           }}
         </p>
       </aside>
@@ -215,7 +215,7 @@ function patchRange(patch: Partial<TrendRangeValue>): void {
         <PageWarning
           v-if="dirty"
           title="查询条件已更改"
-          message="仍显示上次的结果，点「查询」刷新曲线。"
+          message="当前显示上次查询结果，请点击「查询」更新曲线。"
         />
         <PageWarning
           v-if="truncation"
@@ -231,15 +231,15 @@ function patchRange(patch: Partial<TrendRangeValue>): void {
           v-if="failure"
           class="min-h-0 flex-1"
           icon="alert-circle"
-          title="这一次没取到数"
-          hint="改一下条件再点「查询」。"
+          title="未查询到数据"
+          hint="请调整筛选条件后重新查询。"
         />
         <DtEmpty
           v-else-if="selected.length === 0"
           class="min-h-0 flex-1"
           icon="chart-line"
-          title="还没有勾选要画的量"
-          hint="在左边勾上任意一项，再点「查询」就能看到曲线。"
+          title="请选择趋势指标"
+          hint="在左侧选择指标后，点击「查询」查看趋势曲线。"
         />
         <slot v-else-if="$slots.empty" name="empty" />
         <DtLineChart

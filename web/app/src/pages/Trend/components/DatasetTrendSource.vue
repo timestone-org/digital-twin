@@ -47,8 +47,8 @@ onUnmounted(picker.dispose)
       <DtEmpty
         v-if="!picker.error.value"
         icon="table"
-        title="还没有台账"
-        hint="先去「数据台账」建一张，配好列之后这里才画得出曲线。"
+        title="暂无台账"
+        hint="请在「数据台账」中创建台账并配置数据列。"
       />
     </template>
     <DatasetTrendChart
@@ -80,8 +80,8 @@ onUnmounted(picker.dispose)
       <DtEmpty
         v-if="picker.tableId.value === ''"
         icon="chart-line"
-        title="还没有选台账"
-        hint="在上面挑一张台账就能看它的曲线。"
+        title="请选择台账"
+        hint="选择台账后可查看数据变化趋势。"
       />
     </template>
   </div>
