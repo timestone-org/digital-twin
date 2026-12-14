@@ -99,7 +99,7 @@ describe('行跟着实体走', () => {
     expect(
       wrapper
         .findAll('button')
-        .some((item) => item.attributes('aria-label') === '删除这一行'),
+        .some((item) => item.attributes('aria-label') === '删除数据行'),
     ).toBe(false)
   })
 
@@ -111,7 +111,7 @@ describe('行跟着实体走', () => {
     ])
     const remove = wrapper
       .findAll('button')
-      .find((item) => item.attributes('aria-label') === '删除这一行')
+      .find((item) => item.attributes('aria-label') === '删除数据行')
 
     await remove?.trigger('click')
 
@@ -134,7 +134,7 @@ describe('转发', () => {
       binding('nodeValues[0].value'),
     ])
 
-    await buttonOf(wrapper, '挑点位')?.trigger('click')
+    await buttonOf(wrapper, '选择点位')?.trigger('click')
 
     expect(wrapper.emitted('pick')?.[0]).toEqual(['nodeValues[0].value'])
   })
@@ -166,12 +166,12 @@ describe('没保存的提醒', () => {
   // ⚠ 推送方读的是已落库的绑定；不提醒的话表现成「绑完了但一直是占位符」
   it('有未保存改动时说明推送要等保存', () => {
     expect(mountPane(TWIN_2D_SELECT_CANVAS, [], true).text()).toContain(
-      '保存之后才会开始推送',
+      '保存后生效',
     )
   })
 
   it('干净时不摆这条提醒', () => {
-    expect(mountPane().text()).not.toContain('保存之后才会开始推送')
+    expect(mountPane().text()).not.toContain('保存后生效')
   })
 })
 

@@ -141,11 +141,11 @@ const rowCounts = computed(() => twin2dRowCounts(props.config))
       icon="alert-circle"
       data-test="binding-no-readings"
     >
-      这个节点还没有读数行：在「属性」页勾上传感器，或在样式里引用读数槽位之后，读数行会出现在这里。
+      当前节点暂无读数。在「属性」中启用传感器，或在样式中引用读数槽位后，即可配置读数。
     </DtNotice>
 
     <DtNotice v-if="isDirty" intent="info" icon="alert-circle">
-      新绑的点位要保存之后才会开始推送：推送方读的是已落库的那一份绑定。
+      新增的点位绑定将在保存后生效，系统仅推送已保存绑定的实时数据。
     </DtNotice>
 
     <BindingPanel

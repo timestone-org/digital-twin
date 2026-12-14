@@ -83,7 +83,7 @@ describe('行跟着实体走', () => {
 
     expect(buttons.some((item) => item.text().includes('新增一行'))).toBe(false)
     expect(
-      buttons.some((item) => item.attributes('aria-label') === '删除这一行'),
+      buttons.some((item) => item.attributes('aria-label') === '删除数据行'),
     ).toBe(false)
   })
 })
@@ -104,7 +104,7 @@ describe('转发', () => {
     const wrapper = mountPane([binding('anchorValues[0].value')])
     const pick = wrapper
       .findAll('button')
-      .find((item) => item.text().includes('挑点位'))
+      .find((item) => item.text().includes('选择点位'))
 
     await pick?.trigger('click')
 

@@ -133,7 +133,7 @@ describe('打开即铺好现值', () => {
   it('⚠ 编辑态的列标识是禁用的：改一次历史值就集体失联', async () => {
     await open(column())
     expect(inputs()[1]?.disabled).toBe(true)
-    expect(document.body.textContent).toContain('建后不可改')
+    expect(document.body.textContent).toContain('创建后不可修改')
   })
 
   it('新增态标识可填，且没手打过时跟着名称走', async () => {
@@ -160,14 +160,14 @@ describe('三选一的来源子块', () => {
 
   it('点位汇总摆挑点位与聚合口径，且口径带一句怎么算的说明', async () => {
     await open(column())
-    expect(document.body.textContent).toContain('挑点位')
+    expect(document.body.textContent).toContain('选择点位')
     expect(document.body.textContent).toContain('聚合口径')
     expect(document.body.textContent).toContain('上一周期末值')
   })
 
   it('公式这一档挂的是编辑器：工具箱与两种编辑面都在', async () => {
     await open(column({ source: 'formula', formula: '{a}+{b}' }))
-    expect(document.body.textContent).toContain('本表的列')
+    expect(document.body.textContent).toContain('本表列')
     expect(document.body.textContent).toContain('分段')
   })
 })
@@ -232,7 +232,7 @@ describe('校验挡在提交前', () => {
     await open(column({ node_key: '' }))
     await click('保存')
     expect(dataset.updateDatasetColumn).not.toHaveBeenCalled()
-    expect(document.body.textContent).toContain('请挑一个点位')
+    expect(document.body.textContent).toContain('请选择点位')
   })
 })
 
@@ -267,17 +267,17 @@ describe('保存', () => {
     await open(null)
     await type(0, '进水量')
     await click('保存')
-    expect(document.body.textContent).toContain('已经有这个列标识了')
+    expect(document.body.textContent).toContain('已存在该列标识')
   })
 
   it('别的失败走通用提示，弹窗不关', async () => {
     vi.mocked(dataset.createDatasetColumn).mockRejectedValueOnce(
-      new BizError(ERROR_CODES.validationFailed, '公式写不通', 400, 'trace'),
+      new BizError(ERROR_CODES.validationFailed, '公式校验失败', 400, 'trace'),
     )
     const wrapper = await open(null)
     await type(0, '进水量')
     await click('保存')
-    expect(document.body.textContent).toContain('公式写不通')
+    expect(document.body.textContent).toContain('公式校验失败')
     expect(wrapper.emitted('update:modelValue')).toBeUndefined()
   })
 })

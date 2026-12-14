@@ -71,10 +71,10 @@ describe('实时点位', () => {
   it('还没挑点时说清楚，挑点键抛 pick', async () => {
     const wrapper = mountEditor(binding({ sourceKind: 'opcua' }))
 
-    expect(wrapper.text()).toContain('还没挑点位')
+    expect(wrapper.text()).toContain('尚未选择点位')
     await wrapper
       .findAll('button')
-      .find((item) => item.text().includes('挑点位'))
+      .find((item) => item.text().includes('选择点位'))
       ?.trigger('click')
 
     expect(wrapper.emitted('pick')).toHaveLength(1)
@@ -246,7 +246,7 @@ describe('历史序列', () => {
     expect(timezoneInput()?.props('error')).toBeUndefined()
   })
 
-  it('相对窗只常驻显示名称，格式示例收进按需说明', () => {
+  it('相对时间范围的格式示例仅在问号说明中显示', () => {
     const wrapper = mountEditor(
       binding({
         sourceKind: 'archive',
@@ -255,10 +255,10 @@ describe('历史序列', () => {
     )
     const help = wrapper
       .findAllComponents(DtHelpTip)
-      .find((item) => item.props('label') === '相对窗说明')
+      .find((item) => item.props('label') === '相对时间范围说明')
 
-    expect(wrapper.text()).toContain('相对窗')
-    expect(wrapper.text()).not.toContain('如 1h / 7d')
+    expect(wrapper.text()).toContain('相对时间范围')
+    expect(wrapper.text()).not.toContain('例如 1h 或 7d')
     expect(help?.props('text')).toContain('例如 1h 或 7d')
   })
 
@@ -281,10 +281,10 @@ describe('历史序列', () => {
   it('还没挑点时挑点键照样抛 pick', async () => {
     const wrapper = mountEditor(binding({ sourceKind: 'archive' }))
 
-    expect(wrapper.text()).toContain('还没挑点位')
+    expect(wrapper.text()).toContain('尚未选择点位')
     await wrapper
       .findAll('button')
-      .find((item) => item.text().includes('挑点位'))
+      .find((item) => item.text().includes('选择点位'))
       ?.trigger('click')
 
     expect(wrapper.emitted('pick')).toHaveLength(1)
@@ -292,7 +292,7 @@ describe('历史序列', () => {
 })
 
 /**
- * 分桶取数口径：取点间隔（桶宽）与折算（聚合档位）。
+ * 分桶取数口径：聚合间隔与聚合方式。
  * ⚠ 档位不是装饰：温度看 avg、电量这类累积量看 max，拿平均去读一条累积曲线
  * 会画出一条压扁了的假线，而数值本身完全合法——错了在图上看不出来。
  */
@@ -324,12 +324,23 @@ describe('分桶取数口径', () => {
     })
   }
 
+  it('点位历史与趋势分析使用相同的聚合字段名称，并提供问号说明', () => {
+    const wrapper = mountEditor(archive())
+    const tips = wrapper.findAllComponents(DtHelpTip)
+    for (const label of ['聚合间隔', '聚合方式']) {
+      expect(wrapper.text()).toContain(label)
+      expect(wrapper.find(`[aria-label="${label}"]`).exists()).toBe(true)
+      const tip = tips.find((item) => item.props('label') === `${label}说明`)
+      expect(tip?.props('text')).toContain('时间段')
+    }
+  })
+
   it('只有点位历史来源显示三项分桶配置', () => {
     const withBucketing = BINDING_SOURCE_KINDS.filter((kind) => {
       const text = mountEditor(binding({ sourceKind: kind })).text()
       return (
-        text.includes('取点间隔') ||
-        text.includes('折算') ||
+        text.includes('聚合间隔') ||
+        text.includes('聚合方式') ||
         text.includes('分桶时区')
       )
     })

@@ -150,7 +150,7 @@ function showFailure(caught: unknown): void {
     caught instanceof BizError &&
     caught.code === ERROR_CODES.datasetColumnKeyTaken
   ) {
-    errors.value.key = '这张台账下已经有这个列标识了，换一个'
+    errors.value.key = '当前台账中已存在该列标识，请使用其他标识。'
     return
   }
   error.value = describeError(caught)
@@ -196,7 +196,7 @@ async function onSubmit(): Promise<void> {
     :model-value="props.modelValue"
     :dirty="isDirty"
     :title="isEdit ? '编辑列' : '新增列'"
-    description="一列 = 一个字段：人工填的、从点位历史汇总的，或由公式算出来的"
+    description="选择数据列的取值来源，支持人工录入、点位历史汇总和公式计算。"
     width="52rem"
     @update:model-value="emit('update:modelValue', $event)"
   >
@@ -218,8 +218,8 @@ async function onSubmit(): Promise<void> {
           :maxlength="KEY_MAX"
           :hint="
             isEdit
-              ? '建后不可改：它是数据行里的字段名，改了历史值就集体失联'
-              : '公式里写作 {列标识}，可用中文'
+              ? '列标识用于关联历史记录，创建后不可修改。'
+              : '支持中文。公式中使用 {列标识} 引用该列。'
           "
           @update:model-value="onKeyInput"
         />

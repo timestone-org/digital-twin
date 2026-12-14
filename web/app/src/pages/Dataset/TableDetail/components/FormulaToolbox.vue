@@ -74,7 +74,7 @@ function insertColumn(key: string): void {
 <template>
   <div class="flex flex-col gap-3">
     <section class="flex flex-col gap-1">
-      <span class="ftb-head">本表的列（点一下插入引用）</span>
+      <span class="ftb-head">本表列（点击插入引用）</span>
       <div class="flex flex-wrap gap-1.5">
         <button
           v-for="column in columns"
@@ -91,7 +91,7 @@ function insertColumn(key: string): void {
           }}</span>
         </button>
         <span v-if="columns.length === 0" class="text-2xs text-text-disabled">
-          这张台账还没有别的列
+          当前台账暂无其他可引用的列
         </span>
       </div>
     </section>

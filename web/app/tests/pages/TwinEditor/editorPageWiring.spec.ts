@@ -294,12 +294,12 @@ describe('保存与继续编辑', () => {
       })
 
     await selectEmptyLivePoint(wrapper)
-    expect(wrapper.text()).toContain('还没挑点位')
+    expect(wrapper.text()).toContain('尚未选择点位')
 
     await wrapper.get('[data-test="save"]').trigger('click')
     await flushPromises()
 
-    expect(wrapper.text()).toContain('还没挑点位')
+    expect(wrapper.text()).toContain('尚未选择点位')
     expect(replace).not.toHaveBeenCalled()
     expect(useToast().toasts.value.at(-1)?.message).toMatch(
       /进口温度.*选择点位/,
