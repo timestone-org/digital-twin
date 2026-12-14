@@ -10,6 +10,7 @@ from alembic import context
 from sqlalchemy import Connection, pool, text
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
+from knowledge_server import runtime_params_store
 from knowledge_server.apps.chat import models as chat_models
 from knowledge_server.apps.knowledge import models as knowledge_models
 from knowledge_server.orm import Base
@@ -21,7 +22,7 @@ config = context.config
 # 才登记进 metadata。这里显式点名并**引用**它们——只 import 不引用的话，
 # lint 会把那行当未使用删掉，之后 autogenerate 眼里全部表都是「该删掉的多余表」
 # （逮到过一次：`alembic check` 列出要删的表正好是整个 schema）
-_REGISTERED = (knowledge_models, chat_models)
+_REGISTERED = (knowledge_models, chat_models, runtime_params_store)
 target_metadata = [Base.metadata]
 
 _settings = load_settings_or_exit(MigrationSettings)

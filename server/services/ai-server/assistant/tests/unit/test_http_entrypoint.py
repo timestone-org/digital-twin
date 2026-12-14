@@ -23,6 +23,8 @@ def test_http_entrypoint_installs_both_features_on_a_single_listener(
 ) -> None:
     runtime = Settings(assistant_enabled=True, knowledge_enabled=True)
     knowledge = Mock(spec=KnowledgeSettings)
+    tuned_assistant = Mock(spec=AssistantSettings)
+    tuned_knowledge = Mock(spec=KnowledgeSettings)
     source = {
         Settings: runtime,
         AssistantSettings: settings,
@@ -32,10 +34,19 @@ def test_http_entrypoint_installs_both_features_on_a_single_listener(
     build = Mock(return_value=app)
     listen = Mock()
     monkeypatch.setattr(entry, "load_settings_or_exit", source.__getitem__)
+    monkeypatch.setattr(
+        entry,
+        "configured",
+        lambda current: (
+            tuned_assistant if current is settings else tuned_knowledge
+        ),
+    )
     monkeypatch.setattr(entry, "build_app", build)
     monkeypatch.setattr(entry, "serve_http", listen)
     entry.main()
     build.assert_called_once_with(
-        runtime, assistant=settings, knowledge=knowledge
+        runtime, assistant=tuned_assistant, knowledge=tuned_knowledge
     )
+    assert app.state.assistant_defaults is settings
+    assert app.state.knowledge_defaults is knowledge
     listen.assert_called_once_with(app, runtime)

@@ -8,7 +8,10 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, mapped_column
 
-from ai_assistant.apps.chat.models.base import Base
+from ai_assistant.settings import DB_SCHEMA
+from lib.db import make_declarative_base
+
+Base = make_declarative_base(DB_SCHEMA)
 
 _LOCK_NAMESPACE = 38192
 _LOCK_KEY = 1
