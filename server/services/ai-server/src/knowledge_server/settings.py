@@ -29,7 +29,7 @@ ROLE_WORKER = "worker"
 
 # 向量维数的缺省值。⚠ 它同时是**库上那一列的维数**（`vector(N)` 的 N，建表时
 # 定死）与环境变量那一路嵌入端点的维数：两处必须是同一个数，所以只有一个常量
-DEFAULT_EMBEDDING_DIMENSIONS = 1536
+DEFAULT_EMBEDDING_DIMENSIONS = 1024
 WIDE_EMBEDDING_DIMENSIONS = 2048
 
 # 嵌入端点窗口的缺省值。⚠ 切块上限由它折算而来，**不是**切块层自己的常量：
@@ -164,6 +164,7 @@ class Settings(
     # 小的模型每次都在同一步 400，而给用户的是一句「模型端点认为请求不合法」，
     # 与长度毫无关系（实测：一台 n_ctx=6656 的本地端点，检索回执一进上下文就超）
     model_context_tokens: int = Field(default=0, ge=0)
+    chat_max_active_live_cards: int = Field(default=0, ge=0, le=500)
     # 断路器。⚠ 只有「下游此刻不行」那一档让它计数：401/403/400 一律不计——
     # 断路器一开，真正的原因就被盖成「暂时不可用」，而那会让人去查网络
     model_breaker_failures: int = 5

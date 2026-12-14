@@ -896,7 +896,7 @@ cd $svc\ai-server
   两个扩展、建向量表与配套索引（[ADR-0045](adr/0045-向量与关键词索引改为硬依赖.md)）。
   装不上就**响亮失败**，没有「退化成不带索引也能跑」那一档——那种退化在界面上
   与真检索长得一模一样，坏了没人看得出来。不起知识库就别跑这条，也不用装 pgvector。
-- [迁移设置](../server/services/ai-server/src/knowledge_server/settings.py)在目标为 2048 维时保留普通表的 1536 维布局，另建 `halfvec(2048)` 表。已有库换模型按[整库重嵌流程](KNOWLEDGE_BASE_GUIDE.md#135-切换嵌入模型)核对并切换代次。
+- [迁移设置](../server/services/ai-server/src/knowledge_server/settings.py)在目标为 2048 维时保留普通表的 1024 维布局，另建 `halfvec(2048)` 表。已有库换模型按[整库重嵌流程](KNOWLEDGE_BASE_GUIDE.md#135-切换嵌入模型)核对并切换代次。
 - 验证到位：
 
 ```powershell
@@ -1532,7 +1532,7 @@ Restart-Service dt-auth, dt-platform, dt-realtime, dt-opcua, dt-ai
 | 助手**回合前半段好好的、后半段每个工具都报 401**，而 platform 本身健康 | `ASSISTANT_AUTH_BASE_URL` 还是容器默认值。边缘签的委托身份只有几十秒，续签走的正是这一格 | 显式写成 `http://127.0.0.1:8004`（§5.3）|
 | 知识库入口**不出现** | `dt-ai` 未启动或知识库模块停用 | 查看知识库能力面与 `AI_KNOWLEDGE_ENABLED` |
 | 传上去的文档**永远停在「处理中」** | ① `dt-ai-worker` 未启动 ② 队列设置不同 ③ 对象存储配置缺失 | 查看 `dt-ai-worker.err.log`，核对 `KNOWLEDGE_INGEST_STREAM` 与 `KNOWLEDGE_INGEST_GROUP` |
-| 摄取失败，理由是 **expected N dimensions** | `KNOWLEDGE_EMBEDDING_DIMENSIONS` 与目录里那个嵌入模型的维数对不上 | 两边对齐；已经建过表的要重跑一次迁移并把已有文档重新解析（§6）|
+| 摄取失败，理由是 **expected N dimensions** | `KNOWLEDGE_EMBEDDING_DIMENSIONS` 与目录里那个嵌入模型的维数对不上 | 核对实际列宽。重复执行已完成的迁移不会改列宽。空库备份后重建普通向量表，已有数据按整库重嵌流程切换（§6）|
 | `knowledge-migrate` 失败：**type "vector" does not exist** / 加载 DLL 失败 | pgvector 没装，或编译用的 PG 头文件不是这个大版本 | §2.3 |
 | 检索永远回「**这个库还没建索引**」 | `KNOWLEDGE_EMBEDDING_ENABLED=false` | **设计行为**，不是空表。要真检索就接嵌入端点（§2.9）|
 | 上传面**不收 PDF** | `KNOWLEDGE_MINERU_ENABLED=false` | **设计行为**。接了 MinerU 之后 accept 名单自动多出 `.pdf`（§2.9）|

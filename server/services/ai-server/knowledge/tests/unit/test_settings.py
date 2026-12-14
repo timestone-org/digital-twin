@@ -29,8 +29,13 @@ def _base() -> dict[str, object]:
     }
 
 
-def test_defaults_leave_both_model_paths_off() -> None:
+def test_defaults_leave_both_model_paths_off(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("KNOWLEDGE_EMBEDDING_DIMENSIONS", raising=False)
     settings = Settings(**_base())  # pyright: ignore[reportArgumentType]
+    assert settings.embedding_dimensions == 1024
+    assert settings.chat_max_active_live_cards == 0
     assert settings.embedding_enabled is False
     assert settings.model_enabled is False
     assert settings.app_http_port == 8009
@@ -97,16 +102,21 @@ def test_worker_role_is_recognised() -> None:
     assert settings.is_worker is True
 
 
-def test_migration_settings_need_only_the_database() -> None:
+def test_migration_settings_need_only_the_database(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """⚠ 迁移不该依赖整份配置：只配了库的场合（CI 的迁移作业、部署时先建表）
     会以「Field required」失败，而报出来的字段与建表这件事完全对不上号。"""
+    monkeypatch.delenv("KNOWLEDGE_EMBEDDING_DIMENSIONS", raising=False)
     settings = MigrationSettings(
+        _env_file=None,
         postgres_host=PLACEHOLDER,
         postgres_user=PLACEHOLDER,
         postgres_password=SecretStr(PLACEHOLDER),
         postgres_db=PLACEHOLDER,
     )
     assert settings.postgres_schema == "knowledge"
+    assert settings.embedding_dimensions == 1024
 
 
 def test_no_embedding_endpoint_when_the_switch_is_off() -> None:
@@ -126,11 +136,11 @@ def test_the_embedding_endpoint_carries_its_dimensions() -> None:
         embedding_base_url="http://embed/v1",
         embedding_model="text-embedding",
         embedding_api_key=SecretStr("key"),
-        embedding_dimensions=1024,
+        embedding_dimensions=1536,
     )
     made = settings.embedding_endpoint()
     assert made is not None
-    assert made.dimensions == 1024
+    assert made.dimensions == 1536
     assert made.model == "text-embedding"
 
 
