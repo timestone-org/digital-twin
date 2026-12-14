@@ -139,7 +139,7 @@ describe('几块的排版与标题', () => {
     const views = viewsOf()
 
     expect(titleTextOf(viewAt(views, 0))).toBe('能耗 · kWh')
-    expect(titleTextOf(viewAt(views, 1))).toContain('取不到')
+    expect(titleTextOf(viewAt(views, 1))).toContain('读取失败')
   })
 
   it('没单位的那张标题上不挂一个空的分隔点', () => {
@@ -158,7 +158,7 @@ describe('几块的排版与标题', () => {
 
     expect(titles.map((item) => asRecord(item).text)).toEqual([
       '能耗 · kWh',
-      '达标率 · %（取不到）',
+      '达标率 · %（读取失败）',
     ])
     expect(
       titles.map((item) => asRecord(asRecord(item).textStyle).color),

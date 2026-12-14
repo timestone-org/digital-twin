@@ -214,7 +214,7 @@ describe('逐条状态落在图例上', () => {
 
     expect(asArray(option.series).map((item) => asRecord(item).name)).toEqual([
       '进水',
-      '回水（取不到）',
+      '回水（读取失败）',
     ])
     expect(seriesAt(option, 1).data).toEqual([])
   })
@@ -749,8 +749,8 @@ describe('真 echarts 画出来的样子', () => {
     const svg = renderSvg(optionOf(config, views))
 
     expect(svg).toContain('进水')
-    expect(svg).toContain('回水（等首帧）')
-    expect(svg).toContain('排气（取不到）')
+    expect(svg).toContain('回水（等待读数）')
+    expect(svg).toContain('排气（读取失败）')
   })
 
   it('把没数的那几条从 option 里剔掉，图例上就一个字都没有了', () => {
@@ -768,10 +768,10 @@ describe('真 echarts 画出来的样子', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     onTestFinished(() => warn.mockRestore())
 
-    expect(renderSvg(pruned)).not.toContain('回水（取不到）')
+    expect(renderSvg(pruned)).not.toContain('回水（读取失败）')
     expect(warn).toHaveBeenCalledTimes(1)
     expect(warn).toHaveBeenCalledWith(
-      '回水（取不到） series not exists. Legend data should be same with series name or data name.',
+      '回水（读取失败） series not exists. Legend data should be same with series name or data name.',
     )
   })
 })

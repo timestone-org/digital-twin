@@ -124,11 +124,11 @@ describe('取值', () => {
 
   // ⚠ 空表 = 不覆盖阴影，要去掉外发光得给一条透明阴影
   it('阴影空表那一句说明摆在面上', () => {
-    expect(mountFields({ shadows: [] }).text()).toContain('给一条透明阴影')
+    expect(mountFields({ shadows: [] }).text()).toContain('设置透明阴影')
   })
 
   it('抬升与缩放是一条位移上两段这件事写在面上', () => {
-    expect(mountFields({ lift: 3 }).text()).toContain('两样都要给')
+    expect(mountFields({ lift: 3 }).text()).toContain('分别设置两个参数')
   })
 })
 

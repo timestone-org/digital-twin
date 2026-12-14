@@ -273,7 +273,7 @@ function onLayers(
     </p>
 
     <DtNotice v-if="nodeStyle === null" intent="warning" icon="alert-triangle">
-      这个节点引的样式 {{ node.styleId }} 不在册，图上不会画出它。
+      节点引用的样式 {{ node.styleId }} 不存在，无法显示该节点。
     </DtNotice>
 
     <DtSelect
@@ -379,7 +379,7 @@ function onLayers(
       :model-value="node.status"
       :options="STATUS_OPTIONS"
       label="静态状态"
-      hint="实时状态行会盖住它"
+      hint="实时状态优先于此设置。"
       size="sm"
       data-test="node-status"
       @update:model-value="setStatus"

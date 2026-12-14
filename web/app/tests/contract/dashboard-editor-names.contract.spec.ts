@@ -67,7 +67,7 @@ describe('控件的 prop 与事件名', () => {
       await wrapper.vm.$nextTick()
 
       // 名字写错时这里会渲染成「还没登记」的告警而不是控件
-      expect(wrapper.text()).not.toContain('还没登记')
+      expect(wrapper.text()).not.toContain('未注册')
       wrapper.unmount()
     }
   })
@@ -79,7 +79,7 @@ describe('控件的 prop 与事件名', () => {
       props: { field: fieldOf('string'), value: undefined },
     })
 
-    expect(wrapper.text()).toContain('还没登记')
+    expect(wrapper.text()).toContain('未注册')
     wrapper.unmount()
     installConfigControls()
   })

@@ -219,7 +219,7 @@ function writeCardStyle(next: CardChrome): void {
       <div class="flex items-center gap-1">
         <span class="dt-common__meta">层序</span>
         <DtHelpTip
-          text="同一父层内，上移会让节点盖住前一层节点。定位按钮可将画布移到选中节点。"
+          text="在同一父节点内，上移将提高节点的显示层级。点击定位按钮可将视图移至所选节点。"
           label="层序"
         />
         <span v-if="layerText" class="dt-common__meta ml-auto">
@@ -266,7 +266,7 @@ function writeCardStyle(next: CardChrome): void {
       <h3 class="dt-common__heading">
         卡片外观
         <DtHelpTip
-          text="留空的项跟随画布上的「卡片外观缺省」；在这里填了才只改这一个模块。"
+          text="未填写的属性沿用画布的「卡片外观缺省」设置。单独填写的属性仅对当前模块生效。"
           label="卡片外观"
         />
       </h3>

@@ -88,8 +88,8 @@ describe('格与部件', () => {
 
   // ⚠ 两种空的排查方向完全不同
   it('一个格都没有与一个部件都没加，说的是两句话', async () => {
-    expect((await mountCard({ cells: [] })).text()).toContain('还没有格')
-    expect((await mountCard({ parts: [] })).text()).toContain('还没有加部件')
+    expect((await mountCard({ cells: [] })).text()).toContain('暂无数据格')
+    expect((await mountCard({ parts: [] })).text()).toContain('暂无显示部件')
   })
 })
 

@@ -436,8 +436,8 @@ it('两端独立提供端口定位说明，交代周长优先与自动回退', a
     await help.trigger('click')
     const explanation =
       document.querySelector('.dt-help-tip__text')?.textContent
-    expect(explanation).toContain('优先使用沿边位置')
-    expect(explanation).toContain('端口缺失时')
+    expect(explanation).toContain('固定在指定的轮廓位置')
+    expect(explanation).toContain('端口不存在')
     await help.trigger('click')
   }
   wrapper.unmount()

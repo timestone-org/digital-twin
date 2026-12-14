@@ -58,7 +58,7 @@ const PREVIEW_CTX: Twin2dVariantCtx = {
 }
 
 /** 指空了的说明。 */
-const DANGLING = '样式里没有这枚图元，这条覆盖永远不会生效'
+const DANGLING = '样式中未找到对应图元，当前属性覆盖无法生效。'
 
 /**
  * 补丁每一格的中文名。
@@ -168,8 +168,8 @@ function clearKey(key: string): void {
         variant="ghost"
         intent="danger"
         icon="trash"
-        aria-label="撤掉整条覆盖"
-        title="撤掉整条覆盖"
+        aria-label="移除全部属性覆盖"
+        title="移除全部属性覆盖"
         :data-test="`vpatch-remove-${primId}`"
         @click="emit('remove')"
       />
@@ -191,7 +191,7 @@ function clearKey(key: string): void {
         variant="soft"
         intent="neutral"
         icon="close"
-        :title="`撤掉「${one.label}」这一格`"
+        :title="`移除「${one.label}」的属性覆盖`"
         :data-test="`vpatch-clear-${primId}-${one.key}`"
         @click="clearKey(one.key)"
       >

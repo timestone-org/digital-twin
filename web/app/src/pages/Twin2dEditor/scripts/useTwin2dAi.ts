@@ -27,7 +27,7 @@ export const TWIN_2D_AI_STARTERS: readonly string[] = [
 ]
 
 /** 上一次保存还在路上时告诉模型的话：是忙，不是失败。 */
-export const TWIN_2D_SAVE_BUSY_MESSAGE = '上一次保存还没结束，稍后再存一次'
+export const TWIN_2D_SAVE_BUSY_MESSAGE = '正在保存，请等待本次保存完成。'
 
 /**
  * 装上助手面板。须在 setup 内调用。

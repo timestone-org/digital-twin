@@ -66,7 +66,7 @@ function danglingStyles(
     .map((ref) => ({
       level: 'error' as const,
       code: 'dangling-style' as const,
-      message: `找不到节点样式 ${ref.node.styleId}，这个节点不会显示，读数也不会绑定`,
+      message: `未找到节点样式 ${ref.node.styleId}，节点无法显示或绑定读数。`,
       at: `nodes[${ref.index}].styleId`,
     }))
 }
@@ -121,7 +121,7 @@ function danglingPorts(
       .map((ref) => ({
         level: 'error' as const,
         code: 'dangling-port' as const,
-        message: `节点 ${node.id} 上没有端口 ${ref.portId}，这一端会退回朝向对方中心`,
+        message: `节点 ${node.id} 不存在端口 ${ref.portId}，该端点将自动朝向另一节点的中心。`,
         at: ref.at,
       }))
   })
@@ -155,7 +155,7 @@ function slotIssues(
     .map((ref) => ({
       level: 'warn' as const,
       code: 'dangling-slot' as const,
-      message: `找不到槽位 ${ref.key}，这一格永远只显示占位符`,
+      message: `未找到槽位 ${ref.key}，相应读数将显示为占位符。`,
       at: ref.at,
     }))
 }
@@ -204,7 +204,7 @@ function danglingPatchKeys(
       .map((key) => ({
         level: 'warn' as const,
         code: 'dangling-prim' as const,
-        message: `图元树里没有 ${key}，这条覆盖补丁一句也不会生效`,
+        message: `图元树中不存在 ${key}，相关属性覆盖无法生效。`,
         at: `nodes[${index}].patch.${key}`,
       }))
   })
@@ -237,7 +237,7 @@ function danglingVariantKeys(config: Twin2dConfig): Twin2dIssue[] {
         .map((key) => ({
           level: 'warn' as const,
           code: 'dangling-variant-prim' as const,
-          message: `图元树里没有 ${key}，变体 ${variant.id} 的这条补丁一句也不会生效`,
+          message: `图元树中不存在 ${key}，变体 ${variant.id} 的对应属性覆盖无法生效。`,
           at: `styles[${index}].variants[${slot}].patch.${key}`,
         })),
     )
@@ -258,7 +258,7 @@ function danglingGradients(sites: readonly Twin2dPrimSite[]): Twin2dIssue[] {
       {
         level: 'error' as const,
         code: 'dangling-gradient' as const,
-        message: `本图元里没有渐变 ${prim.fill.id}，这一笔会整个不上色`,
+        message: `当前图元未定义渐变 ${prim.fill.id}，对应填充无法生效。`,
         at: `${site.at}.fill.id`,
       },
     ]
@@ -280,7 +280,7 @@ function danglingIconNames(sites: readonly Twin2dPrimSite[]): Twin2dIssue[] {
       {
         level: 'error' as const,
         code: 'dangling-icon-name' as const,
-        message: `图标库里没有 ${prim.src.name}，这个图标会整个消失`,
+        message: `图标库中未找到 ${prim.src.name}，该图标无法显示。`,
         at: `${site.at}.src.name`,
       },
     ]
@@ -305,7 +305,7 @@ function outOfCanvasWaypoints(config: Twin2dConfig): Twin2dIssue[] {
       .map((ref) => ({
         level: 'warn' as const,
         code: 'waypoint-out-of-canvas' as const,
-        message: `拐点 (${ref.point.x}, ${ref.point.y}) 在 ${width}×${height} 的画布外，这条线会绕出可视区`,
+        message: `拐点 (${ref.point.x}, ${ref.point.y}) 超出 ${width}×${height} 的画布范围，部分连线将不可见。`,
         at: `edges[${index}].waypoints[${ref.slot}]`,
       })),
   )
@@ -338,7 +338,7 @@ function outOfCanvasNodes(
       {
         level: 'warn' as const,
         code: 'node-out-of-canvas' as const,
-        message: `节点在 ${width}×${height} 的画布外（左上角 ${node.x}, ${node.y}），上了大屏会被整个裁掉`,
+        message: `节点位于 ${width}×${height} 的画布外，左上角坐标为 (${node.x}, ${node.y})，运行时不可见。`,
         at: `nodes[${index}]`,
       },
     ]

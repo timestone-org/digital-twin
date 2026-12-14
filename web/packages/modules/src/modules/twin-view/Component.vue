@@ -223,7 +223,7 @@ function overallReadout(): TwinStatusReadout | null {
       return {
         tone: 'error',
         intent: 'danger',
-        text: props.meta.errorMessage ?? '孪生数据取不到',
+        text: props.meta.errorMessage ?? '孪生数据读取失败',
         detail: '',
       }
     case 'loading':

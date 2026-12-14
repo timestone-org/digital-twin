@@ -44,6 +44,8 @@ const control = computed<Component | undefined>(() => {
     "
   />
   <DtNotice v-else intent="warning" icon="alert-triangle">
-    「{{ field.label }}」这一档控件（{{ field.type }}）还没登记，改不了。
+    「{{ field.label }}」对应的控件类型（{{
+      field.type
+    }}）未注册，暂不支持编辑。
   </DtNotice>
 </template>

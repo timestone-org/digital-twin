@@ -25,7 +25,7 @@ import type { Twin2dIssue, Twin2dIssueCode } from './issueTypes'
 import type { Twin2dConfig } from './types'
 
 /** 超深那一层的说法 */
-const TOO_DEEP_MESSAGE = `图元树深度超过上限 ${TWIN_2D_MAX_PRIM_DEPTH}，这一层连同它的子树会被截断丢掉`
+const TOO_DEEP_MESSAGE = `图元树深度超过 ${TWIN_2D_MAX_PRIM_DEPTH} 层，超限层及其子树将被移除。`
 
 /** 原始表里被丢掉的一行：字段路径、原始条目，以及重的是哪个键（不重就是 null）。 */
 interface Twin2dDropRow {
@@ -138,47 +138,47 @@ function tableDrops(
 
 const NODE_WORDS: Twin2dDropWords = {
   code: 'dropped-node',
-  missing: () => '这个节点没有可用的 id，整条会被丢掉',
-  duplicate: (key) => `节点 id ${key} 与前面某个节点重复，后来的这条会被丢掉`,
+  missing: () => '节点缺少有效 ID，将忽略此节点。',
+  duplicate: (key) => `节点 ID ${key} 重复，仅保留首个节点。`,
 }
 
 const MARK_WORDS: Twin2dDropWords = {
   code: 'dropped-mark',
   missing: (raw) =>
     rawIdOf(raw, 'id') === ''
-      ? '这条标注没有可用的 id，整条会被丢掉'
-      : `这条标注的 kind 不在 ${TWIN_2D_MARK_KINDS.join(' / ')} 三档内，整条会被丢掉`,
-  duplicate: (key) => `标注 id ${key} 与前面某条标注重复，后来的这条会被丢掉`,
+      ? '标注缺少有效 ID，将忽略此标注。'
+      : `标注类型不在支持范围内（${TWIN_2D_MARK_KINDS.join(' / ')}），将忽略此标注。`,
+  duplicate: (key) => `标注 ID ${key} 重复，仅保留首条标注。`,
 }
 
 const SLOT_WORDS: Twin2dDropWords = {
   code: 'dropped-slot',
-  missing: () => '这个槽位没有可用的 key，整条会被丢掉',
-  duplicate: (key) => `槽位 key ${key} 与前面某个槽位重复，后来的这条会被丢掉`,
+  missing: () => '槽位缺少有效标识，将忽略此槽位。',
+  duplicate: (key) => `槽位标识 ${key} 重复，仅保留首个槽位。`,
 }
 
 const PORT_WORDS: Twin2dDropWords = {
   code: 'dropped-port',
-  missing: () => '这个端口没有可用的 id，整条会被丢掉',
-  duplicate: (key) => `端口 id ${key} 与前面某个端口重复，后来的这条会被丢掉`,
+  missing: () => '端口缺少有效 ID，将忽略此端口。',
+  duplicate: (key) => `端口 ID ${key} 重复，仅保留首个端口。`,
 }
 
 const VARIANT_WORDS: Twin2dDropWords = {
   code: 'dropped-variant',
   missing: (raw) =>
     rawIdOf(raw, 'id') === ''
-      ? '这条变体没有可用的 id，整条会被丢掉'
-      : '这条变体的触发条件不合法，整条会被丢掉',
-  duplicate: (key) => `变体 id ${key} 与前面某条变体重复，后来的这条会被丢掉`,
+      ? '变体缺少有效 ID，将忽略此变体。'
+      : '变体触发条件无效，将忽略此变体。',
+  duplicate: (key) => `变体 ID ${key} 重复，仅保留首个变体。`,
 }
 
 const PRIM_WORDS: Twin2dDropWords = {
   code: 'dropped-prim',
   missing: (raw) =>
     rawIdOf(raw, 'id') === ''
-      ? '这个图元没有可用的 id，它连同子树会被丢掉'
-      : `这个图元的 kind 不在 ${TWIN_2D_PRIM_KINDS.join(' / ')} 四档内，它连同子树会被丢掉`,
-  duplicate: (key) => `图元 id ${key} 与同层前面的重复，后来的这一枝会被丢掉`,
+      ? '图元缺少有效 ID，将忽略此图元及其子树。'
+      : `图元类型不在支持范围内（${TWIN_2D_PRIM_KINDS.join(' / ')}），将忽略此图元及其子树。`,
+  duplicate: (key) => `同层图元 ID ${key} 重复，仅保留首个图元及其子树。`,
 }
 
 /**
@@ -195,8 +195,8 @@ function endpointDropReason(
   if (normalizeEndpoint(raw, nodeIds) !== null) return null
   const nodeId = rawIdOf(raw, 'nodeId')
   return nodeId === ''
-    ? `${label}没有指向任何节点`
-    : `${label}指向的节点 ${nodeId} 不在文档里`
+    ? `${label}未指定目标节点`
+    : `${label}指向的节点 ${nodeId} 不存在于当前文档中`
 }
 
 /**
@@ -207,12 +207,12 @@ function endpointDropReason(
  * @param nodeIds 归一化后仍然存在的节点 id 集合
  */
 function edgeDropReason(raw: unknown, nodeIds: ReadonlySet<string>): string {
-  if (!isRecord(raw)) return '这一条不是一个对象'
+  if (!isRecord(raw)) return '连线配置必须为对象'
   const from = endpointDropReason(raw.from, nodeIds, '起点')
   if (from !== null) return from
   const to = endpointDropReason(raw.to, nodeIds, '终点')
   if (to !== null) return to
-  return '这条连线没有可用的 id'
+  return '连线缺少有效 ID'
 }
 
 /**
@@ -222,8 +222,8 @@ function edgeDropReason(raw: unknown, nodeIds: ReadonlySet<string>): string {
 function edgeWords(nodeIds: ReadonlySet<string>): Twin2dDropWords {
   return {
     code: 'dropped-edge',
-    missing: (raw) => `${edgeDropReason(raw, nodeIds)}，整条连线会被丢掉`,
-    duplicate: (key) => `连线 id ${key} 与前面某条连线重复，后来的这条会被丢掉`,
+    missing: (raw) => `${edgeDropReason(raw, nodeIds)}，将忽略此连线。`,
+    duplicate: (key) => `连线 ID ${key} 重复，仅保留首条连线。`,
   }
 }
 
@@ -245,8 +245,8 @@ function spriteIssues(raw: Record<string, unknown>, at: string): Twin2dIssue[] {
       code: 'dangling-sprite',
       message:
         id === ''
-          ? '这枚图标没写 sprite id，图标会整个消失'
-          : `内置图标集里没有 ${id}，这个图标会整个消失`,
+          ? '图标缺少 sprite ID，无法显示。'
+          : `内置图标集中未找到 ${id}，无法显示该图标。`,
       at: `${at}.src.id`,
     },
   ]

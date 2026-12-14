@@ -507,7 +507,7 @@ function clipboardActions(
           at === undefined ? clipboard.nextPasteOffset() : 0,
           at,
         )
-      if (!pasted) deps.notify('剪贴板里没有可粘贴的模块', 'warning')
+      if (!pasted) deps.notify('剪贴板中暂无可粘贴的模块', 'warning')
       return pasted
     },
     duplicateSelected: () => {

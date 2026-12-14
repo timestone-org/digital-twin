@@ -260,7 +260,7 @@ function removePort(id: string): void {
       size="inline"
       class="flex-wrap"
       title="没有节点级引脚"
-      hint="连线挂的是样式里那几个；要挪位置就把它覆盖进来。"
+      hint="连线默认使用样式定义的引脚。若只需调整当前节点的引脚位置，请先添加引脚覆盖。"
       data-test="port-empty"
     />
 
@@ -280,8 +280,8 @@ function removePort(id: string): void {
           variant="ghost"
           intent="danger"
           icon="trash"
-          aria-label="删除这个引脚"
-          title="删除这个引脚"
+          aria-label="删除引脚"
+          title="删除引脚"
           :data-test="`port-remove-${row.port.id}`"
           @click="removePort(row.port.id)"
         />
@@ -370,9 +370,9 @@ function removePort(id: string): void {
       v-if="overridable.length > 0"
       model-value=""
       :options="overridable"
-      :display="{ placeholder: '覆盖样式里的引脚…' }"
+      :display="{ placeholder: '覆盖样式中的引脚…' }"
       size="sm"
-      aria-label="覆盖样式里的引脚"
+      aria-label="选择要覆盖的引脚"
       data-test="port-override"
       @update:model-value="overridePort"
     />

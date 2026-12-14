@@ -95,7 +95,7 @@ describe('子件清单', () => {
 
   it('没有子件时说清楚怎么挂', () => {
     expect(mountFields(partNamed(UNIT, 'lonely')).text()).toContain(
-      '还没有部件挂在它下面',
+      '暂无下级部件',
     )
   })
 })

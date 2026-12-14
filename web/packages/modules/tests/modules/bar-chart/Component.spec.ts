@@ -231,7 +231,7 @@ describe('六组先接两组', () => {
       (item) => asRecord(item).name,
     )
 
-    expect(legend).toEqual(['1# 线', '2# 线（取不到）'])
+    expect(legend).toEqual(['1# 线', '2# 线（读取失败）'])
     // 图例条的名字对不上任何一个 series.name 就连图元都不会被创建，那一档状态因此静默消失
     expect(seriesNames()).toEqual(legend)
     wrapper.unmount()
@@ -298,7 +298,7 @@ describe('刷新口径', () => {
       bound(BAR_VALUE_FIELD, 'pending'),
     )
 
-    expect(seriesNames()).toEqual(['1# 线（等首帧）'])
+    expect(seriesNames()).toEqual(['1# 线（等待读数）'])
 
     await wrapper.setProps({ meta: { slots: bound(BAR_VALUE_FIELD, 'ok') } })
     await flushPromises()

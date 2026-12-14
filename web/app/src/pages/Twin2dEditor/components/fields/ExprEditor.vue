@@ -48,28 +48,28 @@ const PERCENT_SCALE = 100
 
 /** 第三层的说明。 */
 const LEAF_HINT =
-  '算式最多三层：这一层只放得下槽位与写死值，再嵌一层落盘时整条会被丢掉'
+  '表达式最多嵌套 3 层。当前层仅支持槽位或常量，继续嵌套会导致整个表达式在保存时被移除。'
 
 /** 已经越界的那一层的说明。 */
 const DEEP_HINT =
-  '这一层超过了三层上限，落盘时整条算式会被丢掉——请在上一层删掉它'
+  '表达式已超过 3 层嵌套上限。请在上一层移除当前项，否则保存时将移除整个表达式。'
 
 /** 分母那一格一直摆着的说明。 */
 const DEN_HINT =
-  '分母 ≤ 0 时整式取空值：给 0% 会让「没在跑」和「效率为零」长得一样'
+  '分母小于或等于 0 时返回空值，以区分设备未运行和效率为零两种情况。'
 
 /** 分母写死成 ≤0 时的说明。 */
-const DEN_ZERO = '这个分母是个 ≤ 0 的常量，这条算式永远取不到值'
+const DEN_ZERO = '分母为非正数常量，此表达式将始终返回空值。'
 
 /** 槽键为空时的说明。 */
-const EMPTY_SLOT = '必填：没有槽键的这一档会被整条丢弃'
+const EMPTY_SLOT = '请输入槽位标识，否则保存时将移除此表达式。'
 
 /** 最后一项删不得。 */
-const LAST_ARG = '至少留一项：一项都不剩的列表档会被整条丢掉'
+const LAST_ARG = '请至少保留一项，否则保存时将移除此表达式。'
 
 const KIND_LABELS: Readonly<Record<Twin2dExprKind, string>> = {
-  slot: '取一个槽位',
-  lit: '写死一个值',
+  slot: '引用槽位',
+  lit: '固定值',
   first: '取第一个有值的',
   ratio: '比值（分子 ÷ 分母 × 倍数）',
   sum: '求和',
@@ -325,7 +325,7 @@ function writeSep(sep: string): void {
         <DtInput
           v-if="litIsText"
           :model-value="String(litValue)"
-          label="写死的文本"
+          label="固定文本"
           size="sm"
           data-test="expr-lit-string"
           @update:model-value="writeLit"
@@ -333,7 +333,7 @@ function writeSep(sep: string): void {
         <DtNumberInput
           v-else
           :model-value="Number(litValue)"
-          label="写死的数"
+          label="固定数值"
           size="sm"
           :steppers="false"
           data-test="expr-lit-number"
@@ -410,8 +410,8 @@ function writeSep(sep: string): void {
           intent="danger"
           icon="trash"
           :disabled="args.length <= 1"
-          :aria-label="args.length <= 1 ? LAST_ARG : '删掉这一项'"
-          :title="args.length <= 1 ? LAST_ARG : '删掉这一项'"
+          :aria-label="args.length <= 1 ? LAST_ARG : '删除当前项'"
+          :title="args.length <= 1 ? LAST_ARG : '删除当前项'"
           :data-test="`expr-arg-remove-${order}`"
           @click="removeArg(order)"
         />
@@ -434,7 +434,7 @@ function writeSep(sep: string): void {
         label="分隔符"
         placeholder="· "
         size="sm"
-        hint="空格是有意义的，不会被去掉"
+        hint="保留文本首尾空格。"
         data-test="expr-sep"
         @update:model-value="writeSep"
       />

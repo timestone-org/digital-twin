@@ -137,7 +137,7 @@ function moveStop(index: number, delta: number): void {
 
       <template v-if="tint.mode === 'stops'">
         <p class="text-xs text-text-disabled">
-          自上而下取第一个命中的档：顺序就是优先级。区间是「下界含、上界不含」。
+          按列表顺序应用首条匹配规则。匹配区间包含下界，不包含上界。
         </p>
         <TintStopRow
           v-for="(stop, index) in tint.stops"
@@ -196,7 +196,7 @@ function moveStop(index: number, delta: number): void {
           @update:model-value="writeGradient({ to: $event })"
         />
         <p class="text-xs text-text-disabled">
-          值超出区间时按最近的那一端取色；上下端相等时恒取下端色。
+          数值超出范围时使用最近的边界颜色。上下限相等时，使用下限颜色。
         </p>
       </template>
 
@@ -206,13 +206,13 @@ function moveStop(index: number, delta: number): void {
         size="sm"
         placeholder="留空 = 退回常态色"
         :swatches="SWATCHES"
-        hint="一档都没命中、点位掉线或值不是数时用它。"
+        hint="规则未匹配、点位离线或读数非数值时使用该颜色。"
         @update:model-value="write({ fallback: $event })"
       />
     </template>
 
     <p v-else class="text-xs text-text-disabled">
-      关着时这个部件不取数，也不会在绑定页上占一行。
+      关闭后，该部件停止取数，绑定页也将隐藏相应配置。
     </p>
   </div>
 </template>

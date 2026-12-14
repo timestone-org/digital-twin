@@ -53,7 +53,7 @@ function commit(text: string): void {
     // 打字是连续输入：撤销栈按 (节点,字段) 并成一笔
     emit('update', parsed, true)
   } catch {
-    parseError.value = '不是合法的 JSON，这一次没有写回去'
+    parseError.value = 'JSON 格式无效，修改未应用。'
   }
 }
 </script>

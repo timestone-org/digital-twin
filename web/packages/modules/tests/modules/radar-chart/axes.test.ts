@@ -396,7 +396,7 @@ describe('签名与读屏摘要', () => {
     expect(ariaSummaryOf(config, views)).toBe(
       '多维雷达，本组共 3 根轴：能效 80分；达标率 90分；健康度 70分' +
         '；对比组：能效 70分；达标率 88分；健康度 76分' +
-        `；另有 1 根轴画不出来：清洁度（${AXIS_NOTES.badRange}）`,
+        `；另有 1 根指标轴无法显示：清洁度（${AXIS_NOTES.badRange}）`,
     )
   })
 
@@ -417,7 +417,7 @@ describe('签名与读屏摘要', () => {
     })
 
     expect(ariaSummaryOf(BASE, views)).toBe(
-      '多维雷达，一根轴都画不出来；另有 4 根轴画不出来：' +
+      '多维雷达，暂无可显示的指标轴；另有 4 根指标轴无法显示：' +
         `能效（${AXIS_NOTES.error}）、达标率（${AXIS_NOTES.error}）、` +
         `健康度（${AXIS_NOTES.error}）、清洁度（${AXIS_NOTES.error}）`,
     )

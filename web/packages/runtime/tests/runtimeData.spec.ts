@@ -47,7 +47,7 @@ function mountProbe(reader?: BindingValueReader) {
 
 describe('取数源的注入', () => {
   it('没装配时每条绑定都说得出为什么读不到', () => {
-    expect(mountProbe().get('.probe').text()).toBe('没有装配取数源')
+    expect(mountProbe().get('.probe').text()).toBe('未配置数据读取来源')
   })
 
   it('装配之后走应用壳那份读取器', () => {
@@ -59,6 +59,6 @@ describe('取数源的注入', () => {
   it('诚实空源本身就是一个可直接调用的读取器', () => {
     const slot = emptyRuntimeData().readBinding()(BINDING, {})
 
-    expect(slot).toEqual({ state: 'error', message: '没有装配取数源' })
+    expect(slot).toEqual({ state: 'error', message: '未配置数据读取来源' })
   })
 })

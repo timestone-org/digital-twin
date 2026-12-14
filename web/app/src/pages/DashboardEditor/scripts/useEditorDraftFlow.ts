@@ -78,7 +78,7 @@ async function offerRestore(
   const restore = await deps.confirm.ask({
     title: '恢复本地草稿',
     message:
-      '这张屏上次编辑时留有未保存的草稿（含页面设置与联动规则），要恢复吗？布局改动可用撤销退回。',
+      '检测到本地草稿，其中包含页面设置和联动规则。是否恢复草稿？恢复后的布局修改可通过「撤销」还原。',
     confirmText: '恢复',
     danger: false,
   })
@@ -111,8 +111,8 @@ function installLeaveGuard(ctx: DraftFlowCtx): void {
     return ctx.deps.confirm.ask({
       title: '离开编辑器',
       message:
-        '有未保存的改动。当前内容已存成本地草稿，回来时可选择恢复；直接离开不会保存到服务器。',
-      confirmText: '仍要离开',
+        '当前修改已保存在本地草稿中，尚未提交至服务器。再次打开编辑器时可选择恢复草稿。',
+      confirmText: '保留草稿并离开',
       danger: true,
     })
   })

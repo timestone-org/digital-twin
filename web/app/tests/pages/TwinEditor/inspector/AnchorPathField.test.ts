@@ -58,32 +58,34 @@ describe('不足两点', () => {
   it('一个点也没有时当场提示画不出来', () => {
     const wrapper = mountField([])
 
-    expect(wrapper.text()).toContain('画不出来')
+    expect(wrapper.text()).toContain('无法绘制能量流')
   })
 
   it('只有一个点时同样提示', () => {
     const wrapper = mountField(['a1'])
 
-    expect(wrapper.text()).toContain('画不出来')
+    expect(wrapper.text()).toContain('无法绘制能量流')
   })
 
   // ⚠ 紧挨着的同一站渲染层并成一个点：[甲, 甲] 画不出线，往返 [甲, 乙, 甲] 画得出
   it('紧挨着重复的同一站只算一个点', () => {
-    expect(mountField(['a1', 'a1']).text()).toContain('画不出来')
-    expect(mountField(['a1', 'a2', 'a1']).text()).not.toContain('画不出来')
+    expect(mountField(['a1', 'a1']).text()).toContain('无法绘制能量流')
+    expect(mountField(['a1', 'a2', 'a1']).text()).not.toContain(
+      '无法绘制能量流',
+    )
   })
 
   it('两个点就不再提示', () => {
     const wrapper = mountField(['a1', 'a2'])
 
-    expect(wrapper.text()).not.toContain('画不出来')
+    expect(wrapper.text()).not.toContain('无法绘制能量流')
   })
 
   it('悬空的那一段不算可解析的点', () => {
     const wrapper = mountField(['a1', 'ghost'])
 
     expect(wrapper.text()).toContain('找不到锚点 ghost')
-    expect(wrapper.text()).toContain('画不出来')
+    expect(wrapper.text()).toContain('无法绘制能量流')
   })
 })
 

@@ -117,7 +117,7 @@ function moveRow(at: number, delta: -1 | 1): void {
 <template>
   <div class="flex flex-col gap-2">
     <DtNotice v-if="itemSchema.length === 0" intent="info" icon="alert-circle">
-      「{{ field.label }}」没声明行内字段，改不了。
+      「{{ field.label }}」未定义行内字段，暂不支持编辑。
     </DtNotice>
     <ConfigArrayRow
       v-for="(entry, at) in rowEntries"
@@ -130,7 +130,7 @@ function moveRow(at: number, delta: -1 | 1): void {
           size="sm"
           variant="ghost"
           icon="arrow-up"
-          label="上移这一行"
+          label="上移数据行"
           :disabled="disabled || at === 0"
           @click="moveRow(at, -1)"
         />
@@ -138,7 +138,7 @@ function moveRow(at: number, delta: -1 | 1): void {
           size="sm"
           variant="ghost"
           icon="arrow-down"
-          label="下移这一行"
+          label="下移数据行"
           :disabled="disabled || at === rowEntries.length - 1"
           @click="moveRow(at, 1)"
         />
@@ -147,7 +147,7 @@ function moveRow(at: number, delta: -1 | 1): void {
           variant="ghost"
           intent="danger"
           icon="trash"
-          label="删除这一行"
+          label="删除数据行"
           :disabled="disabled || !canRemove"
           @click="removeRow(at)"
         />

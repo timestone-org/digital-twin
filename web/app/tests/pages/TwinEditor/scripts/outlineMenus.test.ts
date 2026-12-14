@@ -154,6 +154,6 @@ describe('夹头菜单', () => {
   })
 
   it('删除的文案写明不删里面的实体', () => {
-    expect(OUTLINE_FOLDER_MENU[1]?.label).toContain('不删里面的实体')
+    expect(OUTLINE_FOLDER_MENU[1]?.label).toContain('保留其中的对象')
   })
 })

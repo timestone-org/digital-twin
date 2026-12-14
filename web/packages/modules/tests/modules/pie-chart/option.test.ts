@@ -125,7 +125,7 @@ describe('扇区', () => {
     expect(asRecord(option.title)).toMatchObject({ left: '28%', text: '80' })
     expect(legend).toMatchObject({ orient: 'vertical', selectedMode: false })
     expect(call(legend.formatter, '光伏')).toContain('60kWh')
-    expect(call(legend.formatter, '储能（等首帧）')).toBe('等首帧 · 储能')
+    expect(call(legend.formatter, '储能（等待读数）')).toBe('等待读数 · 储能')
   })
 
   it('缺省、显式底部与关闭图例时保留原有平面几何', () => {
@@ -185,8 +185,8 @@ describe('扇区', () => {
 
     expect(data.map((item) => asRecord(item).name)).toEqual([
       '光伏',
-      '市电（等首帧）',
-      '储能（取不到）',
+      '市电（等待读数）',
+      '储能（读取失败）',
     ])
     expect(data.map((item) => asRecord(item).value)).toEqual([60, null, null])
   })
@@ -355,7 +355,7 @@ describe('两处相反的转义口径', () => {
     expect(call(label.formatter, { dataIndex: 1 })).toBe('市电\n30kWh · 30%')
     expect(call(label.formatter, { dataIndex: 0 })).toBe('')
     expect(call(asRecord(option.tooltip).formatter, { dataIndex: 0 })).toBe(
-      '光伏（取不到）',
+      '光伏（读取失败）',
     )
   })
 
@@ -375,8 +375,8 @@ describe('图例是逐片状态的唯一承载面', () => {
 
     expect(data.map((item) => item.name)).toEqual([
       '光伏',
-      '市电（等首帧）',
-      '储能（取不到）',
+      '市电（等待读数）',
+      '储能（读取失败）',
     ])
     expect(data.map((item) => asRecord(item.textStyle).color)).toEqual([
       'tone-text',

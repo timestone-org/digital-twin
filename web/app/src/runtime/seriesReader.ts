@@ -27,7 +27,7 @@ import {
 import { readPointSeries, type PointSeriesRequest } from '@/api/pointSeries'
 
 /** 两支都认不出来时说的那句。 */
-const UNKNOWN_DETAIL = '认不出这条取数说明要问点位归档还是台账列'
+const UNKNOWN_DETAIL = '无法确定数据来源，请检查点位历史或台账列配置。'
 
 /** 一批一条时占位的槽键：单条口自己一问一答，不经过回填。 */
 const ONE_SLOT = 'one'
@@ -114,7 +114,7 @@ export async function fetchDatasetSeries(
     // 自己的 `assertQuery` 那一关就先被挡下了
     throw new DataSourceError(
       'fetch-failed',
-      outcome?.message ?? '台账取数没有回这一条',
+      outcome?.message ?? '台账未返回该项数据',
     )
   }
   return {

@@ -71,7 +71,7 @@ function close(): void {
   <DtModal
     :model-value="open"
     title="编辑样式"
-    description="左边改、右边看：变体与状态得切到那一档上才看得见效果。"
+    description="在左侧编辑样式，在右侧查看预览。请切换到对应的变体和状态，核对显示效果。"
     width="60rem"
     layer="confirm"
     data-test="style-wizard"
@@ -103,8 +103,8 @@ function close(): void {
           v-else
           size="inline"
           icon="palette"
-          title="这份样式已经不在了"
-          hint="它可能刚被删掉。"
+          title="未找到指定样式"
+          hint="该样式可能已被删除，请重新选择。"
           data-test="style-wizard-empty"
         />
       </div>

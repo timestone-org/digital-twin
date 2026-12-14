@@ -49,13 +49,13 @@ describe('dropped-node', () => {
       {
         level: 'error',
         code: 'dropped-node',
-        message: '这个节点没有可用的 id，整条会被丢掉',
+        message: '节点缺少有效 ID，将忽略此节点。',
         at: 'nodes[0]',
       },
       {
         level: 'error',
         code: 'dropped-node',
-        message: '节点 id n1 与前面某个节点重复，后来的这条会被丢掉',
+        message: '节点 ID n1 重复，仅保留首个节点。',
         at: 'nodes[2]',
       },
     ])
@@ -88,13 +88,14 @@ describe('dropped-edge', () => {
       {
         level: 'error',
         code: 'dropped-edge',
-        message: '起点指向的节点 n-gone 不在文档里，整条连线会被丢掉',
+        message: '起点指向的节点 n-gone 不存在于当前文档中，将忽略此连线。',
         at: 'edges[0]',
       },
       {
         level: 'error',
         code: 'dropped-edge',
-        message: '终点指向的节点 n-also-gone 不在文档里，整条连线会被丢掉',
+        message:
+          '终点指向的节点 n-also-gone 不存在于当前文档中，将忽略此连线。',
         at: 'edges[1]',
       },
     ])
@@ -115,9 +116,9 @@ describe('dropped-edge', () => {
         (one) => one.message,
       ),
     ).toEqual([
-      '起点没有指向任何节点，整条连线会被丢掉',
-      '这条连线没有可用的 id，整条连线会被丢掉',
-      '这一条不是一个对象，整条连线会被丢掉',
+      '起点未指定目标节点，将忽略此连线。',
+      '连线缺少有效 ID，将忽略此连线。',
+      '连线配置必须为对象，将忽略此连线。',
     ])
   })
 
@@ -134,7 +135,7 @@ describe('dropped-edge', () => {
       {
         level: 'error',
         code: 'dropped-edge',
-        message: '连线 id e1 与前面某条连线重复，后来的这条会被丢掉',
+        message: '连线 ID e1 重复，仅保留首条连线。',
         at: 'edges[1]',
       },
     ])
@@ -158,16 +159,16 @@ describe('dropped-mark', () => {
         message: one.message,
       })),
     ).toEqual([
-      { at: 'marks[0]', message: '这条标注没有可用的 id，整条会被丢掉' },
+      { at: 'marks[0]', message: '标注缺少有效 ID，将忽略此标注。' },
       {
         at: 'marks[1]',
-        message: '这条标注的 kind 不在 rect / line / text 三档内，整条会被丢掉',
+        message: '标注类型不在支持范围内（rect / line / text），将忽略此标注。',
       },
       {
         at: 'marks[3]',
-        message: '标注 id m2 与前面某条标注重复，后来的这条会被丢掉',
+        message: '标注 ID m2 重复，仅保留首条标注。',
       },
-      { at: 'marks[4]', message: '这条标注没有可用的 id，整条会被丢掉' },
+      { at: 'marks[4]', message: '标注缺少有效 ID，将忽略此标注。' },
     ])
   })
 })
@@ -193,20 +194,20 @@ describe('dropped-prim', () => {
       {
         level: 'error',
         code: 'dropped-prim',
-        message: '图元 id __root 与同层前面的重复，后来的这一枝会被丢掉',
+        message: '同层图元 ID __root 重复，仅保留首个图元及其子树。',
         at: 'styles[0].prims[1]',
       },
       {
         level: 'error',
         code: 'dropped-prim',
-        message: '这个图元没有可用的 id，它连同子树会被丢掉',
+        message: '图元缺少有效 ID，将忽略此图元及其子树。',
         at: 'styles[0].prims[0].children[0]',
       },
       {
         level: 'error',
         code: 'dropped-prim',
         message:
-          '这个图元的 kind 不在 box / vec / ico / txt 四档内，它连同子树会被丢掉',
+          '图元类型不在支持范围内（box / vec / ico / txt），将忽略此图元及其子树。',
         at: 'styles[0].prims[0].children[1]',
       },
     ])
@@ -235,7 +236,7 @@ describe('prim-too-deep', () => {
       {
         level: 'error',
         code: 'prim-too-deep',
-        message: `图元树深度超过上限 ${TWIN_2D_MAX_PRIM_DEPTH}，这一层连同它的子树会被截断丢掉`,
+        message: `图元树深度超过 ${TWIN_2D_MAX_PRIM_DEPTH} 层，超限层及其子树将被移除。`,
         at: `styles[0].prims[0]${children}`,
       },
     ])
@@ -262,7 +263,7 @@ describe('prim-too-deep', () => {
       {
         level: 'error',
         code: 'prim-too-deep',
-        message: `图元树深度超过上限 ${TWIN_2D_MAX_PRIM_DEPTH}，这一层连同它的子树会被截断丢掉`,
+        message: `图元树深度超过 ${TWIN_2D_MAX_PRIM_DEPTH} 层，超限层及其子树将被移除。`,
         at: `styles[0].prims[0]${children}`,
       },
     ])
@@ -288,13 +289,13 @@ describe('dangling-sprite', () => {
       {
         level: 'error',
         code: 'dangling-sprite',
-        message: '内置图标集里没有 ico-nope，这个图标会整个消失',
+        message: '内置图标集中未找到 ico-nope，无法显示该图标。',
         at: 'nodes[0].layers[0].src.id',
       },
       {
         level: 'error',
         code: 'dangling-sprite',
-        message: '这枚图标没写 sprite id，图标会整个消失',
+        message: '图标缺少 sprite ID，无法显示。',
         at: 'nodes[0].layers[1].src.id',
       },
     ])
@@ -334,13 +335,13 @@ describe('dropped-slot 与 dropped-port', () => {
       {
         level: 'error',
         code: 'dropped-slot',
-        message: '这个槽位没有可用的 key，整条会被丢掉',
+        message: '槽位缺少有效标识，将忽略此槽位。',
         at: 'styles[0].slots[0]',
       },
       {
         level: 'error',
         code: 'dropped-slot',
-        message: '槽位 key s1 与前面某个槽位重复，后来的这条会被丢掉',
+        message: '槽位标识 s1 重复，仅保留首个槽位。',
         at: 'styles[0].slots[2]',
       },
     ])
@@ -348,13 +349,13 @@ describe('dropped-slot 与 dropped-port', () => {
       {
         level: 'error',
         code: 'dropped-port',
-        message: '这个端口没有可用的 id，整条会被丢掉',
+        message: '端口缺少有效 ID，将忽略此端口。',
         at: 'styles[0].ports[0]',
       },
       {
         level: 'error',
         code: 'dropped-port',
-        message: '端口 id p1 与前面某个端口重复，后来的这条会被丢掉',
+        message: '端口 ID p1 重复，仅保留首个端口。',
         at: 'styles[0].ports[2]',
       },
     ])
@@ -395,15 +396,15 @@ describe('dropped-variant', () => {
     ).toEqual([
       {
         at: 'styles[0].variants[0]',
-        message: '这条变体没有可用的 id，整条会被丢掉',
+        message: '变体缺少有效 ID，将忽略此变体。',
       },
       {
         at: 'styles[0].variants[1]',
-        message: '这条变体的触发条件不合法，整条会被丢掉',
+        message: '变体触发条件无效，将忽略此变体。',
       },
       {
         at: 'styles[0].variants[3]',
-        message: '变体 id v2 与前面某条变体重复，后来的这条会被丢掉',
+        message: '变体 ID v2 重复，仅保留首个变体。',
       },
     ])
   })

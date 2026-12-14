@@ -134,7 +134,7 @@ describe('长度与几何', () => {
 
 describe('多遍描边', () => {
   it('一遍都没有时写明落盘会补一遍缺省', () => {
-    expect(mountField(marker()).text()).toContain('2px 的缺省描边')
+    expect(mountField(marker()).text()).toContain('2 px 的默认描边')
   })
 
   it('新增一遍写回整份符号', async () => {

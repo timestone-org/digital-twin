@@ -57,7 +57,7 @@ const DAY_POINTS_FIELD = 'seriesPoints'
 export const CALENDAR_EMPTY_TEXT = '暂无数据'
 
 /** 配了来源、却一天读数都没取到时的那一句开头。 */
-export const CALENDAR_BLANK_TEXT = '一天的读数都没取到'
+export const CALENDAR_BLANK_TEXT = '所选时段内未获取到日读数'
 
 /**
  * 这一页压根没装历史取数时的那一句。
@@ -87,9 +87,9 @@ const UNNAMED_SUFFIX = ' 张'
  * 看着一模一样。
  */
 export const METRIC_NOTES = {
-  pending: '等首帧',
-  error: '取不到',
-  empty: '窗内一天都没有',
+  pending: '等待读数',
+  error: '读取失败',
+  empty: '所选时段无记录',
 } as const
 
 /**
@@ -97,7 +97,7 @@ export const METRIC_NOTES = {
  * @param zone 配置里写的那个串
  */
 export function timezoneFaultText(zone: string): string {
-  return `时区「${zone}」认不出来，日界算不了`
+  return `无法识别时区「${zone}」，无法确定每日起止时间。`
 }
 
 /**
@@ -106,7 +106,7 @@ export function timezoneFaultText(zone: string): string {
  * @param last 取回的最晚那一天
  */
 export function truncatedNote(first: string, last: string): string {
-  return `只到 ${first} 至 ${last}，此外的日期没取回`
+  return `仅获取 ${first} 至 ${last} 的数据，其余日期未返回`
 }
 
 /** 日期串按 `YYYY-MM-DD` 拼，年月串取它的前 7 个字符。 */
@@ -670,7 +670,7 @@ export function ariaSummaryOf(views: readonly MetricView[]): string {
   )
   const head =
     drawn.length === 0
-      ? '日历热力，一天的读数都没取到'
+      ? '日历热力，所选时段内未获取到日读数'
       : `日历热力，共 ${String(drawn.length)} 张：${parts.join('；')}`
   if (blank.length === 0) return head
   return `${head}；另有 ${String(blank.length)} 张没有读数：${blank.map(reasonLine).join('、')}`

@@ -156,7 +156,7 @@ async function checkArray(field: ConfigField): Promise<void> {
     const added = wrapper.emitted('update')?.at(-1)
     expect(added).toEqual([[...rows, {}], false])
     await wrapper.setProps({ value: added?.[0] })
-    const buttons = wrapper.findAll('button[aria-label="删除这一行"]')
+    const buttons = wrapper.findAll('button[aria-label="删除数据行"]')
     expect(buttons).toHaveLength(rows.length + 1)
     await buttons.at(-1)?.trigger('click')
     expect(wrapper.emitted('update')?.at(-1)).toEqual([rows, false])

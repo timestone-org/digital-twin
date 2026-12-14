@@ -391,7 +391,7 @@ describe('照抄绑定', () => {
 
     expect(plan.copied).toEqual([])
     expect(plan.skipped).toEqual([
-      { from_field_key: SOURCE.fieldKey, reason: '目标处没有同名的行' },
+      { from_field_key: SOURCE.fieldKey, reason: '目标中未找到同名数据行。' },
     ])
     expect(write).not.toHaveBeenCalled()
     expect(writeMany).not.toHaveBeenCalled()

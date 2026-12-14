@@ -1417,7 +1417,7 @@ describe('§7.6 shape=square / text（5 件）', () => {
     expect(dangling[0]?.level).toBe('error')
     // ⚠ 并没有一份兜底样式：说「落到兜底样式」会让人照着去找一个不存在的东西
     expect(dangling[0]?.message.includes('__fallback')).toBe(false)
-    expect(dangling[0]?.message.includes('不会显示')).toBe(true)
+    expect(dangling[0]?.message.includes('无法显示')).toBe(true)
   })
 })
 

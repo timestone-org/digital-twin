@@ -244,7 +244,7 @@ function writeTransition(transition: Twin2dTransition | null): void {
       </div>
       <DtCheckbox
         :model-value="modelValue.hidden"
-        label="藏起这一枝"
+        label="隐藏当前分支"
         data-test="base-hidden"
         @update:model-value="write({ hidden: $event })"
       />
@@ -287,7 +287,7 @@ function writeTransition(transition: Twin2dTransition | null): void {
           :model-value="origin"
           label="变换基点"
           placeholder="50% 50%"
-          hint="旋转与缩放共用这个基点"
+          hint="旋转与缩放使用同一基点。"
           size="sm"
           data-test="base-origin"
           @update:model-value="writeOrigin"

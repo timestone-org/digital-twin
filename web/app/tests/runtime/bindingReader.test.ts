@@ -93,7 +93,7 @@ describe('实时点位', () => {
   it('还没挑点位时说清楚，而不是永远等首帧', () => {
     const slot = readerOf({})(binding({ sourceKind: 'opcua' }), {})
 
-    expect(slot).toEqual({ state: 'error', message: '实时绑定还没挑点位' })
+    expect(slot).toEqual({ state: 'error', message: '实时绑定尚未选择点位' })
   })
 })
 

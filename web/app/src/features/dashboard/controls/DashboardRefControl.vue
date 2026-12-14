@@ -85,7 +85,7 @@ watch(
   />
   <div v-else class="flex flex-col gap-1">
     <DtNotice intent="warning" icon="alert-triangle">
-      取不到大屏列表，这里只能手填大屏 id。
+      大屏列表加载失败，请手动输入大屏 ID。
     </DtNotice>
     <DtInput
       :id="controlId"

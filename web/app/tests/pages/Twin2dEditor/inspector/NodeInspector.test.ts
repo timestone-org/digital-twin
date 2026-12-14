@@ -224,11 +224,11 @@ describe('身份与样式', () => {
   it('样式悬空时明说图上画不出它', () => {
     const wrapper = mountInspector(nodeOf('n2'))
 
-    expect(wrapper.text()).toContain('不在册')
+    expect(wrapper.text()).toContain('不存在')
   })
 
   it('样式在册时不报那一句', () => {
-    expect(mountInspector(N1).text()).not.toContain('不在册')
+    expect(mountInspector(N1).text()).not.toContain('不存在')
   })
 
   // ⚠ 右栏画着一个已经被删掉的东西时，改哪一项都不该写回去

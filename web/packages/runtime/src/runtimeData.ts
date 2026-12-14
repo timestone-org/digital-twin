@@ -49,7 +49,7 @@ export const RUNTIME_DATA_KEY: InjectionKey<RuntimeDataSource> =
 /** 没装配取数源时每条绑定的结果。取不到就说取不到，不静默留白。 */
 const UNWIRED: BindingSlot = {
   state: 'error',
-  message: '没有装配取数源',
+  message: '未配置数据读取来源',
 }
 
 /**

@@ -114,7 +114,7 @@ describe('三层上限', () => {
     const wrapper = mountEditor(LIT, TWIN_2D_MAX_EXPR_DEPTH - 1)
 
     expect(wrapper.find('[data-test="expr-leaf-hint"]').text()).toContain(
-      '算式最多三层',
+      '表达式最多嵌套 3 层',
     )
   })
 
@@ -139,7 +139,7 @@ describe('三层上限', () => {
     const wrapper = mountEditor(LIT, TWIN_2D_MAX_EXPR_DEPTH)
 
     expect(wrapper.find('[data-test="expr-too-deep"]').text()).toContain(
-      '超过了三层上限',
+      '超过 3 层嵌套上限',
     )
     expect(wrapper.find('[data-test="expr-kind"]').exists()).toBe(false)
   })
@@ -168,7 +168,7 @@ describe('比值', () => {
     })
 
     expect(wrapper.find('[data-test="expr-den-hint"]').text()).toContain(
-      '分母 ≤ 0 时整式取空值',
+      '分母小于或等于 0 时返回空值',
     )
   })
 
@@ -182,7 +182,7 @@ describe('比值', () => {
     })
 
     expect(wrapper.find('[data-test="expr-den-hint"]').text()).toContain(
-      '永远取不到值',
+      '始终返回空值',
     )
   })
 
@@ -248,7 +248,7 @@ describe('列表三档', () => {
     const remove = wrapper.find('[data-test="expr-arg-remove-0"]')
 
     expect(remove.attributes('disabled')).toBeDefined()
-    expect(remove.attributes('title')).toContain('至少留一项')
+    expect(remove.attributes('title')).toContain('至少保留一项')
   })
 
   it('改某一项只动那一项', () => {
@@ -289,7 +289,7 @@ describe('两种叶子', () => {
   it('空槽键当场标红', () => {
     const wrapper = mountEditor({ kind: 'slot', slot: '  ' })
 
-    expect(wrapper.text()).toContain('整条丢弃')
+    expect(wrapper.text()).toContain('保存时将移除此表达式')
   })
 
   it('槽键写回', async () => {

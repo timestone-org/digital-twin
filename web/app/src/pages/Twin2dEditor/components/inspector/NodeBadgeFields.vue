@@ -60,7 +60,7 @@ function setShape(value: string): void {
       :model-value="badge"
       label="角标"
       placeholder="留空 = 不画角标"
-      hint="有字才画；形状与底色只管它长什么样"
+      hint="仅在填写文字后显示。形状和背景色只影响外观。"
       size="sm"
       data-test="node-badge"
       @update:model-value="emit('update', { badge: $event }, 'badge')"

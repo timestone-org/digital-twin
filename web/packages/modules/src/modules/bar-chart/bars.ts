@@ -61,7 +61,7 @@ export const BAR_EMPTY_TEXT = '暂无数据'
  * ⚠ 与通用的「暂无数据」分开：公开大屏根本不装历史取数（`PublicDashboard` 明令
  * 不装 history provider），那不是现场没数据，而是这一档在公开屏上就取不到。
  */
-export const BAR_HISTORY_EMPTY_TEXT = '取不到历史序列（公开大屏不提供历史数据）'
+export const BAR_HISTORY_EMPTY_TEXT = '历史序列不可用（公开大屏不提供历史数据）'
 
 /**
  * 应用壳里那份**同步**读取器对序列类来源的拒绝原文。
@@ -84,8 +84,8 @@ const UNNAMED_SUFFIX = ' 行'
  * 带回来，取数侧说不出方向时才退回通用的那一句。
  */
 export const BAR_NOTES = {
-  pending: '等首帧',
-  error: '取不到',
+  pending: '等待读数',
+  error: '读取失败',
   empty: '窗内无数据',
   early: '早段未取全',
   late: '晚段未取全',
@@ -644,7 +644,7 @@ export function ariaSummaryOf(
   })
   const head =
     drawn.length === 0
-      ? '对比柱图，一根柱都画不出来'
+      ? '对比柱图，暂无可显示的柱形'
       : `对比柱图，共 ${String(drawn.length)} 组、${String(view.categories.length)} 个类目：${parts.join('；')}`
   if (blank.length === 0) return head
   const names = blank.map((series) => series.legendName).join('、')

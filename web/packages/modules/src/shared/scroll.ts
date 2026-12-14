@@ -29,7 +29,7 @@ export function scrollConfigFields(
       type: 'boolean',
       default: true,
       span: 'half',
-      help: '内容超出时慢速垂直滚动；关掉改为原生滚动条手动滚。',
+      help: '内容溢出时自动缓慢向上滚动。关闭后可使用滚动条手动浏览。',
       ...section,
     },
     {

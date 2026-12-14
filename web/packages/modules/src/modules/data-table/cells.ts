@@ -61,7 +61,7 @@ export { TABLE_RULES_KEY } from './rules'
 export const TABLE_EMPTY_TEXT = '暂无数据'
 
 /** 一列都没启用时的那一句：行配好了也画不出任何一格。 */
-export const TABLE_NO_COLUMN_TEXT = '一列都没启用，先在「列」里挑一个列键'
+export const TABLE_NO_COLUMN_TEXT = '请在「列」中选择列键，至少启用一列。'
 
 /** 没起名的那一行在表头列里的称呼。 */
 const UNNAMED_PREFIX = '第 '

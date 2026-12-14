@@ -148,7 +148,7 @@ describe('取不到候选', () => {
   it('没人下发项目时显式说出来，并留一个手填框', () => {
     const wrapper = mountRef(null, 'd-7')
 
-    expect(wrapper.text()).toContain('取不到大屏列表')
+    expect(wrapper.text()).toContain('大屏列表加载失败')
     expect(wrapper.findComponent(DtSelect).exists()).toBe(false)
     expect(vi.mocked(listDashboards)).not.toHaveBeenCalled()
   })
@@ -159,7 +159,7 @@ describe('取不到候选', () => {
     const wrapper = mountRef(ref('p-1'))
     await flushPromises()
 
-    expect(wrapper.text()).toContain('取不到大屏列表')
+    expect(wrapper.text()).toContain('大屏列表加载失败')
     expect(wrapper.findComponent(DtSelect).exists()).toBe(false)
   })
 

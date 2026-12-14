@@ -80,7 +80,7 @@ describe('解析失败', () => {
     await wrapper.find('textarea').setValue('{ 坏掉的 json')
 
     expect(wrapper.emitted('update')).toBeUndefined()
-    expect(wrapper.text()).toContain('不是合法的 JSON')
+    expect(wrapper.text()).toContain('JSON 格式无效')
   })
 
   it('错误画成红态，不混在普通提示里', async () => {

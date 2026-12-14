@@ -119,7 +119,7 @@ describe('改键', () => {
     const box = wrapper.find('[data-test="slot-key-heat"]')
 
     await box.setValue('plan')
-    expect(wrapper.text()).toContain('已经被另一个槽位占着')
+    expect(wrapper.text()).toContain('槽位标识已被占用')
 
     await box.trigger('focusout')
     expect(wrapper.emitted('update:modelValue')).toBeUndefined()

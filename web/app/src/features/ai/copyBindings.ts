@@ -66,11 +66,11 @@ export interface CopyPlanInput {
   isDryRun: boolean
 }
 
-const AMBIGUOUS_SOURCE = '源这一侧有多行同名，认不出该抄哪一行'
-const AMBIGUOUS_TARGET = '目标那一侧有多行同名，认不出该抄给哪一行'
-const NO_LABEL = '这一行没有名字，按名字对不上'
-const NO_MATCH_LABEL = '目标处没有同名的行'
-const NO_MATCH_INDEX = '目标处这个槽没有第这么多行'
+const AMBIGUOUS_SOURCE = '来源中存在同名数据行，无法确定复制来源。'
+const AMBIGUOUS_TARGET = '目标中存在同名数据行，无法确定复制位置。'
+const NO_LABEL = '当前行缺少名称，无法按名称匹配。'
+const NO_MATCH_LABEL = '目标中未找到同名数据行。'
+const NO_MATCH_INDEX = '目标槽位的行数不足，无法按位置匹配。'
 
 /** 按名字对齐时的键。 */
 function labelKeyOf(row: BindingRowInput): string {
@@ -209,7 +209,7 @@ export function copyMatchOf(given: unknown): CopyMatch {
   const found = COPY_MATCHES.find((one) => one === given)
   if (found === undefined) {
     const named = typeof given === 'string' ? given : '这个'
-    throw new Error(`match 只认 by_label 与 by_index，不认识 ${named}`)
+    throw new Error(`match 仅支持 by_label 和 by_index，当前值为 ${named}`)
   }
   return found
 }

@@ -93,8 +93,8 @@ const DEFAULT_PRECISION = 2
  * 会让人按错的方向去读那条曲线，而曲线本身完全合法。
  */
 export const SERIES_NOTES = {
-  pending: '等首帧',
-  error: '取不到',
+  pending: '等待读数',
+  error: '读取失败',
   empty: '窗内无数据',
   early: '早段未取全',
   late: '晚段未取全',
@@ -506,11 +506,11 @@ export function ariaSummaryOf(views: readonly SeriesView[]): string {
   )
   const head =
     drawn.length === 0
-      ? '趋势曲线，一条都画不出来'
+      ? '趋势曲线，暂无可绘制的曲线'
       : `趋势曲线，共 ${String(drawn.length)} 条：${parts.join('；')}`
   if (blank.length === 0) return head
   const names = blank.map((view) => view.legendName).join('、')
-  return `${head}；另有 ${String(blank.length)} 条没有画出来：${names}`
+  return `${head}；另有 ${String(blank.length)} 条曲线未显示：${names}`
 }
 
 /**

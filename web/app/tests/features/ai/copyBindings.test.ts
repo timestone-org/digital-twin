@@ -85,8 +85,14 @@ describe('按名字对齐', () => {
       'itemValues[0].value',
     ])
     expect(found.skipped).toEqual([
-      { from_field_key: 'itemValues[1].value', reason: '目标处没有同名的行' },
-      { from_field_key: 'itemValues[2].value', reason: '目标处没有同名的行' },
+      {
+        from_field_key: 'itemValues[1].value',
+        reason: '目标中未找到同名数据行。',
+      },
+      {
+        from_field_key: 'itemValues[2].value',
+        reason: '目标中未找到同名数据行。',
+      },
     ])
   })
 
@@ -97,7 +103,7 @@ describe('按名字对齐', () => {
     })
     expect(found.copied).toEqual([])
     expect(found.skipped[0]?.reason).toBe(
-      '目标那一侧有多行同名，认不出该抄给哪一行',
+      '目标中存在同名数据行，无法确定复制位置。',
     )
   })
 
@@ -117,7 +123,7 @@ describe('按名字对齐', () => {
     expect(found.copied).toEqual([])
     expect(found.skipped).toHaveLength(2)
     expect(found.skipped[0]?.reason).toBe(
-      '源这一侧有多行同名，认不出该抄哪一行',
+      '来源中存在同名数据行，无法确定复制来源。',
     )
   })
 
@@ -145,7 +151,7 @@ describe('按名字对齐', () => {
       match: 'by_label',
       isDryRun: false,
     })
-    expect(found.skipped[0]?.reason).toBe('这一行没有名字，按名字对不上')
+    expect(found.skipped[0]?.reason).toBe('当前行缺少名称，无法按名称匹配。')
   })
 })
 
@@ -191,7 +197,9 @@ describe('按行号对齐', () => {
       isDryRun: false,
     })
     expect(found.copied).toEqual([])
-    expect(found.skipped[0]?.reason).toBe('目标处这个槽没有第这么多行')
+    expect(found.skipped[0]?.reason).toBe(
+      '目标槽位的行数不足，无法按位置匹配。',
+    )
   })
 })
 

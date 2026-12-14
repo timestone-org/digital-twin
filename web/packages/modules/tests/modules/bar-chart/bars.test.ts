@@ -599,7 +599,7 @@ describe('读屏摘要', () => {
   it('一格都画不出来时说清「一根柱都画不出来」', () => {
     const view = liveView(BASE_CONFIG, [30], ['error'])
 
-    expect(ariaSummaryOf({}, view)).toContain('一根柱都画不出来')
+    expect(ariaSummaryOf({}, view)).toContain('暂无可显示的柱形')
   })
 })
 

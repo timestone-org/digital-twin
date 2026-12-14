@@ -292,7 +292,7 @@ describe('2D 台账标量的页面一致性', () => {
     await vi.advanceTimersByTimeAsync(60000)
 
     expect(wrapper.get('.t2-node').text()).toBe('--')
-    expect(wrapper.text()).toContain('1 个读数取不到')
+    expect(wrapper.text()).toContain('1 个读数获取失败')
     expect(wrapper.text()).not.toContain('数据可能过期')
   })
 

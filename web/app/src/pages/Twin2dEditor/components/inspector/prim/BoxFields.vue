@@ -215,7 +215,7 @@ function writePad(seat: number, value: number): void {
       <h4 class="text-xs font-medium text-text-secondary">填充</h4>
       <FillList
         :model-value="modelValue.fills"
-        hint="没有填充层 = 透明底"
+        hint="未设置填充层时，背景透明。"
         data-test="box-fills"
         @update:model-value="write({ fills: $event })"
       />
@@ -236,7 +236,7 @@ function writePad(seat: number, value: number): void {
       <h4 class="text-xs font-medium text-text-secondary">阴影</h4>
       <ShadowList
         :model-value="modelValue.shadows"
-        hint="没有阴影层 = 不投影"
+        hint="未设置阴影层时，不显示阴影。"
         data-test="box-shadows"
         @update:model-value="write({ shadows: $event })"
       />
@@ -257,7 +257,7 @@ function writePad(seat: number, value: number): void {
       />
       <DtCheckbox
         :model-value="modelValue.clip"
-        label="裁掉超出这只盒的部分"
+        label="裁剪超出容器的内容"
         data-test="box-clip"
         @update:model-value="write({ clip: $event })"
       />

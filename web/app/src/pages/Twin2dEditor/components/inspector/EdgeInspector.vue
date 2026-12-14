@@ -371,14 +371,14 @@ function writeWaypoint(
           :model-value="item.end.portId"
           :options="item.ports"
           label="端口"
-          help="钉在周长参数上时，端点优先使用沿边位置。关闭钉住后使用所选端口；自动档或端口缺失时，线端落在朝向对方节点的轮廓上。"
+          help="启用时，端点固定在指定的轮廓位置。关闭后使用所选端口。若选择自动定位或端口不存在，端点将位于朝向另一节点的轮廓上。"
           size="sm"
           :data-test="`edge-port-${item.key}`"
           @update:model-value="writeEnd(item.key, { portId: $event })"
         />
         <DtSwitch
           :model-value="item.end.t !== null"
-          label="钉在周长参数上"
+          label="固定轮廓位置"
           size="sm"
           :data-test="`edge-pin-${item.key}`"
           @update:model-value="pinPerim(item.key, $event)"
@@ -437,8 +437,8 @@ function writeWaypoint(
           variant="ghost"
           intent="danger"
           icon="trash"
-          aria-label="删除这个拐点"
-          title="删除这个拐点"
+          aria-label="删除拐点"
+          title="删除拐点"
           :data-test="`edge-wp-remove-${order}`"
           @click="dropWaypoint(order)"
         />

@@ -56,7 +56,7 @@ describe('开关', () => {
   it('关着时不显示任何档位，只说清它不取数', () => {
     const wrapper = mountFields(null)
 
-    expect(wrapper.text()).toContain('不取数')
+    expect(wrapper.text()).toContain('停止取数')
     expect(wrapper.findAll('[aria-label="命中方式"]')).toHaveLength(0)
   })
 
@@ -140,8 +140,8 @@ describe('档位表', () => {
   it('把顺序与含不含边界写在面板上', () => {
     const wrapper = mountFields(TWO_STOPS)
 
-    expect(wrapper.text()).toContain('自上而下取第一个命中的档')
-    expect(wrapper.text()).toContain('下界含、上界不含')
+    expect(wrapper.text()).toContain('按列表顺序应用首条匹配规则')
+    expect(wrapper.text()).toContain('包含下界，不包含上界')
   })
 })
 

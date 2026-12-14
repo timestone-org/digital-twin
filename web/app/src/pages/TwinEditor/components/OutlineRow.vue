@@ -111,7 +111,7 @@ function onMenu(item: DtMenuItem): void {
       <span
         v-if="row.flagged"
         class="h-1.5 w-1.5 shrink-0 rounded-full bg-state-danger"
-        title="这一项有配置问题"
+        title="当前配置存在问题"
         data-test="row-flag"
       />
     </button>

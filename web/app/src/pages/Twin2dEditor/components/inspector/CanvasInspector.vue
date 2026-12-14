@@ -198,7 +198,7 @@ function writeGrid(next: number | undefined): void {
         @update:model-value="writeGrid"
       />
       <p class="text-xs text-text-disabled">
-        网格步长也是吸附的步长，关掉显示不影响吸附。
+        网格间距同时决定吸附步长。隐藏网格不影响吸附功能。
       </p>
     </section>
 

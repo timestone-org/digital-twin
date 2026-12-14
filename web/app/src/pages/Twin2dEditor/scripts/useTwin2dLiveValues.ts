@@ -43,8 +43,8 @@ export const TWIN_2D_LIVE_STATE_TEXT: Readonly<
   Record<Twin2dLiveState, string>
 > = {
   unwired: '还不知道是哪张大屏，订不到实时读数',
-  idle: '这张图没有绑实时点位',
-  waiting: '已绑点位，还没收到读数：未保存的绑定不会有推送',
+  idle: '当前图未绑定实时点位',
+  waiting: '暂未收到点位读数。新增绑定需保存后才能接收实时推送。',
   live: '实时读数在推',
   degraded: '部分点位读数陈旧或不可用',
 }

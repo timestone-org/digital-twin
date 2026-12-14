@@ -51,9 +51,9 @@ export function useSubEditorEntry(
 
     if (deps.isDirty()) {
       const go = await deps.confirm.ask({
-        title: '先保存当前改动',
+        title: '保存后打开编辑器',
         message:
-          '要打开的那一页会直接保存到服务器。为免这里未保存的改动丢失，先保存一次再打开。',
+          '目标编辑器将直接保存到服务器。为避免丢失当前修改，请先保存大屏。',
         confirmText: '保存并打开',
         danger: false,
       })

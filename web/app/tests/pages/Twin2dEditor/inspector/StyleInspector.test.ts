@@ -172,7 +172,9 @@ describe('来路', () => {
   it('内置那一份在面上说清「改一项就落一份覆盖」', () => {
     const wrapper = mountBuiltin()
 
-    expect(wrapper.get('[data-test="style-builtin"]').text()).toContain('覆盖')
+    expect(wrapper.get('[data-test="style-builtin"]').text()).toContain(
+      '内置样式库保持不变',
+    )
   })
 
   it('内置那一份还没被覆盖过，所以不给「恢复内置」', () => {
@@ -186,7 +188,7 @@ describe('来路', () => {
 
     expect(wrapper.find('[data-test="style-restore"]').exists()).toBe(true)
     expect(wrapper.get('[data-test="style-override"]').text()).toContain(
-      '这张图',
+      '仅对当前图生效',
     )
   })
 
@@ -195,7 +197,9 @@ describe('来路', () => {
     const wrapper = mountOwn()
 
     expect(wrapper.find('[data-test="style-restore"]').exists()).toBe(false)
-    expect(wrapper.get('[data-test="style-custom"]').text()).toContain('自建')
+    expect(wrapper.get('[data-test="style-custom"]').text()).toContain(
+      '自定义样式',
+    )
   })
 
   // ⚠ 写死内置数据的话，预置库将来升级就再也修不到这张图

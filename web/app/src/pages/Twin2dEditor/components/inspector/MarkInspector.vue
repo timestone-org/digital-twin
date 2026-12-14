@@ -444,7 +444,7 @@ function writeWeight(raw: string): void {
         @update:model-value="writeZOrder"
       />
       <p class="text-xs text-text-disabled">
-        标注分成节点层上下两摞，这一档决定它落在哪一摞；同一摞里的先后由层序命令调。
+        标注可显示在节点层上方或下方。同一层内的显示顺序可通过层级操作调整。
       </p>
     </section>
   </div>

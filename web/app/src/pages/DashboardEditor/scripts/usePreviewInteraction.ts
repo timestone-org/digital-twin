@@ -57,7 +57,7 @@ export function usePreviewInteraction(
   function onNavigate(handle: string): void {
     if (handle === input.dashboardId()) return
     jumpNotice.value =
-      '这一格会跳到另一张大屏。预览里不跳走，保存后去运行态点它。'
+      '当前操作将跳转到其他大屏。预览模式不执行跳转，请保存后在运行页面验证。'
     if (noticeTimer !== null) clearTimeout(noticeTimer)
     noticeTimer = setTimeout(() => {
       jumpNotice.value = ''

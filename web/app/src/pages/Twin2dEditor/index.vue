@@ -251,7 +251,7 @@ function reload(): void {
 
 useSubEditorRouteGuard(() => page.doc.value?.isDirty.value === true, {
   title: '放弃未保存的改动',
-  message: '这张 2D 孪生图有改动还没保存，离开就会丢失。',
+  message: '当前二维孪生图存在未保存的修改，离开后将丢失。',
   confirmText: '离开',
   danger: true,
 })
@@ -413,7 +413,7 @@ onBeforeUnmount(page.dispose)
                   intent="neutral"
                   icon="close"
                   aria-label="退出样式编辑"
-                  title="退出样式编辑，回到画布上选中的那一个"
+                  title="退出样式编辑，返回画布中已选中的节点"
                   data-test="close-style-focus"
                   @click="selection.clearStyleFocus()"
                 />
@@ -469,7 +469,7 @@ onBeforeUnmount(page.dispose)
         <AiDock
           :ai="ai"
           surface-label="2D 孪生编辑器"
-          hint="助手改的是草稿；它自己会问你要不要保存，保存之后实时读数才认得新绑的点位。"
+          hint="助手的修改会先保存在草稿中。确认保存后，新增点位绑定才会接收实时数据。"
           :starters="TWIN_2D_AI_STARTERS"
         />
       </template>

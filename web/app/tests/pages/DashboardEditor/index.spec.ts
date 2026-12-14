@@ -468,7 +468,9 @@ describe('撤销与删除', () => {
     await trash?.trigger('click')
     await flushPromises()
 
-    expect(confirmSpy.mock.calls[0]?.[0].message).toContain('全部子节点与绑定')
+    expect(confirmSpy.mock.calls[0]?.[0].message).toContain(
+      '全部子节点及相关绑定',
+    )
     expect(wrapper.findAll('.dt-node')).toHaveLength(1)
   })
 

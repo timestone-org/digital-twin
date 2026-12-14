@@ -290,7 +290,7 @@ function writePerim(patch: Partial<Twin2dPerimAt>): void {
         :model-value="drafts[cell.key] ?? ''"
         :label="cell.label"
         :data-test="`placement-abs-${cell.key}`"
-        placeholder="留空 = 不给这一边"
+        placeholder="留空时不设置此边"
         size="sm"
         @update:model-value="onAbsEdge(cell.key, $event)"
       />

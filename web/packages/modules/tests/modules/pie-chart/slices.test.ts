@@ -272,7 +272,7 @@ describe('派生出去的那几样', () => {
       }),
     )
 
-    expect(summary).toContain('一片都画不出来')
+    expect(summary).toContain('暂无可显示的扇区')
     expect(summary).toContain(SLICE_NOTES.pending)
   })
 

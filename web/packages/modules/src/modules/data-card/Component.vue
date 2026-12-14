@@ -251,8 +251,8 @@ const scroll = computed(() =>
 <template>
   <ModulePanel :title="title">
     <!-- ⚠ 两种空各说各的：一个格都没有 vs 一个部件都没加，排查方向完全不同 -->
-    <p v-if="rendered.length === 0" class="dc-empty">还没有格</p>
-    <p v-else-if="parts.length === 0" class="dc-empty">还没有加部件</p>
+    <p v-if="rendered.length === 0" class="dc-empty">暂无数据格</p>
+    <p v-else-if="parts.length === 0" class="dc-empty">暂无显示部件</p>
     <template v-else>
       <div v-if="grouping === 'tabs'" class="dc-tabs" role="tablist">
         <button

@@ -76,15 +76,15 @@ const DEFAULT_PRECISION = 2
 export const AXIS_NOTES = {
   noRange: '量程未配',
   badRange: '量程配错',
-  pending: '等首帧',
-  error: '取不到',
+  pending: '等待读数',
+  error: '读取失败',
   missing: '无读数',
 } as const
 
 /** 对比组整条画不全的原因。 */
 export const COMPARE_NOTES = {
-  pending: '等首帧',
-  error: '取不到',
+  pending: '等待读数',
+  error: '读取失败',
   missing: '缺读数',
 } as const
 
@@ -577,14 +577,14 @@ export function ariaSummaryOf(
   const axes = drawnAxes(views)
   const head =
     axes.length === 0
-      ? '多维雷达，一根轴都画不出来'
+      ? '多维雷达，暂无可显示的指标轴'
       : `多维雷达，${names.series}共 ${String(axes.length)} 根轴：` +
         readingsOf(ownReadings(axes), format)
   const tail = compareSummary(buildCompareGroup(axes), names.compare, format)
   const noted = notedAxes(views)
   if (noted.length === 0) return `${head}${tail}`
   const blank = noted.map((view) => view.legendName).join('、')
-  return `${head}${tail}；另有 ${String(noted.length)} 根轴画不出来：${blank}`
+  return `${head}${tail}；另有 ${String(noted.length)} 根指标轴无法显示：${blank}`
 }
 
 /** 雷达逐轴量程的跨字段校验；未配量程由现有空态解释。 */

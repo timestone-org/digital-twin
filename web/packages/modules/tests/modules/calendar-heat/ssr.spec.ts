@@ -123,8 +123,8 @@ describe('真 echarts 渲出来的那张图', () => {
   it('取不到与等首帧的那两张，名字真的出现在画面上', async () => {
     const svg = await renderSvg(CONFIG, viewsOf('pending'))
 
-    expect(svg).toContain('每日达标率 · %（取不到）')
-    expect(svg).toContain('每日产量 · t（等首帧）')
+    expect(svg).toContain('每日达标率 · %（读取失败）')
+    expect(svg).toContain('每日产量 · t（等待读数）')
   })
 
   it('画得出来的那张也在，三张的标题一条都不少', async () => {
@@ -155,7 +155,7 @@ describe('真 echarts 渲出来的那张图', () => {
     const config = { ...CONFIG, chartStyle: 'matrix' }
     const svg = await renderSvg(config, viewsOf('ok'))
 
-    expect(svg).toContain('每日达标率 · %（取不到）')
+    expect(svg).toContain('每日达标率 · %（读取失败）')
     expect(svg).toContain('2026-01')
   })
 

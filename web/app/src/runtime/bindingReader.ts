@@ -20,7 +20,7 @@ import type { BindingSlot, BindingValueReader } from '@dt/runtime'
 const SERIES_MESSAGE = '序列要异步取数，画布上不展开'
 
 /** 实时点位还没配点位身份。 */
-const NO_POINT_MESSAGE = '实时绑定还没挑点位'
+const NO_POINT_MESSAGE = '实时绑定尚未选择点位'
 
 /** 取一个点位当前的快照；没收到过给 undefined。 */
 export type ReadPointSample = (nodeKey: string) => PointSample | undefined
@@ -108,7 +108,7 @@ function readDatasetSlot(
     return { state: 'error', message: SERIES_MESSAGE }
   const detail = binding.detailJson
   if (detail === null || !('datasetKey' in detail))
-    return { state: 'error', message: '台账绑定还没挑选台账列' }
+    return { state: 'error', message: '台账绑定尚未选择数据列' }
   return readDataset(detail.datasetKey, detail) ?? { state: 'pending' }
 }
 

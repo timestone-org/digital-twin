@@ -337,7 +337,7 @@ describe('联动规则编辑面', () => {
       rule({ action: { type: 'navigate', target: '' } }),
     ])
 
-    expect(wrapper.text()).toContain('还没挑目标')
+    expect(wrapper.text()).toContain('未选择目标大屏')
   })
 
   it('按值跳转添一条给出空值空目标的新路由', async () => {
@@ -368,7 +368,7 @@ describe('联动规则编辑面', () => {
       .map((item) => item.text())
 
     expect(warnings).toHaveLength(2)
-    expect(warnings[0]).toContain('值留空')
+    expect(warnings[0]).toContain('匹配值为空')
     expect(warnings[1]).toContain('重复')
   })
 

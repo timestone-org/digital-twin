@@ -44,7 +44,7 @@ function onDragStart(event: DragEvent, manifest: ModuleManifest): void {
         v-if="groups.length === 0"
         icon="layout-grid"
         title="没有匹配的模块"
-        hint="换个关键字，或检查模块是否已注册"
+        hint="请调整搜索关键词，或检查模块是否已注册。"
       />
       <section v-for="group in groups" :key="group.category">
         <h3 class="dt-lib__cat">

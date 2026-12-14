@@ -178,7 +178,7 @@ function onDragStart(event: DragEvent, styleId: string): void {
       size="inline"
       icon="palette"
       title="没有匹配的样式"
-      hint="换个关键字试试。"
+      hint="请调整搜索关键词。"
       data-test="palette-empty"
     />
 

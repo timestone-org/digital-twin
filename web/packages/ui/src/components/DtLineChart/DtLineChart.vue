@@ -99,7 +99,7 @@ onUnmounted(() => {
     <DtEmpty
       v-else-if="series.length === 0"
       class="dt-line-chart__veil"
-      hint="换一段时间或换一组指标试试"
+      hint="请调整查询时段或重新选择指标。"
     />
   </div>
 </template>

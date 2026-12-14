@@ -27,7 +27,7 @@ import {
 
 /** 版本冲突时给用户看的一句话。 */
 export const VERSION_CONFLICT_MESSAGE =
-  '这张大屏在别处被改过，你手上的版本旧了。请重新加载后再改，避免覆盖别人的改动。'
+  '大屏已由其他会话更新。请重新加载最新版本后再编辑，避免覆盖已有修改。'
 
 export interface DocState {
   dashboard: Ref<DashboardPayload | null>

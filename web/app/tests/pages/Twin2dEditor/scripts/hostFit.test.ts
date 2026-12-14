@@ -136,7 +136,7 @@ describe('超出格子', () => {
     )
 
     expect(parity.exact).toBe(true)
-    expect(parity.summary).toBe('1:1 与大屏一致 · 超出格子的部分会被裁掉')
+    expect(parity.summary).toBe('1:1 与大屏一致 · 超出模块边界的部分将被裁剪')
   })
 
   it('画布小于格子时不多这一句', () => {

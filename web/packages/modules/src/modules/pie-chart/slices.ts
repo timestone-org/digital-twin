@@ -43,7 +43,7 @@ export const SLICE_VALUE_FIELD = 'value'
 export const PIE_EMPTY_TEXT = '暂无数据'
 
 /** 读数都是 0 时的那一句：有读数，但没有分母，一片也画不出来。 */
-export const PIE_ZERO_TEXT = '读数合计为 0，画不出占比'
+export const PIE_ZERO_TEXT = '读数合计为 0，无法计算占比'
 
 /** 没有名称的那一片在图例上的称呼。 */
 const UNNAMED_PREFIX = '第 '
@@ -61,8 +61,8 @@ const DEFAULT_PRECISION = 2
  * 在图例上看着一模一样。
  */
 export const SLICE_NOTES = {
-  pending: '等首帧',
-  error: '取不到',
+  pending: '等待读数',
+  error: '读取失败',
   missing: '无读数',
   negative: '负值不计',
 } as const
@@ -320,7 +320,7 @@ export function ariaSummaryOf(views: readonly SliceView[]): string {
   )
   const head =
     drawn.length === 0
-      ? '构成环图，一片都画不出来'
+      ? '构成环图，暂无可显示的扇区'
       : `构成环图，共 ${String(drawn.length)} 片：${parts.join('；')}`
   if (blank.length === 0) return head
   const names = blank.map((view) => view.legendName).join('、')

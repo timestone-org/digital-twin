@@ -144,8 +144,8 @@ describe('骨架', () => {
     const text = wrapper.get('.dt-chart__empty').text()
 
     expect(text).toContain(CALENDAR_BLANK_TEXT)
-    expect(text).toContain('每日能耗（取不到）')
-    expect(text).toContain('每日达标率（等首帧）')
+    expect(text).toContain('每日能耗（读取失败）')
+    expect(text).toContain('每日达标率（等待读数）')
     wrapper.unmount()
   })
 
@@ -207,7 +207,7 @@ describe('四张先接一张', () => {
       },
     )
 
-    expect(titles()).toEqual(['每日能耗 · kWh', '每日达标率 · %（取不到）'])
+    expect(titles()).toEqual(['每日能耗 · kWh', '每日达标率 · %（读取失败）'])
     expect(asArray(lastOption().calendar)).toHaveLength(2)
     expect(asArray(asRecord(asArray(lastOption().series)[1]).data)).toEqual([])
     wrapper.unmount()
@@ -231,7 +231,7 @@ describe('四张先接一张', () => {
       { [metricFieldKey(0)]: { state: 'ok', isTruncated: true } },
     )
 
-    expect(String(titles()[0])).toContain('只到 2026-01-05 至 2026-02-11')
+    expect(String(titles()[0])).toContain('仅获取 2026-01-05 至 2026-02-11')
     wrapper.unmount()
   })
 })

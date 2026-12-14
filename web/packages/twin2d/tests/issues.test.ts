@@ -286,7 +286,7 @@ describe('collectTwin2dIssues', () => {
       {
         level: 'error',
         code: 'dangling-style',
-        message: '找不到节点样式 st-gone，这个节点不会显示，读数也不会绑定',
+        message: '未找到节点样式 st-gone，节点无法显示或绑定读数。',
         at: 'nodes[0].styleId',
       },
     ])
@@ -314,13 +314,14 @@ describe('collectTwin2dIssues', () => {
       {
         level: 'error',
         code: 'dangling-port',
-        message: '节点 n1 上没有端口 p-gone，这一端会退回朝向对方中心',
+        message: '节点 n1 不存在端口 p-gone，该端点将自动朝向另一节点的中心。',
         at: 'edges[0].from.portId',
       },
       {
         level: 'error',
         code: 'dangling-port',
-        message: '节点 n2 上没有端口 p-also-gone，这一端会退回朝向对方中心',
+        message:
+          '节点 n2 不存在端口 p-also-gone，该端点将自动朝向另一节点的中心。',
         at: 'edges[0].to.portId',
       },
     ])
@@ -365,7 +366,7 @@ describe('collectTwin2dIssues', () => {
       {
         level: 'warn',
         code: 'dangling-slot',
-        message: '找不到槽位 temp，这一格永远只显示占位符',
+        message: '未找到槽位 temp，相应读数将显示为占位符。',
         at: 'styles[0].prims[0].src.slot',
       },
     ])
@@ -561,7 +562,7 @@ describe('collectTwin2dIssues', () => {
       {
         level: 'warn',
         code: 'dangling-slot',
-        message: '找不到槽位 gone，这一格永远只显示占位符',
+        message: '未找到槽位 gone，相应读数将显示为占位符。',
         at: 'nodes[0].layers[2].src.slot',
       },
     ])
@@ -597,7 +598,7 @@ describe('collectTwin2dIssues', () => {
       {
         level: 'warn',
         code: 'dangling-prim',
-        message: '图元树里没有 __gone，这条覆盖补丁一句也不会生效',
+        message: '图元树中不存在 __gone，相关属性覆盖无法生效。',
         at: 'nodes[0].patch.__gone',
       },
     ])
@@ -640,7 +641,7 @@ describe('collectTwin2dIssues', () => {
       {
         level: 'warn',
         code: 'dangling-variant-prim',
-        message: '图元树里没有 __gone，变体 hover 的这条补丁一句也不会生效',
+        message: '图元树中不存在 __gone，变体 hover 的对应属性覆盖无法生效。',
         at: 'styles[0].variants[0].patch.__gone',
       },
     ])
@@ -705,7 +706,7 @@ describe('collectTwin2dIssues', () => {
       {
         level: 'error',
         code: 'dangling-gradient',
-        message: '本图元里没有渐变 g-gone，这一笔会整个不上色',
+        message: '当前图元未定义渐变 g-gone，对应填充无法生效。',
         at: 'styles[0].prims[0].fill.id',
       },
     ])
@@ -746,13 +747,13 @@ describe('collectTwin2dIssues', () => {
       {
         level: 'error',
         code: 'dangling-icon-name',
-        message: '图标库里没有 no-such-icon，这个图标会整个消失',
+        message: '图标库中未找到 no-such-icon，该图标无法显示。',
         at: 'styles[0].prims[0].src.name',
       },
       {
         level: 'error',
         code: 'dangling-icon-name',
-        message: '图标库里没有 also-missing，这个图标会整个消失',
+        message: '图标库中未找到 also-missing，该图标无法显示。',
         at: 'nodes[0].layers[0].src.name',
       },
     ])
@@ -797,7 +798,7 @@ describe('collectTwin2dIssues', () => {
     expect(issues[0]).toEqual({
       level: 'warn',
       code: 'waypoint-out-of-canvas',
-      message: '拐点 (-1, 10) 在 1000×800 的画布外，这条线会绕出可视区',
+      message: '拐点 (-1, 10) 超出 1000×800 的画布范围，部分连线将不可见。',
       at: 'edges[0].waypoints[0]',
     })
   })
@@ -868,7 +869,7 @@ describe('collectTwin2dIssues', () => {
       {
         level: 'error',
         code: 'dangling-port',
-        message: '节点 n1 上没有端口 p-gone，这一端会退回朝向对方中心',
+        message: '节点 n1 不存在端口 p-gone，该端点将自动朝向另一节点的中心。',
         at: 'edges[0].from.portId',
       },
     ])
@@ -895,7 +896,8 @@ describe('collectTwin2dIssues', () => {
       {
         level: 'error',
         code: 'dangling-port',
-        message: '节点 n1 上没有端口 p-preset，这一端会退回朝向对方中心',
+        message:
+          '节点 n1 不存在端口 p-preset，该端点将自动朝向另一节点的中心。',
         at: 'edges[0].from.portId',
       },
     ])

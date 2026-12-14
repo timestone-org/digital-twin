@@ -89,7 +89,7 @@ async function removeNode(
 ): Promise<void> {
   const ok = await deps.confirm.ask({
     title: '删除节点',
-    message: '这个节点连同它的全部子节点与绑定都会被删掉，保存后不可恢复。',
+    message: '删除节点将同时移除其全部子节点及相关绑定。保存后无法恢复。',
     confirmText: '删除',
     danger: true,
   })
@@ -101,7 +101,7 @@ async function removeSelected(deps: EditorPageOpsDeps): Promise<void> {
   if (count === 0) return
   const ok = await deps.confirm.ask({
     title: '删除所选节点',
-    message: `选中的 ${count} 个节点连同各自的子节点与绑定都会被删掉，保存后不可恢复。`,
+    message: `删除所选 ${count} 个节点将同时移除其全部子节点及相关绑定。保存后无法恢复。`,
     confirmText: '删除',
     danger: true,
   })
@@ -119,7 +119,7 @@ async function reload(deps: EditorPageOpsDeps): Promise<void> {
 
 function addModule(deps: EditorPageOpsDeps, manifest: ModuleManifest): void {
   if (!deps.actions.addModule(manifest)) {
-    deps.toast.error('这类钉位模块每张大屏最多一个')
+    deps.toast.error('每张大屏最多添加一个此类固定位置模块')
   }
 }
 
@@ -127,7 +127,7 @@ async function confirmReload(deps: EditorPageOpsDeps): Promise<boolean> {
   if (!deps.editor.isDirty.value && !deps.meta.isDirty.value) return true
   return deps.confirm.ask({
     title: '重新加载',
-    message: '未保存的改动会被服务器版本覆盖，撤销记录也会一并清空。',
+    message: '重新加载将使用服务器版本覆盖未保存的修改，并清空撤销记录。',
     confirmText: '重新加载',
     danger: true,
   })

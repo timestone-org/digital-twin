@@ -91,7 +91,7 @@ export const OUTLINE_FOLDER_MENU: readonly DtMenuItem[] = [
   { value: 'rename', label: '重命名', icon: 'pencil' },
   {
     value: 'remove',
-    label: '删除文件夹（不删里面的实体）',
+    label: '删除文件夹（保留其中的对象）',
     icon: 'trash',
     danger: true,
   },

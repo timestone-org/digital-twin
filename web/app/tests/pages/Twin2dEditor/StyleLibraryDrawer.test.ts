@@ -435,7 +435,7 @@ describe('导入', () => {
     await flushPromises()
 
     expect(wrapper.emitted('change')).toBeUndefined()
-    expect(toastError).toHaveBeenCalledWith('读不出这个文件')
+    expect(toastError).toHaveBeenCalledWith('文件读取失败，请检查文件格式。')
   })
 
   // ⚠ 导出键挂在「导入时 id 撞了怎么办」那一格上的话，看着像只对导入生效的设置
@@ -456,7 +456,9 @@ describe('导入', () => {
     await importText(wrapper, JSON.stringify({ version: 99, styles: [] }))
 
     expect(wrapper.emitted('change')).toBeUndefined()
-    expect(toastError).toHaveBeenCalledWith(expect.stringContaining('第 99 版'))
+    expect(toastError).toHaveBeenCalledWith(
+      expect.stringContaining('样式包版本为 99'),
+    )
   })
 
   it('导进来之后把这一笔账说清楚', async () => {

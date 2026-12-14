@@ -8,7 +8,7 @@ export default defineCardPart({
   kind: 'label',
   label: '名称',
   icon: 'type',
-  hint: '画这一格自己起的名字。没起名字的格不画这一件。',
+  hint: '显示数据格的名称。名称为空时不显示此项。',
   slots: [],
   fields: [
     {
@@ -17,7 +17,7 @@ export default defineCardPart({
       type: 'boolean',
       default: false,
       span: 'half',
-      help: '名称前画一个小圆点，颜色跟随这一格的基色。',
+      help: '在名称前显示圆点，颜色与数据格的基色一致。',
     },
     {
       key: 'size',

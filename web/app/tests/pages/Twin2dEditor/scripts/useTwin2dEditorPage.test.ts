@@ -141,7 +141,7 @@ describe('取数', () => {
     await flushPromises()
 
     expect(editor.doc.value).toBeNull()
-    expect(editor.error.value).toContain('没有这个节点')
+    expect(editor.error.value).toContain('未找到指定节点')
   })
 
   it('取数失败时把错误摆出来，而不是空白页', async () => {

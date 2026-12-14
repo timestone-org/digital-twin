@@ -64,7 +64,7 @@ export default defineModule({
     {
       id: 'control-track',
       label: '凹槽控件',
-      hint: '槽里浮着一块选中块，与平台里的分段切换器同一套观感。',
+      hint: '选中页签使用浮动底色，外观与分段选择器一致。',
       config: {
         variant: 'track',
         tone: 'primary',
@@ -82,7 +82,7 @@ export default defineModule({
     {
       id: 'page-tabs',
       label: '页签底线',
-      hint: '一条底线加淡染的选中格，与应用里的页签导航同一套观感。',
+      hint: '使用底部指示线和浅色背景标识当前页签。',
       config: {
         variant: 'underline',
         tone: 'primary',
@@ -120,7 +120,7 @@ export default defineModule({
     {
       id: 'solid-pill',
       label: '实心胶囊',
-      hint: '选中格整块上主色的胶囊，一眼就看得出当前在哪一格。',
+      hint: '使用实心主色背景突出当前页签。',
       config: {
         variant: 'solid',
         tone: 'primary',
@@ -217,7 +217,7 @@ export default defineModule({
       group: '风格与配色',
       default: 'primary',
       span: 'half',
-      help: '取主题里的语义色，换肤时整屏页签一起变。',
+      help: '使用主题语义色。切换主题时，所有页签同步更新配色。',
       options: [...TABS_TONES],
     },
     {
@@ -247,7 +247,7 @@ export default defineModule({
       default: '',
       span: 'half',
       placeholder: '留空时根据风格自动设置',
-      help: '实心档默认压深色字。自定义主色配浅色时，用这里显式指定字色。',
+      help: '实心样式默认使用深色文字。可根据自定义背景色调整文字颜色，确保文字清晰可读。',
     },
     {
       key: 'trackColor',
@@ -302,7 +302,7 @@ export default defineModule({
       max: 4,
       step: 0.5,
       span: 'half',
-      help: '同时是轨道与每一格的描边；「页签」风格的那条底线也用它，配 0 就没有线了。',
+      help: '同时设置轨道、页签边框及「页签」样式的底线宽度。设为 0 时隐藏相应线条。',
     },
     {
       key: 'divider',

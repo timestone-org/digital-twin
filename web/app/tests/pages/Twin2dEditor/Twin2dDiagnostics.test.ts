@@ -96,7 +96,7 @@ describe('渲染', () => {
     expect(row.get('[data-test="diagnostics-at"]').text()).toBe(
       'nodes[1].styleId',
     )
-    expect(row.text()).toContain('不会显示')
+    expect(row.text()).toContain('无法显示')
   })
 
   // ⚠ 只靠颜色分两档的话，色觉障碍与黑白截图两种情形下这两档完全一样
@@ -131,7 +131,7 @@ describe('渲染', () => {
   // ⚠ 悬浮提示把路径与后果并起来：窄栏里两段都会被截断
   it('整行的悬浮提示带上路径与后果', () => {
     expect(rowOf(mountPanel(), 'dropped-node').attributes('title')).toBe(
-      'nodes[2]：这个节点没有可用的 id，整条会被丢掉',
+      'nodes[2]：节点缺少有效 ID，将忽略此节点。',
     )
   })
 })
