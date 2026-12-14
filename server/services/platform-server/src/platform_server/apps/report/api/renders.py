@@ -21,6 +21,7 @@ from platform_server.apps.report.schemas.jobs import (
 )
 from platform_server.apps.report.services import render_service
 from platform_server.apps.report.services.render_service import RenderContext
+from platform_server.apps.runtime_params.services import param_service
 from platform_server.container import Container
 from platform_server.deps import (
     get_container,
@@ -99,11 +100,13 @@ def _disposition(render_id: uuid.UUID, filename: str) -> str:
 
 @router.get("/runtime/settings", response_model=ApiResponse[ReportRuntimeOut])
 async def runtime(
-    container: ContainerDep, _viewer: ViewDep
+    container: ContainerDep, _viewer: ViewDep, session: SessionDep
 ) -> ApiResponse[ReportRuntimeOut]:
     return ok(
         ReportRuntimeOut(
-            is_schedule_enabled=container.settings.report_schedule_enabled,
+            is_schedule_enabled=await param_service.report_enabled(
+                session, container.settings.report_schedule_enabled
+            ),
             timezone=container.settings.dataset_bucket_timezone,
             api_connections=[
                 ReportApiConnectionOut(code=item.code, name=item.name)

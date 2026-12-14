@@ -28,6 +28,7 @@ from platform_server.apps.report.services.template_service import (
     require_template,
 )
 from platform_server.apps.report.services.worker import WorkerOptions
+from platform_server.apps.runtime_params.services import param_service
 
 _logger = get_logger("platform.report.scheduler")
 _PAGE_SIZE = 100
@@ -110,7 +111,9 @@ class ReportScheduler:
                 _PAGE_SIZE,
             )
         await self._dispatcher.tick()
-        if not self._enabled:
+        async with self._options.database.session() as session:
+            enabled = await param_service.report_enabled(session, self._enabled)
+        if not enabled:
             return
         after: uuid.UUID | None = None
         while not self._stop.is_set():

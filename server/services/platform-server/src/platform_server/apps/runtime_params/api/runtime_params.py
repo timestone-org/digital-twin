@@ -109,3 +109,55 @@ async def reset_runtime_params(
         session, settings=settings, section=section, actor=str(writer.user_id)
     )
     return ok(state, message="运行参数已恢复默认")
+
+
+def module_router(name: str, path: str, view: str, manage: str) -> APIRouter:
+    routes = APIRouter(prefix=f"{API_PREFIX}/{path}", tags=["runtime-param"])
+
+    @routes.get("", summary="读取业务运行参数")
+    async def read(
+        session: SessionDep,
+        settings: SettingsDep,
+        _viewer: Annotated[CallerContext, Depends(require(view))],
+        section: str | None = None,
+    ) -> ApiResponse[list[RuntimeParamOut]]:
+        state = await param_service.read_items(
+            session, settings=settings, section=section, scope=(name,)
+        )
+        return ok(state)
+
+    @routes.put("/{section}", summary="设置业务运行参数")
+    async def write(
+        section: str,
+        payload: RuntimeParamWriteIn,
+        session: SessionDep,
+        settings: SettingsDep,
+        writer: Annotated[CallerContext, Depends(require(manage))],
+    ) -> ApiResponse[list[RuntimeParamOut]]:
+        param_service.require_in_scope(section, (name,))
+        state = await param_service.write_section(
+            session,
+            settings=settings,
+            section=section,
+            payload=payload,
+            caller=writer,
+        )
+        return ok(state)
+
+    @routes.post("/{section}:reset", summary="恢复业务运行参数默认值")
+    async def reset(
+        section: str,
+        session: SessionDep,
+        settings: SettingsDep,
+        writer: Annotated[CallerContext, Depends(require(manage))],
+    ) -> ApiResponse[list[RuntimeParamOut]]:
+        param_service.require_in_scope(section, (name,))
+        state = await param_service.reset_section(
+            session,
+            settings=settings,
+            section=section,
+            actor=str(writer.user_id),
+        )
+        return ok(state)
+
+    return routes

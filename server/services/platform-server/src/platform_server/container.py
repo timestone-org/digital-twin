@@ -1,6 +1,6 @@
 """组合根：把配置拧成各个协作对象。装配只在这里发生，模块顶层不做副作用。"""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import tzinfo
 from zoneinfo import ZoneInfo
 
@@ -42,6 +42,7 @@ from platform_server.apps.dataset.services import (
     RecomputeRunner,
 )
 from platform_server.apps.modeling.services.inference_pool import InferencePool
+from platform_server.apps.runtime_params.services import param_service
 from platform_server.lease import Lease, RedisLease
 from platform_server.opcua import OpcuaClient
 from platform_server.realtime import RealtimeClient
@@ -464,3 +465,12 @@ def _ttl_of(settings: Settings, key: str) -> int:
     if key == DATASET_RETENTION_LEASE_KEY:
         return settings.dataset_retention_lease_ttl_s
     return settings.publish_lease_ttl_s
+
+
+async def tuned_worker(container: Container) -> Container:
+    """读取建模和空调任务在启动时使用的覆盖值。"""
+    async with container.database.session() as session:
+        settings = await param_service.startup_settings(
+            session, container.settings, ("modeling", "hvac")
+        )
+    return replace(container, settings=settings)

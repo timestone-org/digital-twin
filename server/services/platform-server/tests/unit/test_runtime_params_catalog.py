@@ -9,6 +9,8 @@ from typing import Any
 import pytest
 from pydantic import SecretStr, ValidationError
 
+from lib.errors import ValidationFailed
+from platform_server import settings as platform_settings
 from platform_server.apps.collect.catalog import (
     COLLECT_MANAGE,
     COLLECT_VIEW,
@@ -23,6 +25,7 @@ from platform_server.apps.dataset.catalog import (
 )
 from platform_server.apps.runtime_params import catalog
 from platform_server.apps.runtime_params.catalog import env_name_of
+from platform_server.apps.runtime_params.services import param_service
 from platform_server.settings import PUBLISH_MAX_ITEMS_CEILING, Settings
 
 PLACEHOLDER = "catalog-test"
@@ -86,6 +89,7 @@ def test_the_scopes_partition_the_catalog() -> None:
         *catalog.DASHBOARD_SCOPE,
         *catalog.COLLECT_SCOPE,
         *catalog.DATASET_SCOPE,
+        *catalog.MODULE_ROUTES,
     ]
     assert sorted(scoped) == sorted(catalog.sections())
     assert len(scoped) == len(set(scoped))
@@ -276,3 +280,69 @@ def test_the_plan_refresh_knob_takes_effect_without_a_restart() -> None:
     spec = catalog.spec_of(catalog.SECTION_COLLECT, "plan_refresh_interval_s")
     assert spec is not None
     assert spec.tier == catalog.TIER_INSTANT
+
+
+def test_collect_defaults_follow_the_deployment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("COLLECT_SNAPSHOT_TTL_S", "94")
+    monkeypatch.setenv("COLLECT_ARCHIVE_ENABLED", "false")
+    settings = build_settings()
+    ttl = catalog.spec_of("collect", "snapshot_ttl_s")
+    archive = catalog.spec_of("archive", "enabled")
+    assert ttl
+    assert ttl.read(settings) == 94
+    assert archive
+    assert archive.read(settings) is False
+
+
+@pytest.mark.parametrize(
+    ("section", "key", "code"),
+    [
+        ("report", "report_schedule_enabled", "report:schedule"),
+        ("modeling", "modeling_run_keep_per_pipeline", "modeling:manage"),
+        ("hvac", "acstartup_max_rows", "ac:manage"),
+        ("live", "collect_live_max_points", "collect:manage"),
+    ],
+)
+def test_module_defaults_and_permissions(
+    section: str, key: str, code: str
+) -> None:
+    spec = catalog.spec_of(section, key)
+    assert spec
+    assert spec.read(build_settings()) == getattr(build_settings(), key)
+    assert catalog.SECTION_WRITE_CODES[section] == code
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("acpublish_interval_s", 180.0),
+        ("acdaily_scheduler_interval_s", 180.0),
+    ],
+)
+def test_hvac_intervals_cannot_reach_or_exceed_lease_ttl(
+    key: str, value: float
+) -> None:
+    """续租仅在每拍醒来时发生，周期达到租约 TTL 会系统性丢拍。"""
+    settings = build_settings()
+    with pytest.raises(ValidationFailed) as error:
+        param_service._apply(settings, {key: value})
+    assert error.value.details[0].field == f"values.{key}"
+
+
+def test_apply_reuses_startup_collector_defaults_without_reading_env(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """异步请求校验参数时不得重新构造 CollectorDefaults 或读取 .env。"""
+    settings = build_settings()
+
+    def forbid_reread(*_args: object, **_kwargs: object) -> object:
+        raise AssertionError("禁止在请求期重新读取 CollectorDefaults")
+
+    monkeypatch.setattr(
+        platform_settings.CollectorDefaults, "__init__", forbid_reread
+    )
+    applied = param_service._apply(settings, {"acpublish_interval_s": 120.0})
+    assert applied.acpublish_interval_s == 120.0
+    assert applied.collector_defaults is settings.collector_defaults

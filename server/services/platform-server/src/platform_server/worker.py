@@ -90,7 +90,7 @@ from platform_server.apps.report.services.worker import (
     WordPool,
     WorkerOptions,
 )
-from platform_server.container import Container, build_container
+from platform_server.container import Container, build_container, tuned_worker
 from platform_server.settings import Settings
 
 _logger = get_logger("platform.worker")
@@ -130,10 +130,7 @@ class WorkerRuntime:
 
 
 def build_consumer(container: Container) -> ShardConsumer:
-    """按配置装出分片消费者。
-
-    Args: container。
-    """
+    """按配置装出分片消费者。Args: container。"""
     settings = container.settings
     return ShardConsumer(
         database=container.database,
@@ -327,10 +324,7 @@ def build_dataset_retention(container: Container) -> DatasetRetention:
 
 
 def build_daily_scheduler(container: Container) -> DailyScheduler:
-    """按配置装出日增量的调度器。**它只入队，抽取在消费者那边。**
-
-    Args: container。
-    """
+    """按配置装出日增量的调度器（只入队，抽取在消费者端）。Args: container。"""
     settings = container.settings
     return DailyScheduler(
         database=container.database,
@@ -345,10 +339,7 @@ def build_daily_scheduler(container: Container) -> DailyScheduler:
 
 
 def build_daily_consumer(container: Container) -> DailyConsumer:
-    """按配置装出日增量的消费者。
-
-    Args: container。
-    """
+    """按配置装出日增量的消费者。Args: container。"""
     settings = container.settings
     return DailyConsumer(
         database=container.database,
@@ -376,10 +367,7 @@ def _daily_target(container: Container) -> StreamGroup:
 
 
 def _extraction_context(container: Container) -> ExtractionContext:
-    """抽取要用的协作对象与参数。分片与日增量共用同一份。
-
-    Args: container。
-    """
+    """抽取要用的协作对象与参数，分片与日增量共用。Args: container。"""
     settings = container.settings
     return ExtractionContext(
         reader=AcSourceReader(
@@ -538,17 +526,24 @@ async def _check_compressor(settings: Settings) -> CompressorRuntime:
     return runtime
 
 
+async def _prepare_worker(container: Container) -> Container:
+    """自检并读取后台运行参数，失败时释放已建连接池。Args: container。"""
+    try:
+        await selfcheck(container)
+        return await tuned_worker(container)
+    except BaseException:
+        await _release(container)
+        raise
+
+
 async def serve(settings: Settings, *, wait: Wait) -> None:
     """装配并跑到收到终止信号为止。Args: settings, wait。"""
     compressor_runtime = await _check_compressor(settings)
     container = build_container(settings)
     # ⚠ worker 也要注册：回填与重算跑在这里
     register_provider(ModelingAnalysisProvider(store=container.object_store))
-    await selfcheck(container)
-    # 单 worker 进程池：训练一次只跑一个，防止两次训练互相抢核
-    # 建模使用独立算子池，防止长时间的空调训练阻塞建模。
-    node_pool = NodePool()
-    word_pool = WordPool()
+    container = await _prepare_worker(container)
+    node_pool, word_pool = NodePool(), WordPool()
     publisher = build_publish_loop(container)
     scheduler = build_daily_scheduler(container)
     collector = build_dataset_collector(container)

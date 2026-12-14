@@ -31,6 +31,18 @@ EXPECTED: dict[tuple[str, str], frozenset[str]] = {
 }
 
 
+for prefix, (read_code, write_code) in {
+    "report-schedules/runtime-params": ("report:view", "report:schedule"),
+    "modeling-runtime-params": ("modeling:view", "modeling:manage"),
+    "ac-runtime-params": ("ac:view", "ac:manage"),
+    "collect-live-runtime-params": ("collect:view", "collect:manage"),
+}.items():
+    root = f"{API_PREFIX}/{prefix}"
+    EXPECTED[root, "GET"] = frozenset({read_code})
+    EXPECTED[root + "/{section}", "PUT"] = frozenset({write_code})
+    EXPECTED[root + "/{section}:reset", "POST"] = frozenset({write_code})
+
+
 def routes() -> list[APIRoute]:
     """本模块登记的全部路由。"""
     return [

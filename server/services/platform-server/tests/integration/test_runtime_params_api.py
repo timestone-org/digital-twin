@@ -253,3 +253,69 @@ async def test_an_untouched_item_has_no_previous_value(
 ) -> None:
     item = (await read_dashboard_section(app_client))[WINDOW_KEY]
     assert item["previous_value"] is None
+
+
+@pytest.mark.parametrize(
+    ("path", "section", "key", "value"),
+    [
+        (
+            "report-schedules/runtime-params",
+            "report",
+            "report_schedule_enabled",
+            True,
+        ),
+        (
+            "modeling-runtime-params",
+            "modeling",
+            "modeling_run_keep_per_pipeline",
+            45,
+        ),
+        ("ac-runtime-params", "hvac", "acstartup_max_rows", 50000),
+        (
+            "collect-live-runtime-params",
+            "live",
+            "collect_live_max_points",
+            1337,
+        ),
+    ],
+)
+async def test_module_settings_roundtrip(
+    app_client: httpx.AsyncClient,
+    path: str,
+    section: str,
+    key: str,
+    value: bool | int,
+) -> None:
+    root = f"{API_PREFIX}/{path}"
+    url = f"{root}/{section}"
+    previous = items_of(await app_client.get(root))[key]["default_value"]
+    result = await app_client.put(url, json={"values": {key: value}})
+    assert result.status_code == HTTP_OK
+    assert items_of(result)[key]["value"] == value
+    assert items_of(await app_client.get(root))[key]["value"] == value
+    restored = items_of(await app_client.post(url + ":reset"))[key]
+    assert restored["value"] == previous
+    assert not restored["is_overridden"]
+
+
+async def test_invalid_budget_is_atomic(app_client: httpx.AsyncClient) -> None:
+    root = f"{API_PREFIX}/ac-runtime-params"
+    result = await app_client.put(
+        root + "/hvac",
+        json={"values": {"acpublish_interval_s": 61, "acpublish_budget_s": 62}},
+    )
+    assert result.status_code == HTTP_BAD_REQUEST
+    assert result.json()["details"]
+    assert not any(
+        row["is_overridden"] for row in rows_of(await app_client.get(root))
+    )
+
+    lease_exceeded = await app_client.put(
+        root + "/hvac",
+        json={"values": {"acpublish_interval_s": 180}},
+    )
+    assert lease_exceeded.status_code == HTTP_BAD_REQUEST
+    assert (
+        lease_exceeded.json()["details"][0]["field"]
+        == "values.acpublish_interval_s"
+    )

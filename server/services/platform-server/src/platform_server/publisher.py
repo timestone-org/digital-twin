@@ -61,6 +61,7 @@ from platform_server.apps.dashboard.services.publish_service import (
     DashboardPublisher,
     PublishOptions,
 )
+from platform_server.apps.runtime_params.services import param_service
 from platform_server.container import Container, build_container
 from platform_server.lease import Lease
 from platform_server.publish_knobs import PublishKnobs, read_knobs
@@ -532,7 +533,16 @@ async def serve(settings: Settings, *, wait: Wait) -> None:
     Args: settings, wait。
     """
     container = build_container(settings)
-    await selfcheck(container)
+    try:
+        await selfcheck(container)
+        async with container.database.session() as session:
+            effective = await param_service.startup_settings(
+                session, settings, ("live",)
+            )
+    except BaseException:
+        await _release(container)
+        raise
+    container = replace(container, settings=effective)
     await run_until_stopped(
         PublisherProcess(
             runtime=build_runtime(container), container=container, wait=wait

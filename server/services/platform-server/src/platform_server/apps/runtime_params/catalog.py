@@ -8,12 +8,50 @@
 配置对象上取，没有任何一步会把它抄进表里。
 """
 
-from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from collections.abc import Mapping
 from types import MappingProxyType
-from typing import Literal
 
+from platform_server.apps.runtime_params.module_specs import (
+    MODULE_ROUTES,
+    MODULE_SPECS,
+)
+from platform_server.apps.runtime_params.spec import (
+    DANGER_DECREASE,
+    DANGER_OFF,
+    DANGER_ON,
+    FLOAT_KIND,
+    INT_KIND,
+    SWITCH_KIND,
+    TIER_INSTANT,
+    TIER_RECONNECT,
+    TIER_RESTART,
+    Number,
+    ParamDanger,
+    ParamKind,
+    ParamSpec,
+    ParamTier,
+    ParamValue,
+)
 from platform_server.settings import PUBLISH_MAX_ITEMS_CEILING, Settings
+
+__all__ = [
+    "DANGER_DECREASE",
+    "DANGER_OFF",
+    "DANGER_ON",
+    "FLOAT_KIND",
+    "INT_KIND",
+    "MODULE_ROUTES",
+    "SWITCH_KIND",
+    "TIER_INSTANT",
+    "TIER_RECONNECT",
+    "TIER_RESTART",
+    "Number",
+    "ParamDanger",
+    "ParamKind",
+    "ParamSpec",
+    "ParamTier",
+    "ParamValue",
+]
 
 # ⚠ 逐字复述 `apps/dashboard/catalog.py` 的 `DASHBOARD_EDIT` 与
 # `apps/collect/catalog.py` 的采集码。功能模块之间只走对方的 `services` 公开面，
@@ -28,64 +66,12 @@ DATASET_VIEW = "dataset:view"
 
 SECTION_DASHBOARD = "dashboard"
 # 采集与归档两组的**消费者在 collector-server**：覆盖值随采集计划下发（稀疏），
-# 没覆盖的键由 collector 自己的环境变量兜底，默认值列的是出厂值
+# 没覆盖的键由 collector 自己的环境变量兜底，平台与采集器读取同名环境变量
 SECTION_COLLECT = "collect"
 SECTION_ARCHIVE = "archive"
 # 台账聚合采集器那一组。**消费者在本进程**（worker 角色的采集循环），故它每一拍
 # 现读一次这一组的有效值——界面上一改，下一拍就生效，不必重启
 SECTION_DATASET = "dataset"
-
-# 取值类型。⚠ 字面量不是数字：数字枚举在两个仓之间对不上号时没有任何提示
-ParamKind = Literal["int", "float", "switch"]
-INT_KIND: ParamKind = "int"
-FLOAT_KIND: ParamKind = "float"
-SWITCH_KIND: ParamKind = "switch"
-
-Number = int | float
-# ⚠ bool 在前：它是 int 的子类，排在后面会被静默收成 0/1
-ParamValue = bool | int | float
-
-# 生效档位。非即时档要在界面上如实说「还没生效」
-ParamTier = Literal["instant", "reconnect", "restart"]
-TIER_INSTANT: ParamTier = "instant"
-TIER_RECONNECT: ParamTier = "reconnect"
-TIER_RESTART: ParamTier = "restart"
-
-# 危险方向：危险性挂在**变更方向**上而不是字段上。`off` = 由开改关危险，
-# `on` = 由关改开危险，`decrease` = 调小危险；None = 任何方向都不需要二次确认。
-# ⚠ 同为开关，危险方向可以相反：采集开关关掉只是不再出新行，而清理开关**打开**
-# 就开始真实删数据。照抄另一个开关的取值等于把二次确认弹在安全的那一侧
-ParamDanger = Literal["off", "on", "decrease"]
-DANGER_OFF: ParamDanger = "off"
-DANGER_ON: ParamDanger = "on"
-DANGER_DECREASE: ParamDanger = "decrease"
-
-
-@dataclass(frozen=True)
-class ParamSpec:
-    """一个可编辑项的登记信息。
-
-    `key` 即配置对象上的字段名，也是对外的键；`read` 是同一个字段的取值口，
-    多一个访问器换来的是零 `getattr`，两者对不上由用例钉死。
-    采集/归档分组的 `read` 回的是**出厂值常量**（消费者在另一个进程），
-    对应的环境变量名由 `env_override` 指向 collector 侧。
-    """
-
-    section: str
-    key: str
-    kind: ParamKind
-    unit: str
-    step: Number
-    minimum: Number
-    maximum: Number
-    label: str
-    hint: str
-    read: Callable[[Settings], ParamValue]
-    tier: ParamTier = TIER_INSTANT
-    danger: ParamDanger | None = None
-    # 键对应的环境变量全名在**别的服务**上时由它给出（如 COLLECT_*）
-    env_override: str | None = None
-
 
 _DASHBOARD_SPECS: tuple[ParamSpec, ...] = (
     ParamSpec(
@@ -139,7 +125,7 @@ _DASHBOARD_SPECS: tuple[ParamSpec, ...] = (
 )
 
 # ── 采集组：消费者是 collector-server 的采集运行时 ─────────────────────
-# ⚠ 出厂值与 collector `settings.py` 的默认值逐字同值，两边一致由
+# ⚠ 部署缺省值与 collector `settings.py` 的默认值逐字同值，两边一致由
 # `tests/unit/test_runtime_params_catalog.py` 与 collector 侧的配置用例各自钉死
 _COLLECT_SPECS: tuple[ParamSpec, ...] = (
     ParamSpec(
@@ -155,7 +141,7 @@ _COLLECT_SPECS: tuple[ParamSpec, ...] = (
             "点位读数缓冲多久批量落一次 Redis 快照。越小越实时，Redis 压力"
             "越大；设得比大屏推送合并窗口还大，推出去的就都是陈旧快照。"
         ),
-        read=lambda _settings: 300,
+        read=lambda app: app.collector_defaults.flush_interval_ms,
         tier=TIER_INSTANT,
         env_override="COLLECT_FLUSH_INTERVAL_MS",
     ),
@@ -172,7 +158,7 @@ _COLLECT_SPECS: tuple[ParamSpec, ...] = (
             "快照哈希的 TTL，每次落盘续期。采集进程死掉后快照跟着过期——"
             "调得过大，大屏会拿着一份永不更新的旧值当实时值看。"
         ),
-        read=lambda _settings: 60,
+        read=lambda app: app.collector_defaults.snapshot_ttl_s,
         tier=TIER_INSTANT,
         env_override="COLLECT_SNAPSHOT_TTL_S",
     ),
@@ -189,7 +175,7 @@ _COLLECT_SPECS: tuple[ParamSpec, ...] = (
             "多久探一次设备会话还活着，探不到就进重连。调小发现断线更快，"
             "但每一拍都是一次真实的设备往返。"
         ),
-        read=lambda _settings: 10.0,
+        read=lambda app: app.collector_defaults.heartbeat_interval_s,
         tier=TIER_RECONNECT,
         env_override="COLLECT_HEARTBEAT_INTERVAL_S",
     ),
@@ -206,7 +192,7 @@ _COLLECT_SPECS: tuple[ParamSpec, ...] = (
             "断线重连的最大间隔（首次失败从 1s 起指数退避）。现场网络频繁"
             "抖动时调大可以少打设备；配置/凭据类错误直接等满这个上限。"
         ),
-        read=lambda _settings: 60.0,
+        read=lambda app: app.collector_defaults.reconnect_max_backoff_s,
         tier=TIER_RECONNECT,
         env_override="COLLECT_RECONNECT_MAX_BACKOFF_S",
     ),
@@ -223,7 +209,7 @@ _COLLECT_SPECS: tuple[ParamSpec, ...] = (
             "采集器多久重拉一次全量计划。它同时是「界面上的改动多久生效」"
             "的上界——包括这一页里其它旋钮的即时档。"
         ),
-        read=lambda _settings: 30.0,
+        read=lambda app: app.collector_defaults.plan_refresh_interval_s,
         tier=TIER_INSTANT,
         env_override="COLLECT_PLAN_REFRESH_INTERVAL_S",
     ),
@@ -245,7 +231,7 @@ _ARCHIVE_SPECS: tuple[ParamSpec, ...] = (
             "「记录历史」一律不生效。⚠ 关闭之后完全没有报错，只是从此不再"
             "记录任何历史。"
         ),
-        read=lambda _settings: True,
+        read=lambda app: app.collector_defaults.archive_enabled,
         tier=TIER_INSTANT,
         danger=DANGER_OFF,
         env_override="COLLECT_ARCHIVE_ENABLED",
@@ -263,7 +249,7 @@ _ARCHIVE_SPECS: tuple[ParamSpec, ...] = (
             "归档器多久把 Redis 缓冲批量落一次 TimescaleDB。调大省写放大，"
             "但进程关停时在途的窗口更大。"
         ),
-        read=lambda _settings: 5_000,
+        read=lambda app: app.collector_defaults.archive_flush_ms,
         tier=TIER_INSTANT,
         env_override="COLLECT_ARCHIVE_FLUSH_MS",
     ),
@@ -280,7 +266,7 @@ _ARCHIVE_SPECS: tuple[ParamSpec, ...] = (
             "一条 Stream 条目与一条 INSERT 各自最多带多少行。上限受"
             "PostgreSQL 绑定参数总数约束，不是拍脑袋的数。"
         ),
-        read=lambda _settings: 1_000,
+        read=lambda app: app.collector_defaults.archive_batch_rows,
         tier=TIER_INSTANT,
         env_override="COLLECT_ARCHIVE_BATCH_ROWS",
     ),
@@ -297,7 +283,7 @@ _ARCHIVE_SPECS: tuple[ParamSpec, ...] = (
             "Redis 归档流的近似裁剪上限，是落库长期卡住时的最后一道背压："
             "顶到上限丢最旧并响亮告警，防止共用的 Redis 被撑爆拖垮整栈。"
         ),
-        read=lambda _settings: 10_000,
+        read=lambda app: app.collector_defaults.archive_stream_maxlen,
         tier=TIER_INSTANT,
         danger=DANGER_DECREASE,
         env_override="COLLECT_ARCHIVE_STREAM_MAXLEN",
@@ -315,7 +301,7 @@ _ARCHIVE_SPECS: tuple[ParamSpec, ...] = (
             "归档缓冲的显式行数上限，满了挤掉最旧并计数上报——静默丢弃是"
             "最难查的那类问题，这里宁可响亮。"
         ),
-        read=lambda _settings: 200_000,
+        read=lambda app: app.collector_defaults.archive_buffer_max,
         tier=TIER_INSTANT,
         danger=DANGER_DECREASE,
         env_override="COLLECT_ARCHIVE_BUFFER_MAX",
@@ -485,6 +471,10 @@ CATALOG: Mapping[str, tuple[ParamSpec, ...]] = MappingProxyType(
         SECTION_COLLECT: _COLLECT_SPECS,
         SECTION_ARCHIVE: _ARCHIVE_SPECS,
         SECTION_DATASET: _DATASET_SPECS,
+        **{
+            name: tuple(item for item in MODULE_SPECS if item.section == name)
+            for name in MODULE_ROUTES
+        },
     }
 )
 
@@ -498,6 +488,7 @@ SECTION_WRITE_CODES: Mapping[str, str] = MappingProxyType(
         SECTION_COLLECT: COLLECT_MANAGE,
         SECTION_ARCHIVE: COLLECT_MANAGE,
         SECTION_DATASET: DATASET_MANAGE,
+        **{name: route[2] for name, route in MODULE_ROUTES.items()},
     }
 )
 
