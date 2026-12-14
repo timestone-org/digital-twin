@@ -40,6 +40,6 @@ const isCleared = defineModel<boolean>('isCleared', { required: true })
   </div>
 
   <DtField v-if="isEdit && hasCredential" label="清空密码">
-    <DtSwitch v-model="isCleared" label="删掉已配置的密码" />
+    <DtSwitch v-model="isCleared" label="清除已保存的密码" />
   </DtField>
 </template>

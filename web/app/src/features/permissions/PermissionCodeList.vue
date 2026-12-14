@@ -49,7 +49,7 @@ const orphans = computed(() => {
       v-if="codes.length === 0"
       class="dt-form-grid__wide m-0 text-xs text-text-secondary"
     >
-      这个角色没有任何权限码，持有它的账号只能访问免码路由。
+      该角色未配置权限码。未获其他授权的账号仅可访问无需权限码的路由。
     </p>
 
     <section v-for="group in held" :key="group.code">

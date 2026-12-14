@@ -63,7 +63,7 @@ onBeforeUnmount(request.cancel)
     <span v-else-if="loading" class="text-sm" role="status">
       正在读取房间机组…
     </span>
-    <span v-else-if="!choices.length" class="text-sm">这个房间尚无机组。</span>
+    <span v-else-if="!choices.length" class="text-sm">当前房间暂无空调。</span>
     <div
       v-else
       class="grid grid-cols-[repeat(auto-fit,minmax(min(100%,10rem),1fr))] gap-3"

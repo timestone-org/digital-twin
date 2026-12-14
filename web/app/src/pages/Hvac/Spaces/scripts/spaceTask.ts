@@ -41,7 +41,7 @@ export function copyOf(task: SpaceTask): TaskCopy {
   if (task.kind === 'room-create') {
     return {
       title: '新建房间',
-      description: '房间名只在本车间内唯一，别的车间可以有同名房间',
+      description: '房间名称在所属车间内必须唯一，不同车间可使用相同名称。',
       initial: '',
       done: '房间已创建',
     }

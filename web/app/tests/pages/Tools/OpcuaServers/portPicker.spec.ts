@@ -154,14 +154,14 @@ describe('端口池的用量摆在明处', () => {
 
   it('端口池取不到时如实说，而不是装作可以随便填', async () => {
     await dialog(new BizError(50000, '端口池服务不可用', 500, 't'))
-    expect(bodyText()).toContain('取不到端口池')
+    expect(bodyText()).toContain('端口池加载失败')
     expect(bodyText()).toContain('端口池服务不可用')
   })
 
   it('⚠ 池子用尽时不给「指定端口」这个选项，并说明扩池是部署期的事', async () => {
     await dialog(pool({ free_ports: [], available: 0, used: 10 }))
     expect(bodyText()).toContain('端口池已用尽')
-    expect(bodyText()).toContain('容器的端口段映射')
+    expect(bodyText()).toContain('容器端口映射')
     expect(bodyText()).not.toContain('指定端口')
   })
 })

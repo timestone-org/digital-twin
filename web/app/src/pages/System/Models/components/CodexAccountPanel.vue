@@ -33,8 +33,8 @@ async function signOut(): Promise<void> {
   const ok = await confirm.ask({
     title: '退出模型账号',
     message:
-      '这一份凭据是整套部署共用的：退出之后，所有人的助手都会立刻停在' +
-      '「这一路还没登录」。会话历史不受影响。',
+      '当前部署中的所有用户共享该模型账号。退出后，依赖此账号的助手将暂时无法使用，' +
+      '直至重新登录。已保存的会话记录不受影响。',
     confirmText: '退出登录',
     danger: true,
   })
@@ -49,8 +49,8 @@ onMounted(() => void login.refresh())
 <template>
   <section class="flex flex-col gap-3">
     <p class="m-0 text-2xs leading-relaxed text-text-secondary">
-      用手上那份订阅跑助手，而不是按 token 计费。⚠
-      这条路走的是未公开接口，是否允许这么用取决于你的账号与订阅条款。
+      使用当前订阅账号为助手提供模型服务。
+      该接入方式使用非公开接口，请确认账号权限和订阅条款允许此用途。
     </p>
 
     <DtNotice v-if="login.error.value" intent="danger">
@@ -60,7 +60,7 @@ onMounted(() => void login.refresh())
     <dl v-if="login.status.value?.is_connected" class="codex-facts">
       <dt>账号</dt>
       <dd>{{ login.status.value.account_label ?? '—' }}</dd>
-      <dt>订阅档</dt>
+      <dt>订阅方案</dt>
       <dd>{{ login.status.value.plan_label ?? '—' }}</dd>
       <dt>令牌到期</dt>
       <dd>{{ formatDateTime(login.status.value.expires_at) }}</dd>
@@ -69,7 +69,7 @@ onMounted(() => void login.refresh())
     </dl>
 
     <DtNotice v-if="login.status.value?.last_error" intent="warning">
-      上次续期没成：{{ login.status.value.last_error }}。重新登录一次即可。
+      上次续期失败。{{ login.status.value.last_error }}。请重新登录。
     </DtNotice>
 
     <DeviceCodeCard
@@ -84,7 +84,7 @@ onMounted(() => void login.refresh())
         :disabled="login.isBusy.value || login.pending.value !== null"
         @click="() => void login.begin()"
       >
-        {{ login.status.value?.is_connected ? '换一个账号' : '登录账号' }}
+        {{ login.status.value?.is_connected ? '切换账号' : '登录账号' }}
       </DtButton>
       <DtButton
         v-if="login.status.value?.is_connected"

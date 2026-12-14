@@ -54,8 +54,8 @@ const emptyState = computed(() =>
     subject: '实例',
     keyword: keyword.value,
     blank: {
-      title: '还没有实例',
-      hint: '建一个实例，把选中的点位按 opc.tcp 端点暴露给上位系统。',
+      title: '暂无 OPC UA 实例',
+      hint: '创建实例后，可通过 opc.tcp 端点向上位系统提供所选点位的数据。',
     },
   }),
 )

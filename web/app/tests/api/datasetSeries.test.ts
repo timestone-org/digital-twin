@@ -299,7 +299,7 @@ describe('解不出表', () => {
     expect(seriesMock).not.toHaveBeenCalled()
     expect(found.get('a')).toEqual({
       state: 'error',
-      message: expect.stringContaining('台账超过一页'),
+      message: expect.stringContaining('台账列表未加载完整'),
     })
   })
 
@@ -314,7 +314,7 @@ describe('解不出表', () => {
     expect(tablesMock).toHaveBeenCalledTimes(1)
     expect(found.get('a')).toEqual({
       state: 'error',
-      message: '台账清单里没有编码 missing，解不出这条绑定指向的表',
+      message: '未找到编码为 missing 的台账，无法解析绑定。',
     })
     expect(found.get('b')).toMatchObject({ state: 'ok' })
   })

@@ -89,9 +89,9 @@ const isEmpty = computed(() => rows.value.length === 0)
 
 <template>
   <div class="flex flex-col gap-2">
-    <DtEmpty v-if="isEmpty" size="inline" title="还没有连接参数。" />
+    <DtEmpty v-if="isEmpty" size="inline" title="暂无连接参数" />
     <DtNotice v-if="duplicated.length > 0" intent="danger" icon="alert-circle">
-      参数名「{{ duplicated.join('、') }}」重复，改掉之前这里的改动不会生效。
+      参数名「{{ duplicated.join('、') }}」重复。请修正参数名称后再应用修改。
     </DtNotice>
     <div v-for="row in rows" :key="row.id" class="flex items-center gap-2">
       <DtInput

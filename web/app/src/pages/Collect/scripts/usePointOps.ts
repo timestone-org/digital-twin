@@ -56,7 +56,7 @@ function warnUnverified(
   if (unverified === undefined) return
   deps.toast.warning(
     unverified.detail?.trim() ||
-      '寻址串这次没能到现场确认，采集起来之后请核对是否有值',
+      '寻址串尚未经现场验证，请在采集启动后核对点位读数。',
   )
 }
 
@@ -101,8 +101,8 @@ async function removePoint(deps: Deps, point: CollectPoint): Promise<boolean> {
   const ok = await deps.confirm.ask({
     title: '删除点位',
     message:
-      `删除「${point.name}」（${point.code}）不可恢复。它已归档的历史会保留，` +
-      '按编码存放；被大屏绑着时删除会被拒绝并列出那些大屏。',
+      `删除点位「${point.name}」（${point.code}）后无法恢复。已归档的历史数据按点位编码保留。` +
+      '若大屏仍引用该点位，系统将阻止直接删除并列出相关大屏。',
     confirmText: '删除',
     danger: true,
   })
@@ -133,7 +133,9 @@ async function writeValue(
       deps.toast.success(`已向「${point.name}」下发`)
       return true
     }
-    deps.toast.error('采集侧没有确认写入，请核对设备状态后再决定是否重来')
+    deps.toast.error(
+      '采集端未确认写入结果。请先核对设备实际状态，避免重复写入。',
+    )
     return false
   } catch (caught) {
     deps.toast.error(describeError(caught))

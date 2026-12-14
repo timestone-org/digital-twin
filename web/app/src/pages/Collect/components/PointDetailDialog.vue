@@ -181,7 +181,7 @@ const aggregateOptions = [
         <p class="m-0 text-xs text-text-secondary">
           趋势按
           {{ history.result.value?.interval ?? '时间桶' }}
-          聚合；缺少读数的位置保持断档，不表示零值。开启记录不代表历史已经成功落库，请以查询结果为准。
+          聚合。缺少读数的时段显示为断点，不能视为零值。启用历史归档后，请通过查询确认数据是否已写入。
         </p>
       </template>
       <DtNotice v-else intent="info">

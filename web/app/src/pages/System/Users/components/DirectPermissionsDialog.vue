@@ -98,17 +98,17 @@ async function onSubmit(): Promise<void> {
     width="52rem"
     :description="
       user
-        ? `目标账号：${user.username}。勾选表示单独授予的直权，标有「角色已含」的权限仍由角色授予。`
+        ? `目标账号为 ${user.username}。勾选的权限码将单独授予该账号，称为直权。标有「角色已含」的权限由角色授予。`
         : undefined
     "
     @update:model-value="emit('close')"
   >
     <div v-if="loading" class="flex justify-center py-8">
-      <DtSpinner label="读取当前直权" />
+      <DtSpinner label="正在读取账号直权…" />
     </div>
 
     <DtNotice v-else-if="!ready" intent="danger" icon="alert-circle">
-      {{ error ?? '读取当前直权失败，关掉重开再试' }}
+      {{ error ?? '直权加载失败，请关闭窗口后重新打开。' }}
     </DtNotice>
 
     <template v-else>

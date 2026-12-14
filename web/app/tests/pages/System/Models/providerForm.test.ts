@@ -120,7 +120,9 @@ describe('校验', () => {
       hasVision: false,
       dimensions: '',
     })
-    expect(validateForm(form, ENDPOINT_KIND, false)).toContain('重名')
+    expect(validateForm(form, ENDPOINT_KIND, false)).toContain(
+      '代号与已有模型重复',
+    )
   })
 
   it('方言体不是 JSON 对象就拦住', () => {
@@ -236,7 +238,7 @@ describe('形态', () => {
         dimensions: '8',
       },
     ]
-    expect(validateForm(form, LOGIN_KIND, false)).toContain('登记不了')
+    expect(validateForm(form, LOGIN_KIND, false)).toContain('类型不受供应商')
   })
 
   it('靠登录的那一路发出去时整格没有端点与密钥', () => {
@@ -343,7 +345,7 @@ describe('形态', () => {
         dimensions: '',
       },
     ]
-    expect(validateForm(form, ENDPOINT_KIND, false)).toContain('登记不了')
+    expect(validateForm(form, ENDPOINT_KIND, false)).toContain('类型不受供应商')
   })
 
   it('从一路已有的供应商铺表单时读回它的重排线形', () => {

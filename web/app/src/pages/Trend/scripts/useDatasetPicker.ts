@@ -117,7 +117,7 @@ async function loadTables(
   if (!isListed) return
   const found = state.tables.value.some((table) => table.id === wantedId)
   if (wantedId !== null && !found) {
-    state.missingLink.value = '链接里的台账不存在或已被删除，请自己选一张。'
+    state.missingLink.value = '链接指定的台账不存在或已删除，请重新选择。'
     return
   }
   const fallback = wantedId ?? state.tables.value[0]?.id ?? ''

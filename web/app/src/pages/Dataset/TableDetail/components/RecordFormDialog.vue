@@ -124,14 +124,14 @@ function isRequired(column: DatasetColumn): boolean {
 
 async function onSubmit(): Promise<void> {
   if (form.value.ts === '') {
-    tsError.value = '请选一个数据时间'
+    tsError.value = '请选择数据时间'
     return
   }
   if (
     props.record === null &&
     isBlankInput(toRecordInput(form.value, opened.value, props.columns))
   ) {
-    error.value = '至少填一格再保存'
+    error.value = '请至少填写一个单元格后再保存'
     return
   }
   busy.value = true
@@ -154,7 +154,7 @@ async function onSubmit(): Promise<void> {
     :model-value="props.modelValue"
     :dirty="isDirty"
     :title="isEdit ? '编辑数据行' : '录入数据'"
-    description="一行 = 一个数据周期。公式列在保存时自动算出"
+    description="每行记录对应一个数据周期，保存时自动计算公式列。"
     width="46rem"
     @update:model-value="emit('update:modelValue', $event)"
   >
@@ -167,13 +167,13 @@ async function onSubmit(): Promise<void> {
         :error="tsError"
         :hint="
           isCollected
-            ? '采集行的数据时间由桶决定，不能改'
-            : '补录历史行会让它之后那些行的跨行公式结果过期，保存后按提示重算'
+            ? '采集记录的时间由汇总周期确定，无法修改。'
+            : '补录历史记录可能影响后续记录的跨行公式结果。请在保存后按提示重算。'
         "
       />
 
       <DtNotice v-if="hasPointColumn" intent="warning" icon="alert-triangle">
-        点位汇总列填了会记为「人工修正」：采集原值完整保留，那一格会打上修正角标，随时可撤销。没动过的格子不会提交，所以打开看看再关掉不会留下任何痕迹。
+        修改点位汇总值将生成「人工修正」标记，原始采集值仍保留。可撤销修正以恢复原值。未修改的单元格不会提交。
       </DtNotice>
 
       <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">

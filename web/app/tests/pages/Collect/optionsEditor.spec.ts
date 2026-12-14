@@ -15,7 +15,7 @@ describe('空态', () => {
   it('没有参数时给行内空态：单行、不带图标', () => {
     const empty = render().get('.dt-empty--inline')
 
-    expect(empty.text()).toContain('还没有连接参数')
+    expect(empty.text()).toContain('暂无连接参数')
     expect(empty.find('svg').exists()).toBe(false)
   })
 

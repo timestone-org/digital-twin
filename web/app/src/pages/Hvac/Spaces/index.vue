@@ -132,8 +132,8 @@ async function removeWorkshop(workshop: Workshop): Promise<void> {
   // 做不成的事。这时候该说的是「为什么不行、先做什么」
   if (workshop.room_count > 0) {
     toast.warning(
-      `车间「${workshop.name}」下还有 ${workshop.room_count} 个房间，` +
-        '先把房间移走或删掉才能删车间。',
+      `车间「${workshop.name}」仍有 ${workshop.room_count} 个房间。` +
+        '删除车间前，请先移出或删除所有房间。',
     )
     return
   }
@@ -151,8 +151,8 @@ async function removeRoom(room: Room): Promise<void> {
   const count = board.unitsByRoom.value.get(room.id)?.length ?? 0
   if (count > 0) {
     toast.warning(
-      `房间「${room.name}」里还有 ${count} 台空调，` +
-        '先把它们改派到别的房间才能删这个房间。',
+      `房间「${room.name}」仍有 ${count} 台空调。` +
+        '删除房间前，请先将空调改派至其他房间。',
     )
     return
   }

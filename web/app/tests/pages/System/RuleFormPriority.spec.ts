@@ -47,7 +47,7 @@ describe('RuleFormDialog 的优先级校验', () => {
         ?.click()
       await flushPromises()
       expect(create).not.toHaveBeenCalled()
-      expect(document.body.textContent).toContain('优先级要填非负整数')
+      expect(document.body.textContent).toContain('优先级必须为非负整数')
     },
   )
 })

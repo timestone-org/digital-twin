@@ -46,7 +46,7 @@ describe('时间范围', () => {
       NOW,
     )
     expect(window).toBe(null)
-    expect(problem).toContain('开始与结束')
+    expect(problem).toContain('开始时间和结束时间')
   })
 
   it('自定义档倒置时挡在发请求之前', () => {

@@ -198,7 +198,7 @@ export function writeHint(
   }
   const entry = record?.overrides?.[column.key]
   if (entry !== undefined) {
-    return '这一格现在显示的是人工修正值；清空即撤销修正，回落到自动采集值'
+    return '当前显示人工修正值。清空并保存即可撤销修正，恢复自动采集值。'
   }
-  return '点位汇总列：填了会记为人工修正，采集原值仍完整保留，随时可在表格里撤销'
+  return '在点位汇总列中输入数值将生成一条人工修正记录。原始采集值仍保留，可在表格中撤销修正。'
 }

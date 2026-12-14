@@ -66,7 +66,7 @@ defineOptions({ inheritAttrs: false })
         size="sm"
         icon="refresh-cw"
         aria-label="恢复出厂口径"
-        title="恢复出厂口径（不动启用开关）"
+        title="恢复出厂口径（保留启用状态）"
         @click="emit('restore', props.formula)"
       />
       <DtButton

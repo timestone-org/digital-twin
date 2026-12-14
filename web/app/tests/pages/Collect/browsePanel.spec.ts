@@ -592,7 +592,7 @@ describe('按子树批量勾选', () => {
     await check(box(wrapper, 'n0'))
 
     expect(toastWarning).toHaveBeenCalledTimes(1)
-    expect(toastWarning.mock.calls[0]?.[0]).toContain('没走完')
+    expect(toastWarning.mock.calls[0]?.[0]).toContain('已达到数量或时间上限')
   })
 
   it('⚠ 勾了一个空节点要说出来，不许一声不吭', async () => {
@@ -605,7 +605,7 @@ describe('按子树批量勾选', () => {
     await check(box(wrapper, 'Empty'))
 
     expect(toastInfo).toHaveBeenCalledTimes(1)
-    expect(toastInfo.mock.calls[0]?.[0]).toContain('没有可选的点位')
+    expect(toastInfo.mock.calls[0]?.[0]).toContain('当前节点下无可选点位')
     expect(wrapper.text()).not.toContain('已选')
   })
 
@@ -621,7 +621,7 @@ describe('按子树批量勾选', () => {
     await check(box(wrapper, 'Line1'))
 
     expect(toastInfo).toHaveBeenCalledTimes(1)
-    expect(toastInfo.mock.calls[0]?.[0]).toContain('都已经建过了')
+    expect(toastInfo.mock.calls[0]?.[0]).toContain('均已创建')
   })
 
   it('⚠ 空节点收齐之后连勾选框都不该留着', async () => {
@@ -682,8 +682,8 @@ describe('导入选中', () => {
     const wrapper = mount(BrowsePanel, { props: { source: source() } })
     await flushPromises()
     await check(box(wrapper, 'Temp'))
-    expect(wrapper.text()).toContain('已建点位清单没取到')
-    expect(wrapper.text()).toContain('都不可靠，先不让导入')
+    expect(wrapper.text()).toContain('已有点位列表加载失败')
+    expect(wrapper.text()).toContain('导入功能暂不可用')
     const open = wrapper
       .findAll('button')
       .find((one) => one.text().startsWith('导入选中'))

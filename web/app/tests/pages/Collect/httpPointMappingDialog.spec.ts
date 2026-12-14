@@ -135,7 +135,7 @@ describe('HTTP JSON 点位映射', () => {
     await wrapper.find('textarea').setValue('{"value":null}')
     await press(wrapper, '解析并预览')
     expect(wrapper.text()).toContain('跳过 1 个 null 字段')
-    expect(wrapper.text()).toContain('解析后在这里选择字段')
+    expect(wrapper.text()).toContain('解析后请选择字段')
   })
   it('编码冲突与提交失败不冒充导入成功', async () => {
     const created = vi

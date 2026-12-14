@@ -58,7 +58,9 @@ async function onSubmit(): Promise<void> {
     title="设置角色权限"
     width="52rem"
     :description="
-      role ? `${role.name}。提交的即为最终集合，未勾选的会被移除` : undefined
+      role
+        ? `${role.name}。保存后仅保留已勾选的权限码，未勾选的权限将被移除。`
+        : undefined
     "
     @update:model-value="emit('close')"
   >

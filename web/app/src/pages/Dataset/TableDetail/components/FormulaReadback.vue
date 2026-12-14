@@ -47,9 +47,7 @@ const props = defineProps<{
     >
       <DtIcon name="alert-triangle" :size="14" class="mt-0.5 shrink-0" />
       <span>
-        校验服务连不上（{{
-          props.failure
-        }}）。这条公式对不对只能等保存时由后端判。
+        无法连接校验服务（{{ props.failure }}）。保存时将由服务端校验公式。
       </span>
     </p>
     <!-- 读法优先画成二维数学式：核对「这条公式在算什么」最直观 -->

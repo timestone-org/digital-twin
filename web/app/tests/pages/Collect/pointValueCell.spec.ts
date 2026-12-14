@@ -52,7 +52,7 @@ it('读数失效后不残留上一个值的提示，取不到时仍能查看原�
       errorMessage: '暂无快照值',
     },
   })
-  expect(wrapper.text()).toContain('取不到')
+  expect(wrapper.text()).toContain('读取失败')
   await wrapper.get('.dt-tooltip').trigger('mouseenter')
   expect(document.querySelector('[role="tooltip"]')?.textContent).toBe(
     '暂无快照值',

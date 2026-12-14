@@ -23,7 +23,7 @@ onMounted(() => {
         latest.value = result.items[0]?.ts ?? null
         hint.value = latest.value
           ? '台账最近记录：' + formatDateTime(latest.value)
-          : '这张台账还没有录入或采集记录。'
+          : '当前台账暂无录入或采集记录。'
       },
       fail: () => {
         hint.value = '暂时无法读取最近记录，请稍后重试。'

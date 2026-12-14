@@ -52,8 +52,8 @@ const COLUMNS: readonly DtDataColumn[] = [
 ]
 
 const BLANK_EMPTY = {
-  title: '还没有空调',
-  hint: '先在「空间配置」建好车间与房间，再来这里逐台建档。',
+  title: '暂无空调',
+  hint: '请先在「空间配置」中创建车间和房间，再登记空调。',
 }
 
 // 边打字边发请求会把一次输入变成七八次查询，而结果只有最后一次有用

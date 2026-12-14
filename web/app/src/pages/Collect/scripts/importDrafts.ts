@@ -75,7 +75,7 @@ function problemOf(code: string, taken: ReadonlySet<string>): string | null {
   if (code === '') return '编码必填，现场的中文名推不出编码'
   const problem = pointCodeProblem(code)
   if (problem !== null) return problem
-  if (taken.has(code)) return '这个编码在本数据源下已经有点位用了'
+  if (taken.has(code)) return '该编码已被当前数据源中的其他点位使用'
   return null
 }
 

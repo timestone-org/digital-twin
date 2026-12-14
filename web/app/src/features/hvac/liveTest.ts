@@ -266,7 +266,7 @@ const NOTICE_RULES: readonly NoticeRule[] = [
     id: 'last-failed',
     intent: 'warning',
     when: (input) => input.isLastTrainingFailed,
-    text: () => '上一次重训失败了，这里用的是更早那一次成功训练的工件。',
+    text: () => '最近一次重新训练失败，当前使用此前成功训练的模型版本。',
   },
   {
     id: 'retrained',

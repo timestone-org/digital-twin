@@ -141,8 +141,8 @@ describe('样本数标记', () => {
   it('⚠ 一条都没采到与「值是空的」是两句话', () => {
     const level = sampleLevel(0, { agg: 'avg', median: 100 })
     expect(level).toBe('empty')
-    expect(sampleTip(0, level)).toContain('一条样本都没采到')
-    expect(sampleTip(0, level)).toContain('不是「值是空的」')
+    expect(sampleTip(0, level)).toContain('本周期未采集到样本')
+    expect(sampleTip(0, level)).toContain('暂时无法生成汇总值')
   })
 
   it('样本太少说清是几条，而不是只说「少」', () => {
@@ -202,7 +202,7 @@ describe('人工修正角标', () => {
     expect(badge.icon).toBe('database')
     expect(badge.toneClass).not.toContain('accent')
     expect(badge.tip).toContain('数据迁移')
-    expect(badge.tip).toContain('不是本期有人改动')
+    expect(badge.tip).toContain('通过数据迁移导入')
   })
 
   it('改的人被删了账号也答得出「谁改的」这一问，不显示成空', () => {
@@ -219,8 +219,8 @@ describe('撤销单格的确认文案', () => {
       columnKey: 'kwh',
       columnName: '用电量',
     })
-    expect(message).toContain('可能与现在不同')
-    expect(message).toContain('会变成空')
+    expect(message).toContain('显示结果可能变化')
+    expect(message).toContain('单元格将留空')
     expect(message).not.toContain('42')
   })
 
@@ -297,7 +297,7 @@ describe('重算回执', () => {
       limit: 5000,
     })
     expect(receipt.isPartial).toBe(true)
-    expect(receipt.text).toContain('触顶')
+    expect(receipt.text).toContain('处理上限')
     expect(receipt.text).toContain('5000')
   })
 
@@ -309,7 +309,7 @@ describe('重算回执', () => {
       limit: 5000,
     })
     expect(receipt.isPartial).toBe(true)
-    expect(receipt.text).toContain('3 行求值出错')
+    expect(receipt.text).toContain('3 行计算失败')
   })
 
   it('全算完且一行没错才是干净的成功', () => {

@@ -94,7 +94,7 @@ describe('RuleMatcher 的入口', () => {
   it('页面上只留一个触发按钮，试算表单不常驻', () => {
     signIn(['user:view'])
     const wrapper = render([rule()])
-    expect(launcher(wrapper).text()).toContain('试一条路径')
+    expect(launcher(wrapper).text()).toContain('路由匹配测试')
     expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
     expect(wrapper.find('input').exists()).toBe(false)
   })
@@ -105,7 +105,7 @@ describe('RuleMatcher 的入口', () => {
     const dialog = wrapper.find('[role="dialog"]')
     expect(dialog.exists()).toBe(true)
     expect(dialog.attributes('aria-modal')).toBe('true')
-    expect(dialog.attributes('aria-label')).toBe('试一条路径')
+    expect(dialog.attributes('aria-label')).toBe('路由匹配测试')
     expect(wrapper.find('input').exists()).toBe(true)
   })
 
@@ -169,7 +169,7 @@ describe('RuleMatcher 的判定结果', () => {
     signIn(['user:view'])
     const wrapper = await openDialog([])
     expect(wrapper.text()).toContain('无规则命中')
-    expect(wrapper.text()).toContain('fail-closed')
+    expect(wrapper.text()).toContain('请求将被拒绝')
   })
 
   it('空码规则对任意已登录用户放行', async () => {
@@ -181,8 +181,8 @@ describe('RuleMatcher 的判定结果', () => {
   it('标明结果是按前端持有的码预演、真判定在服务端', async () => {
     signIn(['user:view'])
     const wrapper = await openDialog([rule()])
-    expect(wrapper.text()).toContain('按你当前持有的 1 个权限码预演')
-    expect(wrapper.text()).toContain('真正的判定在服务端')
+    expect(wrapper.text()).toContain('本次测试使用当前账号的 1 个权限码')
+    expect(wrapper.text()).toContain('实际访问权限以服务端判定为准')
   })
 })
 

@@ -146,7 +146,7 @@ async function save(): Promise<void> {
         class="col-span-full"
         intent="warning"
       >
-        这个车间下还没有房间，请先到「空间配置」建一个。
+        当前车间暂无房间，请先在「空间配置」中创建房间。
       </DtNotice>
       <DtNotice
         v-if="isWorkshopListPartial"

@@ -194,7 +194,7 @@ describe('建表 / 改表弹窗', () => {
     await type(0, '能耗')
     await type(1, 'energy')
     await save()
-    expect(document.body.textContent).toContain('这个编码已被占用')
+    expect(document.body.textContent).toContain('台账编码已被占用')
     // 弹窗不许关：关掉的话人填的那一堆就全没了
     expect(wrapper.emitted('update:modelValue')).toBeUndefined()
   })

@@ -154,7 +154,7 @@ describe('供应商弹窗', () => {
     const wrapper = render()
     await clickButton(wrapper, '保存')
     expect(llm.createProvider).not.toHaveBeenCalled()
-    expect(wrapper.text()).toContain('请填供应商名称')
+    expect(wrapper.text()).toContain('请填写供应商名称')
   })
 
   it('新建时把表单换算成入参发出去', async () => {

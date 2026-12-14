@@ -38,7 +38,7 @@ export interface TableOps {
 function blockedReason(caught: unknown): string | null {
   if (!(caught instanceof BizError)) return null
   if (caught.code === ERROR_CODES.datasetTableNotEmpty)
-    return `${caught.message}，会连同这些历史一并删除，且不可恢复。`
+    return `${caught.message}。继续删除将同时清除该台账的历史记录，且无法恢复。`
   if (caught.code !== ERROR_CODES.datasetTableInUse) return null
   return (
     [caught.message, ...caught.details.map((detail) => detail.message)].join(
@@ -58,10 +58,10 @@ function askRemove(
   table: DatasetTableSummary,
   blocked: string | null,
 ): Promise<boolean> {
-  const head = `将删除台账「${table.name}」及它的全部列定义。`
+  const head = `将删除台账「${table.name}」及其全部列定义。`
   return deps.confirm.ask({
     title: '删除台账',
-    message: blocked === null ? `${head}这一步不可撤销。` : `${head}${blocked}`,
+    message: blocked === null ? `${head}此操作不可撤销。` : `${head}${blocked}`,
     confirmText: blocked === null ? '删除' : '仍然删除',
     danger: true,
   })

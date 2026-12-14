@@ -134,12 +134,12 @@ export function savedMessage(
   isSemantic: boolean,
 ): string {
   const { columns, tables } = affectedCounts(usages)
-  if (columns === 0) return '库公式已更新。目前还没有台账列在用它'
+  if (columns === 0) return '公式已更新，当前暂无台账列引用。'
   if (!isSemantic) {
-    return `库公式已更新。${columns} 个台账列跟着它走，本次改动不影响算出来的数`
+    return `公式已更新。已有 ${columns} 个台账列引用此公式，本次修改不影响计算结果。`
   }
   return (
-    `库公式已更新。${columns} 个台账列（${tables} 张台账）即刻改按新口径算，` +
-    '历史行要等重算之后才跟上'
+    `公式已更新，涉及 ${tables} 张台账中的 ${columns} 列。新记录按更新后的公式计算，` +
+    '历史记录需重算后更新。'
   )
 }

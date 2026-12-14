@@ -34,7 +34,7 @@ describe('读数的三档', () => {
       { state: 'error', errorMessage: '点位暂无快照值' },
       null,
     )
-    expect([look.text, look.badge]).toEqual(['—', '取不到'])
+    expect([look.text, look.badge]).toEqual(['—', '读取失败'])
     expect(look.reason).toBe('点位暂无快照值')
   })
 

@@ -173,10 +173,10 @@ export function sampleTip(
   level: SampleLevel,
 ): string {
   if (level === 'empty') {
-    return '这个周期一条样本都没采到：格子里的空是「没有数据」，不是「值是空的」。'
+    return '本周期未采集到样本，暂时无法生成汇总值。'
   }
   if (level === 'low') {
-    return `这个数只由 ${String(count)} 个样本汇总而来，代表性有限。`
+    return `当前值仅由 ${String(count)} 个样本汇总得出，代表性有限。`
   }
   return ''
 }
@@ -266,7 +266,7 @@ export function overrideBadge(entry: DatasetOverride): OverrideBadge {
       icon: 'database',
       toneClass: 'text-text-disabled',
       label: '数据迁移标记',
-      tip: `这个值是数据迁移于 ${at} 带进来的，不是本期有人改动；撤销后这一格改用自动采集值。`,
+      tip: `此修正值于 ${at} 通过数据迁移导入。撤销后将恢复原始采集值。`,
     }
   }
   const who = entry.by_name?.trim() ?? ''
@@ -298,9 +298,9 @@ export function revokeCellMessage(target: RevokeTarget): string {
   const entry = overrideOf(row.record, target.columnKey)
   const head = `撤销「${target.columnName}」在 ${row.time} 的人工修正？`
   const tail =
-    '撤销后这一格回落到自动采集值，显示的数字可能与现在不同；那个周期若没采到数据，会变成空。'
+    '撤销后将恢复原始采集值，显示结果可能变化。若对应周期无采集记录，单元格将留空。'
   if (entry !== null && isMigrationOverride(entry)) {
-    return `${head}这个值是数据迁移带进来的，不是本期有人改动。${tail}`
+    return `${head}此修正值由数据迁移导入。${tail}`
   }
   return `${head}${tail}`
 }
@@ -403,13 +403,13 @@ export function recomputeReceipt(
   const head = `已重算 ${String(outcome.recomputed)} 行`
   if (outcome.is_truncated) {
     return {
-      text: `${head}，但待重算的行数触顶（单次上限 ${String(outcome.limit)} 行），还有没算完的，请再算一次。`,
+      text: `${head}。本次已达到 ${String(outcome.limit)} 行的处理上限，仍有未完成的记录。请继续执行重算。`,
       isPartial: true,
     }
   }
   if (outcome.failed > 0) {
     return {
-      text: `${head}，其中 ${String(outcome.failed)} 行求值出错，表格里会标成「计算失败」。`,
+      text: `${head}，其中 ${String(outcome.failed)} 行计算失败，已在表格中标记为「计算失败」。`,
       isPartial: true,
     }
   }

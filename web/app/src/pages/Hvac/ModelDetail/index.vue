@@ -211,7 +211,7 @@ async function remove(): Promise<void> {
   if (found === null) return
   const accepted = await confirm.ask({
     title: '删除模型',
-    message: `「${found.name}」的评估与逐条对比会一并删除，此操作不可恢复。`,
+    message: `删除「${found.name}」将同时删除评估结果与逐条对比记录，且无法恢复。`,
     confirmText: '删除',
     danger: true,
   })

@@ -296,7 +296,7 @@ describe('房间筛选', () => {
     })
     const wrapper = await open()
     await pick('房间', '注塑房')
-    expect(wrapper.text()).toContain('车间超过 200 个')
+    expect(wrapper.text()).toContain('车间总数超过 200 个')
     expect(wrapper.text()).toContain('25 分钟')
   })
 
@@ -387,7 +387,7 @@ describe('批次状态', () => {
     )
     const wrapper = await open()
     await selectRoom()
-    expect(wrapper.text()).toContain('还没有抽取过')
+    expect(wrapper.text()).toContain('暂无开机事件抽取记录')
     expect(wrapper.text()).not.toContain('旧规则')
   })
 
@@ -1153,7 +1153,7 @@ describe('换房间与轮询', () => {
     vi.mocked(hvac.getStartupBatches).mockReturnValue(slow.promise)
     const wrapper = await open()
     await selectRoom()
-    expect(wrapper.text()).not.toContain('还没有抽取过')
+    expect(wrapper.text()).not.toContain('暂无开机事件抽取记录')
     expect(wrapper.text()).not.toContain('还没有可用的数据源')
     slow.resolve(batches())
     await flushPromises()

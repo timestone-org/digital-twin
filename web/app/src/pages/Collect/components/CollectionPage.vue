@@ -269,13 +269,13 @@ const archiveParamsOpen = ref(false)
       v-model="collectParamsOpen"
       section="collect"
       title="运行参数 · 工业数据采集"
-      intro="环境变量给的是默认值，这里改过的项会压过它。改动随采集计划下发，最迟半分钟生效；每项旁边的徽标说明它多久生效。"
+      intro="自定义参数优先于环境变量中的默认值。更改随采集计划下发，最长约需 30 秒。各参数的生效时间见对应标记。"
     />
     <RuntimeParamsDialog
       v-model="archiveParamsOpen"
       section="archive"
       title="运行参数 · 点位历史归档"
-      intro="总开关在这里拨一下、最迟半分钟生效，不必重启采集进程。关闭总开关与调小容量是危险方向，要再确认一次。"
+      intro="总开关的设置最长约需 30 秒生效，无需重启采集进程。关闭总开关或降低容量上限需再次确认。"
     />
   </AppShell>
 </template>

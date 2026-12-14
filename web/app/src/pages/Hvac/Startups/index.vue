@@ -144,7 +144,7 @@ async function submitExclusion(reason: string): Promise<void> {
   try {
     await hvac.putStartupExclusion(picker.roomId.value, row.id, reason)
     excluding.value = null
-    toast.success('已排除，这条仍留在列表里')
+    toast.success('已从训练样本中排除，事件记录仍保留在列表中。')
     // ⚠ refresh 不是 reload：在第三页上排一条，回到第一页就等于说「它不见了」
     await episodes.refresh()
   } catch (caught) {
@@ -157,7 +157,7 @@ async function submitExclusion(reason: string): Promise<void> {
 async function restore(row: EpisodeRow): Promise<void> {
   const confirmed = await confirm.ask({
     title: '撤销排除',
-    message: `「${row.started}」这次开机将重新计入训练数据，排除原因一并删除。`,
+    message: `撤销排除后，${row.started} 的开机事件将重新计入训练数据，原排除原因将被删除。`,
     confirmText: '撤销排除',
     danger: true,
   })

@@ -316,7 +316,7 @@ describe('当前值的四种情形', () => {
       state: 'error',
       errorMessage: '点位暂无快照值',
     })
-    expect(wrapper.text()).toContain('取不到')
+    expect(wrapper.text()).toContain('读取失败')
   })
 
   it('别的点位的推送不会串到这一行上', async () => {
@@ -410,7 +410,7 @@ describe('下发写值', () => {
     await typeAndSubmit('abc')
 
     expect(write).not.toHaveBeenCalled()
-    expect(document.body.textContent).toContain('不是一个数字')
+    expect(document.body.textContent).toContain('不是有效的数值')
   })
 
   it('⚠ 采集侧没确认写入时报错，不显示成成功', async () => {
@@ -1056,7 +1056,7 @@ describe('紧凑点位卡片', () => {
     expect(wrapper.find('.point-card__error').text()).toBe('点位读取失败')
     isConnected.value = false
     await flushPromises()
-    expect(wrapper.find('.point-card__status').text()).toBe('取不到')
+    expect(wrapper.find('.point-card__status').text()).toBe('读取失败')
     await push({
       nodeKey: 's1:outlet_temp',
       state: 'ok',

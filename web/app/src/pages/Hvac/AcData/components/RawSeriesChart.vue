@@ -34,7 +34,7 @@ const isFull = computed(() => props.selected.length >= MAX_CHARTED_METRICS)
     <fieldset
       class="m-0 grid min-w-0 grid-cols-[repeat(auto-fit,minmax(9.5rem,1fr))] items-center gap-x-3 gap-y-2 border-0 p-0"
     >
-      <legend class="sr-only">要画哪些指标</legend>
+      <legend class="sr-only">选择曲线指标</legend>
       <DtCheckbox
         v-for="metric in metrics"
         :key="metric.key"
@@ -53,7 +53,7 @@ const isFull = computed(() => props.selected.length >= MAX_CHARTED_METRICS)
     </p>
 
     <DtNotice v-if="selected.length === 0" intent="info">
-      勾选上面的指标就能看到曲线。
+      选择指标后即可查看对应曲线。
     </DtNotice>
     <DtPageState
       v-else-if="props.error"

@@ -31,13 +31,15 @@ export function describeAcDataError(caught: unknown): AcDataProblem {
   if (code === ERROR_CODES.bindingNotFound) {
     return {
       kind: 'unbound',
-      message: '这台空调还没有绑定数据源，先在台账页的「数据与达标」里绑一个。',
+      message:
+        '当前空调尚未绑定数据源。请在空调台账的「数据与达标」中完成绑定。',
     }
   }
   if (code === ERROR_CODES.sourceUnavailable) {
     return {
       kind: 'unavailable',
-      message: '外部数据源暂时不可用，这段时间的数据取不到；恢复后重试即可。',
+      message:
+        '外部数据源暂不可用，无法读取所选时段的数据。请在数据源恢复后重试。',
     }
   }
   if (code === ERROR_CODES.timeRangeInvalid) {

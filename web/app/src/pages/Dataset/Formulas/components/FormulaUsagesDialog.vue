@@ -17,7 +17,7 @@ import type { DtDataViewLayout } from '@dt/ui'
 import type { FormulaUsageRow } from '../scripts/formulaView'
 
 const USAGES_HINT =
-  '下面这些列即刻按新口径算。标「间接」的那几列是被别的库公式带进来的，改这一列救不了、要去改那条公式。新口径落到历史行上，要在各自的台账详情页重算。'
+  '公式修改后，以下台账列将按新规则计算。标为「间接」的列通过其他公式引用当前公式，如需解除引用，请修改相应公式。历史记录需在各台账详情页重算后更新。'
 
 const COLUMNS: readonly DtDataColumn[] = [
   { key: 'table_name', label: '台账', width: '12rem', card: 'title' },
@@ -62,7 +62,7 @@ const emit = defineEmits<{
   <DtModal
     :model-value="props.modelValue"
     :title="`引用「${props.title}」的台账列`"
-    description="改动即刻生效，历史行要等那张台账重算之后才跟上"
+    description="修改后新计算立即生效，历史数据需在对应台账中重算。"
     width="52rem"
     @update:model-value="emit('update:modelValue', $event)"
   >

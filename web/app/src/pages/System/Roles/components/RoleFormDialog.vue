@@ -39,7 +39,8 @@ const nameLocked = computed(
 
 const description = computed(() => {
   const task = props.task
-  if (nameLocked.value) return '内置角色的名称与权限集由种子维护，只能改描述'
+  if (nameLocked.value)
+    return '内置角色的名称和权限集由系统维护，仅可修改描述。'
   if (task === null || task.mode !== 'create' || task.codes.length === 0) {
     return undefined
   }
@@ -92,7 +93,7 @@ async function saveCreate(): Promise<void> {
     'saved',
     picked.length > 0
       ? `角色已创建，并授予 ${picked.length} 个权限码`
-      : '角色已创建，接着给它配权限',
+      : '角色已创建，请继续配置权限。',
   )
 }
 

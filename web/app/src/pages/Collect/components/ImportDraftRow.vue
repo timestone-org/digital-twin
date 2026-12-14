@@ -23,7 +23,7 @@ const dataType = computed(() => props.draft.fieldType ?? props.fallbackType)
 // 现场没读到类型时说出来：它与「读出来就是 float」是两件事
 const typeTitle = computed(() =>
   props.draft.fieldType === null
-    ? '现场没读到类型，按上面选的那一档建'
+    ? '未识别数据类型，将使用所选默认类型。'
     : '现场读到的类型',
 )
 </script>
@@ -59,7 +59,7 @@ const typeTitle = computed(() =>
       :model-value="draft.code"
       :error="problem ?? ''"
       :disabled="disabled"
-      placeholder="填一个编码"
+      placeholder="请输入编码"
       :aria-label="`${draft.name} 的点位编码`"
       @update:model-value="emit('update:code', $event)"
     />

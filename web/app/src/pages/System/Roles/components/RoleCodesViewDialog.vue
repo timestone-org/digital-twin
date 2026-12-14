@@ -61,10 +61,10 @@ function cloneIt(): void {
       <DtNotice v-if="role?.is_builtin" intent="info">
         内置角色「{{
           role?.name
-        }}」的权限集由系统种子维护，这里只读。即便绕过界面改掉，下一次服务启动的种子同步也会把它覆盖回种子里的定义。需要一套不同的权限，请以此为模板新建一个角色。
+        }}」的权限集由系统统一维护，服务启动时会同步内置定义，当前仅可查看。如需自定义权限，请以此角色为模板创建新角色。
       </DtNotice>
       <DtNotice v-else intent="info">
-        你没有「管理角色与角色权限」（role:manage），只能查看这个角色的权限码。
+        当前账号缺少「管理角色与角色权限」（role:manage）权限，仅可查看该角色的权限码。
       </DtNotice>
 
       <DtNotice v-if="error" intent="warning">{{ error }}</DtNotice>

@@ -156,7 +156,10 @@ function insertParam(name: string): void {
 function showFailure(caught: unknown): void {
   if (caught instanceof BizError) {
     if (caught.code === ERROR_CODES.datasetFormulaCodeTaken) {
-      errors.value = { ...errors.value, code: '这个标识已被占用，换一个' }
+      errors.value = {
+        ...errors.value,
+        code: '该公式标识已被占用，请使用其他标识。',
+      }
       return
     }
     if (
@@ -183,7 +186,7 @@ async function save(): Promise<void> {
     )
     emit(
       'saved',
-      `库公式「${created.name}」已创建，台账列里写 @${created.code}(…) 调用它`,
+      `已创建公式「${created.name}」，可在台账列中使用 @${created.code}(…) 调用。`,
     )
     return
   }
@@ -309,8 +312,8 @@ async function onSubmit(): Promise<void> {
       <!-- 缺默认值的报错指向的是校验用的样例调用，不是公式体——不说这一句，
            用户会照着报错去改一个没有错的地方 -->
       <DtNotice v-if="rejected && hasValueParam" intent="info">
-        报错若指向时间窗或期数必须是字面量，多半是某个取值形参没填默认值：
-        校验拿默认值代入样例调用，缺了就走不到公式本身。
+        如果校验提示时间窗口或期数必须使用字面量，请检查相应取值参数的默认值。
+        系统需要将默认值代入示例调用，才能校验公式。
       </DtNotice>
 
       <DtTextarea

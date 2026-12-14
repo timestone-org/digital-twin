@@ -191,5 +191,5 @@ async function guarded(
 }
 
 function describe(caught: unknown): string {
-  return caught instanceof Error ? caught.message : '这一步没成'
+  return caught instanceof Error ? caught.message : '模型账号操作失败'
 }

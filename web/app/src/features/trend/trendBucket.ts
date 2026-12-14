@@ -140,9 +140,9 @@ function isTooFine(windowMs: number, bucket: TrendBucket): boolean {
  */
 export function bucketTruncationHint(bucket: TrendBucket): string {
   return (
-    `这段时间按 ${bucket.label} 一格分下来超过了 ${TREND_BUCKET_CAP} 格上限，` +
-    '图上只画了最早的那一批；更晚的那一段没有画出来，把时间范围缩小再查一次' +
-    '才看得到。'
+    `所选时段按 ${bucket.label} 聚合后超过 ${TREND_BUCKET_CAP} 个区间的上限，` +
+    '仅显示查询时段内最早的一批记录。' +
+    '如需查看后续记录，请缩小时间范围后重新查询。'
   )
 }
 

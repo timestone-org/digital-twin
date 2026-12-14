@@ -76,7 +76,7 @@ function parseValue(): { value: unknown } | { error: string } {
   if (type === 'string') return { value: draft.value }
   if (raw === '') return { error: '请填写要下发的值' }
   const parsed = Number(raw)
-  if (!Number.isFinite(parsed)) return { error: `「${raw}」不是一个数字` }
+  if (!Number.isFinite(parsed)) return { error: `「${raw}」不是有效的数值` }
   if (type === 'int' && !Number.isInteger(parsed)) {
     return { error: '这是整数点位，请填整数' }
   }
@@ -104,7 +104,7 @@ function submit(): void {
   >
     <div v-if="point" class="flex flex-col gap-3">
       <DtNotice intent="warning" icon="alert-triangle">
-        这会真的向现场设备写入。请先核对下面的点位与寻址串。
+        确认后将直接向现场设备写入数据。请核对目标点位、寻址串和写入值。
       </DtNotice>
 
       <dl class="m-0 grid grid-cols-[5rem_1fr] gap-x-3 gap-y-1.5 text-sm">

@@ -25,7 +25,7 @@ const codesLabel = computed(() =>
   props.role.is_builtin ? '查看权限' : '设置权限',
 )
 const codesTitle = computed(() =>
-  props.role.is_builtin ? '查看权限（内置角色由种子维护）' : '设置权限',
+  props.role.is_builtin ? '查看权限（内置角色由系统维护）' : '设置权限',
 )
 </script>
 

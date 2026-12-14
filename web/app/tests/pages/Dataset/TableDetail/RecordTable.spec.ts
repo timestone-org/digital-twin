@@ -247,8 +247,8 @@ describe('游标翻页', () => {
 describe('空态', () => {
   it('一行都没有时说清下一步去哪按，以及自动采集要等一个周期', async () => {
     const wrapper = await render(['dataset:view'], THREE, [])
-    expect(wrapper.text()).toContain('这张台账还没有数据')
+    expect(wrapper.text()).toContain('当前台账暂无记录')
     expect(wrapper.text()).toContain('录入数据')
-    expect(wrapper.text()).toContain('一个周期')
+    expect(wrapper.text()).toContain('首个采集周期')
   })
 })

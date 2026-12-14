@@ -224,7 +224,7 @@ describe('真实地址空间', () => {
     await flushPromises()
 
     expect(toastInfo).toHaveBeenCalledTimes(1)
-    expect(toastInfo.mock.calls[0]?.[0]).toContain('没有')
+    expect(toastInfo.mock.calls[0]?.[0]).toContain('当前节点下无可选点位')
   })
 
   it('⚠ 展开过一次之后，空节点连勾选框都不该留着', async () => {

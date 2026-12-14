@@ -79,7 +79,7 @@ describe('CoverageSidebar', () => {
 
   it('一条事件都没有时说清是还没抽取，不是空白', () => {
     const wrapper = open([])
-    expect(wrapper.text()).toContain('还没有可用事件')
+    expect(wrapper.text()).toContain('暂无可用事件')
     expect(wrapper.findAll('li > button')).toHaveLength(0)
   })
 

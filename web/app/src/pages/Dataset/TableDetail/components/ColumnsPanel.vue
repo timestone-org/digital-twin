@@ -41,7 +41,7 @@ const mismatch = computed(() => {
   const table = props.table
   if (table === null || !hasPointColumn.value) return null
   if (table.collect_mode !== 'manual') return null
-  return '这张台账的取数方式是「人工录入」，不会按周期汇总；下面的点位列不会自己有值，要么改成人工录入，要么把台账改成自动采集。'
+  return '当前台账采用人工录入，点位汇总列不会自动更新。请将列来源改为人工录入，或将台账取数方式改为自动采集。'
 })
 
 const period = computed(() => {

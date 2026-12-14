@@ -131,13 +131,13 @@ async function remove(provider: LlmProvider): Promise<void> {
   // 删不掉时只说原因，与角色页「下面还有账号」同一个说法；不弹一个两颗键同义的框
   if (inUse > 0) {
     toast.warning(
-      `「${provider.name}」还被 ${inUse} 个用途指着，删不掉：先把那些用途改指别处。`,
+      `供应商「${provider.name}」仍用于 ${inUse} 个用途。请先调整用途分配，再删除供应商。`,
     )
     return
   }
   const ok = await confirm.ask({
     title: '删除供应商',
-    message: `将删除「${provider.name}」及它的密钥，且不可恢复。`,
+    message: `删除供应商「${provider.name}」将同时删除其密钥，且无法恢复。`,
     confirmText: '删除',
     danger: true,
   })

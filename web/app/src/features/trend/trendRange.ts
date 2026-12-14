@@ -70,12 +70,12 @@ export function resolveTrendRange(
     }
   }
   if (range.from === '' || range.to === '') {
-    return { window: null, problem: '请把开始与结束时间都选上' }
+    return { window: null, problem: '请选择开始时间和结束时间' }
   }
   const fromMs = Date.parse(range.from)
   const toMs = Date.parse(range.to)
   if (Number.isNaN(fromMs) || Number.isNaN(toMs)) {
-    return { window: null, problem: '时间格式不认识，请重新选一次' }
+    return { window: null, problem: '时间格式无效，请重新选择。' }
   }
   if (fromMs >= toMs) {
     return { window: null, problem: '开始时间必须早于结束时间' }

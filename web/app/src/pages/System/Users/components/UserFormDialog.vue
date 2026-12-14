@@ -128,7 +128,11 @@ async function onSubmit(): Promise<void> {
     :model-value="modelValue"
     :dirty="isDirty"
     :title="isEdit ? '编辑资料' : '新建用户'"
-    :description="isEdit ? '角色与直权请走各自的授权入口' : undefined"
+    :description="
+      isEdit
+        ? '如需调整权限，请在用户列表中选择「改派角色」或「设置直权」。'
+        : undefined
+    "
     @update:model-value="emit('update:modelValue', $event)"
   >
     <form class="dt-form-grid" @submit.prevent="onSubmit">

@@ -105,7 +105,7 @@ describe('RoleRowActions', () => {
   it('内置角色的权限入口在 title 里说清它为什么只读', () => {
     const wrapper = render(['user:view'])
     expect(wrapper.find('[aria-label="查看权限"]').attributes('title')).toBe(
-      '查看权限（内置角色由种子维护）',
+      '查看权限（内置角色由系统维护）',
     )
   })
 })

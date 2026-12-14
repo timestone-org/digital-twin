@@ -191,7 +191,7 @@ onMounted(() => {
         v-if="isBlocked"
         :empty="problem?.kind === 'unbound'"
         :error="problem?.kind === 'unavailable' ? problem.message : null"
-        empty-title="还没有绑定数据源"
+        empty-title="尚未绑定数据源"
         :empty-hint="problem?.message"
         @retry="reloadAll"
       />

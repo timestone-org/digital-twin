@@ -132,7 +132,7 @@ describe('打开时的默认值', () => {
       },
     })
     await flushPromises()
-    expect(document.body.textContent).toContain('不会有人工修正可撤')
+    expect(document.body.textContent).toContain('无可撤销的人工修正')
     wrapper.unmount()
   })
 })
@@ -141,7 +141,7 @@ describe('提交前的拦截', () => {
   it('一列都没勾时不发请求', async () => {
     await open([])
     await submit()
-    expect(document.body.textContent).toContain('至少选一列')
+    expect(document.body.textContent).toContain('请至少选择一列')
     expect(dataset.clearDatasetOverridesInRange).not.toHaveBeenCalled()
   })
 
@@ -215,7 +215,7 @@ describe('回执', () => {
     )
     await open()
     await submit()
-    expect(document.body.textContent).toContain('一格都没动')
+    expect(document.body.textContent).toContain('未修改任何数据')
   })
 
   it('⚠ 触顶必须说出来，并指路缩小范围再撤一次', async () => {
@@ -225,7 +225,7 @@ describe('回执', () => {
     await open()
     await submit()
     expect(document.body.textContent).toContain('单次最多处理 5000 行')
-    expect(document.body.textContent).toContain('还有没撤完的')
+    expect(document.body.textContent).toContain('仍有未处理的修正')
   })
 
   it('重算里有行求值出错时点名条数', async () => {
@@ -234,6 +234,6 @@ describe('回执', () => {
     )
     await open()
     await submit()
-    expect(document.body.textContent).toContain('2 行求值出错')
+    expect(document.body.textContent).toContain('2 行公式计算失败')
   })
 })

@@ -144,7 +144,7 @@ describe('本地校验', () => {
       false,
     )
     expect(found.name).toBe('请填名称')
-    expect(found.expression).toBe('请填公式体')
+    expect(found.expression).toBe('请填写公式体')
     expect(hasError(found)).toBe(true)
   })
 

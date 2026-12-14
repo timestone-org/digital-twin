@@ -240,7 +240,7 @@ onBeforeUnmount(() => {
     </div>
     <DtEmpty
       v-else
-      title="还没有可用的房间"
+      title="暂无可用房间"
       hint="在空间配置中为房间分配空调后，即可创建工作流。"
     >
       <RouterLink to="/hvac/spaces"> 打开空间配置 </RouterLink>

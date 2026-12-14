@@ -46,7 +46,7 @@ const emit = defineEmits<{ retrain: [] }>()
     <DtNotice v-else-if="live.recommendProblem.value" intent="danger">
       {{
         live.recommendProblem.value.kind === 'unknownUnits'
-          ? '模型工件里没有这些机组（多半是训练之后新加的），请检查所选比较范围，或重训模型后再试。'
+          ? '当前模型版本未包含所选空调，可能是训练完成后新增的空调。请核对比较范围，或重新训练后再试。'
           : live.recommendProblem.value.message
       }}
       <PermGuard

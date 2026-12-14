@@ -41,8 +41,8 @@ export function useInstanceActions(
     return confirm.ask({
       title: verb === 'stop' ? '停止实例' : '重启实例',
       message:
-        `「${instance.name}」上当前有 ${instance.session_count} 个上位机会话，` +
-        '这些连接会全部断开，需要对方自行重连。',
+        `实例「${instance.name}」当前有 ${instance.session_count} 个上位机会话。` +
+        '操作将断开所有会话，上位机需重新连接。',
       confirmText: verb === 'stop' ? '停止' : '重启',
       danger: true,
     })

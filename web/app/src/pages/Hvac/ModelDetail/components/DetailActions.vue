@@ -28,7 +28,7 @@ const emit = defineEmits<{ liveTest: []; retrain: []; remove: [] }>()
       v-if="props.model && hasStartup(props.model.prediction_mode)"
       :content="
         props.model !== null && props.model.trained_at === null
-          ? '还没有一次成功的训练，训练完成后可用'
+          ? '尚无成功的训练记录，请先完成训练。'
           : ''
       "
     >

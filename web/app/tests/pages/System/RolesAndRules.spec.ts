@@ -285,10 +285,8 @@ describe('角色授权的可达路径', () => {
     const wrapper = await open(['user:view', 'role:manage'])
     await wrapper.find('[aria-label="查看权限"]').trigger('click')
     await flushPromises()
-    expect(document.body.textContent).toContain('由系统种子维护')
-    expect(document.body.textContent).toContain(
-      '下一次服务启动的种子同步也会把它覆盖回',
-    )
+    expect(document.body.textContent).toContain('由系统统一维护')
+    expect(document.body.textContent).toContain('服务启动时会同步内置定义')
     const labels = [...document.querySelectorAll('button')].map((node) =>
       node.textContent?.trim(),
     )
@@ -323,7 +321,7 @@ describe('角色授权的可达路径', () => {
     await wrapper.find('[aria-label="设置权限"]').trigger('click')
     await flushPromises()
     expect(document.body.textContent).toContain(
-      '你没有「管理角色与角色权限」（role:manage）',
+      '缺少「管理角色与角色权限」（role:manage）权限',
     )
   })
 
@@ -441,17 +439,17 @@ describe('路由规则页', () => {
   it('「试一条路径」与主操作同处顶栏，不单占内容区一行', async () => {
     const wrapper = await render(['route_rule:view', 'route_rule:manage'])
     const header = wrapper.find('header')
-    expect(header.text()).toContain('试一条路径')
+    expect(header.text()).toContain('路由匹配测试')
     expect(header.text()).toContain('新增规则')
     // ⚠ 先断言存在：空 wrapper 的 text() 是空串，not.toContain 会白过
     const body = wrapper.find('main')
     expect(body.exists()).toBe(true)
-    expect(body.text()).not.toContain('试一条路径')
+    expect(body.text()).not.toContain('路由匹配测试')
   })
 
   it('试算不改数据，只读账号也有这个入口', async () => {
     const wrapper = await render(['route_rule:view'])
-    expect(wrapper.find('header').text()).toContain('试一条路径')
+    expect(wrapper.find('header').text()).toContain('路由匹配测试')
   })
 
   it('停用规则会重新拉列表', async () => {
@@ -479,7 +477,7 @@ describe('危险操作的二次确认', () => {
     mountHosts()
     await wrapper.find('[aria-label="删除角色"]').trigger('click')
     await flushPromises()
-    expect(document.body.textContent).toContain('还有 3 个账号')
+    expect(document.body.textContent).toContain('仍关联 3 个账号')
     await clickInConfirm('取消')
     expect(remove).not.toHaveBeenCalled()
   })
@@ -505,7 +503,7 @@ describe('危险操作的二次确认', () => {
     mountHosts()
     await wrapper.find('[aria-label="删除规则"]').trigger('click')
     await flushPromises()
-    expect(document.body.textContent).toContain('鉴权结果')
+    expect(document.body.textContent).toContain('更改会影响相关路径的访问权限')
     await clickInConfirm('删除')
     expect(remove).toHaveBeenCalled()
   })
@@ -577,7 +575,7 @@ describe('角色管理页 · 交互', () => {
     await flushPromises()
 
     expect(remove).not.toHaveBeenCalled()
-    expect(document.body.textContent).toContain('先把它们改派到别的角色')
+    expect(document.body.textContent).toContain('先将这些账号改派至其他角色')
     expect(document.body.textContent).not.toContain('不可恢复')
   })
 
@@ -642,7 +640,9 @@ describe('路由规则页 · 交互', () => {
     const wrapper = await open()
     await wrapper.find('[aria-label="停用"]').trigger('click')
     await flushPromises()
-    expect(document.body.textContent).toContain('立即对所有请求生效')
+    expect(document.body.textContent).toContain(
+      '影响所有匹配该路径和方法的请求',
+    )
     useConfirm().resolve(false)
     await flushPromises()
     expect(update).not.toHaveBeenCalled()
@@ -776,9 +776,9 @@ describe('路由规则页 · 判定链卡片', () => {
 
   it('顶部常驻说明把判定规则写出来，不靠视觉排布暗示', async () => {
     const wrapper = await renderCards(['route_rule:view'])
-    expect(wrapper.text()).toContain('首条命中即终局')
+    expect(wrapper.text()).toContain('首条匹配规则决定访问权限')
     await wrapper.find('[aria-label="表格视图"]').trigger('click')
-    expect(wrapper.text()).toContain('首条命中即终局')
+    expect(wrapper.text()).toContain('首条匹配规则决定访问权限')
   })
 
   it('停用的规则在卡上明说被跳过，不是只调淡', async () => {

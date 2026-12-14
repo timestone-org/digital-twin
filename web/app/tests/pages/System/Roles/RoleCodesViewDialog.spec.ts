@@ -83,8 +83,8 @@ describe('RoleCodesViewDialog', () => {
     signIn(['role:manage'])
     mount(RoleCodesViewDialog, { props: { role: role() } })
     await flushPromises()
-    expect(bodyText()).toContain('由系统种子维护')
-    expect(bodyText()).toContain('下一次服务启动的种子同步也会把它覆盖回')
+    expect(bodyText()).toContain('由系统统一维护')
+    expect(bodyText()).toContain('服务启动时会同步内置定义')
   })
 
   it('是只读视图，没有保存按钮', async () => {
@@ -102,7 +102,9 @@ describe('RoleCodesViewDialog', () => {
     signIn(['user:view'])
     mount(RoleCodesViewDialog, { props: { role: role({ is_builtin: false }) } })
     await flushPromises()
-    expect(bodyText()).toContain('你没有「管理角色与角色权限」（role:manage）')
+    expect(bodyText()).toContain(
+      '缺少「管理角色与角色权限」（role:manage）权限',
+    )
   })
 
   it('按目录分组列出持有的码', async () => {

@@ -125,7 +125,7 @@ const endpointField = computed(() => {
       : 'https://host/v1',
     hint: isMineru.value
       ? '填写完整部署地址，保留部署 ID，结尾省略 /health 或 /tasks'
-      : 'OpenAI 兼容口径的根，通常以 /v1 结尾',
+      : '兼容 OpenAI 接口的基础地址，通常以 /v1 结尾。',
   }
 })
 const hasPresets = computed(

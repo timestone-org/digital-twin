@@ -23,8 +23,8 @@ import {
 } from '@/features/hvac/liveTest'
 
 const RUNNING_HELP =
-  '窗内没有这台的任何一行数据时是「未知」，不代表它一定停着。' +
-  '运行状态只供你判断读数可不可信，不参与推荐计算。'
+  '查询时段内无读数时，运行状态显示为「未知」，不能据此判定空调已停机。' +
+  '运行状态仅供评估读数可靠性，不参与推荐计算。'
 
 const COLUMNS: readonly DtDataColumn[] = [
   { key: 'serial', label: '机组', width: '4.5rem', card: 'title' },
@@ -105,7 +105,7 @@ function onEdit(
       fill: false,
       fixedLayout: true,
     }"
-    :empty="{ title: '这个房间没有绑定数据的机组' }"
+    :empty="{ title: '当前房间暂无已绑定数据源的空调' }"
   >
     <template #toolbar>
       <span class="inline-flex items-center gap-1 text-2xs text-text-secondary">

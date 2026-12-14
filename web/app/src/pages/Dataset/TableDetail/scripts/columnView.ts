@@ -58,7 +58,7 @@ export function sourceMeta(source: string): ColumnSourceMeta {
   return {
     label: source,
     intent: 'warning',
-    hint: '这个来源本界面还不认识，按后端的取值原样显示。',
+    hint: '暂不支持该来源类型，当前显示服务端返回的原始值。',
   }
 }
 
@@ -86,7 +86,7 @@ const AGG_META: Record<DatasetAggFunc, AggMeta> = {
   },
   count: {
     label: '样本数',
-    desc: '周期内采到多少条样本。它本身就是个条数，可用来体检采集稳不稳。',
+    desc: '统计周期内采集的样本数，可用于检查采集连续性。',
   },
   delta: {
     label: '增量',
@@ -146,7 +146,7 @@ export function aggOptionsFor(current: string): DtSelectOption[] {
   if (AGG_OPTIONS.some((one) => one.value === current)) return [...AGG_OPTIONS]
   return [
     ...AGG_OPTIONS,
-    { value: current, label: `${current}（界面暂不认识这一档）` },
+    { value: current, label: `${current}（暂不支持该选项）` },
   ]
 }
 
@@ -188,8 +188,9 @@ export function sourceDetail(column: DatasetColumn): ColumnSourceDetail {
     const formula = column.formula ?? ''
     return {
       aggLabel: null,
-      text: formula === '' ? '还没写公式' : formula,
-      title: formula === '' ? '这一列标成了公式列，但公式是空的。' : formula,
+      text: formula === '' ? '尚未配置公式' : formula,
+      title:
+        formula === '' ? '当前列的来源为公式，但尚未填写公式内容。' : formula,
     }
   }
   return {
@@ -203,7 +204,7 @@ export function sourceDetail(column: DatasetColumn): ColumnSourceDetail {
 function pointDetail(column: DatasetColumn): ColumnSourceDetail {
   const meta = aggMeta(column.agg)
   const nodeKey = column.node_key ?? ''
-  const bound = nodeKey === '' ? '还没绑点位' : nodeKey
+  const bound = nodeKey === '' ? '尚未绑定点位' : nodeKey
   return {
     aggLabel: meta.label,
     text: bound,

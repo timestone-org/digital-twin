@@ -257,7 +257,7 @@ describe('用户管理页', () => {
       total: 0,
     })
     const wrapper = await render(['user:view'])
-    expect(wrapper.text()).toContain('还没有账号')
+    expect(wrapper.text()).toContain('暂无账号')
   })
 
   it('⚠ 筛出来是空的时候不许说「还没有账号」：那与事实相反', async () => {
@@ -275,7 +275,7 @@ describe('用户管理页', () => {
     await flushPromises()
 
     expect(wrapper.text()).toContain('没有匹配的账号')
-    expect(wrapper.text()).not.toContain('还没有账号')
+    expect(wrapper.text()).not.toContain('暂无账号')
   })
 
   it('取数失败时给出错误态与重试入口', async () => {

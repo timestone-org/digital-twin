@@ -53,7 +53,7 @@ describe('来源徽标', () => {
   it('⚠ 认不出的来源原样显示：显示成空白会被读成「这一列没配来源」', () => {
     const unknown = sourceMeta('modbus')
     expect(unknown.label).toBe('modbus')
-    expect(unknown.hint).toContain('还不认识')
+    expect(unknown.hint).toContain('暂不支持')
   })
 
   it('下拉选项由 contracts 的常量铺开，不是页面里另抄一份', () => {
@@ -126,7 +126,7 @@ describe('来源详情那一格', () => {
 
   it('点位列还没绑点位时如实说，不显示成一个空格子', () => {
     const detail = sourceDetail(column({ source: 'point', node_key: null }))
-    expect(detail.text).toBe('还没绑点位')
+    expect(detail.text).toBe('尚未绑定点位')
   })
 
   it('公式列摆公式原文，没写时也如实说', () => {
@@ -135,7 +135,7 @@ describe('来源详情那一格', () => {
     ).toBe('{a}-{b}')
     expect(
       sourceDetail(column({ source: 'formula', formula: null })).text,
-    ).toBe('还没写公式')
+    ).toBe('尚未配置公式')
   })
 
   it('人工录入列不摆口径徽标——它压根没有聚合这回事', () => {

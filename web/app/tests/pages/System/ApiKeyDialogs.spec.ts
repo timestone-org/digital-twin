@@ -129,7 +129,7 @@ describe('签发弹窗', () => {
       })
     })
     mount(IssueKeyDialog, { props: { modelValue: true } })
-    await clickByText('选择一个账号')
+    await clickByText('请选择归属账号')
     await clickByText('加载更多')
     expect(search.mock.calls.some(([q]) => q.page === 2)).toBe(true)
     await typeInInput('搜索账号名称或标识', 'tail-201')
@@ -172,7 +172,7 @@ describe('签发弹窗', () => {
       return Promise.resolve(ok(input.q === 'last' ? [last] : []))
     })
     mount(IssueKeyDialog, { props: { modelValue: true } })
-    await clickByText('选择一个账号')
+    await clickByText('请选择归属账号')
     await typeInInput('搜索账号名称或标识', 'first')
     await vi.waitFor(() => expect(reply).toBeDefined())
     await typeInInput('搜索账号名称或标识', 'last')
@@ -199,7 +199,7 @@ describe('签发弹窗', () => {
     })
     await flushPromises()
     await pickInSelect(0, 'svc-third-party（viewer）')
-    expect(document.body.textContent).toContain('viewer 权限')
+    expect(document.body.textContent).toContain('角色「viewer」的全部权限')
     expect(document.body.textContent).toContain('2 条直权')
   })
 
@@ -217,7 +217,7 @@ describe('签发弹窗', () => {
     })
     await flushPromises()
     await pickInSelect(0, 'svc-third-party（viewer）')
-    await typeInInput('例如：XX 系统写点位', 'XX系统写点位')
+    await typeInInput('例如：生产系统点位写入', 'XX系统写点位')
     await pickInSelect(1, '永不过期')
     await clickByText('签发')
     expect(apiKeys.issueApiKey).toHaveBeenCalledWith({
@@ -225,8 +225,8 @@ describe('签发弹窗', () => {
       name: 'XX系统写点位',
       expires_in_days: null,
     })
-    expect(document.body.textContent).toContain('也可用于嵌入')
-    expect(document.body.textContent).toContain('只能靠吊销收回')
+    expect(document.body.textContent).toContain('永久密钥可用于页面嵌入')
+    expect(document.body.textContent).toContain('泄露后请立即吊销')
   })
 
   it('签发成功后把明文交给上层，并关掉自己', async () => {
@@ -235,7 +235,7 @@ describe('签发弹窗', () => {
     })
     await flushPromises()
     await pickInSelect(0, 'svc-third-party（viewer）')
-    await typeInInput('例如：XX 系统写点位', 'XX系统写点位')
+    await typeInInput('例如：生产系统点位写入', 'XX系统写点位')
     await clickByText('签发')
     expect(wrapper.emitted('issued')?.[0]).toEqual([
       { name: 'XX系统写点位', secret: SECRET },
@@ -270,8 +270,10 @@ describe('明文回执弹窗', () => {
     })
     await flushPromises()
     expect(document.body.textContent).toContain('iframe 嵌入')
-    expect(document.body.textContent).toContain('HTTP 下密钥会明文传输')
-    expect(document.body.textContent).toContain('永久密钥泄漏后只能吊销收回')
+    expect(document.body.textContent).toContain('时密钥将以明文传输')
+    expect(document.body.textContent).toContain(
+      '永久密钥不会自动过期，泄露后请立即吊销',
+    )
   })
 
   it('点遮罩不关窗——密钥只此一次，误点就永远丢了', async () => {

@@ -47,8 +47,8 @@ function toggle(value: string): void {
 
     <DtEmpty
       v-if="rows.length === 0"
-      title="还没有可用事件"
-      hint="抽取完成后，这里按运行组合列出各自攒了多少条。"
+      title="暂无可用事件"
+      hint="抽取完成后，将按运行组合统计可用事件数。"
     />
 
     <ul

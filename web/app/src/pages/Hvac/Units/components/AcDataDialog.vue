@@ -69,7 +69,7 @@ async function onSaveBinding(): Promise<void> {
 async function onRemoveBinding(): Promise<void> {
   const confirmed = await confirm.ask({
     title: '解除绑定',
-    message: `解除后这台空调将读不到「${config.dataset.value?.name ?? ''}」，已存的达标范围不受影响。`,
+    message: `解除绑定后，该空调将无法读取「${config.dataset.value?.name ?? ''}」的数据。已保存的达标范围不受影响。`,
     confirmText: '解除绑定',
     danger: true,
   })
@@ -114,9 +114,9 @@ async function onSaveLimits(): Promise<void> {
             :options="config.objectOptions.value"
             :display="{
               placeholder: config.loadingObjects.value
-                ? '正在读取外部库里的对象…'
-                : '选择外部库里的一个对象',
-              emptyText: '外部库里没有列结构匹配的对象',
+                ? '正在加载外部数据源对象…'
+                : '请选择外部数据源对象',
+              emptyText: '外部数据库中暂无列结构匹配的数据源对象',
             }"
             :error="config.objectsError.value ?? undefined"
             class="min-w-0 flex-1"
@@ -235,7 +235,7 @@ async function onSaveLimits(): Promise<void> {
           {{ text }}
         </DtNotice>
         <DtNotice v-if="config.rows.value.length === 0" intent="info">
-          这个数据集里没有可配达标范围的指标。
+          当前数据集暂无支持配置达标范围的指标。
         </DtNotice>
       </section>
 

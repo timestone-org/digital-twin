@@ -68,7 +68,7 @@ function onRevoke(column: DatasetColumn, row: RecordRow): void {
     <PageWarning
       v-if="!hasColumn"
       title="台账缺少列配置"
-      message="这张台账还没有列，录不进也算不出任何数据。先去「列配置」加几列。"
+      message="当前台账尚未配置数据列。请先在「列配置」中添加列，再录入数据或执行计算。"
     />
 
     <!-- ⚠ 只有重算按钮受权限限制，所有读者都需要知道公式结果已过期。 -->

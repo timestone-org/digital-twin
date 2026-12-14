@@ -311,7 +311,7 @@ describe('RoleFormDialog', () => {
     mount(RoleFormDialog, { props: { task: editTask() } })
     await flushPromises()
     expect(document.querySelectorAll('input:disabled').length).toBe(1)
-    expect(bodyText()).toContain('内置角色的名称与权限集由种子维护')
+    expect(bodyText()).toContain('内置角色的名称和权限集由系统维护')
   })
 
   it('内置角色只提交描述，不下发必被拒的 name', async () => {
@@ -545,7 +545,7 @@ describe('RuleFormDialog', () => {
   it('把空码的语义写在界面上，而不是留给人猜', async () => {
     mount(RuleFormDialog, { props: { modelValue: true, rule: null } })
     await flushPromises()
-    expect(bodyText()).toContain('任意已登录用户放行')
+    expect(bodyText()).toContain('所有已登录用户均可通过此规则')
   })
 
   it('优先级以数字提交，不是输入框里的字符串', async () => {
@@ -670,7 +670,7 @@ describe('弹窗的取消与失败路径', () => {
       description: undefined,
       codes: [],
     })
-    expect(wrapper.emitted('saved')?.[0]?.[0]).toContain('接着给它配权限')
+    expect(wrapper.emitted('saved')?.[0]?.[0]).toContain('请继续配置权限')
   })
 
   it('RoleFormDialog：被拒时显示原因，且点取消不发请求', async () => {
@@ -902,7 +902,7 @@ describe('弹窗的字段编辑', () => {
     fill(1, '820')
     fill(2, '角色管理')
     await pickInSelect(0, 'POST')
-    await pickInSelect(1, 'any —— 持有任一即可')
+    await pickInSelect(1, '满足任一（any）')
     const enabled = document.querySelector<HTMLInputElement>(
       'input[type="checkbox"]',
     )

@@ -151,7 +151,7 @@ function showFailure(caught: unknown): void {
     caught instanceof BizError &&
     caught.code === ERROR_CODES.datasetTableCodeTaken
   ) {
-    codeError.value = '这个编码已被占用，换一个'
+    codeError.value = '台账编码已被占用，请使用其他编码。'
     return
   }
   error.value = describeError(caught)

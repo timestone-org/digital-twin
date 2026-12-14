@@ -91,7 +91,7 @@ function onEdit(
   <DtModal
     :model-value="props.open"
     :title="'开机组合推荐 · ' + (props.model?.room.name ?? '房间')"
-    description="按房间当前的实时工况，比较各个开机组合要等多久"
+    description="根据房间实时工况，比较不同开机组合的预计达标时长。"
     width="66rem"
     @update:model-value="emit('close')"
   >
@@ -124,7 +124,7 @@ function onEdit(
         <DtNotice v-if="live.readingsProblem.value" intent="danger">
           {{
             live.readingsProblem.value.kind === 'unavailable'
-              ? '实时数据源现在读不到，没有可用的当前工况。这里不会拿旧数据顶上。'
+              ? '实时数据源暂不可用，无法获取当前工况。系统不会使用历史读数替代实时数据。'
               : live.readingsProblem.value.message
           }}
           <span class="ml-2 inline-flex gap-2">
@@ -157,7 +157,7 @@ function onEdit(
 
         <!-- E2：房间没绑机组，到此为止 -->
         <DtNotice v-if="live.hasNoUnits.value" intent="warning">
-          这个房间还没有绑定空调机组，取不到工况。先在台账页把空调挂到这个房间上。
+          当前房间未绑定空调，无法获取工况。请先在空调台账中将空调分配至该房间。
         </DtNotice>
 
         <template v-else>
@@ -167,7 +167,7 @@ function onEdit(
             intent="warning"
           >
             回看 {{ live.readings.value?.lookback_minutes ?? 15 }}
-            分钟内没有任何读数——机组可能已停，也可能是采集中断。
+            分钟内无读数。请核实空调是否已停机或数据采集是否中断。
             <DtButton
               class="ml-2"
               variant="ghost"

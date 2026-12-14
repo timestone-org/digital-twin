@@ -67,7 +67,7 @@ function reportFailure(deps: Deps, caught: unknown): void {
   }
   // 两个都要：吐司在点击处附近立刻回应，横幅留着让人读完那串台账名
   deps.blocked.value = blocked
-  deps.toast.error('操作被拦下，原因见页面顶部')
+  deps.toast.error('操作未完成，请查看页面顶部的原因说明。')
 }
 
 async function toggleEnabled(
@@ -91,11 +91,11 @@ async function toggleEnabled(
 /** 停用前把后果说全。启用不问：它只会让更多东西算得出来。 */
 function askDisable(deps: Deps, formula: DatasetFormulaDef): Promise<boolean> {
   return deps.confirm.ask({
-    title: '停用库公式',
+    title: '停用公式',
     message:
-      `停用「${formula.name}」不是把它藏起来：引用它的台账列会在解析期失败，` +
-      '那几张表的数据录入、批量导入、人工修正与重算会一起报错。' +
-      '还有人在用它的话，这一步会被拦下。',
+      `停用后，台账将无法解析对「${formula.name}」的引用，` +
+      '可能导致数据录入、批量导入、人工修正和重算失败。' +
+      '若仍存在引用，系统将阻止停用。',
     confirmText: '停用',
     danger: true,
   })
@@ -108,9 +108,9 @@ async function restorePreset(
   const confirmed = await deps.confirm.ask({
     title: '恢复出厂口径',
     message:
-      `将把「${formula.name}」的名称、分类、公式体与形参还原成出厂设置，` +
-      '引用它的台账列要重算之后才按出厂口径出数。' +
-      '⚠ 启用开关不动——恢复的是口径，不是开关。',
+      `将把「${formula.name}」的名称、分类、公式体和形参恢复为出厂设置。` +
+      '引用该公式的台账列需重算后才能更新历史结果。' +
+      '公式的启用状态保持不变。',
     confirmText: '恢复',
   })
   if (!confirmed) return
@@ -121,7 +121,7 @@ async function restorePreset(
     reportFailure(deps, caught)
     return
   }
-  deps.toast.success('已恢复出厂口径，引用它的台账列需重算')
+  deps.toast.success('已恢复出厂口径，请重算引用该公式的台账列。')
   await deps.reload()
 }
 
@@ -130,11 +130,11 @@ async function removeFormula(
   formula: DatasetFormulaDef,
 ): Promise<void> {
   const confirmed = await deps.confirm.ask({
-    title: '删除库公式',
+    title: '删除公式',
     message:
-      `将删除「${formula.name}」，这一步不可撤销。` +
-      '还有台账列、或库里别的公式在调它的话，这次删除会被拦下' +
-      '——没有强制删除的出口。',
+      `删除公式「${formula.name}」后无法恢复。` +
+      '若台账列或其他公式仍在引用该公式，请先解除引用。' +
+      '系统不支持强制删除公式。',
     confirmText: '删除',
     danger: true,
   })
@@ -146,7 +146,7 @@ async function removeFormula(
     reportFailure(deps, caught)
     return
   }
-  deps.toast.success('库公式已删除')
+  deps.toast.success('公式已删除')
   await deps.reload()
 }
 
