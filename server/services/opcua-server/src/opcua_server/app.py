@@ -9,6 +9,7 @@ from lib.lifespan import LifespanHook
 from lib.logging import configure_logging, get_logger
 from lib.web import ReadinessProbe, Runtime, create_app
 from opcua_server.apps.instance.api import ROUTERS
+from opcua_server.apps.instance.services import publish_params
 from opcua_server.container import Container, build_container
 from opcua_server.settings import API_PREFIX, Settings
 
@@ -75,6 +76,11 @@ def _startup_hooks(container: Container) -> tuple[LifespanHook, ...]:
             name="topic_reconcile",
             startup=lambda: _reconcile(container),
             startup_order=30,
+        ),
+        LifespanHook(
+            name="publish_settings",
+            startup=lambda: publish_params.restore(container),
+            startup_order=35,
         ),
         LifespanHook(
             name="value_publisher",

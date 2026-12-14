@@ -6,6 +6,7 @@ from opcua_server.apps.instance.api import (
     instances,
     internal,
     nodes,
+    publish_params,
     security,
 )
 
@@ -13,6 +14,7 @@ ROUTERS: tuple[APIRouter, ...] = (
     instances.router,
     internal.router,
     nodes.router,
+    publish_params.router,
     security.router,
 )
 

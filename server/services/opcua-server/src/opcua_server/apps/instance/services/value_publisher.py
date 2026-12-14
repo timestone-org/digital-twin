@@ -31,6 +31,7 @@ class ValuePublisher:
         window_ms: int,
         max_items: int,
     ) -> None:
+        self._revision = 0
         self._realtime = realtime
         self._window_s = window_ms / _MS_PER_S
         self._max_items = max_items
@@ -42,6 +43,16 @@ class ValuePublisher:
         self._trace: dict[uuid.UUID, str] = {}
         self._lock = asyncio.Lock()
         self._task: asyncio.Task[None] | None = None
+
+    def configure(self, revision: int, window_ms: int, max_items: int) -> None:
+        """旧请求晚返回时不能覆盖已生效的新版本。
+
+        Args: revision, window_ms, max_items。
+        """
+        if revision > self._revision:
+            self._revision = revision
+            self._window_s = window_ms / _MS_PER_S
+            self._max_items = max_items
 
     async def record(
         self, instance_id: uuid.UUID, identifier: str, value: object
