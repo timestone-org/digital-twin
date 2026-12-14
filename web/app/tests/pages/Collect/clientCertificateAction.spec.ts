@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import type { VueWrapper } from '@vue/test-utils'
 import type { CollectClientCertificate } from '@dt/contracts'
+import { useConfirm } from '@dt/ui'
 
 import { BizError } from '@/api/client'
 import * as collect from '@/api/collect'
@@ -28,6 +29,7 @@ beforeEach(() => {
   vi.setSystemTime(new Date('2026-12-14T00:00:00Z'))
 })
 afterEach(() => {
+  useConfirm().resolve(false)
   vi.restoreAllMocks()
   vi.useRealTimers()
 })
@@ -88,7 +90,7 @@ it('重新读取失败时移除旧下载并支持重试，未生成时可以重�
   expect(view.text()).not.toContain('下载 DER 证书')
   expect(view.text()).not.toContain(certificate.sha256)
   await click(view, '重试')
-  expect(view.text()).toContain('尚未生成客户端证书')
+  expect(view.text()).toContain('尚未创建客户端证书')
   await click(view, '重新读取')
   expect(view.text()).toContain('CN=New')
 })
@@ -124,4 +126,81 @@ it.each([
   const view = render()
   await click(view, '客户端证书')
   expect(view.text()).toContain(expected)
+})
+
+it('只有用户点击创建才签发，成功后可下载同一份证书', async () => {
+  vi.spyOn(collect, 'readOpcuaClientCertificate').mockResolvedValue(null)
+  const create = vi
+    .spyOn(collect, 'createOpcuaClientCertificate')
+    .mockResolvedValue(certificate)
+  const view = render()
+  await click(view, '客户端证书')
+  expect(create).not.toHaveBeenCalled()
+  expect(view.text()).not.toContain('更换证书')
+  await click(view, '创建客户端证书')
+  expect(create).toHaveBeenCalledOnce()
+  expect(view.text()).toContain(certificate.sha256)
+  expect(view.text()).toContain('下载 DER 证书')
+  expect(view.text()).not.toContain('创建客户端证书')
+})
+
+it('换证须二次确认，取消保留原指纹，确认后只替换已查看的版本', async () => {
+  vi.spyOn(collect, 'readOpcuaClientCertificate').mockResolvedValue(certificate)
+  const replace = vi
+    .spyOn(collect, 'replaceOpcuaClientCertificate')
+    .mockResolvedValue({ ...certificate, sha256: 'b'.repeat(64) })
+  const view = render()
+  const confirm = useConfirm()
+  await click(view, '客户端证书')
+  await click(view, '更换证书')
+  expect(confirm.pending.value?.danger).toBe(true)
+  expect(confirm.pending.value?.message).toContain('重新信任')
+  expect(confirm.pending.value?.message).toContain(
+    certificate.sha256.slice(0, 12),
+  )
+  expect(replace).not.toHaveBeenCalled()
+  confirm.resolve(false)
+  await flushPromises()
+  expect(view.text()).toContain(certificate.sha256)
+  expect(replace).not.toHaveBeenCalled()
+  await click(view, '更换证书')
+  confirm.resolve(true)
+  await flushPromises()
+  expect(replace).toHaveBeenCalledExactlyOnceWith(
+    certificate.sha256,
+    expect.any(AbortSignal),
+  )
+  expect(view.text()).toContain('b'.repeat(64))
+  expect(view.text()).not.toContain(certificate.sha256)
+})
+
+it('手工挂载证书只能下载，不能覆盖', async () => {
+  vi.spyOn(collect, 'readOpcuaClientCertificate').mockResolvedValue({
+    ...certificate,
+    can_replace: false,
+  })
+  const view = render()
+  await click(view, '客户端证书')
+  expect(view.text()).toContain('部署管理员')
+  expect(view.text()).not.toContain('更换证书')
+  expect(view.text()).toContain('下载 DER 证书')
+})
+
+it('换证冲突时强制重新读取，重试不会再次发起换证', async () => {
+  vi.spyOn(collect, 'readOpcuaClientCertificate')
+    .mockResolvedValueOnce(certificate)
+    .mockResolvedValueOnce({ ...certificate, sha256: 'd'.repeat(64) })
+  const replace = vi
+    .spyOn(collect, 'replaceOpcuaClientCertificate')
+    .mockRejectedValue(new BizError(41118, '客户端证书已变化', 409, 'trace'))
+  const view = render()
+  await click(view, '客户端证书')
+  await click(view, '更换证书')
+  useConfirm().resolve(true)
+  await flushPromises()
+  expect(view.text()).toContain('客户端证书已变化')
+  expect(view.text()).not.toContain('下载 DER 证书')
+  await click(view, '重试')
+  expect(replace).toHaveBeenCalledOnce()
+  expect(view.text()).toContain('d'.repeat(64))
 })

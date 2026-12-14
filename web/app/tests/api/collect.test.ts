@@ -171,6 +171,22 @@ describe('点位', () => {
 })
 
 describe('数据源', () => {
+  it('创建和换证分别提交，换证携带用户确认过的指纹', async () => {
+    const signal = new AbortController().signal
+    await collect.createOpcuaClientCertificate(signal)
+    const [createPath, creation] = call()
+    expect(createPath).toBe('/collect-sources:create-client-certificate')
+    expect(creation.method).toBe('POST')
+    expect(headerOf(creation)).toBeTruthy()
+    const sha256 = 'a'.repeat(64)
+    await collect.replaceOpcuaClientCertificate(sha256, signal)
+    const [replacePath, change] = call()
+    expect(replacePath).toBe('/collect-sources:replace-client-certificate')
+    expect(change.body).toEqual({ expected_sha256: sha256, confirmed: true })
+    expect(headerOf(change)).toBeTruthy()
+    expect(headerOf(change)).not.toBe(headerOf(creation))
+  })
+
   it('按采集器读取现有公钥证书，并保留未签发的空值', async () => {
     rawRequestMock.mockResolvedValueOnce(null)
     const { signal } = new AbortController()

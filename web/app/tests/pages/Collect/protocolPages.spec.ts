@@ -210,7 +210,34 @@ describe('协议页面隔离', () => {
     },
   )
 
-  it('没有数据源时也能查看已有身份，未生成时指引首次加密连接', async () => {
+  it('连接已停用的加密源缺少证书时直接打开创建入口并等待用户操作', async () => {
+    const disabled = {
+      ...source('opcua'),
+      is_enabled: false,
+      options_json: {
+        security_mode: 'SignAndEncrypt',
+        security_policy: 'Basic256Sha256',
+        server_certificate_sha256: 'c'.repeat(64),
+      },
+    }
+    vi.mocked(collect.listSources).mockResolvedValue(page([disabled]))
+    vi.spyOn(collect, 'readOpcuaClientCertificate').mockResolvedValue(null)
+    const issue = vi.spyOn(collect, 'createOpcuaClientCertificate')
+    const update = vi
+      .spyOn(collect, 'updateSource')
+      .mockRejectedValue(new BizError(41118, '请先创建客户端证书', 409, 'test'))
+    const { wrapper } = await render('/collect/opcua')
+    await click(wrapper, '连接')
+    expect(update).toHaveBeenCalledExactlyOnceWith(disabled.id, {
+      is_enabled: true,
+    })
+    expect(
+      wrapper.find('[data-test="create-client-certificate"]').exists(),
+    ).toBe(true)
+    expect(issue).not.toHaveBeenCalled()
+  })
+
+  it('未配置任何数据源时仍可在顶栏手动创建证书', async () => {
     vi.mocked(collect.listSources).mockResolvedValue(page([]))
     const read = vi
       .spyOn(collect, 'readOpcuaClientCertificate')
@@ -218,8 +245,8 @@ describe('协议页面隔离', () => {
     const { wrapper } = await render('/collect/opcua')
     expect(read).not.toHaveBeenCalled()
     await click(wrapper, '客户端证书')
-    expect(wrapper.text()).toContain('尚未生成客户端证书')
-    expect(wrapper.text()).toContain('确认证书并保存')
+    expect(wrapper.text()).toContain('尚未创建客户端证书')
+    expect(wrapper.text()).toContain('创建客户端证书')
     expect(wrapper.text()).not.toContain('下载 DER 证书')
   })
 

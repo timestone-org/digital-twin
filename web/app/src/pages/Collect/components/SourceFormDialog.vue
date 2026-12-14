@@ -53,6 +53,8 @@ import {
   useOpcuaCertificateDiscovery,
 } from '../scripts/useOpcuaCertificateDiscovery'
 import HttpSourceFields from './HttpSourceFields.vue'
+import { useClientCertificateRequirement } from '../scripts/useClientCertificate'
+import ClientCertificateRequirement from './ClientCertificateRequirement.vue'
 import OptionsEditor from './OptionsEditor.vue'
 import SourceCredentialFields from './SourceCredentialFields.vue'
 
@@ -121,6 +123,15 @@ const credential = ref('')
 /** 勾上表示把已存的口令删掉。 */
 const isCredentialCleared = ref(false)
 const isEnabled = ref(true)
+const showClient = computed(
+  () =>
+    props.modelValue &&
+    protocol.value === 'opcua' &&
+    (isSecure.value || preview.value !== null),
+)
+const client = useClientCertificateRequirement(showClient)
+const needsIdentity = computed(() => isEnabled.value && !client.ready)
+const saving = computed(() => props.loading === true || client.writing)
 /** 通用编辑器接管的连接参数。 */
 const extraOptions = ref<Record<string, string>>({})
 
@@ -210,10 +221,7 @@ watch(
   { immediate: true },
 )
 
-/**
- * DtSelect 只认 `string`，而读取方式是闭合集合。
- * ⚠ 收窄靠一次显式比较而不是 `as`：控件回来的字符串真的越界时要落回默认值。
- */
+/** 校验下拉框返回的读取模式。 */
 const readModeValue = computed<string>({
   get: () => readMode.value,
   set: (next) => {
@@ -255,6 +263,7 @@ function certificateForCurrentEndpoint(): string | undefined {
 }
 
 function confirmAndSave(): void {
+  if (needsIdentity.value || saving.value) return
   const certificate = preview.value
   if (certificate === null || certificate.endpoint !== discoveryTarget.value)
     return
@@ -270,7 +279,11 @@ function confirmAndSave(): void {
 }
 
 function submit(): void {
-  if (props.loading === true) return
+  if (
+    saving.value ||
+    (protocol.value === 'opcua' && isSecure.value && needsIdentity.value)
+  )
+    return
   const current = values()
   error.value = validateSourceForm(current, isEdit.value)
   if (error.value !== null) return
@@ -286,7 +299,7 @@ function submit(): void {
     :description="`协议：${protocolLabel(protocol)}`"
     width="52rem"
     :dirty="isDirty"
-    @update:model-value="!loading && emit('update:modelValue', $event)"
+    @update:model-value="!saving && emit('update:modelValue', $event)"
   >
     <div class="flex flex-col gap-3">
       <DtNotice v-if="error" intent="danger" icon="alert-circle">
@@ -350,6 +363,7 @@ function submit(): void {
         />
       </div>
 
+      <ClientCertificateRequirement v-if="showClient" :client="client" />
       <DtInput
         v-if="protocol === 'opcua' && isSecure"
         v-model="serverCertificateSha256"
@@ -376,13 +390,16 @@ function submit(): void {
           class="flex flex-col gap-2"
         >
           <DtNotice intent="info">
-            请核对指纹。确认后将使用 Basic256Sha256、SignAndEncrypt 和 Anonymous
-            保存。
+            请核对服务端证书指纹。确认后将使用 Basic256Sha256、SignAndEncrypt 和
+            Anonymous 保存。
             <p class="break-all font-mono">{{ preview.sha256 }}</p>
             <p class="break-all text-sm">{{ preview.application_uri }}</p>
           </DtNotice>
           <div>
-            <DtButton :disabled="loading" @click="confirmAndSave">
+            <DtButton
+              :disabled="saving || needsIdentity"
+              @click="confirmAndSave"
+            >
               确认证书并保存
             </DtButton>
           </div>
@@ -461,7 +478,7 @@ function submit(): void {
       <DtButton
         variant="ghost"
         intent="neutral"
-        :disabled="loading"
+        :disabled="saving"
         @click="emit('update:modelValue', false)"
       >
         取消
@@ -469,9 +486,10 @@ function submit(): void {
       <DtButton
         :icon="isEdit ? 'save' : 'plus'"
         :loading="loading === true"
+        :disabled="saving || (isSecure && needsIdentity)"
         @click="submit"
       >
-        {{ isEdit ? '保存' : '创建' }}
+        {{ isEdit ? '保存' : preview && !isSecure ? '明文创建' : '创建' }}
       </DtButton>
     </template>
   </DtModal>

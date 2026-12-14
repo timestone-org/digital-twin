@@ -19,7 +19,19 @@ import type {
 import { DtNumberInput } from '@dt/ui'
 
 import * as collectApi from '@/api/collect'
+import { BizError } from '@/api/client'
 import SourceFormDialog from '@/pages/Collect/components/SourceFormDialog.vue'
+
+const clientCertificate = {
+  subject: 'CN=Collector',
+  issuer: 'CN=Collector',
+  application_uri: 'urn:site:collector',
+  not_valid_before: '2020-01-01T00:00:00Z',
+  not_valid_after: '2099-01-01T00:00:00Z',
+  sha256: 'd'.repeat(64),
+  certificate_der: 'MIIB/w==',
+  can_replace: true,
+}
 
 function source(): CollectSource {
   return {
@@ -103,6 +115,9 @@ enableAutoUnmount(afterEach)
 
 beforeEach(() => {
   document.body.innerHTML = ''
+  vi.spyOn(collectApi, 'readOpcuaClientCertificate').mockResolvedValue(
+    clientCertificate,
+  )
 })
 
 afterEach(() => {
@@ -120,6 +135,7 @@ describe('新建', () => {
     const payload = createdPayload(wrapper)
     expect(payload.protocol).toBe('opcua')
     expect(payload.code).toBe('line2')
+    expect(collectApi.readOpcuaClientCertificate).not.toHaveBeenCalled()
     expect(payload.options_json).toEqual({
       security_mode: 'None',
       security_policy: 'None',
@@ -295,7 +311,11 @@ it('加密数据源要求可信指纹，匿名保存并清除原有凭据', asyn
   })
 })
 
-it('读取证书后等待确认，确认按钮同时保存指纹和证书', async () => {
+it('缺客户端证书时引导手动创建，保留原有表单并等待服务端证书确认', async () => {
+  vi.mocked(collectApi.readOpcuaClientCertificate).mockResolvedValue(null)
+  const issue = vi
+    .spyOn(collectApi, 'createOpcuaClientCertificate')
+    .mockResolvedValue(clientCertificate)
   const endpoint = 'opc.tcp://aveva:48031/'
   const certificate = {
     sha256: 'c'.repeat(64),
@@ -311,10 +331,19 @@ it('读取证书后等待确认，确认按钮同时保存指纹和证书', asyn
     await fill(wrapper, 'opc.tcp://host:4840', endpoint)
     await vi.waitFor(() => expect(wrapper.text()).toContain(certificate.sha256))
     expect(discover).toHaveBeenCalledWith(endpoint, expect.any(AbortSignal))
+    expect(wrapper.text()).toContain('创建客户端证书')
+    await submit(wrapper, '确认证书并保存')
+    expect(issue).not.toHaveBeenCalled()
+    expect(wrapper.emitted('create')).toBeUndefined()
+    await submit(wrapper, '创建客户端证书')
+    expect(issue).toHaveBeenCalledTimes(1)
+    expect(wrapper.text()).toContain('下载 DER 证书')
     expect(wrapper.emitted('create')).toBeUndefined()
     await submit(wrapper, '确认证书并保存')
 
     expect(createdPayload(wrapper)).toMatchObject({
+      name: 'AVEVA',
+      code: 'aveva',
       endpoint,
       is_enabled: true,
       options_json: {
@@ -328,6 +357,56 @@ it('读取证书后等待确认，确认按钮同时保存指纹和证书', asyn
     discover.mockRestore()
   }
 })
+
+it('读取失败时仅允许重读，客户端证书缺失时已有服务端指纹也不可启用', async () => {
+  const read = vi.mocked(collectApi.readOpcuaClientCertificate)
+  read.mockRejectedValue(new BizError(51101, '采集器离线', 503, 'trace'))
+  const wrapper = await render({
+    ...source(),
+    options_json: {
+      security_mode: 'SignAndEncrypt',
+      security_policy: 'Basic256Sha256',
+      server_certificate_sha256: 'c'.repeat(64),
+    },
+  })
+  expect(read).toHaveBeenCalledTimes(1)
+  expect(wrapper.text()).toContain('采集器离线')
+  expect(wrapper.text()).not.toContain('创建客户端证书')
+  read.mockResolvedValue(null)
+  await submit(wrapper, '重试读取')
+  expect(wrapper.text()).toContain('创建客户端证书')
+  await submit(wrapper, '保存')
+  expect(wrapper.emitted('update')).toBeUndefined()
+  await wrapper.get('[role="switch"]').trigger('click')
+  await submit(wrapper, '保存')
+  expect(updatedPayload(wrapper).is_enabled).toBe(false)
+})
+
+it.each([true, false])(
+  '客户端证书过期时提示对应的换证入口，允许在线更换为 %s',
+  async (canReplace) => {
+    vi.mocked(collectApi.readOpcuaClientCertificate).mockResolvedValue({
+      ...clientCertificate,
+      not_valid_after: '2021-01-01T00:00:00Z',
+      can_replace: canReplace,
+    })
+    const wrapper = await render({
+      ...source(),
+      options_json: {
+        security_mode: 'SignAndEncrypt',
+        security_policy: 'Basic256Sha256',
+        server_certificate_sha256: 'c'.repeat(64),
+      },
+    })
+    expect(wrapper.text()).toContain('客户端证书已过期')
+    expect(wrapper.text()).toContain(
+      canReplace ? '采集页的「客户端证书」' : '请联系部署管理员',
+    )
+    expect(wrapper.text()).not.toContain('创建客户端证书')
+    await submit(wrapper, '保存')
+    expect(wrapper.emitted('update')).toBeUndefined()
+  },
+)
 
 it('更换端点后清除原有指纹，避免把已确认的证书写入新端点', async () => {
   const wrapper = await render({

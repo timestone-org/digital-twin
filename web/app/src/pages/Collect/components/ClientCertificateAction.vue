@@ -1,91 +1,30 @@
 <script setup lang="ts">
-/** @fileoverview OPC UA 采集器客户端证书的只读入口。 */
-import { computed, onDeactivated, onScopeDispose, ref, watch } from 'vue'
-import type { CollectClientCertificate } from '@dt/contracts'
-import { DtButton, DtModal, DtPageState, DtTag, useToast } from '@dt/ui'
+/** @fileoverview OPC UA 客户端证书的手动创建、下载与换证确认。 */
+import { onDeactivated, ref } from 'vue'
+import { DtButton, DtModal, DtPageState, DtTag } from '@dt/ui'
+import { useClientCertificate } from '../scripts/useClientCertificate'
 
-import { readOpcuaClientCertificate } from '@/api/collect'
-import { describeError } from '@/composables/useAsyncList'
-import { useRacedFetch } from '@/composables/useRacedFetch'
-import { copyText } from '@/utils/clipboard'
-import { formatDateTime } from '@/utils/datetime'
-import { downloadBytes } from '@/utils/downloadJson'
-
-const toast = useToast()
 const open = ref(false)
-const certificate = ref<CollectClientCertificate | null>(null)
-const loading = ref(false)
-const error = ref('')
-const race = useRacedFetch()
-const validity = computed(() => {
-  const current = certificate.value
-  if (!current) return null
-  const now = Date.now()
-  const start = formatDateTime(current.not_valid_before)
-  const end = formatDateTime(current.not_valid_after)
-  const pending = now < Date.parse(current.not_valid_before)
-  const expired = now > Date.parse(current.not_valid_after)
-  return {
-    period: `${start} 至 ${end}`,
-    isValid: !pending && !expired,
-    label: pending ? '尚未生效' : expired ? '已过期' : '有效期内',
-  }
-})
-
-async function copyFingerprint(): Promise<void> {
-  const current = certificate.value
-  if (!current) return
-  const copied = await copyText(current.sha256)
-  if (current !== certificate.value) return
-  if (copied) toast.success('已复制 SHA-256 指纹')
-  else toast.error('复制失败，请选中指纹后手动复制')
-}
-
-/** 下载预览对应的同一张公钥证书，避免换证时导出不同的文件。 */
-function download(): void {
-  const current = certificate.value
-  if (!current) return
-  try {
-    const bytes = Uint8Array.from(atob(current.certificate_der), (char) =>
-      char.charCodeAt(0),
-    )
-    downloadBytes(
-      new Blob([bytes], { type: 'application/pkix-cert' }),
-      `opcua-client-${current.sha256.slice(0, 12)}.der`,
-    )
-  } catch {
-    toast.error('下载失败，请重新读取证书后再试')
-  }
-}
-
-function load(): void {
-  loading.value = true
-  certificate.value = null
-  error.value = ''
-  void race.run(readOpcuaClientCertificate, {
-    ok: (result) => {
-      certificate.value = result
-    },
-    fail: (caught) => {
-      error.value = describeError(caught)
-    },
-    settled: () => {
-      loading.value = false
-    },
-  })
-}
-
-watch(open, (visible) => {
-  if (visible) load()
-  else {
-    race.cancel()
-    certificate.value = null
-  }
-})
+const {
+  certificate,
+  loading,
+  writing,
+  error,
+  validity,
+  load,
+  copyFingerprint,
+  download,
+  create,
+  replace,
+} = useClientCertificate(open)
 onDeactivated(() => {
   open.value = false
 })
-onScopeDispose(race.cancel)
+
+function show(): void {
+  open.value = true
+}
+defineExpose({ show })
 </script>
 
 <template>
@@ -95,24 +34,33 @@ onScopeDispose(race.cancel)
     size="sm"
     icon="shield"
     data-test="open-client-certificate"
-    @click="open = true"
+    @click="show"
   >
     客户端证书
   </DtButton>
 
   <DtModal
-    v-model="open"
+    :model-value="open"
+    :close-on-backdrop="!writing"
     title="OPC UA 客户端证书"
     description="同一采集器的加密数据源共用一张证书。下载文件不含私钥。"
     width="42rem"
+    @update:model-value="!writing && (open = $event)"
   >
+    <p
+      v-if="writing"
+      role="status"
+      class="m-0 text-center text-sm text-text-secondary"
+    >
+      正在签发客户端证书…
+    </p>
     <DtPageState
       :loading="loading"
       :error="error"
       :empty="certificate === null"
       empty-icon="shield"
-      empty-title="尚未生成客户端证书"
-      empty-hint="核对服务端指纹，点击「确认证书并保存」并启用数据源。首次发起加密连接后，回到这里点击「重新读取」。"
+      empty-title="尚未创建客户端证书"
+      empty-hint="首次连接前，请手动创建并下载客户端证书，交给现场管理员添加信任。创建证书不会连接现场设备。"
       @retry="load"
     >
       <div v-if="certificate && validity" class="flex min-w-0 flex-col gap-4">
@@ -168,6 +116,12 @@ onScopeDispose(race.cancel)
             }}，请先核对有效期与现场时间，再配置服务器信任。
           </template>
         </p>
+        <p
+          v-if="!certificate.can_replace"
+          class="m-0 text-xs text-text-secondary"
+        >
+          此证书暂不支持在线更换，请联系部署管理员。
+        </p>
       </div>
     </DtPageState>
     <template #footer>
@@ -182,8 +136,27 @@ onScopeDispose(race.cancel)
       >
         重新读取
       </DtButton>
-      <DtButton variant="ghost" intent="neutral" @click="open = false"
+      <DtButton
+        v-if="certificate?.can_replace"
+        variant="outline"
+        intent="danger"
+        data-test="replace-client-certificate"
+        @click="replace"
+        >更换证书</DtButton
+      >
+      <DtButton
+        variant="ghost"
+        intent="neutral"
+        :disabled="writing"
+        @click="open = false"
         >关闭</DtButton
+      >
+      <DtButton
+        v-if="!certificate && !loading && !error"
+        icon="plus"
+        data-test="create-client-certificate"
+        @click="create"
+        >创建客户端证书</DtButton
       >
       <DtButton
         v-if="certificate"
