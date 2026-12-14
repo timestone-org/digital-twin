@@ -9,7 +9,11 @@ import { useLivePoint } from '../scripts/useLivePoint'
 import { MAX_ACTIVE_LIVE_CARDS } from '@/config/app'
 import ChatLivePointSettings from './ChatLivePointSettings.vue'
 
-const props = defineProps<{ point: LivePoint; enabled: boolean }>()
+const props = defineProps<{
+  point: LivePoint
+  enabled: boolean
+  limit?: number | undefined
+}>()
 const live = useLivePoint(toRef(props, 'point'), toRef(props, 'enabled'))
 const decimals = ref<number | undefined>(2)
 const value = computed(() => {
@@ -37,9 +41,14 @@ const readingStatus = computed(() => {
   if (!live.isLive.value) return '等待最新读数'
   return live.sample.value?.state === 'error' ? '暂无读数' : '持续接收'
 })
+const effectiveLimit = computed(() =>
+  props.limit !== undefined && props.limit > 0
+    ? props.limit
+    : MAX_ACTIVE_LIVE_CARDS,
+)
 const status = computed(() => {
   if (!props.enabled)
-    return `已停止 · 仅最近${MAX_ACTIVE_LIVE_CARDS}张卡片自动订阅`
+    return `已停止 · 仅最近${effectiveLimit.value}张卡片自动订阅`
   if (live.isPaused.value) return '已暂停 · 最后读数'
   if (live.error.value) return '数据不可用'
   if (live.isLoading.value) return '正在读取点位'

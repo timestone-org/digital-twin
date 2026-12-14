@@ -105,6 +105,7 @@ onMounted(() => void page.reload())
               :title="selectedLabel"
               :starters="STARTERS"
               :speech-enabled="page.isAsrEnabled.value"
+              :live-card-limit="page.liveCardLimit?.value"
               :bases="page.bases.value"
               :scope="page.scope.value"
               @send="(text, effort) => void page.send(text, effort)"

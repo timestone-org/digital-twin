@@ -55,12 +55,15 @@ async function loadSessions(state: KnowledgeChatState): Promise<void> {
   })
 }
 
-/** 取不到能力就当没接语音：麦克风键只是锦上添花，不为它挡对话、也不报错。 */
+/** 取不到能力就按未接语音和默认实时卡片上限处理，不阻断对话也不报错。 */
 async function loadSpeechCapability(state: KnowledgeChatState): Promise<void> {
   try {
-    state.isAsrEnabled.value = (await readCapability()).isAsrEnabled
+    const capability = await readCapability()
+    state.isAsrEnabled.value = capability.isAsrEnabled
+    state.liveCardLimit.value = capability.chatMaxActiveLiveCards
   } catch {
     state.isAsrEnabled.value = false
+    state.liveCardLimit.value = undefined
   }
 }
 

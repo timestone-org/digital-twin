@@ -121,6 +121,7 @@ export interface KnowledgeCapability {
   isModelEnabled: boolean
   /** 语音输入接上了吗。为假时对话页不放麦克风键。 */
   isAsrEnabled: boolean
+  chatMaxActiveLiveCards?: number
   strategies: string[]
   readyStrategies: string[]
   sourceKinds: string[]
@@ -290,6 +291,11 @@ export function toCapability(value: unknown): KnowledgeCapability {
     isEmbeddingEnabled: row.is_embedding_enabled === true,
     isModelEnabled: row.is_model_enabled === true,
     isAsrEnabled: row.is_asr_enabled === true,
+    ...(typeof row.chat_max_active_live_cards === 'number' &&
+    Number.isSafeInteger(row.chat_max_active_live_cards) &&
+    row.chat_max_active_live_cards > 0
+      ? { chatMaxActiveLiveCards: row.chat_max_active_live_cards }
+      : {}),
     strategies: strings(row.strategies),
     readyStrategies: strings(row.ready_strategies),
     sourceKinds: strings(row.source_kinds),
