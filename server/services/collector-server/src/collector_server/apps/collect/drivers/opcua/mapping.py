@@ -31,11 +31,18 @@ from asyncua.ua.uaerrors import (
 )
 
 from collector_server.apps.collect.drivers.base import ErrorCategory
+from collector_server.apps.collect.errors import CollectError
 from collectwire import DataType
 from timeseries import Quality
 
+
+class SecureChannelRejected(CollectError):
+    """现场端点拒绝采集器的加密握手。"""
+
+
 # 换凭据或改安全策略才能好，重连一万次也是同一个结果
 _AUTH_ERRORS = (
+    SecureChannelRejected,
     BadUserAccessDenied,
     BadUserSignatureInvalid,
     BadIdentityTokenInvalid,
@@ -49,7 +56,7 @@ _AUTH_ERRORS = (
 )
 
 
-class UnsupportedSecurity(ValueError):
+class UnsupportedSecurity(CollectError, ValueError):
     """驱动无法按给定的安全设置建立连接。"""
 
 

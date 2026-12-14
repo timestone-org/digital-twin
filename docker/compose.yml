@@ -232,7 +232,7 @@ x-collect-environment: &collect-environment
   COLLECT_PLC_MAX_CONCURRENT_REQUESTS: ${COLLECT_PLC_MAX_CONCURRENT_REQUESTS:-8}
   COLLECT_PLC_READ_ENABLED: ${COLLECT_PLC_READ_ENABLED:-false}
   COLLECT_PLC_ALLOWED_ENDPOINTS: ${COLLECT_PLC_ALLOWED_ENDPOINTS:-}
-  COLLECT_OPCUA_PKI_DIR: ${COLLECT_OPCUA_PKI_DIR:-}
+  COLLECT_OPCUA_PKI_DIR: ${COLLECT_OPCUA_PKI_DIR:-/var/lib/collector/opcua-pki}
   COLLECT_HTTP_READ_ENABLED: ${COLLECT_HTTP_READ_ENABLED:-false}
   COLLECT_HTTP_ALLOWED_ENDPOINTS: ${COLLECT_HTTP_ALLOWED_ENDPOINTS:-}
   COLLECT_HTTP_MAX_CONCURRENT_REQUESTS: ${COLLECT_HTTP_MAX_CONCURRENT_REQUESTS:-8}
@@ -890,6 +890,8 @@ services:
     environment:
       <<: *collect-environment
       COLLECT_APP_ROLE: collector
+    volumes:
+      - collector-opcua-pki:/var/lib/collector/opcua-pki
     healthcheck:
       test: ['CMD', 'python', '-c', "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8007/api/v1/collector/health')"]
       interval: 10s
@@ -922,6 +924,7 @@ volumes:
   # 它与代码无关，烤进去每次重建都要重下一遍
   mineru-models:
   opcua-pki:
+  collector-opcua-pki:
 
 networks:
   default:
