@@ -29,9 +29,13 @@ from platform_server.apps.collect.schemas import (
     SubtreeIn,
     SubtreeOut,
 )
+from platform_server.apps.collect.schemas.source import ClientCertificateOut
 from platform_server.apps.collect.services import (
     field_service,
     source_service,
+)
+from platform_server.apps.collect.services.client_certificate import (
+    read_client_certificate,
 )
 from platform_server.apps.collect.services.source_service import SourceContext
 from platform_server.apps.collect.services.topics import declare_source
@@ -107,6 +111,23 @@ async def discover_certificate(
 ) -> ApiResponse[CertificateDiscoveryOut]:
     """读取供操作员核验的证书。Args: payload, write。"""
     return ok(await write.bus.discover_certificate(payload))
+
+
+@router.post(
+    ":read-client-certificate",
+    response_model=ApiResponse[ClientCertificateOut],
+    summary="查看采集器 OPC UA 客户端公钥证书",
+    responses={
+        502: {"description": "客户端证书读取或解析失败"},
+        503: {"description": "采集器不可用或版本不支持"},
+    },
+)
+async def get_client_certificate(
+    response: Response, context: ManageDep
+) -> ApiResponse[ClientCertificateOut]:
+    """只读，未生成时 data 为 null。Args: response, context。"""
+    response.headers["Cache-Control"] = "no-store"
+    return ok(await read_client_certificate(context.bus))
 
 
 @router.post(

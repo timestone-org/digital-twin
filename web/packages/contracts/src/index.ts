@@ -438,6 +438,7 @@ export type {
   CollectBrowseResult,
   CollectCertificateDiscovery,
   CollectCheckStatus,
+  CollectClientCertificate,
   CollectConnectivity,
   CollectDataType,
   CollectErrorCategory,
