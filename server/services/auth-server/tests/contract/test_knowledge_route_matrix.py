@@ -99,3 +99,19 @@ def test_source_management_requires_management_permission(method: str) -> None:
     )
     assert rule is not None
     assert rule.permission_codes == frozenset({KNOWLEDGE_MANAGE})
+
+
+@pytest.mark.parametrize(
+    ("module", "code"),
+    [("knowledge", "knowledge:manage"), ("assistant", "assistant:manage")],
+)
+def test_runtime_management_routes(module: str, code: str) -> None:
+    root = f"/api/v1/{module}/runtime-params"
+    for method, path in [
+        ("GET", root),
+        ("PUT", root + "/" + module),
+        ("POST", root + "/" + module + ":reset"),
+    ]:
+        rule = find_rule(catalog_rule_views(), path=path, method=method)
+        assert rule is not None
+        assert rule.permission_codes == frozenset({code})
