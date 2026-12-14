@@ -70,6 +70,7 @@ const SHAPES: Record<string, Record<string, true>> = {
     is_embedding_enabled: true,
     is_model_enabled: true,
     is_asr_enabled: true,
+    chat_max_active_live_cards: true,
     strategies: true,
     ready_strategies: true,
     source_kinds: true,

@@ -179,3 +179,8 @@ def test_the_null_lane_is_not_reported_as_failing() -> None:
     """⚠ 缺席不是失败。`NullReranker` 的 `is_failing` 必须是假，否则每一套
     没配重排的部署都会在界面上挂一条红字。"""
     assert NullReranker().is_failing is False
+
+
+def test_live_card_limit_follows_deployment(settings: Settings) -> None:
+    configured = settings.model_copy(update={"chat_max_active_live_cards": 37})
+    assert capability_of(configured).chat_max_active_live_cards == 37

@@ -204,6 +204,7 @@ def capability_of(
         is_embedding_enabled=lanes.is_embedding_enabled,
         is_model_enabled=lanes.is_model_enabled,
         is_asr_enabled=lanes.is_asr_enabled,
+        chat_max_active_live_cards=settings.chat_max_active_live_cards,
         strategies=list(STRATEGIES),
         ready_strategies=ready_strategies(
             installed.strategies, is_model_enabled=lanes.is_model_enabled

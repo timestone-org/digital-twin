@@ -96,6 +96,7 @@ export interface KnowledgeCapability {
   is_model_enabled: boolean
   /** 语音输入接上了吗：自建 FunASR 经 AI 服务中继（ADR-0038）。 */
   is_asr_enabled: boolean
+  chat_max_active_live_cards?: number
   strategies: string[]
   ready_strategies: string[]
   source_kinds: string[]
