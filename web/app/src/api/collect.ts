@@ -121,6 +121,36 @@ export function readOpcuaClientCertificate(
   )
 }
 
+/** 在没有客户端身份时创建。@param signal 取消信号 */
+export function createOpcuaClientCertificate(
+  signal: AbortSignal,
+): Promise<CollectClientCertificate> {
+  return requestData<CollectClientCertificate>(
+    '/collect-sources:create-client-certificate',
+    onPlatform({
+      method: 'POST',
+      headers: idempotent(newIdempotencyKey()),
+      signal,
+    }),
+  )
+}
+
+/** 更换用户确认过的证书。@param fingerprint 原证书指纹 @param signal 取消信号 */
+export function replaceOpcuaClientCertificate(
+  fingerprint: string,
+  signal: AbortSignal,
+): Promise<CollectClientCertificate> {
+  return requestData<CollectClientCertificate>(
+    '/collect-sources:replace-client-certificate',
+    onPlatform({
+      method: 'POST',
+      headers: idempotent(newIdempotencyKey()),
+      body: { expected_sha256: fingerprint, confirmed: true },
+      signal,
+    }),
+  )
+}
+
 export async function createSource(
   input: CollectSourceCreateInput,
   key: string = newIdempotencyKey(),

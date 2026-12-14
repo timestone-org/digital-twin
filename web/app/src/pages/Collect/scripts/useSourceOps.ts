@@ -16,12 +16,14 @@ import type {
 import { useToast } from '@dt/ui'
 
 import * as collect from '@/api/collect'
+import { BizError } from '@/api/client'
 import { describeError } from '@/composables/useAsyncList'
 
 /** 数据源头部在跑的那个动作。 */
 export type SourceBusyAction = 'toggle' | 'test'
 
 interface Ctx {
+  onCertificateRequired: (() => void) | undefined
   toast: ReturnType<typeof useToast>
   reload: () => Promise<void>
   busyId: Ref<string | null>
@@ -64,6 +66,13 @@ async function setEnabled(
     )
     await ctx.reload()
   } catch (caught) {
+    if (
+      next &&
+      source.protocol === 'opcua' &&
+      caught instanceof BizError &&
+      caught.code === 41118
+    )
+      ctx.onCertificateRequired?.()
     ctx.toast.error(describeError(caught))
   } finally {
     ctx.busyId.value = null
@@ -128,9 +137,14 @@ async function update(
 /**
  * 造一套数据源写动作。
  * @param reload 改动落库后刷新列表
+ * @param onCertificateRequired 引导用户准备客户端证书
  */
-export function useSourceOps(reload: () => Promise<void>): SourceOps {
+export function useSourceOps(
+  reload: () => Promise<void>,
+  onCertificateRequired?: () => void,
+): SourceOps {
   const ctx: Ctx = {
+    onCertificateRequired,
     toast: useToast(),
     reload,
     busyId: ref<string | null>(null),

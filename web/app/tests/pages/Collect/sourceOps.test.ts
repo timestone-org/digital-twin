@@ -2,6 +2,7 @@
 import type { CollectSource, CollectSourceCreateInput } from '@dt/contracts'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import * as collectApi from '@/api/collect'
+import { BizError } from '@/api/client'
 import { useSourceOps } from '@/pages/Collect/scripts/useSourceOps'
 
 const INPUT: CollectSourceCreateInput = {
@@ -51,6 +52,24 @@ function deferred<Value>() {
   return { promise, resolve, reject }
 }
 afterEach(() => vi.restoreAllMocks())
+
+it('启用加密源缺少证书时打开客户端证书，不自动重试连接', async () => {
+  const show = vi.fn()
+  const update = vi
+    .spyOn(collectApi, 'updateSource')
+    .mockRejectedValue(new BizError(41118, '请创建客户端证书', 409, 'test'))
+  const ops = useSourceOps(() => Promise.resolve(), show)
+  const secure = {
+    ...source(),
+    protocol: 'opcua',
+    is_enabled: false,
+  } satisfies CollectSource
+  await ops.setEnabled(secure, true)
+  expect(show).toHaveBeenCalledTimes(1)
+  expect(update).toHaveBeenCalledTimes(1)
+  await ops.setEnabled(secure, false)
+  expect(show).toHaveBeenCalledTimes(1)
+})
 
 describe('表单写请求单飞', () => {
   it('提交到列表刷新结束前不能发起另一次写入或切换表单资源', async () => {

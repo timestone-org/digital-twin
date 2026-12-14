@@ -62,7 +62,13 @@ const stalledCount = computed(
     ).length,
 )
 
-const ops = useSourceOps(() => loadSources())
+const clientCertificate = ref<{ show: () => void } | null>(null)
+const ops = useSourceOps(
+  () => loadSources(),
+  () => {
+    clientCertificate.value?.show()
+  },
+)
 
 async function create(input: CollectSourceCreateInput): Promise<void> {
   const createdId = await ops.create(input)
@@ -100,7 +106,7 @@ const archiveParamsOpen = ref(false)
         v-if="protocol === 'opcua'"
         :codes="[PERMISSION_CODES.collectManage]"
       >
-        <ClientCertificateAction />
+        <ClientCertificateAction ref="clientCertificate" />
       </PermGuard>
       <!-- 运行参数：只读账号也进得来（看得见节拍不等于能改），保存按钮由弹窗自己判写码 -->
       <PermGuard :codes="[PERMISSION_CODES.collectView]">
