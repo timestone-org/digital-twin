@@ -27,12 +27,12 @@ def test_snapshots_are_distinct_but_withdrawal_is_shared() -> None:
         ),
     )
     with TestClient(app) as client:
-        a = client.get("/first/openapi.json").json()["paths"]
-        b = client.get("/second/openapi.json").json()["paths"]
-        assert "/first/items" in a
-        assert "/first/items" not in b
-        assert "/second/values" in b
-        assert "/second/values" not in a
+        first_paths = client.get("/first/openapi.json").json()["paths"]
+        second_paths = client.get("/second/openapi.json").json()["paths"]
+        assert "/first/items" in first_paths
+        assert "/first/items" not in second_paths
+        assert "/second/values" in second_paths
+        assert "/second/values" not in first_paths
         assert client.get("/first/items").json() == ["first"]
         assert client.get("/second/values").json() == ["second"]
         assert client.get("/service/ready").status_code == 200
