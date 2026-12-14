@@ -319,11 +319,47 @@ Bearer、API key 和 OAuth client_secret 使用 `credential`，写入后以 Fern
 配置面通过 `POST /api/v1/platform/collect-sources:discover-certificate`（`collect:manage`）
 委托当前租约持有者读取端点公开证书。请求体只包含 `endpoint`。成功回包提供
 `sha256`、`certificate_der`（Base64 编码的公开叶证书）和 `application_uri`。
-发现只到 GetEndpoints。操作员核验指纹后确认保存，配置面同时登记指纹和证书并选择 Basic256Sha256 /
-SignAndEncrypt，采集计划应用后才发起匿名加密连接。手工模式仍可以挂载已核验的服务端证书。
-两种模式均需在采集主机配备客户端应用证书与私钥，让 AVEVA 信任采集器证书。
+发现只到 GetEndpoints，不会生成或发送客户端证书。操作员通过可信渠道核验服务端指纹后，
+点击「确认证书并保存」，启用数据源。采集计划生效后，采集器按
+`Basic256Sha256 / SignAndEncrypt` 建立安全通道，用 Anonymous 激活会话。
 
-手工配置步骤如下。
+#### 首次连接与现场信任
+
+1. 采集器校验已保存的服务端证书、指纹、有效期、主机名和 Application URI。
+   首次连接没有现成的应用身份时，采集器在本地自签一张有效期 365 天的
+   [客户端应用证书](https://reference.opcfoundation.org/specs/OPC-10000-6/6.2.2)。
+   同一部署的加密数据源、重连和重启共用这套身份。明文连接不触发签发。
+2. 采集器在[安全通道握手](https://reference.opcfoundation.org/specs/OPC-10000-6/6.7.2.3)
+   中出示公钥证书，私钥留在采集主机。若服务端尚未信任，首次连接可能被拒绝。
+   在现场服务端查看待审批或已拒绝的客户端证书，核对 SHA-256 指纹后按现场流程信任。
+   采集器收到 `BadCertificateUntrusted` 或 `BadSecurityChecksFailed` 时，
+   会在数据源离线详情中提供本次客户端证书的指纹。后一个错误也应检查双方安全策略。
+3. 服务端没有保留证书时，将下表中的 **client.der** 交给现场管理员导入。
+   **不要发送 client.key.pem 或整个证书目录。** 采集器会按退避设置自动重连，
+   连接成功后核对实时点位值。现场只接受 CA 签发的证书时，使用下方手工挂载方式。
+
+| 部署方式 | 自动生成的公钥证书 |
+|---|---|
+| Docker 完整及无 AI 编排 | `collector-opcua-pki` 命名卷中的 `/var/lib/collector/opcua-pki/generated/client.der` |
+| 原生进程 | 采集服务账号的 `~/.digitaltwin/collector-opcua-pki/generated/client.der` |
+| 自定义目录 | `<COLLECT_OPCUA_PKI_DIR>/generated/client.der`，需预建目录并授予服务账号读写权限 |
+
+Docker 下用部署时相同的编排和环境参数导出公钥证书，在采集主机核对指纹。
+
+```sh
+docker compose cp collector-server:/var/lib/collector/opcua-pki/generated/client.der ./collector-client.der
+openssl dgst -sha256 ./collector-client.der
+```
+
+只在受保护的存储中备份这套身份，热备副本须共享同一套证书和私钥。丢失整个卷后会
+生成新身份，需要重新审批。既有证书和私钥残缺、不配对或证书过期时，采集器报错，
+不会自行替换。请在到期前安排换证。
+
+#### 手工挂载
+
+目录根部的 `client.der` 和 `client.key.pem` 优先于自动生成的身份。已在页面确认并保存
+服务端证书时，可以省去下方获取和挂载服务端叶证书的操作。仅手填指纹时必须提供
+`trusted/<指纹>.der`。
 
 1. 从现场管理员处取得并核验 AVEVA 服务端的 OPC UA **应用叶证书**。若拿到的是
    PEM，用 `openssl x509 -in aveva.pem -outform DER -out aveva.der` 转成 DER；
@@ -341,7 +377,7 @@ SignAndEncrypt，采集计划应用后才发起匿名加密连接。手工模式
    ```sh
    umask 077
    openssl req -x509 -newkey rsa:2048 -noenc -sha256 -days 365 \
-     -subj '/CN=DigitalTwin Collector' \
+     -subj '/O=DigitalTwin/CN=DigitalTwin Collector' \
      -addext 'subjectAltName=URI:urn:collector-host:DigitalTwin:Collector,DNS:collector-host' \
      -addext 'basicConstraints=critical,CA:FALSE' \
      -addext 'keyUsage=critical,digitalSignature,nonRepudiation,keyEncipherment,dataEncipherment,keyCertSign' \
@@ -350,7 +386,7 @@ SignAndEncrypt，采集计划应用后才发起匿名加密连接。手工模式
    ```
 
 3. Docker 部署时将 `COLLECT_OPCUA_PKI_HOST_DIR` 设为宿主机证书目录的绝对路径，
-   确保容器 UID 10001 能读取文件，并把
+   确保容器 UID 10001 能读取文件，并把只读的
    [证书挂载编排](../docker/compose.collector-opcua.yml) 叠加在当前应用编排上。
    例如，从 `docker/` 目录执行：
 

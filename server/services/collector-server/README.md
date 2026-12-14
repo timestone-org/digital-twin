@@ -69,6 +69,7 @@ tests/{unit,integration,contract,e2e}
 | `COLLECT_ARCHIVE_STREAM_MAXLEN` | Stream 的条目上限，落库长期落后时的最后一道背压 |
 | `COLLECT_HEARTBEAT_INTERVAL_S` | 会话心跳周期，探不到即判断线 |
 | `COLLECT_RECONNECT_MAX_BACKOFF_S` | 断线重连的退避上限 |
+| `COLLECT_OPCUA_PKI_DIR` | 可选。首次加密连接自动自签并持久保存客户端应用身份，也可提供已有证书与私钥。见[部署、信任与换证](../../../docs/COLLECT_DESIGN.md#512-opc-ua-加密采集) |
 | `COLLECT_PLC_MAX_CONCURRENT_REQUESTS` | 全部 PLC 数据源共享的在途协议请求上限 |
 | `COLLECT_PLC_READ_ENABLED` | 是否允许采集进程建立 PLC 只读连接，默认关闭 |
 | `COLLECT_PLC_ALLOWED_ENDPOINTS` | 允许读取的 PLC `IP:端口` 清单，逗号分隔 |

@@ -1,11 +1,13 @@
 """OPC UA 加密通道的证书装配；信任边界见 collector ADR-0001。"""
 
 import asyncio
+import os
 import re
 from base64 import b64decode
 from binascii import Error as Base64Error
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from functools import partial
 from hashlib import sha256
 from ipaddress import ip_address
 from pathlib import Path
@@ -19,22 +21,36 @@ from asyncua.crypto.validator import (
     CertificateValidator,
     CertificateValidatorOptions,
 )
+from asyncua.ua.uaerrors import (
+    BadCertificateUntrusted,
+    BadSecurityChecksFailed,
+)
 from cryptography import x509
 from cryptography.exceptions import UnsupportedAlgorithm
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.hazmat.primitives.serialization import load_pem_private_key
 
 from collector_server.apps.collect.drivers.base import DriverConnection
+from collector_server.apps.collect.drivers.opcua.connection import open_session
 from collector_server.apps.collect.drivers.opcua.mapping import (
+    SecureChannelRejected,
     UnsupportedSecurity,
 )
+from collector_server.apps.collect.drivers.opcua.pki import (
+    APPLICATION_NAME,
+    CERTIFICATE_FILE,
+    MIN_RSA_BITS,
+    PRIVATE_KEY_FILE,
+    ensure_identity_directory,
+    existing_identity_directory,
+)
 from collectwire.opcua import (
+    CERTIFICATE_DER_OPTION,
     MAX_CERTIFICATE_BASE64_CHARS,
     MAX_CERTIFICATE_DER_BYTES,
 )
 
 FINGERPRINT_OPTION = "server_certificate_sha256"
-MIN_RSA_BITS = 2048
 
 
 @dataclass(frozen=True)
@@ -83,11 +99,30 @@ def fingerprint_of(connection: DriverConnection) -> str | None:
     return normalized
 
 
-def load_identity(directory: Path) -> ClientIdentity:
-    """读取并验证采集器应用证书与私钥。Args: directory。"""
-    certificate = _read(directory / "client.der", "采集器应用证书 client.der")
+def validate_pki_directory(directory: Path) -> None:
+    """启动时核验现有身份或首次签发所需的目录权限。Args: directory。"""
+    existing = existing_identity_directory(directory)
+    if existing is not None:
+        _read_identity(existing)
+    elif not os.access(directory, os.W_OK | os.X_OK):
+        raise UnsupportedSecurity(
+            "COLLECT_OPCUA_PKI_DIR 不可写，请挂载配对的 "
+            "client.der 和 client.key.pem"
+        )
+
+
+def load_identity(directory: Path | None) -> ClientIdentity:
+    """复用部署身份或首次生成，始终从磁盘回读校验。Args: directory。"""
+    return _read_identity(ensure_identity_directory(directory))
+
+
+def _read_identity(directory: Path) -> ClientIdentity:
+    """校验采集器应用证书与私钥。Args: directory。"""
+    certificate = _read(
+        directory / CERTIFICATE_FILE, "采集器应用证书 client.der"
+    )
     private_key = _read(
-        directory / "client.key.pem", "采集器应用私钥 client.key.pem"
+        directory / PRIVATE_KEY_FILE, "采集器应用私钥 client.key.pem"
     )
     parsed = _certificate(certificate, "采集器应用证书")
     uris = _san(parsed).get_values_for_type(x509.UniformResourceIdentifier)
@@ -149,12 +184,17 @@ def _san(certificate: x509.Certificate) -> x509.SubjectAlternativeName:
 
 
 def _server_certificate(
-    directory: Path,
+    directory: Path | None,
     fingerprint: str,
     hostname: str,
     certificate_der: str | None,
 ) -> tuple[bytes, str]:
     if certificate_der is None:
+        if directory is None:
+            raise UnsupportedSecurity(
+                "请确认并保存服务端证书，或通过 COLLECT_OPCUA_PKI_DIR "
+                "挂载已核验的服务端证书"
+            )
         certificate = _read(
             directory / "trusted" / f"{fingerprint}.der",
             "数据源的可信服务端证书",
@@ -229,9 +269,37 @@ def _use_server_uri(client: Client, server_uri: str) -> None:
     session.create_session = create_with_uri
 
 
+async def open_secure_session(
+    client: Client,
+    connection: DriverConnection,
+    directory: Path | None,
+    fingerprint: str,
+) -> None:
+    """加密握手被拒时提供本次使用的客户端公钥证书指纹。
+
+    Args: client, connection, directory, fingerprint。
+    """
+    prepare = partial(
+        configure_security,
+        directory=directory,
+        fingerprint=fingerprint,
+        certificate_der=connection.options.get(CERTIFICATE_DER_OPTION),
+    )
+    try:
+        await open_session(client, connection.timeouts, prepare=prepare)
+    except (BadCertificateUntrusted, BadSecurityChecksFailed) as error:
+        certificate = client.security_policy.host_certificate
+        if not certificate:
+            raise
+        raise SecureChannelRejected(
+            f"{type(error).__name__}，请核对服务端信任列表中的采集器"
+            f"应用证书（SHA-256 {sha256(certificate).hexdigest()}）及安全策略"
+        ) from None
+
+
 async def configure_security(
     client: Client,
-    directory: Path,
+    directory: Path | None,
     fingerprint: str,
     certificate_der: str | None = None,
 ) -> None:
@@ -247,6 +315,8 @@ async def configure_security(
         certificate_der,
     )
     identity = await asyncio.to_thread(load_identity, directory)
+    client.name = APPLICATION_NAME
+    client.description = APPLICATION_NAME
     client.application_uri = identity.application_uri
     client.certificate_validator = CertificateValidator(
         CertificateValidatorOptions.BASIC_VALIDATION

@@ -30,6 +30,7 @@ from collector_server.apps.collect.drivers.opcua.security import (
     validate_server_certificate,
 )
 from collector_server.apps.collect.drivers.registry import create_driver
+from collector_server.apps.collect.errors import CollectError
 from collector_server.apps.collect.runtime.sink import ValueBuffer
 from collector_server.settings import Settings
 from collectwire.opcua import CertificateDiscoveryIn
@@ -43,6 +44,7 @@ from pathlib import Path
 from asyncua import Server, ua
 from asyncua.common.utils import ServiceError
 from asyncua.server.internal_session import InternalSession
+from cryptography import x509
 from cryptography.hazmat.primitives.serialization import Encoding
 
 
@@ -58,12 +60,19 @@ async def require_server_uri(self, params, sockname=None):
 async def main():
     endpoint, directory = sys.argv[1:]
     root = Path(directory)
-    trusted_client = (root / 'client.der').read_bytes()
+    trusted_client = root / 'client.der'
 
     async def validate_client(cert, application):
-        if cert.public_bytes(Encoding.DER) != trusted_client:
+        received = cert.public_bytes(Encoding.DER)
+        if received != trusted_client.read_bytes():
+            (root / 'rejected.der').write_bytes(received)
+            if (root / 'generic-error').exists():
+                raise ServiceError(ua.StatusCodes.BadSecurityChecksFailed)
             raise ServiceError(ua.StatusCodes.BadCertificateUntrusted)
-        if application.ApplicationUri != 'urn:test:collector':
+        uris = cert.extensions.get_extension_for_class(
+            x509.SubjectAlternativeName
+        ).value.get_values_for_type(x509.UniformResourceIdentifier)
+        if uris != [application.ApplicationUri]:
             raise ServiceError(ua.StatusCodes.BadCertificateUriInvalid)
         (root / 'client-connected').touch()
 
@@ -299,7 +308,7 @@ async def test_secure_collection_checks_the_endpoint_hostname(
         await driver.connect()
 
 
-def test_secure_pki_configuration_requires_a_readable_application_identity(
+def test_secure_pki_configuration_accepts_empty_or_valid_identity(
     settings: Settings, tmp_path: Path
 ) -> None:
     values = settings.model_dump()
@@ -309,11 +318,10 @@ def test_secure_pki_configuration_requires_a_readable_application_identity(
     )
 
     mounted = {**values, "opcua_pki_dir": tmp_path}
-    with pytest.raises(ValueError, match="须包含 trusted 目录"):
-        Settings.model_validate(mounted)
+    assert Settings.model_validate(mounted).opcua_pki_dir == tmp_path
+    assert not list(tmp_path.iterdir())
     (tmp_path / "trusted").mkdir()
-    with pytest.raises(ValueError, match="无法读取采集器应用证书"):
-        Settings.model_validate(mounted)
+    assert Settings.model_validate(mounted).opcua_pki_dir == tmp_path
     _identity("client", tmp_path, "urn:test:collector")
     assert Settings.model_validate(mounted).opcua_pki_dir == tmp_path
 
@@ -363,3 +371,85 @@ async def test_discovered_certificate_enables_secure_connection(
     )
     with pytest.raises(UnsupportedSecurity, match="指纹不一致"):
         await wrong_pin.connect()
+
+
+async def test_encrypted_handshake_presents_and_reuses_generated_identity(
+    secure_endpoint: SecureEndpoint, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = secure_endpoint.pki
+    monkeypatch.setenv("HOME", str(root))
+    monkeypatch.setenv("USERPROFILE", str(root))
+    client_dir = root / ".digitaltwin" / "collector-opcua-pki"
+    preview = await discover_certificate(
+        CertificateDiscoveryIn(endpoint=secure_endpoint.url)
+    )
+    connection = secure_endpoint.connection(
+        server_certificate_der=preview.certificate_der
+    )
+    assert not client_dir.exists()
+    assert not (root / "rejected.der").exists()
+    driver = create_driver("opcua", connection)
+    with pytest.raises(CollectError, match="BadCertificateUntrusted") as error:
+        await driver.connect()
+    assert driver.classify_error(error.value) == "auth"
+    received = (root / "rejected.der").read_bytes()
+    assert received == (client_dir / "generated" / "client.der").read_bytes()
+    assert sha256(received).hexdigest() in str(error.value)
+    assert "PRIVATE KEY" not in str(error.value)
+    assert not (root / "client-connected").exists()
+
+    # 现场管理员核验指纹后，服务端信任首次握手收到的证书。
+    (root / "client.der").write_bytes(received)
+    restarted = create_driver("opcua", connection)
+    restarted.load_points([PointSpec("value", "ns=2;s=value", 1000)])
+    try:
+        await restarted.connect()
+        [sample] = await restarted.read_many(["value"])
+        assert sample[0] == 42.0
+        assert (root / "client-connected").exists()
+    finally:
+        await restarted.disconnect()
+
+
+async def test_manually_pinned_server_gets_auto_generated_client_certificate(
+    secure_endpoint: SecureEndpoint,
+) -> None:
+    root = secure_endpoint.pki
+    directory = root / "collector"
+    trusted = directory / "trusted"
+    trusted.mkdir(parents=True)
+    (trusted / f"{secure_endpoint.fingerprint}.der").write_bytes(
+        (root / "server.der").read_bytes()
+    )
+    (root / "generic-error").touch()
+    driver = create_driver(
+        "opcua", secure_endpoint.connection(), opcua_pki_dir=directory
+    )
+    with pytest.raises(CollectError, match="BadSecurityChecksFailed") as error:
+        await driver.connect()
+    received = (root / "rejected.der").read_bytes()
+    assert received == (directory / "generated" / "client.der").read_bytes()
+    assert sha256(received).hexdigest() in str(error.value)
+    assert driver.classify_error(error.value) == "auth"
+
+
+async def test_unverified_server_does_not_create_client_identity(
+    secure_endpoint: SecureEndpoint,
+) -> None:
+    directory = secure_endpoint.pki / "empty"
+    directory.mkdir()
+    preview = await discover_certificate(
+        CertificateDiscoveryIn(endpoint=secure_endpoint.url)
+    )
+    driver = create_driver(
+        "opcua",
+        secure_endpoint.connection(
+            server_certificate_der=preview.certificate_der,
+            server_certificate_sha256="0" * 64,
+        ),
+        opcua_pki_dir=directory,
+    )
+    with pytest.raises(UnsupportedSecurity, match="指纹不一致"):
+        await driver.connect()
+    assert not list(directory.iterdir())
+    assert not (secure_endpoint.pki / "rejected.der").exists()

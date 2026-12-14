@@ -280,7 +280,7 @@ docker compose --env-file .env.without_ai -f compose.without_ai.yml --profile hi
 MinIO 初始化只公开 `models/`、`images/`、`icons/`，`staging/` 保持私有。
 
 停止时使用同样的参数执行 `down`（不加 `-v`，保留数据）。备份须包含
-`postgres-data`、`redis-data`、`minio-data` 与 `opcua-pki` 四个命名卷。
+`postgres-data`、`redis-data`、`minio-data`、`opcua-pki` 及 `collector-opcua-pki` 五个命名卷。
 PostgreSQL 的初始化变量只对空数据卷生效，已有数据库的密码须通过数据库另行修改。
 
 ### 内置素材
@@ -350,6 +350,13 @@ WS 的 token 走 `Sec-WebSocket-Protocol` 子协议，而 `auth_request` 的子�
 **WS 那条 location 的读写超时是 3600s，不是共用的 25s。** `proxy-common.conf` 里那个
 值是给请求-响应用的；套在长连接上，**每条空闲 25 秒的连接都会被切断**，表现是
 「前端每隔半分钟重连一次」，查起来会一路怀疑到应用层。客户端的心跳周期必须小于它。
+
+### collector-server 的 OPC UA 客户端证书
+
+两套应用编排均使用独立的 `collector-opcua-pki` 卷持久保存采集器的客户端应用身份。
+首次加密连接时自动生成。请限制卷与备份的访问权限，丢失后需要重新让现场服务端信任。
+若使用手工只读挂载，请单独保护和备份宿主机证书目录。
+首次信任、公钥证书导出与手工挂载见[加密采集指南](../docs/COLLECT_DESIGN.md#512-opc-ua-加密采集)。
 
 ### opcua-server 的两处部署前置
 

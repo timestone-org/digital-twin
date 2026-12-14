@@ -17,7 +17,9 @@ from pydantic import (
 )
 from pydantic_settings import SettingsConfigDict
 
-from collector_server.apps.collect.drivers.opcua.security import load_identity
+from collector_server.apps.collect.drivers.opcua.security import (
+    validate_pki_directory,
+)
 from collector_server.migration_settings import DB_SCHEMA, MigrationSettings
 from collectwire.http import http_origin
 from lib.config import HttpAppSettings, PostgresSettings, RedisSettings
@@ -116,9 +118,7 @@ class Settings(HttpAppSettings, PostgresSettings, RedisSettings):
     @classmethod
     def validate_opcua_pki(cls, directory: Path | None) -> Path | None:
         if directory is not None:
-            if not (directory / "trusted").is_dir():
-                raise ValueError("COLLECT_OPCUA_PKI_DIR 须包含 trusted 目录")
-            load_identity(directory)
+            validate_pki_directory(directory)
         return directory
 
     @model_validator(mode="after")

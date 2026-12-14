@@ -209,6 +209,33 @@ class NoAiComposeTests(unittest.TestCase):
             with self.subTest(service=service):
                 assert actual == expected
 
+    def test_collector_has_its_own_persistent_opcua_identity(self) -> None:
+        for path in (BASE_COMPOSE, COMPOSE):
+            with self.subTest(compose=path.name):
+                config = render_compose(path)
+                target = "/var/lib/collector/opcua-pki"
+                environment = read_environment(config, "collector-server")
+                assert environment["COLLECT_OPCUA_PKI_DIR"] == target
+                service = read_service(config, "collector-server")
+                [mount] = read_objects(service.get("volumes"))
+                assert mount["type"] == "volume"
+                assert mount["source"] == "collector-opcua-pki"
+                assert mount["target"] == target
+                assert not mount.get("read_only")
+                manual = render_compose(
+                    path,
+                    overrides={"COLLECT_OPCUA_PKI_HOST_DIR": "/mnt/pki"},
+                    additional_files=(
+                        ROOT / "docker" / "compose.collector-opcua.yml",
+                    ),
+                )
+                service = read_service(manual, "collector-server")
+                [bind] = read_objects(service.get("volumes"))
+                assert bind["type"] == "bind"
+                assert bind["source"] == "/mnt/pki"
+                assert bind["target"] == target
+                assert bind["read_only"] is True
+
     def test_business_builds_reuse_the_original_service_images(self) -> None:
         original = render_compose(BASE_COMPOSE, profile="*")
         deployed = render_compose(COMPOSE, profile="*")
@@ -477,6 +504,7 @@ class NoAiComposeTests(unittest.TestCase):
             "redis-data",
             "minio-data",
             "opcua-pki",
+            "collector-opcua-pki",
         }
         targets = (
             ("postgres", "postgres-data", "/var/lib/postgresql"),

@@ -3,7 +3,6 @@
 import asyncio
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
-from functools import partial
 from pathlib import Path
 from typing import cast
 
@@ -46,12 +45,11 @@ from collector_server.apps.collect.drivers.opcua.recovery import (
     SubscriptionRecovery,
 )
 from collector_server.apps.collect.drivers.opcua.security import (
-    configure_security,
     fingerprint_of,
+    open_secure_session,
 )
 from collector_server.clock import Clock, utc_now_ms
 from collectwire import DEFAULT_BROWSE_LIMIT, DataType
-from collectwire.opcua import CERTIFICATE_DER_OPTION
 from lib.logging import get_logger
 
 _logger = get_logger("collect.driver.opcua")
@@ -306,22 +304,13 @@ class OpcuaDriver:
     async def connect(self) -> None:
         """建会话。"""
         fingerprint = fingerprint_of(self._connection)
-        prepare = None
-        if fingerprint is not None:
-            if self._pki_dir is None:
-                raise mapping.UnsupportedSecurity(
-                    "加密采集须配置 COLLECT_OPCUA_PKI_DIR"
-                )
-            prepare = partial(
-                configure_security,
-                directory=self._pki_dir,
-                fingerprint=fingerprint,
-                certificate_der=self._connection.options.get(
-                    CERTIFICATE_DER_OPTION
-                ),
-            )
         client = self._factory(self._connection)
-        await open_session(client, self._connection.timeouts, prepare=prepare)
+        if fingerprint is None:
+            await open_session(client, self._connection.timeouts)
+        else:
+            await open_secure_session(
+                client, self._connection, self._pki_dir, fingerprint
+            )
         self._client = client
         self._browser = BrowsePager(
             client,
