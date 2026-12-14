@@ -85,7 +85,7 @@ describe('开不了麦的原因', () => {
     })
 
     // happy-dom 没有 navigator.mediaDevices，正好就是这条路
-    expect(microphoneBlocker()).toBe('这个浏览器不支持麦克风采集')
+    expect(microphoneBlocker()).toBe('当前浏览器不支持麦克风采集')
   })
 })
 

@@ -57,8 +57,8 @@ export function useTemplateDialogFlow(): TemplateDialogFlow {
     const agreed = await confirm.ask({
       title: '删除模板',
       message:
-        `模板「${template.name}」会从模板库里消失。已经用它建出来的大屏不受` +
-        '影响，但之后再也建不出同样的屏了。',
+        `删除模板「${template.name}」不会影响已通过该模板创建的大屏。` +
+        '删除后将无法再使用该模板创建大屏。',
       confirmText: '删除',
       danger: true,
     })

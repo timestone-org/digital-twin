@@ -50,7 +50,7 @@ export function askRequestOf(
   const options = readOptions(given.options)
   if (question === '') throw new Error('user.ask 要给一句问题')
   if (options.length === 0) {
-    throw new Error('user.ask 要给 2–6 个选项，一个都不给等于没在问')
+    throw new Error('user.ask 需要提供 2 至 6 个选项')
   }
   const label = readText(given.free_text_label)
   return {

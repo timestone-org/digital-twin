@@ -264,7 +264,7 @@ function asText(value: unknown): string {
     return JSON.stringify(value) ?? String(value)
   } catch {
     // 循环引用一类：说清楚它画不出来，而不是让整张卡片空着
-    return '（这个值展不开）'
+    return '（无法展开此值）'
   }
 }
 

@@ -259,7 +259,7 @@ function withoutImage(step: RunnerStep): RunnerStep {
 }
 
 /** 模型收了嘴却一个字都没说时，界面上留的那句话。 */
-export const SAID_NOTHING = '模型这一轮没有给出答复，再问一次试试。'
+export const SAID_NOTHING = '模型未返回答复，请重新提问。'
 
 /**
  * 回合结束：把没长完的收口，并在**一个字都没流出来**时补上整段答复。

@@ -177,7 +177,7 @@ export async function runLoop<Body extends LoopBody>(
     body = next
   }
   sink.onError(
-    `助手来回了 ${input.maxRounds} 轮还没做完，先停下了。说一句「继续」就接着做。`,
+    `已达到 ${input.maxRounds} 轮交互上限，任务暂停。输入「继续」可恢复执行。`,
   )
 }
 

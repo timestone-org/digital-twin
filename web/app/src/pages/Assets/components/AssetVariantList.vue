@@ -95,7 +95,7 @@ function stateOf(item: AssetVariant): string {
         :loading="isBusy"
         @click="emit('recompress')"
       >
-        {{ hasFailure ? '重压' : '重新压一遍' }}
+        {{ hasFailure ? '重试压缩' : '重新压缩' }}
       </DtButton>
     </header>
 

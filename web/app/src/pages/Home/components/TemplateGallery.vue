@@ -77,8 +77,8 @@ defineExpose({ reload: load })
     :error="error"
     :empty="templates.length === 0"
     empty-icon="layers"
-    empty-title="还没有模板"
-    empty-hint="在大屏卡片菜单里选「另存为模板」即可攒下可复用的整屏。"
+    empty-title="暂无大屏模板"
+    empty-hint="在大屏卡片菜单中选择「另存为模板」，即可保存当前大屏的配置。"
     @retry="load"
   >
     <div class="grid grid-cols-2 gap-3 sm:grid-cols-3">

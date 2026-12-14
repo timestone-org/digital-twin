@@ -45,7 +45,7 @@ describe('入参摊平', () => {
     const looped: Record<string, unknown> = {}
     looped.self = looped
     const flat = inputPreview({ node: looped })
-    expect(flat?.node).toContain('展不开')
+    expect(flat?.node).toContain('无法展开此值')
   })
 
   it('键太多时多出来的被数出来，不是悄悄没了', () => {

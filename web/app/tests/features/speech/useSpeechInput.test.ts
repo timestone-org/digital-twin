@@ -288,7 +288,7 @@ describe('出错', () => {
     latest().emit('close', { code: 1013 })
 
     expect(speech.status.value).toBe('error')
-    expect(speech.error.value).toBe('这套部署的语音识别此刻不可用')
+    expect(speech.error.value).toBe('当前语音识别服务不可用')
     expect(mic.stop).toHaveBeenCalledTimes(1)
   })
 

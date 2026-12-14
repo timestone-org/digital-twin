@@ -146,7 +146,7 @@ const statuses: Record<KnowledgeReembeddingStatus, string> = {
       {{
         active
           ? '取消将停止本次重嵌。文档及已发布的向量索引会保留。'
-          : '这个任务已经结束。'
+          : '任务已结束。'
       }}
     </p>
     <DtNotice v-if="error" intent="danger">

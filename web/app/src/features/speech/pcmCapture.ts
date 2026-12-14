@@ -39,10 +39,10 @@ const MIC_CONSTRAINTS: MediaStreamConstraints = {
 /** 这个页面此刻开不了麦的原因；能开给 null。 */
 export function microphoneBlocker(): string | null {
   if (window.isSecureContext === false) {
-    return `浏览器只在 HTTPS 或 localhost 页面上开放麦克风，这个地址是 ${window.location.protocol}//`
+    return `麦克风访问需要 HTTPS 或 localhost 环境，当前协议为 ${window.location.protocol}//`
   }
   if (typeof navigator.mediaDevices?.getUserMedia !== 'function') {
-    return '这个浏览器不支持麦克风采集'
+    return '当前浏览器不支持麦克风采集'
   }
   return null
 }

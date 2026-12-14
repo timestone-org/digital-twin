@@ -214,14 +214,19 @@ describe('范围选择器', () => {
 
   it('⚠ 别处刚改过时说清并重新载入，而不是默默盖掉他划的范围', async () => {
     api.setSessionScope.mockRejectedValue(
-      new BizError(KNOWLEDGE_CHAT_CONFLICT_CODE, '在别处改过了', 409, 't'),
+      new BizError(
+        KNOWLEDGE_CHAT_CONFLICT_CODE,
+        '其他会话已更新检索范围',
+        409,
+        't',
+      ),
     )
     const wrapper = await render()
     await selectSession('s1')
 
     await pick('手册库')
 
-    expect(wrapper.text()).toContain('在别处改过了')
+    expect(wrapper.text()).toContain('其他会话已更新检索范围')
     expect(api.listSessions).toHaveBeenCalledTimes(2)
   })
 })

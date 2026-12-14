@@ -75,7 +75,9 @@ function sourceKindOf(call: AssistantToolCall): WritableSourceKind {
   if (given === undefined || given === 'opcua') return 'opcua'
   if (given === 'static') return 'static'
   const named = typeof given === 'string' ? given : '这个'
-  throw new Error(`助手只写得了 opcua 与 static 两种来源，不认识 ${named}`)
+  throw new Error(
+    `助手仅支持写入 opcua 和 static 类型的绑定，无法识别来源 ${named}`,
+  )
 }
 
 function textArg(call: AssistantToolCall, name: string): string {

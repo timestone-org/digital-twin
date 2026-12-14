@@ -64,11 +64,11 @@ describe('筛出来是空的时候', () => {
       isFiltered: true,
       subject: '空调',
       keyword: '',
-      blank: { title: '还没有空调' },
+      blank: { title: '暂无空调' },
     })
 
     expect(state.title).toBe('没有匹配的空调')
-    expect(state.hint).toContain('换个条件')
+    expect(state.hint).toContain('调整筛选条件')
     expect(state.hint).not.toContain('名字含')
   })
 

@@ -51,7 +51,7 @@ describe('明细', () => {
     const wrapper = mountDialog()
 
     expect(wrapper.text()).toContain('有 2 条绑定')
-    expect(wrapper.text()).toContain('绑定按原样保留了')
+    expect(wrapper.text()).toContain('已保留原绑定')
     expect(wrapper.text()).toContain('光伏总览')
   })
 
@@ -74,7 +74,7 @@ describe('两个去向', () => {
   it('点去预览抛 preview', async () => {
     const wrapper = mountDialog()
 
-    await clickText(wrapper, '去预览')
+    await clickText(wrapper, '预览大屏')
 
     expect(wrapper.emitted('preview')).toHaveLength(1)
   })

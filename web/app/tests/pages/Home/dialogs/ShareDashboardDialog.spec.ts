@@ -101,8 +101,8 @@ describe('未公开', () => {
   it('说清发布后是匿名可读，并且随时能撤回', () => {
     const wrapper = mountDialog(false)
 
-    expect(wrapper.text()).toContain('还没有公开')
-    expect(wrapper.text()).toContain('匿名可读')
+    expect(wrapper.text()).toContain('当前大屏尚未公开')
+    expect(wrapper.text()).toContain('持有链接的人可免登录查看')
   })
 
   it('首次发布不拦二次确认，成功后把链接摆出来并 emit updated', async () => {
@@ -128,7 +128,7 @@ describe('未公开', () => {
     await flushPromises()
 
     expect(wrapper.emitted('updated')).toBeUndefined()
-    expect(wrapper.text()).toContain('还没有公开')
+    expect(wrapper.text()).toContain('当前大屏尚未公开')
   })
 })
 
@@ -156,8 +156,8 @@ describe('已公开', () => {
     const wrapper = mountDialog(true)
     await flushPromises()
 
-    expect(wrapper.text()).toContain('每次发布都会换一个新令牌')
-    expect(wrapper.text()).toContain('之前发出去的链接会立即失效')
+    expect(wrapper.text()).toContain('重新发布会生成新的公开链接')
+    expect(wrapper.text()).toContain('原链接将立即失效')
   })
 
   it('重新发布先问一遍，答不换就一个请求都不发', async () => {
@@ -197,7 +197,7 @@ describe('已公开', () => {
     expect(wrapper.emitted('updated')).toEqual([
       [{ dashboardId: 'd1', isPublic: false, publicToken: null }],
     ])
-    expect(wrapper.text()).toContain('还没有公开')
+    expect(wrapper.text()).toContain('当前大屏尚未公开')
   })
 })
 
@@ -274,7 +274,7 @@ describe('取当前链接与发布抢着写', () => {
     await flushPromises()
 
     expect(wrapper.text()).not.toContain('正在取')
-    expect(wrapper.text()).toContain('取不到这张屏当前的公开链接')
+    expect(wrapper.text()).toContain('当前公开链接加载失败')
   })
 })
 

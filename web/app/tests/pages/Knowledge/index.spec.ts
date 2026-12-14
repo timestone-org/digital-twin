@@ -410,7 +410,7 @@ describe('没接嵌入模型', () => {
 
     const wrapper = await render()
 
-    expect(wrapper.text()).toContain('还没给「知识库嵌入」分配模型')
+    expect(wrapper.text()).toContain('尚未为「知识库嵌入」分配模型')
     const picker = wrapper
       .findAll('button')
       .find((one) => one.text().includes('传文档'))
@@ -461,7 +461,7 @@ describe('没接嵌入模型', () => {
   it('接好了就不摆这条', async () => {
     const wrapper = await render()
 
-    expect(wrapper.text()).not.toContain('还没给「知识库嵌入」分配模型')
+    expect(wrapper.text()).not.toContain('尚未为「知识库嵌入」分配模型')
   })
 })
 

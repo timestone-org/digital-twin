@@ -24,13 +24,13 @@ export function bindingText(call: AssistantToolCall, key: string): string {
 export function pointKey(call: AssistantToolCall): string {
   const key = bindingText(call, 'node_key')
   if (key.indexOf(':') <= 0 || key.endsWith(':'))
-    throw new Error('node_key 必须是 数据源id:点位编码')
+    throw new Error('node_key 的格式应为「数据源 ID:点位编码」。')
   return key
 }
 
 /** 相对窗与绝对窗二选一；不依赖隐含的一小时回退。 */
 function rangeOf(value: unknown): HistoryTimeRange {
-  if (!record(value)) throw new Error('历史来源必须给 range')
+  if (!record(value)) throw new Error('历史数据来源必须指定时间范围（range）。')
   if (
     Object.keys(value).some(
       (key) => !['from_ms', 'to_ms', 'last_window', 'limit'].includes(key),
@@ -42,7 +42,7 @@ function rangeOf(value: unknown): HistoryTimeRange {
       ? absoluteRange(value)
       : relativeRange(value)
   if (value.limit !== undefined)
-    throw new Error('时序渲染不支持 limit，请用时间窗控制范围')
+    throw new Error('时序图不支持 limit 参数，请通过时间范围限制数据量。')
   return range
 }
 
@@ -51,9 +51,11 @@ function relativeRange(value: Record<string, unknown>): HistoryTimeRange {
     typeof value.last_window !== 'string' ||
     !/^[1-9]\d{0,3}[smhd]$/.test(value.last_window)
   )
-    throw new Error('last_window 只认 30s / 15m / 2h / 7d 等正数窗口')
+    throw new Error('last_window 必须为正数时间窗口，例如 30s、15m、2h 或 7d。')
   if (value.from_ms !== undefined || value.to_ms !== undefined)
-    throw new Error('相对窗与绝对窗只能给一组')
+    throw new Error(
+      '相对时间范围（last_window）与绝对时间范围（from_ms、to_ms）不能同时指定。',
+    )
   return { lastWindow: value.last_window }
 }
 
@@ -63,7 +65,9 @@ function absoluteRange(value: Record<string, unknown>): HistoryTimeRange {
     !validTimestamp(value.to_ms) ||
     value.from_ms >= value.to_ms
   )
-    throw new Error('必须给 from_ms < to_ms 的 UTC 毫秒窗口')
+    throw new Error(
+      '请使用 UTC 毫秒时间戳指定起止时间，且 from_ms 必须小于 to_ms。',
+    )
   return { fromMs: value.from_ms, toMs: value.to_ms }
 }
 
@@ -112,7 +116,7 @@ function archiveDetail(
   if (call.arguments.interval !== undefined) {
     const interval = bindingText(call, 'interval')
     if (resolveTrendBucket(1, interval)?.value !== interval)
-      throw new Error('interval 不是支持的分桶档位')
+      throw new Error('不支持指定的聚合间隔（interval）。')
     detail.interval = interval
   }
   if (call.arguments.timezone !== undefined) {

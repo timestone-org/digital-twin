@@ -53,7 +53,7 @@ async function render(blob: Blob): Promise<void> {
         emit('rendered', box)
       },
       fail: () => {
-        failure.value = '这份 Word 文档画不出来，可以下载原件后用 Word 打开。'
+        failure.value = 'Word 文档预览失败。请下载原件后使用 Word 查看。'
       },
       settled: () => {
         if (isAlive) isLoading.value = false

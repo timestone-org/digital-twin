@@ -288,7 +288,7 @@ describe('建屏与未解析绑定的接力', () => {
     await clickText(wrapper, '创建大屏')
     await flushPromises()
 
-    await clickText(wrapper, '去预览')
+    await clickText(wrapper, '预览大屏')
 
     expect(push).toHaveBeenCalledWith({
       name: 'dashboard-view',

@@ -214,7 +214,7 @@ describe('首屏', () => {
     ])
     expect(wrapper.get('main aside').text()).toContain('锅炉那几台')
     expect(wrapper.getComponent(ChatPanel).text()).toContain(
-      '查资料，也能查看实时数据',
+      '可检索知识库资料或查询实时数据',
     )
   })
 
@@ -223,7 +223,7 @@ describe('首屏', () => {
 
     expect(wrapper.text()).toContain('锅炉那几台')
     expect(api.readSession).not.toHaveBeenCalled()
-    expect(wrapper.text()).toContain('查资料，也能查看实时数据')
+    expect(wrapper.text()).toContain('可检索知识库资料或查询实时数据')
   })
 
   it('没标题的对话显示建立时刻而不是空白', async () => {
@@ -663,7 +663,7 @@ describe('面板标题栏', () => {
     await flushPromises()
     expect(wrapper.text()).toContain('回答中')
     expect(wrapper.get('.chat-panel__working[role="status"]').text()).toContain(
-      '正在处理你的问题',
+      '正在处理问题',
     )
 
     release()
@@ -689,7 +689,7 @@ describe('面板标题栏', () => {
     await flushPromises()
 
     expect(wrapper.text()).not.toContain('上限 65 ℃')
-    expect(wrapper.text()).toContain('查资料，也能查看实时数据')
+    expect(wrapper.text()).toContain('可检索知识库资料或查询实时数据')
     // 下一句开一个新会话，而不是带着 s9 的上下文接着问
     api.createSession.mockResolvedValue(sessionOf('s10'))
     await wrapper.find('textarea').setValue('再问一句')

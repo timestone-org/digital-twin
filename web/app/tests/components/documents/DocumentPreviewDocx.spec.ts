@@ -41,7 +41,7 @@ describe('Word 预览', () => {
     renderer.renderAsync.mockRejectedValue(new Error('bad zip'))
     const wrapper = mount(Component, { props: { blob: new Blob(['bad']) } })
     await flushPromises()
-    expect(wrapper.text()).toContain('可以下载原件')
+    expect(wrapper.text()).toContain('请下载原件')
     wrapper.unmount()
   })
 })

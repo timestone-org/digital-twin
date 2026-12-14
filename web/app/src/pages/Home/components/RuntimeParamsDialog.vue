@@ -171,7 +171,7 @@ async function reset(): Promise<void> {
   busy.value = true
   try {
     absorb(await resetRuntimeParams('dashboard'))
-    toast.success('已恢复默认，这组参数重新跟随环境变量')
+    toast.success('运行参数已恢复为环境变量指定的默认值')
   } catch (caught) {
     toast.error(reason(caught, '恢复默认失败'))
   } finally {

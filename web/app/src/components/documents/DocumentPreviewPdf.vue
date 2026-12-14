@@ -108,7 +108,7 @@ async function load(
     // ⚠ 不把 pdf.js 那句原文摆出去：它是英文的内部消息（「Invalid PDF
     // structure」），而用户能做的事只有一件——下载下来用别的软件打开
     if (active) {
-      failure.value = '这份 PDF 画不出来，可以下载原件后用别的软件打开。'
+      failure.value = 'PDF 预览失败。请下载原件后使用 PDF 阅读器查看。'
     }
   } finally {
     if (active) isLoading.value = false

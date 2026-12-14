@@ -99,7 +99,7 @@ describe('工作簿原件的画法', () => {
     const wrapper = await render()
 
     expect(wrapper.findAll('tbody tr')).toHaveLength(399)
-    expect(wrapper.text()).toContain('还有 101 行没画出来')
+    expect(wrapper.text()).toContain('另有 101 行未显示')
   })
 
   it('只有一张表时不摆页签——一个页签的切换器是纯噪音', async () => {
@@ -117,7 +117,7 @@ describe('工作簿原件的画法', () => {
 
     const wrapper = await render()
 
-    expect(wrapper.text()).toContain('这份工作簿里没有工作表')
+    expect(wrapper.text()).toContain('工作簿中未找到工作表')
     expect(wrapper.find('.dt-spinner').exists()).toBe(false)
   })
 
@@ -126,7 +126,7 @@ describe('工作簿原件的画法', () => {
 
     const wrapper = await render()
 
-    expect(wrapper.text()).toContain('这张工作表是空的')
+    expect(wrapper.text()).toContain('当前工作表暂无数据')
     // 页签还在：另一张表有内容，得能切过去
     expect(wrapper.find('.doc-sheet__tabs').exists()).toBe(true)
     expect(wrapper.find('table').exists()).toBe(false)
@@ -137,7 +137,7 @@ describe('工作簿原件的画法', () => {
 
     const wrapper = await render()
 
-    expect(wrapper.text()).toContain('这份工作簿画不出来')
+    expect(wrapper.text()).toContain('工作簿预览失败')
     expect(wrapper.find('.dt-spinner').exists()).toBe(false)
   })
 })

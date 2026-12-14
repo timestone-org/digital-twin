@@ -67,7 +67,7 @@ function iconOf(status: AssistantPlanStatus): IconName | null {
           <DtSpinner
             v-if="item.status === 'in_progress'"
             :size="12"
-            label="正在做这一项"
+            label="正在执行当前步骤"
           />
           <DtIcon
             v-else-if="iconOf(item.status) !== null"

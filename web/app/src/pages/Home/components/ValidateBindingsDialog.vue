@@ -30,11 +30,11 @@ const emit = defineEmits<{ 'update:open': [open: boolean] }>()
 
       <template v-else-if="result">
         <DtNotice v-if="result.isValid" intent="success" icon="shield-check">
-          全部引用都能解析，这张屏可以直接上线。
+          所有绑定引用均可解析。实时数据的可用性请在大屏预览中核对。
         </DtNotice>
         <DtNotice v-else intent="warning" icon="alert-triangle">
-          有 {{ result.issues.length }} 处引用解析不了。它们不会让屏打不开，
-          只会让对应位置一直没有数据。
+          有 {{ result.issues.length }} 处绑定引用无法解析。大屏仍可打开，
+          但对应位置无法显示数据。
         </DtNotice>
 
         <div v-if="result.issues.length > 0" class="dt-issues">
@@ -52,7 +52,7 @@ const emit = defineEmits<{ 'update:open': [open: boolean] }>()
         </div>
       </template>
 
-      <DtNotice v-else icon="circle-question"> 还没有自检结果。 </DtNotice>
+      <DtNotice v-else icon="circle-question"> 暂无自检结果。 </DtNotice>
     </div>
 
     <template #footer>

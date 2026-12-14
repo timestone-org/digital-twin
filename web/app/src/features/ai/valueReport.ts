@@ -122,8 +122,8 @@ export interface ValueReportInput {
 
 /** 序列类来源在画布上本来就不展开，不是坏了。 */
 const SERIES_NOTE = '当前工作面未提供历史序列快照，无法验收'
-const NO_POINT_NOTE = '实时绑定还没挑点位'
-const NO_SOURCE_NOTE = '这一行还没配来源'
+const NO_POINT_NOTE = '实时绑定尚未选择点位'
+const NO_SOURCE_NOTE = '当前数据行尚未配置来源'
 const NO_CONSTANT_NOTE = '常量绑定没有值'
 const WAITING_NOTE = '尚未收到样本，订阅和实时读数尚未验证'
 

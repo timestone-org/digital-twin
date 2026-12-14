@@ -58,7 +58,7 @@ export async function resolveLivePoint(
     if (point !== undefined) {
       requirePointSource(point.source_id, sourceId)
       if (!source.is_enabled)
-        throw new Error('这个数据源尚未启用，请先在采集配置中启用')
+        throw new Error('数据源尚未启用，请先在采集配置中启用。')
       return {
         kind: 'collect.live.v1',
         node_key: nodeKey,

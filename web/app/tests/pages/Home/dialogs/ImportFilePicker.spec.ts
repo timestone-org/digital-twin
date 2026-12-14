@@ -20,7 +20,7 @@ describe('选文件', () => {
   })
 
   it('开着时说清只认本系统导出的包', () => {
-    expect(mountPicker().text()).toContain('只认本系统导出的包')
+    expect(mountPicker().text()).toContain('仅支持本系统导出的大屏包')
   })
 
   it('选中一个文件就把它抛出去', async () => {

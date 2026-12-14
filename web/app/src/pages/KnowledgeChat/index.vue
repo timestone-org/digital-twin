@@ -43,7 +43,7 @@ async function removeSession(sessionId: string): Promise<void> {
   const name = one === undefined ? '这个对话' : sessionLabel(one)
   const accepted = await confirm.ask({
     title: '删除对话',
-    message: `「${name}」的全部问答记录会一起删，不可恢复；只是想收起来的话用「归档」。`,
+    message: `删除对话「${name}」将永久删除全部问答记录。如需保留记录，可选择「归档」。`,
     confirmText: '删除',
     danger: true,
   })

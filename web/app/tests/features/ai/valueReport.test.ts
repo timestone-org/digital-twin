@@ -126,7 +126,7 @@ describe('四档取数结论', () => {
     const found = report([binding('a', { nodeKey: null })])
     expect(found.items[0]).toMatchObject({
       status: 'unbound',
-      note: '实时绑定还没挑点位',
+      note: '实时绑定尚未选择点位',
     })
   })
 })

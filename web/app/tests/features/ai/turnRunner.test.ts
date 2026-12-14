@@ -700,7 +700,7 @@ describe('计划', () => {
 
     expect(bodies).toHaveLength(2)
     expect(bodies[1]?.user_text).toBe(PLAN_CONTINUE_TEXT)
-    expect(seen.notes).toEqual(['计划还没走完，自动继续。'])
+    expect(seen.notes).toEqual(['计划中仍有未完成的步骤，正在继续执行。'])
   })
 
   it('催有上限，到顶就停并报告剩余项与继续方式', async () => {

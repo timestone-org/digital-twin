@@ -95,8 +95,8 @@ async function sync(source: KnowledgeSource): Promise<void> {
     @update:model-value="close"
   >
     <DtNotice intent="warning"
-      >同步用你当前的权限读取资料；摄入后，拥有 knowledge:use
-      的用户可检索这些资料。</DtNotice
+      >系统按当前账号权限读取资料。同步完成后，拥有 knowledge:use
+      权限的用户可检索已同步的资料。</DtNotice
     >
     <DtNotice
       v-if="page.error.value !== ''"

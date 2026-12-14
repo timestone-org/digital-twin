@@ -108,8 +108,8 @@ describe('助手面板', () => {
     expect(retry.attributes('disabled')).toBeDefined()
     wrapper.chat.isRunning.value = true
     await wrapper.vm.$nextTick()
-    expect(wrapper.find('[aria-label="停止这个回合"]').exists()).toBe(true)
-    await wrapper.find('[aria-label="停止这个回合"]').trigger('click')
+    expect(wrapper.find('[aria-label="停止本轮对话"]').exists()).toBe(true)
+    await wrapper.find('[aria-label="停止本轮对话"]').trigger('click')
     expect(wrapper.chat.isRunning.value).toBe(false)
     wrapper.unmount()
   })
@@ -160,7 +160,7 @@ describe('助手面板', () => {
 
   it('没说过话时给一句引导，而不是一片空白', () => {
     const wrapper = mountPanel()
-    expect(wrapper.text()).toContain('说说你想做什么')
+    expect(wrapper.text()).toContain('请输入问题或操作需求')
   })
 
   it('一直摆着「保存要你自己按」', () => {
@@ -208,7 +208,7 @@ describe('助手面板', () => {
     await wrapper.find('textarea').setValue('帮我绑点')
     await wrapper.find('form').trigger('submit')
     await vi.waitFor(() => {
-      expect(wrapper.text()).toContain('不可用')
+      expect(wrapper.text()).toContain('当前部署未启用助手服务')
     })
   })
 
@@ -295,7 +295,7 @@ describe('空态开场', () => {
       (wrapper.find('textarea').element as HTMLTextAreaElement).value,
     ).toBe('把温度绑到数值卡上')
     // 还在空态：没有发出去任何话
-    expect(wrapper.text()).toContain('说说你想做什么')
+    expect(wrapper.text()).toContain('请输入问题或操作需求')
   })
 })
 
@@ -332,7 +332,7 @@ describe('附文件', () => {
     })
     expect(vi.mocked(parseAttachment)).not.toHaveBeenCalled()
     // 概况里要说清只这一轮看得见，否则第二句「再看看那张图」没人解释得了
-    expect(wrapper.text()).toContain('只这一轮看得见')
+    expect(wrapper.text()).toContain('图片 · 仅本轮对话可见')
   })
 
   it('图点开是缩略图，不是几兆字节的 data URI 摊在 pre 里', async () => {
@@ -426,7 +426,7 @@ describe('助手问用户拿主意', () => {
     await vi.waitFor(() => {
       expect(wrapper.find('.ai-ask__option').exists()).toBe(false)
     })
-    expect(wrapper.text()).toContain('你选了：台账列')
+    expect(wrapper.text()).toContain('已选择 台账列')
     expect(wrapper.find('textarea').attributes('disabled')).toBeUndefined()
   })
 

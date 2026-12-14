@@ -95,7 +95,7 @@ async function sync(
   try {
     const accepted = await state.confirm.ask({
       title: '同步知识来源',
-      message: `「${source.name}」用你当前的权限读取平台资料；摄入后拥有 knowledge:use 的用户可检索这些资料。`,
+      message: `同步「${source.name}」时，系统将按当前账号权限读取平台资料。同步完成后，拥有 knowledge:use 权限的用户可检索这些资料。`,
       confirmText: '同步',
     })
     if (!accepted || !isCurrent(state, wanted)) return false
@@ -133,7 +133,7 @@ async function manageSource(
     } else {
       const accepted = await state.confirm.ask({
         title: '解绑来源',
-        message: `停止「${source.name}」的后续同步。已导入的原文、检索结果与引用会保留。`,
+        message: `解绑后将停止「${source.name}」的后续同步。已导入的原文、检索结果和引用将保留。`,
         confirmText: '解绑',
         danger: true,
       })

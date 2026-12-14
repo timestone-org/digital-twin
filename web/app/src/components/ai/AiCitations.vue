@@ -27,7 +27,7 @@ const groups = computed(() => groupedCitations(props.items))
 </script>
 
 <template>
-  <section class="cites" aria-label="这一轮答案的依据">
+  <section class="cites" aria-label="本次回答的引用来源">
     <h4 class="cites__head">
       <DtIcon name="link" :size="14" />
       依据

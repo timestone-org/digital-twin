@@ -147,7 +147,7 @@ describe('引用卡片', () => {
 
   it.each([
     [new Error('原件已被删除'), '原件已被删除'],
-    [null, 'PDF 原件取不回来'],
+    [null, 'PDF 原件加载失败'],
   ])('读取失败时在弹窗中显示错误', async (error, message) => {
     api.readDocumentRaw.mockRejectedValue(error)
     const made = mount(AiCitations, {

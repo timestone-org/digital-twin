@@ -29,7 +29,7 @@ const emit = defineEmits<{
     :title="
       computedWarnings?.length
         ? '已创建，部分绑定需要检查'
-        : '已创建，但有绑定没接上'
+        : '大屏已创建，部分点位未匹配'
     "
     :description="dashboardName"
     width="40rem"
@@ -37,8 +37,8 @@ const emit = defineEmits<{
   >
     <div class="flex flex-col gap-3">
       <DtNotice v-if="count > 0" intent="warning" icon="alert-triangle">
-        有 {{ count }} 条绑定指向本部署不存在的点位。绑定按原样保留了，
-        但这些位置在屏上不会有数据，要到编辑器里重新挑点位。
+        有 {{ count }} 条绑定引用了当前环境中不存在的点位。系统已保留原绑定，
+        相关位置暂时无法显示数据。请在大屏编辑器中重新选择点位。
       </DtNotice>
 
       <div v-if="list.length > 0" class="dt-unresolved">
@@ -81,7 +81,7 @@ const emit = defineEmits<{
 
     <template #footer>
       <DtButton variant="ghost" @click="emit('dismiss')"> 留在此页 </DtButton>
-      <DtButton icon="play" @click="emit('preview')"> 去预览 </DtButton>
+      <DtButton icon="play" @click="emit('preview')"> 预览大屏 </DtButton>
     </template>
   </DtModal>
 </template>

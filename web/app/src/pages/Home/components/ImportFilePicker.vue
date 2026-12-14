@@ -30,7 +30,7 @@ function onSelect(files: File[]): void {
   >
     <div class="flex flex-col gap-3">
       <DtNotice icon="upload">
-        只认本系统导出的包。下一步可以核对联动节点并选择导入方式。
+        仅支持本系统导出的大屏包。下一步可核对联动节点并选择导入方式。
       </DtNotice>
       <DtFilePicker
         accept="application/json,.json"

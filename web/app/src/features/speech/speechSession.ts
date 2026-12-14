@@ -53,7 +53,7 @@ const LOGIN_EXPIRED = '登录态失效，重新登录后再试'
 
 const CLOSE_MESSAGES: Record<number, string> = {
   [REALTIME_HANDSHAKE_REJECTED_CLOSE_CODE]: LOGIN_EXPIRED,
-  [SPEECH_UNAVAILABLE_CLOSE_CODE]: '这套部署的语音识别此刻不可用',
+  [SPEECH_UNAVAILABLE_CLOSE_CODE]: '当前语音识别服务不可用',
 }
 
 /**

@@ -129,7 +129,7 @@ function open(documentId: string): void {
 function messageOf(caught: unknown): string {
   return caught instanceof Error && caught.message !== ''
     ? caught.message
-    : '这份原件取不回来'
+    : '原件下载失败'
 }
 
 function save(): void {

@@ -56,7 +56,7 @@ describe('预填', () => {
     const wrapper = mountDialog(false)
     await wrapper.setProps({ open: true })
 
-    expect(wrapper.text()).toContain('源屏之后改版不会回溯')
+    expect(wrapper.text()).toContain('后续对原大屏的修改不会同步到模板')
   })
 })
 

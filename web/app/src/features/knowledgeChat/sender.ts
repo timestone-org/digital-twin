@@ -48,7 +48,7 @@ export function createKnowledgeSender(
   ): Promise<void> {
     const id = parts.sessionId()
     if (id === null) {
-      parts.edit((log) => withSaid(log, 'error', '先选一个对话，或者新建一个'))
+      parts.edit((log) => withSaid(log, 'error', '请选择现有对话或新建对话。'))
       return
     }
     // 连着发两句时先掐掉上一个，否则两条流的步骤会交替写进同一个列表
@@ -123,7 +123,7 @@ function sinkOf(parts: KnowledgeSenderParts): KnowledgeRunnerSink {
 
 function reason(error: unknown): string {
   if (error instanceof Error) return error.message
-  return '知识库没能答上来'
+  return '知识库未能生成回答'
 }
 
 /** 清屏或切会话后，旧回合的迟到事件不能写入新时间线。 */

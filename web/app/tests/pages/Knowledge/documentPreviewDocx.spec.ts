@@ -80,7 +80,7 @@ describe('Word 原件的画法', () => {
 
     const wrapper = await render()
 
-    expect(wrapper.text()).toContain('这份 Word 文档画不出来')
+    expect(wrapper.text()).toContain('Word 文档预览失败')
     expect(wrapper.find('.dt-spinner').exists()).toBe(false)
     wrapper.unmount()
   })
