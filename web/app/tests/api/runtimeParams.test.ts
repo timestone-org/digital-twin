@@ -215,3 +215,28 @@ describe('错误码', () => {
     expect(runtimeParams.RUNTIME_PARAM_UNKNOWN_CODE).toBe(41020)
   })
 })
+
+it.each([
+  ['opcua', 'opcua', '/runtime-params', false],
+  ['report', 'platform', '/report-schedules/runtime-params', true],
+  ['hvac', 'platform', '/ac-runtime-params', true],
+  ['live', 'platform', '/collect-live-runtime-params', true],
+  ['modeling', 'platform', '/modeling-runtime-params', true],
+  ['knowledge', 'knowledge', '/runtime-params', false],
+  ['assistant', 'assistant', '/runtime-params', false],
+] as const)(
+  '分组 %s 在所属服务读写与重置',
+  async (name, service, prefix, expectsQuery) => {
+    await runtimeParams.listRuntimeParams(name)
+    const [listPath, listOptions] = call()
+    expect(listPath).toBe(prefix)
+    expect(listOptions.baseUrl).toBe('/api/v1/' + service)
+    expect(listOptions.query).toEqual(
+      expectsQuery ? { section: name } : undefined,
+    )
+    await runtimeParams.saveRuntimeParams(name, { x: 1 })
+    expect(call()[0]).toBe(prefix + '/' + name)
+    await runtimeParams.resetRuntimeParams(name)
+    expect(call()[0]).toBe(prefix + '/' + name + ':reset')
+  },
+)

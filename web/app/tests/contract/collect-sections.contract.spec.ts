@@ -199,6 +199,7 @@ describe('弹窗的对外面', () => {
 
   it('运行参数弹窗按 section 复用于采集与归档两组', () => {
     expect(propNames(RuntimeParamsDialog).sort()).toEqual([
+      'focusKey',
       'intro',
       'modelValue',
       'section',

@@ -124,6 +124,7 @@ describe('读与渲染', () => {
     ])
     expect(vi.mocked(runtimeApi.listRuntimeParams)).toHaveBeenCalledWith(
       'archive',
+      expect.any(AbortSignal),
     )
     expect(wrapper.text()).toContain('归档总开关')
     expect(wrapper.text()).toContain('COLLECT_ARCHIVE_ENABLED')
@@ -228,5 +229,124 @@ describe('权限', () => {
       false,
     )
     expect(wrapper.text()).not.toContain('恢复默认')
+  })
+})
+
+describe('文本输入、定位聚焦与重启档恢复默认', () => {
+  it('文本项通过输入框编辑，focusKey 置顶并高亮，可一键恢复草稿默认值', async () => {
+    const save = vi.spyOn(runtimeApi, 'saveRuntimeParams').mockResolvedValue([
+      item({
+        section: 'assistant',
+        key: 'default_model',
+        envName: 'ASSISTANT_DEFAULT_MODEL',
+        writeCode: 'assistant:manage',
+        label: '默认模型',
+        kind: 'text',
+        tier: 'restart',
+        danger: null,
+        value: 'qwen-plus',
+        defaultValue: '',
+        overridden: true,
+      }),
+    ])
+    signIn(['assistant:manage'])
+    vi.spyOn(runtimeApi, 'listRuntimeParams').mockResolvedValue([
+      item({
+        section: 'assistant',
+        key: 'max_steps',
+        envName: 'ASSISTANT_MAX_STEPS',
+        writeCode: 'assistant:manage',
+        label: '最大步数',
+        kind: 'int',
+        tier: 'restart',
+        danger: null,
+        value: 8,
+        defaultValue: 8,
+      }),
+      item({
+        section: 'assistant',
+        key: 'default_model',
+        envName: 'ASSISTANT_DEFAULT_MODEL',
+        writeCode: 'assistant:manage',
+        label: '默认模型',
+        kind: 'text',
+        tier: 'restart',
+        danger: null,
+        value: 'gpt-4o',
+        defaultValue: '',
+        overridden: true,
+      }),
+    ])
+    const wrapper = mount(RuntimeParamsDialog, {
+      props: {
+        modelValue: true,
+        section: 'assistant',
+        title: 'AI 助手运行参数',
+        intro: '重启 AI 服务后生效。',
+        focusKey: 'default_model',
+      },
+      attachTo: document.body,
+      global: { stubs: { Teleport: true } },
+    })
+    await flushPromises()
+
+    const rows = wrapper.findAll('.ring-1.ring-accent')
+    expect(rows).toHaveLength(1)
+    expect(rows[0]?.text()).toContain('默认模型')
+    expect(rows[0]?.text()).toContain('默认 空')
+
+    const textInput = wrapper.get<HTMLInputElement>(
+      'input[data-test="field-default_model"]',
+    )
+    await textInput.setValue('qwen-plus')
+    await wrapper.get('[data-test="runtime-params-save"]').trigger('click')
+    await flushPromises()
+
+    expect(save).toHaveBeenCalledWith('assistant', {
+      default_model: 'qwen-plus',
+    })
+    expect(wrapper.find('[data-test="restart-notice"]').exists()).toBe(true)
+
+    const useDefault = wrapper
+      .findAll('button')
+      .find((button) => button.text().trim() === '使用默认值')
+    expect(useDefault).toBeDefined()
+    await useDefault?.trigger('click')
+    await flushPromises()
+    expect(
+      wrapper.get<HTMLInputElement>('input[data-test="field-default_model"]')
+        .element.value,
+    ).toBe('')
+  })
+
+  it('恢复默认已覆盖的重启档项后会提示需重启生效', async () => {
+    const restartItem = item({
+      section: 'knowledge',
+      key: 'embedding_dimensions',
+      envName: 'KNOWLEDGE_EMBEDDING_DIMENSIONS',
+      writeCode: 'knowledge:manage',
+      label: '向量维数',
+      kind: 'int',
+      tier: 'restart',
+      danger: null,
+      value: 1536,
+      defaultValue: 1024,
+      overridden: true,
+    })
+    signIn(['knowledge:manage'])
+    const reset = vi
+      .spyOn(runtimeApi, 'resetRuntimeParams')
+      .mockResolvedValue([{ ...restartItem, value: 1024, overridden: false }])
+    const wrapper = await render([restartItem])
+
+    const resetButton = wrapper
+      .findAll('button')
+      .find((button) => button.text().trim() === '恢复默认')
+    expect(resetButton).toBeDefined()
+    await resetButton?.trigger('click')
+    await flushPromises()
+
+    expect(reset).toHaveBeenCalledWith('archive')
+    expect(wrapper.find('[data-test="restart-notice"]').exists()).toBe(true)
   })
 })

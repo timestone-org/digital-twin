@@ -6,7 +6,11 @@
  */
 import type { RuntimeParamItem, RuntimeParamSection } from '@dt/contracts'
 
-import { OPCUA_BASE_URL } from '@/config/app'
+import {
+  ASSISTANT_BASE_URL,
+  KNOWLEDGE_BASE_URL,
+  OPCUA_BASE_URL,
+} from '@/config/app'
 import { requestData, type RequestOptions } from './client'
 import { onPlatform } from './dashboard'
 import type { RuntimeParamItemWire } from './runtimeParamsWire'
@@ -18,16 +22,25 @@ import { toRuntimeParamItem } from './runtimeParamsWire'
  */
 export const RUNTIME_PARAM_UNKNOWN_CODE = 41020
 
-/**
- * 分组落在哪条路由上。
- * ⚠ 各路由按写权限码与所属服务分开，`opcua` 走 opcua-server，其余走 platform-server。
- * @param section 参数分组
- */
-function baseOf(section: RuntimeParamSection): string {
-  if (section === 'opcua' || section === 'dashboard') return '/runtime-params'
-  if (section === 'dataset') return '/dataset-tables/runtime-params'
-  return '/collect-runtime-params'
+const PATHS: Record<RuntimeParamSection, string> = {
+  opcua: '/runtime-params',
+  dashboard: '/runtime-params',
+  collect: '/collect-runtime-params',
+  archive: '/collect-runtime-params',
+  dataset: '/dataset-tables/runtime-params',
+  report: '/report-schedules/runtime-params',
+  modeling: '/modeling-runtime-params',
+  hvac: '/ac-runtime-params',
+  live: '/collect-live-runtime-params',
+  assistant: '/runtime-params',
+  knowledge: '/runtime-params',
 }
+
+const STANDALONE_SECTIONS: ReadonlySet<RuntimeParamSection> = new Set([
+  'opcua',
+  'assistant',
+  'knowledge',
+])
 
 /** 按参数分组选择目标服务前缀。 */
 function target(
@@ -35,6 +48,10 @@ function target(
   options: RequestOptions,
 ): RequestOptions {
   if (section === 'opcua') return { ...options, baseUrl: OPCUA_BASE_URL }
+  if (section === 'knowledge')
+    return { ...options, baseUrl: KNOWLEDGE_BASE_URL }
+  if (section === 'assistant')
+    return { ...options, baseUrl: ASSISTANT_BASE_URL }
   return onPlatform(options)
 }
 
@@ -47,10 +64,11 @@ export async function listRuntimeParams(
   section: RuntimeParamSection,
   signal?: AbortSignal,
 ): Promise<RuntimeParamItem[]> {
-  const options: RequestOptions =
-    section === 'opcua' ? { signal } : { query: { section }, signal }
+  const options: RequestOptions = STANDALONE_SECTIONS.has(section)
+    ? { signal }
+    : { query: { section }, signal }
   const rows = await requestData<RuntimeParamItemWire[]>(
-    baseOf(section),
+    PATHS[section],
     target(section, options),
   )
   return rows.map(toRuntimeParamItem)
@@ -66,7 +84,7 @@ export async function saveRuntimeParams(
   values: Record<string, unknown>,
 ): Promise<RuntimeParamItem[]> {
   const rows = await requestData<RuntimeParamItemWire[]>(
-    `${baseOf(section)}/${section}`,
+    `${PATHS[section]}/${section}`,
     target(section, { method: 'PUT', body: { values } }),
   )
   return rows.map(toRuntimeParamItem)
@@ -77,7 +95,7 @@ export async function resetRuntimeParams(
   section: RuntimeParamSection,
 ): Promise<RuntimeParamItem[]> {
   const rows = await requestData<RuntimeParamItemWire[]>(
-    `${baseOf(section)}/${section}:reset`,
+    `${PATHS[section]}/${section}:reset`,
     target(section, { method: 'POST' }),
   )
   return rows.map(toRuntimeParamItem)

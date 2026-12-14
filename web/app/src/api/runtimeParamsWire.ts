@@ -35,9 +35,9 @@ export interface RuntimeParamItemWire {
   maximum: number
   tier: string
   danger: string | null
-  value: number | boolean
-  default_value: number | boolean
-  previous_value: number | boolean | null
+  value: number | boolean | string
+  default_value: number | boolean | string
+  previous_value: number | boolean | string | null
   is_overridden: boolean
   updated_by: string | null
   updated_by_name?: string | null

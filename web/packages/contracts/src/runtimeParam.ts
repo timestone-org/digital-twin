@@ -4,7 +4,7 @@
  * 环境变量是**永久默认值**，库里只存被改过的项作为覆盖值，两者叠加得有效值；
  * 「恢复默认」即删掉覆盖行，此后该项重新跟随环境变量。
  *
- * ⚠ 分组按**写权限码**拆在三条路由上：`dashboard` 走 `/runtime-params`（写
+ * ⚠ 分组按**写权限码**拆分路由：`dashboard` 走 `/runtime-params`（写
  * `dashboard:edit`）、`collect` / `archive` 走 `/collect-runtime-params`（写
  * `collect:manage`）、`dataset` 走 `/dataset-tables/runtime-params`（写
  * `dataset:manage`）。闸 2 的声明是挂在路由上的静态属性，一条路由声明不出两个码。
@@ -19,12 +19,18 @@ export const RUNTIME_PARAM_SECTIONS = [
   'collect',
   'archive',
   'dataset',
+  'knowledge',
+  'assistant',
+  'report',
+  'modeling',
+  'hvac',
+  'live',
 ] as const
 
 export type RuntimeParamSection = (typeof RUNTIME_PARAM_SECTIONS)[number]
 
 /** 控件类型：数字两种 + 开关。 */
-export const RUNTIME_PARAM_KINDS = ['int', 'float', 'switch'] as const
+export const RUNTIME_PARAM_KINDS = ['int', 'float', 'switch', 'text'] as const
 export type RuntimeParamKind = (typeof RUNTIME_PARAM_KINDS)[number]
 
 /**
@@ -66,9 +72,9 @@ export interface RuntimeParamItem {
   tier: RuntimeParamTier
   danger: RuntimeParamDanger | null
   /** 有效值 = 默认值叠加覆盖值。 */
-  value: number | boolean
+  value: number | boolean | string
   /** 环境变量给的默认值。 */
-  defaultValue: number | boolean
+  defaultValue: number | boolean | string
   overridden: boolean
   /** 未被覆盖过时为 null。 */
   updatedBy: string | null
@@ -76,5 +82,5 @@ export interface RuntimeParamItem {
   updatedByName?: string | null
   updatedAt: string | null
   /** 本项此前的有效值，供复盘「从多少改到多少」。 */
-  previousValue: number | boolean | null
+  previousValue: number | boolean | string | null
 }

@@ -42,12 +42,22 @@ export const DANGER_TEXT: Record<string, string> = {
  */
 export function isDangerousChange(
   danger: string | null,
-  from: number | boolean,
-  next: number | boolean,
+  from: number | boolean | string,
+  next: number | boolean | string,
 ): boolean {
   if (from === next) return false
   if (danger === 'off') return Boolean(from) && !next
   if (danger === 'on') return !from && Boolean(next)
   if (danger === 'decrease') return Number(next) < Number(from)
   return false
+}
+
+/** 统一格式化运行参数的展示值，保持列表与编辑弹窗布尔和空串口径一致。 */
+export function formatRuntimeParamValue(
+  value: number | boolean | string | null,
+): string {
+  if (value === null) return '—'
+  if (typeof value === 'boolean') return value ? '开' : '关'
+  const text = String(value)
+  return text === '' ? '空' : text
 }

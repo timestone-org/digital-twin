@@ -7,6 +7,7 @@
  */
 
 import { PERMISSION_CODES } from '@dt/contracts'
+import { runtimePermissions } from '@/config/runtimeGroups'
 import { AI_ENABLED } from '@/config/app'
 import { isAiPageEnabled } from '@/config/aiFeatures'
 
@@ -247,6 +248,13 @@ const ALL_NAV_ITEMS: readonly NavItem[] = [
     label: '系统管理',
     icon: 'settings',
     children: [
+      {
+        key: 'runtime-params',
+        label: '运行参数',
+        icon: 'settings',
+        to: '/system/runtime-params',
+        permission: runtimePermissions,
+      },
       {
         key: 'users',
         label: '用户管理',
