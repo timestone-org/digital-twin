@@ -34,8 +34,8 @@ def test_default_plan_keeps_eight_independent_chains_and_two_seeds() -> None:
         ("opcua-server", ("-m", "alembic", "upgrade", "head")),
         ("collector-server", ("-m", "alembic", "upgrade", "head")),
         ("realtime-hub", ("-m", "alembic", "upgrade", "head")),
-        ("ai-assistant", ("-m", "alembic", "upgrade", "head")),
-        ("knowledge-server", ("-m", "alembic", "upgrade", "head")),
+        ("ai-server/assistant", ("-m", "alembic", "upgrade", "head")),
+        ("ai-server/knowledge", ("-m", "alembic", "upgrade", "head")),
         ("hierarchy-server", ("-m", "alembic", "upgrade", "head")),
     ]
     assert plan[0].cwd == Path("/deployment/services/auth-server")
@@ -46,19 +46,22 @@ def test_default_plan_keeps_eight_independent_chains_and_two_seeds() -> None:
 
 def test_selected_services_are_deduplicated_and_keep_declared_order() -> None:
     assert migrate.select_services(
-        ["knowledge-server", "auth-server", "knowledge-server"]
-    ) == ("auth-server", "knowledge-server")
+        ["ai-server/knowledge", "auth-server", "ai-server/knowledge"]
+    ) == ("auth-server", "ai-server/knowledge")
 
 
 def test_ai_service_expands_both_chains_without_duplicates() -> None:
     assert migrate.select_services(
-        ["knowledge-server", "ai-server", "auth-server"]
-    ) == ("auth-server", "ai-assistant", "knowledge-server")
+        ["ai-server/knowledge", "ai-server", "auth-server"]
+    ) == ("auth-server", "ai-server/assistant", "ai-server/knowledge")
 
 
 @pytest.mark.parametrize(
     ("assistant_enabled", "knowledge_enabled", "remaining"),
-    [(True, False, "ai-assistant"), (False, True, "knowledge-server")],
+    [
+        (True, False, "ai-server/assistant"),
+        (False, True, "ai-server/knowledge"),
+    ],
 )
 def test_default_plan_runs_only_the_enabled_ai_chain(
     monkeypatch: pytest.MonkeyPatch,
@@ -80,9 +83,15 @@ def test_default_plan_runs_only_the_enabled_ai_chain(
 
 def test_explicit_chain_can_be_migrated_ahead_of_enabling_it() -> None:
     settings = make_settings(knowledge_enabled=False)
-    assert migrate.select_services(["knowledge-server"], settings=settings) == (
-        "knowledge-server",
-    )
+    assert migrate.select_services(
+        ["ai-server/knowledge"], settings=settings
+    ) == ("ai-server/knowledge",)
+
+
+def test_legacy_flags_only_select_the_corresponding_ai_chain() -> None:
+    assert migrate.select_services(
+        ["ai-assistant", "ai-server/assistant", "knowledge-server"]
+    ) == ("ai-server/assistant", "ai-server/knowledge")
 
 
 def test_skip_ai_omits_both_chains_and_rejects_conflicting_selection() -> None:

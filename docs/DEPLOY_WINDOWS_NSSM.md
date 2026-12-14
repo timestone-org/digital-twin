@@ -621,7 +621,7 @@ PLATFORM_OBJECTSTORE_* Field required」；knowledge 少给 worker 的表现更�
 | `OPCUA_REALTIME_BASE_URL` | `http://realtime-hub:8000` | `http://127.0.0.1:8000` |
 | `ASSISTANT_PLATFORM_BASE_URL` | `http://platform-server:8005` | `http://127.0.0.1:8005` |
 | `ASSISTANT_AUTH_BASE_URL` | `http://auth-server:8004` | `http://127.0.0.1:8004` |
-| `ASSISTANT_KNOWLEDGE_BASE_URL` | `http://knowledge-server:8009`（兼容别名）| `http://127.0.0.1:8009`（端口调整时同步改，未部署知识库时留空）|
+| `ASSISTANT_KNOWLEDGE_BASE_URL` | `http://ai-server:8009`| `http://127.0.0.1:8009`（端口调整时同步改，未部署知识库时留空）|
 | `KNOWLEDGE_PLATFORM_BASE_URL` | `http://platform-server:8005` | `http://127.0.0.1:8005` |
 | `REALTIME_AUTH_BASE_URL` | `http://auth-server:8004` | `http://127.0.0.1:8004` |
 | `ASSISTANT_MODEL_BASE_URL` / `KNOWLEDGE_*_BASE_URL` | 供应商端点 | 按供应商填；本机自建的推理端点也要写成 `127.0.0.1`，不是服务名 |

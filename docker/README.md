@@ -384,17 +384,17 @@ worker 经 `KNOWLEDGE_LLM_BASE_URL` 取目录，无需解密密钥。两条内�
 
 #### 从双服务部署切换
 
-新旧服务并行时使用不同 DNS 名。为新 API 设置 `AI_KNOWLEDGE_COMPAT_ALIAS=ai-knowledge-candidate`，
-旧知识库继续占用 `knowledge-server`。助手的 `ASSISTANT_KNOWLEDGE_BASE_URL` 默认随新
-别名走，若在阶段内仍读旧知识库则显式填写旧后端地址。切换两个 API 前缀前先确认当前上游
-均可访问。待旧容器退出后，可在后续发布恢复默认别名。
+助手、知识库、平台转发和摄取 worker 默认使用同一 API 地址。升级时清除原有的
+`ASSISTANT_KNOWLEDGE_BASE_URL`、`ASSISTANT_UPSTREAM` 和 `KNOWLEDGE_UPSTREAM`
+旧地址覆盖，再用 `docker compose config` 核对解析结果。助手不使用知识库工具时可以
+显式将 `ASSISTANT_KNOWLEDGE_BASE_URL` 设为空串。服务无需旧容器的 DNS 别名。
 
-例如先将助手切到新 API，保留旧知识库上游：
+已使用当前网关模板的站点可按下例将两组原 URL 一并切到通过验收的 API。
 
 ```bash
 docker compose exec -T \
   -e ASSISTANT_UPSTREAM=ai-server:8009 \
-  -e KNOWLEDGE_UPSTREAM=knowledge-server:8009 \
+  -e KNOWLEDGE_UPSTREAM=ai-server:8009 \
   edge-gateway sh -eu <<'SH'
 config=$(mktemp /etc/nginx/nginx.conf.candidate.XXXXXX)
 trap 'rm -f "$config"' EXIT
@@ -407,7 +407,7 @@ SH
 ```
 
 逐前缀验证后，将通过验收的上游写入 Compose 环境文件。按
-[整合方案](../docs/AI_SERVICE_CONSOLIDATION_PLAN.md) 交接 worker，并在回滚窗口内保留旧实例。
+[整合方案](../docs/AI_SERVICE_CONSOLIDATION_PLAN.md) 交接 worker，并在回滚窗口内保留原配置、备份和旧镜像。
 
 既有 `ASSISTANT_*` 与 `KNOWLEDGE_*` 可直接复用。统一 HTTP 关停预算可通过
 `AI_APP_DRAIN_TIMEOUT_S` 与 `AI_APP_READINESS_WITHDRAW_S` 配置，未设置时 Compose
@@ -560,7 +560,8 @@ docker compose run --rm --no-deps database-migrate --service auth-server
 docker compose run --rm --no-deps database-migrate --service ai-server
 ```
 
-`--service ai-assistant` 与 `--service knowledge-server` 可预先执行指定的一条链。
+`--service ai-server/assistant` 与 `--service ai-server/knowledge` 可预先执行指定的一条链。
+旧脚本的单链参数会映射到同一目录，不会启动额外进程。
 `--skip-ai` 可只运行非 AI 迁移。
 
 `MIGRATION_POSTGRES_USER` / `MIGRATION_POSTGRES_PASSWORD` 可配置具有 DDL/扩展权限的

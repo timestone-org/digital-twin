@@ -29,24 +29,20 @@ SERVICES: tuple[str, ...] = (
     "opcua-server",
     "collector-server",
     "realtime-hub",
-    "ai-assistant",
-    "knowledge-server",
+    "ai-server/assistant",
+    "ai-server/knowledge",
     "hierarchy-server",
 )
 AI_SERVICE = "ai-server"
-AI_DIRECTORIES = (
-    ("ai-assistant", "assistant"),
-    ("knowledge-server", "knowledge"),
-)
-AI_CHAINS = tuple(chain for chain, _ in AI_DIRECTORIES)
+AI_CHAINS = ("ai-server/assistant", "ai-server/knowledge")
 SERVICE_PREFIXES: tuple[tuple[str, str], ...] = (
     ("auth-server", "AUTH"),
     ("platform-server", "PLATFORM"),
     ("opcua-server", "OPCUA"),
     ("collector-server", "COLLECT"),
     ("realtime-hub", "REALTIME"),
-    ("ai-assistant", "ASSISTANT"),
-    ("knowledge-server", "KNOWLEDGE"),
+    ("ai-server/assistant", "ASSISTANT"),
+    ("ai-server/knowledge", "KNOWLEDGE"),
     ("hierarchy-server", "HIERARCHY"),
 )
 PLATFORM_ALIASES: tuple[tuple[str, str], ...] = (
@@ -147,6 +143,15 @@ class Command:
     cwd: Path
 
 
+def migration_target(name: str) -> str:
+    """兼容既有部署脚本中的单链选择参数。Args: name。"""
+    if name == "ai-assistant":
+        return "ai-server/assistant"
+    if name == "knowledge-server":
+        return "ai-server/knowledge"
+    return name
+
+
 def select_services(
     requested: Sequence[str] | None,
     *,
@@ -154,7 +159,7 @@ def select_services(
     skip_ai: bool = False,
 ) -> tuple[str, ...]:
     """验证并按固定顺序选择迁移链。Args: requested, settings, skip_ai。"""
-    selected = set(requested or ())
+    selected = {migration_target(name) for name in requested or ()}
     unknown = selected - {*SERVICES, AI_SERVICE}
     if unknown:
         raise DeploymentFailed(f"未知服务：{', '.join(sorted(unknown))}")
@@ -170,11 +175,10 @@ def select_services(
 def build_commands(services: Sequence[str], root: Path) -> tuple[Command, ...]:
     """为属主组装迁移与种子命令。Args: services, root。"""
     commands: list[Command] = []
-    ai_directories = dict(AI_DIRECTORIES)
     for service in services:
-        module = ai_directories.get(service)
-        path = Path(AI_SERVICE) / module if module else Path(service)
-        directory = root / "services" / path
+        if service not in SERVICES:
+            raise DeploymentFailed(f"未知迁移链：{service}")
+        directory = root / "services" / service
         commands.append(
             Command(
                 service,
@@ -453,7 +457,10 @@ def main() -> None:
     """部署迁移的命令行入口。"""
     parser = argparse.ArgumentParser(description="执行服务属主迁移与种子")
     parser.add_argument(
-        "--service", action="append", choices=(*SERVICES, AI_SERVICE)
+        "--service",
+        action="append",
+        type=migration_target,
+        choices=(*SERVICES, AI_SERVICE),
     )
     parser.add_argument(
         "--skip-ai", action="store_true", help="跳过两条 AI 迁移链"
