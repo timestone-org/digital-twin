@@ -72,8 +72,8 @@ function toRows(items: readonly ModelPrediction[]): Row[] {
     :layout="{ toggle: false, minWidth: '60rem', fill: false }"
     :pagination="props.pager"
     :empty="{
-      title: '还没有折外预测',
-      hint: '训练完成后，这里逐条对比每次开机的预测与实际。',
+      title: '暂无折外预测',
+      hint: '训练完成后，可逐条核对每次开机的预测时长与实际达标时长。',
     }"
     @update:page="emit('update:page', $event)"
     @update:size="emit('update:size', $event)"

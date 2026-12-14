@@ -5,6 +5,7 @@
  * ⚠ 与状态条的 stale 提示不重复：状态条说**该做什么**（「建议重训」），
  * 这里说**是什么**（「特征 v2」）。两者语气不同，都要有。
  */
+import { DtHelpTip } from '@dt/ui'
 import { computed } from 'vue'
 import type { AcModel } from '@dt/contracts'
 
@@ -27,7 +28,7 @@ const sampleText = computed(() => {
   if (total === null) return '—'
   const overall = metrics?.overall
   if (overall === undefined || overall.zero_count === null) return String(total)
-  return `${total}（热 ${overall.hot?.count ?? 0} · 零 ${overall.zero_count}）`
+  return `${total}（非零时长 ${overall.hot?.count ?? 0} · 零时长 ${overall.zero_count}）`
 })
 
 const trainedText = computed(() => {
@@ -49,7 +50,12 @@ const trainedText = computed(() => {
     </span>
     <span>数据窗口 {{ windowText }}</span>
     <span>样本 {{ sampleText }}</span>
-    <span>半衰期 {{ props.model.half_life_days }} 天</span>
+    <span
+      >半衰期 {{ props.model.half_life_days }} 天
+      <DtHelpTip
+        label="样本权重半衰期说明"
+        text="用于设置历史样本权重随时间衰减的速度。与最新样本相比，每早一个半衰期，样本权重减半。"
+    /></span>
     <span>
       特征
       <span :class="{ 'text-state-warning': props.model.is_feature_stale }">

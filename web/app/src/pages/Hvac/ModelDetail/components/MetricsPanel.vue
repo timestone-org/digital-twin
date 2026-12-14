@@ -52,7 +52,7 @@ const setRows = computed(() =>
       @evaluated="hasBoundWorkflow = $event"
   /></PermGuard>
   <DtNotice v-if="!model.trained_at && !isModelBusy(model)" intent="info"
-    >还没有一次成功的训练。</DtNotice
+    >暂无成功的训练记录。</DtNotice
   >
   <details
     v-if="
@@ -76,7 +76,7 @@ const setRows = computed(() =>
       :sample="model.sample_count"
     />
     <DtNotice v-else-if="!isModelBusy(model)" intent="info">
-      还没有一次成功的训练。
+      暂无成功的训练记录。
     </DtNotice>
 
     <template v-if="model.metrics">
@@ -89,9 +89,9 @@ const setRows = computed(() =>
 
       <DtCard v-if="setRows.length > 0" class="min-w-0">
         <h2 class="mb-2 text-sm font-semibold text-text-primary">
-          按服务组合
+          服务组合评估
           <span class="ml-1 text-xs font-normal text-text-secondary">
-            点一行把上面的图与下面的表都筛到它
+            选择组合后，概览图和预测明细将同步筛选。
           </span>
         </h2>
         <SetMetricsTable
@@ -103,9 +103,9 @@ const setRows = computed(() =>
 
       <DtCard class="min-w-0">
         <h2 class="mb-2 text-sm font-semibold text-text-primary">
-          折外逐条
+          折外预测明细
           <span class="ml-1 text-xs font-normal text-text-secondary">
-            「折」= 这一折训练时模型没见过它，所以这条预测是可信的
+            折号表示该样本参与验证的轮次。
           </span>
         </h2>
         <PredictionTable

@@ -1,5 +1,5 @@
 /**
- * @fileoverview 模型详情页：评估口径、折外总览、按组合过滤联动、逐条对比。
+ * @fileoverview 模型详情页：评估口径、折外预测概览、按组合过滤联动、逐条对比。
  *
  * ⚠ 训练中必须继续显示上一次的评估（半份/空数据比旧数据危险），
  * 到终态那一刻折外预测（全量与分页两处）要跟着刷新——训练把它整体换掉了。
@@ -166,7 +166,7 @@ describe('评估呈现', () => {
     const wrapper = await open()
     expect(wrapper.text()).toContain('4.2 分钟')
     expect(wrapper.text()).toContain('82%')
-    expect(wrapper.text()).toContain('热 80 / 零 40')
+    expect(wrapper.text()).toContain('非零时长 80 / 零时长 40')
     // 判零 / 判出
     expect(wrapper.text()).toContain('97%')
     expect(wrapper.text()).toContain('95%')
@@ -174,8 +174,8 @@ describe('评估呈现', () => {
 
   it('摘要和组合表各用本组含零行的 R² 与 MSE', async () => {
     const wrapper = await open()
-    expect(wrapper.text()).toContain('R²（含零行）')
-    expect(wrapper.text()).toContain('MSE（含零行）')
+    expect(wrapper.text()).toContain('R²（全部样本）')
+    expect(wrapper.text()).toContain('MSE（全部样本）')
     expect(wrapper.text()).toContain('16.81 分钟²')
     expect(wrapper.text()).toContain('15.21 分钟²')
     expect(wrapper.text()).not.toContain('热行 R²')
@@ -268,8 +268,8 @@ describe('评估呈现', () => {
       model({ metrics: null, trained_at: null, status: 'failed', error: 'x' }),
     )
     const wrapper = await open()
-    expect(wrapper.text()).toContain('还没有一次成功的训练')
-    expect(wrapper.text()).not.toContain('折外总览')
+    expect(wrapper.text()).toContain('暂无成功的训练记录')
+    expect(wrapper.text()).not.toContain('折外预测概览')
     const live = wrapper
       .findAll('button')
       .find((item) => item.text() === '开机组合推荐')
@@ -277,10 +277,10 @@ describe('评估呈现', () => {
   })
 })
 
-describe('折外总览', () => {
+describe('折外预测概览', () => {
   it('⚠ 图例照着实际着色说：灰的是判零的零行，蓝的是命中，不只限热行', async () => {
     const wrapper = await open()
-    expect(wrapper.text()).toContain('零行（判零）')
+    expect(wrapper.text()).toContain('零时长（预测为零）')
     expect(wrapper.text()).not.toContain('热行命中')
   })
 
@@ -294,14 +294,14 @@ describe('折外总览', () => {
       page: 1,
       size: 20,
     })
-    expect(wrapper.text()).toContain('共 3 条折外预测，图上画了 3 条')
+    expect(wrapper.text()).toContain('共 3 条折外预测，图表显示 3 条')
   })
 
   it('图例、误差分布与按折稳定性都在', async () => {
     const wrapper = await open()
     expect(wrapper.text()).toContain('漏盖')
-    expect(wrapper.text()).toContain('误差分布（热行，p50 − 实际）')
-    expect(wrapper.text()).toContain('按折稳定性（热行 MAE）')
+    expect(wrapper.text()).toContain('非零时长样本误差分布（P50 − 实际值）')
+    expect(wrapper.text()).toContain('各折误差（非零时长样本 MAE）')
     expect(wrapper.text()).toContain('误差最大的 5 次')
   })
 
@@ -313,7 +313,7 @@ describe('折外总览', () => {
   it('散点下方的可见文字摘要给出漏盖比例', async () => {
     const wrapper = await open()
     expect(wrapper.text()).toContain(
-      '共 3 点，其中 1 点的 80% 区间未盖住实际值',
+      '共 3 点，其中 1 点的 80% 区间未覆盖实际值',
     )
   })
 
@@ -420,7 +420,7 @@ describe('逐条表', () => {
     const retries = wrapper
       .findAll('button')
       .filter((item) => item.text() === '重试')
-    // ④ 折外总览一颗、⑥ 逐条表一颗
+    // ④ 折外预测概览一颗、⑥ 逐条表一颗
     expect(retries.length).toBe(2)
     vi.mocked(hvac.listModelPredictions).mockResolvedValue(
       predictionPage([prediction()]),

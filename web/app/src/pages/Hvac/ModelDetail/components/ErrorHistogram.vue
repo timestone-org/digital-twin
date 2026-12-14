@@ -96,10 +96,10 @@ function labelOf(index: number, width: number): string {
 <template>
   <div class="flex min-w-0 flex-col gap-1">
     <p class="text-xs font-medium text-text-primary">
-      误差分布（热行，p50 − 实际）
+      非零时长样本误差分布（P50 − 实际值）
     </p>
     <p v-if="props.rows.length === 0" class="text-xs text-text-secondary">
-      这个组合没有热行（全部开机都是一开机就已达标），画不出误差分布。
+      当前组合暂无需要等待达标的样本，无法展示误差分布。
     </p>
     <template v-else>
       <!-- preserveAspectRatio 取 meet 不取 none：none 会把条压变形；xMin 让图贴着标题靠左 -->
@@ -108,7 +108,7 @@ function labelOf(index: number, width: number): string {
         preserveAspectRatio="xMinYMid meet"
         class="h-44 w-full"
         role="img"
-        aria-label="热行有符号误差的分布直方图"
+        aria-label="非零时长样本的有符号误差直方图"
       >
         <line
           :x1="PAD_X"

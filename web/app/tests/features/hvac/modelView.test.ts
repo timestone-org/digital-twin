@@ -114,7 +114,7 @@ describe('行映射', () => {
 
   it('样本副行拆热与零；覆盖率低于 0.7 才标警示', () => {
     const rows = toModelRows([model()])
-    expect(rows[0]?.sampleSplit).toBe('热 80 · 零 40')
+    expect(rows[0]?.sampleSplit).toBe('非零 80 · 零 40')
     expect(rows[0]?.isCoverageLow).toBe(false)
     const base = metrics()
     const hot = base.overall.hot
@@ -227,7 +227,7 @@ describe('按组合分组', () => {
     expect(empty?.reliabilityLabel).toBe('无样本')
     expect(empty?.mae).toBe('—')
     const solo = rows.find((row) => row.set === 'K11')
-    expect(solo?.count).toBe('热 74 / 零 36')
+    expect(solo?.count).toBe('非零 74 / 零 36')
     expect(solo?.reliabilityLabel).toBe('可靠')
   })
 
