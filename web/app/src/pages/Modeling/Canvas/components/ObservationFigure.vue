@@ -142,11 +142,9 @@ function cellSlot(key: string): `cell-${string}` {
         :key="col.key"
         #[cellSlot(col.key)]="{ row }"
       >
-        <span
-          class="observation-figure__cell"
-          :title="String(row.cells[col.position] ?? '无定义')"
-          >{{ row.cells[col.position] ?? '无定义' }}</span
-        ></template
+        <span :title="String(row.cells[col.position] ?? '无定义')">{{
+          row.cells[col.position] ?? '无定义'
+        }}</span></template
       >
     </DtTable>
   </DtModal>
@@ -181,18 +179,11 @@ function cellSlot(key: string): `cell-${string}` {
   > button {
     justify-self: start;
   }
-  &__cell {
-    overflow-wrap: anywhere;
-  }
   &__table {
     min-width: 0;
     margin-top: 0.65rem;
     :deep(.dt-table td) {
       vertical-align: top;
-    }
-    :deep(.dt-table th) {
-      white-space: normal;
-      overflow-wrap: anywhere;
     }
   }
   &__detail {

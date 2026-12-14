@@ -146,6 +146,15 @@ function inUse(message: string): BizError {
 const MANAGE = ['formula:view', 'formula:manage']
 
 describe('公式库页', () => {
+  it('表格内的名称和调用写法单行省略，切到卡片后仍可换行', async () => {
+    const wrapper = await render(['formula:view'])
+    expect(wrapper.get('td p').classes()).toContain('truncate')
+    expect(wrapper.get('td .signature').classes()).toContain('truncate')
+    await click(wrapper, '卡片视图')
+    expect(wrapper.get('p[title="折标煤"]').classes()).toContain('text-wrap')
+    expect(wrapper.get('.signature').classes()).not.toContain('truncate')
+  })
+
   it('一行说清名称、调用写法、公式体与状态', async () => {
     const wrapper = await render(['formula:view'])
     expect(wrapper.text()).toContain('折标煤')

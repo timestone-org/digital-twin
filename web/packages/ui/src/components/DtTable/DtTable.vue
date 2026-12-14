@@ -21,8 +21,7 @@ const props = withDefaults(
      * 实测一列写着 10rem 却排出 206px、另一列没写宽度就被压到 76px。开着它，
      * 写多少就是多少，没写宽度的那些列平分剩余空间——想让某一列吃掉剩余空间，
      * 就只留它一列不写宽度。
-     * ⚠ 开了它，单元格不再被内容撑开，长文本必须自己 truncate，否则会溢出到
-     * 相邻列上（组件不给 td 加 overflow: hidden——那会连按钮的焦点环一起裁掉）。
+     * 单元格默认单行省略，插槽内的独立块级文本需要自行处理截断。
      */
     fixedLayout?: boolean | undefined
     caption?: string | undefined
@@ -65,6 +64,22 @@ function isHeaderHidden(column: DtTableColumn): boolean {
 }
 
 /**
+ * 只在悬停时测量当前单元格，避免长表渲染时逐格读取布局。
+ * @param event 表格内的鼠标事件
+ */
+function handleOverflowTitle(event: MouseEvent): void {
+  const target = event.target
+  if (!(target instanceof HTMLElement)) return
+  const cell = target.closest('td, th')
+  if (!cell || cell.closest('table') !== event.currentTarget) return
+
+  const clipped = [target, cell].find((el) => el.scrollWidth > el.clientWidth)
+  const title = clipped?.textContent?.trim()
+  if (title) cell.setAttribute('title', title)
+  else cell.removeAttribute('title')
+}
+
+/**
  * 贴边列的类名：只认首列 start、末列 end，其余位置的声明不生效。
  * @param column 列定义
  * @param index 列序号
@@ -83,6 +98,7 @@ function stickyClass(column: DtTableColumn, index: number): string | null {
       class="dt-table"
       :class="{ 'is-fixed': fixedLayout }"
       :style="{ minWidth }"
+      @mouseover="handleOverflowTitle"
     >
       <caption v-if="caption" class="dt-table__caption">
         {{
@@ -121,6 +137,7 @@ function stickyClass(column: DtTableColumn, index: number): string | null {
               }}</template>
               <DtIcon
                 v-if="sort?.key === column.key"
+                class="dt-table__arrow"
                 :name="sort.desc ? 'chevron-down' : 'chevron-up'"
                 :size="12"
               />
@@ -189,10 +206,11 @@ $row-hover: rgba(var(--accent-primary-rgb), 0.04);
 
   &.is-fixed {
     table-layout: fixed;
+  }
 
-    td {
-      overflow-wrap: anywhere;
-    }
+  // 自动布局下限制长文本对列宽的影响，剩余空间仍由浏览器分配。
+  &:not(.is-fixed) :is(th, td) {
+    max-width: 20rem;
   }
 
   &__hidden-label {
@@ -234,6 +252,9 @@ $row-hover: rgba(var(--accent-primary-rgb), 0.04);
     border-bottom: 1px solid rgba(var(--accent-primary-rgb), 0.07);
     color: var(--text-secondary);
     vertical-align: middle;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   // 贴边列：横向滚动时操作列 / 首列不被挤出视口，分界线提示后面还有内容
@@ -303,21 +324,38 @@ $row-hover: rgba(var(--accent-primary-rgb), 0.04);
   }
 
   &__sort {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
+    position: relative;
+    display: inline-block;
+    box-sizing: border-box;
+    max-width: 100%;
+    vertical-align: middle;
+    overflow: hidden;
+    text-overflow: ellipsis;
     padding: 0;
     border: 0;
     background: none;
     color: inherit;
     font: inherit;
+    white-space: nowrap;
     cursor: pointer;
 
     @include ctl.focus-ring;
 
+    &:has(.dt-table__arrow) {
+      min-height: 12px;
+      padding-right: 16px;
+    }
+
     &:hover {
       color: var(--text-secondary);
     }
+  }
+
+  &__arrow {
+    position: absolute;
+    right: 0;
+    top: 50%;
+    transform: translateY(-50%);
   }
 }
 </style>

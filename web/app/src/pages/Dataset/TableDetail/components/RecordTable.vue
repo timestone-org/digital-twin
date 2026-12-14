@@ -105,7 +105,7 @@ const medians = computed(() => sampleMedians(props.columns, props.rows))
 </script>
 
 <template>
-  <div class="record-table flex min-h-0 flex-1 flex-col gap-2">
+  <div class="flex min-h-0 flex-1 flex-col gap-2">
     <!-- 钉死表格视图：数据表读的是「一列一列对下来」，卡片视图给不了这件事 -->
     <DtDataView
       class="min-h-0 flex-1"
@@ -190,11 +190,3 @@ const medians = computed(() => sampleMedians(props.columns, props.rows))
     </DtDataView>
   </div>
 </template>
-
-<style scoped lang="scss">
-/* 列名由用户自定且带单位，定宽列里不换行会盖到相邻表头上 */
-.record-table :deep(.dt-table thead th) {
-  white-space: normal;
-  vertical-align: bottom;
-}
-</style>

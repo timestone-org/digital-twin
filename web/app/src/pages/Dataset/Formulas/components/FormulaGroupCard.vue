@@ -64,7 +64,12 @@ const emit = defineEmits<{
     >
       <template #cell-name="{ row }">
         <div class="min-w-0">
-          <p class="text-wrap break-all">{{ row.name }}</p>
+          <p
+            :class="view === 'table' ? 'truncate' : 'text-wrap break-all'"
+            :title="row.name"
+          >
+            {{ row.name }}
+          </p>
           <p
             v-if="row.description"
             class="truncate text-xs text-text-secondary"
@@ -76,9 +81,12 @@ const emit = defineEmits<{
 
       <!-- 调用写法直接给出来：台账列里要照着它写 @标识(实参) -->
       <template #cell-signature="{ row }">
-        <code class="signature" :title="row.signature">{{
-          row.signature
-        }}</code>
+        <code
+          class="signature"
+          :class="view === 'table' ? 'truncate' : 'signature--wrap'"
+          :title="row.signature"
+          >{{ row.signature }}</code
+        >
       </template>
 
       <template #cell-expression="{ row }">
@@ -111,13 +119,15 @@ const emit = defineEmits<{
 <style scoped lang="scss">
 .signature {
   display: block;
-  max-height: 5rem;
-  overflow: auto;
-  white-space: normal;
-  overflow-wrap: anywhere;
   font-size: var(--font-size-caption);
   color: var(--text-secondary);
   font-family: var(--font-mono);
+  &--wrap {
+    max-height: 5rem;
+    overflow: auto;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
 }
 .formula-group :deep(.dt-data-view__fields) {
   grid-template-columns: minmax(0, 1fr);
