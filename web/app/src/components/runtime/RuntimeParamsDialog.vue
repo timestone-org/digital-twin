@@ -37,6 +37,7 @@ const props = defineProps<{
   section: RuntimeParamSection
   title: string
   intro: string
+  focusKey?: string
 }>()
 const emit = defineEmits<{ 'update:modelValue': [value: boolean] }>()
 
@@ -55,7 +56,7 @@ const canWrite = computed(() => {
 })
 
 const items = ref<RuntimeParamItem[]>([])
-const draft = ref<Record<string, number | boolean>>({})
+const draft = ref<Record<string, number | boolean | string>>({})
 const loading = ref(false)
 const busy = ref(false)
 const error = ref<string | null>(null)
@@ -76,12 +77,20 @@ const dangerMessages = computed(() =>
 const changed = computed(() =>
   items.value.filter((item) => draft.value[item.key] !== item.value),
 )
+const ordered = computed(() =>
+  props.focusKey
+    ? [...items.value].sort(
+        (a, b) =>
+          Number(b.key === props.focusKey) - Number(a.key === props.focusKey),
+      )
+    : items.value,
+)
 const dirty = computed(() => changed.value.length > 0)
 const hasPendingDanger = computed(() => pendingDanger.value.length > 0)
 
 function absorb(rows: RuntimeParamItem[]): void {
   items.value = rows
-  const next: Record<string, number | boolean> = {}
+  const next: Record<string, number | boolean | string> = {}
   for (const row of rows) next[row.key] = row.value
   draft.value = next
   pendingDanger.value = []
@@ -95,7 +104,7 @@ async function load(): Promise<void> {
   loading.value = true
   error.value = null
   savedTiers.value = new Set()
-  await raced.run(() => listRuntimeParams(props.section), {
+  await raced.run((signal) => listRuntimeParams(props.section, signal), {
     ok: (rows) => {
       if (!disposed) absorb(rows)
     },
@@ -118,6 +127,7 @@ watch(
 
 onUnmounted(() => {
   disposed = true
+  raced.cancel()
 })
 
 function dangerousKeys(): string[] {
@@ -153,7 +163,7 @@ async function commit(): Promise<void> {
   if (busy.value) return
   busy.value = true
   try {
-    const values: Record<string, number | boolean> = {}
+    const values: Record<string, number | boolean | string> = {}
     const tiers = new Set<string>()
     for (const item of changed.value) {
       const next = draft.value[item.key]
@@ -184,7 +194,11 @@ async function reset(): Promise<void> {
   if (!agreed) return
   busy.value = true
   try {
+    const tiers = new Set(
+      items.value.filter((item) => item.overridden).map((item) => item.tier),
+    )
     absorb(await resetRuntimeParams(props.section))
+    savedTiers.value = tiers
     toast.success('运行参数已恢复为环境变量指定的默认值')
   } catch (caught) {
     toast.error(reason(caught, '恢复默认失败'))
@@ -193,7 +207,7 @@ async function reset(): Promise<void> {
   }
 }
 
-function onChange(key: string, value: number | boolean): void {
+function onChange(key: string, value: number | boolean | string): void {
   draft.value = { ...draft.value, [key]: value }
 }
 </script>
@@ -219,8 +233,9 @@ function onChange(key: string, value: number | boolean): void {
 
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <RuntimeParamRow
-            v-for="item in items"
+            v-for="item in ordered"
             :key="item.key"
+            :class="{ 'ring-1 ring-accent': item.key === focusKey }"
             :item="item"
             :draft="draft[item.key]"
             :disabled="!canWrite || busy"

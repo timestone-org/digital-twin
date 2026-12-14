@@ -8,6 +8,7 @@ import { createRouter, createWebHistory } from 'vue-router'
 import type { RouteRecordRaw } from 'vue-router'
 
 import { PERMISSION_CODES } from '@dt/contracts'
+import { runtimePermissions } from '@/config/runtimeGroups'
 import { AI_ENABLED } from '@/config/app'
 import { isAiPageEnabled } from '@/config/aiFeatures'
 
@@ -486,6 +487,16 @@ const ALL_ROUTES: RouteRecordRaw[] = [
         meta: { title: '接入安全' },
       },
     ],
+  },
+  {
+    path: '/system/runtime-params',
+    name: 'system-runtime-params',
+    component: () => import('@/pages/System/RuntimeParams/index.vue'),
+    meta: {
+      title: '运行参数',
+      permissions: runtimePermissions,
+      permissionMode: 'any',
+    },
   },
   {
     path: '/system/users',

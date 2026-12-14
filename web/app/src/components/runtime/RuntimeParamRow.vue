@@ -5,17 +5,18 @@
  */
 import { computed } from 'vue'
 import type { RuntimeParamItem } from '@dt/contracts'
-import { DtNumberInput, DtSwitch, DtTag } from '@dt/ui'
+import { DtInput, DtButton, DtNumberInput, DtSwitch, DtTag } from '@dt/ui'
 
-import { TIER_TEXT } from './runtimeParamsMeta'
+import { formatRuntimeParamValue, TIER_TEXT } from './runtimeParamsMeta'
 
 const props = defineProps<{
   item: RuntimeParamItem
-  draft: number | boolean | undefined
+  // ⚠ string 必须排在 boolean 之前：Vue 3 在 boolean 靠前时会把空串 '' 强转成 true
+  draft: string | number | boolean | undefined
   disabled: boolean
 }>()
 
-const emit = defineEmits<{ change: [value: number | boolean] }>()
+const emit = defineEmits<{ change: [value: number | boolean | string] }>()
 
 const range = computed(() => ({
   min: props.item.minimum,
@@ -27,12 +28,6 @@ function onNumber(value: number | undefined): void {
   // 清空输入框不当成「设成 0」：不回写，数字框会自己滚回上一个合法值
   if (value === undefined) return
   emit('change', value)
-}
-
-function display(value: number | boolean | null): string {
-  if (value === null) return '—'
-  if (typeof value === 'boolean') return value ? '开' : '关'
-  return String(value)
 }
 </script>
 
@@ -68,6 +63,14 @@ function display(value: number | boolean | null): string {
         :data-test="`field-${item.key}`"
         @update:model-value="emit('change', $event)"
       />
+      <DtInput
+        v-else-if="item.kind === 'text'"
+        :model-value="String(draft ?? '')"
+        :disabled="disabled"
+        :aria-label="item.label"
+        :data-test="`field-${item.key}`"
+        @update:model-value="emit('change', $event)"
+      />
       <DtNumberInput
         v-else
         :model-value="Number(draft ?? 0)"
@@ -86,13 +89,25 @@ function display(value: number | boolean | null): string {
     <p
       class="m-0 flex flex-wrap items-center gap-2 text-2xs text-text-disabled"
     >
-      <DtTag size="sm" mono>{{ item.envName }}</DtTag>
-      <span>默认 {{ display(item.defaultValue) }}</span>
+      <DtTag size="sm" class="max-w-full break-all" mono>{{
+        item.envName
+      }}</DtTag>
+      <span class="break-all"
+        >默认 {{ formatRuntimeParamValue(item.defaultValue) }}</span
+      >
+      <DtButton
+        v-if="draft !== item.defaultValue && !disabled"
+        size="sm"
+        variant="ghost"
+        @click="emit('change', item.defaultValue)"
+        >使用默认值</DtButton
+      >
       <span v-if="item.overridden && item.updatedByName">
-        由 {{ item.updatedByName }} 改自 {{ display(item.previousValue) }}
+        由 {{ item.updatedByName }} 改自
+        {{ formatRuntimeParamValue(item.previousValue) }}
       </span>
       <span v-else-if="item.overridden">
-        修改者未知 · 原值 {{ display(item.previousValue) }}
+        修改者未知 · 原值 {{ formatRuntimeParamValue(item.previousValue) }}
       </span>
     </p>
   </div>
