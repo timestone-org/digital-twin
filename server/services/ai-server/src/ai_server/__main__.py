@@ -4,6 +4,7 @@ import asyncio
 
 from ai_assistant.settings import Settings as AssistantSettings
 from ai_server.app import build_app
+from ai_server.apps.runtime_params.services import configured
 from ai_server.settings import Settings
 from knowledge_server.settings import Settings as KnowledgeSettings
 from knowledge_server.worker import run_worker
@@ -20,16 +21,23 @@ def main() -> None:
         else None
     )
     if settings.app_role == "worker" and knowledge is not None:
-        asyncio.run(run_worker(_worker_settings(settings, knowledge)))
+        asyncio.run(
+            run_worker(_worker_settings(settings, configured(knowledge)))
+        )
         return
     assistant = (
         load_settings_or_exit(AssistantSettings)
         if settings.assistant_enabled
         else None
     )
-    serve_http(
-        build_app(settings, assistant=assistant, knowledge=knowledge), settings
+    app = build_app(
+        settings,
+        assistant=configured(assistant) if assistant else None,
+        knowledge=configured(knowledge) if knowledge else None,
     )
+    app.state.assistant_defaults = assistant
+    app.state.knowledge_defaults = knowledge
+    serve_http(app, settings)
 
 
 def _worker_settings(

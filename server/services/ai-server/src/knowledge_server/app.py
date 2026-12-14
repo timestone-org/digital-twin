@@ -8,6 +8,7 @@ from functools import partial
 
 from fastapi import FastAPI
 
+from ai_server.apps.runtime_params.api import knowledge_router
 from knowledge_server.apps.chat.api import CHAT_ROUTERS
 from knowledge_server.apps.knowledge.api import ROUTERS
 from knowledge_server.apps.knowledge.services.embedding.catalog import (
@@ -55,7 +56,7 @@ def api_surface(container: Container) -> ApiSurface:
     return ApiSurface(
         title="DigitalTwin Knowledge",
         prefix=API_PREFIX,
-        routers=(*ROUTERS, *CHAT_ROUTERS, *SPEECH_ROUTERS),
+        routers=(knowledge_router, *ROUTERS, *CHAT_ROUTERS, *SPEECH_ROUTERS),
         readiness_probes=_probes(container),
         lifespan_hooks=_hooks(container),
     )

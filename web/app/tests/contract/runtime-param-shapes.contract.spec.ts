@@ -73,3 +73,16 @@ describe('运行参数线形与 openapi 一致', () => {
     })
   })
 })
+
+it.each([
+  'ai-server/assistant/openapi.json',
+  'ai-server/knowledge/openapi.json',
+])('参数列与 %s 一致', (path) => {
+  const schema = JSON.parse(
+    readFileSync(join(process.cwd(), '..', 'server', 'services', path), 'utf8'),
+  ) as typeof spec
+  const fields = schema.components.schemas['Item']?.properties
+  expect(Object.keys(fields ?? {}).sort()).toEqual(
+    Object.keys(WIRE_KEYS).sort(),
+  )
+})

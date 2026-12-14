@@ -10,6 +10,7 @@ from ai_assistant.apps.workflow.api import router as workflow_router
 from ai_assistant.apps.workflow.services import load_instructions
 from ai_assistant.container import Container, build_container
 from ai_assistant.settings import API_PREFIX, Settings
+from ai_server.apps.runtime_params.api import assistant_router
 from lib.lifespan import LifespanHook
 from lib.logging import configure_logging
 from lib.web import ApiSurface, ReadinessProbe, Runtime, create_app
@@ -49,7 +50,7 @@ def api_surface(container: Container) -> ApiSurface:
     return ApiSurface(
         title="DigitalTwin AI Assistant",
         prefix=API_PREFIX,
-        routers=(*CHAT_ROUTERS, workflow_router),
+        routers=(assistant_router, *CHAT_ROUTERS, workflow_router),
         readiness_probes=_probes(container),
         lifespan_hooks=_hooks(container),
     )
