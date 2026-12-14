@@ -1,7 +1,7 @@
 /**
  * @fileoverview 新建接入凭据时那一次性的明文口令。
  *
- * ⚠ 口令只在创建回执里回一次，之后任何接口都取不到。所以它必须当场、显眼地
+ * ⚠ 口令只在创建回执里回一次，之后关闭后无法再次查看明文。所以它必须当场、显眼地
  * 摆出来，并说清关掉就没了——做成一条会自己消失的 toast，用户就失去了唯一
  * 一次抄走的机会，只能删了重建。一键复制是为了少一次抄错。
  */
@@ -127,7 +127,7 @@ describe('一次性口令', () => {
   it('⚠ 用独立弹窗当场摆出来，而不是一条会自己消失的 toast', async () => {
     await issue()
     const text = document.body.textContent ?? ''
-    expect(text).toContain('口令只显示这一次')
+    expect(text).toContain('口令仅显示一次')
     expect(text).toContain('S3cret-once')
     expect(text).toContain('scada-01')
   })
@@ -135,8 +135,8 @@ describe('一次性口令', () => {
   it('说清关掉之后任何接口都取不回来，只能删了重建', async () => {
     await issue()
     const text = document.body.textContent ?? ''
-    expect(text).toContain('任何接口都取不到')
-    expect(text).toContain('删掉凭据重建')
+    expect(text).toContain('关闭后无法再次查看明文')
+    expect(text).toContain('删除并重新创建凭据')
   })
 
   it('一键复制的是口令本身，不是用户名', async () => {
@@ -163,7 +163,7 @@ describe('一次性口令', () => {
 
   it('抄走之后关掉，口令不再留在页面上', async () => {
     await issue()
-    bodyButton('我已抄走')?.click()
+    bodyButton('我已保存口令')?.click()
     await flushPromises()
     expect(document.body.textContent ?? '').not.toContain('S3cret-once')
   })

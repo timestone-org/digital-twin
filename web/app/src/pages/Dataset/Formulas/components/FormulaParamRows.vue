@@ -10,7 +10,14 @@
  * 而要改的是这一格（docs/DATASET_DESIGN.md §5.11）。所以提示写在这里。
  */
 import type { DtSelectOption } from '@dt/contracts'
-import { DtButton, DtInput, DtNotice, DtSelect, DtIconButton } from '@dt/ui'
+import {
+  DtButton,
+  DtHelpTip,
+  DtInput,
+  DtNotice,
+  DtSelect,
+  DtIconButton,
+} from '@dt/ui'
 
 import {
   PARAM_HINT_MAX,
@@ -68,7 +75,11 @@ function remove(rowId: string): void {
   <div class="flex flex-col gap-2">
     <div class="flex items-center justify-between gap-2">
       <span class="text-xs text-text-secondary">
-        形参 · 公式体里写作 {形参名}，调用时按顺序填
+        公式参数（形参）
+        <DtHelpTip
+          label="公式参数说明"
+          text="在公式中用 {形参名} 引用参数，调用时按参数顺序传值。列引用仅接受台账列，取值参数可使用表达式。"
+        />
       </span>
       <DtIconButton
         variant="ghost"
@@ -76,13 +87,13 @@ function remove(rowId: string): void {
         size="sm"
         :disabled="props.disabled || props.params.length >= PARAMS_MAX"
         icon="plus"
-        label="加一个"
+        label="添加参数"
         @click="emit('add')"
       />
     </div>
 
     <p v-if="props.params.length === 0" class="text-xs text-text-secondary">
-      还没有形参。没有形参的公式是一个常量式子，多数情况下至少要有一个。
+      尚未设置参数。无参数的公式可用于定义常量。
     </p>
 
     <div
@@ -102,7 +113,7 @@ function remove(rowId: string): void {
         :model-value="param.kind"
         size="sm"
         :options="KINDS"
-        aria-label="形参档位"
+        aria-label="参数类型"
         :disabled="props.disabled"
         @update:model-value="onKind(param.rowId, $event)"
       />
@@ -154,9 +165,8 @@ function remove(rowId: string): void {
       v-if="props.params.some((param) => param.kind === 'value')"
       class="text-xs leading-relaxed text-text-secondary"
     >
-      取值形参若用在时间窗或 PREV 的期数上，默认值必填——校验拿它代入样例调用，
-      缺了这条公式就存不下来。时间窗直接写 24h（不要加引号，引号由后端补），
-      期数写数字如 12。
+      取值参数用于时间窗口或 PREV 期数时，必须填写默认值以便校验。时间窗口可填写
+      24h（无需引号），期数可填写 12。
     </p>
   </div>
 </template>

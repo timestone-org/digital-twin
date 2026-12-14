@@ -37,7 +37,7 @@ async function render(
   })
   await wrapper.setProps({ modelValue: true })
   await fill(wrapper, '标识', 'Artificial.Temperature')
-  await fill(wrapper, 'BrowseName', 'Temperature')
+  await fill(wrapper, '浏览名称（BrowseName）', 'Temperature')
   const field = wrapper
     .findAllComponents(DtField)
     .find((one) => one.props('label') === '数据类型')

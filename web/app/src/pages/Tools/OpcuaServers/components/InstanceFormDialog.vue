@@ -314,6 +314,7 @@ function submit(): void {
 
       <DtField
         label="命名空间 URI"
+        help="标识本实例节点所属的命名空间，供客户端区分来自不同命名空间的同名节点。连接实例时使用端点地址。"
         required
         :error="attempted ? errors.namespaceUri : undefined"
       >

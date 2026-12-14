@@ -100,7 +100,7 @@ const typeOptions = computed(() =>
   CREATABLE_DATA_TYPES.map((value) => ({ value, label: value })),
 )
 const parentOptions = computed(() => [
-  { value: '', label: '（挂在根下）' },
+  { value: '', label: '根节点' },
   ...props.nodes
     .filter((node) => node.node_class === 'object')
     .map((node) => ({ value: node.id, label: node.browse_name })),
@@ -220,14 +220,19 @@ function submit(): void {
         修改 BrowseName、数据类型或初值后，若实例正在运行，需重启实例才能生效。
       </DtNotice>
 
-      <DtField v-if="editing" label="NodeId">
+      <DtField
+        v-if="editing"
+        label="NodeId"
+        help="上位机通过该标识定位节点。节点标识与浏览名称可分别设置。"
+      >
         <DtInput :model-value="editing.node_id" readonly />
       </DtField>
       <DtField
         v-else
         label="标识"
         required
-        hint="实例内唯一，将拼成 ns=2;s=<标识>"
+        help="该标识用于生成上位机读写节点时使用的 NodeId。"
+        hint="实例内唯一，NodeId 格式为 ns=2;s=<标识>。"
       >
         <DtInput
           v-model="identifier"
@@ -236,7 +241,11 @@ function submit(): void {
         />
       </DtField>
 
-      <DtField label="BrowseName" required hint="上位机浏览时显示的名称">
+      <DtField
+        label="浏览名称（BrowseName）"
+        required
+        help="上位机浏览地址空间时显示的名称，用于在节点树中识别节点。"
+      >
         <DtInput
           v-model="browseName"
           :disabled="busy"

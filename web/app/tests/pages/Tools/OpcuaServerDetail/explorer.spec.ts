@@ -214,8 +214,8 @@ describe('进来先看见全貌', () => {
 
   it('一个节点都没有时说清楚下一步做什么', async () => {
     const wrapper = await explorer([])
-    expect(wrapper.text()).toContain('还没有节点')
-    expect(wrapper.text()).toContain('上位机就能读到它')
+    expect(wrapper.text()).toContain('暂无节点')
+    expect(wrapper.text()).toContain('向上位机提供数据')
   })
 
   it('报出节点总数', async () => {
@@ -263,11 +263,11 @@ describe('搜索', () => {
     expect(wrapper.text()).toContain('命中 3 / 5 个节点')
   })
 
-  it('一个都没命中时给出改搜法的提示，而不是「还没有节点」', async () => {
+  it('一个都没命中时给出改搜法的提示，而不是「暂无节点」', async () => {
     const wrapper = await explorer()
     await search(wrapper, 'zzz')
     expect(wrapper.text()).toContain('没有匹配的节点')
-    expect(wrapper.text()).not.toContain('还没有节点')
+    expect(wrapper.text()).not.toContain('暂无节点')
   })
 
   it('清空关键词回到折叠状态本来的样子', async () => {
@@ -376,7 +376,7 @@ async function renameFirstNode(
   await clickButton(wrapper, '编辑配置')
   const field = wrapper
     .findAllComponents(DtField)
-    .find((one) => one.props('label') === 'BrowseName')
+    .find((one) => one.props('label') === '浏览名称（BrowseName）')
   if (field === undefined) throw new Error('缺少 BrowseName 字段')
   field.getComponent(DtInput).vm.$emit('update:modelValue', name)
   await flushPromises()
@@ -444,7 +444,7 @@ describe('选中与删除的联动', () => {
     await clickButton(wrapper, '删除节点')
     await flushPromises()
     expect(remove).toHaveBeenCalledWith('i1', 'a')
-    expect(wrapper.text()).toContain('还没有节点')
+    expect(wrapper.text()).toContain('暂无节点')
     expect(wrapper.emitted('configuration-changed')).toHaveLength(1)
   })
 

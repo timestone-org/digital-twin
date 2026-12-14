@@ -84,7 +84,16 @@ async function pick(wrapper: CrossTable, code: string): Promise<void> {
   await flushPromises()
 }
 
-describe('选一张表', () => {
+describe('来源台账', () => {
+  it('跨台账说明明确排除晚于当前行的记录', async () => {
+    const wrapper = open()
+    await wrapper.get('[aria-label="跨台账引用说明"]').trigger('focusin')
+    expect(document.querySelector('[role="tooltip"]')?.textContent).toContain(
+      '不晚于当前行时刻的最新记录',
+    )
+    wrapper.unmount()
+  })
+
   it('名单来自目录，一张都没有时整段不出现', () => {
     const wrapper = mount(FormulaCrossTable, { props: { tables: [] } })
     expect(wrapper.text()).toBe('')
@@ -125,7 +134,7 @@ describe('选一张表', () => {
     vi.mocked(dataset.listDatasetColumns).mockResolvedValue([])
     const wrapper = open()
     await pick(wrapper, 'water')
-    expect(wrapper.text()).toContain('这张台账还没有列')
+    expect(wrapper.text()).toContain('所选台账暂无数据列')
   })
 })
 
@@ -153,7 +162,7 @@ describe('code → id 只换一次', () => {
       })
     const wrapper = open()
     await pick(wrapper, 'water')
-    expect(wrapper.text()).toContain('这张台账已经不在了')
+    expect(wrapper.text()).toContain('未找到所选台账')
     await pick(wrapper, 'water')
     expect(dataset.listDatasetColumns).toHaveBeenCalledWith(
       'w1',
@@ -172,13 +181,13 @@ describe('降级', () => {
     })
     const wrapper = open()
     await pick(wrapper, 'water')
-    expect(wrapper.text()).toContain('这张台账已经不在了')
+    expect(wrapper.text()).toContain('未找到所选台账')
   })
 
   it('⚠ 取列失败只丢跨表引用，且不弹成整页错误', async () => {
     vi.mocked(dataset.listDatasetColumns).mockRejectedValue(new Error('boom'))
     const wrapper = open()
     await pick(wrapper, 'water')
-    expect(wrapper.text()).toContain('跨表引用只能手写')
+    expect(wrapper.text()).toContain('手动输入跨表引用')
   })
 })

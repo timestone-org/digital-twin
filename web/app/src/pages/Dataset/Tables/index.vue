@@ -53,8 +53,8 @@ const COLUMNS: readonly DtDataColumn[] = [
 ]
 
 const BLANK_EMPTY = {
-  title: '还没有台账',
-  hint: '台账用来记周期性的业务数据：先建一张表，再给它配列——人工填的、从点位历史汇总的、或由公式算出来的。',
+  title: '暂无台账',
+  hint: '创建台账后，可配置人工录入、点位历史汇总或公式计算列。',
 }
 
 // 后端 size 的上限。一次取满是「客户端过滤」的前提
@@ -164,7 +164,7 @@ onMounted(() => {
       <PageWarning
         v-if="missing > 0"
         title="台账列表不完整"
-        :message="`还有 ${missing} 张台账没取回来，搜索范围仅限已加载的 ${list.items.value.length} 张。`"
+        :message="`有 ${missing} 张台账未加载，搜索范围仅限已加载的 ${list.items.value.length} 张。`"
       />
 
       <!-- 配好了列却一行数据都不出，头号原因就是这个开关；不明说的话，那张表
@@ -272,7 +272,7 @@ onMounted(() => {
             v-if="row.column_count === 0"
             :to="`/datasets/${row.id}/columns`"
             class="text-state-warning transition-colors hover:underline"
-            title="这张台账还没有列，点这里去配"
+            title="当前台账暂无数据列，点击配置"
           >
             未配列
           </RouterLink>

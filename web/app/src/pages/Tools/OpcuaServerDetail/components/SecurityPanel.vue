@@ -184,8 +184,8 @@ onMounted(() => {
         :rows="credentials"
         :layout="{ toggle: false, fill: false, minWidth: '24rem' }"
         :empty="{
-          title: '还没有凭据',
-          hint: '上位机用用户名口令连接时需要',
+          title: '暂无接入凭据',
+          hint: '上位机使用用户名和口令连接时需配置凭据。',
         }"
       >
         <template #cell-username="{ row }">
@@ -264,7 +264,7 @@ onMounted(() => {
     >
       <div class="flex flex-col gap-3">
         <DtNotice intent="warning" icon="alert-triangle">
-          口令由服务端生成，创建后只显示这一次，关掉就再也取不回来。
+          系统生成的口令仅显示一次，请在关闭窗口前妥善保存。
         </DtNotice>
         <DtField label="用户名" required>
           <DtInput v-model="newUsername" placeholder="scada-01" />

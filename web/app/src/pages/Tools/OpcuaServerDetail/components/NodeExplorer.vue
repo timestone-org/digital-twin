@@ -301,7 +301,7 @@ onBeforeUnmount(() => {
               class="flex-1"
               size="sm"
               aria-label="搜索节点"
-              placeholder="搜 BrowseName / 标识 / NodeId"
+              placeholder="按浏览名称、标识或 NodeId 搜索"
             >
               <template #leading><DtIcon name="search" :size="14" /></template>
             </DtInput>
@@ -332,13 +332,13 @@ onBeforeUnmount(() => {
           />
           <DtEmpty
             v-else-if="nodes.length === 0"
-            title="还没有节点"
-            hint="建一个变量节点，上位机就能读到它"
+            title="暂无节点"
+            hint="创建变量节点后，可按访问权限向上位机提供数据。"
           />
           <DtEmpty
             v-else-if="rows.length === 0"
             title="没有匹配的节点"
-            hint="换个关键词，或按标识、NodeId 搜"
+            hint="请调整关键词，或按标识、NodeId 搜索。"
           />
           <NodeTree
             v-else
@@ -366,8 +366,8 @@ onBeforeUnmount(() => {
         <DtCard class="min-h-0 flex-1 overflow-auto">
           <DtEmpty
             v-if="selected === null"
-            title="选一个节点"
-            hint="左侧点一个，或用方向键在树里走"
+            title="请选择节点"
+            hint="请在左侧节点树中选择节点，也可使用方向键切换。"
           />
           <NodeDetailPanel
             v-else

@@ -183,7 +183,7 @@ describe('地址空间', () => {
     })
     const wrapper = mount(NodeExplorer, { props: { instance: instance() } })
     await flushPromises()
-    expect(wrapper.text()).toContain('还没有节点')
+    expect(wrapper.text()).toContain('暂无节点')
   })
 })
 
@@ -338,7 +338,7 @@ describe('安全', () => {
     await flushPromises()
     const text = document.body.textContent ?? ''
     expect(text).toContain('S3cret-Only-Once')
-    expect(text).toContain('只显示这一次')
+    expect(text).toContain('仅显示一次')
     wrapper.unmount()
     document.body.innerHTML = ''
   })
@@ -348,7 +348,7 @@ describe('安全', () => {
     vi.spyOn(opcuaApi, 'listTrustedCertificates').mockResolvedValue([])
     const wrapper = mount(SecurityPanel, { props: { instance: instance() } })
     await flushPromises()
-    expect(wrapper.text()).toContain('还没有凭据')
+    expect(wrapper.text()).toContain('暂无接入凭据')
     expect(wrapper.text()).toContain('白名单为空')
   })
 
