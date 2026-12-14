@@ -126,6 +126,25 @@ async def test_a_downstream_outage_opens_the_breaker() -> None:
     assert breaker.state == "open"
 
 
+@pytest.mark.parametrize(
+    "error", [TimeoutError("private upstream"), httpx.ReadTimeout("private")]
+)
+async def test_stream_timeout_reports_a_safe_model_error(
+    error: Exception,
+) -> None:
+    guarded, breaker = _guarded(StreamingChat(error=error))
+    with pytest.raises(ModelUnavailable, match="超时") as captured:
+        await guarded.respond(
+            choice=ModelChoice(),
+            messages=[HumanMessage(content="测试")],
+            tools=(),
+            on_delta=lambda *_: None,
+        )
+    assert captured.value.code == 52202
+    assert "private" not in str(captured.value)
+    assert breaker.state == "open"
+
+
 async def test_an_open_breaker_short_circuits_without_calling() -> None:
     model = ScriptedChat(error=_conn_error())
     guarded, _ = _guarded(model)
