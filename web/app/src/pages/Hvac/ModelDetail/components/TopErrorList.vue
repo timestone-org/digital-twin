@@ -36,7 +36,7 @@ const cards = computed(() =>
   <div class="flex flex-col gap-1">
     <p class="text-xs font-medium text-text-primary">误差最大的 5 次</p>
     <p v-if="cards.length === 0" class="text-xs text-text-secondary">
-      这个组合没有折外预测。
+      当前组合暂无折外预测。
     </p>
     <ul
       v-else
@@ -51,7 +51,7 @@ const cards = computed(() =>
           <span class="truncate text-2xs text-text-secondary">
             {{ card.started }}
           </span>
-          <DtTag v-if="card.isZeroRow" size="sm" intent="neutral">零行</DtTag>
+          <DtTag v-if="card.isZeroRow" size="sm" intent="neutral">零时长</DtTag>
         </p>
         <p class="truncate font-mono text-2xs text-text-secondary">
           {{ card.set }}

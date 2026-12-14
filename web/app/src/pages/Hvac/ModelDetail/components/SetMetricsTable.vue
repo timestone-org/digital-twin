@@ -14,11 +14,11 @@ import type { SetMetricsRow } from '@/features/hvac/modelView'
 
 const COLUMNS: readonly DtDataColumn[] = [
   { key: 'set', label: '组合', width: '14rem', card: 'title' },
-  { key: 'count', label: '样本', width: '8rem', align: 'right' },
-  { key: 'r2', label: 'R²（含零行）', width: '8rem', align: 'right' },
-  { key: 'mse', label: 'MSE（含零行）', width: '9rem', align: 'right' },
-  { key: 'mae', label: '热行 MAE', width: '8rem', align: 'right' },
-  { key: 'coverage', label: '热行覆盖率', width: '7rem', align: 'right' },
+  { key: 'count', label: '样本数', width: '10rem', align: 'right' },
+  { key: 'r2', label: 'R²（全部样本）', width: '8rem', align: 'right' },
+  { key: 'mse', label: 'MSE（全部样本）', width: '9rem', align: 'right' },
+  { key: 'mae', label: 'MAE', width: '7rem', align: 'right' },
+  { key: 'coverage', label: '区间覆盖率', width: '8rem', align: 'right' },
   { key: 'width', label: '区间宽度', width: '8rem', align: 'right' },
   { key: 'zeroHit', label: '判零率', width: '6rem', align: 'right' },
   { key: 'hotHit', label: '判出率', width: '6rem', align: 'right' },
@@ -61,7 +61,7 @@ function toggle(key: string): void {
         ]"
         :disabled="!row.hasSamples"
         :aria-current="row.set === props.selected ? 'true' : undefined"
-        :title="row.hasSamples ? undefined : '这个组合还没有可用事件'"
+        :title="row.hasSamples ? undefined : '当前组合暂无可用事件'"
         @click="toggle(row.set)"
       >
         {{ row.set }}

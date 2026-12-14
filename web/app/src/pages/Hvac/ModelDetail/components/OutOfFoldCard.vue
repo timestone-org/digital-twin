@@ -27,8 +27,8 @@ import TopErrorList from './TopErrorList.vue'
 import { SCATTER_MAX_ROWS, type OutOfFold } from '../scripts/useOutOfFold'
 
 const CAP_HELP =
-  `图上最多画 ${SCATTER_MAX_ROWS} 条：再多画下去点会糊成一片，浏览器也开始卡。` +
-  '逐条表不受影响，它走服务端分页，是完整的。'
+  `为保证散点清晰和页面响应速度，图表最多显示 ${SCATTER_MAX_ROWS} 条记录。` +
+  '完整记录可在明细表中分页查看。'
 
 const SCALE_OPTIONS: readonly DtSegmentedOption[] = [
   { value: 'linear', label: '线性' },
@@ -74,10 +74,11 @@ function onScale(value: string): void {
   <DtCard class="min-w-0">
     <div class="mb-2 flex flex-wrap items-center gap-2">
       <h2 class="text-sm font-semibold text-text-primary">
-        折外总览
-        <span class="ml-1 text-xs font-normal text-text-secondary">
-          全部来自折外预测：模型没见过答案的那次
-        </span>
+        折外预测概览
+        <DtHelpTip
+          label="折外预测说明"
+          text="交叉验证时，每条样本都由未使用该样本训练的模型进行预测。将这些预测值与实际达标时长对比，可评估模型对新样本的预测能力。"
+        />
       </h2>
       <div class="ml-auto flex flex-wrap items-center gap-2">
         <DtSelect
@@ -109,7 +110,9 @@ function onScale(value: string): void {
         <span class="size-2 rounded-full bg-state-warning" />漏盖
       </li>
       <li class="flex items-center gap-1">
-        <span class="size-2 rounded-full bg-text-disabled/40" />零行（判零）
+        <span
+          class="size-2 rounded-full bg-text-disabled/40"
+        />零时长（预测为零）
       </li>
       <li class="flex items-center gap-1">
         <span class="h-2 w-4 rounded-sm bg-accent-primary/20" />±MAE 带
@@ -130,8 +133,8 @@ function onScale(value: string): void {
 
     <DtEmpty
       v-else-if="isBlank"
-      title="还没有折外预测"
-      hint="训练完成后，这里画出每次开机的预测与实际。"
+      title="暂无折外预测"
+      hint="训练完成后，可比较各次开机的预测时长与实际达标时长。"
     />
 
     <template v-else>
@@ -161,11 +164,11 @@ function onScale(value: string): void {
         已载入 {{ loaded }} / {{ total }} 条…
       </template>
       <template v-else-if="isCapped">
-        共 {{ total }} 条折外预测，图上画了 {{ loaded }} 条（超出部分未画）
-        <DtHelpTip label="为什么有上限" :text="CAP_HELP" />
+        共 {{ total }} 条折外预测，图表仅显示 {{ loaded }} 条
+        <DtHelpTip label="图表显示上限说明" :text="CAP_HELP" />
       </template>
       <template v-else>
-        共 {{ total }} 条折外预测，图上画了 {{ loaded }} 条
+        共 {{ total }} 条折外预测，图表显示 {{ loaded }} 条
       </template>
     </p>
   </DtCard>

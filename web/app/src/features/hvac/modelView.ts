@@ -25,15 +25,15 @@ export const COVERAGE_LOW = 0.7
 
 /** R² 的说明，含「—」的两种成因——写死「重训后可见」在第二种下是错误建议。 */
 export const R2_HELP =
-  '决定系数：1 = 完美，0 = 与「永远猜平均值」一样，负数 = 比猜平均值还差。' +
+  '决定系数为 1 表示预测与实际完全一致，为 0 表示与均值基准表现相同，负值表示低于该基准。' +
   '统计全部折外预测，包括实际达标时长为 0 的开机。实际时长都相同或旧评估缺少该指标时显示「—」。'
 
 export const MSE_HELP =
   '全部折外预测的 P50 与实际时长之差的平方均值，包括实际时长为 0 的开机。单位是分钟²，越小越好。'
 
 export const HIT_RATE_HELP =
-  '判零率 = 零行里被判成 0 的占比；判出率 = 热行里被判成非零的占比。' +
-  '判出率低意味着模型在漏报「这次要等」。'
+  '判零率表示实际时长为零的样本中预测为零的比例。判出率表示实际时长大于零的样本中预测为非零的比例。' +
+  '判出率越低，漏判等待需求的情况越多。'
 
 export const PREDICTION_MODES = [
   { value: 'startup', label: '仅开机' },
@@ -175,7 +175,7 @@ export interface ModelRow {
   sets: string
   setsTitle: string
   sample: string
-  /** 「热 402 · 零 383」；老评估没有拆分时为 null。 */
+  /** 「非零 402 · 零 383」；老评估没有拆分时为 null。 */
   sampleSplit: string | null
   r2: string
   r2Class: string
@@ -247,12 +247,12 @@ function toModelRow(model: AcModel, now: Date): ModelRow {
   }
 }
 
-/** 样本总数与「热 n · 零 m」；老评估没有零行计数时不渲染副行。 */
+/** 样本总数与「非零 n · 零 m」；老评估没有零行计数时不渲染副行。 */
 function sampleCells(total: number | null, overall: ModelMetricsBlock | null) {
   const split =
     overall === null || overall.zero_count === null
       ? null
-      : `热 ${overall.hot?.count ?? 0} · 零 ${overall.zero_count}`
+      : `非零 ${overall.hot?.count ?? 0} · 零 ${overall.zero_count}`
   return {
     sample: total === null ? '—' : String(total),
     sampleSplit: split,
@@ -350,7 +350,7 @@ function compareNullLast(
 export interface SetMetricsRow {
   id: string
   set: string
-  /** 「热 n / 零 m」；老评估没有拆分时退回总数。 */
+  /** 「非零 n / 零 m」；老评估没有拆分时退回总数。 */
   count: string
   /** R² 与 MSE 使用本组合的全部折外样本。 */
   r2: string
@@ -404,7 +404,7 @@ function filledSetRow(key: string, block: ModelMetricsBlock): SetMetricsRow {
     count:
       block.zero_count === null
         ? String(block.count)
-        : `热 ${block.hot?.count ?? 0} / 零 ${block.zero_count}`,
+        : `非零 ${block.hot?.count ?? 0} / 零 ${block.zero_count}`,
     r2: formatR2(block.r2),
     r2Class: r2Class(block.r2),
     mse: formatMse(meanSquaredError(block)),

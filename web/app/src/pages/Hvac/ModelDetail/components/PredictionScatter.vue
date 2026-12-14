@@ -52,7 +52,7 @@ const summary = computed(() => {
   const total = props.rows.length
   if (total === 0) return ''
   const share = Math.round((missedCount.value / total) * 100)
-  return `共 ${total} 点，其中 ${missedCount.value} 点的 80% 区间未盖住实际值（${share}%）。`
+  return `共 ${total} 点，其中 ${missedCount.value} 点的 80% 区间未覆盖实际值（${share}%）。`
 })
 
 const dots = computed<Dot[]>(() =>
@@ -115,7 +115,7 @@ function at(minutes: number): number {
   <div class="flex flex-col gap-1">
     <DtEmpty
       v-if="props.rows.length === 0"
-      title="这个组合没有折外预测"
+      title="当前组合暂无折外预测"
       hint="换一个组合，或先重训模型。"
     />
     <template v-else>

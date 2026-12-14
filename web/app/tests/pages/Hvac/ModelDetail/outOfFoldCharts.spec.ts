@@ -1,5 +1,5 @@
 /**
- * @fileoverview 折外三张小图的边界：过滤后没有热行时不画空图，而是说一句话；
+ * @fileoverview 折外三张小图的边界：过滤后无非零样本时不画空图，而是说一句话；
  * 偏差方向必须说出来（低估与高估的后果不一样）。
  */
 import { afterEach, describe, expect, it } from 'vitest'
@@ -13,10 +13,10 @@ import { prediction } from '@/testing/modelFixtures'
 enableAutoUnmount(afterEach)
 
 describe('误差分布', () => {
-  it('⚠ 没有热行时不画空图，直说画不出来', () => {
+  it('⚠ 无非零样本时不画空图，直说画不出来', () => {
     const wrapper = mount(ErrorHistogram, { props: { rows: [], hotMae: null } })
     expect(wrapper.find('svg').exists()).toBe(false)
-    expect(wrapper.text()).toContain('画不出误差分布')
+    expect(wrapper.text()).toContain('无法展示误差分布')
   })
 
   it('系统性低估要点破后果，不只报一个数', () => {
@@ -56,10 +56,10 @@ describe('误差分布', () => {
 describe('按折稳定性', () => {
   it('一条折外都没有时说清楚，不画空条', () => {
     const wrapper = mount(FoldStabilityBar, { props: { stats: [] } })
-    expect(wrapper.text()).toContain('看不出按折的稳定性')
+    expect(wrapper.text()).toContain('无法评估各折稳定性')
   })
 
-  it('⚠ 某折没有热行时给破折号并淡化，不画成 0', () => {
+  it('⚠ 某折无非零样本时给破折号并淡化，不画成 0', () => {
     const wrapper = mount(FoldStabilityBar, {
       props: {
         stats: [
@@ -68,7 +68,7 @@ describe('按折稳定性', () => {
         ],
       },
     })
-    expect(wrapper.text()).toContain('没有热行')
+    expect(wrapper.text()).toContain('无非零样本')
     expect(wrapper.text()).toContain('—')
     expect(wrapper.text()).toContain('12.1 分钟')
     expect(wrapper.findAll('li')[0]?.classes()).toContain('opacity-50')
@@ -78,7 +78,7 @@ describe('按折稳定性', () => {
 describe('误差最大的 5 次', () => {
   it('一条都没有时说清楚', () => {
     const wrapper = mount(TopErrorList, { props: { rows: [] } })
-    expect(wrapper.text()).toContain('这个组合没有折外预测')
+    expect(wrapper.text()).toContain('当前组合暂无折外预测')
   })
 
   it('⚠ 零行照样上榜并标出来：实际 0 却预测 41 是严重错误', () => {
@@ -90,7 +90,7 @@ describe('误差最大的 5 次', () => {
         ],
       },
     })
-    expect(wrapper.text()).toContain('零行')
+    expect(wrapper.text()).toContain('零时长')
     expect(wrapper.text()).toContain('实际 0 → 预测 41.2')
     expect(wrapper.text()).toContain('误差 +41.2 分钟')
     expect(wrapper.text()).toContain('误差 +4.0 分钟')

@@ -12,7 +12,7 @@ function rowOf(set: string, over: Partial<SetMetricsRow> = {}): SetMetricsRow {
   return {
     id: set,
     set,
-    count: '热 12 / 零 3',
+    count: '非零 12 / 零 3',
     r2: '0.91',
     mse: '0.16 分钟²',
     r2Class: 'text-state-success',
@@ -69,7 +69,7 @@ describe('无样本的组合', () => {
 
     expect(button?.text()).toContain('K09')
     expect(button?.attributes('disabled')).toBeDefined()
-    expect(button?.attributes('title')).toContain('还没有可用事件')
+    expect(button?.attributes('title')).toContain('暂无可用事件')
   })
 
   it('禁用行点了不抛 select', async () => {
