@@ -348,3 +348,14 @@ export interface CollectCertificateDiscovery {
   certificate_der: string
   application_uri: string
 }
+
+/** 这台采集器共用的客户端应用证书，DER 为 Base64 编码。 */
+export interface CollectClientCertificate {
+  subject: string
+  issuer: string
+  application_uri: string
+  not_valid_before: string
+  not_valid_after: string
+  sha256: string
+  certificate_der: string
+}

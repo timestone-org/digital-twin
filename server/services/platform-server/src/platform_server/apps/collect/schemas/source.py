@@ -33,6 +33,18 @@ from platform_server.apps.collect.schemas.common import (
 MAX_OPTIONS = 32
 
 
+class ClientCertificateOut(OutputModel):
+    """采集器共享的客户端公钥证书及其核验信息。"""
+
+    subject: str
+    issuer: str
+    application_uri: str
+    sha256: str
+    not_valid_before: Utc
+    not_valid_after: Utc
+    certificate_der: str
+
+
 class SourceRuntimeOut(OutputModel):
     """一个数据源此刻的采集运行态：collector 写、平台只读。
 

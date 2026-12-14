@@ -38,8 +38,15 @@ from collectwire import (
     TRACEPARENT_KEY,
     DataType,
 )
-from collectwire.commands import ACTION_DISCOVER_CERTIFICATE
-from collectwire.opcua import CertificateDiscoveryIn, CertificateDiscoveryOut
+from collectwire.commands import (
+    ACTION_DISCOVER_CERTIFICATE,
+    ACTION_READ_CLIENT_CERTIFICATE,
+)
+from collectwire.opcua import (
+    CertificateDiscoveryIn,
+    CertificateDiscoveryOut,
+    ClientCertificateReply,
+)
 from lib.errors import DependencyUnavailable
 from lib.logging import current_traceparent, get_logger
 from lib.utils.ids import uuid7
@@ -236,6 +243,23 @@ class CommandBus:
             return CertificateDiscoveryOut.model_validate(outcome.data)
         except ValidationError as error:
             raise CommandFailed("采集器返回的证书信息不完整") from error
+
+    async def read_client_certificate(self) -> ClientCertificateReply:
+        """向当前租约持有者请求已有的客户端公钥证书。"""
+        outcome = await self._call(
+            action=ACTION_READ_CLIENT_CERTIFICATE,
+            source_id=None,
+            timeout_s=self.command_timeout_s,
+            fields={},
+        )
+        if outcome.reason == REASON_UNKNOWN_ACTION:
+            raise CollectorUnreachable("当前采集器版本不支持查看客户端证书")
+        if not outcome.is_ok:
+            raise CommandFailed("无法读取客户端证书，请检查采集器的证书配置")
+        try:
+            return ClientCertificateReply.model_validate(outcome.data)
+        except ValidationError:
+            raise CommandFailed("采集器返回的客户端证书信息不完整") from None
 
     async def probe(
         self, source_id: uuid.UUID, *, timeout_s: float | None = None

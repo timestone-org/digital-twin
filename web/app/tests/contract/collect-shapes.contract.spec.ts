@@ -18,6 +18,7 @@ import type {
   CollectBrowseItem,
   CollectBrowseResult,
   CollectCertificateDiscovery,
+  CollectClientCertificate,
   CollectConnectivity,
   CollectHistoryAggregate,
   CollectHistoryBucket,
@@ -105,6 +106,15 @@ const SHAPES: Record<string, Record<string, true>> = {
     certificate_der: true,
     application_uri: true,
   } satisfies Keys<CollectCertificateDiscovery>,
+  ClientCertificateOut: {
+    subject: true,
+    issuer: true,
+    application_uri: true,
+    not_valid_before: true,
+    not_valid_after: true,
+    sha256: true,
+    certificate_der: true,
+  } satisfies Keys<CollectClientCertificate>,
 
   SourceOut: {
     id: true,

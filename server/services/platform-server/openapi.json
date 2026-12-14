@@ -1945,6 +1945,51 @@
         "title": "ApiResponse[CertificateDiscoveryOut]",
         "type": "object"
       },
+      "ApiResponse_ClientCertificateOut_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ClientCertificateOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "details": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/FieldErrorOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Details"
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          },
+          "trace_id": {
+            "default": "",
+            "title": "Trace Id",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[ClientCertificateOut]",
+        "type": "object"
+      },
       "ApiResponse_ColumnOut_": {
         "properties": {
           "code": {
@@ -10114,6 +10159,52 @@
           "type"
         ],
         "title": "ChromeKeyOut",
+        "type": "object"
+      },
+      "ClientCertificateOut": {
+        "description": "采集器共享的客户端公钥证书及其核验信息。",
+        "properties": {
+          "application_uri": {
+            "title": "Application Uri",
+            "type": "string"
+          },
+          "certificate_der": {
+            "title": "Certificate Der",
+            "type": "string"
+          },
+          "issuer": {
+            "title": "Issuer",
+            "type": "string"
+          },
+          "not_valid_after": {
+            "format": "date-time",
+            "title": "Not Valid After",
+            "type": "string"
+          },
+          "not_valid_before": {
+            "format": "date-time",
+            "title": "Not Valid Before",
+            "type": "string"
+          },
+          "sha256": {
+            "title": "Sha256",
+            "type": "string"
+          },
+          "subject": {
+            "title": "Subject",
+            "type": "string"
+          }
+        },
+        "required": [
+          "subject",
+          "issuer",
+          "application_uri",
+          "sha256",
+          "not_valid_before",
+          "not_valid_after",
+          "certificate_der"
+        ],
+        "title": "ClientCertificateOut",
         "type": "object"
       },
       "ColumnCreateIn": {
@@ -33950,6 +34041,62 @@
           }
         },
         "summary": "发现 OPC UA 端点公开证书",
+        "tags": [
+          "collect-source"
+        ]
+      }
+    },
+    "/api/v1/platform/collect-sources:read-client-certificate": {
+      "post": {
+        "description": "只读，未生成时 data 为 null。Args: response, context。",
+        "operationId": "get_client_certificate_api_v1_platform_collect_sources_read_client_certificate_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ClientCertificateOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "502": {
+            "description": "客户端证书读取或解析失败"
+          },
+          "503": {
+            "description": "采集器不可用或版本不支持"
+          }
+        },
+        "summary": "查看采集器 OPC UA 客户端公钥证书",
         "tags": [
           "collect-source"
         ]
