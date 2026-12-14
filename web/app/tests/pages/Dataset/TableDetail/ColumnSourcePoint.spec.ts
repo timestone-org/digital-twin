@@ -76,7 +76,7 @@ function render(nodeKey = '', nodeKeyError = '') {
 async function openPicker(wrapper: ReturnType<typeof render>): Promise<void> {
   await wrapper
     .findAll('button')
-    .find((one) => one.text().includes('挑点位'))
+    .find((one) => one.text().includes('选择点位'))
     ?.trigger('click')
   await flushPromises()
 }
@@ -99,7 +99,7 @@ describe('这一格只能挑', () => {
     const wrapper = render()
 
     expect(wrapper.find('.dt-point-ref__pick').exists()).toBe(true)
-    expect(wrapper.text()).toContain('还没挑点位')
+    expect(wrapper.text()).toContain('尚未选择点位')
   })
 
   it('已经绑过的原样摆出来，编辑时看得见自己绑的是谁', () => {
@@ -146,9 +146,9 @@ describe('这一格只能挑', () => {
   })
 
   it('错误文案落在这一格上，而不是弹成一句通用失败', () => {
-    const wrapper = render('', '请挑一个点位')
+    const wrapper = render('', '请选择点位')
 
-    expect(wrapper.text()).toContain('请挑一个点位')
+    expect(wrapper.text()).toContain('请选择点位')
   })
 })
 

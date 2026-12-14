@@ -186,7 +186,7 @@ describe('数组槽的行', () => {
     })
     const remove = wrapper
       .findAll('button')
-      .find((item) => item.attributes('aria-label') === '删除这一行')
+      .find((item) => item.attributes('aria-label') === '删除数据行')
 
     await remove?.trigger('click')
 
@@ -215,7 +215,7 @@ describe('行数跟着实体走（rowCounts）', () => {
 
     expect(buttons.some((item) => item.text().includes('新增一行'))).toBe(false)
     expect(
-      buttons.some((item) => item.attributes('aria-label') === '删除这一行'),
+      buttons.some((item) => item.attributes('aria-label') === '删除数据行'),
     ).toBe(false)
   })
 
@@ -231,7 +231,7 @@ describe('行数跟着实体走（rowCounts）', () => {
     expect(wrapper.text()).toContain('没有对应实体')
     const remove = wrapper
       .findAll('button')
-      .find((item) => item.attributes('aria-label') === '删除这一行')
+      .find((item) => item.attributes('aria-label') === '删除数据行')
     await remove?.trigger('click')
 
     // 能删的只有孤行，所以第一个删除键落在第 2 行上
@@ -250,7 +250,7 @@ describe('行数跟着实体走（rowCounts）', () => {
     ).toBe(false)
     // 槽内空行走行内空态：单行、不带图标，不把整个槽撑成一张空卡片
     const empty = wrapper.get('.dt-empty--inline')
-    expect(empty.text()).toContain('还没有可绑的行')
+    expect(empty.text()).toContain('暂无可绑定的数据行')
     expect(empty.find('svg').exists()).toBe(false)
   })
 })

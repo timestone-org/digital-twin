@@ -77,7 +77,7 @@ describe('PointRefField · 点位显示', () => {
     const wrapper = mount(PointRefField, { props: { nodeKey: '' } })
     await flushPromises()
 
-    expect(wrapper.text()).toContain('还没挑点位')
+    expect(wrapper.text()).toContain('尚未选择点位')
     expect(collect.listPoints).not.toHaveBeenCalled()
   })
 

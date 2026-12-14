@@ -51,7 +51,7 @@ function onPick(point: CollectPoint): void {
       label="点位"
       required
       :error="props.nodeKeyError"
-      hint="台账绑的是点位身份，与它背后跑的是哪个协议无关：采集里配了什么数据源，这里就挑得到它下面的点位。"
+      hint="请选择数据源和点位。台账按点位身份关联数据，支持不同采集协议。"
     >
       <template #default="{ id, describedby }">
         <PointRefField

@@ -102,8 +102,8 @@ describe('预检', () => {
       wrapper,
       'code,name,address,data_type\nnew,转速,holding:0:uint16,\nwrong,压力,input:1:float32,int\nold,,,float\nwide,宽值,holding:65534:float64,',
     )
-    expect(document.body.textContent).toContain('可导入 1 行')
-    expect(document.body.textContent).toContain('读不了 3 行')
+    expect(document.body.textContent).toContain('1 行通过字段校验')
+    expect(document.body.textContent).toContain('3 行未通过字段校验')
     expect(document.body.textContent).toContain('越过地址上限')
     const imported = vi.spyOn(collectApi, 'importPoints').mockResolvedValue({
       items: [],
@@ -123,28 +123,30 @@ describe('预检', () => {
     ])
   })
 
-  it('可导入的行数报出来', async () => {
+  it('显示通过字段校验的行数', async () => {
     const wrapper = await render()
     await select(wrapper, `${HEADER}\nt1,温度,ns=2;s=T1\nt2,压力,ns=2;s=P1`)
 
-    expect(document.body.textContent).toContain('可导入 2 行')
+    expect(document.body.textContent).toContain('2 行通过字段校验')
   })
 
-  it('读不了的行单独计数，并列出行号与原因', async () => {
+  it('未通过字段校验的行单独计数，并列出行号与原因', async () => {
     const wrapper = await render()
     await select(wrapper, `${HEADER}\n,缺编码,ns=2;s=T1\nt2,压力,ns=2;s=P1`)
 
     const text = document.body.textContent ?? ''
-    expect(text).toContain('读不了 1 行')
+    expect(text).toContain('1 行未通过字段校验')
     expect(text).toContain('第 1 行')
     expect(text).toContain('点位编码不能为空')
   })
 
-  it('⚠ 文件内撞码只能改文件——按钮直接禁掉，跳过开关救不了它', async () => {
+  it('文件内编码重复时区分字段校验与提交资格，并禁用导入按钮', async () => {
     const wrapper = await render()
     await select(wrapper, `${HEADER}\nt1,温度,ns=2;s=T1\nt1,温度二,ns=2;s=T2`)
 
-    expect(document.body.textContent).toContain('文件内重复 1 个')
+    expect(document.body.textContent).not.toContain('可导入 2 行')
+    expect(document.body.textContent).toContain('2 行通过字段校验')
+    expect(document.body.textContent).toContain('文件内重复编码 1 个')
     expect(bodyButton('导入')?.disabled).toBe(true)
   })
 
@@ -160,7 +162,7 @@ describe('预检', () => {
     await select(wrapper, `${HEADER}\nt1,温度,ns=2;s=T1\nt2,压力,ns=2;s=P1`)
 
     const text = document.body.textContent ?? ''
-    expect(text).toContain('编码已存在 1 个')
+    expect(text).toContain('已有点位编码 1 个')
     expect(bodyButton('导入 2 个点位')).toBeDefined()
     expect(text).toContain('空白字段保留原值')
     wrapper.findComponent(DtSwitch).vm.$emit('update:modelValue', true)
@@ -191,7 +193,7 @@ describe('预检', () => {
     await select(wrapper, `${HEADER}\nt2,压力,ns=2;s=P1`)
 
     expect(list).toHaveBeenCalledTimes(2)
-    expect(document.body.textContent).toContain('编码已存在 1 个')
+    expect(document.body.textContent).toContain('已有点位编码 1 个')
   })
 
   it('已有编码取不到时如实说，不假装预检过了', async () => {
@@ -204,7 +206,7 @@ describe('预检', () => {
     await flushPromises()
     await select(wrapper, `${HEADER}\nt1,温度,ns=2;s=T1`)
 
-    expect(document.body.textContent).toContain('取不到已有点位')
+    expect(document.body.textContent).toContain('已有点位加载失败')
     expect(bodyButton('导入')?.disabled).toBe(true)
   })
 
@@ -285,7 +287,7 @@ describe('提交', () => {
   it('只有编码的已有点位可以导入，新点位缺少必填项单独报错', async () => {
     const wrapper = await render([point('t1')])
     await select(wrapper, '点位编码\nt1\nnew')
-    expect(document.body.textContent).toContain('可导入 1 行')
+    expect(document.body.textContent).toContain('1 行通过字段校验')
     expect(document.body.textContent).toContain(
       '新增点位的名称、寻址串不能为空',
     )
@@ -309,7 +311,7 @@ describe('提交', () => {
       wrapper,
       `${HEADER}\n${code},压力泵频率,${createdPoint.address}`,
     )
-    expect(document.body.textContent).toContain('可导入 1 行')
+    expect(document.body.textContent).toContain('1 行通过字段校验')
     expect(document.body.textContent).not.toContain('只能用字母')
     expect(bodyButton('导入 1 个点位')?.disabled).toBe(false)
     bodyButton('导入')?.click()
@@ -362,7 +364,7 @@ describe('提交', () => {
     bodyButton('导入')?.click()
     await flushPromises()
 
-    expect(document.body.textContent).toContain('没有被现场确认过')
+    expect(document.body.textContent).toContain('未能完成现场验证')
   })
 
   it('⚠ 整批被拒时列出这一批的编码，用户才回得去文件里找', async () => {

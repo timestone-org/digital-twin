@@ -211,7 +211,7 @@ function bindingOf(fieldKey: string): BindingPayload | null {
         <DtEmpty
           v-if="section.spec.isArray && section.groups.length === 0"
           size="inline"
-          title="还没有可绑的行。"
+          title="暂无可绑定的数据行"
         />
 
         <div
@@ -244,7 +244,7 @@ function bindingOf(fieldKey: string): BindingPayload | null {
               variant="ghost"
               intent="danger"
               icon="trash"
-              aria-label="删除这一行"
+              aria-label="删除数据行"
               @click="emit('removeRow', section.spec.key, group.rowIndex ?? 0)"
             />
           </div>

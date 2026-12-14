@@ -130,7 +130,7 @@ describe('本表的列', () => {
   })
 
   it('一列都没有时说一句，而不是留一片空白', () => {
-    expect(open({ columns: [] }).text()).toContain('这张台账还没有别的列')
+    expect(open({ columns: [] }).text()).toContain('当前台账暂无其他可引用的列')
   })
 })
 

@@ -154,14 +154,14 @@ async function submit(): Promise<void> {
       </div>
 
       <p class="m-0 text-xs text-text-secondary">
-        模板是带 BOM 的 UTF-8 CSV，Excel 双击即可打开；改完仍另存为 CSV。
-        必填列：{{ REQUIRED_LABELS }}；新增点位还需名称和寻址串。
-        同一数据源下编码相同的点位会更新已填写的信息，留空保留原值；0
-        和“否”正常更新。
+        导入模板使用带 BOM 的 UTF-8 编码。使用 Excel 编辑后，请保存为 CSV 格式。
+        {{ REQUIRED_LABELS }}为必填项。新增点位还需填写名称和寻址串。
+        同一数据源中已存在相同编码时，仅更新已填写的字段。留空时保留原值，0
+        和「否」均为有效值。
       </p>
 
       <DtNotice v-if="scanError" intent="warning" icon="alert-triangle">
-        取不到已有点位（{{
+        已有点位加载失败（{{
           scanError
         }}），暂无法完成导入预检，请重新打开弹窗重试。
       </DtNotice>
@@ -172,23 +172,23 @@ async function submit(): Promise<void> {
 
       <template v-if="parsed && !parsed.fatal">
         <div class="flex flex-wrap items-center gap-2 text-sm">
-          <DtTag intent="success">可导入 {{ goodCount }} 行</DtTag>
+          <DtTag intent="success">{{ goodCount }} 行通过字段校验</DtTag>
           <DtTag v-if="errorRows.length > 0" intent="danger">
-            读不了 {{ errorRows.length }} 行
+            {{ errorRows.length }} 行未通过字段校验
           </DtTag>
           <DtTag v-if="conflicting.length > 0" intent="warning">
-            编码已存在 {{ conflicting.length }} 个
+            已有点位编码 {{ conflicting.length }} 个
           </DtTag>
           <DtTag v-if="duplicated.length > 0" intent="danger">
-            文件内重复 {{ duplicated.length }} 个
+            文件内重复编码 {{ duplicated.length }} 个
           </DtTag>
         </div>
 
         <DtNotice v-if="isBlocked" intent="danger" icon="alert-triangle">
-          文件里有重复的点位编码（{{ duplicated.slice(0, 5).join('、')
+          文件中包含重复的点位编码（{{ duplicated.slice(0, 5).join('、')
           }}{{
             duplicated.length > 5 ? ' 等' : ''
-          }}）。同一个数据源下编码必须唯一，请先在文件里改掉再导入。
+          }}）。同一数据源内的点位编码必须唯一，请修正重复编码后重新导入。
         </DtNotice>
 
         <DtSwitch
@@ -210,7 +210,7 @@ async function submit(): Promise<void> {
           <DtTable
             :columns="ERROR_COLUMNS"
             :rows="errorRows"
-            caption="读不了的行"
+            caption="未通过字段校验的行"
           >
             <template #cell-line="{ row }">第 {{ row.line }} 行</template>
             <template #cell-error="{ row }">{{ row.error }}</template>
@@ -233,8 +233,8 @@ async function submit(): Promise<void> {
           已新增 {{ outcome.created }} 个点位，更新
           {{ outcome.updated }} 个，未改动 {{ outcome.unchanged }} 个。
           <template v-if="outcome.unverified > 0">
-            其中 {{ outcome.unverified }} 条寻址串没有被现场确认过（采集侧当时
-            没有活会话或超时），它们会照常下发，但是否真读得到要看运行态。
+            其中 {{ outcome.unverified }} 条寻址串未能完成现场验证，原因可能是
+            采集会话未建立或验证超时。配置仍会下发，请在采集运行后核对实际读数。
           </template>
         </DtNotice>
         <DtNotice

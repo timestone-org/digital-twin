@@ -6,7 +6,7 @@
  * ⚠ 五种来源**逐档显式列出**，末尾那一档是「没有认出的来源」而不是某一种来源：
  * 用 `v-else` 兜底的话，再加一种来源会安静地画成上一种的表单，
  * 用户填得完、也存得下，只是存的是另一种来源的字段。契约测试逐档钉死。
- * ⚠ 取点间隔与折算只适用于点位历史；台账时区仅用于自然日边界。
+ * ⚠ 聚合间隔与聚合方式只适用于点位历史；台账时区仅用于自然日边界。
  * ⚠ 前两项的说法与趋势分析页逐字一致：同一件事在两个页面上长得不一样，用户
  * 会以为它们是两回事。
  */
@@ -357,33 +357,34 @@ function writeDataset(
       <PointRefField :node-key="archiveNodeKey" @pick="emit('pick')" />
       <div class="dt-config-grid">
         <DtInput
-          label="相对窗"
-          help="向过去取数的时长，例如 1h 或 7d。"
+          label="相对时间范围"
+          help="从当前时间向前查询的时长。例如 1h 或 7d 分别表示最近 1 小时或 7 天。"
           :model-value="window"
           size="sm"
           placeholder="1h"
           @update:model-value="writeWindow"
         />
         <DtSelect
-          label="取点间隔"
+          label="聚合间隔"
+          help="每个数据点对应的时间段。间隔越短，曲线保留的细节越多。可选间隔取决于查询时间范围。"
           :model-value="bucketValue"
           :options="bucketOptions"
           size="sm"
-          aria-label="取点间隔"
+          aria-label="聚合间隔"
           @update:model-value="writeInterval"
         />
         <DtSelect
-          label="折算"
-          help="将同一时间桶里的样本按所选方法聚合。"
+          label="聚合方式"
+          help="将同一时间段内的多条读数汇总为一个值。例如选择平均值时，每个点表示该时段的平均读数。"
           :model-value="aggregateValue"
           :options="AGGREGATE_OPTIONS"
           size="sm"
-          aria-label="折算"
+          aria-label="聚合方式"
           @update:model-value="writeAggregate"
         />
         <DtInput
           label="分桶时区"
-          help="日级分桶时应与日历热力模块的「时区」保持一致；留空时跟随服务端缺省。"
+          help="按天汇总时，此时区决定每天的起止时间。请与日历热力模块的「时区」保持一致。留空时使用服务端默认时区。"
           :error="archiveTimezoneError"
           :model-value="archiveTimezone"
           size="sm"
@@ -398,7 +399,7 @@ function writeDataset(
       <DatasetRefField :dataset-key="datasetKey" @pick="writeDatasetKey" />
       <div class="dt-config-grid">
         <DtInput
-          label="相对窗"
+          label="相对时间范围"
           help="可输入 1h、7d 或 today。today 从指定时区的当日零点开始取数。"
           :model-value="window"
           size="sm"

@@ -67,7 +67,7 @@ const parts = computed(() => {
       <span class="dt-point-ref__code">{{ parts.code }}</span>
     </span>
     <span v-else class="dt-point-ref__value dt-point-ref__value--empty">
-      还没挑点位
+      尚未选择点位
     </span>
     <DtButton
       :id="props.controlId"
@@ -78,7 +78,7 @@ const parts = computed(() => {
       :aria-describedby="props.describedby"
       @click="emit('pick')"
     >
-      挑点位
+      选择点位
     </DtButton>
   </div>
 </template>
