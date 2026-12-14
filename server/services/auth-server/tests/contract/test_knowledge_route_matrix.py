@@ -1,6 +1,6 @@
 """闸 1 对 `/api/v1/knowledge` 的判定钉死。
 
-knowledge-server 的端点定义在另一个代码单元里，auth-server 看不见它的路由表，
+ai-server 的端点定义在另一个代码单元里，auth-server 看不见它的路由表，
 因此这里按**文档化的端点清单**逐条断言（同 `test_realtime_route_matrix.py`）。
 
 ⚠ 这一段守的核心是语音输入那条 WS **带** `knowledge:use`——与 realtime 的 WS
