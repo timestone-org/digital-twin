@@ -17,6 +17,7 @@ from ai_assistant.apps.chat.models import (
     ChatSession,
     ChatStep,
 )
+from ai_assistant.runtime_params_store import AssistantRuntimeParamChange
 from ai_assistant.settings import DB_SCHEMA
 
 
@@ -94,6 +95,17 @@ def test_closed_sets_are_spelled_the_same_way_in_sql() -> None:
     assert sql_values(MESSAGE_ROLES) == "'user', 'assistant', 'tool'"
     assert sql_values(STEP_KINDS) == "'model', 'server_tool', 'client_tool'"
     assert sql_values(STEP_STATES).startswith("'running'")
+
+
+def test_runtime_params_table_matches_migration() -> None:
+    table = AssistantRuntimeParamChange.__table__
+    assert table.schema == DB_SCHEMA
+    assert {column.name for column in table.columns} == {
+        "revision",
+        "overrides",
+        "actor_id",
+        "created_at",
+    }
 
 
 def test_the_waiting_state_exists_because_resume_may_land_elsewhere() -> None:
