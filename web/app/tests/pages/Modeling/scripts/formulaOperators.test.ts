@@ -318,8 +318,8 @@ describe('取数与对齐', () => {
   it('取数那一条点破丢的是更早那一批', () => {
     const spec = pick('ledger_source', 'window', EMPTY)
 
-    expect(spec.notes.join('')).toContain('更早')
-    expect(spec.fallback).toContain('没有记下这个参数')
+    expect(spec.notes.join('')).toContain('较早的记录会被截断')
+    expect(spec.fallback).toContain('未记录该参数')
   })
 
   it('容差同时印毫秒与秒，用户配的是毫秒、读的是秒', () => {
@@ -332,7 +332,7 @@ describe('取数与对齐', () => {
   it('left 档说清配不上的右侧是空不是 0', () => {
     const spec = pick('ledger_join', 'match', contextOf([], { how: 'left' }))
 
-    expect(spec.notes.join('')).toContain('整排是空')
+    expect(spec.notes.join('')).toContain('右表对应列留空')
   })
 })
 
@@ -349,8 +349,8 @@ describe('预处理那六个', () => {
       contextOf([], { on_error: 'error' }),
     )
 
-    expect(coerce.notes.join('')).toContain('变成空值')
-    expect(error.notes.join('')).toContain('整步报错')
+    expect(coerce.notes.join('')).toContain('设为空值')
+    expect(error.notes.join('')).toContain('整个步骤将报错并停止')
   })
 
   it.each(['col', 'column'])(
@@ -384,14 +384,14 @@ describe('预处理那六个', () => {
   it('比较档点破空值一律丢弃，不当 0 参与比较', () => {
     const spec = pick('filter_rows', 'keep', contextOf([], { op: 'gte' }))
 
-    expect(spec.notes.join('')).toContain('不拿它当 0 去比')
+    expect(spec.notes.join('')).toContain('空值不按零参与比较')
   })
 
   it('is_blank 档不摆比较式，也不说空值被丢', () => {
     const spec = pick('filter_rows', 'keep', contextOf([], { op: 'is_blank' }))
 
     expect(spec.filled).toBeNull()
-    expect(spec.notes.join('')).not.toContain('不拿它当 0 去比')
+    expect(spec.notes.join('')).not.toContain('空值不按零参与比较')
   })
 
   // ⚠ 时区偏移界面拿不到，只能从 axis 块里取：按 UTC 切一天在东八区会整体偏
@@ -406,7 +406,7 @@ describe('预处理那六个', () => {
   it('没有时间轴块时说清是块里没有，不是参数没配', () => {
     const spec = pick('resample', 'bucket', EMPTY)
 
-    expect(spec.fallback).toContain('讲解里没有这一块')
+    expect(spec.fallback).toContain('摘要缺少相应统计信息')
   })
 
   it('填充值按列代进去，且点破它只在训练行上学', () => {
@@ -415,7 +415,7 @@ describe('预处理那六个', () => {
     expect(filledOf('fill_missing', 'fill', context)).toContain('温度')
     expect(filledOf('fill_missing', 'fill', context)).toContain('23.9375')
     expect(pick('fill_missing', 'fill', context).notes.join('')).toContain(
-      '训练行',
+      '仅使用训练样本',
     )
   })
 
@@ -469,7 +469,7 @@ describe('造特征那七个', () => {
   it('标准化必带那条「均值不会正好是 0」的口径', () => {
     const spec = pick('standardize', 'scale', contextOf([SCALE_FITS]))
 
-    expect(spec.notes.join('')).toContain('均值不会正好是 0')
+    expect(spec.notes.join('')).toContain('全列均值可能不为 0')
   })
 
   it('独热把真造出来的那几个列名摆出来', () => {
@@ -492,7 +492,7 @@ describe('造特征那七个', () => {
     const context = contextOf([SELECT_RANK], { method: 'variance' })
 
     expect(pick('select_feature', 'score', context).notes.join('')).toContain(
-      '单位大',
+      '计量单位',
     )
   })
 
@@ -500,7 +500,7 @@ describe('造特征那七个', () => {
     const context = contextOf([SELECT_RANK], { method: 'correlation' })
 
     expect(pick('select_feature', 'score', context).notes.join('')).toContain(
-      '两边都非空',
+      '两列均非空',
     )
   })
 
@@ -532,7 +532,7 @@ describe('造特征那七个', () => {
 
     expect(filledOf('time_feature', 'parts', context)).toContain('UTC+8')
     expect(pick('time_feature', 'parts', context).notes.join('')).toContain(
-      '差一个时区',
+      '业务时区设置不正确',
     )
   })
 
@@ -548,9 +548,9 @@ describe('造特征那七个', () => {
   it('滞后档三条告警一条不少', () => {
     const spec = pick('lag_feature', 'shift', contextOf([], { lags: [1] }))
 
-    expect(spec.notes.join('')).toContain('行序')
-    expect(spec.notes.join('')).toContain('历史上是 0')
-    expect(spec.notes.join('')).toContain('上不了线')
+    expect(spec.notes.join('')).toContain('按行顺序计算')
+    expect(spec.notes.join('')).toContain('不补零')
+    expect(spec.notes.join('')).toContain('模型无法部署')
   })
 
   it('滚动档把窗口代成「当前行 + 前几行」', () => {
@@ -566,7 +566,7 @@ describe('造特征那七个', () => {
     const context = contextOf([], { window: 3 })
 
     expect(pick('rolling_feature', 'window', context).notes.join('')).toContain(
-      '逐行不同',
+      '有效样本数 m_i 可能不同',
     )
   })
 })
@@ -631,8 +631,8 @@ describe('评估那五个', () => {
     const spec = pick('classification_metrics', 'confusion', EMPTY)
 
     expect(spec.isOpen).toBe(true)
-    expect(spec.fallback).toContain('一次都没判成正类')
-    expect(spec.fallback).toContain('一次都没出现')
+    expect(spec.fallback).toContain('没有预测为正类的样本')
+    expect(spec.fallback).toContain('没有实际正类样本')
   })
 
   it('残差统计把偏均值与离散度代进去，并点破总体口径', () => {
@@ -693,7 +693,7 @@ describe('评估那五个', () => {
     )
 
     expect(spec.filled).toBeNull()
-    expect(spec.fallback).toContain('没有这一块')
+    expect(spec.fallback).toContain('摘要缺少相应统计信息')
   })
 })
 
@@ -768,7 +768,7 @@ describe('退化分支：读不出来就不编', () => {
     const spec = pick('fill_missing', 'fill', contextOf([bare]))
 
     expect(spec.filled).toBeNull()
-    expect(spec.fallback).toContain('没有这一块')
+    expect(spec.fallback).toContain('摘要缺少相应统计信息')
   })
 
   it('类目一个都没数出来时不摆列名', () => {
@@ -843,14 +843,14 @@ describe('退化分支：读不出来就不编', () => {
     }
     const spec = pick('time_feature', 'parts', contextOf([axis]))
 
-    expect(spec.notes.join('')).toContain('按配置那几档')
+    expect(spec.notes.join('')).toContain('本次提取的时间特征')
     expect(formulaText(spec.filled ?? [])).toContain('UTC-5')
   })
 
   it('没配滞后档时代不进，说的是参数没记下', () => {
     const spec = pick('lag_feature', 'shift', EMPTY)
 
-    expect(spec.fallback).toContain('没有记下这个参数')
+    expect(spec.fallback).toContain('未记录该参数')
   })
 
   it('滞后档没有重复时不多说一句「配了几档」', () => {

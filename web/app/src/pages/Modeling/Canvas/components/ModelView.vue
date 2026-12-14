@@ -96,7 +96,7 @@ const SERVING = computed(() => {
       text: '可上线：模型存成一份二进制产物，发布时核产物在不在',
     }
   }
-  return { intent: 'neutral' as const, text: '这一步不产出可上线的模型' }
+  return { intent: 'neutral' as const, text: '当前步骤不生成可发布的模型' }
 })
 
 /** 按权重绝对值从大到小排——用户想知道的是「哪几列说了算」。 */
@@ -146,14 +146,14 @@ const bars = computed(() =>
       {{
         props.preview.task === 'rule_calculation'
           ? '规则摘要已截断；完整规则保留在封存版本中。'
-          : '这一步的结果摘要太大，拟合参数没有一起带回来；模型本身是训好的。'
+          : '结果摘要超出容量上限，未包含拟合参数。模型训练已完成。'
       }}
     </DtNotice>
     <DtNotice v-else-if="!props.preview.isFitted" intent="warning">
       {{
         props.preview.task === 'rule_calculation'
-          ? '这一步尚未生成规则模型，下游用不了'
-          : '这一步还没有训练出模型，下游用不了'
+          ? '尚未生成规则模型，下游步骤暂不可用。'
+          : '尚未训练出模型，下游步骤暂不可用。'
       }}
     </DtNotice>
     <dl class="dt-ml-model__facts">

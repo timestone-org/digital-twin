@@ -167,7 +167,7 @@ describe('退化', () => {
 
     expect(wrapper.findAllComponents(DtCard)).toHaveLength(MAX_STAT_CARDS)
     expect(wrapper.find('.dt-ml-stats__more').text()).toBe(
-      '只列了前 8 项，共 11 项',
+      '共 11 项，仅显示前 8 项',
     )
   })
 

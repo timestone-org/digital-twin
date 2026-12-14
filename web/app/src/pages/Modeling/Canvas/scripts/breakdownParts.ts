@@ -286,7 +286,7 @@ export function buildBreakdown(payload: Item, tier: number): BreakdownView {
     capNote:
       scale.items.length < MAX_BREAKDOWN_ITEMS
         ? ''
-        : `项数顶到了上限 ${MAX_BREAKDOWN_ITEMS} 项，后端可能还截掉了没列出来的那些`,
+        : `已达到 ${MAX_BREAKDOWN_ITEMS} 项的展示上限，部分结果可能未包含在摘要中。`,
     summary: isEmpty
       ? ''
       : isCards

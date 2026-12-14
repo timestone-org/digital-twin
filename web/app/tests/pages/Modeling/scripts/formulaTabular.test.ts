@@ -33,7 +33,7 @@ it.each([
   expect(value.symbolic.length).toBeGreaterThan(0)
   expect(value.notes.length).toBeGreaterThan(0)
   expect(value.filled).toBeNull()
-  expect(value.fallback).toContain('没有记下这个参数')
+  expect(value.fallback).toContain('未记录该参数')
   expect(value.isOpen).toBe(false)
 })
 it('去重、排序、抽样说明真实行序与取整口径', () => {

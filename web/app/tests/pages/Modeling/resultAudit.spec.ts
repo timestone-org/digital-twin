@@ -65,7 +65,7 @@ describe('模型生成与发布状态', () => {
         },
       },
     })
-    expect(wrapper.text()).toContain('还没有训练出模型')
+    expect(wrapper.text()).toContain('尚未训练出模型')
     expect(wrapper.text()).not.toContain('可上线')
   })
 })

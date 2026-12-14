@@ -22,10 +22,10 @@ function isRunnable(
   page: ReturnType<typeof useCanvasPage>,
   toast: ReturnType<typeof useToast>,
 ): boolean {
-  if (outcome === 'aborted') toast.info('校验期间图又改过了，请再点一次')
+  if (outcome === 'aborted') toast.info('校验期间画布已发生变化，请重新校验。')
   if (outcome === 'invalid')
     toast.warning(
-      page.issueViews.value[0]?.message ?? '流水线还有问题，先改好再运行',
+      page.issueViews.value[0]?.message ?? '工作流校验未通过，请修正后再运行。',
     )
   return outcome === 'valid'
 }

@@ -118,13 +118,13 @@ export function verdictOf(
   const source = contractOf(graph, operators, out)
   const target = contractOf(graph, operators, into)
   if (source === null || target === null) {
-    return { ok: false, reason: '这个接点不存在' }
+    return { ok: false, reason: '指定端口不存在' }
   }
   if (source !== target) {
-    return { ok: false, reason: '这两个口的数据类型对不上' }
+    return { ok: false, reason: '两个端口的数据契约不匹配' }
   }
   if (isTaken(graph, into)) {
-    return { ok: false, reason: '这个入口已经接了一条线' }
+    return { ok: false, reason: '当前输入端口已有连线' }
   }
   if (reaches(graph, into.node, out.node)) {
     return { ok: false, reason: '这样连会绕成一个环' }

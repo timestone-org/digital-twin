@@ -122,7 +122,7 @@ describe('按列汇总配置', () => {
     const wrapper = mount(ColumnAggregations, {
       props: { ...props, columns: [] },
     })
-    expect(wrapper.text()).toContain('上游没有这一列')
+    expect(wrapper.text()).toContain('上游未提供此列')
     wrapper.findComponent(DtSelect).vm.$emit('update:modelValue', '')
     expect(wrapper.emitted('update:modelValue')).toEqual([[{}]])
     wrapper.unmount()

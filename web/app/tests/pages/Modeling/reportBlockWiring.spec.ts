@@ -344,7 +344,7 @@ describe('降档留痕摆在块流里', () => {
     expect(marks).toHaveLength(2)
     expect(marks[0]?.attributes('data-zone')).toBe('step')
     expect(marks[1]?.text()).toContain('载荷热力')
-    expect(marks[1]?.text()).toContain('本来还有几块')
+    expect(marks[1]?.text()).toContain('部分结果未随摘要保存')
   })
 
   it('降到最后一档时后端那句说明也印出来', () => {

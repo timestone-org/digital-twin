@@ -87,7 +87,7 @@ describe('配置边界', () => {
       required: ['value'],
     })[0]
     if (required === undefined) throw new Error('字段不存在')
-    expect(configError(required, '')).toContain('必须')
+    expect(configError(required, '')).toContain('必填项')
     expect(configError(field({ type: 'boolean' }), false)).toBe('')
     expect(configError(field({ type: 'string' }), '内容')).toBe('')
   })

@@ -119,7 +119,7 @@ describe('散点画幅：抽样', () => {
 
     expect(view.summary).toContain('共 500 个点')
     expect(view.summary).toContain('横轴 0 ~ 599')
-    expect(view.sampledNote).toContain('原 600 个')
+    expect(view.sampledNote).toContain('共 600 个数据点')
   })
 
   it('没超上限时不写抽样那行字', () => {

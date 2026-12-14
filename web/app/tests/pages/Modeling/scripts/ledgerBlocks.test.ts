@@ -354,7 +354,7 @@ describe('格子的账', () => {
   })
 
   it('两端都没有时说清是因为这一列不是数值，不印一段空区间', () => {
-    expect(rangeText(null, null)).toBe('没有区间（这一列不是数值）')
+    expect(rangeText(null, null)).toBe('非数值列无取值区间')
   })
 
   it('只有一端时另一端印成「—」', () => {

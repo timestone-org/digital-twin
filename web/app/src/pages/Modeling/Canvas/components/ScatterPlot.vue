@@ -61,7 +61,9 @@ const view = computed(() =>
 <template>
   <figure class="dt-ml-scatter">
     <figcaption v-if="props.caption">{{ props.caption }}</figcaption>
-    <p v-if="view.isBlank" class="dt-ml-scatter__blank">这一步没有可画的点</p>
+    <p v-if="view.isBlank" class="dt-ml-scatter__blank">
+      当前步骤暂无可展示的散点数据
+    </p>
     <svg
       v-else
       :viewBox="view.viewBox"

@@ -78,7 +78,7 @@ const funnelCut = computed(() => {
   // ⚠ 比的是带回来的那几条，不是画出来的：名字读不出来的那一级不画，但它带回来了
   const listed = counts.value.funnel.length
   if (total <= listed) return ''
-  return `逐级账共 ${total} 级，这里只列了前 ${listed} 级，后面的几级没有带出来`
+  return `共 ${total} 个阶段，当前仅显示前 ${listed} 个阶段。`
 })
 
 const blameCut = computed(() =>
@@ -109,7 +109,7 @@ const blameCut = computed(() =>
       <dd>{{ ratios.actual }}</dd>
     </dl>
     <p v-if="ratios?.isApart" class="dt-ml-rows__apart">
-      两个数不一样，实际达成的才是这一步真给出去的
+      两项数值存在差异，请以当前步骤的实际输出为准。
     </p>
     <div v-for="group in groups" :key="group.unit" class="dt-ml-rows__part">
       <p class="dt-ml-rows__label">{{ groupLabel(group) }}</p>

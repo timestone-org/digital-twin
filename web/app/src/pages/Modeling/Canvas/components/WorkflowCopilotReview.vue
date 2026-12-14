@@ -60,7 +60,7 @@ const labels: Record<WorkflowCopilotChange['kind'], string> = {
         >
       </header>
       <p v-if="proposal === null" class="copilot-review__guide">
-        算子、参数与连线的变更会在这里列出，确认后应用到画布。
+        请核对算子、参数和连线的变更，确认后再应用到画布。
       </p>
       <template v-else>
         <p class="copilot-review__summary">{{ proposal.summary }}</p>

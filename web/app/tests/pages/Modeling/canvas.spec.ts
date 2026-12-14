@@ -848,7 +848,7 @@ describe('参数面板', () => {
     expect(
       wrapper.get('.dt-ml-form').findComponent(DtSelect).props('options'),
     ).toEqual([
-      { value: 'gone_table', label: 'gone_table（清单里没有这张台账）' },
+      { value: 'gone_table', label: 'gone_table（未在台账列表中找到）' },
       { value: 'energy_log', label: '能耗台账（energy_log）' },
     ])
   })
@@ -863,7 +863,7 @@ describe('参数面板', () => {
     await openConfig(wrapper)
 
     expect(wrapper.text()).not.toContain('dataset:view')
-    expect(wrapper.text()).toContain('没拉到台账清单')
+    expect(wrapper.text()).toContain('台账列表加载失败')
 
     listTables.mockResolvedValue(
       tablePage([{ id: 't1', code: 'energy_log', name: '能耗台账' }]),
@@ -1186,7 +1186,7 @@ describe('运行前那次校验被边改边校验顶掉', () => {
       await vi.advanceTimersByTimeAsync(0)
 
       expect(toast.warning).not.toHaveBeenCalledWith(
-        '流水线还有问题，先改好再运行',
+        '工作流校验未通过，请修正后再运行。',
       )
     } finally {
       vi.useRealTimers()
@@ -1486,7 +1486,7 @@ describe('运行结束之后', () => {
     const wrapper = open()
     await flushPromises()
 
-    expect(wrapper.text()).toContain('自动发布没有成功')
+    expect(wrapper.text()).toContain('自动发布失败')
     expect(wrapper.text()).toContain('模型输入输出签名已改变')
   })
 
@@ -1522,7 +1522,7 @@ describe('运行结束之后', () => {
     await flushPromises()
 
     expect(workflow.deployModelingRun).toHaveBeenCalledOnce()
-    expect(wrapper.text()).not.toContain('自动发布没有成功')
+    expect(wrapper.text()).not.toContain('自动发布失败')
   })
 
   it('改名框里输入法回车上屏不会把弹窗提交掉', async () => {

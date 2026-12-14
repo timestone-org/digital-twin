@@ -96,8 +96,8 @@ describe('矩阵画出来的内容', () => {
     expect(text).toContain('0.75')
     // ⚠ 比率不换算成百分数：乘 100 会把 0.923077 推进定点档，印成 92.3077%
     expect(text).not.toContain('%')
-    expect(text).toContain('判成这一类')
-    expect(text).toContain('共 18 行，判对 14 行，准确率 0.7778')
+    expect(text).toContain('预测样本数')
+    expect(text).toContain('共 18 个样本，正确分类 14 个，准确率 0.7778')
   })
 
   it('表头是列出来的类目，走 DtTable 而不是手写表格', () => {
@@ -106,7 +106,7 @@ describe('矩阵画出来的内容', () => {
     })
 
     expect(wrapper.findAll('th').map((head) => head.text())).toEqual([
-      '真实＼判成',
+      '实际＼预测',
       '低',
       '高',
       '召回率',
@@ -142,7 +142,7 @@ describe('矩阵画出来的内容', () => {
     const first = wrapper.find('.dt-ml-matrix__cell--miss')
 
     expect(first.attributes('title')).toBe(
-      '真实「0」判成「1」：3 行，占这一行 0.375',
+      '实际为「0」、预测为「1」的样本共 3 个，占该实际类别的 0.375',
     )
   })
 })
@@ -267,7 +267,7 @@ describe('颜色不作唯一编码', () => {
     })
 
     expect(wrapper.find('.dt-ml-matrix__keys').text()).toContain(
-      '最深的一格 500 行',
+      '单个单元格最多为 500 个样本',
     )
   })
 
@@ -282,9 +282,7 @@ describe('颜色不作唯一编码', () => {
       },
     })
 
-    expect(wrapper.find('.dt-ml-matrix__keys').text()).toContain(
-      '这一次一格都没判错',
-    )
+    expect(wrapper.find('.dt-ml-matrix__keys').text()).toContain('本次分类无误')
     expect(wrapper.findAll('.is-striped')).toHaveLength(0)
   })
 
@@ -315,7 +313,7 @@ describe('退化的那些档', () => {
     })
 
     expect(heatTexts(wrapper)).toEqual(['7'])
-    expect(wrapper.text()).toContain('共 7 行，判对 7 行，准确率 1')
+    expect(wrapper.text()).toContain('共 7 个样本，正确分类 7 个，准确率 1')
   })
 
   it('20×20 的上限照画', () => {
@@ -346,7 +344,7 @@ describe('退化的那些档', () => {
 
     expect(wrapper.find('.dt-table').exists()).toBe(false)
     expect(wrapper.find('.dt-ml-matrix__note').text()).toBe(
-      '类别有 21 个，超过 20 个的上限，混淆矩阵画不下',
+      '类别数为 21，超过 20 类的显示上限，无法绘制混淆矩阵。',
     )
     expect(wrapper.text()).toContain('准确率')
   })
@@ -372,7 +370,7 @@ describe('退化的那些档', () => {
     })
 
     expect(heatTexts(wrapper)).toEqual(['0', '0', '0', '0'])
-    expect(wrapper.text()).toContain('这份测试集里一行都没有，准确率无定义')
+    expect(wrapper.text()).toContain('测试集为空，准确率无定义。')
     expect(wrapper.text()).toContain('—')
   })
 
@@ -391,7 +389,7 @@ describe('退化的那些档', () => {
       .map((cell) => cell.text())
 
     expect(recalls).toContain('—')
-    expect(wrapper.text()).toContain('共 10 行，判对 6 行，准确率 0.6')
+    expect(wrapper.text()).toContain('共 10 个样本，正确分类 6 个，准确率 0.6')
   })
 
   it('维度对不上时不画格子，把话说清楚', () => {
@@ -400,7 +398,7 @@ describe('退化的那些档', () => {
     })
 
     expect(wrapper.find('.dt-table').exists()).toBe(false)
-    expect(wrapper.find('.dt-ml-matrix__note').text()).toContain('对不上')
+    expect(wrapper.find('.dt-ml-matrix__note').text()).toContain('数量不一致')
   })
 
   it('类名极长时行头截断的口径是 8rem', () => {

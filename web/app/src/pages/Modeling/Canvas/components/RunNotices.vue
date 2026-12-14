@@ -31,10 +31,10 @@ watch(
   <PageWarning
     v-if="props.staleReason"
     title="运行状态可能已过期"
-    :message="`读不到运行状态了：${props.staleReason}。当前显示上一次读取的结果。`"
+    :message="`无法获取最新运行状态。${props.staleReason}。当前显示上次读取的结果。`"
   />
   <DtNotice v-if="props.run?.publication_status === 'failed'" intent="danger">
-    模型训练成功，但自动发布没有成功：{{
+    模型训练已完成，自动发布失败：{{
       props.run.publication_error || '原因未知'
     }}。可点右上角「发布本次模型」重新发布。
   </DtNotice>

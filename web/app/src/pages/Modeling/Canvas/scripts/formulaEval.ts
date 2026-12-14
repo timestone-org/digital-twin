@@ -173,7 +173,7 @@ function confusionFormula(context: FormulaContext): FormulaSpec {
     // ⚠ 两种分母为 0 要分得开：一次都没判成正类（P 的分母为 0）与正类一次都
     // 没出现过（R 的分母为 0），前者调阈值、后者换测试集
     fallback: blind
-      ? '这一屏有指标是无定义的：一次都没判成正类时精确率的分母是 0，正类在这份测试集里一次都没出现时召回率的分母是 0'
+      ? '部分分类指标无定义。没有预测为正类的样本时，精确率的分母为 0。没有实际正类样本时，召回率的分母为 0。'
       : null,
     isOpen: blind,
     legend: [
@@ -181,12 +181,12 @@ function confusionFormula(context: FormulaContext): FormulaSpec {
         symbol: 'TP',
         text: `真的是正类${label === null ? '' : `「${niceNumber(label)}」`}、也判成了正类的行数`,
       },
-      { symbol: 'FP', text: '不是正类却判成了正类' },
-      { symbol: 'FN', text: '是正类却没判出来' },
+      { symbol: 'FP', text: '实际为负类、预测为正类的样本数' },
+      { symbol: 'FN', text: '实际为正类、预测为负类的样本数' },
     ],
     notes: [
       '矩阵的行对应实际类别，列对应预测类别。对角线表示分类正确的样本数。',
-      '类目名单只从这份测试集里取——正类一次都没出现过时，矩阵里根本没有那一行。',
+      '类别列表取自测试集。若测试集中不存在正类样本，混淆矩阵将不含对应行。',
     ],
   }
 }
@@ -220,11 +220,11 @@ function residualStats(context: FormulaContext): FormulaSpec {
     fallback: mean === null || std === null ? NO_BLOCK : null,
     isOpen: false,
     legend: [
-      { symbol: 'ē', text: '残差的均值：整体偏高还是偏低' },
+      { symbol: 'ē', text: '残差均值，用于判断整体偏差方向' },
       { symbol: 's_e', text: '残差的离散度（总体口径，除 n）' },
     ],
     notes: [
-      '⚠ 总体口径除的是 n：Excel 的 STDEV 除的是 n−1，两边核对不上是这个原因。',
+      '总体标准差的方差分母为 n，Excel 的 STDEV 函数使用 n−1。核对时请选择一致的计算口径。',
       '将残差排序后，按位置 t = q(n−1) 在相邻数值间进行线性插值。',
     ],
   }

@@ -138,7 +138,7 @@ function readCounts(
   if (matrix.length !== size) {
     return {
       rows: [],
-      issue: `${size} 个类目配着 ${matrix.length} 行矩阵，对不上，这张混淆矩阵没法画`,
+      issue: `类别数为 ${size}，混淆矩阵行数为 ${matrix.length}，数量不一致，无法绘制矩阵。`,
     }
   }
   const rows: number[][] = []

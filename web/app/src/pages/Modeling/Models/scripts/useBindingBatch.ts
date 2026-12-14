@@ -57,7 +57,7 @@ export function useBindingBatch(
     const report = await batch.run({
       label: '批量解除绑定',
       message:
-        '解除选中公式与模型的绑定。公式条目本身保留，引用它们的台账列将提示模型未绑定并取不到数。',
+        '解除所选公式与模型的绑定后，公式条目仍保留。引用这些公式的台账列将提示模型未绑定，无法获取计算值。',
       danger: true,
       action: (row) => modeling.deleteModelingBinding(row.id),
     })

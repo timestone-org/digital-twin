@@ -13,7 +13,8 @@ export function useCanvasLeaveGuard(isDirty: () => boolean): void {
       !isDirty() ||
       confirm.ask({
         title: '放弃未保存的画布？',
-        message: '流水线有未保存的修改，离开会丢失。可取消并先保存。',
+        message:
+          '工作流存在未保存的修改，离开后将丢失。如需保留，请取消并保存。',
         confirmText: '放弃修改并离开',
         cancelText: '保留修改',
         danger: true,

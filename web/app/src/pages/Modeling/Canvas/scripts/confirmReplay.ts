@@ -9,8 +9,9 @@ export async function confirmReplay(
   if (!isDirty || isReplaying) return true
   return useConfirm().ask({
     title: '放弃未保存的画布？',
-    message: '回看历史运行会替换当前画布，未保存的修改将丢失。可取消并先保存。',
-    confirmText: '放弃修改并回看',
+    message:
+      '查看历史运行将替换当前画布，未保存的修改将丢失。如需保留，请先保存再查看。',
+    confirmText: '放弃修改并查看',
     cancelText: '保留修改',
     danger: true,
   })

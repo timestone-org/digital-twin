@@ -154,7 +154,7 @@ function tableOptions(field: FormField): readonly DtSelectOption[] {
 function missingLabel(code: string): string {
   return props.options.tablesState === 'loading'
     ? code
-    : `${code}（清单里没有这张台账）`
+    : `${code}（未在台账列表中找到）`
 }
 
 /**
@@ -172,7 +172,7 @@ function columnOptions(field: FormField): readonly DtSelectOption[] {
   if (current === '' || listed.some((item) => item.value === current)) {
     return listed
   }
-  return [{ value: current, label: `${current}（上游没有这一列）` }, ...listed]
+  return [{ value: current, label: `${current}（上游未提供此列）` }, ...listed]
 }
 
 /** 这一项现在偏离默认值了吗——偏离了才给「恢复默认」。 */

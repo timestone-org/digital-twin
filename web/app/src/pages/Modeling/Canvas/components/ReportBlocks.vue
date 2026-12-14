@@ -192,7 +192,7 @@ function formulasIn(zone: ReportZone): readonly FormulaSpec[] {
       />
     </section>
     <div v-if="hasTrace" class="dt-ml-blocks__gone">
-      <p class="dt-ml-blocks__gone-title">这里本来还有几块，没能一起存下来</p>
+      <p class="dt-ml-blocks__gone-title">部分结果未随摘要保存</p>
       <TruncationNotice kind="budget" :dropped="props.dropped" />
       <p v-if="props.note !== ''" class="dt-ml-blocks__gone-note">
         {{ props.note }}

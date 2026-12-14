@@ -184,7 +184,7 @@ async function pick(id: string | null, label: string): Promise<void> {
           v-else-if="page.items.value.length === 0"
           class="text-text-secondary"
         >
-          还没有文件夹
+          暂无文件夹
         </p>
         <ul v-else class="flex flex-col gap-1">
           <li

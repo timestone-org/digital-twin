@@ -455,7 +455,7 @@ describe('换绑回执里的影响面', () => {
   it('一条引用都没有时也明说，不给一句空话', () => {
     const text = impactText({ ...binding(), usages: [] })
 
-    expect(text).toContain('还没有台账列引用')
+    expect(text).toContain('暂无台账列引用')
   })
 })
 

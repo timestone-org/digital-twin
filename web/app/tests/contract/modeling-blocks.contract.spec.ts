@@ -64,7 +64,7 @@ describe('块的种类两侧对齐', () => {
         props: { blocks: [blockOf(kind)] },
       })
 
-      expect(wrapper.text()).not.toContain('认不出来')
+      expect(wrapper.text()).not.toContain('无法识别结果类型')
     }
   })
 
@@ -81,7 +81,7 @@ describe('块的种类两侧对齐', () => {
       props: { blocks: [blockOf('将来某种')] },
     })
 
-    expect(wrapper.text()).toContain('认不出来')
+    expect(wrapper.text()).toContain('无法识别结果类型')
     expect(wrapper.text()).toContain('将来某种 那一块')
   })
 })

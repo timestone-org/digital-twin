@@ -526,7 +526,7 @@ describe('认不出的那一路', () => {
   it('后端一句说明都没给时也给一句照实的话', () => {
     const wrapper = mount(UnknownView, { props: { note: '', raw: {} } })
 
-    expect(wrapper.text()).toContain('认不出是什么形状')
+    expect(wrapper.text()).toContain('无法识别该输出的格式')
   })
 })
 

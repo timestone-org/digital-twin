@@ -275,8 +275,8 @@ function tzText(minutes: number): string {
 function foldNote(found: readonly FoldRow[]): string {
   const forward = found.every((fold) => fold.testSince >= fold.until)
   return forward
-    ? `${grouped(found.length)} 折都是拿测试段之前的行训的（前向链）。`
-    : `${grouped(found.length)} 折里有测试段落在自己的训练段里，那一折的分数偏高。`
+    ? `共 ${grouped(found.length)} 折，均使用测试段之前的记录训练（前向链验证）。`
+    : `共 ${grouped(found.length)} 折，部分折的训练时段与测试时段重叠，评分可能偏高。`
 }
 
 /** 切分两段的先后：这是切分那一屏最要紧的一个问题（规格 §5 的 split_dataset）。 */
@@ -288,8 +288,8 @@ function splitNote(found: readonly SegmentRead[]): string {
   const tested = found.find((one) => one.tone === 'secondary')?.since ?? null
   if (trained === null || tested === null) return ''
   return tested >= trained
-    ? `测试段整段在训练段之后，最早的一行是 ${formatLocalMinute(tested)}（本机时区）。`
-    : `测试段与训练段在时间上重叠，最早的一行 ${formatLocalMinute(tested)} 落在训练段里。`
+    ? `测试段全部位于训练段之后，起始时间为 ${formatLocalMinute(tested)}（本机时区）。`
+    : `测试段与训练段存在时间重叠，测试段起始时间 ${formatLocalMinute(tested)} 位于训练段内。`
 }
 
 /**
@@ -305,7 +305,7 @@ const orderNote = computed(() => {
 /** 桶宽与时区：两者必须一起说，只说一个的那条轴读不出每一格里是什么。 */
 function bucketFact(bucketMs: number | null, minutes: number): string {
   if (bucketMs !== null) {
-    return `每 ${spanText(bucketMs)}一个桶（${grouped(bucketMs)} 毫秒），按业务时区 ${tzText(minutes)} 切。`
+    return `按业务时区 ${tzText(minutes)} 划分时间区间，每个区间为 ${spanText(bucketMs)}（${grouped(bucketMs)} 毫秒）。`
   }
   return `业务时区 ${tzText(minutes)}。`
 }
@@ -313,8 +313,8 @@ function bucketFact(bucketMs: number | null, minutes: number): string {
 /** 实际覆盖到哪一段。⚠ 后端给的是 UTC，图上按本机时区显示，这里必须写明。 */
 function coverFact(since: number | null, until: number | null): string {
   return since === null || until === null
-    ? '这一步没有说明实际覆盖到哪一段。'
-    : `实际覆盖 ${formatLocalMinute(since)} ~ ${formatLocalMinute(until)}（本机时区显示，后端给的是 UTC）。`
+    ? '当前步骤未提供实际数据覆盖时段。'
+    : `实际覆盖时段为 ${formatLocalMinute(since)} 至 ${formatLocalMinute(until)}，已从 UTC 转换为本机时区。`
 }
 
 /** 请求的那一段，以及实际起点比它晚了多少——触顶时两者差得很远。 */
@@ -325,8 +325,8 @@ function askedFact(
   const late =
     since === null || since <= asked.low
       ? ''
-      : `，实际起点比请求的晚了 ${spanText(since - asked.low)}`
-  return `请求的是 ${formatLocalMinute(asked.low)} ~ ${formatLocalMinute(asked.high)}${late}。`
+      : `，实际开始时间晚于请求开始时间 ${spanText(since - asked.low)}`
+  return `请求时段为 ${formatLocalMinute(asked.low)} 至 ${formatLocalMinute(asked.high)}${late}。`
 }
 
 /** 断档那一句：没有断档也要明说，「没画」与「没有」在图上分不出来。 */
@@ -356,7 +356,7 @@ const hasTime = computed(() => {
 
 /** 图下那几行照实说的事：桶宽、时区、覆盖、请求对实际、断档、占用率。 */
 const facts = computed<string[]>(() => {
-  if (!hasTime.value) return ['这一步没有说明时间轴上的任何一项。']
+  if (!hasTime.value) return ['当前步骤未提供时间轴信息。']
   const made: string[] = []
   const { bucketMs, tzOffsetMinutes, occupancy } = axis.value
   if (bucketMs !== null || scale.value === 'time') {
@@ -382,13 +382,11 @@ const facts = computed<string[]>(() => {
 const limits = computed<string[]>(() => {
   const made: string[] = []
   if (gaps.value.length >= MAX_GAPS) {
-    made.push(
-      `断档最多列 ${MAX_GAPS} 段，这一块已经列满，可能还有没画出来的断档。`,
-    )
+    made.push(`已达到断档显示上限（${MAX_GAPS} 段），可能还有其他断档未显示。`)
   }
   if (segments.value.length >= MAX_SEGMENTS) {
     made.push(
-      `区段最多列 ${MAX_SEGMENTS} 段，这一块已经列满，可能还有没画出来的段。`,
+      `已达到区段显示上限（${MAX_SEGMENTS} 段），可能还有其他区段未显示。`,
     )
   }
   return made

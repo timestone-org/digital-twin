@@ -81,12 +81,12 @@ function standardScale(context: FormulaContext): FormulaSpec {
     isOpen: true,
     legend: isZ
       ? [
-          { symbol: 'μ_j', text: '这一列在训练行上的均值' },
+          { symbol: 'μ_j', text: '当前列在训练集中的均值' },
           { symbol: 'σ_j', text: '训练行上的标准差（总体口径，除 n）' },
         ]
-      : [{ symbol: 'min_j / max_j', text: '这一列在训练行上的最小值与最大值' }],
+      : [{ symbol: 'min_j / max_j', text: '当前列在训练集中的最小值和最大值' }],
     notes: [
-      '⚠ 界面上这一列的均值不会正好是 0：μ 只在训练行上学，而列统计是在整帧上算的。这不是「标准化没生效」。',
+      '标准化参数基于训练样本，列统计基于全部样本。因此，标准化后的全列均值可能不为 0。',
     ],
   }
 }
@@ -113,7 +113,7 @@ function oneHotRule(context: FormulaContext): FormulaSpec {
     filled:
       names.length === 0
         ? null
-        : [run(nameOf('这一步造出'), ...names.map((one) => columnOf(one)))],
+        : [run(nameOf('新增特征列'), ...names.map((one) => columnOf(one)))],
     fallback: names.length === 0 ? NO_BLOCK : null,
     isOpen: false,
     legend: [
@@ -124,7 +124,7 @@ function oneHotRule(context: FormulaContext): FormulaSpec {
       { symbol: '1[·]', text: '成立记 1，不成立记 0' },
     ],
     notes: [
-      '⚠ 没见过的类目不报错，整排编成全零；本来就是空的那一格也是全零——两种在编码之后长得一模一样，要调的东西却不同。',
+      '未知类别与缺失值均编码为全零。两者在编码后无法区分，请结合原始数据分别核查。',
     ],
   }
 }
@@ -154,7 +154,7 @@ function selectScore(context: FormulaContext): FormulaSpec {
     fallback: cut === null ? NO_BLOCK : null,
     isOpen: false,
     legend: [
-      { symbol: 's_j', text: '第 j 列的分' },
+      { symbol: 's_j', text: '第 j 列的特征评分' },
       {
         symbol: 'k',
         text: `留下前几名 top_k${topK === null ? '' : ` = ${niceNumber(topK)}`}`,
@@ -162,8 +162,8 @@ function selectScore(context: FormulaContext): FormulaSpec {
     ],
     notes: [
       isVariance
-        ? '⚠ 方差跟着量纲走：单位大的列天然分高。上游没做标准化时，这份排名读的其实是「谁的单位大」。'
-        : '只取两边都非空的行算相关系数：空得多的列，分是在很少几行上算出来的。',
+        ? '方差受计量单位和取值范围影响。若上游未执行标准化，请先核对不同特征的量纲是否可比。'
+        : '相关系数仅使用两列均非空的样本计算。缺失值较多时，有效样本数可能不足。',
       '按 (分数降序, 列名) 排，前 k 名留下。',
     ],
   }
@@ -216,8 +216,8 @@ function pcaTerms(context: FormulaContext): FormulaSpec {
       { symbol: 'J', text: '压之前的列数' },
     ],
     notes: [
-      'pc1…pcK 没有物理含义：读它只能看哪几列的权重大。',
-      '⚠ 这一步要求上游先把缺失填掉：压的这几列里只要有一格是空，整步当场报错。',
+      '主成分 pc1…pcK 由原始特征线性组合得到，可结合特征权重解释各主成分。',
+      '降维输入列含有缺失值时，当前步骤将失败。请先在上游填充缺失值。',
     ],
   }
 }
@@ -298,8 +298,8 @@ function timeParts(context: FormulaContext): FormulaSpec {
       { symbol: 'ts_is_weekend', text: '周几 ≥ 5 记 1，否则记 0' },
     ],
     notes: [
-      `这次造的是：${parts.length === 0 ? '按配置那几档' : parts.join('、')}。`,
-      '⚠ 口径差一个时区，这几列整体偏几个小时，而每个数看着都在正常范围里。',
+      `本次提取的时间特征为${parts.length === 0 ? '所选项目' : parts.join('、')}。`,
+      '业务时区设置不正确时，提取出的时间特征可能整体偏移。请核对时区设置。',
     ],
   }
 }
@@ -339,12 +339,12 @@ function lagShift(context: FormulaContext): FormulaSpec {
     isOpen: false,
     legend: [
       { symbol: 'L', text: '往回取几行' },
-      { symbol: 'i', text: '行序，不是时刻' },
+      { symbol: 'i', text: '行序号，按当前数据顺序计数' },
     ],
     notes: [
-      '⚠ 按行序取，不按时刻：中间插了一步改行序的算子，这一列会整片错。',
-      '⚠ 前 L 行是空值不是 0：填 0 会把「还没有历史」说成「历史上是 0」。',
-      '⚠ 用了这一步的流水线上不了线：推理时拿不到那几行历史。',
+      '滞后特征按行顺序计算。若上游改变了行顺序，请核对记录是否仍按时间排列。',
+      '前 L 行缺少足够的历史记录，结果保留为空值，不补零。',
+      '此算子依赖历史记录，当前在线推理无法提供这些记录，因此包含该算子的模型无法部署。',
     ],
   }
 }
@@ -380,12 +380,12 @@ function rollingWindow(context: FormulaContext): FormulaSpec {
     isOpen: false,
     legend: [
       { symbol: 'W', text: '窗口长度，含当前行' },
-      { symbol: 'm_i', text: '这一格实际用上了几个非空值' },
+      { symbol: 'm_i', text: '当前窗口内参与计算的非空样本数' },
     ],
     notes: [
-      `这次算的是：${stats.length === 0 ? '按配置那几档' : stats.join('、')}。`,
-      '⚠ 分母是逐行不同的 m_i：窗口里的空值先被滤掉再折，所以缺失多的那一段上「近 3 期均值」可能只是一个点的值——它与满窗口的均值在图上长得一模一样。',
-      `不满窗口的前 ${width === null ? 'W − 1' : niceNumber(width - 1)} 行给空值，不给 0。`,
+      `本次统计指标为${stats.length === 0 ? '所选项目' : stats.join('、')}。`,
+      '计算时排除空值，各行的有效样本数 m_i 可能不同。例如 3 期窗口中若有 2 期缺失，均值仅由 1 个样本确定。',
+      `前 ${width === null ? 'W − 1' : niceNumber(width - 1)} 行未形成完整窗口，结果保留为空值，不补零。`,
     ],
   }
 }

@@ -43,7 +43,7 @@ async function cancel(state: PollState, toast: Toast): Promise<void> {
   )
   if (next !== null && generation === state.generation) {
     state.run.value = next
-    toast.info('已请求取消，当前这一步跑完就会停')
+    toast.info('已提交取消请求，当前步骤执行完成后停止运行。')
   }
 }
 

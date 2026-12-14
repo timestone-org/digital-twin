@@ -36,9 +36,9 @@ async function deployWithConfirmation(runId: string, state: ActionState) {
 async function publish(runId: string, state: ActionState): Promise<void> {
   if (state.busyId.value || state.isDisposed()) return
   const accepted = await state.confirm.ask({
-    title: '发布这次训练的模型？',
+    title: '发布本次训练生成的模型？',
     message:
-      '此工作流的固定调用入口将切换到本次模型；训练记录和历史模型继续保留，公式绑定保持原版本。发布校验失败时继续使用当前模型。',
+      '工作流的固定调用入口将切换至本次训练生成的模型。训练记录和历史版本将保留，公式绑定仍指向原版本。若发布校验失败，当前模型将继续提供服务。',
     confirmText: '发布模型',
   })
   if (!accepted || state.isDisposed()) return

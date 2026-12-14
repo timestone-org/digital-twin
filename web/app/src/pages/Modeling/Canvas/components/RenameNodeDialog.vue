@@ -43,7 +43,7 @@ function apply(): void {
       <DtButton variant="ghost" intent="neutral" @click="emit('close')"
         >取消</DtButton
       >
-      <DtButton @click="apply">改名</DtButton>
+      <DtButton @click="apply">重命名</DtButton>
     </template>
   </DtModal>
 </template>

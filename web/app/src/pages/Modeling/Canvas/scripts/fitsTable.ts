@@ -89,18 +89,18 @@ const PARAM_LABELS: Record<string, string> = {
   after_mean: '缩放后均值',
   after_max: '缩放后最大',
   categories: '类目数',
-  kept: '留下',
-  cut: '砍掉',
+  kept: '保留',
+  cut: '剔除',
   hit_rows: '命中行',
-  unseen_rows: '未见过类目的行',
+  unseen_rows: '未知类别行数',
   blank_rows: '空值行',
-  unseen_ratio: '未见过占比',
+  unseen_ratio: '未知类别占比',
   blank_ratio: '空值占比',
   explained: '解释方差',
-  cumulative: '累计解释',
+  cumulative: '累计解释方差',
   terms_total: '项数',
   coef: '系数 β',
-  sigma: '这一列的 σ',
+  sigma: '列标准差 σ',
   contribution: '可比贡献',
   odds_ratio: '几率比',
 }
@@ -220,18 +220,18 @@ export function hasSkipped(rows: readonly FitRow[]): boolean {
 function rowsSentence(fit: FitSummary): string {
   const { trainRows, totalRows } = fit
   if (totalRows === 0) {
-    return `在 ${niceNumber(trainRows)} 个训练行上学；总行数没有记下，算不出占比`
+    return `基于 ${niceNumber(trainRows)} 行训练样本拟合。未记录总行数，无法计算样本占比`
   }
   if (trainRows === totalRows) {
     return (
-      `训练行 ${niceNumber(trainRows)} 行与总行数相同：` +
-      '这一步之前没有切分，统计量是在整帧上学的'
+      `训练样本共 ${niceNumber(trainRows)} 行，与总行数一致。` +
+      '当前步骤之前未划分训练集和测试集，统计量根据全部样本计算'
     )
   }
   const share = percentText((trainRows / totalRows) * 100)
   return (
-    `在 ${niceNumber(trainRows)} 个训练行上学、` +
-    `${niceNumber(totalRows)} 行全帧照这一份处理（训练行占 ${share}）`
+    `使用 ${niceNumber(trainRows)} 行训练样本拟合参数，` +
+    `并将参数应用于全部 ${niceNumber(totalRows)} 行数据（训练样本占 ${share}）`
   )
 }
 
@@ -239,8 +239,8 @@ function rowsSentence(fit: FitSummary): string {
 function columnsSentence(rows: readonly FitRow[]): string {
   const skipped = rows.filter((row) => row.skippedReason !== '').length
   const total = niceNumber(rows.length)
-  if (skipped === 0) return `${total} 列全部学出了参数`
-  return `${total} 列里 ${niceNumber(skipped)} 列没学出参数，理由逐列写在表上`
+  if (skipped === 0) return `全部 ${total} 列均已完成参数拟合`
+  return `共 ${total} 列，其中 ${niceNumber(skipped)} 列未拟合出参数。请查看表中各列的原因`
 }
 
 /**
@@ -253,9 +253,7 @@ export function fitsSummary(fit: FitSummary, rows: readonly FitRow[]): string {
   parts.push(rowsSentence(fit))
   if (rows.length > 0) parts.push(columnsSentence(rows))
   if (rows.length >= MAX_FIT_COLUMNS) {
-    parts.push(
-      `只列了前 ${MAX_FIT_COLUMNS} 列——已经到上限，更靠后的列没有列出来`,
-    )
+    parts.push(`已达到展示上限，仅显示前 ${MAX_FIT_COLUMNS} 列。`)
   }
   return parts.join('；')
 }
@@ -290,7 +288,7 @@ function axisFormula(
   if (placed === 0) return null
   const rest = (asNumber(params['terms_total']) ?? 0) - raw.length
   if (rest > 0) {
-    terms.push(opOf('+'), warnOf(`另有 ${niceNumber(rest)} 项没列出`))
+    terms.push(opOf('+'), warnOf(`另有 ${niceNumber(rest)} 项未显示`))
   }
   return [run(...terms)]
 }
@@ -355,7 +353,7 @@ function plainFormulaOf(
         columnOf(row.key),
         opOf('='),
         numOf(fill),
-        nameOf('（原值为空的那些行）'),
+        nameOf('（原值为空的行）'),
       ),
     ]
   }

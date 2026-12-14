@@ -335,7 +335,7 @@ export function keyedNames(names: readonly string[]): string[] {
  * Args: low, high。
  */
 export function rangeText(low: number | null, high: number | null): string {
-  if (low === null && high === null) return '没有区间（这一列不是数值）'
+  if (low === null && high === null) return '非数值列无取值区间'
   return `${niceNumber(low)} ~ ${niceNumber(high)}`
 }
 

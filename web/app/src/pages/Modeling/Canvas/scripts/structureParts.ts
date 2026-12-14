@@ -74,7 +74,7 @@ function numbersOf(value: unknown): number[] {
 export function capNote(count: number, limit: number, what: string): string {
   return count < limit
     ? ''
-    : `${what}顶到了上限 ${limit} 项，后端可能还截掉了没列出来的那些`
+    : `${what}已达到 ${limit} 项的展示上限，部分结果可能未包含在摘要中。`
 }
 
 /** 这一块上挂着的话，告警在前。 */
@@ -128,9 +128,9 @@ export function importanceSummary(rows: readonly BarListItem[]): string {
 /** 训练取值区间那一排的文字结论。⚠ 「不外推」这句必须在，它是树独有的坑。 */
 export function rangeSummary(rows: readonly BarListItem[]): string {
   const [first] = rows
-  if (first === undefined) return '这一步没有拿到每列的训练取值区间'
+  if (first === undefined) return '暂无各特征的训练取值范围'
   const head = `${rows.length} 列各自的训练取值区间，例如「${first.name}」${niceNumber(first.low ?? null)} ~ ${niceNumber(first.high ?? null)}`
-  return `${head}；推理时落在区间之外的输入不会报错，树只会给边界上的那个叶值`
+  return `${head}。输入超出训练范围时，树模型仍会返回对应叶节点的预测值，请谨慎解读。`
 }
 
 /** 一条部分依赖曲线折出来的样子。 */
@@ -147,10 +147,10 @@ function pdpSummary(curve: PdpCurve): string {
   const first = points[0]
   const last = points[points.length - 1]
   if (first === undefined || last === undefined) {
-    return `「${curve.key}」一个网格点都没有，画不出曲线`
+    return `「${curve.key}」缺少采样点，无法绘制曲线。`
   }
   if (points.length === 1) {
-    return `「${curve.key}」在训练集上只有 ${niceNumber(first[0])} 这一个取值，画不出曲线`
+    return `「${curve.key}」在训练集中的取值均为 ${niceNumber(first[0])}，无法绘制曲线。`
   }
   const heights = points.map((point) => point[1])
   const span = Math.max(...heights) - Math.min(...heights)
@@ -202,8 +202,8 @@ export function explainedView(payload: Item): ExplainedView {
   const covered = last === undefined ? '—' : percentText(last * 100)
   const reach =
     enough === 0
-      ? `${shares.length} 条轴合计也只解释掉 ${covered}，没到 80%`
-      : `前 ${enough} 条就过了 80%，${shares.length} 条合计解释掉 ${covered}`
+      ? `${shares.length} 个主成分的累计解释方差比例为 ${covered}，低于 80%`
+      : `前 ${enough} 个主成分的累计解释方差比例达到 80%，全部 ${shares.length} 个主成分合计为 ${covered}`
   return {
     isBlank: shares.length === 0,
     rows: shares.map((share, seat) => ({
@@ -220,8 +220,8 @@ export function explainedView(payload: Item): ExplainedView {
     enoughRule: ENOUGH,
     summary:
       shares.length === 0
-        ? '这一趟没拿到解释方差，碎石图画不出来'
-        : `每条轴解释掉的方差比例（0–1）：${reach}`,
+        ? '未提供解释方差数据，无法绘制碎石图。'
+        : `各主成分的解释方差比例（0–1）。${reach}`,
   }
 }
 
@@ -263,7 +263,7 @@ const BLANK_LOADINGS: LoadingsView = {
   cells: [],
   isCut: false,
   cutNote: '',
-  summary: '这一趟没拿到载荷矩阵',
+  summary: '暂无载荷矩阵',
 }
 
 /** 一行的名字：后端给了就用它的，没给按第几条轴叫。 */
@@ -358,12 +358,12 @@ export function loadingsView(payload: Item): LoadingsView {
     cells: cellsOf(loadings, names, peak.size),
     isCut,
     cutNote: isCut
-      ? `载荷矩阵顶到了上限，只画了前 ${loadings.length} 行 × ${width} 列`
+      ? `载荷矩阵已截断，仅显示前 ${loadings.length} 行 × ${width} 列`
       : '',
     summary:
       peak.size === 0
-        ? `${loadings.length} 行 × ${width} 列的载荷全是零，一格都画不出来`
-        : `${loadings.length} 行 × ${width} 列；方块面积是载荷的绝对值、空心的是负载荷；最大的一格是 ${peak.text}`,
+        ? `${loadings.length} 行 × ${width} 列的载荷均为零，无可显示的载荷标记。`
+        : `矩阵共 ${loadings.length} 行 × ${width} 列。方块面积表示载荷绝对值，空心方块表示负载荷。绝对值最大项为 ${peak.text}。`,
   }
 }
 
@@ -403,7 +403,7 @@ const BLANK_TREE: TreeView = {
   count: 0,
   roots: [],
   cutNote: '',
-  summary: '这一步没有拿到代表树',
+  summary: '暂无代表树数据',
 }
 
 function nodeOf(raw: Item): TreeNode {
@@ -422,7 +422,7 @@ function nodeOf(raw: Item): TreeNode {
 /** 走到这一枝的条件。⚠ 条件挂在**父**节点的列与阈值上，不是自己的。 */
 function conditionOf(parent: TreeNode | undefined, branch: string): string {
   if (parent === undefined || parent.key === '' || parent.threshold === null) {
-    return branch === '' ? '' : '（切分条件读不出来）'
+    return branch === '' ? '' : '（无法解析切分条件）'
   }
   const sign = branch === 'low' ? '≤' : '>'
   return `${parent.key} ${sign} ${niceNumber(parent.threshold)}`
@@ -468,11 +468,11 @@ function kidsOf(
 
 /** 根节点先按哪一列切在哪个值上——这棵树要回答的就是这一句。 */
 function treeSummary(root: TreeNode | undefined, count: number): string {
-  if (root === undefined) return '这棵代表树一个节点都没有'
+  if (root === undefined) return '代表树中没有节点'
   if (root.isLeaf || root.key === '' || root.threshold === null) {
-    return `这棵代表树只有一个节点：${nodeText(root)}`
+    return `代表树仅含一个节点，${nodeText(root)}`
   }
-  return `共 ${count} 个节点：先按「${root.key}」切在 ${niceNumber(root.threshold)} 上，${grouped(root.samples)} 行分成两支`
+  return `共 ${count} 个节点。根节点按「${root.key}」的阈值 ${niceNumber(root.threshold)} 将 ${grouped(root.samples)} 行样本划分为两个分支。`
 }
 
 /**
@@ -505,7 +505,7 @@ export function treeView(payload: Item): TreeView {
     roots,
     cutNote:
       count >= MAX_TREE_NODES
-        ? `节点数顶到了上限 ${MAX_TREE_NODES} 个，更深的那几层没有带回来`
+        ? `已达到 ${MAX_TREE_NODES} 个节点的展示上限，更深层节点未包含在摘要中。`
         : '',
     summary: treeSummary(heads[0] ?? nodes[0], count),
   }

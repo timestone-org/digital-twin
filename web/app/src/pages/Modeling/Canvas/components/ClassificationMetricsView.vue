@@ -179,8 +179,8 @@ const positiveText = computed(
       </div>
     </div>
     <p v-if="hasClasses" class="dt-ml-clf__note">
-      逐类总账默认按 F1 从低到高排，最弱的一类排在最上面；点表头换一列排。比率
-      指标范围为 0 至 1。分母为 0 时指标无定义，显示为「—」。
+      分类明细默认按 F1 升序排列。点击列标题可切换排序方式。比率 指标范围为 0 至
+      1。分母为 0 时指标无定义，显示为「—」。
     </p>
   </div>
 </template>

@@ -24,23 +24,23 @@ export interface ShortcutSection {
 export function shortcutSections(mod: string): ShortcutSection[] {
   return [
     {
-      title: '摆放',
+      title: '布局',
       rows: [
-        { keys: '拖动算子', desc: '从左边的面板拖到画布上，落在指哪的位置' },
-        { keys: '拖动卡片', desc: '挪位置；靠近别的卡片会吸上去并画参考线' },
-        { keys: '按住 Alt 拖', desc: '平移画布（中键拖也一样）' },
-        { keys: '方向键', desc: '微调选中的卡片；按住 Shift 走一大格' },
+        { keys: '拖动算子', desc: '从左侧面板拖入画布，在指针位置添加算子。' },
+        { keys: '拖动卡片', desc: '靠近其他卡片时自动吸附并显示参考线。' },
+        { keys: '按住 Alt 拖', desc: '平移画布，也可按住鼠标中键拖动。' },
+        { keys: '方向键', desc: '微调位置，按住 Shift 可增大步长。' },
         { keys: '空白处拖', desc: '框选' },
       ],
     },
     {
       title: '连线',
       rows: [
-        { keys: '从圆点拖出', desc: '松手落在下游卡片上就连上，不必对准圆点' },
-        { keys: '反向拖', desc: '从入口往回拉到上游的出口，一样连得上' },
+        { keys: '从圆点拖出', desc: '拖至下游卡片即可连接，无需对准端口。' },
+        { keys: '反向拖', desc: '从下游输入端口连接至上游输出端口。' },
         {
-          keys: '点线 + Delete',
-          desc: '删掉一条线；选中后线中间也有一颗删除键',
+          keys: '选中连线 + Delete',
+          desc: '删除连线，也可使用线上的删除按钮。',
         },
       ],
     },
@@ -49,14 +49,11 @@ export function shortcutSections(mod: string): ShortcutSection[] {
       rows: [
         { keys: `${mod}Z / ${mod}⇧Z`, desc: '撤销 / 重做' },
         { keys: `${mod}A`, desc: '全选' },
-        {
-          keys: `${mod}C / ${mod}V`,
-          desc: '复制 / 粘贴（可粘到别的流水线里）',
-        },
-        { keys: `${mod}D`, desc: '就地再制一份' },
+        { keys: `${mod}C / ${mod}V`, desc: '复制与粘贴，支持跨工作流。' },
+        { keys: `${mod}D`, desc: '在当前位置创建副本' },
         { keys: `${mod}S`, desc: '保存工作流' },
-        { keys: 'Delete', desc: '删掉选中的卡片与线' },
-        { keys: 'F2', desc: '给这一步改名' },
+        { keys: 'Delete', desc: '删除所选卡片及连线' },
+        { keys: 'F2', desc: '重命名当前节点' },
         { keys: 'Enter / 双击', desc: '打开参数' },
         { keys: 'Esc', desc: '取消选中' },
       ],
@@ -64,9 +61,9 @@ export function shortcutSections(mod: string): ShortcutSection[] {
     {
       title: '整理',
       rows: [
-        { keys: '选中 ≥2 张后右键', desc: '六向对齐；≥3 张时还能等距分布' },
-        { keys: '右键 → 一键整理', desc: '按数据流方向把整张图重排' },
-        { keys: '滚轮', desc: '以指针为锚缩放；右下角有比例与「适应视图」' },
+        { keys: '选中 ≥2 张后右键', desc: '六向对齐，至少 3 张可等距分布。' },
+        { keys: '右键 → 一键整理', desc: '按数据流方向重新排列全部节点。' },
+        { keys: '滚轮', desc: '以指针为中心缩放，右下角可适应视图。' },
       ],
     },
   ]

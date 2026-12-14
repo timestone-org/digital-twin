@@ -111,7 +111,7 @@ describe('一条线能不能连', () => {
     )
 
     expect(verdict.ok).toBe(false)
-    expect(verdict.reason).toContain('类型')
+    expect(verdict.reason).toContain('数据契约')
   })
 
   it('一个入口只收一条线', () => {
@@ -132,7 +132,7 @@ describe('一条线能不能连', () => {
     )
 
     expect(verdict.ok).toBe(false)
-    expect(verdict.reason).toContain('已经接了')
+    expect(verdict.reason).toContain('已有连线')
   })
 
   it('会绕成环的不行', () => {

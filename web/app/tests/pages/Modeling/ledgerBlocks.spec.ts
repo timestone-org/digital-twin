@@ -290,9 +290,7 @@ describe('行数的账', () => {
       },
     })
 
-    expect(wrapper.text()).toContain(
-      '逐级账共 9 级，这里只列了前 6 级，后面的几级没有带出来',
-    )
+    expect(wrapper.text()).toContain('共 9 个阶段，当前仅显示前 6 个阶段。')
   })
 
   it('老运行没带这个数时不硬猜，一句都不说', () => {
@@ -462,7 +460,7 @@ describe('格子的账', () => {
     const wrapper = mount(CellsBlock, { props: { block: CAST_CELLS } })
 
     expect(wrapper.find('.dt-ml-cells__range').text()).toBe(
-      '没有区间（这一列不是数值）',
+      '非数值列无取值区间',
     )
   })
 
@@ -470,7 +468,7 @@ describe('格子的账', () => {
     const wrapper = mount(CellsBlock, { props: { block: FILL } })
 
     expect(wrapper.find('.dt-ml-cells__samples').text()).toBe(
-      '这一列没有带回原值样例',
+      '未返回该列的原始值样例',
     )
   })
 
@@ -500,7 +498,7 @@ describe('格子的账', () => {
     })
 
     expect(wrapper.findComponent(BarList).props('emptyText')).toBe(
-      '这一步一个格子都没有改',
+      '当前步骤未修改任何单元格',
     )
     expect(wrapper.find('.dt-ml-cells__read').text()).toBe(
       '一个格子都没有被改，行数也没变',

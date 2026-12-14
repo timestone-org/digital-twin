@@ -25,7 +25,7 @@ describe('散点元件', () => {
     const wrapper = mount(ScatterPlot, { props: { series: [] } })
 
     expect(wrapper.find('.dt-ml-scatter__blank').text()).toBe(
-      '这一步没有可画的点',
+      '当前步骤暂无可展示的散点数据',
     )
     expect(wrapper.find('svg').exists()).toBe(false)
   })
@@ -154,8 +154,8 @@ describe('散点元件', () => {
       props: { series: [{ name: '残差', points: many }], mode: 'series' },
     })
 
-    expect(wrapper.text()).toContain('等距抽了 500 个')
-    expect(wrapper.text()).toContain('原 700 个')
+    expect(wrapper.text()).toContain('等距抽取 500 个')
+    expect(wrapper.text()).toContain('共 700 个数据点')
   })
 
   it('后端削过的点与自己抽的点分两行说，不合并成一句', () => {

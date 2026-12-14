@@ -46,8 +46,8 @@ function noteFor(
 ): string {
   if (hasColumns) return ''
   if (tables.length === 0) return '先在上游的取数算子里配置数据源'
-  if (isNarrowed) return '上游那一步的取数把列挑窄了，这里一列都不剩'
-  return '这张台账还没有列，或者当前账号看不到它的列'
+  if (isNarrowed) return '上游筛选后无可用列，请检查取数范围。'
+  return '当前台账未配置列，或当前账号没有查看权限。'
 }
 
 /**

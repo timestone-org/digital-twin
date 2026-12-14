@@ -130,7 +130,7 @@ onMounted(() => void list.reload())
             "
             inline
             title="没有匹配的设计模板"
-            hint="试试其他关键词或切换到全部。"
+            hint="请调整关键词或切换到「全部」。"
           />
         </div>
         <DtPagination

@@ -39,7 +39,7 @@ const rows = computed(() => {
       (key) =>
         props.columns.find((column) => column.key === key) ?? {
           key,
-          name: `${key}（上游没有这一列）`,
+          name: `${key}（上游未提供此列）`,
         },
     )
     .filter((column) =>

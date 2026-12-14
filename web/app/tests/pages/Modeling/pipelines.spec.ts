@@ -472,7 +472,7 @@ describe('流水线列表', () => {
     const wrapper = mount(PipelinesPage)
     await flushPromises()
 
-    expect(wrapper.text()).toContain('还没有工作流')
+    expect(wrapper.text()).toContain('暂无工作流')
   })
 
   it('筛出来是空的时候不劝人去建——那是关键词的问题', async () => {
@@ -486,6 +486,6 @@ describe('流水线列表', () => {
     await wrapper.find('input[type="search"]').setValue('对不上的词')
     await flushPromises()
 
-    expect(wrapper.text()).not.toContain('还没有工作流')
+    expect(wrapper.text()).not.toContain('暂无工作流')
   })
 })

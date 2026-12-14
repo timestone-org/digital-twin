@@ -179,7 +179,7 @@ describe('取数的时间覆盖', () => {
 
     expect(namesOf(wrapper)).toEqual(['实际覆盖', '请求区间'])
     expect(factsOf(wrapper)).toContain(
-      '请求的是 2026-01-01 00:00 ~ 2026-09-01 00:00，实际起点比请求的晚了 223 天。',
+      '请求时段为 2026-01-01 00:00 至 2026-09-01 00:00，实际开始时间晚于请求开始时间 223 天。',
     )
   })
 
@@ -191,7 +191,7 @@ describe('取数的时间覆盖', () => {
     const wrapper = mount(AxisBlock, { props: { block: blockOf(full) } })
 
     expect(factsOf(wrapper)).toContain(
-      '请求的是 2026-01-01 00:00 ~ 2026-09-01 00:00。',
+      '请求时段为 2026-01-01 00:00 至 2026-09-01 00:00。',
     )
   })
 
@@ -199,7 +199,7 @@ describe('取数的时间覆盖', () => {
     const wrapper = mount(AxisBlock, { props: { block: SOURCE } })
 
     expect(factsOf(wrapper)).toContain(
-      '实际覆盖 2026-08-12 00:00 ~ 2026-09-01 00:00（本机时区显示，后端给的是 UTC）。',
+      '实际覆盖时段为 2026-08-12 00:00 至 2026-09-01 00:00，已从 UTC 转换为本机时区。',
     )
   })
 
@@ -228,7 +228,7 @@ describe('重采样的桶与断档', () => {
     const wrapper = mount(AxisBlock, { props: { block: RESAMPLE } })
 
     expect(factsOf(wrapper)).toContain(
-      '每 15 分钟一个桶（900,000 毫秒），按业务时区 UTC+08:00 切。',
+      '按业务时区 UTC+08:00 划分时间区间，每个区间为 15 分钟（900,000 毫秒）。',
     )
   })
 
@@ -257,7 +257,7 @@ describe('重采样的桶与断档', () => {
     const wrapper = mount(AxisBlock, { props: { block: blockOf(many) } })
 
     expect(wrapper.find('.dt-ml-axis__limit').text()).toBe(
-      '断档最多列 20 段，这一块已经列满，可能还有没画出来的断档。',
+      '已达到断档显示上限（20 段），可能还有其他断档未显示。',
     )
   })
 })
@@ -282,7 +282,7 @@ describe('区段的上限', () => {
     const wrapper = mount(AxisBlock, { props: { block: many } })
 
     expect(wrapper.find('.dt-ml-axis__limit').text()).toBe(
-      '区段最多列 20 段，这一块已经列满，可能还有没画出来的段。',
+      '已达到区段显示上限（20 段），可能还有其他区段未显示。',
     )
   })
 })
@@ -294,7 +294,7 @@ describe('切分两段的先后', () => {
     })
 
     expect(factsOf(wrapper)).toContain(
-      '测试段整段在训练段之后，最早的一行是 2026-08-05 15:00（本机时区）。',
+      '测试段全部位于训练段之后，起始时间为 2026-08-05 15:00（本机时区）。',
     )
   })
 
@@ -304,7 +304,7 @@ describe('切分两段的先后', () => {
     })
 
     expect(factsOf(wrapper)).toContain(
-      '测试段与训练段在时间上重叠，最早的一行 2026-08-05 10:00 落在训练段里。',
+      '测试段与训练段存在时间重叠，测试段起始时间 2026-08-05 10:00 位于训练段内。',
     )
   })
 
@@ -354,7 +354,7 @@ describe('折布局与窗口示意', () => {
     const wrapper = mount(AxisBlock, { props: { block: foldsOf(4) } })
 
     expect(factsOf(wrapper)).toContain(
-      '4 折都是拿测试段之前的行训的（前向链）。',
+      '共 4 折，均使用测试段之前的记录训练（前向链验证）。',
     )
   })
 
@@ -362,7 +362,7 @@ describe('折布局与窗口示意', () => {
     const wrapper = mount(AxisBlock, { props: { block: foldsOf(3, true) } })
 
     expect(factsOf(wrapper)).toContain(
-      '3 折里有测试段落在自己的训练段里，那一折的分数偏高。',
+      '共 3 折，部分折的训练时段与测试时段重叠，评分可能偏高。',
     )
   })
 
@@ -378,7 +378,7 @@ describe('退化分支', () => {
   it('payload 整个是空的：一项都没有就照实说，不印一个假的 UTC+00:00', () => {
     const wrapper = mount(AxisBlock, { props: { block: blockOf({}) } })
 
-    expect(factsOf(wrapper)).toEqual(['这一步没有说明时间轴上的任何一项。'])
+    expect(factsOf(wrapper)).toEqual(['当前步骤未提供时间轴信息。'])
     expect(wrapper.find('svg').exists()).toBe(false)
   })
 
@@ -400,7 +400,7 @@ describe('退化分支', () => {
     expect(wrapper.find('svg').exists()).toBe(false)
     expect(factsOf(wrapper)).toEqual([
       '业务时区 UTC-05:30。',
-      '实际覆盖 2026-03-01 00:00 ~ 2026-03-02 00:00（本机时区显示，后端给的是 UTC）。',
+      '实际覆盖时段为 2026-03-01 00:00 至 2026-03-02 00:00，已从 UTC 转换为本机时区。',
     ])
   })
 
@@ -416,7 +416,7 @@ describe('退化分支', () => {
     })
     const wrapper = mount(AxisBlock, { props: { block: broken } })
 
-    expect(factsOf(wrapper)).toContain('这一步没有说明实际覆盖到哪一段。')
+    expect(factsOf(wrapper)).toContain('当前步骤未提供实际数据覆盖时段。')
     expect(wrapper.find('svg').exists()).toBe(false)
   })
 
@@ -459,7 +459,7 @@ describe('退化分支', () => {
 
     expect(wrapper.findAll('.dt-ml-band__name')).toHaveLength(1)
     expect(factsOf(wrapper)).toContain(
-      '1 折都是拿测试段之前的行训的（前向链）。',
+      '共 1 折，均使用测试段之前的记录训练（前向链验证）。',
     )
   })
 

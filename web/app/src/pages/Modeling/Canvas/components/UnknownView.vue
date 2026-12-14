@@ -15,7 +15,7 @@ const props = defineProps<{
   raw: Record<string, unknown>
 }>()
 
-const DEFAULT_NOTE = '这一路的结果认不出是什么形状，下面是它的原文。'
+const DEFAULT_NOTE = '无法识别该输出的格式，以下为原始结果。'
 
 const text = computed(() => props.note || DEFAULT_NOTE)
 const raw = computed(() => JSON.stringify(props.raw, null, 2))

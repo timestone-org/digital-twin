@@ -36,7 +36,7 @@ function save(): void {
       failure.value =
         caught instanceof Error && caught.message !== ''
           ? caught.message
-          : '这份全量结果取不回来'
+          : '完整结果下载失败'
     },
     settled: () => {
       isLoading.value = false

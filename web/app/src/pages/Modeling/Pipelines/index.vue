@@ -39,7 +39,7 @@ import { folderPath, indexFolders } from './scripts/pipelineFolderTree'
 import { usePipelineFolders } from './scripts/usePipelineFolders'
 
 const BLANK_EMPTY = {
-  title: '还没有工作流',
+  title: '暂无工作流',
   hint: '从模板创建或导入工作流，配置后即可训练并发布。',
 }
 
@@ -151,8 +151,8 @@ const emptyState = computed(() =>
               hint: '从文件夹移出工作流后，会在这里显示。',
             }
           : {
-              title: '这个文件夹还没有工作流',
-              hint: '在这里新建工作流，或从全部工作流中移入。',
+              title: '当前文件夹暂无工作流',
+              hint: '可在当前文件夹中新建工作流，或从「全部工作流」移入。',
             },
   }),
 )

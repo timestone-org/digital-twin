@@ -76,7 +76,7 @@ function laneOf(
 <template>
   <figure class="dt-ml-band">
     <figcaption v-if="props.caption">{{ props.caption }}</figcaption>
-    <p v-if="view.isBlank" class="dt-ml-band__blank">这一步没有可画的时间段</p>
+    <p v-if="view.isBlank" class="dt-ml-band__blank">暂无可展示的时间区段</p>
     <svg
       v-else
       :viewBox="view.viewBox"
