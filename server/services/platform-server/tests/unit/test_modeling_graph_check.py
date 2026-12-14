@@ -81,7 +81,9 @@ def test_contract_mismatch_is_rejected() -> None:
             to_port="frame",
         )
     )
-    assert "「线性回归」的输出接不到「填缺失」的这个入口上" in messages(graph)
+    assert "「线性回归」的输出接不到「缺失值填充」的这个入口上" in messages(
+        graph
+    )
 
 
 def test_an_unknown_port_is_rejected() -> None:
@@ -155,7 +157,7 @@ def test_a_column_typo_is_caught_at_save_time() -> None:
     graph = linear_graph()
     graph.nodes[1].config = {"columns": ["没有这一列"]}
     assert (
-        "参数「处理哪些列」里的列「没有这一列」上游没有，"
+        "参数「处理列」里的列「没有这一列」上游没有，"
         "上游现有：温度、能耗、负荷" in messages(graph)
     )
 
@@ -170,7 +172,7 @@ def test_a_narrowed_source_names_the_downstream_parameter() -> None:
     graph.nodes[0].config["columns"] = ["负荷", "能耗"]
     graph.nodes[1].config = {"columns": ["温度", "负荷"]}
     assert messages(graph) == [
-        "参数「处理哪些列」里的列「温度」上游没有，上游现有：能耗、负荷"
+        "参数「处理列」里的列「温度」上游没有，上游现有：能耗、负荷"
     ]
 
 

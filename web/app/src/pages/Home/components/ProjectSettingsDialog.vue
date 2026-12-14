@@ -183,7 +183,7 @@ function save(): void {
           <div class="dt-danger__text">
             <p class="dt-danger__title">删除项目</p>
             <p class="text-2xs text-text-disabled">
-              项目下的全部大屏会跟着一起删掉，不可撤销。
+              删除项目将同时删除项目内的全部大屏，此操作不可撤销。
             </p>
           </div>
           <DtButton

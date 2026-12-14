@@ -37,7 +37,7 @@ import { useFormulaOps } from './scripts/useFormulaOps'
 import { useFormulaUsages } from './scripts/useFormulaUsages'
 
 const PAGE_HINT =
-  '公式在这里定义一次，台账列里写 @标识(实参) 就能调用。改一条公式，所有引用它的台账列即刻按新口径算，历史行要等各自的台账重算之后才跟上——动手之前先点「引用」看一眼波及面。'
+  '修改公式会影响所有引用该公式的台账列。修改前请先查看引用范围。历史数据需在相应台账中重算后才会更新。'
 
 const VIEW_OPTIONS: readonly DtSegmentedOption[] = [
   { value: 'table', label: '表格视图', icon: 'table', iconOnly: true },
@@ -45,8 +45,8 @@ const VIEW_OPTIONS: readonly DtSegmentedOption[] = [
 ]
 
 const BLANK_EMPTY = {
-  title: '公式库还是空的',
-  hint: '公式在这里定义一次，就能被所有台账的列反复调用；出厂预设的那批口径也会列在这里。',
+  title: '暂无可用公式',
+  hint: '可创建供多个台账列复用的公式。系统预设公式也会在此列出。',
 }
 
 const keyword = ref('')
@@ -81,7 +81,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <AppShell title="公式库" subtitle="可复用公式 · 台账列里写 @标识(实参) 调用">
+  <AppShell title="公式库" subtitle="在台账列中使用 @标识(实参) 调用公式">
     <template #actions>
       <PermGuard :codes="[PERMISSION_CODES.formulaManage]" explain>
         <DtButton

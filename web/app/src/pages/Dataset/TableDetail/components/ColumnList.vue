@@ -30,8 +30,8 @@ const COLUMNS: readonly DtDataColumn[] = [
 ]
 
 const EMPTY = {
-  title: '这张台账还没有列',
-  hint: '用右上角的「新增列」加几列：人工填的原始项、从点位历史汇总的采集项，再用公式算出要看的派生指标。',
+  title: '当前台账暂无数据列',
+  hint: '点击「新增列」，配置人工录入、点位汇总或公式计算列。',
 }
 
 const props = defineProps<{

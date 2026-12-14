@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 「这一步的结果」那个弹窗：六区结果面 + 全量结果的下载入口。
+ * @fileoverview 「步骤运行结果」那个弹窗：六区结果面 + 全量结果的下载入口。
  *
  * ⚠ 摘要那一份**有硬上限**（200 行）：它是给人看一眼的，不是数据。想把处理好的
  * 数据拿走要走下载链接，且那条要另一个权限码
@@ -38,7 +38,7 @@ const emit = defineEmits<{ close: []; retry: [] }>()
 <template>
   <DtModal
     :model-value="props.nodeId !== null"
-    title="这一步的结果"
+    title="步骤运行结果"
     width="min(72rem, 92vw)"
     @update:model-value="emit('close')"
   >

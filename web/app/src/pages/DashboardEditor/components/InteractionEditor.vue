@@ -148,7 +148,7 @@ function removeRule(id: string): void {
       v-if="canAdd === false && visibleRules.length === 0"
       icon="activity"
       title="没有可交互的模块"
-      hint="画布上还没有可交互的模块（文字 / 图片块这类），先摆一个能点的模块再配联动"
+      hint="请先在画布中添加支持交互的模块，再配置联动规则。"
       data-test="ix-empty"
     />
     <template v-else>
@@ -158,7 +158,9 @@ function removeRule(id: string): void {
         data-test="ix-no-rule"
       >
         {{
-          focusNodeId === undefined ? '还没有联动规则' : '这个模块还没有联动'
+          focusNodeId === undefined
+            ? '暂无联动规则'
+            : '当前模块尚未配置联动规则'
         }}
       </p>
       <InteractionRuleCard

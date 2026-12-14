@@ -111,7 +111,7 @@ function submit(): void {
 <template>
   <DtModal
     :model-value="props.version !== null"
-    title="绑到台账公式"
+    title="绑定台账公式"
     :description="
       props.version ? `${props.version.name} v${props.version.version}` : ''
     "
@@ -129,7 +129,7 @@ function submit(): void {
         v-if="manual"
         v-model="manualCode"
         label="公式编码"
-        hint="填公式库里已有的自定义公式编码；还没有的话先在版本详情里「注册为公式」"
+        hint="请输入已有自定义公式的编码。也可先在模型版本详情中选择「注册为公式」。"
         required
       />
       <DtSelect

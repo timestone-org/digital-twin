@@ -89,7 +89,7 @@ it('固定值填缺失仍能查看和修改全空列策略，避免隐藏skip造
   await flushPromises()
   const control = wrapper
     .findAllComponents(DtSelect)
-    .find((item) => item.props('label') === '整列全空时')
+    .find((item) => item.props('label') === '全空列处理方式')
   expect(control, 'constant + skip仍然影响执行，因此必须可见').toBeDefined()
   expect(control?.props('modelValue')).toBe('skip')
   control?.vm.$emit('update:modelValue', 'error')

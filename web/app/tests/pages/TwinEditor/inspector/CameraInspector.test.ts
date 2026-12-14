@@ -1,5 +1,5 @@
 /**
- * @fileoverview 契约：视点检查器把「position / target 是坐标点而不是方位角」写在明面上，
+ * @fileoverview 契约：视点检查器把「position / target 是坐标点而均使用三维坐标」写在明面上，
  * 且两组坐标都按当前坐标基准显示。
  *
  * ⚠ 与「方位角 / 俯仰角」那套混着填不会报错，只会让镜头飞到一个谁也没想到的
@@ -84,7 +84,7 @@ describe('机位', () => {
   it('明说它与方位角 / 俯仰角那套不通用', () => {
     const wrapper = mountCamera()
 
-    expect(wrapper.text()).toContain('不是方位角')
+    expect(wrapper.text()).toContain('均使用三维坐标')
   })
 
   it('位置与注视点各改各的，互不串台', async () => {
@@ -98,10 +98,10 @@ describe('机位', () => {
     expect(next.position).toEqual([1, 1, 1])
   })
 
-  it('「取当前机位」只抛事件，取数由视口做', async () => {
+  it('「使用当前机位」只抛事件，取数由视口做', async () => {
     const wrapper = mountCamera()
 
-    await buttonByText(wrapper, '取当前机位').trigger('click')
+    await buttonByText(wrapper, '使用当前机位').trigger('click')
 
     expect(wrapper.emitted('captureCurrent')).toHaveLength(1)
     expect(wrapper.emitted('update:modelValue')).toBeUndefined()
@@ -134,14 +134,14 @@ describe('初始视点', () => {
   it('把「多个都标了只认第一个」说出来', () => {
     const wrapper = mountCamera()
 
-    expect(wrapper.text()).toContain('只认列表里的第一个')
+    expect(wrapper.text()).toContain('使用列表中的第一个')
   })
 
   it('标记整份写回，不就地改 props', async () => {
     const camera = makeCamera()
     const wrapper = mountCamera(camera)
 
-    await buttonByText(wrapper, '打开大屏时用它').trigger('click')
+    await buttonByText(wrapper, '设为初始视点').trigger('click')
 
     expect(lastCamera(wrapper).isDefault).toBe(true)
     expect(camera.isDefault).toBe(false)

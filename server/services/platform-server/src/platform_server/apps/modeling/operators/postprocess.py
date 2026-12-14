@@ -140,7 +140,7 @@ class PredictionPostprocess(OperatorBase):
         made = cells_block(
             BlockAt(
                 zone="step",
-                title="改了多少个预测值",
+                title="预测值调整统计",
                 port=PORT,
                 tier=TIER_SCALAR,
             ),
@@ -170,7 +170,7 @@ class PredictionPostprocess(OperatorBase):
             bins_block(
                 BlockAt(
                     zone="charts",
-                    title="预测值改前改后的分布",
+                    title="调整前后预测值分布",
                     port=PORT,
                     tier=TIER_SMALL,
                     is_primary=True,
@@ -193,12 +193,12 @@ class ClampPredictionConfig(OperatorConfig):
     lower: float | None = Field(
         default=0.0,
         title="下限",
-        description="预测值低于它时取它；留空表示不设下限",
+        description="低于下限时取下限值，留空表示不设下限",
     )
     upper: float | None = Field(
         default=None,
         title="上限",
-        description="预测值高于它时取它；留空表示不设上限",
+        description="高于上限时取上限值，留空表示不设上限",
     )
 
     @model_validator(mode="after")
@@ -244,14 +244,14 @@ class ReplacePredictionConfig(OperatorConfig):
 
     op: CompareOp = Field(
         default="lt",
-        title="预测值",
+        title="比较运算符",
         description=(
             "lt=小于；lte=小于等于；gt=大于；gte=大于等于；eq=等于；ne=不等于"
         ),
     )
     threshold: float = Field(default=0.0, title="比较值")
     value: float = Field(
-        default=0.0, title="替换成", description="条件成立时预测值改成这个数"
+        default=0.0, title="替换值", description="条件成立时使用该值替换预测值"
     )
 
 
@@ -285,7 +285,7 @@ class RoundPredictionConfig(OperatorConfig):
         default=0,
         ge=0,
         le=MAX_DECIMALS,
-        title="保留几位小数",
+        title="保留小数位数",
         description="0 表示取整数",
     )
     mode: RoundMode = Field(
@@ -301,7 +301,7 @@ class RoundPrediction(PredictionPostprocess):
 
     CODE = "round_prediction"
     NAME = "预测取整"
-    DESCRIPTION = "把预测值保留到给定小数位，可选四舍五入、向下或向上"
+    DESCRIPTION = "按指定小数位数和取整方式处理预测值"
     CONFIG_MODEL = RoundPredictionConfig
 
     def adjust(self, value: float) -> float:

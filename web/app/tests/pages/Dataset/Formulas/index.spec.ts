@@ -186,7 +186,7 @@ describe('公式库页', () => {
 
   it('页面顶上先把爆炸半径说清楚：改一条，所有引用它的列即刻跟着变', async () => {
     const wrapper = await render(['formula:view'])
-    expect(wrapper.text()).toContain('所有引用它的台账列即刻按新口径算')
+    expect(wrapper.text()).toContain('修改公式会影响所有引用该公式的台账列')
   })
 
   it('只读账号看不到写入口，但被告知原因；「引用」照旧看得到', async () => {
@@ -261,7 +261,7 @@ describe('公式库页', () => {
 
     vi.mocked(formulas.listDatasetFormulas).mockResolvedValue([])
     const empty = await render(['formula:view'])
-    expect(empty.text()).toContain('公式库还是空的')
+    expect(empty.text()).toContain('暂无可用公式')
   })
 })
 
@@ -412,7 +412,7 @@ describe('引用反查', () => {
   it('没人引用时说的是「改它不影响任何数据」，不是一句「暂无数据」', async () => {
     const wrapper = await render(['formula:view'])
     await click(wrapper, '查看引用')
-    expect(document.body.textContent).toContain('还没有台账列在用它')
+    expect(document.body.textContent).toContain('暂无台账列引用此公式')
   })
 })
 

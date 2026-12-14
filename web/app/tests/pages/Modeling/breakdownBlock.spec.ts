@@ -475,7 +475,7 @@ describe('四种「没有」各说各的', () => {
   it('一项都没有时给空态，不是一片空白', () => {
     const wrapper = mounted({ ...IMPORTANCE_PAYLOAD, items: [] })
 
-    expect(wrapper.text()).toContain('这一块一项数都没有')
+    expect(wrapper.text()).toContain('暂无分项统计')
     expect(wrapper.findComponent(BarList).exists()).toBe(false)
   })
 
@@ -533,7 +533,7 @@ describe('四种「没有」各说各的', () => {
   })
 
   it('payload 整包读不出来时退化成空态，不抛错', () => {
-    expect(mounted({}).text()).toContain('这一块一项数都没有')
+    expect(mounted({}).text()).toContain('暂无分项统计')
   })
 })
 

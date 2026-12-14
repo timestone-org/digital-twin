@@ -57,32 +57,29 @@ class TreeRegressorConfig(OperatorConfig):
 
     shape: TreeShape = Field(
         default="forest",
-        title="哪一种",
-        description=(
-            "forest=随机森林，每棵树独立、抗过拟合；"
-            "gbdt=梯度提升，逐棵纠正上一棵的残差、通常更准但更容易过拟合"
-        ),
+        title="树模型类型",
+        description=("forest=随机森林；" "gbdt=梯度提升树"),
     )
     n_estimators: int = Field(
         default=100,
         ge=1,
         le=MAX_TREES,
-        title="多少棵树",
-        description="越多越稳、越慢，产物也越大",
+        title="决策树数量",
+        description="增加树的数量通常会延长训练时间并增大模型体积",
     )
     max_depth: int = Field(
         default=0,
         ge=0,
         le=MAX_DEPTH,
-        title="每棵树最深几层",
-        description="0 表示不限（随机森林长到纯；梯度提升按它自己的默认）",
+        title="单棵树最大深度",
+        description="设为 0 时，随机森林不限制深度，梯度提升树使用算法默认值",
     )
     random_state: int = Field(
         default=42,
         ge=0,
         le=2**32 - 1,
         title="随机种子",
-        description="定住它，同一份数据每次训出同一个模型",
+        description="固定种子便于复现实验结果",
     )
 
 

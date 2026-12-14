@@ -45,7 +45,7 @@ class KeyJoinConfig(OperatorConfig):
     )
     how: Literal["left", "inner"] = Field(
         default="left",
-        title="保留哪些行",
+        title="行保留方式",
         description="left=保留全部左表行；inner=仅保留匹配成功行",
     )
     right_prefix: str = Field(

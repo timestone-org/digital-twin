@@ -66,9 +66,9 @@ class LedgerJoinConfig(OperatorConfig):
 
     how: JoinHow = Field(
         default="inner",
-        title="怎么并",
+        title="连接方式",
         description=(
-            "inner=两边都有才留；left=以左边为准，右边没有的那几列留空"
+            "inner=仅保留匹配行；left=保留全部左表行，未匹配的右表值为空"
         ),
     )
     tolerance_ms: int = Field(
@@ -76,13 +76,13 @@ class LedgerJoinConfig(OperatorConfig):
         ge=0,
         le=MAX_TOLERANCE_MS,
         title="对齐容差（毫秒）",
-        description="两边时刻相差不超过它才算同一时刻；0 表示必须完全相等",
+        description="设为 0 时要求时间戳完全一致",
     )
     right_prefix: str = Field(
         default="",
         max_length=16,
         title="右侧列名前缀",
-        description="右边每一列都加上它；留空则不加，此时两边有同名列会报错",
+        description="为右表各列添加前缀。留空且两表存在同名列时将报错",
     )
 
 
@@ -92,7 +92,7 @@ class LedgerJoin(OperatorBase):
 
     CODE = "ledger_join"
     NAME = "多台账对齐"
-    DESCRIPTION = "把两份数据按时刻就近并成一份，右侧列名可加前缀"
+    DESCRIPTION = "按最接近的时间戳合并两份数据，可为右表列名添加前缀"
     CATEGORY = "source"
     ICON = "link"
     CONFIG_MODEL = LedgerJoinConfig

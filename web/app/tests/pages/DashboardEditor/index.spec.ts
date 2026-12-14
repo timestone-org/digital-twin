@@ -361,7 +361,7 @@ describe('图层编辑态显隐', () => {
     expect(wrapper.find('.dt-node').exists()).toBe(true)
     await buttonWith(wrapper, '图层')?.trigger('click')
 
-    await buttonWith(wrapper, '在编辑画布隐藏这个节点')?.trigger('click')
+    await buttonWith(wrapper, '在编辑画布隐藏节点')?.trigger('click')
 
     expect(wrapper.find('.dt-node').exists()).toBe(false)
     expect(buttonWith(wrapper, '保存')?.attributes('disabled')).toBeDefined()
@@ -462,7 +462,7 @@ describe('撤销与删除', () => {
     await buttonWith(wrapper, '图层')?.trigger('click')
     const trash = wrapper
       .findAll('button')
-      .find((item) => item.attributes('aria-label') === '删除这个节点')
+      .find((item) => item.attributes('aria-label') === '删除节点')
     expect(trash).toBeDefined()
 
     await trash?.trigger('click')
@@ -481,7 +481,7 @@ describe('撤销与删除', () => {
     await buttonWith(wrapper, '图层')?.trigger('click')
     const trash = wrapper
       .findAll('button')
-      .find((item) => item.attributes('aria-label') === '删除这个节点')
+      .find((item) => item.attributes('aria-label') === '删除节点')
     expect(trash).toBeDefined()
 
     await trash?.trigger('click')

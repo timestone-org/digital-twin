@@ -59,7 +59,7 @@ function togglePick(): void {
     <InspectorSection title="锚点">
       <DtInput
         :model-value="modelValue.name"
-        label="名字"
+        label="锚点名称"
         size="sm"
         @update:model-value="write({ name: $event })"
       />

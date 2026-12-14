@@ -191,8 +191,8 @@ watch(
           type="search"
           size="sm"
           class="flex-1"
-          placeholder="按名字搜索"
-          aria-label="按名字搜索素材"
+          placeholder="按名称搜索"
+          aria-label="按名称搜索素材"
           @update:model-value="typeKeyword"
         />
         <DtFilePicker
@@ -230,14 +230,14 @@ watch(
           library.assets.value.length === 0 && library.keyword.value !== ''
         "
         icon="search"
-        title="没搜着"
-        hint="换个关键词试试"
+        title="未找到匹配素材"
+        hint="请调整搜索关键词。"
       />
       <DtEmpty
         v-else-if="library.assets.value.length === 0"
         icon="image"
-        title="还没有素材"
-        hint="点上方按钮传一个"
+        title="暂无素材"
+        hint="点击「上传素材」添加文件。"
       />
       <ul v-else class="dt-assets__list">
         <li v-for="asset in library.assets.value" :key="asset.id">

@@ -554,7 +554,7 @@ it('三栏最小宽度不足时只显示一套面板入口，切换后保留草�
 it('无项目时提供空白和示例入口，取消新建不产生项目', async () => {
   stored = []
   const wrapper = await setup()
-  expect(wrapper.text()).toContain('从一张层级图开始')
+  expect(wrapper.text()).toContain('计量层级图')
   await button(wrapper, '创建空白项目').trigger('click')
   expect(
     wrapper.get<HTMLInputElement>('input[type="checkbox"]').element.checked,

@@ -33,19 +33,19 @@ const usage = computed(() =>
 async function copy(text: string, what: string): Promise<void> {
   const ok = await copyText(text)
   if (ok) toast.success(`${what}已复制`)
-  else toast.error(`复制不了，请手动选中这段${what}`)
+  else toast.error(`复制失败，请手动复制${what}`)
 }
 </script>
 
 <template>
   <DtModal
     :model-value="issued !== null"
-    title="密钥只显示这一次"
+    title="API 密钥仅显示一次"
     :close-on-backdrop="false"
     @update:model-value="emit('close')"
   >
     <DtNotice intent="warning" icon="alert-triangle">
-      现在就抄走。关掉这个窗口之后，任何接口都取不到它——只能吊销后重发。
+      请在关闭窗口前复制并妥善保存密钥。关闭后无法再次查看明文，遗失后需吊销并重新签发。
     </DtNotice>
 
     <div v-if="issued" class="mt-3 flex flex-col gap-3 text-xs">
@@ -72,7 +72,7 @@ async function copy(text: string, what: string): Promise<void> {
 
       <div>
         <div class="flex items-center justify-between">
-          <span class="text-text-disabled">怎么用</span>
+          <span class="text-text-disabled">调用示例</span>
           <DtButton
             size="sm"
             variant="ghost"
@@ -96,7 +96,7 @@ async function copy(text: string, what: string): Promise<void> {
     </div>
 
     <template #footer>
-      <DtButton @click="emit('close')">我已抄走</DtButton>
+      <DtButton @click="emit('close')">我已保存密钥</DtButton>
     </template>
   </DtModal>
 </template>

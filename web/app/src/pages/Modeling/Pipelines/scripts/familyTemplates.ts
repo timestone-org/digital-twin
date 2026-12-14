@@ -58,13 +58,13 @@ export const MODEL_FAMILY_TEMPLATES: readonly PipelineTemplate[] = [
   {
     key: 'regression_model',
     label: '通用回归模型',
-    hint: '从能管选择实际数值指标，并设置连续目标列 → 填缺失 → 按时序切分 → 在回归算法下拉中选择线性、近邻、树集成或品牌提升模型 → 查看回归评估。无需替换节点或重接线，具体算法参数沿用后端默认值并可调整。',
+    hint: '从能管选择实际数值指标，并设置连续目标列 → 缺失值填充 → 按时序切分 → 在回归算法下拉中选择线性、近邻、树集成或提升模型 → 查看回归评估。无需替换节点或重接线，具体算法参数沿用后端默认值并可调整。',
     build: () => supervised('regression_model', 'regression_metrics'),
   },
   {
     key: 'classification_model',
     label: '通用分类模型',
-    hint: '从能管选择实际数值指标，并设置数值类别目标列 → 填缺失 → 按时序切分 → 在分类算法下拉中切换模型 → 查看混淆矩阵和宏平均评估。支持多分类；业务类别必须来自真实目标列，不使用虚构标签。',
+    hint: '从能管选择实际数值指标，并设置数值类别目标列 → 缺失值填充 → 按时序切分 → 在分类算法下拉中切换模型 → 查看混淆矩阵和宏平均评估。支持多分类；业务类别必须来自真实目标列，不使用虚构标签。',
     build: () => supervised('classification_model', 'classification_metrics'),
   },
   {

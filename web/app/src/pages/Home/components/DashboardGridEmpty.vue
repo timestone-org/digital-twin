@@ -29,15 +29,15 @@ const view = computed(() =>
   isSearching.value
     ? {
         icon: 'search',
-        title: '没有匹配的大屏',
-        hint: `当前项目下没有名字含「${props.search.trim()}」的大屏。`,
+        title: '未找到匹配的大屏',
+        hint: `当前项目中没有名称包含「${props.search.trim()}」的大屏。`,
       }
     : {
         icon: 'layout-grid',
-        title: '还没有大屏',
+        title: '暂无大屏',
         hint: props.canManage
-          ? '从空白画布、现有大屏的副本或模板库开始建第一块屏。'
-          : '当前项目还没有大屏，请联系管理员创建。',
+          ? '可通过空白画布、复制大屏或使用模板创建大屏。'
+          : '当前项目暂无大屏，请联系管理员创建。',
       },
 )
 </script>

@@ -235,7 +235,7 @@ describe('取数与渲染', () => {
     stubList([], [])
     const wrapper = await render()
     expect(wrapper.get('[data-test="no-projects"]').text()).toContain(
-      '还没有任何项目',
+      '暂无项目',
     )
     expect(wrapper.find('[data-test="empty-create-project"]').exists()).toBe(
       true,
@@ -244,7 +244,7 @@ describe('取数与渲染', () => {
 
   it('项目下没有大屏时给空态', async () => {
     stubList(PROJECTS, [])
-    expect((await render()).text()).toContain('还没有大屏')
+    expect((await render()).text()).toContain('暂无大屏')
   })
 })
 
@@ -433,7 +433,7 @@ describe('搜索', () => {
     const wrapper = await render()
     await wrapper.get('[data-test="dashboard-search"]').setValue('查无此屏')
     await flushPromises()
-    expect(wrapper.text()).toContain('没有匹配的大屏')
+    expect(wrapper.text()).toContain('未找到匹配的大屏')
   })
 })
 

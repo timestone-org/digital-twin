@@ -256,11 +256,11 @@ onMounted(() => {
           <DtEmpty
             v-else-if="error === null && projects.length === 0"
             icon="folder"
-            title="还没有任何项目"
+            title="暂无项目"
             :hint="
               canManage
-                ? '先建一个项目，大屏都挂在项目下。'
-                : '当前还没有可查看的项目，请联系管理员创建。'
+                ? '创建项目后可新建或导入大屏。'
+                : '暂无可查看的项目，请联系管理员创建。'
             "
             data-test="no-projects"
           >

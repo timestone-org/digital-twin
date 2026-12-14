@@ -69,7 +69,7 @@ class LinearRegressionConfig(OperatorConfig):
     use_intercept: bool = Field(
         default=True,
         title="拟合截距",
-        description="关掉相当于强制过原点，一般不要关",
+        description="关闭时截距固定为 0",
     )
     regularization: Regularization = Field(
         default="none",
@@ -81,8 +81,8 @@ class LinearRegressionConfig(OperatorConfig):
     ridge_alpha: float = Field(
         default=1.0,
         ge=0.0,
-        title="岭回归的 alpha",
-        description="正则化选 ridge 时才用得上，越大系数收得越狠",
+        title="岭回归正则化强度 α",
+        description="仅适用于岭回归。数值越大，对回归系数的约束越强",
     )
 
 
@@ -294,23 +294,20 @@ class LogisticRegressionConfig(OperatorConfig):
     use_intercept: bool = Field(
         default=True,
         title="拟合截距",
-        description="关掉相当于强制过原点，一般不要关",
+        description="关闭时截距固定为 0",
     )
     regularization_strength: float = Field(
         default=1.0,
         gt=0.0,
         title="正则化强度的倒数",
-        description="越小罚得越狠；它就是 sklearn 那个 C",
+        description="对应模型参数 C，取值必须大于 0",
     )
     positive_threshold: float = Field(
         default=_DECISION_THRESHOLD,
         ge=0.0,
         le=1.0,
-        title="判正类的概率阈值",
-        description=(
-            "一行的正类概率不小于它就判成正类。"
-            "类不平衡时调低它换召回、调高它换精确率"
-        ),
+        title="正类判定阈值",
+        description=("预测概率大于或等于阈值时判为正类"),
     )
 
 

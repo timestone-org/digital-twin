@@ -51,8 +51,8 @@ function duration(ms: number | null): string {
     <DtEmpty
       v-if="props.runs.length === 0"
       inline
-      title="还没有跑过"
-      hint="摆好算子、连上线，然后点右上角的「开始训练」。"
+      title="暂无训练记录"
+      hint="完成算子配置和连线后，点击「开始训练」。"
     />
     <button
       v-for="run in props.runs"

@@ -31,23 +31,23 @@ const WORDINGS: Record<TruncationKind, Wording> = {
     intent: 'warning',
     icon: 'alert-triangle',
     text:
-      '取数触了行数上限：只留下了最新的那一批，更早的那些数据根本没有取进来。' +
-      '要么把「行数上限」调大，要么把时间范围的起点往后挪。',
+      '取数已达行数上限，仅保留最新记录。更早的数据未参与本次计算。' +
+      '请提高「行数上限」或缩短查询时段。',
   },
   budget: {
     intent: 'warning',
     icon: 'alert-triangle',
-    text: '这一步讲的话太长，有几块没能存下来。数据本身没受影响，只是这一屏少画了几块。',
+    text: '结果摘要达到容量上限，部分说明未保存。本次计算结果不受影响。',
   },
   upstream: {
     intent: 'warning',
     icon: 'alert-triangle',
-    text: '上一步的摘要被预算削掉了，这里的前后对比只剩一半。查看上游结果；需要完整数据时，开启“留全量结果”后重新运行流水线。',
+    text: '上游步骤的摘要已截断，前后对比信息不完整。请查看上游结果，或启用「保留完整结果」后重新训练工作流。',
   },
   missing: {
     intent: 'neutral',
     icon: 'circle-question',
-    text: '这次运行没有记下这一项——它跑在结果面上线之前。重跑一次这一步就有了。',
+    text: '此历史记录缺少该项信息。如需查看，请重新运行工作流。',
   },
 }
 
@@ -63,7 +63,7 @@ const wording = computed(() => {
 /** 丢掉的块照它们的标题明示，不写「若干块」。 */
 const droppedText = computed(() => {
   const names = props.dropped ?? []
-  return names.length === 0 ? '' : `省掉的是：${names.join('、')}`
+  return names.length === 0 ? '' : `未保存的内容包括${names.join('、')}`
 })
 </script>
 

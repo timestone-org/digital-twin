@@ -72,19 +72,19 @@ class CastTypeConfig(OperatorConfig):
     """类型归一的参数。"""
 
     columns: list[str] = column_field(
-        title="处理哪些列",
-        description="留空表示一列都不动",
+        title="处理列",
+        description="留空时不转换任何列",
         default_factory=list[str],
     )
     to: CastTarget = Field(
         default="number",
-        title="转成什么",
-        description="number=数值；bool=真假；string=文本",
+        title="目标数据类型",
+        description="number=数值；bool=布尔值；string=文本",
     )
     on_error: CastErrorAction = Field(
         default="coerce",
-        title="转不动时",
-        description="coerce=当成空值放过；error=当场报错",
+        title="转换失败处理方式",
+        description="coerce=设为空值；error=报错并停止",
     )
 
 
@@ -94,7 +94,7 @@ class CastType(OperatorBase):
 
     CODE = "cast_type"
     NAME = "类型归一"
-    DESCRIPTION = "把指定的几列统一转成数值 / 真假 / 文本"
+    DESCRIPTION = "将所选列转换为数值、布尔值或文本"
     CATEGORY = "preprocess"
     ICON = "type"
     CONFIG_MODEL = CastTypeConfig
@@ -154,25 +154,25 @@ class DropMissingConfig(OperatorConfig):
 
     axis: DropAxis = Field(
         default="row",
-        title="丢什么",
-        description="row=丢有缺失的行；col=丢空得太多的列",
+        title="删除对象",
+        description="row=含缺失值的行；col=空值率超限的列",
     )
     how: DropHow = Field(
         default="any",
-        title="丢行的判据",
-        description="any=有一个空就丢这行；all=这几列全空才丢",
+        title="行删除条件",
+        description="any=任一判定列为空；all=全部判定列为空",
     )
     subset: list[str] = column_field(
-        title="只看这几列",
-        description="留空表示看全部列",
+        title="判定列",
+        description="留空时检查全部列",
         default_factory=list[str],
     )
     max_null_ratio: float = Field(
         default=0.5,
         ge=0.0,
         le=1.0,
-        title="丢列的空值率上限",
-        description="空值率超过它的列会被丢掉；丢行那一档用不上",
+        title="列空值率上限",
+        description="仅对按列删除生效，空值率超过上限时删除该列",
     )
 
 
@@ -181,8 +181,8 @@ class DropMissing(OperatorBase):
     """把缺失太多的行或列去掉。"""
 
     CODE = "drop_missing"
-    NAME = "丢缺失"
-    DESCRIPTION = "丢掉有缺失的行，或丢掉空值率过高的列"
+    NAME = "删除缺失记录或列"
+    DESCRIPTION = "按缺失值条件删除行，或按空值率上限删除列"
     CATEGORY = "preprocess"
     ICON = "trash"
     CONFIG_MODEL = DropMissingConfig
@@ -286,19 +286,21 @@ _BLANK_OPS = ("is_blank", "not_blank")
 class FilterRowsConfig(OperatorConfig):
     """条件过滤的参数：一列 + 一个运算 + 一个值，三样都是闭合的。"""
 
-    column: str = column_field(title="按哪一列", description="拿这一列去比")
+    column: str = column_field(
+        title="筛选列", description="使用该列的值判断是否满足筛选条件"
+    )
     op: CompareOp = Field(
         default="gte",
-        title="怎么比",
+        title="比较运算符",
         description=(
             "eq=等于；ne=不等于；gt=大于；gte=大于等于；lt=小于；"
-            "lte=小于等于；is_blank=是空值；not_blank=不是空值"
+            "lte=小于等于；is_blank=为空；not_blank=非空"
         ),
     )
     value: float = Field(
         default=0.0,
         title="比较值",
-        description="is_blank / not_blank 两档用不上",
+        description="选择“为空”或“非空”时无需填写",
     )
 
 
@@ -308,7 +310,7 @@ class FilterRows(OperatorBase):
 
     CODE = "filter_rows"
     NAME = "条件过滤"
-    DESCRIPTION = "按一列的取值筛掉不要的行"
+    DESCRIPTION = "仅保留指定列满足筛选条件的行"
     CATEGORY = "preprocess"
     ICON = "list-checks"
     CONFIG_MODEL = FilterRowsConfig

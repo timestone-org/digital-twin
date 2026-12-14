@@ -85,12 +85,12 @@ class LedgerSourceConfig(OperatorConfig):
     """台账取数的参数。"""
 
     table_code: str = table_field(
-        title="数据台账", description="从哪张台账取数"
+        title="数据台账", description="请选择提供训练数据的台账"
     )
     columns: list[str] = Field(
         default_factory=list[str],
-        title="取哪些列",
-        description="留空表示取当前全部列",
+        title="取数列",
+        description="留空时读取全部列",
         json_schema_extra={"x-dt-widget": "column"},
     )
     since: str = moment_field(
@@ -101,14 +101,14 @@ class LedgerSourceConfig(OperatorConfig):
     until: str = moment_field(
         default="",
         title="截止时刻",
-        description="留空表示取到此刻",
+        description="留空时读取至当前时刻",
     )
     row_source: RowSource = Field(
         default="collect",
-        title="行来源",
+        title="记录来源",
         description=(
-            "collect=按周期聚合出来的行；manual=人工录入；import=导入；"
-            "all=全要（同一时刻可能有多行）"
+            "collect=周期采集；manual=人工录入；import=导入；"
+            "all=全部来源（同一时刻可能有多行）"
         ),
     )
     row_limit: int = Field(
@@ -116,14 +116,13 @@ class LedgerSourceConfig(OperatorConfig):
         ge=1,
         le=MAX_ROW_LIMIT,
         title="行数上限",
-        description="取最新的这么多行；触顶会在运行记录与界面上如实标注",
+        description="保留时间最近的记录，达到上限时会在运行记录中标注",
     )
     should_drop_empty_columns: bool = Field(
         default=False,
-        title="丢掉整列全空的列",
+        title="排除全空列",
         description=(
-            "打开后，在这段时间里一个值都没有的列不再往下走。"
-            "下游若显式引用了被丢掉的列，会在那一步报「没有这一列」"
+            "排除查询时段内所有值均为空的列。" "下游算子引用已排除的列时将报错"
         ),
     )
 
@@ -134,7 +133,7 @@ class LedgerSource(OperatorBase):
 
     CODE = "ledger_source"
     NAME = "台账取数"
-    DESCRIPTION = "从一张数据台账按时间范围取行，得到一份等宽的特征帧"
+    DESCRIPTION = "按指定时间范围读取台账记录并生成特征帧"
     CATEGORY = "source"
     ICON = "table"
     CONFIG_MODEL = LedgerSourceConfig
@@ -178,7 +177,7 @@ class LedgerSource(OperatorBase):
         return {"frame": tuple(picked) if picked else None}
 
     def run(self, inputs: dict[str, Any]) -> dict[str, Any]:
-        """把引擎预取好的帧交出去，必要时先丢掉整列全空的列。
+        """把引擎预取好的帧交出去，必要时先排除全空列。
 
         Args: inputs。
         """
@@ -323,7 +322,9 @@ def _empty_columns_block(
     """
     dropped = taken.empty if config.should_drop_empty_columns else ()
     return columns_block(
-        BlockAt(zone="step", title="丢空列", port=PORT, tier=TIER_SCALAR),
+        BlockAt(
+            zone="step", title="全空列剔除统计", port=PORT, tier=TIER_SCALAR
+        ),
         ColumnChange(
             removed=dropped,
             kept=len(taken.kept.columns),
@@ -411,7 +412,7 @@ def _quality_block(taken: _Taken) -> ReportBlock | None:
     return bins_block(
         BlockAt(
             zone="charts",
-            title="空的格最多的几列",
+            title="缺失值数量排名",
             port=PORT,
             tier=TIER_SMALL,
             is_primary=False,

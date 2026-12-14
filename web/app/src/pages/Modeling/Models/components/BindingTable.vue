@@ -31,8 +31,8 @@ const COLUMNS: readonly DtDataColumn[] = [
 ]
 
 const EMPTY = {
-  title: '还没有绑定',
-  hint: '把一个可用的版本绑到一条公式编码上，台账列里就能用 PREDICT() 引用它。',
+  title: '暂无公式绑定',
+  hint: '将公式编码绑定到可用的模型版本后，可在台账列中通过 PREDICT() 调用。',
 }
 
 const props = defineProps<{

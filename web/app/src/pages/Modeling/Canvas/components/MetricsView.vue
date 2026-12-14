@@ -142,9 +142,7 @@ const cards = computed(() =>
         }}</span>
       </li>
     </ul>
-    <DtNotice v-if="isSilent" intent="warning">
-      这一步没有产出任何指标
-    </DtNotice>
+    <DtNotice v-if="isSilent" intent="warning"> 当前步骤暂无评估指标 </DtNotice>
     <ClassificationMetricsView
       v-if="shape === 'classification'"
       :preview="props.preview"

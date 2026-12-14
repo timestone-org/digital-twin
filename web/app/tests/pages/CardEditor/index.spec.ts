@@ -405,7 +405,7 @@ describe('删格', () => {
     await flushPromises()
 
     expect(confirmAsk).toHaveBeenCalled()
-    expect(confirmAsk.mock.calls[0]?.[0].message).toContain('前一格')
+    expect(confirmAsk.mock.calls[0]?.[0].message).toContain('前移一格')
   })
 
   it('没答应就不删', async () => {

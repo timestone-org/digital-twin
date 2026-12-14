@@ -155,7 +155,9 @@ def _fill_cells(run: FillRun) -> ReportBlock:
     filled = [pair for pair in counted if pair[1] > 0]
     filled.sort(key=lambda pair: (-pair[1], pair[0]))
     return cells_block(
-        BlockAt(zone="step", title="填了多少格", port=PORT, tier=TIER_SCALAR),
+        BlockAt(
+            zone="step", title="缺失值填充统计", port=PORT, tier=TIER_SCALAR
+        ),
         [
             CellChange(key=key, changed=count)
             for key, count in filled[:MAX_CELL_COLUMNS]
@@ -241,7 +243,9 @@ def _clip_cells(run: ClipRun, touched: Mapping[str, _Touch]) -> ReportBlock:
     changed = [key for key in run.keys if touched[key].changed > 0]
     changed.sort(key=lambda key: (-touched[key].changed, key))
     return cells_block(
-        BlockAt(zone="step", title="夹了多少格", port=PORT, tier=TIER_SCALAR),
+        BlockAt(
+            zone="step", title="离群值裁剪统计", port=PORT, tier=TIER_SCALAR
+        ),
         [
             _clip_cell(run, key, touched[key])
             for key in changed[:MAX_CELL_COLUMNS]

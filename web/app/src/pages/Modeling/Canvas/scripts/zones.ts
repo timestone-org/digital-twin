@@ -18,10 +18,10 @@ export type ReportZone = (typeof ZONE_ORDER)[number]
 
 /** 区名。锚点条与各区的小标题印的都是它。 */
 export const ZONE_TITLES: Record<ReportZone, string> = {
-  step: '这一步做了什么',
-  stats: '关键数字',
+  step: '步骤概览',
+  stats: '关键指标',
   charts: '对比图',
-  formula: '怎么算的',
+  formula: '计算公式',
   table: '完整数据',
 }
 
@@ -31,7 +31,7 @@ export const TABLE_ZONE: ReportZone = 'table'
 /** 「对比图」那一区：唯一一个再分主体位与辅图格的区（规格 §3.2）。 */
 export const CHART_ZONE: ReportZone = 'charts'
 
-/** 「怎么算的」那一区：公式摆在这儿，而公式不是块（规格 §6）。 */
+/** 「计算公式」那一区：公式摆在这儿，而公式不是块（规格 §6）。 */
 export const FORMULA_ZONE: ReportZone = 'formula'
 
 /** 摆在主体视图之前的四区。 */

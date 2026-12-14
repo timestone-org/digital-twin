@@ -58,15 +58,15 @@ class LagFeatureConfig(OperatorConfig):
     """滞后特征的参数。"""
 
     columns: list[str] = column_field(
-        title="哪几列",
-        description="留空表示一列都不做",
+        title="输入列",
+        description="留空时不生成新特征",
         default_factory=list[str],
     )
     lags: list[Annotated[int, Field(ge=1, le=MAX_LAG)]] = Field(
         default_factory=lambda: list(DEFAULT_LAGS),
         min_length=1,
-        title="滞后几期",
-        description="每一期造一列；1 就是上一行的值",
+        title="滞后期数",
+        description="每个滞后期生成一列，1 表示上一行的值",
         json_schema_extra={"default": list(DEFAULT_LAGS)},
     )
 
@@ -81,7 +81,7 @@ class LagFeature(OperatorBase):
 
     CODE = "lag_feature"
     NAME = "滞后特征"
-    DESCRIPTION = "把每一列前若干行的取值搬到当前行上"
+    DESCRIPTION = "根据指定的行数偏移量生成历史特征"
     CATEGORY = "feature"
     ICON = "trending-up"
     CONFIG_MODEL = LagFeatureConfig
@@ -164,21 +164,21 @@ class RollingFeatureConfig(OperatorConfig):
     """滚动统计的参数。"""
 
     columns: list[str] = column_field(
-        title="哪几列",
-        description="留空表示一列都不做",
+        title="输入列",
+        description="留空时不生成新特征",
         default_factory=list[str],
     )
     window: int = Field(
         default=3,
         ge=2,
         le=MAX_WINDOW,
-        title="窗口宽度",
-        description="连同当前行往前数这么多行",
+        title="窗口宽度（行）",
+        description="按行数设置窗口，包含当前行",
     )
     stats: list[RollingStat] = Field(
         default_factory=lambda: list(DEFAULT_ROLLING_STATS),
         min_length=1,
-        title="算哪几个",
+        title="统计指标",
         description=(
             "mean=均值；sum=求和；min=最小；max=最大；std=标准差（总体口径）"
         ),
@@ -196,7 +196,7 @@ class RollingFeature(OperatorBase):
 
     CODE = "rolling_feature"
     NAME = "滚动统计"
-    DESCRIPTION = "在每一行上按前若干行算均值 / 求和 / 极值 / 标准差"
+    DESCRIPTION = "按滚动窗口计算均值、总和、极值或标准差"
     CATEGORY = "feature"
     ICON = "activity"
     CONFIG_MODEL = RollingFeatureConfig

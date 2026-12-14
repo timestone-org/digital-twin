@@ -274,7 +274,7 @@ function jump(target: string): void {
 </script>
 
 <template>
-  <DtEmpty v-if="ports.length === 0" title="这一步没有可展示的结果" />
+  <DtEmpty v-if="ports.length === 0" title="当前步骤暂无结果" />
   <div v-else ref="rootRef" class="dt-ml-result">
     <nav v-if="hasFace" class="dt-ml-result__anchors">
       <button
@@ -302,7 +302,7 @@ function jump(target: string): void {
       :model-value="shownPort"
       :options="portOptions"
       variant="tabs"
-      aria-label="这一步的输出"
+      aria-label="步骤输出"
       @update:model-value="activePort = $event"
     />
     <component
@@ -393,7 +393,7 @@ function jump(target: string): void {
         :download-target="downloadOf(item.port)"
       />
       <p v-if="hasFace && isSharedProvenance" class="dt-ml-result__shared">
-        各路来自同一次取数，这一步不改出处。
+        各输出共用同一数据来源。
       </p>
     </component>
   </div>

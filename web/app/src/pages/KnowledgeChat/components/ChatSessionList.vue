@@ -11,7 +11,7 @@ import ChatSessionItem from './ChatSessionItem.vue'
 defineProps<{
   sessions: readonly KnowledgeChatSession[]
   selectedId: string | null
-  /** 清单还在取：没有行时给骨架，不说「还没有对话」。 */
+  /** 清单还在取：没有行时给骨架，不说「暂无对话记录」。 */
   loading?: boolean
 }>()
 
@@ -42,8 +42,8 @@ defineEmits<{
         <DtEmpty
           v-else-if="sessions.length === 0"
           icon="sparkles"
-          title="还没有对话"
-          hint="直接在右边发第一句，会自动建一个。"
+          title="暂无对话记录"
+          hint="发送消息后将自动创建对话。"
         />
         <ul v-else class="flex flex-col gap-2">
           <ChatSessionItem

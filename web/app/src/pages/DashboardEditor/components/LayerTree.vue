@@ -163,7 +163,7 @@ function onRenameKeydown(event: KeyboardEvent): void {
           :icon="row.node.isVisible ? 'eye' : 'eye-off'"
           class="dt-layer__act"
           :class="{ 'dt-layer__act--pinned': !row.node.isVisible }"
-          :aria-label="`在编辑画布${row.node.isVisible ? '隐藏' : '显示'}这个节点`"
+          :aria-label="`在编辑画布${row.node.isVisible ? '隐藏' : '显示'}节点`"
           title="仅控制编辑画布，初始可见请在右侧设置"
           @click.stop="emit('toggleEditorVisible', row.id)"
         />
@@ -173,8 +173,8 @@ function onRenameKeydown(event: KeyboardEvent): void {
           intent="danger"
           icon="trash"
           class="dt-layer__act"
-          aria-label="删除这个节点"
-          title="删除这个节点"
+          aria-label="删除节点"
+          title="删除节点"
           @click.stop="emit('remove', row.id)"
         />
       </div>

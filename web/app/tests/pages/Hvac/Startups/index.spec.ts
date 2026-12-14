@@ -1011,7 +1011,7 @@ describe('下钻曲线', () => {
     await selectRoom()
     await click('曲线')
     // 弹窗 teleport 到 body 上，wrapper.text() 看不到它
-    expect(document.body.textContent).toContain('画不出曲线')
+    expect(document.body.textContent).toContain('无法绘制曲线')
   })
 })
 

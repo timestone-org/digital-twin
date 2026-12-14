@@ -66,21 +66,21 @@ class SelectFeatureConfig(OperatorConfig):
 
     method: SelectMethod = Field(
         default="variance",
-        title="按什么筛",
+        title="特征筛选方法",
         description=(
-            "variance=方差大的留下（不看目标列）；"
-            "correlation=与目标列相关性绝对值大的留下"
+            "variance=方差（不使用目标列）；"
+            "correlation=与目标列的相关系数绝对值"
         ),
     )
     top_k: int = Field(
         default=5,
         ge=1,
         le=500,
-        title="留几列",
-        description="留下排在前面的这么多列",
+        title="保留特征数",
+        description="按评分从高到低保留指定数量的特征",
     )
     columns: list[str] = column_field(
-        title="在哪几列里筛",
+        title="候选特征列",
         description="留空表示除目标列外的全部数值列",
         default_factory=list[str],
     )
@@ -239,11 +239,11 @@ class PcaConfig(OperatorConfig):
         default=2,
         ge=1,
         le=100,
-        title="留几个主成分",
-        description="压出这么多条互不相关的轴",
+        title="保留主成分数",
+        description="指定降维后输出的主成分数量",
     )
     columns: list[str] = column_field(
-        title="压哪几列",
+        title="降维输入列",
         description="留空表示除目标列外的全部数值列",
         default_factory=list[str],
     )
@@ -260,7 +260,7 @@ class Pca(OperatorBase):
 
     CODE = "pca"
     NAME = "主成分降维"
-    DESCRIPTION = "把若干数值列压成几条互不相关的主成分轴"
+    DESCRIPTION = "将多个数值特征转换为互不相关的主成分"
     CATEGORY = "feature"
     ICON = "chart-mixed"
     CONFIG_MODEL = PcaConfig

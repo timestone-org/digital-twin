@@ -53,25 +53,25 @@ class FillMissingConfig(OperatorConfig):
 
     strategy: FillStrategy = Field(
         default="mean",
-        title="填法",
+        title="填充方式",
         description="mean=均值；median=中位数；constant=固定值",
     )
     columns: list[str] = column_field(
-        title="处理哪些列",
+        title="处理列",
         description="留空表示除目标列外的全部数值列",
         default_factory=list[str],
     )
     value: float = Field(
         default=0.0,
         title="固定值",
-        description="填法选 constant 时用它",
+        description="仅在填充方式为固定值时生效",
         json_schema_extra={"x-dt-visible-when": {"strategy": ["constant"]}},
     )
     on_all_null: AllNullAction = Field(
         default="error",
-        title="整列全空时",
+        title="全空列处理方式",
         description=(
-            "error=按填法处理（均值/中位数报错，固定值照填）；skip=保留整列空值"
+            "error=按填充方式处理（均值和中位数不可用时报错）；skip=保留整列空值"
         ),
     )
 
@@ -81,8 +81,8 @@ class FillMissing(OperatorBase):
     """把数值列里的空值填上，填的值在训练时学、推理时回灌。"""
 
     CODE = "fill_missing"
-    NAME = "填缺失"
-    DESCRIPTION = "用均值 / 中位数 / 固定值补上数值列里的空值"
+    NAME = "缺失值填充"
+    DESCRIPTION = "使用均值、中位数或固定值填充数值列中的缺失值"
     CATEGORY = "preprocess"
     ICON = "droplets"
     CONFIG_MODEL = FillMissingConfig
@@ -217,26 +217,24 @@ class ClipOutlierConfig(OperatorConfig):
 
     method: OutlierMethod = Field(
         default="zscore",
-        title="怎么定界",
-        description=(
-            "zscore=按均值加减若干倍标准差；iqr=按四分位距向外扩若干倍"
-        ),
+        title="边界计算方法",
+        description=("zscore=标准差法；iqr=四分位距法"),
     )
     threshold: float = Field(
         default=3.0,
         gt=0.0,
-        title="倍数",
-        description="zscore 是几倍标准差，iqr 是几倍四分位距",
+        title="边界倍数",
+        description="标准差法以均值为中心，四分位距法分别从第一和第三四分位数向外延伸",
     )
     columns: list[str] = column_field(
-        title="处理哪些列",
+        title="处理列",
         description="留空表示除目标列外的全部数值列",
         default_factory=list[str],
     )
     on_no_bound: NoBoundAction = Field(
         default="error",
-        title="定不出界时",
-        description="error=报错；skip=这一列原样放过不裁",
+        title="无法确定边界时",
+        description="error=报错并停止；skip=保留原值",
     )
 
 
@@ -253,7 +251,7 @@ class ClipOutlier(OperatorBase):
 
     CODE = "clip_outlier"
     NAME = "离群裁剪"
-    DESCRIPTION = "按训练期定下的上下界把离群值夹回区间内"
+    DESCRIPTION = "将离群值限制在训练阶段确定的上下界内"
     CATEGORY = "preprocess"
     ICON = "gauge"
     CONFIG_MODEL = ClipOutlierConfig

@@ -45,7 +45,7 @@ describe('列表', () => {
   })
 
   it('一套都没有时给一句话，而不是留一片空白', () => {
-    expect(mountManager([]).text()).toContain('还没有自定义主题')
+    expect(mountManager([]).text()).toContain('暂无自定义主题')
   })
 
   it('点删除把整条主题抛出去，由上层去问「这几张屏会换回默认配色」', async () => {

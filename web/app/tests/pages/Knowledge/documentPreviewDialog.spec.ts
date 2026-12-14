@@ -346,7 +346,7 @@ describe('原件预览弹窗', () => {
       document: documentOf({ title: '汇报.pptx' }),
     })
 
-    expect(wrapper.text()).toContain('这个格式没法在页面里预览')
+    expect(wrapper.text()).toContain('当前格式不支持在线预览')
     expect(wrapper.text()).toContain('下载原件')
   })
 })

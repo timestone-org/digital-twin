@@ -76,10 +76,10 @@ PORT = "metrics"
 RESIDUAL_KEY = "residual"
 # 没有基线分读不出重要性的量级，这句话跟着基线一起摆
 BASELINE_NOTE = (
-    "同一个 0.12 在 R²=0.9 的模型上是砍掉 13% 的解释力，在 R²=0.2 上是砍掉 60%"
+    "请结合置换前的基准评分解读降幅。例如基准 R² 为 0.90，下降 0.12 后为 0.78。"
 )
 # 每折的分是什么口径
-FOLD_NOTE = "每折的分：回归是 R²、分类是准确率"
+FOLD_NOTE = "各折评分采用回归决定系数（R²）或分类准确率"
 _ZERO = 0.0
 
 
@@ -202,7 +202,9 @@ def classification_blocks(view: Classified) -> tuple[ReportBlock, ...]:
         ),
         breakdown_block(
             _at("charts", "类别分布", TIER_SMALL, is_primary=True),
-            Scale(label="真实占比与预测占比并排：模型是不是全押多数类"),
+            Scale(
+                label="实际类别与预测类别占比对比，可用于检查预测是否集中在多数类。"
+            ),
             _class_items(view),
         ),
     ]
@@ -275,7 +277,7 @@ def importance_blocks(view: Importances) -> tuple[ReportBlock, ...]:
         breakdown_block(
             _at("charts", "特征重要性", TIER_SMALL, is_primary=True),
             Scale(
-                label="打乱一列后掉的分；不大于零 = 打乱反而没变差，是噪声列",
+                label="特征置换前后的评分降幅。非正值表示本次置换未降低平均评分，需结合更多样本验证。",
                 baseline=view.baseline,
             ),
             view.items,
@@ -331,7 +333,7 @@ def _bins_block(residuals: Sequence[float], buckets: int) -> ReportBlock:
     column = column_bins(
         RESIDUAL_KEY,
         spread_of(residuals, buckets=buckets),
-        off_label="算不出的残差",
+        off_label="缺失的残差",
         marks=residual_marks(mean, deviation),
     )
     if deviation > _ZERO:
@@ -361,7 +363,9 @@ def _residual_charts(scored: Scored) -> list[ReportBlock]:
         made.append(
             breakdown_block(
                 _at("charts", "残差随时间", TIER_LARGE, is_primary=False),
-                Scale(label="每格取均值；整段偏移在直方图上会摊平成胖尾"),
+                Scale(
+                    label="按区间计算均值，以识别直方图中不易观察的系统性偏移。"
+                ),
                 drift,
             )
         )

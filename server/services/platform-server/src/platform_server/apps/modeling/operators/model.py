@@ -91,8 +91,12 @@ RANDOM_LEAK_NOTE = (
 NO_INDEX_NOTE = "这份数据没有时间索引，看不出测试段是不是真的在训练段之后"
 OVERLAP_NOTE = "测试段的起点早于训练段的终点，两段在时间上有重叠"
 ORDERED_NOTE = "测试段整段在训练段之后，最早的一行是 {since}"
-TARGET_LABEL = "两路共用同一条轴才比得出来：形状差得远就是切歪了"
-NULL_LABEL = "两侧差得远的列，多半只在其中一段有数据，上线之后整列是空"
+TARGET_LABEL = (
+    "使用相同坐标轴比较训练集与测试集的目标值分布，差异较大时请检查划分方式。"
+)
+NULL_LABEL = (
+    "请关注训练集与测试集空值率差异较大的列，并核实预测时能否获取相应数据。"
+)
 
 TASK_REGRESSION = "regression"
 TASK_CLASSIFICATION = "classification"
@@ -110,7 +114,7 @@ class SplitDatasetConfig(OperatorConfig):
     """切分的参数。目标列在这里**一次性**指定，下游从列角色读。"""
 
     target_column: str = column_field(
-        title="目标列", description="要预测的那一列"
+        title="目标列", description="请选择实际观测值所在列"
     )
     method: SplitMethod = Field(
         default=SPLIT_TIME_ORDER,
@@ -118,20 +122,20 @@ class SplitDatasetConfig(OperatorConfig):
         description=(
             # ⚠ 警告要单独成段：前端按「值=说明；值=说明」拆这句话去做下拉的
             # 选项文案，跟在 `random=` 后面的话，整句警告就变成了那一项的标签
-            "time_order=按时间先后切，靠后的做测试集；"
-            "random=随机切；"
-            "⚠ 台账数据是时序的，随机切会让未来数据泄漏进训练集"
+            "time_order=按时间顺序划分，末段用于测试；"
+            "random=随机划分；"
+            "时序数据随机划分可能导致训练集包含未来数据"
         ),
     )
     test_ratio: float = Field(default=0.2, gt=0.0, lt=1.0, title="测试集比例")
     random_state: int = Field(
-        default=42, ge=0, title="随机种子", description="随机切分时才用得上"
+        default=42, ge=0, title="随机种子", description="仅随机划分时生效"
     )
     min_test_rows: int = Field(
         default=1,
         ge=1,
         title="测试集最少行数",
-        description="切出来的测试集少于这么多行就当场报错，不往下跑",
+        description="测试集行数低于此值时停止训练并提示错误",
     )
 
 
@@ -222,7 +226,7 @@ def _counts_block(split: _Split, config: SplitDatasetConfig) -> ReportBlock:
     whole = split.source.row_count
     test_rows = split.test.row_count
     made = rows_block(
-        BlockAt(zone="step", title="切分的账", tier=TIER_SCALAR),
+        BlockAt(zone="step", title="样本划分统计", tier=TIER_SCALAR),
         RowCounts(
             before=whole,
             after=whole,
@@ -274,7 +278,7 @@ def _span_blocks(
     made = axis_block(
         BlockAt(
             zone="charts",
-            title="两段的时间跨度",
+            title="训练集与测试集时间跨度",
             tier=TIER_LARGE,
             is_primary=True,
         ),

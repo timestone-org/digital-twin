@@ -50,7 +50,7 @@ function submit(): void {
     :model-value="open"
     :dirty="isDirty"
     title="新建项目"
-    description="项目是一组大屏的容器，主题与品牌按项目继承。"
+    description="项目用于集中管理大屏、品牌和主题。"
     width="34rem"
     :close-on-backdrop="!loading"
     @update:model-value="emit('update:open', $event)"
@@ -69,7 +69,7 @@ function submit(): void {
         v-model="description"
         label="描述"
         rows="3"
-        placeholder="这个项目装哪些大屏、给谁看"
+        placeholder="请简述项目用途、包含的大屏及使用对象"
       />
     </div>
 

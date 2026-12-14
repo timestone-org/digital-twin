@@ -55,7 +55,7 @@ export function toCards(draft: BranchDraft): CardView[] {
         tag: '取',
         text: arm.value,
         label: `第 ${at + 1} 档的取值`,
-        placeholder: '条件成立时这一列取什么',
+        placeholder: '条件成立时的取值表达式',
       },
     ],
   }))
@@ -72,8 +72,8 @@ function elseCard(at: number, otherwise: string): CardView {
         id: 'else',
         tag: '取',
         text: otherwise,
-        label: '各档都不成立时取什么',
-        placeholder: '上面各档都不成立时这一列取什么',
+        label: '默认取值',
+        placeholder: '所有条件均不成立时的取值表达式',
       },
     ],
   }

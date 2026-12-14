@@ -295,7 +295,7 @@ describe('状态角标', () => {
     const wrapper = mount(PublicDashboard)
     await flushPromises()
 
-    expect(wrapper.text()).toContain('这张大屏还没有内容')
+    expect(wrapper.text()).toContain('当前大屏暂无内容')
   })
 
   it('没有实时绑定就说静态快照与数据截止（ADR-0014 四）', async () => {

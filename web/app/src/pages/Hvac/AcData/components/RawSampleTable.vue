@@ -33,8 +33,8 @@ const emit = defineEmits<{ more: []; retry: [] }>()
     :error="error"
     :layout="{ toggle: false, minWidth: `${columns.length * 9}rem` }"
     :empty="{
-      title: '这段时间没有数据',
-      hint: '换一个时间段试试；外部库自 2023-01-01 起才有记录。',
+      title: '所选时段暂无数据',
+      hint: '请调整查询时段。外部数据记录始于 2023-01-01。',
     }"
     @retry="emit('retry')"
   >

@@ -219,7 +219,7 @@ def test_the_threshold_is_a_bounded_hyper_parameter() -> None:
     field = schema["properties"]["positive_threshold"]
     assert field["default"] == DEFAULT_THRESHOLD
     assert (field["minimum"], field["maximum"]) == (0.0, 1.0)
-    assert field["title"] == "判正类的概率阈值"
+    assert field["title"] == "正类判定阈值"
     assert field["description"]
     with pytest.raises(ValidationError, match="positive_threshold"):
         registry.build("logistic_regression", {"positive_threshold": 1.5})
