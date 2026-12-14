@@ -1,4 +1,4 @@
-"""闸 1 对数据采集那 15 条 `/api/v1/platform` 路由的判定钉死。
+"""闸 1 对数据采集 `/api/v1/platform` 路由的权限判定。
 
 ⚠ 这一层守的是**顺序**。闸 1 首条命中即终局，而 `fnmatch` 的 `*` 跨斜杠，
 所以 `:test` / `:browse` / `:write` 一旦排在前缀兜底之后，就会被当成一次
@@ -31,6 +31,11 @@ EXPECTED: tuple[tuple[str, str, frozenset[str]], ...] = (
     (f"{PLATFORM_PREFIX}/collect-sources", "GET", VIEW),
     (f"{PLATFORM_PREFIX}/collect-sources", "POST", MANAGE),
     (f"{PLATFORM_PREFIX}/collect-sources:discover-certificate", "POST", MANAGE),
+    (
+        f"{PLATFORM_PREFIX}/collect-sources:read-client-certificate",
+        "POST",
+        MANAGE,
+    ),
     (SOURCE, "GET", VIEW),
     (SOURCE, "PATCH", MANAGE),
     (SOURCE, "DELETE", MANAGE),
@@ -57,7 +62,7 @@ EXPECTED: tuple[tuple[str, str, frozenset[str]], ...] = (
 )
 
 # 采集面对外端点的条数。写死是为了让「加了端点没加规则」在这里红
-COLLECT_ROUTE_COUNT = 20
+COLLECT_ROUTE_COUNT = 21
 # 会在现场设备上产生真实往返的四条
 FIELD_ACTIONS = (
     (f"{SOURCE}:test", "POST"),
