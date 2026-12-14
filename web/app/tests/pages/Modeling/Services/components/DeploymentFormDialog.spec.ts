@@ -56,7 +56,7 @@ function open() {
 function nameInput(wrapper: VueWrapper) {
   const input = wrapper
     .findAllComponents(DtInput)
-    .find((field) => field.props('label') === '名称')
+    .find((field) => field.props('label') === '服务名称')
   if (!input) throw new Error('缺少部署名称字段')
   return input.get('input')
 }

@@ -334,7 +334,7 @@ describe('首屏', () => {
 
     const wrapper = await render()
 
-    expect(wrapper.text()).toContain('还没有知识库')
+    expect(wrapper.text()).toContain('暂无知识库')
     expect(wrapper.text()).toContain('选择一个知识库')
   })
 
@@ -772,7 +772,7 @@ describe('检索试验台', () => {
     await search(wrapper, '主蒸汽压力')
 
     expect(wrapper.text()).toContain('只走了关键词那一路')
-    expect(wrapper.text()).toContain('这个库里没查到')
+    expect(wrapper.text()).toContain('当前知识库未找到匹配内容')
     expect(wrapper.find('mark').exists()).toBe(false)
   })
 
@@ -946,7 +946,7 @@ describe('删除知识库', () => {
 
     expect(api.deleteBase).toHaveBeenCalledWith('b1')
     expect(toastSuccess).toHaveBeenCalledWith('已删除知识库')
-    expect(wrapper.text()).toContain('还没有知识库')
+    expect(wrapper.text()).toContain('暂无知识库')
     expect(wrapper.text()).toContain('选择一个知识库')
   })
 })
@@ -1050,7 +1050,7 @@ describe('权限', () => {
     // ⚠ 没接时召回按融合名次给出：谁都没说过这一路在哪一档上的话，
     // 「质量跟别处不一样」是查不动的
     const wrapper = await render()
-    expect(wrapper.text()).toContain('未接重排')
+    expect(wrapper.text()).toContain('未启用重排')
     expect(wrapper.text()).toContain('还没给「知识库重排」分配模型')
   })
 })

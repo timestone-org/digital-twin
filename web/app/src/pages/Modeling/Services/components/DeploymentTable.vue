@@ -20,13 +20,13 @@ import { taskLabel } from '../../scripts/taskPresentation'
 
 // ⚠ 定宽排布下每一列都要给宽度：留一列不给，列宽之和超出时它会被挤成 0，名称整列消失
 const COLUMNS: readonly DtDataColumn[] = [
-  { key: 'name', label: '名称', width: '7.5rem', card: 'title' },
-  { key: 'code', label: '对外标识', width: '6.75rem' },
-  { key: 'model', label: '钉住的版本', width: '7.5rem' },
+  { key: 'name', label: '服务名称', width: '7.5rem', card: 'title' },
+  { key: 'code', label: '服务标识', width: '6.75rem' },
+  { key: 'model', label: '固定版本', width: '7.5rem' },
   { key: 'task', label: '模型类型', width: '5rem' },
   { key: 'state', label: '状态', width: '7rem' },
-  { key: 'quota', label: '配额', width: '7rem', align: 'right' },
-  { key: 'created_at', label: '开通时间', width: '6.5rem' },
+  { key: 'quota', label: '调用配额', width: '7rem', align: 'right' },
+  { key: 'created_at', label: '创建时间', width: '6.5rem' },
   {
     key: 'actions',
     label: '操作',
@@ -37,7 +37,7 @@ const COLUMNS: readonly DtDataColumn[] = [
 ]
 
 const EMPTY = {
-  title: '还没有已发布模型',
+  title: '暂无已发布模型',
   hint: '在工作流中点击「训练并发布」，或在训练记录中选择成功模型直接发布。',
 }
 
@@ -116,7 +116,7 @@ defineEmits<{
           intent="success"
           size="sm"
         >
-          在服务
+          服务中
         </DtTag>
         <DtTag v-else class="shrink-0" intent="danger" size="sm"
           >版本不可用</DtTag
@@ -147,7 +147,7 @@ defineEmits<{
         <PermGuard :codes="[PERMISSION_CODES.modelingPublish]">
           <DtIconButton
             icon="pencil"
-            label="改配置"
+            label="编辑配置"
             :disabled="props.actionsDisabled"
             @click="$emit('edit', row)"
           />
@@ -159,7 +159,7 @@ defineEmits<{
           />
           <DtIconButton
             icon="trash"
-            label="删掉"
+            label="删除服务"
             intent="danger"
             :disabled="props.actionsDisabled"
             @click="$emit('remove', row)"

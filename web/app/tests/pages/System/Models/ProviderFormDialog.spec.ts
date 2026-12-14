@@ -162,7 +162,7 @@ describe('供应商弹窗', () => {
     await inputOf(wrapper, '名称').setValue('百炼')
     await inputOf(wrapper, '端点地址').setValue('https://endpoint/v1/')
     await inputOf(wrapper, 'API 密钥').setValue('sk-secret')
-    await clickButton(wrapper, '加一行')
+    await clickButton(wrapper, '添加模型')
     await wrapper.find('input[placeholder="模型代号"]').setValue('qwen-plus')
     await clickButton(wrapper, '保存')
     expect(llm.createProvider).toHaveBeenCalledWith({
@@ -427,25 +427,25 @@ describe('按类型摆格子', () => {
     expect(wrapper.text()).not.toContain('供应商类型')
   })
 
-  it('重排线形那一格只在配得出它的类型上摆，缺省项照着后端说的默认说话', () => {
+  it('重排接口格式那一格只在配得出它的类型上摆，缺省项照着后端说的默认说话', () => {
     // ⚠ 前端不写死一份「哪几套线形」：漂开的表现是界面上选得中一个调用侧
     // 根本没装的线形，而那要到第一次检索才看得见
     const wrapper = render()
-    expect(wrapper.text()).toContain('重排线形')
+    expect(wrapper.text()).toContain('重排接口格式')
     expect(wrapper.text()).toContain('按默认（Jina 兼容）')
   })
 
   it('登记不了重排的类型上没有这一格', async () => {
     const wrapper = render()
     await pickKind(wrapper, 'codex_oauth')
-    expect(wrapper.text()).not.toContain('重排线形')
+    expect(wrapper.text()).not.toContain('重排接口格式')
   })
 
   it('选中的那一套线形把「端点要填到哪」说出来', async () => {
     const wrapper = render()
     const select = wrapper
       .findAllComponents(DtSelect)
-      .find((one) => one.props('label') === '重排线形')
+      .find((one) => one.props('label') === '重排接口格式')
     select?.vm.$emit('update:modelValue', 'dashscope')
     await flushPromises()
     expect(wrapper.text()).toContain('端点填到 /api/v1')

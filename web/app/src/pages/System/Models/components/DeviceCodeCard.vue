@@ -56,7 +56,7 @@ const remaining = computed(() => {
     <p class="device-code__step">2. 登录之后输入这串码：</p>
     <p class="device-code__code">{{ pending.user_code }}</p>
     <div class="device-code__foot">
-      <DtSpinner :size="14" label="正在等你确认" />
+      <DtSpinner :size="14" label="等待授权确认" />
       <span>等你确认，剩 {{ remaining }}</span>
       <DtButton variant="ghost" size="xs" @click="$emit('cancel')">
         取消

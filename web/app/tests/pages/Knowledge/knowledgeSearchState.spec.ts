@@ -14,8 +14,8 @@ const PROPS = {
 describe('知识检索场景', () => {
   it('初始状态引导提问，不显示未命中', () => {
     const wrapper = mount(KnowledgeSearchPanel, { props: PROPS })
-    expect(wrapper.text()).toContain('好问题，是发现知识的开始')
-    expect(wrapper.text()).not.toContain('这个库里没查到')
+    expect(wrapper.text()).toContain('请输入检索内容')
+    expect(wrapper.text()).not.toContain('当前知识库未找到匹配内容')
     expect(wrapper.find('[role="status"]').exists()).toBe(false)
   })
 
@@ -34,10 +34,10 @@ describe('知识检索场景', () => {
       },
     })
     expect(wrapper.get('[role="status"]').text()).toContain('正在查找相关资料')
-    expect(wrapper.text()).not.toContain('这个库里没查到')
+    expect(wrapper.text()).not.toContain('当前知识库未找到匹配内容')
     await wrapper.setProps({ isSearching: false })
     expect(wrapper.find('[role="status"]').exists()).toBe(false)
-    expect(wrapper.text()).toContain('这个库里没查到')
+    expect(wrapper.text()).toContain('当前知识库未找到匹配内容')
   })
 
   it('输入新问题后可用回车触发检索', async () => {

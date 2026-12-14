@@ -102,20 +102,20 @@ describe('模型服务长文本', () => {
         .findAllComponents(DtIconButton)
         .map((button) => [button.props('icon'), button.props('label')]),
     ).toEqual([
-      ['pencil', '改配置'],
+      ['pencil', '编辑配置'],
       ['power-off', '停用'],
-      ['trash', '删掉'],
+      ['trash', '删除服务'],
     ])
-    await wrapper.get('button[aria-label="改配置"]').trigger('click')
+    await wrapper.get('button[aria-label="编辑配置"]').trigger('click')
     await wrapper.get('button[aria-label="停用"]').trigger('click')
-    await wrapper.get('button[aria-label="删掉"]').trigger('click')
+    await wrapper.get('button[aria-label="删除服务"]').trigger('click')
     expect(wrapper.emitted('edit')).toEqual([[DEPLOYMENT]])
     expect(wrapper.emitted('toggle')).toEqual([[DEPLOYMENT, false]])
     expect(wrapper.emitted('remove')).toEqual([[DEPLOYMENT]])
     expect(
       wrapper
         .findAllComponents(DtIconButton)
-        .find((button) => button.props('label') === '删掉')
+        .find((button) => button.props('label') === '删除服务')
         ?.props('intent'),
     ).toBe('danger')
     expect(

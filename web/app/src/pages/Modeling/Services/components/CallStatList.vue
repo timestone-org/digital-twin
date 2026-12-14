@@ -14,13 +14,13 @@ import { formatDay } from '@/utils/datetime'
 
 const COLUMNS: readonly DtDataColumn[] = [
   { key: 'day', label: '日期', card: 'title' },
-  { key: 'total', label: '调用', align: 'right', width: '7rem' },
-  { key: 'failed', label: '其中失败', align: 'right', width: '7rem' },
+  { key: 'total', label: '调用次数', align: 'right', width: '7rem' },
+  { key: 'failed', label: '失败次数', align: 'right', width: '7rem' },
 ]
 
 const EMPTY = {
-  title: '这个月还没有人调过',
-  hint: '对接方第一次带着密钥来算数之后，这里就会有账。',
+  title: '近一个月暂无调用记录',
+  hint: '服务收到调用请求后，将按日汇总调用次数与失败次数。',
 }
 
 const props = defineProps<{ rows: readonly ModelCallStat[] }>()

@@ -8,6 +8,7 @@ import type {
   LlmProviderKind,
 } from '@dt/contracts'
 import {
+  DtHelpTip,
   DtButton,
   DtCheckbox,
   DtInput,
@@ -72,7 +73,6 @@ const kindOptions = computed<DtSelectOption[]>(() =>
   props.kinds.map((one) => ({ value: one.code, label: one.label })),
 )
 
-/** 这一形态登记得了哪几种模型；认不出时按两种都行，由后端兜底。 */
 const modelKindOptions = computed<DtSelectOption[]>(() =>
   (kind.value?.model_kinds ?? Object.keys(MODEL_KIND_LABELS)).map((one) => ({
     value: one,
@@ -85,7 +85,6 @@ const effortOptions = computed<DtSelectOption[]>(() => [
   ...(kind.value?.efforts ?? []).map((one) => ({ value: one, label: one })),
 ])
 
-/** 后端下发的清单里第一个就是默认那一路，缺省项照着它说话。 */
 const dialectOptions = computed<DtSelectOption[]>(() => {
   const listed = kind.value?.rerank_dialects ?? []
   const first = listed[0]
@@ -95,15 +94,13 @@ const dialectOptions = computed<DtSelectOption[]>(() => {
   ]
 })
 
-/** 此刻选中的那一套线形要怎么填端点，说给人听。 */
 const dialectHint = computed(
   () =>
     (kind.value?.rerank_dialects ?? []).find(
       (one) => one.code === form.value.rerankDialect,
-    )?.description ?? '只有登记了重排模型才用得上；各家的路径与请求体不同',
+    )?.description ?? '仅在登记重排模型后生效，需与供应商的接口格式一致。',
 )
 
-/** 端点那几格只在这一形态真要它们时才摆。 */
 const hasEndpoint = computed(() => kind.value?.is_endpoint_required !== false)
 const isMineru = computed(() => form.value.kind === 'mineru')
 const supportsMrl = computed(
@@ -174,7 +171,6 @@ watch(
   { immediate: true },
 )
 
-/** 自报清单里还没登记的那几个，给「一键登记」用。 */
 const unregistered = computed(() => {
   const known = new Set(form.value.models.map((one) => one.name.trim()))
   return (probe.value?.model_names ?? []).filter((name) => !known.has(name))
@@ -236,7 +232,7 @@ async function onSubmit(): Promise<void> {
     :model-value="modelValue"
     :dirty="isDirty"
     :title="isEdit ? '编辑供应商' : '新建供应商'"
-    :description="kind?.description ?? '一路模型来源，助手与知识库共用这份目录'"
+    :description="kind?.description ?? '配置 AI 助手与知识库可用的模型来源'"
     width="52rem"
     @update:model-value="emit('update:modelValue', $event)"
   >
@@ -246,10 +242,9 @@ async function onSubmit(): Promise<void> {
         :model-value="form.kind"
         :options="kindOptions"
         label="供应商类型"
-        hint="选定之后不能改：换类型等于换一路接法，要删了重建"
+        hint="创建后无法修改供应商类型。如需更换类型，请新建供应商。"
         @update:model-value="pickKind"
       />
-      <!-- 编辑态只报类型不给改：换类型等于换一路接法，要删了重建 -->
       <p v-else class="dt-form-grid__wide m-0">
         <DtTag size="sm">类型：{{ kind?.label ?? form.kind }}</DtTag>
       </p>
@@ -264,9 +259,7 @@ async function onSubmit(): Promise<void> {
         v-if="hasPresets"
         class="dt-form-grid__wide flex flex-wrap items-center gap-1.5"
       >
-        <span class="text-2xs text-text-secondary"
-          >常见的一家，点一下填上：</span
-        >
+        <span class="text-2xs text-text-secondary">常用供应商预设</span>
         <button
           v-for="preset in kind?.presets ?? []"
           :key="preset.code"
@@ -297,7 +290,7 @@ async function onSubmit(): Promise<void> {
             ? `留空即沿用已保存的密钥（${provider.api_key_hint}）`
             : isFunAsr
               ? '仅在端点要求 Bearer 鉴权时填写'
-              : '只在这里填一次，之后任何地方都拿不回明文'
+              : '保存后无法再次查看密钥明文'
         "
       />
       <DtSelect
@@ -305,21 +298,28 @@ async function onSubmit(): Promise<void> {
         v-model="form.defaultEffort"
         :options="effortOptions"
         label="默认推理档位"
-        hint="没在面板里单选时按这一档发"
+        hint="未单独指定推理强度时使用此设置。"
       />
       <DtSelect
         v-if="hasDialects"
         v-model="form.rerankDialect"
         :options="dialectOptions"
-        label="重排线形"
+        label="重排接口格式"
         :hint="dialectHint"
-      />
+      >
+        <template #label-extra
+          ><DtHelpTip
+            label="重排接口格式说明"
+            text="不同供应商的重排接口可能使用不同的请求路径和数据结构。请按所接入服务的接口规范选择。"
+        /></template>
+      </DtSelect>
 
       <DtInput
         v-if="supportsMrl"
         v-model="form.mrlSourceDimensions"
-        label="嵌入原始维数（可选）"
-        hint="仅为支持 Matryoshka 的模型填写。输出会缩短到登记的向量维数。"
+        label="原始嵌入维数（可选）"
+        help="模型原始输出向量的长度。登记的向量维数较小时，系统会将向量截短至登记维数。"
+        hint="仅适用于支持 Matryoshka 的嵌入模型。"
       />
       <template v-if="isMineru">
         <DtInput
@@ -358,7 +358,7 @@ async function onSubmit(): Promise<void> {
         v-if="unregistered.length > 0"
         class="dt-form-grid__wide flex flex-wrap gap-1.5"
       >
-        <span class="text-2xs text-text-secondary">端点自报，点一下登记：</span>
+        <span class="text-2xs text-text-secondary">接口返回的可用模型</span>
         <button
           v-for="name in unregistered"
           :key="name"
@@ -375,13 +375,13 @@ async function onSubmit(): Promise<void> {
         class="dt-form-grid__wide flex flex-col gap-2"
       >
         <div class="flex items-center justify-between">
-          <span class="text-sm text-text-title">登记的模型</span>
+          <span class="text-sm text-text-title">已登记模型</span>
           <DtIconButton
             variant="ghost"
             size="sm"
             intent="primary"
             icon="plus"
-            label="加一行"
+            label="添加模型"
             @click="addRow"
           />
         </div>
@@ -389,7 +389,7 @@ async function onSubmit(): Promise<void> {
           v-if="form.models.length === 0"
           class="m-0 text-2xs text-text-secondary"
         >
-          还没登记模型。用途分配只能从这里登记过的模型里挑。
+          暂无已登记模型。请先登记模型，再为其分配用途。
         </p>
         <div
           v-for="(row, index) in form.models"
@@ -413,16 +413,16 @@ async function onSubmit(): Promise<void> {
           <DtCheckbox
             v-else-if="row.kind === 'chat'"
             v-model="row.hasVision"
-            label="接图"
+            label="支持图像输入"
           />
-          <!-- 重排模型既没有维数也不接图；留一格空位撑住这一行的网格 -->
+
           <span v-else />
           <DtButton
             variant="ghost"
             intent="danger"
             size="xs"
             icon="trash"
-            aria-label="删这一行"
+            aria-label="移除模型"
             @click="removeRow(index)"
           />
           <ModelReasoningField
@@ -440,7 +440,7 @@ async function onSubmit(): Promise<void> {
         label="额外请求体（可选）"
         mono
         :placeholder="EXTRA_BODY_EXAMPLE"
-        hint="透传给端点的 JSON 对象，思考开关一类各家不同的键放这里"
+        hint="以 JSON 对象填写供应商特有的请求参数，例如推理开关。"
       />
       <DtTextarea
         v-model="form.notes"
@@ -450,7 +450,7 @@ async function onSubmit(): Promise<void> {
 
       <DtNotice v-if="error" intent="danger">{{ error }}</DtNotice>
       <DtTag v-if="isEdit && provider?.assigned_purposes.length" size="sm">
-        改动会立刻影响指着这一路的 {{ provider?.assigned_purposes.length }}
+        保存后将立即影响使用该供应商的 {{ provider?.assigned_purposes.length }}
         个用途
       </DtTag>
       <!-- 保存键在页脚、表单之外；多输入框的表单没有提交键时浏览器不做回车提交 -->

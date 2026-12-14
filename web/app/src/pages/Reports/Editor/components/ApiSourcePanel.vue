@@ -2,6 +2,7 @@
 /** @fileoverview 生成时 API 数据源的连接选择、请求与字段映射。 */
 import { computed, onBeforeUnmount, ref } from 'vue'
 import {
+  DtHelpTip,
   DtButton,
   DtCard,
   DtIconButton,
@@ -70,8 +71,8 @@ const TYPES = [
   { value: 'boolean', label: '是/否' },
 ]
 const SHAPES = [
-  { value: 'auto', label: '对象或数组（一条记录一行）' },
-  { value: 'single', label: '列表（每一项是一个数据）' },
+  { value: 'auto', label: '对象或数组（每条记录一行）' },
+  { value: 'single', label: '列表（每项映射为一列）' },
 ]
 function emptySource(): ApiSource {
   return {
@@ -363,7 +364,8 @@ onBeforeUnmount(() => raced.cancel())
           <DtInput
             v-model="offsetText"
             label="报告期偏移"
-            hint="0 本期，-1 上期；范围 -120～120"
+            help="以报告期为单位调整取数时间。例如生成 6 月月报时，偏移量为 -1 表示读取 5 月数据。"
+            hint="取值范围为 -120 至 120，0 表示本期。"
           />
         </div>
         <DtNotice v-if="!isLoading && !connections.length" intent="warning">
@@ -407,20 +409,27 @@ onBeforeUnmount(() => raced.cancel())
           <DtInput
             v-model="form.rows_pointer"
             label="数据位置（JSON Pointer）"
+            help="从响应根节点开始逐级定位数据。例如 /data/items 表示读取 data 对象中的 items 字段。"
             placeholder="/data/items"
-            hint="空值代表整个响应；对象作为一行，数组作为多行"
+            hint="留空时使用完整响应。"
           />
           <DtSelect
             :model-value="form.row_shape ?? 'auto'"
-            label="响应形状"
+            label="响应数据布局"
             :options="SHAPES"
             @update:model-value="setShape"
-          />
+          >
+            <template #label-extra
+              ><DtHelpTip
+                label="响应数据布局说明"
+                text="按行解析时，单个对象为一行，数组中的每条记录各占一行。按列解析时，整个列表为一行，各项按顺序映射为列。"
+            /></template>
+          </DtSelect>
           <DtInput
             :model-value="form.time_pointer ?? ''"
             label="时间字段（可选）"
             placeholder="/time"
-            hint="相对每行，值需为带时区时间；留空使用报告期开始时间"
+            hint="相对于当前行定位，时间值须包含时区。留空时使用报告期开始时间。"
             @update:model-value="form.time_pointer = $event || null"
           />
         </div>
