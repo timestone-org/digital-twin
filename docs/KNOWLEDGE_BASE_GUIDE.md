@@ -911,7 +911,8 @@ schema `knowledge`，域前缀 `kb_`。主键 UUIDv7，时刻一律 `timestamptz
 | `KNOWLEDGE_LLM_CATALOG_TIMEOUT_S` | `3` | ⚠ 要比 platform 那条短：它在模型调用之前 |
 | `KNOWLEDGE_LLM_LOGIN_TIMEOUT_S` | `15` | 领订阅登录态那一跳 |
 | `KNOWLEDGE_EMBEDDING_ENABLED` | `false` | 开了就必须把 base_url / model / api_key 配全 |
-| `KNOWLEDGE_EMBEDDING_DIMENSIONS` | `1536` | 部署默认维数。2048 维使用独立的半精度表，迁移保留常规表 |
+| `KNOWLEDGE_EMBEDDING_DIMENSIONS` | `1024` | 新建普通表的默认维数。运行参数只允许选择已建布局，2048 维使用独立半精度表。已有 1536 维部署升级前显式保留原值，重复执行迁移不会改变列宽 |
+| `KNOWLEDGE_CHAT_MAX_ACTIVE_LIVE_CARDS` | `0` | 实时卡片订阅上限，0 沿用前端构建默认值 |
 | `KNOWLEDGE_EMBEDDING_MAX_INPUT_TOKENS` | `512` | ⚠ **切块上限由它折算**；换模型必须跟着改 |
 | `KNOWLEDGE_EMBEDDING_BATCH_SIZE` | `16` | 一次嵌入带几段；超了整批失败 |
 | `KNOWLEDGE_EMBEDDING_TIMEOUT_S` | `30` | |
