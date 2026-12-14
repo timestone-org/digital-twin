@@ -11,7 +11,7 @@ from sqlalchemy import Connection, pool, text
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
 from collector_server.apps.collect.models import Base
-from collector_server.settings import DB_SCHEMA, MigrationSettings
+from collector_server.migration_settings import DB_SCHEMA, MigrationSettings
 from lib.config import load_settings_or_exit
 
 config = context.config
