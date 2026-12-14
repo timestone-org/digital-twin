@@ -94,7 +94,6 @@ from platform_server.apps.hvac.deps import (
     get_sessions,
 )
 from platform_server.apps.hvac.services.ac_source_reader import AcSourceReader
-from platform_server.apps.llm_providers.catalog import LLM_MANAGE, LLM_VIEW
 from platform_server.apps.modeling import catalog as modeling_catalog
 from platform_server.apps.modeling.deps import get_modeling_sessions
 from platform_server.apps.report.catalog import REPORT_CODES
@@ -135,8 +134,8 @@ FULL_CODES = (
     modeling_catalog.MODELING_MANAGE,
     modeling_catalog.MODELING_RUN,
     modeling_catalog.MODELING_PUBLISH,
-    LLM_VIEW,
-    LLM_MANAGE,
+    "llm:view",
+    "llm:manage",
 )
 # 大屏绑定用例引用的点位。⚠ 采集配置面未落地，故点位台账在用例里是一份名单假件
 SEEDED_SOURCE_ID = "0192f0c0-0000-7000-8000-00000000abcd"

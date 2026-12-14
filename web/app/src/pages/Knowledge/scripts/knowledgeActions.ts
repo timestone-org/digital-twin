@@ -143,7 +143,7 @@ export async function drop(
   })
 }
 
-/** 「这份内容已经在这个库里了」；见 knowledge-server `apps/knowledge/errors.py`。 */
+/** 「这份内容已经在这个库里了」；见 ai-server `apps/knowledge/errors.py`。 */
 const DUPLICATE_DOCUMENT_CODE = 42308
 
 interface UploadTally {

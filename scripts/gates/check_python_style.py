@@ -26,7 +26,7 @@ from _report import (
     python_sources,
     python_test_roots,
     read,
-    service_dirs,
+    service_artifact_dirs,
 )
 
 MAX_FUNCTION_LINES = 50
@@ -113,7 +113,7 @@ def check_migration_function_length() -> list[Violation]:
         read(MIGRATION_LENGTH_BASELINE)
     )
     found: list[Violation] = []
-    for service in service_dirs():
+    for service in service_artifact_dirs():
         for path in iter_files(service / "migrations", PY):
             limits = baseline.get(Path(at(path)).as_posix(), {})
             found.extend(_migration_length_violations(path, limits))

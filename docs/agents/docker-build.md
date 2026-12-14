@@ -32,7 +32,7 @@ AI 助手的对话技能、工作流技能及知识库的对话技能属于运�
 以 [auth-server](../../server/services/auth-server/Dockerfile) 为例，构建阶段先复制清单和锁文件并安装依赖，再复制源代码，以 `uv sync --package auth-server --frozen --no-dev` 完成安装。运行阶段使用非 root 用户，工作目录为 `/src/services/auth-server`，从该目录调用服务入口或 `python -m scripts.<模块>`。
 
 - [平台](../../server/services/platform-server/Dockerfile)显式复制所需的领域共享包，并安装模型压缩与画面预览所需的运行工具。
-- [知识库](../../server/services/knowledge-server/Dockerfile)包含 DOCX 预览所需的 LibreOffice 和中文字体。API 和 worker 共用镜像，转换任务在 worker 执行。
+- [AI 服务](../../server/services/ai-server/Dockerfile)包含 DOCX 预览所需的 LibreOffice 和中文字体。API 和 worker 共用镜像，转换任务在 worker 执行。
 
 ## 4. Compose 接线
 

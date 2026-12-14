@@ -1,5 +1,5 @@
 /**
- * @fileoverview 契约：助手那一组接口打的是 **ai-assistant**，不是 auth。
+ * @fileoverview 契约：助手那一组接口使用 AI 服务的助手前缀。
  *
  * ⚠ 每个请求都要给 `baseUrl`。漏了会静默打到 auth-server 上，现象是「助手
  * 永远说不出话」而不是一个报错——所以这一条要逐个端点钉住。
@@ -33,7 +33,7 @@ function call(): [string, Record<string, unknown>] {
   return [args?.[0] as string, (args?.[1] ?? {}) as Record<string, unknown>]
 }
 
-describe('每一个端点都打在 ai-assistant 上', () => {
+describe('每一个端点都打在 ai-server 上', () => {
   it('列会话带上工作面筛选', async () => {
     await assistant.listSessions('dashboard-editor')
     const [path, options] = call()

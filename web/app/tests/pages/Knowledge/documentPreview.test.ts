@@ -13,7 +13,7 @@ import {
 } from '@/pages/Knowledge/scripts/documentPreview'
 
 /**
- * 这套部署收得进来的后缀，与 knowledge-server 的 `parsing/` 各路后端逐字同源
+ * 这套部署收得进来的后缀，与 ai-server 的 `parsing/` 各路后端逐字同源
  * （text / word / office 三路本地 + MinerU 那一路外部）。
  */
 const ACCEPTED = [

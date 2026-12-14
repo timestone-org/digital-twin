@@ -1,5 +1,5 @@
 /**
- * @fileoverview 知识库的对外类型，与 knowledge-server 的 openapi.json 逐字段对齐。
+ * @fileoverview 知识库的对外类型，与 ai-server 的 openapi.json 逐字段对齐。
  *
  * ⚠ 字段名保持后端的 snake_case（与助手、采集那两组同源）：这一层是线形，
  * 换成驼峰就要多一份映射，而映射写错时 typecheck 与 lint 双双放行。
@@ -94,7 +94,7 @@ export interface KnowledgeCapability {
   is_embedding_enabled: boolean
   /** 对话档接上了吗。它只决定 `agentic` 策略可不可用。 */
   is_model_enabled: boolean
-  /** 语音输入接上了吗：自建 FunASR 经 knowledge-server 中继（ADR-0038）。 */
+  /** 语音输入接上了吗：自建 FunASR 经 AI 服务中继（ADR-0038）。 */
   is_asr_enabled: boolean
   strategies: string[]
   ready_strategies: string[]

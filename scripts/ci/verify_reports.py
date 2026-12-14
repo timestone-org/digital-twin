@@ -77,6 +77,8 @@ def _normalize_rest_download(
     # download-artifact 仅匹配一个制品时可能把 XML 直接解压到根目录。
     entries = list(reports.iterdir())
     expected = {f"{suite}-coverage.xml" for suite in suites}
+    if "assistant" in suites:
+        expected.add("ai-runtime-coverage.xml")
     if {entry.name for entry in entries} != expected or any(
         not entry.is_file() or not entry.stat().st_size for entry in entries
     ):

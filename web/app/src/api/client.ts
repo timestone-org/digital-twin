@@ -8,7 +8,8 @@
 import type { ApiEnvelope, FieldError } from '@dt/contracts'
 import { SUCCESS_CODE } from '@dt/contracts'
 
-import { AUTH_BASE_URL, REQUEST_TIMEOUT_MS } from '@/config/app'
+import { isAiApiPath } from '@/config/aiFeatures'
+import { AI_ENABLED, AUTH_BASE_URL, REQUEST_TIMEOUT_MS } from '@/config/app'
 import { ByteTransfer } from './byteTransfer'
 import { sameRequestOwner } from './requestOwner'
 
@@ -98,6 +99,9 @@ export interface RequestOptions {
 function buildUrl(path: string, options: RequestOptions): string {
   const { query } = options
   const url = `${options.baseUrl ?? AUTH_BASE_URL}${path}`
+  if (!AI_ENABLED && isAiApiPath(url)) {
+    throw new BizError(40003, '当前部署未启用 AI', 404, '')
+  }
   if (!query) return url
   const params = new URLSearchParams()
   for (const [key, value] of Object.entries(query)) {
@@ -194,8 +198,9 @@ async function send(
   }
   if (token !== null) headers.Authorization = `Bearer ${token}`
   const signal = byteSignal ?? requestSignal(options)
+  const url = buildUrl(path, options)
   try {
-    return await fetch(buildUrl(path, options), {
+    return await fetch(url, {
       method: options.method ?? 'GET',
       headers,
       body: options.body === undefined ? null : JSON.stringify(options.body),
@@ -446,7 +451,7 @@ export async function requestEventData<T>(
  * 发一个**流式**请求，把响应体逐块交出去。
  *
  * ⚠ 它**不走统一信封**：流一旦开始就没法再改状态码，所以这里只在开流之前判
- * 一次「受不受理」，之后的失败由载荷自己表达（见 ai-assistant 的 `error` 事件）。
+ * 一次「受不受理」，之后的失败由载荷自己表达（见 ai-server 的 `error` 事件）。
  * ⚠ 它**不套 `REQUEST_TIMEOUT_MS`**：那个 20 秒是给一问一答用的，而一次模型
  * 回合可能跑几分钟。这条流的寿命由调用方的 `signal` 决定——**调用方必须在
  * 卸载时 abort**，否则组件没了而读取还在，一路写进已经销毁的状态。
@@ -519,8 +524,9 @@ async function fetchStream(
     'Content-Type': 'application/json',
   }
   if (token !== null) headers.Authorization = `Bearer ${token}`
+  const url = buildUrl(path, options)
   try {
-    return await fetch(`${options.baseUrl ?? AUTH_BASE_URL}${path}`, {
+    return await fetch(url, {
       method: 'POST',
       headers,
       body: JSON.stringify(options.body ?? {}),

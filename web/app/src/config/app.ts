@@ -2,12 +2,14 @@
  * @fileoverview 应用级常量与后端前缀。地址一律相对路径，由边缘同域反代。
  */
 import { parseLiveCardLimit } from './liveCardLimit'
-import { parseAiEnabled } from './aiFeatures'
+import { isAiDeploymentEnabled } from './aiFeatures'
 
-export const AI_ENABLED = parseAiEnabled(import.meta.env.VITE_AI_ENABLED)
+export const AI_ENABLED = isAiDeploymentEnabled(import.meta.env.VITE_AI_ENABLED)
 
 export const MAX_ACTIVE_LIVE_CARDS = parseLiveCardLimit(
-  import.meta.env.VITE_KNOWLEDGE_CHAT_MAX_ACTIVE_LIVE_CARDS,
+  AI_ENABLED
+    ? import.meta.env.VITE_KNOWLEDGE_CHAT_MAX_ACTIVE_LIVE_CARDS
+    : undefined,
 )
 
 /** auth-server 的对外前缀，与 server/services/auth-server 的 API_PREFIX 同值。 */
@@ -20,16 +22,14 @@ export const PLATFORM_BASE_URL = '/api/v1/platform'
 export const OPCUA_BASE_URL = '/api/v1/opcua'
 
 /**
- * ai-assistant 的对外前缀，与 server/services/ai-assistant 的 API_PREFIX 同值。
- * ⚠ 这套服务在某些现场根本不部署——那时边缘直接 502，助手入口就该干净地
- * 不出现，而不是弹一条红色告警（见 features/ai/ports.ts）。
+ * AI 服务的助手对外前缀，与 ai_assistant.settings 的 API_PREFIX 同值。
+ * 无 AI 部署不装配助手端口。
  */
 export const ASSISTANT_BASE_URL = '/api/v1/assistant'
 
 /**
  * 知识库前缀。
- * ⚠ 这套部署不起 knowledge-server 时，这几条一律 502——能力探测把 502 读成
- * 「这套部署没有知识库」，入口于是干净地不出现。
+ * 未启用时，网关对知识库专属路径返回 404。
  */
 export const KNOWLEDGE_BASE_URL = '/api/v1/knowledge'
 

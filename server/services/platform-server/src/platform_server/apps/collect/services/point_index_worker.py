@@ -3,13 +3,13 @@
 import asyncio
 from dataclasses import dataclass, field
 
-from lib.crypto import SecretCipher
 from lib.logging import (
     bind_log_context,
     get_logger,
     new_trace_id,
     reset_log_context,
 )
+from platform_server.ai_client import AiClient
 from platform_server.apps.collect.crud import point_semantic
 from platform_server.apps.collect.services.point_embedding import (
     PointSessions,
@@ -26,7 +26,7 @@ class PointIndexWorker:
     """可重入的索引消费者；条件 upsert 拦住过期结果。"""
 
     database: PointSessions
-    cipher: SecretCipher | None
+    ai: AiClient | None
     _stopped: asyncio.Event = field(default_factory=asyncio.Event, init=False)
     _idle: asyncio.Event = field(default_factory=asyncio.Event, init=False)
 
@@ -72,7 +72,7 @@ class PointIndexWorker:
 
     async def run_once(self) -> int:
         """对账一批，返回已计算条数。"""
-        profile = await load_profile(self.database, self.cipher)
+        profile = await load_profile(self.ai)
         if profile is None:
             return 0
         async with self.database.session() as session:

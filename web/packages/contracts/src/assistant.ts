@@ -1,5 +1,5 @@
 /**
- * @fileoverview AI 助手的对外类型，与 ai-assistant 的 openapi.json 逐字段对齐。
+ * @fileoverview AI 助手的对外类型，与 ai-server 的 openapi.json 逐字段对齐。
  *
  * ⚠ 字段名保持后端的 snake_case（与采集那组同源）：这一层是线形，
  * 换成驼峰就要多一份映射，而映射写错时 typecheck 与 lint 双双放行。
@@ -49,7 +49,7 @@ export interface AssistantModelProfile {
  * 助手能力。
  *
  * ⚠ **取不到这份 = 助手不存在**，不是「暂时故障」：某些现场根本不部署
- * ai-assistant，那时边缘直接 502，入口就该干净地不出现，而不是弹一条红色告警。
+ * ai-server，那时边缘直接 502，入口就该干净地不出现，而不是弹一条红色告警。
  */
 export interface AssistantCapability {
   /** 模型端点是否配好并开着。关着时会话仍可读，但发不出新回合。 */

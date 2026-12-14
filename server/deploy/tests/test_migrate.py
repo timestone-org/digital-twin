@@ -34,18 +34,72 @@ def test_default_plan_keeps_eight_independent_chains_and_two_seeds() -> None:
         ("opcua-server", ("-m", "alembic", "upgrade", "head")),
         ("collector-server", ("-m", "alembic", "upgrade", "head")),
         ("realtime-hub", ("-m", "alembic", "upgrade", "head")),
-        ("ai-assistant", ("-m", "alembic", "upgrade", "head")),
-        ("knowledge-server", ("-m", "alembic", "upgrade", "head")),
+        ("ai-server/assistant", ("-m", "alembic", "upgrade", "head")),
+        ("ai-server/knowledge", ("-m", "alembic", "upgrade", "head")),
         ("hierarchy-server", ("-m", "alembic", "upgrade", "head")),
     ]
     assert plan[0].cwd == Path("/deployment/services/auth-server")
     assert plan[2].cwd == Path("/deployment/services/platform-server")
+    assert plan[7].cwd == Path("/deployment/services/ai-server/assistant")
+    assert plan[8].cwd == Path("/deployment/services/ai-server/knowledge")
 
 
 def test_selected_services_are_deduplicated_and_keep_declared_order() -> None:
     assert migrate.select_services(
-        ["knowledge-server", "auth-server", "knowledge-server"]
-    ) == ("auth-server", "knowledge-server")
+        ["ai-server/knowledge", "auth-server", "ai-server/knowledge"]
+    ) == ("auth-server", "ai-server/knowledge")
+
+
+def test_ai_service_expands_both_chains_without_duplicates() -> None:
+    assert migrate.select_services(
+        ["ai-server/knowledge", "ai-server", "auth-server"]
+    ) == ("auth-server", "ai-server/assistant", "ai-server/knowledge")
+
+
+@pytest.mark.parametrize(
+    ("assistant_enabled", "knowledge_enabled", "remaining"),
+    [
+        (True, False, "ai-server/assistant"),
+        (False, True, "ai-server/knowledge"),
+    ],
+)
+def test_default_plan_runs_only_the_enabled_ai_chain(
+    monkeypatch: pytest.MonkeyPatch,
+    assistant_enabled: bool,
+    knowledge_enabled: bool,
+    remaining: str,
+) -> None:
+    monkeypatch.setenv("AI_ASSISTANT_ENABLED", str(assistant_enabled))
+    monkeypatch.setenv("AI_KNOWLEDGE_ENABLED", str(knowledge_enabled))
+    settings = make_settings()
+    enabled = migrate.select_services(None, settings=settings)
+    assert {service for service in enabled if service in migrate.AI_CHAINS} == {
+        remaining
+    }
+    assert migrate.select_services(["ai-server"], settings=settings) == (
+        remaining,
+    )
+
+
+def test_explicit_chain_can_be_migrated_ahead_of_enabling_it() -> None:
+    settings = make_settings(knowledge_enabled=False)
+    assert migrate.select_services(
+        ["ai-server/knowledge"], settings=settings
+    ) == ("ai-server/knowledge",)
+
+
+def test_legacy_flags_only_select_the_corresponding_ai_chain() -> None:
+    assert migrate.select_services(
+        ["ai-assistant", "ai-server/assistant", "knowledge-server"]
+    ) == ("ai-server/assistant", "ai-server/knowledge")
+
+
+def test_skip_ai_omits_both_chains_and_rejects_conflicting_selection() -> None:
+    assert migrate.select_services(None, skip_ai=True) == tuple(
+        one for one in migrate.SERVICES if one not in migrate.AI_CHAINS
+    )
+    with pytest.raises(migrate.DeploymentFailed, match="--skip-ai"):
+        migrate.select_services(["ai-server"], skip_ai=True)
 
 
 def test_unknown_service_is_rejected_before_execution() -> None:
@@ -80,9 +134,20 @@ def test_child_database_credentials_match_lock_session() -> None:
     assert "KNOWLEDGE_MODEL_API_KEY" not in environment
 
 
-def test_blank_optional_llm_key_is_not_given_to_platform_settings() -> None:
+@pytest.mark.parametrize(
+    "name",
+    [
+        "LLM_PROVIDER_SECRET",
+        "PLATFORM_LLM_PROVIDER_SECRET",
+        "AI_LLM_PROVIDER_SECRET",
+    ],
+)
+@pytest.mark.parametrize("value", ["", "synthetic-migration-key"])
+def test_platform_migration_never_inherits_model_secrets(
+    name: str, value: str
+) -> None:
     environment = migrate.build_environment(
-        "platform-server", make_settings(), {"LLM_PROVIDER_SECRET": ""}
+        "platform-server", make_settings(), {name: value}
     )
     assert "PLATFORM_LLM_PROVIDER_SECRET" not in environment
 

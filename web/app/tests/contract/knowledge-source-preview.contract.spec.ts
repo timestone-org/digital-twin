@@ -5,7 +5,7 @@ import type {
   PlatformSourcePreviewSample,
 } from '@dt/contracts'
 import { expect, it } from 'vitest'
-import specification from '../../../../server/services/knowledge-server/openapi.json'
+import specification from '../../../../server/services/ai-server/knowledge/openapi.json'
 
 const config = {
   path: true,
@@ -24,7 +24,7 @@ const preview = { sample: true } satisfies Record<
   true
 >
 
-it('knowledge-server', () => {
+it('知识库来源预览与 AI 服务契约一致', () => {
   const schemas = specification.components.schemas
   expect(schemas.PlatformSourceConfig.required).toEqual(['path'])
   for (const [name, fields] of [

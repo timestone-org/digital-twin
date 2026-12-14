@@ -1,6 +1,6 @@
 """HTTP 装配件。对外口径见 docs/agents/api-contract.md。"""
 
-from lib.web.bootstrap import ReadinessProbe, Runtime, create_app
+from lib.web.bootstrap import ApiSurface, ReadinessProbe, Runtime, create_app
 from lib.web.middleware import RequestContextMiddleware
 from lib.web.pagination import (
     CursorPage,
@@ -23,6 +23,7 @@ from lib.web.server import serve_http
 __all__ = [
     "SUCCESS_CODE",
     "ApiResponse",
+    "ApiSurface",
     "CursorPage",
     "CursorParams",
     "Page",

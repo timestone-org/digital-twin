@@ -18,7 +18,7 @@
 
 **原生部署与容器部署的三条硬差别，先认下来：**
 
-1. **七个代码单元共用一个 Python 环境**（`server\.venv`）。升级是全量的——没法只换
+1. **六个代码单元共用一个 Python 环境**（`server\.venv`）。升级是全量的——没法只换
    一个服务的依赖。
 2. **没有 `depends_on` 与健康探针编排**。Windows 服务的依赖只保证「被依赖的服务
    已启动」，不保证「已经能应答」。所以每个服务都要能在依赖没就绪时**退出并被
@@ -42,15 +42,16 @@
 | 6 | realtime-hub | `dt-realtime` | `python -m realtime_hub` | `127.0.0.1:8000` | 否 |
 | 7 | opcua-server | `dt-opcua` | `python -m opcua_server` | `127.0.0.1:8008` + `0.0.0.0:4840-4859` | **opc.tcp 对外** |
 | 8 | collector | `dt-collector` | `python -m collector_server` | `127.0.0.1:8007` | 否 |
-| 9 | ai-assistant | `dt-assistant` | `python -m ai_assistant` | `127.0.0.1:8006` | 否（可缺席）|
-| 10 | knowledge-api | `dt-knowledge` | `python -m knowledge_server`（`KNOWLEDGE_APP_ROLE=api`）| `127.0.0.1:8009` | 否（可缺席）|
-| 11 | knowledge-worker | `dt-knowledge-worker` | 同上（`KNOWLEDGE_APP_ROLE=worker`）| 不监听 | 否（可缺席）|
+| 9 | ai-server | `dt-ai` | `python -m ai_server`（`AI_APP_ROLE=api`）| `127.0.0.1:8009` | 否（可缺席）|
+| 10 | ai-worker | `dt-ai-worker` | 同上（`AI_APP_ROLE=worker`）| 不监听 | 否（知识库启用时需要）|
 
-知识库的 API 与 worker 需要一起启动。API 按用户身份同步来源并登记原件，worker 从对象存储读取原件，执行解析、切块、嵌入和重嵌。只启动 API 会造成任务积压。两个角色都需要配置对象存储、Redis 和数据库。
+启用知识库时同时运行 `dt-ai` 和 `dt-ai-worker`。API 登记来源与文档并提供检索，
+worker 负责解析、切块、嵌入、来源版本发布和重嵌。两个角色共享知识库的队列、数据库
+与对象存储配置。见 [ADR-0066](adr/0066-助手与知识库由同一AI服务承载.md)。
 
-可选[层级图](HIERARCHY_DESIGN.md)另占一个部署单元和 `hierarchy` schema。需要启用时还须配置 [hierarchy-server](../server/services/hierarchy-server/README.md)、执行其独立迁移、同步认证种子并检查 Windows 网关到 `127.0.0.1:8010` 的转发。下文的七条迁移与十一个服务均按基础拓扑计数。
+可选[层级图](HIERARCHY_DESIGN.md)另占一个部署单元和 `hierarchy` schema。需要启用时还须配置 [hierarchy-server](../server/services/hierarchy-server/README.md)、执行其独立迁移、同步认证种子并检查 Windows 网关到 `127.0.0.1:8010` 的转发。下文的七条迁移与十个服务均按基础拓扑计数。
 
-外部依赖（不属于十一个部署单元，但都装在同一台机器上）：
+外部依赖与应用部署在同一台机器：
 
 | 组件 | Windows 服务名（默认） | 监听 | 说明 |
 |---|---|---|---|
@@ -292,17 +293,15 @@ mkdir C:\DigitalTwin\data\minio
 
 ### 2.9 知识库的可选外部件
 
-**整套知识库是可缺席的**：不装 `dt-knowledge` / `dt-knowledge-worker`，前端探测
-不到就干净地不出现入口，别的功能一件不少。装了它，下面这几件（模型端点、
-LibreOffice、MinerU、FunASR 四类）**各自还可以再缺席**，缺哪件就少哪一块能力——不会悄悄退化成一个
-看着像在工作的假件。
+仅部署助手时在 `dt-ai` 的配置中设 `AI_KNOWLEDGE_ENABLED=false`，并省略
+`dt-ai-worker`。知识库的模型端点、LibreOffice、MinerU 和 FunASR 分别控制下表中的能力。
 
 | 外部件 | 装在哪 | 缺席时 |
 |---|---|---|
 | 嵌入端点（OpenAI 兼容的 `/embeddings`）| 现场任意一台能跑推理的机器，或云上端点 | 新文档无法完成摄取，查看失败原因并核对嵌入分配 |
 | 重排端点（[ADR-0041](adr/0041-订阅账号凭据归平台持有.md)）| 同上 | 检索照常，只是不重排。能力面分得清「没接」与「接了但排不成」 |
 | 对话档模型 | 同上 | agentic 检索策略如实不可用，**不悄悄退回 naive** |
-| LibreOffice Writer（[ADR-0054](adr/0054-DOCX原件预览由worker派生PDF.md)）| knowledge worker 同机 | DOCX 正文照常摄取，但形状、图表、SmartArt 只能兼容预览 |
+| LibreOffice Writer（[ADR-0054](adr/0054-DOCX原件预览由worker派生PDF.md)）| `dt-ai-worker` 同机 | DOCX 正文照常摄取，但形状、图表、SmartArt 只能兼容预览 |
 | MinerU（[ADR-0043](adr/0043-解析后端可插拔且外部解析服务留口.md)）| 见下 | 不收 PDF 与扫描件；Office 与纯文本仍由 worker 本进程解 |
 | FunASR（[ADR-0038](adr/0038-语音输入走自建FunASR经知识库服务中继.md)）| 现场任意一台机器 | 对话页没有麦克风键 |
 
@@ -324,7 +323,7 @@ LibreOffice、MinerU、FunASR 四类）**各自还可以再缺席**，缺哪件�
 & 'C:\Program Files\LibreOffice\program\soffice.com' --headless --version
 ```
 
-然后在 `knowledge-server\.env` 里设
+然后在 `ai-server\.env` 里设
 `KNOWLEDGE_OFFICE_PREVIEW_ENABLED=true`，并把
 `KNOWLEDGE_OFFICE_PREVIEW_COMMAND` 写成上面的 `soffice.com` 绝对路径。不要依赖
 nssm 的 PATH；开关为真而命令不存在时 worker 会在接队列前退出。
@@ -345,7 +344,7 @@ Windows 上原生装过**。按现场条件选择：
 ⚠ **`KNOWLEDGE_MINERU_ENABLED=true` 却连不上 = 每一份 PDF 都解析失败**，
 而能力面上写的是「接了 mineru」、上传面照收 PDF。接不通就把开关留在 `false`。
 
-**FunASR 与麦克风。** 浏览器的音频经 knowledge-server 中继到现场自建的 FunASR
+**FunASR 与麦克风。** 浏览器的音频经知识库 API 中继到现场自建的 FunASR
 （离线识别，不出内网），`KNOWLEDGE_ASR_URL` 填 `ws://` 或 `wss://`。
 ⚠ **浏览器开麦要 HTTPS 或 localhost**——这是浏览器的安全上下文要求，与本仓无关：
 `http://` 的页面上 `getUserMedia` 根本不存在。本部署的边缘是明文 `listen 82`
@@ -364,7 +363,7 @@ cd C:\DigitalTwin\app
 git checkout main
 ```
 
-### 3.2 Python 环境（一次装齐七个代码单元）
+### 3.2 Python 环境（一次装齐六个代码单元）
 
 ```powershell
 cd C:\DigitalTwin\app\server
@@ -470,7 +469,7 @@ GRANT ALL ON SCHEMA public TO dtapp;
 -- 扩展仍然由 postgres 建（上面那条），dtapp 建不了
 ```
 
-改账号要同时改**七份** `.env` 的 `*_POSTGRES_USER` / `_PASSWORD`——**改一份忘一份的
+改账号要同时改各组 `*_POSTGRES_USER` / `_PASSWORD`——**改一处忘一处的
 表现是那一个服务起不来，而别的六个都好**。
 
 ### 4.2 Redis
@@ -481,7 +480,7 @@ GRANT ALL ON SCHEMA public TO dtapp;
 用户名与口令都过一遍百分号编码（`lib/config/base.py`）。自己在 `redis-cli`
 或 `psql` 里手工验证时才需要按 shell 的规矩引起来。⚠ 全部服务共用同一个实例、同一个 `db`——快照、租约、
 消费组（含知识库的摄取队列）、pub/sub 都在里面，不要为了「隔离」给某个服务换 `db`，
-那会让 publisher 读不到 collector 写的快照、knowledge-worker 消费不到 api 投的
+那会让 publisher 读不到 collector 写的快照、AI worker 消费不到 API 投的
 摄取任务。
 
 ### 4.3 现场 EMS 的 SQL Server（只读）
@@ -537,7 +536,7 @@ Windows PowerShell 5.1 可通过 `cmd.exe /c` 使用原生重定向，以保留 
 导入文件的 UTF-8 字节；生命周期变更由存储管理员在同一个独占变更窗口完成。
 
 ⚠ **`knowledge/` 也不许设**，理由不同：知识库的原件与插图落在**同一个桶**的
-`knowledge/` 前缀下，里面可能有涉密图纸。它们一律经 knowledge-server 的受管端点
+`knowledge/` 前缀下，里面可能有涉密图纸。它们一律经知识库的受管端点
 取字节（前端拿到的是 object URL，不是桶地址），匿名放开等于把整个知识库摊在
 `/oss/` 上。匿名可读的**只有** `models` / `images` / `icons` 这三个给现场大屏机
 取素材的前缀。
@@ -600,7 +599,7 @@ function New-B64 { param($n=18)
 | `AUTH_EDGE_SIGNING_SECRET` | auth / platform ×3 / opcua / realtime / assistant / **knowledge ×2** | 登录成功，但业务面一律 401 |
 | `AUTH_EDGE_SERVICE_KEY` | auth / platform ×3 / opcua / realtime / assistant / **knowledge ×2** / **collector** / **nginx 的 `X-Service-Key`** | 全站 403（nginx 那份写错）；采集永久空转（collector 那份写错）|
 | `COLLECT_CREDENTIAL_SECRET` | platform ×3（`PLATFORM_COLLECT_CREDENTIAL_SECRET`）| 换过之后旧密文解不开：计划按「未配置凭据」下发并响亮记日志，界面上重填口令即恢复 |
-| `LLM_PROVIDER_SECRET` | platform ×3（`PLATFORM_LLM_PROVIDER_SECRET`）| 留空即模型管理页整个 503，助手与知识库退回各自 `.env` 那一档；换过之后订阅账号那一行解不开，界面上变回「从来没登录过」 |
+| `LLM_PROVIDER_SECRET` | dt-ai（`AI_LLM_PROVIDER_SECRET`）| 留空即模型管理页整个 503，助手与知识库退回各自 `.env` 那一档；换过之后订阅账号那一行解不开，界面上变回「从来没登录过」 |
 | `OSS_ACCESS_KEY` / `OSS_SECRET_KEY` | MinIO 自己的 root 凭据 / `mc` / platform ×3 / **knowledge ×2** | 直传凭证签得出来、浏览器一传就 403 |
 | `KNOWLEDGE_INGEST_STREAM` / `_GROUP` | knowledge api 与 worker | 「投得进去、没人消费」，文档永远停在处理中，而两边单看都对 |
 
@@ -622,7 +621,7 @@ PLATFORM_OBJECTSTORE_* Field required」；knowledge 少给 worker 的表现更�
 | `OPCUA_REALTIME_BASE_URL` | `http://realtime-hub:8000` | `http://127.0.0.1:8000` |
 | `ASSISTANT_PLATFORM_BASE_URL` | `http://platform-server:8005` | `http://127.0.0.1:8005` |
 | `ASSISTANT_AUTH_BASE_URL` | `http://auth-server:8004` | `http://127.0.0.1:8004` |
-| `ASSISTANT_KNOWLEDGE_BASE_URL` | `http://knowledge-server:8009` | `http://127.0.0.1:8009`（不装知识库就留空）|
+| `ASSISTANT_KNOWLEDGE_BASE_URL` | `http://ai-server:8009`| `http://127.0.0.1:8009`（端口调整时同步改，未部署知识库时留空）|
 | `KNOWLEDGE_PLATFORM_BASE_URL` | `http://platform-server:8005` | `http://127.0.0.1:8005` |
 | `REALTIME_AUTH_BASE_URL` | `http://auth-server:8004` | `http://127.0.0.1:8004` |
 | `ASSISTANT_MODEL_BASE_URL` / `KNOWLEDGE_*_BASE_URL` | 供应商端点 | 按供应商填；本机自建的推理端点也要写成 `127.0.0.1`，不是服务名 |
@@ -638,7 +637,7 @@ PLATFORM_OBJECTSTORE_* Field required」；knowledge 少给 worker 的表现更�
 
 | 变量 | 值 | 为什么 |
 |---|---|---|
-| `<前缀>_APP_HTTP_HOST` | `127.0.0.1` | 默认 `0.0.0.0`；后端不能暴露在厂区网上（§1.1）。前缀 = `AUTH_` / `PLATFORM_` / `OPCUA_` / `REALTIME_` / `COLLECT_` / `ASSISTANT_` / `KNOWLEDGE_` |
+| `<前缀>_APP_HTTP_HOST` | `127.0.0.1` | 后端只在本机监听（§1.1）。前缀为 `AUTH_` / `PLATFORM_` / `OPCUA_` / `REALTIME_` / `COLLECT_` / `AI_` |
 | `OPCUA_PKI_DIR` | `C:\DigitalTwin\data\opcua-pki` | 默认是容器路径 `/var/lib/opcua/pki`，Windows 上建不出来 |
 | `PLATFORM_ASSETCOMPRESS_SCRIPT` | `auto`（默认）或脚本的实际绝对路径 | `auto` 按已安装源码所在目录寻找 `nodetools/compress-model.mjs`，其次寻找镜像的 `/app/nodetools/…`，不依赖 NSSM 工作目录 |
 | `PLATFORM_ASSETCOMPRESS_NODE` | `node`（默认）或 `node.exe` 的实际绝对路径 | 先查服务进程的 PATH；Windows 再查 `ProgramW6432`、`ProgramFiles`、`ProgramFiles(x86)` 下的 `nodejs/node.exe`。非标准安装须填写绝对路径 |
@@ -676,22 +675,29 @@ platform-server 已经把 `tzdata` 声明成依赖，`uv sync` 会带上；**若
 
 ### 5.5 每个服务一份 `.env`
 
-配置的来源是**服务目录下的 `.env`**（进程的 CWD 由 nssm 的 `AppDirectory` 指定，
-见 §7）。七个服务各自带一份 `.env.example`，列全了那个服务的**全部**变量：
+配置从服务目录下的 `.env` 载入，NSSM 通过 `AppDirectory` 设置工作目录（§7）。
+初始化时在 AI 服务的公共配置后追加助手、知识库模板：
 
 ```powershell
 $svc = 'C:\DigitalTwin\app\server\services'
 foreach ($s in 'auth-server','platform-server','collector-server',
-                'opcua-server','realtime-hub','ai-assistant','knowledge-server') {
+                'opcua-server','realtime-hub') {
   if (-not (Test-Path "$svc\$s\.env")) {
     Copy-Item "$svc\$s\.env.example" "$svc\$s\.env"
   }
 }
+$ai = "$svc\ai-server"
+if (-not (Test-Path "$ai\.env")) {
+  $settings = (Get-Content "$ai\.env.example" -Encoding UTF8) + '' +
+              (Get-Content "$ai\assistant\.env.example" -Encoding UTF8) + '' +
+              (Get-Content "$ai\knowledge\.env.example" -Encoding UTF8)
+  [System.IO.File]::WriteAllLines("$ai\.env", $settings, (New-Object System.Text.UTF8Encoding($false)))
+}
 ```
 
-⚠ **一个代码单元只有一份 `.env`**：platform 的三个角色共用 `platform-server\.env`、
-knowledge 的两个角色共用 `knowledge-server\.env`，角色由 nssm 的环境变量顶掉
-（§7.2）。所以后端是**七份文件、十个 Python 进程**，边缘 nginx 另行部署。
+platform 的三个角色共用 `platform-server\.env`，AI 的两个角色共用
+`ai-server\.env`。角色由 NSSM 的环境变量覆盖（§7.2）。后端共六份运行配置，
+边缘 nginx 另行部署。
 
 模板已经给出单机 Windows 地址与路径；按 §5.6 填写必填项，安装目录不同时修改路径。
 
@@ -719,10 +725,10 @@ NSSM 的 `AppEnvironmentExtra` 则直接接收 `KEY=VALUE`，没有 dotenv 的�
 icacls C:\DigitalTwin\app\server\services\*\.env /inheritance:r /grant "SYSTEM:(R)" /grant "Administrators:(F)"
 ```
 
-### 5.6 七份独立 `.env.example`
+### 5.6 配置模板
 
-每个代码单元一份，覆盖该服务当前 Settings 的全部字段；auth 另含初始化管理员的
-三项配置。模板使用回环地址、独立实例名和 Windows 路径，可按 §5.5 复制。
+模板使用回环地址、实例名和 Windows 路径，可按 §5.5 准备。auth 模板还包含
+初始化管理员的三项配置。
 数据库用户 `postgres`、库名 `dt_db` 是与本手册一致的示例，按实际部署修改。
 
 | 模板 | 变量数 | 必须填写或确认 |
@@ -732,8 +738,9 @@ icacls C:\DigitalTwin\app\server\services\*\.env /inheritance:r /grant "SYSTEM:(
 | [collector-server](../server/services/collector-server/.env.example) | 46 | 数据库密码、与平台一致的服务级密钥；按实际需要配置 PLC/HTTP 允许清单 |
 | [opcua-server](../server/services/opcua-server/.env.example) | 35 | 数据库密码、两个边缘密钥、PKI 目录与 opc.tcp 端口段 |
 | [realtime-hub](../server/services/realtime-hub/.env.example) | 39 | 数据库密码、与 auth 一致的 JWT 与两个边缘密钥 |
-| [ai-assistant](../server/services/ai-assistant/.env.example) | 65 | 数据库密码、两个边缘密钥；接模型见 §5.7 |
-| [knowledge-server](../server/services/knowledge-server/.env.example) | 86 | 数据库密码、两个边缘密钥、对象存储凭据、LibreOffice 路径；模型与解析见 §5.8 |
+| [AI 服务](../server/services/ai-server/.env.example) | — | 回环端口、HTTP 关停预算和功能开关 |
+| [助手模块](../server/services/ai-server/assistant/.env.example) | 65 | 数据库密码、两个边缘密钥；接模型见 §5.7 |
+| [知识库模块](../server/services/ai-server/knowledge/.env.example) | 86 | 数据库密码、两个边缘密钥、对象存储凭据、LibreOffice 路径；模型与解析见 §5.8 |
 
 必填密码与密钥留空，不提供共用的开发密码；按注释逐项填写。可选密钥写 `null`
 表示未配置，启用对应能力时改成真实值。有密码的 Redis 必须把每份
@@ -749,11 +756,11 @@ icacls C:\DigitalTwin\app\server\services\*\.env /inheritance:r /grant "SYSTEM:(
 
 | 服务 | 新加的 | 缺了会怎样 |
 |---|---|---|
-| platform | `PLATFORM_LLM_PROVIDER_SECRET`、`PLATFORM_LLM_PROBE_TIMEOUT_S` | 模型管理页整个 503，助手与知识库退回各自 `.env` 那一档（[ADR-0041](adr/0041-订阅账号凭据归平台持有.md)）|
+| ai-server | `AI_LLM_PROVIDER_SECRET`、`AI_LLM_PROBE_TIMEOUT_S` | 模型管理页整个 503，助手与知识库退回各自 `.env` 那一档（[ADR-0041](adr/0041-订阅账号凭据归平台持有.md)）|
 | platform | `PLATFORM_MODELING_*` 九项（`STREAM` / `GROUP` / `BLOCK_MS` / `PREFETCH` / `CLAIM_IDLE_MS` / `NODE_TIMEOUT_S` / `STALE_MINUTES` / `RUN_RETENTION_DAYS` / `RUN_KEEP_PER_PIPELINE`）| 有默认值，取默认即可；只有要调建模流水线的节流与留存才动 |
 | assistant | **`ASSISTANT_AUTH_BASE_URL`** | ⚠ 默认值是容器服务名。表现是「**回合前半段好好的，后半段每个工具都报 platform 回了 401**」——委托身份几十秒就到期，续签走的正是这一格 |
 | assistant | `ASSISTANT_KNOWLEDGE_BASE_URL`、`_LLM_CATALOG_*`、`_LLM_LOGIN_TIMEOUT_S` | 助手查不到知识库；模型目录拉不动就一直沿用上一份 |
-| knowledge | 整份 | 这个服务是新的，`.env` 得从 `.env.example` 起一份 |
+| AI | `AI_APP_HTTP_HOST`、`AI_APP_HTTP_PORT` | 统一监听使用 `AI_APP_HTTP_HOST=127.0.0.1` 与 `AI_APP_HTTP_PORT=8009` |
 
 对一遍最省事的办法是拿 `.env.example` 的键与现有 `.env` 的键做差集：
 
@@ -767,7 +774,12 @@ function Get-EnvKeys($path) {
 }
 foreach ($d in Get-ChildItem $svc -Directory) {
   $have = Get-EnvKeys "$($d.FullName)\.env"
-  $miss = @(Get-EnvKeys "$($d.FullName)\.env.example" | Where-Object { $_ -notin $have })
+  $expected = @(Get-EnvKeys "$($d.FullName)\.env.example")
+  if ($d.Name -eq 'ai-server') {
+    $expected += @(Get-EnvKeys "$($d.FullName)\assistant\.env.example")
+    $expected += @(Get-EnvKeys "$($d.FullName)\knowledge\.env.example")
+  }
+  $miss = @($expected | Where-Object { $_ -notin $have })
   if ($miss) { "$($d.Name) 缺 $($miss.Count) 项：$($miss -join '、')" }
 }
 ```
@@ -775,7 +787,7 @@ foreach ($d in Get-ChildItem $svc -Directory) {
 ⚠ 反过来的差集（`.env` 里有、`.env.example` 里没有）**不用管**：那是已经删掉的
 配置项，加载器会忽略。删它只是为了看着干净。
 
-⚠ 升级已运行的知识库时，第一次保留
+⚠ 首次从不支持摄取期次的版本升级时，第一次保留
 `KNOWLEDGE_INGEST_GENERATION_WRITE_ENABLED=false`，跑迁移并升级 API/worker；确认
 所有旧 worker 已退出后再改成 `true` 并重启。fresh install 可直接设成 `true`。
 
@@ -786,33 +798,31 @@ foreach ($d in Get-ChildItem $svc -Directory) {
 | 七处 `*_POSTGRES_HOST/PORT/USER/DB` | `127.0.0.1:5432`、`postgres`、`dt_db` | §4.1 |
 | 七处 `*_POSTGRES_PASSWORD`、`*_REDIS_PASSWORD` | 数据库密码必填；Redis 无密码用 `null`、有密码填实际值 | §4.1 / §4.2 |
 | 七处 `*_REDIS_HOST/PORT` | `127.0.0.1:6379`（同实例同 `db`）| §4.2 |
-| 七处 `*_APP_HTTP_HOST` | `127.0.0.1` | §1.1 |
+| 六处 `*_APP_HTTP_HOST`（AI 使用 `AI_APP_HTTP_HOST`）| `127.0.0.1` | §1.1 |
 | 九处跨服务地址（`*_BASE_URL`）| `http://127.0.0.1:<端口>` | §5.3 |
 | 三个共享密钥（JWT / 边缘签名 / 服务级）| 按 §5.1 生成，**各消费方取值一致** | §5.2 |
 | `PLATFORM_OBJECTSTORE_ENDPOINT`、`KNOWLEDGE_OBJECTSTORE_ENDPOINT` | `http://127.0.0.1:9000` | §4.4 |
 | `PLATFORM_OBJECTSTORE_ACCESS_KEY` / `_SECRET_KEY`（`KNOWLEDGE_` 那对同值）| 实际 MinIO 凭据，模板留空，按 §4.4 配置 | §5.2 |
-| `PLATFORM_COLLECT_CREDENTIAL_SECRET`、`PLATFORM_LLM_PROVIDER_SECRET` | 前者必填；后者为 `null` 时关闭模型目录，启用时填随机密钥 | §5.2 |
+| `PLATFORM_COLLECT_CREDENTIAL_SECRET`、`PLATFORM_AI_BASE_URL` | 前者必填，后者指向 `http://127.0.0.1:8009`，无 AI 安装填 `null` | §5.2 |
 | `PLATFORM_ASSETCOMPRESS_NODE` / `_SCRIPT`、`OPCUA_PKI_DIR` | Windows 路径 | §5.4 |
 | `PLATFORM_SQLSERVER_CHARSET` | 模板为 `UTF-8`；现场旧库的 varchar 为 CP936 时改为 `CP936` | §4.3 |
 
-⚠ **库与 Redis 那几项七份必须一模一样**（同一个库、同一个账号、同一个 Redis
-实例与 `db`，七个 schema）。改一份忘一份的表现是那一个服务起不来，而别的六个都好；
-Redis 换了 `db` 更隐蔽——服务全都健康，只是 publisher 读不到 collector 写的快照、
-knowledge-worker 消费不到摄取任务。
+保持共享库与 Redis 的连接配置一致，包括统一文件中的 `ASSISTANT_*` 和
+`KNOWLEDGE_*` 两组。队列两端要访问同一 Redis 实例和 `db`。
 
-⚠ **platform 的三个角色共用 `platform-server\.env`、knowledge 的两个角色共用
-`knowledge-server\.env`**，两份里写的都是 `…APP_ROLE=api`；其余角色由 nssm 的
-环境变量覆盖（环境变量压过 `.env`，§7.2）。
+模板以 API 为默认角色。平台和 AI 的后台角色由 NSSM 覆盖（§7.2）。
 
 ### 5.7 助手接模型（可缺席）
 
 不接模型也能起：能力面回「没接模型」，前端探测不到就干净地不出现入口。要接的话
-按走哪一路填 `ai-assistant\.env` 里那一段；两路**并存**，由每个会话自己选。
+升级时把原 `PLATFORM_LLM_PROVIDER_SECRET` 原值移到 AI 配置的 `AI_LLM_PROVIDER_SECRET`。核对 `AI_CATALOG_REDIS_DB` 与原平台 Redis 库号相同，`KNOWLEDGE_LLM_BASE_URL` 指向 `http://127.0.0.1:8009`。
+
+在 `ai-server\.env` 里填写对应的 `ASSISTANT_*` 设置。会话可以选择已配置的模型档。
 
 | 走哪一路 | 至少要填 |
 |---|---|
 | 按量计费的 OpenAI 兼容端点 | `ASSISTANT_MODEL_ENABLED=true` + `ASSISTANT_MODEL_API_KEY` + `_BASE_URL` / `_CHAT` / `_VISION` |
-| ChatGPT / Codex 订阅（ADR-0041）| 不配环境变量：`PLATFORM_LLM_PROVIDER_SECRET`（已生成）之外，去 系统管理 → 模型管理 建一路「Codex 订阅」形态的供应商，在那一行上走一次设备码登录 |
+| ChatGPT / Codex 订阅（ADR-0041）| 不配环境变量：`AI_LLM_PROVIDER_SECRET`（已生成）之外，去 系统管理 → 模型管理 建一路「Codex 订阅」形态的供应商，在那一行上走一次设备码登录 |
 
 ⚠ **开关为真却不给密钥/模型代号 = 启动即失败**，这是刻意的：「起来之后每次
 对话才报错」比起不来难查得多。
@@ -827,7 +837,7 @@ Windows 模板将 `ASSISTANT_VISION_TIMEOUT_S` 与 `ASSISTANT_EMBEDDING_TIMEOUT_
 
 ### 5.8 知识库接模型与解析（可缺席）
 
-`knowledge-server\.env` 里有五组开关，**每组都是「开关为真却不给所需配置 =
+`ai-server\.env` 的知识库配置有五组开关，**每组都是「开关为真却不给所需配置 =
 启动即失败」**——刻意的，理由与助手那一路相同。全部留在 `false` 也起得来，
 只是各少一块能力（§2.9）。
 
@@ -854,12 +864,12 @@ Windows 模板将 `ASSISTANT_VISION_TIMEOUT_S` 与 `ASSISTANT_EMBEDDING_TIMEOUT_
 
 ## 6. 迁移与种子（服务起之前）
 
-Docker 由一个部署作业顺序执行七个属主的迁移与种子（ADR-0058）；Windows 在
+Docker 由一个部署作业顺序执行各属主的迁移与种子（ADR-0058）。Windows 在
 管理员终端按下面的顺序执行，全部成功后再启动服务。代码可回滚、数据库不回滚，
 所以永远是「新结构先就位，再放新代码进来」。
 
-每条命令都要**先 `cd` 到服务目录**——`alembic.ini` 与 `scripts\` 都按 CWD 找，
-`.env` 也是。
+先进入相应服务目录，以便读取 `.env`。AI 服务在同一目录通过两个 Alembic 配置
+依次执行助手和知识库迁移。
 
 ```powershell
 $py  = 'C:\DigitalTwin\app\server\.venv\Scripts\python.exe'
@@ -871,8 +881,9 @@ cd $svc\platform-server;  & $al upgrade head; & $py -m scripts.seed
 cd $svc\opcua-server;     & $al upgrade head
 cd $svc\collector-server; & $al upgrade head
 cd $svc\realtime-hub;     & $al upgrade head
-cd $svc\ai-assistant;     & $al upgrade head
-cd $svc\knowledge-server; & $al upgrade head
+cd $svc\ai-server
+& $al -c assistant/alembic.ini upgrade head
+& $al -c knowledge/alembic.ini upgrade head
 ```
 
 - **`collector-server` 那条别漏。** 它建 `collect` schema 与点位历史超表，建表时
@@ -881,11 +892,11 @@ cd $svc\knowledge-server; & $al upgrade head
 - **auth 与 platform 的迁移会加载整份 Settings**（不只是数据库那几项），所以那两个
   目录的 `.env` 要先填全，否则会以「Field required」失败，而报出来的字段与建表
   这件事完全对不上号。
-- **`knowledge-server` 那条要先有 pgvector**（§2.3）。它装 `vector` 与 `pg_trgm`
+- **知识库迁移链要先有 pgvector**（§2.3）。它装 `vector` 与 `pg_trgm`
   两个扩展、建向量表与配套索引（[ADR-0045](adr/0045-向量与关键词索引改为硬依赖.md)）。
   装不上就**响亮失败**，没有「退化成不带索引也能跑」那一档——那种退化在界面上
   与真检索长得一模一样，坏了没人看得出来。不起知识库就别跑这条，也不用装 pgvector。
-- [迁移设置](../server/services/knowledge-server/src/knowledge_server/settings.py)在目标为 2048 维时保留普通表的 1536 维布局，另建 `halfvec(2048)` 表。已有库换模型按[整库重嵌流程](KNOWLEDGE_BASE_GUIDE.md#135-切换嵌入模型)核对并切换代次。
+- [迁移设置](../server/services/ai-server/src/knowledge_server/settings.py)在目标为 2048 维时保留普通表的 1536 维布局，另建 `halfvec(2048)` 表。已有库换模型按[整库重嵌流程](KNOWLEDGE_BASE_GUIDE.md#135-切换嵌入模型)核对并切换代次。
 - 验证到位：
 
 ```powershell
@@ -966,9 +977,8 @@ $units = @(
   @{ n='dt-platform-publisher';  d="$svc\platform-server";  m='platform_server';  e=@('PLATFORM_APP_ROLE=publisher','PLATFORM_APP_INSTANCE=dt-platform-publisher'); t='platform-server (publisher)' }
   @{ n='dt-opcua';               d="$svc\opcua-server";     m='opcua_server';     e=@();                              t='opcua-server' }
   @{ n='dt-collector';           d="$svc\collector-server"; m='collector_server'; e=@();                              t='collector-server' }
-  @{ n='dt-assistant';           d="$svc\ai-assistant";     m='ai_assistant';     e=@();                              t='ai-assistant' }
-  @{ n='dt-knowledge';           d="$svc\knowledge-server"; m='knowledge_server'; e=@('KNOWLEDGE_APP_ROLE=api','KNOWLEDGE_APP_INSTANCE=dt-knowledge');          t='knowledge-server (api)' }
-  @{ n='dt-knowledge-worker';    d="$svc\knowledge-server"; m='knowledge_server'; e=@('KNOWLEDGE_APP_ROLE=worker','KNOWLEDGE_APP_INSTANCE=dt-knowledge-worker'); t='knowledge-server (worker)' }
+  @{ n='dt-ai';                  d="$svc\ai-server";       m='ai_server';        e=@('AI_APP_ROLE=api','AI_APP_INSTANCE=dt-ai');             t='AI server (api)' }
+  @{ n='dt-ai-worker';           d="$svc\ai-server";       m='ai_server';        e=@('AI_APP_ROLE=worker','AI_APP_INSTANCE=dt-ai-worker','AI_ASSISTANT_ENABLED=false'); t='AI server (worker)' }
 )
 
 foreach ($u in $units) {
@@ -984,14 +994,15 @@ foreach ($u in $units) {
   & $nssm set $u.n AppExit Default Restart
   & $nssm set $u.n AppRestartDelay 5000
   & $nssm set $u.n AppThrottle 10000
-  & $nssm set $u.n AppStopMethodConsole 25000
+  $consoleStopMs = if ($u.n -eq 'dt-ai-worker') { 45000 } else { 25000 }
+  & $nssm set $u.n AppStopMethodConsole $consoleStopMs
   & $nssm set $u.n Start SERVICE_DELAYED_AUTO_START
   if ($deps) { & $nssm set $u.n DependOnService $deps }
   & $nssm set $u.n DisplayName "DigitalTwin $($u.t)"
 }
 ```
 
-平台和知识库的后台角色通过 `AppEnvironmentExtra` 同时覆盖角色与实例名，仍共用
+平台和 AI 的后台角色通过 `AppEnvironmentExtra` 同时覆盖角色与实例名，仍共用
 各自服务目录中的 `.env`；这些 worker/publisher 不监听 HTTP，无需另设 HTTP 端口。
 
 跑完这一段，输出里有两条**看着像错、其实不是**的：
@@ -1006,16 +1017,12 @@ foreach ($u in $units) {
   开机后多几秒才齐。要补上就先查真名：`Get-Service | Where-Object Name -like '*postgre*'`。
 
 ⚠ **`AppEnvironmentExtra` 是整体覆盖的**：再 `set` 一次会把上一次的全部替换掉，
-所以要一次给全。角色只能从这里给——三个 platform 服务共用一份 `.env`、两个
-knowledge 服务共用另一份，**环境变量压过 `.env`**，这正是我们要的：那两份 `.env`
-里写着 `PLATFORM_APP_ROLE=api` 与 `KNOWLEDGE_APP_ROLE=api`，其余角色靠这里的
-环境变量把它顶掉。漏给角色的表现是**两个进程都以 api 起来**——端口撞车，
-后起的那个反复重启，而它本该是不监听的那个。
+所以要一次给全。平台和 AI 的后台进程通过这一项覆盖配置文件中的默认 API 角色。
+漏设角色时，后台进程会尝试占用相同 HTTP 端口并反复重启。
 
-⚠ `dt-assistant` 不部署助手就别装，或者装了之后 `Set-Service dt-assistant -StartupType Disabled`。
-它缺席时前端探测不到，助手入口**干净地不出现**，别的功能一件不少。
-`dt-knowledge` / `dt-knowledge-worker` 同理——但那两个要**一起装或一起不装**：
-只装 api 的表现是检索面好好的、传上去的文档永远停在处理中（§1.1）。
+仅部署助手时，设置 `AI_KNOWLEDGE_ENABLED=false` 并从 `$units` 省略 `dt-ai-worker`。
+仅部署知识库时，设置 `AI_ASSISTANT_ENABLED=false` 并保留两个 AI 进程。整套 AI
+可省略两个进程。worker 的 45 秒 NSSM 停止宽限覆盖 30 秒任务排空和资源清理。
 
 ### 7.3 启动与自检
 
@@ -1031,7 +1038,7 @@ $log  = 'C:\DigitalTwin\logs'
 
 Test-Path $py                                       # ① 解释器在不在
 Test-Path $log                                      # ② 日志目录在不在（nssm 不会替你建）
-Get-ChildItem $svc\*\.env | Select-Object FullName  # ③ 七份 .env 在不在
+Get-ChildItem $svc\*\.env | Select-Object FullName  # ③ 服务配置在不在
 & $nssm get dt-auth AppDirectory                    # ④ 参数写对没有
 & $nssm get dt-auth AppParameters
 ```
@@ -1060,23 +1067,23 @@ cd $svc\auth-server
 ```powershell
 Start-Service dt-auth, dt-realtime, dt-opcua
 Start-Service dt-platform, dt-platform-worker, dt-platform-publisher
-Start-Service dt-collector, dt-assistant
-Start-Service dt-knowledge, dt-knowledge-worker
+Start-Service dt-collector
+Start-Service dt-ai, dt-ai-worker
 
 Get-Service dt-* | Format-Table Name, Status, StartType
 
 $probes = @(
   @{ p=8004; u='auth'      }, @{ p=8005; u='platform'  }, @{ p=8000; u='realtime' },
-  @{ p=8008; u='opcua'     }, @{ p=8007; u='collector' }, @{ p=8006; u='assistant' },
-  @{ p=8009; u='knowledge' }
+  @{ p=8008; u='opcua'     }, @{ p=8007; u='collector' },
+  @{ p=8009; u='ai'        }, @{ p=8009; u='assistant' }, @{ p=8009; u='knowledge' }
 )
 foreach ($x in $probes) {
   '{0,-10} {1}' -f $x.u, (curl.exe -s -o NUL -w '%{http_code}' "http://127.0.0.1:$($x.p)/api/v1/$($x.u)/health")
 }
-# 七行都应当是 200（没装助手/知识库时那几行连不上，属正常）
+# 启用的 HTTP 角色及模块应返回 200
 ```
 
-⚠ **`dt-platform-worker` / `dt-platform-publisher` / `dt-knowledge-worker` 没有探针**，
+⚠ **`dt-platform-worker` / `dt-platform-publisher` / `dt-ai-worker` 没有探针**，
 它们不监听 HTTP。判据只有日志：起来之后 `dt-*.log` 里不再反复出现启动那几行。
 知识库的 worker 还有一条更直接的——传一份文档进去，它应当从「处理中」走到
 「就绪」；一直不动就是 worker 没起来或队列名两侧分叉（§5.2）。
@@ -1114,6 +1121,19 @@ New-NetFirewallRule -DisplayName 'DigitalTwin OPC UA' -Direction Inbound `
 ---
 
 ## 8. edge-gateway：Windows 版 nginx
+
+### 无 AI 站点
+
+Windows 按站点决定是否启用 AI。无 AI 部署不注册 `dt-ai` 和 `dt-ai-worker`，
+迁移时跳过助手、知识库两条链，将平台配置里的 `PLATFORM_AI_BASE_URL` 设为 `null`。
+在 PowerShell 中设置 `$env:VITE_AI_ENABLED='false'` 后构建前端。在 nginx 配置目录
+为该站点准备 `dt-edge/` 和 `dt-edge/pages/` 两个目录，分别放入仓库中的
+[接口禁用规则](../docker/nginx/disable-ai.conf) 与
+[静态页开关](../docker/nginx/disable-ai-page.conf)。
+多个站点共用 nginx 时，按站点改写模板里的两条 include 目录，避免影响其他站点。
+启用 AI 的站点不加载这两个文件。请用包含 `http_sub_module` 的 nginx，
+执行 `nginx -t` 成功后再重载。检查 `/ai/login` 返回的页面中有 `dt-ai-enabled`
+禁用标记，`/api/v1/ai/ready` 返回 JSON 404，按编码与描述搜索仍能选点。
 
 ### 8.1 与仓库模板的差异
 
@@ -1377,7 +1397,7 @@ curl.exe -s -o NUL -w "%{http_code}`n" "$edge/oss/models/__probe__"
 
 - 走到**就绪** = api 投得进队列、worker 消费得到、对象存储写得进去。三者缺一
   这一步就停在「处理中」。
-- 一直停在**处理中** = `dt-knowledge-worker` 没起，或 `KNOWLEDGE_INGEST_STREAM`
+- 一直停在**处理中** = `dt-ai-worker` 没起，或 `KNOWLEDGE_INGEST_STREAM`
   / `_GROUP` 两侧分叉（§5.2），或 worker 那边少给了对象存储四项（§1.1）。
 - **摄取失败**且理由是维数 = `KNOWLEDGE_EMBEDDING_DIMENSIONS` 与目录里那个嵌入
   模型对不上（§6）。
@@ -1394,7 +1414,7 @@ PDF 上传以实际生效的解析能力为准。模型目录和部署默认都�
 
 | 来源 | 位置 |
 |---|---|
-| 十一个服务的 stdout/stderr | `C:\DigitalTwin\logs\dt-*.log` / `dt-*.err.log`（nssm 按 20MB 轮转）|
+| Windows 服务的 stdout/stderr | `C:\DigitalTwin\logs\dt-*.log` / `dt-*.err.log`（nssm 按 20MB 轮转）|
 | nginx | `C:\DigitalTwin\tools\nginx\logs\access.log` / `error.log`（**自己轮转**，改名后 `nginx -s reopen`）|
 | PostgreSQL / Redis / MinIO | 各自的安装目录 |
 
@@ -1429,12 +1449,29 @@ cd ..\web; pnpm install --frozen-lockfile; pnpm build
 # 5) 加过新配置项？逐服务补进 .env（§5.6 那段差集脚本一跑就知道缺哪些）
 
 # 6) 重启。worker/publisher/collector 先，api 与 edge 后
-Restart-Service dt-platform-worker, dt-platform-publisher, dt-collector, dt-knowledge-worker
-Restart-Service dt-auth, dt-platform, dt-realtime, dt-opcua, dt-assistant, dt-knowledge
+Restart-Service dt-platform-worker, dt-platform-publisher, dt-collector, dt-ai-worker
+Restart-Service dt-auth, dt-platform, dt-realtime, dt-opcua, dt-ai
 # nginx 配置没改就不用动 dt-edge
 ```
 
 回滚只回代码（`git checkout <上一版>` + 重启），**不回滚数据库**。
+
+#### 首次从助手和知识库双进程入口切换
+
+保留旧版本、其 Python 环境、两份 `.env`、NSSM 参数和 nginx 配置供回滚。按 §5.5
+创建 `ai-server\.env` 时，公共配置后追加现网两份旧 `.env` 的内容，核对模型端点、
+技能路径、队列名、Redis DB 与对象存储。已有摘流时间、排空预算或日志设置时，将
+采用的值填写到 `AI_APP_*`。
+
+1. 在新检出中按 §6 运行两条迁移链。按 §7.2 注册新 AI 角色，先启动 API。旧知识库
+   使用 `8009` 时，可让新 API 先使用另一空闲回环端口，例如 `8011`。
+2. 更新 `dt-edge.windows.conf` 的 `$dt_assistant_upstream` 或 `$dt_knowledge_upstream`
+   指向新 API 的实际端口。执行 `nginx -t` 后重载，按前缀验证旧会话、事件流与语音。
+   知识库前缀切换后将 `ASSISTANT_KNOWLEDGE_BASE_URL` 同步到目标端口，再重启 `dt-ai`。
+3. 旧 worker 停收并完成在途等待后，启动 `dt-ai-worker` 接续同一消费组。确认摄取、
+   来源版本、重嵌均能推进后，停用旧 NSSM 入口。
+4. 需要回滚时，恢复兼容旧进程与边缘原上游。回滚 worker 前先停止新消费者并确认队列
+   兼容。数据库继续使用当前的两套版本表。检查待处理消息与会话回执再恢复新任务入口。
 
 ### 10.3 备份
 
@@ -1443,13 +1480,13 @@ Restart-Service dt-auth, dt-platform, dt-realtime, dt-opcua, dt-assistant, dt-kn
 | 数据库 | `pg_dump -U postgres -d dt_db -Fc -f dt-<日期>.dump` | 一切业务数据 |
 | 对象存储 | `mc mirror dt/digitaltwin C:\DigitalTwin\backup\oss` | 存量大屏里每一个 `asset:` 引用变成「取不到」 |
 | **`data\opcua-pki`** | 直接拷目录 | **全部 OPC UA 实例的证书作废，每台上位机都要重新信任新证书**。⚠ 它不在数据库里，不随数据库备份走 |
-| 七份 `.env` + `nginx\conf` | 加密存放（含明文密钥）| 重建时要重新生成密钥 = 全体登出 + 数据源口令要重填 |
+| 服务 `.env` 与 `nginx\conf` | 加密存放（含明文密钥）| 重建时要重新生成密钥 = 全体登出 + 数据源口令要重填 |
 
 ⚠ **`AUTH_JWT_SECRET` 换了 = 全体登出**；轮换时把旧值放进
 `AUTH_JWT_PREVIOUS_SECRET`，观察在线用户归零后再清空。
 ⚠ **`PLATFORM_COLLECT_CREDENTIAL_SECRET` 换了 = 库里的数据源口令密文解不开**，
 计划会按「未配置凭据」下发并响亮记日志，界面上重填口令即恢复。
-⚠ **`PLATFORM_LLM_PROVIDER_SECRET` 换了 = 模型供应商目录里那些密钥与订阅登录态
+⚠ **`AI_LLM_PROVIDER_SECRET` 换了 = 模型供应商目录里那些密钥与订阅登录态
 解不开**（[ADR-0041](adr/0041-订阅账号凭据归平台持有.md)），界面上会变回「从来
 没登录过」，重新填密钥/重新登录即恢复。
 ⚠ **对象存储那份备份要连 `knowledge/` 前缀一起走**：知识库的原件与插图都在那里，
@@ -1491,19 +1528,19 @@ Restart-Service dt-auth, dt-platform, dt-realtime, dt-opcua, dt-assistant, dt-kn
 | 服务面板显示 **Running，但探针不通** | 秒退重启循环 | 看 `.err.log`；nssm 的 `AppThrottle` 会让它退避，别被「Running」骗了 |
 | 停服务很慢，之后**采集要等一个 TTL 才恢复** | 设了 `AppNoConsole`，Ctrl+C 发不出去，只能强杀（租约没让）| 去掉该设置，确认 `AppStopMethodConsole` ≥ 25000 |
 | 一切正常，**每 10 天前后全站实时面同时坏** | Memurai **Developer** 版单次运行上限 10 天 | 换 Enterprise 或别的 Redis 实现（§2.4）|
-| 助手入口**不出现** | `dt-assistant` 没起 | 这是**设计行为**，不是故障；要它就起服务并配模型 |
+| 助手入口**不出现** | `dt-ai` 未启动、助手模块停用或缺模型 | 查看助手能力面与 `AI_ASSISTANT_ENABLED` |
 | 助手**回合前半段好好的、后半段每个工具都报 401**，而 platform 本身健康 | `ASSISTANT_AUTH_BASE_URL` 还是容器默认值。边缘签的委托身份只有几十秒，续签走的正是这一格 | 显式写成 `http://127.0.0.1:8004`（§5.3）|
-| 知识库入口**不出现** | `dt-knowledge` 没起 | **设计行为**。前端把 502 读成「这套部署没有知识库」|
-| 传上去的文档**永远停在「处理中」** | ① `dt-knowledge-worker` 没起；② `KNOWLEDGE_INGEST_STREAM`/`_GROUP` 两侧分叉；③ worker 那份少给了对象存储四项 | 检索面同时是好的正是这一类的特征（§1.1、§5.2）|
-| 摄取失败，理由是 **expected N dimensions** | `KNOWLEDGE_EMBEDDING_DIMENSIONS` 与目录里那个嵌入模型的维数对不上 | 核对目标空间、索引布局和重嵌代次（§6）|
-| 知识库迁移失败：**type "vector" does not exist** / 加载 DLL 失败 | pgvector 没装，或编译用的 PG 头文件不是这个大版本 | §2.3 |
-| 新文档嵌入失败 | 没有可用的嵌入模型或目标维数不符 | 核对模型目录、环境默认与文档失败原因（§2.9、§6） |
-| 上传面**不收 PDF** | 未启用有效的解析供应商 | 核对目录分配和 MinerU 部署默认（§2.9） |
+| 知识库入口**不出现** | `dt-ai` 未启动或知识库模块停用 | 查看知识库能力面与 `AI_KNOWLEDGE_ENABLED` |
+| 传上去的文档**永远停在「处理中」** | ① `dt-ai-worker` 未启动 ② 队列设置不同 ③ 对象存储配置缺失 | 查看 `dt-ai-worker.err.log`，核对 `KNOWLEDGE_INGEST_STREAM` 与 `KNOWLEDGE_INGEST_GROUP` |
+| 摄取失败，理由是 **expected N dimensions** | `KNOWLEDGE_EMBEDDING_DIMENSIONS` 与目录里那个嵌入模型的维数对不上 | 两边对齐；已经建过表的要重跑一次迁移并把已有文档重新解析（§6）|
+| `knowledge-migrate` 失败：**type "vector" does not exist** / 加载 DLL 失败 | pgvector 没装，或编译用的 PG 头文件不是这个大版本 | §2.3 |
+| 检索永远回「**这个库还没建索引**」 | `KNOWLEDGE_EMBEDDING_ENABLED=false` | **设计行为**，不是空表。要真检索就接嵌入端点（§2.9）|
+| 上传面**不收 PDF** | `KNOWLEDGE_MINERU_ENABLED=false` | **设计行为**。接了 MinerU 之后 accept 名单自动多出 `.pdf`（§2.9）|
 | PDF 收下了但**每一份都解析超时** | 开关开着却连不上 MinerU，或 `KNOWLEDGE_EXTERNAL_PARSE_TIMEOUT_S` 配小了（纯 CPU 上几十页按分钟算）| 先手工 `curl http://<mineru>/health`；连不通就把开关关回去 |
 | 知识库的 **PDF 预览一片空白**，那条请求却是 200 | nginx 少了 `.mjs` 的 media type，pdf.js 的 worker 被浏览器拒收 | §8.1 第 7 行；改完先清浏览器缓存再看 |
-| DOCX 正文能看，但**形状/图表/SmartArt 缺失** | worker 未生成 PDF 派生预览，或 LibreOffice 命令配置错误 | 查 `dt-knowledge-worker.err.log`；按 §2.9 验证 `soffice.com`，存量文档点一次重新解析 |
+| DOCX 正文能看，但**形状/图表/SmartArt 缺失** | worker 未生成 PDF 派生预览，或 LibreOffice 命令配置错误 | 查 `dt-ai-worker.err.log`，按 §2.9 验证 `soffice.com` 后重新解析 |
 | 对话页**没有麦克风键**，或按下去报「只在 HTTPS 或 localhost 页面上开放麦克风」 | 前者是 `KNOWLEDGE_ASR_ENABLED=false`；后者是浏览器的安全上下文要求 | 后者与本仓无关，要给边缘配 TLS（§12）|
-| 模型管理页整个 **503** | `PLATFORM_LLM_PROVIDER_SECRET` 没配 | 配上即恢复；留空的语义是「目录整个缺席」，两侧各用各的 `.env`（§5.2）|
+| 模型管理页整个 **503** | `AI_LLM_PROVIDER_SECRET` 没配 | 配上即恢复；留空的语义是「目录整个缺席」，两侧各用各的 `.env`（§5.2）|
 
 ### 11.1 401 到底是谁拒的
 
@@ -1554,7 +1591,7 @@ Request Headers 有没有 `Authorization: Bearer …`——没有的话问题在
 1. **并发上限在 nginx。** nginx/Windows 只有一个 worker 真干活，且用 `select()`，
    连接数上限在 1000 量级。每块大屏、每个采集配置页都是一条长连接——现场屏多了
    要么把边缘换成 Linux，要么在前面另加一层。
-2. **升级是全量的。** 七个代码单元共用一个 `.venv`，没有容器那种「只换一个服务」。
+2. **升级是全量的。** 六个代码单元共用一个 `.venv`。
 3. **collector 单活无热备。** 单机只有一份，进程死了就没有采集；快照会按 TTL 过期，
    大屏拿不到值——这是刻意的，好过拿着一份永不更新的旧值当实时值看。
 4. **`platform-publisher` 全局单活。** 别为了「双保险」多装一个，两个进程只会抢
@@ -1567,10 +1604,9 @@ Request Headers 有没有 `Authorization: Bearer …`——没有的话问题在
    自己跟着变——每次升级都要对一遍 §8.1 的差异表，并跑一遍 §5.6 那段差集脚本。
 7. **MinerU 没在 Windows 上验过。** 本仓只给了它的容器构建。不接就不收 PDF，
    要接的话推荐放在另一台 Linux 上（§2.9）。
-8. **knowledge-worker 单副本。** 容器那边它可以多开（消费组自动分活），这里只有
-   一份：摄取是串行的，一份大文档解析时后面的排队。急的话可以照 §7.2 再装一个
-   `dt-knowledge-worker2`（同目录、同 `.env`、同角色变量），它们会自动分活——
-   这一点与 publisher 那种单活租约**不是一回事**。
+8. **本手册安装一个 AI worker。** 单个进程串行摄取。需要增加吞吐可按 §7.2 再注册
+   一个 `dt-ai-worker2`，同目录、同 `.env`、同角色变量，设置不同实例名和
+   45 秒停止宽限。Redis 消费组会分配任务。
 
 ---
 
@@ -1580,7 +1616,7 @@ Request Headers 有没有 `Authorization: Bearer …`——没有的话问题在
 □ git pull
 □ 依赖变了？ uv sync --all-packages --frozen --no-dev
 □ 前端变了？ pnpm install --frozen-lockfile && pnpm build
-□ 有新迁移？ 七个服务目录逐个 alembic upgrade head
+□ 有新迁移？ 按 §6 逐链运行 Alembic
 □ 加过端点或权限码？ auth-server 目录下 python -m scripts.seed   ← 漏了就是那一片全 403
 □ 加过新配置项？ 跑 §5.6 那段差集脚本，缺什么补什么                ← 漏了就是启动即失败
 □ 新增了服务？ 按 §7.2 装、§5.3 把服务名换成 127.0.0.1、§5.2 把共享密钥抄全
@@ -1599,8 +1635,7 @@ Request Headers 有没有 `Authorization: Bearer …`——没有的话问题在
 | `dt-realtime` | `server\services\realtime-hub` | `python -m realtime_hub` | —— |
 | `dt-opcua` | `server\services\opcua-server` | `python -m opcua_server` | —— |
 | `dt-collector` | `server\services\collector-server` | `python -m collector_server` | —— |
-| `dt-assistant` | `server\services\ai-assistant` | `python -m ai_assistant` | —— |
-| `dt-knowledge` | `server\services\knowledge-server` | `python -m knowledge_server` | `KNOWLEDGE_APP_ROLE=api` |
-| `dt-knowledge-worker` | 同上 | 同上 | `KNOWLEDGE_APP_ROLE=worker` |
+| `dt-ai` | `server\services\ai-server` | `python -m ai_server` | `AI_APP_ROLE=api` |
+| `dt-ai-worker` | 同上 | 同上 | `AI_APP_ROLE=worker` |
 | `dt-edge` | `tools\nginx` | `nginx.exe -p C:/DigitalTwin/tools/nginx` | —— |
 | `dt-minio` | `tools\minio` | `minio.exe server …` | —— |

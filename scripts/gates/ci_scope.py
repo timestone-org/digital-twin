@@ -16,8 +16,7 @@ SERVICES = {
     "platform-server": "platform",
     "opcua-server": "opcua",
     "collector-server": "collector",
-    "ai-assistant": "assistant",
-    "knowledge-server": "knowledge",
+    "ai-server": "assistant",
     "hierarchy-server": "hierarchy",
     "realtime-hub": "realtime",
 }
@@ -26,7 +25,9 @@ DOMAINS = {
     "collectwire": {"platform", "collector"},
     "llmcore": {"platform", "assistant", "knowledge"},
 }
-ALL = frozenset({*SERVICES.values(), *DOMAINS, "lib", "deployment"})
+ALL = frozenset(
+    {*SERVICES.values(), "knowledge", *DOMAINS, "lib", "deployment"}
+)
 REQUIRED = frozenset({"secrets", "structure", "hygiene"})
 UNIT_DEPTH = 4
 PAGE = re.compile(r"web/app/(src|tests)/pages/([A-Za-z][A-Za-z0-9]*)/")
@@ -88,7 +89,13 @@ class Scope:
 def selected_service(directory: str) -> bool:
     """独立运行闸门时检查全部服务。Args: directory。"""
     suites = os.environ.get("CI_SUITES")
-    return suites is None or SERVICES[directory] in suites.split()
+    if suites is None:
+        return True
+    if directory == "ai-server":
+        return bool({"assistant", "knowledge"}.intersection(suites.split()))
+    if directory in {"assistant", "knowledge"}:
+        return directory in suites.split()
+    return SERVICES[directory] in suites.split()
 
 
 def full() -> Scope:
@@ -175,6 +182,10 @@ def server_path(scope: Scope, path: str) -> bool:
         return True
     if kind != "services" or unit not in SERVICES:
         return False
+    if unit == "ai-server":
+        scope.suites.update(("assistant", "knowledge", "platform", "auth"))
+        scope.should_check_contracts = scope.should_test_wire = True
+        return True
     service_path(scope, SERVICES[unit], area, path)
     return True
 

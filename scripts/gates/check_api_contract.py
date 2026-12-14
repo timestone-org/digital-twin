@@ -13,7 +13,15 @@ import re
 from pathlib import Path
 from typing import cast
 
-from _report import Violation, at, main, parse, read, service_dirs
+from _report import (
+    Violation,
+    at,
+    main,
+    parse,
+    read,
+    service_artifact_dirs,
+    service_dirs,
+)
 
 # JSON 的边界：`json.loads` 给的是 Any，这里立刻收敛成有类型的映射，
 # 不让它流进检查逻辑（见 code-style-python.md §2.2）。
@@ -37,7 +45,7 @@ MAX_PAGE_SIZE = 200
 def _specs() -> list[Path]:
     return [
         service / "openapi.json"
-        for service in service_dirs()
+        for service in service_artifact_dirs()
         if (service / "openapi.json").is_file()
     ]
 

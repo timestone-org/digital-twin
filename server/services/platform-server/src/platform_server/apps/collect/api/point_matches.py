@@ -19,11 +19,21 @@ router = APIRouter(
 )
 
 
+def point_search(
+    container: Annotated[Container, Depends(get_container)],
+    semantic: Annotated[
+        bool, Query(description="允许使用已部署的语义检索")
+    ] = True,
+) -> PointSearch:
+    """调用方只能关闭语义通道。Args: container, semantic。"""
+    return PointSearch(container.database, container.ai if semantic else None)
+
+
 @router.get(
     "", response_model=ApiResponse[PointMatchesOut], summary="点位混合搜索"
 )
 async def list_matches(
-    container: Annotated[Container, Depends(get_container)],
+    search: Annotated[PointSearch, Depends(point_search)],
     _viewer: Annotated[CallerContext, Depends(require(COLLECT_VIEW))],
     q: Annotated[str, Query(min_length=1, max_length=300, pattern=r".*\S.*")],
     source_id: uuid.UUID | None = None,
@@ -31,10 +41,6 @@ async def list_matches(
 ) -> ApiResponse[PointMatchesOut]:
     """搜索可绑定点位并回显降级状态。
 
-    Args: container, _viewer, q, source_id, limit。
+    Args: search, _viewer, q, source_id, limit。
     """
-    return ok(
-        await PointSearch(container.database, container.llm.cipher).search(
-            q.strip(), source_id, limit
-        )
-    )
+    return ok(await search.search(q.strip(), source_id, limit))

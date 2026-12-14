@@ -6,7 +6,7 @@
 name: digitaltwin
 
 # 关停宽限：Docker 缺省 10s 就强杀，会抢在 drain（APP_DRAIN_TIMEOUT_S 缺省 20s，
-# knowledge-worker 写死 30s）前面，排在最后的归档 flush 与让租约都跑不到。
+# AI worker 的 drain 有独立预算）前面，排在最后的归档 flush 与让租约都跑不到。
 # ⚠ 调大任何一个 *_APP_DRAIN_TIMEOUT_S 时这里要跟着调（runtime-resilience §8）
 x-stop-grace-period: &stop-grace-period 45s
 
@@ -107,8 +107,7 @@ x-platform-environment: &platform-environment
   PLATFORM_EDGE_SIGNING_SECRET: ${AUTH_EDGE_SIGNING_SECRET:?必填}
   PLATFORM_EDGE_SERVICE_KEY: ${AUTH_EDGE_SERVICE_KEY:?必填}
   PLATFORM_COLLECT_CREDENTIAL_SECRET: ${PLATFORM_COLLECT_CREDENTIAL_SECRET:-${COLLECT_CREDENTIAL_SECRET:?必填}}
-  PLATFORM_LLM_PROVIDER_SECRET: ${PLATFORM_LLM_PROVIDER_SECRET:-${LLM_PROVIDER_SECRET:-null}}
-  PLATFORM_LLM_PROBE_TIMEOUT_S: ${PLATFORM_LLM_PROBE_TIMEOUT_S:-10.0}
+  PLATFORM_AI_BASE_URL: ${PLATFORM_AI_BASE_URL:-http://ai-server:${AI_APP_HTTP_PORT:-8009}}
   PLATFORM_COLLECT_PLAN_CHANNEL: ${PLATFORM_COLLECT_PLAN_CHANNEL:-${COLLECT_PLAN_CHANNEL:-collect:plan:changed}}
   PLATFORM_COLLECT_BROWSE_TIMEOUT_S: ${PLATFORM_COLLECT_BROWSE_TIMEOUT_S:-10.0}
   PLATFORM_COLLECT_SUBTREE_TIMEOUT_S: ${PLATFORM_COLLECT_SUBTREE_TIMEOUT_S:-15.0}
@@ -333,16 +332,16 @@ x-assistant-environment: &assistant-environment
   ASSISTANT_POSTGRES_CONNECT_TIMEOUT_S: ${ASSISTANT_POSTGRES_CONNECT_TIMEOUT_S:-5.0}
   ASSISTANT_POSTGRES_STATEMENT_TIMEOUT_MS: ${ASSISTANT_POSTGRES_STATEMENT_TIMEOUT_MS:-2000}
   ASSISTANT_POSTGRES_LOCK_TIMEOUT_MS: ${ASSISTANT_POSTGRES_LOCK_TIMEOUT_MS:-3000}
-  ASSISTANT_APP_NAME: ai-assistant
+  ASSISTANT_APP_NAME: ai-server
   ASSISTANT_APP_ROLE: api
   ASSISTANT_APP_INSTANCE:
   ASSISTANT_APP_LOG_LEVEL: ${ASSISTANT_APP_LOG_LEVEL:-INFO}
   ASSISTANT_APP_LOG_FORMAT: ${ASSISTANT_APP_LOG_FORMAT:-json}
   ASSISTANT_APP_HTTP_HOST: 0.0.0.0
-  ASSISTANT_APP_HTTP_PORT: 8006
+  ASSISTANT_APP_HTTP_PORT: ${AI_APP_HTTP_PORT:-8009}
   ASSISTANT_APP_DRAIN_TIMEOUT_S: ${ASSISTANT_APP_DRAIN_TIMEOUT_S:-20.0}
   ASSISTANT_APP_READINESS_WITHDRAW_S: ${ASSISTANT_APP_READINESS_WITHDRAW_S:-2.0}
-  ASSISTANT_KNOWLEDGE_BASE_URL: ${ASSISTANT_KNOWLEDGE_BASE_URL:-http://knowledge-server:8009}
+  ASSISTANT_KNOWLEDGE_BASE_URL: ${ASSISTANT_KNOWLEDGE_BASE_URL-http://ai-server:${AI_APP_HTTP_PORT:-8009}}
   ASSISTANT_KNOWLEDGE_TIMEOUT_S: ${ASSISTANT_KNOWLEDGE_TIMEOUT_S:-20.0}
   ASSISTANT_EDGE_SIGNING_SECRET: ${AUTH_EDGE_SIGNING_SECRET:?必填}
   ASSISTANT_EDGE_SERVICE_KEY: ${AUTH_EDGE_SERVICE_KEY:?必填}
@@ -387,6 +386,12 @@ x-assistant-environment: &assistant-environment
   ASSISTANT_SKILLS_DIRECTORY: ${ASSISTANT_SKILLS_DIRECTORY:-}
   ASSISTANT_SKILLS_ROUTES_FILE: ${ASSISTANT_SKILLS_ROUTES_FILE:-}
 
+x-ai-environment: &ai-environment
+  AI_APP_NAME: ai-server
+  AI_APP_INSTANCE:
+  AI_APP_LOG_LEVEL: ${AI_APP_LOG_LEVEL:-${KNOWLEDGE_APP_LOG_LEVEL:-${ASSISTANT_APP_LOG_LEVEL:-INFO}}}
+  AI_APP_LOG_FORMAT: ${AI_APP_LOG_FORMAT:-${KNOWLEDGE_APP_LOG_FORMAT:-${ASSISTANT_APP_LOG_FORMAT:-json}}}
+
 x-knowledge-environment: &knowledge-environment
   KNOWLEDGE_OBJECTSTORE_ENDPOINT: ${OSS_ENDPOINT:?必填}
   KNOWLEDGE_OBJECTSTORE_PUBLIC_BASE: ${OSS_PUBLIC_BASE:-/oss/}
@@ -414,20 +419,21 @@ x-knowledge-environment: &knowledge-environment
   KNOWLEDGE_POSTGRES_CONNECT_TIMEOUT_S: ${KNOWLEDGE_POSTGRES_CONNECT_TIMEOUT_S:-5.0}
   KNOWLEDGE_POSTGRES_STATEMENT_TIMEOUT_MS: ${KNOWLEDGE_POSTGRES_STATEMENT_TIMEOUT_MS:-2000}
   KNOWLEDGE_POSTGRES_LOCK_TIMEOUT_MS: ${KNOWLEDGE_POSTGRES_LOCK_TIMEOUT_MS:-3000}
-  KNOWLEDGE_APP_NAME: knowledge-server
+  KNOWLEDGE_APP_NAME: ai-server
   KNOWLEDGE_SKILLS_DIRECTORY: ${KNOWLEDGE_SKILLS_DIRECTORY:-}
   KNOWLEDGE_APP_ROLE: api
   KNOWLEDGE_APP_INSTANCE:
-  KNOWLEDGE_APP_LOG_LEVEL: ${KNOWLEDGE_APP_LOG_LEVEL:-INFO}
-  KNOWLEDGE_APP_LOG_FORMAT: ${KNOWLEDGE_APP_LOG_FORMAT:-json}
+  KNOWLEDGE_APP_LOG_LEVEL: ${KNOWLEDGE_APP_LOG_LEVEL:-${ASSISTANT_APP_LOG_LEVEL:-INFO}}
+  KNOWLEDGE_APP_LOG_FORMAT: ${KNOWLEDGE_APP_LOG_FORMAT:-${ASSISTANT_APP_LOG_FORMAT:-json}}
   KNOWLEDGE_APP_HTTP_HOST: 0.0.0.0
-  KNOWLEDGE_APP_HTTP_PORT: 8009
-  KNOWLEDGE_APP_DRAIN_TIMEOUT_S: ${KNOWLEDGE_APP_DRAIN_TIMEOUT_S:-20.0}
-  KNOWLEDGE_APP_READINESS_WITHDRAW_S: ${KNOWLEDGE_APP_READINESS_WITHDRAW_S:-2.0}
+  KNOWLEDGE_APP_HTTP_PORT: ${AI_APP_HTTP_PORT:-8009}
+  KNOWLEDGE_APP_DRAIN_TIMEOUT_S: ${KNOWLEDGE_APP_DRAIN_TIMEOUT_S:-${ASSISTANT_APP_DRAIN_TIMEOUT_S:-20.0}}
+  KNOWLEDGE_APP_READINESS_WITHDRAW_S: ${KNOWLEDGE_APP_READINESS_WITHDRAW_S:-${ASSISTANT_APP_READINESS_WITHDRAW_S:-2.0}}
   KNOWLEDGE_EDGE_SIGNING_SECRET: ${AUTH_EDGE_SIGNING_SECRET:?必填}
   KNOWLEDGE_EDGE_SERVICE_KEY: ${AUTH_EDGE_SERVICE_KEY:?必填}
   KNOWLEDGE_PLATFORM_BASE_URL: ${KNOWLEDGE_PLATFORM_BASE_URL:-http://platform-server:8005}
   KNOWLEDGE_PLATFORM_TIMEOUT_S: ${KNOWLEDGE_PLATFORM_TIMEOUT_S:-10.0}
+  KNOWLEDGE_LLM_BASE_URL: ${KNOWLEDGE_LLM_BASE_URL:-http://ai-server:${AI_APP_HTTP_PORT:-8009}}
   KNOWLEDGE_LLM_CATALOG_REFRESH_S: ${KNOWLEDGE_LLM_CATALOG_REFRESH_S:-10.0}
   KNOWLEDGE_LLM_CATALOG_TIMEOUT_S: ${KNOWLEDGE_LLM_CATALOG_TIMEOUT_S:-3.0}
   KNOWLEDGE_LLM_LOGIN_TIMEOUT_S: ${KNOWLEDGE_LLM_LOGIN_TIMEOUT_S:-15.0}
@@ -527,8 +533,7 @@ services:
       platform-server: {condition: service_healthy}
       opcua-server: {condition: service_started}
       realtime-hub: {condition: service_started}
-      ai-assistant: {condition: service_started}
-      knowledge-server: {condition: service_started}
+      ai-server: {condition: service_started}
     ports: ['${EDGE_HTTP_PORT:-8080}:80']
     environment:
       AUTH_EDGE_SERVICE_KEY: ${AUTH_EDGE_SERVICE_KEY:?必填：/internal/ 的服务级密钥}
@@ -538,8 +543,10 @@ services:
       # ⚠ 对象存储在本编排之外（与库同档），故这里不是服务名而是取自 .env
       OSS_UPSTREAM: ${OSS_UPSTREAM:?必填：对象存储的 host:port，不带 scheme}
       OPCUA_UPSTREAM: ${OPCUA_UPSTREAM:-opcua-server:8008}
+      ASSISTANT_UPSTREAM: ${ASSISTANT_UPSTREAM:-ai-server:${AI_APP_HTTP_PORT:-8009}}
+      KNOWLEDGE_UPSTREAM: ${KNOWLEDGE_UPSTREAM:-ai-server:${AI_APP_HTTP_PORT:-8009}}
       # ⚠ 过滤器必须收窄：放开的话 $uri / $host 这些 nginx 变量会被一起替换成空
-      NGINX_ENVSUBST_FILTER: '^(AUTH_|OSS_|OPCUA_UPSTREAM$)'
+      NGINX_ENVSUBST_FILTER: '^(AUTH_|OSS_|OPCUA_UPSTREAM$|ASSISTANT_UPSTREAM$|KNOWLEDGE_UPSTREAM$)'
       NGINX_ENVSUBST_OUTPUT_DIR: /etc/nginx
     volumes:
       - ./nginx/nginx.conf.template:/etc/nginx/templates/nginx.conf.template:ro
@@ -562,6 +569,8 @@ services:
       dockerfile: deploy/Dockerfile
     environment:
       <<: [*auth-environment, *platform-environment]
+      AI_ASSISTANT_ENABLED: ${AI_ASSISTANT_ENABLED:-true}
+      AI_KNOWLEDGE_ENABLED: ${AI_KNOWLEDGE_ENABLED:-true}
       COLLECT_POSTGRES_HOST: ${POSTGRES_HOST:?必填}
       COLLECT_POSTGRES_PORT: ${POSTGRES_PORT:-5432}
       COLLECT_POSTGRES_USER: ${POSTGRES_USER:?必填}
@@ -697,59 +706,51 @@ services:
   # 它起不来也不该拖着整个站不启动。
   # ⚠ 没配 ASSISTANT_MODEL_API_KEY 时服务照常起，只是能力面回「没接模型」——
   # 密钥类绝不给默认值，而弱默认的密钥等于没有密钥（config-and-secrets §2）。
-  ai-assistant:
-    image: digitaltwin/ai-assistant:${IMAGE_TAG:-dev}
-    build:
+  ai-server:
+    image: digitaltwin/ai-server:${IMAGE_TAG:-dev}
+    build: &ai-build
       context: ../server
-      dockerfile: services/ai-assistant/Dockerfile
+      dockerfile: services/ai-server/Dockerfile
     depends_on:
       database-migrate: {condition: service_completed_successfully}
     environment:
-      <<: *assistant-environment
-      ASSISTANT_APP_ROLE: api
-    expose: ['8006']
+      <<: [*ai-environment, *assistant-environment, *knowledge-environment]
+      AI_APP_ROLE: api
+      AI_LLM_PROVIDER_SECRET: ${AI_LLM_PROVIDER_SECRET:-${PLATFORM_LLM_PROVIDER_SECRET:-${LLM_PROVIDER_SECRET:-null}}}
+      AI_LLM_PROBE_TIMEOUT_S: ${AI_LLM_PROBE_TIMEOUT_S:-${PLATFORM_LLM_PROBE_TIMEOUT_S:-10.0}}
+      AI_CATALOG_REDIS_DB: ${AI_CATALOG_REDIS_DB:-${PLATFORM_REDIS_DB:-0}}
+      AI_APP_HTTP_HOST: 0.0.0.0
+      AI_APP_HTTP_PORT: ${AI_APP_HTTP_PORT:-8009}
+      AI_APP_DRAIN_TIMEOUT_S: ${AI_APP_DRAIN_TIMEOUT_S:-${KNOWLEDGE_APP_DRAIN_TIMEOUT_S:-${ASSISTANT_APP_DRAIN_TIMEOUT_S:-20.0}}}
+      AI_APP_READINESS_WITHDRAW_S: ${AI_APP_READINESS_WITHDRAW_S:-${KNOWLEDGE_APP_READINESS_WITHDRAW_S:-${ASSISTANT_APP_READINESS_WITHDRAW_S:-2.0}}}
+      AI_ASSISTANT_ENABLED: ${AI_ASSISTANT_ENABLED:-true}
+      AI_KNOWLEDGE_ENABLED: ${AI_KNOWLEDGE_ENABLED:-true}
+    expose: ['${AI_APP_HTTP_PORT:-8009}']
     healthcheck:
-      test: ['CMD', 'python', '-c', "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8006/api/v1/assistant/health')"]
+      test: ['CMD', 'python', '-c', "import os, urllib.request;urllib.request.urlopen('http://127.0.0.1:' + os.environ['AI_APP_HTTP_PORT'] + '/api/v1/ai/health')"]
       interval: 10s
       timeout: 3s
       retries: 3
     stop_grace_period: *stop-grace-period
     restart: unless-stopped
 
-  knowledge-server:
-    image: digitaltwin/knowledge-server:${IMAGE_TAG:-dev}
-    build: &knowledge-build
-      context: ../server
-      dockerfile: services/knowledge-server/Dockerfile
-    depends_on:
-      database-migrate: {condition: service_completed_successfully}
-    environment:
-      <<: *knowledge-environment
-      KNOWLEDGE_APP_ROLE: api
-    expose: ['8009']
-    healthcheck:
-      test: ['CMD', 'python', '-c', "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8009/api/v1/knowledge/health')"]
-      interval: 10s
-      timeout: 3s
-      retries: 3
-    stop_grace_period: *stop-grace-period
-    restart: unless-stopped
-
-  # 同一份镜像的 worker 角色：解析、切块、嵌入、来源同步。
+  # 同一份镜像的 worker 角色：解析、切块、嵌入、来源版本与整库重嵌。
   # ⚠ **无 expose、无探针**——它不接流量，「摘掉它」没有意义；能不能干活由队列
   # 深度与日志说话。
   # ⚠ 它**可以多副本**：队列是消费组，副本之间自动分活。与 publisher 那种
   # 单活租约不是一回事。
-  knowledge-worker:
-    image: digitaltwin/knowledge-server:${IMAGE_TAG:-dev}
-    build: *knowledge-build
+  ai-worker:
+    image: digitaltwin/ai-server:${IMAGE_TAG:-dev}
+    build: *ai-build
     # 回收随 Office 进程组终止的孤儿子进程。
     init: true
     depends_on:
       database-migrate: {condition: service_completed_successfully}
     environment:
-      <<: *knowledge-environment
-      KNOWLEDGE_APP_ROLE: worker
+      <<: [*ai-environment, *knowledge-environment]
+      AI_APP_ROLE: worker
+      AI_ASSISTANT_ENABLED: 'false'
+      AI_KNOWLEDGE_ENABLED: 'true'
     stop_grace_period: *stop-grace-period
     restart: unless-stopped
 
@@ -775,10 +776,10 @@ services:
     restart: 'no'
 
   # 外部解析服务（ADR-0043）：PDF 与扫描件走它，Office 与纯文本仍由
-  # knowledge-worker 在本进程里解——本地那几路解得更准，也不花这台机器的 CPU。
+  # AI worker 在本进程里解析原件。
   # ⚠ 单开一个 profile：镜像 2.4 GB、模型另有 2.4 GB，而**没有它整套照样跑得
   # 起来**，只是不收 PDF。要它就 `docker compose --profile mineru up -d`。
-  # ⚠ 不对外开端口：只有同网的 knowledge-worker 调它。
+  # ⚠ 不对外开端口：只有同网的 AI worker 调它。
   mineru:
     profiles: ['mineru']
     build:

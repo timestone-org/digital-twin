@@ -29,25 +29,26 @@ SERVICES: tuple[str, ...] = (
     "opcua-server",
     "collector-server",
     "realtime-hub",
-    "ai-assistant",
-    "knowledge-server",
+    "ai-server/assistant",
+    "ai-server/knowledge",
     "hierarchy-server",
 )
+AI_SERVICE = "ai-server"
+AI_CHAINS = ("ai-server/assistant", "ai-server/knowledge")
 SERVICE_PREFIXES: tuple[tuple[str, str], ...] = (
     ("auth-server", "AUTH"),
     ("platform-server", "PLATFORM"),
     ("opcua-server", "OPCUA"),
     ("collector-server", "COLLECT"),
     ("realtime-hub", "REALTIME"),
-    ("ai-assistant", "ASSISTANT"),
-    ("knowledge-server", "KNOWLEDGE"),
+    ("ai-server/assistant", "ASSISTANT"),
+    ("ai-server/knowledge", "KNOWLEDGE"),
     ("hierarchy-server", "HIERARCHY"),
 )
 PLATFORM_ALIASES: tuple[tuple[str, str], ...] = (
     ("AUTH_EDGE_SIGNING_SECRET", "PLATFORM_EDGE_SIGNING_SECRET"),
     ("AUTH_EDGE_SERVICE_KEY", "PLATFORM_EDGE_SERVICE_KEY"),
     ("COLLECT_CREDENTIAL_SECRET", "PLATFORM_COLLECT_CREDENTIAL_SECRET"),
-    ("LLM_PROVIDER_SECRET", "PLATFORM_LLM_PROVIDER_SECRET"),
     ("OSS_ENDPOINT", "PLATFORM_OBJECTSTORE_ENDPOINT"),
     ("OSS_BUCKET", "PLATFORM_OBJECTSTORE_BUCKET"),
     ("OSS_ACCESS_KEY", "PLATFORM_OBJECTSTORE_ACCESS_KEY"),
@@ -91,6 +92,12 @@ class RunnerSettings(EnvSettings):
     postgres_user: str = Field(min_length=1)
     postgres_password: SecretStr = Field(min_length=1)
     postgres_db: str = Field(min_length=1)
+    assistant_enabled: bool = Field(
+        default=True, validation_alias="AI_ASSISTANT_ENABLED"
+    )
+    knowledge_enabled: bool = Field(
+        default=True, validation_alias="AI_KNOWLEDGE_ENABLED"
+    )
     database_wait_timeout_s: float = Field(
         default=120.0,
         gt=0,
@@ -117,6 +124,15 @@ class RunnerSettings(EnvSettings):
             database=self.postgres_db,
         )
 
+    def ai_chains(self) -> tuple[str, ...]:
+        """返回当前部署启用的 AI 迁移链。"""
+        choices = zip(
+            AI_CHAINS,
+            (self.assistant_enabled, self.knowledge_enabled),
+            strict=True,
+        )
+        return tuple(chain for chain, active in choices if active)
+
 
 @dataclass(frozen=True)
 class Command:
@@ -127,20 +143,41 @@ class Command:
     cwd: Path
 
 
-def select_services(requested: Sequence[str] | None) -> tuple[str, ...]:
-    """验证并按固定顺序选择属主。Args: requested。"""
-    if not requested:
-        return SERVICES
-    unknown = set(requested) - set(SERVICES)
+def migration_target(name: str) -> str:
+    """兼容既有部署脚本中的单链选择参数。Args: name。"""
+    if name == "ai-assistant":
+        return "ai-server/assistant"
+    if name == "knowledge-server":
+        return "ai-server/knowledge"
+    return name
+
+
+def select_services(
+    requested: Sequence[str] | None,
+    *,
+    settings: RunnerSettings | None = None,
+    skip_ai: bool = False,
+) -> tuple[str, ...]:
+    """验证并按固定顺序选择迁移链。Args: requested, settings, skip_ai。"""
+    selected = {migration_target(name) for name in requested or ()}
+    unknown = selected - {*SERVICES, AI_SERVICE}
     if unknown:
         raise DeploymentFailed(f"未知服务：{', '.join(sorted(unknown))}")
-    return tuple(service for service in SERVICES if service in requested)
+    if skip_ai and selected.intersection((*AI_CHAINS, AI_SERVICE)):
+        raise DeploymentFailed("--skip-ai 不能与 AI 迁移选择并用")
+    if not requested:
+        selected = set(SERVICES).difference(AI_CHAINS)
+    if not skip_ai and (not requested or AI_SERVICE in selected):
+        selected.update(settings.ai_chains() if settings else AI_CHAINS)
+    return tuple(service for service in SERVICES if service in selected)
 
 
 def build_commands(services: Sequence[str], root: Path) -> tuple[Command, ...]:
     """为属主组装迁移与种子命令。Args: services, root。"""
     commands: list[Command] = []
     for service in services:
+        if service not in SERVICES:
+            raise DeploymentFailed(f"未知迁移链：{service}")
         directory = root / "services" / service
         commands.append(
             Command(
@@ -188,8 +225,7 @@ def build_environment(
             value = source.get(name)
             if value:
                 environment.setdefault(target, value)
-        if not environment.get("PLATFORM_LLM_PROVIDER_SECRET"):
-            environment.pop("PLATFORM_LLM_PROVIDER_SECRET", None)
+        environment.pop("PLATFORM_LLM_PROVIDER_SECRET", None)
     return environment
 
 
@@ -420,7 +456,15 @@ async def execute(
 def main() -> None:
     """部署迁移的命令行入口。"""
     parser = argparse.ArgumentParser(description="执行服务属主迁移与种子")
-    parser.add_argument("--service", action="append", choices=SERVICES)
+    parser.add_argument(
+        "--service",
+        action="append",
+        type=migration_target,
+        choices=(*SERVICES, AI_SERVICE),
+    )
+    parser.add_argument(
+        "--skip-ai", action="store_true", help="跳过两条 AI 迁移链"
+    )
     arguments = parser.parse_args()
     settings = load_settings_or_exit(RunnerSettings)
     configure_logging(
@@ -433,7 +477,11 @@ def main() -> None:
     try:
         asyncio.run(
             execute(
-                select_services(arguments.service),
+                select_services(
+                    arguments.service,
+                    settings=settings,
+                    skip_ai=arguments.skip_ai,
+                ),
                 settings,
                 dict(os.environ),
                 Path(__file__).resolve().parent.parent,

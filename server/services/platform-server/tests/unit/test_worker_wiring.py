@@ -270,6 +270,12 @@ async def test_serving_wires_the_container_and_shuts_it_down(
             "assetcompress_script": str(script),
         }
     )
+
+    def unexpected_index(*_args: object) -> None:
+        pytest.fail("无 AI 进程不应装配点位索引消费者")
+
+    assert container.ai is None
+    monkeypatch.setattr(worker, "PointIndexWorker", unexpected_index)
     await worker.serve(settings, wait=_immediate)
     assert ledger[:2] == ["stop", "stop"]
     assert sorted(ledger[2:4]) == ["drain", "drain"]

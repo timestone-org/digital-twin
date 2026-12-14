@@ -35,3 +35,24 @@ it('关闭 AI 后保留非 AI 页面和无目标的导航分组', () => {
   expect(isAiPageEnabled('/modeling/pipelines', false)).toBe(true)
   expect(isAiPageEnabled(undefined, false)).toBe(true)
 })
+
+it('无 AI 版排除整个 AI 子路径且保留近似前缀', () => {
+  for (const path of [
+    '/knowledge/documents/1',
+    '/system/models/new',
+    '/system/assistant/',
+    '/assistant/workflow',
+    '/ai/tools',
+  ]) {
+    expect(isAiPageEnabled(path, false), path).toBe(false)
+    expect(isAiPageEnabled(path, true), path).toBe(true)
+  }
+  for (const path of [
+    '/knowledge-base',
+    '/system/models-archive',
+    '/air-condition',
+    '/modeling/pipelines',
+  ]) {
+    expect(isAiPageEnabled(path, false), path).toBe(true)
+  }
+})

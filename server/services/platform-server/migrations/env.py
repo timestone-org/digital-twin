@@ -16,7 +16,6 @@ from platform_server.apps.collect.models import Base as CollectBase
 from platform_server.apps.dashboard.models import Base as DashboardBase
 from platform_server.apps.dataset.models import Base as DatasetBase
 from platform_server.apps.hvac.models import Base as HvacBase
-from platform_server.apps.llm_providers.models import Base as LlmProvidersBase
 from platform_server.apps.modeling.models import Base as ModelingBase
 from platform_server.apps.report.models import Base as ReportBase
 from platform_server.apps.runtime_params.models import Base as RuntimeParamsBase
@@ -33,7 +32,6 @@ target_metadata = [
     RuntimeParamsBase.metadata,
     AssetsBase.metadata,
     ModelingBase.metadata,
-    LlmProvidersBase.metadata,
     ReportBase.metadata,
 ]
 
@@ -52,6 +50,13 @@ def include_object(
     Args: _object, _name, type_, _reflected, _compare_to。
     """
     if type_ == "table":
+        # ⚠ 存量目录表由 AI 单独管理，自动生成迁移不能将其当作废表。
+        if _name in {
+            "llm_providers",
+            "llm_assignments",
+            "llm_provider_credentials",
+        }:
+            return False
         schema = getattr(_object, "schema", None)
         return schema in (None, DB_SCHEMA)
     return True

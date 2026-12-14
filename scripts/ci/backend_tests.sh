@@ -13,13 +13,26 @@ check_result() {
 record_suite() {
   local directory=$1 module=$2 report=$3
   [[ " ${CI_SUITES:?} " == *" $report "* ]] || return 0
+  shift 3
   (
     cd "$root/server/$directory"
-    uv run pytest -q --cov="$module" --cov-branch \
+    uv run --project "$root/server" pytest -q --cov="$module" --cov-branch "$@" \
       --cov-report="xml:$reports/$report-coverage.xml" \
       --junitxml="$reports/$report-junit.xml" 2>&1 | tee "$reports/$report-pytest.log"
   )
   check_result "$reports/$report-junit.xml" "$reports/$report-pytest.log"
+}
+
+record_assistant() {
+  [[ " ${CI_SUITES:?} " == *" assistant "* ]] || return 0
+  record_suite services/ai-server/assistant ai_assistant assistant --cov=ai_server
+  (
+    cd "$root/server/services/ai-server/assistant"
+    uv run --project "$root/server" coverage xml --include='*/ai_assistant/*' \
+      -o "$reports/assistant-coverage.xml"
+    uv run --project "$root/server" coverage xml --include='*/ai_server/*' \
+      -o "$reports/ai-runtime-coverage.xml"
+  )
 }
 
 run_rest() {
@@ -30,9 +43,9 @@ run_rest() {
   record_suite services/auth-server auth_server auth
   record_suite services/collector-server collector_server collector
   record_suite services/realtime-hub realtime_hub realtime
-  record_suite services/ai-assistant ai_assistant assistant
+  record_assistant
   record_suite services/hierarchy-server hierarchy_server hierarchy
-  record_suite services/knowledge-server knowledge_server knowledge
+  record_suite services/ai-server/knowledge knowledge_server knowledge
 
   [[ " ${CI_SUITES:?} " == *" deployment "* ]] || return 0
   cd "$root"

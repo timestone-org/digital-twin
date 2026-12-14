@@ -1,7 +1,7 @@
 /**
  * @fileoverview 把「客户端工具两侧逐字同名」这条不变量钉住。
  *
- * 客户端工具的规格在 ai-assistant，实现在浏览器里的各工作面。两处各写一份名字，
+ * 客户端工具的规格在 ai-server，实现在浏览器里的各工作面。两处各写一份名字，
  * 而任一方向漂开都**没有任何运行期迹象**：
  * - 页面报了一个后端没有规格的名字 → 模型永远看不见它，那段实现是死代码；
  * - 后端有规格而没有页面实现 → 模型看得见、调一次失败一次，失败的样子与
@@ -13,7 +13,7 @@
  * 它随每一轮的提示词下发。
  */
 import { readFileSync } from 'node:fs'
-import integrations from '../../../../server/services/ai-assistant/src/ai_assistant/apps/chat/skills/integrations.json'
+import integrations from '../../../../server/services/ai-server/src/ai_assistant/apps/chat/skills/integrations.json'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { ASSISTANT_ASK_TOOL } from '@dt/contracts'
@@ -31,7 +31,7 @@ const CHAT_DIR = join(
   '..',
   'server',
   'services',
-  'ai-assistant',
+  'ai-server',
   'src',
   'ai_assistant',
   'apps',

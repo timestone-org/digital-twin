@@ -36,7 +36,7 @@ ASSET_MANAGE = "asset:manage"
 # platform-server 的 apps/dataset 复述一份，同上。⚠ 台账的划分依据是**爆炸半径**
 # 而不是「读 / 写」，完整的八个码见 docs/DATASET_DESIGN.md §9；这里只登记已经有
 # 端点的五个，导出与公式库那三个各自随端点落地时再加
-# ai-assistant 复述一份，同上。⚠ **助手不是绕过权限的通道**：它改的是浏览器里
+# ai-server 复述一份，同上。⚠ **助手不是绕过权限的通道**：它改的是浏览器里
 # 的草稿，最终保存仍走 `dashboard:edit`；服务端工具代表用户调 platform 时也带着
 # 用户自己的身份头。所以这两个码管的只是「能不能用助手」，不是「能改什么」
 # ⚠ manage 管的是**模型凭据**（`/credentials*` 那一族），不是「看得见别人的
@@ -69,7 +69,7 @@ MODELING_VIEW = "modeling:view"
 MODELING_MANAGE = "modeling:manage"
 MODELING_RUN = "modeling:run"
 MODELING_PUBLISH = "modeling:publish"
-# knowledge-server 复述一份，同上。⚠ 粒度是**这个库**而不是这份文档：
+# ai-server 复述一份，同上。⚠ 粒度是**这个库**而不是这份文档：
 # 一期不做文档级权限，界面上要说清这件事，别让人以为传进去的东西只有自己看得见。
 # ⚠ 三个码按「读 / 写内容 / 管库」分档，而闸 1 按 路径 + 方法 匹配——所以它们
 # 各有自己的路径段（见 rules_knowledge.py），码才不会成为点了没效果的勾

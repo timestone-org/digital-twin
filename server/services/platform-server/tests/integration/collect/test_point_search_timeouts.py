@@ -12,7 +12,7 @@ from sqlalchemy import event
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.exc import TimeoutError as DatabaseTimeoutError
 
-from llmcore.endpoints import EmbeddingEndpoint
+from platform_server.ai_client import AiClient
 from platform_server.apps.collect.api import point_matches
 from platform_server.apps.collect.services import point_search as search_module
 from platform_server.apps.collect.services.point_embedding import (
@@ -22,18 +22,12 @@ from platform_server.apps.collect.services.point_search import PointSearch
 
 pytestmark = pytest.mark.requires_postgres
 PROFILE = PointEmbeddingProfile(
-    EmbeddingEndpoint(
-        base_url="https://embedding.test/v1",
-        api_key=SecretStr("test"),
-        model="test",
-        timeout_s=1,
-        dimensions=2,
-    ),
+    AiClient("http://ai.test", SecretStr("test")),
     "timeout-space",
 )
 
 
-async def profile(_database: object, _cipher: object) -> PointEmbeddingProfile:
+async def profile(_client: object) -> PointEmbeddingProfile:
     return PROFILE
 
 
@@ -163,7 +157,7 @@ async def test_keyword_only_timeout_is_not_repeated(
     canceled_search: QueryFailure,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    async def missing_profile(_database: object, _cipher: object) -> None:
+    async def missing_profile(_client: object) -> None:
         return None
 
     monkeypatch.setattr(search_module, "load_profile", missing_profile)

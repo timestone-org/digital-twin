@@ -15,7 +15,7 @@ from pathlib import Path
 from _migration_routines import executed_sql
 from _migration_sql import one_step_sql, sql_text
 
-from _report import Violation, at, main, parse, read, service_dirs
+from _report import Violation, at, main, parse, read, service_artifact_dirs
 
 # 拿不到锁的 ALTER 会排队，排在它后面的普通查询也会一起排队
 LOCK_TIMEOUT = re.compile(r"SET\s+lock_timeout", re.IGNORECASE)
@@ -81,7 +81,7 @@ def _versions(service: Path) -> list[Path]:
 
 def _all_versions() -> list[Path]:
     found: list[Path] = []
-    for service in service_dirs():
+    for service in service_artifact_dirs():
         found.extend(_versions(service))
     return found
 
@@ -467,9 +467,9 @@ def _is_docstring(node: ast.stmt) -> bool:
 
 
 def check_single_head_per_service() -> list[Violation]:
-    """迁移链按服务独立，各自单头——多头会让 `upgrade head` 无法解析。"""
+    """迁移链按 schema 独立，各自单头。"""
     found: list[Violation] = []
-    for service in service_dirs():
+    for service in service_artifact_dirs():
         versions = _versions(service)
         if not versions:
             continue

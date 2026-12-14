@@ -1,5 +1,5 @@
 /**
- * @fileoverview 浏览器 ↔ knowledge-server 的语音输入消息契约（ADR-0038）。
+ * @fileoverview 浏览器 ↔ ai-server 的语音输入消息契约（ADR-0038）。
  *
  * ⚠ 常量的唯一真源是后端 `apps/speech/services/protocol.py`，这里是逐字复述，
  * 由 `tests/contract/speech-protocol.contract.spec.ts` 按路径读那份 .py 比对。

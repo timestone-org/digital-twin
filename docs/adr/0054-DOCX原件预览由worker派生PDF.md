@@ -22,7 +22,7 @@ DOCX 交给 MinerU：那会违反 ADR-0043 的解析分层，并丢掉本地解�
 任务覆盖同一个确定键。代价是 knowledge 镜像增加 LibreOffice 与中文字体；由于
 API/worker 共用同一镜像（ADR-0002），API 角色也承担这部分镜像体积。
 
-DOCX 预览与正文摄取共用一次任务，不单独投递预览消息。普通摄取流与[来源版本专用流](../../server/services/knowledge-server/docs/adr/0003-来源记录显式解绑并保留历史文档.md)由同一 worker 交替消费。整份任务有总超时，处理期间按 pending idle 的三分之一
+DOCX 预览与正文摄取共用一次任务，不单独投递预览消息。普通摄取流与[来源版本专用流](../../server/services/ai-server/knowledge/docs/adr/0003-来源记录显式解绑并保留历史文档.md)由同一 worker 交替消费。整份任务有总超时，处理期间按 pending idle 的三分之一
 用 Lua 原子续期，且只有当前 owner 能续期或确认。每个 worker 进程使用带随机后缀
 的 consumer 名，开工前先核对 owner；`XAUTOCLAIM` 续用返回游标，不能反复扫描 PEL
 前缀。续期失败、所有权转移时旧 worker 立即取消本次摄取且不确认。

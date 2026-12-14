@@ -36,6 +36,8 @@ def test_domain_consumers_match_workspace() -> None:
                 in tomllib.loads(project.read_text())["project"]["dependencies"]
             ):
                 consumers.add(name)
+                if service == "ai-server":
+                    consumers.add("knowledge")
         result = plan([f"server/domain/{package}/src/code.py"])
         assert result.suites == consumers | {package}
 
@@ -218,3 +220,17 @@ def test_act_test_mode_avoids_repeated_database_setup(
     assert matrix == {
         "include": [{"suite": "platform", "index": 1, "count": 1}]
     }
+
+
+def test_unified_ai_uses_both_module_suites_and_shared_contracts() -> None:
+    scope = plan(["server/services/ai-server/src/ai_server/app.py"])
+    assert scope.suites == {"assistant", "knowledge", "platform", "auth"}
+    assert scope.should_check_contracts
+    assert scope.should_test_wire
+
+
+def test_downloaded_ai_runtime_coverage_is_kept(tmp_path: Path) -> None:
+    for suite in ("assistant", "knowledge", "ai-runtime"):
+        (tmp_path / f"{suite}-coverage.xml").write_text("<coverage/>")
+    assert verify_backend(tmp_path, "1", "18", {"assistant", "knowledge"}) == {}
+    assert (tmp_path / "backend-1-rest-1/ai-runtime-coverage.xml").is_file()

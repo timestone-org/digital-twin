@@ -143,6 +143,11 @@ def test_without_ai_policy_returns_the_standard_error_envelope() -> None:
 @pytest.mark.parametrize(
     ("path", "is_blocked"),
     [
+        ("/api/v1/ai", True),
+        ("/api/v1/ai/ready", True),
+        ("/api/v1/ai/future:generate", True),
+        ("/api/v1/air-conditioning", False),
+        ("/api/v1/platform/collect-point-matches", False),
         ("/api/v1/assistant", True),
         ("/api/v1/assistant/sessions", True),
         ("/api/v1/knowledge/health", True),
@@ -345,3 +350,23 @@ def test_immutable_font_responses_are_limited_to_hashed_build_artifacts(
         r'"~\^0:\(200\|206\|304\)\$"\s+"public, max-age=31536000, immutable";',
         text,
     )
+
+
+def test_no_ai_html_switch_is_scoped_to_static_pages() -> None:
+    folder = ROOT / "docker/nginx"
+    tag = (folder / "disable-ai-page.conf").read_text(encoding="utf-8")
+    assert '<meta name="dt-ai-enabled" content="false">' in tag
+    for config in CONFIGS:
+        server, blocks = load(config)
+        assert "dt-edge/*.conf;" in server
+        assert "dt-edge/pages/*.conf;" in find(blocks, "/ai/").body
+    compose = (ROOT / "docker/compose.without_ai.yml").read_text(
+        encoding="utf-8"
+    )
+    assert (
+        "disable-ai-page.conf:/etc/nginx/dt-edge/pages/disable-ai-page.conf:ro"
+        in compose
+    )
+    assert "disable-ai-page.conf" not in (
+        ROOT / "docker/compose.yml"
+    ).read_text(encoding="utf-8")

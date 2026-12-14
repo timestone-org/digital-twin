@@ -1,6 +1,7 @@
 /** @fileoverview 点位选择的列表、语义候选和逐批扩展搜索，统一防竞态。 */
 import { computed, ref, type Ref } from 'vue'
 import type { CollectPoint, Page, PointMatchesOut } from '@dt/contracts'
+import { AI_ENABLED } from '@/config/app'
 import { BizError } from '@/api/client'
 import { listPoints } from '@/api/collect'
 import { searchCollectPoints } from '@/api/collectSearch'
@@ -14,7 +15,7 @@ const MAX_POINT_MATCHES = 100
 interface PointQuery {
   q: string | undefined
   sourceId: string | undefined
-  semantic: boolean
+  ranked: boolean
 }
 
 interface SearchResults {
@@ -22,9 +23,11 @@ interface SearchResults {
   query: PointQuery | null
 }
 
-function searchState(initialSemantic: boolean) {
+function searchState(initiallyRanked: boolean) {
+  const semantic = ref(AI_ENABLED && initiallyRanked)
   return {
-    semantic: ref(initialSemantic),
+    semantic,
+    ranked: computed(() => (AI_ENABLED ? semantic.value : initiallyRanked)),
     keyword: ref(''),
     sourceId: ref(''),
     matches: ref<PointMatchesOut | null>(null),
@@ -40,18 +43,18 @@ function readQuery(state: SearchState): PointQuery {
   return {
     q: state.keyword.value.trim() || undefined,
     sourceId: state.sourceId.value || undefined,
-    semantic: state.semantic.value,
+    ranked: state.ranked.value,
   }
 }
 
-/** 非空描述走语义检索，空查询仍浏览点位列表。 */
+/** 配置弹窗的非空检索按相关性显示候选，空查询仍浏览点位列表。 */
 function fetchPoints(
   query: PointQuery,
   limit: number,
   signal: AbortSignal,
 ): Promise<Page<CollectPoint> | PointMatchesOut> {
-  const { q, sourceId, semantic } = query
-  if (semantic && q) {
+  const { q, sourceId, ranked } = query
+  if (ranked && q) {
     if (q.length > 300)
       throw new BizError(40001, '点位描述请控制在300字以内', 400, '')
     return searchCollectPoints(q, sourceId, signal, limit)
@@ -98,8 +101,8 @@ async function search(
   })
 }
 
-export function usePointPickerSearch(initialSemantic: boolean) {
-  const state = searchState(initialSemantic)
+export function usePointPickerSearch(initiallyRanked: boolean) {
+  const state = searchState(initiallyRanked)
   const raced = useRacedFetch()
   const results: SearchResults = {
     limit: ref(POINT_MATCH_BATCH_SIZE),

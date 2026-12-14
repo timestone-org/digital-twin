@@ -477,13 +477,12 @@ async def _wait_for_consumers(
 
 
 async def _release(container: Container) -> None:
-    """关掉长生命周期资源。连接池最后关：前面几件收尾时还要用它。
-
-    Args: container。
-    """
+    """释放进程资源，连接池在租约释放后关闭。Args: container。"""
     await container.stream.close()
     await container.cache.close()
     await container.nodes.close()
+    if container.ai is not None:
+        await container.ai.close()
     await container.model_inference.close()
     await container.ac_publish_lease.close()
     await container.ac_daily_lease.close()
@@ -492,6 +491,13 @@ async def _release(container: Container) -> None:
     await container.ac_source.dispose()
     await container.history_database.dispose()
     await container.database.dispose()
+
+
+def _point_consumers(container: Container) -> tuple[Consumer, ...]:
+    """只有配置了 AI 服务的部署装配索引消费者。Args: container。"""
+    if container.ai is None:
+        return ()
+    return (PointIndexWorker(container.database, container.ai),)
 
 
 def _report_consumers(
@@ -568,7 +574,7 @@ async def serve(settings: Settings, *, wait: Wait) -> None:
                     build_modeling_retention(container),
                     build_modeling_scheduler(container),
                     *_report_consumers(container, word_pool),
-                    PointIndexWorker(container.database, container.llm.cipher),
+                    *_point_consumers(container),
                 ),
                 leaseholders=(publisher, scheduler, collector, retention),
                 container=container,

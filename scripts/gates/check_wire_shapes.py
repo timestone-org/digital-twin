@@ -21,10 +21,17 @@ import re
 from pathlib import Path
 from typing import cast
 
-from _report import ROOT, Violation, at, main, read
+from _report import (
+    ROOT,
+    SERVICES,
+    Violation,
+    at,
+    main,
+    read,
+    service_artifact_dirs,
+)
 
 CONTRACT_TESTS = ROOT / "web" / "app" / "tests" / "contract"
-SERVICES = ROOT / "server" / "services"
 
 # 信封与分页是泛型容器，形状由 `ApiEnvelope` / `Page` 两个类型一次钉死
 WRAPPERS = re.compile(r"^(?:ApiResponse|Page|CursorPage)_")
@@ -62,7 +69,26 @@ EXEMPT: dict[str, str] = {
 
 
 def _spec_files() -> list[Path]:
-    return sorted(SERVICES.glob("*/openapi.json"))
+    return [
+        spec
+        for directory in service_artifact_dirs()
+        if (spec := directory / "openapi.json").is_file()
+    ]
+
+
+def _spec_owner(path: Path) -> str:
+    return path.parent.relative_to(SERVICES).as_posix()
+
+
+def _references_nested_spec(text: str, owner: str) -> bool:
+    """AI 子契约按完整路径归属，避免同名形状在两份契约之间串用。"""
+    parts = (*owner.split("/"), "openapi.json")
+    quoted_parts = r"\s*,\s*".join(
+        rf"""['"`]{re.escape(part)}['"`]""" for part in parts
+    )
+    return f"{owner}/openapi.json" in text or bool(
+        re.search(quoted_parts, text)
+    )
 
 
 def _leaf_output_shapes(spec: dict[str, object]) -> set[str]:
@@ -141,16 +167,18 @@ def _pinned() -> dict[str, set[str]]:
         return found
     key = re.compile(r"^\s*(?P<name>[A-Z]\w+)\s*:\s*\{", re.MULTILINE)
     quoted = re.compile(r"['\"`](?P<name>[A-Z]\w+)['\"`]")
-    # ⚠ 归属按**真实存在的服务目录名**认，不按命名模式猜：写成
-    # `[a-z-]+-(?:server|hub)` 的话，任何不叫 `-server`/`-hub` 的服务
-    # （`ai-assistant`）都会让整个用例文件被静默跳过——表现是「钉了也不算数」。
-    services = {path.parent.name for path in _spec_files()}
+    services = {_spec_owner(path) for path in _spec_files()}
     quoted_word = re.compile(r"['\"`](?P<word>[a-z][a-z0-9-]*)['\"`]")
     for path in sorted(CONTRACT_TESTS.glob("*.ts")):
         text = read(path)
         owners = {
             match.group("word") for match in quoted_word.finditer(text)
         } & services
+        owners.update(
+            owner
+            for owner in services
+            if "/" in owner and _references_nested_spec(text, owner)
+        )
         if not owners:
             continue
         names = {match.group("name") for match in key.finditer(text)}
@@ -165,7 +193,7 @@ def check_every_output_shape_is_pinned() -> list[Violation]:
     pinned = _pinned()
     found: list[Violation] = []
     for path in _spec_files():
-        service = path.parent.name
+        service = _spec_owner(path)
         spec = cast("dict[str, object]", json.loads(read(path)))
         for name in sorted(_leaf_output_shapes(spec)):
             if name in pinned.get(service, set()):
@@ -188,7 +216,7 @@ def check_exemptions_still_exist() -> list[Violation]:
     for path in _spec_files():
         spec = cast("dict[str, object]", json.loads(read(path)))
         live |= {
-            f"{path.parent.name}:{name}" for name in _leaf_output_shapes(spec)
+            f"{_spec_owner(path)}:{name}" for name in _leaf_output_shapes(spec)
         }
     return [
         Violation(

@@ -74,4 +74,4 @@ user.ask(
 
 ## 4. 实现位置
 
-[客户端工具声明](../server/services/ai-assistant/src/ai_assistant/apps/chat/services/tools/providers/client_specs/core.py)定义问题和选项形状，[提问卡片](../web/app/src/components/ai/AiAskCard.vue)处理用户输入。回执按[助手上下文](../server/services/ai-assistant/CONTEXT.md)记录。
+[客户端工具声明](../server/services/ai-server/src/ai_assistant/apps/chat/services/tools/providers/client_specs/core.py)定义问题和选项形状，[提问卡片](../web/app/src/components/ai/AiAskCard.vue)处理用户输入。回执按[助手上下文](../server/services/ai-server/assistant/CONTEXT.md)记录。

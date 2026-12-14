@@ -24,6 +24,7 @@ SCOPES = (
     "domain/*/src",
     "services/*/src",
     "services/*/scripts",
+    "services/ai-server/*/scripts",
 )
 EXCLUDED = ("migrations",)
 

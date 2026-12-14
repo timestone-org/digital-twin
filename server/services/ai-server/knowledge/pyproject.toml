@@ -1,0 +1,42 @@
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# ⚠ 让 `tests/` 自己成为 import 根：用例之间共用东西时写 `from integration.conftest import`，
+# 不给这一条就是 ModuleNotFoundError，而错误信息指向的是用例不是配置
+pythonpath = ["tests"]
+asyncio_mode = "auto"
+addopts = "-q"
+markers = [
+    "requires_postgres: 需要真实 Postgres（L2/L3/L4）",
+    "requires_redis: 需要真实 Redis",
+]
+# ⚠ 警告一律当红灯：CI 日志里的黄字没人回头看，而一条 DeprecationWarning
+# 就是下次升级依赖时的失败。要留的例外必须逐条写在这里，说清为什么留。
+filterwarnings = [
+    "error",
+    # 上游对订阅账号那一路的实验性声明。走这条路是拍过板的（理由见
+    # llmcore/codex/model.py 的文件头），每次构造都喊一遍只会淹掉真警告
+    "ignore:`_ChatOpenAICodex` is experimental:UserWarning",
+]
+
+[tool.coverage.run]
+branch = true
+source = ["knowledge_server"]
+omit = [
+    "*/migrations/*",
+    "*/__main__.py",
+    "*/conftest.py",
+]
+
+[tool.coverage.report]
+fail_under = 80
+show_missing = true
+skip_covered = false
+exclude_also = [
+    "if TYPE_CHECKING:",
+    "raise NotImplementedError",
+    "@overload",
+    "\\.\\.\\.",
+]
+
+[tool.coverage.xml]
+output = "coverage.xml"

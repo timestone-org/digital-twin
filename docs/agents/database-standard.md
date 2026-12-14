@@ -153,7 +153,7 @@ def upgrade() -> None:
 
 ### 5.6 多 schema 的迁移边界
 
-每个服务的 alembic 绑定自己的 `version_table_schema`，只操作自己的 schema。
+每条 Alembic 链绑定自己的 `version_table_schema`，只操作所属 schema。AI 服务保留助手与知识库两条历史迁移链。 [ADR-0066](../adr/0066-助手与知识库由同一AI服务承载.md)
 
 ⚠ **一个服务的迁移里出现另一个 schema 的名字，即为设计错误**——它意味着写权限越界。这条要由 CI 扫描迁移文件执行。
 

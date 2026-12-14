@@ -39,7 +39,7 @@ _PENDING = text(
         (
             _CATALOG,
             """
-SELECT c.id, c.content_hash, c.content
+SELECT c.id, c.content_hash, c.content, e.model_signature
 FROM catalog c LEFT JOIN platform.collect_point_embeddings e ON e.point_id
  = c.id
 WHERE (e.point_id IS NULL OR e.content_hash <> c.content_hash
@@ -53,6 +53,7 @@ ORDER BY e.updated_at NULLS FIRST, c.id LIMIT :limit
     )
 )
 
+# ⚠ 切换空间后，旧批次不能覆盖新签名，失败也不能清除同内容的有效向量。
 _SAVE = text(
     "".join(
         (
@@ -65,11 +66,36 @@ FROM catalog WHERE id = :point_id AND content_hash = :content_hash
 ON CONFLICT (point_id) DO UPDATE SET content_hash = EXCLUDED.content_hash,
  model_signature = EXCLUDED.model_signature, embedding =
  EXCLUDED.embedding, updated_at = now()
-WHERE EXCLUDED.embedding IS NOT NULL
+WHERE (platform.collect_point_embeddings.model_signature
+ = EXCLUDED.model_signature
+ OR platform.collect_point_embeddings.model_signature = :previous_signature)
+ AND (EXCLUDED.embedding IS NOT NULL
  OR platform.collect_point_embeddings.embedding IS NULL
- OR platform.collect_point_embeddings.content_hash <> EXCLUDED.content_hash
- OR platform.collect_point_embeddings.model_signature <>
- EXCLUDED.model_signature
+ OR platform.collect_point_embeddings.content_hash <> EXCLUDED.content_hash)
+""",
+        )
+    )
+)
+
+# 未启用语义检索时只访问业务表，保留与混合召回相同的词法排名。
+_KEYWORD_SEARCH = text(
+    "".join(
+        (
+            _CATALOG,
+            """
+, ranked AS (
+ SELECT id, source_id, node_key, code, name, description, unit, source_name,
+        source_protocol, is_enabled, lower(code) = lower(:query) AS is_exact,
+        row_number() OVER (ORDER BY (lower(code) = lower(:query)) DESC,
+ id) AS rank
+ FROM catalog
+ WHERE (CAST(:source_id AS uuid) IS NULL
+        OR source_id = CAST(:source_id AS uuid))
+   AND strpos(lower(content), lower(:query)) > 0
+)
+SELECT id, source_id, node_key, code, name, description, unit, source_name,
+       source_protocol, is_enabled, is_exact, 1.0 / (60 + rank) AS score
+FROM ranked ORDER BY rank LIMIT :limit
 """,
         )
     )
@@ -163,6 +189,7 @@ class PendingPoint:
     point_id: uuid.UUID
     content_hash: str
     content: str
+    previous_signature: str | None = None
 
 
 class PointSearchParameters(TypedDict):
@@ -171,7 +198,7 @@ class PointSearchParameters(TypedDict):
     query: str
     source_id: uuid.UUID | None
     limit: int
-    signature: str
+    signature: str | None
     probe: list[float] | None
 
 
@@ -180,7 +207,10 @@ async def pending(session: AsyncSession, signature: str) -> list[PendingPoint]:
     rows = await session.execute(
         _PENDING, {"signature": signature, "limit": BATCH_SIZE}
     )
-    return [PendingPoint(row.id, row.content_hash, row.content) for row in rows]
+    return [
+        PendingPoint(row.id, row.content_hash, row.content, row.model_signature)
+        for row in rows
+    ]
 
 
 async def save(
@@ -207,6 +237,7 @@ async def save_many(
         [
             {
                 "point_id": item.point_id,
+                "previous_signature": item.previous_signature,
                 "content_hash": item.content_hash,
                 "signature": signature,
                 "embedding": vector,
@@ -233,6 +264,9 @@ async def search(
 async def _search(
     session: AsyncSession, parameters: PointSearchParameters
 ) -> tuple[list[dict[str, object]], int]:
+    if parameters["signature"] is None:
+        rows = await session.execute(_KEYWORD_SEARCH, parameters)
+        return [dict(row) for row in rows.mappings()], 0
     probe = parameters["probe"]
     path = (
         await session.scalar(_VECTOR_PATH)

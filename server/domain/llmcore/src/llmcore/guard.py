@@ -15,6 +15,7 @@ from collections.abc import AsyncIterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Protocol, runtime_checkable
 
+import httpx
 from langchain_core.messages import AIMessage, BaseMessage, BaseMessageChunk
 from langchain_core.tools import BaseTool
 from openai import OpenAIError
@@ -145,6 +146,9 @@ class GuardedModel:
         except OUR_FAULT as error:
             _log_rejection(choice, error)
             raise ModelRejected(reason_of(error)) from error
+        except (TimeoutError, httpx.TimeoutException) as error:
+            breaker.record_failure("timeout")
+            raise ModelUnavailable("模型响应超时，请稍后重试") from error
         except OpenAIError as error:
             breaker.record_failure(type(error).__name__)
             raise ModelUnavailable(reason_of(error)) from error

@@ -79,6 +79,7 @@ ignore = [
 
 [tool.ruff.lint.isort]
 known-first-party = [
+    "ai_server",
     "ai_assistant",
     "knowledge_server",
     "hierarchy_server",
@@ -131,6 +132,8 @@ include = [
     "domain/**/src",
     "services/**/src",
     "services/**/scripts",
+    "services/ai-server/assistant/scripts",
+    "services/ai-server/knowledge/scripts",
     "deploy",
 ]
 exclude = [

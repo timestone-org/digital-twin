@@ -377,21 +377,23 @@ class ConfigSecretsTests(ConfigSecretsFixture):
         assert "必填（未设置）" in violations[0].detail
         assert "必填（空或未设置）" in violations[0].detail
 
-    def test_knowledge_worker_requires_the_same_runtime_inputs(self) -> None:
-        knowledge = self.service.rename(self.root / "knowledge-server")
+    def test_ai_worker_requires_knowledge_runtime_inputs(self) -> None:
+        ai = self.service.rename(self.root / "ai-server")
+        src = ai / "src"
+        (src / "auth_server").rename(src / "knowledge_server")
         self.compose.write_text(
-            "services:\n  knowledge-server:\n    environment:\n"
+            "services:\n  ai-server:\n    environment:\n"
             "      AUTH_POSTGRES_TIMEOUT_S: ${AUTH_POSTGRES_TIMEOUT_S:-5}\n"
             "      AUTH_JWT_SECRET: ${AUTH_JWT_SECRET:?必填}\n",
             encoding="utf-8",
         )
-        with patch.object(gate, "service_dirs", return_value=[knowledge]):
+        with patch.object(gate, "service_dirs", return_value=[ai]):
             violations = gate.check_compose_passes_every_setting()
         assert {item.detail for item in violations} == {
             "AUTH_JWT_SECRET",
             "AUTH_POSTGRES_TIMEOUT_S",
         }
-        assert all("knowledge-worker" in item.rule for item in violations)
+        assert all("ai-worker" in item.rule for item in violations)
 
     def test_nested_fallback_discovers_every_input_and_full_chain(self) -> None:
         self.compose.write_text(

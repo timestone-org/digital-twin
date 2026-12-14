@@ -1,5 +1,5 @@
 /**
- * @fileoverview 把 `@dt/contracts` 的知识库类型钉在 knowledge-server 的
+ * @fileoverview 把 `@dt/contracts` 的知识库类型钉在 ai-server 的
  * openapi.json 上。
  *
  * 做法与 `assistant-shapes.contract.spec.ts` 同源，理由也同源：手写的类型比真
@@ -54,14 +54,8 @@ interface OpenApiSchema {
 }
 
 // ⚠ 用 process.cwd()（= web/）而不是 import.meta.url：happy-dom 下后者不是 file URL
-const SERVICE_DIR = join(
-  process.cwd(),
-  '..',
-  'server',
-  'services',
-  'knowledge-server',
-)
-const SPEC_PATH = join(SERVICE_DIR, 'openapi.json')
+const SERVICES_DIR = join(process.cwd(), '..', 'server', 'services')
+const SPEC_PATH = join(SERVICES_DIR, 'ai-server', 'knowledge', 'openapi.json')
 
 const spec = JSON.parse(readFileSync(SPEC_PATH, 'utf8')) as {
   components: { schemas: Record<string, OpenApiSchema> }
@@ -304,7 +298,7 @@ const SHAPES: Record<string, Record<string, true>> = {
  * 静默变成「两边都是空的，所以相等」——那正是这条用例要拦的东西。
  */
 function literalsOf(path: string, name: string): string[] {
-  const text = readFileSync(join(SERVICE_DIR, path), 'utf8')
+  const text = readFileSync(join(SERVICES_DIR, path), 'utf8')
   const block = new RegExp(`${name}\\s*=\\s*\\(([^)]*)\\)`).exec(text)
   const body = block?.[1]
   if (body === undefined) {
@@ -319,7 +313,14 @@ function literalsOf(path: string, name: string): string[] {
   return found
 }
 
-const MODELS = join('src', 'knowledge_server', 'apps', 'knowledge', 'models')
+const MODELS = join(
+  'ai-server',
+  'src',
+  'knowledge_server',
+  'apps',
+  'knowledge',
+  'models',
+)
 
 describe('知识库线形与 openapi 一致', () => {
   it.each(Object.keys(SHAPES))('%s 的字段集合逐字对齐', (name) => {

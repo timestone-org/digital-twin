@@ -142,7 +142,7 @@ ADR-0043 的备选表里明写了不选「一期就写一个 MinerU 客户端」
      -o /tmp/mineru-raw.json
    ```
 3. **回包裁成夹具**落进
-   `server/services/knowledge-server/tests/fixtures/mineru_file_parse.json`：留 2–3 页、
+   `server/services/ai-server/knowledge/tests/fixtures/mineru_file_parse.json`：留 2–3 页、
    把每张图的 base64 换成十几个字节的占位。它是 P2 那条契约测试的唯一输入。
 4. 记一页事实：镜像与 tag、显存/内存占用、20 页 PDF 的耗时、`return_images` 这个参数
    在这一版**到底存不存在**、`response_format_zip=true` 那条路回的 zip 里有没有 `images/`。

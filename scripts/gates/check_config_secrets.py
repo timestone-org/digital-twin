@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import ast
 import re
+from collections.abc import Iterator
+from dataclasses import dataclass
 from pathlib import Path
 
 from _compose_config import compose_environments, fallback_shape, interpolations
@@ -213,15 +215,11 @@ def check_no_dangerous_defaults() -> list[Violation]:
     return found
 
 
-def _settings_fields(service: Path) -> tuple[str, list[str]] | None:
-    """取一个服务全部配置字段名（含继承）与它的环境变量前缀。
-
-    Args: service。
-    """
-    matches = sorted((service / "src").rglob("settings.py"))
-    if not matches:
+def _settings_fields(path: Path) -> tuple[str, list[str]] | None:
+    """取配置字段名（含继承）与它的环境变量前缀。"""
+    if not path.is_file():
         return None
-    tree = parse(matches[0])
+    tree = parse(path)
     if tree is None:
         return None
     classes, bases = _settings_classes()
@@ -281,9 +279,9 @@ def _env_prefix(tree: ast.Module) -> str:
 def check_env_example_lists_every_variable() -> list[Violation]:
     """新增一个配置项时，同一个提交里就要改模板。"""
     found: list[Violation] = []
-    for service in service_dirs():
-        resolved = _settings_fields(service)
-        template = service / ".env.example"
+    for scope in _settings_scopes():
+        resolved = _settings_fields(scope.path)
+        template = scope.template
         if resolved is None or not template.is_file():
             continue
         prefix, names = resolved
@@ -354,8 +352,8 @@ def check_root_template_lists_every_variable() -> list[Violation]:
     """根模板列全各服务的 Settings 字段，包括继承与固定拓扑项。"""
     documented = _template_variables(ROOT_ENV_TEMPLATE)
     found: list[Violation] = []
-    for service in service_dirs():
-        resolved = _settings_fields(service)
+    for scope in _settings_scopes():
+        resolved = _settings_fields(scope.path)
         if resolved is None:
             continue
         prefix, names = resolved
@@ -419,21 +417,56 @@ def check_root_templates_are_synchronized() -> list[Violation]:
 def _runtime_units(service: Path) -> tuple[str, ...]:
     if service.name == "platform-server":
         return "platform-server", "platform-worker", "platform-publisher"
-    if service.name == "knowledge-server":
-        return "knowledge-server", "knowledge-worker"
     return (service.name,)
+
+
+@dataclass(frozen=True)
+class _SettingsScope:
+    path: Path
+    template: Path
+    units: tuple[str, ...]
+
+
+def _settings_scopes() -> Iterator[_SettingsScope]:
+    for service in service_dirs():
+        if service.name == "ai-server":
+            yield from _ai_settings_scopes(service)
+        else:
+            for path in sorted((service / "src").rglob("settings.py")):
+                yield _SettingsScope(
+                    path, service / ".env.example", _runtime_units(service)
+                )
+
+
+def _ai_settings_scopes(service: Path) -> Iterator[_SettingsScope]:
+    src = service / "src"
+    yield _SettingsScope(
+        src / "ai_server" / "settings.py",
+        service / ".env.example",
+        ("ai-server",),
+    )
+    yield _SettingsScope(
+        src / "ai_assistant" / "settings.py",
+        service / "assistant" / ".env.example",
+        ("ai-server",),
+    )
+    yield _SettingsScope(
+        src / "knowledge_server" / "settings.py",
+        service / "knowledge" / ".env.example",
+        ("ai-server", "ai-worker"),
+    )
 
 
 def check_compose_passes_every_setting() -> list[Violation]:
     """所有可调 Settings 都要透传到每个运行角色，固定拓扑项除外。"""
     environments = compose_environments(read(COMPOSE))
     found: list[Violation] = []
-    for service in service_dirs():
-        resolved = _settings_fields(service)
+    for scope in _settings_scopes():
+        resolved = _settings_fields(scope.path)
         if resolved is None:
             continue
         prefix, names = resolved
-        for unit in _runtime_units(service):
+        for unit in scope.units:
             entries = environments.get(unit, {})
             for name in names:
                 if name in FIXED_COMPOSE_FIELDS:

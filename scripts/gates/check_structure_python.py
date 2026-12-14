@@ -21,7 +21,9 @@ from _report import (
     main,
     parse,
     read,
+    service_artifact_dirs,
     service_dirs,
+    strip_python_comments,
 )
 
 LIB_SRC = SERVER / "lib" / "src"
@@ -50,7 +52,9 @@ def _python(root: Path) -> list[Path]:
     return list(iter_files(root, PY))
 
 
-def _imports(path: Path) -> set[str]:
+def _imports(
+    path: Path, *, is_member_expansion_enabled: bool = False
+) -> set[str]:
     tree = parse(path)
     if tree is None:
         return set()
@@ -60,6 +64,10 @@ def _imports(path: Path) -> set[str]:
             names.update(alias.name for alias in node.names)
         elif isinstance(node, ast.ImportFrom) and node.module:
             names.add(node.module)
+            if is_member_expansion_enabled:
+                names.update(
+                    f"{node.module}.{alias.name}" for alias in node.names
+                )
     return names
 
 
@@ -126,10 +134,11 @@ def check_services_do_not_import_each_other() -> list[Violation]:
     packages = _service_packages()
     return [
         Violation("服务之间不许互相 import", at(path), module)
-        for name, package in packages.items()
+        for package in packages.values()
         for path in _python(package)
         for module in _imports(path)
-        if module.split(".")[0] in set(packages) - {name}
+        if (target := packages.get(module.split(".")[0])) is not None
+        and target.parent != package.parent
     ]
 
 
@@ -143,6 +152,23 @@ def check_feature_modules_use_public_face() -> list[Violation]:
         for feature in sorted(path for path in apps.iterdir() if path.is_dir()):
             found.extend(_cross_feature(package, apps, feature))
     return found
+
+
+def check_ai_features_do_not_share_persistence() -> list[Violation]:
+    """助手与知识库分别写入所属 schema。"""
+    packages = _service_packages()
+    return [
+        Violation("AI 功能不许共享持久化实现", at(path), module)
+        for owner, sibling in (
+            ("ai_assistant", "knowledge_server"),
+            ("knowledge_server", "ai_assistant"),
+        )
+        if owner in packages
+        for path in _python(packages[owner])
+        for module in _imports(path, is_member_expansion_enabled=True)
+        if module.startswith(f"{sibling}.")
+        and {"crud", "models"} & set(module.split("."))
+    ]
 
 
 def _cross_feature(package: Path, apps: Path, feature: Path) -> list[Violation]:
@@ -276,9 +302,11 @@ def check_migrations_touch_one_schema_only() -> list[Violation]:
         "realtime",
         "assistant",
         "knowledge",
+        "hierarchy",
+        "opcua",
     }
     found: list[Violation] = []
-    for service in service_dirs():
+    for service in service_artifact_dirs():
         own = _own_schema(service)
         versions = service / "migrations" / "versions"
         if not versions.is_dir():
@@ -286,14 +314,17 @@ def check_migrations_touch_one_schema_only() -> list[Violation]:
         found.extend(
             Violation("一个服务的迁移不许动别的 schema", at(path), schema)
             for path in sorted(versions.glob("*.py"))
+            for text in (strip_python_comments(read(path)),)
             for schema in sorted(known - {own})
-            if _mentions_schema(read(path), schema)
+            if _mentions_schema(text, schema)
         )
     return found
 
 
 def _mentions_schema(text: str, schema: str) -> bool:
-    return f'"{schema}.' in text or f"schema='{schema}'" in text
+    qualified = rf"""(?<![\w'])"?{schema}"?\s*\."""
+    named = rf"""\b(?:db_)?schema\s*=\s*['"]{schema}['"]"""
+    return re.search(f"{qualified}|{named}", text, re.IGNORECASE) is not None
 
 
 def check_services_are_documented() -> list[Violation]:
@@ -325,6 +356,7 @@ CHECKS = (
     check_lib_utils_is_a_leaf,
     check_services_do_not_import_each_other,
     check_feature_modules_use_public_face,
+    check_ai_features_do_not_share_persistence,
     check_no_core_config_utils_packages,
     check_domain_stays_flat,
     check_domain_has_no_persistence,

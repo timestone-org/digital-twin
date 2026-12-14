@@ -235,8 +235,8 @@ onMounted(() => void catalog.reload())
           v-if="catalog.isDisabled.value && section !== 'effective'"
           intent="warning"
         >
-          当前部署尚未启用模型供应商目录。请为 platform-server 配置
-          <code>PLATFORM_LLM_PROVIDER_SECRET</code>。
+          当前部署尚未启用模型供应商目录。请为 ai-server 配置
+          <code>AI_LLM_PROVIDER_SECRET</code>。
         </DtNotice>
 
         <ProviderWorkspace

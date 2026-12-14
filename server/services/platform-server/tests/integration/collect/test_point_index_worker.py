@@ -7,7 +7,7 @@ from conftest import AppContext
 from integration.collect_helpers import create_points, create_source, point_item
 from pydantic import SecretStr
 
-from llmcore.endpoints import EmbeddingEndpoint
+from platform_server.ai_client import AiClient
 from platform_server.apps.collect.crud import point_semantic
 from platform_server.apps.collect.services import (
     point_index_worker as worker_module,
@@ -23,18 +23,12 @@ from platform_server.apps.collect.services.point_search import PointSearch
 
 pytestmark = pytest.mark.requires_postgres
 PROFILE = PointEmbeddingProfile(
-    EmbeddingEndpoint(
-        base_url="https://embedding.test/v1",
-        api_key=SecretStr("test"),
-        model="test",
-        timeout_s=1,
-        dimensions=2,
-    ),
+    AiClient("http://ai.test", SecretStr("test")),
     "space-a",
 )
 
 
-async def profile(_database: object, _cipher: object) -> PointEmbeddingProfile:
+async def profile(_client: object) -> PointEmbeddingProfile:
     return PROFILE
 
 

@@ -1,10 +1,10 @@
-/** @fileoverview 当前账号的点位语义搜索。 */
+/** @fileoverview 按部署能力选择点位关键词或混合搜索。 */
 import type {
   CollectPoint,
   PointMatchOut,
   PointMatchesOut,
 } from '@dt/contracts'
-import { PLATFORM_BASE_URL } from '@/config/app'
+import { AI_ENABLED, PLATFORM_BASE_URL } from '@/config/app'
 import { BizError, requestData } from './client'
 import { listPoints } from './collect'
 
@@ -16,7 +16,12 @@ export function searchCollectPoints(
 ): Promise<PointMatchesOut> {
   return requestData<PointMatchesOut>('/collect-point-matches', {
     baseUrl: PLATFORM_BASE_URL,
-    query: { q: query, source_id: sourceId, limit },
+    query: {
+      q: query,
+      source_id: sourceId,
+      limit,
+      ...(AI_ENABLED ? {} : { semantic: false }),
+    },
     signal,
   })
 }

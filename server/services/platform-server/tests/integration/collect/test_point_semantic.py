@@ -2,6 +2,7 @@
 
 import uuid
 
+import httpx
 import pytest
 from conftest import AppContext, SignHeaders
 from integration.collect_helpers import (
@@ -11,8 +12,10 @@ from integration.collect_helpers import (
     create_source,
     point_item,
 )
+from pydantic import SecretStr
 from sqlalchemy import text
 
+from platform_server.ai_client import AiClient
 from platform_server.apps.collect.crud import point_semantic
 from platform_server.apps.collect.services.point_search import PointSearch
 
@@ -142,6 +145,7 @@ async def test_model_spaces_are_never_mixed_and_failure_cannot_replace_success(
     )
     assert found == []
     assert pending == 2
+    items = await point_semantic.pending(app_context.session, "model-a")
     item = next(one for one in items if "temp" in one.content)
     await point_semantic.save(app_context.session, item, "model-a", [1.0, 0.0])
     await point_semantic.save(app_context.session, item, "model-a", None)
@@ -153,9 +157,19 @@ async def test_missing_model_explicitly_returns_keyword_mode(
     app_context: AppContext,
 ) -> None:
     source, _ = await seeded(app_context)
-    result = await PointSearch(app_context.sessions, None).search(
-        "送风", uuid.UUID(source), 6
+    client = AiClient(
+        "http://model.test",
+        SecretStr("fixture"),
+        transport=httpx.MockTransport(
+            lambda _: httpx.Response(200, json={"code": 0, "data": None})
+        ),
     )
+    try:
+        result = await PointSearch(app_context.sessions, client).search(
+            "送风", uuid.UUID(source), 6
+        )
+    finally:
+        await client.close()
     assert result.mode == "keyword"
     assert result.note is not None
     assert "未分配" in result.note
