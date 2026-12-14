@@ -1,6 +1,7 @@
 """同进程下双方路由、公开契约、鉴权与摘流的兼容性。"""
 
 import json
+import re
 from pathlib import Path
 from unittest.mock import AsyncMock
 
@@ -279,3 +280,24 @@ def test_point_inference_is_internal_and_checks_signature_before_io(
     )
     assert response.status_code == 400
     assert path not in application.openapi()["paths"]
+
+
+def test_all_public_ai_operations_are_blocked_by_no_ai_gateway(
+    application: FastAPI,
+) -> None:
+    """新增 AI 地址必须落入网关的禁用范围。Args: application。"""
+    policy = SERVICE_DIR.parents[2] / "docker/nginx/disable-ai.conf"
+    patterns = re.findall(
+        r'if\s*\(\$uri\s*~\s*"([^"]+)"\)\s*\{\s*return 418;\s*\}',
+        policy.read_text(encoding="utf-8"),
+    )
+    paths = set(application.openapi()["paths"])
+    assert "/api/v1/platform/llm-providers" in paths
+    assert "/api/v1/assistant/sessions" in paths
+    assert "/api/v1/knowledge/knowledge-bases" in paths
+    missing = {
+        path
+        for path in paths
+        if not any(re.search(pat, path) for pat in patterns)
+    }
+    assert not missing
