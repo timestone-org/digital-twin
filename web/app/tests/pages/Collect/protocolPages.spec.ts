@@ -199,6 +199,31 @@ afterEach(() => {
 
 describe('协议页面隔离', () => {
   it.each(CASES)(
+    '$title 按协议和管理权限显示客户端证书入口',
+    async ({ protocol, path }) => {
+      const { wrapper } = await render(path)
+      const button = '[data-test="open-client-certificate"]'
+      expect(wrapper.find(button).exists()).toBe(protocol === 'opcua')
+      signIn(['collect:view', 'collect:operate'])
+      await flushPromises()
+      expect(wrapper.find(button).exists()).toBe(false)
+    },
+  )
+
+  it('没有数据源时也能查看已有身份，未生成时指引首次加密连接', async () => {
+    vi.mocked(collect.listSources).mockResolvedValue(page([]))
+    const read = vi
+      .spyOn(collect, 'readOpcuaClientCertificate')
+      .mockResolvedValue(null)
+    const { wrapper } = await render('/collect/opcua')
+    expect(read).not.toHaveBeenCalled()
+    await click(wrapper, '客户端证书')
+    expect(wrapper.text()).toContain('尚未生成客户端证书')
+    expect(wrapper.text()).toContain('确认证书并保存')
+    expect(wrapper.text()).not.toContain('下载 DER 证书')
+  })
+
+  it.each(CASES)(
     '$title 从当前协议进入只读助手',
     async ({ path, protocol }) => {
       signIn(['collect:view', 'assistant:use'])

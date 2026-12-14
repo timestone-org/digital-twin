@@ -17,6 +17,7 @@ import { SOURCE_LIST_SIZE, useSourceList } from '../scripts/useSourceList'
 import { useForceDelete } from '../scripts/useForceDelete'
 import { useSourceOps } from '../scripts/useSourceOps'
 import BrowsePanel from './BrowsePanel.vue'
+import ClientCertificateAction from './ClientCertificateAction.vue'
 import CollectAssistant from './CollectAssistant.vue'
 import ForceDeleteDialog from './ForceDeleteDialog.vue'
 import NodeTable from './NodeTable.vue'
@@ -95,6 +96,12 @@ const archiveParamsOpen = ref(false)
 <template>
   <AppShell :title="pageConfig.title" :subtitle="pageConfig.subtitle">
     <template #actions>
+      <PermGuard
+        v-if="protocol === 'opcua'"
+        :codes="[PERMISSION_CODES.collectManage]"
+      >
+        <ClientCertificateAction />
+      </PermGuard>
       <!-- 运行参数：只读账号也进得来（看得见节拍不等于能改），保存按钮由弹窗自己判写码 -->
       <PermGuard :codes="[PERMISSION_CODES.collectView]">
         <DtButton

@@ -171,6 +171,16 @@ describe('点位', () => {
 })
 
 describe('数据源', () => {
+  it('按采集器读取现有公钥证书，并保留未签发的空值', async () => {
+    rawRequestMock.mockResolvedValueOnce(null)
+    const { signal } = new AbortController()
+    expect(await collect.readOpcuaClientCertificate(signal)).toBeNull()
+    expect(rawCall()).toEqual([
+      '/collect-sources:read-client-certificate',
+      { baseUrl: PLATFORM_PREFIX, method: 'POST', signal },
+    ])
+  })
+
   it('打在 collect-sources 上', async () => {
     await collect.listSources({ q: '一号' })
 
