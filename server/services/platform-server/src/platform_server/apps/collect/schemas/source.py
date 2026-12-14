@@ -3,7 +3,7 @@
 import uuid
 from typing import Any
 
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, StrictBool, field_validator
 
 from collectwire import (
     DEFAULT_BROWSE_LIMIT,
@@ -33,6 +33,20 @@ from platform_server.apps.collect.schemas.common import (
 MAX_OPTIONS = 32
 
 
+class ClientCertificateReplaceIn(InputModel):
+    """更换前必须确认当前指纹及影响范围。"""
+
+    expected_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    confirmed: StrictBool
+
+    @field_validator("confirmed")
+    @classmethod
+    def require_confirmation(cls, is_confirmed: bool) -> bool:
+        if not is_confirmed:
+            raise ValueError("请先确认更换客户端证书")
+        return is_confirmed
+
+
 class ClientCertificateOut(OutputModel):
     """采集器共享的客户端公钥证书及其核验信息。"""
 
@@ -43,6 +57,7 @@ class ClientCertificateOut(OutputModel):
     not_valid_before: Utc
     not_valid_after: Utc
     certificate_der: str
+    can_replace: bool = False
 
 
 class SourceRuntimeOut(OutputModel):

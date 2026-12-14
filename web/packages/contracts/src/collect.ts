@@ -351,6 +351,7 @@ export interface CollectCertificateDiscovery {
 
 /** 这台采集器共用的客户端应用证书，DER 为 Base64 编码。 */
 export interface CollectClientCertificate {
+  can_replace: boolean
   subject: string
   issuer: string
   application_uri: string

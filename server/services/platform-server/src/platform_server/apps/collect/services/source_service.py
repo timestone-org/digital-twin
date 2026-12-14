@@ -5,7 +5,7 @@
 """
 
 import uuid
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 from pydantic import SecretStr
@@ -35,6 +35,10 @@ from platform_server.apps.collect.schemas import (
 )
 from platform_server.apps.collect.services import audit
 from platform_server.apps.collect.services.changes import given_changes
+from platform_server.apps.collect.services.client_certificate import (
+    require_client_certificate,
+)
+from platform_server.apps.collect.services.command_bus import CommandBus
 from platform_server.apps.collect.services.credentials import CredentialCipher
 from platform_server.apps.collect.services.http_profile import (
     validate_http_source,
@@ -65,6 +69,7 @@ class SourceContext:
     states: SourceStateSource
     cipher: CredentialCipher
     realtime: TopicRegistrar
+    bus: CommandBus
 
 
 async def list_sources(
@@ -153,6 +158,10 @@ async def create_source(
 
     Args: session, context, payload, actor。
     """
+    if _encrypted_connection(
+        payload.protocol, payload.options_json, payload.is_enabled
+    ):
+        await require_client_certificate(context.bus)
     if await source_crud.get_by_code(session, payload.code) is not None:
         raise SourceCodeTaken(f"数据源编码已被占用：{payload.code}")
     _validate_modbus_profile(
@@ -202,6 +211,46 @@ async def _flush_new_source(session: AsyncSession, code: str) -> None:
         raise SourceCodeTaken(f"数据源编码已被占用：{code}") from error
 
 
+def _encrypted_connection(
+    protocol: str, options: Mapping[str, object], is_enabled: bool
+) -> bool:
+    return (
+        is_enabled
+        and protocol == "opcua"
+        and options.get("security_mode") == "SignAndEncrypt"
+    )
+
+
+async def _source_for_update(
+    session: AsyncSession,
+    bus: CommandBus,
+    source_id: uuid.UUID,
+    payload: SourceUpdateIn,
+) -> CollectSource:
+    """检查客户端证书前释放行锁。
+
+    Args: session, bus, source_id, payload。
+    """
+    source = await require_source(session, source_id, should_lock=True)
+    options = (
+        source.options_json
+        if payload.options_json is None
+        else payload.options_json
+    )
+    is_enabled = (
+        source.is_enabled if payload.is_enabled is None else payload.is_enabled
+    )
+    if not _encrypted_connection(source.protocol, options, is_enabled):
+        return source
+    version = source.updated_at
+    await release_read_transaction(session)
+    await require_client_certificate(bus)
+    current = await require_source(session, source_id, should_lock=True)
+    if current.updated_at != version:
+        raise SourceInvalid("数据源在检查证书时已变化，请刷新后重试")
+    return current
+
+
 async def update_source(
     session: AsyncSession,
     context: SourceContext,
@@ -214,7 +263,7 @@ async def update_source(
 
     Args: session, context, source_id, payload, actor。
     """
-    source = await require_source(session, source_id, should_lock=True)
+    source = await _source_for_update(session, context.bus, source_id, payload)
     before = audit.snapshot(source)
     changes = given_changes(payload)
     credential = changes.pop("credential", None)

@@ -107,6 +107,7 @@ const SHAPES: Record<string, Record<string, true>> = {
     application_uri: true,
   } satisfies Keys<CollectCertificateDiscovery>,
   ClientCertificateOut: {
+    can_replace: true,
     subject: true,
     issuer: true,
     application_uri: true,

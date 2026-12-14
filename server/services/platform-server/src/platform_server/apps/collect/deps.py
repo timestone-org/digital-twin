@@ -71,6 +71,7 @@ def get_source_context(
     Args: container。
     """
     return SourceContext(
+        bus=container.command_bus,
         states=SourceStateSource(history=container.history),
         cipher=container.credential_cipher,
         realtime=container.realtime,

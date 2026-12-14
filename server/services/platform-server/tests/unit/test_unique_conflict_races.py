@@ -14,6 +14,7 @@ from platform_server.apps.collect.errors import PointCodeTaken, SourceCodeTaken
 from platform_server.apps.collect.schemas import PointCreateIn, SourceCreateIn
 from platform_server.apps.collect.services import point_service, source_service
 from platform_server.apps.collect.services.audit import AuditActor
+from platform_server.apps.collect.services.command_bus import CommandBus
 
 SOURCE_ID = uuid.UUID("0192f0aa-0000-7000-8000-000000000005")
 AUDIT_ACTOR = AuditActor(id=uuid.UUID(int=1), source_ip=None, trace_id="1" * 32)
@@ -103,6 +104,7 @@ async def test_racing_source_codes_read_as_taken(
 ) -> None:
     install_source_fakes(monkeypatch)
     context = source_service.SourceContext(
+        bus=cast(CommandBus, object()),
         states=cast(Any, object()),
         cipher=cast(Any, object()),
         realtime=cast(Any, object()),
