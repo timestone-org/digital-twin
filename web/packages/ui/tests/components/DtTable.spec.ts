@@ -32,6 +32,48 @@ function render(props: Record<string, unknown> = {}) {
 }
 
 describe('DtTable', () => {
+  it('悬停时按当前列宽显示溢出的全文，列宽足够时取消提示', async () => {
+    const name = '一号机组📈 <img src=x onerror=alert(1)> 冷却水回水温度'
+    const wrapper = render({ fixedLayout: true, rows: [{ id: 'a', name }] })
+    const cell = wrapper.get('td')
+    const label = cell.get('.probe')
+    Object.defineProperty(cell.element, 'scrollWidth', { value: 240 })
+    Object.defineProperty(cell.element, 'clientWidth', {
+      value: 100,
+      configurable: true,
+    })
+    await label.trigger('mouseover')
+    expect(cell.attributes('title')).toBe(name)
+    expect(cell.find('img').exists()).toBe(false)
+    Object.defineProperty(cell.element, 'clientWidth', { value: 240 })
+    await label.trigger('mouseover')
+    expect(cell.attributes('title')).toBeUndefined()
+  })
+
+  it('插槽自行截断时可查看全文，保留插槽已有的提示', async () => {
+    const wrapper = render()
+    const label = wrapper.get('.probe')
+    Object.defineProperty(label.element, 'scrollWidth', { value: 180 })
+    await label.trigger('mouseover')
+    expect(wrapper.get('td').attributes('title')).toBe('甲')
+    label.element.setAttribute('title', '查看详情')
+    await label.trigger('mouseover')
+    expect(label.attributes('title')).toBe('查看详情')
+  })
+
+  it('可排序表头截断时提示完整列名，排序箭头仍在按钮内', async () => {
+    const label = '冷冻水供水总管入口温度（℃）'
+    const wrapper = render({
+      columns: [{ key: 'name', label, sortable: true }],
+      sort: { key: 'name', desc: true },
+    })
+    const button = wrapper.get('th button')
+    Object.defineProperty(button.element, 'scrollWidth', { value: 200 })
+    await button.trigger('mouseover')
+    expect(wrapper.get('th').attributes('title')).toBe(label)
+    expect(button.find('svg').exists()).toBe(true)
+  })
+
   it('表头来自列定义，顺序一致', () => {
     const headers = render()
       .findAll('th')

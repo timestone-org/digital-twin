@@ -1,5 +1,5 @@
 /**
- * @fileoverview DtTable 贴边单元格（sticky 表头、贴边列）必须是不透明底。
+ * @fileoverview DtTable 的单行截断与贴边单元格底色。
  * ⚠ `--surface-panel` 在多数主题里是半透明的，直接拿来当底色，滚过去的行会从
  * 表头字缝里透出来；happy-dom 不排版，故编译样式块检查声明。
  */
@@ -36,6 +36,25 @@ function ruleBody(selector: string): string {
 function backgroundOf(selector: string): string {
   return /background:\s*([^;]+);/.exec(ruleBody(selector))?.[1] ?? ''
 }
+
+describe('DtTable 单行显示', () => {
+  it.each(['.dt-table th', '.dt-table td'])(
+    '%s 过长时省略且不串列',
+    (selector) => {
+      const body = ruleBody(selector)
+      expect(body).toContain('white-space: nowrap')
+      expect(body).toContain('overflow: hidden')
+      expect(body).toContain('text-overflow: ellipsis')
+    },
+  )
+
+  it('只在自动布局限制内容宽度，列数过多时在表内横向滚动', () => {
+    expect(ruleBody('.dt-table:not(.is-fixed) :is(th, td)')).toContain(
+      'max-width:',
+    )
+    expect(ruleBody('.dt-table__scroll')).toContain('overflow-x: auto')
+  })
+})
 
 describe('DtTable 贴边单元格底色', () => {
   it.each(['.dt-table th', '.dt-table td.is-sticky-start'])(
