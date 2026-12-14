@@ -311,10 +311,12 @@ describe('前端封装覆盖了契约里的每一个操作', () => {
   it('调用每个封装产出的方法与路径，与 openapi 的操作集完全相同', async () => {
     const client = await import('@/api/client')
     const api = await import('@/api/opcua')
+    const runtimeParams = await import('@/api/runtimeParams')
     const seen: string[] = []
     // 签名必须与真 client 一致，否则打的桩与被替换的函数形状不同
     const record = <T>(path: string, options?: RequestOptions): Promise<T> => {
       seen.push(`${options?.method ?? 'GET'} ${path}`)
+      if (path.startsWith('/runtime-params')) return Promise.resolve([] as T)
       return Promise.resolve({ items: [], page: 1, size: 20, total: 0 } as T)
     }
     vi.spyOn(client, 'request').mockImplementation(record)
@@ -355,6 +357,9 @@ describe('前端封装覆盖了契约里的每一个操作', () => {
     await api.listTrustedCertificates(instance)
     await api.addTrustedCertificate(instance, 'pem')
     await api.deleteTrustedCertificate(instance, '{certificate_id}')
+    await runtimeParams.listRuntimeParams('opcua')
+    await runtimeParams.saveRuntimeParams('opcua', { publish_window_ms: 1700 })
+    await runtimeParams.resetRuntimeParams('opcua')
 
     expect([...new Set(seen)].sort()).toEqual(contractOperations())
     vi.restoreAllMocks()
