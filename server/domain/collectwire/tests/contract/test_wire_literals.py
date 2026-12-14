@@ -39,6 +39,7 @@ from collectwire import (
 )
 from collectwire.commands import (
     ACTION_DISCOVER_CERTIFICATE,
+    ACTION_READ_CLIENT_CERTIFICATE,
     REASON_HTTP_AUTH_REJECTED,
     REASON_HTTP_CONFIG_INVALID,
     REASON_HTTP_REQUEST_FAILED,
@@ -89,6 +90,7 @@ def test_the_actions_are_stable_words_not_numbers() -> None:
         ACTION_BROWSE,
         ACTION_BROWSE_SUBTREE,
         ACTION_DISCOVER_CERTIFICATE,
+        ACTION_READ_CLIENT_CERTIFICATE,
         ACTION_READ,
         ACTION_WRITE,
         ACTION_VALIDATE,
@@ -97,6 +99,7 @@ def test_the_actions_are_stable_words_not_numbers() -> None:
         "browse",
         "browse_subtree",
         "discover_certificate",
+        "read_client_certificate",
         "read",
         "write",
         "validate",

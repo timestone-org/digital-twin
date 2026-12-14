@@ -4,6 +4,9 @@
 （observability §4.2）。
 """
 
+import asyncio
+from base64 import b64decode
+from pathlib import Path
 from typing import Any
 from uuid import UUID
 
@@ -12,8 +15,10 @@ import pytest
 from collector_server.apps.collect.bus.consumer import (
     SUPPORTED_ACTIONS,
     CommandConsumer,
+    CommandOptions,
     CommandRequest,
 )
+from collector_server.apps.collect.drivers.opcua.security import load_identity
 from collectwire import (
     ACTION_VALIDATE,
     ACTIONS,
@@ -86,6 +91,7 @@ def test_the_implemented_actions_are_a_subset_of_the_wire() -> None:
         "browse",
         "browse_subtree",
         "discover_certificate",
+        "read_client_certificate",
         "read",
         "write",
     )
@@ -136,8 +142,7 @@ async def test_failure_reply_carries_status_and_a_stable_reason() -> None:
     consumer = CommandConsumer(
         transport=transport,
         locator=OfflineLocator(),
-        block_s=0.01,
-        reply_ttl_s=60,
+        options=CommandOptions(block_s=0.01, reply_ttl_s=60),
         clock=lambda: NOW_MS,
     )
     await consumer.handle_once()
@@ -191,11 +196,114 @@ async def test_discovery_command_does_not_require_a_saved_source(
     consumer = CommandConsumer(
         transport=transport,
         locator=locator,
-        block_s=1,
-        reply_ttl_s=10,
+        options=CommandOptions(block_s=1, reply_ttl_s=10),
         clock=lambda: NOW_MS,
     )
     assert await consumer.handle_once()
     assert locator.asked == []
     assert transport.replies[0]["status"] == STATUS_OK
     assert transport.replies[0]["data"] == certificate.model_dump()
+
+
+async def test_viewing_a_missing_identity_never_creates_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    transport = CapturingTransport(
+        [
+            {
+                "request_id": "certificate-1",
+                "action": "read_client_certificate",
+                "deadline_ms": NOW_MS + 5000,
+            }
+        ]
+    )
+    locator = OfflineLocator()
+    consumer = CommandConsumer(
+        transport=transport,
+        locator=locator,
+        options=CommandOptions(block_s=1, reply_ttl_s=10),
+        clock=lambda: NOW_MS,
+    )
+    assert await consumer.handle_once()
+    assert locator.asked == []
+    assert transport.replies[0]["status"] == STATUS_OK
+    assert transport.replies[0]["data"] == {"certificate_der": None}
+    assert await asyncio.to_thread(lambda: list(tmp_path.iterdir())) == []
+
+
+async def _certificate_reply(directory: Path) -> dict[str, Any]:
+    transport = CapturingTransport(
+        [
+            {
+                "request_id": "certificate-2",
+                "action": "read_client_certificate",
+                "deadline_ms": NOW_MS + 5000,
+                "path": "client.key.pem",
+            }
+        ]
+    )
+    consumer = CommandConsumer(
+        transport=transport,
+        locator=OfflineLocator(),
+        options=CommandOptions(
+            block_s=1, reply_ttl_s=10, opcua_pki_dir=directory
+        ),
+        clock=lambda: NOW_MS,
+    )
+    assert await consumer.handle_once()
+    return transport.replies[0]
+
+
+async def test_export_only_returns_the_selected_public_certificate(
+    tmp_path: Path,
+) -> None:
+    generated = load_identity(tmp_path)
+    reply = await _certificate_reply(tmp_path)
+    assert reply["status"] == STATUS_OK
+    assert set(reply["data"]) == {"certificate_der"}
+    assert b64decode(reply["data"]["certificate_der"]) == generated.certificate
+
+    other = tmp_path / "other"
+    other.mkdir()
+    manual = load_identity(other)
+    (tmp_path / "client.der").write_bytes(manual.certificate)
+    (tmp_path / "client.key.pem").write_bytes(manual.private_key)
+    selected = await _certificate_reply(tmp_path)
+    assert b64decode(selected["data"]["certificate_der"]) == manual.certificate
+    assert (
+        tmp_path / "generated" / "client.der"
+    ).read_bytes() == generated.certificate
+
+
+@pytest.mark.parametrize("data", [b"not a certificate", b"x" * 16385])
+async def test_export_rejects_unparseable_or_oversized_data(
+    tmp_path: Path, data: bytes
+) -> None:
+    (tmp_path / "client.der").write_bytes(data)
+    result = await _certificate_reply(tmp_path)
+    assert result["status"] == STATUS_ERROR
+    assert "data" not in result
+    assert str(tmp_path) not in str(result)
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"source_id": SOURCE_ID},
+        {"certificate_discovery": {"endpoint": "opc.tcp://host:4840"}},
+    ],
+)
+def test_client_certificate_is_not_addressed_by_source_or_endpoint(
+    fields: dict[str, object],
+) -> None:
+    with pytest.raises(ValueError, match="不接受数据源或端点"):
+        CommandRequest.model_validate(
+            {
+                "request_id": "test",
+                "action": "read_client_certificate",
+                "deadline_ms": NOW_MS + 5000,
+                **fields,
+            }
+        )

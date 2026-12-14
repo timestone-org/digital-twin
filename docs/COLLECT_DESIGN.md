@@ -355,6 +355,19 @@ openssl dgst -sha256 ./collector-client.der
 生成新身份，需要重新审批。既有证书和私钥残缺、不配对或证书过期时，采集器报错，
 不会自行替换。请在到期前安排换证。
 
+#### 查看与下载客户端证书
+
+具有 `collect:manage` 权限的账号从 OPC UA 采集页顶栏打开「客户端证书」。
+平台通过 `POST /api/v1/platform/collect-sources:read-client-certificate` 委托
+当前采集租约持有者读取已有公钥证书。命令 `read_client_certificate` 不带数据源、
+端点或路径，不建立连接、不创建证书。采集器按建连时的顺序选择手工或自动生成的身份，
+命令应答仅含 `certificate_der`（Base64 编码的 DER 证书，尚未生成时为 `null`）。
+
+平台从该证书解析主体、签发者、应用 URI 和有效期，并计算 SHA-256 指纹。
+前端从同一次响应下载 DER 文件，供现场管理员核验指纹后导入受信任客户端列表。
+尚无证书时成功响应的 `data` 为 `null`，页面提示首次加密连接步骤。
+证书无效和采集器不可达分别返回 502、503。发布时先更新采集器，再更新平台和前端。
+
 #### 手工挂载
 
 目录根部的 `client.der` 和 `client.key.pem` 优先于自动生成的身份。已在页面确认并保存

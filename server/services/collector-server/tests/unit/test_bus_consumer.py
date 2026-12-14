@@ -10,7 +10,10 @@ from uuid import UUID, uuid4
 
 import pytest
 
-from collector_server.apps.collect.bus.consumer import CommandConsumer
+from collector_server.apps.collect.bus.consumer import (
+    CommandConsumer,
+    CommandOptions,
+)
 from collector_server.apps.collect.drivers.base import (
     BrowseContinuationInvalid,
     BrowseItem,
@@ -84,8 +87,7 @@ def _consumer(
     return CommandConsumer(
         transport=transport,
         locator=locator or FakeLocator(sessions),
-        block_s=0.01,
-        reply_ttl_s=60,
+        options=CommandOptions(block_s=0.01, reply_ttl_s=60),
         clock=lambda: NOW_MS,
     )
 

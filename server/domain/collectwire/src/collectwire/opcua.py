@@ -1,4 +1,4 @@
-"""OPC UA 公开证书发现的请求、应答和连接参数。"""
+"""OPC UA 服务端证书发现与采集器公钥证书的命令契约。"""
 
 from urllib.parse import urlsplit
 
@@ -48,3 +48,15 @@ class CertificateDiscoveryOut(BaseModel):
         min_length=1, max_length=MAX_CERTIFICATE_BASE64_CHARS
     )
     application_uri: str = Field(min_length=1, max_length=MAX_ENDPOINT_LENGTH)
+
+
+class ClientCertificateReply(BaseModel):
+    """当前采集器的 DER 公钥证书，显式空值表示尚未生成。"""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    certificate_der: str | None = Field(
+        min_length=1,
+        max_length=MAX_CERTIFICATE_BASE64_CHARS,
+        pattern=r"^[A-Za-z0-9+/]+={0,2}$",
+    )
