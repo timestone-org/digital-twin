@@ -3,7 +3,7 @@
  * @fileoverview 助手在页面右下角的那一坨：按钮与展开后的面板，外加 ⌘I 开合。
  *
  * ⚠ 三道闸串起来才决定它出不出现：没装前端适配（`installAiAssistant` 没调）、
- * 这套部署没有 ai-assistant 服务、这个账号没有 `assistant:use`——任一条成立
+ * 这套部署没有启用 AI 助手、这个账号没有 `assistant:use`——任一条成立
  * 都是干净地不出现，而不是出现一个点了报错的按钮。
  *
  * ⚠ window 监听用 AbortController 持有并在卸载时 abort：挂它的页面是会被

@@ -1,6 +1,6 @@
 /**
  * @fileoverview 语音输入两侧要逐字对上的常量：动作名、阶段名、事件名、WS 路径。
- * 唯一真源是 knowledge-server 的 `apps/speech/services/protocol.py`，前端那份是复述。
+ * 唯一真源是 ai-server 的 `apps/speech/services/protocol.py`，前端那份是复述。
  *
  * ⚠ 对不上的表现不是报错：stop 拼错了，服务端只会把它当一帧不认识的文本忽略，
  * 界面上是「整理中…」一直转到兜底超时；stage 拼错了转写永远不上屏。

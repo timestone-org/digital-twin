@@ -1,7 +1,7 @@
 /**
  * @fileoverview 知识库对话的接口封装：会话的列建看改删，与推进一个回合的事件流。
  *
- * ⚠ 这一组打的是 knowledge-server，每个请求都要给 `baseUrl`：漏了会静默打到
+ * ⚠ 这一组打的是 ai-server，每个请求都要给 `baseUrl`：漏了会静默打到
  * auth 前缀上，拿回来的是一个 403 的 HTML 页。
  * ⚠ 出参直接用 `@dt/contracts` 的类型，形状由 `knowledge-shapes` 契约钉在
  * openapi.json 上——与助手那组同一口径，不再手写一层窄化。

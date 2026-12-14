@@ -81,7 +81,7 @@ describe('parseServerFrame', () => {
 })
 
 describe('路径', () => {
-  it('挂在知识库前缀下，边缘按精确匹配代给 knowledge-server', () => {
+  it('挂在知识库前缀下，边缘按精确匹配代给 ai-server', () => {
     expect(SPEECH_WS_PATH).toBe('/api/v1/knowledge/speech/ws')
   })
 })

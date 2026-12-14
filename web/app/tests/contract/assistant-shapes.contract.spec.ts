@@ -1,5 +1,5 @@
 /**
- * @fileoverview 把 `@dt/contracts` 的助手类型钉在 ai-assistant 的
+ * @fileoverview 把 `@dt/contracts` 的助手类型钉在 ai-server 的
  * openapi.json 上。
  *
  * 做法与 `collect-shapes.contract.spec.ts` 同源，理由也同源：手写的类型比真接口

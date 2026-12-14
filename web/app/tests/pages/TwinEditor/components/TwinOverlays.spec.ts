@@ -139,7 +139,7 @@ const CALL = '[aria-label="打开 AI 助手"]'
 describe('助手浮层', () => {
   it('这套部署没有助手时入口不出现', () => {
     const wrapper = setup(false)
-    // 不是出现一个点了报错的按钮——某些现场根本不部署 ai-assistant
+    // 不是出现一个点了报错的按钮——某些现场根本不部署 ai-server
     expect(wrapper.find(CALL).exists()).toBe(false)
     wrapper.unmount()
   })

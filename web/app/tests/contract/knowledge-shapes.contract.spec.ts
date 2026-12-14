@@ -1,5 +1,5 @@
 /**
- * @fileoverview 把 `@dt/contracts` 的知识库类型钉在 knowledge-server 的
+ * @fileoverview 把 `@dt/contracts` 的知识库类型钉在 ai-server 的
  * openapi.json 上。
  *
  * 做法与 `assistant-shapes.contract.spec.ts` 同源，理由也同源：手写的类型比真
