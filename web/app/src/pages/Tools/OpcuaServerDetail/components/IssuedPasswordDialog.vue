@@ -35,13 +35,13 @@ async function copy(): Promise<void> {
   <!-- 唯一一份明文：点遮罩不关，Esc 先提示一次，只有明确的关闭动作才关 -->
   <DtModal
     :model-value="issued !== null"
-    title="口令只显示这一次"
+    title="口令仅显示一次"
     :close-on-backdrop="false"
     :dirty="true"
     @update:model-value="emit('close')"
   >
     <DtNotice intent="warning" icon="alert-triangle">
-      现在就抄走。关掉这个窗口之后，任何接口都取不到它——只能删掉凭据重建。
+      请在关闭窗口前复制并妥善保存口令。关闭后无法再次查看明文，遗失后需删除并重新创建凭据。
     </DtNotice>
     <div v-if="issued" class="mt-3 flex flex-col gap-2 text-xs">
       <div>
@@ -67,7 +67,7 @@ async function copy(): Promise<void> {
       </div>
     </div>
     <template #footer>
-      <DtButton @click="emit('close')">我已抄走</DtButton>
+      <DtButton @click="emit('close')">我已保存口令</DtButton>
     </template>
   </DtModal>
 </template>

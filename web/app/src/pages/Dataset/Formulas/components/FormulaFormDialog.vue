@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 新建 / 编辑库公式的弹窗：标识、名称、分类、形参表与公式体。
+ * @fileoverview 新建 / 编辑公式的弹窗：标识、名称、分类、形参表与公式体。
  *
  * ⚠ 调用标识只在新建时可填：它就是调用点上的那个字面量，改一次等于让每一处
  * `@旧标识(…)` 当场解析失败，后端的补丁入参里因此根本没有这一项。
@@ -53,7 +53,7 @@ import {
 import { categoryOptions, savedMessage } from '../scripts/formulaView'
 
 const EDIT_WARNING =
-  '改动即刻对所有引用它的台账列生效，历史行要等各自的台账重算之后才跟上。改之前先看一眼「引用」。'
+  '公式变更将立即对所有引用该公式的台账列生效。历史数据需在各台账中重新计算，请先核对引用范围。'
 
 const NO_ERRORS: FormulaFormErrors = {
   code: '',
@@ -220,8 +220,8 @@ async function onSubmit(): Promise<void> {
   <DtModal
     :model-value="props.modelValue"
     :dirty="isDirty"
-    :title="isEdit ? `编辑库公式 ${props.formula?.code}` : '新建库公式'"
-    description="公式在这里定义一次，台账列里写 @标识(实参) 就能调用"
+    :title="isEdit ? `编辑公式 ${props.formula?.code}` : '新建公式'"
+    description="在台账列中使用 @标识(实参) 调用公式。"
     width="46rem"
     @update:model-value="emit('update:modelValue', $event)"
   >
@@ -241,15 +241,12 @@ async function onSubmit(): Promise<void> {
         <DtInput
           v-model="code"
           label="调用标识"
+          help="台账公式通过此标识调用公式库中的条目。例如标识为“单位能耗”时，可写作 @单位能耗({能耗}, {产量})。"
           required
           :disabled="isEdit"
           :error="errors.code"
           :maxlength="CODE_MAX"
-          :hint="
-            isEdit
-              ? '建后不可改：每一处 @标识(…) 都照着它解析'
-              : '公式里写作 @标识(实参)，全局唯一；中文可用'
-          "
+          :hint="isEdit ? '创建后不可修改。' : '全局唯一，支持中文。'"
         />
         <DtSelect
           :model-value="category"
@@ -320,7 +317,7 @@ async function onSubmit(): Promise<void> {
         v-model="description"
         label="说明"
         :maxlength="DESCRIPTION_MAX"
-        hint="这条公式算的是什么、口径来源"
+        hint="请说明计算用途和口径依据。"
       />
 
       <DtNotice v-if="failure" intent="danger">

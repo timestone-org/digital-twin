@@ -98,7 +98,7 @@ describe('建表 / 改表弹窗', () => {
   it('⚠ 编辑时编码锁死：它是大屏绑定键的前半段，改一次全部绑定悬空', async () => {
     await open(summary())
     expect(inputs()[1]?.disabled).toBe(true)
-    expect(document.body.textContent).toContain('建后不可改')
+    expect(document.body.textContent).toContain('创建后不可修改')
   })
 
   it('新建时编码可填，且跟着名称自动给一个建议', async () => {

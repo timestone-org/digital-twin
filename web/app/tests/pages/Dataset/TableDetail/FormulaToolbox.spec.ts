@@ -269,7 +269,7 @@ describe('公式库与规则', () => {
 
 describe('跨表引用', () => {
   it('没有别的台账时整段不出现', () => {
-    expect(open().text()).not.toContain('其他台账的列')
+    expect(open().text()).not.toContain('跨台账引用')
   })
 
   it('⚠ 取不到对方的列只丢跨表引用，其余照常', async () => {
@@ -277,7 +277,7 @@ describe('跨表引用', () => {
     const wrapper = open({ tables: [{ code: 'water', name: '水量台账' }] })
     wrapper.findComponent(DtSelect).vm.$emit('update:modelValue', 'water')
     await flushPromises()
-    expect(wrapper.text()).toContain('跨表引用只能手写')
+    expect(wrapper.text()).toContain('手动输入跨表引用')
     expect(wrapper.text()).toContain('甲列')
   })
 })

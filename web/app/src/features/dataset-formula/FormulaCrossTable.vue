@@ -14,7 +14,7 @@ import type {
   DatasetFormulaTable,
   DatasetTableSummary,
 } from '@dt/contracts'
-import { DtSelect } from '@dt/ui'
+import { DtHelpTip, DtSelect } from '@dt/ui'
 
 import * as dataset from '@/api/dataset'
 import DirectorySelect from '@/components/directory/DirectorySelect.vue'
@@ -111,9 +111,9 @@ function readColumns(
     {
       ok: (result) => {
         columns.value = result ?? []
-        failure.value = result === null ? '这张台账已经不在了，换一张' : ''
+        failure.value = result === null ? '未找到所选台账，请重新选择。' : ''
       },
-      fail: () => (failure.value = '取不到这张表的列，跨表引用只能手写'),
+      fail: () => (failure.value = '台账列加载失败，请手动输入跨表引用。'),
       settled: () => (loading.value = false),
     },
   )
@@ -134,7 +134,11 @@ function insert(column: DatasetColumn): void {
     class="flex flex-col gap-1"
   >
     <span class="text-2xs text-text-disabled">
-      其他台账的列（按本行的时刻取对方最近的一条）
+      跨台账引用
+      <DtHelpTip
+        label="跨台账引用说明"
+        text="直接引用其他台账的列时，系统选取不晚于当前行时刻的最新记录。例如当前行为 10:00，来源记录分别为 09:55 和 10:01，系统使用 09:55 的记录。"
+      />
     </span>
     <div class="max-w-xs">
       <DtSelect
@@ -142,8 +146,8 @@ function insert(column: DatasetColumn): void {
         :model-value="picked"
         :options="options"
         size="sm"
-        aria-label="选一张其他台账"
-        :display="{ placeholder: '选一张表' }"
+        aria-label="引用台账"
+        :display="{ placeholder: '请选择来源台账' }"
         @update:model-value="onPick"
       />
       <DirectorySelect
@@ -151,10 +155,10 @@ function insert(column: DatasetColumn): void {
         :model-value="selected?.id ?? ''"
         :read-page="readTables"
         :options-of="tableOptions"
-        aria-label="选一张其他台账"
+        aria-label="引用台账"
         size="sm"
         :display="{
-          placeholder: '选一张表',
+          placeholder: '请选择来源台账',
           searchPlaceholder: '搜索台账名称或编码',
           selectedLabel: selected?.name,
         }"
@@ -176,7 +180,7 @@ function insert(column: DatasetColumn): void {
       </button>
     </div>
     <p v-else-if="picked !== ''" class="text-2xs text-text-disabled">
-      这张台账还没有列
+      所选台账暂无数据列
     </p>
   </section>
 </template>

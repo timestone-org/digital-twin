@@ -16,6 +16,7 @@ import type {
 } from '@dt/contracts'
 import { DATASET_COLLECT_MODES, ERROR_CODES } from '@dt/contracts'
 import {
+  DtHelpTip,
   DtButton,
   DtInput,
   DtModal,
@@ -190,7 +191,7 @@ async function onSubmit(): Promise<void> {
     :model-value="props.modelValue"
     :dirty="isDirty"
     :title="isEdit ? '编辑台账' : '新建台账'"
-    description="一张台账就是一份自定义表结构：先建表，再给它配列"
+    description="创建台账后，可在列配置中定义数据来源和计算规则。"
     width="46rem"
     @update:model-value="emit('update:modelValue', $event)"
   >
@@ -205,14 +206,11 @@ async function onSubmit(): Promise<void> {
       <DtInput
         :model-value="code"
         label="台账编码"
+        help="大屏通过 ds:台账编码:列标识 引用台账中的数据列。创建后无法修改编码。"
         required
         :disabled="isEdit"
         :error="codeError"
-        :hint="
-          isEdit
-            ? '建后不可改：大屏绑定键 ds:编码:列标识 依赖它'
-            : '英文标识，全局唯一；大屏绑定键写作 ds:编码:列标识'
-        "
+        :hint="isEdit ? '创建后不可修改。' : '请输入全局唯一的英文标识。'"
         @update:model-value="onCodeInput"
       />
       <DtTextarea
@@ -220,23 +218,34 @@ async function onSubmit(): Promise<void> {
         class="dt-form-grid__wide"
         label="说明"
         :maxlength="DESCRIPTION_MAX"
-        hint="这张台账记什么、谁来填、多久填一次"
+        hint="请说明记录内容、填报人员和更新频率。"
       />
       <DtSelect
         :model-value="collectMode"
         label="取数方式"
         :options="COLLECT_MODES"
-        hint="人工录入的行由人填；自动采集按周期从点位历史汇总"
         @update:model-value="onCollectMode"
-      />
+      >
+        <template #label-extra
+          ><DtHelpTip
+            label="取数方式说明"
+            text="人工录入时由用户填写记录。自动采集时，系统按台账周期汇总点位历史数据。"
+        /></template>
+      </DtSelect>
       <DtNumberInput
         v-if="collectMode === 'aggregate'"
         v-model="intervalSeconds"
         label="台账周期"
         unit="秒"
         :range="{ min: INTERVAL_S_MIN, max: INTERVAL_S_MAX, precision: 0 }"
-        hint="一行覆盖多长的时间桶，1 秒到 1 天"
-      />
+        hint="取值范围为 1 秒至 1 天。"
+      >
+        <template #label-extra
+          ><DtHelpTip
+            label="台账周期说明"
+            text="每条汇总记录对应的时间长度。例如设置为 3600 秒时，按小时汇总。"
+        /></template>
+      </DtNumberInput>
       <DtNumberInput
         v-model="retentionDays"
         label="保留期"

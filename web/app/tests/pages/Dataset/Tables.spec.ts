@@ -270,7 +270,7 @@ describe('台账列表页', () => {
     const panel = document.querySelector(
       '[role="dialog"][aria-label="本页警告"]',
     )
-    expect(panel?.textContent).toContain('还有 204 张台账没取回来')
+    expect(panel?.textContent).toContain('有 204 张台账未加载')
     expect(panel?.textContent).toContain('台账采集总开关当前是关的')
     expect(wrapper.get('main').text()).not.toContain('没取回来')
   })
@@ -619,8 +619,8 @@ describe('两种空态', () => {
   it('一张都没有时给的是「这东西是干什么的」，不是一句「暂无数据」', async () => {
     vi.mocked(dataset.listDatasetTables).mockResolvedValue(pageOf([]))
     const wrapper = await render(['dataset:view'])
-    expect(wrapper.text()).toContain('还没有台账')
-    expect(wrapper.text()).toContain('先建一张表，再给它配列')
+    expect(wrapper.text()).toContain('暂无台账')
+    expect(wrapper.text()).toContain('创建台账后，可配置人工录入')
   })
 
   it('⚠ 筛出来是空的时候不许再劝人建表：表早就建好了', async () => {
@@ -629,7 +629,7 @@ describe('两种空态', () => {
     await flushPromises()
 
     expect(wrapper.text()).toContain('没有匹配的台账')
-    expect(wrapper.text()).not.toContain('先建一张表，再给它配列')
+    expect(wrapper.text()).not.toContain('创建台账后，可配置人工录入')
   })
 })
 
@@ -642,7 +642,9 @@ describe('建表与改表', () => {
     await button?.trigger('click')
     await flushPromises()
     expect(document.body.textContent).toContain('新建台账')
-    expect(document.body.textContent).toContain('先建表，再给它配列')
+    expect(document.body.textContent).toContain(
+      '在列配置中定义数据来源和计算规则',
+    )
   })
 
   it('⚠ 建完直接进列配置：新表一列都没有，停在列表上等于让人再找一次入口', async () => {

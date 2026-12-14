@@ -168,7 +168,7 @@ describe('建 / 改库公式弹窗', () => {
     editor.setSelectionRange(7, 8)
     editor.dispatchEvent(new Event('select', { bubbles: true }))
     document
-      .querySelector<HTMLButtonElement>('button[aria-label="选一张其他台账"]')
+      .querySelector<HTMLButtonElement>('button[aria-label="引用台账"]')
       ?.click()
     await flushPromises()
     const option = [
@@ -218,13 +218,13 @@ describe('建 / 改库公式弹窗', () => {
   it('⚠ 编辑时标识锁死：它就是调用点上的字面量，改一次每处调用当场解析失败', async () => {
     await open(def())
     expect(inputs()[1]?.disabled).toBe(true)
-    expect(document.body.textContent).toContain('建后不可改')
+    expect(document.body.textContent).toContain('创建后不可修改')
   })
 
   it('编辑时先把爆炸半径说在前面：改动即刻生效、历史行要重算', async () => {
     await open(def())
     expect(document.body.textContent).toContain(
-      '改动即刻对所有引用它的台账列生效',
+      '公式变更将立即对所有引用该公式的台账列生效',
     )
   })
 
@@ -318,7 +318,7 @@ describe('建 / 改库公式弹窗', () => {
     )
     const wrapper = await open(null)
     await fillNew()
-    clickByText('加一个')
+    clickByText('添加参数')
     await flushPromises()
     wrapper
       .findAllComponents(DtSelect)[1]
@@ -401,32 +401,32 @@ describe('建 / 改库公式弹窗', () => {
 describe('形参表', () => {
   it('加一个之后多出一行，删掉之后回到没有形参', async () => {
     await open(null)
-    clickByText('加一个')
+    clickByText('添加参数')
     await flushPromises()
-    expect(document.body.textContent).not.toContain('还没有形参')
+    expect(document.body.textContent).not.toContain('尚未设置参数')
     // ⚠ 弹窗 teleport 到 body 上，wrapper.find 找不到它里面的东西
     const remove = document.querySelector<HTMLButtonElement>(
       'button[aria-label^="删除形参"]',
     )
     remove?.click()
     await flushPromises()
-    expect(document.body.textContent).toContain('还没有形参')
+    expect(document.body.textContent).toContain('尚未设置参数')
   })
 
   it('⚠ 切成取值档才出现默认值那一格，且当场说清它是干什么的', async () => {
     const wrapper = await open(null)
-    clickByText('加一个')
+    clickByText('添加参数')
     await flushPromises()
     const kind = wrapper.findAllComponents(DtSelect)[1]
     kind?.vm.$emit('update:modelValue', 'value')
     await flushPromises()
-    expect(document.body.textContent).toContain('默认值必填')
+    expect(document.body.textContent).toContain('必须填写默认值')
   })
 
   it('⚠ 数字默认值以数字提交：当字符串收的话后端渲成带引号的字面量，永远存不下来', async () => {
     const wrapper = await open(null)
     await fillNew()
-    clickByText('加一个')
+    clickByText('添加参数')
     await flushPromises()
     const kind = wrapper.findAllComponents(DtSelect)[1]
     kind?.vm.$emit('update:modelValue', 'value')

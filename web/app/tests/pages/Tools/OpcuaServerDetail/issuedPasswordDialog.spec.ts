@@ -5,7 +5,7 @@ import IssuedPasswordDialog from '@/pages/Tools/OpcuaServerDetail/components/Iss
 
 enableAutoUnmount(afterEach)
 
-it('点遮罩、按一次 Esc 都不关，只有「我已抄走」才关', async () => {
+it('点遮罩、按一次 Esc 都不关，只有「我已保存口令」才关', async () => {
   const wrapper = mount(IssuedPasswordDialog, {
     props: { issued: { username: 'scada', password: 'p@ss-once' } },
     attachTo: document.body,
@@ -18,7 +18,7 @@ it('点遮罩、按一次 Esc 都不关，只有「我已抄走」才关', async
   expect(wrapper.text()).toContain('p@ss-once')
   await wrapper
     .findAll('button')
-    .find((one) => one.text() === '我已抄走')
+    .find((one) => one.text() === '我已保存口令')
     ?.trigger('click')
   expect(wrapper.emitted('close')).toHaveLength(1)
 })
