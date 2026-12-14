@@ -68,7 +68,7 @@ describe('AssetDetailDialog 的未存改名', () => {
 
   it('页脚给出保存键，点了发改名', async () => {
     const wrapper = await renderDirty()
-    buttonByText('保存名字')?.click()
+    buttonByText('保存名称')?.click()
     await flushPromises()
     expect(wrapper.emitted('rename')).toEqual([['新泵.svg']])
     wrapper.unmount()

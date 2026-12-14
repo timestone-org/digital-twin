@@ -100,7 +100,7 @@ const uploadOpen = ref(false)
             type="search"
             size="sm"
             placeholder="搜索当前类型的素材名称"
-            aria-label="按名字搜索素材"
+            aria-label="按名称搜索素材"
             @update:model-value="page.typeKeyword"
             @enter="page.searchNow"
           >

@@ -2,6 +2,7 @@
 /** @fileoverview 素材详情，包括原件预览、文件信息和维护操作。 */
 import {
   DtButton,
+  DtHelpTip,
   DtInput,
   DtModal,
   DtTag,
@@ -52,7 +53,7 @@ const isDirty = computed(
   () => props.asset !== null && trimmed.value !== props.asset.name,
 )
 const nameError = computed(() => {
-  if (trimmed.value === '') return '名字不能为空'
+  if (trimmed.value === '') return '素材名称不能为空'
   return trimmed.value.length > MAX_NAME_LEN
     ? `不许超过 ${MAX_NAME_LEN} 个字`
     : ''
@@ -71,7 +72,7 @@ async function closeFromFooter(): Promise<void> {
   if (isDirty.value) {
     const discard = await confirm.ask({
       title: '放弃改名',
-      message: `新名字「${trimmed.value}」还没保存，关掉就没了。`,
+      message: `名称「${trimmed.value}」尚未保存，关闭窗口将放弃本次修改。`,
       confirmText: '放弃并关闭',
       danger: true,
     })
@@ -135,7 +136,13 @@ watch(
             <dd>{{ asset.contentType }}</dd>
             <dt>引用</dt>
             <dd class="dt-asset-detail__token">{{ asset.ref }}</dd>
-            <dt>校验和</dt>
+            <dt>
+              校验和
+              <DtHelpTip
+                label="文件校验和说明"
+                text="根据文件内容计算的摘要值，可用于核对文件内容是否发生变化。仅修改素材名称不会改变校验和。"
+              />
+            </dt>
             <dd class="dt-asset-detail__token">{{ asset.checksum }}</dd>
           </dl>
         </section>
@@ -185,10 +192,10 @@ watch(
       <DtButton
         v-if="isDirty"
         :disabled="!canSave"
-        aria-label="保存名字"
+        aria-label="保存名称"
         @click="submit"
       >
-        保存名字
+        保存名称
       </DtButton>
       <DtButton variant="outline" intent="neutral" @click="closeFromFooter">
         关闭

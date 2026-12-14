@@ -8,6 +8,7 @@
  */
 import { computed, onUnmounted, ref, watch } from 'vue'
 import {
+  DtHelpTip,
   DtButton,
   DtModal,
   DtNotice,
@@ -44,21 +45,21 @@ const DASHBOARD_PARAM_FIELDS: readonly ParamField[] = [
   {
     key: 'publish_window_ms',
     label: '推送合并窗口',
-    hint: '一个窗口内的变更并成一帧发出；调大省带宽，代价是画面更迟。',
+    hint: '窗口内的点位变更会合并推送。延长窗口可减少推送次数，但会增加显示延迟。',
     unit: 'ms',
     range: { min: 100, step: 100, precision: 0 },
   },
   {
     key: 'publish_max_items',
     label: '单帧最多点位数',
-    hint: '一帧里最多带几个点位，超出的顺延到下一帧。',
+    hint: '限制每次推送包含的点位数量。超出上限的点位将在后续帧中推送。',
     unit: '个',
     range: { min: 1, step: 10, precision: 0 },
   },
   {
     key: 'publish_reconcile_interval_s',
     label: '订阅对账间隔',
-    hint: '每隔这么久核一次订阅集合，把漏订与多订的补齐清掉。',
+    hint: '系统按此间隔核对实际订阅与所需订阅，补充缺失项并移除多余项。',
     unit: 's',
     range: { min: 0.1, step: 0.5, precision: 1 },
   },
@@ -162,7 +163,7 @@ async function reset(): Promise<void> {
   const agreed = await confirm.ask({
     title: '恢复默认',
     message:
-      '会删掉这一组的覆盖值，此后它们重新跟随环境变量——运维改 .env 就能再调。当前界面上的取值会被服务端的默认值替换。',
+      '恢复默认将清除本组自定义设置，重新使用服务端环境变量中的值。该操作将影响所有用户。',
     confirmText: '恢复默认',
     danger: true,
   })
@@ -183,7 +184,7 @@ async function reset(): Promise<void> {
   <DtModal
     :model-value="open"
     title="大屏运行参数"
-    description="改的是服务端的推送行为，保存后对所有人生效。"
+    description="运行参数控制大屏数据推送，保存后对所有用户生效。"
     width="42rem"
     :close-on-backdrop="!busy"
     @update:model-value="emit('update:open', $event)"
@@ -193,7 +194,7 @@ async function reset(): Promise<void> {
       :error="error"
       :empty="fields.length === 0"
       empty-icon="settings"
-      empty-title="没有可调的参数"
+      empty-title="暂无可配置参数"
       @retry="load"
     >
       <div class="flex flex-col gap-4">
@@ -201,20 +202,22 @@ async function reset(): Promise<void> {
           只读：修改运行参数需要「大屏编辑」权限。
         </DtNotice>
         <DtNotice icon="circle-question">
-          环境变量是永久默认值，库里只存被改过的项。「恢复默认」删掉覆盖值，
-          此后这几项重新跟随 .env，不是写死一份默认值。
+          环境变量提供默认值。选择「恢复默认」会清除自定义设置，重新使用服务端环境变量中的值。
         </DtNotice>
 
         <div v-for="field in fields" :key="field.key" class="dt-param">
           <DtNumberInput
             :model-value="draft[field.key]"
             :label="field.label"
-            :hint="field.hint"
             :unit="field.unit"
             :range="field.range"
             :disabled="busy || !canEdit"
             @update:model-value="onParam(field.key, $event)"
-          />
+          >
+            <template #label-extra
+              ><DtHelpTip :label="`${field.label}说明`" :text="field.hint"
+            /></template>
+          </DtNumberInput>
           <p class="dt-param__env">
             <DtTag size="sm" mono>{{ field.item.envName }}</DtTag>
             <DtTag v-if="field.item.overridden" size="sm" intent="warning">

@@ -104,6 +104,7 @@ describe('取数', () => {
     expect(wrapper.text()).toContain('推送合并窗口')
     expect(wrapper.text()).toContain('单帧最多点位数')
     expect(wrapper.text()).toContain('订阅对账间隔')
+    expect(wrapper.find('[aria-label="订阅对账间隔说明"]').exists()).toBe(true)
     expect(wrapper.text()).toContain('PLATFORM_PUBLISH_WINDOW_MS')
   })
 
@@ -172,8 +173,8 @@ describe('保存与恢复默认', () => {
     const wrapper = mountDialog(true)
     await flushPromises()
 
-    expect(wrapper.text()).toContain('环境变量是永久默认值')
-    expect(wrapper.text()).toContain('重新跟随')
+    expect(wrapper.text()).toContain('环境变量提供默认值')
+    expect(wrapper.text()).toContain('重新使用服务端环境变量')
   })
 
   it('恢复默认先问一遍，答不恢复就不发请求', async () => {

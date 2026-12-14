@@ -6,6 +6,7 @@
  */
 import { computed, ref, watch } from 'vue'
 import {
+  DtHelpTip,
   DtButton,
   DtCheckbox,
   DtInput,
@@ -60,15 +61,15 @@ const emit = defineEmits<{
 const MODES: readonly DtSegmentedOption[] = [
   { value: 'blank', label: '空白画布', icon: 'plus' },
   { value: 'cockpit', label: '三列驾驶舱', icon: 'layout-grid' },
-  { value: 'copy', label: '复制现有', icon: 'copy' },
-  { value: 'template', label: '套模板', icon: 'layers' },
+  { value: 'copy', label: '复制大屏', icon: 'copy' },
+  { value: 'template', label: '使用模板', icon: 'layers' },
 ]
 
 const MODE_HINTS: Record<string, string> = {
-  blank: '按下面的设计尺寸开一张空屏。',
+  blank: '按指定设计尺寸创建空白大屏。',
   cockpit: '1920 × 1080，含侧章叠页页头、时钟和三个可拖入模块的容器。',
   copy: '复制已有大屏的布局与配置，可选择是否保留点位绑定。',
-  template: '把模板实例化成新屏；尺寸沿用模板自带的。',
+  template: '使用所选模板的布局和设计尺寸创建大屏。',
 }
 
 const startMode = ref<NewDashboardPayload['startMode']>('blank')
@@ -230,7 +231,7 @@ function submit(): void {
       <DtSegmented
         :model-value="startMode"
         :options="MODES"
-        aria-label="起手方式"
+        aria-label="创建方式"
         @update:model-value="onMode"
       />
       <p class="text-2xs text-text-disabled">{{ MODE_HINTS[startMode] }}</p>
@@ -254,7 +255,7 @@ function submit(): void {
       </div>
 
       <DtNotice v-if="hasDuplicateName" intent="warning" icon="alert-triangle">
-        这个项目下已经有同名大屏了。仍可创建，两张屏靠 id 区分。
+        当前项目已有同名大屏。继续创建将生成独立的大屏 ID。
       </DtNotice>
 
       <template v-if="startMode === 'copy'">
@@ -266,7 +267,7 @@ function submit(): void {
           required
         />
         <DtNotice v-else intent="warning" icon="alert-triangle">
-          还没有任何大屏可以复制，换「空白画布」或「套模板」起手。
+          暂无可复制的大屏，请选择「空白画布」或「使用模板」。
         </DtNotice>
         <DtCheckbox
           v-model="includePointBindings"
@@ -324,7 +325,13 @@ function submit(): void {
           :model-value="presetId"
           :options="RATIO_PRESET_OPTIONS"
           @update:model-value="applyPreset"
-        />
+        >
+          <template #label-extra
+            ><DtHelpTip
+              label="设计尺寸说明"
+              text="画布的基准宽度和高度，单位为像素。建议选择与目标显示屏相同的宽高比。"
+          /></template>
+        </DtSelect>
         <DtNumberInput
           label="宽度（px）"
           :model-value="width"
@@ -343,7 +350,7 @@ function submit(): void {
         v-if="startMode !== 'cockpit' && presetId === CUSTOM_PRESET_ID"
         class="text-2xs text-text-disabled"
       >
-        当前是自定义尺寸 {{ width }} × {{ height }}。
+        自定义尺寸为 {{ width }} × {{ height }}。
       </p>
     </div>
 

@@ -47,11 +47,11 @@ export function assetFormat(asset: Asset): string {
 export function assetEmpty(kind: AssetKind, keyword: string): DtDataViewEmpty {
   const { icon } = KIND_INFO[kind]
   if (keyword === '') {
-    return { icon, title: '这一类还没有素材', hint: '可切换类型浏览其他素材' }
+    return { icon, title: '当前类型暂无素材', hint: '可切换类型浏览其他素材' }
   }
   return {
     icon: 'search',
-    title: `没有名字含「${keyword}」的素材`,
-    hint: '换个关键词，或清空搜索查看这一类的全部素材',
+    title: `未找到名称包含「${keyword}」的素材`,
+    hint: '请调整关键词或清空搜索条件。',
   }
 }

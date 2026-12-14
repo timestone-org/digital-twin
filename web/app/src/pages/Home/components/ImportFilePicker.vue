@@ -24,7 +24,7 @@ function onSelect(files: File[]): void {
   <DtModal
     :model-value="open"
     title="导入大屏"
-    description="先选一份导出的 JSON，读出来之后再决定是新建还是覆盖。"
+    description="选择导出的大屏 JSON 文件，读取后可新建大屏或覆盖已有大屏。"
     width="30rem"
     @update:model-value="emit('update:open', $event)"
   >

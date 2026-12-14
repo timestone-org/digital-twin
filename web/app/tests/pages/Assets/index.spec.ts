@@ -177,7 +177,7 @@ async function clickInConfirm(text: string): Promise<void> {
 
 /** 点详情的保存按钮。 */
 async function clickSave(): Promise<void> {
-  const button = document.querySelector('[aria-label="保存名字"]')
+  const button = document.querySelector('[aria-label="保存名称"]')
   if (button instanceof HTMLElement) button.click()
   await flushPromises()
 }
@@ -236,7 +236,7 @@ describe('素材库页', () => {
       offset: 0,
       q: '设备区',
     })
-    const input = wrapper.get<HTMLInputElement>('[aria-label="按名字搜索素材"]')
+    const input = wrapper.get<HTMLInputElement>('[aria-label="按名称搜索素材"]')
     expect(input.element.value).toBe('设备区')
   })
 
@@ -490,7 +490,7 @@ describe('搜索', () => {
     vi.useFakeTimers()
     try {
       const wrapper = await render()
-      const box = wrapper.find('[aria-label="按名字搜索素材"]')
+      const box = wrapper.find('[aria-label="按名称搜索素材"]')
       await box.setValue('  机组  ')
       await vi.advanceTimersByTimeAsync(400)
 
@@ -509,7 +509,7 @@ describe('搜索', () => {
     try {
       const wrapper = await render()
       const before = api.listAssets.mock.calls.length
-      const box = wrapper.find('[aria-label="按名字搜索素材"]')
+      const box = wrapper.find('[aria-label="按名称搜索素材"]')
       await box.setValue('机')
       await box.setValue('机组')
       await vi.advanceTimersByTimeAsync(400)
@@ -526,11 +526,11 @@ describe('搜索', () => {
     try {
       const wrapper = await render()
       api.listAssets.mockResolvedValue([])
-      await wrapper.find('[aria-label="按名字搜索素材"]').setValue('查无此物')
+      await wrapper.find('[aria-label="按名称搜索素材"]').setValue('查无此物')
       await vi.advanceTimersByTimeAsync(400)
       await flushPromises()
 
-      expect(wrapper.text()).toContain('没有名字含「查无此物」的素材')
+      expect(wrapper.text()).toContain('未找到名称包含「查无此物」的素材')
     } finally {
       vi.useRealTimers()
     }
@@ -607,7 +607,7 @@ describe('详情与改名', () => {
     await openDetail()
 
     expect(document.body.textContent).toContain('显示名')
-    expect(document.querySelector('[aria-label="保存名字"]')).toBeNull()
+    expect(document.querySelector('[aria-label="保存名称"]')).toBeNull()
   })
 
   it('只读账号在详情里没有改名与删除', async () => {

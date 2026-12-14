@@ -61,7 +61,7 @@ describe('包的概览', () => {
   })
 })
 
-describe('新建一张', () => {
+describe('新建大屏', () => {
   it('没同名时用包里的原名', async () => {
     const wrapper = mountDialog()
     await wrapper.setProps({ open: true })
@@ -78,7 +78,7 @@ describe('新建一张', () => {
     expect(
       wrapper.get<HTMLInputElement>('input[type=text]').element.value,
     ).toBe('光伏总览 副本')
-    expect(wrapper.text()).toContain('已经有同名大屏')
+    expect(wrapper.text()).toContain('已有同名大屏')
   })
 
   it('提交时抛新名字、目标屏为 null', async () => {
@@ -107,7 +107,7 @@ describe('覆盖已有大屏', () => {
 
     await clickText(wrapper, '覆盖已有大屏')
 
-    expect(wrapper.text()).toContain('整体换成包里的内容')
+    expect(wrapper.text()).toContain('节点、绑定与主题将被覆盖')
     expect(wrapper.text()).toContain('不可撤销')
   })
 
@@ -128,7 +128,7 @@ describe('覆盖已有大屏', () => {
     await wrapper.setProps({ open: true, targets: [] })
     await clickText(wrapper, '覆盖已有大屏')
 
-    expect(wrapper.text()).toContain('还没有可覆盖的大屏')
+    expect(wrapper.text()).toContain('暂无可覆盖的大屏')
 
     await clickText(wrapper, '覆盖导入')
     expect(wrapper.emitted('submit')).toBeUndefined()

@@ -60,8 +60,8 @@ function showDimensions(event: Event): void {
     <DtEmpty
       v-else-if="failed"
       icon="image"
-      title="无法显示这个文件"
-      hint="它可能已损坏，或已被从对象存储里删掉；这一行的元信息还在"
+      title="文件预览失败"
+      hint="素材信息仍保留，请检查原文件是否损坏或已删除。"
     />
     <img
       v-else
