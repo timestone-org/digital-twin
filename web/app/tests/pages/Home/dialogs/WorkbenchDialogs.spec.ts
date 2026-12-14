@@ -244,7 +244,7 @@ describe('模板库到新建大屏的接力', () => {
 
     expect(wrapper.emitted('close')).toHaveLength(1)
     expect(wrapper.text()).toContain('新建大屏')
-    expect(wrapper.text()).toContain('把模板实例化成新屏')
+    expect(wrapper.text()).toContain('使用所选模板的布局和设计尺寸')
   })
 
   it('没有建屏权限时只提示，不把新建大屏顶上来', async () => {
@@ -255,7 +255,7 @@ describe('模板库到新建大屏的接力', () => {
     await clickText(wrapper, '光伏模板')
     await flushPromises()
 
-    expect(wrapper.text()).not.toContain('把模板实例化成新屏')
+    expect(wrapper.text()).not.toContain('使用所选模板的布局和设计尺寸')
     expect(wrapper.emitted('close')).toBeUndefined()
   })
 })
@@ -460,13 +460,13 @@ describe('模板的两个写操作', () => {
 describe('导入的两步', () => {
   it('选完文件才把导入确认框顶上来，并摆出包里的名字', async () => {
     const wrapper = mountDialogs('import')
-    expect(wrapper.text()).toContain('先选一份导出的 JSON')
+    expect(wrapper.text()).toContain('选择导出的大屏 JSON 文件')
 
     wrapper.getComponent(ImportFilePicker).vm.$emit('pick', exportFile())
     await flushPromises()
 
     expect(wrapper.text()).toContain('光伏总览')
-    expect(wrapper.text()).toContain('导入后的名称')
+    expect(wrapper.text()).toContain('新大屏名称')
   })
 
   it('确认后打导入端点，成功则通知重拉大屏并关窗', async () => {

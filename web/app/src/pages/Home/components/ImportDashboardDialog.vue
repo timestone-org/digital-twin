@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 导入大屏整包的确认：包已由父页面解析好，这里只挑「新建一张」
+ * @fileoverview 导入大屏整包的确认：包已由父页面解析好，这里只挑「新建大屏」
  * 还是「覆盖已有屏」，再给个名字。
  *
  * ⚠ 覆盖是就地换配置：目标屏的 id 与名字都不变，原有节点与绑定被整树换掉，
@@ -8,6 +8,7 @@
  */
 import { computed, ref, watch } from 'vue'
 import {
+  DtHelpTip,
   DtButton,
   DtCheckbox,
   DtInput,
@@ -47,7 +48,7 @@ const emit = defineEmits<{
 }>()
 
 const MODES: readonly DtSegmentedOption[] = [
-  { value: 'new', label: '新建一张', icon: 'plus' },
+  { value: 'new', label: '新建大屏', icon: 'plus' },
   { value: 'overwrite', label: '覆盖已有大屏', icon: 'upload' },
 ]
 
@@ -162,41 +163,46 @@ function submit(): void {
       <DtInput
         v-if="mode === 'new'"
         v-model="newName"
-        label="导入后的名称"
+        label="新大屏名称"
         required
         @enter="submit"
       />
       <DtSelect
         v-else-if="targetOptions.length > 0"
         v-model="targetId"
-        label="覆盖到哪张大屏"
+        label="目标大屏"
         required
         :options="targetOptions"
-      />
+      >
+        <template #label-extra
+          ><DtHelpTip
+            label="目标大屏说明"
+            text="导入内容将替换所选大屏的节点、绑定和主题，并保留该大屏的名称及 ID。"
+        /></template>
+      </DtSelect>
 
       <DtNotice
         v-if="conflict && mode === 'new'"
         intent="warning"
         icon="alert-triangle"
       >
-        这个项目下已经有同名大屏，名字后面加了「副本」。可以直接导入，也可以改名。
+        当前项目已有同名大屏，系统已添加「副本」后缀。可修改名称后导入。
       </DtNotice>
       <DtNotice
         v-if="mode === 'overwrite' && targets.length === 0"
         intent="warning"
         icon="alert-triangle"
       >
-        当前项目下还没有可覆盖的大屏，改用「新建一张」。
+        当前项目暂无可覆盖的大屏，请选择「新建大屏」。
       </DtNotice>
       <DtNotice
         v-else-if="mode === 'overwrite'"
         intent="danger"
         icon="alert-triangle"
       >
-        将把{{
+        导入后，{{
           targetName === '' ? '所选大屏' : `「${targetName}」`
-        }}的节点、绑定与主题整体换成包里的内容。 id
-        与名字保持不变，此操作不可撤销。
+        }}的节点、绑定与主题将被覆盖。此操作不可撤销。
       </DtNotice>
     </div>
 

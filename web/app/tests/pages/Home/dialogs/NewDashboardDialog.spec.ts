@@ -118,7 +118,7 @@ describe('三种起手方式', () => {
     const wrapper = mountDialog(false)
     await wrapper.setProps({ open: true })
 
-    expect(wrapper.text()).toContain('按下面的设计尺寸开一张空屏')
+    expect(wrapper.text()).toContain('按指定设计尺寸创建空白大屏')
     expect(wrapper.text()).toContain('A 园区')
   })
 
@@ -157,10 +157,10 @@ describe('三种起手方式', () => {
     })
   })
 
-  it('复制现有提交时带上源屏 id', async () => {
+  it('复制大屏提交时带上源屏 id', async () => {
     const wrapper = mountDialog(false)
     await wrapper.setProps({ open: true })
-    await clickText(wrapper, '复制现有')
+    await clickText(wrapper, '复制大屏')
     await wrapper.findAll('input')[0]?.setValue('副本屏')
 
     await clickText(wrapper, '创建大屏')
@@ -175,7 +175,7 @@ describe('三种起手方式', () => {
   it('复制时可选择忽略点位绑定', async () => {
     const wrapper = mountDialog(false)
     await wrapper.setProps({ open: true })
-    await clickText(wrapper, '复制现有')
+    await clickText(wrapper, '复制大屏')
     await wrapper.get('input[type=text]').setValue('副本')
     await wrapper.get('input[type=checkbox]').setValue(false)
     await clickText(wrapper, '创建大屏')
@@ -184,10 +184,10 @@ describe('三种起手方式', () => {
     })
   })
 
-  it('套模板时挑一张模板才能提交，且提交带上模板 id', async () => {
+  it('使用模板时挑一张模板才能提交，且提交带上模板 id', async () => {
     const wrapper = mountDialog(false)
     await wrapper.setProps({ open: true })
-    await clickText(wrapper, '套模板')
+    await clickText(wrapper, '使用模板')
     await flushPromises()
 
     await clickText(wrapper, '创建大屏')
@@ -204,7 +204,7 @@ describe('三种起手方式', () => {
     })
   })
 
-  it('带着预选模板打开时直接落在套模板那一档', async () => {
+  it('带着预选模板打开时直接落在使用模板那一档', async () => {
     const wrapper = mountDialog(false)
     await wrapper.setProps({
       open: true,
@@ -212,7 +212,7 @@ describe('三种起手方式', () => {
     })
     await flushPromises()
 
-    expect(wrapper.text()).toContain('把模板实例化成新屏')
+    expect(wrapper.text()).toContain('使用所选模板的布局和设计尺寸')
   })
 })
 
@@ -222,7 +222,7 @@ describe('同名屏与来源为空', () => {
     await wrapper.setProps({ open: true })
     await wrapper.findAll('input')[0]?.setValue('总览')
 
-    expect(wrapper.text()).toContain('已经有同名大屏')
+    expect(wrapper.text()).toContain('已有同名大屏')
 
     await clickText(wrapper, '创建大屏')
     expect(wrapper.emitted('submit')).toHaveLength(1)
@@ -231,9 +231,9 @@ describe('同名屏与来源为空', () => {
   it('一张可复制的屏都没有时说清楚，而不是给个空下拉', async () => {
     const wrapper = mountDialog(false)
     await wrapper.setProps({ open: true, dashboardsByProject: {} })
-    await clickText(wrapper, '复制现有')
+    await clickText(wrapper, '复制大屏')
 
-    expect(wrapper.text()).toContain('还没有任何大屏可以复制')
+    expect(wrapper.text()).toContain('暂无可复制的大屏')
   })
 })
 
@@ -364,6 +364,6 @@ it('关闭预选模板后再开空白大屏不会读取上次的模板', async (
   await wrapper.setProps({ open: false, presetTemplate: null })
   await wrapper.setProps({ open: true })
   await flushPromises()
-  expect(wrapper.text()).toContain('按下面的设计尺寸开一张空屏')
+  expect(wrapper.text()).toContain('按指定设计尺寸创建空白大屏')
   expect(detail).toHaveBeenCalledTimes(1)
 })
