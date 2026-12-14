@@ -277,6 +277,29 @@ async def test_trgm_ranks_by_similarity(db_sessions: object) -> None:
     assert "字面相似" in found[0].why
 
 
+@pytest.mark.parametrize(
+    ("query", "literal", "other"),
+    [
+        ("出口温度", "出口温度", "回风温度"),
+        ("k1_tmt", "K1_TMT", "K1ATMT"),
+        ("80%!", "80%!", "802!"),
+    ],
+)
+async def test_literal_in_a_long_chunk_survives_keyword_retrieval(
+    db_sessions: Sessions, query: str, literal: str, other: str
+) -> None:
+    context = "。".join(f"第{i}项记录对应传感器读数" for i in range(60))
+    async with db_sessions() as session:
+        base, _, ids = await _base_with_chunks(
+            session, [context + other, context + literal + "需要复核"]
+        )
+        await _base_with_chunks(session, [context + literal])
+        found = await TrgmKeywordIndex().search(
+            session, KeywordQuery(base, query, 5)
+        )
+    assert [item.chunk_id for item in found] == [ids[1]]
+
+
 async def test_an_empty_query_matches_nothing(db_sessions: object) -> None:
     """⚠ 不拦的话，一次没填关键词的检索会把整个库倒出来。"""
     async with db_sessions() as session:  # pyright: ignore[reportCallIssue]

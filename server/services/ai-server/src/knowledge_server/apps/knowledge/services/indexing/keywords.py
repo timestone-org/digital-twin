@@ -1,21 +1,4 @@
-"""关键词那一路：`pg_trgm` 的 trigram 相似度。
-
-⚠ 文件叫 `keywords.py` 而不是 `keyword.py`：后者与标准库的 `keyword` 撞名，
-以本目录为工作目录跑任何脚本时都会把它顶掉，而报出来的是一串
-「circular import in collections」——与关键词检索毫无关系。
-
-⚠ **Postgres 内建分词不切中文**：`to_tsvector('simple', '热水出口温度')` 给出的
-是整串一个词，任何一次部分匹配都命不中。所以中文这一侧只能靠 trigram——
-代价是索引大，收益是「K1_TMT_HOT」这类编号也搜得到。
-
-⚠ 没有 `ILIKE` 回退档（ADR-0045）：扩展与 GIN 索引都由迁移建，装不上就整栈
-起不来。留一条只答「包不包含」、不给分数的回退档，代价是它在界面上与真检索
-长得一模一样，而排序能力已经没了。
-
-⚠ 走 `%` 操作符而不是 `similarity(...) > 阈值`：只有前者吃得上 GIN 索引。
-后者读起来更直白，但它让每次检索都全表扫描——而那时「装了 pg_trgm」与
-「没装」在速度上没有区别。
-"""
+"""用 pg_trgm GIN 索引检索原文字串和相似分块，见 ADR-0045。"""
 
 from dataclasses import dataclass
 
@@ -31,21 +14,23 @@ from knowledge_server.settings import DB_SCHEMA
 
 TRGM = "trgm"
 
-# ⚠ `similarity()` 与 `%` 都来自 pg_trgm，而它装在**本服务的 schema** 里
-# （见那份迁移）：应用连库时 `search_path` 恰好只有这个 schema，所以这里不必
-# 也不能给它们加 schema 前缀——操作符加不了前缀，函数加了反而与 `%` 不一致
+# 短词在长段落中的整体相似度可能低于 % 阈值，ILIKE 同样可用 gin_trgm_ops。
 _TRGM_SEARCH = text(
-    # 理由：拼进这段 SQL 的只有 schema 名这个常量，查询串走绑定参数
-    "SELECT c.id, similarity(c.text, :q) AS score "  # noqa: S608
+    "SELECT c.id, CASE WHEN c.text ILIKE :literal ESCAPE '!' "  # noqa: S608
+    "THEN 1.0 ELSE similarity(c.text, :q) END AS score "
     f"FROM {DB_SCHEMA}.kb_chunks c "
     f"JOIN {DB_SCHEMA}.kb_documents d ON d.id=c.document_id "
-    # ⚠ 这里的 `%` 是 pg_trgm 的相似操作符，**不是**占位符转义：
-    # SQLAlchemy 的 `text()` 不做 pyformat 转义（asyncpg 用 $n），写成 `%%`
-    # 的话传下去的就是 `%%`，而 Postgres 报的是「operator does not exist」
-    "WHERE c.base_id = :base_id AND c.text % :q "
+    "WHERE c.base_id = :base_id "
     "AND coalesce(d.source_revision_state, 'current') = 'current' "
-    "ORDER BY score DESC LIMIT :limit"
+    "AND (c.text % :q OR c.text ILIKE :literal ESCAPE '!') "
+    "ORDER BY score DESC, similarity(c.text, :q) DESC, c.id LIMIT :limit"
 )
+
+
+def _literal_pattern(query: str) -> str:
+    """按字面匹配编码中的通配符和转义符。Args: query。"""
+    escaped = query.replace("!", "!!").replace("%", "!%").replace("_", "!_")
+    return f"%{escaped}%"
 
 
 @dataclass(frozen=True)
@@ -61,12 +46,14 @@ class TrgmKeywordIndex:
 
         Args: session, query。
         """
-        if not query.text.strip():
+        needle = query.text.strip()
+        if not needle:
             return []
         found = await session.execute(
             _TRGM_SEARCH,
             {
-                "q": query.text,
+                "q": needle,
+                "literal": _literal_pattern(needle),
                 "base_id": query.base_id,
                 "limit": query.limit,
             },
