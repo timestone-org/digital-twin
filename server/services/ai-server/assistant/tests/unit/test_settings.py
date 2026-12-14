@@ -10,7 +10,7 @@ from pydantic import SecretStr, ValidationError
 
 from ai_assistant.settings import DB_SCHEMA, HTTP_PORT, Settings
 
-PLACEHOLDER = "ai-assistant-test"
+PLACEHOLDER = "assistant-test"
 
 
 def _settings(

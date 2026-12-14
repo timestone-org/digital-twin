@@ -23,7 +23,7 @@ from ai_assistant.llm.adapters.endpoint import build_env_endpoint
 from ai_assistant.settings import Settings
 from llmcore.reasoning import ReasoningChatOpenAI
 
-PLACEHOLDER = "ai-assistant-test"
+PLACEHOLDER = "assistant-test"
 
 
 def _settings(

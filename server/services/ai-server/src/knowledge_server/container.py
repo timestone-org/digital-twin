@@ -51,7 +51,7 @@ from knowledge_server.apps.speech.services.funasr import FunAsrConfig
 from knowledge_server.llm_adapters import AdapterDeps, CatalogChatAdapter
 from knowledge_server.llm_purposes import PURPOSE_RERANK
 from knowledge_server.schema import SchemaFacts
-from knowledge_server.settings import ROLE_WORKER, SERVICE_NAME, Settings
+from knowledge_server.settings import ROLE_WORKER, Settings
 from lib.cache import Cache
 from lib.db import Database, PoolProfile
 from lib.idempotency import IdempotencyStore
@@ -69,9 +69,8 @@ from llmcore.codex import CodexRewire
 from llmcore.guard import GuardedModel
 from llmcore.skills import SkillCatalog
 
-# 幂等键的命名空间。⚠ 必须带服务名：共用一个 Redis 的两个服务，同一个端点名
-# 撞上同一个幂等键时会互相返回对方的结果
-IDEMPOTENCY_NAMESPACE = SERVICE_NAME
+# 保留 Redis 命名空间，以便跨版本重放已受理的请求。
+IDEMPOTENCY_NAMESPACE = "knowledge-server"
 STREAM_READ_MARGIN_S = 2.0
 
 
@@ -143,7 +142,7 @@ class Container:
         ⚠ 消费者名带实例号：同一个组里两个消费者同名的话，`XAUTOCLAIM`
         会把对方手上还在跑的消息认领过来，于是同一份文档被两个进程一起解。
         """
-        instance = self.settings.app_instance.strip() or SERVICE_NAME
+        instance = self.settings.app_instance.strip() or self.settings.app_name
         return StreamGroup(
             stream=self.settings.ingest_stream,
             group=self.settings.ingest_group,

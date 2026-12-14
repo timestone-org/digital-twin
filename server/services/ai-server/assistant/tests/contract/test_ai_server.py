@@ -185,6 +185,9 @@ def test_entrypoint_constructs_only_the_enabled_api(
     monkeypatch.delenv("AI_APP_HTTP_PORT", raising=False)
     monkeypatch.setenv("AI_ASSISTANT_ENABLED", str(feature == "assistant"))
     monkeypatch.setenv("AI_KNOWLEDGE_ENABLED", str(feature == "knowledge"))
+    settings = settings.model_copy(
+        update={"knowledge_base_url": "http://ai-server:8009"}
+    )
     selected = (
         settings if feature == "assistant" else knowledge_settings
     ).model_copy(update={"app_role": "worker"})
@@ -201,6 +204,8 @@ def test_entrypoint_constructs_only_the_enabled_api(
             getattr(app.state, f"{feature}_container").settings.app_role
             == "api"
         )
+        if feature == "assistant":
+            assert app.state.assistant_container.knowledge is None
         client = TestClient(app)
         absent = "knowledge" if feature == "assistant" else "assistant"
         assert client.get(f"/api/v1/{feature}/health").status_code == 200

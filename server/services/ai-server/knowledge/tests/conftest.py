@@ -42,7 +42,7 @@ HeaderFactory = Callable[..., dict[str, str]]
 @pytest.fixture(scope="session", autouse=True)
 def _logging() -> None:
     configure_logging(
-        service="knowledge-server",
+        service="ai-server",
         role="test",
         instance="test",
         log_format="text",

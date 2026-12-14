@@ -1,4 +1,4 @@
-"""ai-assistant 的配置。继承 lib 的基类，只加本服务字段。
+"""AI 服务的助手模块配置。
 
 变量名 = `ASSISTANT_<组>_<键>`。密钥类一律无默认值——缺失即拒绝启动。
 """
@@ -14,11 +14,11 @@ from ai_assistant.mcp_settings import parse_write_policies
 from lib.config import HttpAppSettings, PostgresSettings, RedisSettings
 from llmcore import ChatEndpoint, EmbeddingEndpoint
 
-SERVICE_NAME = "ai-assistant"
+SERVICE_NAME = "ai-server"
 API_PREFIX = "/api/v1/assistant"
 INTERNAL_PREFIX = "/internal/v1/assistant"
 DB_SCHEMA = "assistant"
-HTTP_PORT = 8006
+HTTP_PORT = 8009
 
 # 一个回合最多走几步。到顶就停下并如实告诉用户，而不是继续烧钱：模型绕进死循环
 # 时每一步看起来都合理，只有总步数能拦住它

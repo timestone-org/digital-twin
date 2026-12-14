@@ -11,7 +11,7 @@ from ai_assistant.container import build_container
 from ai_assistant.settings import Settings
 from ai_assistant.upstream import DelegatedIdentity
 
-PLACEHOLDER = "ai-assistant-test"
+PLACEHOLDER = "assistant-test"
 
 
 def _settings(**overrides: object) -> Settings:

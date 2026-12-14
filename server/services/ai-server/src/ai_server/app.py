@@ -29,14 +29,7 @@ def build_app(
     """装配 HTTP 应用。Args: settings, assistant, knowledge。"""
     _configure(settings)
     model_clients = ModelClientsFactory()
-    assistant_container = (
-        build_assistant(
-            assistant.model_copy(update={"app_role": "api"}),
-            model_clients=model_clients,
-        )
-        if assistant is not None
-        else None
-    )
+    assistant_container = _assistant(assistant, knowledge, model_clients)
     knowledge_container = (
         build_knowledge(
             knowledge.model_copy(update={"app_role": "api"}),
@@ -68,6 +61,23 @@ def build_app(
     app.state.catalog_container = catalog
     model_clients.bind_catalog(app)
     return app
+
+
+def _assistant(
+    settings: AssistantSettings | None,
+    knowledge: KnowledgeSettings | None,
+    clients: ModelClientsFactory,
+) -> Assistant | None:
+    """知识库停用时不创建读客户端。Args: settings, knowledge, clients。"""
+    if settings is None:
+        return None
+    url = settings.knowledge_base_url if knowledge is not None else ""
+    return build_assistant(
+        settings.model_copy(
+            update={"app_role": "api", "knowledge_base_url": url}
+        ),
+        model_clients=clients,
+    )
 
 
 def _service_probes(surfaces: list[ApiSurface]) -> tuple[ReadinessProbe, ...]:

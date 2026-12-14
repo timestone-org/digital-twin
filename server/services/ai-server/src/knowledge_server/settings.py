@@ -1,4 +1,4 @@
-"""knowledge-server 的配置。继承 lib 的基类，只加本服务字段。
+"""AI 服务的知识库模块配置。
 
 变量名 = `KNOWLEDGE_<组>_<键>`。密钥类一律无默认值——缺失即拒绝启动。
 """
@@ -13,7 +13,7 @@ from lib.config import HttpAppSettings, PostgresSettings, RedisSettings
 from lib.objectstore import ObjectStoreSettings
 from llmcore import ChatEndpoint, EmbeddingEndpoint
 
-SERVICE_NAME = "knowledge-server"
+SERVICE_NAME = "ai-server"
 API_PREFIX = "/api/v1/knowledge"
 INTERNAL_PREFIX = "/internal/v1/knowledge"
 DB_SCHEMA = "knowledge"

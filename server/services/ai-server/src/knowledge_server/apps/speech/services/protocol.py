@@ -1,4 +1,4 @@
-"""浏览器 ↔ knowledge-server 之间语音输入的消息契约：常量、帧的形状、关闭码。
+"""浏览器与 AI 服务 之间语音输入的消息契约：常量、帧的形状、关闭码。
 
 ⚠ 这里是**唯一真源**：前端 `features/speech/protocol.ts` 复述一份，由
 `web/app/tests/contract/speech-protocol.contract.spec.ts` 按路径读本文件逐字

@@ -53,7 +53,7 @@ class ProviderDeps:
     # 长期记忆的仓储与嵌入档
     sessions: SessionFactory | None = None
     embedder: EmbeddingAdapter | None = None
-    # 知识库的读侧；不给即这一路缺席（这套部署没起 knowledge-server）
+    # 知识库模块的只读客户端
     knowledge: KnowledgeClient | None = None
     # 技能目录；不给即只有内建那一份
     skills: SkillCatalog | None = None

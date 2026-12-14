@@ -22,7 +22,7 @@ from ai_assistant.llm.breakers import BreakerBook
 from ai_assistant.llm.codex import CodexRewire
 from ai_assistant.llm.logins import PlatformLogins
 from ai_assistant.llm.workflow import build_workflow_model
-from ai_assistant.settings import SERVICE_NAME, Settings
+from ai_assistant.settings import Settings
 from ai_assistant.upstream import (
     AuthClient,
     DelegatedIdentity,
@@ -39,9 +39,8 @@ from lib.idempotency import IdempotencyStore
 from lib.resilience import CircuitBreaker
 from llmcore import CatalogCache
 
-# 幂等键的命名空间。⚠ 必须带服务名：共用一个 Redis 的两个服务，同一个端点名
-# 撞上同一个幂等键时会互相返回对方的结果
-IDEMPOTENCY_NAMESPACE = SERVICE_NAME
+# 保留 Redis 命名空间，以便跨版本重放已受理的请求。
+IDEMPOTENCY_NAMESPACE = "ai-assistant"
 
 
 @dataclass(frozen=True)

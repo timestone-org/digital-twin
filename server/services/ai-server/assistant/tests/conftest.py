@@ -30,7 +30,7 @@ from lib.utils.timeutils import utcnow
 HEADER_TTL_S = 900
 FULL_CODES = (ASSISTANT_USE,)
 # 占位取值：本层用例一个都不连
-PLACEHOLDER = "ai-assistant-test"
+PLACEHOLDER = "assistant-test"
 
 HeaderFactory = Callable[..., dict[str, str]]
 
@@ -38,7 +38,7 @@ HeaderFactory = Callable[..., dict[str, str]]
 @pytest.fixture(scope="session", autouse=True)
 def _logging() -> None:
     configure_logging(
-        service="ai-assistant", role="test", instance="test", log_format="text"
+        service="ai-server", role="test", instance="test", log_format="text"
     )
 
 

@@ -104,7 +104,7 @@ def db_settings(settings: Settings) -> Settings:
     try:
         loaded = load_settings(Settings)
     except Exception as error:
-        pytest.skip(f"ai-assistant 配置不完整：{error}")
+        pytest.skip(f"助手模块配置不完整：{error}")
     return loaded.model_copy(
         update={
             "edge_signing_secret": settings.edge_signing_secret,

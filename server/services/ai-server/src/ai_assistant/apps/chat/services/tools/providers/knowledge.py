@@ -139,7 +139,7 @@ class KnowledgeTools:
     def _upstream(self) -> KnowledgeClient:
         if self.client is None:
             raise UnknownTool(
-                "这套部署没有接知识库：编排里没起 knowledge-server"
+                "这套部署没有接知识库，请检查知识库模块和工具配置"
             )
         return self.client
 

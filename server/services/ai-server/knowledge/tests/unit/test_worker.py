@@ -170,7 +170,7 @@ def test_ingest_consumers_are_unique_even_when_instance_is_blank(
 
     first_name = first.ingest_group().consumer
     second_name = second.ingest_group().consumer
-    assert first_name.startswith("knowledge-server:")
+    assert first_name.startswith("ai-server:")
     assert first_name != second_name
 
 

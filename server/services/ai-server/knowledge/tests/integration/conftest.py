@@ -167,7 +167,7 @@ def db_settings(settings: Settings) -> Settings:
     try:
         loaded = load_settings(Settings)
     except Exception as error:
-        pytest.skip(f"knowledge-server 配置不完整：{error}")
+        pytest.skip(f"知识库模块配置不完整：{error}")
     return loaded.model_copy(
         update={
             "edge_signing_secret": settings.edge_signing_secret,
