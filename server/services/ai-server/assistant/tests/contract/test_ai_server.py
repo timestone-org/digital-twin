@@ -2,6 +2,7 @@
 
 import json
 import re
+import uuid
 from pathlib import Path
 from unittest.mock import AsyncMock
 
@@ -17,6 +18,8 @@ from ai_assistant.apps.chat.catalog import ASSISTANT_USE
 from ai_assistant.settings import Settings as AssistantSettings
 from ai_server import __main__ as entrypoint
 from ai_server.app import build_app
+from ai_server.apps.runtime_params import services as runtime_services
+from ai_server.apps.runtime_params.schemas import Changes, Override
 from ai_server.settings import Settings
 from knowledge_server import app as knowledge_app
 from knowledge_server.apps.speech.services.protocol import (
@@ -27,7 +30,10 @@ from knowledge_server.apps.speech.services.protocol import (
 )
 from knowledge_server.catalog import KNOWLEDGE_USE
 from knowledge_server.settings import Settings as KnowledgeSettings
+from lib.auth import CallerContext
+from lib.errors import ValidationFailed
 from lib.lifespan import LifespanRunner
+from lib.utils.timeutils import utcnow
 from lib.web import ReadinessProbe
 from llmcore.catalog import EMPTY_CATALOG
 from llmcore.catalog_client import CatalogClient
@@ -211,6 +217,7 @@ def test_entrypoint_constructs_only_the_enabled_api(
         assert client.get(f"/api/v1/{feature}/health").status_code == 200
         assert client.get(f"/api/v1/{absent}/health").status_code == 404
 
+    monkeypatch.setattr(entrypoint, "configured", lambda defaults: defaults)
     monkeypatch.setattr(entrypoint, "load_settings_or_exit", load)
     monkeypatch.setattr(entrypoint, "serve_http", serve)
     entrypoint.main()
@@ -228,6 +235,7 @@ def test_worker_uses_the_same_entrypoint_without_loading_assistant(
         assert factory is KnowledgeSettings
         return knowledge_settings
 
+    monkeypatch.setattr(entrypoint, "configured", lambda defaults: defaults)
     monkeypatch.setattr(entrypoint, "load_settings_or_exit", load)
     monkeypatch.setattr(entrypoint, "run_worker", worker)
     entrypoint.main()
@@ -306,3 +314,90 @@ def test_all_public_ai_operations_are_blocked_by_no_ai_gateway(
         if not any(re.search(pat, path) for pat in patterns)
     }
     assert not missing
+
+
+def test_assistant_timeout_follow_and_explicit_pinning(
+    settings: AssistantSettings,
+) -> None:
+    """视觉/嵌入时限以 0 表示跟随对话时限，显式设置原默认值不被静默丢弃。"""
+    high_default = settings.model_copy(update={"model_timeout_s": 900.0})
+    items = {
+        item.key: item for item in runtime_services.describe(high_default, {})
+    }
+    assert items["vision_timeout_s"].default_value == 0.0
+    assert items["embedding_timeout_s"].default_value == 0.0
+    assert (
+        items["embedding_timeout_s"].value
+        <= items["embedding_timeout_s"].maximum
+    )
+
+    now = utcnow()
+    stored = {
+        "model_timeout_s": Override(
+            value=300.0, previous=120.0, actor="u1", username="alice", time=now
+        ),
+        "vision_timeout_s": Override(
+            value=120.0, previous=0.0, actor="u1", username="alice", time=now
+        ),
+    }
+    applied = runtime_services._apply(settings, stored)
+    assert applied.model_timeout_s == 300.0
+    assert applied.vision_timeout_s == 120.0
+    assert applied.embedding_timeout_s is None
+
+    cleared = runtime_services._apply(
+        settings.model_copy(update={"vision_timeout_s": 45.0}),
+        {
+            "vision_timeout_s": Override(
+                value=0.0, previous=45.0, actor="u1", username="alice", time=now
+            )
+        },
+    )
+    assert cleared.vision_timeout_s is None
+
+
+def test_runtime_params_validation_actor_guard_and_rfc3339(
+    settings: AssistantSettings, knowledge_settings: KnowledgeSettings
+) -> None:
+    """v1 签名不把 UUID 当用户名、非法取值带字段错误、时间序列化为 .000Z。"""
+    uid = uuid.uuid4()
+    v1 = CallerContext(
+        user_id=uid, username=str(uid), role="admin", permissions=frozenset()
+    )
+    v2 = CallerContext(
+        user_id=uid, username="operator", role="admin", permissions=frozenset()
+    )
+    assert runtime_services._account_name(v1, str(uid)) is None
+    assert runtime_services._account_name(v2, str(uid)) == "operator"
+
+    with pytest.raises(ValidationFailed) as zero_tail:
+        runtime_services.validate_changes(
+            knowledge_settings, Changes(values={"asr_tail_silence_s": 0.0})
+        )
+    assert zero_tail.value.details[0].field == "values.asr_tail_silence_s"
+
+    now = utcnow()
+    with pytest.raises(ValidationFailed) as wide_chunk:
+        runtime_services._apply(
+            knowledge_settings,
+            {
+                "chunk_min_tokens": Override(
+                    value=600, previous=80, actor="u1", username=None, time=now
+                )
+            },
+        )
+    assert wide_chunk.value.details[0].field == "values.chunk_min_tokens"
+
+    stored = {
+        "model_timeout_s": Override(
+            value=300.0, previous=120.0, actor="u1", username="alice", time=now
+        )
+    }
+    model_item = next(
+        i
+        for i in runtime_services.describe(settings, stored)
+        if i.key == "model_timeout_s"
+    )
+    ts = model_item.model_dump(mode="json")["updated_at"]
+    assert isinstance(ts, str)
+    assert re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z", ts)

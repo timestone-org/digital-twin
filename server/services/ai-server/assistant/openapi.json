@@ -495,6 +495,55 @@
         "title": "ApiResponse[WorkflowProposalOut]",
         "type": "object"
       },
+      "ApiResponse_list_Item__": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/Item"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data"
+          },
+          "details": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/FieldErrorOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Details"
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          },
+          "trace_id": {
+            "default": "",
+            "title": "Trace Id",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[list[Item]]",
+        "type": "object"
+      },
       "AttachmentParseIn": {
         "additionalProperties": false,
         "description": "要解析的那个文件。",
@@ -589,6 +638,39 @@
         "title": "CapabilityOut",
         "type": "object"
       },
+      "Changes": {
+        "additionalProperties": false,
+        "description": "运行参数写请求体。",
+        "properties": {
+          "values": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string"
+                }
+              ]
+            },
+            "maxProperties": 64,
+            "minProperties": 1,
+            "title": "Values",
+            "type": "object"
+          }
+        },
+        "required": [
+          "values"
+        ],
+        "title": "Changes",
+        "type": "object"
+      },
       "FieldErrorOut": {
         "description": "字段级校验错误的对外形状。",
         "properties": {
@@ -624,6 +706,189 @@
           }
         },
         "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "Item": {
+        "description": "单项运行参数对外形态（与前端 RuntimeParamItemWire 对齐）。",
+        "properties": {
+          "danger": {
+            "title": "Danger",
+            "type": "null"
+          },
+          "default_value": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Default Value"
+          },
+          "env_name": {
+            "title": "Env Name",
+            "type": "string"
+          },
+          "hint": {
+            "title": "Hint",
+            "type": "string"
+          },
+          "is_overridden": {
+            "title": "Is Overridden",
+            "type": "boolean"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "int",
+              "float",
+              "switch",
+              "text"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "maximum": {
+            "title": "Maximum",
+            "type": "number"
+          },
+          "minimum": {
+            "title": "Minimum",
+            "type": "number"
+          },
+          "previous_value": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Value"
+          },
+          "section": {
+            "enum": [
+              "assistant",
+              "knowledge"
+            ],
+            "title": "Section",
+            "type": "string"
+          },
+          "step": {
+            "title": "Step",
+            "type": "number"
+          },
+          "tier": {
+            "const": "restart",
+            "default": "restart",
+            "title": "Tier",
+            "type": "string"
+          },
+          "unit": {
+            "title": "Unit",
+            "type": "string"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          },
+          "updated_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated By"
+          },
+          "updated_by_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated By Name"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Value"
+          },
+          "write_code": {
+            "title": "Write Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "section",
+          "key",
+          "label",
+          "hint",
+          "unit",
+          "minimum",
+          "maximum",
+          "step",
+          "kind",
+          "env_name",
+          "write_code",
+          "default_value",
+          "value",
+          "previous_value",
+          "is_overridden",
+          "updated_by",
+          "updated_by_name",
+          "updated_at"
+        ],
+        "title": "Item",
         "type": "object"
       },
       "JsonValue": {},
@@ -1827,6 +2092,92 @@
         "summary": "就绪探针",
         "tags": [
           "probe"
+        ]
+      }
+    },
+    "/api/v1/assistant/runtime-params": {
+      "get": {
+        "description": "读取助手运行参数目录与当前覆盖。",
+        "operationId": "read_assistant_params_api_v1_assistant_runtime_params_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_list_Item__"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Read Assistant Params",
+        "tags": [
+          "runtime-params"
+        ]
+      }
+    },
+    "/api/v1/assistant/runtime-params/assistant": {
+      "put": {
+        "description": "修改助手运行参数。",
+        "operationId": "write_assistant_params_api_v1_assistant_runtime_params_assistant_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Changes"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_list_Item__"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Write Assistant Params",
+        "tags": [
+          "runtime-params"
+        ]
+      }
+    },
+    "/api/v1/assistant/runtime-params/assistant:reset": {
+      "post": {
+        "description": "恢复助手运行参数默认。",
+        "operationId": "reset_assistant_params_api_v1_assistant_runtime_params_assistant_reset_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_list_Item__"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Reset Assistant Params",
+        "tags": [
+          "runtime-params"
         ]
       }
     },
