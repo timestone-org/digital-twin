@@ -41,8 +41,8 @@ from collector_server.apps.collect.drivers.opcua.pki import (
     CERTIFICATE_FILE,
     MIN_RSA_BITS,
     PRIVATE_KEY_FILE,
-    ensure_identity_directory,
     existing_identity_directory,
+    require_identity_directory,
 )
 from collectwire.opcua import (
     CERTIFICATE_DER_OPTION,
@@ -103,7 +103,8 @@ def validate_pki_directory(directory: Path) -> None:
     """启动时核验现有身份或首次签发所需的目录权限。Args: directory。"""
     existing = existing_identity_directory(directory)
     if existing is not None:
-        _read_identity(existing)
+        # ⚠ 过期的自签身份仍须允许进入管理页面换证，建连始终校验有效期。
+        _read_identity(existing, should_check_dates=existing == directory)
     elif not os.access(directory, os.W_OK | os.X_OK):
         raise UnsupportedSecurity(
             "COLLECT_OPCUA_PKI_DIR 不可写，请挂载配对的 "
@@ -112,19 +113,23 @@ def validate_pki_directory(directory: Path) -> None:
 
 
 def load_identity(directory: Path | None) -> ClientIdentity:
-    """复用部署身份或首次生成，始终从磁盘回读校验。Args: directory。"""
-    return _read_identity(ensure_identity_directory(directory))
+    """仅加载采集器已配置的身份。Args: directory。"""
+    return _read_identity(require_identity_directory(directory))
 
 
-def _read_identity(directory: Path) -> ClientIdentity:
-    """校验采集器应用证书与私钥。Args: directory。"""
+def _read_identity(
+    directory: Path, *, should_check_dates: bool = True
+) -> ClientIdentity:
+    """校验采集器应用证书与私钥。Args: directory, should_check_dates。"""
     certificate = _read(
         directory / CERTIFICATE_FILE, "采集器应用证书 client.der"
     )
     private_key = _read(
         directory / PRIVATE_KEY_FILE, "采集器应用私钥 client.key.pem"
     )
-    parsed = _certificate(certificate, "采集器应用证书")
+    parsed = _certificate(
+        certificate, "采集器应用证书", should_check_dates=should_check_dates
+    )
     uris = _san(parsed).get_values_for_type(x509.UniformResourceIdentifier)
     if len(uris) != 1 or not uris[0]:
         raise UnsupportedSecurity("采集器应用证书须含一个 Application URI")
@@ -156,14 +161,16 @@ def _read(path: Path, description: str) -> bytes:
         ) from None
 
 
-def _certificate(data: bytes, description: str) -> x509.Certificate:
+def _certificate(
+    data: bytes, description: str, *, should_check_dates: bool = True
+) -> x509.Certificate:
     try:
         certificate = x509.load_der_x509_certificate(data)
     except ValueError:
         raise UnsupportedSecurity(
             f"{description}须为单张 DER 格式的应用证书"
         ) from None
-    if (
+    if should_check_dates and (
         not certificate.not_valid_before_utc
         <= datetime.now(UTC)
         <= certificate.not_valid_after_utc

@@ -7,6 +7,7 @@ from collectwire.opcua import (
     MAX_CERTIFICATE_BASE64_CHARS,
     CertificateDiscoveryIn,
     CertificateDiscoveryOut,
+    ClientCertificateIssue,
     ClientCertificateReply,
 )
 
@@ -76,7 +77,39 @@ def test_a_preview_rejects_invalid_fields(key: str, value: str) -> None:
 
 def test_client_certificate_must_explicitly_report_absence() -> None:
     empty = ClientCertificateReply(certificate_der=None)
-    assert empty.model_dump() == {"certificate_der": None}
+    assert empty.model_dump(exclude_unset=True) == {"certificate_der": None}
+    assert not empty.can_replace
     for data in ({}, {"certificate_der": ""}, {"certificate_der": "!"}):
         with pytest.raises(ValidationError):
             ClientCertificateReply.model_validate(data)
+
+
+@pytest.mark.parametrize(
+    ("fingerprint", "confirmation"),
+    [(None, True), ("a" * 64, False), ("wrong", True), ("a" * 64, 1)],
+)
+def test_issue_distinguishes_creation_from_confirmed_rotation(
+    fingerprint: str | None, confirmation: object
+) -> None:
+    with pytest.raises(ValidationError):
+        ClientCertificateIssue.model_validate(
+            {
+                "actor_id": "0192f000-0000-7000-8000-000000000001",
+                "expected_sha256": fingerprint,
+                "confirmed": confirmation,
+            }
+        )
+
+
+@pytest.mark.parametrize("expected", [None, "a" * 64])
+def test_creation_and_confirmed_rotation_are_distinct(
+    expected: str | None,
+) -> None:
+    request = ClientCertificateIssue.model_validate(
+        {
+            "actor_id": "0192f000-0000-7000-8000-000000000001",
+            "expected_sha256": expected,
+            "confirmed": expected is not None,
+        }
+    )
+    assert request.expected_sha256 == expected

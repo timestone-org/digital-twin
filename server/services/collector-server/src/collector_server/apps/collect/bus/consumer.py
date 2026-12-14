@@ -30,6 +30,9 @@ from collector_server.apps.collect.drivers.opcua.discovery import (
     discover_certificate,
 )
 from collector_server.apps.collect.drivers.opcua.pki import (
+    CertificateChanged,
+    ExternalCertificate,
+    issue_client_certificate,
     read_client_certificate,
 )
 from collector_server.apps.collect.errors import (
@@ -66,9 +69,10 @@ from collectwire import (
 )
 from collectwire.commands import (
     ACTION_DISCOVER_CERTIFICATE,
+    ACTION_ISSUE_CLIENT_CERTIFICATE,
     ACTION_READ_CLIENT_CERTIFICATE,
 )
-from collectwire.opcua import CertificateDiscoveryIn
+from collectwire.opcua import CertificateDiscoveryIn, ClientCertificateIssue
 from lib.logging import (
     bind_log_context,
     get_logger,
@@ -87,6 +91,7 @@ SUPPORTED_ACTIONS = (
     ACTION_BROWSE_SUBTREE,
     ACTION_DISCOVER_CERTIFICATE,
     ACTION_READ_CLIENT_CERTIFICATE,
+    ACTION_ISSUE_CLIENT_CERTIFICATE,
     ACTION_READ,
     ACTION_WRITE,
 )
@@ -99,6 +104,8 @@ _EXPECTED_REASONS = (
     REASON_BROWSE_CONTINUATION_INVALID,
     REASON_BROWSE_PAGE_TOO_LARGE,
     CertificateDiscoveryFailed.reason,
+    CertificateChanged.reason,
+    ExternalCertificate.reason,
     REASON_DRIVER_NOT_CONNECTED,
     REASON_POINT_NOT_LOADED,
     REASON_UNKNOWN_ACTION,
@@ -129,6 +136,8 @@ class CommandRequest(BaseModel):
     action: str
     source_id: UUID | None = None
     certificate_discovery: CertificateDiscoveryIn | None = None
+    client_certificate_issue: ClientCertificateIssue | None = None
+    should_include_certificate_access: bool = False
     deadline_ms: int
     # 浏览用；None 表示从根开始
     parent: str | None = None
@@ -149,12 +158,19 @@ class CommandRequest(BaseModel):
         if self.action == ACTION_DISCOVER_CERTIFICATE:
             if self.certificate_discovery is None:
                 raise ValueError("证书发现缺少 Endpoint")
-        elif self.action == ACTION_READ_CLIENT_CERTIFICATE:
+        elif self.action in (
+            ACTION_READ_CLIENT_CERTIFICATE,
+            ACTION_ISSUE_CLIENT_CERTIFICATE,
+        ):
             if (
                 self.source_id is not None
                 or self.certificate_discovery is not None
             ):
-                raise ValueError("客户端证书读取不接受数据源或端点")
+                raise ValueError("客户端证书操作不接受数据源或端点")
+            if (self.action == ACTION_ISSUE_CLIENT_CERTIFICATE) != (
+                self.client_certificate_issue is not None
+            ):
+                raise ValueError("客户端证书操作与签发参数不一致")
         elif self.source_id is None:
             raise ValueError("会话动作缺少数据源")
         return self
@@ -301,6 +317,24 @@ class CommandConsumer:
             ttl_s=self._reply_ttl_s,
         )
 
+    async def _certificate(self, request: CommandRequest) -> dict[str, Any]:
+        """签发或读取证书，兼容只识别公钥字段的旧配置面。Args: request。"""
+        issue = request.client_certificate_issue
+        if (
+            request.action == ACTION_ISSUE_CLIENT_CERTIFICATE
+            and issue is not None
+        ):
+            issued = await asyncio.to_thread(
+                issue_client_certificate, self._opcua_pki_dir, issue
+            )
+            return issued.model_dump()
+        reply = await asyncio.to_thread(
+            read_client_certificate, self._opcua_pki_dir
+        )
+        if request.should_include_certificate_access:
+            return reply.model_dump()
+        return {"certificate_der": reply.certificate_der}
+
     async def _dispatch(self, request: CommandRequest) -> dict[str, Any]:
         """按动作分派。
 
@@ -314,11 +348,11 @@ class CommandConsumer:
                 request.certificate_discovery
             )
             return certificate.model_dump()
-        if request.action == ACTION_READ_CLIENT_CERTIFICATE:
-            reply = await asyncio.to_thread(
-                read_client_certificate, self._opcua_pki_dir
-            )
-            return reply.model_dump()
+        if request.action in (
+            ACTION_READ_CLIENT_CERTIFICATE,
+            ACTION_ISSUE_CLIENT_CERTIFICATE,
+        ):
+            return await self._certificate(request)
         if request.source_id is None:
             raise UnknownAction("请求缺少数据源")
         driver = self._driver_of(request.source_id)
