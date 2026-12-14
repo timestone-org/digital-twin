@@ -61,6 +61,21 @@ EXPECTED: tuple[tuple[str, str, frozenset[str]], ...] = (
         "DELETE",
         frozenset({catalog.OPCUA_MANAGE}),
     ),
+    (
+        f"{OPCUA_PREFIX}/runtime-params",
+        "GET",
+        frozenset({catalog.OPCUA_VIEW}),
+    ),
+    (
+        f"{OPCUA_PREFIX}/runtime-params/opcua",
+        "PUT",
+        frozenset({catalog.OPCUA_MANAGE}),
+    ),
+    (
+        f"{OPCUA_PREFIX}/runtime-params/opcua:reset",
+        "POST",
+        frozenset({catalog.OPCUA_MANAGE}),
+    ),
 )
 
 
@@ -120,3 +135,15 @@ def test_write_value_is_not_swallowed_by_the_read_rule() -> None:
     assert rule is not None
     assert rule.path_pattern.endswith(":write")
     assert rule.permission_codes == frozenset({catalog.OPCUA_OPERATE})
+
+
+def test_a_viewer_cannot_modify_runtime_params() -> None:
+    """只读角色只能查看 OPC UA 推送参数，不能修改或重置。"""
+    viewer = frozenset(catalog.ROLES[1].codes)
+    for method, path in (
+        ("PUT", f"{OPCUA_PREFIX}/runtime-params/opcua"),
+        ("POST", f"{OPCUA_PREFIX}/runtime-params/opcua:reset"),
+    ):
+        rule = find_rule(catalog_rule_views(), path=path, method=method)
+        assert rule is not None
+        assert not rule.permission_codes <= viewer

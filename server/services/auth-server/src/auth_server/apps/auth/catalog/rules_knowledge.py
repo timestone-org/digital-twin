@@ -18,6 +18,13 @@ from auth_server.apps.auth.catalog.specs import RouteRuleSpec
 _K = "/api/v1/knowledge"
 
 KNOWLEDGE_RULES: tuple[RouteRuleSpec, ...] = (
+    RouteRuleSpec(
+        f"{_K}/runtime-params*",
+        "*",
+        codes=(KNOWLEDGE_MANAGE,),
+        priority=910,
+        description="管理业务与模型运行参数",
+    ),
     RouteRuleSpec(f"{_K}/health", "GET", priority=999, description="存活探针"),
     RouteRuleSpec(f"{_K}/ready", "GET", priority=999, description="就绪探针"),
     RouteRuleSpec(f"{_K}/docs", "GET", priority=998, description="文档"),

@@ -15,6 +15,13 @@ from auth_server.apps.auth.catalog.specs import RouteRuleSpec
 _A = "/api/v1/assistant"
 
 ASSISTANT_RULES: tuple[RouteRuleSpec, ...] = (
+    RouteRuleSpec(
+        f"{_A}/runtime-params*",
+        "*",
+        codes=(ASSISTANT_MANAGE,),
+        priority=910,
+        description="管理业务与模型运行参数",
+    ),
     RouteRuleSpec(f"{_A}/health", "GET", priority=999, description="存活探针"),
     RouteRuleSpec(f"{_A}/ready", "GET", priority=999, description="就绪探针"),
     RouteRuleSpec(f"{_A}/docs", "GET", priority=998, description="文档"),

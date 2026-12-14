@@ -14,6 +14,20 @@ from auth_server.apps.auth.catalog.specs import RouteRuleSpec
 _O = "/api/v1/opcua"
 
 OPCUA_RULES: tuple[RouteRuleSpec, ...] = (
+    RouteRuleSpec(
+        f"{_O}/runtime-params*",
+        "GET",
+        codes=(OPCUA_VIEW,),
+        priority=975,
+        description="读取推送参数",
+    ),
+    RouteRuleSpec(
+        f"{_O}/runtime-params*",
+        "*",
+        codes=(OPCUA_MANAGE,),
+        priority=974,
+        description="管理推送参数",
+    ),
     RouteRuleSpec(f"{_O}/health", "GET", priority=999, description="存活探针"),
     RouteRuleSpec(f"{_O}/ready", "GET", priority=999, description="就绪探针"),
     RouteRuleSpec(f"{_O}/docs", "GET", priority=998, description="文档"),
