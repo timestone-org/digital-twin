@@ -223,6 +223,17 @@ MinIO 与客户端由 `docker/minio/Dockerfile` 构建，不依赖 `minio/minio`
 无 AI 网关会提前对助手、知识库和模型供应商目录 API 返回 HTTP 404，业务接口仍走原有路由。
 内置 PostgreSQL 的就绪探针连接容器内 TCP 端口，等待初始化进程结束后数据库接受 TCP 连接。
 
+无 AI 网关同时拦截 `/api/v1/ai` 及其子路径，并通过 `disable-ai-page.conf` 在 SPA
+页面中添加禁用标记。使用宿主机静态资源覆盖时，需要使用支持该标记的前端版本。
+构建开关或网关任一处禁用，助手、工作流建议、知识库、模型管理和智能检索开关均隐藏。
+系统鉴权与已有权限记录保持不变。
+
+平台所有角色的 `PLATFORM_AI_BASE_URL` 固定为 `null`，不会注册语义索引任务。
+点位选择器保留名称、编码、描述、单位、来源与协议的关键词查找，精确编码优先。
+只有已配置 AI 服务但模型缺失或异常的站点才显示语义降级提醒。
+在仓库根运行 `bash scripts/ai-harness.sh --no-ai` 可用独立空库检查这些约定。
+详见[统一服务的回归说明](../docs/AI_SERVICE_CONSOLIDATION_PLAN.md#回归-harness)。
+
 现有平台启动配置仍要求 `ACSOURCE_HOST/USER/PASSWORD/DB`，须填写现场只读 EMS
 连接；本编排不部署 EMS。该系统暂时不可达时，仅相关空调数据查询不可用，其他业务
 照常启动。内置数据库、Redis、MinIO 的连接地址按专用模板填写，不沿用外部部署地址。

@@ -1122,6 +1122,19 @@ New-NetFirewallRule -DisplayName 'DigitalTwin OPC UA' -Direction Inbound `
 
 ## 8. edge-gateway：Windows 版 nginx
 
+### 无 AI 站点
+
+Windows 按站点决定是否启用 AI。无 AI 部署不注册 `dt-ai` 和 `dt-ai-worker`，
+迁移时跳过助手、知识库两条链，将平台配置里的 `PLATFORM_AI_BASE_URL` 设为 `null`。
+在 PowerShell 中设置 `$env:VITE_AI_ENABLED='false'` 后构建前端。在 nginx 配置目录
+为该站点准备 `dt-edge/` 和 `dt-edge/pages/` 两个目录，分别放入仓库中的
+[接口禁用规则](../docker/nginx/disable-ai.conf) 与
+[静态页开关](../docker/nginx/disable-ai-page.conf)。
+多个站点共用 nginx 时，按站点改写模板里的两条 include 目录，避免影响其他站点。
+启用 AI 的站点不加载这两个文件。请用包含 `http_sub_module` 的 nginx，
+执行 `nginx -t` 成功后再重载。检查 `/ai/login` 返回的页面中有 `dt-ai-enabled`
+禁用标记，`/api/v1/ai/ready` 返回 JSON 404，按编码与描述搜索仍能选点。
+
 ### 8.1 与仓库模板的差异
 
 权威模板是 [`docker/nginx/nginx.conf.template`](../docker/nginx/nginx.conf.template)。

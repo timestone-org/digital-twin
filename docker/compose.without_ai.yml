@@ -659,6 +659,7 @@ services:
       - ./nginx/proxy-common.conf:/etc/nginx/conf.d/proxy-common.conf:ro
       - ./nginx/auth-inject.conf:/etc/nginx/conf.d/auth-inject.conf:ro
       - ./nginx/disable-ai.conf:/etc/nginx/dt-edge/disable-ai.conf:ro
+      - ./nginx/disable-ai-page.conf:/etc/nginx/dt-edge/pages/disable-ai-page.conf:ro
     healthcheck:
       test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1/api/v1/auth/health']
       interval: 10s

@@ -731,6 +731,7 @@ map $host $hierarchy_upstream { default 'hierarchy-server:8010'; }
     }
 
     location /ai/ {
+      include /etc/nginx/dt-edge/pages/*.conf;
       rewrite ^/ai/(.*)$ /$1 break;
       root /usr/share/nginx/html;
       # 普通页防外域点击劫持；带 token 的嵌入入口有意允许外域 frame。
