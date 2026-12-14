@@ -138,6 +138,31 @@ describe('知识库的窄化', () => {
     expect(() => toCapability({ is_embedding_enabled: true })).toThrow(/索引档/)
   })
 
+  it('实时卡片上限仅保留正整数，0 或非法值不透传', () => {
+    const base = {
+      is_embedding_enabled: true,
+      is_model_enabled: true,
+      is_asr_enabled: false,
+      index: { vector: 'pgvector', keyword: 'trgm', reason: '' },
+    }
+    expect(
+      toCapability({ ...base, chat_max_active_live_cards: 12 })
+        .chatMaxActiveLiveCards,
+    ).toBe(12)
+    expect(
+      toCapability({ ...base, chat_max_active_live_cards: 0 })
+        .chatMaxActiveLiveCards,
+    ).toBeUndefined()
+    expect(
+      toCapability({ ...base, chat_max_active_live_cards: -3 })
+        .chatMaxActiveLiveCards,
+    ).toBeUndefined()
+    expect(
+      toCapability({ ...base, chat_max_active_live_cards: 2.5 })
+        .chatMaxActiveLiveCards,
+    ).toBeUndefined()
+  })
+
   it('来源的没同步过与失败原因分开表达', () => {
     const made = toSource({ id: 's1', base_id: 'b1', kind: 'platform' })
 

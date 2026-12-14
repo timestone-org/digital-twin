@@ -37,6 +37,7 @@ const props = defineProps<{
   starters: readonly string[]
   /** 这套部署接了语音识别：输入区多一枚麦克风键。 */
   speechEnabled: boolean
+  liveCardLimit?: number | undefined
   /** 范围选择器能选的库。 */
   bases: readonly KnowledgeBase[]
   /** 这次对话的检索范围；null = 全部知识库。 */
@@ -47,12 +48,18 @@ const sources = createLiveSources()
 provide(LIVE_SOURCES, sources)
 onScopeDispose(sources.dispose)
 const cardRows = computed(() => liveCardRows(props.chat.entries.value))
+const effectiveLiveCardLimit = computed(() =>
+  props.liveCardLimit !== undefined && props.liveCardLimit > 0
+    ? props.liveCardLimit
+    : MAX_ACTIVE_LIVE_CARDS,
+)
+
 const activeCards = computed(
   () =>
     new Set(
       props.chat.entries.value
         .filter((one) => one.step && livePointOfStep(one.step))
-        .slice(-MAX_ACTIVE_LIVE_CARDS)
+        .slice(-effectiveLiveCardLimit.value)
         .map((one) => one.id),
     ),
 )
@@ -114,6 +121,7 @@ function send(text: string): void {
               v-for="card in cardRows.rows.get(entryId)"
               :key="card.id"
               :point="card.point"
+              :limit="effectiveLiveCardLimit"
               :enabled="activeCards.has(card.id)"
             />
           </ul>

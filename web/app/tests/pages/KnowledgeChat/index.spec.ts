@@ -724,8 +724,21 @@ describe('语音输入', () => {
     expect(wrapper.find('button[aria-label="开始语音输入"]').exists()).toBe(
       false,
     )
+    expect(
+      wrapper.getComponent(ChatPanel).props('liveCardLimit'),
+    ).toBeUndefined()
     expect(wrapper.text()).not.toContain('后端没起')
     expect(wrapper.text()).toContain('锅炉那几台')
+  })
+
+  it('能力接口返回的实时卡片上限会传给对话面板并按上限激活最新卡片', async () => {
+    knowledgeApi.readCapability.mockResolvedValue({
+      ...capabilityOf(false),
+      chatMaxActiveLiveCards: 2,
+    })
+    const wrapper = await render()
+    const panel = wrapper.getComponent(ChatPanel)
+    expect(panel.props('liveCardLimit')).toBe(2)
   })
 
   it('点麦克风说一句，转写进草稿，发出去的就是它', async () => {

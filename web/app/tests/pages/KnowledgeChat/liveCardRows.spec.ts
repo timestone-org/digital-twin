@@ -98,3 +98,52 @@ it('renders a single row with independent cards and enables only the newest twen
   expect(wrapper.findAll('.chat-panel__cards')).toHaveLength(1)
   wrapper.unmount()
 })
+
+it('applies configured liveCardLimit and falls back to default when zero', async () => {
+  const entries = ref<readonly ChatEntry[]>([
+    card('a'),
+    card('b'),
+    card('c'),
+    card('d'),
+  ])
+  const chat: KnowledgeConversation = {
+    entries,
+    isRunning: ref(false),
+    isAsking: ref(false),
+    send: vi.fn(),
+    stop: vi.fn(),
+    clear: vi.fn(),
+    restore: vi.fn(),
+    answerAsk: vi.fn(),
+    note: vi.fn(),
+  }
+  const wrapper = mount(ChatPanel, {
+    props: {
+      chat,
+      title: null,
+      starters: [],
+      speechEnabled: false,
+      liveCardLimit: 2,
+      bases: [],
+      scope: null,
+    },
+    global: { stubs: { ChatLivePoint: true, KnowledgeChatComposer: true } },
+  })
+  const customCards = wrapper.findAllComponents(ChatLivePoint)
+  expect(customCards.map((one) => one.props('enabled'))).toEqual([
+    false,
+    false,
+    true,
+    true,
+  ])
+  expect(customCards[0]?.props('limit')).toBe(2)
+
+  entries.value = Array.from({ length: 21 }, (_, index) => card(String(index)))
+  await wrapper.setProps({ liveCardLimit: 0 })
+  await flushPromises()
+  const fallbackCards = wrapper.findAllComponents(ChatLivePoint)
+  expect(fallbackCards[0]?.props('enabled')).toBe(false)
+  expect(fallbackCards[0]?.props('limit')).toBe(20)
+  expect(fallbackCards.slice(1).every((one) => one.props('enabled'))).toBe(true)
+  wrapper.unmount()
+})

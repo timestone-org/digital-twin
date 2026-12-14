@@ -25,6 +25,7 @@ export function createState(chat?: KnowledgeConversation) {
   const isLoading = ref(false)
   /** 这套部署接了语音识别。取不到当 false，只是少一枚麦克风键，不挡对话。 */
   const isAsrEnabled = ref(false)
+  const liveCardLimit = ref<number>()
   /** 可选的知识库，给范围选择器用。取不到就只剩「全部」一项，不挡对话。 */
   const bases = shallowRef<KnowledgeBase[]>([])
   /**
@@ -61,6 +62,7 @@ export function createState(chat?: KnowledgeConversation) {
     error,
     isLoading,
     isAsrEnabled,
+    liveCardLimit,
     bases,
     pendingScope,
     current,

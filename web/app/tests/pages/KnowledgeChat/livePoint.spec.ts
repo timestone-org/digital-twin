@@ -5,6 +5,7 @@ import { computed, ref } from 'vue'
 import type { CollectSource } from '@dt/contracts'
 import type { LivePoint } from '@/features/knowledgeChat/liveTools'
 import * as collect from '@/api/collect'
+import { MAX_ACTIVE_LIVE_CARDS } from '@/config/app'
 import ChatLivePoint from '@/pages/KnowledgeChat/components/ChatLivePoint.vue'
 import {
   createLiveSources,
@@ -341,4 +342,30 @@ it.each([
   push(reading)
   await flushPromises()
   expect(wrapper.get('.chat-live-point__value').text()).toBe(`${expected} ℃`)
+})
+
+it('shows configured live card limit when disabled and falls back on zero', async () => {
+  const custom = mount(ChatLivePoint, {
+    props: { point: LIVE_POINT, enabled: false, limit: 5 },
+    global: {
+      provide: { [LIVE_SOURCES]: createLiveSources() },
+      stubs: { teleport: true },
+    },
+  })
+  wrappers.push(custom)
+  await flushPromises()
+  expect(custom.text()).toContain('已停止 · 仅最近5张卡片自动订阅')
+
+  const fallback = mount(ChatLivePoint, {
+    props: { point: LIVE_POINT, enabled: false, limit: 0 },
+    global: {
+      provide: { [LIVE_SOURCES]: createLiveSources() },
+      stubs: { teleport: true },
+    },
+  })
+  wrappers.push(fallback)
+  await flushPromises()
+  expect(fallback.text()).toContain(
+    `已停止 · 仅最近${MAX_ACTIVE_LIVE_CARDS}张卡片自动订阅`,
+  )
 })
