@@ -13,6 +13,7 @@ from platform_server.apps.report.models import ReportTemplate
 from platform_server.apps.report.schemas.api_source import ReportApiConnection
 from platform_server.apps.report.schemas.template import TemplateBody
 from platform_server.apps.report.services.template_service import to_output
+from platform_server.apps.runtime_params.services import param_service
 from platform_server.settings import Settings
 
 
@@ -67,7 +68,9 @@ def test_connection_codes_are_unique_at_startup() -> None:
         Settings(_env_file=None, **fields)
 
 
-async def test_runtime_catalog_never_exposes_connection_secrets() -> None:
+async def test_runtime_catalog_never_exposes_connection_secrets(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     fields = build_settings().model_dump()
     fields["report_api_connections"] = [
         {
@@ -78,7 +81,12 @@ async def test_runtime_catalog_never_exposes_connection_secrets() -> None:
         }
     ]
     settings = Settings(_env_file=None, **fields)
-    result = await runtime(SimpleNamespace(settings=settings), None)
+
+    async def fake_enabled(_session: object, is_enabled: bool) -> bool:
+        return is_enabled
+
+    monkeypatch.setattr(param_service, "report_enabled", fake_enabled)
+    result = await runtime(SimpleNamespace(settings=settings), None, None)
     assert result.data is not None
     assert [item.model_dump() for item in result.data.api_connections] == [
         {"code": "ems", "name": "能管"}

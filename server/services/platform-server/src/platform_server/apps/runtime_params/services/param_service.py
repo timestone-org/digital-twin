@@ -11,6 +11,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
+from pydantic import ValidationError
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.auth import CallerContext
@@ -19,6 +21,7 @@ from lib.logging import get_logger
 from platform_server.apps.runtime_params.catalog import (
     COLLECT_SCOPE,
     INT_KIND,
+    MODULE_ROUTES,
     SECTION_WRITE_CODES,
     SWITCH_KIND,
     ParamSpec,
@@ -117,6 +120,7 @@ async def write_section(
     Args: session, settings, section, payload, caller。
     """
     require_specs(section)
+    await _check_patch(session, settings, section, payload)
     actor = str(caller.user_id)
     actor_name = _account_name(caller, actor)
     updated_at = await override_crud.write_time(session)
@@ -165,6 +169,8 @@ async def reset_section(
     Args: session, settings, section, actor。
     """
     require_specs(section)
+    if section in MODULE_ROUTES:
+        await _lock_group(session, section)
     removed = len(await stored_rows(session, section))
     await override_crud.remove_section(session, section)
     await session.flush()
@@ -381,3 +387,144 @@ def _rejected(spec: ParamSpec, code: str, message: str) -> ValidationFailed:
             FieldError(field=f"values.{spec.key}", code=code, message=message),
         ),
     )
+
+
+async def _check_patch(
+    session: AsyncSession,
+    settings: Settings,
+    section: str,
+    payload: RuntimeParamWriteIn,
+) -> None:
+    if section in MODULE_ROUTES:
+        await _lock_group(session, section)
+        current_values = await effective_values(
+            session, settings=settings, section=section
+        )
+        for key, given in payload.values.items():
+            current_values[key] = validated(require_spec(section, key), given)
+        _apply(settings, current_values)
+
+
+async def _lock_group(session: AsyncSession, section: str) -> None:
+    """串行校验同组关联参数，包括尚未创建覆盖行的首次写入。"""
+    await session.execute(
+        text("SELECT pg_advisory_xact_lock(38191, hashtext(:section))"),
+        {"section": section},
+    )
+
+
+def _apply(settings: Settings, values: dict[str, ParamValue]) -> Settings:
+    """交叉检查任务时限、队列认领与租约周期。Args: settings, values。"""
+    base = settings.model_dump(by_alias=True)
+    try:
+        candidate = Settings(
+            _env_file=None,
+            _collector_defaults=settings.collector_defaults,
+            **{**base, **values},
+        )
+    except ValidationError as error:
+        first = error.errors()[0] if error.errors() else None
+        field = str(first["loc"][0]) if first and first.get("loc") else "values"
+        message = "请核对预测发布周期、单模型时限及建模取数预算。"
+        raise ValidationFailed(
+            message,
+            details=(
+                FieldError(
+                    field=f"values.{field}",
+                    code="runtime_param_combination_invalid",
+                    message=message,
+                ),
+            ),
+        ) from None
+    _validate_budgets(candidate, values)
+    return candidate
+
+
+def _budget_rules(candidate: Settings) -> tuple[tuple[str, bool, str], ...]:
+    return (
+        (
+            "modeling_stale_minutes",
+            candidate.modeling_stale_minutes * 60000
+            <= candidate.modeling_claim_idle_ms,
+            "中断判定时间须长于队列认领时间",
+        ),
+        (
+            "modeling_node_timeout_s",
+            candidate.modeling_node_timeout_s * 1000
+            >= candidate.modeling_claim_idle_ms,
+            "节点时限须短于队列认领时间",
+        ),
+        (
+            "acmodel_train_timeout_s",
+            candidate.acmodel_train_timeout_s * 1000
+            >= candidate.acmodel_claim_idle_ms,
+            "训练时限须短于队列认领时间",
+        ),
+        (
+            "acstartup_shard_timeout_s",
+            candidate.acstartup_shard_timeout_s * 1000
+            >= candidate.acstartup_claim_idle_ms,
+            "分片时限须短于队列认领时间",
+        ),
+        (
+            "acdaily_timeout_s",
+            candidate.acdaily_timeout_s * 1000
+            >= candidate.acdaily_claim_idle_ms,
+            "日提取时限须短于队列认领时间",
+        ),
+        (
+            "acdaily_scheduler_interval_s",
+            candidate.acdaily_scheduler_interval_s
+            >= candidate.acdaily_lease_ttl_s,
+            "每日提取检查周期须短于租约周期",
+        ),
+        (
+            "acpublish_interval_s",
+            candidate.acpublish_interval_s >= candidate.acpublish_lease_ttl_s,
+            "预测发布周期须短于租约周期",
+        ),
+        (
+            "acpublish_budget_s",
+            candidate.acpublish_budget_s >= candidate.acpublish_lease_ttl_s,
+            "发布时限须短于租约周期",
+        ),
+    )
+
+
+def _validate_budgets(
+    candidate: Settings, values: dict[str, ParamValue]
+) -> None:
+    for key, invalid, message in _budget_rules(candidate):
+        if key in values and invalid:
+            raise ValidationFailed(
+                message,
+                details=(
+                    FieldError(
+                        field=f"values.{key}",
+                        code="runtime_param_budget_invalid",
+                        message=message,
+                    ),
+                ),
+            )
+
+
+async def startup_settings(
+    session: AsyncSession, settings: Settings, sections: tuple[str, ...]
+) -> Settings:
+    """后台进程装配前合并白名单内的覆盖。Args: session, settings, sections。"""
+    values: dict[str, ParamValue] = {}
+    for name in sections:
+        for key, row in (await stored_rows(session, name)).items():
+            if (
+                spec := spec_of(name, key)
+            ) is not None and spec.tier == "restart":
+                values[key] = validated(spec, row.value_json)
+    return _apply(settings, values) if values else settings
+
+
+async def report_enabled(session: AsyncSession, is_enabled: bool) -> bool:
+    """读取调度开关，未覆盖时使用本进程的环境默认值。"""
+    row = (await stored_rows(session, "report")).get("report_schedule_enabled")
+    if row is None or not isinstance(row.value_json, bool):
+        return is_enabled
+    return row.value_json

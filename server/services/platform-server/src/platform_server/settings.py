@@ -4,7 +4,8 @@
 """
 
 import uuid
-from typing import Self
+from functools import cached_property
+from typing import Any, Self
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -15,7 +16,7 @@ from pydantic import (
     field_validator,
     model_validator,
 )
-from pydantic_settings import SettingsConfigDict
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from lib.config import (
     HttpAppSettings,
@@ -56,6 +57,45 @@ BDM_CONNECTION_NAME = "能管系统"
 MAX_TCP_PORT = 65535
 
 
+class CollectorDefaults(BaseSettings):
+    """读取采集器与平台共享的同名部署变量，边界与 collector-server 一致。"""
+
+    model_config = SettingsConfigDict(
+        env_file=".env", extra="ignore", frozen=True
+    )
+
+    flush_interval_ms: int = Field(
+        default=300, ge=50, validation_alias="COLLECT_FLUSH_INTERVAL_MS"
+    )
+    snapshot_ttl_s: int = Field(
+        default=60, ge=1, validation_alias="COLLECT_SNAPSHOT_TTL_S"
+    )
+    heartbeat_interval_s: float = Field(
+        default=10.0, gt=0, validation_alias="COLLECT_HEARTBEAT_INTERVAL_S"
+    )
+    reconnect_max_backoff_s: float = Field(
+        default=60.0, gt=0, validation_alias="COLLECT_RECONNECT_MAX_BACKOFF_S"
+    )
+    plan_refresh_interval_s: float = Field(
+        default=30.0, gt=0, validation_alias="COLLECT_PLAN_REFRESH_INTERVAL_S"
+    )
+    archive_enabled: bool = Field(
+        default=True, validation_alias="COLLECT_ARCHIVE_ENABLED"
+    )
+    archive_flush_ms: int = Field(
+        default=5_000, ge=100, validation_alias="COLLECT_ARCHIVE_FLUSH_MS"
+    )
+    archive_batch_rows: int = Field(
+        default=1_000, ge=1, validation_alias="COLLECT_ARCHIVE_BATCH_ROWS"
+    )
+    archive_stream_maxlen: int = Field(
+        default=10_000, ge=1, validation_alias="COLLECT_ARCHIVE_STREAM_MAXLEN"
+    )
+    archive_buffer_max: int = Field(
+        default=200_000, ge=1, validation_alias="COLLECT_ARCHIVE_BUFFER_MAX"
+    )
+
+
 class Settings(
     HttpAppSettings,
     PostgresSettings,
@@ -72,6 +112,23 @@ class Settings(
         extra="ignore",
         frozen=True,
     )
+
+    def __init__(
+        self,
+        *,
+        _collector_defaults: CollectorDefaults | None = None,
+        **values: Any,
+    ) -> None:
+        super().__init__(**values)
+        if _collector_defaults is not None:
+            object.__setattr__(self, "collector_defaults", _collector_defaults)
+        else:
+            _ = self.collector_defaults
+
+    @cached_property
+    def collector_defaults(self) -> CollectorDefaults:
+        """采集器环境中的运行参数默认值。"""
+        return CollectorDefaults()
 
     report_schedule_enabled: bool = False
     modeling_trusted_operator_accounts: tuple[uuid.UUID, ...] = ()

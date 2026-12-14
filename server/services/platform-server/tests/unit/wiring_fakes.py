@@ -4,10 +4,14 @@
 而顺序写错既不报错也不失败，只会让在途工作拿着一个已经关掉的连接池。
 """
 
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from typing import cast
+from unittest.mock import MagicMock
 
 from pydantic import SecretStr
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.cache import Cache, PubSub
 from lib.cache.protocol import CacheLike
@@ -58,6 +62,16 @@ class FakeDependency:
     name: str
     ledger: list[str]
     is_reachable: bool = True
+
+    @asynccontextmanager
+    async def session(self) -> AsyncIterator[AsyncSession]:
+        """启动装配测试的运行参数表为空。"""
+        session = MagicMock(spec=AsyncSession)
+        result = MagicMock()
+        result.scalars.return_value.all.return_value = []
+        session.execute.return_value = result
+        session.scalar.return_value = None
+        yield session
 
     async def ping(self) -> bool:
         return self.is_reachable

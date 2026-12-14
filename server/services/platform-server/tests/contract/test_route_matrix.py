@@ -187,6 +187,14 @@ def runtime_param_expectation(path: str, method: str) -> frozenset[str] | None:
 
     Args: path, method。
     """
+    for prefix, (read_code, write_code) in {
+        "report-schedules/runtime-params": ("report:view", "report:schedule"),
+        "modeling-runtime-params": ("modeling:view", "modeling:manage"),
+        "ac-runtime-params": ("ac:view", "ac:manage"),
+        "collect-live-runtime-params": ("collect:view", "collect:manage"),
+    }.items():
+        if path.startswith(f"{API_PREFIX}/{prefix}"):
+            return frozenset({read_code if method == "GET" else write_code})
     if not path.startswith(RUNTIME_PARAM_PREFIX):
         return None
     # 看得见节拍不等于能改，故读写分两个码
