@@ -194,7 +194,7 @@ async function submit(): Promise<void> {
         <DtSwitch
           v-if="conflicting.length > 0"
           v-model="isSkippingExisting"
-          label="跳过库里已存在的编码"
+          label="跳过已有点位编码"
           :disabled="busy"
         />
         <DtNotice

@@ -191,7 +191,7 @@ it('模板发布草稿防止误关，切换设计时建立新的干净基准', a
   expect(wrapper.findComponent(ui.DtModal).props('dirty')).toBe(true)
   await wrapper.get('.dt-modal__backdrop').trigger('click')
   expect(wrapper.emitted('close')).toBeUndefined()
-  expect(wrapper.text()).toContain('有还没提交的内容')
+  expect(wrapper.text()).toContain('存在未提交的更改')
   await wrapper.setProps({ pipeline: { id: 'p2', name: '另一个设计' } })
   expect(wrapper.findComponent(ui.DtModal).props('dirty')).toBe(false)
   expect(wrapper.get('input').element.value).toBe('另一个设计')

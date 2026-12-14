@@ -5,7 +5,8 @@
  */
 import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
-import { nextTick } from 'vue'
+import { h, nextTick } from 'vue'
+import DtHelpTip from '../../../src/components/DtHelpTip/DtHelpTip.vue'
 
 import DtNumberInput from '../../../src/components/DtNumberInput/DtNumberInput.vue'
 
@@ -37,6 +38,26 @@ function stepButtons(wrapper: ReturnType<typeof mountInput>) {
 }
 
 describe('DtNumberInput 显示', () => {
+  it('悬停可查看字段说明，校验错误仍在输入框下方显示', async () => {
+    const wrapper = mount(DtNumberInput, {
+      props: { label: '窗口宽度', error: '请输入正整数' },
+      slots: {
+        'label-extra': () =>
+          h(DtHelpTip, { label: '窗口宽度说明', text: '包含当前行。' }),
+      },
+    })
+    expect(wrapper.get('[aria-label="窗口宽度说明"]').attributes('type')).toBe(
+      'button',
+    )
+    await wrapper.get('.dt-tooltip').trigger('mouseenter')
+    expect(document.querySelector('[role="tooltip"]')?.textContent).toContain(
+      '包含当前行。',
+    )
+    expect(wrapper.get('[role="alert"]').text()).toBe('请输入正整数')
+    expect(wrapper.emitted('update:modelValue')).toBeUndefined()
+    wrapper.unmount()
+  })
+
   it('渲染受控值', () => {
     const wrapper = mountInput({ modelValue: 42 })
     expect(wrapper.find('input').element.value).toBe('42')

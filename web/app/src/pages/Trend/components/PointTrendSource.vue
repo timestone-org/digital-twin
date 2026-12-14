@@ -18,6 +18,7 @@ import {
 import { COLLECT_AGGREGATES } from '@dt/contracts'
 import type { DtSelectOption } from '@dt/contracts'
 import {
+  DtHelpTip,
   DtIcon,
   DtInput,
   DtNotice,
@@ -118,7 +119,7 @@ const listNote = computed(() => {
   const total = trend.picker.total.value
   if (total === 0) return ''
   if (!trend.picker.hasMore.value) return `共 ${total} 个点位。`
-  return `共 ${total} 个点位，这里只列了前 ${POINT_PICKER_PAGE_SIZE} 个，用关键字缩小范围。`
+  return `共 ${total} 个点位，当前显示前 ${POINT_PICKER_PAGE_SIZE} 个，可通过关键词缩小搜索范围。`
 })
 
 /** 图底下那一句：这次按多粗的格子画的，以及空格是怎么补的。 */
@@ -126,9 +127,8 @@ const footnote = computed(() => {
   const bucket = trend.bucket.value
   if (bucket === null) return ''
   return (
-    `曲线按 ${bucket.label} 一格折算过，画的不是逐条原始读数。` +
-    '没有新读数的格子保持上一个值（订阅模式下那就是「值没变」）；' +
-    '超过该点位的归档心跳还没有读数，才画成断档。'
+    `曲线按 ${bucket.label} 聚合显示。` +
+    '缺少新读数时沿用前值，超过点位归档心跳间隔后显示为断点。'
   )
 })
 
@@ -172,19 +172,31 @@ onUnmounted(() => {
         <DtSelect
           :model-value="trend.interval.value"
           :options="intervalOptions"
-          label="取点间隔"
+          label="聚合间隔"
           size="sm"
           @update:model-value="trend.interval.value = $event"
-        />
+        >
+          <template #label-extra
+            ><DtHelpTip
+              label="聚合间隔说明"
+              text="每个数据点对应的时间段。间隔越短，曲线保留的细节越多。可选间隔取决于查询时间范围。"
+          /></template>
+        </DtSelect>
       </div>
       <div class="w-28">
         <DtSelect
           :model-value="trend.aggregate.value"
           :options="aggregateOptions"
-          label="折算"
+          label="聚合方式"
           size="sm"
           @update:model-value="trend.aggregate.value = $event"
-        />
+        >
+          <template #label-extra
+            ><DtHelpTip
+              label="聚合方式说明"
+              text="将同一时间段内的多条读数汇总为一个值。例如选择平均值时，每个点表示该时段的平均读数。"
+          /></template>
+        </DtSelect>
       </div>
     </template>
 
@@ -192,8 +204,8 @@ onUnmounted(() => {
       <DtInput
         v-model="trend.picker.keyword.value"
         size="sm"
-        label="找点位"
-        placeholder="按名称或编码搜索，回车"
+        label="点位搜索"
+        placeholder="输入点位名称或编码后按回车键"
         @enter="trend.picker.search()"
       >
         <template #leading><DtIcon name="search" :size="14" /></template>
@@ -203,7 +215,7 @@ onUnmounted(() => {
         <DtSwitch
           :model-value="trend.drawableOnly.value"
           size="sm"
-          label="只看记录历史的"
+          label="仅显示已启用归档的点位"
           @update:model-value="trend.drawableOnly.value = $event"
         />
         <DtIconButton

@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { h } from 'vue'
 import type { DtSelectOption } from '@dt/contracts'
 
+import DtHelpTip from '../../../src/components/DtHelpTip/DtHelpTip.vue'
 import DtModal from '../../../src/components/DtModal/DtModal.vue'
 import DtSelect from '../../../src/components/DtSelect/DtSelect.vue'
 
@@ -60,6 +61,23 @@ afterEach(() => {
 })
 
 describe('DtSelect 触发器', () => {
+  it('聚焦字段说明时展示帮助并保持选项收起', async () => {
+    const wrapper = mount(DtSelect, {
+      props: { modelValue: '', options: FEW, label: '聚合方式' },
+      slots: {
+        'label-extra': () =>
+          h(DtHelpTip, { label: '聚合方式说明', text: '按时间段汇总读数。' }),
+      },
+      attachTo: document.body,
+    })
+    await wrapper.get('[aria-label="聚合方式说明"]').trigger('focusin')
+    expect(document.querySelector('[role="tooltip"]')?.textContent).toContain(
+      '按时间段汇总读数。',
+    )
+    expect(trigger()?.getAttribute('aria-expanded')).toBe('false')
+    wrapper.unmount()
+  })
+
   it('没有选中时显示 placeholder', () => {
     render({ display: { placeholder: '全部角色' } })
     expect(trigger()?.textContent).toContain('全部角色')

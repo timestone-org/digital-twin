@@ -229,7 +229,7 @@ describe('两个数据源各按各的读码', () => {
   it('一个码都没有时说清缺什么，而不是白页', async () => {
     signIn([])
     const wrapper = await open()
-    expect(wrapper.text()).toContain('没有可看的数据源')
+    expect(wrapper.text()).toContain('暂无可访问的数据源')
   })
 })
 
@@ -401,7 +401,7 @@ describe('点位历史那一面', () => {
     expect(wrapper.text()).not.toContain('未记录历史')
   })
 
-  it('关掉「只看记录历史的」就能看见它们，而且当场标出来', async () => {
+  it('关掉「仅显示已启用归档的点位」就能看见它们，而且当场标出来', async () => {
     signIn([PERMISSION_CODES.collectView])
     vi.mocked(collect.listPoints).mockResolvedValue(
       pointPage([point({ archive_enabled: false })]),
@@ -421,7 +421,7 @@ describe('点位历史那一面', () => {
     })
     const wrapper = await open()
     expect(wrapper.text()).toContain('共 137 个点位')
-    expect(wrapper.text()).toContain('只列了前 50 个')
+    expect(wrapper.text()).toContain('当前显示前 50 个')
   })
 
   it('一条都没勾时不发请求，也不画一张会被读成「没数据」的空图', async () => {
@@ -524,18 +524,18 @@ describe('台账那一面的失败', () => {
   })
 })
 
-describe('取点间隔', () => {
+describe('聚合间隔', () => {
   it('默认走自动档，标签里写明它这次落在哪一格', async () => {
     signIn([PERMISSION_CODES.collectView])
     const wrapper = await open()
     // 默认「最近 24 小时」→ 自动档落在 10 分钟
-    expect(triggerOf(wrapper, '取点间隔')?.text()).toContain('10 分钟')
+    expect(triggerOf(wrapper, '聚合间隔')?.text()).toContain('10 分钟')
   })
 
   it('手选一档就按它去问，不再跟着窗口走', async () => {
     signIn([PERMISSION_CODES.collectView])
     const wrapper = await open()
-    await triggerOf(wrapper, '取点间隔')?.trigger('click')
+    await triggerOf(wrapper, '聚合间隔')?.trigger('click')
     await flushPromises()
     const wanted = [...document.querySelectorAll('.dt-select-menu__item')].find(
       (one) => one.textContent?.includes('1 小时'),
@@ -555,7 +555,7 @@ describe('取点间隔', () => {
 })
 
 describe('图已过期的提示', () => {
-  it('切换取点间隔时只在顶栏提示，重查后移除警告', async () => {
+  it('切换聚合间隔时只在顶栏提示，重查后移除警告', async () => {
     signIn([PERMISSION_CODES.collectView])
     const wrapper = await open()
     await wrapper.get('input[type="checkbox"]').setValue(true)
@@ -564,7 +564,7 @@ describe('图已过期的提示', () => {
       .find((one) => one.text().includes('查询'))
       ?.trigger('click')
     await flushPromises()
-    await triggerOf(wrapper, '取点间隔')?.trigger('click')
+    await triggerOf(wrapper, '聚合间隔')?.trigger('click')
     await flushPromises()
     const wanted = [...document.querySelectorAll('.dt-select-menu__item')].find(
       (one) => one.textContent?.includes('1 小时'),

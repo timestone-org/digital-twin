@@ -65,7 +65,7 @@ describe('误关保护', () => {
     await wrapper.find('.dt-modal__backdrop').trigger('click')
 
     expect(wrapper.emitted('update:modelValue')).toBeUndefined()
-    expect(wrapper.text()).toContain('有还没提交的内容')
+    expect(wrapper.text()).toContain('存在未提交的更改')
   })
 })
 
@@ -246,6 +246,10 @@ it('清空采样周期提交时拦下，不靠后端默认值悄悄补上', asyn
 it('死区只管归档：关掉归档时不显示，提交照旧带上原值', async () => {
   const wrapper = await render()
   expect(wrapper.text()).toContain('归档死区')
+  expect(wrapper.find('[aria-label="归档死区说明"]').exists()).toBe(true)
+  expect(wrapper.find('[aria-label="归档心跳（毫秒）说明"]').exists()).toBe(
+    true,
+  )
   await wrapper.find('input[placeholder="如：outlet_temp"]').setValue('temp')
   await wrapper.find('input[placeholder="如：出口温度"]').setValue('出口温度')
   await wrapper
@@ -255,6 +259,7 @@ it('死区只管归档：关掉归档时不显示，提交照旧带上原值', a
   wrapper.findComponent(DtSwitch).vm.$emit('update:modelValue', false)
   await flushPromises()
   expect(wrapper.text()).not.toContain('归档死区')
+  expect(wrapper.find('[aria-label="归档死区说明"]').exists()).toBe(false)
   await wrapper
     .findAll('button')
     .find((one) => one.text() === '保存')

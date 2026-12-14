@@ -238,8 +238,8 @@ onBeforeUnmount(() => {
 
           <!-- 提示挂在正文外面：正文能滚，滚下去之后这条就看不见了 -->
           <p v-if="isGuardShown && dirty" class="dt-modal__guard" role="alert">
-            有还没提交的内容。点弹窗外面不会关闭它；再按一次 Esc
-            会放弃这些内容。
+            存在未提交的更改。点击窗口外部将保留当前内容，再按一次 Esc
+            将放弃更改并关闭窗口。
           </p>
 
           <div class="dt-modal__body"><slot /></div>

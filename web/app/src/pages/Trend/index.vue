@@ -83,8 +83,8 @@ watch(
       <DtEmpty
         v-else
         icon="chart-line"
-        title="没有可看的数据源"
-        hint="要看点位历史需要采集的查看权限，要看台账需要数据台账的查看权限。"
+        title="暂无可访问的数据源"
+        hint="请联系管理员开通采集或数据台账的查看权限。"
       />
     </div>
   </AppShell>

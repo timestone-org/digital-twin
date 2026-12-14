@@ -152,9 +152,9 @@ function confirm(): void {
   >
     <div class="flex flex-col gap-3">
       <DtNotice v-if="problems.size > 0" intent="warning" icon="alert-triangle">
-        有 {{ problems.size }} 行的编码要改。编码支持 #、=、; 等英文符号，最多
-        64
-        个字符，不能含空白、控制字符或冒号；中文名已按拼音推了一个，可以直接改。
+        有 {{ problems.size }} 行点位编码需要修正。编码支持 #、=、;
+        等英文符号，最多 64
+        个字符，不能含空白、控制字符或冒号；中文名称已自动转换为拼音编码，可手动修改。
       </DtNotice>
       <DtButton
         v-if="problems.size > 0"
@@ -171,12 +171,12 @@ function confirm(): void {
       </p>
 
       <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <DtField label="采样间隔（毫秒）" hint="统一应用到所有导入节点。">
+        <DtField label="采样周期（毫秒）" hint="统一应用到所有导入节点。">
           <DtNumberInput v-model="samplingIntervalMs" :range="SAMPLING_RANGE" />
         </DtField>
         <DtField
-          label="没读到类型的按"
-          :hint="`${typeless} 个节点没读到类型；现场读到的那些不受它影响。`"
+          label="默认数据类型"
+          :hint="`仅适用于未识别数据类型的 ${typeless} 个节点。`"
         >
           <DtSelect v-model="fallbackType" :options="DATA_TYPES" />
         </DtField>
@@ -186,17 +186,18 @@ function confirm(): void {
       <label
         class="flex items-center justify-between rounded-md border border-border-subtle bg-surface-sunken/40 px-3 py-2.5"
       >
-        <span class="text-sm text-text-secondary">导入后默认开启记录历史</span>
-        <DtSwitch
-          v-model="archiveEnabled"
-          aria-label="导入后默认开启记录历史"
-        />
+        <span class="text-sm text-text-secondary">导入时启用历史归档</span>
+        <DtSwitch v-model="archiveEnabled" aria-label="导入时启用历史归档" />
       </label>
       <div v-if="archiveEnabled" class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <DtField label="归档死区" hint="变化幅度不超过它就不落库；0 = 都记。">
+        <DtField
+          label="归档死区"
+          help="数值与上次归档值的差值绝对值超过死区时，系统记录新值。质量变化或心跳到期也会触发归档。"
+          hint="设为 0 时，数值变化即归档。"
+        >
           <DtNumberInput v-model="deadband" :range="DEADBAND_RANGE" />
         </DtField>
-        <DtField label="保留期（天）" hint="0 = 跟随全局保留策略。">
+        <DtField label="保留期（天）" hint="设为 0 时使用全局保留策略。">
           <DtNumberInput v-model="retentionDays" :range="RETENTION_RANGE" />
         </DtField>
       </div>

@@ -128,8 +128,8 @@ describe('画哪些列', () => {
 
   it('一列数值列都没有时明说画不了，并指路去配列', async () => {
     const wrapper = await open([column('note', { data_type: 'string' })])
-    expect(wrapper.text()).toContain('没有可画的量')
-    expect(wrapper.text()).toContain('数值类型')
+    expect(wrapper.text()).toContain('暂无可选指标')
+    expect(wrapper.text()).toContain('仅支持数值列')
   })
 
   it('进来就已经勾上前几列并取过数，不是一张空图', async () => {
@@ -156,7 +156,7 @@ describe('勾选与取数不同步这件事', () => {
     const wrapper = await open()
     await wrapper.findAll('input[type="checkbox"]')[3]?.setValue(true)
     await flushPromises()
-    expect(wrapper.text()).toContain('点「查询」刷新曲线')
+    expect(wrapper.text()).toContain('点击「查询」更新曲线')
   })
 
   it('重查之后那条提示消失，新列也进了图', async () => {
@@ -177,7 +177,7 @@ describe('勾选与取数不同步这件事', () => {
       .find((one) => one.text().includes('查询'))
     await query?.trigger('click')
     await flushPromises()
-    expect(wrapper.text()).not.toContain('点「查询」刷新曲线')
+    expect(wrapper.text()).not.toContain('点击「查询」更新曲线')
     expect(chartKeys(wrapper)).toContain('d')
   })
 })
