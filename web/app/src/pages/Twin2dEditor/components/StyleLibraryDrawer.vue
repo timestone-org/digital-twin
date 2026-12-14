@@ -27,6 +27,7 @@
  */
 import type { Twin2dConfig } from '@dt/twin2d'
 import {
+  DtHelpTip,
   DtButton,
   DtEmpty,
   DtFilePicker,
@@ -111,9 +112,9 @@ const emit = defineEmits<{
 
 /** 三档撞名处理各自的说法；缺省那一档摆在第一位。 */
 const MODE_LABELS: Readonly<Record<Twin2dImportMode, string>> = {
-  rename: '改名并存（推荐）',
-  overwrite: '覆盖同 id 的那一份',
-  skip: '跳过同 id 的那一条',
+  rename: '重命名后导入（推荐）',
+  overwrite: '覆盖已有样式',
+  skip: '跳过冲突样式',
 }
 
 const MODE_OPTIONS = TWIN_2D_IMPORT_MODES.map((value) => ({
@@ -240,7 +241,7 @@ function onRemove(row: Twin2dStyleLibRow): void {
   push(removal.config)
   if (removal.dangling.length > 0) {
     toast.error(
-      `已删除，${removal.dangling.length} 个还在引用它的对象画不出来了`,
+      `样式已删除，${removal.dangling.length} 个引用对象因缺少样式无法显示`,
     )
   }
 }
@@ -252,7 +253,7 @@ function onExport(): void {
     props.config.edgeStyles,
   )
   if (pkg.styles.length + pkg.edgeStyles.length === 0) {
-    toast.error('这张图里还没有自建或改过的样式，导出的会是一份空包')
+    toast.error('当前图暂无可导出的自定义样式。')
     return
   }
   downloadText(twin2dStylePackageText(pkg), props.fileName)
@@ -318,7 +319,7 @@ function close(): void {
   <DtModal
     :model-value="open"
     title="样式库"
-    description="预置库与这张图里的样式并成一列；改过的内置样式随时能恢复回去。"
+    description="统一管理内置样式和当前图的自定义样式。已修改的内置样式可以恢复。"
     width="44rem"
     data-test="style-library"
     @update:model-value="setOpen"
@@ -329,7 +330,7 @@ function close(): void {
           v-model="keyword"
           size="sm"
           label="搜索"
-          placeholder="按名字或 id 找"
+          placeholder="按样式名称或 ID 搜索"
           class="min-w-40 flex-1"
           data-test="style-lib-search"
         />
@@ -369,11 +370,17 @@ function close(): void {
         v-model="mode"
         :options="MODE_OPTIONS"
         size="sm"
-        label="导入时 id 撞了怎么办"
-        hint="缺省改名并存：静默覆盖会把正在用的那份样式换掉"
+        label="样式 ID 冲突处理"
+        hint="覆盖已有样式会同时影响引用该样式的节点或连线。"
         class="min-w-0"
         data-test="style-lib-mode"
       >
+        <template #label-extra
+          ><DtHelpTip
+            label="样式 ID 冲突处理说明"
+            text="导入样式与现有样式的 ID 相同时，重命名可保留两份样式，跳过则仅保留原样式。"
+        /></template>
+
         <template #actions
           ><DtFilePicker
             accept="application/json,.json"
@@ -389,7 +396,7 @@ function close(): void {
         size="inline"
         icon="palette"
         title="没有匹配的样式"
-        hint="换个关键字试试。"
+        hint="请调整搜索关键词。"
         data-test="style-lib-empty"
       />
       <ul v-else class="flex flex-col gap-1" data-test="style-lib-rows">
@@ -423,7 +430,7 @@ function close(): void {
             intent="primary"
             icon="pencil"
             aria-label="预览并编辑"
-            title="打开带预览的编辑面，边改边看这个节点长什么样"
+            title="编辑节点样式并实时预览"
             :data-test="`style-lib-edit-${row.key}`"
             @click="openWizard(row.id)"
           />
@@ -432,8 +439,8 @@ function close(): void {
             variant="ghost"
             intent="primary"
             icon="copy"
-            aria-label="复制一份"
-            title="复制一份"
+            aria-label="复制样式"
+            title="复制样式"
             :data-test="`style-lib-copy-${row.key}`"
             @click="onDuplicate(row)"
           />
@@ -444,7 +451,7 @@ function close(): void {
             intent="neutral"
             icon="refresh-cw"
             aria-label="恢复内置"
-            title="删掉本图里的这份覆盖，让它落回预置库那一份"
+            title="移除当前图的自定义设置，恢复内置样式"
             :data-test="`style-lib-restore-${row.key}`"
             @click="onRestore(row)"
           />
@@ -454,11 +461,11 @@ function close(): void {
             variant="ghost"
             intent="danger"
             icon="trash"
-            aria-label="删除这份样式"
+            aria-label="删除样式"
             :title="
               row.usedBy === 0
-                ? '删除这份样式'
-                : `删除这份样式（还有 ${row.usedBy} 个在用）`
+                ? '删除样式'
+                : `删除样式（还有 ${row.usedBy} 个在用）`
             "
             :data-test="`style-lib-remove-${row.key}`"
             @click="onRemove(row)"

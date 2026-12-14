@@ -102,8 +102,10 @@ describe('增删', () => {
   })
 
   it('正被填充引着的那一条先标出来', () => {
-    expect(mountList([linear()], 'g1').text()).toContain('填充正引着它')
-    expect(mountList([linear()]).text()).not.toContain('填充正引着它')
+    expect(mountList([linear()], 'g1').text()).toContain(
+      '当前填充正在引用此渐变',
+    )
+    expect(mountList([linear()]).text()).not.toContain('当前填充正在引用此渐变')
   })
 })
 

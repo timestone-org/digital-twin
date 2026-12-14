@@ -24,9 +24,9 @@ type RadiusForm = 'one' | 'pill' | 'corners'
 const RANGE = { min: 0, step: 1 }
 
 const FORM_OPTIONS = [
-  { value: 'one', label: '一个数' },
-  { value: 'pill', label: '药丸（跟着高度走）' },
-  { value: 'corners', label: '四角分别给' },
+  { value: 'one', label: '统一圆角' },
+  { value: 'pill', label: '胶囊形（按高度自适应）' },
+  { value: 'corners', label: '分别设置四角' },
 ]
 
 /** 四角的次序与 CSS `border-radius` 逐字相同。 */

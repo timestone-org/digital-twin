@@ -32,6 +32,7 @@ import type {
   Twin2dStrokePass,
 } from '@dt/twin2d'
 import {
+  DtHelpTip,
   DtButton,
   DtCheckbox,
   DtEmpty,
@@ -181,9 +182,9 @@ function patchPort(id: string, patch: Partial<Omit<Twin2dPort, 'id'>>): void {
  */
 function idHint(id: string): string {
   const count = props.usage?.[id]
-  if (count === undefined) return '连线按 id 挂在引脚上，改 id 等于换一个引脚'
-  if (count === 0) return '还没有连线挂在这个引脚上，改 id 是安全的'
-  return `有 ${count} 条连线挂在这个引脚上，改 id 会让它们落空`
+  if (count === undefined) return '连线按 ID 引用引脚，请谨慎修改。'
+  if (count === 0) return '当前引脚暂无连线引用。'
+  return `修改 ID 后，现有 ${count} 条连线将失去该端点。`
 }
 
 /**
@@ -292,8 +293,8 @@ function removePort(id: string): void {
     <DtEmpty
       v-if="modelValue.length === 0"
       size="inline"
-      title="还没有引脚"
-      hint="连线要挂在引脚上；没有引脚时只能挂到节点中心。"
+      title="暂无引脚"
+      hint="引脚用于指定连线端点。未配置引脚时，连线连接到节点中心。"
       data-test="port-empty"
     />
 
@@ -307,7 +308,7 @@ function removePort(id: string): void {
         <DtInput
           class="min-w-0 flex-1"
           :model-value="drafts.textOf(row.port.id)"
-          label="引脚 id"
+          label="引脚 ID"
           size="sm"
           :hint="idHint(row.port.id)"
           :error="drafts.errorOf(row.port.id)"
@@ -320,8 +321,8 @@ function removePort(id: string): void {
               variant="ghost"
               intent="danger"
               icon="trash"
-              aria-label="删除这个引脚"
-              title="删除这个引脚"
+              aria-label="删除引脚"
+              title="删除引脚"
               :data-test="`port-remove-${row.port.id}`"
               @click="removePort(row.port.id)"
             />
@@ -370,14 +371,20 @@ function removePort(id: string): void {
         v-if="row.perim !== null"
         :model-value="row.perim"
         :range="TWIN_2D_UNIT_RANGE"
-        label="周长位置"
+        label="轮廓相对位置"
         size="sm"
         :steppers="false"
         :data-test="`port-t-${row.port.id}`"
         @update:model-value="
           patchPort(row.port.id, { at: { kind: 'perim', t: $event ?? 0 } })
         "
-      />
+      >
+        <template #label-extra
+          ><DtHelpTip
+            label="轮廓相对位置说明"
+            text="按节点轮廓总长度的比例确定引脚位置。取值为 0 至 1，0.5 表示沿轮廓移动半个周长。"
+        /></template>
+      </DtNumberInput>
 
       <div v-if="row.xy !== null" class="grid grid-cols-2 gap-1.5">
         <DtNumberInput

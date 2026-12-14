@@ -226,7 +226,7 @@ describe('整体字段', () => {
     await wrapper.get('input[data-test="style-category"]').setValue('vessel')
 
     expect(mergedStyle(wrapper, OWN_ID).category).toBe('vessel')
-    expect(wrapper.text()).toContain('只用于调色板分栏')
+    expect(wrapper.text()).toContain('仅用于调色板分组')
   })
 
   it('缺省尺寸两轴各改各的，另一轴原样带着', async () => {
@@ -318,7 +318,7 @@ describe('端口与槽位', () => {
       '有 1 条连线',
     )
     expect(wrapper.get('[data-test="port-row-p2"]').text()).toContain(
-      '还没有连线',
+      '暂无连线引用',
     )
   })
 
@@ -326,7 +326,7 @@ describe('端口与槽位', () => {
     const wrapper = mountOwn()
 
     expect(wrapper.get('[data-test="port-row-p1"]').text()).toContain(
-      '还没有连线',
+      '暂无连线引用',
     )
   })
 })

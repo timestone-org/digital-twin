@@ -194,8 +194,8 @@ function writeJoin(id: string, next: string): void {
           intent="neutral"
           icon="arrow-up"
           :disabled="index === 0"
-          aria-label="上移这一遍"
-          title="上移这一遍"
+          aria-label="上移描边层"
+          title="上移描边层"
           :data-test="`stroke-up-${row.id}`"
           @click="moveRow(row.id, true)"
         />
@@ -205,8 +205,8 @@ function writeJoin(id: string, next: string): void {
           intent="neutral"
           icon="arrow-down"
           :disabled="index === modelValue.length - 1"
-          aria-label="下移这一遍"
-          title="下移这一遍"
+          aria-label="下移描边层"
+          title="下移描边层"
           :data-test="`stroke-down-${row.id}`"
           @click="moveRow(row.id, false)"
         />
@@ -215,8 +215,8 @@ function writeJoin(id: string, next: string): void {
           variant="ghost"
           intent="danger"
           icon="trash"
-          aria-label="删除这一遍"
-          title="删除这一遍"
+          aria-label="删除描边层"
+          title="删除描边层"
           :data-test="`stroke-remove-${row.id}`"
           @click="removeRow(row.id)"
         />
@@ -263,7 +263,7 @@ function writeJoin(id: string, next: string): void {
       <DtInput
         :model-value="drafts[row.id] ?? ''"
         label="虚线"
-        placeholder="留空 = 实线；4 4 = 等长虚线"
+        placeholder="留空显示实线，4 4 表示等长虚线"
         size="sm"
         :data-test="`stroke-dash-${row.id}`"
         @update:model-value="onDash(row.id, $event)"
@@ -293,7 +293,7 @@ function writeJoin(id: string, next: string): void {
       data-test="stroke-add"
       @click="addRow"
     >
-      新增一遍描边
+      添加描边层
     </DtButton>
   </div>
 </template>

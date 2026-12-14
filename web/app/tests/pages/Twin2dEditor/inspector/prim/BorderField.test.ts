@@ -81,8 +81,10 @@ describe('线宽', () => {
 
   // ⚠ 0 与「无」是两条不同的路，说明只在 0 那一下出现
   it('线宽 0 时给出「先不画」的说明', () => {
-    expect(mountField(border({ width: 0 })).text()).toContain('先不画')
-    expect(mountField().text()).not.toContain('先不画')
+    expect(mountField(border({ width: 0 })).text()).toContain(
+      '线宽为 0 时不显示边框',
+    )
+    expect(mountField().text()).not.toContain('线宽为 0 时不显示边框')
   })
 })
 

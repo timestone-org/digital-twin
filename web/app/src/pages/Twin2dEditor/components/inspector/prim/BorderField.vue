@@ -28,10 +28,10 @@ const INHERITED_COLOR = 'currentColor'
 const WIDTH_RANGE = { min: 0, step: 0.5 }
 
 /** 一条边都不画时的说明。 */
-const NO_SIDE = '四条边都没勾，这个边框画不出来'
+const NO_SIDE = '未选择边框位置，边框将不显示。'
 
 /** 宽度为 0 时的说明。 */
-const NO_WIDTH = '线宽 0 = 先不画；要「这一档就是无边框」请把线型选成无'
+const NO_WIDTH = '线宽为 0 时不显示边框。如需移除边框，请将线型设为「无」。'
 
 const STYLE_LABELS: Readonly<Record<Twin2dBorderStyle, string>> = {
   solid: '实线',
@@ -118,7 +118,7 @@ function writeSide(key: keyof Twin2dBorder['sides'], on: boolean): void {
       @update:model-value="write({ color: $event })"
     />
 
-    <div class="grid grid-cols-4 gap-1" role="group" aria-label="画哪几条边">
+    <div class="grid grid-cols-4 gap-1" role="group" aria-label="边框位置">
       <DtCheckbox
         v-for="cell in SIDE_CELLS"
         :key="cell.key"

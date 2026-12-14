@@ -124,11 +124,11 @@ describe('关联节点', () => {
     expect(wrapper.text()).toContain('当前模型中不存在的节点')
   })
 
-  it('模型还没加载时不判缺失——那是「还不知道」不是「不存在」', () => {
+  it('模型尚未加载时不判缺失——那是「还不知道」不是「不存在」', () => {
     const wrapper = mountPart(makePart({ nodes: ['Ghost'] }), [])
 
     expect(wrapper.text()).not.toContain('当前模型中不存在的节点')
-    expect(wrapper.text()).toContain('模型还没加载')
+    expect(wrapper.text()).toContain('模型尚未加载')
   })
 })
 

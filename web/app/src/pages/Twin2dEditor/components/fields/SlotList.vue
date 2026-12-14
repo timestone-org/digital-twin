@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * @fileoverview 槽位表的编辑面：键、显示名、两档来源（实时 / 派生）、数据类型、单位、
- * 精度、格式档、取值映射、占位符与主读数标记。
+ * 精度、显示格式、取值映射、占位符与主读数标记。
  *
  * ⚠ `key` 是**寻址键**：`txt{kind:'slot'}` 图元、变体条件与派生算式都按它取值，改名
  *   等于换一个槽——引用它的那几处会一起落空，而三处都零报错。所以键走草稿、失焦才落，
@@ -199,8 +199,8 @@ function commitKey(key: string): void {
 function keyHint(key: string): string {
   const count = props.usage?.[key]
   if (count === undefined) return '图元、条件与算式都按这个键取值'
-  if (count === 0) return '还没有地方引用这个槽，改键是安全的'
-  return `有 ${count} 处引用着这个槽，改键会让它们一起落空`
+  if (count === 0) return '当前槽位暂无引用。'
+  return `修改标识后，现有 ${count} 处引用将失效。`
 }
 
 /**
@@ -301,8 +301,8 @@ function removeSlot(key: string): void {
     <DtEmpty
       v-if="modelValue.length === 0"
       size="inline"
-      title="还没有槽位"
-      hint="一个槽位就是图上一处读数；实时槽会各成一行绑定。"
+      title="暂无槽位"
+      hint="槽位用于显示读数，每个实时槽位可单独绑定数据。"
       data-test="slot-empty"
     />
 
@@ -316,7 +316,8 @@ function removeSlot(key: string): void {
         <DtInput
           class="min-w-0 flex-1"
           :model-value="drafts.textOf(row.slot.key)"
-          label="槽键"
+          label="槽位标识"
+          help="图元通过此标识引用槽位。修改前请检查引用关系，并同步更新相关配置。"
           size="sm"
           :hint="keyHint(row.slot.key)"
           :error="drafts.errorOf(row.slot.key)"
@@ -329,8 +330,8 @@ function removeSlot(key: string): void {
               variant="ghost"
               intent="danger"
               icon="trash"
-              aria-label="删除这个槽位"
-              title="删除这个槽位"
+              aria-label="删除槽位"
+              title="删除槽位"
               :data-test="`slot-remove-${row.slot.key}`"
               @click="removeSlot(row.slot.key)"
           /></template>
@@ -368,7 +369,7 @@ function removeSlot(key: string): void {
         <DtSelect
           :model-value="row.slot.format"
           :options="FORMAT_OPTIONS"
-          label="格式档"
+          label="显示格式"
           size="sm"
           :data-test="`slot-format-${row.slot.key}`"
           @update:model-value="writeFormat(row.slot.key, $event)"
@@ -390,7 +391,7 @@ function removeSlot(key: string): void {
           label="小数位"
           size="sm"
           :steppers="false"
-          hint="留空 = 整数直出、小数一位"
+          hint="留空时整数保持原值，小数保留一位。"
           :data-test="`slot-precision-${row.slot.key}`"
           @update:model-value="
             patchSlot(row.slot.key, { precision: $event ?? null })
@@ -411,7 +412,7 @@ function removeSlot(key: string): void {
         :model-value="enumTextOf(row.slot)"
         label="取值映射"
         placeholder="1 = 运行"
-        hint="一行一条；命中时直接显示文案，不再走单位与精度"
+        hint="每行填写一条映射。匹配后显示对应文字，不附加单位或小数位。"
         size="sm"
         mono
         :rows="2"

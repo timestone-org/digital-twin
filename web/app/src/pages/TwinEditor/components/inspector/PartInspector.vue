@@ -106,14 +106,14 @@ function togglePick(): void {
     <InspectorSection title="部件">
       <DtInput
         :model-value="modelValue.name"
-        label="名字"
+        label="部件名称"
         size="sm"
         @update:model-value="write({ name: $event })"
       />
       <DtField
-        label="部件 id"
+        label="部件 ID"
         size="sm"
-        hint="点这个部件时联动规则收到的值就是它。"
+        help="点击部件时，联动规则会收到该标识，可据此区分事件来源。"
       >
         <code
           class="block truncate rounded bg-surface-sunken px-2 py-1 text-xs text-text-secondary"
@@ -136,7 +136,7 @@ function togglePick(): void {
         :model-value="modelValue.nodes"
         :candidates="nodeNames"
         placeholder="节点名"
-        empty-hint="模型还没加载，只能按 GLB 里的对象名手填。"
+        empty-hint="模型尚未加载，请手动输入 GLB 中的对象名称。"
         @update:model-value="write({ nodes: $event })"
       >
         <template #actions>
