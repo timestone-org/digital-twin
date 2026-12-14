@@ -31,6 +31,7 @@ import type {
 } from '@dt/twin2d'
 import type { FontValue } from '@dt/contracts'
 import {
+  DtHelpTip,
   DtButton,
   DtCheckbox,
   DtInput,
@@ -266,7 +267,7 @@ function endMerge(): void {
       variant="soft"
       intent="neutral"
       icon="refresh-cw"
-      title="删掉本图里的这份覆盖，让它落回预置库那一份"
+      title="移除当前图的自定义设置，恢复内置样式"
       data-test="edge-style-restore"
       @click="restore"
     >
@@ -286,7 +287,7 @@ function endMerge(): void {
       :model-value="edgeStyle.accent"
       fallback=""
       label="强调色"
-      hint="留空 = 跟随主题；连线自己的强调色会盖住它"
+      hint="留空时跟随主题，单条连线设置的强调色优先。"
       data-test="edge-style-accent"
       @update:model-value="mergeOut({ accent: $event }, 'accent')"
       @blur="endMerge"
@@ -319,7 +320,7 @@ function endMerge(): void {
       <p class="mb-1 text-xs text-text-secondary">描边</p>
       <StrokePassList
         :model-value="edgeStyle.strokes"
-        hint="宽底窄芯叠成双线，单遍大线宽就是母线。"
+        hint="可叠加不同宽度的描边生成双线，或使用单层宽描边绘制母线。"
         @update:model-value="onStrokes"
         @blur="endMerge"
       />
@@ -351,16 +352,17 @@ function endMerge(): void {
     >
       <DtCheckbox
         :model-value="edgeStyle.flow.enabled"
-        label="画流动动画"
+        label="启用流动动画"
         size="sm"
         data-test="edge-style-flow-on"
         @update:model-value="writeFlow({ enabled: $event })"
       />
       <DtInput
         :model-value="dashText"
-        label="虚线节奏"
+        label="虚线间隔模式"
+        help="按顺序填写线段长度与空白长度。例如 6 6 表示交替显示等长的线段和空白。"
         placeholder="6 6"
-        hint="空白或逗号分隔；认不出的那一段直接丢掉"
+        hint="以空格或逗号分隔，无效项将被忽略。"
         size="sm"
         data-test="edge-style-flow-dash"
         @update:model-value="setDash"
@@ -368,7 +370,7 @@ function endMerge(): void {
       <DtNumberInput
         :model-value="edgeStyle.flow.durationMs"
         :range="DURATION_RANGE"
-        label="一遍跑多久"
+        label="动画周期"
         unit="ms"
         size="sm"
         :steppers="false"
@@ -376,7 +378,13 @@ function endMerge(): void {
         @update:model-value="
           writeFlow({ durationMs: $event ?? edgeStyle.flow.durationMs })
         "
-      />
+      >
+        <template #label-extra
+          ><DtHelpTip
+            label="动画周期说明"
+            text="虚线流动效果完成一个循环所需的时间。数值越小，动画播放越快。"
+        /></template>
+      </DtNumberInput>
     </section>
 
     <section
@@ -387,7 +395,7 @@ function endMerge(): void {
       <DtNumberInput
         :model-value="edgeStyle.inactive.opacity"
         :range="TWIN_2D_UNIT_RANGE"
-        label="非活跃不透明度"
+        label="非活跃状态不透明度"
         size="sm"
         :steppers="false"
         data-test="edge-style-inactive-opacity"
@@ -397,7 +405,7 @@ function endMerge(): void {
       />
       <DtCheckbox
         :model-value="edgeStyle.inactive.dashOff"
-        label="非活跃时拉直成实线"
+        label="非活跃时显示实线"
         size="sm"
         data-test="edge-style-inactive-dash"
         @update:model-value="writeInactive({ dashOff: $event })"
@@ -406,7 +414,7 @@ function endMerge(): void {
         :model-value="edgeStyle.inactive.color"
         fallback=""
         label="非活跃色"
-        hint="留空 = 沿用边色"
+        hint="留空时使用连线颜色。"
         data-test="edge-style-inactive-color"
         @update:model-value="writeInactive({ color: $event })"
         @blur="endMerge"
@@ -431,7 +439,7 @@ function endMerge(): void {
         />
         <DtInput
           :model-value="edgeStyle.label.font.family ?? ''"
-          label="标签字族"
+          label="标签字体"
           placeholder="跟随主题"
           size="sm"
           data-test="edge-style-font-family"
@@ -448,7 +456,7 @@ function endMerge(): void {
       />
       <DtCheckbox
         :model-value="edgeStyle.label.box !== null"
-        label="给标签画底板"
+        label="显示标签背景"
         size="sm"
         data-test="edge-style-label-box"
         @update:model-value="setLabelBox($event)"

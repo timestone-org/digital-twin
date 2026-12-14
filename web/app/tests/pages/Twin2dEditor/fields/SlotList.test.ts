@@ -141,7 +141,9 @@ describe('改键', () => {
   })
 
   it('一处都没引用时明说改键是安全的', () => {
-    expect(mountList([slot()], { heat: 0 }).text()).toContain('是安全的')
+    expect(mountList([slot()], { heat: 0 }).text()).toContain(
+      '当前槽位暂无引用',
+    )
   })
 })
 
@@ -168,10 +170,10 @@ describe('闭合取值的三个下拉', () => {
     ])
   })
 
-  it('格式档四档一档不少，自动那一档排头', () => {
+  it('显示格式四档一档不少，自动那一档排头', () => {
     const options: readonly DtSelectOption[] = selectBy(
       mountList([slot()]),
-      '格式档',
+      '显示格式',
     ).props('options')
 
     expect(options.map((option) => option.value)).toEqual([
@@ -179,13 +181,13 @@ describe('闭合取值的三个下拉', () => {
     ])
   })
 
-  it('换数据类型与换格式档各写各的，认不出的取值不写回', () => {
+  it('换数据类型与换显示格式各写各的，认不出的取值不写回', () => {
     const wrapper = mountList([slot()])
 
     selectBy(wrapper, '数据类型').vm.$emit('update:modelValue', 'enum')
     expect(lastWrite(wrapper)[0]).toMatchObject({ dataType: 'enum' })
 
-    selectBy(wrapper, '格式档').vm.$emit('update:modelValue', 'nope')
+    selectBy(wrapper, '显示格式').vm.$emit('update:modelValue', 'nope')
     expect(wrapper.emitted('update:modelValue')).toHaveLength(1)
   })
 })

@@ -141,11 +141,11 @@ describe('改 id', () => {
   })
 
   it('一条都没挂时明说改 id 是安全的', () => {
-    expect(mountList([port()], { p1: 0 }).text()).toContain('是安全的')
+    expect(mountList([port()], { p1: 0 }).text()).toContain('暂无连线引用')
   })
 
   it('不给引用数时只给一句通用提示', () => {
-    expect(mountList([port()]).text()).toContain('改 id 等于换一个引脚')
+    expect(mountList([port()]).text()).toContain('连线按 ID 引用引脚')
   })
 })
 

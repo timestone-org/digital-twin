@@ -206,15 +206,15 @@ function removeStop(row: Twin2dGradient, stopId: string): void {
       <div class="flex items-center gap-1">
         <span class="min-w-0 flex-1 truncate text-xs text-text-secondary">
           {{ row.id }}
-          <template v-if="row.id === usedId">· 填充正引着它</template>
+          <template v-if="row.id === usedId">· 当前填充正在引用此渐变</template>
         </span>
         <DtButton
           size="xs"
           variant="ghost"
           intent="danger"
           icon="trash"
-          aria-label="删掉这条渐变"
-          title="删掉这条渐变"
+          aria-label="删除渐变"
+          title="删除渐变"
           :data-test="`grad-remove-${row.id}`"
           @click="removeRow(row.id)"
         />
@@ -285,8 +285,8 @@ function removeStop(row: Twin2dGradient, stopId: string): void {
           variant="ghost"
           intent="danger"
           icon="trash"
-          aria-label="删掉这个色标"
-          title="删掉这个色标"
+          aria-label="删除色标"
+          title="删除色标"
           :data-test="`grad-stop-remove-${stop.id}`"
           @click="removeStop(row, stop.id)"
         />
@@ -298,7 +298,7 @@ function removeStop(row: Twin2dGradient, stopId: string): void {
         intent="neutral"
         :data-test="`grad-stop-add-${row.id}`"
         icon="plus"
-        label="加一个色标"
+        label="添加色标"
         @click="addStop(row)"
       />
     </div>

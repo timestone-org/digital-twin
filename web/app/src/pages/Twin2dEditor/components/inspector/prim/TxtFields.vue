@@ -60,7 +60,7 @@ const NEED_SLOT = '必填：取不到槽键的这一档会退成空文本'
 
 const SRC_LABELS: Readonly<Record<Twin2dTxtSrcKind, string>> = {
   lit: '写死一段文字',
-  slot: '取一个槽位读数',
+  slot: '槽位读数',
   label: '节点显示名',
   id: '节点 id',
   badge: '节点角标',
@@ -304,7 +304,7 @@ function writeOutline(patch: Partial<Twin2dTextOutline>): void {
       </p>
       <DtCheckbox
         :model-value="modelValue.titleAttr"
-        label="悬浮时给出完整文本"
+        label="悬停时显示完整文本"
         data-test="txt-title"
         @update:model-value="write({ titleAttr: $event })"
       />
@@ -320,7 +320,7 @@ function writeOutline(patch: Partial<Twin2dTextOutline>): void {
       />
       <DtCheckbox
         :model-value="outline !== null"
-        label="描边字（标注标签那一套）"
+        label="启用文字描边"
         data-test="txt-outline"
         @update:model-value="toggleOutline"
       />

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * @fileoverview 样式检查器：一份节点样式的整体面——身份与来路、名字、调色板分栏、
- * 缺省尺寸与缺省状态、强调色，加端口、槽位、图元树与变体四张表。
+ * 缺省尺寸与默认状态、强调色，加端口、槽位、图元树与变体四张表。
  *
  * ⚠ 接的是 `styleFocus` 那条轴，与画布选中**并行**、互不清空：选着一个节点、同时
  *   编着它用的那份样式，本来就是常态。
@@ -30,6 +30,7 @@ import type {
   Twin2dSlot,
 } from '@dt/twin2d'
 import {
+  DtHelpTip,
   DtButton,
   DtEmpty,
   DtInput,
@@ -86,7 +87,7 @@ const STATUS_LABELS: Readonly<Record<Twin2dDefaultStatus, string>> = {
   offline: '离线',
   warning: '告警',
   alarm: '报警',
-  hidden: '不画状态点',
+  hidden: '隐藏状态点',
 }
 
 const STATUS_OPTIONS = TWIN_2D_DEFAULT_STATUSES.map((value) => ({
@@ -108,7 +109,7 @@ const usedBy = computed(
 
 /**
  * 每个端口 id 现在被多少条连线挂着。
- * ⚠ 只数挂在**用这份样式的节点**上的那些：一份样式二十个节点在用，按全图数会把别的
+ * ⚠ 只数挂在**用这份样式的节点**上的那些：一份样式二十个节点引用，按全图数会把别的
  * 样式的同名端口一起算进来，于是「改这个 id 安不安全」这句话就是错的。
  * ⚠ 表里的每个端口都要有一格（哪怕是 0）：0 与「不给」是两回事，前者才说得出
  * 「这个引脚还没接线，改 id 是安全的」。
@@ -233,7 +234,7 @@ function writeSize(axis: 'w' | 'h', value: number): void {
 }
 
 /**
- * 换缺省状态；认不出的取值与当前这一档都不写回。
+ * 换默认状态；认不出的取值与当前这一档都不写回。
  * @param value 下拉给出的取值
  */
 function setStatus(value: string): void {
@@ -295,7 +296,7 @@ function onPickPrim(primId: string): void {
     @focusout="endMerge"
   >
     <p class="text-2xs text-text-disabled" data-test="style-id">
-      样式 {{ nodeStyle.id }} · {{ usedBy }} 个节点在用
+      样式 {{ nodeStyle.id }} · {{ usedBy }} 个节点引用
     </p>
 
     <DtNotice
@@ -321,7 +322,7 @@ function onPickPrim(primId: string): void {
         variant="soft"
         intent="neutral"
         icon="refresh-cw"
-        title="删掉本图里的这份覆盖，让它落回预置库那一份"
+        title="移除当前图的自定义设置，恢复内置样式"
         data-test="style-restore"
         @click="restore"
       >
@@ -346,7 +347,7 @@ function onPickPrim(primId: string): void {
       :model-value="nodeStyle.category"
       label="调色板分栏"
       placeholder="exchanger"
-      hint="只用于调色板分栏，一处渲染判断都不参与"
+      hint="仅用于调色板分组，不影响节点显示。"
       size="sm"
       data-test="style-category"
       @update:model-value="writeMerged({ category: $event }, 'category')"
@@ -356,9 +357,9 @@ function onPickPrim(primId: string): void {
       <DtNumberInput
         :model-value="nodeStyle.size.w"
         :range="SIZE_RANGE"
-        label="缺省宽"
+        label="默认宽度"
         unit="px"
-        hint="从调色板拖下来时的尺寸"
+        hint="从调色板添加节点时使用。"
         size="sm"
         :steppers="false"
         data-test="style-w"
@@ -367,9 +368,9 @@ function onPickPrim(primId: string): void {
       <DtNumberInput
         :model-value="nodeStyle.size.h"
         :range="SIZE_RANGE"
-        label="缺省高"
+        label="默认高度"
         unit="px"
-        hint="节点自己的宽高为 0 时跟这里走"
+        hint="节点尺寸为 0 时使用默认尺寸。"
         size="sm"
         :steppers="false"
         data-test="style-h"
@@ -381,19 +382,24 @@ function onPickPrim(primId: string): void {
       <DtSelect
         :model-value="nodeStyle.outline.kind"
         :options="OUTLINE_OPTIONS"
-        label="外缘"
-        hint="连线与端口接在这条线上，与图元怎么画无关"
+        label="连接轮廓"
         size="sm"
         data-test="style-outline"
         @update:model-value="setOutlineKind"
-      />
+      >
+        <template #label-extra
+          ><DtHelpTip
+            label="连接轮廓说明"
+            text="用于确定连线和端口在节点边缘的位置。调整连接轮廓不会改变图元外观。"
+        /></template>
+      </DtSelect>
       <DtNumberInput
         v-if="nodeStyle.outline.kind === 'round'"
         :model-value="nodeStyle.outline.r"
         :range="OUTLINE_R_RANGE"
         label="圆角"
         unit="px"
-        hint="超过短边之半按短边之半算"
+        hint="最大为短边长度的一半。"
         size="sm"
         :steppers="false"
         data-test="style-outline-r"
@@ -404,8 +410,8 @@ function onPickPrim(primId: string): void {
     <DtSelect
       :model-value="nodeStyle.defaultStatus"
       :options="STATUS_OPTIONS"
-      label="缺省状态"
-      hint="节点自己的静态状态与实时状态行都会盖住它"
+      label="默认状态"
+      hint="节点的静态状态与实时状态优先。"
       size="sm"
       data-test="style-status"
       @update:model-value="setStatus"
@@ -415,7 +421,7 @@ function onPickPrim(primId: string): void {
       :model-value="nodeStyle.accent"
       fallback=""
       label="强调色"
-      hint="留空 = 跟随主题；节点自己的强调色会盖住它"
+      hint="留空时跟随主题，节点设置的强调色优先。"
       data-test="style-accent"
       @update:model-value="writeMerged({ accent: $event }, 'accent')"
       @blur="endMerge"
@@ -461,8 +467,8 @@ function onPickPrim(primId: string): void {
       <slot name="variants">
         <DtEmpty
           size="inline"
-          title="变体面板还没接上"
-          hint="按文档序求值、后者覆盖前者。"
+          title="变体配置暂不可用"
+          hint="按配置顺序判定，后匹配的变体覆盖先前设置。"
           data-test="style-variants-empty"
         />
       </slot>

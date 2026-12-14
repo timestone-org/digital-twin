@@ -157,7 +157,7 @@ describe('局部渐变', () => {
       ],
     })
 
-    expect(mountFields(one).text()).toContain('填充正引着它')
+    expect(mountFields(one).text()).toContain('当前填充正在引用此渐变')
   })
 })
 
