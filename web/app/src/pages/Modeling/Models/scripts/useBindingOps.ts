@@ -19,12 +19,12 @@ export type Toast = ReturnType<typeof useToast>
 /** 把回执里的影响面说成一句人话。一条都没有时也要说清楚。 */
 export function impactText(impact: ModelingBindingImpact): string {
   if (impact.usages.length === 0) {
-    return '目前还没有台账列引用这条公式。'
+    return '暂无台账列引用该公式。'
   }
   const columns = impact.usages
     .map((item) => `${item.table_code}.${item.column_key}`)
     .join('、')
-  return `以下台账列的口径已经跟着变了，需要重算的话到台账页发起回填：${columns}`
+  return `以下台账列的计算规则已变更。如需更新历史结果，请在对应台账中执行回填。${columns}`
 }
 
 /** 跑一次动作，失败时把原因 toast 出来。给本目录另外那个组合式共用。 */

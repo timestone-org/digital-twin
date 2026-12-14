@@ -282,8 +282,8 @@ describe('算不出来的那些档', () => {
   it('类目数与矩阵行数对不上：照实报出来，不静静画一张错的', () => {
     const stats = buildMatrixStats(['0', '1', '2'], ASYMMETRIC)
 
-    expect(stats.issue).toContain('3 个类目')
-    expect(stats.issue).toContain('2 行')
+    expect(stats.issue).toContain('类别数为 3')
+    expect(stats.issue).toContain('矩阵行数为 2')
     expect(stats.cells).toEqual([])
     expect(stats.classes).toEqual([])
     expect(stats.accuracy).toBeNull()

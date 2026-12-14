@@ -313,7 +313,7 @@ it('服务编码写法不对时当场说明，不只是把按钮置灰', async (
   wrappers.push(wrapper)
   await wrapper.findAll('input')[1]?.setValue('Local_Service')
 
-  expect(wrapper.text()).toContain('只能用小写字母、数字或连字符')
+  expect(wrapper.text()).toContain('小写字母、数字或连字符')
   expect(button(wrapper, '部署模型').attributes('disabled')).toBeDefined()
 })
 

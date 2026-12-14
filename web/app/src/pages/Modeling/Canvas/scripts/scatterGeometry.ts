@@ -461,7 +461,7 @@ export function scatterGeometry(input: ScatterInput): ScatterView {
     summary: summaryOf(input, drawn, at),
     sampledNote:
       total > drawn
-        ? `点太多，等距抽了 ${grouped(drawn)} 个画出来（原 ${grouped(total)} 个）——不是只画最早那一段`
+        ? `共 ${grouped(total)} 个数据点，已在完整范围内等距抽取 ${grouped(drawn)} 个用于绘图。`
         : '',
   }
 }

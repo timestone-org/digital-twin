@@ -60,7 +60,7 @@ const dropFill = computed(() => `url(#${patternId}-${props.dropIntent})`)
 <template>
   <figure class="dt-ml-hist">
     <figcaption v-if="props.caption">{{ props.caption }}</figcaption>
-    <p v-if="view.isBlank" class="dt-ml-hist__blank">这一步没有可画的分布</p>
+    <p v-if="view.isBlank" class="dt-ml-hist__blank">暂无分布数据</p>
     <svg
       v-else
       :viewBox="view.viewBox"

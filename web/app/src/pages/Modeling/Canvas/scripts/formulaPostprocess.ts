@@ -18,7 +18,7 @@ const ROUND_LABELS: Readonly<Record<string, string>> = {
 }
 const SHARED_NOTE = '发布后线上预测走同一步：模型算出的数改完才交给调用方。'
 const EVALUATE_NOTE =
-  '评估接在这一步之后，指标才是处理后的预测值；接在模型上算的是原始预测值。'
+  '将评估算子连接至后处理步骤可评估调整后的预测值。直接连接模型时评估原始预测值。'
 
 function clampRule(context: FormulaContext): FormulaSpec {
   const lower = numberAt(context.config, 'lower')
@@ -82,7 +82,7 @@ function replaceRule(context: FormulaContext): FormulaSpec {
     isOpen: false,
     legend: [
       { symbol: 'ŷ', text: '模型算出的预测值' },
-      { symbol: '⋄', text: '配置里选的比较方式' },
+      { symbol: '⋄', text: '所选比较运算符' },
       { symbol: 't / v', text: '比较值与替换成的数' },
     ],
     notes: [SHARED_NOTE, EVALUATE_NOTE],
@@ -104,7 +104,7 @@ function roundRule(context: FormulaContext): FormulaSpec {
     isOpen: false,
     legend: [
       { symbol: 'ŷ', text: '模型算出的预测值' },
-      { symbol: 'd', text: '配置里的小数位数' },
+      { symbol: 'd', text: '配置的小数位数' },
     ],
     notes: [
       SHARED_NOTE,

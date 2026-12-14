@@ -198,7 +198,7 @@ function onDragStart(event: DragEvent, operator: ModelingOperator): void {
           v-if="!chartKinds.length"
           inline
           title="没有匹配的可视化"
-          hint="换个词试试，或清空搜索看全部。"
+          hint="请调整关键词或清空搜索条件。"
         />
         <DtButton
           v-for="kind in chartKinds"
@@ -223,7 +223,7 @@ function onDragStart(event: DragEvent, operator: ModelingOperator): void {
           v-if="groups.length === 0"
           inline
           title="没有匹配的算子"
-          hint="换个词试试，或清空搜索看全部。"
+          hint="请调整关键词或清空搜索条件。"
         />
         <section v-for="group in groups" :key="group.category">
           <h3 class="dt-ml-palette__title">

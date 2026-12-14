@@ -43,7 +43,7 @@ const COLUMNS: readonly DtDataColumn[] = [
 ]
 
 const EMPTY = {
-  title: '还没有训练模型',
+  title: '暂无已训练的模型',
   hint: '成功训练后自动保存可服务模型，可直接发布或绑定公式。',
 }
 

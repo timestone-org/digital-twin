@@ -152,7 +152,7 @@ function move(key: string, direction: number): void {
           :disabled="props.isReadonly"
           @click="dropStrays"
         >
-          清掉上游没有的 {{ strays.length }} 列
+          移除上游未提供的 {{ strays.length }} 列
         </button>
       </div>
       <div class="dt-ml-cols__list">
@@ -169,7 +169,7 @@ function move(key: string, direction: number): void {
           :key="key"
           class="dt-ml-cols__stray"
           :model-value="true"
-          :label="`${key}（上游没有这一列）`"
+          :label="`${key}（上游未提供此列）`"
           :disabled="props.isReadonly"
           @update:model-value="toggle(key, $event)"
         />

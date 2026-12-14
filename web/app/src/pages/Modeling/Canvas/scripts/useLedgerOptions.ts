@@ -112,7 +112,7 @@ export function useLedgerOptions(deps: LedgerDeps) {
   function settle(rows: DatasetTableSummary[]): void {
     tables.value = rows.map(tableOf)
     state.value = rows.length === 0 ? 'empty' : 'ready'
-    note.value = rows.length === 0 ? '还没有建过数据台账，先去台账页建一张' : ''
+    note.value = rows.length === 0 ? '暂无台账，请先在「数据台账」中创建。' : ''
   }
 
   /** 拉台账清单。进画布时调一次；拉失败了由「重试」再调。 */
@@ -121,17 +121,18 @@ export function useLedgerOptions(deps: LedgerDeps) {
     // 能手工配出「只有 modeling 那一组」的角色，那时这一趟必被边缘挡下
     if (!deps.canView()) {
       state.value = 'denied'
-      note.value = '没有台账查看权限（dataset:view），台账编码只能手填'
+      note.value =
+        '当前账号缺少台账查看权限（dataset:view），请手动填写台账编码。'
       return
     }
     state.value = 'loading'
-    note.value = '正在拉台账清单…'
+    note.value = '正在加载台账列表…'
     await listing.run(allTables, {
       ok: settle,
       fail: (caught) => {
         tables.value = []
         state.value = 'failed'
-        note.value = `没拉到台账清单：${describeError(caught)}`
+        note.value = `台账列表加载失败。${describeError(caught)}`
       },
       settled: () => undefined,
     })

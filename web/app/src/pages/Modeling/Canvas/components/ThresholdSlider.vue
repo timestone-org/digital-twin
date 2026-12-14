@@ -22,7 +22,7 @@ const props = defineProps<{ payload: Record<string, unknown> }>()
 // 竖线的位置保留几位小数：整数档在 59 档上会差出小半格
 const MARK_DIGITS = 2
 const MATRIX_CAPTION =
-  '行是真实类别、列是判成的类别；这一张跟着上面的滑杆走，不是打分时那一张'
+  '行表示实际类别，列表示预测类别。此矩阵随试算阈值更新，不影响原始评估结果。'
 
 const grid = computed(() =>
   buildThresholdGrid(props.payload, breakdownOf(props.payload).baseline),
@@ -72,15 +72,15 @@ const trainedText = computed(() => {
   const row = grid.value.rows[grid.value.trainedSeat]
   if (row === undefined) return ''
   const seat = `（第 ${grid.value.trainedSeat + 1} 档，共 ${grid.value.rows.length} 档）`
-  const head = '竖线是打分那一刀：判成正类的最低概率'
+  const head = '竖线表示评估时预测为正类的最低概率'
   if (grid.value.isExact && row.text === '全判负类')
-    return `竖线是打分那一档：全判负类${seat}`
+    return `评估时全部样本均判为负类，竖线标示对应位置${seat}`
   if (grid.value.isExact) return `${head} ${row.text}${seat}`
-  return `${head}不在网格上，就近站在 ${row.text}${seat}，四个数与上面那张指标卡会有出入`
+  return `${head}。该值不在候选阈值中，竖线标示最接近的阈值 ${row.text}${seat}，试算指标可能与原始评估结果不同。`
 })
 
 const readText = computed(
-  () => `拖到第 ${seat.value + 1} 档：阈值 ${stand.value.text}`,
+  () => `当前为第 ${seat.value + 1} 档，阈值为 ${stand.value.text}`,
 )
 
 function pick(value: number): void {
@@ -93,7 +93,7 @@ function pick(value: number): void {
     <DtSlider
       :model-value="seat"
       :range="range"
-      label="判成正类的阈值"
+      label="正类判定阈值"
       :show-value="false"
       :aria-valuetext="readText"
       @update:model-value="pick"
@@ -105,7 +105,7 @@ function pick(value: number): void {
     </div>
     <p class="dt-ml-threshold__ends">
       <span>最低 {{ ends.low }}</span>
-      <span>往右推门槛更高，判成正类的行更少</span>
+      <span>向右移动可提高阈值，通常会减少预测为正类的样本数。</span>
       <span>最高 {{ ends.high }}</span>
     </p>
     <p class="dt-ml-threshold__read">{{ readText }}</p>

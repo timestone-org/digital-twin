@@ -26,7 +26,7 @@ export function useConfigDraft(nodeId: Ref<string | null>) {
       const accepted = await confirm.ask({
         title: '丢弃未应用的参数草稿？',
         message:
-          '参数面板有无效或尚未应用的草稿。关闭或切换节点会丢弃这些内容，已应用的配置保持不变。',
+          '参数草稿中存在无效或未应用的修改。关闭面板或切换节点将放弃这些修改，不影响已应用的配置。',
         confirmText: '丢弃草稿',
         cancelText: '继续编辑',
         danger: true,

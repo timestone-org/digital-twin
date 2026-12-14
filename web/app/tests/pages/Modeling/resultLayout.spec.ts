@@ -78,7 +78,9 @@ describe('回归这一屏分主体图与辅图', () => {
 
     expect(lead.findAll('figcaption')).toHaveLength(1)
     expect(lead.findComponent(ScatterPlot).props('mode')).toBe('residual')
-    expect(lead.findComponent(ScatterPlot).props('caption')).toContain('对残差')
+    expect(lead.findComponent(ScatterPlot).props('caption')).toContain(
+      '纵轴为残差',
+    )
   })
 
   it('另外两张都在辅图那一格里', () => {
@@ -88,7 +90,7 @@ describe('回归这一屏分主体图与辅图', () => {
       .map((one) => one.text())
 
     expect(aux).toHaveLength(2)
-    expect(aux[0]).toContain('对预测值')
+    expect(aux[0]).toContain('纵轴为预测值')
     expect(aux[1]).toContain('残差分布')
   })
 

@@ -45,8 +45,8 @@ export interface FormulaContext {
 export type FormulaMaker = (context: FormulaContext) => FormulaSpec
 
 /** 三种「代不进」的措辞。合并了就分不清该改配置、该重跑，还是本来就没有。 */
-export const NO_BLOCK = '这一步的讲解里没有这一块，代不进实参'
-export const NO_CONFIG = '这次运行没有记下这个参数，代不进实参'
+export const NO_BLOCK = '当前步骤的摘要缺少相应统计信息，无法代入数值。'
+export const NO_CONFIG = '本次运行未记录该参数，无法代入数值。'
 
 type Item = Record<string, unknown>
 

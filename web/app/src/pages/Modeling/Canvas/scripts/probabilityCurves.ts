@@ -70,7 +70,7 @@ function spotOf(item: ProbabilityItem, kind: DrawnCurve): Spot | null {
 function missingText(kind: DrawnCurve, missing: number): string {
   if (missing === 0) return ''
   if (kind === 'pr') {
-    return `有 ${missing} 档一行都没判成正类，精确率无定义，这几档没画`
+    return `有 ${missing} 个阈值下未预测出正类样本，精确率无定义，图中已省略这些点。`
   }
   return `有 ${missing} 档的坐标算不出来，没画`
 }
@@ -78,7 +78,7 @@ function missingText(kind: DrawnCurve, missing: number): string {
 /** 空心那几个点的口径。Args: hollow 空心几个；total 一共几个。 */
 function hollowText(hollow: number, total: number): string {
   if (hollow === 0) return ''
-  return `${total} 个箱里有 ${hollow} 个不足十行，画成空心——那几档的实际正类率抖得读不出校准`
+  return `共 ${total} 个分箱，其中 ${hollow} 个不足 10 个样本。空心标记表示样本量较少，实际正类比例的稳定性有限。`
 }
 
 /** 图下补的那一句。Args: kind, spots, missing。 */

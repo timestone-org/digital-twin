@@ -256,7 +256,7 @@ describe('线性回归的公式', () => {
     )
 
     expect(spec.filled).toBeNull()
-    expect(spec.fallback).toBe('这个模型没有可读的系数')
+    expect(spec.fallback).toBe('当前模型没有可读取的系数。')
   })
 
   it('摘要被削掉系数与压根没系数是两句话', () => {
@@ -270,7 +270,7 @@ describe('线性回归的公式', () => {
       'predict',
     )
 
-    expect(spec.fallback).toContain('摘要太大')
+    expect(spec.fallback).toContain('摘要超出容量上限')
   })
 
   it('连模型端口都没有时也不空着', () => {
@@ -279,7 +279,7 @@ describe('线性回归的公式', () => {
       'predict',
     )
 
-    expect(spec.fallback).toBe('这一步的结果摘要里没有模型，代不进实参')
+    expect(spec.fallback).toBe('当前结果摘要未包含模型，无法代入数值。')
   })
 
   it('L2 惩罚项把 alpha 代进去', () => {
@@ -496,7 +496,7 @@ describe('逻辑回归的公式', () => {
     )
 
     expect(spec.filled).toBeNull()
-    expect(spec.fallback).toContain('没有类目')
+    expect(spec.fallback).toContain('摘要缺少类别信息')
   })
 
   it('几率比那条给的是业务读法', () => {
@@ -551,7 +551,7 @@ describe('训练测试切分的公式', () => {
     )
 
     expect(spec.filled).toBeNull()
-    expect(spec.fallback).toContain('两路的行数')
+    expect(spec.fallback).toContain('训练集与测试集的行数')
   })
 
   it('一行都没有也不会除出个 NaN', () => {
@@ -581,7 +581,7 @@ describe('训练测试切分的公式', () => {
     expect(formulaText(spec.filled ?? [])).toContain(
       'pi({0, ..., 999}; 种子 42)',
     )
-    expect(formulaText(spec.filled ?? [])).toContain('泄漏')
+    expect(formulaText(spec.filled ?? [])).toContain('引入训练集')
   })
 
   it('按时间切的测试段是最后那一截', () => {
@@ -621,7 +621,7 @@ describe('训练测试切分的公式', () => {
       'order',
     )
 
-    expect(spec.fallback).toContain('两路的行数')
+    expect(spec.fallback).toContain('训练集与测试集的行数')
   })
 })
 
@@ -645,8 +645,8 @@ describe('树回归的公式', () => {
     )
 
     expect(spec.filled).toBeNull()
-    expect(spec.fallback).toContain('二进制产物')
-    expect(spec.fallback).toContain('这不是出错')
+    expect(spec.fallback).toContain('二进制文件')
+    expect(spec.fallback).toContain('无法直接将系数代入公式')
   })
 
   it('随机森林是一堆树取平均', () => {

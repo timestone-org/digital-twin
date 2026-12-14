@@ -159,7 +159,10 @@ function wire(from: WireEnd, target: HTMLElement | null): void {
   if (hit === null) return
   const ends = orderEnds(from, hit)
   if (ends === null) {
-    return emit('reject', '出口要接到入口上，同一侧的两个口连不起来')
+    return emit(
+      'reject',
+      '仅支持连接输出端口与输入端口，不能连接两个同类型端口。',
+    )
   }
   const verdict = verdictOf(props.graph, props.operators, ends.out, ends.into)
   if (!verdict.ok) return emit('reject', verdict.reason)

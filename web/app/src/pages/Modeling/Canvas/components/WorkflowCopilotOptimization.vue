@@ -65,7 +65,9 @@ const emit = defineEmits<{
       <p v-else-if="view.analyzeBlockReason && !view.isRunning" role="status">
         {{ view.analyzeBlockReason }}
       </p>
-      <p v-else-if="!view.isRunning">保存当前画布后运行，发布由你另行确认。</p>
+      <p v-else-if="!view.isRunning">
+        保存当前画布后开始运行。发布模型需另行确认。
+      </p>
     </header>
 
     <div class="copilot-optimization__body" :aria-busy="view.isLoadingResults">

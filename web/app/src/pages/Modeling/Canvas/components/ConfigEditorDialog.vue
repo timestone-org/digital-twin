@@ -108,7 +108,7 @@ function setStatus(value: ConfigStatus): void {
         {{
           props.operator
             ? '此算子无需额外参数，连接上游数据后即可使用。'
-            : '当前系统没有此算子，请检查导入流水线所需的算子版本。'
+            : '当前环境中未找到此算子，请核对导入工作流所需的算子版本。'
         }}
       </DtNotice>
     </div>

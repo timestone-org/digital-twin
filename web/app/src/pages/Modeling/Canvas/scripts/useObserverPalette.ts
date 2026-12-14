@@ -78,7 +78,8 @@ function hintFor(
   failed: boolean,
   options: SourceOption[],
 ): string {
-  if (empty) return '画布上还没有算子。先添加能提供所需输出的算子，再来挂图。'
+  if (empty)
+    return '画布中暂无算子。请先添加可提供所需输出的算子，再创建观察节点。'
   if (sources.status === 'unchecked')
     return failed ? '挂载条件读取失败，请关闭后重试。' : '正在核对挂载条件…'
   if (sources.status === 'unreported') return '当前平台未返回可视化端口清单。'
@@ -102,7 +103,7 @@ function paletteChoice(
   )
   const mismatch =
     target.port && !choice && options.length
-      ? '这个输出口不支持所选图型，请选择其他来源。'
+      ? '当前输出端口不支持所选图表类型，请选择其他来源。'
       : ''
   return {
     kind: target.kind,

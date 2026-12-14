@@ -73,5 +73,5 @@ export function statCardsOf(
 /** 截断必须标注（规格 §2-P5）；没截时给空串。Args: items。 */
 export function statCardsMore(items: readonly StatItem[]): string {
   if (items.length <= MAX_STAT_CARDS) return ''
-  return `只列了前 ${MAX_STAT_CARDS} 项，共 ${niceNumber(items.length)} 项`
+  return `共 ${niceNumber(items.length)} 项，仅显示前 ${MAX_STAT_CARDS} 项`
 }

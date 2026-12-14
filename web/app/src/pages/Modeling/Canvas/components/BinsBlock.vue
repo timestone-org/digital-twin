@@ -135,15 +135,13 @@ function noteOf(
   const { low, high } = range
   if (low === null || high === null) {
     return counts.length === 0
-      ? '这一列没有可画的分布'
-      : `这一列没给出数轴的两端：有 ${grouped(counts.length)} 个桶高，却不知道它们横跨哪一段，画不出来`
+      ? '当前列暂无分布数据'
+      : `已返回 ${grouped(counts.length)} 个区间的频数，但缺少数值范围，无法绘制分布图。`
   }
   const span = `横轴 ${niceNumber(low)} ~ ${niceNumber(high)}`
-  if (counts.length === 0) return `${span}，一根柱都没有`
+  if (counts.length === 0) return `${span}，暂无可展示的频数`
   const full =
-    counts.length >= MAX_BINS
-      ? `；箱数已到上限 ${MAX_BINS}，更细的分不出来`
-      : ''
+    counts.length >= MAX_BINS ? `，已达到分箱数量上限（${MAX_BINS}）` : ''
   return `${span}，共 ${grouped(counts.length)} 个箱${markText(marks)}${full}`
 }
 
@@ -185,7 +183,7 @@ const restCount = computed(() =>
 
 const moreText = computed(() =>
   isOpen.value
-    ? '收起后面那几列'
+    ? '收起其余各列'
     : `展开另外 ${grouped(restCount.value)} 列的分布`,
 )
 
@@ -287,7 +285,7 @@ function partsText(column: ColumnView): string {
 
 /** 结论那行的开头：最高的那一列是谁、它那个数怎么读。 */
 function headOf(top: RatioTop): string {
-  const name = `最高的一列是「${top.column.name}」`
+  const name = `「${top.column.name}」的空值率最高`
   const whole = percentText(top.value * 100)
   if (isParts.value) return `${name}：${whole}，其中${partsText(top.column)}`
   if (ratioMode.value === 'pairs') {
@@ -302,7 +300,7 @@ function headOf(top: RatioTop): string {
 const ratioNote = computed(() => {
   const top = ratioTop.value
   if (top === null) {
-    return '这几列的空值率一个都算不出来（这一步一行都没有），一列都没画。'
+    return '当前步骤无数据行，无法计算各列的空值率。'
   }
   const head = headOf(top)
   const rule = ratioRule.value
@@ -312,18 +310,18 @@ const ratioNote = computed(() => {
   ).length
   const line = `${rule.label} ${percentText(rule.value * 100)}`
   return over === 0
-    ? `${head}；${line}，没有一列越过。`
-    : `${head}；${line}，${grouped(over)} 列越过了。`
+    ? `${head}。${line}，无列超过上限。`
+    : `${head}。${line}，${grouped(over)} 列超过上限。`
 })
 
 /** 整块的结论那行字。 */
 const summary = computed(() => {
   const count = columns.value.length
-  if (count === 0) return '这一步没有可画的分布。'
+  if (count === 0) return '当前步骤暂无分布数据。'
   const drawn = isRatio.value ? count : shown.value.length
-  const head = `共 ${grouped(count)} 列，画了 ${grouped(drawn)} 列。`
+  const head = `共 ${grouped(count)} 列，已显示 ${grouped(drawn)} 列。`
   return count >= MAX_COLUMNS
-    ? `${head}最多只画得下 ${MAX_COLUMNS} 列，这一块已经列满，可能还有列没画出来。`
+    ? `${head}已达到 ${MAX_COLUMNS} 列的显示上限，部分列可能未显示。`
     : head
 })
 </script>
@@ -336,7 +334,7 @@ const summary = computed(() => {
         :items="ratioItems"
         :mode="ratioMode"
         :threshold="ratioRule"
-        empty-text="这一步没有可画的空值率"
+        empty-text="暂无可展示的空值率"
       />
       <p class="dt-ml-bins__note">{{ ratioNote }}</p>
     </template>
@@ -355,7 +353,7 @@ const summary = computed(() => {
             :marks="column.marks"
             :off-axis="column.offAxis"
             :curve="column.curve"
-            dropped-label="被这一步筛掉"
+            dropped-label="已由当前步骤筛除"
           />
           <figcaption class="dt-ml-bins__note">{{ column.note }}</figcaption>
         </figure>

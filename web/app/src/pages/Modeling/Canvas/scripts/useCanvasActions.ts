@@ -94,16 +94,16 @@ function clipboardActions(deps: CanvasActionDeps) {
     copy: (): void => {
       const clip = selectedClip()
       if (clip === null) {
-        toast.info('先选中要复制的节点')
+        toast.info('请先选择要复制的节点')
         return
       }
       writeClip(clip)
-      toast.success(`已复制 ${clip.nodes.length} 个节点，可粘到别的流水线里`)
+      toast.success(`已复制 ${clip.nodes.length} 个节点，支持跨工作流粘贴。`)
     },
     paste: (): void => {
       const clip = readClip()
       if (clip === null) {
-        toast.info('剪贴板里没有可粘贴的节点')
+        toast.info('剪贴板中暂无可粘贴的节点')
         return
       }
       const center = deps.canvas()?.center() ?? { left: 80, top: 80 }

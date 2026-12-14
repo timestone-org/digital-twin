@@ -89,7 +89,7 @@ const notes = computed(() => sortedNotes(notesOf(props.block.payload)))
     <DtEmpty
       v-if="rows.length === 0"
       size="inline"
-      title="这一步没有可核对的拟合参数"
+      title="当前步骤暂无可核对的拟合参数"
     />
     <template v-else>
       <DtTable
@@ -118,7 +118,7 @@ const notes = computed(() => sortedNotes(notesOf(props.block.payload)))
       </DtTable>
       <p class="dt-ml-fits__summary">{{ summary }}</p>
       <section v-if="formulas.length > 0" class="dt-ml-fits__fx">
-        <p class="dt-ml-fits__fx-title">逐列的算式</p>
+        <p class="dt-ml-fits__fx-title">各列计算公式</p>
         <FormulaBlock
           v-for="one in formulas"
           :key="one.key"

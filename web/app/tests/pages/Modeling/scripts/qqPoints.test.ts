@@ -410,41 +410,41 @@ describe('两根轴各画哪个数', () => {
 describe('图下那句说的是点偏离对角线偏成了什么样', () => {
   it('点贴着对角线时说接近正态，不说任何一头有大错', () => {
     for (const ladder of [NORMAL_3000_A, NORMAL_3000_B]) {
-      expect(ladderNote(ladder)).toContain('点基本贴着对角线')
-      expect(ladderNote(ladder)).toContain('接近正态')
+      expect(ladderNote(ladder)).toContain('分位点接近对角线')
+      expect(ladderNote(ladder)).toContain('与正态分布较为接近')
     }
   })
 
   it('两端翘起时点名尾巴厚，并说清那意味着少数几行错得离谱', () => {
     const note = noteOf(HEAVY)
 
-    expect(note).toContain('尾巴比正态厚')
-    expect(note).toContain('少数几行错得特别离谱')
+    expect(note).toContain('厚尾特征')
+    expect(note).toContain('少数误差较大的样本')
   })
 
   it('两端收进来时点名尾巴薄，不许跟厚尾说同一句话', () => {
     const note = noteOf(LIGHT)
 
-    expect(note).toContain('尾巴比正态薄')
-    expect(note).not.toContain('尾巴比正态厚')
+    expect(note).toContain('薄尾特征')
+    expect(note).not.toContain('厚尾特征')
   })
 
   it('右偏时说预测偏小的那几行错得更狠', () => {
     const note = noteOf(SKEW_HIGH)
 
-    expect(note).toContain('残差右偏')
-    expect(note).toContain('预测偏小的那几行')
+    expect(note).toContain('右偏特征')
+    expect(note).toContain('预测偏低')
   })
 
   it('左偏时说预测偏大的那几行错得更狠', () => {
     const note = noteOf(SKEW_LOW)
 
-    expect(note).toContain('残差左偏')
-    expect(note).toContain('预测偏大的那几行')
+    expect(note).toContain('左偏特征')
+    expect(note).toContain('预测偏高')
   })
 
   it('只有两个取值的残差算薄尾：它压根没有尾巴可比', () => {
-    expect(noteOf(TWO_LEVELS)).toContain('尾巴比正态薄')
+    expect(noteOf(TWO_LEVELS)).toContain('薄尾特征')
   })
 
   it('结论不是复述图名：一个「正态 QQ」的字样都不许出现', () => {
@@ -486,42 +486,42 @@ describe('退化输入', () => {
     ])
 
     expect(note).toContain('3 个分位点')
-    expect(note).toContain('量不出形状')
-    expect(note).not.toContain('接近正态')
+    expect(note).toContain('判断残差分布形态')
+    expect(note).not.toContain('与正态分布较为接近')
   })
 })
 
 describe('行数撑不住时那句话不许说死', () => {
   it('六十行的重尾残差不许被说成接近正态', () => {
     for (const ladder of [HEAVY_60_A, HEAVY_60_B, HEAVY_60_C]) {
-      expect(ladderNote(ladder)).not.toContain('接近正态')
+      expect(ladderNote(ladder)).not.toContain('与正态分布较为接近')
     }
   })
 
   it('六十行退到量不出形状那一档，重尾与正态一视同仁', () => {
     for (const ladder of [HEAVY_60_A, HEAVY_60_B, HEAVY_60_C, NORMAL_60]) {
-      expect(ladderNote(ladder)).toContain('量不出形状')
+      expect(ladderNote(ladder)).toContain('判断残差分布形态')
     }
   })
 
   it('六十行上量得出厚尾时也只当苗头说，不下定论', () => {
     const note = ladderNote(HEAVY_60_SEEN)
 
-    expect(note).toContain('尾巴比正态厚')
-    expect(note).toContain('看起来')
-    expect(note).toContain('别当定论')
+    expect(note).toContain('厚尾特征')
+    expect(note).toContain('初步判断')
+    expect(note).toContain('此结论仅供参考')
   })
 
   it('阶梯平得没有台阶时也不说死：不抖是残差只有几档取值，不是行数够', () => {
     const note = ladderNote(LEVELS_3000)
 
-    expect(note).toContain('尾巴比正态薄')
-    expect(note).toContain('看起来')
+    expect(note).toContain('薄尾特征')
+    expect(note).toContain('初步判断')
   })
 
   it('分位点少到量不出阶梯抖动时，形状那几句一律带保留', () => {
     for (const items of [HEAVY, LIGHT, SKEW_HIGH, SKEW_LOW, TWO_LEVELS]) {
-      expect(noteOf(items)).toContain('看起来')
+      expect(noteOf(items)).toContain('初步判断')
     }
   })
 })
@@ -533,11 +533,11 @@ describe('行数够时五种残差仍各说各的', () => {
   }
 
   const SPREAD: readonly Spread[] = [
-    { phrase: '接近正态', ladders: [NORMAL_3000_A, NORMAL_3000_B] },
-    { phrase: '尾巴比正态厚', ladders: [HEAVY_3000_A, HEAVY_3000_B] },
-    { phrase: '尾巴比正态薄', ladders: [LIGHT_3000_A, LIGHT_3000_B] },
-    { phrase: '残差右偏', ladders: [RIGHT_3000_A, RIGHT_3000_B] },
-    { phrase: '残差左偏', ladders: [LEFT_3000_A, LEFT_3000_B] },
+    { phrase: '与正态分布较为接近', ladders: [NORMAL_3000_A, NORMAL_3000_B] },
+    { phrase: '厚尾特征', ladders: [HEAVY_3000_A, HEAVY_3000_B] },
+    { phrase: '薄尾特征', ladders: [LIGHT_3000_A, LIGHT_3000_B] },
+    { phrase: '右偏特征', ladders: [RIGHT_3000_A, RIGHT_3000_B] },
+    { phrase: '左偏特征', ladders: [LEFT_3000_A, LEFT_3000_B] },
   ]
 
   it('三千行的五种分布各点名自己那一种，两组种子都一样', () => {
@@ -551,8 +551,8 @@ describe('行数够时五种残差仍各说各的', () => {
   it('行数够时把话说死：不带保留语气，也不退成量不出形状', () => {
     for (const one of SPREAD) {
       for (const ladder of one.ladders) {
-        expect(ladderNote(ladder)).not.toContain('看起来')
-        expect(ladderNote(ladder)).not.toContain('量不出形状')
+        expect(ladderNote(ladder)).not.toContain('初步判断')
+        expect(ladderNote(ladder)).not.toContain('判断残差分布形态')
       }
     }
   })

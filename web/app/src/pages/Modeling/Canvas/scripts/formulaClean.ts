@@ -68,10 +68,10 @@ function windowRows(context: FormulaContext): FormulaSpec {
     legend: [
       { symbol: 'T', text: '台账表' },
       { symbol: 'L', text: '行数上限 row_limit' },
-      { symbol: 'last', text: '反着扫，留下最新的那一批' },
+      { symbol: 'last', text: '按时间倒序保留最新记录' },
     ],
     notes: [
-      '⚠ 触到上限时丢的是更早那一批：往后挪时间范围的起点才有用，往前挪只会更满。',
+      '取数达到上限时，较早的记录会被截断。可提高行数上限，或缩短查询时段后重新运行。',
     ],
   }
 }
@@ -102,14 +102,14 @@ function joinMatch(context: FormulaContext): FormulaSpec {
     fallback: tolerance === null ? NO_CONFIG : null,
     isOpen: false,
     legend: [
-      { symbol: 'tᴸ / tᴿ', text: '左表与右表这一行的时刻' },
-      { symbol: 'τ', text: '容差 tolerance_ms，超出就算没配上' },
+      { symbol: 'tᴸ / tᴿ', text: '左表和右表中待匹配记录的时间戳' },
+      { symbol: 'τ', text: '时间容差 tolerance_ms，时间差超过该值时不匹配' },
     ],
     notes: [
       how === 'left'
-        ? '配不上的左行照样留着，右侧那几列整排是空——不是 0。'
-        : '配不上的左行整行丢掉。',
-      '一条右行可以被好几条左行同时配上：那等于这一步做了一次前向填充。',
+        ? '保留左表中未匹配的记录，右表对应列留空，不补零。'
+        : '仅保留左表中匹配成功的记录。',
+      '右表中的同一条记录可匹配左表中的多条记录。核对结果时请注意重复匹配。',
     ],
   }
 }
@@ -118,22 +118,23 @@ function castFailureRows(onError: string): FormulaCase[] {
   if (onError === 'coerce' || onError === 'error') {
     return [
       {
-        when: '解析不动（当前配置）',
+        when: '转换失败（当前配置）',
         then: [run(onError === 'error' ? varOf('当场报错') : varOf('∅'))],
       },
     ]
   }
   return [
-    { when: '解析不动且 on_error = coerce', then: [run(varOf('∅'))] },
-    { when: '解析不动且 on_error = error', then: [run(varOf('当场报错'))] },
+    { when: '转换失败且 on_error = coerce', then: [run(varOf('∅'))] },
+    { when: '转换失败且 on_error = error', then: [run(varOf('当场报错'))] },
   ]
 }
 
 function castFailureNote(onError: string): string {
   if (onError === 'coerce') {
-    return '解析不动的格子变成空值，这一步不报错：转坏了多少格看上面那张账。'
+    return '转换失败的单元格将设为空值，当前步骤继续执行。失败数量见类型转换统计。'
   }
-  if (onError === 'error') return '解析不动就整步报错，一格都不换。'
+  if (onError === 'error')
+    return '任一单元格转换失败时，整个步骤将报错并停止，不生成转换结果。'
   return '本次记录未保存转型失败时的处理方式；coerce 将该格留空，error 会中止本步。'
 }
 
@@ -168,11 +169,11 @@ function dropShape(isColumn: boolean, isAny: boolean): FormulaNode[] {
   if (isColumn) {
     return [
       run(varOf('ρ_c'), opOf('=')),
-      frac([run(varOf('这一列空着的格数'))], [run(varOf('n'))]),
-      run(varOf('，丢掉 c ⟺ ρ_c > θ')),
+      frac([run(varOf('当前列空值数'))], [run(varOf('n'))]),
+      run(varOf('，删除列 c ⟺ ρ_c > θ')),
     ]
   }
-  const rule = isAny ? '判据列里一个空都没有' : '判据列不是全空（全空才丢）'
+  const rule = isAny ? '判定列全部非空' : '至少一列非空'
   return [run(varOf('keep(i)'), opOf('⟺'), varOf(rule))]
 }
 
@@ -201,7 +202,7 @@ function dropRule(context: FormulaContext): FormulaSpec {
     fallback: isColumn && theta === null ? NO_CONFIG : null,
     isOpen: false,
     legend: [
-      { symbol: 'n', text: '这一步之前的总行数' },
+      { symbol: 'n', text: '当前步骤的输入行数' },
       { symbol: 'θ', text: '空值率上限 max_null_ratio' },
     ],
     notes: [
@@ -255,11 +256,11 @@ function filterRule(context: FormulaContext): FormulaSpec {
         : null,
     fallback: isCompare && value === null ? NO_CONFIG : null,
     isOpen: false,
-    legend: [{ symbol: 'xᵢ', text: `第 i 行「${name}」这一格的值` }],
+    legend: [{ symbol: 'xᵢ', text: `第 i 行「${name}」的取值` }],
     notes: [
       isCompare
-        ? '⚠ 这一格是空的行一律丢弃，不拿它当 0 去比——丢了多少行看上面那张账。'
-        : '这一档判的是空不空，不做大小比较。',
+        ? '用于比较的列为空时，将排除该行。空值不按零参与比较。'
+        : '仅检查值是否为空，不比较数值大小。',
     ],
   }
 }
@@ -312,10 +313,10 @@ function resampleBucket(context: FormulaContext): FormulaSpec {
     legend: [
       { symbol: 'w', text: '聚合间隔' },
       { symbol: 'Δ', text: '业务时区相对 UTC 的偏移' },
-      { symbol: 'b(t)', text: '这一行归到哪个桶的起点时刻' },
+      { symbol: 'b(t)', text: '当前记录所属时间区间的起始时刻' },
     ],
     notes: [
-      '⚠ 按 UTC 切一天在东八区会整体偏 8 小时，而每个数看着都完全正常——这就是要看 Δ 的原因。',
+      '按 UTC 划分自然日时，区间起点对应东八区当日 08:00。请核对时区偏移量 Δ。',
       `默认按 ${agg === '' ? 'avg' : agg} 汇总；单独配置的列使用各自的汇总方式。`,
     ],
   }
@@ -348,11 +349,11 @@ function fillValue(context: FormulaContext): FormulaSpec {
     fallback: head === null || value === null ? NO_BLOCK : null,
     isOpen: false,
     legend: [
-      { symbol: 'x̂_c', text: '这一列用来填空的那个数' },
+      { symbol: 'x̂_c', text: '当前列的缺失值填充值' },
       { symbol: '训练行', text: '将来会进训练集的那些行' },
     ],
     notes: [
-      '⚠ 填充值只在训练行上学：拿界面上那一列的全表均值去核对是对不上的，这是刻意设计，防的是把测试集的信息漏进训练。',
+      '仅使用训练样本计算填充值，以避免引入测试集信息。填充值可能与全体样本的统计量不同。',
     ],
   }
 }
@@ -394,15 +395,15 @@ function clipBound(context: FormulaContext): FormulaSpec {
     legend: isZ
       ? [
           { symbol: 'μ / σ', text: '训练行上的均值与标准差（总体口径，除 n）' },
-          { symbol: 'k', text: '配置里的倍数 threshold' },
+          { symbol: 'k', text: '边界倍数参数 threshold' },
         ]
       : [
           { symbol: 'Q₁ / Q₃', text: '训练行上的上下四分位数' },
-          { symbol: 'k', text: '配置里的倍数 threshold' },
+          { symbol: 'k', text: '边界倍数参数 threshold' },
         ],
     notes: [
-      '⚠ 界在训练行上定、却裁整帧：裁后的最大值正好等于 hi 时，说明有测试行超出了训练时见过的范围。',
-      'k 配得大到一行都没碰到界时，这一列的最大最小值就是它本来的极值，不是这一步定的界。',
+      '上下界由训练样本确定，并应用于全部数据。裁剪后最大值等于 hi 时，可核对原始值是否达到或超过上界。',
+      '如果所有数值均在指定范围内，裁剪前后的极值保持不变，实际极值可能与设定边界不同。',
     ],
   }
 }

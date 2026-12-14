@@ -145,8 +145,8 @@ function submitShortcut(event: KeyboardEvent): void {
         <span class="copilot-conversation__symbol" aria-hidden="true">
           <DtIcon name="workflow" :size="24" />
         </span>
-        <h4>你想完成哪项分析？</h4>
-        <p>告诉助手你要回答的问题，以及手头已有的数据。</p>
+        <h4>请描述分析目标</h4>
+        <p>请说明需要分析的问题和可用数据。</p>
         <div class="copilot-conversation__starters">
           <DtButton
             v-for="starter in starters"

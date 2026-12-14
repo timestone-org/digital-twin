@@ -74,5 +74,5 @@ export function rate(value: number | null): string {
  * @param guess 这一列判成的类目
  */
 export function hintOf(cell: MatrixCell, truth: string, guess: string): string {
-  return `真实「${truth}」判成「${guess}」：${grouped(cell.count)} 行，占这一行 ${rate(cell.share)}`
+  return `实际为「${truth}」、预测为「${guess}」的样本共 ${grouped(cell.count)} 个，占该实际类别的 ${rate(cell.share)}`
 }

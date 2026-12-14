@@ -41,7 +41,7 @@ describe('时间带元件', () => {
     const wrapper = mount(TimelineBand, { props: { rows: [] } })
 
     expect(wrapper.find('.dt-ml-band__blank').text()).toBe(
-      '这一步没有可画的时间段',
+      '暂无可展示的时间区段',
     )
     expect(wrapper.find('svg').exists()).toBe(false)
   })

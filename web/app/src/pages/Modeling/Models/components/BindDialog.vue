@@ -123,7 +123,7 @@ function submit(): void {
         v-if="props.version && !props.version.is_servable"
         intent="danger"
       >
-        这个版本不可用于取数：{{ props.version.unservable_reason }}
+        当前模型版本不可用于取数：{{ props.version.unservable_reason }}
       </DtNotice>
       <DtInput
         v-if="manual"

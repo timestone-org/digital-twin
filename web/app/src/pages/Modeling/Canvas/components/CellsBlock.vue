@@ -78,7 +78,7 @@ const columnCut = computed(() =>
     >
       {{ text }}
     </DtNotice>
-    <BarList :items="items" unit="格" empty-text="这一步一个格子都没有改" />
+    <BarList :items="items" unit="格" empty-text="当前步骤未修改任何单元格" />
     <p v-if="columnCut !== ''" class="dt-ml-cells__more">{{ columnCut }}</p>
     <ul v-if="rows.length > 0" class="dt-ml-cells__rows">
       <li v-for="row in rows" :key="row.key">
@@ -101,7 +101,7 @@ const columnCut = computed(() =>
           </DtTooltip>
         </p>
         <p v-else class="dt-ml-cells__samples">
-          <span class="dt-ml-cells__label">这一列没有带回原值样例</span>
+          <span class="dt-ml-cells__label">未返回该列的原始值样例</span>
         </p>
         <p v-if="row.cut !== ''" class="dt-ml-cells__more">{{ row.cut }}</p>
       </li>

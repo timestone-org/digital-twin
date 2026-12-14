@@ -55,7 +55,7 @@ describe('列选择器', () => {
   it('勾着却已经不在候选里的列单独列出来，并说明上游没有', () => {
     const wrapper = picker(['F1', 'F2'])
 
-    expect(wrapper.text()).toContain('F1（上游没有这一列）')
+    expect(wrapper.text()).toContain('F1（上游未提供此列）')
   })
 
   it('一键只清掉上游没有的那几列，已勾的正常列留着', async () => {
@@ -63,7 +63,7 @@ describe('列选择器', () => {
 
     await wrapper
       .findAll('button')
-      .find((item) => item.text().includes('清掉上游没有的'))
+      .find((item) => item.text().includes('移除上游未提供的'))
       ?.trigger('click')
 
     expect(lastPicked(wrapper)).toEqual(['F2'])
@@ -148,7 +148,7 @@ describe('单值列引用', () => {
       .findComponent(DtSelect)
       .props('options') as DtSelectOption[]
 
-    expect(listed[0]).toEqual({ value: 'F1', label: 'F1（上游没有这一列）' })
+    expect(listed[0]).toEqual({ value: 'F1', label: 'F1（上游未提供此列）' })
   })
 })
 

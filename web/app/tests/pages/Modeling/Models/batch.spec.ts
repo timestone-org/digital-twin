@@ -321,7 +321,7 @@ it('解绑只解除绑定且未确认不提交', async () => {
   expect(modeling.deleteModelingBinding).toHaveBeenCalledTimes(2)
   expect(ask).toHaveBeenLastCalledWith(
     expect.objectContaining({
-      message: expect.stringContaining('公式条目本身保留'),
+      message: expect.stringContaining('公式条目仍保留'),
     }),
   )
 })

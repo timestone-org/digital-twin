@@ -84,7 +84,7 @@ onMounted(() => void list.reload())
         v-else-if="!list.loading.value && !list.error.value"
         inline
         title="没有匹配的工作流"
-        hint="试试其他工作流名称或编码。"
+        hint="请尝试其他工作流名称或编码。"
       />
       <DtPagination
         v-if="list.total.value > 0"

@@ -141,7 +141,7 @@ const versionColumns: readonly DtDataColumn[] = [
       :columns="versionColumns"
       :rows="versions"
       :empty="{
-        title: '还没有模型版本',
+        title: '暂无模型版本',
         hint: '训练成功后，在训练记录中发布模型版本。',
       }"
     >

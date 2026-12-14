@@ -62,7 +62,7 @@ const EMPTY_STAND: ThresholdStand = {
   labels: [],
   matrix: [],
   cards: [],
-  summary: '这一块一档阈值都没有',
+  summary: '暂无可用阈值',
   offset: '',
 }
 
@@ -175,18 +175,19 @@ function cardsOf(row: ThresholdRow): StatItem[] {
 function offsetOf(row: ThresholdRow, grid: ThresholdGrid): string {
   const trained = grid.trainedThreshold
   if (trained === null) {
-    return '这一次打分一行都没判成正类，没有可比的阈值'
+    return '本次评估未预测出正类样本，无可比较的判定阈值。'
   }
   const gap = row.threshold - trained
   const original = grid.rows[grid.trainedSeat]
   const at =
     grid.isExact && original?.text === '全判负类'
-      ? '打分那一档是全判负类'
-      : `打分那一刀切在 ${niceNumber(trained)}`
-  if (gap === 0) return `${at}，就停在这一档上：四个数与上面那张指标卡同源`
+      ? '原始评估将所有样本判为负类'
+      : `评估时预测为正类的最低概率为 ${niceNumber(trained)}`
+  if (gap === 0)
+    return `${at}。当前阈值与评估参考值一致，四项指标均来自本次评估结果。`
   const way = gap > 0 ? '高' : '低'
-  const more = gap > 0 ? '判成正类的行更少' : '判成正类的行更多'
-  return `${at}，这里${way}了 ${niceNumber(Math.abs(gap))}：门槛${way}了，${more}`
+  const more = gap > 0 ? '预测为正类的样本通常越少' : '预测为正类的样本通常越多'
+  return `${at}，试算阈值比评估参考值${way} ${niceNumber(Math.abs(gap))}。阈值越${way}，${more}。`
 }
 
 /**
@@ -208,7 +209,7 @@ export function standAt(grid: ThresholdGrid, seat: number): ThresholdStand {
       [row.falsePositive, row.trueNegative],
     ],
     cards: cardsOf(row),
-    summary: `阈值 ${row.text}：共 ${grouped(total)} 行，判对 ${grouped(right)} 行，判成正类 ${grouped(row.truePositive + row.falsePositive)} 行`,
+    summary: `阈值为 ${row.text}。共 ${grouped(total)} 个样本，分类正确 ${grouped(right)} 个，预测为正类 ${grouped(row.truePositive + row.falsePositive)} 个。`,
     offset: offsetOf(row, grid),
   }
 }

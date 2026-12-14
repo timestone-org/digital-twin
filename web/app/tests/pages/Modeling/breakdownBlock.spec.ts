@@ -431,8 +431,8 @@ describe('分位点那一档走正态 QQ', () => {
   it('图下那句说的是点偏离对角线偏成了什么样，不是复述图名', () => {
     const text = mounted(QQ_PAYLOAD, 1).text()
 
-    expect(text).toContain('尾巴比正态厚')
-    expect(text).toContain('少数几行错得特别离谱')
+    expect(text).toContain('厚尾特征')
+    expect(text).toContain('少数误差较大的样本')
     expect(text).not.toContain('正态 QQ')
   })
 
@@ -524,7 +524,7 @@ describe('四种「没有」各说各的', () => {
     }))
 
     expect(mounted({ ...IMPORTANCE_PAYLOAD, items: many }).text()).toContain(
-      '项数顶到了上限 60 项',
+      '已达到 60 项的展示上限',
     )
   })
 

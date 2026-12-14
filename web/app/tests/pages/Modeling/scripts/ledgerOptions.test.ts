@@ -106,7 +106,7 @@ describe('台账清单', () => {
     await ledger.loadTables()
 
     expect(ledger.state.value).toBe('empty')
-    expect(ledger.note.value).toContain('还没有建过')
+    expect(ledger.note.value).toContain('暂无台账')
   })
 
   // ⚠ 连点两次重试，慢的那次后返回不许把快的那次盖掉

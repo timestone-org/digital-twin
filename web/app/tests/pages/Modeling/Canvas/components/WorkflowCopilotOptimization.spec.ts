@@ -112,7 +112,7 @@ function button(wrapper: ReturnType<typeof mountDialog>, label: string) {
 
 it('已配置的工作流可以运行并分析，权限提示会禁用运行', async () => {
   const wrapper = mountDialog()
-  expect(wrapper.text()).toContain('保存当前画布后运行')
+  expect(wrapper.text()).toContain('保存当前画布后开始运行')
   await button(wrapper, '运行并分析').trigger('click')
   expect(wrapper.emitted('run-workflow')).toEqual([[]])
   await wrapper.setProps({

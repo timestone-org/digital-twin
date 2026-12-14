@@ -195,7 +195,7 @@ describe('PR 曲线', () => {
     const made = buildCurve(blind, 'pr')
 
     expect(made.series[0]?.points).toHaveLength(4)
-    expect(made.note).toContain('有 1 档一行都没判成正类，精确率无定义')
+    expect(made.note).toContain('有 1 个阈值下未预测出正类样本，精确率无定义')
   })
 
   it('基线读不出来时不画那条线，也不画到 0 上', () => {
@@ -219,7 +219,7 @@ describe('校准曲线', () => {
   // ⚠ 空心是可信度不是另一路数据：不足十行的箱抖得读不出校准
   it('不足十行的那一箱画空心，够厚的不画', () => {
     expect(view.series[0]?.hollow).toEqual([true, false])
-    expect(view.note).toContain('2 个箱里有 1 个不足十行')
+    expect(view.note).toContain('共 2 个分箱，其中 1 个不足 10 个样本')
   })
 
   it('一箱都不缺时不说空心那句话', () => {

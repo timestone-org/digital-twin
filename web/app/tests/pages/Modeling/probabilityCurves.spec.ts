@@ -385,7 +385,7 @@ describe('三条曲线的参考几何各不相同', () => {
     })
 
     expect(one.find('.dt-ml-scatter__hollow').exists()).toBe(true)
-    expect(one.text()).toContain('2 个箱里有 2 个不足十行')
+    expect(one.text()).toContain('共 2 个分箱，其中 2 个不足 10 个样本')
   })
 
   it('曲线两轴都是 0–1 的比率，图下那行照实写着', () => {
@@ -487,7 +487,7 @@ describe('只有一类时，算得出来的那两样照旧摆', () => {
   })
 
   it('一个负类都没有那一档，精确率满而准确率跟着召回率走', () => {
-    expect(wrapper.text()).toContain('阈值 0.100：共 4 行，判对 4 行')
+    expect(wrapper.text()).toContain('阈值为 0.100。共 4 个样本，分类正确 4 个')
   })
 })
 
@@ -512,10 +512,8 @@ describe('阈值滑杆', () => {
       'value',
       '2',
     )
-    expect(wrapper.text()).toContain('拖到第 3 档：阈值 0.800')
-    expect(wrapper.text()).toContain(
-      '竖线是打分那一刀：判成正类的最低概率 0.800',
-    )
+    expect(wrapper.text()).toContain('当前为第 3 档，阈值为 0.800')
+    expect(wrapper.text()).toContain('竖线表示评估时预测为正类的最低概率 0.800')
   })
 
   it('滑杆是原生 range，键盘能操作，读屏读得出阈值而不是档号', () => {
@@ -524,7 +522,9 @@ describe('阈值滑杆', () => {
     expect(input.attributes('min')).toBe('0')
     expect(input.attributes('max')).toBe('3')
     expect(input.attributes('step')).toBe('1')
-    expect(input.attributes('aria-valuetext')).toBe('拖到第 3 档：阈值 0.800')
+    expect(input.attributes('aria-valuetext')).toBe(
+      '当前为第 3 档，阈值为 0.800',
+    )
   })
 
   it('拖到最左：矩阵四格与四个指标一起跟着走', async () => {
@@ -534,17 +534,17 @@ describe('阈值滑杆', () => {
       '.dt-ml-matrix__cell--hit, .dt-ml-matrix__cell--miss',
     )
 
-    expect(wrapper.text()).toContain('阈值 0.100：共 4 行，判对 2 行')
+    expect(wrapper.text()).toContain('阈值为 0.100。共 4 个样本，分类正确 2 个')
     expect(cells.map((cell) => cell.text())).toEqual(['2', '0', '2', '0'])
-    expect(wrapper.text()).toContain('低了 0.7')
+    expect(wrapper.text()).toContain('低 0.7')
   })
 
   it('拖到最右：只判中一行，精确率满而召回率掉一半', async () => {
     const wrapper = slider()
     await wrapper.find('input[type="range"]').setValue(3)
 
-    expect(wrapper.text()).toContain('阈值 0.900：共 4 行，判对 3 行')
-    expect(wrapper.text()).toContain('高了 0.1')
+    expect(wrapper.text()).toContain('阈值为 0.900。共 4 个样本，分类正确 3 个')
+    expect(wrapper.text()).toContain('高 0.1')
   })
 
   it.each([
@@ -576,17 +576,17 @@ describe('阈值滑杆', () => {
 
     expect(text).toContain('最低 0.100')
     expect(text).toContain('最高 0.900')
-    expect(text).toContain('往右推门槛更高')
+    expect(text).toContain('向右移动可提高阈值')
   })
 
   it('换了一份网格就把手放开，重新停回打分时那一档', async () => {
     const wrapper = slider()
     await wrapper.find('input[type="range"]').setValue(0)
-    expect(wrapper.text()).toContain('拖到第 1 档：阈值 0.100')
+    expect(wrapper.text()).toContain('当前为第 1 档，阈值为 0.100')
 
     await wrapper.setProps({ payload: OTHER_GRID })
 
-    expect(wrapper.text()).toContain('拖到第 4 档：阈值 0.900')
+    expect(wrapper.text()).toContain('当前为第 4 档，阈值为 0.900')
   })
 
   // ⚠ 竖线是「离打分时那一档有多远」的唯一参照物：没有它，滑杆上就只剩一个
@@ -615,7 +615,7 @@ describe('阈值滑杆', () => {
     const wrapper = slider(SKEWED_GRID)
     const cards = wrapper.findAll('.dt-ml-stats__grid li')
 
-    expect(wrapper.text()).toContain('拖到第 6 档：阈值 0.550')
+    expect(wrapper.text()).toContain('当前为第 6 档，阈值为 0.550')
     for (const [label, text] of SKEWED_CARD) {
       const found = cards.find((card) => card.text().startsWith(label))
       expect(found?.find('.dt-digits__text').text()).toBe(text)
@@ -625,17 +625,17 @@ describe('阈值滑杆', () => {
   it('打分那一刀就在网格上时，竖线那句不提「就近」', () => {
     const text = slider(SKEWED_GRID).text()
 
-    expect(text).toContain('竖线是打分那一刀：判成正类的最低概率 0.550')
-    expect(text).not.toContain('就近站')
-    expect(text).toContain('就停在这一档上')
+    expect(text).toContain('竖线表示评估时预测为正类的最低概率 0.550')
+    expect(text).not.toContain('最接近的阈值')
+    expect(text).toContain('当前阈值与评估参考值一致')
   })
 
   // ⚠ 就近站着却不说，屏幕上就只剩两组对不上的数、没有一处解释
   it('打分那一刀不在网格上时，说清是就近站的、数会有出入', () => {
     const text = slider(OFF_GRID).text()
 
-    expect(text).toContain('就近站在 0.550')
-    expect(text).toContain('与上面那张指标卡会有出入')
+    expect(text).toContain('标示最接近的阈值 0.550')
+    expect(text).toContain('试算指标可能与原始评估结果不同')
   })
 
   // ⚠ 竖线那个数是从打分帧反推的（判成正类的最低概率），说成「打分时用的是」
@@ -644,7 +644,7 @@ describe('阈值滑杆', () => {
     const text = slider(SKEWED_GRID).text()
 
     expect(text).not.toContain('打分时用的是')
-    expect(text).toContain('打分那一刀切在 0.55')
+    expect(text).toContain('评估时预测为正类的最低概率为 0.55')
   })
 
   it('全同概率时 ROC 只剩两个点，仍画得出来', () => {
@@ -668,7 +668,7 @@ describe('阈值滑杆', () => {
     const wrapper = slider(FLAT_GRID.payload)
 
     expect(wrapper.find('input[type="range"]').attributes('max')).toBe('0')
-    expect(wrapper.text()).toContain('阈值 0.500：共 4 行，判对 2 行')
+    expect(wrapper.text()).toContain('阈值为 0.500。共 4 个样本，分类正确 2 个')
   })
 
   it('一档阈值都没有时整块不摆，不留一个空滑杆', () => {

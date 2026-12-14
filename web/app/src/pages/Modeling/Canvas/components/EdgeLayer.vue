@@ -68,7 +68,7 @@ function onMenu(id: string, event: MouseEvent): void {
         v-if="selected.has(edge.id) && !props.isReadonly"
         class="dt-ml-edges__cut"
         role="button"
-        aria-label="删掉这条线"
+        aria-label="删除连线"
         @pointerdown.stop="emit('remove', edge.id)"
       >
         <circle

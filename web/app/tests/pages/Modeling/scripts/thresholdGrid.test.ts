@@ -68,7 +68,7 @@ describe('网格排成滑杆能查的表', () => {
     const grid = built(null)
 
     expect(grid.trainedSeat).toBe(3)
-    expect(standAt(grid, 3).offset).toContain('一行都没判成正类')
+    expect(standAt(grid, 3).offset).toContain('未预测出正类样本')
   })
 
   it('四格缺一个整数的那一档整档不要，不补 0', () => {
@@ -84,7 +84,7 @@ describe('网格排成滑杆能查的表', () => {
     const empty = buildThresholdGrid({ ...GRID, items: [] }, TRAINED)
 
     expect(empty.rows).toEqual([])
-    expect(standAt(empty, 0).summary).toBe('这一块一档阈值都没有')
+    expect(standAt(empty, 0).summary).toBe('暂无可用阈值')
     expect(standAt(empty, 0).cards).toEqual([])
   })
 
@@ -173,7 +173,7 @@ describe('站定一档：混淆矩阵与四个指标', () => {
 
   it('图下那行结论带绝对行数，不只有比率', () => {
     expect(standAt(built(), 2).summary).toBe(
-      '阈值 0.800：共 4 行，判对 2 行，判成正类 2 行',
+      '阈值为 0.800。共 4 个样本，分类正确 2 个，预测为正类 2 个。',
     )
   })
 })
@@ -186,7 +186,7 @@ describe('离打分那一刀有多远', () => {
     const text = standAt(built(), 2).offset
 
     expect(text).toBe(
-      '打分那一刀切在 0.8，就停在这一档上：四个数与上面那张指标卡同源',
+      '评估时预测为正类的最低概率为 0.8。当前阈值与评估参考值一致，四项指标均来自本次评估结果。',
     )
     expect(text).not.toContain('打分时用的是')
   })
@@ -194,14 +194,14 @@ describe('离打分那一刀有多远', () => {
   it('往右推：门槛高了，判成正类的更少', () => {
     const text = standAt(built(), 3).offset
 
-    expect(text).toContain('高了 0.1')
-    expect(text).toContain('判成正类的行更少')
+    expect(text).toContain('高 0.1')
+    expect(text).toContain('预测为正类的样本通常越少')
   })
 
   it('往左推：门槛低了，判成正类的更多', () => {
     const text = standAt(built(), 0).offset
 
-    expect(text).toContain('低了 0.7')
-    expect(text).toContain('判成正类的行更多')
+    expect(text).toContain('低 0.7')
+    expect(text).toContain('预测为正类的样本通常越多')
   })
 })

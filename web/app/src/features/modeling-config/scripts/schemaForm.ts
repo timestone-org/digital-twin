@@ -196,7 +196,7 @@ function arrayWidget(
 const PARAMETER_HELP = new Map([
   [
     'target_column',
-    '模型需要预测的实际观测值所在的列。训练时用它学习规律，评估时用它核对预测结果。',
+    '模型要预测的实际观测值所在列。训练时用于拟合模型，评估时用于核对预测结果。',
   ],
   ['test_ratio', '预留给模型评估的样本比例。例如 0.2 表示预留约 20% 的样本。'],
   [
@@ -427,5 +427,5 @@ export function missingHint(field: FormField, value: unknown): string {
     value === null ||
     value === '' ||
     (Array.isArray(value) && value.length === 0)
-  return isBlank ? '这一项必须填' : ''
+  return isBlank ? '此项为必填项' : ''
 }

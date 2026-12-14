@@ -189,7 +189,7 @@ describe('分布档', () => {
     const wrapper = mount(BinsBlock, { props: { block: FILTER } })
 
     expect(wrapper.find('.dt-ml-bins__note').text()).toBe(
-      '横轴 1 ~ 9，共 40 个箱；参考线 1 条：阈值（5）；箱数已到上限 40，更细的分不出来',
+      '横轴 1 ~ 9，共 40 个箱；参考线 1 条：阈值（5），已达到分箱数量上限（40）',
     )
   })
 
@@ -260,7 +260,7 @@ describe('丢弃段与正态参考曲线', () => {
 
     expect(dropped).toHaveLength(1)
     expect(dropped[0]?.find('title').text()).toBe(
-      '1 ~ 3.6667：1 行，其中 1 行被这一步筛掉',
+      '1 ~ 3.6667：1 行，其中 1 行已由当前步骤筛除',
     )
     expect(wrapper.findAll('.dt-ml-hist__bar-kept')).toHaveLength(2)
   })
@@ -269,7 +269,7 @@ describe('丢弃段与正态参考曲线', () => {
     const wrapper = mount(BinsBlock, { props: { block: CUT } })
 
     expect(wrapper.find('.dt-ml-hist__summary').text()).toContain(
-      '被这一步筛掉 1 行（33.3%）',
+      '已由当前步骤筛除 1 行（33.3%）',
     )
   })
 
@@ -300,7 +300,7 @@ describe('分布档的退化分支', () => {
     const wrapper = mount(BinsBlock, { props: { block: blockOf({}) } })
 
     expect(wrapper.find('.dt-ml-bins__summary').text()).toBe(
-      '这一步没有可画的分布。',
+      '当前步骤暂无分布数据。',
     )
     expect(wrapper.find('svg').exists()).toBe(false)
   })
@@ -322,7 +322,7 @@ describe('分布档的退化分支', () => {
     const wrapper = mount(BinsBlock, { props: { block: noRange } })
 
     expect(wrapper.find('.dt-ml-bins__note').text()).toBe(
-      '这一列没给出数轴的两端：有 2 个桶高，却不知道它们横跨哪一段，画不出来',
+      '已返回 2 个区间的频数，但缺少数值范围，无法绘制分布图。',
     )
     expect(wrapper.find('.dt-ml-hist__blank').exists()).toBe(true)
   })
@@ -333,9 +333,7 @@ describe('分布档的退化分支', () => {
     })
     const wrapper = mount(BinsBlock, { props: { block: nothing } })
 
-    expect(wrapper.find('.dt-ml-bins__note').text()).toBe(
-      '这一列没有可画的分布',
-    )
+    expect(wrapper.find('.dt-ml-bins__note').text()).toBe('当前列暂无分布数据')
   })
 
   it('有轴没柱时说清一根柱都没有', () => {
@@ -345,7 +343,7 @@ describe('分布档的退化分支', () => {
     const wrapper = mount(BinsBlock, { props: { block: empty } })
 
     expect(wrapper.find('.dt-ml-bins__note').text()).toBe(
-      '横轴 0 ~ 9，一根柱都没有',
+      '横轴 0 ~ 9，暂无可展示的频数',
     )
   })
 
@@ -389,7 +387,7 @@ describe('分布档的退化分支', () => {
 
     expect(wrapper.find('.dt-ml-bins__toggle').exists()).toBe(false)
     expect(wrapper.find('.dt-ml-bins__summary').text()).toBe(
-      '共 1 列，画了 1 列。',
+      '共 1 列，已显示 1 列。',
     )
   })
 })
@@ -420,14 +418,14 @@ describe('多列与截断', () => {
     await wrapper.find('.dt-ml-bins__toggle').trigger('click')
 
     expect(wrapper.findAll('.dt-ml-bins__cell')).toHaveLength(8)
-    expect(wrapper.find('.dt-ml-bins__toggle').text()).toBe('收起后面那几列')
+    expect(wrapper.find('.dt-ml-bins__toggle').text()).toBe('收起其余各列')
   })
 
   it('列数触到上限时说清可能还有列没画出来', () => {
     const wrapper = mount(BinsBlock, { props: { block: many } })
 
     expect(wrapper.find('.dt-ml-bins__summary').text()).toBe(
-      '共 8 列，画了 2 列。最多只画得下 8 列，这一块已经列满，可能还有列没画出来。',
+      '共 8 列，已显示 2 列。已达到 8 列的显示上限，部分列可能未显示。',
     )
   })
 
@@ -467,7 +465,7 @@ describe('比率档', () => {
     const wrapper = mount(BinsBlock, { props: { block: RATIO } })
 
     expect(wrapper.find('.dt-ml-bins__note').text()).toBe(
-      '最高的一列是「露点」：75%；阈值 50%，1 列越过了。',
+      '「露点」的空值率最高：75%。阈值 50%，1 列超过上限。',
     )
   })
 
@@ -480,7 +478,7 @@ describe('比率档', () => {
     const wrapper = mount(BinsBlock, { props: { block: safe } })
 
     expect(wrapper.find('.dt-ml-bins__note').text()).toBe(
-      '最高的一列是「露点」：25%；阈值 50%，没有一列越过。',
+      '「露点」的空值率最高：25%。阈值 50%，无列超过上限。',
     )
   })
 
@@ -489,7 +487,7 @@ describe('比率档', () => {
 
     expect(wrapper.find('.dt-ml-bars__num').text()).toBe('0.25 → 0.5')
     expect(wrapper.find('.dt-ml-bins__note').text()).toBe(
-      '最高的一列是「湿度」：25% → 50%。',
+      '「湿度」的空值率最高：25% → 50%。',
     )
   })
 
@@ -519,7 +517,7 @@ describe('比率档', () => {
     const wrapper = mount(BinsBlock, { props: { block: QUALITY } })
 
     expect(wrapper.find('.dt-ml-bins__note').text()).toBe(
-      '最高的一列是「散射辐照度」：37.5%，其中空的格 37.5%、转坏的格 0%。',
+      '「散射辐照度」的空值率最高：37.5%，其中空的格 37.5%、转坏的格 0%。',
     )
     expect(wrapper.find('.dt-ml-bars__num').text()).toBe('0.375')
   })
@@ -556,7 +554,7 @@ describe('比率档', () => {
     })
 
     expect(wrapper.find('.dt-ml-bins__note').text()).toBe(
-      '最高的一列是「湿度」：45%，其中空的格 5%、转坏的格 40%。',
+      '「湿度」的空值率最高：45%，其中空的格 5%、转坏的格 40%。',
     )
   })
 
@@ -576,7 +574,7 @@ describe('比率档', () => {
     const wrapper = mount(BinsBlock, { props: { block: blank } })
 
     expect(wrapper.find('.dt-ml-bins__note').text()).toBe(
-      '这几列的空值率一个都算不出来（这一步一行都没有），一列都没画。',
+      '当前步骤无数据行，无法计算各列的空值率。',
     )
     expect(wrapper.find('.dt-ml-bars__num').text()).toBe('—')
   })

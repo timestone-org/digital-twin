@@ -46,7 +46,7 @@ const props = withDefaults(
   {
     caption: '',
     maxClasses: MAX_MATRIX_CLASSES,
-    emptyText: '这一步没有混淆矩阵',
+    emptyText: '暂无混淆矩阵数据',
   },
 )
 
@@ -127,16 +127,16 @@ function classRow(
   return {
     id: `truth-${index}`,
     name: stat.label,
-    hint: `真实是「${stat.label}」的行`,
+    hint: `实际类别为「${stat.label}」的样本`,
     cells: {
       ...heatCells(row, stat.label, labels),
       [RECALL_KEY]: edgeCell(
         rate(stat.recall),
-        `召回率 = 判对 ${grouped(stat.hit)} ÷ 真实 ${grouped(stat.support)}`,
+        `召回率 = 正确识别的 ${grouped(stat.hit)} 个样本 ÷ 该类实际样本数 ${grouped(stat.support)}`,
       ),
       [SUPPORT_KEY]: edgeCell(
         grouped(stat.support),
-        `真实是这一类的行数，占全部 ${rate(stat.actualShare)}`,
+        `该类别的实际样本数，占全部样本的 ${rate(stat.actualShare)}`,
       ),
     },
   }
@@ -151,11 +151,16 @@ function precisionRow(
   for (const [column, stat] of classes.entries()) {
     cells[`p${column}`] = edgeCell(
       rate(stat.precision),
-      `精确率 = 判对 ${grouped(stat.hit)} ÷ 判成「${stat.label}」的 ${grouped(stat.predicted)}`,
+      `精确率 = 正确识别的 ${grouped(stat.hit)} 个样本 ÷ 预测为「${stat.label}」的样本数 ${grouped(stat.predicted)}`,
     )
   }
   cells[RECALL_KEY] = edgeCell(rate(accuracy), '准确率 = 对角线之和 ÷ 总行数')
-  return { id: 'precision', name: '精确率', hint: '这一列里判对的比例', cells }
+  return {
+    id: 'precision',
+    name: '精确率',
+    hint: '预测为该类别的样本中，实际属于该类别的比例。',
+    cells,
+  }
 }
 
 /** 底部第二行：每类被判到的行数，右下角落总行数。 */
@@ -164,14 +169,14 @@ function predictedRow(classes: readonly ClassStat[], total: number): MatrixRow {
   for (const [column, stat] of classes.entries()) {
     cells[`p${column}`] = edgeCell(
       grouped(stat.predicted),
-      `判成「${stat.label}」的行数，占全部 ${rate(stat.predictedShare)}`,
+      `预测为「${stat.label}」的样本数，占全部样本的 ${rate(stat.predictedShare)}`,
     )
   }
   cells[SUPPORT_KEY] = edgeCell(grouped(total), '总行数')
   return {
     id: 'predicted',
-    name: '判成这一类',
-    hint: '被判成这一类的行数',
+    name: '预测样本数',
+    hint: '预测为该类别的样本总数',
     cells,
   }
 }
@@ -179,7 +184,7 @@ function predictedRow(classes: readonly ClassStat[], total: number): MatrixRow {
 const columns = computed<MatrixColumn[]>(() => [
   {
     key: TRUTH_KEY,
-    label: '真实＼判成',
+    label: '实际＼预测',
     width: `${TRUTH_WIDTH}rem`,
     align: 'left',
     slot: `cell-${TRUTH_KEY}`,
@@ -231,21 +236,21 @@ const hasGrid = computed(
 
 const overflowText = computed(
   () =>
-    `类别有 ${stats.value.labels.length} 个，超过 ${props.maxClasses} 个的上限，混淆矩阵画不下`,
+    `类别数为 ${stats.value.labels.length}，超过 ${props.maxClasses} 类的显示上限，无法绘制混淆矩阵。`,
 )
 
 /** 错格那半张图的尺子刻在图例上：不写清楚，「越深」就没有口径。 */
 const missKey = computed(() => {
   const { missPeak } = stats.value
-  if (missPeak === 0) return '判错：斜纹；这一次一格都没判错'
-  return `判错：斜纹，越深错的行数越多，最深的一格 ${grouped(missPeak)} 行`
+  if (missPeak === 0) return '本次分类无误。斜纹用于标识误分类样本。'
+  return `斜纹表示误分类，颜色越深表示误分类样本越多。单个单元格最多为 ${grouped(missPeak)} 个样本。`
 })
 
 /** 图下那行给所有人看的结论（规格 §2-P6）。 */
 const summary = computed(() => {
   const { total, correct, accuracy } = stats.value
-  if (total === 0) return '这份测试集里一行都没有，准确率无定义'
-  return `共 ${grouped(total)} 行，判对 ${grouped(correct)} 行，准确率 ${rate(accuracy)}`
+  if (total === 0) return '测试集为空，准确率无定义。'
+  return `共 ${grouped(total)} 个样本，正确分类 ${grouped(correct)} 个，准确率 ${rate(accuracy)}`
 })
 
 function cellOf(row: MatrixRow, key: string): CellView {
@@ -264,7 +269,7 @@ function cellOf(row: MatrixRow, key: string): CellView {
       <li>
         <span
           class="dt-ml-matrix__swatch dt-ml-matrix__swatch--hit"
-        />判对：对角线，数字加粗，越深这一类的召回率越高
+        />对角线上的粗体数字表示分类正确的样本数，颜色越深表示该类别的召回率越高。
       </li>
       <li>
         <span class="dt-ml-matrix__swatch dt-ml-matrix__swatch--miss" />{{

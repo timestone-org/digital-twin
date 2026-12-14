@@ -143,8 +143,8 @@ describe('恢复默认与必填', () => {
   it('必填且没有默认值时，空着要说出来', () => {
     const required = field({ isRequired: true })
 
-    expect(missingHint(required, '')).toContain('必须')
-    expect(missingHint(required, [])).toContain('必须')
+    expect(missingHint(required, '')).toContain('必填项')
+    expect(missingHint(required, [])).toContain('必填项')
     expect(missingHint(required, 'x')).toBe('')
   })
 

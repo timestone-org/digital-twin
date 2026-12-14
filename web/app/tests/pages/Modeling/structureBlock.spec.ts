@@ -148,7 +148,7 @@ describe('树模型的四张图', () => {
     const text = mounted(TREE_PAYLOAD).text()
 
     expect(text).toContain('例如「台阶」0 ~ 59')
-    expect(text).toContain('树只会给边界上的那个叶值')
+    expect(text).toContain('树模型仍会返回对应叶节点的预测值')
   })
 
   it('部分依赖一条曲线一张小图，各带各的横轴名', () => {
@@ -186,7 +186,7 @@ describe('树模型的四张图', () => {
 
   it('代表树的结论说清先按哪一列切在哪个值上', () => {
     expect(mounted(TREE_PAYLOAD).text()).toContain(
-      '共 3 个节点：先按「台阶」切在 30 上，39 行分成两支',
+      '共 3 个节点。根节点按「台阶」的阈值 30 将 39 行样本划分为两个分支。',
     )
   })
 
@@ -219,7 +219,7 @@ describe('主成分的两张图', () => {
 
   it('结论回答「前几条够用」，百分数走百分数那一档', () => {
     expect(mounted(PCA_PAYLOAD).text()).toContain(
-      '前 1 条就过了 80%，2 条合计解释掉 100%',
+      '前 1 个主成分的累计解释方差比例达到 80%，全部 2 个主成分合计为 100%',
     )
   })
 
@@ -230,7 +230,7 @@ describe('主成分的两张图', () => {
         explained: [0.4, 0.3],
         cumulative: [0.4, 0.7],
       }).text(),
-    ).toContain('2 条轴合计也只解释掉 70%，没到 80%')
+    ).toContain('2 个主成分的累计解释方差比例为 70%，低于 80%')
   })
 
   it('后端没给累计时按每条轴的占比自己加上去', () => {
@@ -275,13 +275,13 @@ describe('主成分的两张图', () => {
 
   it('结论点名最大的那一格并说清怎么读这张图', () => {
     expect(mounted(PCA_PAYLOAD).text()).toContain(
-      '2 行 × 3 列；方块面积是载荷的绝对值、空心的是负载荷；最大的一格是 「pc2 × 丙」1',
+      '矩阵共 2 行 × 3 列。方块面积表示载荷绝对值，空心方块表示负载荷。绝对值最大项为 「pc2 × 丙」1。',
     )
   })
 
   it('载荷截过时说清只画了几行几列', () => {
     expect(mounted({ ...PCA_PAYLOAD, is_loadings_cut: true }).text()).toContain(
-      '只画了前 2 行 × 3 列',
+      '仅显示前 2 行 × 3 列',
     )
   })
 
@@ -294,7 +294,7 @@ describe('主成分的两张图', () => {
       ],
     })
 
-    expect(wrapper.text()).toContain('载荷全是零，一格都画不出来')
+    expect(wrapper.text()).toContain('载荷均为零，无可显示的载荷标记')
     expect(
       wrapper
         .findAll('.dt-ml-loadings__cell')
@@ -368,13 +368,13 @@ describe('六样各自缺席时的退化', () => {
         ...BLANK_PAYLOAD,
         pdp: [{ key: '常数列', points: [[3, 7]] }],
       }).text(),
-    ).toContain('「常数列」在训练集上只有 3 这一个取值，画不出曲线')
+    ).toContain('「常数列」在训练集中的取值均为 3，无法绘制曲线。')
   })
 
   it('曲线一个点都没有时也说得出话', () => {
     expect(
       mounted({ ...BLANK_PAYLOAD, pdp: [{ key: '空列', points: [] }] }).text(),
-    ).toContain('「空列」一个网格点都没有，画不出曲线')
+    ).toContain('「空列」缺少采样点，无法绘制曲线。')
   })
 
   it('代表树只剩一个根节点时不装成一棵树', () => {
@@ -397,7 +397,7 @@ describe('六样各自缺席时的退化', () => {
           ],
         },
       }).text(),
-    ).toContain('这棵代表树只有一个节点：预测 5 · 12 行')
+    ).toContain('代表树仅含一个节点，预测 5 · 12 行')
   })
 
   it('三样都顶到上限时各说各的，不合成一句「数据不全」', () => {
@@ -418,9 +418,9 @@ describe('六样各自缺席时的退化', () => {
       })),
     })
 
-    expect(wrapper.text()).toContain('重要性顶到了上限 60 项')
-    expect(wrapper.text()).toContain('训练取值区间顶到了上限 60 项')
-    expect(wrapper.text()).toContain('部分依赖曲线顶到了上限 10 项')
+    expect(wrapper.text()).toContain('重要性已达到 60 项的展示上限')
+    expect(wrapper.text()).toContain('训练取值区间已达到 60 项的展示上限')
+    expect(wrapper.text()).toContain('部分依赖曲线已达到 10 项的展示上限')
   })
 
   it('解释方差顶到 20 条时也说一句', () => {
@@ -429,7 +429,7 @@ describe('六样各自缺席时的退化', () => {
         ...BLANK_PAYLOAD,
         explained: Array.from({ length: 20 }, () => 0.05),
       }).text(),
-    ).toContain('解释方差顶到了上限 20 项')
+    ).toContain('解释方差已达到 20 项的展示上限')
   })
 
   it('代表树顶到 31 个节点时说清更深那几层没带回来', () => {
@@ -446,7 +446,7 @@ describe('六样各自缺席时的退化', () => {
 
     expect(
       mounted({ ...BLANK_PAYLOAD, tree: { depth: 3, nodes } }).text(),
-    ).toContain('节点数顶到了上限 31 个')
+    ).toContain('已达到 31 个节点的展示上限')
   })
 
   it('树里有一条自环的坏边时不转死，也不静默丢掉那个节点', () => {
@@ -513,9 +513,9 @@ describe('六样各自缺席时的退化', () => {
     })
 
     expect(wrapper.find('.dt-ml-tree__when').text()).toBe(
-      '（切分条件读不出来）',
+      '（无法解析切分条件）',
     )
-    expect(wrapper.text()).toContain('这棵代表树只有一个节点')
+    expect(wrapper.text()).toContain('代表树仅含一个节点')
   })
 
   it('代表树是空清单时当成没有树', () => {

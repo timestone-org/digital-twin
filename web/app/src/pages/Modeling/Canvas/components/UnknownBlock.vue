@@ -15,8 +15,8 @@ const props = defineProps<{ block: ReportBlock }>()
 
 // 两句话分开：一句是「还没画」，另一句是「不认识」，前者等下一批画法，
 // 后者说明这一侧的花名册落后于后端
-const NOT_DRAWN = '这一块还没有专门的画法，先照实列出它的内容。'
-const UNKNOWN_KIND = '这一块的种类认不出来，先照实列出它的内容。'
+const NOT_DRAWN = '暂不支持此类结果的可视化展示，以下为原始内容。'
+const UNKNOWN_KIND = '无法识别结果类型，以下为原始内容。'
 
 const note = computed(() =>
   isBlockKind(props.block.kind) ? NOT_DRAWN : UNKNOWN_KIND,

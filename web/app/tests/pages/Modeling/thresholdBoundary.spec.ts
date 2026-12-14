@@ -60,8 +60,8 @@ describe('全判负类阈值边界', () => {
       [0, 1],
       [0, 1],
     ])
-    expect(stand.offset).toContain('全判负类')
-    expect(stand.offset).toContain('同源')
+    expect(stand.offset).toContain('原始评估将所有样本判为负类')
+    expect(stand.offset).toContain('均来自本次评估结果')
   })
 
   it('默认滑杆说明全判负类，没有虚构判成正类的最低概率', () => {
@@ -72,8 +72,8 @@ describe('全判负类阈值边界', () => {
     expect(
       wrapper.find<HTMLInputElement>('input[type="range"]').element.value,
     ).toBe('1')
-    expect(wrapper.text()).toContain('竖线是打分那一档：全判负类')
-    expect(wrapper.text()).not.toContain('判成正类的最低概率')
-    expect(wrapper.text()).toContain('判成正类 0 行')
+    expect(wrapper.text()).toContain('评估时全部样本均判为负类')
+    expect(wrapper.text()).not.toContain('预测为正类的最低概率')
+    expect(wrapper.text()).toContain('预测为正类 0 个')
   })
 })

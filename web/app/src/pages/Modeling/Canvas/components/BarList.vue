@@ -40,7 +40,7 @@ const props = withDefaults(
     threshold: null,
     caption: '',
     maxItems: MAX_BAR_ROWS,
-    emptyText: '这一步没有可画的条目',
+    emptyText: '暂无可展示的条目',
   },
 )
 

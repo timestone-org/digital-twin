@@ -28,7 +28,7 @@ onBeforeRouteUpdate(() => !busy.value)
 const CODE_PATTERN = /^[a-z0-9][a-z0-9-]{1,62}$/
 const codeError = computed(() =>
   code.value !== '' && !CODE_PATTERN.test(code.value)
-    ? '只能用小写字母、数字或连字符，2–63 位，且不以连字符开头'
+    ? '请输入 2 至 63 个小写字母、数字或连字符，首字符不能为连字符。'
     : '',
 )
 const valid = computed(

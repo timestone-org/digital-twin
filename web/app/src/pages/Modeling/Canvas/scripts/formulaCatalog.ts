@@ -68,14 +68,14 @@ const DEFAULT_THRESHOLD = 0.5
  * Args: model。
  */
 function coefFallback(model: ModelPreview | null): string {
-  if (model === null) return '这一步的结果摘要里没有模型，代不进实参'
+  if (model === null) return '当前结果摘要未包含模型，无法代入数值。'
   if (model.servingChannel === 'binary') {
-    return '树模型的拟合结果存成一份二进制产物，公式里代不进系数——这不是出错'
+    return '树模型的拟合结果以二进制文件保存，无法直接将系数代入公式。'
   }
   if (model.isFittedTrimmed) {
-    return '这一步的结果摘要太大，系数没有一起带回来；模型本身是训好的'
+    return '结果摘要超出容量上限，未包含模型系数。模型训练已完成。'
   }
-  return '这个模型没有可读的系数'
+  return '当前模型没有可读取的系数。'
 }
 
 /**
@@ -138,7 +138,7 @@ function linearShape(
       { symbol: head.text, text: title },
       { symbol: 'β₀', text: '截距' },
       { symbol: 'βⱼ', text: '第 j 个特征列的系数' },
-      { symbol: 'xⱼ', text: '第 j 个特征列这一行的值' },
+      { symbol: 'xⱼ', text: '第 j 个特征在当前样本中的取值' },
       { symbol: 'p', text: '特征列的个数' },
     ],
     notes,
@@ -262,11 +262,13 @@ function splitSize(context: FormulaContext): FormulaSpec {
     ],
     filled: body?.nodes ?? null,
     fallback:
-      body === null ? '这一步的结果摘要里没有两路的行数，代不进实参' : null,
+      body === null
+        ? '结果摘要未包含训练集与测试集的行数，无法代入数值。'
+        : null,
     isOpen: true,
     legend: [
       { symbol: 'N', text: '切分前的总行数' },
-      { symbol: 'r', text: '配置里的测试集比例' },
+      { symbol: 'r', text: '配置的测试集比例' },
     ],
     notes: body?.notes ?? [],
   }
@@ -286,7 +288,7 @@ function orderFilled(
         varOf('I_test'),
         opOf('='),
         varOf(`{${niceNumber(train)}, …, ${niceNumber(total - 1)}}`),
-        nameOf('测试段就是时间上最后的那一截'),
+        nameOf('按时间顺序选取末段样本作为测试集'),
       ),
     ]
   }
@@ -299,7 +301,7 @@ function orderFilled(
       varOf(
         `π({0, …, ${niceNumber(total - 1)}}${label}) 的最后 ${niceNumber(test)} 个`,
       ),
-      warnOf('随机切会把未来的数据泄漏进训练集'),
+      warnOf('随机划分可能将未来信息引入训练集'),
     ),
   ]
 }
@@ -334,7 +336,7 @@ function splitOrder(context: FormulaContext): FormulaSpec {
     ],
     filled,
     fallback: blind
-      ? '这一步的结果摘要里没有两路的行数，代不进实参'
+      ? '结果摘要未包含训练集与测试集的行数，无法代入数值。'
       : filled === null
         ? '这次运行没有记下切分方式，代不进实参'
         : null,
@@ -374,10 +376,8 @@ function logitProbability(): FormulaSpec {
     filled: null,
     fallback: null,
     isOpen: false,
-    legend: [{ symbol: 'p(x)', text: '这一行落在正类上的概率' }],
-    notes: [
-      'z 先夹到 [−700, 700] 再取指数：特征没标准化时线性部分轻易越过 exp 的溢出线。',
-    ],
+    legend: [{ symbol: 'p(x)', text: '当前样本属于正类的预测概率' }],
+    notes: ['计算指数前，将 z 限制在 [−700, 700] 内，避免数值溢出。'],
   }
 }
 
@@ -398,11 +398,11 @@ function logitDecide(context: FormulaContext): FormulaSpec {
     title: '分类判定规则',
     symbolic: rule(varOf('c₀'), varOf('c₁')),
     filled: known ? rule(numOf(low), numOf(high)) : null,
-    fallback: known ? null : '这一步的结果摘要里没有类目，看不出哪一类算正类',
+    fallback: known ? null : '结果摘要缺少类别信息，无法确定正类。',
     isOpen: false,
     legend: [{ symbol: 'c₀ / c₁', text: '目标列的两个类目，升序；c₁ 是正类' }],
     notes: [
-      `判正类的阈值是超参，这一次配的是 ${line}：全部分类指标都只是这一个阈值上的切片，调低它换召回、调高换精确率。`,
+      `本次正类判定阈值为 ${line}，分类指标均按该阈值计算。调低阈值通常有利于提高召回率，调高阈值通常有利于提高精确率。`,
       'penalty 与 solver 用的是 sklearn 的默认值，本仓只传了截距开关与 C。',
     ],
   }
@@ -435,9 +435,7 @@ function treeEnsemble(context: FormulaContext): FormulaSpec {
     '⚠ 两种都是分段常数：x 落在训练区间之外时，预测值恒等于边界那片叶子的值——树不外推。',
   ]
   if (isBoost) {
-    notes.push(
-      '学习率 ν = 0.1 是 sklearn 的默认值，本仓没把它做成参数：你改不了也看不见。',
-    )
+    notes.push('学习率 ν = 0.1（算法默认值），当前算子不支持调整此参数。')
   }
   if (trees !== null) notes.push(`这次配的是 M = ${niceNumber(trees)} 棵树。`)
   return {
@@ -490,10 +488,10 @@ function treeSplit(): FormulaSpec {
     fallback: null,
     isOpen: false,
     legend: [
-      { symbol: 'S', text: '落在这个节点上的那批行' },
+      { symbol: 'S', text: '当前节点包含的样本集合' },
       { symbol: 'S_L / S_R', text: '切开之后落到左右两边的行' },
     ],
-    notes: ['每一刀都挑让 Δ 最大的那个切分点。'],
+    notes: ['每次分裂选择使 Δ 最大的切分点。'],
   }
 }
 

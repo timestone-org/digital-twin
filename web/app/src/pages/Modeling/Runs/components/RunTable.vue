@@ -36,7 +36,7 @@ const COLUMNS: readonly DtDataColumn[] = [
 ]
 
 const EMPTY = {
-  title: '还没有训练记录',
+  title: '暂无训练记录',
   hint: '打开工作流配置数据和算子，然后点击「开始训练」或「训练并发布」。',
 }
 

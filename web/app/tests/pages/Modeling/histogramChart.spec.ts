@@ -28,9 +28,7 @@ describe('直方图', () => {
   it('没有柱也没有离轴柱时照实说一句，不画一张空框', () => {
     const wrapper = mount(HistogramChart, { props: { bins: [] } })
 
-    expect(wrapper.find('.dt-ml-hist__blank').text()).toBe(
-      '这一步没有可画的分布',
-    )
+    expect(wrapper.find('.dt-ml-hist__blank').text()).toBe('暂无分布数据')
     expect(wrapper.find('svg').exists()).toBe(false)
   })
 

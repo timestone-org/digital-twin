@@ -69,7 +69,7 @@ function stepDetail(step: WorkflowRunStep): string {
   if (step.is_metrics_truncated) return '部分指标未返回'
   if (step.is_preview_truncated) return '结果预览已截断'
   if (step.status === 'succeeded' && !step.has_preview)
-    return '这一步没有可读的结果摘要'
+    return '当前步骤暂无可读取的结果摘要'
   return ''
 }
 

@@ -173,12 +173,12 @@ describe('逐列拟合表', () => {
     expect(headers(blockOf(ONE_HOT))).toEqual([
       '列',
       '类目数',
-      '留下',
-      '砍掉',
+      '保留',
+      '剔除',
       '命中行',
-      '未见过类目的行',
+      '未知类别行数',
       '空值行',
-      '未见过占比',
+      '未知类别占比',
       '空值占比',
     ])
   })
@@ -212,7 +212,7 @@ describe('逐列拟合表', () => {
     expect(headers(blockOf(PCA))).toEqual([
       '列',
       '解释方差',
-      '累计解释',
+      '累计解释方差',
       '项数',
     ])
   })
@@ -314,21 +314,23 @@ describe('图下那行结论', () => {
 
   it('训练行与总行数一起印，且给出训练行占比', () => {
     expect(summaryOf(FILL)).toBe(
-      '拟合方法：mean；在 4 个训练行上学、8 行全帧照这一份处理（训练行占 50%）；' +
-        '1 列全部学出了参数',
+      '拟合方法：mean；使用 4 行训练样本拟合参数，并将参数应用于全部 8 行数据（训练样本占 50%）；' +
+        '全部 1 列均已完成参数拟合',
     )
   })
 
   it('两个数相等反而可疑：照实说这一步之前没有切分', () => {
     expect(summaryOf(ONE_HOT)).toContain(
-      '训练行 8 行与总行数相同：这一步之前没有切分，统计量是在整帧上学的',
+      '训练样本共 8 行，与总行数一致。当前步骤之前未划分训练集和测试集，统计量根据全部样本计算',
     )
   })
 
   it('总行数是 0 时说算不出占比，不印 0%', () => {
     const text = summaryOf({ ...FILL, train_rows: 0, total_rows: 0 })
 
-    expect(text).toContain('在 0 个训练行上学；总行数没有记下，算不出占比')
+    expect(text).toContain(
+      '基于 0 行训练样本拟合。未记录总行数，无法计算样本占比',
+    )
     expect(text).not.toContain('0%')
   })
 
@@ -341,7 +343,9 @@ describe('图下那行结论', () => {
       ],
     })
 
-    expect(text).toContain('2 列里 1 列没学出参数，理由逐列写在表上')
+    expect(text).toContain(
+      '共 2 列，其中 1 列未拟合出参数。请查看表中各列的原因',
+    )
   })
 
   it('触到 60 列上限时说清只列了前多少列', () => {
@@ -352,7 +356,7 @@ describe('图下那行结论', () => {
     }))
 
     expect(summaryOf({ ...FILL, by_column: many })).toContain(
-      '只列了前 60 列——已经到上限，更靠后的列没有列出来',
+      '已达到展示上限，仅显示前 60 列。',
     )
   })
 
@@ -369,7 +373,7 @@ describe('表下逐列的算式', () => {
   }
 
   it('填充值那一条写明它只作用在原值为空的行上', () => {
-    expect(formulaTexts(FILL)).toEqual(['温度=3（原值为空的那些行）'])
+    expect(formulaTexts(FILL)).toEqual(['温度=3（原值为空的行）'])
   })
 
   it('定界那一条是两头夹回去的原式', () => {
@@ -409,7 +413,7 @@ describe('表下逐列的算式', () => {
 
     expect(
       wrapper.get('.dt-ml-fits__fx-row .katex-html').text().replace(/\s/g, ''),
-    ).toContain('另有20项没列出')
+    ).toContain('另有20项未显示')
   })
 
   it('可比贡献紧跟列系数，跳过的列只展示系数', () => {
@@ -478,7 +482,7 @@ describe('退化', () => {
     const wrapper = blockOf({})
 
     expect(wrapper.findComponent(DtEmpty).props('title')).toBe(
-      '这一步没有可核对的拟合参数',
+      '当前步骤暂无可核对的拟合参数',
     )
     expect(wrapper.find('table.dt-table').exists()).toBe(false)
   })

@@ -85,7 +85,7 @@ describe('结果视图按 kind 派发', () => {
       },
     })
     expect(wrapper.text()).toContain('尚未生成规则模型')
-    expect(wrapper.text()).not.toContain('还没有训练出模型')
+    expect(wrapper.text()).not.toContain('尚未训练出模型')
     expect(wrapper.text()).not.toContain('业务规则已封存')
   })
   it('帧：形状与截断都写在页面上', () => {
@@ -106,7 +106,7 @@ describe('结果视图按 kind 派发', () => {
       props: { payload: { model: { ...MODEL_BODY, fitted: {} } } },
     })
 
-    expect(wrapper.text()).toContain('还没有训练出模型')
+    expect(wrapper.text()).toContain('尚未训练出模型')
   })
 
   it('评估：指标名换成中文口径，散点也画出来', () => {
@@ -174,7 +174,7 @@ describe('模型结果', () => {
   it('训好了就不喊「还没训练出来」', () => {
     const wrapper = mount(ResultView, { props: { payload: MODEL } })
 
-    expect(wrapper.text()).not.toContain('还没有训练出模型')
+    expect(wrapper.text()).not.toContain('尚未训练出模型')
   })
 
   it('系数按绝对值从大到小排，截距单独写出来', () => {
@@ -203,7 +203,7 @@ describe('模型结果', () => {
           payload: { model: { ...MODEL_BODY, serving_channel: '' } },
         },
       }).text(),
-    ).toContain('不产出可上线的模型')
+    ).toContain('不生成可发布的模型')
   })
 
   // ⚠ 通道 B 也是可上线的：发布那一侧判的是「二进制产物在不在」而不是
@@ -230,7 +230,7 @@ describe('模型结果', () => {
       },
     })
 
-    expect(wrapper.text()).not.toContain('还没有训练出模型')
+    expect(wrapper.text()).not.toContain('尚未训练出模型')
   })
 
   // ⚠ 「摘要被截断」与「没训出来」是两回事，混作一处会冤枉一个跑成功的模型
@@ -242,8 +242,8 @@ describe('模型结果', () => {
       props: { payload: { model: trimmed } },
     })
 
-    expect(wrapper.text()).toContain('没有一起带回来')
-    expect(wrapper.text()).not.toContain('还没有训练出模型')
+    expect(wrapper.text()).toContain('未包含拟合参数')
+    expect(wrapper.text()).not.toContain('尚未训练出模型')
   })
 })
 
@@ -333,7 +333,7 @@ describe('评估结果', () => {
       props: { payload: { metrics: trimmed } },
     })
 
-    expect(wrapper.text()).toContain('没有一起带回来')
+    expect(wrapper.text()).toContain('未包含绘制散点图所需的样本')
     expect(wrapper.text()).not.toContain('点太多')
   })
 
@@ -345,7 +345,7 @@ describe('评估结果', () => {
     })
 
     expect(wrapper.text()).toContain('点太多')
-    expect(wrapper.text()).not.toContain('没有一起带回来')
+    expect(wrapper.text()).not.toContain('未包含绘制散点图所需的样本')
   })
 
   // ⚠ 无定义写成 0 会被读成「一点都不准」

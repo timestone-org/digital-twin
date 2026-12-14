@@ -79,15 +79,15 @@ const hasAux = computed(
 <template>
   <div class="dt-ml-regress">
     <DtNotice v-if="props.preview.isPairsTrimmed" intent="info">
-      这一步的结果摘要太大，画散点用的那些点没有一起带回来——这里少一张图，不是
-      一个点都没有。指标不靠这些点算。
+      结果摘要超出容量上限，未包含绘制散点图所需的样本。
+      缺少预览样本不影响指标计算结果。
     </DtNotice>
     <!-- 主体图：回归诊断的第一张，答的是「错在哪、有没有系统性偏差」 -->
     <div v-if="hasPairs" class="dt-ml-regress__lead">
       <ScatterPlot
         mode="residual"
         :series="residualSeries"
-        caption="预测值（横）对残差（纵）—— 散布随预测值变宽就是异方差"
+        caption="横轴为预测值，纵轴为残差。若残差的离散程度随预测值增大而增大，可能存在异方差。"
         x-label="预测值"
         y-label="残差（真值 − 预测值）"
         :band="residualBand"
@@ -99,7 +99,7 @@ const hasAux = computed(
         v-if="hasPairs"
         mode="pairs"
         :series="truthSeries"
-        caption="真值（横）对预测值（纵）—— 点越贴近虚线越准"
+        caption="横轴为实际值，纵轴为预测值。散点越接近参考虚线，预测误差越小。"
         x-label="真值"
         y-label="预测值"
         :is-truncated="props.preview.isPairsTruncated"
