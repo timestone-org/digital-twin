@@ -2,12 +2,17 @@
 测试与浏览用 `collect:operate`。"""
 
 import uuid
+from dataclasses import replace
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from collectwire.opcua import CertificateDiscoveryIn, CertificateDiscoveryOut
+from collectwire.opcua import (
+    CertificateDiscoveryIn,
+    CertificateDiscoveryOut,
+    ClientCertificateIssue,
+)
 from lib.auth import CallerContext
 from lib.web import ApiResponse, Page, PageParams, ok, page_params
 from platform_server.apps.collect.catalog import COLLECT_VIEW
@@ -19,6 +24,7 @@ from platform_server.apps.collect.deps import (
     get_source_context,
     require,
 )
+from platform_server.apps.collect.errors import IdempotencyKeyRequired
 from platform_server.apps.collect.schemas import (
     BrowseIn,
     BrowseOut,
@@ -29,12 +35,16 @@ from platform_server.apps.collect.schemas import (
     SubtreeIn,
     SubtreeOut,
 )
-from platform_server.apps.collect.schemas.source import ClientCertificateOut
+from platform_server.apps.collect.schemas.source import (
+    ClientCertificateOut,
+    ClientCertificateReplaceIn,
+)
 from platform_server.apps.collect.services import (
     field_service,
     source_service,
 )
 from platform_server.apps.collect.services.client_certificate import (
+    issue_client_certificate,
     read_client_certificate,
 )
 from platform_server.apps.collect.services.source_service import SourceContext
@@ -128,6 +138,77 @@ async def get_client_certificate(
     """只读，未生成时 data 为 null。Args: response, context。"""
     response.headers["Cache-Control"] = "no-store"
     return ok(await read_client_certificate(context.bus))
+
+
+async def _issue(
+    context: WriteContext,
+    response: Response,
+    change: ClientCertificateReplaceIn | None,
+) -> ApiResponse[ClientCertificateOut]:
+    """防止重复签发。Args: context, response, change。"""
+    if not context.idempotency_key or not context.idempotency_key.strip():
+        raise IdempotencyKeyRequired("证书操作必须提供 Idempotency-Key")
+    issue = ClientCertificateIssue(
+        actor_id=context.caller.user_id,
+        expected_sha256=change.expected_sha256 if change else None,
+        confirmed=change.confirmed if change else False,
+    )
+    write = replace(
+        context,
+        idempotency=replace(
+            context.idempotency, should_reserve_full_window=True
+        ),
+    )
+    response.headers["Cache-Control"] = "no-store"
+    result = await write.run_once(
+        endpoint=(
+            "replace_client_certificate"
+            if change
+            else "create_client_certificate"
+        ),
+        model=ClientCertificateOut,
+        action=lambda: issue_client_certificate(context.bus, issue),
+    )
+    return ok(result)
+
+
+@router.post(
+    ":create-client-certificate",
+    response_model=ApiResponse[ClientCertificateOut],
+    summary="创建 OPC UA 客户端证书",
+    responses={
+        409: {"description": "已有客户端身份"},
+        502: {"description": "签发失败"},
+        503: {"description": "采集器不可用或结果未确认"},
+    },
+)
+async def create_client_certificate(
+    response: Response, context: ManageDep
+) -> ApiResponse[ClientCertificateOut]:
+    """无身份时显式创建，必须携带 Idempotency-Key。Args: response, context。"""
+    return await _issue(context, response, None)
+
+
+@router.post(
+    ":replace-client-certificate",
+    response_model=ApiResponse[ClientCertificateOut],
+    summary="确认更换 OPC UA 客户端证书",
+    responses={
+        409: {"description": "指纹已变化或证书由外部维护"},
+        502: {"description": "签发失败"},
+        503: {"description": "采集器不可用或结果未确认"},
+    },
+)
+async def replace_client_certificate(
+    payload: ClientCertificateReplaceIn,
+    response: Response,
+    context: ManageDep,
+) -> ApiResponse[ClientCertificateOut]:
+    """确认当前指纹后更换，必须携带 Idempotency-Key。
+
+    Args: payload, response, context。
+    """
+    return await _issue(context, response, payload)
 
 
 @router.post(

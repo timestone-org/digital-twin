@@ -12,6 +12,7 @@ import * as files from '@/utils/downloadJson'
 import { formatDateTime } from '@/utils/datetime'
 
 const certificate: CollectClientCertificate = {
+  can_replace: true,
   subject: 'CN=Collector <verified>',
   issuer: 'CN=Site CA',
   application_uri: 'urn:plant:collector',

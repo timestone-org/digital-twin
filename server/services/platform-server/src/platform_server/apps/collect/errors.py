@@ -128,6 +128,14 @@ class BrowsePageTooLarge(AppError):
     http_status = 400
 
 
+class ClientCertificateConflict(AppError):
+    """采集器证书与当前操作要求不符。"""
+
+    code = 41118
+    http_status = 409
+    is_execution_rejected = True
+
+
 class CollectorUnreachable(AppError):
     """命令总线上没有等到应答。
 
@@ -137,6 +145,12 @@ class CollectorUnreachable(AppError):
 
     code = 51101
     http_status = 503
+
+
+class ClientCertificateUnconfirmed(CollectorUnreachable):
+    """证书签发未收到确认，先核对当前身份。"""
+
+    is_outcome_unknown = True
 
 
 class CollectorWriteUnconfirmed(CollectorUnreachable):

@@ -10168,6 +10168,11 @@
             "title": "Application Uri",
             "type": "string"
           },
+          "can_replace": {
+            "default": false,
+            "title": "Can Replace",
+            "type": "boolean"
+          },
           "certificate_der": {
             "title": "Certificate Der",
             "type": "string"
@@ -10205,6 +10210,27 @@
           "certificate_der"
         ],
         "title": "ClientCertificateOut",
+        "type": "object"
+      },
+      "ClientCertificateReplaceIn": {
+        "additionalProperties": false,
+        "description": "更换前必须确认当前指纹及影响范围。",
+        "properties": {
+          "confirmed": {
+            "title": "Confirmed",
+            "type": "boolean"
+          },
+          "expected_sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Expected Sha256",
+            "type": "string"
+          }
+        },
+        "required": [
+          "expected_sha256",
+          "confirmed"
+        ],
+        "title": "ClientCertificateReplaceIn",
         "type": "object"
       },
       "ColumnCreateIn": {
@@ -33987,6 +34013,65 @@
         ]
       }
     },
+    "/api/v1/platform/collect-sources:create-client-certificate": {
+      "post": {
+        "description": "无身份时显式创建，必须携带 Idempotency-Key。Args: response, context。",
+        "operationId": "create_client_certificate_api_v1_platform_collect_sources_create_client_certificate_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ClientCertificateOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "description": "已有客户端身份"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "502": {
+            "description": "签发失败"
+          },
+          "503": {
+            "description": "采集器不可用或结果未确认"
+          }
+        },
+        "summary": "创建 OPC UA 客户端证书",
+        "tags": [
+          "collect-source"
+        ]
+      }
+    },
     "/api/v1/platform/collect-sources:discover-certificate": {
       "post": {
         "description": "读取供操作员核验的证书。Args: payload, write。",
@@ -34097,6 +34182,75 @@
           }
         },
         "summary": "查看采集器 OPC UA 客户端公钥证书",
+        "tags": [
+          "collect-source"
+        ]
+      }
+    },
+    "/api/v1/platform/collect-sources:replace-client-certificate": {
+      "post": {
+        "description": "确认当前指纹后更换，必须携带 Idempotency-Key。\n\nArgs: payload, response, context。",
+        "operationId": "replace_client_certificate_api_v1_platform_collect_sources_replace_client_certificate_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClientCertificateReplaceIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ClientCertificateOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "description": "指纹已变化或证书由外部维护"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "502": {
+            "description": "签发失败"
+          },
+          "503": {
+            "description": "采集器不可用或结果未确认"
+          }
+        },
+        "summary": "确认更换 OPC UA 客户端证书",
         "tags": [
           "collect-source"
         ]

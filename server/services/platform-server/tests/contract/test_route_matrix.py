@@ -508,7 +508,12 @@ def test_the_collect_face_was_actually_covered() -> None:
         if collect_expectation(path, method) is not None
     ]
     # 配置、动作、语义检索与采集运行参数面
-    assert len(covered) == 24
+    assert len(covered) == 26
+    for verb in ("create", "replace"):
+        assert (
+            f"{API_PREFIX}/collect-sources:{verb}-client-certificate",
+            "POST",
+        ) in covered
     assert (
         f"{API_PREFIX}/collect-sources:read-client-certificate",
         "POST",

@@ -40,11 +40,15 @@ from collectwire import (
 )
 from collectwire.commands import (
     ACTION_DISCOVER_CERTIFICATE,
+    ACTION_ISSUE_CLIENT_CERTIFICATE,
     ACTION_READ_CLIENT_CERTIFICATE,
+    REASON_CERTIFICATE_CHANGED,
+    REASON_CERTIFICATE_EXTERNAL,
 )
 from collectwire.opcua import (
     CertificateDiscoveryIn,
     CertificateDiscoveryOut,
+    ClientCertificateIssue,
     ClientCertificateReply,
 )
 from lib.errors import DependencyUnavailable
@@ -55,6 +59,8 @@ from platform_server.apps.collect.errors import (
     BrowseContinuationInvalid,
     BrowsePageTooLarge,
     BrowseUnsupported,
+    ClientCertificateConflict,
+    ClientCertificateUnconfirmed,
     CollectorUnreachable,
     CollectorWriteRejected,
     CollectorWriteUnconfirmed,
@@ -244,17 +250,41 @@ class CommandBus:
         except ValidationError as error:
             raise CommandFailed("采集器返回的证书信息不完整") from error
 
-    async def read_client_certificate(self) -> ClientCertificateReply:
-        """向当前租约持有者请求已有的客户端公钥证书。"""
+    async def client_certificate(
+        self, issue: ClientCertificateIssue | None = None
+    ) -> ClientCertificateReply:
+        """由当前租约持有者只读查询或显式签发证书。Args: issue。"""
         outcome = await self._call(
-            action=ACTION_READ_CLIENT_CERTIFICATE,
+            action=(
+                ACTION_READ_CLIENT_CERTIFICATE
+                if issue is None
+                else ACTION_ISSUE_CLIENT_CERTIFICATE
+            ),
             source_id=None,
             timeout_s=self.command_timeout_s,
-            fields={},
+            fields=(
+                {"should_include_certificate_access": True}
+                if issue is None
+                else {"client_certificate_issue": issue.model_dump(mode="json")}
+            ),
         )
         if outcome.reason == REASON_UNKNOWN_ACTION:
-            raise CollectorUnreachable("当前采集器版本不支持查看客户端证书")
+            raise CollectorUnreachable(
+                "当前采集器版本不支持该证书操作，请先升级采集器"
+            )
+        if outcome.reason == REASON_CERTIFICATE_CHANGED:
+            raise ClientCertificateConflict(
+                "客户端证书已变化，请重新读取后再操作"
+            )
+        if outcome.reason == REASON_CERTIFICATE_EXTERNAL:
+            raise ClientCertificateConflict(
+                "证书由部署管理员维护，请在挂载目录更换"
+            )
         if not outcome.is_ok:
+            if issue is not None:
+                raise CommandFailed(
+                    "无法签发客户端证书，请重新读取并检查采集器证书目录的写入权限"
+                )
             raise CommandFailed("无法读取客户端证书，请检查采集器的证书配置")
         try:
             return ClientCertificateReply.model_validate(outcome.data)
@@ -387,6 +417,10 @@ class CommandBus:
 
 def _unreachable_error(action: str, message: str) -> CollectorUnreachable:
     """区分写结果未知和其它命令无应答。Args: action, message。"""
+    if action == ACTION_ISSUE_CLIENT_CERTIFICATE:
+        return ClientCertificateUnconfirmed(
+            "证书操作结果未确认，请重新读取客户端证书后核对"
+        )
     if action == ACTION_WRITE:
         return _unconfirmed_write()
     return CollectorUnreachable(message)

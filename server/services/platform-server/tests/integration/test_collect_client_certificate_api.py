@@ -31,6 +31,7 @@ async def test_unissued_client_certificate_is_an_explicit_empty_result(
     assert response.json()["data"] is None
     assert response.headers["cache-control"] == "no-store"
     [sent] = collect_fakes.bus.sent
+    assert sent.pop("should_include_certificate_access") is True
     assert set(sent) == {"request_id", "action", "deadline_ms", "traceparent"}
 
 
@@ -58,7 +59,7 @@ def _public_der(*uris: str) -> bytes:
         .public_key(key.public_key())
         .serial_number(123)
         .not_valid_before(datetime(2026, 1, 1, tzinfo=UTC))
-        .not_valid_after(datetime(2027, 1, 1, tzinfo=UTC))
+        .not_valid_after(datetime(2099, 1, 1, tzinfo=UTC))
         .add_extension(
             x509.SubjectAlternativeName(
                 [x509.UniformResourceIdentifier(uri) for uri in uris]
@@ -90,8 +91,9 @@ async def test_client_certificate_details_describe_the_downloaded_bytes(
         "application_uri": "urn:test:client",
         "sha256": sha256(raw).hexdigest(),
         "not_valid_before": "2026-01-01T00:00:00.000Z",
-        "not_valid_after": "2027-01-01T00:00:00.000Z",
+        "not_valid_after": "2099-01-01T00:00:00.000Z",
         "certificate_der": encoded,
+        "can_replace": False,
     }
 
 
