@@ -28,8 +28,9 @@ export default defineConfig(({ mode }) => {
     fileURLToPath(new URL('.', import.meta.url)),
     'VITE_',
   )
-  parseLiveCardLimit(env.VITE_KNOWLEDGE_CHAT_MAX_ACTIVE_LIVE_CARDS)
-  parseAiEnabled(env.VITE_AI_ENABLED)
+  if (parseAiEnabled(env.VITE_AI_ENABLED)) {
+    parseLiveCardLimit(env.VITE_KNOWLEDGE_CHAT_MAX_ACTIVE_LIVE_CARDS)
+  }
   return {
     base: '/ai/',
     worker: { format: 'es', plugins: () => [chunkBudget()] },

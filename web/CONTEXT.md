@@ -136,6 +136,11 @@ Tailwind 的 `text-2xs` / `text-3xs` 同样使用说明字阶；SVG 坐标字、
 
 ## 页面入口
 
+AI 入口同时遵循构建开关和无 AI 网关的 HTML 标记。专属路由和导航共用
+[页面判定](app/src/config/aiFeatures.ts)，业务页面用 `AI_ENABLED` 控制增强功能。
+无 AI 时挑点弹窗保留基于平台的关键词候选、筛选与身份核对。
+具体部署和验证见[整合说明](../docs/AI_SERVICE_CONSOLIDATION_PLAN.md#无-ai-兼容回归)。
+
 所有浏览器页面统一挂载在 `/ai/`，例如 `/ai/login`、`/ai/knowledge` 与
 `/ai/public/<token>`。Vite 的 base 与 Vue Router history 使用同一前缀；
 路由定义和站内导航仍使用应用内路径。API `/api/` 与素材 `/oss/` 保持独立。

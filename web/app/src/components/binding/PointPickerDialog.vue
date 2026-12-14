@@ -13,6 +13,7 @@ import {
 } from '@dt/ui'
 import { computed, onUnmounted, watch } from 'vue'
 
+import { AI_ENABLED } from '@/config/app'
 import PointPickerItem from './PointPickerItem.vue'
 
 import type { CollectPoint, PointMatchOut } from '@dt/contracts'
@@ -86,7 +87,7 @@ async function choose(point: CollectPoint | PointMatchOut): Promise<void> {
     @update:model-value="emit('update:modelValue', $event)"
   >
     <div class="flex max-h-96 flex-col gap-3">
-      <div class="flex flex-wrap items-center gap-2">
+      <div v-if="AI_ENABLED" class="flex flex-wrap items-center gap-2">
         <DtSwitch
           v-model="picker.semantic.value"
           size="sm"
@@ -111,11 +112,13 @@ async function choose(point: CollectPoint | PointMatchOut): Promise<void> {
           size="sm"
           class="min-w-48 flex-1"
           aria-label="搜索点位"
-          :maxlength="picker.semantic.value ? 300 : undefined"
+          :maxlength="picker.ranked.value ? 300 : undefined"
           :placeholder="
             picker.semantic.value
               ? '描述要找的点位，回车搜索'
-              : '按名称或编码搜索'
+              : picker.ranked.value
+                ? '按名称、编码或描述搜索'
+                : '按名称或编码搜索'
           "
           @enter="picker.search()"
         >
@@ -139,13 +142,16 @@ async function choose(point: CollectPoint | PointMatchOut): Promise<void> {
       </DtNotice>
 
       <DtNotice
-        v-if="picker.matches.value?.note"
+        v-if="AI_ENABLED && picker.matches.value?.note"
         intent="warning"
         icon="alert-circle"
       >
         {{ picker.matches.value.note }}
       </DtNotice>
-      <p v-if="picker.matches.value" class="text-xs text-text-secondary">
+      <p
+        v-if="AI_ENABLED && picker.matches.value"
+        class="text-xs text-text-secondary"
+      >
         {{
           picker.matches.value.mode === 'hybrid'
             ? '已结合语义与关键词检索'

@@ -8,7 +8,8 @@
 import type { ApiEnvelope, FieldError } from '@dt/contracts'
 import { SUCCESS_CODE } from '@dt/contracts'
 
-import { AUTH_BASE_URL, REQUEST_TIMEOUT_MS } from '@/config/app'
+import { isAiApiPath } from '@/config/aiFeatures'
+import { AI_ENABLED, AUTH_BASE_URL, REQUEST_TIMEOUT_MS } from '@/config/app'
 import { ByteTransfer } from './byteTransfer'
 import { sameRequestOwner } from './requestOwner'
 
@@ -98,6 +99,9 @@ export interface RequestOptions {
 function buildUrl(path: string, options: RequestOptions): string {
   const { query } = options
   const url = `${options.baseUrl ?? AUTH_BASE_URL}${path}`
+  if (!AI_ENABLED && isAiApiPath(url)) {
+    throw new BizError(40003, '当前部署未启用 AI', 404, '')
+  }
   if (!query) return url
   const params = new URLSearchParams()
   for (const [key, value] of Object.entries(query)) {
@@ -194,8 +198,9 @@ async function send(
   }
   if (token !== null) headers.Authorization = `Bearer ${token}`
   const signal = byteSignal ?? requestSignal(options)
+  const url = buildUrl(path, options)
   try {
-    return await fetch(buildUrl(path, options), {
+    return await fetch(url, {
       method: options.method ?? 'GET',
       headers,
       body: options.body === undefined ? null : JSON.stringify(options.body),
@@ -519,8 +524,9 @@ async function fetchStream(
     'Content-Type': 'application/json',
   }
   if (token !== null) headers.Authorization = `Bearer ${token}`
+  const url = buildUrl(path, options)
   try {
-    return await fetch(`${options.baseUrl ?? AUTH_BASE_URL}${path}`, {
+    return await fetch(url, {
       method: 'POST',
       headers,
       body: JSON.stringify(options.body ?? {}),

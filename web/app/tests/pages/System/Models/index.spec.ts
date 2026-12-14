@@ -232,7 +232,8 @@ describe('模型管理页', () => {
       new BizError(52401, '本部署没开模型供应商目录', 503, 't'),
     )
     const wrapper = await render()
-    expect(wrapper.text()).toContain('PLATFORM_LLM_PROVIDER_SECRET')
+    expect(wrapper.text()).toContain('AI_LLM_PROVIDER_SECRET')
+    expect(wrapper.text()).toContain('ai-server')
   })
 
   it('助手没部署时「当前生效」那一栏如实缺席，整页照常', async () => {

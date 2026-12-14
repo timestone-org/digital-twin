@@ -80,8 +80,8 @@ function usePointSelection(error: Ref<string | null>) {
   }
 }
 
-export function usePointPicker(initialSemantic = false) {
-  const state = usePointPickerSearch(initialSemantic)
+export function usePointPicker(initiallyRanked = false) {
+  const state = usePointPickerSearch(initiallyRanked)
   const selection = usePointSelection(state.error)
   return {
     ...state,
