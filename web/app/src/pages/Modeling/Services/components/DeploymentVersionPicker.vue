@@ -7,6 +7,7 @@ import type {
   Page,
 } from '@dt/contracts'
 import {
+  DtHelpTip,
   DtIconButton,
   DtInput,
   DtNotice,
@@ -164,13 +165,19 @@ onBeforeUnmount(read.cancel)
     <DtSpinner v-if="loading || list.loading.value" label="正在读取模型版本" />
     <DtSelect
       :model-value="modelValue"
-      label="钉住的模型版本"
-      hint="仅检索同一工作流、相同任务类型的可服务版本；当前选中版本保持可见"
+      label="固定模型版本"
+      hint="仅可选择同一工作流下任务类型相同且可用的模型版本。"
       :options="options"
       :display="{ searchable: false }"
       :disabled="disabled || loading"
       @update:model-value="choose"
-    />
+    >
+      <template #label-extra
+        ><DtHelpTip
+          label="固定模型版本说明"
+          text="该服务使用指定版本处理请求。切换版本后，服务地址和调用配额保持不变。"
+      /></template>
+    </DtSelect>
     <DtNotice v-if="pinned && !pinned.is_servable" intent="warning"
       >当前固定版本不可服务，请选择可服务版本再保存。</DtNotice
     >

@@ -246,7 +246,7 @@ it('删除有效末页最后一条后回到新的末页', async () => {
   await flushPromises()
   await button(wrapper, '下一页').trigger('click')
   await flushPromises()
-  await wrapper.get('button[aria-label="删掉"]').trigger('click')
+  await wrapper.get('button[aria-label="删除服务"]').trigger('click')
   await flushPromises()
   expect(modeling.deleteModelDeployment).toHaveBeenCalledWith('last')
   expect(modeling.listModelDeploymentsPage).toHaveBeenLastCalledWith(
@@ -266,7 +266,7 @@ it('未知写入后仍可后端检索，但改查询不会解除单项和批量�
   await search(wrapper, '另一个查询')
   expect(wrapper.text()).toContain('结果待核查')
   expect(
-    wrapper.get('button[aria-label="删掉"]').attributes('disabled'),
+    wrapper.get('button[aria-label="删除服务"]').attributes('disabled'),
   ).toBeDefined()
   expect(button(wrapper, '批量删除服务').attributes('disabled')).toBeDefined()
 })
@@ -300,7 +300,7 @@ it('关闭编辑弹窗中止固定版本请求，不在后台继续读取目录'
   const versions = vi.spyOn(modeling, 'listModelingVersions')
   const wrapper = open()
   await flushPromises()
-  await wrapper.get('button[aria-label="改配置"]').trigger('click')
+  await wrapper.get('button[aria-label="编辑配置"]').trigger('click')
   await flushPromises()
   await new DOMWrapper(document.body)
     .get('button[aria-label="关闭"]')

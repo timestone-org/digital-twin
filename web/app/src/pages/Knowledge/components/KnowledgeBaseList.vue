@@ -83,8 +83,8 @@ watch(
         <DtEmpty
           v-else-if="bases.length === 0"
           icon="folder-open"
-          title="还没有知识库"
-          hint="新建一个，再往里传手册与规程。"
+          title="暂无知识库"
+          hint="创建知识库后，可上传手册和规程。"
         >
           <PermGuard :codes="[PERMISSION_CODES.knowledgeManage]">
             <DtButton size="sm" icon="plus" @click="$emit('create')">

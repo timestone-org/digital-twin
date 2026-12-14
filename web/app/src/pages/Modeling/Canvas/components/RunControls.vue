@@ -7,7 +7,7 @@
  * ⚠ 运行中只摆「取消」不摆「运行」：一条流水线同时只能有一次在途运行，两个
  * 按钮并排会让人以为再点一次能排队。
  */
-import { DtButton, DtCheckbox } from '@dt/ui'
+import { DtButton, DtCheckbox, DtHelpTip } from '@dt/ui'
 import { PERMISSION_CODES } from '@dt/contracts'
 import PermGuard from '@/components/PermGuard.vue'
 
@@ -25,12 +25,17 @@ const isKeepingFrames = defineModel<boolean>('isKeepingFrames', {
 </script>
 
 <template>
-  <DtCheckbox
-    v-model="isKeepingFrames"
-    class="shrink-0 whitespace-nowrap"
-    label="留全量结果"
-    title="跑完把每一步的完整数据存下来，之后可以在结果面上下载"
-  />
+  <span class="inline-flex shrink-0 items-center gap-1">
+    <DtCheckbox
+      v-model="isKeepingFrames"
+      class="shrink-0 whitespace-nowrap"
+      label="保留完整结果"
+    />
+    <DtHelpTip
+      label="保留完整结果说明"
+      text="保存各步骤的完整数据，便于在训练结果中下载和核对。启用后会增加存储用量。"
+    />
+  </span>
   <DtButton
     v-if="props.isRunning"
     size="sm"

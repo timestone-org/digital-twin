@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /** @fileoverview 修改已发布模型的固定版本与调用配额。 */
 import type { ModelDeployment } from '@dt/contracts'
-import { DtButton, DtInput, DtModal, DtNumberInput } from '@dt/ui'
+import { DtHelpTip, DtButton, DtInput, DtModal, DtNumberInput } from '@dt/ui'
 import { computed, ref, watch } from 'vue'
 
 import { useFormDirty } from '@/composables/useFormDirty'
@@ -86,7 +86,7 @@ function submit(): void {
 <template>
   <DtModal
     :model-value="true"
-    title="改对外服务"
+    title="编辑模型服务"
     width="46rem"
     :dirty="dirty.isDirty.value"
     @update:model-value="emit('close')"
@@ -94,11 +94,11 @@ function submit(): void {
     <div class="dt-form-grid">
       <DtInput
         :model-value="props.deployment.code"
-        label="对外标识"
+        label="服务标识"
         hint="已发布入口的固定标识，创建后不可修改"
         disabled
       />
-      <DtInput v-model="form.name" label="名称" :maxlength="128" required />
+      <DtInput v-model="form.name" label="服务名称" :maxlength="128" required />
       <DeploymentVersionPicker
         v-model="form.versionId"
         class="dt-form-grid__wide"
@@ -110,16 +110,28 @@ function submit(): void {
            `v-model.number` 会把一个 number 塞进 string 里 -->
       <DtNumberInput
         v-model="form.maxRows"
-        label="单次最多算几行"
+        label="单次请求行数上限"
         :range="{ min: 1, max: MAX_ROWS }"
-        hint="超过就 400 并说清上限"
-      />
+        hint="允许范围为 1 至 1000 行。"
+      >
+        <template #label-extra
+          ><DtHelpTip
+            label="单次请求行数上限说明"
+            text="一次请求可提交的最大数据行数。超出上限时服务将拒绝整个请求，请分批提交。"
+        /></template>
+      </DtNumberInput>
       <DtNumberInput
         v-model="form.rateLimit"
-        label="每分钟最多调几次"
+        label="每分钟调用次数上限"
         :range="{ min: 1, max: MAX_RATE }"
-        hint="按用户账号与当前部署分别计数；边缘另按来源 IP 限流"
-      />
+        hint="允许范围为 1 至 6000 次。"
+      >
+        <template #label-extra
+          ><DtHelpTip
+            label="每分钟调用次数上限说明"
+            text="每个账号在当前服务中单独计数，同一账号的多把 API 密钥共享配额。网关还会按来源 IP 限流。"
+        /></template>
+      </DtNumberInput>
     </div>
     <template #footer>
       <DtButton variant="ghost" intent="neutral" @click="emit('close')"

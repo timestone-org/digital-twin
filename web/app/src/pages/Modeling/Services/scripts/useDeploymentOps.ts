@@ -17,11 +17,11 @@ function removeAsk(deployment: ModelDeployment): {
   danger: boolean
 } {
   return {
-    title: `删掉「${deployment.name}」？`,
+    title: `删除模型服务「${deployment.name}」？`,
     message:
-      `第三方调的那个地址（${deployment.code}）会立刻 404，` +
-      '只是想暂停的话，用「停用」而不是删。',
-    confirmText: '删掉',
+      `删除后，服务地址（${deployment.code}）将立即失效，外部调用将返回 HTTP 404。` +
+      '如需暂停服务，请选择「停用」。',
+    confirmText: '删除服务',
     danger: true,
   }
 }

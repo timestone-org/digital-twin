@@ -262,7 +262,7 @@ it('列表响应按样例生成字段并保存响应形状', async () => {
   await flushPromises()
   wrapper
     .findAllComponents(DtSelect)
-    .find((item) => item.props('label') === '响应形状')
+    .find((item) => item.props('label') === '响应数据布局')
     ?.vm.$emit('update:modelValue', 'single')
   await flushPromises()
   textarea(wrapper, '响应样例')?.vm.$emit(

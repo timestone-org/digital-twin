@@ -168,7 +168,7 @@ it('未知结果后单项写也锁定，调用说明仍可读取，显式清除�
   await wrapper.get('button[aria-label="停用"]').trigger('click')
   await flushPromises()
   expect(modeling.updateModelDeployment).not.toHaveBeenCalled()
-  await wrapper.get('button[aria-label="改配置"]').trigger('click')
+  await wrapper.get('button[aria-label="编辑配置"]').trigger('click')
   expect(wrapper.findComponent({ name: 'DeploymentFormDialog' }).exists()).toBe(
     false,
   )

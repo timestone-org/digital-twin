@@ -256,7 +256,7 @@ describe('模型服务', () => {
     open()
     await flushPromises()
 
-    expect(document.body.textContent ?? '').toContain('还没有已发布模型')
+    expect(document.body.textContent ?? '').toContain('暂无已发布模型')
     expect(document.body.textContent ?? '').toContain('训练并发布')
   })
 
@@ -280,9 +280,15 @@ describe('模型服务', () => {
     signIn([PERMISSION_CODES.modelingView, PERMISSION_CODES.modelingPublish])
     open()
     await flushPromises()
-    await dom().get('button[aria-label="改配置"]').trigger('click')
+    await dom().get('button[aria-label="编辑配置"]').trigger('click')
     await flushPromises()
     expect(document.body.textContent ?? '').toContain('能耗回归 v3')
+    expect(dom().find('[aria-label="单次请求行数上限说明"]').exists()).toBe(
+      true,
+    )
+    expect(dom().find('[aria-label="每分钟调用次数上限说明"]').exists()).toBe(
+      true,
+    )
   })
 
   it('模型版本加载失败时不伪装成空列表，并可重试恢复', async () => {
@@ -300,7 +306,7 @@ describe('模型服务', () => {
 
     open()
     await flushPromises()
-    await dom().get('button[aria-label="改配置"]').trigger('click')
+    await dom().get('button[aria-label="编辑配置"]').trigger('click')
     await flushPromises()
 
     expect(document.body.textContent ?? '').toContain('模型版本加载失败')
@@ -326,7 +332,7 @@ describe('模型服务', () => {
 
     const wrapper = open()
     await flushPromises()
-    await dom().get('button[aria-label="改配置"]').trigger('click')
+    await dom().get('button[aria-label="编辑配置"]').trigger('click')
     await flushPromises()
     wrapper.unmount()
     mounted.splice(mounted.indexOf(wrapper), 1)
@@ -400,11 +406,11 @@ it('使用账号鉴权的服务仍可修改配置、启停并删除', async () =
     .mockResolvedValue(undefined)
   const wrapper = open()
   await flushPromises()
-  await dom().get('button[aria-label="改配置"]').trigger('click')
+  await dom().get('button[aria-label="编辑配置"]').trigger('click')
   await flushPromises()
   const name = wrapper
     .findAllComponents(DtInput)
-    .find((input) => input.props('label') === '名称')
+    .find((input) => input.props('label') === '服务名称')
   if (!name) throw new Error('未显示名称字段')
   await name.get('input').setValue('已更新服务')
   const save = dom()
@@ -420,7 +426,7 @@ it('使用账号鉴权的服务仍可修改配置、启停并删除', async () =
   await dom().get('button[aria-label="停用"]').trigger('click')
   await flushPromises()
   expect(update).toHaveBeenLastCalledWith('d1', { is_enabled: false })
-  await dom().get('button[aria-label="删掉"]').trigger('click')
+  await dom().get('button[aria-label="删除服务"]').trigger('click')
   useConfirm().resolve(true)
   await flushPromises()
   expect(remove).toHaveBeenCalledWith('d1')
@@ -441,11 +447,11 @@ it.each([false, true])(
       .mockResolvedValue(row)
     const wrapper = open()
     await flushPromises()
-    await dom().get('button[aria-label="改配置"]').trigger('click')
+    await dom().get('button[aria-label="编辑配置"]').trigger('click')
     await flushPromises()
     const picker = wrapper
       .findAllComponents(DtSelect)
-      .find((item) => item.props('label') === '钉住的模型版本')
+      .find((item) => item.props('label') === '固定模型版本')
     if (!picker) throw new Error('缺少版本选择器')
     picker.vm.$emit('update:modelValue', 'v2')
     await flushPromises()
@@ -486,7 +492,7 @@ it('缺少部署修订号时补读详情，只用可核验的修订换版', asyn
     .mockResolvedValue(old)
   const wrapper = open()
   await flushPromises()
-  await dom().get('button[aria-label="改配置"]').trigger('click')
+  await dom().get('button[aria-label="编辑配置"]').trigger('click')
   await flushPromises()
   expect(modeling.getModelDeployment).toHaveBeenCalledWith(
     old.id,
@@ -570,7 +576,7 @@ it('刷新到新部署版本时同步调用说明与输入签名', async () => {
     .mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)))
   open()
   await flushPromises()
-  await dom().get('button[aria-label="改配置"]').trigger('click')
+  await dom().get('button[aria-label="编辑配置"]').trigger('click')
   await flushPromises()
   await dom()
     .findAll('button')
