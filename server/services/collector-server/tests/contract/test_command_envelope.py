@@ -18,6 +18,9 @@ from collector_server.apps.collect.bus.consumer import (
     CommandOptions,
     CommandRequest,
 )
+from collector_server.apps.collect.drivers.opcua.pki import (
+    issue_client_certificate,
+)
 from collector_server.apps.collect.drivers.opcua.security import load_identity
 from collectwire import (
     ACTION_VALIDATE,
@@ -30,7 +33,11 @@ from collectwire import (
     reply_key,
 )
 from collectwire.commands import ACTION_DISCOVER_CERTIFICATE
-from collectwire.opcua import CertificateDiscoveryIn, CertificateDiscoveryOut
+from collectwire.opcua import (
+    CertificateDiscoveryIn,
+    CertificateDiscoveryOut,
+    ClientCertificateIssue,
+)
 from lib.logging import current_traceparent
 
 SOURCE_ID = UUID("0192f000-0000-7000-8000-000000000001")
@@ -92,6 +99,7 @@ def test_the_implemented_actions_are_a_subset_of_the_wire() -> None:
         "browse_subtree",
         "discover_certificate",
         "read_client_certificate",
+        "issue_client_certificate",
         "read",
         "write",
     )
@@ -259,6 +267,10 @@ async def _certificate_reply(directory: Path) -> dict[str, Any]:
 async def test_export_only_returns_the_selected_public_certificate(
     tmp_path: Path,
 ) -> None:
+    create = ClientCertificateIssue(
+        actor_id=SOURCE_ID, expected_sha256=None, confirmed=False
+    )
+    issue_client_certificate(tmp_path, create)
     generated = load_identity(tmp_path)
     reply = await _certificate_reply(tmp_path)
     assert reply["status"] == STATUS_OK
@@ -267,6 +279,7 @@ async def test_export_only_returns_the_selected_public_certificate(
 
     other = tmp_path / "other"
     other.mkdir()
+    issue_client_certificate(other, create)
     manual = load_identity(other)
     (tmp_path / "client.der").write_bytes(manual.certificate)
     (tmp_path / "client.key.pem").write_bytes(manual.private_key)
@@ -307,3 +320,38 @@ def test_client_certificate_is_not_addressed_by_source_or_endpoint(
                 **fields,
             }
         )
+
+
+async def test_only_explicit_issuance_publishes_the_client_certificate(
+    tmp_path: Path,
+) -> None:
+    command = {
+        "request_id": "create-1",
+        "action": "issue_client_certificate",
+        "client_certificate_issue": {
+            "actor_id": str(SOURCE_ID),
+            "confirmed": False,
+            "expected_sha256": None,
+        },
+        "deadline_ms": NOW_MS + 10000,
+    }
+    transport = CapturingTransport([command, command])
+    locator = OfflineLocator()
+    consumer = CommandConsumer(
+        transport=transport,
+        locator=locator,
+        options=CommandOptions(
+            block_s=1, reply_ttl_s=10, opcua_pki_dir=tmp_path
+        ),
+        clock=lambda: NOW_MS,
+    )
+    assert await consumer.handle_once()
+    data = transport.replies[0]["data"]
+    assert set(data) == {"certificate_der", "can_replace"}
+    assert data["can_replace"] is True
+    assert await consumer.handle_once()
+    assert transport.replies[1]["reason"] == "client_certificate_changed"
+    assert not locator.asked
+    assert load_identity(tmp_path).certificate == b64decode(
+        data["certificate_der"]
+    )

@@ -323,54 +323,50 @@ Bearer、API key 和 OAuth client_secret 使用 `credential`，写入后以 Fern
 点击「确认证书并保存」，启用数据源。采集计划生效后，采集器按
 `Basic256Sha256 / SignAndEncrypt` 建立安全通道，用 Anonymous 激活会话。
 
-#### 首次连接与现场信任
+#### 手动创建与现场信任
 
-1. 采集器校验已保存的服务端证书、指纹、有效期、主机名和 Application URI。
-   首次连接没有现成的应用身份时，采集器在本地自签一张有效期 365 天的
+1. 有采集管理权限的账号在 OPC UA 采集页顶栏打开「客户端证书」，点击「创建客户端证书」。
+   采集器在本地生成 RSA 私钥，自签一张有效期 365 天的
    [客户端应用证书](https://reference.opcfoundation.org/specs/OPC-10000-6/6.2.2)。
-   同一部署的加密数据源、重连和重启共用这套身份。明文连接不触发签发。
-2. 采集器在[安全通道握手](https://reference.opcfoundation.org/specs/OPC-10000-6/6.7.2.3)
-   中出示公钥证书，私钥留在采集主机。若服务端尚未信任，首次连接可能被拒绝。
-   在现场服务端查看待审批或已拒绝的客户端证书，核对 SHA-256 指纹后按现场流程信任。
-   采集器收到 `BadCertificateUntrusted` 或 `BadSecurityChecksFailed` 时，
-   会在数据源离线详情中提供本次客户端证书的指纹。后一个错误也应检查双方安全策略。
-3. 服务端没有保留证书时，将下表中的 **client.der** 交给现场管理员导入。
-   **不要发送 client.key.pem 或整个证书目录。** 采集器会按退避设置自动重连，
-   连接成功后核对实时点位值。现场只接受 CA 签发的证书时，使用下方手工挂载方式。
+   新建、编辑或启用加密连接时缺少证书会提示先创建。发现、查看、建连和重连均不签发。
+2. 下载 DER 公钥证书，交给现场管理员核对 SHA-256 后加入受信任客户端列表。
+   **不要发送私钥或整个证书目录。** 同一部署的所有 OPC UA 加密数据源共用一套身份。
+3. 核验服务端应用证书的指纹，确认并保存数据源。采集器校验指纹、有效期、主机名和
+   Application URI，在[安全通道握手](https://reference.opcfoundation.org/specs/OPC-10000-6/6.7.2.3)
+   中出示客户端公钥证书。若收到 `BadCertificateUntrusted` 或 `BadSecurityChecksFailed`，
+   核对离线详情中的客户端指纹和现场安全策略。服务器信任后，采集器按退避设置自动重连。
 
-| 部署方式 | 自动生成的公钥证书 |
-|---|---|
-| Docker 完整及无 AI 编排 | `collector-opcua-pki` 命名卷中的 `/var/lib/collector/opcua-pki/generated/client.der` |
-| 原生进程 | 采集服务账号的 `~/.digitaltwin/collector-opcua-pki/generated/client.der` |
-| 自定义目录 | `<COLLECT_OPCUA_PKI_DIR>/generated/client.der`，需预建目录并授予服务账号读写权限 |
+#### 更换证书
 
-Docker 下用部署时相同的编排和环境参数导出公钥证书，在采集主机核对指纹。
+在「客户端证书」中点击「更换证书」，核对影响范围与当前指纹，再点击「确认更换」。
+取消不产生写操作。更换时保留 Application URI，生成新密钥对和证书。已建立的会话不会
+被主动断开，新连接及重连读取新证书。请及时下载新证书并让所有相关现场服务器重新信任，
+再安排重连。根目录手工挂载的身份由部署管理员换证，页面不覆盖。
 
-```sh
-docker compose cp collector-server:/var/lib/collector/opcua-pki/generated/client.der ./collector-client.der
-openssl dgst -sha256 ./collector-client.der
-```
+Docker 使用独立的 `collector-opcua-pki` 持久卷。原生进程默认使用服务账号的
+`~/.digitaltwin/collector-opcua-pki`。可用 `COLLECT_OPCUA_PKI_DIR` 指向已有可写目录。
+热备副本应共享同一套身份。原有 `generated/` 证书作为首版继续使用，后续版本按序号
+保存在其下的独立目录。各版私钥和签发记录仅限部署管理员及采集进程访问。
+请从页面下载当前证书，保护卷和备份，按现场密钥保留规定清理已退役版本的私钥。
+回退到不识别版本目录的采集器前，应先按旧版手工挂载方式提供当前身份，避免回到初版。
 
-只在受保护的存储中备份这套身份，热备副本须共享同一套证书和私钥。丢失整个卷后会
-生成新身份，需要重新审批。既有证书和私钥残缺、不配对或证书过期时，采集器报错，
-不会自行替换。请在到期前安排换证。
+#### 管理接口
 
-#### 查看与下载客户端证书
+以下动作均在 `/api/v1/platform/collect-sources` 下使用 POST，要求 `collect:manage`。
+操作跟随当前采集租约持有者，不接受数据源、端点或文件路径。
 
-具有 `collect:manage` 权限的账号从 OPC UA 采集页顶栏打开「客户端证书」。
-平台通过 `POST /api/v1/platform/collect-sources:read-client-certificate` 委托
-当前采集租约持有者读取已有公钥证书。命令 `read_client_certificate` 不带数据源、
-端点或路径，不建立连接、不创建证书。采集器按建连时的顺序选择手工或自动生成的身份，
-命令应答仅含 `certificate_der`（Base64 编码的 DER 证书，尚未生成时为 `null`）。
+- `:read-client-certificate` 只读取现有公钥证书，尚未创建返回 `data: null`。
+- `:create-client-certificate` 只在没有身份时创建。已有身份返回 409。
+- `:replace-client-certificate` 要求 `expected_sha256` 为已查看的指纹且 `confirmed` 为 true。
+  指纹过期、身份缺失或由外部管理时拒绝换证。两个写动作必须携带 `Idempotency-Key`。
+  超时或结果未知时先重新读取核对，不自动重做。
 
-平台从该证书解析主体、签发者、应用 URI 和有效期，并计算 SHA-256 指纹。
-前端从同一次响应下载 DER 文件，供现场管理员核验指纹后导入受信任客户端列表。
-尚无证书时成功响应的 `data` 为 `null`，页面提示首次加密连接步骤。
-证书无效和采集器不可达分别返回 502、503。发布时先更新采集器，再更新平台和前端。
+平台从返回的 DER 计算指纹和证书详情。证书无效、采集器不可达分别返回 502、503。
+发布时依次升级采集器、平台和前端。在旧版采集器仍可能接管的情况下不要开始换证。
 
 #### 手工挂载
 
-目录根部的 `client.der` 和 `client.key.pem` 优先于自动生成的身份。已在页面确认并保存
+目录根部的 `client.der` 和 `client.key.pem` 优先于采集器签发的身份。已在页面确认并保存
 服务端证书时，可以省去下方获取和挂载服务端叶证书的操作。仅手填指纹时必须提供
 `trusted/<指纹>.der`。
 
@@ -415,7 +411,7 @@ openssl dgst -sha256 ./collector-client.der
    保存并启用数据源后，测试连接、浏览地址并核对采集值。
 
 服务端证书更换时，先登记新叶证书，在 AVEVA 切换后将数据源指纹改为新值并重连。
-采集器应用证书更换时，先把新公钥证书加入 AVEVA 信任列表，再替换本地配对的证书和
+手工挂载的采集器应用证书更换时，先把新公钥证书加入 AVEVA 信任列表，再替换本地配对的证书和
 私钥并重连。确认新会话正常后，可移除旧的信任条目。采集器在每次建连时读取证书。
 
 ### 5.2 接口

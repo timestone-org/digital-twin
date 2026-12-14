@@ -1,6 +1,8 @@
-"""采集器应用身份的选择与首次自签，见采集 ADR-0001。"""
+"""采集器应用身份的手动签发与换证，见采集 ADR-0001。"""
 
+import json
 import os
+import re
 import socket
 from base64 import b64encode
 from datetime import UTC, datetime, timedelta
@@ -17,8 +19,18 @@ from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 from collector_server.apps.collect.drivers.opcua.mapping import (
     UnsupportedSecurity,
 )
-from collectwire.opcua import MAX_CERTIFICATE_DER_BYTES, ClientCertificateReply
+from collector_server.apps.collect.errors import CollectError
+from collectwire.commands import (
+    REASON_CERTIFICATE_CHANGED,
+    REASON_CERTIFICATE_EXTERNAL,
+)
+from collectwire.opcua import (
+    MAX_CERTIFICATE_DER_BYTES,
+    ClientCertificateIssue,
+    ClientCertificateReply,
+)
 from lib.logging import get_logger
+from lib.utils.timeutils import format_rfc3339
 
 _logger = get_logger("collect.driver.opcua")
 
@@ -30,80 +42,155 @@ PRIVATE_KEY_FILE = "client.key.pem"
 GENERATED_DIR = "generated"
 
 
+class CertificateChanged(CollectError):
+    """操作基于过时的客户端证书。"""
+
+    reason = REASON_CERTIFICATE_CHANGED
+
+
+class ExternalCertificate(CollectError):
+    """部署挂载的身份不由采集器管理。"""
+
+    reason = REASON_CERTIFICATE_EXTERNAL
+
+
 def existing_identity_directory(directory: Path) -> Path | None:
-    """优先选择手工身份，残缺的文件交给加载器报错。Args: directory。"""
+    """优先手工身份，其次是完整发布的最新版本。Args: directory。"""
     for name in (CERTIFICATE_FILE, PRIVATE_KEY_FILE):
         if (directory / name).exists(follow_symlinks=False):
             return directory
     generated = directory / GENERATED_DIR
-    return generated if generated.exists(follow_symlinks=False) else None
+    if not generated.exists(follow_symlinks=False):
+        return None
+    versions = (
+        path
+        for path in generated.iterdir()
+        if re.fullmatch(r"v-[0-9]{8}", path.name)
+    )
+    return max(versions, default=generated)
 
 
 def _default_directory() -> Path:
     return Path.home() / ".digitaltwin" / "collector-opcua-pki"
 
 
-def read_client_certificate(directory: Path | None) -> ClientCertificateReply:
-    """只读取已有的公钥证书，不签发、不连接现场。Args: directory。"""
+def require_identity_directory(directory: Path | None) -> Path:
+    """建连只使用已有身份。Args: directory。"""
     existing = existing_identity_directory(directory or _default_directory())
     if existing is None:
-        return ClientCertificateReply(certificate_der=None)
+        raise UnsupportedSecurity(
+            "请先在 OPC UA 采集页的「客户端证书」中创建客户端证书，"
+            "或通过 COLLECT_OPCUA_PKI_DIR 挂载已有证书"
+        )
+    return existing
+
+
+def _public_certificate(existing: Path) -> x509.Certificate:
     with (existing / CERTIFICATE_FILE).open("rb") as stream:
         raw = stream.read(MAX_CERTIFICATE_DER_BYTES + 1)
     if len(raw) > MAX_CERTIFICATE_DER_BYTES:
         raise UnsupportedSecurity("采集器应用证书超过大小上限")
-    certificate = x509.load_der_x509_certificate(raw)
-    der = certificate.public_bytes(serialization.Encoding.DER)
+    return x509.load_der_x509_certificate(raw)
+
+
+def _reply(der: bytes, can_replace: bool) -> ClientCertificateReply:
     return ClientCertificateReply(
-        certificate_der=b64encode(der).decode("ascii")
+        certificate_der=b64encode(der).decode("ascii"),
+        can_replace=can_replace,
     )
 
 
-def ensure_identity_directory(directory: Path | None) -> Path:
-    """仅在首次加密连接时创建本地应用身份。Args: directory。"""
-    try:
-        if directory is None:
-            directory = _default_directory()
-            directory.mkdir(mode=0o700, parents=True, exist_ok=True)
-        existing = existing_identity_directory(directory)
-        if existing is not None:
-            return existing
-        return _publish_identity(directory)
-    except (OSError, RuntimeError):
-        raise UnsupportedSecurity(
-            "无法创建采集器应用证书，请检查 COLLECT_OPCUA_PKI_DIR "
-            "的读写权限，或挂载配对的 client.der 和 client.key.pem"
-        ) from None
+def read_client_certificate(directory: Path | None) -> ClientCertificateReply:
+    """读取当前公钥及其更换权限。Args: directory。"""
+    root = directory or _default_directory()
+    existing = existing_identity_directory(root)
+    if existing is None:
+        return ClientCertificateReply(certificate_der=None)
+    cert = _public_certificate(existing)
+    return _reply(
+        cert.public_bytes(serialization.Encoding.DER),
+        existing != root and os.access(root / GENERATED_DIR, os.W_OK | os.X_OK),
+    )
 
 
-def _publish_identity(directory: Path) -> Path:
-    """将证书和私钥作为一套身份原子发布。Args: directory。"""
-    target = directory / GENERATED_DIR
-    with TemporaryDirectory(dir=directory, prefix=".client-") as staging:
-        key = rsa.generate_private_key(
-            public_exponent=65537, key_size=MIN_RSA_BITS
-        )
-        certificate = _sign(key).public_bytes(serialization.Encoding.DER)
-        private_key = key.private_bytes(
-            serialization.Encoding.PEM,
-            serialization.PrivateFormat.PKCS8,
-            serialization.NoEncryption(),
-        )
-        _write(Path(staging) / PRIVATE_KEY_FILE, private_key)
-        _write(Path(staging) / CERTIFICATE_FILE, certificate)
+def _target(root: Path, request: ClientCertificateIssue) -> tuple[Path, str]:
+    """核对正在更换的版本并保留 Application URI。Args: root, request。"""
+    existing = existing_identity_directory(root)
+    generated = root / GENERATED_DIR
+    if existing is None:
+        if request.expected_sha256 is not None:
+            raise CertificateChanged
+        return generated, f"urn:uuid:{uuid4()}"
+    if existing == root or not os.access(generated, os.W_OK | os.X_OK):
+        raise ExternalCertificate
+    if request.expected_sha256 is None:
+        raise CertificateChanged
+    current = _public_certificate(existing)
+    if current.fingerprint(hashes.SHA256()).hex() != request.expected_sha256:
+        raise CertificateChanged
+    names = current.extensions.get_extension_for_class(
+        x509.SubjectAlternativeName
+    )
+    uris = names.value.get_values_for_type(x509.UniformResourceIdentifier)
+    if (
+        len(uris) != 1
+        or not uris[0]
+        or not (existing / PRIVATE_KEY_FILE).is_file()
+    ):
+        raise UnsupportedSecurity("采集器应用身份不完整")
+    version = 0 if existing == generated else int(existing.name[2:])
+    return generated / f"v-{version+1:08d}", uris[0]
+
+
+def issue_client_certificate(
+    directory: Path | None, request: ClientCertificateIssue
+) -> ClientCertificateReply:
+    """显式签发并原子发布一套客户端身份和签发记录。Args: directory, request。"""
+    root = directory or _default_directory()
+    if directory is None and request.expected_sha256 is None:
+        root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    target, uri = _target(root, request)
+    with TemporaryDirectory(dir=target.parent, prefix=".client-") as staging:
+        candidate = Path(staging)
+        der = _stage_identity(candidate, uri, request)
+        # ⚠ 只发布到预先选定的版本。并发换证不能覆盖已发布的非空目录。
         try:
-            # ⚠ 并发首连时，目录改名不能替换另一进程已发布的非空目录。
-            Path(staging).rename(target)
+            candidate.rename(target)
         except OSError:
-            if not target.is_dir():
-                raise
-            return target
+            if target.exists(follow_symlinks=False):
+                raise CertificateChanged from None
+            raise
     _logger.info(
-        "opcua_client_certificate_created",
-        "采集器已生成 OPC UA 客户端应用证书",
-        fingerprint_sha256=sha256(certificate).hexdigest(),
+        "opcua_client_certificate_issued",
+        "采集器已签发 OPC UA 客户端应用证书",
+        actor_id=str(request.actor_id),
+        previous_sha256=request.expected_sha256,
+        fingerprint_sha256=sha256(der).hexdigest(),
     )
-    return target
+    return _reply(der, True)
+
+
+def _stage_identity(
+    candidate: Path, uri: str, request: ClientCertificateIssue
+) -> bytes:
+    """写齐身份文件和审计记录。Args: candidate, uri, request。"""
+    key = rsa.generate_private_key(public_exponent=65537, key_size=MIN_RSA_BITS)
+    der = _sign(key, uri).public_bytes(serialization.Encoding.DER)
+    private_key = key.private_bytes(
+        serialization.Encoding.PEM,
+        serialization.PrivateFormat.PKCS8,
+        serialization.NoEncryption(),
+    )
+    record = {
+        "issued_at": format_rfc3339(datetime.now(UTC)),
+        "actor_id": str(request.actor_id),
+        "previous_sha256": request.expected_sha256,
+        "sha256": sha256(der).hexdigest(),
+    }
+    _write(candidate / PRIVATE_KEY_FILE, private_key)
+    _write(candidate / CERTIFICATE_FILE, der)
+    _write(candidate / "issuance.json", json.dumps(record).encode())
+    return der
 
 
 def _write(path: Path, data: bytes) -> None:
@@ -115,8 +202,8 @@ def _write(path: Path, data: bytes) -> None:
         os.fsync(handle.fileno())
 
 
-def _sign(key: rsa.RSAPrivateKey) -> x509.Certificate:
-    """签发符合 OPC UA Part 6 §6.2.2 的客户端应用证书。Args: key。"""
+def _sign(key: rsa.RSAPrivateKey, uri: str) -> x509.Certificate:
+    """签发符合 OPC UA Part 6 §6.2.2 的客户端应用证书。Args: key, uri。"""
     subject = x509.Name(
         [
             x509.NameAttribute(NameOID.COMMON_NAME, APPLICATION_NAME),
@@ -125,7 +212,7 @@ def _sign(key: rsa.RSAPrivateKey) -> x509.Certificate:
     )
     names = x509.SubjectAlternativeName(
         [
-            x509.UniformResourceIdentifier(f"urn:uuid:{uuid4()}"),
+            x509.UniformResourceIdentifier(uri),
             x509.DNSName(socket.gethostname().encode("idna").decode("ascii")),
         ]
     )

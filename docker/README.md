@@ -354,7 +354,7 @@ WS 的 token 走 `Sec-WebSocket-Protocol` 子协议，而 `auth_request` 的子�
 ### collector-server 的 OPC UA 客户端证书
 
 两套应用编排均使用独立的 `collector-opcua-pki` 卷持久保存采集器的客户端应用身份。
-首次加密连接时自动生成。请限制卷与备份的访问权限，丢失后需要重新让现场服务端信任。
+首次加密连接前在 OPC UA 采集页手动创建客户端证书。请保护证书卷与备份，换证后需让现场服务端信任新证书。
 若使用手工只读挂载，请单独保护和备份宿主机证书目录。
 首次信任、公钥证书导出与手工挂载见[加密采集指南](../docs/COLLECT_DESIGN.md#512-opc-ua-加密采集)。
 

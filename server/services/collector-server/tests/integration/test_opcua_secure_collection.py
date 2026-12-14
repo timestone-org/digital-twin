@@ -3,12 +3,14 @@
 import asyncio
 import os
 import sys
+from base64 import b64decode
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from ipaddress import IPv4Address
 from pathlib import Path
+from uuid import UUID
 
 import pytest
 from cryptography import x509
@@ -26,6 +28,9 @@ from collector_server.apps.collect.drivers.opcua.discovery import (
 from collector_server.apps.collect.drivers.opcua.mapping import (
     UnsupportedSecurity,
 )
+from collector_server.apps.collect.drivers.opcua.pki import (
+    issue_client_certificate,
+)
 from collector_server.apps.collect.drivers.opcua.security import (
     validate_server_certificate,
 )
@@ -33,7 +38,7 @@ from collector_server.apps.collect.drivers.registry import create_driver
 from collector_server.apps.collect.errors import CollectError
 from collector_server.apps.collect.runtime.sink import ValueBuffer
 from collector_server.settings import Settings
-from collectwire.opcua import CertificateDiscoveryIn
+from collectwire.opcua import CertificateDiscoveryIn, ClientCertificateIssue
 
 # ⚠ 在子进程初始化标准地址空间，隔离 asyncua 生成代码的分支追踪。
 SERVER = """
@@ -389,6 +394,16 @@ async def test_encrypted_handshake_presents_and_reuses_generated_identity(
     assert not client_dir.exists()
     assert not (root / "rejected.der").exists()
     driver = create_driver("opcua", connection)
+    with pytest.raises(UnsupportedSecurity, match="创建客户端证书"):
+        await driver.connect()
+    assert not client_dir.exists()
+    await asyncio.to_thread(
+        issue_client_certificate,
+        None,
+        ClientCertificateIssue(
+            actor_id=UUID(int=1), confirmed=False, expected_sha256=None
+        ),
+    )
     with pytest.raises(CollectError, match="BadCertificateUntrusted") as error:
         await driver.connect()
     assert driver.classify_error(error.value) == "auth"
@@ -411,7 +426,70 @@ async def test_encrypted_handshake_presents_and_reuses_generated_identity(
         await restarted.disconnect()
 
 
-async def test_manually_pinned_server_gets_auto_generated_client_certificate(
+def _trust_initial_client(directory: Path, trusted: Path) -> bytes:
+    directory.mkdir()
+    old = issue_client_certificate(
+        directory,
+        ClientCertificateIssue(
+            actor_id=UUID(int=1), confirmed=False, expected_sha256=None
+        ),
+    )
+    assert old.certificate_der
+    der = b64decode(old.certificate_der)
+    trusted.write_bytes(der)
+    return der
+
+
+async def test_rotation_preserves_session_but_requires_new_server_trust(
+    secure_endpoint: SecureEndpoint,
+) -> None:
+    root = secure_endpoint.pki
+    directory = root / "rotating"
+    trusted = root / "client.der"
+    original = await asyncio.to_thread(
+        _trust_initial_client, directory, trusted
+    )
+    preview = await discover_certificate(
+        CertificateDiscoveryIn(endpoint=secure_endpoint.url)
+    )
+    driver = create_driver(
+        "opcua",
+        secure_endpoint.connection(
+            server_certificate_der=preview.certificate_der
+        ),
+        opcua_pki_dir=directory,
+    )
+    driver.load_points([PointSpec("value", "ns=2;s=value", 1000)])
+    try:
+        await driver.connect()
+        change = ClientCertificateIssue(
+            actor_id=UUID(int=1),
+            confirmed=True,
+            expected_sha256=sha256(original).hexdigest(),
+        )
+        new = await asyncio.to_thread(
+            issue_client_certificate, directory, change
+        )
+        assert new.certificate_der
+        assert b64decode(new.certificate_der) != original
+        [sample] = await driver.read_many(["value"])
+        assert sample[0] == 42.0
+    finally:
+        await driver.disconnect()
+    with pytest.raises(CollectError, match="BadCertificateUntrusted"):
+        await driver.connect()
+    received = await asyncio.to_thread((root / "rejected.der").read_bytes)
+    assert received == b64decode(new.certificate_der)
+    await asyncio.to_thread(trusted.write_bytes, received)
+    try:
+        await driver.connect()
+        [sample] = await driver.read_many(["value"])
+        assert sample[0] == 42.0
+    finally:
+        await driver.disconnect()
+
+
+async def test_manually_pinned_server_gets_explicitly_issued_client_certificate(
     secure_endpoint: SecureEndpoint,
 ) -> None:
     root = secure_endpoint.pki
@@ -422,6 +500,13 @@ async def test_manually_pinned_server_gets_auto_generated_client_certificate(
         (root / "server.der").read_bytes()
     )
     (root / "generic-error").touch()
+    await asyncio.to_thread(
+        issue_client_certificate,
+        directory,
+        ClientCertificateIssue(
+            actor_id=UUID(int=1), confirmed=False, expected_sha256=None
+        ),
+    )
     driver = create_driver(
         "opcua", secure_endpoint.connection(), opcua_pki_dir=directory
     )

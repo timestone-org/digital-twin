@@ -1,10 +1,16 @@
-"""采集器应用证书的自签、并发首次生成与已有身份保护。"""
+"""采集器应用证书手动签发、并发换证与已有身份保护。"""
 
+import json
 import os
 import stat
+from base64 import b64decode
 from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime, timedelta
+from hashlib import sha256
 from pathlib import Path
 from threading import Barrier
+from unittest.mock import patch
+from uuid import UUID
 
 import pytest
 from cryptography import x509
@@ -14,16 +20,37 @@ from cryptography.x509.oid import ExtendedKeyUsageOID
 from collector_server.apps.collect.drivers.opcua.mapping import (
     UnsupportedSecurity,
 )
+from collector_server.apps.collect.drivers.opcua.pki import (
+    CertificateChanged,
+    ExternalCertificate,
+    issue_client_certificate,
+    read_client_certificate,
+)
 from collector_server.apps.collect.drivers.opcua.security import (
-    ClientIdentity,
     load_identity,
     validate_pki_directory,
 )
+from collectwire.opcua import ClientCertificateIssue
+
+
+def _request(expected: str | None = None) -> ClientCertificateIssue:
+    return ClientCertificateIssue(
+        actor_id=UUID(int=1),
+        expected_sha256=expected,
+        confirmed=expected is not None,
+    )
+
+
+def test_connection_never_issues_a_missing_certificate(tmp_path: Path) -> None:
+    with pytest.raises(UnsupportedSecurity, match="创建客户端证书"):
+        load_identity(tmp_path)
+    assert not list(tmp_path.iterdir())
 
 
 def test_generated_certificate_is_a_self_signed_client_application(
     tmp_path: Path,
 ) -> None:
+    issue_client_certificate(tmp_path, _request())
     identity = load_identity(tmp_path)
     certificate = x509.load_der_x509_certificate(identity.certificate)
     certificate.verify_directly_issued_by(certificate)
@@ -55,22 +82,97 @@ def test_generated_certificate_is_a_self_signed_client_application(
     assert "PRIVATE KEY" not in repr(identity)
 
 
-def test_concurrent_first_connections_choose_one_persistent_identity(
-    tmp_path: Path,
+@pytest.mark.parametrize("should_rotate", [False, True])
+def test_concurrent_issuance_publishes_one_identity(
+    tmp_path: Path, should_rotate: bool
 ) -> None:
     barrier = Barrier(4, timeout=10)
+    request = _request()
+    if should_rotate:
+        issue_client_certificate(tmp_path, request)
+        request = _request(
+            sha256(load_identity(tmp_path).certificate).hexdigest()
+        )
 
-    def connect() -> ClientIdentity:
+    def issue() -> str | None:
         barrier.wait()
-        return load_identity(tmp_path)
+        try:
+            return issue_client_certificate(tmp_path, request).certificate_der
+        except CertificateChanged:
+            return None
 
     with ThreadPoolExecutor(max_workers=4) as pool:
-        pending = [pool.submit(connect) for _ in range(4)]
-        identities = [job.result(timeout=15) for job in pending]
-    assert len({item.certificate for item in identities}) == 1
-    assert len({item.private_key for item in identities}) == 1
-    assert list(tmp_path.iterdir()) == [tmp_path / "generated"]
-    assert load_identity(tmp_path) == identities[0]
+        pending = [pool.submit(issue) for _ in range(4)]
+        issued = [job.result(timeout=15) for job in pending]
+    assert issued.count(None) == 3
+    assert read_client_certificate(tmp_path).certificate_der in [
+        v for v in issued if v
+    ]
+    assert not list(tmp_path.rglob(".client-*"))
+
+
+def test_rotation_honours_old_fingerprint_and_keeps_application_uri(
+    tmp_path: Path,
+) -> None:
+    issue_client_certificate(tmp_path, _request())
+    first = load_identity(tmp_path)
+    old = sha256(first.certificate).hexdigest()
+    change = _request(old)
+    second = issue_client_certificate(tmp_path, change)
+    current = load_identity(tmp_path)
+    assert current.application_uri == first.application_uri
+    assert current.certificate != first.certificate
+    assert current.private_key != first.private_key
+    assert current.certificate == b64decode(second.certificate_der)
+    assert read_client_certificate(tmp_path).can_replace
+    for stale in (change, _request()):
+        with pytest.raises(CertificateChanged):
+            issue_client_certificate(tmp_path, stale)
+    assert load_identity(tmp_path) == current
+    audit = json.loads(
+        (tmp_path / "generated" / "v-00000001" / "issuance.json").read_text()
+    )
+    assert audit["previous_sha256"] == old
+    assert audit["sha256"] == sha256(current.certificate).hexdigest()
+    assert audit["actor_id"] == str(change.actor_id)
+    assert "PRIVATE KEY" not in str(audit)
+
+
+def test_expired_managed_identity_can_be_replaced_after_restart(
+    tmp_path: Path,
+) -> None:
+    with patch(
+        "collector_server.apps.collect.drivers.opcua.pki.datetime"
+    ) as clock:
+        clock.now.return_value = datetime.now(UTC) - timedelta(days=400)
+        expired = issue_client_certificate(tmp_path, _request())
+    validate_pki_directory(tmp_path)
+    with pytest.raises(UnsupportedSecurity, match="不在有效期内"):
+        load_identity(tmp_path)
+    assert expired.certificate_der
+    assert read_client_certificate(tmp_path).can_replace
+    fingerprint = sha256(b64decode(expired.certificate_der)).hexdigest()
+    issue_client_certificate(tmp_path, _request(fingerprint))
+    assert (
+        sha256(load_identity(tmp_path).certificate).hexdigest() != fingerprint
+    )
+
+
+def test_failed_publication_preserves_the_old_identity(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    issue_client_certificate(tmp_path, _request())
+    current = load_identity(tmp_path)
+    change = _request(sha256(current.certificate).hexdigest())
+
+    def refuse(*_: object) -> None:
+        raise OSError("write failed")
+
+    monkeypatch.setattr(Path, "rename", refuse)
+    with pytest.raises(OSError, match="write failed"):
+        issue_client_certificate(tmp_path, change)
+    assert load_identity(tmp_path) == current
+    assert not list(tmp_path.rglob(".client-*"))
 
 
 @pytest.mark.parametrize("missing", ["client.der", "client.key.pem"])
@@ -94,13 +196,20 @@ def test_incomplete_identity_is_never_replaced(
 def test_manual_identity_precedes_generated_and_invalid_files_block_connect(
     tmp_path: Path,
 ) -> None:
+    issue_client_certificate(tmp_path, _request())
     generated = load_identity(tmp_path)
     source = tmp_path / "other"
     source.mkdir()
+    issue_client_certificate(source, _request())
     manual = load_identity(source)
     (tmp_path / "client.der").write_bytes(manual.certificate)
     (tmp_path / "client.key.pem").write_bytes(manual.private_key)
     assert load_identity(tmp_path) == manual
+    assert not read_client_certificate(tmp_path).can_replace
+    with pytest.raises(ExternalCertificate):
+        issue_client_certificate(
+            tmp_path, _request(sha256(manual.certificate).hexdigest())
+        )
     (tmp_path / "client.der").write_bytes(b"corrupt")
     with pytest.raises(UnsupportedSecurity, match="DER"):
         load_identity(tmp_path)
@@ -125,5 +234,9 @@ def test_read_only_directory_needs_an_existing_identity(
     monkeypatch.setattr(os, "access", lambda *_: False)
     with pytest.raises(UnsupportedSecurity, match="不可写"):
         validate_pki_directory(tmp_path)
-    load_identity(tmp_path)
+    monkeypatch.undo()
+    issue_client_certificate(tmp_path, _request())
+    monkeypatch.setattr(os, "access", lambda *_: False)
     validate_pki_directory(tmp_path)
+    with pytest.raises(ExternalCertificate):
+        issue_client_certificate(tmp_path, _request("0" * 64))

@@ -1,8 +1,17 @@
 """OPC UA 服务端证书发现与采集器公钥证书的命令契约。"""
 
+from typing import Self
 from urllib.parse import urlsplit
+from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictBool,
+    field_validator,
+    model_validator,
+)
 
 CERTIFICATE_DER_OPTION = "server_certificate_der"
 MAX_CERTIFICATE_DER_BYTES = 16 * 1024
@@ -50,11 +59,28 @@ class CertificateDiscoveryOut(BaseModel):
     application_uri: str = Field(min_length=1, max_length=MAX_ENDPOINT_LENGTH)
 
 
+class ClientCertificateIssue(BaseModel):
+    """显式创建或按已确认指纹更换当前采集器的证书。"""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    actor_id: UUID
+    expected_sha256: str | None = Field(pattern=r"^[0-9a-f]{64}$")
+    confirmed: StrictBool
+
+    @model_validator(mode="after")
+    def check_confirmation(self) -> Self:
+        if self.confirmed != (self.expected_sha256 is not None):
+            raise ValueError("更换客户端证书需要二次确认并指定当前指纹")
+        return self
+
+
 class ClientCertificateReply(BaseModel):
     """当前采集器的 DER 公钥证书，显式空值表示尚未生成。"""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
+    can_replace: StrictBool = False
     certificate_der: str | None = Field(
         min_length=1,
         max_length=MAX_CERTIFICATE_BASE64_CHARS,
