@@ -1,5 +1,6 @@
 """受保护的 AI 服务客户端，管理请求只转交签名身份。"""
 
+import asyncio
 from collections.abc import Mapping
 
 import httpx
@@ -12,7 +13,7 @@ from llmcore.embedding_wire import EmbeddingRequest, EmbeddingResult, Space
 
 SPACE_PATH = "/internal/v1/ai/point-embeddings"
 EMBED_TIMEOUT_S = 10.0
-MANAGEMENT_TIMEOUT_S = 25.0
+MANAGEMENT_TIMEOUT_S = 18.0
 
 
 class AiClient:
@@ -41,13 +42,14 @@ class AiClient:
     ) -> httpx.Response:
         """按已匹配的管理路由转发一次。Args: method, path, headers, body。"""
         try:
-            return await self._http.request(
-                method,
-                path,
-                content=body,
-                headers={**headers, "traceparent": current_traceparent()},
-            )
-        except httpx.HTTPError as exc:
+            async with asyncio.timeout(MANAGEMENT_TIMEOUT_S):
+                return await self._http.request(
+                    method,
+                    path,
+                    content=body,
+                    headers={**headers, "traceparent": current_traceparent()},
+                )
+        except (httpx.HTTPError, TimeoutError) as exc:
             raise DependencyUnavailable("AI 服务暂不可用") from exc
 
     async def space(self) -> Space | None:

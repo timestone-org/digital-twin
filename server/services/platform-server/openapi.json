@@ -32600,7 +32600,7 @@
     },
     "/api/v1/platform/collect-point-matches": {
       "get": {
-        "description": "搜索可绑定点位并回显降级状态。\n\nArgs: container, _viewer, q, source_id, limit。",
+        "description": "搜索可绑定点位并回显降级状态。\n\nArgs: search, _viewer, q, source_id, limit。",
         "operationId": "list_matches_api_v1_platform_collect_point_matches_get",
         "parameters": [
           {
@@ -32642,6 +32642,18 @@
               "minimum": 1,
               "title": "Limit",
               "type": "integer"
+            }
+          },
+          {
+            "description": "允许使用已部署的语义检索",
+            "in": "query",
+            "name": "semantic",
+            "required": false,
+            "schema": {
+              "default": true,
+              "description": "允许使用已部署的语义检索",
+              "title": "Semantic",
+              "type": "boolean"
             }
           }
         ],

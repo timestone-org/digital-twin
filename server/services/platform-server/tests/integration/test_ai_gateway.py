@@ -20,6 +20,7 @@ async def test_management_gateway_preserves_auth_and_never_retries(
     calls: list[httpx.Request] = []
 
     def upstream(request: httpx.Request) -> httpx.Response:
+        assert request.extensions["timeout"]["read"] < 20
         calls.append(request)
         if request.method == "PATCH":
             raise httpx.ReadTimeout("upstream")

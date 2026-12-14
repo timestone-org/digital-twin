@@ -31,14 +31,16 @@ class PointSearch:
         self, query: str, source_id: uuid.UUID | None, limit: int
     ) -> PointMatchesOut:
         """查候选并说明是否退化。Args: query, source_id, limit。"""
-        note: str | None = "未分配知识库嵌入模型，本次仅按关键词查找"
+        note: str | None = None
         probe: list[float] | None = None
-        profile = None
+        signature = None if self.ai is None else ""
         try:
             profile = await load_profile(self.ai)
             if profile is not None:
-                note = None
+                signature = profile.signature
                 probe = (await embed_texts(profile, [query]))[0]
+            elif self.ai is not None:
+                note = "未分配知识库嵌入模型，本次仅按关键词查找"
         except Exception as error:
             _logger.warning(
                 "point_search_embedding_failed",
@@ -50,7 +52,7 @@ class PointSearch:
             "query": query,
             "source_id": source_id,
             "limit": limit,
-            "signature": profile.signature if profile else "",
+            "signature": signature,
             "probe": probe,
         }
         rows, pending_count, degraded = await self._search(parameters)
