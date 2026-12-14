@@ -14,7 +14,10 @@ from redis.asyncio import Redis
 
 from collector_server import commands
 from collector_server import container as wiring
-from collector_server.apps.collect.bus.consumer import CommandConsumer
+from collector_server.apps.collect.bus.consumer import (
+    CommandConsumer,
+    CommandOptions,
+)
 from collector_server.apps.collect.plan.store import PlanStore
 from collector_server.apps.collect.runtime.session import SourceSession
 from collector_server.apps.collect.runtime.sink import SnapshotSink
@@ -293,8 +296,7 @@ def _read_consumer(
     return CommandConsumer(
         transport=faces.transport,
         locator=locator,
-        block_s=0.1,
-        reply_ttl_s=TTL_S,
+        options=CommandOptions(block_s=0.1, reply_ttl_s=TTL_S),
         clock=lambda: TS_MS,
     )
 

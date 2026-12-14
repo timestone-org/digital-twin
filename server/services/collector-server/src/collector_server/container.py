@@ -13,7 +13,10 @@ from collector_server.apps.collect.archive.writer import (
     ArchiveWriter,
     WriterOptions,
 )
-from collector_server.apps.collect.bus.consumer import CommandConsumer
+from collector_server.apps.collect.bus.consumer import (
+    CommandConsumer,
+    CommandOptions,
+)
 from collector_server.apps.collect.drivers.base import (
     DriverConnection,
     DriverTimeouts,
@@ -302,6 +305,15 @@ def _build_writer(
     )
 
 
+def _command_options(settings: Settings) -> CommandOptions:
+    """提取命令处理所需的部署参数。Args: settings。"""
+    return CommandOptions(
+        block_s=settings.command_block_s,
+        reply_ttl_s=settings.command_reply_ttl_s,
+        opcua_pki_dir=settings.opcua_pki_dir,
+    )
+
+
 def build_container(settings: Settings) -> Container:
     """按配置装配容器。
 
@@ -346,7 +358,6 @@ def build_container(settings: Settings) -> Container:
         consumer=CommandConsumer(
             transport=redis.transport,
             locator=supervisor,
-            block_s=settings.command_block_s,
-            reply_ttl_s=settings.command_reply_ttl_s,
+            options=_command_options(settings),
         ),
     )

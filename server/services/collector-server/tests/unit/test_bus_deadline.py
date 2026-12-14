@@ -5,7 +5,10 @@ from uuid import UUID
 
 import pytest
 
-from collector_server.apps.collect.bus.consumer import CommandConsumer
+from collector_server.apps.collect.bus.consumer import (
+    CommandConsumer,
+    CommandOptions,
+)
 from collector_server.apps.collect.drivers.base import Driver
 from unit.http_driver_fakes import GatedHandler, RecordingHandler, driver_for
 from unit.test_bus_consumer import FakeLocator, FakeSession, FakeTransport
@@ -47,8 +50,7 @@ async def test_inflight_command_is_cancelled_at_its_deadline(
     consumer = CommandConsumer(
         transport=transport,
         locator=locator,
-        block_s=0.01,
-        reply_ttl_s=60,
+        options=CommandOptions(block_s=0.01, reply_ttl_s=60),
         clock=lambda: NOW_MS,
     )
     assert await asyncio.wait_for(consumer.handle_once(), timeout=0.15) is True
@@ -80,8 +82,7 @@ async def test_expired_command_does_not_start_a_driver_request(
     consumer = CommandConsumer(
         transport=transport,
         locator=FakeLocator({UUID(SOURCE_ID): FakeSession(driver)}),
-        block_s=0.01,
-        reply_ttl_s=60,
+        options=CommandOptions(block_s=0.01, reply_ttl_s=60),
         clock=lambda: NOW_MS,
     )
     assert await consumer.handle_once() is True
@@ -116,8 +117,7 @@ async def test_revocation_keeps_the_command_consumer_alive() -> None:
     consumer = CommandConsumer(
         transport=transport,
         locator=locator,
-        block_s=0.01,
-        reply_ttl_s=60,
+        options=CommandOptions(block_s=0.01, reply_ttl_s=60),
         clock=lambda: NOW_MS,
     )
     await revoked.connect()

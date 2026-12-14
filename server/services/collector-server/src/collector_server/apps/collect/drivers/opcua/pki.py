@@ -2,6 +2,7 @@
 
 import os
 import socket
+from base64 import b64encode
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from pathlib import Path
@@ -16,6 +17,7 @@ from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 from collector_server.apps.collect.drivers.opcua.mapping import (
     UnsupportedSecurity,
 )
+from collectwire.opcua import MAX_CERTIFICATE_DER_BYTES, ClientCertificateReply
 from lib.logging import get_logger
 
 _logger = get_logger("collect.driver.opcua")
@@ -37,11 +39,31 @@ def existing_identity_directory(directory: Path) -> Path | None:
     return generated if generated.exists(follow_symlinks=False) else None
 
 
+def _default_directory() -> Path:
+    return Path.home() / ".digitaltwin" / "collector-opcua-pki"
+
+
+def read_client_certificate(directory: Path | None) -> ClientCertificateReply:
+    """只读取已有的公钥证书，不签发、不连接现场。Args: directory。"""
+    existing = existing_identity_directory(directory or _default_directory())
+    if existing is None:
+        return ClientCertificateReply(certificate_der=None)
+    with (existing / CERTIFICATE_FILE).open("rb") as stream:
+        raw = stream.read(MAX_CERTIFICATE_DER_BYTES + 1)
+    if len(raw) > MAX_CERTIFICATE_DER_BYTES:
+        raise UnsupportedSecurity("采集器应用证书超过大小上限")
+    certificate = x509.load_der_x509_certificate(raw)
+    der = certificate.public_bytes(serialization.Encoding.DER)
+    return ClientCertificateReply(
+        certificate_der=b64encode(der).decode("ascii")
+    )
+
+
 def ensure_identity_directory(directory: Path | None) -> Path:
     """仅在首次加密连接时创建本地应用身份。Args: directory。"""
     try:
         if directory is None:
-            directory = Path.home() / ".digitaltwin" / "collector-opcua-pki"
+            directory = _default_directory()
             directory.mkdir(mode=0o700, parents=True, exist_ok=True)
         existing = existing_identity_directory(directory)
         if existing is not None:

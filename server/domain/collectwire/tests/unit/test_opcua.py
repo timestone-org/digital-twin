@@ -7,6 +7,7 @@ from collectwire.opcua import (
     MAX_CERTIFICATE_BASE64_CHARS,
     CertificateDiscoveryIn,
     CertificateDiscoveryOut,
+    ClientCertificateReply,
 )
 
 
@@ -71,3 +72,11 @@ def test_a_preview_rejects_invalid_fields(key: str, value: str) -> None:
     preview[key] = value
     with pytest.raises(ValidationError):
         CertificateDiscoveryOut.model_validate(preview)
+
+
+def test_client_certificate_must_explicitly_report_absence() -> None:
+    empty = ClientCertificateReply(certificate_der=None)
+    assert empty.model_dump() == {"certificate_der": None}
+    for data in ({}, {"certificate_der": ""}, {"certificate_der": "!"}):
+        with pytest.raises(ValidationError):
+            ClientCertificateReply.model_validate(data)

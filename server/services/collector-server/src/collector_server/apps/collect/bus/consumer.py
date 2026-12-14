@@ -6,6 +6,8 @@
 
 import asyncio
 import contextlib
+from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Protocol, Self
 from uuid import UUID
 
@@ -26,6 +28,9 @@ from collector_server.apps.collect.drivers.base import (
 from collector_server.apps.collect.drivers.opcua.discovery import (
     CertificateDiscoveryFailed,
     discover_certificate,
+)
+from collector_server.apps.collect.drivers.opcua.pki import (
+    read_client_certificate,
 )
 from collector_server.apps.collect.errors import (
     CollectError,
@@ -59,7 +64,10 @@ from collectwire import (
     STATUS_ERROR,
     STATUS_OK,
 )
-from collectwire.commands import ACTION_DISCOVER_CERTIFICATE
+from collectwire.commands import (
+    ACTION_DISCOVER_CERTIFICATE,
+    ACTION_READ_CLIENT_CERTIFICATE,
+)
 from collectwire.opcua import CertificateDiscoveryIn
 from lib.logging import (
     bind_log_context,
@@ -78,6 +86,7 @@ SUPPORTED_ACTIONS = (
     ACTION_BROWSE,
     ACTION_BROWSE_SUBTREE,
     ACTION_DISCOVER_CERTIFICATE,
+    ACTION_READ_CLIENT_CERTIFICATE,
     ACTION_READ,
     ACTION_WRITE,
 )
@@ -140,9 +149,24 @@ class CommandRequest(BaseModel):
         if self.action == ACTION_DISCOVER_CERTIFICATE:
             if self.certificate_discovery is None:
                 raise ValueError("证书发现缺少 Endpoint")
+        elif self.action == ACTION_READ_CLIENT_CERTIFICATE:
+            if (
+                self.source_id is not None
+                or self.certificate_discovery is not None
+            ):
+                raise ValueError("客户端证书读取不接受数据源或端点")
         elif self.source_id is None:
             raise ValueError("会话动作缺少数据源")
         return self
+
+
+@dataclass(frozen=True)
+class CommandOptions:
+    """命令总线的部署配置。"""
+
+    block_s: float
+    reply_ttl_s: int
+    opcua_pki_dir: Path | None = None
 
 
 class CommandConsumer:
@@ -153,18 +177,18 @@ class CommandConsumer:
         *,
         transport: CommandTransport,
         locator: SessionLocator,
-        block_s: float,
-        reply_ttl_s: int,
+        options: CommandOptions,
         clock: Clock = utc_now_ms,
     ) -> None:
         """按传输面与会话表初始化，构造时不起任务。
 
-        Args: transport, locator, block_s, reply_ttl_s, clock。
+        Args: transport, locator, options, clock。
         """
         self._transport = transport
         self._locator = locator
-        self._block_s = block_s
-        self._reply_ttl_s = reply_ttl_s
+        self._block_s = options.block_s
+        self._reply_ttl_s = options.reply_ttl_s
+        self._opcua_pki_dir = options.opcua_pki_dir
         self._clock = clock
         self._stopped = asyncio.Event()
         # ⚠ 强引用：事件循环只持有任务的弱引用，丢了引用的任务可能随时消失
@@ -290,6 +314,11 @@ class CommandConsumer:
                 request.certificate_discovery
             )
             return certificate.model_dump()
+        if request.action == ACTION_READ_CLIENT_CERTIFICATE:
+            reply = await asyncio.to_thread(
+                read_client_certificate, self._opcua_pki_dir
+            )
+            return reply.model_dump()
         if request.source_id is None:
             raise UnknownAction("请求缺少数据源")
         driver = self._driver_of(request.source_id)
