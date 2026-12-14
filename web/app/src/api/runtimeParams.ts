@@ -6,7 +6,8 @@
  */
 import type { RuntimeParamItem, RuntimeParamSection } from '@dt/contracts'
 
-import { requestData } from './client'
+import { OPCUA_BASE_URL } from '@/config/app'
+import { requestData, type RequestOptions } from './client'
 import { onPlatform } from './dashboard'
 import type { RuntimeParamItemWire } from './runtimeParamsWire'
 import { toRuntimeParamItem } from './runtimeParamsWire'
@@ -19,15 +20,22 @@ export const RUNTIME_PARAM_UNKNOWN_CODE = 41020
 
 /**
  * 分组落在哪条路由上。
- * ⚠ 三条路由不是冗余：写权限码各不相同（`dashboard:edit` / `collect:manage` /
- * `dataset:manage`），后端按码把分组拆开了，发错前缀就是 400。台账那条**挂在
- * `dataset-tables/` 之下**，好落进闸 1 已经铺好的那摞规则里。
+ * ⚠ 各路由按写权限码与所属服务分开，`opcua` 走 opcua-server，其余走 platform-server。
  * @param section 参数分组
  */
 function baseOf(section: RuntimeParamSection): string {
-  if (section === 'dashboard') return '/runtime-params'
+  if (section === 'opcua' || section === 'dashboard') return '/runtime-params'
   if (section === 'dataset') return '/dataset-tables/runtime-params'
   return '/collect-runtime-params'
+}
+
+/** 按参数分组选择目标服务前缀。 */
+function target(
+  section: RuntimeParamSection,
+  options: RequestOptions,
+): RequestOptions {
+  if (section === 'opcua') return { ...options, baseUrl: OPCUA_BASE_URL }
+  return onPlatform(options)
 }
 
 /**
@@ -39,9 +47,11 @@ export async function listRuntimeParams(
   section: RuntimeParamSection,
   signal?: AbortSignal,
 ): Promise<RuntimeParamItem[]> {
+  const options: RequestOptions =
+    section === 'opcua' ? { signal } : { query: { section }, signal }
   const rows = await requestData<RuntimeParamItemWire[]>(
     baseOf(section),
-    onPlatform({ query: { section }, signal }),
+    target(section, options),
   )
   return rows.map(toRuntimeParamItem)
 }
@@ -57,7 +67,7 @@ export async function saveRuntimeParams(
 ): Promise<RuntimeParamItem[]> {
   const rows = await requestData<RuntimeParamItemWire[]>(
     `${baseOf(section)}/${section}`,
-    onPlatform({ method: 'PUT', body: { values } }),
+    target(section, { method: 'PUT', body: { values } }),
   )
   return rows.map(toRuntimeParamItem)
 }
@@ -68,7 +78,7 @@ export async function resetRuntimeParams(
 ): Promise<RuntimeParamItem[]> {
   const rows = await requestData<RuntimeParamItemWire[]>(
     `${baseOf(section)}/${section}:reset`,
-    onPlatform({ method: 'POST' }),
+    target(section, { method: 'POST' }),
   )
   return rows.map(toRuntimeParamItem)
 }

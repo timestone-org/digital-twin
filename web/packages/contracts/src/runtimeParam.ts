@@ -14,6 +14,7 @@
 
 /** 有可编辑项的 section，与后端 `apps/runtime_params/catalog.py` 的键逐字一致。 */
 export const RUNTIME_PARAM_SECTIONS = [
+  'opcua',
   'dashboard',
   'collect',
   'archive',

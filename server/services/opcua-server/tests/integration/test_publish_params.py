@@ -36,8 +36,8 @@ async def test_publish_overrides_preserve_per_key_metadata(
     client: httpx.AsyncClient, sign_headers: Callable[..., dict[str, str]]
 ) -> None:
     user_a, user_b = uuid.uuid4(), uuid.uuid4()
-    manager_a = sign_headers("opcua:manage", user_id=user_a)
-    manager_b = sign_headers("opcua:manage", user_id=user_b)
+    manager_a = sign_headers("opcua:view", "opcua:manage", user_id=user_a)
+    manager_b = sign_headers("opcua:view", "opcua:manage", user_id=user_b)
     path = ROOT + "/opcua"
     initial = {
         row["key"]: row

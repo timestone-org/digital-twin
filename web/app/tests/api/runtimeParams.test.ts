@@ -186,6 +186,30 @@ describe('台账分组走自己的路由', () => {
   })
 })
 
+describe('OPC UA 推送参数走 opcua 服务前缀', () => {
+  it('读写和恢复默认都打在 /api/v1/opcua 上，列表不附带多余 section 查询参数', async () => {
+    const controller = new AbortController()
+    await runtimeParams.listRuntimeParams('opcua', controller.signal)
+    const [listPath, listOptions] = call()
+    expect(listPath).toBe('/runtime-params')
+    expect(listOptions.baseUrl).toBe('/api/v1/opcua')
+    expect(listOptions.query).toBeUndefined()
+    expect(listOptions.signal).toBe(controller.signal)
+
+    await runtimeParams.saveRuntimeParams('opcua', { publish_window_ms: 1700 })
+    const [savePath, saveOptions] = call()
+    expect(savePath).toBe('/runtime-params/opcua')
+    expect(saveOptions.baseUrl).toBe('/api/v1/opcua')
+    expect(saveOptions.method).toBe('PUT')
+
+    await runtimeParams.resetRuntimeParams('opcua')
+    const [resetPath, resetOptions] = call()
+    expect(resetPath).toBe('/runtime-params/opcua:reset')
+    expect(resetOptions.baseUrl).toBe('/api/v1/opcua')
+    expect(resetOptions.method).toBe('POST')
+  })
+})
+
 describe('错误码', () => {
   it('提交了目录里没有的键有自己的码，按码分支不按文案', () => {
     expect(runtimeParams.RUNTIME_PARAM_UNKNOWN_CODE).toBe(41020)
