@@ -12,7 +12,7 @@ function difference(context: FormulaContext) {
   }
   return tableExplanation(context, {
     id: 'difference',
-    title: '与向前几行的观测比较',
+    title: '历史观测值对比',
     expressions: [
       expressions[method] ?? 'y_i = difference / ratio / pct_change',
     ],
@@ -168,7 +168,7 @@ function binning(context: FormulaContext) {
         : 'b 与 x 的比较由闭区间配置决定'
   return tableExplanation(context, {
     id: 'bin',
-    title: '固定边界如何决定箱号',
+    title: '固定边界分箱规则',
     expressions: [`bin(x) = count({b ∈ B : ${comparison}})`],
     parameters: [
       ['columns', '分箱列'],

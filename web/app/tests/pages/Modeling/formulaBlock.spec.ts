@@ -60,6 +60,21 @@ beforeEach(() => {
   copied.mockResolvedValue(true)
 })
 
+it('公式说明支持悬停，查看说明不切换数值代入状态', async () => {
+  const wrapper = mount(FormulaBlock, {
+    props: {
+      spec: spec({ title: '决定系数', help: '用于比较模型与均值基准。' }),
+    },
+  })
+  expect(wrapper.find('[aria-label="决定系数说明"]').exists()).toBe(true)
+  await wrapper.get('.dt-tooltip').trigger('mouseenter')
+  expect(document.querySelector('[role="tooltip"]')?.textContent).toContain(
+    '均值基准',
+  )
+  expect(wrapper.text()).not.toContain('1403.2')
+  wrapper.unmount()
+})
+
 describe('两态', () => {
   it('折叠时是符号态', () => {
     const wrapper = mount(FormulaBlock, { props: { spec: spec() } })

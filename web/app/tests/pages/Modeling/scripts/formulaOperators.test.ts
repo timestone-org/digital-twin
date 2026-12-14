@@ -353,19 +353,25 @@ describe('预处理那六个', () => {
     expect(error.notes.join('')).toContain('整步报错')
   })
 
-  it('丢列档把阈值代成 0.5 与 50%', () => {
-    const context = contextOf([], { axis: 'column', max_null_ratio: 0.5 })
+  it.each(['col', 'column'])(
+    '按列处理缺失值时显示列删除条件与空值率上限（%s）',
+    (axis) => {
+      const context = contextOf([], { axis, max_null_ratio: 0.5 })
+      expect(pick('drop_missing', 'drop', context).title).toBe(
+        '缺失值处理 · 列删除条件',
+      )
 
-    expect(filledOf('drop_missing', 'drop', context)).toContain('0.5')
-    expect(filledOf('drop_missing', 'drop', context)).toContain('50%')
-  })
+      expect(filledOf('drop_missing', 'drop', context)).toContain('0.5')
+      expect(filledOf('drop_missing', 'drop', context)).toContain('50%')
+    },
+  )
 
   // ⚠ 丢行档没有可代的实参：拿丢列档那个阈值顶上去，读的人会以为行也按它丢
   it('丢行档不摆阈值，两档的式子不是同一条', () => {
     const rows = pick('drop_missing', 'drop', contextOf([], { axis: 'row' }))
 
     expect(rows.filled).toBeNull()
-    expect(rows.title).toContain('哪几行')
+    expect(rows.title).toBe('缺失值处理 · 行删除条件')
   })
 
   it('过滤条件把列名、比较号与值三样都代进去', () => {
@@ -578,7 +584,7 @@ describe('评估那五个', () => {
     const spec = pick('regression_metrics', 'r2', EMPTY)
 
     expect(spec.isOpen).toBe(true)
-    expect(spec.fallback).toContain('分母就是 0')
+    expect(spec.fallback).toContain('分母为 0')
   })
 
   it('MAPE 缺席时那一条张开，并说清哪些行进不了分母', () => {
@@ -594,7 +600,7 @@ describe('评估那五个', () => {
     const spec = pick('regression_metrics', 'errors', contextOf([noMape]))
 
     expect(spec.isOpen).toBe(true)
-    expect(spec.fallback).toContain('真值等于 0')
+    expect(spec.fallback).toContain('实际值为 0')
     expect(formulaText(spec.filled ?? [])).toContain('RMSE = 0.5')
   })
 
@@ -606,7 +612,7 @@ describe('评估那五个', () => {
     )
 
     expect(formulaText(spec.filled ?? [])).toContain('MAPE = 5.348')
-    expect(spec.notes.join('')).toContain('没有公认的好坏线')
+    expect(spec.notes.join('')).toContain('与目标列的单位相同')
   })
 
   it('精确率与召回率有数时代进去', () => {
@@ -646,11 +652,11 @@ describe('评估那五个', () => {
     expect(text).toContain('R = 5')
   })
 
-  // ⚠ 离开基线读不出轻重：同一个 0.12 在 R²=0.9 与 R²=0.2 上差了五倍
-  it('置换重要性必带那条「离开基线读不出轻重」', () => {
+  // ⚠ 结合基准评分解读：同一个 0.12 在 R²=0.9 与 R²=0.2 上差了五倍
+  it('置换重要性必带那条「结合基准评分解读」', () => {
     const spec = pick('feature_importance', 'permutation', EMPTY)
 
-    expect(spec.notes.join('')).toContain('离开基线')
+    expect(spec.notes.join('')).toContain('基准评分')
     expect(spec.notes.join('')).toContain('噪声')
   })
 
@@ -671,11 +677,11 @@ describe('评估那五个', () => {
     const context = contextOf([FOLD_ROWS], { folds: 4, method: 'kfold' })
 
     expect(pick('cross_validate', 'folds', context).notes.join('')).toContain(
-      '未来的行去训过去',
+      '使用未来数据预测过去',
     )
     expect(
       pick('cross_validate', 'folds', context).notes.join(''),
-    ).not.toContain('实得折数比配置少')
+    ).not.toContain('实际评估轮数比配置折数少')
   })
 
   it('漏斗里没有实得折数那一级时代不进，也不编一个出来', () => {

@@ -40,7 +40,7 @@ function windowRows(context: FormulaContext): FormulaSpec {
   const took = rows === null ? null : numberIn(rows.payload, 'after')
   return {
     id: 'window',
-    title: '取哪些行',
+    title: '台账取数范围',
     symbolic: [
       run(
         varOf('rows'),
@@ -81,7 +81,7 @@ function joinMatch(context: FormulaContext): FormulaSpec {
   const how = textAt(context.config, 'how')
   return {
     id: 'match',
-    title: '左边这一行去右边找谁',
+    title: '时间对齐与记录匹配',
     symbolic: [
       run(varOf('j(i)'), opOf('='), varOf('argmin')),
       run(varOf('|t_j^R − t_i^L|'), varOf('，且这个差 ≤ τ')),
@@ -153,12 +153,12 @@ function castRule(context: FormulaContext): FormulaSpec {
   ]
   return {
     id: 'cast',
-    title: '一个格子怎么换类型',
+    title: '数据类型转换规则',
     symbolic: [run(varOf('cast(v)'), opOf('=')), cases(rows)],
     filled: null,
     fallback: null,
     isOpen: false,
-    legend: [{ symbol: 'v', text: '换之前那一格的原值' }],
+    legend: [{ symbol: 'v', text: '转换前的原始值' }],
     notes: [castFailureNote(onError)],
   }
 }
@@ -179,14 +179,15 @@ function dropShape(isColumn: boolean, isAny: boolean): FormulaNode[] {
 function dropRule(context: FormulaContext): FormulaSpec {
   const how = textAt(context.config, 'how')
   const axis = textAt(context.config, 'axis')
+  const isColumn = axis === 'col' || axis === 'column'
   const theta = numberAt(context.config, 'max_null_ratio')
   const isAny = how !== 'all'
   return {
     id: 'drop',
-    title: axis === 'column' ? '哪几列被丢掉' : '哪几行被丢掉',
-    symbolic: dropShape(axis === 'column', isAny),
+    title: isColumn ? '缺失值处理 · 列删除条件' : '缺失值处理 · 行删除条件',
+    symbolic: dropShape(isColumn, isAny),
     filled:
-      axis === 'column' && theta !== null
+      isColumn && theta !== null
         ? [
             run(
               varOf('θ'),
@@ -197,18 +198,18 @@ function dropRule(context: FormulaContext): FormulaSpec {
             ),
           ]
         : null,
-    fallback: axis === 'column' && theta === null ? NO_CONFIG : null,
+    fallback: isColumn && theta === null ? NO_CONFIG : null,
     isOpen: false,
     legend: [
       { symbol: 'n', text: '这一步之前的总行数' },
       { symbol: 'θ', text: '空值率上限 max_null_ratio' },
     ],
     notes: [
-      axis === 'column'
-        ? '阈值再调低一点会连哪一列一起丢掉，看上面那张各列空值率对阈值的图。'
+      isColumn
+        ? '空值率超过上限的列将被删除，等于上限的列仍保留。'
         : isAny
-          ? '判据列里只要有一个空就丢这一行。'
-          : '判据列全是空才丢这一行。',
+          ? '判定列中任意一列为空时，删除该行。'
+          : '所有判定列均为空时，删除该行。',
     ],
   }
 }
@@ -231,7 +232,7 @@ function filterRule(context: FormulaContext): FormulaSpec {
   const isCompare = mark !== ''
   return {
     id: 'keep',
-    title: '哪些行留下来',
+    title: '行筛选条件',
     symbolic: [
       run(varOf('keep(i)'), opOf('⟺')),
       cases([
@@ -292,7 +293,8 @@ function resampleBucket(context: FormulaContext): FormulaSpec {
   const agg = textAt(context.config, 'agg')
   return {
     id: 'bucket',
-    title: '一行落进哪个桶',
+    title: '重采样时间区间',
+    help: '将时间轴划分为固定长度的区间，再对每个区间内的观测值分别汇总。',
     symbolic: [
       run(
         varOf('b(t)'),
@@ -308,7 +310,7 @@ function resampleBucket(context: FormulaContext): FormulaSpec {
     fallback: blind ? NO_BLOCK : null,
     isOpen: false,
     legend: [
-      { symbol: 'w', text: '桶宽' },
+      { symbol: 'w', text: '聚合间隔' },
       { symbol: 'Δ', text: '业务时区相对 UTC 的偏移' },
       { symbol: 'b(t)', text: '这一行归到哪个桶的起点时刻' },
     ],
@@ -326,7 +328,7 @@ function fillValue(context: FormulaContext): FormulaSpec {
   const value = head === null ? null : numberIn(head[1], 'fill')
   return {
     id: 'fill',
-    title: '拿什么数去填',
+    title: '缺失值填充规则',
     symbolic: [
       run(
         varOf('x̂_c'),
@@ -362,7 +364,10 @@ function clipBound(context: FormulaContext): FormulaSpec {
   const isZ = method !== 'iqr'
   return {
     id: 'bound',
-    title: '上下界是怎么定出来的',
+    title: '异常值上下界',
+    help: isZ
+      ? '以均值为中心，按指定的标准差倍数确定上下界。'
+      : '四分位距（IQR）为第 75 百分位数与第 25 百分位数之差。上下界按该距离的指定倍数向外延伸。',
     symbolic: isZ
       ? [
           run(varOf('σ'), opOf('=')),

@@ -26,7 +26,7 @@ function clampRule(context: FormulaContext): FormulaSpec {
   const hasBound = lower !== null || upper !== null
   return {
     id: 'clamp',
-    title: '预测值怎么夹进区间',
+    title: '预测值限幅规则',
     symbolic: [
       cases([
         { when: 'ŷ < lo', then: [run(varOf('lo'))] },
@@ -59,7 +59,7 @@ function replaceRule(context: FormulaContext): FormulaSpec {
   const isKnown = threshold !== null && value !== null && symbol !== undefined
   return {
     id: 'replace',
-    title: '什么时候换成给定的数',
+    title: '预测值替换条件',
     symbolic: [
       cases([
         { when: 'ŷ ⋄ t', then: [run(varOf('v'))] },
@@ -95,7 +95,7 @@ function roundRule(context: FormulaContext): FormulaSpec {
   const isKnown = decimals !== null && label !== undefined
   return {
     id: 'round',
-    title: '保留几位小数',
+    title: '小数位数与取整方式',
     symbolic: [run(varOf('y'), opOf('='), varOf('round(ŷ, d)'))],
     filled: isKnown
       ? [run(nameOf('保留'), numOf(decimals), nameOf(`位小数，${label}`))]
@@ -116,7 +116,7 @@ function roundRule(context: FormulaContext): FormulaSpec {
 function complianceRule(): FormulaSpec {
   return {
     id: 'compliance',
-    title: '什么时候将等待时间归零',
+    title: '达标等待时间归零条件',
     symbolic: [
       cases([
         { when: '开机前已达标且有预测值', then: [run(numOf(0))] },

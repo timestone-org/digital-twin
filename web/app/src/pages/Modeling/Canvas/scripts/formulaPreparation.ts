@@ -14,7 +14,7 @@ function selectColumns(context: FormulaContext): FormulaSpec {
   const columns = textsAt(context.config, 'columns')
   return {
     id: 'columns',
-    title: '按哪些列及顺序组成数据',
+    title: '输入列与排列顺序',
     symbolic: [run(varOf('X_out'), opOf('='), varOf('X[:, C]'))],
     filled:
       columns.length === 0
@@ -31,7 +31,7 @@ function timeShift(context: FormulaContext): FormulaSpec {
   const offset = numberAt(context.config, 'offset_minutes')
   return {
     id: 'shift',
-    title: '历史观测对齐到哪个目标时刻',
+    title: '历史观测与目标时刻对齐',
     symbolic: [
       run(varOf('t_target'), opOf('='), varOf('t_history + Δ · 60000')),
     ],
@@ -54,7 +54,7 @@ function cyclicTime(context: FormulaContext): FormulaSpec {
   const cycles = textsAt(context.config, 'cycles')
   return {
     id: 'cycle',
-    title: '时刻如何编码为连续周期特征',
+    title: '周期时间特征编码',
     symbolic: [
       run(varOf('θ'), opOf('='), varOf('2π · ((m + δ) mod P) / P')),
       run(varOf('ts_sin'), opOf('='), varOf('sin(θ)')),

@@ -1,16 +1,8 @@
 <script setup lang="ts">
-/**
- * @fileoverview 由算子 schema 驱动的参数表单。
- *
- * 新增算子**不用改这里**：控件由 `x-dt-widget` 与 JSON Schema 的类型推出来
- * （MODELING_DESIGN §9.3）。
- * ⚠ 每一项都能一键回到默认值：schema 里给了默认的字段，改坏之后用户没有别的
- * 路能确认「原来是多少」——而参数写歪的表现往往是模型指标莫名其妙地差。
- * ⚠ 台账一律**选**不手填：手打的编码要等运行时取数才报「找不到台账」。只有
- * 没有 `dataset:view` 拉不到清单时才退回手填，拉失败了给重试而不是手填。
- */
+/** @fileoverview 由算子配置定义生成参数表单，支持字段帮助、校验和恢复默认值。 */
 import type { DtSelectOption } from '@dt/contracts'
 import {
+  DtHelpTip,
   DtField,
   DtInput,
   DtNotice,
@@ -108,14 +100,14 @@ function setDraft(key: string, value: ConfigStatus): void {
 /** 台账下拉总带搜索框：台账靠编码认，只有一张也要能敲编码定位。 */
 const TABLE_DISPLAY = {
   searchable: true,
-  placeholder: '选一张台账',
+  placeholder: '请选择台账',
   searchPlaceholder: '按名称或编码搜索',
 }
 
 /** 单值列引用的下拉。宽表上没有搜索就只能一路滚。 */
 const COLUMN_DISPLAY = {
   searchable: true,
-  placeholder: '选一列',
+  placeholder: '请选择列',
   searchPlaceholder: '按列名搜索',
 }
 
@@ -187,11 +179,6 @@ function columnOptions(field: FormField): readonly DtSelectOption[] {
 function canReset(field: FormField): boolean {
   if (props.isReadonly || field.fallback === undefined) return false
   return !isDefault(field, props.config[field.key])
-}
-
-/** 这一项的提示语：必填没填时说出来，否则用 schema 的说明。 */
-function hintOf(field: FormField): string {
-  return errorOf(field) || field.hint
 }
 
 function errorOf(field: FormField): string {
@@ -287,12 +274,16 @@ function errorOf(field: FormField): string {
           :options="columnOptions(field)"
           :display="COLUMN_DISPLAY"
           :label="field.label"
-          :hint="hintOf(field)"
+          :hint="field.hint"
           :error="errorOf(field)"
           :required="field.isRequired"
           :disabled="props.isReadonly"
           @update:model-value="changeValue(field.key, $event)"
         >
+          <template v-if="field.help" #label-extra
+            ><DtHelpTip :label="`${field.label}说明`" :text="field.help"
+          /></template>
+
           <template v-if="canReset(field)" #actions>
             <ConfigResetButton
               :fallback="field.fallback"
@@ -313,7 +304,7 @@ function errorOf(field: FormField): string {
       >
         <DtInput
           :model-value="textOf(field)"
-          placeholder="填台账编码"
+          placeholder="请输入台账编码"
           :error="errorOf(field)"
           :required="field.isRequired"
           :disabled="props.isReadonly"
@@ -336,7 +327,7 @@ function errorOf(field: FormField): string {
           :options="tableOptions(field)"
           :display="TABLE_DISPLAY"
           :label="field.label"
-          :hint="hintOf(field)"
+          :hint="field.hint"
           :error="errorOf(field)"
           :required="field.isRequired"
           :disabled="props.isReadonly"
@@ -366,12 +357,16 @@ function errorOf(field: FormField): string {
         :model-value="textOf(field)"
         :options="field.options"
         :label="field.label"
-        :hint="hintOf(field)"
+        :hint="field.hint"
         :error="errorOf(field)"
         :required="field.isRequired"
         :disabled="props.isReadonly"
         @update:model-value="changeValue(field.key, $event)"
       >
+        <template v-if="field.help" #label-extra
+          ><DtHelpTip :label="`${field.label}说明`" :text="field.help"
+        /></template>
+
         <template v-if="canReset(field)" #actions>
           <ConfigResetButton
             :fallback="field.fallback"
@@ -384,12 +379,16 @@ function errorOf(field: FormField): string {
         :model-value="numberOf(field)"
         :range="numberRange(field, fieldValue(field, props.config))"
         :label="field.label"
-        :hint="hintOf(field)"
+        :hint="field.hint"
         :error="errorOf(field)"
         :required="field.isRequired"
         :disabled="props.isReadonly"
         @update:model-value="changeValue(field.key, $event)"
       >
+        <template v-if="field.help" #label-extra
+          ><DtHelpTip :label="`${field.label}说明`" :text="field.help"
+        /></template>
+
         <template v-if="canReset(field)" #actions>
           <ConfigResetButton
             :fallback="field.fallback"
@@ -415,7 +414,8 @@ function errorOf(field: FormField): string {
         v-else
         :model-value="textOf(field)"
         :label="field.label"
-        :hint="hintOf(field)"
+        :help="field.help"
+        :hint="field.hint"
         :error="errorOf(field)"
         :required="field.isRequired"
         :disabled="props.isReadonly"

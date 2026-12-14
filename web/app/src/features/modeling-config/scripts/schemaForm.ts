@@ -37,6 +37,7 @@ export interface FormField {
   key: string
   label: string
   hint: string
+  help?: string | undefined
   widget: FieldWidget
   isRequired: boolean
   options: readonly { value: string; label: string }[]
@@ -191,6 +192,73 @@ function arrayWidget(
   return item['type'] === 'number' ? 'number-list' : 'text-list'
 }
 
+/** 跨算子含义一致的参数，按配置键补充释义。 */
+const PARAMETER_HELP = new Map([
+  [
+    'target_column',
+    '模型需要预测的实际观测值所在的列。训练时用它学习规律，评估时用它核对预测结果。',
+  ],
+  ['test_ratio', '预留给模型评估的样本比例。例如 0.2 表示预留约 20% 的样本。'],
+  [
+    'random_state',
+    '控制随机抽样、切分或训练使用的随机序列。复现实验时请保持种子和输入数据一致。',
+  ],
+  [
+    'folds',
+    '交叉验证将数据划分为多个子集，分轮训练和评估。每一轮使用的训练数据由切分方式决定。',
+  ],
+  [
+    'n_components',
+    '将多个相关特征组合为少量新特征。保留的主成分越多，通常能保留越多原始信息。',
+  ],
+  [
+    'window',
+    '每次统计包含当前行及其前面的若干行。例如宽度为 3 时，使用当前行和前两行。',
+  ],
+  [
+    'tolerance_ms',
+    '左右两条记录允许的最大时间差。设为 0 时，只有时间戳完全相同的记录才能匹配。',
+  ],
+  [
+    'max_null_ratio',
+    '空值数占该列总行数的比例。例如上限为 0.2 时，仅删除空值率超过 20% 的列。',
+  ],
+  [
+    'positive_label',
+    '指定需要重点识别的类别。例如 1 表示异常时，将 1 设为正类，召回率即为实际异常中被正确识别的比例。',
+  ],
+  [
+    'positive_threshold',
+    '预测概率达到该值时判为正类。降低阈值通常能减少漏判，也可能增加误判。',
+  ],
+  [
+    'quantile',
+    '根据正常样本的异常分数分布确定阈值。例如 0.95 对应第 95 百分位数。',
+  ],
+  [
+    'regularization',
+    '限制模型系数的大小，减少模型对训练样本中偶然波动的依赖。',
+  ],
+  [
+    'regularization_strength',
+    '此处使用正则化强度的倒数 C。C 越小，对模型系数的约束越强。',
+  ],
+  ['alpha', '控制对模型系数的约束程度。数值越大，系数通常越接近零。'],
+  [
+    'l1_ratio',
+    '控制两种正则化方式的相对权重。越接近 1，越倾向于将部分特征的系数压缩为零。',
+  ],
+  [
+    'min_samples_leaf',
+    '每个叶节点至少包含的训练样本数。增大该值可减少仅针对少数样本的分裂。',
+  ],
+  ['n_clusters', '期望将样本划分成的组数。同一组中的样本通常具有相似特征。'],
+  [
+    'reg_covar',
+    '在协方差矩阵的对角线上增加一个小量，降低特征高度相关时出现数值不稳定的风险。',
+  ],
+])
+
 function fieldOf(
   key: string,
   value: unknown,
@@ -212,6 +280,7 @@ function fieldOf(
   return {
     key,
     label: asText(field['title']) || key,
+    help: PARAMETER_HELP.get(key),
     hint: hintOf(key, asText(field['description']), options),
     widget: widgetOf(field, options, item),
     isRequired: required.has(key),

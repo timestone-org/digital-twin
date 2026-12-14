@@ -39,7 +39,8 @@ function r2Formula(context: FormulaContext): FormulaSpec {
   const value = metricAt(context, METRIC_TITLES.regression, 'r2')
   return {
     id: 'r2',
-    title: 'R² 是怎么算的',
+    title: '决定系数（R²）',
+    help: '将模型误差与使用实际值均值预测的误差进行比较。越接近 1，拟合越好。负值表示模型在这批样本上表现低于均值基准。',
     symbolic: [
       run(varOf('R²'), opOf('='), varOf('1'), opOf('−')),
       frac([run(varOf('Σ e_i²'))], [run(varOf('Σ (y_i − ȳ)²'))]),
@@ -49,14 +50,16 @@ function r2Formula(context: FormulaContext): FormulaSpec {
     // 的方差是 0，除法做不了，所以是无定义而不是 0 分
     fallback:
       value === null
-        ? '这一屏没有 R²：真值那一列如果是一列常数，分母就是 0，这个数无定义'
+        ? 'R² 不可用。当实际值均相同时，分母为 0，R² 无定义。'
         : null,
     isOpen: value === null,
     legend: [
       { symbol: 'e_i', text: '第 i 行的残差 = 真值 − 预测值' },
       { symbol: 'ȳ', text: '真值这一列的均值' },
     ],
-    notes: ['分母是真值自己的方差：真值几乎不变的那种数据上，R² 会非常难看。'],
+    notes: [
+      '实际值波动较小时，较小的预测误差也可能明显降低 R²。建议同时参考绝对误差。',
+    ],
   }
 }
 
@@ -65,7 +68,8 @@ function errorFormulas(context: FormulaContext): FormulaSpec {
   const rmse = metricAt(context, METRIC_TITLES.regression, 'rmse')
   return {
     id: 'errors',
-    title: 'RMSE / MAE / MAPE 各是什么',
+    title: '回归误差指标（RMSE、MAE、MAPE）',
+    help: '均方根误差（RMSE）对较大偏差更敏感。平均绝对误差（MAE）表示平均偏差幅度。平均绝对百分比误差（MAPE）反映相对偏差。',
     symbolic: [
       run(nameOf('RMSE'), opOf('=')),
       sqrt([frac([run(varOf('Σ e_i²'))], [run(varOf('n'))])]),
@@ -95,18 +99,16 @@ function errorFormulas(context: FormulaContext): FormulaSpec {
           ],
     fallback:
       mape === null && rmse !== null
-        ? 'MAPE 这一屏没有：真值等于 0 的那些行进不了它的分母，一行都不剩时这个数无定义'
+        ? '计算 MAPE 时排除实际值为 0 的样本。无有效样本时，该指标无定义。'
         : rmse === null
           ? NO_BLOCK
           : null,
     isOpen: mape === null,
     legend: [
       { symbol: 'n', text: '参与评估的行数' },
-      { symbol: 'Z', text: '真值不为 0 的那些行——只有它们进 MAPE 的分母' },
+      { symbol: 'Z', text: '实际值非零的样本集合' },
     ],
-    notes: [
-      'RMSE 与 MAE 都带着目标列的量纲：0.5 是好是坏取决于这一列本身多大，没有公认的好坏线。',
-    ],
+    notes: ['RMSE 和 MAE 与目标列的单位相同，需结合实际数值范围判断误差大小。'],
   }
 }
 
@@ -145,7 +147,8 @@ function confusionFormula(context: FormulaContext): FormulaSpec {
   const blind = precision === null || recall === null
   return {
     id: 'confusion',
-    title: '精确率与召回率是从矩阵哪几格来的',
+    title: '混淆矩阵与分类指标',
+    help: '精确率衡量预测为正类的样本中有多少确实为正类。召回率衡量实际正类中有多少被正确识别。F1 是二者的调和平均数。',
     symbolic: [
       run(varOf('P'), opOf('=')),
       frac([run(varOf('TP'))], [run(varOf('TP + FP'))]),
@@ -182,7 +185,7 @@ function confusionFormula(context: FormulaContext): FormulaSpec {
       { symbol: 'FN', text: '是正类却没判出来' },
     ],
     notes: [
-      '矩阵的行是真值、列是预测：对角线是判对的那几格。',
+      '矩阵的行对应实际类别，列对应预测类别。对角线表示分类正确的样本数。',
       '类目名单只从这份测试集里取——正类一次都没出现过时，矩阵里根本没有那一行。',
     ],
   }
@@ -193,7 +196,7 @@ function residualStats(context: FormulaContext): FormulaSpec {
   const std = metricAt(context, METRIC_TITLES.residual, 'residual_std')
   return {
     id: 'spread',
-    title: '偏均值与离散度',
+    title: '残差均值与离散程度',
     symbolic: [
       run(varOf('ē'), opOf('=')),
       frac([run(varOf('Σ e_i'))], [run(varOf('n'))]),
@@ -222,7 +225,7 @@ function residualStats(context: FormulaContext): FormulaSpec {
     ],
     notes: [
       '⚠ 总体口径除的是 n：Excel 的 STDEV 除的是 n−1，两边核对不上是这个原因。',
-      '分位数走有序残差上的线性插值：t = q(n−1)，落在两个数中间时按小数位往上凑。',
+      '将残差排序后，按位置 t = q(n−1) 在相邻数值间进行线性插值。',
     ],
   }
 }
@@ -233,7 +236,8 @@ function permutationFormula(context: FormulaContext): FormulaSpec {
   const baseline = base === null ? null : numberIn(base.payload, 'baseline')
   return {
     id: 'permutation',
-    title: '重要性是怎么打出来的',
+    title: '置换特征重要性',
+    help: '随机打乱单个特征的取值，观察模型评分的平均下降幅度。降幅越大，模型在这批样本上越依赖该特征。',
     symbolic: [
       run(varOf('I_j'), opOf('=')),
       frac([run(varOf('1'))], [run(varOf('R'))]),
@@ -256,13 +260,13 @@ function permutationFormula(context: FormulaContext): FormulaSpec {
     fallback: baseline === null ? NO_BLOCK : null,
     isOpen: false,
     legend: [
-      { symbol: 'R', text: '每一列打乱几遍' },
-      { symbol: 'X^π', text: '只把第 j 列按随机种子重排之后的那份数据' },
+      { symbol: 'R', text: '每列的置换次数' },
+      { symbol: 'X^π', text: '仅随机重排第 j 列后的数据' },
       { symbol: 's', text: '打分口径：回归是 R²、分类是准确率' },
     ],
     notes: [
-      'I_j ≤ 0 表示打乱这一列反而没变差——这是一列噪声，可以直接删掉。',
-      '⚠ 同一个 0.12：基线 R²=0.9 时是砍掉 13% 的解释力，基线 0.2 时是砍掉 60%。离开基线读不出轻重。',
+      'I_j ≤ 0 表示本次置换未降低平均评分。特征相关性或样本噪声都可能影响结果，删除特征前应重新验证。',
+      '请结合置换前的基准评分判断下降幅度。',
     ],
   }
 }
@@ -299,7 +303,7 @@ function foldFormula(context: FormulaContext): FormulaSpec {
   const blind = configured === null || got === null
   return {
     id: 'folds',
-    title: isChain ? '前向链是怎么切的' : 'K 折是怎么切的',
+    title: isChain ? '前向链交叉验证' : 'K 折交叉验证',
     symbolic: [
       run(
         varOf('w'),
@@ -322,14 +326,14 @@ function foldFormula(context: FormulaContext): FormulaSpec {
     isOpen: false,
     legend: [
       { symbol: 'N', text: '总行数' },
-      { symbol: 'w', text: '每折的测试行数，末折吃余数' },
+      { symbol: 'w', text: '每折测试样本数，余下的样本计入最后一折' },
       { symbol: 'T_k / Tr_k', text: '第 k 折的测试段与训练段' },
     ],
     notes: [
       isChain
-        ? '前向链只拿测试段之前的行训练：所以实得折数比配置少一折。'
-        : '⚠ K 折会拿未来的行去训过去的折：时序数据上这样评出来的分偏高。',
-      '稳定性看 σ / |均值|：σ = 0.03 是好是坏取决于均值多大。',
+        ? '每轮仅使用测试段之前的数据训练。首段只用于训练，实际评估轮数比配置折数少一轮。'
+        : 'K 折验证可能使用未来数据预测过去的样本，导致时序数据的评估结果偏高。',
+      '均值远离零时，可用标准差与均值绝对值之比衡量各折指标的相对波动。',
     ],
   }
 }

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** @fileoverview 算子结果和逐列拟合的 LaTeX 公式、图例、数值代入与复制。 */
-import { DtButton, DtNotice } from '@dt/ui'
+import { DtButton, DtHelpTip, DtNotice } from '@dt/ui'
 import { computed, onUnmounted, ref } from 'vue'
 
 import { copyText } from '@/utils/clipboard'
@@ -69,7 +69,14 @@ onUnmounted(() => {
 <template>
   <div class="dt-fx" :class="{ 'dt-fx--boxed': hasChrome }">
     <div v-if="hasChrome" class="dt-fx__head">
-      <h5 class="dt-fx__title">{{ title }}</h5>
+      <h5 class="dt-fx__title">
+        {{ title }}
+        <DtHelpTip
+          v-if="spec?.help"
+          :label="`${title}说明`"
+          :text="spec.help"
+        />
+      </h5>
       <span v-if="flash !== ''" class="dt-fx__flash" role="status">{{
         flash
       }}</span>
@@ -147,6 +154,7 @@ onUnmounted(() => {
   }
 
   &__title {
+    min-width: 0;
     flex: 1;
     overflow-wrap: anywhere;
     margin: 0;

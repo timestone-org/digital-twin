@@ -246,7 +246,7 @@ it('未知结果后详情仍可读取，详情注册被阻止且清除后恢复'
   await flushPromises()
   await wrapper.get('button[aria-label="详情"]').trigger('click')
   await flushPromises()
-  expect(wrapper.text()).toContain('要提供哪几列')
+  expect(wrapper.text()).toContain('模型输入字段')
   await button(wrapper, '注册').trigger('click')
   await flushPromises()
   expect(register).not.toHaveBeenCalled()
