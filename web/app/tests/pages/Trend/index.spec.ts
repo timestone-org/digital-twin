@@ -261,8 +261,8 @@ describe('深链', () => {
     query.value = { source: 'dataset', tableId: 'gone' }
     const wrapper = await open()
     expect(vi.mocked(dataset.getDatasetTable)).not.toHaveBeenCalled()
-    expect(wrapper.get('header').text()).toContain('不存在或已被删除')
-    expect(wrapper.get('main').text()).not.toContain('不存在或已被删除')
+    expect(wrapper.get('header').text()).toContain('不存在或已删除')
+    expect(wrapper.get('main').text()).not.toContain('不存在或已删除')
     expect(wrapper.text()).not.toContain('加载失败')
     await triggerOf(wrapper, '数据台账')?.trigger('click')
     await flushPromises()
@@ -473,7 +473,7 @@ describe('点位历史那一面', () => {
       .find((one) => one.text().includes('查询'))
       ?.trigger('click')
     await flushPromises()
-    expect(wrapper.text()).toContain('更晚')
+    expect(wrapper.text()).toContain('后续记录')
     expect(wrapper.text()).not.toContain('更早')
   })
 })
@@ -520,7 +520,7 @@ describe('台账那一面的失败', () => {
       new Error('网关超时'),
     )
     const wrapper = await open()
-    expect(wrapper.text()).not.toContain('不存在或已被删除')
+    expect(wrapper.text()).not.toContain('不存在或已删除')
   })
 })
 
@@ -596,7 +596,7 @@ describe('工具条对齐', () => {
     )
     custom?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     await flushPromises()
-    expect(wrapper.text()).toContain('请把开始与结束时间都选上')
+    expect(wrapper.text()).toContain('请选择开始时间和结束时间')
     // `DtField` 把 error 渲染在控件底下，工具条是 items-end 对齐的
     expect(wrapper.find('.dt-field__error').exists()).toBe(false)
   })

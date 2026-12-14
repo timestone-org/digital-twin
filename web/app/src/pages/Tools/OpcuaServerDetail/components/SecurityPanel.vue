@@ -228,7 +228,7 @@ onMounted(() => {
         :layout="{ toggle: false, fill: false, minWidth: '32rem' }"
         :empty="{
           title: '白名单为空',
-          hint: '只有列在这里的客户端证书才能建立会话',
+          hint: '仅信任列表中的客户端证书可用于建立会话。',
         }"
       >
         <template #cell-subject="{ row }">

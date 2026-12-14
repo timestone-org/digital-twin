@@ -200,7 +200,7 @@ export function parsePointCsv(text: string): ParseResult {
     .map((line, index) => parseRow(splitCsvLine(line), columns, index + 1))
   return {
     rows,
-    fatal: rows.length === 0 ? '文件里只有表头，没有数据行' : null,
+    fatal: rows.length === 0 ? '文件仅包含表头，未找到数据行' : null,
   }
 }
 
@@ -216,7 +216,7 @@ function parseRow(
   try {
     return { line, item: buildItem(values), error: null }
   } catch (caught) {
-    const message = caught instanceof Error ? caught.message : '这一行读不了'
+    const message = caught instanceof Error ? caught.message : '当前行解析失败'
     return { line, item: null, error: message }
   }
 }
@@ -285,7 +285,7 @@ function dataType(cell: string): CollectDataType {
   const found = COLLECT_DATA_TYPES.find((type) => type === cell.toLowerCase())
   if (found === undefined) {
     throw new Error(
-      `数据类型「${cell}」不认识，只能是 ${COLLECT_DATA_TYPES.join(' / ')}`,
+      `不支持数据类型「${cell}」。可选类型为 ${COLLECT_DATA_TYPES.join(' / ')}。`,
     )
   }
   return found
@@ -296,7 +296,7 @@ function bool(cell: string, fallback: boolean): boolean {
   const word = cell.toLowerCase()
   if (TRUE_WORDS.has(word)) return true
   if (FALSE_WORDS.has(word)) return false
-  throw new Error(`「${cell}」看不出是不是，请写「是」或「否」`)
+  throw new Error(`「${cell}」不是有效的布尔值，请填写「是」或「否」。`)
 }
 
 function positive(
@@ -308,7 +308,9 @@ function positive(
   if (cell === '') return fallback
   const value = Number(cell)
   if (!Number.isFinite(value) || value < floor) {
-    throw new Error(`${label}要是不小于 ${floor} 的数字，现在是「${cell}」`)
+    throw new Error(
+      `${label}必须为不小于 ${floor} 的数值，当前值为「${cell}」。`,
+    )
   }
   return Math.round(value)
 }

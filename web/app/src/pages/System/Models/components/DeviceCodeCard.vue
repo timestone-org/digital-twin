@@ -53,11 +53,11 @@ const remaining = computed(() => {
         {{ pending.verification_uri }}
       </a>
     </p>
-    <p class="device-code__step">2. 登录之后输入这串码：</p>
+    <p class="device-code__step">2. 登录后输入以下设备码</p>
     <p class="device-code__code">{{ pending.user_code }}</p>
     <div class="device-code__foot">
       <DtSpinner :size="14" label="等待授权确认" />
-      <span>等你确认，剩 {{ remaining }}</span>
+      <span>等待授权确认，剩余时间 {{ remaining }}</span>
       <DtButton variant="ghost" size="xs" @click="$emit('cancel')">
         取消
       </DtButton>

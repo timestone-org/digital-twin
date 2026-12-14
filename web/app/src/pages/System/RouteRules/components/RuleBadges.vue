@@ -22,7 +22,7 @@ withDefaults(defineProps<{ rule: RouteRule; emphasis?: boolean }>(), {
     <DtTag
       v-if="rule.is_builtin"
       intent="primary"
-      title="种子维护，改动会被下次同步覆盖"
+      title="由系统维护。下次同步将覆盖手动修改。"
     >
       内置
     </DtTag>

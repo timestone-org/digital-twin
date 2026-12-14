@@ -156,7 +156,7 @@ function codeError(code: string, isEdit: boolean): string {
 function paramsError(params: readonly DatasetFormulaParam[]): string {
   if (params.length > PARAMS_MAX) return `形参最多 ${PARAMS_MAX} 个`
   const names = params.map((param) => param.name.trim())
-  if (names.some((name) => name === '')) return '每个形参都要有名字'
+  if (names.some((name) => name === '')) return '请填写所有形参的名称'
   const bad = names.find((name) => !KEY_PATTERN.test(name))
   if (bad !== undefined) return `形参「${bad}」${KEY_CHARSET_HINT}`
   const seen = new Set(names)
@@ -166,7 +166,7 @@ function paramsError(params: readonly DatasetFormulaParam[]): string {
 
 function expressionError(expression: string): string {
   const trimmed = expression.trim()
-  if (trimmed === '') return '请填公式体'
+  if (trimmed === '') return '请填写公式体'
   return trimmed.length > EXPRESSION_MAX
     ? `不超过 ${EXPRESSION_MAX} 个字符`
     : ''

@@ -110,6 +110,6 @@ describe('选中与空态', () => {
 
   it('一个房间都没有时给空态而不是一片空白', () => {
     const wrapper = mountWith([], '')
-    expect(wrapper.text()).toContain('还没有配置房间')
+    expect(wrapper.text()).toContain('暂未配置房间')
   })
 })

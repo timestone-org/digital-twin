@@ -236,9 +236,9 @@ onMounted(() => {
     />
 
     <DtNotice v-if="catalogFailure" intent="warning" icon="alert-triangle">
-      取不到函数目录（{{
+      函数目录加载失败（{{
         catalogFailure
-      }}），快速插入这一片先不可用；公式照样能手写， 也照样由后端校验。
+      }}），快速插入暂不可用。仍可手动输入公式，保存时由服务端校验。
     </DtNotice>
     <FormulaToolbox
       v-else

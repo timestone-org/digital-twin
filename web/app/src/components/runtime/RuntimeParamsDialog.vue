@@ -176,8 +176,8 @@ async function reset(): Promise<void> {
   const agreed = await confirm.ask({
     title: '恢复默认',
     message:
-      '会删掉这一组的覆盖值，此后它们重新跟随服务端的环境变量。' +
-      '若其中有危险方向的改动（如关掉总开关的覆盖被恢复成开），也会一并生效。',
+      '恢复默认将清除本组自定义值，重新使用服务端环境变量中的设置。' +
+      '请核对默认值。若默认设置启用了已关闭的功能，该功能也将恢复运行。',
     confirmText: '恢复默认',
     danger: true,
   })
@@ -185,7 +185,7 @@ async function reset(): Promise<void> {
   busy.value = true
   try {
     absorb(await resetRuntimeParams(props.section))
-    toast.success('已恢复默认，这组参数重新跟随环境变量')
+    toast.success('运行参数已恢复为环境变量指定的默认值')
   } catch (caught) {
     toast.error(reason(caught, '恢复默认失败'))
   } finally {
@@ -211,7 +211,7 @@ function onChange(key: string, value: number | boolean): void {
       :error="error"
       :empty="!loading && error === null && items.length === 0"
       empty-icon="settings"
-      empty-title="没有可调的参数"
+      empty-title="暂无可配置参数"
       @retry="load"
     >
       <div class="flex flex-col gap-4">
@@ -235,8 +235,8 @@ function onChange(key: string, value: number | boolean): void {
           icon="alert-triangle"
           data-test="reconnect-notice"
         >
-          已保存，但这些项要等各数据源「下次重连」才生效——已建立的会话继续用
-          旧值。要立刻生效，对那台数据源点一次「断开」再「连接」。
+          参数已保存，将在各数据源下次重连时生效。
+          如需立即生效，请先断开对应数据源，再重新连接。
         </DtNotice>
         <DtNotice
           v-if="savedTiers.has('restart')"
@@ -244,7 +244,7 @@ function onChange(key: string, value: number | boolean): void {
           icon="alert-triangle"
           data-test="restart-notice"
         >
-          已保存，但这一项要等对应的服务进程下次启动才生效。
+          参数已保存，将在对应服务进程下次启动时生效。
         </DtNotice>
 
         <!-- 危险方向：要求原样输入确认词。安全方向不弹——每次都弹，用户会

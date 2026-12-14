@@ -480,7 +480,7 @@ describe('删不成的时候不问，直接说清下一步', () => {
     await flushPromises()
 
     expect(remove).not.toHaveBeenCalled()
-    expect(document.body.textContent).toContain('先把它们改派到别的房间')
+    expect(document.body.textContent).toContain('先将空调改派至其他房间')
     expect(document.body.textContent).not.toContain('不可恢复')
   })
 
@@ -492,7 +492,7 @@ describe('删不成的时候不问，直接说清下一步', () => {
     await flushPromises()
 
     expect(remove).not.toHaveBeenCalled()
-    expect(document.body.textContent).toContain('先把房间移走或删掉')
+    expect(document.body.textContent).toContain('先移出或删除所有房间')
   })
 })
 

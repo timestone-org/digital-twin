@@ -13,11 +13,11 @@ export const TIER_TEXT: Record<string, { label: string; title: string }> = {
   instant: {
     label: '即时生效',
     title:
-      '不必重启进程；多快取决于消费它的那条循环的节拍（采集/归档随采集计划下发，最迟半分钟）',
+      '无需重启服务。生效时间取决于相应任务的执行周期，采集与归档参数随采集计划下发，最长约需 30 秒。',
   },
   reconnect: {
     label: '下次重连生效',
-    title: '已建立的设备会话继续用旧值；对某台设备断开再连接即可立刻换新值',
+    title: '现有设备会话仍使用原值。断开并重新连接设备后，新值生效。',
   },
   restart: { label: '需重启进程', title: '本项在进程启动时读取一次' },
 }
@@ -29,9 +29,9 @@ export const TIER_TEXT: Record<string, { label: string; title: string }> = {
  * 渲染成 `undefined`。
  */
 export const DANGER_TEXT: Record<string, string> = {
-  off: '关掉它之后完全没有报错，只是从此不再做这件事，没有任何告警会响。',
-  on: '打开它之后会开始真实删除数据，删掉的行找不回来。',
-  decrease: '调小它意味着更多数据会被丢掉或删掉，且不可恢复。',
+  off: '关闭后，对应任务将停止执行，系统不会因此发出告警。',
+  on: '启用后系统将按清理策略删除数据，已删除的记录无法恢复。',
+  decrease: '降低此值可能导致更多数据被丢弃或删除，且无法恢复。',
 }
 
 /**

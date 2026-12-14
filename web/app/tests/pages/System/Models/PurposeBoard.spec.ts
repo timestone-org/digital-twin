@@ -106,7 +106,7 @@ function selectAt(
 describe('用途分配板', () => {
   it('没分配的用途写清是沿用环境变量', () => {
     const wrapper = render([purpose()], [provider()])
-    expect(wrapper.text()).toContain('沿用该服务环境变量里的配置')
+    expect(wrapper.text()).toContain('使用服务端环境变量中的默认配置')
   })
 
   it('分配了的用途写出当前走的哪一路哪个模型', () => {
@@ -144,7 +144,7 @@ describe('用途分配板', () => {
     const wrapper = render([purpose()], [provider()], false)
     expect(wrapper.find('button').exists()).toBe(false)
     expect(wrapper.findAllComponents(DtSelect)).toHaveLength(0)
-    expect(wrapper.text()).toContain('沿用该服务环境变量里的配置')
+    expect(wrapper.text()).toContain('使用服务端环境变量中的默认配置')
   })
 
   it('选好供应商与模型再点保存，抛出的正是那一组', async () => {
@@ -189,8 +189,8 @@ describe('用途分配板', () => {
       [provider(), EMBEDDING_ONLY],
     )
     const row = wrapper.find('[data-purpose="assistant.workflow"]')
-    expect(row.text()).toContain('这套部署不启用这一路')
-    expect(row.text()).not.toContain('沿用该服务环境变量里的配置')
+    expect(row.text()).toContain('当前部署不启用此功能')
+    expect(row.text()).not.toContain('使用服务端环境变量中的默认配置')
     expect(selectAt(row, 0).options.map((one) => one.value)).toEqual(['p1'])
 
     selectAt(row, 0).$emit('update:modelValue', 'p1')
@@ -246,7 +246,7 @@ describe('用途分配板', () => {
       [],
     )
     expect(wrapper.text()).toContain('重排')
-    expect(wrapper.text()).toContain('这套部署不启用这一路')
+    expect(wrapper.text()).toContain('当前部署不启用此功能')
     expect(wrapper.text()).not.toContain('沿用该服务环境变量')
   })
 })

@@ -22,11 +22,11 @@ defineProps<{
     <section class="effective">
       <h3 class="effective__title">AI 助手</h3>
       <p v-if="assistant === null" class="effective__hint">
-        这套部署没接助手，或它此刻不可达。
+        当前部署未启用 AI 助手，或服务暂不可用。
       </p>
       <template v-else>
         <p v-if="assistant.models.length === 0" class="effective__hint">
-          一路模型都没接：给「对话」用途分配一个模型，或在环境变量里配一路。
+          暂无可用对话模型。请为「对话」用途分配模型，或通过环境变量配置默认模型。
         </p>
         <ul v-else class="effective__list">
           <li
@@ -50,7 +50,7 @@ defineProps<{
     <section class="effective">
       <h3 class="effective__title">知识库</h3>
       <p v-if="knowledge === null" class="effective__hint">
-        这套部署没接知识库，或它此刻不可达。
+        当前部署未启用知识库，或服务暂不可用。
       </p>
       <ul v-else class="effective__list">
         <li class="effective__row">
@@ -65,7 +65,7 @@ defineProps<{
             :intent="knowledge.isEmbeddingEnabled ? 'success' : 'warning'"
             size="sm"
           >
-            {{ knowledge.isEmbeddingEnabled ? '已接' : '没接' }}
+            {{ knowledge.isEmbeddingEnabled ? '已启用' : '未启用' }}
           </DtTag>
         </li>
         <li class="effective__row">
@@ -74,7 +74,7 @@ defineProps<{
             :intent="knowledge.isModelEnabled ? 'success' : 'warning'"
             size="sm"
           >
-            {{ knowledge.isModelEnabled ? '已接' : '没接' }}
+            {{ knowledge.isModelEnabled ? '已启用' : '未启用' }}
           </DtTag>
         </li>
         <li class="effective__row">
@@ -92,7 +92,7 @@ defineProps<{
             :intent="knowledge.rerank.isEnabled ? 'success' : 'neutral'"
             size="sm"
           >
-            {{ knowledge.rerank.isEnabled ? '已接' : '没接' }}
+            {{ knowledge.rerank.isEnabled ? '已启用' : '未启用' }}
           </DtTag>
           <!-- ⚠ 没接时把原因摆出来：不摆的话，「质量忽然变了」没有任何线索 -->
           <span class="effective__models">

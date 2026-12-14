@@ -116,7 +116,7 @@ function at(minutes: number): number {
     <DtEmpty
       v-if="props.rows.length === 0"
       title="当前组合暂无折外预测"
-      hint="换一个组合，或先重训模型。"
+      hint="请切换运行组合，或重新训练模型。"
     />
     <template v-else>
       <svg

@@ -56,7 +56,7 @@ async function onSubmit(): Promise<void> {
       v-model="roleId"
       label="角色"
       :options="roles.map((role) => ({ value: role.id, label: role.name }))"
-      hint="改派后该账号的权限立刻按新角色计算"
+      hint="改派后按新角色重新计算有效权限，单独授予账号的直权仍保留。"
     />
     <DtNotice v-if="error" intent="danger">{{ error }}</DtNotice>
 

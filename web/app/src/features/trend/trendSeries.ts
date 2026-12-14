@@ -222,8 +222,8 @@ export function truncationHint(cut: TrendCutEnd, limit: number): string {
   const kept = cut === 'earlier' ? '最近' : '最早'
   const dropped = cut === 'earlier' ? '更早' : '更晚'
   return (
-    `这段时间的数据超过了 ${limit} 条上限，图上只画了${kept}的那一批；` +
-    `${dropped}的那一段没有画出来，把时间范围缩小再查一次才看得到。`
+    `所选时段的记录数超过 ${limit} 条上限，仅显示${kept}的一批记录。` +
+    `如需查看${dropped}的记录，请缩小时间范围后重新查询。`
   )
 }
 

@@ -91,8 +91,8 @@ async function removeRole(role: RoleSummary): Promise<void> {
   // ⚠ 删不成就别问：一个注定被拒的请求换不来任何信息，只换来一条报错
   if (role.user_count > 0) {
     toast.warning(
-      `角色「${role.name}」下还有 ${role.user_count} 个账号，` +
-        '先把它们改派到别的角色才能删这个角色。',
+      `角色「${role.name}」仍关联 ${role.user_count} 个账号。` +
+        '请先将这些账号改派至其他角色，再删除当前角色。',
     )
     return
   }
@@ -117,7 +117,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <AppShell title="角色管理" subtitle="岗位与它持有的权限码">
+  <AppShell title="角色管理" subtitle="角色与权限码配置">
     <template #actions>
       <PermGuard :codes="[PERMISSION_CODES.roleManage]" explain>
         <DtButton
@@ -140,8 +140,8 @@ onMounted(() => {
         :columns="COLUMNS"
         :rows="list.items.value"
         :empty="{
-          title: '还没有角色',
-          hint: '新建一个角色，再给它勾上权限码。',
+          title: '暂无角色',
+          hint: '创建角色后，可为该角色分配权限码。',
         }"
         :loading="list.loading.value"
         :error="list.error.value"

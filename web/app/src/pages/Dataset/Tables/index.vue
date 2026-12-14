@@ -252,7 +252,7 @@ onMounted(() => {
               "
               :title="
                 switches.collectEnabled.value === false
-                  ? '台账采集总开关是关的，这张表不会出新行'
+                  ? '台账采集总开关已关闭，当前台账不会自动生成新记录。'
                   : '尚未取得采集总开关的有效值'
               "
             >

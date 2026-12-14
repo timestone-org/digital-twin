@@ -70,7 +70,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <AppShell title="权限目录" subtitle="全系统权限码的唯一真源（只读）">
+  <AppShell title="权限目录" subtitle="系统权限码及其来源（只读）">
     <!-- h-full + min-h-0 见 AppShell 的契约：main 不滚，高度由页面自己吃满 -->
     <div class="flex h-full min-h-0 flex-col gap-4">
       <!-- 工具条与内容之间取 gap-3：与兄弟页里 DtDataView 工具条到表格的 12px 同距 -->

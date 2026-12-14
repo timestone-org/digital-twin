@@ -476,7 +476,7 @@ describe('点位绑定页签', () => {
       new BizError(41625, 'not configured', 404, 'trace'),
     )
     const wrapper = await openTab()
-    expect(wrapper.text()).toContain('还没下发过')
+    expect(wrapper.text()).toContain('尚未下发')
     expect(wrapper.text()).not.toContain('not configured')
   })
 
@@ -603,7 +603,7 @@ describe('点位绑定页签', () => {
       }),
     )
     const wrapper = await openTab()
-    expect(wrapper.text()).toContain('已落空的绑定')
+    expect(wrapper.text()).toContain('已失效的绑定')
     expect(wrapper.text()).toContain('K99')
   })
 
@@ -616,7 +616,7 @@ describe('点位绑定页签', () => {
     vi.spyOn(opcua, 'listInstances').mockResolvedValue(stopped)
     vi.spyOn(hvac, 'getModelPublication').mockResolvedValue(publication())
     const wrapper = await openTab()
-    expect(wrapper.text()).toContain('这台实例没在运行')
+    expect(wrapper.text()).toContain('OPC UA 实例未运行')
   })
 
   it('立刻下发一次：逐点位摆出写进去的值', async () => {
@@ -670,7 +670,7 @@ describe('点位绑定页签', () => {
       .find((node) => node.text() === '立刻下发一次')
     await button?.trigger('click')
     await flushPromises()
-    expect(wrapper.text()).not.toContain('还没下发过')
+    expect(wrapper.text()).not.toContain('尚未下发')
     const unbind = wrapper
       .findAll('button')
       .find((node) => node.text() === '解绑')
@@ -726,7 +726,7 @@ describe('点位绑定页签', () => {
     )
     vi.spyOn(hvac, 'getModelPublication').mockResolvedValue(publication())
     const wrapper = await openTab()
-    expect(wrapper.text()).toContain('还没有训练成功')
+    expect(wrapper.text()).toContain('尚未训练成功')
     const button = wrapper
       .findAll('button')
       .find((node) => node.text() === '立刻下发一次')

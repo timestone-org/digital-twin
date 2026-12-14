@@ -100,14 +100,14 @@ const outcome = computed(() => OUTCOME_TEXT[result.value.outcome])
     icon="route"
     @click="openDialog"
   >
-    试一条路径
+    路由匹配测试
   </DtButton>
 
   <DtModal
     v-model="open"
-    title="试一条路径"
+    title="路由匹配测试"
     width="32rem"
-    description="排序错了就是直接 403，而排序错误只看这张表是看不出来的"
+    description="根据请求方法和路径模拟匹配过程，检查规则优先级和当前账号的访问权限。"
   >
     <div class="flex flex-col gap-4">
       <!-- ⚠ 顶对齐而非 items-end：只有「路径」带 hint，按底边对齐会把它整列顶高一行 -->
@@ -124,7 +124,7 @@ const outcome = computed(() => OUTCOME_TEXT[result.value.outcome])
           v-model="path"
           class="min-w-[16rem] flex-1"
           label="路径"
-          hint="query 与末尾斜杠会被忽略，与服务端同口径"
+          hint="匹配时忽略查询参数和末尾斜杠，与服务端规则一致。"
         />
       </div>
 
@@ -146,13 +146,13 @@ const outcome = computed(() => OUTCOME_TEXT[result.value.outcome])
           </span>
         </template>
         <span v-else class="text-text-disabled">
-          受管前缀上没有任何规则命中，按 fail-closed 拒绝
+          受管路径未匹配到启用的规则，请求将被拒绝。
         </span>
       </div>
 
       <DtNotice intent="warning" icon="alert-triangle">
-        按你当前持有的 {{ auth.permissions.size }} 个权限码预演；
-        真正的判定在服务端。
+        本次测试使用当前账号的 {{ auth.permissions.size }} 个权限码，
+        实际访问权限以服务端判定为准。
       </DtNotice>
     </div>
 

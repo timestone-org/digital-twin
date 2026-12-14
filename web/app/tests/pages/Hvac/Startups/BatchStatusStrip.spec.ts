@@ -96,7 +96,7 @@ function rebuildButton(wrapper: ReturnType<typeof render>) {
 describe('BatchStatusStrip', () => {
   it('还没抽取过时区间控件照样在，按键写成「开始抽取」', () => {
     const wrapper = render({ batch: null })
-    expect(wrapper.text()).toContain('还没有抽取过')
+    expect(wrapper.text()).toContain('暂无开机事件抽取记录')
     expect(wrapper.findAll('input[type="datetime-local"]')).toHaveLength(2)
     expect(rebuildButton(wrapper)?.text()).toBe('开始抽取')
   })

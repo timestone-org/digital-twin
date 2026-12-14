@@ -67,6 +67,6 @@ describe('取数方式', () => {
     // 后端加了一档而前端还没跟上，是这条分支唯一的来路
     const unknown = table({ collect_mode: 'stream' as DatasetCollectMode })
     expect(collectSummary(unknown).label).toBe('stream')
-    expect(collectSummary(unknown).hint).toContain('还不认识')
+    expect(collectSummary(unknown).hint).toContain('暂不支持')
   })
 })

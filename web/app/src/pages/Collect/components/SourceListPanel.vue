@@ -107,7 +107,7 @@ const hasPages = computed(() => (props.total ?? 0) > (props.size ?? 100))
         <DtEmpty
           v-else-if="sources.length === 0"
           icon="server"
-          :title="isFiltered ? '没有匹配的数据源' : '还没有数据源'"
+          :title="isFiltered ? '没有匹配的数据源' : '暂无数据源'"
           :hint="isFiltered ? '请调整搜索关键词。' : emptyHint"
         >
           <PermGuard :codes="[PERMISSION_CODES.collectManage]">

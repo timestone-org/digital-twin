@@ -79,8 +79,8 @@ const emptyState = computed(() =>
     subject: '账号',
     keyword: filters.value.q,
     blank: {
-      title: '还没有账号',
-      hint: '新建一个账号，并给它派一个角色。',
+      title: '暂无账号',
+      hint: '创建账号时，请为账号分配角色。',
     },
   }),
 )
@@ -195,7 +195,7 @@ onMounted(async () => {
           新建用户
         </DtButton>
         <template #fallback>
-          <DtTag size="sm">建号需用户管理和授权权限</DtTag>
+          <DtTag size="sm">创建账号需要用户管理和授权权限</DtTag>
         </template>
       </PermGuard>
     </template>

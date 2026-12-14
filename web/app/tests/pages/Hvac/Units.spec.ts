@@ -308,7 +308,7 @@ describe('空调台账页', () => {
       total: 201,
     })
     const wrapper = await render(['ac:view'])
-    expect(wrapper.text()).toContain('只列出前 200 个')
+    expect(wrapper.text()).toContain('列表仅显示前 200 个')
   })
 
   it('搜索要等打字停下来才发请求', async () => {
@@ -365,7 +365,7 @@ describe('两种空态', () => {
     })
     const wrapper = await render(['ac:view'])
 
-    expect(wrapper.text()).toContain('还没有空调')
+    expect(wrapper.text()).toContain('暂无空调')
   })
 
   it('⚠ 筛出来是空的时候不许说「先去建车间」：车间早就建好了', async () => {

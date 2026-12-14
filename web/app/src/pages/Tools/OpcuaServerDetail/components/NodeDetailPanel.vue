@@ -154,8 +154,8 @@ async function write(): Promise<void> {
   const ok = await confirm.ask({
     title: '写入节点值',
     message:
-      `「${node.browse_name}」的值会立刻变成 ${displayValue(value)}，` +
-      '正在读它的上位机下一次采样就会拿到新值。',
+      `确认后，节点「${node.browse_name}」的值将立即更新为 ${displayValue(value)}。` +
+      '已连接的上位机将在下次采样时读取更新后的值。',
     confirmText: '写入',
     danger: true,
   })
@@ -271,7 +271,7 @@ async function write(): Promise<void> {
         intent="info"
         icon="alert-circle"
       >
-        实例未运行，这里显示的是库里的初值。实例的节点值不落库，重启后回到初值。
+        实例未运行，当前显示已保存的初始值。运行期间的节点值不持久保存，重启后将恢复为初始值。
       </DtNotice>
     </section>
 
@@ -296,7 +296,7 @@ async function write(): Promise<void> {
       </section>
     </PermGuard>
     <DtNotice v-else-if="isVariableLike" intent="info" icon="alert-circle">
-      该节点的访问级别不含「可写」，上位机与这里都只能读。
+      当前节点为只读，上位机和管理页面均无法写入。
     </DtNotice>
 
     <dl class="m-0 grid grid-cols-2 gap-x-4 gap-y-3 text-xs xl:grid-cols-3">

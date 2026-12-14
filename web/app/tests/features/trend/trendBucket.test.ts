@@ -184,7 +184,7 @@ describe('触顶那一句', () => {
   it('说清缺的是更晚那一段，也说清用的是多粗的格子', () => {
     const hint = bucketTruncationHint(chooseTrendBucket(24 * HOUR))
     expect(hint).toContain('10 分钟')
-    expect(hint).toContain('更晚')
+    expect(hint).toContain('后续记录')
     expect(hint).not.toContain('更早')
   })
 })

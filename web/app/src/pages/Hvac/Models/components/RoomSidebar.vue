@@ -70,7 +70,7 @@ const isSelectedHidden = computed(
     <DtEmpty
       v-if="props.entries.length === 0"
       icon="building"
-      title="还没有配置房间"
+      title="暂未配置房间"
     />
 
     <nav

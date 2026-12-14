@@ -45,7 +45,7 @@ const emit = defineEmits<{
         <DtHelpTip
           v-if="props.units.length >= COUPLED_FROM"
           label="热耦合"
-          text="这几台空调共处一个房间，开停会互相影响，后续预测按房间整体算。"
+          text="同一房间内的空调运行状态会相互影响，系统按房间整体工况进行预测。"
         />
       </div>
     </template>
@@ -84,7 +84,7 @@ const emit = defineEmits<{
       />
     </div>
     <p v-else class="room-group__empty">
-      这个房间还没有空调。到「空调台账」建档时选这个房间，或把别处的空调改派过来。
+      当前房间暂无空调。请在「空调台账」中添加空调，或将其他房间的空调改派至此。
     </p>
   </DtCard>
 </template>

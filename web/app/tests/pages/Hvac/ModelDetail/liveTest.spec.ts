@@ -198,7 +198,7 @@ describe('取数出问题', () => {
       new BizError(51601, '外部数据源不可用', 503, 't'),
     )
     await open()
-    expect(bodyText()).toContain('这里不会拿旧数据顶上')
+    expect(bodyText()).toContain('不会使用历史读数替代实时数据')
     expect(bodyText()).not.toContain('24.1')
     expect(hvac.recommendWithAcModel).not.toHaveBeenCalled()
   })
@@ -251,7 +251,7 @@ describe('取数出问题', () => {
   it('E2 房间没绑机组：终止，footer 只剩关闭', async () => {
     vi.mocked(hvac.getRoomLiveReadings).mockResolvedValue(liveReadings([]))
     await open()
-    expect(bodyText()).toContain('还没有绑定空调机组')
+    expect(bodyText()).toContain('当前房间未绑定空调')
     expect(bodyText()).not.toContain('重新取数并推荐')
     expect(hvac.recommendWithAcModel).not.toHaveBeenCalled()
   })
@@ -293,7 +293,7 @@ describe('读数有问题', () => {
       ]),
     )
     await open()
-    expect(bodyText()).toContain('没有任何读数')
+    expect(bodyText()).toContain('分钟内无读数')
     expect(hvac.recommendWithAcModel).not.toHaveBeenCalled()
     await click('仍要按未知条件试算')
     expect(hvac.recommendWithAcModel).toHaveBeenCalledWith('m1', {
@@ -348,7 +348,7 @@ describe('推荐出问题', () => {
       new BizError(41620, '机组都不在训练时的清单里', 422, 't'),
     )
     const wrapper = await open()
-    expect(bodyText()).toContain('模型工件里没有这些机组')
+    expect(bodyText()).toContain('当前模型版本未包含所选空调')
     await click('去重训')
     expect(wrapper.emitted('retrain')).toHaveLength(1)
   })
@@ -360,7 +360,7 @@ describe('推荐出问题', () => {
       new BizError(41620, '机组都不在训练时的清单里', 422, 't'),
     )
     await open()
-    expect(bodyText()).toContain('模型工件里没有这些机组')
+    expect(bodyText()).toContain('当前模型版本未包含所选空调')
     expect(bodyText()).not.toContain('去重训')
   })
 
@@ -382,7 +382,7 @@ describe('模型自身的状态', () => {
 
   it('M2 上次重训失败：说清用的是更早那一次', async () => {
     await open({ status: 'failed', error: '炸了' })
-    expect(bodyText()).toContain('更早那一次成功训练的工件')
+    expect(bodyText()).toContain('此前成功训练的模型版本')
   })
 })
 

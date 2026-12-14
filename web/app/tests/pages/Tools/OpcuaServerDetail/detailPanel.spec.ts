@@ -138,12 +138,12 @@ describe('先看值', () => {
   it('⚠ 实例没跑时说清这是库里的初值，且节点值不落库', async () => {
     const text = (await panel({}, { is_live: false })).text()
     expect(text).toContain('实例未运行')
-    expect(text).toContain('库里的初值')
-    expect(text).toContain('重启后回到初值')
+    expect(text).toContain('已保存的初始值')
+    expect(text).toContain('重启后将恢复为初始值')
   })
 
   it('实例在跑时不出那条提示', async () => {
-    expect((await panel()).text()).not.toContain('库里的初值')
+    expect((await panel()).text()).not.toContain('已保存的初始值')
   })
 
   it('取值失败时把后端的话原样摆在值的位置，而不是显示一个假的「—」', async () => {
@@ -249,13 +249,13 @@ describe('写值', () => {
   it('⚠ 访问级别不含可写时整个写值区不出现，并说明原因', async () => {
     const wrapper = await panel({ access_level: 1 })
     expect(wrapper.find('input[aria-label="要写入的值"]').exists()).toBe(false)
-    expect(wrapper.text()).toContain('不含「可写」')
+    expect(wrapper.text()).toContain('当前节点为只读')
   })
 
   it('对象节点没有值可写，也不提「不可写」这种无关的话', async () => {
     const wrapper = await panel({ node_class: 'object', access_level: 0 })
     expect(wrapper.find('input[aria-label="要写入的值"]').exists()).toBe(false)
-    expect(wrapper.text()).not.toContain('不含「可写」')
+    expect(wrapper.text()).not.toContain('当前节点为只读')
   })
 
   it('⚠ 换节点时清掉上一个节点的草稿，A 的输入不许被写进 B', async () => {

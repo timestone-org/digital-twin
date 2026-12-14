@@ -89,8 +89,9 @@ async function copy(text: string, what: string): Promise<void> {
           class="m-0 overflow-x-auto rounded bg-surface-sunken p-2 font-mono text-2xs"
           >{{ usage }}</pre>
         <p class="m-0 mt-2 text-text-disabled">
-          普通 API 集成建议放在对方服务端。iframe 嵌入可把它放进首航 URL；HTTP
-          下密钥会明文传输，永久密钥泄漏后只能吊销收回。
+          建议在接入系统的服务端保管 API 密钥。使用 iframe
+          嵌入页面时，可通过首次访问的 URL 传入密钥。使用 HTTP
+          时密钥将以明文传输。永久密钥不会自动过期，泄露后请立即吊销。
         </p>
       </div>
     </div>

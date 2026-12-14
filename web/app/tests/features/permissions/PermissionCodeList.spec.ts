@@ -106,6 +106,6 @@ describe('PermissionCodeList', () => {
 
   it('空集合给一句话，不是一片留白', () => {
     const wrapper = render([])
-    expect(wrapper.text()).toContain('只能访问免码路由')
+    expect(wrapper.text()).toContain('仅可访问无需权限码的路由')
   })
 })

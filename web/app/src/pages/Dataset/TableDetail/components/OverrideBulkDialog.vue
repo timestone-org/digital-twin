@@ -60,8 +60,8 @@ const chosen = computed(() =>
 
 const rangeHint = computed(() =>
   since.value === '' && until.value === ''
-    ? '两端都留空 = 不限时间，这张台账上这几列的全部人工修正都会被撤销。'
-    : '只撤这段时间里的修正；两端都留空才是不限。',
+    ? '未指定起止时间，将撤销所选列在全部时间范围内的人工修正。'
+    : '仅撤销指定时段内的人工修正。起止时间均留空时，范围为全部历史记录。',
 )
 
 watch(
@@ -89,7 +89,7 @@ function boundOf(value: string): string | undefined {
 }
 
 function problemOf(): string | null {
-  if (chosen.value.length === 0) return '至少选一列'
+  if (chosen.value.length === 0) return '请至少选择一列'
   if (isRangeInverted(since.value, until.value)) {
     return '起始时间晚于结束时间'
   }
@@ -121,17 +121,17 @@ async function onSubmit(): Promise<void> {
   <DtModal
     :model-value="props.modelValue"
     title="批量撤销人工修正"
-    description="所选列在这段时间里的修正全部撤掉，这些格回落到自动采集值"
+    description="撤销所选列在指定时段内的全部人工修正，恢复自动采集值。"
     width="36rem"
     @update:model-value="emit('update:modelValue', $event)"
   >
     <div class="flex flex-col gap-4 text-sm">
       <p class="text-xs leading-5 text-text-secondary">
-        撤销后这些格显示的数字可能与现在不同；那些周期若本来就没采到数据，格子会变空。数据迁移带进来的修正也在其中，会一并撤销。
+        撤销后将恢复原始采集值。未采集到数据的单元格将留空。通过数据迁移导入的人工修正也会一并撤销。
       </p>
 
       <div v-if="candidates.length === 0" class="text-xs text-text-disabled">
-        这张台账没有点位汇总列，也就不会有人工修正可撤。
+        当前台账未配置点位汇总列，无可撤销的人工修正。
       </div>
 
       <div v-else class="flex flex-col gap-1.5">
@@ -161,22 +161,22 @@ async function onSubmit(): Promise<void> {
         :intent="receipt.is_truncated ? 'warning' : 'info'"
       >
         <span v-if="receipt.cleared_cells === 0">
-          这个范围里没有可撤销的人工修正，一格都没动。
+          所选范围内无可撤销的人工修正，未修改任何数据。
         </span>
         <span v-else>
           已撤销 {{ receipt.cleared_rows }} 行、{{
             receipt.cleared_cells
           }}
           格人工修正<template v-if="receipt.recomputed > 0">
-            ，顺带重算 {{ receipt.recomputed }} 行公式</template
+            ，同步重算 {{ receipt.recomputed }} 行公式</template
           ><template v-if="receipt.failed > 0">
-            ，其中 {{ receipt.failed }} 行求值出错</template
+            ，其中 {{ receipt.failed }} 行公式计算失败</template
           >。
         </span>
         <span v-if="receipt.is_truncated">
           单次最多处理
           {{ receipt.limit }}
-          行，本次只撤了最早的那一批，还有没撤完的——缩小时间范围再撤一次。
+          行。本次已按时间顺序处理最早的一批记录，仍有未处理的修正。请缩小时间范围后继续撤销。
         </span>
       </DtNotice>
     </div>

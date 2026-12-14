@@ -206,7 +206,7 @@ async function submit(): Promise<void> {
       </DtNotice>
       <p class="m-0 text-sm text-text-secondary">
         粘贴接口 JSON
-        响应样例，选择需要采集的字段。一个响应可解析多个点位；每个点位均可用于实时展示、历史归档与业务绑定。
+        响应样例并选择采集字段。可从同一响应中创建多个点位，供实时展示、历史归档和业务绑定使用。
       </p>
       <DtTextarea
         v-model="sample"
@@ -245,7 +245,7 @@ async function submit(): Promise<void> {
       <DtEmpty
         v-if="rows.length === 0 && !parseError"
         size="inline"
-        title="解析后在这里选择字段；数组使用下标，键名中的 / 与 ~ 会自动转义。"
+        title="解析后请选择字段。数组按下标定位，键名中的 / 和 ~ 将自动转义。"
       />
       <HttpPointMappingTable
         v-if="hasRows"

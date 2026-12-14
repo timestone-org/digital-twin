@@ -468,7 +468,7 @@ describe('闸 3：三颗写动作各挂各的码', () => {
 
   it('一列都没有时指路去列配置，并把录入按钮禁掉', async () => {
     const wrapper = await render(['dataset:view', 'dataset:record:write'], [])
-    expect(wrapper.text()).toContain('还没有列')
+    expect(wrapper.text()).toContain('尚未配置数据列')
     expect(button(wrapper, '录入数据')?.attributes('disabled')).toBeDefined()
   })
 })
@@ -570,8 +570,8 @@ describe('撤销单格修正', () => {
     await wrapper.find('[aria-label="撤销人工修正：用电量"]').trigger('click')
     await flushPromises()
     const asked = confirmSpy.mock.calls[0]?.[0].message ?? ''
-    expect(asked).toContain('可能与现在不同')
-    expect(asked).toContain('会变成空')
+    expect(asked).toContain('显示结果可能变化')
+    expect(asked).toContain('单元格将留空')
     expect(asked).not.toContain('12')
   })
 
@@ -595,7 +595,7 @@ describe('撤销单格修正', () => {
     const wrapper = await render(['dataset:view', 'dataset:override'])
     await wrapper.find('[aria-label="撤销人工修正：用电量"]').trigger('click')
     await flushPromises()
-    expect(toastInfo).toHaveBeenCalledWith('这一格已经没有人工修正了')
+    expect(toastInfo).toHaveBeenCalledWith('当前单元格已无人工修正记录')
     expect(toastError).not.toHaveBeenCalled()
   })
 })

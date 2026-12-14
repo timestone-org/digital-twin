@@ -269,7 +269,7 @@ describe('停用', () => {
   it('⚠ 先说清停用不是「藏起来」：引用它的表会连录入带重算一起报错', async () => {
     const wrapper = await renderWithHosts(MANAGE)
     await click(wrapper, '停用公式')
-    expect(document.body.textContent).toContain('解析期失败')
+    expect(document.body.textContent).toContain('无法解析')
     expect(document.body.textContent).toContain('录入')
   })
 
@@ -319,7 +319,7 @@ describe('恢复出厂口径', () => {
   it('⚠ 确认框明写「启用开关不动」——恢复的是口径，不是开关', async () => {
     const wrapper = await renderWithHosts(MANAGE)
     await click(wrapper, '恢复出厂口径')
-    expect(document.body.textContent).toContain('启用开关不动')
+    expect(document.body.textContent).toContain('启用状态保持不变')
   })
 
   it('确认之后调恢复端点，且提示引用它的列要重算', async () => {
@@ -327,7 +327,7 @@ describe('恢复出厂口径', () => {
     await click(wrapper, '恢复出厂口径')
     await clickInConfirm('恢复')
     expect(formulas.restoreDatasetFormula).toHaveBeenCalledWith('f1')
-    expect(document.body.textContent).toContain('需重算')
+    expect(document.body.textContent).toContain('请重算')
   })
 })
 
@@ -351,7 +351,7 @@ describe('删除', () => {
     ])
     const wrapper = await renderWithHosts(MANAGE)
     await click(wrapper, '删除公式')
-    expect(document.body.textContent).toContain('没有强制删除的出口')
+    expect(document.body.textContent).toContain('不支持强制删除公式')
   })
 
   it('⚠ 被 409 拦下时同样把原因留在页面上', async () => {

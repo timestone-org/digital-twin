@@ -79,8 +79,8 @@ function askRemove(
   const head = `将删除列「${column.name}」。`
   const isBlocked = referenced !== null && referenced.length > 0
   const tail = isBlocked
-    ? `${nameThem(deps.columns.value, referenced ?? [])} 的公式引用着它，删掉之后这几列会算不出数，要你逐条改过来。`
-    : '这一列已经录进去的值仍留在库里，但不再展示、也不再参与计算。'
+    ? `以下列的公式引用了当前列，删除后将无法正常计算。请逐项修改引用关系。${nameThem(deps.columns.value, referenced ?? [])}`
+    : '已录入的值将保留，但不再显示或参与计算。'
   return deps.confirm.ask({
     title: '删除列',
     message: `${head}${tail}`,

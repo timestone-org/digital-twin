@@ -60,7 +60,7 @@ watch(
       :loading="isLoading && !selected"
       :error="error"
       :empty="!selected"
-      empty-title="还没有供应商"
+      empty-title="暂无供应商"
       :empty-hint="canManage ? '新建供应商后，即可登记模型和分配用途。' : ''"
       empty-icon="server"
       @retry="emit('retry')"

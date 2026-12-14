@@ -12,12 +12,12 @@ const ORIGIN = {
   builtin: {
     label: '内置',
     intent: 'primary',
-    hint: '种子维护，每次同步都会覆盖回去',
+    hint: '该权限码由系统维护，同步时恢复为内置定义。',
   },
   custom: {
     label: '自建',
     intent: 'neutral',
-    hint: '运行时新建的码不会被任何端点或路由规则消费',
+    hint: '自建权限码不会自动关联服务端接口或路由规则。',
   },
 } as const
 

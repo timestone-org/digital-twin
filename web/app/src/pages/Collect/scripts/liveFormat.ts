@@ -111,7 +111,7 @@ export function formatSample(
   if (sample.state === 'error') {
     return {
       text: '—',
-      badge: '取不到',
+      badge: '读取失败',
       intent: 'danger',
       at: '',
       reason: sample.errorMessage,

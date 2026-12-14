@@ -144,7 +144,7 @@ describe('打开即铺好现值', () => {
   it('表里有点位汇总列时先把「填了会记为人工修正」说在前面', async () => {
     await open(record())
     expect(document.body.textContent).toContain('人工修正')
-    expect(document.body.textContent).toContain('没动过的格子不会提交')
+    expect(document.body.textContent).toContain('未修改的单元格不会提交')
   })
 })
 
@@ -192,7 +192,7 @@ describe('提交', () => {
     await open(record({ source: 'collect' }))
     const field = document.querySelector<HTMLInputElement>('.dt-datetime__el')
     expect(field?.disabled).toBe(true)
-    expect(document.body.textContent).toContain('采集行的数据时间由桶决定')
+    expect(document.body.textContent).toContain('采集记录的时间由汇总周期确定')
   })
 
   it('人工录入的行仍可改数据时间', async () => {
@@ -214,7 +214,7 @@ describe('提交', () => {
     const wrapper = await open(null)
     await save()
     expect(dataset.createDatasetRecord).not.toHaveBeenCalled()
-    expect(document.body.textContent).toContain('至少填一格')
+    expect(document.body.textContent).toContain('请至少填写一个单元格')
     expect(wrapper.emitted('update:modelValue')).toBeUndefined()
   })
 

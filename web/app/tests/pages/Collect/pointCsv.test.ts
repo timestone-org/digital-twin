@@ -62,7 +62,7 @@ describe('表头', () => {
   })
 
   it('只有表头时说「没有数据行」，不当成成功导入 0 条', () => {
-    expect(parsePointCsv(HEADER).fatal).toBe('文件里只有表头，没有数据行')
+    expect(parsePointCsv(HEADER).fatal).toBe('文件仅包含表头，未找到数据行')
   })
 
   it('空文件说空文件', () => {

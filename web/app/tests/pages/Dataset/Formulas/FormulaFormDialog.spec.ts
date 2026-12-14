@@ -262,7 +262,7 @@ describe('建 / 改库公式弹窗', () => {
     await type(textareas()[0], '{电耗} * 0.13')
     await save()
     const message = String(wrapper.emitted('saved')?.[0]?.[0])
-    expect(message).toContain('2 个台账列')
+    expect(message).toContain('张台账中的 2 列')
     expect(message).toContain('重算')
   })
 
@@ -288,7 +288,7 @@ describe('建 / 改库公式弹窗', () => {
     const wrapper = await open(null)
     await fillNew()
     await save()
-    expect(document.body.textContent).toContain('这个标识已被占用')
+    expect(document.body.textContent).toContain('该公式标识已被占用')
     expect(wrapper.emitted('update:modelValue')).toBeUndefined()
   })
 
@@ -327,7 +327,7 @@ describe('建 / 改库公式弹窗', () => {
     await type(inputs()[2], '窗口')
     await save()
     expect(document.body.textContent).toContain('时间窗必须是字符串字面量')
-    expect(document.body.textContent).toContain('多半是某个取值形参没填默认值')
+    expect(document.body.textContent).toContain('检查相应取值参数的默认值')
   })
 
   it('没有取值形参时不摆那句提示——它只会添乱', async () => {
@@ -342,9 +342,7 @@ describe('建 / 改库公式弹窗', () => {
     await open(null)
     await fillNew()
     await save()
-    expect(document.body.textContent).not.toContain(
-      '多半是某个取值形参没填默认值',
-    )
+    expect(document.body.textContent).not.toContain('检查相应取值参数的默认值')
   })
 
   it('保存会破坏已有调用时，列出每一处并保留输入', async () => {

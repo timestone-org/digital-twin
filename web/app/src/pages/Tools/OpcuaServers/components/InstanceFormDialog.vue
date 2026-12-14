@@ -266,7 +266,7 @@ function submit(): void {
 
       <template v-if="!isEdit">
         <DtNotice v-if="pool.error.value" intent="danger" icon="alert-triangle">
-          取不到端口池：{{ pool.error.value }}
+          端口池加载失败。{{ pool.error.value }}
         </DtNotice>
         <DtNotice
           v-else-if="isPoolExhausted"
@@ -274,8 +274,8 @@ function submit(): void {
           icon="alert-triangle"
         >
           端口池已用尽（{{ poolInfo?.used }} /
-          {{ poolInfo?.total }}），建不了新实例。
-          扩池是部署期的事——容器的端口段映射要跟着一起改。
+          {{ poolInfo?.total }}），无法创建新实例。
+          如需扩展端口池，请同步调整部署配置和容器端口映射。
         </DtNotice>
 
         <DtField

@@ -190,7 +190,7 @@ describe('第三层：样本数标记', () => {
     expect(marked.exists()).toBe(true)
     expect(marked.classes()).toContain('decoration-dotted')
     expect(wrapper.findComponent(DtTooltip).props('content')).toContain(
-      '一条样本都没采到',
+      '本周期未采集到样本',
     )
   })
 

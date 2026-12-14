@@ -122,15 +122,13 @@ onUnmounted(() => raced.cancel())
   <!-- 开合交给 details 原生管：把 :open 绑到会在 @toggle 里自我翻转的 ref 上
        会 toggle → 改 state → 改 :open → 再 toggle，直接自激成死循环 -->
   <details class="text-2xs">
-    <summary class="cursor-pointer text-text-disabled">
-      试算（填几个样例值看算出什么）
-    </summary>
+    <summary class="cursor-pointer text-text-disabled">公式试算</summary>
     <div class="mt-2 flex flex-col gap-2">
       <p v-if="!props.ready" class="text-text-disabled">
         公式校验通过之后才能试算。
       </p>
       <p v-else-if="fields.length === 0" class="text-text-disabled">
-        这条公式没有引用本表的列，填不了样例值，直接试算即可。
+        当前公式未引用本表列，无需输入样例值，可直接试算。
       </p>
       <div v-else class="flex flex-wrap gap-2">
         <label
@@ -161,7 +159,7 @@ onUnmounted(() => raced.cancel())
       <p v-if="failure" class="text-state-danger">{{ failure }}</p>
       <div v-else-if="shown" class="flex flex-col gap-1">
         <p v-if="!shown.is_ok" class="text-state-danger">
-          {{ shown.error ?? '这条公式算不出来' }}
+          {{ shown.error ?? '公式计算失败' }}
         </p>
         <template v-else>
           <p class="text-text-secondary">
@@ -171,7 +169,9 @@ onUnmounted(() => raced.cancel())
             }}</span>
           </p>
           <p v-if="missing.length > 0" class="text-state-warning">
-            这些列没填值，结果被传染成空：{{ missing.map(nameOf).join('、') }}
+            以下列缺少输入值，导致试算结果为空：{{
+              missing.map(nameOf).join('、')
+            }}
           </p>
           <p v-if="shown.should_suggest_sum" class="text-text-disabled">
             加法遇到缺失就整条为空；想跳过缺失可以改用 SUM(…)。

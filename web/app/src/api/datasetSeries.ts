@@ -149,7 +149,7 @@ async function groupByTable(
       //   或者这个账号看不到它——挑一个说出来，用户就会照着那一个方向去查
       found.set(one.fieldKey, {
         state: 'error',
-        message: `台账清单里没有编码 ${one.code}，解不出这条绑定指向的表`,
+        message: `未找到编码为 ${one.code} 的台账，无法解析绑定。`,
       })
       continue
     }
@@ -227,7 +227,7 @@ async function readTableIds(): Promise<ReadonlyMap<string, string>> {
   if (page.total > page.items.length) {
     throw new DataSourceError(
       'invalid-query',
-      `台账超过一页（共 ${page.total} 张，只拉得到 ${page.items.length} 张），解不出这张表`,
+      `台账列表未加载完整（共 ${page.total} 张，已加载 ${page.items.length} 张），无法确定绑定的目标台账。`,
     )
   }
   return new Map(page.items.map((table) => [table.code, table.id]))

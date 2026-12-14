@@ -56,7 +56,7 @@ const isOffline = computed(() => props.source.runtime.state !== 'online')
 const hasSelection = computed(() => tree.selectedCount.value > 0)
 const takenErrorMessage = computed(
   () =>
-    `已建点位清单没取到（${takenError.value ?? ''}），「已建」标记与编码查重这会儿都不可靠，先不让导入。`,
+    `已有点位列表加载失败（${takenError.value ?? ''}），无法准确标记已建点位或检查重复编码，导入功能暂不可用。`,
 )
 
 /**
@@ -74,16 +74,14 @@ async function toggle(address: string): Promise<void> {
   }
   if (!outcome.isWhole) {
     toast.warning(
-      '这个节点下的地址空间达到本次浏览数量或时间预算，还没走完——已勾上' +
-        '读回来的点位，其余可点击「加载更多点位」继续浏览。',
+      '当前节点的浏览结果已达到数量或时间上限。已选中' +
+        '本次返回的点位，可点击「加载更多点位」继续浏览。',
     )
     return
   }
   if (outcome.changed > 0) return
   toast.info(
-    outcome.total === 0
-      ? '这个节点下面没有可选的点位'
-      : '这个节点下面的点位都已经建过了',
+    outcome.total === 0 ? '当前节点下无可选点位' : '当前节点下的点位均已创建',
   )
 }
 
@@ -151,7 +149,7 @@ async function doImport(items: CollectPointItemInput[]): Promise<void> {
       toast.error(`第 ${failure.batch} 批没进去：${failure.message}`)
     }
     if (outcome.unverified > 0) {
-      toast.warning(`${outcome.unverified} 条寻址串这次没能到现场确认`)
+      toast.warning(`${outcome.unverified} 条寻址串尚未经现场验证`)
     }
   } catch (caught) {
     toast.error(describeError(caught))
@@ -211,7 +209,7 @@ onMounted(() => {
       <PageWarning
         v-if="isOffline"
         title="地址空间暂不可用"
-        message="这个数据源当前不在采集，可能无法读取地址空间。空树不代表设备没有点位。"
+        message="当前数据源未在采集，可能无法读取地址空间。请先确认连接状态，再核对设备点位。"
       />
 
       <DtNotice v-if="takenError" intent="danger" icon="alert-triangle">
@@ -240,7 +238,7 @@ onMounted(() => {
             tree.nextToken.value === null
           "
           empty-title="未发现可浏览节点"
-          empty-hint="设备没连上时这里一定是空的，先点「连接」并做一次连通性测试。"
+          empty-hint="请先连接设备并执行连通性测试，再浏览地址空间。"
           @retry="tree.loadRoot"
         >
           <BrowseTreeViewport

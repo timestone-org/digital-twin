@@ -161,7 +161,7 @@ const lastStatus = computed(() => {
 })
 const lastSince = computed(() => {
   const at = state.value.saved.value?.last_published_at
-  return at ? formatSince(at) : '还没下发过'
+  return at ? formatSince(at) : '尚未下发'
 })
 /** 选中实例此刻在不在跑——不在跑时写值会整条失败。 */
 const isInstanceStopped = computed(() => {
@@ -188,7 +188,7 @@ const confirm = useConfirm()
 async function unbind(): Promise<void> {
   const agreed = await confirm.ask({
     title: '解绑点位',
-    message: '解绑后不再自动下发，点位上此刻的值不会被清除。',
+    message: '解绑后将停止自动下发，点位当前值保持不变。',
     confirmText: '解绑',
     danger: true,
   })
@@ -209,7 +209,7 @@ async function publishNow(): Promise<void> {
       v-if="hasStartup(mode) && !state.hasArtifact.value"
       intent="warning"
     >
-      开机模型还没有训练成功，开机点位将收到「无预测」占位值。
+      开机模型尚未训练成功，开机点位将收到「无预测」占位值。
     </DtNotice>
     <DtNotice
       v-if="!state.isPublicationConfirmed.value && !state.isLoading.value"
@@ -263,7 +263,7 @@ async function publishNow(): Promise<void> {
     </section>
 
     <DtNotice v-if="isInstanceStopped" intent="warning" icon="alert-triangle">
-      这台实例没在运行，下发会整条失败——先在「OPC UA 服务端」把它起起来。
+      OPC UA 实例未运行，自动下发将失败。请先在「OPC UA 服务端」启动该实例。
     </DtNotice>
     <DtNotice v-if="state.saved.value?.last_error" intent="danger">
       {{ state.saved.value.last_error }}
@@ -295,7 +295,7 @@ async function publishNow(): Promise<void> {
         v-if="hasStartup(mode) && hasShutdown(mode) && total === 0"
         intent="warning"
       >
-        这个模型没有开机服务组合，仍可单独绑定全停至失标时长。
+        当前模型未配置开机服务组合，可单独绑定全停至失标时长。
       </DtNotice>
 
       <p class="m-0 text-xs text-text-secondary">
@@ -347,9 +347,9 @@ async function publishNow(): Promise<void> {
       class="flex flex-col gap-1 rounded-lg border border-border-subtle bg-surface-raised p-4"
     >
       <span class="text-xs text-state-warning">
-        已落空的绑定
+        已失效的绑定
         <span class="ml-1 text-2xs font-normal text-text-disabled">
-          模型改过服务组合，这些键已不在其中；保存一次即可清掉
+          以下绑定已不属于当前服务组合，保存时将移除。
         </span>
       </span>
       <span

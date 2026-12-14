@@ -155,7 +155,9 @@ describe('编码逐条判合法', () => {
 
   it('⚠ 与库里已有的撞码也要拦：后端一批原子，一条 409 是整批被拒', () => {
     const found = codeProblems([draft('temp')], new Set(['temp']))
-    expect(found.get('ns=2;s=A.Temp')).toContain('已经有点位用了')
+    expect(found.get('ns=2;s=A.Temp')).toContain(
+      '已被当前数据源中的其他点位使用',
+    )
   })
 
   it('两头的空白不算数，按去空白后的编码判', () => {

@@ -59,6 +59,6 @@ export function collectSummary(table: DatasetTableSummary): CollectSummary {
   }
   return {
     label: table.collect_mode,
-    hint: '这个取数方式本界面还不认识，按后端的取值原样显示。',
+    hint: '暂不支持该取数方式，当前显示服务端返回的原始值。',
   }
 }

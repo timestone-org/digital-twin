@@ -63,8 +63,8 @@ const emptyState = computed(() =>
     subject: '规则',
     keyword: keyword.value,
     blank: {
-      title: '还没有路由规则',
-      hint: '规则决定边缘按什么顺序判定一条请求该不该放行。',
+      title: '暂无路由规则',
+      hint: '路由规则用于确定网关检查请求权限的顺序和条件。',
     },
   }),
 )
@@ -95,7 +95,7 @@ async function afterWrite(message: string): Promise<void> {
 async function removeRule(rule: RouteRule): Promise<void> {
   const ok = await confirm.ask({
     title: '删除路由规则',
-    message: `删除「${rule.http_method} ${rule.path_pattern}」后，该路径会落到更宽的规则上，没有更宽的则直接被拒。这会立即改变全系统的鉴权结果。`,
+    message: `删除「${rule.http_method} ${rule.path_pattern}」后，将改用下一条匹配的启用规则。若无规则匹配，请求将被拒绝。此更改会影响相关路径的访问权限。`,
     confirmText: '删除',
     danger: true,
   })
@@ -123,7 +123,7 @@ async function toggleEnabled(rule: RouteRule): Promise<void> {
     title: rule.is_enabled ? '停用规则' : '启用规则',
     message: `${rule.http_method} ${rule.path_pattern} 将${
       rule.is_enabled ? '不再参与' : '重新参与'
-    }闸 1 判定，立即对所有请求生效。`,
+    }网关权限判定。更改将影响所有匹配该路径和方法的请求。`,
     confirmText: rule.is_enabled ? '停用' : '启用',
     danger: rule.is_enabled,
   })
@@ -142,7 +142,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <AppShell title="路由规则" subtitle="闸 1 的鉴权矩阵 · 按判定顺序排列">
+  <AppShell title="路由规则" subtitle="网关访问控制规则 · 按匹配顺序排列">
     <template #actions>
       <!-- 自成一组：顶栏的 gap 是给「操作区 ↔ 时钟」的，直接铺进去两颗钮会松得
            看不出它们是一组 -->
@@ -169,7 +169,7 @@ onMounted(() => {
       <!-- ⚠ 措辞对两种视图都得成立：表格是自上而下，卡片按宽度铺成多列，
            所以只说「按列表顺序」，具体第几个由卡上的 #n 讲 -->
       <DtNotice intent="info" icon="alert-circle">
-        按列表顺序依次判定，首条命中即终局——命中但权限不足不会再往下找更宽的规则；停用的规则整条跳过。
+        网关按列表顺序匹配已启用的规则。首条匹配规则决定访问权限，即使权限不足，也不会继续匹配后续规则。
       </DtNotice>
 
       <DtDataView

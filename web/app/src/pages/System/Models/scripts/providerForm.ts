@@ -202,10 +202,10 @@ export function parseExtraBody(text: string): Record<string, unknown> | null {
   try {
     parsed = JSON.parse(trimmed)
   } catch {
-    throw new Error('额外请求体不是合法的 JSON')
+    throw new Error('额外请求体的 JSON 格式无效')
   }
   if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-    throw new Error('额外请求体必须是一个 JSON 对象')
+    throw new Error('额外请求体必须为 JSON 对象')
   }
   return { ...parsed }
 }
@@ -252,15 +252,15 @@ function validateEndpoint(
   kind: LlmProviderKind | null,
   isEdit: boolean,
 ): string | null {
-  if (form.kind === 'mineru' && !form.lang.trim()) return '请填 OCR 语言'
-  if (form.name.trim() === '') return '请填供应商名称'
+  if (form.kind === 'mineru' && !form.lang.trim()) return '请填写 OCR 语言'
+  if (form.name.trim() === '') return '请填写供应商名称'
   // ⚠ 靠登录的那些形态整格没有端点：在这里也要求填的话，那一路根本建不出来
   if (kind !== null && !kind.is_endpoint_required) return null
   if (form.kind === 'funasr') return validateFunAsrUrl(form.baseUrl)
   if (!/^https?:\/\/[^\s/]+/.test(form.baseUrl.trim())) {
-    return '端点地址要以 http:// 或 https:// 开头，且带主机名'
+    return '端点地址须以 http:// 或 https:// 开头，并包含主机名。'
   }
-  if (!isEdit && form.apiKey.trim() === '') return '请填 API 密钥'
+  if (!isEdit && form.apiKey.trim() === '') return '请填写 API 密钥'
   return null
 }
 
@@ -289,7 +289,7 @@ function validateModels(
   for (const [index, row] of rows.entries()) {
     const label = `第 ${index + 1} 行模型`
     if (kind !== null && !kind.model_kinds.includes(row.kind)) {
-      return `${label}：「${kind.label}」登记不了这一种`
+      return `${label}类型不受供应商「${kind.label}」支持`
     }
     const rejected = validateRow(row, label, names)
     if (rejected !== null) return rejected
@@ -303,12 +303,12 @@ function validateRow(
   label: string,
   seen: ReadonlySet<string>,
 ): string | null {
-  if (row.name.trim() === '') return `${label}没填代号`
-  if (seen.has(row.name.trim())) return `${label}与前面重名`
+  if (row.name.trim() === '') return `${label}缺少模型代号`
+  if (seen.has(row.name.trim())) return `${label}的代号与已有模型重复`
   if (row.kind !== 'embedding') return null
   const dims = Number(row.dimensions)
   if (!Number.isInteger(dims) || dims <= 0) {
-    return `${label}是嵌入模型，要填一个正整数的向量维数`
+    return `${label}的嵌入向量维数必须为正整数`
   }
   return null
 }

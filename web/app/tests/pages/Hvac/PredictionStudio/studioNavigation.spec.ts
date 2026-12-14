@@ -101,7 +101,7 @@ it('房间、模型读取错误分别可恢复，并为无房间提供空间配�
   await flushPromises()
   await clickButton(wrapper, '重新加载')
   await clickButton(wrapper, '重新加载')
-  expect(wrapper.text()).toContain('还没有可用的房间')
+  expect(wrapper.text()).toContain('暂无可用房间')
   expect(wrapper.getComponent(RouterLinkStub).props('to')).toBe('/hvac/spaces')
 })
 it('发布配置的开机和关机试算分别深链到正确入口', async () => {

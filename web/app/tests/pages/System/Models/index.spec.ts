@@ -221,7 +221,7 @@ describe('模型管理页', () => {
     await click(wrapper, '用途分配')
     expect(board.isVisible()).toBe(true)
     expect(wrapper.text()).toContain('对话')
-    expect(wrapper.text()).toContain('沿用该服务环境变量里的配置')
+    expect(wrapper.text()).toContain('使用服务端环境变量中的默认配置')
   })
 
   it('目录没开时如实说，并指向那一格配置', async () => {
@@ -241,8 +241,8 @@ describe('模型管理页', () => {
     const wrapper = await render()
     await click(wrapper, '当前生效')
     expect(wrapper.get('button[aria-label="百炼"]').isVisible()).toBe(false)
-    expect(wrapper.text()).toContain('没接助手')
-    expect(wrapper.text()).toContain('没接知识库')
+    expect(wrapper.text()).toContain('当前部署未启用 AI 助手')
+    expect(wrapper.text()).toContain('当前部署未启用知识库')
     expect(wrapper.text()).toContain('百炼')
   })
 
@@ -271,7 +271,7 @@ describe('模型管理页', () => {
       wrapper.get('button[aria-label="备用端点"]').attributes('aria-pressed'),
     ).toBe('true')
     expect(wrapper.text()).not.toContain('qwen-plus')
-    expect(wrapper.text()).toContain('还没有登记模型')
+    expect(wrapper.text()).toContain('暂无已登记模型')
     await click(wrapper, '编辑')
     const form = wrapper.getComponent(ProviderFormDialog)
     expect(form.props('provider')?.id).toBe('p2')
@@ -318,7 +318,7 @@ describe('模型管理页', () => {
     await click(wrapper, '重试')
     expect(llm.listProviders).toHaveBeenCalledTimes(3)
     await click(wrapper, '供应商')
-    expect(wrapper.text()).toContain('还没有供应商')
+    expect(wrapper.text()).toContain('暂无供应商')
     expect(wrapper.text()).toContain('新建供应商后')
   })
 
@@ -329,7 +329,7 @@ describe('模型管理页', () => {
     const remove = vi.spyOn(llm, 'deleteProvider').mockResolvedValue(undefined)
     const wrapper = await renderWithHosts()
     await click(wrapper, '删除')
-    expect(document.body.textContent).toContain('先把那些用途改指别处')
+    expect(document.body.textContent).toContain('请先调整用途分配')
     // 与角色页同一个说法：只提示原因，不弹一个「取消 / 知道了」同义的确认框
     expect(document.body.querySelector('[role="alertdialog"]')).toBeNull()
     expect(document.body.textContent).not.toContain('知道了')
@@ -406,7 +406,7 @@ describe('模型管理页', () => {
     await flushPromises()
     expect(clear).toHaveBeenCalledWith('assistant.chat')
     expect(assistant.probeCapability).toHaveBeenCalledTimes(2)
-    expect(board.text()).toContain('沿用该服务环境变量里的配置')
+    expect(board.text()).toContain('使用服务端环境变量中的默认配置')
   })
 
   it('订阅账号那一节只在目录里真配了那一路且持 llm:manage 时出现', async () => {

@@ -27,7 +27,7 @@ async function copy(): Promise<void> {
   if (issued === null) return
   const ok = await copyText(issued.password)
   if (ok) toast.success('口令已复制')
-  else toast.error('复制不了，请手动选中这段口令')
+  else toast.error('复制失败，请手动选中并复制口令。')
 }
 </script>
 

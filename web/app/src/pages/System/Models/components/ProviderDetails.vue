@@ -126,8 +126,8 @@ const usagesByModel = computed(() => {
       >
         {{
           canManage
-            ? '还没有登记模型，可在编辑供应商时添加。'
-            : '还没有登记模型。'
+            ? '暂无已登记模型，可在「编辑供应商」中添加。'
+            : '暂无已登记模型。'
         }}
       </p>
       <ul v-else class="provider-details__models">

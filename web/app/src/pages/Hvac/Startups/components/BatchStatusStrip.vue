@@ -81,7 +81,7 @@ const unmatched = computed(() => props.batch?.unmatched_exclusion_count ?? 0)
         <span class="text-text-disabled">正在读取抽取批次…</span>
       </template>
       <template v-else-if="batch === null">
-        <span class="text-text-secondary">还没有抽取过开机事件</span>
+        <span class="text-text-secondary">暂无开机事件抽取记录</span>
       </template>
       <template v-else>
         <DtTag :intent="batch.status === 'failed' ? 'danger' : 'neutral'">
@@ -92,7 +92,7 @@ const unmatched = computed(() => props.batch?.unmatched_exclusion_count ?? 0)
           抽取逻辑 v{{ batch.logic_version }}
           <DtHelpTip
             label="抽取逻辑"
-            text="判定规则本身的版本，只有改了抽取规则才会变；同一段数据重抽多少次它都不动。"
+            text="用于标识开机事件的判定规则。只有抽取逻辑发生变化时才更新版本，使用相同规则重复抽取不会改变版本号。"
           />
         </span>
       </template>
@@ -183,7 +183,7 @@ const unmatched = computed(() => props.batch?.unmatched_exclusion_count ?? 0)
       />
 
       <DtNotice v-if="batch.status === 'failed'" intent="danger">
-        上一次抽取失败了，屏幕上的数据可能不完整，请重新抽取。
+        最近一次抽取失败，当前数据可能不完整。请重新抽取。
       </DtNotice>
     </template>
   </div>

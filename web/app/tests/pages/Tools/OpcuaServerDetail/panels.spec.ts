@@ -146,7 +146,7 @@ describe('地址空间', () => {
     })
     await flushPromises()
     expect(wrapper.text()).toContain('初值')
-    expect(wrapper.text()).toContain('不落库')
+    expect(wrapper.text()).toContain('不持久保存')
   })
 
   it('删节点的确认文案说清上位机会立刻读不到', async () => {

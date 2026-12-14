@@ -111,7 +111,7 @@ onBeforeUnmount(() => {
       :layout="{ minWidth: '40rem', cardColumns: 3, cardMinWidth: '18rem' }"
       :empty="{
         title: '当前没有上位机连接',
-        hint: '上位机连上后会出现在这里',
+        hint: '上位机连接成功后，将在此显示会话信息。',
       }"
       @retry="load()"
     >

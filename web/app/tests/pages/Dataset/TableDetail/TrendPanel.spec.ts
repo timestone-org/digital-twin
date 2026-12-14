@@ -292,7 +292,7 @@ describe('自定义范围', () => {
       .findAll('button')
       .find((one) => one.text().includes('查询'))
     expect(query?.attributes('disabled')).toBeDefined()
-    expect(wrapper.text()).toContain('开始与结束')
+    expect(wrapper.text()).toContain('开始时间和结束时间')
   })
 })
 

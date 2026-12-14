@@ -55,12 +55,14 @@ describe('PermissionOriginTag', () => {
   it('内置码标「内置」并说明它由种子维护', () => {
     const wrapper = mount(PermissionOriginTag, { props: { isBuiltin: true } })
     expect(wrapper.text()).toContain('内置')
-    expect(wrapper.find('.dt-tag').attributes('title')).toContain('种子')
+    expect(wrapper.find('.dt-tag').attributes('title')).toContain('系统维护')
   })
 
   it('自建码标「自建」而不是留白：它不被任何端点消费', () => {
     const wrapper = mount(PermissionOriginTag, { props: { isBuiltin: false } })
     expect(wrapper.text()).toContain('自建')
-    expect(wrapper.find('.dt-tag').attributes('title')).toContain('不会被')
+    expect(wrapper.find('.dt-tag').attributes('title')).toContain(
+      '不会自动关联',
+    )
   })
 })

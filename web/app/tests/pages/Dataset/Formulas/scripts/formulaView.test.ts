@@ -143,12 +143,12 @@ describe('引用面', () => {
 
 describe('保存回执', () => {
   it('没人引用时说清「还没人用它」，不摆一个吓人的数字', () => {
-    expect(savedMessage([], true)).toContain('还没有台账列在用它')
+    expect(savedMessage([], true)).toContain('暂无台账列引用')
   })
 
   it('改了口径就报出跟着走的列数与要重算这件事', () => {
     const message = savedMessage([usage(), usage({ column_id: 'c2' })], true)
-    expect(message).toContain('2 个台账列')
+    expect(message).toContain('张台账中的 2 列')
     expect(message).toContain('1 张台账')
     expect(message).toContain('重算')
   })

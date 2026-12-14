@@ -115,12 +115,12 @@ async function render(
 describe('取数方式与列来源对不上时', () => {
   it('⚠ 人工录入的台账里配了点位列，必须明说那几列不会自己有值', async () => {
     const wrapper = await render(table({ collect_mode: 'manual' }))
-    expect(wrapper.text()).toContain('不会自己有值')
+    expect(wrapper.text()).toContain('不会自动更新')
   })
 
   it('人工录入的台账里没有点位列就不摆这句——那是正常配置', async () => {
     const wrapper = await render(table({ collect_mode: 'manual' }), [column()])
-    expect(wrapper.text()).not.toContain('不会自己有值')
+    expect(wrapper.text()).not.toContain('不会自动更新')
   })
 
   it('自动采集的台账说清多久汇总一次', async () => {
@@ -135,7 +135,7 @@ describe('取数方式与列来源对不上时', () => {
 
   it('台账还没取回来时一句都不说，不猜', async () => {
     const wrapper = await render(null)
-    expect(wrapper.text()).not.toContain('不会自己有值')
+    expect(wrapper.text()).not.toContain('不会自动更新')
     expect(wrapper.text()).not.toContain('每 1 小时')
   })
 })

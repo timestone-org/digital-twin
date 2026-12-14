@@ -85,8 +85,8 @@ async function remove(deps: Deps, instance: OpcuaInstance): Promise<void> {
   const ok = await deps.confirm.ask({
     title: '删除实例',
     message:
-      `删除「${instance.name}」会一并删掉它的 ${instance.node_count} 个节点、` +
-      '接入凭据与信任证书，且端口会退回池中。此操作不可恢复。',
+      `删除实例「${instance.name}」将同时删除其 ${instance.node_count} 个节点、` +
+      '接入凭据和信任证书，并释放占用的端口。此操作不可撤销。',
     confirmText: '删除',
     danger: true,
   })

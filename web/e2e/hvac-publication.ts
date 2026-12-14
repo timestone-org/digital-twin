@@ -111,7 +111,7 @@ export async function verifyPublication(
   await expect(page.getByText(/写进 1 个点位/)).toBeVisible()
   const receipt = page
     .locator('section')
-    .filter({ has: page.getByText('这一次下发', { exact: true }) })
+    .filter({ has: page.getByText('本次下发', { exact: true }) })
   await expect(
     receipt.getByText('全停至失标（分钟）', { exact: true }),
   ).toBeVisible()

@@ -94,7 +94,7 @@ function requiredWindowMs(lastWindow: string | undefined): number {
   if (found !== null) return found
   throw new DataSourceError(
     'invalid-query',
-    `认不出这个相对窗：${text}；只认 30s / 15m / 2h / 7d 这样的写法`,
+    `相对时间窗口「${text}」格式无效。请使用 30s、15m、2h 或 7d 等格式。`,
   )
 }
 

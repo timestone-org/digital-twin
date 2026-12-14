@@ -98,7 +98,7 @@ async function onSubmit(): Promise<void> {
   if (busy.value || !catalog.ready.value) return
   // ⚠ 输入框是文本：不拦的话空串经 Number 变成 0（最后才判），乱写变成 NaN 发成 null
   if (!PRIORITY_PATTERN.test(String(form.value.priority).trim())) {
-    error.value = '优先级要填非负整数'
+    error.value = '优先级必须为非负整数'
     return
   }
   busy.value = true
@@ -140,7 +140,7 @@ async function onSubmit(): Promise<void> {
     :dirty="isDirty"
     :title="isEdit ? '修改规则' : '新增规则'"
     width="48rem"
-    description="改动即改变全系统鉴权矩阵，最长约 10 秒后各副本生效"
+    description="修改将影响系统访问权限，最长约需 10 秒在各服务副本生效。"
     @update:model-value="emit('update:modelValue', $event)"
   >
     <div class="dt-form-grid">
@@ -149,7 +149,7 @@ async function onSubmit(): Promise<void> {
         class="dt-form-grid__wide"
         label="路径模式"
         required
-        hint="以 / 开头；* 跨斜杠匹配，如 /api/v1/auth/users*"
+        hint="路径以 / 开头，* 可跨路径层级匹配，例如 /api/v1/auth/users*。"
       />
       <div class="dt-form-grid dt-form-grid__wide">
         <DtSelect
@@ -161,25 +161,25 @@ async function onSubmit(): Promise<void> {
           v-model="form.priority"
           label="优先级"
           type="text"
-          hint="0–999，越大越先判，首条命中即终局"
+          hint="取值范围为 0 至 999，数值越大越优先。仅使用首条匹配规则。"
         />
       </div>
       <DtSelect
         v-model="form.match_mode"
         label="判定模式"
         :options="[
-          { value: 'all', label: 'all —— 必须持有全部所选码' },
-          { value: 'any', label: 'any —— 持有任一即可' },
+          { value: 'all', label: '全部满足（all）' },
+          { value: 'any', label: '满足任一（any）' },
         ]"
       />
       <DtInput v-model="form.description" label="说明" />
-      <DtCheckbox v-model="form.is_enabled" label="启用这条规则" />
+      <DtCheckbox v-model="form.is_enabled" label="启用规则" />
 
       <div class="dt-form-grid__wide">
         <p class="m-0 mb-2 text-xs font-semibold text-text-secondary">
           需要的权限码
           <span class="font-normal text-text-disabled">
-            （一个都不选 = 任意已登录用户放行，并非匿名放行）
+            （未选择权限码时，所有已登录用户均可通过此规则，匿名用户仍无法访问。）
           </span>
         </p>
         <DtNotice v-if="catalog.error.value" intent="danger">

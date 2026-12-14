@@ -202,8 +202,8 @@ function save(purpose: LlmPurpose): void {
                  照着那句话去翻一个不存在的配置项，比不说更费时间 -->
             {{
               purpose.has_env_default
-                ? '未指定 · 沿用该服务环境变量里的配置'
-                : '未指定 · 这套部署不启用这一路'
+                ? '未指定 · 使用服务端环境变量中的默认配置'
+                : '未指定 · 当前部署不启用此功能'
             }}
           </p>
           <p v-else class="m-0 text-2xs text-text-disabled">

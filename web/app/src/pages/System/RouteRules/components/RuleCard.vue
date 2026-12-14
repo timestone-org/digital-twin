@@ -76,7 +76,7 @@ const cardVars = computed<Readonly<Record<string, string>>>(() =>
       </div>
       <div class="flex items-baseline justify-between gap-3">
         <span class="shrink-0 text-3xs text-text-disabled">
-          优先级（越大越先判）
+          优先级（数值越大，优先级越高）
         </span>
         <span class="font-mono text-xs text-text-primary">
           {{ rule.priority }}

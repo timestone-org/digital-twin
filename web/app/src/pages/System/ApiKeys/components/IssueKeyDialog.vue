@@ -106,7 +106,7 @@ async function onSubmit(): Promise<void> {
     :model-value="props.modelValue"
     :dirty="isDirty"
     title="签发 API 密钥"
-    description="给第三方接口或嵌入页面用的常驻凭据。权限完全继承所选账号。"
+    description="为第三方接口或嵌入页面签发访问凭据。密钥继承归属账号的权限。"
     @update:model-value="emit('update:modelValue', $event)"
   >
     <div class="flex flex-col gap-3">
@@ -117,7 +117,7 @@ async function onSubmit(): Promise<void> {
         :options-of="optionsOf"
         :display="{
           selectedLabel,
-          placeholder: '选择一个账号',
+          placeholder: '请选择归属账号',
           searchPlaceholder: '搜索账号名称或标识',
         }"
         @select="picked = $event"
@@ -126,23 +126,25 @@ async function onSubmit(): Promise<void> {
       <!-- 摆出权限码，而不是让人凭账号名猜这把钥匙能开哪些门 -->
       <DtNotice v-if="picked" intent="warning" icon="shield">
         <p class="m-0">
-          这枚密钥将持有该账号的全部 {{ picked.role.name }} 权限。
+          密钥将继承该账号所属角色「{{ picked.role.name }}」的全部权限。
         </p>
         <p v-if="picked.direct_permission_count > 0" class="m-0 mt-1">
-          该账号另有 {{ picked.direct_permission_count }} 条直权，同样会被继承。
+          该账号另有
+          {{ picked.direct_permission_count }}
+          条直权，密钥也将继承这些单独授予的权限。
         </p>
       </DtNotice>
 
       <DtInput
         v-model="name"
         label="用途"
-        placeholder="例如：XX 系统写点位"
-        hint="只是给人看的标记，日后靠它认出该吊销哪一枚"
+        placeholder="例如：生产系统点位写入"
+        hint="请填写接入系统名称或使用场景，便于后续核对和吊销密钥。"
       />
 
       <DtSelect v-model="ttl" label="有效期" :options="TTL_OPTIONS" />
       <DtTag v-if="ttl === NEVER" intent="warning">
-        永不过期的密钥也可用于嵌入，但泄漏后只能靠吊销收回
+        永久密钥可用于页面嵌入。密钥不会自动过期，泄露后请立即吊销。
       </DtTag>
 
       <DtNotice v-if="error" intent="danger">{{ error }}</DtNotice>

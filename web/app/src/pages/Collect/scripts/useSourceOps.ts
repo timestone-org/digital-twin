@@ -77,7 +77,7 @@ async function test(ctx: Ctx, source: CollectSource): Promise<void> {
   try {
     const result = await collect.testSource(source.id)
     if (result.is_reachable) ctx.toast.success(`「${source.name}」连得上`)
-    else ctx.toast.error(result.detail ?? `「${source.name}」连不上`)
+    else ctx.toast.error(result.detail ?? `无法连接数据源「${source.name}」`)
   } catch (caught) {
     ctx.toast.error(describeError(caught))
   } finally {

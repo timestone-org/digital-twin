@@ -138,7 +138,7 @@ onMounted(() => {
           detail.error.value === null
         "
         empty-title="台账不存在"
-        empty-hint="它可能已经被删掉了，回列表看看。"
+        empty-hint="台账可能已删除，请返回列表核对。"
         @retry="detail.load()"
       >
         <div
@@ -214,7 +214,7 @@ onMounted(() => {
     <AiDock
       :ai="ai.panel"
       surface-label="台账详情"
-      hint="助手只提议公式，落库要你自己点确认。"
+      hint="助手提供公式建议。请核对并确认后再保存。"
       :starters="[
         '帮「综合能耗」这类计算列提一条公式',
         '检查这张表现有公式的口径对不对',

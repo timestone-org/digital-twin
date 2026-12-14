@@ -263,7 +263,7 @@ describe('失败的三条出路', () => {
       bizError(ERROR_CODES.bindingNotFound, '尚未绑定'),
     )
     await open()
-    expect(document.body.textContent).toContain('还没有绑定数据源')
+    expect(document.body.textContent).toContain('尚未绑定数据源')
     expect(document.body.textContent).toContain('数据与达标')
   })
 
@@ -279,7 +279,7 @@ describe('失败的三条出路', () => {
     )
     await click('近 1 小时')
     await flushPromises()
-    expect(wrapper.text()).toContain('数据源暂时不可用')
+    expect(wrapper.text()).toContain('数据源暂不可用')
     expect(wrapper.text()).not.toContain('21.5')
     expect(wrapper.text()).not.toContain('暂无数据')
   })
@@ -324,7 +324,7 @@ describe('折线', () => {
     )
     const wrapper = await open()
     await click('折线')
-    expect(wrapper.text()).toContain('数据源暂时不可用')
+    expect(wrapper.text()).toContain('数据源暂不可用')
   })
 
   it('桶宽还没回来时不显示一句「每点聚合 0 分钟」', async () => {
@@ -340,7 +340,7 @@ describe('折线', () => {
     const before = vi.mocked(hvac.getRawSeries).mock.calls.length
     await toggleCheckbox('车间温度')
     await toggleCheckbox('车间湿度')
-    expect(wrapper.text()).toContain('勾选上面的指标')
+    expect(wrapper.text()).toContain('选择指标后即可查看')
     expect(vi.mocked(hvac.getRawSeries).mock.calls.length).toBe(before + 1)
   })
 })

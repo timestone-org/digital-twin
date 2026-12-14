@@ -58,7 +58,7 @@ interface OpsDeps {
 async function removeRecord(deps: OpsDeps, row: RecordRow): Promise<void> {
   const agreed = await deps.confirm.ask({
     title: '删除数据行',
-    message: `删除 ${row.time} 这一行？删掉之后它之后那些行的跨行公式结果会失真，需要重算；这一步不可撤销。`,
+    message: `删除 ${row.time} 的记录后无法恢复。后续记录的跨行公式结果可能受到影响，请在删除后重算。`,
     confirmText: '删除',
     danger: true,
   })
@@ -102,7 +102,7 @@ async function revokeCell(deps: OpsDeps, target: RevokeTarget): Promise<void> {
     if (receipt.cleared.length > 0) {
       deps.toast.success(`「${target.columnName}」已回落到自动采集值`)
     } else {
-      deps.toast.info('这一格已经没有人工修正了')
+      deps.toast.info('当前单元格已无人工修正记录')
     }
     noteStale(deps, receipt.has_stale_downstream)
     await deps.records.refresh()

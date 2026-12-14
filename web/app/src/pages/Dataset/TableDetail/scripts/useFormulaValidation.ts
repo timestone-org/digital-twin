@@ -95,7 +95,7 @@ function darken(state: CheckState, next: FormulaCheckStatus): void {
  */
 function accept(state: CheckState, result: DatasetFormulaValidation): void {
   state.status.value = result.is_ok ? 'ok' : 'invalid'
-  state.error.value = result.is_ok ? '' : (result.error ?? '公式写不通')
+  state.error.value = result.is_ok ? '' : (result.error ?? '公式校验失败')
   state.notation.value = result.is_ok ? result.notation : null
   state.readback.value = result.is_ok ? (result.notation_text ?? '') : ''
   state.deps.value = result.is_ok ? result.deps : null

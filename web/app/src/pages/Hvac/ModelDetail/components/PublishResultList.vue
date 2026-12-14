@@ -16,7 +16,7 @@ defineProps<{ result: ModelPublishResult }>()
     class="flex flex-col gap-1.5 rounded-md border border-border-subtle p-3"
   >
     <div class="flex flex-wrap items-center justify-between gap-2">
-      <span class="text-xs text-text-disabled">这一次下发</span>
+      <span class="text-xs text-text-disabled">本次下发</span>
       <span class="text-2xs text-text-disabled">
         写进 {{ result.written_count }} 个点位 · {{ MODEL_NO_PREDICTION }}
         表示本次没有可用预测。开机点位为 0 表示一开机就达标，失标点位为 0

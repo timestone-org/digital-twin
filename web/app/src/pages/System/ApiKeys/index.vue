@@ -80,8 +80,8 @@ async function revoke(row: ApiKey): Promise<void> {
   const ok = await confirm.ask({
     title: '吊销密钥',
     message:
-      `「${row.name}」（${row.prefix}…）将立刻失效，` +
-      '正在用它的第三方系统会当场收到 401。此操作不可撤销。',
+      `吊销后，密钥「${row.name}」（${row.prefix}…）将立即失效。` +
+      '继续使用该密钥的第三方请求将返回 HTTP 401。此操作不可撤销。',
     confirmText: '吊销',
     danger: true,
   })
@@ -126,7 +126,7 @@ onMounted(() => void list.reload())
           cardMinWidth: '19rem',
         }"
         :empty="{
-          hint: '还没有签发过密钥。第三方系统或嵌入页面需要凭据时，在这里发一枚',
+          hint: '暂未签发密钥。可为第三方系统或嵌入页面签发账号 API 密钥。',
         }"
         @update:page="list.goToPage"
         @update:size="list.setSize"

@@ -49,6 +49,6 @@ it('缺少详情时仍提示未校验', async () => {
 
   expect(await usePointOps(() => 'source').create(point)).toBe(true)
   expect(toast.warning).toHaveBeenCalledWith(
-    '寻址串这次没能到现场确认，采集起来之后请核对是否有值',
+    '寻址串尚未经现场验证，请在采集启动后核对点位读数。',
   )
 })

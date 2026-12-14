@@ -182,7 +182,7 @@ describe('实时校验', () => {
     )
     const wrapper = await open('{进水量} +')
     expect(wrapper.text()).toContain('少了一个右括号')
-    expect(wrapper.text()).not.toContain('校验服务连不上')
+    expect(wrapper.text()).not.toContain('无法连接校验服务')
     expect(lastValidity(wrapper)).toBe(false)
   })
 
@@ -191,7 +191,7 @@ describe('实时校验', () => {
       new Error('boom'),
     )
     const wrapper = await open()
-    expect(wrapper.text()).toContain('校验服务连不上')
+    expect(wrapper.text()).toContain('无法连接校验服务')
     expect(lastValidity(wrapper)).toBe(true)
   })
 
@@ -371,7 +371,7 @@ describe('降级', () => {
       new Error('boom'),
     )
     const wrapper = await open()
-    expect(wrapper.text()).toContain('取不到函数目录')
+    expect(wrapper.text()).toContain('函数目录加载失败')
     expect(wrapper.find('textarea').exists()).toBe(true)
     expect(wrapper.text()).toContain('可用')
     expect(lastValidity(wrapper)).toBe(true)
