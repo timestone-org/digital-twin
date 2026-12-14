@@ -65,7 +65,10 @@ function standardScale(context: FormulaContext): FormulaSpec {
   const isZ = method !== 'minmax'
   return {
     id: 'scale',
-    title: isZ ? '每个数怎么缩成 z' : '每个数怎么缩到 0–1',
+    title: isZ ? 'Z 分数标准化' : '最小值与最大值归一化',
+    help: isZ
+      ? '原值减去均值后除以标准差，结果表示该值偏离均值的标准差倍数。'
+      : '以拟合数据的最小值和最大值为基准，分别映射到 0 和 1。超出拟合范围的新值可能小于 0 或大于 1。',
     symbolic: [
       run(varOf('z_j'), opOf('=')),
       frac(
@@ -97,7 +100,8 @@ function oneHotRule(context: FormulaContext): FormulaSpec {
   const cap = numberAt(context.config, 'max_categories')
   return {
     id: 'encode',
-    title: '一个类目变成哪一列',
+    title: '独热编码与类别映射',
+    help: '将每个保留类别转换为一列。样本属于该类别时记为 1，否则记为 0。',
     symbolic: [
       run(
         varOf('e_{j,c}(x)'),
@@ -133,7 +137,7 @@ function selectScore(context: FormulaContext): FormulaSpec {
   const cut = items.length === 0 ? null : cutLine(items, topK)
   return {
     id: 'score',
-    title: isVariance ? '方差怎么打分' : '相关系数怎么打分',
+    title: isVariance ? '特征评分 · 方差' : '特征评分 · 相关系数',
     symbolic: isVariance
       ? [
           run(varOf('s_j'), opOf('=')),
@@ -197,7 +201,8 @@ function pcaTerms(context: FormulaContext): FormulaSpec {
   const filled = head === null ? null : pcTerms(head[0], head[1])
   return {
     id: 'component',
-    title: '一条主成分是怎么加出来的',
+    title: '主成分的线性组合',
+    help: '主成分由多个原始特征按权重组合而成，用更少的变量保留数据中的主要变化。',
     symbolic: [
       run(varOf('z_k'), opOf('=')),
       sum('j = 1', 'J', [run(varOf('w_kj'), opOf('·'), varOf('(x_j − μ_j)'))]),
@@ -262,7 +267,7 @@ function timeParts(context: FormulaContext): FormulaSpec {
   const parts = textsAt(context.config, 'parts')
   return {
     id: 'parts',
-    title: '时刻怎么拆成这几列',
+    title: '时间特征提取规则',
     symbolic: [
       run(varOf('t_local'), opOf('='), varOf('t'), opOf('+'), varOf('Δ')),
       run(
@@ -304,7 +309,8 @@ function lagShift(context: FormulaContext): FormulaSpec {
   const kept = [...new Set(lags)].sort((left, right) => left - right)
   return {
     id: 'shift',
-    title: '滞后列的每一格取的是哪一行',
+    title: '滞后特征取值规则',
+    help: '滞后期数按行计算。例如滞后 1 期取上一行的值，实际时间跨度取决于相邻记录的间隔。',
     symbolic: [
       run(varOf('x@lagL_i'), opOf('=')),
       cases([
@@ -348,7 +354,7 @@ function rollingWindow(context: FormulaContext): FormulaSpec {
   const stats = textsAt(context.config, 'stats')
   return {
     id: 'window',
-    title: '一格滚动值是在哪几行上算的',
+    title: '滚动窗口统计范围',
     symbolic: [
       run(
         varOf('S_i'),

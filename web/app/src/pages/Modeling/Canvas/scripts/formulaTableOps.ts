@@ -12,7 +12,7 @@ function deduplicate(context: FormulaContext) {
   }
   return tableExplanation(context, {
     id: 'deduplicate',
-    title: '哪些重复行会被保留',
+    title: '重复记录保留规则',
     expressions: ['K_i = (x_i,c : c ∈ C)', 'R_out = 按 keep 选出的原始行'],
     parameters: [
       ['columns', '判重列'],
@@ -97,7 +97,7 @@ function groupAggregate(context: FormulaContext) {
   }
   return tableExplanation(context, {
     id: 'aggregate',
-    title: '按组汇总哪些有效观测',
+    title: '分组汇总与有效观测范围',
     expressions: [expressions[agg] ?? 'y_g,c = aggregate(V_g,c)'],
     parameters: [
       ['group_columns', '分组列'],
@@ -118,7 +118,7 @@ function keyJoin(context: FormulaContext) {
   const how = textAt(context.config, 'how')
   return tableExplanation(context, {
     id: 'key-match',
-    title: '业务键如何匹配左右表',
+    title: '业务键关联规则',
     expressions: ['match(i) = 唯一满足 L_i,k = R_j,k 的右表行'],
     parameters: [
       ['left_key', '左表键'],
@@ -143,7 +143,7 @@ function concatRows(context: FormulaContext) {
   const mode = textAt(context.config, 'columns_mode')
   return tableExplanation(context, {
     id: 'concat',
-    title: '两路数据如何纵向拼接',
+    title: '数据表纵向合并规则',
     expressions: ['R_out = project(L, C) 后接 project(R, C)'],
     parameters: [['columns_mode', '列匹配口径']],
     legend: [{ symbol: 'C', text: '左表列序在前，右表新增列随后' }],

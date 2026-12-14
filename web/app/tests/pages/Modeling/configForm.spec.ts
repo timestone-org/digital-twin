@@ -120,6 +120,17 @@ function form(config: Record<string, unknown>) {
 }
 
 describe('单值列引用', () => {
+  it('提供目标列说明，缺少必填值时仍显示校验信息', async () => {
+    const wrapper = form({ target_column: '' })
+    await wrapper.get('[aria-label="目标列说明"]').trigger('focusin')
+    expect(document.querySelector('[role="tooltip"]')?.textContent).toContain(
+      '预测',
+    )
+    expect(wrapper.get('[role="alert"]').text()).toBeTruthy()
+    expect(wrapper.emitted('change')).toBeUndefined()
+    wrapper.unmount()
+  })
+
   // ⚠ 一律当多选渲染的话，`target_column` 会被存成 `['F2']`，而后端报的是
   // 「参数「目标列」要填一段文字」——看着像算子坏了
   it('渲染成下拉，选中之后发出去的是一个字符串', async () => {

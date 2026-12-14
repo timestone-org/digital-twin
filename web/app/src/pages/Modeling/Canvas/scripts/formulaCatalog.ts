@@ -147,7 +147,7 @@ function linearShape(
 
 function linearPredict(context: FormulaContext): FormulaSpec {
   return linearShape(context, 'predict', '预测值', varOf('ŷ'), [
-    '系数的大小跟着各列的量纲走：上游没做标准化时，单位小的列天然拿到大系数，按 |β| 排出来的先后不是重要性。',
+    '回归系数受特征量纲影响。未经标准化时，不能直接按系数绝对值比较特征重要性。',
   ])
 }
 
@@ -188,7 +188,7 @@ function linearFit(context: FormulaContext): FormulaSpec {
       : [run(opOf('+'), numOf(alpha)), sum('j = 1', 'p', [run(varOf('βⱼ²'))])]
   return {
     id: 'fit',
-    title: '系数是怎么解出来的',
+    title: '回归系数估计',
     symbolic: [
       ...head,
       run(opOf('+'), varOf('α')),
@@ -248,7 +248,7 @@ function splitSize(context: FormulaContext): FormulaSpec {
       : splitFilled(train.rowCount, test.rowCount, ratio)
   return {
     id: 'size',
-    title: '两段各多少行',
+    title: '训练集与测试集样本数',
     symbolic: [
       run(
         varOf('n_test'),
@@ -318,7 +318,7 @@ function splitOrder(context: FormulaContext): FormulaSpec {
       )
   return {
     id: 'order',
-    title: '哪些行进了测试集',
+    title: '测试集划分规则',
     symbolic: [
       run(varOf('I_test'), opOf('=')),
       cases([
@@ -366,7 +366,7 @@ function logitScore(context: FormulaContext): FormulaSpec {
 function logitProbability(): FormulaSpec {
   return {
     id: 'probability',
-    title: '判别式怎么变成概率',
+    title: '逻辑回归概率转换',
     symbolic: [
       run(varOf('p(x)'), opOf('=')),
       frac([run(varOf('1'))], [run(varOf('1'), opOf('+'), varOf('exp(−z)'))]),
@@ -395,7 +395,7 @@ function logitDecide(context: FormulaContext): FormulaSpec {
   ]
   return {
     id: 'decide',
-    title: '判成哪一类',
+    title: '分类判定规则',
     symbolic: rule(varOf('c₀'), varOf('c₁')),
     filled: known ? rule(numOf(low), numOf(high)) : null,
     fallback: known ? null : '这一步的结果摘要里没有类目，看不出哪一类算正类',
@@ -411,7 +411,8 @@ function logitDecide(context: FormulaContext): FormulaSpec {
 function logitOdds(): FormulaSpec {
   return {
     id: 'odds',
-    title: '读成几率比',
+    title: '优势比（OR）',
+    help: '保持其他特征不变时，某项特征每增加一个单位，正类与负类的概率之比将乘以该特征的优势比。',
     symbolic: [
       frac([run(varOf('p'))], [run(varOf('1'), opOf('−'), varOf('p'))]),
       run(opOf('='), varOf('exp(z)')),
@@ -441,7 +442,7 @@ function treeEnsemble(context: FormulaContext): FormulaSpec {
   if (trees !== null) notes.push(`这次配的是 M = ${niceNumber(trees)} 棵树。`)
   return {
     id: 'ensemble',
-    title: isBoost ? '梯度提升怎么给出预测值' : '随机森林怎么给出预测值',
+    title: isBoost ? '梯度提升预测值计算' : '随机森林预测值计算',
     symbolic: isBoost
       ? [
           run(
@@ -477,7 +478,7 @@ function treeEnsemble(context: FormulaContext): FormulaSpec {
 function treeSplit(): FormulaSpec {
   return {
     id: 'split',
-    title: '每一刀切在哪',
+    title: '决策树节点分裂条件',
     symbolic: [
       run(varOf('Δ'), opOf('='), varOf('Var(S)'), opOf('−')),
       frac([run(varOf('|S_L|'))], [run(varOf('|S|'))]),

@@ -8,7 +8,7 @@
  * ⚠ 散点也是一张一块：残差图与真值图的横轴是同一个数，摆进同一张之后两片点会
  * 叠在一起，而两者要答的是两回事。
  */
-import { DtEmpty } from '@dt/ui'
+import { DtEmpty, DtHelpTip } from '@dt/ui'
 import { computed } from 'vue'
 
 import { cloudPanels } from '../scripts/fitClouds'
@@ -55,7 +55,7 @@ const cumulative = computed<ScatterSeries[]>(() => [
 ])
 
 const enoughRules = computed<ScatterRule[]>(() => [
-  { at: explained.value.enoughRule, label: '80% 够用线', intent: 'reference' },
+  { at: explained.value.enoughRule, label: '80% 参考线', intent: 'reference' },
 ])
 
 /** 一条曲线一张小图，每张自带一路序列。 */
@@ -102,17 +102,26 @@ const isEmpty = computed(
     <DtEmpty
       v-if="isEmpty"
       size="inline"
-      title="这一块没有可画的模型内部结构"
-      hint="不是画法漏了，是这一步没有带回重要性 / 载荷 / 代表树里的任何一样"
+      title="暂无模型结构数据"
+      hint="当前步骤未返回可供展示的特征重要性、主成分载荷或代表树等数据。"
     />
     <div v-if="!explained.isBlank" class="dt-ml-structure__part">
-      <p class="dt-ml-structure__part-title">每条轴解释掉多少方差</p>
-      <BarList :items="explained.rows" caption="每条轴解释掉的方差比例，0–1" />
+      <p class="dt-ml-structure__part-title">
+        主成分解释方差比例
+        <DtHelpTip
+          label="解释方差比例说明"
+          text="各主成分分别保留的原始数据变异比例。累计比例可用于判断保留多少个主成分。"
+        />
+      </p>
+      <BarList
+        :items="explained.rows"
+        caption="各主成分的解释方差比例，范围为 0 至 1"
+      />
       <ScatterPlot
         mode="series"
         :series="cumulative"
         :rules="enoughRules"
-        x-label="前几条轴"
+        x-label="主成分数量"
         y-label="累计比例"
         caption="累计解释方差"
       />
@@ -122,7 +131,13 @@ const isEmpty = computed(
       </p>
     </div>
     <div v-if="!loadings.isBlank" class="dt-ml-structure__part">
-      <p class="dt-ml-structure__part-title">载荷：哪几列扛起了这条轴</p>
+      <p class="dt-ml-structure__part-title">
+        主成分载荷
+        <DtHelpTip
+          label="主成分载荷说明"
+          text="载荷反映原始特征与主成分的关系。绝对值越大，关联越强，正负号表示方向。"
+        />
+      </p>
       <LoadingsGrid :view="loadings" />
       <p class="dt-ml-structure__summary">{{ loadings.summary }}</p>
       <p v-if="loadings.cutNote !== ''" class="dt-ml-structure__cut">
@@ -139,7 +154,10 @@ const isEmpty = computed(
     </div>
     <div v-if="importances.length > 0" class="dt-ml-structure__part">
       <p class="dt-ml-structure__part-title">特征重要性</p>
-      <BarList :items="importances" caption="数越大，这一列对预测越关键" />
+      <BarList
+        :items="importances"
+        caption="数值越大，模型对该特征的依赖程度通常越高。"
+      />
       <p class="dt-ml-structure__summary">{{ summaries.importances }}</p>
       <p v-if="cuts.importances !== ''" class="dt-ml-structure__cut">
         {{ cuts.importances }}
@@ -147,7 +165,11 @@ const isEmpty = computed(
     </div>
     <div v-if="curves.length > 0" class="dt-ml-structure__part">
       <p class="dt-ml-structure__part-title">
-        部分依赖：这一列往上走，预测值怎么变
+        部分依赖曲线
+        <DtHelpTip
+          label="部分依赖曲线说明"
+          text="改变一个特征的取值，观察模型平均预测值随之变化的趋势。曲线描述模型响应，不能据此判断因果关系。"
+        />
       </p>
       <div class="dt-ml-structure__panels">
         <figure v-for="one in curves" :key="one.key">
@@ -167,7 +189,7 @@ const isEmpty = computed(
       <BarList
         :items="ranges"
         mode="range"
-        caption="这就是这个模型敢答的范围"
+        caption="训练数据中的特征取值范围。超出该范围时需谨慎解读预测结果。"
       />
       <p class="dt-ml-structure__summary">{{ summaries.ranges }}</p>
       <p v-if="cuts.ranges !== ''" class="dt-ml-structure__cut">
@@ -176,7 +198,10 @@ const isEmpty = computed(
     </div>
     <div v-if="!tree.isBlank" class="dt-ml-structure__part">
       <p class="dt-ml-structure__part-title">
-        代表树（限深 {{ tree.depth }} 层，只是集成里的一棵）
+        代表树（最多展示 {{ tree.depth }} 层）<DtHelpTip
+          label="代表树说明"
+          text="仅展示集成模型中的一棵决策树，便于查看分裂条件。最终预测由多棵树共同决定。"
+        />
       </p>
       <TreeOutline :branches="tree.roots" />
       <p class="dt-ml-structure__summary">{{ tree.summary }}</p>

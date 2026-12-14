@@ -31,7 +31,7 @@ function textTransform(context: FormulaContext) {
     parameters.push(['replacement', '替换或追加文本'])
   return tableExplanation(context, {
     id: 'text',
-    title: '每个文本值如何处理',
+    title: '文本转换规则',
     expressions: [expressions[method] ?? 'y = 所选固定文本操作(x)'],
     parameters,
     legend: [{ symbol: 'x / y', text: '处理前后的单格值；直接更新原列' }],
@@ -82,7 +82,7 @@ function replaceValues(context: FormulaContext) {
   const fill = context.config['should_include_missing']
   return tableExplanation(context, {
     id: 'replace',
-    title: '精确匹配哪些值并替换',
+    title: '精确匹配与替换规则',
     expressions: [
       'y = replacement 若 x = match',
       '其他值保持不变；空值由显式开关决定',

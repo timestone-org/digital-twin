@@ -23,6 +23,7 @@ export interface FormulaLegend {
 export interface FormulaSpec {
   id: string
   title: string
+  help?: string
   symbolic: FormulaNode[]
   filled: FormulaNode[] | null
   /** 想代实参却代不进时说明为什么；纯口径说明式没有实参可代，这里是 null。 */
