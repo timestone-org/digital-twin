@@ -441,3 +441,37 @@ describe('DtSelect 资源清理', () => {
     expect(scrollCall?.[2]).toBe(true)
   })
 })
+
+describe('DtSelect 浮层独立宽度', () => {
+  it('display.menuWidth 支持脱离触发器宽度的固定像素与 auto 自适应', async () => {
+    const wrapper = render({ display: { menuWidth: 240 } })
+    const el = wrapper.get('.dt-select').element
+    vi.spyOn(el, 'getBoundingClientRect').mockReturnValue({
+      x: 100,
+      y: 200,
+      left: 100,
+      top: 200,
+      right: 240,
+      bottom: 232,
+      width: 140,
+      height: 32,
+      toJSON: () => ({}),
+    })
+    await wrapper.get('.dt-select__trigger').trigger('click')
+    await flushPromises()
+
+    const menu = document.querySelector<HTMLElement>('.dt-select-menu')
+    expect(menu?.style.width).toBe('240px')
+
+    await wrapper.setProps({ display: { menuWidth: 'auto' } })
+    await wrapper.get('.dt-select__trigger').trigger('click')
+    await flushPromises()
+    await wrapper.get('.dt-select__trigger').trigger('click')
+    await flushPromises()
+
+    const autoMenu = document.querySelector<HTMLElement>('.dt-select-menu')
+    expect(autoMenu?.style.width).toBe('max-content')
+    expect(autoMenu?.style.minWidth).toBe('140px')
+    wrapper.unmount()
+  })
+})

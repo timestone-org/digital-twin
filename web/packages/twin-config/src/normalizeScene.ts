@@ -56,6 +56,22 @@ const MAX_PEDESTAL_RADIUS = 8
 const MIN_COLUMN_HEIGHT = 0.2
 const MAX_COLUMN_HEIGHT = 4
 const DEFAULT_ACCENT = '#00d5ff'
+/** 视点下拉选择框宽度范围，px；超出夹回区间，未配给 null 走布局默认。 */
+const MIN_VIEWPOINT_DROPDOWN_WIDTH = 96
+const MAX_VIEWPOINT_DROPDOWN_WIDTH = 480
+/** 视点下拉菜单宽度范围，px；未配给 null 走按内容自适应。 */
+const MIN_VIEWPOINT_MENU_WIDTH = 120
+const MAX_VIEWPOINT_MENU_WIDTH = 560
+
+function optionalWidthPx(
+  value: unknown,
+  min: number,
+  max: number,
+): number | null {
+  const parsed = toFiniteNumber(value)
+  if (parsed === null || parsed <= 0) return null
+  return clampedOr(Math.round(parsed), min, min, max)
+}
 
 /**
  * 透视视野的合法区间。
@@ -195,6 +211,16 @@ export function normalizeViewpoints(raw: unknown): TwinViewpointSwitcher {
     enabled: source.enabled === true,
     mode: oneOf(source.mode, TWIN_VIEWPOINT_MODES, 'buttons'),
     keyboard: source.keyboard === true,
+    dropdownWidth: optionalWidthPx(
+      source.dropdownWidth,
+      MIN_VIEWPOINT_DROPDOWN_WIDTH,
+      MAX_VIEWPOINT_DROPDOWN_WIDTH,
+    ),
+    menuWidth: optionalWidthPx(
+      source.menuWidth,
+      MIN_VIEWPOINT_MENU_WIDTH,
+      MAX_VIEWPOINT_MENU_WIDTH,
+    ),
     items: stringList(source.items),
   }
 }

@@ -10,6 +10,9 @@ const VIEWPORT_MARGIN = 8
 /** 箭头离浮层两端的安全距离，再近就顶到圆角上了 */
 const ARROW_INSET = 10
 
+/** @dt/ui Select 浮层宽度档：跟随触发器、按内容自适应、或显式像素宽。 */
+export type DtSelectMenuWidth = 'trigger' | 'auto' | number
+
 export interface MenuPositionInput {
   /** trigger 的视口矩形（`getBoundingClientRect()` 的子集）。 */
   trigger: { top: number; bottom: number; left: number; width: number }
@@ -20,12 +23,104 @@ export interface MenuPositionInput {
   placement: 'bottom' | 'top'
   /** trigger 与浮层的间距。 */
   gutter?: number
+  /** 浮层宽度模式；缺省跟随 trigger。 */
+  menuWidth?: DtSelectMenuWidth
+  /** 浮层实测宽度，用于在 `'auto'` 模式下贴近右边缘时防越界。 */
+  menuMeasuredWidth?: number
+  /** trigger 祖先的视觉缩放比（例如大屏舞台 transform: scale）；缺省为 1。 */
+  scale?: number
 }
 
 export interface MenuPositionResult {
   /** 实际方向，可能因空间不足而与传入的相反。 */
   placement: 'bottom' | 'top'
   style: Record<string, string>
+}
+
+function viewportMaxWidth(viewportWidth: number): number {
+  return viewportWidth > VIEWPORT_MARGIN * 2
+    ? viewportWidth - VIEWPORT_MARGIN * 2
+    : viewportWidth
+}
+
+function isPositiveWidth(
+  menuWidth: DtSelectMenuWidth | undefined,
+): menuWidth is number {
+  return (
+    typeof menuWidth === 'number' && Number.isFinite(menuWidth) && menuWidth > 0
+  )
+}
+
+function resolveScale(scale: number | undefined): number {
+  return typeof scale === 'number' && Number.isFinite(scale) && scale > 0
+    ? scale
+    : 1
+}
+
+/** 触发器落在缩放容器内时，换算出其相对视口的视觉缩放比。 */
+function resolveVisualScale(
+  root: HTMLElement | null,
+  rectWidth: number,
+): number {
+  const localWidth = root?.offsetWidth ?? 0
+  if (localWidth <= 0 || rectWidth <= 0) return 1
+  const ratio = rectWidth / localWidth
+  return Number.isFinite(ratio) && Math.abs(ratio - 1) > 0.01 ? ratio : 1
+}
+
+function applyMenuScale(
+  style: Record<string, string>,
+  placement: 'bottom' | 'top',
+  scale: number,
+): void {
+  if (scale === 1) return
+  style.scale = String(scale)
+  style.transformOrigin = placement === 'bottom' ? 'top left' : 'bottom left'
+}
+
+/** 算出菜单水平坐标与宽度：默认严格跟 trigger，`'auto'` 或固定像素时独立算宽并防越界。 */
+function resolveMenuHorizontal(
+  input: MenuPositionInput,
+  scale: number,
+): Record<string, string> {
+  const { trigger, viewportWidth, menuWidth } = input
+  if (isPositiveWidth(menuWidth)) {
+    const maxVisualWidth = viewportMaxWidth(viewportWidth)
+    const localWidth = Math.min(Math.round(menuWidth), maxVisualWidth / scale)
+    const visualWidth = localWidth * scale
+    const left = clamp(
+      trigger.left,
+      VIEWPORT_MARGIN,
+      viewportWidth - visualWidth - VIEWPORT_MARGIN,
+    )
+    return { left: `${left}px`, width: `${localWidth}px` }
+  }
+  if (menuWidth === 'auto') {
+    const localMaxWidth = viewportMaxWidth(viewportWidth) / scale
+    const localTriggerWidth = trigger.width / scale
+    const localMinWidth = Math.min(localTriggerWidth, localMaxWidth)
+    const localMeasured = input.menuMeasuredWidth ?? 0
+    const visualEffectiveWidth =
+      Math.min(Math.max(localTriggerWidth, localMeasured), localMaxWidth) *
+      scale
+    const left = clamp(
+      trigger.left,
+      VIEWPORT_MARGIN,
+      viewportWidth - visualEffectiveWidth - VIEWPORT_MARGIN,
+    )
+    return {
+      left: `${left}px`,
+      minWidth: `${localMinWidth}px`,
+      width: 'max-content',
+      maxWidth: `${localMaxWidth}px`,
+    }
+  }
+  const localWidth = trigger.width / scale
+  const left = Math.max(
+    0,
+    Math.min(trigger.left, viewportWidth - trigger.width),
+  )
+  return { left: `${left}px`, width: `${localWidth}px` }
 }
 
 /**
@@ -35,15 +130,16 @@ export interface MenuPositionResult {
 export function computeMenuPosition(
   input: MenuPositionInput,
 ): MenuPositionResult {
-  const { trigger, menuHeight, viewportWidth, viewportHeight } = input
-  const gutter = input.gutter ?? 6
+  const { trigger, menuHeight, viewportHeight } = input
+  const scale = resolveScale(input.scale)
+  const gutter = (input.gutter ?? 6) * scale
   const spaceBelow = viewportHeight - trigger.bottom
   const spaceAbove = trigger.top
 
   let placement = input.placement
   // 高度为 0 表示还没量到，按契约视为放得下——首帧先落首选方向，量到后再校正
   if (menuHeight > 0) {
-    const needed = menuHeight + gutter
+    const needed = menuHeight * scale + gutter
     if (
       placement === 'bottom' &&
       spaceBelow < needed &&
@@ -59,21 +155,16 @@ export function computeMenuPosition(
     }
   }
 
-  // 右边界会把宽浮层推出视口，向左收；再夹一次左边界，窄视口下优先保左边
-  const left = Math.max(
-    0,
-    Math.min(trigger.left, viewportWidth - trigger.width),
-  )
   const style: Record<string, string> = {
     position: 'fixed',
-    left: `${left}px`,
-    width: `${trigger.width}px`,
+    ...resolveMenuHorizontal(input, scale),
   }
   if (placement === 'bottom') {
     style.top = `${trigger.bottom + gutter}px`
   } else {
     style.bottom = `${viewportHeight - trigger.top + gutter}px`
   }
+  applyMenuScale(style, placement, scale)
   return { placement, style }
 }
 
@@ -105,6 +196,8 @@ export interface MenuMeasureInput {
   root: HTMLElement | null
   menuHeight: number
   placement: 'bottom' | 'top'
+  menuWidth?: DtSelectMenuWidth
+  menuMeasuredWidth?: number
 }
 
 /**
@@ -114,12 +207,18 @@ export interface MenuMeasureInput {
 export function measureMenu(input: MenuMeasureInput): Record<string, string> {
   const rect = input.root?.getBoundingClientRect()
   if (rect === undefined) return {}
+  const scale = resolveVisualScale(input.root, rect.width)
   const position = computeMenuPosition({
     trigger: rect,
     menuHeight: input.menuHeight,
     viewportWidth: window.innerWidth,
     viewportHeight: window.innerHeight,
     placement: input.placement,
+    ...(scale === 1 ? {} : { scale }),
+    ...(input.menuWidth === undefined ? {} : { menuWidth: input.menuWidth }),
+    ...(input.menuMeasuredWidth === undefined
+      ? {}
+      : { menuMeasuredWidth: input.menuMeasuredWidth }),
   })
   return {
     ...position.style,

@@ -2555,6 +2555,28 @@
               "type": "boolean",
               "description": "数字键与方向键切换。"
             },
+            "dropdownWidth": {
+              "anyOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "description": "下拉选择框触发器宽度（px）；`null` 表示跟随布局默认宽度。"
+            },
+            "menuWidth": {
+              "anyOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "description": "下拉菜单浮层宽度（px）；`null` 表示按内容自适应（不窄于触发器）。"
+            },
             "items": {
               "type": "array",
               "items": {
@@ -2567,6 +2589,8 @@
             "enabled",
             "mode",
             "keyboard",
+            "dropdownWidth",
+            "menuWidth",
             "items"
           ]
         },
@@ -9251,6 +9275,8 @@
         "enabled": false,
         "mode": "buttons",
         "keyboard": false,
+        "dropdownWidth": null,
+        "menuWidth": null,
         "items": []
       },
       "roamTour": {
