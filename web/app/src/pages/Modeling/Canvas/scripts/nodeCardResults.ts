@@ -54,7 +54,7 @@ const METRICS: Readonly<Record<string, readonly [string, string][]>> = {
   ],
   clustering_analysis: [
     ['cluster_count', '实际簇数'],
-    ['noise_ratio', '噪声占比'],
+    ['silhouette', '轮廓系数'],
   ],
   anomaly_model: [
     ['anomaly_rate', '异常占比'],

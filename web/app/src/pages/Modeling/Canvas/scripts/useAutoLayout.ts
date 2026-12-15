@@ -12,6 +12,7 @@ export type LayoutSizes = ReadonlyMap<string, { width: number; height: number }>
 
 export interface CanvasHandle {
   fit: (sizes?: LayoutSizes) => void
+  focusNode?: (id: string) => void
   rects: () => NodeRect[]
   sizes: () => LayoutSizes
   layoutOperators?: () => ReadonlyMap<string, ModelingOperator>

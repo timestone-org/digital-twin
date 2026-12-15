@@ -10,6 +10,7 @@ import type { NodeRuntime } from './nodeState'
 export interface ObserverCanvasState {
   runLabel: string
   isStale: boolean
+  staleNodeIds?: ReadonlySet<string> | undefined
   pollError: string | null
   errors: ReadonlyMap<string, string>
   check: ModelingGraphCheck | undefined
@@ -20,7 +21,11 @@ export function observerStatus(
   state: ObserverCanvasState | undefined,
 ): string {
   if (!state?.runLabel) return '等待训练开始'
-  if (state.isStale) return '计算配置已变，请重新运行'
+  const isSourceStale =
+    state.staleNodeIds !== undefined
+      ? state.staleNodeIds.has(item.source_node)
+      : state.isStale
+  if (isSourceStale) return '计算配置已变，请重新运行'
   if (state.pollError) return '运行状态已过期：' + state.pollError
   const issue = state.check?.observation_issues?.find(
     (i) => i.observation_id === item.id,

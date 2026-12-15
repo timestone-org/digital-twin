@@ -10,6 +10,7 @@ import {
   computationShape,
   observerPosition,
   matchingObservationCheck,
+  staleNodeIdsOf,
 } from './observerInputs'
 
 import { useObserverPalette } from './useObserverPalette'
@@ -40,8 +41,11 @@ function useObserverRun(page: Page) {
       ? key !== run.value.computation_key
       : shape.value !== computationShape(run.value.graph)
   })
+  const staleNodeIds = computed<ReadonlySet<string>>(() =>
+    isStale.value ? staleNodeIdsOf(graph.value, run.value?.graph) : new Set(),
+  )
   const sources = computed(() => observationSources(currentCheck.value))
-  return { currentCheck, sources, isStale }
+  return { currentCheck, sources, isStale, staleNodeIds }
 }
 function useVisibleResults(
   page: Page,

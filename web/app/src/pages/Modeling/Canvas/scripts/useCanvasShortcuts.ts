@@ -68,6 +68,7 @@ function withModifier(event: KeyboardEvent): SimpleAction | null {
   if (key === 'v') return 'paste'
   if (key === 'd') return 'duplicate'
   if (key === 's') return 'save'
+  if (key === '0') return 'fit'
   return null
 }
 
