@@ -57,6 +57,8 @@ markers = [
 # 分支覆盖照开。ADR-0008 关掉它是 opcua-server 独有的豁免（asyncua 的生成
 # 函数拖死追踪器），本服务不起 asyncua 的 Server，没有那个约束。
 branch = true
+# ⚠ SQLAlchemy 的异步 DBAPI 经 greenlet 执行，覆盖率需跟踪切换。
+concurrency = ["thread", "greenlet"]
 source = ["collector_server"]
 omit = [
     "*/migrations/*",
