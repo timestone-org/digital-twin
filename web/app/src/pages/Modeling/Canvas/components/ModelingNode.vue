@@ -1,8 +1,9 @@
 <script setup lang="ts">
 /** @fileoverview 建模算子卡片与具名端口，分别展示已配置的参数和本次运行的事实。 */
 import type { ModelingGraphNode, ModelingOperator } from '@dt/contracts'
-import { DtButton, DtIcon, DtTag } from '@dt/ui'
-import { computed } from 'vue'
+import { DtButton, DtIcon, DtModal, DtTag } from '@dt/ui'
+import { computed, ref } from 'vue'
+import { copyText } from '@/utils/clipboard'
 
 import { cardConfigOf } from '../scripts/nodeCardConfig'
 import { cardResultsOf } from '../scripts/nodeCardResults'
@@ -48,6 +49,12 @@ const target = computed(() => {
   if (typeof model !== 'object' || !model || !('target_key' in model)) return ''
   return typeof model.target_key === 'string' ? model.target_key : ''
 })
+const isErrorOpen = ref(false)
+const isErrorCopied = ref(false)
+async function copyError(): Promise<void> {
+  if (!props.runtime.errorText) return
+  isErrorCopied.value = await copyText(props.runtime.errorText)
+}
 const stateIcon: Record<NodeRunState, string> = {
   idle: 'more-horizontal',
   running: 'activity',
@@ -95,14 +102,14 @@ const stateIcon: Record<NodeRunState, string> = {
       计算配置已变更，重新训练以更新结果
     </div>
     <p
-      v-else-if="runtime.errorText"
+      v-if="runtime.errorText"
       class="dt-ml-node__error"
       :title="runtime.errorText"
     >
       {{ runtime.errorText }}
     </p>
     <div
-      v-else-if="results.facts.length || runtime.detail"
+      v-else-if="!isStale && (results.facts.length || runtime.detail)"
       class="dt-ml-node__result"
     >
       <div
@@ -130,7 +137,7 @@ const stateIcon: Record<NodeRunState, string> = {
         v-text="results.note"
       />
     </div>
-    <p v-else-if="runtime.headline" class="dt-ml-node__headline">
+    <p v-else-if="!isStale && runtime.headline" class="dt-ml-node__headline">
       {{ runtime.headline }}
     </p>
     <NodeCardPorts
@@ -153,6 +160,23 @@ const stateIcon: Record<NodeRunState, string> = {
         ><span>参数</span>
       </DtButton>
       <DtButton
+        v-if="runtime.errorText"
+        variant="ghost"
+        size="xs"
+        intent="danger"
+        class="dt-ml-node__action"
+        aria-label="查看完整错误信息"
+        @pointerdown.stop
+        @dblclick.stop
+        @click="
+          () => {
+            isErrorCopied = false
+            isErrorOpen = true
+          }
+        "
+        ><span>报错</span>
+      </DtButton>
+      <DtButton
         v-if="runtime.hasResult"
         variant="ghost"
         size="xs"
@@ -163,6 +187,29 @@ const stateIcon: Record<NodeRunState, string> = {
         ><span>{{ isStale ? '上次结果' : '结果' }}</span>
       </DtButton>
     </footer>
+    <DtModal
+      v-if="runtime.errorText"
+      v-model="isErrorOpen"
+      :title="`${title} · 执行失败详情`"
+      width="min(42rem, 92vw)"
+    >
+      <pre
+        class="dt-ml-node__error-full"
+      ><code>{{ runtime.errorText }}</code></pre>
+      <template #footer>
+        <DtButton
+          size="sm"
+          variant="soft"
+          aria-label="复制错误信息"
+          @click="void copyError()"
+        >
+          {{ isErrorCopied ? '已复制' : '复制错误' }}
+        </DtButton>
+        <DtButton size="sm" variant="ghost" @click="isErrorOpen = false">
+          关闭
+        </DtButton>
+      </template>
+    </DtModal>
   </article>
 </template>
 
@@ -286,6 +333,19 @@ const stateIcon: Record<NodeRunState, string> = {
     gap: 0.4rem;
     justify-content: flex-end;
     padding: 0.1rem 0.55rem;
+  }
+  &__error-full {
+    margin: 0;
+    padding: 0.75rem;
+    max-height: 22rem;
+    overflow: auto;
+    border-radius: var(--radius-sm);
+    background: var(--surface-sunken);
+    color: var(--state-danger-on-surface);
+    font-family: var(--font-mono);
+    font-size: var(--ctl-hint-fs-md);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
   }
 }
 </style>

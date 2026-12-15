@@ -132,6 +132,33 @@ export function verdictOf(
   return { ok: true, reason: '' }
 }
 
+/** 查找已接到该输入端口的现有连线。 */
+export function existingIncomingEdge(
+  graph: ModelingGraph,
+  into: WireEnd,
+): ModelingGraphEdge | undefined {
+  if (into.side !== 'in') return undefined
+  return graph.edges.find(
+    (edge) => edge.to_node === into.node && edge.to_port === into.port,
+  )
+}
+
+/** 校验把现有输入连线替换为新上游端口时是否合法（忽略被替换的旧边再判环）。 */
+export function replaceVerdictOf(
+  graph: ModelingGraph,
+  operators: Operators,
+  out: WireEnd,
+  into: WireEnd,
+): WireVerdict {
+  const withoutOld: ModelingGraph = {
+    ...graph,
+    edges: graph.edges.filter(
+      (edge) => !(edge.to_node === into.node && edge.to_port === into.port),
+    ),
+  }
+  return verdictOf(withoutOld, operators, out, into)
+}
+
 /** 从起点拉过来的线，能不能接在这个口上。拉线期间照它给端口染色。 */
 export function isReachableFrom(
   graph: ModelingGraph,

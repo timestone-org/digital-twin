@@ -39,6 +39,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   pickObserver: [kind: ModelingObservationKind]
+  addOperator: [code: string]
 }>()
 const mode = ref('operators')
 const paletteModes = [
@@ -83,12 +84,15 @@ const CATEGORY_ORDER: readonly ModelingCategory[] = [
 
 const keyword = ref('')
 const category = ref('')
+const visibleOperators = computed(() =>
+  props.operators.filter((item) => item.code !== 'hvac_startup_source'),
+)
 const categoryOptions = computed(() => {
   const counts = new Map<string, number>()
-  for (const item of props.operators)
+  for (const item of visibleOperators.value)
     counts.set(item.category, (counts.get(item.category) ?? 0) + 1)
   return [
-    { value: '', label: `全部分类（${props.operators.length}）` },
+    { value: '', label: `全部分类（${visibleOperators.value.length}）` },
     ...[...counts.entries()]
       .sort((left, right) => rank(left[0]) - rank(right[0]))
       .map(([value, count]) => ({
@@ -119,9 +123,8 @@ const algorithmCounts = computed(
 
 const matched = computed(() => {
   const needle = keyword.value.trim().toLowerCase()
-  return props.operators.filter(
+  return visibleOperators.value.filter(
     (item) =>
-      item.code !== 'hvac_startup_source' &&
       (category.value === '' || item.category === category.value) &&
       (needle === '' ||
         (searchTexts.value.get(item.code) ?? '').includes(needle)),
@@ -147,6 +150,10 @@ const groups = computed(() => {
 function rank(category: string): number {
   const at = CATEGORY_ORDER.indexOf(category as ModelingCategory)
   return at < 0 ? CATEGORY_ORDER.length : at
+}
+
+function onAddOperator(operator: ModelingOperator): void {
+  if (!props.isReadonly) emit('addOperator', operator.code)
 }
 
 /** 开始把一个算子拖向画布。只读时不给拖。 */
@@ -240,6 +247,8 @@ function onDragStart(event: DragEvent, operator: ModelingOperator): void {
             :disabled="props.isReadonly"
             :title="item.description"
             @dragstart="onDragStart($event, item)"
+            @dblclick="onAddOperator(item)"
+            @keydown.enter.prevent="onAddOperator(item)"
           >
             <DtIcon :name="item.icon" :size="14" />
             <span class="dt-ml-palette__name">{{ item.name }}</span>
@@ -257,7 +266,7 @@ function onDragStart(event: DragEvent, operator: ModelingOperator): void {
       {{
         mode === 'observations'
           ? '点击或拖到画布，再选择数据来源'
-          : '将算子拖到画布上添加'
+          : '拖动或双击算子添加到画布'
       }}
     </p>
   </aside>

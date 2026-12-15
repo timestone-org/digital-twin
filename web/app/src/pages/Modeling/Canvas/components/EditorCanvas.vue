@@ -28,7 +28,13 @@ import type { DrawnEdge } from '../scripts/edgeCurve'
 import { useCanvasPointer } from '../scripts/useCanvasPointer'
 import type { CanvasPoint } from '../scripts/useCanvasViewport'
 import { useCanvasViewport } from '../scripts/useCanvasViewport'
-import { dropEndOf, orderEnds, verdictOf } from '../scripts/useCanvasWiring'
+import {
+  dropEndOf,
+  existingIncomingEdge,
+  orderEnds,
+  replaceVerdictOf,
+  verdictOf,
+} from '../scripts/useCanvasWiring'
 import type { LayoutSizes } from '../scripts/useCanvasActions'
 import { useNodeAnchors } from '../scripts/useNodeAnchors'
 
@@ -62,6 +68,7 @@ const emit = defineEmits<{
   boxSelect: [ids: readonly string[]]
   moveNodes: [moves: ReadonlyMap<string, CanvasPoint>]
   connect: [out: WireEnd, into: WireEnd]
+  replaceEdge: [oldEdgeId: string, out: WireEnd, into: WireEnd]
   reject: [reason: string]
   removeEdge: [id: string]
   openConfig: [id: string]
@@ -147,7 +154,24 @@ const pending = computed<DrawnEdge | null>(() => {
   return at === null ? null : { id: 'pending', from: at, to: gesture.value.to }
 })
 
-/** 松手时判一次：合法就连上，不合法把人话原样报给页面去弹提示。 */
+function isNodeStale(nodeId: string): boolean {
+  const state = props.observerState
+  if (!state) return false
+  return state.staleNodeIds ? state.staleNodeIds.has(nodeId) : state.isStale
+}
+
+function tryReplaceEdge(
+  existingId: string,
+  out: WireEnd,
+  into: WireEnd,
+  sameOrigin: boolean,
+): void {
+  if (sameOrigin) return
+  const replace = replaceVerdictOf(props.graph, props.operators, out, into)
+  if (!replace.ok) return emit('reject', replace.reason)
+  emit('replaceEdge', existingId, out, into)
+}
+
 function wire(from: WireEnd, target: HTMLElement | null): void {
   const attempt = observerWire(props.graph, sources.value, from, target)
   if (attempt) {
@@ -155,7 +179,8 @@ function wire(from: WireEnd, target: HTMLElement | null): void {
     else emit('observe', attempt.node, attempt.port, attempt.existing)
     return
   }
-  const hit = dropEndOf(props.graph, props.operators, from, target)
+  const directHit = portHitOf(target)
+  const hit = directHit ?? dropEndOf(props.graph, props.operators, from, target)
   if (hit === null) return
   const ends = orderEnds(from, hit)
   if (ends === null) {
@@ -164,17 +189,21 @@ function wire(from: WireEnd, target: HTMLElement | null): void {
       '仅支持连接输出端口与输入端口，不能连接两个同类型端口。',
     )
   }
+  const existing = directHit
+    ? existingIncomingEdge(props.graph, ends.into)
+    : undefined
+  if (existing !== undefined) {
+    const sameOrigin =
+      existing.from_node === ends.out.node &&
+      existing.from_port === ends.out.port
+    return tryReplaceEdge(existing.id, ends.out, ends.into, sameOrigin)
+  }
   const verdict = verdictOf(props.graph, props.operators, ends.out, ends.into)
   if (!verdict.ok) return emit('reject', verdict.reason)
   emit('connect', ends.out, ends.into)
 }
 
-/**
- * 按在一张卡片上。
- *
- * ⚠ 先看落点是不是接点：接点压在卡片里面，不先判的话按住接点会变成拖动整张
- * 卡片，用户永远拉不出一条线来。
- */
+/** 先判接点再判卡片，避免按住接点变成拖动整张卡片。 */
 function onNodeDown(event: PointerEvent, id: string): void {
   if (event.button !== 0) return
   const hit = portHitOf(
@@ -254,11 +283,17 @@ async function layoutSizes(): Promise<LayoutSizes> {
   return sizes
 }
 
+function focusNode(id: string): void {
+  const rect = anchors.rectsOf(props.graph).find((item) => item.id === id)
+  if (rect !== undefined) view.focus(rect)
+}
+
 // 视口自己从 host 里取元素，这里只负责等它挂上
 watch(host, () => view.observe())
 
 defineExpose({
   fit: fitAll,
+  focusNode,
   /** 各卡片的实测矩形与尺寸；对齐、分布与一键整理都要它。 */
   rects: () => anchors.rectsOf(props.graph),
   sizes: () => anchors.sizes,
@@ -321,7 +356,7 @@ defineExpose({
           :node="node"
           :spec="props.operators.get(node.operator)"
           :runtime="runtimeOf(node.id)"
-          :is-stale="observerState?.isStale ?? false"
+          :is-stale="isNodeStale(node.id)"
           :input-labels="inputLabelsFor(node.id, graph, operators)"
           :target-hint="modelTargetFor(node.id, graph)"
           :is-selected="selectedNodes.has(node.id)"

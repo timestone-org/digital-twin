@@ -37,6 +37,57 @@ export function computationShape(graph: ModelingGraph): string {
   return JSON.stringify([nodes, edges])
 }
 
+function incomingOf(graph: ModelingGraph): Map<string, string[]> {
+  const map = new Map<string, string[]>()
+  for (const edge of graph.edges) {
+    const list = map.get(edge.to_node) ?? []
+    list.push(JSON.stringify([edge.from_node, edge.from_port, edge.to_port]))
+    map.set(edge.to_node, list)
+  }
+  for (const list of map.values()) list.sort()
+  return map
+}
+
+function nodeSignature(
+  node: ModelingGraph['nodes'][number] | undefined,
+  incoming: readonly string[],
+): string {
+  return node === undefined
+    ? ''
+    : JSON.stringify([node.operator, canonicalValue(node.config), incoming])
+}
+
+/** 计算相较上次运行已发生配置或上游拓扑变更的节点集合（含全部下游传导）。 */
+export function staleNodeIdsOf(
+  current: ModelingGraph,
+  baseline: ModelingGraph | undefined,
+): ReadonlySet<string> {
+  if (baseline === undefined) return new Set(current.nodes.map((n) => n.id))
+  const prevNodes = new Map(baseline.nodes.map((node) => [node.id, node]))
+  const currIn = incomingOf(current)
+  const prevIn = incomingOf(baseline)
+  const stale = new Set<string>()
+  for (const node of current.nodes) {
+    const prev = prevNodes.get(node.id)
+    if (
+      nodeSignature(node, currIn.get(node.id) ?? []) !==
+      nodeSignature(prev, prevIn.get(node.id) ?? [])
+    ) {
+      stale.add(node.id)
+    }
+  }
+  const queue = [...stale]
+  while (queue.length > 0) {
+    const id = queue.pop()
+    for (const edge of current.edges) {
+      if (edge.from_node !== id || stale.has(edge.to_node)) continue
+      stale.add(edge.to_node)
+      queue.push(edge.to_node)
+    }
+  }
+  return stale
+}
+
 function definition(item: ModelingObservation | undefined): string {
   return JSON.stringify(
     item && [item.kind, item.source_node, item.source_port, item.columns],

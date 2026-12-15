@@ -72,59 +72,58 @@ function zoomAround(
   viewport.top += (after.top - before.top) * viewport.zoom
 }
 
+function focusRect(
+  viewport: Viewport,
+  size: Readonly<{ width: number; height: number }>,
+  rect: CanvasRect,
+): void {
+  if (size.width === 0 || size.height === 0) return
+  viewport.left = size.width / 2 - (rect.left + rect.width / 2) * viewport.zoom
+  viewport.top = size.height / 2 - (rect.top + rect.height / 2) * viewport.zoom
+}
+
+function centerOf(
+  host: Host,
+  size: Readonly<{ width: number; height: number }>,
+): CanvasPoint {
+  const box = host.value?.getBoundingClientRect()
+  return {
+    left: (box?.left ?? 0) + size.width / 2,
+    top: (box?.top ?? 0) + size.height / 2,
+  }
+}
+
 export function useCanvasViewport(host: Host) {
   const viewport = reactive<Viewport>({ left: 0, top: 0, zoom: 1 })
   const size = reactive({ width: 0, height: 0 })
   const observer = ref<ResizeObserver | null>(null)
-
-  /** 把屏幕坐标换成画布坐标。 */
-  function toCanvas(clientLeft: number, clientTop: number): CanvasPoint {
-    return toCanvasIn(host, viewport, clientLeft, clientTop)
-  }
-
-  /** 平移一段屏幕距离。 */
-  function pan(deltaLeft: number, deltaTop: number): void {
+  const toCanvas = (left: number, top: number): CanvasPoint =>
+    toCanvasIn(host, viewport, left, top)
+  const pan = (deltaLeft: number, deltaTop: number): void => {
     viewport.left += deltaLeft
     viewport.top += deltaTop
   }
-
-  /** 以指针所在那一点为锚滚轮缩放。 */
-  function zoomAt(clientLeft: number, clientTop: number, delta: number): void {
-    const next = viewport.zoom * (1 - delta * WHEEL_STEP)
-    zoomAround(host, viewport, { left: clientLeft, top: clientTop }, next)
-  }
-
-  /** 以视口正中为锚把缩放设成 `next`。工具条上那几颗按钮走它。 */
-  function zoomTo(next: number): void {
-    const box = host.value?.getBoundingClientRect()
+  const zoomAt = (left: number, top: number, delta: number): void =>
     zoomAround(
       host,
       viewport,
-      {
-        left: (box?.left ?? 0) + size.width / 2,
-        top: (box?.top ?? 0) + size.height / 2,
-      },
-      next,
+      { left, top },
+      viewport.zoom * (1 - delta * WHEEL_STEP),
     )
-  }
-
-  /** 把一组矩形整体放进视野。空清单时回到原点。 */
-  function fit(rects: readonly CanvasRect[]): void {
+  const zoomTo = (next: number): void =>
+    zoomAround(host, viewport, centerOf(host, size), next)
+  const fit = (rects: readonly CanvasRect[]): void => {
     Object.assign(viewport, fitViewport(rects, size))
   }
-
-  /** 开始盯着视口尺寸。装好之后 `fit` 才算得出来。 */
-  function observe(): void {
-    const element = host.value
-    if (element === null || observer.value !== null) return
-    observer.value = watchSize(element, size)
+  const focus = (rect: CanvasRect): void => focusRect(viewport, size, rect)
+  const observe = (): void => {
+    if (host.value !== null && observer.value === null)
+      observer.value = watchSize(host.value, size)
   }
-
   onBeforeUnmount(() => {
     observer.value?.disconnect()
     observer.value = null
   })
-
   return {
     viewport,
     size: readonly(size),
@@ -133,6 +132,7 @@ export function useCanvasViewport(host: Host) {
     zoomAt,
     zoomTo,
     fit,
+    focus,
     observe,
   }
 }

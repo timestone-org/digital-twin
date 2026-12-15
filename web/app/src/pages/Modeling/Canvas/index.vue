@@ -47,7 +47,6 @@ import { useCanvasPage } from './scripts/useCanvasPage'
 import { useCanvasSaving } from './scripts/useCanvasSaving'
 import { useCanvasLeaveGuard } from './scripts/useCanvasLeaveGuard'
 import { useResultPanel } from './scripts/useResultPanel'
-
 const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
@@ -55,12 +54,8 @@ const page = useCanvasPage(() =>
   auth.can([PERMISSION_CODES.modelingManage], 'all'),
 )
 const toast = useToast()
-
 const tick = ref(nowStamp())
 const clock = ref<ReturnType<typeof setInterval> | null>(null)
-
-// ⚠ 手工与 EditorCanvas 的 `defineExpose` 对齐：`InstanceType<typeof 组件>` 取不到
-// `defineExpose` 的类型（会塌成 any），写错了 typecheck 与 lint 都不拦
 const canvasRef = ref<CanvasHandle | null>(null)
 watch(
   canvasRef,
@@ -95,6 +90,7 @@ const observers = useCanvasObservers(
 const observerState = computed(() => ({
   runLabel: page.runner.run.value?.id ?? '',
   isStale: observers.isStale.value,
+  staleNodeIds: observers.staleNodeIds.value,
   pollError: page.runner.staleReason.value,
   errors: page.runner.previewErrors.value,
   check: observers.currentCheck.value,
@@ -155,27 +151,26 @@ const result = useResultPanel({
   runGraph: () => page.runner.run.value?.graph ?? null,
 })
 
-/** 点问题条里的卡片名：选中它并把参数面板开在那一项上。 */
+/** 点问题条里的卡片名：选中它、居中聚焦并把参数面板开在那一项上。 */
 function focusIssue(nodeId: string): void {
   page.selection.select({ kind: 'node', id: nodeId })
+  canvasRef.value?.focusNode?.(nodeId)
   config.open(nodeId)
 }
 
 const progress = computed(() => progressOf(page.runner.run.value, tick.value))
 
-/** 手动发布成了：历史列表与正看着的这次运行都现取，发布失败的提示才会撤下。 */
+function addOperatorAtCenter(code: string): void {
+  dropOperator(code, canvasRef.value?.center() ?? { left: 120, top: 120 })
+}
 function onPublished(): void {
   void page.loadRuns(pipelineId.value)
   void page.runner.refresh()
 }
-
-/** 打开训练历史：列表在发起运行那一刻拉过，之后跑完的状态要现取。 */
 function openHistory(): void {
   isHistoryOpen.value = true
   void page.loadRuns(pipelineId.value)
 }
-
-/** 回看运行并把运行 id 写入地址栏，供刷新与分享恢复。 */
 async function pickRun(runId: string): Promise<void> {
   if (
     !(await confirmReplay(
@@ -189,7 +184,6 @@ async function pickRun(runId: string): Promise<void> {
   await router.replace({ query: { ...route.query, run_id: runId } })
   await page.replay(runId)
 }
-
 async function leaveReplay(): Promise<void> {
   const query = { ...route.query }
   delete query['run_id']
@@ -197,11 +191,9 @@ async function leaveReplay(): Promise<void> {
   page.backToEditing(page.doc.pipeline.value?.graph ?? null)
   await restoreLatestRun(page, pipelineId.value)
 }
-
 onBeforeUnmount(() => {
   if (clock.value !== null) clearInterval(clock.value)
 })
-
 onMounted(() => {
   clock.value = setInterval(() => (tick.value = nowStamp()), 1000)
   void config.loadTables()
@@ -341,6 +333,7 @@ watch(
           :operators="page.operators.value"
           :is-readonly="isReadonly"
           @pick-observer="observers.fromPalette"
+          @add-operator="addOperatorAtCenter"
         />
       </template>
       <template #canvas>
@@ -366,10 +359,8 @@ watch(
             v-else-if="page.graph.graph.value.nodes.length === 0 && !isReadonly"
             intent="info"
             icon="circle-question"
+            >拖动或双击左侧算子添加节点，连线拖到下游卡片任意位置即可连接。</DtNotice
           >
-            把左边的算子拖到画布上开始；连线是从卡片右侧的圆点拉到下游那张卡片上，
-            松手落在卡片任意位置都算。选中多个之后右键可以对齐。
-          </DtNotice>
           <EditorCanvas
             ref="canvasRef"
             class="dt-ml-page__canvas"
@@ -398,6 +389,10 @@ watch(
             @box-select="page.selection.selectNodes"
             @move-nodes="page.graph.moveNodes"
             @connect="(out, into) => page.graph.addEdge(edgeOf(out, into))"
+            @replace-edge="
+              (oldId, out, into) =>
+                page.graph.replaceEdge(oldId, edgeOf(out, into))
+            "
             @remove-edge="actions.removeEdge"
             @reject="(reason) => toast.warning(reason)"
             @open-config="config.open"

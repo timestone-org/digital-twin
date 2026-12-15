@@ -102,12 +102,27 @@ const shape = computed<MetricsShape>(() => {
   return hasPlots || preview.task === 'regression' ? 'regression' : 'plain'
 })
 
+const OPTIONAL_CLUSTERING_METRICS = new Set([
+  'inertia',
+  'aic',
+  'bic',
+  'noise_rows',
+  'noise_ratio',
+])
+
 /** 指标卡只在键是指标名时摆：列名建的键摆成一排灰标签正是这次要治的病。 */
 const cards = computed(() =>
   space.value === 'column'
     ? []
     : props.preview.metrics
-        .filter(([key]) => {
+        .filter(([key, value]) => {
+          if (
+            props.code === 'clustering_analysis' &&
+            value === null &&
+            OPTIONAL_CLUSTERING_METRICS.has(key)
+          ) {
+            return false
+          }
           const aggregate =
             props.classificationAverage &&
             props.classificationAverage !== 'binary'
