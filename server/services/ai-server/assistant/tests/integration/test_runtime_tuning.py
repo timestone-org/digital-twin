@@ -16,6 +16,11 @@ async def test_management_required(
     assert (await db_client.get(ROOT)).status_code == 403
     path = ROOT + "/assistant"
     headers = sign(("assistant:manage",))
+    initial = await db_client.get(ROOT, headers=headers)
+    assert initial.status_code == 200
+    assert any(
+        i["key"] == "model_context_tokens" for i in initial.json()["data"]
+    )
     result = await db_client.put(
         path,
         headers=headers,

@@ -97,3 +97,11 @@ async def test_wrong_result_count_is_rejected_and_client_closed(
     with pytest.raises(ValueError, match="数量"):
         await service.embed_texts(PROFILE, ["温度", "压力"])
     assert adapter.client.is_closed()
+
+
+async def test_embed_texts_rejects_unavailable_embedding_profile(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(service, "build_openai_embedding", lambda _: None)
+    with pytest.raises(ValueError, match="嵌入档"):
+        await service.embed_texts(PROFILE, ["温度"])

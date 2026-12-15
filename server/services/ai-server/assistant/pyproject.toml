@@ -17,6 +17,8 @@ filterwarnings = [
 
 [tool.coverage.run]
 branch = true
+# ⚠ SQLAlchemy 的异步 DBAPI 经 greenlet 执行，覆盖率需跟踪切换。
+concurrency = ["thread", "greenlet"]
 source = ["ai_assistant"]
 omit = [
     "*/migrations/*",

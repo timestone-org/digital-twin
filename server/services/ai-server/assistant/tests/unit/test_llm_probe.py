@@ -12,6 +12,9 @@ from websockets.asyncio.server import ServerConnection, serve
 from websockets.http11 import Request, Response
 from websockets.typing import Subprotocol
 
+from ai_server.apps.llm_providers.services import (
+    probe as probe_mod,
+)
 from ai_server.apps.llm_providers.services import probe_endpoint
 
 BASE_URL = "https://endpoint/compatible-mode/v1"
@@ -200,3 +203,46 @@ async def test_funasr_probes_the_exact_path_with_optional_bearer(
     assert request.headers.get("Authorization") == (
         f"Bearer {key}" if key else None
     )
+
+
+@pytest.mark.parametrize(
+    ("payload", "is_expected_ok", "expected_names"),
+    [
+        (["not-a-dict"], False, []),
+        ({"data": "not-a-list"}, False, []),
+        ({"data": ["skip-non-dict", {"id": "m-1"}]}, True, ["m-1"]),
+    ],
+    ids=["list-root", "non-list-data", "mixed-rows"],
+)
+async def test_models_payload_validates_root_list_and_entry_shapes(
+    payload: object, is_expected_ok: bool, expected_names: list[str]
+) -> None:
+    def handle(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=payload)
+
+    is_ok, _, names = await _probe(handle)
+    assert is_ok is is_expected_ok
+    assert names == expected_names
+
+
+async def test_funasr_probe_reports_timeout_when_handshake_stalls(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class StalledConnect:
+        async def __aenter__(self) -> object:
+            raise TimeoutError("timed out")
+
+        async def __aexit__(self, *args: object) -> None:
+            return None
+
+    monkeypatch.setattr(
+        probe_mod, "funasr_connection", lambda *_a, **_k: StalledConnect()
+    )
+    result = await probe_endpoint(
+        kind="funasr",
+        base_url="ws://127.0.0.1:10095",
+        api_key="",
+        timeout_s=0.1,
+    )
+    assert result.is_ok is False
+    assert "超时" in result.message
