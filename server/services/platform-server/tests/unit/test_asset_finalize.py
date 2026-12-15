@@ -262,6 +262,7 @@ async def test_deleting_lets_go_of_the_transaction_before_deleting_bytes(
 
     monkeypatch.setattr(crud, "remove", remove)
     monkeypatch.setattr(crud.asset_variant, "remove_for_asset", remove)
+    monkeypatch.setattr(crud.asset_effect, "remove_for_asset", remove)
     ledger: list[str] = []
 
     await asset_service.delete_asset(
@@ -271,4 +272,4 @@ async def test_deleting_lets_go_of_the_transaction_before_deleting_bytes(
     )
 
     assert ledger == ["rollback", "io"]
-    assert removed == [ASSET_ID, ASSET_ID]
+    assert removed == [ASSET_ID, ASSET_ID, ASSET_ID]

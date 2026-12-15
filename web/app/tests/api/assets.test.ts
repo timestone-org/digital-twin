@@ -363,8 +363,13 @@ describe('模型特效接口路径与前缀', () => {
           { key: 'l1', kind: 'thermal' },
           { key: 'l2', kind: 'mechanics' },
           { key: 'l3', kind: 'holoFloor' },
+          { key: 'l4', kind: 'airflow' },
         ],
-        camera_presets: [null, { key: '' }, { key: 'c1', fov: 0 }],
+        camera_presets: [
+          null,
+          { key: '' },
+          { key: 'c1', fov: 0, position: [1, 2, 3], target: [4, 5, 6] },
+        ],
         scenarios: [
           null,
           { key: '' },
@@ -380,8 +385,80 @@ describe('模型特效接口路径与前缀', () => {
       'thermal',
       'mechanics',
       'holoFloor',
+      'airflow',
     ])
     expect(full.manifest.cameraPresets[0]?.fov).toBe(42)
+    expect(full.manifest.cameraPresets[0]?.position).toEqual([1, 2, 3])
+    expect(full.manifest.cameraPresets[0]?.target).toEqual([4, 5, 6])
     expect(full.manifest.scenarios[0]?.presetValues).toEqual({ ok: 1 })
+  })
+})
+
+describe('parseModelEffectFile', () => {
+  it('拒绝空文件、超大文件、非法 JSON、非对象根节点与不支持版本', async () => {
+    await expect(
+      assets.parseModelEffectFile(new File([], 'empty.effect.json')),
+    ).rejects.toThrow(/特效文件为空/)
+
+    const huge = new File(
+      [new Uint8Array(assets.MAX_MODEL_EFFECT_BYTES + 1)],
+      'huge.effect.json',
+    )
+    await expect(assets.parseModelEffectFile(huge)).rejects.toThrow(
+      /超出 2 MiB 上限/,
+    )
+
+    await expect(
+      assets.parseModelEffectFile(new File(['{bad'], 'broken.json')),
+    ).rejects.toThrow(/无法解析 JSON/)
+
+    await expect(
+      assets.parseModelEffectFile(new File(['[]'], 'arr.json')),
+    ).rejects.toThrow(/根节点必须是 JSON 对象/)
+
+    await expect(
+      assets.parseModelEffectFile(
+        new File([JSON.stringify({ schemaVersion: 2 })], 'v2.json'),
+      ),
+    ).rejects.toThrow(/schemaVersion/)
+  })
+
+  it('正常提取名称与描述，并在缺省名称时退回到去扩展文件名或默认名', async () => {
+    const named = new File(
+      [
+        JSON.stringify({
+          schemaVersion: 1,
+          name: '  测试特效  ',
+          description: ' 说明 ',
+        }),
+      ],
+      'ignored.effect.json',
+    )
+    await expect(assets.parseModelEffectFile(named)).resolves.toEqual({
+      name: '测试特效',
+      description: '说明',
+      definition: {
+        schemaVersion: 1,
+        name: '  测试特效  ',
+        description: ' 说明 ',
+      },
+    })
+
+    const fromFile = new File(
+      [JSON.stringify({ schemaVersion: 1 })],
+      '  ahu-1.effect.json',
+    )
+    await expect(assets.parseModelEffectFile(fromFile)).resolves.toEqual({
+      name: 'ahu-1',
+      description: '',
+      definition: { schemaVersion: 1 },
+    })
+
+    const fallback = new File([JSON.stringify({ schemaVersion: 1 })], '.json')
+    await expect(assets.parseModelEffectFile(fallback)).resolves.toEqual({
+      name: '模型特效',
+      description: '',
+      definition: { schemaVersion: 1 },
+    })
   })
 })

@@ -128,6 +128,7 @@ def test_slots_split_scalar_and_array_entries() -> None:
     assert slots.scalar_keys == frozenset()
     assert slots.array_fields == {
         "animationValues": frozenset({"value"}),
+        "modelEffectValues": frozenset({"value"}),
         "partValues": frozenset({"value"}),
         "partEffectValues": frozenset({"value"}),
         "anchorValues": frozenset({"value"}),
