@@ -1,5 +1,5 @@
 /**
- * @fileoverview 九个入口分别开哪一个弹窗。
+ * @fileoverview 八个入口分别开哪一个弹窗。
  * ⚠ 弹窗名是普通字符串，接错一个不会报错、只会点开另一个弹窗，
  * 所以每个入口都要有一条「点它、开的是哪个」的断言。
  */
@@ -125,7 +125,6 @@ afterEach(() => {
 describe('顶栏与工具条入口', () => {
   const CASES = [
     ['open-template-library', 'template-library'],
-    ['open-runtime-params', 'runtime-params'],
     ['open-project-settings', 'project-settings'],
     ['open-import', 'import'],
     ['open-new-dashboard', 'new-dashboard'],

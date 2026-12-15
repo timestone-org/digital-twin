@@ -21,7 +21,6 @@ import ClientCertificateAction from './ClientCertificateAction.vue'
 import CollectAssistant from './CollectAssistant.vue'
 import ForceDeleteDialog from './ForceDeleteDialog.vue'
 import NodeTable from './NodeTable.vue'
-import RuntimeParamsDialog from '@/components/runtime/RuntimeParamsDialog.vue'
 import SourceDetailHeader from './SourceDetailHeader.vue'
 import SourceFormDialog from './SourceFormDialog.vue'
 import SourceListPanel from './SourceListPanel.vue'
@@ -93,10 +92,6 @@ function onImported(count: number): void {
   void nodeTableRef.value?.reload()
   void loadSources()
 }
-
-/* ---------------- 运行参数 ---------------- */
-const collectParamsOpen = ref(false)
-const archiveParamsOpen = ref(false)
 </script>
 
 <template>
@@ -107,29 +102,6 @@ const archiveParamsOpen = ref(false)
         :codes="[PERMISSION_CODES.collectManage]"
       >
         <ClientCertificateAction ref="clientCertificate" />
-      </PermGuard>
-      <!-- 运行参数：只读账号也进得来（看得见节拍不等于能改），保存按钮由弹窗自己判写码 -->
-      <PermGuard :codes="[PERMISSION_CODES.collectView]">
-        <DtButton
-          variant="ghost"
-          intent="neutral"
-          size="sm"
-          icon="settings"
-          data-test="open-collect-params"
-          @click="collectParamsOpen = true"
-        >
-          采集参数
-        </DtButton>
-        <DtButton
-          variant="ghost"
-          intent="neutral"
-          size="sm"
-          icon="database"
-          data-test="open-archive-params"
-          @click="archiveParamsOpen = true"
-        >
-          归档参数
-        </DtButton>
       </PermGuard>
       <!-- explain：只读账号看不到写入口，这里如实说明原因，免得以为功能没做 -->
       <PermGuard :codes="[PERMISSION_CODES.collectManage]" explain>
@@ -275,20 +247,6 @@ const archiveParamsOpen = ref(false)
       :conflict="removal.conflict.value"
       :loading="removal.busy.value"
       @confirm="removal.confirm"
-    />
-
-    <!-- 采集调优与归档两组运行参数各开一个弹窗：混在一屏里找不到东西 -->
-    <RuntimeParamsDialog
-      v-model="collectParamsOpen"
-      section="collect"
-      title="运行参数 · 工业数据采集"
-      intro="自定义参数优先于环境变量中的默认值。更改随采集计划下发，最长约需 30 秒。各参数的生效时间见对应标记。"
-    />
-    <RuntimeParamsDialog
-      v-model="archiveParamsOpen"
-      section="archive"
-      title="运行参数 · 点位历史归档"
-      intro="总开关的设置最长约需 30 秒生效，无需重启采集进程。关闭总开关或降低容量上限需再次确认。"
     />
   </AppShell>
 </template>

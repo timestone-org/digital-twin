@@ -1,17 +1,34 @@
 <script setup lang="ts">
-/** @fileoverview 按权限浏览部署参数，编辑使用各模块共用的参数表单。 */
-import { computed, ref, onUnmounted, watch } from 'vue'
+/** @fileoverview 系统运行参数统一配置页：主从分栏切换模块，表格/卡片查看与弹窗编辑。 */
+import { computed, onUnmounted, ref, watch } from 'vue'
 import type { RuntimeParamItem, RuntimeParamSection } from '@dt/contracts'
-import { DtButton, DtCheckbox, DtInput, DtPageState } from '@dt/ui'
+import {
+  DtButton,
+  DtCard,
+  DtEmpty,
+  DtIconButton,
+  DtResizableLayout,
+  DtTag,
+} from '@dt/ui'
+
+import { listRuntimeParams } from '@/api/runtimeParams'
 import { AppShell } from '@/components/layout'
-import RuntimeParamsDialog from '@/components/runtime/RuntimeParamsDialog.vue'
-import ParameterTable from './components/ParameterTable.vue'
+import { useRacedFetch } from '@/composables/useRacedFetch'
+import { useViewMode } from '@/composables/useViewMode'
 import { runtimeGroups } from '@/config/runtimeGroups'
 import { useAuthStore } from '@/stores/auth'
-import { useRacedFetch } from '@/composables/useRacedFetch'
-import { listRuntimeParams } from '@/api/runtimeParams'
+import GroupHeader from './components/GroupHeader.vue'
+import ModuleSidebar from './components/ModuleSidebar.vue'
+import ParameterDataView from './components/ParameterDataView.vue'
+import RuntimeParamsDialog from './components/RuntimeParamsDialog.vue'
+
+const PANES = [
+  { id: 'groups', label: '业务模块', size: 1, minSize: 228 },
+  { id: 'params', label: '参数配置', size: 8, minSize: 460 },
+]
 
 const auth = useAuthStore()
+const view = useViewMode('system-runtime-params')
 const groups = computed(() =>
   runtimeGroups.filter((group) => auth.can([group.permission])),
 )
@@ -29,7 +46,10 @@ const overridesOnly = ref(false)
 const editing = ref(false)
 const focusKey = ref('')
 const raced = useRacedFetch()
-const custom = computed(() => rows.value.filter((row) => row.overridden).length)
+
+const customCount = computed(
+  () => rows.value.filter((row) => row.overridden).length,
+)
 const canEdit = computed(
   () =>
     rows.value.length > 0 &&
@@ -40,9 +60,10 @@ const visible = computed(() => {
   return rows.value.filter(
     (row) =>
       (!overridesOnly.value || row.overridden) &&
-      [row.label, row.envName, row.hint].some((text) =>
-        text.toLowerCase().includes(term),
-      ),
+      (term === '' ||
+        [row.label, row.envName, row.hint].some((text) =>
+          text.toLowerCase().includes(term),
+        )),
   )
 })
 
@@ -65,14 +86,17 @@ async function load(): Promise<void> {
     },
   })
 }
+
 function edit(key = ''): void {
   focusKey.value = key
   editing.value = true
 }
+
 function onDialogToggle(open: boolean): void {
   editing.value = open
   if (!open) void load()
 }
+
 watch(
   active,
   () => {
@@ -83,85 +107,101 @@ watch(
   },
   { immediate: true },
 )
+
 onUnmounted(() => raced.cancel())
 </script>
+
 <template>
   <AppShell
     title="运行参数"
-    subtitle="未自定义的参数跟随部署环境，恢复默认后继续跟随"
+    subtitle="统一查看与调整各业务模块的运行期配置 · 未自定义的参数跟随部署环境"
   >
-    <template #sidebar>
-      <nav
-        aria-label="参数分组"
-        class="flex h-full flex-col gap-1 overflow-auto p-3"
-      >
-        <p class="mx-3 my-2 text-xs text-text-secondary">业务模块</p>
-        <button
-          v-for="group in groups"
-          :key="group.section"
-          type="button"
-          class="flex w-full cursor-pointer items-center justify-between rounded-md px-3 py-2.5 text-left text-sm hover:bg-surface-sunken"
-          :class="
-            active?.section === group.section
-              ? 'bg-surface-sunken font-semibold text-accent-on-surface'
-              : 'text-text-secondary'
-          "
-          :aria-current="active?.section === group.section ? 'page' : undefined"
-          @click="section = group.section"
-        >
-          {{ group.label
-          }}<span v-if="active?.section === group.section" aria-hidden="true"
-            >›</span
-          >
-        </button>
-      </nav>
-    </template>
-    <section v-if="active" class="flex h-full min-h-0 flex-col gap-3">
-      <header class="flex items-start justify-between gap-5">
-        <div>
-          <h2 class="m-0 flex items-center gap-3 text-lg font-semibold">
-            {{ active.label }} · {{ rows.length }} 项 · {{ custom }} 项自定义
-          </h2>
-          <p class="mt-1 mb-0 text-sm leading-relaxed text-text-secondary">
-            {{ active.intro }}
-          </p>
-        </div>
+    <template #actions>
+      <div v-if="active" class="flex items-center gap-2">
+        <DtIconButton
+          variant="ghost"
+          size="sm"
+          intent="neutral"
+          icon="refresh-cw"
+          label="刷新"
+          :loading="loading"
+          @click="load"
+        />
         <DtButton
           v-if="canEdit"
-          icon="settings"
-          class="shrink-0"
+          size="sm"
+          variant="solid"
+          intent="primary"
+          icon="pencil"
           @click="edit()"
-          >编辑参数</DtButton
         >
-      </header>
-      <div class="flex items-center gap-4">
-        <div class="w-80">
-          <DtInput
-            v-model="query"
-            aria-label="搜索本组参数"
-            placeholder="搜索本组参数或环境变量"
-          />
-        </div>
-        <DtCheckbox v-model="overridesOnly" label="仅看自定义" />
+          编辑参数
+        </DtButton>
+        <DtTag v-else-if="rows.length > 0 && !loading" size="sm">只读</DtTag>
       </div>
-      <DtPageState
-        :loading="loading"
-        :error="error"
-        :empty="!loading && !error && !visible.length"
-        empty-title="没有匹配的参数"
-        @retry="load"
+    </template>
+
+    <div class="flex h-full min-h-0 flex-col gap-4">
+      <DtCard
+        v-if="!active"
+        class="flex min-h-0 flex-1 flex-col justify-center"
       >
-        <ParameterTable :items="visible" :can-edit="canEdit" @edit="edit" />
-      </DtPageState>
-      <RuntimeParamsDialog
-        v-if="editing"
-        :model-value="editing"
-        :section="active.section"
-        :title="active.label + '运行参数'"
-        :intro="active.intro"
-        :focus-key="focusKey"
-        @update:model-value="onDialogToggle"
-      />
-    </section>
+        <DtEmpty
+          icon="settings"
+          title="暂无可查看的运行参数"
+          hint="当前账号缺少各业务模块的查看权限，请联系管理员授权。"
+        />
+      </DtCard>
+
+      <DtCard v-else padding="none" class="min-h-0 flex-1 overflow-hidden">
+        <DtResizableLayout
+          :panes="PANES"
+          :stack-at="860"
+          storage-key="dt.system.runtime-params.layout"
+        >
+          <template #groups>
+            <ModuleSidebar
+              :groups="groups"
+              :active-section="active.section"
+              @select="section = $event"
+            />
+          </template>
+
+          <template #params>
+            <section class="flex h-full min-h-0 flex-col">
+              <GroupHeader
+                :group="active"
+                :total-count="rows.length"
+                :custom-count="customCount"
+                :loading="loading"
+                :has-error="error !== null"
+              />
+              <ParameterDataView
+                v-model:view="view"
+                v-model:query="query"
+                v-model:overrides-only="overridesOnly"
+                :items="visible"
+                :total-count="rows.length"
+                :loading="loading"
+                :error="error"
+                :can-edit="canEdit"
+                @edit="edit"
+                @retry="load"
+              />
+            </section>
+          </template>
+        </DtResizableLayout>
+      </DtCard>
+    </div>
+
+    <RuntimeParamsDialog
+      v-if="editing && active"
+      :model-value="editing"
+      :section="active.section"
+      :title="`${active.label}运行参数`"
+      :intro="active.intro"
+      :focus-key="focusKey"
+      @update:model-value="onDialogToggle"
+    />
   </AppShell>
 </template>

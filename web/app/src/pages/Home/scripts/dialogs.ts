@@ -12,7 +12,6 @@ export const WORKBENCH_DIALOGS = [
   'project-settings',
   'import',
   'template-library',
-  'runtime-params',
   'share',
   'save-as-template',
   'validate',

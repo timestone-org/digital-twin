@@ -13,7 +13,7 @@ import type { VueWrapper } from '@vue/test-utils'
 import type { RuntimeParamItem } from '@dt/contracts'
 
 import * as runtimeApi from '@/api/runtimeParams'
-import RuntimeParamsDialog from '@/components/runtime/RuntimeParamsDialog.vue'
+import RuntimeParamsDialog from '@/pages/System/RuntimeParams/components/RuntimeParamsDialog.vue'
 import { useAuthStore } from '@/stores/auth'
 
 const toastError = vi.fn()
@@ -290,7 +290,7 @@ describe('文本输入、定位聚焦与重启档恢复默认', () => {
     })
     await flushPromises()
 
-    const rows = wrapper.findAll('.ring-1.ring-accent')
+    const rows = wrapper.findAll('[data-focused="true"]')
     expect(rows).toHaveLength(1)
     expect(rows[0]?.text()).toContain('默认模型')
     expect(rows[0]?.text()).toContain('默认 空')

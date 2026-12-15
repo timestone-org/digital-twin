@@ -5,9 +5,13 @@
  */
 import { computed } from 'vue'
 import type { RuntimeParamItem } from '@dt/contracts'
-import { DtInput, DtButton, DtNumberInput, DtSwitch, DtTag } from '@dt/ui'
+import { DtButton, DtInput, DtNumberInput, DtSwitch, DtTag } from '@dt/ui'
 
-import { formatRuntimeParamValue, TIER_TEXT } from './runtimeParamsMeta'
+import {
+  formatParamAudit,
+  formatRuntimeParamValue,
+} from '../scripts/runtimeParamsMeta'
+import ParamTierTag from './ParamTierTag.vue'
 
 const props = defineProps<{
   item: RuntimeParamItem
@@ -23,6 +27,7 @@ const range = computed(() => ({
   max: props.item.maximum,
   step: props.item.step,
 }))
+const auditText = computed(() => formatParamAudit(props.item))
 
 function onNumber(value: number | undefined): void {
   // 清空输入框不当成「设成 0」：不回写，数字框会自己滚回上一个合法值
@@ -33,17 +38,13 @@ function onNumber(value: number | undefined): void {
 
 <template>
   <div
-    class="flex min-w-0 flex-col gap-1.5 rounded-md border border-border-subtle px-3 py-2.5"
+    class="flex min-w-0 flex-col gap-2 rounded-md border border-border-subtle bg-surface-raised px-3.5 py-3"
   >
     <div class="flex flex-wrap items-center gap-2">
-      <span class="text-sm font-semibold">{{ item.label }}</span>
-      <DtTag
-        size="sm"
-        :intent="item.tier === 'instant' ? 'success' : 'warning'"
-        :data-test="`tier-${item.key}`"
-      >
-        {{ TIER_TEXT[item.tier]?.label ?? item.tier }}
-      </DtTag>
+      <span class="text-sm font-semibold text-text-title">{{
+        item.label
+      }}</span>
+      <ParamTierTag :tier="item.tier" :data-test="`tier-${item.key}`" />
       <DtTag
         v-if="item.overridden"
         size="sm"
@@ -86,29 +87,24 @@ function onNumber(value: number | undefined): void {
     <p class="m-0 text-xs leading-relaxed text-text-secondary">
       {{ item.hint }}
     </p>
-    <p
-      class="m-0 flex flex-wrap items-center gap-2 text-2xs text-text-disabled"
+    <div
+      class="mt-auto flex flex-wrap items-center gap-2 border-t border-border-subtle pt-2 text-2xs text-text-disabled"
     >
       <DtTag size="sm" class="max-w-full break-all" mono>{{
         item.envName
       }}</DtTag>
-      <span class="break-all"
+      <span class="break-all font-mono tabular-nums"
         >默认 {{ formatRuntimeParamValue(item.defaultValue) }}</span
       >
       <DtButton
         v-if="draft !== item.defaultValue && !disabled"
         size="sm"
         variant="ghost"
+        intent="neutral"
         @click="emit('change', item.defaultValue)"
         >使用默认值</DtButton
       >
-      <span v-if="item.overridden && item.updatedByName">
-        由 {{ item.updatedByName }} 改自
-        {{ formatRuntimeParamValue(item.previousValue) }}
-      </span>
-      <span v-else-if="item.overridden">
-        修改者未知 · 原值 {{ formatRuntimeParamValue(item.previousValue) }}
-      </span>
-    </p>
+      <span v-if="auditText">{{ auditText }}</span>
+    </div>
   </div>
 </template>

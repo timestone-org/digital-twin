@@ -15,7 +15,6 @@ import * as dashboardApi from '@/api/dashboard'
 import * as shareApi from '@/api/dashboardShare'
 import { listDashboardTemplates } from '@/api/dashboardTemplates'
 import { listProjectThemes } from '@/api/projectThemes'
-import { listRuntimeParams } from '@/api/runtimeParams'
 import type { DashboardSummary, ProjectSummary } from '@/api/dashboardWire'
 import { WORKBENCH_DIALOGS } from '@/pages/Home/scripts/dialogs'
 import type { WorkbenchDialogName } from '@/pages/Home/scripts/dialogs'
@@ -25,7 +24,6 @@ import ImportFilePicker from '@/pages/Home/components/ImportFilePicker.vue'
 import NewDashboardDialog from '@/pages/Home/components/NewDashboardDialog.vue'
 import NewProjectDialog from '@/pages/Home/components/NewProjectDialog.vue'
 import ProjectSettingsDialog from '@/pages/Home/components/ProjectSettingsDialog.vue'
-import RuntimeParamsDialog from '@/pages/Home/components/RuntimeParamsDialog.vue'
 import SaveAsTemplateDialog from '@/pages/Home/components/SaveAsTemplateDialog.vue'
 import ShareDashboardDialog from '@/pages/Home/components/ShareDashboardDialog.vue'
 import TemplateLibraryDialog from '@/pages/Home/components/TemplateLibraryDialog.vue'
@@ -53,12 +51,6 @@ vi.mock('@/api/dashboardTemplates', () => ({
   instantiateDashboardTemplate: vi.fn(),
 }))
 
-vi.mock('@/api/runtimeParams', () => ({
-  listRuntimeParams: vi.fn(),
-  saveRuntimeParams: vi.fn(),
-  resetRuntimeParams: vi.fn(),
-}))
-
 const validateDashboard = vi.fn()
 
 /**
@@ -68,7 +60,6 @@ const validateDashboard = vi.fn()
  */
 function stubApis(): void {
   vi.mocked(listProjectThemes).mockResolvedValue([])
-  vi.mocked(listRuntimeParams).mockResolvedValue([])
   vi.mocked(listDashboardTemplates).mockResolvedValue({
     items: [],
     page: 1,
@@ -89,7 +80,6 @@ const MOUNTED_BY_NAME = [
   ['template-library', TemplateLibraryDialog],
   ['share', ShareDashboardDialog],
   ['validate', ValidateBindingsDialog],
-  ['runtime-params', RuntimeParamsDialog],
   ['import', ImportFilePicker],
 ] as const
 
@@ -187,7 +177,7 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-describe('十个弹窗都挂在树上', () => {
+describe('九个弹窗都挂在树上', () => {
   it('一个都不许少——少一个的表现只是按钮点了没反应', () => {
     const wrapper = render(null)
     for (const component of ALL_MOUNTED) {

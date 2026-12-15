@@ -1,19 +1,21 @@
 /**
- * @fileoverview 系统管理运行参数页：权限分组、检索过滤、竞态防错位、编辑弹窗联动。
+ * @fileoverview 系统管理运行参数页：主从模块切换、权限控制、表格/卡片双视图、检索与编辑弹窗联动。
  */
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import type { RuntimeParamItem, RuntimeParamSection } from '@dt/contracts'
+import { DtIcon } from '@dt/ui'
 
 import * as runtimeApi from '@/api/runtimeParams'
-import RuntimeParamsDialog from '@/components/runtime/RuntimeParamsDialog.vue'
+import { runtimeGroups } from '@/config/runtimeGroups'
+import RuntimeParamsDialog from '@/pages/System/RuntimeParams/components/RuntimeParamsDialog.vue'
 import RuntimeParamsPage from '@/pages/System/RuntimeParams/index.vue'
 import { useAuthStore } from '@/stores/auth'
 
 const AppShellStub = {
   template:
-    '<div><aside><slot name="sidebar" /></aside><main><slot /></main></div>',
+    '<div><header><slot name="actions" /></header><main><slot /></main></div>',
 }
 
 function makeItem(over: Partial<RuntimeParamItem> = {}): RuntimeParamItem {
@@ -68,6 +70,7 @@ function mountPage() {
 enableAutoUnmount(afterEach)
 
 beforeEach(() => {
+  localStorage.clear()
   setActivePinia(createPinia())
   signIn(['collect:view', 'collect:manage', 'opcua:view'])
 })
@@ -77,7 +80,7 @@ afterEach(() => {
 })
 
 describe('系统管理运行参数页', () => {
-  it('按权限过滤左侧分组并统一展示布尔与空值口径', async () => {
+  it('按权限过滤左侧业务模块并展示统计、布尔/空值与自定义来源', async () => {
     vi.spyOn(runtimeApi, 'listRuntimeParams').mockResolvedValue([
       makeItem({
         key: 'archive_enabled',
@@ -88,6 +91,8 @@ describe('系统管理运行参数页', () => {
         value: true,
         defaultValue: false,
         overridden: true,
+        updatedByName: 'alice',
+        previousValue: false,
       }),
       makeItem({
         key: 'note',
@@ -105,15 +110,28 @@ describe('系统管理运行参数页', () => {
 
     const navLabels = wrapper
       .findAll('nav[aria-label="参数分组"] button')
-      .map((button) => button.text().replace('›', '').trim())
+      .map((button) => button.attributes('aria-label'))
     expect(navLabels).toEqual(['采集', '历史归档', '实时推送', 'OPC UA 推送'])
-    expect(wrapper.text()).toContain('采集 · 2 项 · 1 项自定义')
+    expect(wrapper.text()).toContain('4 组')
+    expect(wrapper.text()).toContain('共 2 项')
+    expect(wrapper.text()).toContain('1 项已自定义')
+    expect(wrapper.text()).toContain('由 alice 改自 关')
     expect(wrapper.text()).toContain('开')
     expect(wrapper.text()).toContain('关')
     expect(wrapper.text()).toContain('空')
   })
 
-  it('只读权限隐藏编辑按钮与操作列', async () => {
+  it('没有任何分组查看权限时展示空态且不发请求', async () => {
+    signIn([])
+    const listSpy = vi.spyOn(runtimeApi, 'listRuntimeParams')
+    const wrapper = mountPage()
+    await flushPromises()
+
+    expect(listSpy).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('暂无可查看的运行参数')
+  })
+
+  it('只读权限隐藏编辑按钮与操作列，并显示只读标记', async () => {
     signIn(['opcua:view'])
     vi.spyOn(runtimeApi, 'listRuntimeParams').mockResolvedValue([
       makeItem({
@@ -127,19 +145,22 @@ describe('系统管理运行参数页', () => {
     const wrapper = mountPage()
     await flushPromises()
 
+    expect(wrapper.text()).toContain('全部跟随环境默认')
+    expect(wrapper.text()).toContain('只读')
     expect(wrapper.text()).not.toContain('编辑参数')
     expect(wrapper.find('button[aria-label="编辑推送窗口"]').exists()).toBe(
       false,
     )
   })
 
-  it('支持关键词检索与 DtCheckbox 仅看自定义过滤', async () => {
+  it('支持关键词检索、仅看自定义开关过滤与区分空态提示', async () => {
     vi.spyOn(runtimeApi, 'listRuntimeParams').mockResolvedValue([
       makeItem({
         key: 'flush_ms',
         envName: 'COLLECT_FLUSH_INTERVAL_MS',
         label: '刷盘窗口',
         overridden: true,
+        previousValue: 500,
       }),
       makeItem({
         key: 'ttl_s',
@@ -154,15 +175,65 @@ describe('系统管理运行参数页', () => {
     await wrapper.get('input[aria-label="搜索本组参数"]').setValue('SNAPSHOT')
     expect(wrapper.text()).toContain('快照生存期')
     expect(wrapper.text()).not.toContain('刷盘窗口')
+    expect(wrapper.text()).toContain('匹配 1 / 2 项')
 
     await wrapper.get('input[aria-label="搜索本组参数"]').setValue('')
-    const checkbox = wrapper.get('input[type="checkbox"]')
-    await checkbox.setValue(true)
+    const toggle = wrapper.get('button[role="switch"]')
+    await toggle.trigger('click')
     expect(wrapper.text()).toContain('刷盘窗口')
     expect(wrapper.text()).not.toContain('快照生存期')
 
     await wrapper.get('input[aria-label="搜索本组参数"]').setValue('不存在')
     expect(wrapper.text()).toContain('没有匹配的参数')
+  })
+
+  it('全组未自定义且打开「仅看自定义」时展示专项空态提示', async () => {
+    vi.spyOn(runtimeApi, 'listRuntimeParams').mockResolvedValue([
+      makeItem({ overridden: false }),
+    ])
+    const wrapper = mountPage()
+    await flushPromises()
+
+    await wrapper.get('button[role="switch"]').trigger('click')
+    expect(wrapper.text()).toContain('暂无已自定义的参数')
+  })
+
+  it('支持切换卡片视图并从卡片直接打开定位编辑弹窗', async () => {
+    vi.spyOn(runtimeApi, 'listRuntimeParams').mockResolvedValue([
+      makeItem({
+        key: 'flush_ms',
+        label: '刷盘窗口',
+        tier: 'reconnect',
+        value: 200,
+        defaultValue: 500,
+        overridden: true,
+        updatedByName: 'bob',
+        previousValue: 500,
+      }),
+      makeItem({
+        key: 'retry_s',
+        label: '重连间隔',
+        tier: 'restart',
+        overridden: false,
+      }),
+    ])
+    const wrapper = mountPage()
+    await flushPromises()
+
+    await wrapper.get('button[aria-label="卡片视图"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.findAll('.param-card')).toHaveLength(2)
+    expect(wrapper.text()).toContain('下次重连生效')
+    expect(wrapper.text()).toContain('需重启进程')
+    expect(wrapper.text()).toContain('由 bob 改自 500 s')
+    expect(wrapper.text()).toContain('跟随部署环境变量')
+
+    await wrapper.get('button[aria-label="编辑刷盘窗口"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.getComponent(RuntimeParamsDialog).props('focusKey')).toBe(
+      'flush_ms',
+    )
   })
 
   it('打开编辑弹窗传递 focusKey，关闭后重拉一次；开着弹窗切分组不重复请求', async () => {
@@ -188,10 +259,10 @@ describe('系统管理运行参数页', () => {
     expect(dialog.props('focusKey')).toBe('collect_k')
     expect(listSpy).toHaveBeenCalledTimes(2)
 
-    const opcuaBtn = wrapper
-      .findAll('nav[aria-label="参数分组"] button')
-      .find((button) => button.text().includes('OPC UA 推送'))
-    await opcuaBtn?.trigger('click')
+    const opcuaBtn = wrapper.get(
+      'nav[aria-label="参数分组"] button[aria-label="OPC UA 推送"]',
+    )
+    await opcuaBtn.trigger('click')
     await flushPromises()
 
     expect(wrapper.findComponent(RuntimeParamsDialog).exists()).toBe(false)
@@ -199,7 +270,7 @@ describe('系统管理运行参数页', () => {
     expect(listSpy).toHaveBeenLastCalledWith('opcua', expect.any(AbortSignal))
   })
 
-  it('关闭编辑弹窗后重新加载当前分组数据', async () => {
+  it('顶栏支持手动刷新与打开整组编辑弹窗并在关闭后重载', async () => {
     const listSpy = vi
       .spyOn(runtimeApi, 'listRuntimeParams')
       .mockResolvedValue([makeItem()])
@@ -207,19 +278,23 @@ describe('系统管理运行参数页', () => {
     await flushPromises()
     expect(listSpy).toHaveBeenCalledTimes(1)
 
+    await wrapper.get('button[aria-label="刷新"]').trigger('click')
+    await flushPromises()
+    expect(listSpy).toHaveBeenCalledTimes(2)
+
     const editTop = wrapper
       .findAll('button')
       .find((button) => button.text().trim() === '编辑参数')
     await editTop?.trigger('click')
     await flushPromises()
-    expect(listSpy).toHaveBeenCalledTimes(2)
+    expect(listSpy).toHaveBeenCalledTimes(3)
 
     wrapper
       .getComponent(RuntimeParamsDialog)
       .vm.$emit('update:modelValue', false)
     await flushPromises()
     expect(wrapper.findComponent(RuntimeParamsDialog).exists()).toBe(false)
-    expect(listSpy).toHaveBeenCalledTimes(3)
+    expect(listSpy).toHaveBeenCalledTimes(4)
   })
 
   it('⚠ 快速切换分组时，先发后到的旧响应不覆盖后选分组', async () => {
@@ -242,10 +317,9 @@ describe('系统管理运行参数页', () => {
     const wrapper = mountPage()
     await flushPromises()
 
-    const opcuaBtn = wrapper
-      .findAll('nav[aria-label="参数分组"] button')
-      .find((button) => button.text().includes('OPC UA 推送'))
-    await opcuaBtn?.trigger('click')
+    await wrapper
+      .get('nav[aria-label="参数分组"] button[aria-label="OPC UA 推送"]')
+      .trigger('click')
     await flushPromises()
 
     expect(firstSignal?.aborted).toBe(true)
@@ -282,11 +356,19 @@ describe('系统管理运行参数页', () => {
   it('AI_ENABLED 为假时隐藏知识库与 AI 助手分组', async () => {
     vi.resetModules()
     vi.doMock('@/config/app', () => ({ AI_ENABLED: false }))
-    const { runtimeGroups } = await import('@/config/runtimeGroups')
-    const sections = runtimeGroups.map((group) => group.section)
+    const { runtimeGroups: filtered } = await import('@/config/runtimeGroups')
+    const sections = filtered.map((group) => group.section)
     expect(sections).not.toContain('knowledge')
     expect(sections).not.toContain('assistant')
     expect(sections).toContain('collect')
     vi.doUnmock('@/config/app')
+  })
+
+  it('所有运行参数分组都具备已登记图标与简短摘要', () => {
+    for (const group of runtimeGroups) {
+      expect(group.summary.length).toBeGreaterThan(0)
+      const iconWrapper = mount(DtIcon, { props: { name: group.icon } })
+      expect(iconWrapper.find('svg').exists(), group.icon).toBe(true)
+    }
   })
 })

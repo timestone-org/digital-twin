@@ -201,18 +201,6 @@ onMounted(() => {
           >
             模板库
           </DtButton>
-          <DtButton
-            size="sm"
-            variant="ghost"
-            intent="neutral"
-            icon="settings"
-            aria-haspopup="dialog"
-            :aria-expanded="dialogs.isOpen('runtime-params')"
-            data-test="open-runtime-params"
-            @click="dialogs.open('runtime-params')"
-          >
-            运行参数
-          </DtButton>
         </PermGuard>
       </div>
     </template>
@@ -328,7 +316,7 @@ onMounted(() => {
       @submit="cards.confirmTransfer"
     />
 
-    <!-- 十个弹窗聚合成一个标签，理由见 WorkbenchDialogs.vue 的文件头 -->
+    <!-- 九个弹窗聚合成一个标签，理由见 WorkbenchDialogs.vue 的文件头 -->
     <WorkbenchDialogs
       v-if="dialogsMounted"
       :open-name="dialogs.openName.value"
