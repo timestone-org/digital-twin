@@ -172,6 +172,25 @@ describe('登录页', () => {
     await reveal.trigger('click')
     expect(wrapper.findAll('input')[1]?.attributes('type')).toBe('text')
   })
+
+  it('空表单提交、未知业务错误与非标准异常均给出兜底提示', async () => {
+    const auth = useAuthStore()
+    const wrapper = mountPage()
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    expect(wrapper.find('[role="alert"]').text()).toContain(
+      '请输入用户名和密码',
+    )
+
+    vi.spyOn(auth, 'login')
+      .mockRejectedValueOnce(new BizError(50001, '自定义错因', 500, 't1'))
+      .mockRejectedValueOnce(new Error('unexpected'))
+    await fillAndSubmit(wrapper)
+    expect(wrapper.find('[role="alert"]').text()).toContain('自定义错因')
+    await fillAndSubmit(wrapper)
+    expect(wrapper.find('[role="alert"]').text()).toContain('登录失败，请重试')
+    wrapper.unmount()
+  })
 })
 
 it('认证成功后先取项目，跳转期间提示正在加载工作台', async () => {

@@ -162,4 +162,26 @@ describe('三档取值来自常量联合', () => {
 
     expect(lastWrite(wrapper).lightColumn[key as 'mode']).toBe(target)
   })
+
+  it('星空/底座/光柱的所有滑块、色盘与子开关均局部写回各自字段', () => {
+    const wrapper = mountFields(ALL_ON)
+    for (const slider of wrapper.findAllComponents(DtSlider)) {
+      slider.vm.$emit('update:modelValue', 1.2)
+    }
+    for (const color of wrapper.findAllComponents(DtColorInput)) {
+      color.vm.$emit('update:modelValue', '#33aaff')
+    }
+    for (const label of [
+      '星云辉光背景',
+      '发光圆环',
+      '网格地平线',
+      '径向渐变地面',
+      '柔和接触阴影',
+    ]) {
+      switchByLabel(wrapper, label).vm.$emit('update:modelValue', true)
+    }
+    const emitted = wrapper.emitted('update:modelValue') ?? []
+    expect(emitted.length).toBe(13)
+    expect(lastWrite(wrapper).pedestal.contactShadow).toBe(true)
+  })
 })

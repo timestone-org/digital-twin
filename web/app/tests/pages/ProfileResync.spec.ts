@@ -3,7 +3,9 @@ import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 
+import { ERROR_CODES } from '@dt/contracts'
 import * as authApi from '@/api/auth'
+import { BizError } from '@/api/client'
 import ProfilePage from '@/pages/Profile/index.vue'
 import { useAuthStore } from '@/stores/auth'
 
@@ -127,5 +129,53 @@ describe('改密码的本地校验', () => {
     expect(wrapper.text()).toContain('密码已修改')
     await wrapper.findAll('input')[3]?.setValue('x')
     expect(wrapper.text()).not.toContain('密码已修改')
+  })
+
+  it('保存资料与改密码按错误码展示对应中文原因并保留失败提示', async () => {
+    vi.spyOn(authApi, 'fetchMe').mockResolvedValue(user('old@x.com'))
+    const update = vi
+      .spyOn(authApi, 'updateMe')
+      .mockRejectedValueOnce(
+        new BizError(ERROR_CODES.conflict, 'dup', 409, 't'),
+      )
+      .mockRejectedValueOnce(
+        new BizError(ERROR_CODES.validationFailed, '邮箱格式不对', 422, 't'),
+      )
+      .mockRejectedValueOnce(new Error('network'))
+    const change = vi
+      .spyOn(authApi, 'changeMyPassword')
+      .mockRejectedValueOnce(
+        new BizError(ERROR_CODES.invalidCredentials, 'bad', 401, 't'),
+      )
+      .mockRejectedValueOnce(new BizError(50000, '服务异常', 500, 't'))
+
+    const wrapper = mount(ProfilePage)
+    await flushPromises()
+
+    await wrapper.findAll('form')[0]?.trigger('submit')
+    await flushPromises()
+    expect(wrapper.text()).toContain('该邮箱已被占用')
+
+    await wrapper.findAll('form')[0]?.trigger('submit')
+    await flushPromises()
+    expect(wrapper.text()).toContain('邮箱格式不对')
+
+    await wrapper.findAll('form')[0]?.trigger('submit')
+    await flushPromises()
+    expect(wrapper.text()).toContain('保存失败')
+    expect(update).toHaveBeenCalledTimes(3)
+
+    const inputs = wrapper.findAll('input')
+    await inputs[3]?.setValue('Old1234567')
+    await inputs[4]?.setValue('New1234567')
+    await inputs[5]?.setValue('New1234567')
+    await wrapper.findAll('form')[1]?.trigger('submit')
+    await flushPromises()
+    expect(wrapper.text()).toContain('当前密码不正确')
+
+    await wrapper.findAll('form')[1]?.trigger('submit')
+    await flushPromises()
+    expect(wrapper.text()).toContain('服务异常')
+    expect(change).toHaveBeenCalledTimes(2)
   })
 })
