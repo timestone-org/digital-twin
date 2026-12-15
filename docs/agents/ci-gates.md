@@ -75,9 +75,9 @@ PR 上另有 `logic-version.yml` 检查抽取逻辑版本一致性。
 |---|---|
 | 根目录或 `docs/` 中的 Markdown | 主干保留机密、卫生、结构和结果汇总 |
 | 单个后端服务 | 该服务的完整 pytest、覆盖率、依赖自洽，生产代码改动还检查契约与迁移。后端类型检查保留完整范围自检 |
-| 平台业务逻辑 | 默认只跑平台，测试库额外建立采集和实时表。修改建模等前端直接读取的源码时加跑跨端契约。平台 OpenAPI 变更还覆盖认证和助手消费者、生成类型及前端构建 |
-| 共享包 | `timeseries`、`collectwire` 覆盖平台和采集，`llmcore` 覆盖平台、助手和知识库。`lib` 覆盖后端全部套件和跨端契约 |
-| 页面源码或同目录测试 | 同页面用例、路由及引用页面的契约。建模还覆盖空调。前端共享代码跑完整前端。后端读取的前端样例和契约也会选中相应服务 |
+| 平台业务逻辑 | 默认只跑平台，测试库额外建立采集和实时表。修改建模等前端直接读取的源码时加跑跨端契约；改动 `ai_gateway/management.json` 加跑 `assistant`。平台 OpenAPI 变更还覆盖认证和 `ai-server` 助手消费者、生成类型及前端构建 |
+| 共享包 | `timeseries`、`collectwire` 覆盖平台和采集，`llmcore` 覆盖平台与 `ai-server`（助手、知识库）。`lib` 覆盖后端全部套件和跨端契约 |
+| 页面源码或同目录测试 | 同页面用例、路由及引用页面的契约。建模还覆盖空调。`web/e2e/` 跑前端静态与 lint 检查。前端共享代码跑完整前端，后端读取的前端样例和契约（含 `knowledgeSourcePreview.ts`）也会选中相应服务 |
 | CI、后端锁文件、依赖清单、未知路径 | 全量。前端锁文件跑前端与供应链检查 |
 
 每个选中的后端套件仍执行覆盖率阈值、棘轮和增量检查。前端仅选页面时按页面
@@ -127,9 +127,10 @@ PR 上另有 `logic-version.yml` 检查抽取逻辑版本一致性。
 | 规范 | 闸门 |
 |---|---|
 | api-contract §1 URL 形状、§5.2 分页上限、§6 序列化口径、§4.1 错误码 | `check_api_contract.py`（读提交进仓的 `openapi.json`） |
-| 同 §9 openapi 与代码逐字节一致 | `contracts` 作业的 `python -m scripts.export_openapi --check`（按选测范围检查已导出契约的服务）；本地由 `check_openapi_sync.py` 跑同一批命令——它从 `ci.yml` 里现读，不另抄一份 |
+| 同 §9 openapi 与代码逐字节一致 | `contracts` 作业的各服务 `export_openapi.py --check`（覆盖全部导出契约的服务）；本地由 `check_openapi_sync.py` 从 `ci.yml` 现读并执行同一批命令 |
+| 同 §9 OpenAPI 生成的前端类型一致 | `web-static` 作业的层级图、报告、空调季节与点位检索生成类型 `--check`；本地由 `check_generated_types.py` 从 `ci.yml` 现读并执行同一批命令 |
 | database-standard §5 扩展—收缩、lock_timeout、禁回填/改名/改类型；§5.2 存量表加约束必须分两步（CHECK/外键先 `NOT VALID` 再 `VALIDATE`，唯一约束走 `USING INDEX`） | `check_migrations.py` |
-| 同 §5.5 可逆性 | `contracts` 作业的 `upgrade → downgrade → upgrade` |
+| 同 §5.5 可逆性 | `contracts` 作业的 `upgrade → downgrade → upgrade`（覆盖全部拥有 Alembic 迁移的服务） |
 
 ### 运行时与配置
 
@@ -154,11 +155,11 @@ PR 上另有 `logic-version.yml` 检查抽取逻辑版本一致性。
 
 | 规范 | 闸门 |
 |---|---|
-| engineering-workflow §5.4 Action 按 SHA 固定、§6.1 禁 `latest`、锁文件在仓 | `check_ci_hygiene.py` |
+| engineering-workflow §5.4 Action 按 SHA 固定、§6.1 禁 `latest`、锁文件在仓 | `check_ci_hygiene.py`（同时扫描 `.github/workflows/` 与 `.github/actions/`） |
 | 同 §5.3 许可证（GPL/AGPL 阻断） | `check_licenses.py` + `licenses-reviewed.json` |
 | 同 §5.4 依赖漏洞 | `pip-audit --strict` · `pnpm audit --audit-level=high` |
 | 密钥不进版本库 | `gitleaks` + `.gitleaks.toml` |
-| docker-build §5 镜像内容/体积与 OS 包漏洞 | `nightly.yml` 的 `images` 作业（knowledge 另跑 DOCX 图形烟测） |
+| docker-build §5 镜像内容/体积与 OS 包漏洞 | `nightly.yml` 的 `images` 作业（`ai-server` 另跑 DOCX 图形烟测） |
 | 服务只用自己声明的依赖 | `check_service_deps.py` |
 
 ⚠ **`check_service_deps.py` 守的是一个在单仓里看不见的洞。** 开发与测试跑在
@@ -180,7 +181,7 @@ import 成功、pyright 通过、全部用例绿，只有按自己声明的依�
 |---|---|
 | AC_STARTUP_DESIGN §5 改抽取逻辑必须手动 +1 `LOGIC_VERSION` | `check_logic_version.py`（`logic-version.yml` 与本地 `--fast`） |
 
-⚠ 这条闸比的是「抽取引擎那两个文件**去掉 `#` 注释之后**的内容在基线与头之间
+⚠ 这条闸比的是「抽取与范围判定那四个文件**去掉 `#` 注释之后**的内容在基线与头之间
 差没差」对「`LOGIC_VERSION` 的取值差没差」，**不对源码求哈希**：哈希一次格式化
 就炸，而 +1 的代价是已有批次全部判为过期、要重跑一次全量抽取——为一条改过措辞的
 注释付这个代价，这条闸很快就会被绕过。注释改不了抽取行为，去掉它不会漏报；
@@ -250,17 +251,16 @@ scripts/ci-local.sh --all           # 可选：高风险或 CI 改动时用 act 
 剩余预算用于其他检查。启动时会打印分配结果，本轮运行中保持不变。
 内存用量是估算值。资源采样失败时使用两路检查和单线程 ESLint。
 
-`--fast --full` 运行 21 道闸门脚本，以及七项格式、lint 和类型检查。`pyright` 检查后端
+`--fast --full` 运行 22 道闸门脚本，以及七项格式、lint 和类型检查。`pyright` 检查后端
 并自检覆盖范围，`pyright-scripts` 用 strict 模式检查 `scripts/gates/` 和
 `scripts/ci/`。其余五项是 `prettier`、`black`、`ruff`、`eslint` 和
-`typecheck`。本地将 `pnpm lint` 的配置、应用源码、测试和组件包四个子命令
-分别调度，覆盖全量文件，因此共显示 31 项。手动指定并行上限至少为 4 时，
+`typecheck`（含 `web/e2e`）。本地将 `pnpm lint` 的配置、应用源码、测试、组件包和 `e2e` 五个子命令
+分别调度，覆盖全量文件，因此共显示 33 项。手动指定并行上限至少为 4 时，
 应用源码检查使用两个 ESLint 工作线程。GitHub CI 全量时按文件分片执行。仅改页面时，本机和主干的 ESLint 都按页面目录分源码和测试两组。
 
-正式 CI 的第 1–2 段还扫描完整 Git 历史中的密钥，生成后端测试矩阵，核对层级图、
-报告和空调季节的生成类型是否与 OpenAPI 一致，并执行前端构建和首屏包体预算检查。
+正式 CI 的第 1–2 段还扫描完整 Git 历史中的密钥，生成后端测试矩阵，并执行前端构建和首屏包体预算检查。
 
-快闸按选测范围调用 `check_openapi_sync.py`，提前发现路由或说明已经更改而提交的契约没有重新导出的情况。主流水线的契约作业在快闸通过后与测试并行执行。
+快闸按选测范围调用 `check_openapi_sync.py` 与 `check_generated_types.py`，提前发现路由、说明或 OpenAPI 生成类型未重新导出的情况。主流水线的契约与前端静态作业在快闸通过后与测试并行执行。
 
 正式 CI 在 main 上检查增量覆盖（diff-cover）并运行真库用例。高风险变更若要
 在合并前验证增量覆盖，可运行带 `--cov-branch` 的 pytest，再运行

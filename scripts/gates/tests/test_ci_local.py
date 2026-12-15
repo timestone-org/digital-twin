@@ -102,7 +102,7 @@ def test_fast_ci_overlaps_checks_and_reports_both_failures(
             "2",
         )
     assert output.count("❌") == 2
-    assert output.count("✅") == 29
+    assert output.count("✅") == 31
     assert "tests failed" in output
     assert "lint failed" in output
 
@@ -116,8 +116,10 @@ def test_fast_ci_serial_limit_runs_each_check_once(tmp_path: Path) -> None:
     )
     output = _run_fast(tmp_path, command, command, 0, "-j", "1")
     commands = (tmp_path / "commands").read_text().splitlines()
-    assert len(commands) == len(set(commands)) == 33
-    assert output.count("✅") == 31
+    assert len(commands) == len(set(commands)) == 35
+    assert output.count("✅") == 33
+    assert any("check_generated_types.py" in item for item in commands)
+    assert "lint:e2e" in commands
     manifest = json.loads((ROOT / "web/package.json").read_text())
     steps = manifest["scripts"]["lint"].split(" && ")
     assert sorted(

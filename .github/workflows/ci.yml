@@ -215,6 +215,10 @@ jobs:
         working-directory: server/services/platform-server
         run: uv run python -m scripts.export_hvac_compliance_types --check
 
+      - name: 点位检索生成类型与 OpenAPI 一致
+        working-directory: server/services/platform-server
+        run: uv run python -m scripts.export_point_search_types --check
+
       - name: 格式（prettier）
         working-directory: web
         run: pnpm format:check
@@ -740,6 +744,11 @@ jobs:
         working-directory: server/services/hierarchy-server
         run: uv run python scripts/export_openapi.py --check
 
+      - name: realtime-hub 的 openapi.json 与代码一致
+        if: contains(env.CI_SUITES, 'realtime')
+        working-directory: server/services/realtime-hub
+        run: uv run python scripts/export_openapi.py --check
+
       - name: hierarchy-server 的迁移 upgrade → downgrade → upgrade
         if: contains(env.CI_SUITES, 'hierarchy')
         working-directory: server/services/hierarchy-server
@@ -792,6 +801,20 @@ jobs:
           OPCUA_POSTGRES_PASSWORD: dt
           OPCUA_POSTGRES_DB: dt
           OPCUA_POSTGRES_SCHEMA: opcua
+        run: |
+          uv run alembic upgrade head
+          uv run alembic downgrade base
+          uv run alembic upgrade head
+
+      - name: collector-server 的迁移 upgrade → downgrade → upgrade
+        if: contains(env.CI_SUITES, 'collector')
+        working-directory: server/services/collector-server
+        env:
+          COLLECT_POSTGRES_HOST: localhost
+          COLLECT_POSTGRES_USER: dt
+          COLLECT_POSTGRES_PASSWORD: dt
+          COLLECT_POSTGRES_DB: dt
+          COLLECT_POSTGRES_SCHEMA: collect
         run: |
           uv run alembic upgrade head
           uv run alembic downgrade base

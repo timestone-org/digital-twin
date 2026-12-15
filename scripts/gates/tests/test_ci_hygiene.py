@@ -19,6 +19,8 @@ class ImagePinningTests(unittest.TestCase):
         self.root = Path(directory.name)
         replacements = (
             patch.object(_report, "ROOT", self.root),
+            patch.object(gate, "ROOT", self.root),
+            patch.object(gate, "ACTIONS", self.root / ".github" / "actions"),
             patch.object(gate, "_workflows", return_value=[]),
             patch.object(gate, "_compose_files", return_value=[]),
         )
@@ -118,6 +120,47 @@ class ImagePinningTests(unittest.TestCase):
         ):
             violations = gate.check_no_latest_tag()
         assert [item.detail for item in violations] == ["redis:latest", "redis"]
+
+    def test_composite_actions_enforce_sha_pinning_and_no_retries(self) -> None:
+        action = self.root / ".github" / "actions" / "sample" / "action.yml"
+        action.parent.mkdir(parents=True)
+        action.write_text(
+            "runs:\n"
+            "  using: composite\n"
+            "  steps:\n"
+            "    - uses: actions/setup-node@v7\n"
+            "      continue-on-error: true\n",
+            encoding="utf-8",
+        )
+        with (
+            patch.object(
+                gate, "WORKFLOWS", self.root / ".github" / "workflows"
+            ),
+            patch.object(gate, "ACTIONS", self.root / ".github" / "actions"),
+        ):
+            pin_violations = gate.check_actions_are_pinned_by_sha()
+            retry_violations = gate.check_ci_has_no_retries()
+        assert len(pin_violations) == 1
+        assert "actions/setup-node@v7" in pin_violations[0].detail
+        assert len(retry_violations) == 1
+        assert "continue-on-error: true" in retry_violations[0].detail
+
+    def test_dockerfiles_skip_gitignored_directories(self) -> None:
+        ignored = self.root / "docker/.env.deployments/snap/Dockerfile"
+        ignored.parent.mkdir(parents=True)
+        ignored.write_text("FROM alpine:latest\n", encoding="utf-8")
+        tracked = self.root / "server/services/auth-server/Dockerfile"
+        tracked.parent.mkdir(parents=True)
+        tracked.write_text("FROM python:3.12-slim\n", encoding="utf-8")
+        listing = "server/services/auth-server/Dockerfile\n"
+        with patch.object(gate, "run_git", return_value=listing):
+            assert gate.check_no_latest_tag() == []
+        tracked.write_text("FROM python:latest\n", encoding="utf-8")
+        with patch.object(gate, "run_git", return_value=listing):
+            violations = gate.check_no_latest_tag()
+        assert [item.where for item in violations] == [
+            "server/services/auth-server/Dockerfile:1"
+        ]
 
 
 if __name__ == "__main__":

@@ -26,6 +26,7 @@ from _report import (
 )
 
 WORKFLOWS = ROOT / ".github" / "workflows"
+ACTIONS = ROOT / ".github" / "actions"
 GATES = ROOT / "scripts" / "gates"
 LOCKFILES = ("server/uv.lock", "web/pnpm-lock.yaml")
 
@@ -50,6 +51,14 @@ def _workflows() -> list[Path]:
     return list(iter_files(WORKFLOWS, YAML))
 
 
+def _action_files() -> list[Path]:
+    return list(iter_files(ACTIONS, YAML))
+
+
+def _ci_yaml_files() -> list[Path]:
+    return [*_workflows(), *_action_files()]
+
+
 def _tracked_files() -> set[str]:
     return set(run_git("ls-files").splitlines())
 
@@ -57,7 +66,7 @@ def _tracked_files() -> set[str]:
 def check_actions_are_pinned_by_sha() -> list[Violation]:
     """第三方 Action 按 commit SHA 固定，不按 tag。"""
     found: list[Violation] = []
-    for path in _workflows():
+    for path in _ci_yaml_files():
         for number, line in enumerate(read(path).splitlines(), start=1):
             match = USES.match(line)
             if match is None:
@@ -78,7 +87,7 @@ def check_actions_are_pinned_by_sha() -> list[Violation]:
 def check_no_latest_tag() -> list[Violation]:
     """镜像 tag 用版本号 + commit SHA，不用 `latest`。"""
     found: list[Violation] = []
-    targets = [*_workflows(), *_dockerfiles(), *_compose_files()]
+    targets = [*_ci_yaml_files(), *_dockerfiles(), *_compose_files()]
     for path in targets:
         stages: set[str] = set()
         for number, line in enumerate(read(path).splitlines(), start=1):
@@ -111,10 +120,13 @@ def _read_image_reference(line: str, stages: set[str]) -> str | None:
 
 
 def _dockerfiles() -> list[Path]:
+    names = run_git("ls-files", "--cached", "--others", "--exclude-standard")
     return sorted(
         path
-        for path in ROOT.rglob("Dockerfile*")
-        if path.is_file() and "node_modules" not in path.parts
+        for name in names.splitlines()
+        if Path(name).name.startswith("Dockerfile")
+        and "node_modules" not in Path(name).parts
+        and (path := ROOT / name).is_file()
     )
 
 
@@ -166,7 +178,7 @@ def check_images_run_as_non_root() -> list[Violation]:
 def check_ci_has_no_retries() -> list[Violation]:
     """CI 不配置自动重试——重试会把不确定性藏起来。"""
     found: list[Violation] = []
-    for path in _workflows():
+    for path in _ci_yaml_files():
         for number, line in enumerate(read(path).splitlines(), start=1):
             match = RETRY_MARKERS.search(line)
             if match is not None:
