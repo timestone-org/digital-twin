@@ -8,7 +8,7 @@
  */
 import { DtCard, DtEmpty, DtIcon, DtSegmented } from '@dt/ui'
 import type { DtSegmentedOption, ModelingOperator } from '@dt/contracts'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 
 import type { ModelingFrameTarget } from '@/api/modeling'
 
@@ -42,22 +42,10 @@ const props = defineProps<{
   operator?: ModelingOperator | undefined
   /** 端口名 → 算子声明的中文标签。取不到就退回端口名本身。 */
   labels?: Record<string, string> | undefined
-  /**
-   * 这次运行的 id 与这个节点的 id，只用来拼下载地址。
-   *
-   * ⚠ 显式写上 `| undefined`：仓里开着 `exactOptionalPropertyTypes`，
-   * `?:` 只表示「可以不传」，不表示「可以传 undefined」——而调用点拿到的
-   * 恰恰是一个可能为 undefined 的值。
-   */
+  /** 这次运行的 id 与节点 id，用于拼下载地址；显式含 undefined 以适配 exactOptionalPropertyTypes。 */
   runId?: string | undefined
   nodeId?: string | undefined
-  /**
-   * 留下了全量结果的那些端口。
-   *
-   * ⚠ 摘要那一份**有硬上限**（200 行）：它是给人看一眼的，不是数据。想把处理
-   * 好的数据拿走走这个链接，且它要另一个权限码
-   * （docs/MODELING_PLATFORM_DESIGN.md D12）。
-   */
+  /** 留下了全量结果的那些端口（摘要有 200 行硬上限，全量数据走下载链接）。 */
   exportedPorts?: readonly string[] | undefined
   /** 这一步讲的那些块；null = 这次运行没记。 */
   report?: Record<string, unknown> | null | undefined
@@ -65,12 +53,7 @@ const props = defineProps<{
   isPreviewTruncated?: boolean | undefined
   /** 这一步是哪个算子；④ 区的公式骨架按它建键。空串 = 不摆公式。 */
   code?: string | undefined
-  /**
-   * 这一步的参数。
-   *
-   * ⚠ 要**运行时冻结的那份快照**而不是画布上现在那份：历史回看时后者早改过了，
-   * 而公式会照它印出一串看着完全正常的假账（规格 §6）。
-   */
+  /** 这一步运行时冻结的参数快照，避免历史回看被当前画布修改污染。 */
   config?: Readonly<Record<string, unknown>> | undefined
 }>()
 
@@ -91,6 +74,12 @@ const hasFace = computed(() => report.value.blocks.length > 0)
 
 const activePort = ref('')
 const opened = ref(new Set<string>())
+const closed = ref(new Set<string>())
+watch([() => props.nodeId, () => props.code], () => {
+  activePort.value = ''
+  opened.value = new Set()
+  closed.value = new Set()
+})
 
 function labelOf(port: string): string {
   return props.labels?.[port] ?? port
@@ -133,14 +122,7 @@ const formulas = computed(() =>
     : [],
 )
 
-/**
- * 公式挂在哪一段块流上：节点级块非空时跟着它，否则跟着这一路的块。
- *
- * ⚠ 只能挂一段。24 个算子里只有 4 个出节点级块，其余 21 个的块全挂在端口上——
- * 一律挂节点级那段的话，那 21 个会拿一份空块流单独铺出 ④ 区，公式于是印在整屏
- * 最上面，与锚点条印的顺序对不上（规格 §2-P1）。两段都挂则同一屏出现两个
- * 「怎么算的」。
- */
+/** 挂在有块的那一段块流上，避免空节点级流把公式提到顶部或渲染两份。 */
 const nodeFormulas = computed(() =>
   nodeBlocks.value.length > 0 ? formulas.value : [],
 )
@@ -149,12 +131,7 @@ const portFormulas = computed(() =>
   nodeBlocks.value.length > 0 ? [] : formulas.value,
 )
 
-/**
- * 每一路输出的外壳。
- *
- * ⚠ 只在有讲解时才套卡片（规格 §3.3）：没有讲解的老运行要一个字不多地退回升级
- * 前的样子，凭空多出一圈边框也算多说了一句（§4.7）。
- */
+/** 有讲解时套卡片，没有讲解的老运行维持原样。 */
 const shell = computed(() => (hasFace.value ? DtCard : 'section'))
 
 const shellProps = computed(() =>
@@ -224,15 +201,33 @@ function dataTitleOf(item: PortPreview): string {
   return `${ZONE_TITLES[TABLE_ZONE]}（${shape}）`
 }
 
-/** 没有六区时不折叠：那时这张表就是全部内容，收起来等于一片空白。 */
-function isOpen(port: string): boolean {
-  return !hasFace.value || opened.value.has(port)
+/** 多路输出里非帧页签若无专属块则默认展开，避免切换页签看到空白折起态。 */
+function isDefaultOpen(item: PortPreview): boolean {
+  return (
+    isLabelled.value &&
+    item.preview.kind !== 'frame' &&
+    portBlocks(item.port).length === 0
+  )
 }
 
-function toggle(port: string): void {
-  const next = new Set(opened.value)
-  if (!next.delete(port)) next.add(port)
-  opened.value = next
+function isOpen(item: PortPreview): boolean {
+  if (!hasFace.value) return true
+  if (opened.value.has(item.port)) return true
+  return isDefaultOpen(item) && !closed.value.has(item.port)
+}
+
+function toggle(item: PortPreview): void {
+  const nextOpened = new Set(opened.value)
+  const nextClosed = new Set(closed.value)
+  if (isOpen(item)) {
+    nextOpened.delete(item.port)
+    nextClosed.add(item.port)
+  } else {
+    nextClosed.delete(item.port)
+    nextOpened.add(item.port)
+  }
+  opened.value = nextOpened
+  closed.value = nextClosed
 }
 
 interface Anchor {
@@ -241,13 +236,14 @@ interface Anchor {
   target: string
 }
 
-/** 锚点条按 `ZONE_ORDER` 排，且只摆真有内容的区。 */
+/** 锚点条按 `ZONE_ORDER` 排，只检查当前可见节点级块与当前页签的端口块。 */
 const anchors = computed<Anchor[]>(() => {
+  const visible = [...nodeBlocks.value, ...portBlocks(shownPort.value)]
   const found: Anchor[] = []
   for (const zone of ZONE_ORDER) {
     if (zone === TABLE_ZONE) continue
     const hasOwn = zone === FORMULA_ZONE && formulas.value.length > 0
-    if (hasOwn || report.value.blocks.some((block) => block.zone === zone)) {
+    if (hasOwn || visible.some((block) => block.zone === zone)) {
       found.push({
         key: zone,
         label: ZONE_TITLES[zone],
@@ -332,20 +328,17 @@ function jump(target: string): void {
           v-if="hasFace"
           type="button"
           class="dt-ml-result__toggle"
-          :aria-expanded="isOpen(item.port)"
-          @click="toggle(item.port)"
+          :aria-expanded="isOpen(item)"
+          @click="toggle(item)"
         >
           <DtIcon
             class="dt-ml-result__chevron"
-            :name="isOpen(item.port) ? 'chevron-down' : 'chevron-right'"
+            :name="isOpen(item) ? 'chevron-down' : 'chevron-right'"
             :size="14"
           />
           {{ dataTitleOf(item) }}
         </button>
-        <div
-          v-if="isOpen(item.port)"
-          :class="{ 'dt-ml-result__scroll': hasFace }"
-        >
+        <div v-if="isOpen(item)" :class="{ 'dt-ml-result__scroll': hasFace }">
           <ReportBlocks
             v-if="hasFace"
             :blocks="portBlocks(item.port)"

@@ -66,6 +66,15 @@ const PARAM_LABELS: Record<string, string> = {
   k: '倍数 k',
   mean: '均值 μ',
   sd: '标准差 σ',
+  std: '标准差 σ',
+  count: '样本数',
+  null_ratio: '空值率',
+  n_unique: '不同值',
+  min: '最小值',
+  p25: '25% 分位',
+  p50: '中位数',
+  p75: '75% 分位',
+  max: '最大值',
   q1: '下四分位 Q1',
   q3: '上四分位 Q3',
   low: '下界',
@@ -115,6 +124,7 @@ const PARAM_LABELS: Record<string, string> = {
 const RATIO_KEYS = new Set([
   'explained',
   'cumulative',
+  'null_ratio',
   'null_ratio_before',
   'unseen_ratio',
   'blank_ratio',
@@ -132,11 +142,21 @@ function asNumber(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null
 }
 
+const FIT_META_KEYS = new Set(['key', 'params', 'skipped_reason'])
+
+function paramsOf(item: Record<string, unknown>): Record<string, unknown> {
+  if ('params' in item) return recordOf(item['params'])
+  // 兼容旧版异常检测把标量统计平铺在 by_column 项上的落盘报告
+  return Object.fromEntries(
+    Object.entries(item).filter(([key]) => !FIT_META_KEYS.has(key)),
+  )
+}
+
 /** 把 `by_column` 读成逐列一行。读不出来的字段照实退化，不补默认值。Args: fit。 */
 export function fitRowsOf(fit: FitSummary): FitRow[] {
   return fit.byColumn.map((item) => ({
     key: asText(item['key']),
-    params: recordOf(item['params']),
+    params: paramsOf(item),
     skippedReason: asText(item['skipped_reason']),
   }))
 }

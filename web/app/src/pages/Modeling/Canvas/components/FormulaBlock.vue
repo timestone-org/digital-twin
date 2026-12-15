@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /** @fileoverview 算子结果和逐列拟合的 LaTeX 公式、图例、数值代入与复制。 */
 import { DtButton, DtHelpTip, DtNotice } from '@dt/ui'
-import { computed, onUnmounted, ref } from 'vue'
+import { computed, onUnmounted, ref, watch } from 'vue'
 
 import { copyText } from '@/utils/clipboard'
 
@@ -37,6 +37,12 @@ const filled = computed<FormulaNode[] | null>(() => props.spec?.filled ?? null)
 
 // null = 还没人点过，跟着骨架表说的默认展开走
 const picked = ref<boolean | null>(null)
+watch(
+  () => props.spec,
+  () => {
+    picked.value = null
+  },
+)
 const flash = ref('')
 let timer = 0
 

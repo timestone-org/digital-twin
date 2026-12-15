@@ -36,6 +36,7 @@ const emit = defineEmits<{ 'update:modelValue': [value: string[]] }>()
 const SEARCH_FROM = 8
 
 const keyword = ref('')
+const draftColumn = ref('')
 
 const picked = computed(() => new Set(props.modelValue))
 const known = computed(() => new Set(props.columns.map((item) => item.key)))
@@ -65,7 +66,18 @@ function ordered(keys: ReadonlySet<string>): string[] {
   const inOrder = props.columns
     .filter((item) => keys.has(item.key))
     .map((item) => item.key)
-  return [...inOrder, ...strays.value.filter((key) => keys.has(key))]
+  const extras = [...keys].filter((key) => !known.value.has(key))
+  return [...inOrder, ...extras]
+}
+
+function addCustomColumn(): void {
+  if (props.isReadonly) return
+  const key = draftColumn.value.trim()
+  if (key === '') return
+  const next = new Set(picked.value)
+  next.add(key)
+  emit('update:modelValue', ordered(next))
+  draftColumn.value = ''
 }
 
 function toggle(key: string, isOn: boolean): void {
@@ -182,6 +194,24 @@ function move(key: string, direction: number): void {
       />
       <p class="dt-ml-cols__note">已选 {{ props.modelValue.length }} 列</p>
     </template>
+    <div v-if="!props.isReadonly" class="dt-ml-cols__custom">
+      <DtInput
+        v-model="draftColumn"
+        size="sm"
+        placeholder="手动添加派生列名"
+        aria-label="手动添加列名"
+        @keydown.enter.prevent="addCustomColumn"
+      />
+      <button
+        type="button"
+        class="dt-ml-cols__act"
+        aria-label="添加列名"
+        :disabled="draftColumn.trim() === ''"
+        @click="addCustomColumn"
+      >
+        添加
+      </button>
+    </div>
   </DtField>
 </template>
 
@@ -232,6 +262,18 @@ function move(key: string, direction: number): void {
     margin: 0.25rem 0 0;
     color: var(--text-disabled);
     font-size: var(--ctl-hint-fs-sm);
+  }
+
+  &__custom {
+    display: flex;
+    gap: 0.5rem;
+    align-items: center;
+    margin-top: 0.375rem;
+
+    > :first-child {
+      flex: 1;
+      min-width: 0;
+    }
   }
 }
 </style>

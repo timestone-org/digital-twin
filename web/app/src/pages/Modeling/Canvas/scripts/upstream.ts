@@ -7,7 +7,14 @@
  * `known_columns` 给下来。两处各算一份的话，两份各自自洽而真跑起来对不上
  * （docs/MODELING_PLATFORM_DESIGN.md D2）。
  */
-import type { ModelingGraph, ModelingOperator } from '@dt/contracts'
+import type {
+  ModelingGraph,
+  ModelingGraphEdge,
+  ModelingNodeRun,
+  ModelingOperator,
+} from '@dt/contracts'
+
+import { portPreviewsOf } from './preview'
 
 /** 上游的一个取数节点。 */
 export interface UpstreamSource {
@@ -77,4 +84,53 @@ export function sourceTablesFor(
       upstreamSourcesFor(graph, operators, nodeId).map((item) => item.code),
     ),
   ]
+}
+
+export interface ColumnOption {
+  readonly key: string
+  readonly name: string
+}
+
+function edgeObservedColumns(
+  edge: ModelingGraphEdge,
+  previews: ReadonlyMap<string, ModelingNodeRun>,
+): ColumnOption[] {
+  const upstream = previews.get(edge.from_node)
+  if (upstream === undefined) return []
+  const ports = portPreviewsOf(upstream.preview)
+  const matched =
+    ports.find((item) => item.port === edge.from_port) ??
+    ports.find((item) => item.preview.kind === 'frame')
+  if (matched?.preview.kind !== 'frame') return []
+  return matched.preview.columns
+    .filter((column) => column.key !== '')
+    .map((column) => ({ key: column.key, name: column.name || column.key }))
+}
+
+/** 按 key 去重合并两份列清单，保留前者优先顺序与名称。 */
+export function mergeColumnOptions(
+  primary: readonly ColumnOption[],
+  fallback: readonly ColumnOption[],
+): readonly ColumnOption[] {
+  const seen = new Map<string, string>()
+  for (const item of [...primary, ...fallback]) {
+    if (!seen.has(item.key)) seen.set(item.key, item.name || item.key)
+  }
+  return [...seen.entries()].map(([key, name]) => ({ key, name }))
+}
+
+/** 从直接上游最近运行的帧摘要里读出实际产出的列清单，兜底动态派生列。 */
+export function observedColumnsFor(
+  graph: ModelingGraph,
+  previews: ReadonlyMap<string, ModelingNodeRun> | undefined,
+  nodeId: string | null,
+): readonly ColumnOption[] {
+  if (nodeId === null || previews === undefined || previews.size === 0) {
+    return []
+  }
+  const incoming = graph.edges.filter((edge) => edge.to_node === nodeId)
+  return mergeColumnOptions(
+    incoming.flatMap((edge) => edgeObservedColumns(edge, previews)),
+    [],
+  )
 }

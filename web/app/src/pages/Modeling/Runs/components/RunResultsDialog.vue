@@ -39,7 +39,7 @@ const options = computed(() =>
   <DtModal
     :model-value="run !== null"
     :title="`${pipelineName || '工作流'} · 本次训练结果`"
-    width="76rem"
+    width="min(76rem, 92vw)"
     @update:model-value="emit('close')"
   >
     <div class="run-results">
