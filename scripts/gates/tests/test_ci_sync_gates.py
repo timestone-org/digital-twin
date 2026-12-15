@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import ast
 import json
 import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
@@ -13,8 +15,9 @@ import check_openapi_sync
 import check_typecheck_scope
 import pytest
 import yaml
+from ci import run_structure_gates
 
-from _report import GateError
+from _report import GateError, parse
 
 ROOT = Path(__file__).resolve().parents[3]
 CI_WORKFLOW = ROOT / ".github" / "workflows" / "ci.yml"
@@ -115,3 +118,111 @@ def test_web_lint_and_typecheck_cover_e2e_sources() -> None:
         encoding="utf-8"
     )
     assert " e2e" in web_lint_sh
+
+
+def test_web_static_avoids_duplicate_vue_tsc_and_redundant_setup_gates() -> (
+    None
+):
+    steps = _workflow_steps("web-static")
+    assert not any(
+        step.get("uses") == "./.github/actions/setup-gates" for step in steps
+    )
+    build_step = next(step for step in steps if step.get("name") == "构建")
+    assert str(build_step["run"]).strip() == "pnpm build:bundle"
+    root_pkg: dict[str, Any] = json.loads(
+        (ROOT / "web" / "package.json").read_text(encoding="utf-8")
+    )
+    app_pkg: dict[str, Any] = json.loads(
+        (ROOT / "web" / "app" / "package.json").read_text(encoding="utf-8")
+    )
+    assert (
+        root_pkg["scripts"]["build:bundle"]
+        == "pnpm --filter @dt/app build:bundle"
+    )
+    assert app_pkg["scripts"]["build:bundle"] == "vite build"
+
+
+def test_setup_gates_action_does_not_restore_uv_lock_cache() -> None:
+    action_path = ROOT / ".github" / "actions" / "setup-gates" / "action.yml"
+    data: dict[str, Any] = yaml.safe_load(
+        action_path.read_text(encoding="utf-8")
+    )
+    uv_step = next(
+        step
+        for step in data["runs"]["steps"]
+        if "setup-uv" in str(step.get("uses", ""))
+    )
+    inputs: dict[str, Any] = uv_step.get("with", {})
+    assert inputs.get("enable-cache") is False
+    assert "cache-dependency-glob" not in inputs
+
+
+def test_server_coverage_saves_platform_and_opcua_timings_independently() -> (
+    None
+):
+    save_steps = [
+        step
+        for step in _workflow_steps("server-coverage")
+        if "actions/cache/save@" in str(step.get("uses", ""))
+    ]
+    by_path = {
+        str(step["with"]["path"]): str(step["if"]) for step in save_steps
+    }
+    assert ".ci-test-timings/platform.json" in by_path
+    assert ".ci-test-timings/opcua.json" in by_path
+    assert "'platform'" in by_path[".ci-test-timings/platform.json"]
+    assert "'opcua'" not in by_path[".ci-test-timings/platform.json"]
+    assert "'opcua'" in by_path[".ci-test-timings/opcua.json"]
+    assert "'platform'" not in by_path[".ci-test-timings/opcua.json"]
+
+
+def test_structure_runner_propagates_failure_and_is_used_by_ci(
+    tmp_path: Path,
+) -> None:
+    structure_steps = _workflow_steps("structure")
+    assert any(
+        "scripts/ci/run_structure_gates.py" in str(step.get("run", ""))
+        for step in structure_steps
+    )
+    local_lines = (ROOT / "scripts" / "ci-local.sh").read_text(encoding="utf-8")
+    non_structure = {
+        "check_service_deps.py",
+        "check_openapi_sync.py",
+        "check_generated_types.py",
+        "check_ci_hygiene.py",
+        "check_licenses.py",
+        "check_logic_version.py",
+    }
+    local_gates = {
+        f"{token}.py"
+        for token in local_lines.split()
+        if token.startswith("check_") and token.isidentifier()
+    }
+    assert set(run_structure_gates.STRUCTURE_GATES) == (
+        local_gates - non_structure
+    )
+    ok_script = tmp_path / "ok.py"
+    ok_script.write_text("print('ok')\n", encoding="utf-8")
+    fail_script = tmp_path / "fail.py"
+    fail_script.write_text("import sys; sys.exit(1)\n", encoding="utf-8")
+    assert run_structure_gates.run_gates([ok_script], sys.executable) == 0
+    assert (
+        run_structure_gates.run_gates([ok_script, fail_script], sys.executable)
+        == 1
+    )
+
+
+def test_report_parse_reflects_updated_content_at_same_path(
+    tmp_path: Path,
+) -> None:
+    sample = tmp_path / "sample.py"
+    sample.write_text("first_name = 1\n", encoding="utf-8")
+    first_tree = parse(sample)
+    assert first_tree is not None
+    sample.write_text("second_name = 2\n", encoding="utf-8")
+    second_tree = parse(sample)
+    assert second_tree is not None
+    names = {
+        node.id for node in ast.walk(second_tree) if isinstance(node, ast.Name)
+    }
+    assert names == {"second_name"}

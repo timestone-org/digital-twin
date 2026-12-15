@@ -6,7 +6,7 @@ root=$(git rev-parse --show-toplevel)
 reports="$root/ci-download"
 cd "$root"
 PYTHONPATH=scripts:scripts/gates uv run --project server python -m ci.verify_reports \
-  backend "$reports" "$GITHUB_RUN_ATTEMPT" "$CI_PROFILE" .ci-test-timings.json
+  backend "$reports" "$GITHUB_RUN_ATTEMPT" "$CI_PROFILE" .ci-test-timings
 
 merge_suite() {
   local suite=$1

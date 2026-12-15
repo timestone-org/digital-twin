@@ -98,56 +98,31 @@ jobs:
           LOCAL_SCOPE: ${{ github.event.ci_scope }}
         run: uv run --python 3.12 --no-project python scripts/gates/ci_scope.py workflow
 
-      # 这一批只读源码、只用标准库，所以排在最前面——它们是最便宜的红灯
-      - name: 后端结构（project-structure-python §7）
-        run: uv run --python 3.12 --no-project python scripts/gates/check_structure_python.py
-      - name: 前端结构（project-structure-typescript §7）
-        run: uv run --python 3.12 --no-project python scripts/gates/check_structure_web.py
-      - name: 前端样式与页面布局
-        run: uv run --python 3.12 --no-project python scripts/gates/check_web_styles.py
-      - name: 前端依赖图（分层与零环）
-        run: uv run --python 3.12 --no-project python scripts/gates/check_web_deps.py
-      - name: Python 规模与压制指令
-        run: uv run --python 3.12 --no-project python scripts/gates/check_python_style.py
-      - name: Python 运行期正确性
-        run: uv run --python 3.12 --no-project python scripts/gates/check_python_runtime.py
-      - name: Python 命名
-        run: uv run --python 3.12 --no-project python scripts/gates/check_python_naming.py
-      - name: TS/Vue 风格
-        run: uv run --python 3.12 --no-project python scripts/gates/check_ts_style.py
-      - name: 注释规范
-        run: uv run --python 3.12 --no-project python scripts/gates/check_comments.py
-      - name: 可观测性（event 字面量、密钥不进日志、liveness 不查依赖）
-        run: uv run --python 3.12 --no-project python scripts/gates/check_logging.py
-      - name: 配置与密钥
-        run: uv run --python 3.12 --no-project python scripts/gates/check_config_secrets.py
-      - name: 数据库迁移
-        run: uv run --python 3.12 --no-project python scripts/gates/check_migrations.py
+      # 这一批只读源码、只用标准库，按多核并行以缩短第 1 段阻塞时长。
+      - name: 并行执行结构与规范闸
+        run: uv run --python 3.12 --no-project python scripts/ci/run_structure_gates.py
 
-      - name: 镜像的 workspace 成员
-        run: uv run --python 3.12 --no-project python scripts/gates/check_docker_workspace.py
-      - name: 对外契约（URL 形状、序列化口径、错误码）
-        run: uv run --python 3.12 --no-project python scripts/gates/check_api_contract.py
-
-      - name: 线形覆盖（出参形状都有契约用例钉住）
-        run: uv run --python 3.12 --no-project python scripts/gates/check_wire_shapes.py
-      - name: 测试质量（无断言用例、分层、skip）
-        run: uv run --python 3.12 --no-project python scripts/gates/check_tests.py
-
-      - name: 读取上次通过的分片耗时
+      - name: 读取上次通过的 platform 分片耗时
         if: ${{ !env.ACT }}
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
-          path: .ci-test-timings.json
-          key: ci-test-timings-v1-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: ci-test-timings-v1-
+          path: .ci-test-timings/platform.json
+          key: ci-test-timings-platform-v2-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ci-test-timings-platform-v2-
+      - name: 读取上次通过的 opcua 分片耗时
+        if: ${{ !env.ACT }}
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: .ci-test-timings/opcua.json
+          key: ci-test-timings-opcua-v2-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ci-test-timings-opcua-v2-
       - name: 生成后端测试矩阵
         id: plan
         env:
           CI_SUITES: ${{ steps.scope.outputs.suites }}
         run: |
           uv run --python 3.12 --no-project python scripts/ci/sharding.py \
-            "$CI_PROFILE" .ci-test-timings.json "$GITHUB_OUTPUT"
+            "$CI_PROFILE" .ci-test-timings "$GITHUB_OUTPUT"
 
   # ============ 第 2 段：静态检查 ============
   server-static:
@@ -227,15 +202,15 @@ jobs:
         run: pnpm typecheck
 
       # ⚠ build 不能省：它是 SFC 里 <style lang="scss"> 的唯一编译者。一段
-      # 花括号不配对的 SCSS 能一路通过 format / lint / typecheck / 全部用例
+      # 花括号不配对的 SCSS 能一路通过 format / lint / typecheck / 全部用例。
+      # 上一步已执行完整 vue-tsc，这里只跑 vite 打包避免重复类型检查。
       - name: 构建
         working-directory: web
-        run: pnpm build
+        run: pnpm build:bundle
 
-      - uses: ./.github/actions/setup-gates
       - name: 首屏包体预算
         run: |
-          uv run --python 3.12 --no-project python \
+          uv run --project server python \
             scripts/gates/check_bundle_budget.py
 
   web-lint:
@@ -534,12 +509,18 @@ jobs:
         with: *backend_artifact_download
       - name: 合并后端覆盖率并执行闸门
         run: bash scripts/ci/backend_coverage.sh
-      - name: 保存通过的测试耗时
-        if: ${{ !env.ACT && github.ref == 'refs/heads/main' && contains(env.CI_SUITES, 'platform') && contains(env.CI_SUITES, 'opcua') }}
+      - name: 保存通过的 platform 测试耗时
+        if: ${{ !env.ACT && github.ref == 'refs/heads/main' && contains(env.CI_SUITES, 'platform') }}
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
-          path: .ci-test-timings.json
-          key: ci-test-timings-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          path: .ci-test-timings/platform.json
+          key: ci-test-timings-platform-v2-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: 保存通过的 opcua 测试耗时
+        if: ${{ !env.ACT && github.ref == 'refs/heads/main' && contains(env.CI_SUITES, 'opcua') }}
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: .ci-test-timings/opcua.json
+          key: ci-test-timings-opcua-v2-${{ github.run_id }}-${{ github.run_attempt }}
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         if: always() && !env.ACT
         with:

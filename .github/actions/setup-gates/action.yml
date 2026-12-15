@@ -11,10 +11,8 @@ runs:
       uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9
       with:
         version: '0.11.28'
-        # 与依赖装配使用同一个缓存键。
-        enable-cache: true
-        cache-dependency-glob: 'server/uv.lock'
-        save-cache: false
+        # 闸门脚本只用标准库，不恢复 server/uv.lock 的数百 MB 依赖缓存。
+        enable-cache: false
 
     - name: 备一个 3.12
       shell: bash

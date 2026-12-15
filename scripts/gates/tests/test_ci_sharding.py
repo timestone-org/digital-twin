@@ -1,10 +1,17 @@
 """主 CI 的并发配额与测试分片完整性。"""
 
+import json
 from pathlib import Path
 
 import pytest
-from ci.sharding import Shard, backend_plan, split_tests, verify_partition
-from ci.verify_reports import verify_backend
+from ci.sharding import (
+    Shard,
+    backend_plan,
+    split_tests,
+    verify_partition,
+    write_plan,
+)
+from ci.verify_reports import verify_backend, write_timings
 
 
 def test_backend_plan_fits_the_two_workflow_budgets() -> None:
@@ -92,3 +99,20 @@ def test_flat_and_nested_copies_of_the_same_report_are_rejected(
         (root / "knowledge-coverage.xml").write_text("duplicate")
     with pytest.raises(ValueError, match="产物不齐全"):
         verify_backend(tmp_path, "1", "18", {"knowledge"})
+
+
+def test_per_suite_timing_directory_updates_each_suite_independently(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    timings_dir = tmp_path / ".ci-test-timings"
+    write_timings(timings_dir, {"platform": {"tests/a.py": 4.2}})
+    write_timings(timings_dir, {"opcua": {"tests/b.py": 1.5}})
+    monkeypatch.setenv("CI_SUITES", "platform opcua")
+    output = tmp_path / "github_output"
+    write_plan("18", timings_dir, output)
+    lines = dict(line.split("=", 1) for line in output.read_text().splitlines())
+    loaded = json.loads(lines["timings"])
+    assert loaded == {
+        "platform": {"tests/a.py": 4.2},
+        "opcua": {"tests/b.py": 1.5},
+    }

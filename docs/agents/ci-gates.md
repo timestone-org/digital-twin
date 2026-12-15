@@ -18,10 +18,10 @@
         └─ 4 契约、迁移与供应链 ────────────────┘
 ```
 
-快闸通过后，独立作业同时启动。全量默认档第一波为 18 路，其中
+快闸通过后，独立作业同时启动（`1·结构与规范闸` 内通过 `scripts/ci/run_structure_gates.py` 多核并行执行 16 项只读闸门）。全量默认档第一波为 18 路，其中
 `platform-server` 6 片、`opcua-server` 2 片、轻量后端 1 路、Vitest 3 片、
 ESLint 2 片，其余检查 4 路。手动选择 `profile=20` 时把平台增加到 8 片。
-每个后端分片使用独立 PostgreSQL 与 Redis。首次按文件内用例数估重，后端通过后保存
+每个后端分片使用独立 PostgreSQL 与 Redis。首次按文件内用例数估重，后端通过后按 `platform` 与 `opcua` 各自保存
 JUnit 耗时供下一轮分配。缺片、重复、跳过和收集不一致都使汇总失败。
 覆盖率阈值、棘轮和增量覆盖检查在各自报告合并后执行。
 GitHub 托管运行器使用 Node.js 24 的制品 Action 交接分片。本地 `--all` 通过 act 的
@@ -330,9 +330,9 @@ GitHub 会等服务容器的 `health-cmd` 通过再执行步骤。流水线通�
 `setup-uv` 开 `enable-cache`、`setup-node` 开 `cache: pnpm`，省的是整份依赖的
 下载。缓存键跟着锁文件走，锁文件不变才命中。
 
-uv 装配共用 `server/uv.lock` 对应的缓存，默认只恢复。仅托管运行器上由 `main` push
+`setup-server` 共用 `server/uv.lock` 对应的缓存，默认只恢复；仅托管运行器上由 `main` push
 触发的后端静态检查作业在成功后保存。矩阵和夜间作业仍独立安装依赖，冷缓存未命中时
-继续按锁文件安装。
+继续按锁文件安装。仅跑标准库脚本的 `setup-gates` 不恢复该依赖缓存。`web-static` 在 `pnpm typecheck` 之后调用 `pnpm build:bundle`（仅 `vite build`）避免重复执行 `vue-tsc`。
 
 ⚠ **`cache-dependency-path: web/pnpm-lock.yaml` 不能省**：仓库根没有锁文件，
 不指路 setup-node 会以「找不到锁文件」直接失败。
