@@ -14,6 +14,7 @@ import DtSelectMenu from './DtSelectMenu.vue'
 import { useSelectMenu } from './useSelectMenu'
 import { resolveKey } from './keyboard'
 import type { SelectAction } from './keyboard'
+import type { DtSelectMenuWidth } from '../../overlay/placement'
 import { isImeKeydown } from '../../shared/ime'
 import {
   SEARCHABLE_THRESHOLD,
@@ -44,6 +45,8 @@ export interface DtSelectDisplay {
   emptyText?: string
   /** 首选展开方向；空间不足时运行时翻到对侧。 */
   placement?: 'bottom' | 'top'
+  /** 浮层宽度：`'trigger'` 跟随触发器、`'auto'` 按内容自适应、`number` 固定像素。 */
+  menuWidth?: DtSelectMenuWidth
 }
 
 const props = withDefaults(
@@ -76,6 +79,7 @@ const DISPLAY_DEFAULTS = {
   selectedLabel: '',
   emptyText: '无匹配项',
   placement: 'bottom',
+  menuWidth: 'trigger',
 } as const satisfies Required<DtSelectDisplay>
 
 const display = computed(() => ({ ...DISPLAY_DEFAULTS, ...props.display }))
@@ -91,6 +95,7 @@ const trigger = ref<HTMLButtonElement | null>(null)
 
 const panel = useSelectMenu({
   placement: () => display.value.placement,
+  menuWidth: () => display.value.menuWidth,
   hasSearch: () => showSearch.value,
   initialIndex: () => {
     const selected = indexOfValue(visible.value, props.modelValue)

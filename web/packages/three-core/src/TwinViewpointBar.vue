@@ -8,7 +8,7 @@
  * 而按钮只有一个内容槽，塞两格进去就得从外面改写它的排布。
  */
 import type { TwinCamera, TwinViewpointMode } from '@dt/twin-config'
-import { DtSelect } from '@dt/ui'
+import { DtSelect, type DtSelectDisplay } from '@dt/ui'
 import { computed } from 'vue'
 
 const props = defineProps<{
@@ -18,6 +18,12 @@ const props = defineProps<{
   mode: TwinViewpointMode
   /** 开着时按钮上提示对应的数字键。 */
   keyboard: boolean
+  /** 下拉选择框触发器宽度（px）；空值跟随布局默认。 */
+  dropdownWidth?: number | null | undefined
+  /** 下拉浮层列表宽度（px）；空值按内容自适应。 */
+  menuWidth?: number | null | undefined
+  /** 下拉浮层首选展开方向；底部停靠时向上展开。 */
+  placement?: 'bottom' | 'top' | undefined
 }>()
 
 const emit = defineEmits<{ pick: [string] }>()
@@ -57,10 +63,27 @@ function titleOf(camera: TwinCamera, index: number): string {
   return hasShortcut(index) ? `${name}（数字键 ${index + 1}）` : name
 }
 
-/** 快捷键给读屏用；序号那一格就是它的可见形态。 */
+/** 序号给读屏用；序号那一格就是它的可见形态。 */
 function shortcutOf(index: number): string | undefined {
   return hasShortcut(index) ? String(index + 1) : undefined
 }
+
+const dropdownStyle = computed<Record<string, string> | undefined>(() =>
+  props.mode === 'dropdown' &&
+  props.dropdownWidth !== null &&
+  props.dropdownWidth !== undefined
+    ? { '--viewpoint-dropdown-width': `${props.dropdownWidth}px` }
+    : undefined,
+)
+
+const selectDisplay = computed<DtSelectDisplay>(() => ({
+  placeholder: isTourPosition.value ? '巡检视点' : '选择视点',
+  menuWidth:
+    props.menuWidth !== null && props.menuWidth !== undefined
+      ? props.menuWidth
+      : 'auto',
+  ...(props.placement === undefined ? {} : { placement: props.placement }),
+}))
 </script>
 
 <template>
@@ -70,13 +93,14 @@ function shortcutOf(index: number): string | undefined {
       'twin-viewpoints--dropdown': mode === 'dropdown',
       'twin-viewpoints--tour': isTourPosition,
     }"
+    :style="dropdownStyle"
     data-test="twin-viewpoint-bar"
   >
     <DtSelect
       v-if="mode === 'dropdown'"
       :model-value="selected"
       :options="options"
-      :placeholder="isTourPosition ? '巡检视点' : '选择视点'"
+      :display="selectDisplay"
       aria-label="视点切换"
       size="sm"
       @update:model-value="emit('pick', $event)"
@@ -110,7 +134,7 @@ function shortcutOf(index: number): string | undefined {
   max-width: min(var(--viewpoint-width), calc(100% - 24px));
 
   &--dropdown {
-    --viewpoint-width: 19rem;
+    --viewpoint-width: var(--viewpoint-dropdown-width, 19rem);
     width: var(--viewpoint-width);
   }
   &--tour :deep(.dt-select__value.is-placeholder) {

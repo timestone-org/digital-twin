@@ -14,7 +14,15 @@ import {
   type TwinViewpointMode,
   type TwinViewpointSwitcher,
 } from '@dt/twin-config'
-import { DtButton, DtCheckbox, DtEmpty, DtSegmented, DtSwitch } from '@dt/ui'
+import {
+  DtButton,
+  DtCheckbox,
+  DtEmpty,
+  DtNumberInput,
+  DtSegmented,
+  DtSwitch,
+} from '@dt/ui'
+import type { DtNumberRange } from '@dt/contracts'
 import { computed } from 'vue'
 
 import InspectorSection from '../fields/InspectorSection.vue'
@@ -35,6 +43,20 @@ const modeOptions = TWIN_VIEWPOINT_MODES.map((value) => ({
   value,
   label: MODE_LABELS[value],
 }))
+
+const DROPDOWN_WIDTH_RANGE: DtNumberRange = {
+  min: 96,
+  max: 480,
+  step: 10,
+  precision: 0,
+}
+
+const MENU_WIDTH_RANGE: DtNumberRange = {
+  min: 120,
+  max: 560,
+  step: 10,
+  precision: 0,
+}
 
 /** 勾中的视点，按 `items` 的顺序；`items` 里不存在的 id 在这里被滤掉。 */
 const picked = computed(() =>
@@ -125,6 +147,31 @@ function nameOf(camera: TwinCamera): string {
           block
           @update:model-value="writeMode"
         />
+        <div
+          v-if="modelValue.mode === 'dropdown'"
+          class="grid grid-cols-2 gap-2"
+        >
+          <DtNumberInput
+            :model-value="modelValue.dropdownWidth ?? undefined"
+            :range="DROPDOWN_WIDTH_RANGE"
+            label="选择框宽度"
+            unit="px"
+            size="sm"
+            :steppers="false"
+            placeholder="自动"
+            @update:model-value="write({ dropdownWidth: $event ?? null })"
+          />
+          <DtNumberInput
+            :model-value="modelValue.menuWidth ?? undefined"
+            :range="MENU_WIDTH_RANGE"
+            label="下拉列表宽度"
+            unit="px"
+            size="sm"
+            :steppers="false"
+            placeholder="自适应"
+            @update:model-value="write({ menuWidth: $event ?? null })"
+          />
+        </div>
         <DtSwitch
           :model-value="modelValue.keyboard"
           label="启用键盘切换"

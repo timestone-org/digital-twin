@@ -4,7 +4,7 @@
  */
 import { nextTick, ref } from 'vue'
 import type { Ref } from 'vue'
-import { measureMenu } from '../../overlay/placement'
+import { measureMenu, type DtSelectMenuWidth } from '../../overlay/placement'
 import { useOverlayTracking } from '../../overlay/useOverlayTracking'
 
 /**
@@ -24,6 +24,8 @@ export interface SelectMenuOptions {
   hasSearch: () => boolean
   /** 展开时高亮落在哪一项。 */
   initialIndex: () => number
+  /** 浮层宽度模式；省略时跟随触发器。 */
+  menuWidth?: () => DtSelectMenuWidth
 }
 
 export interface SelectMenu {
@@ -53,7 +55,11 @@ export function useSelectMenu(options: SelectMenuOptions): SelectMenu {
     style.value = measureMenu({
       root: root.value,
       menuHeight: menu.value?.el?.offsetHeight ?? 0,
+      menuMeasuredWidth: menu.value?.el?.offsetWidth ?? 0,
       placement: options.placement(),
+      ...(options.menuWidth === undefined
+        ? {}
+        : { menuWidth: options.menuWidth() }),
     })
   }
 

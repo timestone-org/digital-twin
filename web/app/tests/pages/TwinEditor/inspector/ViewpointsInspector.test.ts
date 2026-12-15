@@ -213,4 +213,27 @@ describe('控件本身', () => {
     expect(next.items).toEqual(['c1'])
     expect(switcher.keyboard).toBe(false)
   })
+
+  it('下拉模式下展示选择框与下拉列表宽度输入并分别写回', async () => {
+    const buttonsWrapper = mountSwitcher(makeSwitcher({ mode: 'buttons' }))
+    expect(buttonsWrapper.text()).not.toContain('选择框宽度')
+
+    const dropdownWrapper = mountSwitcher(
+      makeSwitcher({ mode: 'dropdown', dropdownWidth: 168, menuWidth: 210 }),
+    )
+    const inputs = dropdownWrapper.findAll('input[role="spinbutton"]')
+    expect(inputs).toHaveLength(2)
+    expect((inputs[0]?.element as HTMLInputElement).value).toBe('168')
+    expect((inputs[1]?.element as HTMLInputElement).value).toBe('210')
+
+    await inputs[1]?.setValue('240')
+    expect(lastSwitcher(dropdownWrapper).menuWidth).toBe(240)
+
+    await dropdownWrapper.setProps({
+      modelValue: lastSwitcher(dropdownWrapper),
+    })
+    await inputs[0]?.setValue('')
+    expect(lastSwitcher(dropdownWrapper).dropdownWidth).toBeNull()
+    expect(lastSwitcher(dropdownWrapper).menuWidth).toBe(240)
+  })
 })

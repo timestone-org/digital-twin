@@ -132,3 +132,45 @@ describe('点选', () => {
     expect(wrapper.emitted('pick')).toEqual([['c2']])
   })
 })
+
+describe('下拉模式宽度', () => {
+  it('默认将 DtSelect 浮层设成 auto 并按配置透传选择框与列表宽度', () => {
+    const autoBar = mount(TwinViewpointBar, {
+      props: {
+        items: camerasOf(),
+        activeId: 'c1',
+        mode: 'dropdown',
+        keyboard: false,
+      },
+    })
+    expect(autoBar.find('.twin-viewpoints').attributes('style')).toBeUndefined()
+    expect(autoBar.getComponent({ name: 'DtSelect' }).props('display')).toEqual(
+      {
+        placeholder: '选择视点',
+        menuWidth: 'auto',
+      },
+    )
+
+    const sizedBar = mount(TwinViewpointBar, {
+      props: {
+        items: camerasOf(),
+        activeId: 'c1',
+        mode: 'dropdown',
+        keyboard: false,
+        dropdownWidth: 168,
+        menuWidth: 210,
+        placement: 'top',
+      },
+    })
+    expect(sizedBar.find('.twin-viewpoints').attributes('style')).toContain(
+      '--viewpoint-dropdown-width: 168px',
+    )
+    expect(
+      sizedBar.getComponent({ name: 'DtSelect' }).props('display'),
+    ).toEqual({
+      placeholder: '选择视点',
+      menuWidth: 210,
+      placement: 'top',
+    })
+  })
+})

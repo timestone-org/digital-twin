@@ -218,6 +218,8 @@ describe('视点切换控件', () => {
       enabled: false,
       mode: 'buttons',
       keyboard: false,
+      dropdownWidth: null,
+      menuWidth: null,
       items: [],
     })
   })
@@ -230,5 +232,17 @@ describe('视点切换控件', () => {
     expect(normalizeViewpoints({ items: [' a ', 'a', ''] }).items).toEqual([
       'a',
     ])
+  })
+
+  it('下拉选择框与菜单宽度按区间夹取，非法或非正数回退 null', () => {
+    expect(
+      normalizeViewpoints({ dropdownWidth: 168.4, menuWidth: 220 }),
+    ).toMatchObject({ dropdownWidth: 168, menuWidth: 220 })
+    expect(
+      normalizeViewpoints({ dropdownWidth: 40, menuWidth: 999 }),
+    ).toMatchObject({ dropdownWidth: 96, menuWidth: 560 })
+    expect(
+      normalizeViewpoints({ dropdownWidth: 0, menuWidth: 'wide' }),
+    ).toMatchObject({ dropdownWidth: null, menuWidth: null })
   })
 })

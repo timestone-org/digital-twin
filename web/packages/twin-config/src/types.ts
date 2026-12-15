@@ -692,6 +692,10 @@ export interface TwinViewpointSwitcher {
   mode: TwinViewpointMode
   /** 数字键与方向键切换。 */
   keyboard: boolean
+  /** 下拉选择框触发器宽度（px）；`null` 表示跟随布局默认宽度。 */
+  dropdownWidth: number | null
+  /** 下拉菜单浮层宽度（px）；`null` 表示按内容自适应（不窄于触发器）。 */
+  menuWidth: number | null
   /**
    * 要显示的视点 id 与顺序；空数组 = 按 `cameras` 的文档序全显示。
    * ⚠ 这里列到的 id 如果在 `cameras` 里不存在，那一项直接不显示——

@@ -75,6 +75,9 @@ const isCentered = computed(
         :active-id="viewpoints.activeId.value"
         :mode="switcher.mode"
         :keyboard="switcher.keyboard"
+        :dropdown-width="switcher.dropdownWidth"
+        :menu-width="switcher.menuWidth"
+        :placement="layout.bottom ? 'top' : 'bottom'"
         @pick="viewpoints.switchTo($event)"
       />
       <TwinRoamControls
@@ -151,8 +154,9 @@ const isCentered = computed(
   box-shadow: var(--fx-shadow-modal);
 }
 .twin-scene__navigation--dock :deep(.twin-viewpoints--dropdown) {
-  flex: 0 1 19rem;
-  min-width: min(12rem, 100%);
+  flex: 0 1 var(--viewpoint-dropdown-width, 19rem);
+  width: var(--viewpoint-dropdown-width, 19rem);
+  min-width: min(var(--viewpoint-dropdown-width, 12rem), 100%);
   max-width: 100%;
   overflow: visible;
 }
@@ -179,6 +183,7 @@ const isCentered = computed(
   .twin-scene__navigation--dock {
     --ctl-h-sm: var(--twin-centered-control-height);
 
+    flex-wrap: nowrap;
     margin-inline-start: 0;
     justify-content: center;
     padding: 0;
@@ -189,9 +194,9 @@ const isCentered = computed(
 
   .twin-scene__navigation--dock :deep(.twin-viewpoints--dropdown) {
     flex: 0 1 auto;
-    width: max-content;
-    min-width: min(8rem, 100%);
-    max-width: min(11rem, 100%);
+    width: var(--viewpoint-dropdown-width, max-content);
+    min-width: min(var(--viewpoint-dropdown-width, 8rem), 100%);
+    max-width: min(var(--viewpoint-dropdown-width, 11rem), 100%);
   }
 
   :deep(.twin-tools) {

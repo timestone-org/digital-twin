@@ -45,6 +45,7 @@ export { default as DtRadio } from './components/DtRadio/DtRadio.vue'
 export { default as DtRadioGroup } from './components/DtRadio/DtRadioGroup.vue'
 export { default as DtSegmented } from './components/DtSegmented/DtSegmented.vue'
 export { default as DtSelect } from './components/DtSelect/DtSelect.vue'
+export type { DtSelectDisplay } from './components/DtSelect/DtSelect.vue'
 export { default as DtSkeleton } from './components/DtSkeleton/DtSkeleton.vue'
 export { default as DtSlider } from './components/DtSlider/DtSlider.vue'
 export { default as DtSpinner } from './components/DtSpinner/DtSpinner.vue'
@@ -56,7 +57,11 @@ export { default as DtTipHost } from './components/DtTipHost/DtTipHost.vue'
 export { default as DtToastHost } from './components/DtToastHost/DtToastHost.vue'
 export { default as DtTooltip } from './components/DtTooltip/DtTooltip.vue'
 export { DT_OVERLAY_SIDES } from './overlay/placement'
-export type { DtOverlayAlign, DtOverlaySide } from './overlay/placement'
+export type {
+  DtOverlayAlign,
+  DtOverlaySide,
+  DtSelectMenuWidth,
+} from './overlay/placement'
 export { DT_PAGE_SIZE_OPTIONS } from './components/DtPagination/pages'
 export type { DtPaginationState } from './components/DtPagination/pages'
 export { useConfirm } from './composables/useConfirm'

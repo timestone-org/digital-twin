@@ -116,6 +116,8 @@ describe('normalizeTwinConfig 的缺省', () => {
         enabled: false,
         mode: 'buttons',
         keyboard: false,
+        dropdownWidth: null,
+        menuWidth: null,
         items: [],
       },
       roamTour: {
