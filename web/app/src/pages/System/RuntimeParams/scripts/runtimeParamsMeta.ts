@@ -1,9 +1,14 @@
 /**
- * @fileoverview 运行参数的档位/危险方向文案与危险判定。
+ * @fileoverview 运行参数的档位/危险方向文案、危险判定与展示格式化。
  *
  * ⚠ 危险判定与后端 `is_dangerous_change` 同口径：危险性挂在**变更方向**上，
  * 安全方向不弹确认——每次都弹，用户会训练出无脑点确认的肌肉记忆。
  */
+import type {
+  DtIntent,
+  RuntimeParamItem,
+  RuntimeParamTier,
+} from '@dt/contracts'
 
 /** 用户必须原样输入的确认词。取一个不会下意识打出来的短句。 */
 export const CONFIRM_WORD = '我已确认'
@@ -60,4 +65,22 @@ export function formatRuntimeParamValue(
   if (typeof value === 'boolean') return value ? '开' : '关'
   const text = String(value)
   return text === '' ? '空' : text
+}
+
+/** 生效档位对应的语义标签色：即时为成功态，重连与重启均提醒用户仍有后续步骤。 */
+export function tierIntent(tier: RuntimeParamTier): DtIntent {
+  return tier === 'instant' ? 'success' : 'warning'
+}
+
+/**
+ * 格式化已覆盖参数的改动来源文本；未覆盖时返回 null。
+ * @param item 运行参数项
+ */
+export function formatParamAudit(item: RuntimeParamItem): string | null {
+  if (!item.overridden) return null
+  const prev = formatRuntimeParamValue(item.previousValue)
+  const suffix = item.previousValue !== null && item.unit ? ` ${item.unit}` : ''
+  if (item.updatedByName)
+    return `由 ${item.updatedByName} 改自 ${prev}${suffix}`
+  return `修改者未知 · 原值 ${prev}${suffix}`
 }

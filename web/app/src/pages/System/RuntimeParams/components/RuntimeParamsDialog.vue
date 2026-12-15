@@ -2,8 +2,7 @@
 /**
  * @fileoverview 运行参数弹窗，按 `section` 服务全部分组：读有效值 → 逐项渲染
  * （生效档位徽标、默认值与是否已覆盖）→ 危险方向要求输入确认词 → 保存 →
- * 整组恢复默认。放在共用的 `components/` 而不是某一页下面——大屏、采集/归档、
- * 台账三处用的是同一面，摆在任一页的私有目录里会让另外两处去深链它。
+ * 整组恢复默认。
  *
  * ⚠ 字段清单、标签、说明、上下界与**写权限码**全部来自后端目录，这里不手写
  * 一份——两处各写一份时前端放行的值会被服务端拒回，而用户看不出错在哪。
@@ -28,7 +27,7 @@ import {
 } from '@/api/runtimeParams'
 import { useRacedFetch } from '@/composables/useRacedFetch'
 import { useAuthStore } from '@/stores/auth'
-import { DANGER_TEXT, isDangerousChange } from './runtimeParamsMeta'
+import { DANGER_TEXT, isDangerousChange } from '../scripts/runtimeParamsMeta'
 import DangerConfirmPanel from './DangerConfirmPanel.vue'
 import RuntimeParamRow from './RuntimeParamRow.vue'
 
@@ -216,7 +215,7 @@ function onChange(key: string, value: number | boolean | string): void {
   <DtModal
     :model-value="modelValue"
     :title="title"
-    width="44rem"
+    width="48rem"
     :close-on-backdrop="!busy"
     @update:model-value="emit('update:modelValue', $event)"
   >
@@ -235,7 +234,11 @@ function onChange(key: string, value: number | boolean | string): void {
           <RuntimeParamRow
             v-for="item in ordered"
             :key="item.key"
-            :class="{ 'ring-1 ring-accent': item.key === focusKey }"
+            :class="{
+              'border-accent-primary ring-1 ring-accent-primary':
+                item.key === focusKey,
+            }"
+            :data-focused="item.key === focusKey ? 'true' : undefined"
             :item="item"
             :draft="draft[item.key]"
             :disabled="!canWrite || busy"
@@ -277,6 +280,7 @@ function onChange(key: string, value: number | boolean | string): void {
       <DtButton
         v-if="canWrite"
         variant="ghost"
+        intent="danger"
         :disabled="busy || loading"
         @click="reset"
       >
@@ -284,10 +288,11 @@ function onChange(key: string, value: number | boolean | string): void {
       </DtButton>
       <DtButton
         variant="ghost"
+        intent="neutral"
         :disabled="busy"
         @click="emit('update:modelValue', false)"
       >
-        关闭
+        取消
       </DtButton>
       <DtButton
         v-if="canWrite"

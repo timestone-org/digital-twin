@@ -1,9 +1,9 @@
 <script setup lang="ts">
 /**
- * @fileoverview 工作台十个弹窗的挂载点：按 `openName` 决定开哪一个，改完库只发
+ * @fileoverview 工作台九个弹窗的挂载点：按 `openName` 决定开哪一个，改完库只发
  * `changed`，列表由页面自己重拉。
  *
- * ⚠ 聚合而不是让页面各挂一遍：`index.vue` 顶着单文件组件的行数上限，十个弹窗
+ * ⚠ 聚合而不是让页面各挂一遍：`index.vue` 顶着单文件组件的行数上限，九个弹窗
  * 各带五六个 prop 必然把它撑爆。同一条上限也管着本文件，所以落库那几步都在
  * `use*Flow` 里，这儿只做接线。
  * ⚠ 「用这个模板新建」与「导完发现有绑定没接上」这两条链路要连开两个弹窗，而
@@ -28,7 +28,6 @@ import ImportFilePicker from './ImportFilePicker.vue'
 import NewDashboardDialog from './NewDashboardDialog.vue'
 import NewProjectDialog from './NewProjectDialog.vue'
 import ProjectSettingsDialog from './ProjectSettingsDialog.vue'
-import RuntimeParamsDialog from './RuntimeParamsDialog.vue'
 import SaveAsTemplateDialog from './SaveAsTemplateDialog.vue'
 import ShareDashboardDialog from './ShareDashboardDialog.vue'
 import TemplateLibraryDialog from './TemplateLibraryDialog.vue'
@@ -279,11 +278,6 @@ function onPreviewCreated(): void {
     :loading="dashboard.validating.value"
     :result="dashboard.validation.value"
     :dashboard-name="target?.name ?? ''"
-    @update:open="onToggle"
-  />
-
-  <RuntimeParamsDialog
-    :open="isOpen('runtime-params')"
     @update:open="onToggle"
   />
 

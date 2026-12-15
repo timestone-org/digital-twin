@@ -1,0 +1,197 @@
+<script setup lang="ts">
+/** @fileoverview 运行参数数据视图：表格/卡片双呈现、搜索与仅看自定义筛选。 */
+import { computed } from 'vue'
+import type {
+  DtDataColumn,
+  DtDataViewEmpty,
+  DtDataViewMode,
+  RuntimeParamItem,
+} from '@dt/contracts'
+import { DtButton, DtDataView, DtIcon, DtInput, DtSwitch, DtTag } from '@dt/ui'
+
+import { listEmptyState } from '@/utils/listEmpty'
+import { formatParamAudit } from '../scripts/runtimeParamsMeta'
+import ParamTierTag from './ParamTierTag.vue'
+import ParamValueDisplay from './ParamValueDisplay.vue'
+import ParameterCard from './ParameterCard.vue'
+
+interface ParamRow extends RuntimeParamItem {
+  id: string
+  auditText: string | null
+}
+
+const props = defineProps<{
+  items: readonly RuntimeParamItem[]
+  totalCount: number
+  loading: boolean
+  error: string | null
+  canEdit: boolean
+}>()
+
+const view = defineModel<DtDataViewMode>('view', { required: true })
+const query = defineModel<string>('query', { required: true })
+const overridesOnly = defineModel<boolean>('overridesOnly', { required: true })
+
+const emit = defineEmits<{
+  edit: [key: string]
+  retry: []
+}>()
+
+const BASE_COLUMNS: readonly DtDataColumn[] = [
+  { key: 'parameter', label: '参数', card: 'title' },
+  { key: 'configured', label: '当前生效值', width: '9.5rem' },
+  { key: 'baseline', label: '环境默认值', width: '6.5rem' },
+  { key: 'timing', label: '生效方式', width: '7.5rem' },
+]
+
+const ACTION_COLUMNS: readonly DtDataColumn[] = [
+  {
+    key: 'actions',
+    label: '操作',
+    align: 'right',
+    width: '6rem',
+    card: 'actions',
+  },
+]
+
+const columns = computed<readonly DtDataColumn[]>(() =>
+  props.canEdit ? [...BASE_COLUMNS, ...ACTION_COLUMNS] : BASE_COLUMNS,
+)
+
+const rows = computed<ParamRow[]>(() =>
+  props.items.map((item) => ({
+    ...item,
+    id: item.key,
+    auditText: formatParamAudit(item),
+  })),
+)
+
+const isFiltered = computed(
+  () => query.value.trim() !== '' || overridesOnly.value,
+)
+
+const emptyState = computed<DtDataViewEmpty>(() => {
+  if (overridesOnly.value && query.value.trim() === '') {
+    return {
+      icon: 'settings',
+      title: '暂无已自定义的参数',
+      hint: '当前分组的所有参数均跟随部署环境变量，关闭「仅看自定义」可查看全部参数。',
+    }
+  }
+  return listEmptyState({
+    isFiltered: isFiltered.value,
+    subject: '参数',
+    keyword: query.value,
+    blank: {
+      icon: 'settings',
+      title: '暂无可配置参数',
+      hint: '当前模块未登记运行期参数。',
+    },
+  })
+})
+</script>
+
+<template>
+  <DtDataView
+    v-model:view="view"
+    class="min-h-0 flex-1 px-5 py-4"
+    :columns="columns"
+    :rows="rows"
+    :loading="loading"
+    :error="error"
+    :empty="emptyState"
+    :layout="{
+      fixedLayout: true,
+      tableCard: false,
+      minWidth: '45.5rem',
+      cardColumns: 4,
+      cardMinWidth: '21rem',
+    }"
+    @retry="emit('retry')"
+  >
+    <template #toolbar>
+      <DtInput
+        v-model="query"
+        class="w-72"
+        size="sm"
+        type="search"
+        aria-label="搜索本组参数"
+        placeholder="搜索参数名、环境变量或说明"
+      >
+        <template #leading><DtIcon name="search" :size="14" /></template>
+      </DtInput>
+      <DtSwitch v-model="overridesOnly" label="仅看自定义" size="sm" />
+    </template>
+
+    <template #summary>
+      <span class="tabular-nums">
+        {{
+          isFiltered
+            ? `匹配 ${rows.length} / ${totalCount} 项`
+            : `共 ${totalCount} 项`
+        }}
+      </span>
+    </template>
+
+    <template #cell-parameter="{ row }">
+      <div
+        class="flex flex-wrap items-center gap-2 font-medium text-text-primary"
+      >
+        <span>{{ row.label }}</span>
+        <DtTag v-if="row.overridden" size="sm" intent="info">自定义</DtTag>
+      </div>
+      <code
+        class="my-1 block break-all whitespace-normal font-mono text-2xs text-accent-secondary"
+      >
+        {{ row.envName }}
+      </code>
+      <p
+        class="m-0 text-xs leading-relaxed whitespace-normal text-text-secondary"
+      >
+        {{ row.hint }}
+      </p>
+    </template>
+
+    <template #cell-configured="{ row }">
+      <div class="flex flex-col items-start gap-1">
+        <ParamValueDisplay :item="row" mode="current" />
+        <span
+          v-if="row.auditText"
+          class="break-all whitespace-normal text-2xs text-text-disabled"
+        >
+          {{ row.auditText }}
+        </span>
+      </div>
+    </template>
+
+    <template #cell-baseline="{ row }">
+      <ParamValueDisplay :item="row" mode="default" />
+    </template>
+
+    <template #cell-timing="{ row }">
+      <ParamTierTag :tier="row.tier" />
+    </template>
+
+    <template #cell-actions="{ row }">
+      <DtButton
+        v-if="canEdit"
+        variant="ghost"
+        intent="neutral"
+        size="sm"
+        icon="pencil"
+        :aria-label="'编辑' + row.label"
+        @click="emit('edit', row.key)"
+      >
+        编辑
+      </DtButton>
+    </template>
+
+    <template #card="{ row }">
+      <ParameterCard
+        :item="row"
+        :can-edit="canEdit"
+        @edit="emit('edit', $event)"
+      />
+    </template>
+  </DtDataView>
+</template>

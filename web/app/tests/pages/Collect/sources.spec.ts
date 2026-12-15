@@ -398,14 +398,14 @@ describe('删除（引用守卫 + 强删）', () => {
 })
 
 describe('权限', () => {
-  it('只读账号看不到写入口，但能看到运行参数入口', async () => {
+  it('只读账号看不到写入口，采集页也不再提供独立运行参数入口', async () => {
     signIn(['collect:view'])
     const wrapper = await render([source()])
     const labels = wrapper.findAll('button').map((one) => one.text())
     expect(labels).not.toContain('新增数据源')
     expect(labels).not.toContain('断开')
-    expect(labels).toContain('采集参数')
-    expect(labels).toContain('归档参数')
+    expect(labels).not.toContain('采集参数')
+    expect(labels).not.toContain('归档参数')
   })
 
   it('⚠ 触碰设备的动作单包 operate 码，不跟着 manage 一起放行', async () => {

@@ -18,7 +18,6 @@ import HttpSourceFields from '@/pages/Collect/components/HttpSourceFields.vue'
 import NodeTable from '@/pages/Collect/components/NodeTable.vue'
 import PointFormDialog from '@/pages/Collect/components/PointFormDialog.vue'
 import PointValueCell from '@/pages/Collect/components/PointValueCell.vue'
-import RuntimeParamsDialog from '@/components/runtime/RuntimeParamsDialog.vue'
 import SourceFormDialog from '@/pages/Collect/components/SourceFormDialog.vue'
 import SourceListItem from '@/pages/Collect/components/SourceListItem.vue'
 import SourceStateTag from '@/pages/Collect/components/SourceStateTag.vue'
@@ -194,16 +193,6 @@ describe('弹窗的对外面', () => {
     expect(emitNames(ForceDeleteDialog).sort()).toEqual([
       'confirm',
       'update:modelValue',
-    ])
-  })
-
-  it('运行参数弹窗按 section 复用于采集与归档两组', () => {
-    expect(propNames(RuntimeParamsDialog).sort()).toEqual([
-      'focusKey',
-      'intro',
-      'modelValue',
-      'section',
-      'title',
     ])
   })
 })

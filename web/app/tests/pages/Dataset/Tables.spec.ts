@@ -12,7 +12,6 @@ import { DtConfirmHost, DtToastHost, useConfirm, useToast } from '@dt/ui'
 import { BizError } from '@/api/client'
 import * as dataset from '@/api/dataset'
 import * as runtimeApi from '@/api/runtimeParams'
-import RuntimeParamsDialog from '@/components/runtime/RuntimeParamsDialog.vue'
 import TableFormDialog from '@/pages/Dataset/Tables/components/TableFormDialog.vue'
 import TablesPage from '@/pages/Dataset/Tables/index.vue'
 import { useAuthStore } from '@/stores/auth'
@@ -385,40 +384,6 @@ describe('两个总开关的实话', () => {
     expect(wrapper.text()).not.toContain('采集状态未知')
   })
 
-  it('曾读取成功但重新读取失败后不能继续显示旧关闭状态', async () => {
-    const wrapper = await render(['dataset:view'])
-    vi.mocked(runtimeApi.listRuntimeParams).mockRejectedValue(
-      new Error('重新读取失败'),
-    )
-    wrapper
-      .findComponent(RuntimeParamsDialog)
-      .vm.$emit('update:modelValue', false)
-    await flushPromises()
-
-    expect(wrapper.text()).toContain('采集状态未知')
-    expect(wrapper.text()).not.toContain('台账采集总开关当前是关的')
-  })
-
-  it('旧请求的迟到结果不能覆盖重试恢复的最新开关', async () => {
-    let resolve: (rows: RuntimeParamItem[]) => void = () => undefined
-    const pending = new Promise<RuntimeParamItem[]>((done) => {
-      resolve = done
-    })
-    vi.mocked(runtimeApi.listRuntimeParams)
-      .mockReturnValueOnce(pending)
-      .mockResolvedValue(switches(true, true))
-    const wrapper = await render(['dataset:view'])
-    wrapper
-      .findComponent(RuntimeParamsDialog)
-      .vm.$emit('update:modelValue', false)
-    await flushPromises()
-    resolve(switches(false, false))
-    await flushPromises()
-
-    expect(wrapper.text()).not.toContain('未生效')
-    expect(wrapper.text()).not.toContain('正在读取运行开关状态')
-  })
-
   it('卸载页面中止在途开关读取', async () => {
     vi.mocked(runtimeApi.listRuntimeParams).mockReturnValue(
       new Promise<RuntimeParamItem[]>(() => undefined),
@@ -429,21 +394,6 @@ describe('两个总开关的实话', () => {
     expect(signal?.aborted).toBe(false)
     wrapper.unmount()
     expect(signal?.aborted).toBe(true)
-  })
-
-  it('重新读取开关时中止前一次请求', async () => {
-    vi.mocked(runtimeApi.listRuntimeParams)
-      .mockReturnValueOnce(new Promise<RuntimeParamItem[]>(() => undefined))
-      .mockResolvedValue(switches(true, true))
-    const wrapper = await render(['dataset:view'])
-    const signal = vi.mocked(runtimeApi.listRuntimeParams).mock.calls[0]?.[1]
-    wrapper
-      .findComponent(RuntimeParamsDialog)
-      .vm.$emit('update:modelValue', false)
-    await flushPromises()
-
-    expect(signal?.aborted).toBe(true)
-    expect(wrapper.text()).not.toContain('采集状态未知')
   })
 
   it('保留期那一格在清理开关关着时补一句，开着就不补', async () => {
@@ -466,30 +416,12 @@ describe('两个总开关的实话', () => {
     expect(wrapper.text()).not.toContain('未清理')
   })
 
-  it('「运行参数」按只读码就开得出来，开的是 dataset 那一组', async () => {
+  it('台账列表不再提供独立运行参数弹窗，告警文案引导至系统管理运行参数页', async () => {
     const wrapper = await render(['dataset:view'])
-    const dialog = wrapper.findComponent(RuntimeParamsDialog)
-    expect(dialog.props('section')).toBe('dataset')
-    expect(dialog.props('modelValue')).toBe(false)
-
-    await wrapper.find('[data-test="open-dataset-params"]').trigger('click')
-    expect(dialog.props('modelValue')).toBe(true)
-  })
-
-  it('弹窗一关就重读开关：刚拨过的话，页面上那几句话得跟着改口', async () => {
-    const wrapper = await render(['dataset:view'])
-    const before = vi.mocked(runtimeApi.listRuntimeParams).mock.calls.length
-    vi.mocked(runtimeApi.listRuntimeParams).mockResolvedValue(switches(true))
-
-    wrapper
-      .findComponent(RuntimeParamsDialog)
-      .vm.$emit('update:modelValue', false)
-    await flushPromises()
-
-    expect(vi.mocked(runtimeApi.listRuntimeParams).mock.calls.length).toBe(
-      before + 1,
+    expect(wrapper.find('[data-test="open-dataset-params"]').exists()).toBe(
+      false,
     )
-    expect(wrapper.text()).not.toContain('未生效')
+    expect(wrapper.text()).toContain('系统管理 → 运行参数')
   })
 })
 

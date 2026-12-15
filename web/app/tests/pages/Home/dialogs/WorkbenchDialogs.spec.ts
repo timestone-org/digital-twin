@@ -23,7 +23,6 @@ import * as templatesApi from '@/api/dashboardTemplates'
 import type { DashboardSummary, ProjectSummary } from '@/api/dashboardWire'
 import * as transferApi from '@/api/dashboardTransfer'
 import * as themesApi from '@/api/projectThemes'
-import * as runtimeApi from '@/api/runtimeParams'
 import ImportFilePicker from '@/pages/Home/components/ImportFilePicker.vue'
 import NewDashboardDialog from '@/pages/Home/components/NewDashboardDialog.vue'
 import WorkbenchDialogs from '@/pages/Home/components/WorkbenchDialogs.vue'
@@ -178,7 +177,6 @@ beforeEach(() => {
     PERMISSION_CODES.dashboardManage,
   ])
   vi.spyOn(themesApi, 'listProjectThemes').mockResolvedValue([])
-  vi.spyOn(runtimeApi, 'listRuntimeParams').mockResolvedValue([])
   vi.spyOn(templatesApi, 'getDashboardTemplate').mockResolvedValue({
     ...TEMPLATE,
     payload: EMPTY_PACKAGE,

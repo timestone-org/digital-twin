@@ -18,7 +18,6 @@ import {
   saveDashboardThumbnail,
 } from '@/api/dashboardThumbnail'
 import { listDashboardTemplates } from '@/api/dashboardTemplates'
-import { listRuntimeParams } from '@/api/runtimeParams'
 import * as transferApi from '@/api/dashboardTransfer'
 import type { DashboardSummary, ProjectSummary } from '@/api/dashboardWire'
 import { STORAGE_KEYS } from '@/config/storage'
@@ -54,15 +53,6 @@ vi.mock('vue-router', () => ({
 vi.mock(import('@/api/dashboardThumbnail'), async (importOriginal) => ({
   ...(await importOriginal()),
   getDashboardThumbnail: vi.fn().mockResolvedValue(null),
-}))
-
-// ⚠ 运行参数弹窗一打开就取数。不打桩的话这条用例会**真的发一次请求**——
-// happy-dom 里它只是安静地失败成一行 stderr，用例照样绿，但 CI 上就是一次
-// 真出网：慢、看网络脸色、且把「没打桩」这件事一直藏着
-vi.mock('@/api/runtimeParams', () => ({
-  listRuntimeParams: vi.fn(),
-  saveRuntimeParams: vi.fn(),
-  resetRuntimeParams: vi.fn(),
 }))
 
 const confirmSpy = vi.fn<() => Promise<boolean>>()
@@ -129,7 +119,6 @@ function pageOf<T>(items: T[], total = items.length): Page<T> {
  * `undefined`，弹窗里 `rows.find(...)` 当场炸，而用例本身照样绿。
  */
 function stubDialogApis(): void {
-  vi.mocked(listRuntimeParams).mockResolvedValue([])
   vi.mocked(listDashboardTemplates).mockResolvedValue({
     items: [],
     page: 1,
@@ -440,18 +429,20 @@ describe('搜索', () => {
 describe('顶栏与工具条入口', () => {
   const ENTRIES = [
     'open-template-library',
-    'open-runtime-params',
     'open-project-settings',
     'open-import',
     'open-new-dashboard',
   ] as const
 
-  it('五个入口都在', async () => {
+  it('四个入口都在，且不再展示独立的运行参数入口', async () => {
     stubList()
     const wrapper = await render()
     for (const entry of ENTRIES) {
       expect(wrapper.find(`[data-test="${entry}"]`).exists()).toBe(true)
     }
+    expect(wrapper.find('[data-test="open-runtime-params"]').exists()).toBe(
+      false,
+    )
   })
 
   it('点模板库把弹窗开关翻过去', async () => {
@@ -459,14 +450,6 @@ describe('顶栏与工具条入口', () => {
     const wrapper = await render()
     const button = wrapper.get('[data-test="open-template-library"]')
     expect(button.attributes('aria-expanded')).toBe('false')
-    await button.trigger('click')
-    expect(button.attributes('aria-expanded')).toBe('true')
-  })
-
-  it('点运行参数把弹窗开关翻过去', async () => {
-    stubList()
-    const wrapper = await render()
-    const button = wrapper.get('[data-test="open-runtime-params"]')
     await button.trigger('click')
     expect(button.attributes('aria-expanded')).toBe('true')
   })

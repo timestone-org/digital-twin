@@ -20,7 +20,6 @@ import { DtButton, DtDataView, DtIcon, DtInput, DtNotice, DtTag } from '@dt/ui'
 import * as dataset from '@/api/dataset'
 import PermGuard from '@/components/PermGuard.vue'
 import { AppShell, PageWarning } from '@/components/layout'
-import RuntimeParamsDialog from '@/components/runtime/RuntimeParamsDialog.vue'
 import { useAsyncList } from '@/composables/useAsyncList'
 import { useViewMode } from '@/composables/useViewMode'
 import { formatDateTime } from '@/utils/datetime'
@@ -62,7 +61,6 @@ const PAGE_SIZE = 200
 
 const view = useViewMode('dataset-tables')
 const keyword = ref('')
-const isParamsOpen = ref(false)
 const switches = useDatasetSwitches()
 
 const list = useAsyncList<DatasetTableSummary>(
@@ -99,12 +97,6 @@ const stalled = computed(
     visible.value.some((table) => table.collect_mode === 'aggregate'),
 )
 
-/** 弹窗一关就重读开关：刚被拨过的话，页面上那几句话得跟着改口。 */
-function onParamsToggle(open: boolean): void {
-  isParamsOpen.value = open
-  if (!open) void switches.load()
-}
-
 onMounted(() => {
   void list.reload()
   void switches.load()
@@ -128,18 +120,6 @@ onMounted(() => {
       <DtNotice v-else-if="switches.isLoading.value" intent="info">
         正在读取运行开关状态…
       </DtNotice>
-      <!-- ⚠ 不挂 PermGuard：读这一组只要 `dataset:view`，与本页同码；改不改得动
-           由弹窗按后端下发的写码自己决定 -->
-      <DtButton
-        variant="ghost"
-        intent="neutral"
-        size="sm"
-        icon="settings"
-        data-test="open-dataset-params"
-        @click="isParamsOpen = true"
-      >
-        运行参数
-      </DtButton>
       <PermGuard :codes="[PERMISSION_CODES.datasetManage]" explain>
         <DtButton
           size="sm"
@@ -172,7 +152,7 @@ onMounted(() => {
       <PageWarning
         v-if="stalled"
         title="台账自动采集已停止"
-        message="台账采集总开关当前是关的，按周期汇总的台账不会出新行。请在「运行参数」中开启，关闭期间的数据需要在详情页手动回填。"
+        message="台账采集总开关当前是关的，按周期汇总的台账不会出新行。请在「系统管理 → 运行参数」中开启，关闭期间的数据需要在详情页手动回填。"
       />
 
       <DtDataView
@@ -328,14 +308,6 @@ onMounted(() => {
       v-model="ops.isFormOpen.value"
       :table="ops.editing.value"
       @saved="(message, createdId) => ops.afterSaved(message, createdId)"
-    />
-
-    <RuntimeParamsDialog
-      :model-value="isParamsOpen"
-      section="dataset"
-      title="运行参数 · 数据台账"
-      intro="聚合采集与保留期清理两条循环的旋钮，九项全是即时档：改完下一拍就生效，不必重启进程。"
-      @update:model-value="onParamsToggle"
     />
   </AppShell>
 </template>
