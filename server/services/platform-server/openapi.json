@@ -3745,6 +3745,51 @@
         "title": "ApiResponse[ModelDeploymentOut]",
         "type": "object"
       },
+      "ApiResponse_ModelEffectOut_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ModelEffectOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "details": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/FieldErrorOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Details"
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          },
+          "trace_id": {
+            "default": "",
+            "title": "Trace Id",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[ModelEffectOut]",
+        "type": "object"
+      },
       "ApiResponse_ModelFormulaOut_": {
         "properties": {
           "code": {
@@ -8460,6 +8505,55 @@
           }
         },
         "title": "ApiResponse[list[ModelCallStatOut]]",
+        "type": "object"
+      },
+      "ApiResponse_list_ModelEffectOut__": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ModelEffectOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data"
+          },
+          "details": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/FieldErrorOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Details"
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          },
+          "trace_id": {
+            "default": "",
+            "title": "Trace Id",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[list[ModelEffectOut]]",
         "type": "object"
       },
       "ApiResponse_list_NodeOut__": {
@@ -17172,6 +17266,942 @@
           }
         },
         "title": "ModelDeploymentUpdateIn",
+        "type": "object"
+      },
+      "ModelEffectCameraPresetIn": {
+        "additionalProperties": false,
+        "description": "特效包推荐的一个局部坐标系观察视点。",
+        "properties": {
+          "fov": {
+            "default": 42.0,
+            "exclusiveMaximum": 140.0,
+            "exclusiveMinimum": 5.0,
+            "title": "Fov",
+            "type": "number"
+          },
+          "key": {
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Label",
+            "type": "string"
+          },
+          "position": {
+            "maxItems": 3,
+            "minItems": 3,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Position",
+            "type": "array"
+          },
+          "target": {
+            "maxItems": 3,
+            "minItems": 3,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Target",
+            "type": "array"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "position",
+          "target"
+        ],
+        "title": "ModelEffectCameraPresetIn",
+        "type": "object"
+      },
+      "ModelEffectCameraPresetOut": {
+        "description": "清单中的一个推荐视点。",
+        "properties": {
+          "fov": {
+            "title": "Fov",
+            "type": "number"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "position": {
+            "maxItems": 3,
+            "minItems": 3,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Position",
+            "type": "array"
+          },
+          "target": {
+            "maxItems": 3,
+            "minItems": 3,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Target",
+            "type": "array"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "position",
+          "target",
+          "fov"
+        ],
+        "title": "ModelEffectCameraPresetOut",
+        "type": "object"
+      },
+      "ModelEffectCoordTransformIn": {
+        "additionalProperties": false,
+        "description": "特效局部坐标到模型局部坐标的刚体/等比变换。",
+        "properties": {
+          "position": {
+            "default": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "maxItems": 3,
+            "minItems": 3,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Position",
+            "type": "array"
+          },
+          "rotation": {
+            "default": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "maxItems": 3,
+            "minItems": 3,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Rotation",
+            "type": "array"
+          },
+          "scale": {
+            "default": 1.0,
+            "exclusiveMinimum": 0.0,
+            "maximum": 10000.0,
+            "title": "Scale",
+            "type": "number"
+          }
+        },
+        "title": "ModelEffectCoordTransformIn",
+        "type": "object"
+      },
+      "ModelEffectCreateIn": {
+        "additionalProperties": false,
+        "description": "为三维模型素材新增一份特效包。",
+        "properties": {
+          "definition": {
+            "$ref": "#/components/schemas/ModelEffectDefinitionIn"
+          },
+          "description": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Description",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "definition"
+        ],
+        "title": "ModelEffectCreateIn",
+        "type": "object"
+      },
+      "ModelEffectDefinitionIn": {
+        "additionalProperties": true,
+        "description": "上传的声明式模型特效包正文。",
+        "properties": {
+          "cameraPresets": {
+            "items": {
+              "$ref": "#/components/schemas/ModelEffectCameraPresetIn"
+            },
+            "maxItems": 64,
+            "title": "Camerapresets",
+            "type": "array"
+          },
+          "coordTransform": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ModelEffectCoordTransformIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "description": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Description",
+            "type": "string"
+          },
+          "layers": {
+            "items": {
+              "$ref": "#/components/schemas/ModelEffectLayerIn"
+            },
+            "maxItems": 64,
+            "title": "Layers",
+            "type": "array"
+          },
+          "name": {
+            "default": "",
+            "maxLength": 128,
+            "title": "Name",
+            "type": "string"
+          },
+          "scenarios": {
+            "items": {
+              "$ref": "#/components/schemas/ModelEffectScenarioIn"
+            },
+            "maxItems": 64,
+            "title": "Scenarios",
+            "type": "array"
+          },
+          "schemaVersion": {
+            "const": 1,
+            "default": 1,
+            "title": "Schemaversion",
+            "type": "integer"
+          },
+          "themes": {
+            "items": {
+              "$ref": "#/components/schemas/ModelEffectThemeIn"
+            },
+            "maxItems": 64,
+            "title": "Themes",
+            "type": "array"
+          },
+          "variables": {
+            "items": {
+              "$ref": "#/components/schemas/ModelEffectVariableIn"
+            },
+            "maxItems": 64,
+            "title": "Variables",
+            "type": "array"
+          },
+          "xray": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Xray"
+          }
+        },
+        "title": "ModelEffectDefinitionIn",
+        "type": "object"
+      },
+      "ModelEffectLayerIn": {
+        "additionalProperties": true,
+        "description": "特效包声明的一个可开关三维特效图层。",
+        "properties": {
+          "defaultEnabled": {
+            "default": true,
+            "title": "Defaultenabled",
+            "type": "boolean"
+          },
+          "key": {
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "title": "Key",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "airflow",
+              "thermal",
+              "mechanics",
+              "holoFloor"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "kind"
+        ],
+        "title": "ModelEffectLayerIn",
+        "type": "object"
+      },
+      "ModelEffectLayerOut": {
+        "description": "清单中的一个图层摘要。",
+        "properties": {
+          "default_enabled": {
+            "title": "Default Enabled",
+            "type": "boolean"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "kind",
+          "default_enabled"
+        ],
+        "title": "ModelEffectLayerOut",
+        "type": "object"
+      },
+      "ModelEffectManifestOut": {
+        "description": "特效包清单，供素材库与孪生编辑器配置界面直接消费。",
+        "properties": {
+          "camera_presets": {
+            "items": {
+              "$ref": "#/components/schemas/ModelEffectCameraPresetOut"
+            },
+            "title": "Camera Presets",
+            "type": "array"
+          },
+          "has_xray": {
+            "default": false,
+            "title": "Has Xray",
+            "type": "boolean"
+          },
+          "layers": {
+            "items": {
+              "$ref": "#/components/schemas/ModelEffectLayerOut"
+            },
+            "title": "Layers",
+            "type": "array"
+          },
+          "scenarios": {
+            "items": {
+              "$ref": "#/components/schemas/ModelEffectScenarioOut"
+            },
+            "title": "Scenarios",
+            "type": "array"
+          },
+          "themes": {
+            "items": {
+              "$ref": "#/components/schemas/ModelEffectThemeOut"
+            },
+            "title": "Themes",
+            "type": "array"
+          },
+          "variables": {
+            "items": {
+              "$ref": "#/components/schemas/ModelEffectVariableOut"
+            },
+            "title": "Variables",
+            "type": "array"
+          }
+        },
+        "title": "ModelEffectManifestOut",
+        "type": "object"
+      },
+      "ModelEffectOption": {
+        "description": "枚举型特效变量的一个选项。",
+        "properties": {
+          "label": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Label",
+            "type": "string"
+          },
+          "value": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "label"
+        ],
+        "title": "ModelEffectOption",
+        "type": "object"
+      },
+      "ModelEffectOut": {
+        "description": "挂在三维模型素材下的一份模型特效元信息。",
+        "properties": {
+          "asset_id": {
+            "format": "uuid",
+            "title": "Asset Id",
+            "type": "string"
+          },
+          "checksum": {
+            "title": "Checksum",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "title": "Created By",
+            "type": "string"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "manifest": {
+            "$ref": "#/components/schemas/ModelEffectManifestOut"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "schema_version": {
+            "title": "Schema Version",
+            "type": "integer"
+          },
+          "size_bytes": {
+            "title": "Size Bytes",
+            "type": "integer"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "asset_id",
+          "name",
+          "description",
+          "schema_version",
+          "size_bytes",
+          "checksum",
+          "manifest",
+          "created_at",
+          "updated_at",
+          "created_by"
+        ],
+        "title": "ModelEffectOut",
+        "type": "object"
+      },
+      "ModelEffectScenarioConditionIn": {
+        "additionalProperties": false,
+        "description": "自动工况切换的一条变量比较条件。",
+        "properties": {
+          "op": {
+            "default": "gte",
+            "enum": [
+              "gt",
+              "gte",
+              "lt",
+              "lte"
+            ],
+            "title": "Op",
+            "type": "string"
+          },
+          "value": {
+            "default": 0.0,
+            "title": "Value",
+            "type": "number"
+          },
+          "var": {
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "title": "Var",
+            "type": "string"
+          }
+        },
+        "required": [
+          "var"
+        ],
+        "title": "ModelEffectScenarioConditionIn",
+        "type": "object"
+      },
+      "ModelEffectScenarioIn": {
+        "additionalProperties": true,
+        "description": "特效包声明的一个自动工况场景。",
+        "properties": {
+          "all": {
+            "items": {
+              "$ref": "#/components/schemas/ModelEffectScenarioConditionIn"
+            },
+            "maxItems": 32,
+            "title": "All",
+            "type": "array"
+          },
+          "any": {
+            "items": {
+              "$ref": "#/components/schemas/ModelEffectScenarioConditionIn"
+            },
+            "maxItems": 32,
+            "title": "Any",
+            "type": "array"
+          },
+          "color": {
+            "default": "#00e5ff",
+            "maxLength": 32,
+            "title": "Color",
+            "type": "string"
+          },
+          "description": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Description",
+            "type": "string"
+          },
+          "key": {
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Label",
+            "type": "string"
+          },
+          "layerOverrides": {
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "title": "Layeroverrides",
+            "type": "object"
+          },
+          "presetValues": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "title": "Presetvalues",
+            "type": "object"
+          }
+        },
+        "required": [
+          "key",
+          "label"
+        ],
+        "title": "ModelEffectScenarioIn",
+        "type": "object"
+      },
+      "ModelEffectScenarioOut": {
+        "description": "清单中的一个自动工况摘要，供编辑器快捷试演与标签展示。",
+        "properties": {
+          "color": {
+            "title": "Color",
+            "type": "string"
+          },
+          "description": {
+            "default": "",
+            "title": "Description",
+            "type": "string"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "preset_values": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "title": "Preset Values",
+            "type": "object"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "color"
+        ],
+        "title": "ModelEffectScenarioOut",
+        "type": "object"
+      },
+      "ModelEffectThemeIn": {
+        "additionalProperties": true,
+        "description": "特效包声明的一套材质与舞台视觉主题。",
+        "properties": {
+          "key": {
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Label",
+            "type": "string"
+          },
+          "swatch": {
+            "default": "#00d2ff",
+            "maxLength": 32,
+            "title": "Swatch",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "label"
+        ],
+        "title": "ModelEffectThemeIn",
+        "type": "object"
+      },
+      "ModelEffectThemeOut": {
+        "description": "清单中的一个主题摘要。",
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "swatch": {
+            "title": "Swatch",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "swatch"
+        ],
+        "title": "ModelEffectThemeOut",
+        "type": "object"
+      },
+      "ModelEffectUpdateIn": {
+        "additionalProperties": false,
+        "description": "更新模型特效名称、说明或重新上传定义正文。",
+        "properties": {
+          "definition": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ModelEffectDefinitionIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "description": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          }
+        },
+        "title": "ModelEffectUpdateIn",
+        "type": "object"
+      },
+      "ModelEffectVariableIn": {
+        "additionalProperties": false,
+        "description": "特效包声明的一个可绑定变量。",
+        "properties": {
+          "defaultValue": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "default": 0,
+            "title": "Defaultvalue"
+          },
+          "description": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Description",
+            "type": "string"
+          },
+          "key": {
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "title": "Key",
+            "type": "string"
+          },
+          "kind": {
+            "default": "number",
+            "enum": [
+              "number",
+              "boolean",
+              "enum"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Label",
+            "type": "string"
+          },
+          "max": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max"
+          },
+          "min": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min"
+          },
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/ModelEffectOption"
+            },
+            "maxItems": 32,
+            "title": "Options",
+            "type": "array"
+          },
+          "step": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step"
+          },
+          "unit": {
+            "default": "",
+            "maxLength": 16,
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "label"
+        ],
+        "title": "ModelEffectVariableIn",
+        "type": "object"
+      },
+      "ModelEffectVariableOut": {
+        "description": "清单中的一个变量摘要。",
+        "properties": {
+          "default_value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Default Value"
+          },
+          "description": {
+            "default": "",
+            "title": "Description",
+            "type": "string"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "max": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max"
+          },
+          "min": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min"
+          },
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/ModelEffectOption"
+            },
+            "title": "Options",
+            "type": "array"
+          },
+          "step": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step"
+          },
+          "unit": {
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "unit",
+          "kind",
+          "default_value"
+        ],
+        "title": "ModelEffectVariableOut",
         "type": "object"
       },
       "ModelFormulaOut": {
@@ -32605,6 +33635,263 @@
           }
         },
         "summary": "改素材名",
+        "tags": [
+          "asset"
+        ]
+      }
+    },
+    "/api/v1/platform/assets/{asset_id}/effects": {
+      "get": {
+        "description": "列出三维模型下挂载的全部特效包。\n\nArgs: session, _viewer, asset_id。",
+        "operationId": "list_effects_api_v1_platform_assets__asset_id__effects_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "asset_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Asset Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_list_ModelEffectOut__"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "模型特效列表",
+        "tags": [
+          "asset"
+        ]
+      },
+      "post": {
+        "description": "上传并校验一份模型特效包。\n\nArgs: sessions, store, actor, asset_id, body。",
+        "operationId": "create_effect_api_v1_platform_assets__asset_id__effects_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "asset_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Asset Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModelEffectCreateIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ModelEffectOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "上传模型特效",
+        "tags": [
+          "asset"
+        ]
+      }
+    },
+    "/api/v1/platform/assets/{asset_id}/effects/{effect_id}": {
+      "delete": {
+        "description": "删除模型特效与对象存储字节。\n\nArgs: sessions, store, asset_id, effect_id。",
+        "operationId": "remove_effect_api_v1_platform_assets__asset_id__effects__effect_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "asset_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Asset Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "effect_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Effect Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "删除模型特效",
+        "tags": [
+          "asset"
+        ]
+      },
+      "get": {
+        "description": "读取单份模型特效元信息。\n\nArgs: session, _viewer, asset_id, effect_id。",
+        "operationId": "get_effect_api_v1_platform_assets__asset_id__effects__effect_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "asset_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Asset Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "effect_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Effect Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ModelEffectOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "模型特效详情",
+        "tags": [
+          "asset"
+        ]
+      },
+      "patch": {
+        "description": "修改特效名称、说明或替换定义正文。\n\nArgs: sessions, store, asset_id, effect_id, body。",
+        "operationId": "patch_effect_api_v1_platform_assets__asset_id__effects__effect_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "asset_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Asset Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "effect_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Effect Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModelEffectUpdateIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ModelEffectOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "更新模型特效",
         "tags": [
           "asset"
         ]

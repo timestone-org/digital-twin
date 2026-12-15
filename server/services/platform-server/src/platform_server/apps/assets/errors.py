@@ -69,3 +69,17 @@ class AssetReplaceConflict(AppError):
 
     code = 41507
     http_status = 409
+
+
+class ModelEffectNotFound(AppError):
+    """没有这个模型特效。"""
+
+    code = 41508
+    http_status = 404
+
+
+class ModelEffectInvalid(AppError):
+    """模型特效文件格式或大小不合法。"""
+
+    code = 41509
+    http_status = 400

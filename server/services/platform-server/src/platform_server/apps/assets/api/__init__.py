@@ -2,8 +2,12 @@
 
 from fastapi import APIRouter
 
-from platform_server.apps.assets.api import assets, replacement
+from platform_server.apps.assets.api import assets, effects, replacement
 
-ROUTERS: tuple[APIRouter, ...] = (assets.router, replacement.router)
+ROUTERS: tuple[APIRouter, ...] = (
+    assets.router,
+    effects.router,
+    replacement.router,
+)
 
 __all__ = ["ROUTERS"]
