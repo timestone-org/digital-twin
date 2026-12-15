@@ -42,4 +42,40 @@ describe('AssetVariantList 的失败原因', () => {
     )
     expect(codes.every((code) => code >= 0x20)).toBe(true)
   })
+
+  it('展示就绪压缩档体积占比、压缩中提示与重压动作', async () => {
+    const wrapper = mount(AssetVariantList, {
+      props: {
+        variants: [
+          {
+            variant: 'high',
+            label: '高档',
+            hint: '清晰',
+            status: 'ready',
+            sizeBytes: 500,
+            checksum: 'abc',
+            error: '',
+          },
+          {
+            variant: 'low',
+            label: '低档',
+            hint: '轻量',
+            status: 'pending',
+            sizeBytes: null,
+            checksum: null,
+            error: '',
+          },
+        ],
+        originalBytes: 1000,
+        canManage: true,
+        isBusy: false,
+      },
+    })
+    expect(wrapper.text()).toContain('50%')
+    expect(wrapper.text()).toContain('压缩中…')
+    expect(wrapper.text()).toContain('正在后台压缩')
+    await wrapper.get('button').trigger('click')
+    expect(wrapper.emitted('recompress')).toEqual([[]])
+    wrapper.unmount()
+  })
 })

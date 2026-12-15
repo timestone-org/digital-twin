@@ -295,3 +295,35 @@ it('编辑既有图表保留其余属性，节点级偏移并入各序列，取�
   expect(wrapper.emitted('update:modelValue')).toContainEqual([false])
   wrapper.unmount()
 })
+
+it('支持行内指标精度/单位与展示取数选项（标题、时间归并、格式、排序、条数、窗口）写入', async () => {
+  const wrapper = open({
+    metrics: [{ name: '能耗', table: 'energy', key: 'power' }],
+  })
+  await kind(wrapper, 'metricRef')
+  const precisionInput = wrapper
+    .findAllComponents(DtInput)
+    .find((i) => i.props('label') === '小数位数（0–12）')
+  const unitInput = wrapper
+    .findAllComponents(DtInput)
+    .find((i) => i.props('label') === '单位')
+  precisionInput?.vm.$emit('update:modelValue', '3')
+  unitInput?.vm.$emit('update:modelValue', 'kWh')
+  await flushPromises()
+
+  await kind(wrapper, 'dsTable')
+  const findInput = (label: string) =>
+    wrapper.findAllComponents(DtInput).find((i) => i.props('label') === label)
+  findInput('表格标题')?.vm.$emit('update:modelValue', '月度能耗表')
+  findInput('小数位数（0–12）')?.vm.$emit('update:modelValue', '1')
+  findInput('最多显示条数（1–1000）')?.vm.$emit('update:modelValue', '50')
+  findInput('取数窗口')?.vm.$emit('update:modelValue', '12mo')
+  await choose(wrapper, '按时间归并', 'day')
+  await choose(wrapper, '时间显示格式', 'YYYY-MM-DD')
+  await choose(wrapper, '排列顺序', 'desc')
+  await flushPromises()
+
+  expect(findInput('表格标题')?.props('modelValue')).toBe('月度能耗表')
+  expect(findInput('取数窗口')?.props('modelValue')).toBe('12mo')
+  wrapper.unmount()
+})
