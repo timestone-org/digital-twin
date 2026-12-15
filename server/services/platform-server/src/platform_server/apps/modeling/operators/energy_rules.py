@@ -1,5 +1,7 @@
 """能源规则算子及可发布的结构化核算入口；口径见 platform ADR-0004。"""
 
+import math
+from collections import Counter
 from collections.abc import Iterator
 from typing import Any
 
@@ -73,6 +75,8 @@ class EnergyRules(OperatorBase):
     def __init__(self, config: OperatorConfig) -> None:
         super().__init__(config)
         self._results: list[dict[str, object]] | None = None
+        self._summary_values: list[float] = []
+        self._status_counts: Counter[str] = Counter()
         self._row_count = 0
 
     @property
@@ -105,16 +109,23 @@ class EnergyRules(OperatorBase):
         if not frame.rows:
             raise OperatorError("能源规则至少需要一条完整观测")
         self._results = []
+        self._summary_values = []
+        self._status_counts = Counter()
         self._row_count = frame.row_count
         values: list[float] = []
         columns = detail_columns(self.rule_config.kind)
         details: list[tuple[CellValue, ...]] = []
         for row in self._input_rows(frame):
             result = evaluate_energy_rule(self.rule_config, row)
-            values.append(self._summary(result))
+            summary_value = self._summary(result)
+            values.append(summary_value)
             details.append(detail_row(result, columns))
+            status = _status_label(result)
+            if status is not None:
+                self._status_counts[status] += 1
             if len(self._results) < MAX_RULE_REPORT_SAMPLES:
                 self._results.append(result)
+        self._summary_values = values
         return {
             "model": ModelPayload(
                 algo=self.CODE,
@@ -194,26 +205,80 @@ class EnergyRules(OperatorBase):
             raise OperatorError("规则模型参数不合法") from error
 
     def report(self) -> tuple[ReportBlock, ...]:
-        if self._results is None:
+        if self._results is None or not self._summary_values:
             return ()
+        total = len(self._summary_values)
+        mean_value = math.fsum(self._summary_values) / total
+        stats = breakdown_block(
+            BlockAt(zone="stats", title="整批规则主数值统计"),
+            Scale(label="全部观测行的主数值汇总"),
+            [
+                {"key": "rows", "name": "核算行数", "value": total},
+                {"key": "mean", "name": "均值", "value": mean_value},
+                {
+                    "key": "min",
+                    "name": "最小值",
+                    "value": min(self._summary_values),
+                },
+                {
+                    "key": "max",
+                    "name": "最大值",
+                    "value": max(self._summary_values),
+                },
+            ],
+        )
+        chart = self._chart_block()
         return (
             rows_block(
                 BlockAt(zone="step", title="按冻结业务规则逐行计算"),
                 RowCounts(before=self._row_count, after=self._row_count),
             ),
-            breakdown_block(
+            stats,
+            chart,
+        )
+
+    def _chart_block(self) -> ReportBlock:
+        if self._status_counts:
+            return breakdown_block(
                 BlockAt(
                     zone="charts",
-                    title="计算摘要（完整明细见部署计算接口）",
+                    title="整批规则判定分布",
                     is_primary=True,
                 ),
-                Scale(label="规则主数值"),
+                Scale(label="全部观测行的规则判定计数", unit="行"),
                 [
-                    {"name": f"观测{index + 1}", "value": self._summary(result)}
-                    for index, result in enumerate(self._results)
+                    {"name": label, "value": count}
+                    for label, count in self._status_counts.most_common()
                 ],
+            )
+        return breakdown_block(
+            BlockAt(
+                zone="charts",
+                title="计算摘要（前3条样例，完整明细见部署计算接口）",
+                is_primary=True,
             ),
+            Scale(label="规则主数值"),
+            [
+                {"name": f"观测{index + 1}", "value": self._summary(result)}
+                for index, result in enumerate(self._results or [])
+            ],
         )
+
+
+def _status_label(result: dict[str, object]) -> str | None:
+    """提取全批可聚合的判定状态名；Args: result。"""
+    booleans = (
+        ("is_compliant", "达标", "未达标"),
+        ("is_abnormal", "供应异常", "供应正常"),
+        ("is_fluctuating", "明显波动", "平稳"),
+        ("is_balanced", "节点平衡", "节点不平衡"),
+    )
+    for key, yes, no in booleans:
+        value = result.get(key)
+        if isinstance(value, bool):
+            return yes if value else no
+    grade = result.get("grade")
+    return grade if isinstance(grade, str) and grade else None
 
 
 __all__ = [

@@ -294,8 +294,10 @@ class AnomalyModel(OperatorBase):
             by_column=[
                 {
                     "key": key,
-                    "mean": profile.center[key],
-                    "std": profile.scale[key],
+                    "params": {
+                        "mean": profile.center[key],
+                        "sd": profile.scale[key],
+                    },
                 }
                 for key in profile.feature_keys
             ],

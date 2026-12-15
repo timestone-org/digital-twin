@@ -235,7 +235,7 @@ def drift_items(
     sums = [0.0] * seats
     counts = [0] * seats
     for moment, value in zip(index, scored.residuals, strict=True):
-        seat = min(seats - 1, int((moment - index[0]) / width))
+        seat = max(0, min(seats - 1, int((moment - index[0]) / width)))
         sums[seat] += value
         counts[seat] += 1
     return _drift_rows(index[0], width, sums, counts)

@@ -83,6 +83,7 @@ class LinearRegressionConfig(OperatorConfig):
         ge=0.0,
         title="岭回归正则化强度 α",
         description="仅适用于岭回归。数值越大，对回归系数的约束越强",
+        json_schema_extra={"x-dt-visible-when": {"regularization": ["ridge"]}},
     )
 
 

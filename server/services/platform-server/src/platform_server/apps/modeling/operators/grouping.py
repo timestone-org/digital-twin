@@ -21,6 +21,16 @@ from platform_server.apps.modeling.operators.frame import (
     numbers_of,
 )
 from platform_server.apps.modeling.operators.registry import register_operator
+from platform_server.apps.modeling.operators.reporting import (
+    NOTE_HINT,
+    BlockAt,
+    ColumnChange,
+    ReportBlock,
+    RowCounts,
+    annotated,
+    columns_block,
+    rows_block,
+)
 from platform_server.apps.modeling.operators.tabular import (
     FrameOperator,
     check_capacity,
@@ -115,6 +125,42 @@ class GroupAggregate(FrameOperator):
                 *(f"{key}_{parsed.agg}" for key in parsed.columns),
             )
         }
+
+    def report(self) -> tuple[ReportBlock, ...]:
+        """汇总行数是聚合压缩结果，不计入丢弃行。"""
+        frames = self.io_frames()
+        if frames is None:
+            return ()
+        before, after = frames
+        rows = annotated(
+            rows_block(
+                BlockAt(zone="step", title="分组汇总规模", port="frame"),
+                RowCounts(
+                    before=before.row_count,
+                    after=after.row_count,
+                    dropped=0,
+                ),
+            ),
+            NOTE_HINT,
+            [
+                f"输入 {before.row_count} 行已按分组聚合为 "
+                f"{after.row_count} 个分组"
+            ],
+        )
+        cols = columns_block(
+            BlockAt(zone="step", title="输出列", port="frame"),
+            ColumnChange(
+                added=tuple(
+                    key for key in after.keys if key not in before.keys
+                ),
+                removed=tuple(
+                    key for key in before.keys if key not in after.keys
+                ),
+                kept=len(after.columns),
+                reason=self.DESCRIPTION,
+            ),
+        )
+        return (rows, cols)
 
 
 def _measure_keys(

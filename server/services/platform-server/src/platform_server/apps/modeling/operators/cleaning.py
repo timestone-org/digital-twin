@@ -161,6 +161,7 @@ class DropMissingConfig(OperatorConfig):
         default="any",
         title="行删除条件",
         description="any=任一判定列为空；all=全部判定列为空",
+        json_schema_extra={"x-dt-visible-when": {"axis": ["row"]}},
     )
     subset: list[str] = column_field(
         title="判定列",
@@ -173,6 +174,7 @@ class DropMissingConfig(OperatorConfig):
         le=1.0,
         title="列空值率上限",
         description="仅对按列删除生效，空值率超过上限时删除该列",
+        json_schema_extra={"x-dt-visible-when": {"axis": ["col"]}},
     )
 
 
@@ -301,6 +303,9 @@ class FilterRowsConfig(OperatorConfig):
         default=0.0,
         title="比较值",
         description="选择“为空”或“非空”时无需填写",
+        json_schema_extra={
+            "x-dt-visible-when": {"op": ["eq", "ne", "gt", "gte", "lt", "lte"]}
+        },
     )
 
 
