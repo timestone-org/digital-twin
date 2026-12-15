@@ -39,6 +39,7 @@ from platform_server.apps.modeling.services.entry_contract import (
     record_of,
     serving_input_scope,
     smoke_moment,
+    smoke_value_of,
     without_target,
 )
 from platform_server.apps.modeling.services.graph_walk import (
@@ -223,7 +224,7 @@ def _servable(publishing: _Publishing) -> Publishable:
             publishing.payload,
         )
     try:
-        compiled.predict([item.mean for item in entry], moment)
+        compiled.predict([smoke_value_of(item) for item in entry], moment)
     except OperatorError as error:
         return _unservable(f"可服务表示校验没通过：{error}", publishing.payload)
     return _published(publishing, serving, steps, entry)
@@ -275,12 +276,9 @@ def _serving_of(
     steps: list[dict[str, Any]],
     entry: tuple[EntryColumn, ...],
 ) -> dict[str, Any]:
-    """可服务表示。推理时读的就是它，别的都不读。
-
-    Args: publishing, steps, entry。
-    """
+    """组装可服务表示。Args: publishing, steps, entry。"""
     return {
-        "format_version": serving_format_for_steps(steps),
+        "format_version": serving_format_for_steps(steps, entry=entry),
         "task": as_text(publishing.payload.get("task")),
         **serving_input_scope(
             publishing.graph, publishing.records, publishing.model_id, entry

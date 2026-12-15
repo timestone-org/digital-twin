@@ -37,6 +37,10 @@ _NUMBERS = (
     "r2",
     "mape",
     "max_error",
+    "residual_mean",
+    "residual_std",
+    "residual_p05",
+    "residual_p95",
     "accuracy",
     "precision",
     "recall",
@@ -49,8 +53,23 @@ _NUMBERS = (
     "auc",
     "roc_auc",
     "pr_auc",
+    "cv_mean",
+    "cv_std",
+    "fold_count",
     "silhouette",
+    "cluster_count",
+    "noise_rows",
+    "noise_ratio",
+    "inertia",
+    "aic",
+    "bic",
+    "warning_count",
     "anomaly_rate",
+    "threshold",
+    "raw_threshold",
+    "score_scale",
+    "fit_rows",
+    "calibration_rows",
     "coverage",
     "n_samples",
     "rows",
@@ -71,6 +90,12 @@ _REPORT_KEYS = frozenset(
         "training_rows",
         "dropped_rows",
         "missing_count",
+        "train_rmse",
+        "test_rmse",
+        "train_r2",
+        "test_r2",
+        "train_accuracy",
+        "test_accuracy",
     }
 )
 _REPORT_COUNTERS = {
@@ -121,6 +146,9 @@ def _from_preview(raw: object) -> Iterable[MetricItem]:
         values = _mapping(payload)
         yield from _from_mapping(values.get("metrics"), port, _NUMBERS)
         yield from _from_mapping(values.get("shape"), port, _SHAPE)
+        max_null = _max_null_ratio(values.get("columns"))
+        if max_null is not None:
+            yield f"{port}.max_null_ratio", max_null
         sample_rows = _number(values.get("evaluation_sample_rows"))
         if (
             port == "metrics"
@@ -131,12 +159,18 @@ def _from_preview(raw: object) -> Iterable[MetricItem]:
 
 
 def _from_report(raw: object) -> Iterable[MetricItem]:
+    alert_count = 0
     for raw_block in _list(_mapping(raw).get("blocks")):
         block = _mapping(raw_block)
         kind = block.get("kind")
         payload = block.get("payload")
         if not isinstance(kind, str):
             continue
+        alert_count += sum(
+            1
+            for note in _list(_mapping(payload).get("notes"))
+            if _mapping(note).get("level") == "alert"
+        )
         yield from _from_mapping(
             payload, "report", _REPORT_COUNTERS.get(kind, ())
         )
@@ -152,6 +186,17 @@ def _from_report(raw: object) -> Iterable[MetricItem]:
                 and number is not None
             ):
                 yield f"report.{key}", number
+    if alert_count:
+        yield "report.alert_count", alert_count
+
+
+def _max_null_ratio(raw: object) -> MetricValue | None:
+    ratios = [
+        value
+        for column in _list(raw)
+        if (value := _number(_mapping(column).get("null_ratio"))) is not None
+    ]
+    return max(ratios) if ratios else None
 
 
 def _collect_metrics(

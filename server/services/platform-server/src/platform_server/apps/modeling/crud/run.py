@@ -151,7 +151,12 @@ class RunCrud(CrudBase[ModelingRun]):
         Args: session, pipeline_id, keep, exclude, leftover_reasons。
         """
         statement = select(ModelingRun.id, ModelingRun.error_text).where(
-            ModelingRun.pipeline_id == pipeline_id
+            ModelingRun.pipeline_id == pipeline_id,
+            ModelingRun.status.not_in(ACTIVE_RUN_STATUSES),
+            or_(
+                ModelingRun.publication_status.is_(None),
+                ModelingRun.publication_status != "pending",
+            ),
         )
         if exclude:
             statement = statement.where(ModelingRun.id.not_in(exclude))
@@ -187,6 +192,31 @@ class RunCrud(CrudBase[ModelingRun]):
             ~exists().where(ModelingModelVersion.run_id == ModelingRun.id),
             ~exists().where(ModelingRuleVersion.run_id == ModelingRun.id),
         )
+        rows = await session.execute(
+            statement.order_by(ModelingRun.created_at.asc()).limit(limit)
+        )
+        return list(rows.scalars().all())
+
+    async def expired_detail_ids(
+        self,
+        session: AsyncSession,
+        *,
+        before: datetime,
+        exclude: frozenset[uuid.UUID],
+        limit: int,
+    ) -> list[uuid.UUID]:
+        """过了保留期且仍有节点明细的已封存非在途运行，保留运行行只收明细与临时产物。"""
+        statement = select(ModelingRun.id).where(
+            ModelingRun.created_at < before,
+            ModelingRun.status.not_in(ACTIVE_RUN_STATUSES),
+            or_(
+                ModelingRun.publication_status.is_(None),
+                ModelingRun.publication_status != "pending",
+            ),
+            exists().where(ModelingNodeRun.run_id == ModelingRun.id),
+        )
+        if exclude:
+            statement = statement.where(ModelingRun.id.not_in(exclude))
         rows = await session.execute(
             statement.order_by(ModelingRun.created_at.asc()).limit(limit)
         )

@@ -9,6 +9,10 @@ from datetime import UTC, datetime
 from typing import Any, cast
 
 from platform_server.apps.modeling.operators import DTYPE_NUMBER, registry
+from platform_server.apps.modeling.operators.frame import (
+    DTYPE_BOOLEAN,
+    DTYPE_STRING,
+)
 from platform_server.apps.modeling.operators.hvac_source import (
     EVENT_FILTER,
     HVAC_CONTRACT,
@@ -59,6 +63,8 @@ class EntryColumn:
     mean: float
     #: `{min, max, p50, null_ratio}` 里摘要真有的那几项，供模型签名用
     stats: dict[str, float]
+    #: 非数值列（文本/布尔）在训练摘要里观察到的真实样例值
+    sample: float | str | bool | None = None
 
 
 def record_of(records: dict[str, NodeRecord], node_id: str) -> NodeRecord:
@@ -158,7 +164,8 @@ def entry_of(
     if seen is None:
         return None
     meta = entry_meta(graph, records, first)
-    return tuple(_entry_column(key, meta) for key in seen)
+    samples = _entry_samples(graph, records, first)
+    return tuple(_entry_column(key, meta, samples.get(key)) for key in seen)
 
 
 def entry_meta(
@@ -175,9 +182,11 @@ def entry_meta(
     if upstream is None:
         return {}
     node_id, port = upstream
-    stats = as_list(
-        as_dict(record_of(records, node_id).preview.get(port)).get("columns")
-    )
+    record = record_of(records, node_id)
+    stats = as_list(as_dict(record.preview.get(port)).get("columns"))
+    if not stats:
+        meta = as_dict(as_dict(record.io.get("output_meta")).get(port))
+        stats = as_list(meta.get("columns"))
     return {as_text(as_dict(item).get("key")): as_dict(item) for item in stats}
 
 
@@ -211,13 +220,29 @@ def smoke_moment(
     if upstream is None:
         return None
     node_id, port = upstream
-    preview = as_dict(record_of(records, node_id).preview.get(port))
+    record = record_of(records, node_id)
+    preview = as_dict(record.preview.get(port))
     head = as_list(preview.get("index_head"))
     if head and isinstance(head[0], (int | float)):
         return datetime.fromtimestamp(float(head[0]) / 1000, UTC)
-    return _parsed_moment(
+    since = _parsed_moment(
         as_text(as_dict(preview.get("provenance")).get("since"))
     )
+    if since is not None:
+        return since
+    return _moment_from_meta(
+        as_dict(as_dict(record.io.get("output_meta")).get(port))
+    )
+
+
+def _moment_from_meta(meta: dict[str, Any]) -> datetime | None:
+    """从不计入摘要预算的 io 元信息兜底恢复发布实跑时刻。Args: meta。"""
+    first_index = meta.get("first_index")
+    if isinstance(first_index, (int | float)) and not isinstance(
+        first_index, bool
+    ):
+        return datetime.fromtimestamp(float(first_index) / 1000, UTC)
+    return _parsed_moment(as_text(meta.get("since")))
 
 
 def upstream_of(
@@ -238,10 +263,14 @@ def _input_port_of(graph: PipelineGraph, node_id: str) -> str:
     return "frame" if upstream_of(graph, node_id, "frame") else "train"
 
 
-def _entry_column(key: str, meta: dict[str, dict[str, Any]]) -> EntryColumn:
+def _entry_column(
+    key: str,
+    meta: dict[str, dict[str, Any]],
+    sample: float | str | bool | None = None,
+) -> EntryColumn:
     """一个入口列的类型、标签、单位与训练期统计。
 
-    Args: key, meta。
+    Args: key, meta, sample。
     """
     stat = meta.get(key, {})
     return EntryColumn(
@@ -251,7 +280,46 @@ def _entry_column(key: str, meta: dict[str, dict[str, Any]]) -> EntryColumn:
         unit=as_text(stat.get("unit")),
         mean=_number(stat.get("mean")),
         stats=_real_stats(stat),
+        sample=sample,
     )
+
+
+def smoke_value_of(item: EntryColumn) -> float | str | bool:
+    """按入口列声明的类型构造发布前实跑样本值。Args: item。"""
+    if item.dtype == DTYPE_STRING:
+        return item.sample if isinstance(item.sample, str) else ""
+    if item.dtype == DTYPE_BOOLEAN:
+        return item.sample if isinstance(item.sample, bool) else False
+    return item.mean
+
+
+def _entry_samples(
+    graph: PipelineGraph, records: dict[str, NodeRecord], first: str
+) -> dict[str, float | str | bool]:
+    """提取上游首行中的各列非空样例值。Args: graph, records, first。"""
+    upstream = upstream_of(graph, first, _input_port_of(graph, first))
+    if upstream is None:
+        return {}
+    node_id, port = upstream
+    preview = as_dict(record_of(records, node_id).preview.get(port))
+    keys = [
+        as_text(as_dict(item).get("key"))
+        for item in as_list(preview.get("columns"))
+    ]
+    found: dict[str, float | str | bool] = {}
+    for raw_row in as_list(preview.get("head")):
+        row = as_list(raw_row)
+        if not row:
+            continue
+        for seat, key in enumerate(keys):
+            if not key or key in found or seat >= len(row):
+                continue
+            cell = row[seat]
+            if isinstance(cell, (bool, int, float, str)):
+                found[key] = cell
+        if len(found) == len(keys):
+            break
+    return found
 
 
 def _real_stats(stat: dict[str, Any]) -> dict[str, float]:

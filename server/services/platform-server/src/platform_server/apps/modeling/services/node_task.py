@@ -50,10 +50,8 @@ class NodeResult:
     outputs: dict[str, Any]
     #: 这一步学到的参数，按列 key 建键；不带拟合的算子是 `None`
     fitted: dict[str, Any] | None = None
-    #: `{"inputs": {端口: [列 key…]}, "outputs": {端口: [列 key…]}}`
-    io: dict[str, dict[str, list[str]]] = field(
-        default_factory=dict[str, dict[str, list[str]]]
-    )
+    #: 逐端口输入输出列与轻量元信息（inputs / outputs / output_meta）
+    io: dict[str, Any] = field(default_factory=dict[str, Any])
     #: 走二进制通道的算子交出来的封存件；纯 JSON 那些是 `None`。
     #: ⚠ **在子进程里就封好**：估计器对象跨不回来（它自己就是要序列化的
     #: 那个东西），而封存件是纯字节，跨得回来
@@ -101,6 +99,7 @@ def run_node_payload(payload: NodePayload) -> NodeResult:
         io={
             "inputs": _keys_by_port(payload.inputs),
             "outputs": _keys_by_port(outputs),
+            "output_meta": _meta_by_port(outputs),
         },
         report=operator.report(),
         previews={
@@ -120,3 +119,31 @@ def _keys_by_port(values: dict[str, Any]) -> dict[str, list[str]]:
         for port, value in values.items()
         if isinstance(value, Frame)
     }
+
+
+def _meta_by_port(values: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """记录帧端口的轻量列元信息与首个时刻，不计入摘要字节预算。
+
+    Args: values。
+    """
+    meta: dict[str, dict[str, Any]] = {}
+    for port, value in values.items():
+        if not isinstance(value, Frame):
+            continue
+        entry: dict[str, Any] = {
+            "columns": [
+                {
+                    "key": col.key,
+                    "dtype": col.dtype,
+                    "name": col.name,
+                    "unit": col.unit,
+                }
+                for col in value.columns
+            ]
+        }
+        if value.index:
+            entry["first_index"] = value.index[0]
+        if value.provenance.since is not None:
+            entry["since"] = value.provenance.since.isoformat()
+        meta[port] = entry
+    return meta

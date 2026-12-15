@@ -44,7 +44,7 @@ async def test_a_listed_run_without_node_rows_has_its_bytes_dropped(
     run_id = uuid.uuid4()
     seen: dict[str, object] = {}
 
-    async def published(*_args: object) -> frozenset[uuid.UUID]:
+    async def deployed(*_args: object) -> frozenset[uuid.UUID]:
         return frozenset()
 
     async def listed(*_args: object, **kwargs: object) -> list[uuid.UUID]:
@@ -55,7 +55,7 @@ async def test_a_listed_run_without_node_rows_has_its_bytes_dropped(
         return 0
 
     monkeypatch.setattr(
-        retention.model_version_crud, "published_run_ids", published
+        retention.model_version_crud, "deployed_run_ids", deployed
     )
     monkeypatch.setattr(retention.run_crud, "ids_beyond_keep", listed)
     monkeypatch.setattr(retention.node_run_crud, "delete_by_run", no_rows)

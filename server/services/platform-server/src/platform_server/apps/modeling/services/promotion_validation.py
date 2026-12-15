@@ -114,15 +114,58 @@ def _connected_split(
     if len(splits) != 1 or len(models) != 1:
         return None
     split, model = splits[0], models[0]
-    if not any(
-        edge.from_node == split.node_id
-        and edge.from_port == "train"
-        and edge.to_node == model.node_id
-        and edge.to_port == "train"
-        for edge in graph.edges
-    ):
+    if not _reaches_train_port(graph, split.node_id, model.node_id):
         return None
     return split
+
+
+def _reaches_train_port(
+    graph: PipelineGraph, split_id: str, model_id: str
+) -> bool:
+    """确认模型 train 入口由切分 train 端口可达且未混入 test。"""
+    train_reached = _reachable_from_port(graph, split_id, "train")
+    test_reached = _reachable_from_port(graph, split_id, "test")
+    train_sources = [
+        edge.from_node
+        for edge in graph.edges
+        if edge.to_node == model_id and edge.to_port == "train"
+    ]
+    if not train_sources:
+        return False
+    return any(
+        (
+            source == split_id
+            and any(
+                edge.from_node == split_id
+                and edge.from_port == "train"
+                and edge.to_node == model_id
+                and edge.to_port == "train"
+                for edge in graph.edges
+            )
+        )
+        or (source in train_reached and source not in test_reached)
+        for source in train_sources
+    )
+
+
+def _reachable_from_port(
+    graph: PipelineGraph, start: str, port: str
+) -> set[str]:
+    reached: set[str] = set()
+    walk = [
+        edge.to_node
+        for edge in graph.edges
+        if edge.from_node == start and edge.from_port == port
+    ]
+    while walk:
+        current = walk.pop()
+        if current in reached:
+            continue
+        reached.add(current)
+        walk.extend(
+            edge.to_node for edge in graph.edges if edge.from_node == current
+        )
+    return reached
 
 
 def _ordered_split(train: Frame | None, test: Frame | None) -> bool:

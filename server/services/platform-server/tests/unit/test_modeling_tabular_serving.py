@@ -112,7 +112,9 @@ async def test_context_dependent_transforms_are_explicitly_unservable(
     assert "历史窗口" in verdict.reason
 
 
-async def test_text_pipeline_refuses_numeric_input_serving() -> None:
+async def test_text_pipeline_publishes_and_refuses_numeric_input_serving() -> (
+    None
+):
     original = linear_frame(120)
     source = replace(
         original,
@@ -125,8 +127,12 @@ async def test_text_pipeline_refuses_numeric_input_serving() -> None:
         rows=tuple((*row, " A ") for row in original.rows),
     )
     verdict = await published("text_transform", {"columns": ["name"]}, source)
-    assert not verdict.is_servable
-    assert "文本列" in verdict.reason
+    assert verdict.is_servable, verdict.reason
+    assert verdict.serving["format_version"] == "2.3"
+    model = compile_model(verdict.serving)
+    assert model.predict([25.0, 430.0, " A "]) == pytest.approx(1345.0)
+    with pytest.raises(Exception, match="文本"):
+        model.predict([25.0, 430.0, 1.0])
 
 
 @pytest.mark.parametrize(

@@ -61,14 +61,14 @@ async def converge_pipeline(
     Args: sessions, pipeline_id, keep, store。
     """
     async with sessions.session() as session:
-        published = await model_version_crud.published_run_ids(
+        protected = await model_version_crud.deployed_run_ids(
             session, pipeline_id
         )
         stale = await run_crud.ids_beyond_keep(
             session,
             pipeline_id=pipeline_id,
             keep=keep,
-            exclude=published,
+            exclude=protected,
             leftover_reasons=LEFTOVER_REASONS,
         )
         removed = 0
@@ -81,7 +81,7 @@ async def converge_pipeline(
 async def sweep_expired(
     sessions: Sessions, *, options: RetentionOptions, store: ObjectStore | None
 ) -> int:
-    """删掉过期的运行行，回删了几条。
+    """删掉过期的未封存运行，并回收过期已封存运行的节点明细与临时产物。
 
     Args: sessions, options, store。
     """
@@ -91,7 +91,13 @@ async def sweep_expired(
             session, before=before, limit=SWEEP_MAX_RUNS
         )
         removed = await run_crud.delete_by_ids(session, expired)
-    await _drop_artifacts(store, expired)
+        deployed = await model_version_crud.deployed_run_ids(session, None)
+        stale_details = await run_crud.expired_detail_ids(
+            session, before=before, exclude=deployed, limit=SWEEP_MAX_RUNS
+        )
+        for run_id in stale_details:
+            await node_run_crud.delete_by_run(session, run_id)
+    await _drop_artifacts(store, [*expired, *stale_details])
     return removed
 
 

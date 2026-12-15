@@ -543,7 +543,11 @@ async def serve(settings: Settings, *, wait: Wait) -> None:
     # ⚠ worker 也要注册：回填与重算跑在这里
     register_provider(ModelingAnalysisProvider(store=container.object_store))
     container = await _prepare_worker(container)
-    node_pool, word_pool = NodePool(), WordPool()
+    node_pool, rule_pool, word_pool = (
+        NodePool(max_workers=2),
+        NodePool(),
+        WordPool(),
+    )
     publisher = build_publish_loop(container)
     scheduler = build_daily_scheduler(container)
     collector = build_dataset_collector(container)
@@ -564,7 +568,7 @@ async def serve(settings: Settings, *, wait: Wait) -> None:
                     retention,
                     build_modeling_runner(container, pool=node_pool),
                     build_modeling_runner(
-                        container, pool=node_pool, is_rule_calculation=True
+                        container, pool=rule_pool, is_rule_calculation=True
                     ),
                     build_modeling_retention(container),
                     build_modeling_scheduler(container),
@@ -579,6 +583,7 @@ async def serve(settings: Settings, *, wait: Wait) -> None:
         )
     finally:
         node_pool.shutdown()
+        rule_pool.shutdown()
         word_pool.close()
 
 
