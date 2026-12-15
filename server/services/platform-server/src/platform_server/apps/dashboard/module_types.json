@@ -15273,6 +15273,20 @@
           ]
         },
         {
+          "key": "modelEffectValues",
+          "label": "模型特效变量",
+          "data_type": "number",
+          "is_array": true,
+          "is_entity_pinned": true,
+          "array_fields": [
+            {
+              "key": "value",
+              "label": "变量值",
+              "data_type": "number"
+            }
+          ]
+        },
+        {
           "key": "partValues",
           "label": "部件状态染色",
           "data_type": "number",

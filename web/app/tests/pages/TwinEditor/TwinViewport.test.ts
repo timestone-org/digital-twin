@@ -60,6 +60,7 @@ vi.mock('@dt/three-core', async (importOriginal) => {
     readonly setPickMode = vi.fn()
     readonly setNavigationMode = vi.fn()
     readonly setActive = vi.fn()
+    readonly setEffectSimulation = vi.fn()
     readonly focus = vi.fn()
     readonly snapshot = vi.fn(() => seam.pose)
     readonly measureDistance = vi.fn(() => seam.measured)

@@ -7,6 +7,8 @@ import type { BindingSpec } from '@dt/contracts'
 
 /** 模型动画触发值的绑定槽键。 */
 export const TWIN_ANIMATION_BINDING_KEY = 'animationValues'
+/** 模型特效变量读数的绑定槽键。 */
+export const TWIN_MODEL_EFFECT_BINDING_KEY = 'modelEffectValues'
 
 /** 节点 `configJson` 里孪生配置所在的键。 */
 export const TWIN_CONFIG_KEY = 'twin'
@@ -102,6 +104,11 @@ export function partFieldRowFieldKey(index: number): string {
   return arrayRowFieldKey(TWIN_PART_FIELD_BINDING_KEY, index, 'value')
 }
 
+/** 第 index 个模型特效变量的 fieldKey。 */
+export function modelEffectRowFieldKey(index: number): string {
+  return arrayRowFieldKey(TWIN_MODEL_EFFECT_BINDING_KEY, index, 'value')
+}
+
 /**
  * twin-view 模块声明的绑定槽。
  * ⚠ 模块 manifest 直接摊开它，不许再抄一份键名：槽键在清单与缝合两处各写一遍时，
@@ -118,6 +125,14 @@ export const TWIN_VIEW_BINDINGS: readonly BindingSpec[] = [
     isArray: true,
     isEntityPinned: true,
     arrayFields: [{ key: 'value', label: '运行状态', dataType: 'number' }],
+  },
+  {
+    key: TWIN_MODEL_EFFECT_BINDING_KEY,
+    label: '模型特效变量',
+    dataType: 'number',
+    isArray: true,
+    isEntityPinned: true,
+    arrayFields: [{ key: 'value', label: '变量值', dataType: 'number' }],
   },
   {
     key: TWIN_PART_BINDING_KEY,

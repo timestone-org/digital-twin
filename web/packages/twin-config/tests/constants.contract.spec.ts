@@ -13,6 +13,7 @@ import {
   TWIN_ARROW_BINDING_KEY,
   TWIN_FLOW_BINDING_KEY,
   TWIN_FLOW_ROW_SLOTS,
+  TWIN_MODEL_EFFECT_BINDING_KEY,
   TWIN_PANEL_BINDING_KEY,
   TWIN_PART_BINDING_KEY,
   TWIN_PART_EFFECT_BINDING_KEY,
@@ -47,6 +48,7 @@ describe('绑定槽清单', () => {
   it('清单里的槽与槽键常量逐一对上', () => {
     expect(TWIN_VIEW_BINDINGS.map((spec) => spec.key)).toEqual([
       TWIN_ANIMATION_BINDING_KEY,
+      TWIN_MODEL_EFFECT_BINDING_KEY,
       TWIN_PART_BINDING_KEY,
       TWIN_PART_EFFECT_BINDING_KEY,
       TWIN_ANCHOR_BINDING_KEY,
@@ -69,7 +71,7 @@ describe('绑定槽清单', () => {
   //   部件读数在 `PartsLayer` 的状态染色上），
   //   加第七个必须与渲染层同轮落地
   it('清单里的每个槽都有渲染层在消费', () => {
-    expect(TWIN_VIEW_BINDINGS).toHaveLength(8)
+    expect(TWIN_VIEW_BINDINGS).toHaveLength(9)
   })
 
   it('能量流那一行有强度与激活两个子槽', () => {

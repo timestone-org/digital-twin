@@ -7,7 +7,7 @@
  * ⚠ 底板是棋盘格而不是纯色：透明的 PNG 与 SVG 在纯色底上看不出哪里是透明的，
  * 用户会以为素材本身带了一块白底。
  */
-import { assetUrl } from '@dt/contracts'
+import { assetUrl, modelEffectUrl } from '@dt/contracts'
 import { DtEmpty, DtSpinner } from '@dt/ui'
 import { computed, defineAsyncComponent, ref, watch } from 'vue'
 
@@ -19,7 +19,10 @@ const AssetModelViewer = defineAsyncComponent({
   loadingComponent: DtSpinner,
 })
 
-const props = defineProps<{ asset: Asset }>()
+const props = defineProps<{
+  asset: Asset
+  previewEffect?: { id: string; checksum: string } | null
+}>()
 
 const failed = ref(false)
 const dimensions = ref('')
@@ -31,6 +34,17 @@ const src = computed(
       ? `?v=${encodeURIComponent(props.asset.checksum)}`
       : ''),
 )
+const effectSrc = computed(() => {
+  if (props.asset.kind !== 'model' || props.previewEffect == null) return ''
+  const base = modelEffectUrl(
+    ASSET_BASE_URL,
+    props.asset.ref,
+    props.previewEffect.id,
+  )
+  return base === ''
+    ? ''
+    : `${base}?v=${encodeURIComponent(props.previewEffect.checksum)}`
+})
 const isModel = computed(() => props.asset.kind === 'model')
 
 // 换一个素材时把上一个的失败态清掉，否则它会跟着传染到下一个身上
@@ -56,7 +70,12 @@ function showDimensions(event: Event): void {
   <div class="dt-asset-stage" :class="{ 'is-model': isModel }">
     <!-- ⚠ `:key` 挂素材 id：不换 key 的话切到另一个模型时 Vue 会复用同一个
          查看器实例，而它的场景是在 onMounted 里装的——画面停在上一个模型上 -->
-    <AssetModelViewer v-if="isModel" :key="src" :url="src" />
+    <AssetModelViewer
+      v-if="isModel"
+      :key="src"
+      :url="src"
+      :effect-url="effectSrc"
+    />
     <DtEmpty
       v-else-if="failed"
       icon="image"

@@ -1,15 +1,9 @@
 <script setup lang="ts">
 /**
- * @fileoverview 素材库里的三维模型预览：装一套最小场景，把 glb/gltf 画出来并可转看。
- *
- * ⚠ 这个组件**只许异步加载**（调用方用 `defineAsyncComponent`）：它第一行就
- * 静态依赖整个 three，同步引进来会把素材页的首包撑到几百 KB，而那一页
- * 十有八九根本不看模型。
- * ⚠ 卸载必须把渲染器、场景与模型逐个释放：WebGL 上下文的数量有硬上限
- * （多数浏览器 8～16 个），只丢引用不释放的话，连开十几个模型之后新的一个
- * 就再也拿不到上下文——表现是「预览突然全白」，且控制台只有一句警告。
+ * @fileoverview 素材库里的三维模型预览：装一套最小场景，把 glb/gltf 画出来并支持实时叠加预览已上传的模型特效。
  */
 import {
+  ModelEffectHost,
   WEBGL_UNAVAILABLE_MESSAGE,
   createSceneCore,
   createWebGLRenderer,
@@ -19,43 +13,83 @@ import {
   loadTwinModel,
   useRenderLoop,
 } from '@dt/three-core'
-import type { SceneCore, TwinModelAsset } from '@dt/three-core'
+import type {
+  ModelEffectPackage,
+  SceneCore,
+  TwinModelAsset,
+} from '@dt/three-core'
+import { DEFAULT_MODEL_EFFECT } from '@dt/twin-config'
 import { DtButton, DtNotice, DtProgress, DtSpinner, DtTag } from '@dt/ui'
-import { onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
+import { onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 
-// ⚠ 从 three-core 的出参里取这个类型，而不是 `import type ... from 'three'`：
-// 应用壳没有把 three 列进自己的依赖，直连它会让 typecheck 在解析包名时就红
 type ModelRoot = TwinModelAsset['root']
 
 const props = defineProps<{
   /** 模型原件地址，由调用方从素材引用拼出来。 */
   url: string
+  /** 可选：正在预览的特效包 JSON 地址。 */
+  effectUrl?: string
 }>()
 
 const host = ref<HTMLElement | null>(null)
-// ⚠ shallowRef：three 的对象图又深又带循环引用，`ref` 会去深层代理它，
-// 既拖慢每一帧，又可能在遍历到某个自引用属性时爆栈
 const core = shallowRef<SceneCore | null>(null)
 const model = shallowRef<ModelRoot | null>(null)
+const effectPkg = shallowRef<ModelEffectPackage | null>(null)
+const previewTheme = ref('')
+const previewXray = ref(false)
 
 const error = ref('')
-/** 失败是字节本身解析不了：再下一遍还是同一份，不给重试。 */
 const isCorrupt = ref(false)
 const isLoading = ref(true)
-/** 已下载比例，0～1；服务端没给长度时停在 0，界面改用不定态。 */
 const ratio = ref(0)
 const hasLength = ref(false)
+
+const effectHost = new ModelEffectHost((loaded) => {
+  effectPkg.value = loaded
+  previewTheme.value = loaded?.themes[0]?.key ?? ''
+  previewXray.value = false
+})
 
 const loop = useRenderLoop({
   core: () => core.value,
   element: () => host.value,
-  // 预览不跑动画也不漫游，每帧只要 renderScene 里那次阻尼 update
-  onFrame: () => undefined,
+  onFrame: (deltaS) => {
+    if (deltaS > 0) effectHost.update(deltaS)
+  },
 })
 
 let loading: AbortController | null = null
 
+function syncEffect(): void {
+  const url = props.effectUrl?.trim() ?? ''
+  effectHost.loadFromUrl(
+    model.value,
+    url,
+    {
+      ...DEFAULT_MODEL_EFFECT,
+      enabled: url !== '',
+      theme: previewTheme.value,
+      xray: previewXray.value,
+    },
+    {
+      ...(previewTheme.value !== '' ? { theme: previewTheme.value } : {}),
+      xray: previewXray.value,
+    },
+  )
+}
+
+function pickTheme(key: string): void {
+  previewTheme.value = key
+  syncEffect()
+}
+
+function toggleXray(): void {
+  previewXray.value = !previewXray.value
+  syncEffect()
+}
+
 function releaseModel(): void {
+  effectHost.clear()
   const current = model.value
   if (current === null) return
   current.removeFromParent()
@@ -83,11 +117,9 @@ async function load(): Promise<void> {
     model.value = asset.root
     scene.modelRoot.add(asset.root)
     frameObject(scene, asset.root)
+    syncEffect()
   } catch (caught) {
-    // 中止是组件被卸载了，那时没有任何界面还能显示这条错
     if (!controller.signal.aborted) {
-      // 解析器抛的是英文内部消息（越界、JSON 不合法），给人看的只该是「文件坏了」
-      // ⚠ 不收 TypeError：断网时 fetch 抛的就是它，那种该留重试
       isCorrupt.value =
         caught instanceof RangeError || caught instanceof SyntaxError
       error.value = isCorrupt.value
@@ -104,13 +136,13 @@ async function load(): Promise<void> {
   }
 }
 
+watch(() => props.effectUrl, syncEffect)
+
 onMounted(() => {
   const container = host.value
   if (container === null) return
   const renderer = createWebGLRenderer()
   if (renderer === null) {
-    // ⚠ 说清是环境不支持而不是素材坏了：换一台机器就好的问题，不该让用户
-    // 以为自己传的文件有毛病
     error.value = WEBGL_UNAVAILABLE_MESSAGE
     isLoading.value = false
     return
@@ -120,11 +152,10 @@ onMounted(() => {
   void load()
 })
 
-// ⚠ 注册在 useRenderLoop 之后：Vue 按注册顺序调卸载钩子，循环先停、场景后释放，
-// 反过来的话最后一帧会画在一个已经 dispose 掉的渲染器上
 onBeforeUnmount(() => {
   loading?.abort()
   loading = null
+  effectHost.dispose()
   releaseModel()
   const scene = core.value
   if (scene !== null) disposeScene(scene)
@@ -135,6 +166,37 @@ onBeforeUnmount(() => {
 <template>
   <div class="dt-model-viewer">
     <div ref="host" class="dt-model-viewer__stage" />
+
+    <div
+      v-if="effectPkg !== null && !isLoading && error === ''"
+      class="dt-model-viewer__vfxbar"
+    >
+      <DtButton
+        v-for="theme in effectPkg.themes"
+        :key="theme.key"
+        size="sm"
+        variant="ghost"
+        :pressed="previewTheme === theme.key"
+        @click="pickTheme(theme.key)"
+      >
+        <span
+          class="dt-model-viewer__swatch"
+          aria-hidden="true"
+          :style="{ background: theme.swatch }"
+        />
+        {{ theme.label }}
+      </DtButton>
+      <DtButton
+        v-if="effectPkg.xray !== null"
+        size="sm"
+        variant="ghost"
+        icon="scan-eye"
+        :pressed="previewXray"
+        @click="toggleXray"
+      >
+        透视
+      </DtButton>
+    </div>
 
     <div v-if="isLoading" class="dt-model-viewer__veil">
       <DtSpinner />
@@ -174,6 +236,30 @@ onBeforeUnmount(() => {
     flex: 1;
   }
 
+  &__vfxbar {
+    position: absolute;
+    top: 8px;
+    left: 8px;
+    z-index: 2;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+    padding: 4px;
+    border: 1px solid var(--border-default);
+    border-radius: var(--radius-md);
+    background: var(--surface-overlay);
+    backdrop-filter: blur(8px);
+  }
+
+  &__swatch {
+    display: inline-block;
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    border: 1px solid var(--border-strong);
+  }
+
   &__veil {
     position: absolute;
     display: flex;
@@ -195,7 +281,6 @@ onBeforeUnmount(() => {
     font-size: var(--ctl-hint-fs-md);
   }
 
-  // 位置归本组件，样式归 DtTag——自己画一颗药丸就等于多一份要跟着换肤走的皮
   &__tip {
     position: absolute;
     right: 8px;

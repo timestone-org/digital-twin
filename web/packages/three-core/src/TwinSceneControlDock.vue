@@ -6,6 +6,8 @@ import TwinSceneTools from './TwinSceneTools.vue'
 import TwinStructurePanel from './TwinStructurePanel.vue'
 import TwinViewpointBar from './TwinViewpointBar.vue'
 import TwinRoamControls from './TwinRoamControls.vue'
+import TwinEffectControls from './modelEffects/TwinEffectControls.vue'
+import type { ModelEffectDockController } from './modelEffects/useModelEffect'
 import type { SceneToolsLayout } from './panelVisibility'
 import type { StructureTree } from './useStructureTree'
 import type { RoamTourController } from './useRoamTour'
@@ -21,12 +23,15 @@ const props = defineProps<{
   ready: boolean
   hasPanels: boolean
   showPanels: boolean
+  modelEffects?: ModelEffectDockController | undefined
 }>()
 const emit = defineEmits<{ toggle: []; restore: [] }>()
+const hasEffects = computed(() => props.modelEffects?.visible.value === true)
 const hasNavigation = computed(
   () =>
     props.viewpoints.items.value.length > 0 ||
     props.roam.showControls.value ||
+    hasEffects.value ||
     (props.layout.bottom && props.hasPanels),
 )
 const isCentered = computed(
@@ -87,6 +92,11 @@ const isCentered = computed(
         @toggle="roam.toggle()"
         @next="roam.next()"
         @prev="roam.prev()"
+      />
+      <TwinEffectControls
+        v-if="modelEffects !== undefined"
+        :controller="modelEffects"
+        :inline="layout.bottom"
       />
       <DtButton
         v-if="layout.bottom && hasPanels"

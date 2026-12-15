@@ -21,6 +21,7 @@ import { GameNavigationControls } from './gameNavigationControls'
 import { executePreviewAction, type TwinPreviewAction } from './previewActions'
 import { useScenePreview, type ScenePreviewTarget } from './useScenePreview'
 import { ModelAnimations } from './modelAnimations'
+import { useModelEffect } from './modelEffects/useModelEffect'
 import TwinGameHint from './TwinGameHint.vue'
 import TwinPartModal from './TwinPartModal.vue'
 import { useRoamTour } from './useRoamTour'
@@ -50,30 +51,15 @@ import {
 } from './sceneCore'
 
 const props = defineProps<{
-  /** ⚠ 必须是 `normalizeTwinConfig` 的输出：这里按引用比对，就地改字段不会重绘。 */
   config: TwinConfig
-  /** 配置预览的取景目标和工作面。 */
   preview?: ScenePreviewTarget
   previewAction?: TwinPreviewAction | null
-  /** 配置预览隔离的模型节点；缺省使用正常场景显隐。 */
   previewNodes?: readonly string[] | undefined
-  /**
-   * 这一拍的六路实时值，`twinSceneValues` 缝出来的那一份；缺席的那几路补空引用。
-   * ⚠ 收成一个 prop 而不是六个：它们本就是同一拍缝出来的一整份。
-   */
   values?: Partial<TwinSceneValues>
-  /**
-   * 外部指定的取景；null / 不给 = 不动镜头。
-   * ⚠ 只在它换引用时飞一次，不每帧套——套住的话镜头就转不动了。
-   */
   focusView?: TwinFocusView | null
-  /** 显示场景工具条（搜索定位 / 截图 / 测量 / 图例 / 剖切）。 */
   showSceneTools?: boolean | SceneToolsLayout
-  /** 截图文件名用的标题。 */
   sceneTitle?: string
-  /** 显示只读结构树：浏览层级、勾选显隐、点击定位。 */
   showStructureTree?: boolean
-  /** 手动操作方式；缺省保持现有的轨道操作。 */
   navigationMode?: TwinNavigationMode
 }>()
 
@@ -127,17 +113,15 @@ const model = useTwinModelLoad({
     spanCache = 0
     scenePreview.clear()
     flight.cancel()
+    modelEffects.clear()
     animations?.dispose()
     animations = null
     layers?.parts.dispose()
-    // 树是惰性重算的：真正重建发生在模型摘下之后的那次渲染
     structure.rebuild()
   },
   onReady: (asset) => {
-    // 动画属于模型，换模型整层重建；只换配置走 refreshLayers 里的 apply
     animations = new ModelAnimations(asset.root, asset.clips)
     animations.apply(props.config.model.animations, props.values?.animations)
-    // ⚠ 先摆后量：框住的必须是缩放、位移、旋转之后的模型，与编辑器同序
     placeModel()
     sceneCamera.applyInitial(asset.root)
     viewpoints.activeId.value = defaultCameraOf(props.config.cameras)?.id ?? ''
@@ -146,9 +130,15 @@ const model = useTwinModelLoad({
     sceneCamera.applyView(props.focusView)
     scenePreview.applyTarget()
     runPreviewAction()
-    // ⚠ 换模型后弹窗里克隆的那份对象已经不在场上了：补这一下让它按新模型重建
     detail.sync(props.config.parts)
   },
+})
+
+const modelEffects = useModelEffect({
+  root: () => model.root(),
+  asset: () => props.config.model.asset,
+  config: () => props.config.model.effect,
+  values: () => props.values?.modelEffects,
 })
 
 const roam = useRoamTour({
@@ -261,13 +251,14 @@ const loop = useRenderLoop({
   overlayRoot: () => layers?.root ?? null,
   onFrame: (deltaS) => {
     if (core !== null) layers?.update(deltaS, core.camera)
-    if (deltaS > 0) animations?.update(deltaS)
+    if (deltaS > 0) {
+      animations?.update(deltaS)
+      modelEffects.update(deltaS)
+    }
     roam.advance(deltaS * MS_PER_S)
-    // 漫游开播即接管镜头：半路的飞行就地取消，免得两边同帧抢方向盘
     if (roam.playing.value) flight.cancel()
     flight.advance(deltaS * MS_PER_S)
     gameNavigation?.advance(deltaS)
-    // ⚠ 每帧都要算：镜头一直在动，距离规则的成立与否随时在变
     if (core !== null && props.previewNodes === undefined)
       layers?.applyDistanceRules(distanceContextOf(core))
   },
@@ -289,6 +280,7 @@ function refreshLayers(): void {
   placeModel()
   tools.reapplyClipping()
   animations?.apply(props.config.model.animations, props.values?.animations)
+  modelEffects.sync()
   layers?.build(
     { ...props.config, panels: activePanels.value },
     liveValues(),
@@ -369,6 +361,7 @@ onMounted(() => {
 
 /** 三层各自持有 GPU 资源，卸载时一个都不能漏。 */
 function disposeLayers(): void {
+  modelEffects.dispose()
   layers?.dispose()
   layers = null
   groundGrid?.dispose()
@@ -439,6 +432,10 @@ watch(
   () => props.values?.animations,
   (values) => animations?.apply(props.config.model.animations, values),
 )
+watch(
+  () => props.values?.modelEffects,
+  () => modelEffects.sync(),
+)
 </script>
 
 <template>
@@ -468,6 +465,7 @@ watch(
       :roam="roam"
       :has-panels="config.panels.length > 0"
       :show-panels="panelsShown"
+      :model-effects="modelEffects.dock"
       :ready="model.status.value === 'ready'"
       @restore="restoreInitialView"
       @toggle="panelsShown = !panelsShown"

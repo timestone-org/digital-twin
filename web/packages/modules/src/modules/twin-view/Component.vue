@@ -16,11 +16,13 @@ import {
   TWIN_ARROW_BINDING_KEY,
   TWIN_CONFIG_KEY,
   TWIN_FLOW_BINDING_KEY,
+  TWIN_MODEL_EFFECT_BINDING_KEY,
   TWIN_NAVIGATION_MODES,
   TWIN_PANEL_BINDING_KEY,
   TWIN_PART_BINDING_KEY,
   TWIN_PART_EFFECT_BINDING_KEY,
   TWIN_PART_FIELD_BINDING_KEY,
+  modelEffectRowFieldKey,
   partEffectRowFieldKey,
   twinBindingRows,
   normalizeTwinConfig,
@@ -106,15 +108,18 @@ const navigationMode = computed(() =>
   readEnum(props.config.navigationMode, TWIN_NAVIGATION_MODES, 'orbit'),
 )
 
-/** 状态效果只消费有效值，断线时保留未带采样时刻的明确常量槽。 */
-function effectRows(raw: unknown): unknown {
+/** 仅消费有效且未过期的实时读数；断线时保留不依赖实时推送的常量/台账槽。 */
+function liveFilteredRows(
+  raw: unknown,
+  rowKey: (index: number) => string,
+): unknown {
   if (!Array.isArray(raw)) return undefined
   const source: unknown[] = raw
   const disconnected =
     props.meta?.connectionState !== undefined &&
     props.meta.connectionState !== 'open'
   return source.map((row, index) => {
-    const slot = props.meta?.slots?.[partEffectRowFieldKey(index)]
+    const slot = props.meta?.slots?.[rowKey(index)]
     if (slot?.isStale === true || (slot !== undefined && slot.state !== 'ok'))
       return undefined
     if (disconnected && dependsOnConnection(slot)) return undefined
@@ -131,7 +136,7 @@ function dependsOnConnection(slot: ModuleSlotMeta | undefined): boolean {
 }
 
 /**
- * 本模块消费的八个槽。
+ * 本模块消费的九个槽。
  * ⚠ 键在这里显式列一遍、不把整袋直接递下去：清单声明的槽键与渲染侧真正消费的
  * 槽键由契约测试逐一对上，而它只看得见本文件里的 `values[...]` 取法。
  * 少列一个键的表现是「那一路读数永远不来」，两边都不报错。
@@ -142,9 +147,14 @@ const rows = computed(() => ({
     props.meta.connectionState !== 'open'
       ? undefined
       : props.values[TWIN_ANIMATION_BINDING_KEY],
+  [TWIN_MODEL_EFFECT_BINDING_KEY]: liveFilteredRows(
+    props.values[TWIN_MODEL_EFFECT_BINDING_KEY],
+    modelEffectRowFieldKey,
+  ),
   [TWIN_PART_BINDING_KEY]: props.values[TWIN_PART_BINDING_KEY],
-  [TWIN_PART_EFFECT_BINDING_KEY]: effectRows(
+  [TWIN_PART_EFFECT_BINDING_KEY]: liveFilteredRows(
     props.values[TWIN_PART_EFFECT_BINDING_KEY],
+    partEffectRowFieldKey,
   ),
   [TWIN_ANCHOR_BINDING_KEY]: props.values[TWIN_ANCHOR_BINDING_KEY],
   [TWIN_PANEL_BINDING_KEY]: props.values[TWIN_PANEL_BINDING_KEY],

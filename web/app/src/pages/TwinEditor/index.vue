@@ -25,6 +25,7 @@ import TwinConfigPreview from './components/TwinConfigPreview.vue'
 import TwinAnimationInspector from './components/TwinAnimationInspector.vue'
 import TwinViewport from './components/TwinViewport.vue'
 import { createTwinEditorActions } from './scripts/twinEditorActions'
+import { provideTwinEffectSimulation } from './scripts/effectSimulation'
 import { TWIN_PREVIEW_INTENT } from './scripts/previewIntent'
 import { provideTwinMeasure } from './scripts/twinMeasure'
 import { useEditorHidden } from './scripts/useEditorHidden'
@@ -136,12 +137,14 @@ const actions = computed(() => {
       })
 })
 
-// 编辑视口里的读数与大屏走同一条链路：同一个推送主题、同一份缝合
 const binding = useTwinBindings(
   () => page.doc.value,
   () => dashboardId.value,
   () => page.node.value?.id ?? '',
   () => config.value,
+)
+provideTwinEffectSimulation(
+  computed(() => binding.liveValues.value?.modelEffects),
 )
 
 const viewport = createTwinViewportOps({
@@ -149,22 +152,13 @@ const viewport = createTwinViewportOps({
   actions: () => actions.value,
   selection: () => selection.value,
 })
-
-// ⚠ 模板里的 `ref="viewportRef"` 只认得顶层绑定，写成 `viewport.viewportRef`
-// 会被当成一个字符串 ref 名，视口句柄永远是 null
 const viewportRef = viewport.viewportRef
 const navigation = useTwinNavigation(
   viewportRef,
   () => selection.value,
   hidden.reset,
 )
-
-// 右栏那几个距离阈值旁边的「量当前距离」按它取数
 provideTwinMeasure(viewport.measureDistance)
-
-// 助手：改配置 + 绑点 + 读数 + 保存 + 截视口（WebGL 走场景登记的快照替身，
-// 见 captureWithGl）。⚠ 选中要透进去：用户在大纲里点了一个说「把这个接上」，
-// 快照里没有选中的话，模型只能挑一个它自己觉得像的去改
 const ai = useTwinAi(
   page,
   binding,
@@ -172,8 +166,6 @@ const ai = useTwinAi(
   () => selection.value,
   () => viewportRef.value?.stageEl() ?? null,
 )
-
-// 换了选中就断开检查器的合并段：回到同一个字段再改，是另一次编辑
 watch(selection, () => page.doc.value?.endMerge())
 
 function select(next: TwinSelection): void {

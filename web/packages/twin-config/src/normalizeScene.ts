@@ -3,6 +3,7 @@
  * 自动漫游轨迹。
  */
 import { normalizeAnimationControls } from './animationControl'
+import { normalizeModelEffect } from './modelEffectControl'
 import { MODEL_VARIANTS } from '@dt/contracts'
 import type { ModelVariant } from '@dt/contracts'
 
@@ -171,6 +172,7 @@ export function normalizeModel(raw: unknown): TwinModelRef {
     originalMaterials: source.originalMaterials === true,
     animations: normalizeAnimations(source.animations),
     sceneEffects: normalizeSceneEffects(source.sceneEffects),
+    effect: normalizeModelEffect(source.effect),
   }
 }
 

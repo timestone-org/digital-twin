@@ -12,10 +12,11 @@ import {
 } from '@dt/ui'
 import { computed, ref, watch } from 'vue'
 
-import type { Asset } from '@/api/assets'
+import type { Asset, ModelEffect } from '@/api/assets'
 import { formatDateTime } from '@/utils/datetime'
 import { formatSize } from '@/utils/filesize'
 import { assetFormat } from '../scripts/assetsView'
+import AssetEffectList from './AssetEffectList.vue'
 import AssetPreviewStage from './AssetPreviewStage.vue'
 import AssetVariantList from './AssetVariantList.vue'
 import AssetReplaceUpload from './AssetReplaceUpload.vue'
@@ -47,6 +48,7 @@ const emit = defineEmits<{
 }>()
 
 const draft = ref('')
+const previewEffect = ref<ModelEffect | null>(null)
 
 const trimmed = computed(() => draft.value.trim())
 const isDirty = computed(
@@ -92,7 +94,10 @@ function submit(): void {
 // 会误触发、抹掉没存的新名字
 watch(
   [() => props.modelValue, () => props.asset?.id],
-  () => (draft.value = props.asset?.name ?? ''),
+  () => {
+    draft.value = props.asset?.name ?? ''
+    previewEffect.value = null
+  },
   { immediate: true },
 )
 </script>
@@ -110,7 +115,7 @@ watch(
         {{ operationError }}
       </DtNotice>
       <div class="dt-asset-detail">
-        <AssetPreviewStage :asset="asset" />
+        <AssetPreviewStage :asset="asset" :preview-effect="previewEffect" />
         <section class="dt-asset-detail__info">
           <header class="flex flex-wrap items-center gap-2">
             <h2 class="m-0 mr-auto text-base font-semibold">文件信息</h2>
@@ -155,6 +160,13 @@ watch(
         :can-manage="canManage"
         :is-busy="isRecompressing"
         @recompress="emit('recompress')"
+      />
+      <AssetEffectList
+        v-if="asset.kind === 'model'"
+        :asset="asset"
+        :can-manage="canManage"
+        :preview-id="previewEffect?.id ?? null"
+        @preview="previewEffect = $event"
       />
       <AssetReplaceUpload
         v-if="canManage && asset.kind === 'model'"

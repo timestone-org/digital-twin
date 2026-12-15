@@ -9,8 +9,9 @@
  * ⚠ 不给配「保留原始材质」：本项目从不做统一提亮，一律用 GLB 自带的 PBR，
  * 那个开关关掉也没有另一档行为。字段本身留着，存量数据照常读得出来。
  */
+import type { BindingPayload } from '@dt/contracts'
 import type { ModelAnimationEntry } from '@dt/three-core'
-import type { TwinModelRef, Vec3 } from '@dt/twin-config'
+import type { TwinCamera, TwinModelRef, Vec3 } from '@dt/twin-config'
 import { TWIN_COORD_FRAMES } from '@dt/twin-config'
 import {
   DtButton,
@@ -38,6 +39,7 @@ import { COORD_FRAME_OPTIONS, coordText } from '../../scripts/coordFrame'
 
 import InspectorSection from '../fields/InspectorSection.vue'
 import InspectorTabs from '../fields/InspectorTabs.vue'
+import ModelEffectFields from '../fields/ModelEffectFields.vue'
 import NodePicker from '../fields/NodePicker.vue'
 import SceneEffectsFields from '../fields/SceneEffectsFields.vue'
 import Vec3Field from '../fields/Vec3Field.vue'
@@ -50,9 +52,17 @@ const props = defineProps<{
    * ⚠ 不在这里自己算：`center` 那一档要模型的世界包围盒，只有视口手上有。
    */
   frameOrigin: Vec3
+  cameras?: readonly TwinCamera[]
+  bindings?: readonly BindingPayload[]
+  isDirty?: boolean
 }>()
 
-const emit = defineEmits<{ 'update:modelValue': [TwinModelRef] }>()
+const emit = defineEmits<{
+  'update:modelValue': [TwinModelRef]
+  pickPoint: [fieldKey: string]
+  dropBinding: [fieldKey: string]
+  importCameras: [cameras: TwinCamera[]]
+}>()
 
 /** 与归一化的钳制一致；越界值会被存回时静默改写，界面上先拦住。 */
 const SCALE_RANGE = { min: 0.001, max: 1000, step: 0.1 } as const
@@ -64,6 +74,7 @@ const tabs = [
   { value: 'model', label: '模型', icon: 'layers' },
   { value: 'scene', label: '场景', icon: 'palette' },
   { value: 'animation', label: '动画', icon: 'play' },
+  { value: 'effect', label: '特效', icon: 'sparkles' },
 ] as const
 const tab = ref('model')
 const previousBackground = ref('#05080f')
@@ -282,7 +293,7 @@ function toggleBackground(opaque: boolean): void {
         @update:model-value="write({ sceneEffects: $event })"
       />
     </template>
-    <template v-else>
+    <template v-else-if="tab === 'animation'">
       <InspectorSection title="模型旋转">
         <DtSwitch
           :model-value="modelValue.autoRotate"
@@ -325,6 +336,17 @@ function toggleBackground(opaque: boolean): void {
         </template>
       </InspectorSection>
     </template>
+    <ModelEffectFields
+      v-else
+      :model="modelValue"
+      :cameras="cameras ?? []"
+      :bindings="bindings ?? []"
+      :is-dirty="isDirty === true"
+      @update:effect="write({ effect: $event })"
+      @pick-point="emit('pickPoint', $event)"
+      @drop-binding="emit('dropBinding', $event)"
+      @import-cameras="emit('importCameras', $event)"
+    />
 
     <AssetPickerDialog
       v-model="pickerOpen"

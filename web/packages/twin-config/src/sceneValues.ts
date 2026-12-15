@@ -7,11 +7,13 @@
  * 全是错的（见 `bindingRows.ts` 的文件头）。
  */
 import { animationValuesOf, type TwinAnimationValues } from './animationControl'
+import { modelEffectValuesOf } from './modelEffectControl'
 import {
   TWIN_ANIMATION_BINDING_KEY,
   TWIN_ANCHOR_BINDING_KEY,
   TWIN_ARROW_BINDING_KEY,
   TWIN_FLOW_BINDING_KEY,
+  TWIN_MODEL_EFFECT_BINDING_KEY,
   TWIN_PANEL_BINDING_KEY,
   TWIN_PART_BINDING_KEY,
   TWIN_PART_EFFECT_BINDING_KEY,
@@ -33,15 +35,18 @@ import type {
   TwinAnchorValues,
   TwinArrowValues,
   TwinFlowValues,
+  TwinModelEffectValues,
   TwinPanelValues,
   TwinPartFieldValues,
   TwinPartValues,
   TwinPartEffectValues,
 } from './types'
 
-/** 缝合好的六路实时值，键都是实体自己的 id。 */
+/** 缝合好的多路实时值，键都是实体或变量自己的 id。 */
 export interface TwinSceneValues {
   animations?: TwinAnimationValues
+  /** 模型特效变量的实时值，键是变量 key。 */
+  modelEffects?: TwinModelEffectValues
   /** 部件状态染色用；键是部件 id，只含配了染色的那些。 */
   parts: TwinPartValues
   /** 效果触发值，独立于染色与详情字段。 */
@@ -69,6 +74,14 @@ export function twinSceneValues(
           animations: animationValuesOf(
             config.model.animations.controls,
             values[TWIN_ANIMATION_BINDING_KEY],
+          ),
+        }
+      : {}),
+    ...(config.model.effect.variables.length > 0
+      ? {
+          modelEffects: modelEffectValuesOf(
+            config.model.effect.variables,
+            values[TWIN_MODEL_EFFECT_BINDING_KEY],
           ),
         }
       : {}),
