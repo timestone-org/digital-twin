@@ -25,11 +25,12 @@ SCOPES = (
     "services/*/src",
     "services/*/scripts",
     "services/ai-server/*/scripts",
+    "deploy",
 )
-EXCLUDED = ("migrations",)
+EXCLUDED = ("migrations", "tests")
 
 
-def _expected() -> list[Path]:
+def expected_sources() -> list[Path]:
     found: list[Path] = []
     for scope in SCOPES:
         for root in sorted(SERVER.glob(scope)):
@@ -52,7 +53,7 @@ def _analysed() -> int:
 
 def check_scope_covers_every_source() -> list[Violation]:
     """pyright 分析过的文件数必须覆盖 include 下的全部源码。"""
-    expected = _expected()
+    expected = expected_sources()
     analysed = _analysed()
     sys.stdout.write(
         f"pyright 分析了 {analysed} 个文件，源码 {len(expected)} 个\n"

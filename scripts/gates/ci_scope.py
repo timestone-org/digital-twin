@@ -54,6 +54,7 @@ class Scope:
     should_check_contracts: bool = False
     should_audit: bool = False
     should_check_generated: bool = False
+    should_check_e2e: bool = False
 
     def jobs(self) -> set[str]:
         """按是否需要运行对应的测试、构建和报告确定作业。"""
@@ -62,7 +63,7 @@ class Scope:
             jobs.update(("server-static", "server-test", "server-coverage"))
         if self.should_check_generated:
             jobs.add("web-static")
-        if self.should_test_web or self.pages:
+        if self.should_test_web or self.pages or self.should_check_e2e:
             jobs.update(("web-static", "web-lint"))
         if self.should_test_web:
             jobs.update(("web-test", "web-coverage"))
@@ -151,6 +152,9 @@ def web_path(scope: Scope, path: str) -> None:
         scope.suites.add("platform")
     if path.startswith(("web/app/src/features/ai/", "web/packages/contracts/")):
         scope.suites.add("assistant")
+    if path == "web/packages/contracts/src/knowledgeSourcePreview.ts":
+        scope.suites.add("knowledge")
+        scope.should_check_contracts = True
     match = PAGE.match(path)
     if match and (ROOT / "web/app/src/pages" / match[2]).is_dir():
         scope.pages.add(match[2])
@@ -222,6 +226,8 @@ def platform_path(scope: Scope, area: str, path: str) -> None:
     if area == "scripts":
         scope.suites.add("deployment")
         scope.should_check_generated |= "/export_" in path
+    if "/apps/ai_gateway/management.json" in path:
+        scope.suites.add("assistant")
     scope.should_test_wire |= area in {"migrations", "scripts"} or any(
         item in path
         for item in (
@@ -247,6 +253,9 @@ def plan(paths: list[str] | set[str] | None) -> Scope:
             return full()
         if path.startswith(("web/app/", "web/packages/")):
             web_path(scope, path)
+            continue
+        if path.startswith("web/e2e/"):
+            scope.should_check_e2e = True
             continue
         if path.startswith("web/"):
             scope.should_test_web = scope.should_audit = True

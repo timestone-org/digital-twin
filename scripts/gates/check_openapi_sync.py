@@ -64,7 +64,7 @@ def _step_at(lines: list[str], start: int) -> tuple[Path, list[str]]:
     return ROOT / where, shlex.split(command)
 
 
-def _steps() -> list[tuple[Path, list[str]]]:
+def configured_steps() -> list[tuple[Path, list[str]]]:
     """`ci.yml` 里判 openapi 的那几步。
 
     ⚠ 一步都没挑出来要抛而不是回空：闸门拿到空集合会无条件通过，而「步骤改了
@@ -84,7 +84,7 @@ def _steps() -> list[tuple[Path, list[str]]]:
 def _checked() -> list[Violation]:
     """逐个服务重新导出一遍，与仓里那份比。"""
     made: list[Violation] = []
-    for where, command in _steps():
+    for where, command in configured_steps():
         if not selected_service(where.name):
             continue
         done = subprocess.run(

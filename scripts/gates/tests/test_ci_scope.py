@@ -234,3 +234,27 @@ def test_downloaded_ai_runtime_coverage_is_kept(tmp_path: Path) -> None:
         (tmp_path / f"{suite}-coverage.xml").write_text("<coverage/>")
     assert verify_backend(tmp_path, "1", "18", {"assistant", "knowledge"}) == {}
     assert (tmp_path / "backend-1-rest-1/ai-runtime-coverage.xml").is_file()
+
+
+def test_ai_gateway_management_change_selects_assistant_suite() -> None:
+    scope = plan(
+        [
+            "server/services/platform-server/src/platform_server/"
+            "apps/ai_gateway/management.json"
+        ]
+    )
+    assert {"platform", "assistant"} <= scope.suites
+
+
+def test_knowledge_preview_contract_change_checks_knowledge_contracts() -> None:
+    scope = plan(["web/packages/contracts/src/knowledgeSourcePreview.ts"])
+    assert "knowledge" in scope.suites
+    assert scope.should_check_contracts
+    assert "contracts" in scope.jobs()
+
+
+def test_web_e2e_change_runs_static_and_lint_without_unit_or_audit() -> None:
+    scope = plan(["web/e2e/hvac-mode-creation.ts"])
+    assert scope.jobs() == {"web-static", "web-lint"}
+    assert not scope.pages
+    assert not scope.suites

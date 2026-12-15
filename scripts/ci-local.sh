@@ -64,9 +64,11 @@ checks=(
   lint:app-tests
   pyright
   check_openapi_sync
+  check_generated_types
   typecheck
   lint:packages
   lint:config
+  lint:e2e
   prettier
   check_ci_hygiene
   check_structure_python
@@ -238,12 +240,12 @@ select_checks() {
   local -a selected=()
   for name in "${checks[@]}"; do
     case "$name" in
-      lint:config|lint:packages)
+      lint:config|lint:packages|lint:e2e)
         if [[ -n $CI_PAGES ]]; then continue; fi
         job=web-lint
         ;;
       lint:*) job=web-lint ;;
-      prettier|typecheck|check_structure_web|check_web_*|check_ts_style) job=web-static ;;
+      prettier|typecheck|check_generated_types|check_structure_web|check_web_*|check_ts_style) job=web-static ;;
       check_openapi_sync) job=contracts ;;
       check_licenses) job=supply-chain ;;
       check_ci_hygiene|check_tests|check_comments|check_wire_shapes|check_logic_version) job='' ;;

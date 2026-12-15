@@ -36,18 +36,11 @@ async function verifyShutdown(page: Page, info: TestInfo): Promise<void> {
   await screenshot(page, info, 'shutdown-only-trial.png')
 }
 
-export async function verifyModeCreation(
+async function submitModeForm(
   page: Page,
   info: TestInfo,
-  room: string,
   mode: Mode,
 ): Promise<void> {
-  const requests: string[] = []
-  page.on('request', (request) => {
-    const path = new URL(request.url()).pathname
-    if (path.startsWith('/api/v1/platform/')) requests.push(path)
-  })
-  await page.goto(`${previewOrigin}/ai/hvac/models?room=${room}`)
   await page.getByRole('button', { name: '新建模型' }).click()
   const dialog = page.getByRole('dialog', { name: '新建模型' })
   const shutdown = mode === 'shutdown'
@@ -88,7 +81,39 @@ export async function verifyModeCreation(
   })
   await expect(page).toHaveURL(/\/hvac\/models\/[0-9a-f-]+$/)
   await expect(page.locator('[role="dialog"]')).toHaveCount(0)
-  if (shutdown) {
+}
+
+async function verifyStartup(
+  page: Page,
+  info: TestInfo,
+  room: string,
+  requests: readonly string[],
+): Promise<void> {
+  await expect(page.getByRole('button', { name: '开机组合推荐' })).toBeVisible()
+  await expect(
+    page.getByRole('button', { name: '关机失标', exact: true }),
+  ).toHaveCount(0)
+  await expect(
+    page.getByRole('button', { name: '提前关机', exact: true }),
+  ).toHaveCount(0)
+  expect(requests).toContain(`/api/v1/platform/rooms/${room}/startup-batches`)
+  await screenshot(page, info, 'startup-only-detail.png')
+}
+
+export async function verifyModeCreation(
+  page: Page,
+  info: TestInfo,
+  room: string,
+  mode: Mode,
+): Promise<void> {
+  const requests: string[] = []
+  page.on('request', (request) => {
+    const path = new URL(request.url()).pathname
+    if (path.startsWith('/api/v1/platform/')) requests.push(path)
+  })
+  await page.goto(`${previewOrigin}/ai/hvac/models?room=${room}`)
+  await submitModeForm(page, info, mode)
+  if (mode === 'shutdown') {
     await verifyShutdown(page, info)
     expect(
       requests.filter(
@@ -96,17 +121,7 @@ export async function verifyModeCreation(
           path.endsWith('/startup-batches') || path.endsWith('/predictions'),
       ),
     ).toEqual([])
-  } else {
-    await expect(
-      page.getByRole('button', { name: '开机组合推荐' }),
-    ).toBeVisible()
-    await expect(
-      page.getByRole('button', { name: '关机失标', exact: true }),
-    ).toHaveCount(0)
-    await expect(
-      page.getByRole('button', { name: '提前关机', exact: true }),
-    ).toHaveCount(0)
-    expect(requests).toContain(`/api/v1/platform/rooms/${room}/startup-batches`)
-    await screenshot(page, info, 'startup-only-detail.png')
+    return
   }
+  await verifyStartup(page, info, room, requests)
 }

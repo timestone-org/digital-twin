@@ -25,7 +25,7 @@ selected=$(mktemp)
 trap 'rm -f "$selected"' EXIT
 cd web
 git ls-files -z -- eslint.config.js prettier.config.js vitest.config.ts \
-  app/umoAssets.shared.ts app/vite.config.ts app/vite-plugins app/src app/tests packages \
+  app/umoAssets.shared.ts app/vite.config.ts app/vite-plugins app/src app/tests packages e2e \
   | PYTHONPATH=../scripts uv run --python 3.12 --no-project python -m ci.web_lint "$1" > "$selected"
 files=()
 while IFS= read -r -d '' file; do files+=("$file"); done < "$selected"

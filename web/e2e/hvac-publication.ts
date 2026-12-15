@@ -4,14 +4,11 @@ import type { Page, TestInfo } from '@playwright/test'
 import type { OpcuaInstance, OpcuaNode } from '@dt/contracts'
 import { previewOrigin } from './routes'
 
-export async function verifyPublication(
-  page: Page,
-  info: TestInfo,
-  instanceId: string,
-  nodeId: string,
-): Promise<void> {
-  const when = '2026-12-05T00:00:00Z'
-  const instance: OpcuaInstance = {
+const FIXED_WHEN = '2026-12-05T00:00:00Z'
+const LOSS_FIELD = '全停至失标（分钟） 的点位'
+
+function buildInstance(instanceId: string): OpcuaInstance {
+  return {
     id: instanceId,
     name: '验收实例',
     description: null,
@@ -29,9 +26,12 @@ export async function verifyPublication(
     certificate: { fingerprint: null, subject: null, expires_at: null },
     node_count: 2,
     session_count: 0,
-    created_at: when,
-    updated_at: when,
+    created_at: FIXED_WHEN,
+    updated_at: FIXED_WHEN,
   }
+}
+
+function buildNodes(instanceId: string, nodeId: string): OpcuaNode[] {
   const loss: OpcuaNode = {
     id: nodeId,
     instance_id: instanceId,
@@ -47,8 +47,8 @@ export async function verifyPublication(
     access_level: 3,
     initial_value: null,
     description: null,
-    created_at: when,
-    updated_at: when,
+    created_at: FIXED_WHEN,
+    updated_at: FIXED_WHEN,
   }
   const region: OpcuaNode = {
     ...loss,
@@ -58,46 +58,74 @@ export async function verifyPublication(
     browse_name: '开机组合',
     data_type: 'string',
   }
+  return [loss, region]
+}
+
+async function stubOpcuaCatalog(
+  page: Page,
+  instanceId: string,
+  nodeId: string,
+): Promise<void> {
+  const instance = buildInstance(instanceId)
+  const nodes = buildNodes(instanceId, nodeId)
   await page.route(
     `${previewOrigin}/api/v1/opcua/instances**`,
     async (route) => {
       const path = new URL(route.request().url()).pathname
-      const items = path.endsWith('/nodes') ? [loss, region] : [instance]
+      const items = path.endsWith('/nodes') ? nodes : [instance]
       await route.fulfill({
         json: {
           code: 0,
           message: 'ok',
           trace_id: 'browser',
-          data: [loss, region].find((node) =>
-            path.endsWith('/nodes/' + node.id),
-          ) ?? { page: 1, size: 100, total: items.length, items },
+          data: nodes.find((node) => path.endsWith('/nodes/' + node.id)) ?? {
+            page: 1,
+            size: 100,
+            total: items.length,
+            items,
+          },
         },
       })
     },
   )
+}
+
+async function pickOption(
+  page: Page,
+  field: string,
+  choice: RegExp,
+): Promise<void> {
+  await page.getByRole('combobox', { name: field, exact: true }).click()
+  await page.getByRole('option', { name: choice }).click()
+}
+
+async function verifyBindingPersistence(page: Page): Promise<void> {
   const tab = page.getByRole('button', { name: '点位绑定', exact: true })
   const save = page.getByRole('button', { name: '保存绑定', exact: true })
   const publish = page.getByRole('button', { name: '立刻下发一次' })
-  const pick = async (field: string, choice: RegExp) => {
-    await page.getByRole('combobox', { name: field, exact: true }).click()
-    await page.getByRole('option', { name: choice }).click()
-  }
-  const lossField = '全停至失标（分钟） 的点位'
   await tab.click()
-  await pick('OPC UA 实例', /^验收实例/)
-  await pick(lossField, /^失标分钟/)
+  await pickOption(page, 'OPC UA 实例', /^验收实例/)
+  await pickOption(page, LOSS_FIELD, /^失标分钟/)
   await expect(save).toBeEnabled()
   await save.click()
   await expect(save).toBeDisabled()
   await expect(publish).toBeEnabled()
   await page.reload()
   await tab.click()
-  await expect(page.getByRole('combobox', { name: lossField })).toHaveText(
+  await expect(page.getByRole('combobox', { name: LOSS_FIELD })).toHaveText(
     /失标分钟/,
   )
   await expect(save).toBeDisabled()
+}
 
-  await pick('区域推荐 的点位', /^开机组合/)
+async function verifyPublishAndUnbind(
+  page: Page,
+  info: TestInfo,
+): Promise<void> {
+  const tab = page.getByRole('button', { name: '点位绑定', exact: true })
+  const save = page.getByRole('button', { name: '保存绑定', exact: true })
+  const publish = page.getByRole('button', { name: '立刻下发一次' })
+  await pickOption(page, '区域推荐 的点位', /^开机组合/)
   await expect(save).toBeEnabled()
   await expect(page.getByText(/绑齐之前不会自动下发/)).toBeVisible()
   await page.getByRole('button', { name: '评估', exact: true }).click()
@@ -105,7 +133,7 @@ export async function verifyPublication(
   await expect(
     page.getByRole('combobox', { name: '区域推荐 的点位' }),
   ).toHaveText(/开机组合/)
-  await pick('区域推荐 的点位', /^未绑定$/)
+  await pickOption(page, '区域推荐 的点位', /^未绑定$/)
   await expect(save).toBeDisabled()
   await publish.click()
   await expect(page.getByText(/写进 1 个点位/)).toBeVisible()
@@ -116,7 +144,7 @@ export async function verifyPublication(
     receipt.getByText('全停至失标（分钟）', { exact: true }),
   ).toBeVisible()
   await page.screenshot({ path: info.outputPath('opcua-publication.png') })
-  await pick(lossField, /^未绑定$/)
+  await pickOption(page, LOSS_FIELD, /^未绑定$/)
   await save.click()
   await expect(save).toBeDisabled()
   await expect(publish).toBeDisabled()
@@ -128,4 +156,15 @@ export async function verifyPublication(
   await expect(page.getByRole('combobox', { name: 'OPC UA 实例' })).toHaveText(
     /选择一台服务器/,
   )
+}
+
+export async function verifyPublication(
+  page: Page,
+  info: TestInfo,
+  instanceId: string,
+  nodeId: string,
+): Promise<void> {
+  await stubOpcuaCatalog(page, instanceId, nodeId)
+  await verifyBindingPersistence(page)
+  await verifyPublishAndUnbind(page, info)
 }
