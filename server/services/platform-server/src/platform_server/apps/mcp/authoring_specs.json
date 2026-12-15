@@ -1235,6 +1235,9 @@
             },
             "sceneEffects": {
               "$ref": "#/$defs/TwinSceneEffects"
+            },
+            "effect": {
+              "$ref": "#/$defs/TwinModelEffect"
             }
           },
           "required": [
@@ -1249,7 +1252,8 @@
             "showGroundGrid",
             "originalMaterials",
             "animations",
-            "sceneEffects"
+            "sceneEffects",
+            "effect"
           ]
         },
         "Vec3": {
@@ -1538,6 +1542,103 @@
             "speed",
             "height",
             "rise"
+          ]
+        },
+        "TwinModelEffect": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "description": "是否启用模型特效。"
+            },
+            "effectId": {
+              "type": "string",
+              "description": "选中的特效包 id（UUID）；空串 = 未选择。"
+            },
+            "theme": {
+              "type": "string",
+              "description": "视觉主题 key；空串 = 跟随特效包默认主题。"
+            },
+            "xray": {
+              "type": "boolean",
+              "description": "是否启用外壳 X-Ray 透视。"
+            },
+            "layerOverrides": {
+              "type": "object",
+              "properties": {},
+              "required": [],
+              "additionalProperties": {
+                "type": "boolean"
+              },
+              "description": "逐图层的显隐覆盖；未列出的图层跟随特效包默认开关。"
+            },
+            "showControls": {
+              "type": "boolean",
+              "description": "运行态在场景控制坞展示轻量特效切换控件。"
+            },
+            "variables": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/TwinModelEffectVarControl"
+              },
+              "description": "逐变量的控制与绑定行顺序。"
+            }
+          },
+          "required": [
+            "enabled",
+            "effectId",
+            "theme",
+            "xray",
+            "layerOverrides",
+            "showControls",
+            "variables"
+          ]
+        },
+        "TwinModelEffectVarControl": {
+          "type": "object",
+          "properties": {
+            "key": {
+              "type": "string",
+              "description": "特效文件声明的变量标识。"
+            },
+            "mode": {
+              "anyOf": [
+                {
+                  "const": "point"
+                },
+                {
+                  "const": "default"
+                },
+                {
+                  "const": "static"
+                }
+              ],
+              "description": "控制方式。"
+            },
+            "staticValue": {
+              "type": "number",
+              "description": "固定模式下的数值。"
+            },
+            "scale": {
+              "type": "number",
+              "description": "点位数值缩放系数，默认 1。"
+            },
+            "offset": {
+              "type": "number",
+              "description": "点位数值偏移量，默认 0。"
+            },
+            "fallback": {
+              "type": "number",
+              "description": "点位掉线或无有效数据时的回退数值。"
+            }
+          },
+          "required": [
+            "key",
+            "mode",
+            "staticValue",
+            "scale",
+            "offset",
+            "fallback"
           ]
         },
         "TwinPart": {
@@ -9266,6 +9367,15 @@
             "height": 1.15,
             "rise": "loop"
           }
+        },
+        "effect": {
+          "enabled": false,
+          "effectId": "",
+          "theme": "",
+          "xray": false,
+          "layerOverrides": {},
+          "showControls": false,
+          "variables": []
         }
       },
       "parts": [],

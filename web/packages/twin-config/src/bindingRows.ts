@@ -13,6 +13,7 @@ import {
   TWIN_ANCHOR_BINDING_KEY,
   TWIN_ARROW_BINDING_KEY,
   TWIN_FLOW_BINDING_KEY,
+  TWIN_MODEL_EFFECT_BINDING_KEY,
   TWIN_PANEL_BINDING_KEY,
   TWIN_PART_BINDING_KEY,
   TWIN_PART_EFFECT_BINDING_KEY,
@@ -56,6 +57,16 @@ function rowsOf(
   }))
 }
 
+function panelBindingEntities(
+  config: TwinConfig,
+): readonly { id: string; label: string }[] {
+  const panelNames = namesById(config.panels)
+  return flattenPanelFields(config.panels).map((entry) => ({
+    id: entry.valueKey,
+    label: `${nameOr(panelNames.get(entry.panelId) ?? '', entry.panelId)} · ${nameOr(entry.field.label, entry.field.key)}`,
+  }))
+}
+
 /**
  * 一份配置摊成全部绑定行，顺序与运行时缝合读值的顺序**逐行相同**。
  * ⚠ 两边各算各的顺序时，每一行都会有值、但全都接错了对象——所以缝合函数与
@@ -72,12 +83,6 @@ export function twinBindingRows(config: TwinConfig): TwinBindingRow[] {
   const anchors = config.anchors.map((item) => ({
     id: item.id,
     label: nameOr(item.name, item.id),
-  }))
-  // 信息牌按**扁平化后**的字段序，不是按牌
-  const panelNames = namesById(config.panels)
-  const panels = flattenPanelFields(config.panels).map((entry) => ({
-    id: entry.valueKey,
-    label: `${nameOr(panelNames.get(entry.panelId) ?? '', entry.panelId)} · ${nameOr(entry.field.label, entry.field.key)}`,
   }))
   const arrows = config.arrows.map((item) => ({
     id: item.id,
@@ -96,6 +101,14 @@ export function twinBindingRows(config: TwinConfig): TwinBindingRow[] {
       })),
       'value',
     ),
+    ...rowsOf(
+      TWIN_MODEL_EFFECT_BINDING_KEY,
+      config.model.effect.variables.map((item) => ({
+        id: item.key,
+        label: `模型特效 · ${item.key}`,
+      })),
+      'value',
+    ),
     ...rowsOf(TWIN_PART_BINDING_KEY, parts, 'value'),
     ...rowsOf(
       TWIN_PART_EFFECT_BINDING_KEY,
@@ -106,7 +119,7 @@ export function twinBindingRows(config: TwinConfig): TwinBindingRow[] {
       'value',
     ),
     ...rowsOf(TWIN_ANCHOR_BINDING_KEY, anchors, 'value'),
-    ...rowsOf(TWIN_PANEL_BINDING_KEY, panels, 'value'),
+    ...rowsOf(TWIN_PANEL_BINDING_KEY, panelBindingEntities(config), 'value'),
     ...rowsOf(TWIN_ARROW_BINDING_KEY, arrows, 'value'),
     ...rowsOf(TWIN_FLOW_BINDING_KEY, flows, 'intensity'),
     ...rowsOf(TWIN_PART_FIELD_BINDING_KEY, partFieldEntities(config), 'value'),
@@ -165,6 +178,7 @@ export function twinRowLabels(
  */
 const SLOTS_OF_KIND: Readonly<Record<string, readonly string[]>> = {
   animations: [TWIN_ANIMATION_BINDING_KEY],
+  modelEffects: [TWIN_MODEL_EFFECT_BINDING_KEY],
   parts: [
     TWIN_PART_BINDING_KEY,
     TWIN_PART_EFFECT_BINDING_KEY,
@@ -223,6 +237,7 @@ const ARRAY_SLOTS = [
   TWIN_PART_BINDING_KEY,
   TWIN_PART_EFFECT_BINDING_KEY,
   TWIN_ANIMATION_BINDING_KEY,
+  TWIN_MODEL_EFFECT_BINDING_KEY,
   TWIN_ANCHOR_BINDING_KEY,
   TWIN_PANEL_BINDING_KEY,
   TWIN_ARROW_BINDING_KEY,

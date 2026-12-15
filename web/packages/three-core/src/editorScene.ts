@@ -15,6 +15,7 @@ import {
 import type {
   TwinConfig,
   TwinDistanceRef,
+  TwinModelEffectValues,
   TwinNavigationMode,
   TwinPose,
   Vec3,
@@ -40,6 +41,7 @@ import { GameNavigationControls } from './gameNavigationControls'
 import { distanceContextOf, distanceResolver } from './distanceContext'
 import { createFrameClock } from './frameClock'
 import { resolveTwinModelUrl } from './host'
+import { ModelEffectHost } from './modelEffects/effectHost'
 import { createGltfSource, loadTwinModel, type GltfSource } from './modelLoader'
 import {
   EMPTY_NODE_INDEX,
@@ -238,8 +240,11 @@ export class EditorScene {
   private config: TwinConfig
   private readonly isolation = new PreviewIsolation()
   private isolatedPartId: string | null = null
-  /** 宿主最近一次喂进来的五路实时值；重建覆盖层时按它重放。 */
+  /** 宿主最近一次喂进来的实时值；重建覆盖层时按它重放。 */
   private liveValues: SceneLayerValues = EMPTY_LAYER_VALUES
+  private liveModelEffectValues: TwinModelEffectValues | undefined = undefined
+  private effectSimulation: Readonly<Record<string, number>> = {}
+  private readonly modelEffects = new ModelEffectHost()
   private core: SceneCore | null = null
   private layers: SceneLayers | null = null
   private picks: PickTargets | null = null
@@ -330,12 +335,27 @@ export class EditorScene {
    * 改一下配置就会把读数全刷回占位符，而下一帧数据到来之前它一直是那样。
    * @param values 缝合好的五路实时值
    */
-  setValues(values: SceneLayerValues): void {
+  setValues(
+    values: SceneLayerValues,
+    modelEffects?: TwinModelEffectValues,
+  ): void {
     this.liveValues = values
+    this.liveModelEffectValues = modelEffects
     this.layers?.setValues(values)
     // ⚠ 状态染色只有在这里重套一次才会跟着读数变：编辑视口不逐帧套距离规则，
     //   没有别的地方会再调它，表现就是「点位的值在变、部件的颜色不动」
     this.layers?.parts.applyAppearance()
+    this.modelEffects.setValues(modelEffects, {
+      varOverrides: this.effectSimulation,
+    })
+  }
+
+  /** 编辑视口本地变量模拟覆盖；不写入配置也不下发设备。 */
+  setEffectSimulation(overrides: Readonly<Record<string, number>>): void {
+    this.effectSimulation = overrides
+    this.modelEffects.setValues(this.liveModelEffectValues, {
+      varOverrides: overrides,
+    })
   }
 
   /**
@@ -512,6 +532,7 @@ export class EditorScene {
     this.observer?.disconnect()
     this.observer = null
     this.detach()
+    this.modelEffects.dispose()
     this.layers?.dispose()
     this.layers = null
     this.picks?.dispose()
@@ -628,6 +649,13 @@ export class EditorScene {
     this.layers?.parts.applyAppearance()
     this.picks?.build(this.config)
     this.applyIsolation()
+    this.modelEffects.sync(
+      this.modelObject,
+      this.config.model.asset,
+      this.config.model.effect,
+      this.liveModelEffectValues,
+      { varOverrides: this.effectSimulation },
+    )
     syncPedestalDisc(
       this.core,
       this.layers?.root.visible ? this.layers.effects.pedestalDisc() : null,
@@ -854,6 +882,7 @@ export class EditorScene {
   /** 卸掉当前模型并释放它的 GPU 资源；索引、体量与选中框一并归零。 */
   private clearModel(): void {
     this.isolation.restore()
+    this.modelEffects.clear()
     this.on.modelAnimations?.([])
     // ⚠ 先还原部件层：克隆材质与排序几何还挂在网格上时释放，原件就漏了
     this.layers?.parts.dispose()
@@ -883,6 +912,7 @@ export class EditorScene {
     // ⚠ 时长为 0 也要走：信息牌的朝向在这一支里摆，只在 delta > 0 时调的话
     // 刚建完那一帧的牌是歪的
     this.layers?.update(delta, core.camera)
+    if (delta > 0) this.modelEffects.update(delta)
     // ⚠ 喂帧钟夹过的时长：标签页切走再回来那一帧有几十秒，直接算下去预览会一帧飞完
     this.advanceRoam(delta * MS_PER_S, core)
     this.flight.advance(delta * MS_PER_S)

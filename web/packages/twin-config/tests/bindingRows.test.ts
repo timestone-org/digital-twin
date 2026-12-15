@@ -130,6 +130,7 @@ describe('每个槽应有几行', () => {
       flowValues: 0,
       partFieldValues: 0,
       animationValues: 0,
+      modelEffectValues: 0,
     })
   })
 

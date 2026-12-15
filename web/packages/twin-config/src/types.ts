@@ -91,6 +91,57 @@ export const TWIN_COORD_FRAMES = ['model', 'center'] as const
 export type TwinCoordFrame = (typeof TWIN_COORD_FRAMES)[number]
 
 /**
+ * 模型特效变量的控制方式。
+ * - `default`: 使用特效文件声明的默认值
+ * - `static`: 使用配置里指定的固定值
+ * - `point`: 由 `modelEffectValues` 绑定槽实时驱动
+ */
+export const TWIN_MODEL_EFFECT_VAR_MODES = [
+  'default',
+  'static',
+  'point',
+] as const
+export type TwinModelEffectVarMode =
+  (typeof TWIN_MODEL_EFFECT_VAR_MODES)[number]
+
+/** 单个模型特效变量的联动与映射规则。 */
+export interface TwinModelEffectVarControl {
+  /** 特效文件声明的变量标识。 */
+  key: string
+  /** 控制方式。 */
+  mode: TwinModelEffectVarMode
+  /** 固定模式下的数值。 */
+  staticValue: number
+  /** 点位数值缩放系数，默认 1。 */
+  scale: number
+  /** 点位数值偏移量，默认 0。 */
+  offset: number
+  /** 点位掉线或无有效数据时的回退数值。 */
+  fallback: number
+}
+
+/** 挂在三维模型上的声明式特效包配置。 */
+export interface TwinModelEffect {
+  /** 是否启用模型特效。 */
+  enabled: boolean
+  /** 选中的特效包 id（UUID）；空串 = 未选择。 */
+  effectId: string
+  /** 视觉主题 key；空串 = 跟随特效包默认主题。 */
+  theme: string
+  /** 是否启用外壳 X-Ray 透视。 */
+  xray: boolean
+  /** 逐图层的显隐覆盖；未列出的图层跟随特效包默认开关。 */
+  layerOverrides: Record<string, boolean>
+  /** 运行态在场景控制坞展示轻量特效切换控件。 */
+  showControls: boolean
+  /** 逐变量的控制与绑定行顺序。 */
+  variables: TwinModelEffectVarControl[]
+}
+
+/** 模型特效的实时变量值袋，键是变量 key。 */
+export type TwinModelEffectValues = Record<string, unknown>
+
+/**
  * 模型引用与它在场景里的摆放。
  * `asset` 是素材引用 `asset:<uuid>`（ADR-0015 的唯一合法落库形态），空串 = 还没挑模型。
  */
@@ -119,6 +170,7 @@ export interface TwinModelRef {
   originalMaterials: boolean
   animations: TwinModelAnimations
   sceneEffects: TwinSceneEffects
+  effect: TwinModelEffect
 }
 
 /**

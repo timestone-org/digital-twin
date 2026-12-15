@@ -32,6 +32,7 @@ export type { GlSnapshotSource } from './glCapture'
 export {
   configureTwinModelHost,
   resetTwinModelHost,
+  resolveTwinModelEffectUrl,
   resolveTwinModelUrl,
 } from './host'
 export type { TwinModelHost } from './host'
@@ -53,3 +54,25 @@ export type { ModelAnimationEntry } from './animationCatalog'
 export { default as TwinPanelPreview } from './TwinPanelPreview.vue'
 
 export type { TwinPreviewAction } from './previewActions'
+export { ModelEffectHost } from './modelEffects/effectHost'
+export {
+  ModelEffectRuntime,
+  evaluateEffectScenario,
+} from './modelEffects/runtime'
+export type {
+  EffectActiveScenario,
+  ModelEffectUserOverrides,
+} from './modelEffects/runtime'
+export { parseModelEffectPackage } from './modelEffects/schema'
+export type {
+  EffectCameraPresetSpec,
+  EffectLayerSpec,
+  EffectScenarioCondition,
+  EffectScenarioOperator,
+  EffectScenarioSpec,
+  EffectThemeSpec,
+  EffectVariableSpec,
+  ModelEffectPackage,
+} from './modelEffects/schema'
+export { useModelEffect } from './modelEffects/useModelEffect'
+export type { ModelEffectDockController } from './modelEffects/useModelEffect'

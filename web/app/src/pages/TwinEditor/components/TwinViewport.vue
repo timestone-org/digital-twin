@@ -32,6 +32,7 @@ import {
 } from 'vue'
 
 import { targetFrameVars } from '../scripts/targetFrame'
+import { useTwinEffectSimulation } from '../scripts/effectSimulation'
 import type { TwinSelection } from '../scripts/types'
 import { useWorkspacePage } from '@/features/workspace/context'
 
@@ -91,6 +92,7 @@ const containerRef = ref<HTMLDivElement | null>(null)
 const status = ref<EditorSceneStatus>('empty')
 const errorMessage = ref('')
 const page = useWorkspacePage()
+const effectSim = useTwinEffectSimulation()
 
 // ⚠ 场景不进响应式：它是命令式对象，被代理一遍只会让 three 的内部结构在每一帧
 // 白走一次依赖收集，而它的变化本来就不需要驱动模板
@@ -180,7 +182,12 @@ onMounted(() => {
   scene.setPickMode(props.pickMode)
   scene.setNavigationMode(props.navigationMode)
   // 挂载时视口已经错过了此前的每一次 watch，首帧值要在这里补一次
-  if (props.values !== undefined) scene.setValues(props.values)
+  if (props.values !== undefined) {
+    scene.setValues(props.values, effectSim?.liveValues.value)
+  }
+  if (effectSim !== null) {
+    scene.setEffectSimulation(effectSim.overrides.value)
+  }
   window.addEventListener('keydown', onKeydown)
 })
 
@@ -213,9 +220,15 @@ watch(
   (value) => scene?.setGizmoMode(value ?? 'translate'),
 )
 watch(
-  () => props.values,
-  (value) => {
-    if (value !== undefined) scene?.setValues(value)
+  [() => props.values, () => effectSim?.liveValues.value],
+  ([value, modelEffects]) => {
+    if (value !== undefined) scene?.setValues(value, modelEffects)
+  },
+)
+watch(
+  () => effectSim?.overrides.value,
+  (overrides) => {
+    if (overrides !== undefined) scene?.setEffectSimulation(overrides)
   },
 )
 

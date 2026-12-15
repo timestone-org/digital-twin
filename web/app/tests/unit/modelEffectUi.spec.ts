@@ -1,0 +1,360 @@
+/** @fileoverview 模型特效前端 API 解析、变量对账与视点换算单测。 */
+import type { ModelEffectVariable } from '@dt/contracts'
+import { normalizeTwinConfig } from '@dt/twin-config'
+import { describe, expect, it } from 'vitest'
+
+import { parseModelEffectFile } from '@/api/assets'
+import { toModelEffect } from '@/api/assetsWire'
+import {
+  buildCamerasFromPresets,
+  defaultScalarOf,
+  syncEffectVariableControls,
+} from '@/pages/TwinEditor/scripts/effectHelpers'
+import {
+  provideTwinEffectSimulation,
+  useTwinEffectSimulation,
+} from '@/pages/TwinEditor/scripts/effectSimulation'
+import { computed, defineComponent, h } from 'vue'
+import { mount } from '@vue/test-utils'
+
+describe('toModelEffect 与 parseModelEffectFile', () => {
+  it('将服务端蛇形出参解析为完整的 ModelEffect 对象', () => {
+    const parsed = toModelEffect({
+      id: '0198f0f1-2f4c-7bbb-9f0d-3a2b1c4d5e6f',
+      asset_id: '0198f0f1-2f4c-7bbb-9f0d-3a2b1c4d5e60',
+      name: 'AHU-01 全息特效',
+      description: '空调特效包',
+      schema_version: 1,
+      size_bytes: 1234,
+      checksum: 'abc123',
+      created_at: '2026-12-15T00:00:00Z',
+      updated_at: '2026-12-15T00:00:00Z',
+      created_by: 'admin',
+      manifest: {
+        variables: [
+          {
+            key: 'fanFrequency',
+            label: '送风机频率',
+            unit: 'Hz',
+            kind: 'number',
+            default_value: 45,
+            min: 0,
+            max: 60,
+            step: 1,
+          },
+        ],
+        themes: [{ key: 'cyber', label: '赛博蓝', swatch: '#00d2ff' }],
+        layers: [
+          {
+            key: 'airflow',
+            label: '流体风道',
+            kind: 'airflow',
+            default_enabled: true,
+          },
+        ],
+        has_xray: true,
+        camera_presets: [
+          {
+            key: 'hero',
+            label: '全景展示',
+            position: [0, 4, 12],
+            target: [0, 2, 0],
+            fov: 42,
+          },
+        ],
+        scenarios: [
+          {
+            key: 'cooling',
+            label: '表冷制冷',
+            color: '#00d8ff',
+            description: '表冷阀开启降温',
+            layer_overrides: { airflow: true, thermal: true },
+            preset_values: { fanFrequency: 45, coolingValve: 60 },
+          },
+        ],
+      },
+    })
+    expect(parsed.name).toBe('AHU-01 全息特效')
+    expect(parsed.manifest.hasXray).toBe(true)
+    expect(parsed.manifest.variables[0]?.defaultValue).toBe(45)
+    expect(parsed.manifest.cameraPresets[0]?.label).toBe('全景展示')
+    expect(parsed.manifest.scenarios).toHaveLength(1)
+    expect(parsed.manifest.scenarios[0]?.presetValues).toEqual({
+      fanFrequency: 45,
+      coolingValve: 60,
+    })
+  })
+
+  it('manifest 缺少 scenarios 时安全回退为空数组', () => {
+    const parsed = toModelEffect({
+      id: '0198f0f1-2f4c-7bbb-9f0d-3a2b1c4d5e6f',
+      asset_id: '0198f0f1-2f4c-7bbb-9f0d-3a2b1c4d5e60',
+      name: '兼容包',
+      description: '',
+      schema_version: 1,
+      size_bytes: 100,
+      checksum: 'abc',
+      created_at: '2026-12-15T00:00:00Z',
+      updated_at: '2026-12-15T00:00:00Z',
+      created_by: 'admin',
+      manifest: {},
+    })
+    expect(parsed.manifest.scenarios).toEqual([])
+  })
+
+  it('校验上传的 JSON 文件并拒绝非法版本或坏 JSON', async () => {
+    const good = new File(
+      [JSON.stringify({ schemaVersion: 1, name: '空调1特效', variables: [] })],
+      'ahu.effect.json',
+      { type: 'application/json' },
+    )
+    const parsed = await parseModelEffectFile(good)
+    expect(parsed.name).toBe('空调1特效')
+
+    const badJson = new File(['{bad'], 'broken.json')
+    await expect(parseModelEffectFile(badJson)).rejects.toThrow(/JSON/)
+
+    const badVer = new File([JSON.stringify({ schemaVersion: 9 })], 'v9.json')
+    await expect(parseModelEffectFile(badVer)).rejects.toThrow(/schemaVersion/)
+
+    const emptyFile = new File([], 'empty.json')
+    await expect(parseModelEffectFile(emptyFile)).rejects.toThrow(/为空/)
+
+    const arrayJson = new File(['[]'], 'arr.json')
+    await expect(parseModelEffectFile(arrayJson)).rejects.toThrow(/JSON 对象/)
+
+    const bigFile = new File(['{}'], 'huge.json')
+    Object.defineProperty(bigFile, 'size', { value: 3 * 1024 * 1024 })
+    await expect(parseModelEffectFile(bigFile)).rejects.toThrow(/2 MiB/)
+
+    const namedFallback = await parseModelEffectFile(
+      new File([JSON.stringify({ schemaVersion: 1 })], 'fan.effect.json'),
+    )
+    expect(namedFallback.name).toBe('fan')
+
+    expect(() => toModelEffect('invalid')).toThrow(/模型特效数据格式不对/)
+
+    const edge = toModelEffect({
+      id: 'e2',
+      asset_id: 'a2',
+      name: '边界',
+      description: '',
+      schema_version: 0,
+      size_bytes: 10,
+      checksum: 'x',
+      created_at: '',
+      updated_at: '',
+      created_by: 'me',
+      manifest: {
+        variables: [
+          null,
+          { key: '' },
+          {
+            key: 'modeEnum',
+            kind: 'enum',
+            default_value: 'auto',
+            options: [null, { value: '' }, { value: 'auto' }],
+          },
+          { key: 'flag', kind: 'boolean', default_value: null },
+        ],
+        themes: [null, { key: '' }, { key: 't1' }],
+        layers: [
+          null,
+          { key: '' },
+          { key: 'l1', kind: 'thermal' },
+          { key: 'l2', kind: 'mechanics' },
+          { key: 'l3', kind: 'holoFloor' },
+        ],
+        camera_presets: [null, { key: '' }, { key: 'cam1', fov: 0 }],
+        scenarios: [
+          null,
+          { key: '' },
+          { key: 's1', preset_values: { ok: 1, bad: 'x' } },
+        ],
+      },
+    })
+    expect(edge.schemaVersion).toBe(1)
+    expect(edge.manifest.variables.map((v) => v.key)).toEqual([
+      'modeEnum',
+      'flag',
+    ])
+    expect(edge.manifest.variables[0]?.options).toEqual([
+      { value: 'auto', label: 'auto' },
+    ])
+    expect(edge.manifest.variables[1]?.defaultValue).toBe(0)
+    expect(edge.manifest.themes[0]?.swatch).toBe('#00d2ff')
+    expect(edge.manifest.layers.map((l) => l.kind)).toEqual([
+      'thermal',
+      'mechanics',
+      'holoFloor',
+    ])
+    expect(edge.manifest.cameraPresets[0]?.fov).toBe(42)
+    expect(edge.manifest.scenarios[0]?.presetValues).toEqual({ ok: 1 })
+  })
+})
+
+describe('effectSimulation 与标量兜底', () => {
+  it('defaultScalarOf 兼容字符串数字与非法文本，simulation 通道支持读写清空', () => {
+    expect(
+      defaultScalarOf({
+        key: 'k',
+        label: 'k',
+        unit: '',
+        kind: 'enum',
+        defaultValue: '24.5',
+        min: null,
+        max: null,
+        step: null,
+        description: '',
+        options: [],
+      }),
+    ).toBe(24.5)
+    expect(
+      defaultScalarOf({
+        key: 'k2',
+        label: 'k2',
+        unit: '',
+        kind: 'enum',
+        defaultValue: 'not-num',
+        min: null,
+        max: null,
+        step: null,
+        description: '',
+        options: [],
+      }),
+    ).toBe(0)
+
+    let outside: ReturnType<typeof useTwinEffectSimulation> = null
+    let calledOutside = false
+    mount(
+      defineComponent({
+        setup() {
+          outside = useTwinEffectSimulation()
+          calledOutside = true
+          return () => null
+        },
+      }),
+    )
+    expect(calledOutside).toBe(true)
+    expect(outside).toBeNull()
+
+    const simHolder: {
+      inside: ReturnType<typeof useTwinEffectSimulation>
+    } = { inside: null }
+    const Child = defineComponent({
+      setup() {
+        simHolder.inside = useTwinEffectSimulation()
+        return () => null
+      },
+    })
+    mount(
+      defineComponent({
+        setup() {
+          provideTwinEffectSimulation(computed(() => ({ fanFrequency: 40 })))
+          return () => h(Child)
+        },
+      }),
+    )
+    expect(simHolder.inside).not.toBeNull()
+    simHolder.inside?.setVar('fanFrequency', 50)
+    simHolder.inside?.setVar('fanFrequency', Number.NaN)
+    expect(simHolder.inside?.overrides.value).toEqual({ fanFrequency: 50 })
+    simHolder.inside?.applyPreset({ coolingValve: 60 })
+    expect(simHolder.inside?.overrides.value).toEqual({ coolingValve: 60 })
+    simHolder.inside?.clear()
+    expect(simHolder.inside?.overrides.value).toEqual({})
+  })
+})
+
+describe('effectHelpers', () => {
+  it('syncEffectVariableControls 保留已有绑定并补齐新变量默认规则', () => {
+    const vars: ModelEffectVariable[] = [
+      {
+        key: 'fanFrequency',
+        label: '频率',
+        unit: 'Hz',
+        kind: 'number',
+        defaultValue: 45,
+        min: 0,
+        max: 60,
+        step: 1,
+        description: '',
+        options: [],
+      },
+      {
+        key: 'faultState',
+        label: '故障',
+        unit: '',
+        kind: 'boolean',
+        defaultValue: false,
+        min: 0,
+        max: 1,
+        step: 1,
+        description: '',
+        options: [],
+      },
+    ]
+    const next = syncEffectVariableControls(vars, [
+      {
+        key: 'fanFrequency',
+        mode: 'point',
+        staticValue: 45,
+        scale: 1,
+        offset: 0,
+        fallback: 0,
+      },
+    ])
+    expect(next[0]?.mode).toBe('point')
+    expect(next[1]).toEqual({
+      key: 'faultState',
+      mode: 'default',
+      staticValue: 0,
+      scale: 1,
+      offset: 0,
+      fallback: 0,
+    })
+    const firstVar = vars[0]
+    expect(firstVar).toBeDefined()
+    if (firstVar !== undefined) expect(defaultScalarOf(firstVar)).toBe(45)
+  })
+
+  it('buildCamerasFromPresets 将局部视点按模型缩放和平移换算到世界坐标并去重', () => {
+    const config = normalizeTwinConfig({
+      model: { scale: 100, position: [103.07, 268.41, -245.28] },
+      cameras: [
+        {
+          id: 'c1',
+          name: '已有视点',
+          position: [0, 0, 0],
+          target: [0, 0, 0],
+          fov: 45,
+        },
+      ],
+    })
+    const added = buildCamerasFromPresets(
+      [
+        {
+          key: 'exist',
+          label: '已有视点',
+          position: [0, 0, 0],
+          target: [0, 0, 0],
+          fov: 45,
+        },
+        {
+          key: 'hero',
+          label: '全景展示',
+          position: [0, 4.5, 12],
+          target: [0, 2, 0],
+          fov: 42,
+        },
+      ],
+      config.model,
+      config.cameras,
+    )
+    expect(added).toHaveLength(1)
+    expect(added[0]?.name).toBe('全景展示')
+    expect(added[0]?.position[0]).toBeCloseTo(103.07)
+    expect(added[0]?.position[1]).toBeCloseTo(718.41)
+    expect(added[0]?.position[2]).toBeCloseTo(954.72)
+  })
+})

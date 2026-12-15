@@ -45,6 +45,7 @@ vi.mock('@dt/three-core', async (importOriginal) => {
     readonly setNavigationMode = vi.fn()
     readonly setGizmoMode = vi.fn()
     readonly setValues = vi.fn()
+    readonly setEffectSimulation = vi.fn()
     readonly isolatePart = vi.fn()
     readonly dispose = vi.fn()
     constructor(options: EditorSceneOptions) {

@@ -63,6 +63,15 @@ const EMPTY_MODEL: TwinModelRef = {
       rise: 'loop',
     },
   },
+  effect: {
+    enabled: false,
+    effectId: '',
+    theme: '',
+    xray: false,
+    layerOverrides: {},
+    showControls: false,
+    variables: [],
+  },
 }
 
 const MESSY_CONFIG = {

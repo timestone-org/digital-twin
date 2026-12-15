@@ -13,6 +13,8 @@ import type { ModelVariant } from '@dt/contracts'
 export interface TwinModelHost {
   /** 素材引用 + 档位 → 可 fetch 的 URL；解析不出返回空串。 */
   resolveModelUrl(assetRef: string, variant: ModelVariant): string
+  /** 素材引用 + 特效 id → 可 fetch 的特效包 URL；解析不出返回空串。 */
+  resolveModelEffectUrl?: (assetRef: string, effectId: string) => string
   dracoDecoderPath?: string
   exportScene?: (
     stage: HTMLElement,
@@ -59,4 +61,20 @@ export function resolveTwinModelUrl(
 ): string {
   const ref = assetRef.trim()
   return ref === '' ? '' : host.resolveModelUrl(ref, variant).trim()
+}
+
+/**
+ * 解析模型特效包地址；空引用、空特效 id 或宿主未注入都返回空串。
+ * @param assetRef `TwinModelRef.asset`
+ * @param effectId `TwinModelEffect.effectId`
+ */
+export function resolveTwinModelEffectUrl(
+  assetRef: string,
+  effectId: string,
+): string {
+  const ref = assetRef.trim()
+  const id = effectId.trim()
+  if (ref === '' || id === '' || host.resolveModelEffectUrl === undefined)
+    return ''
+  return host.resolveModelEffectUrl(ref, id).trim()
 }

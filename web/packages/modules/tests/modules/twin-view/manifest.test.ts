@@ -169,9 +169,10 @@ describe('绑点面板的行数', () => {
     expect(counts?.panelValues).toBe(2)
   })
 
-  it('配置为空时八个槽全是 0，而不是漏掉键', () => {
+  it('配置为空时九个槽全是 0，而不是漏掉键', () => {
     expect(manifest.bindingRowCounts?.({})).toEqual({
       animationValues: 0,
+      modelEffectValues: 0,
       partValues: 0,
       partEffectValues: 0,
       anchorValues: 0,

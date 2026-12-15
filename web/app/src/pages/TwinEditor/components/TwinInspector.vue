@@ -60,6 +60,7 @@ const props = defineProps<{
   frameOrigin: Vec3
   /** 这段孪生当前的全部绑定，含还没保存的草稿。 */
   bindings: readonly BindingPayload[]
+  isDirty?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -70,6 +71,7 @@ const emit = defineEmits<{
   capturePartView: [string]
   editPartDetailView: [string]
   pickPoint: [fieldKey: string]
+  dropBinding: [fieldKey: string]
   previewRoam: []
   stopRoamPreview: []
   'update:gizmoMode': [GizmoMode]
@@ -168,6 +170,9 @@ function replaced<T extends { id: string }>(
 function writeModel(next: TwinModelRef): void {
   emit('patch', { model: next })
 }
+function appendCameras(added: TwinCamera[]): void {
+  emit('patch', { cameras: [...props.config.cameras, ...added] })
+}
 function writeViewpoints(next: TwinViewpointSwitcher): void {
   emit('patch', { viewpoints: next })
 }
@@ -201,7 +206,13 @@ function writeFlow(next: TwinFlowLink): void {
       :model-value="config.model"
       :animation-clips="animationClips"
       :frame-origin="frameOrigin"
+      :cameras="config.cameras"
+      :bindings="bindings"
+      :is-dirty="isDirty === true"
       @update:model-value="writeModel"
+      @pick-point="emit('pickPoint', $event)"
+      @drop-binding="emit('dropBinding', $event)"
+      @import-cameras="appendCameras"
     />
     <ViewpointsInspector
       v-else-if="selection.kind === 'viewpoints'"
