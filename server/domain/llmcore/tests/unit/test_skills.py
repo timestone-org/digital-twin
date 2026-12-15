@@ -9,7 +9,10 @@ from langchain_core.messages import ToolMessage
 
 from llmcore.skills import load_catalog
 from llmcore.skills.access import resource_answer
-from llmcore.skills.context import restored_from_messages
+from llmcore.skills.context import restored_from_messages, restored_messages
+from llmcore.skills.loader import MAX_SKILL_CHARS, read_skill, read_text
+from llmcore.skills.manifest import SkillInstructionsMissing, SkillManifest
+from llmcore.skills.routing import compile_path, page_path
 from llmcore.skills.tools import METADATA_SPECS
 from llmcore.testing import asks
 from llmcore.tools.execution import ToolExecutionError, ToolExecutor
@@ -289,3 +292,107 @@ def test_fixed_host_catalog_does_not_require_route_configuration(
         "test-skill"
     ]
     assert catalog.select("different-surface", codes=frozenset({"use"})) == ()
+
+
+def test_skill_manifest_rejects_empty_instructions() -> None:
+    empty = SkillManifest(
+        name="empty-skill",
+        title="Empty",
+        summary="summary",
+        surface_kinds=("chat",),
+        body="",
+    )
+    with pytest.raises(SkillInstructionsMissing, match="缺少指令正文"):
+        empty.instructions()
+
+
+def test_skill_loader_enforces_file_size_body_length_and_presence(
+    tmp_path: Path,
+) -> None:
+    oversized = tmp_path / "big.txt"
+    oversized.write_text("a" * 20)
+    with pytest.raises(ValueError, match="字节"):
+        read_text(oversized, 10)
+
+    missing_dir = tmp_path / "no-skill-md"
+    missing_dir.mkdir()
+    with pytest.raises(SkillInstructionsMissing, match="缺少本目录"):
+        read_skill(missing_dir, None)
+
+    long_dir = _package(tmp_path)
+    (long_dir / "SKILL.md").write_text(
+        "---\nname: test-skill\ndescription: desc\n---\n\n"
+        + "x" * (MAX_SKILL_CHARS + 1)
+    )
+    with pytest.raises(ValueError, match="正文过长"):
+        read_skill(long_dir, None)
+
+
+def test_catalog_loader_rejects_missing_duplicate_symlink_and_unknown_routes(
+    tmp_path: Path,
+) -> None:
+    _package(tmp_path)
+    (tmp_path / "library" / ".hidden").mkdir()
+    (tmp_path / "library" / "notes.txt").write_text("ignore")
+    assert load_catalog(tmp_path).find("test-skill") is not None
+
+    with pytest.raises(ValueError, match="技能目录不存在"):
+        load_catalog(tmp_path, extra_directory=tmp_path / "missing-extra")
+
+    extra = tmp_path / "extra"
+    extra.mkdir()
+    link = extra / "linked"
+    link.symlink_to(tmp_path / "library" / "test-skill")
+    with pytest.raises(ValueError, match="符号链接"):
+        load_catalog(tmp_path, extra_directory=extra)
+
+    link.unlink()
+    dup = extra / "test-skill"
+    dup.mkdir()
+    (dup / "SKILL.md").write_text(
+        "---\nname: test-skill\ndescription: dup\n---\nbody\n"
+    )
+    with pytest.raises(ValueError, match="重复"):
+        load_catalog(tmp_path, extra_directory=extra)
+
+    (tmp_path / "routes.json").write_text(
+        json.dumps({"routes": [{"paths": ["/a"], "skills": ["ghost"]}]})
+    )
+    with pytest.raises(ValueError, match="不存在的技能"):
+        load_catalog(tmp_path)
+
+
+def test_skill_routing_rejects_control_chars_and_malformed_wildcards() -> None:
+    assert page_path("/bad\x01path") is None
+    assert page_path("/app", prefix="/app") == "/"
+    with pytest.raises(ValueError, match="无效"):
+        compile_path("/docs?foo=1")
+    with pytest.raises(ValueError, match="末尾"):
+        compile_path("/docs/**/more")
+    with pytest.raises(ValueError, match="片段无效"):
+        compile_path("/docs/a*b")
+    assert compile_path("/docs/*").fullmatch("/docs/item") is not None
+
+
+def test_restoration_handles_yaml_receipts_and_ignores_invalid_receipts(
+    tmp_path: Path,
+) -> None:
+    _package(tmp_path)
+    skills = load_catalog(tmp_path).skills
+    yaml_messages = [
+        asks("other.tool", "c0", name="test-skill"),
+        asks("skills.load", "c1", name="test-skill"),
+        ToolMessage(
+            content="ok: true\ninstructions: read guide\n", tool_call_id="c1"
+        ),
+        ToolMessage(content="not-json", tool_call_id="c2"),
+        ToolMessage(content='["not-a-dict"]', tool_call_id="c3"),
+        ToolMessage(
+            content='{"ok":true,"instructions":"orphan"}',
+            tool_call_id="unknown-id",
+        ),
+    ]
+    restored = restored_from_messages(yaml_messages, [], skills)
+    assert len(restored) == 1
+    assert "Read references/guide.md" in str(restored[0].content)
+    assert restored_messages([], [], skills) == []
