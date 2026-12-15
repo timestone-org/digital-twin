@@ -7,12 +7,19 @@
  */
 import { normalizeTwinConfig } from '@dt/twin-config'
 import type { TwinPart, TwinPartDetail } from '@dt/twin-config'
-import { DtSelect } from '@dt/ui'
+import {
+  DtColorInput,
+  DtInput,
+  DtNumberInput,
+  DtSelect,
+  DtSwitch,
+} from '@dt/ui'
 import { mount } from '@vue/test-utils'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import PartDetailFields from '@/pages/TwinEditor/components/fields/PartDetailFields.vue'
 import PanelFieldList from '@/pages/TwinEditor/components/fields/PanelFieldList.vue'
+import { TWIN_PREVIEW_INTENT } from '@/pages/TwinEditor/scripts/previewIntent'
 
 function partOf(over: Record<string, unknown> = {}): TwinPart {
   const part = normalizeTwinConfig({
@@ -181,5 +188,43 @@ describe('字段', () => {
 
   it('未配置字段时显示部件空状态', () => {
     expect(render().text()).toContain('尚未配置部件字段')
+  })
+
+  it('聚焦、输入、颜色、外观来源、开关与数值边界均写回 detail', async () => {
+    const onIntent = vi.fn()
+    const panels = normalizeTwinConfig({
+      panels: [{ id: 'pan-1', name: '主信息牌' }],
+    }).panels
+    const wrapper = mount(PartDetailFields, {
+      props: { part: partOf({ parentId: 'root' }), rowOffset: 0, panels },
+      global: { provide: { [TWIN_PREVIEW_INTENT as symbol]: onIntent } },
+    })
+
+    await wrapper.find('div').trigger('focusin')
+    expect(onIntent).toHaveBeenCalledWith('detail')
+
+    const inputs = wrapper.findAllComponents(DtInput)
+    inputs[0]?.vm.$emit('update:modelValue', '自定义标题')
+    inputs[1]?.vm.$emit('update:modelValue', '副标题')
+
+    const selects = wrapper.findAllComponents(DtSelect)
+    selects[0]?.vm.$emit('update:modelValue', 'pan-1')
+    wrapper.getComponent(DtColorInput).vm.$emit('update:modelValue', '#22cc88')
+
+    const switches = wrapper.findAllComponents(DtSwitch)
+    for (const sw of switches) {
+      sw.vm.$emit('update:modelValue', true)
+    }
+
+    const nums = wrapper.findAllComponents(DtNumberInput)
+    for (const num of nums) {
+      num.vm.$emit('update:modelValue', 2)
+      num.vm.$emit('update:modelValue', null)
+    }
+
+    expect((wrapper.emitted('update:modelValue') ?? []).length).toBeGreaterThan(
+      10,
+    )
+    expect(wrapper.text()).toContain('沿用上级弹窗的尺寸')
   })
 })

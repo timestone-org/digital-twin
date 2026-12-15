@@ -5,11 +5,19 @@
  * 分量清成 0 之后只会看到箭头忽然朝上。另锁住小数位的 null 档与拾取的两个事件。
  */
 import { ALWAYS_VISIBLE, type TwinArrow } from '@dt/twin-config'
-import { DtSwitch } from '@dt/ui'
+import {
+  DtColorInput,
+  DtInput,
+  DtNumberInput,
+  DtSegmented,
+  DtSwitch,
+} from '@dt/ui'
 import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 
 import ArrowInspector from '@/pages/TwinEditor/components/inspector/ArrowInspector.vue'
+import PositionField from '@/pages/TwinEditor/components/fields/PositionField.vue'
+import VisibilityFields from '@/pages/TwinEditor/components/fields/VisibilityFields.vue'
 import type { TwinFrameView } from '@/pages/TwinEditor/scripts/coordFrame'
 
 /** 基准原点落在世界原点上：这一份用例守的不是坐标基准，读数即世界坐标。 */
@@ -146,5 +154,33 @@ describe('整份写回', () => {
     expect(next.length).toBe(4)
     expect(next.width).toBe(1)
     expect(next.unit).toBe('m³/h')
+  })
+
+  it('名称、位置、手柄模式、粗细/颜色/前缀/单位/小数位与显隐均按契约发出', () => {
+    const wrapper = mountInspector(arrowOf({ decimals: 2 }))
+    const inputs = wrapper.findAllComponents(DtInput)
+    inputs[0]?.vm.$emit('update:modelValue', '新箭头')
+    inputs[2]?.vm.$emit('update:modelValue', '~')
+    inputs[3]?.vm.$emit('update:modelValue', 'L/s')
+
+    wrapper.getComponent(PositionField).vm.$emit('update:modelValue', [1, 2, 3])
+    const seg = wrapper.getComponent(DtSegmented)
+    seg.vm.$emit('update:modelValue', 'rotate')
+    seg.vm.$emit('update:modelValue', 'unknown')
+    expect(wrapper.emitted('update:gizmoMode')).toEqual([['rotate']])
+
+    const nums = wrapper.findAllComponents(DtNumberInput)
+    nums[0]?.vm.$emit('update:modelValue', null)
+    nums[1]?.vm.$emit('update:modelValue', 0.5)
+    nums[1]?.vm.$emit('update:modelValue', null)
+    nums[2]?.vm.$emit('update:modelValue', 3)
+    nums[2]?.vm.$emit('update:modelValue', null)
+
+    wrapper.getComponent(DtColorInput).vm.$emit('update:modelValue', '#ffaa00')
+    wrapper
+      .getComponent(VisibilityFields)
+      .vm.$emit('update:modelValue', { ...ALWAYS_VISIBLE })
+
+    expect((wrapper.emitted('update:modelValue') ?? []).length).toBe(11)
   })
 })

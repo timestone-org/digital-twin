@@ -513,4 +513,80 @@ describe('房间预测配置接口', () => {
       { baseUrl: PLATFORM_BASE_URL, method: 'PUT', body },
     ])
   })
+
+  it('单台空调、实时读数、采用版本、训练计划、停机预测与下发发布均走 platform 前缀', async () => {
+    const { signal } = new AbortController()
+    await hvac.getAcUnit('a/1', signal)
+    expect(call()).toEqual([
+      '/ac-units/a%2F1',
+      { baseUrl: PLATFORM_BASE_URL, signal },
+    ])
+
+    await hvac.getRoomLiveReadings('r1')
+    expect(call()[0]).toBe('/rooms/r1/live-readings')
+
+    await hvac.adoptAcVersion('m1', 'v1', 'idem-adopt')
+    expect(call()).toEqual([
+      '/ac-models/m1:adopt-version',
+      {
+        baseUrl: PLATFORM_BASE_URL,
+        method: 'POST',
+        body: { version_id: 'v1' },
+        headers: { 'Idempotency-Key': 'idem-adopt' },
+      },
+    ])
+
+    await hvac.getAcModel('m1')
+    expect(call()[0]).toBe('/ac-models/m1')
+
+    await hvac.getAcTrainingSchedule('m1', signal)
+    expect(call()).toEqual([
+      '/ac-models/m1/training-schedule',
+      { baseUrl: PLATFORM_BASE_URL, signal },
+    ])
+    await hvac.getAcTrainingSchedule('m1')
+    expect(call()[1]).toEqual({ baseUrl: PLATFORM_BASE_URL })
+
+    await hvac.saveAcTrainingSchedule('m1', {
+      is_enabled: true,
+      interval_minutes: 60,
+      expected_revision: 1,
+    })
+    expect(call()[1]).toMatchObject({ method: 'PUT' })
+
+    await hvac.predictShutdownLoss(
+      'm1',
+      { readings: {}, running_set: ['K01'] },
+      signal,
+    )
+    expect(call()[0]).toBe('/ac-models/m1:predict-shutdown-loss')
+
+    await hvac.getModelPublication('m1')
+    expect(call()).toEqual([
+      '/ac-models/m1/publication',
+      { baseUrl: PLATFORM_BASE_URL },
+    ])
+    await hvac.getModelPublication('m1', signal)
+    expect(call()[1]).toEqual({ baseUrl: PLATFORM_BASE_URL, signal })
+
+    await hvac.putModelPublication('m1', {
+      opcua_instance_id: 'inst-1',
+      is_enabled: true,
+      set_bindings: [],
+    })
+    expect(call()[1]).toMatchObject({ method: 'PUT' })
+
+    await hvac.deleteModelPublication('m1')
+    expect(call()[1]).toMatchObject({ method: 'DELETE' })
+
+    await hvac.publishModelNow('m1', 'idem-pub')
+    expect(call()).toEqual([
+      '/ac-models/m1/publication:publish',
+      {
+        baseUrl: PLATFORM_BASE_URL,
+        method: 'POST',
+        headers: { 'Idempotency-Key': 'idem-pub' },
+      },
+    ])
+  })
 })

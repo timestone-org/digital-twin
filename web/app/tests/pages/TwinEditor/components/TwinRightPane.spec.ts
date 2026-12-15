@@ -2,6 +2,7 @@
  * @fileoverview 契约：右栏顶层分页在「属性」与「绑定」之间切，
  * 且换选中不会把用户从绑定页踢回属性页——配一屏点位时选中会一直在动。
  */
+import { defineComponent } from 'vue'
 import { normalizeTwinConfig } from '@dt/twin-config'
 import { describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
@@ -113,5 +114,85 @@ describe('顶层分页', () => {
     await openTab(wrapper, '属性')
 
     expect(wrapper.text()).not.toContain('锚点读数')
+  })
+
+  it('透传检查器与绑定面板的全部子事件', async () => {
+    function makeStub(name: string, emits: string[]) {
+      return defineComponent({ emits, template: `<div data-s="${name}" />` })
+    }
+    const InspectorStub = makeStub('insp', [
+      'patch',
+      'request-pick',
+      'cancel-pick',
+      'capture-camera',
+      'capture-part-view',
+      'edit-part-detail-view',
+      'pick-point',
+      'preview-roam',
+      'stop-roam-preview',
+      'update:gizmo-mode',
+      'select-part',
+    ])
+    const BindingStub = makeStub('bind', [
+      'write',
+      'drop',
+      'bind',
+      'pick',
+      'remove-row',
+    ])
+    const wrapper = mount(TwinRightPane, {
+      props: {
+        config: CONFIG,
+        selection: TWIN_SELECT_MODEL,
+        modelNodes: [],
+        picking: false,
+        roamPreviewing: false,
+        gizmoMode: 'translate' as const,
+        frameOrigin: ORIGIN,
+        bindings: [],
+        isDirty: false,
+      },
+      global: {
+        stubs: {
+          TwinInspector: InspectorStub,
+          TwinBindingPane: BindingStub,
+        },
+      },
+    })
+    const insp = wrapper.getComponent(InspectorStub)
+    insp.vm.$emit('patch', {})
+    insp.vm.$emit('request-pick', 'node')
+    insp.vm.$emit('cancel-pick')
+    insp.vm.$emit('capture-camera', 'c1')
+    insp.vm.$emit('capture-part-view', 'p1')
+    insp.vm.$emit('edit-part-detail-view', 'p1')
+    insp.vm.$emit('pick-point', 'f1')
+    insp.vm.$emit('preview-roam')
+    insp.vm.$emit('stop-roam-preview')
+    insp.vm.$emit('update:gizmo-mode', 'rotate')
+    insp.vm.$emit('select-part', 'p2')
+
+    await openTab(wrapper, '绑定')
+    const bind = wrapper.getComponent(BindingStub)
+    bind.vm.$emit('write', { id: 'b1' })
+    bind.vm.$emit('drop', 'f1')
+    bind.vm.$emit('bind', 'f2')
+    bind.vm.$emit('pick', 'f3')
+    bind.vm.$emit('remove-row', 'anchors', 1)
+
+    expect(wrapper.emitted('patch')).toHaveLength(1)
+    expect(wrapper.emitted('requestPick')).toEqual([['node']])
+    expect(wrapper.emitted('cancelPick')).toHaveLength(1)
+    expect(wrapper.emitted('captureCamera')).toEqual([['c1']])
+    expect(wrapper.emitted('capturePartView')).toEqual([['p1']])
+    expect(wrapper.emitted('previewRoam')).toHaveLength(1)
+    expect(wrapper.emitted('stopRoamPreview')).toHaveLength(1)
+    expect(wrapper.emitted('update:gizmoMode')).toEqual([['rotate']])
+    expect(wrapper.emitted('selectPart')).toEqual([['p2']])
+    expect(wrapper.emitted('writeBinding')).toHaveLength(1)
+    expect(wrapper.emitted('dropBinding')).toEqual([['f1']])
+    expect(wrapper.emitted('addBinding')).toEqual([['f2']])
+    expect(wrapper.emitted('pickPoint')).toEqual([['f1'], ['f3']])
+    expect(wrapper.emitted('removeBindingRow')).toEqual([['anchors', 1]])
   })
 })

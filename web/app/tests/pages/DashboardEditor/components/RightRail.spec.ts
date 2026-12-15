@@ -14,9 +14,34 @@ function stub(testId: string, emits: string[]) {
   return defineComponent({ emits, template: `<div data-test="${testId}" />` })
 }
 
-const InspectorStub = stub('inspector', ['interactions'])
-const ChromeStub = stub('chrome', ['set-interactions', 'set-theme'])
+const InspectorStub = stub('inspector', [
+  'config',
+  'geometry',
+  'visible',
+  'rename',
+  'order',
+  'preset',
+  'interactions',
+  'write',
+  'drop',
+  'bind',
+  'pick',
+  'add-row',
+  'remove-row',
+])
+const ChromeStub = stub('chrome', [
+  'set-field',
+  'set-snap',
+  'set-grid',
+  'set-card',
+  'set-theme',
+  'set-theme-json',
+  'set-interactions',
+])
 const MultiStub = stub('multi', [
+  'align',
+  'distribute',
+  'remove-all',
   'config',
   'preset',
   'select-type',
@@ -123,5 +148,49 @@ describe('两个面板的联动改动走同一个出口', () => {
 
     expect(single.emitted('interactions')).toHaveLength(1)
     expect(none.emitted('interactions')).toHaveLength(1)
+  })
+
+  it('透传多选对齐/分布/删除、属性面板与页面设置面板的全部事件', () => {
+    const multiWrap = render(['n1', 'n2'])
+    const multi = multiWrap.getComponent(MultiStub)
+    multi.vm.$emit('align', 'left')
+    multi.vm.$emit('distribute', 'x')
+    multi.vm.$emit('remove-all')
+    expect(multiWrap.emitted('align')).toEqual([['left']])
+    expect(multiWrap.emitted('distribute')).toEqual([['x']])
+    expect(multiWrap.emitted('remove-all')).toHaveLength(1)
+
+    const singleWrap = render(['n1'])
+    const insp = singleWrap.getComponent(InspectorStub)
+    insp.vm.$emit('config', ['a'], 1, false)
+    insp.vm.$emit('geometry', { x: 1, y: 2, w: 3, h: 4 }, false)
+    insp.vm.$emit('visible', false)
+    insp.vm.$emit('rename', '新名')
+    insp.vm.$emit('order', 'front')
+    insp.vm.$emit('preset', { id: 'p', label: 'P', config: {} })
+    insp.vm.$emit('write', { id: 'b1' })
+    insp.vm.$emit('drop', 'value')
+    insp.vm.$emit('bind', 'value')
+    insp.vm.$emit('pick', 'value')
+    insp.vm.$emit('add-row', 'rows')
+    insp.vm.$emit('remove-row', 'rows', 1)
+    expect(singleWrap.emitted('geometry')).toHaveLength(1)
+    expect(singleWrap.emitted('rename')).toEqual([['新名']])
+    expect(singleWrap.emitted('order')).toEqual([['front']])
+    expect(singleWrap.emitted('addRow')).toEqual([['rows']])
+    expect(singleWrap.emitted('removeRow')).toEqual([['rows', 1]])
+
+    const noneWrap = render([])
+    const chrome = noneWrap.getComponent(ChromeStub)
+    chrome.vm.$emit('set-field', 'name', '总览')
+    chrome.vm.$emit('set-snap', { enabled: false })
+    chrome.vm.$emit('set-grid', { cols: 24 })
+    chrome.vm.$emit('set-card', { borderRadius: 4 })
+    chrome.vm.$emit('set-theme-json', { mode: 'dark' })
+    expect(noneWrap.emitted('set-field')).toEqual([['name', '总览']])
+    expect(noneWrap.emitted('set-snap')).toEqual([[{ enabled: false }]])
+    expect(noneWrap.emitted('set-grid')).toEqual([[{ cols: 24 }]])
+    expect(noneWrap.emitted('set-card')).toEqual([[{ borderRadius: 4 }]])
+    expect(noneWrap.emitted('set-theme-json')).toEqual([[{ mode: 'dark' }]])
   })
 })
