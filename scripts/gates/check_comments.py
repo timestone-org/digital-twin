@@ -62,12 +62,18 @@ def _ts_files() -> list[Path]:
     return [*web_sources(), *web_tests()]
 
 
+def _ts_comments() -> list[tuple[Path, int, str]]:
+    found: list[tuple[Path, int, str]] = []
+    for path in _ts_files():
+        found.extend((path, line, text) for line, text in comment_lines(path))
+    return found
+
+
 def _all_comments() -> list[tuple[Path, int, str]]:
     found: list[tuple[Path, int, str]] = []
     for path in _python_files():
         found.extend((path, line, text) for line, text in python_comments(path))
-    for path in _ts_files():
-        found.extend((path, line, text) for line, text in comment_lines(path))
+    found.extend(_ts_comments())
     return found
 
 
@@ -76,8 +82,7 @@ def _all_prose() -> list[tuple[Path, int, str]]:
     found: list[tuple[Path, int, str]] = []
     for path in _python_files():
         found.extend((path, line, text) for line, text in python_prose(path))
-    for path in _ts_files():
-        found.extend((path, line, text) for line, text in comment_lines(path))
+    found.extend(_ts_comments())
     return found
 
 
@@ -122,9 +127,7 @@ def check_no_banner() -> list[Violation]:
 def check_no_jsdoc_types() -> list[Violation]:
     """TS 里不写 JSDoc 类型标注——类型的唯一真源是签名。"""
     found: list[Violation] = []
-    for path, line, text in _all_comments():
-        if path.suffix == ".py":
-            continue
+    for path, line, text in _ts_comments():
         match = JSDOC_TYPE.search(text)
         if match is not None:
             found.append(
@@ -138,9 +141,7 @@ def check_no_jsdoc_types() -> list[Violation]:
 def check_ts_suppressions() -> list[Violation]:
     """`@ts-ignore` 禁止；`@ts-expect-error` 必须跟一句为什么这里预期报错。"""
     found: list[Violation] = []
-    for path, line, text in _all_comments():
-        if path.suffix == ".py":
-            continue
+    for path, line, text in _ts_comments():
         if TS_IGNORE.search(text):
             found.append(
                 Violation(
@@ -164,8 +165,8 @@ def check_ts_suppressions() -> list[Violation]:
 def check_no_commented_out_code() -> list[Violation]:
     """注释掉的死代码直接删——git 已经记着了。"""
     found: list[Violation] = []
-    for path, line, text in _all_comments():
-        if path.suffix != ".py" and DEAD_CODE.match(text.strip()):
+    for path, line, text in _ts_comments():
+        if DEAD_CODE.match(text.strip()):
             found.append(
                 Violation(
                     "禁止注释掉的死代码", at(path, line), text.strip()[:40]

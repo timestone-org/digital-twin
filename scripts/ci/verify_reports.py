@@ -5,6 +5,7 @@ import os
 import shutil
 import sys
 from collections import defaultdict
+from collections.abc import Mapping
 from pathlib import Path
 from typing import cast
 
@@ -122,6 +123,21 @@ def prepare_web_merge(
     verify_partition(collected, partitions)
 
 
+def write_timings(
+    destination: Path, timings: Mapping[str, Mapping[str, float]]
+) -> None:
+    """按套件文件或单文件写入分片耗时。Args: destination, timings。"""
+    if destination.suffix == ".json":
+        destination.write_text(json.dumps(timings), encoding="utf-8")
+        return
+    destination.mkdir(parents=True, exist_ok=True)
+    for suite, weights in timings.items():
+        if weights:
+            (destination / f"{suite}.json").write_text(
+                json.dumps(weights), encoding="utf-8"
+            )
+
+
 if __name__ == "__main__":
     _, kind, reports_path, attempt, source, destination = sys.argv
     if kind == "backend":
@@ -131,7 +147,7 @@ if __name__ == "__main__":
             source,
             set(os.environ["CI_SUITES"].split()),
         )
-        Path(destination).write_text(json.dumps(timings))
+        write_timings(Path(destination), timings)
     elif kind == "web":
         prepare_web_merge(
             Path(reports_path), attempt, Path(source), Path(destination)

@@ -16,6 +16,7 @@ import sys
 import tokenize
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -43,6 +44,7 @@ SKIP_PARTS = frozenset(
 PY = frozenset({".py"})
 TS = frozenset({".ts", ".tsx", ".vue"})
 STYLE = frozenset({".css", ".scss", ".sass"})
+PARSE_CACHE_MAX = 4096
 
 
 class GateError(RuntimeError):
@@ -96,15 +98,21 @@ def is_skipped(path: Path) -> bool:
 
 
 def iter_files(root: Path, suffixes: frozenset[str]) -> Iterator[Path]:
-    """遍历 root 下指定后缀的文件，跳过依赖与产物目录。
+    """遍历 root 下指定后缀的文件，提前剪枝跳过依赖与产物目录。
 
     Args: root, suffixes。
     """
-    if not root.is_dir():
+    if not root.is_dir() or is_skipped(root):
         return
-    for path in sorted(root.rglob("*")):
-        if path.is_file() and path.suffix in suffixes and not is_skipped(path):
-            yield path
+    found: list[Path] = []
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = [name for name in dirnames if name not in SKIP_PARTS]
+        base = Path(dirpath)
+        for filename in filenames:
+            candidate = base / filename
+            if candidate.suffix in suffixes:
+                found.append(candidate)
+    yield from sorted(found)
 
 
 def read(path: Path) -> str:
@@ -120,15 +128,20 @@ def at(path: Path, line: int | None = None) -> str:
     return f"{text}:{line}" if line else text
 
 
+@lru_cache(maxsize=PARSE_CACHE_MAX)
+def _parse_text(text: str, filename: str) -> ast.Module | None:
+    try:
+        return ast.parse(text, filename=filename)
+    except SyntaxError:
+        return None
+
+
 def parse(path: Path) -> ast.Module | None:
     """解析成 AST；语法错误交给 ruff / pyright 去报，这里跳过。
 
     Args: path。
     """
-    try:
-        return ast.parse(read(path), filename=str(path))
-    except SyntaxError:
-        return None
+    return _parse_text(read(path), str(path))
 
 
 def functions(tree: ast.AST) -> Iterator[FuncDef]:
@@ -251,6 +264,18 @@ def strip_python_comments(text: str) -> str:
     return "\n".join(kept for line in lines if (kept := line.rstrip()))
 
 
+@lru_cache(maxsize=PARSE_CACHE_MAX)
+def _python_comments_text(text: str) -> tuple[tuple[int, str], ...]:
+    try:
+        return tuple(
+            (token.start[0], token.string)
+            for token in tokenize.generate_tokens(io.StringIO(text).readline)
+            if token.type == tokenize.COMMENT
+        )
+    except (SyntaxError, tokenize.TokenError):
+        return ()
+
+
 def python_comments(path: Path) -> Iterator[tuple[int, str]]:
     """产出 Python 源码里真正的注释（行号, 原文），含行尾注释。
 
@@ -259,12 +284,10 @@ def python_comments(path: Path) -> Iterator[tuple[int, str]]:
     Args: path。
     """
     try:
-        with path.open(encoding="utf-8") as handle:
-            for token in tokenize.generate_tokens(handle.readline):
-                if token.type == tokenize.COMMENT:
-                    yield token.start[0], token.string
-    except (SyntaxError, tokenize.TokenError, UnicodeDecodeError):
+        text = read(path)
+    except UnicodeDecodeError:
         return
+    yield from _python_comments_text(text)
 
 
 def python_prose(path: Path) -> Iterator[tuple[int, str]]:

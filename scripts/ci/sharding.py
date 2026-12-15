@@ -90,15 +90,31 @@ def timing_weights(raw: object) -> dict[str, float]:
     }
 
 
-def write_plan(profile: str, path: Path, output: Path) -> None:
-    """固定一轮流水线使用的矩阵和耗时快照。Args: profile, path, output。"""
-    history: object = json.loads(path.read_text()) if path.is_file() else {}
+def _load_timings(path: Path) -> dict[str, dict[str, float]]:
+    """从分套件目录或合并文件读取历史耗时。Args: path。"""
+    if path.is_dir():
+        return {
+            suite: timing_weights(
+                json.loads(file.read_text(encoding="utf-8"))
+                if (file := path / f"{suite}.json").is_file()
+                else {}
+            )
+            for suite in ("platform", "opcua")
+        }
+    history: object = (
+        json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+    )
     raw = (
         cast("dict[str, object]", history) if isinstance(history, dict) else {}
     )
-    timings = {
+    return {
         suite: timing_weights(raw.get(suite)) for suite in ("platform", "opcua")
     }
+
+
+def write_plan(profile: str, path: Path, output: Path) -> None:
+    """固定一轮流水线使用的矩阵和耗时快照。Args: profile, path, output。"""
+    timings = _load_timings(path)
     # act 串行执行，单独选测时避免多次装依赖和建库。
     if os.environ.get("ACT") and os.environ.get("CI_LOCAL_TEST") == "1":
         profile = "local"
