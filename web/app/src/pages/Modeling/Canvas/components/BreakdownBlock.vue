@@ -113,6 +113,8 @@ const isPlain = computed(
     <BarList
       v-else
       :items="view.rows"
+      :mode="view.isPairs ? 'pairs' : 'single'"
+      :pair-labels="view.pairLabels"
       :unit="view.unit"
       :reference="view.reference"
       empty-text="暂无分项统计"

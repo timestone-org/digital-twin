@@ -11,6 +11,7 @@
 import type {
   ModelingGraph,
   ModelingGraphNode,
+  ModelingNodeRun,
   ModelingOperator,
 } from '@dt/contracts'
 import type { ComputedRef, Ref } from 'vue'
@@ -18,7 +19,11 @@ import { computed, ref, watch } from 'vue'
 
 import type { FormOptions } from './schemaForm'
 import { fieldsOf } from './schemaForm'
-import { sourceTablesFor } from './upstream'
+import {
+  mergeColumnOptions,
+  observedColumnsFor,
+  sourceTablesFor,
+} from './upstream'
 import { useLedgerOptions } from './useLedgerOptions'
 import { useConfigDraft } from './useConfigDraft'
 import { changeBdmConfig } from './bdmConfig'
@@ -32,6 +37,8 @@ export interface ConfigPanelDeps {
   operators: ComputedRef<Operators>
   /** 后端算好的逐节点列候选；`null` = 推不出来，不收窄。 */
   knownColumns: Ref<Readonly<Record<string, string[] | null>>>
+  /** 最近一次运行的节点预览；静态列推导为空时用于兜底发现动态派生列。 */
+  previews?: Ref<ReadonlyMap<string, ModelingNodeRun>> | undefined
   /** 改一个节点的参数。 */
   setConfig: (nodeId: string, config: Record<string, unknown>) => void
   /** 当前账号有没有 `dataset:view`——没有就不去拉台账清单。 */
@@ -63,13 +70,20 @@ function columnsFor(
 ): { columns: readonly { key: string; name: string }[]; note: string } {
   const codes = sourceTablesFor(deps.graph.value, deps.operators.value, nodeId)
   const all = codes.flatMap((code) => [...ledger.columnsOf(code)])
+  const observed = observedColumnsFor(
+    deps.graph.value,
+    deps.previews?.value,
+    nodeId,
+  )
   const known =
     nodeId === null ? null : (deps.knownColumns.value[nodeId] ?? null)
+  const lookup = mergeColumnOptions(all, observed)
   const columns =
     known === null
-      ? all
+      ? mergeColumnOptions(observed, all)
       : known.map(
-          (key) => all.find((item) => item.key === key) ?? { key, name: key },
+          (key) =>
+            lookup.find((item) => item.key === key) ?? { key, name: key },
         )
   return {
     columns,

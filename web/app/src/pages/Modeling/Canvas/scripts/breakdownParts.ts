@@ -9,6 +9,7 @@
  * payload 给的那个。
  */
 import type { BarListItem, BarListRule, BarTone } from './barList'
+import { DEFAULT_PAIR_LABELS } from './barList'
 import type { BlockNote } from './blockNotes'
 import { notesOf, sortedNotes } from './blockNotes'
 import { metricNumber, niceNumber } from './numbers'
@@ -29,6 +30,9 @@ export interface BreakdownView {
   readonly caption: string
   /** true = 摆成指标卡：标量档的几个数量纲不同，共用一根轴读不出东西。 */
   readonly isCards: boolean
+  /** true = 每项带前后/双侧对照（before/after），走双柱横条。 */
+  readonly isPairs: boolean
+  readonly pairLabels: readonly [string, string]
   readonly cards: readonly StatItem[]
   readonly rows: readonly BarListItem[]
   readonly unit: string
@@ -51,10 +55,17 @@ interface Extra {
   readonly unit: string
   /** 留没留下；null = 这一块不谈去留。 */
   readonly kept: boolean | null
+  readonly before: number | null
+  readonly after: number | null
+  readonly hasTruthRows: boolean
 }
 
 function textOf(value: unknown): string {
   return typeof value === 'string' ? value : ''
+}
+
+function numberOf(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null
 }
 
 function keptOf(value: unknown): boolean | null {
@@ -70,8 +81,22 @@ function extrasOf(payload: Item): Extra[] {
       key: textOf(item['key']),
       unit: textOf(item['unit']),
       kept: keptOf(item['kept']),
+      before: numberOf(item['before']),
+      after: numberOf(item['after']),
+      hasTruthRows: 'truth_rows' in item,
     }
   })
+}
+
+function pairLabelsOf(
+  scale: Breakdown,
+  extras: readonly Extra[],
+): readonly [string, string] {
+  if (extras.some((item) => item.hasTruthRows)) return ['实际占比', '预测占比']
+  if (scale.label.includes('训练') && scale.label.includes('测试')) {
+    return ['训练集', '测试集']
+  }
+  return DEFAULT_PAIR_LABELS
 }
 
 /**
@@ -102,13 +127,23 @@ function toneOf(value: number | null, kept: boolean | null): BarTone {
   return value !== null && value < 0 ? 'neutral' : 'primary'
 }
 
-function rowsOf(scale: Breakdown, extras: readonly Extra[]): BarListItem[] {
-  return scale.items.map((item, seat) => ({
-    name: item.name,
-    value: item.value,
-    spread: item.spread,
-    tone: toneOf(item.value, extras[seat]?.kept ?? null),
-  }))
+function rowsOf(
+  scale: Breakdown,
+  extras: readonly Extra[],
+  isPairs: boolean,
+): BarListItem[] {
+  return scale.items.map((item, seat) => {
+    const extra = extras[seat]
+    return {
+      name: item.name,
+      value: item.value,
+      spread: item.spread,
+      ...(isPairs
+        ? { before: extra?.before ?? null, after: extra?.after ?? null }
+        : {}),
+      tone: toneOf(item.value, extra?.kept ?? null),
+    }
+  })
 }
 
 /**
@@ -273,13 +308,18 @@ export function buildBreakdown(payload: Item, tier: number): BreakdownView {
   const extras = extrasOf(payload)
   const unit = sharedUnit(scale, extras)
   const isCards = tier === TIER_SCALAR
+  const isPairs =
+    !isCards &&
+    extras.some((item) => item.before !== null || item.after !== null)
   const base = baselineOf(scale, unit, isCards)
   const isEmpty = scale.items.length === 0
   return {
     caption: scale.label,
     isCards,
+    isPairs,
+    pairLabels: isPairs ? pairLabelsOf(scale, extras) : DEFAULT_PAIR_LABELS,
     cards: isCards ? cardsOf(scale, extras) : [],
-    rows: isCards ? [] : rowsOf(scale, extras),
+    rows: isCards ? [] : rowsOf(scale, extras, isPairs),
     unit,
     reference: base.reference,
     strayNote: base.strayNote,

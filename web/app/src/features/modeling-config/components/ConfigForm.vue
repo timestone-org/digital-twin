@@ -93,6 +93,10 @@ function changeValue(key: string, value: unknown): void {
   emit('change', key, value)
 }
 
+function changeNumber(field: FormField, value: number | undefined): void {
+  changeValue(field.key, value === undefined && field.isNullable ? null : value)
+}
+
 function setDraft(key: string, value: ConfigStatus): void {
   drafts.value = { ...drafts.value, [key]: value }
 }
@@ -383,7 +387,7 @@ function errorOf(field: FormField): string {
         :error="errorOf(field)"
         :required="field.isRequired"
         :disabled="props.isReadonly"
-        @update:model-value="changeValue(field.key, $event)"
+        @update:model-value="changeNumber(field, $event)"
       >
         <template v-if="field.help" #label-extra
           ><DtHelpTip :label="`${field.label}说明`" :text="field.help"

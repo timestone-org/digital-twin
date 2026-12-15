@@ -14,6 +14,7 @@ export interface ColumnStat {
   unit: string
   nullRatio: number
   uniqueCount: number
+  coerceFailed: number
   min: number | null
   max: number | null
   mean: number | null
@@ -174,6 +175,7 @@ function columnStatOf(raw: unknown): ColumnStat {
     unit: asText(item['unit']),
     nullRatio: asCount(item['null_ratio']),
     uniqueCount: asCount(item['n_unique']),
+    coerceFailed: asCount(item['coerce_failed']),
     min: asNumber(item['min']),
     max: asNumber(item['max']),
     mean: asNumber(item['mean']),
@@ -229,6 +231,19 @@ function classesOf(fitted: Record<string, unknown>): number[] {
   return values
 }
 
+function formatHyperParam(value: unknown): string {
+  if (value === null || value === undefined) return '—'
+  if (typeof value === 'object') return JSON.stringify(value)
+  if (
+    typeof value === 'string' ||
+    typeof value === 'number' ||
+    typeof value === 'boolean'
+  ) {
+    return String(value)
+  }
+  return ''
+}
+
 function modelOf(raw: Record<string, unknown>): ModelPreview {
   // ⚠ 后端给的 `fitted` 是一份**拟合参数字典**，不是布尔。按布尔读的话每个训
   // 好的模型都会被说成没训出来，而这是一条只在真跑过之后才看得见的错
@@ -243,12 +258,7 @@ function modelOf(raw: Record<string, unknown>): ModelPreview {
     featureKeys: asTexts(raw['feature_keys']),
     targetKey: asText(raw['target_key']),
     hyperParams: Object.entries(asRecord(raw['hyper_params'])).map(
-      ([key, value]) => [
-        key,
-        typeof value === 'object' && value !== null
-          ? JSON.stringify(value)
-          : String(value),
-      ],
+      ([key, value]) => [key, formatHyperParam(value)],
     ),
     isFitted: isBinary || (hasFitted && Object.keys(fitted).length > 0),
     isFittedTrimmed: !hasFitted && !isBinary,

@@ -44,6 +44,7 @@ const emit = defineEmits<{ close: []; retry: [] }>()
   >
     <ResultView
       v-if="props.detail !== null"
+      :key="`${props.runId ?? ''}:${props.nodeId ?? ''}`"
       :payload="props.detail.preview"
       :labels="props.labels"
       :run-id="props.runId"

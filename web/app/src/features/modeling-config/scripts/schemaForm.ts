@@ -58,6 +58,7 @@ export interface FormField {
   hasUniqueItems?: boolean
   visibleWhen?: Readonly<Record<string, readonly unknown[]>> | undefined
   isOrdered?: boolean | undefined
+  isNullable?: boolean | undefined
 }
 
 interface RawSchema {
@@ -259,13 +260,28 @@ const PARAMETER_HELP = new Map([
   ],
 ])
 
+function isNullableSchema(
+  field: Record<string, unknown>,
+  defs: Record<string, unknown>,
+): boolean {
+  const ref = asText(field['$ref'])
+  const name = ref.startsWith('#/$defs/') ? ref.slice('#/$defs/'.length) : ''
+  const resolved = name === '' ? field : { ...asRecord(defs[name]), ...field }
+  const variants = resolved['anyOf']
+  return (
+    Array.isArray(variants) &&
+    variants.some((item) => asRecord(item)['type'] === 'null')
+  )
+}
+
 function fieldOf(
   key: string,
   value: unknown,
   defs: Record<string, unknown>,
   required: ReadonlySet<string>,
 ): FormField {
-  const field = deref(asRecord(value), defs)
+  const raw = asRecord(value)
+  const field = deref(raw, defs)
   const item = deref(asRecord(field['items']), defs)
   const choices = field['type'] === 'array' ? item : field
   const options = optionsOf(
@@ -284,6 +300,7 @@ function fieldOf(
     hint: hintOf(key, asText(field['description']), options),
     widget: widgetOf(field, options, item),
     isRequired: required.has(key),
+    isNullable: isNullableSchema(raw, defs),
     options,
     ...constraintsOf(field, item),
     jsonType,

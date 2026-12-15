@@ -32,6 +32,8 @@ const CELL = 16
 const LABEL_WIDTH = 68
 const HEAD_HEIGHT = 44
 const PAD = 6
+/** 顶部列名逆时针旋转 45° 向右上延伸，右侧需预留足量余量避免被 SVG 裁切。 */
+const RIGHT_PAD = 44
 /** 行列名印到这么多字为止，全名挂在格子的 `<title>` 上。 */
 const NAME_CHARS = 8
 
@@ -93,7 +95,7 @@ function shortName(name: string): string {
 /** 置换重要性 / 树重要性排行。⚠ 后端这一串的名字键是 `key` 不是 `name`。 */
 export function importanceRows(payload: Item): BarListItem[] {
   return structureOf(payload).importances.map((item) => ({
-    name: textOf(item['key']),
+    name: textOf(item['key']) || textOf(item['name']),
     value: numberOf(item['value']),
     tone: 'primary',
   }))
@@ -340,7 +342,7 @@ export function loadingsView(payload: Item): LoadingsView {
   const isCut = payload['is_loadings_cut'] === true
   return {
     isBlank: false,
-    viewBox: `0 0 ${LABEL_WIDTH + width * CELL + PAD} ${HEAD_HEIGHT + loadings.length * CELL + PAD}`,
+    viewBox: `0 0 ${LABEL_WIDTH + width * CELL + RIGHT_PAD} ${HEAD_HEIGHT + loadings.length * CELL + PAD}`,
     rowLabels: loadings.map((_, seat) => ({
       key: `r${seat}`,
       text: shortName(rowName(names.rows, seat)),

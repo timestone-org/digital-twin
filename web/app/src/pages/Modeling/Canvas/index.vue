@@ -103,6 +103,7 @@ const config = useConfigPanel({
   graph: page.graph.graph,
   operators: page.operatorMap,
   knownColumns: page.doc.knownColumns,
+  previews: page.runner.previews,
   setConfig: page.graph.setConfig,
   canViewLedger: () => auth.can([PERMISSION_CODES.datasetView]),
 })

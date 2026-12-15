@@ -58,9 +58,29 @@ const SPECS: Record<string, MetricSpec> = {
     label: '验证样本数',
     hint: '独立验证段参与检测的样本数',
   },
+  fit_rows: {
+    label: '拟合样本数',
+    hint: '用于拟合正常基线分布的训练样本数',
+  },
+  calibration_rows: {
+    label: '校准样本数',
+    hint: '用于确定异常分数阈值的独立校准样本数',
+  },
   threshold: {
     label: '异常分数阈值',
     hint: '分数严格大于此值才判异常；分数不是概率',
+  },
+  raw_threshold: {
+    label: '原始分阈值',
+    hint: '异常检测器在未归一化尺度上的分位数阈值',
+  },
+  score_scale: {
+    label: '分数尺度',
+    hint: '校准段异常分数的分散尺度，用于归一化对比',
+  },
+  calibration_quantile: {
+    label: '校准分位数',
+    hint: '在校准段上选取异常阈值的分位点位置',
   },
   anomaly_rate: {
     label: '异常比例',

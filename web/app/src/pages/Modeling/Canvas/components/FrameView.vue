@@ -95,6 +95,24 @@ const statRows = computed(() =>
   props.preview.columns.map((column) => ({ ...column, id: column.key })),
 )
 
+const MAX_CELL_CHARS = 80
+
+const headMinWidth = computed(() =>
+  headColumns.value.length >= 6 ? `${headColumns.value.length * 8}rem` : '100%',
+)
+
+function isClipped(text: string | undefined): boolean {
+  return text !== undefined && [...text].length > MAX_CELL_CHARS
+}
+
+function clipCell(text: string | undefined): string {
+  if (text === undefined) return '—'
+  const chars = [...text]
+  return chars.length <= MAX_CELL_CHARS
+    ? text
+    : `${chars.slice(0, MAX_CELL_CHARS).join('')}…`
+}
+
 /** 动态列的插槽名。窄化收口而不是 `as` 断言。 */
 function cellSlot(key: string): `cell-${string}` {
   return `cell-${key}`
@@ -138,12 +156,15 @@ function statOf(column: ColumnStat, key: string): string {
     <DtNotice v-if="props.preview.isColsTruncated" intent="warning">
       列数超出展示上限，仅显示部分列。
     </DtNotice>
-    <DtTable :columns="STAT_COLUMNS" :rows="statRows" min-width="52rem">
+    <DtTable :columns="STAT_COLUMNS" :rows="statRows" min-width="44rem">
       <template #cell-name="{ row }">
         {{ row.name || row.key }}
         <span v-if="row.unit" class="dt-ml-frame__unit">{{ row.unit }}</span>
         <DtTag v-if="ROLE_LABELS[row.role]" intent="info" size="sm">
           {{ ROLE_LABELS[row.role] }}
+        </DtTag>
+        <DtTag v-if="row.coerceFailed > 0" intent="warning" size="sm">
+          {{ grouped(row.coerceFailed) }} 格转型失败
         </DtTag>
       </template>
       <template #cell-dtype="{ row }">
@@ -163,13 +184,18 @@ function statOf(column: ColumnStat, key: string): string {
     <h4 class="dt-ml-frame__title">前 {{ headRows.length }} 行</h4>
     <!-- ⚠ 每一列都要给插槽：DtTable 没有默认的单元格渲染，漏给的那些列会安静
          地渲染成占位符「—」，看着像一整屏数据都是空的 -->
-    <DtTable :columns="headColumns" :rows="headRows" min-width="52rem">
+    <DtTable :columns="headColumns" :rows="headRows" :min-width="headMinWidth">
       <template
         v-for="column in headColumns"
         :key="column.key"
         #[cellSlot(column.key)]="{ row }"
       >
-        {{ row[column.key] }}
+        <span
+          class="dt-ml-frame__cell"
+          :title="isClipped(row[column.key]) ? row[column.key] : undefined"
+        >
+          {{ clipCell(row[column.key]) }}
+        </span>
       </template>
     </DtTable>
     <p v-if="props.preview.isRowsTruncated" class="dt-ml-frame__note">
