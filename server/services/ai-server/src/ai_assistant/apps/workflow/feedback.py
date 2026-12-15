@@ -17,15 +17,56 @@ from ai_assistant.upstream.platform import PlatformClient, PlatformUnavailable
 from lib.errors import PermissionDenied, Unauthenticated
 
 _NODE_FIELDS = ("id", "operator", "alias", "config")
-_MODEL_MAX_METRICS_PER_STEP = 8
+_MODEL_MAX_METRICS_PER_STEP = 16
 _MODEL_METRICS_PER_RUN = 400
 _PRIORITY_METRICS = (
     "metrics.test_rows",
     "metrics.mae",
-    "metrics.accuracy",
     "metrics.rmse",
+    "metrics.r2",
+    "metrics.mape",
+    "metrics.max_error",
+    "metrics.residual_mean",
+    "metrics.residual_std",
+    "metrics.accuracy",
     "metrics.f1",
+    "metrics.f1_macro",
+    "metrics.f1_weighted",
+    "metrics.precision_macro",
+    "metrics.recall_macro",
+    "metrics.auc",
+    "metrics.roc_auc",
+    "metrics.pr_auc",
+    "metrics.cv_mean",
+    "metrics.cv_std",
+    "metrics.fold_count",
+    "metrics.silhouette",
+    "metrics.cluster_count",
+    "metrics.noise_rows",
+    "metrics.noise_ratio",
+    "metrics.anomaly_rate",
+    "metrics.threshold",
+    "metrics.coverage",
+    "metrics.fit_rows",
+    "metrics.calibration_rows",
+    "report.train_rmse",
+    "report.test_rmse",
+    "report.train_r2",
+    "report.test_r2",
+    "report.train_accuracy",
+    "report.test_accuracy",
+    "report.alert_count",
     "frame.rows",
+    "frame.cols",
+    "frame.max_null_ratio",
+    "train.rows",
+    "test.rows",
+    "train.max_null_ratio",
+    "test.max_null_ratio",
+    "scored.rows",
+    "scored.max_null_ratio",
+    "report.dropped",
+    "report.dropped_blank",
 )
 RunStatus = Literal[
     "pending", "running", "cancelling", "cancelled", "succeeded", "failed"

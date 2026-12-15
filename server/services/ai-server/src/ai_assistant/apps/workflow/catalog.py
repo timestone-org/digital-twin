@@ -9,18 +9,22 @@ from pydantic import BaseModel, Field, JsonValue, TypeAdapter
 from ai_assistant.apps.workflow.schemas import WorkflowEdge, WorkflowGraph
 
 _SCHEMA_MAX_DEPTH = 8
-_MAX_DETAILED_OPERATORS = 8
+_MAX_DETAILED_OPERATORS = 16
+_MAX_SCHEMA_DESCRIPTION_CHARS = 220
 _BASELINE_OPERATORS = (
     "ledger_source",
     "select_columns",
     "split_dataset",
     "fill_missing",
     "describe_stats",
-    "linear_regression",
+    "regression_model",
     "regression_metrics",
-    "logistic_regression",
+    "classification_model",
     "classification_metrics",
     "split_samples",
+    "anomaly_model",
+    "linear_regression",
+    "logistic_regression",
     "anomaly_distance",
     "bdm_source",
     "resample",
@@ -28,23 +32,122 @@ _BASELINE_OPERATORS = (
 )
 _CATEGORY_SIGNALS = (
     (
-        ("异常", "anomaly"),
+        (
+            "异常",
+            "anomaly",
+            "孤立森林",
+            "isolation",
+            "lof",
+            "ocsvm",
+            "elliptic",
+        ),
         ("split_samples", "anomaly_model", "anomaly_distance"),
     ),
     (
-        ("分类", "分类器", "classification"),
-        ("logistic_regression", "classification_metrics"),
+        (
+            "分类",
+            "分类器",
+            "classification",
+            "二分类",
+            "多分类",
+            "svc",
+            "混淆矩阵",
+            "roc",
+            "auc",
+        ),
+        (
+            "split_dataset",
+            "classification_model",
+            "classification_metrics",
+            "logistic_regression",
+        ),
     ),
     (
-        ("时序", "时间序列", "forecast", "滞后"),
-        ("resample", "lag_feature", "split_dataset"),
+        (
+            "回归",
+            "预测",
+            "regression",
+            "svr",
+            "岭回归",
+            "ridge",
+            "lasso",
+            "残差",
+            "mae",
+            "rmse",
+            "r2",
+        ),
+        (
+            "split_dataset",
+            "regression_model",
+            "regression_metrics",
+            "residual_analysis",
+            "linear_regression",
+        ),
     ),
-    (("聚类", "cluster"), ("clustering_analysis", "standardize")),
     (
-        ("回归", "预测", "regression"),
-        ("linear_regression", "regression_metrics"),
+        (
+            "xgboost",
+            "lightgbm",
+            "catboost",
+            "随机森林",
+            "random forest",
+            "梯度提升",
+            "gbdt",
+            "决策树",
+            "神经网络",
+            "mlp",
+            "knn",
+        ),
+        ("regression_model", "classification_model", "split_dataset"),
     ),
-    (("规则", "能源规则", "rule"), ("energy_rules",)),
+    (
+        (
+            "时序",
+            "时间序列",
+            "forecast",
+            "滞后",
+            "滚动",
+            "差分",
+            "重采样",
+            "周期",
+        ),
+        (
+            "resample",
+            "lag_feature",
+            "rolling_feature",
+            "time_feature",
+            "cyclic_time",
+            "split_dataset",
+        ),
+    ),
+    (
+        ("聚类", "分群", "cluster", "kmeans", "dbscan", "gmm", "轮廓系数"),
+        ("clustering_analysis", "standardize", "pca"),
+    ),
+    (("交叉验证", "cross_validate", "k折", "kfold"), ("cross_validate",)),
+    (("特征重要性", "重要性", "importance"), ("feature_importance",)),
+    (
+        ("相关性", "相关系数", "共线性", "热力图", "correlation"),
+        ("correlation", "describe_stats"),
+    ),
+    (
+        ("后处理", "限幅", "取整", "达标归零", "clamp", "round"),
+        (
+            "clamp_prediction",
+            "round_prediction",
+            "replace_prediction",
+            "hvac_compliance_zero",
+        ),
+    ),
+    (("独热", "onehot", "编码"), ("one_hot",)),
+    (("降维", "主成分"), ("pca", "standardize")),
+    (("特征筛选", "选特征", "特征选择"), ("select_feature",)),
+    (("缺失", "空值", "填充"), ("fill_missing", "drop_missing")),
+    (
+        ("关联", "对齐", "join", "合并"),
+        ("key_join", "ledger_join", "concat_rows"),
+    ),
+    (("规则", "能源规则", "rule", "能耗", "达标"), ("energy_rules",)),
 )
 _SCHEMA_FIELDS = (
     "type",
@@ -69,6 +172,8 @@ _SCHEMA_FIELDS = (
     "pattern",
     "minItems",
 )
+_COMPACT_SCHEMA_FIELDS = (*_SCHEMA_FIELDS, "x-dt-visible-when")
+_RICH_SCHEMA_FIELDS = (*_COMPACT_SCHEMA_FIELDS, "title", "description")
 
 
 class OperatorPort(BaseModel):
@@ -89,30 +194,44 @@ class OperatorSpec(BaseModel):
     inputs: list[OperatorPort]
     outputs: list[OperatorPort]
     config_schema: dict[str, JsonValue] = Field(default_factory=dict)
+    fit_required: bool | None = None
+    serving_enabled: bool | None = None
+    serving_window_required: bool | None = None
+    serving_channel: str | None = None
 
 
 OPERATORS = TypeAdapter(list[OperatorSpec])
 
 
-def _parameter(fields: JsonValue, depth: int = 0) -> JsonValue:
+def _parameter(
+    fields: JsonValue,
+    depth: int = 0,
+    allowed: tuple[str, ...] = _RICH_SCHEMA_FIELDS,
+) -> JsonValue:
     if not isinstance(fields, dict):
         return fields
     if depth >= _SCHEMA_MAX_DEPTH:
         return {}
     return {
-        key: _schema_value(key, fields[key], depth + 1)
-        for key in _SCHEMA_FIELDS
+        key: _schema_value(key, fields[key], depth + 1, allowed)
+        for key in allowed
         if key in fields
     }
 
 
-def _schema_value(key: str, value: JsonValue, depth: int) -> JsonValue:
+def _schema_value(
+    key: str, value: JsonValue, depth: int, allowed: tuple[str, ...]
+) -> JsonValue:
     if key in {"properties", "$defs"} and isinstance(value, dict):
-        return {name: _parameter(one, depth) for name, one in value.items()}
+        return {
+            name: _parameter(one, depth, allowed) for name, one in value.items()
+        }
     if key in {"items", "additionalProperties"}:
-        return _parameter(value, depth)
+        return _parameter(value, depth, allowed)
     if key in {"oneOf", "anyOf"} and isinstance(value, list):
-        return [_parameter(one, depth) for one in value]
+        return [_parameter(one, depth, allowed) for one in value]
+    if key == "description" and isinstance(value, str):
+        return value[:_MAX_SCHEMA_DESCRIPTION_CHARS]
     return value
 
 
@@ -147,9 +266,9 @@ def _candidate_codes(
     return tuple(
         dict.fromkeys(
             (
-                *current,
                 *mentioned,
                 *candidates,
+                *current,
                 *_BASELINE_OPERATORS,
             )
         )
@@ -158,6 +277,42 @@ def _candidate_codes(
 
 def _payload_size(data: object) -> int:
     return len(json.dumps(data, ensure_ascii=False, separators=(",", ":")))
+
+
+def _detailed_entry(
+    spec: OperatorSpec, allowed: tuple[str, ...]
+) -> dict[str, object]:
+    flags = {
+        key: value
+        for key, value in (
+            ("fit_required", spec.fit_required),
+            ("serving_enabled", spec.serving_enabled),
+            ("serving_window_required", spec.serving_window_required),
+        )
+        if value is not None
+    }
+    return {
+        "description": spec.description[:85],
+        "inputs": [port.model_dump() for port in spec.inputs],
+        "outputs": [port.model_dump() for port in spec.outputs],
+        "config_schema": _parameter(spec.config_schema, allowed=allowed),
+        **flags,
+    }
+
+
+def _fit_detailed(
+    spec: OperatorSpec, remaining: int
+) -> tuple[dict[str, object], int] | None:
+    for allowed in (
+        _RICH_SCHEMA_FIELDS,
+        _COMPACT_SCHEMA_FIELDS,
+        _SCHEMA_FIELDS,
+    ):
+        detailed = _detailed_entry(spec, allowed)
+        extra = _payload_size(detailed) - 1
+        if extra <= remaining:
+            return detailed, extra
+    return None
 
 
 def prompt_catalog(
@@ -181,15 +336,10 @@ def prompt_catalog(
         spec = specs.get(code)
         if spec is None:
             continue
-        detailed = {
-            "description": spec.description[:85],
-            "inputs": [port.model_dump() for port in spec.inputs],
-            "outputs": [port.model_dump() for port in spec.outputs],
-            "config_schema": _parameter(spec.config_schema),
-        }
-        extra = _payload_size(detailed) - 1
-        if size + extra > max_chars:
+        fitted = _fit_detailed(spec, max_chars - size)
+        if fitted is None:
             continue
+        detailed, extra = fitted
         entries[code].update(detailed)
         size += extra
         detailed_count += 1
