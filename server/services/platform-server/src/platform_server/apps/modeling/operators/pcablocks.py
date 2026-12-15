@@ -9,6 +9,7 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from platform_server.apps.modeling.operators.reporting import (
+    MAX_EXPLAINED,
     MAX_LOADING_WIDTH,
     MAX_LOADINGS,
     NOTE_HINT,
@@ -125,7 +126,7 @@ def _pca_structure(run: PcaRun) -> ReportBlock:
     extra: dict[str, Any] = {
         "loading_rows": rows,
         "loading_columns": columns,
-        "cumulative": _rounded(_running(run.explained)),
+        "cumulative": _rounded(_running(run.explained[:MAX_EXPLAINED])),
         "is_loadings_cut": is_cut,
     }
     cut = CUT_NOTE.format(rows=len(rows), columns=len(columns))

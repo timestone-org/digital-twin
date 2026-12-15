@@ -30,9 +30,11 @@ from platform_server.apps.modeling.operators.hvac_source import (
 )
 from platform_server.apps.modeling.operators.registry import register_operator
 from platform_server.apps.modeling.operators.reporting import (
+    NOTE_ALERT,
     BlockAt,
     ReportBlock,
     RowCounts,
+    annotated,
     rows_block,
 )
 
@@ -176,14 +178,21 @@ class HvacEventFilter(HvacFrameOutput):
         if self.result_frame is None:
             return ()
         counts = RowCounts(
-            before=self.input_count, after=self.result_frame.row_count
+            before=self.input_count,
+            after=self.result_frame.row_count,
+            dropped=max(0, self.input_count - self.result_frame.row_count),
         )
-        return (
-            rows_block(
-                BlockAt(zone="step", title="开机训练样本筛选", port="frame"),
-                counts,
-            ),
+        block = rows_block(
+            BlockAt(zone="step", title="开机训练样本筛选", port="frame"),
+            counts,
         )
+        if self.result_frame.provenance.is_truncated:
+            block = annotated(
+                block,
+                NOTE_ALERT,
+                ["符合条件的事件超过最大样本行数上限，仅保留最近的样本"],
+            )
+        return (block,)
 
 
 def _qualified(

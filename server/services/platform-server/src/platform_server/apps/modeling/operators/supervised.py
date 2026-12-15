@@ -52,7 +52,9 @@ from platform_server.apps.modeling.operators.supervised_estimators import (
 )
 from platform_server.apps.modeling.operators.supervised_report import (
     SupervisedRun,
+    extract_importances,
     supervised_blocks,
+    train_class_counts,
 )
 
 MAX_TRAIN_ROWS = 100_000
@@ -110,7 +112,7 @@ class SupervisedModel(OperatorBase):
         self._fit(train, truth)
         predicted = self.predict_rows(test)
         scored = self._scored(train, test, target, predicted)
-        self._seen = self._run_details(train, test_truth, predicted)
+        self._seen = self._run_details(train, truth, test_truth, predicted)
         return {
             "model": ModelPayload(
                 algo=self.CODE,
@@ -199,13 +201,23 @@ class SupervisedModel(OperatorBase):
         return () if self._seen is None else supervised_blocks(self._seen)
 
     def _run_details(
-        self, train: Frame, truth: list[float], predicted: list[float]
+        self,
+        train: Frame,
+        train_truth: list[float],
+        truth: list[float],
+        predicted: list[float],
     ) -> SupervisedRun:
         config = self._settings
         names = (
             CLASSIFICATION_LABELS
             if self._is_classification
             else REGRESSION_LABELS
+        )
+        train_predicted = self.predict_rows(train)
+        importances, label = (
+            extract_importances(self._estimator.estimator, self._keys)
+            if self._estimator is not None
+            else ((), "")
         )
         return SupervisedRun(
             algorithm_name=names[config.algorithm],
@@ -218,6 +230,15 @@ class SupervisedModel(OperatorBase):
             and config.algorithm in SCALED_ALGORITHMS,
             notices=() if self._estimator is None else self._estimator.notices,
             class_count=len(self._classes),
+            train_truth=tuple(train_truth),
+            train_predicted=tuple(train_predicted),
+            importances=importances,
+            importance_label=label,
+            class_counts=(
+                train_class_counts(train_truth)
+                if self._is_classification
+                else ()
+            ),
         )
 
     def trained_estimator(self) -> object | None:

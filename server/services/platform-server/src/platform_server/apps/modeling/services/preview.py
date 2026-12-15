@@ -254,7 +254,10 @@ def _stripped(preview: dict[str, Any]) -> dict[str, Any]:
         for key, value in preview.items()
         if key not in {"head", "index_head", "pairs", "fitted"}
     }
-    kept["rows_truncated"] = True
+    if "head" in preview or "index_head" in preview:
+        kept["rows_truncated"] = True
+    if "pairs" in preview:
+        kept["pairs_truncated"] = True
     return kept
 
 

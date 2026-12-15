@@ -253,10 +253,9 @@ class FeatureImportance(OperatorBase):
     def _importances(
         self, model: OperatorBase, payload: ModelPayload, test: Frame
     ) -> Importances:
-        """逐列算一遍重要性，按它降序排好。
-
-        Args: model, payload, test。
-        """
+        """逐列算一遍重要性，按它降序排好。Args: model, payload, test。"""
+        if test.row_count == 0:
+            raise OperatorError("测试集为空，无法计算特征重要性")
         config = self._config
         target = _target_values(test, _supervised_target(payload))
         probe = _Probe(

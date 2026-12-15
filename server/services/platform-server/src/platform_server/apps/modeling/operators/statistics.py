@@ -24,6 +24,25 @@ from platform_server.apps.modeling.operators.frame import (
     numbers_of,
 )
 from platform_server.apps.modeling.operators.registry import register_operator
+from platform_server.apps.modeling.operators.reporting import (
+    MAX_FIT_COLUMNS,
+    MAX_LOADINGS,
+    NOTE_HINT,
+    TIER_LARGE,
+    TIER_SMALL,
+    BlockAt,
+    ColumnChange,
+    ModelStructure,
+    ReportBlock,
+    RowCounts,
+    Scale,
+    annotated,
+    breakdown_block,
+    columns_block,
+    fits_block,
+    rows_block,
+    structure_block,
+)
 from platform_server.apps.modeling.operators.tabular import (
     FrameOperator,
     appended,
@@ -44,6 +63,7 @@ DESCRIBE_KEYS = (
 )
 CORRELATION_KEYS = ("left_column", "right_column", "correlation", "pairs")
 MAX_CORRELATION_COLUMNS = 32
+MIN_MATRIX_COLUMNS = 2
 DEFAULT_BOUNDARIES = (0.0, 10.0, 100.0)
 
 
@@ -98,6 +118,50 @@ class DescribeStats(FrameOperator):
     ) -> ColumnsByPort:
         del config, inputs
         return {"frame": DESCRIBE_KEYS}
+
+    def report(self) -> tuple[ReportBlock, ...]:
+        """每列生成一行描述统计，不计入丢弃行，并直接附逐列统计表。"""
+        frames = self.io_frames()
+        if frames is None:
+            return ()
+        before, after = frames
+        config = DescribeStatsConfig.model_validate(self.config.model_dump())
+        rows = annotated(
+            rows_block(
+                BlockAt(zone="step", title="描述统计规模", port="frame"),
+                RowCounts(
+                    before=before.row_count, after=after.row_count, dropped=0
+                ),
+            ),
+            NOTE_HINT,
+            [f"对 {before.row_count} 行数据统计了 {after.row_count} 个数值列"],
+        )
+        cols = columns_block(
+            BlockAt(zone="step", title="输出列", port="frame"),
+            ColumnChange(
+                added=tuple(
+                    key for key in after.keys if key not in before.keys
+                ),
+                removed=tuple(
+                    key for key in before.keys if key not in after.keys
+                ),
+                kept=len(after.columns),
+                reason=self.DESCRIPTION,
+            ),
+        )
+        table = fits_block(
+            BlockAt(
+                zone="table",
+                title="数值列描述统计表",
+                port="frame",
+                tier=TIER_SMALL,
+            ),
+            method=config.ddof,
+            train_rows=before.row_count,
+            total_rows=before.row_count,
+            by_column=_describe_fit_rows(after),
+        )
+        return (rows, cols, table)
 
 
 def _describe(
@@ -213,6 +277,47 @@ class Correlation(FrameOperator):
     ) -> ColumnsByPort:
         del config, inputs
         return {"frame": CORRELATION_KEYS}
+
+    def report(self) -> tuple[ReportBlock, ...]:
+        """输出成对相关统计与矩阵图，不受 200 行预览截断影响。"""
+        frames = self.io_frames()
+        if frames is None:
+            return ()
+        before, after = frames
+        rows = annotated(
+            rows_block(
+                BlockAt(zone="step", title="相关分析规模", port="frame"),
+                RowCounts(
+                    before=before.row_count, after=after.row_count, dropped=0
+                ),
+            ),
+            NOTE_HINT,
+            [
+                f"基于 {before.row_count} 行观测生成 "
+                f"{after.row_count} 组成对相关结果"
+            ],
+        )
+        cols = columns_block(
+            BlockAt(zone="step", title="输出列", port="frame"),
+            ColumnChange(
+                added=tuple(
+                    key for key in after.keys if key not in before.keys
+                ),
+                removed=tuple(
+                    key for key in before.keys if key not in after.keys
+                ),
+                kept=len(after.columns),
+                reason=self.DESCRIPTION,
+            ),
+        )
+        blocks: list[ReportBlock] = [rows, cols]
+        matrix_block = _correlation_matrix_block(after)
+        if matrix_block is not None:
+            blocks.append(matrix_block)
+        top_block = _correlation_top_block(after)
+        if top_block is not None:
+            blocks.append(top_block)
+        return tuple(blocks)
 
 
 def _correlation_pair(
@@ -368,3 +473,96 @@ class Binning(FrameOperator):
                 )
             )
         }
+
+
+def _describe_fit_rows(after: Frame) -> list[dict[str, object]]:
+    """把描述统计输出帧转成标准 fits 表项；Args: after。"""
+    rows: list[dict[str, object]] = []
+    for row in after.rows[:MAX_FIT_COLUMNS]:
+        key = str(row[0]) if row[0] is not None else ""
+        count = float(row[1]) if isinstance(row[1], (int, float)) else 0.0
+        missing = float(row[2]) if isinstance(row[2], (int, float)) else 0.0
+        total = count + missing
+        params: dict[str, object] = {
+            "fit_rows": int(count),
+            "null_ratio_before": (
+                0.0 if total <= 0 else round(missing / total, 4)
+            ),
+            "mean": row[3],
+            "sd": row[4],
+            "low": row[5],
+            "q1": row[6],
+            "before_p50": row[7],
+            "q3": row[8],
+            "high": row[9],
+        }
+        rows.append({"key": key, "params": params})
+    return rows
+
+
+def _correlation_matrix_block(after: Frame) -> ReportBlock | None:
+    """用载荷热力块直接呈现相关矩阵（最多 20×20）；Args: after。"""
+    columns: list[str] = []
+    lookup: dict[tuple[str, str], float] = {}
+    for row in after.rows:
+        left, right = str(row[0]), str(row[1])
+        if left not in columns:
+            columns.append(left)
+        if right not in columns:
+            columns.append(right)
+        value = row[2]
+        if isinstance(value, (int, float)) and math.isfinite(value):
+            rounded = round(float(value), 4)
+            lookup[(left, right)] = rounded
+            lookup[(right, left)] = rounded
+    shown = columns[:MAX_LOADINGS]
+    if len(shown) < MIN_MATRIX_COLUMNS:
+        return None
+    matrix = [[lookup.get((r, c), 0.0) for c in shown] for r in shown]
+    block = structure_block(
+        BlockAt(
+            zone="charts",
+            title="相关系数矩阵",
+            port="frame",
+            tier=TIER_LARGE,
+            is_primary=True,
+        ),
+        ModelStructure(loadings=matrix),
+    )
+    payload = {
+        **block.payload,
+        "loading_rows": shown,
+        "loading_columns": shown,
+        "is_loadings_cut": len(columns) > len(shown),
+    }
+    return replace(block, payload=payload)
+
+
+def _correlation_top_block(after: Frame) -> ReportBlock | None:
+    """按绝对相关度列出前 20 组非对角特征对；Args: after。"""
+    pairs: list[tuple[float, str, float]] = []
+    for row in after.rows:
+        left, right, value = str(row[0]), str(row[1]), row[2]
+        if (
+            left == right
+            or not isinstance(value, (int, float))
+            or not math.isfinite(value)
+        ):
+            continue
+        pairs.append(
+            (abs(float(value)), f"{left} × {right}", round(float(value), 4))
+        )
+    if not pairs:
+        return None
+    pairs.sort(key=lambda item: item[0], reverse=True)
+    return breakdown_block(
+        BlockAt(
+            zone="charts",
+            title="强相关特征对排行",
+            port="frame",
+            tier=TIER_SMALL,
+            is_primary=False,
+        ),
+        Scale(label="按相关系数绝对值降序排列（相关不代表因果）"),
+        [{"name": name, "value": value} for _, name, value in pairs[:20]],
+    )

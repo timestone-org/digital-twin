@@ -129,7 +129,11 @@ class SplitDatasetConfig(OperatorConfig):
     )
     test_ratio: float = Field(default=0.2, gt=0.0, lt=1.0, title="测试集比例")
     random_state: int = Field(
-        default=42, ge=0, title="随机种子", description="仅随机划分时生效"
+        default=42,
+        ge=0,
+        title="随机种子",
+        description="仅随机划分时生效",
+        json_schema_extra={"x-dt-visible-when": {"method": ["random"]}},
     )
     min_test_rows: int = Field(
         default=1,

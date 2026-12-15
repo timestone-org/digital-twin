@@ -7,6 +7,8 @@ from typing import Protocol, cast
 import numpy as np
 
 from platform_server.apps.modeling.operators.reporting import (
+    NOTE_ALERT,
+    NOTE_HINT,
     BlockAt,
     ReportBlock,
     RowCounts,
@@ -140,20 +142,24 @@ def cluster_report(
         ),
         items,
     )
-    notes = [
+    hints = [
         "批量探索分析，不产出可发布的单行模型；跨运行的相同簇号不代表相同群体",
         f"标签保存在「{output}」；轮廓系数排除噪声，并在固定种子的最多{summary.silhouette_rows}行上计算",
     ]
+    alerts: list[str] = []
     if summary.silhouette is None:
-        notes.append("当前样本不足两簇、全部为噪声或指标无定义，轮廓系数留空")
+        alerts.append("当前样本不足两簇、全部为噪声或指标无定义，轮廓系数留空")
     if summary.warning_count:
-        notes.append(
+        alerts.append(
             "算法提示收敛或数据退化问题，请核对实际簇数并调整样本与参数"
         )
+    noted = annotated(distribution, NOTE_HINT, hints)
+    if alerts:
+        noted = annotated(noted, NOTE_ALERT, alerts)
     return (
         rows_block(
             BlockAt(zone="step", title="本批次聚类行数", port="frame"),
             RowCounts(before=count, after=count),
         ),
-        annotated(distribution, "alert", notes),
+        noted,
     )

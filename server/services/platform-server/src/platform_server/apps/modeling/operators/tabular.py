@@ -57,8 +57,13 @@ class FrameOperator(OperatorBase):
                 check_capacity(value.row_count, value.columns)
         result = self.transform(inputs)
         check_capacity(result.row_count, result.columns)
-        self._before = next(
-            value for value in inputs.values() if isinstance(value, Frame)
+        left = inputs.get("left")
+        self._before = (
+            left
+            if isinstance(left, Frame)
+            else next(
+                value for value in inputs.values() if isinstance(value, Frame)
+            )
         )
         self._after = result
         return {"frame": result}
@@ -78,10 +83,17 @@ class FrameOperator(OperatorBase):
             raise OperatorError("没有可处理的非目标数值列")
         return selected_keys(frame, keys, is_numeric=True)
 
+    def io_frames(self) -> tuple[Frame, Frame] | None:
+        """返回本次执行记录的主输入与输出帧。"""
+        if self._before is None or self._after is None:
+            return None
+        return self._before, self._after
+
     def report(self) -> tuple[ReportBlock, ...]:
-        before, after = self._before, self._after
-        if before is None or after is None:
+        frames = self.io_frames()
+        if frames is None:
             return ()
+        before, after = frames
         return (
             rows_block(
                 BlockAt(zone="step", title=f"{self.NAME}的行数", port="frame"),
