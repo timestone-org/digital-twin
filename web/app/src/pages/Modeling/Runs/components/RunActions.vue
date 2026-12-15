@@ -9,6 +9,7 @@ const props = defineProps<{ run: ModelingRunSummary; canPublish: boolean }>()
 const emit = defineEmits<{
   detail: [run: ModelingRunSummary]
   publish: [run: ModelingRunSummary]
+  cancel: [run: ModelingRunSummary]
   remove: [run: ModelingRunSummary]
 }>()
 const auth = useAuthStore()
@@ -28,6 +29,16 @@ const items = computed<readonly DtMenuItem[]>(() => {
       disabled: disabled.value,
     })
   }
+  const isActive = ['pending', 'running'].includes(props.run.status)
+  if (isActive && auth.can([PERMISSION_CODES.modelingRun])) {
+    actions.push({
+      value: 'cancel',
+      label: '取消训练',
+      icon: 'power-off',
+      danger: true,
+      disabled: disabled.value,
+    })
+  }
   const isTerminal = ['succeeded', 'failed', 'cancelled'].includes(
     props.run.status,
   )
@@ -44,6 +55,7 @@ const items = computed<readonly DtMenuItem[]>(() => {
 })
 function select(item: DtMenuItem): void {
   if (item.value === 'publish') emit('publish', props.run)
+  if (item.value === 'cancel') emit('cancel', props.run)
   if (item.value === 'remove') emit('remove', props.run)
 }
 </script>

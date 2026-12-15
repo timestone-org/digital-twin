@@ -3,6 +3,7 @@ import type { ModelingRunSummary } from '@dt/contracts'
 import { useConfirm, useToast } from '@dt/ui'
 import { onBeforeUnmount, ref } from 'vue'
 import type { Ref } from 'vue'
+import { cancelModelingRun } from '@/api/modeling'
 import { deleteModelingRun, deployModelingRun } from '@/api/modelingWorkflow'
 import { describeError } from '@/composables/useAsyncList'
 import { BizError } from '@/api/client'
@@ -68,6 +69,23 @@ async function remove(
     if (!state.isDisposed()) state.busyId.value = ''
   }
 }
+async function cancel(
+  row: ModelingRunSummary,
+  state: ActionState,
+): Promise<void> {
+  if (state.busyId.value || state.isDisposed()) return
+  state.busyId.value = row.id
+  try {
+    await cancelModelingRun(row.id)
+    if (state.isDisposed()) return
+    state.toast.info('已提交取消请求，当前步骤完成后停止训练。')
+    state.onDone()
+  } catch (caught) {
+    if (!state.isDisposed()) state.toast.error(describeError(caught))
+  } finally {
+    if (!state.isDisposed()) state.busyId.value = ''
+  }
+}
 export function useRunOps(onDone: () => void) {
   let isDisposed = false
   onBeforeUnmount(() => {
@@ -84,6 +102,7 @@ export function useRunOps(onDone: () => void) {
   return {
     busyId: state.busyId,
     publish: (runId: string) => publish(runId, state),
+    cancel: (row: ModelingRunSummary) => cancel(row, state),
     remove: (row: ModelingRunSummary) => remove(row, state),
   }
 }

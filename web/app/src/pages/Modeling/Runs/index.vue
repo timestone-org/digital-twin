@@ -51,6 +51,7 @@ const statusOptions: { value: ModelingRunStatus | ''; label: string }[] = [
   { value: 'cancelled', label: '已取消' },
 ]
 const SIZE_OPTIONS = [20, 50, 100, 200]
+const ACTIVE_POLL_MS = 5000
 const pipelineRead = useRacedFetch()
 const view = useViewMode('modeling-runs')
 const runs = useCursorPages<ModelingRunSummary, string>(
@@ -137,10 +138,32 @@ async function publishRun(row: ModelingRunSummary): Promise<void> {
   if (!canWriteRun.value) return
   await ops.publish(row.id)
 }
+async function cancelRun(row: ModelingRunSummary): Promise<void> {
+  if (!canWriteRun.value) return
+  await ops.cancel(row)
+}
 async function removeRun(row: ModelingRunSummary): Promise<void> {
   if (!canWriteRun.value) return
   await ops.remove(row)
 }
+const hasActiveRuns = computed(() =>
+  runs.items.value.some((row) =>
+    ['pending', 'running', 'cancelling'].includes(row.status),
+  ),
+)
+let pollTimer: ReturnType<typeof setInterval> | null = null
+function stopActivePolling(): void {
+  if (pollTimer === null) return
+  clearInterval(pollTimer)
+  pollTimer = null
+}
+watch(hasActiveRuns, (isActive) => {
+  stopActivePolling()
+  if (!isActive) return
+  pollTimer = setInterval(() => {
+    if (!runs.loading.value && ops.busyId.value === '') void runs.refresh()
+  }, ACTIVE_POLL_MS)
+})
 watch(
   () => route.query['pipeline_id'],
   (value) => {
@@ -158,6 +181,7 @@ onMounted(() => {
   void runs.reload()
 })
 onBeforeUnmount(() => {
+  stopActivePolling()
   pipelineRead.cancel()
   runs.cancel()
 })
@@ -220,6 +244,7 @@ onBeforeUnmount(() => {
         @retry="void runs.refresh()"
         @detail="viewingRun = $event"
         @publish="void publishRun($event)"
+        @cancel="void cancelRun($event)"
         @remove="void removeRun($event)"
       >
         <template #toolbar>
