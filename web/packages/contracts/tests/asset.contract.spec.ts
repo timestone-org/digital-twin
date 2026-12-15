@@ -11,11 +11,14 @@ import {
   assetObjectKey,
   assetRef,
   assetUrl,
+  modelEffectObjectKey,
+  modelEffectUrl,
   parseAssetRef,
   modelVariantUrl,
 } from '../src/asset'
 
 const ID = '0192f0aa-0000-7000-8000-000000000001'
+const EFFECT_ID = '0192f0aa-0000-7000-8000-000000000002'
 
 describe('素材引用', () => {
   it('构造与解析是一对', () => {
@@ -83,4 +86,18 @@ it('原件和各压缩档都按稳定引用解析当前内容版本', () => {
     )
   }
   expect(modelVariantUrl('/oss/', 'invalid', 'high')).toBe('')
+})
+
+it('模型特效对象键与取回地址按固定前缀拼出并校验引用与特效 id', () => {
+  expect(modelEffectObjectKey(ID, EFFECT_ID)).toBe(
+    `models/${ID}/effects/${EFFECT_ID}.json`,
+  )
+  expect(modelEffectUrl('/oss/', assetRef(ID), EFFECT_ID)).toBe(
+    `/oss/models/${ID}/effects/${EFFECT_ID}.json`,
+  )
+  expect(modelEffectUrl('/oss', assetRef(ID), ` ${EFFECT_ID} `)).toBe(
+    `/oss/models/${ID}/effects/${EFFECT_ID}.json`,
+  )
+  expect(modelEffectUrl('/oss/', 'invalid', EFFECT_ID)).toBe('')
+  expect(modelEffectUrl('/oss/', assetRef(ID), 'not-a-uuid')).toBe('')
 })

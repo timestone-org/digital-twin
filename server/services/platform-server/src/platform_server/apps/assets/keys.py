@@ -121,3 +121,13 @@ def revision_key(
 def replacement_key(asset_id: uuid.UUID, upload_id: uuid.UUID) -> str:
     """绑定目标素材的私有替换暂存键。Args: asset_id, upload_id。"""
     return f"staging/replacements/{asset_id}/{upload_id}"
+
+
+def model_effect_key(asset_id: uuid.UUID, effect_id: uuid.UUID) -> str:
+    """挂在模型前缀下的声明式特效包对象键。
+
+    ⚠ 落在 `models/{asset_id}/` 下：公开分享大屏可直接读取，
+    且删模型时随整前缀一并清理。
+    Args: asset_id, effect_id。
+    """
+    return f"{model_prefix(asset_id)}effects/{effect_id}.json"

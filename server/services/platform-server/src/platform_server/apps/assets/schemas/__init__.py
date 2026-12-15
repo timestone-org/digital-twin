@@ -9,6 +9,19 @@ from platform_server.apps.assets.schemas.asset import (
     PresignUploadIn,
     UploadTicketOut,
 )
+from platform_server.apps.assets.schemas.effect import (
+    ModelEffectCameraPresetOut,
+    ModelEffectCreateIn,
+    ModelEffectDefinitionIn,
+    ModelEffectLayerOut,
+    ModelEffectManifestOut,
+    ModelEffectOption,
+    ModelEffectOut,
+    ModelEffectScenarioOut,
+    ModelEffectThemeOut,
+    ModelEffectUpdateIn,
+    ModelEffectVariableOut,
+)
 
 __all__ = [
     "AssetKindOut",
@@ -16,6 +29,17 @@ __all__ = [
     "AssetUpdateIn",
     "AssetVariantOut",
     "FinalizeUploadIn",
+    "ModelEffectCameraPresetOut",
+    "ModelEffectCreateIn",
+    "ModelEffectDefinitionIn",
+    "ModelEffectLayerOut",
+    "ModelEffectManifestOut",
+    "ModelEffectOption",
+    "ModelEffectOut",
+    "ModelEffectScenarioOut",
+    "ModelEffectThemeOut",
+    "ModelEffectUpdateIn",
+    "ModelEffectVariableOut",
     "PresignUploadIn",
     "UploadTicketOut",
 ]

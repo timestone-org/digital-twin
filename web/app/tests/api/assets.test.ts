@@ -10,6 +10,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import * as assets from '@/api/assets'
+import { toModelEffect } from '@/api/assetsWire'
 import * as client from '@/api/client'
 import * as upload from '@/api/upload'
 
@@ -256,5 +257,131 @@ describe('clampAssetName', () => {
   it('按字符而不是 UTF-16 单元数', () => {
     const clamped = assets.clampAssetName(`${'😀'.repeat(200)}.svg`)
     expect(Array.from(clamped)).toHaveLength(assets.ASSET_NAME_MAX_LEN)
+  })
+})
+
+const EFFECT_WIRE = {
+  id: 'e1',
+  asset_id: 'a1',
+  name: 'AHU 特效',
+  description: '',
+  schema_version: 1,
+  size_bytes: 120,
+  checksum: 'c1',
+  manifest: {},
+  created_at: '2026-12-15T00:00:00Z',
+  updated_at: '2026-12-15T00:00:00Z',
+  created_by: 'admin',
+}
+
+describe('模型特效接口路径与前缀', () => {
+  it('列、传、改、删全部打在 platform 前缀的 /assets/{id}/effects 上', async () => {
+    const controller = new AbortController()
+    requestData.mockResolvedValueOnce([EFFECT_WIRE])
+    const list = await assets.listModelEffects('a1', controller.signal)
+    expect(list).toHaveLength(1)
+    expect(lastCall(requestData)).toEqual([
+      '/assets/a1/effects',
+      { baseUrl: PLATFORM_PREFIX, signal: controller.signal },
+    ])
+
+    requestData.mockResolvedValueOnce([EFFECT_WIRE])
+    await assets.listModelEffects('a1')
+    expect(lastCall(requestData)).toEqual([
+      '/assets/a1/effects',
+      { baseUrl: PLATFORM_PREFIX },
+    ])
+
+    requestData.mockResolvedValueOnce(EFFECT_WIRE)
+    await assets.createModelEffect('a1', {
+      name: 'AHU 特效',
+      definition: { schemaVersion: 1 },
+    })
+    expect(lastCall(requestData)).toEqual([
+      '/assets/a1/effects',
+      {
+        baseUrl: PLATFORM_PREFIX,
+        method: 'POST',
+        body: { name: 'AHU 特效', definition: { schemaVersion: 1 } },
+      },
+    ])
+
+    requestData.mockResolvedValueOnce(EFFECT_WIRE)
+    await assets.updateModelEffect('a1', 'e1', { name: '新名' })
+    expect(lastCall(requestData)).toEqual([
+      '/assets/a1/effects/e1',
+      {
+        baseUrl: PLATFORM_PREFIX,
+        method: 'PATCH',
+        body: { name: '新名' },
+      },
+    ])
+
+    await assets.deleteModelEffect('a1', 'e1')
+    expect(lastCall(request)).toEqual([
+      '/assets/a1/effects/e1',
+      { baseUrl: PLATFORM_PREFIX, method: 'DELETE' },
+    ])
+  })
+
+  it('toModelEffect 对枚举、图层、视点、工况与非法清单安全窄化', () => {
+    expect(() => toModelEffect(null)).toThrow(/模型特效数据格式不对/)
+    const empty = toModelEffect({
+      id: 'e0',
+      asset_id: 'a0',
+      name: '空清单',
+      description: '',
+      schema_version: 0,
+      size_bytes: 1,
+      checksum: '',
+      created_at: '',
+      updated_at: '',
+      created_by: '',
+      manifest: null,
+    })
+    expect(empty.schemaVersion).toBe(1)
+    expect(empty.manifest.variables).toEqual([])
+
+    const full = toModelEffect({
+      ...EFFECT_WIRE,
+      manifest: {
+        variables: [
+          null,
+          { key: '' },
+          {
+            key: 'modeEnum',
+            kind: 'enum',
+            default_value: 'auto',
+            options: [null, { value: '' }, { value: 'auto' }],
+          },
+          { key: 'flag', kind: 'boolean', default_value: null },
+        ],
+        themes: [null, { key: '' }, { key: 't1' }],
+        layers: [
+          null,
+          { key: '' },
+          { key: 'l1', kind: 'thermal' },
+          { key: 'l2', kind: 'mechanics' },
+          { key: 'l3', kind: 'holoFloor' },
+        ],
+        camera_presets: [null, { key: '' }, { key: 'c1', fov: 0 }],
+        scenarios: [
+          null,
+          { key: '' },
+          { key: 's1', preset_values: { ok: 1, bad: 'x' } },
+        ],
+      },
+    })
+    expect(full.manifest.variables.map((v) => v.key)).toEqual([
+      'modeEnum',
+      'flag',
+    ])
+    expect(full.manifest.layers.map((l) => l.kind)).toEqual([
+      'thermal',
+      'mechanics',
+      'holoFloor',
+    ])
+    expect(full.manifest.cameraPresets[0]?.fov).toBe(42)
+    expect(full.manifest.scenarios[0]?.presetValues).toEqual({ ok: 1 })
   })
 })

@@ -429,9 +429,10 @@ async def delete_asset(
         await store.delete_prefix(prefix)
     except ObjectStoreError as error:
         raise AssetStoreUnavailable("素材服务暂时不可用") from error
-    # 字节走的是整前缀，档行也要跟着删——留着的话下次同 id 复现时会读到一批
-    # 指向已经不存在的对象的「ready」
+    # 字节走的是整前缀，档行与特效行也要跟着删——留着的话下次同 id 复现时会读到
+    # 指向已经不存在的对象的记录
     await crud.asset_variant.remove_for_asset(session, asset_id)
+    await crud.asset_effect.remove_for_asset(session, asset_id)
     await crud.remove(session, asset_id)
 
 

@@ -85,6 +85,36 @@ export function modelVariantUrl(
 }
 
 /**
+ * 模型特效包的对象键。
+ * ⚠ 与服务端 `apps/assets/keys.py` 的 `model_effect_key` 逐字对齐。
+ * @param assetId 模型素材 id
+ * @param effectId 特效 id
+ */
+export function modelEffectObjectKey(
+  assetId: string,
+  effectId: string,
+): string {
+  return `models/${assetId}/effects/${effectId}.json`
+}
+
+/**
+ * 模型特效包的取回地址；引用或特效 id 不合法给空串。
+ * @param base 取回前缀，末尾带斜杠（例 `/oss/`）
+ * @param ref 落库的模型引用串 `asset:<uuid>`
+ * @param effectId 特效 id（UUID）
+ */
+export function modelEffectUrl(
+  base: string,
+  ref: string,
+  effectId: string,
+): string {
+  const assetId = parseAssetRef(ref)
+  const cleanEffectId = effectId.trim()
+  if (assetId === null || !UUID_RE.test(cleanEffectId)) return ''
+  return `${withSlash(base)}${modelEffectObjectKey(assetId, cleanEffectId)}`
+}
+
+/**
  * 引用串 → 可 fetch 的地址；引用不合法给空串。
  * @param base 取回前缀，末尾带斜杠（例 `/oss/`）
  * @param kind 素材类型

@@ -76,3 +76,19 @@ def test_every_kind_builds_the_same_object_key_on_both_sides(
 def test_the_frontend_covers_every_kind_the_backend_mints() -> None:
     # 前端少一类时，那一类素材在界面上取回的是一条 undefined 拼出来的地址
     assert set(frontend_keys()) == set(ASSET_KINDS)
+
+
+def test_model_effect_object_key_matches_on_both_sides() -> None:
+    effect_id = uuid.UUID("0192f0aa-0000-7000-8000-000000000002")
+    matched = re.search(
+        r"function modelEffectObjectKey\([^)]*\):"
+        r"\s*string\s*\{\s*return\s*`([^`]+)`",
+        frontend_source(),
+    )
+    assert matched is not None
+    rendered = (
+        matched.group(1)
+        .replace("${assetId}", str(SAMPLE_ID))
+        .replace("${effectId}", str(effect_id))
+    )
+    assert rendered == keys.model_effect_key(SAMPLE_ID, effect_id)

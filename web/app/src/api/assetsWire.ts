@@ -4,7 +4,20 @@
  * ⚠ 逐字段窄化，不写 `as`：后端与前端各改各的时，断言会让错形状一路流进界面，
  * 最后崩在某个深层组件里，而不是在这里说「形状不对」。
  */
-import type { AssetKind, DerivedModelVariant } from '@dt/contracts'
+import type {
+  AssetKind,
+  DerivedModelVariant,
+  ModelEffect,
+  ModelEffectCameraPreset,
+  ModelEffectLayer,
+  ModelEffectLayerKind,
+  ModelEffectManifest,
+  ModelEffectOption,
+  ModelEffectScenario,
+  ModelEffectTheme,
+  ModelEffectVarKind,
+  ModelEffectVariable,
+} from '@dt/contracts'
 import { ASSET_KINDS, DERIVED_MODEL_VARIANTS } from '@dt/contracts'
 
 import { TransportError } from './client'
@@ -98,6 +111,84 @@ export interface UploadTicketWire {
   url: string
   fields: Record<string, string>
   expires_seconds: number
+}
+
+/** 枚举型特效变量选项线形。 */
+export interface ModelEffectOptionWire {
+  value: string
+  label: string
+}
+
+/** 模型特效变量摘要线形。⚠ 键名与 OpenAPI `ModelEffectVariableOut` 对齐。 */
+export interface ModelEffectVariableWire {
+  key: string
+  label: string
+  unit: string
+  kind: string
+  default_value: number | boolean | string
+  min?: number | null
+  max?: number | null
+  step?: number | null
+  description?: string
+  options?: ModelEffectOptionWire[]
+}
+
+/** 模型特效主题摘要线形。 */
+export interface ModelEffectThemeWire {
+  key: string
+  label: string
+  swatch: string
+}
+
+/** 模型特效图层摘要线形。 */
+export interface ModelEffectLayerWire {
+  key: string
+  label: string
+  kind: string
+  default_enabled: boolean
+}
+
+/** 模型特效推荐视点线形。 */
+export interface ModelEffectCameraPresetWire {
+  key: string
+  label: string
+  position: [number, number, number]
+  target: [number, number, number]
+  fov: number
+}
+
+/** 模型特效自动工况摘要线形。 */
+export interface ModelEffectScenarioWire {
+  key: string
+  label: string
+  color: string
+  description?: string
+  preset_values?: Record<string, number>
+}
+
+/** 模型特效清单线形。⚠ 键名与 OpenAPI `ModelEffectManifestOut` 对齐。 */
+export interface ModelEffectManifestWire {
+  variables?: ModelEffectVariableWire[]
+  themes?: ModelEffectThemeWire[]
+  layers?: ModelEffectLayerWire[]
+  has_xray?: boolean
+  camera_presets?: ModelEffectCameraPresetWire[]
+  scenarios?: ModelEffectScenarioWire[]
+}
+
+/** 模型特效元信息线形。⚠ 键名与 OpenAPI `ModelEffectOut` 对齐。 */
+export interface ModelEffectWire {
+  id: string
+  asset_id: string
+  name: string
+  description: string
+  schema_version: number
+  size_bytes: number
+  checksum: string
+  manifest: ModelEffectManifestWire
+  created_at: string
+  updated_at: string
+  created_by: string
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -196,5 +287,179 @@ export function toUploadTicket(raw: unknown): UploadTicket {
         )
       : {},
     expiresSeconds: count(raw.expires_seconds),
+  }
+}
+
+function toVec3(raw: unknown): [number, number, number] {
+  if (!Array.isArray(raw) || raw.length < 3) return [0, 0, 0]
+  return [count(raw[0]), count(raw[1]), count(raw[2])]
+}
+
+function toVarKind(raw: unknown): ModelEffectVarKind {
+  return raw === 'boolean' || raw === 'enum' ? raw : 'number'
+}
+
+function toLayerKind(raw: unknown): ModelEffectLayerKind {
+  if (raw === 'thermal' || raw === 'mechanics' || raw === 'holoFloor')
+    return raw
+  return 'airflow'
+}
+
+function toEffectOption(raw: unknown): ModelEffectOption | null {
+  if (!isRecord(raw)) return null
+  const value = text(raw.value)
+  if (value === '') return null
+  return { value, label: text(raw.label) || value }
+}
+
+function toDefaultValue(raw: unknown): number | boolean | string {
+  if (
+    typeof raw === 'boolean' ||
+    typeof raw === 'number' ||
+    typeof raw === 'string'
+  ) {
+    return raw
+  }
+  return 0
+}
+
+function toOptNumber(raw: unknown): number | null {
+  return typeof raw === 'number' ? raw : null
+}
+
+function toEffectVariable(raw: unknown): ModelEffectVariable | null {
+  if (!isRecord(raw)) return null
+  const key = text(raw.key)
+  if (key === '') return null
+  return {
+    key,
+    label: text(raw.label) || key,
+    unit: text(raw.unit),
+    kind: toVarKind(raw.kind),
+    defaultValue: toDefaultValue(raw.default_value),
+    min: toOptNumber(raw.min),
+    max: toOptNumber(raw.max),
+    step: toOptNumber(raw.step),
+    description: text(raw.description),
+    options: Array.isArray(raw.options)
+      ? raw.options
+          .map(toEffectOption)
+          .filter((item): item is ModelEffectOption => item !== null)
+      : [],
+  }
+}
+
+function toEffectTheme(raw: unknown): ModelEffectTheme | null {
+  if (!isRecord(raw)) return null
+  const key = text(raw.key)
+  if (key === '') return null
+  return {
+    key,
+    label: text(raw.label) || key,
+    swatch: text(raw.swatch) || '#00d2ff',
+  }
+}
+
+function toEffectLayer(raw: unknown): ModelEffectLayer | null {
+  if (!isRecord(raw)) return null
+  const key = text(raw.key)
+  if (key === '') return null
+  return {
+    key,
+    label: text(raw.label) || key,
+    kind: toLayerKind(raw.kind),
+    defaultEnabled: raw.default_enabled !== false,
+  }
+}
+
+function toEffectCameraPreset(raw: unknown): ModelEffectCameraPreset | null {
+  if (!isRecord(raw)) return null
+  const key = text(raw.key)
+  if (key === '') return null
+  return {
+    key,
+    label: text(raw.label) || key,
+    position: toVec3(raw.position),
+    target: toVec3(raw.target),
+    fov: count(raw.fov) || 42,
+  }
+}
+
+function toEffectScenario(raw: unknown): ModelEffectScenario | null {
+  if (!isRecord(raw)) return null
+  const key = text(raw.key)
+  if (key === '') return null
+  const rawPresets = raw.preset_values
+  const presetValues: Record<string, number> = {}
+  if (isRecord(rawPresets)) {
+    for (const [k, v] of Object.entries(rawPresets)) {
+      if (typeof v === 'number' && Number.isFinite(v)) presetValues[k] = v
+    }
+  }
+  return {
+    key,
+    label: text(raw.label) || key,
+    color: text(raw.color) || '#00e5ff',
+    description: text(raw.description),
+    presetValues,
+  }
+}
+
+function toEffectManifest(raw: unknown): ModelEffectManifest {
+  if (!isRecord(raw)) {
+    return {
+      variables: [],
+      themes: [],
+      layers: [],
+      hasXray: false,
+      cameraPresets: [],
+      scenarios: [],
+    }
+  }
+  return {
+    variables: Array.isArray(raw.variables)
+      ? raw.variables
+          .map(toEffectVariable)
+          .filter((item): item is ModelEffectVariable => item !== null)
+      : [],
+    themes: Array.isArray(raw.themes)
+      ? raw.themes
+          .map(toEffectTheme)
+          .filter((item): item is ModelEffectTheme => item !== null)
+      : [],
+    layers: Array.isArray(raw.layers)
+      ? raw.layers
+          .map(toEffectLayer)
+          .filter((item): item is ModelEffectLayer => item !== null)
+      : [],
+    hasXray: raw.has_xray === true,
+    cameraPresets: Array.isArray(raw.camera_presets)
+      ? raw.camera_presets
+          .map(toEffectCameraPreset)
+          .filter((item): item is ModelEffectCameraPreset => item !== null)
+      : [],
+    scenarios: Array.isArray(raw.scenarios)
+      ? raw.scenarios
+          .map(toEffectScenario)
+          .filter((item): item is ModelEffectScenario => item !== null)
+      : [],
+  }
+}
+
+/** 线形 → 模型特效载荷。 */
+export function toModelEffect(raw: unknown): ModelEffect {
+  if (!isRecord(raw)) throw new TransportError(0, '模型特效数据格式不对')
+  return {
+    id: text(raw.id),
+    assetId: text(raw.asset_id),
+    name: text(raw.name),
+    description: text(raw.description),
+    schemaVersion: count(raw.schema_version) || 1,
+    sizeBytes: count(raw.size_bytes),
+    checksum: text(raw.checksum),
+    manifest: toEffectManifest(raw.manifest),
+    createdAt: text(raw.created_at),
+    updatedAt: text(raw.updated_at),
+    createdBy: text(raw.created_by),
   }
 }

@@ -15,9 +15,23 @@ export {
   assetObjectKey,
   assetRef,
   assetUrl,
+  modelEffectObjectKey,
+  modelEffectUrl,
   modelVariantUrl,
   parseAssetRef,
 } from './asset'
+export type {
+  ModelEffect,
+  ModelEffectCameraPreset,
+  ModelEffectLayer,
+  ModelEffectLayerKind,
+  ModelEffectManifest,
+  ModelEffectOption,
+  ModelEffectScenario,
+  ModelEffectTheme,
+  ModelEffectVarKind,
+  ModelEffectVariable,
+} from './modelEffect'
 export type {
   AuthUser,
   EmbedAccessToken,

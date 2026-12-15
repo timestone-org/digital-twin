@@ -10,7 +10,7 @@
  * 拼出 `/api/v1/auth/api/v1/platform/...`——边缘照样有人接（auth-server），
  * 于是拿回来的是一个 403 的 HTML 页，前端只说得出「服务端响应格式异常」。
  */
-import type { AssetKind } from '@dt/contracts'
+import type { AssetKind, ModelEffect } from '@dt/contracts'
 
 import { PLATFORM_BASE_URL } from '@/config/app'
 import { request, requestData } from './client'
@@ -20,8 +20,14 @@ import type { RequestOptions } from './client'
 
 export type { UploadOptions, UploadProgress } from './upload'
 import type { Asset, AssetKindSpec, UploadTicket } from './assetsWire'
-import { toAsset, toAssetKindSpec, toUploadTicket } from './assetsWire'
+import {
+  toAsset,
+  toAssetKindSpec,
+  toModelEffect,
+  toUploadTicket,
+} from './assetsWire'
 
+export type { ModelEffect } from '@dt/contracts'
 export type {
   Asset,
   AssetKindSpec,
@@ -263,5 +269,102 @@ export async function replaceAssetFile(
         },
       }),
     ),
+  )
+}
+
+/** 特效文件大小上限（2 MiB），与服务端 `MAX_EFFECT_BYTES` 一致。 */
+export const MAX_MODEL_EFFECT_BYTES = 2 * 1024 * 1024
+
+function isJsonObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+/** 读取并预校验本地 `.effect.json` / `.json` 特效文件。 */
+export async function parseModelEffectFile(file: File): Promise<{
+  name: string
+  description: string
+  definition: Record<string, unknown>
+}> {
+  if (file.size <= 0) throw new Error('特效文件为空')
+  if (file.size > MAX_MODEL_EFFECT_BYTES)
+    throw new Error('特效文件超出 2 MiB 上限')
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(await file.text())
+  } catch {
+    throw new Error('无法解析 JSON，请检查特效文件格式')
+  }
+  if (!isJsonObject(parsed)) {
+    throw new Error('特效文件根节点必须是 JSON 对象')
+  }
+  if (parsed.schemaVersion !== 1) {
+    throw new Error('特效文件缺少或不支持 schemaVersion（当前支持版本 1）')
+  }
+  const rawName = typeof parsed.name === 'string' ? parsed.name.trim() : ''
+  const fallback = file.name.replace(/(\.effect)?\.json$/i, '').trim()
+  const rawDesc =
+    typeof parsed.description === 'string' ? parsed.description.trim() : ''
+  return {
+    name: clampAssetName(rawName || fallback || '模型特效'),
+    description: rawDesc,
+    definition: parsed,
+  }
+}
+
+/** 列出指定三维模型素材的全部特效包。 */
+export async function listModelEffects(
+  assetId: string,
+  signal?: AbortSignal,
+): Promise<ModelEffect[]> {
+  const rows = await requestData<unknown[]>(
+    `${ASSETS_PATH}/${assetId}/effects`,
+    onPlatform(signal === undefined ? {} : { signal }),
+  )
+  return rows.map(toModelEffect)
+}
+
+/** 上传一份新的模型特效包。 */
+export async function createModelEffect(
+  assetId: string,
+  payload: {
+    name: string
+    description?: string
+    definition: Record<string, unknown>
+  },
+): Promise<ModelEffect> {
+  return toModelEffect(
+    await requestData<unknown>(
+      `${ASSETS_PATH}/${assetId}/effects`,
+      onPlatform({ method: 'POST', body: payload }),
+    ),
+  )
+}
+
+/** 更新模型特效名称、说明或替换定义正文。 */
+export async function updateModelEffect(
+  assetId: string,
+  effectId: string,
+  payload: {
+    name?: string
+    description?: string
+    definition?: Record<string, unknown>
+  },
+): Promise<ModelEffect> {
+  return toModelEffect(
+    await requestData<unknown>(
+      `${ASSETS_PATH}/${assetId}/effects/${effectId}`,
+      onPlatform({ method: 'PATCH', body: payload }),
+    ),
+  )
+}
+
+/** 删除一份模型特效。 */
+export async function deleteModelEffect(
+  assetId: string,
+  effectId: string,
+): Promise<void> {
+  await request<null>(
+    `${ASSETS_PATH}/${assetId}/effects/${effectId}`,
+    onPlatform({ method: 'DELETE' }),
   )
 }
