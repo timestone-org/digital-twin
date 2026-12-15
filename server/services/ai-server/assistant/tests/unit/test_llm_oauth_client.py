@@ -17,6 +17,7 @@ from ai_server.apps.llm_providers.errors import (
     LlmLoginRejected,
     LlmLoginUpstreamUnavailable,
 )
+from ai_server.apps.llm_providers.services import oauth_client
 from ai_server.apps.llm_providers.services.oauth_client import (
     VERIFICATION_URI,
     DeviceCodeGrant,
@@ -376,3 +377,58 @@ async def test_a_garbled_deadline_falls_back_too() -> None:
     started = await client.start_device_code()
     assert started.expires_in_s > 0
     assert started.interval_s == 5
+
+
+async def test_poll_success_without_grant_fields_is_rejected() -> None:
+    client = _client(_replies((200, {"authorization_code": "only-code"})))
+    with pytest.raises(LlmLoginRejected, match="可用的授权"):
+        await client.poll_device_code(
+            device_auth_id="d", user_code="u", interval_s=5
+        )
+
+
+async def test_non_json_and_flat_error_bodies_fall_back_to_default_reason() -> (
+    None
+):
+    def non_json(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(400, text="plain error")
+
+    with pytest.raises(LlmLoginRejected, match="重新开始"):
+        await _client(httpx.MockTransport(non_json)).poll_device_code(
+            device_auth_id="d", user_code="u", interval_s=5
+        )
+
+    flat = _client(_replies((400, {"error": "flat-string"})))
+    with pytest.raises(LlmLoginRejected, match="重新开始"):
+        await flat.exchange_code(_grant())
+
+
+async def test_bundle_without_access_token_is_rejected() -> None:
+    client = _client(_replies((200, {"refresh_token": "rt-1"})))
+    with pytest.raises(LlmLoginRejected, match="可用的令牌"):
+        await client.exchange_code(_grant())
+
+
+async def test_corrupt_jwt_payload_does_not_fail_exchange(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def broken(_token: str) -> dict[str, Any]:
+        raise ValueError("bad jwt")
+
+    monkeypatch.setattr(oauth_client, "decode_jwt_claims", broken)
+    client = _client(
+        _replies(
+            (
+                200,
+                {
+                    "access_token": "at-1",
+                    "refresh_token": "rt-1",
+                    "expires_in": 3600,
+                    "id_token": "a.b.c",
+                },
+            )
+        )
+    )
+    bundle = await client.exchange_code(_grant())
+    assert bundle.account_id is None
+    assert bundle.plan_type is None
