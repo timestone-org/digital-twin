@@ -9,6 +9,7 @@ import asyncio
 from collections.abc import Callable
 from concurrent.futures import Executor, ProcessPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
+from dataclasses import dataclass
 from functools import partial
 
 from lib.logging import get_logger
@@ -21,68 +22,90 @@ from platform_server.apps.modeling.services.node_task import (
 _logger = get_logger("platform.modeling.run_pool")
 
 
+@dataclass
+class _WorkerSlot:
+    """单个可独立回收的子进程执行槽。"""
+
+    executor: Executor
+
+
 class NodePool:
-    """算子用的进程池，超时或子进程故障后换新。
+    """算子用的进程池，支持多槽并发，超时或子进程故障后仅换掉故障槽。
 
     ⚠ `ProcessPoolExecutor` 没有公开的「杀掉在跑任务」的口：cancel 只对还没
     开跑的生效，`shutdown(cancel_futures=True)` 也一样。超时被掐断的算子会
-    继续在子进程里烧 CPU，而单工池的下一个任务要排在它后面——僵尸拟合等于把
-    整个建模面堵死。唯一的出路是杀进程、换新池；`_processes` 是私有面，
-    算子无副作用，杀了没有半成品要收拾。
+    继续在子进程里烧 CPU。每个槽持有一份单工池，超时时只杀该槽不连累同池任务。
     """
 
-    def __init__(self, factory: Callable[[], Executor] | None = None) -> None:
+    def __init__(
+        self,
+        factory: Callable[[], Executor] | None = None,
+        *,
+        max_workers: int = 1,
+    ) -> None:
         self._factory = factory or (lambda: ProcessPoolExecutor(max_workers=1))
-        self._executor = self._factory()
-        self._slot = asyncio.Semaphore(1)
+        self._size = max(1, max_workers)
+        self._slots: list[_WorkerSlot] = [
+            _WorkerSlot(self._factory()) for _ in range(self._size)
+        ]
+        self._available: asyncio.Queue[_WorkerSlot] = asyncio.Queue()
+        for slot in self._slots:
+            self._available.put_nowait(slot)
 
     async def run[Result](
         self, job: Callable[[], Result], *, timeout_s: float | None = None
     ) -> Result:
-        """在独占执行槽运行纯计算，回收超时、被取消或发生故障的子进程。
+        """在独立执行槽运行纯计算，回收超时、被取消或发生故障的子进程。
 
-        ⚠ 时限在拿到槽之后才起算：训练与规则共用一个槽，排队不算这一步超时。
+        ⚠ 时限在拿到槽之后才起算，排队不算这一步超时。
         Args: job, timeout_s。
         """
-        async with self._slot:
-            deadline = asyncio.timeout(timeout_s)
-            try:
-                async with deadline:
-                    return await asyncio.get_running_loop().run_in_executor(
-                        self._executor, job
-                    )
-            except TimeoutError:
-                if deadline.expired():
-                    self.recycle()
-                raise
-            except (BrokenProcessPool, asyncio.CancelledError):
-                self.recycle()
-                raise
-            except OSError as error:
-                # Windows ctypes 可把原生访问冲突作为普通异常送回，进程仍存活。
-                if str(error).startswith("exception: access violation "):
-                    self.recycle()
-                    _logger.warning(
-                        "modeling_native_access_violation",
-                        "计算子进程发生原生内存访问冲突，已更换进程池",
-                        error=error,
-                    )
-                raise
+        slot = await self._available.get()
+        deadline = asyncio.timeout(timeout_s)
+        try:
+            async with deadline:
+                return await asyncio.get_running_loop().run_in_executor(
+                    slot.executor, job
+                )
+        except TimeoutError:
+            if deadline.expired():
+                self._recycle_slot(slot)
+            raise
+        except (BrokenProcessPool, asyncio.CancelledError):
+            self._recycle_slot(slot)
+            raise
+        except OSError as error:
+            # Windows ctypes 可把原生访问冲突作为普通异常送回，进程仍存活。
+            if str(error).startswith("exception: access violation "):
+                self._recycle_slot(slot)
+                _logger.warning(
+                    "modeling_native_access_violation",
+                    "计算子进程发生原生内存访问冲突，已更换进程池",
+                    error=error,
+                )
+            raise
+        finally:
+            self._available.put_nowait(slot)
 
     @property
     def executor(self) -> Executor:
-        """当前可用的执行器。"""
-        return self._executor
+        """当前主执行槽。"""
+        return self._slots[0].executor
 
     def recycle(self) -> None:
-        """杀掉旧池里的子进程并换新池。"""
-        old = self._executor
-        self._executor = self._factory()
-        self._terminate(old)
+        """杀掉旧池里的全部子进程并换新池。"""
+        for slot in self._slots:
+            self._recycle_slot(slot)
 
     def shutdown(self) -> None:
-        """进程收摊时释放当前池。"""
-        self._terminate(self._executor)
+        """进程收摊时释放全部槽。"""
+        for slot in self._slots:
+            self._terminate(slot.executor)
+
+    def _recycle_slot(self, slot: _WorkerSlot) -> None:
+        old = slot.executor
+        slot.executor = self._factory()
+        self._terminate(old)
 
     @staticmethod
     def _terminate(executor: Executor) -> None:
@@ -96,7 +119,7 @@ class NodePool:
 class PooledRunner:
     """把算子交给进程池跑，并给它一个时限。
 
-    ⚠ 掐断的只是**等待**，算子还在子进程里烧：所以超时后必须换池，否则单工池
+    ⚠ 掐断的只是**等待**，算子还在子进程里烧：所以超时后必须换槽，否则该槽
     被僵尸任务占着，下一个节点永远排不上。
     """
 
@@ -105,7 +128,7 @@ class PooledRunner:
         self._timeout_s = timeout_s
 
     async def run(self, payload: NodePayload) -> NodeResult:
-        """跑一个算子；超时抛 `TimeoutError` 并换池。
+        """跑一个算子；超时抛 `TimeoutError` 并换槽。
 
         Args: payload。
         """

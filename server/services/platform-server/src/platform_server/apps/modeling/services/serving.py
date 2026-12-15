@@ -21,6 +21,7 @@ from platform_server.apps.modeling.operators import (
 )
 from platform_server.apps.modeling.operators.anomaly import TASK_ANOMALY
 from platform_server.apps.modeling.operators.frame import (
+    DTYPE_BOOLEAN,
     DTYPE_NUMBER,
     DTYPE_STRING,
     numbers_of,
@@ -48,9 +49,11 @@ from platform_server.apps.modeling.services.jsonshape import (
 # `serving_json` 的线形版本。发布写的是它，加载期据此分派
 SERVING_FORMAT_VERSION = "2.1"
 SERVING_NAMED_TIMEZONE_VERSION = "2.2"
+SERVING_TYPED_ENTRY_VERSION = "2.3"
 SERVING_FROZEN_DEFAULT_FORMATS = (
     SERVING_FORMAT_VERSION,
     SERVING_NAMED_TIMEZONE_VERSION,
+    SERVING_TYPED_ENTRY_VERSION,
 )
 SERVING_FORMAT_V2 = "2.0"
 # 头一版：入口契约取 `input_columns`，且每一步的期望列都是同一份特征列。
@@ -70,7 +73,7 @@ _FIELD_EXPECTED = "expected_input_columns"
 # 建模那一步产出的那一列的名字，只在编译出来的链路内部用
 PREDICTION_KEY = "__prediction__"
 
-type PredictionValue = float | str | None
+type PredictionValue = float | str | bool | None
 type PredictionRow = tuple[Sequence[PredictionValue], datetime | None]
 
 
@@ -104,11 +107,13 @@ class CompiledModel:
         steps: tuple[_Step, ...],
         estimator: object | None = None,
         input_defaults: dict[str, float] | None = None,
+        entry_dtypes: tuple[str, ...] | None = None,
     ) -> None:
         self._features = features
         self._steps = steps
         self._estimator = estimator
         self._input_defaults = dict(input_defaults or {})
+        self._entry_dtypes = entry_dtypes
 
     @property
     def needs_estimator(self) -> bool:
@@ -150,6 +155,7 @@ class CompiledModel:
             self._features,
             [args for _index, args, _at in live],
             index=tuple(_epoch_ms(at) for _index, _args, at in live),
+            dtypes=self._entry_dtypes,
         )
         facts = self._compliance_facts(
             [rows[index][0] for index, _, _at in live]
@@ -183,17 +189,23 @@ class CompiledModel:
 
     def _arguments(
         self, args: Sequence[PredictionValue], at: datetime | None
-    ) -> list[float | str] | None:
+    ) -> list[float | str | bool] | None:
         """按入口顺序应用冻结缺省值，未覆盖缺值不计算；Args: args, at。"""
         self._refuse_bad_shape(args, at)
-        values: list[float | str] = []
-        for key, value in zip(self._features, args, strict=True):
+        values: list[float | str | bool] = []
+        dtypes = self._entry_dtypes
+        for seat, (key, value) in enumerate(
+            zip(self._features, args, strict=True)
+        ):
             resolved = self._input_defaults.get(key) if value is None else value
             if resolved is None:
                 return None
-            values.append(
-                resolved if isinstance(resolved, str) else float(resolved)
-            )
+            if dtypes is not None:
+                values.append(_typed_argument(key, resolved, dtypes[seat]))
+            else:
+                values.append(
+                    resolved if isinstance(resolved, str) else float(resolved)
+                )
         return values
 
     def _refuse_bad_shape(
@@ -214,7 +226,7 @@ class CompiledModel:
             )
 
     def predict(
-        self, args: list[float | None], at: datetime | None = None
+        self, args: Sequence[PredictionValue], at: datetime | None = None
     ) -> float | None:
         """按实参算一个数；实参个数对不上或算不出来时给 None。
 
@@ -229,6 +241,7 @@ class CompiledModel:
             self._features,
             values,
             at=at,
+            dtypes=self._entry_dtypes,
         )
         facts = self._compliance_facts([args])
         for step in self._steps:
@@ -264,8 +277,14 @@ def compile_model(
     if not features:
         raise OperatorError("这个模型版本没有输入契约")
     steps = tuple(_step_of(item) for item in as_list(serving.get(_FIELD_STEPS)))
-    if serving.get(_FIELD_VERSION) == SERVING_NAMED_TIMEZONE_VERSION:
+    version = as_text(serving.get(_FIELD_VERSION))
+    if version == SERVING_NAMED_TIMEZONE_VERSION:
         _require_frozen_timezone(steps)
+    entry_dtypes = (
+        _entry_dtypes_of(serving)
+        if version == SERVING_TYPED_ENTRY_VERSION
+        else None
+    )
     compiled = CompiledModel(
         features=features,
         steps=steps,
@@ -275,19 +294,26 @@ def compile_model(
                 [as_dict(item) for item in as_list(serving.get(_FIELD_STEPS))]
             )
             if (
-                serving.get(_FIELD_VERSION) in SERVING_FROZEN_DEFAULT_FORMATS
+                version in SERVING_FROZEN_DEFAULT_FORMATS
                 and serving.get("task") != TASK_ANOMALY
             )
             else None
         ),
+        entry_dtypes=entry_dtypes,
     )
     if compiled.needs_estimator and estimator is None:
         raise OperatorError("这个模型的本体存在二进制产物里，还没有加载进来")
     return compiled
 
 
-def serving_format_for_steps(steps: list[dict[str, Any]]) -> str:
-    """含命名时区的步骤要求新的冻结格式。Args: steps。"""
+def serving_format_for_steps(
+    steps: list[dict[str, Any]], *, entry: Sequence[object] = ()
+) -> str:
+    """按入口类型与命名时区选择可服务格式版本。Args: steps, entry。"""
+    if any(
+        getattr(item, "dtype", DTYPE_NUMBER) != DTYPE_NUMBER for item in entry
+    ):
+        return SERVING_TYPED_ENTRY_VERSION
     if any(
         step.get(_FIELD_OPERATOR) == TimeFeature.CODE
         and FITTED_TIMEZONE in as_dict(step.get(_FIELD_FITTED))
@@ -295,6 +321,30 @@ def serving_format_for_steps(steps: list[dict[str, Any]]) -> str:
     ):
         return SERVING_NAMED_TIMEZONE_VERSION
     return SERVING_FORMAT_VERSION
+
+
+def _entry_dtypes_of(serving: dict[str, Any]) -> tuple[str, ...]:
+    return tuple(
+        as_text(as_dict(item).get("dtype")) or DTYPE_NUMBER
+        for item in as_list(serving.get(_FIELD_ENTRY))
+    )
+
+
+def _typed_argument(
+    key: str, value: float | str | bool, dtype: str
+) -> float | str | bool:
+    """2.3 版本按声明的入口类型校验与保持原始值；Args: key, value, dtype。"""
+    if dtype == DTYPE_STRING:
+        if not isinstance(value, str):
+            raise OperatorError(f"列「{key}」需要文本输入")
+        return value
+    if dtype == DTYPE_BOOLEAN:
+        if isinstance(value, bool):
+            return value
+        raise OperatorError(f"列「{key}」需要布尔输入")
+    if isinstance(value, (bool, str)):
+        raise OperatorError(f"列「{key}」需要数值输入")
+    return float(value)
 
 
 def _require_frozen_timezone(steps: tuple[_Step, ...]) -> None:
@@ -412,26 +462,44 @@ def _calculate(step: _Step, frame: Frame) -> list[dict[str, object]]:
 
 
 def _one_row(
-    keys: tuple[str, ...], values: list[float | str], at: datetime | None = None
+    keys: tuple[str, ...],
+    values: list[float | str | bool],
+    at: datetime | None = None,
+    dtypes: tuple[str, ...] | None = None,
 ) -> Frame:
     """推理时的那一行。带上时刻，时间特征才造得出列。
 
-    Args: keys, values, at。
+    Args: keys, values, at, dtypes。
     """
-    return _rows(keys, [values], index=None if at is None else (_epoch_ms(at),))
+    return _rows(
+        keys,
+        [values],
+        index=None if at is None else (_epoch_ms(at),),
+        dtypes=dtypes,
+    )
 
 
 def _rows(
     keys: tuple[str, ...],
     values: Sequence[Sequence[PredictionValue]],
     index: tuple[int, ...] | None = None,
+    dtypes: tuple[str, ...] | None = None,
 ) -> Frame:
     """推理时的那几行。
 
     ⚠ 整批与单行走**同一个**构造：两份构造分开写之后，谁改了列的 dtype 谁就
     只改了一半，而两条路算出来的数会从某一天起对不上。
-    Args: keys, values, index。
+    Args: keys, values, index, dtypes。
     """
+    if dtypes is not None and len(dtypes) == len(keys):
+        return Frame(
+            columns=tuple(
+                FrameColumn(key=key, name=key, dtype=dtype)
+                for key, dtype in zip(keys, dtypes, strict=True)
+            ),
+            rows=tuple(tuple(row) for row in values),
+            index=index,
+        )
     text_positions = {
         index
         for row in values

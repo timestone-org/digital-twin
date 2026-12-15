@@ -9,6 +9,7 @@ import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, Response
+from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.auth import CallerContext
@@ -253,16 +254,16 @@ async def download_frame(
         session, run_id, can_read_hvac=AC_VIEW in _caller.permissions
     )
     wanted = frame_export.Wanted(run_id=run_id, node_id=node_id, port=port)
-    return _as_download(await frame_export.fetch(session, store, wanted))
+    return _as_download(await frame_export.open_stream(session, store, wanted))
 
 
-def _as_download(found: frame_export.Download) -> Response:
-    """把一份 CSV 摆成浏览器会当成下载的响应。
+def _as_download(found: frame_export.DownloadStream) -> StreamingResponse:
+    """把一份 CSV 摆成浏览器会当成下载的流式响应。
 
     Args: found。
     """
-    return Response(
-        content=found.payload,
+    return StreamingResponse(
+        found.chunks(),
         media_type=frame_export.CONTENT_TYPE,
         headers={
             "Content-Disposition": f'attachment; filename="{found.filename}"'

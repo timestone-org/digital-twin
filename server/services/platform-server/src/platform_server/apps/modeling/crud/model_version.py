@@ -2,10 +2,11 @@
 
 import uuid
 
-from sqlalchemy import Subquery, func, select, union_all
+from sqlalchemy import Subquery, func, or_, select, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from platform_server.apps.modeling.models import (
+    ModelingDeployment,
     ModelingModelVersion,
     ModelingPipeline,
     ModelingRuleVersion,
@@ -144,6 +145,23 @@ class ModelVersionCrud:
         """保留期清理必须保护两个存储的来源运行。Args: session, pipeline_id。"""
         versions = identities_statement()
         selected = select(versions.c.run_id)
+        if pipeline_id is not None:
+            selected = selected.where(versions.c.pipeline_id == pipeline_id)
+        rows = await session.scalars(selected)
+        return frozenset(uuid.UUID(str(item)) for item in rows.all())
+
+    async def deployed_run_ids(
+        self, session: AsyncSession, pipeline_id: uuid.UUID | None
+    ) -> frozenset[uuid.UUID]:
+        """当前正被部署引用的来源运行 id，过程明细收敛时予以保留。"""
+        versions = identities_statement()
+        selected = select(versions.c.run_id).join(
+            ModelingDeployment,
+            or_(
+                ModelingDeployment.model_version_id == versions.c.id,
+                ModelingDeployment.rule_version_id == versions.c.id,
+            ),
+        )
         if pipeline_id is not None:
             selected = selected.where(versions.c.pipeline_id == pipeline_id)
         rows = await session.scalars(selected)

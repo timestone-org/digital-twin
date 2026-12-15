@@ -14,12 +14,14 @@ CSV 与二进制产物都在那个前缀底下。
 import asyncio
 import csv
 import io
+import shutil
 import uuid
+from collections.abc import AsyncIterator
 from concurrent.futures.process import BrokenProcessPool
 from dataclasses import dataclass, replace
 from functools import partial
 from pathlib import Path
-from tempfile import TemporaryDirectory
+from tempfile import TemporaryDirectory, mkdtemp
 from typing import TYPE_CHECKING, TextIO
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -208,17 +210,34 @@ class Download:
     payload: bytes
 
 
-async def fetch(
-    session: AsyncSession, store: ObjectStore | None, wanted: "Wanted"
-) -> Download:
-    """把某个端口那份 CSV 取回来。
+_STREAM_CHUNK_BYTES = 64 * 1024
 
-    ⚠ 字节**走服务端转发**，不发预签名 URL：SigV4 把 Host 也签进去，而边缘那条
-    `/oss/` location 会把 Host 换成站点自己的域名，签出来的链接到了存储端一律
-    验签失败。转发多一跳，但它是这个部署形态下唯一走得通的做法（偏离 D12 的
-    「短时预签名 URL」，理由就在这里）。
-    Args: session, store, wanted。
-    """
+
+@dataclass(frozen=True)
+class DownloadStream:
+    """按块流式传输的 CSV，传输结束后自动清理临时目录。"""
+
+    filename: str
+    directory: Path
+    path: Path
+
+    async def chunks(self) -> AsyncIterator[bytes]:
+        """在独立线程按块读取 CSV，不把整份文件读入 API 进程内存。"""
+        handle = await asyncio.to_thread(self.path.open, "rb")
+        try:
+            while True:
+                part = await asyncio.to_thread(handle.read, _STREAM_CHUNK_BYTES)
+                if not part:
+                    break
+                yield part
+        finally:
+            await asyncio.to_thread(handle.close)
+            await asyncio.to_thread(shutil.rmtree, self.directory, True)
+
+
+async def _resolve_object_key(
+    session: AsyncSession, store: ObjectStore | None, wanted: "Wanted"
+) -> tuple[ObjectStore, str]:
     row = await node_run_crud.get_node(
         session, run_id=wanted.run_id, node_id=wanted.node_id
     )
@@ -232,8 +251,47 @@ async def fetch(
         )
     if store is None:
         raise FrameExportMissing("本部署没有配对象存储，取不到全量结果")
+    return store, as_text(found.get("object_key"))
+
+
+async def open_stream(
+    session: AsyncSession, store: ObjectStore | None, wanted: "Wanted"
+) -> DownloadStream:
+    """按临时文件流式打开端口 CSV。Args: session, store, wanted。"""
+    active_store, object_key = await _resolve_object_key(session, store, wanted)
+    directory = Path(await asyncio.to_thread(mkdtemp, prefix="dt-frame-"))
+    path = directory / f"{wanted.node_id}.{wanted.port}.csv"
     try:
-        payload = await store.get_bytes(as_text(found.get("object_key")))
+        await active_store.download_to(object_key, path)
+    except ObjectNotFound as error:
+        await asyncio.to_thread(shutil.rmtree, directory, True)
+        raise FrameExportMissing(
+            "全量结果已经过了保留期被清掉了，请重跑一遍"
+        ) from error
+    except BaseException:
+        await asyncio.to_thread(shutil.rmtree, directory, True)
+        raise
+    return DownloadStream(
+        filename=f"{wanted.node_id}.{wanted.port}.csv",
+        directory=directory,
+        path=path,
+    )
+
+
+async def fetch(
+    session: AsyncSession, store: ObjectStore | None, wanted: "Wanted"
+) -> Download:
+    """把某个端口那份 CSV 取回来。
+
+    ⚠ 字节**走服务端转发**，不发预签名 URL：SigV4 把 Host 也签进去，而边缘那条
+    `/oss/` location 会把 Host 换成站点自己的域名，签出来的链接到了存储端一律
+    验签失败。转发多一跳，但它是这个部署形态下唯一走得通的做法（偏离 D12 的
+    「短时预签名 URL」，理由就在这里）。
+    Args: session, store, wanted。
+    """
+    active_store, object_key = await _resolve_object_key(session, store, wanted)
+    try:
+        payload = await active_store.get_bytes(object_key)
     except ObjectNotFound as error:
         raise FrameExportMissing(
             "全量结果已经过了保留期被清掉了，请重跑一遍"

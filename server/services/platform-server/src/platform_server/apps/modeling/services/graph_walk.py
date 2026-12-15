@@ -29,27 +29,51 @@ _WIDGET_KEY = "x-dt-widget"
 def downstream_splits(
     graph: PipelineGraph, nodes: dict[str, GraphNode], start: str
 ) -> tuple[list[str], bool]:
-    """从一个节点往下游走，收集切分节点，并回答途中有没有算子改变行数。
+    """从一个节点往下游走，收集切分节点，并回答指向切分路径上有没有算子改变行数。
 
     Args: graph, nodes, start。
     """
     following = _following(graph)
     splits: list[str] = []
-    resized = False
     seen = {start}
-    queue = list(following.get(start, ()))
+    parents: dict[str, list[str]] = defaultdict(list)
+    queue = [(start, target) for target in following.get(start, ())]
     while queue:
-        current = queue.pop()
+        parent, current = queue.pop()
+        parents[current].append(parent)
         if current in seen:
             continue
         seen.add(current)
-        operator = registry.get(nodes[current].operator)
-        if operator.PROVIDES_SPLIT_PLAN:
+        if registry.get(nodes[current].operator).PROVIDES_SPLIT_PLAN:
             splits.append(current)
             continue
-        resized = resized or operator.CHANGES_ROW_COUNT
-        queue.extend(following.get(current, ()))
+        queue.extend((current, nxt) for nxt in following.get(current, ()))
+    if not splits:
+        return [], False
+    on_path = _nodes_between(start, splits, parents)
+    resized = any(
+        registry.get(nodes[node_id].operator).CHANGES_ROW_COUNT
+        for node_id in on_path
+    )
     return sorted(splits), resized
+
+
+def _nodes_between(
+    start: str, splits: list[str], parents: Mapping[str, list[str]]
+) -> set[str]:
+    """反向回溯严格位于 `start` 到任一切分节点之间的中间节点。"""
+    intermediate: set[str] = set()
+    walk = list(splits)
+    visited = set(splits)
+    while walk:
+        current = walk.pop()
+        for parent in parents.get(current, ()):
+            if parent == start or parent in visited:
+                continue
+            visited.add(parent)
+            intermediate.add(parent)
+            walk.append(parent)
+    return intermediate
 
 
 def split_plan_of(
