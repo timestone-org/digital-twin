@@ -135,6 +135,32 @@ async def test_text_pipeline_publishes_and_refuses_numeric_input_serving() -> (
         model.predict([25.0, 430.0, 1.0])
 
 
+async def test_string_one_hot_pipeline_treats_numeric_input_as_unseen() -> None:
+    original = linear_frame(120)
+    source = replace(
+        original,
+        columns=(
+            *original.columns,
+            FrameColumn(
+                key="duty_mode", name="工况", dtype="string", role="ignored"
+            ),
+        ),
+        rows=tuple(
+            (*row, "生产" if index % 2 == 0 else "待机")
+            for index, row in enumerate(original.rows)
+        ),
+    )
+    verdict = await published("one_hot", {"columns": ["duty_mode"]}, source)
+    assert verdict.is_servable, verdict.reason
+    assert verdict.serving["format_version"] == "2.3"
+    model = compile_model(verdict.serving)
+    unseen_text, numeric_input = model.predict_many(
+        [([25.0, 430.0, "新工况"], None), ([25.0, 430.0, 0], None)]
+    )
+    assert unseen_text is not None
+    assert numeric_input == pytest.approx(unseen_text)
+
+
 @pytest.mark.parametrize(
     "code",
     [

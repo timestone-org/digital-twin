@@ -335,9 +335,13 @@ def _typed_argument(
 ) -> float | str | bool:
     """2.3 版本按声明的入口类型校验与保持原始值；Args: key, value, dtype。"""
     if dtype == DTYPE_STRING:
-        if not isinstance(value, str):
+        if isinstance(value, str):
+            return value
+        if isinstance(value, bool):
             raise OperatorError(f"列「{key}」需要文本输入")
-        return value
+        # ⚠ 沿用开放接口口径：文本列数值透传（one_hot 按未见类处理，
+        # text_transform 在算子内拒收非文本）
+        return float(value)
     if dtype == DTYPE_BOOLEAN:
         if isinstance(value, bool):
             return value
