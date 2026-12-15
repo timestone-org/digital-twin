@@ -3,6 +3,7 @@
  * ⚠ 这条接线断了不会报错也不会崩——面板照常渲染，只是十几行绑定全变成
  * 「第 N 行」，配的人只能靠数数认实体。它是这套面板最容易接错对象的地方。
  */
+import { defineComponent } from 'vue'
 import { describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
 import BindingPanel from '@/components/binding/BindingPanel.vue'
@@ -242,6 +243,116 @@ describe('换节点时面板重建', () => {
 
     expect(wrapper.get('textarea').element.value).toContain('"b"')
     expect(wrapper.text()).not.toContain('不是合法的 JSON')
+    wrapper.unmount()
+  })
+})
+
+function paneStub(name: string, emits: string[]) {
+  return defineComponent({ emits, template: `<div data-pane="${name}" />` })
+}
+
+describe('四页事件转发与空选态', () => {
+  const CommonStub = paneStub('common', [
+    'config',
+    'geometry',
+    'visible',
+    'rename',
+    'order',
+  ])
+  const PropStub = paneStub('prop', ['config', 'preset'])
+  const BindStub = paneStub('bind', [
+    'write',
+    'drop',
+    'bind',
+    'pick',
+    'add-row',
+    'remove-row',
+  ])
+  const InterStub = paneStub('inter', ['update:rules'])
+
+  it('未选中节点显示空态，四页签转发全部事件且失配页签自动回退通用页', async () => {
+    const empty = mount(InspectorPane, {
+      props: {
+        selected: null,
+        nodes: [],
+        getManifest: () => undefined,
+        rules: [],
+      },
+    })
+    expect(empty.text()).toContain('未选中节点')
+    empty.unmount()
+
+    const fullManifest: ModuleManifest = {
+      ...NAMED,
+      configSchema: [{ key: 'k', label: 'K', type: 'string' }],
+    }
+    const sel = node(fullManifest.type)
+    const wrapper = mount(InspectorPane, {
+      props: {
+        selected: sel,
+        nodes: [sel],
+        getManifest: () => fullManifest,
+        rules: [],
+      },
+      global: {
+        stubs: {
+          NodeCommonPanel: CommonStub,
+          PropertyPanel: PropStub,
+          BindingPanel: BindStub,
+          InteractionEditor: InterStub,
+        },
+      },
+    })
+
+    const common = wrapper.getComponent(CommonStub)
+    common.vm.$emit('config', ['a'], 1, false)
+    common.vm.$emit('geometry', { x: 1, y: 2, w: 3, h: 4 }, true)
+    common.vm.$emit('visible', false)
+    common.vm.$emit('rename', '重命名')
+    common.vm.$emit('order', 'back')
+
+    const clickTab = async (label: string) => {
+      await wrapper
+        .findAll('button')
+        .find((b) => b.text().trim() === label)
+        ?.trigger('click')
+    }
+
+    await clickTab('专属')
+    const prop = wrapper.getComponent(PropStub)
+    prop.vm.$emit('config', ['b'], 2, false)
+    prop.vm.$emit('preset', { id: 'p', label: 'P', config: {} })
+
+    await clickTab('绑定')
+    const bind = wrapper.getComponent(BindStub)
+    bind.vm.$emit('write', sel.bindings[0])
+    bind.vm.$emit('drop', 'rows[0].value')
+    bind.vm.$emit('bind', 'rows[0].value')
+    bind.vm.$emit('pick', 'rows[0].value')
+    bind.vm.$emit('add-row', 'rows')
+    bind.vm.$emit('remove-row', 'rows', 0)
+
+    await clickTab('联动')
+    wrapper.getComponent(InterStub).vm.$emit('update:rules', [])
+
+    // 切到专属页再换成无专属配置的清单，应回退到通用页
+    await clickTab('专属')
+    await wrapper.setProps({ getManifest: () => PLAIN })
+    expect(wrapper.findComponent(CommonStub).exists()).toBe(true)
+
+    expect(wrapper.emitted('config')).toHaveLength(2)
+    expect(wrapper.emitted('geometry')).toHaveLength(1)
+    expect(wrapper.emitted('visible')).toEqual([[false]])
+    expect(wrapper.emitted('rename')).toEqual([['重命名']])
+    expect(wrapper.emitted('order')).toEqual([['back']])
+    expect(wrapper.emitted('preset')).toHaveLength(1)
+    expect(wrapper.emitted('write')).toHaveLength(1)
+    expect(wrapper.emitted('drop')).toEqual([['rows[0].value']])
+    expect(wrapper.emitted('bind')).toEqual([['rows[0].value']])
+    expect(wrapper.emitted('pick')).toEqual([['rows[0].value']])
+    expect(wrapper.emitted('addRow')).toEqual([['rows']])
+    expect(wrapper.emitted('removeRow')).toEqual([['rows', 0]])
+    expect(wrapper.emitted('interactions')).toEqual([[[]]])
     wrapper.unmount()
   })
 })

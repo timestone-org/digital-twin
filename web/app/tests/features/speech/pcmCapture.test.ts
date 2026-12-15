@@ -3,7 +3,7 @@
  * 「不安全上下文 / 没有 mediaDevices」那两句能定位问题的错误。
  * AudioWorklet 与 getUserMedia 本身 happy-dom 没有，那条路只能在浏览器里跑。
  */
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import {
   downsampleBlock,
@@ -86,6 +86,114 @@ describe('开不了麦的原因', () => {
 
     // happy-dom 没有 navigator.mediaDevices，正好就是这条路
     expect(microphoneBlocker()).toBe('当前浏览器不支持麦克风采集')
+  })
+})
+
+describe('startPcmCapture 音频图生命周期', () => {
+  afterEach(() => {
+    Reflect.deleteProperty(window, 'isSecureContext')
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+  })
+
+  function installAudioHost(options: {
+    initialState?: AudioContextState
+    addModuleFails?: boolean
+  }) {
+    Object.defineProperty(window, 'isSecureContext', {
+      value: true,
+      configurable: true,
+    })
+    const trackStop = vi.fn()
+    const stream = { getTracks: () => [{ stop: trackStop }] }
+    const getUserMedia = vi.fn().mockResolvedValue(stream)
+    Object.defineProperty(navigator, 'mediaDevices', {
+      value: { getUserMedia },
+      configurable: true,
+    })
+
+    const sourceConnect = vi.fn()
+    const sourceDisconnect = vi.fn()
+    const nodeConnect = vi.fn()
+    const nodeDisconnect = vi.fn()
+    const resume = vi.fn().mockResolvedValue(undefined)
+    const close = vi.fn().mockResolvedValue(undefined)
+    const addModule = options.addModuleFails
+      ? vi.fn().mockRejectedValue(new Error('worklet load failed'))
+      : vi.fn().mockResolvedValue(undefined)
+    const port: { onmessage: ((event: MessageEvent<unknown>) => void) | null } =
+      { onmessage: null }
+    const destination = { kind: 'dest' }
+
+    class FakeAudioContext {
+      state: AudioContextState = options.initialState ?? 'running'
+      destination = destination
+      audioWorklet = { addModule }
+      createMediaStreamSource = vi.fn(() => ({
+        connect: sourceConnect,
+        disconnect: sourceDisconnect,
+      }))
+      resume = async () => {
+        await resume()
+        this.state = 'running'
+      }
+      close = async () => {
+        await close()
+        this.state = 'closed'
+      }
+    }
+
+    class FakeAudioWorkletNode {
+      port = port
+      connect = nodeConnect
+      disconnect = nodeDisconnect
+    }
+
+    vi.stubGlobal('AudioContext', FakeAudioContext)
+    vi.stubGlobal('AudioWorkletNode', FakeAudioWorkletNode)
+    return {
+      trackStop,
+      sourceConnect,
+      sourceDisconnect,
+      nodeConnect,
+      nodeDisconnect,
+      resume,
+      close,
+      addModule,
+      port,
+      destination,
+    }
+  }
+
+  it('恢复挂起上下文、仅转发 ArrayBuffer 帧，且 stop 幂等释放所有资源', async () => {
+    const host = installAudioHost({ initialState: 'suspended' })
+    const frames: ArrayBuffer[] = []
+    const capture = await startPcmCapture((frame) => frames.push(frame))
+
+    expect(host.resume).toHaveBeenCalledTimes(1)
+    expect(host.nodeConnect).toHaveBeenCalledWith(host.destination)
+
+    const pcm = new ArrayBuffer(8)
+    host.port.onmessage?.(new MessageEvent('message', { data: 'ignore' }))
+    host.port.onmessage?.(new MessageEvent('message', { data: pcm }))
+    expect(frames).toEqual([pcm])
+
+    await capture.stop()
+    await capture.stop()
+    expect(host.port.onmessage).toBeNull()
+    expect(host.nodeDisconnect).toHaveBeenCalledTimes(1)
+    expect(host.sourceDisconnect).toHaveBeenCalledTimes(1)
+    expect(host.trackStop).toHaveBeenCalledTimes(1)
+    expect(host.close).toHaveBeenCalledTimes(1)
+  })
+
+  it('addModule 失败时关闭 AudioContext 并停止麦克风轨道，不泄漏采音灯', async () => {
+    const host = installAudioHost({ addModuleFails: true })
+    await expect(startPcmCapture(() => undefined)).rejects.toThrow(
+      'worklet load failed',
+    )
+    expect(host.close).toHaveBeenCalledTimes(1)
+    expect(host.trackStop).toHaveBeenCalledTimes(1)
   })
 })
 

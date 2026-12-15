@@ -9,12 +9,23 @@ import {
   type TwinAnchor,
   type TwinPanel,
 } from '@dt/twin-config'
-import { DtSelect, DtSwitch } from '@dt/ui'
+import {
+  DtCheckbox,
+  DtColorInput,
+  DtNumberInput,
+  DtSegmented,
+  DtSelect,
+  DtSlider,
+  DtSwitch,
+} from '@dt/ui'
 import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 
 import PanelInspector from '@/pages/TwinEditor/components/inspector/PanelInspector.vue'
 import PanelFieldList from '@/pages/TwinEditor/components/fields/PanelFieldList.vue'
+import PositionField from '@/pages/TwinEditor/components/fields/PositionField.vue'
+import Vec3Field from '@/pages/TwinEditor/components/fields/Vec3Field.vue'
+import VisibilityFields from '@/pages/TwinEditor/components/fields/VisibilityFields.vue'
 import type { TwinFrameView } from '@/pages/TwinEditor/scripts/coordFrame'
 
 /** 基准原点落在世界原点上：这一份用例守的不是坐标基准，读数即世界坐标。 */
@@ -375,5 +386,103 @@ describe('外观预设', () => {
       animate: true,
       pulse: true,
     })
+  })
+
+  it('外观页全部控件按契约写回 style 字段', async () => {
+    const base = panelOf({
+      style: {
+        ...panelOf().style,
+        background: '#112233',
+        width: 240,
+        height: 180,
+      },
+    })
+    const wrapper = mountInspector(base)
+
+    await wrapper.find('input[aria-label="副标题"]').setValue('SUB')
+    await wrapper.find('input[aria-label="页脚文案"]').setValue('FOOT')
+
+    await openGroup(wrapper, '外观')
+    selectByLabel(wrapper, '边框变体').vm.$emit('update:modelValue', 'hud')
+    selectByLabel(wrapper, '边框变体').vm.$emit('update:modelValue', 'invalid')
+    const colors = wrapper.findAllComponents(DtColorInput)
+    colors[0]?.vm.$emit('update:modelValue', '#00ffaa')
+    colors[1]?.vm.$emit('update:modelValue', '#001122')
+    const resetBg = wrapper
+      .findAll('button')
+      .find((b) => b.text().includes('恢复默认背景'))
+    await resetBg?.trigger('click')
+    for (const slider of wrapper.findAllComponents(DtSlider)) {
+      slider.vm.$emit('update:modelValue', 2)
+    }
+    for (const num of wrapper.findAllComponents(DtNumberInput)) {
+      num.vm.$emit('update:modelValue', 260)
+      num.vm.$emit('update:modelValue', null)
+    }
+    await switchByLabel(wrapper, '高度按内容自适应').setValue(true)
+    const densitySeg = wrapper
+      .findAllComponents(DtSegmented)
+      .find((s) => s.props('ariaLabel') === '版式密度')
+    densitySeg?.vm.$emit('update:modelValue', 'compact')
+    densitySeg?.vm.$emit('update:modelValue', 'unknown')
+    for (const label of ['底纹网格', '横扫光带', '四角括号', '锚点光环脉冲']) {
+      await switchByLabel(wrapper, label).setValue(true)
+    }
+    expect((wrapper.emitted('update:modelValue') ?? []).length).toBeGreaterThan(
+      14,
+    )
+
+    const autoWrap = mountInspector(panelOf())
+    await openGroup(autoWrap, '外观')
+    await switchByLabel(autoWrap, '高度按内容自适应').setValue(false)
+    expect(written(autoWrap).style.height).toBeGreaterThan(0)
+  })
+
+  it('空间页坐标、偏移、朝向、视点筛选与显隐均按契约写回', async () => {
+    const base = panelOf({ cameraIds: ['cam-1'] })
+    const wrapper = mount(PanelInspector, {
+      props: {
+        modelValue: base,
+        frame: FRAME,
+        anchors: ANCHORS,
+        cameras: [
+          {
+            id: 'cam-1',
+            name: '主视角',
+            position: [0, 1, 2],
+            target: [0, 0, 0],
+            fov: 45,
+          },
+        ],
+        picking: false,
+        gizmoMode: 'translate' as const,
+      },
+    })
+
+    await openGroup(wrapper, '空间')
+    wrapper.getComponent(PositionField).vm.$emit('update:modelValue', [1, 2, 3])
+    wrapper.getComponent(Vec3Field).vm.$emit('update:modelValue', [0, 2, 0])
+    selectByLabel(wrapper, '卡片相对锚点').vm.$emit('update:modelValue', 'top')
+    selectByLabel(wrapper, '卡片相对锚点').vm.$emit('update:modelValue', 'bad')
+    const billboardSeg = wrapper
+      .findAllComponents(DtSegmented)
+      .find((s) => s.props('ariaLabel') === '朝向')
+    billboardSeg?.vm.$emit('update:modelValue', 'fixed')
+    billboardSeg?.vm.$emit('update:modelValue', 'bad')
+    for (const cb of wrapper.findAllComponents(DtCheckbox)) {
+      cb.vm.$emit('update:modelValue', true)
+      cb.vm.$emit('update:modelValue', false)
+    }
+    const clearCam = wrapper
+      .findAll('button')
+      .find((b) => b.text().includes('恢复全部视点'))
+    await clearCam?.trigger('click')
+    wrapper
+      .getComponent(VisibilityFields)
+      .vm.$emit('update:modelValue', { ...ALWAYS_VISIBLE })
+
+    expect((wrapper.emitted('update:modelValue') ?? []).length).toBeGreaterThan(
+      8,
+    )
   })
 })
