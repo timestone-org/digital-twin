@@ -5,7 +5,7 @@ import json
 from collections.abc import AsyncGenerator
 from contextlib import aclosing
 from pathlib import Path
-from typing import Literal
+from typing import Literal, cast
 
 from langchain_core.messages import HumanMessage, SystemMessage
 from pydantic import JsonValue, ValidationError
@@ -43,7 +43,7 @@ _MAX_REQUEST_CHARS = 36_000
 _MAX_REPLY_CHARS = 100_000
 _MAX_DIALOGUE_CHARS = 3200
 _MODEL_CONTEXT_BOUND = 100_000
-_MAX_CATALOG_CHARS = 10_000
+_MAX_CATALOG_CHARS = 28_000
 _CONTEXT_FIELD_MARGIN = 64
 _REPLY_BUDGET_TOKENS = 3500
 _CONTEXT_RESERVE_RATIO = 5
@@ -148,6 +148,21 @@ def _parse_structured_reply(body: str) -> WorkflowProposalOut:
         ) from error
 
 
+def _dialogue_text(context: dict[str, object]) -> str:
+    parts: list[str] = []
+    question = context.get("question")
+    if isinstance(question, str):
+        parts.append(question)
+    history = context.get("history")
+    if isinstance(history, list):
+        for raw_item in cast("list[object]", history):
+            if isinstance(raw_item, dict):
+                text = cast("dict[str, object]", raw_item).get("text")
+                if isinstance(text, str):
+                    parts.append(text)
+    return "\n".join(parts)
+
+
 def _model_prompt(
     context: dict[str, object],
     operators: list[OperatorSpec],
@@ -167,7 +182,9 @@ def _model_prompt(
         _MAX_CATALOG_CHARS,
         max_chars - len(raw) - len(instructions) - _CONTEXT_FIELD_MARGIN,
     )
-    catalog = prompt_catalog(operators, relevant, raw, budget)
+    catalog = prompt_catalog(
+        operators, relevant, _dialogue_text(context), budget
+    )
     if catalog is None:
         raise WorkflowPromptTooLarge(
             "当前模型上下文不足，请缩小草稿范围或分配支持更长上下文的模型"
