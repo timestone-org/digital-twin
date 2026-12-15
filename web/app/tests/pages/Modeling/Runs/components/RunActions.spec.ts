@@ -84,16 +84,28 @@ it('发布与删除从文字菜单转发当前训练记录，执行后关闭菜�
   expect(wrapper.emitted('remove')).toEqual([[RUN]])
   expect(wrapper.find('[role="menu"]').exists()).toBe(false)
 })
-it.each(['pending', 'running', 'cancelling'] as const)(
-  '在途%s仅提供查看结果，不出现无可用项的菜单',
+it('取消中或无运行权限的在途记录不出现无可用项的菜单', async () => {
+  const cancelling = { ...RUN, status: 'cancelling' as const }
+  const wrapper = open(cancelling)
+  expect(wrapper.find('button[aria-label="训练记录更多操作"]').exists()).toBe(
+    false,
+  )
+  await wrapper.get('button[aria-label="查看训练结果"]').trigger('click')
+  expect(wrapper.emitted('detail')).toEqual([[cancelling]])
+
+  vi.mocked(useAuthStore().can).mockReturnValue(false)
+  const noPerm = open({ ...RUN, status: 'running' })
+  expect(noPerm.find('button[aria-label="训练记录更多操作"]').exists()).toBe(
+    false,
+  )
+})
+it.each(['pending', 'running'] as const)(
+  '在途%s有运行权限时提供取消训练动作',
   async (status) => {
     const target = { ...RUN, status }
     const wrapper = open(target)
-    expect(wrapper.find('button[aria-label="训练记录更多操作"]').exists()).toBe(
-      false,
-    )
-    await wrapper.get('button[aria-label="查看训练结果"]').trigger('click')
-    expect(wrapper.emitted('detail')).toEqual([[target]])
+    await pick(wrapper, '取消训练')
+    expect(wrapper.emitted('cancel')).toEqual([[target]])
   },
 )
 it.each([

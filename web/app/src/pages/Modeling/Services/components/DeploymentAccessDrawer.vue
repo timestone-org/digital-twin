@@ -1,8 +1,16 @@
 <script setup lang="ts">
 /** @fileoverview 模型服务的调用方式与调用量。 */
 import type { ModelCallStat, ModelDeployment } from '@dt/contracts'
-import { DtButton, DtInput, DtModal, DtNotice, DtSpinner } from '@dt/ui'
-import { computed } from 'vue'
+import {
+  DtButton,
+  DtIconButton,
+  DtInput,
+  DtModal,
+  DtNotice,
+  DtSpinner,
+} from '@dt/ui'
+import { computed, onBeforeUnmount, ref } from 'vue'
+import { copyText } from '@/utils/clipboard'
 import { servingAction, taskLabel } from '../../scripts/taskPresentation'
 
 import CallStatList from './CallStatList.vue'
@@ -18,13 +26,18 @@ const props = defineProps<{
 
 const emit = defineEmits<{ close: []; called: [] }>()
 
-/** 调用地址。⚠ 摆出来是为了让人直接复制，不必去翻文档。 */
-const endpoint = computed(() => {
+const endpointPath = computed(() => {
   const deployment = props.deployment
   return deployment
-    ? `POST ${deployment.invoke_url ?? `/api/v1/platform/open-models/${encodeURIComponent(deployment.code)}:${servingAction(deployment.task)}`}`
+    ? (deployment.invoke_url ??
+        `/api/v1/platform/open-models/${encodeURIComponent(deployment.code)}:${servingAction(deployment.task)}`)
     : ''
 })
+
+/** 调用地址。⚠ 摆出来是为了让人直接复制，不必去翻文档。 */
+const endpoint = computed(() =>
+  endpointPath.value ? `POST ${endpointPath.value}` : '',
+)
 const signatureUrl = computed(() => {
   const deployment = props.deployment
   return deployment
@@ -32,6 +45,44 @@ const signatureUrl = computed(() => {
         `/api/v1/platform/open-models/${encodeURIComponent(deployment.code)}`)
     : ''
 })
+const curlSnippet = computed(() =>
+  endpointPath.value
+    ? [
+        `curl -X POST "<服务地址>${endpointPath.value}" \\`,
+        '  -H "Authorization: Bearer <用户 APIKey>" \\',
+        '  -H "Content-Type: application/json" \\',
+        '  -d \'{"rows": [{}]}\'',
+      ].join('\n')
+    : '',
+)
+const pythonSnippet = computed(() =>
+  endpointPath.value
+    ? [
+        'import requests',
+        '',
+        'resp = requests.post(',
+        `    "<服务地址>${endpointPath.value}",`,
+        '    headers={"Authorization": "Bearer <用户 APIKey>"},',
+        '    json={"rows": [{}]},',
+        '    timeout=15,',
+        ')',
+        'print(resp.json())',
+      ].join('\n')
+    : '',
+)
+const copiedKey = ref('')
+let copyTimer = 0
+async function copySnippet(key: string, text: string): Promise<void> {
+  if (!text) return
+  if (await copyText(text)) {
+    copiedKey.value = key
+    window.clearTimeout(copyTimer)
+    copyTimer = window.setTimeout(() => {
+      copiedKey.value = ''
+    }, 2000)
+  }
+}
+onBeforeUnmount(() => window.clearTimeout(copyTimer))
 </script>
 
 <template>
@@ -42,7 +93,17 @@ const signatureUrl = computed(() => {
     @update:model-value="emit('close')"
   >
     <div class="dt-ml-keys flex flex-col gap-4">
-      <p class="dt-ml-keys__endpoint">{{ endpoint }}</p>
+      <div class="dt-ml-keys__line">
+        <p class="dt-ml-keys__endpoint">{{ endpoint }}</p>
+        <DtIconButton
+          icon="copy"
+          size="sm"
+          variant="ghost"
+          label="复制调用地址"
+          :tooltip="copiedKey === 'endpoint' ? '已复制' : '复制调用地址'"
+          @click="void copySnippet('endpoint', endpointPath)"
+        />
+      </div>
       <p v-if="props.deployment">
         模型类型：{{ taskLabel(props.deployment.task) }}。
         <template v-if="props.deployment.task === 'anomaly_detection'">
@@ -66,7 +127,46 @@ const signatureUrl = computed(() => {
         label="请求头"
         readonly
       />
-      <p class="dt-ml-keys__endpoint">GET {{ signatureUrl }}</p>
+      <div class="dt-ml-keys__line">
+        <p class="dt-ml-keys__endpoint">GET {{ signatureUrl }}</p>
+        <DtIconButton
+          icon="copy"
+          size="sm"
+          variant="ghost"
+          label="复制签名地址"
+          :tooltip="copiedKey === 'signature' ? '已复制' : '复制签名地址'"
+          @click="void copySnippet('signature', signatureUrl)"
+        />
+      </div>
+
+      <section v-if="curlSnippet" class="dt-ml-keys__snippets">
+        <div class="dt-ml-keys__snippet-head">
+          <h4 class="dt-ml-keys__title">cURL 调用示例</h4>
+          <DtButton
+            size="xs"
+            variant="ghost"
+            icon="copy"
+            aria-label="复制 cURL 示例"
+            @click="void copySnippet('curl', curlSnippet)"
+          >
+            {{ copiedKey === 'curl' ? '已复制' : '复制 cURL' }}
+          </DtButton>
+        </div>
+        <pre class="dt-ml-keys__code"><code>{{ curlSnippet }}</code></pre>
+        <div class="dt-ml-keys__snippet-head">
+          <h4 class="dt-ml-keys__title">Python 调用示例</h4>
+          <DtButton
+            size="xs"
+            variant="ghost"
+            icon="copy"
+            aria-label="复制 Python 示例"
+            @click="void copySnippet('python', pythonSnippet)"
+          >
+            {{ copiedKey === 'python' ? '已复制' : '复制 Python' }}
+          </DtButton>
+        </div>
+        <pre class="dt-ml-keys__code"><code>{{ pythonSnippet }}</code></pre>
+      </section>
 
       <DeploymentTrial
         v-if="props.deployment"
@@ -91,6 +191,17 @@ const signatureUrl = computed(() => {
 
 <style scoped lang="scss">
 .dt-ml-keys {
+  &__line {
+    display: flex;
+    align-items: center;
+    gap: 0.375rem;
+
+    > :first-child {
+      flex: 1;
+      min-width: 0;
+    }
+  }
+
   &__endpoint {
     margin: 0;
     padding: 0.375rem 0.5rem;
@@ -99,6 +210,30 @@ const signatureUrl = computed(() => {
     color: var(--text-title);
     font-family: var(--font-mono);
     font-size: var(--ctl-hint-fs-md);
+    overflow-x: auto;
+  }
+
+  &__snippets {
+    display: flex;
+    flex-direction: column;
+    gap: 0.375rem;
+  }
+
+  &__snippet-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+  }
+
+  &__code {
+    margin: 0;
+    padding: 0.5rem 0.625rem;
+    border-radius: var(--radius-sm);
+    background: var(--surface-sunken);
+    color: var(--text-primary);
+    font-family: var(--font-mono);
+    font-size: var(--ctl-hint-fs-sm);
     overflow-x: auto;
   }
 

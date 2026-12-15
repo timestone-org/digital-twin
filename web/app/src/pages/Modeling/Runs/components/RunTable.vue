@@ -62,6 +62,7 @@ const view = defineModel<DtDataViewMode>('view', { required: true })
 defineEmits<{
   detail: [row: ModelingRunSummary]
   publish: [row: ModelingRunSummary]
+  cancel: [row: ModelingRunSummary]
   remove: [row: ModelingRunSummary]
   'update:page': [page: number]
   'update:size': [size: number]
@@ -158,6 +159,7 @@ function whyOf(row: ModelingRunSummary): string {
         :can-publish="props.canPublish"
         @detail="$emit('detail', $event)"
         @publish="$emit('publish', $event)"
+        @cancel="$emit('cancel', $event)"
         @remove="$emit('remove', $event)"
       />
     </template>
