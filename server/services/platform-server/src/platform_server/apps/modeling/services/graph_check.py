@@ -25,6 +25,7 @@ from platform_server.apps.modeling.services.graph_walk import (
     downstream_splits,
     fields_with_widget,
     known_keys_by_node,
+    prediction_path,
     topological_order,
 )
 
@@ -34,6 +35,19 @@ COLUMN_WIDGET = "column"
 _MIN_CONNECTED_NODES = 2
 # 后处理能接的模型任务：分类的预测值是类别、异常与规则的打分帧没有预测列
 _POSTPROCESS_TASKS = ("regression",)
+# 不参与推理但会改写列集合的算子；接在可服务步骤之后会造成训练/推理契约错位
+_NON_SERVING_COLUMN_CHANGERS = frozenset(
+    {
+        "select_columns",
+        "group_aggregate",
+        "key_join",
+        "ledger_join",
+        "concat_rows",
+    }
+)
+# 推理期可将非空输入转为 null 的算子，其后接缺失值填充并非死代码
+_COERCE_NULL_OP = "cast_type"
+_INVALID_NULL_OPS = frozenset({"column_math", "numeric_transform"})
 # 报「上游没有这一列」时最多把现有列名列出这么多个。⚠ 必须封顶：一张宽表能把
 # 一句提示撑成整屏，而用户要的只是「原来上游是这几列」
 _LISTED_KEYS = 8
@@ -92,6 +106,7 @@ def check_graph(graph: PipelineGraph) -> list[GraphIssue]:
         + _check_columns(graph, nodes)
         + _check_fit_before_split(graph, nodes)
         + _check_postprocess(graph, nodes)
+        + _check_serving_chain(graph, nodes)
     )
 
 
@@ -100,15 +115,17 @@ def check_graph_structure(graph: PipelineGraph) -> list[GraphIssue]:
     issues = _check_nodes(graph, should_check_config=False)
     if issues:
         return issues
-    issues += _check_edges(graph, graph.node_by_id())
+    nodes = graph.node_by_id()
+    issues += _check_edges(graph, nodes)
     if issues:
         return issues
     return (
         _check_ports_wired(graph)
         + _check_acyclic(graph)
         + _check_isolated(graph)
-        + _check_fit_before_split(graph, graph.node_by_id())
-        + _check_postprocess(graph, graph.node_by_id())
+        + _check_fit_before_split(graph, nodes)
+        + _check_postprocess(graph, nodes)
+        + _check_serving_chain(graph, nodes)
     )
 
 
@@ -430,6 +447,175 @@ def _reaches_regression(
             None,
         )
     return False
+
+
+def _check_serving_chain(
+    graph: PipelineGraph, nodes: dict[str, GraphNode]
+) -> list[GraphIssue]:
+    """检查可服务模型上游的推理链顺序，拦截契约错位与不可达填充。
+
+    ⚠ 按平台 ADR-0010，仅链首连续 `FILLS_MISSING` 步骤对入口缺值生效；
+    不参与推理的列变更步骤接在可服务步骤之后同样会导致训练与推理列集漂移。
+    Args: graph, nodes。
+    """
+    models = [
+        node.id
+        for node in graph.nodes
+        if registry.get(node.operator).SERVING_CHANNEL
+    ]
+    if not models:
+        return []
+    order = topological_order(graph)
+    parents_by_node = _parents_by_node(graph)
+    issues: list[GraphIssue] = []
+    reported: set[tuple[str, str]] = set()
+    for model_id in models:
+        for issue in _serving_issues_for_model(
+            graph, nodes, order, parents_by_node, model_id
+        ):
+            key = (issue.node_id, issue.message)
+            if key not in reported:
+                reported.add(key)
+                issues.append(issue)
+    return issues
+
+
+def _serving_issues_for_model(
+    graph: PipelineGraph,
+    nodes: dict[str, GraphNode],
+    order: list[str],
+    parents_by_node: dict[str, list[str]],
+    model_id: str,
+) -> list[GraphIssue]:
+    """核查单个可服务模型上游路径中的非可服务改列与不可达填充。
+
+    Args: graph, nodes, order, parents_by_node, model_id。
+    """
+    upstream = {
+        node_id
+        for node_id in prediction_path(graph, model_id)
+        if node_id != model_id and not _is_postprocess(nodes[node_id])
+    }
+    ancestors_by_node: dict[str, list[str]] = {}
+    issues: list[GraphIssue] = []
+    for node_id in order:
+        if node_id not in upstream:
+            continue
+        ancestors = _serving_ancestors(
+            node_id, upstream, parents_by_node, ancestors_by_node, nodes
+        )
+        ancestors_by_node[node_id] = ancestors
+        issue = _serving_node_issue(nodes[node_id], ancestors, nodes)
+        if issue is not None:
+            issues.append(issue)
+    return issues
+
+
+def _serving_ancestors(
+    node_id: str,
+    upstream: set[str],
+    parents_by_node: dict[str, list[str]],
+    ancestors_by_node: dict[str, list[str]],
+    nodes: dict[str, GraphNode],
+) -> list[str]:
+    """汇总某节点上游全部可服务祖先，按拓扑序去重。
+
+    Args: node_id, upstream, parents_by_node, ancestors_by_node, nodes。
+    """
+    found: list[str] = []
+    seen: set[str] = set()
+    for parent in parents_by_node.get(node_id, ()):
+        if parent not in upstream:
+            continue
+        for ancestor in ancestors_by_node.get(parent, ()):
+            if ancestor not in seen:
+                seen.add(ancestor)
+                found.append(ancestor)
+        if (
+            registry.get(nodes[parent].operator).ENABLED_IN_SERVING
+            and parent not in seen
+        ):
+            seen.add(parent)
+            found.append(parent)
+    return found
+
+
+def _serving_node_issue(
+    node: GraphNode,
+    ancestors: list[str],
+    nodes: dict[str, GraphNode],
+) -> GraphIssue | None:
+    """判定单个上游节点是否破坏可服务链契约或成为不可达填充。
+
+    Args: node, ancestors, nodes。
+    """
+    if not ancestors:
+        return None
+    operator = registry.get(node.operator)
+    if (
+        not operator.ENABLED_IN_SERVING
+        and not operator.PROVIDES_SPLIT_PLAN
+        and _changes_columns_without_serving(node)
+    ):
+        return GraphIssue(
+            _column_change_message(node, operator, nodes[ancestors[-1]]),
+            node_id=node.id,
+        )
+    if operator.FILLS_MISSING:
+        blockers = [
+            ancestor_id
+            for ancestor_id in ancestors
+            if not registry.get(nodes[ancestor_id].operator).FILLS_MISSING
+        ]
+        if blockers and not any(
+            _can_produce_null_in_serving(nodes[ancestor_id])
+            for ancestor_id in blockers
+        ):
+            blocker_name = registry.get(nodes[blockers[0]].operator).NAME
+            return GraphIssue(
+                f"「{operator.NAME}」位于「{blocker_name}」之后，"
+                "推理期仅链首连续的缺失值填充对入口缺值生效；"
+                f"请将其移至「{blocker_name}」之前",
+                node_id=node.id,
+            )
+    return None
+
+
+def _parents_by_node(graph: PipelineGraph) -> dict[str, list[str]]:
+    parents: dict[str, list[str]] = {}
+    for edge in graph.edges:
+        parents.setdefault(edge.to_node, []).append(edge.from_node)
+    return parents
+
+
+def _changes_columns_without_serving(node: GraphNode) -> bool:
+    if node.operator in _NON_SERVING_COLUMN_CHANGERS:
+        return True
+    return node.operator == "drop_missing" and node.config.get("axis") == "col"
+
+
+def _can_produce_null_in_serving(node: GraphNode) -> bool:
+    if node.operator == _COERCE_NULL_OP:
+        return node.config.get("on_error", "coerce") == "coerce"
+    if node.operator in _INVALID_NULL_OPS:
+        return node.config.get("on_invalid") == "null"
+    return False
+
+
+def _column_change_message(
+    node: GraphNode, operator: type[OperatorBase], upstream: GraphNode
+) -> str:
+    upstream_name = registry.get(upstream.operator).NAME
+    if node.operator == "select_columns":
+        return (
+            f"「{operator.NAME}」仅在训练准备阶段生效，不会在推理期执行，"
+            f"不能放在「{upstream_name}」之后；"
+            "请移到可服务步骤之前或改用「特征筛选」"
+        )
+    return (
+        f"「{operator.NAME}」会改变列集合且不在推理期执行，"
+        f"不能放在「{upstream_name}」之后"
+    )
 
 
 @dataclass(frozen=True)

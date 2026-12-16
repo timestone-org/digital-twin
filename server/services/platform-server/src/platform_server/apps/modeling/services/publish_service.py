@@ -259,6 +259,9 @@ def _refusal(
     starved = _starved_step(publishing.graph, steps, publishing.records)
     if starved:
         return starved
+    mismatch = _column_mismatch(publishing, steps, entry)
+    if mismatch:
+        return mismatch
     features = as_texts(publishing.payload.get("feature_keys"))
     missing = sorted(
         set(features) - set(_model_expected(publishing, steps, entry))
@@ -409,8 +412,8 @@ def _seen_by(
 ) -> list[str] | None:
     """这一步在推理时会看到哪些列。
 
-    ⚠ 建模那一步的输入端口叫 `train` / `test`，推理时却只有一份帧——那时候拿
-    上一步流出来的列，而不是它训练时的两个入口。
+    ⚠ 建模那一步的输入端口叫 `train`，优先读它训练时实际看到的列而不是直接沿用
+    上一步流出来的列，避免跳过的非可服务改列步骤把列契约错位静默掩盖。
     Args: record, flowed, target_key。
     """
     seen = without_target(
@@ -418,11 +421,42 @@ def _seen_by(
     )
     if seen is not None:
         return seen
-    if flowed is not None:
-        return flowed
-    return without_target(
+    trained = without_target(
         frame_columns_of(record, "inputs", "train"), target_key
     )
+    if trained is not None:
+        return trained
+    return flowed
+
+
+def _column_mismatch(
+    publishing: _Publishing,
+    steps: list[dict[str, Any]],
+    entry: tuple[EntryColumn, ...],
+) -> str:
+    """检查推理链相邻步骤的列契约是否连续，拦截被跳过的非可服务改列步骤。
+
+    Args: publishing, steps, entry。
+    """
+    nodes = publishing.graph.node_by_id()
+    current = [item.key for item in entry]
+    for step in steps:
+        node_id = as_text(step["node_id"])
+        operator = registry.get(nodes[node_id].operator)
+        if issubclass(operator, PredictionPostprocess):
+            continue
+        expected = as_texts(step.get("expected_input_columns"))
+        if expected and expected != current:
+            return (
+                f"步骤「{operator.NAME}」训练时看到的列与上游可服务步骤产出不一致，"
+                "请检查是否在可服务步骤之后放置了不参与推理的列筛选或改列算子"
+            )
+        if node_id == publishing.model_id:
+            break
+        produced = as_texts(step.get("produced_columns"))
+        if produced:
+            current = produced
+    return ""
 
 
 def _model_expected(

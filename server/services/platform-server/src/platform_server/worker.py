@@ -240,6 +240,7 @@ def build_modeling_retention(container: Container) -> ModelingRetention:
     return ModelingRetention(
         sessions=container.database,
         store=container.object_store,
+        lease=container.modeling_retention_lease,
         options=RetentionOptions(
             keep_per_pipeline=settings.modeling_run_keep_per_pipeline,
             retention_days=settings.modeling_run_retention_days,
@@ -476,6 +477,7 @@ async def _release(container: Container) -> None:
     await container.ac_daily_lease.close()
     await container.dataset.lease.close()
     await container.dataset.retention_lease.close()
+    await container.modeling_retention_lease.close()
     await container.ac_source.dispose()
     await container.history_database.dispose()
     await container.database.dispose()
@@ -552,6 +554,7 @@ async def serve(settings: Settings, *, wait: Wait) -> None:
     scheduler = build_daily_scheduler(container)
     collector = build_dataset_collector(container)
     retention = build_dataset_retention(container)
+    modeling_retention = build_modeling_retention(container)
     try:
         await run_until_stopped(
             WorkerRuntime(
@@ -570,12 +573,18 @@ async def serve(settings: Settings, *, wait: Wait) -> None:
                     build_modeling_runner(
                         container, pool=rule_pool, is_rule_calculation=True
                     ),
-                    build_modeling_retention(container),
+                    modeling_retention,
                     build_modeling_scheduler(container),
                     *_report_consumers(container, word_pool),
                     *_point_consumers(container),
                 ),
-                leaseholders=(publisher, scheduler, collector, retention),
+                leaseholders=(
+                    publisher,
+                    scheduler,
+                    collector,
+                    retention,
+                    modeling_retention,
+                ),
                 container=container,
                 wait=wait,
             ),

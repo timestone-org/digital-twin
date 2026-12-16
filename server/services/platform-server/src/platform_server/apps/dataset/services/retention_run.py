@@ -17,6 +17,7 @@ import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.logging import get_logger
@@ -35,6 +36,11 @@ MAX_WINDOWS_PER_TABLE = 4096
 
 # 单趟最多 REINDEX 多少个 chunk。单个约 23ms，但锁是排他的，留个闸
 MAX_REINDEX_CHUNKS = 32
+
+# PostgreSQL 维护语句超时（毫秒）：与热路径 2s 主池默认超时分离，避免重批删或
+# 大块 REINDEX 被主池超时提前掐断
+DELETE_STATEMENT_TIMEOUT_MS = 30_000
+REINDEX_STATEMENT_TIMEOUT_MS = 60_000
 
 
 @dataclass(frozen=True)
@@ -243,6 +249,7 @@ async def _delete_windows(
     touched = floor
     while start < cutoff and windows < MAX_WINDOWS_PER_TABLE:
         stop = min(start + BATCH_WINDOW, cutoff)
+        await _apply_statement_timeout(session, DELETE_STATEMENT_TIMEOUT_MS)
         rows = await retention_crud.delete_window(
             session, table_id=job.table_id, from_ts=start, to_ts=stop
         )
@@ -290,6 +297,7 @@ async def _reindex_one(session: AsyncSession, name: str) -> bool:
     Args: session, name。
     """
     try:
+        await _apply_statement_timeout(session, REINDEX_STATEMENT_TIMEOUT_MS)
         await retention_crud.reindex_chunk(session, name)
         await session.commit()
     except Exception as error:
@@ -302,6 +310,31 @@ async def _reindex_one(session: AsyncSession, name: str) -> bool:
         )
         return False
     return True
+
+
+def _dialect_name(session: object) -> str | None:
+    """读取会话底层方言名；测试替身无绑定时返回 None。Args: session。"""
+    get_bind = getattr(session, "get_bind", None)
+    bind = get_bind() if callable(get_bind) else getattr(session, "bind", None)
+    dialect = getattr(bind, "dialect", None)
+    name = getattr(dialect, "name", None)
+    return name if isinstance(name, str) else None
+
+
+async def _apply_statement_timeout(
+    session: AsyncSession, timeout_ms: int
+) -> None:
+    """仅在 PostgreSQL 当前事务内放宽语句超时，兼容 SQLite L1 单测。
+
+    ⚠ 每批 commit 后事务重置，必须在每个批删与 REINDEX 事务内重新设置。
+    Args: session, timeout_ms。
+    """
+    if _dialect_name(session) != "postgresql":
+        return
+    bounded_ms = max(1, int(timeout_ms))
+    await session.execute(
+        text(f"SET LOCAL statement_timeout = '{bounded_ms}ms'")
+    )
 
 
 def _earlier(current: datetime | None, given: datetime) -> datetime:
