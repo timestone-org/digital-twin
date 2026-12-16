@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type { Asset, ModelEffect } from '@/api/assets'
 import AssetEffectList from '@/pages/Assets/components/AssetEffectList.vue'
+import ModelEffectStudioDialog from '@/pages/Assets/components/ModelEffectStudioDialog.vue'
 
 const mocks = vi.hoisted(() => ({
   confirmAsk: vi.fn(),
@@ -162,6 +163,58 @@ describe('AssetEffectList', () => {
       .find((b) => b.text().includes('预览效果'))
       ?.trigger('click')
     expect(wrapper.emitted('preview')?.at(-1)).toEqual([first])
+    wrapper.unmount()
+  })
+
+  it('支持打开可视化新建/编辑编排台并同步保存结果与预览', async () => {
+    const existing = sampleEffect()
+    const created = {
+      ...existing,
+      id: '0192f0aa-0000-7000-8000-000000000009',
+      name: '可视化新建 v2 方案',
+    }
+    const updated = { ...existing, name: '可视化更新后方案' }
+    mocks.listModelEffects.mockResolvedValueOnce([existing])
+
+    const wrapper = mount(AssetEffectList, {
+      props: { asset: ASSET, canManage: true, previewId: null },
+      global: {
+        stubs: {
+          ModelEffectStudioDialog: {
+            name: 'ModelEffectStudioDialog',
+            props: ['modelValue', 'effect'],
+            emits: ['update:modelValue', 'saved'],
+            template:
+              '<div data-test="studio-stub" :data-open="String(modelValue)" :data-target="effect?.id ?? \'\'" />',
+          },
+        },
+      },
+    })
+    await flushPromises()
+
+    await wrapper
+      .findAll('button')
+      .find((b) => b.text().includes('可视化新建特效'))
+      ?.trigger('click')
+    const studioStub = wrapper.findComponent(ModelEffectStudioDialog)
+    expect(studioStub.attributes('data-open')).toBe('true')
+    expect(studioStub.attributes('data-target')).toBe('')
+
+    studioStub.vm.$emit('saved', created)
+    await flushPromises()
+    expect(wrapper.text()).toContain('可视化新建 v2 方案')
+    expect(wrapper.emitted('preview')?.at(-1)).toEqual([created])
+
+    await wrapper
+      .findAll('button')
+      .find((b) => b.text().trim() === '配置')
+      ?.trigger('click')
+    expect(studioStub.attributes('data-target')).toBe(created.id)
+
+    studioStub.vm.$emit('saved', updated)
+    await flushPromises()
+    expect(wrapper.text()).toContain('可视化更新后方案')
+    expect(wrapper.emitted('preview')?.at(-1)).toEqual([updated])
     wrapper.unmount()
   })
 })

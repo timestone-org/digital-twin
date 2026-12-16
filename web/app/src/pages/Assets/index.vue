@@ -22,7 +22,8 @@ import AssetGalleryCard from './components/AssetGalleryCard.vue'
 import AssetPreview from './components/AssetPreview.vue'
 import AssetQuickActions from './components/AssetQuickActions.vue'
 import AssetUploadDialog from './components/AssetUploadDialog.vue'
-import { assetFormat } from './scripts/assetsView'
+import EffectPluginCatalog from './components/EffectPluginCatalog.vue'
+import { EFFECT_PLUGIN_TAB, assetFormat } from './scripts/assetsView'
 import { useAssetsPage } from './scripts/useAssetsPage'
 
 const COLUMNS: readonly DtDataColumn[] = [
@@ -48,10 +49,13 @@ const uploadOpen = ref(false)
 </script>
 
 <template>
-  <AppShell title="素材库" subtitle="大屏与孪生共用的图片、图标与三维模型">
+  <AppShell
+    title="素材库"
+    subtitle="大屏与孪生共用的图片、图标、三维模型与特效插件"
+  >
     <template #actions>
       <DtButton
-        v-if="page.canManage.value"
+        v-if="page.canManage.value && page.tab.value !== EFFECT_PLUGIN_TAB"
         icon="upload"
         size="sm"
         @click="uploadOpen = true"
@@ -61,19 +65,31 @@ const uploadOpen = ref(false)
     </template>
 
     <div class="flex h-full min-h-0 flex-col gap-4">
-      <DtNotice v-if="library.error.value !== ''" intent="danger">
+      <DtNotice
+        v-if="
+          page.tab.value !== EFFECT_PLUGIN_TAB && library.error.value !== ''
+        "
+        intent="danger"
+      >
         {{ library.error.value }}
       </DtNotice>
 
       <DtSegmented
-        :model-value="page.kind.value"
+        :model-value="page.tab.value"
         :options="page.kindOptions.value"
         variant="tabs"
         aria-label="素材类型"
         @update:model-value="page.selectKind"
       />
 
+      <EffectPluginCatalog
+        v-if="page.tab.value === EFFECT_PLUGIN_TAB"
+        :can-manage-plugins="page.canManagePlugins.value"
+        :can-manage-assets="page.canManage.value"
+      />
+
       <DtDataView
+        v-else
         v-model:view="view"
         class="min-h-0 flex-1"
         :columns="COLUMNS"

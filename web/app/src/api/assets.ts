@@ -279,12 +279,7 @@ function isJsonObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-/** 读取并预校验本地 `.effect.json` / `.json` 特效文件。 */
-export async function parseModelEffectFile(file: File): Promise<{
-  name: string
-  description: string
-  definition: Record<string, unknown>
-}> {
+async function readEffectJson(file: File): Promise<Record<string, unknown>> {
   if (file.size <= 0) throw new Error('特效文件为空')
   if (file.size > MAX_MODEL_EFFECT_BYTES)
     throw new Error('特效文件超出 2 MiB 上限')
@@ -297,8 +292,18 @@ export async function parseModelEffectFile(file: File): Promise<{
   if (!isJsonObject(parsed)) {
     throw new Error('特效文件根节点必须是 JSON 对象')
   }
-  if (parsed.schemaVersion !== 1) {
-    throw new Error('特效文件缺少或不支持 schemaVersion（当前支持版本 1）')
+  return parsed
+}
+
+/** 读取并预校验本地 `.effect.json` / `.json` 特效文件。 */
+export async function parseModelEffectFile(file: File): Promise<{
+  name: string
+  description: string
+  definition: Record<string, unknown>
+}> {
+  const parsed = await readEffectJson(file)
+  if (parsed.schemaVersion !== 1 && parsed.schemaVersion !== 2) {
+    throw new Error('特效文件缺少或不支持 schemaVersion（当前支持版本 1 / 2）')
   }
   const rawName = typeof parsed.name === 'string' ? parsed.name.trim() : ''
   const fallback = file.name.replace(/(\.effect)?\.json$/i, '').trim()
@@ -356,6 +361,22 @@ export async function updateModelEffect(
       onPlatform({ method: 'PATCH', body: payload }),
     ),
   )
+}
+
+/** 读取某模型特效的完整 JSON 定义正文（支持 v1 与 v2）。 */
+export async function getModelEffectDefinition(
+  assetId: string,
+  effectId: string,
+  signal?: AbortSignal,
+): Promise<Record<string, unknown>> {
+  const raw = await requestData<unknown>(
+    `${ASSETS_PATH}/${assetId}/effects/${effectId}/definition`,
+    onPlatform(signal === undefined ? {} : { signal }),
+  )
+  if (!isJsonObject(raw)) {
+    throw new Error('模型特效定义正文格式异常')
+  }
+  return raw
 }
 
 /** 删除一份模型特效。 */

@@ -10,10 +10,12 @@ import {
 } from 'vue-router'
 
 import type { AssetLibrary } from '@/features/assets/useAssetLibrary'
+import { EFFECT_PLUGIN_TAB, type AssetsTab } from './assetsView'
 
 const SEARCH_DEBOUNCE_MS = 300
 
 export interface AssetFilters {
+  tab: Ref<AssetsTab>
   kind: Ref<AssetKind>
   draftKeyword: Ref<string>
   selectKind: (next: string) => void
@@ -23,14 +25,24 @@ export interface AssetFilters {
 }
 
 interface FilterSelection {
+  tab: AssetsTab
   kind: AssetKind
   keyword: string
 }
 
 /** 从共享地址读取有效筛选。 @param query 路由参数 */
 function readSelection(query: LocationQuery): FilterSelection {
+  if (query.kind === EFFECT_PLUGIN_TAB) {
+    return {
+      tab: EFFECT_PLUGIN_TAB,
+      kind: 'model',
+      keyword: typeof query.q === 'string' ? query.q.trim() : '',
+    }
+  }
+  const kind = ASSET_KINDS.find((item) => item === query.kind) ?? 'image'
   return {
-    kind: ASSET_KINDS.find((item) => item === query.kind) ?? 'image',
+    tab: kind,
+    kind,
     keyword: typeof query.q === 'string' ? query.q.trim() : '',
   }
 }
@@ -48,11 +60,32 @@ function writeSelection(
 ): void {
   if (route.name !== 'assets') return
   const query = { ...route.query }
-  if (selection.kind === 'image') delete query.kind
-  else query.kind = selection.kind
+  if (selection.tab === 'image') delete query.kind
+  else query.kind = selection.tab
   if (selection.keyword === '') delete query.q
   else query.q = selection.keyword
   void router.replace({ query })
+}
+
+function parseNextTab(next: string): AssetsTab | null {
+  if (next === EFFECT_PLUGIN_TAB) return EFFECT_PLUGIN_TAB
+  return ASSET_KINDS.find((item) => item === next) ?? null
+}
+
+function applySelectionState(
+  refs: {
+    tab: Ref<AssetsTab>
+    kind: Ref<AssetKind>
+    draftKeyword: Ref<string>
+  },
+  next: FilterSelection,
+  library: Pick<AssetLibrary, 'reload'>,
+): void {
+  refs.tab.value = next.tab
+  refs.kind.value = next.kind
+  refs.draftKeyword.value = next.keyword
+  if (next.tab !== EFFECT_PLUGIN_TAB)
+    void library.reload(next.kind, next.keyword)
 }
 
 /** 同步素材库的类型和搜索词。 @param library 当前素材库 */
@@ -62,53 +95,58 @@ export function useAssetFilters(
   const route = useRoute()
   const router = useRouter()
   const initial = readSelection(route.query)
+  const tab = ref<AssetsTab>(initial.tab)
   const kind = ref(initial.kind)
   const draftKeyword = ref(initial.keyword)
   let debounce: ReturnType<typeof setTimeout> | null = null
-
-  function cancelSearch(): void {
+  const cancelSearch = (): void => {
     if (debounce !== null) clearTimeout(debounce)
     debounce = null
   }
-
-  function apply(nextKind: AssetKind): void {
+  const apply = (nextTab: AssetsTab): void => {
     cancelSearch()
     if (route.name !== 'assets') return
-    const keyword = draftKeyword.value.trim()
-    kind.value = nextKind
-    void library.reload(nextKind, keyword)
-    writeSelection(route, router, { kind: nextKind, keyword })
+    const next: FilterSelection = {
+      tab: nextTab,
+      kind: nextTab === EFFECT_PLUGIN_TAB ? kind.value : nextTab,
+      keyword: draftKeyword.value.trim(),
+    }
+    applySelectionState({ tab, kind, draftKeyword }, next, library)
+    writeSelection(route, router, next)
   }
-
-  function selectKind(next: string): void {
-    const found = ASSET_KINDS.find((item) => item === next)
-    if (found !== undefined && found !== kind.value) apply(found)
+  const selectKind = (next: string): void => {
+    const parsed = parseNextTab(next)
+    if (parsed !== null && parsed !== tab.value) apply(parsed)
   }
-
-  const searchNow = (): void => apply(kind.value)
-
-  function typeKeyword(text: string): void {
+  const searchNow = (): void => apply(tab.value)
+  const typeKeyword = (text: string): void => {
     draftKeyword.value = text
     cancelSearch()
     debounce = setTimeout(searchNow, SEARCH_DEBOUNCE_MS)
   }
-
-  function clearSearch(): void {
+  const clearSearch = (): void => {
     draftKeyword.value = ''
     searchNow()
   }
-
   watch([() => route.name, () => route.query], () => {
     if (route.name !== 'assets') return cancelSearch()
-    const { kind: nextKind, keyword } = readSelection(route.query)
-    if (nextKind === kind.value && keyword === library.keyword.value) return
+    const next = readSelection(route.query)
+    if (next.tab === tab.value && next.keyword === library.keyword.value) return
     cancelSearch()
-    kind.value = nextKind
-    draftKeyword.value = keyword
-    void library.reload(nextKind, keyword)
+    applySelectionState({ tab, kind, draftKeyword }, next, library)
   })
-
-  onMounted(() => void library.reload(initial.kind, initial.keyword))
+  onMounted(() => {
+    if (initial.tab !== EFFECT_PLUGIN_TAB)
+      void library.reload(initial.kind, initial.keyword)
+  })
   onUnmounted(cancelSearch)
-  return { kind, draftKeyword, selectKind, typeKeyword, searchNow, clearSearch }
+  return {
+    tab,
+    kind,
+    draftKeyword,
+    selectKind,
+    typeKeyword,
+    searchNow,
+    clearSearch,
+  }
 }
