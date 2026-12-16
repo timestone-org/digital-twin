@@ -24,6 +24,7 @@ import { configDefaults } from '../../../src/shared/config'
 const echarts = vi.hoisted(() => {
   const handle = {
     setOption: vi.fn(),
+    clear: vi.fn(),
     onClick: vi.fn(),
     resize: vi.fn(),
     dispose: vi.fn(),
@@ -96,6 +97,7 @@ function sliceNames(): unknown[] {
 beforeEach(() => {
   echarts.createChart.mockClear()
   echarts.handle.setOption.mockClear()
+  echarts.handle.clear.mockClear()
   echarts.handle.onClick.mockClear()
   echarts.handle.dispose.mockClear()
 })
@@ -277,6 +279,54 @@ describe('刷新口径', () => {
 
     expect(lastUpdate().notMerge).toBe(true)
     wrapper.unmount()
+  })
+
+  it('有环心读数切到全部失败或全零空态时清空画布，恢复后全量重绘', async () => {
+    const config = {
+      [SLICE_ITEMS_KEY]: THREE,
+      chartStyle: 'donut',
+      centerText: 'sum',
+      precision: 0,
+    }
+    const wrapper = await render(config, readings(30, 10), {
+      [sliceFieldKey(0)]: { state: 'ok' },
+      [sliceFieldKey(1)]: { state: 'ok' },
+    })
+    try {
+      expect(asRecord(lastOption().title).text).toBe('40')
+
+      await wrapper.setProps({
+        meta: {
+          slots: {
+            [sliceFieldKey(0)]: { state: 'error' },
+            [sliceFieldKey(1)]: { state: 'error' },
+          },
+        },
+      })
+      await flushPromises()
+      expect(echarts.handle.clear).toHaveBeenCalledTimes(1)
+      expect(wrapper.find('.dt-chart__empty').exists()).toBe(true)
+
+      await wrapper.setProps({
+        values: readings(15, 25),
+        meta: {
+          slots: {
+            [sliceFieldKey(0)]: { state: 'ok' },
+            [sliceFieldKey(1)]: { state: 'ok' },
+          },
+        },
+      })
+      await flushPromises()
+      expect(lastUpdate().notMerge).toBe(true)
+      expect(asRecord(lastOption().title).text).toBe('40')
+
+      await wrapper.setProps({ values: readings(0, 0) })
+      await flushPromises()
+      expect(echarts.handle.clear).toHaveBeenCalledTimes(2)
+      expect(wrapper.get('.dt-chart__empty').text()).toBe(PIE_ZERO_TEXT)
+    } finally {
+      wrapper.unmount()
+    }
   })
 })
 

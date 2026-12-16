@@ -10,6 +10,7 @@ import { createChart } from '../../../src/shared/chart/echarts'
 
 const echarts = vi.hoisted(() => {
   const setOption = vi.fn()
+  const clear = vi.fn()
   const on = vi.fn()
   const resize = vi.fn()
   const dispose = vi.fn()
@@ -20,11 +21,13 @@ const echarts = vi.hoisted(() => {
       theme,
       init,
       setOption,
+      clear,
       on,
       resize,
       dispose,
     })),
     setOption,
+    clear,
     on,
     resize,
     dispose,
@@ -101,6 +104,7 @@ beforeEach(() => {
   echarts.use.mockClear()
   echarts.init.mockClear()
   echarts.setOption.mockClear()
+  echarts.clear.mockClear()
   echarts.on.mockClear()
 })
 
@@ -163,13 +167,15 @@ describe('createChart', () => {
     expect(echarts.on).toHaveBeenCalledWith('click', handler)
   })
 
-  it('resize 与 dispose 直接透到实例上', async () => {
+  it('resize、clear 与 dispose 直接透到实例上', async () => {
     const handle = await createChart(document.createElement('div'))
 
     handle.resize()
+    handle.clear?.()
     handle.dispose()
 
     expect(echarts.resize).toHaveBeenCalledTimes(1)
+    expect(echarts.clear).toHaveBeenCalledTimes(1)
     expect(echarts.dispose).toHaveBeenCalledTimes(1)
   })
 })

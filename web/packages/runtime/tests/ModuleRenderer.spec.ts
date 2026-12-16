@@ -517,6 +517,109 @@ describe('三条失败边界', () => {
     expect(chunkAttempts).toBe(2)
     expect(wrapper.get('.dt-module-fallback').text()).toContain('模块加载失败')
   })
+
+  it('快速切换模块类型后，旧异步加载的迟到失败不会把新模块覆盖成加载失败', async () => {
+    const rejections: Array<(reason?: unknown) => void> = []
+    let attempts = 0
+    const slowBroken = fakeManifest({
+      type: 'slow-broken',
+      component: () => {
+        attempts += 1
+        return new Promise((_resolve, reject) => {
+          rejections.push(reject)
+        })
+      },
+    })
+    const localCatalog = fakeCatalog([slowBroken, simple])
+    const wrapper = mount(ModuleRenderer, {
+      props: {
+        moduleType: 'slow-broken',
+        nodeId: 'node-1',
+        getManifest: localCatalog,
+      },
+    })
+
+    // 首次失败触发内部重试，在重试挂起期间切到正常模块
+    rejections.shift()?.(new Error('首次超时'))
+    await flushPromises()
+    expect(attempts).toBe(2)
+
+    await wrapper.setProps({ moduleType: 'simple' })
+    await flushPromises()
+    expect(wrapper.find('.seen').exists()).toBe(true)
+
+    // 旧模块的重试最终失败，不应污染当前已切入的新模块
+    rejections.shift()?.(new Error('重试仍失败'))
+    await flushPromises()
+
+    expect(wrapper.find('.seen').exists()).toBe(true)
+    expect(wrapper.find('.dt-module-fallback').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('切换节点 id 后，旧节点的异步加载迟到失败不会污染新节点也不再重试', async () => {
+    const rejections: Array<(reason?: unknown) => void> = []
+    let attempts = 0
+    const slowNode = fakeManifest({
+      type: 'slow-node',
+      component: () => {
+        attempts += 1
+        if (attempts === 1) {
+          return new Promise((_resolve, reject) => {
+            rejections.push(reject)
+          })
+        }
+        return asAsyncModule(fakeModuleComponent({ mark: 'seen' }))
+      },
+    })
+    const localCatalog = fakeCatalog([slowNode])
+    const wrapper = mount(ModuleRenderer, {
+      props: {
+        moduleType: 'slow-node',
+        nodeId: 'node-1',
+        getManifest: localCatalog,
+      },
+    })
+
+    await wrapper.setProps({ nodeId: 'node-2' })
+    await flushPromises()
+    expect(wrapper.find('.seen').exists()).toBe(true)
+
+    rejections.shift()?.(new Error('旧节点迟到失败'))
+    await flushPromises()
+
+    expect(attempts).toBe(2)
+    expect(wrapper.find('.seen').exists()).toBe(true)
+    expect(wrapper.find('.dt-module-fallback').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('组件卸载后，在途异步加载失败不会继续触发重试', async () => {
+    let rejectPending: ((reason?: unknown) => void) | undefined
+    let attempts = 0
+    const slowBroken = fakeManifest({
+      type: 'slow-unmount',
+      component: () => {
+        attempts += 1
+        return new Promise((_resolve, reject) => {
+          rejectPending = reject
+        })
+      },
+    })
+    const wrapper = mount(ModuleRenderer, {
+      props: {
+        moduleType: 'slow-unmount',
+        nodeId: 'node-1',
+        getManifest: fakeCatalog([slowBroken]),
+      },
+    })
+
+    wrapper.unmount()
+    rejectPending?.(new Error('卸载后失败'))
+    await flushPromises()
+
+    expect(attempts).toBe(1)
+  })
 })
 
 /**

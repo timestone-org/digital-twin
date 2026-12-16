@@ -24,8 +24,8 @@ import {
 } from './bars'
 import { buildBarOption, pickedBarValue } from './option'
 
-/** 值变时替换这两个键：图例承载逐行状态，系列承载读数。 */
-const PARTIAL_MERGE = ['series', 'legend']
+/** 值变时替换这四个键：图例承载逐行状态，坐标轴随类目与极值范围变化，系列承载读数。 */
+const PARTIAL_MERGE = ['series', 'legend', 'xAxis', 'yAxis']
 
 const props = defineProps<{
   config: Record<string, unknown>

@@ -178,4 +178,50 @@ describe('换档', () => {
 
     expect(wrapper.find('[data-test="probe"]').exists()).toBe(true)
   })
+
+  it('快速切档后，旧部件异步加载的迟到失败不会覆盖新部件', async () => {
+    const rejections: Array<(reason?: unknown) => void> = []
+    let attempts = 0
+    register('slow-broken', () => {
+      attempts += 1
+      return new Promise((_resolve, reject) => {
+        rejections.push(reject)
+      })
+    })
+    register('good', () => Promise.resolve({ default: Probe }))
+    const wrapper = mountPart('slow-broken')
+
+    rejections.shift()?.(new Error('首次失败'))
+    await flushPromises()
+    expect(attempts).toBe(2)
+
+    await wrapper.setProps({ kind: 'good', row: { kind: 'good' } })
+    await flushPromises()
+    expect(wrapper.find('[data-test="probe"]').exists()).toBe(true)
+
+    rejections.shift()?.(new Error('重试仍失败'))
+    await flushPromises()
+
+    expect(wrapper.find('[data-test="probe"]').exists()).toBe(true)
+    expect(wrapper.find('.cp-fallback').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('卸载后，在途部件加载失败不会继续触发重试', async () => {
+    let rejectPending: ((reason?: unknown) => void) | undefined
+    let attempts = 0
+    register('slow-unmount', () => {
+      attempts += 1
+      return new Promise((_resolve, reject) => {
+        rejectPending = reject
+      })
+    })
+    const wrapper = mountPart('slow-unmount')
+
+    wrapper.unmount()
+    rejectPending?.(new Error('卸载后失败'))
+    await flushPromises()
+
+    expect(attempts).toBe(1)
+  })
 })

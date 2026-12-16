@@ -1,6 +1,6 @@
 /**
  * @fileoverview 图表族的 echarts 装配点（本包唯一一处）：按需注册全家桶，
- * 把实例面收窄成四件事。
+ * 把实例面收窄成五件事。
  * ⚠ echarts 在 `scripts/gates/check_bundle_budget.py` 的 HEAVY 名单里，
  * 静态 import 会把它焊进首屏 chunk，闸门直接红——取值一律走动态 import。
  * ⚠ 测试在**本模块**上打桩，不要去 mock echarts 包本身，
@@ -79,9 +79,11 @@ export interface ChartUpdate {
   replaceMerge?: string[]
 }
 
-/** 图表族用得到的实例面就这四件事；收窄成它，边界因此可打桩。 */
+/** 图表族用得到的实例面就这五件事；收窄成它，边界因此可打桩。 */
 export interface ChartHandle {
   setOption(option: ECOption, update: ChartUpdate): void
+  /** 清空画布与已注册组件，避免空态叠加在旧图上。 */
+  clear?(): void
   /** 图元点击，回调参数是 echarts 的事件对象。 */
   onClick(handler: (params: unknown) => void): void
   resize(): void
@@ -161,6 +163,9 @@ export async function createChart(
   return {
     setOption: (option, update) => {
       instance.setOption(option, update)
+    },
+    clear: () => {
+      instance.clear()
     },
     onClick: (handler) => {
       instance.on('click', handler)

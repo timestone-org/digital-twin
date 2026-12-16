@@ -529,6 +529,13 @@ describe('环心读数', () => {
     expect(Object.keys(optionOf(config, views))).not.toContain('title')
   })
 
+  it('读数全为 0 时不画环心，免得与空态文案在圆心重叠', () => {
+    const config = { ...BASE, chartStyle: 'donut', centerText: 'sum' }
+    const views = viewsOf(config, [0, 0])
+
+    expect(Object.keys(optionOf(config, views))).not.toContain('title')
+  })
+
   it('环心那一段锚在圆心上，不随文字长度左右漂，也跟着圆心一起上提', () => {
     const config = { ...BASE, chartStyle: 'donut', centerText: 'count' }
     const title = asRecord(

@@ -102,6 +102,7 @@ function chartOptions(): UseEChartOptions {
     build: buildOption,
     watchConfig: () => [props.config, reducedMotion.value],
     watchValues: () => (props.watchValues ? props.watchValues() : props.values),
+    isEmpty: () => props.isEmpty === true,
   }
 }
 
