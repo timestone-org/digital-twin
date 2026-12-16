@@ -5,8 +5,10 @@
  * 这里不再自带一个，免得同一行上有两个「返回」。
  * 工具栏自己不改文档，只把动作抛给页面统一编排。
  */
-import { DtButton, DtTag, DtIconButton } from '@dt/ui'
+import { DtButton, DtIconButton } from '@dt/ui'
 import { computed } from 'vue'
+
+import EditorSaveStatus from '@/features/dashboard/EditorSaveStatus.vue'
 
 const props = defineProps<{
   isDirty: boolean
@@ -140,18 +142,22 @@ const alignTitle = computed(() => {
       {{ issueCount }}
     </DtButton>
 
-    <DtTag v-if="isDirty" size="sm" intent="warning">未保存</DtTag>
-    <DtIconButton
-      size="sm"
-      data-test="save"
-      :loading="isSaving"
-      :disabled="!isDirty"
-      variant="solid"
-      intent="primary"
-      icon="save"
-      label="保存"
-      @click="emit('save')"
-    />
+    <span class="dt-twin2d-bar__sep" />
+
+    <span class="dt-twin2d-bar__save">
+      <EditorSaveStatus :is-dirty="isDirty" />
+      <DtIconButton
+        size="sm"
+        data-test="save"
+        :loading="isSaving"
+        :disabled="!isDirty"
+        variant="solid"
+        intent="primary"
+        icon="save"
+        label="保存"
+        @click="emit('save')"
+      />
+    </span>
   </div>
 </template>
 
@@ -166,6 +172,13 @@ const alignTitle = computed(() => {
     height: 16px;
     margin: 0 4px;
     background: var(--border-subtle);
+  }
+
+  &__save {
+    display: inline-flex;
+    flex: none;
+    gap: 4px;
+    align-items: center;
   }
 }
 </style>

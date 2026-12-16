@@ -6,8 +6,10 @@
  * 工具栏自己不改文档，只把动作抛给页面统一编排。
  */
 import type { TwinNavigationMode } from '@dt/twin-config'
-import { DtButton, DtSegmented, DtTag, DtIconButton } from '@dt/ui'
+import { DtButton, DtSegmented, DtIconButton } from '@dt/ui'
 import { computed } from 'vue'
+
+import EditorSaveStatus from '@/features/dashboard/EditorSaveStatus.vue'
 
 const props = defineProps<{
   focusMode?: boolean
@@ -104,19 +106,23 @@ function onNavigationMode(value: string): void {
       @click="emit('batch')"
       >批量配置</DtButton
     >
-    <DtTag v-if="isDirty" size="sm" intent="warning">未保存</DtTag>
-    <DtIconButton
-      size="sm"
-      data-test="save"
-      :loading="isSaving"
-      :disabled="!isDirty"
-      variant="solid"
-      intent="primary"
-      icon="save"
-      label="保存"
-      tooltip="保存（Ctrl/⌘ S）"
-      @click="emit('save')"
-    />
+    <span class="dt-twin-bar__sep" />
+
+    <span class="dt-twin-bar__save">
+      <EditorSaveStatus :is-dirty="isDirty" />
+      <DtIconButton
+        size="sm"
+        data-test="save"
+        :loading="isSaving"
+        :disabled="!isDirty"
+        variant="solid"
+        intent="primary"
+        icon="save"
+        label="保存"
+        tooltip="保存（Ctrl/⌘ S）"
+        @click="emit('save')"
+      />
+    </span>
   </div>
 </template>
 
@@ -133,6 +139,13 @@ function onNavigationMode(value: string): void {
     height: 16px;
     margin: 0 4px;
     background: var(--border-subtle);
+  }
+
+  &__save {
+    display: inline-flex;
+    flex: none;
+    gap: 4px;
+    align-items: center;
   }
 }
 </style>

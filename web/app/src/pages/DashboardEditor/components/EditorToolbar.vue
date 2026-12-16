@@ -9,13 +9,14 @@
  * 占着顶栏最贵的横向空间。
  */
 import type { DtSegmentedOption, DtSelectOption } from '@dt/contracts'
-import { DtButton, DtSegmented, DtSelect, DtTag, DtIconButton } from '@dt/ui'
+import { DtSegmented, DtSelect, DtIconButton } from '@dt/ui'
 import { computed } from 'vue'
 
 import { SNAP_STEP_PRESETS } from '@/features/dashboard/canvasSnap'
 import type { SnapConfig } from '@/features/dashboard/canvasSnap'
 import { ZOOM_PRESETS, zoomPercent } from '@/features/dashboard/canvasZoom'
 import type { CanvasZoom } from '@/features/dashboard/canvasZoom'
+import EditorSaveStatus from '@/features/dashboard/EditorSaveStatus.vue'
 
 const props = defineProps<{
   isDirty: boolean
@@ -189,7 +190,7 @@ function pickStep(value: string): void {
       />
     </div>
 
-    <!-- 文件组：出入与落盘。保存是全条唯一的实心键，它是这里的终点 -->
+    <!-- 数据组：离线绑点与 JSON 导出 -->
     <div class="dt-toolbar__group">
       <DtIconButton
         v-if="showOfflineBindings"
@@ -211,17 +212,25 @@ function pickStep(value: string): void {
         data-test="export"
         @click="emit('export')"
       />
-      <DtTag v-if="hasConflict" size="sm" intent="danger">版本已过期</DtTag>
-      <DtTag v-else-if="isDirty" size="sm" intent="warning">未保存</DtTag>
-      <DtButton
+    </div>
+
+    <!-- 保存组：定宽状态槽 + 重新加载 + 保存；状态切换不改变工具条总宽 -->
+    <div class="dt-toolbar__group">
+      <EditorSaveStatus
+        :is-dirty="isDirty"
+        :has-conflict="hasConflict"
+        allow-conflict
+      />
+      <DtIconButton
         size="sm"
-        variant="outline"
+        :variant="hasConflict ? 'soft' : 'ghost'"
+        :intent="hasConflict ? 'danger' : 'neutral'"
         icon="refresh-cw"
+        label="重新加载"
+        :tooltip="hasConflict ? '版本已过期，点击重新加载最新版本' : '重新加载'"
         data-test="reload"
         @click="emit('reload')"
-      >
-        重新加载
-      </DtButton>
+      />
       <DtIconButton
         size="sm"
         data-test="save"
