@@ -26,6 +26,7 @@ import { configDefaults } from '../../../src/shared/config'
 const echarts = vi.hoisted(() => {
   const handle = {
     setOption: vi.fn(),
+    clear: vi.fn(),
     onClick: vi.fn(),
     resize: vi.fn(),
     dispose: vi.fn(),
@@ -124,6 +125,7 @@ const BASE = { [AXIS_ITEMS_KEY]: FOUR }
 beforeEach(() => {
   echarts.createChart.mockClear()
   echarts.handle.setOption.mockClear()
+  echarts.handle.clear.mockClear()
   echarts.handle.onClick.mockClear()
   echarts.handle.dispose.mockClear()
 })
@@ -323,6 +325,34 @@ describe('刷新口径', () => {
 
     expect(lastUpdate().notMerge).toBe(true)
     wrapper.unmount()
+  })
+
+  it('可画维度跌破三根进入空态时清空画布，恢复后全量重绘', async () => {
+    const wrapper = await render(BASE, readings([80, 90, 70, 60]), okSlots(4))
+    try {
+      expect(axisNames().length).toBe(4)
+
+      await wrapper.setProps({
+        meta: {
+          slots: okSlots(4, {
+            [axisFieldKey(1, 'value')]: { state: 'error' },
+            [axisFieldKey(2, 'value')]: { state: 'error' },
+          }),
+        },
+      })
+      await flushPromises()
+      expect(echarts.handle.clear).toHaveBeenCalledTimes(1)
+      expect(wrapper.get('.dt-chart__empty').text()).toContain(
+        RADAR_TOO_FEW_TEXT,
+      )
+
+      await wrapper.setProps({ meta: { slots: okSlots(4) } })
+      await flushPromises()
+      expect(lastUpdate().notMerge).toBe(true)
+      expect(axisNames().length).toBe(4)
+    } finally {
+      wrapper.unmount()
+    }
   })
 })
 

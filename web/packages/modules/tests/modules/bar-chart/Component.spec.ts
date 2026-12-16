@@ -1,7 +1,7 @@
 /**
  * @fileoverview 守对比柱图整块的渲染：标题走共用面板、六组先接两组时只画那两组、
  * 逐行状态落在图例与 series 两处、实时档与历史档铺出两套不同形状的类目轴、
- * 一格都画不出来时的两句空态、值变只替换 series/legend 两个键、
+ * 一格都画不出来时的两句空态、值变替换 series/legend/xAxis/yAxis 四个键、
  * 点某一根柱上抛它那一组的名称，以及卸载时实例真的被释放。
  *
  * ⚠ 逐行四档在注入袋里长得一模一样（键都不存在），全靠 `meta.slots` 分开。
@@ -28,6 +28,7 @@ import { configDefaults } from '../../../src/shared/config'
 const echarts = vi.hoisted(() => {
   const handle = {
     setOption: vi.fn(),
+    clear: vi.fn(),
     onClick: vi.fn(),
     resize: vi.fn(),
     dispose: vi.fn(),
@@ -125,6 +126,7 @@ function categories(): unknown[] {
 beforeEach(() => {
   echarts.createChart.mockClear()
   echarts.handle.setOption.mockClear()
+  echarts.handle.clear.mockClear()
   echarts.handle.onClick.mockClear()
   echarts.handle.dispose.mockClear()
 })
@@ -280,13 +282,18 @@ describe('两档铺出两套不同形状的类目轴', () => {
 })
 
 describe('刷新口径', () => {
-  it('值变只替换 series / legend 两个键', async () => {
+  it('值变替换 series / legend / xAxis / yAxis，避免旧坐标轴极值与类目残留', async () => {
     const wrapper = await render({ [BAR_ITEMS_KEY]: THREE }, readings(30, 10))
 
     await wrapper.setProps({ values: readings(20, 20) })
     await flushPromises()
 
-    expect(lastUpdate().replaceMerge).toEqual(['series', 'legend'])
+    expect(lastUpdate().replaceMerge).toEqual([
+      'series',
+      'legend',
+      'xAxis',
+      'yAxis',
+    ])
     expect(lastUpdate().notMerge).toBeUndefined()
     wrapper.unmount()
   })
@@ -294,17 +301,48 @@ describe('刷新口径', () => {
   it('从等首帧变成有数时图例后缀跟着变，不停在第一帧上', async () => {
     const wrapper = await render(
       { [BAR_ITEMS_KEY]: THREE, showLegend: true },
-      readings(30),
-      bound(BAR_VALUE_FIELD, 'pending'),
+      readings(30, 10),
+      bound(BAR_VALUE_FIELD, 'ok', 'pending'),
     )
 
-    expect(seriesNames()).toEqual(['1# 线（等待读数）'])
+    expect(seriesNames()).toEqual(['1# 线', '2# 线（等待读数）'])
 
-    await wrapper.setProps({ meta: { slots: bound(BAR_VALUE_FIELD, 'ok') } })
+    await wrapper.setProps({
+      meta: { slots: bound(BAR_VALUE_FIELD, 'ok', 'ok') },
+    })
     await flushPromises()
 
-    expect(seriesNames()).toEqual(['1# 线'])
+    expect(seriesNames()).toEqual(['1# 线', '2# 线'])
     wrapper.unmount()
+  })
+
+  it('所有行失效进入空态时清空画布，恢复后全量重绘新极值范围', async () => {
+    const wrapper = await render(
+      { [BAR_ITEMS_KEY]: THREE, chartStyle: 'diverging' },
+      readings(-40, 120),
+      bound(BAR_VALUE_FIELD, 'ok', 'ok'),
+    )
+    try {
+      expect(asRecord(asArray(lastOption().yAxis)[0]).max).toBe(120)
+
+      await wrapper.setProps({
+        meta: { slots: bound(BAR_VALUE_FIELD, 'error', 'error') },
+      })
+      await flushPromises()
+      expect(echarts.handle.clear).toHaveBeenCalledTimes(1)
+      expect(wrapper.find('.dt-chart__empty').exists()).toBe(true)
+
+      await wrapper.setProps({
+        values: readings(5, 10),
+        meta: { slots: bound(BAR_VALUE_FIELD, 'ok', 'ok') },
+      })
+      await flushPromises()
+      expect(lastUpdate().notMerge).toBe(true)
+      expect(asRecord(asArray(lastOption().yAxis)[0]).min).toBe(-10)
+      expect(asRecord(asArray(lastOption().yAxis)[0]).max).toBe(10)
+    } finally {
+      wrapper.unmount()
+    }
   })
 })
 

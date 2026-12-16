@@ -27,6 +27,7 @@ import { configDefaults } from '../../../src/shared/config'
 const echarts = vi.hoisted(() => {
   const handle = {
     setOption: vi.fn(),
+    clear: vi.fn(),
     onClick: vi.fn(),
     resize: vi.fn(),
     dispose: vi.fn(),
@@ -108,6 +109,7 @@ function titles(): unknown[] {
 beforeEach(() => {
   echarts.createChart.mockClear()
   echarts.handle.setOption.mockClear()
+  echarts.handle.clear.mockClear()
   echarts.handle.onClick.mockClear()
   echarts.handle.dispose.mockClear()
 })
@@ -284,6 +286,39 @@ describe('刷新口径', () => {
     expect(lastUpdate().notMerge).toBe(true)
     expect(asArray(lastOption().grid)).toHaveLength(1)
     wrapper.unmount()
+  })
+
+  it('日读数全部失效进入空态时清空画布，恢复后全量重绘', async () => {
+    const wrapper = await render(
+      { [METRIC_ITEMS_KEY]: TWO },
+      readings(seriesRow([JAN_5, 12])),
+      { [metricFieldKey(0)]: { state: 'ok' } },
+    )
+    try {
+      expect(asArray(lastOption().calendar)).toHaveLength(1)
+
+      await wrapper.setProps({
+        meta: { slots: { [metricFieldKey(0)]: { state: 'error' } } },
+      })
+      await flushPromises()
+      expect(echarts.handle.clear).toHaveBeenCalledTimes(1)
+      expect(wrapper.get('.dt-chart__empty').text()).toContain(
+        CALENDAR_BLANK_TEXT,
+      )
+
+      await wrapper.setProps({
+        values: readings(seriesRow([JAN_5, 12], [FEB_11, 30])),
+        meta: { slots: { [metricFieldKey(0)]: { state: 'ok' } } },
+      })
+      await flushPromises()
+      expect(lastUpdate().notMerge).toBe(true)
+      expect(asRecord(asArray(lastOption().calendar)[0]).range).toEqual([
+        '2026-01-05',
+        '2026-02-11',
+      ])
+    } finally {
+      wrapper.unmount()
+    }
   })
 })
 

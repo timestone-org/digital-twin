@@ -16,10 +16,11 @@ import {
 } from '../../../src/shared/chart/useEChart'
 
 const echarts = vi.hoisted(() => {
-  const newHandle = (host: HTMLElement, init: ChartInit) => ({
+  const newHandle = (host: HTMLElement, init: ChartInit, withClear = true) => ({
     host,
     init,
     setOption: vi.fn((option: unknown, update: unknown) => [option, update]),
+    ...(withClear ? { clear: vi.fn() } : {}),
     onClick: vi.fn((handler: (params: unknown) => void) => handler),
     resize: vi.fn(),
     dispose: vi.fn(),
@@ -94,6 +95,8 @@ const Host = defineComponent({
     },
     hasChart: { type: Boolean, default: true },
     hostKey: { type: Number, default: 0 },
+    isEmpty: { type: Boolean, default: false },
+    useEmpty: { type: Boolean, default: false },
     hooks: { type: Object as PropType<ChartHooks>, default: () => ({}) },
   },
   setup(props) {
@@ -106,6 +109,7 @@ const Host = defineComponent({
       build: props.hooks.build ?? (() => ({ series: [] })),
       watchConfig: () => props.config,
       watchValues: () => props.values,
+      ...(props.useEmpty ? { isEmpty: () => props.isEmpty } : {}),
       partialMerge: props.hooks.partialMerge,
       valuesDeep: props.hooks.valuesDeep,
       onItemClick: props.hooks.onItemClick,
@@ -357,6 +361,78 @@ describe('刷新口径', () => {
     expect(lastUpdate(handle)).toEqual({ notMerge: true })
 
     wrapper.unmount()
+  })
+
+  it('局部刷新省略上次已画过的 partialMerge 顶层键时自动切回全量重建', async () => {
+    let hasTitle = true
+    const build = vi.fn((): ECOption =>
+      hasTitle
+        ? { title: { text: '40' }, series: [{ type: 'pie' }] }
+        : { series: [{ type: 'pie' }] },
+    )
+    const wrapper = await mountChart({
+      values: { a: 1 },
+      hooks: { partialMerge: ['series', 'title'], build },
+    })
+    try {
+      hasTitle = false
+      await wrapper.setProps({ values: { a: 2 } })
+      expect(lastUpdate()).toEqual({ notMerge: true })
+
+      await wrapper.setProps({ values: { a: 3 } })
+      expect(lastUpdate()).toEqual({ replaceMerge: ['series', 'title'] })
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('进入空态时清空画布，恢复非空时全量重绘', async () => {
+    const wrapper = await mountChart({
+      useEmpty: true,
+      isEmpty: false,
+      values: { a: 1 },
+    })
+    try {
+      const handle = lastHandle()
+      expect(handle.setOption).toHaveBeenCalledTimes(1)
+
+      await wrapper.setProps({ isEmpty: true, values: { a: 2 } })
+      expect(handle.clear).toHaveBeenCalledTimes(1)
+      expect(handle.setOption).toHaveBeenCalledTimes(1)
+
+      await wrapper.setProps({ isEmpty: false, values: { a: 3 } })
+      expect(handle.setOption).toHaveBeenCalledTimes(2)
+      expect(lastUpdate(handle)).toEqual({ notMerge: true })
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('挂载即空态时不画旧帧，非空后全量首绘', async () => {
+    const wrapper = await mountChart({ useEmpty: true, isEmpty: true })
+    try {
+      const handle = lastHandle()
+      expect(handle.clear).toHaveBeenCalledTimes(1)
+      expect(handle.setOption).not.toHaveBeenCalled()
+
+      await wrapper.setProps({ isEmpty: false })
+      expect(handle.setOption).toHaveBeenCalledTimes(1)
+      expect(lastUpdate(handle)).toEqual({ notMerge: true })
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('实例替身未实现 clear 时，空态退回空 option 全量清空', async () => {
+    const bare = echarts.newHandle(document.createElement('div'), {}, false)
+    echarts.createChart.mockResolvedValueOnce(bare)
+    const wrapper = await mountChart({ useEmpty: true, isEmpty: false })
+    try {
+      await wrapper.setProps({ isEmpty: true })
+      expect(bare.setOption).toHaveBeenLastCalledWith({}, { notMerge: true })
+    } finally {
+      wrapper.unmount()
+    }
   })
 })
 

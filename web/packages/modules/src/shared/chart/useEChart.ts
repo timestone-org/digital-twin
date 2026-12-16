@@ -21,8 +21,10 @@ export interface UseEChartOptions {
   watchConfig: () => unknown
   /** 触发部分刷新的响应式源，通常 `() => props.values`。 */
   watchValues: () => unknown
-  // ⚠ 这四项显式收 undefined：它们都是从壳的 props 原样透传下来的，
+  // ⚠ 这五项显式收 undefined：它们都是从壳的 props 原样透传下来的，
   // `exactOptionalPropertyTypes` 下不写 `| undefined` 就没法直接转手
+  /** 空态判定；为真时清空画布，恢复非空时全量重绘。 */
+  isEmpty?: (() => boolean) | undefined
   /** 值变时替换哪些键；缺省只换 series。 */
   partialMerge?: string[] | undefined
   /** 值 watch 的 deep 开关；`watchValues` 返回签名串做短路时须给 false。 */
@@ -33,18 +35,52 @@ export interface UseEChartOptions {
   itemValueOf?: ((params: unknown) => string) | undefined
 }
 
+/** 取出 option 中实际定义的顶层键（不含显式 undefined）。 */
+function definedKeysOf(option: ECOption): string[] {
+  return Object.entries(option)
+    .filter(([, value]) => value !== undefined)
+    .map(([key]) => key)
+}
+
+/** 局部替换时若上次已画过的 `partialMerge` 顶层键本次被省略，需退回全量重建清掉旧组件。 */
+function omitsRenderedPartialKey(
+  renderedKeys: ReadonlySet<string>,
+  partial: readonly string[],
+  nextKeys: ReadonlySet<string>,
+): boolean {
+  return partial.some((key) => renderedKeys.has(key) && !nextKeys.has(key))
+}
+
+/** 清空画布；测试替身未实现 `clear` 时退回空 option 全量替换。 */
+function clearCanvas(chart: ChartHandle): void {
+  if (chart.clear !== undefined) {
+    chart.clear()
+    return
+  }
+  chart.setOption({}, { notMerge: true })
+}
+
 /** 画一帧：全量重建，或只换族指定的那几个键。 */
 function paint(
   chart: ChartHandle,
   opts: UseEChartOptions,
   full: boolean,
+  renderedKeys: Set<string>,
 ): void {
-  const update = full
-    ? { notMerge: true }
-    : { replaceMerge: opts.partialMerge ?? ['series'] }
-  const option = opts.build(full)
+  const partial = opts.partialMerge ?? ['series']
+  let useFull = full
+  let option = opts.build(useFull)
+  let nextKeys = new Set(definedKeysOf(option))
+  if (!useFull && omitsRenderedPartialKey(renderedKeys, partial, nextKeys)) {
+    useFull = true
+    option = opts.build(true)
+    nextKeys = new Set(definedKeysOf(option))
+  }
+  const update = useFull ? { notMerge: true } : { replaceMerge: partial }
   const still = opts.chartRef.value?.closest('[data-static-frame]')
   chart.setOption(still ? { ...option, animation: false } : option, update)
+  if (useFull) renderedKeys.clear()
+  for (const key of nextKeys) renderedKeys.add(key)
 }
 
 /** echarts 点击回调里我们要用的几样东西（zrender 事件裹着原生事件）。 */
@@ -83,10 +119,13 @@ function install(
   instance: ChartHandle,
   el: HTMLElement,
   opts: UseEChartOptions,
+  renderedKeys: Set<string>,
+  onEmpty: (instance: ChartHandle) => void,
 ): ResizeObserver {
   // 事件必须每次重建都重新注册：实例是 dispose 后新建的，监听不会跟着活过来
   if (opts.onItemClick) instance.onClick(clickHandler(opts))
-  paint(instance, opts, true)
+  if (opts.isEmpty?.() === true) onEmpty(instance)
+  else paint(instance, opts, true, renderedKeys)
   const observer = new ResizeObserver(() => instance.resize())
   observer.observe(el)
   return observer
@@ -103,13 +142,29 @@ function createBinder(opts: UseEChartOptions, hasLoadError: Ref<boolean>) {
   let builtDpr = 0
   // 建实例要 await 动态 import；期间容器换了或已卸载，回来的实例必须当场扔掉
   let generation = 0
+  // 记录当前画布上已绘制的顶层键，供局部刷新识别被省略的退化键
+  const renderedKeys = new Set<string>()
+  let cleared = false
+
+  function clearInstance(instance: ChartHandle): void {
+    clearCanvas(instance)
+    renderedKeys.clear()
+    cleared = true
+  }
 
   /** 全量刷新与布局变化复查位图倍率。 */
   function refresh(full: boolean, shouldPaint = true): void {
     const drifted = full && boundEl && chart && dprDrifted(boundEl, builtDpr)
     const rebuild = failedEl ?? (drifted ? boundEl : null)
     if (rebuild) void attach(rebuild)
-    else if (chart && shouldPaint) paint(chart, opts, full)
+    else if (chart && shouldPaint) {
+      if (opts.isEmpty?.() === true) {
+        if (!cleared) clearInstance(chart)
+        return
+      }
+      paint(chart, opts, full || cleared, renderedKeys)
+      cleared = false
+    }
   }
 
   function release(shouldClearError = true): void {
@@ -120,6 +175,8 @@ function createBinder(opts: UseEChartOptions, hasLoadError: Ref<boolean>) {
     chart = null
     boundEl = null
     failedEl = null
+    renderedKeys.clear()
+    cleared = false
     if (shouldClearError) hasLoadError.value = false
   }
 
@@ -138,13 +195,18 @@ function createBinder(opts: UseEChartOptions, hasLoadError: Ref<boolean>) {
       return
     }
     chart = instance
-    observer = install(instance, el, opts)
+    cleared = false
+    observer = install(instance, el, opts, renderedKeys, clearInstance)
   }
 
   return {
     bind: (el: HTMLElement): void => {
       if (el !== boundEl) void attach(el)
     },
+    clear: (): void => {
+      if (chart && !cleared) clearInstance(chart)
+    },
+    isCleared: (): boolean => cleared,
     detach: release,
     refresh,
     get: (): ChartHandle | null => chart,
@@ -175,6 +237,12 @@ export function useEChart(opts: UseEChartOptions): {
   watch(opts.watchValues, () => binder.refresh(false), {
     deep: opts.valuesDeep ?? true,
   })
+  if (opts.isEmpty) {
+    watch(opts.isEmpty, (empty) => {
+      if (empty) binder.clear()
+      else if (binder.isCleared()) binder.refresh(true)
+    })
+  }
   // 换肤必须整图重算：只换 series 改不掉轴、图例与提示框的颜色。
   useThemeRedraw(
     opts.rootRef,

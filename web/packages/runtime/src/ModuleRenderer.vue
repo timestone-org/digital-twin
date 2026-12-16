@@ -12,6 +12,7 @@ import {
   h,
   defineAsyncComponent,
   inject,
+  onBeforeUnmount,
   onErrorCaptured,
   ref,
   shallowRef,
@@ -66,6 +67,12 @@ const manifest = computed(() => props.getManifest(props.moduleType))
 const renderFailure = ref<string | null>(null)
 const loadFailure = ref<string | null>(null)
 const asyncComponent = shallowRef<Component | null>(null)
+// 单调递增加载代数：快速切换节点/类型或卸载后，作废旧异步加载的迟到失败回调
+let loadGeneration = 0
+
+onBeforeUnmount(() => {
+  loadGeneration += 1
+})
 
 function describeError(error: unknown): string {
   if (error instanceof Error) return error.message
@@ -80,6 +87,7 @@ onErrorCaptured((error) => {
 
 function toAsyncComponent(
   loader: () => Promise<{ default: Component }>,
+  generation: number,
 ): Component {
   return defineAsyncComponent({
     // ⚠ 必须自己剥 default：Vue 只对带 `Symbol.toStringTag: 'Module'` 的结果剥，
@@ -99,6 +107,10 @@ function toAsyncComponent(
       : {}),
     timeout: LOAD_TIMEOUT_MS,
     onError(error, retry, fail, attempts) {
+      if (generation !== loadGeneration) {
+        fail()
+        return
+      }
       if (attempts <= LOAD_ATTEMPT_LIMIT) {
         retry()
         return
@@ -113,11 +125,12 @@ function toAsyncComponent(
 watch(
   () => [props.nodeId, manifest.value] as const,
   () => {
+    loadGeneration += 1
     renderFailure.value = null
     loadFailure.value = null
     const loader = manifest.value?.component
     asyncComponent.value =
-      loader === undefined ? null : toAsyncComponent(loader)
+      loader === undefined ? null : toAsyncComponent(loader, loadGeneration)
   },
   { immediate: true },
 )

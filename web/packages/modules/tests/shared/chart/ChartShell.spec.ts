@@ -12,6 +12,7 @@ import type { ChartBuild } from '../../../src/shared/chart/chartKit'
 const echarts = vi.hoisted(() => {
   const handle = {
     setOption: vi.fn((option: unknown, update: unknown) => [option, update]),
+    clear: vi.fn(),
     onClick: vi.fn((handler: (params: unknown) => void) => handler),
     resize: vi.fn(),
     dispose: vi.fn(),
@@ -37,6 +38,7 @@ async function mountShell(props: Record<string, unknown> = {}) {
 beforeEach(() => {
   echarts.createChart.mockClear()
   echarts.handle.setOption.mockClear()
+  echarts.handle.clear.mockClear()
   echarts.handle.onClick.mockClear()
 })
 
@@ -89,6 +91,25 @@ describe('空态', () => {
     expect(echarts.createChart).toHaveBeenCalledTimes(1)
 
     wrapper.unmount()
+  })
+
+  it('有数据切到空态时清空底层画布，恢复非空时全量重绘', async () => {
+    const wrapper = await mountShell({ isEmpty: false, values: { a: 1 } })
+    try {
+      expect(echarts.handle.setOption).toHaveBeenCalledTimes(1)
+
+      await wrapper.setProps({ isEmpty: true })
+      expect(echarts.handle.clear).toHaveBeenCalledTimes(1)
+      expect(wrapper.get('.dt-chart__empty').text()).toBe('暂无数据')
+
+      await wrapper.setProps({ isEmpty: false })
+      expect(echarts.handle.setOption).toHaveBeenLastCalledWith(
+        { series: [] },
+        { notMerge: true },
+      )
+    } finally {
+      wrapper.unmount()
+    }
   })
 })
 

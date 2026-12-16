@@ -260,6 +260,9 @@ function centerReadout(
     'none',
   )
   if (mode === 'none' || style === 'pie' || numbers.length === 0) return null
+  const sum = numbers.reduce((total, item) => total + item, 0)
+  // 读数合计为 0 时画不出扇区且整块落空态，不挂一个 0 与空态提示叠在圆心
+  if (sum <= 0) return null
   const format = readPieFormat(config)
   const unit = readTrimmedText(config.centerUnit)
   if (mode === 'count') {
@@ -268,10 +271,7 @@ function centerReadout(
       label: PIE_CENTER_LABELS[mode],
     }
   }
-  const value =
-    mode === 'sum'
-      ? numbers.reduce((sum, item) => sum + item, 0)
-      : Math.max(...numbers)
+  const value = mode === 'sum' ? sum : Math.max(...numbers)
   return {
     text: valueText(value, format.precision, unit || format.unit),
     label: PIE_CENTER_LABELS[mode],

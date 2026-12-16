@@ -12,6 +12,7 @@
 import {
   computed,
   defineAsyncComponent,
+  onBeforeUnmount,
   onErrorCaptured,
   ref,
   shallowRef,
@@ -48,6 +49,12 @@ const part = computed(() => partConfigOf(props.kind, props.row))
 const renderFailure = ref<string | null>(null)
 const loadFailure = ref<string | null>(null)
 const loaded = shallowRef<Component | null>(null)
+// 单调递增加载代数：快速切档或卸载后，作废旧异步加载的迟到失败回调
+let loadGeneration = 0
+
+onBeforeUnmount(() => {
+  loadGeneration += 1
+})
 
 function describeError(error: unknown): string {
   if (error instanceof Error) return error.message
@@ -61,11 +68,18 @@ function describeError(error: unknown): string {
  * 直接交给 Vue 会把整个 `{ default: C }` 当组件，表现是这一格既不渲染也不占位。
  * @param loader 部件定义里那个异步加载器
  */
-function toAsync(loader: CardPartDefinition['component']): Component {
+function toAsync(
+  loader: CardPartDefinition['component'],
+  generation: number,
+): Component {
   return defineAsyncComponent({
     loader: async () => (await loader()).default,
     timeout: LOAD_TIMEOUT_MS,
     onError(error, retry, fail, attempts) {
+      if (generation !== loadGeneration) {
+        fail()
+        return
+      }
       if (attempts <= LOAD_ATTEMPT_LIMIT) {
         retry()
         return
@@ -86,9 +100,11 @@ onErrorCaptured((error) => {
 watch(
   definition,
   (found) => {
+    loadGeneration += 1
     renderFailure.value = null
     loadFailure.value = null
-    loaded.value = found === undefined ? null : toAsync(found.component)
+    loaded.value =
+      found === undefined ? null : toAsync(found.component, loadGeneration)
   },
   { immediate: true },
 )
