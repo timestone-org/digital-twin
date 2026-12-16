@@ -1,7 +1,7 @@
 /** @fileoverview 点位快照缓存：同一点位再来一帧画面要跟着变，一帧多点不能每点复制一整份表。 */
 import { mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it } from 'vitest'
-import { computed, defineComponent, h } from 'vue'
+import { computed, defineComponent, h, ref } from 'vue'
 import type { PointSample, PointValueListener } from '@dt/contracts'
 
 import {
@@ -15,25 +15,33 @@ function sample(value: number): PointSample {
   return { state: 'ok', value, timestampMs: 0, quality: 'good' }
 }
 
-function host(keys: string[]): PointSamples {
-  let made: PointSamples | null = null
-  mount(
+function mountHost(initialKeys: string[]) {
+  const keys = ref<string[]>(initialKeys)
+  const box: PointSamples[] = []
+  const wrapper = mount(
     defineComponent({
       setup() {
-        made = usePointSamples(
-          () => keys,
-          () => 'screen-1',
-          (_keys, listener) => {
-            onValue = listener
-            return () => undefined
-          },
+        box.push(
+          usePointSamples(
+            () => keys.value,
+            () => 'screen-1',
+            (_keys, listener) => {
+              onValue = listener
+              return () => undefined
+            },
+          ),
         )
         return () => h('div')
       },
     }),
   )
-  if (made === null) throw new Error('没挂上')
-  return made
+  const points = box[0]
+  if (points === undefined) throw new Error('没挂上')
+  return { wrapper, keys, points }
+}
+
+function host(keys: string[]): PointSamples {
+  return mountHost(keys).points
 }
 
 function push(key: string, value: number): void {
@@ -75,5 +83,32 @@ describe('usePointSamples', () => {
     globalThis.Map = NativeMap
     expect(constructed).toBeLessThan(5)
     expect(points.sampleCount.value).toBe(500)
+  })
+
+  it('同屏切换点位清单时清理已退订的旧点位，保留仍在订的点位快照', async () => {
+    const { wrapper, keys, points } = mountHost(['k1', 'k2'])
+    const readingK1 = computed(() => points.read('k1'))
+    push('k1', 11)
+    push('k2', 22)
+    expect(points.sampleCount.value).toBe(2)
+    expect(readingK1.value).toMatchObject({ state: 'ok', value: 11 })
+
+    keys.value = ['k2', 'k3']
+    await wrapper.vm.$nextTick()
+
+    expect(points.read('k1')).toBeUndefined()
+    expect(readingK1.value).toBeUndefined()
+    expect(points.read('k2')).toMatchObject({ state: 'ok', value: 22 })
+    expect(points.sampleCount.value).toBe(1)
+
+    keys.value = ['k1', 'k2']
+    await wrapper.vm.$nextTick()
+    expect(points.read('k1')).toBeUndefined()
+
+    keys.value = []
+    await wrapper.vm.$nextTick()
+    expect(points.read('k2')).toBeUndefined()
+    expect(points.sampleCount.value).toBe(0)
+    wrapper.unmount()
   })
 })

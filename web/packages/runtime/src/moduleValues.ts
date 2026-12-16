@@ -55,10 +55,12 @@ export type BindingSlot =
  * 读一条绑定当前值的注入口——运行态的取数全部从这里进来。
  * @param binding 要读的绑定
  * @param siblings 同节点内已求值的槽，键是 `fieldKey`，供派生槽运算
+ * @param siblingSlots 同节点内已求值槽的状态元信息，供派生槽透传失败、等待与陈旧状态
  */
 export type BindingValueReader = (
   binding: BindingView,
   siblings: Readonly<Record<string, unknown>>,
+  siblingSlots?: Readonly<Record<string, ModuleSlotMeta>>,
 ) => BindingSlot
 
 /** 各档槽的计数。模块状态只看这些数，不看来源种类。 */
@@ -303,7 +305,7 @@ function resolveBinding(
   state.tally.bound += 1
   const slot = withInputMetadata(
     binding,
-    input.read(binding, state.siblings),
+    input.read(binding, state.siblings, state.slots),
     state.slots,
   )
   if (slot.state === 'pending') {

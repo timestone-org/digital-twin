@@ -89,3 +89,44 @@ it('横轴标签间隔、柱宽与饼图百分比位数按 Word 口径', () => {
   expect(option.xAxis).toMatchObject({ axisLabel: { interval: 4 } })
   expect(option.yAxis).not.toHaveProperty('scale')
 })
+
+it('空串与纯空白串按断档 null 处理，真实零值保持为 0', () => {
+  const frame = chartFrame({
+    kind: 'line',
+    categories: ['A', 'B', 'C', 'D', 'E'],
+    series: [
+      { name: '电量', points: [], values: ['', '   ', '0', '0.0', '2.5'] },
+    ],
+  })
+  expect(frame.series[0]?.values).toEqual([null, null, 0, 0, 2.5])
+
+  const legacy = chartFrame({
+    kind: 'line',
+    series: [
+      {
+        name: '电流',
+        points: [
+          { ts: '2026-01-01T00:00:00Z', value: '' },
+          { ts: '2026-01-02T00:00:00Z', value: ' \t ' },
+          { ts: '2026-01-03T00:00:00Z', value: '0' },
+        ],
+      },
+    ],
+  })
+  expect(legacy.series[0]?.values).toEqual([null, null, 0])
+
+  expect(
+    hasChartData({
+      kind: 'line',
+      categories: ['A', 'B'],
+      series: [{ name: '空序列', points: [], values: ['', '   '] }],
+    }),
+  ).toBe(false)
+  expect(
+    hasChartData({
+      kind: 'line',
+      categories: ['A'],
+      series: [{ name: '零值序列', points: [], values: ['0'] }],
+    }),
+  ).toBe(true)
+})

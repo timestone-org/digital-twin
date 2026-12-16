@@ -222,8 +222,8 @@ const { evaluated, meta, showStatusOverlay } = useModuleEvaluation({
   read: () => {
     const base = runtimeData.readBinding()
     const series = seriesSlots.value
-    return (binding, siblings) =>
-      series.get(binding.fieldKey) ?? base(binding, siblings)
+    return (binding, siblings, siblingSlots) =>
+      series.get(binding.fieldKey) ?? base(binding, siblings, siblingSlots)
   },
   hasRenderError: () => fallback.value !== null,
   interactive: () =>

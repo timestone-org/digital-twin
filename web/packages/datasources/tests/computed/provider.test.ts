@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest'
 import {
   computeValue,
   createComputedProvider,
+  resolveComputedSlot,
 } from '../../src/computed/provider'
 
 const VALUES = { a: 8, b: 2, c: 4 }
@@ -157,5 +158,104 @@ describe('计算 provider', () => {
         range: { lastWindow: '1h' },
       }),
     ).rejects.toMatchObject({ code: 'unsupported-history' })
+  })
+})
+
+describe('上游槽状态透传', () => {
+  it('任一输入槽处于 error 时向上传播错误原因，不伪装成 ok', () => {
+    expect(
+      resolveComputedSlot(
+        { op: 'sum', inputs: ['a', 'b'] },
+        { b: 2 },
+        {
+          a: { state: 'error', message: '实时连接已断开' },
+          b: { state: 'ok' },
+        },
+      ),
+    ).toEqual({ state: 'error', message: '实时连接已断开' })
+  })
+
+  it('上游 error 缺少原因文本时给出默认失败说明', () => {
+    expect(
+      resolveComputedSlot(
+        { op: 'sum', inputs: ['a'] },
+        {},
+        { a: { state: 'error', message: '   ' } },
+      ),
+    ).toEqual({ state: 'error', message: '派生输入槽取数失败' })
+  })
+
+  it('任一输入槽处于 pending 且无 error 时向上传播 pending', () => {
+    expect(
+      resolveComputedSlot(
+        { op: 'sum', inputs: ['a', 'b'] },
+        { b: 2 },
+        { a: { state: 'pending' }, b: { state: 'ok' } },
+      ),
+    ).toEqual({ state: 'pending' })
+  })
+
+  it('同时存在 pending 与 error 输入时，error 优先于 pending', () => {
+    expect(
+      resolveComputedSlot(
+        { op: 'sum', inputs: ['a', 'b'] },
+        {},
+        {
+          a: { state: 'pending' },
+          b: { state: 'error', message: '点位读数质量不可用' },
+        },
+      ),
+    ).toEqual({ state: 'error', message: '点位读数质量不可用' })
+  })
+
+  it('全部输入 ok 且存在陈旧输入时，结果带 isStale 标记', () => {
+    expect(
+      resolveComputedSlot(
+        { op: 'sum', inputs: ['a', 'b'] },
+        { a: 2, b: 3 },
+        { a: { state: 'ok', isStale: true }, b: { state: 'ok' } },
+      ),
+    ).toEqual({ state: 'ok', value: 5, isStale: true })
+  })
+
+  it('全部输入 ok 但运算本身不可算（如除零）或旧畸形规格时仍返回诚实 null', () => {
+    expect(
+      resolveComputedSlot(
+        { op: 'ratio', inputs: ['a', 'b'] },
+        { a: 2, b: 0 },
+        { a: { state: 'ok' }, b: { state: 'ok' } },
+      ),
+    ).toEqual({ state: 'ok', value: null })
+    expect(
+      resolveComputedSlot(
+        {
+          op: 'sum',
+          inputs: [],
+          invalidWire: { op: 'sum', inputs: ['a', 17] },
+        },
+        { a: 2 },
+        { a: { state: 'ok' } },
+      ),
+    ).toEqual({ state: 'ok', value: null })
+    expect(
+      computeValue(
+        {
+          op: 'sum',
+          inputs: [],
+          invalidWire: { op: 'sum', inputs: ['a', 17] },
+        },
+        { a: 2 },
+      ),
+    ).toBeNull()
+    expect(
+      resolveComputedSlot(
+        { op: 'sum', inputs: ['a', 'unbound'] },
+        { a: 2 },
+        { a: { state: 'ok' } },
+      ),
+    ).toEqual({ state: 'ok', value: null })
+    expect(
+      resolveComputedSlot({ op: 'sum', inputs: ['a', 'b'] }, { a: 2, b: 3 }),
+    ).toEqual({ state: 'ok', value: 5 })
   })
 })

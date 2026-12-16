@@ -3,7 +3,12 @@
  * ⚠ 诚实的 null：任一输入不是有限数就整体算不出来，绝不做部分聚合——
  * 少了一台机组的平均值看上去完全正常，但它是错的。
  */
-import type { ComputeOp, ComputeSpec, DataSourceProvider } from '@dt/contracts'
+import type {
+  ComputeOp,
+  ComputeSpec,
+  DataSourceProvider,
+  ModuleSlotMeta,
+} from '@dt/contracts'
 
 import { refuseHistory, refuseSubscribe } from '../capability'
 
@@ -11,6 +16,21 @@ const KIND = 'computed'
 
 /** `toFixed` 认的小数位范围，超出这个范围视为没配。 */
 const MAX_PRECISION = 20
+
+/** 上游输入槽报错但未附带原因文本时的默认说明。 */
+const DEFAULT_INPUT_ERROR = '派生输入槽取数失败'
+
+/** 上游输入槽的状态摘要，与 `@dt/contracts` 的 `ModuleSlotMeta` 同形。 */
+export type ComputedInputSlot = Pick<
+  ModuleSlotMeta,
+  'state' | 'message' | 'isStale'
+>
+
+/** 派生槽的求值结论：保留上游失败、等首帧与陈旧状态，不伪装成 `ok`。 */
+export type ComputedSlot =
+  | { state: 'ok'; value: number | null; isStale?: true }
+  | { state: 'pending' }
+  | { state: 'error'; message: string }
 
 /** 参与运算的都是有限数，算不出来给 null。 */
 type Reducer = (values: readonly number[]) => number | null
@@ -57,6 +77,56 @@ export function computeValue(
   const result = REDUCERS[spec.op](numbers)
   if (result === null || !Number.isFinite(result)) return null
   return round(result, spec.precision)
+}
+
+/**
+ * 按规格与上游输入槽状态求值：上游任一输入报错或等首帧时直接透传状态，
+ * 仅在输入全部就绪后执行数值运算并继承陈旧标记。
+ * @param spec 运算符、参与的槽键与小数位
+ * @param values 同一节点内已求值的槽，键是 `BindingSpec.key`
+ * @param inputSlots 同一节点内各输入槽的取数状态；缺席时只按 `values` 求值
+ */
+export function resolveComputedSlot(
+  spec: ComputeSpec,
+  values: Readonly<Record<string, unknown>>,
+  inputSlots?: Readonly<Record<string, ComputedInputSlot>>,
+): ComputedSlot {
+  if (spec.invalidWire !== undefined) return { state: 'ok', value: null }
+  const propagated = propagateInputState(spec.inputs, inputSlots)
+  if (propagated !== null) return propagated
+  const value = computeValue(spec, values)
+  const isStale = hasStaleInput(spec.inputs, inputSlots)
+  return { state: 'ok', value, ...(isStale ? { isStale: true } : {}) }
+}
+
+function propagateInputState(
+  inputs: readonly string[],
+  inputSlots: Readonly<Record<string, ComputedInputSlot>> | undefined,
+): Exclude<ComputedSlot, { state: 'ok' }> | null {
+  if (inputSlots === undefined) return null
+  let hasPending = false
+  for (const key of inputs) {
+    const slot = inputSlots[key]
+    if (slot === undefined) continue
+    if (slot.state === 'error') {
+      const reason = slot.message?.trim()
+      return {
+        state: 'error',
+        message:
+          reason !== undefined && reason !== '' ? reason : DEFAULT_INPUT_ERROR,
+      }
+    }
+    if (slot.state === 'pending') hasPending = true
+  }
+  return hasPending ? { state: 'pending' } : null
+}
+
+function hasStaleInput(
+  inputs: readonly string[],
+  inputSlots: Readonly<Record<string, ComputedInputSlot>> | undefined,
+): boolean {
+  if (inputSlots === undefined) return false
+  return inputs.some((key) => inputSlots[key]?.isStale === true)
 }
 
 /** 全部输入都是有限数才给数组，任一个不是就整体判不可算。 */

@@ -66,13 +66,28 @@ export function usePointSamples(
   }
 
   /**
-   * ⚠ 只在**换屏**时清快照，换点位表时不清：编辑器里改一次绑定点位表就变一次，
-   * 跟着清会让整屏的值闪一下。换屏时不清则相反——上一屏的读数会冒充新屏的首帧。
+   * ⚠ 换屏或断线时清空全部快照，防止上一屏或断线旧读数冒充新首帧；
+   * 同屏改点位表时只清理已退订点位，保留仍在订的点位避免整屏闪烁。
    */
   function forgetSamples(): void {
     store.clear()
     sampleCount.value = 0
     triggerRef(samples)
+  }
+
+  function pruneRemovedSamples(wanted: readonly string[]): void {
+    const keep = new Set(wanted)
+    let removed = false
+    for (const key of store.keys()) {
+      if (!keep.has(key)) {
+        store.delete(key)
+        removed = true
+      }
+    }
+    if (removed) {
+      sampleCount.value = store.size
+      triggerRef(samples)
+    }
   }
 
   function resubscribe(nextScope: string, wanted: readonly string[]): void {
@@ -81,6 +96,8 @@ export function usePointSamples(
     if (nextScope !== subscribedScope) {
       subscribedScope = nextScope
       forgetSamples()
+    } else {
+      pruneRemovedSamples(wanted)
     }
     if (wanted.length > 0 && subscribe !== undefined)
       stop = subscribe(wanted, record)
@@ -99,6 +116,7 @@ export function usePointSamples(
   onUnmounted(() => {
     stop?.()
     stop = null
+    forgetSamples()
   })
 
   return { sampleCount, read: (nodeKey) => samples.value.get(nodeKey) }
