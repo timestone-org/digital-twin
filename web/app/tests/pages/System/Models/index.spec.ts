@@ -313,6 +313,7 @@ describe('模型管理页', () => {
       .mockResolvedValue(page([]))
     const wrapper = await render()
     expect(wrapper.text()).toContain('加载失败')
+    expect(wrapper.text()).toContain('选择一个供应商')
     await click(wrapper, '重试')
     await click(wrapper, '用途分配')
     await click(wrapper, '重试')
@@ -320,6 +321,59 @@ describe('模型管理页', () => {
     await click(wrapper, '供应商')
     expect(wrapper.text()).toContain('暂无供应商')
     expect(wrapper.text()).toContain('新建供应商后')
+  })
+
+  it('左栏刷新按钮重拉供应商，详情展示备注与未配置密钥及停用状态', async () => {
+    vi.spyOn(llm, 'listProviders').mockResolvedValue(
+      page([
+        provider({
+          id: 'p1',
+          name: '测试网关',
+          is_enabled: false,
+          api_key_hint: '',
+          notes: '仅用于离线压测',
+          models: [
+            {
+              name: 'embed-v1',
+              kind: 'embedding',
+              has_vision: false,
+              dimensions: 1024,
+            },
+          ],
+          assigned_purposes: ['assistant.chat'],
+        }),
+      ]),
+    )
+    vi.spyOn(llm, 'listPurposes').mockResolvedValue([
+      purpose({ provider_id: 'p1', model_name: 'embed-v1' }),
+    ])
+    const wrapper = await render()
+    expect(wrapper.text()).toContain('停用')
+    expect(wrapper.text()).toContain('仅用于离线压测')
+    expect(wrapper.text()).toContain('未配置')
+    expect(wrapper.text()).toContain('1024 维')
+    expect(wrapper.text()).toContain('对话')
+    await click(wrapper, '刷新供应商列表')
+    expect(llm.listProviders).toHaveBeenCalledTimes(2)
+  })
+
+  it('初次加载供应商目录时展示骨架屏', async () => {
+    let resolveList!: (value: ReturnType<typeof page<LlmProvider>>) => void
+    vi.spyOn(llm, 'listProviders').mockReturnValue(
+      new Promise((resolve) => {
+        resolveList = resolve
+      }),
+    )
+    const auth = useAuthStore()
+    auth.user = user([VIEW])
+    auth.accessToken = 'token'
+    const wrapper = mount(ModelsPage, { attachTo: document.body })
+    await flushPromises()
+    expect(wrapper.findAll('.dt-skeleton').length).toBeGreaterThan(0)
+    resolveList(page([]))
+    await flushPromises()
+    expect(wrapper.text()).toContain('暂无供应商')
+    expect(wrapper.text()).toContain('请从左侧选择供应商查看已登记模型')
   })
 
   it('还被用途指着的供应商删不了，只告诉人先改用途', async () => {

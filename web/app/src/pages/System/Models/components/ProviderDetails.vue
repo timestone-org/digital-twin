@@ -1,8 +1,8 @@
 <script setup lang="ts">
-/** @fileoverview 供应商的连接配置、操作和登记模型。 */
+/** @fileoverview 右栏选中供应商的详情头卡片与登记模型卡片。 */
 import { computed } from 'vue'
 import type { LlmProvider, LlmProviderKind, LlmPurpose } from '@dt/contracts'
-import { DtButton, DtIcon, DtIconButton, DtTag } from '@dt/ui'
+import { DtButton, DtCard, DtEmpty, DtIconButton, DtTag } from '@dt/ui'
 
 import { MODEL_KIND_LABELS } from '../scripts/modelLabels'
 
@@ -33,35 +33,45 @@ const usagesByModel = computed(() => {
 </script>
 
 <template>
-  <div class="provider-details">
-    <header class="provider-details__header">
-      <div class="flex min-w-0 items-start gap-3">
-        <span class="provider-details__icon">
-          <DtIcon name="server" :size="20" />
-        </span>
-        <div class="min-w-0">
-          <h2 class="provider-details__title">{{ provider.name }}</h2>
-          <div class="flex flex-wrap items-center gap-2">
-            <span class="text-2xs text-text-secondary">
-              {{ kind?.label ?? provider.kind }}
-            </span>
-            <DtTag
-              size="sm"
-              :intent="provider.is_enabled ? 'success' : 'neutral'"
-            >
-              {{ provider.is_enabled ? '启用' : '停用' }}
-            </DtTag>
-          </div>
+  <DtCard class="shrink-0">
+    <div class="flex flex-wrap items-start justify-between gap-3">
+      <div class="min-w-0">
+        <div class="flex flex-wrap items-center gap-2.5">
+          <h2 class="m-0 truncate text-lg font-semibold" :title="provider.name">
+            {{ provider.name }}
+          </h2>
+          <DtTag
+            size="sm"
+            :intent="provider.is_enabled ? 'success' : 'neutral'"
+          >
+            {{ provider.is_enabled ? '启用' : '停用' }}
+          </DtTag>
+          <DtTag size="sm">
+            {{ kind?.label ?? provider.kind }}
+          </DtTag>
         </div>
+        <p
+          v-if="provider.base_url"
+          class="m-0 mt-1 truncate font-mono text-xs text-text-secondary"
+          :title="provider.base_url"
+        >
+          {{ provider.base_url }}
+        </p>
+        <p
+          v-if="provider.notes"
+          class="m-0 mt-1 text-xs leading-relaxed text-text-secondary"
+        >
+          {{ provider.notes }}
+        </p>
       </div>
 
-      <div v-if="canManage" class="flex flex-wrap items-center gap-2">
+      <div v-if="canManage" class="flex shrink-0 flex-wrap items-center gap-2">
         <DtButton
           v-if="kind?.is_endpoint_required !== false"
           size="sm"
-          variant="outline"
+          variant="ghost"
           intent="neutral"
-          icon="link"
+          icon="activity"
           aria-label="测试连接"
           :loading="probingId === provider.id"
           :disabled="probingId !== null"
@@ -69,15 +79,14 @@ const usagesByModel = computed(() => {
         >
           测试连接
         </DtButton>
-        <DtButton
+        <DtIconButton
           size="sm"
-          variant="soft"
+          variant="ghost"
+          intent="neutral"
           icon="pencil"
-          aria-label="编辑"
+          label="编辑"
           @click="emit('edit')"
-        >
-          编辑
-        </DtButton>
+        />
         <DtIconButton
           size="sm"
           variant="ghost"
@@ -87,166 +96,97 @@ const usagesByModel = computed(() => {
           @click="emit('remove')"
         />
       </div>
-    </header>
+    </div>
 
-    <section
-      v-if="provider.base_url || provider.notes"
-      class="provider-details__section"
+    <div
+      class="mt-3 flex flex-wrap items-center gap-x-5 gap-y-1.5 border-t border-border-subtle pt-3 text-xs"
     >
-      <h3>连接配置</h3>
-      <dl class="provider-details__facts">
-        <div v-if="provider.base_url">
-          <dt>端点地址</dt>
-          <dd class="font-mono">{{ provider.base_url }}</dd>
-        </div>
-        <div v-if="provider.base_url">
-          <dt>API 密钥</dt>
-          <dd class="font-mono">{{ provider.api_key_hint || '未配置' }}</dd>
-        </div>
-        <div v-if="provider.notes">
-          <dt>备注</dt>
-          <dd>{{ provider.notes }}</dd>
-        </div>
-      </dl>
-    </section>
-
-    <slot />
-
-    <section class="provider-details__section">
-      <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <h3>登记的模型</h3>
-        <span class="text-2xs text-text-secondary">
-          {{ provider.models.length }} 个模型 ·
-          {{ provider.assigned_purposes.length }} 个用途已分配
+      <span v-if="provider.base_url" class="text-text-secondary">
+        API 密钥
+        <span class="font-mono text-text-primary">{{
+          provider.api_key_hint || '未配置'
+        }}</span>
+      </span>
+      <span class="text-text-secondary">
+        登记模型
+        <span class="tabular-nums text-text-primary">
+          {{ provider.models.length }} 个
         </span>
-      </div>
-      <p
-        v-if="provider.models.length === 0"
-        class="m-0 text-sm text-text-secondary"
+      </span>
+      <span class="text-text-secondary">
+        已分配用途
+        <span class="tabular-nums text-text-primary">
+          {{ provider.assigned_purposes.length }} 个
+        </span>
+      </span>
+    </div>
+  </DtCard>
+
+  <slot />
+
+  <DtCard
+    icon="layers"
+    title="登记的模型"
+    class="flex min-h-48 flex-1 flex-col"
+  >
+    <template #actions>
+      <DtTag v-if="provider.models.length !== 0" size="sm">
+        {{ provider.models.length }}
+      </DtTag>
+    </template>
+
+    <DtEmpty
+      v-if="provider.models.length === 0"
+      class="flex-1"
+      icon="layers"
+      title="暂无已登记模型"
+      :hint="canManage ? '可在「编辑供应商」中添加。' : ''"
+    />
+    <ul v-else class="provider-models min-h-0 flex-1 overflow-y-auto">
+      <li
+        v-for="model in provider.models"
+        :key="model.name"
+        class="provider-models__item"
       >
-        {{
-          canManage
-            ? '暂无已登记模型，可在「编辑供应商」中添加。'
-            : '暂无已登记模型。'
-        }}
-      </p>
-      <ul v-else class="provider-details__models">
-        <li
-          v-for="model in provider.models"
-          :key="model.name"
-          class="provider-details__model"
-        >
-          <div class="flex flex-wrap items-center gap-2">
-            <span class="provider-details__model-name">{{ model.name }}</span>
-            <DtTag size="sm">{{
-              MODEL_KIND_LABELS[model.kind] ?? model.kind
-            }}</DtTag>
-            <DtTag v-if="model.has_vision" size="sm" intent="info">
-              支持图片
-            </DtTag>
-            <DtTag v-if="model.dimensions !== null" size="sm">
-              {{ model.dimensions }} 维
-            </DtTag>
-          </div>
-          <div
-            v-if="usagesByModel.has(model.name)"
-            class="flex flex-wrap gap-1"
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="provider-models__name">{{ model.name }}</span>
+          <DtTag size="sm">{{
+            MODEL_KIND_LABELS[model.kind] ?? model.kind
+          }}</DtTag>
+          <DtTag v-if="model.has_vision" size="sm" intent="info">
+            支持图片
+          </DtTag>
+          <DtTag v-if="model.dimensions !== null" size="sm">
+            {{ model.dimensions }} 维
+          </DtTag>
+        </div>
+        <div v-if="usagesByModel.has(model.name)" class="flex flex-wrap gap-1">
+          <DtTag
+            v-for="purpose in usagesByModel.get(model.name)"
+            :key="purpose.purpose"
+            size="sm"
+            intent="info"
           >
-            <DtTag
-              v-for="purpose in usagesByModel.get(model.name)"
-              :key="purpose.purpose"
-              size="sm"
-              intent="info"
-            >
-              {{ purpose.label }}
-            </DtTag>
-          </div>
-        </li>
-      </ul>
-    </section>
-  </div>
+            {{ purpose.label }}
+          </DtTag>
+        </div>
+      </li>
+    </ul>
+  </DtCard>
 </template>
 
 <style scoped lang="scss">
-.provider-details {
+.provider-models {
   display: grid;
-  max-inline-size: 106rem;
-  gap: 1.25rem;
-  padding: clamp(1rem, 2vw, 1.75rem);
-  container-type: inline-size;
-}
-
-.provider-details__header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 0.75rem 1rem;
-  padding-block-end: 1rem;
-  border-block-end: 1px solid var(--border-subtle);
-}
-
-.provider-details__icon {
-  display: grid;
-  flex: none;
-  width: 2.5rem;
-  height: 2.5rem;
-  place-items: center;
-  border-radius: var(--radius-md);
-  background: var(--surface-raised);
-  color: var(--accent-on-surface);
-}
-
-.provider-details__title {
-  margin: 0 0 0.375rem;
-  color: var(--text-title);
-  font-size: var(--font-size-page);
-  line-height: var(--line-height-heading);
-  overflow-wrap: anywhere;
-}
-
-.provider-details__section {
-  display: grid;
-  gap: 0.625rem;
-
-  h3 {
-    margin: 0;
-    color: var(--text-title);
-    font-size: var(--font-size-section);
-  }
-}
-
-.provider-details__facts,
-.provider-details__models {
-  display: grid;
-  gap: 0.5rem 0.75rem;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr));
+  align-content: start;
+  gap: 0.75rem;
   margin: 0;
   padding: 0;
-}
-
-.provider-details__facts {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
-  max-inline-size: 72rem;
-
-  dt {
-    color: var(--text-secondary);
-    font-size: var(--font-size-caption);
-  }
-
-  dd {
-    margin: 0.25rem 0 0;
-    color: var(--text-primary);
-    font-size: var(--font-size-body);
-    overflow-wrap: anywhere;
-  }
-}
-
-.provider-details__models {
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr));
   list-style: none;
 }
 
-.provider-details__model {
+.provider-models__item {
   display: grid;
   min-width: 0;
   align-content: start;
@@ -254,20 +194,14 @@ const usagesByModel = computed(() => {
   padding: 0.75rem;
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
-  background: var(--surface-raised);
+  background: color-mix(in srgb, var(--surface-sunken) 40%, transparent);
 }
 
-.provider-details__model-name {
+.provider-models__name {
   min-width: 0;
   color: var(--text-primary);
   font-family: var(--font-mono);
   font-size: var(--font-size-body);
   overflow-wrap: anywhere;
-}
-
-@container (min-width: 40rem) {
-  .provider-details__facts {
-    grid-template-columns: minmax(0, 2fr) minmax(6rem, 0.5fr) minmax(0, 1fr);
-  }
 }
 </style>
