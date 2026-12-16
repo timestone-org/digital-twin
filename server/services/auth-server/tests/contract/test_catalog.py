@@ -37,6 +37,7 @@ PUBLISHED_CODES = frozenset(
         "assistant:manage",
         "asset:view",
         "asset:manage",
+        "effect_plugin:manage",
         "dataset:view",
         "dataset:manage",
         "dataset:record:write",

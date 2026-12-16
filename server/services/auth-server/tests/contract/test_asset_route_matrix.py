@@ -18,10 +18,14 @@ PLATFORM_PREFIX = "/api/v1/platform"
 SAMPLE_ID = "3fa85f64-5717-4562-b3fc-2c963f66afa6"
 ASSETS = f"{PLATFORM_PREFIX}/assets"
 ASSET = f"{ASSETS}/{SAMPLE_ID}"
+PLUGINS = f"{PLATFORM_PREFIX}/effect-plugins"
+PLUGIN = f"{PLUGINS}/{SAMPLE_ID}"
+PLUGIN_VERSION = f"{PLUGIN}/versions/1.0.0"
 
 VIEW = frozenset({catalog.ASSET_VIEW})
 MANAGE = frozenset({catalog.ASSET_MANAGE})
-ASSET_CODES = VIEW | MANAGE
+PLUGIN_MANAGE = frozenset({catalog.EFFECT_PLUGIN_MANAGE})
+ASSET_CODES = VIEW | MANAGE | PLUGIN_MANAGE
 
 # 端点 → 期望的权限码。逐条复述 platform-server 的真实路由表。
 EXPECTED: tuple[tuple[str, str, frozenset[str]], ...] = (
@@ -36,10 +40,19 @@ EXPECTED: tuple[tuple[str, str, frozenset[str]], ...] = (
     (f"{ASSET}:replace", "POST", MANAGE),
     (ASSET, "PATCH", MANAGE),
     (ASSET, "DELETE", MANAGE),
+    # 特效插件库（ADR-0070）
+    (PLUGINS, "GET", VIEW),
+    (PLUGIN, "GET", VIEW),
+    (f"{PLUGIN_VERSION}/files/plugin.json", "GET", VIEW),
+    (f"{PLUGINS}:import", "POST", PLUGIN_MANAGE),
+    (f"{PLUGIN_VERSION}:publish", "POST", PLUGIN_MANAGE),
+    (f"{PLUGIN_VERSION}:deprecate", "POST", PLUGIN_MANAGE),
+    (f"{PLUGIN_VERSION}:disable", "POST", PLUGIN_MANAGE),
+    (PLUGIN_VERSION, "DELETE", PLUGIN_MANAGE),
 )
 
-# 素材面对外端点的条数。写死是为了让「加了端点没加规则」在这里红
-ASSET_ROUTE_COUNT = 10
+# 素材与特效插件对外端点的条数。写死是为了让「加了端点没加规则」在这里红
+ASSET_ROUTE_COUNT = 18
 
 
 def test_the_documented_face_covers_every_asset_route() -> None:

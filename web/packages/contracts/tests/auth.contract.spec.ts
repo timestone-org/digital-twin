@@ -57,10 +57,11 @@ describe('权限码', () => {
     expect(PERMISSION_CODES.collectManage).toBe('collect:manage')
   })
 
-  // 素材是跨大屏的公共资源，故与大屏面分开成两档
-  it('素材面是看、管理两档', () => {
+  // 素材是跨大屏的公共资源，故与大屏面分开成两档；特效插件单列高权限管理码
+  it('素材面是看、管理与特效插件管理三档', () => {
     expect(PERMISSION_CODES.assetView).toBe('asset:view')
     expect(PERMISSION_CODES.assetManage).toBe('asset:manage')
+    expect(PERMISSION_CODES.effectPluginManage).toBe('effect_plugin:manage')
   })
 
   // 台账的写码按**爆炸半径**切成四个，不是一个 manage 包干：改表结构影响往后

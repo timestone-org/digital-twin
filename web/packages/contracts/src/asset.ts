@@ -115,6 +115,46 @@ export function modelEffectUrl(
 }
 
 /**
+ * 已发布特效插件版本的公开对象前缀。
+ * ⚠ 与服务端 `apps/assets/keys.py` 的 `effect_plugin_public_prefix` 逐字对齐。
+ * @param pluginId 插件 id
+ * @param version 语义化版本号
+ */
+export function effectPluginPublicPrefix(
+  pluginId: string,
+  version: string,
+): string {
+  return `effect-plugins/${pluginId}/${version}/`
+}
+
+/**
+ * 已发布特效插件包内文件的公开取回地址；参数不合法给空串。
+ * @param base 取回前缀，末尾带斜杠（例 `/oss/`）
+ * @param pluginId 插件 id（UUID）
+ * @param version 语义化版本号
+ * @param relPath 包内相对路径
+ */
+export function effectPluginFileUrl(
+  base: string,
+  pluginId: string,
+  version: string,
+  relPath: string,
+): string {
+  const cleanId = pluginId.trim()
+  const cleanVer = version.trim()
+  const cleanRel = relPath.trim().replace(/^\/+/, '')
+  if (
+    !UUID_RE.test(cleanId) ||
+    cleanVer === '' ||
+    cleanRel === '' ||
+    cleanRel.includes('..')
+  ) {
+    return ''
+  }
+  return `${withSlash(base)}${effectPluginPublicPrefix(cleanId, cleanVer)}${cleanRel}`
+}
+
+/**
  * 引用串 → 可 fetch 的地址；引用不合法给空串。
  * @param base 取回前缀，末尾带斜杠（例 `/oss/`）
  * @param kind 素材类型

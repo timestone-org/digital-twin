@@ -20,6 +20,7 @@ from auth_server.apps.auth.catalog.permissions import (
     DATASET_OVERRIDE,
     DATASET_RECORD_WRITE,
     DATASET_VIEW,
+    EFFECT_PLUGIN_MANAGE,
     FORMULA_MANAGE,
     FORMULA_VIEW,
     LLM_MANAGE,
@@ -285,6 +286,29 @@ _ASSET_RULES: tuple[RouteRuleSpec, ...] = (
     ),
 )
 
+# 特效插件库（ADR-0070）。读写分离且写权限独立于素材管理：
+# 导入与发布插件影响面覆盖全局。
+_EFFECT_PLUGIN_RULES: tuple[RouteRuleSpec, ...] = (
+    RouteRuleSpec(
+        f"{_PLATFORM}/effect-plugins*",
+        "*",
+        codes=(EFFECT_PLUGIN_MANAGE,),
+        priority=921,
+        description=(
+            "特效插件写操作的兜底：导入、发布、弃用、停用和删除插件版本。"
+        ),
+    ),
+    RouteRuleSpec(
+        f"{_PLATFORM}/effect-plugins*",
+        "GET",
+        codes=(ASSET_VIEW,),
+        priority=922,
+        description=(
+            "特效插件列表、详情与草稿试演包文件读取。压过写兜底以允许只读用户预览"
+        ),
+    ),
+)
+
 # 数据台账。阶梯自下而上：960 写兜底 → 962 读 → 964 重算 → 966 记录写 →
 # 968 记录读 → 970 单行修正 → 972 批量撤销修正 → 974 回填 → 976 回填进度读。
 # 每一级都必须压过它下面那一级，
@@ -459,6 +483,7 @@ PLATFORM_RULES: tuple[RouteRuleSpec, ...] = (
     *_RUNTIME_PARAM_RULES,
     *_COLLECT_RULES,
     *_ASSET_RULES,
+    *_EFFECT_PLUGIN_RULES,
     *_LLM_RULES,
     *_DATASET_RULES,
     *_FORMULA_RULES,
