@@ -137,8 +137,9 @@ async def test_shutdown_stops_intake_then_drains_then_releases() -> None:
         "drain",
         "stream",
         "cache",
-        # ⚠ 四把租约都要在关连接池之前让出来：让位要连得上 Redis，排在后面就
+        # ⚠ 五把租约都要在关连接池之前让出来：让位要连得上 Redis，排在后面就
         # 只能等它自然过期，接任的副本白等一整个 TTL
+        "lease",
         "lease",
         "lease",
         "lease",
@@ -170,8 +171,9 @@ async def test_every_consumer_stops_before_any_resource_closes() -> None:
     assert ledger[4:] == [
         "stream",
         "cache",
-        # ⚠ 四把租约都要在关连接池之前让出来：让位要连得上 Redis，排在后面就
+        # ⚠ 五把租约都要在关连接池之前让出来：让位要连得上 Redis，排在后面就
         # 只能等它自然过期，接任的副本白等一整个 TTL
+        "lease",
         "lease",
         "lease",
         "lease",
@@ -200,8 +202,9 @@ async def test_resources_are_released_even_when_the_wait_blows_up() -> None:
         "drain",
         "stream",
         "cache",
-        # ⚠ 四把租约都要在关连接池之前让出来：让位要连得上 Redis，排在后面就
+        # ⚠ 五把租约都要在关连接池之前让出来：让位要连得上 Redis，排在后面就
         # 只能等它自然过期，接任的副本白等一整个 TTL
+        "lease",
         "lease",
         "lease",
         "lease",
@@ -279,12 +282,13 @@ async def test_serving_wires_the_container_and_shuts_it_down(
     await worker.serve(settings, wait=_immediate)
     assert ledger[:2] == ["stop", "stop"]
     assert sorted(ledger[2:4]) == ["drain", "drain"]
-    assert ledger[4:8] == ["lease_released"] * 4
-    assert ledger[8:] == [
+    assert ledger[4:9] == ["lease_released"] * 5
+    assert ledger[9:] == [
         "stream",
         "cache",
-        # ⚠ 四把租约都要在关连接池之前让出来：让位要连得上 Redis，排在后面就
+        # ⚠ 五把租约都要在关连接池之前让出来：让位要连得上 Redis，排在后面就
         # 只能等它自然过期，接任的副本白等一整个 TTL
+        "lease",
         "lease",
         "lease",
         "lease",

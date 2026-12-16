@@ -395,3 +395,100 @@ async def test_loading_jobs_keeps_whatever_the_database_answered(
     jobs = await load_jobs(cast(retention_run.Sessions, SpySessions()))
     assert [item.retention_days for item in jobs] == [30, None]
     assert keep_before(jobs[1], NOW) is None
+
+
+@dataclass
+class _Dialect:
+    name: str
+
+
+@dataclass
+class _Bind:
+    dialect: _Dialect
+
+
+@dataclass
+class DialectSession(FakeSession):
+    """记录每条 SQL 并声明底层方言的会话替身。"""
+
+    dialect_name: str = "postgresql"
+    statements: list[str] = field(default_factory=list[str])
+
+    def get_bind(self) -> _Bind:
+        return _Bind(dialect=_Dialect(name=self.dialect_name))
+
+    async def execute(self, statement: object, *_args: object) -> object:
+        self.statements.append(str(statement))
+        return object()
+
+
+async def test_delete_windows_sets_pg_statement_timeout_per_batch(
+    crud: FakeCrud,
+) -> None:
+    """PostgreSQL 每批 DELETE 事务内必须设置 `SET LOCAL statement_timeout`。"""
+    session = DialectSession(dialect_name="postgresql")
+    sessions = SpySessions(opened_one=session)
+    crud.oldest = NOW - timedelta(days=30) - BATCH_WINDOW * 2
+    await sweep_table(
+        cast(retention_run.Sessions, sessions),
+        job(30),
+        now=NOW,
+        budget=Budget(1_000),
+    )
+    timeout_sqls = [
+        sql
+        for sql in session.statements
+        if "SET LOCAL statement_timeout" in sql
+    ]
+    assert len(timeout_sqls) == len(crud.windows)
+
+
+async def test_delete_windows_skips_statement_timeout_on_sqlite(
+    crud: FakeCrud,
+) -> None:
+    """SQLite L1 单测下跳过 PostgreSQL 专属 `SET LOCAL statement_timeout`。"""
+    session = DialectSession(dialect_name="sqlite")
+    sessions = SpySessions(opened_one=session)
+    crud.oldest = NOW - timedelta(days=30) - BATCH_WINDOW
+    await sweep_table(
+        cast(retention_run.Sessions, sessions),
+        job(30),
+        now=NOW,
+        budget=Budget(1_000),
+    )
+    assert session.statements == []
+
+
+async def test_reindex_sets_pg_statement_timeout_per_chunk(
+    crud: FakeCrud,
+) -> None:
+    """PostgreSQL 每个 chunk 的 REINDEX 事务内必须设语句超时。"""
+    session = DialectSession(dialect_name="postgresql")
+    sessions = SpySessions(opened_one=session)
+    crud.chunks = ["chunk_a", "chunk_b"]
+    done = await reindex_span(
+        cast(retention_run.Sessions, sessions),
+        span=(NOW - timedelta(days=40), NOW),
+    )
+    assert done == 2
+    timeout_sqls = [
+        sql
+        for sql in session.statements
+        if "SET LOCAL statement_timeout" in sql
+    ]
+    assert len(timeout_sqls) == 2
+
+
+async def test_reindex_skips_statement_timeout_on_sqlite(
+    crud: FakeCrud,
+) -> None:
+    """SQLite 下跳过 REINDEX 的 `SET LOCAL statement_timeout`。"""
+    session = DialectSession(dialect_name="sqlite")
+    sessions = SpySessions(opened_one=session)
+    crud.chunks = ["chunk_a"]
+    done = await reindex_span(
+        cast(retention_run.Sessions, sessions),
+        span=(NOW - timedelta(days=40), NOW),
+    )
+    assert done == 1
+    assert session.statements == []

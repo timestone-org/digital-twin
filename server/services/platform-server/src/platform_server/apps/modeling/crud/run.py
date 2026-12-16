@@ -63,6 +63,24 @@ class RunCrud(CrudBase[ModelingRun]):
             populate_existing=True,
         )
 
+    async def list_for_update(
+        self, session: AsyncSession, run_ids: list[uuid.UUID]
+    ) -> list[ModelingRun]:
+        """按 id 批量加行锁重读运行，按主键定序并跳过被锁行。
+
+        Args: session, run_ids。
+        """
+        if not run_ids:
+            return []
+        rows = await session.execute(
+            select(ModelingRun)
+            .where(ModelingRun.id.in_(run_ids))
+            .order_by(ModelingRun.id.asc())
+            .with_for_update(skip_locked=True)
+            .execution_options(populate_existing=True)
+        )
+        return list(rows.scalars().all())
+
     async def add_active(
         self, session: AsyncSession, run: ModelingRun
     ) -> ModelingRun:
@@ -314,6 +332,20 @@ class NodeRunCrud(CrudBase[ModelingNodeRun]):
         """
         result = await session.execute(
             delete(ModelingNodeRun).where(ModelingNodeRun.run_id == run_id)
+        )
+        return int(getattr(result, "rowcount", 0) or 0)
+
+    async def delete_by_runs(
+        self, session: AsyncSession, run_ids: list[uuid.UUID]
+    ) -> int:
+        """按运行 id 批量清掉节点记录，回删了几条。
+
+        Args: session, run_ids。
+        """
+        if not run_ids:
+            return 0
+        result = await session.execute(
+            delete(ModelingNodeRun).where(ModelingNodeRun.run_id.in_(run_ids))
         )
         return int(getattr(result, "rowcount", 0) or 0)
 

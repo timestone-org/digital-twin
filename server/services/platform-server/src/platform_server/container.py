@@ -62,6 +62,9 @@ DATASET_LEASE_KEY = "platform:dataset-collect:leader"
 # 台账保留期清理的租约。⚠ 与采集那把分开：共用一把会让「今晚采不采」顺带
 # 决定「今晚清不清」，而两条循环的节奏差着三个量级（一分钟 vs 一天）
 DATASET_RETENTION_LEASE_KEY = "platform:dataset-retention:leader"
+# 建模保留期清理的单活租约键与存活期（长于 86400s 清理周期），避免多副本并发抢删
+MODELING_RETENTION_LEASE_KEY = "platform:modeling-retention:leader"
+MODELING_RETENTION_LEASE_TTL_S = 90_000
 
 # timescaledb 扩展所在的 schema。⚠ 它必须跟在归档只读池的 search_path 里：
 # `time_bucket` / `last` / `first` 都是扩展装出来的函数，只把 search_path 指向
@@ -128,11 +131,11 @@ class Container:
     viewer_database: Database
     realtime: RealtimeClient
     lease: Lease
-    # ⚠ 五把租约互不相干：大屏发布、预测下发、每日增量、台账采集、台账清理
-    # 各自单活（台账那两把在 `dataset` 上）。共用一把会让「大屏发布器在跑」
-    # 顺带决定「今晚抽不抽增量」，而五条循环的节奏差着好几个量级
+    # ⚠ 六把租约互不相干：大屏发布、预测下发、每日增量、台账采集、台账清理、
+    # 建模清理各自单活（台账两把在 `dataset` 上），互不牵连
     ac_publish_lease: Lease
     ac_daily_lease: Lease
+    modeling_retention_lease: Lease
     nodes: OpcuaClient
     object_store: ObjectStore
     # 开放推理进程与已核验模型的工作进程缓存
@@ -183,6 +186,9 @@ def build_container(settings: Settings) -> Container:
         lease=_build_lease(settings, PUBLISHER_LEASE_KEY),
         ac_publish_lease=_build_lease(settings, AC_PUBLISH_LEASE_KEY),
         ac_daily_lease=_build_lease(settings, AC_DAILY_LEASE_KEY),
+        modeling_retention_lease=_build_lease(
+            settings, MODELING_RETENTION_LEASE_KEY
+        ),
         nodes=_build_nodes(settings),
         # ⚠ 构造不连网：桶不存在要到第一次真正读写时才报，不在启动期误判
         object_store=create_object_store(settings),
@@ -464,6 +470,8 @@ def _ttl_of(settings: Settings, key: str) -> int:
         return settings.dataset_lease_ttl_s
     if key == DATASET_RETENTION_LEASE_KEY:
         return settings.dataset_retention_lease_ttl_s
+    if key == MODELING_RETENTION_LEASE_KEY:
+        return MODELING_RETENTION_LEASE_TTL_S
     return settings.publish_lease_ttl_s
 
 
