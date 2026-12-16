@@ -45,9 +45,6 @@ _NON_SERVING_COLUMN_CHANGERS = frozenset(
         "concat_rows",
     }
 )
-# 推理期可将非空输入转为 null 的算子，其后接缺失值填充并非死代码
-_COERCE_NULL_OP = "cast_type"
-_INVALID_NULL_OPS = frozenset({"column_math", "numeric_transform"})
 # 报「上游没有这一列」时最多把现有列名列出这么多个。⚠ 必须封顶：一张宽表能把
 # 一句提示撑成整屏，而用户要的只是「原来上游是这几列」
 _LISTED_KEYS = 8
@@ -452,10 +449,11 @@ def _reaches_regression(
 def _check_serving_chain(
     graph: PipelineGraph, nodes: dict[str, GraphNode]
 ) -> list[GraphIssue]:
-    """检查可服务模型上游的推理链顺序，拦截契约错位与不可达填充。
+    """检查可服务模型上游的推理链顺序，拦截非推理列变更导致的契约错位。
 
-    ⚠ 按平台 ADR-0010，仅链首连续 `FILLS_MISSING` 步骤对入口缺值生效；
-    不参与推理的列变更步骤接在可服务步骤之后同样会导致训练与推理列集漂移。
+    ⚠ 不参与推理的列变更步骤接在可服务步骤之后会导致训练与推理列集漂移；
+    后置的 `fill_missing` 仍允许参与训练预处理，推理缺省统一按平台 ADR-0010
+    由链首连续填充推导，签名与推理保持一致。
     Args: graph, nodes。
     """
     models = [
@@ -487,7 +485,7 @@ def _serving_issues_for_model(
     parents_by_node: dict[str, list[str]],
     model_id: str,
 ) -> list[GraphIssue]:
-    """核查单个可服务模型上游路径中的非可服务改列与不可达填充。
+    """核查单个可服务模型上游路径中的非可服务改列步骤。
 
     Args: graph, nodes, order, parents_by_node, model_id。
     """
@@ -545,7 +543,7 @@ def _serving_node_issue(
     ancestors: list[str],
     nodes: dict[str, GraphNode],
 ) -> GraphIssue | None:
-    """判定单个上游节点是否破坏可服务链契约或成为不可达填充。
+    """判定单个上游节点是否以非推理改列破坏可服务链契约。
 
     Args: node, ancestors, nodes。
     """
@@ -561,23 +559,6 @@ def _serving_node_issue(
             _column_change_message(node, operator, nodes[ancestors[-1]]),
             node_id=node.id,
         )
-    if operator.FILLS_MISSING:
-        blockers = [
-            ancestor_id
-            for ancestor_id in ancestors
-            if not registry.get(nodes[ancestor_id].operator).FILLS_MISSING
-        ]
-        if blockers and not any(
-            _can_produce_null_in_serving(nodes[ancestor_id])
-            for ancestor_id in blockers
-        ):
-            blocker_name = registry.get(nodes[blockers[0]].operator).NAME
-            return GraphIssue(
-                f"「{operator.NAME}」位于「{blocker_name}」之后，"
-                "推理期仅链首连续的缺失值填充对入口缺值生效；"
-                f"请将其移至「{blocker_name}」之前",
-                node_id=node.id,
-            )
     return None
 
 
@@ -592,14 +573,6 @@ def _changes_columns_without_serving(node: GraphNode) -> bool:
     if node.operator in _NON_SERVING_COLUMN_CHANGERS:
         return True
     return node.operator == "drop_missing" and node.config.get("axis") == "col"
-
-
-def _can_produce_null_in_serving(node: GraphNode) -> bool:
-    if node.operator == _COERCE_NULL_OP:
-        return node.config.get("on_error", "coerce") == "coerce"
-    if node.operator in _INVALID_NULL_OPS:
-        return node.config.get("on_invalid") == "null"
-    return False
 
 
 def _column_change_message(

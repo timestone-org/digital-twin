@@ -1,12 +1,13 @@
-"""推理链顺序契约：非可服务列筛选与不可达缺失填充在图校验及发布期被拦截。
+"""推理链顺序契约：非可服务列筛选在图校验及发布期被拦截，填充遵循 ADR-0010。
 
 守住三条边界：
 1. `select_columns` 等不参与推理的列变更算子不许接在可服务步骤之后，避免训练
    与推理入口及逐步列契约错位；
-2. 遵循平台 ADR-0010（仅链首连续 `FILLS_MISSING` 步骤对入口缺值生效），禁止
-   把 `fill_missing` 接在无法产出空值的可服务步骤（如 `time_feature`）之后；
+2. 遵循平台 ADR-0010（仅链首连续 `FILLS_MISSING` 步骤对入口缺值生效），允许
+   `one_hot -> fill_missing` 与 `time_feature -> fill_missing` 训练并确保签名与
+   推理一致；
 3. 存量 1.0/2.0/2.1/2.2 冻结格式与合法组合（前置 `select_columns`、链首
-   `fill_missing -> time_feature`、`cast_type(coerce) -> fill_missing`）仍可用。
+   `fill_missing -> time_feature`）仍可用。
 """
 
 from datetime import UTC, datetime
@@ -231,48 +232,6 @@ async def test_select_columns_before_time_feature_publishes_and_predicts() -> (
     assert got is not None
 
 
-@pytest.mark.parametrize(
-    ("operator", "config"),
-    [
-        ("time_feature", {"parts": ["hour"]}),
-        ("cyclic_time", {"cycles": ["day"]}),
-        ("standardize", {}),
-        (
-            "cast_type",
-            {"columns": ["温度"], "to": "number", "on_error": "error"},
-        ),
-        (
-            "column_math",
-            {
-                "left_column": "温度",
-                "method": "divide",
-                "constant": 2.0,
-                "on_invalid": "error",
-            },
-        ),
-    ],
-    ids=[
-        "time-feature",
-        "cyclic-time",
-        "standardize",
-        "cast-error",
-        "column-math-error",
-    ],
-)
-def test_fill_missing_after_non_nullable_serving_step_is_rejected(
-    operator: str, config: dict[str, object]
-) -> None:
-    """按 ADR-0010 仅链首连续填充生效，不可达的后续填充在图校验即拦截。"""
-    graph = _time_then_fill_graph(operator, **config)
-    issues = check_graph(graph)
-    assert any(
-        issue.node_id == "f" and "缺失值填充" in issue.message
-        for issue in issues
-    )
-    structure_issues = check_graph_structure(graph)
-    assert any(issue.node_id == "f" for issue in structure_issues)
-
-
 async def test_fill_missing_before_time_feature_applies_frozen_defaults() -> (
     None
 ):
@@ -322,6 +281,53 @@ async def test_fill_missing_before_time_feature_applies_frozen_defaults() -> (
         1309.0, rel=1e-4
     )
     assert compiled.predict([25.0, None], SAMPLE_MOMENT) is None
+
+
+def test_one_hot_before_fill_missing_is_allowed_by_graph_check() -> None:
+    """`one_hot -> fill_missing` 是合法训练预处理顺序，不应被图校验拒绝。"""
+    graph = PipelineGraph(
+        nodes=[
+            node(
+                "s",
+                "ledger_source",
+                table_code="energy_h",
+                columns=["温度", "负荷", "能耗", "工况"],
+            ),
+            node("cat", "one_hot", columns=["工况"]),
+            node("f", "fill_missing", strategy="median"),
+            node("p", "split_dataset", target_column="能耗"),
+            node("m", "linear_regression"),
+        ],
+        edges=[
+            edge("sc", "s", "frame", "cat", "frame"),
+            edge("cf", "cat", "frame", "f", "frame"),
+            edge("fp", "f", "frame", "p", "frame"),
+            edge("pm1", "p", "train", "m", "train"),
+            edge("pm2", "p", "test", "m", "test"),
+        ],
+    )
+    assert check_graph(graph) == []
+    assert check_graph_structure(graph) == []
+
+
+async def test_fill_missing_after_time_feature_matches_adr_0010() -> None:
+    """`time_feature -> fill_missing` 允许训练且签名与推理一致不宣称缺省。"""
+    graph = _time_then_fill_graph("time_feature", parts=["hour"])
+    assert check_graph(graph) == []
+    assert check_graph_structure(graph) == []
+    outcome = await execute_graph(
+        graph,
+        execution=execution_of(DirectRunner(), frames={"s": linear_frame(120)}),
+    )
+    assert outcome.status == "succeeded", outcome.error_text
+    verdict = inspect_run(graph, _records_of(outcome))
+    assert verdict.is_servable is True, verdict.reason
+    temp_input = verdict.signature["inputs"][0]
+    assert temp_input["is_required"] is True
+    assert temp_input.get("default_on_missing") is None
+    compiled = compile_model(verdict.serving)
+    assert compiled.predict([None, 430.0], SAMPLE_MOMENT) is None
+    assert compiled.predict([25.0, 430.0], SAMPLE_MOMENT) is not None
 
 
 @pytest.mark.parametrize(
