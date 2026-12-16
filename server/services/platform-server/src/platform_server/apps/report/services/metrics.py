@@ -178,10 +178,12 @@ def _evaluate_expression(
         )
     values = formula_values(list(found.values()))
     result = report_formula.evaluate_metrics(expression, values)
+    wired = wire_value(result)
     return MetricValue(
         name=metric.name,
-        value=wire_value(result),
-        value_kind=value_kind(result),
+        value=wired,
+        value_kind=value_kind(result) if wired is not None else "empty",
+        error="表达式计算失败或结果无效" if wired is None else None,
         is_stale=any(found[name].is_stale for name in references),
         is_truncated=any(found[name].is_truncated for name in references),
     )

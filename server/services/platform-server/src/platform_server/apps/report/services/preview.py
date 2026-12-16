@@ -19,6 +19,7 @@ from platform_server.apps.report.services.aggregation import (
     format_value,
     formula_values,
     value_kind,
+    wire_value,
 )
 from platform_server.apps.report.services.chart_data import chart_node
 from platform_server.apps.report.services.document import (
@@ -205,6 +206,8 @@ def _text_node(
     if any(by_name[name].error for name in references):
         raise ValueError("节点引用的指标不可用")
     value = _expression_value(expression, metrics)
+    if value is None or wire_value(value) is None:
+        raise ValueError("表达式计算失败或结果无效")
     text = format_value(
         value,
         value_kind(value),
