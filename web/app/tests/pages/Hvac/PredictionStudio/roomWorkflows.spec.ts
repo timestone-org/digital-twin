@@ -18,6 +18,18 @@ import {
   clickButton,
 } from '@/testing/hvacStudioFixtures'
 vi.mock('@/api/modeling')
+// ⚠ 避免 defineAsyncComponent 在环境拆除后继续动态加载 ResultView；
+// `__esModule` 不可省，否则异步组件不会取 default。
+vi.mock('@/pages/Modeling/Runs/components/RunResultsDialog.vue', () => ({
+  __esModule: true,
+  default: {
+    name: 'RunResultsDialog',
+    props: ['run', 'pipelineName'],
+    emits: ['close'],
+    template:
+      '<div data-test="run-results-dialog"><button type="button" data-test="close-results" @click="$emit(\'close\')">关闭</button></div>',
+  },
+}))
 enableAutoUnmount(afterEach)
 const history = { items: [frozen()], next: null, has_more: false }
 const workflows = {
@@ -41,7 +53,6 @@ const open = () =>
       stubs: {
         RouterLink: RouterLinkStub,
         UseVersionDialog: true,
-        Dialog: true,
       },
     },
   })
@@ -85,10 +96,14 @@ it('历史请求和训练失败各给出处理入口', async () => {
   await clickButton(wrapper, '绑定工作流并训练')
   expect(wrapper.findComponent(Use).exists()).toBe(true)
   await clickButton(wrapper, '查看结果')
-  expect(
-    wrapper.findComponent({ name: 'Dialog' }).exists() ||
-      wrapper.find('dialog-stub').exists(),
-  ).toBe(true)
+  await vi.dynamicImportSettled()
+  await flushPromises()
+  const dialog = wrapper.getComponent({ name: 'RunResultsDialog' })
+  expect(dialog.props('run')).toMatchObject({ id: frozen().id })
+  expect(dialog.props('pipelineName')).toBe(workflow.name)
+  await wrapper.get('[data-test="close-results"]').trigger('click')
+  await flushPromises()
+  expect(wrapper.find('[data-test="run-results-dialog"]').exists()).toBe(false)
 })
 it('从明确版本采用模型，返回配置身份供页面跳转', async () => {
   const wrapper = open()
