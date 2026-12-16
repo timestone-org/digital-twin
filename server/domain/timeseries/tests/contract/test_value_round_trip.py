@@ -70,3 +70,63 @@ def test_a_numeric_looking_text_stays_text() -> None:
 def test_an_alien_object_round_trips_as_its_string_form() -> None:
     moment = datetime(2026, 8, 14, 8, 0, tzinfo=UTC)
     assert read_value(*split_value(moment)) == "2026-08-14 08:00:00+00:00"
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        2**53 + 1,
+        -(2**53 + 1),
+        2**63 - 1,
+        -(2**63),
+        2**64 - 1,
+    ],
+    ids=["2^53+1", "-(2^53+1)", "Int64上限", "Int64下限", "UInt64上限"],
+)
+def test_integers_beyond_float64_precision_round_trip_without_loss(
+    value: int,
+) -> None:
+    value_num, value_text = split_value(value)
+    assert value_num is None
+    decoded = read_value(value_num, value_text)
+    assert decoded == value
+    assert type(decoded) is int
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        2**53 - 1,
+        2**53,
+        -(2**53),
+    ],
+    ids=["2^53-1", "2^53", "-2^53"],
+)
+def test_integers_within_float64_precision_round_trip_through_numeric_column(
+    value: int,
+) -> None:
+    value_num, value_text = split_value(value)
+    assert value_text is None
+    decoded = read_value(value_num, value_text)
+    assert decoded == value
+    assert isinstance(decoded, float)
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        (chr(0xD800), "\ufffd"),
+        (f"传感器{chr(0xDFFF)}异常", "传感器\ufffd异常"),
+        (["ok", chr(0xD800)], ["ok", "\ufffd"]),
+        ({f"k{chr(0xDC00)}": f"v{chr(0xDFFF)}"}, {"k\ufffd": "v\ufffd"}),
+    ],
+    ids=["孤立代理", "混排中文与代理", "数组含代理", "对象含代理"],
+)
+def test_surrogate_poison_values_encode_as_utf8_and_read_back_cleanly(
+    value: object, expected: object
+) -> None:
+    value_num, value_text = split_value(value)
+    assert value_num is None
+    assert value_text is not None
+    value_text.encode("utf-8")
+    assert read_value(value_num, value_text) == expected

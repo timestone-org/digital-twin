@@ -132,3 +132,99 @@ def test_split_drops_a_container_holding_a_non_finite_number() -> None:
 
 def test_split_keeps_a_container_of_finite_numbers() -> None:
     assert split_value([1.0, 2.5]) == (None, "[1.0, 2.5]")
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        (2**53 - 1, (9007199254740991.0, None)),
+        (2**53, (9007199254740992.0, None)),
+        (-(2**53), (-9007199254740992.0, None)),
+        (1e20, (1e20, None)),
+    ],
+    ids=["2^53-1", "2^53", "-2^53", "大浮点数"],
+)
+def test_split_keeps_exact_range_integers_and_large_floats_in_numeric_column(
+    value: int | float, expected: tuple[float | None, str | None]
+) -> None:
+    assert split_value(value) == expected
+
+
+@pytest.mark.parametrize(
+    ("value", "expected_text"),
+    [
+        (2**53 + 1, "9007199254740993"),
+        (-(2**53 + 1), "-9007199254740993"),
+        (2**63 - 1, "9223372036854775807"),
+        (-(2**63), "-9223372036854775808"),
+        (2**64 - 1, "18446744073709551615"),
+    ],
+    ids=["2^53+1", "-(2^53+1)", "Int64上限", "Int64下限", "UInt64上限"],
+)
+def test_split_routes_integers_beyond_float64_precision_to_text_column(
+    value: int, expected_text: str
+) -> None:
+    assert split_value(value) == (None, expected_text)
+
+
+def test_split_drops_an_integer_exceeding_json_digit_limit() -> None:
+    assert split_value(10**5000) == (None, None)
+
+
+def test_split_drops_a_dict_with_unserializable_keys() -> None:
+    assert split_value({(1, 2): "x"}) == (None, None)
+
+
+@pytest.mark.parametrize(
+    ("value", "expected_text"),
+    [
+        (chr(0xD800), '"\ufffd"'),
+        (chr(0xDFFF), '"\ufffd"'),
+        (f"prefix{chr(0xD800)}suffix", '"prefix\ufffdsuffix"'),
+        (chr(0xD800) + chr(0xDC00), '"\ufffd\ufffd"'),
+        (["ok", chr(0xD800)], '["ok", "\ufffd"]'),
+        ({f"k{chr(0xDC00)}": f"v{chr(0xDFFF)}"}, '{"k\ufffd": "v\ufffd"}'),
+    ],
+    ids=[
+        "高代理",
+        "低代理",
+        "嵌入代理",
+        "成对代理码点",
+        "列表含代理",
+        "字典键值含代理",
+    ],
+)
+def test_split_sanitizes_lone_surrogates_into_valid_utf8_json(
+    value: object, expected_text: str
+) -> None:
+    value_num, value_text = split_value(value)
+    assert value_num is None
+    assert value_text == expected_text
+    assert value_text.encode("utf-8")
+
+
+def test_split_sanitizes_surrogates_from_alien_object_string_form() -> None:
+    class SurrogateObject:
+        def __str__(self) -> str:
+            return f"err:{chr(0xD800)}"
+
+    value_num, value_text = split_value(SurrogateObject())
+    assert value_num is None
+    assert value_text == '"err:\ufffd"'
+    assert value_text.encode("utf-8")
+
+
+@pytest.mark.parametrize(
+    ("value", "expected_text"),
+    [
+        ("\ud7ff", '"\ud7ff"'),
+        ("\ue000", '"\ue000"'),
+        ("出口温度🌡", '"出口温度🌡"'),
+        (r"\ud800", '"\\\\ud800"'),
+    ],
+    ids=["代理下邻", "代理上邻", "四字节表情", "字面反斜杠转义"],
+)
+def test_split_preserves_valid_unicode_around_surrogate_range(
+    value: str, expected_text: str
+) -> None:
+    assert split_value(value) == (None, expected_text)
