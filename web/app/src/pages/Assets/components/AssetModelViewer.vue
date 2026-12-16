@@ -10,13 +10,13 @@ import {
   disposeScene,
   disposeSceneGraph,
   frameObject,
+  inspectModelStructure,
   loadTwinModel,
   useRenderLoop,
-} from '@dt/three-core'
-import type {
-  ModelEffectPackage,
-  SceneCore,
-  TwinModelAsset,
+  type ModelEffectPackage,
+  type ModelStructureSnapshot,
+  type SceneCore,
+  type TwinModelAsset,
 } from '@dt/three-core'
 import { DEFAULT_MODEL_EFFECT } from '@dt/twin-config'
 import { DtButton, DtNotice, DtProgress, DtSpinner, DtTag } from '@dt/ui'
@@ -29,6 +29,14 @@ const props = defineProps<{
   url: string
   /** 可选：正在预览的特效包 JSON 地址。 */
   effectUrl?: string
+  /** 可选：直接挂载的内存特效定义（可视化配置台实时预览）。 */
+  inlineDefinition?: Record<string, unknown> | null
+  /** 可选：实时变量模拟值映射。 */
+  simulationVars?: Readonly<Record<string, number>>
+}>()
+
+const emit = defineEmits<{
+  structure: [snapshot: ModelStructureSnapshot]
 }>()
 
 const host = ref<HTMLElement | null>(null)
@@ -59,22 +67,58 @@ const loop = useRenderLoop({
 })
 
 let loading: AbortController | null = null
+let inlineTimer: ReturnType<typeof setTimeout> | null = null
 
-function syncEffect(): void {
-  const url = props.effectUrl?.trim() ?? ''
-  effectHost.loadFromUrl(
-    model.value,
-    url,
-    {
+function buildEffectArgs(): {
+  config: typeof DEFAULT_MODEL_EFFECT
+  overrides: {
+    theme?: string
+    xray: boolean
+    varOverrides?: Readonly<Record<string, number>>
+  }
+} {
+  const hasSim =
+    props.simulationVars !== undefined &&
+    Object.keys(props.simulationVars).length > 0
+  return {
+    config: {
       ...DEFAULT_MODEL_EFFECT,
-      enabled: url !== '',
+      enabled: true,
       theme: previewTheme.value,
       xray: previewXray.value,
     },
-    {
+    overrides: {
       ...(previewTheme.value !== '' ? { theme: previewTheme.value } : {}),
       xray: previewXray.value,
+      ...(hasSim && props.simulationVars !== undefined
+        ? { varOverrides: props.simulationVars }
+        : {}),
     },
+  }
+}
+
+function syncEffect(): void {
+  if (props.inlineDefinition !== undefined) {
+    if (props.inlineDefinition === null || model.value === null) {
+      effectHost.clear()
+      return
+    }
+    const { config, overrides } = buildEffectArgs()
+    void effectHost.loadFromDefinition(
+      model.value,
+      props.inlineDefinition,
+      config,
+      overrides,
+    )
+    return
+  }
+  const url = props.effectUrl?.trim() ?? ''
+  const { config, overrides } = buildEffectArgs()
+  effectHost.loadFromUrl(
+    model.value,
+    url,
+    { ...config, enabled: url !== '' },
+    overrides,
   )
 }
 
@@ -117,6 +161,7 @@ async function load(): Promise<void> {
     model.value = asset.root
     scene.modelRoot.add(asset.root)
     frameObject(scene, asset.root)
+    emit('structure', inspectModelStructure(asset.root))
     syncEffect()
   } catch (caught) {
     if (!controller.signal.aborted) {
@@ -137,6 +182,29 @@ async function load(): Promise<void> {
 }
 
 watch(() => props.effectUrl, syncEffect)
+watch(
+  () => props.inlineDefinition,
+  () => {
+    if (inlineTimer !== null) clearTimeout(inlineTimer)
+    inlineTimer = setTimeout(() => {
+      inlineTimer = null
+      syncEffect()
+    }, 80)
+  },
+  { deep: true },
+)
+watch(
+  () => props.simulationVars,
+  (next) => {
+    if (next === undefined) return
+    effectHost.setValues(undefined, {
+      ...(previewTheme.value !== '' ? { theme: previewTheme.value } : {}),
+      xray: previewXray.value,
+      varOverrides: next,
+    })
+  },
+  { deep: true },
+)
 
 onMounted(() => {
   const container = host.value
@@ -153,6 +221,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  if (inlineTimer !== null) clearTimeout(inlineTimer)
   loading?.abort()
   loading = null
   effectHost.dispose()

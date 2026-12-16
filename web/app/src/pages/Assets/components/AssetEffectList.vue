@@ -27,6 +27,7 @@ import {
 import { ASSET_BASE_URL } from '@/config/app'
 import { formatDateTime } from '@/utils/datetime'
 import { formatSize } from '@/utils/filesize'
+import ModelEffectStudioDialog from './ModelEffectStudioDialog.vue'
 
 const props = defineProps<{
   asset: Asset
@@ -45,7 +46,27 @@ const effects = ref<ModelEffect[]>([])
 const loading = ref(false)
 const busy = ref(false)
 const error = ref('')
+const studioOpen = ref(false)
+const studioTarget = ref<ModelEffect | null>(null)
 let fetchAbort: AbortController | null = null
+
+function openCreateStudio(): void {
+  studioTarget.value = null
+  studioOpen.value = true
+}
+
+function openEditStudio(effect: ModelEffect): void {
+  studioTarget.value = effect
+  studioOpen.value = true
+}
+
+function onStudioSaved(saved: ModelEffect): void {
+  const exists = effects.value.some((item) => item.id === saved.id)
+  effects.value = exists
+    ? effects.value.map((item) => (item.id === saved.id ? saved : item))
+    : [saved, ...effects.value]
+  emit('preview', saved)
+}
 
 async function loadEffects(): Promise<void> {
   fetchAbort?.abort()
@@ -170,14 +191,25 @@ onUnmounted(() => {
         <h2 class="m-0 text-base font-semibold">模型特效文件</h2>
         <DtTag size="sm">{{ effects.length }} 份</DtTag>
       </div>
-      <DtFilePicker
-        v-if="canManage"
-        accept=".json,.effect.json,application/json"
-        label="上传特效 (.json)"
-        size="sm"
-        :disabled="busy"
-        @select="onUploadFiles"
-      />
+      <div class="flex flex-wrap items-center gap-1.5">
+        <DtButton
+          v-if="canManage"
+          size="sm"
+          icon="plus"
+          :disabled="busy"
+          @click="openCreateStudio"
+        >
+          可视化新建特效
+        </DtButton>
+        <DtFilePicker
+          v-if="canManage"
+          accept=".json,.effect.json,application/json"
+          label="上传特效 (.json)"
+          size="sm"
+          :disabled="busy"
+          @select="onUploadFiles"
+        />
+      </div>
     </header>
 
     <p class="m-0 text-xs text-text-secondary">
@@ -241,6 +273,16 @@ onUnmounted(() => {
           >
             {{ previewId === effect.id ? '关闭预览' : '预览效果' }}
           </DtButton>
+          <DtButton
+            v-if="canManage"
+            size="sm"
+            variant="outline"
+            icon="settings-2"
+            :disabled="busy"
+            @click="openEditStudio(effect)"
+          >
+            配置
+          </DtButton>
           <DtIconButton
             size="sm"
             variant="ghost"
@@ -270,6 +312,13 @@ onUnmounted(() => {
         </div>
       </li>
     </ul>
+    <ModelEffectStudioDialog
+      v-if="canManage"
+      v-model="studioOpen"
+      :asset="asset"
+      :effect="studioTarget"
+      @saved="onStudioSaved"
+    />
   </section>
 </template>
 

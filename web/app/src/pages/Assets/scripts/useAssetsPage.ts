@@ -22,6 +22,7 @@ export interface AssetsPage extends AssetsActions, AssetFilters {
   library: AssetLibrary
   detail: Ref<Asset | null>
   canManage: ComputedRef<boolean>
+  canManagePlugins: ComputedRef<boolean>
   kindOptions: ComputedRef<DtSegmentedOption[]>
   kindLabel: ComputedRef<string>
   detailKindLabel: ComputedRef<string>
@@ -42,6 +43,9 @@ export function useAssetsPage(): AssetsPage {
   const actions = createAssetsActions(library, detail)
   const kindOptions = computed(() => assetKindOptions(library.kinds.value))
   const canManage = computed(() => auth.can([PERMISSION_CODES.assetManage]))
+  const canManagePlugins = computed(() =>
+    auth.can([PERMISSION_CODES.effectPluginManage]),
+  )
   let disposed = false
   onScopeDispose(() => (disposed = true))
   useVariantPolling(detail, library.assets)
@@ -68,6 +72,7 @@ export function useAssetsPage(): AssetsPage {
     ...filters,
     detail,
     canManage,
+    canManagePlugins,
     kindOptions,
     kindLabel: computed(() => labelOf(kind.value)),
     detailKindLabel: computed(() => labelOf(detail.value?.kind ?? kind.value)),

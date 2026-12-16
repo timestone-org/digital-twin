@@ -1,5 +1,9 @@
 /** @fileoverview 模型资源地址与解码器部署路径的轻量启动装配。 */
-import { modelEffectUrl, modelVariantUrl } from '@dt/contracts'
+import {
+  effectPluginFileUrl,
+  modelEffectUrl,
+  modelVariantUrl,
+} from '@dt/contracts'
 import { configureTwinModelHost } from '@dt/three-core/host'
 
 import { ASSET_BASE_URL } from '@/config/app'
@@ -16,5 +20,7 @@ export function installTwinModelHost(): void {
       modelVariantUrl(ASSET_BASE_URL, ref, variant),
     resolveModelEffectUrl: (ref, effectId) =>
       modelEffectUrl(ASSET_BASE_URL, ref, effectId),
+    resolveEffectPluginFileUrl: (pluginId, version, relPath) =>
+      effectPluginFileUrl(ASSET_BASE_URL, pluginId, version, relPath),
   })
 }

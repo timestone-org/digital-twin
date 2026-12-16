@@ -137,4 +137,34 @@ describe('三维模型预览', () => {
     // 装载器没有中止能力，取消只能在解析完之后把成果丢掉——丢而不释放就是纯泄漏
     expect(renderer.disposeCount).toBeGreaterThan(0)
   })
+
+  it('支持内联模型特效定义热更新与实时模拟变量同步', async () => {
+    vi.useFakeTimers()
+    try {
+      seam.loadTwinModel.mockResolvedValue(await modelStub())
+      const wrapper = mount(AssetModelViewer, {
+        props: {
+          url: URL,
+          inlineDefinition: { schemaVersion: 2, name: 'v2', plugins: [] },
+          simulationVars: { level: 55 },
+        },
+      })
+      await flushPromises()
+      expect(wrapper.emitted('structure')).toBeTruthy()
+
+      await wrapper.setProps({
+        inlineDefinition: { schemaVersion: 2, name: 'v2-next', plugins: [] },
+      })
+      vi.advanceTimersByTime(100)
+      await flushPromises()
+
+      await wrapper.setProps({ simulationVars: { level: 88 } })
+      await wrapper.setProps({ inlineDefinition: null })
+      vi.advanceTimersByTime(100)
+      await flushPromises()
+      wrapper.unmount()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })

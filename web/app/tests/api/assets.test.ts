@@ -420,6 +420,12 @@ describe('parseModelEffectFile', () => {
       assets.parseModelEffectFile(
         new File([JSON.stringify({ schemaVersion: 2 })], 'v2.json'),
       ),
+    ).resolves.toMatchObject({ name: 'v2', definition: { schemaVersion: 2 } })
+
+    await expect(
+      assets.parseModelEffectFile(
+        new File([JSON.stringify({ schemaVersion: 99 })], 'v99.json'),
+      ),
     ).rejects.toThrow(/schemaVersion/)
   })
 
@@ -460,5 +466,22 @@ describe('parseModelEffectFile', () => {
       description: '',
       definition: { schemaVersion: 1 },
     })
+  })
+
+  it('读取模型特效完整定义正文走 platform 前缀并校验返回为对象', async () => {
+    const controller = new AbortController()
+    requestData.mockResolvedValueOnce({ schemaVersion: 2, plugins: [] })
+    await expect(
+      assets.getModelEffectDefinition('a1', 'e1', controller.signal),
+    ).resolves.toEqual({ schemaVersion: 2, plugins: [] })
+    const [path, opts] = lastCall(requestData)
+    expect(path).toBe('/assets/a1/effects/e1/definition')
+    expect(opts.baseUrl).toBe(PLATFORM_PREFIX)
+    expect(opts.signal).toBe(controller.signal)
+
+    requestData.mockResolvedValueOnce('not-an-object')
+    await expect(assets.getModelEffectDefinition('a1', 'e1')).rejects.toThrow(
+      /格式异常/,
+    )
   })
 })

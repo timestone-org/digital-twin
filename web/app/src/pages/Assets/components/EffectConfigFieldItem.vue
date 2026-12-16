@@ -1,0 +1,332 @@
+<script setup lang="ts">
+/**
+ * @fileoverview 单个插件配置字段渲染器：按 `configSchema` 类型渲染数值、颜色、空间、节点/材质选择与嵌套列表。
+ */
+import type { EffectPluginConfigField } from '@dt/contracts'
+import {
+  DtButton,
+  DtHelpTip,
+  DtIconButton,
+  DtInput,
+  DtNumberInput,
+  DtSelect,
+  DtSwitch,
+  DtTag,
+} from '@dt/ui'
+import { computed, ref } from 'vue'
+
+import {
+  buildDefaultListItem,
+  isFieldVisible,
+} from '../scripts/effectPluginHelpers'
+import EffectSpatialField from './EffectSpatialField.vue'
+
+defineOptions({ name: 'EffectConfigFieldItem' })
+
+const props = defineProps<{
+  field: EffectPluginConfigField
+  modelValue: unknown
+  rootConfig: Readonly<Record<string, unknown>>
+  nodeNames: readonly string[]
+  materialNames: readonly string[]
+  variableOptions: readonly { value: string; label: string }[]
+}>()
+
+const emit = defineEmits<{
+  'update:modelValue': [value: unknown]
+}>()
+
+const customNodeDraft = ref('')
+
+const numberVal = computed(() =>
+  typeof props.modelValue === 'number' && Number.isFinite(props.modelValue)
+    ? props.modelValue
+    : Number(props.field.default ?? 0),
+)
+
+const stringVal = computed(() => {
+  if (typeof props.modelValue === 'string') return props.modelValue
+  return typeof props.field.default === 'string' ? props.field.default : ''
+})
+
+const boolVal = computed(() => Boolean(props.modelValue))
+
+const nodeList = computed<readonly string[]>(() =>
+  Array.isArray(props.modelValue)
+    ? props.modelValue.filter((x): x is string => typeof x === 'string')
+    : [],
+)
+
+const listItems = computed<readonly Record<string, unknown>[]>(() =>
+  Array.isArray(props.modelValue)
+    ? props.modelValue.filter(
+        (x): x is Record<string, unknown> =>
+          typeof x === 'object' && x !== null && !Array.isArray(x),
+      )
+    : [],
+)
+
+const isSpatial = computed(
+  () =>
+    props.field.type === 'vec3' ||
+    props.field.type === 'path3d' ||
+    props.field.type === 'bbox3d',
+)
+
+const selectOptions = computed(() => {
+  if (props.field.type === 'select') return [...(props.field.options ?? [])]
+  if (props.field.type === 'varRef') {
+    const base = [...props.variableOptions]
+    if (stringVal.value && !base.some((o) => o.value === stringVal.value)) {
+      base.unshift({ value: stringVal.value, label: stringVal.value })
+    }
+    return base
+  }
+  const source =
+    props.field.type === 'nodeName' ? props.nodeNames : props.materialNames
+  const opts = source.map((name) => ({ value: name, label: name }))
+  if (stringVal.value && !source.includes(stringVal.value)) {
+    opts.unshift({ value: stringVal.value, label: stringVal.value })
+  }
+  return [{ value: '', label: '未选择' }, ...opts]
+})
+
+function toggleNode(name: string): void {
+  const exists = nodeList.value.includes(name)
+  const next = exists
+    ? nodeList.value.filter((item) => item !== name)
+    : [...nodeList.value, name]
+  emit('update:modelValue', next)
+}
+
+function addCustomNode(): void {
+  const name = customNodeDraft.value.trim()
+  if (name === '' || nodeList.value.includes(name)) return
+  emit('update:modelValue', [...nodeList.value, name])
+  customNodeDraft.value = ''
+}
+
+function addListItem(): void {
+  emit('update:modelValue', [
+    ...listItems.value,
+    buildDefaultListItem(props.field.itemFields ?? []),
+  ])
+}
+
+function removeListItem(idx: number): void {
+  emit(
+    'update:modelValue',
+    listItems.value.filter((_item, i) => i !== idx),
+  )
+}
+
+function updateListItemField(idx: number, subKey: string, val: unknown): void {
+  emit(
+    'update:modelValue',
+    listItems.value.map((item, i) =>
+      i === idx ? { ...item, [subKey]: val } : item,
+    ),
+  )
+}
+
+function onColorPick(event: Event): void {
+  if (event.target instanceof HTMLInputElement) {
+    emit('update:modelValue', event.target.value)
+  }
+}
+
+const fieldLabel = computed(() =>
+  props.field.unit
+    ? `${props.field.label}（${props.field.unit}）`
+    : props.field.label,
+)
+</script>
+
+<template>
+  <div class="dt-cfg-field">
+    <div v-if="field.type === 'boolean'" class="flex items-center gap-1.5">
+      <DtSwitch
+        :model-value="boolVal"
+        :label="fieldLabel"
+        size="sm"
+        @update:model-value="emit('update:modelValue', $event)"
+      />
+      <DtHelpTip v-if="field.help" :label="field.label" :text="field.help" />
+    </div>
+
+    <DtNumberInput
+      v-else-if="field.type === 'number'"
+      :model-value="numberVal"
+      :label="fieldLabel"
+      size="sm"
+      :range="{
+        min: field.min ?? -10000,
+        max: field.max ?? 10000,
+        step: field.step ?? 0.1,
+      }"
+      @update:model-value="emit('update:modelValue', $event ?? 0)"
+    />
+
+    <DtSelect
+      v-else-if="
+        field.type === 'select' ||
+        field.type === 'varRef' ||
+        ((field.type === 'nodeName' || field.type === 'materialName') &&
+          selectOptions.length > 1)
+      "
+      :model-value="stringVal"
+      :label="fieldLabel"
+      :options="selectOptions"
+      size="sm"
+      @update:model-value="emit('update:modelValue', $event)"
+    />
+
+    <div v-else-if="field.type === 'color'" class="flex flex-col gap-1">
+      <span class="dt-cfg-field__label">{{ fieldLabel }}</span>
+      <div class="flex items-center gap-2">
+        <input
+          class="dt-cfg-field__color"
+          type="color"
+          :value="stringVal.startsWith('#') ? stringVal : '#00e5ff'"
+          :aria-label="field.label"
+          @input="onColorPick"
+        />
+        <DtInput
+          class="min-w-0 flex-1"
+          :model-value="stringVal"
+          size="sm"
+          :aria-label="`${field.label}色值`"
+          @update:model-value="emit('update:modelValue', $event)"
+        />
+      </div>
+    </div>
+
+    <EffectSpatialField
+      v-else-if="isSpatial"
+      :field="field"
+      :label="fieldLabel"
+      :model-value="modelValue"
+      @update:model-value="emit('update:modelValue', $event)"
+    />
+
+    <div
+      v-else-if="field.type === 'nodeNameList'"
+      class="flex flex-col gap-1.5"
+    >
+      <span class="dt-cfg-field__label">{{ fieldLabel }}</span>
+      <div v-if="nodeNames.length > 0" class="flex flex-wrap gap-1">
+        <DtButton
+          v-for="name in nodeNames.slice(0, 24)"
+          :key="name"
+          size="sm"
+          variant="outline"
+          :pressed="nodeList.includes(name)"
+          @click="toggleNode(name)"
+        >
+          {{ name }}
+        </DtButton>
+      </div>
+      <div v-if="nodeList.length > 0" class="flex flex-wrap gap-1">
+        <DtTag v-for="picked in nodeList" :key="picked" size="sm" mono>
+          {{ picked }}
+        </DtTag>
+      </div>
+      <div class="flex items-center gap-1.5">
+        <DtInput
+          v-model="customNodeDraft"
+          class="min-w-0 flex-1"
+          size="sm"
+          placeholder="输入模型节点名后回车添加"
+          aria-label="新增节点名"
+          @enter="addCustomNode"
+        />
+        <DtButton size="sm" variant="soft" @click="addCustomNode"
+          >添加</DtButton
+        >
+      </div>
+    </div>
+
+    <div v-else-if="field.type === 'list'" class="flex flex-col gap-2">
+      <div class="flex items-center justify-between gap-2">
+        <span class="dt-cfg-field__label">
+          {{ fieldLabel }}（{{ listItems.length }} 项）
+        </span>
+        <DtButton size="sm" variant="soft" icon="plus" @click="addListItem">
+          新增项
+        </DtButton>
+      </div>
+      <div
+        v-for="(item, idx) in listItems"
+        :key="`item-${field.key}-${idx}`"
+        class="dt-cfg-field__card"
+      >
+        <div class="flex items-center justify-between">
+          <DtTag size="sm">#{{ idx + 1 }}</DtTag>
+          <DtIconButton
+            icon="trash"
+            label="删除条目"
+            variant="ghost"
+            intent="danger"
+            size="sm"
+            @click="removeListItem(idx)"
+          />
+        </div>
+        <template v-for="sub in field.itemFields ?? []" :key="sub.key">
+          <EffectConfigFieldItem
+            v-if="isFieldVisible(sub, item, rootConfig)"
+            :field="sub"
+            :model-value="item[sub.key]"
+            :root-config="rootConfig"
+            :node-names="nodeNames"
+            :material-names="materialNames"
+            :variable-options="variableOptions"
+            @update:model-value="updateListItemField(idx, sub.key, $event)"
+          />
+        </template>
+      </div>
+    </div>
+
+    <DtInput
+      v-else
+      :model-value="stringVal"
+      :label="fieldLabel"
+      :placeholder="field.placeholder || undefined"
+      size="sm"
+      @update:model-value="emit('update:modelValue', $event)"
+    />
+  </div>
+</template>
+
+<style scoped lang="scss">
+.dt-cfg-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+
+  &__label {
+    color: var(--text-secondary);
+    font-size: var(--font-size-caption);
+    font-weight: 500;
+  }
+
+  &__color {
+    width: 32px;
+    height: 30px;
+    padding: 2px;
+    border: 1px solid var(--border-default);
+    border-radius: var(--radius-sm);
+    background: var(--surface-base);
+    cursor: pointer;
+  }
+
+  &__card {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px;
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-sm);
+    background: var(--surface-sunken);
+  }
+}
+</style>
