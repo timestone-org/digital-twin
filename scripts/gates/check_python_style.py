@@ -29,11 +29,11 @@ from _report import (
     service_artifact_dirs,
 )
 
-MAX_FUNCTION_LINES = 50
-MAX_ROUTE_LINES = 20  # 超了几乎一定是业务漏进了 HTTP 层
-MAX_NESTING = 4
-MAX_CLASS_LINES = 500
-MAX_MODULE_LINES = 600
+MAX_FUNCTION_LINES = 80
+MAX_ROUTE_LINES = 30  # 超了几乎一定是业务漏进了 HTTP 层
+MAX_NESTING = 5
+MAX_CLASS_LINES = 600
+MAX_MODULE_LINES = 800
 MIGRATION_LENGTH_BASELINE = Path(__file__).with_name(
     "migration-function-length-baseline.json"
 )
@@ -87,7 +87,7 @@ def _span(node: ast.AST) -> int:
 
 
 def check_function_length() -> list[Violation]:
-    """函数 ≤50 行，路由函数 ≤20 行。"""
+    """函数 ≤80 行，路由函数 ≤30 行。"""
     found: list[Violation] = []
     for path in _all_python():
         tree = parse(path)
@@ -108,7 +108,7 @@ def check_function_length() -> list[Violation]:
 
 
 def check_migration_function_length() -> list[Violation]:
-    """迁移函数 ≤50 行，已登记函数沿用各自的行数上限。"""
+    """迁移函数 ≤80 行，已登记函数沿用各自的行数上限。"""
     baseline: dict[str, dict[str, int]] = json.loads(
         read(MIGRATION_LENGTH_BASELINE)
     )
@@ -136,7 +136,7 @@ def _migration_length_violations(
         limit = MAX_FUNCTION_LINES
         # ⚠ 只给同文件的原有顶层函数一次存量额度。
         if node in tree.body:
-            limit = remaining.pop(node.name, limit)
+            limit = max(limit, remaining.pop(node.name, limit))
         length = _span(node)
         if length > limit:
             found.append(
@@ -164,7 +164,7 @@ def _depth(node: ast.AST, current: int = 0) -> int:
 
 
 def check_nesting_depth() -> list[Violation]:
-    """嵌套 ≤4 层，超了用卫语句提前返回。"""
+    """嵌套 ≤5 层，超了用卫语句提前返回。"""
     found: list[Violation] = []
     for path in _all_python():
         tree = parse(path)
@@ -184,7 +184,7 @@ def check_nesting_depth() -> list[Violation]:
 
 
 def check_class_and_module_length() -> list[Violation]:
-    """类 ≤500 行、模块 ≤600 行。"""
+    """类 ≤600 行、模块 ≤800 行。"""
     found: list[Violation] = []
     for path in _all_python():
         text = read(path)

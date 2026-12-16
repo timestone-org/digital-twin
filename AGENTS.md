@@ -58,7 +58,7 @@
 
 ### Code style
 
-Python：`pyright` **strict** 无例外；`Any` 只在边界且立刻收敛，裸 `type: ignore` 打回；函数 ≤50 行/参数 ≤5/复杂度 ≤10/路由函数 ≤20 行；**禁函数内 import 打破循环**（惰性只是把环藏到运行期）；**`async` 里禁任何阻塞调用**，CPU 密集只进进程池（线程池救不了 GIL）；`create_task` 必须存强引用；**ORM 模型禁止直接返给 HTTP 层**；禁模块级可变状态与 import 副作用。
+Python：`pyright` **strict** 无例外；`Any` 只在边界且立刻收敛，裸 `type: ignore` 打回；函数 ≤80 行/参数 ≤7/复杂度 ≤15/路由函数 ≤30 行；**禁函数内 import 打破循环**（惰性只是把环藏到运行期）；**`async` 里禁任何阻塞调用**，CPU 密集只进进程池（线程池救不了 GIL）；`create_task` 必须存强引用；**ORM 模型禁止直接返给 HTTP 层**；禁模块级可变状态与 import 副作用。
 TypeScript：tsconfig 开满（含 `noUncheckedIndexedAccess`）；禁 `any`/`!`/`@ts-ignore`，**禁给后端数据写 `as` 断言**（类型来自 openapi 生成）；不用 `enum` 用 const 联合；**默认 `ref` 不用 `reactive`**（解构即失活）；**卸载必须清理**定时器/监听/Observer/echarts/three 资源；`computed` 禁副作用；`v-for` key 禁用索引；**可被快速切换触发的加载必须防竞态**；⚠ **模板里的 prop/插槽/注册名写错，typecheck 与 lint 双双放行**，只能靠契约测试兜；必开 `no-floating-promises`。
 按语言见 `docs/agents/code-style-python.md` 与 `docs/agents/code-style-typescript.md`。
 
