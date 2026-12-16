@@ -158,3 +158,45 @@ async def test_unbinding_forgets_the_alias_too() -> None:
     await registry.unbind(connection.id, "dashboard:d1")
 
     assert connection.outgoing_topic("dashboard:d1") == "dashboard:d1"
+
+
+async def test_remove_listeners_and_contains_track_connection_lifecycle() -> (
+    None
+):
+    registry = ConnectionRegistry()
+    removed: list[uuid.UUID] = []
+    registry.add_remove_listener(removed.append)
+    registry.add_remove_listener(removed.append)
+    connection, _sent = _connection()
+    assert not registry.contains(connection.id)
+
+    await registry.add(connection)
+    assert registry.contains(connection.id)
+    assert await registry.remove(connection.id) is True
+    assert not registry.contains(connection.id)
+    assert await registry.remove(connection.id) is False
+    assert removed == [connection.id]
+
+    registry.discard_remove_listener(removed.append)
+    registry.discard_remove_listener(removed.append)
+    second, _sent_second = _connection()
+    await registry.add(second)
+    assert await registry.remove(second.id) is True
+    assert removed == [connection.id]
+
+
+async def test_close_all_notifies_remove_listeners_for_every_connection() -> (
+    None
+):
+    registry = ConnectionRegistry()
+    removed: list[uuid.UUID] = []
+    registry.add_remove_listener(removed.append)
+    first, _sent_first = _connection()
+    second, _sent_second = _connection()
+    await registry.add(first)
+    await registry.add(second)
+
+    await registry.close_all()
+
+    assert set(removed) == {first.id, second.id}
+    assert await registry.all_connections() == ()

@@ -25,6 +25,9 @@ type SendFrameFn = Callable[[str], Awaitable[None]]
 # 按给定的关闭码断掉这条连接。复核任务要摘掉授权已被撤回的匿名连接，而它
 # 手上只有连接对象。⚠ 同样不认识 WebSocket。
 type CloseFn = Callable[[int], Awaitable[None]]
+# 连接从注册表摘除时的同步回调。⚠ 扇出层借它立即取消对应写任务，防止连接
+# 正常断开后写协程继续挂在空队列上泄漏。
+type RemoveListener = Callable[[uuid.UUID], None]
 
 
 @dataclass(frozen=True)
@@ -93,8 +96,32 @@ class ConnectionRegistry:
     def __init__(self) -> None:
         self._by_id: dict[uuid.UUID, Connection] = {}
         self._by_topic: dict[str, set[uuid.UUID]] = {}
+        self._on_remove: list[RemoveListener] = []
         # ⚠ 单锁保护两张表：它们必须一起改，否则反向索引会指向已经关掉的连接
         self._lock = asyncio.Lock()
+
+    def add_remove_listener(self, listener: RemoveListener) -> None:
+        """登记连接摘除回调。重复登记是幂等的。
+
+        Args: listener。
+        """
+        if listener not in self._on_remove:
+            self._on_remove.append(listener)
+
+    def discard_remove_listener(self, listener: RemoveListener) -> None:
+        """取消连接摘除回调。未登记时静默忽略。
+
+        Args: listener。
+        """
+        if listener in self._on_remove:
+            self._on_remove.remove(listener)
+
+    def contains(self, connection_id: uuid.UUID) -> bool:
+        """同步判断连接是否仍在索引内，供写任务创建前防摘除竞态。
+
+        Args: connection_id。
+        """
+        return connection_id in self._by_id
 
     async def add(
         self, connection: Connection, *, quota: AnonymousQuota | None = None
@@ -148,8 +175,8 @@ class ConnectionRegistry:
         )
         return same < quota.max_per_ticket
 
-    async def remove(self, connection_id: uuid.UUID) -> None:
-        """摘掉一条连接及它在反向索引里的全部占位。
+    async def remove(self, connection_id: uuid.UUID) -> bool:
+        """摘掉一条连接及它在反向索引里的全部占位，返回是否确实摘除。
 
         ⚠ 必须把空集合一并删掉：只 discard 不删键的话，`_by_topic` 会随着
         主题的生灭无限长大——大屏一开几天，那是纯泄漏。
@@ -159,7 +186,7 @@ class ConnectionRegistry:
         async with self._lock:
             connection = self._by_id.pop(connection_id, None)
             if connection is None:
-                return
+                return False
             for topic in connection.topics:
                 holders = self._by_topic.get(topic)
                 if holders is None:
@@ -167,6 +194,10 @@ class ConnectionRegistry:
                 holders.discard(connection_id)
                 if not holders:
                     del self._by_topic[topic]
+            listeners = tuple(self._on_remove)
+        for notify in listeners:
+            notify(connection_id)
+        return True
 
     async def bind(
         self, connection_id: uuid.UUID, topic: str, *, alias: str | None = None
@@ -238,9 +269,15 @@ class ConnectionRegistry:
     async def close_all(self) -> None:
         """关停时清空。连接本身由 WS 层各自关闭，这里只丢索引。"""
         async with self._lock:
-            count = len(self._by_id)
+            removed_ids = tuple(self._by_id)
             self._by_id.clear()
             self._by_topic.clear()
+            listeners = tuple(self._on_remove)
+        for connection_id in removed_ids:
+            for notify in listeners:
+                notify(connection_id)
         _logger.info(
-            "connection_registry_cleared", "连接索引已清空", connections=count
+            "connection_registry_cleared",
+            "连接索引已清空",
+            connections=len(removed_ids),
         )

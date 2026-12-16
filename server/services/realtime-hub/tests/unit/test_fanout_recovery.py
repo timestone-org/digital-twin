@@ -25,6 +25,7 @@ class RecoveringPubSub(PubSub):
             asyncio.Queue()
         )
         self.attempts: asyncio.Queue[None] = asyncio.Queue()
+        self.delivered: asyncio.Queue[None] = asyncio.Queue()
         self.failed = asyncio.Event()
         self.finished = asyncio.Event()
 
@@ -40,6 +41,7 @@ class RecoveringPubSub(PubSub):
                     self.failed.set()
                     raise message
                 yield "ch", message
+                self.delivered.put_nowait(None)
         finally:
             self.finished.set()
 
@@ -61,7 +63,7 @@ def make_connection(
         arrived.set()
 
     return Connection(
-        id=uuid.UUID(int=1),
+        id=uuid.uuid4(),
         user_id=uuid.UUID(int=2),
         codes=frozenset(),
         expires_at=datetime(2030, 1, 1, tzinfo=UTC),
@@ -107,22 +109,33 @@ async def test_listener_delivers_after_redis_subscription_recovers(
 async def test_recovery_reconnects_clients_that_missed_initial_values() -> None:
     pubsub = RecoveringPubSub()
     connections = ConnectionRegistry()
-    arrived = asyncio.Event()
-    connection = make_connection([], arrived)
-    close = AsyncMock(side_effect=[ConnectionResetError(), None])
-    connection.close = close
-    await connections.add(connection)
-    await connections.bind(connection.id, "test:1")
-    pubsub.messages.put_nowait(DependencyUnavailable("离线"))
-    pubsub.messages.put_nowait({"topic": "test:1", "seq": 2})
+    before_outage = make_connection([], asyncio.Event())
+    before_close = AsyncMock(side_effect=ConnectionResetError())
+    before_outage.close = before_close
+    await connections.add(before_outage)
+    await connections.bind(before_outage.id, "test:1")
     listener = FanoutListener(
         pubsub=pubsub, connections=connections, channel="ch"
     )
     await listener.start()
     try:
         async with asyncio.timeout(2):
-            await arrived.wait()
-        assert close.await_args_list == [((1013,),), ((1013,),)]
+            await pubsub.attempts.get()
+            pubsub.messages.put_nowait(DependencyUnavailable("离线"))
+            await pubsub.attempts.get()
+            assert before_close.await_args_list == [((1013,),)]
+            assert await connections.get(before_outage.id) is None
+
+            missed_initial = make_connection([], asyncio.Event())
+            missed_close = AsyncMock()
+            missed_initial.close = missed_close
+            await connections.add(missed_initial)
+            await connections.bind(missed_initial.id, "test:1")
+
+            pubsub.messages.put_nowait({"topic": "test:1", "seq": 2})
+            await pubsub.delivered.get()
+            assert missed_close.await_args_list == [((1013,),)]
+            assert await connections.get(missed_initial.id) is None
     finally:
         await listener.stop()
 
@@ -132,7 +145,7 @@ async def test_persistent_outage_closes_clients_only_at_transitions() -> None:
     pubsub = RecoveringPubSub()
     connections = ConnectionRegistry()
     arrived = asyncio.Event()
-    initial = make_connection([], arrived)
+    initial = make_connection([], asyncio.Event())
     first_close = AsyncMock()
     initial.close = first_close
     await connections.add(initial)
@@ -146,9 +159,9 @@ async def test_persistent_outage_closes_clients_only_at_transitions() -> None:
             pubsub.messages.put_nowait(DependencyUnavailable("离线"))
             await pubsub.attempts.get()
             first_close.assert_awaited_once_with(1013)
-            await connections.remove(initial.id)
+            assert await connections.get(initial.id) is None
 
-            reconnecting = make_connection([], arrived)
+            reconnecting = make_connection([], asyncio.Event())
             retry_close = AsyncMock()
             reconnecting.close = retry_close
             await connections.add(reconnecting)
@@ -159,13 +172,21 @@ async def test_persistent_outage_closes_clients_only_at_transitions() -> None:
             retry_close.assert_not_awaited()
 
             pubsub.messages.put_nowait({"topic": "test:1", "seq": 1})
-            await arrived.wait()
+            await pubsub.delivered.get()
             retry_close.assert_awaited_once_with(1013)
+            assert await connections.get(reconnecting.id) is None
 
-            arrived.clear()
+            received: list[dict[str, object]] = []
+            recovered = make_connection(received, arrived)
+            recovered_close = AsyncMock()
+            recovered.close = recovered_close
+            await connections.add(recovered)
+            await connections.bind(recovered.id, "test:1")
             pubsub.messages.put_nowait({"topic": "test:1", "seq": 2})
             await arrived.wait()
+            recovered_close.assert_not_awaited()
             retry_close.assert_awaited_once_with(1013)
+            assert received == [{"topic": "test:1", "seq": 2}]
     finally:
         await listener.stop()
 
@@ -184,3 +205,73 @@ async def test_stopping_during_backoff_does_not_reconnect(
         await pubsub.failed.wait()
         await listener.stop()
     assert pubsub.finished.is_set()
+
+
+@pytest.mark.usefixtures("fast_reconnect")
+async def test_resync_removes_connection_when_close_times_out(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(fanout, "CLOSE_TIMEOUT_S", 0.05)
+    pubsub = RecoveringPubSub()
+    connections = ConnectionRegistry()
+    hung = make_connection([], asyncio.Event())
+
+    async def never_closes(_code: int) -> None:
+        await asyncio.Event().wait()
+
+    hung.close = never_closes
+    await connections.add(hung)
+    await connections.bind(hung.id, "test:1")
+    listener = FanoutListener(
+        pubsub=pubsub, connections=connections, channel="ch"
+    )
+    await listener.start()
+    try:
+        async with asyncio.timeout(2):
+            await pubsub.attempts.get()
+            pubsub.messages.put_nowait(DependencyUnavailable("离线"))
+            await pubsub.attempts.get()
+        assert await connections.get(hung.id) is None
+        assert await connections.subscribers("test:1") == ()
+        assert hung.credential_changed.is_set()
+    finally:
+        await listener.stop()
+
+
+@pytest.mark.usefixtures("fast_reconnect")
+async def test_resync_terminates_active_writer_task_when_close_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(fanout, "CLOSE_TIMEOUT_S", 0.05)
+    pubsub = RecoveringPubSub()
+    connections = ConnectionRegistry()
+    arrived = asyncio.Event()
+    received: list[dict[str, object]] = []
+    connection = make_connection(received, arrived)
+
+    async def failing_close(_code: int) -> None:
+        raise ConnectionResetError("连接已断开")
+
+    connection.close = failing_close
+    await connections.add(connection)
+    await connections.bind(connection.id, "test:1")
+    listener = FanoutListener(
+        pubsub=pubsub, connections=connections, channel="ch"
+    )
+    await listener.start()
+    try:
+        async with asyncio.timeout(2):
+            await pubsub.attempts.get()
+            pubsub.messages.put_nowait({"topic": "test:1", "seq": 1})
+            await arrived.wait()
+            writer_task = listener._writers[connection.id].task
+            pubsub.messages.put_nowait(DependencyUnavailable("离线"))
+            await pubsub.attempts.get()
+            pubsub.messages.put_nowait({"topic": "test:1", "seq": 2})
+            await pubsub.delivered.get()
+        assert writer_task.done()
+        assert listener._writers == {}
+        assert await connections.get(connection.id) is None
+        assert received == [{"topic": "test:1", "seq": 1}]
+    finally:
+        await listener.stop()
