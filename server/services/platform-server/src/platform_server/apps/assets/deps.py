@@ -100,3 +100,10 @@ def get_asset_public_base(
 ) -> str:
     """浏览器可访问的对象存储前缀。Args: container。"""
     return container.settings.objectstore_public_base
+
+
+def get_effect_plugin_esm_enabled(
+    container: Annotated[Container, Depends(get_container)],
+) -> bool:
+    """当前部署是否允许 ESM 脚本类特效插件。Args: container。"""
+    return container.settings.effect_plugin_esm_enabled

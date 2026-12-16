@@ -307,6 +307,8 @@ class Settings(
     # ⚠ NSSM 的 PATH 不等于登录用户的 PATH，非标准安装须填写绝对路径。
     assetcompress_node: str = "node"
     assetcompress_script: str = "auto"
+    # 是否允许导入并发布 ESM 脚本型三维特效插件（ADR-0070）
+    effect_plugin_esm_enabled: bool = True
 
     acmodel_stream: str = "platform:ac-model:train"
     acmodel_group: str = "ac-model-trainers"

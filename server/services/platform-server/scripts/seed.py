@@ -10,6 +10,9 @@ from lib.objectstore import create_object_store
 from platform_server.apps.assets.services.builtin_assets import (
     seed_builtin_assets,
 )
+from platform_server.apps.assets.services.builtin_plugins import (
+    seed_builtin_effect_plugins,
+)
 from platform_server.apps.dataset.builtin_formulas import BUILTIN_FORMULAS
 from platform_server.apps.dataset.services.formula_library import (
     seed_builtin_formulas,
@@ -35,12 +38,14 @@ async def run(settings: Settings) -> None:
         )
         async with database.session() as session:
             added = await seed_builtin_formulas(session)
+            plugins_added = await seed_builtin_effect_plugins(session)
         _logger.info(
             "seed_completed",
-            "内置素材与预设公式同步完成",
+            "内置素材、预设公式与内置特效插件同步完成",
             presets=len(BUILTIN_FORMULAS),
             added=added,
             assets_added=assets_added,
+            plugins_added=plugins_added,
         )
     finally:
         await database.dispose()

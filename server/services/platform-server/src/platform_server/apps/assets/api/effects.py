@@ -1,7 +1,7 @@
 """三维模型特效文件接口：列出、上传、更新与删除挂在模型下的声明式特效包。"""
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Response, status
 
@@ -24,6 +24,7 @@ from platform_server.apps.assets.services.model_effect import (
     delete_model_effect,
     list_model_effects,
     read_model_effect,
+    read_model_effect_definition,
     update_model_effect,
 )
 from platform_server.apps.assets.services.replacement import Sessions
@@ -65,6 +66,25 @@ async def get_effect(
     Args: session, _viewer, asset_id, effect_id。
     """
     return ok(await read_model_effect(session, asset_id, effect_id))
+
+
+@router.get(
+    "/{asset_id}/effects/{effect_id}/definition",
+    response_model=ApiResponse[dict[str, Any]],
+    summary="模型特效定义正文",
+)
+async def get_effect_definition(
+    session: SessionDep,
+    store: StoreDep,
+    _viewer: ViewDep,
+    asset_id: uuid.UUID,
+    effect_id: uuid.UUID,
+) -> ApiResponse[dict[str, Any]]:
+    """读取单份模型特效完整定义 JSON，供可视化编辑器加载。"""
+    data = await read_model_effect_definition(
+        session, store, asset_id, effect_id
+    )
+    return ok(data)
 
 
 @router.post(

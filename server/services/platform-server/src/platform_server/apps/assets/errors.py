@@ -83,3 +83,59 @@ class ModelEffectInvalid(AppError):
 
     code = 41509
     http_status = 400
+
+
+class EffectPluginArchiveInvalid(AppError):
+    """特效插件归档包结构、大小或文件类型不合法。"""
+
+    code = 41510
+    http_status = 400
+
+
+class EffectPluginManifestInvalid(AppError):
+    """特效插件清单或配置 Schema 校验失败。"""
+
+    code = 41511
+    http_status = 400
+
+
+class EffectPluginSecurityRejected(AppError):
+    """特效插件包未通过服务端静态安全扫描。"""
+
+    code = 41512
+    http_status = 400
+
+
+class EffectPluginEsmDisabled(AppError):
+    """当前部署未开启 ESM 脚本类特效插件导入与发布。"""
+
+    code = 41513
+    http_status = 403
+
+
+class EffectPluginNotFound(AppError):
+    """找不到指定的特效插件或版本。"""
+
+    code = 41514
+    http_status = 404
+
+
+class EffectPluginConflict(AppError):
+    """插件标识或版本号已存在，不可覆盖已存在版本。"""
+
+    code = 41515
+    http_status = 409
+
+
+class EffectPluginInUse(AppError):
+    """该插件版本仍被模型特效方案引用，无法删除。"""
+
+    code = 41516
+    http_status = 409
+
+
+class EffectPluginBuiltinProtected(AppError):
+    """内置标准特效插件不允许停用、覆盖或删除。"""
+
+    code = 41517
+    http_status = 400

@@ -2800,6 +2800,186 @@
         "title": "ApiResponse[EditReceiptOut]",
         "type": "object"
       },
+      "ApiResponse_EffectPluginDetailOut_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EffectPluginDetailOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "details": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/FieldErrorOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Details"
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          },
+          "trace_id": {
+            "default": "",
+            "title": "Trace Id",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[EffectPluginDetailOut]",
+        "type": "object"
+      },
+      "ApiResponse_EffectPluginImportOut_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EffectPluginImportOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "details": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/FieldErrorOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Details"
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          },
+          "trace_id": {
+            "default": "",
+            "title": "Trace Id",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[EffectPluginImportOut]",
+        "type": "object"
+      },
+      "ApiResponse_EffectPluginListOut_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EffectPluginListOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "details": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/FieldErrorOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Details"
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          },
+          "trace_id": {
+            "default": "",
+            "title": "Trace Id",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[EffectPluginListOut]",
+        "type": "object"
+      },
+      "ApiResponse_EffectPluginVersionOut_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EffectPluginVersionOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "details": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/FieldErrorOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Details"
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          },
+          "trace_id": {
+            "default": "",
+            "title": "Trace Id",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[EffectPluginVersionOut]",
+        "type": "object"
+      },
       "ApiResponse_FormulaDefOut_": {
         "properties": {
           "code": {
@@ -7821,6 +8001,53 @@
         "title": "ApiResponse[WriteOut]",
         "type": "object"
       },
+      "ApiResponse_dict_str__Any__": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data"
+          },
+          "details": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/FieldErrorOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Details"
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          },
+          "trace_id": {
+            "default": "",
+            "title": "Trace Id",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[dict[str, Any]]",
+        "type": "object"
+      },
       "ApiResponse_list_AcModelOut__": {
         "properties": {
           "code": {
@@ -12826,6 +13053,445 @@
         "title": "EditReceiptOut",
         "type": "object"
       },
+      "EffectPluginDetailOut": {
+        "description": "特效插件详情出参，包含全部版本列表与引用统计。",
+        "properties": {
+          "category": {
+            "title": "Category",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "title": "Created By",
+            "type": "string"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "latest_manifest": {
+            "additionalProperties": true,
+            "title": "Latest Manifest",
+            "type": "object"
+          },
+          "latest_version": {
+            "title": "Latest Version",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "reference_count": {
+            "title": "Reference Count",
+            "type": "integer"
+          },
+          "runtime": {
+            "title": "Runtime",
+            "type": "string"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tags",
+            "type": "array"
+          },
+          "thumbnail_url": {
+            "title": "Thumbnail Url",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "versions": {
+            "items": {
+              "$ref": "#/components/schemas/EffectPluginVersionOut"
+            },
+            "title": "Versions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "slug",
+          "name",
+          "description",
+          "category",
+          "source",
+          "runtime",
+          "status",
+          "latest_version",
+          "tags",
+          "thumbnail_url",
+          "reference_count",
+          "latest_manifest",
+          "created_at",
+          "updated_at",
+          "created_by",
+          "versions"
+        ],
+        "title": "EffectPluginDetailOut",
+        "type": "object"
+      },
+      "EffectPluginFileOut": {
+        "description": "插件包内的单个文件清单项。",
+        "properties": {
+          "content_type": {
+            "title": "Content Type",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "sha256": {
+            "title": "Sha256",
+            "type": "string"
+          },
+          "size_bytes": {
+            "title": "Size Bytes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "path",
+          "size_bytes",
+          "content_type",
+          "sha256"
+        ],
+        "title": "EffectPluginFileOut",
+        "type": "object"
+      },
+      "EffectPluginImportIn": {
+        "additionalProperties": false,
+        "description": "导入特效插件包的 JSON 入参（免 multipart 依赖）。",
+        "properties": {
+          "archive_base64": {
+            "maxLength": 7200000,
+            "minLength": 4,
+            "title": "Archive Base64",
+            "type": "string"
+          },
+          "auto_publish": {
+            "default": false,
+            "title": "Auto Publish",
+            "type": "boolean"
+          },
+          "filename": {
+            "default": "plugin.dtefx.zip",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Filename",
+            "type": "string"
+          },
+          "release_notes": {
+            "default": "",
+            "maxLength": 1000,
+            "title": "Release Notes",
+            "type": "string"
+          }
+        },
+        "required": [
+          "archive_base64"
+        ],
+        "title": "EffectPluginImportIn",
+        "type": "object"
+      },
+      "EffectPluginImportOut": {
+        "description": "导入插件包后的响应体：返回插件信息、新版本与安检摘要。",
+        "properties": {
+          "plugin": {
+            "$ref": "#/components/schemas/EffectPluginOut"
+          },
+          "security_warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Security Warnings",
+            "type": "array"
+          },
+          "version": {
+            "$ref": "#/components/schemas/EffectPluginVersionOut"
+          }
+        },
+        "required": [
+          "plugin",
+          "version"
+        ],
+        "title": "EffectPluginImportOut",
+        "type": "object"
+      },
+      "EffectPluginListOut": {
+        "description": "分页特效插件列表出参。",
+        "properties": {
+          "esm_enabled": {
+            "title": "Esm Enabled",
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/EffectPluginOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "size": {
+            "title": "Size",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "page",
+          "size",
+          "total",
+          "esm_enabled"
+        ],
+        "title": "EffectPluginListOut",
+        "type": "object"
+      },
+      "EffectPluginOut": {
+        "description": "特效插件列表项出参。",
+        "properties": {
+          "category": {
+            "title": "Category",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "title": "Created By",
+            "type": "string"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "latest_manifest": {
+            "additionalProperties": true,
+            "title": "Latest Manifest",
+            "type": "object"
+          },
+          "latest_version": {
+            "title": "Latest Version",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "reference_count": {
+            "title": "Reference Count",
+            "type": "integer"
+          },
+          "runtime": {
+            "title": "Runtime",
+            "type": "string"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tags",
+            "type": "array"
+          },
+          "thumbnail_url": {
+            "title": "Thumbnail Url",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "slug",
+          "name",
+          "description",
+          "category",
+          "source",
+          "runtime",
+          "status",
+          "latest_version",
+          "tags",
+          "thumbnail_url",
+          "reference_count",
+          "latest_manifest",
+          "created_at",
+          "updated_at",
+          "created_by"
+        ],
+        "title": "EffectPluginOut",
+        "type": "object"
+      },
+      "EffectPluginVersionOut": {
+        "description": "特效插件的单个不可变版本出参。",
+        "properties": {
+          "api_version": {
+            "title": "Api Version",
+            "type": "integer"
+          },
+          "checksum": {
+            "title": "Checksum",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "title": "Created By",
+            "type": "string"
+          },
+          "entry_file": {
+            "title": "Entry File",
+            "type": "string"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/EffectPluginFileOut"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "manifest": {
+            "additionalProperties": true,
+            "title": "Manifest",
+            "type": "object"
+          },
+          "package_size_bytes": {
+            "title": "Package Size Bytes",
+            "type": "integer"
+          },
+          "plugin_id": {
+            "format": "uuid",
+            "title": "Plugin Id",
+            "type": "string"
+          },
+          "public_base_url": {
+            "title": "Public Base Url",
+            "type": "string"
+          },
+          "published_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published At"
+          },
+          "reference_count": {
+            "title": "Reference Count",
+            "type": "integer"
+          },
+          "release_notes": {
+            "title": "Release Notes",
+            "type": "string"
+          },
+          "runtime": {
+            "title": "Runtime",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "plugin_id",
+          "version",
+          "api_version",
+          "runtime",
+          "status",
+          "entry_file",
+          "package_size_bytes",
+          "checksum",
+          "manifest",
+          "files",
+          "release_notes",
+          "public_base_url",
+          "reference_count",
+          "created_at",
+          "updated_at",
+          "created_by"
+        ],
+        "title": "EffectPluginVersionOut",
+        "type": "object"
+      },
       "EffectiveComplianceOut": {
         "description": "某次计算中一台空调实际使用的范围。",
         "properties": {
@@ -17484,7 +18150,7 @@
       },
       "ModelEffectDefinitionIn": {
         "additionalProperties": true,
-        "description": "上传的声明式模型特效包正文。",
+        "description": "上传的声明式模型特效包正文（支持 v1 存量声明包与 v2 插件组合方案）。",
         "properties": {
           "cameraPresets": {
             "items": {
@@ -17524,6 +18190,14 @@
             "title": "Name",
             "type": "string"
           },
+          "plugins": {
+            "items": {
+              "$ref": "#/components/schemas/ModelEffectPluginInstanceIn"
+            },
+            "maxItems": 64,
+            "title": "Plugins",
+            "type": "array"
+          },
           "scenarios": {
             "items": {
               "$ref": "#/components/schemas/ModelEffectScenarioIn"
@@ -17533,8 +18207,9 @@
             "type": "array"
           },
           "schemaVersion": {
-            "const": 1,
             "default": 1,
+            "maximum": 2.0,
+            "minimum": 1.0,
             "title": "Schemaversion",
             "type": "integer"
           },
@@ -17775,6 +18450,62 @@
           "created_by"
         ],
         "title": "ModelEffectOut",
+        "type": "object"
+      },
+      "ModelEffectPluginInstanceIn": {
+        "description": "schemaVersion=2 模型特效方案中的一个插件实例条目。",
+        "properties": {
+          "config": {
+            "additionalProperties": true,
+            "title": "Config",
+            "type": "object"
+          },
+          "defaultEnabled": {
+            "default": true,
+            "title": "Defaultenabled",
+            "type": "boolean"
+          },
+          "key": {
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Label",
+            "type": "string"
+          },
+          "pluginId": {
+            "default": "",
+            "maxLength": 64,
+            "title": "Pluginid",
+            "type": "string"
+          },
+          "pluginSlug": {
+            "maxLength": 64,
+            "minLength": 2,
+            "pattern": "^[a-z0-9][a-z0-9._-]{1,63}$",
+            "title": "Pluginslug",
+            "type": "string"
+          },
+          "pluginVersion": {
+            "maxLength": 32,
+            "minLength": 5,
+            "pattern": "^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)$",
+            "title": "Pluginversion",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "pluginSlug",
+          "pluginVersion"
+        ],
+        "title": "ModelEffectPluginInstanceIn",
         "type": "object"
       },
       "ModelEffectScenarioConditionIn": {
@@ -33897,6 +34628,60 @@
         ]
       }
     },
+    "/api/v1/platform/assets/{asset_id}/effects/{effect_id}/definition": {
+      "get": {
+        "description": "读取单份模型特效完整定义 JSON，供可视化编辑器加载。",
+        "operationId": "get_effect_definition_api_v1_platform_assets__asset_id__effects__effect_id__definition_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "asset_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Asset Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "effect_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Effect Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_dict_str__Any__"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "模型特效定义正文",
+        "tags": [
+          "asset"
+        ]
+      }
+    },
     "/api/v1/platform/assets/{asset_id}:finalize": {
       "post": {
         "description": "把字节搬进正式前缀并落行。重复调用返回同一个素材。\n\n模型类素材落行的同时排一次压缩，任务在**事务提交之后**才投。\nArgs: session, store, actor, dispatcher, asset_id, body。",
@@ -40221,6 +41006,519 @@
         "summary": "起一个重算公式列的任务",
         "tags": [
           "dataset-recompute"
+        ]
+      }
+    },
+    "/api/v1/platform/effect-plugins": {
+      "get": {
+        "description": "按类型、运行时与关键词分页检索全局三维特效插件。",
+        "operationId": "list_plugins_endpoint_api_v1_platform_effect_plugins_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "in": "query",
+            "name": "category",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "fluid",
+                    "thermal",
+                    "mechanics",
+                    "environment",
+                    "indicator",
+                    "material",
+                    "composite",
+                    "custom"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Category"
+            }
+          },
+          {
+            "in": "query",
+            "name": "runtime",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "declarative",
+                    "shader",
+                    "esm"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Runtime"
+            }
+          },
+          {
+            "in": "query",
+            "name": "source",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "builtin",
+                    "uploaded"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Source"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "draft",
+                    "published",
+                    "deprecated",
+                    "disabled"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "size",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Size",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_EffectPluginListOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "特效插件列表",
+        "tags": [
+          "asset"
+        ]
+      }
+    },
+    "/api/v1/platform/effect-plugins/{plugin_id}": {
+      "get": {
+        "description": "读取单个特效插件及其全部不可变版本。",
+        "operationId": "get_plugin_endpoint_api_v1_platform_effect_plugins__plugin_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "plugin_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Plugin Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_EffectPluginDetailOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "特效插件详情",
+        "tags": [
+          "asset"
+        ]
+      }
+    },
+    "/api/v1/platform/effect-plugins/{plugin_id}/versions/{version}": {
+      "delete": {
+        "description": "删除无引用的非内置插件版本并清理对象存储字节。",
+        "operationId": "delete_version_endpoint_api_v1_platform_effect_plugins__plugin_id__versions__version__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "plugin_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Plugin Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version",
+            "required": true,
+            "schema": {
+              "title": "Version",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "删除特效插件版本",
+        "tags": [
+          "asset"
+        ]
+      }
+    },
+    "/api/v1/platform/effect-plugins/{plugin_id}/versions/{version}/files/{file_path}": {
+      "get": {
+        "description": "受保护读取草稿或正式版本的插件包内文件，供素材库试演。",
+        "operationId": "get_plugin_file_endpoint_api_v1_platform_effect_plugins__plugin_id__versions__version__files__file_path__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "plugin_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Plugin Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version",
+            "required": true,
+            "schema": {
+              "title": "Version",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "file_path",
+            "required": true,
+            "schema": {
+              "title": "File Path",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "读取插件包文件",
+        "tags": [
+          "asset"
+        ]
+      }
+    },
+    "/api/v1/platform/effect-plugins/{plugin_id}/versions/{version}:deprecate": {
+      "post": {
+        "description": "将插件版本标记为弃用，存量继续运行但不再推荐新选。",
+        "operationId": "deprecate_version_endpoint_api_v1_platform_effect_plugins__plugin_id__versions__version__deprecate_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "plugin_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Plugin Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version",
+            "required": true,
+            "schema": {
+              "title": "Version",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_EffectPluginVersionOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "弃用特效插件版本",
+        "tags": [
+          "asset"
+        ]
+      }
+    },
+    "/api/v1/platform/effect-plugins/{plugin_id}/versions/{version}:disable": {
+      "post": {
+        "description": "停用插件版本，禁止新建模型特效引用。",
+        "operationId": "disable_version_endpoint_api_v1_platform_effect_plugins__plugin_id__versions__version__disable_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "plugin_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Plugin Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version",
+            "required": true,
+            "schema": {
+              "title": "Version",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_EffectPluginVersionOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "停用特效插件版本",
+        "tags": [
+          "asset"
+        ]
+      }
+    },
+    "/api/v1/platform/effect-plugins/{plugin_id}/versions/{version}:publish": {
+      "post": {
+        "description": "将草稿版本发布到公开前缀，允许模型与大屏绑定使用。",
+        "operationId": "publish_version_endpoint_api_v1_platform_effect_plugins__plugin_id__versions__version__publish_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "plugin_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Plugin Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version",
+            "required": true,
+            "schema": {
+              "title": "Version",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_EffectPluginVersionOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "发布特效插件版本",
+        "tags": [
+          "asset"
+        ]
+      }
+    },
+    "/api/v1/platform/effect-plugins:import": {
+      "post": {
+        "description": "上传、静态安检并导入 `.dtefx.zip` 特效插件包。",
+        "operationId": "import_plugin_endpoint_api_v1_platform_effect_plugins_import_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EffectPluginImportIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_EffectPluginImportOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "导入特效插件包",
+        "tags": [
+          "asset"
         ]
       }
     },
