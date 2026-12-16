@@ -1,0 +1,27 @@
+{
+  "geometry": {
+    "kind": "cylinder",
+    "radius": "$config.radius",
+    "height": "$config.height",
+    "position": "$config.position",
+    "segments": 48,
+    "openEnded": false
+  },
+  "material": {
+    "vertexShader": "shaders/liquid.vert.glsl",
+    "fragmentShader": "shaders/liquid.frag.glsl",
+    "transparent": true,
+    "depthWrite": false,
+    "blending": "normal",
+    "side": "double"
+  },
+  "uniforms": {
+    "uHeight": { "type": "float", "source": "$config.height", "default": 2.1 },
+    "uLiquidColor": { "type": "color", "source": "$config.liquidColor", "default": "#00d2ff" },
+    "uAlarmColor": { "type": "color", "source": "$config.alarmColor", "default": "#ff3b5c" },
+    "uWaveHeight": { "type": "float", "source": "$config.waveHeight", "default": 0.05 },
+    "uWaveSpeed": { "type": "float", "source": "$config.waveSpeed", "default": 2.4 },
+    "uAlarmThreshold": { "type": "float", "source": "$config.alarmThreshold", "default": 85.0 },
+    "uLevel": { "type": "float", "source": "$var.levelVar", "default": 62.0 }
+  }
+}
