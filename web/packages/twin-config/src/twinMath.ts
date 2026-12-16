@@ -2,7 +2,17 @@
  * @fileoverview 把绑定值缝合回配置的纯数学：数组行按文档序对齐成 id 映射、
  * 锚点读数格式化。无 Vue、无 three、无 DOM。
  */
-import type { TwinRowSlot } from './constants'
+import type { ModuleSlotMeta } from '@dt/contracts'
+
+import {
+  anchorRowFieldKey,
+  arrowRowFieldKey,
+  flowRowFieldKey,
+  panelRowFieldKey,
+  partFieldRowFieldKey,
+  partRowFieldKey,
+  type TwinRowSlot,
+} from './constants'
 import type { FlatPanelField } from './normalizeElements'
 import type { FlatPartField } from './partFields'
 import { tintedParts } from './partTint'
@@ -26,6 +36,8 @@ import type {
   TwinPartValue,
   TwinPartValues,
   TwinPartEffectValues,
+  TwinSceneValueMeta,
+  TwinValueState,
 } from './types'
 
 /**
@@ -47,22 +59,151 @@ function readRowSlot(rows: unknown, index: number, sub: TwinRowSlot): unknown {
   return isRecord(row) ? finiteValue(row[sub]) : undefined
 }
 
+/** 实时通道处于非 open 状态时，依赖实时推送的采样值均视为最后已知陈旧值。 */
+function isChannelDisconnected(meta: TwinSceneValueMeta | undefined): boolean {
+  const connection = meta?.connectionState
+  return connection !== undefined && connection !== 'open'
+}
+
+/** HTTP 台账标量显式声明 dependsOnRealtime=false，不随 WebSocket 断连而过期。 */
+function isRealtimeSlot(slot: ModuleSlotMeta): boolean {
+  return slot.timestampMs !== undefined && slot.dependsOnRealtime !== false
+}
+
+function isSlotStale(
+  slot: ModuleSlotMeta | undefined,
+  hasRawValue: boolean,
+  disconnected: boolean,
+  hasSlots: boolean,
+): boolean {
+  if (slot === undefined) return !hasSlots && disconnected && hasRawValue
+  if (slot.state !== 'ok') return false
+  return slot.isStale === true || (disconnected && isRealtimeSlot(slot))
+}
+
+/**
+ * 解析单值绑定槽；未绑定且无读数返回 null（保留下游静态文案），
+ * 已绑定但 pending/error 时保留条目并清掉无效读数，防止下游误判为未绑定。
+ */
+function resolveSingleEntry(
+  rawValue: unknown,
+  meta: TwinSceneValueMeta | undefined,
+  fieldKey: string,
+): TwinPartValue | null {
+  const hasSlots = meta?.slots !== undefined
+  const slot = meta?.slots?.[fieldKey]
+  const disconnected = isChannelDisconnected(meta)
+  if (slot === undefined) {
+    if (rawValue === undefined) return null
+    return !hasSlots && disconnected
+      ? { value: rawValue, isStale: true }
+      : { value: rawValue }
+  }
+  if (slot.state !== 'ok') {
+    return { value: undefined, state: slot.state }
+  }
+  return isSlotStale(slot, rawValue !== undefined, disconnected, hasSlots)
+    ? { value: rawValue, state: 'ok', isStale: true }
+    : { value: rawValue, state: 'ok' }
+}
+
+function combinedFlowState(
+  intensitySlot: ModuleSlotMeta | undefined,
+  activeSlot: ModuleSlotMeta | undefined,
+): TwinValueState | undefined {
+  if (intensitySlot === undefined && activeSlot === undefined) return undefined
+  if (intensitySlot?.state === 'error' || activeSlot?.state === 'error') {
+    return 'error'
+  }
+  if (intensitySlot?.state === 'pending' || activeSlot?.state === 'pending') {
+    return 'pending'
+  }
+  return 'ok'
+}
+
+function flowSlotValue(
+  slot: ModuleSlotMeta | undefined,
+  raw: unknown,
+): unknown {
+  return slot !== undefined && slot.state !== 'ok' ? undefined : raw
+}
+
+function isFlowStale(
+  state: TwinValueState | undefined,
+  intensitySlot: ModuleSlotMeta | undefined,
+  activeSlot: ModuleSlotMeta | undefined,
+  intensityRaw: unknown,
+  activeRaw: unknown,
+  meta: TwinSceneValueMeta | undefined,
+): boolean {
+  if (state !== undefined && state !== 'ok') return false
+  const hasSlots = meta?.slots !== undefined
+  const disconnected = isChannelDisconnected(meta)
+  return (
+    isSlotStale(
+      intensitySlot,
+      intensityRaw !== undefined,
+      disconnected,
+      hasSlots,
+    ) ||
+    isSlotStale(activeSlot, activeRaw !== undefined, disconnected, hasSlots)
+  )
+}
+
+function resolveFlowEntry(
+  intensityRaw: unknown,
+  activeRaw: unknown,
+  meta: TwinSceneValueMeta | undefined,
+  index: number,
+): TwinFlowValue | null {
+  const intensitySlot = meta?.slots?.[flowRowFieldKey(index, 'intensity')]
+  const activeSlot = meta?.slots?.[flowRowFieldKey(index, 'active')]
+  const state = combinedFlowState(intensitySlot, activeSlot)
+  if (
+    state === undefined &&
+    intensityRaw === undefined &&
+    activeRaw === undefined
+  ) {
+    return null
+  }
+  const stale = isFlowStale(
+    state,
+    intensitySlot,
+    activeSlot,
+    intensityRaw,
+    activeRaw,
+    meta,
+  )
+  return {
+    intensity: flowSlotValue(intensitySlot, intensityRaw),
+    active: flowSlotValue(activeSlot, activeRaw),
+    ...(state !== undefined ? { state } : {}),
+    ...(stale ? { isStale: true } : {}),
+  }
+}
+
 /**
  * 部件数组行 → 部件 id 映射，第 i 行对应**配了状态染色的**第 i 个部件。
  * ⚠ 行号必须走 `tintedParts` 过滤后的序号，不是 `config.parts` 的下标：
  * 派生绑定行那边正是这么数的，两边不同口径会让每一行都接错部件。
  * @param parts 归一化后的全部部件
  * @param rows 模块 values 里 `partValues` 槽的整个数组
+ * @param meta 运行态逐槽状态与通道连接态
  */
 export function stitchPartValues(
   parts: readonly TwinPart[] | undefined,
   rows: unknown,
+  meta?: TwinSceneValueMeta,
 ): TwinPartValues {
   const out: Record<string, TwinPartValue> = {}
   tintedParts(parts ?? []).forEach((part, index) => {
-    const value = readRowSlot(rows, index, 'value')
-    if (value === undefined) return
-    out[part.id] = { value }
+    const entry = resolveSingleEntry(
+      readRowSlot(rows, index, 'value'),
+      meta,
+      partRowFieldKey(index),
+    )
+    if (entry === null) return
+    out[part.id] = entry
   })
   return Object.keys(out).length === 0 ? EMPTY_PART_VALUES : out
 }
@@ -86,16 +227,22 @@ export function stitchPartEffectValues(
  * 喂原始配置会因为脏条目被丢弃而整体错位一格。
  * @param anchors 归一化后的锚点
  * @param rows 模块 values 里 `anchorValues` 槽的整个数组
+ * @param meta 运行态逐槽状态与通道连接态
  */
 export function stitchAnchorValues(
   anchors: readonly TwinAnchor[] | undefined,
   rows: unknown,
+  meta?: TwinSceneValueMeta,
 ): TwinAnchorValues {
   const out: Record<string, TwinAnchorValue> = {}
   ;(anchors ?? []).forEach((anchor, index) => {
-    const value = readRowSlot(rows, index, 'value')
-    if (value === undefined) return
-    out[anchor.id] = { value }
+    const entry = resolveSingleEntry(
+      readRowSlot(rows, index, 'value'),
+      meta,
+      anchorRowFieldKey(index),
+    )
+    if (entry === null) return
+    out[anchor.id] = entry
   })
   return Object.keys(out).length === 0 ? EMPTY_ANCHOR_VALUES : out
 }
@@ -104,16 +251,22 @@ export function stitchAnchorValues(
  * 箭头数组行 → 箭头 id 映射，第 i 行对应文档序第 i 个箭头。
  * @param arrows 归一化后的箭头
  * @param rows 模块 values 里 `arrowValues` 槽的整个数组
+ * @param meta 运行态逐槽状态与通道连接态
  */
 export function stitchArrowValues(
   arrows: readonly TwinArrow[] | undefined,
   rows: unknown,
+  meta?: TwinSceneValueMeta,
 ): TwinArrowValues {
   const out: Record<string, TwinArrowValue> = {}
   ;(arrows ?? []).forEach((arrow, index) => {
-    const value = readRowSlot(rows, index, 'value')
-    if (value === undefined) return
-    out[arrow.id] = { value }
+    const entry = resolveSingleEntry(
+      readRowSlot(rows, index, 'value'),
+      meta,
+      arrowRowFieldKey(index),
+    )
+    if (entry === null) return
+    out[arrow.id] = entry
   })
   return Object.keys(out).length === 0 ? EMPTY_ARROW_VALUES : out
 }
@@ -124,37 +277,49 @@ export function stitchArrowValues(
  * 按「第 i 张牌」对齐会让多字段的牌之后的每一行整体错位。
  * @param fields `flattenPanelFields` 的输出
  * @param rows 模块 values 里 `panelValues` 槽的整个数组
+ * @param meta 运行态逐槽状态与通道连接态
  */
 export function stitchPanelValues(
   fields: readonly FlatPanelField[] | undefined,
   rows: unknown,
+  meta?: TwinSceneValueMeta,
 ): TwinPanelValues {
   const out: Record<string, TwinPanelValue> = {}
   ;(fields ?? []).forEach((entry, index) => {
-    const value = readRowSlot(rows, index, 'value')
-    if (value === undefined) return
-    out[entry.valueKey] = { value }
+    const resolved = resolveSingleEntry(
+      readRowSlot(rows, index, 'value'),
+      meta,
+      panelRowFieldKey(index),
+    )
+    if (resolved === null) return
+    out[entry.valueKey] = resolved
   })
   return Object.keys(out).length === 0 ? EMPTY_PANEL_VALUES : out
 }
 
 /**
  * 能量流数组行 → 流 id 映射，第 i 行对应文档序第 i 条流。
- * ⚠ 两个子槽只要有一个有值就产出条目：只绑了强度没绑激活是常见配法，
+ * ⚠ 两个子槽只要有一个有值或已绑定就产出条目：只绑了强度没绑激活是常见配法，
  * 要求两个都有会让那条流永远静止。
  * @param flows 归一化后的能量流
  * @param rows 模块 values 里 `flowValues` 槽的整个数组
+ * @param meta 运行态逐槽状态与通道连接态
  */
 export function stitchFlowValues(
   flows: readonly TwinFlowLink[] | undefined,
   rows: unknown,
+  meta?: TwinSceneValueMeta,
 ): TwinFlowValues {
   const out: Record<string, TwinFlowValue> = {}
   ;(flows ?? []).forEach((flow, index) => {
-    const intensity = readRowSlot(rows, index, 'intensity')
-    const active = readRowSlot(rows, index, 'active')
-    if (intensity === undefined && active === undefined) return
-    out[flow.id] = { intensity, active }
+    const resolved = resolveFlowEntry(
+      readRowSlot(rows, index, 'intensity'),
+      readRowSlot(rows, index, 'active'),
+      meta,
+      index,
+    )
+    if (resolved === null) return
+    out[flow.id] = resolved
   })
   return Object.keys(out).length === 0 ? EMPTY_FLOW_VALUES : out
 }
@@ -165,16 +330,22 @@ export function stitchFlowValues(
  * 按「第 i 个部件」对齐会让多字段的部件之后的每一行整体错位。
  * @param fields `flattenPartFields` 的输出
  * @param rows 模块 values 里 `partFieldValues` 槽的整个数组
+ * @param meta 运行态逐槽状态与通道连接态
  */
 export function stitchPartFieldValues(
   fields: readonly FlatPartField[] | undefined,
   rows: unknown,
+  meta?: TwinSceneValueMeta,
 ): TwinPartFieldValues {
   const out: Record<string, TwinPartFieldValue> = {}
   ;(fields ?? []).forEach((entry, index) => {
-    const value = readRowSlot(rows, index, 'value')
-    if (value === undefined) return
-    out[entry.valueKey] = { value }
+    const resolved = resolveSingleEntry(
+      readRowSlot(rows, index, 'value'),
+      meta,
+      partFieldRowFieldKey(index),
+    )
+    if (resolved === null) return
+    out[entry.valueKey] = resolved
   })
   return Object.keys(out).length === 0 ? EMPTY_PART_FIELD_VALUES : out
 }

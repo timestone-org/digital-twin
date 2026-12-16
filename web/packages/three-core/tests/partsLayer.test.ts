@@ -426,6 +426,31 @@ describe('状态染色', () => {
     expect(inside.material).not.toBe(shared)
     layer.dispose()
   })
+
+  it('染色值处于 pending、error 或 isStale 时退回回落色，不残留过期命中色', () => {
+    const { root, inside } = model()
+    const layer = new PartsLayer()
+    layer.build(buildNodeIndex(root), parts(TINTED))
+
+    layer.setValues({ p1: { value: 1, state: 'ok' } })
+    layer.apply(context(10))
+    expect(materialOf(inside).color.getHexString()).toBe('00ff00')
+
+    for (const invalid of [
+      { value: 1, state: 'pending' as const },
+      { value: 1, state: 'error' as const },
+      { value: 1, state: 'ok' as const, isStale: true },
+    ]) {
+      layer.setValues({ p1: invalid })
+      layer.apply(context(10))
+      expect(materialOf(inside).color.getHexString()).toBe('888888')
+    }
+
+    layer.setValues({ p1: { value: 1, state: 'ok' } })
+    layer.apply(context(10))
+    expect(materialOf(inside).color.getHexString()).toBe('00ff00')
+    layer.dispose()
+  })
 })
 
 describe('条件效果', () => {
@@ -637,6 +662,23 @@ describe('条件效果', () => {
     expect(shared.opacity).toBe(1)
     layer.dispose()
     host.remove()
+  })
+
+  it('效果输入处于 pending、error 或 isStale 时不触发高亮', () => {
+    const { root, inside } = model()
+    const layer = new PartsLayer()
+    layer.build(buildNodeIndex(root), parts({ effect: EFFECT }))
+
+    for (const invalid of [
+      { value: 1, state: 'pending' as const },
+      { value: 1, state: 'error' as const },
+      { value: 1, state: 'ok' as const, isStale: true },
+    ]) {
+      layer.setEffectValues({ p1: invalid })
+      layer.applyAppearance()
+      expect(materialOf(inside).color.getHexString()).toBe('ff0000')
+    }
+    layer.dispose()
   })
 })
 

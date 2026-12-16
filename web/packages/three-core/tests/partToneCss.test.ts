@@ -70,4 +70,18 @@ describe('连接轨取色', () => {
       'color-mix(in srgb, var(--state-danger) 25%, var(--state-success))',
     )
   })
+
+  it('pending、error 或 isStale 时走回落色，不继续显示过期档位色', () => {
+    const part = partOf({ tint: STOPS })
+
+    expect(partToneCss(part, { p1: { value: 30, state: 'pending' } })).toBe(
+      'var(--state-offline)',
+    )
+    expect(partToneCss(part, { p1: { value: 30, state: 'error' } })).toBe(
+      'var(--state-offline)',
+    )
+    expect(
+      partToneCss(part, { p1: { value: 30, state: 'ok', isStale: true } }),
+    ).toBe('var(--state-offline)')
+  })
 })

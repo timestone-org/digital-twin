@@ -394,6 +394,45 @@ describe('强度与激活', () => {
 
     expect(materialOf(firstParticle(layer)).color.getHexString()).toBe('4cc9ff')
   })
+
+  it('绑定处于 pending 或 error 时静止且灰显，不推进粒子', () => {
+    for (const state of ['pending', 'error'] as const) {
+      const layer = new FlowLayer(null)
+      layer.build([flow()], LINE)
+      layer.setValues({ f1: { intensity: 1, active: true, state } })
+      layer.update(0.1)
+
+      expect(firstParticle(layer).position.x).toBeCloseTo(0)
+      expect(materialOf(firstParticle(layer)).color.getHexString()).toBe(
+        '6b7686',
+      )
+      expect(materialOf(firstParticle(layer)).opacity).toBeLessThan(0.2)
+    }
+  })
+
+  it('陈旧态停止流动推进并降亮标 stale，恢复新鲜后恢复颜色、亮度与流速', () => {
+    const layer = new FlowLayer(hostWith('--state-offline', '#8a9aa6'))
+    layer.build([flow()], LINE)
+    layer.setValues({
+      f1: { intensity: 1, active: true, state: 'ok', isStale: true },
+    })
+    layer.update(0.1)
+
+    expect(firstParticle(layer).position.x).toBeCloseTo(0)
+    expect(firstTube(layer).userData.stale).toBe(true)
+    expect(materialOf(firstParticle(layer)).opacity).toBeLessThan(0.6)
+    expect(materialOf(firstParticle(layer)).opacity).toBeGreaterThan(0.2)
+    expect(materialOf(firstParticle(layer)).color.getHexString()).not.toBe(
+      '4cc9ff',
+    )
+
+    layer.setValues({ f1: { intensity: 1, active: true, state: 'ok' } })
+    layer.update(0.1)
+    expect(firstTube(layer).userData.stale).toBe(false)
+    expect(firstParticle(layer).position.x).toBeGreaterThan(0)
+    expect(materialOf(firstParticle(layer)).color.getHexString()).toBe('4cc9ff')
+    expect(materialOf(firstParticle(layer)).opacity).toBeCloseTo(0.95)
+  })
 })
 
 describe('方向', () => {

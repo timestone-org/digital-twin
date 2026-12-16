@@ -238,6 +238,36 @@
       --tp-tone: var(--text-secondary);
     }
 
+    &[data-stale='on'] {
+      opacity: 0.78;
+    }
+
+    &[data-stale='on'] .twin-panel__value,
+    &[data-stale='on'] .twin-panel__num,
+    &[data-stale='on'] .twin-panel__state-text {
+      color: var(--state-warning-on-surface);
+      text-decoration: underline dashed
+        color-mix(in srgb, var(--state-warning) 65%, transparent);
+      text-underline-offset: 2px;
+    }
+
+    &[data-stale='on'] .twin-panel__state {
+      border-style: dashed;
+      border-color: color-mix(in srgb, var(--state-warning) 55%, transparent);
+    }
+
+    &[data-slot-state='error'] .twin-panel__value,
+    &[data-slot-state='error'] .twin-panel__num,
+    &[data-slot-state='error'] .twin-panel__state-text {
+      color: var(--state-danger-on-surface);
+    }
+
+    &[data-slot-state='pending'] .twin-panel__value,
+    &[data-slot-state='pending'] .twin-panel__num,
+    &[data-slot-state='pending'] .twin-panel__state-text {
+      color: var(--text-disabled);
+    }
+
     // ⚠ 只有这两档满幅：走势横向压到半格宽就只剩一团墨。大字**不**满幅——
     //   它在两列里放得下，一起满幅会让分了列的牌大半行仍是一行一个，
     //   看起来就像「列数没生效」。
@@ -1041,7 +1071,8 @@
       color-mix(in srgb, var(--tp-tone) 3%, transparent)
     );
   }
-  .twin-panel__row[data-kind='hero']:not([data-empty]) .twin-panel__num {
+  .twin-panel__row[data-kind='hero']:not([data-empty]):not([data-stale='on'])
+    .twin-panel__num {
     color: color-mix(in srgb, var(--text-primary) 78%, var(--tp-tone));
   }
 }

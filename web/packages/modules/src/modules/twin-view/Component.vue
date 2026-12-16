@@ -170,7 +170,9 @@ const rows = computed(() => ({
 
 // ⚠ 缝合只走 `twinSceneValues` 这一处：对齐顺序在编辑视口那边也要用同一份，
 // 各写各的就会「编辑器里核对过的对应关系，到大屏上全接错对象」
-const live = computed(() => twinSceneValues(scene.value, rows.value))
+const live = computed(() =>
+  twinSceneValues(scene.value, rows.value, props.meta),
+)
 
 interface TwinStatusReadout {
   tone: 'error' | 'pending' | 'empty'

@@ -227,6 +227,81 @@ describe('读数', () => {
 
     expect(labelTexts(layer)).toEqual(['回水温度—'])
   })
+
+  it('绑定 pending、error 或空读数时显示占位符且不残留单位、不误触发告警', () => {
+    const layer = layerOn(host())
+    layer.build([
+      anchor({ id: 'a-pending', name: '入口', unit: '℃', alertValue: '故障' }),
+      anchor({ id: 'a-error', name: '出口', unit: '℃', alertValue: '故障' }),
+      anchor({ id: 'a-empty', name: '回水', unit: '℃' }),
+    ])
+    layer.setValues({
+      'a-pending': { value: '故障', state: 'pending' },
+      'a-error': { value: '故障', state: 'error' },
+      'a-empty': { value: null, state: 'ok' },
+    })
+
+    expect(labelTexts(layer)).toEqual(['入口—', '出口—', '回水—'])
+    const badges = layer.group.children
+      .filter((child): child is CSS2DObject => child instanceof CSS2DObject)
+      .map((child) => child.element.firstElementChild)
+    expect(
+      badges[0] instanceof HTMLElement && badges[0].dataset.slotState,
+    ).toBe('pending')
+    expect(badges[0] instanceof HTMLElement && badges[0].dataset.alert).toBe(
+      undefined,
+    )
+    expect(
+      badges[1] instanceof HTMLElement && badges[1].dataset.slotState,
+    ).toBe('error')
+    expect(badges[1] instanceof HTMLElement && badges[1].dataset.alert).toBe(
+      undefined,
+    )
+  })
+
+  it('陈旧读数保留最后已知文本并标 data-stale 与虚线边框，恢复新鲜后清除', () => {
+    const layer = layerOn(host())
+    const open = vi.fn()
+    layer.build(
+      [
+        anchor({ id: 'a1', name: '出口温度', unit: '℃' }),
+        anchor({
+          id: 'a2',
+          name: '主机状态',
+          unit: '',
+          detailPartId: 'comp',
+          alertValue: '故障',
+        }),
+      ],
+      new Map([['comp', open]]),
+    )
+    layer.setValues({
+      a1: { value: 36.456, state: 'ok', isStale: true },
+      a2: { value: '故障', state: 'ok', isStale: true },
+    })
+
+    expect(labelTexts(layer)).toEqual(['出口温度36.5 ℃', '主机状态故障'])
+    const badges = layer.group.children
+      .filter((child): child is CSS2DObject => child instanceof CSS2DObject)
+      .map((child) => child.element.firstElementChild as HTMLElement)
+    expect(badges[0]?.dataset.stale).toBe('on')
+    expect(badges[0]?.style.borderStyle).toBe('dashed')
+    expect(badges[0]?.title).toContain('过期')
+    expect(badges[1]?.dataset.stale).toBe('on')
+    expect(badges[1]?.dataset.alert).toBe('true')
+    expect(badges[1]?.title).toContain('过期')
+
+    layer.setValues({
+      a1: { value: 36.456, state: 'ok' },
+      a2: { value: '运行', state: 'ok' },
+    })
+    expect(badges[0]?.dataset.stale).toBeUndefined()
+    expect(badges[0]?.style.borderStyle).toBe('solid')
+    expect(badges[0]?.title).toBe('')
+    expect(badges[1]?.dataset.stale).toBeUndefined()
+    expect(badges[1]?.dataset.alert).toBeUndefined()
+    expect(badges[1]?.title).toBe('打开部件详情')
+  })
 })
 
 describe('尺寸与释放', () => {

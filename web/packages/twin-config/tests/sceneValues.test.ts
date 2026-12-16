@@ -114,3 +114,228 @@ describe('缝合六路', () => {
     expect(Object.keys(live.anchors)).toEqual(['a1', 'a2'])
   })
 })
+
+describe('运行态槽位状态与陈旧透传', () => {
+  const WITH_TINT = normalizeTwinConfig({
+    parts: [
+      {
+        id: 'pt1',
+        tint: { stops: [{ match: 'equals', equals: '1', color: '#00ff00' }] },
+        detail: {
+          fields: [
+            { key: 'temp', label: '温度' },
+            { key: 'staticInfo', label: '铭牌' },
+          ],
+        },
+      },
+    ],
+    anchors: [{ id: 'a1' }, { id: 'a2' }],
+    arrows: [{ id: 'ar1' }, { id: 'ar2' }],
+    panels: [
+      {
+        id: 'p1',
+        fields: [
+          { key: 'live', label: '实时' },
+          { key: 'unbound', label: '静态' },
+        ],
+      },
+    ],
+    flows: [{ id: 'f1' }, { id: 'f2' }],
+  })
+
+  it('已绑定但 pending 或 error 的槽保留条目与状态，未绑定元素保持缺席', () => {
+    const live = twinSceneValues(
+      WITH_TINT,
+      {
+        partFieldValues: [{ value: null }],
+        arrowValues: [{ value: 99 }],
+      },
+      {
+        connectionState: 'open',
+        slots: {
+          'partValues[0].value': { state: 'pending' },
+          'anchorValues[0].value': { state: 'error', message: '点位不存在' },
+          'arrowValues[0].value': { state: 'error', message: '读取失败' },
+          'panelValues[0].value': { state: 'pending' },
+          'flowValues[0].intensity': { state: 'pending' },
+          'partFieldValues[0].value': { state: 'error', message: '成环' },
+        },
+      },
+    )
+
+    expect(live.parts).toEqual({
+      pt1: { value: undefined, state: 'pending' },
+    })
+    expect(live.anchors).toEqual({
+      a1: { value: undefined, state: 'error' },
+    })
+    expect(live.arrows).toEqual({
+      ar1: { value: undefined, state: 'error' },
+    })
+    expect(live.panels).toEqual({
+      'p1::live': { value: undefined, state: 'pending' },
+    })
+    expect(live.flows).toEqual({
+      f1: { intensity: undefined, active: undefined, state: 'pending' },
+    })
+    expect(live.partFields).toEqual({
+      'pt1::temp': { value: undefined, state: 'error' },
+    })
+    expect(live.anchors.a2).toBeUndefined()
+    expect(live.arrows.ar2).toBeUndefined()
+    expect(live.panels['p1::unbound']).toBeUndefined()
+    expect(live.flows.f2).toBeUndefined()
+    expect(live.partFields['pt1::staticInfo']).toBeUndefined()
+  })
+
+  it('槽位陈旧或实时通道断开时保留最后已知值并标 isStale，常量与非实时台账不受断线影响', () => {
+    const live = twinSceneValues(
+      WITH_TINT,
+      {
+        partValues: [{ value: 1 }],
+        anchorValues: [{ value: 25.5 }, { value: 18 }],
+        arrowValues: [{ value: 3.2 }, { value: 1.5 }],
+        panelValues: [{ value: 42 }, { value: 100 }],
+        flowValues: [
+          { intensity: 0.8, active: true },
+          { intensity: 0.5, active: true },
+        ],
+        partFieldValues: [{ value: 66 }, { value: 77 }],
+      },
+      {
+        connectionState: 'reconnecting',
+        slots: {
+          'partValues[0].value': { state: 'ok', timestampMs: 1000 },
+          'anchorValues[0].value': { state: 'ok', timestampMs: 1000 },
+          'anchorValues[1].value': { state: 'ok' },
+          'arrowValues[0].value': { state: 'ok', isStale: true },
+          'arrowValues[1].value': {
+            state: 'ok',
+            timestampMs: 1000,
+            dependsOnRealtime: false,
+          },
+          'panelValues[0].value': { state: 'ok', timestampMs: 1000 },
+          'panelValues[1].value': {
+            state: 'ok',
+            timestampMs: 1000,
+            dependsOnRealtime: false,
+            isStale: true,
+          },
+          'flowValues[0].intensity': { state: 'ok', timestampMs: 1000 },
+          'flowValues[1].intensity': { state: 'ok' },
+          'partFieldValues[0].value': { state: 'ok', timestampMs: 1000 },
+          'partFieldValues[1].value': { state: 'ok' },
+        },
+      },
+    )
+
+    expect(live.parts.pt1).toEqual({ value: 1, state: 'ok', isStale: true })
+    expect(live.anchors.a1).toEqual({ value: 25.5, state: 'ok', isStale: true })
+    expect(live.anchors.a2).toEqual({ value: 18, state: 'ok' })
+    expect(live.arrows.ar1).toEqual({ value: 3.2, state: 'ok', isStale: true })
+    expect(live.arrows.ar2).toEqual({ value: 1.5, state: 'ok' })
+    expect(live.panels['p1::live']).toEqual({
+      value: 42,
+      state: 'ok',
+      isStale: true,
+    })
+    expect(live.panels['p1::unbound']).toEqual({
+      value: 100,
+      state: 'ok',
+      isStale: true,
+    })
+    expect(live.flows.f1).toEqual({
+      intensity: 0.8,
+      active: true,
+      state: 'ok',
+      isStale: true,
+    })
+    expect(live.flows.f2).toEqual({
+      intensity: 0.5,
+      active: true,
+      state: 'ok',
+    })
+    expect(live.partFields['pt1::temp']).toEqual({
+      value: 66,
+      state: 'ok',
+      isStale: true,
+    })
+    expect(live.partFields['pt1::staticInfo']).toEqual({
+      value: 77,
+      state: 'ok',
+    })
+  })
+
+  it('已绑定的 ok 槽位收到空值或非有限数时仍保留条目，无 slots 但断连时直传值也标陈旧', () => {
+    const boundEmpty = twinSceneValues(
+      WITH_TINT,
+      {
+        panelValues: [{ value: Number.NaN }],
+        arrowValues: [{ value: null }],
+      },
+      {
+        connectionState: 'open',
+        slots: {
+          'panelValues[0].value': { state: 'ok', timestampMs: 1000 },
+          'arrowValues[0].value': { state: 'ok', timestampMs: 1000 },
+        },
+      },
+    )
+    expect(boundEmpty.panels['p1::live']).toEqual({
+      value: undefined,
+      state: 'ok',
+    })
+    expect(boundEmpty.arrows.ar1).toEqual({ value: null, state: 'ok' })
+
+    const rawDisconnected = twinSceneValues(
+      WITH_TINT,
+      {
+        panelValues: [{ value: 12 }],
+        flowValues: [{ intensity: 0.6, active: true }],
+      },
+      { connectionState: 'closed' },
+    )
+    expect(rawDisconnected.panels['p1::live']).toEqual({
+      value: 12,
+      isStale: true,
+    })
+    expect(rawDisconnected.flows.f1).toEqual({
+      intensity: 0.6,
+      active: true,
+      isStale: true,
+    })
+  })
+
+  it('能量流任一子槽错误压过等待与正常，单子槽陈旧标记整条流陈旧', () => {
+    const live = twinSceneValues(
+      WITH_TINT,
+      {
+        flowValues: [
+          { intensity: 0.9, active: true },
+          { intensity: 0.4, active: true },
+        ],
+      },
+      {
+        connectionState: 'open',
+        slots: {
+          'flowValues[0].intensity': { state: 'ok', timestampMs: 1000 },
+          'flowValues[0].active': { state: 'error', message: '断线' },
+          'flowValues[1].intensity': { state: 'ok', isStale: true },
+          'flowValues[1].active': { state: 'ok', timestampMs: 1000 },
+        },
+      },
+    )
+
+    expect(live.flows.f1).toEqual({
+      intensity: 0.9,
+      active: undefined,
+      state: 'error',
+    })
+    expect(live.flows.f2).toEqual({
+      intensity: 0.4,
+      active: true,
+      state: 'ok',
+      isStale: true,
+    })
+  })
+})

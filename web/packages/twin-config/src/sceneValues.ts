@@ -30,7 +30,7 @@ import {
   stitchPartValues,
   stitchPartEffectValues,
 } from './twinMath'
-import type { TwinConfig } from './types'
+import type { TwinConfig, TwinSceneValueMeta } from './types'
 import type {
   TwinAnchorValues,
   TwinArrowValues,
@@ -63,10 +63,12 @@ export interface TwinSceneValues {
  * 把一袋模块 `values` 缝成场景六路实时值。
  * @param config **归一化后**的孪生配置；喂原始配置会因为脏条目被丢弃而整体错位一格
  * @param values 模块 values 袋，键是绑定槽键
+ * @param meta 运行态逐槽状态与通道连接态；缺席时按无元数据的设计态处理
  */
 export function twinSceneValues(
   config: TwinConfig,
   values: Record<string, unknown>,
+  meta?: TwinSceneValueMeta,
 ): TwinSceneValues {
   return {
     ...(config.model.animations.controls.length > 0
@@ -87,7 +89,7 @@ export function twinSceneValues(
       : {}),
     // ⚠ 喂全部部件、由 `stitchPartValues` 自己过滤：先在这里过滤一遍会多出
     //   一处口径，而两处口径不一致就是「每一行都接错部件」
-    parts: stitchPartValues(config.parts, values[TWIN_PART_BINDING_KEY]),
+    parts: stitchPartValues(config.parts, values[TWIN_PART_BINDING_KEY], meta),
     effectParts: stitchPartEffectValues(
       config.parts,
       values[TWIN_PART_EFFECT_BINDING_KEY],
@@ -95,18 +97,25 @@ export function twinSceneValues(
     anchors: stitchAnchorValues(
       config.anchors,
       values[TWIN_ANCHOR_BINDING_KEY],
+      meta,
     ),
-    arrows: stitchArrowValues(config.arrows, values[TWIN_ARROW_BINDING_KEY]),
+    arrows: stitchArrowValues(
+      config.arrows,
+      values[TWIN_ARROW_BINDING_KEY],
+      meta,
+    ),
     // ⚠ 必须喂扁平化后的字段序：按「第 i 张牌」对齐会让多字段的牌之后整体错位
     panels: stitchPanelValues(
       flattenPanelFields(config.panels),
       values[TWIN_PANEL_BINDING_KEY],
+      meta,
     ),
-    flows: stitchFlowValues(config.flows, values[TWIN_FLOW_BINDING_KEY]),
+    flows: stitchFlowValues(config.flows, values[TWIN_FLOW_BINDING_KEY], meta),
     // ⚠ 同理：按「第 i 个部件」对齐会让多字段的部件之后整体错位
     partFields: stitchPartFieldValues(
       flattenPartFields(config.parts),
       values[TWIN_PART_FIELD_BINDING_KEY],
+      meta,
     ),
   }
 }

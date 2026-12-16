@@ -206,6 +206,52 @@ describe('读数', () => {
 
     expect(labelTexts(layer)).toEqual(['进气 m/s'])
   })
+
+  it('已绑定但 pending 或 error 或空读数时显示缺测占位符，绝不回退静态文案', () => {
+    const layer = new ArrowLayer(null)
+    layer.build([
+      arrow({ id: 'a-pending', labelText: '进气 12.5' }),
+      arrow({ id: 'a-error', labelText: '排风 9.0' }),
+      arrow({ id: 'a-empty', labelText: '回风 6.0' }),
+      arrow({ id: 'a-unbound', labelText: '静态风向' }),
+    ])
+    layer.setValues({
+      'a-pending': { value: undefined, state: 'pending' },
+      'a-error': { value: 99, state: 'error' },
+      'a-empty': { value: null, state: 'ok' },
+    })
+
+    expect(labelTexts(layer)).toEqual(['—', '—', '—', '静态风向'])
+    const labels = layer.group.children
+      .filter((child) => child.type === 'Object3D' && 'element' in child)
+      .map((child) => (child as unknown as { element: HTMLElement }).element)
+    expect(labels[0]?.dataset.slotState).toBe('pending')
+    expect(labels[1]?.dataset.slotState).toBe('error')
+    expect(labels[2]?.dataset.slotState).toBeUndefined()
+    expect(labels[3]?.dataset.slotState).toBeUndefined()
+  })
+
+  it('陈旧读数保留最后已知文本并标记陈旧态，恢复新鲜值后清除标记', () => {
+    const layer = new ArrowLayer(null)
+    layer.build([arrow({ id: 'a1', labelText: '进气' })])
+    layer.setValues({ a1: { value: 3.14, state: 'ok', isStale: true } })
+
+    const label = (
+      layer.group.children.find(
+        (child) => child.type === 'Object3D' && 'element' in child,
+      ) as unknown as { element: HTMLElement }
+    ).element
+    expect(label.textContent).toBe('进气 3.1 m/s')
+    expect(label.dataset.stale).toBe('on')
+    expect(label.style.borderStyle).toBe('dashed')
+    expect(label.title).toContain('过期')
+
+    layer.setValues({ a1: { value: 3.14, state: 'ok' } })
+    expect(label.textContent).toBe('进气 3.1 m/s')
+    expect(label.dataset.stale).toBeUndefined()
+    expect(label.style.borderStyle).toBe('solid')
+    expect(label.title).toBe('')
+  })
 })
 
 describe('随模型体量缩放', () => {

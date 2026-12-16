@@ -14,6 +14,7 @@ import {
   type TwinPart,
   type TwinPartColor,
   type TwinPartEffectValues,
+  type TwinPartValue,
   type TwinPartValues,
 } from '@dt/twin-config'
 import * as THREE from 'three'
@@ -42,6 +43,19 @@ interface PartEntry {
   fade: number
   elapsedMs: number
   wasActive: boolean
+}
+
+/** 仅在实时读数有效且新鲜时返回其值；pending/error/stale 统一交出 undefined 以走回落外观。 */
+function usablePartValue(entry: TwinPartValue | undefined): unknown {
+  if (
+    entry === undefined ||
+    entry.state === 'pending' ||
+    entry.state === 'error' ||
+    entry.isStale === true
+  ) {
+    return undefined
+  }
+  return entry.value
 }
 
 /** 部件的世界包围盒；一个对象都没命中时给 null。 */
@@ -229,7 +243,7 @@ export class PartsLayer {
   private lookOf(entry: PartEntry): PartLook {
     const appearance = partAppearance(
       entry.part,
-      this.values[entry.part.id]?.value,
+      usablePartValue(this.values[entry.part.id]),
     )
     return {
       opacity: appearance.opacity,
@@ -260,7 +274,10 @@ export class PartsLayer {
     const active =
       effect !== undefined &&
       effect !== null &&
-      partEffectActive(effect, this.effectValues[entry.part.id]?.value)
+      partEffectActive(
+        effect,
+        usablePartValue(this.effectValues[entry.part.id]),
+      )
     if (active && !entry.wasActive) entry.elapsedMs = 0
     entry.wasActive = active
     return active

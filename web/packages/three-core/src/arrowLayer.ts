@@ -3,8 +3,12 @@
  * ⚠ 标签文本一律走 `textContent`——箭头名、前缀与单位都是用户可控文本，
  * 拼进 `innerHTML` 就是一个注入点（code-style-typescript §10）。
  */
-import type { TwinArrow, TwinArrowValues } from '@dt/twin-config'
-import { formatArrowText } from '@dt/twin-config'
+import type {
+  TwinArrow,
+  TwinArrowValue,
+  TwinArrowValues,
+} from '@dt/twin-config'
+import { formatArrowText, formatValueText } from '@dt/twin-config'
 import * as THREE from 'three'
 import { CSS2DObject } from 'three/examples/jsm/renderers/CSS2DRenderer.js'
 
@@ -52,7 +56,9 @@ interface ArrowEntry {
 function styleLabel(element: HTMLElement): void {
   element.style.padding = '2px 8px'
   element.style.borderRadius = 'var(--radius-pill)'
-  element.style.border = '1px solid var(--border-default)'
+  element.style.borderWidth = '1px'
+  element.style.borderStyle = 'solid'
+  element.style.borderColor = 'var(--border-default)'
   element.style.background = 'var(--surface-sunken)'
   element.style.color = 'var(--text-secondary)'
   element.style.fontSize = '11px'
@@ -61,12 +67,67 @@ function styleLabel(element: HTMLElement): void {
   element.style.userSelect = 'none'
 }
 
-/** 取不到就说取不到，不拿空串冒充读数。 */
-function arrowText(arrow: TwinArrow, values: TwinArrowValues): string {
-  const entry = values[arrow.id]
-  const text =
-    entry === undefined ? arrow.labelText : formatArrowText(arrow, entry.value)
-  return text === '' ? NO_VALUE_TEXT : text
+/** 陈旧读数的悬停提示 */
+const STALE_TITLE = '数据可能过期'
+
+function arrowReading(
+  arrow: TwinArrow,
+  entry: TwinArrowValue | undefined,
+): { text: string; hasReading: boolean } {
+  if (entry === undefined) {
+    return {
+      text: arrow.labelText === '' ? NO_VALUE_TEXT : arrow.labelText,
+      hasReading: false,
+    }
+  }
+  // ⚠ 已绑定但处于异常或等待态时绝不回退静态 labelText，防止静态文案冒充实时读数
+  if (entry.state === 'pending' || entry.state === 'error') {
+    return { text: NO_VALUE_TEXT, hasReading: false }
+  }
+  const raw = formatValueText(
+    { prefix: '', unit: '', decimals: arrow.decimals },
+    entry.value,
+  )
+  if (entry.state !== undefined) {
+    if (raw === '') return { text: NO_VALUE_TEXT, hasReading: false }
+    return { text: formatArrowText(arrow, entry.value), hasReading: true }
+  }
+  const text = formatArrowText(arrow, entry.value)
+  return { text: text === '' ? NO_VALUE_TEXT : text, hasReading: raw !== '' }
+}
+
+function applyLabelState(
+  element: HTMLElement,
+  entry: TwinArrowValue | undefined,
+  hasReading: boolean,
+): void {
+  if (entry?.state === 'pending' || entry?.state === 'error') {
+    delete element.dataset.stale
+    element.dataset.slotState = entry.state
+    element.style.borderStyle = 'dashed'
+    element.style.borderColor =
+      entry.state === 'error' ? 'var(--state-danger)' : 'var(--border-default)'
+    element.style.color =
+      entry.state === 'error'
+        ? 'var(--state-danger-on-surface)'
+        : 'var(--text-disabled)'
+    element.title = entry.state === 'error' ? '读数获取失败' : '等待首帧'
+    return
+  }
+  delete element.dataset.slotState
+  if (hasReading && entry?.isStale === true) {
+    element.dataset.stale = 'on'
+    element.style.borderStyle = 'dashed'
+    element.style.borderColor = 'var(--state-warning)'
+    element.style.color = 'var(--state-warning-on-surface)'
+    element.title = STALE_TITLE
+    return
+  }
+  delete element.dataset.stale
+  element.style.borderStyle = 'solid'
+  element.style.borderColor = 'var(--border-default)'
+  element.style.color = 'var(--text-secondary)'
+  element.removeAttribute('title')
 }
 
 /**
@@ -120,7 +181,10 @@ export class ArrowLayer {
    */
   setValues(values: TwinArrowValues): void {
     for (const entry of this.entries) {
-      entry.labelEl.textContent = arrowText(entry.arrow, values)
+      const value = values[entry.arrow.id]
+      const reading = arrowReading(entry.arrow, value)
+      entry.labelEl.textContent = reading.text
+      applyLabelState(entry.labelEl, value, reading.hasReading)
     }
   }
 

@@ -407,3 +407,162 @@ describe('取不到就说取不到', () => {
     expect(detail).toContain('活跃状态取不到')
   })
 })
+
+describe('六类实体透传槽位状态与通道断连', () => {
+  const FULL_SCENE = {
+    model: {
+      asset: 'asset:0192f0aa-0000-7000-8000-000000000001',
+      animations: { controls: [{ clip: 'Spin', mode: 'point' }] },
+      effect: {
+        enabled: true,
+        effectId: '0192f0aa-0000-7000-8000-000000000002',
+        variables: [
+          { key: 'fanSpeed', mode: 'point' },
+          { key: 'constGain', mode: 'point' },
+        ],
+      },
+    },
+    parts: [
+      {
+        id: 'pump',
+        name: '水泵',
+        tint: { stops: [{ match: 'equals', equals: '1', color: '#00ff00' }] },
+        effect: { enabled: true },
+        detail: {
+          fields: [
+            { key: 'power', label: '功率', staticText: '50' },
+            { key: 'note', label: '说明', staticText: '静态说明' },
+          ],
+        },
+      },
+    ],
+    anchors: [
+      { id: 'inlet', name: '进口' },
+      { id: 'outlet', name: '出口' },
+    ],
+    panels: [
+      {
+        id: 'p1',
+        fields: [
+          { key: 'temp', label: '温度', staticText: '25.0' },
+          { key: 'staticOnly', label: '额定', staticText: '额定值' },
+        ],
+      },
+    ],
+    arrows: [
+      { id: 'ar1', labelText: '进风 12' },
+      { id: 'ar2', labelText: '静态箭头' },
+    ],
+    flows: [{ id: 'f1', name: '冷水' }],
+  }
+
+  it('六类实体透传 pending/error/isStale，未绑定元素不产出条目', async () => {
+    const wrapper = mount(Component, {
+      props: {
+        config: { [TWIN_CONFIG_KEY]: FULL_SCENE },
+        values: {
+          panelValues: [{ value: 31.2 }],
+          anchorValues: [{ value: 19.5 }],
+        },
+        meta: {
+          connectionState: 'open',
+          slots: {
+            'partValues[0].value': { state: 'error', message: '离线' },
+            'anchorValues[0].value': {
+              state: 'ok',
+              timestampMs: 100,
+              isStale: true,
+            },
+            'panelValues[0].value': {
+              state: 'ok',
+              timestampMs: 100,
+              isStale: true,
+            },
+            'arrowValues[0].value': { state: 'pending' },
+            'flowValues[0].intensity': { state: 'error', message: '读失败' },
+            'partFieldValues[0].value': { state: 'pending' },
+          },
+        },
+      },
+    })
+    try {
+      await flushPromises()
+      expect(wrapper.getComponent(scene.TwinScene).props('values')).toEqual({
+        animations: { Spin: null },
+        modelEffects: {},
+        effectParts: {},
+        parts: { pump: { value: undefined, state: 'error' } },
+        anchors: { inlet: { value: 19.5, state: 'ok', isStale: true } },
+        panels: { 'p1::temp': { value: 31.2, state: 'ok', isStale: true } },
+        arrows: { ar1: { value: undefined, state: 'pending' } },
+        flows: {
+          f1: { intensity: undefined, active: undefined, state: 'error' },
+        },
+        partFields: { 'pump::power': { value: undefined, state: 'pending' } },
+      })
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('实时通道断连时六类实时槽保留最后值并标陈旧，同时保持模型特效与动画过滤语义', async () => {
+    const wrapper = mount(Component, {
+      props: {
+        config: { [TWIN_CONFIG_KEY]: FULL_SCENE },
+        values: {
+          animationValues: [{ value: 1 }],
+          modelEffectValues: [{ value: 50 }, { value: 2 }],
+          partEffectValues: [{ value: 1 }],
+          partValues: [{ value: 1 }],
+          anchorValues: [{ value: 22.1 }, { value: 10 }],
+          panelValues: [{ value: 36.6 }],
+          arrowValues: [{ value: 4.5 }],
+          flowValues: [{ intensity: 0.7, active: true }],
+          partFieldValues: [{ value: 120 }],
+        },
+        meta: {
+          connectionState: 'closed',
+          slots: {
+            'modelEffectValues[0].value': { state: 'ok', timestampMs: 100 },
+            'modelEffectValues[1].value': { state: 'ok' },
+            'partEffectValues[0].value': { state: 'ok', timestampMs: 100 },
+            'partValues[0].value': { state: 'ok', timestampMs: 100 },
+            'anchorValues[0].value': { state: 'ok', timestampMs: 100 },
+            'anchorValues[1].value': {
+              state: 'ok',
+              timestampMs: 100,
+              dependsOnRealtime: false,
+            },
+            'panelValues[0].value': { state: 'ok', timestampMs: 100 },
+            'arrowValues[0].value': { state: 'ok', timestampMs: 100 },
+            'flowValues[0].intensity': { state: 'ok', timestampMs: 100 },
+            'partFieldValues[0].value': { state: 'ok', timestampMs: 100 },
+          },
+        },
+      },
+    })
+    try {
+      await flushPromises()
+      expect(wrapper.getComponent(scene.TwinScene).props('values')).toEqual({
+        animations: { Spin: null },
+        modelEffects: { constGain: 2 },
+        effectParts: {},
+        parts: { pump: { value: 1, state: 'ok', isStale: true } },
+        anchors: {
+          inlet: { value: 22.1, state: 'ok', isStale: true },
+          outlet: { value: 10, state: 'ok' },
+        },
+        panels: { 'p1::temp': { value: 36.6, state: 'ok', isStale: true } },
+        arrows: { ar1: { value: 4.5, state: 'ok', isStale: true } },
+        flows: {
+          f1: { intensity: 0.7, active: true, state: 'ok', isStale: true },
+        },
+        partFields: {
+          'pump::power': { value: 120, state: 'ok', isStale: true },
+        },
+      })
+    } finally {
+      wrapper.unmount()
+    }
+  })
+})
