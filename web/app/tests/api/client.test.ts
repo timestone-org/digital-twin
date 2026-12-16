@@ -43,6 +43,7 @@ beforeEach(() => {
   vi.stubGlobal('fetch', fetchMock)
   configureApiClient({
     getToken: () => 'tok',
+    getSessionIdentity: () => null,
     onRefresh: () => Promise.resolve(false),
     onUnauthorized: () => undefined,
   })
@@ -246,6 +247,143 @@ describe('request', () => {
     expect(onRefresh).not.toHaveBeenCalled()
     expect(onUnauthorized).not.toHaveBeenCalled()
   })
+
+  it('外部取消信号中止请求时按取消原因抛出，不误判为网络断连', async () => {
+    const controller = new AbortController()
+    const customFetch = vi.fn<typeof fetch>(
+      (_url, init) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener(
+            'abort',
+            () => {
+              const reason: unknown = init.signal?.reason
+              reject(
+                reason instanceof Error
+                  ? reason
+                  : new DOMException('已取消', 'AbortError'),
+              )
+            },
+            { once: true },
+          )
+        }),
+    )
+    vi.stubGlobal('fetch', customFetch)
+
+    const running = request('/x', { signal: controller.signal })
+    controller.abort()
+
+    const caught = await running.catch((error: unknown) => error)
+    expect(caught).not.toBeInstanceOf(TransportError)
+    expect(caught).toBe(controller.signal.reason)
+  })
+
+  it('已中止的外部取消信号直接按取消原因抛出且不发起网络请求', async () => {
+    const controller = new AbortController()
+    controller.abort(new DOMException('已取消', 'AbortError'))
+
+    const caught = await request('/x', { signal: controller.signal }).catch(
+      (error: unknown) => error,
+    )
+
+    expect(caught).toBe(controller.signal.reason)
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('同会话主体并发请求已完成刷新后，后返回的 401 直接用新令牌重试一次', async () => {
+    const firstResponse = deferred<Response>()
+    let token = 'old-token'
+    const onRefresh = vi.fn().mockResolvedValue(true)
+    const onUnauthorized = vi.fn()
+    configureApiClient({
+      getToken: () => token,
+      getSessionIdentity: () => '0:u1',
+      onRefresh,
+      onUnauthorized,
+    })
+    fetchMock
+      .mockReturnValueOnce(firstResponse.promise)
+      .mockResolvedValueOnce(envelope(ok))
+
+    const running = request('/x')
+    token = 'new-token'
+    firstResponse.resolve(
+      envelope(
+        { code: 40102, message: '过期', data: null, trace_id: 't' },
+        401,
+      ),
+    )
+
+    await expect(running).resolves.toEqual({ id: 1 })
+    expect(onRefresh).not.toHaveBeenCalled()
+    expect(onUnauthorized).not.toHaveBeenCalled()
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    const retryInit = fetchMock.mock.calls[1]?.[1] as RequestInit
+    expect((retryInit.headers as Record<string, string>).Authorization).toBe(
+      'Bearer new-token',
+    )
+  })
+
+  it('同会话主体使用新令牌重试仍返回 401 时不再循环重试', async () => {
+    const firstResponse = deferred<Response>()
+    let token = 'old-token'
+    const onRefresh = vi.fn().mockResolvedValue(true)
+    configureApiClient({
+      getToken: () => token,
+      getSessionIdentity: () => '0:u1',
+      onRefresh,
+    })
+    fetchMock
+      .mockReturnValueOnce(firstResponse.promise)
+      .mockResolvedValueOnce(
+        envelope(
+          { code: 40102, message: '仍未授权', data: null, trace_id: 't2' },
+          401,
+        ),
+      )
+
+    const running = request('/x')
+    token = 'new-token'
+    firstResponse.resolve(
+      envelope(
+        { code: 40102, message: '过期', data: null, trace_id: 't1' },
+        401,
+      ),
+    )
+
+    await expect(running).rejects.toBeInstanceOf(BizError)
+    expect(onRefresh).not.toHaveBeenCalled()
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('不同会话主体的旧 401 晚到时不重试也不退出新会话', async () => {
+    const firstResponse = deferred<Response>()
+    let token = 'user-a-token'
+    let session = '0:user-a'
+    const onRefresh = vi.fn().mockResolvedValue(true)
+    const onUnauthorized = vi.fn()
+    configureApiClient({
+      getToken: () => token,
+      getSessionIdentity: () => session,
+      onRefresh,
+      onUnauthorized,
+    })
+    fetchMock.mockReturnValueOnce(firstResponse.promise)
+
+    const running = request('/x')
+    token = 'user-b-token'
+    session = '1:user-b'
+    firstResponse.resolve(
+      envelope(
+        { code: 40102, message: '过期', data: null, trace_id: 't' },
+        401,
+      ),
+    )
+
+    await expect(running).rejects.toBeInstanceOf(BizError)
+    expect(onRefresh).not.toHaveBeenCalled()
+    expect(onUnauthorized).not.toHaveBeenCalled()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
 })
 
 describe('信封校验', () => {
@@ -262,6 +400,27 @@ describe('信封校验', () => {
     expect((caught as TransportError).message).toBe('请求超时，请稍后重试')
     // ⚠ 响应头已经到了：报 0 会被台账取数当成断网而保留陈旧值
     expect((caught as TransportError).status).toBe(200)
+  })
+
+  it('读响应体时外部信号取消，原样抛出取消原因而不是格式异常', async () => {
+    const controller = new AbortController()
+    const response = new Response('{}')
+    vi.spyOn(response, 'json').mockImplementation(() => {
+      controller.abort()
+      const reason: unknown = controller.signal.reason
+      return Promise.reject(
+        reason instanceof Error
+          ? reason
+          : new DOMException('已取消', 'AbortError'),
+      )
+    })
+    fetchMock.mockResolvedValue(response)
+
+    const caught = await request('/x', { signal: controller.signal }).catch(
+      (error: unknown) => error,
+    )
+
+    expect(caught).toBe(controller.signal.reason)
   })
 
   it('不是信封形状的 JSON 一律判格式异常', async () => {
@@ -309,6 +468,13 @@ describe('requestData', () => {
   it('信封里 data 是 null 时同样报错', async () => {
     fetchMock.mockResolvedValue(envelope({ ...ok, data: null }))
     await expect(requestData('/x')).rejects.toBeInstanceOf(TransportError)
+  })
+
+  it('信封里缺少 data（undefined）时同样报错', async () => {
+    fetchMock.mockResolvedValue(
+      envelope({ code: 0, message: 'ok', trace_id: 't1' }),
+    )
+    await expect(requestData('/x')).rejects.toThrow('服务端未返回数据')
   })
 })
 

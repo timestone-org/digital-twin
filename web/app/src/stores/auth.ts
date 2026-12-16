@@ -69,6 +69,8 @@ export const useAuthStore = defineStore('auth', () => {
   let inFlightRefresh: Promise<boolean> | null = null
   let embedApiKey: string | null = null
   let embedExpiresAtMs: number | null = null
+  // 最近一次刷新是否仅因传输层故障等待重试（会话本身仍有效）。
+  const isRefreshRetryPending = ref(false)
   // 模式切换与新一轮嵌入首航都会递增；旧请求晚回来只能丢弃，不能覆盖新身份。
   let sessionGeneration = 0
 
@@ -113,6 +115,7 @@ export const useAuthStore = defineStore('auth', () => {
 
   function setSession(result: authApi.SessionResult): void {
     if (embed.isEmbedded.value) return
+    isRefreshRetryPending.value = false
     accessToken.value = result.token.access_token
     refreshToken.value = result.token.refresh_token
     user.value = result.user
@@ -124,6 +127,7 @@ export const useAuthStore = defineStore('auth', () => {
 
   /** 写入一份只活在当前文档里的嵌入会话。 */
   function setEmbedSession(result: authApi.EmbedSessionResult): void {
+    isRefreshRetryPending.value = false
     accessToken.value = result.token.access_token
     refreshToken.value = null
     user.value = result.user
@@ -135,6 +139,7 @@ export const useAuthStore = defineStore('auth', () => {
   /** 把存储里那份登录态搬进内存——别的标签刚写过，那份才是有效的。 */
   function adoptStoredSession(): void {
     if (embed.isEmbedded.value) return
+    isRefreshRetryPending.value = false
     accessToken.value = readItem(STORAGE_KEYS.accessToken)
     refreshToken.value = readItem(STORAGE_KEYS.refreshToken)
     user.value = readJson<AuthUser>(STORAGE_KEYS.user)
@@ -165,6 +170,7 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   function clearMemory(): void {
+    isRefreshRetryPending.value = false
     accessToken.value = null
     refreshToken.value = null
     user.value = null
@@ -211,6 +217,7 @@ export const useAuthStore = defineStore('auth', () => {
   /** 换一对新令牌。**只允许在跨标签锁内调用**。 */
   async function rotate(): Promise<boolean> {
     if (embed.isEmbedded.value) return false
+    isRefreshRetryPending.value = false
     const generation = sessionGeneration
     const stored = readItem(STORAGE_KEYS.refreshToken)
     // 排队等锁期间别的标签已经换过：手里这枚早被拉黑了，直接用新的
@@ -229,6 +236,7 @@ export const useAuthStore = defineStore('auth', () => {
       if (browserSessionWasReplaced(generation)) return false
       // 断网/超时/网关页不代表令牌失效：保留登录态，稍后再换
       if (caught instanceof TransportError) {
+        isRefreshRetryPending.value = true
         scheduleRetry()
         return false
       }
@@ -398,6 +406,7 @@ export const useAuthStore = defineStore('auth', () => {
     refreshToken,
     user,
     isAuthenticated,
+    isRefreshRetryPending,
     permissions,
     displayName,
     login,

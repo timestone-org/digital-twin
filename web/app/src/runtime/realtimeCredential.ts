@@ -22,14 +22,21 @@ export interface RealtimeCredential {
 
 let ticket: string | null = null
 
+/** 空串与纯空白视为无票据，避免向 hub 发送空子协议触发 1008 永久拒绝。 */
+function normalizeTicket(raw: string | null): string | null {
+  if (raw === null) return null
+  const trimmed = raw.trim()
+  return trimmed === '' ? null : trimmed
+}
+
 /**
- * 改用一枚公开令牌握手；传 null 回到登录态那条路。
+ * 改用一枚公开令牌握手；传 null 或空白回到无公开票据状态。
  * @param next 公开令牌
- * @returns 是否真的换了——换了就必须重连，授权在握手那一刻定死
  */
 export function setPublicTicket(next: string | null): boolean {
-  if (ticket === next) return false
-  ticket = next
+  const normalized = normalizeTicket(next)
+  if (ticket === normalized) return false
+  ticket = normalized
   return true
 }
 

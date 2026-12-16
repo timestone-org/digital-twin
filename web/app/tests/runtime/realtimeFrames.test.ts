@@ -61,6 +61,39 @@ describe('帧解析', () => {
     expect(frame?.type).toBe('error')
   })
 
+  it('error 帧带 null req_id 时收敛掉空字段，非法 code 或 req_id 类型一律丢弃', () => {
+    const normalized = parseServerFrame(
+      JSON.stringify({
+        type: 'error',
+        req_id: null,
+        code: 42007,
+        message: '缺少参数',
+      }),
+    )
+    expect(normalized).toEqual({
+      type: 'error',
+      code: 42007,
+      message: '缺少参数',
+    })
+    expect(
+      parseServerFrame(
+        JSON.stringify({ type: 'error', code: 'bad', message: '坏' }),
+      ),
+    ).toBeNull()
+    expect(
+      parseServerFrame(
+        JSON.stringify({ type: 'error', req_id: 123, message: '坏' }),
+      ),
+    ).toBeNull()
+  })
+
+  it('负数、小数或非有限 seq 的载荷帧不认', () => {
+    expect(parseServerFrame(JSON.stringify({ ...PAYLOAD, seq: -1 }))).toBeNull()
+    expect(
+      parseServerFrame(JSON.stringify({ ...PAYLOAD, seq: 1.5 })),
+    ).toBeNull()
+  })
+
   it('三档 system 事件都认得出', () => {
     const connected = parseServerFrame(
       JSON.stringify({

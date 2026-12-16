@@ -33,6 +33,8 @@ function isPayloadFrame(frame: Record<string, unknown>): boolean {
     typeof frame['topic'] === 'string' &&
     typeof frame['ts'] === 'string' &&
     typeof frame['seq'] === 'number' &&
+    Number.isSafeInteger(frame['seq']) &&
+    frame['seq'] >= 0 &&
     'payload' in frame
   )
 }
@@ -54,6 +56,18 @@ function isSystemFrame(frame: Record<string, unknown>): boolean {
   return event === 'reauth_required'
 }
 
+function isErrorFrame(frame: Record<string, unknown>): boolean {
+  if (typeof frame['message'] !== 'string') return false
+  const code = frame['code']
+  if (
+    code !== undefined &&
+    (typeof code !== 'number' || !Number.isFinite(code))
+  )
+    return false
+  const reqId = frame['req_id']
+  return reqId === undefined || reqId === null || typeof reqId === 'string'
+}
+
 function matchesType(frame: Record<string, unknown>, kind: ServerFrameType) {
   if (kind === 'data' || kind === 'event') return isPayloadFrame(frame)
   if (kind === 'system') return isSystemFrame(frame)
@@ -62,13 +76,18 @@ function matchesType(frame: Record<string, unknown>, kind: ServerFrameType) {
       typeof frame['req_id'] === 'string' && typeof frame['action'] === 'string'
     )
   }
-  return typeof frame['message'] === 'string'
+  return isErrorFrame(frame)
+}
+
+function omitReqId(frame: Record<string, unknown>): Record<string, unknown> {
+  const cleaned = { ...frame }
+  delete cleaned['req_id']
+  return cleaned
 }
 
 /**
  * 解析一行帧；不是合法 JSON 对象、类型不认识、或该档的必备字段缺失都返回 null。
- *
- * Args: raw。
+ * @param raw 原始文本帧
  */
 export function parseServerFrame(raw: string): ServerFrame | null {
   let decoded: unknown
@@ -82,6 +101,11 @@ export function parseServerFrame(raw: string): ServerFrame | null {
   const kind = frameTypeOf(decoded['type'])
   if (kind === null) return null
   if (!matchesType(decoded, kind)) return null
+  // hub 缺 req_id 时可能序列化为 null，收敛掉以符合 ServerErrorFrame
+  const normalized =
+    kind === 'error' && decoded['req_id'] === null
+      ? omitReqId(decoded)
+      : decoded
   // 判别联合靠上面逐档核过的字段成立，TS 推不出这一步
-  return decoded as unknown as ServerFrame
+  return normalized as unknown as ServerFrame
 }

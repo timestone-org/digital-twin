@@ -50,6 +50,7 @@ beforeEach(() => {
   vi.stubGlobal('fetch', fetchMock)
   configureApiClient({
     getToken: () => 'tok',
+    getSessionIdentity: () => null,
     onRefresh: () => Promise.resolve(false),
     onUnauthorized: () => undefined,
   })
@@ -157,5 +158,70 @@ describe('开不起来的时候', () => {
     // 当成网络错的话，用户只是关掉面板，界面上却弹一条「无法连接服务器」
     fetchMock.mockRejectedValue(new DOMException('aborted', 'AbortError'))
     await expect(collect(openStream('/x:advance'))).rejects.toThrow(/aborted/)
+  })
+
+  it('已中止的外部取消信号直接抛出原因，不发起流请求', async () => {
+    const controller = new AbortController()
+    controller.abort(new Error('panel closed'))
+
+    const caught = await collect(
+      openStream('/x:advance', { signal: controller.signal }),
+    ).catch((error: unknown) => error)
+
+    expect(caught).toBe(controller.signal.reason)
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('开流续期期间会话主体切换时不拿新主体令牌重试旧流请求', async () => {
+    const refreshDone = deferred<boolean>()
+    let token = 'user-a-token'
+    let session = '0:user-a'
+    const onRefresh = vi.fn(() => refreshDone.promise)
+    const onUnauthorized = vi.fn()
+    configureApiClient({
+      getToken: () => token,
+      getSessionIdentity: () => session,
+      onRefresh,
+      onUnauthorized,
+    })
+    fetchMock
+      .mockResolvedValueOnce(streaming([], 401))
+      .mockResolvedValueOnce(streaming(['leaked-user-b']))
+
+    const running = collect(openStream('/x:advance'))
+    await vi.waitFor(() => expect(onRefresh).toHaveBeenCalledTimes(1))
+    token = 'user-b-token'
+    session = '1:user-b'
+    refreshDone.resolve(true)
+
+    await expect(running).rejects.toBeInstanceOf(TransportError)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(onUnauthorized).not.toHaveBeenCalled()
+  })
+
+  it('同会话主体在途已换新令牌时，开流 401 直接用新令牌重试一次', async () => {
+    const firstResponse = deferred<Response>()
+    let token = 'old-token'
+    const onRefresh = vi.fn().mockResolvedValue(true)
+    configureApiClient({
+      getToken: () => token,
+      getSessionIdentity: () => '0:u1',
+      onRefresh,
+    })
+    fetchMock
+      .mockReturnValueOnce(firstResponse.promise)
+      .mockResolvedValueOnce(streaming(['ok']))
+
+    const running = collect(openStream('/x:advance'))
+    token = 'new-token'
+    firstResponse.resolve(streaming([], 401))
+
+    await expect(running).resolves.toEqual(['ok'])
+    expect(onRefresh).not.toHaveBeenCalled()
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    const retryInit = fetchMock.mock.calls[1]?.[1] as RequestInit
+    expect((retryInit.headers as Record<string, string>).Authorization).toBe(
+      'Bearer new-token',
+    )
   })
 })

@@ -11,6 +11,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
+import { flushPromises } from '@vue/test-utils'
 import { effectScope, nextTick } from 'vue'
 
 import {
@@ -20,6 +21,7 @@ import {
 } from '@/composables/useRealtimeChannel'
 import { useRealtimeSessionBinding } from '@/composables/useRealtimeSessionBinding'
 import { CLOSE_TOKEN_EXPIRED } from '@/runtime/realtimeConnection'
+import { hasPublicTicket, setPublicTicket } from '@/runtime/realtimeCredential'
 import {
   REALTIME_AUTH_EXPIRED_CLOSE_CODE,
   REALTIME_AUTH_SUBPROTOCOL as AUTH_SUBPROTOCOL,
@@ -29,6 +31,7 @@ import {
 import { STORAGE_KEYS } from '@dt/security'
 
 import * as authApi from '@/api/auth'
+import { TransportError } from '@/api/client'
 import { resetEmbedContext } from '@/features/embed/context'
 import { useAuthStore } from '@/stores/auth'
 import { createPointSubscribe } from '@/runtime/pointStream'
@@ -84,12 +87,12 @@ function latest(): FakeSocket {
  * 拿它测「分发」等于在测一条现实中不存在的路径。
  * Args: topic, payload。
  */
-function dataFrame(topic: string, payload: unknown): string {
+function dataFrame(topic: string, payload: unknown, seq = 1): string {
   return JSON.stringify({
     type: 'data',
     topic,
     ts: '2026-08-14T09:30:00.000Z',
-    seq: 1,
+    seq,
     payload,
     trace_id: '0af7651916cd43dd8448eb211c80319c',
   })
@@ -225,13 +228,19 @@ describe('实时通道', () => {
     expect(sentTopics(latest(), 'subscribe')).toContain('opcua:1')
   })
 
-  it('⚠ 收到 reauth_required 就换票，不然到期必被 4001 关掉', () => {
+  it('⚠ 收到 reauth_required 就刷新换票，不然到期必被 4001 关掉', async () => {
+    const auth = useAuthStore()
+    vi.spyOn(auth, 'refresh').mockImplementation(() => {
+      auth.accessToken = 'tok-2'
+      return Promise.resolve(true)
+    })
     const channel = useRealtimeChannel()
     latest().emit('open')
     channel.subscribe('opcua:1', () => {})
     latest().emit('message', {
       data: JSON.stringify({ type: 'system', event: 'reauth_required' }),
     })
+    await flushPromises()
     const actions = latest().sent.map(
       (raw) => (JSON.parse(raw) as Record<string, unknown>)['action'],
     )
@@ -305,14 +314,21 @@ describe('实时通道', () => {
     expect(CLOSE_TOKEN_EXPIRED).toBe(REALTIME_AUTH_EXPIRED_CLOSE_CODE)
   })
 
-  it('⚠ 票过期（4001）把退避重置——那是换票重连，不是网络故障', () => {
+  it('⚠ 票过期（4001）刷新成功后把退避重置——那是换票重连，不是网络故障', async () => {
+    const auth = useAuthStore()
+    vi.spyOn(auth, 'refresh').mockImplementation(() => {
+      auth.accessToken = 'tok-2'
+      return Promise.resolve(true)
+    })
     useRealtimeChannel()
     latest().emit('close', { code: 1006 })
     vi.advanceTimersByTime(1000)
     latest().emit('close', { code: CLOSE_TOKEN_EXPIRED })
-    // 退避被重置回起点，1 秒后就重连
+    await flushPromises()
+    // 退避被重置回起点，1 秒后用新票重连
     vi.advanceTimersByTime(1000)
     expect(FakeSocket.instances).toHaveLength(3)
+    expect(latest().protocols).toEqual([AUTH_SUBPROTOCOL, 'tok-2'])
   })
 
   it('非对象与 null 载荷都被跳过', () => {
@@ -592,7 +608,7 @@ describe('画布初值', () => {
     })
     expect(latest().sent).toEqual([])
     latest().emit('message', {
-      data: dataFrame('dashboard:d1', pointPayload(22)),
+      data: dataFrame('dashboard:d1', pointPayload(22), 2),
     })
     expect(first).toHaveBeenLastCalledWith(
       's:1',
@@ -791,5 +807,269 @@ describe('连接态', () => {
     latest().emit('open')
     const channel = usePublicRealtimeChannel('tok-b')
     expect(channel.connectionState.value).toBe('connecting')
+  })
+})
+
+describe('令牌续期、序号保护与空票据可靠性', () => {
+  it('登录态收到 reauth_required 时先异步刷新令牌，再以新鲜 accessToken 发送 reauth', async () => {
+    const auth = useAuthStore()
+    const refresh = vi.spyOn(auth, 'refresh').mockImplementation(() => {
+      auth.accessToken = 'tok-fresh'
+      return Promise.resolve(true)
+    })
+    useRealtimeChannel()
+    latest().emit('open')
+
+    latest().emit('message', {
+      data: JSON.stringify({ type: 'system', event: 'reauth_required' }),
+    })
+    await flushPromises()
+
+    expect(refresh).toHaveBeenCalledTimes(1)
+    const reauths = latest()
+      .sent.map((raw) => JSON.parse(raw) as Record<string, unknown>)
+      .filter((msg) => msg['action'] === 'reauth')
+    expect(reauths).toHaveLength(1)
+    expect(reauths[0]?.['token']).toBe('tok-fresh')
+  })
+
+  it('登录态遇 4001 关闭时先刷新令牌再用新令牌重连，刷新明确失败则停止重连', async () => {
+    const auth = useAuthStore()
+    const refresh = vi
+      .spyOn(auth, 'refresh')
+      .mockImplementationOnce(() => {
+        auth.accessToken = 'tok-2'
+        return Promise.resolve(true)
+      })
+      .mockResolvedValueOnce(false)
+    const channel = useRealtimeChannel()
+    latest().emit('open')
+
+    latest().emit('close', { code: CLOSE_TOKEN_EXPIRED })
+    await flushPromises()
+    expect(refresh).toHaveBeenCalledTimes(1)
+    vi.advanceTimersByTime(1000)
+    expect(FakeSocket.instances).toHaveLength(2)
+    expect(latest().protocols).toEqual([AUTH_SUBPROTOCOL, 'tok-2'])
+
+    latest().emit('close', { code: CLOSE_TOKEN_EXPIRED })
+    await flushPromises()
+    expect(refresh).toHaveBeenCalledTimes(2)
+    vi.advanceTimersByTime(60_000)
+    expect(FakeSocket.instances).toHaveLength(2)
+    expect(channel.connectionState.value).toBe('error')
+  })
+
+  it('同主题重复与乱序帧（seq <= lastSeq）丢弃，出现缺口（seq > lastSeq + 1）触发节流快照补偿', () => {
+    const channel = useRealtimeChannel()
+    latest().emit('open')
+    const seen: unknown[] = []
+    channel.subscribe('dashboard:d1', (payload) => seen.push(payload))
+    latest().sent = []
+
+    latest().emit('message', { data: dataFrame('dashboard:d1', { v: 1 }, 5) })
+    latest().emit('message', { data: dataFrame('dashboard:d1', { v: 0 }, 5) })
+    latest().emit('message', { data: dataFrame('dashboard:d1', { v: -1 }, 4) })
+    expect(seen).toEqual([{ v: 1 }])
+
+    latest().emit('message', { data: dataFrame('dashboard:d1', { v: 2 }, 8) })
+    expect(seen).toEqual([{ v: 1 }, { v: 2 }])
+    expect(sentTopics(latest(), 'unsubscribe')).toEqual(['dashboard:d1'])
+    expect(sentTopics(latest(), 'subscribe')).toEqual(['dashboard:d1'])
+
+    // 节流窗口内再次出现缺口不重复触发快照请求
+    latest().sent = []
+    latest().emit('message', { data: dataFrame('dashboard:d1', { v: 3 }, 12) })
+    expect(sentTopics(latest(), 'subscribe')).toEqual([])
+  })
+
+  it('服务端下发 error 控制帧时按 req_id 透传给对应主题订阅者', () => {
+    const channel = useRealtimeChannel()
+    latest().emit('open')
+    const onError = vi.fn()
+    const handler = Object.assign(() => undefined, { onError })
+    channel.subscribe('dashboard:d1', handler)
+    const subscribeMsg = JSON.parse(latest().sent[0] ?? '{}') as Record<
+      string,
+      unknown
+    >
+    const reqId = String(subscribeMsg['req_id'])
+
+    latest().emit('message', {
+      data: JSON.stringify({
+        type: 'error',
+        req_id: reqId,
+        code: 42005,
+        message: '无权限订阅该主题',
+      }),
+    })
+
+    expect(onError).toHaveBeenCalledWith({
+      type: 'error',
+      req_id: reqId,
+      code: 42005,
+      message: '无权限订阅该主题',
+    })
+  })
+
+  it('空字符串或空白公开票据规范化为 null 且不发起空子协议握手', () => {
+    expect(setPublicTicket('')).toBe(false)
+    expect(hasPublicTicket()).toBe(false)
+    expect(setPublicTicket('   ')).toBe(false)
+    expect(hasPublicTicket()).toBe(false)
+
+    // 即使存在登录态 token，空公开票据也不回落到 dt.auth 握手
+    const emptyChannel = usePublicRealtimeChannel('')
+    expect(emptyChannel.connectionState.value).toBe('closed')
+    expect(FakeSocket.instances).toHaveLength(0)
+
+    // 从有效公开票据切回空白时关闭旧连接且不再重连
+    usePublicRealtimeChannel('tok-pub')
+    const opened = latest()
+    expect(opened.protocols).toEqual([PUBLIC_SUBPROTOCOL, 'tok-pub'])
+    usePublicRealtimeChannel('   ')
+    expect(opened.closed).toBe(true)
+    expect(FakeSocket.instances).toHaveLength(1)
+  })
+
+  it('公开票据模式遇 reauth_required 与 4001 时保持原票据，不触发登录态 refresh', async () => {
+    const auth = useAuthStore()
+    const refresh = vi.spyOn(auth, 'refresh')
+    usePublicRealtimeChannel('pub-ticket')
+    latest().emit('open')
+
+    latest().emit('message', {
+      data: JSON.stringify({ type: 'system', event: 'reauth_required' }),
+    })
+    const reauths = latest()
+      .sent.map((raw) => JSON.parse(raw) as Record<string, unknown>)
+      .filter((msg) => msg['action'] === 'reauth')
+    expect(reauths).toHaveLength(1)
+    expect(reauths[0]?.['token']).toBe('pub-ticket')
+    expect(refresh).not.toHaveBeenCalled()
+
+    latest().emit('close', { code: CLOSE_TOKEN_EXPIRED })
+    await flushPromises()
+    expect(refresh).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(1000)
+    expect(FakeSocket.instances).toHaveLength(2)
+    expect(latest().protocols).toEqual([PUBLIC_SUBPROTOCOL, 'pub-ticket'])
+  })
+
+  it('4001 刷新撞上网络抖动时不携过期票重连也不永久停连，恢复后用新票重连', async () => {
+    localStorage.setItem(STORAGE_KEYS.refreshToken, 'ref-1')
+    setActivePinia(createPinia())
+    const refreshApi = vi
+      .spyOn(authApi, 'refreshSession')
+      .mockRejectedValueOnce(new TransportError(0, '无法连接服务器'))
+      .mockResolvedValueOnce({
+        token: {
+          access_token: 'tok-recovered',
+          refresh_token: 'ref-2',
+          token_type: 'bearer',
+          expires_in_s: 900,
+        },
+        user: { id: 'u1', username: 'admin', permissions: [] } as never,
+      })
+
+    const channel = useRealtimeChannel()
+    latest().emit('open')
+    latest().emit('close', { code: CLOSE_TOKEN_EXPIRED })
+    await flushPromises()
+
+    expect(refreshApi).toHaveBeenCalledTimes(1)
+    expect(channel.connectionState.value).toBe('reconnecting')
+    expect(FakeSocket.instances).toHaveLength(1)
+
+    // 等待刷新重试期间再次调用 useRealtimeChannel 不会拿过期票建连
+    useRealtimeChannel()
+    expect(FakeSocket.instances).toHaveLength(1)
+
+    // 退避后刷新成功并按 1 秒重连建立新连接
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(refreshApi).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(FakeSocket.instances).toHaveLength(2)
+    expect(latest().protocols).toEqual([AUTH_SUBPROTOCOL, 'tok-recovered'])
+  })
+
+  it('4001 刷新在途期间主动关闭通道后，不再建立新连接', async () => {
+    let finishRefresh: (ok: boolean) => void = () => undefined
+    const auth = useAuthStore()
+    vi.spyOn(auth, 'refresh').mockImplementation(
+      () =>
+        new Promise<boolean>((resolve) => {
+          finishRefresh = resolve
+        }),
+    )
+    useRealtimeChannel()
+    latest().emit('open')
+    latest().emit('close', { code: CLOSE_TOKEN_EXPIRED })
+
+    closeRealtimeChannel()
+    finishRefresh(true)
+    await flushPromises()
+    vi.advanceTimersByTime(60_000)
+    expect(FakeSocket.instances).toHaveLength(1)
+  })
+
+  it('连续 4003 递增 rejectedCount，成功 open 复位 isRejected，换票与关闭清零计数', () => {
+    const channel = usePublicRealtimeChannel('tok-a')
+    latest().emit('close', { code: REALTIME_PUBLIC_GRANT_CLOSE_CODE })
+    expect(channel.isRejected.value).toBe(true)
+    expect(channel.rejectedCount.value).toBe(1)
+
+    vi.advanceTimersByTime(1_000)
+    latest().emit('close', { code: REALTIME_PUBLIC_GRANT_CLOSE_CODE })
+    expect(channel.isRejected.value).toBe(true)
+    expect(channel.rejectedCount.value).toBe(2)
+
+    vi.advanceTimersByTime(2_000)
+    latest().emit('open')
+    expect(channel.isRejected.value).toBe(false)
+    expect(channel.rejectedCount.value).toBe(2)
+
+    const switched = usePublicRealtimeChannel('tok-b')
+    expect(switched.rejectedCount.value).toBe(0)
+  })
+
+  it('通道级 onError 接收连接级与主题级错误帧，退订后清理序号基线与错误监听', () => {
+    const channel = useRealtimeChannel()
+    latest().emit('open')
+    const seenErrors: unknown[] = []
+    const offError = channel.onError((frame, topic) => {
+      seenErrors.push([frame, topic])
+    })
+
+    const payloads: unknown[] = []
+    const offSub = channel.subscribe('dashboard:d1', (payload) =>
+      payloads.push(payload),
+    )
+    const reqId = String(
+      (JSON.parse(latest().sent[0] ?? '{}') as Record<string, unknown>)[
+        'req_id'
+      ],
+    )
+    latest().emit('message', {
+      data: JSON.stringify({ type: 'ack', req_id: reqId, action: 'subscribe' }),
+    })
+    latest().emit('message', {
+      data: JSON.stringify({ type: 'error', message: '坏帧' }),
+    })
+    expect(seenErrors).toEqual([
+      [{ type: 'error', message: '坏帧' }, undefined],
+    ])
+
+    latest().emit('message', { data: dataFrame('dashboard:d1', { v: 1 }, 10) })
+    offSub()
+    channel.subscribe('dashboard:d1', (payload) => payloads.push(payload))
+    latest().emit('message', { data: dataFrame('dashboard:d1', { v: 2 }, 1) })
+    expect(payloads).toEqual([{ v: 1 }, { v: 2 }])
+
+    offError()
+    latest().emit('message', {
+      data: JSON.stringify({ type: 'error', message: '已退订不再收' }),
+    })
+    expect(seenErrors).toHaveLength(1)
   })
 })
