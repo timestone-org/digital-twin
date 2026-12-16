@@ -157,7 +157,10 @@ const fieldLabel = computed(() =>
     <DtNumberInput
       v-else-if="field.type === 'number'"
       :model-value="numberVal"
-      :label="fieldLabel"
+      :label="field.label"
+      :unit="field.unit || undefined"
+      :hint="field.help || undefined"
+      :steppers="false"
       size="sm"
       :range="{
         min: field.min ?? -10000,
@@ -176,13 +179,17 @@ const fieldLabel = computed(() =>
       "
       :model-value="stringVal"
       :label="fieldLabel"
+      :hint="field.help || undefined"
       :options="selectOptions"
       size="sm"
       @update:model-value="emit('update:modelValue', $event)"
     />
 
-    <div v-else-if="field.type === 'color'" class="flex flex-col gap-1">
-      <span class="dt-cfg-field__label">{{ fieldLabel }}</span>
+    <fieldset v-else-if="field.type === 'color'" class="dt-cfg-field__group">
+      <legend class="dt-cfg-field__legend">
+        <span class="dt-cfg-field__label">{{ fieldLabel }}</span>
+        <DtHelpTip v-if="field.help" :label="field.label" :text="field.help" />
+      </legend>
       <div class="flex items-center gap-2">
         <input
           class="dt-cfg-field__color"
@@ -199,7 +206,7 @@ const fieldLabel = computed(() =>
           @update:model-value="emit('update:modelValue', $event)"
         />
       </div>
-    </div>
+    </fieldset>
 
     <EffectSpatialField
       v-else-if="isSpatial"
@@ -213,7 +220,10 @@ const fieldLabel = computed(() =>
       v-else-if="field.type === 'nodeNameList'"
       class="flex flex-col gap-1.5"
     >
-      <span class="dt-cfg-field__label">{{ fieldLabel }}</span>
+      <div class="flex items-center gap-1.5">
+        <span class="dt-cfg-field__label">{{ fieldLabel }}</span>
+        <DtHelpTip v-if="field.help" :label="field.label" :text="field.help" />
+      </div>
       <div v-if="nodeNames.length > 0" class="flex flex-wrap gap-1">
         <DtButton
           v-for="name in nodeNames.slice(0, 24)"
@@ -225,11 +235,29 @@ const fieldLabel = computed(() =>
         >
           {{ name }}
         </DtButton>
+        <span
+          v-if="nodeNames.length > 24"
+          class="self-center text-xs text-text-disabled"
+        >
+          +{{ nodeNames.length - 24 }} 个节点可手动输入添加
+        </span>
       </div>
       <div v-if="nodeList.length > 0" class="flex flex-wrap gap-1">
-        <DtTag v-for="picked in nodeList" :key="picked" size="sm" mono>
-          {{ picked }}
-        </DtTag>
+        <span
+          v-for="picked in nodeList"
+          :key="picked"
+          class="inline-flex items-center gap-0.5"
+        >
+          <DtTag size="sm" mono>{{ picked }}</DtTag>
+          <DtIconButton
+            icon="close"
+            :label="`移除节点 ${picked}`"
+            variant="ghost"
+            intent="neutral"
+            size="sm"
+            @click="toggleNode(picked)"
+          />
+        </span>
       </div>
       <div class="flex items-center gap-1.5">
         <DtInput
@@ -248,8 +276,15 @@ const fieldLabel = computed(() =>
 
     <div v-else-if="field.type === 'list'" class="flex flex-col gap-2">
       <div class="flex items-center justify-between gap-2">
-        <span class="dt-cfg-field__label">
-          {{ fieldLabel }}（{{ listItems.length }} 项）
+        <span class="flex items-center gap-1.5">
+          <span class="dt-cfg-field__label">
+            {{ fieldLabel }}（{{ listItems.length }} 项）
+          </span>
+          <DtHelpTip
+            v-if="field.help"
+            :label="field.label"
+            :text="field.help"
+          />
         </span>
         <DtButton size="sm" variant="soft" icon="plus" @click="addListItem">
           新增项
@@ -290,6 +325,7 @@ const fieldLabel = computed(() =>
       v-else
       :model-value="stringVal"
       :label="fieldLabel"
+      :hint="field.help || undefined"
       :placeholder="field.placeholder || undefined"
       size="sm"
       @update:model-value="emit('update:modelValue', $event)"
@@ -302,6 +338,23 @@ const fieldLabel = computed(() =>
   display: flex;
   flex-direction: column;
   gap: 4px;
+
+  &__group {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    min-width: 0;
+  }
+
+  &__legend {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0;
+  }
 
   &__label {
     color: var(--text-secondary);

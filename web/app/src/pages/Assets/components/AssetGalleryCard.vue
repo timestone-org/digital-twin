@@ -36,7 +36,16 @@ const emit = defineEmits<{ open: []; copy: []; download: [] }>()
         >
           {{ asset.name }}
         </h2>
-        <DtTag class="shrink-0" mono>{{ assetFormat(asset) }}</DtTag>
+        <div class="flex shrink-0 items-center gap-1">
+          <DtTag
+            v-if="asset.kind === 'model' && (asset.effectCount ?? 0) > 0"
+            size="sm"
+            intent="info"
+          >
+            含 {{ asset.effectCount }} 套特效
+          </DtTag>
+          <DtTag mono>{{ assetFormat(asset) }}</DtTag>
+        </div>
       </div>
       <p class="m-0 flex items-center gap-2 text-xs text-text-secondary">
         <span class="shrink-0 tabular-nums">{{

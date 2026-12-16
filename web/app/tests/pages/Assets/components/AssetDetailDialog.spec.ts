@@ -2,8 +2,9 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import type { Asset } from '@/api/assets'
+import type { Asset, ModelEffect } from '@/api/assets'
 import AssetDetailDialog from '@/pages/Assets/components/AssetDetailDialog.vue'
+import AssetEffectList from '@/pages/Assets/components/AssetEffectList.vue'
 
 const confirmAsk = vi.hoisted(() => vi.fn())
 vi.mock('@dt/ui', async () => ({
@@ -82,6 +83,38 @@ describe('AssetDetailDialog 的未存改名', () => {
     expect(input instanceof HTMLInputElement ? input.value : '').toBe(
       '新泵.svg',
     )
+    wrapper.unmount()
+  })
+
+  it('向父级转发模型特效的 createEffect 与 editEffect 切换事件', async () => {
+    const modelAsset: Asset = { ...ASSET, kind: 'model', name: '冷水机.glb' }
+    const wrapper = mount(AssetDetailDialog, {
+      props: {
+        modelValue: true,
+        asset: modelAsset,
+        canManage: true,
+        kindLabel: '三维模型',
+        isRecompressing: false,
+      },
+      global: {
+        stubs: {
+          teleport: true,
+          AssetPreviewStage: true,
+          AssetEffectList: {
+            name: 'AssetEffectList',
+            emits: ['createEffect', 'editEffect', 'preview'],
+            template: '<div data-test="effect-list-stub" />',
+          },
+        },
+      },
+    })
+    await flushPromises()
+    const list = wrapper.findComponent(AssetEffectList)
+    const sampleEffect = { id: 'efx-1', name: '方案A' } as ModelEffect
+    list.vm.$emit('createEffect')
+    list.vm.$emit('editEffect', sampleEffect)
+    expect(wrapper.emitted('createEffect')).toEqual([[]])
+    expect(wrapper.emitted('editEffect')).toEqual([[sampleEffect]])
     wrapper.unmount()
   })
 })

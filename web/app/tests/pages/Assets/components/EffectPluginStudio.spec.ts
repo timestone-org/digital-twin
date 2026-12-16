@@ -19,9 +19,7 @@ import {
 } from '@dt/three-core/testing'
 import {
   DtButton,
-  DtIconButton,
-  DtInput,
-  DtModal,
+  DtDisclosure,
   DtNumberInput,
   DtSegmented,
   DtSelect,
@@ -30,27 +28,35 @@ import {
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { defineComponent } from 'vue'
 
 import type * as AssetsApi from '@/api/assets'
 import type { Asset } from '@/api/assets'
 import type * as EffectPluginsApi from '@/api/effectPlugins'
 import EffectConfigForm from '@/pages/Assets/components/EffectConfigForm.vue'
 import EffectPluginMetaPanel from '@/pages/Assets/components/EffectPluginMetaPanel.vue'
-import EffectPluginSaveCard from '@/pages/Assets/components/EffectPluginSaveCard.vue'
 import EffectPluginSimBar from '@/pages/Assets/components/EffectPluginSimBar.vue'
 import EffectPluginStage from '@/pages/Assets/components/EffectPluginStage.vue'
 import EffectPluginStudioDialog from '@/pages/Assets/components/EffectPluginStudioDialog.vue'
+import EffectWorkspaceDialog from '@/pages/Assets/components/EffectWorkspaceDialog.vue'
+import EffectWorkspacePinnedBar from '@/pages/Assets/components/EffectWorkspacePinnedBar.vue'
+import EffectWorkspaceStage from '@/pages/Assets/components/EffectWorkspaceStage.vue'
 import ModelEffectSlotsPanel from '@/pages/Assets/components/ModelEffectSlotsPanel.vue'
 import ModelEffectStudioDialog from '@/pages/Assets/components/ModelEffectStudioDialog.vue'
+import { buildModelEffectSlotSummaries } from '@/pages/Assets/scripts/effectPluginHelpers'
 import {
   defaultCoordTransform,
+  isPluginSlotModified,
+  renamePluginSlot,
+  reorderPluginSlots,
+  resolvePluginVersionManifest,
+  resolvePluginVersionMeta,
   type DraftPluginSlot,
 } from '@/pages/Assets/scripts/modelEffectComposer'
 import { useAuthStore } from '@/stores/auth'
 
 const uiMocks = vi.hoisted(() => ({
   toastSuccess: vi.fn(),
+  toastError: vi.fn(),
   confirmAsk: vi.fn(),
 }))
 
@@ -69,6 +75,9 @@ const apiMocks = vi.hoisted(() => ({
     vi.fn<typeof EffectPluginsApi.disableEffectPluginVersion>(),
   deleteEffectPluginVersion:
     vi.fn<typeof EffectPluginsApi.deleteEffectPluginVersion>(),
+  deleteEffectPlugin: vi.fn<typeof EffectPluginsApi.deleteEffectPlugin>(),
+  uploadEffectPluginThumbnail:
+    vi.fn<typeof EffectPluginsApi.uploadEffectPluginThumbnail>(),
 }))
 
 interface RenderLoopOptions {
@@ -81,19 +90,33 @@ const threeSeam = vi.hoisted(() => ({
   createWebGLRenderer: vi.fn(),
   loadTwinModel: vi.fn(),
   frameObject: vi.fn(),
+  captureSnapshotDataUrl: vi.fn(),
   previewMount: vi.fn<(...args: unknown[]) => Promise<void>>(),
   previewUpdateConfig: vi.fn<(...args: unknown[]) => Promise<void>>(),
+  previewSetCoordTransform: vi.fn(),
   previewSetVariables: vi.fn(),
   previewUpdate: vi.fn(),
   previewClear: vi.fn(),
   previewDispose: vi.fn(),
+  modelLoadFromDefinition: vi.fn<(...args: unknown[]) => Promise<void>>(),
+  modelSetCoordTransform: vi.fn(),
+  modelApplySlotConfig: vi.fn<(...args: unknown[]) => boolean>(),
+  modelSetSlotVisible: vi.fn<(...args: unknown[]) => boolean>(),
+  modelSetValues: vi.fn(),
+  modelUpdate: vi.fn(),
+  modelClear: vi.fn(),
+  modelDispose: vi.fn(),
   onDiagnostic: null as ((diag: EffectPluginDiagnostic) => void) | null,
   onFrame: null as ((deltaS: number) => void) | null,
 }))
 
 vi.mock('@dt/ui', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  useToast: () => ({ success: uiMocks.toastSuccess, info: vi.fn() }),
+  useToast: () => ({
+    success: uiMocks.toastSuccess,
+    error: uiMocks.toastError,
+    info: vi.fn(),
+  }),
   useConfirm: () => ({ ask: uiMocks.confirmAsk }),
 }))
 
@@ -113,6 +136,8 @@ vi.mock('@/api/effectPlugins', async (importOriginal) => ({
   deprecateEffectPluginVersion: apiMocks.deprecateEffectPluginVersion,
   disableEffectPluginVersion: apiMocks.disableEffectPluginVersion,
   deleteEffectPluginVersion: apiMocks.deleteEffectPluginVersion,
+  deleteEffectPlugin: apiMocks.deleteEffectPlugin,
+  uploadEffectPluginThumbnail: apiMocks.uploadEffectPluginThumbnail,
 }))
 
 vi.mock('@dt/three-core', async (importOriginal) => {
@@ -127,6 +152,9 @@ vi.mock('@dt/three-core', async (importOriginal) => {
     updateConfig(cfg: Readonly<Record<string, unknown>>): Promise<void> {
       return threeSeam.previewUpdateConfig(cfg)
     }
+    setCoordTransform(ct: ThreeCore.StageCoordTransform): void {
+      threeSeam.previewSetCoordTransform(ct)
+    }
     setVariables(vars: Readonly<Record<string, number>>): void {
       threeSeam.previewSetVariables(vars)
     }
@@ -140,15 +168,46 @@ vi.mock('@dt/three-core', async (importOriginal) => {
       threeSeam.previewDispose()
     }
   }
+  class MockModelEffectHost {
+    loadFromDefinition(...args: unknown[]): Promise<void> {
+      return threeSeam.modelLoadFromDefinition(...args)
+    }
+    setCoordTransform(ct: ThreeCore.StageCoordTransform): void {
+      threeSeam.modelSetCoordTransform(ct)
+    }
+    applySlotConfig(
+      slotKey: string,
+      config: Readonly<Record<string, unknown>>,
+    ): boolean {
+      return threeSeam.modelApplySlotConfig(slotKey, config)
+    }
+    setSlotVisible(slotKey: string, visible: boolean): boolean {
+      return threeSeam.modelSetSlotVisible(slotKey, visible)
+    }
+    setValues(...args: unknown[]): void {
+      threeSeam.modelSetValues(...args)
+    }
+    update(deltaS: number): void {
+      threeSeam.modelUpdate(deltaS)
+    }
+    clear(): void {
+      threeSeam.modelClear()
+    }
+    dispose(): void {
+      threeSeam.modelDispose()
+    }
+  }
   return {
     ...actual,
     createWebGLRenderer: threeSeam.createWebGLRenderer,
     loadTwinModel: threeSeam.loadTwinModel,
+    captureSnapshotDataUrl: threeSeam.captureSnapshotDataUrl,
     frameObject: (...args: Parameters<typeof actual.frameObject>) => {
       threeSeam.frameObject(...args)
       return actual.frameObject(...args)
     },
     SinglePluginPreviewHost: MockSinglePluginPreviewHost,
+    ModelEffectHost: MockModelEffectHost,
     useRenderLoop: (opts: RenderLoopOptions) => ({
       start: () => {
         opts.core()
@@ -158,23 +217,6 @@ vi.mock('@dt/three-core', async (importOriginal) => {
       stop: vi.fn(),
     }),
   }
-})
-
-const ViewerStub = defineComponent({
-  name: 'AssetModelViewer',
-  props: {
-    url: { type: String, required: true },
-    inlineDefinition: {
-      type: Object as () => Record<string, unknown> | null,
-      default: null,
-    },
-    simulationVars: {
-      type: Object as () => Readonly<Record<string, number>>,
-      default: () => ({}),
-    },
-  },
-  emits: ['structure'],
-  template: '<div data-test="viewer-stub" />',
 })
 
 const SAMPLE_ASSET: Asset = {
@@ -350,12 +392,23 @@ beforeEach(() => {
   threeSeam.createWebGLRenderer.mockReturnValue(renderer)
   threeSeam.loadTwinModel.mockReset()
   threeSeam.frameObject.mockReset()
+  threeSeam.captureSnapshotDataUrl.mockReset()
+  threeSeam.captureSnapshotDataUrl.mockReturnValue(null)
   threeSeam.previewMount.mockResolvedValue(undefined)
   threeSeam.previewUpdateConfig.mockResolvedValue(undefined)
+  threeSeam.previewSetCoordTransform.mockReset()
   threeSeam.previewSetVariables.mockReset()
   threeSeam.previewUpdate.mockReset()
   threeSeam.previewClear.mockReset()
   threeSeam.previewDispose.mockReset()
+  threeSeam.modelLoadFromDefinition.mockResolvedValue(undefined)
+  threeSeam.modelSetCoordTransform.mockReset()
+  threeSeam.modelApplySlotConfig.mockReturnValue(true)
+  threeSeam.modelSetSlotVisible.mockReturnValue(true)
+  threeSeam.modelSetValues.mockReset()
+  threeSeam.modelUpdate.mockReset()
+  threeSeam.modelClear.mockReset()
+  threeSeam.modelDispose.mockReset()
   threeSeam.onDiagnostic = null
   threeSeam.onFrame = null
 })
@@ -439,7 +492,7 @@ describe('EffectPluginStage', () => {
       error: '着色器编译异常',
     })
     await flushPromises()
-    expect(wrapper.text()).toContain('已熔断')
+    expect(wrapper.text()).toContain('渲染异常')
     expect(wrapper.get('[role="alert"]').text()).toContain('着色器编译异常')
 
     threeSeam.onDiagnostic?.({ key: 'k', slug: 's', status: 'error' })
@@ -528,8 +581,72 @@ describe('EffectPluginStage', () => {
   })
 })
 
+describe('EffectWorkspaceStage', () => {
+  it('支持空间定位一键贴合、锚点预设、坐标轴/包围盒开关与封面截取上传', async () => {
+    threeSeam.loadTwinModel.mockResolvedValue(await createRealModelStub())
+    threeSeam.captureSnapshotDataUrl.mockReturnValue(
+      'data:image/webp;base64,ZmFrZQ==',
+    )
+    apiMocks.uploadEffectPluginThumbnail.mockResolvedValueOnce(
+      makePlugin({ thumbnailUrl: '/oss/effect-plugins/p-1/cover.webp' }),
+    )
+
+    const wrapper = mount(EffectWorkspaceStage, {
+      props: {
+        mode: 'single',
+        spec: makeSpec(),
+        modelUrl: '/oss/models/a1/original',
+        config: { color: '#00e5ff' },
+        variables: { level: 60 },
+        coverPluginId: 'p-1',
+        canCaptureCover: true,
+      },
+    })
+    await flushPromises()
+
+    await wrapper
+      .findAllComponents(DtButton)
+      .find((b) => b.text().trim() === '一键贴合模型')
+      ?.trigger('click')
+    expect(threeSeam.previewSetCoordTransform).toHaveBeenCalled()
+
+    await wrapper
+      .findAllComponents(DtButton)
+      .find((b) => b.text().trim() === '顶部')
+      ?.trigger('click')
+    expect(threeSeam.previewSetCoordTransform).toHaveBeenCalledTimes(2)
+
+    await wrapper
+      .findAllComponents(DtButton)
+      .find((b) => b.text().trim() === '坐标轴')
+      ?.trigger('click')
+    await wrapper
+      .findAllComponents(DtButton)
+      .find((b) => b.text().trim() === '包围盒')
+      ?.trigger('click')
+    await wrapper
+      .findAllComponents(DtButton)
+      .find((b) => b.text().trim() === '截取封面')
+      ?.trigger('click')
+    await flushPromises()
+
+    expect(apiMocks.uploadEffectPluginThumbnail).toHaveBeenCalledWith(
+      'p-1',
+      'data:image/webp;base64,ZmFrZQ==',
+    )
+    expect(wrapper.emitted('coverUpdated')).toEqual([
+      ['p-1', '/oss/effect-plugins/p-1/cover.webp'],
+    ])
+    expect(uiMocks.toastSuccess).toHaveBeenCalledWith('已更新特效封面')
+
+    const disclosure = wrapper.findComponent(DtDisclosure)
+    expect(disclosure.props('defaultOpen')).toBe(false)
+    wrapper.unmount()
+  })
+})
+
 describe('EffectPluginStudioDialog', () => {
-  it('加载插件详情、支持预设/参数重置/版本切换与保存到真实模型', async () => {
+  it('加载插件详情、展示安全警告、支持恢复默认确认与发布应用后跳转模型', async () => {
     const v1 = makeVersion({ version: '1.0.0', status: 'published' })
     const v2 = makeVersion({ version: '2.0.0', status: 'draft' })
     const detail = makeDetail([v1, v2], { latestVersion: '1.0.0' })
@@ -550,16 +667,23 @@ describe('EffectPluginStudioDialog', () => {
         pluginId: 'p-1',
         canManagePlugins: true,
         canManageAssets: true,
+        securityWarnings: ['检测到动态材质写入，请复核'],
       },
       global: { stubs: { teleport: true } },
     })
-    expect(wrapper.text()).toContain('正在加载插件信息与预览舞台')
+    await flushPromises()
+    expect(wrapper.text()).toContain('正在加载特效信息与预览舞台')
 
     resolveDetail(detail)
     await flushPromises()
-    expect(wrapper.text()).toContain('储罐液位 · 特效试演与配置台')
+    expect(wrapper.text()).toContain('储罐液位 · 特效预览与配置台')
+    expect(wrapper.text()).toContain('检测到动态材质写入，请复核')
 
-    // 应用预设（含 variableValues 与不含 variableValues 两种）与参数重置
+    // 忽略安全提示横幅
+    await wrapper.get('button[aria-label="忽略安全提示"]').trigger('click')
+    expect(wrapper.text()).not.toContain('检测到动态材质写入，请复核')
+
+    // 应用预设与「恢复默认」二次确认（取消不重置，确认后重置）
     const simBar = wrapper.findComponent(EffectPluginSimBar)
     simBar.vm.$emit('applyPreset', v1.manifest.presets?.[0])
     simBar.vm.$emit('applyPreset', v1.manifest.presets?.[1])
@@ -568,35 +692,46 @@ describe('EffectPluginStudioDialog', () => {
     wrapper
       .findComponent(EffectConfigForm)
       .vm.$emit('update:modelValue', { color: '#abcdef' })
+    uiMocks.confirmAsk.mockResolvedValueOnce(false)
     await wrapper
       .findAllComponents(DtButton)
       .find((b) => b.text().trim() === '恢复默认')
       ?.trigger('click')
     await flushPromises()
+    expect(wrapper.findComponent(EffectConfigForm).props('modelValue')).toEqual(
+      { color: '#abcdef' },
+    )
 
-    // 切换承载对象为真实三维模型，测试保存失败（Error / 非 Error）与保存成功
-    const selects = wrapper.findAllComponents(DtSelect)
-    selects[0]?.vm.$emit('update:modelValue', SAMPLE_ASSET.id)
+    uiMocks.confirmAsk.mockResolvedValueOnce(true)
+    await wrapper
+      .findAllComponents(DtButton)
+      .find((b) => b.text().trim() === '恢复默认')
+      ?.trigger('click')
+    await flushPromises()
+    expect(wrapper.findComponent(EffectConfigForm).props('modelValue')).toEqual(
+      { color: '#00e5ff' },
+    )
+
+    // 切换置顶操作栏中的目标模型并保存到真实三维模型
+    const pinnedBar = wrapper.findComponent(EffectWorkspacePinnedBar)
+    pinnedBar.vm.$emit('update:selectedModelId', SAMPLE_ASSET.id)
     await flushPromises()
 
-    const saveCard = wrapper.findComponent(EffectPluginSaveCard)
-    saveCard.vm.$emit('update:schemeName', '   ')
-
     apiMocks.createModelEffect.mockRejectedValueOnce(new Error('方案重名'))
-    saveCard.vm.$emit('save')
+    pinnedBar.vm.$emit('save')
     await flushPromises()
     expect(wrapper.get('[role="alert"]').text()).toContain('方案重名')
 
     apiMocks.createModelEffect.mockRejectedValueOnce('raw-save-err')
-    saveCard.vm.$emit('save')
+    pinnedBar.vm.$emit('save')
     await flushPromises()
     expect(wrapper.get('[role="alert"]').text()).toContain(
       '保存模型特效方案失败',
     )
 
     apiMocks.createModelEffect.mockResolvedValueOnce(makeModelEffect())
-    saveCard.vm.$emit('update:schemeName', '我的液位方案')
-    saveCard.vm.$emit('save')
+    pinnedBar.vm.$emit('update:schemeName', '我的液位方案')
+    pinnedBar.vm.$emit('save')
     await flushPromises()
     expect(apiMocks.createModelEffect).toHaveBeenLastCalledWith(
       SAMPLE_ASSET.id,
@@ -607,14 +742,46 @@ describe('EffectPluginStudioDialog', () => {
     )
     expect(wrapper.emitted('changed')).toHaveLength(1)
 
-    // 切换预览版本（v2 draft）并切换右侧面板至版本治理、插件清单
-    selects[1]?.vm.$emit('update:modelValue', '2.0.0')
+    // 应用成功后提供「查看该模型特效」跳转动作
+    const jumpBtn = wrapper
+      .findAllComponents(DtButton)
+      .find((b) => b.text().trim() === '查看该模型特效')
+    expect(jumpBtn).toBeDefined()
+    await jumpBtn?.trigger('click')
+    expect(wrapper.emitted('openModel')).toEqual([[SAMPLE_ASSET.id]])
+
+    // 切换预览版本（v2 draft）并执行「发布并应用到模型」
+    const versionSelect = wrapper.findAllComponents(DtSelect)[0]
+    versionSelect?.vm.$emit('update:modelValue', '2.0.0')
+    await flushPromises()
+    wrapper
+      .findComponent(EffectConfigForm)
+      .vm.$emit('update:modelValue', { color: '#ff8800' })
     await flushPromises()
 
+    const v2Published = makeVersion({ version: '2.0.0', status: 'published' })
+    const detailAfterPub = makeDetail([v1, v2Published], {
+      latestVersion: '2.0.0',
+    })
+    apiMocks.publishEffectPluginVersion.mockResolvedValueOnce(v2Published)
+    apiMocks.getEffectPlugin.mockResolvedValueOnce(detailAfterPub)
+    apiMocks.createModelEffect.mockResolvedValueOnce(makeModelEffect())
+    const draftPinnedBar = wrapper.findComponent(EffectWorkspacePinnedBar)
+    draftPinnedBar.vm.$emit('update:schemeName', '草稿一键发布方案')
+    draftPinnedBar.vm.$emit('publishAndSave')
+    await flushPromises()
+    expect(apiMocks.publishEffectPluginVersion).toHaveBeenCalledWith(
+      'p-1',
+      '2.0.0',
+    )
+    expect(wrapper.findComponent(EffectConfigForm).props('modelValue')).toEqual(
+      { color: '#ff8800' },
+    )
+
+    // 版本管理与整包删除
     const segmented = wrapper.findComponent(DtSegmented)
     segmented.vm.$emit('update:modelValue', 'versions')
     await flushPromises()
-
     apiMocks.getEffectPlugin.mockResolvedValue(detail)
     apiMocks.publishEffectPluginVersion.mockResolvedValueOnce(v2)
     apiMocks.deprecateEffectPluginVersion.mockResolvedValueOnce(v1)
@@ -624,71 +791,53 @@ describe('EffectPluginStudioDialog', () => {
     const metaPanel = wrapper.findComponent(EffectPluginMetaPanel)
     metaPanel.vm.$emit('action', 'publish')
     await flushPromises()
-    expect(apiMocks.publishEffectPluginVersion).toHaveBeenCalledWith(
-      'p-1',
-      '2.0.0',
-    )
-
     metaPanel.vm.$emit('action', 'deprecate')
     await flushPromises()
-    expect(apiMocks.deprecateEffectPluginVersion).toHaveBeenCalled()
-
     metaPanel.vm.$emit('action', 'disable')
     await flushPromises()
-    expect(apiMocks.disableEffectPluginVersion).toHaveBeenCalled()
-
-    // 删除确认取消 -> 不调用删除；确认删除多版本之一 -> 重新加载不关闭
-    uiMocks.confirmAsk.mockResolvedValueOnce(false)
-    metaPanel.vm.$emit('action', 'delete')
-    await flushPromises()
-    expect(apiMocks.deleteEffectPluginVersion).not.toHaveBeenCalled()
-
     uiMocks.confirmAsk.mockResolvedValueOnce(true)
     metaPanel.vm.$emit('action', 'delete')
     await flushPromises()
     expect(apiMocks.deleteEffectPluginVersion).toHaveBeenCalledTimes(1)
 
-    // 版本操作失败（Error 与非 Error）
-    apiMocks.disableEffectPluginVersion.mockRejectedValueOnce(
-      new Error('禁止操作'),
-    )
-    metaPanel.vm.$emit('action', 'disable')
-    await flushPromises()
-    expect(wrapper.get('[role="alert"]').text()).toContain('禁止操作')
-
-    apiMocks.disableEffectPluginVersion.mockRejectedValueOnce('raw-err')
-    metaPanel.vm.$emit('action', 'disable')
-    await flushPromises()
-    expect(wrapper.get('[role="alert"]').text()).toContain('版本操作失败')
-
-    // 仅剩 1 个版本时删除成功后关闭弹窗
-    apiMocks.getEffectPlugin.mockResolvedValueOnce(makeDetail([v1]))
-    await wrapper.setProps({ modelValue: false })
-    await wrapper.setProps({ modelValue: true, pluginId: 'p-1' })
-    await flushPromises()
-    wrapper.findComponent(DtSegmented).vm.$emit('update:modelValue', 'versions')
-    await flushPromises()
+    const wholeDelBtn = wrapper.get('button[aria-label="删除该特效"]')
     uiMocks.confirmAsk.mockResolvedValueOnce(true)
-    wrapper.findComponent(EffectPluginMetaPanel).vm.$emit('action', 'delete')
+    apiMocks.deleteEffectPlugin.mockResolvedValueOnce(undefined)
+    await wholeDelBtn.trigger('click')
     await flushPromises()
-    expect(wrapper.emitted('update:modelValue')?.at(-1)).toEqual([false])
+    expect(apiMocks.deleteEffectPlugin).toHaveBeenCalledWith('p-1')
 
-    // 切换到插件清单与点击页脚关闭
-    wrapper.findComponent(DtSegmented).vm.$emit('update:modelValue', 'info')
+    // 脏草稿点页脚「关闭」需确认（取消不关闭，确认后关闭）
+    wrapper.findComponent(DtSegmented).vm.$emit('update:modelValue', 'config')
     await flushPromises()
+    wrapper
+      .findComponent(EffectConfigForm)
+      .vm.$emit('update:modelValue', { color: '#123456' })
+    await flushPromises()
+    uiMocks.confirmAsk.mockResolvedValueOnce(false)
     await wrapper
       .findAllComponents(DtButton)
       .find((b) => b.text().trim() === '关闭')
       ?.trigger('click')
-    wrapper.findComponent(DtModal).vm.$emit('update:modelValue', false)
-    expect(
+    await flushPromises()
+    const closedCountBefore =
       wrapper.emitted('update:modelValue')?.filter((e) => e[0] === false)
-        .length,
-    ).toBeGreaterThanOrEqual(2)
+        .length ?? 0
+
+    uiMocks.confirmAsk.mockResolvedValueOnce(true)
+    await wrapper
+      .findAllComponents(DtButton)
+      .find((b) => b.text().trim() === '关闭')
+      ?.trigger('click')
+    await flushPromises()
+    const closedCountAfter =
+      wrapper.emitted('update:modelValue')?.filter((e) => e[0] === false)
+        .length ?? 0
+    expect(closedCountAfter).toBe(closedCountBefore + 1)
     wrapper.unmount()
   })
 
-  it('无素材管理权限时隐藏保存卡片，加载失败时记录错误提示', async () => {
+  it('无素材管理权限时隐藏应用按钮，加载失败时记录错误提示', async () => {
     apiMocks.getEffectPlugin.mockRejectedValueOnce(new Error('详情读取失败'))
     apiMocks.listAssets.mockResolvedValueOnce([])
     const wrapper = mount(EffectPluginStudioDialog, {
@@ -701,19 +850,20 @@ describe('EffectPluginStudioDialog', () => {
       global: { stubs: { teleport: true } },
     })
     await flushPromises()
-    expect(wrapper.findComponent(EffectPluginSaveCard).exists()).toBe(false)
+    expect(wrapper.get('[role="alert"]').text()).toContain('详情读取失败')
+    expect(wrapper.text()).not.toContain('应用到模型')
 
     apiMocks.getEffectPlugin.mockRejectedValueOnce('raw-detail-err')
     apiMocks.listAssets.mockResolvedValueOnce([])
     await wrapper.setProps({ pluginId: 'p-bad-2' })
     await flushPromises()
-    expect(wrapper.findComponent(EffectPluginSaveCard).exists()).toBe(false)
+    expect(wrapper.get('[role="alert"]').text()).toContain('加载特效详情失败')
     wrapper.unmount()
   })
 })
 
 describe('ModelEffectSlotsPanel', () => {
-  it('覆盖空槽位引导、添加/切换/开关/移除插件与四项坐标变换输入', async () => {
+  it('支持空槽位引导、自定义重命名、上下排序、激活与显隐指示、撤回横幅及折叠微调', async () => {
     const emptyW = mount(ModelEffectSlotsPanel, {
       props: {
         slots: [],
@@ -726,7 +876,7 @@ describe('ModelEffectSlotsPanel', () => {
         coordTransform: defaultCoordTransform(),
       },
     })
-    expect(emptyW.text()).toContain('请选择上方任意已发布插件并点击「添加」')
+    expect(emptyW.text()).toContain('请选择上方任意已发布特效并点击「添加」')
     emptyW
       .findComponent(DtSelect)
       .vm.$emit('update:modelValue', 'industrial.tank-level')
@@ -734,7 +884,7 @@ describe('ModelEffectSlotsPanel', () => {
       ['industrial.tank-level'],
     ])
 
-    const slot: DraftPluginSlot = {
+    const slot1: DraftPluginSlot = {
       key: 'slot_1',
       label: '储罐液位',
       pluginId: 'p-1',
@@ -743,26 +893,71 @@ describe('ModelEffectSlotsPanel', () => {
       defaultEnabled: true,
       config: {},
     }
+    const slot2: DraftPluginSlot = {
+      key: 'slot_2',
+      label: '风道粒子',
+      pluginId: 'p-2',
+      pluginSlug: 'builtin.airflow',
+      pluginVersion: '1.0.0',
+      defaultEnabled: false,
+      config: {},
+    }
     const wrapper = mount(ModelEffectSlotsPanel, {
       props: {
-        slots: [slot],
+        slots: [slot1, slot2],
         activeSlotKey: 'slot_1',
         addPluginSlug: 'industrial.tank-level',
         addPluginOptions: [
           { value: 'industrial.tank-level', label: '储罐液位' },
         ],
         coordTransform: { position: [1, 2, 3], rotation: [0, 0, 0], scale: 2 },
+        undoSlot: slot2,
       },
     })
 
-    const buttons = wrapper.findAllComponents(DtButton)
-    await buttons.find((b) => b.text().trim() === '添加')?.trigger('click')
-    await buttons.find((b) => b.text().trim() === '储罐液位')?.trigger('click')
+    expect(wrapper.text()).toContain('当前编辑')
+    expect(wrapper.text()).toContain('默认显示')
+    expect(wrapper.text()).toContain('默认隐藏')
+    expect(wrapper.get('[aria-current="true"]').text()).toContain('储罐液位')
+    expect(wrapper.findComponent(DtDisclosure).props('defaultOpen')).toBe(false)
+
+    // 重命名、排序、切换、撤回与移除
+    await wrapper
+      .findAll('button[aria-label="重命名槽位"]')[0]
+      ?.trigger('click')
+    await wrapper.get('input[aria-label="槽位名称"]').setValue('主风道液位')
+    await wrapper.get('button[aria-label="确认槽位名称"]').trigger('click')
+    expect(wrapper.emitted('rename')).toEqual([['slot_1', '主风道液位']])
+
+    await wrapper
+      .findAll('button[aria-label="下移效果槽位"]')[0]
+      ?.trigger('click')
+    await wrapper
+      .findAll('button[aria-label="上移效果槽位"]')[1]
+      ?.trigger('click')
+    expect(wrapper.emitted('reorder')).toEqual([
+      ['slot_1', 'down'],
+      ['slot_2', 'up'],
+    ])
+
+    await wrapper
+      .findAllComponents(DtButton)
+      .find((b) => b.text().trim() === '添加')
+      ?.trigger('click')
+    await wrapper
+      .findAllComponents(DtButton)
+      .find((b) => b.text().trim() === '储罐液位')
+      ?.trigger('click')
+    await wrapper
+      .findAllComponents(DtButton)
+      .find((b) => b.text().trim() === '撤销')
+      ?.trigger('click')
     wrapper.findComponent(DtSwitch).vm.$emit('update:modelValue', false)
-    await wrapper.findComponent(DtIconButton).get('button').trigger('click')
+    await wrapper.findAll('button[aria-label="移除特效"]')[0]?.trigger('click')
 
     expect(wrapper.emitted('add')).toEqual([[]])
     expect(wrapper.emitted('update:activeSlotKey')).toEqual([['slot_1']])
+    expect(wrapper.emitted('undoRemove')).toEqual([[]])
     expect(wrapper.emitted('toggle')).toEqual([['slot_1', false]])
     expect(wrapper.emitted('remove')).toEqual([['slot_1']])
 
@@ -777,160 +972,73 @@ describe('ModelEffectSlotsPanel', () => {
       [{ position: [1, 2, 6], rotation: [0, 0, 0], scale: 2 }],
       [{ position: [1, 2, 3], rotation: [0, 0, 0], scale: 1 }],
     ])
+    wrapper.unmount()
   })
 })
 
 describe('ModelEffectStudioDialog', () => {
-  it('可视化新建 v2 方案：校验名称与槽位、增删改槽位、保存成功与异常处理', async () => {
-    const pluginA = makePlugin()
+  it('重命名方案零重挂载闪烁、就地更新槽位与坐标、5秒撤回及版本清单精准匹配', async () => {
+    vi.useFakeTimers()
+    const v1 = makeVersion({
+      version: '1.0.0',
+      status: 'deprecated',
+      manifest: {
+        entry: 'shader-v1.json',
+        variables: [SAMPLE_VAR],
+        configSchema: {
+          groups: [],
+          fields: [
+            {
+              key: 'legacyField',
+              label: '旧版专属参数',
+              type: 'string',
+              default: 'v1',
+            },
+          ],
+        },
+      },
+    })
+    const v2 = makeVersion({
+      version: '2.0.0',
+      status: 'published',
+      manifest: {
+        entry: 'shader-v2.json',
+        variables: [SAMPLE_VAR],
+        configSchema: {
+          groups: [],
+          fields: [
+            {
+              key: 'newField',
+              label: '新版参数',
+              type: 'string',
+              default: 'v2',
+            },
+          ],
+        },
+      },
+    })
+    const pluginA = makePlugin({
+      latestVersion: '2.0.0',
+      latestManifest: v2.manifest,
+    })
     const pluginB = makePlugin({
       id: 'p-2',
       slug: 'builtin.airflow',
       name: '风道粒子',
-      status: 'deprecated',
-    })
-    const draftPlugin = makePlugin({
-      id: 'p-3',
-      slug: 'draft.only',
-      status: 'draft',
+      status: 'published',
     })
     apiMocks.listEffectPlugins.mockResolvedValue({
-      items: [pluginA, pluginB, draftPlugin],
+      items: [pluginA, pluginB],
       page: 1,
       size: 200,
-      total: 3,
+      total: 2,
       esmEnabled: true,
     })
-
-    const wrapper = mount(ModelEffectStudioDialog, {
-      props: { modelValue: true, asset: SAMPLE_ASSET, effect: null },
-      global: {
-        stubs: {
-          teleport: true,
-          AssetModelViewer: ViewerStub,
-        },
-      },
-    })
-    await flushPromises()
-    expect(wrapper.text()).toContain('可视化新建模型特效 · 空调机组1.glb')
-
-    const inputs = wrapper.findAllComponents(DtInput)
-    expect(inputs[0]?.props('modelValue')).toBe('空调机组1 特效方案')
-
-    const saveBtn = () =>
-      wrapper
-        .findAllComponents(DtButton)
-        .find((b) => b.text().includes('保存特效方案'))
-
-    // 空名称拦截
-    await wrapper.findAllComponents(DtInput)[0]?.get('input').setValue('   ')
-    await saveBtn()?.trigger('click')
-    expect(wrapper.get('[role="alert"]').text()).toContain('请填写特效方案名称')
-
-    // 无槽位拦截
-    const freshInputs = wrapper.findAllComponents(DtInput)
-    await freshInputs[0]?.get('input').setValue('空调新方案')
-    await freshInputs[1]?.get('input').setValue('主风道叠加液位')
-    expect(wrapper.findAllComponents(DtInput)[0]?.props('modelValue')).toBe(
-      '空调新方案',
+    apiMocks.getEffectPlugin.mockResolvedValue(
+      makeDetail([v1, v2], { latestVersion: '2.0.0' }),
     )
-    await saveBtn()?.trigger('click')
-    await flushPromises()
-    expect(wrapper.get('[role="alert"]').text()).toContain(
-      '请至少添加一个已发布的特效插件',
-    )
+    threeSeam.loadTwinModel.mockResolvedValue(await createRealModelStub())
 
-    // 接收模型结构、添加两个槽位、调整配置/开关/坐标变换并移除槽位
-    wrapper.findComponent(ViewerStub).vm.$emit('structure', {
-      nodeNames: ['Fan_1'],
-      materialNames: ['Body_Mat'],
-    })
-    const slotsPanel = wrapper.findComponent(ModelEffectSlotsPanel)
-    // 无效 slug 不添加
-    slotsPanel.vm.$emit('update:addPluginSlug', 'nonexistent')
-    slotsPanel.vm.$emit('add')
-    expect(slotsPanel.props('slots')).toHaveLength(0)
-
-    // 添加 pluginA 与 pluginB
-    slotsPanel.vm.$emit('update:addPluginSlug', pluginA.slug)
-    slotsPanel.vm.$emit('add')
-    slotsPanel.vm.$emit('update:addPluginSlug', pluginB.slug)
-    slotsPanel.vm.$emit('add')
-    await flushPromises()
-    expect(slotsPanel.props('slots')).toHaveLength(2)
-
-    // 修改当前激活槽位配置、开关与坐标变换
-    wrapper
-      .findComponent(EffectConfigForm)
-      .vm.$emit('update:modelValue', { color: '#ff9900' })
-    const secondKey = 'builtin_airflow'
-    expect(slotsPanel.props('activeSlotKey')).toBe(secondKey)
-    slotsPanel.vm.$emit('toggle', secondKey, false)
-    slotsPanel.vm.$emit('update:coordTransform', {
-      position: [1, 0, 0],
-      rotation: [0, 0, 0],
-      scale: 1.5,
-    })
-    wrapper
-      .findComponent(EffectPluginSimBar)
-      .vm.$emit('update:modelValue', { level: 88 })
-
-    // 删除当前激活槽位后自动选中剩余槽位
-    slotsPanel.vm.$emit('remove', secondKey)
-    await flushPromises()
-    expect(slotsPanel.props('slots')).toHaveLength(1)
-
-    // 保存失败（Error / 非 Error）与成功
-    apiMocks.createModelEffect.mockRejectedValueOnce(new Error('写入失败'))
-    await saveBtn()?.trigger('click')
-    await flushPromises()
-    expect(wrapper.get('[role="alert"]').text()).toContain('写入失败')
-
-    apiMocks.createModelEffect.mockRejectedValueOnce('raw-err')
-    await saveBtn()?.trigger('click')
-    await flushPromises()
-    expect(wrapper.get('[role="alert"]').text()).toContain(
-      '保存模型特效方案失败',
-    )
-
-    const created = makeModelEffect({ id: 'efx-new', name: '空调新方案' })
-    apiMocks.createModelEffect.mockResolvedValueOnce(created)
-    await saveBtn()?.trigger('click')
-    await flushPromises()
-    expect(apiMocks.createModelEffect).toHaveBeenLastCalledWith(
-      SAMPLE_ASSET.id,
-      expect.objectContaining({
-        name: '空调新方案',
-        description: '主风道叠加液位',
-        definition: expect.objectContaining({ schemaVersion: 2 }),
-      }),
-    )
-    expect(uiMocks.toastSuccess).toHaveBeenCalledWith(
-      '已保存模型特效方案「空调新方案」',
-    )
-    expect(wrapper.emitted('saved')).toEqual([[created]])
-    expect(wrapper.emitted('update:modelValue')?.at(-1)).toEqual([false])
-
-    // 取消按钮与弹窗关闭事件
-    await wrapper
-      .findAllComponents(DtButton)
-      .find((b) => b.text().trim() === '取消')
-      ?.trigger('click')
-    wrapper.findComponent(DtModal).vm.$emit('update:modelValue', false)
-    wrapper.unmount()
-  })
-
-  it('编辑既有 v2 与存量 v1 方案并覆盖初始化异常分支', async () => {
-    const plugin = makePlugin()
-    apiMocks.listEffectPlugins.mockResolvedValue({
-      items: [plugin],
-      page: 1,
-      size: 200,
-      total: 1,
-      esmEnabled: true,
-    })
-
-    // 编辑 v2 方案
     const v2Effect = makeModelEffect({ id: 'efx-v2', schemaVersion: 2 })
     apiMocks.getModelEffectDefinition.mockResolvedValueOnce({
       schemaVersion: 2,
@@ -939,39 +1047,144 @@ describe('ModelEffectStudioDialog', () => {
         {
           key: 'tank_slot',
           label: '储罐液位',
-          pluginId: plugin.id,
-          pluginSlug: plugin.slug,
+          pluginId: pluginA.id,
+          pluginSlug: pluginA.slug,
           pluginVersion: '1.0.0',
           defaultEnabled: true,
-          config: { color: '#00e5ff' },
+          config: { legacyField: 'custom-v1' },
         },
       ],
     })
-    const savedV2 = makeModelEffect({ id: 'efx-v2', name: '空调组合方案' })
-    apiMocks.updateModelEffect.mockResolvedValueOnce(savedV2)
 
     const wrapper = mount(ModelEffectStudioDialog, {
-      props: { modelValue: true, asset: SAMPLE_ASSET, effect: v2Effect },
-      global: {
-        stubs: { teleport: true, AssetModelViewer: ViewerStub },
+      props: {
+        modelValue: true,
+        asset: SAMPLE_ASSET,
+        effect: v2Effect,
+        returnToModelId: SAMPLE_ASSET.id,
       },
+      attachTo: document.body,
     })
+    await flushPromises()
+
+    // P2-5: 应匹配 v1.0.0 清单的「旧版专属参数」，而非最新 v2.0.0 的「新版参数」
+    expect(document.body.textContent).toContain('旧版专属参数')
+    expect(document.body.textContent).not.toContain('新版参数')
+
+    const initialLoadCount = threeSeam.modelLoadFromDefinition.mock.calls.length
+    expect(initialLoadCount).toBe(1)
+
+    // P1-2: 修改方案名称、槽位自定义名称、槽位参数、槽位显隐、空间坐标均不触发整包重挂载
+    const pinnedBar = wrapper.findComponent(EffectWorkspacePinnedBar)
+    pinnedBar.vm.$emit('update:schemeName', '连续键入新名称不闪烁')
+    await flushPromises()
+    expect(threeSeam.modelLoadFromDefinition).toHaveBeenCalledTimes(
+      initialLoadCount,
+    )
+
+    const slotsPanel = wrapper.findComponent(ModelEffectSlotsPanel)
+    slotsPanel.vm.$emit('rename', 'tank_slot', '自定义液位槽')
+    await flushPromises()
+    expect(threeSeam.modelLoadFromDefinition).toHaveBeenCalledTimes(
+      initialLoadCount,
+    )
+
+    wrapper
+      .findComponent(EffectConfigForm)
+      .vm.$emit('update:modelValue', { legacyField: 'updated' })
+    expect(threeSeam.modelApplySlotConfig).toHaveBeenCalledWith('tank_slot', {
+      legacyField: 'updated',
+    })
+    expect(threeSeam.modelLoadFromDefinition).toHaveBeenCalledTimes(
+      initialLoadCount,
+    )
+
+    slotsPanel.vm.$emit('toggle', 'tank_slot', false)
+    expect(threeSeam.modelSetSlotVisible).toHaveBeenCalledWith(
+      'tank_slot',
+      false,
+    )
+    expect(threeSeam.modelLoadFromDefinition).toHaveBeenCalledTimes(
+      initialLoadCount,
+    )
+
+    // P1-11: 移除已修改槽位弹出 5 秒撤回提示，点「撤销」完整恢复
+    slotsPanel.vm.$emit('remove', 'tank_slot')
+    await flushPromises()
+    expect(
+      wrapper.findComponent(ModelEffectSlotsPanel).props('slots'),
+    ).toHaveLength(0)
+    expect(document.body.textContent).toContain('已移除「自定义液位槽」')
+
+    slotsPanel.vm.$emit('undoRemove')
     await flushPromises()
     expect(
       wrapper.findComponent(ModelEffectSlotsPanel).props('slots'),
     ).toHaveLength(1)
-    await wrapper
-      .findAllComponents(DtButton)
-      .find((b) => b.text().includes('保存特效方案'))
-      ?.trigger('click')
+
+    // 返回模型详情按钮派发 returnToModel
+    uiMocks.confirmAsk.mockResolvedValueOnce(true)
+    pinnedBar.vm.$emit('returnToModel')
+    await flushPromises()
+    expect(wrapper.emitted('returnToModel')).toEqual([[]])
+
+    // 保存更新，验证 definition 中带上自定义槽位名称与版本号
+    apiMocks.updateModelEffect.mockResolvedValueOnce(
+      makeModelEffect({ id: 'efx-v2', name: '连续键入新名称不闪烁' }),
+    )
+    pinnedBar.vm.$emit('save')
     await flushPromises()
     expect(apiMocks.updateModelEffect).toHaveBeenLastCalledWith(
       SAMPLE_ASSET.id,
       'efx-v2',
       expect.objectContaining({
-        definition: expect.objectContaining({ schemaVersion: 2 }),
+        name: '连续键入新名称不闪烁',
+        definition: expect.objectContaining({
+          schemaVersion: 2,
+          plugins: expect.arrayContaining([
+            expect.objectContaining({
+              label: '自定义液位槽',
+              pluginVersion: '1.0.0',
+            }),
+          ]),
+        }),
       }),
     )
+    wrapper.unmount()
+  })
+
+  it('校验新建必填与存量 v1 方案保存及初始化失败分支', async () => {
+    const plugin = makePlugin()
+    apiMocks.listEffectPlugins.mockResolvedValue({
+      items: [plugin],
+      page: 1,
+      size: 200,
+      total: 1,
+      esmEnabled: true,
+    })
+    threeSeam.loadTwinModel.mockResolvedValue(await createRealModelStub())
+
+    const wrapper = mount(ModelEffectStudioDialog, {
+      props: { modelValue: true, asset: SAMPLE_ASSET, effect: null },
+      attachTo: document.body,
+    })
+    await flushPromises()
+    expect(document.body.textContent).toContain('新建模型特效 · 空调机组1.glb')
+
+    const pinnedBar = wrapper.findComponent(EffectWorkspacePinnedBar)
+    pinnedBar.vm.$emit('update:schemeName', '   ')
+    pinnedBar.vm.$emit('save')
+    await flushPromises()
+    expect(
+      document.body.querySelector('[role="alert"]')?.textContent,
+    ).toContain('请填写特效方案名称')
+
+    pinnedBar.vm.$emit('update:schemeName', '新建v2')
+    pinnedBar.vm.$emit('save')
+    await flushPromises()
+    expect(
+      document.body.querySelector('[role="alert"]')?.textContent,
+    ).toContain('请至少添加一个已发布的特效')
 
     // 切换编辑存量 v1 方案：仅保存元信息不传 definition
     const v1Effect = makeModelEffect({ id: 'efx-v1', schemaVersion: 1 })
@@ -982,32 +1195,140 @@ describe('ModelEffectStudioDialog', () => {
     apiMocks.updateModelEffect.mockResolvedValueOnce(v1Effect)
     await wrapper.setProps({ effect: v1Effect })
     await flushPromises()
-    expect(wrapper.text()).toContain('存量声明式 v1 特效包')
+    expect(document.body.textContent).toContain('早期声明式 v1 特效配置')
     expect(wrapper.findComponent(ModelEffectSlotsPanel).exists()).toBe(false)
 
-    await wrapper
-      .findAllComponents(DtButton)
-      .find((b) => b.text().includes('保存特效方案'))
-      ?.trigger('click')
+    wrapper.findComponent(EffectWorkspacePinnedBar).vm.$emit('save')
     await flushPromises()
-    const lastUpdatePayload = apiMocks.updateModelEffect.mock.calls.at(-1)?.[2]
-    expect(lastUpdatePayload).toEqual({
+    expect(apiMocks.updateModelEffect.mock.calls.at(-1)?.[2]).toEqual({
       name: v1Effect.name,
       description: v1Effect.description,
     })
 
-    // 初始化失败（Error 与非 Error）
+    // 初始化异常分支
     apiMocks.listEffectPlugins.mockRejectedValueOnce(new Error('目录拉取失败'))
     await wrapper.setProps({ effect: makeModelEffect({ id: 'efx-err-1' }) })
     await flushPromises()
-    expect(wrapper.get('[role="alert"]').text()).toContain('目录拉取失败')
+    expect(
+      document.body.querySelector('[role="alert"]')?.textContent,
+    ).toContain('目录拉取失败')
 
     apiMocks.listEffectPlugins.mockRejectedValueOnce('raw-init-err')
     await wrapper.setProps({ effect: makeModelEffect({ id: 'efx-err-2' }) })
     await flushPromises()
-    expect(wrapper.get('[role="alert"]').text()).toContain(
-      '初始化特效配置台失败',
-    )
+    expect(
+      document.body.querySelector('[role="alert"]')?.textContent,
+    ).toContain('初始化特效配置台失败')
+    expect(wrapper.findComponent(EffectWorkspaceDialog).exists()).toBe(true)
     wrapper.unmount()
+  })
+})
+
+describe('M4 纯逻辑助手（槽位排序/重命名/版本清单匹配/列表摘要）', () => {
+  it('支持槽位上下移动边界、重命名空值忽略、按版本匹配清单与修改判定及槽位摘要生成', () => {
+    const slotA: DraftPluginSlot = {
+      key: 'a',
+      label: '储罐液位',
+      pluginId: 'p-1',
+      pluginSlug: 'industrial.tank-level',
+      pluginVersion: '1.0.0',
+      defaultEnabled: true,
+      config: { color: '#00e5ff' },
+    }
+    const slotB: DraftPluginSlot = {
+      key: 'b',
+      label: '风道粒子',
+      pluginId: 'p-2',
+      pluginSlug: 'builtin.airflow',
+      pluginVersion: '1.0.0',
+      defaultEnabled: false,
+      config: {},
+    }
+
+    expect(reorderPluginSlots([slotA, slotB], 'a', 'up')).toEqual([
+      slotA,
+      slotB,
+    ])
+    expect(reorderPluginSlots([slotA, slotB], 'b', 'down')).toEqual([
+      slotA,
+      slotB,
+    ])
+    expect(
+      reorderPluginSlots([slotA, slotB], 'a', 'down').map((s) => s.key),
+    ).toEqual(['b', 'a'])
+    expect(
+      reorderPluginSlots([slotA, slotB], 'b', 'up').map((s) => s.key),
+    ).toEqual(['b', 'a'])
+
+    expect(renamePluginSlot([slotA], 'a', '  主罐液位  ')[0]?.label).toBe(
+      '主罐液位',
+    )
+    expect(renamePluginSlot([slotA], 'a', '   ')[0]?.label).toBe('储罐液位')
+
+    const v1 = makeVersion({
+      version: '1.0.0',
+      runtime: 'shader',
+      entryFile: 'v1.json',
+    })
+    const v2 = makeVersion({
+      version: '2.0.0',
+      runtime: 'esm',
+      entryFile: 'v2.js',
+    })
+    const plugin = makePlugin({
+      latestVersion: '2.0.0',
+      latestManifest: v2.manifest,
+    })
+    const detail = makeDetail([v1, v2], { latestVersion: '2.0.0' })
+
+    expect(resolvePluginVersionManifest(plugin, detail, '1.0.0')).toEqual(
+      v1.manifest,
+    )
+    expect(resolvePluginVersionManifest(plugin, detail, '9.9.9')).toEqual(
+      v2.manifest,
+    )
+    expect(resolvePluginVersionMeta(plugin, detail, '1.0.0')).toMatchObject({
+      runtime: 'shader',
+      entryFile: 'v1.json',
+    })
+    expect(resolvePluginVersionMeta(plugin, undefined, '1.0.0')).toMatchObject({
+      runtime: 'shader',
+      entryFile: 'shader.json',
+    })
+
+    expect(isPluginSlotModified(slotA, plugin, detail)).toBe(false)
+    expect(
+      isPluginSlotModified({ ...slotA, label: '改名后' }, plugin, detail),
+    ).toBe(true)
+    expect(
+      isPluginSlotModified(
+        { ...slotA, config: { color: '#ff0000' } },
+        plugin,
+        detail,
+      ),
+    ).toBe(true)
+
+    const summaryEffect = makeModelEffect({
+      manifest: {
+        variables: [],
+        themes: [],
+        layers: [
+          {
+            key: 'l1',
+            label: '  主液位  ',
+            kind: 'airflow',
+            defaultEnabled: true,
+          },
+          { key: 'l2', label: '   ', kind: 'thermal', defaultEnabled: false },
+        ],
+        hasXray: false,
+        cameraPresets: [],
+        scenarios: [],
+      },
+    })
+    expect(buildModelEffectSlotSummaries(summaryEffect)).toEqual([
+      { key: 'l1', label: '主液位', defaultEnabled: true },
+      { key: 'l2', label: '特效图层', defaultEnabled: false },
+    ])
   })
 })

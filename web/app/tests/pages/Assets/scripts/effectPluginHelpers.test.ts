@@ -495,7 +495,7 @@ describe('useEffectPluginCatalog', () => {
     apiMocks.listEffectPlugins.mockResolvedValue({
       items: [sample],
       page: 1,
-      size: 20,
+      size: 12,
       total: 1,
       esmEnabled: false,
     })
@@ -505,6 +505,7 @@ describe('useEffectPluginCatalog', () => {
     state.category.value = 'fluid'
     state.runtime.value = 'shader'
     state.source.value = 'uploaded'
+    state.status.value = 'published'
 
     await state.reload()
     expect(apiMocks.listEffectPlugins).toHaveBeenCalledWith(
@@ -513,8 +514,9 @@ describe('useEffectPluginCatalog', () => {
         category: 'fluid',
         runtime: 'shader',
         source: 'uploaded',
+        status: 'published',
         page: 1,
-        size: 20,
+        size: 12,
       },
       expect.any(AbortSignal),
     )
@@ -524,16 +526,18 @@ describe('useEffectPluginCatalog', () => {
     expect(state.loading.value).toBe(false)
     expect(state.error.value).toBe('')
 
-    await state.goToPage(2)
+    state.setPage(2)
+    await flushPromises()
     expect(apiMocks.listEffectPlugins).toHaveBeenLastCalledWith(
-      expect.objectContaining({ page: 2, size: 20 }),
+      expect.objectContaining({ page: 2, size: 12 }),
       expect.any(AbortSignal),
     )
 
-    await state.setSize(50)
+    state.setSize(24)
+    await flushPromises()
     expect(state.page.value).toBe(1)
     expect(apiMocks.listEffectPlugins).toHaveBeenLastCalledWith(
-      expect.objectContaining({ page: 1, size: 50 }),
+      expect.objectContaining({ page: 1, size: 24 }),
       expect.any(AbortSignal),
     )
 
@@ -543,14 +547,16 @@ describe('useEffectPluginCatalog', () => {
     expect(state.category.value).toBe('')
     expect(state.runtime.value).toBe('')
     expect(state.source.value).toBe('')
+    expect(state.status.value).toBe('')
     expect(apiMocks.listEffectPlugins).toHaveBeenLastCalledWith(
       {
         q: undefined,
         category: undefined,
         runtime: undefined,
         source: undefined,
+        status: undefined,
         page: 1,
-        size: 50,
+        size: 24,
       },
       expect.any(AbortSignal),
     )
@@ -566,7 +572,7 @@ describe('useEffectPluginCatalog', () => {
 
     apiMocks.listEffectPlugins.mockRejectedValueOnce('raw-error')
     await state.reload()
-    expect(state.error.value).toBe('加载特效插件列表失败')
+    expect(state.error.value).toBe('加载特效列表失败')
     unmount()
   })
 

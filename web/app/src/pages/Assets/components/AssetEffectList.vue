@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 模型素材的声明式特效包管理区：上传 `.effect.json`、查看变量/主题/图层清单、预览、替换与删除。
+ * @fileoverview 模型素材的特效方案管理区：新建/编辑跳转工作台、上传/替换 JSON、预览、下载与删除。
  */
 import { modelEffectUrl } from '@dt/contracts'
 import {
@@ -13,7 +13,7 @@ import {
   useConfirm,
   useToast,
 } from '@dt/ui'
-import { onUnmounted, ref, watch } from 'vue'
+import { computed, onUnmounted, ref, watch } from 'vue'
 
 import {
   createModelEffect,
@@ -24,10 +24,14 @@ import {
   type Asset,
   type ModelEffect,
 } from '@/api/assets'
+import { useRacedFetch } from '@/composables/useRacedFetch'
 import { ASSET_BASE_URL } from '@/config/app'
 import { formatDateTime } from '@/utils/datetime'
 import { formatSize } from '@/utils/filesize'
-import ModelEffectStudioDialog from './ModelEffectStudioDialog.vue'
+import {
+  buildModelEffectSlotSummaries,
+  type ModelEffectSlotSummary,
+} from '../scripts/effectPluginHelpers'
 
 const props = defineProps<{
   asset: Asset
@@ -37,57 +41,42 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   preview: [effect: ModelEffect | null]
+  createEffect: []
+  editEffect: [effect: ModelEffect]
 }>()
 
 const confirm = useConfirm()
 const toast = useToast()
+const effectsFetch = useRacedFetch()
 
 const effects = ref<ModelEffect[]>([])
 const loading = ref(false)
 const busy = ref(false)
 const error = ref('')
-const studioOpen = ref(false)
-const studioTarget = ref<ModelEffect | null>(null)
-let fetchAbort: AbortController | null = null
 
-function openCreateStudio(): void {
-  studioTarget.value = null
-  studioOpen.value = true
-}
-
-function openEditStudio(effect: ModelEffect): void {
-  studioTarget.value = effect
-  studioOpen.value = true
-}
-
-function onStudioSaved(saved: ModelEffect): void {
-  const exists = effects.value.some((item) => item.id === saved.id)
-  effects.value = exists
-    ? effects.value.map((item) => (item.id === saved.id ? saved : item))
-    : [saved, ...effects.value]
-  emit('preview', saved)
-}
+const slotSummariesById = computed(() => {
+  const map = new Map<string, readonly ModelEffectSlotSummary[]>()
+  for (const item of effects.value) {
+    map.set(item.id, buildModelEffectSlotSummaries(item))
+  }
+  return map
+})
 
 async function loadEffects(): Promise<void> {
-  fetchAbort?.abort()
-  const controller = new AbortController()
-  fetchAbort = controller
   loading.value = true
   error.value = ''
-  try {
-    const items = await listModelEffects(props.asset.id, controller.signal)
-    if (!controller.signal.aborted) effects.value = items
-  } catch (caught) {
-    if (!controller.signal.aborted) {
+  await effectsFetch.run((signal) => listModelEffects(props.asset.id, signal), {
+    ok: (items) => {
+      effects.value = items
+    },
+    fail: (caught) => {
       error.value =
         caught instanceof Error ? caught.message : '加载模型特效列表失败'
-    }
-  } finally {
-    if (fetchAbort === controller) {
-      fetchAbort = null
+    },
+    settled: () => {
       loading.value = false
-    }
-  }
+    },
+  })
 }
 
 async function onUploadFiles(files: File[]): Promise<void> {
@@ -114,10 +103,17 @@ async function onReplaceFile(
 ): Promise<void> {
   const file = files[0]
   if (file === undefined || busy.value) return
-  busy.value = true
   error.value = ''
   try {
     const parsed = await parseModelEffectFile(file)
+    const ok = await confirm.ask({
+      title: '替换特效配置',
+      message: `确认使用「${file.name}」替换特效方案「${effect.name}」的 JSON 配置？原配置将被覆盖。`,
+      confirmText: '确认替换',
+      danger: true,
+    })
+    if (!ok) return
+    busy.value = true
     const saved = await updateModelEffect(props.asset.id, effect.id, {
       description: parsed.description || effect.description,
       definition: parsed.definition,
@@ -178,18 +174,15 @@ watch(
   { immediate: true },
 )
 
-onUnmounted(() => {
-  fetchAbort?.abort()
-  fetchAbort = null
-})
+onUnmounted(() => effectsFetch.cancel())
 </script>
 
 <template>
   <section class="dt-effect-list" :aria-busy="loading || busy">
     <header class="dt-effect-list__head">
       <div class="flex flex-wrap items-center gap-2">
-        <h2 class="m-0 text-base font-semibold">模型特效文件</h2>
-        <DtTag size="sm">{{ effects.length }} 份</DtTag>
+        <h3 class="m-0 text-base font-semibold">模型特效</h3>
+        <DtTag size="sm">{{ effects.length }} 套</DtTag>
       </div>
       <div class="flex flex-wrap items-center gap-1.5">
         <DtButton
@@ -197,14 +190,14 @@ onUnmounted(() => {
           size="sm"
           icon="plus"
           :disabled="busy"
-          @click="openCreateStudio"
+          @click="emit('createEffect')"
         >
-          可视化新建特效
+          新建特效方案
         </DtButton>
         <DtFilePicker
           v-if="canManage"
           accept=".json,.effect.json,application/json"
-          label="上传特效 (.json)"
+          label="导入旧版 (.json)"
           size="sm"
           :disabled="busy"
           @select="onUploadFiles"
@@ -213,8 +206,8 @@ onUnmounted(() => {
     </header>
 
     <p class="m-0 text-xs text-text-secondary">
-      上传声明式 3D
-      特效包（.effect.json），即可在大屏孪生编辑器中将实时变量绑定到流线、热力、风机与信标等特效。
+      可自由组合素材库特效并实时调节参数，或导入旧版声明式
+      .effect.json，在大屏孪生编辑器中与实时点位联动。
     </p>
 
     <DtNotice v-if="error" intent="danger" role="alert">{{ error }}</DtNotice>
@@ -231,7 +224,7 @@ onUnmounted(() => {
       v-else-if="effects.length === 0"
       class="dt-effect-list__empty text-xs text-text-secondary"
     >
-      该模型尚未上传特效文件。
+      该模型尚未配置特效方案，点击右上角「新建特效方案」快速开始。
     </div>
 
     <ul v-else class="dt-effect-list__items">
@@ -246,10 +239,35 @@ onUnmounted(() => {
             <strong class="truncate text-sm text-text-primary">
               {{ effect.name }}
             </strong>
-            <DtTag size="sm">{{ effect.manifest.variables.length }} 变量</DtTag>
-            <DtTag size="sm">{{ effect.manifest.themes.length }} 主题</DtTag>
-            <DtTag size="sm">{{ effect.manifest.layers.length }} 图层</DtTag>
-            <DtTag v-if="effect.manifest.hasXray" size="sm">X-Ray</DtTag>
+            <DtTag
+              size="sm"
+              :intent="effect.schemaVersion === 2 ? 'info' : 'neutral'"
+            >
+              {{ effect.schemaVersion === 2 ? '组合方案' : '声明式 v1' }}
+            </DtTag>
+            <DtTag
+              v-for="slot in (slotSummariesById.get(effect.id) ?? []).slice(
+                0,
+                3,
+              )"
+              :key="slot.key"
+              size="sm"
+            >
+              {{ slot.label }}
+            </DtTag>
+            <DtTag
+              v-if="(slotSummariesById.get(effect.id) ?? []).length > 3"
+              size="sm"
+            >
+              +{{ (slotSummariesById.get(effect.id) ?? []).length - 3 }} 项
+            </DtTag>
+            <DtTag v-if="effect.manifest.variables.length > 0" size="sm">
+              {{ effect.manifest.variables.length }} 变量
+            </DtTag>
+            <DtTag v-if="effect.manifest.themes.length > 0" size="sm">
+              {{ effect.manifest.themes.length }} 主题
+            </DtTag>
+            <DtTag v-if="effect.manifest.hasXray" size="sm">外壳透视</DtTag>
           </div>
           <p
             v-if="effect.description"
@@ -279,7 +297,7 @@ onUnmounted(() => {
             variant="outline"
             icon="settings-2"
             :disabled="busy"
-            @click="openEditStudio(effect)"
+            @click="emit('editEffect', effect)"
           >
             配置
           </DtButton>
@@ -312,13 +330,6 @@ onUnmounted(() => {
         </div>
       </li>
     </ul>
-    <ModelEffectStudioDialog
-      v-if="canManage"
-      v-model="studioOpen"
-      :asset="asset"
-      :effect="studioTarget"
-      @saved="onStudioSaved"
-    />
   </section>
 </template>
 

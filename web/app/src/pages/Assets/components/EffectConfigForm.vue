@@ -34,9 +34,7 @@ interface FieldSection {
 const variableOptions = computed(() =>
   (props.variables ?? []).map((v) => ({
     value: v.key,
-    label: v.unit
-      ? `${v.label}（${v.key} · ${v.unit}）`
-      : `${v.label}（${v.key}）`,
+    label: v.unit ? `${v.label}（${v.unit}）` : v.label,
   })),
 )
 
@@ -88,7 +86,7 @@ function updateField(key: string, value: unknown): void {
       v-if="sections.length === 0"
       class="m-0 py-2 text-xs text-text-secondary"
     >
-      该插件无需额外配置参数。
+      该特效无需额外配置参数。
     </p>
     <section
       v-for="sec in sections"

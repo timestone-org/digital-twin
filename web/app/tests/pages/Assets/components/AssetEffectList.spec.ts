@@ -1,11 +1,10 @@
-/** @fileoverview 模型特效文件管理面板组件单测：列表、上传、预览、替换、删除与只读边界。 */
+/** @fileoverview 模型特效文件管理面板组件单测：列表、上传、预览、替换确认、删除、摘要展示与工作台跳转事件。 */
 import { DtFilePicker } from '@dt/ui'
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type { Asset, ModelEffect } from '@/api/assets'
 import AssetEffectList from '@/pages/Assets/components/AssetEffectList.vue'
-import ModelEffectStudioDialog from '@/pages/Assets/components/ModelEffectStudioDialog.vue'
 
 const mocks = vi.hoisted(() => ({
   confirmAsk: vi.fn(),
@@ -96,11 +95,11 @@ describe('AssetEffectList', () => {
       props: { asset: ASSET, canManage: true, previewId: null },
     })
     await flushPromises()
-    expect(emptyWrapper.text()).toContain('该模型尚未上传特效文件')
+    expect(emptyWrapper.text()).toContain('该模型尚未配置特效方案')
     expect(emptyWrapper.findComponent(DtFilePicker).exists()).toBe(true)
   })
 
-  it('支持上传、预览切换、下载、替换与删除特效', async () => {
+  it('支持上传、预览切换、下载、替换二次确认与删除特效', async () => {
     const first = sampleEffect()
     const uploaded = {
       ...first,
@@ -127,7 +126,8 @@ describe('AssetEffectList', () => {
     })
     await flushPromises()
     expect(wrapper.text()).toContain('AHU-01 全息特效')
-    expect(wrapper.text()).toContain('X-Ray')
+    expect(wrapper.text()).toContain('流体风道')
+    expect(wrapper.text()).toContain('外壳透视')
 
     const pickers = wrapper.findAllComponents(DtFilePicker)
     pickers[0]?.vm.$emit('select', [
@@ -141,7 +141,17 @@ describe('AssetEffectList', () => {
     await wrapper.get('button[aria-label="下载特效文件"]').trigger('click')
     expect(clickSpy).toHaveBeenCalledOnce()
 
+    // 替换 JSON 文件前必须弹窗确认，取消时不覆写
     const updatedPickers = wrapper.findAllComponents(DtFilePicker)
+    mocks.confirmAsk.mockResolvedValueOnce(false)
+    updatedPickers[1]?.vm.$emit('select', [
+      new File(['{}'], 'replace.effect.json', { type: 'application/json' }),
+    ])
+    await flushPromises()
+    expect(mocks.confirmAsk).toHaveBeenCalledOnce()
+    expect(mocks.updateModelEffect).not.toHaveBeenCalled()
+
+    mocks.confirmAsk.mockResolvedValueOnce(true)
     updatedPickers[1]?.vm.$emit('select', [
       new File(['{}'], 'replace.effect.json', { type: 'application/json' }),
     ])
@@ -166,55 +176,66 @@ describe('AssetEffectList', () => {
     wrapper.unmount()
   })
 
-  it('支持打开可视化新建/编辑编排台并同步保存结果与预览', async () => {
-    const existing = sampleEffect()
-    const created = {
-      ...existing,
-      id: '0192f0aa-0000-7000-8000-000000000009',
-      name: '可视化新建 v2 方案',
+  it('展示 v2 人类可读槽位摘要并向外派发新建/编辑工作台切换事件', async () => {
+    const v2Effect = {
+      ...sampleEffect(),
+      schemaVersion: 2,
+      manifest: {
+        variables: [],
+        themes: [],
+        layers: [
+          {
+            key: 's1',
+            label: '流体风道',
+            kind: 'airflow' as const,
+            defaultEnabled: true,
+          },
+          {
+            key: 's2',
+            label: '热力加湿',
+            kind: 'thermal' as const,
+            defaultEnabled: true,
+          },
+          {
+            key: 's3',
+            label: '机械传动',
+            kind: 'mechanics' as const,
+            defaultEnabled: true,
+          },
+          {
+            key: 's4',
+            label: '全息底座',
+            kind: 'holoFloor' as const,
+            defaultEnabled: false,
+          },
+        ],
+        hasXray: false,
+        cameraPresets: [],
+        scenarios: [],
+      },
     }
-    const updated = { ...existing, name: '可视化更新后方案' }
-    mocks.listModelEffects.mockResolvedValueOnce([existing])
+    mocks.listModelEffects.mockResolvedValueOnce([v2Effect])
 
     const wrapper = mount(AssetEffectList, {
       props: { asset: ASSET, canManage: true, previewId: null },
-      global: {
-        stubs: {
-          ModelEffectStudioDialog: {
-            name: 'ModelEffectStudioDialog',
-            props: ['modelValue', 'effect'],
-            emits: ['update:modelValue', 'saved'],
-            template:
-              '<div data-test="studio-stub" :data-open="String(modelValue)" :data-target="effect?.id ?? \'\'" />',
-          },
-        },
-      },
     })
     await flushPromises()
 
+    expect(wrapper.text()).toContain('组合方案')
+    expect(wrapper.text()).toContain('流体风道')
+    expect(wrapper.text()).toContain('+1 项')
+
     await wrapper
       .findAll('button')
-      .find((b) => b.text().includes('可视化新建特效'))
+      .find((b) => b.text().includes('新建特效方案'))
       ?.trigger('click')
-    const studioStub = wrapper.findComponent(ModelEffectStudioDialog)
-    expect(studioStub.attributes('data-open')).toBe('true')
-    expect(studioStub.attributes('data-target')).toBe('')
-
-    studioStub.vm.$emit('saved', created)
-    await flushPromises()
-    expect(wrapper.text()).toContain('可视化新建 v2 方案')
-    expect(wrapper.emitted('preview')?.at(-1)).toEqual([created])
+    expect(wrapper.emitted('createEffect')).toEqual([[]])
 
     await wrapper
       .findAll('button')
       .find((b) => b.text().trim() === '配置')
       ?.trigger('click')
-    expect(studioStub.attributes('data-target')).toBe(created.id)
-
-    studioStub.vm.$emit('saved', updated)
-    await flushPromises()
-    expect(wrapper.text()).toContain('可视化更新后方案')
-    expect(wrapper.emitted('preview')?.at(-1)).toEqual([updated])
+    expect(wrapper.emitted('editEffect')).toEqual([[v2Effect]])
     wrapper.unmount()
   })
 })

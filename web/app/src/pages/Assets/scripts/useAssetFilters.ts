@@ -32,7 +32,7 @@ interface FilterSelection {
 
 /** 从共享地址读取有效筛选。 @param query 路由参数 */
 function readSelection(query: LocationQuery): FilterSelection {
-  if (query.kind === EFFECT_PLUGIN_TAB) {
+  if (query.kind === EFFECT_PLUGIN_TAB || query.kind === 'effect') {
     return {
       tab: EFFECT_PLUGIN_TAB,
       kind: 'model',
@@ -64,11 +64,12 @@ function writeSelection(
   else query.kind = selection.tab
   if (selection.keyword === '') delete query.q
   else query.q = selection.keyword
+  if (selection.tab !== 'model') delete query.assetId
   void router.replace({ query })
 }
 
 function parseNextTab(next: string): AssetsTab | null {
-  if (next === EFFECT_PLUGIN_TAB) return EFFECT_PLUGIN_TAB
+  if (next === EFFECT_PLUGIN_TAB || next === 'effect') return EFFECT_PLUGIN_TAB
   return ASSET_KINDS.find((item) => item === next) ?? null
 }
 

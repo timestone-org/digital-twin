@@ -1,17 +1,15 @@
 <script setup lang="ts">
 /**
- * @fileoverview 素材库「特效插件」浏览、筛选、导入与打开试演台视图。
+ * @fileoverview 素材库「特效」浏览、多维筛选、分页、导入、引用查看、阻塞删除与打开配置台视图。
  */
 import {
   EFFECT_PLUGIN_CATEGORIES,
-  EFFECT_PLUGIN_RUNTIMES,
+  EFFECT_PLUGIN_SOURCES,
+  EFFECT_PLUGIN_STATUSES,
   type DtDataColumn,
   type DtDataViewEmpty,
   type EffectPlugin,
-  type EffectPluginCategory,
   type EffectPluginImportResult,
-  type EffectPluginRuntime,
-  type EffectPluginSource,
 } from '@dt/contracts'
 import {
   DtButton,
@@ -19,41 +17,60 @@ import {
   DtIcon,
   DtIconButton,
   DtInput,
-  DtNotice,
   DtSelect,
   DtTag,
 } from '@dt/ui'
-import { computed, onMounted, ref } from 'vue'
+import {
+  computed,
+  defineAsyncComponent,
+  inject,
+  onMounted,
+  onUnmounted,
+  ref,
+} from 'vue'
+import { routeLocationKey, routerKey } from 'vue-router'
 
 import { useViewMode } from '@/composables/useViewMode'
 import { formatDateTime } from '@/utils/datetime'
+import { CATEGORY_LABELS, STATUS_META } from '../scripts/effectPluginHelpers'
 import {
-  CATEGORY_LABELS,
-  RUNTIME_LABELS,
-  STATUS_META,
-} from '../scripts/effectPluginHelpers'
-import { useEffectPluginCatalog } from '../scripts/useEffectPluginCatalog'
+  EFFECT_PLUGIN_PAGE_SIZE_OPTIONS,
+  useEffectPluginCatalog,
+} from '../scripts/useEffectPluginCatalog'
+import EffectPluginCover from './EffectPluginCover.vue'
+import EffectPluginDeleteDialog from './EffectPluginDeleteDialog.vue'
 import EffectPluginImportDialog from './EffectPluginImportDialog.vue'
-import EffectPluginStudioDialog from './EffectPluginStudioDialog.vue'
+import EffectPluginRefsPopover from './EffectPluginRefsPopover.vue'
 
-const props = defineProps<{
-  canManagePlugins: boolean
-  canManageAssets: boolean
-}>()
+// ⚠ 异步加载配置台以隔离 @dt/three-core 桶文件，避免把 three 打进首屏 chunk
+const EffectPluginStudioDialog = defineAsyncComponent(
+  () => import('./EffectPluginStudioDialog.vue'),
+)
+
+const props = withDefaults(
+  defineProps<{
+    canManagePlugins: boolean
+    canManageAssets: boolean
+    /** 外壳页头已提供「导入特效」主按钮时隐藏工具栏内重复入口。 */
+    hideToolbarImport?: boolean
+  }>(),
+  { hideToolbarImport: false },
+)
+
+const emit = defineEmits<{ openModel: [modelId: string] }>()
 
 const COLUMNS: readonly DtDataColumn[] = [
-  { key: 'name', label: '插件名称' },
-  { key: 'category', label: '分类', width: '7rem' },
-  { key: 'runtime', label: '运行时', width: '8rem' },
+  { key: 'name', label: '特效名称' },
+  { key: 'category', label: '场景分类', width: '7rem' },
+  { key: 'source', label: '来源', width: '6.5rem' },
   { key: 'status', label: '状态', width: '6rem' },
-  { key: 'latestVersion', label: '版本', width: '6rem' },
-  { key: 'referenceCount', label: '引用数', width: '5rem', align: 'right' },
+  { key: 'referenceCount', label: '使用模型', width: '7.5rem', align: 'right' },
   { key: 'updatedAt', label: '更新时间', width: '11rem' },
   {
     key: 'actions',
     label: '操作',
     align: 'right',
-    width: '8rem',
+    width: '10.5rem',
     card: 'actions',
   },
 ]
@@ -66,82 +83,188 @@ const CATEGORY_OPTIONS = [
   })),
 ]
 
-const RUNTIME_OPTIONS = [
-  { value: '', label: '全部运行时' },
-  ...EFFECT_PLUGIN_RUNTIMES.map((r) => ({
-    value: r,
-    label: RUNTIME_LABELS[r],
-  })),
-]
-
 const SOURCE_OPTIONS = [
   { value: '', label: '全部来源' },
   { value: 'builtin', label: '系统内置' },
-  { value: 'uploaded', label: '用户导入' },
+  { value: 'uploaded', label: '自定义导入' },
 ]
 
+const STATUS_OPTIONS = [
+  { value: '', label: '全部状态' },
+  ...EFFECT_PLUGIN_STATUSES.map((s) => ({
+    value: s,
+    label: STATUS_META[s].label,
+  })),
+]
+
+const SEARCH_DEBOUNCE_MS = 300
+const route = inject(routeLocationKey, null)
+const router = inject(routerKey, null)
 const view = useViewMode('effect-plugins', 'card')
 const catalog = useEffectPluginCatalog()
+
 const importOpen = ref(false)
 const studioPluginId = ref<string | null>(null)
+const studioSecurityWarnings = ref<string[]>([])
+const deleteTarget = ref<EffectPlugin | null>(null)
+let searchTimer: ReturnType<typeof setTimeout> | null = null
+
+function openImport(): void {
+  importOpen.value = true
+}
+
+defineExpose({ openImport })
 
 const hasFilters = computed(
   () =>
     catalog.keyword.value !== '' ||
     catalog.category.value !== '' ||
-    catalog.runtime.value !== '' ||
-    catalog.source.value !== '',
+    catalog.source.value !== '' ||
+    catalog.status.value !== '',
+)
+
+const paginationState = computed(() =>
+  !catalog.hasLoaded.value
+    ? null
+    : {
+        page: catalog.page.value,
+        size: catalog.size.value,
+        total: catalog.total.value,
+        sizeOptions: EFFECT_PLUGIN_PAGE_SIZE_OPTIONS,
+      },
 )
 
 const emptyState = computed<DtDataViewEmpty>(() =>
   hasFilters.value
     ? {
         icon: 'search',
-        title: '未找到匹配的特效插件',
-        hint: '请调整关键词或筛选条件，或清空筛选查看全部插件。',
+        title: '未找到匹配的特效',
+        hint: '请调整关键词或筛选条件，或清空筛选查看全部特效。',
       }
     : {
         icon: 'sparkles',
-        title: '暂无特效插件',
+        title: '暂无可用特效',
         hint: props.canManagePlugins
-          ? '点击右上角「导入插件包」上传 .dtefx.zip 扩展新特效。'
-          : '等待管理员导入并发布三维特效插件。',
+          ? '点击右上角「导入特效」上传 .dtefx.zip 扩展新特效。'
+          : '等待管理员导入并发布三维特效。',
       },
 )
 
 function openStudio(plugin: EffectPlugin): void {
+  studioSecurityWarnings.value = []
   studioPluginId.value = plugin.id
 }
 
+function onStudioToggle(open: boolean): void {
+  if (open) return
+  studioPluginId.value = null
+  studioSecurityWarnings.value = []
+}
+
+function deleteButtonLabel(plugin: EffectPlugin): string {
+  return plugin.referenceCount > 0
+    ? `删除特效（正被 ${plugin.referenceCount} 个模型使用）`
+    : `删除特效 ${plugin.name}`
+}
+
+function openDeleteDialog(plugin: EffectPlugin): void {
+  deleteTarget.value = plugin
+}
+
+function onPluginDeleted(pluginId: string): void {
+  if (studioPluginId.value === pluginId) {
+    studioPluginId.value = null
+    studioSecurityWarnings.value = []
+  }
+  void catalog.reload()
+}
+
 function onImported(result: EffectPluginImportResult): void {
-  void catalog.reloadFromFirstPage()
-  studioPluginId.value = result.plugin.id
+  void catalog.resetPageAndReload()
+  if (result.securityWarnings.length === 0) {
+    studioSecurityWarnings.value = []
+    studioPluginId.value = result.plugin.id
+  }
+}
+
+function onOpenImportedStudio(payload: {
+  pluginId: string
+  warnings: readonly string[]
+}): void {
+  studioSecurityWarnings.value = [...payload.warnings]
+  studioPluginId.value = payload.pluginId
+}
+
+function onCoverUpdated(pluginId: string, thumbnailUrl: string): void {
+  catalog.updateThumbnail(pluginId, thumbnailUrl)
+}
+
+function onChildOpenModel(modelId: string): void {
+  studioPluginId.value = null
+  studioSecurityWarnings.value = []
+  deleteTarget.value = null
+  emit('openModel', modelId)
+}
+
+function navigateToModel(modelId: string): void {
+  if (router !== null && route !== null) {
+    void router.replace({
+      query: { ...route.query, kind: 'model', assetId: modelId },
+    })
+  }
+  onChildOpenModel(modelId)
+}
+
+function cancelSearchDebounce(): void {
+  if (searchTimer !== null) {
+    clearTimeout(searchTimer)
+    searchTimer = null
+  }
+}
+
+function onKeywordInput(text: string): void {
+  catalog.keyword.value = text
+  cancelSearchDebounce()
+  searchTimer = setTimeout(() => {
+    searchTimer = null
+    void catalog.resetPageAndReload()
+  }, SEARCH_DEBOUNCE_MS)
+}
+
+function onSearchNow(): void {
+  cancelSearchDebounce()
+  void catalog.resetPageAndReload()
+}
+
+function onClearFilters(): void {
+  cancelSearchDebounce()
+  catalog.clearFilters()
 }
 
 function onSelectCategory(val: string): void {
-  catalog.category.value = val as EffectPluginCategory | ''
-  void catalog.reloadFromFirstPage()
-}
-
-function onSelectRuntime(val: string): void {
-  catalog.runtime.value = val as EffectPluginRuntime | ''
-  void catalog.reloadFromFirstPage()
+  catalog.category.value =
+    EFFECT_PLUGIN_CATEGORIES.find((item) => item === val) ?? ''
+  void catalog.resetPageAndReload()
 }
 
 function onSelectSource(val: string): void {
-  catalog.source.value = val as EffectPluginSource | ''
-  void catalog.reloadFromFirstPage()
+  catalog.source.value =
+    EFFECT_PLUGIN_SOURCES.find((item) => item === val) ?? ''
+  void catalog.resetPageAndReload()
+}
+
+function onSelectStatus(val: string): void {
+  catalog.status.value =
+    EFFECT_PLUGIN_STATUSES.find((item) => item === val) ?? ''
+  void catalog.resetPageAndReload()
 }
 
 onMounted(() => void catalog.reload())
+onUnmounted(cancelSearchDebounce)
 </script>
 
 <template>
   <div class="flex min-h-0 flex-1 flex-col gap-3">
-    <DtNotice v-if="catalog.error.value !== ''" intent="danger" role="alert">
-      {{ catalog.error.value }}
-    </DtNotice>
-
     <DtDataView
       v-model:view="view"
       class="min-h-0 flex-1"
@@ -149,31 +272,28 @@ onMounted(() => void catalog.reload())
       :rows="catalog.items.value"
       :loading="catalog.loading.value"
       :error="catalog.error.value || null"
-      :pagination="{
-        page: catalog.page.value,
-        size: catalog.size.value,
-        total: catalog.total.value,
-      }"
+      :pagination="paginationState"
       :layout="{
-        minWidth: '58rem',
+        minWidth: '52rem',
         fixedLayout: true,
         cardColumns: 3,
         cardMinWidth: '18rem',
       }"
       :empty="emptyState"
       @retry="catalog.reload()"
-      @update:page="(next) => void catalog.goToPage(next)"
-      @update:size="(next) => void catalog.setSize(next)"
+      @update:page="catalog.setPage"
+      @update:size="catalog.setSize"
     >
       <template #toolbar>
         <DtInput
-          v-model="catalog.keyword.value"
+          :model-value="catalog.keyword.value"
           class="w-full sm:w-64"
           type="search"
           size="sm"
-          placeholder="搜索插件名称或标识"
-          aria-label="搜索特效插件"
-          @enter="void catalog.reloadFromFirstPage()"
+          placeholder="搜索特效名称或标签"
+          aria-label="搜索特效"
+          @update:model-value="onKeywordInput"
+          @enter="onSearchNow"
         >
           <template #leading><DtIcon name="search" :size="16" /></template>
         </DtInput>
@@ -186,14 +306,6 @@ onMounted(() => void catalog.reload())
           @update:model-value="onSelectCategory"
         />
         <DtSelect
-          :model-value="catalog.runtime.value"
-          class="w-36"
-          size="sm"
-          aria-label="按运行时筛选"
-          :options="RUNTIME_OPTIONS"
-          @update:model-value="onSelectRuntime"
-        />
-        <DtSelect
           :model-value="catalog.source.value"
           class="w-32"
           size="sm"
@@ -201,18 +313,26 @@ onMounted(() => void catalog.reload())
           :options="SOURCE_OPTIONS"
           @update:model-value="onSelectSource"
         />
+        <DtSelect
+          :model-value="catalog.status.value"
+          class="w-32"
+          size="sm"
+          aria-label="按状态筛选"
+          :options="STATUS_OPTIONS"
+          @update:model-value="onSelectStatus"
+        />
         <DtButton
           v-if="hasFilters"
           variant="ghost"
           intent="neutral"
           size="sm"
-          @click="catalog.clearFilters()"
+          @click="onClearFilters"
         >
           清空筛选
         </DtButton>
         <DtIconButton
           icon="refresh-cw"
-          label="刷新特效插件列表"
+          label="刷新特效列表"
           variant="outline"
           intent="neutral"
           size="sm"
@@ -220,71 +340,77 @@ onMounted(() => void catalog.reload())
           @click="catalog.reload()"
         />
         <DtButton
-          v-if="canManagePlugins"
+          v-if="canManagePlugins && !hideToolbarImport"
           icon="upload"
           size="sm"
-          @click="importOpen = true"
+          @click="openImport"
         >
-          导入插件包
+          导入特效
         </DtButton>
       </template>
 
       <template #summary>
         <span class="text-xs text-text-secondary" role="status">
-          共 {{ catalog.total.value }} 个特效插件 · 本页
+          共 {{ catalog.total.value }} 个特效 · 本页
           {{ catalog.items.value.length }} 个
         </span>
       </template>
 
       <template #card="{ row }">
         <article class="dt-plugin-card">
-          <div class="flex items-start justify-between gap-2">
-            <div class="min-w-0 flex-1">
-              <h3
-                class="m-0 truncate text-sm font-semibold text-text-primary"
-                :title="row.name"
-              >
-                {{ row.name }}
-              </h3>
-              <p
-                class="mt-0.5 mb-0 truncate font-mono text-xs text-text-disabled"
-                :title="row.slug"
-              >
-                {{ row.slug }}
-              </p>
-            </div>
-            <DtTag :intent="STATUS_META[row.status].intent" size="sm">
-              {{ STATUS_META[row.status].label }}
+          <EffectPluginCover :plugin="row" @open="openStudio(row)" />
+
+          <div class="flex items-start justify-between gap-2 pt-0.5">
+            <h3
+              class="m-0 min-w-0 flex-1 truncate text-sm font-semibold text-text-primary"
+              :title="row.name"
+            >
+              {{ row.name }}
+            </h3>
+            <DtTag class="shrink-0" size="sm">
+              {{ row.source === 'builtin' ? '系统内置' : '自定义导入' }}
             </DtTag>
           </div>
 
           <p class="dt-plugin-card__desc m-0 text-xs text-text-secondary">
-            {{ row.description || '暂无插件说明' }}
+            {{ row.description || '暂无特效说明' }}
           </p>
 
-          <div class="flex flex-wrap items-center gap-1">
-            <DtTag size="sm">{{ CATEGORY_LABELS[row.category] }}</DtTag>
-            <DtTag size="sm" intent="info">{{
-              RUNTIME_LABELS[row.runtime]
-            }}</DtTag>
-            <DtTag size="sm" mono>v{{ row.latestVersion }}</DtTag>
-            <DtTag size="sm">
-              {{ row.source === 'builtin' ? '系统内置' : '用户导入' }}
+          <div
+            v-if="row.tags.length > 0"
+            class="flex flex-wrap items-center gap-1"
+          >
+            <DtTag v-for="tag in row.tags.slice(0, 2)" :key="tag" size="sm">
+              {{ tag }}
             </DtTag>
           </div>
 
           <footer class="mt-auto flex items-center justify-between gap-2 pt-2">
-            <span class="text-xs text-text-disabled">
-              {{ row.referenceCount }} 个模型引用
-            </span>
-            <DtButton
-              size="sm"
-              variant="soft"
-              icon="sparkles"
-              @click="openStudio(row)"
-            >
-              试演与配置
-            </DtButton>
+            <EffectPluginRefsPopover
+              :plugin-id="row.id"
+              :plugin-name="row.name"
+              :reference-count="row.referenceCount"
+              @open-model="onChildOpenModel"
+            />
+            <div class="flex items-center gap-1">
+              <DtIconButton
+                v-if="canManagePlugins && row.source !== 'builtin'"
+                icon="trash"
+                variant="ghost"
+                intent="danger"
+                size="sm"
+                :label="deleteButtonLabel(row)"
+                @click="openDeleteDialog(row)"
+              />
+              <DtButton
+                size="sm"
+                variant="soft"
+                icon="sparkles"
+                @click="openStudio(row)"
+              >
+                预览与配置
+              </DtButton>
+            </div>
           </footer>
         </article>
       </template>
@@ -305,8 +431,10 @@ onMounted(() => void catalog.reload())
         <DtTag size="sm">{{ CATEGORY_LABELS[row.category] }}</DtTag>
       </template>
 
-      <template #cell-runtime="{ row }">
-        <DtTag size="sm" intent="info">{{ RUNTIME_LABELS[row.runtime] }}</DtTag>
+      <template #cell-source="{ row }">
+        <DtTag size="sm">
+          {{ row.source === 'builtin' ? '系统内置' : '自定义导入' }}
+        </DtTag>
       </template>
 
       <template #cell-status="{ row }">
@@ -315,12 +443,14 @@ onMounted(() => void catalog.reload())
         </DtTag>
       </template>
 
-      <template #cell-latestVersion="{ row }">
-        <DtTag mono size="sm">v{{ row.latestVersion }}</DtTag>
-      </template>
-
       <template #cell-referenceCount="{ row }">
-        {{ row.referenceCount }}
+        <EffectPluginRefsPopover
+          :plugin-id="row.id"
+          :plugin-name="row.name"
+          :reference-count="row.referenceCount"
+          compact
+          @open-model="onChildOpenModel"
+        />
       </template>
 
       <template #cell-updatedAt="{ row }">
@@ -328,14 +458,23 @@ onMounted(() => void catalog.reload())
       </template>
 
       <template #cell-actions="{ row }">
-        <div class="flex justify-end gap-1">
+        <div class="flex items-center justify-end gap-1">
+          <DtIconButton
+            v-if="canManagePlugins && row.source !== 'builtin'"
+            icon="trash"
+            variant="ghost"
+            intent="danger"
+            size="sm"
+            :label="deleteButtonLabel(row)"
+            @click="openDeleteDialog(row)"
+          />
           <DtButton
             size="sm"
             variant="ghost"
             icon="sparkles"
             @click="openStudio(row)"
           >
-            试演配置
+            预览与配置
           </DtButton>
         </div>
       </template>
@@ -346,6 +485,15 @@ onMounted(() => void catalog.reload())
       v-model="importOpen"
       :esm-enabled="catalog.esmEnabled.value"
       @imported="onImported"
+      @open-studio="onOpenImportedStudio"
+    />
+
+    <EffectPluginDeleteDialog
+      :model-value="deleteTarget !== null"
+      :plugin="deleteTarget"
+      @update:model-value="$event || (deleteTarget = null)"
+      @deleted="onPluginDeleted"
+      @open-model="onChildOpenModel"
     />
 
     <EffectPluginStudioDialog
@@ -353,8 +501,11 @@ onMounted(() => void catalog.reload())
       :plugin-id="studioPluginId"
       :can-manage-plugins="canManagePlugins"
       :can-manage-assets="canManageAssets"
-      @update:model-value="$event || (studioPluginId = null)"
+      :security-warnings="studioSecurityWarnings"
+      @update:model-value="onStudioToggle"
       @changed="catalog.reload()"
+      @cover-updated="onCoverUpdated"
+      @open-model="navigateToModel"
     />
   </div>
 </template>
@@ -365,7 +516,7 @@ onMounted(() => void catalog.reload())
   flex-direction: column;
   gap: 8px;
   height: 100%;
-  padding: 14px;
+  padding: 12px;
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
   background: var(--surface-base);

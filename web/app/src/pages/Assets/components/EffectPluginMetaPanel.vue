@@ -23,6 +23,7 @@ defineProps<{
 
 const emit = defineEmits<{
   action: [kind: 'publish' | 'deprecate' | 'disable' | 'delete']
+  selectVersion: [version: string]
 }>()
 </script>
 
@@ -31,8 +32,25 @@ const emit = defineEmits<{
     <div
       v-for="ver in detail.versions"
       :key="ver.id"
+      role="button"
+      tabindex="0"
       class="dt-plugin-meta__ver"
       :class="{ 'is-active': ver.version === activeVersion?.version }"
+      :aria-current="
+        ver.version === activeVersion?.version ? 'true' : undefined
+      "
+      @click="
+        ver.version !== activeVersion?.version &&
+        emit('selectVersion', ver.version)
+      "
+      @keydown.enter.prevent="
+        ver.version !== activeVersion?.version &&
+        emit('selectVersion', ver.version)
+      "
+      @keydown.space.prevent="
+        ver.version !== activeVersion?.version &&
+        emit('selectVersion', ver.version)
+      "
     >
       <div class="flex flex-wrap items-center gap-1.5">
         <DtTag mono>v{{ ver.version }}</DtTag>
@@ -56,6 +74,7 @@ const emit = defineEmits<{
           ver.version === activeVersion?.version
         "
         class="flex flex-wrap gap-1.5 pt-1"
+        @click.stop
       >
         <DtButton
           v-if="ver.status === 'draft'"
@@ -90,7 +109,11 @@ const emit = defineEmits<{
           variant="ghost"
           intent="danger"
           icon="trash"
-          :disabled="ver.referenceCount > 0"
+          :title="
+            ver.referenceCount > 0
+              ? `正被 ${ver.referenceCount} 份模型特效引用，点击可查看具体占用明细`
+              : '删除此版本'
+          "
           :loading="busy"
           @click="emit('action', 'delete')"
         >
@@ -101,7 +124,7 @@ const emit = defineEmits<{
   </div>
 
   <dl v-else class="dt-plugin-meta__facts">
-    <dt>插件标识</dt>
+    <dt>技术标识</dt>
     <dd class="font-mono text-xs">{{ detail.slug }}</dd>
     <dt>分类 / 运行时</dt>
     <dd>
@@ -109,7 +132,7 @@ const emit = defineEmits<{
       {{ RUNTIME_LABELS[detail.runtime] }}
     </dd>
     <dt>来源</dt>
-    <dd>{{ detail.source === 'builtin' ? '系统内置' : '用户导入' }}</dd>
+    <dd>{{ detail.source === 'builtin' ? '系统内置' : '自定义导入' }}</dd>
     <dt>作者 / 许可</dt>
     <dd>
       {{ activeVersion?.manifest.author || '未填写' }} /
@@ -143,6 +166,12 @@ const emit = defineEmits<{
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
   background: var(--surface-sunken);
+  cursor: pointer;
+
+  &:focus-visible {
+    outline: 2px solid var(--border-focus);
+    outline-offset: 2px;
+  }
 
   &.is-active {
     border-color: var(--border-focus);

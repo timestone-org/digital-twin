@@ -1,43 +1,54 @@
 <script setup lang="ts">
 /**
- * @fileoverview 试演台「保存到当前模型特效方案」子面板。
+ * @fileoverview 配置台「应用到三维模型」子面板：支持正式版直接保存，以及草稿态一键发布并保存。
  */
 import type { EffectPluginStatus } from '@dt/contracts'
 import { DtButton, DtInput } from '@dt/ui'
+import { computed } from 'vue'
 
 import { STATUS_META } from '../scripts/effectPluginHelpers'
 
-defineProps<{
-  modelName: string | null
-  versionStatus: EffectPluginStatus | null
-  schemeName: string
-  canSave: boolean
-  saving: boolean
-}>()
+const props = withDefaults(
+  defineProps<{
+    modelName: string | null
+    versionStatus: EffectPluginStatus | null
+    schemeName: string
+    canSave: boolean
+    canPublish?: boolean
+    saving: boolean
+  }>(),
+  { canPublish: false },
+)
 
 const emit = defineEmits<{
   'update:schemeName': [name: string]
   save: []
+  publishAndSave: []
 }>()
+
+const isDraftPublishable = computed(
+  () =>
+    props.modelName !== null &&
+    props.versionStatus === 'draft' &&
+    props.canPublish,
+)
+
+const isReadyStatus = computed(
+  () =>
+    props.versionStatus === 'published' || props.versionStatus === 'deprecated',
+)
 </script>
 
 <template>
   <section class="dt-plugin-savebox">
-    <h3 class="m-0 text-xs font-semibold text-text-primary">保存到三维模型</h3>
+    <h3 class="m-0 text-xs font-semibold text-text-primary">应用到三维模型</h3>
     <p v-if="modelName === null" class="m-0 text-xs text-text-secondary">
-      在左侧「预览承载对象」切换到任意真实三维模型后，可将当前参数一键保存为该模型的特效方案。
+      在左侧「预览模型」切换到任意真实三维模型后，可将当前参数一键保存为该模型的特效方案。
     </p>
-    <p
-      v-else-if="
-        versionStatus !== 'published' && versionStatus !== 'deprecated'
-      "
-      class="m-0 text-xs text-text-secondary"
+    <div
+      v-else-if="isReadyStatus || isDraftPublishable"
+      class="flex flex-col gap-2"
     >
-      当前版本处于「{{
-        versionStatus ? STATUS_META[versionStatus].label : ''
-      }}」状态，请先在「版本与发布」中发布后再保存到模型。
-    </p>
-    <div v-else class="flex flex-col gap-2">
       <DtInput
         :model-value="schemeName"
         label="特效方案名称"
@@ -46,6 +57,16 @@ const emit = defineEmits<{
         @update:model-value="emit('update:schemeName', $event)"
       />
       <DtButton
+        v-if="isDraftPublishable"
+        size="sm"
+        icon="check"
+        :loading="saving"
+        @click="emit('publishAndSave')"
+      >
+        发布并应用到「{{ modelName }}」
+      </DtButton>
+      <DtButton
+        v-else
         size="sm"
         icon="save"
         :disabled="!canSave"
@@ -55,6 +76,11 @@ const emit = defineEmits<{
         保存到「{{ modelName }}」
       </DtButton>
     </div>
+    <p v-else class="m-0 text-xs text-text-secondary">
+      当前版本处于「{{
+        versionStatus ? STATUS_META[versionStatus].label : ''
+      }}」状态，需发布后才能应用到模型。
+    </p>
   </section>
 </template>
 

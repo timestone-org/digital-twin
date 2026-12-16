@@ -237,7 +237,12 @@ onBeforeUnmount(() => {
     <div ref="host" class="dt-model-viewer__stage" />
 
     <div
-      v-if="effectPkg !== null && !isLoading && error === ''"
+      v-if="
+        effectPkg !== null &&
+        (effectPkg.themes.length > 0 || effectPkg.xray !== null) &&
+        !isLoading &&
+        error === ''
+      "
       class="dt-model-viewer__vfxbar"
     >
       <DtButton
@@ -263,7 +268,7 @@ onBeforeUnmount(() => {
         :pressed="previewXray"
         @click="toggleXray"
       >
-        透视
+        外壳透视
       </DtButton>
     </div>
 

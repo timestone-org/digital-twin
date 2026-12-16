@@ -1,9 +1,9 @@
 <script setup lang="ts">
 /**
- * @fileoverview 试演台共用的快捷预设按钮与实时变量模拟滑块面板。
+ * @fileoverview 配置台共用的快捷预设按钮与实时参数模拟滑块面板。
  */
 import type { EffectPluginPreset, ModelEffectVariable } from '@dt/contracts'
-import { DtButton, DtNumberInput, DtSwitch } from '@dt/ui'
+import { DtButton, DtSelect, DtSlider, DtSwitch } from '@dt/ui'
 
 const props = defineProps<{
   presets?: readonly EffectPluginPreset[] | undefined
@@ -18,6 +18,32 @@ const emit = defineEmits<{
 
 function setVar(key: string, val: number): void {
   emit('update:modelValue', { ...props.modelValue, [key]: val })
+}
+
+function sliderRange(
+  variable: ModelEffectVariable,
+  current: number,
+): { min: number; max: number; step: number } {
+  const min = variable.min ?? Math.min(0, current)
+  const max = variable.max ?? Math.max(100, current)
+  const safeMax = max > min ? max : min + 100
+  const span = safeMax - min
+  const step = variable.step ?? (span <= 2 ? 0.05 : span <= 20 ? 0.5 : 1)
+  return { min, max: safeMax, step }
+}
+
+function enumOptions(
+  variable: ModelEffectVariable,
+): { value: string; label: string }[] {
+  return (variable.options ?? []).map((opt) => ({
+    value: String(opt.value),
+    label: opt.label,
+  }))
+}
+
+function onEnumSelect(key: string, raw: string): void {
+  const num = Number(raw)
+  setVar(key, Number.isFinite(num) ? num : 0)
 }
 </script>
 
@@ -41,9 +67,9 @@ function setVar(key: string, val: number): void {
 
     <section v-if="variables.length > 0" class="dt-sim-bar">
       <h3 class="m-0 text-xs font-semibold text-text-primary">
-        实时变量模拟（预览不落库）
+        实时参数模拟（仅预览）
       </h3>
-      <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+      <div class="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
         <template v-for="v in variables" :key="v.key">
           <DtSwitch
             v-if="v.kind === 'boolean'"
@@ -52,13 +78,22 @@ function setVar(key: string, val: number): void {
             size="sm"
             @update:model-value="setVar(v.key, $event ? 1 : 0)"
           />
-          <DtNumberInput
+          <DtSelect
+            v-else-if="v.kind === 'enum' && (v.options?.length ?? 0) > 0"
+            :model-value="String(modelValue[v.key] ?? v.defaultValue ?? 0)"
+            :label="v.label"
+            :options="enumOptions(v)"
+            size="sm"
+            @update:model-value="onEnumSelect(v.key, $event)"
+          />
+          <DtSlider
             v-else
             :model-value="modelValue[v.key] ?? 0"
-            :label="v.unit ? `${v.label}（${v.unit}）` : v.label"
+            :label="v.label"
+            :unit="v.unit || undefined"
             size="sm"
-            :range="{ min: v.min ?? 0, max: v.max ?? 100, step: v.step ?? 1 }"
-            @update:model-value="setVar(v.key, $event ?? 0)"
+            :range="sliderRange(v, modelValue[v.key] ?? 0)"
+            @update:model-value="setVar(v.key, $event)"
           />
         </template>
       </div>

@@ -25,7 +25,7 @@ const FORMATS = new Map([
 export const EFFECT_PLUGIN_TAB = 'effect-plugin' as const
 export type AssetsTab = AssetKind | typeof EFFECT_PLUGIN_TAB
 
-/** 生成类型切换选项（含全局三维特效插件中心）。 @param kinds 服务端类型目录 */
+/** 生成类型切换选项（含全局三维特效中心）。 @param kinds 服务端类型目录 */
 export function assetKindOptions(kinds: readonly AssetKindSpec[]) {
   return [
     ...ASSET_KINDS.map((value) => ({
@@ -35,7 +35,7 @@ export function assetKindOptions(kinds: readonly AssetKindSpec[]) {
         KIND_INFO[value].label,
       icon: KIND_INFO[value].icon,
     })),
-    { value: EFFECT_PLUGIN_TAB, label: '特效插件', icon: 'sparkles' },
+    { value: EFFECT_PLUGIN_TAB, label: '特效', icon: 'sparkles' },
   ]
 }
 

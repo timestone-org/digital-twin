@@ -26,6 +26,7 @@ import {
 
 import type { Asset, AssetKindSpec } from '@/api/assets'
 import AssetsPage from '@/pages/Assets/index.vue'
+import AssetDetailDialog from '@/pages/Assets/components/AssetDetailDialog.vue'
 import AssetReplaceUpload from '@/pages/Assets/components/AssetReplaceUpload.vue'
 import AssetUploadDialog from '@/pages/Assets/components/AssetUploadDialog.vue'
 import { useAuthStore } from '@/stores/auth'
@@ -34,6 +35,8 @@ import * as download from '@/utils/downloadJson'
 
 const api = vi.hoisted(() => ({
   listAssets: vi.fn(),
+  getAsset: vi.fn(),
+  listModelEffects: vi.fn(),
   listAssetKinds: vi.fn(),
   uploadAsset: vi.fn(),
   deleteAsset: vi.fn(),
@@ -52,6 +55,17 @@ vi.mock('@/api/assets', async (importOriginal) => ({
 vi.mock('@/pages/Assets/components/AssetModelViewer.vue', () => ({
   __esModule: true,
   default: { name: 'AssetModelViewer', template: '<div data-test="viewer" />' },
+}))
+
+vi.mock('@/pages/Assets/components/EffectWorkspaceDialog.vue', () => ({
+  __esModule: true,
+  default: {
+    name: 'EffectWorkspaceDialog',
+    props: ['modelValue', 'mode', 'asset', 'effect', 'returnToModelId'],
+    emits: ['update:modelValue', 'returnToModel'],
+    template:
+      '<div data-test="effect-workspace" :data-return-id="returnToModelId" @click="$emit(\'returnToModel\')" />',
+  },
 }))
 
 const KINDS: AssetKindSpec[] = [
@@ -114,6 +128,7 @@ beforeEach(() => {
   vi.resetAllMocks()
   api.listAssetKinds.mockResolvedValue(KINDS)
   api.listAssets.mockResolvedValue([asset()])
+  api.listModelEffects.mockResolvedValue([])
 })
 
 // 宿主 teleport 到 body，不自动卸载会撞上已被摘掉的容器
@@ -772,4 +787,70 @@ it('只读用户没有模型重新上传入口', async () => {
   await wrapper.find('[aria-label="预览"]').trigger('click')
   await flushPromises()
   expect(document.body.textContent).not.toContain('重新上传模型')
+})
+
+it('支持 ?kind=model&assetId=<id> 深链直达非首页模型详情并在关闭后清理地址栏', async () => {
+  const deepModel = asset({
+    id: 'deep-model-99',
+    ref: 'asset:deep-model-99',
+    kind: 'model',
+    name: '深链冷水机.glb',
+  })
+  api.listAssets.mockResolvedValue([
+    asset({ kind: 'model', name: '首页模型.glb' }),
+  ])
+  api.getAsset.mockResolvedValueOnce(deepModel)
+
+  const wrapper = await render(undefined, {
+    kind: 'model',
+    assetId: 'deep-model-99',
+  })
+  expect(api.getAsset).toHaveBeenCalledWith(
+    'deep-model-99',
+    expect.any(AbortSignal),
+  )
+  expect(document.body.textContent).toContain('深链冷水机.glb')
+
+  const closeBtn = [...document.body.querySelectorAll('button')].find(
+    (b) => (b.textContent ?? '').trim() === '关闭',
+  )
+  closeBtn?.click()
+  await flushPromises()
+  expect(wrapper.vm.$router.currentRoute.value.query.assetId).toBeUndefined()
+})
+
+it('从模型详情进入统一特效工作台时先卸载详情再挂载工作台，返回后重开详情', async () => {
+  const model = asset({
+    id: 'm-transition',
+    ref: 'asset:m-transition',
+    kind: 'model',
+    name: '过渡测试模型.glb',
+  })
+  api.listAssets.mockResolvedValue([model])
+  const wrapper = await render(undefined, { kind: 'model' })
+
+  await wrapper.find('[aria-label="预览"]').trigger('click')
+  await flushPromises()
+  expect(wrapper.findComponent(AssetDetailDialog).props('modelValue')).toBe(
+    true,
+  )
+  expect(wrapper.find('[data-test="effect-workspace"]').exists()).toBe(false)
+
+  wrapper.findComponent(AssetDetailDialog).vm.$emit('createEffect')
+  await flushPromises()
+
+  expect(wrapper.findComponent(AssetDetailDialog).props('modelValue')).toBe(
+    false,
+  )
+  const ws = wrapper.find('[data-test="effect-workspace"]')
+  expect(ws.exists()).toBe(true)
+  expect(ws.attributes('data-return-id')).toBe('m-transition')
+
+  await ws.trigger('click')
+  await flushPromises()
+
+  expect(wrapper.find('[data-test="effect-workspace"]').exists()).toBe(false)
+  expect(wrapper.findComponent(AssetDetailDialog).props('modelValue')).toBe(
+    true,
+  )
 })
