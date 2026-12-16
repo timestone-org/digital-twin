@@ -159,7 +159,7 @@ watch(
     </div>
 
     <template #footer>
-      <DtButton variant="outline" intent="neutral" @click="close">
+      <DtButton variant="ghost" intent="neutral" @click="close">
         取消
       </DtButton>
       <DtButton
