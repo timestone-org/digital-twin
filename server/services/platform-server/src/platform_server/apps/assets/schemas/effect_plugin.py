@@ -362,6 +362,17 @@ class EffectPluginListOut(OutputModel):
 
 
 MAX_IMPORT_BASE64_LEN = 7_200_000
+MAX_THUMBNAIL_DATA_URL_LEN = 1_000_000
+
+
+class EffectPluginThumbnailIn(InputModel):
+    """上传或更新特效插件封面的 Base64 Data URL 入参。"""
+
+    model_config = ConfigDict(
+        extra="forbid", str_strip_whitespace=True, populate_by_name=True
+    )
+
+    data_url: str = Field(min_length=32, max_length=MAX_THUMBNAIL_DATA_URL_LEN)
 
 
 class EffectPluginImportIn(InputModel):

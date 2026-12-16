@@ -51,6 +51,8 @@ class AssetOut(OutputModel):
     variants: list[AssetVariantOut] = Field(
         default_factory=list[AssetVariantOut]
     )
+    #: 关联的模型特效数量。非模型素材恒为 0
+    effect_count: int = 0
 
 
 class AssetKindOut(OutputModel):

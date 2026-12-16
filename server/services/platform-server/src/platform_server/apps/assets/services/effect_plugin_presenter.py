@@ -69,10 +69,14 @@ def _thumbnail_url(
     latest: EffectPluginVersion | None,
     public_base: str,
 ) -> str:
-    if not plugin.thumbnail_path or latest is None:
+    clean = plugin.thumbnail_path.lstrip("/")
+    if not clean:
+        return ""
+    if clean.startswith("effect-plugins/"):
+        return f"{with_slash(public_base)}{clean}"
+    if latest is None:
         return ""
     base = public_base_url(public_base, latest)
-    clean = plugin.thumbnail_path.lstrip("/")
     if base:
         return f"{base}{clean}"
     return (

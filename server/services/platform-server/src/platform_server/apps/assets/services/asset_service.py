@@ -203,8 +203,7 @@ async def finalize_upload(
     """
     existing = await crud.get(session, asset_id)
     if existing is not None:
-        rows = await crud.asset_variant.list_for_asset(session, asset_id)
-        return _present(existing, rows)
+        return await _present_single(session, existing)
     # ⚠ 搬字节之前放掉只读事务：GB 级模型的服务端拷贝要几十秒，事务不放就是
     # 一条连接 idle in transaction 那么久（database-standard：禁事务内外部 IO）
     await session.rollback()
@@ -268,8 +267,7 @@ async def _settled(
     saved = await crud.get(session, asset_id)
     if saved is None:  # pragma: no cover - 刚插进去就取不到即数据库错
         raise AssetNotFound("素材落库失败")
-    rows = await crud.asset_variant.list_for_asset(session, asset_id)
-    return _present(saved, rows)
+    return await _present_single(session, saved)
 
 
 def needs_compression(asset: AssetOut) -> bool:
@@ -324,8 +322,7 @@ async def read_asset(session: AsyncSession, asset_id: uuid.UUID) -> AssetOut:
     found = await crud.get(session, asset_id)
     if found is None:
         raise AssetNotFound("素材不存在")
-    rows = await crud.asset_variant.list_for_asset(session, asset_id)
-    return _present(found, rows)
+    return await _present_single(session, found)
 
 
 async def list_assets(
@@ -352,14 +349,22 @@ async def list_assets(
         limit=limit,
         offset=offset,
     )
-    # ⚠ 一次查完这一页的全部档，不逐行查一遍：一页 50 条就是 50 次往返
-    found = await crud.asset_variant.list_for_assets(
-        session, [row.id for row in rows]
-    )
+    # ⚠ 一次查完这一页的全部档与特效计数，不逐行查一遍：一页 50 条就是 50 次往返
+    ids = [row.id for row in rows]
+    model_ids = [row.id for row in rows if row.kind == "model"]
+    found = await crud.asset_variant.list_for_assets(session, ids)
+    effect_counts = await crud.asset_effect.count_for_assets(session, model_ids)
     by_asset: dict[uuid.UUID, list[AssetModelVariant]] = {}
     for item in found:
         by_asset.setdefault(item.asset_id, []).append(item)
-    return [_present(row, by_asset.get(row.id, [])) for row in rows]
+    return [
+        _present(
+            row,
+            by_asset.get(row.id, []),
+            effect_count=effect_counts.get(row.id, 0),
+        )
+        for row in rows
+    ]
 
 
 async def rename_asset(
@@ -378,8 +383,7 @@ async def rename_asset(
     await crud.rename(session, asset_id, name)
     await session.flush()
     await session.refresh(found)
-    rows = await crud.asset_variant.list_for_asset(session, asset_id)
-    return _present(found, rows)
+    return await _present_single(session, found)
 
 
 async def request_recompression(
@@ -402,8 +406,7 @@ async def request_recompression(
     await crud.asset_variant.seed_pending(session, asset_id, names)
     await crud.asset_variant.reset_for_retry(session, asset_id, names)
     await session.flush()
-    rows = await crud.asset_variant.list_for_asset(session, asset_id)
-    return _present(found, rows)
+    return await _present_single(session, found)
 
 
 async def delete_asset(
@@ -436,8 +439,22 @@ async def delete_asset(
     await crud.remove(session, asset_id)
 
 
+async def _present_single(session: AsyncSession, row: Asset) -> AssetOut:
+    """补齐单条素材的压缩档与模型特效计数并转换为出参。"""
+    rows = await crud.asset_variant.list_for_asset(session, row.id)
+    effect_count = (
+        await crud.asset_effect.count_for_asset(session, row.id)
+        if row.kind == "model"
+        else 0
+    )
+    return _present(row, rows, effect_count=effect_count)
+
+
 def _present(
-    row: Asset, variant_rows: list[AssetModelVariant] | None = None
+    row: Asset,
+    variant_rows: list[AssetModelVariant] | None = None,
+    *,
+    effect_count: int = 0,
 ) -> AssetOut:
     return AssetOut(
         id=row.id,
@@ -454,6 +471,7 @@ def _present(
         variants=(
             _present_variants(variant_rows or []) if row.kind == "model" else []
         ),
+        effect_count=effect_count if row.kind == "model" else 0,
     )
 
 

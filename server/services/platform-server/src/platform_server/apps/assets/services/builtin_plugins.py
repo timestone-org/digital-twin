@@ -72,6 +72,10 @@ async def _upsert_builtin_plugin(
     existing.latest_version = manifest.version
     existing.tags_json = list(manifest.tags)
     existing.status = "published"
+    if manifest.thumbnail and not existing.thumbnail_path.startswith(
+        "effect-plugins/"
+    ):
+        existing.thumbnail_path = manifest.thumbnail
     return existing.id, False
 
 

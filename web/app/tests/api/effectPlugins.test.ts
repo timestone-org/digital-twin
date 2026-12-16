@@ -7,14 +7,18 @@ import * as client from '@/api/client'
 import { TransportError, type RequestOptions } from '@/api/client'
 import {
   MAX_EFFECT_PLUGIN_ZIP_BYTES,
+  deleteEffectPlugin,
   deleteEffectPluginVersion,
   deprecateEffectPluginVersion,
   disableEffectPluginVersion,
   effectPluginProtectedFileBaseUrl,
+  fetchEffectPluginProtectedImage,
   getEffectPlugin,
   importEffectPlugin,
+  listEffectPluginReferences,
   listEffectPlugins,
   publishEffectPluginVersion,
+  uploadEffectPluginThumbnail,
 } from '@/api/effectPlugins'
 import {
   toEffectPlugin,
@@ -22,6 +26,7 @@ import {
   toEffectPluginImportResult,
   toEffectPluginList,
   toEffectPluginManifest,
+  toEffectPluginRef,
   toEffectPluginVersion,
 } from '@/api/effectPluginsWire'
 import { PLATFORM_BASE_URL } from '@/config/app'
@@ -403,6 +408,29 @@ describe('effectPluginsWire', () => {
     expect(() => toEffectPluginDetail('bad')).toThrow(TransportError)
     expect(() => toEffectPluginList(42)).toThrow(TransportError)
     expect(() => toEffectPluginImportResult(undefined)).toThrow(TransportError)
+    expect(() => toEffectPluginRef(null)).toThrow(TransportError)
+  })
+
+  it('正确转换插件引用摘要并处理缺省字段', () => {
+    expect(
+      toEffectPluginRef({
+        asset_id: 'a-1',
+        asset_name: '冷机.glb',
+        effect_id: 'e-1',
+        effect_name: '流线',
+      }),
+    ).toEqual({
+      assetId: 'a-1',
+      assetName: '冷机.glb',
+      effectId: 'e-1',
+      effectName: '流线',
+    })
+    expect(toEffectPluginRef({})).toEqual({
+      assetId: '',
+      assetName: '',
+      effectId: '',
+      effectName: '',
+    })
   })
 })
 
@@ -568,11 +596,112 @@ describe('effectPlugins API 客户端', () => {
       '/effect-plugins/p-1/versions/1.0.0%2Brc.1',
       { method: 'DELETE', baseUrl: PLATFORM_BASE_URL },
     ])
+
+    await deleteEffectPlugin('p-1')
+    expect(lastArgs(requestSpy)).toEqual([
+      '/effect-plugins/p-1',
+      { method: 'DELETE', baseUrl: PLATFORM_BASE_URL },
+    ])
   })
 
   it('生成草稿试演的受保护文件前缀地址并编码版本号', () => {
     expect(effectPluginProtectedFileBaseUrl('pid-1', '1.0.0+rc.1')).toContain(
       '/effect-plugins/pid-1/versions/1.0.0%2Brc.1/files/',
     )
+  })
+
+  it('查询插件引用列表与上传封面图端点正确编码并校验响应形状', async () => {
+    requestDataSpy.mockResolvedValue([
+      {
+        asset_id: 'a-1',
+        asset_name: '冷却塔.glb',
+        effect_id: 'e-1',
+        effect_name: '散热羽流',
+      },
+    ])
+    const controller = new AbortController()
+    const refs = await listEffectPluginReferences('p/1', controller.signal)
+    expect(refs).toEqual([
+      {
+        assetId: 'a-1',
+        assetName: '冷却塔.glb',
+        effectId: 'e-1',
+        effectName: '散热羽流',
+      },
+    ])
+    expect(lastArgs(requestDataSpy)).toEqual([
+      '/effect-plugins/p%2F1/references',
+      { baseUrl: PLATFORM_BASE_URL, signal: controller.signal },
+    ])
+
+    requestDataSpy.mockResolvedValue({ not: 'an-array' })
+    await expect(listEffectPluginReferences('p-1')).rejects.toThrow(
+      TransportError,
+    )
+
+    requestDataSpy.mockResolvedValue({
+      ...SAMPLE_PLUGIN_WIRE,
+      thumbnail_url: '/oss/effect-plugins/p-1/cover.webp',
+    })
+    const updated = await uploadEffectPluginThumbnail(
+      'p/1',
+      'data:image/webp;base64,UklGRh4AAABXRUJQ',
+    )
+    expect(updated.thumbnailUrl).toBe('/oss/effect-plugins/p-1/cover.webp')
+    expect(lastArgs(requestDataSpy)).toEqual([
+      '/effect-plugins/p%2F1:thumbnail',
+      {
+        method: 'POST',
+        baseUrl: PLATFORM_BASE_URL,
+        body: { data_url: 'data:image/webp;base64,UklGRh4AAABXRUJQ' },
+      },
+    ])
+  })
+
+  it('通过 requestBytes 读取受保护插件图片并生成 object URL', async () => {
+    const blob = new Blob([new Uint8Array([137, 80, 78, 71])], {
+      type: 'image/png',
+    })
+    const requestBytesSpy = vi
+      .spyOn(client, 'requestBytes')
+      .mockResolvedValue(blob)
+    const createUrlSpy = vi
+      .spyOn(URL, 'createObjectURL')
+      .mockReturnValue('blob:mock-cover-url')
+
+    const controller = new AbortController()
+    const url1 = await fetchEffectPluginProtectedImage(
+      `${PLATFORM_BASE_URL}/effect-plugins/p-1/versions/1.0.0/files/cover.png`,
+      controller.signal,
+    )
+    expect(url1).toBe('blob:mock-cover-url')
+    expect(requestBytesSpy).toHaveBeenLastCalledWith(
+      '/effect-plugins/p-1/versions/1.0.0/files/cover.png',
+      { baseUrl: PLATFORM_BASE_URL, signal: controller.signal },
+    )
+
+    const url2 = await fetchEffectPluginProtectedImage(
+      '/effect-plugins/p-1/versions/1.0.0/files/cover.png',
+    )
+    expect(url2).toBe('blob:mock-cover-url')
+    expect(requestBytesSpy).toHaveBeenLastCalledWith(
+      '/effect-plugins/p-1/versions/1.0.0/files/cover.png',
+      { baseUrl: PLATFORM_BASE_URL },
+    )
+
+    await fetchEffectPluginProtectedImage('https://example.com/other.png')
+    expect(requestBytesSpy).toHaveBeenLastCalledWith(
+      'https://example.com/other.png',
+      { baseUrl: '' },
+    )
+
+    controller.abort()
+    await expect(
+      fetchEffectPluginProtectedImage(
+        `${PLATFORM_BASE_URL}/effect-plugins/p-1/versions/1.0.0/files/cover.png`,
+        controller.signal,
+      ),
+    ).rejects.toThrow('请求已取消')
+    expect(createUrlSpy).toHaveBeenCalledTimes(3)
   })
 })

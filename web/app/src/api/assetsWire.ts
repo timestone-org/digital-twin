@@ -53,6 +53,8 @@ export interface Asset {
   createdBy: string
   /** 压缩档。⚠ 只有模型才有，图片与图标一律空数组。 */
   variants: AssetVariant[]
+  /** 关联的模型特效数量；非模型素材为 0。 */
+  effectCount?: number
 }
 
 /** 一类素材的登记信息，给文件选择器做 accept 与预检。 */
@@ -84,6 +86,7 @@ export interface AssetWire {
   created_at: string
   created_by: string
   variants?: unknown
+  effect_count?: unknown
 }
 
 /** 一档压缩产物的线形。⚠ 键名以 openapi 的 `AssetVariantOut` 为准。 */
@@ -259,6 +262,7 @@ export function toAsset(raw: unknown): Asset {
     variants: Array.isArray(wire.variants)
       ? wire.variants.map(toAssetVariant)
       : [],
+    effectCount: Math.max(0, Math.trunc(count(wire.effect_count))),
   }
 }
 
@@ -300,8 +304,9 @@ function toVarKind(raw: unknown): ModelEffectVarKind {
 }
 
 function toLayerKind(raw: unknown): ModelEffectLayerKind {
-  if (raw === 'thermal' || raw === 'mechanics' || raw === 'holoFloor')
-    return raw
+  if (raw === 'thermal' || raw === 'builtin.thermal') return 'thermal'
+  if (raw === 'mechanics' || raw === 'builtin.mechanics') return 'mechanics'
+  if (raw === 'holoFloor' || raw === 'builtin.holo-floor') return 'holoFloor'
   return 'airflow'
 }
 

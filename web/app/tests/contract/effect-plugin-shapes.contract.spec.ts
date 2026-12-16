@@ -100,6 +100,15 @@ const SHAPES: Record<string, Record<string, true>> = {
     security_warnings: true,
     version: true,
   },
+  EffectPluginRefOut: {
+    asset_id: true,
+    asset_name: true,
+    effect_id: true,
+    effect_name: true,
+  },
+  EffectPluginThumbnailIn: {
+    data_url: true,
+  },
 }
 
 describe('特效插件线形与 platform-server/openapi.json 字段一致', () => {

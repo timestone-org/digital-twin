@@ -295,6 +295,40 @@ async def list_version_references(
     ]
 
 
+async def list_plugin_references(
+    session: AsyncSession, plugin_id: uuid.UUID
+) -> list[PluginReferenceRow]:
+    """查询引用某插件任意版本的全部模型与特效方案。Args: session, plugin_id。"""
+    stmt = (
+        select(
+            Asset.id,
+            Asset.name,
+            AssetModelEffect.id,
+            AssetModelEffect.name,
+        )
+        .select_from(AssetModelEffectPlugin)
+        .join(
+            EffectPluginVersion,
+            EffectPluginVersion.id == AssetModelEffectPlugin.plugin_version_id,
+        )
+        .join(
+            AssetModelEffect,
+            AssetModelEffect.id == AssetModelEffectPlugin.effect_id,
+        )
+        .join(Asset, Asset.id == AssetModelEffect.asset_id)
+        .where(EffectPluginVersion.plugin_id == plugin_id)
+        .distinct()
+        .order_by(Asset.name.asc(), AssetModelEffect.name.asc())
+    )
+    rows = (await session.execute(stmt)).all()
+    return [
+        PluginReferenceRow(
+            asset_id=r[0], asset_name=r[1], effect_id=r[2], effect_name=r[3]
+        )
+        for r in rows
+    ]
+
+
 async def replace_effect_plugin_refs(
     session: AsyncSession,
     effect_id: uuid.UUID,

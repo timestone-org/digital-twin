@@ -1,10 +1,11 @@
 """模型特效表的数据访问函数。事务边界由 service 层持有。"""
 
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from platform_server.apps.assets.models.asset_effect import AssetModelEffect
@@ -131,6 +132,35 @@ async def remove(
             AssetModelEffect.id == effect_id,
         )
     )
+
+
+async def count_for_asset(session: AsyncSession, asset_id: uuid.UUID) -> int:
+    """统计单个模型素材关联的特效数量。
+
+    Args: session, asset_id。
+    """
+    stmt = select(func.count(AssetModelEffect.id)).where(
+        AssetModelEffect.asset_id == asset_id
+    )
+    return int((await session.scalar(stmt)) or 0)
+
+
+async def count_for_assets(
+    session: AsyncSession, asset_ids: Sequence[uuid.UUID]
+) -> dict[uuid.UUID, int]:
+    """按模型素材 id 批量统计关联的特效数量，避免列表接口 N+1 查询。
+
+    Args: session, asset_ids。
+    """
+    if not asset_ids:
+        return {}
+    stmt = (
+        select(AssetModelEffect.asset_id, func.count(AssetModelEffect.id))
+        .where(AssetModelEffect.asset_id.in_(list(asset_ids)))
+        .group_by(AssetModelEffect.asset_id)
+    )
+    rows = (await session.execute(stmt)).all()
+    return {asset_id: int(total) for asset_id, total in rows}
 
 
 async def remove_for_asset(session: AsyncSession, asset_id: uuid.UUID) -> None:

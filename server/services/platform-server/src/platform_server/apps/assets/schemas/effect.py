@@ -407,7 +407,13 @@ def extract_manifest(
                 for item in definition.plugins
             ],
         ],
-        has_xray=definition.xray is not None,
+        has_xray=(
+            definition.xray is not None
+            or any(
+                item.plugin_slug == "builtin.material-theme-xray"
+                for item in definition.plugins
+            )
+        ),
         camera_presets=[
             ModelEffectCameraPresetOut(
                 key=p.key,
