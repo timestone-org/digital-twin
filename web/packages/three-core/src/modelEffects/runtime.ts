@@ -12,6 +12,12 @@ import * as THREE from 'three'
 import { AirflowLayer } from './airflowLayer'
 import { HoloFloorLayer } from './holoFloorLayer'
 import { MechanicsLayer } from './mechanicsLayer'
+import { PluginInstanceRunner } from './pluginRunner'
+import type {
+  EffectFrameState,
+  EffectPluginDiagnostic,
+  EffectPluginInstanceSpec,
+} from './pluginTypes'
 import type {
   EffectScenarioCondition,
   EffectScenarioSpec,
@@ -114,6 +120,7 @@ export class ModelEffectRuntime {
   readonly pkg: ModelEffectPackage
   private readonly themeCtrl: ModelThemeController
   private readonly layers: LayerInstance[] = []
+  private readonly pluginRunners: PluginInstanceRunner[] = []
   private readonly smoothed = new Map<string, number>()
   private readonly targets = new Map<string, number>()
   private readonly defaults = new Map<string, number>()
@@ -137,7 +144,29 @@ export class ModelEffectRuntime {
     }
     this.themeCtrl = new ModelThemeController(modelRoot, pkg.themes, pkg.xray)
     for (const spec of pkg.layers) this.mountLayer(spec, modelRoot)
+    for (const pluginSpec of pkg.plugins)
+      this.mountPlugin(pluginSpec, modelRoot)
     modelRoot.add(this.group)
+  }
+
+  private mountPlugin(
+    spec: EffectPluginInstanceSpec,
+    modelRoot: THREE.Object3D,
+  ): void {
+    const runner = new PluginInstanceRunner({
+      spec,
+      modelRoot,
+      readVar: (key) => this.smoothed.get(key) ?? 0,
+      getWorldScale: () => this.measureWorldScale(),
+    })
+    this.group.add(runner.group)
+    this.pluginRunners.push(runner)
+    void runner.mount()
+  }
+
+  /** 返回 v2 方案中每个插件实例的运行态诊断信息。 */
+  pluginDiagnostics(): readonly EffectPluginDiagnostic[] {
+    return this.pluginRunners.map((runner) => runner.diagnostic())
   }
 
   private applyCoordTransform(ct: ModelEffectPackage['coordTransform']): void {
@@ -244,20 +273,28 @@ export class ModelEffectRuntime {
     return prevKey !== nextKey
   }
 
-  private isLayerVisible(layer: LayerInstance): boolean {
-    const userOv = this.lastOverrides?.layerOverrides?.[layer.key]
+  private isKeyVisible(key: string, defaultEnabled: boolean): boolean {
+    const userOv = this.lastOverrides?.layerOverrides?.[key]
     if (userOv !== undefined) return userOv
-    const cfgOv = this.lastConfig?.layerOverrides[layer.key]
+    const cfgOv = this.lastConfig?.layerOverrides[key]
     if (cfgOv !== undefined) return cfgOv
-    return this.scenarioOverrides[layer.key] ?? layer.defaultEnabled
+    return this.scenarioOverrides[key] ?? defaultEnabled
   }
 
   private applyLayerVisibility(): void {
     for (const layer of this.layers) {
-      layer.impl.group.visible = this.isLayerVisible(layer)
+      layer.impl.group.visible = this.isKeyVisible(
+        layer.key,
+        layer.defaultEnabled,
+      )
       if (layer.kind === 'holoFloor') {
         layer.impl.applyPalette(this.appliedTheme?.floorPalette ?? null)
       }
+    }
+    for (const runner of this.pluginRunners) {
+      runner.setVisible(
+        this.isKeyVisible(runner.spec.key, runner.spec.defaultEnabled),
+      )
     }
   }
 
@@ -282,7 +319,18 @@ export class ModelEffectRuntime {
     }
   }
 
-  /** 每帧平滑插值变量并驱动全部可见图层。 */
+  private measureWorldScale(): number {
+    this.group.getWorldScale(this.tmpScale)
+    return Math.max(
+      0.01,
+      (Math.abs(this.tmpScale.x) +
+        Math.abs(this.tmpScale.y) +
+        Math.abs(this.tmpScale.z)) /
+        3,
+    )
+  }
+
+  /** 每帧平滑插值变量并驱动全部可见图层与 v2 插件实例。 */
   update(deltaS: number): void {
     if (deltaS <= 0) return
     const dt = Math.min(0.1, deltaS)
@@ -295,20 +343,23 @@ export class ModelEffectRuntime {
     if (this.pkg.scenarios.length > 0 && this.refreshScenario()) {
       this.applyLayerVisibility()
     }
-    this.group.getWorldScale(this.tmpScale)
-    const worldScale = Math.max(
-      0.01,
-      (Math.abs(this.tmpScale.x) +
-        Math.abs(this.tmpScale.y) +
-        Math.abs(this.tmpScale.z)) /
-        3,
-    )
+    const worldScale = this.measureWorldScale()
     const motion = reducedMotionScale()
     const readVar = (key: string): number => this.smoothed.get(key) ?? 0
     for (const layer of this.layers) {
       if (layer.impl.group.visible) {
         this.stepLayer(layer, dt, readVar, worldScale, motion)
       }
+    }
+    if (this.pluginRunners.length > 0) {
+      const frame: EffectFrameState = {
+        dt,
+        elapsed: this.elapsedS,
+        worldScale,
+        motionScale: motion,
+        readVar,
+      }
+      for (const runner of this.pluginRunners) runner.update(frame)
     }
   }
 
@@ -334,6 +385,8 @@ export class ModelEffectRuntime {
   dispose(): void {
     for (const layer of this.layers) layer.impl.dispose()
     this.layers.length = 0
+    for (const runner of this.pluginRunners) runner.dispose()
+    this.pluginRunners.length = 0
     this.themeCtrl.dispose()
     this.group.removeFromParent()
   }

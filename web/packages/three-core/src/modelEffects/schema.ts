@@ -3,7 +3,14 @@
  * ⚠ 不对未校验的 JSON 做 `as` 断言：全部字段按结构收窄并给安全默认值，
  * 避免坏文件在渲染循环中抛异常或产生 NaN 矩阵。
  */
+import type {
+  EffectPluginRuntime,
+  EffectPluginSource,
+  ModelEffectV2PluginFileStamp,
+} from '@dt/contracts'
 import type { Vec3 } from '@dt/twin-config'
+
+import type { EffectPluginInstanceSpec } from './pluginTypes'
 
 export interface EffectCoordTransform {
   position: Vec3
@@ -329,7 +336,7 @@ export type EffectLayerSpec =
   AirflowLayerSpec | ThermalLayerSpec | MechanicsLayerSpec | HoloFloorLayerSpec
 
 export interface ModelEffectPackage {
-  schemaVersion: 1
+  schemaVersion: 1 | 2
   name: string
   description: string
   coordTransform: EffectCoordTransform
@@ -337,6 +344,7 @@ export interface ModelEffectPackage {
   themes: readonly EffectThemeSpec[]
   xray: EffectXraySpec | null
   layers: readonly EffectLayerSpec[]
+  plugins: readonly EffectPluginInstanceSpec[]
   cameraPresets: readonly EffectCameraPresetSpec[]
   scenarios: readonly EffectScenarioSpec[]
 }
@@ -922,11 +930,78 @@ function parseCameraPreset(raw: unknown): EffectCameraPresetSpec | null {
   }
 }
 
-/** 解析声明式模型特效 JSON；结构不合法时抛出中文错误。 */
+function parsePluginFileStamp(
+  raw: unknown,
+): ModelEffectV2PluginFileStamp | null {
+  if (!isRec(raw)) return null
+  const path = str(raw.path)
+  if (path === '') return null
+  const contentType = str(raw.contentType)
+  const out: ModelEffectV2PluginFileStamp = { path, sha256: str(raw.sha256) }
+  if (contentType !== '') out.contentType = contentType
+  return out
+}
+
+function parsePluginRuntime(raw: unknown): EffectPluginRuntime {
+  if (raw === 'shader' || raw === 'esm') return raw
+  return 'declarative'
+}
+
+function parsePluginSource(raw: unknown): EffectPluginSource {
+  return raw === 'uploaded' ? 'uploaded' : 'builtin'
+}
+
+function parsePluginInstance(raw: unknown): EffectPluginInstanceSpec | null {
+  if (!isRec(raw)) return null
+  const key = str(raw.key)
+  const pluginSlug = str(raw.pluginSlug)
+  const pluginVersion = str(raw.pluginVersion, '1.0.0')
+  if (key === '' || pluginSlug === '') return null
+  const files = (Array.isArray(raw.files) ? raw.files : [])
+    .map(parsePluginFileStamp)
+    .filter((item): item is ModelEffectV2PluginFileStamp => item !== null)
+  const baseUrl = str(raw.baseUrl)
+  const spec: EffectPluginInstanceSpec = {
+    key,
+    label: str(raw.label, pluginSlug),
+    pluginId: str(raw.pluginId),
+    pluginSlug,
+    pluginVersion,
+    runtime: parsePluginRuntime(raw.runtime),
+    entryFile: str(raw.entryFile),
+    checksum: str(raw.checksum),
+    source: parsePluginSource(raw.source),
+    defaultEnabled: bool(raw.defaultEnabled, true),
+    config: isRec(raw.config) ? raw.config : {},
+    files,
+    ...(baseUrl !== '' ? { baseUrl } : {}),
+  }
+  return spec
+}
+
+/** 供内置插件适配器复用的单图层严格解析入口。 */
+export function parseBuiltinLayerSpec(
+  kind: 'airflow' | 'thermal' | 'mechanics' | 'holoFloor',
+  key: string,
+  raw: Record<string, unknown>,
+): EffectLayerSpec {
+  if (kind === 'airflow') return parseAirflowLayer(raw, key)
+  if (kind === 'thermal') return parseThermalLayer(raw, key)
+  if (kind === 'mechanics') return parseMechanicsLayer(raw, key)
+  return parseHoloFloorLayer(raw, key)
+}
+
+/** 供内置 X-Ray 插件复用的外壳透视配置解析入口。 */
+export function parseEffectXraySpec(raw: unknown): EffectXraySpec | null {
+  return parseXray(raw)
+}
+
+/** 解析声明式或插件组合模型特效 JSON（支持 v1 与 v2）；结构不合法时抛出中文错误。 */
 export function parseModelEffectPackage(raw: unknown): ModelEffectPackage {
   if (!isRec(raw)) throw new Error('特效文件必须是 JSON 对象')
-  if (raw.schemaVersion !== 1)
-    throw new Error('不支持的特效包版本号（仅支持 v1）')
+  const ver = raw.schemaVersion
+  if (ver !== 1 && ver !== 2)
+    throw new Error('不支持的特效包版本号（仅支持 v1/v2）')
   const variables = (Array.isArray(raw.variables) ? raw.variables : [])
     .map(parseVariable)
     .filter((v): v is EffectVariableSpec => v !== null)
@@ -936,6 +1011,9 @@ export function parseModelEffectPackage(raw: unknown): ModelEffectPackage {
   const layers = (Array.isArray(raw.layers) ? raw.layers : [])
     .map(parseLayer)
     .filter((l): l is EffectLayerSpec => l !== null)
+  const plugins = (Array.isArray(raw.plugins) ? raw.plugins : [])
+    .map(parsePluginInstance)
+    .filter((p): p is EffectPluginInstanceSpec => p !== null)
   const cameraPresets = (
     Array.isArray(raw.cameraPresets) ? raw.cameraPresets : []
   )
@@ -945,7 +1023,7 @@ export function parseModelEffectPackage(raw: unknown): ModelEffectPackage {
     .map(parseScenario)
     .filter((s): s is EffectScenarioSpec => s !== null)
   return {
-    schemaVersion: 1,
+    schemaVersion: ver,
     name: str(raw.name, '未命名特效'),
     description: str(raw.description),
     coordTransform: parseCoordTransform(raw.coordTransform),
@@ -953,6 +1031,7 @@ export function parseModelEffectPackage(raw: unknown): ModelEffectPackage {
     themes,
     xray: parseXray(raw.xray),
     layers,
+    plugins,
     cameraPresets,
     scenarios,
   }
