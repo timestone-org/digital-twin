@@ -11,7 +11,7 @@
  */
 import { computed, ref, watch } from 'vue'
 import type { AssistantModelProfile } from '@dt/contracts'
-import { DtButton, DtFilePicker, DtNotice, DtTextarea } from '@dt/ui'
+import { DtButton, DtFilePicker, DtIcon, DtNotice, DtTextarea } from '@dt/ui'
 
 import { parseAttachment } from '@/api/assistant'
 import AiAttachmentChip from '@/components/ai/AiAttachmentChip.vue'
@@ -156,8 +156,15 @@ defineExpose({ focusInput })
 
 <template>
   <form class="ai-compose" @submit.prevent="send">
-    <p v-if="hint" class="ai-compose__hint">{{ hint }}</p>
-    <p v-if="isPickingModel" class="ai-compose__hint" role="status">
+    <p v-if="hint" class="ai-compose__hint">
+      <DtIcon name="shield-check" :size="12" class="ai-compose__hint-icon" />
+      <span>{{ hint }}</span>
+    </p>
+    <p
+      v-if="isPickingModel"
+      class="ai-compose__hint ai-compose__hint--status"
+      role="status"
+    >
       正在确认模型，草稿已保留
     </p>
     <DtNotice v-if="isModelUnconfirmed" intent="warning">
@@ -242,9 +249,9 @@ defineExpose({ focusInput })
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
-  padding: 0.625rem 0.75rem 0.75rem;
-  background: var(--surface-raised);
+  gap: 0.4375rem;
+  padding: 0.5625rem 0.75rem 0.75rem;
+  background: rgba(var(--neutral-fg-rgb), 0.025);
 }
 
 /* 与标题栏同款的发光细线，摆在上沿（--ai-edge 声明在面板根上） */
@@ -259,9 +266,22 @@ defineExpose({ focusInput })
 }
 
 .ai-compose__hint {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.375rem;
   margin: 0;
   color: var(--text-secondary);
-  font-size: 0.75rem;
+  font-size: var(--font-size-caption);
   line-height: 1.5;
+}
+
+.ai-compose__hint-icon {
+  flex: none;
+  margin-top: 0.1875rem;
+  color: var(--accent-on-surface);
+}
+
+.ai-compose__hint--status {
+  color: var(--accent-on-surface);
 }
 </style>

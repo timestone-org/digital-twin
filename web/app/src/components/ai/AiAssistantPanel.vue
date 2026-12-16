@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 助手面板：外框、时间线、输入区。
+ * @fileoverview 助手面板：驾驶舱标题栏、执行计划、时间线、上下文表与输入区。
  *
  * ⚠ 助手改的是**草稿**，保存永远由用户自己按。面板上一直摆着这句话——
  * 漏了它，用户会以为绑完就落库了，然后关掉标签页。
@@ -11,7 +11,7 @@
  */
 import { computed, ref } from 'vue'
 import type { AssistantModelProfile } from '@dt/contracts'
-import { DtButton } from '@dt/ui'
+import { DtButton, DtTag } from '@dt/ui'
 
 import AiComposer from '@/components/ai/AiComposer.vue'
 import AiContextUsage from '@/components/ai/AiContextUsage.vue'
@@ -21,6 +21,7 @@ import AiTimeline from '@/components/ai/AiTimeline.vue'
 import type { AiConversation } from '@/composables/useAiConversation'
 import type { ComposeState, ModelChoice } from '@/composables/useAiPanel'
 import type { ModelSelectionStatus } from '@/composables/useAiModelSelection'
+import { resolveAiMood } from '@/features/ai/aiMood'
 
 const props = defineProps<{
   /**
@@ -52,6 +53,31 @@ const emit = defineEmits<{
   pick: [value: ModelChoice]
   'verify-model': []
 }>()
+
+const panelMood = computed(() =>
+  resolveAiMood({
+    isAsking: props.chat.isAsking.value,
+    isRunning: props.chat.isRunning.value,
+    isPickingModel: props.modelSelection?.isPicking === true,
+    entries: props.chat.entries.value,
+  }),
+)
+
+const statusBadge = computed<{
+  label: string
+  intent: 'warning' | 'info'
+} | null>(() => {
+  if (props.chat.isAsking.value) {
+    return { label: '等待选择', intent: 'warning' }
+  }
+  if (props.chat.isRunning.value) {
+    return {
+      label: panelMood.value === 'working' ? '执行中' : '思考中',
+      intent: 'info',
+    }
+  }
+  return null
+})
 
 /** 草稿为空时 ↑ 召回的那句：时间线上最后一条自己说的话。 */
 const lastSaid = computed<string | null>(() => {
@@ -86,36 +112,52 @@ function onEscape(event: KeyboardEvent): void {
 
 <template>
   <aside class="ai-panel" aria-label="AI 助手" @keydown.esc="onEscape">
-    <div class="ai-panel__bar">
-      <AiCoreIcon :size="22" />
-      <span class="ai-panel__name">AI 助手</span>
-      <span class="ai-panel__where">{{ surfaceLabel }}</span>
-      <DtButton
-        variant="ghost"
-        size="xs"
-        icon="trash"
-        aria-label="清空当前对话内容"
-        title="清空对话"
-        :disabled="chat.entries.value.length === 0"
-        @click="chat.clear"
-      />
-      <DtButton
-        variant="ghost"
-        size="xs"
-        :icon="isWide ? 'chevron-right' : 'chevron-left'"
-        :aria-label="isWide ? '缩小助手面板' : '放大助手面板'"
-        :title="isWide ? '缩小面板' : '放大面板'"
-        @click="emit('toggle-wide')"
-      />
-      <DtButton
-        variant="ghost"
-        size="xs"
-        icon="close"
-        aria-label="收起助手面板"
-        title="收起（Esc）"
-        @click="emit('close')"
-      />
-    </div>
+    <header class="ai-panel__bar">
+      <span class="ai-panel__badge" aria-hidden="true">
+        <AiCoreIcon :size="24" :mood="panelMood" />
+      </span>
+      <div class="ai-panel__identity">
+        <span class="ai-panel__name">AI 助手</span>
+        <span class="ai-panel__where" :title="surfaceLabel">{{
+          surfaceLabel
+        }}</span>
+      </div>
+      <DtTag
+        v-if="statusBadge !== null"
+        :intent="statusBadge.intent"
+        size="sm"
+        class="ai-panel__status"
+      >
+        {{ statusBadge.label }}
+      </DtTag>
+      <div class="ai-panel__acts">
+        <DtButton
+          variant="ghost"
+          size="xs"
+          icon="trash"
+          aria-label="清空当前对话内容"
+          title="清空对话"
+          :disabled="chat.entries.value.length === 0"
+          @click="chat.clear"
+        />
+        <DtButton
+          variant="ghost"
+          size="xs"
+          :icon="isWide ? 'minimize' : 'maximize'"
+          :aria-label="isWide ? '缩小助手面板' : '放大助手面板'"
+          :title="isWide ? '缩小面板' : '放大面板'"
+          @click="emit('toggle-wide')"
+        />
+        <DtButton
+          variant="ghost"
+          size="xs"
+          icon="close"
+          aria-label="收起助手面板"
+          title="收起（Esc）"
+          @click="emit('close')"
+        />
+      </div>
+    </header>
 
     <AiPlanCard v-if="chat.plan.value !== null" :plan="chat.plan.value" />
 
@@ -155,8 +197,8 @@ function onEscape(event: KeyboardEvent): void {
   --ai-edge: linear-gradient(
     90deg,
     transparent,
-    rgba(var(--accent-primary-rgb), 0.55),
-    rgba(var(--accent-secondary-rgb), 0.35),
+    rgba(var(--accent-primary-rgb), 0.52),
+    rgba(var(--accent-secondary-rgb), 0.32),
     transparent
   );
 
@@ -164,8 +206,7 @@ function onEscape(event: KeyboardEvent): void {
   flex-direction: column;
   min-height: 0;
   height: 100%;
-  /* ⚠ 这里**不自己画背景**：面板浮在画布上的那一层底（不透明 + 毛玻璃）
-     由外面的 AiDock 垫。自己再涂一层半透明的，两层叠起来反而更浑。 */
+  /* ⚠ 这里不自己画底：毛玻璃与极光底由外面的 AiDock 垫。 */
   background: transparent;
 }
 
@@ -174,13 +215,10 @@ function onEscape(event: KeyboardEvent): void {
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  padding: 0.5rem 0.75rem;
-  /* 标题栏压一层更实的底，滚动内容从它下面过时不会糊在一起 */
-  background: var(--surface-raised);
+  padding: 0.625rem 0.75rem;
+  background: rgba(var(--neutral-fg-rgb), 0.03);
 }
 
-/* 底边那条发光细线。⚠ 用伪元素而不是 border-bottom：border 只能是实色，
-   而这条要中间亮两头淡，才不至于把面板横切成两段。 */
 .ai-panel__bar::after {
   content: '';
   position: absolute;
@@ -191,9 +229,29 @@ function onEscape(event: KeyboardEvent): void {
   background: var(--ai-edge);
 }
 
+.ai-panel__badge {
+  display: grid;
+  place-items: center;
+  width: 1.875rem;
+  height: 1.875rem;
+  flex-shrink: 0;
+  border: 1px solid rgba(var(--accent-primary-rgb), 0.25);
+  border-radius: var(--radius-md);
+  background: rgba(var(--accent-primary-rgb), 0.1);
+}
+
+.ai-panel__identity {
+  display: flex;
+  align-items: center;
+  gap: 0.4375rem;
+  flex: 1;
+  min-width: 0;
+}
+
 .ai-panel__name {
   color: var(--text-title);
   font-family: var(--font-display);
+  font-size: var(--font-size-body);
   font-weight: 600;
   letter-spacing: 0.02em;
   white-space: nowrap;
@@ -201,12 +259,27 @@ function onEscape(event: KeyboardEvent): void {
 }
 
 .ai-panel__where {
-  flex: 1;
   min-width: 0;
+  padding: 0.0625rem 0.4375rem;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-pill);
+  background: rgba(var(--neutral-fg-rgb), 0.05);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--text-secondary);
-  font-size: 0.75rem;
+  font-size: var(--font-size-caption);
+  line-height: 1.45;
+}
+
+.ai-panel__status {
+  flex-shrink: 0;
+}
+
+.ai-panel__acts {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.125rem;
+  flex-shrink: 0;
 }
 </style>
