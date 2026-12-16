@@ -32,6 +32,8 @@ export const PERMISSION_CODES = {
   collectManage: 'collect:manage',
   assetView: 'asset:view',
   assetManage: 'asset:manage',
+  // ⚠ 与 asset:manage 分家：特效插件包可含着色器或受控脚本，一旦发布即作用于全局所有大屏与公开视图（ADR-0070）
+  effectPluginManage: 'effect_plugin:manage',
   datasetView: 'dataset:view',
   datasetManage: 'dataset:manage',
   datasetRecordWrite: 'dataset:record:write',

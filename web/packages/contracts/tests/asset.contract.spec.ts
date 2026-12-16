@@ -11,6 +11,8 @@ import {
   assetObjectKey,
   assetRef,
   assetUrl,
+  effectPluginFileUrl,
+  effectPluginPublicPrefix,
   modelEffectObjectKey,
   modelEffectUrl,
   parseAssetRef,
@@ -100,4 +102,20 @@ it('模型特效对象键与取回地址按固定前缀拼出并校验引用与�
   )
   expect(modelEffectUrl('/oss/', 'invalid', EFFECT_ID)).toBe('')
   expect(modelEffectUrl('/oss/', assetRef(ID), 'not-a-uuid')).toBe('')
+})
+
+it('特效插件公开前缀与包内文件地址拒绝非法路径与非 UUID', () => {
+  expect(effectPluginPublicPrefix(ID, '1.0.0')).toBe(
+    `effect-plugins/${ID}/1.0.0/`,
+  )
+  expect(effectPluginFileUrl('/oss/', ID, '1.0.0', 'shaders/a.glsl')).toBe(
+    `/oss/effect-plugins/${ID}/1.0.0/shaders/a.glsl`,
+  )
+  expect(effectPluginFileUrl('/oss', ID, '1.0.0', '/entry.mjs')).toBe(
+    `/oss/effect-plugins/${ID}/1.0.0/entry.mjs`,
+  )
+  expect(effectPluginFileUrl('/oss/', 'not-a-uuid', '1.0.0', 'entry.mjs')).toBe(
+    '',
+  )
+  expect(effectPluginFileUrl('/oss/', ID, '1.0.0', '../secret')).toBe('')
 })
