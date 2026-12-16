@@ -175,3 +175,41 @@ it('⚠ 取数失败的 API 来源报出原因，不说成「已返回、暂无�
   expect(card).not.toContain('API 已返回')
   wrapper.unmount()
 })
+
+it('空串与纯空白数值指标显示为缺测占位「—」，真实零值仍按 0.00 显示', () => {
+  const wrapper = mount(PreviewPanel, {
+    props: {
+      preview: {
+        ...preview,
+        nodes: {
+          blankChart: {
+            kind: 'line',
+            title: '空白值图表',
+            categories: ['01', '02'],
+            series: [{ name: '功率', points: [], values: ['', '   '] }],
+          },
+        },
+        metrics: [
+          { name: '空串指标', value: '', value_kind: 'number' },
+          { name: '空白指标', value: '   ', value_kind: 'number' },
+          { name: '整数零', value: '0', value_kind: 'number' },
+          { name: '小数零', value: '0.0', value_kind: 'number' },
+          { name: '布尔假', value: false, value_kind: 'boolean' },
+        ],
+      },
+    },
+  })
+  expect(wrapper.text()).toContain('空串指标：—')
+  expect(wrapper.text()).toContain('空白指标：—')
+  expect(wrapper.text()).toContain('整数零：0.00')
+  expect(wrapper.text()).toContain('小数零：0.00')
+  expect(wrapper.text()).toContain('布尔假：false')
+  expect(wrapper.text()).toContain('当前报告期暂无可展示数据')
+  const spans = wrapper.findAll('span[title]')
+  expect(spans.map((span) => span.attributes('title'))).toEqual([
+    '0',
+    '0.0',
+    'false',
+  ])
+  wrapper.unmount()
+})

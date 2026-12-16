@@ -48,7 +48,7 @@ export function hasLegend(node: NodeValue): boolean {
 }
 
 function numberOf(value: string | null | undefined): number | null {
-  if (value === null || value === undefined) return null
+  if (value === null || value === undefined || value.trim() === '') return null
   const number = Number(value)
   return Number.isFinite(number) ? number : null
 }

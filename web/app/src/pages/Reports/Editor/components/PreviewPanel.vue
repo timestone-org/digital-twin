@@ -22,6 +22,7 @@ const METRIC_DECIMALS = 2
  */
 function metricText(metric: ReportPreview['metrics'][number]): string {
   if (metric.value === null) return '—'
+  if (typeof metric.value === 'string' && metric.value.trim() === '') return '—'
   if (metric.value_kind !== 'number' || typeof metric.value !== 'string')
     return String(metric.value)
   const value = Number(metric.value)
@@ -70,7 +71,12 @@ const nodeViews = computed(() =>
       </DtNotice>
       <div v-for="metric in preview.metrics" :key="metric.name">
         <strong> {{ metric.name }} </strong>：<span
-          :title="metric.value === null ? undefined : String(metric.value)"
+          :title="
+            metric.value === null ||
+            (typeof metric.value === 'string' && metric.value.trim() === '')
+              ? undefined
+              : String(metric.value)
+          "
           >{{ metricText(metric) }}</span
         >
         <span v-if="metric.is_truncated"> （数据已截断） </span>

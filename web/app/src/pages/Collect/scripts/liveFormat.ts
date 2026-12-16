@@ -66,7 +66,7 @@ export function formatPointValue(
   value: unknown,
   unit: string | null | undefined,
 ): string {
-  if (value === null) return 'null'
+  if (value === null || value === undefined) return '—'
   if (typeof value === 'boolean') return value ? 'true' : 'false'
   const body =
     typeof value === 'number'
@@ -74,6 +74,7 @@ export function formatPointValue(
       : typeof value === 'string'
         ? value
         : JSON.stringify(value)
+  if (body === undefined) return '—'
   return unit === null || unit === undefined || unit === ''
     ? body
     : `${body} ${unit}`
@@ -120,10 +121,12 @@ export function formatSample(
   const quality = QUALITY_LABELS[sample.quality]
   const isStale = isStreamStale || sample.state === 'stale'
   const badge = [isStale ? '陈旧' : '', quality].filter(Boolean).join(' · ')
+  const intent: DtIntent =
+    sample.quality === 'bad' ? 'danger' : badge ? 'warning' : 'success'
   return {
     text: formatPointValue(sample.value, unit),
     badge: badge || null,
-    intent: badge ? 'warning' : 'success',
+    intent,
     at: timeOf(sample.timestampMs, nowMs),
     reason: sample.errorMessage ?? null,
   }

@@ -572,6 +572,41 @@ describe('派生槽', () => {
     expect(seen).toEqual([{}, { a: 3 }])
   })
 
+  it('求派生槽时向读取器传入已求值兄弟槽的状态元信息', () => {
+    const seenSlots: Array<
+      Readonly<Record<string, ModuleSlotMeta>> | undefined
+    > = []
+    const read: BindingValueReader = (binding, _siblings, siblingSlots) => {
+      if (binding.fieldKey === 'a')
+        return { state: 'error', message: '点位已断开' }
+      if (binding.fieldKey === 'b') return { state: 'pending' }
+      seenSlots.push(siblingSlots ? { ...siblingSlots } : undefined)
+      return { state: 'error', message: '上游不可用' }
+    }
+
+    computeModuleValues({
+      specs: [],
+      bindings: [
+        fakeBinding({ id: 'b1', fieldKey: 'a', sourceKind: 'opcua' }),
+        fakeBinding({ id: 'b2', fieldKey: 'b', sourceKind: 'opcua' }),
+        fakeBinding({
+          id: 'b3',
+          fieldKey: 'total',
+          sourceKind: 'computed',
+          computeJson: { op: 'sum', inputs: ['a', 'b'] },
+        }),
+      ],
+      read,
+    })
+
+    expect(seenSlots).toEqual([
+      {
+        a: { state: 'error', message: '点位已断开' },
+        b: { state: 'pending' },
+      },
+    ])
+  })
+
   it('派生引用派生时按依赖迭代求解，声明顺序不影响结果', () => {
     const result = computeModuleValues({
       specs: [],

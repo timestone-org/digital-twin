@@ -7,7 +7,10 @@
 import { describe, expect, it } from 'vitest'
 import type { PointSample } from '@dt/contracts'
 
-import { formatSample } from '@/pages/Collect/scripts/liveFormat'
+import {
+  formatPointValue,
+  formatSample,
+} from '@/pages/Collect/scripts/liveFormat'
 import {
   errorSummary,
   missingPoints,
@@ -108,8 +111,14 @@ describe('值本身', () => {
     expect(formatSample(ok(''), null).text).toBe('')
   })
 
-  it('null 如实写成 null，不显示成空', () => {
-    expect(formatSample(ok(null), null).text).toBe('null')
+  it('null 与 undefined 统一显示为占位符「—」，不拼出字面量或单位', () => {
+    expect(formatPointValue(null, null)).toBe('—')
+    expect(formatPointValue(null, '℃')).toBe('—')
+    expect(formatPointValue(undefined, null)).toBe('—')
+    expect(formatPointValue(undefined, '℃')).toBe('—')
+    expect(formatPointValue(() => undefined, '℃')).toBe('—')
+    expect(formatSample(ok(null), '℃').text).toBe('—')
+    expect(formatSample(ok(undefined), '℃').text).toBe('—')
   })
 
   it('有单位时跟在值后面', () => {
@@ -140,20 +149,25 @@ describe('小数位', () => {
 })
 
 describe('质量位', () => {
-  it('存疑的质量单独标出来', () => {
+  it('存疑的质量单独标出来且为 warning 级别', () => {
     const look = formatSample(
       { state: 'ok', value: 1, timestampMs: AT_MS, quality: 'uncertain' },
       null,
     )
     expect(look.badge).toBe('质量存疑')
+    expect(look.intent).toBe('warning')
   })
 
-  it('质量不可用照说出来，值仍然摆着', () => {
+  it('质量不可用按 danger 级别告警，值仍然摆着', () => {
     const look = formatSample(
       { state: 'ok', value: 1, timestampMs: AT_MS, quality: 'bad' },
       null,
     )
-    expect([look.text, look.badge]).toEqual(['1', '质量不可用'])
+    expect([look.text, look.badge, look.intent]).toEqual([
+      '1',
+      '质量不可用',
+      'danger',
+    ])
   })
 })
 
@@ -218,9 +232,9 @@ describe('配了却没订上的点位', () => {
 
 describe('陈旧读数的质量', () => {
   it.each([
-    ['bad', '质量不可用'],
-    ['uncertain', '质量存疑'],
-  ] as const)('保留 %s 的质量提示', (quality, label) => {
+    ['bad', '质量不可用', 'danger'],
+    ['uncertain', '质量存疑', 'warning'],
+  ] as const)('保留 %s 的质量提示与对应告警级别', (quality, label, intent) => {
     const look = formatSample(
       {
         state: 'stale',
@@ -234,6 +248,7 @@ describe('陈旧读数的质量', () => {
     )
     expect(look.badge).toContain('陈旧')
     expect(look.badge).toContain(label)
+    expect(look.intent).toBe(intent)
     expect(look.reason).toBe('数据源离线')
   })
 })

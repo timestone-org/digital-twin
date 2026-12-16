@@ -58,3 +58,22 @@ it('读数失效后不残留上一个值的提示，取不到时仍能查看原�
     '暂无快照值',
   )
 })
+
+it('null 读数显示为占位符「—」，bad 质量标签以 danger 级别呈现', () => {
+  const wrapper = mount(PointValueCell, {
+    props: {
+      sample: {
+        state: 'ok',
+        value: null,
+        timestampMs: Date.UTC(2026, 7, 16, 2, 0),
+        quality: 'bad',
+      },
+      unit: '℃',
+    },
+  })
+  expect(wrapper.get('.truncate').text()).toBe('—')
+  expect(wrapper.findComponent({ name: 'DtTag' }).props('intent')).toBe(
+    'danger',
+  )
+  expect(wrapper.text()).toContain('质量不可用')
+})

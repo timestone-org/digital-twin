@@ -67,16 +67,25 @@ describe('一条条目', () => {
     })
   })
 
-  it('error 档没给原因时补一句，不留白', () => {
-    const decoded = decodePointItem({ nodeKey: 's1:t1', state: 'error' })
+  it('error 档没给原因或只给空白时补一句，不留白', () => {
+    const missing = decodePointItem({ nodeKey: 's1:t1', state: 'error' })
+    const blank = decodePointItem({
+      nodeKey: 's1:t1',
+      state: 'error',
+      errorMessage: '   ',
+    })
 
-    expect(decoded?.sample).toEqual({
+    expect(missing?.sample).toEqual({
+      state: 'error',
+      errorMessage: '点位取不到值',
+    })
+    expect(blank?.sample).toEqual({
       state: 'error',
       errorMessage: '点位取不到值',
     })
   })
 
-  it('零与假都是合法读数，不当成没有值', () => {
+  it('零、假、空串与显式 null 都是合法读数，不当成缺字段', () => {
     const zero = decodePointItem({
       nodeKey: 's1:t1',
       state: 'ok',
@@ -91,9 +100,17 @@ describe('一条条目', () => {
       timestampMs: 1,
       quality: 'good',
     })
+    const empty = decodePointItem({
+      nodeKey: 's1:t3',
+      state: 'ok',
+      value: null,
+      timestampMs: 1,
+      quality: 'good',
+    })
 
     expect(zero?.sample).toMatchObject({ state: 'ok', value: 0 })
     expect(off?.sample).toMatchObject({ state: 'ok', value: false })
+    expect(empty?.sample).toMatchObject({ state: 'ok', value: null })
   })
 
   it('认不出的质量位按 uncertain，不替现场担保成 good', () => {
@@ -106,6 +123,34 @@ describe('一条条目', () => {
     })
 
     expect(decoded?.sample).toMatchObject({ quality: 'uncertain' })
+  })
+
+  it('ok 或 stale 档缺少 value 字段或值为 undefined 时丢弃，不放行未定义读数', () => {
+    expect(
+      decodePointItem({
+        nodeKey: 's:1',
+        state: 'ok',
+        timestampMs: 1,
+        quality: 'good',
+      }),
+    ).toBeNull()
+    expect(
+      decodePointItem({
+        nodeKey: 's:1',
+        state: 'stale',
+        timestampMs: 1,
+        quality: 'good',
+      }),
+    ).toBeNull()
+    expect(
+      decodePointItem({
+        nodeKey: 's:1',
+        state: 'ok',
+        value: undefined,
+        timestampMs: 1,
+        quality: 'good',
+      }),
+    ).toBeNull()
   })
 
   it('缺点位身份、缺时刻、状态认不出来的一律丢掉', () => {

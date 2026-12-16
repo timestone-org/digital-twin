@@ -36,6 +36,9 @@ function decodeReading(
   item: Record<string, unknown>,
   state: PointReadingSample['state'],
 ): PointReadingSample | null {
+  if (!('value' in item) || item.value === undefined) {
+    return null
+  }
   const timestampMs = item.timestampMs
   if (typeof timestampMs !== 'number' || !Number.isFinite(timestampMs)) {
     return null
@@ -66,7 +69,10 @@ export function decodePointItem(item: unknown): DecodedPoint | null {
       nodeKey,
       sample: {
         state: 'error',
-        errorMessage: typeof reason === 'string' ? reason : '点位取不到值',
+        errorMessage:
+          typeof reason === 'string' && reason.trim() !== ''
+            ? reason
+            : '点位取不到值',
       },
     }
   }

@@ -16,7 +16,12 @@ export {
 export type { RealtimePorts } from './realtime/provider'
 export { createRealtimeProvider } from './realtime/provider'
 export { createStaticProvider, resolveStaticValue } from './static/provider'
-export { computeValue, createComputedProvider } from './computed/provider'
+export type { ComputedInputSlot, ComputedSlot } from './computed/provider'
+export {
+  computeValue,
+  createComputedProvider,
+  resolveComputedSlot,
+} from './computed/provider'
 export type { HistoryPorts } from './history/provider'
 export { createHistoryProvider } from './history/provider'
 export type { DatasetPorts } from './dataset/provider'

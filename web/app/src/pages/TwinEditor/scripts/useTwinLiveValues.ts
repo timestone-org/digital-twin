@@ -107,8 +107,8 @@ export function useTwinLiveValues(
 
 /** 编辑视口不携带逐槽元数据，陈旧读数必须显式失效。 */
 function guardEditorReading(read: BindingValueReader): BindingValueReader {
-  return (binding, siblings) => {
-    const slot = read(binding, siblings)
+  return (binding, siblings, siblingSlots) => {
+    const slot = read(binding, siblings, siblingSlots)
     if (slot.state !== 'ok' || slot.isStale !== true) return slot
     if (binding.sourceKind === 'opcua')
       return { state: 'error', message: '点位读数陈旧或质量存疑' }

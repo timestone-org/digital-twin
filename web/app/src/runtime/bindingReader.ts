@@ -13,7 +13,7 @@ import type {
   DatasetBindingDetail,
   PointSample,
 } from '@dt/contracts'
-import { computeValue, resolveStaticValue } from '@dt/datasources'
+import { resolveComputedSlot, resolveStaticValue } from '@dt/datasources'
 import type { BindingSlot, BindingValueReader } from '@dt/runtime'
 
 /** 序列类来源要异步取数，同步的读取器给不出——说清楚，不留白。 */
@@ -69,7 +69,7 @@ export function createBindingReader(
   readPoint: ReadPointSample,
   readDataset?: ReadDatasetValue,
 ): BindingValueReader {
-  return (binding: BindingView, siblings): BindingSlot => {
+  return (binding: BindingView, siblings, siblingSlots): BindingSlot => {
     const kind = binding.sourceKind
     if (kind === 'opcua') {
       if (binding.nodeKey === null) {
@@ -89,7 +89,7 @@ export function createBindingReader(
       if (spec === null) {
         return { state: 'error', message: '派生绑定没有配置运算规格' }
       }
-      return { state: 'ok', value: computeValue(spec, siblings) }
+      return resolveComputedSlot(spec, siblings, siblingSlots)
     }
     if (kind === 'dataset') return readDatasetSlot(binding, readDataset)
     if (kind === 'archive') {

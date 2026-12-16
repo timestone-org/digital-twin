@@ -139,6 +139,94 @@ describe('常量与派生', () => {
       message: '派生绑定没有配置运算规格',
     })
   })
+
+  it('上游输入槽报错或等首帧时，派生槽透传 error/pending 而不伪装成 ok', () => {
+    const computedBinding = binding({
+      fieldKey: 'total',
+      sourceKind: 'computed',
+      computeJson: { op: 'sum', inputs: ['a', 'b'] },
+    })
+
+    expect(
+      readerOf({})(
+        computedBinding,
+        { b: 3 },
+        {
+          a: { state: 'error', message: '点位读数质量不可用' },
+          b: { state: 'ok' },
+        },
+      ),
+    ).toEqual({ state: 'error', message: '点位读数质量不可用' })
+
+    expect(
+      readerOf({})(
+        computedBinding,
+        { b: 3 },
+        { a: { state: 'pending' }, b: { state: 'ok' } },
+      ),
+    ).toEqual({ state: 'pending' })
+
+    expect(
+      readerOf({})(
+        computedBinding,
+        { a: 2, b: 3 },
+        { a: { state: 'ok', isStale: true }, b: { state: 'ok' } },
+      ),
+    ).toEqual({ state: 'ok', value: 5, isStale: true })
+  })
+
+  it('整块求值时上游点位断连或等首帧沿派生链向上传播状态', () => {
+    const bindings = [
+      binding({ id: 'b1', fieldKey: 'a', sourceKind: 'opcua', nodeKey: 's:1' }),
+      binding({
+        id: 'b2',
+        fieldKey: 'b',
+        sourceKind: 'static',
+        staticValueJson: 10,
+      }),
+      binding({
+        id: 'b3',
+        fieldKey: 'mid',
+        sourceKind: 'computed',
+        computeJson: { op: 'sum', inputs: ['a', 'b'] },
+      }),
+      binding({
+        id: 'b4',
+        fieldKey: 'total',
+        sourceKind: 'computed',
+        computeJson: { op: 'sum', inputs: ['mid', 'b'] },
+      }),
+    ]
+
+    const errored = computeModuleValues({
+      specs: [],
+      bindings,
+      read: readerOf({
+        's:1': { state: 'error', errorMessage: '点位断开' },
+      }),
+    })
+    expect(errored.slots.mid).toEqual({ state: 'error', message: '点位断开' })
+    expect(errored.slots.total).toEqual({ state: 'error', message: '点位断开' })
+    expect(errored.values).toEqual({ b: 10 })
+    expect(errored.errors).toEqual({
+      a: '点位断开',
+      mid: '点位断开',
+      total: '点位断开',
+    })
+    expect(errored.tally.error).toBe(3)
+    expect(errored.tally.empty).toBe(0)
+
+    const waiting = computeModuleValues({
+      specs: [],
+      bindings,
+      read: readerOf({}),
+    })
+    expect(waiting.slots.mid).toEqual({ state: 'pending' })
+    expect(waiting.slots.total).toEqual({ state: 'pending' })
+    expect(waiting.values).toEqual({ b: 10 })
+    expect(waiting.tally.pending).toBe(3)
+    expect(waiting.tally.empty).toBe(0)
+  })
 })
 
 describe('序列类来源', () => {
