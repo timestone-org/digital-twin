@@ -287,6 +287,7 @@ const SHAPES = {
     content_type: true,
     created_at: true,
     created_by: true,
+    effect_count: true,
     id: true,
     kind: true,
     name: true,

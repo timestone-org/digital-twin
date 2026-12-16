@@ -133,9 +133,20 @@ def model_effect_key(asset_id: uuid.UUID, effect_id: uuid.UUID) -> str:
     return f"{model_prefix(asset_id)}effects/{effect_id}.json"
 
 
+def effect_plugin_prefix(plugin_id: uuid.UUID) -> str:
+    """单个特效插件的公开前缀（含全部版本与封面）。Args: plugin_id。"""
+    return f"effect-plugins/{plugin_id}/"
+
+
+def effect_plugin_thumbnail_key(plugin_id: uuid.UUID, ext: str) -> str:
+    """特效插件捕获封面的公开对象键。Args: plugin_id, ext。"""
+    clean_ext = ext.lstrip(".").lower()
+    return f"{effect_plugin_prefix(plugin_id)}cover.{clean_ext}"
+
+
 def effect_plugin_public_prefix(plugin_id: uuid.UUID, version: str) -> str:
     """已发布特效插件版本的公开只读前缀。Args: plugin_id, version。"""
-    return f"effect-plugins/{plugin_id}/{version}/"
+    return f"{effect_plugin_prefix(plugin_id)}{version}/"
 
 
 def effect_plugin_staging_prefix(plugin_id: uuid.UUID, version: str) -> str:

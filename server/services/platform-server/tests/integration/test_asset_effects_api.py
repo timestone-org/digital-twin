@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock
 
 import httpx
 import pytest
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from integration.asset_fixtures import PNG
 from integration.test_assets_api import (
@@ -18,6 +19,9 @@ from integration.test_assets_api import (
 from lib.objectstore import ObjectStoreError
 from lib.testing import FakeObjectStore
 from platform_server.apps.assets import crud, keys
+from platform_server.apps.assets.services.builtin_plugins import (
+    seed_builtin_effect_plugins,
+)
 
 pytestmark = pytest.mark.requires_postgres
 
@@ -288,3 +292,77 @@ async def test_delete_store_failure_and_insert_failure_cleanup(
         )
     assert delete_mock.call_count == 2
     assert await object_store.stat(obj_key) is not None
+
+
+async def test_asset_list_and_read_report_effect_count_and_v2_xray(
+    app_client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    object_store: FakeObjectStore,
+) -> None:
+    await seed_builtin_effect_plugins(db_session)
+    await db_session.commit()
+    model_a = await make_asset(app_client, object_store, name="冷机A.glb")
+    model_b = await make_asset(app_client, object_store, name="冷机B.glb")
+    assert model_a["effect_count"] == 0
+
+    ticket = data_of(
+        await presign(
+            app_client,
+            kind="image",
+            content_type="image/png",
+            size_bytes=len(PNG),
+        )
+    )
+    await upload(
+        object_store,
+        keys.staging_key("image", uuid.UUID(ticket["asset_id"])),
+        content_type="image/png",
+    )
+    img_resp = await app_client.post(
+        f"{ASSETS_URL}/{ticket['asset_id']}:finalize",
+        json={"name": "封面.png"},
+    )
+    assert img_resp.status_code == 200
+    assert data_of(img_resp)["effect_count"] == 0
+
+    await app_client.post(
+        f"{ASSETS_URL}/{model_a['id']}/effects", json=_effect_body("方案1")
+    )
+    v2_resp = await app_client.post(
+        f"{ASSETS_URL}/{model_a['id']}/effects",
+        json={
+            "name": "v2 透视方案",
+            "description": "含内置透视插件",
+            "definition": {
+                "schemaVersion": 2,
+                "name": "v2 透视方案",
+                "plugins": [
+                    {
+                        "key": "xray_slot",
+                        "label": "外壳透视",
+                        "pluginSlug": "builtin.material-theme-xray",
+                        "pluginVersion": "1.0.0",
+                        "defaultEnabled": True,
+                        "config": {},
+                    }
+                ],
+            },
+        },
+    )
+    assert v2_resp.status_code == 201
+    assert data_of(v2_resp)["manifest"]["has_xray"] is True
+
+    read_a = data_of(await app_client.get(f"{ASSETS_URL}/{model_a['id']}"))
+    assert read_a["effect_count"] == 2
+
+    listed = data_of(await app_client.get(f"{ASSETS_URL}?kind=model"))
+    counts = {item["id"]: item["effect_count"] for item in listed}
+    assert counts[model_a["id"]] == 2
+    assert counts[model_b["id"]] == 0
+
+    renamed = data_of(
+        await app_client.patch(
+            f"{ASSETS_URL}/{model_a['id']}", json={"name": "冷机A-重命名.glb"}
+        )
+    )
+    assert renamed["effect_count"] == 2

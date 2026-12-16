@@ -356,6 +356,25 @@ export function toEffectPluginList(raw: unknown): EffectPluginList {
   }
 }
 
+/** 插件引用的模型与特效方案摘要。 */
+export interface EffectPluginRef {
+  assetId: string
+  assetName: string
+  effectId: string
+  effectName: string
+}
+
+/** 线形 → 插件引用摘要。 */
+export function toEffectPluginRef(raw: unknown): EffectPluginRef {
+  if (!isRec(raw)) throw new TransportError(0, '插件引用数据格式不对')
+  return {
+    assetId: str(raw.asset_id),
+    assetName: str(raw.asset_name),
+    effectId: str(raw.effect_id),
+    effectName: str(raw.effect_name),
+  }
+}
+
 /** 线形 → 插件导入回执。 */
 export function toEffectPluginImportResult(
   raw: unknown,

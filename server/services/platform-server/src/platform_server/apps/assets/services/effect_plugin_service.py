@@ -1,6 +1,9 @@
 """三维特效插件业务层：导入安检、版本发布生命周期与包文件读取。"""
 
+import base64
+import binascii
 import posixpath
+import re
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -31,6 +34,7 @@ from platform_server.apps.assets.schemas.effect_plugin import (
     EffectPluginImportOut,
     EffectPluginListOut,
     EffectPluginOut,
+    EffectPluginRefOut,
     EffectPluginVersionOut,
 )
 from platform_server.apps.assets.services.effect_plugin_presenter import (
@@ -44,6 +48,12 @@ from platform_server.apps.assets.services.plugin_security import (
 from platform_server.apps.assets.services.replacement import Sessions
 
 _logger = get_logger("platform.assets.effect_plugins")
+MAX_THUMBNAIL_BYTES = 700 * 1024
+_PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
+_WEBP_HEADER_BYTES = 12
+_THUMBNAIL_DATA_URL_RE = re.compile(
+    r"^data:image/(png|webp);base64,([A-Za-z0-9+/=\s]+)$"
+)
 
 
 @dataclass(frozen=True)
@@ -142,6 +152,117 @@ async def get_effect_plugin(
     )
 
 
+async def list_effect_plugin_references(
+    session: AsyncSession, plugin_id: uuid.UUID
+) -> list[EffectPluginRefOut]:
+    """查询引用指定特效插件的模型与方案摘要。Args: session, plugin_id。"""
+    plugin = await plugin_crud.get_plugin(session, plugin_id)
+    if plugin is None:
+        raise EffectPluginNotFound("找不到该特效插件")
+    rows = await plugin_crud.list_plugin_references(session, plugin_id)
+    return [
+        EffectPluginRefOut(
+            asset_id=row.asset_id,
+            asset_name=row.asset_name,
+            effect_id=row.effect_id,
+            effect_name=row.effect_name,
+        )
+        for row in rows
+    ]
+
+
+def _parse_thumbnail_data_url(data_url: str) -> tuple[str, str, bytes]:
+    match = _THUMBNAIL_DATA_URL_RE.fullmatch(data_url.strip())
+    if match is None:
+        raise EffectPluginArchiveInvalid(
+            "封面图必须是 PNG 或 WebP 格式的 Base64 Data URL"
+        )
+    ext = match.group(1)
+    b64_payload = "".join(match.group(2).split())
+    try:
+        raw_bytes = base64.b64decode(b64_payload, validate=True)
+    except (binascii.Error, ValueError) as error:
+        raise EffectPluginArchiveInvalid("封面图 Base64 编码不合法") from error
+    if not raw_bytes:
+        raise EffectPluginArchiveInvalid("封面图内容不能为空")
+    if len(raw_bytes) > MAX_THUMBNAIL_BYTES:
+        raise EffectPluginArchiveInvalid("封面图大小不能超过 700 KiB")
+    is_valid_png = ext == "png" and raw_bytes.startswith(_PNG_MAGIC)
+    is_valid_webp = (
+        ext == "webp"
+        and len(raw_bytes) >= _WEBP_HEADER_BYTES
+        and raw_bytes[:4] == b"RIFF"
+        and raw_bytes[8:_WEBP_HEADER_BYTES] == b"WEBP"
+    )
+    if not (is_valid_png or is_valid_webp):
+        raise EffectPluginArchiveInvalid(
+            "封面图文件头校验失败，仅支持合法 PNG 或 WebP 图片"
+        )
+    return ext, f"image/{ext}", raw_bytes
+
+
+async def _cleanup_object(store: ObjectStore, key: str) -> None:
+    try:
+        await store.delete(key)
+    except ObjectStoreError:
+        return
+
+
+async def upload_effect_plugin_thumbnail(
+    env: PluginRuntimeEnv,
+    plugin_id: uuid.UUID,
+    data_url: str,
+    *,
+    actor: str,
+) -> EffectPluginOut:
+    """校验并保存插件捕获封面图（对象存储 IO 在事务外执行）。"""
+    ext, content_type, raw_bytes = _parse_thumbnail_data_url(data_url)
+    async with env.sessions.session() as session:
+        plugin = await plugin_crud.get_plugin(session, plugin_id)
+        if plugin is None:
+            raise EffectPluginNotFound("找不到该特效插件")
+        old_thumbnail_path = plugin.thumbnail_path
+    object_key = keys.effect_plugin_thumbnail_key(plugin_id, ext)
+    try:
+        await env.store.put_bytes(
+            object_key, raw_bytes, content_type=content_type
+        )
+    except ObjectStoreError as error:
+        raise AssetStoreUnavailable("保存插件封面图失败") from error
+    try:
+        async with env.sessions.session() as session:
+            plugin = await plugin_crud.get_plugin(session, plugin_id)
+            if plugin is None:
+                raise EffectPluginNotFound("找不到该特效插件")
+            plugin.thumbnail_path = object_key
+            await session.flush()
+            versions = await plugin_crud.list_versions(session, plugin.id)
+            ref_counts = await plugin_crud.count_references_by_versions(
+                session, [ver.id for ver in versions]
+            )
+            out = present_plugin(
+                plugin, versions, ref_counts, public_base=env.public_base
+            )
+    except Exception:
+        if object_key != old_thumbnail_path:
+            await _cleanup_object(env.store, object_key)
+        raise
+    cover_prefix = f"{keys.effect_plugin_prefix(plugin_id)}cover."
+    if old_thumbnail_path.startswith(cover_prefix) and (
+        old_thumbnail_path != object_key
+    ):
+        await _cleanup_object(env.store, old_thumbnail_path)
+    _logger.info(
+        "effect_plugin_thumbnail_updated",
+        "特效插件封面图已更新",
+        plugin_id=str(plugin_id),
+        ext=ext,
+        size_bytes=len(raw_bytes),
+        actor=actor,
+    )
+    return out
+
+
 async def _upload_bundle_files(
     store: ObjectStore,
     plugin_id: uuid.UUID,
@@ -237,7 +358,9 @@ async def _upsert_uploaded_plugin(
     plugin.category = manifest.category
     plugin.runtime = manifest.runtime
     plugin.tags_json = list(manifest.tags)
-    if manifest.thumbnail:
+    if manifest.thumbnail and not plugin.thumbnail_path.startswith(
+        "effect-plugins/"
+    ):
         plugin.thumbnail_path = manifest.thumbnail
     if request.should_auto_publish or plugin.status == "draft":
         plugin.latest_version = manifest.version
@@ -477,20 +600,69 @@ async def delete_plugin_version(
     await _cleanup_prefix(
         env.store, keys.effect_plugin_public_prefix(plugin_id, version)
     )
+    removed_plugin = False
     async with env.sessions.session() as session:
         await plugin_crud.remove_version(session, version_id)
         remaining = await plugin_crud.list_versions(session, plugin_id)
         if not remaining:
             await plugin_crud.remove_plugin(session, plugin_id)
+            removed_plugin = True
         else:
             plugin = await plugin_crud.get_plugin(session, plugin_id)
             if plugin is not None:
                 plugin.latest_version = remaining[0].version
+    if removed_plugin:
+        await _cleanup_prefix(env.store, keys.effect_plugin_prefix(plugin_id))
     _logger.info(
         "effect_plugin_deleted",
         "特效插件版本已删除",
         plugin_id=str(plugin_id),
         version=version,
+        actor=actor,
+    )
+
+
+async def delete_effect_plugin(
+    env: PluginRuntimeEnv,
+    plugin_id: uuid.UUID,
+    *,
+    actor: str,
+) -> None:
+    """删除无引用的非内置特效插件（含全部版本与对象存储字节）。幂等返回。"""
+    async with env.sessions.session() as session:
+        plugin = await plugin_crud.get_plugin(session, plugin_id)
+        if plugin is None:
+            return
+        if plugin.source == "builtin":
+            raise EffectPluginBuiltinProtected("内置标准特效插件不允许删除")
+        refs = await plugin_crud.list_plugin_references(session, plugin_id)
+        if refs:
+            names = "、".join(
+                f"{item.asset_name}/{item.effect_name}" for item in refs[:5]
+            )
+            raise EffectPluginInUse(
+                f"该特效插件正被 {len(refs)} 份模型特效引用（{names}），"
+                "请先在对应模型中删除关联特效后再删除"
+            )
+        versions = [
+            ver.version
+            for ver in await plugin_crud.list_versions(session, plugin_id)
+        ]
+    for version in versions:
+        await _cleanup_prefix(
+            env.store, keys.effect_plugin_staging_prefix(plugin_id, version)
+        )
+        await _cleanup_prefix(
+            env.store, keys.effect_plugin_public_prefix(plugin_id, version)
+        )
+    await _cleanup_prefix(env.store, keys.effect_plugin_prefix(plugin_id))
+    async with env.sessions.session() as session:
+        await plugin_crud.remove_plugin(session, plugin_id)
+    _logger.info(
+        "effect_plugin_removed",
+        "特效插件已整包删除",
+        plugin_id=str(plugin_id),
+        version_count=len(versions),
         actor=actor,
     )
 

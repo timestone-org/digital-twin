@@ -28,6 +28,9 @@ from platform_server.apps.assets.schemas.effect_plugin import (
     EffectPluginImportIn,
     EffectPluginImportOut,
     EffectPluginListOut,
+    EffectPluginOut,
+    EffectPluginRefOut,
+    EffectPluginThumbnailIn,
     EffectPluginVersionOut,
     PluginCategory,
     PluginRuntime,
@@ -39,12 +42,15 @@ from platform_server.apps.assets.services.effect_plugin_service import (
     PluginRuntimeEnv,
     PluginStatusChange,
     change_plugin_version_status,
+    delete_effect_plugin,
     delete_plugin_version,
     get_effect_plugin,
     import_effect_plugin,
+    list_effect_plugin_references,
     list_effect_plugins,
     publish_plugin_version,
     read_plugin_bundle_file,
+    upload_effect_plugin_thumbnail,
 )
 from platform_server.apps.assets.services.replacement import Sessions
 from platform_server.settings import API_PREFIX
@@ -134,6 +140,38 @@ async def get_plugin_endpoint(
     return ok(
         await get_effect_plugin(session, plugin_id, public_base=public_base)
     )
+
+
+@router.get(
+    "/{plugin_id}/references",
+    response_model=ApiResponse[list[EffectPluginRefOut]],
+    summary="特效插件引用列表",
+)
+async def list_plugin_references_endpoint(
+    session: SessionDep,
+    _viewer: ViewDep,
+    plugin_id: uuid.UUID,
+) -> ApiResponse[list[EffectPluginRefOut]]:
+    """查询引用指定特效插件的全部模型与特效方案摘要。"""
+    return ok(await list_effect_plugin_references(session, plugin_id))
+
+
+@router.post(
+    "/{plugin_id}:thumbnail",
+    response_model=ApiResponse[EffectPluginOut],
+    summary="更新特效插件封面图",
+)
+async def upload_plugin_thumbnail_endpoint(
+    payload: EffectPluginThumbnailIn,
+    env: PluginEnvDep,
+    actor: PluginManageDep,
+    plugin_id: uuid.UUID,
+) -> ApiResponse[EffectPluginOut]:
+    """保存捕获或上传的特效插件封面图到公开对象存储前缀。"""
+    saved = await upload_effect_plugin_thumbnail(
+        env, plugin_id, payload.data_url, actor=actor.username
+    )
+    return ok(saved, message="特效插件封面已更新")
 
 
 def _decode_archive_base64(raw: str) -> bytes:
@@ -234,6 +272,21 @@ async def disable_version_endpoint(
         session, change, public_base=public_base
     )
     return ok(saved, message="插件版本已停用")
+
+
+@router.delete(
+    "/{plugin_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="删除特效插件",
+)
+async def delete_plugin_endpoint(
+    env: PluginEnvDep,
+    actor: PluginManageDep,
+    plugin_id: uuid.UUID,
+) -> Response:
+    """删除无引用的非内置特效插件及其全部版本与对象存储字节。"""
+    await delete_effect_plugin(env, plugin_id, actor=actor.username)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.delete(

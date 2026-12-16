@@ -705,6 +705,7 @@ async def test_effect_plugin_permission_boundaries(
         ("POST", f"{PLUGINS_URL}/{plugin_id}/versions/1.0.0:publish", None),
         ("POST", f"{PLUGINS_URL}/{plugin_id}/versions/1.0.0:deprecate", None),
         ("POST", f"{PLUGINS_URL}/{plugin_id}/versions/1.0.0:disable", None),
+        ("DELETE", f"{PLUGINS_URL}/{plugin_id}", None),
         ("DELETE", f"{PLUGINS_URL}/{plugin_id}/versions/1.0.0", None),
     ):
         response = await app_client.request(
@@ -721,3 +722,79 @@ async def test_effect_plugin_permission_boundaries(
             f"{PLUGINS_URL}/{plugin_id}", headers=empty_headers
         )
     ).status_code == 403
+
+
+async def test_delete_whole_effect_plugin_guards_and_cleans_all_versions(
+    app_client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    object_store: FakeObjectStore,
+) -> None:
+    """整包删除插件：拦截内置与占用，幂等忽略缺失 ID，清理全部版本字节。"""
+    assert (
+        await app_client.delete(f"{PLUGINS_URL}/{uuid.uuid4()}")
+    ).status_code == 204
+
+    await seed_builtin_effect_plugins(db_session)
+    await db_session.commit()
+    builtins = data_of(
+        await app_client.get(PLUGINS_URL, params={"source": "builtin"})
+    )["items"]
+    blocked_builtin = await app_client.delete(
+        f"{PLUGINS_URL}/{builtins[0]['id']}"
+    )
+    assert (blocked_builtin.status_code, blocked_builtin.json()["code"]) == (
+        400,
+        41517,
+    )
+
+    slug = "custom.whole-delete"
+    v1 = await _import_shader(
+        app_client, slug=slug, version="1.0.0", should_auto_publish=True
+    )
+    plugin_id = v1["plugin"]["id"]
+    await _import_shader(app_client, slug=slug, version="2.0.0")
+    pid = uuid.UUID(plugin_id)
+    v1_pub = keys.effect_plugin_public_key(pid, "1.0.0", "shader.json")
+    v2_stg = keys.effect_plugin_staging_key(pid, "2.0.0", "shader.json")
+    assert await object_store.stat(v1_pub) is not None
+    assert await object_store.stat(v2_stg) is not None
+
+    asset = await make_asset(app_client, object_store, name="守卫测试机.glb")
+    asset_id = asset["id"]
+    created = await app_client.post(
+        f"{ASSETS_URL}/{asset_id}/effects",
+        json=_v2_effect_body(
+            [_plugin_ref("slot1", slug, "1.0.0")], name="占用液位特效"
+        ),
+    )
+    assert created.status_code == 201
+    effect_id = data_of(created)["id"]
+
+    png_b64 = base64.b64encode(PNG).decode("ascii")
+    cover_resp = await app_client.post(
+        f"{PLUGINS_URL}/{plugin_id}:thumbnail",
+        json={"data_url": f"data:image/png;base64,{png_b64}"},
+    )
+    assert cover_resp.status_code == 200
+    cover_key = keys.effect_plugin_thumbnail_key(pid, "png")
+    assert await object_store.stat(cover_key) is not None
+
+    refs_resp = await app_client.get(f"{PLUGINS_URL}/{plugin_id}/references")
+    assert len(data_of(refs_resp)) == 1
+
+    blocked = await app_client.delete(f"{PLUGINS_URL}/{plugin_id}")
+    assert (blocked.status_code, blocked.json()["code"]) == (409, 41516)
+    assert "守卫测试机.glb/占用液位特效" in blocked.json()["message"]
+
+    assert (
+        await app_client.delete(f"{ASSETS_URL}/{asset_id}/effects/{effect_id}")
+    ).status_code == 204
+    assert (
+        await app_client.delete(f"{PLUGINS_URL}/{plugin_id}")
+    ).status_code == 204
+    assert (
+        await app_client.get(f"{PLUGINS_URL}/{plugin_id}")
+    ).status_code == 404
+    assert await object_store.stat(v1_pub) is None
+    assert await object_store.stat(v2_stg) is None
+    assert await object_store.stat(cover_key) is None

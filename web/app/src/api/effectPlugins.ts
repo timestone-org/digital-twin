@@ -2,6 +2,7 @@
  * @fileoverview 三维模型特效插件 API 封装：列表、详情、导入、发布、弃用、停用、删除与包文件地址。
  */
 import type {
+  EffectPlugin,
   EffectPluginCategory,
   EffectPluginDetail,
   EffectPluginImportResult,
@@ -13,13 +14,24 @@ import type {
 } from '@dt/contracts'
 
 import { PLATFORM_BASE_URL } from '@/config/app'
-import { request, requestData, type RequestOptions } from './client'
 import {
+  TransportError,
+  request,
+  requestBytes,
+  requestData,
+  type RequestOptions,
+} from './client'
+import {
+  toEffectPlugin,
   toEffectPluginDetail,
   toEffectPluginImportResult,
   toEffectPluginList,
+  toEffectPluginRef,
   toEffectPluginVersion,
+  type EffectPluginRef,
 } from './effectPluginsWire'
+
+export type { EffectPluginRef } from './effectPluginsWire'
 
 const PLUGINS_PATH = '/effect-plugins'
 export const MAX_EFFECT_PLUGIN_ZIP_BYTES = 5 * 1024 * 1024
@@ -144,6 +156,14 @@ export async function disableEffectPluginVersion(
   )
 }
 
+/** 删除无引用的非内置特效插件（含全部版本与包文件）。 */
+export async function deleteEffectPlugin(pluginId: string): Promise<void> {
+  await request<null>(
+    `${PLUGINS_PATH}/${pluginId}`,
+    onPlatform({ method: 'DELETE' }),
+  )
+}
+
 /** 删除无引用的非内置插件版本。 */
 export async function deleteEffectPluginVersion(
   pluginId: string,
@@ -155,11 +175,66 @@ export async function deleteEffectPluginVersion(
   )
 }
 
-/** 受保护插件包文件前缀（供草稿态在素材库内实时试演使用）。 */
+/** 生成草稿试演的受保护文件前缀地址并编码版本号。 */
 export function effectPluginProtectedFileBaseUrl(
   pluginId: string,
   version: string,
 ): string {
   const base = PLATFORM_BASE_URL.replace(/\/+$/, '')
   return `${base}${PLUGINS_PATH}/${pluginId}/versions/${encodeURIComponent(version)}/files/`
+}
+
+/** 查询引用某特效插件的全部模型与特效方案摘要。 */
+export async function listEffectPluginReferences(
+  pluginId: string,
+  signal?: AbortSignal,
+): Promise<EffectPluginRef[]> {
+  const opts: RequestOptions = signal !== undefined ? { signal } : {}
+  const rows = await requestData<unknown>(
+    `${PLUGINS_PATH}/${encodeURIComponent(pluginId)}/references`,
+    onPlatform(opts),
+  )
+  if (!Array.isArray(rows)) {
+    throw new TransportError(0, '插件引用列表数据格式不对')
+  }
+  return rows.map(toEffectPluginRef)
+}
+
+/** 上传或更新特效插件封面图（PNG/WebP Data URL）。 */
+export async function uploadEffectPluginThumbnail(
+  pluginId: string,
+  dataUrl: string,
+): Promise<EffectPlugin> {
+  return toEffectPlugin(
+    await requestData<unknown>(
+      `${PLUGINS_PATH}/${encodeURIComponent(pluginId)}:thumbnail`,
+      onPlatform({ method: 'POST', body: { data_url: dataUrl } }),
+    ),
+  )
+}
+
+/**
+ * 携带 Bearer 令牌读取受保护的插件包图片并转为临时 object URL；
+ * 调用方必须在卸载或切换时调用 `URL.revokeObjectURL` 释放。
+ */
+export async function fetchEffectPluginProtectedImage(
+  url: string,
+  signal?: AbortSignal,
+): Promise<string> {
+  const opts: RequestOptions = signal !== undefined ? { signal } : {}
+  let blob: Blob
+  if (url.startsWith(PLATFORM_BASE_URL)) {
+    blob = await requestBytes(
+      url.slice(PLATFORM_BASE_URL.length),
+      onPlatform(opts),
+    )
+  } else if (url.startsWith(PLUGINS_PATH)) {
+    blob = await requestBytes(url, onPlatform(opts))
+  } else {
+    blob = await requestBytes(url, { ...opts, baseUrl: '' })
+  }
+  if (signal?.aborted) {
+    throw new DOMException('请求已取消', 'AbortError')
+  }
+  return URL.createObjectURL(blob)
 }
