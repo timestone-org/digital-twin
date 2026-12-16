@@ -122,6 +122,19 @@ function isTimeout(error: unknown): boolean {
   return error instanceof DOMException && error.name === 'TimeoutError'
 }
 
+/** 取回的错误是不是中止信号。 */
+function isAbortError(error: unknown): boolean {
+  return error instanceof DOMException && error.name === 'AbortError'
+}
+
+/** 取外部取消信号的中止原因；缺少 reason 时回退到标准 AbortError。 */
+function abortReason(signal: AbortSignal, fallback?: unknown): unknown {
+  if (signal.reason !== undefined) return signal.reason
+  return fallback instanceof Error
+    ? fallback
+    : new DOMException('请求已取消', 'AbortError')
+}
+
 /**
  * 超时的传输层错误。
  * @param status 响应头已到时的 HTTP 状态码，还没到时给 0
@@ -163,12 +176,14 @@ function malformedError(status: number): TransportError {
 
 async function readEnvelope<T>(
   response: Response,
+  signal?: AbortSignal,
 ): Promise<ApiEnvelope<T> | null> {
   if (response.status === 204) return null
   let body: unknown
   try {
     body = await response.json()
   } catch (error) {
+    if (signal?.aborted) throw abortReason(signal, error)
     if (isTimeout(error)) throw timeoutError(response.status)
     throw malformedError(response.status)
   }
@@ -189,6 +204,8 @@ async function send(
   token: string | null,
   byteSignal?: AbortSignal,
 ): Promise<Response> {
+  // ⚠ 外部已取消时直接按取消抛出，避免发出无用请求或被误判为网络断连。
+  if (options.signal?.aborted) throw abortReason(options.signal)
   const headers: Record<string, string> = {
     Accept: 'application/json',
     ...options.headers,
@@ -207,8 +224,10 @@ async function send(
       signal,
     })
   } catch (error) {
+    if (options.signal?.aborted) throw abortReason(options.signal, error)
     if (isTimeout(error)) throw timeoutError(0)
     if (byteSignal?.aborted) throw byteSignal.reason
+    if (isAbortError(error)) throw error
     throw new TransportError(0, '无法连接服务器，请检查网络')
   }
 }
@@ -233,8 +252,11 @@ function readDetails(body: ApiEnvelope<unknown>): FieldError[] {
   )
 }
 
-async function unwrap<T>(response: Response): Promise<T | null> {
-  const envelope = await readEnvelope<T>(response)
+async function unwrap<T>(
+  response: Response,
+  signal?: AbortSignal,
+): Promise<T | null> {
+  const envelope = await readEnvelope<T>(response, signal)
   if (envelope === null) return null
   if (!response.ok || envelope.code !== SUCCESS_CODE) {
     throw new BizError(
@@ -262,10 +284,10 @@ export async function request<T>(
   const response = await authorizedResponse(options, (token) =>
     send(path, options, token),
   )
-  return unwrap<T>(response)
+  return unwrap<T>(response, options.signal)
 }
 
-/** 只在原账号的首个 401 上续期一次。 */
+/** 只在原账号的首个 401 上续期或复试一次。 */
 async function authorizedResponse(
   options: RequestOptions,
   attempt: (token: string | null) => Promise<Response>,
@@ -276,7 +298,19 @@ async function authorizedResponse(
     session: hooks.getSessionIdentity(),
   }
   const first = await attempt(before.token)
-  if (!canRefreshResponse(first, options, before.token)) return first
+  if (!canHandleUnauthorized(first, options)) return first
+  const current = {
+    token: bearerToken(options),
+    session: hooks.getSessionIdentity(),
+  }
+  if (current.token !== before.token) {
+    // ⚠ 并发请求之一已为同一会话主体换出新令牌：直接用新令牌重试一次，不再重复刷新。
+    if (!sameRequestOwner(before, current) || current.token === null) {
+      return first
+    }
+    discardBody(first)
+    return attempt(current.token)
+  }
   let renewed: boolean
   try {
     renewed = await refresh()
@@ -298,16 +332,14 @@ async function authorizedResponse(
   return attempt(after.token)
 }
 
-function canRefreshResponse(
+function canHandleUnauthorized(
   response: Response,
   options: RequestOptions,
-  token: string | null,
 ): boolean {
   return (
     response.status === 401 &&
     !options.anonymous &&
-    options.credentialOverride === undefined &&
-    hooks.getToken() === token
+    options.credentialOverride === undefined
   )
 }
 
@@ -413,7 +445,8 @@ export async function requestData<T>(
   options: RequestOptions = {},
 ): Promise<T> {
   const data = await request<T>(path, options)
-  if (data === null) {
+  // ⚠ 同时拦截 null 与缺省 data（undefined），避免空值渗入业务层。
+  if (data == null) {
     throw new TransportError(0, '服务端未返回数据')
   }
   return data
@@ -441,8 +474,8 @@ export async function requestEventData<T>(
       throw error
     }
   }
-  const data = await unwrap<T>(response)
-  if (data === null)
+  const data = await unwrap<T>(response, options.signal)
+  if (data == null)
     throw new TransportError(response.status, '服务端未返回数据')
   return data
 }
@@ -502,16 +535,9 @@ async function sendStream(
   path: string,
   options: StreamOptions,
 ): Promise<Response> {
-  const attemptedToken = hooks.getToken()
-  const first = await fetchStream(path, options, attemptedToken)
-  if (first.status !== 401) return first
-  if (hooks.getToken() !== attemptedToken) return first
-  const refreshed = await hooks.onRefresh()
-  if (!refreshed) {
-    hooks.onUnauthorized(attemptedToken)
-    return first
-  }
-  return fetchStream(path, options, hooks.getToken())
+  return authorizedResponse(options, (token) =>
+    fetchStream(path, options, token),
+  )
 }
 
 async function fetchStream(
@@ -519,6 +545,7 @@ async function fetchStream(
   options: StreamOptions,
   token: string | null,
 ): Promise<Response> {
+  if (options.signal?.aborted) throw abortReason(options.signal)
   const headers: Record<string, string> = {
     Accept: 'text/event-stream',
     'Content-Type': 'application/json',
@@ -535,9 +562,8 @@ async function fetchStream(
   } catch (error) {
     // ⚠ 中止不是故障：调用方卸载时 abort 是常态，把它当网络错会在界面上
     // 弹一条「无法连接服务器」，而其实只是用户关掉了面板
-    if (error instanceof DOMException && error.name === 'AbortError') {
-      throw error
-    }
+    if (options.signal?.aborted) throw abortReason(options.signal, error)
+    if (isAbortError(error)) throw error
     throw new TransportError(0, '无法连接服务器，请检查网络')
   }
 }

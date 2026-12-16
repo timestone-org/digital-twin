@@ -9,6 +9,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { DatasetSeries, DatasetTableSummary, Page } from '@dt/contracts'
 
+import { BizError } from '@/api/client'
 import * as dataset from '@/api/dataset'
 import {
   __resetDatasetTables,
@@ -171,7 +172,7 @@ describe('批量合并', () => {
     expect(tablesMock).toHaveBeenCalledTimes(1)
   })
 
-  it('取消信号原样递到每一次请求上', async () => {
+  it('取消信号原样递到台账目录与序列的每一次请求上', async () => {
     const controller = new AbortController()
 
     await readDatasetSeries(
@@ -180,7 +181,103 @@ describe('批量合并', () => {
       NOW,
     )
 
+    expect(tablesMock.mock.calls[0]?.[1]).toBe(controller.signal)
     expect(seriesMock.mock.calls[0]?.[3]).toBe(controller.signal)
+  })
+
+  it('超过 200 张台账时全分页拉取目录并解析后续页的台账', async () => {
+    const page1 = Array.from({ length: 200 }, (_, index) =>
+      table(`tbl_${index}`, `id-${index}`),
+    )
+    const page2 = [table('energy', 'id-201')]
+    tablesMock
+      .mockResolvedValueOnce({ items: page1, page: 1, size: 200, total: 201 })
+      .mockResolvedValueOnce({ items: page2, page: 2, size: 200, total: 201 })
+    seriesMock.mockResolvedValue(
+      series({ kwh: [{ ts: '2026-08-14T11:10:00Z', value: 9 }] }),
+    )
+
+    const found = await readDatasetSeries(
+      [request('a', 'ds:energy:kwh')],
+      undefined,
+      NOW,
+    )
+
+    expect(tablesMock).toHaveBeenCalledTimes(2)
+    expect(tablesMock).toHaveBeenNthCalledWith(
+      1,
+      { page: 1, size: 200 },
+      undefined,
+    )
+    expect(tablesMock).toHaveBeenNthCalledWith(
+      2,
+      { page: 2, size: 200 },
+      undefined,
+    )
+    expect(seriesMock.mock.calls[0]?.[0]).toBe('id-201')
+    expect(found.get('a')).toMatchObject({ state: 'ok' })
+  })
+
+  it('目录缓存超过 TTL 后失效并重新拉取', async () => {
+    await readDatasetSeries([request('a', 'ds:energy:kwh')], undefined, NOW)
+    tablesMock.mockResolvedValueOnce(tablePage([table('energy', 't-2')]))
+
+    await readDatasetSeries(
+      [request('b', 'ds:energy:kwh')],
+      undefined,
+      NOW + 60_000,
+    )
+
+    expect(tablesMock).toHaveBeenCalledTimes(2)
+    expect(seriesMock.mock.calls.at(-1)?.[0]).toBe('t-2')
+  })
+
+  it('删表重建改 ID 后查序列遇 404 时失效缓存并按新 ID 重试一次', async () => {
+    await readDatasetSeries([request('a', 'ds:energy:kwh')], undefined, NOW)
+    seriesMock
+      .mockRejectedValueOnce(new BizError(40401, '台账不存在', 404, 'tr-1'))
+      .mockResolvedValueOnce(
+        series({ kwh: [{ ts: '2026-08-14T11:15:00Z', value: 7 }] }),
+      )
+    tablesMock.mockResolvedValueOnce(tablePage([table('energy', 't-new')]))
+
+    const found = await readDatasetSeries(
+      [request('b', 'ds:energy:kwh')],
+      undefined,
+      NOW + 1_000,
+    )
+
+    expect(tablesMock).toHaveBeenCalledTimes(2)
+    expect(seriesMock).toHaveBeenCalledTimes(3)
+    expect(seriesMock.mock.calls[1]?.[0]).toBe('t-1')
+    expect(seriesMock.mock.calls[2]?.[0]).toBe('t-new')
+    expect(found.get('b')).toMatchObject({
+      state: 'ok',
+      points: [{ t: Date.parse('2026-08-14T11:15:00Z'), v: 7 }],
+    })
+  })
+
+  it('非法时间戳解析为 NaN 时被过滤，不污染时间序列', async () => {
+    seriesMock.mockResolvedValue(
+      series({
+        kwh: [
+          { ts: 'not-a-timestamp', value: 1 },
+          { ts: '2026-08-14T11:10:00Z', value: 2 },
+          { ts: '', value: 3 },
+        ],
+      }),
+    )
+
+    const found = await readDatasetSeries(
+      [request('a', 'ds:energy:kwh')],
+      undefined,
+      NOW,
+    )
+
+    expect(found.get('a')).toMatchObject({
+      state: 'ok',
+      points: [{ t: Date.parse('2026-08-14T11:10:00Z'), v: 2 }],
+    })
   })
 
   it('一条都拆不动时连台账清单都不拉', async () => {
@@ -287,8 +384,15 @@ describe('解不出表', () => {
     })
   })
 
-  it('⚠ 台账装不下一页时报「超过一页」，不是「没有这张表」', async () => {
-    tablesMock.mockResolvedValue(tablePage([table('other', 't-9')], 240))
+  it('⚠ 台账目录分页提前返回空页且条数不足 total 时报「台账列表未加载完整」', async () => {
+    tablesMock
+      .mockResolvedValueOnce({
+        items: [table('other', 't-9')],
+        page: 1,
+        size: 100,
+        total: 240,
+      })
+      .mockResolvedValueOnce({ items: [], page: 2, size: 100, total: 240 })
 
     const found = await readDatasetSeries(
       [request('a', 'ds:energy:kwh')],
@@ -301,6 +405,99 @@ describe('解不出表', () => {
       state: 'error',
       message: expect.stringContaining('台账列表未加载完整'),
     })
+  })
+
+  it('分页拉取台账目录期间外部信号中止时立即停止翻页并向上抛出取消', async () => {
+    const controller = new AbortController()
+    tablesMock.mockImplementationOnce(() => {
+      controller.abort(new DOMException('已取消', 'AbortError'))
+      return Promise.resolve({
+        items: [table('other', 't-1')],
+        page: 1,
+        size: 1,
+        total: 2,
+      })
+    })
+
+    const caught = await readDatasetSeries(
+      [request('a', 'ds:energy:kwh')],
+      controller.signal,
+      NOW,
+    ).catch((error: unknown) => error)
+
+    expect(caught).toBe(controller.signal.reason)
+    expect(tablesMock).toHaveBeenCalledTimes(1)
+    expect(seriesMock).not.toHaveBeenCalled()
+  })
+
+  it('删表后未重建时查序列遇 404 失效缓存并回报未找到该台账', async () => {
+    await readDatasetSeries([request('a', 'ds:energy:kwh')], undefined, NOW)
+    seriesMock.mockRejectedValueOnce(
+      new BizError(40401, '台账不存在', 404, 'tr-1'),
+    )
+    tablesMock.mockResolvedValueOnce(tablePage([]))
+
+    const found = await readDatasetSeries(
+      [request('b', 'ds:energy:kwh')],
+      undefined,
+      NOW + 1_000,
+    )
+
+    expect(tablesMock).toHaveBeenCalledTimes(2)
+    expect(seriesMock).toHaveBeenCalledTimes(2)
+    expect(found.get('b')).toEqual({
+      state: 'error',
+      message: '未找到编码为 energy 的台账，无法解析绑定。',
+    })
+  })
+
+  it('404 重查目录后 ID 未变化或重试再次失败时不再循环重试', async () => {
+    await readDatasetSeries([request('a', 'ds:energy:kwh')], undefined, NOW)
+    seriesMock.mockRejectedValueOnce(
+      new BizError(40401, '序列接口 404', 404, 'tr-1'),
+    )
+    tablesMock.mockResolvedValueOnce(tablePage([table('energy', 't-1')]))
+
+    const sameId = await readDatasetSeries(
+      [request('b', 'ds:energy:kwh')],
+      undefined,
+      NOW + 1_000,
+    )
+    expect(seriesMock).toHaveBeenCalledTimes(2)
+    expect(sameId.get('b')).toEqual({ state: 'error', message: '序列接口 404' })
+
+    seriesMock
+      .mockRejectedValueOnce(new BizError(40401, '旧 ID 404', 404, 'tr-2'))
+      .mockRejectedValueOnce(new BizError(40401, '新 ID 仍 404', 404, 'tr-3'))
+    tablesMock.mockResolvedValueOnce(tablePage([table('energy', 't-2')]))
+
+    const retryFailed = await readDatasetSeries(
+      [request('c', 'ds:energy:kwh')],
+      undefined,
+      NOW + 2_000,
+    )
+    expect(seriesMock).toHaveBeenCalledTimes(4)
+    expect(retryFailed.get('c')).toEqual({
+      state: 'error',
+      message: '新 ID 仍 404',
+    })
+  })
+
+  it('非 404 错误（如 500）不失效目录缓存也不重试', async () => {
+    await readDatasetSeries([request('a', 'ds:energy:kwh')], undefined, NOW)
+    seriesMock.mockRejectedValueOnce(
+      new BizError(50001, '服务繁忙', 500, 'tr-500'),
+    )
+
+    const found = await readDatasetSeries(
+      [request('b', 'ds:energy:kwh')],
+      undefined,
+      NOW + 1_000,
+    )
+
+    expect(tablesMock).toHaveBeenCalledTimes(1)
+    expect(seriesMock).toHaveBeenCalledTimes(2)
+    expect(found.get('b')).toEqual({ state: 'error', message: '服务繁忙' })
   })
 
   it('⚠ 清单里没有这个编码时不预设原因：可能编码写错、可能没权限，不是必然被删了', async () => {

@@ -3,7 +3,7 @@
  * `GET /dataset-tables/{id}/series`，并把台账那套线形转成历史读侧的 `HistoryPoint`。
  *
  * ⚠ 两套线形不是一回事：台账回的是 `{ts: RFC3339 串, value}`，历史读侧要的是
- * `{t: UTC 毫秒, v}`。逐点转换这一步漏了，时间轴会整条塌成 NaN 而不报任何错。
+ * `{t: UTC 毫秒, v}`。逐点转换这一步漏了或混入 NaN，时间轴会塌掉而不报任何错。
  * ⚠ `HistoryTimeRange.limit` 在这一支**无处可放**：`:series` 端点只收 since /
  * until，没有 limit 参数（一次最多回 `MAX_SERIES_ROWS` = 20000 行、留的是最新
  * 那批）。故这里显式丢弃它，而不是拼进去假装它生效。
@@ -12,6 +12,7 @@ import type { DatasetBindingDetail, HistoryPoint } from '@dt/contracts'
 import { parseDatasetBindingKey } from '@dt/contracts'
 import { DataSourceError } from '@dt/datasources'
 
+import { BizError } from './client'
 import { getDatasetSeries, listDatasetTables } from './dataset'
 import type { SeriesFetchOutcome } from './pointSeries'
 import { resolveWindow } from './pointHistories'
@@ -19,18 +20,23 @@ import { resolveWindow } from './pointHistories'
 /** 一次问多少列，与后端 `MAX_SERIES_KEYS` 同值。 */
 const KEYS_PER_CALL = 50
 
-/** 一次拉够台账清单：台账是业务级别的数量，几十张顶天（与绑点面板同款口径）。 */
+/** 台账列表单页条数上限（后端 `size` 上限 200）。 */
 const TABLE_PAGE_SIZE = 200
 
+/** 台账编码目录缓存有效期（毫秒）。 */
+export const TABLE_CACHE_TTL_MS = 60_000
+
+interface TableCacheEntry {
+  promise: Promise<ReadonlyMap<string, string>>
+  expiresAtMs: number
+}
+
 /**
- * 台账编码 → 台账 id 的映射，取到一次就缓存住。
- * ⚠ 失败不缓存，故这里存的是那次取数本身：一次网络抖动不该让这一屏此后
- * 永远解不出表。
- * ⚠ 缓存住的这份会旧：同一次会话里新建的台账不在里面，而绑点面板每次挂载都
- * 重拉——于是同一张表在那边挑得到、在图上却报解不出。解不出的编码要先作废
- * 重取一次再判，见 `resolveTables`。
+ * 台账编码 → 台账 id 的短时缓存。
+ * ⚠ 失败不缓存，避免一次网络抖动让这一屏永久解不出表；删表重建改 ID 后查序列
+ * 遇 404 时由 `readGroup` 主动失效并重查一次。
  */
-let tableIds: Promise<ReadonlyMap<string, string>> | null = null
+let tableCache: TableCacheEntry | null = null
 
 /** 一条待取的台账列绑定。 */
 export interface DatasetSeriesRequest {
@@ -50,11 +56,19 @@ interface Wanted {
 
 /** 一组并成同一次请求的绑定：同一张表、同一段窗口。 */
 interface DatasetGroup {
+  code: string
   tableId: string
   since: string
   until: string
   /** 列标识 → 要它的那些槽键。 */
   slots: Map<string, string[]>
+}
+
+/** 一份台账映射，外加它是不是这一拍才拉的及其缓存句柄。 */
+interface TableIds {
+  tables: ReadonlyMap<string, string>
+  isFresh: boolean
+  entry: TableCacheEntry
 }
 
 /**
@@ -72,10 +86,12 @@ export async function readDatasetSeries(
   const found = new Map<string, SeriesFetchOutcome>()
   const wanted = planAll(requests, found, nowMs)
   if (wanted.length === 0) return found
-  const groups = await groupByTable(wanted, found)
+  signal?.throwIfAborted()
+  const resolved = await groupByTable(wanted, found, signal, nowMs)
   await Promise.all(
-    [...groups.values()].map(async (group) => {
-      for (const [fieldKey, outcome] of await readGroup(group, signal)) {
+    [...resolved.groups.values()].map(async (group) => {
+      const outcomes = await readGroup(group, signal, nowMs, resolved.entry)
+      for (const [fieldKey, outcome] of outcomes) {
         found.set(fieldKey, outcome)
       }
     }),
@@ -85,7 +101,7 @@ export async function readDatasetSeries(
 
 /** 清掉台账映射缓存。⚠ 只给测试用。 */
 export function __resetDatasetTables(): void {
-  tableIds = null
+  tableCache = null
 }
 
 /** 逐条拆开取数说明，拆不动的当场落 error。 */
@@ -131,19 +147,25 @@ function planOne(request: DatasetSeriesRequest, nowMs: number): Wanted {
 async function groupByTable(
   wanted: readonly Wanted[],
   found: Map<string, SeriesFetchOutcome>,
-): Promise<Map<string, DatasetGroup>> {
+  signal: AbortSignal | undefined,
+  nowMs: number,
+): Promise<{
+  groups: Map<string, DatasetGroup>
+  entry: TableCacheEntry | null
+}> {
   const groups = new Map<string, DatasetGroup>()
-  let tables: ReadonlyMap<string, string>
+  let resolved: TableIds
   try {
-    tables = await resolveTables(wanted)
+    resolved = await resolveTables(wanted, signal, nowMs)
   } catch (caught) {
+    if (signal?.aborted) throw caught
     const message = failureText(caught)
     for (const one of wanted)
       found.set(one.fieldKey, { state: 'error', message })
-    return groups
+    return { groups, entry: null }
   }
   for (const one of wanted) {
-    const tableId = tables.get(one.code)
+    const tableId = resolved.tables.get(one.code)
     if (tableId === undefined) {
       // ⚠ 不预设原因：清单已经重取过一次，剩下的可能是编码写错了、表被删了、
       //   或者这个账号看不到它——挑一个说出来，用户就会照着那一个方向去查
@@ -155,7 +177,7 @@ async function groupByTable(
     }
     absorb(groups, tableId, one)
   }
-  return groups
+  return { groups, entry: resolved.entry }
 }
 
 /** 把一条拆好的绑定并进它该在的那一组。 */
@@ -166,6 +188,7 @@ function absorb(
 ): void {
   const key = JSON.stringify([tableId, one.since, one.until])
   const group = groups.get(key) ?? {
+    code: one.code,
     tableId,
     since: one.since,
     until: one.until,
@@ -183,84 +206,195 @@ function absorb(
  * ⚠ 重取失败不改判：本来解得出的那几条照常出数，解不出的仍旧按解不出说——
  * 为了一条编码把整批拖成取数失败，是拿一条坏绑定去换一屏图。
  * @param wanted 这一批拆好的绑定
+ * @param signal 取消信号
+ * @param nowMs 当前时刻
  */
 async function resolveTables(
   wanted: readonly Wanted[],
-): Promise<ReadonlyMap<string, string>> {
-  const first = await loadTableIds()
-  if (first.isFresh) return first.tables
-  if (wanted.every((one) => first.tables.has(one.code))) return first.tables
-  tableIds = null
+  signal: AbortSignal | undefined,
+  nowMs: number,
+): Promise<TableIds> {
+  const first = await loadTableIds(signal, nowMs)
+  if (first.isFresh) return first
+  if (wanted.every((one) => first.tables.has(one.code))) return first
+  invalidateTableCache(first.entry)
   try {
-    return (await loadTableIds()).tables
-  } catch {
-    return first.tables
+    return await loadFreshTableIds(signal, nowMs)
+  } catch (caught) {
+    if (signal?.aborted) throw caught
+    return first
   }
 }
 
-/** 一份台账映射，外加它是不是这一拍才拉的。 */
-interface TableIds {
-  tables: ReadonlyMap<string, string>
-  isFresh: boolean
+function invalidateTableCache(expected: TableCacheEntry | null): void {
+  if (expected === null || tableCache === expected) tableCache = null
 }
 
-/**
- * 台账编码 → id，取一次缓存住。
- * ⚠ 没有 by-code 端点，只能拉一页清单本地匹配；**装不下一页就报错**而不是当成
- * 「没有这张表」——两者在界面上长得一样，而后者会把「翻页没翻到」说成用户配错了。
- * 已知欠账：前端补 `q` 查询参数或后端补一条 by-code 端点，有其一就不必整页拉。
- */
-async function loadTableIds(): Promise<TableIds> {
-  const cached = tableIds
-  if (cached !== null) return { tables: await cached, isFresh: false }
-  const loading = readTableIds().catch((caught: unknown) => {
-    tableIds = null
+function isAbortError(caught: unknown): boolean {
+  return caught instanceof DOMException && caught.name === 'AbortError'
+}
+
+/** 台账编码 → id，在 TTL 内复用缓存。 */
+async function loadTableIds(
+  signal: AbortSignal | undefined,
+  nowMs: number,
+): Promise<TableIds> {
+  signal?.throwIfAborted()
+  const cached = tableCache
+  if (cached !== null && nowMs < cached.expiresAtMs) {
+    try {
+      const tables = await cached.promise
+      signal?.throwIfAborted()
+      return { tables, isFresh: false, entry: cached }
+    } catch (caught) {
+      if (!signal?.aborted && isAbortError(caught)) {
+        return loadFreshTableIds(signal, nowMs)
+      }
+      throw caught
+    }
+  }
+  return loadFreshTableIds(signal, nowMs)
+}
+
+async function loadFreshTableIds(
+  signal: AbortSignal | undefined,
+  nowMs: number,
+): Promise<TableIds> {
+  signal?.throwIfAborted()
+  const promise = readTableIds(signal)
+  const entry: TableCacheEntry = {
+    promise,
+    expiresAtMs: nowMs + TABLE_CACHE_TTL_MS,
+  }
+  tableCache = entry
+  try {
+    const tables = await promise
+    signal?.throwIfAborted()
+    return { tables, isFresh: true, entry }
+  } catch (caught) {
+    invalidateTableCache(entry)
     throw caught
-  })
-  tableIds = loading
-  return { tables: await loading, isFresh: true }
+  }
 }
 
-/** 真去拉那一页台账清单。 */
-async function readTableIds(): Promise<ReadonlyMap<string, string>> {
-  const page = await listDatasetTables({ size: TABLE_PAGE_SIZE })
-  if (page.total > page.items.length) {
-    throw new DataSourceError(
-      'invalid-query',
-      `台账列表未加载完整（共 ${page.total} 张，已加载 ${page.items.length} 张），无法确定绑定的目标台账。`,
+/** 全分页拉取台账清单，避免超过单页 200 张时误报无法解析。 */
+async function readTableIds(
+  signal?: AbortSignal,
+): Promise<ReadonlyMap<string, string>> {
+  const tables = new Map<string, string>()
+  let page = 1
+  for (;;) {
+    signal?.throwIfAborted()
+    const result = await listDatasetTables(
+      { page, size: TABLE_PAGE_SIZE },
+      signal,
+    )
+    for (const table of result.items) tables.set(table.code, table.id)
+    if (result.items.length === 0) {
+      if (tables.size < result.total) {
+        throw new DataSourceError(
+          'invalid-query',
+          `台账列表未加载完整（共 ${result.total} 张，已加载 ${tables.size} 张），无法确定绑定的目标台账。`,
+        )
+      }
+      return tables
+    }
+    const pageSize = result.size > 0 ? result.size : TABLE_PAGE_SIZE
+    if (page * pageSize >= result.total) return tables
+    page += 1
+  }
+}
+
+function isNotFoundError(caught: unknown): boolean {
+  return caught instanceof BizError && caught.status === 404
+}
+
+/** 解析序列点并过滤非法时间戳（NaN）。 */
+function decodeSeriesPoints(
+  points: readonly { ts: string; value: unknown }[],
+): HistoryPoint[] {
+  const valid: HistoryPoint[] = []
+  for (const one of points) {
+    const timestampMs = Date.parse(one.ts)
+    if (Number.isFinite(timestampMs)) {
+      valid.push({ t: timestampMs, v: one.value })
+    }
+  }
+  return valid
+}
+
+async function fetchGroupSeries(
+  tableId: string,
+  group: DatasetGroup,
+  signal: AbortSignal | undefined,
+): Promise<Map<string, SeriesFetchOutcome>> {
+  const keys = [...group.slots.keys()]
+  const readings = new Map<string, readonly HistoryPoint[]>()
+  let isTruncated = false
+  for (let at = 0; at < keys.length; at += KEYS_PER_CALL) {
+    const result = await getDatasetSeries(
+      tableId,
+      keys.slice(at, at + KEYS_PER_CALL),
+      { since: group.since, until: group.until },
+      signal,
+    )
+    if (result.is_truncated) isTruncated = true
+    for (const [key, points] of Object.entries(result.series)) {
+      readings.set(key, decodeSeriesPoints(points))
+    }
+  }
+  return okGroup(group.slots, readings, isTruncated)
+}
+
+/** 查序列遇 404 时失效目录缓存并按重建后的新台账 ID 重查一次。 */
+async function retryGroupAfterNotFound(
+  group: DatasetGroup,
+  signal: AbortSignal | undefined,
+  nowMs: number,
+  cacheEntry: TableCacheEntry | null,
+  originalError: unknown,
+): Promise<Map<string, SeriesFetchOutcome>> {
+  invalidateTableCache(cacheEntry)
+  let nextTableId: string | undefined
+  try {
+    nextTableId = (await loadTableIds(signal, nowMs)).tables.get(group.code)
+  } catch (reloadError) {
+    if (signal?.aborted) throw reloadError
+    return failGroup(group.slots, failureText(originalError))
+  }
+  if (nextTableId === undefined) {
+    return failGroup(
+      group.slots,
+      `未找到编码为 ${group.code} 的台账，无法解析绑定。`,
     )
   }
-  return new Map(page.items.map((table) => [table.code, table.id]))
+  if (nextTableId === group.tableId) {
+    return failGroup(group.slots, failureText(originalError))
+  }
+  try {
+    return await fetchGroupSeries(nextTableId, group, signal)
+  } catch (retryError) {
+    if (signal?.aborted) throw retryError
+    return failGroup(group.slots, failureText(retryError))
+  }
 }
 
 /** 取一组，成败都落在这一组自己头上。 */
 async function readGroup(
   group: DatasetGroup,
-  signal?: AbortSignal,
+  signal: AbortSignal | undefined,
+  nowMs: number,
+  cacheEntry: TableCacheEntry | null,
 ): Promise<Map<string, SeriesFetchOutcome>> {
-  const keys = [...group.slots.keys()]
-  const readings = new Map<string, readonly HistoryPoint[]>()
-  let isTruncated = false
   try {
-    for (let at = 0; at < keys.length; at += KEYS_PER_CALL) {
-      const result = await getDatasetSeries(
-        group.tableId,
-        keys.slice(at, at + KEYS_PER_CALL),
-        { since: group.since, until: group.until },
-        signal,
-      )
-      if (result.is_truncated) isTruncated = true
-      for (const [key, points] of Object.entries(result.series)) {
-        readings.set(
-          key,
-          points.map((one) => ({ t: Date.parse(one.ts), v: one.value })),
-        )
-      }
-    }
+    return await fetchGroupSeries(group.tableId, group, signal)
   } catch (caught) {
+    if (signal?.aborted) throw caught
+    if (isNotFoundError(caught)) {
+      return retryGroupAfterNotFound(group, signal, nowMs, cacheEntry, caught)
+    }
     return failGroup(group.slots, failureText(caught))
   }
-  return okGroup(group.slots, readings, isTruncated)
 }
 
 /** 整组取到了：逐槽发回各自那条序列。 */

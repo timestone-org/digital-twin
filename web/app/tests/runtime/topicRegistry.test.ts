@@ -13,3 +13,19 @@ it('notifies subscribers after removing the revoked topic', () => {
   expect(unavailable).toHaveBeenCalledOnce()
   expect(registry.listeners('collect:source')).toEqual([])
 })
+
+it('forwards server error frames to topic subscribers without removing them', () => {
+  const registry = createTopicRegistry()
+  const onError = vi.fn()
+  const handler = Object.assign(() => undefined, { onError })
+  registry.add('dashboard:d1', handler)
+  const frame = {
+    type: 'error' as const,
+    req_id: 'r-1',
+    code: 42005,
+    message: '无权限',
+  }
+  registry.notifyError('dashboard:d1', frame)
+  expect(onError).toHaveBeenCalledWith(frame)
+  expect(registry.listeners('dashboard:d1')).toEqual([handler])
+})

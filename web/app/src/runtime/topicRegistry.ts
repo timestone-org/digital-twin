@@ -5,8 +5,11 @@
  * 本地要跟着删），而这些与「socket 怎么重连」无关，混在一起两边都不好测。
  */
 
+import type { ServerErrorFrame } from '@dt/contracts'
+
 export type TopicHandler = ((payload: Record<string, unknown>) => void) & {
   onUnavailable?: (message: string) => void
+  onError?: (error: ServerErrorFrame) => void
 }
 
 export interface TopicRegistry {
@@ -16,6 +19,8 @@ export interface TopicRegistry {
   remove: (topic: string, handler: TopicHandler) => boolean
   /** 服务端单方面退订：整条抹掉，不再重订也不再分发。 */
   forget: (topic: string) => void
+  /** 向某主题当前全部订阅者透传服务端 error 控制帧。 */
+  notifyError: (topic: string, error: ServerErrorFrame) => void
   /** 当前登记的全部主题，重连后据它重订。 */
   topics: () => string[]
   /** 某主题的订阅者快照。 */
@@ -50,6 +55,11 @@ export function createTopicRegistry(): TopicRegistry {
       handlers.delete(topic)
       for (const handler of revoked)
         handler.onUnavailable?.('实时订阅已被撤回，请检查查看权限')
+    },
+    notifyError(topic, error) {
+      for (const handler of [...(handlers.get(topic) ?? [])]) {
+        handler.onError?.(error)
+      }
     },
     topics() {
       return [...handlers.keys()]

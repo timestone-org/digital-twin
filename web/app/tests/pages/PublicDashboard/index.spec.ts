@@ -39,6 +39,7 @@ vi.mock('vue-router', () => ({
 const connectionState = ref<ModuleConnectionState>('open')
 const isConnected = computed(() => connectionState.value === 'open')
 const isRejected = ref(false)
+const rejectedCount = ref(0)
 const publicAbnormalCloses = ref(0)
 // ⚠ 显式给出签名：不带类型的 `vi.fn()` 记不下入参，`calls[0][0]` 取不到主题
 const subscribe = vi.fn<
@@ -55,6 +56,7 @@ function channel() {
     isConnected,
     connectionState,
     isRejected,
+    rejectedCount,
     publicAbnormalCloses,
     subscribe,
   }
@@ -145,6 +147,7 @@ beforeEach(() => {
   __resetDashboardBootstrap()
   connectionState.value = 'open'
   isRejected.value = false
+  rejectedCount.value = 0
   publicAbnormalCloses.value = 0
   subscribe.mockClear()
   closeChannel.mockClear()
@@ -492,6 +495,36 @@ describe('撤回', () => {
 
     expect(wrapper.find('[data-test="public-stage"]').exists()).toBe(false)
     expect(wrapper.text()).toContain('加载失败')
+    wrapper.unmount()
+  })
+
+  it('连续收到 4003 拒绝（isRejected 仍为 true）时，后续真正撤回仍会再次复核并停连', async () => {
+    const wrapper = mount(PublicDashboard)
+    await flushPromises()
+    expect(getPublicDashboard).toHaveBeenCalledTimes(1)
+
+    // 首次 4003：推送方尚未对账，大屏仍处于已发布状态
+    isRejected.value = true
+    rejectedCount.value += 1
+    await flushPromises()
+    expect(getPublicDashboard).toHaveBeenCalledTimes(2)
+    expect(wrapper.find('[data-test="public-stage"]').exists()).toBe(true)
+    expect(closeChannel).not.toHaveBeenCalled()
+
+    // 再次 4003（未曾恢复 open，isRejected 保持 true）：此时已真正撤回
+    getPublicDashboard.mockRejectedValueOnce(
+      new BizError(
+        DASHBOARD_NOT_PUBLISHED_CODE,
+        '公开链接无效或已被撤回',
+        404,
+        '',
+      ),
+    )
+    rejectedCount.value += 1
+    await flushPromises()
+    expect(getPublicDashboard).toHaveBeenCalledTimes(3)
+    expect(wrapper.find('[data-test="public-stage"]').exists()).toBe(false)
+    expect(closeChannel).toHaveBeenCalledTimes(1)
     wrapper.unmount()
   })
 })

@@ -158,12 +158,24 @@ const status = computed(describeStatus)
 
 const RECHECK_AFTER_ABNORMAL_CLOSES = 3
 
-// 连续异常关闭也可能是预握手拒绝。由匿名读面确认，临时故障保留旧画面。
+// 连续异常关闭或每次 4003 拒绝都由匿名读面确认发布状态，临时故障保留旧画面。
 watch(
-  [channel.isRejected, channel.publicAbnormalCloses],
-  ([isRejected, abnormalCloses]) => {
-    if (isRejected || abnormalCloses >= RECHECK_AFTER_ABNORMAL_CLOSES)
+  [
+    channel.isRejected,
+    () => channel.rejectedCount?.value ?? 0,
+    channel.publicAbnormalCloses,
+  ],
+  (
+    [isRejected, rejectedCount, abnormalCloses],
+    [wasRejected, previousRejectedCount],
+  ) => {
+    if (
+      (isRejected && !wasRejected) ||
+      rejectedCount > (previousRejectedCount ?? 0) ||
+      abnormalCloses >= RECHECK_AFTER_ABNORMAL_CLOSES
+    ) {
       void recheckPublication(publicToken())
+    }
   },
 )
 
