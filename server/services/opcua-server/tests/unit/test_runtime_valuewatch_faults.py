@@ -8,8 +8,10 @@
 import asyncio
 import uuid
 
+import pytest
 from asyncua import ua
 
+from opcua_server.apps.instance.errors import NodeValueRejected
 from opcua_server.apps.instance.runtime.valuewatch import (
     ValueWatcher,
     _unwrap,
@@ -49,19 +51,37 @@ class _Subscription:
         *,
         refuse_from_call: int | None = None,
         should_refuse_delete: bool = False,
+        should_refuse_unsubscribe: bool = False,
+        subscribe_results: list[object] | None = None,
     ) -> None:
         self.calls = 0
         self.subscribed: list[object] = []
+        self.unsubscribed: list[list[int]] = []
         self.is_deleted = False
+        self._next_handle = 100
         self._refuse_from_call = refuse_from_call
         self._should_refuse_delete = should_refuse_delete
+        self._should_refuse_unsubscribe = should_refuse_unsubscribe
+        self._subscribe_results = subscribe_results
 
-    async def subscribe_data_change(self, nodes: list[object]) -> None:
+    async def subscribe_data_change(self, nodes: list[object]) -> list[object]:
         self.calls += 1
         refuse_from = self._refuse_from_call
         if refuse_from is not None and self.calls >= refuse_from:
             raise RuntimeError("subscribe refused")
         self.subscribed.extend(nodes)
+        if self._subscribe_results is not None:
+            return list(self._subscribe_results)
+        handles: list[object] = []
+        for _node in nodes:
+            self._next_handle += 1
+            handles.append(self._next_handle)
+        return handles
+
+    async def unsubscribe(self, handles: list[int]) -> None:
+        if self._should_refuse_unsubscribe:
+            raise RuntimeError("unsubscribe refused")
+        self.unsubscribed.append(list(handles))
 
     async def delete(self) -> None:
         if self._should_refuse_delete:
@@ -72,13 +92,13 @@ class _Subscription:
 class _Server:
     """create_subscription 可失败的假服务器。"""
 
-    def __init__(self, subscription: _Subscription | None) -> None:
+    def __init__(self, subscription: object | None) -> None:
         self._subscription = subscription
         self.attempts = 0
 
     async def create_subscription(
         self, _period_ms: int, _handler: object
-    ) -> _Subscription:
+    ) -> object:
         self.attempts += 1
         if self._subscription is None:
             raise RuntimeError("no subscription for you")
@@ -150,6 +170,7 @@ def test_unwrap_replaces_bytes_that_are_not_utf8() -> None:
 def test_unwrap_reaches_into_array_values() -> None:
     assert _unwrap(ua.Variant([b"a", b"b"])) == ["a", "b"]
     assert _unwrap([1.5, 2.5]) == [1.5, 2.5]
+    assert _unwrap((1.5, b"a")) == (1.5, "a")
 
 
 async def test_a_pending_callback_is_held_until_it_finishes() -> None:
@@ -175,3 +196,282 @@ async def test_a_pending_callback_is_held_until_it_finishes() -> None:
     await asyncio.sleep(0)
     assert seen == ["temp"]
     assert watcher._running == set()
+
+
+async def test_empty_watch_creates_subscription_for_later_hot_adds() -> None:
+    seen: list[tuple[str, object]] = []
+
+    async def on_change(
+        _instance_id: uuid.UUID, identifier: str, value: object
+    ) -> None:
+        seen.append((identifier, value))
+
+    subscription = _Subscription()
+    server = _Server(subscription)
+    watcher = ValueWatcher(instance_id=INSTANCE, on_change=on_change)
+    await watcher.watch(server, {})
+    assert server.attempts == 1
+    assert subscription.calls == 0
+
+    node = _Node("ns=2;s=temp")
+    await watcher.add("temp", node)
+    assert subscription.subscribed == [node]
+
+    watcher.datachange_notification(node, 12.5, None)
+    await asyncio.gather(*watcher._running)
+    assert seen == [("temp", 12.5)]
+    await watcher.stop()
+    assert subscription.is_deleted is True
+
+
+async def test_empty_watch_refused_subscription_degrades_without_retrying() -> (
+    None
+):
+    server = _Server(None)
+    watcher = _watcher()
+    await watcher.watch(server, {})
+    await watcher.add("temp", _Node("ns=2;s=temp"))
+    await watcher.stop()
+    assert server.attempts == 1
+
+
+async def test_restart_cycle_clears_stale_mappings_and_watches_new_nodes() -> (
+    None
+):
+    seen: list[tuple[str, object]] = []
+
+    async def on_change(
+        _instance_id: uuid.UUID, identifier: str, value: object
+    ) -> None:
+        seen.append((identifier, value))
+
+    first_sub = _Subscription()
+    second_sub = _Subscription()
+    watcher = ValueWatcher(instance_id=INSTANCE, on_change=on_change)
+    first_node = _Node("ns=2;s=first")
+    await watcher.watch(_Server(first_sub), {"first": first_node})
+    await watcher.stop()
+
+    watcher.datachange_notification(first_node, 1.0, None)
+    await asyncio.sleep(0)
+    assert seen == []
+
+    second_node = _Node("ns=2;s=second")
+    await watcher.watch(_Server(second_sub), {})
+    await watcher.add("second", second_node)
+    watcher.datachange_notification(second_node, 2.0, None)
+    await asyncio.gather(*watcher._running)
+    assert seen == [("second", 2.0)]
+    await watcher.stop()
+
+
+async def test_remove_unsubscribes_handles_and_ignores_later_changes() -> None:
+    seen: list[tuple[str, object]] = []
+
+    async def on_change(
+        _instance_id: uuid.UUID, identifier: str, value: object
+    ) -> None:
+        seen.append((identifier, value))
+
+    subscription = _Subscription()
+    watcher = ValueWatcher(instance_id=INSTANCE, on_change=on_change)
+    first = _Node("ns=2;s=first")
+    second = _Node("ns=2;s=second")
+    third = _Node("ns=2;s=third")
+    await watcher.watch(
+        _Server(subscription), {"first": first, "second": second}
+    )
+    await watcher.add("third", third)
+
+    await watcher.remove("first", "third", "unknown")
+    assert subscription.unsubscribed == [[101, 103]]
+
+    watcher.datachange_notification(first, 1.0, None)
+    watcher.datachange_notification(third, 3.0, None)
+    watcher.datachange_notification(second, 2.0, None)
+    await asyncio.gather(*watcher._running)
+    assert seen == [("second", 2.0)]
+    await watcher.stop()
+
+
+async def test_a_failed_unsubscribe_on_remove_still_clears_mappings() -> None:
+    seen: list[str] = []
+
+    async def on_change(
+        _instance_id: uuid.UUID, identifier: str, _value: object
+    ) -> None:
+        seen.append(identifier)
+
+    subscription = _Subscription(should_refuse_unsubscribe=True)
+    watcher = ValueWatcher(instance_id=INSTANCE, on_change=on_change)
+    node = _Node("ns=2;s=temp")
+    await watcher.watch(_Server(subscription), {"temp": node})
+    await watcher.remove("temp")
+    watcher.datachange_notification(node, 1.0, None)
+    await asyncio.sleep(0)
+    assert seen == []
+    await watcher.stop()
+
+
+async def test_failed_hot_add_does_not_leave_stale_mapping() -> None:
+    seen: list[str] = []
+
+    async def on_change(
+        _instance_id: uuid.UUID, identifier: str, _value: object
+    ) -> None:
+        seen.append(identifier)
+
+    subscription = _Subscription(refuse_from_call=2)
+    watcher = ValueWatcher(instance_id=INSTANCE, on_change=on_change)
+    await watcher.watch(_Server(subscription), {"temp": _Node("ns=2;s=temp")})
+    rejected = _Node("ns=2;s=pressure")
+    await watcher.add("pressure", rejected)
+    watcher.datachange_notification(rejected, 2.0, None)
+    await asyncio.sleep(0)
+    assert seen == []
+    await watcher.stop()
+
+
+async def test_bad_status_from_subscribe_drops_failed_node_mapping() -> None:
+    seen: list[tuple[str, object]] = []
+
+    async def on_change(
+        _instance_id: uuid.UUID, identifier: str, value: object
+    ) -> None:
+        seen.append((identifier, value))
+
+    bad_status = ua.StatusCode(ua.StatusCodes.BadAttributeIdInvalid)
+    subscription = _Subscription(subscribe_results=[201, bad_status])
+    watcher = ValueWatcher(instance_id=INSTANCE, on_change=on_change)
+    good_node = _Node("ns=2;s=good")
+    bad_node = _Node("ns=2;s=bad")
+    await watcher.watch(
+        _Server(subscription), {"good": good_node, "bad": bad_node}
+    )
+    watcher.datachange_notification(bad_node, 9.0, None)
+    watcher.datachange_notification(good_node, 4.0, None)
+    await asyncio.gather(*watcher._running)
+    assert seen == [("good", 4.0)]
+    await watcher.remove("good", "bad")
+    assert subscription.unsubscribed == [[201]]
+    await watcher.stop()
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        float("nan"),
+        float("inf"),
+        float("-inf"),
+        ua.Variant(float("nan"), ua.VariantType.Double),
+        ua.DataValue(Value=ua.Variant(float("inf"), ua.VariantType.Float)),
+        [1.0, float("nan")],
+        ua.Variant([1.0, float("-inf")]),
+        [[2.0, float("inf")]],
+        (1.0, float("nan")),
+    ],
+    ids=[
+        "nan",
+        "+inf",
+        "-inf",
+        "variant-nan",
+        "datavalue-inf",
+        "list-nan",
+        "variant-list-neg-inf",
+        "nested-list-inf",
+        "tuple-nan",
+    ],
+)
+def test_unwrap_rejects_nonfinite_floats(value: object) -> None:
+    with pytest.raises(NodeValueRejected):
+        _unwrap(value)
+
+
+async def test_datachange_drops_nonfinite_floats_without_polluting() -> None:
+    seen: list[tuple[str, object]] = []
+
+    async def on_change(
+        _instance_id: uuid.UUID, identifier: str, value: object
+    ) -> None:
+        seen.append((identifier, value))
+
+    watcher = ValueWatcher(instance_id=INSTANCE, on_change=on_change)
+    node = _Node("ns=2;s=temp")
+    await watcher.watch(_Server(_Subscription()), {"temp": node})
+
+    for bad_value in (
+        float("nan"),
+        float("inf"),
+        float("-inf"),
+        [1.5, float("nan")],
+    ):
+        watcher.datachange_notification(node, bad_value, None)
+
+    watcher.datachange_notification(node, 42.5, None)
+    await asyncio.gather(*watcher._running)
+    assert seen == [("temp", 42.5)]
+    await watcher.stop()
+
+
+async def test_failed_initial_subscribe_cleans_up_created_subscription() -> (
+    None
+):
+    subscription = _Subscription(refuse_from_call=1)
+    watcher = _watcher()
+    node = _Node("ns=2;s=temp")
+    await watcher.watch(_Server(subscription), {"temp": node})
+    assert subscription.is_deleted is True
+    await watcher.remove()
+    await watcher.remove("temp")
+    assert subscription.unsubscribed == []
+
+
+async def test_remove_unknown_identifier_skips_unsubscribe_call() -> None:
+    subscription = _Subscription()
+    watcher = _watcher()
+    await watcher.watch(_Server(subscription), {})
+    await watcher.remove("unknown")
+    assert subscription.unsubscribed == []
+    await watcher.stop()
+
+
+async def test_non_list_subscribe_result_keeps_mapping_without_handle() -> None:
+    class _BareSubscription:
+        def __init__(self) -> None:
+            self.unsubscribed: list[list[int]] = []
+
+        async def subscribe_data_change(self, _nodes: list[object]) -> None:
+            return None
+
+        async def unsubscribe(self, handles: list[int]) -> None:
+            self.unsubscribed.append(list(handles))
+
+        async def delete(self) -> None:
+            return None
+
+    seen: list[str] = []
+
+    async def on_change(
+        _instance_id: uuid.UUID, identifier: str, _value: object
+    ) -> None:
+        seen.append(identifier)
+
+    subscription = _BareSubscription()
+    watcher = ValueWatcher(instance_id=INSTANCE, on_change=on_change)
+    node = _Node("ns=2;s=temp")
+    await watcher.watch(_Server(subscription), {"temp": node})
+    watcher.datachange_notification(node, 1.0, None)
+    await asyncio.gather(*watcher._running)
+    assert seen == ["temp"]
+    await watcher.remove("temp")
+    assert subscription.unsubscribed == []
+    await watcher.stop()
+
+
+async def test_mismatched_subscribe_result_length_keeps_mapping() -> None:
+    subscription = _Subscription(subscribe_results=[])
+    watcher = _watcher()
+    await watcher.watch(_Server(subscription), {"temp": _Node("ns=2;s=temp")})
+    await watcher.remove("temp")
+    assert subscription.unsubscribed == []
+    await watcher.stop()

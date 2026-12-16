@@ -271,6 +271,7 @@ class RunningInstance:
                 {
                     identifier: built.handle
                     for identifier, built in self._nodes.items()
+                    if built.definition.has_value()
                 },
             )
         _logger.info(
@@ -422,10 +423,8 @@ class RunningInstance:
             parent = self._parent_handle(server, definition)
             node = await add_node(parent, definition)
             self._nodes[definition.identifier] = node
-        if self._watcher is not None:
-            # ⚠ 在结构锁之外做：订阅是一次网络往返，锁内做长 IO 会把并发的
-            # 结构改动排在它后面
-            await self._watcher.add(definition.identifier, node.handle)
+            # ⚠ 内部订阅走进程内会话，与地址空间变更同锁串行化以避免增删错序
+            await self._watch_node(node)
         _logger.info(
             "opcua_node_added",
             "运行中加节点",
@@ -468,10 +467,14 @@ class RunningInstance:
             removed = 0
             for target in subtree_of(self._nodes, identifier):
                 node = self._nodes.pop(target)
+                # ⚠ 先退订再删地址空间：避免 asyncua 删节点时触发悬空回调
+                # 并留下孤儿监视项
+                await self._unwatch_node(node)
                 try:
                     await delete_node(server, node)
                 except Exception:
                     self._nodes[target] = node
+                    await self._watch_node(node)
                     raise
                 removed += 1
         _logger.info(
@@ -481,6 +484,14 @@ class RunningInstance:
             identifier=identifier,
             removed=removed,
         )
+
+    async def _watch_node(self, node: BuiltNode) -> None:
+        if self._watcher is not None and node.definition.has_value():
+            await self._watcher.add(node.definition.identifier, node.handle)
+
+    async def _unwatch_node(self, node: BuiltNode) -> None:
+        if self._watcher is not None and node.definition.has_value():
+            await self._watcher.remove(node.definition.identifier)
 
     def _require_running(self) -> Server:
         """取运行中的服务器句柄，没在跑就抛。"""
