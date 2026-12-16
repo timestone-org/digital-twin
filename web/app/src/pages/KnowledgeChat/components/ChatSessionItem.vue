@@ -68,17 +68,14 @@ function cancelRename(): void {
     />
     <div
       v-else
-      class="relative flex items-center gap-1 rounded-md border pr-1 transition-colors"
+      class="session-row relative flex items-center gap-1 rounded-md border transition-colors"
       :class="
         active
-          ? 'border-accent-primary/50 bg-accent-primary/10'
-          : 'border-border-subtle bg-surface-sunken/40 hover:border-border-default hover:bg-accent-primary/5'
+          ? 'session-row--active border-accent-primary/45 bg-accent-primary/10'
+          : 'border-border-subtle bg-surface-sunken/40 hover:border-border-hover hover:bg-surface-raised'
       "
     >
-      <span
-        v-if="active"
-        class="absolute left-0 top-1/2 h-6 w-0.5 -translate-y-1/2 rounded-r bg-accent-primary"
-      />
+      <span v-if="active" class="session-row__rail" aria-hidden="true" />
       <button
         type="button"
         class="flex min-w-0 flex-1 flex-col gap-0.5 px-3 py-2 text-left"
@@ -90,8 +87,8 @@ function cancelRename(): void {
         <span class="flex w-full items-center gap-2">
           <DtIcon
             name="sparkles"
-            :size="15"
-            :class="active ? 'text-accent-primary' : 'text-text-secondary'"
+            :size="14"
+            :class="active ? 'text-accent-primary' : 'text-text-disabled'"
           />
           <span
             class="min-w-0 flex-1 truncate text-sm font-medium"
@@ -100,10 +97,13 @@ function cancelRename(): void {
             {{ label }}
           </span>
         </span>
-        <span class="text-xs text-text-secondary">{{ stamp }}</span>
+        <span
+          class="pl-5.5 whitespace-nowrap text-xs tabular-nums text-text-secondary"
+          >{{ stamp }}</span
+        >
       </button>
       <div
-        class="flex shrink-0 gap-0.5 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"
+        class="session-row__acts pointer-events-none flex shrink-0 gap-0.5 rounded-md opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100"
       >
         <DtButton
           variant="ghost"
@@ -134,3 +134,31 @@ function cancelRename(): void {
     </div>
   </li>
 </template>
+
+<style scoped lang="scss">
+.session-row--active {
+  box-shadow: inset 0 1px 0 var(--fx-sheen);
+}
+
+.session-row__rail {
+  position: absolute;
+  top: 0.4375rem;
+  bottom: 0.4375rem;
+  left: 0;
+  width: 3px;
+  border-radius: 0 var(--radius-pill) var(--radius-pill) 0;
+  background: var(--accent-primary);
+  box-shadow: 0 0 8px rgba(var(--accent-primary-rgb), 0.55);
+}
+
+.session-row__acts {
+  position: absolute;
+  top: 50%;
+  right: 0.375rem;
+  transform: translateY(-50%);
+  padding: 0.125rem;
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-panel);
+  box-shadow: -10px 0 14px -4px var(--surface-panel);
+}
+</style>

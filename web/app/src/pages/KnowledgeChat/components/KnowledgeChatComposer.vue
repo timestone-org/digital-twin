@@ -177,10 +177,9 @@ function onKeydown(event: KeyboardEvent): void {
           class="kb-compose__listening text-xs text-text-secondary"
           aria-live="polite"
         >
-          <span
-            class="kb-compose__dot motion-safe:animate-pulse"
-            aria-hidden="true"
-          />
+          <span class="kb-compose__wave" aria-hidden="true">
+            <span /><span /><span />
+          </span>
           {{
             isFinishing
               ? '整理中…'
@@ -210,8 +209,8 @@ function onKeydown(event: KeyboardEvent): void {
 
 .kb-compose {
   position: relative;
-  padding: 0.625rem 0.75rem 0.75rem;
-  background: var(--surface-raised);
+  padding: 0.625rem 0.875rem 0.875rem;
+  background: rgba(var(--neutral-fg-rgb), 0.025);
 }
 
 /* 与标题栏同款的发光细线，摆在上沿（--ai-edge 声明在 ChatPanel 的根上） */
@@ -240,21 +239,48 @@ function onKeydown(event: KeyboardEvent): void {
 
 .kb-compose__active {
   border-color: var(--accent-primary);
-  box-shadow: 0 0 0 3px rgba(var(--accent-primary-rgb), 0.12);
+  box-shadow: 0 0 0 3px rgba(var(--accent-primary-rgb), 0.14);
 }
 
 .kb-compose__listening {
   display: inline-flex;
   align-items: center;
-  gap: 0.375rem;
+  gap: 0.4375rem;
+  padding: 0.1875rem 0.625rem;
+  border: 1px solid rgba(var(--state-danger-rgb), 0.32);
+  border-radius: var(--radius-pill);
+  background: rgba(var(--state-danger-rgb), 0.08);
+  color: var(--state-danger-on-surface);
   white-space: nowrap;
 }
 
-/* 录音指示的小红点；闪不闪由 motion-safe:animate-pulse 定，尊重 reduced-motion */
-.kb-compose__dot {
-  width: 0.5rem;
-  height: 0.5rem;
-  border-radius: 50%;
-  background: var(--state-danger);
+/* 录音动态三柱声波指示；尊重 reduced-motion */
+.kb-compose__wave {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 0.75rem;
+
+  span {
+    width: 2px;
+    height: 100%;
+    border-radius: 2px;
+    background: var(--state-danger);
+    animation: ai-voice-wave 0.9s ease-in-out infinite;
+  }
+
+  span:nth-child(2) {
+    animation-delay: 0.18s;
+  }
+
+  span:nth-child(3) {
+    animation-delay: 0.36s;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kb-compose__wave span {
+    animation: none;
+  }
 }
 </style>

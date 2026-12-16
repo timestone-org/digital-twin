@@ -1,8 +1,10 @@
 <script setup lang="ts">
 /** @fileoverview 工作流助手对话框，采纳操作交由画布处理。 */
-import { DtButton, DtModal, DtSegmented } from '@dt/ui'
+import { DtButton, DtModal, DtSegmented, DtTag } from '@dt/ui'
 import { computed, ref, watch } from 'vue'
 
+import AiCoreIcon from '@/components/ai/AiCoreIcon.vue'
+import type { AiMood } from '@/features/ai/aiMood'
 import type {
   WorkflowCopilotContext,
   WorkflowCopilotMessage,
@@ -46,6 +48,17 @@ const emit = defineEmits<{
 
 const draft = ref('')
 const isLoading = computed(() => props.phase !== null)
+const copilotMood = computed<AiMood>(() => {
+  if (props.phase === null) return 'idle'
+  if (props.phase === 'validating') return 'working'
+  return 'thinking'
+})
+const phaseBadge = computed(() => {
+  if (props.phase === null) return ''
+  if (props.phase === 'validating') return '校验中'
+  if (props.phase === 'reading_context') return '读取上下文'
+  return '思考中'
+})
 const REVIEW_VIEWS = [
   { value: 'run', label: '运行与结果' },
   { value: 'proposal', label: '画布与建议' },
@@ -100,6 +113,31 @@ function apply(): void {
     :close-on-backdrop="false"
     @update:model-value="emit('close')"
   >
+    <template #header="{ close }">
+      <header class="workflow-copilot__head">
+        <span class="workflow-copilot__badge" aria-hidden="true">
+          <AiCoreIcon :size="26" :mood="copilotMood" />
+        </span>
+        <div class="workflow-copilot__titles">
+          <h2 class="workflow-copilot__title">工作流助手</h2>
+          <p class="workflow-copilot__desc">
+            用现有算子搭建分析流程，结合运行反馈审阅改进建议。
+          </p>
+        </div>
+        <DtTag v-if="phaseBadge" intent="info" size="sm">
+          {{ phaseBadge }}
+        </DtTag>
+        <DtButton
+          variant="ghost"
+          intent="neutral"
+          size="sm"
+          icon="close"
+          aria-label="关闭"
+          @click="close"
+        />
+      </header>
+    </template>
+
     <div class="workflow-copilot">
       <WorkflowCopilotConversation
         v-model:draft="draft"
@@ -160,7 +198,8 @@ function apply(): void {
           {{ applyBlockReason }}
         </p>
         <p v-else-if="proposal !== null">
-          应用后更新画布草稿，可在画布中撤销。
+          应用后更新画布草稿（{{ proposal.changes.length }}
+          项变更），可在画布中撤销。
         </p>
         <DtButton
           class="workflow-copilot__apply"
@@ -176,6 +215,69 @@ function apply(): void {
 </template>
 
 <style scoped lang="scss">
+.workflow-copilot__head {
+  position: relative;
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.875rem 1.25rem;
+  background:
+    radial-gradient(
+      90% 140% at 12% 0%,
+      rgba(var(--accent-primary-rgb), 0.12),
+      transparent 65%
+    ),
+    var(--surface-raised);
+}
+
+.workflow-copilot__head::after {
+  content: '';
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(var(--accent-primary-rgb), 0.52),
+    rgba(var(--accent-secondary-rgb), 0.32),
+    transparent
+  );
+}
+
+.workflow-copilot__badge {
+  display: grid;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  flex-shrink: 0;
+  border: 1px solid rgba(var(--accent-primary-rgb), 0.28);
+  border-radius: var(--radius-md);
+  background: rgba(var(--accent-primary-rgb), 0.1);
+}
+
+.workflow-copilot__titles {
+  flex: 1;
+  min-width: 0;
+}
+
+.workflow-copilot__title {
+  margin: 0;
+  color: var(--text-title);
+  font-family: var(--font-display);
+  font-size: var(--font-size-dialog);
+  font-weight: 600;
+  line-height: var(--line-height-heading);
+}
+
+.workflow-copilot__desc {
+  margin: 0.125rem 0 0;
+  color: var(--text-secondary);
+  font-size: var(--font-size-compact);
+}
+
 .workflow-copilot {
   display: grid;
   grid-template-columns: minmax(0, 3fr) minmax(18rem, 2fr);
@@ -212,7 +314,7 @@ function apply(): void {
   }
 
   .workflow-copilot__blocked {
-    color: var(--state-warning);
+    color: var(--state-warning-on-surface);
   }
 }
 

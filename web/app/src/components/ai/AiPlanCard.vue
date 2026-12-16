@@ -24,6 +24,21 @@ const doneCount = computed(
     ).length,
 )
 
+const progressPercent = computed(() => {
+  const total = props.plan.items.length
+  if (total === 0) return 0
+  return Math.round((doneCount.value / total) * 100)
+})
+
+const hasFailed = computed(() =>
+  props.plan.items.some((item) => item.status === 'failed'),
+)
+
+const isComplete = computed(
+  () =>
+    props.plan.items.length > 0 && doneCount.value === props.plan.items.length,
+)
+
 const title = computed(() =>
   props.plan.title === '' ? '执行计划' : props.plan.title,
 )
@@ -38,7 +53,14 @@ function iconOf(status: AssistantPlanStatus): IconName | null {
 </script>
 
 <template>
-  <section class="ai-plan" aria-label="执行计划">
+  <section
+    class="ai-plan"
+    :class="{
+      'ai-plan--complete': isComplete && !hasFailed,
+      'ai-plan--failed': hasFailed,
+    }"
+    aria-label="执行计划"
+  >
     <button
       type="button"
       class="ai-plan__head"
@@ -55,6 +77,9 @@ function iconOf(status: AssistantPlanStatus): IconName | null {
         :size="14"
         class="ai-plan__fold"
       />
+      <span class="ai-plan__track" aria-hidden="true">
+        <span class="ai-plan__fill" :style="{ width: `${progressPercent}%` }" />
+      </span>
     </button>
     <ul v-if="!collapsed" class="ai-plan__items">
       <li
@@ -72,7 +97,7 @@ function iconOf(status: AssistantPlanStatus): IconName | null {
           <DtIcon
             v-else-if="iconOf(item.status) !== null"
             :name="iconOf(item.status) ?? 'check'"
-            :size="12"
+            :size="11"
           />
           <span v-else class="ai-plan__ring" aria-hidden="true" />
         </span>
@@ -84,30 +109,51 @@ function iconOf(status: AssistantPlanStatus): IconName | null {
 
 <style scoped lang="scss">
 .ai-plan {
-  margin: 0.5rem 0.75rem 0;
+  margin: 0.625rem 0.75rem 0;
   border: 1px solid var(--border-default);
   border-radius: var(--radius-md);
-  background: var(--surface-raised);
+  overflow: hidden;
+  background: var(--surface-panel);
+  box-shadow: inset 0 1px 0 var(--fx-sheen);
 }
 
 .ai-plan__head {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 0.5rem;
   width: 100%;
-  padding: 0.375rem 0.625rem;
+  padding: 0.5rem 0.6875rem;
   border: none;
   background: transparent;
   color: var(--text-title);
-  font-size: 0.8125rem;
+  font-size: var(--font-size-compact);
   font-weight: 600;
   cursor: pointer;
   text-align: left;
+  transition: background 0.15s ease;
+}
+
+.ai-plan__head:hover {
+  background: var(--surface-raised);
+}
+
+.ai-plan__head:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: -2px;
 }
 
 .ai-plan__badge {
   flex: none;
-  color: var(--accent-primary);
+  color: var(--accent-on-surface);
+}
+
+.ai-plan--complete .ai-plan__badge {
+  color: var(--state-success-on-surface);
+}
+
+.ai-plan--failed .ai-plan__badge {
+  color: var(--state-danger-on-surface);
 }
 
 .ai-plan__title {
@@ -120,9 +166,24 @@ function iconOf(status: AssistantPlanStatus): IconName | null {
 
 .ai-plan__count {
   flex: none;
-  color: var(--text-secondary);
-  font-weight: 400;
+  padding: 0.0625rem 0.4375rem;
+  border-radius: var(--radius-pill);
+  background: rgba(var(--accent-primary-rgb), 0.12);
+  color: var(--accent-on-surface);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-caption);
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
+}
+
+.ai-plan--complete .ai-plan__count {
+  background: rgba(var(--state-success-rgb), 0.14);
+  color: var(--state-success-on-surface);
+}
+
+.ai-plan--failed .ai-plan__count {
+  background: rgba(var(--state-danger-rgb), 0.14);
+  color: var(--state-danger-on-surface);
 }
 
 .ai-plan__fold {
@@ -130,9 +191,40 @@ function iconOf(status: AssistantPlanStatus): IconName | null {
   color: var(--text-secondary);
 }
 
+.ai-plan__track {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 2px;
+  background: var(--border-subtle);
+}
+
+.ai-plan__fill {
+  display: block;
+  height: 100%;
+  background: linear-gradient(
+    90deg,
+    var(--accent-primary),
+    var(--accent-secondary)
+  );
+  transition: width 0.28s var(--motion-ease-enter);
+}
+
+.ai-plan--complete .ai-plan__fill {
+  background: var(--state-success);
+}
+
+.ai-plan--failed .ai-plan__fill {
+  background: var(--state-danger);
+}
+
 .ai-plan__items {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1875rem;
   margin: 0;
-  padding: 0 0.625rem 0.5rem;
+  padding: 0.4375rem 0.5625rem 0.5625rem;
   list-style: none;
 }
 
@@ -140,10 +232,11 @@ function iconOf(status: AssistantPlanStatus): IconName | null {
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  padding: 0.1875rem 0;
+  padding: 0.25rem 0.375rem;
+  border-radius: var(--radius-sm);
   color: var(--text-secondary);
-  font-size: 0.8125rem;
-  line-height: 1.5;
+  font-size: var(--font-size-compact);
+  line-height: 1.45;
 }
 
 .ai-plan__mark {
@@ -151,14 +244,15 @@ function iconOf(status: AssistantPlanStatus): IconName | null {
   align-items: center;
   justify-content: center;
   flex: none;
-  width: 0.875rem;
-  height: 0.875rem;
+  width: 1.125rem;
+  height: 1.125rem;
+  border-radius: 50%;
 }
 
 .ai-plan__ring {
   width: 0.625rem;
   height: 0.625rem;
-  border: 1.5px solid var(--border-strong, var(--border-default));
+  border: 1.5px solid var(--border-strong);
   border-radius: 50%;
 }
 
@@ -169,25 +263,42 @@ function iconOf(status: AssistantPlanStatus): IconName | null {
 }
 
 .ai-plan__item--done .ai-plan__mark {
+  background: rgba(var(--state-success-rgb), 0.14);
   color: var(--state-success-on-surface);
 }
 
 .ai-plan__item--done .ai-plan__text {
   text-decoration: line-through;
-  opacity: 0.7;
+  opacity: 0.72;
+}
+
+.ai-plan__item--in_progress {
+  background: rgba(var(--accent-primary-rgb), 0.08);
 }
 
 .ai-plan__item--in_progress .ai-plan__text {
   color: var(--text-title);
+  font-weight: 500;
 }
 
-.ai-plan__item--failed .ai-plan__mark,
+.ai-plan__item--failed .ai-plan__mark {
+  background: rgba(var(--state-danger-rgb), 0.14);
+  color: var(--state-danger-on-surface);
+}
+
 .ai-plan__item--failed .ai-plan__text {
   color: var(--state-danger-on-surface);
 }
 
 .ai-plan__item--skipped .ai-plan__text {
   text-decoration: line-through;
-  opacity: 0.5;
+  opacity: 0.55;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ai-plan__head,
+  .ai-plan__fill {
+    transition: none;
+  }
 }
 </style>

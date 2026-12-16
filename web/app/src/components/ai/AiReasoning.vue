@@ -10,7 +10,7 @@
  * 不是对话记录的一部分。
  */
 import { ref, watch } from 'vue'
-import { DtIcon, DtMarkdown } from '@dt/ui'
+import { DtIcon, DtMarkdown, DtSpinner } from '@dt/ui'
 
 const props = defineProps<{ text: string; streaming?: boolean }>()
 
@@ -35,15 +35,21 @@ function toggle(): void {
 </script>
 
 <template>
-  <li class="ai-think">
+  <li class="ai-think" :class="{ 'ai-think--live': streaming }">
     <button
       type="button"
       class="ai-think__head"
       :aria-expanded="isOpen"
       @click="toggle"
     >
-      <DtIcon :name="isOpen ? 'chevron-down' : 'chevron-right'" :size="14" />
+      <DtSpinner v-if="streaming" :size="11" label="正在思考" />
+      <DtIcon v-else name="sparkles" :size="12" class="ai-think__glyph" />
       <span>{{ streaming ? '正在思考…' : '思考过程' }}</span>
+      <DtIcon
+        :name="isOpen ? 'chevron-down' : 'chevron-right'"
+        :size="13"
+        class="ai-think__fold"
+      />
     </button>
     <div v-if="isOpen" class="ai-think__body">
       <DtMarkdown :text="text" />
@@ -55,31 +61,70 @@ function toggle(): void {
 .ai-think {
   display: flex;
   flex-direction: column;
-  gap: 0.25rem;
+  align-items: flex-start;
+  gap: 0.375rem;
 }
 
 .ai-think__head {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 0.25rem;
-  padding: 0.125rem 0.25rem;
-  border: 0;
-  background: transparent;
+  gap: 0.375rem;
+  padding: 0.25rem 0.625rem;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-pill);
+  background: var(--surface-sunken);
   color: var(--text-secondary);
-  font-size: 0.75rem;
+  font: inherit;
+  font-size: var(--font-size-caption);
   cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    color 0.15s ease,
+    background 0.15s ease;
 }
 
 .ai-think__head:hover {
+  border-color: var(--border-hover);
+  background: var(--surface-raised);
   color: var(--text-primary);
 }
 
+.ai-think__head:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 1px;
+}
+
+.ai-think--live .ai-think__head {
+  border-color: rgba(var(--accent-primary-rgb), 0.42);
+  background: rgba(var(--accent-primary-rgb), 0.08);
+  color: var(--accent-on-surface);
+}
+
+.ai-think__glyph {
+  color: var(--accent-on-surface);
+}
+
+.ai-think__fold {
+  color: var(--text-disabled);
+}
+
 .ai-think__body {
-  padding: 0.375rem 0.625rem;
-  border-left: 2px solid var(--border-subtle);
-  margin-left: 0.5rem;
+  width: 100%;
+  max-height: 16rem;
+  overflow-y: auto;
+  padding: 0.5625rem 0.75rem;
+  border: 1px solid var(--border-subtle);
+  border-left: 2px solid rgba(var(--accent-primary-rgb), 0.45);
+  border-radius: 0 var(--radius-md) var(--radius-md) 0;
+  background: var(--surface-sunken);
   color: var(--text-secondary);
-  font-size: 0.8125rem;
+  font-size: var(--font-size-compact);
   line-height: 1.6;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ai-think__head {
+    transition: none;
+  }
 }
 </style>

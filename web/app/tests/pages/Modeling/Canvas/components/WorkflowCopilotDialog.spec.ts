@@ -1,6 +1,6 @@
 /** @fileoverview 工作流助手对话与采纳的页面契约。 */
 import { enableAutoUnmount, mount } from '@vue/test-utils'
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 
 import WorkflowCopilotDialog from '@/pages/Modeling/Canvas/components/WorkflowCopilotDialog.vue'
 import type { WorkflowCopilotContext } from '@/pages/Modeling/Canvas/scripts/workflowCopilotView'
@@ -126,4 +126,38 @@ it('明确显示变更、校验问题和草稿过期原因，应用由用户触�
   await wrapper.setProps({ isApplyDisabled: false, applyBlockReason: '' })
   await action(wrapper, '应用到画布').trigger('click')
   expect(wrapper.emitted('apply')).toEqual([[]])
+})
+
+it('工作流助手答复按 Markdown 渲染、支持一键复制并反映阶段状态', async () => {
+  vi.useFakeTimers()
+  try {
+    const writeText = vi.fn(() => Promise.resolve())
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    })
+    const wrapper = mountDialog()
+    await wrapper.setProps({ phase: 'reading_context' })
+    expect(wrapper.text()).toContain('读取上下文')
+    await wrapper.setProps({ phase: 'waiting_for_model' })
+    expect(wrapper.text()).toContain('思考中')
+    await wrapper.setProps({
+      phase: null,
+      messages: [
+        { id: 'm1', role: 'assistant', text: '建议增加 **时间切分** 节点。' },
+      ],
+    })
+    expect(wrapper.find('strong').text()).toBe('时间切分')
+    await wrapper.get('button[aria-label="复制回答"]').trigger('click')
+    await Promise.resolve()
+    expect(writeText).toHaveBeenCalledWith('建议增加 **时间切分** 节点。')
+    vi.advanceTimersByTime(1900)
+    await wrapper.vm.$nextTick()
+    expect(wrapper.find('button[aria-label="复制回答"]').exists()).toBe(true)
+    await wrapper.get('button[aria-label="复制回答"]').trigger('click')
+    await Promise.resolve()
+    wrapper.unmount()
+  } finally {
+    vi.useRealTimers()
+  }
 })
