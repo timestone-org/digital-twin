@@ -12,14 +12,44 @@ from platform_server.apps.mcp.catalog import Catalog
 from platform_server.apps.mcp.feedback import InputIssue
 from platform_server.apps.mcp.gateway import Arguments
 from platform_server.apps.mcp.schema_paths import field_schema
+from platform_server.apps.mcp.topics import (
+    TopicName,
+    wire_binding_detail,
+    wire_compute_schema,
+)
 
 type Document = Mapping[str, Any]
 
 
 class Describe(Arguments):
-    operation: str | None = None
-    module_type: str | None = None
-    node_id: Annotated[UUID, Field(strict=False)] | None = None
+    operation: str | None = Field(
+        default=None,
+        description=(
+            "已登记操作名（如 effects.create_model_effect），返回路径/查询/"
+            "body 契约、权限组、恢复策略与前置指引；与另三项互斥。"
+        ),
+    )
+    module_type: str | None = Field(
+        default=None,
+        description=(
+            "大屏模块类型（如 twin-view / category-combo-chart），"
+            "返回完整配置字段、绑定槽、外观与示例；与另三项互斥。"
+        ),
+    )
+    node_id: Annotated[UUID, Field(strict=False)] | None = Field(
+        default=None,
+        description=(
+            "大屏节点 UUID，按真实模块附带当前配置与绑定；" "与另三项互斥。"
+        ),
+    )
+    topic: TopicName | None = Field(
+        default=None,
+        description=(
+            "专题手册名（tools 查 5 个工具完整用法；collection / ledger / "
+            "modeling / reports / dashboard_appearance / model_effects / "
+            "bindings / workflows 查各领域配置细节）；与另三项互斥。"
+        ),
+    )
     section: Literal[
         "all",
         "fields",
@@ -28,24 +58,47 @@ class Describe(Arguments):
         "examples",
         "advanced",
         "node",
-    ] = "all"
-    field: str | None = None
-    should_include_assets: bool = Field(default=False, alias="include_assets")
-    should_include_output: bool = Field(default=False, alias="include_output")
+    ] = Field(
+        default="all",
+        description=(
+            "分段读取，仅用于 module_type 或 node_id："
+            "fields/bindings/appearance/examples/advanced/node。"
+        ),
+    )
+    field: str | None = Field(
+        default=None,
+        description=(
+            "精准读取单项字段，仅用于 module_type 或 node_id；"
+            "支持 series[0].width、series[].width、__cardStyle.bg、"
+            "twin.model.effect、node.x。"
+        ),
+    )
+    should_include_assets: bool = Field(
+        default=False,
+        alias="include_assets",
+        description=(
+            "仅模块/节点手册有效：false 时内联图片返 sha256 摘要，"
+            "true 返原值。"
+        ),
+    )
+    should_include_output: bool = Field(
+        default=False,
+        alias="include_output",
+        description=(
+            "仅 operation 有效：true 时附带 OpenAPI responses " "出参定义。"
+        ),
+    )
 
     @model_validator(mode="after")
     def check_target(self) -> Self:
-        if (
-            sum(
-                v is not None
-                for v in (self.operation, self.module_type, self.node_id)
-            )
-            != 1
-        ):
+        targets = (self.operation, self.module_type, self.node_id, self.topic)
+        if sum(value is not None for value in targets) != 1:
             raise ValueError(
-                "operation、module_type、node_id 必须且只能指定一项"
+                "operation、module_type、node_id、topic 必须且只能指定一项"
             )
-        if self.operation and (self.section != "all" or self.field):
+        if (self.operation or self.topic) and (
+            self.section != "all" or self.field
+        ):
             raise ValueError("字段与分段读取用于模块或节点手册")
         return self
 
@@ -230,7 +283,7 @@ def _advanced(spec: Document, docs: Document) -> dict[str, object]:
                 "再包一层多边形数组；坐标顺序为经度、纬度。"
             ),
         }
-    return {
+    advanced: dict[str, object] = {
         "subEditor": spec.get("sub_editor"),
         "documents": schemas,
         "documentDefaults": {
@@ -244,6 +297,32 @@ def _advanced(spec: Document, docs: Document) -> dict[str, object]:
             "schema": docs["schemas"]["interactions"],
         },
     }
+    if spec["type"] == "twin-view":
+        advanced["modelEffectWorkflow"] = {
+            "topicManual": {
+                "name": "platform_describe",
+                "arguments": {"topic": "model_effects"},
+            },
+            "steps": [
+                (
+                    "用 effects.list_plugins / get_plugin "
+                    "读取可用特效插件的 configSchema 与变量模板。"
+                ),
+                (
+                    "用 effects.create_model_effect 在目标 3D 模型素材下"
+                    "创建 v2 插件组合或 v1 声明式特效方案。"
+                ),
+                (
+                    "在节点 config_json.twin.model.effect 中设置 "
+                    "enabled=true、effectId 与 variables[]。"
+                ),
+                (
+                    "在 bindings.create_binding 为 mode='point' 的第 i 个"
+                    "变量绑定 modelEffectValues[i].value。"
+                ),
+            ],
+        }
+    return advanced
 
 
 def module_manual(
@@ -334,10 +413,18 @@ def _configuration_sections(
             "slots": _slots(spec),
             "example": _binding_example(spec),
             "types": spec["binding_data_types"],
+            "wireRule": (
+                "detail_json 线上契约一律使用 snake_case："
+                "archive 用 node_key，dataset 用 dataset_key，"
+                "时间范围用 from_ms / to_ms / last_window / limit。"
+            ),
             "create": catalog.describe("bindings.create_binding"),
             "documents": {
-                k: docs["schemas"][k]
-                for k in ("bindingDetail", "compute", "transform")
+                "bindingDetail": wire_binding_detail(
+                    docs["schemas"]["bindingDetail"]
+                ),
+                "compute": wire_compute_schema(docs["schemas"]["compute"]),
+                "transform": docs["schemas"]["transform"],
             },
         }
     if section in {"all", "appearance"}:
@@ -406,8 +493,8 @@ def _binding_example(spec: Document) -> dict[str, object] | None:
             body.update(
                 source_kind="archive",
                 detail_json={
-                    "nodeKey": "<真实 node_key>",
-                    "range": {"lastWindow": "1h"},
+                    "node_key": "<真实 node_key>",
+                    "range": {"last_window": "1h"},
                 },
             )
         else:

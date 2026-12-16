@@ -8,127 +8,26 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from platform_server.apps.mcp.discovery import ALIASES, extras, matches
+from platform_server.apps.mcp.discovery import (
+    ALIASES,
+    TOOL_ENTRIES,
+    extras,
+    matches,
+)
+from platform_server.apps.mcp.operation_guides import usage_guide_for
 from platform_server.apps.mcp.permissions import GuardIndex
-from platform_server.apps.mcp.recovery import mode, recovery_info
+from platform_server.apps.mcp.recovery import KEYED_MODES, mode, recovery_info
+from platform_server.apps.mcp.registry import (
+    GROUP_DESCRIPTIONS,
+    GROUPS,
+    OPERATION_NAMES,
+    OPERATION_SUMMARIES,
+    READ_POST_OPERATIONS,
+)
+from platform_server.apps.mcp.topics import TOPIC_SUMMARIES
 from platform_server.settings import API_PREFIX
 
-# 每项显式列出方法；给 REST 新增方法不会自动扩大 MCP 的权限面。
-_GROUPS = {
-    "collection": {
-        "collect-sources": "get post",
-        "collect-sources/{source_id}": "get patch delete",
-        "collect-sources/{source_id}:browse": "post",
-        "collect-sources/{source_id}:browse-subtree": "post",
-        "collect-sources/{source_id}:test": "post",
-        "collect-points": "get post",
-        "collect-points/{point_id}": "patch delete",
-        "collect-points:import": "post",
-        "collect-point-matches": "get",
-        "point-histories": "get",
-        "point-histories/latest": "get",
-        "point-histories:aggregate": "post",
-    },
-    "ledger": {
-        "dataset-tables": "get post",
-        "dataset-tables/{table_id}": "get patch delete",
-        "dataset-tables/{table_id}/columns": "get post",
-        "dataset-tables/{table_id}/columns/{column_id}": "patch delete",
-        "dataset-tables/{table_id}/columns:reorder": "post",
-        "dataset-tables/{table_id}/formula-functions": "get",
-        "dataset-tables/{table_id}/formula:preview": "post",
-        "dataset-tables/{table_id}/formula:validate": "post",
-        "dataset-tables/{table_id}/records": "get post",
-        "dataset-tables/{table_id}/records/{row_id}": "patch delete",
-        "dataset-tables/{table_id}/latest": "get",
-        "dataset-tables/{table_id}/series": "get",
-    },
-    "equipment": {
-        "workshops": "get post",
-        "workshops/{workshop_id}": "get patch delete",
-        "rooms": "get post",
-        "rooms/{room_id}": "get patch delete",
-        "ac-units": "get post",
-        "ac-units/{ac_unit_id}": "get patch delete",
-    },
-    "projects": {
-        "dashboard-projects": "get post",
-        "dashboard-projects/{project_id}": "get patch delete",
-        "dashboard-projects/{project_id}/themes": "get post",
-        "dashboard-projects/{project_id}/themes/{theme_id}": "patch delete",
-        "dashboard-templates": "get post",
-        "dashboard-templates/{template_id}": "get delete",
-        "dashboard-templates/{template_id}:instantiate": "post",
-    },
-    "design": {
-        "module-types": "get",
-        "module-types/{module_type}": "get",
-        "dashboards": "get post",
-        "dashboards/{dashboard_id}": "get patch delete",
-        "dashboards/{dashboard_id}/nodes": "post",
-        "dashboard-nodes": "get",
-        "dashboard-nodes/{node_id}": "get patch delete",
-        "dashboards/{dashboard_id}:replace-layout": "post",
-        "dashboards/{dashboard_id}:apply-node-edits": "post",
-        "dashboards/{dashboard_id}/node-outlines": "get",
-        "dashboards/{dashboard_id}/edit-receipts/{command_id}": "get",
-        "dashboards/{dashboard_id}:duplicate": "post",
-        "dashboards/{dashboard_id}:export": "post",
-        "dashboards:import": "post",
-    },
-    "bindings": {
-        "dashboard-bindings": "get",
-        "dashboard-nodes/{node_id}/bindings": "post",
-        "dashboard-bindings/{binding_id}": "patch delete",
-    },
-    "assets": {
-        "assets": "get",
-        "assets/kinds": "get",
-        "assets/{asset_id}": "get patch",
-        "assets:presign-upload": "post",
-        "assets/{asset_id}:finalize": "post",
-    },
-    "modeling": {
-        "modeling-operators": "get",
-        "modeling-pipelines": "get post",
-        "modeling-pipelines/{pipeline_id}": "get patch",
-        "modeling-pipelines/{pipeline_id}:validate": "post",
-        "modeling-pipelines/{pipeline_id}:run": "post",
-        "modeling-runs": "get",
-        "modeling-runs/{run_id}": "get",
-        "modeling-runs/{run_id}/nodes/{node_id}": "get",
-        "modeling-runs/{run_id}/operator-results": "get",
-        "modeling-deployments": "get",
-        "modeling-deployments/{deployment_id}": "get",
-    },
-    "reports": {
-        "report-templates": "get post",
-        "report-templates/{template_id}": "get put delete",
-        "report-templates:validate": "post",
-        "report-renders": "get post",
-        "report-renders/{render_id}": "get",
-        "report-schedules": "get post",
-        "report-schedules/{schedule_id}": "put delete",
-    },
-    "publication": {
-        "dashboards/{dashboard_id}:validate": "post",
-        "dashboards/{dashboard_id}/publication": "get",
-        "dashboards/{dashboard_id}:publish": "post",
-        "dashboards/{dashboard_id}:unpublish": "post",
-    },
-}
-_READ_POST = frozenset(
-    {
-        "browse_source",
-        "browse_subtree",
-        "test_source",
-        "aggregate_history",
-        "preview_formula",
-        "validate_formula",
-        "export_dashboard",
-        "validate_dashboard",
-    }
-)
+_GROUPS = GROUPS
 
 
 @lru_cache(maxsize=1)
@@ -154,24 +53,37 @@ class Operation:
 
     @property
     def is_read_only(self) -> bool:
-        return (
-            self.method == "get"
-            or self.name.split(".")[1] in _READ_POST
-            or self.name in {"reports.validate", "modeling.validate_pipeline"}
-        )
+        return self.method == "get" or self.name in READ_POST_OPERATIONS
 
     @property
     def keyed(self) -> bool:
-        return mode(self.name, is_read_only=self.is_read_only) in {
-            "task_receipt",
-            "cached_receipt",
-            "transactional_receipt",
-        }
+        return mode(self.name, is_read_only=self.is_read_only) in KEYED_MODES
+
+    @property
+    def has_required_idempotency_header(self) -> bool:
+        """OpenAPI 是否将该操作的 Idempotency-Key 标为必填请求头。"""
+        return any(
+            param["in"] == "header"
+            and param["name"].lower() == "idempotency-key"
+            and bool(param.get("required"))
+            for param in self.spec.get("parameters", [])
+        )
+
+    @property
+    def requires_idempotency_key(self) -> bool:
+        """调用该操作时 MCP 工具参数顶层是否必须提供 idempotency_key。"""
+        return (
+            self.keyed and not self.is_read_only
+        ) or self.has_required_idempotency_header
+
+    @property
+    def summary_text(self) -> str:
+        return OPERATION_SUMMARIES.get(self.name, str(self.spec["summary"]))
 
     def summary(self) -> dict[str, object]:
         return {
             "operation": self.name,
-            "summary": self.spec["summary"],
+            "summary": self.summary_text,
             "tool": "platform_read" if self.is_read_only else "platform_write",
         }
 
@@ -192,7 +104,10 @@ class Catalog:
                 path = f"{API_PREFIX}/{suffix}"
                 for method in methods.split():
                     spec = schema["paths"][path][method]
-                    short = spec["operationId"].split("_api_v1_")[0]
+                    short = OPERATION_NAMES.get(
+                        (group, suffix, method),
+                        spec["operationId"].split("_api_v1_")[0],
+                    )
                     name = f"{group}.{short}"
                     if name in self.operations:
                         raise ValueError(f"重复的 MCP 操作 {name}")
@@ -200,15 +115,51 @@ class Catalog:
 
     def discover(self, group: str, search: str) -> dict[str, object]:
         """按组和名称检索。Args: group, search。"""
-        if group and group not in {*_GROUPS, "modules", "tools"}:
+        if group and group not in {*_GROUPS, "modules", "tools", "topics"}:
             raise ValueError("未知功能组")
         if not group and not search:
             return {
+                "startHere": [
+                    (
+                        "1. 调用 platform_describe(topic='tools') "
+                        "获取全部 5 个常驻工具的完整使用方法与参数细节。"
+                    ),
+                    (
+                        "2. 用 platform_discover(group=...) 或 search 找操作、"
+                        "大屏模块、工具与领域专题手册。"
+                    ),
+                    (
+                        "3. 调用前先用 platform_describe(operation=... / "
+                        "module_type=... / node_id=... / topic=...) "
+                        "确认精确契约与前置条件。"
+                    ),
+                ],
                 "groups": list(_GROUPS),
-                "searchAlso": ["modules", "tools"],
+                "groupDescriptions": dict(GROUP_DESCRIPTIONS),
+                "topics": [
+                    {
+                        "topic": key,
+                        "summary": text,
+                        "nextCall": {
+                            "name": "platform_describe",
+                            "arguments": {"topic": key},
+                        },
+                    }
+                    for key, text in TOPIC_SUMMARIES.items()
+                ],
+                "tools": [
+                    {
+                        "name": tool_name,
+                        "summary": entry.summary,
+                        "nextCall": entry.next_call,
+                    }
+                    for tool_name, entry in TOOL_ENTRIES.items()
+                ],
+                "searchAlso": ["modules", "tools", "topics"],
                 "moduleHelp": (
-                    "platform_describe(module_type=...) "
-                    "或 platform_describe(node_id=...)"
+                    "platform_describe(module_type=...)、"
+                    "platform_describe(node_id=...) 或 "
+                    "platform_describe(topic=...)"
                 ),
             }
         items = [
@@ -216,7 +167,8 @@ class Catalog:
             for op in self.operations.values()
             if (not group or op.name.startswith(f"{group}."))
             and matches(
-                search, [op.name, op.spec["summary"], *ALIASES.get(op.name, ())]
+                search,
+                [op.name, op.summary_text, *ALIASES.get(op.name, ())],
             )
         ]
         return {"operations": items, **extras(search, group, self.modules)}
@@ -231,7 +183,7 @@ class Catalog:
     ) -> dict[str, object]:
         """附带输入所引用的 schema。Args: name, should_include_output。"""
         op = self.lookup(name)
-        detail = {
+        detail: dict[str, object] = {
             **op.summary(),
             "method": op.method.upper(),
             "recovery": recovery_info(name, is_read_only=op.is_read_only),
@@ -242,36 +194,20 @@ class Catalog:
             .get("application/json", {})
             .get("schema"),
             "idempotencyKey": (
-                "required"
-                if op.keyed and not op.is_read_only
-                else "unsupported"
+                "required" if op.requires_idempotency_key else "unsupported"
             ),
+            "description": (
+                op.spec.get("description", "").split("Args:")[0].strip()
+                or op.summary_text
+            ),
+            "result": _result_shape(name),
+            "authorization": {
+                "serviceGuards": self.guards.get((op.path, op.method)),
+                "policy": "须满足服务权限组，并通过网关当前路由规则。",
+            },
         }
-        detail["description"] = (
-            op.spec.get("description", "").split("Args:")[0].strip()
-        )
         detail["call"] = _call_shape(op, detail["body"])
-        detail["result"] = _result_shape(name)
-        if name in {
-            "design.read_node_outline",
-            "design.read_dashboard",
-            "design.list_nodes",
-        }:
-            detail["outline"] = {
-                "view": "outline",
-                "filters": ["region", "module_type", "client_key"],
-                "result": "直接返回 row_version、total_nodes、nodes。",
-            }
-        if name == "design.apply_node_edits":
-            detail["idempotencyKeyFormat"] = (
-                "UUID；与原账号、原大屏和请求参数绑定。"
-            )
-        if name in _MODULE_CONSUMERS:
-            detail["moduleContract"] = _module_contract()
-        detail["authorization"] = {
-            "serviceGuards": self.guards.get((op.path, op.method)),
-            "policy": "须满足服务权限组，并通过网关当前路由规则。",
-        }
+        _attach_operation_guides(detail, name)
         if should_include_output:
             detail["responses"] = op.spec.get("responses", {})
         return {**detail, "components": {"schemas": self._references(detail)}}
@@ -300,6 +236,85 @@ _MODULE_CONSUMERS = frozenset(
         "bindings.update_binding",
     }
 )
+_DASHBOARD_APPEARANCE_OPS = frozenset(
+    {
+        "design.create_dashboard",
+        "design.update_dashboard",
+    }
+)
+_EFFECT_GUIDE_OPS = frozenset(
+    {
+        "effects.list_plugins",
+        "effects.get_plugin",
+        "effects.import_plugin",
+        "effects.create_model_effect",
+        "effects.update_model_effect",
+        "effects.get_model_effect_definition",
+    }
+)
+_BINDING_GUIDE_OPS = frozenset(
+    {
+        "bindings.create_binding",
+        "bindings.update_binding",
+    }
+)
+
+
+def _attach_operation_guides(detail: dict[str, object], name: str) -> None:
+    if name in {
+        "design.read_node_outline",
+        "design.read_dashboard",
+        "design.list_nodes",
+    }:
+        detail["outline"] = {
+            "view": "outline",
+            "filters": ["region", "module_type", "client_key"],
+            "result": "直接返回 row_version、total_nodes、nodes。",
+        }
+    if name == "design.apply_node_edits":
+        detail["idempotencyKeyFormat"] = (
+            "UUID；与原账号、原大屏和请求参数绑定。"
+        )
+    if name in _MODULE_CONSUMERS:
+        detail["moduleContract"] = _module_contract()
+    if name in _DASHBOARD_APPEARANCE_OPS:
+        detail["dashboardAppearanceContract"] = {
+            "manual": {
+                "name": "platform_describe",
+                "arguments": {"topic": "dashboard_appearance"},
+            },
+            "usage": (
+                "先读取 dashboard_appearance 专题手册获取内置主题"
+                "（theme_json.__base）、画布背景（theme_json.__background）、"
+                "卡片外观特效（chrome_json.card）与联动规则"
+                "（chrome_json.interactions）的完整枚举与示例。"
+            ),
+        }
+    if name in _EFFECT_GUIDE_OPS:
+        detail["effectAuthoringContract"] = {
+            "manual": {
+                "name": "platform_describe",
+                "arguments": {"topic": "model_effects"},
+            },
+            "usage": (
+                "先读取 model_effects 专题手册了解插件 configSchema、"
+                "v2 插件编排正文，以及 twin-view 节点中 "
+                "twin.model.effect 与 modelEffectValues 的绑定方式。"
+            ),
+        }
+    if name in _BINDING_GUIDE_OPS:
+        detail["bindingWireContract"] = {
+            "manual": {
+                "name": "platform_describe",
+                "arguments": {"topic": "bindings"},
+            },
+            "usage": (
+                "detail_json 一律使用 snake_case（node_key / dataset_key / "
+                "range.last_window / from_ms / to_ms）。"
+            ),
+        }
+    if guide := usage_guide_for(name):
+        detail["usageGuide"] = guide
 
 
 def _call_shape(op: Operation, body: object) -> dict[str, object]:
@@ -307,15 +322,15 @@ def _call_shape(op: Operation, body: object) -> dict[str, object]:
     arguments: dict[str, object] = {"operation": op.name}
     for location in ("path", "query"):
         inputs = {
-            p["name"]: p["schema"].get("default", f"<{p['name']}>")
-            for p in op.spec.get("parameters", [])
-            if p["in"] == location
+            param["name"]: param["schema"].get("default", f"<{param['name']}>")
+            for param in op.spec.get("parameters", [])
+            if param["in"] == location
         }
         if inputs:
             arguments[location] = inputs
     if body is not None:
         arguments["body"] = "<按 body 及 components.schemas 构造 JSON>"
-    if op.keyed and not op.is_read_only:
+    if op.requires_idempotency_key:
         arguments["idempotency_key"] = "<本次操作的稳定唯一键>"
     return {"name": op.summary()["tool"], "arguments": arguments}
 

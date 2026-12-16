@@ -602,5 +602,69 @@
   "glassVisible": [
     "bg",
     "backdropBlur"
+  ],
+  "themes": [
+    {
+      "id": "dark-tech",
+      "name": "深色科技",
+      "mode": "dark"
+    },
+    {
+      "id": "light",
+      "name": "浅色",
+      "mode": "light"
+    },
+    {
+      "id": "naive-green",
+      "name": "清新绿",
+      "mode": "light"
+    },
+    {
+      "id": "nebula-violet",
+      "name": "暗夜紫",
+      "mode": "dark"
+    },
+    {
+      "id": "emerald",
+      "name": "翡翠绿",
+      "mode": "dark"
+    },
+    {
+      "id": "lava-amber",
+      "name": "熔岩橙",
+      "mode": "dark"
+    },
+    {
+      "id": "cobalt-deep",
+      "name": "钴蓝深海",
+      "mode": "dark"
+    },
+    {
+      "id": "cockpit-glass",
+      "name": "青紫驾驶舱",
+      "mode": "dark"
+    }
+  ],
+  "backgrounds": [
+    {
+      "value": "",
+      "label": "跟随主题"
+    },
+    {
+      "value": "atlas",
+      "label": "深海透视网格"
+    },
+    {
+      "value": "solid",
+      "label": "纯色"
+    },
+    {
+      "value": "mesh",
+      "label": "三色渐变"
+    },
+    {
+      "value": "mesh-dots",
+      "label": "三色渐变与点阵"
+    }
   ]
 }

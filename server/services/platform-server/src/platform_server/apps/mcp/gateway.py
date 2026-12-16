@@ -15,7 +15,7 @@ from platform_server.apps.mcp.feedback import InputIssue
 
 MAX_RESULT_BYTES = 4 * 1024 * 1024
 EDGE_BUDGET = 18
-_SEGMENT = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}")
+_SEGMENT = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9._:+-]{0,127}")
 _JSON: TypeAdapter[JsonValue] = TypeAdapter(JsonValue)
 
 
@@ -23,45 +23,97 @@ class Arguments(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
 
-class Execute(Arguments):
-    operation: str
-    path: dict[str, str] = Field(default_factory=dict)
-    query: dict[str, str | int | bool | list[str]] = Field(default_factory=dict)
-    body: JsonValue = None
-    view: Literal["full", "outline"] = "full"
-    region: (
-        Literal["top-left", "top-right", "bottom-left", "bottom-right"] | None
-    ) = None
-    module_type: str | None = None
-    client_key: str | None = None
+class WriteExecute(Arguments):
+    operation: str = Field(
+        description=(
+            "已登记的平台操作名（形如 group.action），"
+            "先用 platform_discover 获取，"
+            "再用 platform_describe(operation=...) 看契约。"
+        )
+    )
+    path: dict[str, str] = Field(
+        default_factory=dict,
+        description=(
+            "路径参数键值对，" "须逐项匹配 describe 的 pathTemplate 占位符。"
+        ),
+    )
+    query: dict[str, str | int | float | bool | list[str]] = Field(
+        default_factory=dict,
+        description=(
+            "查询参数键值对，" "仅接受 describe 中 in=query 声明的键。"
+        ),
+    )
+    body: JsonValue = Field(
+        default=None,
+        description=(
+            "JSON 请求体，" "按 describe 的 body 与 components.schemas 构造。"
+        ),
+    )
     idempotency_key: (
         Annotated[str, Field(pattern=r"^[A-Za-z0-9._:-]{1,128}$")] | None
-    ) = None
+    ) = Field(
+        default=None,
+        description=(
+            "稳定幂等键。describe 标明 idempotencyKey='required' 时必填；"
+            "design.apply_node_edits 必须为 UUID。"
+        ),
+    )
+
+
+class Execute(WriteExecute):
+    view: Literal["full", "outline"] = Field(
+        default="full",
+        description=(
+            "仅用于大屏读取（read_dashboard / list_nodes / "
+            "read_node_outline）：outline 返回省略 config_json 的"
+            "轻量结构并支持过滤。"
+        ),
+    )
+    region: (
+        Literal["top-left", "top-right", "bottom-left", "bottom-right"] | None
+    ) = Field(
+        default=None,
+        description=(
+            "大屏象限过滤器，仅在 view='outline' 时可用，" "按节点中心估算。"
+        ),
+    )
+    module_type: str | None = Field(
+        default=None,
+        description="按模块类型过滤大屏节点，仅在 view='outline' 时可用。",
+    )
+    client_key: str | None = Field(
+        default=None,
+        description=(
+            "按稳定 client_key 精准过滤大屏节点，"
+            "仅在 view='outline' 时可用。"
+        ),
+    )
 
 
 @dataclass(frozen=True)
 class Outcome:
     status: int
     value: JsonValue
+    command_id: str | None = None
 
     @property
     def has_failed(self) -> bool:
         return not httpx.codes.is_success(self.status)
 
 
-def _path(op: Operation, args: Execute) -> str:
+def _path(op: Operation, args: WriteExecute) -> str:
     names = set(re.findall(r"{(\w+)}", op.path))
     for field in sorted(names - args.path.keys()):
         raise InputIssue(f"path.{field}", f"缺少路径参数 {field}", "missing")
     for key, value in args.path.items():
-        if key not in names or not _SEGMENT.fullmatch(value):
+        if key not in names or ".." in value or not _SEGMENT.fullmatch(value):
             raise InputIssue(
                 f"path.{key}", "路径参数必须逐项匹配详情中的标识符"
             )
     return op.path.format_map(args.path)
 
 
-def _check(op: Operation, args: Execute) -> None:
+def _check(op: Operation, args: WriteExecute) -> None:
     params = op.spec.get("parameters", [])
     allowed = {p["name"] for p in params if p["in"] == "query"}
     if args.query.keys() - allowed:
@@ -82,7 +134,7 @@ def _check(op: Operation, args: Execute) -> None:
         raise InputIssue("body", "需要 JSON 请求体", "missing")
     if args.body is not None and "requestBody" not in op.spec:
         raise ValueError("该操作不接受 body")
-    if op.keyed and not op.is_read_only and not args.idempotency_key:
+    if op.requires_idempotency_key and not args.idempotency_key:
         raise InputIssue(
             "idempotency_key", "该操作需要稳定的 idempotency_key", "missing"
         )
@@ -93,7 +145,7 @@ def _check(op: Operation, args: Execute) -> None:
 
 
 async def request_operation(
-    client: httpx.AsyncClient, op: Operation, args: Execute
+    client: httpx.AsyncClient, op: Operation, args: WriteExecute
 ) -> Outcome:
     """提交一次固定路由请求，保留业务状态码。Args: client, op, args。"""
     _check(op, args)
@@ -118,7 +170,11 @@ async def request_operation(
                     "结果过大，请分页读取；写操作请先核对已保存状态"
                 )
             buffer.extend(chunk)
-        return Outcome(response.status_code, _decode(response, buffer))
+        return Outcome(
+            response.status_code,
+            _decode(response, buffer),
+            command_id=response.headers.get("modeling-command-id"),
+        )
 
 
 def _decode(response: httpx.Response, body: bytearray) -> JsonValue:

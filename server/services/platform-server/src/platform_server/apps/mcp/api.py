@@ -26,13 +26,20 @@ router = APIRouter(
     prefix=API_PREFIX, tags=["platform-mcp"], dependencies=[Depends(require())]
 )
 _VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26")
-_LIMIT = 2 * 1024 * 1024
+# 容纳 5 MiB .dtefx.zip 特效插件包的 Base64 载荷（约 6.7 MiB）与大屏整树导入。
+_LIMIT = 8 * 1024 * 1024
 _logger = get_logger("platform.mcp")
 _GUIDE = (
-    "先 platform_discover 搜操作、模块或工具。"
-    "platform_describe 传 module_type 或 node_id 获取完整手册，field 查单项。"
-    "修改时先读取结构版本，以 changes 预览，再提交 design.apply_node_edits。"
-    "回包丢失先查 design.read_edit_receipt。"
+    "首次接入请先调用 platform_describe(topic='tools') "
+    "获取全部 5 个工具的完整使用方法与参数细节，或调用空参数 "
+    "platform_discover({}) 列出全部 12 个功能组与 9 份专题手册"
+    "（tools / collection / ledger / modeling / reports / "
+    "dashboard_appearance / model_effects / bindings / workflows）。"
+    "调用任何业务操作前先用 platform_describe(operation=...) "
+    "展开入参、前置指引与恢复策略；配置大屏模块用 "
+    "platform_describe(module_type=... 或 node_id=...)。"
+    "修改大屏节点时先读结构版本，用 dashboard_preview(changes=...) "
+    "预览，再提交 design.apply_node_edits；回包丢失按 recovery 核对回执。"
 )
 
 

@@ -1,11 +1,13 @@
-/** @fileoverview 把属性面板的标签、范围、缺省提示及适用条件同步给 MCP。 */
+/** @fileoverview 把属性面板的标签、范围、缺省提示、主题与画布背景定义同步给 MCP。 */
 import { join } from 'node:path'
+import { listThemes } from '@dt/tokens'
 import { expect, it } from 'vitest'
 import {
   BARE_HIDDEN_KEYS,
   CARD_COMMON_FIELDS,
   CARD_FIELD_GROUPS,
 } from '@/features/dashboard/cardStyleFields'
+import { BACKGROUND_OPTIONS } from '@/features/dashboard/useDashboardTheme'
 
 it('外观手册与编辑器共享字段定义', async () => {
   const path = join(
@@ -17,6 +19,11 @@ it('外观手册与编辑器共享字段定义', async () => {
     groups: CARD_FIELD_GROUPS,
     bareHidden: [...BARE_HIDDEN_KEYS],
     glassVisible: ['bg', 'backdropBlur'],
+    themes: listThemes().map(({ id, name, mode }) => ({ id, name, mode })),
+    backgrounds: BACKGROUND_OPTIONS.map(({ value, label }) => ({
+      value,
+      label,
+    })),
   }
   await expect(JSON.stringify(fields, null, 2) + '\n').toMatchFileSnapshot(path)
 })

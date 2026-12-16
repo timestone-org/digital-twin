@@ -39,17 +39,48 @@ def catalog() -> Catalog:
 
 def test_discovery_loads_raw_contracts_only_on_demand(catalog: Catalog) -> None:
     groups = catalog.discover("", "")
-    assert {"design", "collection", "reports", "modeling"} <= set(
-        groups["groups"]
-    )
+    assert {
+        "design",
+        "collection",
+        "ledger",
+        "equipment",
+        "effects",
+        "reports",
+        "modeling",
+        "runtime_params",
+    } <= set(groups["groups"])
+    assert set(groups["groupDescriptions"]) == set(groups["groups"])
+    assert {item["topic"] for item in groups["topics"]} == {
+        "tools",
+        "collection",
+        "ledger",
+        "modeling",
+        "reports",
+        "dashboard_appearance",
+        "model_effects",
+        "bindings",
+        "workflows",
+    }
+    assert len(groups["tools"]) == 5
+    assert groups["startHere"]
     assert "components" not in str(catalog.discover("bindings", "绑定"))
     detail = catalog.describe("bindings.create_binding")
     body = detail["body"]["$ref"].split("/")[-1]
     assert "field_key" in detail["components"]["schemas"][body]["required"]
     assert detail["idempotencyKey"] == "required"
+    assert detail["bindingWireContract"]["manual"]["arguments"] == {
+        "topic": "bindings"
+    }
     assert all("/internal" not in op.path for op in catalog.operations.values())
     assert all(
         not op.path.endswith(":write") for op in catalog.operations.values()
+    )
+    assert all(
+        "/llm-provider" not in op.path
+        and "/llm-purpose" not in op.path
+        and "/api-keys" not in op.path
+        and "/public-" not in op.path
+        for op in catalog.operations.values()
     )
 
 
@@ -110,6 +141,20 @@ def test_tool_annotations_and_unknown_methods(
     assert {
         t["name"] for t in names if not t["annotations"]["readOnlyHint"]
     } == {"platform_write"}
+    for tool in names:
+        assert tool["description"]
+        props = tool["inputSchema"]["properties"]
+        assert all(spec.get("description") for spec in props.values()), tool[
+            "name"
+        ]
+    write_tool = next(t for t in names if t["name"] == "platform_write")
+    assert set(write_tool["inputSchema"]["properties"]) == {
+        "operation",
+        "path",
+        "query",
+        "body",
+        "idempotency_key",
+    }
     assert (
         client.post(
             URL, headers=headers, json={**rpc, "method": "unknown"}
@@ -122,6 +167,7 @@ def test_tool_annotations_and_unknown_methods(
     ("arguments", "message"),
     [
         ({"path": {"project_id": "../internal"}}, "路径参数"),
+        ({"path": {"project_id": "a..b"}}, "路径参数"),
         ({"query": {"source_url": "unregistered"}}, "查询参数"),
         ({"body": {"name": "ignored"}}, "不接受 body"),
         ({"idempotency_key": "unsupported"}, "不支持"),
@@ -307,19 +353,77 @@ async def test_render_returns_browser_bytes_and_saved_version(
 
 
 def test_all_operations_describe_their_mcp_call(catalog: Catalog) -> None:
+    guide_keys = {
+        "usageGuide",
+        "moduleContract",
+        "dashboardAppearanceContract",
+        "effectAuthoringContract",
+        "bindingWireContract",
+    }
     for name, op in catalog.operations.items():
+        detail_in = catalog.describe(name)
         detail = catalog.describe(name, should_include_output=True)
         call = detail["call"]
         assert call["name"] == op.summary()["tool"]
         assert call["arguments"]["operation"] == name
         assert bool(call["arguments"].get("idempotency_key")) == (
-            op.keyed and not op.is_read_only
+            op.requires_idempotency_key
         )
+        params = op.spec.get("parameters", [])
+        declares_idem = any(
+            param["name"].lower() == "idempotency-key" for param in params
+        )
+        if op.requires_idempotency_key:
+            assert declares_idem
+        assert any("\u4e00" <= ch <= "\u9fff" for ch in op.summary_text)
+        assert detail["description"], name
+        guide = detail.get("usageGuide")
+        if isinstance(guide, dict):
+            for prerequisite in guide["prerequisites"]:
+                assert prerequisite in catalog.operations, (name, prerequisite)
+        has_freeform = any(
+            isinstance(schema_def, dict)
+            and any(
+                '"additionalProperties": true' in json.dumps(prop_spec)
+                or (
+                    prop_spec.get("type") == "object"
+                    and not prop_spec.get("properties")
+                )
+                for prop_spec in (schema_def.get("properties") or {}).values()
+            )
+            for schema_def in detail_in["components"]["schemas"].values()
+        )
+        if has_freeform:
+            assert guide_keys & set(detail_in), f"{name} 缺少自由 JSON 字段指引"
         assert "responses" in detail
     detail = catalog.describe("design.create_node")
     assert (
         detail["moduleContract"]["read"]["arguments"]["operation"]
         == "design.read_module_type"
+    )
+    assert (
+        catalog.describe("design.update_dashboard")[
+            "dashboardAppearanceContract"
+        ]["manual"]["arguments"]["topic"]
+        == "dashboard_appearance"
+    )
+    assert (
+        catalog.describe("effects.create_model_effect")[
+            "effectAuthoringContract"
+        ]["manual"]["arguments"]["topic"]
+        == "model_effects"
+    )
+    assert catalog.describe("modeling.find_command")["idempotencyKey"] == (
+        "required"
+    )
+    assert catalog.describe("modeling.deploy_run")["recovery"]["mode"] == (
+        "durable_command"
+    )
+    assert catalog.describe("reports.update_template")["recovery"]["mode"] == (
+        "version_guarded"
+    )
+    assert catalog.describe("reports.import_document")["recovery"]["mode"] == (
+        "task_receipt"
     )
 
 
@@ -414,6 +518,41 @@ def test_discovery_and_reference_only_asset_return(catalog: Catalog) -> None:
         for m in catalog.discover("", "折线图")["modules"]
     )
     assert catalog.discover("", "修改大屏标题")["modules"]
+    effects_hit = catalog.discover("", "特效")
+    assert any(
+        op["operation"] == "effects.create_model_effect"
+        for op in effects_hit["operations"]
+    )
+    assert any(
+        mod["module_type"] == "twin-view" for mod in effects_hit["modules"]
+    )
+    assert {item["topic"] for item in effects_hit["topics"]} >= {
+        "dashboard_appearance",
+        "model_effects",
+    }
+    assert len(catalog.discover("topics", "")["topics"]) == 9
+    assert len(catalog.discover("tools", "")["tools"]) == 5
+    assert any(
+        item["topic"] == "tools"
+        for item in catalog.discover("", "怎么用")["topics"]
+    )
+    for term in (
+        "插件",
+        "背景",
+        "回填",
+        "公式库",
+        "重算",
+        "人工修正",
+        "部署",
+        "推理",
+        "异常检测",
+        "空调预测",
+        "运行参数",
+        "证书",
+        "预览报告",
+    ):
+        found = catalog.discover("", term)
+        assert found["operations"] or found["topics"], term
     assert assets_by_reference("data:image/png;base64,YQ==")[
         "asset_ref"
     ].startswith("sha256:")

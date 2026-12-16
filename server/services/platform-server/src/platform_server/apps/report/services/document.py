@@ -3,6 +3,7 @@
 import json
 from collections.abc import Iterator
 from graphlib import CycleError, TopologicalSorter
+from typing import Any
 
 from pydantic import ValidationError
 
@@ -277,3 +278,8 @@ def _check_chart_axis(
         column.key for column in source.columns
     }:
         raise ValueError("横轴分类字段不在该 API 的映射列中")
+
+
+def data_node_spec_schema() -> dict[str, Any]:
+    """返回报告业务表格与图表节点 attrs 的 JSON Schema。"""
+    return DataNodeSpec.model_json_schema()
