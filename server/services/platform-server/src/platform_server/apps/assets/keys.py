@@ -13,7 +13,7 @@ import uuid
 from platform_server.apps.assets import variants
 
 # 匿名可读的前缀白名单。⚠ `staging/` 刻意不在列
-PUBLIC_PREFIXES = ("models/", "images/", "icons/")
+PUBLIC_PREFIXES = ("models/", "images/", "icons/", "effect-plugins/")
 
 STAGING_PREFIX = "staging/"
 
@@ -131,3 +131,35 @@ def model_effect_key(asset_id: uuid.UUID, effect_id: uuid.UUID) -> str:
     Args: asset_id, effect_id。
     """
     return f"{model_prefix(asset_id)}effects/{effect_id}.json"
+
+
+def effect_plugin_public_prefix(plugin_id: uuid.UUID, version: str) -> str:
+    """已发布特效插件版本的公开只读前缀。Args: plugin_id, version。"""
+    return f"effect-plugins/{plugin_id}/{version}/"
+
+
+def effect_plugin_staging_prefix(plugin_id: uuid.UUID, version: str) -> str:
+    """草稿特效插件版本的私有暂存前缀。Args: plugin_id, version。"""
+    return f"{STAGING_PREFIX}effect-plugins/{plugin_id}/{version}/"
+
+
+def effect_plugin_public_key(
+    plugin_id: uuid.UUID, version: str, relative_path: str
+) -> str:
+    """已发布特效插件内单个文件的公开对象键。
+
+    Args: plugin_id, version, relative_path。
+    """
+    clean = relative_path.lstrip("/")
+    return f"{effect_plugin_public_prefix(plugin_id, version)}{clean}"
+
+
+def effect_plugin_staging_key(
+    plugin_id: uuid.UUID, version: str, relative_path: str
+) -> str:
+    """草稿特效插件内单个文件的私有对象键。
+
+    Args: plugin_id, version, relative_path。
+    """
+    clean = relative_path.lstrip("/")
+    return f"{effect_plugin_staging_prefix(plugin_id, version)}{clean}"

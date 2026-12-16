@@ -10,3 +10,4 @@
 
 ASSET_VIEW = "asset:view"
 ASSET_MANAGE = "asset:manage"
+EFFECT_PLUGIN_MANAGE = "effect_plugin:manage"

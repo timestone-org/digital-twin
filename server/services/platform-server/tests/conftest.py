@@ -55,7 +55,11 @@ from lib.stream import RedisStream
 from lib.testing import FakeObjectStore
 from lib.utils.timeutils import utcnow
 from platform_server.app import build_app
-from platform_server.apps.assets.catalog import ASSET_MANAGE, ASSET_VIEW
+from platform_server.apps.assets.catalog import (
+    ASSET_MANAGE,
+    ASSET_VIEW,
+    EFFECT_PLUGIN_MANAGE,
+)
 from platform_server.apps.assets.deps import (
     get_asset_sessions,
     get_object_store,
@@ -122,6 +126,7 @@ FULL_CODES = (
     COLLECT_MANAGE,
     ASSET_VIEW,
     ASSET_MANAGE,
+    EFFECT_PLUGIN_MANAGE,
     dataset_catalog.DATASET_VIEW,
     dataset_catalog.DATASET_MANAGE,
     dataset_catalog.DATASET_RECORD_WRITE,

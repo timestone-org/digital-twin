@@ -143,15 +143,41 @@ class ModelEffectCoordTransformIn(InputModel):
     scale: float = Field(default=1.0, gt=0.0, le=10000.0)
 
 
+class ModelEffectPluginInstanceIn(InputModel):
+    """schemaVersion=2 模型特效方案中的一个插件实例条目。"""
+
+    model_config = ConfigDict(
+        extra="ignore", str_strip_whitespace=True, populate_by_name=True
+    )
+
+    key: Identifier
+    label: str = Field(min_length=1, max_length=MAX_LABEL_LEN)
+    plugin_id: str = Field(default="", max_length=64, alias="pluginId")
+    plugin_slug: str = Field(
+        min_length=2,
+        max_length=64,
+        pattern=r"^[a-z0-9][a-z0-9._-]{1,63}$",
+        alias="pluginSlug",
+    )
+    plugin_version: str = Field(
+        min_length=5,
+        max_length=32,
+        pattern=r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$",
+        alias="pluginVersion",
+    )
+    default_enabled: bool = Field(default=True, alias="defaultEnabled")
+    config: dict[str, Any] = Field(default_factory=dict[str, Any])
+
+
 class ModelEffectDefinitionIn(InputModel):
-    """上传的声明式模型特效包正文。"""
+    """上传的声明式模型特效包正文（支持 v1 存量声明包与 v2 插件组合方案）。"""
 
     model_config = ConfigDict(
         extra="allow", str_strip_whitespace=True, populate_by_name=True
     )
 
-    schema_version: Literal[1] = Field(
-        default=EFFECT_SCHEMA_VERSION, alias="schemaVersion"
+    schema_version: int = Field(
+        default=EFFECT_SCHEMA_VERSION, ge=1, le=2, alias="schemaVersion"
     )
     name: str = Field(default="", max_length=128)
     description: str = Field(default="", max_length=MAX_DESCRIPTION_LEN)
@@ -171,6 +197,10 @@ class ModelEffectDefinitionIn(InputModel):
         default_factory=list[ModelEffectLayerIn],
         max_length=MAX_ITEMS_PER_SECTION,
     )
+    plugins: list[ModelEffectPluginInstanceIn] = Field(
+        default_factory=list[ModelEffectPluginInstanceIn],
+        max_length=MAX_ITEMS_PER_SECTION,
+    )
     camera_presets: list[ModelEffectCameraPresetIn] = Field(
         default_factory=list[ModelEffectCameraPresetIn],
         max_length=MAX_ITEMS_PER_SECTION,
@@ -186,6 +216,7 @@ class ModelEffectDefinitionIn(InputModel):
         _check_unique([v.key for v in self.variables], "变量")
         _check_unique([t.key for t in self.themes], "主题")
         _check_unique([layer.key for layer in self.layers], "图层")
+        _check_unique([item.key for item in self.plugins], "插件实例")
         _check_unique([p.key for p in self.camera_presets], "预设视点")
         _check_unique([s.key for s in self.scenarios], "工况场景")
         return self
@@ -357,13 +388,24 @@ def extract_manifest(
             for t in definition.themes
         ],
         layers=[
-            ModelEffectLayerOut(
-                key=layer.key,
-                label=layer.label,
-                kind=layer.kind,
-                default_enabled=layer.default_enabled,
-            )
-            for layer in definition.layers
+            *[
+                ModelEffectLayerOut(
+                    key=layer.key,
+                    label=layer.label,
+                    kind=layer.kind,
+                    default_enabled=layer.default_enabled,
+                )
+                for layer in definition.layers
+            ],
+            *[
+                ModelEffectLayerOut(
+                    key=item.key,
+                    label=item.label,
+                    kind=item.plugin_slug,
+                    default_enabled=item.default_enabled,
+                )
+                for item in definition.plugins
+            ],
         ],
         has_xray=definition.xray is not None,
         camera_presets=[

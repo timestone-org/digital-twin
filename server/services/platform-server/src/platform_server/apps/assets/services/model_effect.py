@@ -1,13 +1,14 @@
-"""模型特效的业务层：校验特效包、写入对象存储并落库元数据。"""
+"""模型特效的业务层：校验 v1/v2 特效包、同步插件引用并落库元数据。"""
 
 import hashlib
 import json
 import uuid
 from dataclasses import dataclass
+from typing import Any, cast
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from lib.objectstore import ObjectStore, ObjectStoreError
+from lib.objectstore import ObjectNotFound, ObjectStore, ObjectStoreError
 from lib.utils.ids import uuid7
 from platform_server.apps.assets import crud, keys
 from platform_server.apps.assets.crud.asset_effect import (
@@ -21,6 +22,10 @@ from platform_server.apps.assets.errors import (
     ModelEffectNotFound,
 )
 from platform_server.apps.assets.models.asset_effect import AssetModelEffect
+from platform_server.apps.assets.models.effect_plugin import (
+    EffectPlugin,
+    EffectPluginVersion,
+)
 from platform_server.apps.assets.schemas.effect import (
     MAX_EFFECT_BYTES,
     ModelEffectCreateIn,
@@ -35,18 +40,90 @@ from platform_server.apps.assets.services.replacement import Sessions
 
 @dataclass(frozen=True)
 class _PreparedEffect:
-    """校验并序列化好的特效包字节与摘要。"""
+    """校验并序列化好的特效包字节、摘要与引用的插件版本列表。"""
 
     payload: bytes
     checksum: str
     manifest: ModelEffectManifestOut
+    plugin_version_ids: tuple[uuid.UUID, ...]
+
+
+async def _resolve_plugin_refs(
+    session: AsyncSession, definition: ModelEffectDefinitionIn
+) -> tuple[
+    dict[tuple[str, str], tuple[EffectPlugin, EffectPluginVersion]],
+    list[uuid.UUID],
+]:
+    if not definition.plugins:
+        return {}, []
+    pairs = [
+        (item.plugin_slug, item.plugin_version) for item in definition.plugins
+    ]
+    resolved = await crud.effect_plugin.resolve_versions_by_pairs(
+        session, pairs
+    )
+    version_ids: list[uuid.UUID] = []
+    for item in definition.plugins:
+        pair = (item.plugin_slug, item.plugin_version)
+        matched = resolved.get(pair)
+        if matched is None:
+            raise ModelEffectInvalid(
+                f"找不到特效插件 {item.plugin_slug}@{item.plugin_version}"
+            )
+        _, ver = matched
+        if ver.status not in ("published", "deprecated"):
+            raise ModelEffectInvalid(
+                f"特效插件 {item.plugin_slug}@{item.plugin_version}"
+                " 尚未发布或已停用，不可绑定到模型"
+            )
+        version_ids.append(ver.id)
+    return resolved, version_ids
+
+
+def _enrich_v2_plugins(
+    dumped: dict[str, Any],
+    resolved: dict[tuple[str, str], tuple[EffectPlugin, EffectPluginVersion]],
+) -> None:
+    raw_plugins = dumped.get("plugins")
+    if not isinstance(raw_plugins, list):
+        return
+    for raw_item in cast(list[object], raw_plugins):
+        if not isinstance(raw_item, dict):
+            continue
+        item = cast(dict[str, Any], raw_item)
+        pair = (
+            str(item.get("pluginSlug", "")),
+            str(item.get("pluginVersion", "")),
+        )
+        matched = resolved.get(pair)
+        if matched is None:
+            continue
+        plugin, ver = matched
+        item["pluginId"] = str(plugin.id)
+        item["runtime"] = ver.runtime
+        item["entryFile"] = ver.entry_file
+        item["checksum"] = ver.checksum
+        item["source"] = plugin.source
+        item["files"] = [
+            {"path": str(f.get("path", "")), "sha256": str(f.get("sha256", ""))}
+            for f in (ver.files_json or [])
+        ]
 
 
 def _serialize_definition(
     definition: ModelEffectDefinitionIn,
+    resolved: (
+        dict[tuple[str, str], tuple[EffectPlugin, EffectPluginVersion]] | None
+    ) = None,
+    version_ids: list[uuid.UUID] | None = None,
 ) -> _PreparedEffect:
+    dumped = definition.model_dump(
+        mode="json", by_alias=True, exclude_none=True
+    )
+    if definition.plugins and resolved:
+        _enrich_v2_plugins(dumped, resolved)
     raw = json.dumps(
-        definition.model_dump(mode="json", by_alias=True, exclude_none=True),
+        dumped,
         ensure_ascii=False,
         separators=(",", ":"),
         allow_nan=False,
@@ -57,6 +134,7 @@ def _serialize_definition(
         payload=raw,
         checksum=hashlib.sha256(raw).hexdigest(),
         manifest=extract_manifest(definition),
+        plugin_version_ids=tuple(version_ids or ()),
     )
 
 
@@ -90,10 +168,7 @@ async def _require_model_asset(
 async def list_model_effects(
     session: AsyncSession, asset_id: uuid.UUID
 ) -> list[ModelEffectOut]:
-    """列出一个三维模型素材的全部特效文件。
-
-    Args: session, asset_id。
-    """
+    """列出一个三维模型素材的全部特效文件。Args: session, asset_id。"""
     await _require_model_asset(session, asset_id)
     rows = await crud.asset_effect.list_for_asset(session, asset_id)
     return [_present(row) for row in rows]
@@ -102,14 +177,33 @@ async def list_model_effects(
 async def read_model_effect(
     session: AsyncSession, asset_id: uuid.UUID, effect_id: uuid.UUID
 ) -> ModelEffectOut:
-    """读取单个模型特效的元信息与清单。
-
-    Args: session, asset_id, effect_id。
-    """
+    """读取单个模型特效的元信息与清单。Args: session, asset_id, effect_id。"""
     row = await crud.asset_effect.get_for_asset(session, asset_id, effect_id)
     if row is None:
         raise ModelEffectNotFound("找不到该模型特效")
     return _present(row)
+
+
+async def read_model_effect_definition(
+    session: AsyncSession,
+    store: ObjectStore,
+    asset_id: uuid.UUID,
+    effect_id: uuid.UUID,
+) -> dict[str, Any]:
+    """读取单个模型特效的完整 JSON 定义，供页面可视化编辑器加载编辑。"""
+    row = await crud.asset_effect.get_for_asset(session, asset_id, effect_id)
+    if row is None:
+        raise ModelEffectNotFound("找不到该模型特效")
+    try:
+        raw = await store.get_bytes(keys.model_effect_key(asset_id, effect_id))
+    except ObjectNotFound as error:
+        raise ModelEffectNotFound("对象存储中找不到该特效文件") from error
+    except ObjectStoreError as error:
+        raise AssetStoreUnavailable("素材服务暂时不可用") from error
+    parsed = json.loads(raw.decode("utf-8"))
+    if not isinstance(parsed, dict):
+        raise ModelEffectInvalid("已存储的特效文件结构损坏")
+    return cast(dict[str, Any], parsed)
 
 
 async def _write_object(store: ObjectStore, key: str, payload: bytes) -> None:
@@ -133,13 +227,13 @@ async def create_model_effect(
     body: ModelEffectCreateIn,
     actor: str,
 ) -> ModelEffectOut:
-    """校验特效包、写入对象存储并落库元数据行。
-
-    Args: sessions, store, asset_id, body, actor。
-    """
+    """校验特效包、写入对象存储并落库元数据行与插件引用。"""
     async with sessions.session() as session:
         await _require_model_asset(session, asset_id)
-    prepared = _serialize_definition(body.definition)
+        resolved, version_ids = await _resolve_plugin_refs(
+            session, body.definition
+        )
+    prepared = _serialize_definition(body.definition, resolved, version_ids)
     effect_id = uuid7()
     obj_key = keys.model_effect_key(asset_id, effect_id)
     await _write_object(store, obj_key, prepared.payload)
@@ -159,6 +253,10 @@ async def create_model_effect(
                     created_by=actor,
                 ),
             )
+            if prepared.plugin_version_ids:
+                await crud.effect_plugin.replace_effect_plugin_refs(
+                    session, row.id, list(prepared.plugin_version_ids)
+                )
             return _present(row)
     except Exception:
         await _best_effort_delete(store, obj_key)
@@ -193,18 +291,23 @@ async def update_model_effect(
     effect_id: uuid.UUID,
     body: ModelEffectUpdateIn,
 ) -> ModelEffectOut:
-    """改名、改说明或替换模型特效正文。
-
-    Args: sessions, store, asset_id, effect_id, body。
-    """
+    """改名、改说明或替换模型特效正文并同步插件引用。"""
+    resolved: dict[
+        tuple[str, str], tuple[EffectPlugin, EffectPluginVersion]
+    ] = {}
+    version_ids: list[uuid.UUID] = []
     async with sessions.session() as session:
         existing = await crud.asset_effect.get_for_asset(
             session, asset_id, effect_id
         )
         if existing is None:
             raise ModelEffectNotFound("找不到该模型特效")
+        if body.definition is not None:
+            resolved, version_ids = await _resolve_plugin_refs(
+                session, body.definition
+            )
     prepared = (
-        _serialize_definition(body.definition)
+        _serialize_definition(body.definition, resolved, version_ids)
         if body.definition is not None
         else None
     )
@@ -221,6 +324,10 @@ async def update_model_effect(
         saved = await crud.asset_effect.apply_patch(
             session, row, _build_patch(body, prepared)
         )
+        if prepared is not None:
+            await crud.effect_plugin.replace_effect_plugin_refs(
+                session, saved.id, list(prepared.plugin_version_ids)
+            )
         return _present(saved)
 
 
@@ -230,10 +337,7 @@ async def delete_model_effect(
     asset_id: uuid.UUID,
     effect_id: uuid.UUID,
 ) -> None:
-    """删除一个模型特效：先删对象存储字节，再删数据库行。幂等返回。
-
-    Args: sessions, store, asset_id, effect_id。
-    """
+    """删除一个模型特效：先删对象存储字节，再删数据库行。幂等返回。"""
     async with sessions.session() as session:
         existing = await crud.asset_effect.get_for_asset(
             session, asset_id, effect_id

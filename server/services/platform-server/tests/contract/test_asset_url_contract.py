@@ -92,3 +92,18 @@ def test_model_effect_object_key_matches_on_both_sides() -> None:
         .replace("${effectId}", str(effect_id))
     )
     assert rendered == keys.model_effect_key(SAMPLE_ID, effect_id)
+
+
+def test_effect_plugin_public_prefix_matches_on_both_sides() -> None:
+    matched = re.search(
+        r"function effectPluginPublicPrefix\([^)]*\):"
+        r"\s*string\s*\{\s*return\s*`([^`]+)`",
+        frontend_source(),
+    )
+    assert matched is not None
+    rendered = (
+        matched.group(1)
+        .replace("${pluginId}", str(SAMPLE_ID))
+        .replace("${version}", "1.2.3")
+    )
+    assert rendered == keys.effect_plugin_public_prefix(SAMPLE_ID, "1.2.3")
