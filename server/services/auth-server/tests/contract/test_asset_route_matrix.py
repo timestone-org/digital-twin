@@ -43,8 +43,10 @@ EXPECTED: tuple[tuple[str, str, frozenset[str]], ...] = (
     # 特效插件库（ADR-0070）
     (PLUGINS, "GET", VIEW),
     (PLUGIN, "GET", VIEW),
+    (f"{PLUGIN}/references", "GET", VIEW),
     (f"{PLUGIN_VERSION}/files/plugin.json", "GET", VIEW),
     (f"{PLUGINS}:import", "POST", PLUGIN_MANAGE),
+    (f"{PLUGIN}:thumbnail", "POST", PLUGIN_MANAGE),
     (f"{PLUGIN_VERSION}:publish", "POST", PLUGIN_MANAGE),
     (f"{PLUGIN_VERSION}:deprecate", "POST", PLUGIN_MANAGE),
     (f"{PLUGIN_VERSION}:disable", "POST", PLUGIN_MANAGE),
@@ -52,7 +54,7 @@ EXPECTED: tuple[tuple[str, str, frozenset[str]], ...] = (
 )
 
 # 素材与特效插件对外端点的条数。写死是为了让「加了端点没加规则」在这里红
-ASSET_ROUTE_COUNT = 18
+ASSET_ROUTE_COUNT = 20
 
 
 def test_the_documented_face_covers_every_asset_route() -> None:
