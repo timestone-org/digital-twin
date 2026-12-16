@@ -67,6 +67,16 @@ function panelBindingEntities(
   }))
 }
 
+function effectVariableLabel(item: {
+  key: string
+  label: string
+  unit: string
+}): string {
+  const title = nameOr(item.label, item.key)
+  const unit = item.unit.trim()
+  return unit === '' ? `模型特效 · ${title}` : `模型特效 · ${title} (${unit})`
+}
+
 /**
  * 一份配置摊成全部绑定行，顺序与运行时缝合读值的顺序**逐行相同**。
  * ⚠ 两边各算各的顺序时，每一行都会有值、但全都接错了对象——所以缝合函数与
@@ -105,7 +115,7 @@ export function twinBindingRows(config: TwinConfig): TwinBindingRow[] {
       TWIN_MODEL_EFFECT_BINDING_KEY,
       config.model.effect.variables.map((item) => ({
         id: item.key,
-        label: `模型特效 · ${item.key}`,
+        label: effectVariableLabel(item),
       })),
       'value',
     ),
@@ -228,6 +238,19 @@ export function twinRowsOfEntity(
     if (!slotKeys.includes(row.slotKey)) continue
     if (!isRowOf(row.entityId, entityId)) continue
     out[row.slotKey]?.push(row.index)
+  }
+  return out
+}
+
+/** 选中模型根节点时，返回全部模型特效变量与动画控制所在的数组行号。 */
+export function twinRowsOfModel(config: TwinConfig): Record<string, number[]> {
+  const out: Record<string, number[]> = {
+    [TWIN_MODEL_EFFECT_BINDING_KEY]: [],
+  }
+  for (const row of twinBindingRows(config)) {
+    if (row.slotKey === TWIN_MODEL_EFFECT_BINDING_KEY) {
+      out[TWIN_MODEL_EFFECT_BINDING_KEY]?.push(row.index)
+    }
   }
   return out
 }

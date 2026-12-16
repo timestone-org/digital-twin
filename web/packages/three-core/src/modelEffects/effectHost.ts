@@ -6,12 +6,19 @@ import type { TwinModelEffect, TwinModelEffectValues } from '@dt/twin-config'
 import type * as THREE from 'three'
 
 import { resolveTwinModelEffectUrl } from '../host'
+import type { StageCoordTransform } from './pluginRunner'
+import type { EffectPluginDiagnostic } from './pluginTypes'
 import type {
   EffectActiveScenario,
   ModelEffectRuntime,
   ModelEffectUserOverrides,
 } from './runtime'
 import type { ModelEffectPackage } from './schema'
+
+export interface ModelEffectHostHooks {
+  onDiagnosticsChange?: (diagnostics: readonly EffectPluginDiagnostic[]) => void
+  onError?: (message: string | null) => void
+}
 
 /**
  * 异步拉取与生命周期托管器：供运行态场景、编辑视口与素材预览共用。
@@ -33,6 +40,7 @@ export class ModelEffectHost {
     private readonly onScenarioChange?: (
       scenario: EffectActiveScenario | null,
     ) => void,
+    private readonly hooks?: ModelEffectHostHooks,
   ) {}
 
   /** 当前已加载并生效的特效包定义。 */
@@ -43,6 +51,11 @@ export class ModelEffectHost {
   /** 当前实时变量匹配的自动工况。 */
   currentScenario(): EffectActiveScenario | null {
     return this.runtime?.activeScenario() ?? null
+  }
+
+  /** 当前 v2 插件实例的运行诊断快照。 */
+  currentDiagnostics(): readonly EffectPluginDiagnostic[] {
+    return this.runtime?.pluginDiagnostics() ?? []
   }
 
   private emitScenarioIfChanged(): void {
@@ -64,6 +77,8 @@ export class ModelEffectHost {
     this.runtime = null
     this.onPackageChange?.(null)
     this.onScenarioChange?.(null)
+    this.hooks?.onDiagnosticsChange?.([])
+    this.hooks?.onError?.(null)
   }
 
   private resetIfActive(): void {
@@ -143,11 +158,20 @@ export class ModelEffectHost {
     this.abort = null
     this.modelRoot = modelRoot
     this.loadedUrl = '__inline__'
-    const [{ ModelEffectRuntime }, { parseModelEffectPackage }] =
-      await Promise.all([import('./runtime'), import('./schema')])
-    if (mine !== this.seq || modelRoot !== this.modelRoot) return
-    const pkg = parseModelEffectPackage(rawDefinition)
-    this.mountPackage(ModelEffectRuntime, modelRoot, pkg)
+    try {
+      const [{ ModelEffectRuntime }, { parseModelEffectPackage }] =
+        await Promise.all([import('./runtime'), import('./schema')])
+      if (mine !== this.seq || modelRoot !== this.modelRoot) return
+      const pkg = parseModelEffectPackage(rawDefinition)
+      this.mountPackage(ModelEffectRuntime, modelRoot, pkg)
+    } catch (caught) {
+      if (mine === this.seq) {
+        this.loadedUrl = ''
+        this.hooks?.onError?.(
+          caught instanceof Error ? caught.message : '加载模型特效失败',
+        )
+      }
+    }
   }
 
   private async fetchAndMount(
@@ -166,13 +190,26 @@ export class ModelEffectHost {
           import('./runtime'),
           import('./schema'),
         ])
-      if (!response.ok) return
+      if (!response.ok) {
+        if (mine === this.seq) {
+          this.loadedUrl = ''
+          this.hooks?.onError?.(`加载模型特效失败（HTTP ${response.status}）`)
+        }
+        return
+      }
       const json: unknown = await response.json()
       if (mine !== this.seq || modelRoot !== this.modelRoot) return
       const pkg = parseModelEffectPackage(json)
       this.mountPackage(ModelEffectRuntime, modelRoot, pkg)
-    } catch {
-      if (mine === this.seq) this.loadedUrl = ''
+    } catch (caught) {
+      if (mine === this.seq) {
+        this.loadedUrl = ''
+        if (!controller.signal.aborted) {
+          this.hooks?.onError?.(
+            caught instanceof Error ? caught.message : '加载模型特效失败',
+          )
+        }
+      }
     }
   }
 
@@ -182,15 +219,40 @@ export class ModelEffectHost {
     pkg: ModelEffectPackage,
   ): void {
     this.runtime?.dispose()
-    const next = new RuntimeCtor(pkg, modelRoot)
+    let next: ModelEffectRuntime | null = null
+    next = new RuntimeCtor(pkg, modelRoot, () => {
+      if (next !== null && this.runtime === next) {
+        this.hooks?.onDiagnosticsChange?.(next.pluginDiagnostics())
+      }
+    })
     if (this.lastConfig !== null) {
       next.applyState(this.lastConfig, this.lastValues, this.overrides)
     }
     this.runtime = next
+    this.hooks?.onError?.(null)
     this.onPackageChange?.(pkg)
+    this.hooks?.onDiagnosticsChange?.(next.pluginDiagnostics())
     const initial = next.activeScenario()
     this.lastScenarioKey = initial?.key ?? ''
     this.onScenarioChange?.(initial)
+  }
+
+  /** 就地更新整套特效坐标容器的变换。 */
+  setCoordTransform(ct: StageCoordTransform): void {
+    this.runtime?.setCoordTransform(ct)
+  }
+
+  /** 就地热更新指定插件槽位配置；运行时未就绪或槽位缺失返回 false。 */
+  applySlotConfig(
+    slotKey: string,
+    config: Readonly<Record<string, unknown>>,
+  ): boolean {
+    return this.runtime?.applyPluginConfig(slotKey, config) ?? false
+  }
+
+  /** 就地切换指定插件槽位显隐；运行时未就绪或槽位缺失返回 false。 */
+  setSlotVisible(slotKey: string, visible: boolean): boolean {
+    return this.runtime?.setSlotVisible(slotKey, visible) ?? false
   }
 
   /** 仅更新运行态变量值或本地覆盖。 */

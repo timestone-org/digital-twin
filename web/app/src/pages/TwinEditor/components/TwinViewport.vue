@@ -176,8 +176,12 @@ onMounted(() => {
       entityTransform: (change) => emit('entityTransform', change),
       entityTransformEnd: () => emit('entityTransformEnd'),
       marqueeNodes: (names) => emit('marqueeNodes', names),
+      modelEffectError: (message) => effectSim?.setRuntimeError(message),
+      modelEffectDiagnostics: (diagnostics) =>
+        effectSim?.setRuntimeDiagnostics(diagnostics),
     },
   })
+  effectSim?.registerRetry(() => scene?.retryModelEffect())
   scene.setSelection(props.selection)
   scene.setPickMode(props.pickMode)
   scene.setNavigationMode(props.navigationMode)
@@ -193,6 +197,9 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKeydown)
+  effectSim?.registerRetry(null)
+  effectSim?.setRuntimeError(null)
+  effectSim?.setRuntimeDiagnostics([])
   scene?.dispose()
   scene = null
 })

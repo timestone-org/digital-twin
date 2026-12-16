@@ -12,7 +12,7 @@ import * as THREE from 'three'
 import { AirflowLayer } from './airflowLayer'
 import { HoloFloorLayer } from './holoFloorLayer'
 import { MechanicsLayer } from './mechanicsLayer'
-import { PluginInstanceRunner } from './pluginRunner'
+import { PluginInstanceRunner, type StageCoordTransform } from './pluginRunner'
 import type {
   EffectFrameState,
   EffectPluginDiagnostic,
@@ -124,6 +124,7 @@ export class ModelEffectRuntime {
   private readonly smoothed = new Map<string, number>()
   private readonly targets = new Map<string, number>()
   private readonly defaults = new Map<string, number>()
+  private readonly slotVisibilityOverrides = new Map<string, boolean>()
   private readonly tmpScale = new THREE.Vector3(1, 1, 1)
   private elapsedS = 0
   private lastConfig: TwinModelEffect | null = null
@@ -133,7 +134,13 @@ export class ModelEffectRuntime {
   private appliedTheme: ReturnType<ModelThemeController['applyTheme']> = null
   private hasAppliedState = false
 
-  constructor(pkg: ModelEffectPackage, modelRoot: THREE.Object3D) {
+  constructor(
+    pkg: ModelEffectPackage,
+    modelRoot: THREE.Object3D,
+    private readonly onPluginDiagnostic?: (
+      diag: EffectPluginDiagnostic,
+    ) => void,
+  ) {
     this.pkg = pkg
     this.group.name = `model-effect-runtime-${pkg.name}`
     this.applyCoordTransform(pkg.coordTransform)
@@ -158,6 +165,9 @@ export class ModelEffectRuntime {
       modelRoot,
       readVar: (key) => this.smoothed.get(key) ?? 0,
       getWorldScale: () => this.measureWorldScale(),
+      ...(this.onPluginDiagnostic !== undefined
+        ? { onStatusChange: this.onPluginDiagnostic }
+        : {}),
     })
     this.group.add(runner.group)
     this.pluginRunners.push(runner)
@@ -169,14 +179,40 @@ export class ModelEffectRuntime {
     return this.pluginRunners.map((runner) => runner.diagnostic())
   }
 
-  private applyCoordTransform(ct: ModelEffectPackage['coordTransform']): void {
-    this.group.position.set(...ct.position)
+  private applyCoordTransform(ct: StageCoordTransform): void {
+    this.group.position.set(ct.position[0], ct.position[1], ct.position[2])
     this.group.rotation.set(
       THREE.MathUtils.degToRad(ct.rotation[0]),
       THREE.MathUtils.degToRad(ct.rotation[1]),
       THREE.MathUtils.degToRad(ct.rotation[2]),
     )
-    this.group.scale.setScalar(ct.scale)
+    const scale = Number.isFinite(ct.scale) && ct.scale > 0 ? ct.scale : 1
+    this.group.scale.setScalar(scale)
+  }
+
+  /** 就地更新整套特效坐标容器的变换，不重建任何图层或插件槽位。 */
+  setCoordTransform(ct: StageCoordTransform): void {
+    this.applyCoordTransform(ct)
+  }
+
+  /** 就地热更新指定插件槽位配置；槽位未挂载时返回 false。 */
+  applyPluginConfig(
+    slotKey: string,
+    config: Readonly<Record<string, unknown>>,
+  ): boolean {
+    const runner = this.pluginRunners.find((r) => r.spec.key === slotKey)
+    if (runner === undefined) return false
+    void runner.applyConfig({ ...config })
+    return true
+  }
+
+  /** 就地切换指定插件槽位显隐状态；槽位未挂载时返回 false。 */
+  setSlotVisible(slotKey: string, visible: boolean): boolean {
+    const runner = this.pluginRunners.find((r) => r.spec.key === slotKey)
+    if (runner === undefined) return false
+    this.slotVisibilityOverrides.set(slotKey, visible)
+    runner.setVisible(visible)
+    return true
   }
 
   private mountLayer(
@@ -276,6 +312,8 @@ export class ModelEffectRuntime {
   private isKeyVisible(key: string, defaultEnabled: boolean): boolean {
     const userOv = this.lastOverrides?.layerOverrides?.[key]
     if (userOv !== undefined) return userOv
+    const slotOv = this.slotVisibilityOverrides.get(key)
+    if (slotOv !== undefined) return slotOv
     const cfgOv = this.lastConfig?.layerOverrides[key]
     if (cfgOv !== undefined) return cfgOv
     return this.scenarioOverrides[key] ?? defaultEnabled
@@ -387,6 +425,7 @@ export class ModelEffectRuntime {
     this.layers.length = 0
     for (const runner of this.pluginRunners) runner.dispose()
     this.pluginRunners.length = 0
+    this.slotVisibilityOverrides.clear()
     this.themeCtrl.dispose()
     this.group.removeFromParent()
   }

@@ -3,16 +3,59 @@
  * 绑定槽直接摊开 `TWIN_VIEW_BINDINGS`，不在这里抄一份键名——槽键写两遍时，
  * 拼错的那一份既不报错也永远取不到值（twin-config/constants.ts）。
  */
+import type { BindingView, ModuleSubEditorSummaryItem } from '@dt/contracts'
 import {
   TWIN_CONFIG_KEY,
   TWIN_NAVIGATION_MODES,
   TWIN_VIEW_BINDINGS,
+  modelEffectRowFieldKey,
   normalizeTwinConfig,
   twinRowCounts,
   twinRowLabels,
 } from '@dt/twin-config'
 
 import { defineModule } from '../../registry'
+
+function buildTwinSubEditorSummary(
+  config: Record<string, unknown>,
+  bindings: readonly BindingView[],
+): readonly ModuleSubEditorSummaryItem[] {
+  const scene = normalizeTwinConfig(config[TWIN_CONFIG_KEY])
+  const { asset, effect } = scene.model
+  const items: ModuleSubEditorSummaryItem[] = [
+    asset === ''
+      ? { label: '三维模型', value: '尚未选择', intent: 'neutral' }
+      : { label: '三维模型', value: asset, assetRef: asset, intent: 'info' },
+  ]
+  if (!effect.enabled || effect.effectId === '') {
+    items.push({ label: '模型特效', value: '未启用', intent: 'neutral' })
+    return items
+  }
+  items.push({
+    label: '模型特效',
+    value: '已启用',
+    modelEffectRef: { assetRef: asset, effectId: effect.effectId },
+    intent: 'success',
+  })
+  const totalVars = effect.variables.length
+  if (totalVars > 0) {
+    const configuredKeys = new Set(
+      bindings
+        .filter((item) => item.sourceKind !== 'opcua' || Boolean(item.nodeKey))
+        .map((item) => item.fieldKey),
+    )
+    let boundVars = 0
+    for (let i = 0; i < totalVars; i += 1) {
+      if (configuredKeys.has(modelEffectRowFieldKey(i))) boundVars += 1
+    }
+    items.push({
+      label: '变量绑定',
+      value: `已绑 ${boundVars} / ${totalVars} 个变量`,
+      intent: boundVars === totalVars ? 'success' : 'warning',
+    })
+  }
+  return items
+}
 
 const SCENE_EDITOR_HELP =
   '打开孪生编辑器选择模型、摆放部件、布置信息牌与视点，并绑定读数。保存场景后回到大屏查看效果。'
@@ -70,6 +113,7 @@ export default defineModule({
     'controlsAtBottom',
     'centerSceneControls',
     'showStructureTree',
+    'showEffectControls',
     'navigationMode',
     TWIN_CONFIG_KEY,
   ],
@@ -170,6 +214,15 @@ export default defineModule({
       help: '在运行态左下角提供只读模型结构树，支持层级浏览、临时显隐和定位；不写回配置。',
     },
     {
+      key: 'showEffectControls',
+      label: '特效控制条',
+      type: 'boolean',
+      group: '运行态',
+      // ⚠ 同样刻意不给 default：未设置时跟随孪生场景内特效配置，存量大屏零回归
+      span: 'half',
+      help: '在运行态右下角显示模型特效切换控制条；未设置时沿用孪生编辑器内的特效设置，切换后以此处为准。',
+    },
+    {
       key: 'navigationMode',
       label: '运行画面操作方式',
       type: 'enum',
@@ -198,6 +251,8 @@ export default defineModule({
     label: '打开孪生编辑器',
     hint: SCENE_EDITOR_HELP,
   },
+  subEditorSummary: (config, bindings) =>
+    buildTwinSubEditorSummary(config, bindings),
   bindings: [...TWIN_VIEW_BINDINGS],
   // 绑点面板按它把「第 3 行」显示成「3 号机组温度」——行号与实体的对应关系
   // 只有归一化后的配置知道，所以由清单自己算

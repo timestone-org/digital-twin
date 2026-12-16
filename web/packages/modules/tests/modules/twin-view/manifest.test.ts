@@ -57,6 +57,7 @@ describe('孪生清单的声明', () => {
       'controlsAtBottom',
       'centerSceneControls',
       'showStructureTree',
+      'showEffectControls',
       'navigationMode',
       TWIN_CONFIG_KEY,
     ])
@@ -89,6 +90,8 @@ describe('孪生清单的分组', () => {
     expect(groupOf('title')).toBe('标题')
     expect(groupOf('titlePosition')).toBe('标题')
     expect(groupOf('titleFontSize')).toBe('标题')
+    expect(groupOf('showEffectControls')).toBe('运行态')
+    expect(field('showEffectControls')?.default).toBeUndefined()
     expect(groupOf('navigationMode')).toBe('运行态')
     expect(groupOf(TWIN_CONFIG_KEY)).toBe('模型')
   })
@@ -167,6 +170,61 @@ describe('绑点面板的行数', () => {
 
     expect(counts?.anchorValues).toBe(2)
     expect(counts?.panelValues).toBe(2)
+  })
+
+  it('子编辑器摘要汇报三维模型、特效方案与变量绑定进度', () => {
+    expect(manifest.subEditorSummary?.({}, [])).toEqual([
+      { label: '三维模型', value: '尚未选择', intent: 'neutral' },
+      { label: '模型特效', value: '未启用', intent: 'neutral' },
+    ])
+    const summary = manifest.subEditorSummary?.(
+      {
+        twin: {
+          model: {
+            asset: 'asset:0192f0aa-0000-7000-8000-000000000001',
+            effect: {
+              enabled: true,
+              effectId: '0192f0aa-0000-7000-8000-000000000002',
+              variables: [{ key: 'a' }, { key: 'b' }],
+            },
+          },
+        },
+      },
+      [
+        {
+          id: 'b1',
+          fieldKey: 'modelEffectValues[0].value',
+          sourceKind: 'opcua',
+          nodeKey: 's1:a',
+          staticValueJson: null,
+          computeJson: null,
+          detailJson: null,
+          transformJson: null,
+        },
+      ],
+    )
+    expect(summary).toEqual([
+      {
+        label: '三维模型',
+        value: 'asset:0192f0aa-0000-7000-8000-000000000001',
+        assetRef: 'asset:0192f0aa-0000-7000-8000-000000000001',
+        intent: 'info',
+      },
+      {
+        label: '模型特效',
+        value: '已启用',
+        modelEffectRef: {
+          assetRef: 'asset:0192f0aa-0000-7000-8000-000000000001',
+          effectId: '0192f0aa-0000-7000-8000-000000000002',
+        },
+        intent: 'success',
+      },
+      {
+        label: '变量绑定',
+        value: '已绑 1 / 2 个变量',
+        intent: 'warning',
+      },
+    ])
   })
 
   it('配置为空时九个槽全是 0，而不是漏掉键', () => {

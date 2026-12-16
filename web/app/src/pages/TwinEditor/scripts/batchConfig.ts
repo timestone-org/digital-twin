@@ -10,7 +10,13 @@ import {
 export type CopySetting =
   'look' | 'tint' | 'effect' | 'detailStyle' | 'detailFields' | 'click'
 export type BatchKind =
-  'parts' | 'panels' | 'anchors' | 'arrows' | 'flows' | 'animations'
+  | 'parts'
+  | 'panels'
+  | 'anchors'
+  | 'arrows'
+  | 'flows'
+  | 'animations'
+  | 'modelEffects'
 export interface PointReplacement {
   bindingId: string
   fieldKey: string
@@ -76,12 +82,22 @@ export function batchCandidates(
   config: TwinConfig,
   kind: BatchKind,
 ): { id: string; name: string }[] {
-  return kind === 'animations'
-    ? config.model.animations.controls.map((control) => ({
-        id: control.clip,
-        name: control.name || control.clip,
-      }))
-    : config[kind].map((item) => ({ id: item.id, name: item.name || item.id }))
+  if (kind === 'animations') {
+    return config.model.animations.controls.map((control) => ({
+      id: control.clip,
+      name: control.name || control.clip,
+    }))
+  }
+  if (kind === 'modelEffects') {
+    return config.model.effect.variables.map((item) => ({
+      id: item.key,
+      name: item.label || item.key,
+    }))
+  }
+  return config[kind].map((item) => ({
+    id: item.id,
+    name: item.name || item.id,
+  }))
 }
 export function replacementPlan(
   config: TwinConfig,

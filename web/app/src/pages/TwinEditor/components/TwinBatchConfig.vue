@@ -55,6 +55,7 @@ const kinds = [
   { value: 'arrows', label: '箭头' },
   { value: 'flows', label: '能量流' },
   { value: 'animations', label: '动画' },
+  { value: 'modelEffects', label: '模型特效' },
 ] as const
 const sources = computed(() =>
   props.config.parts.map((part) => ({
@@ -137,7 +138,11 @@ watch(
         ? selection.id
         : (props.config.parts[0]?.id ?? '')
     kind.value =
-      kinds.find((item) => item.value === selection.kind)?.value ?? 'parts'
+      selection.kind === 'model' &&
+      props.config.model.effect.variables.length > 0
+        ? 'modelEffects'
+        : (kinds.find((item) => item.value === selection.kind)?.value ??
+          'parts')
     if (props.animation !== null) {
       mode.value = 'replace'
       kind.value = 'animations'

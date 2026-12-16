@@ -4,9 +4,11 @@
  * 配置图层显隐、绑定实时变量并进行本地模拟验证。
  */
 import {
+  PERMISSION_CODES,
   parseAssetRef,
   type BindingPayload,
   type ModelEffect,
+  type ModelEffectVariable,
 } from '@dt/contracts'
 import type {
   TwinCamera,
@@ -17,13 +19,15 @@ import type {
 import {
   DtButton,
   DtFilePicker,
+  DtIconButton,
   DtNotice,
-  DtNumberInput,
   DtSelect,
+  DtSlider,
   DtSpinner,
   DtSwitch,
   useToast,
 } from '@dt/ui'
+import { getActivePinia } from 'pinia'
 import { computed, onUnmounted, ref, watch } from 'vue'
 
 import {
@@ -31,6 +35,7 @@ import {
   listModelEffects,
   parseModelEffectFile,
 } from '@/api/assets'
+import { useAuthStore } from '@/stores/auth'
 
 import {
   buildCamerasFromPresets,
@@ -53,10 +58,16 @@ const emit = defineEmits<{
   pickPoint: [fieldKey: string]
   dropBinding: [fieldKey: string]
   importCameras: [cameras: TwinCamera[]]
+  disablePedestal: []
 }>()
 
 const toast = useToast()
 const simulation = useTwinEffectSimulation()
+const canManageAssets = computed(() =>
+  getActivePinia() === undefined
+    ? true
+    : useAuthStore().can([PERMISSION_CODES.assetManage]),
+)
 
 const effects = ref<ModelEffect[]>([])
 const loading = ref(false)
@@ -71,7 +82,7 @@ const currentEffect = computed(
     null,
 )
 const effectOptions = computed(() => [
-  { value: '', label: '未选择特效包' },
+  { value: '', label: '未选择特效方案' },
   ...effects.value.map((item) => ({
     value: item.id,
     label: `${item.name}（${item.manifest.variables.length} 变量）`,
@@ -86,11 +97,38 @@ const specByKey = computed(
 const hasSimulation = computed(
   () => Object.keys(simulation?.overrides.value ?? {}).length > 0,
 )
+const runtimeError = computed(() => simulation?.runtimeError.value ?? null)
+const brokenPlugins = computed(() =>
+  (simulation?.runtimeDiagnostics.value ?? []).filter(
+    (item) => item.status === 'error',
+  ),
+)
+const hasPedestalConflict = computed(
+  () =>
+    props.model.effect.enabled &&
+    props.model.sceneEffects.pedestal.enabled &&
+    (currentEffect.value?.manifest.layers.some(
+      (layer) => layer.kind === 'holoFloor',
+    ) ??
+      false),
+)
 const scenarioPresets = computed(() =>
   (currentEffect.value?.manifest.scenarios ?? []).filter(
     (s) => Object.keys(s.presetValues).length > 0,
   ),
 )
+
+function openVisualConfig(): void {
+  const id = assetId.value
+  if (id === null) return
+  const base = import.meta.env.BASE_URL.replace(/\/$/, '')
+  const url = `${base}/assets?kind=model&assetId=${encodeURIComponent(id)}`
+  window.open(url, '_blank', 'noopener')
+}
+
+function refreshEffects(): void {
+  void fetchEffects(assetId.value)
+}
 
 function writeEffect(patch: Partial<TwinModelEffect>): void {
   emit('update:effect', { ...props.model.effect, ...patch })
@@ -126,7 +164,14 @@ async function fetchEffects(id: string | null): Promise<void> {
 function selectEffect(effectId: string): void {
   const picked = effects.value.find((item) => item.id === effectId) ?? null
   if (picked === null) {
-    writeEffect({ effectId: '', enabled: false })
+    writeEffect({
+      effectId: '',
+      enabled: false,
+      theme: '',
+      xray: false,
+      layerOverrides: {},
+      variables: [],
+    })
     return
   }
   const variables = syncEffectVariableControls(
@@ -211,19 +256,40 @@ function importPresets(): void {
   toast.success(`已导入 ${added.length} 个推荐视点`)
 }
 
+function simRange(
+  spec: ModelEffectVariable,
+  current: number,
+): { min: number; max: number; step: number } {
+  const min = spec.min ?? Math.min(0, current)
+  const max = spec.max ?? Math.max(100, current)
+  const safeMax = max > min ? max : min + 100
+  const span = safeMax - min
+  const step = spec.step ?? (span <= 2 ? 0.05 : span <= 20 ? 0.5 : 1)
+  return { min, max: safeMax, step }
+}
+
+function simEnumOptions(
+  spec: ModelEffectVariable,
+): { value: string; label: string }[] {
+  return (spec.options ?? []).map((opt) => ({
+    value: String(opt.value),
+    label: opt.label,
+  }))
+}
+
 watch(assetId, (id) => void fetchEffects(id), { immediate: true })
 onUnmounted(() => {
   abort?.abort()
   abort = null
-  simulation?.clear()
+  // ⚠ 不在卸载时清空 simulation：切去「舞台环境」调灯光或切去「绑定」页时应保留模拟验证值
 })
 </script>
 
 <template>
   <div class="effect-fields">
-    <InspectorSection title="特效文件">
+    <InspectorSection title="模型特效">
       <DtNotice v-if="assetId === null" intent="info">
-        请先在「模型」页签选择一个三维模型素材，再挂载或上传特效包。
+        请先在「模型」页签选择一个三维模型素材，再启用或配置特效方案。
       </DtNotice>
       <template v-else>
         <DtSwitch
@@ -244,14 +310,33 @@ onUnmounted(() => {
           v-else
           :model-value="model.effect.effectId"
           :options="effectOptions"
-          label="特效包"
+          label="特效方案"
           size="sm"
           @update:model-value="selectEffect"
         />
         <div class="flex flex-wrap items-center gap-1.5">
+          <DtButton
+            v-if="canManageAssets"
+            size="sm"
+            variant="soft"
+            icon="sparkles"
+            data-test="open-visual-effect-config"
+            @click="openVisualConfig"
+          >
+            可视化配置特效
+          </DtButton>
+          <DtIconButton
+            icon="refresh-cw"
+            label="刷新特效列表"
+            variant="ghost"
+            size="sm"
+            :disabled="loading"
+            @click="refreshEffects"
+          />
           <DtFilePicker
+            v-if="canManageAssets"
             accept=".json,.effect.json,application/json"
-            :label="uploading ? '上传中…' : '上传特效文件'"
+            :label="uploading ? '导入中…' : '导入旧版 (.json)'"
             size="sm"
             :disabled="uploading"
             @select="onUpload"
@@ -266,6 +351,59 @@ onUnmounted(() => {
           </DtButton>
         </div>
         <DtNotice v-if="error" intent="danger">{{ error }}</DtNotice>
+        <DtNotice
+          v-if="runtimeError !== null"
+          intent="danger"
+          data-test="model-effect-runtime-error"
+        >
+          特效加载异常：{{ runtimeError }}
+          <DtButton
+            class="mt-1"
+            size="sm"
+            variant="soft"
+            data-test="retry-model-effect"
+            @click="simulation?.retryRuntime()"
+          >
+            重试加载
+          </DtButton>
+        </DtNotice>
+        <DtNotice
+          v-if="brokenPlugins.length > 0"
+          intent="warning"
+          data-test="model-effect-broken-plugins"
+        >
+          {{ brokenPlugins.length }} 个特效图层运行异常已自动降级：{{
+            brokenPlugins
+              .map(
+                (item) => `${item.key}${item.error ? `（${item.error}）` : ''}`,
+              )
+              .join('；')
+          }}
+          <DtButton
+            class="mt-1"
+            size="sm"
+            variant="soft"
+            @click="simulation?.retryRuntime()"
+          >
+            重新加载特效
+          </DtButton>
+        </DtNotice>
+        <DtNotice
+          v-if="hasPedestalConflict"
+          intent="warning"
+          data-test="pedestal-holo-conflict"
+        >
+          当前模型特效自带全息底座，可能与「舞台环境」底座重叠。
+          <DtButton
+            class="mt-1"
+            size="sm"
+            variant="soft"
+            data-test="disable-stage-pedestal"
+            @click="emit('disablePedestal')"
+          >
+            关闭舞台底座避让
+          </DtButton>
+        </DtNotice>
       </template>
     </InspectorSection>
 
@@ -301,7 +439,7 @@ onUnmounted(() => {
       <DtSwitch
         v-if="currentEffect.manifest.hasXray"
         :model-value="model.effect.xray"
-        label="外壳 X-Ray 透视"
+        label="外壳透视（X-Ray）"
         size="sm"
         @update:model-value="writeEffect({ xray: $event })"
       />
@@ -383,23 +521,56 @@ onUnmounted(() => {
         </DtButton>
       </div>
       <div class="flex flex-col gap-2">
-        <DtNumberInput
+        <template
           v-for="spec in currentEffect.manifest.variables"
           :key="spec.key"
-          :model-value="
-            simulation.overrides.value[spec.key] ?? defaultScalarOf(spec)
-          "
-          :range="{
-            min: spec.min ?? 0,
-            max: spec.max ?? 100,
-            step: spec.step ?? 1,
-          }"
-          :label="spec.unit ? `${spec.label}（${spec.unit}）` : spec.label"
-          size="sm"
-          @update:model-value="
-            simulation.setVar(spec.key, $event ?? defaultScalarOf(spec))
-          "
-        />
+        >
+          <DtSwitch
+            v-if="spec.kind === 'boolean'"
+            :model-value="
+              (simulation.overrides.value[spec.key] ?? defaultScalarOf(spec)) >=
+              0.5
+            "
+            :label="spec.label"
+            size="sm"
+            @update:model-value="simulation.setVar(spec.key, $event ? 1 : 0)"
+          />
+          <DtSelect
+            v-else-if="spec.kind === 'enum' && (spec.options?.length ?? 0) > 0"
+            :model-value="
+              String(
+                simulation.overrides.value[spec.key] ?? defaultScalarOf(spec),
+              )
+            "
+            :label="spec.label"
+            :options="simEnumOptions(spec)"
+            size="sm"
+            @update:model-value="
+              simulation.setVar(
+                spec.key,
+                Number.isFinite(Number($event))
+                  ? Number($event)
+                  : defaultScalarOf(spec),
+              )
+            "
+          />
+          <DtSlider
+            v-else
+            :model-value="
+              simulation.overrides.value[spec.key] ?? defaultScalarOf(spec)
+            "
+            :range="
+              simRange(
+                spec,
+                simulation.overrides.value[spec.key] ?? defaultScalarOf(spec),
+              )
+            "
+            :label="spec.label"
+            :unit="spec.unit || undefined"
+            size="sm"
+            @update:model-value="simulation.setVar(spec.key, $event)"
+          />
+        </template>
       </div>
       <DtButton
         size="sm"

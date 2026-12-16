@@ -143,6 +143,151 @@ export function snapshotSceneCore(
   }
 }
 
+/** 快照导出选项（默认 640×360 16:9 WebP）。 */
+export interface SnapshotDataUrlOptions {
+  readonly width?: number
+  readonly height?: number
+  readonly mimeType?: 'image/webp' | 'image/png'
+  readonly quality?: number
+}
+
+const DEFAULT_SNAPSHOT_WIDTH = 640
+const DEFAULT_SNAPSHOT_HEIGHT = 360
+const DEFAULT_SNAPSHOT_QUALITY = 0.86
+const MAX_SNAPSHOT_DATA_URL_BYTES = 700 * 1024
+const SNAPSHOT_QUALITY_STEPS = [0.72, 0.56, 0.4] as const
+const SNAPSHOT_DIMENSION_SCALES = [1, 0.75, 0.5, 0.375] as const
+
+function resolvePositiveInt(
+  value: number | undefined,
+  fallback: number,
+): number {
+  return value !== undefined && Number.isFinite(value) && value >= 1
+    ? Math.round(value)
+    : fallback
+}
+
+function resolveSnapshotQuality(value: number | undefined): number {
+  return value !== undefined &&
+    Number.isFinite(value) &&
+    value > 0 &&
+    value <= 1
+    ? value
+    : DEFAULT_SNAPSHOT_QUALITY
+}
+
+function isAcceptedSnapshotDataUrl(url: string): boolean {
+  return (
+    (url.startsWith('data:image/webp;base64,') ||
+      url.startsWith('data:image/png;base64,')) &&
+    url.length < MAX_SNAPSHOT_DATA_URL_BYTES
+  )
+}
+
+function renderCoverCanvas(
+  source: HTMLCanvasElement,
+  width: number,
+  height: number,
+): HTMLCanvasElement | null {
+  const sw = source.width
+  const sh = source.height
+  if (sw <= 0 || sh <= 0 || width <= 0 || height <= 0) return null
+  try {
+    const out = document.createElement('canvas')
+    out.width = width
+    out.height = height
+    const ctx = out.getContext('2d')
+    if (ctx === null) return null
+    const srcAspect = sw / sh
+    const dstAspect = width / height
+    let sx = 0
+    let sy = 0
+    let sWidth = sw
+    let sHeight = sh
+    if (srcAspect > dstAspect) {
+      sWidth = sh * dstAspect
+      sx = (sw - sWidth) * 0.5
+    } else if (srcAspect < dstAspect) {
+      sHeight = sw / dstAspect
+      sy = (sh - sHeight) * 0.5
+    }
+    ctx.imageSmoothingEnabled = true
+    ctx.imageSmoothingQuality = 'high'
+    ctx.drawImage(source, sx, sy, sWidth, sHeight, 0, 0, width, height)
+    return out
+  } catch {
+    return null
+  }
+}
+
+function encodeSnapshotCanvas(
+  canvas: HTMLCanvasElement,
+  mimeType: 'image/webp' | 'image/png',
+  initialQuality: number,
+): string | null {
+  if (mimeType === 'image/webp') {
+    const qualities = [
+      initialQuality,
+      ...SNAPSHOT_QUALITY_STEPS.filter((q) => q < initialQuality),
+    ]
+    let webpUnsupported = false
+    for (const q of qualities) {
+      try {
+        const url = canvas.toDataURL('image/webp', q)
+        if (isAcceptedSnapshotDataUrl(url)) return url
+        if (url.startsWith('data:image/png;base64,')) {
+          return null
+        }
+        if (!url.startsWith('data:image/webp;base64,')) {
+          webpUnsupported = true
+          break
+        }
+      } catch {
+        webpUnsupported = true
+        break
+      }
+    }
+    if (!webpUnsupported) return null
+  }
+  try {
+    const pngUrl = canvas.toDataURL('image/png')
+    return isAcceptedSnapshotDataUrl(pngUrl) ? pngUrl : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * 截取场景内核画面并按 16:9 cover 裁剪缩放为体积受控的 data URL（严格小于 700 KiB）。
+ * @param core 场景内核
+ * @param options 输出尺寸、格式与压缩质量选项
+ */
+export function captureSnapshotDataUrl(
+  core: SnapshotableCore,
+  options?: SnapshotDataUrlOptions,
+): string | null {
+  const source = snapshotSceneCore(core)
+  if (source === null || source.width <= 0 || source.height <= 0) return null
+  const targetWidth = resolvePositiveInt(options?.width, DEFAULT_SNAPSHOT_WIDTH)
+  const targetHeight = resolvePositiveInt(
+    options?.height,
+    DEFAULT_SNAPSHOT_HEIGHT,
+  )
+  const mimeType =
+    options?.mimeType === 'image/png' ? 'image/png' : 'image/webp'
+  const quality = resolveSnapshotQuality(options?.quality)
+
+  for (const dimScale of SNAPSHOT_DIMENSION_SCALES) {
+    const width = Math.max(1, Math.round(targetWidth * dimScale))
+    const height = Math.max(1, Math.round(targetHeight * dimScale))
+    const canvas = renderCoverCanvas(source, width, height)
+    if (canvas === null) return null
+    const encoded = encodeSnapshotCanvas(canvas, mimeType, quality)
+    if (encoded !== null) return encoded
+  }
+  return null
+}
+
 const coreUnregisters = new WeakMap<SnapshotableCore, () => void>()
 
 /**

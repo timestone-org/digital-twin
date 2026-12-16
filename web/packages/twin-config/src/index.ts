@@ -54,6 +54,7 @@ export {
   twinRowCounts,
   twinRowLabels,
   twinRowsOfEntity,
+  twinRowsOfModel,
 } from './bindingRows'
 export type { TwinBindingRow } from './bindingRows'
 export { defaultCameraOf, isUsablePose, partFocusView } from './cameraSelect'

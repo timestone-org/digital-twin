@@ -362,6 +362,7 @@ export type {
   ModuleDefaultSize,
   ModuleManifest,
   ModuleSubEditor,
+  ModuleSubEditorSummaryItem,
   ModuleMeta,
   ModulePreview,
   ModuleRegion,

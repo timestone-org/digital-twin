@@ -164,12 +164,25 @@ describe('模型素材', () => {
     expect(item?.getAttribute('aria-current')).toBe('true')
   })
 
-  it('清除把引用清成空串，而不是留一个指不到东西的旧引用', async () => {
-    const wrapper = mountModel(makeModel({ asset: `asset:${ID}` }))
+  it('清除把引用清成空串，并同步重置旧模型特效避免残留脏引用', async () => {
+    const wrapper = mountModel(
+      makeModel({
+        asset: `asset:${ID}`,
+        effect: {
+          enabled: true,
+          effectId: '0192f0aa-0000-7000-8000-000000000099',
+          variables: [{ key: 'fanFrequency', mode: 'point' }],
+        },
+      }),
+    )
 
     await buttonByText(wrapper, '清除').trigger('click')
 
-    expect(lastModel(wrapper).asset).toBe('')
+    const next = lastModel(wrapper)
+    expect(next.asset).toBe('')
+    expect(next.effect.enabled).toBe(false)
+    expect(next.effect.effectId).toBe('')
+    expect(next.effect.variables).toEqual([])
   })
 
   it('还没挑模型时清除键是禁用的', () => {

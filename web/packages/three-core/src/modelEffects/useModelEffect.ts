@@ -1,13 +1,29 @@
 /**
  * @fileoverview TwinScene 内的模型特效组合式封装：托管加载、同步实时值并提供运行态快捷控制。
  */
-import type { TwinModelEffect, TwinModelEffectValues } from '@dt/twin-config'
+import type {
+  TwinLegendEntry,
+  TwinModelEffect,
+  TwinModelEffectValues,
+} from '@dt/twin-config'
 import type * as THREE from 'three'
 import { computed, ref, shallowRef, type ComputedRef, type Ref } from 'vue'
 
 import { ModelEffectHost } from './effectHost'
+import type {
+  EffectPluginDiagnostic,
+  EffectPluginRunStatus,
+} from './pluginTypes'
 import type { EffectActiveScenario, ModelEffectUserOverrides } from './runtime'
 import type { EffectThemeSpec, ModelEffectPackage } from './schema'
+
+export interface ModelEffectDockLayer {
+  readonly key: string
+  readonly label: string
+  readonly enabled: boolean
+  readonly status?: EffectPluginRunStatus
+  readonly error?: string
+}
 
 export interface ModelEffectDockController {
   visible: ComputedRef<boolean>
@@ -16,16 +32,18 @@ export interface ModelEffectDockController {
   activeTheme: ComputedRef<string>
   hasXray: ComputedRef<boolean>
   xray: ComputedRef<boolean>
-  layers: ComputedRef<
-    readonly { key: string; label: string; enabled: boolean }[]
-  >
+  layers: ComputedRef<readonly ModelEffectDockLayer[]>
+  hasManualOverride: ComputedRef<boolean>
+  loadError: ComputedRef<string | null>
   setTheme: (key: string) => void
   toggleXray: () => void
   toggleLayer: (key: string) => void
+  resetOverrides: () => void
 }
 
 export interface ModelEffectComposable {
   dock: ModelEffectDockController
+  legendEntries: ComputedRef<readonly TwinLegendEntry[]>
   sync: () => void
   clear: () => void
   update: (deltaS: number) => void
@@ -38,11 +56,15 @@ export interface UseModelEffectOptions {
   config: () => TwinModelEffect
   values: () => TwinModelEffectValues | undefined
   simulation?: () => Readonly<Record<string, number>> | undefined
+  /** 大屏节点级控制条开关覆盖；undefined 时沿用 `config().showControls`。 */
+  showControlsOverride?: () => boolean | undefined
 }
 
 interface DockState {
   pkg: Ref<ModelEffectPackage | null>
   activeScenario: Ref<EffectActiveScenario | null>
+  diagnostics: Ref<readonly EffectPluginDiagnostic[]>
+  loadError: Ref<string | null>
   themeOverride: Ref<string | undefined>
   xrayOverride: Ref<boolean | undefined>
   layerOverrides: Ref<Record<string, boolean>>
@@ -51,8 +73,9 @@ interface DockState {
 function resolveLayerItems(
   options: UseModelEffectOptions,
   state: DockState,
-): readonly { key: string; label: string; enabled: boolean }[] {
+): readonly ModelEffectDockLayer[] {
   const pkg = state.pkg.value
+  const diagByKey = new Map(state.diagnostics.value.map((d) => [d.key, d]))
   const layers: readonly {
     key: string
     label: string
@@ -71,15 +94,22 @@ function resolveLayerItems(
     activeKey === undefined
       ? undefined
       : pkg?.scenarios.find((s) => s.key === activeKey)
-  return layers.map((layer) => ({
-    key: layer.key,
-    label: layer.label,
-    enabled:
+  return layers.map((layer) => {
+    const diag = diagByKey.get(layer.key)
+    const enabled =
       state.layerOverrides.value[layer.key] ??
       cfg[layer.key] ??
       scnSpec?.layerOverrides[layer.key] ??
-      layer.defaultEnabled,
-  }))
+      layer.defaultEnabled
+    const base: ModelEffectDockLayer = {
+      key: layer.key,
+      label: layer.label,
+      enabled,
+      ...(diag !== undefined ? { status: diag.status } : {}),
+      ...(diag?.error !== undefined ? { error: diag.error } : {}),
+    }
+    return base
+  })
 }
 
 function buildDock(
@@ -98,16 +128,26 @@ function buildDock(
   const hasXray = computed(() => state.pkg.value?.xray != null)
   const xray = computed(() => state.xrayOverride.value ?? options.config().xray)
   const layers = computed(() => resolveLayerItems(options, state))
-  const visible = computed(
+  const hasManualOverride = computed(
     () =>
+      state.themeOverride.value !== undefined ||
+      state.xrayOverride.value !== undefined ||
+      Object.keys(state.layerOverrides.value).length > 0,
+  )
+  const loadError = computed(() => state.loadError.value)
+  const visible = computed(() => {
+    const showControls =
+      options.showControlsOverride?.() ?? options.config().showControls
+    return (
       options.config().enabled &&
-      options.config().showControls &&
+      showControls &&
       state.pkg.value !== null &&
       (activeScenario.value !== null ||
         themes.value.length > 0 ||
         hasXray.value ||
-        layers.value.length > 0),
-  )
+        layers.value.length > 0)
+    )
+  })
   return {
     visible,
     activeScenario,
@@ -116,14 +156,24 @@ function buildDock(
     hasXray,
     xray,
     layers,
+    hasManualOverride,
+    loadError,
     setTheme: (key) => ((state.themeOverride.value = key), sync()),
     toggleXray: () => ((state.xrayOverride.value = !xray.value), sync()),
     toggleLayer: (key) => {
-      const cur = layers.value.find((item) => item.key === key)?.enabled ?? true
+      const target = layers.value.find((item) => item.key === key)
+      if (target?.status === 'error') return
+      const cur = target?.enabled ?? true
       state.layerOverrides.value = {
         ...state.layerOverrides.value,
         [key]: !cur,
       }
+      sync()
+    },
+    resetOverrides: () => {
+      state.themeOverride.value = undefined
+      state.xrayOverride.value = undefined
+      state.layerOverrides.value = {}
       sync()
     },
   }
@@ -136,6 +186,8 @@ export function useModelEffect(
   const state: DockState = {
     pkg: shallowRef<ModelEffectPackage | null>(null),
     activeScenario: shallowRef<EffectActiveScenario | null>(null),
+    diagnostics: shallowRef<readonly EffectPluginDiagnostic[]>([]),
+    loadError: ref<string | null>(null),
     themeOverride: ref<string | undefined>(undefined),
     xrayOverride: ref<boolean | undefined>(undefined),
     layerOverrides: ref<Record<string, boolean>>({}),
@@ -149,6 +201,14 @@ export function useModelEffect(
     },
     (scenario) => {
       state.activeScenario.value = scenario
+    },
+    {
+      onDiagnosticsChange: (diags) => {
+        state.diagnostics.value = diags
+      },
+      onError: (msg) => {
+        state.loadError.value = msg
+      },
     },
   )
   const sync = (): void => {
@@ -170,8 +230,33 @@ export function useModelEffect(
       overrides,
     )
   }
+  const legendEntries = computed<readonly TwinLegendEntry[]>(() => {
+    const pkg = state.pkg.value
+    if (!options.config().enabled || pkg === null) return []
+    const entries: TwinLegendEntry[] = []
+    for (const scenario of pkg.scenarios) {
+      if (scenario.label.trim() === '' || scenario.color.trim() === '') continue
+      entries.push({
+        group: '模型特效',
+        label: scenario.label,
+        token: null,
+        color: scenario.color,
+      })
+    }
+    for (const theme of pkg.themes) {
+      if (theme.label.trim() === '' || theme.swatch.trim() === '') continue
+      entries.push({
+        group: '模型特效',
+        label: theme.label,
+        token: null,
+        color: theme.swatch,
+      })
+    }
+    return entries
+  })
   return {
     dock: buildDock(options, state, sync),
+    legendEntries,
     sync,
     clear: () => host.clear(),
     update: (deltaS) => host.update(deltaS),

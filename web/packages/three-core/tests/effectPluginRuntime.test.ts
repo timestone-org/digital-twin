@@ -15,11 +15,18 @@ import {
 import { ModelEffectHost } from '../src/modelEffects/effectHost'
 import { wrapWithCircuitBreaker } from '../src/modelEffects/esmPluginRuntime'
 import {
+  captureSnapshotDataUrl,
+  computeAnchorCoordTransform,
+  type EffectAnchorPreset,
+} from '../src/index'
+import {
   PluginInstanceRunner,
   SinglePluginPreviewHost,
   buildPreviewStageModel,
   computeAutoCoordTransform,
 } from '../src/modelEffects/pluginRunner'
+import { createSceneCore, disposeScene } from '../src/sceneCore'
+import { createHeadlessRenderer } from '../src/testing/createHeadlessRenderer'
 import {
   ResourceTracker,
   SAFE_THREE_API,
@@ -327,7 +334,7 @@ describe('v2 模型特效组合运行与 useModelEffect 适配', () => {
     })
     ctl.sync()
     await vi.waitFor(() => expect(ctl.dock.layers.value).toHaveLength(1))
-    expect(ctl.dock.layers.value[0]).toEqual({
+    expect(ctl.dock.layers.value[0]).toMatchObject({
       key: 'floor',
       label: '全息底座',
       enabled: true,
@@ -335,6 +342,71 @@ describe('v2 模型特效组合运行与 useModelEffect 适配', () => {
     ctl.dock.toggleLayer('floor')
     expect(ctl.dock.layers.value[0]?.enabled).toBe(false)
     ctl.dispose()
+  })
+
+  it('v2 内置透视插件关闭开关时真正还原外壳原始材质，再次开启重新透明化', async () => {
+    const root = makeSampleModel()
+    const shell = root.getObjectByName('TankShell') as THREE.Mesh
+    const mats = shell.material as THREE.Material[]
+    const stdMat = mats[0] as THREE.MeshStandardMaterial
+    expect(stdMat.transparent).toBe(false)
+    expect(stdMat.opacity).toBe(1)
+
+    const pkg = parseModelEffectPackage({
+      schemaVersion: 2,
+      name: 'v2-xray-toggle',
+      plugins: [
+        {
+          key: 'xraySlot',
+          label: '外壳透视',
+          pluginSlug: 'builtin.material-theme-xray',
+          entryFile: 'builtin:xray',
+          defaultEnabled: true,
+          config: { shellNodeNames: ['TankShell'], shellOpacity: 0.2 },
+        },
+      ],
+    })
+    const runtime = new ModelEffectRuntime(pkg, root)
+    await vi.waitFor(() =>
+      expect(runtime.pluginDiagnostics()[0]?.status).toBe('active'),
+    )
+    expect(stdMat.transparent).toBe(true)
+    expect(stdMat.opacity).toBeCloseTo(0.2)
+    const wireframe = shell.getObjectByName('effect-xray-wireframe-TankShell')
+    expect(wireframe?.visible).toBe(true)
+
+    // 关闭透视插件开关 -> 原始材质属性与线框可见性被还原
+    runtime.applyState(
+      normalizeModelEffect({
+        enabled: true,
+        effectId: 'e1',
+        layerOverrides: { xraySlot: false },
+      }),
+      undefined,
+    )
+    expect(stdMat.transparent).toBe(false)
+    expect(stdMat.opacity).toBe(1)
+    expect(wireframe?.visible).toBe(false)
+
+    // 重新开启 -> 再次应用透视材质与线框
+    runtime.applyState(
+      normalizeModelEffect({
+        enabled: true,
+        effectId: 'e1',
+        layerOverrides: { xraySlot: true },
+      }),
+      undefined,
+    )
+    expect(stdMat.transparent).toBe(true)
+    expect(stdMat.opacity).toBeCloseTo(0.2)
+    expect(wireframe?.visible).toBe(true)
+
+    runtime.dispose()
+    expect(stdMat.transparent).toBe(false)
+    expect(stdMat.opacity).toBe(1)
+    expect(
+      shell.getObjectByName('effect-xray-wireframe-TankShell'),
+    ).toBeUndefined()
   })
 })
 
@@ -689,6 +761,385 @@ describe('PluginInstanceRunner 全生命周期与上下文能力', () => {
       error: 'network-string-error',
     })
     runner4.dispose()
+  })
+})
+
+describe('锚点预设坐标、就地运行态热更新与 16:9 封面截图', () => {
+  it('computeAnchorCoordTransform 支持四个锚点预设、保留有效缩放并安全处理空/退化包围盒', () => {
+    const empty = new THREE.Group()
+    expect(computeAnchorCoordTransform(empty, 'center')).toEqual({
+      position: [0, 0, 0],
+      rotation: [0, 0, 0],
+      scale: 1,
+    })
+
+    // 含 NaN 顶点的退化包围盒回退恒等变换
+    const nanGeom = new THREE.BufferGeometry()
+    nanGeom.setAttribute(
+      'position',
+      new THREE.BufferAttribute(new Float32Array([Number.NaN, 0, 0]), 3),
+    )
+    const nanGroup = new THREE.Group()
+    nanGroup.add(new THREE.Mesh(nanGeom, new THREE.MeshBasicMaterial()))
+    expect(computeAnchorCoordTransform(nanGroup, 'top')).toEqual({
+      position: [0, 0, 0],
+      rotation: [0, 0, 0],
+      scale: 1,
+    })
+
+    const meterRoot = new THREE.Group()
+    const meterMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(2, 2, 2),
+      new THREE.MeshBasicMaterial(),
+    )
+    meterMesh.position.set(1, 1, -0.5)
+    meterRoot.add(meterMesh)
+
+    const cases: ReadonlyArray<
+      readonly [EffectAnchorPreset, readonly [number, number, number]]
+    > = [
+      ['bottom', [1, 0, -0.5]],
+      ['center', [1, 1, -0.5]],
+      ['top', [1, 2, -0.5]],
+      ['front', [1, 1, 0.8]],
+    ]
+    for (const [preset, expectedPos] of cases) {
+      expect(computeAnchorCoordTransform(meterRoot, preset, 2.5)).toEqual({
+        position: expectedPos,
+        rotation: [0, 0, 0],
+        scale: 2.5,
+      })
+    }
+
+    // 非法或缺失 currentScale 时回退 computeAutoCoordTransform 的自动缩放
+    const cmRoot = new THREE.Group()
+    const cmMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(240, 240, 240),
+      new THREE.MeshBasicMaterial(),
+    )
+    cmMesh.position.set(0, 120, 0)
+    cmRoot.add(cmMesh)
+    expect(computeAnchorCoordTransform(cmRoot, 'center').scale).toBe(100)
+    expect(computeAnchorCoordTransform(cmRoot, 'bottom', 0).scale).toBe(100)
+    expect(computeAnchorCoordTransform(cmRoot, 'top', -2).scale).toBe(100)
+    expect(computeAnchorCoordTransform(cmRoot, 'front', Number.NaN).scale).toBe(
+      100,
+    )
+  })
+
+  it('SinglePluginPreviewHost.setCoordTransform 挂载前安全空转，挂载后就地更新且不重建插件', async () => {
+    const esmSource = `
+      export default function() {
+        return {
+          mount(ctx) {
+            ctx.root.userData.mountCount = (ctx.root.userData.mountCount ?? 0) + 1;
+          },
+        };
+      }
+    `
+    stubEsmImportFromSource(esmSource)
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.resolve(new Response(esmSource, { status: 200 }))),
+    )
+
+    const host = new SinglePluginPreviewHost()
+    host.setCoordTransform({
+      position: [1, 2, 3],
+      rotation: [0, 45, 0],
+      scale: 2,
+    })
+
+    const stage = makeSampleModel()
+    await host.mount(
+      stage,
+      makeSpec({ key: 'single', runtime: 'esm', entryFile: 'entry.mjs' }),
+      {},
+    )
+    const group = stage.getObjectByName('effect-plugin-single')
+    expect(group?.userData.mountCount).toBe(1)
+
+    host.setCoordTransform({
+      position: [3, 4, 5],
+      rotation: [0, 90, 0],
+      scale: 1.75,
+    })
+    expect(group?.position.toArray()).toEqual([3, 4, 5])
+    expect(group?.rotation.y).toBeCloseTo(Math.PI / 2)
+    expect(group?.scale.x).toBe(1.75)
+    expect(group?.userData.mountCount).toBe(1)
+    host.dispose()
+  })
+
+  it('ModelEffectRuntime 与 ModelEffectHost 支持就地改坐标、热改槽位配置、切换显隐及无效定义拦截', async () => {
+    const esmSource = `
+      export default function() {
+        return {
+          mount(ctx) {
+            ctx.root.userData.mountCount = (ctx.root.userData.mountCount ?? 0) + 1;
+            ctx.root.userData.color = ctx.config.color ?? 'init';
+          },
+          applyConfig(ctx, next) {
+            ctx.root.userData.color = next.color;
+          },
+        };
+      }
+    `
+    stubEsmImportFromSource(esmSource)
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.resolve(new Response(esmSource, { status: 200 }))),
+    )
+
+    const errors: Array<string | null> = []
+    const host = new ModelEffectHost(undefined, undefined, {
+      onError: (msg) => errors.push(msg),
+    })
+    const cfg = normalizeModelEffect({ enabled: true, effectId: 'fx-inline' })
+
+    // 未挂载时安全返回 false / 空转
+    host.setCoordTransform({
+      position: [1, 1, 1],
+      rotation: [0, 0, 0],
+      scale: 2,
+    })
+    expect(host.applySlotConfig('slotA', { color: 'red' })).toBe(false)
+    expect(host.setSlotVisible('slotA', false)).toBe(false)
+
+    // 非法定义不会抛出未捕获拒绝，而是路由到 hooks.onError
+    const root = makeSampleModel()
+    await host.loadFromDefinition(root, { schemaVersion: 99 }, cfg)
+    expect(host.currentPackage()).toBeNull()
+    expect(errors.at(-1)).toContain('版本号')
+
+    // 挂载合法 v2 组合包
+    await host.loadFromDefinition(
+      root,
+      {
+        schemaVersion: 2,
+        name: 'in-place-host',
+        variables: [{ key: 'speed', label: '风速', defaultValue: 10 }],
+        plugins: [
+          {
+            key: 'slotA',
+            label: '自定义槽位',
+            pluginId: '0192f0aa-0000-7000-8000-000000000055',
+            pluginSlug: 'custom.inplace',
+            pluginVersion: '1.0.0',
+            runtime: 'esm',
+            entryFile: 'entry.mjs',
+            source: 'uploaded',
+            defaultEnabled: true,
+            baseUrl: '/files/',
+            config: { color: 'cyan' },
+          },
+        ],
+      },
+      cfg,
+    )
+    expect(errors.at(-1)).toBeNull()
+
+    await vi.waitFor(() =>
+      expect(host.currentDiagnostics()[0]?.status).toBe('active'),
+    )
+    const runtimeGroup = root.getObjectByName(
+      'model-effect-runtime-in-place-host',
+    )
+    const slotGroup = runtimeGroup?.getObjectByName('effect-plugin-slotA')
+    expect(slotGroup?.userData.mountCount).toBe(1)
+
+    // 就地更新坐标容器
+    host.setCoordTransform({
+      position: [2, 3, 4],
+      rotation: [0, 90, 0],
+      scale: 1.5,
+    })
+    expect(runtimeGroup?.position.toArray()).toEqual([2, 3, 4])
+    expect(runtimeGroup?.rotation.y).toBeCloseTo(Math.PI / 2)
+    expect(runtimeGroup?.scale.x).toBe(1.5)
+
+    // 就地热更新槽位配置，缺失槽位返回 false
+    expect(host.applySlotConfig('missing', { color: 'blue' })).toBe(false)
+    expect(host.applySlotConfig('slotA', { color: 'amber' })).toBe(true)
+    await flushMicrotasks()
+    expect(slotGroup?.userData.color).toBe('amber')
+    expect(slotGroup?.userData.mountCount).toBe(1)
+
+    // 就地切换显隐并在随后调变量滑块时保持该可见性
+    expect(host.setSlotVisible('missing', false)).toBe(false)
+    expect(host.setSlotVisible('slotA', false)).toBe(true)
+    expect(slotGroup?.visible).toBe(false)
+    expect(host.currentDiagnostics()[0]?.status).toBe('disabled')
+
+    host.setValues({ speed: 35 })
+    expect(slotGroup?.visible).toBe(false)
+
+    expect(host.setSlotVisible('slotA', true)).toBe(true)
+    expect(slotGroup?.visible).toBe(true)
+    expect(host.currentDiagnostics()[0]?.status).toBe('active')
+
+    host.dispose()
+  })
+
+  it('captureSnapshotDataUrl 支持 16:9 cover 裁剪、超体积降质/缩尺、PNG 回退及不可用兜底', () => {
+    const createTestCore = (width: number, height: number) => {
+      const container = document.createElement('div')
+      const renderer = createHeadlessRenderer()
+      renderer.domElement.width = width
+      renderer.domElement.height = height
+      return createSceneCore({ container, renderer })
+    }
+
+    // 1. 快照源宽高为 0 时直接返回 null
+    const zeroCore = createTestCore(0, 0)
+    expect(captureSnapshotDataUrl(zeroCore)).toBeNull()
+    disposeScene(zeroCore)
+
+    // 2. 宽图 (1600x600) -> 640x360 cover 居中裁剪水平两侧，零拉伸
+    const wideCore = createTestCore(1600, 600)
+    const drawCalls: unknown[][] = []
+    const toDataUrlCalls: Array<{
+      width: number
+      height: number
+      type: string
+      quality: number | undefined
+    }> = []
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(
+      () =>
+        ({
+          imageSmoothingEnabled: false,
+          imageSmoothingQuality: 'low',
+          drawImage: (...args: unknown[]) => {
+            drawCalls.push(args)
+          },
+        }) as unknown as CanvasRenderingContext2D,
+    )
+    vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockImplementation(
+      function (this: HTMLCanvasElement, type?: string, quality?: number) {
+        toDataUrlCalls.push({
+          width: this.width,
+          height: this.height,
+          type: type ?? 'image/png',
+          quality,
+        })
+        return 'data:image/webp;base64,AAA='
+      },
+    )
+
+    const wideUrl = captureSnapshotDataUrl(wideCore)
+    expect(wideUrl).toBe('data:image/webp;base64,AAA=')
+    // 1600x600 (8:3) 裁成 16:9 => sWidth = 600 * (16/9) = 1066.67, sx = (1600 - 1066.67) / 2 = 266.67
+    expect(drawCalls[1]?.slice(1)).toEqual([
+      expect.closeTo(266.67, 1),
+      0,
+      expect.closeTo(1066.67, 1),
+      600,
+      0,
+      0,
+      640,
+      360,
+    ])
+    expect(toDataUrlCalls[0]).toEqual({
+      width: 640,
+      height: 360,
+      type: 'image/webp',
+      quality: 0.86,
+    })
+    disposeScene(wideCore)
+
+    // 3. 竖图 (400x800) -> 居中裁剪垂直方向，且体积超 700 KiB 时先降 quality 再降分辨率
+    drawCalls.length = 0
+    toDataUrlCalls.length = 0
+    const tallCore = createTestCore(400, 800)
+    const oversized = `data:image/webp;base64,${'A'.repeat(700 * 1024)}`
+    vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockImplementation(
+      function (this: HTMLCanvasElement, type?: string, quality?: number) {
+        toDataUrlCalls.push({
+          width: this.width,
+          height: this.height,
+          type: type ?? 'image/png',
+          quality,
+        })
+        if (this.width <= 480) return 'data:image/webp;base64,SMALL='
+        return oversized
+      },
+    )
+    const tallUrl = captureSnapshotDataUrl(tallCore)
+    expect(tallUrl).toBe('data:image/webp;base64,SMALL=')
+    // 400x800 裁成 16:9 => sHeight = 400 / (16/9) = 225, sy = (800 - 225) / 2 = 287.5
+    expect(drawCalls[1]?.slice(1)).toEqual([0, 287.5, 400, 225, 0, 0, 640, 360])
+    expect(toDataUrlCalls.map((c) => [c.width, c.quality])).toEqual([
+      [640, 0.86],
+      [640, 0.72],
+      [640, 0.56],
+      [640, 0.4],
+      [480, 0.86],
+    ])
+    disposeScene(tallCore)
+
+    // 4. WebP 抛错或返回 data:, 时回退 image/png；支持显式宽高/PNG/质量参数
+    const pngCore = createTestCore(640, 360)
+    vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockImplementation(
+      function (this: HTMLCanvasElement, type?: string) {
+        if (type === 'image/webp') throw new Error('webp unsupported')
+        return 'data:image/png;base64,PNGDATA='
+      },
+    )
+    expect(captureSnapshotDataUrl(pngCore)).toBe(
+      'data:image/png;base64,PNGDATA=',
+    )
+
+    vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockImplementation(
+      function (this: HTMLCanvasElement, type?: string) {
+        if (type === 'image/webp') return 'data:,'
+        return 'data:image/png;base64,PNGFALLBACK='
+      },
+    )
+    expect(captureSnapshotDataUrl(pngCore)).toBe(
+      'data:image/png;base64,PNGFALLBACK=',
+    )
+    expect(
+      captureSnapshotDataUrl(pngCore, {
+        width: 320,
+        height: 180,
+        mimeType: 'image/png',
+        quality: 0.7,
+      }),
+    ).toBe('data:image/png;base64,PNGFALLBACK=')
+
+    // 5. 最小尺寸仍超 700 KiB、PNG 抛错或二次绘制异常时均返回 null
+    vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue(
+      oversized,
+    )
+    expect(captureSnapshotDataUrl(pngCore)).toBeNull()
+
+    const oversizedPng = `data:image/png;base64,${'P'.repeat(700 * 1024)}`
+    vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue(
+      oversizedPng,
+    )
+    expect(captureSnapshotDataUrl(pngCore)).toBeNull()
+
+    vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockImplementation(
+      () => {
+        throw new Error('toDataURL failed')
+      },
+    )
+    expect(
+      captureSnapshotDataUrl(pngCore, { mimeType: 'image/png' }),
+    ).toBeNull()
+
+    let drawCount = 0
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(
+      () =>
+        ({
+          drawImage: () => {
+            drawCount += 1
+            if (drawCount > 1) throw new Error('tainted')
+          },
+        }) as unknown as CanvasRenderingContext2D,
+    )
+    expect(captureSnapshotDataUrl(pngCore)).toBeNull()
+    disposeScene(pngCore)
   })
 })
 

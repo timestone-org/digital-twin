@@ -235,6 +235,7 @@ function applyPreset(id: string): void {
         v-if="effect.pattern !== 'steady'"
         :model-value="effect.periodMs / 1000"
         :range="PERIOD_RANGE"
+        :steppers="false"
         label="变化周期"
         aria-label="效果变化周期"
         hint="一次完整变化的时长；越大越舒缓（0.6–10 秒）"
@@ -243,8 +244,8 @@ function applyPreset(id: string): void {
         @update:model-value="writePeriod"
       />
       <p class="text-xs text-text-disabled">
-        常态外观 → 状态染色 →
-        状态效果；效果只在触发时叠加，不影响点击和模型动画。
+        部件状态优先级：常态外观 → 状态染色 →
+        状态效果；若同时启用了模型特效材质或外壳透视，部件效果仅在触发时叠加，不影响点击和模型动画。
       </p>
     </template>
     <p v-else-if="effect" class="text-xs text-text-disabled">

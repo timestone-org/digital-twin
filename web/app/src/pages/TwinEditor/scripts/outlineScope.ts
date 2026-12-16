@@ -1,6 +1,7 @@
 /** @fileoverview 大纲类别与配置状态筛选，保留原始行号和绑定身份。 */
 import type { BindingPayload } from '@dt/contracts'
 import {
+  TWIN_MODEL_EFFECT_BINDING_KEY,
   twinRowsOfEntity,
   twinBindingRows,
   type TwinConfig,
@@ -32,12 +33,16 @@ export function scopeOutline(
   bindings: readonly BindingPayload[],
   kind: OutlineKind,
   status: OutlineStatus,
+  flaggedIds?: ReadonlySet<string>,
 ): TwinOutlineView {
   const bound = new Set(
     bindings.filter(bindingConfigured).map((binding) => binding.fieldKey),
   )
   const missing = twinBindingRows(config).filter(
     (row) => !bound.has(row.fieldKey),
+  )
+  const hasUnboundModelEffect = missing.some(
+    (item) => item.slotKey === TWIN_MODEL_EFFECT_BINDING_KEY,
   )
   const keep = (row: TwinOutlineRowView): boolean => {
     if (status === 'all') return true
@@ -63,13 +68,24 @@ export function scopeOutline(
       }
     })
     .filter((section) => status === 'all' || section.hitCount > 0)
+  const scene =
+    kind === 'all' || kind === 'scene'
+      ? view.scene.filter((item) => {
+          if (status === 'all') return true
+          if (status === 'unbound') {
+            return item.entry.key === 'model' && hasUnboundModelEffect
+          }
+          if (item.entry.key === 'model')
+            return flaggedIds?.has('model') === true
+          if (item.entry.key === 'roam')
+            return flaggedIds?.has('roamTour') === true
+          return false
+        })
+      : []
   return {
     ...view,
     active: view.active || status !== 'all',
     sections,
-    scene:
-      (kind === 'all' || kind === 'scene') && status === 'all'
-        ? view.scene
-        : [],
+    scene,
   }
 }

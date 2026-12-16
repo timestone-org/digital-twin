@@ -42,6 +42,7 @@ import { distanceContextOf, distanceResolver } from './distanceContext'
 import { createFrameClock } from './frameClock'
 import { resolveTwinModelUrl } from './host'
 import { ModelEffectHost } from './modelEffects/effectHost'
+import type { EffectPluginDiagnostic } from './modelEffects/pluginTypes'
 import { createGltfSource, loadTwinModel, type GltfSource } from './modelLoader'
 import {
   EMPTY_NODE_INDEX,
@@ -137,6 +138,12 @@ export interface EditorSceneCallbacks {
   entityTransformEnd: () => void
   /** 选中部件后按住 Shift 点选或框选拿到的模型节点名；一个都没命中时不来。 */
   marqueeNodes: (names: readonly string[]) => void
+  /** 模型特效加载或解析失败时的错误文案（恢复正常时传 null）。 */
+  modelEffectError?: (message: string | null) => void
+  /** 模型特效各插件图层的运行状态与熔断诊断。 */
+  modelEffectDiagnostics?: (
+    diagnostics: readonly EffectPluginDiagnostic[],
+  ) => void
 }
 
 export interface EditorSceneOptions {
@@ -244,7 +251,7 @@ export class EditorScene {
   private liveValues: SceneLayerValues = EMPTY_LAYER_VALUES
   private liveModelEffectValues: TwinModelEffectValues | undefined = undefined
   private effectSimulation: Readonly<Record<string, number>> = {}
-  private readonly modelEffects = new ModelEffectHost()
+  private readonly modelEffects: ModelEffectHost
   private core: SceneCore | null = null
   private layers: SceneLayers | null = null
   private picks: PickTargets | null = null
@@ -283,6 +290,11 @@ export class EditorScene {
     this.on = options.on
     this.config = options.config
     this.gltfSource = options.gltfSource ?? createGltfSource()
+    this.modelEffects = new ModelEffectHost(undefined, undefined, {
+      onError: (message) => this.on.modelEffectError?.(message),
+      onDiagnosticsChange: (diagnostics) =>
+        this.on.modelEffectDiagnostics?.(diagnostics),
+    })
     this.mount(options.createRenderer ?? createWebGLRenderer)
   }
 
@@ -356,6 +368,12 @@ export class EditorScene {
     this.modelEffects.setValues(this.liveModelEffectValues, {
       varOverrides: overrides,
     })
+  }
+
+  /** 手动重试加载当前模型特效包（清除缓存后重新拉取并装配）。 */
+  retryModelEffect(): void {
+    this.modelEffects.clear()
+    this.syncModelEffects()
   }
 
   /**
@@ -649,6 +667,23 @@ export class EditorScene {
     this.layers?.parts.applyAppearance()
     this.picks?.build(this.config)
     this.applyIsolation()
+    this.syncModelEffects()
+    syncPedestalDisc(
+      this.core,
+      this.layers?.root.visible ? this.layers.effects.pedestalDisc() : null,
+    )
+    this.applySelectionHighlight()
+  }
+
+  /** 同步整机模型特效；单部件隔离预览时自动暂停整机特效以免遮挡孤立部件。 */
+  private syncModelEffects(): void {
+    const isolated =
+      this.isolatedPartId !== null &&
+      this.config.parts.some((part) => part.id === this.isolatedPartId)
+    if (isolated) {
+      this.modelEffects.clear()
+      return
+    }
     this.modelEffects.sync(
       this.modelObject,
       this.config.model.asset,
@@ -656,11 +691,6 @@ export class EditorScene {
       this.liveModelEffectValues,
       { varOverrides: this.effectSimulation },
     )
-    syncPedestalDisc(
-      this.core,
-      this.layers?.root.visible ? this.layers.effects.pedestalDisc() : null,
-    )
-    this.applySelectionHighlight()
   }
 
   /** 把配置里的摆放落到模型上，并按新体量重算覆盖层与网格的尺寸。 */

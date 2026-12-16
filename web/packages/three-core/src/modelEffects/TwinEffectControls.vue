@@ -1,9 +1,10 @@
 <script setup lang="ts">
 /**
- * @fileoverview 运行态场景控制坞里的轻量模型特效快捷面板：切换材质主题、X-Ray 透视与特效图层。
+ * @fileoverview 运行态场景控制坞里的轻量模型特效快捷面板：切换材质主题、外壳透视与特效图层，
+ * 支持安全区避让、内部滚动、点击外部/Esc 收起及一键恢复自动控制。
  */
-import { DtButton, DtSwitch } from '@dt/ui'
-import { ref } from 'vue'
+import { DtButton, DtIcon, DtSwitch } from '@dt/ui'
+import { onBeforeUnmount, onMounted, ref } from 'vue'
 
 import type { ModelEffectDockController } from './useModelEffect'
 
@@ -13,11 +14,34 @@ defineProps<{
 }>()
 
 const open = ref(false)
+const rootEl = ref<HTMLElement | null>(null)
+
+function onDocumentPointerDown(event: PointerEvent): void {
+  if (!open.value) return
+  const host = rootEl.value
+  if (host === null || !(event.target instanceof Node)) return
+  if (!host.contains(event.target)) open.value = false
+}
+
+function onDocumentKeydown(event: KeyboardEvent): void {
+  if (open.value && event.key === 'Escape') open.value = false
+}
+
+onMounted(() => {
+  document.addEventListener('pointerdown', onDocumentPointerDown)
+  document.addEventListener('keydown', onDocumentKeydown)
+})
+
+onBeforeUnmount(() => {
+  document.removeEventListener('pointerdown', onDocumentPointerDown)
+  document.removeEventListener('keydown', onDocumentKeydown)
+})
 </script>
 
 <template>
   <div
     v-if="controller.visible.value"
+    ref="rootEl"
     class="twin-effect-ctl"
     :class="{ 'twin-effect-ctl--inline': inline }"
   >
@@ -27,6 +51,19 @@ const open = ref(false)
       role="region"
       aria-label="模型特效控制"
     >
+      <div class="twin-effect-ctl__header">
+        <span class="twin-effect-ctl__title">模型特效控制</span>
+        <DtButton
+          v-if="controller.hasManualOverride.value"
+          size="sm"
+          variant="ghost"
+          data-test="reset-model-effects"
+          @click="controller.resetOverrides()"
+        >
+          恢复自动
+        </DtButton>
+      </div>
+
       <div
         v-if="controller.activeScenario.value !== null"
         class="twin-effect-ctl__scenario"
@@ -40,7 +77,7 @@ const open = ref(false)
           <span class="twin-effect-ctl__scenario-name">
             {{ controller.activeScenario.value.label }}
           </span>
-          <span class="twin-effect-ctl__scenario-tag">自动场景</span>
+          <span class="twin-effect-ctl__scenario-tag">自动工况</span>
         </div>
         <p
           v-if="controller.activeScenario.value.description"
@@ -77,7 +114,7 @@ const open = ref(false)
       <div v-if="controller.hasXray.value" class="twin-effect-ctl__group">
         <DtSwitch
           :model-value="controller.xray.value"
-          label="透视外壳（X-Ray）"
+          label="外壳透视（X-Ray）"
           size="sm"
           @update:model-value="controller.toggleXray()"
         />
@@ -89,14 +126,27 @@ const open = ref(false)
       >
         <span class="twin-effect-ctl__title">特效图层</span>
         <div class="twin-effect-ctl__layers">
-          <DtSwitch
+          <div
             v-for="layer in controller.layers.value"
             :key="layer.key"
-            :model-value="layer.enabled"
-            :label="layer.label"
-            size="sm"
-            @update:model-value="controller.toggleLayer(layer.key)"
-          />
+            class="twin-effect-ctl__layer-row"
+            :title="layer.status === 'error' ? layer.error : undefined"
+          >
+            <DtSwitch
+              :model-value="layer.status === 'error' ? false : layer.enabled"
+              :label="layer.label"
+              :disabled="layer.status === 'error'"
+              size="sm"
+              @update:model-value="controller.toggleLayer(layer.key)"
+            />
+            <span
+              v-if="layer.status === 'error'"
+              class="twin-effect-ctl__err"
+              data-test="layer-error-badge"
+            >
+              异常
+            </span>
+          </div>
         </div>
       </div>
     </div>
@@ -106,8 +156,9 @@ const open = ref(false)
       size="sm"
       icon="sparkles"
       :pressed="open"
+      :aria-expanded="open"
       data-test="toggle-model-effects"
-      :title="open ? undefined : '切换模型特效主题、透视和图层'"
+      :title="open ? '收起模型特效控制' : '切换模型特效主题、透视和图层'"
       @click="open = !open"
     >
       <span
@@ -116,7 +167,14 @@ const open = ref(false)
         aria-hidden="true"
         :style="{ background: controller.activeScenario.value.color }"
       />
-      {{ controller.activeScenario.value?.label ?? '模型特效' }}
+      <span class="twin-effect-ctl__trigger-text">
+        {{ controller.activeScenario.value?.label ?? '模型特效' }}
+      </span>
+      <DtIcon
+        class="twin-effect-ctl__chevron"
+        :name="open ? 'chevron-up' : 'chevron-down'"
+        :size="14"
+      />
     </DtButton>
   </div>
 </template>
@@ -125,7 +183,10 @@ const open = ref(false)
 .twin-effect-ctl {
   position: absolute;
   right: 12px;
-  bottom: 12px;
+  bottom: max(
+    var(--twin-bottom-inset, 12px),
+    var(--twin-public-bottom-inset, 12px)
+  );
   z-index: 3;
   display: inline-flex;
   align-items: center;
@@ -145,13 +206,25 @@ const open = ref(false)
     display: flex;
     flex-direction: column;
     gap: 10px;
-    width: 15.5rem;
+    width: 16rem;
+    max-height: min(65vh, 24rem);
+    max-height: min(65cqh, 24rem);
+    overflow-y: auto;
     padding: 12px;
     border: 1px solid var(--border-default);
     border-radius: var(--radius-lg);
     background: var(--surface-overlay);
     box-shadow: var(--fx-shadow-modal);
     backdrop-filter: blur(12px);
+  }
+
+  &__header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding-bottom: 6px;
+    border-bottom: 1px solid var(--border-subtle);
   }
 
   &__scenario {
@@ -170,20 +243,20 @@ const open = ref(false)
 
   &__scenario-name {
     color: var(--text-primary);
-    font-size: var(--font-size-caption);
+    font-size: var(--font-size-body);
     font-weight: 600;
   }
 
   &__scenario-tag {
     margin-left: auto;
     color: var(--text-secondary);
-    font-size: 11px;
+    font-size: var(--font-size-compact);
   }
 
   &__scenario-desc {
     margin: 0;
     color: var(--text-secondary);
-    font-size: 11px;
+    font-size: var(--font-size-compact);
     line-height: 1.4;
   }
 
@@ -204,7 +277,7 @@ const open = ref(false)
 
   &__title {
     color: var(--text-secondary);
-    font-size: var(--font-size-caption);
+    font-size: var(--font-size-compact);
     font-weight: 600;
   }
 
@@ -226,6 +299,63 @@ const open = ref(false)
     display: flex;
     flex-direction: column;
     gap: 6px;
+  }
+
+  &__layer-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  &__err {
+    flex-shrink: 0;
+    padding: 1px 6px;
+    border: 1px solid var(--state-danger);
+    border-radius: var(--radius-pill);
+    color: var(--state-danger-on-surface);
+    font-size: var(--font-size-compact);
+  }
+
+  &__chevron {
+    margin-left: 2px;
+    opacity: 0.8;
+  }
+}
+
+@container (max-width: 520px) {
+  .twin-effect-ctl {
+    &__panel {
+      width: min(15rem, calc(100cqw - 24px));
+    }
+
+    &__trigger-text {
+      display: none;
+    }
+  }
+}
+
+@container (min-width: 2400px) {
+  .twin-effect-ctl {
+    right: 24px;
+    bottom: max(
+      var(--twin-bottom-inset, 24px),
+      var(--twin-public-bottom-inset, 24px)
+    );
+
+    &__panel {
+      width: 22rem;
+      padding: 16px;
+      gap: 14px;
+    }
+
+    &__title,
+    &__scenario-name,
+    &__scenario-tag,
+    &__scenario-desc,
+    &__err {
+      font-size: var(--font-size-section);
+    }
   }
 }
 </style>

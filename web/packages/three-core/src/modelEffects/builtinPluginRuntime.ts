@@ -98,6 +98,7 @@ function normalizeXrayConfig(
 
 interface MountedHandle {
   update(frame: EffectFrameState): void
+  setVisible?(visible: boolean): void
   dispose(): void
 }
 
@@ -166,12 +167,14 @@ function mountLayerTarget(
 function mountXrayTarget(
   ctx: EffectPluginContext,
   config: Readonly<Record<string, unknown>>,
+  visible: boolean,
 ): MountedHandle {
   const spec = parseEffectXraySpec(normalizeXrayConfig(config, ctx.modelRoot))
   const ctrl = new ModelThemeController(ctx.modelRoot, [], spec)
-  ctrl.setXray(true)
+  ctrl.setXray(visible)
   return {
     update: () => undefined,
+    setVisible: (nextVisible: boolean) => ctrl.setXray(nextVisible),
     dispose: () => ctrl.dispose(),
   }
 }
@@ -182,6 +185,7 @@ export function createBuiltinPluginInstance(
   baseDefaults: Readonly<Record<string, unknown>> = {},
 ): EffectPluginRuntimeInstance {
   let handle: MountedHandle | null = null
+  let visible = true
 
   const rebuild = (
     ctx: EffectPluginContext,
@@ -192,13 +196,17 @@ export function createBuiltinPluginInstance(
     const merged: Record<string, unknown> = { ...baseDefaults, ...nextConfig }
     handle =
       target === 'xray'
-        ? mountXrayTarget(ctx, merged)
+        ? mountXrayTarget(ctx, merged, visible)
         : mountLayerTarget(target, ctx, merged)
   }
 
   return {
     mount: (ctx) => rebuild(ctx, ctx.config),
     applyConfig: (ctx, nextConfig) => rebuild(ctx, nextConfig),
+    setVisible: (nextVisible) => {
+      visible = nextVisible
+      handle?.setVisible?.(nextVisible)
+    },
     update: (_ctx, frame) => handle?.update(frame),
     dispose: () => {
       handle?.dispose()

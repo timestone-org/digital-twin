@@ -43,6 +43,10 @@ function previewConfig(
             lightColumn: { ...effects.lightColumn, enabled: false },
           }
         : effects,
+      // ⚠ 单部件隔离预览时自动暂停整机模型特效，避免整机特效遮挡当前被隔离的部件
+      effect: isolated
+        ? { ...config.model.effect, enabled: false }
+        : config.model.effect,
     },
     parts,
     anchors: isolated ? [] : config.anchors,

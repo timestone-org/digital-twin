@@ -54,6 +54,8 @@ export interface SceneToolsOptions {
   title: () => string
   /** 手动定位，交给宿主接管正在运行的镜头。 */
   focusBox: (core: SceneCore, box: Box3) => void
+  /** 运行态补充图例条目（如模型特效工况与主题配色）。 */
+  extraLegend?: () => readonly TwinLegendEntry[]
 }
 
 export interface SceneTools {
@@ -88,10 +90,14 @@ export interface SceneTools {
 
 type Point = [number, number, number]
 
-/** 场景里的颜色语义：能流的种类色，加上部件染色的档位色。 */
+/** 场景里的颜色语义：能流、部件染色与运行态模型特效图例。 */
 function legendOf(options: SceneToolsOptions): TwinLegendEntry[] {
   const config = options.config()
-  return collectSceneLegend(config.flows, config.parts)
+  return collectSceneLegend(
+    config.flows,
+    config.parts,
+    options.extraLegend?.() ?? [],
+  )
 }
 
 /** 剖切的状态与重算。 */

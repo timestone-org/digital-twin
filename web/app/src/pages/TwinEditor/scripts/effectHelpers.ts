@@ -35,10 +35,17 @@ export function syncEffectVariableControls(
   const byKey = new Map(existing.map((item) => [item.key, item]))
   return manifestVars.map((spec) => {
     const kept = byKey.get(spec.key)
-    if (kept !== undefined) return kept
+    const meta = {
+      label: spec.label.trim(),
+      unit: spec.unit.trim(),
+      min: spec.min,
+      max: spec.max,
+    }
+    if (kept !== undefined) return { ...kept, ...meta }
     const def = defaultScalarOf(spec)
     return {
       key: spec.key,
+      ...meta,
       mode: 'default',
       staticValue: def,
       scale: 1,

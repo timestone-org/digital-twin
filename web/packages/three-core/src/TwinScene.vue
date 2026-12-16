@@ -60,6 +60,8 @@ const props = defineProps<{
   showSceneTools?: boolean | SceneToolsLayout
   sceneTitle?: string
   showStructureTree?: boolean
+  showEffectControls?: boolean | undefined
+  effectSimulation?: Readonly<Record<string, number>> | undefined
   navigationMode?: TwinNavigationMode
 }>()
 
@@ -139,6 +141,8 @@ const modelEffects = useModelEffect({
   asset: () => props.config.model.asset,
   config: () => props.config.model.effect,
   values: () => props.values?.modelEffects,
+  simulation: () => props.effectSimulation,
+  showControlsOverride: () => props.showEffectControls,
 })
 
 const roam = useRoamTour({
@@ -168,6 +172,7 @@ const tools = useSceneTools({
   nodeIndex: () => model.index(),
   title: () => props.sceneTitle ?? '',
   focusBox,
+  extraLegend: () => modelEffects.legendEntries.value,
 })
 provide(SCENE_TOOLS_KEY, tools)
 
@@ -433,8 +438,9 @@ watch(
   (values) => animations?.apply(props.config.model.animations, values),
 )
 watch(
-  () => props.values?.modelEffects,
+  () => [props.values?.modelEffects, props.effectSimulation],
   () => modelEffects.sync(),
+  { deep: true },
 )
 </script>
 
@@ -493,5 +499,6 @@ watch(
   width: 100%;
   height: 100%;
   overflow: hidden;
+  container-type: size;
 }
 </style>

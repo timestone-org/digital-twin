@@ -140,6 +140,10 @@ export const TWIN_ISSUE_LABELS: Readonly<
   'tint-no-stops': '染色没档位',
   'tint-empty-range': '档位区间为空',
   'panel-empty-range': '图形量程为空',
+  'model-effect-missing-id': '未选特效方案',
+  'model-effect-orphan': '无模型残留特效',
+  'model-effect-orphan-vars': '特效变量残留',
+  'model-effect-duplicate-var': '特效变量重复',
 }
 
 /** 一行渲染所需的、与实体种类无关的那几个值。 */
@@ -352,6 +356,7 @@ export function twinIssueSelection(
   issue: TwinConfigIssue,
 ): TwinSelection | null {
   const head = /^[a-zA-Z]+/.exec(issue.path)?.[0] ?? ''
+  if (head === 'model') return TWIN_SELECT_MODEL
   if (head === 'viewpoints') return TWIN_SELECT_VIEWPOINTS
   if (head === 'roamTour') return TWIN_SELECT_ROAM
   if (!isEntityKind(head)) return null

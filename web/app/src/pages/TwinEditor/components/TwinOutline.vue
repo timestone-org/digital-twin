@@ -98,6 +98,7 @@ const view = computed(() =>
     props.bindings,
     props.kind,
     props.status,
+    props.flaggedIds,
   ),
 )
 
