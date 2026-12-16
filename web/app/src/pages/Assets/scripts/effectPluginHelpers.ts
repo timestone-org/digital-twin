@@ -10,6 +10,7 @@ import type {
   EffectPluginRuntime,
   EffectPluginStatus,
   EffectPluginVersion,
+  ModelEffect,
   ModelEffectVariable,
 } from '@dt/contracts'
 import type { EffectPluginInstanceSpec } from '@dt/three-core'
@@ -228,4 +229,21 @@ export function buildV2DefinitionFromPlugin(params: {
       },
     ],
   }
+}
+
+export interface ModelEffectSlotSummary {
+  key: string
+  label: string
+  defaultEnabled: boolean
+}
+
+/** 提取模型特效方案的人类可读图层/插件槽位摘要（不暴露内部 slug@version）。 */
+export function buildModelEffectSlotSummaries(
+  effect: ModelEffect,
+): readonly ModelEffectSlotSummary[] {
+  return effect.manifest.layers.map((layer) => ({
+    key: layer.key,
+    label: layer.label.trim() || '特效图层',
+    defaultEnabled: layer.defaultEnabled,
+  }))
 }

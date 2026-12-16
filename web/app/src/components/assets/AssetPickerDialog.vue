@@ -17,6 +17,7 @@ import {
   DtNotice,
   DtPageState,
   DtSpinner,
+  DtTag,
 } from '@dt/ui'
 import { getActivePinia } from 'pinia'
 import { computed, onUnmounted, ref, watch } from 'vue'
@@ -268,6 +269,14 @@ watch(
             <span class="dt-assets__name" :title="asset.name">{{
               asset.name
             }}</span>
+            <DtTag
+              v-if="asset.kind === 'model' && (asset.effectCount ?? 0) > 0"
+              size="sm"
+              intent="info"
+              class="shrink-0"
+            >
+              含 {{ asset.effectCount }} 套特效
+            </DtTag>
             <span class="dt-assets__meta">
               {{ formatSize(asset.sizeBytes) }} ·
               {{ formatDay(asset.createdAt) }}

@@ -45,6 +45,8 @@ const emit = defineEmits<{
   remove: []
   recompress: []
   replaced: [asset: Asset]
+  createEffect: []
+  editEffect: [effect: ModelEffect]
 }>()
 
 const draft = ref('')
@@ -118,7 +120,7 @@ watch(
         <AssetPreviewStage :asset="asset" :preview-effect="previewEffect" />
         <section class="dt-asset-detail__info">
           <header class="flex flex-wrap items-center gap-2">
-            <h2 class="m-0 mr-auto text-base font-semibold">文件信息</h2>
+            <h3 class="m-0 mr-auto text-base font-semibold">文件信息</h3>
             <DtTag>{{ kindLabel }}</DtTag>
             <DtTag mono>{{ assetFormat(asset) }}</DtTag>
           </header>
@@ -167,6 +169,8 @@ watch(
         :can-manage="canManage"
         :preview-id="previewEffect?.id ?? null"
         @preview="previewEffect = $event"
+        @create-effect="emit('createEffect')"
+        @edit-effect="emit('editEffect', $event)"
       />
       <AssetReplaceUpload
         v-if="canManage && asset.kind === 'model'"

@@ -1,0 +1,209 @@
+/**
+ * @fileoverview 素材库模型特效徽章与 v2 大屏交互扩展（透视、工况预设、相机视角）单元测试。
+ */
+import type { EffectPlugin } from '@dt/contracts'
+import { DtButton } from '@dt/ui'
+import { mount } from '@vue/test-utils'
+import { describe, expect, it, vi } from 'vitest'
+import { ref } from 'vue'
+
+import type { Asset } from '@/api/assets'
+import AssetGalleryCard from '@/pages/Assets/components/AssetGalleryCard.vue'
+import ModelEffectExtrasPanel from '@/pages/Assets/components/ModelEffectExtrasPanel.vue'
+import {
+  buildV2Definition,
+  defaultCoordTransform,
+  defaultSchemeExtras,
+  parseV2Draft,
+  type DraftSchemeExtras,
+} from '@/pages/Assets/scripts/modelEffectComposer'
+import { createModelWorkspaceExtras } from '@/pages/Assets/scripts/modelEffectExtras'
+
+const MODEL_ASSET: Asset = {
+  id: '0192f0aa-0000-7000-8000-000000000001',
+  ref: 'asset:0192f0aa-0000-7000-8000-000000000001',
+  kind: 'model',
+  name: '冷机.glb',
+  contentType: 'model/gltf-binary',
+  sizeBytes: 2048,
+  checksum: 'abc',
+  createdAt: '2026-12-16T00:00:00Z',
+  createdBy: 'admin',
+  variants: [],
+  effectCount: 2,
+}
+
+describe('素材徽章与 v2 扩展配置往返', () => {
+  it('AssetGalleryCard 仅为含特效的三维模型渲染「含 N 套特效」徽章', () => {
+    const modelWrap = mount(AssetGalleryCard, { props: { asset: MODEL_ASSET } })
+    expect(modelWrap.text()).toContain('含 2 套特效')
+    const imgWrap = mount(AssetGalleryCard, {
+      props: { asset: { ...MODEL_ASSET, kind: 'image', effectCount: 0 } },
+    })
+    expect(imgWrap.text()).not.toContain('套特效')
+  })
+
+  it('parseV2Draft 与 buildV2Definition 完整保留外壳透视、工况预设、推荐视角与主题', () => {
+    const plugin: EffectPlugin = {
+      id: 'p1',
+      slug: 'builtin.airflow',
+      name: '气流粒子',
+      description: '',
+      category: 'fluid',
+      runtime: 'declarative',
+      source: 'builtin',
+      status: 'published',
+      latestVersion: '1.0.0',
+      thumbnailUrl: '',
+      tags: [],
+      referenceCount: 0,
+      createdAt: '',
+      updatedAt: '',
+      createdBy: '',
+      latestManifest: {
+        variables: [],
+        configSchema: { groups: [], fields: [] },
+      },
+    }
+    const extras = {
+      ...defaultSchemeExtras(),
+      xray: {
+        enabled: true,
+        shellNodeNames: ['Shell_Body'],
+        shellOpacity: 0.2,
+        wireframeColor: '#00f0ff',
+        wireframeOpacity: 0.45,
+      },
+      scenarios: [
+        {
+          key: 'high_load',
+          label: '满载工况',
+          color: '#00e5ff',
+          description: '',
+          presetValues: { fanFrequency: 50 },
+        },
+      ],
+      cameraPresets: [
+        {
+          key: 'front',
+          label: '正视',
+          position: [0, 3, 8] as [number, number, number],
+          target: [0, 1, 0] as [number, number, number],
+          fov: 42,
+        },
+      ],
+      themes: [{ key: 'cyber', label: '赛博蓝', swatch: '#00d2ff' }],
+    }
+    const defn = buildV2Definition({
+      name: '完整方案',
+      description: '含扩展',
+      coordTransform: defaultCoordTransform(),
+      slots: [
+        {
+          key: 'air',
+          label: '气流粒子',
+          pluginId: 'p1',
+          pluginSlug: 'builtin.airflow',
+          pluginVersion: '1.0.0',
+          defaultEnabled: true,
+          config: {},
+        },
+      ],
+      catalogBySlug: new Map([['builtin.airflow', plugin]]),
+      extras,
+    })
+    const parsed = parseV2Draft(defn)
+    expect(parsed.extras.xray.enabled).toBe(true)
+    expect(parsed.extras.xray.shellNodeNames).toEqual(['Shell_Body'])
+    expect(parsed.extras.scenarios[0]?.label).toBe('满载工况')
+    expect(parsed.extras.cameraPresets[0]?.label).toBe('正视')
+    expect(parsed.extras.themes).toHaveLength(1)
+  })
+
+  it('ModelEffectExtrasPanel 支持切换外壳透视、存当前模拟值为工况与记录视角', async () => {
+    const emitted: ReturnType<typeof defaultSchemeExtras>[] = []
+    const captureSpy = vi.fn()
+    const wrapper = mount(ModelEffectExtrasPanel, {
+      props: {
+        modelValue: defaultSchemeExtras(),
+        nodeNames: ['Cabinet_Shell'],
+        simVars: { fanFrequency: 45 },
+        'onUpdate:modelValue': (next: DraftSchemeExtras) => emitted.push(next),
+        onCaptureCamera: captureSpy,
+      },
+    })
+    await wrapper.get('summary').trigger('click')
+    await wrapper.get('button[role="switch"]').trigger('click')
+    expect(emitted.at(-1)?.xray.enabled).toBe(true)
+
+    const addScenarioBtn = wrapper
+      .findAllComponents(DtButton)
+      .find((b) => b.text().includes('存当前模拟值为工况'))
+    await addScenarioBtn?.trigger('click')
+    expect(emitted.at(-1)?.scenarios).toHaveLength(1)
+    expect(emitted.at(-1)?.scenarios[0]?.presetValues).toEqual({
+      fanFrequency: 45,
+    })
+
+    const captureBtn = wrapper
+      .findAllComponents(DtButton)
+      .find((b) => b.text().includes('记录当前视角'))
+    await captureBtn?.trigger('click')
+    expect(captureSpy).toHaveBeenCalledOnce()
+  })
+
+  it('createModelWorkspaceExtras 处理外壳透视变更、工况应用与相机视角采集预览', () => {
+    const extras = ref<DraftSchemeExtras>(defaultSchemeExtras())
+    const simVars = ref<Record<string, number>>({ fanFrequency: 20 })
+    const onXrayChange = vi.fn()
+    const applyCameraPreset = vi.fn()
+    const ctrl = createModelWorkspaceExtras({
+      extras,
+      simVars,
+      getStage: () => ({
+        getCameraSnapshot: () => ({
+          position: [1, 2, 3],
+          target: [0, 0, 0],
+          fov: 45,
+        }),
+        applyCameraPreset,
+      }),
+      onXrayChange,
+    })
+
+    ctrl.updateExtras({
+      ...extras.value,
+      xray: {
+        ...extras.value.xray,
+        enabled: true,
+        shellNodeNames: ['Hull'],
+        shellOpacity: 0.2,
+      },
+      scenarios: [
+        {
+          key: 'high',
+          label: '高载',
+          color: '#00e5ff',
+          description: '',
+          presetValues: { fanFrequency: 55 },
+        },
+      ],
+    })
+    expect(onXrayChange).toHaveBeenCalledOnce()
+    expect(ctrl.simPresets.value[0]?.variableValues).toEqual({
+      fanFrequency: 55,
+    })
+
+    const firstSim = ctrl.simPresets.value[0]
+    expect(firstSim).toBeDefined()
+    if (firstSim !== undefined) ctrl.applyScenarioPreset(firstSim)
+    expect(simVars.value.fanFrequency).toBe(55)
+
+    ctrl.captureCameraPreset()
+    expect(extras.value.cameraPresets).toHaveLength(1)
+    const firstCam = extras.value.cameraPresets[0]
+    expect(firstCam).toBeDefined()
+    if (firstCam !== undefined) ctrl.previewCameraPreset(firstCam)
+    expect(applyCameraPreset).toHaveBeenCalledOnce()
+  })
+})

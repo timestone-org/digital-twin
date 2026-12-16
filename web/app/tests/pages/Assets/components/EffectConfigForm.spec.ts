@@ -55,7 +55,7 @@ describe('EffectConfigForm', () => {
     const emptyWrapper = mount(EffectConfigForm, {
       props: { schema: undefined, modelValue: {} },
     })
-    expect(emptyWrapper.text()).toContain('该插件无需额外配置参数。')
+    expect(emptyWrapper.text()).toContain('该特效无需额外配置参数。')
 
     const hiddenSchema: EffectPluginConfigSchema = {
       groups: [{ key: 'g1', label: '隐藏组', description: '说明' }],
@@ -72,7 +72,7 @@ describe('EffectConfigForm', () => {
     const hiddenWrapper = mount(EffectConfigForm, {
       props: { schema: hiddenSchema, modelValue: { enabled: false } },
     })
-    expect(hiddenWrapper.text()).toContain('该插件无需额外配置参数。')
+    expect(hiddenWrapper.text()).toContain('该特效无需额外配置参数。')
   })
 
   it('按分组渲染标题、说明、其他参数及无分组默认标题，并合并更新配置', () => {
@@ -128,8 +128,8 @@ describe('EffectConfigForm', () => {
 
     const varSelect = wrapper.findComponent(DtSelect)
     expect(varSelect.props('options')).toEqual([
-      { value: 'level', label: '液位（level · %）' },
-      { value: 'alarm', label: '告警（alarm）' },
+      { value: 'level', label: '液位（%）' },
+      { value: 'alarm', label: '告警' },
     ])
 
     const items = wrapper.findAllComponents(EffectConfigFieldItem)
@@ -184,7 +184,8 @@ describe('EffectConfigFieldItem', () => {
       },
     })
     const numInput = numW.findComponent(DtNumberInput)
-    expect(numInput.props('label')).toBe('风速（m/s）')
+    expect(numInput.props('label')).toBe('风速')
+    expect(numInput.props('unit')).toBe('m/s')
     expect(numInput.props('modelValue')).toBe(3.5)
     numInput.vm.$emit('update:modelValue', 8)
     numInput.vm.$emit('update:modelValue', undefined)
@@ -337,6 +338,13 @@ describe('EffectConfigFieldItem', () => {
       ['Fan_A', 'Custom_Node'],
     ])
 
+    // 点击已选标签右侧关闭按钮可移除任意已选节点（含自定义节点）
+    await wrapper.setProps({ modelValue: ['Fan_A', 'Custom_Node'] })
+    await wrapper
+      .get('button[aria-label="移除节点 Custom_Node"]')
+      .trigger('click')
+    expect(wrapper.emitted('update:modelValue')?.at(-1)).toEqual([['Fan_A']])
+
     // 非数组初值安全回退为空数组
     const emptyListW = mount(EffectConfigFieldItem, {
       props: { ...baseProps, field, modelValue: null },
@@ -485,8 +493,21 @@ describe('EffectSpatialField', () => {
       },
     })
     expect(wrapper.text()).toContain('轨迹（3 点）')
+    const firstInputEl = wrapper.findAll('input')[0]?.element
     const inputs = wrapper.findAllComponents(DtNumberInput)
     inputs[0]?.vm.$emit('update:modelValue', 1.5)
+    await wrapper.setProps({
+      modelValue: [
+        [1.5, 1, 2],
+        [2, 1, 2],
+        [4, 1, 2],
+      ],
+    })
+    // 编辑坐标值后节点行不重新挂载，键盘焦点不丢失
+    expect(wrapper.findAll('input')[0]?.element).toBe(firstInputEl)
+    await wrapper.setProps({
+      modelValue: [[0, 1, 2], [2, 1, 2], [4, 1, 2], 'bad'],
+    })
     inputs[1]?.vm.$emit('update:modelValue', 2.5)
     inputs[2]?.vm.$emit('update:modelValue', undefined)
     expect(wrapper.emitted('update:modelValue')).toEqual([

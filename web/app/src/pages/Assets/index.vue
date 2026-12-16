@@ -10,9 +10,10 @@ import {
   DtNotice,
   DtPagination,
   DtSegmented,
+  DtSpinner,
   DtTag,
 } from '@dt/ui'
-import { ref } from 'vue'
+import { defineAsyncComponent, ref } from 'vue'
 
 import { AppShell } from '@/components/layout'
 import { useViewMode } from '@/composables/useViewMode'
@@ -26,6 +27,11 @@ import AssetUploadDialog from './components/AssetUploadDialog.vue'
 import EffectPluginCatalog from './components/EffectPluginCatalog.vue'
 import { EFFECT_PLUGIN_TAB, assetFormat } from './scripts/assetsView'
 import { useAssetsPage } from './scripts/useAssetsPage'
+
+const EffectWorkspaceDialog = defineAsyncComponent({
+  loader: () => import('./components/EffectWorkspaceDialog.vue'),
+  loadingComponent: DtSpinner,
+})
 
 const COLUMNS: readonly DtDataColumn[] = [
   { key: 'preview', label: '缩略图', width: '5rem' },
@@ -47,12 +53,15 @@ const view = useViewMode('assets', 'card')
 const page = useAssetsPage()
 const library = page.library
 const uploadOpen = ref(false)
+const effectCatalogRef = ref<InstanceType<typeof EffectPluginCatalog> | null>(
+  null,
+)
 </script>
 
 <template>
   <AppShell
     title="素材库"
-    subtitle="大屏与孪生共用的图片、图标、三维模型与特效插件"
+    subtitle="大屏与孪生共用的图片、图标、三维模型与特效"
   >
     <template #actions>
       <DtButton
@@ -62,6 +71,16 @@ const uploadOpen = ref(false)
         @click="uploadOpen = true"
       >
         {{ library.isUploading.value ? '查看上传' : '上传素材' }}
+      </DtButton>
+      <DtButton
+        v-else-if="
+          page.canManagePlugins.value && page.tab.value === EFFECT_PLUGIN_TAB
+        "
+        icon="upload"
+        size="sm"
+        @click="effectCatalogRef?.openImport()"
+      >
+        导入特效
       </DtButton>
     </template>
 
@@ -85,8 +104,11 @@ const uploadOpen = ref(false)
 
       <EffectPluginCatalog
         v-if="page.tab.value === EFFECT_PLUGIN_TAB"
+        ref="effectCatalogRef"
         :can-manage-plugins="page.canManagePlugins.value"
         :can-manage-assets="page.canManage.value"
+        hide-toolbar-import
+        @open-model="page.openModelById"
       />
 
       <DtDataView
@@ -176,15 +198,25 @@ const uploadOpen = ref(false)
         /></template>
 
         <template #cell-name="{ row }">
-          <DtButton
-            variant="ghost"
-            size="sm"
-            class="max-w-full justify-start! px-0!"
-            :title="row.name"
-            @click="page.openDetail(row)"
-          >
-            <span class="block truncate">{{ row.name }}</span>
-          </DtButton>
+          <div class="flex min-w-0 items-center gap-2">
+            <DtButton
+              variant="ghost"
+              size="sm"
+              class="min-w-0 max-w-full justify-start! px-0!"
+              :title="row.name"
+              @click="page.openDetail(row)"
+            >
+              <span class="block truncate">{{ row.name }}</span>
+            </DtButton>
+            <DtTag
+              v-if="row.kind === 'model' && (row.effectCount ?? 0) > 0"
+              size="sm"
+              intent="info"
+              class="shrink-0"
+            >
+              含 {{ row.effectCount }} 套特效
+            </DtTag>
+          </div>
         </template>
 
         <template #cell-format="{ row }">
@@ -280,6 +312,21 @@ const uploadOpen = ref(false)
       @copy="page.copyDetail"
       @download="page.downloadDetail"
       @remove="page.removeDetail"
+      @create-effect="page.openEffectWorkspace(null)"
+      @edit-effect="page.openEffectWorkspace($event)"
+    />
+
+    <EffectWorkspaceDialog
+      v-if="page.workspace.value.open && page.workspace.value.asset !== null"
+      mode="model"
+      :model-value="page.workspace.value.open"
+      :asset="page.workspace.value.asset"
+      :effect="page.workspace.value.effect"
+      :return-to-model-id="page.workspace.value.returnToModelId"
+      :can-manage-plugins="page.canManagePlugins.value"
+      :can-manage-assets="page.canManage.value"
+      @update:model-value="$event || page.closeEffectWorkspace()"
+      @return-to-model="page.closeEffectWorkspace()"
     />
   </AppShell>
 </template>
