@@ -33,35 +33,53 @@ _BROWSER_ENV = (
 
 
 class Overlap(Arguments):
-    covered: UUID = Field(strict=False)
-    covering: UUID = Field(strict=False)
+    covered: UUID = Field(strict=False, description="被遮挡节点的 UUID。")
+    covering: UUID = Field(strict=False, description="覆盖在上方的节点 UUID。")
 
 
 class Preview(Arguments):
     changes: EditBatch | None = Field(
         None,
-        description="仅在内存预演，与 design.apply_node_edits 使用同一请求体。",
+        description=(
+            "可选未保存补丁，仅在内存预演，不写入大屏；"
+            "结构同 design.apply_node_edits"
+            "（expected_version + edits[]）。"
+        ),
     )
     focus_node_id: UUID | None = Field(
-        None, strict=False, description="按运行时 DOM 截取该节点的可见区域。"
+        None,
+        strict=False,
+        description=(
+            "按运行时 DOM 裁切该节点可见区域；" "probe_bindings=true 时必填。"
+        ),
     )
     should_diagnose: bool = Field(
         default=False,
         alias="diagnostics",
-        description="检查画面越界、疑似遮挡、文本溢出和素材加载。",
+        description="是否输出越界、疑似遮挡、文本溢出与同源素材故障诊断 JSON。",
     )
     should_probe_bindings: bool = Field(
         default=False,
         alias="probe_bindings",
-        description="需选定节点。按当前账号读侧权限核对点位最近归档样本或台账最新值。",
+        description=(
+            "需配合 focus_node_id。按当前账号读权限核对前 8 项绑定的"
+            "点位最近归档样本或台账最新值。"
+        ),
     )
     intentional_overlaps: list[Overlap] = Field(
-        default_factory=list[Overlap], max_length=200
+        default_factory=list[Overlap],
+        max_length=200,
+        description="已确认合理叠放的节点对，用于在 diagnostics 中排除误报。",
     )
-    dashboard_id: UUID = Field(strict=False)
+    dashboard_id: UUID = Field(
+        strict=False, description="要渲染预览的大屏 UUID（含未发布草稿）。"
+    )
     viewport: View = Field(
         default="1080p",
-        description="design 按设计宽高截取纯画布，最大 3840×2160。",
+        description=(
+            "渲染视口：720p(1280×720)、1080p(1920×1080)、4k(3840×2160)，"
+            "或 design 按大屏设计宽高比截取纯画布（上限 3840×2160）。"
+        ),
     )
 
 

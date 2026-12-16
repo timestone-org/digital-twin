@@ -373,3 +373,175 @@ async def test_timeout_in_optional_probe_preserves_preview_and_prior_slots(
     status = reply["structuredContent"]["binding_status"]
     assert status["truncated"]
     assert status["slots"] == [{"slot": "a", "state": "static_value"}]
+
+
+def test_binding_manual_uses_wire_snake_case_detail_json() -> None:
+    catalog = Catalog(json.loads(_SCHEMAS.read_text()))
+    modules = load_module_catalog()
+    spec = modules.find("trend-chart").model_dump(by_alias=True)
+    spec.update(chrome_keys=[], field_types=[], binding_data_types=[])
+    manual = module_manual(
+        spec,
+        None,
+        Describe(module_type="trend-chart", section="bindings"),
+        catalog,
+    )
+    example_detail = manual["bindings"]["example"]["arguments"]["body"][
+        "detail_json"
+    ]
+    assert example_detail == {
+        "node_key": "<真实 node_key>",
+        "range": {"last_window": "1h"},
+    }
+    defs = manual["bindings"]["documents"]["bindingDetail"]["$defs"]
+    assert "node_key" in defs["ArchiveBindingDetail"]["properties"]
+    assert "nodeKey" not in defs["ArchiveBindingDetail"]["properties"]
+    assert "dataset_key" in defs["DatasetBindingDetail"]["properties"]
+    assert {"from_ms", "to_ms", "last_window", "limit"} <= set(
+        defs["HistoryTimeRange"]["properties"]
+    )
+    compute_props = manual["bindings"]["documents"]["compute"]["$defs"][
+        "ComputeSpec"
+    ]["properties"]
+    assert "invalidWire" not in compute_props
+    assert "preservedWire" not in compute_props
+
+
+def test_twin_view_advanced_manual_includes_model_effect_workflow() -> None:
+    catalog = Catalog(json.loads(_SCHEMAS.read_text()))
+    modules = load_module_catalog()
+    spec = modules.find("twin-view").model_dump(by_alias=True)
+    spec.update(chrome_keys=[], field_types=[], binding_data_types=[])
+    manual = module_manual(
+        spec,
+        None,
+        Describe(module_type="twin-view", section="advanced"),
+        catalog,
+    )
+    workflow = manual["advanced"]["modelEffectWorkflow"]
+    assert workflow["topicManual"] == {
+        "name": "platform_describe",
+        "arguments": {"topic": "model_effects"},
+    }
+    assert any("modelEffectValues" in step for step in workflow["steps"])
+
+
+@pytest.mark.parametrize(
+    ("topic", "expected_key"),
+    [
+        ("tools", "tools"),
+        ("collection", "protocols"),
+        ("ledger", "formulas"),
+        ("modeling", "graphAndConfigDiscovery"),
+        ("reports", "documentNodes"),
+        ("dashboard_appearance", "backgrounds"),
+        ("model_effects", "v2ModelEffectExample"),
+        ("bindings", "sourceKinds"),
+        ("workflows", "blueprints"),
+    ],
+)
+async def test_topic_manuals_return_live_configuration_guides(
+    topic: str, expected_key: str
+) -> None:
+    catalog = Catalog(json.loads(_SCHEMAS.read_text()))
+    async with httpx.AsyncClient(base_url="http://edge") as client:
+        context = ToolContext(catalog, client, asyncio.Semaphore(1))
+        reply = await invoke(context, "platform_describe", {"topic": topic})
+    assert not reply["isError"]
+    body = json.loads(reply["content"][0]["text"])
+    assert body["topic"] == topic
+    assert body[expected_key]
+    if topic == "tools":
+        assert set(body["tools"]) == {
+            "platform_discover",
+            "platform_describe",
+            "platform_read",
+            "platform_write",
+            "dashboard_preview",
+        }
+
+
+def test_describe_rejects_section_or_field_for_topic() -> None:
+    with pytest.raises(ValueError, match="模块或节点手册"):
+        Describe(topic="model_effects", section="fields")
+    with pytest.raises(ValueError, match="必须且只能指定一项"):
+        Describe(topic="model_effects", operation="effects.list_plugins")
+
+
+async def test_durable_command_pending_and_iso_path_forwarding() -> None:
+    catalog = Catalog(json.loads(_SCHEMAS.read_text()))
+    seen: list[tuple[str, str, str | None]] = []
+
+    def edge(request: httpx.Request) -> httpx.Response:
+        seen.append(
+            (
+                request.method,
+                request.url.path,
+                request.headers.get("Idempotency-Key"),
+            )
+        )
+        if request.url.path.endswith(":deploy"):
+            return httpx.Response(
+                409,
+                json={"code": 40910, "message": "命令处理中"},
+                headers={"Modeling-Command-Id": "cmd-uuid-1"},
+            )
+        return httpx.Response(200, json={"data": {"status": "ok"}})
+
+    target_id = "891d0394-e0b2-41f1-b4a1-a65ba88bcfe4"
+    async with httpx.AsyncClient(
+        base_url="http://edge", transport=httpx.MockTransport(edge)
+    ) as client:
+        context = ToolContext(catalog, client, asyncio.Semaphore(1))
+        pending = await invoke(
+            context,
+            "platform_write",
+            {
+                "operation": "modeling.deploy_run",
+                "path": {"run_id": target_id},
+                "idempotency_key": "deploy-key-1",
+                "body": {"code": "m1", "name": "M1"},
+            },
+        )
+        assert pending["isError"]
+        assert (
+            pending["structuredContent"]["error"]["command_id"] == "cmd-uuid-1"
+        )
+        assert (
+            json.loads(pending["content"][0]["text"])["command_id"]
+            == "cmd-uuid-1"
+        )
+        with pytest.raises(InputIssue, match="idempotency_key"):
+            await invoke(
+                context,
+                "platform_read",
+                {
+                    "operation": "modeling.find_command",
+                    "query": {"operation": "deploy_run"},
+                },
+            )
+        found = await invoke(
+            context,
+            "platform_read",
+            {
+                "operation": "modeling.find_command",
+                "query": {"operation": "deploy_run", "resource_id": target_id},
+                "idempotency_key": "deploy-key-1",
+            },
+        )
+        assert not found["isError"]
+        excl = await invoke(
+            context,
+            "platform_write",
+            {
+                "operation": "equipment.put_startup_exclusion",
+                "path": {
+                    "room_id": target_id,
+                    "started_at": "2026-12-01T08:00:00+08:00",
+                },
+                "body": {"reason": "检修"},
+            },
+        )
+        assert not excl["isError"]
+    assert seen[-1][1].endswith("/startup-exclusions/2026-12-01T08:00:00+08:00")
+    assert seen[1][2] == "deploy-key-1"

@@ -8,7 +8,7 @@ from http import HTTPStatus
 from typing import Any
 
 import httpx
-from pydantic import JsonValue
+from pydantic import Field, JsonValue
 
 from platform_server.apps.dashboard.services.module_catalog import ModuleCatalog
 from platform_server.apps.mcp.binding_status import probe_node
@@ -19,6 +19,7 @@ from platform_server.apps.mcp.gateway import (
     Arguments,
     Execute,
     Outcome,
+    WriteExecute,
     request_operation,
 )
 from platform_server.apps.mcp.manual import (
@@ -28,6 +29,7 @@ from platform_server.apps.mcp.manual import (
 )
 from platform_server.apps.mcp.outline import select_nodes
 from platform_server.apps.mcp.preview import RENDER_BUDGET, Preview, render
+from platform_server.apps.mcp.topics import topic_manual
 
 TOOL_BUDGET = 22
 # 为浏览器和响应编码留出时间
@@ -35,8 +37,20 @@ _PREVIEW_READ_BUDGET = TOOL_BUDGET - RENDER_BUDGET - 1
 
 
 class Discover(Arguments):
-    group: str = ""
-    search: str = ""
+    group: str = Field(
+        default="",
+        description=(
+            "可选分组过滤：留空且 search 为空时列出全部 12 个功能组、"
+            "9 份专题与 5 个工具；可填功能组名或 modules / tools / topics。"
+        ),
+    )
+    search: str = Field(
+        default="",
+        description=(
+            "可选关键词（中文业务说法或英文操作名，忽略大小写与空白），"
+            "同时匹配操作、大屏模块、工具与专题手册。"
+        ),
+    )
 
 
 @dataclass(frozen=True)
@@ -48,27 +62,50 @@ class Tool:
 
 _TOOLS = {
     "platform_discover": Tool(
-        "按业务说法搜索操作、模块和工具。搜“模块手册”“折线图”“绑点”“截图”或“布局”。",
+        (
+            "按业务说法搜索操作、模块、工具和专题手册；"
+            "空参数返回全部 12 个功能组、9 份专题、5 个工具与入门步骤。"
+            "首次接入可先调 platform_describe(topic='tools') 看全部工具用法。"
+        ),
         Discover,
     ),
     "platform_describe": Tool(
         (
-            "module_type 查完整模块手册；node_id 查实例字段、当前值及绑定。"
-            "section 分段，field 定位嵌套字段。operation 查看业务调用契约。"
+            "按需查详细契约与用法（四选一）："
+            "topic='tools' 查全部 5 个工具用法，topic 另支持 "
+            "collection/ledger/modeling/reports/dashboard_appearance/"
+            "model_effects/bindings/workflows；"
+            "operation 查接口入参与前置指引（include_output=true 带出参）；"
+            "module_type / node_id 查大屏模块手册（支持 section 与 field）。"
         ),
         Describe,
     ),
     "platform_read": Tool(
-        "按 operation 读取业务数据。先 describe，再提供 path、query、body。",
+        (
+            "按 operation 读取业务数据或执行无副作用预检、试算与推理。"
+            "先 platform_describe(operation=...)，再传 path/query/body；"
+            "大屏结构可用 view='outline' 过滤。"
+        ),
         Execute,
     ),
     "platform_write": Tool(
-        "创建、修改、删除或发布。先 describe；支持幂等的操作必须提供稳定键。",
-        Execute,
+        (
+            "创建、修改、删除、发布或启动异步任务。"
+            "先 platform_describe(operation=...)；"
+            "标明 idempotencyKey='required' 时须在顶层提供 "
+            "idempotency_key。"
+        ),
+        WriteExecute,
         False,
     ),
     "dashboard_preview": Tool(
-        "将指定大屏的当前已保存版本渲染成图片，支持未发布草稿。", Preview
+        (
+            "将指定大屏（含未发布草稿）渲染为 PNG，"
+            "支持 720p/1080p/4k/design 视口；"
+            "可传 changes 内存预演未保存修改、focus_node_id 单节点裁切、"
+            "diagnostics 视觉诊断与 probe_bindings 绑定样本核对。"
+        ),
+        Preview,
     ),
 }
 
@@ -119,7 +156,11 @@ async def invoke(
         return await _preview(context, Preview.model_validate(arguments))
     if name not in {"platform_read", "platform_write"}:
         raise ValueError("未知工具")
-    args = Execute.model_validate(arguments)
+    args: WriteExecute = (
+        Execute.model_validate(arguments)
+        if name == "platform_read"
+        else WriteExecute.model_validate(arguments)
+    )
     op = context.catalog.lookup(args.operation)
     legacy_validation = name == "platform_write" and op.name in {
         "reports.validate",
@@ -127,10 +168,11 @@ async def invoke(
     }
     if not legacy_validation and op.is_read_only != (name == "platform_read"):
         raise ValueError("读写工具与操作不匹配")
-    if args.view == "outline" or op.name == "design.read_node_outline":
-        return await _outline(context, args)
-    if args.region or args.module_type or args.client_key:
-        raise InputIssue("view", "结构过滤条件需使用 view=outline")
+    if isinstance(args, Execute):
+        if args.view == "outline" or op.name == "design.read_node_outline":
+            return await _outline(context, args)
+        if args.region or args.module_type or args.client_key:
+            raise InputIssue("view", "结构过滤条件需使用 view=outline")
     outcome = await request_operation(context.client, op, args)
     if args.operation == "design.list_module_types" and not outcome.has_failed:
         return result(_module_index(outcome.value))
@@ -138,26 +180,30 @@ async def invoke(
 
 
 def _business_result(outcome: Outcome) -> dict[str, object]:
-    reply = result(
-        {"http_status": outcome.status, "response": outcome.value},
-        has_failed=outcome.has_failed,
-    )
+    payload: dict[str, object] = {
+        "http_status": outcome.status,
+        "response": outcome.value,
+    }
+    if outcome.command_id:
+        payload["command_id"] = outcome.command_id
+    reply = result(payload, has_failed=outcome.has_failed)
     if outcome.has_failed:
         envelope = outcome.value if isinstance(outcome.value, dict) else {}
-        reply["structuredContent"] = {
-            "error": {
-                "http_status": outcome.status,
-                "code": envelope.get("code"),
-                "message": envelope.get("message"),
-                "fields": envelope.get("details") or [],
-                "trace_id": envelope.get("trace_id"),
-                "recovery": (
-                    "先核对回执与基础版本"
-                    if outcome.status == HTTPStatus.CONFLICT
-                    else "按操作详情的 recovery 处理"
-                ),
-            }
+        error_detail: dict[str, object] = {
+            "http_status": outcome.status,
+            "code": envelope.get("code"),
+            "message": envelope.get("message"),
+            "fields": envelope.get("details") or [],
+            "trace_id": envelope.get("trace_id"),
+            "recovery": (
+                "先核对回执与基础版本"
+                if outcome.status == HTTPStatus.CONFLICT
+                else "按操作详情的 recovery 处理"
+            ),
         }
+        if outcome.command_id:
+            error_detail["command_id"] = outcome.command_id
+        reply["structuredContent"] = {"error": error_detail}
     return reply
 
 
@@ -247,6 +293,8 @@ async def _describe(context: ToolContext, args: Describe) -> dict[str, object]:
                 args.operation, should_include_output=args.should_include_output
             )
         )
+    if args.topic:
+        return result(topic_manual(args.topic, context.catalog.authoring))
     node = None
     module = args.module_type
     if args.node_id:
