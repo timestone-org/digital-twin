@@ -11,11 +11,19 @@
  * ⚠ 「未生效」读的是采集总开关的**真实有效值**，一个字都不写死（设计 §13.3）：
  * 两个后台任务默认都是关的，而关着的表看起来只是「今天还没有数据」。
  */
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import type { DatasetTableSummary, DtDataColumn } from '@dt/contracts'
 import { PERMISSION_CODES } from '@dt/contracts'
-import { DtButton, DtDataView, DtIcon, DtInput, DtNotice, DtTag } from '@dt/ui'
+import {
+  DtButton,
+  DtDataView,
+  DtIcon,
+  DtInput,
+  DtNotice,
+  DtTag,
+  type DtPaginationState,
+} from '@dt/ui'
 
 import * as dataset from '@/api/dataset'
 import PermGuard from '@/components/PermGuard.vue'
@@ -58,9 +66,13 @@ const BLANK_EMPTY = {
 
 // 后端 size 的上限。一次取满是「客户端过滤」的前提
 const PAGE_SIZE = 200
+// 前端分页默认每页展示条数
+const DEFAULT_VIEW_SIZE = 20
 
 const view = useViewMode('dataset-tables')
 const keyword = ref('')
+const currentPage = ref(1)
+const pageSize = ref(DEFAULT_VIEW_SIZE)
 const switches = useDatasetSwitches()
 
 const list = useAsyncList<DatasetTableSummary>(
@@ -72,6 +84,31 @@ const ops = useTableOps(() => list.reload())
 const visible = computed(() =>
   list.items.value.filter((table) => matchesKeyword(table, keyword.value)),
 )
+
+const totalPages = computed(() =>
+  Math.max(1, Math.ceil(visible.value.length / pageSize.value)),
+)
+const safePage = computed(() =>
+  Math.min(Math.max(currentPage.value, 1), totalPages.value),
+)
+const pagedRows = computed(() => {
+  const start = (safePage.value - 1) * pageSize.value
+  return visible.value.slice(start, start + pageSize.value)
+})
+const pagination = computed<DtPaginationState>(() => ({
+  page: safePage.value,
+  size: pageSize.value,
+  total: visible.value.length,
+}))
+
+function onPageSizeChange(next: number): void {
+  pageSize.value = next
+  currentPage.value = 1
+}
+
+watch(keyword, () => {
+  currentPage.value = 1
+})
 
 // ⚠ 取回的比库里的少时必须明说：本地筛选只筛得到手上这一批，闭口不谈
 // 就是在拿一份不完整的结果冒充全部（设计 §7.13）
@@ -159,16 +196,19 @@ onMounted(() => {
         v-model:view="view"
         class="min-h-0 flex-1"
         :columns="COLUMNS"
-        :rows="visible"
+        :rows="pagedRows"
         :loading="list.loading.value"
         :error="list.error.value"
         :empty="emptyState"
+        :pagination="pagination"
         :layout="{
           minWidth: '62rem',
           fixedLayout: true,
           cardColumns: 3,
           cardMinWidth: '20rem',
         }"
+        @update:page="currentPage = $event"
+        @update:size="onPageSizeChange"
         @retry="list.reload()"
       >
         <template #toolbar>
@@ -184,7 +224,9 @@ onMounted(() => {
           </DtInput>
         </template>
 
-        <template #summary>共 {{ visible.length }} 张</template>
+        <template #summary>
+          共 {{ visible.length }} 张 · 本页 {{ pagedRows.length }} 张
+        </template>
 
         <!-- ⚠ 名称是**链接**不是文字：进详情才配得了列与公式，而这一格就是一行里
              最先被点的地方。用 RouterLink 而不是 @click，中键新开与复制链接才在 -->

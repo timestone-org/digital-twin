@@ -18,20 +18,20 @@ import PermGuard from '@/components/PermGuard.vue'
 import { formatDateTime } from '@/utils/datetime'
 import { taskLabel } from '../../scripts/taskPresentation'
 
-// ⚠ 定宽排布下每一列都要给宽度：留一列不给，列宽之和超出时它会被挤成 0，名称整列消失
+// ⚠ 仅服务名称列留弹性，配合充足 minWidth 既防止窄屏被挤成 0，也避免宽屏按比例拉伸操作列留白
 const COLUMNS: readonly DtDataColumn[] = [
-  { key: 'name', label: '服务名称', width: '7.5rem', card: 'title' },
-  { key: 'code', label: '服务标识', width: '6.75rem' },
-  { key: 'model', label: '固定版本', width: '7.5rem' },
-  { key: 'task', label: '模型类型', width: '5rem' },
-  { key: 'state', label: '状态', width: '7rem' },
+  { key: 'name', label: '服务名称', card: 'title' },
+  { key: 'code', label: '服务标识', width: '10.5rem' },
+  { key: 'model', label: '固定版本', width: '11rem' },
+  { key: 'task', label: '模型类型', width: '5.5rem' },
+  { key: 'state', label: '状态', width: '7.5rem' },
   { key: 'quota', label: '调用配额', width: '7rem', align: 'right' },
-  { key: 'created_at', label: '创建时间', width: '6.5rem' },
+  { key: 'created_at', label: '创建时间', width: '10.5rem' },
   {
     key: 'actions',
     label: '操作',
     align: 'right',
-    width: '13.25rem',
+    width: '15rem',
     card: 'actions',
   },
 ]
@@ -76,7 +76,7 @@ defineEmits<{
     :pagination="props.pagination"
     :layout="{
       fixedLayout: true,
-      minWidth: '63.5rem',
+      minWidth: '84rem',
       cardColumns: 2,
       cardMinWidth: '24rem',
     }"

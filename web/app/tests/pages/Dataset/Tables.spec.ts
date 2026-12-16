@@ -7,7 +7,13 @@ import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import type { DatasetTableSummary, RuntimeParamItem } from '@dt/contracts'
 import { ERROR_CODES } from '@dt/contracts'
 
-import { DtConfirmHost, DtToastHost, useConfirm, useToast } from '@dt/ui'
+import {
+  DtConfirmHost,
+  DtPagination,
+  DtToastHost,
+  useConfirm,
+  useToast,
+} from '@dt/ui'
 
 import { BizError } from '@/api/client'
 import * as dataset from '@/api/dataset'
@@ -602,5 +608,47 @@ describe('建表与改表', () => {
     await flushPromises()
     const first = document.querySelector<HTMLInputElement>('.dt-input__el')
     expect(first?.value).toBe('一号机组能耗台账')
+  })
+})
+
+describe('本地分页', () => {
+  it('默认每页 20 张，支持翻页、改每页条数与搜索自动回第一页', async () => {
+    const rows = Array.from({ length: 25 }, (_unused, idx) =>
+      table({
+        id: `t-${idx + 1}`,
+        code: `ds_${idx + 1}`,
+        name: `台账 ${String(idx + 1).padStart(2, '0')}`,
+      }),
+    )
+    vi.mocked(dataset.listDatasetTables).mockResolvedValue(pageOf(rows))
+    const wrapper = await render(['dataset:view'])
+
+    expect(wrapper.text()).toContain('共 25 张 · 本页 20 张')
+    expect(wrapper.text()).toContain('台账 01')
+    expect(wrapper.text()).not.toContain('台账 21')
+
+    const nav = wrapper.get('nav[aria-label="分页"]')
+    expect(nav.text()).toContain('第 1–20 条，共 25 条')
+    const nextBtn = nav
+      .findAll('button')
+      .find((node) => node.text().includes('下一页'))
+    await nextBtn?.trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('台账 21')
+    expect(wrapper.text()).toContain('共 25 张 · 本页 5 张')
+
+    // 输入关键词自动回到第 1 页并基于全量已加载台账过滤
+    await wrapper.find('input[type="search"]').setValue('台账 01')
+    await flushPromises()
+    expect(wrapper.text()).toContain('台账 01')
+    expect(wrapper.text()).toContain('共 1 张 · 本页 1 张')
+
+    // 清空关键词后切每页条数
+    await wrapper.find('input[type="search"]').setValue('')
+    await flushPromises()
+    wrapper.getComponent(DtPagination).vm.$emit('update:size', 50)
+    await flushPromises()
+    expect(wrapper.text()).toContain('共 25 张 · 本页 25 张')
+    expect(wrapper.text()).toContain('台账 25')
   })
 })
