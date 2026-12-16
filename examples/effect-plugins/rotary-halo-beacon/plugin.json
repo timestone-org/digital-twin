@@ -1,0 +1,140 @@
+{
+  "apiVersion": 1,
+  "slug": "industrial.rotary-halo-beacon",
+  "name": "旋转全息遥测光环与状态光柱",
+  "version": "1.0.0",
+  "category": "indicator",
+  "runtime": "esm",
+  "entry": "entry.mjs",
+  "author": "DigitalTwin Examples",
+  "license": "MIT",
+  "description": "受控 ESM 插件示例：在设备四周生成双层反向旋转全息遥测光环、轨道能量节点与垂向状态光柱，随转速和故障信号动态响应。",
+  "tags": ["光环", "信标", "ESM", "状态指示"],
+  "capabilities": {
+    "supportsXray": false,
+    "modifiesModelMaterials": false,
+    "usesModelNodes": false
+  },
+  "preview": {
+    "stageGeometry": "box",
+    "stageSize": [2.0, 2.0, 2.0],
+    "camera": {
+      "position": [3.8, 3.0, 4.6],
+      "target": [0.0, 1.2, 0.0],
+      "fov": 42
+    }
+  },
+  "variables": [
+    {
+      "key": "speed",
+      "label": "运转速率",
+      "unit": "rpm",
+      "kind": "number",
+      "defaultValue": 48,
+      "min": 0,
+      "max": 120,
+      "step": 2
+    },
+    {
+      "key": "fault",
+      "label": "设备故障信号",
+      "unit": "",
+      "kind": "boolean",
+      "defaultValue": false
+    }
+  ],
+  "configSchema": {
+    "groups": [
+      { "key": "layout", "label": "位置与半径" },
+      { "key": "visual", "label": "色彩与光柱" },
+      { "key": "binding", "label": "变量映射" }
+    ],
+    "fields": [
+      {
+        "key": "center",
+        "label": "光环中心坐标",
+        "group": "layout",
+        "type": "vec3",
+        "default": [0.0, 1.1, 0.0]
+      },
+      {
+        "key": "radius",
+        "label": "外环半径",
+        "group": "layout",
+        "type": "number",
+        "default": 1.65,
+        "min": 0.3,
+        "max": 12.0,
+        "step": 0.05,
+        "unit": "m"
+      },
+      {
+        "key": "ringColor",
+        "label": "正常运行色",
+        "group": "visual",
+        "type": "color",
+        "default": "#00f0ff"
+      },
+      {
+        "key": "faultColor",
+        "label": "故障告警色",
+        "group": "visual",
+        "type": "color",
+        "default": "#ff3352"
+      },
+      {
+        "key": "showBeam",
+        "label": "显示垂向状态光柱",
+        "group": "visual",
+        "type": "boolean",
+        "default": true
+      },
+      {
+        "key": "beamHeight",
+        "label": "状态光柱高度",
+        "group": "visual",
+        "type": "number",
+        "default": 2.6,
+        "min": 0.4,
+        "max": 12.0,
+        "step": 0.1,
+        "unit": "m",
+        "when": { "field": "showBeam", "op": "eq", "value": true, "scope": "self" }
+      },
+      {
+        "key": "speedVar",
+        "label": "转速变量",
+        "group": "binding",
+        "type": "varRef",
+        "default": "speed"
+      },
+      {
+        "key": "faultVar",
+        "label": "故障变量",
+        "group": "binding",
+        "type": "varRef",
+        "default": "fault"
+      }
+    ]
+  },
+  "presets": [
+    {
+      "key": "cruise",
+      "label": "正常巡航态",
+      "config": { "ringColor": "#00f0ff", "showBeam": true },
+      "variableValues": { "speed": 48, "fault": 0 }
+    },
+    {
+      "key": "overdrive",
+      "label": "高速运转态",
+      "config": { "ringColor": "#34d399", "radius": 1.9, "showBeam": true },
+      "variableValues": { "speed": 110, "fault": 0 }
+    },
+    {
+      "key": "fault",
+      "label": "故障告警态",
+      "config": { "faultColor": "#ff3352", "showBeam": true },
+      "variableValues": { "speed": 10, "fault": 1 }
+    }
+  ]
+}

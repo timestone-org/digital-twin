@@ -24,7 +24,7 @@
 | 分析建模 | [工作流与模板指南](MODELING_TEMPLATE_GUIDE.md) · [建模设计](MODELING_DESIGN.md) · [算子结果](MODELING_RESULT_VIEW_DESIGN.md#现行配置与结果面约束) · [光伏示例](../examples/photovoltaic-demo/README.md) |
 | 第三方模型接入 | [只调用已部署模型](MODELING_INFERENCE_API.md) · [创建、训练和发布](MODELING_THIRD_PARTY_API.md) · [命令恢复与换版](MODELING_MANAGEMENT_API.md) |
 | 大屏与孪生 | [大屏组态与实时](DASHBOARD_DESIGN.md) · [跨屏跳转](DASHBOARD_NAV_DESIGN.md) · [2D 孪生](MODULE_TWIN_2D_DESIGN.md) · [独立层级图](HIERARCHY_DESIGN.md) |
-| 3D 场景 | [孪生配置](TWIN_CONFIGURATION_DESIGN.md) · [部件交互](TWIN_PART_INTERACTION_DESIGN.md) · [信息牌](TWIN_PANEL_RENDERING.md) · [模型压缩](MODEL_COMPRESSION_DESIGN.md) |
+| 3D 场景 | [孪生配置](TWIN_CONFIGURATION_DESIGN.md) · [部件交互](TWIN_PART_INTERACTION_DESIGN.md) · [信息牌](TWIN_PANEL_RENDERING.md) · [模型压缩](MODEL_COMPRESSION_DESIGN.md) · [特效插件规范](EFFECT_PLUGIN_SPEC.md) |
 | AI 助手 | [统一服务和验收](AI_SERVICE_CONSOLIDATION_PLAN.md) · [工作面与工具](AI_ASSISTANT_DESIGN.md) · [技能与上下文](AI_ASSISTANT_SKILLS.md) · [结构化提问](AI_ASSISTANT_ASK_DESIGN.md) · [工作流助手](adr/0067-工作流助手生成可校验的画布提案.md) |
 | 知识库 | [使用与运维](KNOWLEDGE_BASE_GUIDE.md) · [摄取与检索](KNOWLEDGE_BASE_DESIGN.md) · [对话](KNOWLEDGE_CHAT_DESIGN.md) · [技能](KNOWLEDGE_SKILLS.md) · [实时点位](KNOWLEDGE_LIVE_DATA_DESIGN.md) · [吉祥物](KNOWLEDGE_MASCOT_DESIGN.md) |
 
