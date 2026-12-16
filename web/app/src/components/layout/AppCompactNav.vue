@@ -2,7 +2,7 @@
 /** @fileoverview 小视口的主导航抽屉，复用侧栏内容与对话框焦点管理。 */
 import { onDeactivated, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { DtButton, DtModal } from '@dt/ui'
+import { DtButton, DtIconButton, DtModal } from '@dt/ui'
 import AppNavRail from './AppNavRail.vue'
 
 const isOpen = ref(false)
@@ -23,18 +23,19 @@ function onNavigate(event: MouseEvent): void {
 </script>
 
 <template>
-  <DtButton
-    class="shrink-0"
-    variant="soft"
-    intent="primary"
-    size="sm"
-    icon="layout-grid"
-    aria-label="打开主导航"
-    :aria-expanded="isOpen"
-    aria-haspopup="dialog"
-    @click="isOpen = true"
-    >导航</DtButton
-  >
+  <span class="inline-flex shrink-0">
+    <DtIconButton
+      variant="soft"
+      intent="primary"
+      size="sm"
+      icon="layout-grid"
+      label="打开主导航"
+      tooltip="主导航"
+      :aria-expanded="isOpen"
+      aria-haspopup="dialog"
+      @click="isOpen = true"
+    />
+  </span>
   <DtModal v-model="isOpen" title="主导航" variant="drawer" width="auto">
     <template #header="{ close: closeDrawer }">
       <DtButton

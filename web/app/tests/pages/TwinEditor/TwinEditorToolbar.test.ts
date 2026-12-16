@@ -138,9 +138,15 @@ describe('保存', () => {
     expect(wrapper.emitted('save')).toBeUndefined()
   })
 
-  it('脏了才挂未保存标', () => {
-    expect(mountToolbar().text()).not.toContain('未保存')
-    expect(mountToolbar({ isDirty: true }).text()).toContain('未保存')
+  it('脏与干净共用常驻定宽状态槽，原地切换已保存与未保存', () => {
+    const clean = mountToolbar()
+    const dirty = mountToolbar({ isDirty: true })
+
+    expect(clean.find('[data-test="save-status"]').exists()).toBe(true)
+    expect(clean.text()).toContain('已保存')
+    expect(clean.text()).not.toContain('未保存')
+    expect(dirty.find('[data-test="save-status"]').exists()).toBe(true)
+    expect(dirty.text()).toContain('未保存')
   })
 })
 

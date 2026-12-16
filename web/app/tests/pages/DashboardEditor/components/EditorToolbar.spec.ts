@@ -79,23 +79,40 @@ describe('文档动作', () => {
     expect(wrapper.find('[data-test="redo"]').attributes('disabled')).toBe('')
   })
 
-  it('版本冲突时挡住保存，只留重新加载这一条出口', () => {
+  it('版本冲突时挡住保存，高亮重新加载这一条出口', () => {
     const wrapper = mountBar({ hasConflict: true })
+    const reload = wrapper.get('[data-test="reload"]')
 
     expect(wrapper.text()).toContain('版本已过期')
     expect(wrapper.find('[data-test="save"]').attributes('disabled')).toBe('')
-    expect(
-      wrapper.find('[data-test="reload"]').attributes('disabled'),
-    ).toBeUndefined()
+    expect(reload.attributes('disabled')).toBeUndefined()
+    expect(reload.classes()).toContain('dt-btn--soft')
   })
 
-  it('没有改动时保存禁用，改动过就亮出未保存', () => {
-    expect(
-      mountBar({ isDirty: false })
-        .find('[data-test="save"]')
-        .attributes('disabled'),
-    ).toBe('')
-    expect(mountBar().text()).toContain('未保存')
+  it('没有改动时保存禁用并保持定宽状态槽，改动过原地切为未保存', () => {
+    const clean = mountBar({ isDirty: false })
+    const dirty = mountBar({ isDirty: true })
+    const conflict = mountBar({ isDirty: true, hasConflict: true })
+
+    expect(clean.find('[data-test="save"]').attributes('disabled')).toBe('')
+    expect(clean.text()).toContain('已保存')
+    expect(clean.text()).not.toContain('未保存')
+    expect(dirty.text()).toContain('未保存')
+
+    for (const bar of [clean, dirty, conflict]) {
+      expect(bar.get('[data-test="save-status"]').classes()).toContain(
+        'dt-save-status--wide',
+      )
+    }
+  })
+
+  it('重新加载使用紧凑图标按钮，常态中性且带无障碍名称', () => {
+    const wrapper = mountBar({ hasConflict: false })
+    const reload = wrapper.get('[data-test="reload"]')
+
+    expect(reload.classes()).toContain('dt-btn--icon-only')
+    expect(reload.classes()).toContain('dt-btn--ghost')
+    expect(reload.attributes('aria-label')).toBe('重新加载')
   })
 
   it('每个图标键都真的画出了图标', () => {

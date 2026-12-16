@@ -28,6 +28,15 @@ function render() {
   return mount(AppCompactNav, { global: { stubs: { teleport: true } } })
 }
 
+it('紧凑导航触发器仅显示图标，不渲染可见文字，并保留无障碍名称', () => {
+  const wrapper = render()
+  const trigger = wrapper.get('[aria-label="打开主导航"]')
+
+  expect(trigger.classes()).toContain('dt-btn--icon-only')
+  expect(trigger.find('.dt-icon').exists()).toBe(true)
+  expect(trigger.find('.dt-btn__label').exists()).toBe(false)
+})
+
 it('紧凑导航展开为侧边抽屉', async () => {
   const wrapper = render()
   await wrapper.get('[aria-label="打开主导航"]').trigger('click')
