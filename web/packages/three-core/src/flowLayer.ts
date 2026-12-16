@@ -17,8 +17,14 @@ import { resolveColorSpec } from './themeColor'
 /** 种类不认得时的兜底色，只影响外观、不影响任何读数 */
 /** 停流时的灰显色 */
 const INACTIVE_COLOR = '#6b7686'
+/** 陈旧态降饱和参考 token */
+const STALE_COLOR_TOKEN = '--state-offline'
 /** 停流时的透明度，两种材质共用 */
 const INACTIVE_OPACITY = 0.12
+/** 陈旧态的不透明度缩放因子 */
+const STALE_OPACITY_SCALE = 0.5
+/** 陈旧态向离线色靠拢的混合比例 */
+const STALE_COLOR_BLEND = 0.5
 const TUBE_OPACITY = 0.28
 const PARTICLE_OPACITY = 0.95
 const TUBE_RADIAL_SEGMENTS = 6
@@ -57,11 +63,14 @@ interface FlowEntry {
   particles: THREE.Mesh[]
   particleMaterial: THREE.MeshBasicMaterial
   color: THREE.Color
+  staleColor: THREE.Color
   /** 粒子在路径上的当前相位，恒在 [0,1) */
   phase: number
   /** 带符号的速度因子，−1..1；0 = 静止 */
   speed: number
   active: boolean
+  /** 实时值过期或通道断连标记；为真时停止流动并压暗降饱和 */
+  stale: boolean
   /** 距离淡出系数，0..1。⚠ 必须存在条目上：`applyTone` 每次都整份重写
    *  不透明度，不带上它的话，一次 `setValues` 就把淡出效果抹平了。 */
   distanceOpacity: number
@@ -139,20 +148,32 @@ function placeParticles(entry: FlowEntry): void {
   })
 }
 
-/** 颜色与透明度只有「在流」与「停流」两档。 */
+/** 颜色与透明度分三档：在流、陈旧压暗、停流灰显。 */
 function applyTone(entry: FlowEntry): void {
   const fade = entry.distanceOpacity
-  entry.tubeMaterial.opacity =
-    (entry.active ? TUBE_OPACITY : INACTIVE_OPACITY) * fade
-  entry.particleMaterial.opacity =
-    (entry.active ? PARTICLE_OPACITY : INACTIVE_OPACITY) * fade
-  if (entry.active) {
-    entry.tubeMaterial.color.copy(entry.color)
-    entry.particleMaterial.color.copy(entry.color)
+  if (!entry.active) {
+    entry.tubeMaterial.opacity = INACTIVE_OPACITY * fade
+    entry.particleMaterial.opacity = INACTIVE_OPACITY * fade
+    entry.tubeMaterial.color.set(INACTIVE_COLOR)
+    entry.particleMaterial.color.set(INACTIVE_COLOR)
     return
   }
-  entry.tubeMaterial.color.set(INACTIVE_COLOR)
-  entry.particleMaterial.color.set(INACTIVE_COLOR)
+  if (entry.stale) {
+    entry.tubeMaterial.opacity = TUBE_OPACITY * STALE_OPACITY_SCALE * fade
+    entry.particleMaterial.opacity =
+      PARTICLE_OPACITY * STALE_OPACITY_SCALE * fade
+    entry.tubeMaterial.color
+      .copy(entry.color)
+      .lerp(entry.staleColor, STALE_COLOR_BLEND)
+    entry.particleMaterial.color
+      .copy(entry.color)
+      .lerp(entry.staleColor, STALE_COLOR_BLEND)
+    return
+  }
+  entry.tubeMaterial.opacity = TUBE_OPACITY * fade
+  entry.particleMaterial.opacity = PARTICLE_OPACITY * fade
+  entry.tubeMaterial.color.copy(entry.color)
+  entry.particleMaterial.color.copy(entry.color)
 }
 
 /** 能量流层。一个实例绑一份场景，换配置时 `build` 重建。 */
@@ -204,13 +225,25 @@ export class FlowLayer {
   setValues(values: TwinFlowValues): void {
     for (const entry of this.entries) {
       const value = values[entry.flow.id]
-      // 取不到条目按「没读数」：在流，但强度为 0 故静止
-      const intensity =
-        value === undefined ? 0 : (toFiniteNumber(value.intensity) ?? 0)
-      entry.active = value === undefined ? true : isActive(value.active)
-      entry.speed = entry.active
-        ? speedFactorOf(intensity, entry.flow.reversible)
-        : 0
+      if (value === undefined) {
+        // 取不到条目按「未绑定/没读数」：保留静态色，强度为 0 故静止
+        entry.active = true
+        entry.stale = false
+        entry.speed = 0
+      } else if (value.state === 'pending' || value.state === 'error') {
+        entry.active = false
+        entry.stale = false
+        entry.speed = 0
+      } else {
+        const intensity = toFiniteNumber(value.intensity) ?? 0
+        entry.active = isActive(value.active)
+        entry.stale = value.isStale === true
+        entry.speed =
+          entry.active && !entry.stale
+            ? speedFactorOf(intensity, entry.flow.reversible)
+            : 0
+      }
+      entry.tube.userData.stale = entry.stale
       applyTone(entry)
     }
   }
@@ -280,6 +313,9 @@ export class FlowLayer {
   ): FlowEntry {
     const curve = new THREE.CatmullRomCurve3(points)
     const color = this.colorOf(flow.kind)
+    const staleColor =
+      resolveColorSpec(STALE_COLOR_TOKEN, this.host) ??
+      new THREE.Color(INACTIVE_COLOR)
     const tubeMaterial = new THREE.MeshBasicMaterial({
       color: color.clone(),
       transparent: true,
@@ -310,9 +346,11 @@ export class FlowLayer {
       particles,
       particleMaterial,
       color,
+      staleColor,
       phase: 0,
       speed: 0,
       active: true,
+      stale: false,
       distanceOpacity: 1,
       midpoint: curveMidpoint(curve),
     }

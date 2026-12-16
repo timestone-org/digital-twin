@@ -6,7 +6,11 @@
  * 缺省用具体值表达（空串 / 空数组 / null），不用「键不在」。
  */
 import type { TwinAnimationControl } from './animationTypes'
-import type { ModelVariant } from '@dt/contracts'
+import type {
+  ModelVariant,
+  ModuleConnectionState,
+  ModuleSlotMeta,
+} from '@dt/contracts'
 
 /** 世界坐标 / 欧拉角三元组。 */
 export type Vec3 = [number, number, number]
@@ -860,8 +864,25 @@ export interface TwinConfig {
   folders: TwinOutlineFolder[]
 }
 
+/** 孪生绑定槽的运行态取数结论。 */
+export type TwinValueState = ModuleSlotMeta['state']
+
+/** 实时值附带的绑定运行态元数据；未绑定时整体缺席。 */
+export interface TwinValueMeta {
+  /** 槽位取数结论；存在即表示该元素已绑定数据源。 */
+  state?: TwinValueState
+  /** 读数过期或实时通道断连时的最后已知值标记。 */
+  isStale?: boolean
+}
+
+/** 缝合运行时状态所需的元数据子集，与 `ModuleMeta` 结构兼容。 */
+export interface TwinSceneValueMeta {
+  readonly slots?: Readonly<Record<string, ModuleSlotMeta>> | undefined
+  readonly connectionState?: ModuleConnectionState | undefined
+}
+
 /** 一个部件的实时值，状态染色按它取色。 */
-export interface TwinPartValue {
+export interface TwinPartValue extends TwinValueMeta {
   value: unknown
 }
 
@@ -872,7 +893,7 @@ export type TwinPartValues = Readonly<Record<string, TwinPartValue>>
 export type TwinPartEffectValues = TwinPartValues
 
 /** 一个锚点的实时值。 */
-export interface TwinAnchorValue {
+export interface TwinAnchorValue extends TwinValueMeta {
   value: unknown
 }
 
@@ -880,7 +901,7 @@ export interface TwinAnchorValue {
 export type TwinAnchorValues = Readonly<Record<string, TwinAnchorValue>>
 
 /** 一个信息牌字段的实时值。 */
-export interface TwinPanelValue {
+export interface TwinPanelValue extends TwinValueMeta {
   value: unknown
 }
 
@@ -892,7 +913,7 @@ export interface TwinPanelValue {
 export type TwinPanelValues = Readonly<Record<string, TwinPanelValue>>
 
 /** 一个箭头的实时值。 */
-export interface TwinArrowValue {
+export interface TwinArrowValue extends TwinValueMeta {
   value: unknown
 }
 
@@ -900,7 +921,7 @@ export interface TwinArrowValue {
 export type TwinArrowValues = Readonly<Record<string, TwinArrowValue>>
 
 /** 一条能量流的实时值。 */
-export interface TwinFlowValue {
+export interface TwinFlowValue extends TwinValueMeta {
   /** 强度，驱动粒子速度与方向。 */
   intensity: unknown
   /** 激活；假值时静止灰显。 */
@@ -911,7 +932,7 @@ export interface TwinFlowValue {
 export type TwinFlowValues = Readonly<Record<string, TwinFlowValue>>
 
 /** 一个部件详情字段的实时值。 */
-export interface TwinPartFieldValue {
+export interface TwinPartFieldValue extends TwinValueMeta {
   value: unknown
 }
 

@@ -22,7 +22,15 @@ function cssColor(spec: string): string {
  */
 export function partToneCss(part: TwinPart, values: TwinPartValues): string {
   if (part.tint === null) return ''
-  const color = partTintColor(part.tint, values[part.id]?.value)
+  const entry = values[part.id]
+  const usable =
+    entry === undefined ||
+    entry.state === 'pending' ||
+    entry.state === 'error' ||
+    entry.isStale === true
+      ? undefined
+      : entry.value
+  const color = partTintColor(part.tint, usable)
   if (color.kind === 'none') return ''
   if (color.kind === 'solid') return cssColor(color.spec)
   const percent = Math.round(color.t * 100)

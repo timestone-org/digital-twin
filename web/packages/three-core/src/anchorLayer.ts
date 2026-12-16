@@ -3,8 +3,12 @@
  * ⚠ 标签文本一律走 `textContent`——锚点名、前缀与单位都是用户可控文本，
  * 拼进 `innerHTML` 就是一个注入点（code-style-typescript §10）。
  */
-import type { TwinAnchor, TwinAnchorValues } from '@dt/twin-config'
-import { formatAnchorText } from '@dt/twin-config'
+import type {
+  TwinAnchor,
+  TwinAnchorValue,
+  TwinAnchorValues,
+} from '@dt/twin-config'
+import { formatAnchorText, formatValueText } from '@dt/twin-config'
 import * as THREE from 'three'
 import { CSS2DObject } from 'three/examples/jsm/renderers/CSS2DRenderer.js'
 
@@ -29,6 +33,11 @@ const ANCHOR_RENDER_ORDER = 920
 /** 小球自带的不透明度，距离淡出在它之上再乘一个系数 */
 const DOT_OPACITY = 0.95
 
+/** 详情入口按钮默认提示 */
+const DETAIL_BUTTON_TITLE = '打开部件详情'
+/** 陈旧读数的可读提示 */
+const STALE_HINT = '数据可能过期'
+
 interface AnchorEntry {
   anchor: TwinAnchor
   dot: THREE.Mesh
@@ -37,6 +46,7 @@ interface AnchorEntry {
   label: CSS2DObject
   valueEl: HTMLElement
   badge: HTMLElement
+  hasDetail: boolean
 }
 
 function styleLabel(element: HTMLElement, valueEl: HTMLElement): void {
@@ -45,7 +55,9 @@ function styleLabel(element: HTMLElement, valueEl: HTMLElement): void {
   element.style.gap = '4px'
   element.style.padding = '2px 8px'
   element.style.borderRadius = 'var(--radius-pill)'
-  element.style.border = '1px solid var(--border-default)'
+  element.style.borderWidth = '1px'
+  element.style.borderStyle = 'solid'
+  element.style.borderColor = 'var(--border-default)'
   element.style.background = 'var(--surface-sunken)'
   element.style.color = 'var(--text-secondary)'
   element.style.fontSize = '11px'
@@ -58,19 +70,112 @@ function styleLabel(element: HTMLElement, valueEl: HTMLElement): void {
 }
 
 /**
- * 读数正文（不含前缀）；取不到就说取不到，不拿空串冒充读数。
+ * 读数正文（不含前缀）；取不到或处于 pending/error 时统一显示占位符，不残留孤立单位。
  * ⚠ 前缀另成一节画在读数前面：拼进强调色的读数里，会和锚点名连成一串。
  */
-function anchorText(anchor: TwinAnchor, values: TwinAnchorValues): string {
-  const entry = values[anchor.id]
-  if (entry === undefined) return NO_VALUE_TEXT
+function anchorReading(
+  anchor: TwinAnchor,
+  entry: TwinAnchorValue | undefined,
+): { text: string; hasReading: boolean } {
+  if (
+    entry === undefined ||
+    entry.state === 'pending' ||
+    entry.state === 'error'
+  ) {
+    return { text: NO_VALUE_TEXT, hasReading: false }
+  }
+  const raw = formatValueText(
+    { prefix: '', unit: '', decimals: anchor.decimals },
+    entry.value,
+  )
+  if (raw === '') return { text: NO_VALUE_TEXT, hasReading: false }
   const text = formatAnchorText({ ...anchor, label: '' }, entry.value)
-  return text === '' ? NO_VALUE_TEXT : text
+  return text === ''
+    ? { text: NO_VALUE_TEXT, hasReading: false }
+    : { text, hasReading: true }
+}
+
+function applyUnavailableBadge(
+  entry: AnchorEntry,
+  state: 'pending' | 'error',
+): void {
+  const isError = state === 'error'
+  delete entry.badge.dataset.stale
+  entry.badge.dataset.slotState = state
+  entry.badge.style.borderStyle = 'dashed'
+  entry.badge.style.setProperty(
+    '--twin-anchor-accent',
+    isError ? 'var(--state-danger-on-surface)' : 'var(--text-disabled)',
+  )
+  if (entry.hasDetail) {
+    entry.badge.title = DETAIL_BUTTON_TITLE
+    return
+  }
+  entry.badge.style.borderColor = isError
+    ? 'var(--state-danger)'
+    : 'var(--border-default)'
+  entry.badge.title = isError ? '读数获取失败' : '等待首帧'
+}
+
+function applyStaleBadge(entry: AnchorEntry, alert: boolean): void {
+  delete entry.badge.dataset.slotState
+  entry.badge.dataset.stale = 'on'
+  entry.badge.style.borderStyle = 'dashed'
+  entry.badge.style.setProperty(
+    '--twin-anchor-accent',
+    alert ? 'var(--state-danger)' : 'var(--state-warning-on-surface)',
+  )
+  if (entry.hasDetail) {
+    entry.badge.title = `${DETAIL_BUTTON_TITLE}（${STALE_HINT}）`
+    return
+  }
+  entry.badge.style.borderColor = alert
+    ? 'var(--state-danger)'
+    : 'var(--state-warning)'
+  entry.badge.title = STALE_HINT
+}
+
+function applyFreshBadge(entry: AnchorEntry, alert: boolean): void {
+  delete entry.badge.dataset.slotState
+  delete entry.badge.dataset.stale
+  entry.badge.style.borderStyle = 'solid'
+  if (alert) {
+    entry.badge.style.setProperty('--twin-anchor-accent', 'var(--state-danger)')
+  } else {
+    entry.badge.style.removeProperty('--twin-anchor-accent')
+  }
+  if (entry.hasDetail) {
+    entry.badge.title = DETAIL_BUTTON_TITLE
+    return
+  }
+  entry.badge.style.borderColor = 'var(--border-default)'
+  entry.badge.removeAttribute('title')
+}
+
+function applyBadgeState(
+  entry: AnchorEntry,
+  value: TwinAnchorValue | undefined,
+  hasReading: boolean,
+): void {
+  if (value?.state === 'pending' || value?.state === 'error') {
+    delete entry.badge.dataset.alert
+    applyUnavailableBadge(entry, value.state)
+    return
+  }
+  const alert =
+    Boolean(entry.anchor.alertValue) && value?.value === entry.anchor.alertValue
+  if (alert) entry.badge.dataset.alert = 'true'
+  else delete entry.badge.dataset.alert
+  if (hasReading && value?.isStale === true) {
+    applyStaleBadge(entry, alert)
+    return
+  }
+  applyFreshBadge(entry, alert)
 }
 
 function styleDetailButton(button: HTMLButtonElement, open: () => void): void {
   button.type = 'button'
-  button.title = '打开部件详情'
+  button.title = DETAIL_BUTTON_TITLE
   Object.assign(button.style, {
     pointerEvents: 'auto',
     cursor: 'pointer',
@@ -138,20 +243,10 @@ export class AnchorLayer {
    */
   setValues(values: TwinAnchorValues): void {
     for (const entry of this.entries) {
-      entry.valueEl.textContent = anchorText(entry.anchor, values)
-      if (
-        entry.anchor.alertValue &&
-        values[entry.anchor.id]?.value === entry.anchor.alertValue
-      ) {
-        entry.badge.dataset.alert = 'true'
-        entry.badge.style.setProperty(
-          '--twin-anchor-accent',
-          'var(--state-danger)',
-        )
-      } else {
-        delete entry.badge.dataset.alert
-        entry.badge.style.removeProperty('--twin-anchor-accent')
-      }
+      const value = values[entry.anchor.id]
+      const reading = anchorReading(entry.anchor, value)
+      entry.valueEl.textContent = reading.text
+      applyBadgeState(entry, value, reading.hasReading)
     }
   }
 
@@ -226,11 +321,12 @@ export class AnchorLayer {
     inner.append(valueEl)
     styleLabel(inner, valueEl)
     valueEl.style.color = 'var(--twin-anchor-accent, var(--accent-primary))'
+    const hasDetail = inner instanceof HTMLButtonElement && Boolean(openDetail)
     if (inner instanceof HTMLButtonElement && openDetail)
       styleDetailButton(inner, openDetail)
     const label = new CSS2DObject(element)
     this.group.add(dot, label)
-    return { anchor, dot, material, label, valueEl, badge: inner }
+    return { anchor, dot, material, label, valueEl, badge: inner, hasDetail }
   }
 
   private applyRadius(): void {

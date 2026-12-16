@@ -15,6 +15,7 @@ import type {
   TwinPanelField,
   TwinPanelStyle,
   TwinPanelValues,
+  TwinValueState,
 } from '@dt/twin-config'
 import {
   formatValueText,
@@ -30,6 +31,9 @@ import { createMiniBars, createSparkline, type PanelChart } from './panelChart'
 
 /** 没有读数、也没有静态文案时的占位符 */
 export const NO_VALUE_TEXT = '—'
+
+/** 陈旧读数的可读提示 */
+const STALE_HINT = '数据可能过期'
 
 /** 卡片基准字号，px；`fontScale` 乘在它上面。 */
 const BASE_FONT_PX = 11
@@ -362,6 +366,24 @@ interface Reading {
   live: boolean
   /** 实时读数原值；没有实时值时是 undefined。 */
   raw: unknown
+  /** 已绑定槽的取数状态；未绑定时为 undefined。 */
+  slotState: TwinValueState | undefined
+  /** 读数来自过期缓存或已断连的实时通道。 */
+  isStale: boolean
+}
+
+function paintSlotFlags(
+  row: HTMLElement,
+  slotState: TwinValueState | undefined,
+  isStale: boolean,
+): void {
+  if (isStale) row.dataset.stale = 'on'
+  else delete row.dataset.stale
+  if (slotState === 'pending' || slotState === 'error') {
+    row.dataset.slotState = slotState
+  } else {
+    delete row.dataset.slotState
+  }
 }
 
 /**
@@ -370,13 +392,17 @@ interface Reading {
  * ⚠ 「有没有实时值」看的是**数值本身拼不拼得出来**，不是拼完前缀单位之后的整串：
  * 按整串判的话，一个配了前缀的字段收到 NaN 会只显示前缀两个字，既不退回静态文案
  * 也看不出是取不到数。
+ * ⚠ 已绑定槽（`live.state !== undefined`）无有效读数时绝不回退 `staticText`，
+ * 防止静态文案在 pending/error 时伪装成实时读数。
  * ⚠ 没有读数时也要把前缀与单位拼上：编辑器里五路实时值恒空，只显示一个占位符的话，
  * 用户配了前缀和单位完全看不到反馈，只能保存后到大屏上去猜配对没配对。
  */
 function readingOf(view: PanelFieldView, values: TwinPanelValues): Reading {
   const live = values[view.valueKey]
+  const slotState = live?.state
+  const unavailable = slotState === 'pending' || slotState === 'error'
   const numeric =
-    live === undefined
+    live === undefined || unavailable
       ? ''
       : formatValueText(
           { prefix: '', unit: '', decimals: view.field.decimals },
@@ -384,7 +410,9 @@ function readingOf(view: PanelFieldView, values: TwinPanelValues): Reading {
         )
   const hasLive = numeric !== ''
   const fallback =
-    view.field.staticText === '' ? NO_VALUE_TEXT : view.field.staticText
+    slotState !== undefined || view.field.staticText === ''
+      ? NO_VALUE_TEXT
+      : view.field.staticText
   const num = hasLive ? numeric : fallback
   return {
     num,
@@ -394,6 +422,8 @@ function readingOf(view: PanelFieldView, values: TwinPanelValues): Reading {
     unit: view.field.unit,
     live: hasLive,
     raw: hasLive ? live?.value : undefined,
+    slotState,
+    isStale: hasLive && live?.isStale === true,
   }
 }
 
@@ -424,14 +454,27 @@ function paintDelta(view: PanelFieldView, reading: Reading): void {
 
 /** 状态值缺失或未匹配时清除上一轮的激活显示。 */
 function paintState(view: PanelFieldView, values: TwinPanelValues): void {
-  const state = panelFieldState(view.field.state, values[view.valueKey]?.value)
+  const live = values[view.valueKey]
+  const unavailable = live?.state === 'pending' || live?.state === 'error'
+  const state = panelFieldState(
+    view.field.state,
+    unavailable ? undefined : live?.value,
+  )
+  const isStale =
+    !unavailable && state.state !== 'unknown' && live?.isStale === true
   view.row.dataset.state = state.state
   view.row.dataset.tone = state.tone
   view.valueEl.textContent = state.label
-  view.valueEl.title = state.label
-  view.row.setAttribute('aria-label', `${view.field.label}：${state.label}`)
+  view.valueEl.title = isStale ? `${state.label}（${STALE_HINT}）` : state.label
+  view.row.setAttribute(
+    'aria-label',
+    isStale
+      ? `${view.field.label}：${state.label}（${STALE_HINT}）`
+      : `${view.field.label}：${state.label}`,
+  )
   if (state.state === 'unknown') view.row.dataset.empty = 'on'
   else delete view.row.dataset.empty
+  paintSlotFlags(view.row, live?.state, isStale)
 }
 
 /**
@@ -448,7 +491,9 @@ export function paintPanelField(
     return
   }
   const reading = readingOf(view, values)
-  view.valueEl.title = reading.text
+  view.valueEl.title = reading.isStale
+    ? `${reading.text}（${STALE_HINT}）`
+    : reading.text
   if (view.unitEl === null) {
     view.valueEl.textContent = reading.text
   } else {
@@ -460,6 +505,8 @@ export function paintPanelField(
   //   正常字号（缘由见 `styles/panel.scss` 的骨架那一节）。
   if (reading.live) delete view.row.dataset.empty
   else view.row.dataset.empty = 'on'
+  // ⚠ 陈旧与异常标记必须在同值早退前更新：断连时读数数值不变但 isStale 翻转
+  paintSlotFlags(view.row, reading.slotState, reading.isStale)
   const ratio = reading.live ? panelFieldRatio(view.field, reading.raw) : null
   if (ratio === null) view.row.style.removeProperty('--tp-fill')
   else view.row.style.setProperty('--tp-fill', ratio.toFixed(3))

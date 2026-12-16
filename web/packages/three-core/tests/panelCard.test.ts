@@ -511,4 +511,109 @@ describe('取不到数时', () => {
 
     expect(card.querySelector('.twin-panel__value')?.textContent).toBe('—')
   })
+
+  it('未绑定字段保留 staticText，已绑定但 pending/error/空读数时渲染占位符不回退假读数', () => {
+    const { card } = render(
+      {
+        fields: [
+          field({ key: 'unbound', staticText: '额定 50' }),
+          field({ key: 'pending', staticText: '额定 50', unit: '℃' }),
+          field({ key: 'error', kind: 'hero', staticText: '25.0', unit: '℃' }),
+          field({ key: 'emptyOk', staticText: '额定 50' }),
+        ],
+      },
+      {
+        'p1::pending': { value: undefined, state: 'pending' },
+        'p1::error': { value: 99, state: 'error' },
+        'p1::emptyOk': { value: null, state: 'ok' },
+      },
+    )
+    const rows = [...card.querySelectorAll<HTMLElement>('.twin-panel__row')]
+    expect(rows[0]?.querySelector('.twin-panel__value')?.textContent).toBe(
+      '额定 50',
+    )
+    expect(rows[0]?.dataset.slotState).toBeUndefined()
+    expect(rows[1]?.querySelector('.twin-panel__value')?.textContent).toBe(
+      '— ℃',
+    )
+    expect(rows[1]?.dataset.slotState).toBe('pending')
+    expect(rows[1]?.dataset.empty).toBe('on')
+    expect(rows[2]?.querySelector('.twin-panel__num')?.textContent).toBe('—')
+    expect(rows[2]?.dataset.slotState).toBe('error')
+    expect(rows[2]?.dataset.empty).toBe('on')
+    expect(rows[3]?.querySelector('.twin-panel__value')?.textContent).toBe('—')
+    expect(rows[3]?.dataset.empty).toBe('on')
+  })
+
+  it('陈旧读数保留最后已知值并标 data-stale，同值切换陈旧不污染走势与升降', () => {
+    const built = buildPanelCard(
+      panel({
+        fields: [
+          field({ key: 'spark', kind: 'sparkline', unit: '℃' }),
+          field({ key: 'delta', kind: 'delta' }),
+        ],
+      }),
+    )
+    const [spark, delta] = built.fields
+    if (spark === undefined || delta === undefined) throw new Error('缺少字段')
+
+    paintPanelField(spark, { 'p1::spark': { value: 20, state: 'ok' } })
+    paintPanelField(spark, { 'p1::spark': { value: 30, state: 'ok' } })
+    paintPanelField(delta, { 'p1::delta': { value: 10, state: 'ok' } })
+    paintPanelField(delta, { 'p1::delta': { value: 25, state: 'ok' } })
+
+    paintPanelField(spark, {
+      'p1::spark': { value: 30, state: 'ok', isStale: true },
+    })
+    paintPanelField(delta, {
+      'p1::delta': { value: 25, state: 'ok', isStale: true },
+    })
+
+    expect(spark.valueEl.textContent).toBe('30 ℃')
+    expect(spark.row.dataset.stale).toBe('on')
+    expect(spark.valueEl.title).toContain('过期')
+    expect(
+      built.card
+        .querySelector('.twin-panel__spark-line')
+        ?.getAttribute('points')
+        ?.split(' '),
+    ).toHaveLength(2)
+    expect(delta.row.dataset.stale).toBe('on')
+    expect(delta.deltaEl?.dataset.dir).toBe('up')
+
+    paintPanelField(spark, { 'p1::spark': { value: 30, state: 'ok' } })
+    expect(spark.row.dataset.stale).toBeUndefined()
+    expect(spark.valueEl.title).toBe('30 ℃')
+  })
+
+  it('状态与开关字段在 pending/error 时清除残留状态，陈旧时保留最后状态并标 data-stale', () => {
+    const built = buildPanelCard(
+      panel({
+        fields: [
+          field({ key: 's1', kind: 'status' }),
+          field({ key: 's2', kind: 'switch' }),
+        ],
+      }),
+    )
+    const [statusView, switchView] = built.fields
+    if (statusView === undefined || switchView === undefined) {
+      throw new Error('缺少状态字段')
+    }
+
+    paintPanelField(statusView, {
+      'p1::s1': { value: 1, state: 'ok', isStale: true },
+    })
+    expect(statusView.valueEl.textContent).toBe('开启')
+    expect(statusView.row.dataset.state).toBe('on')
+    expect(statusView.row.dataset.stale).toBe('on')
+    expect(statusView.row.getAttribute('aria-label')).toContain('过期')
+
+    paintPanelField(switchView, {
+      'p1::s2': { value: 1, state: 'error' },
+    })
+    expect(switchView.valueEl.textContent).toBe('未知')
+    expect(switchView.row.dataset.state).toBe('unknown')
+    expect(switchView.row.dataset.slotState).toBe('error')
+    expect(switchView.row.dataset.stale).toBeUndefined()
+  })
 })
