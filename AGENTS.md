@@ -8,6 +8,10 @@
 
 开始修改仓库文件、提交已有改动或接手未完成的 PR 时，先读 [submit-changes](.agents/skills/submit-changes/SKILL.md)。所有改动一律在修改分支提交，通过 PR 合并到 `main`，禁止直推。合并前请用户选择一次性合并、逐个合并或自定义合并顺序，已明确选择时沿用。用户要求提交代码时，默认执行到每个合并提交的正式 CI 通过。用户明确限定阶段时按其要求停下。
 
+### 功能开发多代理协作（Subagents）
+
+项目在 `.agents/agents/` 定义了五个专职 subagents：`architect`（架构师）、`ui-ux-designer`（UI/UX 设计）、`backend-engineer`（后端）、`frontend-engineer`（前端）与 `qa-engineer`（独立测试）。开发新功能、跨端/多模块改造或页面与接口联动开发时，主代理充当编排者，先读 [feature-team](.agents/skills/feature-team/SKILL.md) 并按任务范围裁剪后并行调用 `invoke_subagent`（单点微调或纯问答排查不强行铺满）：Wave 1 并行 `architect` + `ui-ux-designer` 冻结契约与界面规格；Wave 2 并行 `backend-engineer`（仅改 `server/`）+ `frontend-engineer`（仅改 `web/`）+ `qa-engineer`（并行备测）；Wave 3 由 `qa-engineer` 独立实测验收，发现缺陷经主代理打回开发修复后再复验（`qa-engineer` 禁改业务源码）。
+
 ### Issue tracker
 
 议题与规格以 GitHub issue 的形式存放，统一用 `gh` CLI 操作。见 `docs/agents/issue-tracker.md`。
