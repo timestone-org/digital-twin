@@ -12,8 +12,11 @@ from platform_server.apps.dataset.formula import (
     ComputePlan,
     FormulaError,
     build_plan,
+    parse_formula,
     topo_order,
 )
+from platform_server.apps.dataset.models import DatasetColumn
+from platform_server.apps.dataset.services.formula_cycles import check_no_cycle
 
 KNOWN = {"甲", "乙", "丙", "录入"}
 
@@ -105,9 +108,71 @@ def test_two_columns_reading_each_other_s_earlier_rows_are_legal() -> None:
     assert sorted(plan.order) == ["乙", "甲"]
 
 
-def test_a_whole_column_aggregate_draws_no_edge() -> None:
-    plan = plan_of(("甲", "SUM_ALL({乙})"), ("乙", "SUM_ALL({甲})"))
-    assert sorted(plan.order) == ["乙", "甲"]
+def test_a_whole_aggregate_pointing_at_another_formula_column_is_an_edge() -> (
+    None
+):
+    # 码位上 `乙 < 甲`，不连边时会按字母序把 `乙` 排在前面
+    plan = plan_of(("乙", "SUM_ALL({甲})"), ("甲", "1"))
+    assert plan.order == ["甲", "乙"]
+
+
+def test_two_columns_aggregating_each_other_with_whole_are_a_cycle() -> None:
+    with pytest.raises(FormulaError, match=r"循环引用：乙、甲$"):
+        plan_of(("甲", "SUM_ALL({乙})"), ("乙", "SUM_ALL({甲})"))
+
+
+def test_a_whole_aggregate_over_its_own_column_is_a_cycle() -> None:
+    with pytest.raises(FormulaError, match="循环引用：甲"):
+        plan_of(("甲", "SUM_ALL({甲}) + 1"))
+
+
+def test_a_mixed_same_row_and_whole_ring_is_a_cycle() -> None:
+    with pytest.raises(FormulaError, match=r"循环引用：乙、甲$"):
+        plan_of(("甲", "{乙} + 1"), ("乙", "SUM_ALL({甲})"))
+
+
+def test_a_cross_table_whole_draws_no_edge_even_on_a_name_collision() -> None:
+    plan = plan_of(("甲", "SUM_ALL({src.甲})"), tables=frozenset({"src"}))
+    assert plan.order == ["甲"]
+
+
+def test_interactive_cycle_check_catches_whole_aggregate_cycles() -> None:
+    stored = DatasetColumn(
+        key="乙",
+        name="乙",
+        data_type="number",
+        source="formula",
+        agg="avg",
+        order_index=0,
+        is_required=False,
+        formula="SUM_ALL({甲})",
+        formula_deps=parse_formula("SUM_ALL({甲})").deps.to_json(),
+    )
+    candidate_deps = parse_formula("SUM_ALL({乙})").deps
+    with pytest.raises(FormulaError, match="循环引用"):
+        check_no_cycle([stored], key="甲", deps=candidate_deps)
+
+    self_deps = parse_formula("SUM_ALL({甲})").deps
+    with pytest.raises(FormulaError, match="循环引用：甲"):
+        check_no_cycle([], key="甲", deps=self_deps)
+
+    cross_table_deps = parse_formula("SUM_ALL({src.甲})").deps
+    assert check_no_cycle([stored], key="甲", deps=cross_table_deps) is None
+
+    malformed = DatasetColumn(
+        key="丙",
+        name="丙",
+        data_type="number",
+        source="formula",
+        agg="avg",
+        order_index=1,
+        is_required=False,
+        formula_deps={"whole": "bad"},
+    )
+    assert (
+        check_no_cycle([malformed], key="甲", deps=parse_formula("1").deps)
+        is None
+    )
 
 
 def test_a_cross_table_window_draws_no_edge_even_on_a_name_collision() -> None:

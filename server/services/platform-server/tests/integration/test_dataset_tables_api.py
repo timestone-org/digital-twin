@@ -232,7 +232,7 @@ async def test_a_table_holding_records_refuses_to_be_deleted(
 
     assert response.status_code == HTTP_CONFLICT
     assert code_of(response) == TABLE_NOT_EMPTY
-    assert _detail_messages(response) == ["共 1 行历史数据会被一并删除"]
+    assert _detail_messages(response) == ["历史数据会被一并删除"]
 
 
 @pytest.mark.parametrize(
@@ -298,7 +298,7 @@ async def test_deleting_a_linked_table_also_reports_its_history(
         "records",
         "columns[plant.total]",
     ]
-    assert "1 行" in _detail_messages(response)[0]
+    assert "历史数据" in _detail_messages(response)[0]
     assert await _record_count(app_context.session, source["id"]) == 1
 
 

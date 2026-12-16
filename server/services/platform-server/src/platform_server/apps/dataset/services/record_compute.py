@@ -64,8 +64,6 @@ MAX_RECOMPUTE_ROWS = 200_000
 # 便宜行的数量上限与宽窗口的连续求值时间预算
 YIELD_EVERY = 50
 YIELD_BUDGET_S = 0.02
-# `*_ALL` 指向公式列时要多跑几趟才收敛，上限就这么多
-_MAX_PASSES = 3
 
 
 @dataclass(frozen=True)
@@ -156,7 +154,8 @@ async def compute_row(
     if scope.plan.is_empty:
         return {}, {}
     values = target.current_values or {}
-    if not _needs_extra_passes(scope):
+    passes = _pass_limit(scope)
+    if passes <= 1:
         cache = await load_history(session, scope, target)
         return evaluate_row(scope, target.ts, values, cache)
     # 要迭代时先拿**未折算**的库内底数，折算改由下面每趟自己做，否则本行的值
@@ -167,7 +166,7 @@ async def compute_row(
     base = dict(cache.whole_stats)
     computed: dict[str, Any] = {}
     errors: dict[str, str] = {}
-    for _ in range(_MAX_PASSES):
+    for _ in range(passes):
         cache.whole_stats = fold_current(base, {**values, **computed})
         following, following_errors = evaluate_row(
             scope, target.ts, values, cache
@@ -269,7 +268,7 @@ async def _run_passes(
     )
     await _collect_predictions(session, scope, targets, batch)
     failed = 0
-    for _ in range(_MAX_PASSES if _needs_extra_passes(scope) else 1):
+    for _ in range(_pass_limit(scope)):
         failed, has_changed = await _one_pass(session, scope, targets, batch)
         if not has_changed:
             break
@@ -504,12 +503,19 @@ async def _seed_snapshots(
     return snapshots
 
 
-def _needs_extra_passes(scope: ComputeScope) -> bool:
-    """存不存在「`*_ALL` 指向另一个公式列」这种要多趟才收敛的引用。
+def _pass_limit(scope: ComputeScope) -> int:
+    """本表公式列 `*_ALL` 依赖链收敛所需的最大趟数。
 
+    ⚠ 每趟至少稳定一层被 `*_ALL` 引用的公式列，上限随不同公式目标数线性增长，
+    既保证深链收敛，又防止跨行 `PREV` 反馈造成死循环。
     Args: scope。
     """
-    return any(ref.key in scope.plan.parsed for ref in scope.plan.whole_refs)
+    whole_targets = {
+        ref.key
+        for ref in scope.plan.whole_refs
+        if ref.table_code is None and ref.key in scope.plan.parsed
+    }
+    return 1 + len(whole_targets)
 
 
 def log_recompute(table_id: uuid.UUID, outcome: RecomputeOutcome) -> None:

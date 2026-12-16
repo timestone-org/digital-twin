@@ -9,10 +9,18 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from platform_server.apps.dataset.crud import RecordWindow
-from platform_server.apps.dataset.formula import ColumnFormula, build_plan
+from platform_server.apps.dataset.formula import (
+    ColumnFormula,
+    HistoryCache,
+    WholeStats,
+    build_plan,
+)
 from platform_server.apps.dataset.models import DatasetRecord
 from platform_server.apps.dataset.services import record_compute
-from platform_server.apps.dataset.services.record_history import ComputeScope
+from platform_server.apps.dataset.services.record_history import (
+    ComputeScope,
+    RowTarget,
+)
 
 
 async def test_recompute_yields_after_a_slow_row_before_the_row_limit(
@@ -125,3 +133,120 @@ async def test_wide_history_yields_while_preserving_the_order_of_seed_rows(
         converted_when_scheduled = await observer
     assert converted_when_scheduled == 1
     assert target.computed_json == {"out": 15}
+
+
+def _deep_whole_scope() -> ComputeScope:
+    """5 层无环 `*_ALL` 依赖链，超出固定 3 趟上限。"""
+    plan = build_plan(
+        [
+            ColumnFormula("c1", "c1", "{x} * 2"),
+            ColumnFormula("c2", "c2", "SUM_ALL({c1})"),
+            ColumnFormula("c3", "c3", "SUM_ALL({c2})"),
+            ColumnFormula("c4", "c4", "SUM_ALL({c3})"),
+            ColumnFormula("c5", "c5", "SUM_ALL({c4})"),
+            ColumnFormula("c6", "c6", "SUM_ALL({c5})"),
+        ],
+        {"x", "c1", "c2", "c3", "c4", "c5", "c6"},
+    )
+    return ComputeScope(plan, {}, UTC)
+
+
+async def test_recompute_converges_for_a_deep_whole_aggregate_chain(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    table_id = uuid.uuid4()
+    first = datetime(2026, 1, 1, tzinfo=UTC)
+    rows = [
+        DatasetRecord(table_id=table_id, ts=first, values_json={"x": 1}),
+        DatasetRecord(
+            table_id=table_id,
+            ts=first + timedelta(minutes=1),
+            values_json={"x": 2},
+        ),
+    ]
+    scope = _deep_whole_scope()
+
+    async def dynamic_whole_stats(
+        _session: AsyncSession,
+        active_scope: ComputeScope,
+        _target: RowTarget,
+    ) -> dict[str, WholeStats]:
+        keys = {
+            ref.key
+            for ref in active_scope.plan.whole_refs
+            if ref.table_code is None
+        }
+        stats = {key: WholeStats() for key in keys}
+        for row in rows:
+            merged = {**(row.values_json or {}), **(row.computed_json or {})}
+            for key in keys:
+                stats[key] = stats[key].fold(merged.get(key))
+        return stats
+
+    monkeypatch.setattr(record_compute, "load_whole_stats", dynamic_whole_stats)
+    monkeypatch.setattr(
+        record_compute.record_crud, "scan_oldest", AsyncMock(return_value=rows)
+    )
+
+    async with AsyncSession() as session:
+        outcome = await record_compute.recompute_range(
+            session,
+            scope,
+            table_id=table_id,
+            window=RecordWindow(table_id=table_id),
+        )
+
+    assert outcome.failed == 0
+    assert rows[0].computed_json == {
+        "c1": 2.0,
+        "c2": 6.0,
+        "c3": 12.0,
+        "c4": 24.0,
+        "c5": 48.0,
+        "c6": 96.0,
+    }
+    assert rows[1].computed_json == {
+        "c1": 4.0,
+        "c2": 6.0,
+        "c3": 12.0,
+        "c4": 24.0,
+        "c5": 48.0,
+        "c6": 96.0,
+    }
+
+
+async def test_compute_row_converges_for_a_deep_whole_aggregate_chain(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    scope = _deep_whole_scope()
+    empty_whole = {
+        ref.key: WholeStats()
+        for ref in scope.plan.whole_refs
+        if ref.table_code is None
+    }
+    monkeypatch.setattr(
+        record_compute,
+        "load_history",
+        AsyncMock(return_value=HistoryCache(tz=UTC, whole_stats=empty_whole)),
+    )
+
+    async with AsyncSession() as session:
+        computed, errors = await record_compute.compute_row(
+            session,
+            scope,
+            RowTarget(
+                table_id=uuid.uuid4(),
+                ts=datetime(2026, 1, 1, tzinfo=UTC),
+                current_values={"x": 3},
+            ),
+        )
+
+    assert errors == {}
+    assert computed == {
+        "c1": 6.0,
+        "c2": 6.0,
+        "c3": 6.0,
+        "c4": 6.0,
+        "c5": 6.0,
+        "c6": 6.0,
+    }

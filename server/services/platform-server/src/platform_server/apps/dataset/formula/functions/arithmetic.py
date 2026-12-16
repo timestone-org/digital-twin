@@ -20,8 +20,12 @@ def _round(args: list[object]) -> object:
     value = to_number(args[0], where="ROUND")
     if value is None:
         return None
-    digits = to_number(args[1] if len(args) > 1 else 0, where="ROUND 的小数位")
-    return _round_decimal(value, int(digits or 0))
+    if len(args) <= 1:
+        return _round_decimal(value, 0)
+    digits = to_number(args[1], where="ROUND 的小数位")
+    if digits is None:
+        return None
+    return _round_decimal(value, int(digits))
 
 
 def _round_decimal(value: float, places: int) -> float | None:
