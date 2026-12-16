@@ -15,6 +15,7 @@ from platform_server.apps.hvac.services.ac_source_reader import (
 )
 from platform_server.apps.hvac.services.ac_startup_frames import (
     is_plausible_celsius,
+    to_finite_float,
 )
 
 MAX_HUMIDITY = 100
@@ -35,12 +36,12 @@ WINDOW_COLUMNS = tuple(
 
 
 def _value(row: SourceRow, key: str) -> float | None:
-    value = row.values.get(key)
-    if not isinstance(value, int | float) or not math.isfinite(value):
+    value = to_finite_float(row.values.get(key))
+    if value is None:
         return None
     if (
         key in (METRIC_WORKSHOP_TEMP, METRIC_WORKSHOP_HUMIDITY)
-        and row.values.get(METRIC_WORKSHOP_TEMP) == 0
+        and to_finite_float(row.values.get(METRIC_WORKSHOP_TEMP)) == 0
     ):
         return None
     valid = (
@@ -48,7 +49,7 @@ def _value(row: SourceRow, key: str) -> float | None:
         if key in (METRIC_WORKSHOP_TEMP, "outdoor_temp")
         else 0 <= value <= MAX_HUMIDITY
     )
-    return float(value) if valid else None
+    return value if valid else None
 
 
 def _buckets(at: datetime, rows: Sequence[SourceRow]) -> dict[int, SourceRow]:

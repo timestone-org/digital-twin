@@ -33,7 +33,6 @@ from platform_server.apps.hvac.seasons import WinterPeriod
 from platform_server.apps.hvac.services.ac_startup_rules import (
     LOGIC_VERSION,
     ExtractionRules,
-    fingerprint_logic_version,
 )
 from platform_server.apps.hvac.startup_assessment import (
     ColdStartAssessment,
@@ -195,6 +194,9 @@ def model_matches_configuration(
         return False
 
 
+_LEGACY_UNASSESSED_VERSION = 3
+
+
 def legacy_startup_assessment(
     batch: AcStartupBatch, configuration: RoomConfiguration | None
 ) -> ColdStartAssessment | None:
@@ -203,8 +205,9 @@ def legacy_startup_assessment(
         configuration is None
         or not configuration.rules.is_cold_start_required
         or not configuration.units
-        or fingerprint_logic_version(batch.logic_version)
-        != fingerprint_logic_version(LOGIC_VERSION)
+        or not (
+            _LEGACY_UNASSESSED_VERSION <= batch.logic_version <= LOGIC_VERSION
+        )
         or configuration.fingerprint() != batch.params_fingerprint
     ):
         return None

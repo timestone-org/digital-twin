@@ -20,7 +20,7 @@ from platform_server.apps.hvac.startups import (
 
 # ⚠ 改抽取逻辑的人手动 +1，不对代码求哈希：否则一次格式化就触发全量重算提醒，
 # 很快没人理它（docs/AC_STARTUP_DESIGN.md §5）。
-LOGIC_VERSION = 4
+LOGIC_VERSION = 5
 # v4 只区分无条件事件的标签。已有模型继续使用 v3 的配置指纹。
 _FINGERPRINT_COMPATIBILITY = {4: 3}
 

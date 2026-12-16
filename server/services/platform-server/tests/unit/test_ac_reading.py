@@ -4,12 +4,19 @@
 桶档位挑错只是图变疏或变密，游标解析漏一条路径就是一个 500。
 """
 
+import math
+import uuid
+from collections.abc import AsyncIterator, Mapping, Sequence
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+from typing import cast
+from zoneinfo import ZoneInfo
 
 import pytest
 
-from lib.web import decode_cursor, encode_cursor
+from lib.web import CursorParams, decode_cursor, encode_cursor
 from platform_server.apps.hvac.datasets import (
     DATASET_RAW_MINUTE,
     DATASETS,
@@ -24,21 +31,29 @@ from platform_server.apps.hvac.errors import (
     SourceObjectShapeMismatch,
     TimeRangeInvalid,
 )
-from platform_server.apps.hvac.schemas import TimeWindow
+from platform_server.apps.hvac.schemas import SeriesOptions, TimeWindow
+from platform_server.apps.hvac.services import ac_reading_service
 from platform_server.apps.hvac.services.ac_data_service import (
     ensure_source_object_matches,
 )
 from platform_server.apps.hvac.services.ac_reading_service import (
     MAX_SAMPLES_SPAN,
+    SampleCursor,
     anchor_of,
     caption_for,
     choose_bucket_minutes,
     ensure_window,
+    list_raw_samples,
+    list_raw_series,
     to_cursor_page,
     to_sample,
     validated_metrics,
 )
-from platform_server.apps.hvac.services.ac_source_reader import SourceRow
+from platform_server.apps.hvac.services.ac_source_reader import (
+    AcSourceReader,
+    SourceRow,
+)
+from platform_server.apps.hvac.services.sessions import Sessions
 
 START = datetime(2026, 8, 12, 0, 0, tzinfo=UTC)
 DAY = timedelta(days=1)
@@ -169,15 +184,31 @@ def test_more_than_eight_metrics_is_rejected() -> None:
 
 
 def test_the_first_page_anchors_on_the_window_start() -> None:
-    assert anchor_of(None, window(24)) == START
+    assert anchor_of(None, window(24)) == SampleCursor(ts=START, skip=0)
 
 
-def test_a_cursor_anchors_one_second_past_the_last_row() -> None:
-    # ⚠ 加 1 秒：外库时间精度到分钟，加 1 秒即可严格前进且不漏行
-    cursor = encode_cursor({"ts": "2026-08-12T03:04:00.000Z"})
-    assert anchor_of(cursor, window(24)) == datetime(
-        2026, 8, 12, 3, 4, 1, tzinfo=UTC
+def test_a_cursor_anchors_at_exact_timestamp_and_skip_count() -> None:
+    cursor = encode_cursor(
+        {"ts": "2026-08-12T03:04:00.123456+00:00", "skip": "2"}
     )
+    assert anchor_of(cursor, window(24)) == SampleCursor(
+        ts=datetime(2026, 8, 12, 3, 4, 0, 123456, tzinfo=UTC),
+        skip=2,
+    )
+
+
+def test_a_legacy_timestamp_only_cursor_defaults_skip_to_one() -> None:
+    # 旧格式纯时间戳游标不含 skip，兼容解析为同刻已消费 1 行
+    cursor = encode_cursor({"ts": "2026-08-12T03:04:00.000Z"})
+    assert anchor_of(cursor, window(24)) == SampleCursor(
+        ts=datetime(2026, 8, 12, 3, 4, 0, tzinfo=UTC),
+        skip=1,
+    )
+
+
+def test_a_cursor_before_window_start_clamps_to_window_start() -> None:
+    cursor = encode_cursor({"ts": "2026-08-11T23:59:00+00:00", "skip": "3"})
+    assert anchor_of(cursor, window(24)) == SampleCursor(ts=START, skip=0)
 
 
 @pytest.mark.parametrize(
@@ -185,11 +216,21 @@ def test_a_cursor_anchors_one_second_past_the_last_row() -> None:
     [
         "!!!",
         "bm90IGpzb24gYXQgYWxs",
+        encode_cursor({}),
+        encode_cursor({"skip": "1"}),
         encode_cursor({"other": "2026-08-12T00:00:00.000Z"}),
         encode_cursor({"ts": "not-a-time"}),
         encode_cursor({"ts": "2026-08-12T00:00:00"}),
     ],
-    ids=["not-base64", "not-json", "wrong-field", "not-a-time", "naive"],
+    ids=[
+        "not-base64",
+        "not-json",
+        "empty",
+        "missing-ts",
+        "wrong-field",
+        "not-a-time",
+        "naive",
+    ],
 )
 def test_a_malformed_cursor_is_rejected_not_a_500(cursor: str) -> None:
     with pytest.raises(CursorInvalid):
@@ -222,14 +263,16 @@ def test_the_extra_row_only_signals_the_next_page() -> None:
     page = to_cursor_page(rows(3), limit=2, columns=ALL_COLUMNS)
     assert page.has_more is True
     assert len(page.items) == 2
-    assert decode_cursor(page.next or "") == {"ts": "2026-08-12T00:01:00.000Z"}
+    assert decode_cursor(page.next or "") == {
+        "ts": "2026-08-12T00:01:00+00:00",
+        "skip": "1",
+    }
 
 
-def test_the_cursor_carries_only_a_timestamp_anchor() -> None:
-    # ⚠ 这条锁住「外库的时刻无重复」这个前提：一旦厂商开始写重复时间戳，
-    # 只有时刻的游标会在翻页处漏掉同一时刻的其余行，而漏行是静默的
+def test_the_cursor_carries_full_precision_timestamp_and_skip_offset() -> None:
+    # 游标保留完整精度时刻与同刻偏移，避免重复时间戳或亚秒数据在翻页边界漏行
     page = to_cursor_page(rows(3), limit=2, columns=ALL_COLUMNS)
-    assert set(decode_cursor(page.next or "")) == {"ts"}
+    assert set(decode_cursor(page.next or "")) == {"ts", "skip"}
 
 
 def test_an_empty_result_is_an_empty_page() -> None:
@@ -312,3 +355,338 @@ async def test_an_object_missing_one_metric_column_is_rejected() -> None:
             source_object="KTStartData_K01",
             dataset=dataset,
         )
+
+
+class _DummySessions:
+    @asynccontextmanager
+    async def session(self) -> AsyncIterator[object]:
+        yield object()
+
+
+@dataclass
+class WindowedSqlSource:
+    """按 SQL 的 CT 范围、升序与 TOP 语义过滤的内存假源。"""
+
+    rows: list[dict[str, object]]
+    bucket_rows: list[dict[str, object]] = field(default_factory=list)
+    limits: list[int] = field(default_factory=list)
+
+    async def fetch_all(
+        self, sql: str, params: Mapping[str, object]
+    ) -> list[dict[str, object]]:
+        if "DATEADD" in sql:
+            return list(self.bucket_rows)
+        anchor = params["anchor"]
+        range_end = params["range_end"]
+        row_limit = params["row_limit"]
+        assert isinstance(anchor, datetime)
+        assert isinstance(range_end, datetime)
+        assert isinstance(row_limit, int)
+        self.limits.append(row_limit)
+        matched = [
+            row
+            for row in self.rows
+            if isinstance(ct := row.get("CT"), datetime)
+            and anchor <= ct < range_end
+        ]
+        matched.sort(key=lambda item: cast(datetime, item["CT"]))
+        return matched[:row_limit]
+
+    async def describe_columns(
+        self, object_names: Sequence[str]
+    ) -> dict[str, dict[str, str]]:
+        del object_names
+        return {}
+
+
+async def _bind_fake_source(
+    monkeypatch: pytest.MonkeyPatch,
+) -> tuple[Sessions, uuid.UUID]:
+    async def _resolve(_sessions: Sessions, _unit_id: uuid.UUID) -> str:
+        return "KTStartData_K01"
+
+    monkeypatch.setattr(ac_reading_service, "_source_object", _resolve)
+    return cast(Sessions, _DummySessions()), uuid.uuid4()
+
+
+def _local(utc_moment: datetime) -> datetime:
+    return utc_moment.astimezone(ZoneInfo("Asia/Shanghai")).replace(tzinfo=None)
+
+
+def test_to_sample_accepts_decimal_and_drops_bool_and_non_finite() -> None:
+    """表格行对 DECIMAL 保留数值，对 bool 与 NaN/Inf 返回 null。"""
+    sample = to_sample(
+        SourceRow(
+            ts=START,
+            values={
+                "workshop_temp_avg": Decimal("23.75"),
+                "workshop_humidity_avg": True,
+                "fan_frequency": False,
+                "supply_air_temp": math.nan,
+                "return_air_temp": Decimal("Infinity"),
+            },
+        ),
+        ALL_COLUMNS,
+    )
+    assert sample.workshop_temp_avg == 23.75
+    assert sample.workshop_humidity_avg is None
+    assert sample.fan_frequency is None
+    assert sample.supply_air_temp is None
+    assert sample.return_air_temp is None
+
+
+async def test_list_raw_series_normalizes_decimal_bool_and_non_finite(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """聚合序列与原始行使用同一数值收敛口径。"""
+    sessions, unit_id = await _bind_fake_source(monkeypatch)
+    source = WindowedSqlSource(
+        rows=[],
+        bucket_rows=[
+            {
+                "bucket_ts": _local(START),
+                "workshop_temp_avg": Decimal("22.50"),
+                "workshop_humidity_avg": True,
+                "fan_frequency": Decimal("NaN"),
+            }
+        ],
+    )
+    reader = AcSourceReader(source=source, timezone="Asia/Shanghai")
+    series = await list_raw_series(
+        sessions,
+        reader,
+        ac_unit_id=unit_id,
+        window=window(1),
+        options=SeriesOptions(
+            metrics="workshop_temp_avg,workshop_humidity_avg,fan_frequency",
+            max_points=100,
+        ),
+    )
+    assert series.points[0].values == {
+        "workshop_temp_avg": 22.5,
+        "workshop_humidity_avg": None,
+        "fan_frequency": None,
+    }
+
+
+async def test_list_raw_samples_walks_duplicate_timestamps_across_many_pages(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """重复 CT 跨越连续多页时完整遍历，不漏行也不重复。"""
+    sessions, unit_id = await _bind_fake_source(monkeypatch)
+    t0 = START
+    t1 = START + timedelta(minutes=1)
+    t2 = START + timedelta(minutes=2)
+    raw_rows: list[dict[str, object]] = [
+        {"CT": _local(t0), "workshop_temp_avg": 20.0},
+        {"CT": _local(t1), "workshop_temp_avg": 21.1},
+        {"CT": _local(t1), "workshop_temp_avg": 21.2},
+        {"CT": _local(t1), "workshop_temp_avg": 21.3},
+        {"CT": _local(t1), "workshop_temp_avg": 21.4},
+        {"CT": _local(t1), "workshop_temp_avg": 21.5},
+        {"CT": _local(t2), "workshop_temp_avg": 22.0},
+    ]
+    reader = AcSourceReader(
+        source=WindowedSqlSource(raw_rows), timezone="Asia/Shanghai"
+    )
+    collected: list[tuple[datetime, float | None]] = []
+    after: str | None = None
+    for _ in range(10):
+        page = await list_raw_samples(
+            sessions,
+            reader,
+            ac_unit_id=unit_id,
+            window=window(1),
+            cursor=CursorParams(limit=2, after=after),
+        )
+        collected.extend(
+            (item.ts, item.workshop_temp_avg) for item in page.items
+        )
+        if not page.has_more:
+            assert page.next is None
+            break
+        assert page.next is not None
+        after = page.next
+    else:
+        pytest.fail("翻页未能终止")
+
+    assert collected == [
+        (t0, 20.0),
+        (t1, 21.1),
+        (t1, 21.2),
+        (t1, 21.3),
+        (t1, 21.4),
+        (t1, 21.5),
+        (t2, 22.0),
+    ]
+
+
+async def test_list_raw_samples_walks_subsecond_timestamps_without_loss(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """亚秒与微秒级时间戳翻页不截断、不漏行也不重复。"""
+    sessions, unit_id = await _bind_fake_source(monkeypatch)
+    moments = [
+        START + timedelta(microseconds=100_000),
+        START + timedelta(microseconds=250_000),
+        START + timedelta(microseconds=250_000),
+        START + timedelta(microseconds=500_123),
+        START + timedelta(microseconds=999_999),
+    ]
+    raw_rows: list[dict[str, object]] = [
+        {"CT": _local(moment), "workshop_temp_avg": float(index)}
+        for index, moment in enumerate(moments)
+    ]
+    reader = AcSourceReader(
+        source=WindowedSqlSource(raw_rows), timezone="Asia/Shanghai"
+    )
+    collected: list[tuple[datetime, float | None]] = []
+    after: str | None = None
+    for _ in range(10):
+        page = await list_raw_samples(
+            sessions,
+            reader,
+            ac_unit_id=unit_id,
+            window=window(1),
+            cursor=CursorParams(limit=2, after=after),
+        )
+        collected.extend(
+            (item.ts, item.workshop_temp_avg) for item in page.items
+        )
+        if not page.has_more:
+            break
+        after = page.next
+
+    assert collected == [
+        (moment, float(index)) for index, moment in enumerate(moments)
+    ]
+
+
+async def test_list_raw_samples_accepts_legacy_timestamp_only_cursor(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """旧格式纯时间戳游标向后兼容，可正常翻到后续行而不漏同秒数据。"""
+    sessions, unit_id = await _bind_fake_source(monkeypatch)
+    t0 = START + timedelta(minutes=1)
+    t_sub = t0 + timedelta(milliseconds=500)
+    t1 = START + timedelta(minutes=2)
+    raw_rows: list[dict[str, object]] = [
+        {"CT": _local(t0), "workshop_temp_avg": 20.0},
+        {"CT": _local(t0), "workshop_temp_avg": 20.5},
+        {"CT": _local(t_sub), "workshop_temp_avg": 21.0},
+        {"CT": _local(t1), "workshop_temp_avg": 22.0},
+    ]
+    reader = AcSourceReader(
+        source=WindowedSqlSource(raw_rows), timezone="Asia/Shanghai"
+    )
+    legacy_cursor = encode_cursor({"ts": "2026-08-12T00:01:00.000Z"})
+    page = await list_raw_samples(
+        sessions,
+        reader,
+        ac_unit_id=unit_id,
+        window=window(1),
+        cursor=CursorParams(limit=5, after=legacy_cursor),
+    )
+    assert [(item.ts, item.workshop_temp_avg) for item in page.items] == [
+        (t0, 20.5),
+        (t_sub, 21.0),
+        (t1, 22.0),
+    ]
+    assert page.has_more is False
+
+
+async def test_list_raw_samples_does_not_skip_later_rows_if_anchor_deleted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """锚点时刻行在翻页间被删时，只跳过同刻行，不误删更晚时刻的行。"""
+    sessions, unit_id = await _bind_fake_source(monkeypatch)
+    t1 = START + timedelta(minutes=1)
+    t2 = START + timedelta(minutes=2)
+    raw_rows: list[dict[str, object]] = [
+        {"CT": _local(t2), "workshop_temp_avg": 22.0},
+        {"CT": _local(t2 + timedelta(minutes=1)), "workshop_temp_avg": 23.0},
+    ]
+    reader = AcSourceReader(
+        source=WindowedSqlSource(raw_rows), timezone="Asia/Shanghai"
+    )
+    cursor = encode_cursor({"ts": t1.isoformat(), "skip": "3"})
+    page = await list_raw_samples(
+        sessions,
+        reader,
+        ac_unit_id=unit_id,
+        window=window(1),
+        cursor=CursorParams(limit=5, after=cursor),
+    )
+    assert [item.workshop_temp_avg for item in page.items] == [22.0, 23.0]
+
+
+@pytest.mark.parametrize(
+    "bad_cursor",
+    [
+        encode_cursor({"ts": "2026-08-12T00:01:00+00:00", "skip": "0"}),
+        encode_cursor({"ts": "2026-08-12T00:01:00+00:00", "skip": "-1"}),
+        encode_cursor({"ts": "2026-08-12T00:01:00+00:00", "skip": "+1"}),
+        encode_cursor({"ts": "2026-08-12T00:01:00+00:00", "skip": "01"}),
+        encode_cursor({"ts": "2026-08-12T00:01:00+00:00", "skip": "abc"}),
+        encode_cursor({"ts": "2026-08-12T00:01:00+00:00", "skip": "①"}),
+        encode_cursor({"ts": "2026-08-12T00:01:00+00:00", "skip": "10001"}),
+        encode_cursor(
+            {
+                "ts": "2026-08-12T00:01:00+00:00",
+                "skip": "1",
+                "unexpected": "x",
+            }
+        ),
+    ],
+    ids=[
+        "skip-zero",
+        "skip-negative",
+        "skip-plus",
+        "skip-leading-zero",
+        "skip-alpha",
+        "skip-non-ascii-digit",
+        "skip-exceeds-cap",
+        "extra-field",
+    ],
+)
+async def test_list_raw_samples_rejects_invalid_cursor_skip_and_fields(
+    monkeypatch: pytest.MonkeyPatch, bad_cursor: str
+) -> None:
+    """非法或超上限的 skip 偏移与多余字段一律以 CursorInvalid 拒绝。"""
+    sessions, unit_id = await _bind_fake_source(monkeypatch)
+    reader = AcSourceReader(
+        source=WindowedSqlSource([]), timezone="Asia/Shanghai"
+    )
+    with pytest.raises(CursorInvalid):
+        await list_raw_samples(
+            sessions,
+            reader,
+            ac_unit_id=unit_id,
+            window=window(1),
+            cursor=CursorParams(limit=10, after=bad_cursor),
+        )
+
+
+async def test_list_raw_samples_returns_empty_when_cursor_passes_window_end(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """游标锚点已到达或越过区间右端时直接返回空页，不触发外库查询。"""
+    sessions, unit_id = await _bind_fake_source(monkeypatch)
+    source = WindowedSqlSource(
+        [{"CT": _local(START), "workshop_temp_avg": 20.0}]
+    )
+    reader = AcSourceReader(source=source, timezone="Asia/Shanghai")
+    at_end = encode_cursor(
+        {"ts": (START + timedelta(hours=1)).isoformat(), "skip": "1"}
+    )
+    page = await list_raw_samples(
+        sessions,
+        reader,
+        ac_unit_id=unit_id,
+        window=window(1),
+        cursor=CursorParams(limit=10, after=at_end),
+    )
+    assert page.items == []
+    assert page.has_more is False
+    assert page.next is None
+    assert source.limits == []

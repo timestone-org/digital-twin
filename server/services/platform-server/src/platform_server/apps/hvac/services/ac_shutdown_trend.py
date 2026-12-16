@@ -117,7 +117,11 @@ async def read_live_trend(
             }
     except (AppError, TimeoutError):
         return None
-    if any(len(found) != TREND_FRAME_COUNT for found in rows.values()):
+    if any(
+        len(found) != TREND_FRAME_COUNT
+        or len({row.ts for row in found}) != len(found)
+        for found in rows.values()
+    ):
         return None
     units = [bound.unit for bound in config.units]
     frames = build_frames(units, rows, timezone=config.timezone)
