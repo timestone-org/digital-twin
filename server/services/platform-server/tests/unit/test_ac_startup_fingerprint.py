@@ -6,7 +6,14 @@
 
 import pytest
 
+from platform_server.apps.hvac.models import AcStartupBatch
+from platform_server.apps.hvac.rooms import RoomUnit
 from platform_server.apps.hvac.services import ac_startup_rules
+from platform_server.apps.hvac.services.ac_room_configuration import (
+    BoundUnit,
+    RoomConfiguration,
+    legacy_startup_assessment,
+)
 from platform_server.apps.hvac.services.ac_startup_rules import ExtractionRules
 
 DEFAULTS = ExtractionRules()
@@ -37,7 +44,7 @@ def test_the_cold_start_switch_is_not_a_minute_count() -> None:
 def test_the_default_fingerprint_is_pinned() -> None:
     """默认规则 + `LOGIC_VERSION` 的指纹钉成字面量：它一变就该全量重算。"""
     assert DEFAULTS.fingerprint() == (
-        "dc9ecb8980b7a7609f32e15a15932fd7" "f8eab3f3782b6980e779b9a38d9c4f1b"
+        "71f6875b36b883c69479fc27287cc749" "66d0f12f27fa764d5cfee1a872d0ae71"
     )
 
 
@@ -85,8 +92,33 @@ def test_the_fingerprint_is_stable_for_the_same_rules() -> None:
 def test_only_the_unassessed_outcome_revision_preserves_the_v3_fingerprint(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    current = DEFAULTS.fingerprint()
     monkeypatch.setattr(ac_startup_rules, "LOGIC_VERSION", 3)
-    assert DEFAULTS.fingerprint() == current
+    v3 = DEFAULTS.fingerprint()
+    monkeypatch.setattr(ac_startup_rules, "LOGIC_VERSION", 4)
+    assert DEFAULTS.fingerprint() == v3
     monkeypatch.setattr(ac_startup_rules, "LOGIC_VERSION", 5)
-    assert DEFAULTS.fingerprint() != current
+    assert DEFAULTS.fingerprint() != v3
+
+
+@pytest.mark.parametrize(
+    ("version", "should_project"),
+    [(2, False), (3, True), (4, True), (5, True), (6, False)],
+)
+def test_legacy_startup_assessment_projects_v3_through_current_only(
+    version: int, should_project: bool
+) -> None:
+    """升级到 v5 后，带有效快照的 v3 旧批次仍按 ADR-0014 投影未评估事件。"""
+    configuration = RoomConfiguration(
+        units=(BoundUnit(RoomUnit(serial="K11", bands={}), "KTStartData_K11"),),
+        members=("K11",),
+        timezone="Asia/Shanghai",
+        rules_fingerprint=DEFAULTS.fingerprint(),
+        rules=DEFAULTS,
+    )
+    batch = AcStartupBatch(
+        params_fingerprint=configuration.fingerprint(),
+        logic_version=version,
+    )
+    assert (legacy_startup_assessment(batch, configuration) is not None) is (
+        should_project
+    )

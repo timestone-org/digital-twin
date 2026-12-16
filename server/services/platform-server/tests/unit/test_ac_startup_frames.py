@@ -4,7 +4,8 @@
 会照单全收地产出一批看起来完全合理的假样本。
 """
 
-from datetime import UTC, datetime, timedelta
+import math
+from datetime import UTC, datetime, timedelta, timezone
 from decimal import Decimal
 
 import pytest
@@ -16,8 +17,15 @@ from platform_server.apps.hvac.rooms import (
     MetricBand,
     RoomUnit,
 )
+from platform_server.apps.hvac.services.ac_live_readings import (
+    original_values,
+    raw_readings,
+)
 from platform_server.apps.hvac.services.ac_source_reader import SourceRow
-from platform_server.apps.hvac.services.ac_startup_frames import build_frames
+from platform_server.apps.hvac.services.ac_startup_frames import (
+    build_frames,
+    numeric_values,
+)
 from platform_server.apps.hvac.services.ac_startup_rules import (
     ExtractionRules,
     extract_episodes,
@@ -231,3 +239,130 @@ def test_a_zeroed_minute_does_not_split_one_startup_into_two() -> None:
     assert episodes[0].complied_at == at(50)
     assert episodes[0].duration_minutes == 20
     assert episodes[0].outcome == "usable"
+
+
+def test_numeric_values_accepts_decimal_and_finite_numbers() -> None:
+    """外库 DECIMAL/NUMERIC 与有限整数/浮点都应转为有限浮点数。"""
+    source_row = SourceRow(
+        ts=at(0),
+        values={
+            "decimal_pos": Decimal("24.25"),
+            "decimal_zero": Decimal("0.00"),
+            "decimal_neg": Decimal("-5.5"),
+            "int_val": 40,
+            "float_val": 55.5,
+        },
+    )
+    assert numeric_values(source_row) == {
+        "decimal_pos": 24.25,
+        "decimal_zero": 0.0,
+        "decimal_neg": -5.5,
+        "int_val": 40.0,
+        "float_val": 55.5,
+    }
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        True,
+        False,
+        math.nan,
+        math.inf,
+        -math.inf,
+        Decimal("NaN"),
+        Decimal("sNaN"),
+        Decimal("Infinity"),
+        Decimal("-Infinity"),
+        Decimal("1e400"),
+        10**400,
+        "24.5",
+        None,
+    ],
+    ids=[
+        "bool-true",
+        "bool-false",
+        "float-nan",
+        "float-inf",
+        "float-ninf",
+        "decimal-nan",
+        "decimal-snan",
+        "decimal-inf",
+        "decimal-ninf",
+        "decimal-overflow",
+        "int-overflow",
+        "string",
+        "none",
+    ],
+)
+def test_numeric_values_drops_bool_non_finite_and_non_numeric(
+    raw: object,
+) -> None:
+    """BIT 布尔值、NaN/Inf、溢出大数与非数值一律视为缺测。"""
+    source_row = SourceRow(ts=at(0), values={"metric": raw})
+    assert numeric_values(source_row) == {"metric": None}
+
+
+def test_build_frames_handles_decimal_readings_and_rejects_bool_readings() -> (
+    None
+):
+    """DECIMAL 读数正常参与达标判定，bool 不得被当成 0/1 频率或温度。"""
+    decimal_frames = build_frames(
+        [K11],
+        {
+            "K11": [
+                row(
+                    0,
+                    celsius=Decimal("24.50"),
+                    humidity=Decimal("55.25"),
+                    frequency=Decimal("35.00"),
+                )
+            ]
+        },
+    )
+    assert decimal_frames[0].is_valid is True
+    assert decimal_frames[0].is_compliant is True
+    assert decimal_frames[0].running == frozenset({"K11"})
+
+    bool_frames = build_frames(
+        [K11],
+        {"K11": [row(0, celsius=True, humidity=55.0, frequency=True)]},
+    )
+    assert bool_frames[0].is_valid is False
+    assert bool_frames[0].running == frozenset()
+
+
+def test_build_frames_rejects_duplicate_timestamps_for_same_unit() -> None:
+    """同一机组出现重复采样时刻时必须显式报错，绝不静默覆盖。"""
+    shanghai = timezone(timedelta(hours=8))
+    duplicate_same_tz = [row(0, celsius=24.0), row(0, celsius=28.0)]
+    with pytest.raises(ValueError, match="K11"):
+        build_frames([K11], {"K11": duplicate_same_tz})
+
+    duplicate_equiv_tz = [
+        row(0, celsius=24.0),
+        SourceRow(
+            ts=at(0).astimezone(shanghai),
+            values=dict(row(0, celsius=28.0).values),
+        ),
+    ]
+    with pytest.raises(ValueError, match="K11"):
+        build_frames([K11], {"K11": duplicate_equiv_tz})
+
+
+def test_live_readings_helpers_share_decimal_and_bool_semantics() -> None:
+    """实时读数复用同一数值收敛口径：保留 Decimal、剔除 bool 与 NaN。"""
+    source_row = SourceRow(
+        ts=at(0),
+        values={
+            METRIC_WORKSHOP_TEMP: Decimal("24.50"),
+            METRIC_WORKSHOP_HUMIDITY: Decimal("55.00"),
+            METRIC_FAN_FREQUENCY: True,
+            "supply_air_temp": Decimal("NaN"),
+        },
+    )
+    assert original_values(source_row)[METRIC_WORKSHOP_TEMP] == 24.5
+    assert original_values(source_row)[METRIC_FAN_FREQUENCY] is None
+    assert original_values(source_row)["supply_air_temp"] is None
+    assert raw_readings(source_row)[METRIC_WORKSHOP_HUMIDITY] == 55.0
+    assert raw_readings(source_row)[METRIC_FAN_FREQUENCY] is None

@@ -206,9 +206,10 @@ async def test_raw_samples_page_forward_without_repeating_a_row(
         f"&limit=2&after={page['next']}"
     )
     assert second.status_code == 200, second.text
-    anchor = ac_source.queries[-1][1]["anchor"]
-    # 锚点必须严格晚于上一页最后一行，否则那一行会被翻两次
-    assert anchor == source_time("2026-08-12T08:01:01")
+    params = ac_source.queries[-1][1]
+    # 翻页以末行完整时刻为锚点，并多取同刻已消费的 skip 行以跳过已返回数据
+    assert params["anchor"] == source_time("2026-08-12T08:01:00")
+    assert params["row_limit"] == 4
 
 
 async def test_raw_samples_reject_a_window_longer_than_a_month(

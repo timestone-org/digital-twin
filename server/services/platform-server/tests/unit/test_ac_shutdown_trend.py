@@ -136,6 +136,11 @@ async def test_live_window_ends_at_first_sample_and_checks_the_endpoint() -> (
     assert await read_live_trend(reader, config, conditions, end.ts) is None
     backend.samples.pop()
     assert await read_live_trend(reader, config, conditions, end.ts) is None
+    backend.samples = [
+        {"CT": f.ts.replace(tzinfo=None), **f.readings["K01"]}
+        for f in [frames[0], frames[0], *frames[2:]]
+    ]
+    assert await read_live_trend(reader, config, conditions, end.ts) is None
     backend.failure = DependencyUnavailable("offline")
     assert await read_live_trend(reader, config, conditions, end.ts) is None
 

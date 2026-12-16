@@ -109,13 +109,15 @@ async def test_v3_model_survives_only_the_compatible_revision(
             json={"running_set": [seeded.serials[0]]},
         )
 
-    assert (await predict()).status_code == 200
-    with monkeypatch.context() as future:
-        future.setattr(ac_startup_rules, "LOGIC_VERSION", 5)
-        assert (await predict()).status_code == 409
-    first.upper_limit = Decimal("27.00")
-    await db_session.commit()
+    with monkeypatch.context() as compatible:
+        compatible.setattr(ac_startup_rules, "LOGIC_VERSION", 4)
+        assert (await predict()).status_code == 200
     assert (await predict()).status_code == 409
+    with monkeypatch.context() as compatible:
+        compatible.setattr(ac_startup_rules, "LOGIC_VERSION", 4)
+        first.upper_limit = Decimal("27.00")
+        await db_session.commit()
+        assert (await predict()).status_code == 409
 
 
 async def test_predict_before_training_is_a_conflict(

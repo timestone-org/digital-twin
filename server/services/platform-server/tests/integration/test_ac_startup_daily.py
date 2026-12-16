@@ -29,6 +29,10 @@ from platform_server.apps.hvac.models import (
     Workshop,
 )
 from platform_server.apps.hvac.schemas import TimeWindow
+from platform_server.apps.hvac.services import (
+    ac_startup_daily,
+    ac_startup_rules,
+)
 from platform_server.apps.hvac.services.ac_room_configuration import (
     load_configuration,
 )
@@ -342,7 +346,9 @@ async def test_a_fingerprint_mismatch_skips_instead_of_mixing_two_rulesets(
     assert episodes == []
 
 
-@pytest.mark.parametrize("logic_version", [2, 5], ids=["older", "future"])
+@pytest.mark.parametrize(
+    "logic_version", [2, 3, 4, 6], ids=["v2", "v3", "v4", "future"]
+)
 async def test_an_incompatible_logic_version_skips(
     db_session: AsyncSession, worker_sessions: MakerSessions, logic_version: int
 ) -> None:
@@ -360,8 +366,12 @@ async def test_an_incompatible_logic_version_skips(
 
 
 async def test_default_daily_extraction_can_continue_a_compatible_v3_batch(
-    db_session: AsyncSession, worker_sessions: MakerSessions
+    db_session: AsyncSession,
+    worker_sessions: MakerSessions,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.setattr(ac_startup_rules, "LOGIC_VERSION", 4)
+    monkeypatch.setattr(ac_startup_daily, "LOGIC_VERSION", 4)
     room_id = await make_room(db_session, "兼容版本")
     await seed_batch(db_session, room_id, logic_version=3)
     run = await append_day(
