@@ -62,7 +62,7 @@ function select(item: DtMenuItem): void {
 <template>
   <div class="run-actions">
     <DtButton
-      variant="soft"
+      variant="ghost"
       size="sm"
       icon="eye"
       aria-label="查看训练结果"
@@ -80,7 +80,7 @@ function select(item: DtMenuItem): void {
         <DtTooltip v-slot="{ describedby }" content="训练记录更多操作">
           <DtButton
             variant="ghost"
-            intent="neutral"
+            intent="primary"
             size="sm"
             icon="more-horizontal"
             aria-label="训练记录更多操作"

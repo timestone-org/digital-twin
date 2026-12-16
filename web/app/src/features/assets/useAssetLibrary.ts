@@ -11,14 +11,31 @@ import { computed, onUnmounted, ref } from 'vue'
 import type { ComputedRef, Ref } from 'vue'
 
 import type { Asset, AssetKindSpec } from '@/api/assets'
-import { createLoader } from './assetLoading'
-import type { AssetListFailure, LibraryState, LoadMode } from './assetLoading'
+import {
+  DEFAULT_PAGED_SIZE,
+  PAGE_SIZE,
+  createLoader,
+  type AssetListFailure,
+  type LibraryState,
+  type LoadMode,
+  type PaginationMode,
+} from './assetLoading'
 import { createUploads } from './assetUploads'
 import type { UploadJob } from './assetUploads'
 import { createWrites } from './assetWrites'
 
 /** 取一页的动作，由 `createLoader` 造出来。 */
-type Load = (kind: AssetKind, mode: LoadMode) => Promise<void>
+type Load = (
+  kind: AssetKind,
+  mode: LoadMode,
+  targetPage?: number,
+) => Promise<void>
+
+export interface AssetLibraryOptions {
+  insertUploadedRows?: boolean | undefined
+  paginationMode?: PaginationMode | undefined
+  pageSize?: number | undefined
+}
 
 export interface AssetLibrary {
   assets: Ref<readonly Asset[]>
@@ -36,6 +53,10 @@ export interface AssetLibrary {
   keyword: Ref<string>
   /** 服务端那边还有没有下一页。 */
   hasMore: Ref<boolean>
+  /** 当前页码（1 起）。 */
+  page: Ref<number>
+  /** 每页条数。 */
+  size: Ref<number>
   reload: (kind: AssetKind, keyword?: string) => Promise<void>
   /** 按原筛选与页偏移重试上一次列表读取。 */
   retry: () => Promise<void>
@@ -43,6 +64,10 @@ export interface AssetLibrary {
   search: (keyword: string) => Promise<void>
   /** 接着往下取一页。没有下一页或正在取时什么都不做。 */
   loadMore: () => Promise<void>
+  /** 翻到指定页码（分页模式）。 */
+  goToPage: (page: number) => Promise<void>
+  /** 修改每页条数并回到第 1 页（分页模式）。 */
+  setSize: (size: number) => Promise<void>
   upload: (kind: AssetKind, files: readonly File[]) => Promise<Asset[]>
   cancelUploads: () => void
   clearFinishedUploads: () => void
@@ -55,7 +80,9 @@ export interface AssetLibrary {
   abort: () => void
 }
 
-function emptyState(): LibraryState {
+function emptyState(options: AssetLibraryOptions): LibraryState {
+  const paginationMode = options.paginationMode ?? 'append'
+  const defaultSize = paginationMode === 'page' ? DEFAULT_PAGED_SIZE : PAGE_SIZE
   return {
     assets: ref<readonly Asset[]>([]),
     kinds: ref<readonly AssetKindSpec[]>([]),
@@ -66,6 +93,9 @@ function emptyState(): LibraryState {
     keyword: ref(''),
     hasMore: ref(false),
     loaded: ref(0),
+    page: ref(1),
+    size: ref(options.pageSize ?? defaultSize),
+    paginationMode,
   }
 }
 
@@ -77,13 +107,16 @@ function emptyState(): LibraryState {
 function createReads(
   state: LibraryState,
   load: Load,
-): Pick<AssetLibrary, 'retry' | 'search' | 'loadMore'> {
+): Pick<
+  AssetLibrary,
+  'retry' | 'search' | 'loadMore' | 'goToPage' | 'setSize'
+> {
   return {
     retry: async () => {
       const kind = state.activeKind.value
       const failure = state.listFailure.value
       if (kind === null || failure === null || state.isLoading.value) return
-      await load(kind, failure.mode)
+      await load(kind, failure.mode, failure.page)
     },
     search: async (keyword) => {
       const kind = state.activeKind.value
@@ -95,19 +128,57 @@ function createReads(
       if (kind === null || !state.hasMore.value || state.isLoading.value) return
       await load(kind, 'append')
     },
+    goToPage: async (nextPage) => {
+      const kind = state.activeKind.value
+      if (kind === null || state.isLoading.value) return
+      const clamped = Math.max(1, Math.trunc(nextPage))
+      if (clamped === state.page.value && state.listFailure.value === null)
+        return
+      await load(kind, 'page', clamped)
+    },
+    setSize: async (nextSize) => {
+      if (nextSize <= 0 || nextSize === state.size.value) return
+      state.size.value = nextSize
+      state.page.value = 1
+      const kind = state.activeKind.value
+      if (kind !== null) await load(kind, 'reset')
+    },
   }
 }
 
-/** 装一份素材库状态。 @param options 是否把新上传的素材直接插入当前列表 */
+/** 分页模式下删除后补齐当前页或在末页删空时自动退回上一页。 */
+async function syncPageAfterRemove(
+  state: LibraryState,
+  load: Load,
+  hadMore: boolean,
+): Promise<void> {
+  const kind = state.activeKind.value
+  if (state.paginationMode !== 'page' || kind === null) return
+  if (state.assets.value.length === 0 && state.page.value > 1) {
+    await load(kind, 'page', state.page.value - 1)
+    return
+  }
+  if (hadMore) await load(kind, 'page', state.page.value)
+}
+
+/** 装一份素材库状态。 @param options 是否把新上传的素材直接插入当前列表及分页模式 */
 export function useAssetLibrary(
-  options: { insertUploadedRows?: boolean } = {},
+  options: AssetLibraryOptions = {},
 ): AssetLibrary {
-  const state = emptyState()
+  const state = emptyState(options)
   const uploads = createUploads()
   const load = createLoader(state)
   const writes = createWrites(state, uploads)
 
   onUnmounted(uploads.abort)
+
+  async function remove(assetId: string): Promise<void> {
+    const hadMore = state.hasMore.value
+    await writes.remove(assetId)
+    if (state.error.value === '') {
+      await syncPageAfterRemove(state, load, hadMore)
+    }
+  }
 
   return {
     assets: state.assets,
@@ -126,6 +197,8 @@ export function useAssetLibrary(
     error: state.error,
     keyword: state.keyword,
     hasMore: state.hasMore,
+    page: state.page,
+    size: state.size,
     reload: (kind, keyword = state.keyword.value) => {
       state.keyword.value = keyword.trim()
       return load(kind, 'reset')
@@ -135,6 +208,7 @@ export function useAssetLibrary(
     abort: uploads.abort,
     ...createReads(state, load),
     ...writes,
+    remove,
     upload:
       options.insertUploadedRows === false ? uploads.enqueue : writes.upload,
   }

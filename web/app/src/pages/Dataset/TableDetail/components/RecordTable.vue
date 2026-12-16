@@ -14,7 +14,7 @@
 import { computed } from 'vue'
 import type { DatasetColumn, DtDataColumn } from '@dt/contracts'
 import { PERMISSION_CODES } from '@dt/contracts'
-import { DtButton, DtPagination, DtDataView } from '@dt/ui'
+import { DtDataView, DtIconButton, DtPagination } from '@dt/ui'
 
 import PermGuard from '@/components/PermGuard.vue'
 import RecordCell from './RecordCell.vue'
@@ -152,23 +152,17 @@ const medians = computed(() => sampleMedians(props.columns, props.rows))
       <template #cell-actions="{ row }">
         <div class="flex items-center justify-end gap-1">
           <PermGuard :codes="[PERMISSION_CODES.datasetRecordWrite]">
-            <DtButton
-              variant="ghost"
-              intent="neutral"
-              size="sm"
+            <DtIconButton
+              intent="primary"
               icon="pencil"
-              aria-label="编辑数据行"
-              title="编辑数据行"
+              label="编辑数据行"
               :disabled="props.busy"
               @click="emit('edit', row)"
             />
-            <DtButton
-              variant="ghost"
+            <DtIconButton
               intent="danger"
-              size="sm"
               icon="trash"
-              aria-label="删除数据行"
-              title="删除数据行"
+              label="删除数据行"
               :disabled="props.busy"
               @click="emit('remove', row)"
             />

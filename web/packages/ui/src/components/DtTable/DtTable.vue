@@ -223,9 +223,10 @@ $row-hover: rgba(var(--accent-primary-rgb), 0.04);
   }
 
   &__caption {
-    padding: 0 0 8px;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--border-subtle);
     text-align: left;
-    font-size: 12px;
+    font-size: var(--font-size-caption);
     color: var(--text-disabled);
   }
 

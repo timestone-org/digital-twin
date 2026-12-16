@@ -90,12 +90,17 @@ function versionLabel(row: ModelingBinding): string {
     @retry="$emit('retry')"
   >
     <template #toolbar><slot name="toolbar" /></template>
+    <template #summary>
+      共 {{ props.pagination.total }} 条绑定 · 本页 {{ props.rows.length }} 条
+    </template>
     <template #cell-fx_code="{ row }">
       <span class="dt-ml-bindings__code">
-        <code class="dt-ml-bindings__clip" :title="row.fx_code">
-          {{ row.fx_code }}
-        </code>
-        <DtTag v-if="row.is_orphaned" intent="danger" size="sm">公式已删</DtTag>
+        <DtTag mono size="sm" class="max-w-full" :title="row.fx_code">
+          <span class="min-w-0 truncate leading-normal">{{ row.fx_code }}</span>
+        </DtTag>
+        <DtTag v-if="row.is_orphaned" class="shrink-0" intent="danger" size="sm"
+          >公式已删</DtTag
+        >
       </span>
     </template>
     <template #cell-version="{ row }">

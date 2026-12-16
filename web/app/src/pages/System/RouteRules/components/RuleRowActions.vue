@@ -7,7 +7,7 @@
  */
 import type { RouteRule } from '@dt/contracts'
 import { PERMISSION_CODES } from '@dt/contracts'
-import { DtButton } from '@dt/ui'
+import { DtIconButton } from '@dt/ui'
 
 import PermGuard from '@/components/PermGuard.vue'
 
@@ -25,31 +25,22 @@ defineOptions({ inheritAttrs: false })
 <template>
   <PermGuard :codes="[PERMISSION_CODES.routeRuleManage]">
     <div v-bind="$attrs" class="flex items-center justify-end gap-1">
-      <DtButton
-        variant="ghost"
-        intent="neutral"
-        size="sm"
+      <DtIconButton
+        intent="primary"
         icon="pencil"
-        aria-label="编辑规则"
-        title="编辑规则"
+        label="编辑规则"
         @click="emit('edit', props.rule)"
       />
-      <DtButton
-        variant="ghost"
-        intent="neutral"
-        size="sm"
+      <DtIconButton
+        intent="primary"
         :icon="props.rule.is_enabled ? 'toggle-right' : 'toggle-left'"
-        :aria-label="props.rule.is_enabled ? '停用' : '启用'"
-        :title="props.rule.is_enabled ? '停用' : '启用'"
+        :label="props.rule.is_enabled ? '停用' : '启用'"
         @click="emit('toggle-enabled', props.rule)"
       />
-      <DtButton
-        variant="ghost"
+      <DtIconButton
         intent="danger"
-        size="sm"
         icon="trash"
-        aria-label="删除规则"
-        title="删除规则"
+        label="删除规则"
         @click="emit('remove', props.rule)"
       />
     </div>

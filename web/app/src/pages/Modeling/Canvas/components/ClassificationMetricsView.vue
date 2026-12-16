@@ -8,7 +8,7 @@
  * 弱」，给的是矩阵横扫半天也读不出的 F1、最常错判去向，并且能排序、能复制。
  */
 import type { DtTableColumn, DtTableSort } from '@dt/contracts'
-import { DtNotice, DtTable, DtTag } from '@dt/ui'
+import { DtCard, DtNotice, DtTable, DtTag } from '@dt/ui'
 import { computed, ref } from 'vue'
 
 import type { BarListItem } from '../scripts/barList'
@@ -158,25 +158,27 @@ const positiveText = computed(
         :pair-labels="SHARE_LABELS"
         caption="真实占比对预测占比——两排差得远，说明模型在往某一类上押"
       />
-      <div v-if="hasClasses" class="dt-ml-clf__ledger">
-        <DtTable
-          :columns="LEDGER_COLUMNS"
-          :rows="rows"
-          :sort="sort"
-          min-width="30rem"
-          @update:sort="sort = $event"
-        >
-          <template #cell-label="{ row }">
-            <span class="dt-ml-clf__name">{{ row.label }}</span>
-            <DtTag v-if="row.isPositive" intent="primary" size="sm">
-              正类
-            </DtTag>
-          </template>
-          <template #cell-support="{ row }">{{ row.support }}</template>
-          <template #cell-f1="{ row }">{{ row.f1 }}</template>
-          <template #cell-miss="{ row }">{{ row.miss }}</template>
-        </DtTable>
-      </div>
+      <DtCard v-if="hasClasses" padding="none" class="dt-ml-clf__ledger-card">
+        <div class="dt-ml-clf__ledger">
+          <DtTable
+            :columns="LEDGER_COLUMNS"
+            :rows="rows"
+            :sort="sort"
+            min-width="30rem"
+            @update:sort="sort = $event"
+          >
+            <template #cell-label="{ row }">
+              <span class="dt-ml-clf__name">{{ row.label }}</span>
+              <DtTag v-if="row.isPositive" intent="primary" size="sm">
+                正类
+              </DtTag>
+            </template>
+            <template #cell-support="{ row }">{{ row.support }}</template>
+            <template #cell-f1="{ row }">{{ row.f1 }}</template>
+            <template #cell-miss="{ row }">{{ row.miss }}</template>
+          </DtTable>
+        </div>
+      </DtCard>
     </div>
     <p v-if="hasClasses" class="dt-ml-clf__note">
       分类明细默认按 F1 升序排列。点击列标题可切换排序方式。比率 指标范围为 0 至
@@ -208,6 +210,10 @@ const positiveText = computed(
     gap: 0.75rem;
     width: fit-content;
     max-width: 100%;
+  }
+
+  &__ledger-card {
+    overflow: hidden;
   }
 
   // 完整数据区不许把弹窗顶到十几屏高（规格 §3.1）

@@ -192,7 +192,7 @@ onMounted(() => {
           <div class="min-w-0">
             <RouterLink
               :to="`/datasets/${row.id}`"
-              class="block truncate rounded-sm text-text-primary transition-colors hover:text-accent-primary"
+              class="block truncate rounded-sm font-medium text-accent-on-surface transition-colors hover:underline"
               :title="row.name"
             >
               {{ row.name }}

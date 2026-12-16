@@ -69,7 +69,12 @@ function toRows(items: readonly ModelPrediction[]): Row[] {
     :rows="toRows(props.rows)"
     :loading="props.loading"
     :error="props.error"
-    :layout="{ toggle: false, minWidth: '60rem', fill: false }"
+    :layout="{
+      toggle: false,
+      minWidth: '60rem',
+      fill: false,
+      fixedLayout: true,
+    }"
     :pagination="props.pager"
     :empty="{
       title: '暂无折外预测',

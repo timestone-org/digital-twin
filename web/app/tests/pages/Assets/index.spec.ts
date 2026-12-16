@@ -15,13 +15,19 @@ import {
   type LocationQueryRaw,
 } from 'vue-router'
 
-import { DtConfirmHost, DtToastHost, useConfirm, useToast } from '@dt/ui'
+import {
+  DtConfirmHost,
+  DtFilePicker,
+  DtPagination,
+  DtToastHost,
+  useConfirm,
+  useToast,
+} from '@dt/ui'
 
 import type { Asset, AssetKindSpec } from '@/api/assets'
 import AssetsPage from '@/pages/Assets/index.vue'
 import AssetReplaceUpload from '@/pages/Assets/components/AssetReplaceUpload.vue'
 import AssetUploadDialog from '@/pages/Assets/components/AssetUploadDialog.vue'
-import { DtFilePicker } from '@dt/ui'
 import { useAuthStore } from '@/stores/auth'
 import * as clipboard from '@/utils/clipboard'
 import * as download from '@/utils/downloadJson'
@@ -79,9 +85,9 @@ function asset(over: Partial<Asset> = {}): Asset {
   }
 }
 
-/** 造一整页（PAGE_SIZE 条），用来验「取满一页才说明还有下一页」。 */
-function fullPage(): Asset[] {
-  return Array.from({ length: 50 }, (_unused, index) =>
+/** 造超过一页（DEFAULT_PAGED_SIZE + 1 条），用来验「分页器精确判定存在下一页」。 */
+function pageWithNext(size = 20): Asset[] {
+  return Array.from({ length: size + 1 }, (_unused, index) =>
     asset({
       id: `0f9f0a2e-4a3b-4c1d-9f2e-8b7a6c5d${String(index).padStart(4, '0')}`,
       ref: `asset:0f9f0a2e-4a3b-4c1d-9f2e-8b7a6c5d${String(index).padStart(4, '0')}`,
@@ -207,7 +213,7 @@ describe('素材库页', () => {
   it('默认进图片类，且带上分页参数——不许无参数地只取默认那一页', async () => {
     await render()
     expect(api.listAssets).toHaveBeenCalledWith('image', {
-      limit: 50,
+      limit: 21,
       offset: 0,
       q: '',
     })
@@ -217,7 +223,7 @@ describe('素材库页', () => {
     await render(undefined, { kind: 'model', q: '厂房' })
     expect(api.listAssets).toHaveBeenCalledTimes(1)
     expect(api.listAssets).toHaveBeenCalledWith('model', {
-      limit: 50,
+      limit: 21,
       offset: 0,
       q: '厂房',
     })
@@ -232,7 +238,7 @@ describe('素材库页', () => {
     await flushPromises()
 
     expect(api.listAssets).toHaveBeenLastCalledWith('model', {
-      limit: 50,
+      limit: 21,
       offset: 0,
       q: '设备区',
     })
@@ -275,7 +281,7 @@ describe('素材库页', () => {
     await tab?.trigger('click')
     await flushPromises()
     expect(api.listAssets).toHaveBeenLastCalledWith('model', {
-      limit: 50,
+      limit: 21,
       offset: 0,
       q: '',
     })
@@ -380,29 +386,48 @@ describe('素材库页', () => {
     },
   )
 
-  it('不足一页就没有「加载更多」', async () => {
+  it('渲染分页器，不足一页时禁用「下一页」', async () => {
     const wrapper = await render()
-    expect(wrapper.text()).not.toContain('加载更多')
+    const nav = wrapper.get('nav[aria-label="素材分页"]')
+    expect(nav.text()).toContain('第 1 页 · 本页 1 条')
+    const next = nav
+      .findAll('button')
+      .find((node) => node.text().includes('下一页'))
+    expect(next?.attributes('disabled')).toBeDefined()
   })
 
-  it('取满一页就给出「加载更多」，点了按位移接着取', async () => {
-    api.listAssets.mockResolvedValue(fullPage())
+  it('存在下一页时点「下一页」与切换每页条数按页偏移取数', async () => {
+    api.listAssets.mockResolvedValueOnce(pageWithNext(20))
     const wrapper = await render()
-    expect(wrapper.text()).toContain('加载更多')
+    expect(wrapper.text()).toContain('第 1 页 · 本页 20 项')
+    expect(wrapper.text()).not.toContain('图 20')
 
-    api.listAssets.mockResolvedValue([asset({ name: '第 51 张' })])
-    const more = wrapper
+    api.listAssets.mockResolvedValueOnce([asset({ name: '第 21 张' })])
+    const nav = wrapper.get('nav[aria-label="素材分页"]')
+    const next = nav
       .findAll('button')
-      .find((node) => node.text().includes('加载更多'))
-    await more?.trigger('click')
+      .find((node) => node.text().includes('下一页'))
+    await next?.trigger('click')
     await flushPromises()
 
     expect(api.listAssets).toHaveBeenLastCalledWith('image', {
-      limit: 50,
-      offset: 50,
+      limit: 21,
+      offset: 20,
       q: '',
     })
-    expect(wrapper.text()).toContain('第 51 张')
+    expect(wrapper.text()).toContain('第 21 张')
+    expect(wrapper.text()).toContain('第 2 页 · 本页 1 项')
+
+    // 切每页条数回到第 1 页并按新条数 + 1 预取
+    api.listAssets.mockResolvedValueOnce([asset({ name: '新每页首条' })])
+    wrapper.getComponent(DtPagination).vm.$emit('update:size', 50)
+    await flushPromises()
+    expect(api.listAssets).toHaveBeenLastCalledWith('image', {
+      limit: 51,
+      offset: 0,
+      q: '',
+    })
+    expect(wrapper.text()).toContain('第 1 页 · 本页 1 项')
   })
 
   it.each(['', '施工图'])('列表取不到时可按原条件重试：%s', async (q) => {
@@ -421,7 +446,7 @@ describe('素材库页', () => {
 
     expect(api.listAssets).toHaveBeenCalledTimes(2)
     expect(api.listAssets).toHaveBeenLastCalledWith('model', {
-      limit: 50,
+      limit: 21,
       offset: 0,
       q,
     })
@@ -429,16 +454,17 @@ describe('素材库页', () => {
     expect(wrapper.text()).not.toContain('素材服务连不上')
   })
 
-  it('加载后一页失败时仍能查看已有素材，重试只补取后一页', async () => {
-    api.listAssets.mockResolvedValueOnce(fullPage())
+  it('翻页失败时保留当前页内容，重试按目标页重新取数', async () => {
+    api.listAssets.mockResolvedValueOnce(pageWithNext(20))
     api.listAssets.mockRejectedValueOnce(new Error('后一页素材取不到'))
-    api.listAssets.mockResolvedValueOnce([asset({ name: '第 51 张' })])
+    api.listAssets.mockResolvedValueOnce([asset({ name: '第 21 张' })])
     const wrapper = await render()
-    const more = wrapper
+    const next = wrapper
+      .get('nav[aria-label="素材分页"]')
       .findAll('button')
-      .find((node) => node.text() === '加载更多')
-    if (!more) throw new Error('缺少加载更多按钮')
-    await more.trigger('click')
+      .find((node) => node.text() === '下一页')
+    if (!next) throw new Error('缺少下一页按钮')
+    await next.trigger('click')
     await flushPromises()
     expect(wrapper.text()).toContain('图 0')
     expect(wrapper.text()).toContain('后一页素材取不到')
@@ -452,12 +478,11 @@ describe('素材库页', () => {
 
     expect(api.listAssets).toHaveBeenCalledTimes(3)
     expect(api.listAssets).toHaveBeenLastCalledWith('image', {
-      limit: 50,
-      offset: 50,
+      limit: 21,
+      offset: 20,
       q: '',
     })
-    expect(wrapper.text()).toContain('图 0')
-    expect(wrapper.text()).toContain('第 51 张')
+    expect(wrapper.text()).toContain('第 21 张')
     expect(wrapper.text()).not.toContain('后一页素材取不到')
   })
 })
@@ -476,7 +501,7 @@ describe('搜索', () => {
     await clear.trigger('click')
     await flushPromises()
     expect(api.listAssets).toHaveBeenLastCalledWith('icon', {
-      limit: 50,
+      limit: 21,
       offset: 0,
       q: '',
     })
@@ -495,7 +520,7 @@ describe('搜索', () => {
       await vi.advanceTimersByTimeAsync(400)
 
       expect(api.listAssets).toHaveBeenLastCalledWith('image', {
-        limit: 50,
+        limit: 21,
         offset: 0,
         q: '机组',
       })
@@ -660,7 +685,7 @@ describe('上传与下载', () => {
 
     expect(api.listAssets).toHaveBeenCalledTimes(2)
     expect(api.listAssets).toHaveBeenLastCalledWith('image', {
-      limit: 50,
+      limit: 21,
       offset: 0,
       q: '厂区',
     })

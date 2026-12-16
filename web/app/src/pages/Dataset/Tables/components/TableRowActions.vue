@@ -13,7 +13,7 @@
 import { RouterLink } from 'vue-router'
 import type { DatasetTableSummary } from '@dt/contracts'
 import { PERMISSION_CODES } from '@dt/contracts'
-import { DtButton, DtIcon } from '@dt/ui'
+import { DtIcon, DtIconButton } from '@dt/ui'
 
 import PermGuard from '@/components/PermGuard.vue'
 
@@ -33,7 +33,7 @@ defineOptions({ inheritAttrs: false })
        复制链接都该照常可用，换成按钮就把这些全丢了。 -->
     <RouterLink
       :to="`/datasets/${props.table.id}`"
-      class="inline-flex h-8 w-8 items-center justify-center rounded-md text-text-secondary transition-colors hover:bg-accent-primary/10 hover:text-text-primary"
+      class="inline-flex h-8 w-8 items-center justify-center rounded-md text-accent-on-surface transition-colors hover:bg-accent-primary/10"
       aria-label="配置列与查看数据"
       title="配置列与查看数据"
     >
@@ -41,22 +41,16 @@ defineOptions({ inheritAttrs: false })
     </RouterLink>
 
     <PermGuard :codes="[PERMISSION_CODES.datasetManage]">
-      <DtButton
-        variant="ghost"
-        intent="neutral"
-        size="sm"
+      <DtIconButton
+        intent="primary"
         icon="pencil"
-        aria-label="编辑台账"
-        title="编辑台账"
+        label="编辑台账"
         @click="emit('edit', props.table)"
       />
-      <DtButton
-        variant="ghost"
+      <DtIconButton
         intent="danger"
-        size="sm"
         icon="trash"
-        aria-label="删除台账"
-        title="删除台账"
+        label="删除台账"
         @click="emit('remove', props.table)"
       />
     </PermGuard>

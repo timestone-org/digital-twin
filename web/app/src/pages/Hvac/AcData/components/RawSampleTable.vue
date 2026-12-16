@@ -31,7 +31,11 @@ const emit = defineEmits<{ more: []; retry: [] }>()
     :rows="rows"
     :loading="loading"
     :error="error"
-    :layout="{ toggle: false, minWidth: `${columns.length * 9}rem` }"
+    :layout="{
+      toggle: false,
+      fixedLayout: true,
+      minWidth: `${columns.length * 9 + 3}rem`,
+    }"
     :empty="{
       title: '所选时段暂无数据',
       hint: '请调整查询时段。外部数据记录始于 2023-01-01。',

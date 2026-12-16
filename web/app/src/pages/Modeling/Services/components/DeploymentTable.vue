@@ -86,11 +86,20 @@ defineEmits<{
     @retry="$emit('retry')"
   >
     <template #toolbar><slot name="toolbar" /></template>
+    <template #summary>
+      {{
+        props.pagination
+          ? `共 ${props.pagination.total} 个服务 · 本页 ${props.rows.length} 个`
+          : `本页 ${props.rows.length} 个服务`
+      }}
+    </template>
     <template #cell-name="{ row }">
       <span class="block truncate" :title="row.name">{{ row.name }}</span>
     </template>
     <template #cell-code="{ row }">
-      <code class="dt-ml-deploys__code" :title="row.code">{{ row.code }}</code>
+      <DtTag mono size="sm" class="max-w-full" :title="row.code">
+        <span class="min-w-0 truncate leading-normal">{{ row.code }}</span>
+      </DtTag>
     </template>
     <template #cell-model="{ row }">
       <span
@@ -147,12 +156,14 @@ defineEmits<{
         <PermGuard :codes="[PERMISSION_CODES.modelingPublish]">
           <DtIconButton
             icon="pencil"
+            intent="primary"
             label="编辑配置"
             :disabled="props.actionsDisabled"
             @click="$emit('edit', row)"
           />
           <DtIconButton
             :icon="row.is_enabled ? 'power-off' : 'play'"
+            intent="primary"
             :label="row.is_enabled ? '停用' : '启用'"
             :disabled="props.actionsDisabled"
             @click="$emit('toggle', row, !row.is_enabled)"
@@ -172,13 +183,6 @@ defineEmits<{
 
 <style scoped lang="scss">
 .dt-ml-deploys {
-  &__code {
-    display: block;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
   &__state {
     display: inline-flex;
     flex-wrap: wrap;

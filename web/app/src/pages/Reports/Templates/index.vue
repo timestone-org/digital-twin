@@ -32,7 +32,7 @@ const COLUMNS: readonly DtDataColumn[] = [
     key: 'actions',
     label: '操作',
     width: '5rem',
-    align: 'center',
+    align: 'right',
     card: 'actions',
   },
 ]
@@ -148,18 +148,22 @@ async function remove(id: string): Promise<void> {
             placeholder="搜索名称或编码"
           />
         </template>
+        <template #summary>
+          共 {{ list.total.value }} 个模板 · 本页
+          {{ list.items.value.length }} 个
+        </template>
         <template #cell-name="{ row }">
           <RouterLink
-            class="block truncate text-accent-on-surface hover:underline"
+            class="block truncate font-medium text-accent-on-surface hover:underline"
             :title="row.name"
             :to="`/reports/templates/${row.id}`"
             >{{ row.name }}</RouterLink
           >
         </template>
         <template #cell-code="{ row }">
-          <span class="block truncate font-mono text-xs" :title="row.code">{{
-            row.code
-          }}</span>
+          <DtTag mono size="sm" class="max-w-full" :title="row.code">
+            <span class="min-w-0 truncate leading-normal">{{ row.code }}</span>
+          </DtTag>
         </template>
         <template #cell-granularity="{ row }">
           <DtTag intent="info">{{

@@ -93,7 +93,7 @@ function emitAction(value: string): void {
 
 <template>
   <div class="pipeline-actions">
-    <DtButton variant="soft" size="sm" @click="emit('open', row)"
+    <DtButton variant="ghost" size="sm" @click="emit('open', row)"
       >打开工作流</DtButton
     >
     <RouterLink
@@ -103,6 +103,7 @@ function emitAction(value: string): void {
     >
       <DtIconButton
         icon="list-checks"
+        intent="primary"
         label="训练记录"
         tooltip="查看此工作流的训练记录"
         @click="navigate"
@@ -119,7 +120,7 @@ function emitAction(value: string): void {
         <DtTooltip v-slot="{ describedby }" content="工作流更多操作">
           <DtButton
             variant="ghost"
-            intent="neutral"
+            intent="primary"
             size="sm"
             icon="more-horizontal"
             aria-label="工作流更多操作"
@@ -138,9 +139,10 @@ function emitAction(value: string): void {
 <style scoped lang="scss">
 .pipeline-actions {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   justify-content: flex-end;
   gap: 0.25rem;
+  white-space: nowrap;
 }
 </style>

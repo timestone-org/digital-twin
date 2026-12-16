@@ -9,7 +9,7 @@
 import FormulaDisplay from '@/features/dataset-formula/FormulaDisplay.vue'
 import type { DatasetColumn, DtDataColumn } from '@dt/contracts'
 import { PERMISSION_CODES } from '@dt/contracts'
-import { DtButton, DtDataView, DtTag } from '@dt/ui'
+import { DtButton, DtDataView, DtIconButton, DtTag } from '@dt/ui'
 
 import PermGuard from '@/components/PermGuard.vue'
 import { sourceDetail, sourceMeta, typeLabel } from '../scripts/columnView'
@@ -135,23 +135,17 @@ const emit = defineEmits<{
     <template #cell-actions="{ row }">
       <div class="flex items-center justify-end gap-1">
         <PermGuard :codes="[PERMISSION_CODES.datasetManage]">
-          <DtButton
-            variant="ghost"
-            intent="neutral"
-            size="sm"
+          <DtIconButton
+            intent="primary"
             icon="pencil"
-            aria-label="编辑列"
-            title="编辑列"
+            label="编辑列"
             :disabled="props.busy"
             @click="emit('edit', row)"
           />
-          <DtButton
-            variant="ghost"
+          <DtIconButton
             intent="danger"
-            size="sm"
             icon="trash"
-            aria-label="删除列"
-            title="删除列"
+            label="删除列"
             :disabled="props.busy"
             @click="emit('remove', row)"
           />

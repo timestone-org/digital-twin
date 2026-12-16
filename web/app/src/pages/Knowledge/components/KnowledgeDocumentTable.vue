@@ -17,7 +17,7 @@ import type {
   KnowledgeDocumentStatus,
 } from '@dt/contracts'
 import { PERMISSION_CODES } from '@dt/contracts'
-import { DtButton, DtCard, DtDataView, DtTag } from '@dt/ui'
+import { DtButton, DtCard, DtDataView, DtIconButton, DtTag } from '@dt/ui'
 
 import PermGuard from '@/components/PermGuard.vue'
 import type { KnowledgeDocument } from '@/api/knowledge'
@@ -127,7 +127,7 @@ function isReparseDisabled(status: KnowledgeDocumentStatus): boolean {
         <button
           v-if="row.hasRaw"
           type="button"
-          class="block w-full truncate text-left hover:underline"
+          class="block w-full truncate text-left font-medium text-accent-on-surface hover:underline"
           :title="`预览 ${row.title}`"
           @click="emit('preview', row)"
         >
@@ -164,13 +164,11 @@ function isReparseDisabled(status: KnowledgeDocumentStatus): boolean {
 
       <template #cell-actions="{ row }">
         <div class="flex items-center justify-end gap-1">
-          <DtButton
+          <DtIconButton
             v-if="row.hasRaw"
-            variant="ghost"
-            size="sm"
+            intent="primary"
             icon="eye"
-            aria-label="预览原件"
-            title="预览原件"
+            label="预览原件"
             @click="emit('preview', row)"
           />
           <PermGuard :codes="[PERMISSION_CODES.knowledgeWrite]">
@@ -187,13 +185,10 @@ function isReparseDisabled(status: KnowledgeDocumentStatus): boolean {
             >
               重新解析
             </DtButton>
-            <DtButton
-              variant="ghost"
+            <DtIconButton
               intent="danger"
-              size="sm"
               icon="trash"
-              aria-label="删除文档"
-              title="删除文档"
+              label="删除文档"
               @click="emit('remove', row)"
             />
           </PermGuard>

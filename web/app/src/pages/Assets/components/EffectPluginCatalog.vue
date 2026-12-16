@@ -114,23 +114,23 @@ function openStudio(plugin: EffectPlugin): void {
 }
 
 function onImported(result: EffectPluginImportResult): void {
-  void catalog.reload()
+  void catalog.reloadFromFirstPage()
   studioPluginId.value = result.plugin.id
 }
 
 function onSelectCategory(val: string): void {
   catalog.category.value = val as EffectPluginCategory | ''
-  void catalog.reload()
+  void catalog.reloadFromFirstPage()
 }
 
 function onSelectRuntime(val: string): void {
   catalog.runtime.value = val as EffectPluginRuntime | ''
-  void catalog.reload()
+  void catalog.reloadFromFirstPage()
 }
 
 function onSelectSource(val: string): void {
   catalog.source.value = val as EffectPluginSource | ''
-  void catalog.reload()
+  void catalog.reloadFromFirstPage()
 }
 
 onMounted(() => void catalog.reload())
@@ -149,6 +149,11 @@ onMounted(() => void catalog.reload())
       :rows="catalog.items.value"
       :loading="catalog.loading.value"
       :error="catalog.error.value || null"
+      :pagination="{
+        page: catalog.page.value,
+        size: catalog.size.value,
+        total: catalog.total.value,
+      }"
       :layout="{
         minWidth: '58rem',
         fixedLayout: true,
@@ -157,6 +162,8 @@ onMounted(() => void catalog.reload())
       }"
       :empty="emptyState"
       @retry="catalog.reload()"
+      @update:page="(next) => void catalog.goToPage(next)"
+      @update:size="(next) => void catalog.setSize(next)"
     >
       <template #toolbar>
         <DtInput
@@ -166,7 +173,7 @@ onMounted(() => void catalog.reload())
           size="sm"
           placeholder="搜索插件名称或标识"
           aria-label="搜索特效插件"
-          @enter="catalog.reload()"
+          @enter="void catalog.reloadFromFirstPage()"
         >
           <template #leading><DtIcon name="search" :size="16" /></template>
         </DtInput>
@@ -224,7 +231,8 @@ onMounted(() => void catalog.reload())
 
       <template #summary>
         <span class="text-xs text-text-secondary" role="status">
-          共 {{ catalog.total.value }} 个特效插件
+          共 {{ catalog.total.value }} 个特效插件 · 本页
+          {{ catalog.items.value.length }} 个
         </span>
       </template>
 
@@ -284,13 +292,12 @@ onMounted(() => void catalog.reload())
       <template #cell-name="{ row }">
         <DtButton
           variant="ghost"
-          intent="neutral"
           size="sm"
-          class="max-w-full justify-start! px-0! text-text-primary!"
+          class="max-w-full justify-start! px-0!"
           :title="row.name"
           @click="openStudio(row)"
         >
-          {{ row.name }}
+          <span class="block truncate">{{ row.name }}</span>
         </DtButton>
       </template>
 
@@ -324,7 +331,7 @@ onMounted(() => void catalog.reload())
         <div class="flex justify-end gap-1">
           <DtButton
             size="sm"
-            variant="soft"
+            variant="ghost"
             icon="sparkles"
             @click="openStudio(row)"
           >

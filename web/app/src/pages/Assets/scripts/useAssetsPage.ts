@@ -35,7 +35,10 @@ export interface AssetsPage extends AssetsActions, AssetFilters {
 /** 装一页素材库。 */
 export function useAssetsPage(): AssetsPage {
   const auth = useAuthStore()
-  const library = useAssetLibrary({ insertUploadedRows: false })
+  const library = useAssetLibrary({
+    insertUploadedRows: false,
+    paginationMode: 'page',
+  })
 
   const filters = useAssetFilters(library)
   const { kind } = filters

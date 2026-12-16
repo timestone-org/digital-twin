@@ -6,7 +6,7 @@ import type {
   DtDataViewMode,
   ModelingPipelineSummary,
 } from '@dt/contracts'
-import { DtDataView, DtIcon, type DtDataViewSelection } from '@dt/ui'
+import { DtDataView, DtIcon, DtTag, type DtDataViewSelection } from '@dt/ui'
 import { RouterLink } from 'vue-router'
 import type { AsyncList } from '@/composables/useAsyncList'
 import { formatDateTime } from '@/utils/datetime'
@@ -25,14 +25,15 @@ const emit = defineEmits<{ select: [ids: string[]] }>()
 
 const COLUMNS: readonly DtDataColumn[] = [
   { key: 'name', label: '工作流', card: 'title' },
+  { key: 'code', label: '编码', width: '10.5rem', card: 'meta' },
   { key: 'node_count', label: '算子', width: '4rem', align: 'right' },
-  { key: 'sources', label: '数据来源', width: '7rem' },
-  { key: 'updated_at', label: '更新时间', width: '10rem' },
+  { key: 'sources', label: '数据来源', width: '8rem' },
+  { key: 'updated_at', label: '更新时间', width: '10.5rem' },
   {
     key: 'actions',
     label: '操作',
     align: 'right',
-    width: '12.5rem',
+    width: '12rem',
     card: 'actions',
   },
 ]
@@ -51,8 +52,7 @@ const COLUMNS: readonly DtDataColumn[] = [
     :pagination="list.pager.value"
     :layout="{
       fixedLayout: true,
-      tableCard: false,
-      minWidth: '43rem',
+      minWidth: '62rem',
       cardColumns: 3,
       cardMinWidth: '18rem',
     }"
@@ -62,6 +62,9 @@ const COLUMNS: readonly DtDataColumn[] = [
     @update:selected-ids="emit('select', $event)"
   >
     <template #toolbar><slot name="toolbar" /></template>
+    <template #summary>
+      共 {{ list.total.value }} 条工作流 · 本页 {{ list.items.value.length }} 条
+    </template>
     <template #card="{ row }">
       <PipelineCard :row="row">
         <template #actions><slot name="actions" :row="row" /></template>
@@ -75,17 +78,19 @@ const COLUMNS: readonly DtDataColumn[] = [
           :title="row.name"
           >{{ row.name }}</RouterLink
         >
-        <div class="dt-ml-list__meta">
-          <span class="dt-ml-list__code" :title="row.code">{{ row.code }}</span>
-          <span
-            v-if="showFolder && row.folder_id && folders.has(row.folder_id)"
-            class="dt-ml-list__location"
-          >
-            <DtIcon name="folder" :size="12" />
-            <span>{{ folders.get(row.folder_id)?.name }}</span>
-          </span>
-        </div>
+        <span
+          v-if="showFolder && row.folder_id && folders.has(row.folder_id)"
+          class="dt-ml-list__location"
+        >
+          <DtIcon name="folder" :size="12" />
+          <span>{{ folders.get(row.folder_id)?.name }}</span>
+        </span>
       </div>
+    </template>
+    <template #cell-code="{ row }">
+      <DtTag mono size="sm" class="max-w-full" :title="row.code">
+        <span class="min-w-0 truncate leading-normal">{{ row.code }}</span>
+      </DtTag>
     </template>
     <template #cell-node_count="{ row }">{{ row.node_count }}</template>
     <template #cell-sources="{ row }">
@@ -105,51 +110,39 @@ const COLUMNS: readonly DtDataColumn[] = [
 
 <style scoped lang="scss">
 .dt-ml-list {
-  &__meta,
-  &__location {
+  &__row {
     display: flex;
     align-items: center;
-  }
-
-  &__row {
-    display: grid;
-    gap: 0.15rem;
+    gap: 0.5rem;
     min-inline-size: 0;
   }
 
   &__link {
-    display: -webkit-box;
+    display: block;
+    flex: 0 1 auto;
+    min-inline-size: 0;
     overflow: hidden;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    color: var(--text-primary);
-    font-weight: 600;
-    line-height: 1.35;
-    overflow-wrap: anywhere;
+    color: var(--accent-on-surface);
+    font-weight: 500;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   &__link:hover {
-    color: var(--accent-primary);
     text-decoration: underline;
   }
 
-  &__meta {
-    gap: 0.625rem;
+  &__location {
+    display: inline-flex;
+    flex: 0 2 auto;
+    align-items: center;
+    gap: 0.2rem;
     min-inline-size: 0;
-    color: var(--text-secondary);
+    max-inline-size: 6rem;
+    color: var(--text-disabled);
     font-size: var(--font-size-caption);
   }
 
-  &__location {
-    gap: 0.2rem;
-    min-inline-size: 0;
-  }
-
-  &__code {
-    font-family: var(--font-mono);
-  }
-
-  &__code,
   &__location span {
     overflow: hidden;
     text-overflow: ellipsis;

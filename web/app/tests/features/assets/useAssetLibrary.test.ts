@@ -454,3 +454,85 @@ describe('搜索', () => {
     })
   })
 })
+
+describe('分页模式（paginationMode: page）', () => {
+  function mountPagedLibrary(pageSize = 20): {
+    library: AssetLibrary
+    unmount: () => void
+  } {
+    const captured: AssetLibrary[] = []
+    const Host = defineComponent({
+      setup() {
+        captured.push(useAssetLibrary({ paginationMode: 'page', pageSize }))
+        return () => h('div')
+      },
+    })
+    const wrapper = mount(Host)
+    const library = captured[0]
+    if (library === undefined) throw new Error('组合式函数没跑起来')
+    return { library, unmount: () => wrapper.unmount() }
+  }
+
+  it('通过 limit = size + 1 精确判断下一页并截断为当前页条数', async () => {
+    api.listAssets.mockResolvedValueOnce(
+      Array.from({ length: 20 }, (_unused, idx) => asset(`exact-${idx}`)),
+    )
+    const { library, unmount } = mountPagedLibrary(20)
+    await library.reload('model')
+    expect(api.listAssets).toHaveBeenCalledWith('model', {
+      limit: 21,
+      offset: 0,
+      q: '',
+    })
+    expect(library.assets.value).toHaveLength(20)
+    expect(library.hasMore.value).toBe(false)
+
+    api.listAssets.mockResolvedValueOnce(
+      Array.from({ length: 21 }, (_unused, idx) => asset(`more-${idx}`)),
+    )
+    await library.reload('model')
+    expect(library.assets.value).toHaveLength(20)
+    expect(library.hasMore.value).toBe(true)
+    unmount()
+  })
+
+  it('支持翻页、切换每页条数以及删空末页后自动退回上一页', async () => {
+    api.listAssets.mockResolvedValueOnce(
+      Array.from({ length: 11 }, (_unused, idx) => asset(`p1-${idx}`)),
+    )
+    const { library, unmount } = mountPagedLibrary(10)
+    await library.reload('model')
+
+    api.listAssets.mockResolvedValueOnce([asset('p2-only')])
+    await library.goToPage(2)
+    expect(library.page.value).toBe(2)
+    expect(api.listAssets).toHaveBeenLastCalledWith('model', {
+      limit: 11,
+      offset: 10,
+      q: '',
+    })
+
+    // 删掉第 2 页最后一条，自动退回第 1 页
+    api.deleteAsset.mockResolvedValueOnce(undefined)
+    api.listAssets.mockResolvedValueOnce([asset('p1-0')])
+    await library.remove('p2-only')
+    expect(library.page.value).toBe(1)
+    expect(api.listAssets).toHaveBeenLastCalledWith('model', {
+      limit: 11,
+      offset: 0,
+      q: '',
+    })
+
+    // 修改每页条数并回到第 1 页
+    api.listAssets.mockResolvedValueOnce([asset('p1-0')])
+    await library.setSize(50)
+    expect(library.size.value).toBe(50)
+    expect(library.page.value).toBe(1)
+    expect(api.listAssets).toHaveBeenLastCalledWith('model', {
+      limit: 51,
+      offset: 0,
+      q: '',
+    })
+    unmount()
+  })
+})

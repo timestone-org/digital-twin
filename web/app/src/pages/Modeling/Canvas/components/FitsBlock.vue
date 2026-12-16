@@ -7,7 +7,7 @@
  * 一行文本，一条公式的优先级从版式上就读不出来了（规格 §11 的 R-28）。
  * ⚠ 参数列由数据自适应展开，取料在 `scripts/fitsTable.ts`。
  */
-import { DtEmpty, DtTable, DtTooltip } from '@dt/ui'
+import { DtCard, DtEmpty, DtTable, DtTooltip } from '@dt/ui'
 import { computed } from 'vue'
 
 import { notesOf, sortedNotes } from '../scripts/blockNotes'
@@ -92,30 +92,32 @@ const notes = computed(() => sortedNotes(notesOf(props.block.payload)))
       title="当前步骤暂无可核对的拟合参数"
     />
     <template v-else>
-      <DtTable
-        :columns="columns"
-        :rows="tableRows"
-        :min-width="minWidth"
-        :caption="CAPTION"
-      >
-        <template #cell-key="{ row }">
-          <DtTooltip class="dt-ml-fits__name" :content="row.name">
-            <span class="dt-ml-fits__label">{{ row.name }}</span>
-          </DtTooltip>
-        </template>
-        <template
-          v-for="column in paramColumns"
-          :key="column.key"
-          #[column.slot]="{ row }"
+      <DtCard padding="none" class="overflow-hidden">
+        <DtTable
+          :columns="columns"
+          :rows="tableRows"
+          :min-width="minWidth"
+          :caption="CAPTION"
         >
-          {{ row.values[column.key] ?? BLANK }}
-        </template>
-        <template #cell-reason="{ row }">
-          <span class="dt-ml-fits__reason">{{
-            row.reason === '' ? BLANK : row.reason
-          }}</span>
-        </template>
-      </DtTable>
+          <template #cell-key="{ row }">
+            <DtTooltip class="dt-ml-fits__name" :content="row.name">
+              <span class="dt-ml-fits__label">{{ row.name }}</span>
+            </DtTooltip>
+          </template>
+          <template
+            v-for="column in paramColumns"
+            :key="column.key"
+            #[column.slot]="{ row }"
+          >
+            {{ row.values[column.key] ?? BLANK }}
+          </template>
+          <template #cell-reason="{ row }">
+            <span class="dt-ml-fits__reason">{{
+              row.reason === '' ? BLANK : row.reason
+            }}</span>
+          </template>
+        </DtTable>
+      </DtCard>
       <p class="dt-ml-fits__summary">{{ summary }}</p>
       <section v-if="formulas.length > 0" class="dt-ml-fits__fx">
         <p class="dt-ml-fits__fx-title">各列计算公式</p>

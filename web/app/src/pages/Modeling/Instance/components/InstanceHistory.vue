@@ -6,12 +6,12 @@ import type {
   ModelingVersionSummary,
 } from '@dt/contracts'
 import { PERMISSION_CODES } from '@dt/contracts'
-import { DtButton, DtDataView } from '@dt/ui'
+import { DtButton, DtCard, DtDataView, DtTag } from '@dt/ui'
 import { RouterLink } from 'vue-router'
 import PermGuard from '@/components/PermGuard.vue'
 import { formatDateTime } from '@/utils/datetime'
 import { useViewMode } from '@/composables/useViewMode'
-import { runLabel } from '../../scripts/instancePresentation'
+import { runIntent, runLabel } from '../../scripts/instancePresentation'
 const runView = useViewMode('instance-training-history')
 const versionView = useViewMode('instance-model-versions')
 const props = defineProps<{
@@ -34,46 +34,64 @@ function isPublished(row: ModelingRunSummary): boolean {
     return row.published_version_id !== null
   return props.versions.some((version) => version.run_id === row.id)
 }
-const runColumns: readonly DtDataColumn[] = [
-  { key: 'created_at', label: '训练时间' },
-  { key: 'status', label: '状态' },
+const RUN_COLUMNS: readonly DtDataColumn[] = [
+  { key: 'created_at', label: '训练时间', width: '11rem', card: 'title' },
+  { key: 'status', label: '状态', width: '6.5rem', card: 'meta' },
   { key: 'error_text', label: '结果说明' },
-  { key: 'actions', label: '操作', width: '25rem' },
+  {
+    key: 'actions',
+    label: '操作',
+    width: '20rem',
+    align: 'right',
+    card: 'actions',
+  },
 ]
-const versionColumns: readonly DtDataColumn[] = [
-  { key: 'name', label: '模型版本' },
-  { key: 'algo', label: '算法' },
-  { key: 'is_servable', label: '版本状态' },
-  { key: 'actions', label: '操作', width: '8rem' },
+const VERSION_COLUMNS: readonly DtDataColumn[] = [
+  { key: 'name', label: '模型版本', card: 'title' },
+  { key: 'algo', label: '算法', width: '10rem', card: 'meta' },
+  { key: 'is_servable', label: '版本状态', width: '12rem' },
+  {
+    key: 'actions',
+    label: '操作',
+    width: '7rem',
+    align: 'right',
+    card: 'actions',
+  },
 ]
 </script>
 <template>
-  <section class="instance-section">
-    <div class="instance-heading">
-      <div>
-        <h2>训练记录</h2>
-
-        <p>
-          每次训练保留独立的参数快照与结果。显示最近 20 次，共
-          {{ totals.runs }} 次。
-        </p>
-      </div>
-
-      <DtButton variant="ghost" size="sm" @click="emit('refresh')">
+  <DtCard
+    icon="table"
+    title="训练记录"
+    :subtitle="`每次训练保留独立的参数快照与结果。显示最近 20 次，共 ${totals.runs} 次。`"
+    padding="sm"
+    class="flex flex-col gap-3"
+  >
+    <template #actions>
+      <DtButton
+        variant="outline"
+        intent="neutral"
+        size="sm"
+        icon="refresh-cw"
+        @click="emit('refresh')"
+      >
         刷新状态
       </DtButton>
-    </div>
+    </template>
 
     <DtDataView
       v-model:view="runView"
-      :fill="false"
-      :columns="runColumns"
+      :columns="RUN_COLUMNS"
       :rows="runs"
+      :layout="{ fixedLayout: true, fill: false, minWidth: '48rem' }"
       :empty="{
         title: '尚未训练',
         hint: '保存参数后，点击页面右上方的开始训练。',
       }"
     >
+      <template #summary
+        >共 {{ totals.runs }} 次 · 显示 {{ runs.length }} 次</template
+      >
       <template #cell-created_at="{ row }">
         {{ formatDateTime(row.created_at) }}
       </template>
@@ -82,11 +100,13 @@ const versionColumns: readonly DtDataColumn[] = [
         row.error_text || '—'
       }}</template>
       <template #cell-status="{ row }">
-        {{ runLabel(row.status) }}
+        <DtTag :intent="runIntent(row.status)" size="sm">
+          {{ runLabel(row.status) }}
+        </DtTag>
       </template>
 
       <template #cell-actions="{ row }">
-        <div class="flex gap-2">
+        <div class="flex items-center justify-end gap-1">
           <RouterLink
             v-slot="{ navigate }"
             :to="`/modeling/pipelines/${id}?run_id=${row.id}`"
@@ -112,6 +132,7 @@ const versionColumns: readonly DtDataColumn[] = [
             <DtButton
               v-if="row.status === 'succeeded' && !isPublished(row)"
               size="sm"
+              variant="ghost"
               :disabled="busy"
               @click="emit('publish', row)"
             >
@@ -121,77 +142,63 @@ const versionColumns: readonly DtDataColumn[] = [
         </div>
       </template>
     </DtDataView>
-  </section>
+  </DtCard>
 
-  <section class="instance-section">
-    <div class="instance-heading">
-      <div>
-        <h2>模型版本</h2>
-
-        <p>
-          成功训练后发布版本，再创建对外服务。显示最近 20 个版本，共
-          {{ totals.versions }} 个。
-        </p>
-      </div>
-    </div>
-
+  <DtCard
+    icon="table"
+    title="模型版本"
+    :subtitle="`成功训练后发布版本，再创建对外服务。显示最近 20 个版本，共 ${totals.versions} 个。`"
+    padding="sm"
+    class="flex flex-col gap-3"
+  >
     <DtDataView
       v-model:view="versionView"
-      :fill="false"
-      :columns="versionColumns"
+      :columns="VERSION_COLUMNS"
       :rows="versions"
+      :layout="{ fixedLayout: true, fill: false, minWidth: '44rem' }"
       :empty="{
         title: '暂无模型版本',
         hint: '训练成功后，在训练记录中发布模型版本。',
       }"
     >
-      <template #cell-name="{ row }">
-        {{ row.name }} · v{{ row.version }}
+      <template #summary>
+        共 {{ totals.versions }} 个版本 · 显示 {{ versions.length }} 个
       </template>
-
-      <template #cell-algo="{ row }">{{ row.algo }}</template>
-      <template #cell-is_servable="{ row }">
-        <span :title="row.unservable_reason ?? ''">
-          {{ row.is_servable ? '可部署' : row.unservable_reason || '不可部署' }}
+      <template #cell-name="{ row }">
+        <span class="block truncate" :title="`${row.name} · v${row.version}`">
+          {{ row.name }} · v{{ row.version }}
         </span>
       </template>
 
+      <template #cell-algo="{ row }">
+        <DtTag mono size="sm" class="max-w-full" :title="row.algo">
+          <span class="min-w-0 truncate leading-normal">{{ row.algo }}</span>
+        </DtTag>
+      </template>
+      <template #cell-is_servable="{ row }">
+        <DtTag
+          size="sm"
+          :intent="row.is_servable ? 'success' : 'danger'"
+          :title="row.unservable_reason ?? ''"
+        >
+          {{ row.is_servable ? '可部署' : row.unservable_reason || '不可部署' }}
+        </DtTag>
+      </template>
+
       <template #cell-actions="{ row }">
-        <PermGuard :codes="[PERMISSION_CODES.modelingPublish]">
-          <DtButton
-            size="sm"
-            :disabled="!row.is_servable"
-            @click="emit('deploy', row)"
-          >
-            部署
-          </DtButton>
-        </PermGuard>
+        <div class="flex items-center justify-end gap-1">
+          <PermGuard :codes="[PERMISSION_CODES.modelingPublish]">
+            <DtButton
+              size="sm"
+              variant="ghost"
+              :disabled="!row.is_servable"
+              @click="emit('deploy', row)"
+            >
+              部署
+            </DtButton>
+          </PermGuard>
+        </div>
       </template>
     </DtDataView>
-  </section>
+  </DtCard>
 </template>
-<style scoped lang="scss">
-.instance-section {
-  display: flex;
-  flex-direction: column;
-  gap: 1rem;
-  padding: 1.25rem;
-  border: 1px solid var(--border-default);
-  border-radius: var(--radius-lg);
-  background: var(--surface-panel);
-}
-.instance-heading {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 1rem;
-}
-h2 {
-  font-size: var(--font-size-section);
-  font-weight: 600;
-}
-p {
-  color: var(--text-secondary);
-  font-size: var(--font-size-compact);
-}
-</style>

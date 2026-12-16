@@ -12,6 +12,7 @@ import type { CollectSource, DtTableColumn } from '@dt/contracts'
 import { COLLECT_POINT_BATCH_MAX } from '@dt/contracts'
 import {
   DtButton,
+  DtCard,
   DtFilePicker,
   DtModal,
   DtNotice,
@@ -206,16 +207,23 @@ async function submit(): Promise<void> {
           点位编码、历史记录和已有绑定保持不变。
         </DtNotice>
 
-        <div v-if="errorRows.length > 0" class="max-h-48 overflow-auto">
-          <DtTable
-            :columns="ERROR_COLUMNS"
-            :rows="errorRows"
-            caption="未通过字段校验的行"
-          >
-            <template #cell-line="{ row }">第 {{ row.line }} 行</template>
-            <template #cell-error="{ row }">{{ row.error }}</template>
-          </DtTable>
-        </div>
+        <DtCard
+          v-if="errorRows.length > 0"
+          padding="none"
+          class="overflow-hidden"
+        >
+          <div class="max-h-48 overflow-auto">
+            <DtTable
+              :columns="ERROR_COLUMNS"
+              :rows="errorRows"
+              fixed-layout
+              caption="未通过字段校验的行"
+            >
+              <template #cell-line="{ row }">第 {{ row.line }} 行</template>
+              <template #cell-error="{ row }">{{ row.error }}</template>
+            </DtTable>
+          </div>
+        </DtCard>
       </template>
 
       <template v-if="busy || outcome">

@@ -3,6 +3,7 @@
 import type { DtTableColumn } from '@dt/contracts'
 import {
   DtButton,
+  DtCard,
   DtFilePicker,
   DtModal,
   DtNotice,
@@ -132,35 +133,36 @@ function select(files: File[]): void {
         <DtNotice v-else-if="review.plan.changeCount === 0" intent="neutral">
           表格没有需要保存的绑定变更。
         </DtNotice>
-        <DtTable
-          v-if="shown.length"
-          :columns="columns"
-          :rows="shown"
-          min-width="40rem"
-          fixed-layout
-          caption="点位绑定导入预览"
-        >
-          <template #cell-slot="{ row }">
-            <div class="break-words">{{ row.nodeLabel }}</div>
-            <div class="break-words text-text-secondary">
-              第 {{ row.rowNumber }} 行 · {{ row.slotLabel }}
-            </div>
-          </template>
-          <template #cell-before="{ row }">
-            <span class="break-all">{{ row.before || '—' }}</span>
-          </template>
-          <template #cell-after="{ row }">
-            <span class="break-all">{{ row.after || '—' }}</span>
-          </template>
-          <template #cell-result="{ row }">
-            <span
-              class="break-words"
-              :class="row.status === 'error' ? 'text-state-danger' : ''"
-            >
-              {{ row.message }}
-            </span>
-          </template>
-        </DtTable>
+        <DtCard v-if="shown.length" padding="none" class="overflow-hidden">
+          <DtTable
+            :columns="columns"
+            :rows="shown"
+            min-width="40rem"
+            fixed-layout
+            caption="点位绑定导入预览"
+          >
+            <template #cell-slot="{ row }">
+              <div class="break-words">{{ row.nodeLabel }}</div>
+              <div class="break-words text-text-secondary">
+                第 {{ row.rowNumber }} 行 · {{ row.slotLabel }}
+              </div>
+            </template>
+            <template #cell-before="{ row }">
+              <span class="break-all">{{ row.before || '—' }}</span>
+            </template>
+            <template #cell-after="{ row }">
+              <span class="break-all">{{ row.after || '—' }}</span>
+            </template>
+            <template #cell-result="{ row }">
+              <span
+                class="break-words"
+                :class="row.status === 'error' ? 'text-state-danger' : ''"
+              >
+                {{ row.message }}
+              </span>
+            </template>
+          </DtTable>
+        </DtCard>
         <DtPagination
           v-if="ordered.length > 20 || ordered.length > size"
           v-model:page="page"

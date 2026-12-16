@@ -41,7 +41,7 @@ const COLUMNS: readonly DtDataColumn[] = [
     key: 'actions',
     label: '操作',
     width: '5rem',
-    align: 'center',
+    align: 'right',
     card: 'actions',
   },
 ]
@@ -199,10 +199,11 @@ function forgetDownload(id: string): void {
         }"
         @retry="pages.refresh()"
       >
+        <template #summary>本页 {{ rows.length }} 条记录</template>
         <template #cell-template="{ row }">
           <RouterLink
             v-if="row.template_id"
-            class="block truncate text-accent-on-surface hover:underline"
+            class="block truncate font-medium text-accent-on-surface hover:underline"
             :title="templateNames[row.template_id] ?? row.template_id"
             :to="`/reports/templates/${row.template_id}`"
           >
@@ -253,7 +254,7 @@ function forgetDownload(id: string): void {
             <DtIconButton
               v-if="row.status === 'succeeded' && row.kind === 'render'"
               size="sm"
-              variant="solid"
+              variant="ghost"
               intent="primary"
               :icon="downloads.has(row.id) ? 'close' : 'download'"
               :label="downloads.has(row.id) ? '取消下载' : '下载 Word'"

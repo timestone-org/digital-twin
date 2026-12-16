@@ -8,7 +8,7 @@
 import { computed } from 'vue'
 import type { RoleSummary } from '@dt/contracts'
 import { PERMISSION_CODES } from '@dt/contracts'
-import { DtButton } from '@dt/ui'
+import { DtIconButton } from '@dt/ui'
 
 import PermGuard from '@/components/PermGuard.vue'
 
@@ -33,42 +33,31 @@ const codesTitle = computed(() =>
   <div class="flex items-center justify-end gap-1">
     <!-- ⚠ 不包 PermGuard：行上本就把全部码铺出来了，打开只是把同一份数据
          按分组排版；而只读账号恰恰最需要这个视图。能不能改由弹窗自己判。 -->
-    <DtButton
-      variant="ghost"
-      intent="neutral"
-      size="sm"
+    <DtIconButton
+      intent="primary"
       icon="list-checks"
-      :aria-label="codesLabel"
-      :title="codesTitle"
+      :label="codesLabel"
+      :tooltip="codesTitle"
       @click="emit('codes', props.role)"
     />
     <PermGuard :codes="[PERMISSION_CODES.roleManage]">
-      <DtButton
-        variant="ghost"
-        intent="neutral"
-        size="sm"
+      <DtIconButton
+        intent="primary"
         icon="plus"
-        aria-label="以此为模板新建角色"
-        title="以此为模板新建角色"
+        label="以此为模板新建角色"
         @click="emit('clone', props.role)"
       />
-      <DtButton
-        variant="ghost"
-        intent="neutral"
-        size="sm"
+      <DtIconButton
+        intent="primary"
         icon="pencil"
-        aria-label="编辑角色"
-        title="编辑角色"
+        label="编辑角色"
         @click="emit('edit', props.role)"
       />
-      <DtButton
+      <DtIconButton
         v-if="!props.role.is_builtin"
-        variant="ghost"
         intent="danger"
-        size="sm"
         icon="trash"
-        aria-label="删除角色"
-        title="删除角色"
+        label="删除角色"
         @click="emit('remove', props.role)"
       />
     </PermGuard>

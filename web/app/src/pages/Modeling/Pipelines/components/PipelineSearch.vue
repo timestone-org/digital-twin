@@ -23,7 +23,15 @@ const keyword = defineModel<string>({ required: true })
     >
       <template #leading><DtIcon name="search" :size="14" /></template>
     </DtInput>
-    <DtButton type="submit" size="sm" variant="ghost">搜索</DtButton>
+    <DtButton
+      type="submit"
+      size="sm"
+      variant="outline"
+      intent="neutral"
+      icon="search"
+    >
+      查询
+    </DtButton>
     <DtButton
       v-if="hasKeyword"
       size="sm"
