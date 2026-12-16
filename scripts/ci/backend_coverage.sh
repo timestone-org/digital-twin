@@ -19,16 +19,30 @@ merge_suite() {
   )
 }
 
+copy_rest_report() {
+  local report=$1
+  local matches=()
+  local candidate
+  for candidate in "$reports"/backend-"$GITHUB_RUN_ATTEMPT"-rest-*/"$report"; do
+    if [[ -f "$candidate" ]]; then matches+=("$candidate"); fi
+  done
+  if [[ ${#matches[@]} != 1 || ! -s ${matches[0]} ]]; then
+    echo "缺少或重复的轻量后端覆盖率报告：$report" >&2
+    exit 1
+  fi
+  cp "${matches[0]}" .
+}
+
 read -r -a suites <<< "${CI_SUITES:?}"
 reports_to_check=()
 for suite in "${suites[@]}"; do
   report="$suite-coverage.xml"
   case "$suite" in
     platform|opcua) merge_suite "$suite" ;;
-    *) cp "$reports/backend-$GITHUB_RUN_ATTEMPT-rest-1/$report" . ;;
+    *) copy_rest_report "$report" ;;
   esac
   if [[ "$suite" == assistant ]]; then
-    cp "$reports/backend-$GITHUB_RUN_ATTEMPT-rest-1/ai-runtime-coverage.xml" .
+    copy_rest_report ai-runtime-coverage.xml
     uv run --project server python scripts/gates/check_coverage.py ai-server ai-runtime-coverage.xml
     reports_to_check+=("ai-runtime-coverage.xml")
   fi

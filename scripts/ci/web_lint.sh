@@ -2,6 +2,24 @@
 # 执行与本地 lint 相同范围的半套 ESLint 检查。
 set -euo pipefail
 
+resolve_concurrency() {
+  if [[ -n ${ESLINT_CONCURRENCY:-} ]]; then
+    printf '%s\n' "$ESLINT_CONCURRENCY"
+    return
+  fi
+  local cpus
+  cpus=$(nproc 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
+  if [[ ! $cpus =~ ^[0-9]+$ ]] || (( cpus < 1 )); then cpus=1; fi
+  if (( cpus > 4 )); then cpus=4; fi
+  printf '%s\n' "$cpus"
+}
+
+workers=$(resolve_concurrency)
+concurrency_args=()
+if [[ $workers == auto || $workers =~ ^[2-9]$ || $workers =~ ^[1-9][0-9]+$ ]]; then
+  concurrency_args=(--concurrency "$workers")
+fi
+
 if [[ -n ${CI_PAGES:-} ]]; then
   cd web
   case "$1" in
@@ -18,7 +36,7 @@ if [[ -n ${CI_PAGES:-} ]]; then
   done
   # Profile 等页面的用例在 pages/ 根目录。
   if [[ $area == tests ]]; then directories+=('app/tests/pages/*.ts'); fi
-  exec pnpm exec eslint --max-warnings=0 -- "${directories[@]}"
+  exec pnpm exec eslint ${concurrency_args[@]+"${concurrency_args[@]}"} --max-warnings=0 -- "${directories[@]}"
 fi
 
 selected=$(mktemp)
@@ -30,4 +48,4 @@ git ls-files -z -- eslint.config.js prettier.config.js vitest.config.ts \
 files=()
 while IFS= read -r -d '' file; do files+=("$file"); done < "$selected"
 # 只关闭显式传入已忽略文件时的提示。规则告警仍使检查失败。
-pnpm exec eslint --no-warn-ignored --max-warnings=0 -- "${files[@]}"
+pnpm exec eslint ${concurrency_args[@]+"${concurrency_args[@]}"} --no-warn-ignored --max-warnings=0 -- "${files[@]}"

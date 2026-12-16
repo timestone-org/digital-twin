@@ -17,9 +17,64 @@ permissions:
   issues: write
 
 jobs:
-  mutation:
-    name: 变异测试（核心域逻辑）
+  mutation-lib:
+    name: 变异测试（lib.auth 与 lib.web）
     runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: timescale/timescaledb:2.17.2-pg16
+        env:
+          POSTGRES_USER: dt
+          POSTGRES_PASSWORD: dt
+          POSTGRES_DB: dt
+        ports: ['55432:5432']
+        options: >-
+          --health-cmd "pg_isready -U dt"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+      redis:
+        image: redis:7.4-alpine
+        ports: ['56379:6379']
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+
+    env:
+      # 保留 mutmut 按耗时排列的测试顺序。
+      PYTEST_ADDOPTS: --randomly-dont-reorganize
+      LIB_TEST_POSTGRES_DSN: "postgresql+asyncpg://dt:dt@localhost:55432/dt"
+      LIB_TEST_REDIS_URL: "redis://localhost:56379/0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: ./.github/actions/setup-server
+
+      - name: 等依赖就绪
+        run: uv run --project server python scripts/wait_for_deps.py "$LIB_TEST_POSTGRES_DSN" "$LIB_TEST_REDIS_URL"
+
+      # ⚠ 安全铁律：变异流程绝不允许用 git checkout / restore / stash / reset
+      # 还原变异体——工作区常年有未提交改动，那会直接抹掉别人的工作。
+      # mutmut 在自己的临时副本里施加变异，不动工作区。
+      - name: 变异 lib.auth 与 lib.web（覆盖率最高档的那部分）
+        working-directory: server/lib
+        run: |
+          # 父包必须存在于副本，否则 editable 安装会遮蔽待变异的子包。
+          mkdir -p mutants
+          cp -R src mutants/
+          uv run --project .. --with mutmut==3.2.1 mutmut run
+          # mutmut 3.2.1 的 results 子命令未自行读取配置。
+          uv run --project .. --with mutmut==3.2.1 python -c \
+            'from mutmut.__main__ import cli, read_config; read_config(); cli(["results"])'
+
+  mutation-opcua:
+    name: 变异测试（opcua 运行时 ${{ matrix.shard }}/3）
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     services:
       postgres:
         image: timescale/timescaledb:2.17.2-pg16
@@ -69,32 +124,38 @@ jobs:
         working-directory: server/services/opcua-server
         run: uv run alembic upgrade head
 
-      # ⚠ 安全铁律：变异流程绝不允许用 git checkout / restore / stash / reset
-      # 还原变异体——工作区常年有未提交改动，那会直接抹掉别人的工作。
-      # mutmut 在自己的临时副本里施加变异，不动工作区。
-      - name: 变异 lib.auth 与 lib.web（覆盖率最高档的那部分）
-        working-directory: server/lib
-        run: |
-          # 父包必须存在于副本，否则 editable 安装会遮蔽待变异的子包。
-          mkdir -p mutants
-          cp -R src mutants/
-          uv run --project .. --with mutmut==3.2.1 mutmut run
-          # mutmut 3.2.1 的 results 子命令未自行读取配置。
-          uv run --project .. --with mutmut==3.2.1 python -c \
-            'from mutmut.__main__ import cli, read_config; read_config(); cli(["results"])'
-
       # ⚠ 这一段是补偿控制，不是锦上添花：opcua-server 因 coverage 与 asyncua
       # 的病理性交互关掉了分支覆盖（ADR-0008），变异测试是它唯一的替代物。
       # 撤掉这段等于让该服务的运行时层既无分支覆盖也无变异守护。
-      - name: 变异 opcua-server 的运行时层（分支覆盖的替代物）
+      - name: 变异 opcua-server 的运行时层（分片 ${{ matrix.shard }}/3）
         working-directory: server/services/opcua-server
+        env:
+          MUTMUT_SHARD_INDEX: ${{ matrix.shard }}
+          MUTMUT_SHARD_COUNT: '3'
         run: |
           mkdir -p mutants
           cp -R src scripts migrations openapi.json alembic.ini pyproject.toml mutants/
-          # 这些集成用例共用表并在结束时清表，变异进程必须串行。
-          uv run --project ../.. --with mutmut==3.2.1 mutmut run --max-children 1
-          uv run --project ../.. --with mutmut==3.2.1 python -c \
-            'from mutmut.__main__ import cli, read_config; read_config(); cli(["results"])'
+          mapfile -t patterns < <(
+            PYTHONPATH=../../../scripts uv run --python 3.12 --no-project python -m ci.mutmut_shard \
+              src opcua_server/apps/instance/runtime "$MUTMUT_SHARD_INDEX" "$MUTMUT_SHARD_COUNT"
+          )
+          # 这些集成用例共用表并在结束时清表，单作业内变异进程必须串行，由矩阵跨机并行提速。
+          uv run --project ../.. --with mutmut==3.2.1 mutmut run --max-children 1 "${patterns[@]}"
+          uv run --project ../.. --with mutmut==3.2.1 python -c '
+          import fnmatch, sys
+          import mutmut.__main__ as mm
+          mm.read_config()
+          patterns = sys.argv[1:]
+          for path in mm.walk_source_files():
+              if not str(path).endswith(".py"):
+                  continue
+              data = mm.SourceFileMutationData(path=path)
+              data.load()
+              for key, code in data.exit_code_by_key.items():
+                  status = mm.status_by_exit_code[code]
+                  if status != "killed" and any(fnmatch.fnmatch(key, pat) for pat in patterns):
+                      print(f"    {key}: {status}")
+          ' "${patterns[@]}"
 
   a11y:
     name: 关键页面可访问性扫描
@@ -111,11 +172,23 @@ jobs:
 
       - name: 构建
         working-directory: web
-        run: pnpm build
+        run: pnpm build:bundle
+
+      - name: 缓存 Chromium
+        id: playwright-cache
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-chromium-${{ runner.os }}-${{ hashFiles('web/pnpm-lock.yaml') }}
 
       - name: 安装 Chromium
         working-directory: web
-        run: pnpm exec playwright install --with-deps --only-shell chromium
+        run: |
+          if [[ "${{ steps.playwright-cache.outputs.cache-hit }}" == "true" ]]; then
+            pnpm exec playwright install-deps chromium
+          else
+            pnpm exec playwright install --with-deps --only-shell chromium
+          fi
 
       - name: 双主题桌面 axe 扫描
         working-directory: web
@@ -228,7 +301,7 @@ jobs:
   report:
     name: 失败即开 issue
     if: failure()
-    needs: [mutation, a11y, images]
+    needs: [mutation-lib, mutation-opcua, a11y, images]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7

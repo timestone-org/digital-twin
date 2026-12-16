@@ -120,6 +120,7 @@ jobs:
         id: plan
         env:
           CI_SUITES: ${{ steps.scope.outputs.suites }}
+          CI_JOBS: ${{ steps.scope.outputs.jobs }}
         run: |
           uv run --python 3.12 --no-project python scripts/ci/sharding.py \
             "$CI_PROFILE" .ci-test-timings "$GITHUB_OUTPUT"
@@ -420,14 +421,14 @@ jobs:
             "$LIB_TEST_POSTGRES_DSN" "$LIB_TEST_REDIS_URL"
 
       - name: 建 schema 与种子
-        if: matrix.suite == 'rest' && contains(env.CI_SUITES, 'auth')
+        if: matrix.suite == 'rest' && contains(format(' {0} ', matrix.suites), ' auth ')
         working-directory: server/services/auth-server
         run: |
           uv run alembic upgrade head
           uv run python -m scripts.seed
 
       - name: 建 platform schema
-        if: matrix.suite == 'platform' || (matrix.suite == 'rest' && contains(env.CI_SUITES, 'assistant'))
+        if: matrix.suite == 'platform' || (matrix.suite == 'rest' && contains(format(' {0} ', matrix.suites), ' assistant '))
         working-directory: server/services/platform-server
         run: uv run alembic upgrade head
 
@@ -438,35 +439,36 @@ jobs:
 
       # 平台集成用例会访问采集历史表和实时订阅表。
       - name: 建 collect schema
-        if: matrix.suite == 'platform' || (matrix.suite == 'rest' && contains(env.CI_SUITES, 'collector'))
+        if: matrix.suite == 'platform' || (matrix.suite == 'rest' && contains(format(' {0} ', matrix.suites), ' collector '))
         working-directory: server/services/collector-server
         run: uv run alembic upgrade head
 
       - name: 建 realtime schema
-        if: matrix.suite == 'platform' || (matrix.suite == 'rest' && contains(env.CI_SUITES, 'realtime'))
+        if: matrix.suite == 'platform' || (matrix.suite == 'rest' && contains(format(' {0} ', matrix.suites), ' realtime '))
         working-directory: server/services/realtime-hub
         run: uv run alembic upgrade head
 
       - name: 建 assistant schema
-        if: matrix.suite == 'rest' && contains(env.CI_SUITES, 'assistant')
+        if: matrix.suite == 'rest' && contains(format(' {0} ', matrix.suites), ' assistant ')
         working-directory: server/services/ai-server/assistant
         run: uv run --project ../../.. alembic upgrade head
 
       - name: 建 hierarchy schema
-        if: matrix.suite == 'rest' && contains(env.CI_SUITES, 'hierarchy')
+        if: matrix.suite == 'rest' && contains(format(' {0} ', matrix.suites), ' hierarchy ')
         working-directory: server/services/hierarchy-server
         run: uv run alembic upgrade head
 
       # ⚠ 这一步会 `CREATE EXTENSION vector / pg_trgm`（ADR-0045）：检索的两路
       # 都是硬依赖，装不上就该在这里红，而不是留到线上「检索悄悄少一路」
       - name: 建 knowledge schema
-        if: matrix.suite == 'rest' && contains(env.CI_SUITES, 'knowledge')
+        if: matrix.suite == 'rest' && contains(format(' {0} ', matrix.suites), ' knowledge ')
         working-directory: server/services/ai-server/knowledge
         run: uv run --project ../../.. alembic upgrade head
 
       - name: 测试与运行结果自检
         env:
           CI_SUITE: ${{ matrix.suite }}
+          CI_SUITES: ${{ matrix.suites }}
           CI_SHARD_INDEX: ${{ matrix.index }}
           CI_SHARD_COUNT: ${{ matrix.count }}
           CI_SUITE_TIMINGS: ${{ toJSON(fromJSON(needs.structure.outputs.timings)[matrix.suite]) }}
@@ -493,6 +495,7 @@ jobs:
     needs: [structure, server-test]
     env:
       CI_SUITES: ${{ needs.structure.outputs.suites }}
+      CI_JOBS: ${{ needs.structure.outputs.jobs }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7

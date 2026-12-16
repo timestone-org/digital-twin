@@ -21,6 +21,7 @@ import os
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from ci_scope import selected_service
@@ -31,6 +32,7 @@ SERVER = Path(__file__).resolve().parents[2] / "server"
 # 装依赖要下载，比纯静态闸慢一档；超时按基础设施故障处理，不算服务的违规
 INSTALL_TIMEOUT_S = 600
 IMPORT_TIMEOUT_S = 120
+MAX_WORKERS = 7
 
 # 把服务包下的每个模块都 import 一遍。仓规禁止 import 副作用与模块级可变状态
 # （check_python_runtime 守着），所以整包遍历是安全的；若某个模块因副作用而
@@ -162,36 +164,48 @@ def check_command_stream_contract() -> list[Violation]:
     ]
 
 
+def _check_service(service: Path) -> list[Violation]:
+    """为单个服务建独立虚拟环境并全量导入包内模块。Args: service。"""
+    packages = _packages_of(service)
+    if not packages:
+        return []
+    found: list[Violation] = []
+    with tempfile.TemporaryDirectory() as workspace:
+        venv = Path(workspace) / "venv"
+        _install_isolated(service.name, venv)
+        python = venv / "bin" / "python"
+        for package in packages:
+            code, output = _probe(
+                str(python),
+                "-c",
+                _IMPORT_ALL.format(package=package),
+                timeout_s=IMPORT_TIMEOUT_S,
+            )
+            if code == 0:
+                continue
+            found.append(
+                Violation(
+                    "服务用了自己没声明的依赖",
+                    f"{service.name}/{package}",
+                    output.splitlines()[0][:160],
+                )
+            )
+    return found
+
+
 def check_services_declare_what_they_import() -> list[Violation]:
     """每个服务按自己声明的依赖装完之后，它的模块必须全部 import 得动。"""
-    found: list[Violation] = []
-    for service in service_dirs():
-        if not selected_service(service.name):
-            continue
-        packages = _packages_of(service)
-        if not packages:
-            continue
-        with tempfile.TemporaryDirectory() as workspace:
-            venv = Path(workspace) / "venv"
-            _install_isolated(service.name, venv)
-            python = venv / "bin" / "python"
-            for package in packages:
-                code, output = _probe(
-                    str(python),
-                    "-c",
-                    _IMPORT_ALL.format(package=package),
-                    timeout_s=IMPORT_TIMEOUT_S,
-                )
-                if code == 0:
-                    continue
-                found.append(
-                    Violation(
-                        "服务用了自己没声明的依赖",
-                        f"{service.name}/{package}",
-                        output.splitlines()[0][:160],
-                    )
-                )
-    return found
+    targets = [
+        service for service in service_dirs() if selected_service(service.name)
+    ]
+    if not targets:
+        return []
+    workers = min(MAX_WORKERS, len(targets), os.cpu_count() or 1)
+    if workers <= 1:
+        return [item for service in targets for item in _check_service(service)]
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        results = list(pool.map(_check_service, targets))
+    return [item for batch in results for item in batch]
 
 
 CHECKS = (
