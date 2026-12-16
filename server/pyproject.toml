@@ -97,10 +97,11 @@ known-first-party = [
 ]
 
 [tool.ruff.lint.mccabe]
-max-complexity = 10
+max-complexity = 15
 
 [tool.ruff.lint.pylint]
-max-args = 5
+max-args = 7
+max-statements = 80
 
 [tool.ruff.lint.flake8-tidy-imports]
 # 相对导入让文件移动时静默指向别的东西

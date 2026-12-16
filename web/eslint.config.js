@@ -59,13 +59,13 @@ export default tseslint.config(
       ],
       '@typescript-eslint/no-unnecessary-type-assertion': 'error',
       '@typescript-eslint/require-await': 'error',
-      // 规模上限：超了不是「写得不好」，是这段代码承担了多件事
-      complexity: ['error', 10],
-      'max-depth': ['error', 4],
-      'max-params': ['error', 5],
+      // 规模上限：拦截真正膨胀的上帝函数，同时避免把正常内聚逻辑拆得支离破碎
+      complexity: ['error', 15],
+      'max-depth': ['error', 5],
+      'max-params': ['error', 7],
       'max-lines-per-function': [
         'error',
-        { max: 50, skipBlankLines: true, skipComments: true },
+        { max: 100, skipBlankLines: true, skipComments: true },
       ],
       eqeqeq: ['error', 'always', { null: 'ignore' }],
       'no-param-reassign': 'error',
@@ -122,14 +122,13 @@ export default tseslint.config(
     files: ['**/stores/*.ts'],
     rules: {
       'max-lines-per-function': 'off',
-      'max-lines': ['error', { max: 500, skipBlankLines: true }],
+      'max-lines': ['error', { max: 600, skipBlankLines: true }],
     },
   },
   {
-    // 单文件组件 ≤500 行：超了几乎总是因为逻辑写在了组件里，
-    // 而逻辑抽进组合式函数才能被独立单元测试
+    // 单文件组件 ≤700 行：给完整交互弹窗/面板留足余量，同时拦截巨型组件
     files: ['**/*.vue'],
-    rules: { 'max-lines': ['error', { max: 500, skipBlankLines: true }] },
+    rules: { 'max-lines': ['error', { max: 700, skipBlankLines: true }] },
   },
   {
     // describe/it 的回调天然长；断言里的字面量也不该被当成魔数

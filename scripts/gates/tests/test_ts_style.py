@@ -34,14 +34,19 @@ class ComposableStateSizeTests(unittest.TestCase):
             return gate.check_component_size()
 
     def test_oversized_state_file_is_flagged(self) -> None:
-        path = self._write("pageState.ts", VUE_IMPORT + "x\n" * 220)
+        path = self._write(
+            "pageState.ts",
+            VUE_IMPORT + "x\n" * (gate.MAX_COMPOSABLE_LINES + 20),
+        )
         found = self._check(path)
         assert [item.where for item in found] == [
             "web/app/src/scripts/pageState.ts"
         ]
 
     def test_state_file_without_vue_is_plain_logic(self) -> None:
-        path = self._write("edgeState.ts", "x\n" * 220)
+        path = self._write(
+            "edgeState.ts", "x\n" * (gate.MAX_COMPOSABLE_LINES + 20)
+        )
         assert self._check(path) == []
 
     def test_small_state_file_passes(self) -> None:
