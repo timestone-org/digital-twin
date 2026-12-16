@@ -97,7 +97,7 @@ describe('RuleCard', () => {
 
   it('操作区自己承担贴底与分隔线，卡片不再包一层容器', () => {
     const actions = render().find('.rule-card [aria-label="删除规则"]')
-    const bar = actions.element.parentElement
+    const bar = actions.element.closest('.flex')
     expect(bar?.className).toContain('mt-auto')
     expect(bar?.className).toContain('border-t')
     expect(bar?.className).toContain('justify-end')

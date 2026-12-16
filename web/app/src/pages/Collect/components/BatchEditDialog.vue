@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /** @fileoverview 批量编辑先预览差异，再逐条保存并列出失败项。 */
 import { computed, ref } from 'vue'
-import type { CollectPoint } from '@dt/contracts'
+import type { CollectPoint, DtDataColumn } from '@dt/contracts'
 import {
   DtButton,
   DtDataView,
@@ -28,10 +28,10 @@ const batch = useBatchPointEdit()
 const rows = computed(() =>
   submitted.value ? batch.failures.value : (preview.value ?? []),
 )
-const columns = [
+const COLUMNS: readonly DtDataColumn[] = [
   { key: 'name', label: '点位' },
-  { key: 'before', label: '修改前' },
-  { key: 'after', label: '修改后' },
+  { key: 'before', label: '修改前', width: '10rem' },
+  { key: 'after', label: '修改后', width: '10rem' },
 ]
 function prepare(): void {
   error.value = ''
@@ -94,8 +94,13 @@ async function save(): Promise<void> {
         v-if="rows.length"
         view="table"
         :rows="rows"
-        :columns="columns"
-        :layout="{ toggle: false, minWidth: '36rem', fill: false }"
+        :columns="COLUMNS"
+        :layout="{
+          toggle: false,
+          minWidth: '36rem',
+          fill: false,
+          fixedLayout: true,
+        }"
         class="max-h-80 overflow-auto"
       >
         <template #cell-before="{ row }">{{ row.before || '未设置' }}</template>

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /** @fileoverview 源节点的观察图、放大视图与同源数值明细。 */
 import type { ModelingNodeRun, ModelingObservation } from '@dt/contracts'
-import { DtButton, DtIcon, DtModal, DtTable } from '@dt/ui'
+import { DtButton, DtCard, DtIcon, DtModal, DtTable } from '@dt/ui'
 import { computed, ref } from 'vue'
 
 import { observationData } from '../scripts/observationData'
@@ -126,27 +126,31 @@ function cellSlot(key: string): `cell-${string}` {
       />
       <p>{{ view.summary }}</p>
     </div>
-    <DtTable
+    <DtCard
       v-if="rows.length"
-      class="observation-figure__table"
-      caption="绘图数值明细"
-      :rows="rows"
-      :columns="columns"
-      :min-width="tableWidth"
-      fixed-layout
-      @pointerdown.stop
-      @dblclick.stop
+      padding="none"
+      class="observation-figure__table overflow-hidden"
     >
-      <template
-        v-for="col in columns"
-        :key="col.key"
-        #[cellSlot(col.key)]="{ row }"
+      <DtTable
+        caption="绘图数值明细"
+        :rows="rows"
+        :columns="columns"
+        :min-width="tableWidth"
+        fixed-layout
+        @pointerdown.stop
+        @dblclick.stop
       >
-        <span :title="String(row.cells[col.position] ?? '无定义')">{{
-          row.cells[col.position] ?? '无定义'
-        }}</span></template
-      >
-    </DtTable>
+        <template
+          v-for="col in columns"
+          :key="col.key"
+          #[cellSlot(col.key)]="{ row }"
+        >
+          <span :title="String(row.cells[col.position] ?? '无定义')">{{
+            row.cells[col.position] ?? '无定义'
+          }}</span></template
+        >
+      </DtTable>
+    </DtCard>
   </DtModal>
 </template>
 <style scoped lang="scss">

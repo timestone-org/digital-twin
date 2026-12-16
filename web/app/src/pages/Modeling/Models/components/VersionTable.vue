@@ -95,12 +95,17 @@ defineEmits<{
     @retry="$emit('retry')"
   >
     <template #toolbar><slot name="toolbar" /></template>
+    <template #summary>
+      共 {{ props.pagination.total }} 个版本 · 本页 {{ props.rows.length }} 个
+    </template>
     <template #cell-name="{ row }">
       <span class="block truncate" :title="row.name">{{ row.name }}</span>
     </template>
     <template #cell-version="{ row }">v{{ row.version }}</template>
     <template #cell-algo="{ row }">
-      <code class="dt-ml-versions__code" :title="row.algo">{{ row.algo }}</code>
+      <DtTag mono size="sm" class="max-w-full" :title="row.algo">
+        <span class="min-w-0 truncate leading-normal">{{ row.algo }}</span>
+      </DtTag>
     </template>
     <template #cell-task="{ row }">{{ taskLabel(row.task) }}</template>
     <template #cell-target_key="{ row }">
@@ -132,7 +137,7 @@ defineEmits<{
       <div class="dt-ml-versions__actions">
         <PermGuard :codes="[PERMISSION_CODES.modelingPublish]">
           <DtButton
-            variant="soft"
+            variant="ghost"
             size="sm"
             :disabled="props.actionsDisabled || !row.is_servable"
             @click="$emit('deploy', row)"
@@ -153,6 +158,7 @@ defineEmits<{
         </PermGuard>
         <DtIconButton
           icon="eye"
+          intent="primary"
           label="详情"
           tooltip="查看模型详情"
           @click="$emit('detail', row)"
@@ -160,6 +166,7 @@ defineEmits<{
         <PermGuard :codes="[PERMISSION_CODES.modelingPublish]">
           <DtIconButton
             icon="pencil"
+            intent="primary"
             label="改名"
             tooltip="修改模型名称和说明"
             :disabled="props.actionsDisabled"
@@ -167,12 +174,14 @@ defineEmits<{
           />
           <DtIconButton
             icon="folder"
+            intent="primary"
             label="移动到文件夹"
             :disabled="props.actionsDisabled"
             @click="$emit('move', row)"
           />
           <DtIconButton
             icon="power-off"
+            intent="primary"
             label="下线"
             :disabled="props.actionsDisabled"
             @click="$emit('retire', row)"

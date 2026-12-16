@@ -326,11 +326,15 @@ async function remove(id: string): Promise<void> {
         @update:page="list.goToPage"
         @retry="list.reload"
       >
+        <template #summary>
+          共 {{ list.total.value }} 条规则 · 本页
+          {{ list.items.value.length }} 条
+        </template>
         <template #cell-name="{ row }">
-          <span class="line-clamp-2" :title="row.name">{{ row.name }}</span>
+          <span class="block truncate" :title="row.name">{{ row.name }}</span>
         </template>
         <template #cell-template="{ row }">
-          <span class="line-clamp-2" :title="templateName(row.template_id)">{{
+          <span class="block truncate" :title="templateName(row.template_id)">{{
             templateName(row.template_id)
           }}</span>
         </template>
@@ -364,7 +368,7 @@ async function remove(id: string): Promise<void> {
                 size="sm"
                 variant="ghost"
                 :disabled="busyIds.includes(row.id)"
-                intent="neutral"
+                intent="primary"
                 icon="pencil"
                 label="编辑"
                 @click="openEdit(row)"
@@ -372,6 +376,7 @@ async function remove(id: string): Promise<void> {
               <DtIconButton
                 size="sm"
                 variant="ghost"
+                intent="primary"
                 :icon="row.is_enabled ? 'toggle-left' : 'toggle-right'"
                 :label="row.is_enabled ? '停用' : '启用'"
                 :disabled="busyIds.includes(row.id)"

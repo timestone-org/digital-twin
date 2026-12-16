@@ -146,7 +146,7 @@ onMounted(() => {
 
         <template #cell-name="{ row }">
           <RouterLink
-            class="block truncate font-medium text-accent-on-surface"
+            class="block truncate font-medium text-accent-on-surface hover:underline"
             :to="`/tools/opcua-servers/${row.id}`"
             :title="row.name"
           >
@@ -221,7 +221,7 @@ onMounted(() => {
               <DtIconButton
                 size="sm"
                 variant="ghost"
-                intent="neutral"
+                intent="primary"
                 icon="pencil"
                 label="编辑"
                 @click="ops.openEdit(row)"

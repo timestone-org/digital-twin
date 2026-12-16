@@ -43,13 +43,13 @@ defineProps<{
   <DtCard :title="title" :subtitle="`${items.length} 个码`" padding="sm">
     <DtDataView :columns="COLUMNS" :rows="items" :view="view" :layout="LAYOUT">
       <template #cell-name="{ row }">
-        <span class="line-clamp-2" :title="row.name">{{ row.name }}</span>
+        <span class="block truncate" :title="row.name">{{ row.name }}</span>
       </template>
 
       <template #cell-code="{ row }">
-        <code class="text-accent-secondary text-xs" :title="row.code">{{
-          row.code
-        }}</code>
+        <DtTag mono size="sm" class="max-w-full" :title="row.code">
+          <span class="min-w-0 truncate leading-normal">{{ row.code }}</span>
+        </DtTag>
       </template>
 
       <template #cell-kind="{ row }">

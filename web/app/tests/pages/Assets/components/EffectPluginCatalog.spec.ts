@@ -250,6 +250,57 @@ describe('EffectPluginCatalog', () => {
     wrapper.unmount()
   })
 
+  it('渲染分页器，支持翻页与修改每页条数并在筛选变更时回到第 1 页', async () => {
+    mocks.listEffectPlugins.mockResolvedValue({
+      items: [makePlugin({ id: 'p-1', name: '第一页插件' })],
+      page: 1,
+      size: 20,
+      total: 25,
+      esmEnabled: true,
+    })
+    const wrapper = mount(EffectPluginCatalog, {
+      props: { canManagePlugins: true, canManageAssets: true },
+      global: {
+        stubs: {
+          teleport: true,
+          EffectPluginStudioDialog: StudioStub,
+        },
+      },
+    })
+    await flushPromises()
+
+    const nav = wrapper.get('nav[aria-label="分页"]')
+    expect(nav.text()).toContain('第 1–20 条，共 25 条')
+
+    mocks.listEffectPlugins.mockResolvedValueOnce({
+      items: [makePlugin({ id: 'p-21', name: '第二页插件' })],
+      page: 2,
+      size: 20,
+      total: 25,
+      esmEnabled: true,
+    })
+    const nextBtn = nav
+      .findAll('button')
+      .find((node) => node.text().includes('下一页'))
+    await nextBtn?.trigger('click')
+    await flushPromises()
+    expect(mocks.listEffectPlugins).toHaveBeenLastCalledWith(
+      expect.objectContaining({ page: 2, size: 20 }),
+      expect.any(AbortSignal),
+    )
+    expect(wrapper.text()).toContain('第二页插件')
+
+    // 切换分类筛选自动重置回第 1 页
+    const selects = wrapper.findAllComponents(DtSelect)
+    selects[0]?.vm.$emit('update:modelValue', 'fluid')
+    await flushPromises()
+    expect(mocks.listEffectPlugins).toHaveBeenLastCalledWith(
+      expect.objectContaining({ category: 'fluid', page: 1, size: 20 }),
+      expect.any(AbortSignal),
+    )
+    wrapper.unmount()
+  })
+
   it('无管理权限时隐藏导入入口并在加载失败时支持重试', async () => {
     mocks.listEffectPlugins.mockRejectedValueOnce(new Error('目录服务异常'))
     const wrapper = mount(EffectPluginCatalog, {

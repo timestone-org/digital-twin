@@ -3,7 +3,7 @@
 import { computed } from 'vue'
 import type { DtTableColumn } from '@dt/contracts'
 import { COLLECT_DATA_TYPES } from '@dt/contracts'
-import { DtCheckbox, DtInput, DtSelect, DtTable } from '@dt/ui'
+import { DtCard, DtCheckbox, DtInput, DtSelect, DtTable } from '@dt/ui'
 import type { HttpPointDraft } from '../scripts/httpPointMapping'
 
 const props = defineProps<{
@@ -34,60 +34,63 @@ const tableRows = computed(() =>
 </script>
 
 <template>
-  <div class="max-h-72 overflow-auto">
-    <DtTable
-      :columns="COLUMNS"
-      :rows="tableRows"
-      min-width="57rem"
-      caption="HTTP 响应字段映射"
-    >
-      <template #cell-selected="{ row }"
-        ><DtCheckbox
-          :model-value="selected.has(row.address)"
-          :aria-label="`选择 ${row.address}`"
-          :disabled="isBusy"
-          @update:model-value="emit('select', row.address, $event)"
-      /></template>
-      <template #cell-address="{ row }"
-        ><span
-          class="block max-w-52 truncate font-mono text-xs"
-          :title="row.address"
-          >{{ row.address }}</span
-        ></template
+  <DtCard padding="none" class="overflow-hidden">
+    <div class="max-h-72 overflow-auto">
+      <DtTable
+        :columns="COLUMNS"
+        :rows="tableRows"
+        min-width="57rem"
+        fixed-layout
+        caption="HTTP 响应字段映射"
       >
-      <template #cell-preview="{ row }"
-        ><span class="block max-w-40 truncate text-xs" :title="row.preview">{{
-          row.preview
-        }}</span></template
-      >
-      <template #cell-name="{ row }"
-        ><DtInput
-          :model-value="row.name"
-          :aria-label="`${row.address} 的点位名称`"
-          size="sm"
-          :disabled="isBusy"
-          @update:model-value="emit('change', row.address, 'name', $event)"
-      /></template>
-      <template #cell-code="{ row }"
-        ><DtInput
-          :model-value="row.code"
-          :aria-label="`${row.address} 的点位编码`"
-          :error="problems.get(row.address)"
-          size="sm"
-          :disabled="isBusy"
-          @update:model-value="emit('change', row.address, 'code', $event)"
-      /></template>
-      <template #cell-type="{ row }"
-        ><DtSelect
-          :model-value="row.fieldType ?? 'float'"
-          :options="TYPE_OPTIONS"
-          :aria-label="`${row.address} 的数据类型`"
-          size="sm"
-          :disabled="isBusy"
-          @update:model-value="
-            emit('change', row.address, 'fieldType', $event)
-          "
-      /></template>
-    </DtTable>
-  </div>
+        <template #cell-selected="{ row }"
+          ><DtCheckbox
+            :model-value="selected.has(row.address)"
+            :aria-label="`选择 ${row.address}`"
+            :disabled="isBusy"
+            @update:model-value="emit('select', row.address, $event)"
+        /></template>
+        <template #cell-address="{ row }"
+          ><span
+            class="block max-w-52 truncate font-mono text-xs"
+            :title="row.address"
+            >{{ row.address }}</span
+          ></template
+        >
+        <template #cell-preview="{ row }"
+          ><span class="block max-w-40 truncate text-xs" :title="row.preview">{{
+            row.preview
+          }}</span></template
+        >
+        <template #cell-name="{ row }"
+          ><DtInput
+            :model-value="row.name"
+            :aria-label="`${row.address} 的点位名称`"
+            size="sm"
+            :disabled="isBusy"
+            @update:model-value="emit('change', row.address, 'name', $event)"
+        /></template>
+        <template #cell-code="{ row }"
+          ><DtInput
+            :model-value="row.code"
+            :aria-label="`${row.address} 的点位编码`"
+            :error="problems.get(row.address)"
+            size="sm"
+            :disabled="isBusy"
+            @update:model-value="emit('change', row.address, 'code', $event)"
+        /></template>
+        <template #cell-type="{ row }"
+          ><DtSelect
+            :model-value="row.fieldType ?? 'float'"
+            :options="TYPE_OPTIONS"
+            :aria-label="`${row.address} 的数据类型`"
+            size="sm"
+            :disabled="isBusy"
+            @update:model-value="
+              emit('change', row.address, 'fieldType', $event)
+            "
+        /></template>
+      </DtTable>
+    </div>
+  </DtCard>
 </template>

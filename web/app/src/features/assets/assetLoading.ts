@@ -13,16 +13,23 @@ import type { Asset, AssetKindSpec } from '@/api/assets'
 import { listAssetKinds, listAssets } from '@/api/assets'
 import { useRacedFetch } from '@/composables/useRacedFetch'
 
-/** 一页多少条。⚠ 与服务端 `DEFAULT_PAGE_SIZE` 同值，取满才说明还有下一页。 */
+/** 一页多少条。⚠ 与服务端 `DEFAULT_PAGE_SIZE` 同值，追加模式取满才说明还有下一页。 */
 export const PAGE_SIZE = 50
 
-/** 重来一次还是接着往下取。 */
-export type LoadMode = 'reset' | 'append'
+/** 分页器模式的默认每页条数，与全站 DtPagination 缺省档对齐。 */
+export const DEFAULT_PAGED_SIZE = 20
+
+/** 列表加载策略：追加加载（选择器弹窗）或页码翻页（素材库主表）。 */
+export type PaginationMode = 'append' | 'page'
+
+/** 重来一次、接着往下取、或翻到指定页。 */
+export type LoadMode = 'reset' | 'append' | 'page'
 
 /** 列表取数失败与恢复读取的方式。 */
 export interface AssetListFailure {
   mode: LoadMode
   message: string
+  page?: number | undefined
 }
 
 /** 几个 ref 收成一包，好让加载那一段搬到模块层去写。 */
@@ -38,6 +45,11 @@ export interface LibraryState {
   hasMore: Ref<boolean>
   /** 已从服务端取到的条数。⚠ 不用 `assets.length`：本地的上传与删除会改它。 */
   loaded: Ref<number>
+  /** 当前页码（1 起），仅分页模式有意义。 */
+  page: Ref<number>
+  /** 每页条数，仅分页模式可切换。 */
+  size: Ref<number>
+  paginationMode: PaginationMode
 }
 
 /**
@@ -87,37 +99,82 @@ function appended(
   return [...current, ...rows.filter((item) => !seen.has(item.id))]
 }
 
+/** 计算本次分页请求的页码、limit 和 offset。 */
+function resolveRequestRange(
+  state: LibraryState,
+  mode: LoadMode,
+  targetPage?: number,
+): { nextPage: number; limit: number; offset: number } {
+  if (state.paginationMode === 'page') {
+    const nextPage =
+      mode === 'reset'
+        ? 1
+        : Math.max(1, Math.trunc(targetPage ?? state.page.value))
+    const pageSize = state.size.value
+    // 多取 1 条精确判断是否有下一页，避免总数恰好是每页条数整数倍时出现空下一页
+    return {
+      nextPage,
+      limit: pageSize + 1,
+      offset: (nextPage - 1) * pageSize,
+    }
+  }
+  return {
+    nextPage: 1,
+    limit: PAGE_SIZE,
+    offset: mode === 'append' ? state.loaded.value : 0,
+  }
+}
+
+/** 将请求结果写回列表状态。 */
+function applyLoadedRows(
+  state: LibraryState,
+  mode: LoadMode,
+  range: { nextPage: number; offset: number },
+  rows: readonly Asset[],
+): void {
+  if (state.paginationMode === 'page') {
+    const pageSize = state.size.value
+    const hasNext = rows.length > pageSize
+    const slice = hasNext ? rows.slice(0, pageSize) : rows
+    state.assets.value = slice
+    state.page.value = range.nextPage
+    state.loaded.value = range.offset + slice.length
+    state.hasMore.value = hasNext
+    return
+  }
+  state.assets.value =
+    mode === 'append' ? appended(state.assets.value, rows) : rows
+  state.loaded.value = range.offset + rows.length
+  state.hasMore.value = rows.length === PAGE_SIZE
+}
+
 /**
  * 造一个带竞态防护的加载器：每次领一个号，只有最后一次的结果算数。
  * @param state 素材库状态
  */
 export function createLoader(
   state: LibraryState,
-): (kind: AssetKind, mode: LoadMode) => Promise<void> {
+): (kind: AssetKind, mode: LoadMode, targetPage?: number) => Promise<void> {
   const raced = useRacedFetch()
-  return async (kind, mode) => {
+  return async (kind, mode, targetPage) => {
     state.activeKind.value = kind
     state.isLoading.value = true
     state.listFailure.value = null
     state.error.value = ''
-    const offset = mode === 'append' ? state.loaded.value : 0
+    const range = resolveRequestRange(state, mode, targetPage)
     const q = state.keyword.value
     await raced.run(
       async (signal) => {
         await ensureKinds(state, signal)
         if (signal.aborted) return []
-        return listAssets(kind, { limit: PAGE_SIZE, offset, q })
+        return listAssets(kind, { limit: range.limit, offset: range.offset, q })
       },
       {
-        ok: (rows) => {
-          state.assets.value =
-            mode === 'append' ? appended(state.assets.value, rows) : rows
-          state.loaded.value = offset + rows.length
-          state.hasMore.value = rows.length === PAGE_SIZE
-        },
+        ok: (rows) => applyLoadedRows(state, mode, range, rows),
         fail: (caught) => {
           state.listFailure.value = {
             mode,
+            ...(mode === 'page' ? { page: range.nextPage } : {}),
             message: messageOf(caught, '素材列表加载失败'),
           }
         },

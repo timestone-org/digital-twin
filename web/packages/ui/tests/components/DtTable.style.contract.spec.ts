@@ -54,6 +54,12 @@ describe('DtTable 单行显示', () => {
     )
     expect(ruleBody('.dt-table__scroll')).toContain('overflow-x: auto')
   })
+
+  it('表格标题带独立内边距与底部分隔线，嵌进卡片外框不贴边', () => {
+    const caption = ruleBody('.dt-table__caption')
+    expect(caption).toContain('padding: 8px 12px')
+    expect(caption).toContain('border-bottom: 1px solid var(--border-subtle)')
+  })
 })
 
 describe('DtTable 贴边单元格底色', () => {

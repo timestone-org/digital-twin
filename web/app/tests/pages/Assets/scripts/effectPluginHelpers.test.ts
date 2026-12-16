@@ -495,7 +495,7 @@ describe('useEffectPluginCatalog', () => {
     apiMocks.listEffectPlugins.mockResolvedValue({
       items: [sample],
       page: 1,
-      size: 100,
+      size: 20,
       total: 1,
       esmEnabled: false,
     })
@@ -514,7 +514,7 @@ describe('useEffectPluginCatalog', () => {
         runtime: 'shader',
         source: 'uploaded',
         page: 1,
-        size: 100,
+        size: 20,
       },
       expect.any(AbortSignal),
     )
@@ -523,6 +523,19 @@ describe('useEffectPluginCatalog', () => {
     expect(state.esmEnabled.value).toBe(false)
     expect(state.loading.value).toBe(false)
     expect(state.error.value).toBe('')
+
+    await state.goToPage(2)
+    expect(apiMocks.listEffectPlugins).toHaveBeenLastCalledWith(
+      expect.objectContaining({ page: 2, size: 20 }),
+      expect.any(AbortSignal),
+    )
+
+    await state.setSize(50)
+    expect(state.page.value).toBe(1)
+    expect(apiMocks.listEffectPlugins).toHaveBeenLastCalledWith(
+      expect.objectContaining({ page: 1, size: 50 }),
+      expect.any(AbortSignal),
+    )
 
     state.clearFilters()
     await flushPromises()
@@ -537,7 +550,7 @@ describe('useEffectPluginCatalog', () => {
         runtime: undefined,
         source: undefined,
         page: 1,
-        size: 100,
+        size: 50,
       },
       expect.any(AbortSignal),
     )

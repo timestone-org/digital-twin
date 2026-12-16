@@ -108,7 +108,12 @@ onBeforeUnmount(() => {
       :rows="rows"
       :loading="loading && rows.length === 0"
       :error="rows.length === 0 ? error : null"
-      :layout="{ minWidth: '40rem', cardColumns: 3, cardMinWidth: '18rem' }"
+      :layout="{
+        fixedLayout: true,
+        minWidth: '40rem',
+        cardColumns: 3,
+        cardMinWidth: '18rem',
+      }"
       :empty="{
         title: '当前没有上位机连接',
         hint: '上位机连接成功后，将在此显示会话信息。',

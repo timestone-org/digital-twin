@@ -8,10 +8,10 @@ import type {
   RuntimeParamItem,
 } from '@dt/contracts'
 import {
-  DtButton,
   DtCard,
   DtDataView,
   DtIcon,
+  DtIconButton,
   DtInput,
   DtSwitch,
   DtTag,
@@ -192,17 +192,14 @@ const emptyState = computed<DtDataViewEmpty>(() => {
       </template>
 
       <template #cell-actions="{ row }">
-        <DtButton
+        <DtIconButton
           v-if="canEdit"
-          variant="ghost"
-          intent="neutral"
-          size="sm"
+          intent="primary"
           icon="pencil"
-          :aria-label="'编辑' + row.label"
+          :label="'编辑' + row.label"
+          tooltip="编辑参数"
           @click="emit('edit', row.key)"
-        >
-          编辑
-        </DtButton>
+        />
       </template>
 
       <template #card="{ row }">

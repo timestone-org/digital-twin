@@ -46,7 +46,12 @@ function toggle(key: string): void {
     :rows="props.rows"
     :loading="false"
     :error="null"
-    :layout="{ toggle: false, minWidth: '60rem', fill: false }"
+    :layout="{
+      toggle: false,
+      minWidth: '60rem',
+      fill: false,
+      fixedLayout: true,
+    }"
     :empty="{ title: '没有配置服务组合' }"
   >
     <template #cell-set="{ row }">

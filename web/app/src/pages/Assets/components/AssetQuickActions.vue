@@ -8,7 +8,7 @@ const emit = defineEmits<{ copy: []; download: [] }>()
 <template>
   <DtIconButton
     variant="ghost"
-    intent="neutral"
+    intent="primary"
     size="sm"
     icon="copy"
     label="复制引用"
@@ -16,7 +16,7 @@ const emit = defineEmits<{ copy: []; download: [] }>()
   />
   <DtIconButton
     variant="ghost"
-    intent="neutral"
+    intent="primary"
     size="sm"
     icon="download"
     label="下载原件"

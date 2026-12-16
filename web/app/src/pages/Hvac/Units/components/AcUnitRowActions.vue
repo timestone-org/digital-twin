@@ -9,7 +9,7 @@
 import { RouterLink } from 'vue-router'
 import type { AcUnit } from '@dt/contracts'
 import { PERMISSION_CODES } from '@dt/contracts'
-import { DtButton, DtIcon } from '@dt/ui'
+import { DtIcon, DtIconButton } from '@dt/ui'
 
 import PermGuard from '@/components/PermGuard.vue'
 
@@ -33,7 +33,7 @@ defineOptions({ inheritAttrs: false })
          复制链接都该照常可用，换成按钮就把这些全丢了。 -->
       <RouterLink
         :to="`/hvac/ac-units/${props.unit.id}/data`"
-        class="inline-flex h-8 w-8 items-center justify-center rounded-md text-text-secondary transition-colors hover:bg-accent-primary/10 hover:text-text-primary"
+        class="inline-flex h-8 w-8 items-center justify-center rounded-md text-accent-on-surface transition-colors hover:bg-accent-primary/10"
         aria-label="查看数据"
         title="查看数据"
       >
@@ -42,31 +42,22 @@ defineOptions({ inheritAttrs: false })
     </PermGuard>
 
     <PermGuard :codes="[PERMISSION_CODES.acManage]">
-      <DtButton
-        variant="ghost"
-        intent="neutral"
-        size="sm"
+      <DtIconButton
+        intent="primary"
         icon="pencil"
-        aria-label="编辑空调"
-        title="编辑空调"
+        label="编辑空调"
         @click="emit('edit', props.unit)"
       />
-      <DtButton
-        variant="ghost"
-        intent="neutral"
-        size="sm"
+      <DtIconButton
+        intent="primary"
         icon="settings"
-        aria-label="数据与达标"
-        title="数据与达标"
+        label="数据与达标"
         @click="emit('configure', props.unit)"
       />
-      <DtButton
-        variant="ghost"
+      <DtIconButton
         intent="danger"
-        size="sm"
         icon="trash"
-        aria-label="删除空调"
-        title="删除空调"
+        label="删除空调"
         @click="emit('remove', props.unit)"
       />
     </PermGuard>

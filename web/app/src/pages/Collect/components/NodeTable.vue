@@ -313,8 +313,8 @@ watch(list.items, (rows) => {
         </template>
 
         <template #cell-code="{ row }">
-          <DtTag mono size="sm" class="max-w-full truncate">
-            {{ row.code }}
+          <DtTag mono size="sm" class="max-w-full" :title="row.code">
+            <span class="min-w-0 truncate leading-normal">{{ row.code }}</span>
           </DtTag>
         </template>
 
@@ -374,19 +374,16 @@ watch(list.items, (rows) => {
               />
             </PermGuard>
             <PermGuard :codes="[PERMISSION_CODES.collectManage]">
-              <DtButton
-                variant="ghost"
-                size="sm"
+              <DtIconButton
                 icon="settings-2"
-                aria-label="点位设置（记录历史 / 归档死区 / 心跳 / 保留期）"
+                intent="primary"
+                label="点位设置（记录历史 / 归档死区 / 心跳 / 保留期）"
                 @click="editing.openEdit(row)"
               />
-              <DtButton
-                variant="ghost"
-                size="sm"
+              <DtIconButton
                 icon="trash"
                 intent="danger"
-                aria-label="删除点位"
+                label="删除点位"
                 @click="removal.ask(row)"
               />
             </PermGuard>
@@ -461,39 +458,3 @@ watch(list.items, (rows) => {
     />
   </DtCard>
 </template>
-
-<style scoped lang="scss">
-// 操作列贴右：寻址串吃满剩余宽度后表格比窄屏容器宽，不贴右就得横滚到底才找得到写值与删除。
-// ⚠ --surface-panel 是半透明的，贴住的格子必须垫一层 --surface-base，否则底下滚过的列会透出来
-.node-table :deep(.dt-table th:last-child),
-.node-table :deep(.dt-table td:last-child) {
-  position: sticky;
-  right: 0;
-  z-index: 1;
-  background:
-    linear-gradient(var(--surface-panel), var(--surface-panel)),
-    var(--surface-base);
-  box-shadow: inset 1px 0 0 var(--border-subtle);
-}
-
-.node-table :deep(.dt-table th) {
-  z-index: 2;
-}
-
-.node-table :deep(.dt-table th:last-child) {
-  z-index: 3;
-  box-shadow:
-    inset 1px 0 0 var(--border-subtle),
-    inset 0 -1px 0 var(--border-subtle);
-}
-
-.node-table :deep(.dt-table tbody tr:hover td:last-child) {
-  background:
-    linear-gradient(
-      rgba(var(--accent-primary-rgb), 0.04),
-      rgba(var(--accent-primary-rgb), 0.04)
-    ),
-    linear-gradient(var(--surface-panel), var(--surface-panel)),
-    var(--surface-base);
-}
-</style>

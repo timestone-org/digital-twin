@@ -108,6 +108,13 @@ function whyOf(row: ModelingRunSummary): string {
     @retry="$emit('retry')"
   >
     <template #toolbar><slot name="toolbar" /></template>
+    <template #summary>
+      {{
+        props.pagination
+          ? `共 ${props.pagination.total} 条记录 · 本页 ${props.rows.length} 条`
+          : `本页 ${props.rows.length} 条记录`
+      }}
+    </template>
     <template v-if="$slots['pagination']" #pagination
       ><slot name="pagination"
     /></template>
@@ -169,7 +176,8 @@ function whyOf(row: ModelingRunSummary): string {
 <style scoped lang="scss">
 .dt-ml-runs {
   &__link {
-    color: var(--accent-primary);
+    color: var(--accent-on-surface);
+    font-weight: 500;
     text-decoration: none;
 
     &:hover {

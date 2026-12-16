@@ -8,7 +8,7 @@
 import { computed } from 'vue'
 import type { UserListItem } from '@dt/contracts'
 import { PERMISSION_CODES } from '@dt/contracts'
-import { DtButton } from '@dt/ui'
+import { DtIconButton } from '@dt/ui'
 
 import PermGuard from '@/components/PermGuard.vue'
 import { useAuthStore } from '@/stores/auth'
@@ -45,65 +45,47 @@ const isSelf = computed(() => auth.user?.id === props.user.id)
       <!-- ⚠ 无权限时按钮**不存在于 DOM**，不是禁用：禁用态等于告诉人
          「这里有个你够不着的东西」。真正的拦截在后端。 -->
       <PermGuard :codes="[PERMISSION_CODES.userManage]">
-        <DtButton
-          variant="ghost"
-          intent="neutral"
-          size="sm"
+        <DtIconButton
+          intent="primary"
           icon="pencil"
-          aria-label="编辑资料"
-          title="编辑资料"
+          label="编辑资料"
           @click="emit('edit', props.user)"
         />
-        <DtButton
+        <DtIconButton
           v-if="!isSelf"
-          variant="ghost"
-          intent="neutral"
-          size="sm"
+          intent="primary"
           :icon="props.user.is_active ? 'toggle-right' : 'toggle-left'"
-          :aria-label="props.user.is_active ? '停用' : '启用'"
-          :title="props.user.is_active ? '停用' : '启用'"
+          :label="props.user.is_active ? '停用' : '启用'"
           @click="emit('toggle-active', props.user)"
         />
-        <DtButton
-          variant="ghost"
-          intent="neutral"
-          size="sm"
+        <DtIconButton
+          intent="primary"
           icon="key-round"
-          aria-label="重置密码"
-          title="重置密码"
+          label="重置密码"
           @click="emit('reset-password', props.user)"
         />
       </PermGuard>
       <PermGuard :codes="[PERMISSION_CODES.userGrant]">
-        <DtButton
+        <DtIconButton
           v-if="!isSelf"
-          variant="ghost"
-          intent="neutral"
-          size="sm"
+          intent="primary"
           icon="shield-check"
-          aria-label="改派角色"
-          title="改派角色"
+          label="改派角色"
           @click="emit('assign-role', props.user)"
         />
-        <DtButton
-          variant="ghost"
-          intent="neutral"
-          size="sm"
+        <DtIconButton
+          intent="primary"
           icon="list-checks"
-          aria-label="设置直权"
-          title="设置直权"
+          label="设置直权"
           @click="emit('set-permissions', props.user)"
         />
       </PermGuard>
       <PermGuard :codes="[PERMISSION_CODES.userDelete]">
-        <DtButton
+        <DtIconButton
           v-if="!isSelf"
-          variant="ghost"
           intent="danger"
-          size="sm"
           icon="trash"
-          aria-label="删除"
-          title="删除"
+          label="删除"
           @click="emit('remove', props.user)"
         />
       </PermGuard>

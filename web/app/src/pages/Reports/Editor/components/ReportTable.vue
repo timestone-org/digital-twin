@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /** @fileoverview 台账表格试算的完整可见行。 */
 import { computed } from 'vue'
-import { DtTable } from '@dt/ui'
+import { DtCard, DtTable } from '@dt/ui'
 import type { ReportSchemas } from '@dt/contracts'
 const props = defineProps<{ node: ReportSchemas['NodeValue'] }>()
 const columns = computed(() =>
@@ -23,13 +23,15 @@ const rows = computed(() =>
 )
 </script>
 <template>
-  <DtTable :columns="columns" :rows="rows" min-width="20rem">
-    <template
-      v-for="column in columns"
-      :key="column.key"
-      #[`cell-${column.key}`]="{ row }"
-    >
-      {{ row.values[column.key] }}
-    </template>
-  </DtTable>
+  <DtCard padding="none" class="overflow-hidden">
+    <DtTable :columns="columns" :rows="rows" min-width="20rem">
+      <template
+        v-for="column in columns"
+        :key="column.key"
+        #[`cell-${column.key}`]="{ row }"
+      >
+        {{ row.values[column.key] }}
+      </template>
+    </DtTable>
+  </DtCard>
 </template>

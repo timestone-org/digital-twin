@@ -44,14 +44,26 @@ const toast = useToast()
 const confirm = useConfirm()
 
 const CREDENTIAL_COLUMNS: readonly DtDataColumn[] = [
-  { key: 'username', label: '用户名' },
-  { key: 'actions', label: '操作', align: 'right', width: '6rem' },
+  { key: 'username', label: '用户名', card: 'title' },
+  {
+    key: 'actions',
+    label: '操作',
+    align: 'right',
+    width: '6rem',
+    card: 'actions',
+  },
 ]
 
 const CERTIFICATE_COLUMNS: readonly DtDataColumn[] = [
-  { key: 'subject', label: '主体' },
+  { key: 'subject', label: '主体', width: '14rem', card: 'title' },
   { key: 'fingerprint', label: '指纹' },
-  { key: 'actions', label: '操作', align: 'right', width: '6rem' },
+  {
+    key: 'actions',
+    label: '操作',
+    align: 'right',
+    width: '6rem',
+    card: 'actions',
+  },
 ]
 
 const credentials = ref<OpcuaCredential[]>([])
@@ -182,7 +194,12 @@ onMounted(() => {
         v-model:view="tableOnly"
         :columns="CREDENTIAL_COLUMNS"
         :rows="credentials"
-        :layout="{ toggle: false, fill: false, minWidth: '24rem' }"
+        :layout="{
+          toggle: false,
+          fill: false,
+          fixedLayout: true,
+          minWidth: '24rem',
+        }"
         :empty="{
           title: '暂无接入凭据',
           hint: '上位机使用用户名和口令连接时需配置凭据。',
@@ -225,7 +242,12 @@ onMounted(() => {
         v-model:view="tableOnly"
         :columns="CERTIFICATE_COLUMNS"
         :rows="certificates"
-        :layout="{ toggle: false, fill: false, minWidth: '32rem' }"
+        :layout="{
+          toggle: false,
+          fill: false,
+          fixedLayout: true,
+          minWidth: '32rem',
+        }"
         :empty="{
           title: '白名单为空',
           hint: '仅信任列表中的客户端证书可用于建立会话。',

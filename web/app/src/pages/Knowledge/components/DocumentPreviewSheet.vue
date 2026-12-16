@@ -20,7 +20,7 @@ import { computed, onUnmounted, ref, watch } from 'vue'
 import readXlsxFile from 'read-excel-file/browser'
 import type { Row, Sheet } from 'read-excel-file/browser'
 import type { DtTableColumn } from '@dt/contracts'
-import { DtSegmented, DtSpinner, DtTable } from '@dt/ui'
+import { DtCard, DtSegmented, DtSpinner, DtTable } from '@dt/ui'
 
 const props = defineProps<{ blob: Blob }>()
 
@@ -132,22 +132,23 @@ onUnmounted(() => {
       aria-label="工作表"
       :options="tabs"
     />
-    <DtTable
+    <DtCard
       v-if="current !== null && head.length > 0"
-      :columns="columns"
-      :rows="rows"
-      min-width="0"
+      padding="none"
+      class="doc-sheet__table"
     >
-      <!-- ⚠ 插槽名拼错不报错、只会把每一格渲染成一个占位符（DtTable 的默认
-           插槽内容）。这里的名字是按列 key 拼出来的，与上面 `columns` 同源 -->
-      <template
-        v-for="column in columns"
-        #[`cell-${column.key}`]="{ row }"
-        :key="column.key"
-      >
-        {{ row[column.key] ?? '' }}
-      </template>
-    </DtTable>
+      <DtTable :columns="columns" :rows="rows" min-width="0">
+        <!-- ⚠ 插槽名拼错不报错、只会把每一格渲染成一个占位符（DtTable 的默认
+             插槽内容）。这里的名字是按列 key 拼出来的，与上面 `columns` 同源 -->
+        <template
+          v-for="column in columns"
+          #[`cell-${column.key}`]="{ row }"
+          :key="column.key"
+        >
+          {{ row[column.key] ?? '' }}
+        </template>
+      </DtTable>
+    </DtCard>
     <p v-else-if="current !== null && !isLoading" class="doc-sheet__note">
       当前工作表暂无数据。
     </p>
@@ -172,6 +173,11 @@ onUnmounted(() => {
     z-index: 1;
     padding: 8px 12px;
     background: var(--surface-panel);
+  }
+
+  &__table {
+    margin: 0 12px;
+    overflow: hidden;
   }
 
   &__note {

@@ -8,6 +8,7 @@ import {
   DtIconButton,
   DtInput,
   DtNotice,
+  DtPagination,
   DtSegmented,
   DtTag,
 } from '@dt/ui'
@@ -155,7 +156,8 @@ const uploadOpen = ref(false)
           <span class="text-xs text-text-secondary" role="status">
             <template v-if="library.isLoading.value">正在加载素材</template>
             <template v-else-if="library.listFailure.value?.mode !== 'reset'">
-              已加载 {{ library.assets.value.length }} 项
+              第 {{ library.page.value }} 页 · 本页
+              {{ library.assets.value.length }} 项
             </template>
           </span>
         </template>
@@ -176,18 +178,17 @@ const uploadOpen = ref(false)
         <template #cell-name="{ row }">
           <DtButton
             variant="ghost"
-            intent="neutral"
             size="sm"
-            class="max-w-full justify-start! px-0! text-text-primary!"
+            class="max-w-full justify-start! px-0!"
             :title="row.name"
             @click="page.openDetail(row)"
           >
-            {{ row.name }}
+            <span class="block truncate">{{ row.name }}</span>
           </DtButton>
         </template>
 
         <template #cell-format="{ row }">
-          <DtTag mono>{{ assetFormat(row) }}</DtTag>
+          <DtTag mono size="sm">{{ assetFormat(row) }}</DtTag>
         </template>
 
         <template #cell-size="{ row }">{{
@@ -210,7 +211,7 @@ const uploadOpen = ref(false)
               icon="eye"
               label="预览"
               variant="ghost"
-              intent="neutral"
+              intent="primary"
               size="sm"
               @click="page.openDetail(row)"
             />
@@ -223,7 +224,7 @@ const uploadOpen = ref(false)
 
         <template #pagination>
           <DtNotice
-            v-if="library.listFailure.value?.mode === 'append'"
+            v-if="library.listFailure.value?.mode === 'page'"
             intent="danger"
           >
             {{ library.listFailure.value.message }}
@@ -236,21 +237,19 @@ const uploadOpen = ref(false)
               重试
             </DtButton>
           </DtNotice>
-          <div
-            v-else-if="
-              library.hasMore.value && library.listFailure.value === null
-            "
-            class="flex shrink-0 justify-center"
-          >
-            <DtButton
-              variant="outline"
-              size="sm"
-              :loading="library.isLoading.value"
-              @click="library.loadMore()"
-            >
-              加载更多
-            </DtButton>
-          </div>
+          <DtPagination
+            class="dt-data-view__pager shrink-0"
+            :page="library.page.value"
+            :size="library.size.value"
+            :cursor="{
+              count: library.assets.value.length,
+              hasNext: library.hasMore.value,
+            }"
+            :disabled="library.isLoading.value"
+            aria-label="素材分页"
+            @update:page="(next) => void library.goToPage(next)"
+            @update:size="(next) => void library.setSize(next)"
+          />
         </template>
       </DtDataView>
     </div>

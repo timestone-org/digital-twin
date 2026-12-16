@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /** @fileoverview 固定基准、比较评估指标与恢复基准草稿。 */
 import type { DtSelectOption, DtTableColumn } from '@dt/contracts'
-import { DtButton, DtNotice, DtSelect, DtTable } from '@dt/ui'
+import { DtButton, DtCard, DtNotice, DtSelect, DtTable } from '@dt/ui'
 import { computed, ref, useId } from 'vue'
 
 import type { WorkflowCopilotOptimizationView } from '../scripts/workflowCopilotView'
@@ -123,16 +123,13 @@ const hasDetails = computed(() =>
           <strong>{{ view.comparison.title }}</strong>
           {{ view.comparison.detail }}
         </DtNotice>
-        <DtTable
-          v-if="metrics.length"
-          :columns="columns"
-          :rows="metrics"
-          min-width="0"
-        >
-          <template #cell-label="{ row }">{{ row.label }}</template>
-          <template #cell-baseline="{ row }">{{ row.baseline }}</template>
-          <template #cell-candidate="{ row }">{{ row.candidate }}</template>
-        </DtTable>
+        <DtCard v-if="metrics.length" padding="none" class="overflow-hidden">
+          <DtTable :columns="columns" :rows="metrics" min-width="0">
+            <template #cell-label="{ row }">{{ row.label }}</template>
+            <template #cell-baseline="{ row }">{{ row.baseline }}</template>
+            <template #cell-candidate="{ row }">{{ row.candidate }}</template>
+          </DtTable>
+        </DtCard>
         <DtButton
           v-if="view.canRestoreBaseline && !view.isRunning"
           size="xs"

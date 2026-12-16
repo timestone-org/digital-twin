@@ -21,13 +21,13 @@ import { reloadModelingPage } from '../scripts/reloadModelingPage'
 
 const columns: readonly DtDataColumn[] = [
   { key: 'name', label: '模型名称', card: 'title' },
-  { key: 'code', label: '编码', card: 'meta' },
+  { key: 'code', label: '编码', width: '10.5rem', card: 'meta' },
   { key: 'template_name', label: '来源工作流' },
   { key: 'task', label: '模型类型', width: '5.5rem' },
   { key: 'revision', label: '配置版本', width: '5.5rem' },
   { key: 'status', label: '最近训练', width: '6.5rem' },
   { key: 'archive', label: '归档状态', width: '5.5rem' },
-  { key: 'updated_at', label: '最近配置', width: '7rem' },
+  { key: 'updated_at', label: '最近配置', width: '10.5rem' },
   {
     key: 'actions',
     label: '操作',
@@ -160,7 +160,7 @@ onMounted(() => void list.reload())
         :empty="emptyState"
         :layout="{
           fixedLayout: true,
-          minWidth: '63.5rem',
+          minWidth: '75rem',
           cardColumns: 3,
           cardMinWidth: '22rem',
         }"
@@ -203,9 +203,14 @@ onMounted(() => void list.reload())
           </form>
         </template>
 
+        <template #summary>
+          共 {{ list.total.value }} 个模型 · 本页
+          {{ list.items.value.length }} 个
+        </template>
+
         <template #cell-name="{ row }">
           <RouterLink
-            class="line-clamp-2 text-accent-on-surface hover:underline"
+            class="block truncate font-medium text-accent-on-surface hover:underline"
             :title="row.name"
             :to="`/modeling/instances/${row.id}`"
           >
@@ -214,13 +219,13 @@ onMounted(() => void list.reload())
         </template>
 
         <template #cell-code="{ row }">
-          <span class="block truncate font-mono text-xs" :title="row.code">{{
-            row.code
-          }}</span>
+          <DtTag mono size="sm" class="max-w-full" :title="row.code">
+            <span class="min-w-0 truncate leading-normal">{{ row.code }}</span>
+          </DtTag>
         </template>
         <template #cell-template_name="{ row }">
           <span
-            class="line-clamp-2"
+            class="block truncate"
             :title="`${row.template_name} · v${row.template_version}`"
             >{{ row.template_name }} · v{{ row.template_version }}</span
           >

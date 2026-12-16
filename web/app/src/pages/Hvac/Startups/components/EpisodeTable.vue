@@ -110,6 +110,7 @@ const emit = defineEmits<{
         <div class="flex items-center justify-end gap-1 whitespace-nowrap">
           <DtIconButton
             icon="chart-line"
+            intent="primary"
             label="曲线"
             tooltip="查看开机曲线"
             @click="emit('inspect', row)"
@@ -118,6 +119,7 @@ const emit = defineEmits<{
             <DtIconButton
               v-if="row.isExcluded"
               icon="undo"
+              intent="primary"
               label="撤销排除"
               tooltip="撤销排除，允许本次事件参与训练"
               @click="emit('restore', row)"

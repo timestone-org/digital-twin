@@ -25,7 +25,7 @@ const COLUMNS: readonly DtDataColumn[] = [
   { key: 'formula', label: '列公式' },
   {
     key: 'actions',
-    label: '',
+    label: '操作',
     align: 'right',
     width: '6rem',
     card: 'actions',
@@ -105,7 +105,7 @@ const emit = defineEmits<{
           <!-- 链接本身画成按钮样，不在 <a> 里再套 <button>：交互元素嵌套、Tab 要停两次 -->
           <RouterLink
             :to="`/datasets/${row.table_id}`"
-            class="inline-flex h-7 items-center rounded-md px-2 text-xs text-text-secondary transition-colors hover:bg-accent-primary/10 hover:text-text-primary"
+            class="inline-flex h-7 items-center rounded-md px-2 text-xs font-medium text-accent-on-surface transition-colors hover:bg-accent-primary/10 hover:underline"
           >
             去台账
           </RouterLink>

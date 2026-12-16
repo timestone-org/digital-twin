@@ -13,7 +13,14 @@
 import { onMounted, ref } from 'vue'
 import type { ApiKey, DtDataColumn } from '@dt/contracts'
 import { PERMISSION_CODES } from '@dt/contracts'
-import { DtButton, DtDataView, DtSwitch, useConfirm, useToast } from '@dt/ui'
+import {
+  DtButton,
+  DtDataView,
+  DtIconButton,
+  DtSwitch,
+  useConfirm,
+  useToast,
+} from '@dt/ui'
 
 import * as admin from '@/api/admin'
 import * as apiKeys from '@/api/apiKeys'
@@ -175,14 +182,11 @@ onMounted(() => void list.reload())
 
         <template #cell-actions="{ row }">
           <PermGuard :codes="[PERMISSION_CODES.userManage]">
-            <DtButton
+            <DtIconButton
               v-if="row.revoked_at === null"
-              variant="ghost"
               intent="danger"
-              size="sm"
               icon="lock"
-              aria-label="吊销"
-              title="吊销"
+              label="吊销"
               @click="revoke(row)"
             />
           </PermGuard>

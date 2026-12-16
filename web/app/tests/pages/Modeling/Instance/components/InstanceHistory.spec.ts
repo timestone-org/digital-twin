@@ -72,3 +72,43 @@ it('运行记录上带着已发布版本时不再给发布', () => {
 it('还没发布的成功运行照常给发布', () => {
   expect(publishButtons([run({ published_version_id: null })])).toHaveLength(1)
 })
+
+it('训练记录与模型版本均采用定宽圆角卡片表与贴右操作列', () => {
+  const wrapper = mount(InstanceHistory, {
+    props: {
+      id: 'i1',
+      runs: [run({ published_version_id: null })],
+      versions: [
+        {
+          id: 'v1',
+          pipeline_id: 'i1',
+          run_id: 'r1',
+          version: 1,
+          name: '能耗模型',
+          algo: 'ridge',
+          task: 'regression',
+          is_servable: true,
+          serving_channel: 'json',
+          unservable_reason: null,
+          feature_keys: ['x'],
+          target_key: 'y',
+          created_by_name: null,
+          created_at: STAMP,
+        },
+      ],
+      totals: { runs: 1, versions: 1 },
+      busy: false,
+    },
+  })
+  const tables = wrapper.findAll('table.dt-table')
+  expect(tables).toHaveLength(2)
+  for (const table of tables) {
+    expect(table.classes()).toContain('is-fixed')
+    expect(table.findAll('thead th').at(-1)?.classes()).toContain(
+      'is-sticky-end',
+    )
+  }
+  expect(wrapper.findAll('.dt-data-view.is-fill')).toHaveLength(0)
+  expect(wrapper.findAll('.dt-data-view__panel.dt-card')).toHaveLength(2)
+  wrapper.unmount()
+})

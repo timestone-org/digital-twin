@@ -371,8 +371,9 @@ function cellOf(row: MatrixRow, key: string): CellView {
   &__board {
     width: fit-content;
     max-width: 100%;
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--radius-sm);
+    overflow: hidden;
+    border: 1px solid var(--card-border);
+    border-radius: var(--card-radius);
     background: var(--surface-base);
   }
 
