@@ -361,7 +361,7 @@ watch(
 
     <template #footer>
       <DtButton
-        variant="outline"
+        variant="ghost"
         intent="neutral"
         @click="emit('update:modelValue', false)"
       >
