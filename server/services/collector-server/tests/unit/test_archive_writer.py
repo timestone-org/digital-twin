@@ -4,12 +4,13 @@
 之后的历史全部堵死（COLLECT_DESIGN.md §4.3 ⑦）。
 """
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
 import pytest
+from sqlalchemy.exc import DataError, OperationalError, StatementError
 
 from collector_server.apps.collect.archive.writer import (
     MAX_ROUNDS_PER_FLUSH,
@@ -245,3 +246,137 @@ async def test_the_stream_is_drained_when_the_writer_stops(
     archive_stream.load(SOURCE_ID, [payload()])
     await writer.stop()
     assert writer.written == 1
+
+
+class _PoisonRejectingStore:
+    """对含毒丸行的批次或单行抛指定不可恢复错误，其余行正常落库。"""
+
+    def __init__(
+        self,
+        poison_code: str,
+        error: Exception,
+        *,
+        transient_on_code: str | None = None,
+    ) -> None:
+        self.poison_code = poison_code
+        self.error = error
+        self.transient_on_code = transient_on_code
+        self.rows: list[Mapping[str, Any]] = []
+        self.calls = 0
+
+    async def store(self, rows: Sequence[Mapping[str, Any]]) -> int:
+        self.calls += 1
+        if any(row["point_code"] == self.poison_code for row in rows):
+            raise self.error
+        if self.transient_on_code is not None and any(
+            row["point_code"] == self.transient_on_code for row in rows
+        ):
+            raise DependencyUnavailable("数据库瞬时不可用")
+        self.rows.extend(rows)
+        return len(rows)
+
+
+class _SqlStateError(Exception):
+    def __init__(self, sqlstate: str) -> None:
+        super().__init__(f"pg error {sqlstate}")
+        self.sqlstate = sqlstate
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        UnicodeEncodeError("utf-8", "\ud800", 0, 1, "surrogates not allowed"),
+        DataError("INSERT", {}, ValueError("invalid byte sequence")),
+        StatementError(
+            "bind failed",
+            "INSERT",
+            {},
+            UnicodeEncodeError("utf-8", "\ud800", 0, 1, "surrogate"),
+        ),
+        StatementError("data error", "INSERT", {}, _SqlStateError("22021")),
+    ],
+    ids=["unicode-encode", "sa-data-error", "sa-stmt-unicode", "pg-22021"],
+)
+async def test_unrecoverable_row_error_isolates_poison_and_advances_stream(
+    archive_stream: Any, error: Exception
+) -> None:
+    entry_id = archive_stream.load(
+        SOURCE_ID,
+        [
+            payload(point_code="good_1", ts_ms=TS_MS),
+            payload(point_code="poison", value="bad\ud800", ts_ms=TS_MS + 1),
+            payload(point_code="good_2", ts_ms=TS_MS + 2),
+        ],
+    )
+    store = _PoisonRejectingStore("poison", error)
+    writer = make_writer(archive_stream, store)
+    written = await writer.flush_once()
+    assert written == 2
+    assert (writer.written, writer.dropped) == (2, 1)
+    assert [row["point_code"] for row in store.rows] == ["good_1", "good_2"]
+    assert archive_stream.deleted == [(stream_key(SOURCE_ID), (entry_id,))]
+
+
+async def test_single_poison_row_is_dropped_without_retrying_forever(
+    archive_stream: Any,
+) -> None:
+    entry_id = archive_stream.load(
+        SOURCE_ID,
+        [payload(point_code="poison", value="bad\ud800")],
+    )
+    store = _PoisonRejectingStore(
+        "poison",
+        UnicodeEncodeError("utf-8", "\ud800", 0, 1, "surrogates not allowed"),
+    )
+    writer = make_writer(archive_stream, store)
+    assert await writer.flush_once() == 0
+    assert store.calls == 1
+    assert (writer.written, writer.dropped) == (0, 1)
+    assert archive_stream.deleted == [(stream_key(SOURCE_ID), (entry_id,))]
+
+
+async def test_transient_error_during_isolation_keeps_entries_for_retry(
+    archive_stream: Any,
+) -> None:
+    archive_stream.load(
+        SOURCE_ID,
+        [
+            payload(point_code="good_1", ts_ms=TS_MS),
+            payload(point_code="poison", ts_ms=TS_MS + 1),
+            payload(point_code="flaky", ts_ms=TS_MS + 2),
+        ],
+    )
+    store = _PoisonRejectingStore(
+        "poison",
+        DataError("INSERT", {}, ValueError("bad encoding")),
+        transient_on_code="flaky",
+    )
+    writer = make_writer(archive_stream, store)
+    await writer.flush_once()
+    # 隔离途中遇瞬时故障不得 XDEL，留待下一轮重投（主键去重挡掉 good_1）
+    assert archive_stream.deleted == []
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        OperationalError("INSERT", {}, OSError("connection reset")),
+        TimeoutError("db timeout"),
+        DataError(
+            "INSERT",
+            {},
+            ValueError("disconnected"),
+            connection_invalidated=True,
+        ),
+    ],
+    ids=["operational", "timeout", "invalidated-connection"],
+)
+async def test_transient_db_errors_never_isolate_or_delete_entries(
+    archive_stream: Any, history_store: Any, error: Exception
+) -> None:
+    archive_stream.load(SOURCE_ID, [payload(), payload(ts_ms=TS_MS + 1)])
+    history_store.error = error
+    writer = make_writer(archive_stream, history_store)
+    await writer.flush_once()
+    assert archive_stream.deleted == []
+    assert (writer.written, writer.dropped) == (0, 0)

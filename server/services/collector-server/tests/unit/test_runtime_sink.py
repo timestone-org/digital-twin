@@ -277,6 +277,28 @@ def test_unserializable_value_falls_back_to_text() -> None:
     assert json.loads(encoded["temp"])["value"].startswith("<object object")
 
 
+def test_encode_fields_sanitizes_non_finite_surrogates_and_keeps_int64() -> (
+    None
+):
+    int64_max = (1 << 63) - 1
+    encoded = encode_fields(
+        {
+            "nan_p": (float("nan"), TS_MS, "good"),
+            "inf_p": (float("inf"), TS_MS, "good"),
+            "surrogate_p": ("bad\ud800text", TS_MS, "good"),
+            "int64_p": (int64_max, TS_MS, "good"),
+        }
+    )
+    for raw in encoded.values():
+        raw.encode("utf-8")
+        assert "NaN" not in raw
+        assert "Infinity" not in raw
+    assert json.loads(encoded["nan_p"])["value"] is None
+    assert json.loads(encoded["inf_p"])["value"] is None
+    assert json.loads(encoded["surrogate_p"])["value"] == "bad\ufffdtext"
+    assert json.loads(encoded["int64_p"])["value"] == int64_max
+
+
 async def test_flush_writes_every_source_that_has_readings() -> None:
     store = RecordingStore()
     sink = SnapshotSink(store=store, interval_ms=50, ttl_s=60)

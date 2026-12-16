@@ -254,12 +254,69 @@ async def test_overloaded_batches_rotate_across_cycles() -> None:
     driver.load_points(specs)
     await driver.connect()
     results = [await driver.read_many(["p0", "p1", "p2"]) for _ in range(3)]
-    assert [[item[2] for item in samples] for samples in results] == [
-        ["good", "bad", "bad"],
-        ["bad", "good", "bad"],
-        ["bad", "bad", "good"],
+    assert [
+        [None if item is None else item[2] for item in samples]
+        for samples in results
+    ] == [
+        ["good", None, None],
+        [None, "good", None],
+        [None, None, "good"],
     ]
     assert [call[1] for call in client.calls] == [0, 2, 4]
+
+
+async def test_overloaded_cycle_marks_only_actually_failed_batch_bad() -> None:
+    client = RecordingClient(
+        [
+            Response(is_error=True),
+            Response(registers=[2]),
+            Response(registers=[3]),
+        ]
+    )
+    driver = _driver(client, options={"max_requests_per_cycle": "1"})
+    specs = [
+        _spec(f"p{index}", f"holding:{index * 2}:uint16", "int")
+        for index in range(3)
+    ]
+    driver.load_points(specs)
+    await driver.connect()
+    first = await driver.read_many(["p0", "p1", "p2"])
+    second = await driver.read_many(["p0", "p1", "p2"])
+    assert [None if item is None else item[2] for item in first] == [
+        "bad",
+        None,
+        None,
+    ]
+    assert [None if item is None else item[2] for item in second] == [
+        None,
+        "good",
+        None,
+    ]
+    assert [call[1] for call in client.calls] == [0, 2]
+
+
+async def test_mixed_period_batches_rotate_without_starving_slow_point() -> (
+    None
+):
+    client = RecordingClient(
+        [Response(registers=[value]) for value in range(12)]
+    )
+    driver = _driver(client, options={"max_requests_per_cycle": "2"})
+    specs = [
+        _spec(f"p{index}", f"holding:{index * 2}:uint16", "int")
+        for index in range(4)
+    ]
+    driver.load_points(specs)
+    await driver.connect()
+    # 首轮 4 个批次同时到期，预算 2 读前两批
+    await driver.read_many(["p0", "p1", "p2", "p3"])
+    # 接下来 4 轮只有高频点到期，低频点 p3 不在其中
+    for _ in range(4):
+        await driver.read_many(["p0", "p1", "p2"])
+    # 第 5 轮 p3 再次到期时，必须作为最久未轮询的批次被优先读到
+    fifth = await driver.read_many(["p0", "p1", "p2", "p3"])
+    assert fifth[3] is not None
+    assert fifth[3][2] == "good"
 
 
 async def test_one_invalid_decoding_does_not_discard_neighbor() -> None:

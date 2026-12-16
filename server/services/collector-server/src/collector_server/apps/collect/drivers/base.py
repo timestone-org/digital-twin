@@ -222,11 +222,14 @@ class Driver(Protocol):
         """
         ...
 
-    async def read_many(self, point_codes: Sequence[str]) -> list[Sample]:
+    async def read_many(
+        self, point_codes: Sequence[str]
+    ) -> Sequence[Sample | None]:
         """一次性读取。
 
-        ⚠ 返回值与入参**逐位对齐**，读不到的点位给 `(None, ts_ms, "bad")`
-        而不是缩短列表——缩短会让调用方把值配到别的点位上，且不报错。
+        ⚠ 返回值与入参**逐位对齐**：读不到的点位给 `(None, ts_ms, "bad")`，
+        因单轮请求预算延后到后续轮次的点位给 `None`（不喂给 sink、不伪造 bad），
+        绝不缩短列表——缩短会让调用方把值配到别的点位上，且不报错。
 
         Args: point_codes。
         """

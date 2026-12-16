@@ -17,14 +17,17 @@ class StubDriver:
     """只回读数的假驱动。"""
 
     def __init__(
-        self, samples: list[Sample], *, error: Exception | None = None
+        self,
+        samples: list[Sample | None],
+        *,
+        error: Exception | None = None,
     ) -> None:
         self.samples = samples
         self.error = error
         self.calls = 0
         self.asked: tuple[str, ...] = ()
 
-    async def read_many(self, point_codes: list[str]) -> list[Sample]:
+    async def read_many(self, point_codes: list[str]) -> list[Sample | None]:
         self.calls += 1
         self.asked = tuple(point_codes)
         if self.error is not None:
@@ -149,3 +152,17 @@ def test_point_periods_respect_source_floor() -> None:
 def test_overrun_skips_missed_deadlines_without_catchup() -> None:
     assert next_deadline(10.0, 1.0, 12.3) == 13.0
     assert next_deadline(10.0, 1.0, 10.2) == 11.0
+
+
+async def test_deferred_none_samples_are_skipped_without_feeding_bad() -> None:
+    seen, sink = _collector()
+    loop = PollLoop(
+        driver=StubDriver([(1.0, TS_MS, "good"), None, (None, TS_MS, "bad")]),
+        sink=sink,
+        options=PollOptions(point_codes=("a", "b", "c"), interval_ms=1000),
+    )
+    await loop.tick()
+    assert seen == [
+        ("a", 1.0, TS_MS, "good"),
+        ("c", None, TS_MS, "bad"),
+    ]

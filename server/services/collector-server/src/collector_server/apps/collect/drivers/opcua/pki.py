@@ -54,20 +54,48 @@ class ExternalCertificate(CollectError):
     reason = REASON_CERTIFICATE_EXTERNAL
 
 
+def _has_identity_files(directory: Path) -> bool:
+    """目录内是否已有证书或私钥文件（残缺身份保留，不静默覆盖）。
+
+    Args: directory。
+    """
+    return any(
+        (directory / name).exists(follow_symlinks=False)
+        for name in (CERTIFICATE_FILE, PRIVATE_KEY_FILE)
+    )
+
+
+def _is_real_dir(path: Path) -> bool:
+    """确认路径存在且是非符号链接目录。Args: path。"""
+    return (
+        path.exists(follow_symlinks=False)
+        and not path.is_symlink()
+        and path.is_dir()
+    )
+
+
 def existing_identity_directory(directory: Path) -> Path | None:
-    """优先手工身份，其次是完整发布的最新版本。Args: directory。"""
-    for name in (CERTIFICATE_FILE, PRIVATE_KEY_FILE):
-        if (directory / name).exists(follow_symlinks=False):
-            return directory
+    """优先手工身份，其次是含身份文件的最新版本目录；空 generated 给 None。
+
+    Args: directory。
+    """
+    if _has_identity_files(directory):
+        return directory
     generated = directory / GENERATED_DIR
-    if not generated.exists(follow_symlinks=False):
+    if not _is_real_dir(generated):
         return None
-    versions = (
+    versions = [
         path
         for path in generated.iterdir()
-        if re.fullmatch(r"v-[0-9]{8}", path.name)
-    )
-    return max(versions, default=generated)
+        if _is_real_dir(path)
+        and re.fullmatch(r"v-[0-9]{8}", path.name)
+        and _has_identity_files(path)
+    ]
+    if versions:
+        return max(versions)
+    if _has_identity_files(generated):
+        return generated
+    return None
 
 
 def _default_directory() -> Path:
@@ -86,8 +114,13 @@ def require_identity_directory(directory: Path | None) -> Path:
 
 
 def _public_certificate(existing: Path) -> x509.Certificate:
-    with (existing / CERTIFICATE_FILE).open("rb") as stream:
-        raw = stream.read(MAX_CERTIFICATE_DER_BYTES + 1)
+    try:
+        with (existing / CERTIFICATE_FILE).open("rb") as stream:
+            raw = stream.read(MAX_CERTIFICATE_DER_BYTES + 1)
+    except OSError:
+        raise UnsupportedSecurity(
+            "无法读取采集器应用证书 client.der，请检查采集器证书挂载"
+        ) from None
     if len(raw) > MAX_CERTIFICATE_DER_BYTES:
         raise UnsupportedSecurity("采集器应用证书超过大小上限")
     return x509.load_der_x509_certificate(raw)
@@ -120,6 +153,12 @@ def _target(root: Path, request: ClientCertificateIssue) -> tuple[Path, str]:
     if existing is None:
         if request.expected_sha256 is not None:
             raise CertificateChanged
+        if generated.exists(follow_symlinks=False):
+            if not _is_real_dir(generated) or not os.access(
+                generated, os.W_OK | os.X_OK
+            ):
+                raise ExternalCertificate
+            return generated / "v-00000001", f"urn:uuid:{uuid4()}"
         return generated, f"urn:uuid:{uuid4()}"
     if existing == root or not os.access(generated, os.W_OK | os.X_OK):
         raise ExternalCertificate

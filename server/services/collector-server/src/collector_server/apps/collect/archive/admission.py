@@ -61,15 +61,34 @@ def is_beyond_deadband(
     """
     if isinstance(previous, bool) or isinstance(value, bool):
         return previous != value
+    if isinstance(previous, int) and isinstance(value, int):
+        # ⚠ 整数先做精确差值，避免超 2^53 的 Int64/UInt64 转 float 失精
+        return abs(value - previous) > deadband
     if isinstance(previous, int | float) and isinstance(value, int | float):
-        before, after = float(previous), float(value)
-        if not (math.isfinite(before) and math.isfinite(after)):
-            # ⚠ NaN 参与相减恒为 NaN、`>` 恒假：NaN 基线会挡掉之后每一次变化
-            return not (math.isnan(before) and math.isnan(after)) and (
-                before != after
-            )
-        return abs(after - before) > deadband
+        return _is_float_pair_beyond_deadband(previous, value, deadband)
     return previous != value
+
+
+def _is_float_pair_beyond_deadband(
+    previous: int | float, value: int | float, deadband: float
+) -> bool:
+    """含浮点或混合整数/浮点读数的死区比较。Args: previous, value, deadband。"""
+    if (isinstance(previous, float) and not math.isfinite(previous)) or (
+        isinstance(value, float) and not math.isfinite(value)
+    ):
+        # ⚠ NaN 参与相减恒为 NaN、`>` 恒假：NaN 基线会挡掉之后每一次变化
+        return not (
+            isinstance(previous, float)
+            and isinstance(value, float)
+            and math.isnan(previous)
+            and math.isnan(value)
+        ) and (previous != value)
+    if deadband == 0.0:
+        return previous != value
+    try:
+        return abs(float(value) - float(previous)) > deadband
+    except OverflowError:
+        return True
 
 
 @dataclass(frozen=True)

@@ -153,7 +153,8 @@ class ModbusTcpDriver:
         self._io_lock = asyncio.Lock()
         self._last_transport_error: BaseException | None = None
         self._is_revoked = False
-        self._next_batch_index = 0
+        self._poll_sequence = 0
+        self._batch_polled_at: dict[tuple[str, int], int] = {}
 
     def revoke(self) -> None:
         """租约失效时立即阻止后续 PLC 请求。"""
@@ -183,6 +184,8 @@ class ModbusTcpDriver:
                     point_code=point.point_code,
                 )
         self._points = parsed
+        self._poll_sequence = 0
+        self._batch_polled_at.clear()
         return len(parsed)
 
     async def connect(self) -> None:
@@ -234,13 +237,19 @@ class ModbusTcpDriver:
         del point_codes
         return 0
 
-    async def read_many(self, point_codes: Sequence[str]) -> list[Sample]:
+    async def read_many(
+        self, point_codes: Sequence[str]
+    ) -> list[Sample | None]:
         now = utc_now_ms()
-        result: dict[str, Sample] = dict.fromkeys(
-            point_codes, (None, now, "bad")
-        )
+        result: dict[str, Sample | None] = {
+            code: (None, now, "bad")
+            for code in point_codes
+            if code not in self._points
+        }
         selected = [
-            self._points[code] for code in point_codes if code in self._points
+            self._points[code]
+            for code in dict.fromkeys(point_codes)
+            if code in self._points
         ]
         batches = build_batches(
             selected,
@@ -248,21 +257,39 @@ class ModbusTcpDriver:
             max_bits=self._options.max_bits,
         )
         if not batches:
-            return [result[code] for code in point_codes]
-        start = self._next_batch_index % len(batches)
-        limited = min(len(batches), self._options.max_requests_per_cycle)
-        selected_batches = (batches[start:] + batches[:start])[:limited]
-        self._next_batch_index = (start + limited) % len(batches)
-        if limited < len(batches):
+            return [result.get(code) for code in point_codes]
+        selected_batches = self._select_batches(batches)
+        if len(selected_batches) < len(batches):
             _logger.warning(
                 "modbus_cycle_overloaded",
-                "PLC 读取批次超过单轮预算，未读点位标为 bad",
+                "PLC 读取批次超过单轮预算，其余批次顺延至后续轮次",
                 batch_count=len(batches),
-                budget=limited,
+                budget=len(selected_batches),
             )
         for batch in selected_batches:
             await self._read_into(batch, result)
-        return [result[code] for code in point_codes]
+        return [result.get(code) for code in point_codes]
+
+    def _select_batches(self, batches: Sequence[ReadBatch]) -> list[ReadBatch]:
+        """按最久未轮询优先挑出本轮预算内的批次，避免低频或靠后批次饿死。
+
+        Args: batches。
+        """
+        limited = min(len(batches), self._options.max_requests_per_cycle)
+        ordered = sorted(
+            enumerate(batches),
+            key=lambda item: (
+                self._batch_polled_at.get((item[1].area, item[1].offset), 0),
+                item[0],
+            ),
+        )
+        chosen = [batch for _, batch in ordered[:limited]]
+        for batch in chosen:
+            self._poll_sequence += 1
+            self._batch_polled_at[(batch.area, batch.offset)] = (
+                self._poll_sequence
+            )
+        return chosen
 
     async def write(self, point_code: str, value: object) -> None:
         del point_code, value
@@ -291,23 +318,27 @@ class ModbusTcpDriver:
         return "transient"
 
     async def _read_into(
-        self, batch: ReadBatch, result: dict[str, Sample]
+        self, batch: ReadBatch, result: dict[str, Sample | None]
     ) -> None:
         try:
             response = await self._bounded_request(batch)
             values = _response_values(response, batch.area)
-            now = utc_now_ms()
-            for point in batch.points:
-                start = point.offset - batch.offset
-                try:
-                    value = _decode(point, values, start, self._options)
-                except (OverflowError, ValueError):
-                    continue
-                result[point.point_code] = (value, now, "good")
         except (ModbusException, OSError, TimeoutError) as error:
             self._last_transport_error = error
-        except ValueError:
+            _mark_batch_bad(batch, result, utc_now_ms())
             return
+        except ValueError:
+            _mark_batch_bad(batch, result, utc_now_ms())
+            return
+        now = utc_now_ms()
+        for point in batch.points:
+            start = point.offset - batch.offset
+            try:
+                value = _decode(point, values, start, self._options)
+            except (OverflowError, ValueError):
+                result[point.point_code] = (None, now, "bad")
+                continue
+            result[point.point_code] = (value, now, "good")
 
     async def _bounded_request(self, batch: ReadBatch) -> Any:
         async with self._io_lock:
@@ -403,6 +434,17 @@ def is_client_connected(client: object) -> bool:
     Args: client。
     """
     return bool(getattr(client, "connected", False))
+
+
+def _mark_batch_bad(
+    batch: ReadBatch, result: dict[str, Sample | None], failed_at: int
+) -> None:
+    """只把本轮实际发过请求却失败的批次标为 bad。
+
+    Args: batch, result, failed_at。
+    """
+    for point in batch.points:
+        result[point.point_code] = (None, failed_at, "bad")
 
 
 def _decode(

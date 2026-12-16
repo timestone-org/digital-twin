@@ -236,6 +236,24 @@ async def test_read_replies_one_sample_per_requested_point(driver: Any) -> None:
     ]
 
 
+async def test_read_skips_deferred_none_samples(driver: Any) -> None:
+    driver.samples = [(21.5, NOW_MS, "good"), None]
+    transport = FakeTransport(
+        [_request(ACTION_READ, point_codes=["outlet_temp", "deferred_temp"])]
+    )
+    consumer = _consumer(transport, {SOURCE_ID: FakeSession(driver)})
+    await consumer.handle_once()
+    assert transport.replies[0][1]["status"] == STATUS_OK
+    assert transport.replies[0][1]["data"]["samples"] == [
+        {
+            "point_code": "outlet_temp",
+            "value": 21.5,
+            "ts_ms": NOW_MS,
+            "quality": "good",
+        }
+    ]
+
+
 async def test_write_reaches_the_driver(driver: Any) -> None:
     transport = FakeTransport(
         [_request(ACTION_WRITE, point_code="setpoint", value=22)]
