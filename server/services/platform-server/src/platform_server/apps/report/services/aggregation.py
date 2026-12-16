@@ -21,13 +21,19 @@ def decimal_value(value: object) -> Decimal | None:
     return number if number.is_finite() else None
 
 
+def _plain_decimal(number: Decimal) -> str:
+    """定点十进制文本，消除科学计数法与负零。Args: number。"""
+    clean = Decimal(0) if number.is_zero() else number
+    return format(clean, "f")
+
+
 def wire_value(value: object) -> str | bool | None:
     """数值以 string 输出，未知值保持为空。Args: value。"""
     if value is None or isinstance(value, bool):
         return value
     if isinstance(value, (int, float, Decimal)):
         number = decimal_value(value)
-        return format(number, "f") if number is not None else None
+        return _plain_decimal(number) if number is not None else None
     return str(value)
 
 
@@ -87,11 +93,11 @@ def format_value(
     if value is None:
         return "—"
     if kind == "number":
-        return (
-            f"{value}{unit}"
-            if precision is None
-            else format_number(value, precision, unit)
-        )
+        if precision is None:
+            number = decimal_value(value)
+            text = str(value) if number is None else _plain_decimal(number)
+            return f"{text}{unit}"
+        return format_number(value, precision, unit)
     # 台账允许改列类型，历史文本与数值保留原值。
     if kind == "boolean" or (kind == "bool" and isinstance(value, bool)):
         return "true" if value is True else "false"
@@ -109,12 +115,12 @@ def value_kind(value: object) -> Literal["number", "text", "boolean", "empty"]:
 
 
 def formula_values(metrics: Sequence[MetricValue]) -> dict[str, object]:
-    """恢复序列化前的数值类别。Args: metrics。"""
+    """恢复序列化前的数值类别并保持 Decimal 精度。Args: metrics。"""
     values: dict[str, object] = {}
     for metric in metrics:
         number = decimal_value(metric.value)
         values[metric.name] = (
-            float(number)
+            number
             if metric.value_kind == "number" and number is not None
             else metric.value
         )
