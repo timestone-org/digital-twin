@@ -1,0 +1,233 @@
+/**
+ * @fileoverview 内置 5 类标准特效插件及上传声明式模板（declarative）的统一运行时适配器。
+ * 直接复用平台既有的 Airflow / Thermal / Mechanics / HoloFloor / ModelThemeController，
+ * 保证与存量 v1 渲染效果同源且可独立热重载。
+ */
+import * as THREE from 'three'
+
+import { AirflowLayer } from './airflowLayer'
+import { HoloFloorLayer } from './holoFloorLayer'
+import { MechanicsLayer } from './mechanicsLayer'
+import type {
+  EffectFrameState,
+  EffectPluginContext,
+  EffectPluginRuntimeInstance,
+} from './pluginTypes'
+import {
+  parseBuiltinLayerSpec,
+  parseEffectXraySpec,
+  type EffectLayerSpec,
+} from './schema'
+import { ModelThemeController } from './themeController'
+import { ThermalLayer } from './thermalLayer'
+
+export type BuiltinTargetKind =
+  'airflow' | 'thermal' | 'mechanics' | 'holoFloor' | 'xray'
+
+const ENTRY_TARGET_MAP: Readonly<Record<string, BuiltinTargetKind>> = {
+  'builtin:airflow': 'airflow',
+  'builtin.airflow': 'airflow',
+  airflow: 'airflow',
+  'builtin:thermal': 'thermal',
+  'builtin.thermal': 'thermal',
+  thermal: 'thermal',
+  'builtin:mechanics': 'mechanics',
+  'builtin.mechanics': 'mechanics',
+  mechanics: 'mechanics',
+  'builtin:holoFloor': 'holoFloor',
+  'builtin.holo-floor': 'holoFloor',
+  holoFloor: 'holoFloor',
+  'builtin:xray': 'xray',
+  'builtin.material-theme-xray': 'xray',
+  xray: 'xray',
+  materialThemeXray: 'xray',
+}
+
+/** 根据插件 slug 或 entry 解析内置目标类型。 */
+export function resolveBuiltinTargetKind(
+  slug: string,
+  entry: string,
+): BuiltinTargetKind | null {
+  return ENTRY_TARGET_MAP[entry] ?? ENTRY_TARGET_MAP[slug] ?? null
+}
+
+function isVec3Tuple(val: unknown): val is [number, number, number] {
+  return (
+    Array.isArray(val) &&
+    val.length === 3 &&
+    val.every((n) => typeof n === 'number' && Number.isFinite(n))
+  )
+}
+
+function normalizeMechanicsConfig(
+  raw: Readonly<Record<string, unknown>>,
+): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...raw }
+  if (isVec3Tuple(raw.beaconTower)) {
+    out.beaconTower = {
+      position: raw.beaconTower,
+      height: 0.65,
+      radius: 0.11,
+      speedVar: 'fanFrequency',
+      faultVar: 'faultState',
+    }
+  }
+  return out
+}
+
+function normalizeXrayConfig(
+  raw: Readonly<Record<string, unknown>>,
+  modelRoot: THREE.Object3D,
+): Record<string, unknown> {
+  const names = Array.isArray(raw.shellNodeNames)
+    ? raw.shellNodeNames.filter((x): x is string => typeof x === 'string')
+    : []
+  if (names.length > 0) return { ...raw, shellNodeNames: names }
+  const fallback: string[] = []
+  modelRoot.traverse((obj) => {
+    if (obj instanceof THREE.Mesh && obj.name.trim() !== '') {
+      fallback.push(obj.name.trim())
+    }
+  })
+  return {
+    ...raw,
+    shellNodeNames:
+      fallback.length > 0 ? fallback.slice(0, 6) : ['PreviewStageShell'],
+  }
+}
+
+interface MountedHandle {
+  update(frame: EffectFrameState): void
+  dispose(): void
+}
+
+function bindLayerHandle(
+  spec: EffectLayerSpec,
+  ctx: EffectPluginContext,
+  themeCtrl: ModelThemeController,
+): MountedHandle {
+  const cleanup =
+    (layerDispose: () => void): (() => void) =>
+    () => {
+      layerDispose()
+      themeCtrl.dispose()
+    }
+  if (spec.kind === 'airflow') {
+    const layer = new AirflowLayer(spec)
+    ctx.root.add(layer.group)
+    return {
+      update: (f) => layer.update(f.dt, f.readVar, f.worldScale, f.motionScale),
+      dispose: cleanup(() => layer.dispose()),
+    }
+  }
+  if (spec.kind === 'thermal') {
+    const layer = new ThermalLayer(spec, themeCtrl)
+    ctx.root.add(layer.group)
+    return {
+      update: (f) =>
+        layer.update(f.dt, f.elapsed, f.readVar, f.worldScale, f.motionScale),
+      dispose: cleanup(() => layer.dispose()),
+    }
+  }
+  if (spec.kind === 'mechanics') {
+    const layer = new MechanicsLayer(
+      spec,
+      ctx.modelRoot,
+      themeCtrl,
+      ctx.worldScale,
+    )
+    ctx.root.add(layer.group)
+    return {
+      update: (f) =>
+        layer.update(f.dt, f.elapsed, f.readVar, f.worldScale, f.motionScale),
+      dispose: cleanup(() => layer.dispose()),
+    }
+  }
+  const layer = new HoloFloorLayer(spec)
+  ctx.root.add(layer.group)
+  return {
+    update: (f) => layer.update(f.elapsed, f.readVar, f.motionScale),
+    dispose: cleanup(() => layer.dispose()),
+  }
+}
+
+function mountLayerTarget(
+  target: Exclude<BuiltinTargetKind, 'xray'>,
+  ctx: EffectPluginContext,
+  config: Readonly<Record<string, unknown>>,
+): MountedHandle {
+  const raw =
+    target === 'mechanics' ? normalizeMechanicsConfig(config) : { ...config }
+  const spec = parseBuiltinLayerSpec(target, `plugin-${target}`, raw)
+  const themeCtrl = new ModelThemeController(ctx.modelRoot, [], null)
+  return bindLayerHandle(spec, ctx, themeCtrl)
+}
+
+function mountXrayTarget(
+  ctx: EffectPluginContext,
+  config: Readonly<Record<string, unknown>>,
+): MountedHandle {
+  const spec = parseEffectXraySpec(normalizeXrayConfig(config, ctx.modelRoot))
+  const ctrl = new ModelThemeController(ctx.modelRoot, [], spec)
+  ctrl.setXray(true)
+  return {
+    update: () => undefined,
+    dispose: () => ctrl.dispose(),
+  }
+}
+
+/** 构造一个支持热更新的内置/声明式插件运行时实例。 */
+export function createBuiltinPluginInstance(
+  target: BuiltinTargetKind,
+  baseDefaults: Readonly<Record<string, unknown>> = {},
+): EffectPluginRuntimeInstance {
+  let handle: MountedHandle | null = null
+
+  const rebuild = (
+    ctx: EffectPluginContext,
+    nextConfig: Readonly<Record<string, unknown>>,
+  ): void => {
+    handle?.dispose()
+    handle = null
+    const merged: Record<string, unknown> = { ...baseDefaults, ...nextConfig }
+    handle =
+      target === 'xray'
+        ? mountXrayTarget(ctx, merged)
+        : mountLayerTarget(target, ctx, merged)
+  }
+
+  return {
+    mount: (ctx) => rebuild(ctx, ctx.config),
+    applyConfig: (ctx, nextConfig) => rebuild(ctx, nextConfig),
+    update: (_ctx, frame) => handle?.update(frame),
+    dispose: () => {
+      handle?.dispose()
+      handle = null
+    },
+  }
+}
+
+/** 解析上传的 declarative 模板 JSON，并与内置适配器结合。 */
+export async function loadDeclarativeTemplatePlugin(
+  ctx: EffectPluginContext,
+  entryFile: string,
+): Promise<EffectPluginRuntimeInstance> {
+  const text = await ctx.loadAssetText(entryFile)
+  const parsed: unknown = JSON.parse(text)
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    throw new Error('declarative 模板必须是 JSON 对象')
+  }
+  const rec = parsed as Record<string, unknown>
+  const targetKind = typeof rec.targetKind === 'string' ? rec.targetKind : ''
+  const target = resolveBuiltinTargetKind('', targetKind)
+  if (target === null) {
+    throw new Error(`不受支持的声明式模板目标：${targetKind}`)
+  }
+  const defaults =
+    typeof rec.defaults === 'object' &&
+    rec.defaults !== null &&
+    !Array.isArray(rec.defaults)
+      ? (rec.defaults as Record<string, unknown>)
+      : {}
+  return createBuiltinPluginInstance(target, defaults)
+}

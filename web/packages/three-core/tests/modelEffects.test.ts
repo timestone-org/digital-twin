@@ -370,7 +370,7 @@ describe('parseModelEffectPackage', () => {
     ])
     expect(pkg.themes).toHaveLength(2)
     expect(pkg.cameraPresets).toHaveLength(1)
-    expect(() => parseModelEffectPackage({ schemaVersion: 2 })).toThrow(
+    expect(() => parseModelEffectPackage({ schemaVersion: 99 })).toThrow(
       /版本号/,
     )
   })
@@ -919,6 +919,6 @@ describe('自动工况匹配与扩展三机特效能力', () => {
 
     runtime.dispose()
     expect(() => parseModelEffectPackage('not-object')).toThrow()
-    expect(() => parseModelEffectPackage({ schemaVersion: 2 })).toThrow()
+    expect(() => parseModelEffectPackage({ schemaVersion: 99 })).toThrow()
   })
 })

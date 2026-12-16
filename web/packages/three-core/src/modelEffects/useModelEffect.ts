@@ -7,11 +7,7 @@ import { computed, ref, shallowRef, type ComputedRef, type Ref } from 'vue'
 
 import { ModelEffectHost } from './effectHost'
 import type { EffectActiveScenario, ModelEffectUserOverrides } from './runtime'
-import type {
-  EffectLayerSpec,
-  EffectThemeSpec,
-  ModelEffectPackage,
-} from './schema'
+import type { EffectThemeSpec, ModelEffectPackage } from './schema'
 
 export interface ModelEffectDockController {
   visible: ComputedRef<boolean>
@@ -56,14 +52,26 @@ function resolveLayerItems(
   options: UseModelEffectOptions,
   state: DockState,
 ): readonly { key: string; label: string; enabled: boolean }[] {
-  const list: readonly EffectLayerSpec[] = state.pkg.value?.layers ?? []
+  const pkg = state.pkg.value
+  const layers: readonly {
+    key: string
+    label: string
+    defaultEnabled: boolean
+  }[] = [
+    ...(pkg?.layers ?? []),
+    ...(pkg?.plugins ?? []).map((p) => ({
+      key: p.key,
+      label: p.label,
+      defaultEnabled: p.defaultEnabled,
+    })),
+  ]
   const cfg = options.config().layerOverrides
   const activeKey = state.activeScenario.value?.key
   const scnSpec =
     activeKey === undefined
       ? undefined
-      : state.pkg.value?.scenarios.find((s) => s.key === activeKey)
-  return list.map((layer) => ({
+      : pkg?.scenarios.find((s) => s.key === activeKey)
+  return layers.map((layer) => ({
     key: layer.key,
     label: layer.label,
     enabled:

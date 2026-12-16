@@ -124,6 +124,32 @@ export class ModelEffectHost {
     void this.fetchAndMount(url, modelRoot)
   }
 
+  /** 直接从内存 JSON 定义挂载特效包（素材库可视化编辑器实时预览专用）。 */
+  async loadFromDefinition(
+    modelRoot: THREE.Object3D | null,
+    rawDefinition: unknown,
+    config: TwinModelEffect,
+    overrides: ModelEffectUserOverrides = {},
+  ): Promise<void> {
+    this.lastConfig = config
+    this.lastValues = undefined
+    this.overrides = overrides
+    if (modelRoot === null) {
+      this.clear()
+      return
+    }
+    const mine = ++this.seq
+    this.abort?.abort()
+    this.abort = null
+    this.modelRoot = modelRoot
+    this.loadedUrl = '__inline__'
+    const [{ ModelEffectRuntime }, { parseModelEffectPackage }] =
+      await Promise.all([import('./runtime'), import('./schema')])
+    if (mine !== this.seq || modelRoot !== this.modelRoot) return
+    const pkg = parseModelEffectPackage(rawDefinition)
+    this.mountPackage(ModelEffectRuntime, modelRoot, pkg)
+  }
+
   private async fetchAndMount(
     url: string,
     modelRoot: THREE.Object3D,

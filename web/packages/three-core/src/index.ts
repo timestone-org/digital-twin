@@ -32,6 +32,7 @@ export type { GlSnapshotSource } from './glCapture'
 export {
   configureTwinModelHost,
   resetTwinModelHost,
+  resolveTwinEffectPluginFileUrl,
   resolveTwinModelEffectUrl,
   resolveTwinModelUrl,
 } from './host'
@@ -76,3 +77,29 @@ export type {
 } from './modelEffects/schema'
 export { useModelEffect } from './modelEffects/useModelEffect'
 export type { ModelEffectDockController } from './modelEffects/useModelEffect'
+export {
+  PluginInstanceRunner,
+  SinglePluginPreviewHost,
+  buildPreviewStageModel,
+  computeAutoCoordTransform,
+} from './modelEffects/pluginRunner'
+export type {
+  PluginRunnerOptions,
+  StageCoordTransform,
+} from './modelEffects/pluginRunner'
+export {
+  ResourceTracker,
+  SAFE_THREE_API,
+  inspectModelStructure,
+} from './modelEffects/pluginTypes'
+export type {
+  DisposableResource,
+  EffectFrameState,
+  EffectPluginContext,
+  EffectPluginDiagnostic,
+  EffectPluginInstanceSpec,
+  EffectPluginRunStatus,
+  EffectPluginRuntimeInstance,
+  ModelStructureSnapshot,
+  SafeThreeApi,
+} from './modelEffects/pluginTypes'

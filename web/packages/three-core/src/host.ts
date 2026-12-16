@@ -15,6 +15,12 @@ export interface TwinModelHost {
   resolveModelUrl(assetRef: string, variant: ModelVariant): string
   /** 素材引用 + 特效 id → 可 fetch 的特效包 URL；解析不出返回空串。 */
   resolveModelEffectUrl?: (assetRef: string, effectId: string) => string
+  /** 已发布插件版本内文件 → 可 fetch 的 URL；解析不出返回空串。 */
+  resolveEffectPluginFileUrl?: (
+    pluginId: string,
+    version: string,
+    relPath: string,
+  ) => string
   dracoDecoderPath?: string
   exportScene?: (
     stage: HTMLElement,
@@ -77,4 +83,29 @@ export function resolveTwinModelEffectUrl(
   if (ref === '' || id === '' || host.resolveModelEffectUrl === undefined)
     return ''
   return host.resolveModelEffectUrl(ref, id).trim()
+}
+
+/**
+ * 解析已发布特效插件包内文件的取回地址。
+ * @param pluginId 插件 UUID
+ * @param version 插件版本号
+ * @param relPath 包内相对路径
+ */
+export function resolveTwinEffectPluginFileUrl(
+  pluginId: string,
+  version: string,
+  relPath: string,
+): string {
+  const id = pluginId.trim()
+  const ver = version.trim()
+  const rel = relPath.trim()
+  if (
+    id === '' ||
+    ver === '' ||
+    rel === '' ||
+    host.resolveEffectPluginFileUrl === undefined
+  ) {
+    return ''
+  }
+  return host.resolveEffectPluginFileUrl(id, ver, rel).trim()
 }
