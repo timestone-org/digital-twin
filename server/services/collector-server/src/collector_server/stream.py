@@ -5,6 +5,8 @@
 """
 
 import json
+import math
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Protocol, cast
@@ -20,12 +22,26 @@ from lib.logging import current_traceparent, get_logger
 _logger = get_logger("collect.stream")
 
 KEY_PREFIX = "collect:archive"
+# 活跃归档流键集合：append 写入时登记，流排空时原子移出，避免大键空间饿死
+ACTIVE_STREAMS_KEY = f"{KEY_PREFIX}:active"
 # 条目载荷的字段名，与 writer 的解码一一对应
 ROWS_FIELD = "rows"
 # SCAN 一次取多少键。采集自己的键只有数据源那么多，不必调大
 SCAN_CHUNK = 100
-# 防止 SCAN 在异常的键空间里无限转下去
+# 单次 keys() 最多扫多少轮；未扫完保留游标下次续扫，避免一拍长时间卡顿
 MAX_SCAN_ROUNDS = 1000
+# 孤立 UTF-16 代理码点：UTF-8 编码与 Postgres 均拒绝
+_SURROGATES = re.compile(r"[\ud800-\udfff]")
+# 安全快速路径的整数位宽上限（低于 Python 默认 4300 位及最小 640 位限制）
+_FAST_INT_BITS = 2000
+# 仅在流确实为空（XLEN == 0）时移出活跃集合，消除与并发 append 的竞态
+_PRUNE_IF_EMPTY_SCRIPT = """
+if redis.call('XLEN', KEYS[1]) == 0 then
+    redis.call('SREM', KEYS[2], ARGV[1])
+    return 1
+end
+return 0
+"""
 
 
 def stream_key(source_id: UUID) -> str:
@@ -53,6 +69,50 @@ def source_of(key: str) -> UUID | None:
         return None
 
 
+def replace_surrogates(text: str) -> str:
+    """把孤立 UTF-16 代理字符替换为 U+FFFD，确保可按严格 UTF-8 编码。
+
+    Args: text。
+    """
+    return _SURROGATES.sub("\ufffd", text)
+
+
+def _sanitize_int(value: int) -> int | None:
+    """保留可安全 JSON 序列化的整数，超位数上限时降级为 None。Args: value。"""
+    if value.bit_length() <= _FAST_INT_BITS:
+        return value
+    try:
+        json.dumps(value, allow_nan=False)
+    except ValueError:
+        return None
+    return value
+
+
+def sanitize_json_value(value: object) -> object:
+    """把现场值规范化为严格 JSON 兼容且不含孤立代理字符的 Python 值。
+
+    ⚠ 非有限浮点（NaN/±Inf）与不可严格序列化对象降级为 None，与共享层
+    `timeseries.split_value` 口径对齐；普通大整数（含 Int64/UInt64）原样保留。
+
+    Args: value。
+    """
+    if value is None or isinstance(value, bool):
+        return value
+    if isinstance(value, float):
+        return value if math.isfinite(value) else None
+    if isinstance(value, int):
+        return _sanitize_int(value)
+    if isinstance(value, str):
+        return replace_surrogates(value)
+    try:
+        encoded = json.dumps(
+            value, ensure_ascii=False, default=str, allow_nan=False
+        )
+    except (ValueError, TypeError, RecursionError):
+        return None
+    return cast("object", json.loads(replace_surrogates(encoded)))
+
+
 def envelope_with_traceparent(
     rows: Sequence[Mapping[str, object]],
 ) -> dict[str, str]:
@@ -63,8 +123,18 @@ def envelope_with_traceparent(
 
     Args: rows。
     """
+    sanitized = [
+        {
+            replace_surrogates(str(field)): sanitize_json_value(item)
+            for field, item in row.items()
+        }
+        for row in rows
+    ]
+    serialized = json.dumps(
+        sanitized, ensure_ascii=False, default=str, allow_nan=False
+    )
     return {
-        ROWS_FIELD: json.dumps(list(rows), ensure_ascii=False, default=str),
+        ROWS_FIELD: replace_surrogates(serialized),
         TRACEPARENT_KEY: current_traceparent(),
     }
 
@@ -114,6 +184,7 @@ class RedisArchiveStream:
                 socket_connect_timeout=timeout_s,
             )
         )
+        self._scan_cursor = 0
 
     async def append(
         self,
@@ -122,7 +193,7 @@ class RedisArchiveStream:
         *,
         maxlen: int,
     ) -> int:
-        """追加一批行，返回追加后的流长度。
+        """追加一批行并登记活跃流集合，返回追加后的流长度。
 
         ⚠ 必须带 traceparent：落库发生在另一拍、可能在另一个副本上，信封里
         漏了它链路就在异步处齐断（observability §4.2）。
@@ -138,27 +209,32 @@ class RedisArchiveStream:
         pipeline.xadd(
             key, cast("Any", payload), maxlen=maxlen, approximate=True
         )
+        pipeline.sadd(ACTIVE_STREAMS_KEY, key)
         pipeline.xlen(key)
         outcome = cast("Sequence[Any]", await self._run(pipeline.execute()))
         return int(outcome[-1])
 
     async def keys(self) -> list[str]:
-        """扫出此刻存在的全部归档流键。
+        """返回活跃集合与本轮续扫 SCAN 的归档流键并集。
 
-        ⚠ 用扫描而不是照计划列举：数据源从计划里删掉之后，它留在流里的行
-        仍然必须落库——按计划列举会让那些行永远排不出去。
+        ⚠ 用活跃集合 + 有状态续扫而不是照计划列举：数据源从计划里删掉之后，
+        它留在流里的行仍须落库；活跃集合保证新写入 O(1) 零饿死发现，续扫游标
+        确保大键空间下的存量孤儿流在有限拍内完整扫遍。
         """
-        found: list[str] = []
-        cursor = 0
+        found: dict[str, None] = dict.fromkeys(await self._active_keys())
+        cursor = self._scan_cursor
         for _ in range(MAX_SCAN_ROUNDS):
             cursor, batch = await self._scan(cursor)
-            found.extend(batch)
+            self._scan_cursor = cursor
+            for key in batch:
+                if key != ACTIVE_STREAMS_KEY:
+                    found[key] = None
             if cursor == 0:
                 break
-        return found
+        return list(found)
 
     async def read(self, key: str, *, count: int) -> list[StreamEntry]:
-        """从最旧的一端取若干条目，不消费也不加锁。
+        """从最旧的一端取若干条目，不消费也不加锁；流为空时自愈清理活跃集合。
 
         Args: key, count。
         """
@@ -168,10 +244,13 @@ class RedisArchiveStream:
             )  # pyright: ignore[reportUnknownMemberType]
         )
         entries = cast("Sequence[Any]", raw)
+        if not entries:
+            await self._prune_if_empty(key)
+            return []
         return [entry for item in entries if (entry := decode_entry(item))]
 
     async def delete(self, key: str, entry_ids: Sequence[str]) -> int:
-        """删掉已经落库的条目。
+        """删掉已经落库的条目；流排空时原子移出活跃集合。
 
         ⚠ 只允许在**写库成功之后**调用：反过来会在库写失败时丢数据
         （COLLECT_DESIGN.md §4.3 ⑦）。
@@ -180,12 +259,39 @@ class RedisArchiveStream:
         """
         if not entry_ids:
             return 0
-        deleted = await self._run(self._client.xdel(key, *entry_ids))
-        return int(cast("int", deleted))
+        pipeline = self._client.pipeline()
+        pipeline.xdel(key, *entry_ids)
+        # pyright: ignore 的理由 —— redis-py 的 eval 形参标成 Unknown
+        pipeline.eval(  # pyright: ignore[reportUnknownMemberType]
+            _PRUNE_IF_EMPTY_SCRIPT, 2, key, ACTIVE_STREAMS_KEY, key
+        )
+        outcome = cast("Sequence[Any]", await self._run(pipeline.execute()))
+        return int(outcome[0])
 
     async def close(self) -> None:
         """关闭连接池。"""
         await self._client.aclose()
+
+    async def _active_keys(self) -> list[str]:
+        raw = await self._run(
+            self._client.smembers(  # pyright: ignore[reportUnknownMemberType]
+                ACTIVE_STREAMS_KEY
+            )
+        )
+        members = cast("Sequence[Any] | set[Any]", raw)
+        return sorted(
+            text
+            for item in members
+            if (text := str(item)) != ACTIVE_STREAMS_KEY
+        )
+
+    async def _prune_if_empty(self, key: str) -> None:
+        await self._run(
+            # pyright: ignore 的理由 —— redis-py 的 eval 形参标成 Unknown
+            self._client.eval(  # pyright: ignore[reportUnknownMemberType]
+                _PRUNE_IF_EMPTY_SCRIPT, 2, key, ACTIVE_STREAMS_KEY, key
+            )
+        )
 
     async def _scan(self, cursor: int) -> tuple[int, list[str]]:
         raw = await self._run(

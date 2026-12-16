@@ -203,7 +203,7 @@ class CollectSupervisor:
         """拉计划、收敛和关停期间照常续约。
 
         ⚠ 只在两拍之间续约，热备可能在旧主还握着现场会话时接手。
-        续不上先同步撤销读数出口，再等待在途工作停止并拆除会话。
+        续不上先同步撤销读数出口，立刻取消在途工作再拆除会话，不阻塞等待。
         Args: work。
         """
         task = asyncio.create_task(work)
@@ -215,7 +215,8 @@ class CollectSupervisor:
                 if not task.done() and not await self._hold_lease():
                     for session in self._sessions.values():
                         session.revoke()
-                    break
+                    await _cancel(task)
+                    return
             await task
         finally:
             if not task.done():
@@ -326,6 +327,11 @@ class CollectSupervisor:
                 source_id=str(source_id),
             )
             await _cancel(task)
+        except asyncio.CancelledError:
+            if session is not None:
+                session.revoke()
+            await _cancel(task)
+            raise
         # ⚠ 拆的途中丢了主，这一行就归新 leader 了
         if session is not None and is_reported and self._is_leader:
             await _report_stopped(session)

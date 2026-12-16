@@ -129,14 +129,19 @@ class PollLoop:
             return
         self._feed(codes, samples)
 
-    def _feed(self, codes: Sequence[str], samples: Sequence[Sample]) -> None:
-        """把逐位对齐的读数喂给 sink。
+    def _feed(
+        self, codes: Sequence[str], samples: Sequence[Sample | None]
+    ) -> None:
+        """把逐位对齐的读数喂给 sink；因预算顺延的 None 跳过，不伪造 bad。
 
         ⚠ 靠位置对齐：驱动保证返回值与入参等长，短了就配错点位。
 
-        Args: samples。
+        Args: codes, samples。
         """
-        for code, (value, ts_ms, quality) in zip(codes, samples, strict=True):
+        for code, sample in zip(codes, samples, strict=True):
+            if sample is None:
+                continue
+            value, ts_ms, quality = sample
             self._sink(code, value, ts_ms, quality)
 
 

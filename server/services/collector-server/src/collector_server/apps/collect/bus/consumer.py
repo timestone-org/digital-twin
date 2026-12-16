@@ -376,6 +376,7 @@ class CommandConsumer:
                     for code, sample in zip(
                         request.point_codes, samples, strict=False
                     )
+                    if sample is not None
                 ]
             }
         if request.action == ACTION_WRITE:

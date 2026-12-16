@@ -255,3 +255,49 @@ def test_the_plan_becomes_a_flat_table_keyed_by_point(
     assert policies_of(plan)[(SOURCE_ID, "outlet_temp")] == ArchivePolicy(
         archive_enabled=True, deadband=0.5, max_interval_ms=0
     )
+
+
+@pytest.mark.parametrize(
+    ("previous", "value", "deadband", "is_expected"),
+    [
+        (1 << 53, (1 << 53) + 1, 0.0, True),
+        ((1 << 63) - 2, (1 << 63) - 1, 0.0, True),
+        ((1 << 64) - 2, (1 << 64) - 1, 0.5, True),
+        ((1 << 64) - 1, (1 << 64) - 1, 0.0, False),
+        (10**400, 10**400 + 1, 0.5, True),
+        (10**400, 1.0, 0.5, True),
+        ((1 << 53) + 1, float(1 << 53), 0.0, True),
+    ],
+    ids=[
+        "beyond-2^53",
+        "int64-max-step",
+        "uint64-max-step",
+        "uint64-unchanged",
+        "huge-int-no-overflow",
+        "huge-int-vs-float",
+        "int64-vs-float64",
+    ],
+)
+def test_large_integers_keep_exact_deadband_comparison(
+    previous: object, value: object, deadband: float, is_expected: bool
+) -> None:
+    assert is_beyond_deadband(previous, value, deadband) is is_expected
+
+
+def test_admission_gate_records_int64_increment_beyond_float64_precision() -> (
+    None
+):
+    gate = _gate()
+    policy = ArchivePolicy(deadband=0.0)
+    first = (1 << 63) - 2
+    second = (1 << 63) - 1
+    assert gate.admit(KEY, policy, (first, TS_MS, "good")) == (
+        first,
+        TS_MS,
+        "good",
+    )
+    assert gate.admit(KEY, policy, (second, TS_MS + 1000, "good")) == (
+        second,
+        TS_MS + 1000,
+        "good",
+    )

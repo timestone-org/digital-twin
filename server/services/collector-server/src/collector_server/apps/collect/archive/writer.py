@@ -13,6 +13,8 @@ from datetime import UTC, datetime
 from typing import Any, Protocol
 from uuid import UUID
 
+from sqlalchemy.exc import DataError, DBAPIError, StatementError
+
 from collector_server.apps.collect import tuning
 from collector_server.apps.collect.tuning import PlanView
 from collector_server.stream import ArchiveStream, StreamEntry, source_of
@@ -29,6 +31,34 @@ ENTRIES_PER_READ = 64
 MAX_ROUNDS_PER_FLUSH = 50
 # flush 周期下限，防止把配置写成 0 之后空转打满 CPU
 MIN_FLUSH_INTERVAL_MS = 100
+# 明确属于单行数据或编码不可恢复的异常，不重试整批以免毒丸永久堵流
+_DATA_ERROR_TYPES = (
+    DataError,
+    UnicodeError,
+    ValueError,
+    TypeError,
+    OverflowError,
+)
+
+
+def _is_unrecoverable_row_error(error: BaseException) -> bool:
+    """判断写库失败是否属于不可恢复的单行数据或编码错误。
+
+    ⚠ 连接失效、超时、死锁与未知异常一律判否，保留在流里等待重试（不变式 9）。
+
+    Args: error。
+    """
+    if isinstance(error, DBAPIError) and error.connection_invalidated:
+        return False
+    if isinstance(error, _DATA_ERROR_TYPES):
+        return True
+    if isinstance(error, StatementError) and error.orig is not None:
+        if isinstance(error.orig, _DATA_ERROR_TYPES):
+            return True
+        state = getattr(error.orig, "sqlstate", None)
+        if isinstance(state, str) and state.startswith("22"):
+            return True
+    return False
 
 
 class HistoryStore(Protocol):
@@ -195,8 +225,7 @@ class ArchiveWriter:
                 return written, False
             rows = self._decode(source_id, entries)
             if rows:
-                written = await self._store.store(rows)
-                self._written += written
+                written = await self._store_rows(source_id, rows)
             # ⚠ 只有走到这里才删：写库失败时条目留在流里，下一轮重来
             await self._stream.delete(
                 key, [entry.entry_id for entry in entries]
@@ -210,6 +239,67 @@ class ArchiveWriter:
             )
             return written, False
         return written, True
+
+    async def _store_rows(
+        self, source_id: UUID, rows: Sequence[Mapping[str, Any]]
+    ) -> int:
+        """批量落库；遇不可恢复的数据或编码错误时逐条隔离毒丸行。
+
+        Args: source_id, rows。
+        """
+        try:
+            written = await self._store.store(rows)
+        except Exception as error:
+            if not _is_unrecoverable_row_error(error):
+                raise
+            if len(rows) == 1:
+                self._report_poison(source_id, 1, type(error).__name__)
+                return 0
+            return await self._store_isolated(source_id, rows)
+        self._written += written
+        return written
+
+    async def _store_isolated(
+        self, source_id: UUID, rows: Sequence[Mapping[str, Any]]
+    ) -> int:
+        """逐条写入以保留有效行并丢弃不可恢复的毒丸行；瞬时异常继续外抛。
+
+        Args: source_id, rows。
+        """
+        written = 0
+        poisoned = 0
+        last_error_type = ""
+        for row in rows:
+            try:
+                count = await self._store.store([row])
+            except Exception as error:
+                if not _is_unrecoverable_row_error(error):
+                    raise
+                poisoned += 1
+                last_error_type = type(error).__name__
+                continue
+            written += count
+            self._written += count
+        if poisoned:
+            self._report_poison(source_id, poisoned, last_error_type)
+        return written
+
+    def _report_poison(
+        self, source_id: UUID, dropped: int, error_type: str
+    ) -> None:
+        """记录被隔离丢弃的不可恢复毒丸行数。
+
+        Args: source_id, dropped, error_type。
+        """
+        self._dropped += dropped
+        _logger.error(
+            "archive_poison_row_dropped",
+            "归档行因不可恢复的数据或编码错误被隔离丢弃，其余有效行已落库",
+            source_id=str(source_id),
+            dropped=dropped,
+            dropped_total=self._dropped,
+            error_type=error_type,
+        )
 
     def _decode(
         self, source_id: UUID, entries: Sequence[StreamEntry]

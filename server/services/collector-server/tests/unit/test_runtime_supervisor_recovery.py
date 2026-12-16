@@ -175,6 +175,60 @@ async def test_losing_a_lease_during_plan_fetch_stops_sampling(
         await supervisor.stop()
 
 
+async def test_losing_lease_during_plan_fetch_cancels_inflight_work_promptly(
+    build_plan: Any,
+) -> None:
+    plan = build_plan()
+    lease = FakeLease()
+    fetcher = BlockingFetcher([plan, plan])
+    supervisor, built = _supervisor(lease, fetcher, renew_interval_s=0.01)
+    await supervisor.tick()
+    source_id = plan.sources[0].source_id
+    ticking = asyncio.create_task(supervisor.tick())
+    try:
+        await asyncio.wait_for(fetcher.entered.wait(), timeout=1)
+        lease.answers = [False]
+        # 不释放 fetcher.resume：丢主后必须立即取消在途拉取并完成 stand_down
+        await asyncio.wait_for(ticking, timeout=0.25)
+        assert not supervisor.is_leader
+        assert supervisor.session_of(source_id) is None
+        assert built[0].is_stopped is True
+        assert built[0].reported_stopped == 0
+    finally:
+        fetcher.resume.set()
+        if not ticking.done():
+            ticking.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await ticking
+        await supervisor.stop()
+
+
+async def test_losing_lease_during_shutdown_cancels_hung_drain_promptly(
+    build_plan: Any,
+) -> None:
+    lease = FakeLease()
+    supervisor, built = _supervisor(
+        lease, FakeFetcher([build_plan()]), renew_interval_s=0.01
+    )
+    await supervisor.tick()
+    release = asyncio.Event()
+    entered = _hang_stop(built[0], release)
+    stopping = asyncio.create_task(supervisor.stop())
+    try:
+        await asyncio.wait_for(entered.wait(), timeout=1)
+        lease.answers = [False]
+        await asyncio.wait_for(stopping, timeout=0.25)
+        assert not supervisor.is_leader
+        assert lease.released == 0
+        assert built[0].is_stopped is True
+    finally:
+        release.set()
+        if not stopping.done():
+            stopping.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await stopping
+
+
 async def test_shutdown_renews_lease_until_the_connections_are_closed(
     build_plan: Any,
 ) -> None:
