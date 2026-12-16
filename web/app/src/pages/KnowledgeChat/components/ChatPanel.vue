@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 右区的对话面板：标题栏（当前对话与回合状态）、时间线、输入区。
+ * @fileoverview 右区的对话面板：驾驶舱标题栏（当前对话与回合状态）、时间线、输入区。
  * 与助手面板同一形态，时间线与输入框的壳都是共用件。
  *
  * ⚠ `--ai-edge` 在这里的根上再声明一遍：助手把它声明在 `.ai-panel` 上，
@@ -24,6 +24,7 @@ import type { KnowledgeBase } from '@/api/knowledge'
 import AiCoreIcon from '@/components/ai/AiCoreIcon.vue'
 import AiTimeline from '@/components/ai/AiTimeline.vue'
 import type { KnowledgeConversation } from '@/composables/useKnowledgeConversation'
+import { resolveAiMood } from '@/features/ai/aiMood'
 import KnowledgeWelcome from './KnowledgeWelcome.vue'
 import KnowledgeMascot from '@/features/knowledge/components/KnowledgeMascot.vue'
 import KnowledgeChatComposer from './KnowledgeChatComposer.vue'
@@ -64,6 +65,14 @@ const activeCards = computed(
     ),
 )
 
+const chatMood = computed(() =>
+  resolveAiMood({
+    isAsking: props.chat.isAsking.value,
+    isRunning: props.chat.isRunning.value,
+    entries: props.chat.entries.value,
+  }),
+)
+
 const effort = ref<EffortSelection>('default')
 const emit = defineEmits<{
   send: [text: string, effort?: KnowledgeReasoningEffort | undefined]
@@ -82,10 +91,14 @@ function send(text: string): void {
     padding="none"
     class="chat-panel flex min-h-0 flex-1 flex-col overflow-hidden"
   >
-    <div class="chat-panel__bar">
-      <AiCoreIcon :size="22" />
+    <header class="chat-panel__bar">
+      <span class="chat-panel__badge" aria-hidden="true">
+        <AiCoreIcon :size="24" :mood="chatMood" />
+      </span>
       <span class="chat-panel__name">知识库对话</span>
-      <span class="chat-panel__where">{{ title ?? '新对话' }}</span>
+      <span class="chat-panel__where" :title="title ?? '新对话'">{{
+        title ?? '新对话'
+      }}</span>
       <!-- 反问期间回合也还跑着，先认「等待选择」：那才是此刻要用户做的事 -->
       <DtTag v-if="chat.isAsking.value" intent="warning" size="sm">
         等待选择
@@ -102,7 +115,7 @@ function send(text: string): void {
         :disabled="chat.entries.value.length === 0"
         @click="$emit('restart')"
       />
-    </div>
+    </header>
 
     <AiTimeline
       :entries="cardRows.entries"
@@ -157,9 +170,10 @@ function send(text: string): void {
 .chat-panel {
   background:
     radial-gradient(
-      ellipse at 50% 15%,
-      rgba(var(--accent-primary-rgb), 0.065),
-      transparent 60%
+      92% 36% at 50% 0%,
+      rgba(var(--accent-primary-rgb), 0.085),
+      rgba(var(--accent-secondary-rgb), 0.03) 48%,
+      transparent 74%
     ),
     var(--surface-panel);
   /* 两条发光分隔线共用的一笔。⚠ 用强调色的 rgb 伴生变量拼出来，
@@ -167,22 +181,31 @@ function send(text: string): void {
   --ai-edge: linear-gradient(
     90deg,
     transparent,
-    rgba(var(--accent-primary-rgb), 0.55),
-    rgba(var(--accent-secondary-rgb), 0.35),
+    rgba(var(--accent-primary-rgb), 0.52),
+    rgba(var(--accent-secondary-rgb), 0.32),
     transparent
   );
 }
 
 .chat-panel__working {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
+  align-self: center;
   gap: 0.5rem;
   flex-shrink: 0;
-  color: var(--text-secondary);
-  font-size: 0.75rem;
+  margin-bottom: 0.5rem;
+  padding: 0.25rem 0.9375rem 0.25rem 0.5rem;
+  border: 1px solid rgba(var(--accent-primary-rgb), 0.28);
+  border-radius: var(--radius-pill);
+  background: var(--surface-raised);
+  color: var(--accent-on-surface);
+  font-size: var(--font-size-caption);
+  font-weight: 500;
+  box-shadow: inset 0 1px 0 var(--fx-sheen);
+
   :deep(.knowledge-mascot) {
-    width: 3rem;
+    width: 2.5rem;
   }
 }
 
@@ -190,9 +213,10 @@ function send(text: string): void {
   min-width: 0;
   list-style: none;
 }
+
 .chat-panel__cards {
   display: flex;
-  gap: 0.625rem;
+  gap: 0.75rem;
   flex-wrap: wrap;
   padding: 0.25rem 0 0.5rem;
   margin: 0;
@@ -204,13 +228,10 @@ function send(text: string): void {
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  padding: 0.5rem 0.75rem;
-  /* 标题栏压一层更实的底，滚动内容从它下面过时不会糊在一起 */
-  background: var(--surface-raised);
+  padding: 0.625rem 0.875rem;
+  background: rgba(var(--neutral-fg-rgb), 0.03);
 }
 
-/* 底边那条发光细线。⚠ 用伪元素而不是 border-bottom：border 只能是实色，
-   而这条要中间亮两头淡，才不至于把面板横切成两段。 */
 .chat-panel__bar::after {
   content: '';
   position: absolute;
@@ -221,9 +242,21 @@ function send(text: string): void {
   background: var(--ai-edge);
 }
 
+.chat-panel__badge {
+  display: grid;
+  place-items: center;
+  width: 1.875rem;
+  height: 1.875rem;
+  flex-shrink: 0;
+  border: 1px solid rgba(var(--accent-primary-rgb), 0.25);
+  border-radius: var(--radius-md);
+  background: rgba(var(--accent-primary-rgb), 0.1);
+}
+
 .chat-panel__name {
   color: var(--text-title);
   font-family: var(--font-display);
+  font-size: var(--font-size-body);
   font-weight: 600;
   letter-spacing: 0.02em;
   white-space: nowrap;
@@ -231,13 +264,19 @@ function send(text: string): void {
 }
 
 .chat-panel__where {
-  flex: 1;
+  max-width: 24rem;
+  margin-right: auto;
+  padding: 0.0625rem 0.5rem;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-pill);
+  background: rgba(var(--neutral-fg-rgb), 0.05);
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--text-secondary);
-  font-size: 0.75rem;
+  font-size: var(--font-size-caption);
+  line-height: 1.45;
 }
 
 /* 消息列钉在可读的宽度上居中：铺满整块面板时一行有一千多像素，读起来要甩头 */

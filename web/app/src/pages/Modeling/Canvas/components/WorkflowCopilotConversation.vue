@@ -1,7 +1,17 @@
 <script setup lang="ts">
 /** @fileoverview 工作流对话的消息、起步问题与输入区。 */
-import { DtButton, DtIcon, DtNotice, DtTextarea } from '@dt/ui'
-import { computed, nextTick, ref, watch } from 'vue'
+import {
+  DtButton,
+  DtIcon,
+  DtMarkdown,
+  DtNotice,
+  DtSpinner,
+  DtTextarea,
+} from '@dt/ui'
+import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
+
+import AiCoreIcon from '@/components/ai/AiCoreIcon.vue'
+import { modLabelOf } from '@/features/ai/composeKeys'
 import type {
   WorkflowCopilotMessage,
   WorkflowCopilotPhase,
@@ -23,6 +33,7 @@ const emit = defineEmits<{
 
 const MAX_PROMPT_LENGTH = 2000
 const BOTTOM_DISTANCE = 48
+const COPY_RESET_MS = 1800
 const PHASE_LABELS: Record<WorkflowCopilotPhase, string> = {
   submitting: '正在等待工作流助手…',
   reading_context: '正在读取工作流上下文…',
@@ -48,6 +59,10 @@ const draft = defineModel<string>('draft', { required: true })
 const composer = ref<HTMLFormElement | null>(null)
 const transcript = ref<HTMLDivElement | null>(null)
 const isFollowing = ref(true)
+const copiedId = ref<string | null>(null)
+let copyTimer: ReturnType<typeof setTimeout> | null = null
+
+const modKey = modLabelOf(navigator.platform)
 const requestMessage = computed(() => props.requestBlockReason?.trim() ?? '')
 const isLoading = computed(() => props.phase !== null)
 const canSubmit = computed(
@@ -114,12 +129,36 @@ function submitShortcut(event: KeyboardEvent): void {
   event.preventDefault()
   submit()
 }
+
+async function copyMessage(id: string, text: string): Promise<void> {
+  try {
+    await navigator.clipboard?.writeText(text)
+    copiedId.value = id
+    if (copyTimer !== null) clearTimeout(copyTimer)
+    copyTimer = setTimeout(() => {
+      copiedId.value = null
+      copyTimer = null
+    }, COPY_RESET_MS)
+  } catch {
+    // 宿主禁剪贴板时静默跳过
+  }
+}
+
+onUnmounted(() => {
+  if (copyTimer !== null) {
+    clearTimeout(copyTimer)
+    copyTimer = null
+  }
+})
 </script>
 
 <template>
   <section class="copilot-conversation" aria-label="工作流对话">
     <header class="copilot-conversation__head">
-      <h3>对话</h3>
+      <div class="copilot-conversation__head-title">
+        <DtIcon name="sparkles" :size="14" />
+        <h3>对话</h3>
+      </div>
       <DtButton
         v-if="messages.length > 0"
         variant="ghost"
@@ -142,19 +181,23 @@ function submitShortcut(event: KeyboardEvent): void {
       @scroll.passive="syncScroll"
     >
       <div v-if="messages.length === 0" class="copilot-conversation__welcome">
-        <span class="copilot-conversation__symbol" aria-hidden="true">
-          <DtIcon name="workflow" :size="24" />
+        <span class="copilot-conversation__hero" aria-hidden="true">
+          <AiCoreIcon :size="58" mood="idle" />
         </span>
         <h4>请描述分析目标</h4>
-        <p>请说明需要分析的问题和可用数据。</p>
+        <p>请说明需要分析的问题和可用数据，助手将推荐可校验的算子与连线。</p>
         <div class="copilot-conversation__starters">
           <DtButton
             v-for="starter in starters"
             :key="starter.label"
+            class="copilot-conversation__starter"
             :disabled="isLoading || requestMessage.length > 0"
             variant="outline"
             intent="neutral"
             size="sm"
+            icon="sparkles"
+            icon-right="arrow-right"
+            :title="starter.text"
             @click="prepare(starter.text)"
           >
             {{ starter.label }}
@@ -168,15 +211,33 @@ function submitShortcut(event: KeyboardEvent): void {
         class="copilot-conversation__message"
         :class="{ 'copilot-conversation__message--user': item.role === 'user' }"
       >
-        <p class="copilot-conversation__author">
-          {{ item.role === 'user' ? '你' : '工作流助手' }}
+        <div class="copilot-conversation__meta">
+          <p class="copilot-conversation__author">
+            {{ item.role === 'user' ? '你' : '工作流助手' }}
+          </p>
+          <DtButton
+            v-if="item.role !== 'user'"
+            class="copilot-conversation__copy"
+            variant="ghost"
+            intent="neutral"
+            size="xs"
+            :icon="copiedId === item.id ? 'check' : 'copy'"
+            :aria-label="copiedId === item.id ? '已复制回答' : '复制回答'"
+            :title="copiedId === item.id ? '已复制' : '复制回答'"
+            @click="() => void copyMessage(item.id, item.text)"
+          />
+        </div>
+        <p v-if="item.role === 'user'" class="copilot-conversation__text">
+          {{ item.text }}
         </p>
-        <p class="copilot-conversation__text">{{ item.text }}</p>
+        <div v-else class="copilot-conversation__markdown">
+          <DtMarkdown :text="item.text" />
+        </div>
       </div>
 
       <p v-if="phase !== null" class="copilot-conversation__pending">
-        <DtIcon name="workflow" :size="14" aria-hidden="true" />
-        {{ PHASE_LABELS[phase] }}
+        <DtSpinner :size="13" :label="PHASE_LABELS[phase]" />
+        <span>{{ PHASE_LABELS[phase] }}</span>
       </p>
     </div>
 
@@ -199,6 +260,9 @@ function submitShortcut(event: KeyboardEvent): void {
         :disabled="requestMessage.length > 0"
       />
       <div class="copilot-conversation__actions">
+        <span class="copilot-conversation__shortcut" aria-hidden="true">
+          {{ modKey }}⏎ 发送
+        </span>
         <DtButton
           v-if="isLoading"
           variant="outline"
@@ -236,16 +300,25 @@ function submitShortcut(event: KeyboardEvent): void {
 
 .copilot-conversation__head {
   display: flex;
-  min-height: 3rem;
+  min-height: 2.875rem;
   align-items: center;
   justify-content: space-between;
   gap: 0.75rem;
   padding: 0.5rem 1rem;
   border-bottom: 1px solid var(--border-subtle);
+  background: var(--surface-panel);
+}
+
+.copilot-conversation__head-title {
+  display: flex;
+  align-items: center;
+  gap: 0.4375rem;
+  color: var(--accent-on-surface);
 
   h3 {
     margin: 0;
-    font-size: var(--font-size-section);
+    font-size: var(--font-size-body);
+    font-weight: 600;
     color: var(--text-title);
   }
 }
@@ -254,7 +327,7 @@ function submitShortcut(event: KeyboardEvent): void {
   display: flex;
   min-height: 0;
   flex-direction: column;
-  gap: 1rem;
+  gap: 0.875rem;
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 1rem;
@@ -264,9 +337,10 @@ function submitShortcut(event: KeyboardEvent): void {
   display: grid;
   flex: 1 0 auto;
   align-content: center;
-  justify-items: start;
+  justify-items: center;
   gap: 0.625rem;
-  padding: 0.75rem 0.25rem;
+  padding: 1rem 0.5rem;
+  text-align: center;
 
   h4 {
     margin: 0;
@@ -277,57 +351,101 @@ function submitShortcut(event: KeyboardEvent): void {
   }
 
   p {
+    max-width: 28rem;
     margin: 0;
     color: var(--text-secondary);
+    font-size: var(--font-size-compact);
   }
 }
 
-.copilot-conversation__symbol {
+.copilot-conversation__hero {
+  position: relative;
   display: grid;
-  width: 2.75rem;
-  height: 2.75rem;
-  margin-bottom: 0.25rem;
   place-items: center;
-  border: 1px solid var(--border-default);
-  border-radius: var(--radius-md);
-  background: var(--surface-raised);
-  color: var(--accent-on-surface);
+  margin-bottom: 0.25rem;
+}
+
+.copilot-conversation__hero::before {
+  content: '';
+  position: absolute;
+  inset: -0.75rem;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    rgba(var(--accent-primary-rgb), 0.16),
+    transparent 70%
+  );
+  pointer-events: none;
 }
 
 .copilot-conversation__starters {
   display: flex;
   flex-wrap: wrap;
+  justify-content: center;
   gap: 0.5rem;
-  margin-top: 0.375rem;
+  margin-top: 0.5rem;
 }
 
 .copilot-conversation__message {
   min-width: 0;
   align-self: stretch;
+  padding: 0.625rem 0.8125rem;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm) var(--radius-lg) var(--radius-lg)
+    var(--radius-lg);
+  background: var(--surface-panel);
 
   &--user {
     width: fit-content;
     max-width: 88%;
     align-self: flex-end;
+    padding: 0;
+    border: none;
+    background: transparent;
 
-    .copilot-conversation__author {
-      text-align: end;
+    .copilot-conversation__meta {
+      justify-content: flex-end;
     }
 
     .copilot-conversation__text {
-      padding: 0.625rem 0.75rem;
-      border: 1px solid var(--border-default);
-      border-radius: var(--radius-md);
-      background: var(--surface-raised);
+      padding: 0.5625rem 0.875rem;
+      border-radius: var(--radius-lg) var(--radius-lg) var(--radius-sm)
+        var(--radius-lg);
+      background: linear-gradient(
+        135deg,
+        color-mix(in srgb, var(--accent-primary) 88%, var(--fx-const-lighten)),
+        var(--accent-primary)
+      );
+      color: var(--text-on-emphasis);
+      font-weight: 500;
+      box-shadow: 0 8px 20px -10px rgba(var(--accent-primary-rgb), 0.55);
     }
   }
 }
 
+.copilot-conversation__meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.25rem;
+}
+
 .copilot-conversation__author {
-  margin: 0 0 0.25rem;
+  margin: 0;
   font-size: var(--font-size-caption);
   font-weight: 600;
   color: var(--text-secondary);
+}
+
+.copilot-conversation__copy {
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+
+.copilot-conversation__message:hover .copilot-conversation__copy,
+.copilot-conversation__message:focus-within .copilot-conversation__copy {
+  opacity: 1;
 }
 
 .copilot-conversation__text {
@@ -337,11 +455,23 @@ function submitShortcut(event: KeyboardEvent): void {
   color: var(--text-primary);
 }
 
+.copilot-conversation__markdown {
+  min-width: 0;
+  color: var(--text-primary);
+  font-size: var(--font-size-body);
+  line-height: 1.65;
+}
+
 .copilot-conversation__pending {
-  display: flex;
+  display: inline-flex;
   align-items: center;
+  align-self: flex-start;
   gap: 0.5rem;
   margin: 0;
+  padding: 0.3125rem 0.75rem;
+  border: 1px solid rgba(var(--accent-primary-rgb), 0.35);
+  border-radius: var(--radius-pill);
+  background: rgba(var(--accent-primary-rgb), 0.08);
   font-size: var(--font-size-compact);
   color: var(--accent-on-surface);
 }
@@ -361,6 +491,19 @@ function submitShortcut(event: KeyboardEvent): void {
 
 .copilot-conversation__actions {
   display: flex;
-  justify-content: flex-end;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.copilot-conversation__shortcut {
+  color: var(--text-disabled);
+  font-size: var(--font-size-caption);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .copilot-conversation__copy {
+    transition: none;
+  }
 }
 </style>

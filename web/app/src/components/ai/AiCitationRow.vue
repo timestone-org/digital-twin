@@ -131,6 +131,7 @@ onUnmounted(() => {
         class="cites__open-pdf"
         size="sm"
         variant="outline"
+        icon="scan-eye"
         @click="isPreviewOpen = true"
       >
         打开原件第 {{ pdfPage }} 页
@@ -157,29 +158,46 @@ onUnmounted(() => {
 <style scoped lang="scss">
 .cites__row {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 0.5rem;
   width: 100%;
-  padding: 0.1875rem 0.25rem;
-  border: none;
+  padding: 0.3125rem 0.4375rem;
+  border: 1px solid transparent;
   border-radius: var(--radius-sm);
   background: transparent;
   color: var(--text-secondary);
   font: inherit;
-  font-size: 0.75rem;
+  font-size: var(--font-size-caption);
   text-align: left;
   cursor: pointer;
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease;
 }
 
 .cites__row:hover {
+  border-color: var(--border-subtle);
   background: var(--surface-raised);
 }
 
-/* 角标：与正文里那个字符同一个字形，靠颜色认出来它是可点的 */
+.cites__row:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: -1px;
+}
+
+/* 角标：与正文里那个字符同一个字形，胶囊底色强化可点与回查感 */
 .cites__mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   flex: none;
-  color: var(--accent-primary);
-  font-size: 0.875rem;
+  padding: 0 0.3125rem;
+  border-radius: var(--radius-pill);
+  background: rgba(var(--accent-primary-rgb), 0.12);
+  color: var(--accent-on-surface);
+  font-size: var(--font-size-compact);
+  font-weight: 600;
+  line-height: 1.4;
 }
 
 .cites__summary {
@@ -189,9 +207,11 @@ onUnmounted(() => {
   min-width: 0;
   overflow-wrap: anywhere;
 }
+
 .cites__where {
   color: var(--text-secondary);
 }
+
 .cites__preview {
   display: -webkit-box;
   overflow: hidden;
@@ -203,26 +223,34 @@ onUnmounted(() => {
 
 .cites__fold {
   flex: none;
+  margin-top: 0.1875rem;
   color: var(--text-disabled);
 }
 
 .cites__body {
-  margin: 0 0 0.375rem 1.5rem;
-  padding-left: 0.5rem;
-  border-left: 1px solid var(--border-default);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.5rem;
+  margin: 0.1875rem 0 0.375rem 1.375rem;
+  padding: 0.5rem 0.625rem;
+  border: 1px solid var(--border-subtle);
+  border-left: 2px solid rgba(var(--accent-primary-rgb), 0.45);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  background: var(--surface-sunken);
 }
 
 .cites__text {
   margin: 0;
   color: var(--text-primary);
-  font-size: 0.75rem;
-  line-height: 1.6;
+  font-size: var(--font-size-caption);
+  line-height: 1.65;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
 .cites__figure {
-  margin: 0.375rem 0 0;
+  margin: 0;
 }
 
 .cites__figure img {
@@ -235,7 +263,13 @@ onUnmounted(() => {
 
 .cites__figure figcaption {
   padding-top: 0.1875rem;
-  color: var(--text-disabled);
+  color: var(--text-secondary);
   font-size: var(--font-size-caption);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cites__row {
+    transition: none;
+  }
 }
 </style>

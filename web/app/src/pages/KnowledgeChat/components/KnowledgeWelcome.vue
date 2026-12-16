@@ -10,7 +10,10 @@ defineEmits<{ starter: [text: string] }>()
 <template>
   <section class="knowledge-welcome" aria-label="知识探索">
     <KnowledgeMascot />
-    <p class="knowledge-welcome__eyebrow">让知识触手可及</p>
+    <p class="knowledge-welcome__eyebrow">
+      <DtIcon name="sparkles" :size="12" />
+      <span>让知识触手可及</span>
+    </p>
     <h2>带上好奇心，一起找答案</h2>
     <p class="knowledge-welcome__hint">可检索知识库资料或查询实时数据。</p>
     <div class="knowledge-welcome__starters">
@@ -21,14 +24,31 @@ defineEmits<{ starter: [text: string] }>()
         class="knowledge-welcome__starter"
         @click="$emit('starter', one)"
       >
-        <template #leading><DtIcon name="search" :size="16" /></template>
+        <template #leading>
+          <span class="knowledge-welcome__lead" aria-hidden="true">
+            <DtIcon name="search" :size="15" />
+          </span>
+        </template>
         <span>{{ one }}</span>
-        <template #trailing><DtIcon name="arrow-right" :size="14" /></template>
+        <template #trailing>
+          <DtIcon name="arrow-right" :size="14" class="knowledge-welcome__go" />
+        </template>
       </DtButton>
     </div>
-    <p class="knowledge-welcome__footnote">
-      支持连续追问 · 可选择知识库范围 · 回答中的引用可供核对
-    </p>
+    <ul class="knowledge-welcome__caps" aria-label="支持能力">
+      <li>
+        <DtIcon name="sparkles" :size="12" />
+        <span>支持连续追问</span>
+      </li>
+      <li>
+        <DtIcon name="layers" :size="12" />
+        <span>可选择知识库范围</span>
+      </li>
+      <li>
+        <DtIcon name="link" :size="12" />
+        <span>回答中的引用可供核对</span>
+      </li>
+    </ul>
   </section>
 </template>
 
@@ -37,43 +57,96 @@ defineEmits<{ starter: [text: string] }>()
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: clamp(0.75rem, 3vh, 2.5rem) 0.5rem 1.5rem;
+  padding: clamp(0.75rem, 3vh, 2.25rem) 0.5rem 1.5rem;
   text-align: center;
+
   h2 {
-    margin: 0.5rem 0 0;
+    margin: 0.625rem 0 0;
     color: var(--text-title);
-    font-size: clamp(1.25rem, 2vw, 1.8rem);
+    font-family: var(--font-display);
+    font-size: clamp(1.25rem, 2vw, 1.75rem);
     font-weight: 650;
-    letter-spacing: 0.035em;
+    letter-spacing: 0.03em;
   }
+
   &__eyebrow {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
     margin: 0;
+    padding: 0.1875rem 0.75rem;
+    border: 1px solid rgba(var(--accent-primary-rgb), 0.28);
+    border-radius: var(--radius-pill);
+    background: rgba(var(--accent-primary-rgb), 0.08);
     color: var(--accent-on-surface);
-    font-size: 0.75rem;
-    letter-spacing: 0.2em;
+    font-size: var(--font-size-caption);
+    font-weight: 500;
+    letter-spacing: 0.12em;
   }
+
   &__hint {
-    margin: 0.75rem 0 1.5rem;
+    margin: 0.625rem 0 1.5rem;
     color: var(--text-secondary);
-    font-size: 0.875rem;
-    line-height: 1.8;
+    font-size: var(--font-size-body);
+    line-height: 1.7;
   }
+
   &__starters {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 0.75rem;
-    width: min(100%, 39rem);
+    width: min(100%, 40rem);
   }
+
   &__starter {
     height: auto;
-    min-height: 3.5rem;
+    min-height: 3.75rem;
     padding: 0.875rem 1rem;
     border: 1px solid var(--border-default);
     border-radius: var(--radius-lg);
     background: var(--surface-panel);
     text-align: left;
     white-space: normal;
+    box-shadow: inset 0 1px 0 var(--fx-sheen);
+    transition:
+      transform 0.18s ease,
+      border-color 0.18s ease,
+      background 0.18s ease,
+      box-shadow 0.18s ease;
   }
+
+  &__starter:hover {
+    border-color: var(--border-hover);
+    background: var(--surface-raised);
+    box-shadow:
+      inset 0 1px 0 var(--fx-sheen),
+      0 10px 24px -16px rgba(var(--accent-primary-rgb), 0.45);
+    transform: translateY(-2px);
+  }
+
+  &__lead {
+    display: grid;
+    place-items: center;
+    width: 1.875rem;
+    height: 1.875rem;
+    flex-shrink: 0;
+    border-radius: var(--radius-md);
+    background: rgba(var(--accent-primary-rgb), 0.12);
+    color: var(--accent-on-surface);
+  }
+
+  &__go {
+    color: var(--text-disabled);
+    transition:
+      transform 0.18s ease,
+      color 0.18s ease;
+  }
+
+  &__starter:hover &__go {
+    color: var(--accent-on-surface);
+    transform: translateX(2px);
+  }
+
   &__starter :deep(.dt-btn__label) {
     white-space: normal;
     text-align: left;
@@ -81,30 +154,67 @@ defineEmits<{ starter: [text: string] }>()
     min-width: 0;
     overflow-wrap: anywhere;
   }
-  &__footnote {
-    margin: 1.25rem 0 0;
-    color: var(--text-secondary);
-    font-size: var(--font-size-caption);
-    line-height: 1.7;
+
+  &__caps {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0.5rem;
+    margin: 1.5rem 0 0;
+    padding: 0;
+    list-style: none;
+
+    li {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.3125rem;
+      padding: 0.1875rem 0.625rem;
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-pill);
+      background: var(--surface-sunken);
+      color: var(--text-secondary);
+      font-size: var(--font-size-caption);
+    }
+
+    li :deep(svg) {
+      color: var(--accent-on-surface);
+    }
   }
 }
+
 @media (min-width: 641px) and (max-height: 800px) {
   .knowledge-welcome {
     padding-block: 0.75rem;
   }
+
   .knowledge-welcome :deep(.knowledge-mascot) {
     width: 9rem;
   }
+
   .knowledge-welcome__hint {
     margin-block: 0.5rem 1rem;
   }
 }
+
 @media (max-width: 640px) {
   .knowledge-welcome__starters {
     grid-template-columns: 1fr;
   }
+
   .knowledge-welcome :deep(.knowledge-mascot) {
     width: 10rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .knowledge-welcome__starter,
+  .knowledge-welcome__go {
+    transition: none;
+  }
+
+  .knowledge-welcome__starter:hover,
+  .knowledge-welcome__starter:hover .knowledge-welcome__go {
+    transform: none;
   }
 }
 </style>

@@ -64,7 +64,7 @@ function toggle(baseId: string): void {
         <button
           type="button"
           class="chat-scope__trigger"
-          :class="{ 'is-open': isOpen }"
+          :class="{ 'is-open': isOpen, 'is-narrowed': scope !== null }"
           :disabled="disabled"
           aria-haspopup="dialog"
           :aria-expanded="isOpen"
@@ -72,8 +72,13 @@ function toggle(baseId: string): void {
           :title="`当前对话检索范围为${label}`"
           @click="open"
         >
-          <DtIcon name="layers" :size="14" />
+          <DtIcon name="layers" :size="13" />
           <span class="chat-scope__label">范围 · {{ label }}</span>
+          <DtIcon
+            :name="isOpen ? 'chevron-up' : 'chevron-down'"
+            :size="12"
+            class="chat-scope__caret"
+          />
         </button>
       </template>
 
@@ -131,25 +136,41 @@ function toggle(baseId: string): void {
 <style scoped lang="scss">
 .chat-scope {
   display: flex;
-  padding-bottom: 0.375rem;
+  padding-bottom: 0.4375rem;
 }
 
 .chat-scope__trigger {
   display: inline-flex;
   align-items: center;
-  gap: 0.25rem;
-  padding: 0.125rem 0.5rem;
+  gap: 0.3125rem;
+  padding: 0.1875rem 0.625rem;
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-pill);
-  background: transparent;
+  background: var(--surface-panel);
   color: var(--text-secondary);
-  font-size: 0.75rem;
+  font-size: var(--font-size-caption);
   cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    background 0.15s ease,
+    color 0.15s ease;
+
+  &.is-narrowed {
+    border-color: rgba(var(--accent-primary-rgb), 0.45);
+    background: rgba(var(--accent-primary-rgb), 0.1);
+    color: var(--accent-on-surface);
+  }
 
   &:hover:not(:disabled),
   &.is-open {
     border-color: var(--accent-primary);
+    background: var(--surface-raised);
     color: var(--text-primary);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--accent-primary);
+    outline-offset: 1px;
   }
 
   &:disabled {
@@ -163,6 +184,10 @@ function toggle(baseId: string): void {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.chat-scope__caret {
+  color: var(--text-disabled);
 }
 
 .chat-scope__panel {
@@ -179,6 +204,7 @@ function toggle(baseId: string): void {
   margin: 0;
   color: var(--text-secondary);
   font-size: var(--font-size-caption);
+  font-weight: 600;
 }
 
 .chat-scope__list {
@@ -193,7 +219,7 @@ function toggle(baseId: string): void {
 .chat-scope__empty {
   margin: 0;
   color: var(--text-disabled);
-  font-size: 0.75rem;
+  font-size: var(--font-size-caption);
 }
 
 .chat-scope__gone {
@@ -202,6 +228,12 @@ function toggle(baseId: string): void {
   justify-content: space-between;
   gap: 0.5rem;
   color: var(--text-disabled);
-  font-size: 0.75rem;
+  font-size: var(--font-size-caption);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-scope__trigger {
+    transition: none;
+  }
 }
 </style>

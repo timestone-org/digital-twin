@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * @fileoverview 助手做的一步 —— 界面上「AI 做了什么」逐条渲染的就是它。
- * 折叠时是一行，展开后是这一步的入参、产出与截图。
+ * 折叠时是一条带状态色轨的步骤卡，展开后是这一步的入参、产出与截图。
  *
  * ⚠ 失败的一步照样要摆出来，而且要与成功的一眼分得开。藏起来的话，用户看到
  * 的是「助手做了几件事然后给了个奇怪的答复」，而看不出中间哪一步没成。
@@ -11,7 +11,7 @@
  * 功能最常见的失败。
  */
 import { computed, ref } from 'vue'
-import { DtIcon, DtMarkdown, DtModal, DtTag } from '@dt/ui'
+import { DtIcon, DtMarkdown, DtModal, DtSpinner, DtTag } from '@dt/ui'
 import type { IconName } from '@dt/ui'
 
 import type { RunnerStep } from '@/features/ai/turnRunner'
@@ -64,7 +64,12 @@ function toggle(): void {
 <template>
   <li
     class="ai-step"
-    :class="{ 'ai-step--failed': isFailed, 'ai-step--stopped': isStopped }"
+    :class="{
+      'ai-step--failed': isFailed,
+      'ai-step--stopped': isStopped,
+      'ai-step--ok': isSucceeded,
+      'ai-step--busy': isRunning || isWaiting,
+    }"
   >
     <!-- ⚠ 没东西可展开时禁用而不是换成 div：换标签的话，同一行在两种状态下
          的可聚焦性不一样，键盘走位会时有时无 -->
@@ -75,9 +80,12 @@ function toggle(): void {
       :aria-expanded="isOpen"
       @click="toggle"
     >
-      <DtIcon :name="icon" :size="14" class="ai-step__icon" />
+      <span class="ai-step__badge" aria-hidden="true">
+        <DtSpinner v-if="isRunning" :size="12" label="执行中" />
+        <DtIcon v-else :name="icon" :size="13" class="ai-step__icon" />
+      </span>
       <span class="ai-step__title">
-        <span>{{ step.title }}</span>
+        <span class="ai-step__name">{{ step.title }}</span>
         <span v-if="summary" class="ai-step__summary">{{ summary }}</span>
       </span>
       <DtIcon
@@ -126,6 +134,9 @@ function toggle(): void {
           @click="isZoomed = true"
         >
           <img :src="step.image" alt="助手读取的画布截图" />
+          <span class="ai-step__shot-cue" aria-hidden="true">
+            <DtIcon name="zoom-in" :size="13" />
+          </span>
         </button>
         <figcaption>助手读取的画布截图</figcaption>
       </figure>
@@ -153,11 +164,39 @@ function toggle(): void {
 
 <style scoped lang="scss">
 .ai-step {
+  --ai-step-rail: var(--state-warning);
+
   display: flex;
   flex-direction: column;
+  border: 1px solid var(--border-subtle);
+  border-left: 3px solid var(--ai-step-rail);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  background: var(--surface-panel);
   color: var(--text-secondary);
-  font-size: 0.8125rem;
+  font-size: var(--font-size-compact);
   line-height: 1.5;
+  transition: border-color 0.16s ease;
+}
+
+.ai-step--ok {
+  --ai-step-rail: rgba(var(--state-success-rgb), 0.72);
+}
+
+.ai-step--busy {
+  --ai-step-rail: var(--accent-primary);
+  border-color: rgba(var(--accent-primary-rgb), 0.3);
+}
+
+.ai-step--failed {
+  --ai-step-rail: var(--state-danger);
+  border-color: rgba(var(--state-danger-rgb), 0.32);
+  color: var(--state-danger-on-surface);
+}
+
+.ai-step--stopped {
+  --ai-step-rail: var(--state-idle);
+  color: var(--text-disabled);
 }
 
 .ai-step__head {
@@ -165,35 +204,49 @@ function toggle(): void {
   align-items: center;
   gap: 0.5rem;
   width: 100%;
-  padding: 0.25rem 0.5rem;
+  padding: 0.4375rem 0.625rem;
   border: none;
-  border-radius: var(--radius-sm);
   background: transparent;
   color: inherit;
   font: inherit;
   text-align: left;
   cursor: pointer;
+  transition: background 0.15s ease;
 }
 
 .ai-step__head:hover:not(:disabled) {
   background: var(--surface-raised);
 }
 
+.ai-step__head:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: -2px;
+}
+
 .ai-step__head:disabled {
   cursor: default;
 }
 
-.ai-step--failed {
-  color: var(--state-danger-on-surface);
+.ai-step__badge {
+  display: grid;
+  place-items: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  flex: none;
+  border-radius: var(--radius-sm);
+  background: rgba(var(--accent-primary-rgb), 0.1);
 }
 
-.ai-step--stopped {
-  color: var(--text-disabled);
+.ai-step--failed .ai-step__badge {
+  background: rgba(var(--state-danger-rgb), 0.14);
+}
+
+.ai-step--stopped .ai-step__badge {
+  background: var(--surface-sunken);
 }
 
 .ai-step__icon {
-  flex: none;
-  color: var(--accent-primary);
+  color: var(--accent-on-surface);
 }
 
 .ai-step--failed .ai-step__icon,
@@ -201,22 +254,39 @@ function toggle(): void {
   color: var(--state-danger-on-surface);
 }
 
+.ai-step--stopped .ai-step__icon {
+  color: var(--text-disabled);
+}
+
 .ai-step__title {
   display: flex;
   flex-direction: column;
   flex: 1;
   min-width: 0;
+}
+
+.ai-step__name {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  color: var(--text-primary);
+  font-weight: 500;
+}
+
+.ai-step--failed .ai-step__name {
+  color: var(--state-danger-on-surface);
+}
+
+.ai-step--stopped .ai-step__name {
+  color: var(--text-disabled);
 }
 
 .ai-step__summary {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--text-disabled);
-  font-size: 0.75rem;
+  color: var(--text-secondary);
+  font-size: var(--font-size-caption);
 }
 
 .ai-step__shot,
@@ -234,10 +304,8 @@ function toggle(): void {
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
-  margin: 0.125rem 0 0.375rem 1.75rem;
-  padding: 0.5rem 0.625rem;
-  border-left: 2px solid var(--border-default);
-  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  padding: 0.5625rem 0.75rem;
+  border-top: 1px solid var(--border-subtle);
   background: var(--surface-sunken);
 }
 
@@ -246,9 +314,9 @@ function toggle(): void {
 .ai-step__args {
   display: grid;
   grid-template-columns: minmax(4rem, auto) 1fr;
-  gap: 0.125rem 0.625rem;
+  gap: 0.25rem 0.75rem;
   margin: 0;
-  font-size: 0.75rem;
+  font-size: var(--font-size-caption);
 }
 
 .ai-step__args dt {
@@ -269,11 +337,12 @@ function toggle(): void {
 }
 
 .ai-step__shot-btn {
+  position: relative;
   display: block;
   width: 100%;
   padding: 0;
   border: 1px solid var(--border-default);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-md);
   overflow: hidden;
   background: transparent;
   cursor: zoom-in;
@@ -285,9 +354,29 @@ function toggle(): void {
   height: auto;
 }
 
+.ai-step__shot-cue {
+  position: absolute;
+  right: 0.5rem;
+  bottom: 0.5rem;
+  display: grid;
+  place-items: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-pill);
+  background: var(--surface-overlay);
+  color: var(--text-title);
+  opacity: 0.85;
+  transition: opacity 0.15s ease;
+}
+
+.ai-step__shot-btn:hover .ai-step__shot-cue {
+  opacity: 1;
+}
+
 .ai-step__shot-box figcaption {
   padding-top: 0.25rem;
-  color: var(--text-disabled);
+  color: var(--text-secondary);
   font-size: var(--font-size-caption);
 }
 
@@ -295,7 +384,7 @@ function toggle(): void {
 .ai-step__out {
   margin: 0;
   color: var(--text-primary);
-  font-size: 0.75rem;
+  font-size: var(--font-size-caption);
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
@@ -306,9 +395,11 @@ function toggle(): void {
 
 .ai-step__reason {
   margin: 0;
-  padding: 0 0.5rem 0.25rem 2rem;
+  padding: 0.375rem 0.6875rem 0.5rem;
+  border-top: 1px solid rgba(var(--state-danger-rgb), 0.2);
+  background: rgba(var(--state-danger-rgb), 0.06);
   color: var(--state-danger-on-surface);
-  font-size: 0.75rem;
+  font-size: var(--font-size-caption);
   line-height: 1.5;
 }
 
@@ -317,5 +408,13 @@ function toggle(): void {
   width: 100%;
   height: auto;
   border-radius: var(--radius-sm);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ai-step,
+  .ai-step__head,
+  .ai-step__shot-cue {
+    transition: none;
+  }
 }
 </style>

@@ -29,8 +29,9 @@ const groups = computed(() => groupedCitations(props.items))
 <template>
   <section class="cites" aria-label="本次回答的引用来源">
     <h4 class="cites__head">
-      <DtIcon name="link" :size="14" />
-      依据
+      <DtIcon name="link" :size="13" class="cites__head-icon" />
+      <span>依据</span>
+      <span class="cites__count">{{ items.length }}</span>
     </h4>
     <div v-for="group in groups" :key="group.documentId" class="cites__doc">
       <p class="cites__title">
@@ -55,12 +56,13 @@ const groups = computed(() => groupedCitations(props.items))
 .cites {
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
-  margin-top: 0.5rem;
-  padding: 0.625rem 0.75rem;
-  border-left: 2px solid var(--accent-primary);
-  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
-  background: var(--surface-sunken);
+  gap: 0.625rem;
+  margin-top: 0.25rem;
+  padding: 0.6875rem 0.8125rem;
+  border: 1px solid var(--border-subtle);
+  border-left: 3px solid var(--accent-primary);
+  border-radius: var(--radius-md);
+  background: var(--surface-panel);
 }
 
 .cites__head {
@@ -69,14 +71,28 @@ const groups = computed(() => groupedCitations(props.items))
   gap: 0.375rem;
   margin: 0;
   color: var(--text-secondary);
-  font-size: 0.75rem;
+  font-size: var(--font-size-caption);
   font-weight: 600;
+}
+
+.cites__head-icon {
+  color: var(--accent-on-surface);
+}
+
+.cites__count {
+  padding: 0 0.375rem;
+  border-radius: var(--radius-pill);
+  background: rgba(var(--accent-primary-rgb), 0.12);
+  color: var(--accent-on-surface);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-caption);
+  font-variant-numeric: tabular-nums;
 }
 
 .cites__doc {
   display: flex;
   flex-direction: column;
-  gap: 0.25rem;
+  gap: 0.3125rem;
 }
 
 .cites__title {
@@ -85,11 +101,11 @@ const groups = computed(() => groupedCitations(props.items))
   align-items: center;
   gap: 0.375rem;
   margin: 0;
-  font-size: 0.8125rem;
+  font-size: var(--font-size-compact);
 }
 
 .cites__name {
-  color: var(--text-primary);
+  color: var(--text-title);
   font-weight: 600;
   overflow-wrap: anywhere;
 }
@@ -100,10 +116,11 @@ const groups = computed(() => groupedCitations(props.items))
 }
 
 .cites__list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1875rem;
   margin: 0;
   padding: 0;
   list-style: none;
 }
-
-/* 角标：与正文里那个字符同一个字形，靠颜色认出来它是可点的 */
 </style>
