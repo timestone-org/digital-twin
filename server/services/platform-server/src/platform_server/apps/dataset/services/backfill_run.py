@@ -298,14 +298,17 @@ async def _recompute_window(
     scope = await _compile(context.sessions, columns, plan.timezone, state)
     if scope is None:
         return None
+    target = (
+        RecordWindow(table_id=table_id)
+        if scope.plan.needs_whole
+        else RecordWindow(table_id=table_id, since=plan.first, until=utcnow())
+    )
     async with context.sessions.session() as session:
         return await recompute_range(
             session,
             scope,
             table_id=table_id,
-            window=RecordWindow(
-                table_id=table_id, since=plan.first, until=utcnow()
-            ),
+            window=target,
         )
 
 

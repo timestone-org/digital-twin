@@ -6,6 +6,7 @@
 """
 
 from datetime import UTC, datetime
+from decimal import Decimal
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -299,11 +300,20 @@ def test_a_window_aggregate_that_overflows_is_blank(function: str) -> None:
     assert compute(f"{function}({{a}}, '1h')", cache) is None
 
 
-def test_a_whole_column_total_that_overflows_is_blank() -> None:
+def test_overflowing_whole_sum_is_blank_while_mean_stays_finite() -> None:
     stats = WholeStats().fold(1.7e308).fold(1.7e308)
     cache = HistoryCache(tz=UTC, whole_stats={"a": stats})
     assert compute("SUM_ALL({a})", cache) is None
-    assert compute("AVG_ALL({a})", cache) is None
+    assert compute("AVG_ALL({a})", cache) == 1.7e308
+
+
+def test_whole_average_survives_decimal_sum_exceeding_float64() -> None:
+    stats = WholeStats().fold(1e308).fold(1e308)
+    assert stats.average() == 1e308
+    assert WholeStats(total=Decimal("1e309"), count=1).average() is None
+    assert WholeStats(total=Decimal("1e1000000"), count=1).average() is None
+    assert WholeStats(total=float("nan"), count=2).average() is None
+    assert WholeStats(total=Decimal("Infinity"), count=2).average() is None
 
 
 def test_count_all_includes_text_but_average_only_uses_finite_numbers() -> None:

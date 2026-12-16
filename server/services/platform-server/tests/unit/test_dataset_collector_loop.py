@@ -10,16 +10,26 @@ import contextlib
 import uuid
 from collections.abc import AsyncIterator, Mapping
 from dataclasses import dataclass, field
-from datetime import datetime
-from typing import cast
+from datetime import UTC, datetime, timedelta
+from typing import Any, cast
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from platform_server.apps.dataset.services import collector as loop_module
+from platform_server.apps.dataset.crud import RecordWindow
+from platform_server.apps.dataset.formula import ColumnFormula, build_plan
+from platform_server.apps.dataset.models import DatasetColumn, DatasetTable
+from platform_server.apps.dataset.services import (
+    collect_run,
+)
+from platform_server.apps.dataset.services import (
+    collector as loop_module,
+)
+from platform_server.apps.dataset.services.aggregate import BucketWindow
 from platform_server.apps.dataset.services.collect_run import (
     RunLimits,
     RunOutcome,
+    manual_defaults,
 )
 from platform_server.apps.dataset.services.collector import (
     CollectorContext,
@@ -27,6 +37,7 @@ from platform_server.apps.dataset.services.collector import (
     knobs_of,
 )
 from platform_server.apps.dataset.services.dirty import DatasetDirtyLog
+from platform_server.apps.dataset.services.record_history import ComputeScope
 from platform_server.lease import Lease
 from platform_server.settings import Settings
 from unit.dataset_fakes import FakeHistory, FakeSetSink
@@ -399,3 +410,96 @@ async def test_a_quiet_tick_writes_no_summary_line(
         ]
     )
     assert lines == []
+
+
+async def test_collect_recompute_widens_to_whole_table_when_formula_uses_all(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: list[RecordWindow] = []
+
+    async def fake_recompute(
+        _session: AsyncSession,
+        _scope: ComputeScope,
+        *,
+        table_id: uuid.UUID,
+        window: RecordWindow,
+    ) -> None:
+        del table_id
+        captured.append(window)
+
+    monkeypatch.setattr(collect_run, "recompute_range", fake_recompute)
+    table = DatasetTable(id=FIRST_TABLE, code="energy", name="能耗")
+    start = datetime(2026, 8, 24, 1, 0, tzinfo=UTC)
+    end = datetime(2026, 8, 24, 2, 0, tzinfo=UTC)
+    window = BucketWindow(
+        starts=(start, end), interval=timedelta(hours=1), timezone="UTC"
+    )
+    whole_scope = ComputeScope(
+        build_plan(
+            [ColumnFormula("total", "合计", "SUM_ALL({reading})")],
+            {"reading", "total"},
+        ),
+        {},
+        UTC,
+    )
+    row_scope = ComputeScope(
+        build_plan(
+            [ColumnFormula("doubled", "双倍", "{reading} * 2")],
+            {"reading", "doubled"},
+        ),
+        {},
+        UTC,
+    )
+
+    async with AsyncSession() as session:
+        await collect_run._recompute(  # pyright: ignore[reportPrivateUsage]
+            session, table, window, whole_scope
+        )
+        await collect_run._recompute(  # pyright: ignore[reportPrivateUsage]
+            session, table, window, row_scope
+        )
+
+    assert captured == [
+        RecordWindow(table_id=FIRST_TABLE, since=None, until=None),
+        RecordWindow(table_id=FIRST_TABLE, since=start, until=end),
+    ]
+
+
+def _manual_column(key: str, **overrides: Any) -> DatasetColumn:
+    fields: dict[str, Any] = {
+        "table_id": FIRST_TABLE,
+        "key": key,
+        "name": key,
+        "data_type": "number",
+        "source": "manual",
+        "agg": "avg",
+        "order_index": 0,
+        "is_required": False,
+    }
+    fields.update(overrides)
+    return DatasetColumn(**fields)
+
+
+def test_manual_defaults_coerces_values_like_manual_entry() -> None:
+    columns = [
+        _manual_column("quota", data_type="number", default_value="42.5"),
+        _manual_column("is_checked", data_type="bool", default_value="是"),
+        _manual_column("is_disabled", data_type="bool", default_value="false"),
+        _manual_column("shift", data_type="string", default_value=7),
+        _manual_column("blank", data_type="number", default_value="   "),
+        _manual_column("broken", data_type="number", default_value="abc"),
+        _manual_column("point", source="point", default_value="99"),
+    ]
+
+    result = manual_defaults(columns)
+
+    assert result == {
+        "quota": 42.5,
+        "is_checked": True,
+        "is_disabled": False,
+        "shift": "7",
+    }
+    assert isinstance(result["quota"], float)
+    assert isinstance(result["is_checked"], bool)
+    assert isinstance(result["is_disabled"], bool)
+    assert isinstance(result["shift"], str)

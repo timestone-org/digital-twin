@@ -125,7 +125,7 @@ async def test_large_finite_samples_do_not_abort_the_whole_query(
         await record_crud.whole_stats(db_session, table_id=table_id, keys=["v"])
     )["v"]
     assert stats.count == 2
-    assert stats.average() is None
+    assert stats.average() == 1.7e308
     assert stats.maximum == 1.7e308
 
 

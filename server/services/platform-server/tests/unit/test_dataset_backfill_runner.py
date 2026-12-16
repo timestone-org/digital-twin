@@ -16,6 +16,8 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.testing import InMemoryCache
+from platform_server.apps.dataset.crud import RecordWindow
+from platform_server.apps.dataset.formula import ColumnFormula, build_plan
 from platform_server.apps.dataset.models import DatasetTable
 from platform_server.apps.dataset.services import backfill_run
 from platform_server.apps.dataset.services.backfill_jobs import (
@@ -34,6 +36,10 @@ from platform_server.apps.dataset.services.backfill_service import (
     initial_state,
 )
 from platform_server.apps.dataset.services.dirty import DatasetDirtyLog
+from platform_server.apps.dataset.services.record_compute import (
+    RecomputeOutcome,
+)
+from platform_server.apps.dataset.services.record_history import ComputeScope
 from platform_server.settings import Settings
 from unit.dataset_fakes import FakeHistory, FakeSetSink
 
@@ -283,6 +289,18 @@ async def test_a_failed_job_does_not_run_the_tail_recompute(
     recompute.assert_not_awaited()
 
 
+def _scope_for(formula: str) -> ComputeScope:
+    """构造单公式列的最小求值作用域。Args: formula。"""
+    return ComputeScope(
+        build_plan(
+            [ColumnFormula("out", "输出", formula)],
+            {"x", "out"},
+        ),
+        {},
+        UTC,
+    )
+
+
 async def test_a_tail_recompute_over_budget_is_cut_and_said_out_loud(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -292,7 +310,9 @@ async def test_a_tail_recompute_over_budget_is_cut_and_said_out_loud(
     monkeypatch.setattr(backfill_run, "RECOMPUTE_TIMEOUT_S", 0.01)
     monkeypatch.setattr(backfill_run, "recompute_range", slow)
     monkeypatch.setattr(
-        backfill_run, "_compile", AsyncMock(return_value=object())
+        backfill_run,
+        "_compile",
+        AsyncMock(return_value=_scope_for("{x} * 2")),
     )
     jobs = BackfillJobs(store=InMemoryCache())
     context, plan, state = a_tail_case(jobs)
@@ -302,3 +322,48 @@ async def test_a_tail_recompute_over_budget_is_cut_and_said_out_loud(
 
     assert state.is_recompute_truncated is True
     assert any("重算没做完" in note for note in state.notes)
+
+
+async def test_backfill_recompute_widens_to_whole_table_for_whole_formulas(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: list[RecordWindow] = []
+
+    async def fake_recompute(
+        _session: AsyncSession,
+        _scope: ComputeScope,
+        *,
+        table_id: uuid.UUID,
+        window: RecordWindow,
+    ) -> RecomputeOutcome:
+        del table_id
+        captured.append(window)
+        return RecomputeOutcome(1, 0, False, 100)
+
+    monkeypatch.setattr(backfill_run, "recompute_range", fake_recompute)
+    jobs = BackfillJobs(store=InMemoryCache())
+    context, plan, state = a_tail_case(jobs)
+
+    monkeypatch.setattr(
+        backfill_run,
+        "_compile",
+        AsyncMock(return_value=_scope_for("SUM_ALL({x})")),
+    )
+    await backfill_run._recompute_window(  # pyright: ignore[reportPrivateUsage]
+        context, plan, state, []
+    )
+    monkeypatch.setattr(
+        backfill_run,
+        "_compile",
+        AsyncMock(return_value=_scope_for("{x} * 2")),
+    )
+    await backfill_run._recompute_window(  # pyright: ignore[reportPrivateUsage]
+        context, plan, state, []
+    )
+
+    assert captured[0] == RecordWindow(
+        table_id=TABLE_ID, since=None, until=None
+    )
+    assert captured[1].table_id == TABLE_ID
+    assert captured[1].since == plan.first
+    assert captured[1].until is not None

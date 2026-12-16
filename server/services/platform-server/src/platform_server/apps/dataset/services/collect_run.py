@@ -51,6 +51,7 @@ from platform_server.apps.dataset.services.record_history import (
     ComputeScope,
     prepare_models,
 )
+from platform_server.apps.dataset.services.record_values import coerce
 from platform_server.apps.dataset.services.sessions import Sessions
 from timeseries import InvalidNodeKey, split_node_key
 
@@ -220,16 +221,21 @@ async def _recompute(
     """重算本拍公式，历史超限时保存原始桶。
 
     Args: session, table, window, formulas。"""
+    target = (
+        RecordWindow(table_id=table.id)
+        if formulas.plan.needs_whole
+        else RecordWindow(
+            table_id=table.id,
+            since=window.starts[0],
+            until=window.starts[-1],
+        )
+    )
     try:
         await recompute_range(
             session,
             formulas,
             table_id=table.id,
-            window=RecordWindow(
-                table_id=table.id,
-                since=window.starts[0],
-                until=window.starts[-1],
-            ),
+            window=target,
         )
     except DatasetRecordInvalid as error:
         _logger.warning(
@@ -298,17 +304,29 @@ def manual_keys(columns: Sequence[DatasetColumn]) -> list[str]:
 
 
 def manual_defaults(columns: Sequence[DatasetColumn]) -> dict[str, Any]:
-    """人工录入列的表单默认值。
+    """人工录入列的表单默认值，按列类型归一。
 
     ⚠ 只给**新建**的行用：更新时这些键会从 EXCLUDED 里被减掉，否则每一拍都拿
     默认值盖掉人填的数（`record_crud.upsert_collected`）。
     Args: columns。
     """
-    return {
-        column.key: column.default_value
-        for column in columns
-        if column.source == MANUAL_SOURCE and column.default_value is not None
-    }
+    defaults: dict[str, Any] = {}
+    for column in columns:
+        if column.source != MANUAL_SOURCE or column.default_value is None:
+            continue
+        try:
+            coerced = coerce(column.default_value, column)
+        except DatasetRecordInvalid:
+            _logger.warning(
+                "dataset_collect_default_unusable",
+                "人工录入列的默认值与类型不符，本拍跳过它",
+                column_key=column.key,
+                data_type=column.data_type,
+            )
+            continue
+        if coerced is not None:
+            defaults[column.key] = coerced
+    return defaults
 
 
 def collected_rows(

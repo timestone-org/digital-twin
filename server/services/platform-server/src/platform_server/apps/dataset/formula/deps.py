@@ -250,11 +250,13 @@ def _drain(
 
 
 def _edges_of(parsed: Mapping[str, ParsedFormula]) -> dict[str, set[str]]:
-    """求值顺序的依赖图 = 同行引用 ∪ 指向**其它**公式列的本表窗口引用。
+    """求值顺序的依赖图 = 同行引用 ∪ 本表跨列窗口引用 ∪ 本表整列引用。
 
     ⚠ `PREV` 与自引用窗口**不连边**：它们读的是别的行，不构成同一行内的先后
     关系。自引用窗口尤其不能连——`{累计} = SUM_OVER({累计}, '1y')` 是合法写法，
     连边就成了自环（docs/DATASET_DESIGN.md §5.8）。
+    ⚠ 本表 `*_ALL` 指向公式列（含自身）连边：互引与自引均无法收敛，无环深链
+    则需要拓扑序与多趟迭代配合收敛。
     Args: parsed。
     """
     return {
@@ -263,6 +265,11 @@ def _edges_of(parsed: Mapping[str, ParsedFormula]) -> dict[str, set[str]]:
             ref.key
             for ref in item.deps.window
             if ref.table_code is None and ref.key in parsed and ref.key != key
+        }
+        | {
+            ref.key
+            for ref in item.deps.whole
+            if ref.table_code is None and ref.key in parsed
         }
         for key, item in parsed.items()
     }

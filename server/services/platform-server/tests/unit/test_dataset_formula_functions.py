@@ -52,8 +52,21 @@ def test_the_sign_of_negative_zero_is_zero() -> None:
     assert compute("SIGN(-0.0)") == 0.0
 
 
-def test_rounding_a_blank_digit_count_reads_as_zero_places() -> None:
-    assert compute("ROUND(1.6, {n})", n=None) == 2.0
+@pytest.mark.parametrize(
+    "places",
+    [None, "", "   ", float("nan"), float("inf")],
+    ids=["none", "empty", "spaces", "nan", "inf"],
+)
+def test_rounding_with_an_explicit_blank_digit_count_propagates_blank(
+    places: object,
+) -> None:
+    assert compute("ROUND(1.6, {n})", n=places) is None
+
+
+def test_rounding_with_omitted_or_zero_digit_count_rounds_to_integer() -> None:
+    assert compute("ROUND(1.6)") == 2.0
+    assert compute("ROUND(1.6, 0)") == 2.0
+    assert compute("ROUND(1.6, {n})", n="0") == 2.0
 
 
 def test_a_negative_square_root_is_blank_rather_than_an_error() -> None:

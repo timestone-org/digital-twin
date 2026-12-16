@@ -142,31 +142,33 @@ async def delete_table(
     """
     await formula_crud.lock_definitions(session, is_editing_library=False)
     table = await require_table(session, table_id, lock="delete")
-    record_count = await record_crud.count_by_table(session, table.id)
     if not is_forced:
-        await _check_deletion(session, table, record_count)
+        has_records = await record_crud.has_rows(session, table.id)
+        await _check_deletion(session, table, has_records=has_records)
+    deleted_rows = (
+        await record_crud.delete_by_table(session, table.id) if is_forced else 0
+    )
     _logger.info(
         "dataset_table_deleted",
         "台账已删除",
         table_id=str(table.id),
-        record_count=record_count,
+        record_count=deleted_rows,
         is_forced=is_forced,
     )
-    await record_crud.delete_by_table(session, table.id)
     await table_crud.delete(session, table)
 
 
 async def _check_deletion(
-    session: AsyncSession, table: DatasetTable, record_count: int
+    session: AsyncSession, table: DatasetTable, *, has_records: bool
 ) -> None:
-    """汇总历史与依赖影响，供第二次确认。Args: session, table, record_count。"""
+    """汇总历史与依赖影响，供第二次确认。Args: session, table, has_records。"""
     details: list[FieldError] = []
-    if record_count:
+    if has_records:
         details.append(
             FieldError(
                 field="records",
                 code="table_not_empty",
-                message=f"共 {record_count} 行历史数据会被一并删除",
+                message="历史数据会被一并删除",
             )
         )
     dependents = await column_crud.external_dependents_of(session, table=table)
@@ -185,7 +187,7 @@ async def _check_deletion(
         )
     if details:
         raise DatasetTableNotEmpty(
-            f"这张台账下还有 {record_count} 行数据", details=tuple(details)
+            "这张台账下还有历史数据", details=tuple(details)
         )
 
 

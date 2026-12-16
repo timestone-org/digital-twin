@@ -4,15 +4,17 @@
 跨 chunk 扫描（docs/DATASET_DESIGN.md §6.1）。
 """
 
+import asyncio
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
-from datetime import datetime
-from typing import Any
+from datetime import datetime, timedelta
+from typing import Any, cast
 
 from sqlalchemy import (
     ARRAY,
     ColumnElement,
+    CursorResult,
     Select,
     Text,
     any_,
@@ -62,6 +64,10 @@ COLLECT_SOURCE = "collect"
 # 合并 JSONB 时的空底。⚠ 两侧都要 COALESCE：`samples_json` 可空，而 SQL 的
 # NULL `||` 任何东西还是 NULL——少一边就是一次采集把整份样本数抹平
 _EMPTY_JSONB = text("'{}'::jsonb")
+# 强制删表按 chunk 跨度分批清行，7 天与 `dataset_records` 分块宽度一致
+DELETE_BATCH_WINDOW = timedelta(days=7)
+# 强制删表在单事务内逐批清压缩分块，放宽单条语句预算以免撞上默认 2s 超时
+DELETE_STATEMENT_TIMEOUT = "30s"
 
 
 @dataclass(frozen=True)
@@ -154,6 +160,20 @@ class RecordCrud(CrudBase[DatasetRecord]):
     def __init__(self) -> None:
         super().__init__(DatasetRecord)
 
+    async def has_rows(
+        self, session: AsyncSession, table_id: uuid.UUID
+    ) -> bool:
+        """一张台账下是否存在历史行，只探一行避免全表 COUNT(*)。
+
+        Args: session, table_id。
+        """
+        rows = await session.execute(
+            select(DatasetRecord.row_id)
+            .where(DatasetRecord.table_id == table_id)
+            .limit(1)
+        )
+        return rows.first() is not None
+
     async def count_by_table(
         self, session: AsyncSession, table_id: uuid.UUID
     ) -> int:
@@ -170,16 +190,77 @@ class RecordCrud(CrudBase[DatasetRecord]):
 
     async def delete_by_table(
         self, session: AsyncSession, table_id: uuid.UUID
-    ) -> None:
-        """删掉一张台账的全部行。
+    ) -> int:
+        """按 7 天 `ts` 双边界窗口分批删掉一张台账的全部行，返回实删行数。
 
         ⚠ 超表上没有指向 `dataset_tables` 的外键，删表不会级联，必须显式清行；
-        不清就是一批永远查不到、也永远删不掉的孤儿行（§4.2）。
+        按 chunk 宽度双边界分批并在 PostgreSQL 事务内放宽 `statement_timeout`，
+        避免压缩超表上的整表 DELETE 触发解压超限或语句超时（§4.2、§15.2）。
         Args: session, table_id。
         """
-        await session.execute(
-            delete(DatasetRecord).where(DatasetRecord.table_id == table_id)
+        cursor = await self._oldest_ts(session, table_id)
+        if cursor is None:
+            return 0
+        if _is_postgresql(session):
+            timeout_sql = (
+                f"SET LOCAL statement_timeout = '{DELETE_STATEMENT_TIMEOUT}'"
+            )
+            await session.execute(text(timeout_sql))
+        deleted = 0
+        while cursor is not None:
+            stop = _next_window_end(cursor)
+            deleted += await self._delete_slice(
+                session, table_id=table_id, start=cursor, stop=stop
+            )
+            if stop is None:
+                break
+            await asyncio.sleep(0)
+            cursor = await self._oldest_ts(session, table_id, since=stop)
+        return deleted
+
+    async def _oldest_ts(
+        self,
+        session: AsyncSession,
+        table_id: uuid.UUID,
+        *,
+        since: datetime | None = None,
+    ) -> datetime | None:
+        """从 `since` 起该台账最老一行的 `ts`；没有给 None。
+
+        Args: session, table_id, since。
+        """
+        statement = select(DatasetRecord.ts).where(
+            DatasetRecord.table_id == table_id
         )
+        if since is not None:
+            statement = statement.where(DatasetRecord.ts >= since)
+        rows = await session.execute(
+            statement.order_by(DatasetRecord.ts.asc()).limit(1)
+        )
+        return rows.scalars().first()
+
+    async def _delete_slice(
+        self,
+        session: AsyncSession,
+        *,
+        table_id: uuid.UUID,
+        start: datetime,
+        stop: datetime | None,
+    ) -> int:
+        """删一个 `[start, stop)` 时间窗内的行，返回实删行数。
+
+        Args: session, table_id, start, stop。
+        """
+        statement = delete(DatasetRecord).where(
+            DatasetRecord.table_id == table_id,
+            DatasetRecord.ts >= start,
+        )
+        if stop is not None:
+            statement = statement.where(DatasetRecord.ts < stop)
+        result = await session.execute(statement)
+        # cast 的理由 —— DML 的 execute 运行期返回 CursorResult，
+        # 而 AsyncSession 的静态签名只承诺 Result，`rowcount` 不在其上
+        return max(0, cast("CursorResult[Any]", result).rowcount)
 
     async def get_one(
         self,
@@ -505,6 +586,20 @@ def _collected_values(table_id: uuid.UUID, row: CollectedRow) -> dict[str, Any]:
         "samples_json": row.samples,
         "source": COLLECT_SOURCE,
     }
+
+
+def _next_window_end(start: datetime) -> datetime | None:
+    """推进一个删表批窗口；触及最大日历上界时返回 None。Args: start。"""
+    try:
+        return start + DELETE_BATCH_WINDOW
+    except OverflowError:
+        return None
+
+
+def _is_postgresql(session: AsyncSession) -> bool:
+    """当前会话是否连接 PostgreSQL。Args: session。"""
+    bind = session.sync_session.bind
+    return bind is not None and bind.dialect.name == "postgresql"
 
 
 record_crud = RecordCrud()

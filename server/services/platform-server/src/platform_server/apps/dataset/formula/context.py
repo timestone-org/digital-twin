@@ -9,7 +9,7 @@
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, tzinfo
-from decimal import Context, Decimal
+from decimal import Context, Decimal, DecimalException
 
 from platform_server.apps.dataset.formula.analysis import (
     AnalysisModel,
@@ -67,17 +67,23 @@ class WholeStats:
 
     def average(self) -> float | None:
         """仅以可转成有限数值的样本为分母。"""
-        if (
-            self.total is None
-            or self.count == 0
-            or finite(float(self.total)) is None
-        ):
+        if self.total is None or self.count <= 0:
             return None
-        return float(
-            Context(prec=_AGGREGATE_PRECISION).divide(
-                Decimal(str(self.total)), Decimal(self.count)
-            )
+        total = (
+            self.total
+            if isinstance(self.total, Decimal)
+            else Decimal(str(self.total))
         )
+        if not total.is_finite():
+            return None
+        try:
+            mean = Context(prec=_AGGREGATE_PRECISION).divide(
+                total, Decimal(self.count)
+            )
+            value = float(mean)
+        except (DecimalException, OverflowError):
+            return None
+        return finite(value)
 
     def merge(self, other: "WholeStats") -> "WholeStats":
         """合并两组底数。Args: other。"""
