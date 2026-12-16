@@ -52,7 +52,7 @@ const COLUMNS: readonly DtDataColumn[] = [
     :pagination="list.pager.value"
     :layout="{
       fixedLayout: true,
-      minWidth: '62rem',
+      minWidth: '64rem',
       cardColumns: 3,
       cardMinWidth: '18rem',
     }"
@@ -137,8 +137,8 @@ const COLUMNS: readonly DtDataColumn[] = [
     flex: 0 2 auto;
     align-items: center;
     gap: 0.2rem;
-    min-inline-size: 0;
-    max-inline-size: 6rem;
+    min-inline-size: 4.25rem;
+    max-inline-size: 6.5rem;
     color: var(--text-disabled);
     font-size: var(--font-size-caption);
   }

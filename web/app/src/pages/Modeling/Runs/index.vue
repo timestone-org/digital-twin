@@ -5,7 +5,14 @@ import type {
   ModelingRunSummary,
   ModelingRunStatus,
 } from '@dt/contracts'
-import { DtButton, DtPagination, DtIconButton, DtInput, DtSelect } from '@dt/ui'
+import {
+  DtButton,
+  DtIcon,
+  DtIconButton,
+  DtInput,
+  DtPagination,
+  DtSelect,
+} from '@dt/ui'
 import {
   computed,
   defineAsyncComponent,
@@ -260,8 +267,18 @@ onBeforeUnmount(() => {
               size="sm"
               placeholder="工作流、创建者或训练 UUID"
               :maxlength="128"
-            />
-            <DtButton type="submit" size="sm" variant="ghost">搜索</DtButton>
+            >
+              <template #leading><DtIcon name="search" :size="14" /></template>
+            </DtInput>
+            <DtButton
+              type="submit"
+              size="sm"
+              variant="outline"
+              intent="neutral"
+              icon="search"
+            >
+              查询
+            </DtButton>
             <DtButton
               variant="outline"
               class="max-w-64"
@@ -281,7 +298,8 @@ onBeforeUnmount(() => {
             />
             <DtIconButton
               size="sm"
-              variant="ghost"
+              variant="outline"
+              intent="neutral"
               icon="refresh-cw"
               label="刷新训练状态"
               :loading="runs.loading.value"

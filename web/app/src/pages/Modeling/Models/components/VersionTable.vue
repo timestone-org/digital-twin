@@ -18,9 +18,9 @@ import PermGuard from '@/components/PermGuard.vue'
 import { formatDateTime } from '@/utils/datetime'
 import { taskLabel } from '../../scripts/taskPresentation'
 
-// ⚠ 定宽排布下每一列都要给宽度：留一列不给，列宽之和超出时它会被挤成 0，名称整列消失
+// ⚠ 仅名称列留弹性，配合充足 minWidth 既防止窄屏被挤成 0，也避免宽屏按比例拉伸操作列留白
 const COLUMNS: readonly DtDataColumn[] = [
-  { key: 'name', label: '名称', width: '7.25rem', card: 'title' },
+  { key: 'name', label: '名称', card: 'title' },
   {
     key: 'version',
     label: '版本',
@@ -28,16 +28,16 @@ const COLUMNS: readonly DtDataColumn[] = [
     align: 'right',
     card: 'meta',
   },
-  { key: 'algo', label: '算法', width: '6rem' },
-  { key: 'task', label: '模型类型', width: '5rem' },
-  { key: 'target_key', label: '目标列', width: '5rem' },
-  { key: 'servable', label: '可用于取数', width: '6.25rem' },
-  { key: 'created_at', label: '生成时间', width: '6.5rem' },
+  { key: 'algo', label: '算法', width: '11.5rem' },
+  { key: 'task', label: '模型类型', width: '5.5rem' },
+  { key: 'target_key', label: '目标列', width: '10.5rem' },
+  { key: 'servable', label: '可用于取数', width: '6rem' },
+  { key: 'created_at', label: '生成时间', width: '10.5rem' },
   {
     key: 'actions',
     label: '操作',
     align: 'right',
-    width: '21rem',
+    width: '22rem',
     card: 'actions',
   },
 ]
@@ -85,7 +85,7 @@ defineEmits<{
     :selection="props.selection"
     :layout="{
       fixedLayout: true,
-      minWidth: '63.5rem',
+      minWidth: '86rem',
       cardColumns: 3,
       cardMinWidth: '30rem',
     }"
