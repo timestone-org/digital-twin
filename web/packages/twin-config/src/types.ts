@@ -108,6 +108,14 @@ export type TwinModelEffectVarMode =
 export interface TwinModelEffectVarControl {
   /** 特效文件声明的变量标识。 */
   key: string
+  /** 持久化展示名（中文）；空串 = 回退到 `key`。 */
+  label: string
+  /** 持久化单位；空串 = 无单位。 */
+  unit: string
+  /** 推荐量程下限；null = 不限。 */
+  min: number | null
+  /** 推荐量程上限；null = 不限。 */
+  max: number | null
   /** 控制方式。 */
   mode: TwinModelEffectVarMode
   /** 固定模式下的数值。 */

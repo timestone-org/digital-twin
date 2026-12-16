@@ -7,7 +7,7 @@ import { tintStopText } from './partTint'
 import type { TwinFlowLink, TwinPart, TwinPartTint } from './types'
 
 /** 图例分组。 */
-export const TWIN_LEGEND_GROUPS = ['能量流', '部件染色'] as const
+export const TWIN_LEGEND_GROUPS = ['能量流', '部件染色', '模型特效'] as const
 export type TwinLegendGroup = (typeof TWIN_LEGEND_GROUPS)[number]
 
 /** 图例一条：一个颜色加它代表什么。 */
@@ -32,10 +32,12 @@ export interface TwinLegendEntry {
  *
  * @param flows 归一化后的能量流
  * @param parts 归一化后的部件，取它们的状态染色档位
+ * @param extra 附加图例条目（如运行态加载出的模型特效工况与材质主题）
  */
 export function collectSceneLegend(
   flows: readonly TwinFlowLink[],
   parts: readonly TwinPart[],
+  extra: readonly TwinLegendEntry[] = [],
 ): TwinLegendEntry[] {
   const out: TwinLegendEntry[] = []
   const seen = new Set<string>()
@@ -57,6 +59,7 @@ export function collectSceneLegend(
   for (const part of parts) {
     for (const swatch of tintSwatches(part.tint)) push(swatch)
   }
+  for (const item of extra) push(item)
   return out
 }
 

@@ -111,6 +111,8 @@ export interface EffectPluginRuntimeInstance {
     ctx: EffectPluginContext,
     nextConfig: Readonly<Record<string, unknown>>,
   ): void | Promise<void>
+  /** 可选显隐钩子：直接修改 modelRoot 材质的插件（如 X-Ray）靠它响应开关切换。 */
+  setVisible?(visible: boolean): void
   dispose?(ctx: EffectPluginContext): void
 }
 

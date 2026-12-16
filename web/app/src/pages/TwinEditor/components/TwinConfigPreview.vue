@@ -22,6 +22,7 @@ import {
   previewDataRows,
   type PreviewSample,
 } from '../scripts/previewData'
+import { useTwinEffectSimulation } from '../scripts/effectSimulation'
 import { roamPreviewOf } from '../scripts/previewContext'
 import { useRememberedOpen } from '../scripts/rememberedOpen'
 import { cardVars } from '@dt/runtime'
@@ -48,6 +49,7 @@ const emit = defineEmits<{
   roamPlaying: [boolean]
   partDetailView: [change: { partId: string; view: TwinFocusView | null }]
 }>()
+const effectSim = useTwinEffectSimulation()
 const { stage: configStage, cardChrome: previewChrome } =
   useSubEditorAppearance(() => props.dashboard)
 provideOverlayChrome(() => cardVars(previewChrome.value ?? {}))
@@ -303,6 +305,7 @@ watch(
         <Scene
           :config="config"
           :values="sceneValues"
+          :effect-simulation="effectSim?.overrides.value"
           :preview-nodes="nodes"
           :preview="{ target: preview.target ?? null, context: previewContext }"
           :preview-action="request"

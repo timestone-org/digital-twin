@@ -9,27 +9,36 @@
  * ⚠ 不给配「保留原始材质」：本项目从不做统一提亮，一律用 GLB 自带的 PBR，
  * 那个开关关掉也没有另一档行为。字段本身留着，存量数据照常读得出来。
  */
-import type { BindingPayload } from '@dt/contracts'
+import {
+  parseAssetRef,
+  type BindingPayload,
+  type ModelEffect,
+} from '@dt/contracts'
 import type { ModelAnimationEntry } from '@dt/three-core'
 import type { TwinCamera, TwinModelRef, Vec3 } from '@dt/twin-config'
-import { TWIN_COORD_FRAMES } from '@dt/twin-config'
+import { DEFAULT_MODEL_EFFECT, TWIN_COORD_FRAMES } from '@dt/twin-config'
 import {
   DtButton,
   DtColorInput,
   DtField,
   DtIcon,
+  DtNotice,
   DtNumberInput,
   DtSegmented,
   DtSwitch,
   DtIconButton,
 } from '@dt/ui'
-import { computed, ref } from 'vue'
+import { computed, onUnmounted, ref, watch } from 'vue'
+import { listModelEffects } from '@/api/assets'
+import { useRacedFetch } from '@/composables/useRacedFetch'
 import { useAssetName } from '@/features/assets/useAssetName'
 
 import AssetPickerDialog from '@/components/assets/AssetPickerDialog.vue'
 
 import ModelVariantPicker from './ModelVariantPicker.vue'
 
+import { syncEffectVariableControls } from '../../scripts/effectHelpers'
+import { useTwinEffectSimulation } from '../../scripts/effectSimulation'
 import {
   SCENE_LOOKS,
   applySceneLook,
@@ -70,14 +79,100 @@ const ROTATION_STEP = 5
 /** 动画速度：0 表示暂停，负值表示反向播放。 */
 const SPEED_RANGE = { min: -4, max: 4, step: 0.05 } as const
 
-const tabs = [
-  { value: 'model', label: '模型', icon: 'layers' },
-  { value: 'scene', label: '场景', icon: 'palette' },
-  { value: 'animation', label: '动画', icon: 'play' },
-  { value: 'effect', label: '特效', icon: 'sparkles' },
-] as const
 const tab = ref('model')
 const previousBackground = ref('#05080f')
+const simulation = useTwinEffectSimulation()
+const availableEffects = ref<ModelEffect[]>([])
+const dismissedEffectPrompt = ref(false)
+const effectsFetch = useRacedFetch()
+
+const tabs = computed(
+  () =>
+    [
+      { value: 'model', label: '模型' },
+      { value: 'scene', label: '场景' },
+      { value: 'animation', label: '动画' },
+      {
+        value: 'effect',
+        label:
+          availableEffects.value.length > 0
+            ? `特效(${availableEffects.value.length})`
+            : '特效',
+      },
+    ] as const,
+)
+
+const assetId = computed(() => parseAssetRef(props.modelValue.asset))
+const activeEffectHasHoloFloor = computed(() => {
+  if (!props.modelValue.effect.enabled) return false
+  const found = availableEffects.value.find(
+    (item) => item.id === props.modelValue.effect.effectId,
+  )
+  return (
+    found?.manifest.layers.some((layer) => layer.kind === 'holoFloor') ?? false
+  )
+})
+const showQuickEnableEffect = computed(
+  () =>
+    !dismissedEffectPrompt.value &&
+    assetId.value !== null &&
+    !props.modelValue.effect.enabled &&
+    availableEffects.value.length > 0,
+)
+
+async function refreshAvailableEffects(id: string | null): Promise<void> {
+  effectsFetch.cancel()
+  if (id === null) {
+    availableEffects.value = []
+    return
+  }
+  await effectsFetch.run((signal) => listModelEffects(id, signal), {
+    ok: (list) => {
+      availableEffects.value = list
+    },
+    fail: () => {
+      availableEffects.value = []
+    },
+    settled: () => undefined,
+  })
+}
+
+watch(
+  assetId,
+  (id) => {
+    dismissedEffectPrompt.value = false
+    void refreshAvailableEffects(id)
+  },
+  { immediate: true },
+)
+onUnmounted(() => effectsFetch.cancel())
+
+function quickEnableFirstEffect(): void {
+  const first = availableEffects.value[0]
+  if (first === undefined) return
+  write({
+    effect: {
+      ...props.modelValue.effect,
+      enabled: true,
+      effectId: first.id,
+      theme: first.manifest.themes[0]?.key ?? '',
+      variables: syncEffectVariableControls(
+        first.manifest.variables,
+        props.modelValue.effect.variables,
+      ),
+    },
+  })
+  tab.value = 'effect'
+}
+
+function disableStagePedestal(): void {
+  write({
+    sceneEffects: {
+      ...props.modelValue.sceneEffects,
+      pedestal: { ...props.modelValue.sceneEffects.pedestal, enabled: false },
+    },
+  })
+}
 
 const clipNames = computed(() =>
   (props.animationClips ?? [])
@@ -91,12 +186,19 @@ function write(patch: Partial<TwinModelRef>): void {
   emit('update:modelValue', { ...props.modelValue, ...patch })
 }
 
+function emptyModelEffect(): TwinModelRef['effect'] {
+  return { ...DEFAULT_MODEL_EFFECT, layerOverrides: {}, variables: [] }
+}
+
 function onPick(assetRef: string): void {
-  write({ asset: assetRef })
+  if (assetRef === props.modelValue.asset) return
+  simulation?.clear()
+  write({ asset: assetRef, effect: emptyModelEffect() })
 }
 
 function clearAsset(): void {
-  write({ asset: '' })
+  simulation?.clear()
+  write({ asset: '', effect: emptyModelEffect() })
 }
 
 /** 缩放没有「空」这一档：清空输入框时回到 1。 */
@@ -180,32 +282,57 @@ function toggleBackground(opaque: boolean): void {
           :model-value="modelValue.variant"
           @update:model-value="write({ variant: $event })"
         />
+        <DtNotice
+          v-if="showQuickEnableEffect"
+          intent="info"
+          data-test="quick-enable-model-effect"
+        >
+          检测到该模型已配置 {{ availableEffects.length }} 套预设特效。
+          <div class="mt-1 flex flex-wrap gap-1.5">
+            <DtButton
+              size="sm"
+              variant="soft"
+              icon="sparkles"
+              @click="quickEnableFirstEffect"
+            >
+              一键启用
+            </DtButton>
+            <DtButton
+              size="sm"
+              variant="ghost"
+              @click="dismissedEffectPrompt = true"
+            >
+              暂不启用
+            </DtButton>
+          </div>
+        </DtNotice>
       </InspectorSection>
 
       <InspectorSection title="模型变换">
         <DtNumberInput
           :model-value="modelValue.scale"
           :range="SCALE_RANGE"
+          :steppers="false"
           label="缩放"
           size="sm"
           @update:model-value="writeScale"
         />
-        <div class="flex flex-col gap-1.5">
+        <fieldset class="model-inspector__vec-group">
           <!-- 模型自己的位置恒是世界坐标：基准是由它定出来的，跟着基准换算会绕回自身 -->
-          <span class="text-xs text-text-secondary">位置（世界坐标）</span>
+          <legend class="model-inspector__vec-legend">位置（世界坐标）</legend>
           <Vec3Field
             :model-value="modelValue.position"
             @update:model-value="write({ position: $event })"
           />
-        </div>
-        <div class="flex flex-col gap-1.5">
-          <span class="text-xs text-text-secondary">旋转（度）</span>
+        </fieldset>
+        <fieldset class="model-inspector__vec-group">
+          <legend class="model-inspector__vec-legend">旋转（度）</legend>
           <Vec3Field
             :model-value="modelValue.rotation"
             :step="ROTATION_STEP"
             @update:model-value="writeRotation"
           />
-        </div>
+        </fieldset>
       </InspectorSection>
 
       <InspectorSection title="坐标基准">
@@ -288,6 +415,25 @@ function toggleBackground(opaque: boolean): void {
         </p>
       </InspectorSection>
 
+      <InspectorSection title="舞台环境">
+        <DtNotice
+          v-if="
+            modelValue.sceneEffects.pedestal.enabled && activeEffectHasHoloFloor
+          "
+          intent="warning"
+          data-test="stage-pedestal-conflict"
+        >
+          当前启用的模型特效自带全息底座，可能与舞台底座重叠。
+          <DtButton
+            class="mt-1"
+            size="sm"
+            variant="soft"
+            @click="disableStagePedestal"
+          >
+            关闭舞台底座避让
+          </DtButton>
+        </DtNotice>
+      </InspectorSection>
       <SceneEffectsFields
         :model-value="modelValue.sceneEffects"
         @update:model-value="write({ sceneEffects: $event })"
@@ -328,6 +474,7 @@ function toggleBackground(opaque: boolean): void {
           <DtNumberInput
             :model-value="modelValue.animations.speed"
             :range="SPEED_RANGE"
+            :steppers="false"
             label="速度倍率"
             hint="0 表示暂停，负值表示反向播放"
             size="sm"
@@ -346,6 +493,7 @@ function toggleBackground(opaque: boolean): void {
       @pick-point="emit('pickPoint', $event)"
       @drop-binding="emit('dropBinding', $event)"
       @import-cameras="emit('importCameras', $event)"
+      @disable-pedestal="disableStagePedestal"
     />
 
     <AssetPickerDialog
@@ -361,6 +509,22 @@ function toggleBackground(opaque: boolean): void {
 <style scoped lang="scss">
 .model-inspector {
   min-width: 0;
+
+  &__vec-group {
+    display: flex;
+    flex-direction: column;
+    gap: 0.375rem;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    min-width: 0;
+  }
+
+  &__vec-legend {
+    padding: 0;
+    color: var(--text-secondary);
+    font-size: var(--font-size-caption);
+  }
   &__looks {
     display: grid;
     gap: 0.375rem;

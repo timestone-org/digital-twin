@@ -48,6 +48,10 @@ export function normalizeModelEffectVariables(
     seen.add(key)
     out.push({
       key,
+      label: trimmedString(item.label),
+      unit: trimmedString(item.unit),
+      min: toFiniteNumber(item.min) ?? null,
+      max: toFiniteNumber(item.max) ?? null,
       mode: oneOf(item.mode, TWIN_MODEL_EFFECT_VAR_MODES, 'default'),
       staticValue: toFiniteNumber(item.staticValue) ?? 0,
       scale: toFiniteNumber(item.scale) ?? DEFAULT_SCALE,
@@ -111,10 +115,11 @@ export function resolveModelEffectScalar(
   rawLive: unknown,
   defaultValue: number,
 ): number {
-  if (control === undefined || control.mode === 'default') return defaultValue
+  if (control === undefined) return defaultValue
   if (control.mode === 'static') return control.staticValue
   const parsed = parseEffectScalar(rawLive)
-  if (parsed === null) return control.fallback
+  const fallback = control.mode === 'point' ? control.fallback : defaultValue
+  if (parsed === null) return fallback
   const mapped = parsed * control.scale + control.offset
-  return Number.isFinite(mapped) ? mapped : control.fallback
+  return Number.isFinite(mapped) ? mapped : fallback
 }

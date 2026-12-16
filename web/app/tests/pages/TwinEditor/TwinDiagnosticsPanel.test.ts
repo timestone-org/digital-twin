@@ -125,8 +125,8 @@ describe('点一条跳过去', () => {
       {
         kind: 'duplicate-id',
         entityId: 'x',
-        path: 'model.asset',
-        detail: '模型自己的问题',
+        path: 'unknown.field',
+        detail: '未映射到实体的路径',
       },
     ])
     const row = wrapper.find('[data-test="diagnostics-row"]')

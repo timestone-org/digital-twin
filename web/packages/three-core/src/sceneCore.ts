@@ -151,6 +151,29 @@ export function clampPixelRatio(max: number = MAX_PIXEL_RATIO): number {
   return Math.min(usable, max)
 }
 
+/** 结合 CSS 缩放（如 1080p 大屏投射至 4K 屏幕）的有效渲染像素比上限。 */
+const MAX_EFFECTIVE_PIXEL_RATIO = 2.5
+
+/**
+ * 结合设备像素比与宿主元素的 CSS 视觉缩放系数，避免 1080p 画布放大至 4K 时 WebGL 拉伸发糊。
+ * @param element 渲染宿主元素
+ * @param max 上限，缺省 2.5
+ */
+export function effectivePixelRatio(
+  element: HTMLElement | null,
+  max: number = MAX_EFFECTIVE_PIXEL_RATIO,
+): number {
+  const base = clampPixelRatio()
+  if (element === null || element.clientWidth <= 0) return base
+  const rect = element.getBoundingClientRect()
+  const visualScale =
+    Number.isFinite(rect.width) && rect.width > 0
+      ? rect.width / element.clientWidth
+      : 1
+  if (visualScale <= 1.05) return base
+  return Math.min(max, Math.max(base, base * visualScale))
+}
+
 /** 让 canvas 与标签层各自铺满宿主；标签层不吃指针事件，否则 OrbitControls 收不到拖拽。 */
 function fillContainer(element: HTMLElement, interactive: boolean): void {
   element.style.position = 'absolute'
@@ -288,16 +311,25 @@ export function createSceneCore(options: SceneCoreOptions): SceneCore {
  * @param core 场景内核
  * @param width 宿主宽度（CSS 像素）
  * @param height 宿主高度（CSS 像素）
+ * @param pixelRatio 可选有效渲染像素比（处理大屏 CSS 缩放放大到 4K）
  */
 export function resizeScene(
   core: SceneCore,
   width: number,
   height: number,
+  pixelRatio?: number,
 ): void {
   // ⚠ 下限取 1：宿主被折叠时 height 是 0，aspect 变 Infinity 会让投影矩阵整片 NaN，
   // 模型直接消失且控制台一声不吭
   const w = Math.max(1, Math.floor(width))
   const h = Math.max(1, Math.floor(height))
+  if (
+    pixelRatio !== undefined &&
+    Number.isFinite(pixelRatio) &&
+    pixelRatio > 0
+  ) {
+    core.renderer.setPixelRatio(pixelRatio)
+  }
   const aspectChanged = core.camera.aspect !== w / h
   core.camera.aspect = w / h
   core.camera.updateProjectionMatrix()

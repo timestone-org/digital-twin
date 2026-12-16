@@ -4,6 +4,8 @@ import { describe, expect, it } from 'vitest'
 import {
   DEFAULT_MODEL_EFFECT,
   TWIN_MODEL_EFFECT_BINDING_KEY,
+  collectSceneLegend,
+  collectTwinConfigIssues,
   modelEffectRowFieldKey,
   modelEffectValuesOf,
   normalizeModelEffect,
@@ -11,6 +13,7 @@ import {
   remapTwinBindings,
   resolveModelEffectScalar,
   twinBindingRows,
+  twinRowsOfModel,
   twinSceneValues,
 } from '../src'
 
@@ -31,6 +34,10 @@ describe('normalizeModelEffect', () => {
       variables: [
         {
           key: ' fanFrequency ',
+          label: ' 风机频率 ',
+          unit: ' Hz ',
+          min: 0,
+          max: 50,
           mode: 'point',
           staticValue: 45,
           scale: 2,
@@ -51,6 +58,10 @@ describe('normalizeModelEffect', () => {
       variables: [
         {
           key: 'fanFrequency',
+          label: '风机频率',
+          unit: 'Hz',
+          min: 0,
+          max: 50,
           mode: 'point',
           staticValue: 45,
           scale: 2,
@@ -59,6 +70,10 @@ describe('normalizeModelEffect', () => {
         },
         {
           key: 'coolingValve',
+          label: '',
+          unit: '',
+          min: null,
+          max: null,
           mode: 'default',
           staticValue: 0,
           scale: 1,
@@ -120,10 +135,29 @@ describe('模型特效绑定行与实时求值', () => {
 
   it('resolveModelEffectScalar 支持默认、固定、点位映射、布尔与掉线回退', () => {
     expect(resolveModelEffectScalar(undefined, 99, 42)).toBe(42)
+    // 自动/默认模式下若存在有效实时点位读数，直接按比例/偏移生效（避免绑点位静默无效）；无读数回退默认值
+    const defaultCtrl = {
+      key: 'a',
+      label: '',
+      unit: '',
+      min: null,
+      max: null,
+      mode: 'default' as const,
+      staticValue: 0,
+      scale: 1,
+      offset: 0,
+      fallback: 12,
+    }
+    expect(resolveModelEffectScalar(defaultCtrl, undefined, 42)).toBe(42)
+    expect(resolveModelEffectScalar(defaultCtrl, 68, 42)).toBe(68)
     expect(
       resolveModelEffectScalar(
         {
           key: 'a',
+          label: '',
+          unit: '',
+          min: null,
+          max: null,
           mode: 'static',
           staticValue: 33,
           scale: 1,
@@ -136,6 +170,10 @@ describe('模型特效绑定行与实时求值', () => {
     ).toBe(33)
     const pointCtrl = {
       key: 'a',
+      label: '',
+      unit: '',
+      min: null,
+      max: null,
       mode: 'point' as const,
       staticValue: 0,
       scale: 2,
@@ -157,5 +195,82 @@ describe('模型特效绑定行与实时求值', () => {
         variables: [null, { key: '  ' }, { key: 'ok' }],
       }).variables,
     ).toHaveLength(1)
+  })
+
+  it('持久化变量中文名与单位反映到绑定行标签，并支持模型行收窄、巡检与图例扩展', () => {
+    const cfg = normalizeTwinConfig({
+      model: {
+        asset: 'asset:0192f0aa-0000-7000-8000-000000000001',
+        effect: {
+          enabled: true,
+          effectId: '0192f0aa-0000-7000-8000-000000000002',
+          variables: [
+            {
+              key: 'fanFrequency',
+              label: '风机频率',
+              unit: 'Hz',
+              min: 0,
+              max: 50,
+            },
+            { key: 'fault', label: '故障状态', unit: '' },
+          ],
+        },
+      },
+    })
+    const rows = twinBindingRows(cfg).filter(
+      (r) => r.slotKey === TWIN_MODEL_EFFECT_BINDING_KEY,
+    )
+    expect(rows.map((r) => r.label)).toEqual([
+      '模型特效 · 风机频率 (Hz)',
+      '模型特效 · 故障状态',
+    ])
+    expect(twinRowsOfModel(cfg)).toEqual({
+      [TWIN_MODEL_EFFECT_BINDING_KEY]: [0, 1],
+    })
+
+    const orphan = normalizeTwinConfig({
+      model: { asset: '', effect: { enabled: true, effectId: 'fx-1' } },
+    })
+    expect(collectTwinConfigIssues(orphan).map((i) => i.kind)).toContain(
+      'model-effect-orphan',
+    )
+
+    const missingId = normalizeTwinConfig({
+      model: {
+        asset: 'asset:1',
+        effect: { enabled: true, effectId: '', variables: [{ key: 'a' }] },
+      },
+    })
+    expect(collectTwinConfigIssues(missingId).map((i) => i.kind)).toEqual(
+      expect.arrayContaining([
+        'model-effect-missing-id',
+        'model-effect-orphan-vars',
+      ]),
+    )
+
+    const dupCfg = normalizeTwinConfig({
+      model: {
+        asset: 'asset:1',
+        effect: { enabled: true, effectId: 'fx-1', variables: [{ key: 'a' }] },
+      },
+    })
+    const firstVar = dupCfg.model.effect.variables[0]
+    if (firstVar !== undefined)
+      dupCfg.model.effect.variables.push({ ...firstVar })
+    expect(collectTwinConfigIssues(dupCfg).map((i) => i.kind)).toContain(
+      'model-effect-duplicate-var',
+    )
+
+    const legend = collectSceneLegend(
+      [],
+      [],
+      [
+        { group: '模型特效', label: '制冷满载', token: null, color: '#00d8ff' },
+        { group: '模型特效', label: '制冷满载', token: null, color: '#00d8ff' },
+      ],
+    )
+    expect(legend).toEqual([
+      { group: '模型特效', label: '制冷满载', token: null, color: '#00d8ff' },
+    ])
   })
 })

@@ -297,6 +297,10 @@ describe('effectHelpers', () => {
     const next = syncEffectVariableControls(vars, [
       {
         key: 'fanFrequency',
+        label: '',
+        unit: '',
+        min: null,
+        max: null,
         mode: 'point',
         staticValue: 45,
         scale: 1,
@@ -304,9 +308,20 @@ describe('effectHelpers', () => {
         fallback: 0,
       },
     ])
-    expect(next[0]?.mode).toBe('point')
+    expect(next[0]).toMatchObject({
+      key: 'fanFrequency',
+      label: '频率',
+      unit: 'Hz',
+      min: 0,
+      max: 60,
+      mode: 'point',
+    })
     expect(next[1]).toEqual({
       key: 'faultState',
+      label: '故障',
+      unit: '',
+      min: 0,
+      max: 1,
       mode: 'default',
       staticValue: 0,
       scale: 1,

@@ -14,6 +14,7 @@ import {
   createWebGLRenderer,
   disposeScene,
   disposeSceneGraph,
+  effectivePixelRatio,
   frameObject,
   horizontalSpanOf,
   renderScene,
@@ -531,5 +532,29 @@ describe('位姿也要重算剪裁面', () => {
 
     // 对角线约 1039，星空壳在 6235 外
     expect(core.camera.far).toBeGreaterThan(6235)
+  })
+})
+
+describe('effectivePixelRatio 与 4K 缩放清晰度', () => {
+  it('1080p 画布放大至 4K 视口时提升有效像素比并钳制上限，等比或缩小时保持基线', () => {
+    const base = clampPixelRatio()
+    expect(effectivePixelRatio(null)).toBe(base)
+
+    const el = document.createElement('div')
+    Object.defineProperty(el, 'clientWidth', {
+      value: 1920,
+      configurable: true,
+    })
+    el.getBoundingClientRect = () => ({ width: 3840, height: 2160 }) as DOMRect
+    expect(effectivePixelRatio(el)).toBe(Math.min(2.5, base * 2))
+
+    el.getBoundingClientRect = () => ({ width: 1280, height: 720 }) as DOMRect
+    expect(effectivePixelRatio(el)).toBe(base)
+
+    const { core, renderer } = mount()
+    const spy = vi.spyOn(renderer, 'setPixelRatio')
+    resizeScene(core, 1920, 1080, 2)
+    expect(spy).toHaveBeenCalledWith(2)
+    disposeScene(core)
   })
 })

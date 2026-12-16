@@ -406,10 +406,21 @@ describe('诊断到实体的映射', () => {
       twinIssueSelection({
         kind: 'duplicate-id',
         entityId: 'x',
-        path: 'model.asset',
+        path: 'unknown.field',
         detail: '',
       }),
     ).toBeNull()
+  })
+
+  it('模型段的问题跳到模型检查器', () => {
+    expect(
+      twinIssueSelection({
+        kind: 'model-effect-missing-id',
+        entityId: 'model',
+        path: 'model.effect.effectId',
+        detail: '',
+      }),
+    ).toEqual({ kind: 'model' })
   })
 
   it('漫游的问题跳到漫游段', () => {

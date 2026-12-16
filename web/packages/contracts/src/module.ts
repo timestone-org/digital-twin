@@ -297,6 +297,17 @@ export interface ModuleSubEditor {
   hint?: string
 }
 
+/** 子编辑器接管段的只读摘要条目（由属性面板泛型渲染，不按模块类型分支）。 */
+export interface ModuleSubEditorSummaryItem {
+  label: string
+  value: string
+  /** 可选 `asset:<uuid>` 引用；宿主可异步解析为人类可读素材名。 */
+  assetRef?: string
+  /** 可选模型特效引用；宿主可异步解析为特效方案名。 */
+  modelEffectRef?: { assetRef: string; effectId: string }
+  intent?: 'neutral' | 'info' | 'success' | 'warning'
+}
+
 export interface ModuleManifest {
   /** 唯一类型 id，例 `header` / `twin-view`；节点的 `moduleType` 存的就是它。 */
   type: string
@@ -326,6 +337,11 @@ export interface ModuleManifest {
     config: Record<string, unknown>,
     bindings: readonly BindingView[],
   ) => readonly string[]
+  /** 子编辑器接管段的只读摘要；函数不进服务端目录。 */
+  subEditorSummary?: (
+    config: Record<string, unknown>,
+    bindings: readonly BindingView[],
+  ) => readonly ModuleSubEditorSummaryItem[]
   /** 属性面板顶部的一排配置预设，缺省不显示。 */
   configPresets?: ConfigPreset[]
   /** 在预设选项中缩小展示无数据、无交互的模块外观。 */

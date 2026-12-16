@@ -104,6 +104,11 @@ const sceneTools = computed(() => {
 const showStructureTree = computed(() =>
   readBoolean(props.config.showStructureTree),
 )
+const showEffectControls = computed<boolean>(() =>
+  typeof props.config.showEffectControls === 'boolean'
+    ? props.config.showEffectControls
+    : scene.value.model.effect.showControls,
+)
 const navigationMode = computed(() =>
   readEnum(props.config.navigationMode, TWIN_NAVIGATION_MODES, 'orbit'),
 )
@@ -287,6 +292,7 @@ const edgeInset = computed(() =>
       :values="live"
       :show-scene-tools="sceneTools"
       :show-structure-tree="showStructureTree"
+      :show-effect-controls="showEffectControls"
       :navigation-mode="navigationMode"
       :scene-title="title"
       @part-click="onPartClick"
@@ -357,6 +363,14 @@ const edgeInset = computed(() =>
   bottom: calc(
     var(--twin-bottom-inset, 12px) + var(--twin-dock-control-height) + 2 *
       var(--twin-dock-padding) + 10px
+  );
+}
+
+.dt-twin:has(:deep(.twin-effect-ctl:not(.twin-effect-ctl--inline)))
+  .dt-twin__readout {
+  bottom: calc(
+    max(var(--twin-bottom-inset, 12px), var(--twin-public-bottom-inset, 12px)) +
+      44px
   );
 }
 </style>

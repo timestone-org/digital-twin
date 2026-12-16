@@ -18,6 +18,7 @@ export {
   createWebGLRenderer,
   disposeScene,
   disposeSceneGraph,
+  effectivePixelRatio,
   frameObject,
   renderScene,
 } from './sceneCore'
@@ -27,8 +28,12 @@ export type {
   SceneRenderer,
   SceneRendererFactory,
 } from './sceneCore'
-export { registerGlSnapshot } from './glCapture'
-export type { GlSnapshotSource } from './glCapture'
+export { captureSnapshotDataUrl, registerGlSnapshot } from './glCapture'
+export type {
+  GlSnapshotSource,
+  SnapshotDataUrlOptions,
+  SnapshotableCore,
+} from './glCapture'
 export {
   configureTwinModelHost,
   resetTwinModelHost,
@@ -78,12 +83,15 @@ export type {
 export { useModelEffect } from './modelEffects/useModelEffect'
 export type { ModelEffectDockController } from './modelEffects/useModelEffect'
 export {
+  EFFECT_ANCHOR_PRESETS,
   PluginInstanceRunner,
   SinglePluginPreviewHost,
   buildPreviewStageModel,
+  computeAnchorCoordTransform,
   computeAutoCoordTransform,
 } from './modelEffects/pluginRunner'
 export type {
+  EffectAnchorPreset,
   PluginRunnerOptions,
   StageCoordTransform,
 } from './modelEffects/pluginRunner'

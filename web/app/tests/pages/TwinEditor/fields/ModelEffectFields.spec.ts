@@ -5,6 +5,7 @@ import {
   DtFilePicker,
   DtNumberInput,
   DtSelect,
+  DtSlider,
   DtSwitch,
 } from '@dt/ui'
 import { flushPromises, mount } from '@vue/test-utils'
@@ -263,6 +264,255 @@ describe('ModelEffectFields 与 ModelEffectVarRow', () => {
     expect(simHolder.channel?.overrides.value).toEqual({ fanFrequency: 48 })
     await buttonByText(wrapper, '恢复实时控制').trigger('click')
     expect(simHolder.channel?.overrides.value).toEqual({})
+
+    // 取消选择特效方案时清空残留 variables，模拟滑块实时生效
+    const slider = wrapper.findComponent(DtSlider)
+    slider.vm.$emit('update:modelValue', 35)
+    expect(simHolder.channel?.overrides.value).toEqual({ fanFrequency: 35 })
+
+    wrapper.findAllComponents(DtSelect)[0]?.vm.$emit('update:modelValue', '')
+    expect(emittedEffects.at(-1)).toMatchObject({
+      effectId: '',
+      enabled: false,
+      variables: [],
+    })
+    wrapper.unmount()
+  })
+
+  it('支持非 OPC-UA 绑定来源摘要、自动模式已绑定提示及布尔/枚举变量控制与模拟', async () => {
+    const richFx: ModelEffect = {
+      ...sampleEffect(),
+      manifest: {
+        ...sampleEffect().manifest,
+        variables: [
+          {
+            key: 'alarm',
+            label: '告警状态',
+            unit: '',
+            kind: 'boolean',
+            defaultValue: false,
+            min: null,
+            max: null,
+            step: null,
+            description: '',
+            options: [],
+          },
+          {
+            key: 'runMode',
+            label: '运行模式',
+            unit: '',
+            kind: 'enum',
+            defaultValue: 1,
+            min: null,
+            max: null,
+            step: null,
+            description: '',
+            options: [
+              { value: '0', label: '停机' },
+              { value: '1', label: '制冷' },
+            ],
+          },
+        ],
+      },
+    }
+    mocks.listModelEffects.mockResolvedValue([richFx])
+    const cfg = normalizeTwinConfig({
+      model: {
+        asset: ASSET_REF,
+        effect: {
+          enabled: true,
+          effectId: EFFECT_ID,
+          variables: [
+            {
+              key: 'alarm',
+              mode: 'default',
+              staticValue: 0,
+              scale: 1,
+              offset: 0,
+              fallback: 0,
+            },
+            {
+              key: 'runMode',
+              mode: 'static',
+              staticValue: 1,
+              scale: 1,
+              offset: 0,
+              fallback: 0,
+            },
+          ],
+        },
+      },
+    })
+    const emitted: TwinModelEffect[] = []
+    const simHolder: { channel: TwinEffectSimulationChannel | null } = {
+      channel: null,
+    }
+    const Host = defineComponent({
+      setup() {
+        simHolder.channel = provideTwinEffectSimulation(computed(() => ({})))
+        return () =>
+          h(ModelEffectFields, {
+            model: cfg.model,
+            cameras: [],
+            bindings: [
+              {
+                id: 'b-comp',
+                nodeId: 'n1',
+                fieldKey: 'modelEffectValues[0].value',
+                sourceKind: 'computed',
+                nodeKey: null,
+                staticValueJson: null,
+                computeJson: null,
+                detailJson: null,
+                transformJson: null,
+                createdAt: '',
+                updatedAt: '',
+              },
+            ],
+            isDirty: false,
+            'onUpdate:effect': (next: TwinModelEffect) => emitted.push(next),
+          })
+      },
+    })
+    const wrapper = mount(Host, { global: { stubs: { teleport: true } } })
+    await flushPromises()
+
+    // default 模式存在非 OPC-UA 绑定时显示人类可读来源（不误报「尚未绑定点位」）
+    expect(wrapper.text()).toContain('派生计算公式')
+    expect(wrapper.text()).not.toContain('尚未绑定点位')
+    await buttonByText(wrapper, '调整映射/回退').trigger('click')
+    expect(emitted.at(-1)?.variables[0]?.mode).toBe('point')
+
+    // 枚举静态选择与布尔/枚举模拟均正常工作
+    const selects = wrapper.findAllComponents(DtSelect)
+    const enumStatic = selects.find((s) => s.props('label') === '固定选项')
+    enumStatic?.vm.$emit('update:modelValue', '0')
+    expect(emitted.at(-1)?.variables[1]?.staticValue).toBe(0)
+
+    const enumSim = selects.find((s) => s.props('label') === '运行模式')
+    enumSim?.vm.$emit('update:modelValue', '0')
+    expect(simHolder.channel?.overrides.value.runMode).toBe(0)
+
+    const boolSim = wrapper
+      .findAllComponents(DtSwitch)
+      .find((s) => s.props('label') === '告警状态')
+    boolSim?.vm.$emit('update:modelValue', true)
+    expect(simHolder.channel?.overrides.value.alarm).toBe(1)
+    // 空 min/max 不渲染 null–null
+    expect(wrapper.text()).not.toContain('null')
+    // 卸载（切走标签页）时保留模拟覆盖值不被清空
+    wrapper.unmount()
+    expect(simHolder.channel?.overrides.value.alarm).toBe(1)
+  })
+
+  it('展示语义状态徽章、固定值暂停警告、运行态错误重试与全息底座冲突避让', async () => {
+    const holoFx: ModelEffect = {
+      ...sampleEffect(),
+      manifest: {
+        ...sampleEffect().manifest,
+        layers: [
+          {
+            key: 'floor',
+            label: '全息底座',
+            kind: 'holoFloor',
+            defaultEnabled: true,
+          },
+        ],
+      },
+    }
+    mocks.listModelEffects.mockResolvedValue([holoFx])
+    const cfg = normalizeTwinConfig({
+      model: {
+        asset: ASSET_REF,
+        sceneEffects: { pedestal: { enabled: true } },
+        effect: {
+          enabled: true,
+          effectId: EFFECT_ID,
+          variables: [
+            {
+              key: 'fanFrequency',
+              label: '送风机频率',
+              unit: 'Hz',
+              min: 0,
+              max: 60,
+              mode: 'static',
+              staticValue: 30,
+              scale: 1,
+              offset: 0,
+              fallback: 0,
+            },
+          ],
+        },
+      },
+    })
+    const emitted: TwinModelEffect[] = []
+    const disabledPedestal = vi.fn()
+    const retrySpy = vi.fn()
+    const simHolder: { channel: TwinEffectSimulationChannel | null } = {
+      channel: null,
+    }
+    const Host = defineComponent({
+      setup() {
+        const ch = provideTwinEffectSimulation(computed(() => ({})))
+        ch.registerRetry(retrySpy)
+        ch.setRuntimeError('加载特效包失败（HTTP 404）')
+        ch.setRuntimeDiagnostics([
+          {
+            key: 'floor',
+            slug: 'builtin.holo-floor',
+            status: 'error',
+            error: '着色器编译异常',
+          },
+        ])
+        simHolder.channel = ch
+        return () =>
+          h(ModelEffectFields, {
+            model: cfg.model,
+            cameras: [],
+            bindings: [
+              {
+                id: 'b-static-paused',
+                nodeId: 'n1',
+                fieldKey: 'modelEffectValues[0].value',
+                sourceKind: 'opcua',
+                nodeKey: 's1:freq',
+                staticValueJson: null,
+                computeJson: null,
+                detailJson: null,
+                transformJson: null,
+                createdAt: '',
+                updatedAt: '',
+              },
+            ],
+            isDirty: false,
+            'onUpdate:effect': (next: TwinModelEffect) => emitted.push(next),
+            onDisablePedestal: disabledPedestal,
+          })
+      },
+    })
+    const wrapper = mount(Host, { global: { stubs: { teleport: true } } })
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('固定值')
+    expect(wrapper.text()).toContain('已绑定的点位（s1:freq）已暂停')
+    await buttonByText(wrapper, '切换为点位联动').trigger('click')
+    expect(emitted.at(-1)?.variables[0]?.mode).toBe('point')
+
+    expect(
+      wrapper.get('[data-test="model-effect-runtime-error"]').text(),
+    ).toContain('HTTP 404')
+    await wrapper.get('[data-test="retry-model-effect"]').trigger('click')
+    expect(retrySpy).toHaveBeenCalledOnce()
+
+    expect(
+      wrapper.get('[data-test="model-effect-broken-plugins"]').text(),
+    ).toContain('着色器编译异常')
+
+    expect(
+      wrapper.get('[data-test="pedestal-holo-conflict"]').text(),
+    ).toContain('全息底座')
+    await wrapper.get('[data-test="disable-stage-pedestal"]').trigger('click')
+    expect(disabledPedestal).toHaveBeenCalledOnce()
     wrapper.unmount()
   })
 })

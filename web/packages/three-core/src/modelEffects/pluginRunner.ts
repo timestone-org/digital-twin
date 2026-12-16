@@ -185,10 +185,15 @@ export class PluginInstanceRunner {
         this.setStatus('error', msg)
       })
       if (this.disposed) return inst.dispose?.(ctx)
+      const mountedConfig = this.config
       await inst.mount(ctx)
       if (this.disposed) return inst.dispose?.(ctx)
       this.instance = inst
+      if (!this.group.visible) inst.setVisible?.(false)
       this.setStatus(this.group.visible ? 'active' : 'disabled')
+      if (this.config !== mountedConfig) {
+        await this.applyConfig(this.config)
+      }
     } catch (err) {
       if (!this.disposed) {
         this.setStatus(
@@ -231,6 +236,7 @@ export class PluginInstanceRunner {
 
   setVisible(visible: boolean): void {
     this.group.visible = visible
+    this.instance?.setVisible?.(visible)
     if (this.status === 'active' || this.status === 'disabled') {
       this.setStatus(visible ? 'active' : 'disabled')
     }
@@ -274,6 +280,28 @@ export interface StageCoordTransform {
   readonly scale: number
 }
 
+export const EFFECT_ANCHOR_PRESETS = [
+  'bottom',
+  'center',
+  'top',
+  'front',
+] as const
+export type EffectAnchorPreset = (typeof EFFECT_ANCHOR_PRESETS)[number]
+
+function applyStageCoordTransformToGroup(
+  group: THREE.Object3D,
+  ct: StageCoordTransform,
+): void {
+  group.position.set(ct.position[0], ct.position[1], ct.position[2])
+  group.rotation.set(
+    THREE.MathUtils.degToRad(ct.rotation[0]),
+    THREE.MathUtils.degToRad(ct.rotation[1]),
+    THREE.MathUtils.degToRad(ct.rotation[2]),
+  )
+  const scale = Number.isFinite(ct.scale) && ct.scale > 0 ? ct.scale : 1
+  group.scale.setScalar(scale)
+}
+
 /** 从已加载 3D 模型推算特效自动拟合坐标变换；米级小模型返回恒等变换。 */
 export function computeAutoCoordTransform(
   modelRoot: THREE.Object3D,
@@ -295,6 +323,71 @@ export function computeAutoCoordTransform(
     position: [round2(center.x), round2(box.min.y), round2(center.z)],
     rotation: [0, 0, 0],
     scale: Math.max(0.01, scale),
+  }
+}
+
+function isFiniteBoxMetrics(
+  box: THREE.Box3,
+  size: THREE.Vector3,
+  center: THREE.Vector3,
+): boolean {
+  return [
+    center.x,
+    center.y,
+    center.z,
+    size.x,
+    size.y,
+    size.z,
+    box.min.y,
+    box.max.y,
+    box.max.z,
+  ].every(Number.isFinite)
+}
+
+/**
+ * 按模型包围盒锚点预设（底部/居中/顶部/前方）计算局部坐标变换。
+ * @param modelRoot 已挂载的 3D 模型根节点
+ * @param preset 锚点预设
+ * @param currentScale 可选当前缩放值；有效（> 0）时保留，否则采用自动拟合缩放
+ */
+export function computeAnchorCoordTransform(
+  modelRoot: THREE.Object3D,
+  preset: EffectAnchorPreset,
+  currentScale?: number,
+): StageCoordTransform {
+  modelRoot.updateMatrixWorld(true)
+  const box = new THREE.Box3().setFromObject(modelRoot)
+  if (box.isEmpty()) {
+    return { position: [0, 0, 0], rotation: [0, 0, 0], scale: 1 }
+  }
+  const size = new THREE.Vector3()
+  const center = new THREE.Vector3()
+  box.getSize(size)
+  box.getCenter(center)
+  if (!isFiniteBoxMetrics(box, size, center)) {
+    return { position: [0, 0, 0], rotation: [0, 0, 0], scale: 1 }
+  }
+  const round2 = (n: number): number => Math.round(n * 100) / 100
+  const scale =
+    currentScale !== undefined &&
+    Number.isFinite(currentScale) &&
+    currentScale > 0
+      ? currentScale
+      : computeAutoCoordTransform(modelRoot).scale
+  const x = round2(center.x)
+  const positionByPreset: Record<
+    EffectAnchorPreset,
+    readonly [number, number, number]
+  > = {
+    bottom: [x, round2(box.min.y), round2(center.z)],
+    center: [x, round2(center.y), round2(center.z)],
+    top: [x, round2(box.max.y), round2(center.z)],
+    front: [x, round2(center.y), round2(box.max.z + size.z * 0.15)],
+  }
+  return {
+    position: positionByPreset[preset],
+    rotation: [0, 0, 0],
+    scale,
   }
 }
 
@@ -412,21 +505,17 @@ export class SinglePluginPreviewHost {
     }
     const runner = new PluginInstanceRunner(runnerOpts)
     if (coordTransform !== undefined) {
-      runner.group.position.set(
-        coordTransform.position[0],
-        coordTransform.position[1],
-        coordTransform.position[2],
-      )
-      runner.group.rotation.set(
-        THREE.MathUtils.degToRad(coordTransform.rotation[0]),
-        THREE.MathUtils.degToRad(coordTransform.rotation[1]),
-        THREE.MathUtils.degToRad(coordTransform.rotation[2]),
-      )
-      runner.group.scale.setScalar(coordTransform.scale)
+      applyStageCoordTransformToGroup(runner.group, coordTransform)
     }
     modelRoot.add(runner.group)
     this.runner = runner
     await runner.mount()
+  }
+
+  /** 就地更新已挂载插件的局部坐标变换，不重建插件实例。 */
+  setCoordTransform(ct: StageCoordTransform): void {
+    if (this.runner === null) return
+    applyStageCoordTransformToGroup(this.runner.group, ct)
   }
 
   async updateConfig(

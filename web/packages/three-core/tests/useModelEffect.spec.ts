@@ -205,8 +205,37 @@ describe('ModelEffectHost 与 useModelEffect', () => {
     expect(ctl.dock.activeScenario.value?.key).toBe('cool')
 
     // 关闭 showControls 后快捷栏隐藏但特效继续运行
+    expect(ctl.dock.hasManualOverride.value).toBe(true)
+    ctl.dock.resetOverrides()
+    expect(ctl.dock.hasManualOverride.value).toBe(false)
+    expect(ctl.dock.activeTheme.value).toBe('cyber')
+    expect(ctl.dock.xray.value).toBe(false)
+    expect(ctl.dock.layers.value[0]?.enabled).toBe(true)
+
     cfg.value = { ...cfg.value, showControls: false }
     expect(ctl.dock.visible.value).toBe(false)
+
+    expect(ctl.legendEntries.value).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ group: '模型特效', label: '表冷工况' }),
+        expect.objectContaining({ group: '模型特效', label: '赛博蓝' }),
+      ]),
+    )
+
+    // 节点级 showControlsOverride 覆盖场景默认 showControls
+    const showOverride = ref<boolean | undefined>(true)
+    const ctl2 = useModelEffect({
+      root: () => root,
+      asset: () => ASSET_REF,
+      config: () => ({ ...cfg.value, showControls: false }),
+      values: () => values.value,
+      showControlsOverride: () => showOverride.value,
+    })
+    ctl2.sync()
+    await vi.waitFor(() => expect(ctl2.dock.visible.value).toBe(true))
+    showOverride.value = false
+    expect(ctl2.dock.visible.value).toBe(false)
+    ctl2.dispose()
 
     ctl.clear()
     expect(ctl.dock.activeScenario.value).toBeNull()
@@ -220,9 +249,11 @@ describe('ModelEffectHost 与 useModelEffect', () => {
     })
     const pkgChanges: Array<string | null> = []
     const scenarioChanges: Array<string | null> = []
+    const errorChanges: Array<string | null> = []
     const host = new ModelEffectHost(
       (pkg) => pkgChanges.push(pkg?.name ?? null),
       (sc) => scenarioChanges.push(sc?.key ?? null),
+      { onError: (msg) => errorChanges.push(msg) },
     )
     const root1 = makeModelRoot()
     const root2 = makeModelRoot()
@@ -232,14 +263,15 @@ describe('ModelEffectHost 与 useModelEffect', () => {
       theme: 'cyber',
     })
 
-    // 1. 非 200 响应不崩溃，不挂载运行时
+    // 1. 非 200 响应上报错误并重置 loadedUrl，允许后续同 URL 重试
     vi.stubGlobal(
       'fetch',
       vi.fn(() => Promise.resolve(new Response('missing', { status: 404 }))),
     )
     host.loadFromUrl(root1, '/oss/missing.json', cfg)
-    await flushMicrotasks()
+    await vi.waitFor(() => expect(errorChanges.at(-1)).toContain('HTTP 404'))
     expect(host.currentPackage()).toBeNull()
+    expect(host.currentDiagnostics()).toEqual([])
 
     // 2. 竞态：先触发旧 URL，未返回前切换 URL 或 clear，迟到结果被丢弃
     let resolveStale!: (value: Response) => void
@@ -297,7 +329,25 @@ describe('TwinEffectControls 组件', () => {
     const visible = ref(false)
     const activeTheme = ref('cyber')
     const xray = ref(false)
-    const layers = ref([{ key: 'airflow', label: '流体风道', enabled: true }])
+    const hasManualOverride = ref(true)
+    const layers = ref<
+      Array<{
+        key: string
+        label: string
+        enabled: boolean
+        status?: 'active' | 'error'
+        error?: string
+      }>
+    >([
+      { key: 'airflow', label: '流体风道', enabled: true, status: 'active' },
+      {
+        key: 'broken',
+        label: '异常脚本',
+        enabled: true,
+        status: 'error',
+        error: '脚本加载失败',
+      },
+    ])
     const setTheme = vi.fn((key: string) => {
       activeTheme.value = key
     })
@@ -308,6 +358,9 @@ describe('TwinEffectControls 组件', () => {
       layers.value = layers.value.map((l) =>
         l.key === key ? { ...l, enabled: !l.enabled } : l,
       )
+    })
+    const resetOverrides = vi.fn(() => {
+      hasManualOverride.value = false
     })
 
     const controller: ModelEffectDockController = {
@@ -341,9 +394,12 @@ describe('TwinEffectControls 组件', () => {
       hasXray: computed(() => true),
       xray: computed(() => xray.value),
       layers: computed(() => layers.value),
+      hasManualOverride: computed(() => hasManualOverride.value),
+      loadError: computed(() => null),
       setTheme,
       toggleXray,
       toggleLayer,
+      resetOverrides,
     }
 
     const Host = defineComponent({
@@ -353,7 +409,10 @@ describe('TwinEffectControls 组件', () => {
       },
     })
 
-    const wrapper = mount(Host, { props: { inline: true } })
+    const wrapper = mount(Host, {
+      props: { inline: true },
+      attachTo: document.body,
+    })
     expect(wrapper.find('[data-test="toggle-model-effects"]').exists()).toBe(
       false,
     )
@@ -366,6 +425,7 @@ describe('TwinEffectControls 组件', () => {
     await trigger.trigger('click')
     const region = wrapper.get('[role="region"][aria-label="模型特效控制"]')
     expect(region.text()).toContain('表冷阀开启中')
+    expect(region.find('[data-test="layer-error-badge"]').text()).toBe('异常')
 
     const obsidianBtn = region
       .findAll('button')
@@ -376,7 +436,32 @@ describe('TwinEffectControls 组件', () => {
     const switches = region.findAll('button[role="switch"]')
     await switches[0]?.trigger('click')
     await switches[1]?.trigger('click')
+    expect(switches[2]?.attributes('disabled')).toBeDefined()
     expect(toggleXray).toHaveBeenCalledOnce()
     expect(toggleLayer).toHaveBeenCalledWith('airflow')
+
+    // 恢复自动按钮触发 resetOverrides
+    await region.get('[data-test="reset-model-effects"]').trigger('click')
+    expect(resetOverrides).toHaveBeenCalledOnce()
+
+    // Esc 与点击外部自动关闭弹窗
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await flushMicrotasks()
+    expect(
+      wrapper.find('[role="region"][aria-label="模型特效控制"]').exists(),
+    ).toBe(false)
+
+    await trigger.trigger('click')
+    expect(
+      wrapper.find('[role="region"][aria-label="模型特效控制"]').exists(),
+    ).toBe(true)
+    document.body.dispatchEvent(
+      new PointerEvent('pointerdown', { bubbles: true }),
+    )
+    await flushMicrotasks()
+    expect(
+      wrapper.find('[role="region"][aria-label="模型特效控制"]').exists(),
+    ).toBe(false)
+    wrapper.unmount()
   })
 })

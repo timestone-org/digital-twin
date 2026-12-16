@@ -2,6 +2,7 @@
 import {
   twinBindingRows,
   twinRowsOfEntity,
+  twinRowsOfModel,
   type TwinConfig,
   type TwinSceneValues,
 } from '@dt/twin-config'
@@ -19,6 +20,7 @@ export interface PreviewDataRow {
     | 'flows'
     | 'partFields'
     | 'animations'
+    | 'modelEffects'
   entityId: string
 }
 const SLOTS: Readonly<Record<string, PreviewDataRow['slot']>> = {
@@ -30,6 +32,7 @@ const SLOTS: Readonly<Record<string, PreviewDataRow['slot']>> = {
   flowValues: 'flows',
   partFieldValues: 'partFields',
   animationValues: 'animations',
+  modelEffectValues: 'modelEffects',
 }
 export function previewDataRows(
   config: TwinConfig,
@@ -41,7 +44,9 @@ export function previewDataRows(
       ? twinRowsOfEntity(config, 'animations', animation)
       : 'id' in selection
         ? twinRowsOfEntity(config, selection.kind, selection.id)
-        : null
+        : selection.kind === 'model'
+          ? twinRowsOfModel(config)
+          : null
   if (scope === null) return []
   return twinBindingRows(config).flatMap((row) => {
     const slot = SLOTS[row.slotKey]
@@ -75,6 +80,7 @@ export function rowSample(
   row: PreviewDataRow,
 ): unknown {
   if (row.slot === 'animations') return values.animations?.[row.entityId]
+  if (row.slot === 'modelEffects') return values.modelEffects?.[row.entityId]
   if (row.slot === 'flows') return values.flows[row.entityId]?.intensity
   return values[row.slot]?.[row.entityId]?.value
 }
@@ -89,6 +95,8 @@ export function applyPreviewData(
     const value = samples[row.key] ?? null
     if (row.slot === 'animations')
       result.animations = { ...result.animations, [row.entityId]: value }
+    else if (row.slot === 'modelEffects')
+      result.modelEffects = { ...result.modelEffects, [row.entityId]: value }
     else if (row.slot === 'flows')
       result.flows = {
         ...result.flows,

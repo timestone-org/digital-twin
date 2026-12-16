@@ -15,8 +15,9 @@ import {
 } from './partTree'
 import type { TwinConfig } from './types'
 
-/** 漫游是单例段，没有实体 id；诊断面板按它跳到漫游那一节。 */
+/** 模型与漫游都是单例段，没有实体 id；诊断面板按它们跳到对应检查器。 */
 const ROAM_TOUR_ENTITY_ID = 'roamTour'
+const MODEL_ENTITY_ID = 'model'
 
 /** 问题种类。 */
 export const TWIN_CONFIG_ISSUE_KINDS = [
@@ -39,6 +40,10 @@ export const TWIN_CONFIG_ISSUE_KINDS = [
   'tint-no-stops',
   'tint-empty-range',
   'panel-empty-range',
+  'model-effect-missing-id',
+  'model-effect-orphan',
+  'model-effect-orphan-vars',
+  'model-effect-duplicate-var',
 ] as const
 export type TwinConfigIssueKind = (typeof TWIN_CONFIG_ISSUE_KINDS)[number]
 
@@ -522,6 +527,53 @@ function emptyPanelRanges(config: TwinConfig): TwinConfigIssue[] {
   )
 }
 
+/** 模型特效配置的完整性检查：未选方案、无模型残留、孤儿变量与重复变量 key。 */
+function modelEffectIssues(config: TwinConfig): TwinConfigIssue[] {
+  const { asset, effect } = config.model
+  const issues: TwinConfigIssue[] = []
+  if (
+    asset === '' &&
+    (effect.enabled || effect.effectId !== '' || effect.variables.length > 0)
+  ) {
+    issues.push({
+      kind: 'model-effect-orphan',
+      entityId: MODEL_ENTITY_ID,
+      path: 'model.effect',
+      detail: '尚未选择三维模型，但保留了旧模型特效配置',
+    })
+    return issues
+  }
+  if (effect.enabled && effect.effectId === '') {
+    issues.push({
+      kind: 'model-effect-missing-id',
+      entityId: MODEL_ENTITY_ID,
+      path: 'model.effect.effectId',
+      detail: '已启用模型特效，但尚未选择特效方案',
+    })
+  }
+  if (effect.effectId === '' && effect.variables.length > 0) {
+    issues.push({
+      kind: 'model-effect-orphan-vars',
+      entityId: MODEL_ENTITY_ID,
+      path: 'model.effect.variables',
+      detail: `未选择模型特效方案，但仍残留 ${effect.variables.length} 条变量映射`,
+    })
+  }
+  const seen = new Set<string>()
+  effect.variables.forEach((item, index) => {
+    if (seen.has(item.key)) {
+      issues.push({
+        kind: 'model-effect-duplicate-var',
+        entityId: MODEL_ENTITY_ID,
+        path: `model.effect.variables[${index}].key`,
+        detail: `模型特效变量「${item.key}」重复，后者会覆盖前者`,
+      })
+    }
+    seen.add(item.key)
+  })
+  return issues
+}
+
 /**
  * 收齐一份归一化配置里的全部问题，按重复 id → 悬空引用 → 画不出来的顺序；
  * 没有问题返回空数组。
@@ -571,5 +623,6 @@ export function collectTwinConfigIssues(config: TwinConfig): TwinConfigIssue[] {
     ...tintWithoutStops(config),
     ...emptyTintRanges(config),
     ...emptyPanelRanges(config),
+    ...modelEffectIssues(config),
   ]
 }

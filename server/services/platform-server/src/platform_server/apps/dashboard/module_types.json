@@ -15240,6 +15240,14 @@
           "span": "half"
         },
         {
+          "key": "showEffectControls",
+          "label": "特效控制条",
+          "type": "boolean",
+          "group": "运行态",
+          "help": "在运行态右下角显示模型特效切换控制条；未设置时沿用孪生编辑器内的特效设置，切换后以此处为准。",
+          "span": "half"
+        },
+        {
           "key": "navigationMode",
           "label": "运行画面操作方式",
           "type": "enum",
@@ -15399,6 +15407,7 @@
         "controlsAtBottom",
         "centerSceneControls",
         "showStructureTree",
+        "showEffectControls",
         "navigationMode",
         "twin"
       ],

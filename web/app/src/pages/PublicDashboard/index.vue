@@ -118,12 +118,21 @@ const design = computed(() => ({
 const viewport = ref({ width: 0, height: 0 })
 const stage = computed(() => computeStageGeometry(viewport.value, design.value))
 
-const stageStyle = computed<CSSProperties>(() => ({
-  width: `${design.value.width}px`,
-  height: `${design.value.height}px`,
-  transform: `translate(${stage.value.offsetX}px, ${stage.value.offsetY}px) scale(${stage.value.scale})`,
-  transformOrigin: 'top left',
-}))
+const stageStyle = computed<CSSProperties>(() => {
+  const scale = Math.max(stage.value.scale, 0.25)
+  // ⚠ 右下角公开状态条是 viewport 坐标固定定位，舞台按 stage.scale 缩放，需折算回舞台像素避免 720p 重叠
+  const safeBottomPx = Math.max(
+    12,
+    Math.ceil((48 - stage.value.offsetY) / scale),
+  )
+  return {
+    width: `${design.value.width}px`,
+    height: `${design.value.height}px`,
+    transform: `translate(${stage.value.offsetX}px, ${stage.value.offsetY}px) scale(${stage.value.scale})`,
+    transformOrigin: 'top left',
+    '--twin-public-bottom-inset': `${safeBottomPx}px`,
+  }
+})
 
 const host = ref<HTMLElement | null>(null)
 useDashboardTheme(host, () => doc.dashboard.value?.themeJson)

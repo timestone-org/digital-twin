@@ -16,10 +16,12 @@
  */
 import type { BindingPayload } from '@dt/contracts'
 import {
+  TWIN_MODEL_EFFECT_BINDING_KEY,
   TWIN_VIEW_BINDINGS,
   twinRowCounts,
   twinRowLabels,
   twinRowsOfEntity,
+  twinRowsOfModel,
   type TwinConfig,
 } from '@dt/twin-config'
 import { DtButton, DtNotice, DtTag } from '@dt/ui'
@@ -57,17 +59,27 @@ watch(
   },
 )
 
-/** 选中的那一个实体占了哪几行；这个选中不取数时是 null。 */
-const ownRows = computed(() =>
-  'id' in props.selection
-    ? twinRowsOfEntity(props.config, props.selection.kind, props.selection.id)
-    : null,
-)
+/** 选中的那一个实体占了哪几行；选中模型且配有特效变量时收窄到模型特效变量，其余不取数段返回 null。 */
+const ownRows = computed(() => {
+  if ('id' in props.selection) {
+    return twinRowsOfEntity(
+      props.config,
+      props.selection.kind,
+      props.selection.id,
+    )
+  }
+  if (props.selection.kind === 'model') {
+    const rows = twinRowsOfModel(props.config)
+    return (rows[TWIN_MODEL_EFFECT_BINDING_KEY]?.length ?? 0) > 0 ? rows : null
+  }
+  return null
+})
 
 /** 收窄生效时选中的是什么，用于页头文案；没收窄就是 null。 */
 const scope = computed(() => {
   if (isShowingAll.value || ownRows.value === null) return null
   const { kind } = props.selection
+  if (kind === 'model') return '模型特效'
   return TWIN_ENTITY_LABELS[kind as keyof typeof TWIN_ENTITY_LABELS] ?? '实体'
 })
 

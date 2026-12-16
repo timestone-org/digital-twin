@@ -8,7 +8,12 @@ import type * as THREE from 'three'
 import { onActivated, onDeactivated, onBeforeUnmount } from 'vue'
 
 import { createFrameClock } from './frameClock'
-import { renderScene, resizeScene, type SceneCore } from './sceneCore'
+import {
+  effectivePixelRatio,
+  renderScene,
+  resizeScene,
+  type SceneCore,
+} from './sceneCore'
 
 export interface RenderLoopOptions {
   core: () => SceneCore | null
@@ -48,7 +53,12 @@ export function useRenderLoop(options: RenderLoopOptions): RenderLoop {
     const core = options.core()
     const element = options.element()
     if (core === null || element === null) return
-    resizeScene(core, element.clientWidth, element.clientHeight)
+    resizeScene(
+      core,
+      element.clientWidth,
+      element.clientHeight,
+      effectivePixelRatio(element),
+    )
   }
 
   function tick(now: number): void {
@@ -68,6 +78,9 @@ export function useRenderLoop(options: RenderLoopOptions): RenderLoop {
     stop()
     observer = new ResizeObserver(measure)
     observer.observe(element)
+    // ⚠ 祖先大屏舞台做 CSS transform: scale(...) 时宿主 clientWidth 不变，需监听 window resize 刷新有效像素比
+    if (typeof window !== 'undefined')
+      window.addEventListener('resize', measure)
     measure()
     clock.reset()
     frameHandle = requestAnimationFrame(tick)
@@ -78,6 +91,8 @@ export function useRenderLoop(options: RenderLoopOptions): RenderLoop {
     frameHandle = 0
     observer?.disconnect()
     observer = null
+    if (typeof window !== 'undefined')
+      window.removeEventListener('resize', measure)
   }
 
   onDeactivated(() => {

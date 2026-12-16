@@ -83,7 +83,7 @@ const statusOptions = [
 function pickKind(value: string): void {
   const next = OUTLINE_KINDS.find((item) => item === value)
   if (next) kind.value = next
-  if (next === 'scene' || next === 'animations') status.value = 'all'
+  if (next === 'animations') status.value = 'all'
 }
 function pickStatus(value: string): void {
   if (value === 'all' || value === 'issues' || value === 'unbound')
@@ -133,7 +133,7 @@ function reveal(): void {
           class="min-w-0 flex-1"
           :model-value="status"
           :options="statusOptions"
-          :disabled="kind === 'animations' || kind === 'scene'"
+          :disabled="kind === 'animations'"
           size="sm"
           aria-label="配置状态筛选"
           @update:model-value="pickStatus"
@@ -153,7 +153,7 @@ function reveal(): void {
         v-show="kind !== 'animations'"
         ref="outline"
         :kind="kind"
-        :status="kind === 'scene' ? 'all' : status"
+        :status="status"
         :bindings="props.bindings"
         :config="config"
         :selection="selection"

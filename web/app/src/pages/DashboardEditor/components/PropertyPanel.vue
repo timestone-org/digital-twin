@@ -107,6 +107,11 @@ const activePresets = computed(() =>
 
 // 声明了子编辑器的那个字段不画通用控件，改画入口；其余字段照旧
 const subEditor = computed(() => props.manifest?.subEditor ?? null)
+const subEditorSummary = computed(
+  () =>
+    props.manifest?.subEditorSummary?.(resolved.value, props.node.bindings) ??
+    [],
+)
 
 function writeField(field: ConfigField, value: unknown, live: boolean): void {
   emit('config', [field.key], value, live)
@@ -205,6 +210,7 @@ function presetHelpText(preset: ConfigPreset): string | undefined {
               :data-config-key="field.key"
               :data-config-type="field.type"
               :sub-editor="subEditor"
+              :summary="subEditorSummary"
               :value="resolved[field.key]"
             />
             <ConfigFormField

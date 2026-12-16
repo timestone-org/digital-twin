@@ -1601,6 +1601,36 @@
               "type": "string",
               "description": "特效文件声明的变量标识。"
             },
+            "label": {
+              "type": "string",
+              "description": "持久化展示名（中文）；空串 = 回退到 `key`。"
+            },
+            "unit": {
+              "type": "string",
+              "description": "持久化单位；空串 = 无单位。"
+            },
+            "min": {
+              "anyOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "description": "推荐量程下限；null = 不限。"
+            },
+            "max": {
+              "anyOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "description": "推荐量程上限；null = 不限。"
+            },
             "mode": {
               "anyOf": [
                 {
@@ -1634,6 +1664,10 @@
           },
           "required": [
             "key",
+            "label",
+            "unit",
+            "min",
+            "max",
             "mode",
             "staticValue",
             "scale",
