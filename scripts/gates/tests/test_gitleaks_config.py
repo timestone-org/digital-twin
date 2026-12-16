@@ -1,4 +1,4 @@
-"""机密扫描默认规则保持启用，文档幂等 nonce 仅按整行与路径联合排除。"""
+"""机密扫描默认规则保持启用，窄例外按路径与整行联合排除。"""
 
 import re
 import tomllib
@@ -10,6 +10,8 @@ ROOT = Path(__file__).resolve().parents[3]
 DOCUMENT = "docs/MODELING_MANAGEMENT_API.md"
 NONCE = "9eb70de7-f8f7-4335-ab2b-b4aee4a5fed8"
 HEADER = f"Idempotency-Key: {NONCE}"
+CI_WORKFLOW = ".github/workflows/ci.yml"
+CACHE_RESTORE_LINE = "          restore-keys: ci-test-timings-opcua-v2-"
 
 
 class Allowlist(TypedDict, total=False):
@@ -189,3 +191,89 @@ class GitleaksConfigTests(unittest.TestCase):
         assert not config.get("allowlists")
         assert {rule["id"] for rule in config["rules"]} == {"generic-api-key"}
         assert set(generic_rule()) <= {"id", "allowlists"}
+
+
+class CiTimingCacheRestoreKeysTests(unittest.TestCase):
+    """只有主流水线的后端分片耗时缓存前缀行可通过该例外。"""
+
+    def test_ci_timing_cache_restore_keys_are_excluded(self) -> None:
+        prefixes = (
+            "ci-test-timings-platform-v2-",
+            "ci-test-timings-opcua-v2-",
+            "ci-test-timings-opcua-v10-",
+        )
+        lines = [
+            f"{leading}{indent}restore-keys: {prefix}{trailing}"
+            for prefix in prefixes
+            for indent in ("", "          ")
+            for leading, trailing in (
+                ("", ""),
+                ("\n", ""),
+                ("", "\r"),
+                ("\n", "\r"),
+            )
+        ]
+        for line in lines:
+            with self.subTest(line=line):
+                assert is_generic_excluded(CI_WORKFLOW, line)
+
+    def test_ci_cache_exception_requires_path_and_whole_line(self) -> None:
+        selected = [
+            item
+            for item in generic_rule()["allowlists"]
+            if allows(item, CI_WORKFLOW, CACHE_RESTORE_LINE)
+        ]
+        assert len(selected) == 1
+        assert selected[0].get("condition") == "AND"
+        assert selected[0].get("regexTarget") == "line"
+        assert selected[0].get("paths")
+        assert selected[0].get("regexes")
+
+    def test_other_workflow_keys_are_not_excluded(self) -> None:
+        keys = (
+            "key:",
+            "api-key:",
+            "secret-key:",
+            "token:",
+            "restore-key:",
+            "x-restore-keys:",
+        )
+        for key in keys:
+            with self.subTest(key=key):
+                assert not is_generic_excluded(
+                    CI_WORKFLOW, f"          {key} ci-test-timings-opcua-v2-"
+                )
+
+    def test_cache_prefix_outside_main_ci_workflow_is_not_excluded(
+        self,
+    ) -> None:
+        paths = (
+            ".github/workflows/nightly.yml",
+            ".github/workflows/ci.yml.bak",
+            "archive/.github/workflows/ci.yml",
+            ".env.example",
+            DOCUMENT,
+        )
+        for path in paths:
+            with self.subTest(path=path):
+                assert not is_generic_excluded(path, CACHE_RESTORE_LINE)
+
+    def test_quoted_trailing_or_arbitrary_values_are_not_excluded(
+        self,
+    ) -> None:
+        lines = (
+            '          restore-keys: "ci-test-timings-opcua-v2-"',
+            "          restore-keys: 'ci-test-timings-opcua-v2-'",
+            "          restore-keys: ci-test-timings-opcua-v2-secret123",
+            "          restore-keys: ci-test-timings-opcua-v2- # comment",
+            "          restore-keys: ci-test-timings-other-v2-",
+            "          restore-keys: ci-test-timings-opcua-v2",
+            "          restore-keys: ci-test-timings-opcua-",
+            "text\n" + CACHE_RESTORE_LINE,
+            CACHE_RESTORE_LINE + "\ntext",
+            "          restore-keys:\nci-test-timings-opcua-v2-",
+            CACHE_RESTORE_LINE + "\n",
+        )
+        for line in lines:
+            with self.subTest(line=line):
+                assert not is_generic_excluded(CI_WORKFLOW, line)
