@@ -39,7 +39,7 @@ const text = computed(() => ({
 </script>
 
 <template>
-  <div class="ai-inputbox">
+  <div class="ai-inputbox" :class="{ 'ai-inputbox--running': running }">
     <!-- 附件条只在调用方给了槽时才有：空的 ul 也带内边距，会把框顶出一截 -->
     <ul v-if="$slots.files" class="ai-inputbox__files">
       <slot name="files" />
@@ -57,12 +57,12 @@ const text = computed(() => ({
         <span aria-hidden="true">{{ text.busy }}</span>
       </span>
       <span v-else class="ai-inputbox__keys" aria-hidden="true">
-        {{ text.keys }}
+        <span class="ai-inputbox__keys-text">{{ text.keys }}</span>
       </span>
 
       <DtButton
         v-if="running"
-        class="ai-inputbox__go"
+        class="ai-inputbox__go ai-inputbox__go--stop"
         intent="danger"
         size="sm"
         icon="square"
@@ -73,6 +73,7 @@ const text = computed(() => ({
       <DtButton
         v-else
         class="ai-inputbox__go"
+        :class="{ 'ai-inputbox__go--ready': canSend }"
         type="button"
         size="sm"
         icon="send"
@@ -86,26 +87,37 @@ const text = computed(() => ({
 </template>
 
 <style scoped lang="scss">
-/* —— 集成输入框本体：边、底、焦点环都在这一层 —— */
+/* —— 悬浮质感指令输入盒：边、内高光与焦点晕都在这一层 —— */
 .ai-inputbox {
   display: flex;
   flex-direction: column;
   border: 1px solid var(--border-default);
-  border-radius: var(--radius-md);
-  background: var(--surface-sunken);
+  border-radius: 12px;
+  background: var(--surface-panel);
+  box-shadow:
+    inset 0 1px 0 var(--fx-sheen),
+    0 6px 20px -14px rgba(var(--accent-primary-rgb), 0.32);
   transition:
     border-color 0.18s ease,
-    box-shadow 0.18s ease;
+    box-shadow 0.18s ease,
+    background 0.18s ease;
 }
 
 .ai-inputbox:focus-within {
   border-color: var(--border-focus);
-  box-shadow: 0 0 0 3px rgba(var(--accent-primary-rgb), 0.18);
+  box-shadow:
+    0 0 0 3px rgba(var(--accent-primary-rgb), 0.18),
+    0 10px 26px -14px rgba(var(--accent-primary-rgb), 0.4),
+    inset 0 1px 0 var(--fx-sheen);
+}
+
+.ai-inputbox--running {
+  border-color: rgba(var(--accent-primary-rgb), 0.35);
 }
 
 /* 里面的 DtTextarea 去壳：壳（边、底、焦点环）已经由外框统一画了 */
 .ai-inputbox__text :deep(.dt-textarea) {
-  padding: 0.5rem 0.75rem 0.25rem;
+  padding: 0.625rem 0.875rem 0.3125rem;
   border: none;
   background: transparent;
 }
@@ -117,9 +129,9 @@ const text = computed(() => ({
 .ai-inputbox__files {
   display: flex;
   flex-direction: column;
-  gap: 0.25rem;
+  gap: 0.3125rem;
   margin: 0;
-  padding: 0.5rem 0.5rem 0;
+  padding: 0.5625rem 0.625rem 0;
   list-style: none;
 }
 
@@ -128,18 +140,29 @@ const text = computed(() => ({
   display: flex;
   align-items: center;
   gap: 0.375rem;
-  padding: 0.25rem 0.375rem 0.375rem;
+  padding: 0.25rem 0.5rem 0.4375rem;
 }
 
-/* 工具一齐摆上时空间紧，被挤到放不下就整段隐去——它只是提示，不是功能 */
+/* 工具一齐摆上时空间紧，剩余槽宽不够放整句提示就整段隐去，不出现半个被截断的字 */
 .ai-inputbox__keys {
+  container-type: inline-size;
   flex: 1;
   min-width: 0;
   overflow: hidden;
-  color: var(--text-disabled);
-  font-size: var(--font-size-caption);
   text-align: right;
   white-space: nowrap;
+}
+
+.ai-inputbox__keys-text {
+  display: inline-block;
+  color: var(--text-disabled);
+  font-size: var(--font-size-caption);
+}
+
+@container (max-width: 8.5rem) {
+  .ai-inputbox__keys-text {
+    visibility: hidden;
+  }
 }
 
 .ai-inputbox__busy {
@@ -148,14 +171,24 @@ const text = computed(() => ({
   align-items: center;
   justify-content: flex-end;
   gap: 0.375rem;
-  color: var(--text-secondary);
-  font-size: 0.75rem;
+  color: var(--accent-on-surface);
+  font-size: var(--font-size-caption);
+  font-weight: 500;
   white-space: nowrap;
 }
 
-/* 发送/停止：主流对话组件的圆形动作键 */
+/* 发送/停止：圆形动作键 */
 .ai-inputbox__go {
   border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.ai-inputbox__go--ready {
+  box-shadow: 0 4px 14px -4px rgba(var(--accent-primary-rgb), 0.65);
+}
+
+.ai-inputbox__go--stop {
+  box-shadow: 0 4px 14px -4px rgba(var(--state-danger-rgb), 0.6);
 }
 
 @media (prefers-reduced-motion: reduce) {

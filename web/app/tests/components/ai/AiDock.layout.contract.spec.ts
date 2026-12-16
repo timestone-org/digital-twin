@@ -42,16 +42,16 @@ function ruleBody(selector: string, source = CSS): string {
 }
 
 describe('AiDock 贴边布局契约', () => {
-  it('收起态只在屏幕内留 28px', () => {
+  it('收起态贴边保留 54px 露出完整图标与圆角鼻端', () => {
     const body = ruleBody('.ai-dock.is-peeking')
 
     expect(body).toMatch(/^\s*right:\s*0;$/m)
     expect(body).toMatch(
-      /^\s*transform:\s*translateX\(calc\(100% - 28px\)\);$/m,
+      /^\s*transform:\s*translateX\(calc\(100% - 54px\)\);$/m,
     )
   })
 
-  it('指针悬停或键盘聚焦时完整露出', () => {
+  it('指针悬停或键盘聚焦时完整露出标签与快捷键', () => {
     const hoverMedia = ruleBody('@media (hover: hover)')
 
     expect(ruleBody('.ai-dock.is-peeking:hover', hoverMedia)).toMatch(
@@ -68,13 +68,13 @@ describe('AiDock 贴边布局契约', () => {
     )
   })
 
-  it('减弱动效时关掉贴边过渡', () => {
+  it('减弱动效时关掉贴边过渡与光晕动画', () => {
     const reducedMotionMedia = ruleBody(
       '@media (prefers-reduced-motion: reduce)',
     )
 
     expect(reducedMotionMedia).toMatch(
-      /\.ai-dock,\s*\.ai-dock__call\s*{\s*transition:\s*none;/,
+      /\.ai-dock,\s*\.ai-dock__call,\s*\.ai-dock__panel\s*{\s*transition:\s*none;/,
     )
     expect(
       ruleBody(

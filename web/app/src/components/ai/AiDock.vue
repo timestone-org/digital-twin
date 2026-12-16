@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 助手在页面右下角的那一坨：按钮与展开后的面板，外加 ⌘I 开合。
+ * @fileoverview 助手在页面右下角的悬浮入口与展开面板，外加 ⌘I 开合。
  *
  * ⚠ 三道闸串起来才决定它出不出现：没装前端适配（`installAiAssistant` 没调）、
  * 这套部署没有启用 AI 助手、这个账号没有 `assistant:use`——任一条成立
@@ -16,6 +16,7 @@ import AiAssistantPanel from '@/components/ai/AiAssistantPanel.vue'
 import AiCoreIcon from '@/components/ai/AiCoreIcon.vue'
 import PermGuard from '@/components/PermGuard.vue'
 import type { AiPanel } from '@/composables/useAiPanel'
+import { resolveAiMood } from '@/features/ai/aiMood'
 import { isAssistantToggle, modLabelOf } from '@/features/ai/composeKeys'
 import { useWorkspacePage } from '@/features/workspace/context'
 
@@ -29,8 +30,7 @@ const props = defineProps<{
   starters?: readonly string[] | undefined
 }>()
 
-// ⚠ 放大不是装饰：助手的回答里常有表格与代码块，26rem 宽的话它们只能在自己的
-// 框里横向滚，读一行要来回拖两次
+// ⚠ 放大不是装饰：助手的回答里常有表格与代码块，窄栏里只能横向滚
 const isWide = ref(false)
 const page = useWorkspacePage()
 const isPeeking = computed(
@@ -40,6 +40,22 @@ const isPeeking = computed(
     !props.ai.isPickingModel.value &&
     !props.ai.chat.isAsking.value,
 )
+
+const dockMood = computed(() =>
+  resolveAiMood({
+    isAsking: props.ai.chat.isAsking.value,
+    isRunning: props.ai.chat.isRunning.value,
+    isPickingModel: props.ai.isPickingModel.value,
+    entries: props.ai.chat.entries.value,
+  }),
+)
+
+const dockCaption = computed(() => {
+  if (props.ai.chat.isAsking.value) return '等待选择'
+  if (props.ai.isPickingModel.value) return '确认模型…'
+  if (props.ai.chat.isRunning.value) return '处理中…'
+  return 'AI 助手'
+})
 
 const modKey = modLabelOf(navigator.platform)
 
@@ -72,7 +88,11 @@ onUnmounted(() => {
     <div
       v-if="ai.isAvailable.value"
       class="ai-dock"
-      :class="{ 'is-peeking': isPeeking }"
+      :class="{
+        'is-peeking': isPeeking,
+        'is-asking': ai.chat.isAsking.value,
+        'is-busy': ai.chat.isRunning.value || ai.isPickingModel.value,
+      }"
     >
       <button
         v-if="!ai.isOpen.value"
@@ -82,7 +102,13 @@ onUnmounted(() => {
         :title="`AI 助手（${modKey}I）`"
         @click="() => void ai.open()"
       >
-        <AiCoreIcon :size="52" />
+        <span class="ai-dock__orb" aria-hidden="true">
+          <AiCoreIcon :size="36" :mood="dockMood" />
+        </span>
+        <span class="ai-dock__label" aria-hidden="true">
+          <span class="ai-dock__title">{{ dockCaption }}</span>
+          <kbd v-if="isPeeking" class="ai-dock__kbd">{{ modKey }}I</kbd>
+        </span>
       </button>
       <div v-else class="ai-dock__panel" :class="{ 'is-wide': isWide }">
         <AiAssistantPanel
@@ -115,56 +141,146 @@ onUnmounted(() => {
   right: 1rem;
   bottom: max(1rem, env(safe-area-inset-bottom, 0px));
   z-index: var(--z-assistant);
-  transition: transform 0.2s ease;
+  transition: transform 0.24s var(--motion-ease-enter);
 }
 
-/* 收起态保留 28px 点击面；移动根节点，避免原位的透明盒挡住页面。 */
+/* 收起态贴边保留 54px，完整露出左端圆形核心图标，文字与快捷键折入屏幕外。 */
 .ai-dock.is-peeking {
   right: 0;
-  transform: translateX(calc(100% - 28px));
+  transform: translateX(calc(100% - 54px));
 }
 
 .ai-dock.is-peeking:focus-within {
   transform: translateX(0);
 }
 
-/* 收起时的入口：机器人本体就是按钮。它自带不透明软壳与投影，
-   在任意底色的画布上都立得住，不再另垫圆底——垫了反而像贴纸。 */
+/* 悬浮磁吸胶囊：毛玻璃底 + 顶沿高光 + 轻强调描边，在深浅画布上都清晰通透 */
 .ai-dock__call {
   position: relative;
-  display: grid;
-  place-items: center;
-  padding: 0;
-  border: none;
-  border-radius: var(--radius-lg);
-  background: transparent;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.625rem;
+  height: 3.25rem;
+  padding: 0.375rem 0.9375rem 0.375rem 0.5rem;
+  border: 1px solid rgba(var(--accent-primary-rgb), 0.32);
+  border-radius: var(--radius-pill);
+  background: var(--surface-overlay);
+  backdrop-filter: blur(16px) saturate(140%);
+  color: var(--text-title);
+  font: inherit;
   cursor: pointer;
-  transition: transform 0.15s ease;
+  box-shadow:
+    var(--fx-shadow-menu),
+    inset 0 1px 0 var(--fx-sheen),
+    0 8px 24px -10px rgba(var(--accent-primary-rgb), 0.42);
+  transition:
+    transform 0.18s var(--motion-ease-enter),
+    border-color 0.18s ease,
+    box-shadow 0.18s ease;
 }
 
-/* 一圈呼吸的强调色光晕，跟着主题走。⚠ 铺在机器人**背后**（负 z）而不是描边：
-   描边会跟着按钮的方角走，而机器人本体是圆的，两个形状对不上。 */
+.ai-dock.is-peeking .ai-dock__call {
+  border-right: none;
+  border-radius: var(--radius-pill) 0 0 var(--radius-pill);
+  padding-right: 0.875rem;
+}
+
+.ai-dock.is-asking .ai-dock__call {
+  border-color: rgba(var(--state-warning-rgb), 0.65);
+  box-shadow:
+    var(--fx-shadow-menu),
+    0 0 0 3px rgba(var(--state-warning-rgb), 0.16),
+    inset 0 1px 0 var(--fx-sheen);
+}
+
+.ai-dock.is-busy:not(.is-asking) .ai-dock__call {
+  border-color: rgba(var(--accent-primary-rgb), 0.55);
+  box-shadow:
+    var(--fx-shadow-menu),
+    0 0 0 3px rgba(var(--accent-primary-rgb), 0.14),
+    inset 0 1px 0 var(--fx-sheen);
+}
+
+@supports not (backdrop-filter: blur(1px)) {
+  .ai-dock__call {
+    background: var(--surface-base);
+  }
+}
+
+/* 背后呼吸光晕，跟随主题强调色走。⚠ pointer-events: none 防盖住底层点击。 */
 .ai-dock__call::before {
   content: '';
   position: absolute;
-  inset: -35%;
+  inset: -14%;
   z-index: -1;
-  border-radius: 50%;
+  border-radius: var(--radius-pill);
   background: radial-gradient(
-    circle,
-    rgba(var(--accent-primary-rgb), 0.4),
-    rgba(var(--accent-primary-rgb), 0.1) 55%,
-    transparent 72%
+    ellipse at 28% 50%,
+    rgba(var(--accent-primary-rgb), 0.36),
+    rgba(var(--accent-secondary-rgb), 0.1) 56%,
+    transparent 74%
   );
   pointer-events: none;
-  animation: ai-dock-halo 3.2s ease-in-out infinite;
+  animation: ai-dock-halo 3.4s ease-in-out infinite;
 }
 
-/* 贴边时收紧光晕，不让它继续盖着旁边内容。 */
+.ai-dock.is-asking .ai-dock__call::before {
+  background: radial-gradient(
+    ellipse at 32% 50%,
+    rgba(var(--state-warning-rgb), 0.42),
+    rgba(var(--state-warning-rgb), 0.1) 56%,
+    transparent 74%
+  );
+}
+
 .ai-dock.is-peeking:not(:focus-within) .ai-dock__call::before {
-  inset: -10%;
-  opacity: 0.28;
+  inset: -6%;
+  opacity: 0.25;
   animation: none;
+}
+
+.ai-dock__orb {
+  display: grid;
+  place-items: center;
+  width: 2.375rem;
+  height: 2.375rem;
+  flex-shrink: 0;
+}
+
+.ai-dock__label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  white-space: nowrap;
+}
+
+.ai-dock__title {
+  font-family: var(--font-display);
+  font-size: var(--font-size-compact);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--text-title);
+}
+
+.ai-dock.is-asking .ai-dock__title {
+  color: var(--state-warning-on-surface);
+}
+
+.ai-dock.is-busy:not(.is-asking) .ai-dock__title {
+  color: var(--accent-on-surface);
+}
+
+.ai-dock__kbd {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.0625rem 0.375rem;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunken);
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-caption);
+  line-height: 1.4;
 }
 
 @media (hover: hover) {
@@ -173,39 +289,49 @@ onUnmounted(() => {
   }
 
   .ai-dock.is-peeking:hover .ai-dock__call::before {
-    inset: -35%;
-    animation: ai-dock-halo 3.2s ease-in-out infinite;
+    inset: -14%;
+    animation: ai-dock-halo 3.4s ease-in-out infinite;
   }
 
   .ai-dock:hover .ai-dock__call {
     transform: translateY(-2px);
+    border-color: rgba(var(--accent-primary-rgb), 0.55);
   }
 }
 
 .ai-dock__call:focus-visible {
   outline: 2px solid var(--accent-primary);
-  outline-offset: -3px;
+  outline-offset: 2px;
 }
 
-/* 浮层配方与全局一致（overlay 底 + 毛玻璃 + 弹层投影），面板才像这个产品
-   自己的东西。overlay 有一丝透，毛玻璃把透上来的画布糊成一层底纹，字压不花。 */
+/* 展开面板：顶部方向性极光微晕 + 驾驶舱毛玻璃 + 细微内高光 */
 .ai-dock__panel {
   position: relative;
-  width: min(26rem, calc(100vw - 2rem));
-  height: min(34rem, calc(100vh - 6rem));
+  width: min(27.5rem, calc(100vw - 2rem));
+  height: min(40rem, calc(100vh - 5rem));
   border: 1px solid var(--border-default);
   border-radius: var(--radius-lg);
   overflow: hidden;
-  background: var(--surface-overlay);
-  backdrop-filter: blur(10px);
+  background:
+    radial-gradient(
+      110% 36% at 50% 0%,
+      rgba(var(--accent-primary-rgb), 0.11),
+      rgba(var(--accent-secondary-rgb), 0.04) 48%,
+      transparent 76%
+    ),
+    var(--surface-overlay);
+  backdrop-filter: blur(18px) saturate(145%);
   box-shadow:
     var(--fx-shadow-modal),
-    0 0 0 1px rgba(var(--accent-primary-rgb), 0.08);
+    inset 0 1px 0 var(--fx-sheen),
+    0 0 0 1px rgba(var(--accent-primary-rgb), 0.1);
   animation: ai-dock-in var(--motion-enter) var(--motion-ease-enter);
   transform-origin: bottom right;
+  transition:
+    width 0.22s var(--motion-ease-enter),
+    height 0.22s var(--motion-ease-enter);
 }
 
-/* ——不支持毛玻璃的环境退回实底，字不能压在画布上 */
 @supports not (backdrop-filter: blur(1px)) {
   .ai-dock__panel {
     background: var(--surface-base);
@@ -213,13 +339,14 @@ onUnmounted(() => {
 }
 
 .ai-dock__panel.is-wide {
-  width: min(46rem, calc(100vw - 2rem));
-  height: min(46rem, calc(100vh - 6rem));
+  width: min(48rem, calc(100vw - 2rem));
+  height: min(48rem, calc(100vh - 5rem));
 }
 
 @media (prefers-reduced-motion: reduce) {
   .ai-dock,
-  .ai-dock__call {
+  .ai-dock__call,
+  .ai-dock__panel {
     transition: none;
   }
 

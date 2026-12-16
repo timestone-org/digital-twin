@@ -2,6 +2,7 @@
 import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 import type { AssistantContextUsage } from '@dt/contracts'
+import { DtProgress } from '@dt/ui'
 
 import AiContextUsage from '@/components/ai/AiContextUsage.vue'
 
@@ -45,5 +46,15 @@ describe('上下文进度', () => {
       wrapper.get('[role="progressbar"]').attributes('aria-valuenow'),
     ).toBe('25')
     expect(wrapper.attributes('title')).toContain('模型报告用量')
+  })
+
+  it('超过 92% 时切换为危险态进度条提醒', () => {
+    const wrapper = mount(AiContextUsage, {
+      props: { usage: { ...usage, percent: 95, state: 'ready' } },
+    })
+    expect(
+      wrapper.get('[role="progressbar"]').attributes('aria-valuenow'),
+    ).toBe('95')
+    expect(wrapper.getComponent(DtProgress).props('intent')).toBe('danger')
   })
 })

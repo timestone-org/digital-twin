@@ -117,15 +117,20 @@ describe('AiDock', () => {
   })
 
   it.each([
-    ['还在执行', 'isRunning'],
-    ['等待回答', 'isAsking'],
-  ] as const)('助手%s时保持完整入口', (_, state) => {
-    const ai = fakeAi()
-    ai.chat[state].value = true
-    const wrapper = mountDock(ai)
+    ['还在执行', 'isRunning', '处理中…', 'thinking'],
+    ['等待回答', 'isAsking', '等待选择', 'asking'],
+  ] as const)(
+    '助手%s时保持完整入口并展示实时状态',
+    (_, state, caption, mood) => {
+      const ai = fakeAi()
+      ai.chat[state].value = true
+      const wrapper = mountDock(ai)
 
-    expect(wrapper.get('.ai-dock').classes()).not.toContain('is-peeking')
-  })
+      expect(wrapper.get('.ai-dock').classes()).not.toContain('is-peeking')
+      expect(wrapper.text()).toContain(caption)
+      expect(wrapper.getComponent(AiCoreIcon).props('mood')).toBe(mood)
+    },
+  )
 
   it('这套部署没有助手时干净地不出现', () => {
     const wrapper = mountDock(fakeAi(false, false))
