@@ -108,11 +108,14 @@ describe('系统管理运行参数页', () => {
     const wrapper = mountPage()
     await flushPromises()
 
-    const navLabels = wrapper
-      .findAll('nav[aria-label="参数分组"] button')
-      .map((button) => button.attributes('aria-label'))
+    const navButtons = wrapper.findAll('nav[aria-label="参数分组"] button')
+    const navLabels = navButtons.map((button) =>
+      button.attributes('aria-label'),
+    )
     expect(navLabels).toEqual(['采集', '历史归档', '实时推送', 'OPC UA 推送'])
-    expect(wrapper.text()).toContain('4 组')
+    expect(navButtons[0]?.attributes('aria-current')).toBe('page')
+    expect(navButtons[1]?.attributes('aria-current')).toBeUndefined()
+    expect(wrapper.get('aside[aria-label="业务模块"]').text()).toContain('4')
     expect(wrapper.text()).toContain('共 2 项')
     expect(wrapper.text()).toContain('1 项已自定义')
     expect(wrapper.text()).toContain('由 alice 改自 关')
@@ -270,7 +273,7 @@ describe('系统管理运行参数页', () => {
     expect(listSpy).toHaveBeenLastCalledWith('opcua', expect.any(AbortSignal))
   })
 
-  it('顶栏支持手动刷新与打开整组编辑弹窗并在关闭后重载', async () => {
+  it('详情头支持手动刷新，顶栏支持打开整组编辑弹窗并在关闭后重载', async () => {
     const listSpy = vi
       .spyOn(runtimeApi, 'listRuntimeParams')
       .mockResolvedValue([makeItem()])

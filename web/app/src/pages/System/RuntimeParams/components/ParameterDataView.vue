@@ -7,7 +7,15 @@ import type {
   DtDataViewMode,
   RuntimeParamItem,
 } from '@dt/contracts'
-import { DtButton, DtDataView, DtIcon, DtInput, DtSwitch, DtTag } from '@dt/ui'
+import {
+  DtButton,
+  DtCard,
+  DtDataView,
+  DtIcon,
+  DtInput,
+  DtSwitch,
+  DtTag,
+} from '@dt/ui'
 
 import { listEmptyState } from '@/utils/listEmpty'
 import { formatParamAudit } from '../scripts/runtimeParamsMeta'
@@ -39,7 +47,7 @@ const emit = defineEmits<{
 
 const BASE_COLUMNS: readonly DtDataColumn[] = [
   { key: 'parameter', label: '参数', card: 'title' },
-  { key: 'configured', label: '当前生效值', width: '9.5rem' },
+  { key: 'configured', label: '当前生效值', width: '11rem' },
   { key: 'baseline', label: '环境默认值', width: '6.5rem' },
   { key: 'timing', label: '生效方式', width: '7.5rem' },
 ]
@@ -92,106 +100,118 @@ const emptyState = computed<DtDataViewEmpty>(() => {
 </script>
 
 <template>
-  <DtDataView
-    v-model:view="view"
-    class="min-h-0 flex-1 px-5 py-4"
-    :columns="columns"
-    :rows="rows"
-    :loading="loading"
-    :error="error"
-    :empty="emptyState"
-    :layout="{
-      fixedLayout: true,
-      tableCard: false,
-      minWidth: '45.5rem',
-      cardColumns: 4,
-      cardMinWidth: '21rem',
-    }"
-    @retry="emit('retry')"
+  <DtCard
+    icon="table"
+    title="参数列表"
+    padding="sm"
+    class="flex min-h-0 flex-1 flex-col"
   >
-    <template #toolbar>
-      <DtInput
-        v-model="query"
-        class="w-72"
-        size="sm"
-        type="search"
-        aria-label="搜索本组参数"
-        placeholder="搜索参数名、环境变量或说明"
-      >
-        <template #leading><DtIcon name="search" :size="14" /></template>
-      </DtInput>
-      <DtSwitch v-model="overridesOnly" label="仅看自定义" size="sm" />
+    <template #actions>
+      <DtTag v-if="!loading && error === null && totalCount > 0" size="sm">
+        {{ totalCount }}
+      </DtTag>
     </template>
 
-    <template #summary>
-      <span class="tabular-nums">
-        {{
-          isFiltered
-            ? `匹配 ${rows.length} / ${totalCount} 项`
-            : `共 ${totalCount} 项`
-        }}
-      </span>
-    </template>
-
-    <template #cell-parameter="{ row }">
-      <div
-        class="flex flex-wrap items-center gap-2 font-medium text-text-primary"
-      >
-        <span>{{ row.label }}</span>
-        <DtTag v-if="row.overridden" size="sm" intent="info">自定义</DtTag>
-      </div>
-      <code
-        class="my-1 block break-all whitespace-normal font-mono text-2xs text-accent-secondary"
-      >
-        {{ row.envName }}
-      </code>
-      <p
-        class="m-0 text-xs leading-relaxed whitespace-normal text-text-secondary"
-      >
-        {{ row.hint }}
-      </p>
-    </template>
-
-    <template #cell-configured="{ row }">
-      <div class="flex flex-col items-start gap-1">
-        <ParamValueDisplay :item="row" mode="current" />
-        <span
-          v-if="row.auditText"
-          class="break-all whitespace-normal text-2xs text-text-disabled"
+    <DtDataView
+      v-model:view="view"
+      class="min-h-0 flex-1"
+      :columns="columns"
+      :rows="rows"
+      :loading="loading"
+      :error="error"
+      :empty="emptyState"
+      :layout="{
+        fixedLayout: true,
+        minWidth: '45.5rem',
+        cardColumns: 4,
+        cardMinWidth: '21rem',
+      }"
+      @retry="emit('retry')"
+    >
+      <template #toolbar>
+        <DtInput
+          v-model="query"
+          class="w-72"
+          size="sm"
+          type="search"
+          aria-label="搜索本组参数"
+          placeholder="搜索参数名、环境变量或说明"
         >
-          {{ row.auditText }}
+          <template #leading><DtIcon name="search" :size="14" /></template>
+        </DtInput>
+        <DtSwitch v-model="overridesOnly" label="仅看自定义" size="sm" />
+      </template>
+
+      <template #summary>
+        <span class="tabular-nums">
+          {{
+            isFiltered
+              ? `匹配 ${rows.length} / ${totalCount} 项`
+              : `共 ${totalCount} 项`
+          }}
         </span>
-      </div>
-    </template>
+      </template>
 
-    <template #cell-baseline="{ row }">
-      <ParamValueDisplay :item="row" mode="default" />
-    </template>
+      <template #cell-parameter="{ row }">
+        <div
+          class="flex flex-wrap items-center gap-2 font-medium text-text-primary"
+        >
+          <span>{{ row.label }}</span>
+          <DtTag v-if="row.overridden" size="sm" intent="info">自定义</DtTag>
+        </div>
+        <code
+          class="my-1 block break-all whitespace-normal font-mono text-2xs text-accent-secondary"
+        >
+          {{ row.envName }}
+        </code>
+        <p
+          class="m-0 text-xs leading-relaxed whitespace-normal text-text-secondary"
+        >
+          {{ row.hint }}
+        </p>
+      </template>
 
-    <template #cell-timing="{ row }">
-      <ParamTierTag :tier="row.tier" />
-    </template>
+      <template #cell-configured="{ row }">
+        <div class="flex flex-col items-start gap-1">
+          <ParamValueDisplay :item="row" mode="current" />
+          <span
+            v-if="row.auditText"
+            class="break-words whitespace-normal text-2xs text-text-disabled"
+          >
+            {{ row.auditText }}
+          </span>
+        </div>
+      </template>
 
-    <template #cell-actions="{ row }">
-      <DtButton
-        v-if="canEdit"
-        variant="ghost"
-        intent="neutral"
-        size="sm"
-        icon="pencil"
-        :aria-label="'编辑' + row.label"
-        @click="emit('edit', row.key)"
-      >
-        编辑
-      </DtButton>
-    </template>
+      <template #cell-baseline="{ row }">
+        <ParamValueDisplay :item="row" mode="default" />
+      </template>
 
-    <template #card="{ row }">
-      <ParameterCard
-        :item="row"
-        :can-edit="canEdit"
-        @edit="emit('edit', $event)"
-      />
-    </template>
-  </DtDataView>
+      <template #cell-timing="{ row }">
+        <ParamTierTag :tier="row.tier" />
+      </template>
+
+      <template #cell-actions="{ row }">
+        <DtButton
+          v-if="canEdit"
+          variant="ghost"
+          intent="neutral"
+          size="sm"
+          icon="pencil"
+          :aria-label="'编辑' + row.label"
+          @click="emit('edit', row.key)"
+        >
+          编辑
+        </DtButton>
+      </template>
+
+      <template #card="{ row }">
+        <ParameterCard
+          :item="row"
+          :can-edit="canEdit"
+          @edit="emit('edit', $event)"
+        />
+      </template>
+    </DtDataView>
+  </DtCard>
 </template>

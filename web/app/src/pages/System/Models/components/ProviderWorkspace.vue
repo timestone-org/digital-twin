@@ -1,11 +1,12 @@
 <script setup lang="ts">
-/** @fileoverview 左侧选择供应商，右侧查看模型与连接配置。 */
+/** @fileoverview 左侧供应商列表卡片，右侧供应商详情、订阅账号与登记模型卡片。 */
 import { computed, useTemplateRef, watch } from 'vue'
 import type { LlmProvider, LlmProviderKind, LlmPurpose } from '@dt/contracts'
-import { DtButton, DtCard, DtPageState, DtResizableLayout } from '@dt/ui'
+import { DtCard, DtEmpty, DtResizableLayout } from '@dt/ui'
 
 import { subscriptionAccounts } from '../scripts/subscriptions'
 import ProviderDetails from './ProviderDetails.vue'
+import ProviderListPanel from './ProviderListPanel.vue'
 import SubscriptionAccounts from './SubscriptionAccounts.vue'
 
 const props = defineProps<{
@@ -40,8 +41,8 @@ const accounts = computed(() =>
 )
 
 const PANES = [
-  { id: 'providers', label: '供应商列表', size: 1, minSize: 232 },
-  { id: 'details', label: '供应商详情', size: 8, minSize: 440 },
+  { id: 'providers', label: '供应商列表', size: 1, minSize: 220 },
+  { id: 'details', label: '供应商详情', size: 3, minSize: 320 },
 ]
 
 const details = useTemplateRef('details')
@@ -54,135 +55,65 @@ watch(
 </script>
 
 <template>
-  <DtCard padding="none" class="min-h-0 flex-1 overflow-hidden">
-    <DtPageState
-      v-if="!selected || error"
-      :loading="isLoading && !selected"
-      :error="error"
-      :empty="!selected"
-      empty-title="暂无供应商"
-      :empty-hint="canManage ? '新建供应商后，即可登记模型和分配用途。' : ''"
-      empty-icon="server"
-      @retry="emit('retry')"
-    />
-    <DtResizableLayout
-      v-else
-      :panes="PANES"
-      :stack-at="700"
-      storage-key="dt.system.models.layout"
-    >
-      <template #providers>
-        <aside class="provider-picker" aria-label="供应商列表">
-          <div class="provider-picker__header">
-            <h2>供应商</h2>
-            <span>{{ providers.length }} 家</span>
-          </div>
-          <div
-            class="provider-picker__list"
-            role="group"
-            aria-label="选择供应商"
-          >
-            <DtButton
-              v-for="provider in providers"
-              :key="provider.id"
-              :pressed="selected.id === provider.id"
-              :title="provider.name"
-              :aria-label="provider.name"
-              class="provider-picker__item"
-              icon="server"
-              block
-              @click="selectedId = provider.id"
-            >
-              <span class="provider-picker__name">{{ provider.name }}</span>
-              <span class="provider-picker__meta">
-                {{ kindsByCode.get(provider.kind)?.label ?? provider.kind }}
-                {{ provider.is_enabled ? '' : ' · 已停用' }}
-              </span>
-            </DtButton>
-          </div>
-        </aside>
-      </template>
+  <DtResizableLayout
+    class="min-h-0 flex-1"
+    :panes="PANES"
+    :stack-at="1000"
+    storage-key="dt.system.models.layout"
+  >
+    <template #providers>
+      <aside
+        class="flex h-full min-h-0 min-w-0 flex-col"
+        aria-label="供应商列表"
+      >
+        <ProviderListPanel
+          :providers="providers"
+          :kinds-by-code="kindsByCode"
+          :selected-id="selected?.id ?? null"
+          :loading="isLoading"
+          :error="error"
+          :can-manage="canManage"
+          @select="selectedId = $event"
+          @retry="emit('retry')"
+        />
+      </aside>
+    </template>
 
-      <template #details>
-        <div ref="details" class="min-h-0 overflow-y-auto">
-          <ProviderDetails
-            :provider="selected"
-            :kind="kindsByCode.get(selected.kind)"
-            :purposes="purposes"
-            :probing-id="probingId"
-            :can-manage="canManage"
-            @probe="emit('probe', selected)"
-            @edit="emit('edit', selected)"
-            @remove="emit('remove', selected)"
-          >
-            <SubscriptionAccounts
-              v-if="accounts.length"
-              :accounts="accounts"
-              :selected-id="selected.id"
-              @changed="emit('accountChanged')"
-            />
-          </ProviderDetails>
-        </div>
-      </template>
-    </DtResizableLayout>
-  </DtCard>
+    <template #details>
+      <section
+        ref="details"
+        class="flex h-full min-h-0 min-w-0 flex-col gap-4 overflow-y-auto"
+      >
+        <ProviderDetails
+          v-if="selected && error === null"
+          :provider="selected"
+          :kind="kindsByCode.get(selected.kind)"
+          :purposes="purposes"
+          :probing-id="probingId"
+          :can-manage="canManage"
+          @probe="emit('probe', selected)"
+          @edit="emit('edit', selected)"
+          @remove="emit('remove', selected)"
+        >
+          <SubscriptionAccounts
+            v-if="accounts.length"
+            :accounts="accounts"
+            :selected-id="selected.id"
+            @changed="emit('accountChanged')"
+          />
+        </ProviderDetails>
+        <DtCard v-else class="flex min-h-0 flex-1 flex-col justify-center">
+          <DtEmpty
+            icon="server"
+            title="选择一个供应商"
+            :hint="
+              canManage
+                ? '请从左侧选择供应商，或新建供应商后登记模型和分配用途。'
+                : '请从左侧选择供应商查看已登记模型。'
+            "
+          />
+        </DtCard>
+      </section>
+    </template>
+  </DtResizableLayout>
 </template>
-
-<style scoped lang="scss">
-.provider-picker {
-  display: flex;
-  flex-direction: column;
-  background: var(--surface-sunken);
-}
-
-.provider-picker__header {
-  display: flex;
-  flex: none;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 0.5rem;
-  padding: 1rem 1rem 0.75rem;
-  border-block-end: 1px solid var(--border-subtle);
-  color: var(--text-secondary);
-  font-size: var(--font-size-caption);
-
-  h2 {
-    margin: 0;
-    color: var(--text-title);
-    font-size: var(--font-size-section);
-  }
-}
-
-.provider-picker__list {
-  min-height: 0;
-  overflow-y: auto;
-  display: grid;
-  align-content: start;
-  gap: 0.25rem;
-  padding: 0.5rem;
-}
-
-.provider-picker__item {
-  justify-content: flex-start;
-  min-height: 3.5rem;
-  text-align: start;
-}
-
-.provider-picker__name,
-.provider-picker__meta {
-  display: block;
-  overflow: hidden;
-  line-height: var(--line-height-body);
-  text-overflow: ellipsis;
-}
-
-.provider-picker__name {
-  font-size: var(--font-size-body);
-}
-
-.provider-picker__meta {
-  color: var(--text-secondary);
-  font-size: var(--font-size-caption);
-  font-weight: 400;
-}
-</style>

@@ -2,14 +2,7 @@
 /** @fileoverview 系统运行参数统一配置页：主从分栏切换模块，表格/卡片查看与弹窗编辑。 */
 import { computed, onUnmounted, ref, watch } from 'vue'
 import type { RuntimeParamItem, RuntimeParamSection } from '@dt/contracts'
-import {
-  DtButton,
-  DtCard,
-  DtEmpty,
-  DtIconButton,
-  DtResizableLayout,
-  DtTag,
-} from '@dt/ui'
+import { DtButton, DtCard, DtEmpty, DtResizableLayout, DtTag } from '@dt/ui'
 
 import { listRuntimeParams } from '@/api/runtimeParams'
 import { AppShell } from '@/components/layout'
@@ -23,8 +16,8 @@ import ParameterDataView from './components/ParameterDataView.vue'
 import RuntimeParamsDialog from './components/RuntimeParamsDialog.vue'
 
 const PANES = [
-  { id: 'groups', label: '业务模块', size: 1, minSize: 228 },
-  { id: 'params', label: '参数配置', size: 8, minSize: 460 },
+  { id: 'groups', label: '业务模块', size: 1, minSize: 220 },
+  { id: 'params', label: '参数配置', size: 3, minSize: 320 },
 ]
 
 const auth = useAuthStore()
@@ -117,28 +110,19 @@ onUnmounted(() => raced.cancel())
     subtitle="统一查看与调整各业务模块的运行期配置 · 未自定义的参数跟随部署环境"
   >
     <template #actions>
-      <div v-if="active" class="flex items-center gap-2">
-        <DtIconButton
-          variant="ghost"
-          size="sm"
-          intent="neutral"
-          icon="refresh-cw"
-          label="刷新"
-          :loading="loading"
-          @click="load"
-        />
-        <DtButton
-          v-if="canEdit"
-          size="sm"
-          variant="solid"
-          intent="primary"
-          icon="pencil"
-          @click="edit()"
-        >
-          编辑参数
-        </DtButton>
-        <DtTag v-else-if="rows.length > 0 && !loading" size="sm">只读</DtTag>
-      </div>
+      <DtButton
+        v-if="active && canEdit"
+        size="sm"
+        variant="solid"
+        intent="primary"
+        icon="pencil"
+        @click="edit()"
+      >
+        编辑参数
+      </DtButton>
+      <DtTag v-else-if="active && rows.length > 0 && !loading" size="sm">
+        只读
+      </DtTag>
     </template>
 
     <div class="flex h-full min-h-0 flex-col gap-4">
@@ -153,45 +137,51 @@ onUnmounted(() => raced.cancel())
         />
       </DtCard>
 
-      <DtCard v-else padding="none" class="min-h-0 flex-1 overflow-hidden">
-        <DtResizableLayout
-          :panes="PANES"
-          :stack-at="860"
-          storage-key="dt.system.runtime-params.layout"
-        >
-          <template #groups>
+      <DtResizableLayout
+        v-else
+        class="min-h-0 flex-1"
+        :panes="PANES"
+        :stack-at="1000"
+        storage-key="dt.system.runtime-params.layout"
+      >
+        <template #groups>
+          <aside
+            class="flex h-full min-h-0 min-w-0 flex-col"
+            aria-label="业务模块"
+          >
             <ModuleSidebar
               :groups="groups"
               :active-section="active.section"
               @select="section = $event"
             />
-          </template>
+          </aside>
+        </template>
 
-          <template #params>
-            <section class="flex h-full min-h-0 flex-col">
-              <GroupHeader
-                :group="active"
-                :total-count="rows.length"
-                :custom-count="customCount"
-                :loading="loading"
-                :has-error="error !== null"
-              />
-              <ParameterDataView
-                v-model:view="view"
-                v-model:query="query"
-                v-model:overrides-only="overridesOnly"
-                :items="visible"
-                :total-count="rows.length"
-                :loading="loading"
-                :error="error"
-                :can-edit="canEdit"
-                @edit="edit"
-                @retry="load"
-              />
-            </section>
-          </template>
-        </DtResizableLayout>
-      </DtCard>
+        <template #params>
+          <section class="flex h-full min-h-0 min-w-0 flex-col gap-4">
+            <GroupHeader
+              :group="active"
+              :total-count="rows.length"
+              :custom-count="customCount"
+              :loading="loading"
+              :has-error="error !== null"
+              @refresh="load"
+            />
+            <ParameterDataView
+              v-model:view="view"
+              v-model:query="query"
+              v-model:overrides-only="overridesOnly"
+              :items="visible"
+              :total-count="rows.length"
+              :loading="loading"
+              :error="error"
+              :can-edit="canEdit"
+              @edit="edit"
+              @retry="load"
+            />
+          </section>
+        </template>
+      </DtResizableLayout>
     </div>
 
     <RuntimeParamsDialog
