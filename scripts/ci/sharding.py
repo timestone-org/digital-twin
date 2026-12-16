@@ -10,12 +10,43 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import TypedDict, cast
 
+# 第一波与后端测试并发的其他作业槽位，汇总作业不占第一波槽位。
+JOB_SLOTS: Mapping[str, int] = {
+    "server-static": 1,
+    "web-static": 1,
+    "web-lint": 2,
+    "web-test": 3,
+    "web-focused": 1,
+    "contracts": 1,
+    "supply-chain": 1,
+}
+DEFAULT_OTHER_SLOTS = 9
+# 轻量后端套件的参考耗时（秒），用于决定是否拆片与均衡分配。
+REST_WEIGHTS: Mapping[str, int] = {
+    "knowledge": 180,
+    "assistant": 160,
+    "collector": 95,
+    "auth": 75,
+    "deployment": 25,
+    "lib": 15,
+    "llmcore": 15,
+    "realtime": 15,
+    "hierarchy": 10,
+    "timeseries": 5,
+    "collectwire": 5,
+}
+DEFAULT_REST_WEIGHT = 30
+REST_SPLIT_MIN_WEIGHT = 200
+SUITE_LOADS: Mapping[str, int] = {"platform": 2600, "opcua": 470}
+MAX_SHARDS: Mapping[str, int] = {"platform": 10, "opcua": 4, "rest": 2}
+
 
 @dataclass(frozen=True)
 class Shard:
     suite: str
     index: int
     count: int
+    suites: str = ""
 
 
 class Manifest(TypedDict):
@@ -23,21 +54,108 @@ class Manifest(TypedDict):
     selected: list[str]
 
 
-def backend_plan(profile: str, selected: set[str] | None = None) -> list[Shard]:
-    """按并发档和选中模块生成后端矩阵。Args: profile, selected。"""
-    platform_count = {"18": 6, "20": 8, "local": 1}[profile]
-    return [
-        Shard(suite, index, count)
-        for suite, count in (
-            ("platform", platform_count),
-            ("opcua", 1 if profile == "local" else 2),
-            ("rest", 1),
+def split_rest_suites(suites: Iterable[str], count: int) -> list[list[str]]:
+    """按套件参考耗时将轻量后端均衡分配到多个分片。Args: suites, count。"""
+    ordered = sorted(
+        set(suites),
+        key=lambda name: (-REST_WEIGHTS.get(name, DEFAULT_REST_WEIGHT), name),
+    )
+    if not 1 <= count <= len(ordered):
+        raise ValueError("分片数量必须在 1 和套件数之间")
+    buckets: list[list[str]] = [[] for _ in range(count)]
+    loads = [0] * count
+    for name in ordered:
+        index = min(range(count), key=loads.__getitem__)
+        buckets[index].append(name)
+        loads[index] += REST_WEIGHTS.get(name, DEFAULT_REST_WEIGHT)
+    return [sorted(bucket) for bucket in buckets]
+
+
+def _rest_suites(selected: set[str] | None) -> list[str]:
+    if selected is None:
+        return sorted(REST_WEIGHTS)
+    return sorted(selected - {"platform", "opcua"})
+
+
+def _other_slots(jobs: set[str] | None) -> int:
+    if jobs is None:
+        return DEFAULT_OTHER_SLOTS
+    return sum(JOB_SLOTS.get(job, 0) for job in jobs)
+
+
+def _allocate_counts(
+    budget: int, loads: Mapping[str, int], caps: Mapping[str, int]
+) -> dict[str, int]:
+    """在总并发预算内贪心把槽位分给当前最重的套件。
+
+    Args: budget, loads, caps。
+    """
+    counts = dict.fromkeys(loads, 1)
+    while sum(counts.values()) < budget:
+        expandable = [name for name in loads if counts[name] < caps[name]]
+        if not expandable:
+            break
+        heaviest = max(
+            expandable, key=lambda name: (loads[name] / counts[name], name)
         )
-        if selected is None
-        or suite in selected
-        or (suite == "rest" and selected - {"platform", "opcua"})
-        for index in range(1, count + 1)
-    ]
+        counts[heaviest] += 1
+    return counts
+
+
+def _active_loads(
+    selected: set[str] | None, rest: list[str]
+) -> tuple[dict[str, int], dict[str, int]]:
+    loads: dict[str, int] = {}
+    caps: dict[str, int] = {}
+    for suite in ("platform", "opcua"):
+        if selected is None or suite in selected:
+            loads[suite] = SUITE_LOADS[suite]
+            caps[suite] = MAX_SHARDS[suite]
+    if rest:
+        weight = sum(
+            REST_WEIGHTS.get(name, DEFAULT_REST_WEIGHT) for name in rest
+        )
+        loads["rest"] = weight
+        rest_cap = MAX_SHARDS["rest"]
+        caps["rest"] = (
+            rest_cap
+            if len(rest) >= rest_cap and weight > REST_SPLIT_MIN_WEIGHT
+            else 1
+        )
+    return loads, caps
+
+
+def backend_plan(
+    profile: str,
+    selected: set[str] | None = None,
+    jobs: set[str] | None = None,
+) -> list[Shard]:
+    """按并发预算与选中作业动态生成后端矩阵。Args: profile, selected, jobs。"""
+    rest = _rest_suites(selected)
+    loads, caps = _active_loads(selected, rest)
+    if not loads:
+        return []
+    if profile == "local":
+        counts = dict.fromkeys(loads, 1)
+    else:
+        total = {"18": 18, "20": 20}[profile]
+        budget = max(len(loads), total - _other_slots(jobs))
+        counts = _allocate_counts(budget, loads, caps)
+    shards: list[Shard] = []
+    for suite in ("platform", "opcua"):
+        if suite in counts:
+            count = counts[suite]
+            shards.extend(
+                Shard(suite, index, count, suite)
+                for index in range(1, count + 1)
+            )
+    if "rest" in counts:
+        groups = split_rest_suites(rest, counts["rest"])
+        shards.extend(
+            Shard("rest", index, len(groups), " ".join(group))
+            for index, group in enumerate(groups, start=1)
+        )
+    return shards
 
 
 def split_tests(
@@ -112,6 +230,14 @@ def _load_timings(path: Path) -> dict[str, dict[str, float]]:
     }
 
 
+def _planned_jobs() -> set[str] | None:
+    raw = os.environ.get("CI_JOBS", "").strip()
+    if not raw:
+        return None
+    loaded = json.loads(raw)
+    return set(cast("list[str]", loaded))
+
+
 def write_plan(profile: str, path: Path, output: Path) -> None:
     """固定一轮流水线使用的矩阵和耗时快照。Args: profile, path, output。"""
     timings = _load_timings(path)
@@ -122,7 +248,9 @@ def write_plan(profile: str, path: Path, output: Path) -> None:
         "include": [
             asdict(shard)
             for shard in backend_plan(
-                profile, set(os.environ["CI_SUITES"].split())
+                profile,
+                set(os.environ["CI_SUITES"].split()),
+                _planned_jobs(),
             )
         ]
     }

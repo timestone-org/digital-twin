@@ -88,8 +88,11 @@ def test_gate_rejects_unexpected_skips() -> None:
 
 
 def test_matrix_for_only_one_service() -> None:
-    selected = plan(["server/services/opcua-server/src/app.py"]).suites
-    assert [s.suite for s in backend_plan("18", selected)] == ["opcua"] * 2
+    scope = plan(["server/services/opcua-server/src/app.py"])
+    selected = scope.suites
+    assert [s.suite for s in backend_plan("18", selected, scope.jobs())] == [
+        "opcua"
+    ] * 4
     assert json.dumps(sorted(selected)) == '["opcua"]'
 
 
@@ -108,8 +111,8 @@ def test_platform_internal_change_only_runs_platform(
         "contracts",
     }
     assert scope.suites == {"platform"}
-    shards = backend_plan("18", scope.suites)
-    assert [item.suite for item in shards] == ["platform"] * 6
+    shards = backend_plan("18", scope.suites, scope.jobs())
+    assert [item.suite for item in shards] == ["platform"] * 10
     monkeypatch.setenv("CI_SUITES", scope.outputs()["suites"])
     assert [key for key in SERVICES if ci_scope.selected_service(key)] == [
         "platform-server"
@@ -197,12 +200,17 @@ def test_shard_output_and_aggregation_use_the_same_selected_modules(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("CI_SUITES", "auth")
+    monkeypatch.delenv("CI_JOBS", raising=False)
     output = tmp_path / "output"
     write_plan("18", tmp_path / "unused", output)
     matrix = json.loads(output.read_text().splitlines()[0].split("=", 1)[1])
-    assert matrix == {"include": [{"suite": "rest", "index": 1, "count": 1}]}
+    assert matrix == {
+        "include": [{"suite": "rest", "index": 1, "count": 1, "suites": "auth"}]
+    }
     reports = tmp_path / "download"
-    (reports / "backend-1-rest-1").mkdir(parents=True)
+    folder = reports / "backend-1-rest-1"
+    folder.mkdir(parents=True)
+    (folder / "auth-coverage.xml").write_text("<coverage/>")
     assert verify_backend(reports, "1", "18", {"auth"}) == {}
     with pytest.raises(ValueError, match="产物不齐全"):
         verify_backend(reports, "1", "18", {"auth", "platform"})
@@ -218,7 +226,9 @@ def test_act_test_mode_avoids_repeated_database_setup(
     write_plan("18", tmp_path / "unused", output)
     matrix = json.loads(output.read_text().splitlines()[0].split("=", 1)[1])
     assert matrix == {
-        "include": [{"suite": "platform", "index": 1, "count": 1}]
+        "include": [
+            {"suite": "platform", "index": 1, "count": 1, "suites": "platform"}
+        ]
     }
 
 
@@ -229,10 +239,53 @@ def test_unified_ai_uses_both_module_suites_and_shared_contracts() -> None:
     assert scope.should_test_wire
 
 
+def test_ai_server_submodule_tests_and_sources_narrow_scope() -> None:
+    assistant_test = plan(
+        ["server/services/ai-server/assistant/tests/unit/test_chat.py"]
+    )
+    assert assistant_test.suites == {"assistant"}
+    assert assistant_test.jobs() == {
+        "server-static",
+        "server-test",
+        "server-coverage",
+    }
+
+    knowledge_test = plan(
+        ["server/services/ai-server/knowledge/tests/unit/test_chunk.py"]
+    )
+    assert knowledge_test.suites == {"knowledge"}
+    assert not knowledge_test.should_check_contracts
+    assert not knowledge_test.should_test_wire
+
+    fixture_change = plan(
+        ["server/services/ai-server/assistant/tests/fixtures/sample.json"]
+    )
+    assert fixture_change.suites == {"assistant"}
+    assert fixture_change.should_test_wire
+
+    for source in (
+        "server/services/ai-server/src/ai_assistant/app.py",
+        "server/services/ai-server/src/knowledge_server/worker.py",
+        "server/services/ai-server/knowledge/openapi.json",
+        "server/services/ai-server/assistant/migrations/versions/001.py",
+    ):
+        scoped = plan([source])
+        assert scoped.suites == {"assistant", "knowledge"}
+        assert scoped.should_check_contracts
+        assert scoped.should_test_wire
+
+    exporter = plan(
+        ["server/services/ai-server/assistant/scripts/export_management.py"]
+    )
+    assert exporter.suites == {"assistant", "knowledge", "platform", "auth"}
+
+
 def test_downloaded_ai_runtime_coverage_is_kept(tmp_path: Path) -> None:
     for suite in ("assistant", "knowledge", "ai-runtime"):
         (tmp_path / f"{suite}-coverage.xml").write_text("<coverage/>")
-    assert verify_backend(tmp_path, "1", "18", {"assistant", "knowledge"}) == {}
+    assert (
+        verify_backend(tmp_path, "1", "local", {"assistant", "knowledge"}) == {}
+    )
     assert (tmp_path / "backend-1-rest-1/ai-runtime-coverage.xml").is_file()
 
 

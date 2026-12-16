@@ -187,11 +187,36 @@ def server_path(scope: Scope, path: str) -> bool:
     if kind != "services" or unit not in SERVICES:
         return False
     if unit == "ai-server":
-        scope.suites.update(("assistant", "knowledge", "platform", "auth"))
-        scope.should_check_contracts = scope.should_test_wire = True
+        ai_server_path(scope, parts)
         return True
     service_path(scope, SERVICES[unit], area, path)
     return True
+
+
+def ai_server_path(scope: Scope, parts: list[str]) -> None:
+    """按 ai-server 子模块隔离单测与独立源码，共享运行时保持全量联测。
+
+    Args: scope, parts。
+    """
+    area = parts[3]
+    sub = parts[4] if len(parts) > UNIT_DEPTH else ""
+    if area in {"assistant", "knowledge"} and sub == "tests":
+        scope.suites.add(area)
+        scope.should_test_wire |= "fixtures" in parts
+        return
+    if (
+        (area == "src" and sub in {"ai_assistant", "knowledge_server"})
+        or (
+            area == "knowledge"
+            and sub in {"migrations", "scripts", "openapi.json"}
+        )
+        or (area == "assistant" and sub in {"migrations", "openapi.json"})
+    ):
+        scope.suites.update(("assistant", "knowledge"))
+        scope.should_check_contracts = scope.should_test_wire = True
+        return
+    scope.suites.update(("assistant", "knowledge", "platform", "auth"))
+    scope.should_check_contracts = scope.should_test_wire = True
 
 
 def service_path(scope: Scope, name: str, area: str, path: str) -> None:

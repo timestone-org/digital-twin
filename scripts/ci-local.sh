@@ -135,8 +135,8 @@ run_check() {
   local python=(uv run --project server python)
   if [[ -n ${CI_PAGES:-} ]]; then
     case "$1" in
-      lint:app-src) exec bash scripts/ci/web_lint.sh 1 ;;
-      lint:app-tests) exec bash scripts/ci/web_lint.sh 2 ;;
+      lint:app-src) exec env ESLINT_CONCURRENCY="$2" bash scripts/ci/web_lint.sh 1 ;;
+      lint:app-tests) exec env ESLINT_CONCURRENCY="$2" bash scripts/ci/web_lint.sh 2 ;;
     esac
   fi
   case "$1" in

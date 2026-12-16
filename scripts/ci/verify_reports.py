@@ -31,24 +31,34 @@ def backend_report(folder: Path) -> tuple[Manifest, dict[str, float]]:
 
 
 def verify_backend(
-    reports: Path, attempt: str, profile: str, suites: set[str] | None = None
+    reports: Path,
+    attempt: str,
+    profile: str,
+    suites: set[str] | None = None,
+    jobs: set[str] | None = None,
 ) -> dict[str, dict[str, float]]:
-    """核对后端实际产物与计划。Args: reports, attempt, profile, suites。"""
+    """核对后端实际产物与计划。
+
+    Args: reports, attempt, profile, suites, jobs。
+    """
     collected: dict[str, list[str]] = {}
     partitions: dict[str, list[list[str]]] = defaultdict(list)
     timings: dict[str, dict[str, float]] = defaultdict(dict)
-    shards = backend_plan(profile, suites)
+    shards = backend_plan(profile, suites, jobs)
     if suites and len(shards) == 1 and shards[0].suite == "rest":
         _normalize_rest_download(
-            reports, backend_folder(attempt, shards[0]), suites
+            reports,
+            backend_folder(attempt, shards[0]),
+            set(shards[0].suites.split()),
         )
     verify_folders(
         reports, {backend_folder(attempt, shard) for shard in shards}
     )
     for shard in shards:
-        if shard.suite == "rest":
-            continue
         folder = reports / backend_folder(attempt, shard)
+        if shard.suite == "rest":
+            _verify_rest_folder(folder, set(shard.suites.split()))
+            continue
         manifest, weights = backend_report(folder)
         suite = shard.suite
         if (
@@ -61,6 +71,26 @@ def verify_backend(
     for suite, selected in partitions.items():
         verify_partition(collected[suite], selected)
     return dict(timings)
+
+
+def _expected_rest_reports(suites: set[str]) -> set[str]:
+    expected = {f"{suite}-coverage.xml" for suite in suites}
+    if "assistant" in suites:
+        expected.add("ai-runtime-coverage.xml")
+    return expected
+
+
+def _verify_rest_folder(folder: Path, suites: set[str]) -> None:
+    """确认每个 rest 分片目录中的覆盖率 XML 齐全且非空。
+
+    Args: folder, suites。
+    """
+    entries = list(folder.iterdir())
+    expected = _expected_rest_reports(suites)
+    if {entry.name for entry in entries} != expected or any(
+        not entry.is_file() or not entry.stat().st_size for entry in entries
+    ):
+        raise ValueError(f"测试分片产物不齐全或重复：{folder}")
 
 
 def backend_folder(attempt: str, shard: Shard) -> str:
@@ -77,9 +107,7 @@ def _normalize_rest_download(
         return
     # download-artifact 仅匹配一个制品时可能把 XML 直接解压到根目录。
     entries = list(reports.iterdir())
-    expected = {f"{suite}-coverage.xml" for suite in suites}
-    if "assistant" in suites:
-        expected.add("ai-runtime-coverage.xml")
+    expected = _expected_rest_reports(suites)
     if {entry.name for entry in entries} != expected or any(
         not entry.is_file() or not entry.stat().st_size for entry in entries
     ):
@@ -141,11 +169,16 @@ def write_timings(
 if __name__ == "__main__":
     _, kind, reports_path, attempt, source, destination = sys.argv
     if kind == "backend":
+        raw_jobs = os.environ.get("CI_JOBS", "").strip()
+        planned_jobs = (
+            set(cast("list[str]", json.loads(raw_jobs))) if raw_jobs else None
+        )
         timings = verify_backend(
             Path(reports_path),
             attempt,
             source,
             set(os.environ["CI_SUITES"].split()),
+            planned_jobs,
         )
         write_timings(Path(destination), timings)
     elif kind == "web":

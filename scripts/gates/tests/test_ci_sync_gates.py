@@ -12,15 +12,17 @@ from unittest.mock import patch
 
 import check_generated_types
 import check_openapi_sync
+import check_service_deps
 import check_typecheck_scope
 import pytest
 import yaml
 from ci import run_structure_gates
 
-from _report import GateError, parse
+from _report import GateError, Violation, parse
 
 ROOT = Path(__file__).resolve().parents[3]
 CI_WORKFLOW = ROOT / ".github" / "workflows" / "ci.yml"
+NIGHTLY_WORKFLOW = ROOT / ".github" / "workflows" / "nightly.yml"
 
 
 def _workflow_steps(job_name: str) -> list[dict[str, Any]]:
@@ -226,3 +228,70 @@ def test_report_parse_reflects_updated_content_at_same_path(
         node.id for node in ast.walk(second_tree) if isinstance(node, ast.Name)
     }
     assert names == {"second_name"}
+
+
+def test_web_lint_script_passes_concurrency_and_supports_single_worker(
+    tmp_path: Path,
+) -> None:
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    pnpm = fake_bin / "pnpm"
+    pnpm.write_text(
+        '#!/bin/sh\necho "$*" > "$TMPDIR/pnpm_args"\n', encoding="utf-8"
+    )
+    pnpm.chmod(0o700)
+    base_env = {
+        "PATH": f"{fake_bin}:/usr/bin:/bin",
+        "TMPDIR": str(tmp_path),
+        "CI_PAGES": "Home",
+    }
+    for concurrency, expected_flag in (("4", "--concurrency 4"), ("1", "")):
+        result = subprocess.run(
+            ["bash", str(ROOT / "scripts/ci/web_lint.sh"), "1"],
+            cwd=ROOT,
+            env={**base_env, "ESLINT_CONCURRENCY": concurrency},
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=10,
+        )
+        assert result.returncode == 0, result.stderr
+        recorded = (tmp_path / "pnpm_args").read_text(encoding="utf-8").strip()
+        if expected_flag:
+            assert expected_flag in recorded
+        else:
+            assert "--concurrency" not in recorded
+
+
+def test_service_deps_parallel_check_preserves_order_and_errors(
+    tmp_path: Path,
+) -> None:
+    services = [tmp_path / "a-service", tmp_path / "b-service"]
+
+    def fake_check(service: Path) -> list[Violation]:
+        return [Violation("rule", service.name, "missing")]
+
+    with (
+        patch.object(check_service_deps, "service_dirs", return_value=services),
+        patch.object(check_service_deps, "selected_service", return_value=True),
+        patch.object(
+            check_service_deps, "_check_service", side_effect=fake_check
+        ),
+    ):
+        found = check_service_deps.check_services_declare_what_they_import()
+    assert [item.where for item in found] == ["a-service", "b-service"]
+
+
+def test_nightly_workflow_shards_opcua_mutation_and_reports_all_jobs() -> None:
+    data: dict[str, Any] = yaml.safe_load(
+        NIGHTLY_WORKFLOW.read_text(encoding="utf-8")
+    )
+    jobs: dict[str, Any] = data["jobs"]
+    assert jobs["mutation-opcua"]["strategy"]["matrix"]["shard"] == [1, 2, 3]
+    a11y_steps: list[dict[str, Any]] = jobs["a11y"]["steps"]
+    assert any(
+        "actions/cache@" in str(step.get("uses", "")) for step in a11y_steps
+    )
+    build_step = next(step for step in a11y_steps if step.get("name") == "构建")
+    assert str(build_step["run"]).strip() == "pnpm build:bundle"
+    assert set(jobs["report"]["needs"]) == set(jobs) - {"report"}

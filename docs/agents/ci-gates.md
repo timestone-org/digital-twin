@@ -18,10 +18,8 @@
         └─ 4 契约、迁移与供应链 ────────────────┘
 ```
 
-快闸通过后，独立作业同时启动（`1·结构与规范闸` 内通过 `scripts/ci/run_structure_gates.py` 多核并行执行 16 项只读闸门）。全量默认档第一波为 18 路，其中
-`platform-server` 6 片、`opcua-server` 2 片、轻量后端 1 路、Vitest 3 片、
-ESLint 2 片，其余检查 4 路。手动选择 `profile=20` 时把平台增加到 8 片。
-每个后端分片使用独立 PostgreSQL 与 Redis。首次按文件内用例数估重，后端通过后按 `platform` 与 `opcua` 各自保存
+快闸通过后，独立作业同时启动（`1·结构与规范闸` 内通过 `scripts/ci/run_structure_gates.py` 多核并行执行 16 项只读闸门）。第一波按并发预算（默认 `profile=18`，手动可选 `profile=20`）扣除实际启用的非后端测试作业后，将剩余槽位按预估负载动态分配给后端分片（上限 `platform` 10 片、`opcua` 4 片、`rest` 2 片）。全量默认档（18 路）为 `platform-server` 6 片、`opcua-server` 1 片、轻量后端按耗时拆 2 片、Vitest 3 片、ESLint 2 片（每片内置多线程 `--concurrency`），其余检查 4 路；手动 `profile=20` 为 `platform` 7 片、`opcua` 2 片、轻量后端 2 片；单服务选测时自动利用空余槽位扩片。
+每个后端分片使用独立 PostgreSQL 与 Redis，仅执行本分片所含套件需要的迁移。首次按文件内用例数估重，后端通过后按 `platform` 与 `opcua` 各自保存
 JUnit 耗时供下一轮分配。缺片、重复、跳过和收集不一致都使汇总失败。
 覆盖率阈值、棘轮和增量覆盖检查在各自报告合并后执行。
 GitHub 托管运行器使用 Node.js 24 的制品 Action 交接分片。本地 `--all` 通过 act 的
@@ -32,7 +30,7 @@ GitHub 托管运行器使用 Node.js 24 的制品 Action 交接分片。本地 `
 | 文件 | 触发 | 管什么 |
 |---|---|---|
 | `logic-version.yml` | 只在 PR | 抽取逻辑与 `LOGIC_VERSION` 的代码版本一致性 |
-| `nightly.yml` | 每日定时 | 变异测试、关键页面可访问性扫描、镜像内容断言。**失败开 issue，不阻断合并** |
+| `nightly.yml` | 每日定时 | 变异测试（`lib` 与 3 分片 `opcua` 运行时）、关键页面可访问性扫描（缓存 Chromium 并使用 `build:bundle`）、镜像内容断言。**失败开 issue，不阻断合并** |
 
 流水线不检查 PR 文件数、服务数、提交格式、分支命名、锁文件是否单独成 PR 或描述结构。
 测试、覆盖率、构建、契约与安全检查仍由主流水线执行。
@@ -74,7 +72,7 @@ PR 上另有 `logic-version.yml` 检查抽取逻辑版本一致性。
 | 改动 | 执行范围 |
 |---|---|
 | 根目录或 `docs/` 中的 Markdown | 主干保留机密、卫生、结构和结果汇总 |
-| 单个后端服务 | 该服务的完整 pytest、覆盖率、依赖自洽，生产代码改动还检查契约与迁移。后端类型检查保留完整范围自检 |
+| 单个后端服务 | 该服务的完整 pytest、覆盖率、依赖自洽，生产代码改动还检查契约与迁移。`ai-server` 按子模块单测（仅跑对应模块）、独立源码（跑 `assistant`+`knowledge` 及契约）与共享运行时/导出脚本（联测平台与认证）分层选测。后端类型检查保留完整范围自检 |
 | 平台业务逻辑 | 默认只跑平台，测试库额外建立采集和实时表。修改建模等前端直接读取的源码时加跑跨端契约；改动 `ai_gateway/management.json` 加跑 `assistant`。平台 OpenAPI 变更还覆盖认证和 `ai-server` 助手消费者、生成类型及前端构建 |
 | 共享包 | `timeseries`、`collectwire` 覆盖平台和采集，`llmcore` 覆盖平台与 `ai-server`（助手、知识库）。`lib` 覆盖后端全部套件和跨端契约 |
 | 页面源码或同目录测试 | 同页面用例、路由及引用页面的契约。建模还覆盖空调。`web/e2e/` 跑前端静态与 lint 检查。前端共享代码跑完整前端，后端读取的前端样例和契约（含 `knowledgeSourcePreview.ts`）也会选中相应服务 |
