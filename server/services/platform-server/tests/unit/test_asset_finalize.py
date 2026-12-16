@@ -59,6 +59,7 @@ class FakeTables:
     written: list[crud.AssetWrite] = field(
         default_factory=list[crud.AssetWrite]
     )
+    effect_count: int = 0
 
     def install(self, monkeypatch: pytest.MonkeyPatch) -> None:
         async def get(_session: object, _asset_id: uuid.UUID) -> Asset | None:
@@ -68,6 +69,11 @@ class FakeTables:
             _session: object, _asset_id: uuid.UUID
         ) -> list[AssetModelVariant]:
             return self.rows
+
+        async def count_for_asset(
+            _session: object, _asset_id: uuid.UUID
+        ) -> int:
+            return self.effect_count
 
         async def seed_pending(*_args: object) -> None:
             return None
@@ -83,6 +89,9 @@ class FakeTables:
         variants = crud.asset_variant
         monkeypatch.setattr(variants, "list_for_asset", list_for_asset)
         monkeypatch.setattr(variants, "seed_pending", seed_pending)
+        monkeypatch.setattr(
+            crud.asset_effect, "count_for_asset", count_for_asset
+        )
 
 
 async def finalize(store: FakeObjectStore) -> AssetOut:
@@ -102,13 +111,16 @@ async def test_finalizing_again_reports_the_real_variants(
         checksum="sum",
         error="",
     )
-    FakeTables(asset=model_row(), rows=[done]).install(monkeypatch)
+    FakeTables(asset=model_row(), rows=[done], effect_count=2).install(
+        monkeypatch
+    )
 
     again = await finalize(FakeObjectStore())
 
     # ⚠ 一律报成 pending 的话，界面把压好的模型退回「压缩中」
     high = next(item for item in again.variants if item.variant == "high")
     assert (high.status, high.size_bytes) == ("ready", 7)
+    assert again.effect_count == 2
 
 
 async def test_a_retry_after_a_lost_commit_adopts_the_promoted_bytes(
