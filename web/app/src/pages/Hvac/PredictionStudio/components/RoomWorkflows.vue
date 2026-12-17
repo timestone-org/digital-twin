@@ -162,7 +162,7 @@ onBeforeUnmount(() => {
             ])
           "
           size="sm"
-          variant="solid"
+          variant="soft"
           intent="primary"
           :disabled="readingRuns || rows.some(isBusy)"
           @click="binding = true"

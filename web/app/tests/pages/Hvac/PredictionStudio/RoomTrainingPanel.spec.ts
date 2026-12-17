@@ -216,3 +216,19 @@ it('绑定与版本读取分别可以重试，未保存的评估值显示缺失'
   expect(wrapper.text()).toContain('—')
   expect(wrapper.text()).not.toContain('NaN')
 })
+
+it('模型就绪但尚未绑定工作流版本时显示中性「待绑定」并提供一键跳转工作流', async () => {
+  const wrapper = render([model({ status: 'ready' })])
+  await flushPromises()
+  expect(wrapper.get('[data-test="training-status-tag"]').text()).toBe('待绑定')
+  const jump = wrapper.get('[data-test="go-bind-workflow"]')
+  await jump.trigger('click')
+  expect(wrapper.emitted('go-workflows')).toHaveLength(1)
+
+  // 存在绑定时展示就绪且不显示跳转按钮
+  vi.mocked(hvac.listAcWorkflowBindings).mockResolvedValue([binding])
+  const bound = render([model({ id: 'm-bound', status: 'ready' })])
+  await flushPromises()
+  expect(bound.get('[data-test="training-status-tag"]').text()).toBe('就绪')
+  expect(bound.find('[data-test="go-bind-workflow"]').exists()).toBe(false)
+})

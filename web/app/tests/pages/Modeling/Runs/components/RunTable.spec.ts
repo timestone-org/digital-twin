@@ -250,5 +250,49 @@ describe('失败原因那一列', () => {
     expect(wrapper.find('.dt-ml-runs__why').text()).toBe(
       '发布：模型输入输出签名已改变',
     )
+    expect(wrapper.find('.dt-ml-runs__why').classes()).toContain('is-error')
+  })
+
+  it('结果摘要列在成功、取消和执行中记录下展示有意义摘要，避免整列空白', async () => {
+    const wrapper = open(new Map())
+    expect(wrapper.findAll('th').map((th) => th.text())).toContain('结果摘要')
+
+    await wrapper.setProps({
+      rows: [
+        {
+          ...RUN,
+          id: 'r-pub',
+          status: 'succeeded',
+          error_text: null,
+          published_version_id: 'v1',
+          created_by_name: '张工',
+        },
+        {
+          ...RUN,
+          id: 'r-frames',
+          status: 'succeeded',
+          error_text: null,
+          is_keeping_frames: true,
+        },
+        {
+          ...RUN,
+          id: 'r-plain',
+          status: 'succeeded',
+          error_text: null,
+          is_keeping_frames: false,
+        },
+        { ...RUN, id: 'r-cancel', status: 'cancelled', error_text: null },
+        { ...RUN, id: 'r-run', status: 'running', error_text: null },
+      ],
+    })
+
+    const summaries = wrapper.findAll('.dt-ml-runs__why').map((el) => el.text())
+    expect(summaries).toEqual([
+      '已保存模型版本 · 张工',
+      '已保留全量结果',
+      '训练已完成',
+      '已取消',
+      '执行中…',
+    ])
   })
 })

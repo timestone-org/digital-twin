@@ -468,3 +468,20 @@ it('工具条不占标签行，筛选仍有可访问名称', async () => {
   expect(toolbar.find('input[aria-label="搜索训练记录"]').exists()).toBe(true)
   expect(toolbar.find('[aria-label="训练状态"]').exists()).toBe(true)
 })
+
+it('筛选特定工作流后支持一键清除筛选，且仅在指定工作流时提供返回入口', async () => {
+  useRoute().query = { pipeline_id: 'p1' }
+  const wrapper = open()
+  await flushPromises()
+  expect(wrapper.get('button[aria-label="筛选工作流"]').classes()).toContain(
+    'dt-btn--soft',
+  )
+  await wrapper.get('[data-test="clear-workflow-filter"]').trigger('click')
+  await flushPromises()
+  expect(wrapper.find('[data-test="clear-workflow-filter"]').exists()).toBe(
+    false,
+  )
+  expect(wrapper.get('button[aria-label="筛选工作流"]').classes()).toContain(
+    'dt-btn--outline',
+  )
+})

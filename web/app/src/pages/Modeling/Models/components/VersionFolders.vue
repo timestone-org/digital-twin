@@ -110,7 +110,8 @@ async function pick(id: string | null, label: string): Promise<void> {
 <template>
   <DtButton
     size="sm"
-    variant="soft"
+    :variant="props.folderId !== undefined ? 'soft' : 'outline'"
+    :intent="props.folderId !== undefined ? 'primary' : 'neutral'"
     aria-label="模型文件夹"
     :disabled="props.isDisabled"
     @click="browsing = true"
