@@ -24,10 +24,11 @@ import {
   DtCheckbox,
   DtDateTimeInput,
   DtEmpty,
+  DtIcon,
+  DtIconButton,
   DtLineChart,
   DtNotice,
   DtSelect,
-  DtIconButton,
 } from '@dt/ui'
 import type { DtSelectOption } from '@dt/contracts'
 import type { DtChartSeries } from '@dt/ui'
@@ -90,6 +91,13 @@ const rangeProblem = computed(() => resolveTrendRange(props.range, 0).problem)
 const canQuery = computed(
   () => props.selected.length > 0 && rangeProblem.value === null,
 )
+const selectedItems = computed(() => {
+  const byKey = new Map(props.items.map((one) => [one.key, one] as const))
+  return props.selected.map((key) => ({
+    key,
+    label: byKey.get(key)?.label ?? key,
+  }))
+})
 
 function patchRange(patch: Partial<TrendRangeValue>): void {
   emit('update:range', { ...props.range, ...patch })
@@ -98,7 +106,9 @@ function patchRange(patch: Partial<TrendRangeValue>): void {
 
 <template>
   <div class="flex min-h-0 flex-1 flex-col gap-3">
-    <div class="flex flex-col gap-1.5">
+    <div
+      class="flex flex-col gap-1.5 rounded-lg border border-border-subtle bg-surface-panel/70 px-3 py-2.5"
+    >
       <div class="flex flex-wrap items-end gap-3">
         <div class="w-40">
           <DtSelect
@@ -150,7 +160,9 @@ function patchRange(patch: Partial<TrendRangeValue>): void {
     </div>
 
     <div class="flex min-h-0 flex-1 flex-col gap-3 xl:flex-row">
-      <aside class="flex min-h-0 shrink-0 flex-col gap-2 xl:w-72">
+      <aside
+        class="flex min-h-0 shrink-0 flex-col gap-2.5 rounded-lg border border-border-subtle bg-surface-panel/70 p-3 xl:w-80"
+      >
         <slot name="filters" />
 
         <div class="flex items-center justify-between gap-2">
@@ -169,20 +181,29 @@ function patchRange(patch: Partial<TrendRangeValue>): void {
           />
         </div>
 
-        <DtButton
-          size="sm"
-          variant="ghost"
-          intent="neutral"
-          :aria-pressed="raw"
-          @click="raw = !raw"
+        <div
+          v-if="selectedItems.length > 0"
+          class="flex flex-wrap gap-1"
+          data-test="trend-selected-chips"
         >
-          {{ raw ? '恢复显示精度' : '悬浮显示原值' }}
-        </DtButton>
+          <button
+            v-for="chosen in selectedItems"
+            :key="chosen.key"
+            type="button"
+            class="inline-flex max-w-full items-center gap-1 rounded-full border border-accent-primary/35 bg-accent-primary/10 px-2 py-0.5 text-2xs text-accent-on-surface transition-colors hover:bg-accent-primary/20"
+            :title="`取消选择 ${chosen.label}`"
+            @click="emit('toggle', chosen.key)"
+          >
+            <span class="truncate">{{ chosen.label }}</span>
+            <DtIcon name="close" :size="11" class="shrink-0" />
+          </button>
+        </div>
+
         <fieldset
           class="min-h-0 max-h-48 flex-1 overflow-y-auto rounded-md border border-border-subtle bg-surface-sunken/40 p-2 xl:max-h-none"
         >
           <legend class="sr-only">趋势指标选择</legend>
-          <!-- 竖排档：这一栏只有 18rem 宽，行式空态会把标题挤成两行 -->
+          <!-- 竖排档：这一栏只有 20rem 宽，行式空态会把标题挤成两行 -->
           <DtEmpty
             v-if="items.length === 0"
             icon="chart-line"
@@ -194,7 +215,6 @@ function patchRange(patch: Partial<TrendRangeValue>): void {
             v-else
             :key="item.key"
             class="w-full py-1"
-            :title="item.sourceId ? item.label + ' · ' + item.key : item.label"
             :model-value="selected.includes(item.key)"
             :label="item.label"
             :disabled="isFull && !selected.includes(item.key)"
@@ -211,7 +231,25 @@ function patchRange(patch: Partial<TrendRangeValue>): void {
         </p>
       </aside>
 
-      <section class="flex min-h-0 flex-1 flex-col gap-2">
+      <section
+        class="flex min-h-0 flex-1 flex-col gap-2 rounded-lg border border-border-subtle bg-surface-panel/70 p-3"
+      >
+        <div
+          class="flex flex-wrap items-center justify-between gap-2 border-b border-border-subtle pb-2"
+        >
+          <span class="text-xs font-medium text-text-secondary">趋势曲线</span>
+          <DtButton
+            size="xs"
+            :variant="raw ? 'soft' : 'ghost'"
+            :intent="raw ? 'primary' : 'neutral'"
+            :aria-pressed="raw"
+            data-test="trend-raw-toggle"
+            @click="raw = !raw"
+          >
+            {{ raw ? '恢复显示精度' : '悬浮显示原值' }}
+          </DtButton>
+        </div>
+
         <PageWarning
           v-if="dirty"
           title="查询条件已更改"
