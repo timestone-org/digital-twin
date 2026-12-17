@@ -339,3 +339,39 @@ def test_local_test_mode_exports_baseline_and_runs_coverage_and_contracts(
     assert any(
         line.startswith("act|") and "-j contracts" in line for line in recorded
     )
+
+
+def test_ci_local_exit_traps_never_reference_function_local_variables() -> None:
+    """Bash 5.2 在函数返回后才执行 EXIT trap，此时 local 变量已出作用域。"""
+    lines = (
+        (ROOT / "scripts/ci-local.sh").read_text(encoding="utf-8").splitlines()
+    )
+    is_in_function = False
+    locals_in_scope: set[str] = set()
+    for line in lines:
+        stripped = line.strip()
+        if stripped.endswith("() {"):
+            is_in_function = True
+            locals_in_scope = set()
+            continue
+        if is_in_function and stripped == "}":
+            is_in_function = False
+            locals_in_scope = set()
+            continue
+        if not is_in_function:
+            continue
+        if stripped.startswith("local "):
+            tokens = [
+                part.split("=", 1)[0]
+                for part in stripped.removeprefix("local ").split()
+                if not part.startswith("-")
+            ]
+            locals_in_scope.update(tokens)
+        if stripped.startswith("trap ") and "EXIT" in stripped:
+            for name in locals_in_scope:
+                assert (
+                    f"${name}" not in stripped
+                ), f"EXIT trap 不得引用函数 local 变量 {name}：{stripped}"
+                assert (
+                    f"${{{name}" not in stripped
+                ), f"EXIT trap 不得引用函数 local 变量 {name}：{stripped}"
