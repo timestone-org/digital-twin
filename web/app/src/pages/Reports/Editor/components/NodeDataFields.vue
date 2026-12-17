@@ -1,15 +1,17 @@
 <script setup lang="ts">
-/** @fileoverview 图表与表格的数据来源、字段与序列，台账和第三方 API 同一套选法。 */
+/** @fileoverview 图表与表格的数据来源、列顺序与多源序列配置（台账/采集/第三方 API 统一选用）。 */
 import { computed, watch } from 'vue'
 import { DtButton, DtCheckbox, DtIconButton, DtInput, DtSelect } from '@dt/ui'
 import {
   PERIOD_OFFSETS,
   X_AXES,
-  isApiSource,
+  hasOwnPeriodSource,
+  moveKey,
   type NodeForm,
   type SeriesRow,
 } from '../scripts/nodeForm'
 import type { SourceColumn, SourceOption } from '../scripts/useReportSources'
+
 const props = defineProps<{
   form: NodeForm
   sources: SourceOption[]
@@ -21,8 +23,12 @@ const emit = defineEmits<{
   patch: [value: Partial<NodeForm>]
   need: [source: string]
 }>()
+
 const isTable = computed(() => props.form.kind === 'dsTable')
 const columns = computed(() => props.columnsOf(props.form.source))
+const columnNameByKey = computed(
+  () => new Map(columns.value.map((col) => [col.key, col.name])),
+)
 const numberOptions = computed(() =>
   columns.value
     .filter((column) => column.dataType === 'number')
@@ -31,10 +37,14 @@ const numberOptions = computed(() =>
 const categoryOptions = computed(() =>
   columns.value.map((column) => ({ value: column.key, label: column.name })),
 )
-const isApi = computed(() => isApiSource(props.form.source))
-const mixed = computed(
-  () => new Set(props.form.series.map((row) => row.table)).size > 1,
+const isOwnPeriod = computed(() => hasOwnPeriodSource(props.form.source))
+const isSingleSeriesPie = computed(
+  () => props.form.kind === 'pie' && props.form.xAxis === 'category',
 )
+const canMixSources = computed(
+  () => !isTable.value && props.form.xAxis !== 'category',
+)
+
 // 目录晚于弹窗到达时也要补拉列清单，故把来源数量一起盯住。
 watch(
   () => [
@@ -51,6 +61,7 @@ watch(
   },
   { immediate: true },
 )
+
 function changeSource(source: string): void {
   const first = props
     .columnsOf(source)
@@ -62,9 +73,11 @@ function changeSource(source: string): void {
     series: first ? [row(source, first.key)] : [],
   })
 }
+
 function row(table: string, key: string, offset = 0): SeriesRow {
   return { id: props.makeId(), table, key, name: '', offset }
 }
+
 function toggleKey(key: string, checked: boolean): void {
   emit('patch', {
     keys: checked
@@ -72,6 +85,11 @@ function toggleKey(key: string, checked: boolean): void {
       : props.form.keys.filter((item) => item !== key),
   })
 }
+
+function reorderKey(index: number, delta: -1 | 1): void {
+  emit('patch', { keys: moveKey(props.form.keys, index, delta) })
+}
+
 function updateRow(id: string, patch: Partial<SeriesRow>): void {
   emit('patch', {
     series: props.form.series.map((item) =>
@@ -79,8 +97,24 @@ function updateRow(id: string, patch: Partial<SeriesRow>): void {
     ),
   })
 }
+
+function changeRowSource(item: SeriesRow, nextTable: string): void {
+  const first = props
+    .columnsOf(nextTable)
+    .find((col) => col.dataType === 'number')
+  updateRow(item.id, {
+    table: nextTable,
+    key: first?.key ?? '',
+    offset: hasOwnPeriodSource(nextTable) ? 0 : item.offset,
+  })
+}
+
 function addRow(): void {
-  const used = new Set(props.form.series.map((item) => item.key))
+  const used = new Set(
+    props.form.series
+      .filter((item) => item.table === props.form.source)
+      .map((item) => item.key),
+  )
   const next =
     numberOptions.value.find((option) => !used.has(option.value)) ??
     numberOptions.value[0]
@@ -88,31 +122,42 @@ function addRow(): void {
     series: [...props.form.series, row(props.form.source, next?.value ?? '')],
   })
 }
+
 function rowOptions(item: SeriesRow) {
   return props
     .columnsOf(item.table)
     .filter((column) => column.dataType === 'number')
     .map((column) => ({ value: column.key, label: column.name }))
 }
+
 function changeAxis(value: string): void {
   const axis = X_AXES.find((option) => option.value === value)?.value
-  if (axis) emit('patch', { xAxis: axis })
+  if (!axis) return
+  const nextSeries =
+    axis === 'category' && props.form.kind === 'pie'
+      ? props.form.series.slice(0, 1)
+      : props.form.series
+  emit('patch', { xAxis: axis, series: nextSeries })
 }
+
 function periodOptions(item: SeriesRow) {
   const value = String(item.offset)
   return PERIOD_OFFSETS.some((option) => option.value === value)
     ? PERIOD_OFFSETS
     : [...PERIOD_OFFSETS, { value, label: `偏移 ${value} 期` }]
 }
+
 watch(numberOptions, (options) => {
   const first = options[0]
   if (isTable.value || props.form.series.length || !first) return
   emit('patch', { series: [row(props.form.source, first.value)] })
 })
+
 function removeRow(id: string): void {
   emit('patch', { series: props.form.series.filter((item) => item.id !== id) })
 }
 </script>
+
 <template>
   <DtSelect
     :model-value="props.form.source"
@@ -120,12 +165,12 @@ function removeRow(id: string): void {
     label="数据来源"
     size="sm"
     :options="props.sources"
-    hint="台账与「第三方 API 数据」里配置的接口都可以直接选用"
+    hint="采集实时/归档、第三方 HTTP 接口与台账均可直接选用"
     @update:model-value="changeSource"
   />
   <template v-if="props.form.source">
     <div v-if="isTable" class="dt-form-grid__wide flex flex-col gap-2">
-      <p class="text-sm text-text-secondary">要显示的列（按勾选顺序排列）</p>
+      <p class="text-sm text-text-secondary">勾选要显示的列</p>
       <div class="flex flex-wrap gap-x-4 gap-y-1">
         <DtCheckbox
           v-for="column in columns"
@@ -135,6 +180,37 @@ function removeRow(id: string): void {
           @update:model-value="toggleKey(column.key, $event)"
         />
       </div>
+      <div
+        v-if="props.form.keys.length > 1"
+        class="flex flex-col gap-1 rounded border border-border-subtle p-2"
+      >
+        <span class="text-xs text-text-secondary">列显示顺序（从左到右）</span>
+        <div class="flex flex-wrap gap-1.5">
+          <span
+            v-for="(key, idx) in props.form.keys"
+            :key="key"
+            class="inline-flex items-center gap-1 rounded border border-border-subtle bg-surface-base px-2 py-0.5 text-xs"
+          >
+            <span>{{ columnNameByKey.get(key) ?? key }}</span>
+            <DtIconButton
+              size="sm"
+              variant="ghost"
+              icon="chevron-left"
+              :label="`左移列 ${key}`"
+              :disabled="idx === 0"
+              @click="reorderKey(idx, -1)"
+            />
+            <DtIconButton
+              size="sm"
+              variant="ghost"
+              icon="chevron-right"
+              :label="`右移列 ${key}`"
+              :disabled="idx === props.form.keys.length - 1"
+              @click="reorderKey(idx, 1)"
+            />
+          </span>
+        </div>
+      </div>
     </div>
     <template v-else>
       <DtSelect
@@ -143,9 +219,9 @@ function removeRow(id: string): void {
         size="sm"
         :options="X_AXES"
         :hint="
-          isApi
-            ? '列表型接口（每一项一个数）请选「按数据字段」'
-            : '趋势用「按时间」，对比用「按数据字段」'
+          isOwnPeriod
+            ? '趋势选「按时间」，实时快照对比或列表型接口选「按数据字段」'
+            : '趋势用「按时间」，多字段对比用「按数据字段」'
         "
         @update:model-value="changeAxis"
       />
@@ -162,19 +238,28 @@ function removeRow(id: string): void {
         <p class="text-sm text-text-secondary">
           {{
             props.form.xAxis === 'field'
-              ? '数据项（每项是图上的一根柱/一块扇区）'
-              : '数据序列（每条是一根线/一组柱）'
+              ? '数据项（每项对应一根柱 / 一块扇区，支持跨来源组合）'
+              : '数据序列（每条对应一根折线 / 一组柱，时间轴支持跨来源对比）'
           }}
         </p>
         <div
           v-for="item in props.form.series"
           :key="item.id"
-          class="flex flex-wrap items-end gap-2"
+          class="flex flex-wrap items-end gap-2 rounded border border-border-subtle p-2"
         >
+          <DtSelect
+            v-if="canMixSources"
+            class="min-w-44 flex-1"
+            :model-value="item.table"
+            label="来源"
+            size="sm"
+            :options="props.sources"
+            @update:model-value="changeRowSource(item, $event)"
+          />
           <DtSelect
             class="min-w-40 flex-1"
             :model-value="item.key"
-            :label="mixed ? props.labelOf(item.table) : '字段'"
+            :label="canMixSources ? '字段' : props.labelOf(item.table)"
             size="sm"
             :options="rowOptions(item)"
             @update:model-value="updateRow(item.id, { key: $event })"
@@ -182,13 +267,13 @@ function removeRow(id: string): void {
           <DtInput
             class="w-32"
             :model-value="item.name"
-            label="显示名称"
+            label="图例名称"
             size="sm"
             placeholder="缺省用字段名"
             @update:model-value="updateRow(item.id, { name: $event })"
           />
           <DtSelect
-            v-if="!isApiSource(item.table)"
+            v-if="!hasOwnPeriodSource(item.table)"
             class="w-36"
             :model-value="String(item.offset)"
             label="报告期"
@@ -207,13 +292,16 @@ function removeRow(id: string): void {
           size="sm"
           variant="outline"
           icon="plus"
-          :disabled="!numberOptions.length"
+          :disabled="
+            !props.sources.length ||
+            (isSingleSeriesPie && props.form.series.length >= 1)
+          "
           @click="addRow"
         >
           添加{{ props.form.xAxis === 'field' ? '数据项' : '序列' }}
         </DtButton>
         <p v-if="!numberOptions.length" class="text-sm text-text-secondary">
-          该来源没有数值字段；图表只能使用数值字段。
+          主来源暂无数值字段；若使用其他来源可在序列行单独切换来源。
         </p>
       </div>
     </template>

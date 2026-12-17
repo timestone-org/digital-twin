@@ -213,3 +213,51 @@ it('空串与纯空白数值指标显示为缺测占位「—」，真实零值�
   ])
   wrapper.unmount()
 })
+
+it('采集来源展示数据行数、空数据提示与失败原因', () => {
+  const wrapper = mount(PreviewPanel, {
+    props: {
+      preview: {
+        ...preview,
+        nodes: {},
+        collect_results: [
+          {
+            source_code: 'live_power',
+            name: '实时功率',
+            row_count: 15,
+            columns: ['时间', '功率 (kW)'],
+            rows: [['2026-03-01 08:00', '128.4']],
+          },
+          {
+            source_code: 'empty_arc',
+            name: '空归档',
+            row_count: 0,
+            columns: ['时间', '温度'],
+            rows: [],
+          },
+          {
+            source_code: 'broken_arc',
+            name: '故障归档',
+            row_count: 0,
+            columns: [],
+            rows: [],
+            error: '归档数据库只读连接未配置',
+          },
+        ],
+      },
+    },
+    global: {
+      stubs: {
+        ReportTable: { props: ['node'], template: '<p>{{ node.rows }}</p>' },
+      },
+    },
+  })
+  expect(wrapper.text()).toContain('采集 · 实时功率')
+  expect(wrapper.text()).toContain('本次获取 15 行')
+  expect(wrapper.text()).toContain('128.4')
+  expect(wrapper.text()).toContain('采集 · 空归档')
+  expect(wrapper.text()).toContain('本期暂无采集数据')
+  expect(wrapper.text()).toContain('采集 · 故障归档')
+  expect(wrapper.text()).toContain('归档数据库只读连接未配置')
+  wrapper.unmount()
+})

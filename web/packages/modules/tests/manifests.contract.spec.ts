@@ -593,6 +593,7 @@ const WIDE_FIELD_TYPES = new Set<ConfigField['type']>([
   'font',
   'style',
   'dashboard-ref',
+  'report-template',
 ])
 
 describe('条件显示与栅格的不变量', () => {

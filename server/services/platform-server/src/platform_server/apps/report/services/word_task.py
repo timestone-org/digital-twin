@@ -1,6 +1,6 @@
 """报告子进程的纯输入输出。"""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from zipfile import BadZipFile
 
 from platform_server.apps.report.errors import ReportInvalid
@@ -21,6 +21,7 @@ class WordTask:
     template: TemplateBody | None = None
     preview: PreviewOut | None = None
     source: bytes | None = None
+    images: dict[str, bytes] = field(default_factory=dict[str, bytes])
 
 
 @dataclass(frozen=True)
@@ -37,7 +38,7 @@ def run_task(task: WordTask) -> WordTaskResult:
         return _import(task.source)
     if task.template is None or task.preview is None:
         raise ValueError("生成任务缺少模板或试算结果")
-    generated = build_docx(task.template, task.preview)
+    generated = build_docx(task.template, task.preview, images=task.images)
     return WordTaskResult(
         payload=generated.payload, warnings=generated.warnings
     )

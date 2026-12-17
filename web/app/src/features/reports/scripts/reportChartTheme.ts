@@ -95,15 +95,19 @@ export function hasChartData(node: NodeValue): boolean {
   )
 }
 
-function pieOption(frame: ChartFrame, colors: ChartColors): EChartsOption {
+function pieOption(
+  frame: ChartFrame,
+  colors: ChartColors,
+  hasTitle: boolean,
+): EChartsOption {
   const first = frame.series[0]
   return {
     series: [
       {
         type: 'pie',
         name: first?.name ?? '',
-        radius: '65%',
-        center: ['50%', '45%'],
+        radius: hasTitle ? '58%' : '65%',
+        center: ['50%', hasTitle ? '50%' : '45%'],
         percentPrecision: 0,
         label: { formatter: '{d}%', color: colors.text },
         data: frame.categories.flatMap((name, index) => {
@@ -120,20 +124,33 @@ export function labelStep(count: number): number {
   return Math.max(1, Math.ceil(count / 6))
 }
 
+function hasLongCategories(categories: readonly string[]): boolean {
+  return categories.some((item) => item.length > 8)
+}
+
 function axisOption(
   node: NodeValue,
   frame: ChartFrame,
   colors: ChartColors,
+  topMargin: number,
 ): EChartsOption {
   const line = { lineStyle: { color: colors.grid } }
+  const longLabels = hasLongCategories(frame.categories)
   return {
-    grid: { left: 8, right: 16, top: 16, bottom: 8, containLabel: true },
+    grid: { left: 8, right: 16, top: topMargin, bottom: 8, containLabel: true },
     xAxis: {
       type: 'category',
       data: frame.categories,
       axisLabel: {
         color: colors.text,
         interval: labelStep(frame.categories.length) - 1,
+        ...(longLabels
+          ? {
+              width: 84,
+              overflow: 'truncate',
+              rotate: frame.categories.length > 4 ? 22 : 0,
+            }
+          : {}),
       },
       axisLine: line,
       axisTick: { show: false },
@@ -160,22 +177,41 @@ function axisOption(
  * 正文与核对区共用的 ECharts 选项。
  * @param node 试算回执里的图表
  * @param colors 文字与网格颜色；正文纸面用印刷色
+ * @param showTitle 是否在图内绘制 `<c:title>`（导入的原生 Word 图表预览时启用）
  */
 export function reportChartOption(
   node: NodeValue,
   colors: ChartColors,
+  showTitle = false,
 ): EChartsOption {
   const frame = chartFrame(node)
   const legend = hasLegend(node)
+  const titleText = showTitle ? (node.title ?? '').trim() : ''
+  const hasTitle = titleText.length > 0
+  const topMargin = hasTitle ? 34 : 16
   const body =
     node.kind === 'pie'
-      ? pieOption(frame, colors)
-      : axisOption(node, frame, colors)
+      ? pieOption(frame, colors, hasTitle)
+      : axisOption(node, frame, colors, topMargin)
   return {
     backgroundColor: 'transparent',
     animation: false,
     color: [...REPORT_SERIES_COLORS],
     textStyle: { color: colors.text },
+    ...(hasTitle
+      ? {
+          title: {
+            text: titleText,
+            left: 'center',
+            top: 4,
+            textStyle: {
+              color: colors.text,
+              fontSize: 12,
+              fontWeight: 600,
+            },
+          },
+        }
+      : {}),
     tooltip: {
       trigger: node.kind === 'pie' ? 'item' : 'axis',
       renderMode: 'richText',
@@ -192,7 +228,13 @@ export function reportChartOption(
     ...body,
     ...(legend && node.kind !== 'pie'
       ? {
-          grid: { left: 8, right: 16, top: 16, bottom: 32, containLabel: true },
+          grid: {
+            left: 8,
+            right: 16,
+            top: topMargin,
+            bottom: 32,
+            containLabel: true,
+          },
         }
       : {}),
   }

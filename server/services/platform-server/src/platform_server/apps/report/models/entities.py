@@ -122,3 +122,28 @@ class ReportAudit(UuidPrimaryKeyMixin, TimestampMixin, Base):
     trace_id: Mapped[str] = mapped_column(Text, nullable=False)
     before_json: Mapped[dict[str, object] | None] = mapped_column(_JSON)
     after_json: Mapped[dict[str, object] | None] = mapped_column(_JSON)
+
+
+class ReportApiConnectionRecord(
+    EagerDefaultsMixin, UuidPrimaryKeyMixin, TimestampMixin, Base
+):
+    """在线管理的第三方 HTTP/HTTPS 报告连接，凭据加密存库。"""
+
+    __tablename__ = "report_api_connections"
+
+    code: Mapped[str] = mapped_column(Text, unique=True, nullable=False)
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    description: Mapped[str | None] = mapped_column(Text)
+    base_url: Mapped[str] = mapped_column(Text, nullable=False)
+    auth_type: Mapped[str] = mapped_column(Text, nullable=False, default="none")
+    auth_header_name: Mapped[str | None] = mapped_column(Text)
+    username: Mapped[str | None] = mapped_column(Text)
+    credential_enc: Mapped[str | None] = mapped_column(Text)
+    headers_json: Mapped[dict[str, str]] = mapped_column(
+        _JSON, nullable=False, default=dict[str, str]
+    )
+    is_enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True
+    )
+    row_version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    created_by: Mapped[str] = mapped_column(Text, nullable=False, default="")

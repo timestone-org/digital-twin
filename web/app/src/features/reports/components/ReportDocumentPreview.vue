@@ -1,6 +1,6 @@
 <script setup lang="ts">
-/** @fileoverview Word 原件预览，原生图表在原段落或单元格内显示。 */
-import { onBeforeUnmount, ref, shallowRef, watch } from 'vue'
+/** @fileoverview Word 原件预览，原生图表原位渲染，单个异常图表就地降级而不拖垮整篇文档。 */
+import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { DtSpinner } from '@dt/ui'
 import DocumentPreviewDocx from '@/components/documents/DocumentPreviewDocx.vue'
 import { useRacedFetch } from '@/composables/useRacedFetch'
@@ -11,15 +11,29 @@ import {
 } from '../scripts/inlineWordCharts'
 import ReportChart from './ReportChart.vue'
 
-const props = defineProps<{ blob: Blob }>()
+const props = withDefaults(
+  defineProps<{
+    blob: Blob
+    fitWidth?: boolean
+    watermarkText?: string
+  }>(),
+  { fitWidth: false, watermarkText: '' },
+)
+
 const document = shallowRef<ReportPreviewDocument | null>(null)
 const anchors = shallowRef<ReturnType<typeof locateWordCharts>>([])
 const failure = ref('')
 const loading = ref(false)
 const raced = useRacedFetch()
+
+const effectiveWatermark = computed(
+  () => props.watermarkText.trim() || document.value?.watermarkText || '',
+)
+
 function describeError(error: unknown): string {
   return error instanceof Error ? error.message : '报告无法预览，请下载原件'
 }
+
 watch(
   () => props.blob,
   async (blob) => {
@@ -41,6 +55,7 @@ watch(
   },
   { immediate: true },
 )
+
 function rendered(host: HTMLElement): void {
   try {
     anchors.value = locateWordCharts(host, document.value?.charts ?? [])
@@ -48,14 +63,20 @@ function rendered(host: HTMLElement): void {
     failure.value = describeError(error)
   }
 }
+
 onBeforeUnmount(raced.cancel)
 </script>
+
 <template>
   <div class="report-document">
-    <p v-if="failure" role="alert">{{ failure }}</p>
+    <p v-if="failure" class="report-document__alert" role="alert">
+      {{ failure }}
+    </p>
     <DocumentPreviewDocx
       v-else-if="document"
       :blob="document.blob"
+      :fit-width="props.fitWidth"
+      :watermark-text="effectiveWatermark"
       @rendered="rendered"
     />
     <DtSpinner v-else-if="loading" />
@@ -65,10 +86,51 @@ onBeforeUnmount(raced.cancel)
       :to="anchor.target"
     >
       <ReportChart
+        v-if="anchor.chart.node"
         :node="anchor.chart.node"
         paper
+        show-title
         :style="{ height: '100%' }"
       />
+      <div
+        v-else
+        class="report-document__chart-fallback"
+        role="img"
+        aria-label="图表预览降级提示"
+      >
+        {{
+          anchor.chart.error || '该图表暂不支持在线预览，请下载 Word 原件查看'
+        }}
+      </div>
     </Teleport>
   </div>
 </template>
+
+<style scoped lang="scss">
+.report-document {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+}
+.report-document__alert {
+  margin: auto;
+  padding: 12px;
+  color: var(--state-danger);
+  font-size: 13px;
+}
+.report-document__chart-fallback {
+  display: flex;
+  height: 100%;
+  width: 100%;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-base);
+  color: var(--text-secondary);
+  font-size: 12px;
+  text-align: center;
+}
+</style>

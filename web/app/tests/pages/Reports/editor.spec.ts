@@ -137,7 +137,9 @@ describe('报告编辑器', () => {
       showSaveLabel: false,
       menus: ['base', 'insert', 'table', 'tools', 'page', 'view'],
     })
-    expect(umo.props('disableExtensions')).toEqual(['share', 'exportPDF'])
+    expect(umo.props('disableExtensions')).toEqual(
+      expect.arrayContaining(['share', 'export-pdf', 'diagrams', 'reset']),
+    )
     wrapper.unmount()
   })
 
@@ -217,7 +219,7 @@ describe('报告编辑器', () => {
     const updates = wrapper.emitted('update:page')
     expect(updates?.at(-1)?.[0]).toEqual({
       orientation: 'landscape',
-      size: 'custom',
+      size: 'A3',
       width_cm: 29.7,
       height_cm: 42,
       margins_cm: { top: 2, bottom: 2, left: 2.5, right: 2.5 },

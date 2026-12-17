@@ -146,7 +146,7 @@ describe('报告页面', () => {
       .find((button) => button.text() === '下一页')
       ?.trigger('click')
     await flushPromises()
-    expect(api.listReports).toHaveBeenLastCalledWith(2)
+    expect(api.listReports).toHaveBeenLastCalledWith(2, 20, undefined)
     wrapper.unmount()
   })
   it('创建模板后进入对应编辑页', async () => {
@@ -964,5 +964,46 @@ it('定时规则里补建模板后自动选中并保留规则草稿', async () =
   expect(wrapper.findAll('input').map((x) => x.element.value)).toEqual(
     expect.arrayContaining(['留存草稿', '16']),
   )
+  wrapper.unmount()
+})
+
+it('生成记录支持在线预览 Word 并在失败时弹窗提示、关闭时释放状态', async () => {
+  signIn(['report:view', 'report:render'])
+  vi.spyOn(api, 'listReportRenders').mockResolvedValue({
+    items: [job('succeeded')],
+    next: null,
+    has_more: false,
+  })
+  const preview = vi
+    .spyOn(api, 'previewReportFile')
+    .mockResolvedValueOnce(new Blob(['docx-bytes']))
+    .mockRejectedValueOnce(new BizError(41304, '预览文件丢失', 409, 'trace'))
+  const wrapper = mount(Renders, {
+    global: {
+      stubs: {
+        teleport: true,
+        ReportDocumentPreview: {
+          props: ['blob', 'fitWidth'],
+          template: '<div data-test="docx-preview">preview-ready</div>',
+        },
+      },
+    },
+  })
+  await flushPromises()
+  await wrapper.get('[aria-label="在线预览"]').trigger('click')
+  await flushPromises()
+  expect(preview).toHaveBeenCalledWith('j1', expect.any(AbortSignal))
+  expect(wrapper.find('[data-test="docx-preview"]').exists()).toBe(true)
+
+  await wrapper
+    .findAllComponents(DtButton)
+    .find((btn) => btn.text() === '关闭')
+    ?.trigger('click')
+  await flushPromises()
+  expect(wrapper.find('[data-test="docx-preview"]').exists()).toBe(false)
+
+  await wrapper.get('[aria-label="在线预览"]').trigger('click')
+  await flushPromises()
+  expect(wrapper.text()).toContain('预览文件丢失')
   wrapper.unmount()
 })

@@ -31,6 +31,7 @@ export interface NodeForm {
   order: string
   timeFormat: string
   summary: string
+  showTime: boolean
   window: string
   offset: number
   limit: string
@@ -90,6 +91,8 @@ export const PERIOD_OFFSETS = [
   { value: '-12', label: '去年同期（月报）' },
 ]
 
+export const WINDOW_PATTERN = /^\d+(?:m|h|d|w|mo|y)$/u
+
 const INLINE_KINDS = new Set<NodeKind>(['condText', 'metricRef'])
 const CHART_KINDS = new Set<NodeKind>(['line', 'bar', 'pie'])
 
@@ -108,6 +111,34 @@ export function isApiSource(source: string): boolean {
   return source.startsWith('api:')
 }
 
+/** @param source 来源取值，`collect:` 前缀为采集实时/归档 */
+export function isCollectSource(source: string): boolean {
+  return source.startsWith('collect:')
+}
+
+/** 采集与 API 来源的报告期偏移与窗口配置在数据来源本身，不在节点重复配置。 */
+export function hasOwnPeriodSource(source: string): boolean {
+  return isApiSource(source) || isCollectSource(source)
+}
+
+/** 移动表格列顺序。 */
+export function moveKey(
+  keys: readonly string[],
+  index: number,
+  delta: -1 | 1,
+): string[] {
+  const target = index + delta
+  if (index < 0 || index >= keys.length || target < 0 || target >= keys.length)
+    return [...keys]
+  const next = [...keys]
+  const current = next[index]
+  const swapped = next[target]
+  if (current === undefined || swapped === undefined) return [...keys]
+  next[index] = swapped
+  next[target] = current
+  return next
+}
+
 function text(
   attrs: Record<string, unknown>,
   key: string,
@@ -117,6 +148,15 @@ function text(
   return typeof value === 'string' || typeof value === 'number'
     ? String(value)
     : fallback
+}
+
+function precisionText(
+  attrs: Record<string, unknown>,
+  key: string,
+  fallback: string,
+): string {
+  if (key in attrs && attrs[key] === null) return ''
+  return text(attrs, key, fallback)
 }
 
 function integer(value: unknown, fallback: number): number {
@@ -183,7 +223,11 @@ export function formFromNode(
   return {
     kind,
     expression: text(attrs, 'expr'),
-    precision: text(attrs, kind === 'dsTable' ? 'decimals' : 'precision', '2'),
+    precision: precisionText(
+      attrs,
+      kind === 'dsTable' ? 'decimals' : 'precision',
+      '2',
+    ),
     unit: text(attrs, 'unit'),
     title: text(attrs, 'title'),
     source: text(attrs, 'table') || series[0]?.table || '',
@@ -199,6 +243,7 @@ export function formFromNode(
     order: text(attrs, 'order', 'asc'),
     timeFormat: text(attrs, 'time_format', 'auto'),
     summary: text(attrs, 'summary', 'none'),
+    showTime: attrs['is_time_shown'] !== false,
     window: text(attrs, 'window'),
     offset: isChart ? 0 : nodeOffset,
     limit: text(attrs, 'limit', '100'),
@@ -206,21 +251,37 @@ export function formFromNode(
 }
 
 function validInteger(value: string, min: number, max: number): boolean {
-  return /^\d+$/.test(value) && Number(value) >= min && Number(value) <= max
+  const trimmed = value.trim()
+  return (
+    /^\d+$/.test(trimmed) && Number(trimmed) >= min && Number(trimmed) <= max
+  )
+}
+
+function validOptionalPrecision(value: string): boolean {
+  const trimmed = value.trim()
+  return trimmed === '' || validInteger(trimmed, 0, 12)
 }
 
 function inlineError(form: NodeForm): string {
   if (!form.expression.trim()) return '请填写表达式或点选下方指标'
-  return validInteger(form.precision, 0, 12) ? '' : '小数位数应为 0–12'
+  if (form.kind === 'condText') return ''
+  return validOptionalPrecision(form.precision)
+    ? ''
+    : '小数位数应为 0–12（留空则保留原精度）'
 }
 
 function tableError(form: NodeForm): string {
   if (!form.source || !form.keys.length) return '请选择数据来源和要显示的列'
-  return validInteger(form.precision, 0, 12) ? '' : '小数位数应为 0–12'
+  if (!validInteger(form.precision, 0, 12)) return '小数位数应为 0–12'
+  const win = form.window.trim()
+  if (!hasOwnPeriodSource(form.source) && win && !WINDOW_PATTERN.test(win))
+    return '取数窗口格式须如 24h、7d、12mo、1y'
+  return ''
 }
 
 function chartError(form: NodeForm): string {
   const sources = new Set(form.series.map((row) => row.table))
+  const win = form.window.trim()
   const rules: [boolean, string][] = [
     [
       !form.series.length || form.series.some((row) => !row.key || !row.table),
@@ -230,10 +291,22 @@ function chartError(form: NodeForm): string {
       form.kind === 'pie' && form.xAxis === 'time',
       '饼图请选择按分类字段或按数据字段展示',
     ],
+    [
+      form.kind === 'pie' &&
+        form.xAxis === 'category' &&
+        form.series.length > 1,
+      '按分类展示的饼图仅支持 1 条数值序列',
+    ],
     [form.xAxis === 'category' && !form.categoryKey, '请选择横轴的分类字段'],
     [
       form.xAxis === 'category' && sources.size > 1,
       '按分类展示时所有序列必须来自同一个数据来源',
+    ],
+    [
+      !hasOwnPeriodSource(form.source) &&
+        win !== '' &&
+        !WINDOW_PATTERN.test(win),
+      '取数窗口格式须如 24h、7d、12mo、1y',
     ],
   ]
   return rules.find(([failed]) => failed)?.[1] ?? ''
@@ -249,17 +322,22 @@ export function formError(form: NodeForm): string {
   return form.kind === 'dsTable' ? tableError(form) : chartError(form)
 }
 
-function displayAttrs(form: NodeForm): Record<string, unknown> {
-  const api = isApiSource(form.source)
+function displayAttrs(
+  form: NodeForm,
+  kept: Record<string, unknown>,
+): Record<string, unknown> {
+  const ownPeriod = hasOwnPeriodSource(form.source)
+  const keptAnchor = kept['anchor']
+  const anchor = keptAnchor === 'latest' ? 'latest' : 'period'
   return {
     title: form.title.trim(),
     bucket: form.bucket,
     agg: form.agg,
     order: form.order,
     time_format: form.timeFormat,
-    limit: Number(form.limit),
-    window: api ? null : form.window.trim() || null,
-    anchor: 'period',
+    limit: Number(form.limit.trim()),
+    window: ownPeriod ? null : form.window.trim() || null,
+    anchor,
   }
 }
 
@@ -274,12 +352,21 @@ export function nodeFromForm(
 ): ReportDocument {
   const kept = previous?.attrs ?? {}
   if (isInlineKind(form.kind)) {
+    const trimmedPrecision = form.precision.trim()
+    const precision =
+      form.kind === 'condText'
+        ? typeof kept['precision'] === 'number'
+          ? kept['precision']
+          : 2
+        : trimmedPrecision === ''
+          ? null
+          : Number(trimmedPrecision)
     return {
       type: form.kind,
       attrs: {
         ...kept,
         expr: form.expression,
-        precision: Number(form.precision),
+        precision,
         unit: form.kind === 'metricRef' ? form.unit : '',
       },
     }
@@ -289,12 +376,13 @@ export function nodeFromForm(
       type: 'dsTable',
       attrs: {
         ...kept,
-        ...displayAttrs(form),
+        ...displayAttrs(form, kept),
         table: form.source,
-        offset: isApiSource(form.source) ? 0 : form.offset,
+        offset: hasOwnPeriodSource(form.source) ? 0 : form.offset,
         keys: form.keys,
         summary: form.summary,
-        decimals: Number(form.precision),
+        is_time_shown: form.showTime,
+        decimals: Number(form.precision.trim()),
       },
     }
   }
@@ -302,7 +390,7 @@ export function nodeFromForm(
     type: 'dsChart',
     attrs: {
       ...kept,
-      ...displayAttrs(form),
+      ...displayAttrs(form, kept),
       kind: form.kind,
       offset: 0,
       x_axis: form.xAxis,
@@ -312,7 +400,7 @@ export function nodeFromForm(
         table: row.table,
         key: row.key,
         name: row.name.trim(),
-        offset: isApiSource(row.table) ? 0 : row.offset,
+        offset: hasOwnPeriodSource(row.table) ? 0 : row.offset,
       })),
     },
   }

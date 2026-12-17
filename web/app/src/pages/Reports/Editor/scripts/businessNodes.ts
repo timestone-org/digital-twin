@@ -1,5 +1,8 @@
 /** @fileoverview 四类原子业务节点；DOM 文本不拼接 HTML。 */
-import { createBusinessNodeView } from './businessNodeView'
+import {
+  createBusinessNodeView,
+  type BusinessNodeContext,
+} from './businessNodeView'
 import { Node, mergeAttributes } from '@tiptap/core'
 import type { Attributes } from '@tiptap/core'
 import type { PreviewStore } from './documentPreview'
@@ -7,9 +10,13 @@ import type { PreviewStore } from './documentPreview'
 /**
  * 四类业务节点扩展。
  * @param store 正文试算结果；缺省时节点只显示占位
+ * @param context 页面与数据源元信息，用于高保真表格/图表占位骨架
  */
-export function createBusinessExtensions(store: PreviewStore | null = null) {
-  const view = createBusinessNodeView(store)
+export function createBusinessExtensions(
+  store: PreviewStore | null = null,
+  context: BusinessNodeContext | null = null,
+) {
+  const view = createBusinessNodeView(store, context)
   return ['metricRef', 'condText', 'dsChart', 'dsTable'].map((kind) =>
     businessNode(kind, view),
   )
@@ -21,17 +28,21 @@ function businessNode(
   kind: string,
   view: ReturnType<typeof createBusinessNodeView>,
 ) {
+  const isInline = kind === 'metricRef' || kind === 'condText'
   return Node.create({
     name: kind,
-    group: kind === 'metricRef' || kind === 'condText' ? 'inline' : 'block',
-    inline: kind === 'metricRef' || kind === 'condText',
+    group: isInline ? 'inline' : 'block',
+    inline: isInline,
     atom: true,
     addAttributes: defaultAttributes,
     addNodeView() {
       return view
     },
     parseHTML() {
-      return [{ tag: `span[data-report-node="${kind}"]` }]
+      return [
+        { tag: `div[data-report-node="${kind}"]` },
+        { tag: `span[data-report-node="${kind}"]` },
+      ]
     },
     renderHTML({ node, HTMLAttributes }) {
       const labels: Record<string, string> = {
@@ -40,16 +51,20 @@ function businessNode(
         dsChart: '数据图表',
         dsTable: '数据表格',
       }
+      const title: unknown = node.attrs['title']
       const expression: unknown = node.attrs['expr']
       const label =
-        typeof expression === 'string' && expression
-          ? expression
-          : (labels[kind] ?? kind)
+        (typeof title === 'string' && title) ||
+        (typeof expression === 'string' && expression) ||
+        labels[kind] ||
+        kind
       return [
-        'span',
+        isInline ? 'span' : 'div',
         mergeAttributes(HTMLAttributes, {
           'data-report-node': kind,
-          class: 'report-data-node',
+          class: isInline
+            ? 'report-data-node'
+            : 'report-data-node report-data-block',
         }),
         label,
       ]
@@ -59,6 +74,7 @@ function businessNode(
 
 function defaultAttributes(): Attributes {
   const defaults: Record<string, { default: unknown }> = {
+    node_id: { default: '' },
     expr: { default: '' },
     precision: { default: 2 },
     unit: { default: '' },
@@ -72,13 +88,14 @@ function defaultAttributes(): Attributes {
     kind: { default: 'line' },
     x_axis: { default: 'time' },
     category_key: { default: '' },
-    limit: { default: 1000 },
+    limit: { default: 100 },
     bucket: { default: 'none' },
     agg: { default: 'avg' },
     order: { default: 'asc' },
     decimals: { default: 2 },
     time_format: { default: 'auto' },
     summary: { default: 'none' },
+    is_time_shown: { default: true },
     render: { default: 'native' },
   }
   return Object.fromEntries(

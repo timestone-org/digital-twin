@@ -4,8 +4,9 @@ import json
 import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
+from typing import cast
 from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
@@ -19,6 +20,7 @@ from platform_server.apps.report.schemas.api_source import (
     ReportApiColumn,
     ReportApiConnection,
     ReportApiSource,
+    TimeWindowMode,
 )
 from platform_server.apps.report.schemas.api_variable import (
     VARIABLE,
@@ -47,13 +49,32 @@ MAX_NUMBER_DIGITS = 100
 MAX_NUMBER_EXPONENT = 100
 MAX_TEXT_CHARACTERS = 10_000
 MAX_MAPPED_BYTES = 2_000_000
-_STAMP = re.compile(
+_STAMP_STRICT = re.compile(
     r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})"
 )
+_STAMP_TZ_RELAXED = re.compile(
+    r"\d{4}-\d{2}-\d{2}[Tt ]\d{2}:\d{2}:\d{2}"
+    r"(?:\.\d+)?(?:[Zz]|[+-]\d{2}:?\d{2})"
+)
+_MILLIS_THRESHOLD = 1e11
+_LOCAL_FORMATS = (
+    "%Y-%m-%dT%H:%M:%S.%f",
+    "%Y-%m-%dT%H:%M:%S",
+    "%Y-%m-%d %H:%M:%S.%f",
+    "%Y-%m-%d %H:%M:%S",
+    "%Y-%m-%d %H:%M",
+    "%Y-%m-%d",
+    "%Y/%m/%d %H:%M:%S",
+    "%Y/%m/%d",
+    "%Y-%m",
+)
+_MISSING = object()
 
 
-def _pointer(document: ApiJson, pointer: str) -> ApiJson:
-    value = document
+def _pointer(
+    document: ApiJson, pointer: str, *, allow_missing: bool = False
+) -> ApiJson | object:
+    value: ApiJson = document
     for raw in pointer.split("/")[1:] if pointer else ():
         key = raw.replace("~1", "/").replace("~0", "~")
         if isinstance(value, dict) and key in value:
@@ -61,9 +82,13 @@ def _pointer(document: ApiJson, pointer: str) -> ApiJson:
         elif isinstance(value, list) and re.fullmatch(r"0|[1-9]\d*", key):
             index = int(key)
             if index >= len(value):
+                if allow_missing:
+                    return _MISSING
                 raise ReportInvalid("API 响应缺少已配置的字段，请检查字段映射")
             value = value[index]
         else:
+            if allow_missing:
+                return _MISSING
             raise ReportInvalid("API 响应缺少已配置的字段，请检查字段映射")
     return value
 
@@ -82,12 +107,13 @@ def _unwrapped(document: ApiJson) -> ApiJson:
         return document
 
 
-def _json(payload: bytes) -> ApiJson:
+def parse_api_json(payload: bytes) -> ApiJson:
+    """解析并校验有界深度的 JSON 响应。Args: payload。"""
     try:
         document = _unwrapped(_parse(payload))
     except (ValueError, RecursionError, InvalidOperation):
         raise ReportInvalid("API 响应不是合法 JSON") from None
-    pending = [(document, 0)]
+    pending: list[tuple[ApiJson, int]] = [(document, 0)]
     while pending:
         value, depth = pending.pop()
         if depth > MAX_JSON_DEPTH:
@@ -101,13 +127,21 @@ def _json(payload: bytes) -> ApiJson:
     return document
 
 
-def _number(value: ApiJson) -> Decimal:
+def _number(value: object, *, is_tolerant: bool = False) -> Decimal | None:
     if isinstance(value, bool) or not isinstance(value, (str, int, Decimal)):
         raise ReportInvalid("API 数字字段类型不匹配")
-    if isinstance(value, str) and len(value) > MAX_NUMBER_CHARACTERS:
-        raise ReportInvalid("API 数字字段超过精度或范围上限")
+    cleaned: str | int | Decimal = value
+    if isinstance(value, str):
+        if len(value) > MAX_NUMBER_CHARACTERS:
+            raise ReportInvalid("API 数字字段超过精度或范围上限")
+        text = value.strip()
+        if is_tolerant and not text:
+            return None
+        if is_tolerant and "," in text:
+            text = text.replace(",", "")
+        cleaned = text
     try:
-        number = Decimal(value)
+        number = Decimal(cleaned)
     except InvalidOperation:
         raise ReportInvalid("API 数字字段不是有效数值") from None
     if not number.is_finite():
@@ -120,18 +154,51 @@ def _number(value: ApiJson) -> Decimal:
     return number
 
 
-def _column_value(row: ApiJson, column: ReportApiColumn) -> object:
-    value = _pointer(row, column.pointer)
-    if value is None:
+def _boolean(value: object, *, is_tolerant: bool = False) -> bool:
+    if isinstance(value, bool):
+        return value
+    if is_tolerant:
+        if isinstance(value, (int, Decimal)) and value in (0, 1):
+            return bool(value)
+        if isinstance(value, str):
+            lowered = value.strip().casefold()
+            if lowered in ("true", "1", "yes"):
+                return True
+            if lowered in ("false", "0", "no"):
+                return False
+    raise ReportInvalid("API 布尔字段类型不匹配")
+
+
+def _column_value(
+    row: ApiJson, column: ReportApiColumn, *, is_tolerant: bool
+) -> object:
+    value = _pointer(row, column.pointer, allow_missing=is_tolerant)
+    if value is _MISSING or value is None:
         return None
     if column.data_type == "number":
-        return _number(value)
-    expected = str if column.data_type == "text" else bool
-    if not isinstance(value, expected):
+        return _number(value, is_tolerant=is_tolerant)
+    if column.data_type == "boolean":
+        try:
+            return _boolean(value, is_tolerant=is_tolerant)
+        except ReportInvalid:
+            raise ReportInvalid(
+                f"API 字段「{column.name}」类型不匹配"
+            ) from None
+    if isinstance(value, str):
+        text = value
+    elif is_tolerant and isinstance(value, (int, Decimal, bool)):
+        text = (
+            ("true" if value else "false")
+            if isinstance(value, bool)
+            else (
+                format(value, "f") if isinstance(value, Decimal) else str(value)
+            )
+        )
+    else:
         raise ReportInvalid(f"API 字段「{column.name}」类型不匹配")
-    if isinstance(value, str) and len(value) > MAX_TEXT_CHARACTERS:
+    if len(text) > MAX_TEXT_CHARACTERS:
         raise ReportInvalid("API 文本字段超过 10000 字符上限")
-    return value
+    return text
 
 
 @dataclass
@@ -160,18 +227,70 @@ def _mapped_values(
     row: ApiJson, source: ReportApiSource, budget: _MappingBudget
 ) -> dict[str, object]:
     values: dict[str, object] = {}
+    is_tolerant = source.allow_missing_fields
     for column in source.columns:
-        value = _column_value(row, column)
+        value = _column_value(row, column, is_tolerant=is_tolerant)
         budget.include(column.key, value)
         values[column.key] = value
     return values
 
 
-def _stamp(row: ApiJson, pointer: str | None, fallback: datetime) -> datetime:
+def _parse_unix_stamp(raw: int | Decimal) -> datetime:
+    numeric = float(raw)
+    if numeric > _MILLIS_THRESHOLD:
+        numeric /= 1000.0
+    try:
+        return datetime.fromtimestamp(numeric, tz=UTC)
+    except (ValueError, OSError, OverflowError):
+        raise ReportInvalid("API 时间字段不是有效时间") from None
+
+
+def _parse_flexible_stamp(raw: object, zone: ZoneInfo) -> datetime:
+    if isinstance(raw, (int, Decimal)) and not isinstance(raw, bool):
+        return _parse_unix_stamp(raw)
+    if not isinstance(raw, str):
+        raise ReportInvalid("API 时间字段不是有效时间")
+    text = raw.strip()
+    if re.fullmatch(r"\d{10}(?:\d{3})?", text):
+        return _parse_unix_stamp(int(text))
+    if _STAMP_TZ_RELAXED.fullmatch(text):
+        normalized = text.replace("z", "+00:00").replace("Z", "+00:00")
+        try:
+            return datetime.fromisoformat(normalized).astimezone(UTC)
+        except ValueError:
+            raise ReportInvalid("API 时间字段不是有效时间") from None
+    for fmt in _LOCAL_FORMATS:
+        try:
+            parsed = datetime.strptime(text, fmt).replace(tzinfo=zone)
+            return parsed.astimezone(UTC)
+        except ValueError:
+            continue
+    raise ReportInvalid("API 时间字段不是有效时间")
+
+
+def _stamp(
+    row: ApiJson,
+    pointer: str | None,
+    fallback: datetime,
+    *,
+    mode: TimeWindowMode,
+    zone: ZoneInfo,
+    allow_missing: bool,
+) -> datetime:
     if pointer is None:
         return fallback
-    raw = _pointer(row, pointer)
-    if not isinstance(raw, str) or not _STAMP.fullmatch(raw):
+    raw = _pointer(row, pointer, allow_missing=allow_missing)
+    if (
+        raw is _MISSING
+        or raw is None
+        or (isinstance(raw, str) and not raw.strip())
+    ):
+        if mode != "strict" or allow_missing:
+            return fallback
+        raise ReportInvalid("API 时间字段须为带时区的 RFC3339 时间")
+    if mode != "strict":
+        return _parse_flexible_stamp(raw, zone)
+    if not isinstance(raw, str) or not _STAMP_STRICT.fullmatch(raw):
         raise ReportInvalid("API 时间字段须为带时区的 RFC3339 时间")
     try:
         return datetime.fromisoformat(raw.replace("Z", "+00:00")).astimezone(
@@ -182,31 +301,46 @@ def _stamp(row: ApiJson, pointer: str | None, fallback: datetime) -> datetime:
 
 
 def _mapped(
-    payload: bytes, source: ReportApiSource, since: datetime, until: datetime
+    payload: bytes,
+    source: ReportApiSource,
+    since: datetime,
+    until: datetime,
+    zone: ZoneInfo,
 ) -> SourceData:
-    selected = _pointer(_json(payload), source.rows_pointer)
-    if not isinstance(selected, (dict, list)):
+    selected = _pointer(parse_api_json(payload), source.rows_pointer)
+    if isinstance(selected, list) and source.row_shape == "auto":
+        rows = cast(list[ApiJson], selected)
+    elif isinstance(selected, (dict, list)):
+        rows = [cast(ApiJson, selected)]
+    else:
         raise ReportInvalid("API 记录路径必须指向对象或数组")
-    rows = (
-        selected
-        if isinstance(selected, list) and source.row_shape == "auto"
-        else [selected]
-    )
     if len(rows) > MAX_ROWS:
         raise ReportInvalid("API 响应超过 1000 行，请缩小查询范围")
     budget = _MappingBudget()
-    output = tuple(
+    built = [
         EffectiveRow(
-            ts=_stamp(row, source.time_pointer, since),
+            ts=_stamp(
+                row,
+                source.time_pointer,
+                since,
+                mode=source.time_window_mode,
+                zone=zone,
+                allow_missing=source.allow_missing_fields,
+            ),
             source=f"api:{source.code}",
             values=_mapped_values(row, source, budget),
         )
         for row in rows
-    )
-    if any(not since <= row.ts < until for row in output):
-        raise ReportInvalid("API 返回时间超出所选报告期，请检查时间参数映射")
+    ]
+    if source.time_window_mode == "strict":
+        if any(not since <= row.ts < until for row in built):
+            raise ReportInvalid(
+                "API 返回时间超出所选报告期，请检查时间参数映射"
+            )
+    elif source.time_window_mode == "filter":
+        built = [row for row in built if since <= row.ts < until]
     return SourceData(
-        rows=tuple(sorted(output, key=lambda row: row.ts)),
+        rows=tuple(sorted(built, key=lambda row: row.ts)),
         columns=tuple(
             ColumnSpec(
                 key=column.key,
@@ -275,14 +409,22 @@ class _Period:
     timezone: str
 
 
-def _request(
-    source: ReportApiSource, connection: ReportApiConnection, period: _Period
+def build_api_request(
+    source: ReportApiSource,
+    connection: ReportApiConnection,
+    period: str,
+    granularity: Granularity,
+    timezone: str,
 ) -> tuple[ApiRequest, datetime, datetime]:
-    zone = ZoneInfo(period.timezone)
+    """展开报告期变量并构造单次 API 请求。
+
+    Args: source, connection, period, granularity, timezone。
+    """
+    zone = ZoneInfo(timezone)
     try:
         since, until = resolve_window(
-            period.period,
-            period.granularity,
+            period,
+            granularity,
             zone,
             WindowOptions(offset=source.offset),
         )
@@ -291,12 +433,15 @@ def _request(
             "API 报告期格式与模板周期不匹配，请检查报告期"
         ) from None
     local_start = since.astimezone(zone)
+    local_end_day = (until.astimezone(zone) - timedelta(days=1)).date()
     variables = _Variables(
         values={
-            "period": format_period(local_start, period.granularity),
+            "period": format_period(local_start, granularity),
             "start": format_rfc3339(since),
             "end": format_rfc3339(until),
-            "timezone": period.timezone,
+            "start_date": local_start.date().isoformat(),
+            "end_date": local_end_day.isoformat(),
+            "timezone": timezone,
         },
         base=local_start.date(),
     )
@@ -349,6 +494,7 @@ class ApiSourceReader:
 
         Args: sources, period, granularity, timezone。
         """
+        zone = ZoneInfo(timezone)
         wanted: list[tuple[ApiRequest, datetime, datetime]] = []
         for source in sources:
             connection = self._connections.get(source.connection)
@@ -357,8 +503,8 @@ class ApiSourceReader:
                     f"API 连接「{source.connection}」未配置，请联系管理员"
                 )
             wanted.append(
-                _request(
-                    source, connection, _Period(period, granularity, timezone)
+                build_api_request(
+                    source, connection, period, granularity, timezone
                 )
             )
         payloads = await fetch_requests(
@@ -370,7 +516,7 @@ class ApiSourceReader:
         ):
             try:
                 found[f"api:{request.source.code}"] = _mapped(
-                    payload, request.source, since, until
+                    payload, request.source, since, until, zone
                 )
             except ReportInvalid as error:
                 raise ReportInvalid(

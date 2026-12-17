@@ -4,8 +4,11 @@ import asyncio
 import hashlib
 import json
 import uuid
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from typing import Literal, cast
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -18,6 +21,7 @@ from lib.stream import StreamLike
 from lib.web import CursorPage, CursorParams, decode_cursor, encode_cursor
 from platform_server.apps.report.catalog import REPORT_MANAGE, REPORT_RENDER
 from platform_server.apps.report.crud import renders
+from platform_server.apps.report.crud import templates as template_crud
 from platform_server.apps.report.errors import (
     ReportConflict,
     ReportInvalid,
@@ -26,8 +30,10 @@ from platform_server.apps.report.errors import (
     ReportUnavailable,
 )
 from platform_server.apps.report.models import ReportRender
+from platform_server.apps.report.schemas.common import Granularity
 from platform_server.apps.report.schemas.jobs import (
     ImportResultOut,
+    LatestRenderOut,
     RenderCreateIn,
     RenderDetailOut,
     RenderOut,
@@ -43,7 +49,11 @@ from platform_server.apps.report.services.dispatch import (
     initial_payload,
     message_fields,
 )
-from platform_server.apps.report.services.period import parse_period
+from platform_server.apps.report.services.period import (
+    WindowOptions,
+    parse_period,
+    resolve_window,
+)
 from platform_server.apps.report.services.template_service import (
     record_audit,
     require_template,
@@ -292,7 +302,7 @@ class RenderFile:
 async def download(
     session: AsyncSession, render_id: uuid.UUID, store: ObjectStore, actor: str
 ) -> RenderFile:
-    """事务外下载。Args: session, render_id, store, actor。"""
+    """事务外下载并写下载审计。Args: session, render_id, store, actor。"""
     row = await require_render(session, render_id)
     if row.status != "succeeded" or row.kind != "render" or not row.object_key:
         raise ReportUnavailable("报告尚未生成成功")
@@ -302,6 +312,109 @@ async def download(
     await session.commit()
     return RenderFile(
         payload=await store.get_bytes(object_key), filename=filename
+    )
+
+
+async def preview_file(
+    session: AsyncSession, render_id: uuid.UUID, store: ObjectStore
+) -> RenderFile:
+    """只读在线预览原件，不写下载审计日志。Args: session, render_id, store。"""
+    row = await require_render(session, render_id)
+    if row.status != "succeeded" or row.kind != "render" or not row.object_key:
+        raise ReportUnavailable("报告尚未生成成功")
+    object_key = row.object_key
+    filename = _filename_of(row)
+    await session.commit()
+    return RenderFile(
+        payload=await store.get_bytes(object_key), filename=filename
+    )
+
+
+def _period_sort_key(row: ReportRender) -> tuple[datetime, datetime, str]:
+    fallback = row.finished_at or row.created_at
+    try:
+        zone = ZoneInfo(row.timezone)
+        gran: Granularity = (
+            row.granularity
+            if row.granularity in ("day", "month", "quarter", "year")
+            else "month"
+        )
+        _, until = resolve_window(row.period, gran, zone, WindowOptions())
+    except (ValueError, ZoneInfoNotFoundError):
+        until = fallback
+    return (until, fallback, str(row.id))
+
+
+def _extract_watermark(snapshot: dict[str, object]) -> str | None:
+    page = snapshot.get("page_json")
+    if not isinstance(page, Mapping):
+        return None
+    watermark = cast(Mapping[str, object], page).get("watermark")
+    if not isinstance(watermark, Mapping):
+        return None
+    text = cast(Mapping[str, object], watermark).get("text")
+    return text.strip() if isinstance(text, str) and text.strip() else None
+
+
+async def latest_render(
+    session: AsyncSession,
+    *,
+    template_code: str | None = None,
+    template_id: uuid.UUID | None = None,
+    order_by: Literal["period", "created_at"] = "period",
+) -> LatestRenderOut:
+    """查询最新已成功生成的报告摘要（默认按报告期降序，避免补出历史期倒退）。
+
+    Args: session, template_code, template_id, order_by。
+    """
+    resolved_id = template_id
+    resolved_code: str | None = None
+    resolved_name: str | None = None
+    if template_code and template_code.strip():
+        template = await template_crud.get_by_code(
+            session, template_code.strip()
+        )
+        if template is None:
+            raise ReportNotFound(f"未找到报告模板：{template_code.strip()}")
+        resolved_id = template.id
+        resolved_code = template.code
+        resolved_name = template.name
+    elif template_id is not None:
+        template = await template_crud.get(session, template_id)
+        if template is None:
+            raise ReportNotFound("报告模板不存在")
+        resolved_code = template.code
+        resolved_name = template.name
+
+    candidates = await renders.recent_succeeded(session, resolved_id, limit=50)
+    if not candidates:
+        return LatestRenderOut(
+            render=None,
+            template_id=resolved_id,
+            template_code=resolved_code,
+            template_name=resolved_name,
+        )
+    chosen = (
+        max(candidates, key=_period_sort_key)
+        if order_by == "period"
+        else candidates[0]
+    )
+    if resolved_name is None and chosen.template_id is not None:
+        owner = await template_crud.get(session, chosen.template_id)
+        if owner is not None:
+            resolved_id = owner.id
+            resolved_code = owner.code
+            resolved_name = owner.name
+    if resolved_name is None:
+        snap_name = chosen.snapshot_json.get("name")
+        if isinstance(snap_name, str) and snap_name.strip():
+            resolved_name = snap_name.strip()
+    return LatestRenderOut(
+        render=output(chosen),
+        template_id=resolved_id or chosen.template_id,
+        template_code=resolved_code,
+        template_name=resolved_name,
+        watermark_text=_extract_watermark(chosen.snapshot_json),
     )
 
 

@@ -36,11 +36,15 @@ async def page(
     template_id: uuid.UUID | None,
     anchor: tuple[datetime, uuid.UUID] | None,
     limit: int,
+    *,
+    kind: str | None = "render",
 ) -> list[ReportRender]:
     # ⚠ 列表只出状态字段：快照与试算结果（含 API 快照）可达数 MB，不取
     query = select(ReportRender).options(
         defer(ReportRender.snapshot_json), defer(ReportRender.result_json)
     )
+    if kind is not None:
+        query = query.where(ReportRender.kind == kind)
     if template_id is not None:
         query = query.where(ReportRender.template_id == template_id)
     if anchor is not None:
@@ -59,6 +63,37 @@ async def page(
             query.order_by(
                 ReportRender.created_at.desc(), ReportRender.id.desc()
             ).limit(limit + 1)
+        )
+    )
+
+
+async def recent_succeeded(
+    session: AsyncSession,
+    template_id: uuid.UUID | None,
+    limit: int = 50,
+) -> list[ReportRender]:
+    """查询最近已成功生成的报告（忽略 import 与大体积 result_json）。
+
+    Args: session, template_id, limit。
+    """
+    query = (
+        select(ReportRender)
+        .options(defer(ReportRender.result_json))
+        .where(
+            ReportRender.kind == "render",
+            ReportRender.status == "succeeded",
+            ReportRender.object_key.is_not(None),
+        )
+    )
+    if template_id is not None:
+        query = query.where(ReportRender.template_id == template_id)
+    return list(
+        await session.scalars(
+            query.order_by(
+                ReportRender.finished_at.desc().nulls_last(),
+                ReportRender.created_at.desc(),
+                ReportRender.id.desc(),
+            ).limit(limit)
         )
     )
 

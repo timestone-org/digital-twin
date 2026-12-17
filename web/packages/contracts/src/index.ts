@@ -690,6 +690,12 @@ export type {
   ReportSchedule,
   ReportScheduleCreate,
   ReportScheduleUpdate,
+  ReportApiConnectionItem,
+  ReportApiConnectionCreate,
+  ReportApiConnectionUpdate,
+  ReportApiProbe,
+  ReportLatestRender,
+  ReportAssetUpload,
 } from './report'
 
 export type { PointMatchOut, PointMatchesOut } from './collectSearch'

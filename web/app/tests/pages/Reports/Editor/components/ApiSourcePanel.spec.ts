@@ -162,7 +162,7 @@ it('映射字段和报告期参数可修改，连接错误能原位重试', asyn
   expect(wrapper.text()).toContain('请求失败，请重试')
   await wrapper
     .findAllComponents(DtButton)
-    .find((button) => button.text() === '刷新连接目录')
+    .find((button) => button.text() === '刷新目录')
     ?.trigger('click')
   await flushPromises()
   fillInputs(sourceInputs(wrapper), {
@@ -292,6 +292,7 @@ it('列表来源一键生成指标，没有新指标时给出提示', async () =
           table: 'api:energy',
           key: 'value',
           mode: 'latest',
+          offset: 0,
         },
       ],
     ],
@@ -303,8 +304,8 @@ it('列表来源一键生成指标，没有新指标时给出提示', async () =
   expect(wrapper.text()).toContain('字段都已有指标')
   expect(wrapper.emitted('create-metrics')).toHaveLength(1)
 })
-it('普通来源不提供生成指标入口', () => {
-  expect(button(setup(), '生成指标')).toBeUndefined()
+it('行对象与列表来源均支持一键生成指标', () => {
+  expect(button(setup(), '生成指标')).toBeDefined()
 })
 it('⚠ 报告期偏移能逐字敲出负数，应用后存成整数', async () => {
   const wrapper = setup()
@@ -348,5 +349,63 @@ it('报告期偏移不是整数时拦下并说清范围', async () => {
     ?.trigger('click')
   expect(wrapper.emitted('update:modelValue')).toBeUndefined()
   expect(wrapper.text()).toContain('-120 到 120 的整数')
+  wrapper.unmount()
+})
+
+it('一键测试接口可自动填充路径、时间与推荐字段，并支持错误提示与打开连接管理', async () => {
+  const probe = vi.spyOn(api, 'probeReportApiSource').mockResolvedValueOnce({
+    http_status: 200,
+    duration_ms: 42,
+    detected_rows_pointer: '/data/records',
+    detected_row_shape: 'auto',
+    row_count: 12,
+    suggested_time_pointer: '/ts',
+    suggested_columns: [
+      { key: 'kwh', name: '电量', pointer: '/kwh', data_type: 'number' },
+      { key: 'shop', name: '车间', pointer: '/shop', data_type: 'text' },
+    ],
+    sample_rows: [{ ts: '2026-08-01', kwh: '12.5', shop: 'A' }],
+    sample_json_preview: '{"data":{"records":[]}}',
+  })
+  vi.spyOn(api, 'listReportApiConnections').mockResolvedValue([])
+  const wrapper = setup([source], true)
+  await button(wrapper, '配置')?.trigger('click')
+  await flushPromises()
+  await button(wrapper, '测试接口并自动识别字段')?.trigger('click')
+  await flushPromises()
+  expect(probe).toHaveBeenCalledWith(
+    expect.objectContaining({ connection: 'ems', path: '/monthly' }),
+    expect.any(AbortSignal),
+  )
+  expect(wrapper.text()).toContain('HTTP 200')
+  expect(wrapper.text()).toContain('12 行')
+  expect(wrapper.text()).toContain('/data/records')
+
+  wrapper
+    .findAllComponents(DtSelect)
+    .find((item) => item.props('label') === '时间窗口处理')
+    ?.vm.$emit('update:modelValue', 'strict')
+  await button(wrapper, '应用数据源')?.trigger('click')
+  expect(wrapper.emitted('update:modelValue')?.[0]?.[0]).toEqual([
+    expect.objectContaining({
+      rows_pointer: '/data/records',
+      time_pointer: '/ts',
+      time_window_mode: 'strict',
+      columns: expect.arrayContaining([
+        expect.objectContaining({ key: 'kwh', pointer: '/kwh' }),
+      ]),
+    }),
+  ])
+
+  probe.mockRejectedValueOnce(new Error('目标接口不可达'))
+  await button(wrapper, '配置')?.trigger('click')
+  await flushPromises()
+  await button(wrapper, '测试接口并自动识别字段')?.trigger('click')
+  await flushPromises()
+  expect(wrapper.text()).toContain('请求失败')
+
+  await button(wrapper, '管理 HTTP 连接')?.trigger('click')
+  await flushPromises()
+  expect(api.listReportApiConnections).toHaveBeenCalled()
   wrapper.unmount()
 })

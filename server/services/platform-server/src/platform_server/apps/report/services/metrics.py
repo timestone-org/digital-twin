@@ -34,6 +34,16 @@ MAX_TOTAL_ROWS = 50_000
 MAX_OUTPUT_VALUES = 50_000
 
 
+def _prefetched_source(
+    context: "PreviewContext", table: str
+) -> SourceData | None:
+    if table.startswith("api:"):
+        return context.api_data.get(table)
+    if table.startswith("collect:"):
+        return context.collect_data.get(table)
+    return None
+
+
 @dataclass
 class PreviewContext:
     """一次试算内的缓存，不跨请求保存台账数据。"""
@@ -51,56 +61,91 @@ class PreviewContext:
     api_data: dict[str, SourceData] = field(
         default_factory=dict[str, SourceData]
     )
-    #: 试算时取数失败的来源 → 原因；引用它的指标与节点按这句报错
+    #: 试算时取数失败的 API 来源 → 原因；引用它的指标与节点按这句报错
     api_errors: dict[str, str] = field(default_factory=dict[str, str])
+    collect_data: dict[str, SourceData] = field(
+        default_factory=dict[str, SourceData]
+    )
+    #: 试算时取数失败的采集来源 → 原因
+    collect_errors: dict[str, str] = field(default_factory=dict[str, str])
+
+    def _consumed_rows(self) -> int:
+        dataset_rows = sum(
+            len(found.rows)
+            for key, found in self.windows.items()
+            if not key.table.startswith(("api:", "collect:"))
+        )
+        prefetched_rows = sum(
+            len(found.rows) for found in self.api_data.values()
+        )
+        prefetched_rows += sum(
+            len(found.rows) for found in self.collect_data.values()
+        )
+        return dataset_rows + prefetched_rows
 
     async def read(
         self, session: AsyncSession, window: SourceWindow
     ) -> SourceData:
-        """相同窗口只读一次。Args: session, window。"""
-        if window not in self.windows:
-            remaining = MAX_TOTAL_ROWS - sum(
-                len(found.rows) for found in self.windows.values()
-            )
-            if remaining <= 0:
-                raise ValueError("本次报告取数总量已达到上限，请缩小时间窗")
-            bounded = replace(window, limit=min(window.limit, remaining))
-            if window.table in self.api_errors:
-                raise ValueError(self.api_errors[window.table])
-            if window.table.startswith("api:"):
-                found = self.api_data.get(window.table)
-                if found is None:
-                    raise ValueError(
-                        "第三方 API 数据尚未获取，请重新检查数据来源"
-                    )
-                self.windows[window] = replace(
-                    found,
-                    rows=found.rows[-bounded.limit :],
-                    is_truncated=(
-                        found.is_truncated or len(found.rows) > bounded.limit
-                    ),
+        """相同窗口只读一次；预取源不重复扣减行预算。Args: session, window。"""
+        if window in self.windows:
+            return self.windows[window]
+        if window.table in self.api_errors:
+            raise ValueError(self.api_errors[window.table])
+        if window.table in self.collect_errors:
+            raise ValueError(self.collect_errors[window.table])
+        if window.table.startswith(("api:", "collect:")):
+            found = _prefetched_source(self, window.table)
+            if found is None:
+                kind = (
+                    "第三方 API"
+                    if window.table.startswith("api:")
+                    else "采集点位"
                 )
-            else:
-                self.windows[window] = await read_window(session, bounded)
+                raise ValueError(f"{kind}数据尚未获取，请重新检查数据来源")
+            self.windows[window] = replace(
+                found,
+                rows=found.rows[-window.limit :],
+                is_truncated=(
+                    found.is_truncated or len(found.rows) > window.limit
+                ),
+            )
+            return self.windows[window]
+        remaining = MAX_TOTAL_ROWS - self._consumed_rows()
+        if remaining <= 0:
+            raise ValueError("本次报告取数总量已达到上限，请缩小时间窗")
+        bounded = replace(window, limit=min(window.limit, remaining))
+        self.windows[window] = await read_window(session, bounded)
         return self.windows[window]
 
 
 def _metric_offset(context: PreviewContext, metric: MetricDef) -> int:
-    """API 来源的偏移只应用一次。Args: context, metric。"""
+    """API 与采集来源的偏移只在来源上应用一次。Args: context, metric。"""
     table = metric.table or ""
-    if not table.startswith("api:"):
-        return metric.offset
-    source = next(
-        (
-            item
-            for item in context.template.api_sources
-            if table == f"api:{item.code}"
-        ),
-        None,
-    )
-    if source is None:
-        raise ValueError("引用了未定义的第三方 API 数据来源")
-    return source.offset
+    if table.startswith("api:"):
+        source = next(
+            (
+                item
+                for item in context.template.api_sources
+                if table == f"api:{item.code}"
+            ),
+            None,
+        )
+        if source is None:
+            raise ValueError("引用了未定义的第三方 API 数据来源")
+        return source.offset
+    if table.startswith("collect:"):
+        collect_source = next(
+            (
+                item
+                for item in context.template.collect_sources
+                if table == f"collect:{item.code}"
+            ),
+            None,
+        )
+        if collect_source is None:
+            raise ValueError("引用了未定义的采集数据来源")
+        return collect_source.offset
+    return metric.offset
 
 
 async def metric_window(
@@ -120,7 +165,7 @@ async def metric_window(
         zone,
         WindowOptions(offset=offset),
     )
-    if metric.anchor == "latest":
+    if metric.anchor == "latest" and not table.startswith(("api:", "collect:")):
         cache_key = (table, until)
         if cache_key not in context.latest:
             context.latest[cache_key] = await latest_stamp(
@@ -194,14 +239,14 @@ async def _resolve_source(
 ) -> MetricValue:
     window = await metric_window(session, context, metric)
     found = await context.read(session, window)
-    if metric.key not in {column.key for column in found.columns}:
+    column = next((col for col in found.columns if col.key == metric.key), None)
+    if column is None:
         raise ValueError("指标引用的数据字段不存在")
     values = [row.values.get(metric.key or "") for row in found.rows]
     mode = "last" if metric.mode in ("latest", "at_bucket") else metric.agg
+    if column.data_type != "number" and mode not in ("count", "first", "last"):
+        raise ValueError(f"非数字字段「{column.name}」不支持「{mode}」聚合")
     raw = aggregate(values, mode)
-    column = next(
-        column for column in found.columns if column.key == metric.key
-    )
     if column.data_type == "number" and raw is not None:
         raw = decimal_value(raw)
     result = wire_value(raw)

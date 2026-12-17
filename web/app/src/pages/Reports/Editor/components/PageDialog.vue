@@ -1,26 +1,47 @@
 <script setup lang="ts">
-/** @fileoverview Word 纸张、页边距与页眉页脚配置。 */
+/** @fileoverview Word 纸张、字体、页边距、页眉页脚占位符与水印完整配置。 */
 import { useFormDirty } from '@/composables/useFormDirty'
 import { computed, ref, watch } from 'vue'
-import { DtButton, DtInput, DtModal, DtSelect, DtCheckbox } from '@dt/ui'
+import {
+  DtButton,
+  DtCheckbox,
+  DtInput,
+  DtModal,
+  DtNotice,
+  DtSelect,
+} from '@dt/ui'
 import type { ReportPage } from '@dt/contracts'
 import {
+  FONT_FAMILY_OPTIONS,
   FONT_SIZE_RANGE,
+  HEADER_FOOTER_TOKENS,
   MARGIN_RANGE,
+  PAPER_HEIGHT_RANGE,
+  PAPER_WIDTH_RANGE,
+  WATERMARK_FONT_RANGE,
+  WATERMARK_ROTATION_RANGE,
   boundedError,
   boundedNumber,
+  marginsFitPaperError,
 } from '../scripts/pageForm'
+
 const props = defineProps<{ modelValue: boolean; page: ReportPage }>()
 const emit = defineEmits<{
   'update:modelValue': [value: boolean]
   save: [page: ReportPage]
 }>()
+
 const size = ref('A4')
-const orientation = ref('portrait')
+const orientation = ref<'portrait' | 'landscape'>('portrait')
+const widthCm = ref('21')
+const heightCm = ref('29.7')
+const fontFamily = ref('宋体')
+const fontSize = ref('12')
 const header = ref('')
 const footer = ref('')
 const watermark = ref('')
-const fontSize = ref('12')
+const watermarkFontSize = ref('48')
+const watermarkRotation = ref('-45')
 const toc = ref(false)
 const margins = ref({
   top: '2.54',
@@ -28,63 +49,133 @@ const margins = ref({
   left: '3.18',
   right: '3.18',
 })
+const layoutError = ref('')
+
 const dirty = useFormDirty(
-  [size, orientation, header, footer, watermark, fontSize, toc, margins],
+  [
+    size,
+    orientation,
+    widthCm,
+    heightCm,
+    fontFamily,
+    fontSize,
+    header,
+    footer,
+    watermark,
+    watermarkFontSize,
+    watermarkRotation,
+    toc,
+    margins,
+  ],
   () => props.modelValue,
 )
+
 /** 是否点过「应用」：点之前不提前亮红。 */
 const isSubmitted = ref(false)
 const PAPER_OPTIONS = [
-  { value: 'A4', label: 'A4' },
-  { value: 'A3', label: 'A3' },
-  { value: 'Letter', label: 'Letter' },
-  { value: 'Legal', label: 'Legal' },
+  { value: 'A4', label: 'A4（21 × 29.7 cm）' },
+  { value: 'A3', label: 'A3（29.7 × 42 cm）' },
+  { value: 'Letter', label: 'Letter（21.59 × 27.94 cm）' },
+  { value: 'Legal', label: 'Legal（21.59 × 35.56 cm）' },
+  { value: 'custom', label: '自定义纸张尺寸' },
 ]
-// 工具栏改纸张会写成 custom；不列这一项的话下拉是空白的
-const paperOptions = computed(() =>
-  size.value === 'custom'
-    ? [...PAPER_OPTIONS, { value: 'custom', label: '自定义（工具栏设置）' }]
-    : PAPER_OPTIONS,
-)
+
+const fontOptions = computed(() => {
+  const current = fontFamily.value.trim()
+  if (!current || FONT_FAMILY_OPTIONS.some((item) => item.value === current)) {
+    return FONT_FAMILY_OPTIONS
+  }
+  return [...FONT_FAMILY_OPTIONS, { value: current, label: current }]
+})
+
 const fontSizeError = computed(() =>
   isSubmitted.value ? boundedError(fontSize.value, FONT_SIZE_RANGE) : '',
 )
-/**
- * 某一侧边距的报错。
- * @param key 哪一侧
- */
+const widthError = computed(() =>
+  isSubmitted.value && size.value === 'custom'
+    ? boundedError(widthCm.value, PAPER_WIDTH_RANGE)
+    : '',
+)
+const heightError = computed(() =>
+  isSubmitted.value && size.value === 'custom'
+    ? boundedError(heightCm.value, PAPER_HEIGHT_RANGE)
+    : '',
+)
+const wmFontError = computed(() =>
+  isSubmitted.value && watermark.value.trim()
+    ? boundedError(watermarkFontSize.value, WATERMARK_FONT_RANGE)
+    : '',
+)
+const wmRotateError = computed(() =>
+  isSubmitted.value && watermark.value.trim()
+    ? boundedError(watermarkRotation.value, WATERMARK_ROTATION_RANGE)
+    : '',
+)
+
 function marginError(key: (typeof sides)[number]['key']): string {
   return isSubmitted.value ? boundedError(margins.value[key], MARGIN_RANGE) : ''
 }
+
 const sides = [
   { key: 'top', label: '上' },
   { key: 'bottom', label: '下' },
   { key: 'left', label: '左' },
   { key: 'right', label: '右' },
 ] as const
+
+function hydrateWatermarkFromPage(): void {
+  const wm = props.page.watermark
+  watermark.value = wm?.text ?? ''
+  watermarkFontSize.value = String(wm?.font_size_pt ?? 48)
+  watermarkRotation.value = String(wm?.rotation ?? -45)
+}
+
+function hydrateFormFromPage(): void {
+  const page = props.page
+  isSubmitted.value = false
+  layoutError.value = ''
+  size.value = page.size ?? 'A4'
+  orientation.value =
+    page.orientation === 'landscape' ? 'landscape' : 'portrait'
+  widthCm.value = String(page.width_cm ?? 21)
+  heightCm.value = String(page.height_cm ?? 29.7)
+  fontFamily.value = page.font_family ?? '宋体'
+  fontSize.value = String(page.font_size_pt ?? 12)
+  header.value = page.header ?? ''
+  footer.value = page.footer ?? ''
+  toc.value = page.is_toc_enabled ?? false
+  hydrateWatermarkFromPage()
+  resetMargins()
+}
+
 watch(
   () => props.modelValue,
   (open) => {
-    if (!open) return
-    isSubmitted.value = false
-    size.value = props.page.size ?? 'A4'
-    orientation.value = props.page.orientation ?? 'portrait'
-    header.value = props.page.header ?? ''
-    footer.value = props.page.footer ?? ''
-    watermark.value = props.page.watermark?.text ?? ''
-    fontSize.value = String(props.page.font_size_pt ?? 12)
-    toc.value = props.page.is_toc_enabled ?? false
-    resetMargins()
+    if (open) hydrateFormFromPage()
   },
 )
+
 function resetMargins(): void {
-  for (const side of sides)
+  for (const side of sides) {
     margins.value[side.key] = String(
       props.page.margins_cm?.[side.key] ??
         (side.key === 'left' || side.key === 'right' ? 3.18 : 2.54),
     )
+  }
 }
-/** 四边距都合法时给出数值，任一不合法给 null。 */
+
+function setOrientation(value: string): void {
+  orientation.value = value === 'landscape' ? 'landscape' : 'portrait'
+}
+
+function appendHeaderToken(token: string): void {
+  header.value = header.value ? `${header.value} ${token}` : token
+}
+
+function appendFooterToken(token: string): void {
+  footer.value = footer.value ? `${footer.value} ${token}` : token
+}
+
 function parsedMargins(): {
   top: number
   bottom: number
@@ -101,50 +192,137 @@ function parsedMargins(): {
     return null
   return { top, bottom, left, right }
 }
+
+const VALID_PAPERS = new Set(['A4', 'A3', 'Letter', 'Legal', 'custom'])
+
+function resolvePaperChoice(): 'A4' | 'A3' | 'Letter' | 'Legal' | 'custom' {
+  return VALID_PAPERS.has(size.value)
+    ? (size.value as 'A4' | 'A3' | 'Letter' | 'Legal' | 'custom')
+    : 'A4'
+}
+
+function parseWatermarkInput(): {
+  text: string
+  fontSize: number
+  rotation: number
+} | null {
+  const trimmed = watermark.value.trim()
+  if (!trimmed) return { text: '', fontSize: 48, rotation: -45 }
+  const wmSize = boundedNumber(watermarkFontSize.value, WATERMARK_FONT_RANGE)
+  const wmRot = boundedNumber(watermarkRotation.value, WATERMARK_ROTATION_RANGE)
+  if (wmSize === null || wmRot === null) return null
+  return { text: trimmed, fontSize: wmSize, rotation: wmRot }
+}
+
+function parseCustomDimensions(): { width: number; height: number } | null {
+  if (size.value !== 'custom') return { width: 21, height: 29.7 }
+  const customW = boundedNumber(widthCm.value, PAPER_WIDTH_RANGE)
+  const customH = boundedNumber(heightCm.value, PAPER_HEIGHT_RANGE)
+  if (customW === null || customH === null) return null
+  return { width: customW, height: customH }
+}
+
 function save(): void {
   isSubmitted.value = true
+  layoutError.value = ''
   const font = boundedNumber(fontSize.value, FONT_SIZE_RANGE)
   const parsed = parsedMargins()
-  if (font === null || parsed === null) return
-  const paper =
-    size.value === 'A3' ||
-    size.value === 'Letter' ||
-    size.value === 'Legal' ||
-    size.value === 'custom'
-      ? size.value
-      : 'A4'
+  const dims = parseCustomDimensions()
+  const wm = parseWatermarkInput()
+  if (font === null || parsed === null || dims === null || wm === null) return
+  const paper = resolvePaperChoice()
+  const fitError = marginsFitPaperError(
+    paper,
+    orientation.value,
+    dims.width,
+    dims.height,
+    parsed,
+  )
+  const trimmedWm = wm.text
+  const customW = dims.width
+  const customH = dims.height
+  const wmSize = wm.fontSize
+  const wmRot = wm.rotation
+  if (fitError) {
+    layoutError.value = fitError
+    return
+  }
   emit('save', {
     ...props.page,
     size: paper,
-    orientation: orientation.value === 'landscape' ? 'landscape' : 'portrait',
+    ...(paper === 'custom' ? { width_cm: customW, height_cm: customH } : {}),
+    orientation: orientation.value,
+    font_family: fontFamily.value.trim() || '宋体',
+    font_size_pt: font,
     header: header.value,
     footer: footer.value,
-    font_size_pt: font,
     is_toc_enabled: toc.value,
-    watermark: { ...props.page.watermark, text: watermark.value },
+    watermark: trimmedWm
+      ? {
+          text: trimmedWm,
+          font_size_pt: wmSize,
+          rotation: wmRot,
+        }
+      : null,
     margins_cm: parsed,
   })
   emit('update:modelValue', false)
 }
 </script>
+
 <template>
   <DtModal
-    width="44rem"
+    width="48rem"
     :dirty="dirty.isDirty.value"
     :model-value="modelValue"
-    title="页面设置"
+    title="页面与版式设置"
     @update:model-value="emit('update:modelValue', $event)"
   >
     <div class="dt-form-grid">
-      <DtSelect v-model="size" label="纸张" size="sm" :options="paperOptions" />
+      <DtNotice v-if="layoutError" class="dt-form-grid__wide" intent="danger">
+        {{ layoutError }}
+      </DtNotice>
       <DtSelect
-        v-model="orientation"
+        v-model="size"
+        label="纸张"
+        size="sm"
+        :options="PAPER_OPTIONS"
+      />
+      <DtSelect
+        :model-value="orientation"
         label="方向"
         size="sm"
         :options="[
-          { value: 'portrait', label: '纵向' },
-          { value: 'landscape', label: '横向' },
+          { value: 'portrait', label: '纵向（常规报告）' },
+          { value: 'landscape', label: '横向（宽表格/多列推荐）' },
         ]"
+        @update:model-value="setOrientation"
+      />
+      <template v-if="size === 'custom'">
+        <DtInput
+          v-model="widthCm"
+          label="自定义宽度（厘米）"
+          size="sm"
+          :error="widthError"
+        />
+        <DtInput
+          v-model="heightCm"
+          label="自定义高度（厘米）"
+          size="sm"
+          :error="heightError"
+        />
+      </template>
+      <DtSelect
+        v-model="fontFamily"
+        label="正文字体"
+        size="sm"
+        :options="fontOptions"
+      />
+      <DtInput
+        v-model="fontSize"
+        label="正文字号（磅）"
+        :error="fontSizeError"
+        size="sm"
       />
       <div class="dt-form-grid dt-form-grid__wide">
         <DtInput
@@ -156,16 +334,73 @@ function save(): void {
           size="sm"
         />
       </div>
+      <div class="dt-form-grid__wide flex flex-col gap-1.5">
+        <DtInput
+          v-model="header"
+          label="页眉"
+          size="sm"
+          placeholder="例如 能源运行月报 · {{period}}"
+        />
+        <div class="flex flex-wrap items-center gap-1">
+          <span class="text-xs text-text-secondary">插入动态字段：</span>
+          <DtButton
+            v-for="item in HEADER_FOOTER_TOKENS"
+            :key="`h-${item.token}`"
+            size="xs"
+            variant="ghost"
+            @click="appendHeaderToken(item.token)"
+          >
+            + {{ item.label }}
+          </DtButton>
+        </div>
+      </div>
+      <div class="dt-form-grid__wide flex flex-col gap-1.5">
+        <DtInput
+          v-model="footer"
+          label="页脚"
+          size="sm"
+          placeholder="例如 第 {{page}} 页 / 共 {{total_pages}} 页"
+        />
+        <div class="flex flex-wrap items-center gap-1">
+          <span class="text-xs text-text-secondary">插入动态字段：</span>
+          <DtButton
+            v-for="item in HEADER_FOOTER_TOKENS"
+            :key="`f-${item.token}`"
+            size="xs"
+            variant="ghost"
+            @click="appendFooterToken(item.token)"
+          >
+            + {{ item.label }}
+          </DtButton>
+        </div>
+      </div>
       <DtInput
-        v-model="fontSize"
-        label="正文字号（磅）"
-        :error="fontSizeError"
+        v-model="watermark"
+        class="dt-form-grid__wide"
+        label="水印文字"
         size="sm"
+        hint="留空则清除水印"
+        placeholder="例如 内部资料 · 严禁外传"
       />
-      <DtInput v-model="header" label="页眉" size="sm" />
-      <DtInput v-model="footer" label="页脚" size="sm" />
-      <DtInput v-model="watermark" label="水印文字" size="sm" />
-      <DtCheckbox v-model="toc" label="生成目录" />
+      <template v-if="watermark.trim()">
+        <DtInput
+          v-model="watermarkFontSize"
+          label="水印字号（磅，8–144）"
+          size="sm"
+          :error="wmFontError"
+        />
+        <DtInput
+          v-model="watermarkRotation"
+          label="水印旋转角（度，-90–90）"
+          size="sm"
+          :error="wmRotateError"
+        />
+      </template>
+      <DtCheckbox
+        v-model="toc"
+        class="dt-form-grid__wide"
+        label="在文首自动生成目录（也可在正文任意位置使用快捷栏插入目录块）"
+      />
     </div>
     <template #footer>
       <DtButton size="sm" icon="check" @click="save">应用</DtButton>

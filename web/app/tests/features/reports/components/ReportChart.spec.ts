@@ -35,7 +35,11 @@ it('使用当前主题文本颜色且不固定为深色图表', async () => {
     attachTo: document.body,
   })
   await flushPromises()
-  expect(initialize.mock.calls[0]).toHaveLength(1)
+  expect(initialize).toHaveBeenCalledWith(
+    expect.any(HTMLElement),
+    undefined,
+    expect.objectContaining({ devicePixelRatio: expect.any(Number) }),
+  )
   expect(chart.setOption).toHaveBeenCalledWith(
     expect.objectContaining({
       textStyle: { color: 'rgb(30, 40, 50)' },

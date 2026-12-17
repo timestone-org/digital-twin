@@ -192,7 +192,15 @@ def test_every_binding_slot_uses_a_registered_data_type() -> None:
 
 
 def test_structured_configuration_fields_have_editor_help() -> None:
-    structured = {"array", "object", "json", "style", "font", "dashboard-ref"}
+    structured = {
+        "array",
+        "object",
+        "json",
+        "style",
+        "font",
+        "dashboard-ref",
+        "report-template",
+    }
     missing = [
         (module["type"], field["key"])
         for module in catalog_json()["modules"]

@@ -17,9 +17,26 @@ from platform_server.apps.report.services.ooxml import (
 )
 
 
+def clean_font_family(family: str) -> str:
+    """从 CSS 字体栈提取主字体名并去除引号。Args: family。"""
+    for candidate in family.split(","):
+        cleaned = candidate.strip().strip('"').strip("'").strip()
+        if cleaned and cleaned.casefold() not in (
+            "serif",
+            "sans-serif",
+            "monospace",
+            "cursive",
+            "fantasy",
+            "system-ui",
+        ):
+            return cleaned[:128]
+    return "宋体"
+
+
 def set_font_family(font: Font, family: str) -> None:
     """中西文和复杂文字统一字体并移除主题覆盖。Args: font, family。"""
-    font.name = family
+    resolved = clean_font_family(family)
+    font.name = resolved
     element = cast(XmlElement, vars(font)["_element"])
     properties = element.find(qn("w:rPr"))
     if properties is None:
@@ -28,7 +45,7 @@ def set_font_family(font: Font, family: str) -> None:
     if fonts is None:
         return
     for script in ("ascii", "hAnsi", "eastAsia", "cs"):
-        fonts.set(qn(f"w:{script}"), family)
+        fonts.set(qn(f"w:{script}"), resolved)
         fonts.attrib.pop(qn(f"w:{script}Theme"), None)
     fonts.attrib.pop(qn("w:cstheme"), None)
 

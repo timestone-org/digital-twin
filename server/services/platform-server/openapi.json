@@ -3385,6 +3385,51 @@
         "title": "ApiResponse[LatestOut]",
         "type": "object"
       },
+      "ApiResponse_LatestRenderOut_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LatestRenderOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "details": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/FieldErrorOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Details"
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          },
+          "trace_id": {
+            "default": "",
+            "title": "Trace Id",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[LatestRenderOut]",
+        "type": "object"
+      },
       "ApiResponse_LiveReadingsOut_": {
         "properties": {
           "code": {
@@ -6715,6 +6760,141 @@
         "title": "ApiResponse[RenderOut]",
         "type": "object"
       },
+      "ApiResponse_ReportApiConnectionItemOut_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReportApiConnectionItemOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "details": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/FieldErrorOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Details"
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          },
+          "trace_id": {
+            "default": "",
+            "title": "Trace Id",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[ReportApiConnectionItemOut]",
+        "type": "object"
+      },
+      "ApiResponse_ReportApiProbeOut_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReportApiProbeOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "details": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/FieldErrorOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Details"
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          },
+          "trace_id": {
+            "default": "",
+            "title": "Trace Id",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[ReportApiProbeOut]",
+        "type": "object"
+      },
+      "ApiResponse_ReportAssetUploadOut_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReportAssetUploadOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "details": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/FieldErrorOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Details"
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          },
+          "trace_id": {
+            "default": "",
+            "title": "Trace Id",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[ReportAssetUploadOut]",
+        "type": "object"
+      },
       "ApiResponse_ReportRuntimeOut_": {
         "properties": {
           "code": {
@@ -8926,6 +9106,55 @@
         "title": "ApiResponse[list[NodeOut]]",
         "type": "object"
       },
+      "ApiResponse_list_ReportApiConnectionItemOut__": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ReportApiConnectionItemOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data"
+          },
+          "details": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/FieldErrorOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Details"
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          },
+          "trace_id": {
+            "default": "",
+            "title": "Trace Id",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[list[ReportApiConnectionItemOut]]",
+        "type": "object"
+      },
       "ApiResponse_list_RuntimeParamOut__": {
         "properties": {
           "code": {
@@ -10653,6 +10882,23 @@
         "title": "ClientCertificateReplaceIn",
         "type": "object"
       },
+      "CollectBucket": {
+        "enum": [
+          "raw",
+          "minute",
+          "hour",
+          "day",
+          "month"
+        ],
+        "type": "string"
+      },
+      "CollectSourceMode": {
+        "enum": [
+          "live",
+          "archive"
+        ],
+        "type": "string"
+      },
       "ColumnCreateIn": {
         "additionalProperties": false,
         "description": "新增一列。`order_index` 缺省表示排到最后。",
@@ -11501,6 +11747,7 @@
               "number",
               "object",
               "range",
+              "report-template",
               "string",
               "style",
               "textarea"
@@ -15389,6 +15636,68 @@
           "computed"
         ],
         "title": "LatestOut",
+        "type": "object"
+      },
+      "LatestRenderOut": {
+        "description": "大屏与在线预览使用的最新成功报告摘要（不含多 MB 试算明细）。",
+        "properties": {
+          "render": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RenderOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "template_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Template Code"
+          },
+          "template_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Template Id"
+          },
+          "template_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Template Name"
+          },
+          "watermark_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Watermark Text"
+          }
+        },
+        "title": "LatestRenderOut",
         "type": "object"
       },
       "LayoutIssueOut": {
@@ -25703,6 +26012,13 @@
             ],
             "title": "Checked At"
           },
+          "collect_results": {
+            "items": {
+              "$ref": "#/components/schemas/ReportApiResult"
+            },
+            "title": "Collect Results",
+            "type": "array"
+          },
           "is_valid": {
             "title": "Is Valid",
             "type": "boolean"
@@ -27783,6 +28099,16 @@
         "title": "ReplaceUploadIn",
         "type": "object"
       },
+      "ReportApiAuthType": {
+        "enum": [
+          "none",
+          "bearer",
+          "api_key",
+          "basic",
+          "custom_headers"
+        ],
+        "type": "string"
+      },
       "ReportApiColumn": {
         "additionalProperties": false,
         "description": "把响应字段映射为报告可用列。",
@@ -27823,6 +28149,238 @@
         "title": "ReportApiColumn",
         "type": "object"
       },
+      "ReportApiConnectionCreateIn": {
+        "additionalProperties": false,
+        "description": "在线新建第三方 HTTP/HTTPS 连接。",
+        "properties": {
+          "auth_header_name": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Auth Header Name"
+          },
+          "auth_type": {
+            "$ref": "#/components/schemas/ReportApiAuthType",
+            "default": "none"
+          },
+          "base_url": {
+            "maxLength": 2048,
+            "title": "Base Url",
+            "type": "string"
+          },
+          "code": {
+            "maxLength": 60,
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+            "title": "Code",
+            "type": "string"
+          },
+          "credential": {
+            "anyOf": [
+              {
+                "format": "password",
+                "type": "string",
+                "writeOnly": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Credential"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "headers": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Headers",
+            "type": "object"
+          },
+          "is_enabled": {
+            "default": true,
+            "title": "Is Enabled",
+            "type": "boolean"
+          },
+          "name": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "username": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Username"
+          }
+        },
+        "required": [
+          "code",
+          "name",
+          "base_url"
+        ],
+        "title": "ReportApiConnectionCreateIn",
+        "type": "object"
+      },
+      "ReportApiConnectionItemOut": {
+        "description": "第三方 HTTP 连接列表与详情响应，绝不暴露凭据与部署级私密地址。",
+        "properties": {
+          "auth_header_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Auth Header Name"
+          },
+          "auth_type": {
+            "$ref": "#/components/schemas/ReportApiAuthType",
+            "default": "none"
+          },
+          "base_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Url"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "has_credential": {
+            "default": false,
+            "title": "Has Credential",
+            "type": "boolean"
+          },
+          "headers": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Headers",
+            "type": "object"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "is_enabled": {
+            "default": true,
+            "title": "Is Enabled",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "origin": {
+            "$ref": "#/components/schemas/ReportApiConnectionOrigin",
+            "default": "database"
+          },
+          "row_version": {
+            "default": 1,
+            "title": "Row Version",
+            "type": "integer"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          },
+          "username": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Username"
+          }
+        },
+        "required": [
+          "code",
+          "name"
+        ],
+        "title": "ReportApiConnectionItemOut",
+        "type": "object"
+      },
+      "ReportApiConnectionOrigin": {
+        "enum": [
+          "database",
+          "env",
+          "bdm"
+        ],
+        "type": "string"
+      },
       "ReportApiConnectionOut": {
         "description": "可供报告选择的连接，不包含地址或凭据。",
         "properties": {
@@ -27840,6 +28398,340 @@
           "name"
         ],
         "title": "ReportApiConnectionOut",
+        "type": "object"
+      },
+      "ReportApiConnectionUpdateIn": {
+        "additionalProperties": false,
+        "description": "在线更新第三方 HTTP/HTTPS 连接，未传凭据时保留原密文。",
+        "properties": {
+          "auth_header_name": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Auth Header Name"
+          },
+          "auth_type": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReportApiAuthType"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "base_url": {
+            "anyOf": [
+              {
+                "maxLength": 2048,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Url"
+          },
+          "credential": {
+            "anyOf": [
+              {
+                "format": "password",
+                "type": "string",
+                "writeOnly": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Credential"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "expected_version": {
+            "minimum": 1.0,
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "headers": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Headers"
+          },
+          "is_enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Enabled"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "should_clear_credential": {
+            "default": false,
+            "title": "Should Clear Credential",
+            "type": "boolean"
+          },
+          "username": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Username"
+          }
+        },
+        "required": [
+          "expected_version"
+        ],
+        "title": "ReportApiConnectionUpdateIn",
+        "type": "object"
+      },
+      "ReportApiProbeColumnOut": {
+        "description": "自动嗅探得到的候选字段映射。",
+        "properties": {
+          "data_type": {
+            "enum": [
+              "number",
+              "text",
+              "boolean"
+            ],
+            "title": "Data Type",
+            "type": "string"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "pointer": {
+            "title": "Pointer",
+            "type": "string"
+          },
+          "sample": {
+            "default": "",
+            "title": "Sample",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "name",
+          "pointer",
+          "data_type"
+        ],
+        "title": "ReportApiProbeColumnOut",
+        "type": "object"
+      },
+      "ReportApiProbeIn": {
+        "additionalProperties": false,
+        "description": "配置期一键测试第三方 HTTP/HTTPS 接口并自动嗅探字段映射。",
+        "properties": {
+          "body": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/JsonValue"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Body"
+          },
+          "connection": {
+            "maxLength": 64,
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+            "title": "Connection",
+            "type": "string"
+          },
+          "granularity": {
+            "default": "month",
+            "enum": [
+              "day",
+              "month",
+              "quarter",
+              "year"
+            ],
+            "title": "Granularity",
+            "type": "string"
+          },
+          "method": {
+            "default": "GET",
+            "enum": [
+              "GET",
+              "POST"
+            ],
+            "title": "Method",
+            "type": "string"
+          },
+          "offset": {
+            "default": 0,
+            "maximum": 120.0,
+            "minimum": -120.0,
+            "title": "Offset",
+            "type": "integer"
+          },
+          "path": {
+            "maxLength": 2048,
+            "minLength": 1,
+            "title": "Path",
+            "type": "string"
+          },
+          "period": {
+            "maxLength": 16,
+            "minLength": 1,
+            "title": "Period",
+            "type": "string"
+          },
+          "query": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Query",
+            "type": "object"
+          },
+          "row_shape": {
+            "default": "auto",
+            "enum": [
+              "auto",
+              "single"
+            ],
+            "title": "Row Shape",
+            "type": "string"
+          },
+          "rows_pointer": {
+            "default": "",
+            "maxLength": 1024,
+            "title": "Rows Pointer",
+            "type": "string"
+          }
+        },
+        "required": [
+          "connection",
+          "path",
+          "period"
+        ],
+        "title": "ReportApiProbeIn",
+        "type": "object"
+      },
+      "ReportApiProbeOut": {
+        "description": "接口探测结果：脱敏样例与候选字段清单，不回传凭据或上游原始地址。",
+        "properties": {
+          "detected_row_shape": {
+            "enum": [
+              "auto",
+              "single"
+            ],
+            "title": "Detected Row Shape",
+            "type": "string"
+          },
+          "detected_rows_pointer": {
+            "title": "Detected Rows Pointer",
+            "type": "string"
+          },
+          "duration_ms": {
+            "title": "Duration Ms",
+            "type": "integer"
+          },
+          "http_status": {
+            "title": "Http Status",
+            "type": "integer"
+          },
+          "row_count": {
+            "title": "Row Count",
+            "type": "integer"
+          },
+          "sample_json_preview": {
+            "default": "",
+            "title": "Sample Json Preview",
+            "type": "string"
+          },
+          "sample_rows": {
+            "items": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "title": "Sample Rows",
+            "type": "array"
+          },
+          "suggested_columns": {
+            "items": {
+              "$ref": "#/components/schemas/ReportApiProbeColumnOut"
+            },
+            "title": "Suggested Columns",
+            "type": "array"
+          },
+          "suggested_time_pointer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Suggested Time Pointer"
+          }
+        },
+        "required": [
+          "http_status",
+          "duration_ms",
+          "detected_rows_pointer",
+          "detected_row_shape",
+          "row_count"
+        ],
+        "title": "ReportApiProbeOut",
         "type": "object"
       },
       "ReportApiResult": {
@@ -27900,6 +28792,11 @@
         "additionalProperties": false,
         "description": "模板持久化的 API 读取定义，不含凭据。",
         "properties": {
+          "allow_missing_fields": {
+            "default": false,
+            "title": "Allow Missing Fields",
+            "type": "boolean"
+          },
           "body": {
             "anyOf": [
               {
@@ -27996,6 +28893,10 @@
               }
             ],
             "title": "Time Pointer"
+          },
+          "time_window_mode": {
+            "$ref": "#/components/schemas/TimeWindowMode",
+            "default": "strict"
           }
         },
         "required": [
@@ -28006,6 +28907,164 @@
           "columns"
         ],
         "title": "ReportApiSource",
+        "type": "object"
+      },
+      "ReportAssetUploadOut": {
+        "description": "报告内嵌图片上传结果。",
+        "properties": {
+          "asset_key": {
+            "title": "Asset Key",
+            "type": "string"
+          },
+          "content_type": {
+            "title": "Content Type",
+            "type": "string"
+          },
+          "height_px": {
+            "title": "Height Px",
+            "type": "integer"
+          },
+          "size_bytes": {
+            "title": "Size Bytes",
+            "type": "integer"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          },
+          "width_px": {
+            "title": "Width Px",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "asset_key",
+          "url",
+          "content_type",
+          "size_bytes",
+          "width_px",
+          "height_px"
+        ],
+        "title": "ReportAssetUploadOut",
+        "type": "object"
+      },
+      "ReportCollectPoint": {
+        "additionalProperties": false,
+        "description": "采集来源中的一个点位列映射。",
+        "properties": {
+          "key": {
+            "maxLength": 64,
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+            "title": "Key",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "node_key": {
+            "maxLength": 256,
+            "minLength": 3,
+            "title": "Node Key",
+            "type": "string"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "maxLength": 32,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit"
+          }
+        },
+        "required": [
+          "key",
+          "name",
+          "node_key"
+        ],
+        "title": "ReportCollectPoint",
+        "type": "object"
+      },
+      "ReportCollectSource": {
+        "additionalProperties": false,
+        "description": "采集实时或归档数据来源定义，表前缀为 collect:<code>。",
+        "properties": {
+          "agg": {
+            "default": "avg",
+            "enum": [
+              "avg",
+              "min",
+              "max",
+              "last",
+              "first",
+              "sum",
+              "count",
+              "delta"
+            ],
+            "title": "Agg",
+            "type": "string"
+          },
+          "bucket": {
+            "$ref": "#/components/schemas/CollectBucket",
+            "default": "hour"
+          },
+          "code": {
+            "maxLength": 56,
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+            "title": "Code",
+            "type": "string"
+          },
+          "mode": {
+            "$ref": "#/components/schemas/CollectSourceMode",
+            "default": "archive"
+          },
+          "name": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "offset": {
+            "default": 0,
+            "maximum": 120.0,
+            "minimum": -120.0,
+            "title": "Offset",
+            "type": "integer"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/ReportCollectPoint"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "title": "Points",
+            "type": "array"
+          },
+          "window": {
+            "anyOf": [
+              {
+                "maxLength": 16,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Window"
+          }
+        },
+        "required": [
+          "code",
+          "name",
+          "points"
+        ],
+        "title": "ReportCollectSource",
         "type": "object"
       },
       "ReportRuntimeOut": {
@@ -28051,6 +29110,14 @@
             "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
             "title": "Code",
             "type": "string"
+          },
+          "collect_sources": {
+            "items": {
+              "$ref": "#/components/schemas/ReportCollectSource"
+            },
+            "maxItems": 20,
+            "title": "Collect Sources",
+            "type": "array"
           },
           "description": {
             "anyOf": [
@@ -28144,6 +29211,13 @@
           "code": {
             "title": "Code",
             "type": "string"
+          },
+          "collect_sources": {
+            "items": {
+              "$ref": "#/components/schemas/ReportCollectSource"
+            },
+            "title": "Collect Sources",
+            "type": "array"
           },
           "created_at": {
             "format": "date-time",
@@ -31020,6 +32094,14 @@
             "title": "Api Sources",
             "type": "array"
           },
+          "collect_sources": {
+            "items": {
+              "$ref": "#/components/schemas/ReportCollectSource"
+            },
+            "maxItems": 20,
+            "title": "Collect Sources",
+            "type": "array"
+          },
           "description": {
             "anyOf": [
               {
@@ -31404,6 +32486,14 @@
             "title": "Api Sources",
             "type": "array"
           },
+          "collect_sources": {
+            "items": {
+              "$ref": "#/components/schemas/ReportCollectSource"
+            },
+            "maxItems": 20,
+            "title": "Collect Sources",
+            "type": "array"
+          },
           "description": {
             "anyOf": [
               {
@@ -31644,6 +32734,14 @@
         ],
         "title": "ThumbnailPutIn",
         "type": "object"
+      },
+      "TimeWindowMode": {
+        "enum": [
+          "strict",
+          "filter",
+          "ignore"
+        ],
+        "type": "string"
       },
       "TransferIssue": {
         "description": "预检中可定位的问题与待配置提示。",
@@ -49560,6 +50658,307 @@
         ]
       }
     },
+    "/api/v1/platform/report-api-connections": {
+      "get": {
+        "description": "列出部署级与在线管理的全部连接。Args: session, container, _viewer。",
+        "operationId": "list_api_connections_api_v1_platform_report_api_connections_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_list_ReportApiConnectionItemOut__"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Api Connections",
+        "tags": [
+          "report-api-connection"
+        ]
+      },
+      "post": {
+        "description": "新建在线 HTTP/HTTPS 连接。\n\nArgs: payload, session, container, gate, response。",
+        "operationId": "create_api_connection_api_v1_platform_report_api_connections_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportApiConnectionCreateIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ReportApiConnectionItemOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Api Connection",
+        "tags": [
+          "report-api-connection"
+        ]
+      }
+    },
+    "/api/v1/platform/report-api-connections/{connection_id}": {
+      "delete": {
+        "description": "删除在线管理的连接。Args: connection_id, session, gate。",
+        "operationId": "delete_api_connection_api_v1_platform_report_api_connections__connection_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "connection_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Connection Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Api Connection",
+        "tags": [
+          "report-api-connection"
+        ]
+      },
+      "patch": {
+        "description": "按乐观版本更新连接配置。\n\nArgs: connection_id, payload, session, container, gate。",
+        "operationId": "update_api_connection_api_v1_platform_report_api_connections__connection_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "connection_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Connection Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportApiConnectionUpdateIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ReportApiConnectionItemOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Api Connection",
+        "tags": [
+          "report-api-connection"
+        ]
+      }
+    },
+    "/api/v1/platform/report-api-sources:probe": {
+      "post": {
+        "description": "配置期测试接口并自动识别字段。\n\nArgs: payload, session, container, _caller。",
+        "operationId": "probe_api_source_api_v1_platform_report_api_sources_probe_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportApiProbeIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ReportApiProbeOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Probe Api Source",
+        "tags": [
+          "report-api-connection"
+        ]
+      }
+    },
+    "/api/v1/platform/report-assets/{asset_key}": {
+      "get": {
+        "description": "只读返回已上传的报告图片字节。Args: asset_key, store, _viewer。",
+        "operationId": "read_report_asset_api_v1_platform_report_assets__asset_key__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "asset_key",
+            "required": true,
+            "schema": {
+              "title": "Asset Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Report Asset",
+        "tags": [
+          "report-asset"
+        ]
+      }
+    },
+    "/api/v1/platform/report-assets:upload": {
+      "post": {
+        "description": "接收原始图片二进制上传并存入对象存储。Args: request, store, _caller。",
+        "operationId": "upload_report_asset_api_v1_platform_report_assets_upload_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ReportAssetUploadOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Upload Report Asset",
+        "tags": [
+          "report-asset"
+        ]
+      }
+    },
     "/api/v1/platform/report-renders": {
       "get": {
         "operationId": "list_renders_api_v1_platform_report_renders_get",
@@ -49695,6 +51094,88 @@
         ]
       }
     },
+    "/api/v1/platform/report-renders/latest": {
+      "get": {
+        "description": "大屏与查看页读取最新成功报告摘要（默认按报告期降序）。",
+        "operationId": "read_latest_render_api_v1_platform_report_renders_latest_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "template_code",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Template Code"
+            }
+          },
+          {
+            "in": "query",
+            "name": "template_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Template Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "order_by",
+            "required": false,
+            "schema": {
+              "default": "period",
+              "enum": [
+                "period",
+                "created_at"
+              ],
+              "title": "Order By",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_LatestRenderOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Latest Render",
+        "tags": [
+          "report-render"
+        ]
+      }
+    },
     "/api/v1/platform/report-renders/runtime/settings": {
       "get": {
         "operationId": "runtime_api_v1_platform_report_renders_runtime_settings_get",
@@ -49790,6 +51271,43 @@
           }
         },
         "summary": "Download",
+        "tags": [
+          "report-render"
+        ]
+      }
+    },
+    "/api/v1/platform/report-renders/{render_id}/preview-file": {
+      "get": {
+        "description": "只读返回已成功报告原件字节流供大屏与页面在线预览，不写下载审计。",
+        "operationId": "preview_file_api_v1_platform_report_renders__render_id__preview_file_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "render_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Render Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Preview File",
         "tags": [
           "report-render"
         ]

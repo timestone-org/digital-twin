@@ -1,4 +1,4 @@
-"""报告静态表格的 Word 与编辑器单元格跨度映射。"""
+"""报告静态表格的 Word 与编辑器单元格跨度、列宽与单元格样式映射。"""
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -9,7 +9,14 @@ from docx.table import Table
 from docx.text.paragraph import Paragraph
 
 from platform_server.apps.report.schemas.document import DocumentNode
+from platform_server.apps.report.services.docx_layout import (
+    normalize_text_color,
+)
 from platform_server.apps.report.services.ooxml import XmlElement
+from platform_server.apps.report.services.table_layout import (
+    CellStyleOverride,
+    normalize_ratios,
+)
 
 MAX_SPAN = 100
 MAX_EXPANDED_TABLE_CELLS = 10_000
@@ -121,8 +128,100 @@ def table_placements(rows: list[DocumentNode]) -> list[CellPlacement]:
     return placements
 
 
+def extract_column_ratios(
+    rows: list[DocumentNode],
+    placements: Sequence[CellPlacement],
+    col_count: int,
+) -> list[float] | None:
+    """从静态表格 `colwidth` 提取归一化列宽比例。
+
+    Args: rows, placements, col_count。
+    """
+    if col_count <= 0:
+        return None
+    widths: list[float | None] = [None] * col_count
+    for placement in placements:
+        cell = rows[placement.row].content[placement.index]
+        raw = cell.attrs.get("colwidth")
+        if not isinstance(raw, list):
+            continue
+        for offset, item in enumerate(raw):
+            target = placement.column + offset
+            if (
+                target < col_count
+                and widths[target] is None
+                and isinstance(item, (int, float))
+                and not isinstance(item, bool)
+                and item > 0
+            ):
+                widths[target] = float(item)
+    known = [value for value in widths if value is not None]
+    if not known:
+        return None
+    fallback = sum(known) / len(known)
+    filled = [value if value is not None else fallback for value in widths]
+    return normalize_ratios(filled)
+
+
+def _parse_cell_align(raw: object) -> tuple[str | None, str | None]:
+    if not isinstance(raw, str) or not raw.strip():
+        return None, None
+    parts = raw.strip().lower().replace("_", "-").split("-")
+    align_h = next(
+        (p for p in parts if p in ("left", "center", "right", "justify")), None
+    )
+    align_v = next(
+        (p for p in parts if p in ("top", "middle", "center", "bottom")), None
+    )
+    return align_h, ("center" if align_v == "middle" else align_v)
+
+
+def extract_cell_styles(
+    rows: list[DocumentNode], placements: Sequence[CellPlacement]
+) -> dict[tuple[int, int], CellStyleOverride]:
+    """提取编辑器单元格底色、文字色、对齐和表头标记。Args: rows, placements。"""
+    styles: dict[tuple[int, int], CellStyleOverride] = {}
+    for placement in placements:
+        cell = rows[placement.row].content[placement.index]
+        bg_raw = cell.attrs.get("background") or cell.attrs.get(
+            "backgroundColor"
+        )
+        bg = normalize_text_color(bg_raw) if isinstance(bg_raw, str) else None
+        fg_raw = cell.attrs.get("color")
+        fg = normalize_text_color(fg_raw) if isinstance(fg_raw, str) else None
+        align_h, align_v = _parse_cell_align(cell.attrs.get("align"))
+        is_header = cell.type == "tableHeader"
+        if bg or fg or align_h or align_v or is_header:
+            styles[(placement.row, placement.column)] = CellStyleOverride(
+                background=bg,
+                color=fg,
+                align_h=align_h,
+                align_v=align_v,
+                is_header=is_header,
+            )
+    return styles
+
+
+def header_row_count(rows: list[DocumentNode]) -> int:
+    """计算表格顶部连续表头行数（支持多行表头重复）。Args: rows。"""
+    count = 0
+    for row in rows:
+        if row.content and all(
+            cell.type == "tableHeader" for cell in row.content
+        ):
+            count += 1
+        elif count == 0 and any(
+            cell.type == "tableHeader" for cell in row.content
+        ):
+            return 1
+        else:
+            break
+    return count
+
+
 def _span(cell: DocumentNode, name: str) -> int:
-    value = cell.attrs.get(name, 1)
+    raw = cell.attrs.get(name)
+    value = 1 if raw is None else raw
     if (
         not isinstance(value, int)
         or isinstance(value, bool)

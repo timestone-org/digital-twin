@@ -77,7 +77,7 @@ describe('Word 原位图表', () => {
       heightCm: 5,
       node: { kind: 'line' },
     })
-    expect(prepared.charts[1]?.node.kind).toBe('bar')
+    expect(prepared.charts[1]?.node?.kind).toBe('bar')
     expect(prepared.charts[0]?.marker.startsWith('DT_REPORT_CHART__')).toBe(
       true,
     )
@@ -128,7 +128,11 @@ describe('Word 原位图表', () => {
       `<w:document xmlns:w="${wordNamespace}"><w:body/></w:document>`,
     )
     const blob = new Blob([await zip.generateAsync({ type: 'uint8array' })])
-    expect(await prepareInlineWordCharts(blob)).toEqual({ blob, charts: [] })
+    expect(await prepareInlineWordCharts(blob)).toEqual({
+      blob,
+      charts: [],
+      watermarkText: '',
+    })
   })
   it.each(['line', 'bar', 'pie'])('读取 %s 的原生缓存，保留缺失值', (kind) => {
     const result = readWordChart(chartXml(kind))

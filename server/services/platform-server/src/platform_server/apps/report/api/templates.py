@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.auth import CallerContext
 from lib.web import ApiResponse, Page, PageParams, ok, page_params
+from platform_server.apps.collect.services import SourceStateSource
 from platform_server.apps.report.catalog import REPORT_VIEW
 from platform_server.apps.report.deps import manage_gate
 from platform_server.apps.report.schemas.preview import (
@@ -23,7 +24,11 @@ from platform_server.apps.report.schemas.template import (
     TemplateBody,
     TemplateUpdateIn,
 )
-from platform_server.apps.report.services import template_service
+from platform_server.apps.report.services import (
+    connection_service,
+    template_service,
+)
+from platform_server.apps.report.services.collect_source import CollectPorts
 from platform_server.apps.report.services.document import validate_template
 from platform_server.apps.report.services.template_preview import (
     preview_template as run_preview,
@@ -116,12 +121,21 @@ async def preview_template(
     _gate: ManageDep,
     container: ContainerDep,
 ) -> ApiResponse[PreviewOut]:
+    connections = await connection_service.resolve_runtime_connections(
+        session, container.settings, container.credential_cipher
+    )
+    ports = CollectPorts(
+        snapshots=container.snapshots,
+        history=container.history,
+        states=SourceStateSource(history=container.history),
+    )
     return ok(
         await run_preview(
             session,
             template_id,
             payload,
             container.settings.dataset_bucket_timezone,
-            connections=container.settings.report_connections,
+            connections=connections,
+            collect_ports=ports,
         )
     )

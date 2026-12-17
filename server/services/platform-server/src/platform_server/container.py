@@ -65,6 +65,7 @@ DATASET_RETENTION_LEASE_KEY = "platform:dataset-retention:leader"
 # 建模保留期清理的单活租约键与存活期（长于 86400s 清理周期），避免多副本并发抢删
 MODELING_RETENTION_LEASE_KEY = "platform:modeling-retention:leader"
 MODELING_RETENTION_LEASE_TTL_S = 90_000
+REPORT_SCHEDULER_LEASE_KEY = "platform:report-scheduler:leader"
 
 # timescaledb 扩展所在的 schema。⚠ 它必须跟在归档只读池的 search_path 里：
 # `time_bucket` / `last` / `first` 都是扩展装出来的函数，只把 search_path 指向
@@ -144,6 +145,7 @@ class Container:
     credential_cipher: CredentialCipher
     dataset: DatasetParts
     ai: AiClient | None = None
+    report_scheduler_lease: Lease | None = None
 
 
 def build_container(settings: Settings) -> Container:
@@ -196,6 +198,9 @@ def build_container(settings: Settings) -> Container:
         credential_cipher=_build_cipher(settings),
         ai=_ai_client(settings),
         dataset=_dataset(settings, database, history_database, cache),
+        report_scheduler_lease=_build_lease(
+            settings, REPORT_SCHEDULER_LEASE_KEY
+        ),
     )
 
 

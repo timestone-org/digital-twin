@@ -83,6 +83,7 @@ async def preview(session: AsyncSession, context: PreviewContext) -> PreviewOut:
         # ⚠ 去重：同一段里两处一样的节点报同一句，而前端按原文做列表键
         warnings=list(dict.fromkeys(warnings)),
         api_results=_api_results(context),
+        collect_results=_collect_results(context),
         checked_at=datetime.now(UTC),
     )
 
@@ -96,6 +97,7 @@ def _metric_warnings(
     Args: context, metrics。
     """
     warnings = list(dict.fromkeys(context.api_errors.values()))
+    warnings.extend(dict.fromkeys(context.collect_errors.values()))
     warnings.extend(
         f"{item.name}：{item.error}" for item in metrics if item.error
     )
@@ -108,6 +110,47 @@ def _metric_warnings(
         if item.is_stale
     )
     return warnings
+
+
+def _collect_results(context: PreviewContext) -> list[ReportApiResult]:
+    results: list[ReportApiResult] = []
+    for source in context.template.collect_sources:
+        key = f"collect:{source.code}"
+        if key in context.collect_errors:
+            results.append(
+                ReportApiResult(
+                    source_code=source.code,
+                    name=source.name,
+                    row_count=0,
+                    columns=[],
+                    rows=[],
+                    error=context.collect_errors[key],
+                )
+            )
+            continue
+        found = context.collect_data.get(key)
+        if found is None:
+            continue
+        results.append(
+            ReportApiResult(
+                source_code=source.code,
+                name=source.name,
+                row_count=len(found.rows),
+                columns=[column.name for column in found.columns],
+                rows=[
+                    [
+                        format_value(
+                            row.values.get(column.key),
+                            column.data_type,
+                            precision=None,
+                        )
+                        for column in found.columns
+                    ]
+                    for row in found.rows[:5]
+                ],
+            )
+        )
+    return results
 
 
 def _api_results(context: PreviewContext) -> list[ReportApiResult]:
@@ -176,8 +219,8 @@ async def _node_value(
     found = await context.read(
         session, await metric_window(session, context, metric)
     )
-    width = len(spec.keys) + 1
-    remaining = (MAX_OUTPUT_VALUES - context.output_values) // width - 1
+    width = len(spec.keys) + (1 if spec.is_time_shown else 0)
+    remaining = (MAX_OUTPUT_VALUES - context.output_values) // max(1, width) - 1
     if remaining < 1:
         raise ValueError("报告展示数据总量达到上限")
     bounded = spec.model_copy(update={"limit": min(spec.limit, remaining)})

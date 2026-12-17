@@ -6,7 +6,7 @@ import uuid
 from collections.abc import Mapping
 from concurrent.futures import ProcessPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from multiprocessing.process import BaseProcess
 from typing import Protocol, cast
@@ -21,14 +21,26 @@ from lib.logging import (
 )
 from lib.objectstore import ObjectStore
 from lib.stream import StreamGroup, StreamLike
+from platform_server.apps.collect.services import CredentialCipher
 from platform_server.apps.dataset.services import Sessions
 from platform_server.apps.report.crud import renders
 from platform_server.apps.report.errors import ReportInvalid
 from platform_server.apps.report.schemas.api_source import ReportApiConnection
+from platform_server.apps.report.schemas.document import DocumentNode
 from platform_server.apps.report.schemas.preview import PreviewOut
 from platform_server.apps.report.schemas.template import TemplateBody
+from platform_server.apps.report.services import (
+    asset_service,
+    connection_service,
+)
 from platform_server.apps.report.services.aggregation import wire_value
 from platform_server.apps.report.services.api_source import fetch_api_sources
+from platform_server.apps.report.services.collect_source import (
+    CollectPorts,
+    fetch_collect_sources,
+    load_collect_specs,
+)
+from platform_server.apps.report.services.document import walk_nodes
 from platform_server.apps.report.services.metrics import PreviewContext
 from platform_server.apps.report.services.preview import (
     UNAVAILABLE_TEXT,
@@ -49,6 +61,7 @@ from platform_server.apps.report.services.word_task import (
     WordTaskResult,
     run_task,
 )
+from platform_server.settings import Settings
 
 _logger = get_logger("platform.report.worker")
 # HTTP 5xx 的起点；低于它的业务错误不按故障记
@@ -108,6 +121,9 @@ class WorkerOptions:
     consumer: str
     timeout_s: float = 300
     connections: tuple[ReportApiConnection, ...] = ()
+    collect_ports: CollectPorts = field(default_factory=CollectPorts)
+    settings: Settings | None = None
+    cipher: CredentialCipher | None = None
 
 
 class ReportWorker:
@@ -254,6 +270,7 @@ class ReportWorker:
                 row.period,
                 row.timezone,
             )
+        started_exec = time.monotonic()
         async with asyncio.timeout(options.timeout_s):
             api_data: dict[str, SourceData] = {}
             if kind == "import":
@@ -271,8 +288,14 @@ class ReportWorker:
                 )
                 preview_result = await self._preview_snapshot(context)
                 api_data = context.api_data
-                task = WordTask(template=template, preview=preview_result)
-            result = await self._pool.run(task, options.timeout_s)
+                images = await self._load_embedded_images(template.doc_json)
+                task = WordTask(
+                    template=template, preview=preview_result, images=images
+                )
+            remaining = max(
+                1.0, options.timeout_s - (time.monotonic() - started_exec)
+            )
+            result = await self._pool.run(task, remaining)
             return await self._save_result(
                 render_id,
                 result,
@@ -281,15 +304,62 @@ class ReportWorker:
                 actor,
             )
 
+    async def _load_embedded_images(
+        self, doc_json: DocumentNode
+    ) -> dict[str, bytes]:
+        keys: set[str] = set()
+        for _, node in walk_nodes(doc_json):
+            if node.type not in ("image", "inlineImage"):
+                continue
+            src = node.attrs.get("src")
+            if isinstance(src, str):
+                key = asset_service.extract_asset_key(src)
+                if key is not None:
+                    keys.add(key)
+        loaded: dict[str, bytes] = {}
+        for key in sorted(keys):
+            try:
+                loaded[key] = (
+                    await asset_service.load_image(self._options.store, key)
+                ).payload
+            except AppError:
+                continue
+        return loaded
+
     async def _preview_snapshot(self, context: PreviewContext) -> PreviewOut:
-        context.api_data = await fetch_api_sources(
-            context.template.api_sources,
-            self._options.connections,
-            context.period,
-            context.template.granularity,
-            context.timezone,
-        )
-        async with self._options.database.session() as session:
+        options = self._options
+        connections = options.connections
+        collect_specs = {}
+        async with options.database.session() as session:
+            if options.settings is not None and options.cipher is not None:
+                db_conns = await connection_service.resolve_runtime_connections(
+                    session, options.settings, options.cipher
+                )
+                connections = connection_service.merge_connections(
+                    connections, db_conns
+                )
+            if context.template.collect_sources:
+                collect_specs = await load_collect_specs(
+                    session, context.template.collect_sources
+                )
+        if context.template.api_sources:
+            context.api_data = await fetch_api_sources(
+                context.template.api_sources,
+                connections,
+                context.period,
+                context.template.granularity,
+                context.timezone,
+            )
+        if context.template.collect_sources:
+            context.collect_data = await fetch_collect_sources(
+                context.template.collect_sources,
+                collect_specs,
+                options.collect_ports,
+                context.period,
+                context.template.granularity,
+                context.timezone,
+            )
+        async with options.database.session() as session:
             result = await preview(session, context)
         _require_complete(result)
         return result

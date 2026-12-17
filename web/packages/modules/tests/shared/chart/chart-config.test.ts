@@ -40,6 +40,7 @@ const WIDE_FIELD_TYPES = new Set<ConfigField['type']>([
   'font',
   'style',
   'dashboard-ref',
+  'report-template',
 ])
 
 /**

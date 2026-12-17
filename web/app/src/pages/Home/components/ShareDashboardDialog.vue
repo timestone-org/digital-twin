@@ -247,6 +247,10 @@ async function copyLink(): Promise<void> {
         当前公开链接加载失败。请重新打开窗口，或选择「重新发布」获取新链接。
       </DtNotice>
 
+      <DtNotice intent="info" icon="circle-question">
+        若本大屏包含「报告展示」模块，匿名公开访问时不会展示私有报告内容（受保护大屏登录后正常显示）。
+      </DtNotice>
+
       <DtNotice intent="warning" icon="alert-triangle">
         重新发布会生成新的公开链接，原链接将立即失效。
       </DtNotice>

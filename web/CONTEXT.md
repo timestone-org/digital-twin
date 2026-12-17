@@ -268,6 +268,4 @@ CSV 导入默认按当前数据源内的点位编码新增或更新，也可选�
 
 ## 报告工作面
 
-`pages/Reports` 按模板、编辑、生成记录、定时规则分路由。四类业务节点在结构化
-正文中保持身份，编辑器不在浏览器里另造 Word。报告接口类型由 platform OpenAPI
-生成到 `@dt/contracts` 的 `report.ts`，字段契约与生成一致性同时校验。
+`pages/Reports` 按模板、编辑、生成记录、定时规则分路由。四类业务节点在结构化正文中保持身份并按稳定 `node_id` 承接试算值；未试算时按与 Word 同口径的 CJK 列宽权重与图幅渲染纸面骨架，编辑器内嵌图片直传 `/report-assets:upload` 并在浏览器端鉴权拉取回显。大屏 `report-view` 通过 `report-template` 控件直选模板，使用 `/report-renders/latest` 与只读预览接口展示最新报告（适应宽度缩放、水印叠层与 4K DPR 补偿），公开匿名大屏严禁加载私有报告。报告接口类型由 platform OpenAPI 生成到 `@dt/contracts` 的 `report.ts`，字段契约与生成一致性同时校验。

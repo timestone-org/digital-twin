@@ -1,7 +1,8 @@
 <script setup lang="ts">
-/** @fileoverview 生成记录、状态轮询、产物下载与警告。 */
+/** @fileoverview 生成记录、状态轮询、在线 Word 预览、产物下载与警告。 */
 import {
   computed,
+  defineAsyncComponent,
   onBeforeUnmount,
   onMounted,
   ref,
@@ -11,12 +12,13 @@ import {
 import { RouterLink, useRoute } from 'vue-router'
 import {
   DtButton,
-  DtPagination,
   DtDataView,
+  DtIconButton,
   DtModal,
   DtNotice,
+  DtPagination,
+  DtSpinner,
   DtTag,
-  DtIconButton,
   useToast,
 } from '@dt/ui'
 import { PERMISSION_CODES } from '@dt/contracts'
@@ -31,6 +33,10 @@ import { useViewMode } from '@/composables/useViewMode'
 import { downloadBytes } from '@/utils/downloadJson'
 import { formatDateTime } from '@/utils/datetime'
 
+const ReportDocumentPreview = defineAsyncComponent(
+  () => import('@/features/reports/components/ReportDocumentPreview.vue'),
+)
+
 const COLUMNS: readonly DtDataColumn[] = [
   { key: 'template', label: '报告模板' },
   { key: 'period', label: '报告期', width: '9rem', card: 'title' },
@@ -40,13 +46,18 @@ const COLUMNS: readonly DtDataColumn[] = [
   {
     key: 'actions',
     label: '操作',
-    width: '5rem',
+    width: '7rem',
     align: 'right',
     card: 'actions',
   },
 ]
 const limit = ref(20)
 const selected = ref<ReportRender | null>(null)
+const previewRow = ref<ReportRender | null>(null)
+const previewBlob = shallowRef<Blob | null>(null)
+const previewLoading = ref(false)
+const previewError = ref('')
+const previewFetch = useRacedFetch()
 const route = useRoute()
 const renderId = computed(() =>
   typeof route.query.render === 'string' ? route.query.render : undefined,
@@ -97,7 +108,7 @@ watch(
 )
 
 onMounted(() => {
-  void catalog.run(() => api.listReportChoices(), {
+  void catalog.run((signal) => api.listReportChoices(signal), {
     ok: (items) => {
       templateNames.value = Object.fromEntries(
         items.map((item) => [item.id, item.name]),
@@ -110,27 +121,49 @@ onMounted(() => {
     if (active.value && !loading.value) void pages.refresh()
   }, 2000)
 })
+
 onBeforeUnmount(() => {
   if (timer) clearInterval(timer)
   catalog.cancel()
+  previewFetch.cancel()
   for (const transfer of downloads.value.values()) transfer.cancel()
   downloads.value.clear()
 })
+
 const toast = useToast()
-/**
- * 下载文件名：模板名-报告期，几份下下来分得清；模板名取不到时退回记录 id。
- * @param row 生成记录
- */
+
 function fileNameOf(row: ReportRender): string {
   const template = row.template_id ? templateNames.value[row.template_id] : ''
   const stem = template ? `${template}-${row.period}` : `report-${row.id}`
   return `${stem.replace(/[\\/:*?"<>|]/g, '_')}.docx`
 }
-/**
- * 下载一份产物。⚠ 失败走吐司不走 error：error 是列表取数那一格，写进去整张列表
- * 会被换成「加载失败」，下一次轮询又把那句话冲掉。
- * @param row 生成记录
- */
+
+function openPreview(row: ReportRender): void {
+  previewRow.value = row
+  previewBlob.value = null
+  previewError.value = ''
+  previewLoading.value = true
+  void previewFetch.run((signal) => api.previewReportFile(row.id, signal), {
+    ok: (blob) => {
+      previewBlob.value = blob
+    },
+    fail: (caught) => {
+      previewError.value = describeError(caught)
+    },
+    settled: () => {
+      previewLoading.value = false
+    },
+  })
+}
+
+function closePreview(): void {
+  previewFetch.cancel()
+  previewRow.value = null
+  previewBlob.value = null
+  previewError.value = ''
+  previewLoading.value = false
+}
+
 async function download(row: ReportRender): Promise<void> {
   const current = downloads.value.get(row.id)
   if (current) {
@@ -146,17 +179,19 @@ async function download(row: ReportRender): Promise<void> {
     settled: () => forgetDownload(row.id),
   })
 }
+
 function forgetDownload(id: string): void {
   const remaining = new Map(downloads.value)
   remaining.delete(id)
   downloads.value = remaining
 }
 </script>
+
 <template>
   <AppShell
     title="报告生成记录"
     back-to="/reports"
-    subtitle="任务状态与 Word 产物"
+    subtitle="任务状态、在线预览与 Word 产物下载"
   >
     <template #actions>
       <DtIconButton
@@ -195,7 +230,7 @@ function forgetDownload(id: string): void {
         :error="error"
         :empty="{
           title: '暂无生成记录',
-          hint: '在报告编辑页选择报告期并生成报告后，可在此查看任务状态和下载 Word 文件。',
+          hint: '在报告编辑页选择报告期并生成报告后，可在此查看任务状态、在线预览和下载 Word 文件。',
         }"
         @retry="pages.refresh()"
       >
@@ -250,17 +285,28 @@ function forgetDownload(id: string): void {
           </DtButton>
         </template>
         <template #cell-actions="{ row }">
-          <PermGuard :codes="[PERMISSION_CODES.reportRender]">
+          <div class="flex items-center justify-end gap-1">
             <DtIconButton
               v-if="row.status === 'succeeded' && row.kind === 'render'"
               size="sm"
               variant="ghost"
-              intent="primary"
-              :icon="downloads.has(row.id) ? 'close' : 'download'"
-              :label="downloads.has(row.id) ? '取消下载' : '下载 Word'"
-              @click="download(row)"
+              intent="neutral"
+              icon="eye"
+              label="在线预览"
+              @click="openPreview(row)"
             />
-          </PermGuard>
+            <PermGuard :codes="[PERMISSION_CODES.reportRender]">
+              <DtIconButton
+                v-if="row.status === 'succeeded' && row.kind === 'render'"
+                size="sm"
+                variant="ghost"
+                intent="primary"
+                :icon="downloads.has(row.id) ? 'close' : 'download'"
+                :label="downloads.has(row.id) ? '取消下载' : '下载 Word'"
+                @click="download(row)"
+              />
+            </PermGuard>
+          </div>
         </template>
         <template #pagination>
           <DtPagination
@@ -277,20 +323,67 @@ function forgetDownload(id: string): void {
         </template>
       </DtDataView>
     </div>
+
     <DtModal
+      width="44rem"
       :model-value="selected !== null"
-      title="生成提示"
+      title="生成提示与错误详情"
       @update:model-value="selected = null"
     >
       <DtNotice v-if="selected?.error" intent="danger">{{
         selected.error
       }}</DtNotice>
-      <p v-for="warning in selected?.warnings" :key="warning">
+      <p v-for="warning in selected?.warnings" :key="warning" class="text-sm">
         {{ warning }}
       </p>
       <p v-if="!selected?.warnings.length && !selected?.error">
         没有生成警告。
       </p>
+    </DtModal>
+
+    <DtModal
+      width="68rem"
+      :model-value="previewRow !== null"
+      :title="previewRow ? `在线预览 · ${fileNameOf(previewRow)}` : '在线预览'"
+      @update:model-value="!$event && closePreview()"
+    >
+      <div class="flex h-[72vh] min-h-0 flex-col gap-3">
+        <DtNotice v-if="previewError" intent="danger">
+          {{ previewError }}
+        </DtNotice>
+        <div
+          v-else-if="previewLoading"
+          class="flex flex-1 items-center justify-center"
+        >
+          <DtSpinner />
+        </div>
+        <ReportDocumentPreview
+          v-else-if="previewBlob"
+          class="min-h-0 flex-1"
+          :blob="previewBlob"
+          fit-width
+        />
+      </div>
+      <template #footer>
+        <PermGuard :codes="[PERMISSION_CODES.reportRender]">
+          <DtButton
+            v-if="previewRow"
+            size="sm"
+            icon="download"
+            @click="download(previewRow)"
+          >
+            下载 Word 原件
+          </DtButton>
+        </PermGuard>
+        <DtButton
+          size="sm"
+          variant="ghost"
+          intent="neutral"
+          @click="closePreview"
+        >
+          关闭
+        </DtButton>
+      </template>
     </DtModal>
   </AppShell>
 </template>

@@ -109,10 +109,11 @@ function expectWordLayout(host: HTMLElement): void {
   )
 }
 
-it('试算后正文按 Word 版式显示数值、表格和图表，改配置后回到占位', async () => {
+it('试算后正文按 Word 版式显示数值、表格和图表，改配置后回到高保真骨架占位', async () => {
   const { host, editor, store } = mountEditor()
-  expect(host.textContent).toContain('数值 · {能耗}')
-  expect(host.textContent).toContain('试算后在此显示')
+  expect(host.textContent).toContain('{能耗}kWh')
+  expect(host.textContent).toContain('数据表格')
+  expect(host.textContent).toContain('点击配置')
   store.set({
     period: '2026-09',
     signatures: previewSignatures(current(editor)),
@@ -145,11 +146,14 @@ it('试算后正文按 Word 版式显示数值、表格和图表，改配置后�
     }),
   )
   const table = host.querySelector('[data-report-node="dsTable"]')
-  expect(table?.querySelector('table')).toBeNull()
-  expect(table?.textContent).toContain('试算后在此显示')
+  // 改过配置后回到高保真表格占位骨架（带实际列头与列宽比例，而非旧版空白条）
+  expect(
+    table?.querySelector('table.report-paper-table--skeleton'),
+  ).not.toBeNull()
+  expect(table?.textContent).toContain('点击配置')
 })
 
-it('前面插入段落后路径变化，节点不会错拿别处的值', async () => {
+it('前面插入段落后路径变化，无 node_id 的节点不会错拿别处的值', async () => {
   const { host, editor, store } = mountEditor()
   store.set({
     period: '2026-09',
@@ -166,7 +170,7 @@ it('前面插入段落后路径变化，节点不会错拿别处的值', async (
   store.refresh()
   const values = [...host.querySelectorAll('[data-report-node="metricRef"]')]
   expect(values.map((item) => item.textContent)).toEqual([
-    '数值 · {能耗}',
-    '数值 · {能耗}',
+    '{能耗}kWh',
+    '{能耗}kWh',
   ])
 })

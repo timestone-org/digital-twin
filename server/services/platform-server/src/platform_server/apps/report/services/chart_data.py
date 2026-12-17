@@ -158,21 +158,27 @@ def _field_frame(loaded: list[LoadedSeries], spec: DataNodeSpec) -> ChartFrame:
 def _category_frame(
     loaded: list[LoadedSeries], spec: DataNodeSpec
 ) -> ChartFrame:
-    """按分类字段归并行，类目保持首次出现的顺序。Args: loaded, spec。"""
-    found = loaded[0].found
-    kinds = {column.key: column.data_type for column in found.columns}
-    if spec.category_key not in kinds:
-        raise ValueError("分类字段不存在，请重新选择横轴分类")
-    groups: dict[str, list[dict[str, object]]] = {}
-    for row in found.rows:
-        raw = row.values.get(spec.category_key)
-        label = (
-            format_value(raw, kinds[spec.category_key], precision=None)
-            if raw is not None
-            else EMPTY_CATEGORY
-        ) or EMPTY_CATEGORY
-        groups.setdefault(label, []).append(dict(row.values))
-    labels = list(groups)
+    """按分类字段归并行，各序列独立归组并保持首见顺序。Args: loaded, spec。"""
+    labels: list[str] = []
+    seen: set[str] = set()
+    per_series_groups: list[dict[str, list[object]]] = []
+    for item in loaded:
+        kinds = {column.key: column.data_type for column in item.found.columns}
+        if spec.category_key not in kinds:
+            raise ValueError("分类字段不存在，请重新选择横轴分类")
+        grouped: dict[str, list[object]] = {}
+        for row in item.found.rows:
+            raw = row.values.get(spec.category_key)
+            label = (
+                format_value(raw, kinds[spec.category_key], precision=None)
+                if raw is not None
+                else EMPTY_CATEGORY
+            ) or EMPTY_CATEGORY
+            if label not in seen:
+                seen.add(label)
+                labels.append(label)
+            grouped.setdefault(label, []).append(row.values.get(item.spec.key))
+        per_series_groups.append(grouped)
     if spec.order == "desc":
         labels.reverse()
     kept = labels[: spec.limit]
@@ -181,15 +187,9 @@ def _category_frame(
         series=[
             (
                 _series_name(item),
-                [
-                    aggregate(
-                        [values.get(item.spec.key) for values in groups[label]],
-                        spec.agg,
-                    )
-                    for label in kept
-                ],
+                [aggregate(grouped.get(label, []), spec.agg) for label in kept],
             )
-            for item in loaded
+            for item, grouped in zip(loaded, per_series_groups, strict=True)
         ],
         stamps=[],
         is_truncated=len(labels) > spec.limit,
@@ -220,14 +220,21 @@ def _time_frame(
 def _time_values(
     item: LoadedSeries, spec: DataNodeSpec, zone: ZoneInfo
 ) -> dict[datetime, object]:
-    if spec.bucket == "none":
-        return {
-            row.ts: row.values.get(item.spec.key) for row in item.found.rows
-        }
     grouped: dict[datetime, list[object]] = {}
     for row in item.found.rows:
-        stamp = bucket_start(row.ts.astimezone(zone), spec.bucket)
+        stamp = (
+            row.ts
+            if spec.bucket == "none"
+            else bucket_start(row.ts.astimezone(zone), spec.bucket)
+        )
         grouped.setdefault(stamp, []).append(row.values.get(item.spec.key))
+    if spec.bucket == "none":
+        return {
+            stamp: (
+                values[0] if len(values) == 1 else aggregate(values, spec.agg)
+            )
+            for stamp, values in grouped.items()
+        }
     return {
         stamp: aggregate(values, spec.agg) for stamp, values in grouped.items()
     }

@@ -42,6 +42,7 @@ const CONFIG_FIELD_TYPE_MEMBERS: Record<ConfigFieldType, true> = {
   image: true,
   json: true,
   'dashboard-ref': true,
+  'report-template': true,
 }
 const CONFIG_FIELD_SPAN_MEMBERS: Record<ConfigFieldSpan, true> = {
   half: true,
@@ -84,7 +85,7 @@ const INTERACTION_EVENT_MEMBERS: Record<InteractionEventName, true> = {
 }
 
 describe('配置字段', () => {
-  it('控件类型是这十四档', () => {
+  it('控件类型是这十五档', () => {
     expect([...CONFIG_FIELD_TYPES]).toEqual([
       'string',
       'textarea',
@@ -100,6 +101,7 @@ describe('配置字段', () => {
       'image',
       'json',
       'dashboard-ref',
+      'report-template',
     ])
   })
 

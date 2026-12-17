@@ -6,7 +6,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.web import Page, PageParams
 from platform_server.apps.report.crud import schedules
-from platform_server.apps.report.errors import ReportConflict, ReportNotFound
+from platform_server.apps.report.errors import (
+    ReportConflict,
+    ReportInvalid,
+    ReportNotFound,
+)
 from platform_server.apps.report.models import ReportSchedule
 from platform_server.apps.report.schemas.jobs import (
     ScheduleCreateIn,
@@ -34,7 +38,9 @@ async def list_schedules(
 async def create_schedule(
     session: AsyncSession, payload: ScheduleCreateIn, actor: str
 ) -> ScheduleOut:
-    await require_template(session, payload.template_id)
+    template = await require_template(session, payload.template_id)
+    if not template.is_enabled:
+        raise ReportInvalid("模板已停用，启用后再创建定时规则")
     row = await schedules.add(session, ReportSchedule(**payload.model_dump()))
     record_audit(
         session,
