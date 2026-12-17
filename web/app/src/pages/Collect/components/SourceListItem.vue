@@ -38,6 +38,7 @@ defineEmits<{ select: [] }>()
       <DtIcon
         name="server"
         :size="15"
+        class="shrink-0"
         :class="active ? 'text-accent-primary' : 'text-text-secondary'"
       />
       <span
@@ -47,18 +48,17 @@ defineEmits<{ select: [] }>()
       >
         {{ source.name }}
       </span>
-    </div>
-    <div class="flex items-center justify-between gap-2">
-      <span
-        class="min-w-0 flex-1 truncate font-mono text-2xs text-text-disabled"
-        :title="source.endpoint"
-      >
-        {{ source.endpoint }}
-      </span>
       <SourceStateTag
+        class="shrink-0"
         :runtime="source.runtime"
         :is-enabled="source.is_enabled"
       />
     </div>
+    <span
+      class="block w-full truncate font-mono text-2xs text-text-disabled"
+      :title="source.endpoint"
+    >
+      {{ source.endpoint }}
+    </span>
   </button>
 </template>

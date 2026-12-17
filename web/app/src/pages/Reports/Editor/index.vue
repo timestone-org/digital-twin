@@ -366,6 +366,7 @@ async function previewForAssistant(
     :title="draft.name || '编辑报告'"
     back-to="/reports"
     subtitle="配置采集/接口/台账来源、排版正文并试算生成 Word"
+    :compact-navigation-at="1366"
   >
     <template #actions>
       <PeriodInput
@@ -444,7 +445,13 @@ async function previewForAssistant(
         :stack-at="960"
         :panes="[
           { id: 'document', label: '报告正文', size: 68, minSize: 420 },
-          { id: 'settings', label: '报告配置', size: 32, minSize: 320 },
+          {
+            id: 'settings',
+            label: '报告配置',
+            size: 32,
+            minSize: 320,
+            maxSize: 560,
+          },
         ]"
       >
         <template #document>

@@ -27,12 +27,13 @@ export function useResizableLayout(options: LayoutOptions) {
     commit,
   )
   function nudge(index: number, delta: number): void {
-    const { sizes, minimums } = geometry.allocation.value
+    const { sizes, minimums, maximums } = geometry.allocation.value
     shares.value = resizePair(
       sizes,
       minimums,
       index,
       (sizes[index] ?? 0) + delta,
+      maximums,
     )
     commit()
   }

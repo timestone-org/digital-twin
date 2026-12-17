@@ -221,6 +221,7 @@ watch(
     :title="page.doc.pipeline.value?.name ?? '画布'"
     :subtitle="page.doc.pipeline.value?.code ?? ''"
     back-to="/modeling/pipelines"
+    :compact-navigation-at="1366"
   >
     <template #actions>
       <WorkflowActions
@@ -327,7 +328,13 @@ watch(
       storage-key="dt.modeling-canvas.layout"
       :stack-at="640"
       :panes="[
-        { id: 'operators', label: '算子库', size: 18, minSize: 180 },
+        {
+          id: 'operators',
+          label: '算子库',
+          size: 18,
+          minSize: 180,
+          maxSize: 320,
+        },
         { id: 'canvas', label: '建模画布', size: 82, minSize: 320 },
       ]"
     >

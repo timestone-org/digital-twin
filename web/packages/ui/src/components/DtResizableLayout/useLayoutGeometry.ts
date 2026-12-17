@@ -89,7 +89,12 @@ export function useLayoutGeometry(
     style,
     sizes: computed(() => allocation.value.sizes),
     limits: (index: number) =>
-      pairLimits(allocation.value.sizes, allocation.value.minimums, index),
+      pairLimits(
+        allocation.value.sizes,
+        allocation.value.minimums,
+        index,
+        allocation.value.maximums,
+      ),
   }
 }
 
