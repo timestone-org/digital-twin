@@ -230,8 +230,10 @@ scripts/ci-local.sh --all -j server-test # 强制全部后端测试
 scripts/ci-local.sh --all           # 可选：高风险或 CI 改动时用 act 跑整条流水线
 ```
 
-选测入口使用 Python 3.9 及以上版本读取 Git 差异。`--test` 选中后端时需要 Docker
-和 act。act 在本机串行执行，单独跑 `--test` 时平台和 OPC UA 各合成一个分片，只执行测试与 JUnit 自检。
+选测入口使用 Python 3.9 及以上版本读取 Git 差异。`--test` 选中后端或契约迁移时需要 Docker
+和 act。act 在本机串行执行，单独跑 `--test` 时平台和 OPC UA 各合成一个分片，并连同覆盖率
+棘轮、增量覆盖（≥85%）、零跳过自检与 Alembic `upgrade → downgrade → upgrade` 一并验证；
+前端选测与全量 `--test` 同样执行覆盖率阈值、棘轮、lcov 路径口径、零跳过与增量覆盖检查。
 `--affected` 和 `--all` 则保持正式 CI 的分片方式。原生 `pytest` 和 `pnpm test`
 仍按各自命令行传入的范围执行。
 
@@ -249,16 +251,18 @@ scripts/ci-local.sh --all           # 可选：高风险或 CI 改动时用 act 
 剩余预算用于其他检查。启动时会打印分配结果，本轮运行中保持不变。
 内存用量是估算值。资源采样失败时使用两路检查和单线程 ESLint。
 
-`--fast --full` 运行 22 道闸门脚本，以及七项格式、lint 和类型检查。`pyright` 检查后端
-并自检覆盖范围，`pyright-scripts` 用 strict 模式检查 `scripts/gates/` 和
-`scripts/ci/`。其余五项是 `prettier`、`black`、`ruff`、`eslint` 和
-`typecheck`（含 `web/e2e`）。本地将 `pnpm lint` 的配置、应用源码、测试、组件包和 `e2e` 五个子命令
-分别调度，覆盖全量文件，因此共显示 33 项。手动指定并行上限至少为 4 时，
-应用源码检查使用两个 ESLint 工作线程。GitHub CI 全量时按文件分片执行。仅改页面时，本机和主干的 ESLint 都按页面目录分源码和测试两组。
+`--fast --full` 运行 23 道闸门脚本（含 `check_secrets` 复用 `ci.yml` 钉死版本 `gitleaks`
+同时扫描 Git 历史与未提交工作树改动），以及前端契约测试（`web-contracts`，覆盖全仓
+`*.contract.spec.ts` 与跨端线形测试）、前端构建与首屏包体预算（`web-build`）、
+供应链漏洞检查（`pip-audit` / `pnpm-audit`，仅在 `supply-chain` 计划内或 `--full` 运行），
+加上七项格式、lint 和类型检查：`pyright` 检查后端并自检覆盖范围，`pyright-scripts` 用
+strict 模式检查 `scripts/gates/` 和 `scripts/ci/`，其余五项是 `prettier`、`black`、`ruff`、
+`eslint` 和 `typecheck`（含 `web/e2e`）。本地将 `pnpm lint` 的配置、应用源码、测试、组件包
+和 `e2e` 五个子命令分别调度，覆盖全量文件，因此共显示 38 项。手动指定并行上限至少为 4 时，
+应用源码检查使用两个 ESLint 工作线程。GitHub CI 全量时按文件分片执行。仅改页面时，本机和
+主干的 ESLint 都按页面目录分源码和测试两组，同时保留 `e2e` 检查与全局前端契约测试。
 
-正式 CI 的第 1–2 段还扫描完整 Git 历史中的密钥，生成后端测试矩阵，并执行前端构建和首屏包体预算检查。
-
-快闸按选测范围调用 `check_openapi_sync.py` 与 `check_generated_types.py`，提前发现路由、说明或 OpenAPI 生成类型未重新导出的情况。主流水线的契约与前端静态作业在快闸通过后与测试并行执行。
+快闸按选测范围调用 `check_openapi_sync.py` 与 `check_generated_types.py`，提前发现路由、说明或 OpenAPI 生成类型未重新导出的情况；同时运行 `web-contracts`、`web-build` 与 `check_secrets`，把最容易在合入 `main` 后暴露的契约漂移、SCSS/打包错误与机密扫描提前拦截在本地快检内。主流水线的契约迁移、真库测试与覆盖率汇总则在 `--test` / `main` push 上执行。
 
 正式 CI 在 main 上检查增量覆盖（diff-cover）并运行真库用例。高风险变更若要
 在合并前验证增量覆盖，可运行带 `--cov-branch` 的 pytest，再运行

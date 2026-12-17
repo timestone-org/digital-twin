@@ -102,7 +102,7 @@ def test_fast_ci_overlaps_checks_and_reports_both_failures(
             "2",
         )
     assert output.count("❌") == 2
-    assert output.count("✅") == 31
+    assert output.count("✅") == 36
     assert "tests failed" in output
     assert "lint failed" in output
 
@@ -116,9 +116,18 @@ def test_fast_ci_serial_limit_runs_each_check_once(tmp_path: Path) -> None:
     )
     output = _run_fast(tmp_path, command, command, 0, "-j", "1")
     commands = (tmp_path / "commands").read_text().splitlines()
-    assert len(commands) == len(set(commands)) == 35
-    assert output.count("✅") == 33
+    assert len(commands) == len(set(commands)) == 43
+    assert output.count("✅") == 38
+    assert any("check_secrets.py" in item for item in commands)
     assert any("check_generated_types.py" in item for item in commands)
+    assert any("check_bundle_budget.py" in item for item in commands)
+    assert "build:bundle" in commands
+    assert any(
+        item.startswith("exec vitest run ") and ".contract.spec.ts" in item
+        for item in commands
+    )
+    assert any("pip-audit" in item for item in commands)
+    assert "audit --audit-level=high" in commands
     assert "lint:e2e" in commands
     manifest = json.loads((ROOT / "web/package.json").read_text())
     steps = manifest["scripts"]["lint"].split(" && ")
@@ -164,3 +173,169 @@ def test_fast_ci_budgets_lint_threads_with_other_checks(
     expected = f" --concurrency {workers}" if workers > 1 else ""
     assert command == f"lint:app-src{expected}"
     assert f"最多 {jobs} 项并行" in output
+
+
+def _run_scoped_fast(
+    tmp_path: Path,
+    scope_lines: str,
+) -> list[str]:
+    """用固定选测计划运行 `--fast`，返回实际执行的检查项名称。"""
+    uv = tmp_path / "uv"
+    uv.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    pnpm = tmp_path / "pnpm"
+    pnpm.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    python_bin = tmp_path / "python3"
+    python_bin.write_text(
+        "#!/bin/sh\n"
+        'if [ "$2" = "baseline" ]; then\n'
+        "    echo '0123456789abcdef0123456789abcdef01234567'\n"
+        "    exit 0\n"
+        "fi\n"
+        "cat <<'EOF'\n"
+        f"{scope_lines}\n"
+        "EOF\n",
+        encoding="utf-8",
+    )
+    for tool in (uv, pnpm, python_bin):
+        tool.chmod(0o700)
+    result = subprocess.run(
+        ["bash", str(ROOT / "scripts/ci-local.sh"), "--fast", "-j", "1"],
+        env={
+            "PATH": f"{tmp_path}{os.pathsep}{os.defpath}",
+            "TMPDIR": str(tmp_path),
+        },
+        capture_output=True,
+        check=False,
+        text=True,
+        timeout=15,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    return [
+        line.removeprefix("启动 ").strip()
+        for line in result.stdout.splitlines()
+        if line.startswith("启动 ")
+    ]
+
+
+def test_fast_ci_selects_high_risk_web_and_stage1_checks_for_page_change(
+    tmp_path: Path,
+) -> None:
+    started = set(
+        _run_scoped_fast(
+            tmp_path,
+            'jobs=["web-focused","web-lint","web-static"]\n'
+            "suites=\n"
+            "pages=Assets\n"
+            "wire=false",
+        )
+    )
+    assert {
+        "check_secrets",
+        "check_ci_hygiene",
+        "check_config_secrets",
+        "check_api_contract",
+        "web-contracts",
+        "web-build",
+        "lint:app-src",
+        "lint:app-tests",
+        "lint:e2e",
+        "typecheck",
+        "prettier",
+    } <= started
+    assert not (
+        started
+        & {"pyright", "pip-audit", "pnpm-audit", "lint:config", "lint:packages"}
+    )
+
+
+def test_fast_ci_runs_web_contracts_on_backend_contract_change(
+    tmp_path: Path,
+) -> None:
+    started = set(
+        _run_scoped_fast(
+            tmp_path,
+            'jobs=["contracts","server-coverage","server-static","server-test"]\n'
+            "suites=opcua\n"
+            "pages=\n"
+            "wire=false",
+        )
+    )
+    assert {"check_secrets", "check_openapi_sync", "web-contracts"} <= started
+    assert "web-build" not in started
+    assert "pip-audit" not in started
+
+
+def test_local_test_mode_exports_baseline_and_runs_coverage_and_contracts(
+    tmp_path: Path,
+) -> None:
+    head_sha = subprocess.check_output(
+        ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True
+    ).strip()
+    log = tmp_path / "invocations.log"
+    uv = tmp_path / "uv"
+    uv.write_text(
+        '#!/bin/sh\necho "uv|${BASELINE:-}|$*" >> "$LOG_FILE"\n',
+        encoding="utf-8",
+    )
+    pnpm = tmp_path / "pnpm"
+    pnpm.write_text(
+        '#!/bin/sh\necho "pnpm|${BASELINE:-}|$*" >> "$LOG_FILE"\n',
+        encoding="utf-8",
+    )
+    act = tmp_path / "act"
+    act.write_text(
+        '#!/bin/sh\necho "act|${BASELINE:-}|$*" >> "$LOG_FILE"\n',
+        encoding="utf-8",
+    )
+    python_bin = tmp_path / "python3"
+    python_bin.write_text(
+        "#!/bin/sh\n"
+        'if [ "$2" = "baseline" ]; then\n'
+        f"    echo '{head_sha}'\n"
+        "    exit 0\n"
+        "fi\n"
+        'if [ "$2" = "event" ]; then\n'
+        "    echo '{}'\n"
+        "    exit 0\n"
+        "fi\n"
+        "cat <<'EOF'\n"
+        'jobs=["contracts","server-coverage","server-static","server-test","web-coverage","web-lint","web-static","web-test"]\n'
+        "suites=platform\n"
+        "pages=\n"
+        "wire=true\n"
+        "EOF\n",
+        encoding="utf-8",
+    )
+    for tool in (uv, pnpm, act, python_bin):
+        tool.chmod(0o700)
+    result = subprocess.run(
+        ["bash", str(ROOT / "scripts/ci-local.sh"), "--test"],
+        env={
+            "PATH": f"{tmp_path}{os.pathsep}{os.defpath}",
+            "TMPDIR": str(tmp_path),
+            "LOG_FILE": str(log),
+        },
+        capture_output=True,
+        check=False,
+        text=True,
+        timeout=15,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    recorded = log.read_text(encoding="utf-8").splitlines()
+    assert any(
+        line.startswith(f"pnpm|{head_sha}|") and "--coverage" in line
+        for line in recorded
+    )
+    assert any("check_coverage.py web" in line for line in recorded)
+    assert any(
+        f"diff-cover web/coverage/lcov.info --compare-branch {head_sha}" in line
+        for line in recorded
+    )
+    assert any(
+        line.startswith("act|")
+        and "--env CI_LOCAL_TEST=1 -j server-coverage" in line
+        for line in recorded
+    )
+    assert any(
+        line.startswith("act|") and "-j contracts" in line for line in recorded
+    )

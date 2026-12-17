@@ -12,6 +12,7 @@ from unittest.mock import patch
 
 import check_generated_types
 import check_openapi_sync
+import check_secrets
 import check_service_deps
 import check_typecheck_scope
 import pytest
@@ -191,6 +192,7 @@ def test_structure_runner_propagates_failure_and_is_used_by_ci(
         "check_service_deps.py",
         "check_openapi_sync.py",
         "check_generated_types.py",
+        "check_secrets.py",
         "check_ci_hygiene.py",
         "check_licenses.py",
         "check_logic_version.py",
@@ -295,3 +297,79 @@ def test_nightly_workflow_shards_opcua_mutation_and_reports_all_jobs() -> None:
     build_step = next(step for step in a11y_steps if step.get("name") == "构建")
     assert str(build_step["run"]).strip() == "pnpm build:bundle"
     assert set(jobs["report"]["needs"]) == set(jobs) - {"report"}
+
+
+def test_secrets_gate_and_local_act_stay_aligned_with_ci() -> None:
+    version = check_secrets.configured_version()
+    secrets_steps = _workflow_steps("secrets")
+    assert any(
+        f"version={version}" in str(step.get("run", ""))
+        for step in secrets_steps
+    )
+    local_script = (ROOT / "scripts" / "ci-local.sh").read_text(
+        encoding="utf-8"
+    )
+    assert (
+        "for job in secrets hygiene structure server-static web-static web-lint"
+        in local_script
+    )
+    actrc = (ROOT / ".actrc").read_text(encoding="utf-8")
+    assert "--pull=false" in actrc
+
+
+def test_web_focused_runs_global_contracts_for_page_only_changes(
+    tmp_path: Path,
+) -> None:
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    pnpm = fake_bin / "pnpm"
+    pnpm.write_text(
+        '#!/bin/sh\necho "$*" > "$TMPDIR/vitest_args"\n', encoding="utf-8"
+    )
+    pnpm.chmod(0o700)
+    result = subprocess.run(
+        ["bash", str(ROOT / "scripts/ci/web_focused.sh")],
+        cwd=ROOT,
+        env={
+            "PATH": f"{fake_bin}:/usr/bin:/bin",
+            "TMPDIR": str(tmp_path),
+            "CI_PAGES": "Assets",
+            "CI_WIRE": "false",
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=10,
+    )
+    assert result.returncode == 0, result.stderr
+    recorded = (tmp_path / "vitest_args").read_text(encoding="utf-8")
+    assert "app/tests/pages/Assets/" in recorded
+    assert "app/tests/contract/" in recorded
+    assert ".contract.spec.ts" in recorded
+
+
+def test_web_lint_includes_e2e_when_pages_are_scoped(tmp_path: Path) -> None:
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    pnpm = fake_bin / "pnpm"
+    pnpm.write_text(
+        '#!/bin/sh\necho "$*" > "$TMPDIR/pnpm_args"\n', encoding="utf-8"
+    )
+    pnpm.chmod(0o700)
+    result = subprocess.run(
+        ["bash", str(ROOT / "scripts/ci/web_lint.sh"), "2"],
+        cwd=ROOT,
+        env={
+            "PATH": f"{fake_bin}:/usr/bin:/bin",
+            "TMPDIR": str(tmp_path),
+            "CI_PAGES": "Home",
+            "ESLINT_CONCURRENCY": "1",
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=10,
+    )
+    assert result.returncode == 0, result.stderr
+    recorded = (tmp_path / "pnpm_args").read_text(encoding="utf-8")
+    assert " e2e" in f" {recorded}"

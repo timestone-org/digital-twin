@@ -210,3 +210,38 @@ def test_per_suite_timing_directory_updates_each_suite_independently(
         "platform": {"tests/a.py": 4.2},
         "opcua": {"tests/b.py": 1.5},
     }
+
+
+@pytest.mark.parametrize("suite", ["platform", "opcua"])
+def test_single_sharded_suite_flat_download_is_normalized(
+    tmp_path: Path, suite: str
+) -> None:
+    (tmp_path / "coverage.data").write_text("data", encoding="utf-8")
+    (tmp_path / "manifest.json").write_text(
+        json.dumps(
+            {
+                "collected": ["tests/unit/test_a.py::test_ok"],
+                "selected": ["tests/unit/test_a.py::test_ok"],
+            }
+        ),
+        encoding="utf-8",
+    )
+    (tmp_path / "junit.xml").write_text(
+        '<testsuite tests="1"><testcase file="tests/unit/test_a.py" '
+        'name="test_ok" time="0.5"/></testsuite>',
+        encoding="utf-8",
+    )
+    timings = verify_backend(tmp_path, "1", "local", {suite})
+    assert timings == {suite: {"tests/unit/test_a.py": 0.5}}
+    folder = tmp_path / f"backend-1-{suite}-1"
+    assert (folder / "coverage.data").is_file()
+    assert (folder / "manifest.json").is_file()
+    assert (folder / "junit.xml").is_file()
+
+
+def test_single_sharded_suite_rejects_incomplete_flat_download(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "coverage.data").write_text("data", encoding="utf-8")
+    with pytest.raises(ValueError, match="产物不齐全"):
+        verify_backend(tmp_path, "1", "local", {"platform"})

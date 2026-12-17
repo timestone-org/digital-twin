@@ -11,6 +11,9 @@
 # Apple Silicon 上不指定架构会拉到 arm64 镜像，与 CI 的 amd64 行为不一致
 --container-architecture=linux/amd64
 
+# 本地已有镜像时直接复用，避免每次 act 都向镜像源重新拉取或撞限流
+--pull=false
+
 # ⚠ 不开 --reuse：复用容器会让并发作业共用同一个文件系统，一个作业的产物
 # 与失败会串到另一个作业上，报出来的失败作业名与真实的对不上。
 
@@ -27,7 +30,7 @@
 # 那个 action 偶发地只出 set-output、不出 add-path，于是下一步就是一句
 # `pnpm: command not found`——同一份代码上一轮还全绿，看着像流水线红了。
 # 显式补进 PATH 之后它出不出 add-path 都不影响。
---env=PATH=/opt/acttoolcache/node/24.22.3/x64/bin:/opt/acttoolcache/node/24.19.0/x64/bin:/root/.local/bin:/root/setup-pnpm/node_modules/.bin:/root/setup-pnpm/node_modules/.bin/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+--env=PATH=/opt/acttoolcache/node/24.24.0/x64/bin:/opt/acttoolcache/node/24.22.3/x64/bin:/opt/acttoolcache/node/24.19.0/x64/bin:/root/.local/bin:/root/setup-pnpm/node_modules/.bin:/root/setup-pnpm/node_modules/.bin/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
 # ⚠ 保持 act 默认的 host 网络：它把服务容器的端口映射到宿主，作业于是能用
 # `localhost` 访问——与 GitHub 的服务容器完全一致，流水线里不必为本地另写

@@ -61,11 +61,10 @@ run_rest() {
 run_shard() {
   local suite=$1 module=$2
   local flags=(-q -p ci.pytest_shard --cov="$module" --cov-report= --cov-fail-under=0)
-  # --test 不汇总分片，只需单次执行和 JUnit 自检。
   if [[ -n ${ACT:-} && ${CI_LOCAL_TEST:-} == 1 ]]; then
     [[ ${CI_SHARD_COUNT:?} == 1 ]] || exit 2
-    flags=(-q)
-  elif [[ "$suite" == opcua ]]; then
+  fi
+  if [[ "$suite" == opcua ]]; then
     # ADR-0008：真实握手使用 sysmon 行覆盖。
     export COVERAGE_CORE=sysmon
   else
@@ -79,9 +78,7 @@ run_shard() {
       --junitxml="$reports/junit.xml" 2>&1 | tee "$reports/pytest.log"
   )
   check_result "$reports/junit.xml" "$reports/pytest.log"
-  if [[ -z ${ACT:-} || ${CI_LOCAL_TEST:-} != 1 ]]; then
-    test -s "$reports/coverage.data"
-  fi
+  test -s "$reports/coverage.data"
 }
 
 case "$1" in
