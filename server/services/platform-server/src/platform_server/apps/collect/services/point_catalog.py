@@ -21,6 +21,53 @@ from platform_server.apps.collect.protocols import DataType, as_data_type
 from timeseries import InvalidNodeKey, compose_node_key, split_node_key
 
 
+@dataclass(frozen=True)
+class PointSpec:
+    """跨模块只读消费的点位元数据快照。"""
+
+    node_key: str
+    source_id: UUID
+    code: str
+    name: str
+    data_type: DataType
+    unit: str
+    archive_enabled: bool
+
+
+async def read_point_specs(
+    session: AsyncSession, node_keys: Sequence[str]
+) -> dict[str, PointSpec]:
+    """批量读取已保存点位的只读元数据。Args: session, node_keys。"""
+    pairs = _parse(frozenset(node_keys))
+    if not pairs:
+        return {}
+    rows = await session.execute(
+        select(
+            CollectPoint.source_id,
+            CollectPoint.code,
+            CollectPoint.name,
+            CollectPoint.data_type,
+            CollectPoint.unit,
+            CollectPoint.archive_enabled,
+        ).where(
+            tuple_(CollectPoint.source_id, CollectPoint.code).in_(list(pairs))
+        )
+    )
+    found: dict[str, PointSpec] = {}
+    for source_id, code, name, data_type, unit, archive_enabled in rows.all():
+        key = compose_node_key(source_id, code)
+        found[key] = PointSpec(
+            node_key=key,
+            source_id=source_id,
+            code=code,
+            name=name,
+            data_type=as_data_type(data_type),
+            unit=unit or "",
+            archive_enabled=bool(archive_enabled),
+        )
+    return found
+
+
 async def configured_data_type(
     session: AsyncSession, source_id: UUID, point_code: str
 ) -> DataType | None:

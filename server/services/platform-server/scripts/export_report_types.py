@@ -34,6 +34,15 @@ ROOTS = (
     "ImportTicketOut",
     "ImportTicketIn",
     "ImportStartIn",
+    "ReportCollectSource",
+    "ReportCollectPoint",
+    "ReportApiConnectionCreateIn",
+    "ReportApiConnectionUpdateIn",
+    "ReportApiConnectionItemOut",
+    "ReportApiProbeIn",
+    "ReportApiProbeOut",
+    "LatestRenderOut",
+    "ReportAssetUploadOut",
 )
 ALIASES = (
     ("ReportTemplate", "ReportTemplateOut"),
@@ -50,6 +59,12 @@ ALIASES = (
     ("ReportSchedule", "ScheduleOut"),
     ("ReportScheduleCreate", "ScheduleCreateIn"),
     ("ReportScheduleUpdate", "ScheduleUpdateIn"),
+    ("ReportApiConnectionItem", "ReportApiConnectionItemOut"),
+    ("ReportApiConnectionCreate", "ReportApiConnectionCreateIn"),
+    ("ReportApiConnectionUpdate", "ReportApiConnectionUpdateIn"),
+    ("ReportApiProbe", "ReportApiProbeOut"),
+    ("ReportLatestRender", "LatestRenderOut"),
+    ("ReportAssetUpload", "ReportAssetUploadOut"),
 )
 
 

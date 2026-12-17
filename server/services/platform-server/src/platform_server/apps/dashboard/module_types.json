@@ -46,6 +46,10 @@
       "doc": "滑杆。值与 number 同为 JSON number，受 `min`/`max`/`step` 约束；差别只在控件。"
     },
     {
+      "type": "report-template",
+      "doc": "报告模板编码引用。值是报告模板的 code 字符串（如 energy_monthly）；留空字符串表示跨全部模板读取最新成功报告。"
+    },
+    {
       "type": "string",
       "doc": "单行文本。写 JSON 字符串；`placeholder` 只是输入框提示，不是缺省值。"
     },
@@ -13880,7 +13884,7 @@
       "type": "report-view",
       "display_name": "报告展示",
       "category": "数据",
-      "description": "报告展示节点按模板编码呈现最新一份成功生成的报告，适合报告弹窗或持续展示区域。实时监测指标应使用信息卡片，节点不会把尚未完成的任务当成报告。正文与图表来自生成时的文件和快照，支持刷新与 Word 下载；未选编码时查询全部模板。报告读取遵守登录和报告权限，匿名公开屏不开放私有报告。",
+      "description": "报告展示节点按所选报告模板呈现最新一份成功生成的报告，适合报告弹窗或持续展示区域。实时监测指标应使用信息卡片，节点不会把尚未完成的任务当成报告。正文与图表来自生成时的文件和快照，支持适应宽度缩放、定时刷新与 Word 下载；未选模板时跨全部模板取最新成功报告。报告读取遵守登录与 report:view 权限，匿名公开屏不开放私有报告。",
       "icon": "table",
       "default_size": {
         "width": 900,
@@ -13901,12 +13905,31 @@
         },
         {
           "key": "templateCode",
-          "label": "报告模板编码",
-          "type": "string",
+          "label": "报告模板",
+          "type": "report-template",
           "default": "",
           "group": "报告来源与刷新",
-          "help": "复制「报告模板」中的模板编码，需与目录中的编码完全一致。留空会跨模板查找最新成功生成的报告，导入、排队和失败记录会被跳过。",
+          "help": "直接从报告模板目录选择，或留空以跨全部模板查找最新成功报告；导入、排队和失败记录会被自动跳过。",
           "span": "full"
+        },
+        {
+          "key": "orderBy",
+          "label": "最新排序口径",
+          "type": "enum",
+          "default": "period",
+          "options": [
+            {
+              "value": "period",
+              "label": "按最新报告期优先"
+            },
+            {
+              "value": "created_at",
+              "label": "按最近生成时间优先"
+            }
+          ],
+          "group": "报告来源与刷新",
+          "help": "默认按最新报告期排序，补算历史旧期报告不会把大屏上的当期最新报告顶掉。",
+          "span": "half"
         },
         {
           "key": "refreshSeconds",
@@ -13918,6 +13941,15 @@
           "span": "half",
           "min": 0,
           "max": 3600
+        },
+        {
+          "key": "fitWidth",
+          "label": "自适应卡片宽度缩放",
+          "type": "boolean",
+          "default": true,
+          "group": "报告来源与刷新",
+          "help": "开启后按大屏卡片宽度等比缩放 Word 页面，避免出现横向滚动条或内容被裁切。",
+          "span": "full"
         }
       ],
       "bindings": [],

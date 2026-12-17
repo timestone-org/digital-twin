@@ -157,7 +157,13 @@ describe('能管列表接口配置', () => {
       { name: '能耗_第2项', table: 't', key: 'x' },
     ])
     expect(found).toEqual([
-      { name: '能耗_第3项', table: 'api:energy', key: 'c', mode: 'latest' },
+      {
+        name: '能耗_第3项',
+        table: 'api:energy',
+        key: 'c',
+        mode: 'latest',
+        offset: 0,
+      },
     ])
   })
   it('列表来源的指标按原值插入，其余保留两位小数', () => {

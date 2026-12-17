@@ -3,10 +3,12 @@
 import asyncio
 import uuid
 from datetime import UTC, datetime, timedelta
+from typing import Protocol
 from zoneinfo import ZoneInfo
 
 from sqlalchemy.exc import IntegrityError
 
+from lib.errors import AppError
 from lib.logging import current_traceparent, get_logger
 from platform_server.apps.report.crud import renders, schedules
 from platform_server.apps.report.models import ReportRender
@@ -26,12 +28,21 @@ from platform_server.apps.report.services.render_service import (
 from platform_server.apps.report.services.template_service import (
     record_audit,
     require_template,
+    require_valid,
 )
 from platform_server.apps.report.services.worker import WorkerOptions
 from platform_server.apps.runtime_params.services import param_service
 
 _logger = get_logger("platform.report.scheduler")
 _PAGE_SIZE = 100
+
+
+class SchedulerLease(Protocol):
+    """报告调度器单活租约最小协议。"""
+
+    async def acquire(self) -> bool: ...
+    async def renew(self) -> bool: ...
+    async def release(self) -> None: ...
 
 
 def due_period(
@@ -58,14 +69,21 @@ def next_due_period(
 
 
 class ReportScheduler:
-    """一分钟一拍，有界扫描规则。"""
+    """一分钟一拍，单活租约保护下的有界扫描规则。"""
 
     def __init__(
-        self, options: WorkerOptions, timezone: str, is_enabled: bool
+        self,
+        options: WorkerOptions,
+        timezone: str,
+        is_enabled: bool,
+        *,
+        lease: SchedulerLease | None = None,
     ) -> None:
         self._options = options
         self._timezone = timezone
         self._enabled = is_enabled
+        self._lease = lease
+        self._is_leader = lease is None
         self._stop = asyncio.Event()
         self._idle = asyncio.Event()
         self._idle.set()
@@ -74,6 +92,12 @@ class ReportScheduler:
     def stop(self) -> None:
         self._stop.set()
         self._dispatcher.stop()
+
+    async def release(self) -> None:
+        """关停时主动让出单活租约。"""
+        if self._lease is not None and self._is_leader:
+            self._is_leader = False
+            await self._lease.release()
 
     async def drain(self, timeout_s: float) -> None:
         try:
@@ -84,12 +108,23 @@ class ReportScheduler:
                 "report_scheduler_drain_timeout", "报告调度未在宽限期内完成"
             )
 
+    async def _ensure_leader(self) -> bool:
+        if self._lease is None:
+            return True
+        if self._is_leader:
+            self._is_leader = await self._lease.renew()
+        else:
+            self._is_leader = await self._lease.acquire()
+        return self._is_leader
+
     async def run(self) -> None:
         while not self._stop.is_set():
             self._idle.clear()
             try:
-                await self.tick(datetime.now(UTC))
+                if await self._ensure_leader():
+                    await self.tick(datetime.now(UTC))
             except Exception as error:
+                self._is_leader = self._lease is None
                 _logger.error(
                     "report_scheduler_failed", "报告调度失败", error=error
                 )
@@ -148,6 +183,16 @@ class ReportScheduler:
                 return
             body = TemplateBody.model_validate(template.body_json)
             body.granularity = rule.granularity
+            try:
+                require_valid(body)
+            except AppError as error:
+                _logger.warning(
+                    "report_schedule_template_invalid",
+                    "定时规则引用的模板校验未通过，跳过本次调度",
+                    schedule_id=str(rule.id),
+                    reason=error.message,
+                )
+                return
             row = ReportRender(
                 template_id=rule.template_id,
                 schedule_id=rule.id,
@@ -163,6 +208,10 @@ class ReportScheduler:
                 async with session.begin_nested():
                     await renders.add(session, row)
             except IntegrityError:
+                # ⚠ 同期已有记录时须推进水位，防止修改粒度或补跑后卡死
+                stored = await schedules.get(session, rule.id)
+                if stored is not None:
+                    stored.last_run_period = period
                 return
             stored = await schedules.get(session, rule.id)
             if stored is not None:

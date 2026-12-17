@@ -28,12 +28,20 @@ function decodeAssets(stage: HTMLElement): Promise<unknown> {
 
 const INITIAL_DATA_WAIT_MS = 10_000
 
-/** 报告经历取原件、载入渲染组件和绘制文档三个阶段；空态和错误态都可直接截图。 */
+/** 报告经历取原件、载入渲染组件、绘制文档与内嵌图表四个阶段；空态和错误态都可直接截图。 */
 function waitingForReport(stage: HTMLElement): boolean {
-  return (
+  if (
     stage.querySelector(
       '.report-host .dt-spinner, .report-host__body:not(:has(.report-document))',
     ) !== null
+  ) {
+    return true
+  }
+  return Array.from(
+    stage.querySelectorAll('.report-document [data-report-chart]'),
+  ).some(
+    (slot) =>
+      slot.querySelector('canvas, .report-document__chart-fallback') === null,
   )
 }
 

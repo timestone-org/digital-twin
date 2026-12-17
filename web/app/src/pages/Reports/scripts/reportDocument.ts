@@ -6,9 +6,13 @@ import type {
   ReportTemplateUpdate,
 } from '@dt/contracts'
 
+/** 模板与来源编码口径，与后端 `schemas/common.py` `Code` 一致。 */
+export const REPORT_CODE_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
+
 export function documentFrom(value: unknown): ReportDocument {
   if (!isRecord(value) || typeof value['type'] !== 'string')
     throw new Error('文档结构无效')
@@ -20,12 +24,14 @@ export function documentFrom(value: unknown): ReportDocument {
   if (Array.isArray(value['marks'])) node.marks = value['marks'].map(markFrom)
   return node
 }
+
 function markFrom(
   value: unknown,
 ): NonNullable<ReportDocument['marks']>[number] {
   const parsed = documentFrom(value)
   return { type: parsed.type, ...(parsed.attrs ? { attrs: parsed.attrs } : {}) }
 }
+
 /**
  * 正文的规范形：键排序、去掉空值与空的 marks。服务端存的形状与 Umo 吐出来的
  * 形状键序不同、空值写法不同，语义却一样；比较「改没改」只能比这个。
@@ -47,18 +53,21 @@ function canonicalValue(value: unknown): unknown {
   }
   return out
 }
-export function blankReport(name = '新报告'): ReportBody {
+
+export function blankReport(name = '新报告', description = ''): ReportBody {
   return {
     name,
     granularity: 'month',
     is_enabled: true,
-    description: '',
+    description,
     metrics: [],
     api_sources: [],
+    collect_sources: [],
     page_json: {},
     doc_json: { type: 'doc', content: [{ type: 'paragraph', content: [] }] },
   }
 }
+
 export function reportDraft(template: ReportTemplate): ReportBody {
   return {
     name: template.name,
@@ -67,16 +76,19 @@ export function reportDraft(template: ReportTemplate): ReportBody {
     is_enabled: template.is_enabled,
     metrics: template.metrics,
     api_sources: template.api_sources ?? [],
+    collect_sources: template.collect_sources ?? [],
     page_json: template.page_json,
     doc_json: template.doc_json,
   }
 }
+
 export function reportUpdate(
   body: ReportBody,
   version: number,
 ): ReportTemplateUpdate {
   return { ...body, expected_version: version }
 }
+
 export const GRANULARITIES = [
   { value: 'day', label: '日报' },
   { value: 'month', label: '月报' },

@@ -1,40 +1,34 @@
-/** @fileoverview 按模板查找最新成功生成的报告，忽略失败、排队与导入任务。 */
-import type { ReportRender, ReportTemplateSummary } from '@dt/contracts'
-import { listReportChoices, listReportRenders } from '@/api/reports'
+/** @fileoverview 通过服务端单次索引查询获取最新成功生成的报告（支持按报告期或生成时间排序）。 */
+import type { ReportRender } from '@dt/contracts'
+import { getLatestReportRender } from '@/api/reports'
+
+export type ReportLatestOrder = 'period' | 'created_at'
 
 export interface LatestReport {
   name: string
   record: ReportRender
+  watermarkText?: string
 }
 
-/** 将模板编码收敛为目录中的唯一模板。 */
-async function resolveTemplate(
-  code: string,
-): Promise<ReportTemplateSummary | undefined> {
-  if (!code) return undefined
-  const template = (await listReportChoices()).find(
-    (item) => item.code === code,
-  )
-  if (!template) throw new Error(`未找到报告模板：${code}`)
-  return template
-}
-
-/** 有界续读记录，成功记录以服务端创建顺序为准。 */
+/**
+ * 查询最新一份成功生成的正式报告（自动跳过失败、排队与导入任务）。
+ * @param code 模板编码；空串表示跨全部模板查询
+ * @param signal 中止信号
+ * @param orderBy 排序口径，默认按最新报告期优先
+ */
 export async function findLatestReport(
   code: string,
   signal: AbortSignal,
+  orderBy: ReportLatestOrder = 'period',
 ): Promise<LatestReport | null> {
-  const template = await resolveTemplate(code)
-  let after: string | undefined
-  for (let page = 0; page < 50; page += 1) {
-    signal.throwIfAborted()
-    const result = await listReportRenders(after, template?.id, signal)
-    const record = result.items.find(
-      (item) => item.kind === 'render' && item.status === 'succeeded',
-    )
-    if (record) return { record, name: template?.name ?? '报告' }
-    if (!result.has_more || result.next === null) return null
-    after = result.next
+  const result = await getLatestReportRender(
+    { templateCode: code.trim() || undefined, orderBy },
+    signal,
+  )
+  if (!result.render) return null
+  return {
+    name: result.template_name ?? '报告',
+    record: result.render,
+    watermarkText: result.watermark_text ?? '',
   }
-  throw new Error('生成记录过多，请指定报告模板后重试')
 }

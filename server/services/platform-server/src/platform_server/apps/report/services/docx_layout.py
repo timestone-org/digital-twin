@@ -12,22 +12,46 @@ from platform_server.apps.report.schemas.document import DocumentNode
 PIXELS_TO_POINTS = 0.75
 DEFAULT_FONT_POINTS = 12
 INDENT_SIZE = 2
-_LENGTH = re.compile(r"^(-?\d+(?:\.\d+)?)(pt|px|cm|mm)?$")
+_LENGTH = re.compile(r"^(-?\d+(?:\.\d+)?)(pt|px|cm|mm)?$", re.IGNORECASE)
 _UNIT_POINTS = {"pt": 1.0, "px": 0.75, "cm": 72 / 2.54, "mm": 72 / 25.4}
 MAX_COLOR_CHANNEL = 255
 _RGB = re.compile(
     r"^rgba?\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})(?:\s*,\s*(1(?:\.0+)?))?\s*\)$",
     re.IGNORECASE,
 )
+_NAMED_COLORS: dict[str, str] = {
+    "black": "000000",
+    "white": "FFFFFF",
+    "red": "FF0000",
+    "green": "008000",
+    "blue": "0000FF",
+    "yellow": "FFFF00",
+    "orange": "FFA500",
+    "purple": "800080",
+    "gray": "808080",
+    "grey": "808080",
+    "silver": "C0C0C0",
+    "navy": "000080",
+    "teal": "008080",
+}
 
 
 def normalize_text_color(value: str) -> str | None:
     """收敛浏览器产生的安全不透明 CSS 颜色。Args: value。"""
     color = value.strip()
+    lower = color.casefold()
+    if not color or lower in ("transparent", "inherit", "initial"):
+        return None
+    if lower in _NAMED_COLORS:
+        return _NAMED_COLORS[lower]
     if re.fullmatch(r"#[0-9a-fA-F]{6}", color):
         return color[1:].upper()
     if re.fullmatch(r"#[0-9a-fA-F]{3}", color):
         return "".join(character * 2 for character in color[1:]).upper()
+    return _rgb_to_hex(color)
+
+
+def _rgb_to_hex(color: str) -> str | None:
     match = _RGB.fullmatch(color)
     if match is None or (
         color.lower().startswith("rgba") and match.group(4) is None
@@ -43,6 +67,22 @@ def _number(value: JsonValue) -> float | None:
     if isinstance(value, (int, float)) and not isinstance(value, bool):
         return float(value) if math.isfinite(value) else None
     return None
+
+
+def _spacing_points(value: JsonValue) -> float | None:
+    numeric = _number(value)
+    if numeric is not None:
+        return max(0.0, numeric * PIXELS_TO_POINTS)
+    if not isinstance(value, str):
+        return None
+    match = _LENGTH.fullmatch(value.strip())
+    if match is None:
+        return None
+    amount = float(match.group(1))
+    if not math.isfinite(amount):
+        return None
+    unit = (match.group(2) or "px").lower()
+    return max(0.0, amount * _UNIT_POINTS[unit])
 
 
 def apply_paragraph_layout(paragraph: Paragraph, node: DocumentNode) -> None:
@@ -64,15 +104,9 @@ def apply_paragraph_layout(paragraph: Paragraph, node: DocumentNode) -> None:
             ("top", "space_before"),
             ("bottom", "space_after"),
         ):
-            value = margin.get(source)
-            pixels = _number(value)
-            if pixels is None and isinstance(value, str):
-                try:
-                    pixels = float(value)
-                except ValueError:
-                    continue
-            if pixels is not None and math.isfinite(pixels):
-                setattr(formatting, target, Pt(pixels * PIXELS_TO_POINTS))
+            points = _spacing_points(margin.get(source))
+            if points is not None:
+                setattr(formatting, target, Pt(points))
     _line_height(paragraph, node.attrs.get("lineHeight"))
 
 
@@ -109,5 +143,5 @@ def _line_height(paragraph: Paragraph, value: JsonValue) -> None:
     if number <= 0 or not math.isfinite(number):
         return
     paragraph.paragraph_format.line_spacing = (
-        Pt(number * _UNIT_POINTS[unit]) if unit else number
+        Pt(number * _UNIT_POINTS[unit.lower()]) if unit else number
     )

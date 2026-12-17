@@ -4,10 +4,12 @@ import io
 import re
 import xml.etree.ElementTree as ET
 import zipfile
+from typing import cast
 
 from docx import Document
 from docx.document import Document as WordDocument
 from docx.enum.section import WD_ORIENT
+from docx.oxml.ns import qn
 from docx.styles.style import ParagraphStyle
 from docx.table import Table
 from docx.text.hyperlink import Hyperlink
@@ -29,12 +31,15 @@ from platform_server.apps.report.services.docx_import_styles import (
     run_marks,
 )
 from platform_server.apps.report.services.docx_tables import import_table
+from platform_server.apps.report.services.ooxml import XmlElement
 
 MAX_IMPORT_BYTES = 10 * 1024 * 1024
 MAX_EXPANDED_BYTES = 50 * 1024 * 1024
 MAX_ENTRIES = 2000
 MAX_RELATIONSHIP_BYTES = 1024 * 1024
 EMU_PER_CM = 360000
+_CHUNK_SIZE = 65_536
+_MAX_HEADING_LEVEL = 6
 
 
 class WordImportInvalid(ValueError):
@@ -42,7 +47,7 @@ class WordImportInvalid(ValueError):
 
 
 def validate_archive(payload: bytes) -> None:
-    """拒绝超限压缩包与伪装的宏、主动内容。Args: payload。"""
+    """拒绝超限压缩包（实测解压字节）与伪装宏、主动内容。Args: payload。"""
     if len(payload) > MAX_IMPORT_BYTES:
         raise WordImportInvalid("Word 文件超过 10 MB")
     with zipfile.ZipFile(io.BytesIO(payload)) as archive:
@@ -52,6 +57,14 @@ def validate_archive(payload: bytes) -> None:
             or sum(entry.file_size for entry in entries) > MAX_EXPANDED_BYTES
         ):
             raise WordImportInvalid("Word 解压后体积超过上限")
+        # ⚠ 逐项实际读取校验真实解压字节数，不单信 ZIP 目录头声明
+        total_read = 0
+        for entry in entries:
+            with archive.open(entry) as stream:
+                while chunk := stream.read(_CHUNK_SIZE):
+                    total_read += len(chunk)
+                    if total_read > MAX_EXPANDED_BYTES:
+                        raise WordImportInvalid("Word 解压后体积超过上限")
         names = archive.namelist()
         if "word/document.xml" not in names:
             raise WordImportInvalid("不是有效的 Word 文档")
@@ -69,16 +82,16 @@ def validate_archive(payload: bytes) -> None:
 
 
 def import_docx(payload: bytes) -> ImportResultOut:
-    """转换正文、格式和页面，并如实报告转换边界。Args: payload。"""
+    """转换正文、格式、分页符和页面，并如实报告转换边界。Args: payload。"""
     validate_archive(payload)
     with zipfile.ZipFile(io.BytesIO(payload)) as archive:
         dropped = _package_warnings(archive)
     document = Document(io.BytesIO(payload))
     defaults = document_defaults(document)
     converter = _Converter(dropped, defaults)
-    content = [
-        converter.block(block) for block in document.iter_inner_content()
-    ]
+    content: list[DocumentNode] = []
+    for block in document.iter_inner_content():
+        content.extend(converter.blocks(block))
     if len(document.sections) > 1:
         dropped.append("多节页面设置仅保留第一节")
     if document.inline_shapes:
@@ -90,36 +103,92 @@ def import_docx(payload: bytes) -> ImportResultOut:
     )
 
 
+def _clamp(value: float, low: float, high: float) -> float:
+    return min(high, max(low, value))
+
+
 def _page(document: WordDocument, defaults: DocumentDefaults) -> PageSettings:
     section = document.sections[0]
+    width_cm = _clamp(
+        float(section.page_width or 7560000) / EMU_PER_CM, 5.0, 60.0
+    )
+    height_cm = _clamp(
+        float(section.page_height or 10692000) / EMU_PER_CM, 5.0, 60.0
+    )
     margins = Margins(
         **{
             side: round(
-                float(getattr(section, f"{side}_margin") or 0) / EMU_PER_CM, 4
+                _clamp(
+                    float(getattr(section, f"{side}_margin") or 0) / EMU_PER_CM,
+                    0.0,
+                    10.0,
+                ),
+                4,
             )
             for side in ("top", "bottom", "left", "right")
         }
     )
-    normal = document.styles["Normal"]
+    try:
+        normal = document.styles["Normal"]
+    except KeyError:
+        normal = None
     font = normal.font if isinstance(normal, ParagraphStyle) else None
     size = (font.size if font else None) or defaults.font.size
+    raw_font = (font.name if font else None) or defaults.font.name or "宋体"
+    cleaned_font = raw_font.strip()[:128] or "宋体"
+    header = "\n".join(item.text for item in section.header.paragraphs)[:1000]
+    footer = "\n".join(item.text for item in section.footer.paragraphs)[:1000]
     return PageSettings(
         size="custom",
-        width_cm=float(section.page_width or 7560000) / EMU_PER_CM,
-        height_cm=float(section.page_height or 10692000) / EMU_PER_CM,
+        width_cm=width_cm,
+        height_cm=height_cm,
         orientation=(
             "landscape"
             if section.orientation == WD_ORIENT.LANDSCAPE
             else "portrait"
         ),
         margins_cm=margins,
-        header="\n".join(item.text for item in section.header.paragraphs),
-        footer="\n".join(item.text for item in section.footer.paragraphs),
-        font_family=(font.name if font else None)
-        or defaults.font.name
-        or "宋体",
-        font_size_pt=min(72, max(6, size.pt)) if size is not None else 12,
+        header=header,
+        footer=footer,
+        font_family=cleaned_font,
+        font_size_pt=_clamp(size.pt, 6.0, 72.0) if size is not None else 12.0,
     )
+
+
+def _has_page_break_before(paragraph: Paragraph) -> bool:
+    p_el = cast(XmlElement, vars(paragraph)["_p"])
+    p_pr = p_el.find(qn("w:pPr"))
+    if p_pr is None:
+        return False
+    node = p_pr.find(qn("w:pageBreakBefore"))
+    if node is None:
+        return False
+    value = node.attrib.get(qn("w:val"), "1").casefold()
+    return value not in ("0", "false")
+
+
+def _run_has_page_break(run: Run) -> bool:
+    r_el = cast(XmlElement, vars(run)["_r"])
+    for br in r_el.iter(qn("w:br")):
+        if br.attrib.get(qn("w:type")) == "page":
+            return True
+    return False
+
+
+def _outline_heading_level(paragraph: Paragraph) -> int | None:
+    p_el = cast(XmlElement, vars(paragraph)["_p"])
+    p_pr = p_el.find(qn("w:pPr"))
+    if p_pr is None:
+        return None
+    outline = p_pr.find(qn("w:outlineLvl"))
+    if outline is None:
+        return None
+    raw = outline.attrib.get(qn("w:val"), "")
+    if raw.isdigit():
+        level = int(raw) + 1
+        if 1 <= level <= _MAX_HEADING_LEVEL:
+            return level
+    return None
 
 
 class _Converter:
@@ -137,6 +206,23 @@ class _Converter:
         )
         return import_table(block, self.block)
 
+    def blocks(self, block: Paragraph | Table) -> list[DocumentNode]:
+        if isinstance(block, Table):
+            return [self.block(block)]
+        out: list[DocumentNode] = []
+        if _has_page_break_before(block):
+            out.append(DocumentNode(type="pageBreak"))
+        has_inline_break = any(
+            isinstance(item, Run) and _run_has_page_break(item)
+            for item in block.iter_inner_content()
+        )
+        node = self.paragraph(block)
+        if node.content or not has_inline_break:
+            out.append(node)
+        if has_inline_break:
+            out.append(DocumentNode(type="pageBreak"))
+        return out
+
     def paragraph(self, paragraph: Paragraph) -> DocumentNode:
         content: list[DocumentNode] = []
         for inline in paragraph.iter_inner_content():
@@ -152,15 +238,11 @@ class _Converter:
         )
         if style_name.startswith("List"):
             self.warnings.append("列表自动编号转为普通段落")
-        heading = (
-            style_name
-            and style_name.startswith("Heading ")
-            and style_name[-1].isdigit()
-        )
-        if heading:
-            attrs["level"] = min(6, int(style_name[-1]))
+        level = _heading_level(style_name, paragraph)
+        if level is not None:
+            attrs["level"] = level
         return DocumentNode(
-            type="heading" if heading else "paragraph",
+            type="heading" if level is not None else "paragraph",
             attrs=attrs,
             content=content,
         )
@@ -176,6 +258,15 @@ class _Converter:
                     DocumentNode(type="text", text=text, marks=marks)
                 )
         return content
+
+
+def _heading_level(style_name: str, paragraph: Paragraph) -> int | None:
+    if style_name.startswith("Heading ") and style_name[-1].isdigit():
+        return min(6, max(1, int(style_name[-1])))
+    match = re.fullmatch(r"标题\s*([1-6])", style_name.strip())
+    if match:
+        return int(match.group(1))
+    return _outline_heading_level(paragraph)
 
 
 def _element(name: bytes) -> re.Pattern[bytes]:
@@ -214,8 +305,6 @@ def _package_warnings(archive: zipfile.ZipFile) -> list[str]:
     for marker, message in _ELEMENT_WARNINGS:
         if marker.search(xml):
             warnings.append(message)
-    if b'w:type="page"' in xml:
-        warnings.append("显式分页符未导入，请重新核对分页")
     for name in names:
         if name.endswith(".rels"):
             warnings.extend(_relationship_warnings(archive.read(name)))

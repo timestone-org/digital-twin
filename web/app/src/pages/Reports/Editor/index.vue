@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** @fileoverview 报告模板的正文、指标和试算工作面。 */
+/** @fileoverview 报告模板的正文、采集/API 数据源、指标计算与试算核对工作面。 */
 import {
   computed,
   defineAsyncComponent,
@@ -11,13 +11,12 @@ import { useRoute, useRouter } from 'vue-router'
 import { useWorkspaceGuard } from '@/features/workspace/useWorkspaceGuard'
 import {
   DtButton,
-  DtInput,
   DtNotice,
   DtResizableLayout,
   DtSegmented,
   DtTag,
-  useToast,
   useConfirm,
+  useToast,
 } from '@dt/ui'
 import { PERMISSION_CODES } from '@dt/contracts'
 import type {
@@ -36,15 +35,20 @@ import { useRacedFetch } from '@/composables/useRacedFetch'
 import { useAiPanel } from '@/composables/useAiPanel'
 import { describeError } from '@/composables/useAsyncList'
 import { nowStamp } from '@/utils/datetime'
+import ApiSourcePanel from './components/ApiSourcePanel.vue'
+import CollectSourcePanel from './components/CollectSourcePanel.vue'
 import MetricPanel from './components/MetricPanel.vue'
 import NodeDialog from './components/NodeDialog.vue'
-import PreviewPanel from './components/PreviewPanel.vue'
 import PageDialog from './components/PageDialog.vue'
+import PeriodInput from './components/PeriodInput.vue'
+import PreviewPanel from './components/PreviewPanel.vue'
+import QuickInsertBar from './components/QuickInsertBar.vue'
 import TemplateSettingsCard from './components/TemplateSettingsCard.vue'
-import ApiSourcePanel from './components/ApiSourcePanel.vue'
 import { metricRefAttrs } from './scripts/apiSourceForm'
 import { createReportSurface } from './scripts/aiSurface'
-import type { DocumentPreview } from './scripts/documentPreview'
+import { previewByIdMap, type DocumentPreview } from './scripts/documentPreview'
+import type { NodeKind } from './scripts/nodeForm'
+import { useReportSources } from './scripts/useReportSources'
 import { currentReportPeriod } from '../scripts/reportPeriod'
 import {
   blankReport,
@@ -55,6 +59,7 @@ import {
 const ReportEditor = defineAsyncComponent(() =>
   import('./components/ReportEditor.vue').then((module) => module.default),
 )
+
 const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
@@ -65,11 +70,16 @@ const period = ref('')
 const isPageOpen = ref(false)
 const preview = ref<ReportPreview | null>(null)
 const error = ref('')
-const isBusy = ref(false)
+const isSaving = ref(false)
+const isTrialing = ref(false)
 const isNodeOpen = ref(false)
+const initialNodeKind = ref<NodeKind | null>(null)
 const editor = ref<{
   insert: (node: ReportDocument) => boolean
+  insertPageBreak: () => boolean
+  insertToc: () => boolean
   signatures: () => Record<string, string>
+  snapshot: () => ReportDocument
 } | null>(null)
 const documentPreview = ref<DocumentPreview | null>(null)
 const raced = useRacedFetch()
@@ -81,14 +91,27 @@ const savedSnapshot = ref('')
 const periodTimezone = ref<string | null>(null)
 const periodWarning = ref('')
 const canDefaultPeriod = ref(true)
-const section = ref('data')
+const section = ref('sources')
 const previewStale = ref(false)
+
 const SECTIONS = [
-  { value: 'data', label: '报告数据' },
-  { value: 'template', label: '模板设置' },
-  { value: 'check', label: '数据核对' },
+  { value: 'sources', label: '数据来源' },
+  { value: 'metrics', label: '指标计算' },
+  { value: 'check', label: '核对预览' },
+  { value: 'template', label: '模板版式' },
 ]
 const LOADING_MESSAGE = '正在加载报告模板…'
+
+const sources = useReportSources(
+  () => draft.value.api_sources ?? [],
+  () => draft.value.collect_sources ?? [],
+)
+const sourceCatalog = {
+  columnsOf: sources.columnsOf,
+  labelOf: sources.labelOf,
+}
+
+const isBusy = computed(() => isSaving.value || isTrialing.value)
 const isDirty = computed(
   () =>
     template.value !== null &&
@@ -96,9 +119,11 @@ const isDirty = computed(
 )
 useUnsavedGuard(() => isDirty.value)
 useWorkspaceGuard(confirmLeave)
+
 const canEdit = computed(() => auth.can([PERMISSION_CODES.reportManage]))
 const canGenerate = computed(() => auth.can([PERMISSION_CODES.reportRender]))
 const id = computed(() => String(route.params['templateId'] ?? ''))
+
 const ai = useAiPanel({
   surface: () =>
     createReportSurface({
@@ -116,36 +141,49 @@ const ai = useAiPanel({
       validate: api.validateReport,
       preview: previewForAssistant,
       showPreview: (value) => {
-        showPreview(value, editor.value?.signatures() ?? {})
+        showPreview(
+          value,
+          editor.value?.signatures() ?? {},
+          editor.value?.snapshot() ?? draft.value.doc_json,
+        )
       },
     }),
   refId: () => id.value || null,
 })
+
 watch(id, load, { immediate: true })
 watch(period, (value) => {
   if (documentPreview.value?.period !== value) documentPreview.value = null
 })
+
 function showPreview(
   value: ReportPreview,
   signatures: Record<string, string>,
+  docSnapshot?: ReportDocument,
 ): void {
   preview.value = value
   previewStale.value = false
   section.value = 'check'
+  const byId = docSnapshot
+    ? previewByIdMap(docSnapshot, value.nodes, signatures)
+    : {}
   documentPreview.value = {
     period: value.period,
     nodes: value.nodes,
     signatures,
+    byId,
   }
 }
+
+// 修改草稿或报告期时保留上次试算的错误/警告供对照，仅标注为待重新试算，避免错误瞬间消失。
 watch(
   [() => JSON.stringify(draft.value), period],
   () => {
     if (preview.value) previewStale.value = true
-    preview.value = null
   },
   { flush: 'sync' },
 )
+
 function load(): void {
   saves.cancel()
   trials.cancel()
@@ -159,12 +197,14 @@ function load(): void {
   periodWarning.value = ''
   canDefaultPeriod.value = true
   error.value = ''
-  isBusy.value = false
+  isSaving.value = false
+  isTrialing.value = false
   void raced.run((signal) => api.getReport(id.value, signal), {
     ok: (value) => {
       template.value = value
       draft.value = reportDraft(value)
       savedSnapshot.value = JSON.stringify(draft.value)
+      sources.start()
       loadCurrentPeriod()
     },
     fail: (caught) => {
@@ -173,6 +213,7 @@ function load(): void {
     settled: () => undefined,
   })
 }
+
 function loadCurrentPeriod(): void {
   void periods.run((signal) => api.reportRuntime(signal), {
     ok: (runtime) => {
@@ -193,6 +234,7 @@ function loadCurrentPeriod(): void {
     settled: () => undefined,
   })
 }
+
 function changeGranularity(value: ReportTemplate['granularity']): void {
   draft.value.granularity = value
   const timezone = periodTimezone.value
@@ -201,10 +243,12 @@ function changeGranularity(value: ReportTemplate['granularity']): void {
     ? currentReportPeriod(value, timezone, nowStamp())
     : ''
 }
+
 function changePeriod(value: string): void {
   canDefaultPeriod.value = false
   period.value = value
 }
+
 async function confirmLeave(): Promise<boolean> {
   if (!isDirty.value) return true
   return await confirm.ask({
@@ -213,16 +257,18 @@ async function confirmLeave(): Promise<boolean> {
     danger: true,
   })
 }
+
 onBeforeUnmount(() => {
   raced.cancel()
   periods.cancel()
   trials.cancel()
   saves.cancel()
 })
+
 async function save(): Promise<boolean> {
   if (!template.value) return false
   error.value = ''
-  isBusy.value = true
+  isSaving.value = true
   let isSaved = false
   const payload = reportUpdate(draft.value, template.value.row_version)
   const snapshot = JSON.stringify(draft.value)
@@ -237,36 +283,40 @@ async function save(): Promise<boolean> {
       error.value = describeError(caught)
     },
     settled: () => {
-      isBusy.value = false
+      isSaving.value = false
     },
   })
   return isSaved
 }
+
 async function trial(): Promise<void> {
   if (!template.value) return
   error.value = ''
-  isBusy.value = true
+  isTrialing.value = true
   const signature = JSON.stringify([draft.value, period.value])
-  const signatures = editor.value?.signatures() ?? {}
+  const signatures = editor.value?.signatures?.() ?? {}
+  const docSnapshot = editor.value?.snapshot?.() ?? draft.value.doc_json
   await trials.run(
     (signal) => api.previewReport(id.value, period.value, draft.value, signal),
     {
       ok: (value) => {
         if (signature !== JSON.stringify([draft.value, period.value])) {
+          preview.value = value
           previewStale.value = true
           return
         }
-        showPreview(value, signatures)
+        showPreview(value, signatures, docSnapshot)
       },
       fail: (caught) => {
         error.value = describeError(caught)
       },
       settled: () => {
-        isBusy.value = false
+        isTrialing.value = false
       },
     },
   )
 }
+
 async function generate(): Promise<void> {
   if (!template.value) return
   if (isDirty.value && !(await save())) return
@@ -275,23 +325,31 @@ async function generate(): Promise<void> {
     return
   }
   error.value = ''
-  isBusy.value = true
+  isSaving.value = true
   try {
     const job = await api.generateReport(id.value, period.value)
     await router.push({ path: '/reports/renders', query: { render: job.id } })
   } catch (caught) {
     error.value = describeError(caught)
   } finally {
-    isBusy.value = false
+    isSaving.value = false
   }
 }
+
+function openInsertNode(kind: NodeKind | null = null): void {
+  initialNodeKind.value = kind
+  isNodeOpen.value = true
+}
+
 function insert(node: ReportDocument): void {
   editor.value?.insert(node)
 }
+
 function insertForAssistant(node: ReportDocument): void {
   if (editor.value === null) throw new Error('报告编辑器尚未就绪')
   if (!editor.value.insert(node)) throw new Error('正文插入失败，请稍后再试')
 }
+
 async function previewForAssistant(
   nextPeriod: string,
   body: ReportBody,
@@ -302,26 +360,24 @@ async function previewForAssistant(
   return result
 }
 </script>
+
 <template>
   <AppShell
-    title="编辑报告"
+    :title="draft.name || '编辑报告'"
     back-to="/reports"
-    subtitle="编辑后保存，再按报告期生成"
+    subtitle="配置采集/接口/台账来源、排版正文并试算生成 Word"
   >
     <template #actions>
-      <DtInput
+      <PeriodInput
         :model-value="period"
-        class="w-36"
-        size="sm"
-        aria-label="报告期"
-        placeholder="按模板周期填写"
-        :disabled="isBusy"
+        :granularity="draft.granularity ?? 'month'"
+        :disabled="isSaving"
         @update:model-value="changePeriod"
       />
       <PermGuard :codes="[PERMISSION_CODES.reportManage]">
         <DtButton
-          :loading="isBusy"
-          :disabled="!template || !period.trim()"
+          :loading="isTrialing"
+          :disabled="!template || !period.trim() || isSaving"
           variant="ghost"
           size="sm"
           icon="activity"
@@ -330,8 +386,8 @@ async function previewForAssistant(
           试算
         </DtButton>
         <DtButton
-          :loading="isBusy"
-          :disabled="!template"
+          :loading="isSaving"
+          :disabled="!template || isTrialing"
           :variant="canGenerate ? 'outline' : 'solid'"
           size="sm"
           icon="save"
@@ -342,17 +398,20 @@ async function previewForAssistant(
       </PermGuard>
       <PermGuard :codes="[PERMISSION_CODES.reportRender]">
         <DtButton
-          :loading="isBusy"
+          :loading="isSaving"
           size="sm"
           icon="play"
-          :disabled="!template || !period.trim() || (!canEdit && isDirty)"
+          :disabled="
+            !template || !period.trim() || isTrialing || (!canEdit && isDirty)
+          "
           @click="generate"
         >
-          {{ isDirty ? '保存并生成' : '生成已保存模板' }}
+          {{ isDirty ? '保存并生成' : '生成 Word' }}
         </DtButton>
       </PermGuard>
     </template>
-    <div class="flex h-full min-h-0 flex-col gap-4">
+
+    <div class="flex h-full min-h-0 flex-col gap-3">
       <DtNotice v-if="!template && !error" intent="info">
         {{ LOADING_MESSAGE }}
       </DtNotice>
@@ -364,115 +423,169 @@ async function previewForAssistant(
       />
       <div
         v-if="template"
-        class="flex flex-wrap items-center gap-3 text-sm text-text-secondary"
+        class="flex flex-wrap items-center gap-3 text-xs text-text-secondary"
       >
-        <DtTag :intent="isDirty ? 'warning' : 'success'">{{
+        <DtTag size="sm" :intent="isDirty ? 'warning' : 'success'">{{
           isDirty ? '有未保存修改' : '模板已保存'
         }}</DtTag>
-        <p>① 配置数据来源和指标 · ② 插入正文 · ③ 试算核对后生成 Word</p>
-        <p v-if="documentPreview">
-          正文显示 {{ documentPreview.period }} 的试算数据，版式与生成的 Word
-          一致；改过配置的内容需重新试算。
-        </p>
+        <span
+          >① 配置采集/API来源 → ② 插入图表表格与指标 → ③ 试算核对后生成
+          Word</span
+        >
+        <span v-if="documentPreview" class="text-accent-on-surface">
+          纸面已载入 {{ documentPreview.period }} 试算数据（与 Word 列宽对齐）
+        </span>
       </div>
+
       <DtResizableLayout
         v-if="template"
         class="min-h-0 flex-1"
-        storage-key="dt.report-editor.layout"
+        storage-key="dt.report-editor.layout.v2"
         :stack-at="960"
         :panes="[
-          { id: 'document', label: '报告正文', size: 65, minSize: 320 },
-          { id: 'settings', label: '报告设置', size: 35, minSize: 320 },
+          { id: 'document', label: '报告正文', size: 68, minSize: 420 },
+          { id: 'settings', label: '报告配置', size: 32, minSize: 320 },
         ]"
       >
         <template #document>
-          <ReportEditor
-            ref="editor"
-            class="min-h-0 flex-1"
-            :model-value="draft.doc_json ?? { type: 'doc' }"
-            :page="draft.page_json ?? {}"
-            :title="draft.name"
-            :disabled="!canEdit || isBusy"
-            :save-document="save"
-            :metrics="draft.metrics ?? []"
-            :api-sources="draft.api_sources ?? []"
-            :document-preview="documentPreview"
-            @update:model-value="draft.doc_json = $event"
-            @update:page="draft.page_json = $event"
-          />
-        </template>
-        <template #settings>
-          <aside class="flex min-h-0 flex-1 flex-col gap-4 overflow-auto pr-1">
-            <DtSegmented
-              v-model="section"
-              :options="SECTIONS"
-              variant="tabs"
-              block
-              aria-label="报告配置分区"
-            />
-            <TemplateSettingsCard
-              v-show="section === 'template'"
-              :name="draft.name"
-              :granularity="draft.granularity ?? 'month'"
-              :enabled="draft.is_enabled ?? true"
-              :disabled="!canEdit || isBusy"
-              :can-edit="canEdit"
-              @update:name="draft.name = $event"
-              @update:granularity="changeGranularity"
-              @update:enabled="draft.is_enabled = $event"
+          <div class="flex h-full min-h-0 flex-col gap-2">
+            <QuickInsertBar
+              v-if="canEdit"
+              :page="draft.page_json ?? {}"
+              :disabled="isSaving"
+              @insert-node="openInsertNode"
+              @insert-page-break="editor?.insertPageBreak()"
+              @insert-toc="editor?.insertToc()"
               @open-page="isPageOpen = true"
             />
-            <MetricPanel
-              v-show="section === 'data'"
-              :model-value="draft.metrics ?? []"
-              :api-sources="draft.api_sources ?? []"
-              :disabled="!canEdit || isBusy"
-              @update:model-value="draft.metrics = $event"
-              @insert="
-                insert({
-                  type: 'metricRef',
-                  attrs: metricRefAttrs(
-                    $event,
-                    draft.metrics ?? [],
-                    draft.api_sources ?? [],
-                  ),
-                })
-              "
-            />
-            <ApiSourcePanel
-              v-show="section === 'data'"
-              :model-value="draft.api_sources ?? []"
+            <ReportEditor
+              ref="editor"
+              class="min-h-0 flex-1"
+              :model-value="draft.doc_json ?? { type: 'doc' }"
+              :page="draft.page_json ?? {}"
+              :title="draft.name"
+              :disabled="!canEdit || isSaving"
+              :save-document="save"
               :metrics="draft.metrics ?? []"
-              :document="draft.doc_json ?? { type: 'doc' }"
-              :disabled="!canEdit || isBusy"
-              @update:model-value="draft.api_sources = $event"
-              @create-metrics="
-                draft.metrics = [...(draft.metrics ?? []), ...$event]
-              "
+              :api-sources="draft.api_sources ?? []"
+              :collect-sources="draft.collect_sources ?? []"
+              :period="period"
+              :source-catalog="sourceCatalog"
+              :document-preview="documentPreview"
+              @update:model-value="draft.doc_json = $event"
+              @update:page="draft.page_json = $event"
             />
-            <DtButton
-              v-if="canEdit && section === 'data'"
-              size="sm"
-              icon="plus"
-              @click="isNodeOpen = true"
-            >
-              插入图表、表格或条件文本
-            </DtButton>
-            <div v-show="section === 'check'" class="flex flex-col gap-3">
-              <PageWarning
-                v-if="section === 'check' && previewStale"
-                title="报告试算结果已过期"
-                message="配置或报告期已变更，请重新试算"
+          </div>
+        </template>
+
+        <template #settings>
+          <aside
+            class="flex min-h-0 flex-1 flex-col gap-3 overflow-auto pb-16 pr-1"
+          >
+            <div class="flex w-full max-w-2xl flex-col gap-3">
+              <DtSegmented
+                v-model="section"
+                :options="SECTIONS"
+                variant="tabs"
+                block
+                aria-label="报告配置分区"
               />
-              <DtNotice v-else-if="!preview" intent="info">
-                选择报告期并点击“试算”，查看指标、图表和 API
-                取数结果。试算使用当前草稿；生成会先保存修改。
-              </DtNotice>
-              <PreviewPanel v-if="preview" :preview="preview" />
+              <div v-show="section === 'sources'" class="flex flex-col gap-3">
+                <CollectSourcePanel
+                  :model-value="draft.collect_sources ?? []"
+                  :metrics="draft.metrics ?? []"
+                  :document="draft.doc_json ?? { type: 'doc' }"
+                  :disabled="!canEdit || isBusy"
+                  @update:model-value="draft.collect_sources = $event"
+                  @create-metrics="
+                    draft.metrics = [...(draft.metrics ?? []), ...$event]
+                  "
+                />
+                <ApiSourcePanel
+                  :model-value="draft.api_sources ?? []"
+                  :metrics="draft.metrics ?? []"
+                  :document="draft.doc_json ?? { type: 'doc' }"
+                  :period="period"
+                  :granularity="draft.granularity ?? 'month'"
+                  :disabled="!canEdit || isBusy"
+                  @update:model-value="draft.api_sources = $event"
+                  @create-metrics="
+                    draft.metrics = [...(draft.metrics ?? []), ...$event]
+                  "
+                />
+                <DtButton
+                  v-if="canEdit"
+                  size="sm"
+                  icon="plus"
+                  @click="openInsertNode('line')"
+                >
+                  从以上来源插入图表或表格
+                </DtButton>
+              </div>
+
+              <div v-show="section === 'metrics'" class="flex flex-col gap-3">
+                <MetricPanel
+                  :model-value="draft.metrics ?? []"
+                  :api-sources="draft.api_sources ?? []"
+                  :collect-sources="draft.collect_sources ?? []"
+                  :document="draft.doc_json ?? { type: 'doc' }"
+                  :disabled="!canEdit || isBusy"
+                  @update:model-value="draft.metrics = $event"
+                  @insert="
+                    insert({
+                      type: 'metricRef',
+                      attrs: metricRefAttrs(
+                        $event,
+                        draft.metrics ?? [],
+                        draft.api_sources ?? [],
+                      ),
+                    })
+                  "
+                />
+                <DtButton
+                  v-if="canEdit"
+                  size="sm"
+                  variant="outline"
+                  icon="plus"
+                  @click="openInsertNode('condText')"
+                >
+                  插入条件文本或公式计算
+                </DtButton>
+              </div>
+
+              <div v-show="section === 'check'" class="flex flex-col gap-3">
+                <PageWarning
+                  v-if="section === 'check' && previewStale"
+                  title="草稿已变更，试算数据待更新"
+                  message="下方仍保留上次核对结果以便对照排查；点击顶部“试算”即可刷新最新数据。"
+                />
+                <DtNotice v-if="!preview" intent="info">
+                  选择报告期并点击“试算”，查看指标、采集数据、第三方 API
+                  取数结果与正文图表预览。
+                </DtNotice>
+                <PreviewPanel v-if="preview" :preview="preview" />
+              </div>
+
+              <TemplateSettingsCard
+                v-show="section === 'template'"
+                :name="draft.name"
+                :description="draft.description"
+                :granularity="draft.granularity ?? 'month'"
+                :enabled="draft.is_enabled ?? true"
+                :page="draft.page_json ?? {}"
+                :disabled="!canEdit || isBusy"
+                :can-edit="canEdit"
+                @update:name="draft.name = $event"
+                @update:description="draft.description = $event"
+                @update:granularity="changeGranularity"
+                @update:enabled="draft.is_enabled = $event"
+                @open-page="isPageOpen = true"
+              />
             </div>
           </aside>
         </template>
       </DtResizableLayout>
+
       <PageDialog
         v-model="isPageOpen"
         :page="draft.page_json ?? {}"
@@ -480,8 +593,10 @@ async function previewForAssistant(
       />
       <NodeDialog
         v-model="isNodeOpen"
+        :initial-kind="initialNodeKind"
         :metrics="draft.metrics ?? []"
         :api-sources="draft.api_sources ?? []"
+        :collect-sources="draft.collect_sources ?? []"
         @insert="insert"
       />
       <AiDock

@@ -33,7 +33,7 @@ import {
 import { provideRuntimeData } from '@dt/runtime'
 import { configureTwin2dAssets } from '@dt/twin2d'
 import { assetUrl } from '@dt/contracts'
-import { defineAsyncComponent, onScopeDispose, ref } from 'vue'
+import { defineAsyncComponent, h, onScopeDispose, ref } from 'vue'
 
 import { ASSET_BASE_URL } from '@/config/app'
 import { installTwinModelHost } from './twinModelHost'
@@ -82,9 +82,18 @@ export function installDashboardModules(): void {
   installTwinModelHost()
   installAssetImages()
   configureReportHost(
-    defineAsyncComponent(
-      () => import('@/features/reports/DashboardReportHost.vue'),
-    ),
+    defineAsyncComponent({
+      loader: () => import('@/features/reports/DashboardReportHost.vue'),
+      timeout: 15_000,
+      errorComponent: {
+        render: () =>
+          h(
+            'div',
+            { class: 'p-4 text-center text-sm text-text-secondary' },
+            '报告展示组件加载失败，请刷新页面重试',
+          ),
+      },
+    }),
   )
   installTwin2dAssets()
 }

@@ -1,8 +1,9 @@
 """Word 文本水印的原生 VML 形状，沿用参考模块的 WordArt 定义。"""
 
-from xml.sax.saxutils import quoteattr
+from xml.sax.saxutils import escape, quoteattr
 
 from platform_server.apps.report.schemas.document import Watermark
+from platform_server.apps.report.services.typography import clean_font_family
 
 _SHAPE = (
     '<v:shapetype id="_x0000_t136" coordsize="21600,21600"'
@@ -33,13 +34,27 @@ _SHAPE = (
     '<o:lock v:ext="edit" text="t" shapetype="t"/>'
     "</v:shapetype>"
 )
+_MAX_WATERMARK_WIDTH_PT = 520.0
+_MIN_WATERMARK_WIDTH_PT = 120.0
+_ASCII_MAX = 127
 
 
-def watermark_xml(watermark: Watermark) -> str:
-    """生成居中且位于正文之后的水印。Args: watermark。"""
+def watermark_xml(watermark: Watermark, font_family: str = "SimSun") -> str:
+    """生成居中且位于正文之后的水印，限制超长宽度避免溢出页面。
+
+    Args: watermark, font_family。
+    """
+    visual_units = sum(
+        1.0 if ord(ch) > _ASCII_MAX else 0.6 for ch in watermark.text
+    )
+    width_pt = min(
+        _MAX_WATERMARK_WIDTH_PT,
+        max(_MIN_WATERMARK_WIDTH_PT, watermark.font_size_pt * visual_units),
+    )
+    font = escape(clean_font_family(font_family))
     style = (
         "position:absolute;margin-left:0;margin-top:0;"
-        f"width:{watermark.font_size_pt * len(watermark.text):.1f}pt;"
+        f"width:{width_pt:.1f}pt;"
         f"height:{watermark.font_size_pt * 1.5:.1f}pt;"
         f"rotation:{watermark.rotation};z-index:-251654144;"
         "mso-position-horizontal:center;"
@@ -54,7 +69,7 @@ def watermark_xml(watermark: Watermark) -> str:
         f'{_SHAPE}<v:shape id="ReportWatermark" type="#_x0000_t136" '
         f'style={quoteattr(style)} fillcolor="silver" stroked="f">'
         '<v:fill opacity="0.2"/><v:textpath '
-        'style="font-family:SimSun;font-size:1pt" '
+        f'style="font-family:{font};font-size:1pt" '
         f"string={quoteattr(watermark.text)}/>"
         "</v:shape></w:pict>"
     )

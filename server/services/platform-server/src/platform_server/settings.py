@@ -135,6 +135,7 @@ class Settings(
     report_api_connections: list[ReportApiConnection] = Field(
         default_factory=list[ReportApiConnection], max_length=50
     )
+    report_http_allowed_origins: str = ""
 
     @field_validator("app_role")
     @classmethod

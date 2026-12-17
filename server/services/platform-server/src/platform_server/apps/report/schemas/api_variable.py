@@ -9,7 +9,9 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import Literal
 
-PERIOD_VARIABLES = frozenset({"period", "start", "end", "timezone"})
+PERIOD_VARIABLES = frozenset(
+    {"period", "start", "end", "start_date", "end_date", "timezone"}
+)
 VARIABLE = re.compile(r"\{\{\s*([^{}]*?)\s*\}\}")
 MAX_SHIFT = 1200
 MONTHS_PER_YEAR = 12

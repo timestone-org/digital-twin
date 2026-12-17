@@ -18,6 +18,7 @@ from platform_server.apps.assets.services.compress_worker import (
     CompressOptions,
     ModelCompressor,
 )
+from platform_server.apps.collect.services import SourceStateSource
 from platform_server.apps.collect.services.point_index_worker import (
     PointIndexWorker,
 )
@@ -84,6 +85,7 @@ from platform_server.apps.modeling.services.run_queue import (
 from platform_server.apps.modeling.services.schedule_worker import (
     ModelingScheduler,
 )
+from platform_server.apps.report.services.collect_source import CollectPorts
 from platform_server.apps.report.services.scheduler import ReportScheduler
 from platform_server.apps.report.services.worker import (
     ReportWorker,
@@ -478,6 +480,9 @@ async def _release(container: Container) -> None:
     await container.dataset.lease.close()
     await container.dataset.retention_lease.close()
     await container.modeling_retention_lease.close()
+    if container.report_scheduler_lease is not None:
+        await container.report_scheduler_lease.close()
+    await container.snapshots.close()
     await container.ac_source.dispose()
     await container.history_database.dispose()
     await container.database.dispose()
@@ -492,8 +497,8 @@ def _point_consumers(container: Container) -> tuple[Consumer, ...]:
 
 def _report_consumers(
     container: Container, pool: WordPool
-) -> tuple[Consumer, ...]:
-    """装配报告生成与定时调度。Args: container, pool。"""
+) -> tuple[ReportWorker, ReportScheduler]:
+    """装配报告生成与单活定时调度。Args: container, pool。"""
     settings = container.settings
     options = WorkerOptions(
         database=container.database,
@@ -501,6 +506,13 @@ def _report_consumers(
         store=container.object_store,
         consumer=settings.app_instance,
         connections=settings.report_connections,
+        collect_ports=CollectPorts(
+            snapshots=container.snapshots,
+            history=container.history,
+            states=SourceStateSource(history=container.history),
+        ),
+        settings=settings,
+        cipher=container.credential_cipher,
     )
     return (
         ReportWorker(options, pool),
@@ -508,6 +520,7 @@ def _report_consumers(
             options,
             settings.dataset_bucket_timezone,
             settings.report_schedule_enabled,
+            lease=container.report_scheduler_lease,
         ),
     )
 
@@ -555,6 +568,7 @@ async def serve(settings: Settings, *, wait: Wait) -> None:
     collector = build_dataset_collector(container)
     retention = build_dataset_retention(container)
     modeling_retention = build_modeling_retention(container)
+    report_worker, report_scheduler = _report_consumers(container, word_pool)
     try:
         await run_until_stopped(
             WorkerRuntime(
@@ -575,7 +589,8 @@ async def serve(settings: Settings, *, wait: Wait) -> None:
                     ),
                     modeling_retention,
                     build_modeling_scheduler(container),
-                    *_report_consumers(container, word_pool),
+                    report_worker,
+                    report_scheduler,
                     *_point_consumers(container),
                 ),
                 leaseholders=(
@@ -584,6 +599,7 @@ async def serve(settings: Settings, *, wait: Wait) -> None:
                     collector,
                     retention,
                     modeling_retention,
+                    report_scheduler,
                 ),
                 container=container,
                 wait=wait,

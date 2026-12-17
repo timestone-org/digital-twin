@@ -1,5 +1,5 @@
 /**
- * @fileoverview 报告可用的数据来源目录：台账（按 code 引用）与模板里的第三方 API 来源，
+ * @fileoverview 报告可用的数据来源目录：台账（按 code 引用）、采集实时/归档来源与模板第三方 API 来源，
  * 列清单按需加载并缓存；失败不写缓存，避免一次网络抖动永久毒化下拉。
  */
 import { computed, onBeforeUnmount, ref, type Ref } from 'vue'
@@ -9,6 +9,7 @@ import { describeError } from '@/composables/useAsyncList'
 import { useRacedFetch } from '@/composables/useRacedFetch'
 
 type ApiSources = NonNullable<ReportBody['api_sources']>
+type CollectSources = NonNullable<ReportBody['collect_sources']>
 
 export interface SourceColumn {
   key: string
@@ -43,6 +44,18 @@ function apiColumns(sources: ApiSources, source: string): SourceColumn[] {
   }))
 }
 
+function collectColumns(
+  sources: CollectSources,
+  source: string,
+): SourceColumn[] {
+  const found = sources.find((item) => `collect:${item.code}` === source)
+  return (found?.points ?? []).map((point) => ({
+    key: point.key,
+    name: point.unit ? `${point.name} (${point.unit})` : point.name,
+    dataType: 'number',
+  }))
+}
+
 function useColumnCache(
   tables: Ref<DatasetTableSummary[]>,
   error: Ref<string>,
@@ -50,7 +63,13 @@ function useColumnCache(
   const columns: Ref<Record<string, SourceColumn[]>> = ref({})
   const loading = new Set<string>()
   async function ensure(source: string): Promise<void> {
-    if (!source || source.startsWith('api:') || columns.value[source]) return
+    if (
+      !source ||
+      source.startsWith('api:') ||
+      source.startsWith('collect:') ||
+      columns.value[source]
+    )
+      return
     const table = tables.value.find((item) => item.code === source)
     if (!table || loading.has(source)) return
     loading.add(source)
@@ -74,10 +93,14 @@ function useColumnCache(
 }
 
 /**
- * 数据来源目录与列清单。
+ * 数据来源目录与列清单（台账 + 采集实时/归档 + 第三方 API）。
  * @param apiSources 模板当前草稿里的 API 来源
+ * @param collectSources 模板当前草稿里的采集来源
  */
-export function useReportSources(apiSources: () => ApiSources) {
+export function useReportSources(
+  apiSources: () => ApiSources,
+  collectSources: () => CollectSources = () => [],
+) {
   const tables = ref<DatasetTableSummary[]>([])
   const error = ref('')
   const cache = useColumnCache(tables, error)
@@ -85,13 +108,17 @@ export function useReportSources(apiSources: () => ApiSources) {
   let started = false
 
   const options = computed<SourceOption[]>(() => [
-    ...tables.value.map((table) => ({
-      value: table.code,
-      label: `台账 · ${table.name}`,
+    ...collectSources().map((source) => ({
+      value: `collect:${source.code}`,
+      label: `采集 · ${source.name}（${source.mode === 'live' ? '实时' : '归档'}）`,
     })),
     ...apiSources().map((source) => ({
       value: `api:${source.code}`,
       label: `API · ${source.name}`,
+    })),
+    ...tables.value.map((table) => ({
+      value: table.code,
+      label: `台账 · ${table.name}`,
     })),
   ])
 
@@ -112,9 +139,10 @@ export function useReportSources(apiSources: () => ApiSources) {
 
   /** @param source 来源取值 */
   function columnsOf(source: string): SourceColumn[] {
-    return source.startsWith('api:')
-      ? apiColumns(apiSources(), source)
-      : (cache.columns.value[source] ?? [])
+    if (source.startsWith('collect:'))
+      return collectColumns(collectSources(), source)
+    if (source.startsWith('api:')) return apiColumns(apiSources(), source)
+    return cache.columns.value[source] ?? []
   }
 
   /** @param source 来源取值 */

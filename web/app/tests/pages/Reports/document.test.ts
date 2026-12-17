@@ -57,6 +57,7 @@ describe('报告文档边界', () => {
       doc_json: { type: 'doc' },
       metrics: [],
       api_sources: [],
+      collect_sources: [],
       page_json: {},
     })
   })

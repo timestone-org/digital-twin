@@ -307,7 +307,7 @@ function contentNode(call: AssistantToolCall, kind: string): ReportDocument {
       type: kind === 'metric_ref' ? 'metricRef' : 'condText',
       attrs: {
         expr: requiredText(call, 'expression'),
-        precision: optionalInteger(call, 'precision', 0, 10) ?? 2,
+        precision: optionalInteger(call, 'precision', 0, 12) ?? 2,
       },
     }
   }
@@ -315,16 +315,19 @@ function contentNode(call: AssistantToolCall, kind: string): ReportDocument {
 }
 
 function dataNode(call: AssistantToolCall, kind: string): ReportDocument {
-  if (!['line_chart', 'bar_chart', 'data_table'].includes(kind))
+  if (!['line_chart', 'bar_chart', 'pie_chart', 'data_table'].includes(kind))
     throw new Error(`report.insert_content 不认识 kind=${kind}`)
   const table = requiredText(call, 'table')
   const key = requiredText(call, 'key')
   const title = optionalText(call, 'title') ?? ''
+  const chartKind =
+    kind === 'bar_chart' ? 'bar' : kind === 'pie_chart' ? 'pie' : 'line'
   return {
     type: kind === 'data_table' ? 'dsTable' : 'dsChart',
     attrs: {
       title,
-      kind: kind === 'bar_chart' ? 'bar' : 'line',
+      kind: chartKind,
+      ...(chartKind === 'pie' ? { x_axis: 'field' } : {}),
       table,
       keys: [key],
       series: [{ table, key, name: optionalText(call, 'series_name') || key }],
@@ -349,7 +352,7 @@ function pageOf(current: ReportPage, call: AssistantToolCall): ReportPage {
   const size = optionalPageSize(call.arguments['size'])
   const orientation = optionalOrientation(call.arguments['orientation'])
   const family = optionalText(call, 'font_family')
-  const fontSize = optionalNumber(call, 'font_size_pt', 1, 200)
+  const fontSize = optionalNumber(call, 'font_size_pt', 6, 72)
   const header = optionalText(call, 'page_header')
   const footer = optionalText(call, 'page_footer')
   const toc = optionalBoolean(call, 'is_toc_enabled')
@@ -372,10 +375,10 @@ function applyWatermark(page: ReportPage, call: AssistantToolCall): void {
 }
 
 function applyMargins(page: ReportPage, call: AssistantToolCall): void {
-  const top = optionalNumber(call, 'margin_top_cm', 0, 20)
-  const bottom = optionalNumber(call, 'margin_bottom_cm', 0, 20)
-  const left = optionalNumber(call, 'margin_left_cm', 0, 20)
-  const right = optionalNumber(call, 'margin_right_cm', 0, 20)
+  const top = optionalNumber(call, 'margin_top_cm', 0, 10)
+  const bottom = optionalNumber(call, 'margin_bottom_cm', 0, 10)
+  const left = optionalNumber(call, 'margin_left_cm', 0, 10)
+  const right = optionalNumber(call, 'margin_right_cm', 0, 10)
   if ([top, bottom, left, right].every((value) => value === undefined)) return
   page.margins_cm = {
     ...(page.margins_cm ?? {}),

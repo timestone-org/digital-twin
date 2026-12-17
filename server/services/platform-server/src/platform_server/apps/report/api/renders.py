@@ -1,10 +1,10 @@
-"""报告生成记录、提交及受独立权限保护的下载。"""
+"""报告生成记录、最新报告只读摘要、在线预览与受独立权限保护的下载。"""
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Literal
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Depends, Query, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.auth import CallerContext
@@ -13,13 +13,16 @@ from lib.web import ApiResponse, CursorPage, CursorParams, cursor_params, ok
 from platform_server.apps.report.catalog import REPORT_RENDER, REPORT_VIEW
 from platform_server.apps.report.deps import render_context
 from platform_server.apps.report.schemas.jobs import (
+    LatestRenderOut,
     RenderCreateIn,
     RenderDetailOut,
     RenderOut,
-    ReportApiConnectionOut,
     ReportRuntimeOut,
 )
-from platform_server.apps.report.services import render_service
+from platform_server.apps.report.services import (
+    connection_service,
+    render_service,
+)
 from platform_server.apps.report.services.render_service import RenderContext
 from platform_server.apps.runtime_params.services import param_service
 from platform_server.container import Container
@@ -60,11 +63,68 @@ async def start_render(
     return ok(await render_service.start_render(session, payload, context))
 
 
+@router.get("/latest", response_model=ApiResponse[LatestRenderOut])
+async def read_latest_render(
+    session: SessionDep,
+    _viewer: ViewDep,
+    template_code: Annotated[str | None, Query(max_length=64)] = None,
+    template_id: uuid.UUID | None = None,
+    order_by: Literal["period", "created_at"] = "period",
+) -> ApiResponse[LatestRenderOut]:
+    """大屏与查看页读取最新成功报告摘要（默认按报告期降序）。"""
+    return ok(
+        await render_service.latest_render(
+            session,
+            template_code=template_code,
+            template_id=template_id,
+            order_by=order_by,
+        )
+    )
+
+
+@router.get("/runtime/settings", response_model=ApiResponse[ReportRuntimeOut])
+async def runtime(
+    container: ContainerDep, _viewer: ViewDep, session: SessionDep
+) -> ApiResponse[ReportRuntimeOut]:
+    return ok(
+        ReportRuntimeOut(
+            is_schedule_enabled=await param_service.report_enabled(
+                session, container.settings.report_schedule_enabled
+            ),
+            timezone=container.settings.dataset_bucket_timezone,
+            api_connections=await connection_service.list_runtime_summaries(
+                session, container.settings
+            ),
+        )
+    )
+
+
 @router.get("/{render_id}", response_model=ApiResponse[RenderDetailOut])
 async def read_render(
     render_id: uuid.UUID, session: SessionDep, viewer: ViewDep
 ) -> ApiResponse[RenderDetailOut]:
     return ok(await render_service.read_render(session, render_id, viewer))
+
+
+@router.get("/{render_id}/preview-file", response_class=Response)
+async def preview_file(
+    render_id: uuid.UUID,
+    session: SessionDep,
+    store: StoreDep,
+    _viewer: ViewDep,
+) -> Response:
+    """只读返回已成功报告原件字节流供大屏与页面在线预览，不写下载审计。"""
+    found = await render_service.preview_file(session, render_id, store)
+    return Response(
+        content=found.payload,
+        media_type=render_service.CONTENT_TYPE,
+        headers={
+            "Content-Disposition": _disposition(
+                render_id, found.filename, is_inline=True
+            ),
+            "Cache-Control": "private, max-age=60",
+        },
+    )
 
 
 @router.get("/{render_id}/files", response_class=Response)
@@ -86,31 +146,16 @@ async def download(
     )
 
 
-def _disposition(render_id: uuid.UUID, filename: str) -> str:
+def _disposition(
+    render_id: uuid.UUID, filename: str, *, is_inline: bool = False
+) -> str:
     """ASCII 回落名在前、RFC 5987 的 UTF-8 名在后：老客户端仍拿得到文件。
 
-    Args: render_id, filename。
+    Args: render_id, filename, is_inline。
     """
     fallback = f"report-{render_id}.docx"
+    kind = "inline" if is_inline else "attachment"
     return (
-        f'attachment; filename="{fallback}"; '
+        f'{kind}; filename="{fallback}"; '
         f"filename*=UTF-8''{quote(filename, safe='')}"
-    )
-
-
-@router.get("/runtime/settings", response_model=ApiResponse[ReportRuntimeOut])
-async def runtime(
-    container: ContainerDep, _viewer: ViewDep, session: SessionDep
-) -> ApiResponse[ReportRuntimeOut]:
-    return ok(
-        ReportRuntimeOut(
-            is_schedule_enabled=await param_service.report_enabled(
-                session, container.settings.report_schedule_enabled
-            ),
-            timezone=container.settings.dataset_bucket_timezone,
-            api_connections=[
-                ReportApiConnectionOut(code=item.code, name=item.name)
-                for item in container.settings.report_connections
-            ],
-        )
     )

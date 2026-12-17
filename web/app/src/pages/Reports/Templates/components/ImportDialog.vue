@@ -11,7 +11,7 @@ import type {
 import * as api from '@/api/reports'
 import { useRacedFetch } from '@/composables/useRacedFetch'
 import { describeError } from '@/composables/useAsyncList'
-import { blankReport } from '../../scripts/reportDocument'
+import { blankReport, REPORT_CODE_PATTERN } from '../../scripts/reportDocument'
 import { useAuthStore } from '@/stores/auth'
 import {
   readImportRecovery,
@@ -182,13 +182,25 @@ async function resume(): Promise<void> {
 async function create(): Promise<void> {
   const result = imported.value
   if (!result) return
+  const trimmedName = name.value.trim()
+  const trimmedCode = code.value.trim()
+  if (!trimmedName) {
+    error.value = '请填写报告名称'
+    return
+  }
+  if (!REPORT_CODE_PATTERN.test(trimmedCode) || trimmedCode.length > 64) {
+    error.value =
+      '模板编码须以英文字母或下划线开头，仅含字母、数字、下划线（最多 64 字符）'
+    return
+  }
+  error.value = ''
   busy.value = true
   creating.value = true
   await raced.run(
     () =>
       api.createReport({
-        ...blankReport(name.value),
-        code: code.value,
+        ...blankReport(trimmedName),
+        code: trimmedCode,
         doc_json: result.doc_json,
         page_json: result.page_json,
       }),
@@ -267,12 +279,17 @@ async function create(): Promise<void> {
       </DtNotice>
       <template v-if="imported">
         <DtInput v-model="name" label="报告名称" size="sm" />
-        <DtInput v-model="code" label="模板编码" size="sm" />
+        <DtInput
+          v-model="code"
+          label="模板编码"
+          size="sm"
+          hint="英文字母或下划线开头，使用字母、数字、下划线"
+        />
       </template>
     </div>
     <template #footer>
       <DtButton
-        :disabled="!imported || !name || !code"
+        :disabled="!imported || !name.trim() || !code.trim()"
         :loading="busy"
         size="sm"
         icon="plus"

@@ -198,6 +198,30 @@ function requestSignal(options: RequestOptions): AbortSignal {
   return options.signal ? AbortSignal.any([options.signal, timeout]) : timeout
 }
 
+function serializeBody(
+  body: unknown,
+  headers: Record<string, string>,
+): BodyInit | null {
+  if (body === undefined) return null
+  if (body instanceof Blob || body instanceof ArrayBuffer) {
+    if (!headers['Content-Type']) {
+      headers['Content-Type'] =
+        body instanceof Blob && body.type
+          ? body.type
+          : 'application/octet-stream'
+    }
+    return body
+  }
+  if (ArrayBuffer.isView(body)) {
+    if (!headers['Content-Type']) {
+      headers['Content-Type'] = 'application/octet-stream'
+    }
+    return new Uint8Array(body.buffer, body.byteOffset, body.byteLength)
+  }
+  headers['Content-Type'] = 'application/json'
+  return JSON.stringify(body)
+}
+
 async function send(
   path: string,
   options: RequestOptions,
@@ -210,9 +234,7 @@ async function send(
     Accept: 'application/json',
     ...options.headers,
   }
-  if (options.body !== undefined) {
-    headers['Content-Type'] = 'application/json'
-  }
+  const serialized = serializeBody(options.body, headers)
   if (token !== null) headers.Authorization = `Bearer ${token}`
   const signal = byteSignal ?? requestSignal(options)
   const url = buildUrl(path, options)
@@ -220,7 +242,7 @@ async function send(
     return await fetch(url, {
       method: options.method ?? 'GET',
       headers,
-      body: options.body === undefined ? null : JSON.stringify(options.body),
+      body: serialized,
       signal,
     })
   } catch (error) {

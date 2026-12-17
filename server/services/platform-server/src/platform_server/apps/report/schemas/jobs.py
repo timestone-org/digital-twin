@@ -131,3 +131,24 @@ class ImportStartIn(InputModel):
     """已上传原件的身份。"""
 
     object_key: str = Field(min_length=1, max_length=256)
+
+
+class LatestRenderOut(OutputModel):
+    """大屏与在线预览使用的最新成功报告摘要（不含多 MB 试算明细）。"""
+
+    render: RenderOut | None = None
+    template_id: uuid.UUID | None = None
+    template_code: str | None = None
+    template_name: str | None = None
+    watermark_text: str | None = None
+
+
+class ReportAssetUploadOut(OutputModel):
+    """报告内嵌图片上传结果。"""
+
+    asset_key: str
+    url: str
+    content_type: str
+    size_bytes: int
+    width_px: int
+    height_px: int

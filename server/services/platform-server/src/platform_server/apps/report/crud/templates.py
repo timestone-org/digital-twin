@@ -45,6 +45,15 @@ async def get(
     return await session.get(ReportTemplate, template_id)
 
 
+async def get_by_code(
+    session: AsyncSession, code: str
+) -> ReportTemplate | None:
+    """按唯一编码查询报告模板。Args: session, code。"""
+    return await session.scalar(
+        select(ReportTemplate).where(ReportTemplate.code == code)
+    )
+
+
 async def save_version(
     session: AsyncSession,
     template_id: uuid.UUID,

@@ -43,6 +43,8 @@ it('指标转表单初值，空白表单回到期内均值本期', () => {
     mode: 'window_agg',
     offset: '0',
     unit: '',
+    window: '',
+    anchor: 'period',
   })
   expect(
     metricFields({
@@ -61,5 +63,7 @@ it('指标转表单初值，空白表单回到期内均值本期', () => {
     mode: 'sum',
     offset: '-1',
     unit: 'kWh',
+    window: '',
+    anchor: 'period',
   })
 })

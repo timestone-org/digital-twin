@@ -86,6 +86,7 @@ class ReportDispatcher:
         self._stop = asyncio.Event()
         self._idle = asyncio.Event()
         self._idle.set()
+        self._last_failed = False
 
     def stop(self) -> None:
         self._stop.set()
@@ -110,9 +111,12 @@ class ReportDispatcher:
                     if self._stop.is_set():
                         break
                     attempt = await self._take()
-                    if attempt is None or not await self._deliver(attempt):
+                    if attempt is None:
                         break
-                    delivered += 1
+                    if await self._deliver(attempt):
+                        delivered += 1
+                    elif self._last_failed:
+                        break
         except TimeoutError:
             _logger.warning(
                 "report_dispatch_budget_exhausted",
@@ -152,6 +156,7 @@ class ReportDispatcher:
         return attempt
 
     async def _deliver(self, attempt: DispatchAttempt) -> bool:
+        self._last_failed = False
         if time.monotonic() >= attempt.deadline_s:
             return False
         try:
@@ -173,14 +178,23 @@ class ReportDispatcher:
                 await self._save(attempt, message_id)
                 return True
         except Exception as error:
+            self._last_failed = True
             _logger.warning(
                 "report_dispatch_failed",
                 "报告投递暂未完成，等待补偿",
                 render_id=str(attempt.render_id),
                 error_type=type(error).__name__,
             )
-            async with asyncio.timeout(PUBLISH_TIMEOUT_S):
-                await self._save(attempt, None)
+            try:
+                async with asyncio.timeout(PUBLISH_TIMEOUT_S):
+                    await self._save(attempt, None)
+            except Exception as save_error:
+                _logger.warning(
+                    "report_dispatch_save_failed",
+                    "报告投递冷却回写失败，留待租约过期后重试",
+                    render_id=str(attempt.render_id),
+                    error_type=type(save_error).__name__,
+                )
             return False
 
     async def _save(

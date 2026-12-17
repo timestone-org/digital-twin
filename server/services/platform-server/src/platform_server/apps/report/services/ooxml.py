@@ -1,6 +1,6 @@
 """python-docx 动态 XML 边界，立即收敛到使用的最小协议。"""
 
-from collections.abc import MutableMapping
+from collections.abc import Iterator, MutableMapping
 from typing import Protocol, cast
 
 from docx.oxml import parse_xml
@@ -13,8 +13,10 @@ class XmlElement(Protocol):
     attrib: MutableMapping[str, str]
 
     def append(self, child: object) -> None: ...
+    def addnext(self, child: object) -> None: ...
     def set(self, key: str, value: str) -> None: ...
     def find(self, key: str) -> "XmlElement | None": ...
+    def iter(self, tag: str | None = None) -> Iterator["XmlElement"]: ...
     def insert(self, index: int, child: object) -> None: ...
     def remove(self, child: object) -> None: ...
 
@@ -43,9 +45,11 @@ def append_property(
     properties.append(parse_xml(xml.encode()))
 
 
-def remove_property(parent: object, group: str, name: str) -> None:
-    """移除内置样式残留的直接属性。Args: parent, group, name。"""
-    element = cast(XmlElement, vars(parent)["_element"])
+def remove_property(
+    parent: object, group: str, name: str, attribute: str = "_element"
+) -> None:
+    """移除内置样式残留的直接属性。Args: parent, group, name, attribute。"""
+    element = cast(XmlElement, vars(parent)[attribute])
     properties = element.find(qn(f"w:{group}"))
     if properties is not None:
         child = properties.find(qn(f"w:{name}"))

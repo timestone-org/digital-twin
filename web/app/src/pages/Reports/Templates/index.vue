@@ -1,15 +1,15 @@
 <script setup lang="ts">
-/** @fileoverview 报告模板列表与创建入口。 */
+/** @fileoverview 报告模板列表与创建、导入入口。 */
 import { computed, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import {
   DtButton,
   DtDataView,
+  DtIconButton,
   DtInput,
   DtTag,
-  useToast,
   useConfirm,
-  DtIconButton,
+  useToast,
 } from '@dt/ui'
 import { PERMISSION_CODES } from '@dt/contracts'
 import type { DtDataColumn, ReportTemplateSummary } from '@dt/contracts'
@@ -18,6 +18,7 @@ import PermGuard from '@/components/PermGuard.vue'
 import { AppShell } from '@/components/layout'
 import { useAsyncList, describeError } from '@/composables/useAsyncList'
 import { useViewMode } from '@/composables/useViewMode'
+import { formatDateTime } from '@/utils/datetime'
 import { listEmptyState } from '@/utils/listEmpty'
 import { GRANULARITIES } from '../scripts/reportDocument'
 
@@ -26,8 +27,10 @@ import ImportDialog from './components/ImportDialog.vue'
 
 const COLUMNS: readonly DtDataColumn[] = [
   { key: 'name', label: '报告名称', card: 'title' },
-  { key: 'code', label: '编码' },
-  { key: 'granularity', label: '周期', width: '7rem' },
+  { key: 'code', label: '编码', width: '13rem' },
+  { key: 'granularity', label: '周期', width: '6rem' },
+  { key: 'enabled', label: '状态', width: '6rem' },
+  { key: 'updated', label: '最近更新', width: '11.5rem' },
   {
     key: 'actions',
     label: '操作',
@@ -38,9 +41,7 @@ const COLUMNS: readonly DtDataColumn[] = [
 ]
 const keyword = ref('')
 const list = useAsyncList<ReportTemplateSummary>((query) =>
-  keyword.value.trim()
-    ? api.listReports(query.page, query.size, keyword.value.trim())
-    : api.listReports(query.page),
+  api.listReports(query.page, query.size, keyword.value.trim() || undefined),
 )
 const view = useViewMode('report-templates')
 const router = useRouter()
@@ -48,7 +49,9 @@ const toast = useToast()
 const confirm = useConfirm()
 const isOpen = ref(false)
 const isImportOpen = ref(false)
+
 watch(keyword, () => void list.reloadFromFirstPage())
+
 const emptyState = computed(() =>
   listEmptyState({
     isFiltered: keyword.value.trim() !== '',
@@ -60,7 +63,9 @@ const emptyState = computed(() =>
     },
   }),
 )
+
 onMounted(() => void list.reload())
+
 async function remove(id: string): Promise<void> {
   if (
     !(await confirm.ask({
@@ -78,6 +83,7 @@ async function remove(id: string): Promise<void> {
   }
 }
 </script>
+
 <template>
   <AppShell title="自动报告" subtitle="模板与报告期生成 Word 文档">
     <template #actions>
@@ -129,13 +135,14 @@ async function remove(id: string): Promise<void> {
         v-model:view="view"
         class="min-h-0 flex-1"
         :columns="COLUMNS"
-        :layout="{ fixedLayout: true }"
+        :layout="{ fixedLayout: true, minWidth: '54rem' }"
         :rows="list.items.value"
         :loading="list.loading.value"
         :error="list.error.value"
         :pagination="list.pager.value"
         :empty="emptyState"
         @update:page="list.goToPage"
+        @update:size="list.setSize"
         @retry="list.reload"
       >
         <template #toolbar>
@@ -153,12 +160,21 @@ async function remove(id: string): Promise<void> {
           {{ list.items.value.length }} 个
         </template>
         <template #cell-name="{ row }">
-          <RouterLink
-            class="block truncate font-medium text-accent-on-surface hover:underline"
-            :title="row.name"
-            :to="`/reports/templates/${row.id}`"
-            >{{ row.name }}</RouterLink
-          >
+          <div class="min-w-0">
+            <RouterLink
+              class="block truncate font-medium text-accent-on-surface hover:underline"
+              :title="row.name"
+              :to="`/reports/templates/${row.id}`"
+              >{{ row.name }}</RouterLink
+            >
+            <p
+              v-if="row.description"
+              class="m-0 truncate text-xs text-text-secondary"
+              :title="row.description"
+            >
+              {{ row.description }}
+            </p>
+          </div>
         </template>
         <template #cell-code="{ row }">
           <DtTag mono size="sm" class="max-w-full" :title="row.code">
@@ -169,6 +185,16 @@ async function remove(id: string): Promise<void> {
           <DtTag intent="info">{{
             GRANULARITIES.find((item) => item.value === row.granularity)?.label
           }}</DtTag>
+        </template>
+        <template #cell-enabled="{ row }">
+          <DtTag :intent="row.is_enabled ? 'success' : 'neutral'">
+            {{ row.is_enabled ? '已启用' : '已停用' }}
+          </DtTag>
+        </template>
+        <template #cell-updated="{ row }">
+          <span class="text-xs text-text-secondary">{{
+            formatDateTime(row.updated_at)
+          }}</span>
         </template>
         <template #cell-actions="{ row }">
           <PermGuard :codes="[PERMISSION_CODES.reportManage]">

@@ -240,10 +240,14 @@ it('台账表格按 code 引用，目录晚到也会补拉列清单并带上汇�
   await flushPromises()
   expect(columns).toHaveBeenCalledWith('t1')
   const boxes = wrapper.findAllComponents(DtCheckbox)
-  expect(boxes.map((box) => box.props('label'))).toEqual(['电量', '水量'])
+  expect(boxes.map((box) => box.props('label'))).toEqual([
+    '电量',
+    '水量',
+    expect.stringContaining('显示首列「时间」'),
+  ])
   boxes[1]?.vm.$emit('update:modelValue', true)
   await choose(wrapper, '表末汇总行', 'sum')
-  await choose(wrapper, '报告期', '-1')
+  await choose(wrapper, '常用报告期', '-1')
   await button(wrapper, '应用修改')?.trigger('click')
   expect(inserted(wrapper)).toMatchObject({
     type: 'dsTable',
@@ -325,5 +329,58 @@ it('支持行内指标精度/单位与展示取数选项（标题、时间归并
 
   expect(findInput('表格标题')?.props('modelValue')).toBe('月度能耗表')
   expect(findInput('取数窗口')?.props('modelValue')).toBe('12mo')
+  wrapper.unmount()
+})
+
+it('表格支持关闭首列时间与调整列顺序，图表支持多源序列切换采集数据源', async () => {
+  const wrapper = open({
+    collectSources: [
+      {
+        code: 'meter',
+        name: '实时电表',
+        mode: 'live',
+        points: [{ node_key: 's1:p1', key: 'kw', name: '功率', unit: 'kW' }],
+      },
+    ],
+  })
+  await kind(wrapper, 'dsTable')
+  await choose(wrapper, '数据来源', 'api:energy')
+  const checkboxes = wrapper.findAllComponents(DtCheckbox)
+  checkboxes[0]?.vm.$emit('update:modelValue', true)
+  await flushPromises()
+  checkboxes[1]?.vm.$emit('update:modelValue', true)
+  await flushPromises()
+  await wrapper.get('[aria-label="左移列 power"]').trigger('click')
+  await flushPromises()
+  const showTimeBox = wrapper
+    .findAllComponents(DtCheckbox)
+    .find((box) => String(box.props('label')).includes('显示首列「时间」'))
+  showTimeBox?.vm.$emit('update:modelValue', false)
+  await flushPromises()
+  await button(wrapper, '插入正文')?.trigger('click')
+  expect(inserted(wrapper)).toMatchObject({
+    type: 'dsTable',
+    attrs: {
+      table: 'api:energy',
+      keys: ['power', 'shop'],
+      is_time_shown: false,
+    },
+  })
+
+  await kind(wrapper, 'line')
+  await choose(wrapper, '数据来源', 'api:energy')
+  await button(wrapper, '添加序列')?.trigger('click')
+  await flushPromises()
+  await choose(wrapper, '来源', 'collect:meter', 1)
+  await button(wrapper, '插入正文')?.trigger('click')
+  expect(inserted(wrapper, 1)).toMatchObject({
+    type: 'dsChart',
+    attrs: {
+      series: [
+        expect.objectContaining({ table: 'api:energy', key: 'power' }),
+        expect.objectContaining({ table: 'collect:meter', key: 'kw' }),
+      ],
+    },
+  })
   wrapper.unmount()
 })

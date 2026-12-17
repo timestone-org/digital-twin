@@ -33,25 +33,38 @@ def build_table(
     values = values[-spec.limit :]
     if spec.order == "desc":
         values.reverse()
-    rows = [
-        [
-            _time_label(stamp, spec),
-            *(
+    if spec.is_time_shown:
+        rows = [
+            [
+                _time_label(stamp, spec),
+                *(
+                    format_value(
+                        value, _display_kind(kinds[key], spec), spec.decimals
+                    )
+                    for key, value in zip(spec.keys, row, strict=True)
+                ),
+            ]
+            for stamp, row in values
+        ]
+        headers = ["时间", *(columns[key] for key in spec.keys)]
+    else:
+        rows = [
+            [
                 format_value(
                     value, _display_kind(kinds[key], spec), spec.decimals
                 )
                 for key, value in zip(spec.keys, row, strict=True)
-            ),
+            ]
+            for _, row in values
         ]
-        for stamp, row in values
-    ]
+        headers = [columns[key] for key in spec.keys]
     summary = spec.summary
     if summary != "none" and values:
         rows.append(_summary(values, summary, spec, kinds))
     return NodeValue(
         kind="dsTable",
         title=spec.title,
-        columns=["时间", *(columns[key] for key in spec.keys)],
+        columns=headers,
         rows=rows,
         is_truncated=is_truncated,
         is_stale=found.is_stale,
@@ -96,25 +109,25 @@ def _summary(
         "max": "最大值",
         "count": "计数",
     }
-    return [
-        labels[mode],
-        *(
-            format_value(
-                _aggregate_column(
-                    [row[index] for _, row in values],
-                    _display_kind(kinds[key], spec),
-                    mode,
-                ),
-                (
-                    "number"
-                    if mode == "count"
-                    else _display_kind(kinds[key], spec)
-                ),
-                spec.decimals,
-            )
-            for index, key in enumerate(spec.keys)
-        ),
+    summary_cells = [
+        format_value(
+            _aggregate_column(
+                [row[index] for _, row in values],
+                _display_kind(kinds[key], spec),
+                mode,
+            ),
+            ("number" if mode == "count" else _display_kind(kinds[key], spec)),
+            spec.decimals,
+        )
+        for index, key in enumerate(spec.keys)
     ]
+    if spec.is_time_shown:
+        return [labels[mode], *summary_cells]
+    if summary_cells and kinds[spec.keys[0]] != "number" and mode != "count":
+        return [labels[mode], *summary_cells[1:]]
+    if summary_cells:
+        return [f"{labels[mode]}：{summary_cells[0]}", *summary_cells[1:]]
+    return []
 
 
 def _aggregate_column(

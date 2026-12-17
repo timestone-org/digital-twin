@@ -22,6 +22,7 @@ ConfigFieldType = Literal[
     "number",
     "object",
     "range",
+    "report-template",
     "string",
     "style",
     "textarea",

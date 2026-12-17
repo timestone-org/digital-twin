@@ -26,6 +26,7 @@ import { useAsyncList, describeError } from '@/composables/useAsyncList'
 import { useViewMode } from '@/composables/useViewMode'
 import { granularityLabel } from '../scripts/reportDocument'
 import { useAuthStore } from '@/stores/auth'
+import { useFormDirty } from '@/composables/useFormDirty'
 import { useRacedFetch } from '@/composables/useRacedFetch'
 import ImportDialog from '../Templates/components/ImportDialog.vue'
 import CreateTemplateDialog from '../Templates/components/CreateTemplateDialog.vue'
@@ -39,10 +40,10 @@ import {
 const COLUMNS: readonly DtDataColumn[] = [
   { key: 'name', label: '规则名称', card: 'title' },
   { key: 'template', label: '报告模板' },
-  { key: 'granularity', label: '周期' },
-  { key: 'delay', label: '期末延迟' },
-  { key: 'enabled', label: '状态' },
-  { key: 'last', label: '已生成至' },
+  { key: 'granularity', label: '周期', width: '5.5rem' },
+  { key: 'delay', label: '期末延迟', width: '6.5rem' },
+  { key: 'enabled', label: '状态', width: '6rem' },
+  { key: 'last', label: '已生成至', width: '7.5rem' },
   {
     key: 'actions',
     label: '操作',
@@ -52,7 +53,7 @@ const COLUMNS: readonly DtDataColumn[] = [
   },
 ]
 const list = useAsyncList<ReportSchedule>((query) =>
-  api.listReportSchedules(query.page),
+  api.listReportSchedules(query.page, query.size),
 )
 const view = useViewMode('report-schedules')
 const auth = useAuthStore()
@@ -74,6 +75,7 @@ const isEditOpen = ref(false)
 const name = ref('')
 const templateId = ref('')
 const delay = ref('24')
+const createDirty = useFormDirty([name, templateId, delay], () => isOpen.value)
 const templates = ref<ReportTemplateSummary[]>([])
 const error = ref('')
 const busyIds = ref<string[]>([])
@@ -324,6 +326,7 @@ async function remove(id: string): Promise<void> {
           hint: '配置完成后，系统会在报告期结束并等待指定小时数后自动生成。',
         }"
         @update:page="list.goToPage"
+        @update:size="list.setSize"
         @retry="list.reload"
       >
         <template #summary>
@@ -408,6 +411,7 @@ async function remove(id: string): Promise<void> {
       :model-value="isOpen && !templateDialog && !importDialog && canSchedule"
       title="新建定时规则"
       width="44rem"
+      :dirty="createDirty.isDirty.value"
       :close-on-backdrop="!isCreating"
       @update:model-value="!isCreating && (isOpen = $event)"
     >

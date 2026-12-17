@@ -25,6 +25,7 @@ export const CONFIG_FIELD_TYPES = [
   'image',
   'json',
   'dashboard-ref',
+  'report-template',
 ] as const
 export type ConfigFieldType = (typeof CONFIG_FIELD_TYPES)[number]
 
@@ -66,6 +67,8 @@ export const CONFIG_FIELD_TYPE_DOCS: Readonly<Record<ConfigFieldType, string>> =
     json: '自由 JSON。值是任意 JSON；模块自己解释它的形状，清单说不出更多。',
     'dashboard-ref':
       '大屏引用。值是目标大屏的句柄字符串，不是大屏标题、也不是节点 id。',
+    'report-template':
+      '报告模板编码引用。值是报告模板的 code 字符串（如 energy_monthly）；留空字符串表示跨全部模板读取最新成功报告。',
   }
 
 /** 字段在两列栅格里占半行还是整行。 */

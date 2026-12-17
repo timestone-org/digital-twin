@@ -3,7 +3,7 @@ import { reactive } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, expect, it, vi } from 'vitest'
-import { DtButton, DtSelect, DtCheckbox } from '@dt/ui'
+import { DtButton } from '@dt/ui'
 import { useRoute } from 'vue-router'
 import type { ReportTemplate } from '@dt/contracts'
 import * as api from '@/api/reports'
@@ -163,7 +163,7 @@ it.each([
       ).toBe(save)
       expect(
         buttons
-          .find((button) => button.text() === '生成已保存模板')
+          .find((button) => button.text() === '生成 Word')
           ?.props('variant'),
       ).toBe(generate)
     } finally {
@@ -355,22 +355,24 @@ it('保存、试算、生成及配置修改走完整页面接线', async () => {
     period: '2026-08',
     signatures: { 'content.0': 'signed' },
   })
-  expect(wrapper.text()).toContain('正文显示 2026-08 的试算数据')
-  await click('生成已保存模板')
+  expect(wrapper.text()).toContain('纸面已载入 2026-08 试算数据')
+  await click('生成 Word')
   expect(api.generateReport).toHaveBeenCalledWith('r1', '2026-08')
   expect(routing.push).toHaveBeenCalledWith({
     path: '/reports/renders',
     query: { render: 'j1' },
   })
-  wrapper.findComponent(DtSelect).vm.$emit('update:modelValue', 'year')
-  wrapper.findComponent(DtCheckbox).vm.$emit('update:modelValue', false)
+  wrapper
+    .findComponent(TemplateSettingsCard)
+    .vm.$emit('update:granularity', 'year')
+  wrapper.findComponent(TemplateSettingsCard).vm.$emit('update:enabled', false)
   wrapper
     .findComponent(MetricPanel)
     .vm.$emit('update:modelValue', [{ name: '能耗', mode: 'expr', expr: '20' }])
-  await click('页面设置')
+  await click('配置纸张、页眉页脚与水印')
   wrapper.findComponent(PageDialog).vm.$emit('save', { header: '新页眉' })
   wrapper.findComponent(PageDialog).vm.$emit('update:modelValue', false)
-  await click('插入图表、表格或条件文本')
+  await click('从以上来源插入图表或表格')
   wrapper
     .findComponent(NodeDialog)
     .vm.$emit('insert', { type: 'metricRef', attrs: { expr: '{能耗}' } })
@@ -425,11 +427,9 @@ it('修改报告期后将旧试算标记为失效', async () => {
   await flushPromises()
   expect(wrapper.text()).toContain('旧指标')
   await wrapper.get('input[aria-label="报告期"]').setValue('2026-09')
-  expect(wrapper.text()).not.toContain('旧指标')
-  expect(wrapper.get('header').text()).toContain(
-    '配置或报告期已变更，请重新试算',
-  )
-  expect(wrapper.get('main').text()).not.toContain('配置或报告期已变更')
+  // 草稿/报告期变更后保留上次试算明细方便排查，同时顶部标明待重新试算。
+  expect(wrapper.text()).toContain('旧指标')
+  expect(wrapper.get('header').text()).toContain('草稿已变更，试算数据待更新')
   wrapper.unmount()
 })
 

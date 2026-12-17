@@ -226,3 +226,94 @@ it('规则选择器能读取第一页之外的模板', async () => {
   ])
   expect(fetcher.mock.calls[1]?.[0]).toEqual(expect.stringContaining('page=2'))
 })
+
+it('覆盖第三方 HTTP 连接管理、一键探针、内嵌图片与只读最新预览接口', async () => {
+  const fetcher = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(envelope([]))
+    .mockResolvedValueOnce(envelope({ id, code: 'mes', name: 'MES' }, 201))
+    .mockResolvedValueOnce(envelope({ id, code: 'mes', name: 'MES2' }))
+    .mockResolvedValueOnce(new Response(null, { status: 204 }))
+    .mockResolvedValueOnce(
+      envelope({
+        http_status: 200,
+        duration_ms: 12,
+        detected_rows_pointer: '/data',
+        detected_row_shape: 'auto',
+        row_count: 1,
+        suggested_time_pointer: null,
+        suggested_columns: [],
+        sample_rows: [],
+        sample_json_preview: '{}',
+      }),
+    )
+    .mockResolvedValueOnce(
+      envelope(
+        {
+          asset_key: `${id}.png`,
+          url: `/api/v1/platform/report-assets/${id}.png`,
+          content_type: 'image/png',
+          size_bytes: 3,
+          width_px: 2,
+          height_px: 2,
+        },
+        201,
+      ),
+    )
+    .mockResolvedValueOnce(
+      new Response(new Uint8Array([1, 2, 3]), {
+        status: 200,
+        headers: { 'Content-Type': 'image/png' },
+      }),
+    )
+    .mockResolvedValueOnce(
+      envelope({
+        render,
+        template_id: id,
+        template_code: 'energy',
+        template_name: '月报',
+        watermark_text: '内部',
+      }),
+    )
+    .mockResolvedValueOnce(
+      new Response(new Uint8Array([80, 75]), {
+        status: 200,
+        headers: {
+          'Content-Type':
+            'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        },
+      }),
+    )
+  vi.stubGlobal('fetch', fetcher)
+
+  await reports.listReportApiConnections()
+  await reports.createReportApiConnection({
+    code: 'mes',
+    name: 'MES',
+    base_url: 'https://mes.example.com',
+  })
+  await reports.updateReportApiConnection(id, {
+    expected_version: 1,
+    name: 'MES2',
+  })
+  await reports.deleteReportApiConnection(id)
+  await reports.probeReportApiSource({
+    connection: 'mes',
+    path: '/energy',
+    period: '2026-11',
+    granularity: 'month',
+  })
+  const uploaded = await reports.uploadReportAsset(
+    new File([new Uint8Array([1, 2, 3])], 'a.png', { type: 'image/png' }),
+  )
+  expect(uploaded.asset_key).toBe(`${id}.png`)
+  const imgBlob = await reports.downloadReportAsset(`${id}.png`)
+  expect(imgBlob.size).toBe(3)
+  const latest = await reports.getLatestReportRender({
+    templateCode: 'energy',
+    orderBy: 'period',
+  })
+  expect(latest.template_code).toBe('energy')
+  const previewBlob = await reports.previewReportFile(id)
+  expect(previewBlob.size).toBe(2)
+})

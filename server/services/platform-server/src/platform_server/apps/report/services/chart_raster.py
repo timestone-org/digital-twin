@@ -64,8 +64,8 @@ class Axes(Protocol):
     def get_yticklabels(self) -> list[Text]: ...
 
 
-def render_chart(node: NodeValue) -> bytes:
-    """生成中文 PNG 图表。Args: node。"""
+def render_chart(node: NodeValue, *, width_cm: float = 14.64) -> bytes:
+    """生成中文 PNG 图表。Args: node, width_cm。"""
     font = FontProperties(
         family=[
             "Noto Sans CJK SC",
@@ -79,7 +79,9 @@ def render_chart(node: NodeValue) -> bytes:
         font, fallback_to_default=False
     )
     cast(FontFile, font).set_file(filename)
-    figure = Figure(figsize=(7, 3.5), dpi=144)
+    width_in = max(4.5, min(14.0, width_cm / 2.54))
+    height_in = max(2.8, min(5.0, 7.78 / 2.54))
+    figure = Figure(figsize=(width_in, height_in), dpi=180)
     axes = cast(Axes, figure.subplots())
     if not node.categories or not node.series:
         raise ValueError("图表没有有效数据")
@@ -107,6 +109,8 @@ def _draw_series(axes: Axes, node: NodeValue, font: FontProperties) -> None:
             )
             if not isnan(value) and value > 0
         ]
+        if not kept:
+            raise ValueError("饼图没有大于 0 的有效数据")
         axes.pie(
             [value for _, value, _ in kept],
             labels=[label for label, _, _ in kept],

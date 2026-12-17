@@ -20,6 +20,7 @@ import JsonControl from './controls/JsonControl.vue'
 import NumberControl from './controls/NumberControl.vue'
 import ObjectControl from './controls/ObjectControl.vue'
 import RangeControl from './controls/RangeControl.vue'
+import ReportTemplateControl from './controls/ReportTemplateControl.vue'
 import StringControl from './controls/StringControl.vue'
 import StyleControl from './controls/StyleControl.vue'
 import TextareaControl from './controls/TextareaControl.vue'
@@ -39,6 +40,7 @@ const CONTROLS: Record<ConfigFieldType, Component> = {
   image: ImageControl,
   json: JsonControl,
   'dashboard-ref': DashboardRefControl,
+  'report-template': ReportTemplateControl,
 }
 
 /** 登记全部控件。重复调用是幂等的（同档后登记者生效，组件是同一个）。 */

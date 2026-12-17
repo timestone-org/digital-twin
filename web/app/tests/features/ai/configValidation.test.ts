@@ -39,13 +39,17 @@ function field(
 }
 
 describe('字段取值校验', () => {
-  it.each(['string', 'textarea', 'color', 'image', 'dashboard-ref'] as const)(
-    '%s 拒绝非文本',
-    (type) => {
-      expect(() => validateConfigValue(field(type), 1)).toThrow()
-      expect(() => validateConfigValue(field(type), '文本')).not.toThrow()
-    },
-  )
+  it.each([
+    'string',
+    'textarea',
+    'color',
+    'image',
+    'dashboard-ref',
+    'report-template',
+  ] as const)('%s 拒绝非文本', (type) => {
+    expect(() => validateConfigValue(field(type), 1)).toThrow()
+    expect(() => validateConfigValue(field(type), '文本')).not.toThrow()
+  })
   it.each([NaN, Infinity, -1, 11, '2'])('拒绝无效数字 %s', (value) => {
     expect(() =>
       validateConfigValue(field('range', { min: 0, max: 10 }), value),

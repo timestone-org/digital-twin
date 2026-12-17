@@ -19,9 +19,13 @@ const spec = JSON.parse(
   ),
 ) as {
   components: {
-    schemas: Record<string, { properties?: Record<string, unknown> }>
+    schemas: Record<
+      string,
+      { properties?: Record<string, unknown>; enum?: string[] }
+    >
   }
 }
+
 const shapes = {
   ChartSeries: { name: true, points: true, values: true } satisfies Record<
     keyof ReportSchemas['ChartSeries'],
@@ -49,6 +53,13 @@ const shapes = {
     url: true,
   } satisfies Record<keyof ReportSchemas['ImportTicketOut'], true>,
   JsonValue: {} satisfies Record<keyof ReportSchemas['JsonValue'], true>,
+  LatestRenderOut: {
+    render: true,
+    template_code: true,
+    template_id: true,
+    template_name: true,
+    watermark_text: true,
+  } satisfies Record<keyof ReportSchemas['LatestRenderOut'], true>,
   Margins: {
     bottom: true,
     left: true,
@@ -105,6 +116,7 @@ const shapes = {
   PreviewOut: {
     api_results: true,
     checked_at: true,
+    collect_results: true,
     is_valid: true,
     metrics: true,
     nodes: true,
@@ -144,6 +156,99 @@ const shapes = {
     timezone: true,
     warnings: true,
   } satisfies Record<keyof ReportSchemas['RenderOut'], true>,
+  ReportApiColumn: {
+    key: true,
+    name: true,
+    pointer: true,
+    data_type: true,
+  } satisfies Record<keyof ReportSchemas['ReportApiColumn'], true>,
+  ReportApiConnectionItemOut: {
+    auth_header_name: true,
+    auth_type: true,
+    base_url: true,
+    code: true,
+    created_at: true,
+    description: true,
+    has_credential: true,
+    headers: true,
+    id: true,
+    is_enabled: true,
+    name: true,
+    origin: true,
+    row_version: true,
+    updated_at: true,
+    username: true,
+  } satisfies Record<keyof ReportSchemas['ReportApiConnectionItemOut'], true>,
+  ReportApiConnectionOut: {
+    code: true,
+    name: true,
+  } satisfies Record<keyof ReportSchemas['ReportApiConnectionOut'], true>,
+  ReportApiProbeColumnOut: {
+    data_type: true,
+    key: true,
+    name: true,
+    pointer: true,
+    sample: true,
+  } satisfies Record<keyof ReportSchemas['ReportApiProbeColumnOut'], true>,
+  ReportApiProbeOut: {
+    detected_row_shape: true,
+    detected_rows_pointer: true,
+    duration_ms: true,
+    http_status: true,
+    row_count: true,
+    sample_json_preview: true,
+    sample_rows: true,
+    suggested_columns: true,
+    suggested_time_pointer: true,
+  } satisfies Record<keyof ReportSchemas['ReportApiProbeOut'], true>,
+  ReportApiResult: {
+    source_code: true,
+    name: true,
+    row_count: true,
+    columns: true,
+    rows: true,
+    error: true,
+  } satisfies Record<keyof ReportSchemas['ReportApiResult'], true>,
+  ReportApiSource: {
+    allow_missing_fields: true,
+    code: true,
+    name: true,
+    connection: true,
+    path: true,
+    method: true,
+    query: true,
+    body: true,
+    rows_pointer: true,
+    row_shape: true,
+    time_pointer: true,
+    time_window_mode: true,
+    columns: true,
+    offset: true,
+  } satisfies Record<keyof ReportSchemas['ReportApiSource'], true>,
+  ReportAssetUploadOut: {
+    asset_key: true,
+    content_type: true,
+    height_px: true,
+    size_bytes: true,
+    url: true,
+    width_px: true,
+  } satisfies Record<keyof ReportSchemas['ReportAssetUploadOut'], true>,
+  ReportCollectPoint: {
+    key: true,
+    name: true,
+    node_key: true,
+    unit: true,
+  } satisfies Record<keyof ReportSchemas['ReportCollectPoint'], true>,
+  ReportCollectSource: {
+    agg: true,
+    bucket: true,
+    code: true,
+    mode: true,
+    name: true,
+    offset: true,
+    points: true,
+    window: true,
+  } satisfies Record<keyof ReportSchemas['ReportCollectSource'], true>,
   ReportRuntimeOut: {
     api_connections: true,
     is_schedule_enabled: true,
@@ -152,6 +257,7 @@ const shapes = {
   ReportTemplateOut: {
     api_sources: true,
     code: true,
+    collect_sources: true,
     created_at: true,
     description: true,
     doc_json: true,
@@ -201,49 +307,56 @@ const shapes = {
     keyof ReportSchemas['ValidationOut'],
     true
   >,
-  ReportApiColumn: {
-    key: true,
-    name: true,
-    pointer: true,
-    data_type: true,
-  } satisfies Record<keyof ReportSchemas['ReportApiColumn'], true>,
-  ReportApiSource: {
-    code: true,
-    name: true,
-    connection: true,
-    path: true,
-    method: true,
-    query: true,
-    body: true,
-    rows_pointer: true,
-    row_shape: true,
-    time_pointer: true,
-    columns: true,
-    offset: true,
-  } satisfies Record<keyof ReportSchemas['ReportApiSource'], true>,
-  ReportApiConnectionOut: {
-    code: true,
-    name: true,
-  } satisfies Record<keyof ReportSchemas['ReportApiConnectionOut'], true>,
-  ReportApiResult: {
-    source_code: true,
-    name: true,
-    row_count: true,
-    columns: true,
-    rows: true,
-    error: true,
-  } satisfies Record<keyof ReportSchemas['ReportApiResult'], true>,
   Watermark: {
     font_size_pt: true,
     rotation: true,
     text: true,
   } satisfies Record<keyof ReportSchemas['Watermark'], true>,
 }
+
+const enums = {
+  CollectBucket: [
+    'raw',
+    'minute',
+    'hour',
+    'day',
+    'month',
+  ] satisfies ReportSchemas['CollectBucket'][],
+  CollectSourceMode: [
+    'live',
+    'archive',
+  ] satisfies ReportSchemas['CollectSourceMode'][],
+  ReportApiAuthType: [
+    'none',
+    'bearer',
+    'api_key',
+    'basic',
+    'custom_headers',
+  ] satisfies ReportSchemas['ReportApiAuthType'][],
+  ReportApiConnectionOrigin: [
+    'database',
+    'env',
+    'bdm',
+  ] satisfies ReportSchemas['ReportApiConnectionOrigin'][],
+  TimeWindowMode: [
+    'strict',
+    'filter',
+    'ignore',
+  ] satisfies ReportSchemas['TimeWindowMode'][],
+}
+
 describe('报告线形', () => {
   it.each(Object.entries(shapes))('%s 字段一致', (name, fields) => {
     expect(spec.components.schemas[name]).toBeDefined()
     expect(Object.keys(fields).sort()).toEqual(
       Object.keys(spec.components.schemas[name]?.properties ?? {}).sort(),
+    )
+  })
+
+  it.each(Object.entries(enums))('%s 枚举一致', (name, values) => {
+    expect(spec.components.schemas[name]).toBeDefined()
+    expect([...values].sort()).toEqual(
+      [...(spec.components.schemas[name]?.enum ?? [])].sort(),
     )
   })
 })

@@ -1,13 +1,22 @@
 <script setup lang="ts">
 /**
- * @fileoverview 报告编辑器外壳：Umo 主题映射与纸面排版，数值与 Word 生成器一一对应
- * （services/typography.py、table_layout.py、chart_theme.py）。
+ * @fileoverview 报告编辑器外壳：Umo 主题映射、页眉页脚纸面预览与正文排版，
+ * 数值与 Word 生成器一一对应（services/typography.py、table_layout.py、chart_theme.py）。
  */
 import { computed } from 'vue'
 import type { ReportPage } from '@dt/contracts'
 import { paperFontStack, REPORT_DEFAULT_PAGE } from '../scripts/paperFont'
+import { formatHeaderFooterCss } from '../scripts/umoConfig'
 import { REPORT_TABLE_COLORS } from '@/features/reports/scripts/reportChartTheme'
-const props = defineProps<{ page: ReportPage }>()
+
+const props = withDefaults(
+  defineProps<{
+    page: ReportPage
+    period?: string
+  }>(),
+  { period: '' },
+)
+
 const paperStyle = computed(() => ({
   '--report-body-font': paperFontStack(
     props.page.font_family ?? REPORT_DEFAULT_PAGE.fontFamily,
@@ -16,6 +25,16 @@ const paperStyle = computed(() => ({
   '--report-table-border': REPORT_TABLE_COLORS.border,
   '--report-table-head': REPORT_TABLE_COLORS.head,
   '--report-table-zebra': REPORT_TABLE_COLORS.zebra,
+  '--report-header-text': formatHeaderFooterCss(
+    props.page.header,
+    props.period,
+  ),
+  '--report-footer-text': formatHeaderFooterCss(
+    props.page.footer,
+    props.period,
+  ),
+  '--report-margin-left': `${props.page.margins_cm?.left ?? 3.18}cm`,
+  '--report-margin-right': `${props.page.margins_cm?.right ?? 3.18}cm`,
 }))
 </script>
 
@@ -62,6 +81,44 @@ const paperStyle = computed(() => ({
 .umo-dt-theme .umo-page-content {
   color: var(--fx-const-ink);
   background: var(--fx-const-paper);
+}
+
+/* 开源版 Umo 无内置页眉/页脚编辑带，把模板的页眉页脚文本原位投射到上下页边距带。 */
+.umo-dt-theme .umo-page-node-header,
+.umo-dt-theme .umo-page-node-footer {
+  position: relative;
+}
+
+.umo-dt-theme .umo-page-node-header::after {
+  content: var(--report-header-text);
+  position: absolute;
+  inset-inline: var(--report-margin-left) var(--report-margin-right);
+  bottom: 0.45cm;
+  font-family: var(--report-body-font);
+  font-size: 9pt;
+  line-height: 1.3;
+  text-align: center;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+
+.umo-dt-theme .umo-page-node-footer::after {
+  content: var(--report-footer-text);
+  position: absolute;
+  inset-inline: var(--report-margin-left) var(--report-margin-right);
+  top: 0.45cm;
+  font-family: var(--report-body-font);
+  font-size: 9pt;
+  line-height: 1.3;
+  text-align: center;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
 }
 
 .umo-dt-theme .umo-editor-content .umo-editor {
@@ -117,6 +174,33 @@ const paperStyle = computed(() => ({
   text-align: center;
 }
 
+.umo-dt-theme .umo-page-break {
+  position: relative;
+  margin: 12pt 0;
+  border-top: 1.5px dashed var(--accent-primary);
+}
+
+.umo-dt-theme .umo-node-toc {
+  border: 1px dashed
+    color-mix(in srgb, var(--fx-const-ink) 22%, var(--fx-const-paper));
+  border-radius: var(--radius-sm);
+  padding: 40px 16px 14px 10px;
+  background: color-mix(in srgb, var(--fx-const-ink) 3%, var(--fx-const-paper));
+  color: var(--fx-const-ink);
+}
+
+.umo-dt-theme
+  .umo-node-toc
+  :is(
+    .umo-node-toc-head,
+    .umo-node-toc-body,
+    .umo-node-toc-item,
+    .umo-node-toc-empty
+  ) {
+  background: transparent;
+  color: var(--fx-const-ink);
+}
+
 .umo-dt-theme .umo-status-bar {
   height: auto;
   min-height: 30px;
@@ -137,33 +221,46 @@ const paperStyle = computed(() => ({
 .umo-dt-theme .report-data-node {
   display: inline-block;
   max-width: 100%;
-  padding: 0.15em 0.55em;
-  margin: 0.15em;
+  padding: 0.05em 0.45em;
+  margin: 0 0.1em;
   border: 1px solid var(--accent-primary);
   border-radius: var(--radius-sm);
-  background: var(--surface-panel);
-  color: var(--text-primary);
-  font-family: var(--font-sans);
-  font-size: 0.9em;
+  background: color-mix(
+    in srgb,
+    var(--accent-primary) 12%,
+    var(--fx-const-paper)
+  );
+  color: var(--fx-const-ink);
+  font-family: var(--report-body-font);
+  font-size: 1em;
+  line-height: 1.35;
+  vertical-align: baseline;
   cursor: pointer;
   white-space: normal;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
   &[data-report-node='condText'] {
     border-style: dashed;
   }
   &.report-data-block {
     display: block;
-    padding: 1.25em;
-    margin: 0.75em 0;
-    border-left-width: 4px;
-  }
-  &[data-report-node='dsTable'] {
-    border-style: double;
+    width: 100%;
+    padding: 8pt 10pt;
+    margin: 8pt 0;
+    border: 1px dashed var(--border-strong);
+    border-left: 3px solid var(--accent-primary);
+    background: var(--fx-const-paper);
+    color: var(--fx-const-ink);
   }
   &.report-data-node--value {
     color: inherit;
     font-family: inherit;
     font-size: inherit;
+    background: transparent;
+  }
+  &.report-data-node--empty {
+    color: var(--text-secondary);
+    font-size: 0.85em;
+    border-style: dotted;
     background: transparent;
   }
   &.report-data-node--value:not(.report-data-block) {
@@ -177,6 +274,7 @@ const paperStyle = computed(() => ({
     padding: 0;
     border: 0;
     border-radius: 0;
+    background: transparent;
   }
   &:hover,
   &:focus-visible,
@@ -184,7 +282,7 @@ const paperStyle = computed(() => ({
     outline: 2px solid var(--accent-primary);
     outline-offset: 2px;
   }
-  &:not(.report-data-node--value):is(
+  &:not(.report-data-node--value):not(.report-data-block):is(
       :hover,
       :focus-visible,
       .ProseMirror-selectednode
@@ -198,9 +296,42 @@ const paperStyle = computed(() => ({
   font-weight: 700;
   line-height: 1.4;
   margin-bottom: 6pt;
+  color: var(--fx-const-ink);
   &:empty {
     display: none;
   }
+}
+
+.umo-dt-theme .report-skeleton-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6pt;
+  margin-bottom: 6pt;
+  font-family: var(--font-sans);
+  font-size: 8.5pt;
+  line-height: 1.4;
+}
+
+.umo-dt-theme .report-skeleton-badge {
+  font-weight: 600;
+  color: var(--accent-primary);
+}
+
+.umo-dt-theme .report-skeleton-hint {
+  color: var(--text-secondary);
+}
+
+.umo-dt-theme .report-node-warning {
+  margin-top: 5pt;
+  padding: 4pt 6pt;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--state-warning);
+  color: var(--state-warning);
+  font-family: var(--font-sans);
+  font-size: 8.5pt;
+  line-height: 1.4;
 }
 
 .umo-dt-theme .report-paper-table {
@@ -214,7 +345,8 @@ const paperStyle = computed(() => ({
     padding: 2pt 5pt;
     border: 0.5pt solid var(--report-table-border);
     vertical-align: middle;
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
+    word-break: normal;
   }
   th {
     background: var(--report-table-head);
@@ -227,5 +359,93 @@ const paperStyle = computed(() => ({
   td.is-number {
     text-align: right;
   }
+  &.is-compact {
+    font-size: 9pt;
+    line-height: 13pt;
+    th,
+    td {
+      padding: 1.5pt 3pt;
+    }
+  }
+  &.is-ultra-compact {
+    font-size: 8pt;
+    line-height: 11.5pt;
+    th,
+    td {
+      padding: 1pt 2pt;
+    }
+  }
+  &.report-paper-table--skeleton tbody td {
+    color: var(--text-secondary);
+    font-style: italic;
+  }
+  .report-skeleton-summary-row td {
+    font-weight: 600;
+    font-style: normal;
+  }
+}
+
+.umo-dt-theme .report-chart-skeleton {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-height: 7.78cm;
+  padding: 8pt 10pt;
+  border: 1px solid var(--report-table-border);
+  border-radius: var(--radius-sm);
+  background: var(--fx-const-paper);
+}
+
+.umo-dt-theme .report-chart-skeleton-visual {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-around;
+  gap: 8pt;
+  height: 4.5cm;
+  padding: 12pt 16pt 4pt;
+  border-left: 1px solid var(--report-table-border);
+  border-bottom: 1px solid var(--report-table-border);
+}
+
+.umo-dt-theme .report-chart-bar {
+  flex: 1 1 0;
+  max-width: 28pt;
+  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+  background: var(--report-table-head);
+  border: 1px solid var(--report-table-border);
+  &.bar-1 {
+    height: 42%;
+  }
+  &.bar-2 {
+    height: 68%;
+  }
+  &.bar-3 {
+    height: 55%;
+  }
+  &.bar-4 {
+    height: 84%;
+  }
+  &.bar-5 {
+    height: 62%;
+  }
+  &.bar-6 {
+    height: 76%;
+  }
+}
+
+.umo-dt-theme .report-skeleton-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4pt;
+  margin-top: 6pt;
+  font-family: var(--font-sans);
+  font-size: 8.5pt;
+}
+
+.umo-dt-theme .report-skeleton-chip {
+  padding: 1pt 6pt;
+  border-radius: var(--radius-sm);
+  background: var(--report-table-head);
+  color: var(--fx-const-ink);
 }
 </style>

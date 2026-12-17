@@ -1,7 +1,8 @@
 /** @fileoverview 逐项检查内置配置字段的条件可达性，以及真实控件的写入和回显。 */
 import { mount } from '@vue/test-utils'
 import { computed, toRaw } from 'vue'
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import * as reportsApi from '@/api/reports'
 import type { ConfigField } from '@dt/contracts'
 import {
   configDefaults,
@@ -116,6 +117,7 @@ const inputs = {
   json: DtTextarea,
   image: DtInput,
   color: DtColorInput,
+  'report-template': DtSelect,
 }
 
 function sampleNumber(field: ConfigField): number {
@@ -212,6 +214,11 @@ registerBuiltinModules()
 installConfigControls()
 
 describe('模块清单逐字段表单读写', () => {
+  beforeEach(() => {
+    vi.spyOn(reportsApi, 'listReportChoices').mockResolvedValue([])
+  })
+  afterEach(() => vi.restoreAllMocks())
+
   it.each(listModules())(
     '$type 的条件、输入、嵌套路径和回显',
     async (manifest) => {

@@ -1,12 +1,18 @@
-"""报告表格的边框、表头、行间留白与跨页控制。"""
+"""报告表格的列宽权重分配、边框、表头、单元格样式与跨页控制。"""
 
+import math
 import re
+from collections.abc import Mapping, Sequence
+from contextlib import suppress
+from dataclasses import dataclass
 from typing import Protocol, cast
 
 from docx.document import Document
 from docx.enum.table import WD_CELL_VERTICAL_ALIGNMENT
-from docx.enum.text import WD_ALIGN_PARAGRAPH
-from docx.shared import Emu, Pt
+from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_LINE_SPACING
+from docx.oxml import parse_xml
+from docx.oxml.ns import qn
+from docx.shared import Emu, Pt, RGBColor
 from docx.table import Table
 from docx.text.paragraph import Paragraph
 
@@ -15,10 +21,44 @@ from platform_server.apps.report.services.chart_theme import (
     TABLE_HEAD_COLOR,
     TABLE_ZEBRA_COLOR,
 )
-from platform_server.apps.report.services.ooxml import append_property
+from platform_server.apps.report.services.ooxml import (
+    XmlElement,
+    append_property,
+    remove_property,
+)
 from platform_server.apps.report.services.typography import set_font_size
 
 _W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+_EMU_PER_DXA = 635
+_MIN_COL_RATIO = 0.08
+_MAX_COL_RATIO = 0.45
+_WIDE_TABLE_COLS = 7
+_ULTRA_WIDE_TABLE_COLS = 10
+_SAMPLE_LIMIT = 120
+_ASCII_MAX = 127
+
+
+@dataclass(frozen=True)
+class CellStyleOverride:
+    """编辑器静态表格单元格的显式视觉覆盖。"""
+
+    background: str | None = None
+    color: str | None = None
+    align_h: str | None = None
+    align_v: str | None = None
+    is_header: bool = False
+
+
+@dataclass(frozen=True)
+class TableFormatOptions:
+    """表格版式与列宽覆写选项。"""
+
+    has_header: bool = True
+    header_rows: int = 1
+    column_ratios: Sequence[float] | None = None
+    available_width_emu: int | None = None
+    cell_styles: Mapping[tuple[int, int], CellStyleOverride] | None = None
+    is_static: bool = False
 
 
 class Cell(Protocol):
@@ -35,55 +75,324 @@ class ParagraphSpacing(Protocol):
     """第三方动态段落格式的最小读写口。"""
 
     line_spacing: object
+    line_spacing_rule: object
     space_before: object
     space_after: object
 
 
-def format_table(
-    table: Table, document: Document, *, has_header: bool = True
-) -> None:
-    """应用统一表格样式，保留数据和显式的文字格式。Args: table, document。"""
+def visual_width(text: str) -> float:
+    """估算字符串视觉宽度（中文/全角计 2，ASCII 计 1）。Args: text。"""
+    total = 0.0
+    for char in text:
+        code = ord(char)
+        if code > _ASCII_MAX:
+            total += 2.0
+        elif char in "ilI1.,:;|!":
+            total += 0.65
+        else:
+            total += 1.0
+    return total
+
+
+def compute_column_weights(
+    headers: Sequence[str],
+    rows: Sequence[Sequence[str]],
+    *,
+    col_count: int | None = None,
+) -> list[float]:
+    """按表头与前 120 行数据的 P90 视觉宽度计算归一化列宽比例。
+
+    Args: headers, rows, col_count。
+    """
+    count = col_count if col_count is not None else len(headers)
+    if count <= 0:
+        return []
+    if count == 1:
+        return [1.0]
+    sampled = rows[:_SAMPLE_LIMIT]
+    raw_weights: list[float] = []
+    for col in range(count):
+        header_w = visual_width(headers[col]) if col < len(headers) else 4.0
+        cell_widths = sorted(
+            visual_width(row[col])
+            for row in sampled
+            if col < len(row) and row[col]
+        )
+        if cell_widths:
+            p90_index = min(
+                len(cell_widths) - 1, math.floor(len(cell_widths) * 0.9)
+            )
+            data_w = cell_widths[p90_index]
+        else:
+            data_w = header_w
+        # 表头预留 1.15 倍余量避免短表头竖排，数据宽上限防极长列饿死他列
+        effective = max(4.0, header_w * 1.15, min(data_w, 42.0))
+        raw_weights.append(effective)
+    return normalize_ratios(raw_weights)
+
+
+def normalize_ratios(weights: Sequence[float]) -> list[float]:
+    """将正权重列表归一化并施加最小/最大列宽保护。Args: weights。"""
+    count = len(weights)
+    if count == 0:
+        return []
+    if count == 1:
+        return [1.0]
+    cleaned = [max(0.01, float(value)) for value in weights]
+    total = sum(cleaned)
+    ratios = [value / total for value in cleaned]
+    min_bound = min(_MIN_COL_RATIO, 0.7 / count)
+    max_bound = max(_MAX_COL_RATIO, 1.5 / count)
+    clamped = [min(max_bound, max(min_bound, item)) for item in ratios]
+    clamped_total = sum(clamped)
+    return [item / clamped_total for item in clamped]
+
+
+def _content_width_emu(document: Document, override: int | None) -> int:
+    if override is not None and override > 0:
+        return override
     section = document.sections[0]
-    width = (
+    return max(
+        _EMU_PER_DXA * 1000,
         int(section.page_width or 0)
         - int(section.left_margin or 0)
-        - int(section.right_margin or 0)
+        - int(section.right_margin or 0),
     )
+
+
+def _apply_column_widths(
+    table: Table, width_emu: int, ratios: Sequence[float]
+) -> list[int]:
+    col_count = len(table.columns)
+    norm = (
+        normalize_ratios(ratios)
+        if len(ratios) == col_count
+        else [1.0 / col_count] * col_count
+    )
+    total_dxa = max(col_count * 200, round(width_emu / _EMU_PER_DXA))
+    col_dxa = [max(180, round(total_dxa * ratio)) for ratio in norm]
+    # 把舍入误差补在最宽列上，确保总宽严丝合缝
+    diff = total_dxa - sum(col_dxa)
+    widest = max(range(col_count), key=lambda index: col_dxa[index])
+    col_dxa[widest] = max(180, col_dxa[widest] + diff)
+
     table.autofit = False
-    for column in table.columns:
-        column.width = Emu(int(width / len(table.columns)))
+    remove_property(table, "tblPr", "tblW", "_tbl")
+    append_property(
+        table,
+        "tblPr",
+        f'<w:tblW xmlns:w="{_W_NS}" w:w="{total_dxa}" w:type="dxa"/>',
+        "_tbl",
+    )
+    remove_property(table, "tblPr", "tblLayout", "_tbl")
+    append_property(
+        table,
+        "tblPr",
+        f'<w:tblLayout xmlns:w="{_W_NS}" w:type="fixed"/>',
+        "_tbl",
+    )
+    tbl_el = cast(XmlElement, vars(table)["_tbl"])
+    old_grid = tbl_el.find(qn("w:tblGrid"))
+    if old_grid is not None:
+        tbl_el.remove(old_grid)
+    grid_cols = "".join(f'<w:gridCol w:w="{dxa}"/>' for dxa in col_dxa)
+    new_grid = cast(
+        XmlElement,
+        parse_xml(f'<w:tblGrid xmlns:w="{_W_NS}">{grid_cols}</w:tblGrid>'),
+    )
+    tbl_pr = tbl_el.find(qn("w:tblPr"))
+    if tbl_pr is not None:
+        tbl_pr.addnext(new_grid)
+    else:
+        tbl_el.insert(0, new_grid)
+    for column, dxa in zip(table.columns, col_dxa, strict=True):
+        column.width = Emu(dxa * _EMU_PER_DXA)
+    return col_dxa
+
+
+def _set_cell_width(cell: object, span_dxa: int) -> None:
+    tc = cast(XmlElement, vars(cell)["_tc"])
+    tc_pr = tc.find(qn("w:tcPr"))
+    if tc_pr is None:
+        return
+    old = tc_pr.find(qn("w:tcW"))
+    if old is not None:
+        tc_pr.remove(old)
+    new_w = cast(
+        XmlElement,
+        parse_xml(f'<w:tcW xmlns:w="{_W_NS}" w:w="{span_dxa}" w:type="dxa"/>'),
+    )
+    # CT_TcPr 顺序：tcW 必须排在 gridSpan / vMerge / shd / tcMar 之前
+    tc_pr.insert(0, new_w)
+
+
+def _cell_span(cell: object) -> int:
+    tc = cast(XmlElement, vars(cell)["_tc"])
+    tc_pr = tc.find(qn("w:tcPr"))
+    if tc_pr is None:
+        return 1
+    span_el = tc_pr.find(qn("w:gridSpan"))
+    if span_el is None:
+        return 1
+    raw = span_el.attrib.get(qn("w:val"), "1")
+    return max(1, int(raw)) if raw.isdigit() else 1
+
+
+def _density_params(col_count: int) -> tuple[float, int, int]:
+    """按列数选择自适应字号与单元格留白。Args: col_count。"""
+    if col_count >= _ULTRA_WIDE_TABLE_COLS:
+        return 8.5, 32, 52
+    if col_count >= _WIDE_TABLE_COLS:
+        return 9.5, 36, 72
+    return 10.5, 40, 100
+
+
+def format_table(
+    table: Table,
+    document: Document,
+    *,
+    has_header: bool = True,
+    options: TableFormatOptions | None = None,
+) -> None:
+    """应用统一且自适应列宽的表格样式，保留显式文字与单元格格式。
+
+    Args: table, document, has_header, options。
+    """
+    opts = options or TableFormatOptions(has_header=has_header)
+    col_count = len(table.columns)
+    if col_count == 0:
+        return
+    width_emu = _content_width_emu(document, opts.available_width_emu)
+    ratios = opts.column_ratios or [1.0 / col_count] * col_count
+    col_dxa = _apply_column_widths(table, width_emu, ratios)
     borders = "".join(
         f'<w:{edge} w:val="single" w:sz="4" w:color="{TABLE_BORDER_COLOR}"/>'
         for edge in ("top", "left", "bottom", "right", "insideH", "insideV")
     )
+    remove_property(table, "tblPr", "tblBorders", "_tbl")
     append_property(
         table,
         "tblPr",
         f'<w:tblBorders xmlns:w="{_W_NS}">{borders}</w:tblBorders>',
         "_tbl",
     )
-    # ⚠ `row.cells` 对合并格按跨列、跨行各回一次同一个 tc：只排第一次，
-    # 否则叠出几份 shd / tcMar，纵向合并格还会拿到两种斑马底色
-    # ⚠ 按元素本身去重而不是 id()：代理对象随取随建，回收后的 id 会被复用
+    font_pt, pad_v, pad_h = _density_params(col_count)
+    # ⚠ `row.cells` 对合并格按跨列、跨行各回一次同一个 tc：按元素对象去重，
+    # 否则叠出多份 shd / tcMar 并违反 CT_TcPr 元素顺序。
     seen: set[object] = set()
-    for index, row in enumerate(table.rows):
+    for row_index, row in enumerate(table.rows):
         append_property(row, "trPr", f'<w:cantSplit xmlns:w="{_W_NS}"/>', "_tr")
-        for cell in row.cells:
+        for col_index, cell in enumerate(row.cells):
             element = cast(object, vars(cell)["_tc"])
             if element in seen:
                 continue
             seen.add(element)
-            _format_cell(cell, index, has_header)
+            span = _cell_span(cell)
+            span_dxa = sum(col_dxa[col_index : col_index + span])
+            override = (
+                opts.cell_styles.get((row_index, col_index))
+                if opts.cell_styles
+                else None
+            )
+            _set_cell_width(cell, max(180, span_dxa))
+            _format_cell(
+                cell,
+                row_index,
+                opts,
+                override,
+                font_pt=font_pt,
+                pad_v=pad_v,
+                pad_h=pad_h,
+            )
             # 追加式写入的 shd / tcMar 要排在 vAlign 前面（CT_TcPr 的元素序）
-            cell.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.CENTER
+            cell.vertical_alignment = _v_align(override)
 
 
-def _format_cell(cell: Cell, index: int, has_header: bool) -> None:
-    """设置单元格留白和数字对齐。Args: cell, index。"""
-    color = (
-        TABLE_HEAD_COLOR
-        if index == 0 and has_header
-        else (TABLE_ZEBRA_COLOR if index % 2 == 0 else "FFFFFF")
+def _v_align(
+    override: CellStyleOverride | None,
+) -> WD_CELL_VERTICAL_ALIGNMENT:
+    if override and override.align_v == "top":
+        return WD_CELL_VERTICAL_ALIGNMENT.TOP
+    if override and override.align_v == "bottom":
+        return WD_CELL_VERTICAL_ALIGNMENT.BOTTOM
+    return WD_CELL_VERTICAL_ALIGNMENT.CENTER
+
+
+def _h_align(align: str | None) -> WD_ALIGN_PARAGRAPH | None:
+    mapping = {
+        "left": WD_ALIGN_PARAGRAPH.LEFT,
+        "center": WD_ALIGN_PARAGRAPH.CENTER,
+        "right": WD_ALIGN_PARAGRAPH.RIGHT,
+        "justify": WD_ALIGN_PARAGRAPH.JUSTIFY,
+    }
+    return mapping.get(align or "")
+
+
+def _cell_fill_color(
+    row_index: int,
+    opts: TableFormatOptions,
+    override: CellStyleOverride | None,
+) -> str:
+    if override and override.background:
+        return override.background
+    is_head = (override and override.is_header) or (
+        opts.has_header and row_index < opts.header_rows
+    )
+    if is_head:
+        return TABLE_HEAD_COLOR
+    if opts.is_static and not opts.has_header:
+        return "FFFFFF"
+    return TABLE_ZEBRA_COLOR if row_index % 2 == 0 else "FFFFFF"
+
+
+def _format_paragraph(
+    paragraph: Paragraph,
+    cell_text: str,
+    is_head: bool,
+    override: CellStyleOverride | None,
+    font_pt: float,
+) -> None:
+    formatting = cast(ParagraphSpacing, paragraph.paragraph_format)
+    if formatting.line_spacing is None:
+        formatting.line_spacing = Pt(round(font_pt * 1.38, 1))
+        formatting.line_spacing_rule = WD_LINE_SPACING.AT_LEAST
+    if formatting.space_before is None:
+        formatting.space_before = Pt(0)
+    if formatting.space_after is None:
+        formatting.space_after = Pt(0)
+    override_align = _h_align(override.align_h if override else None)
+    if paragraph.alignment is None:
+        if override_align is not None:
+            paragraph.alignment = override_align
+        elif is_head:
+            paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        elif re.fullmatch(r"[+-]?\d+(?:,\d{3})*(?:\.\d+)?%?", cell_text):
+            paragraph.alignment = WD_ALIGN_PARAGRAPH.RIGHT
+    for run in paragraph.runs:
+        if run.font.size is None:
+            set_font_size(run.font, font_pt)
+        if override and override.color and run.font.color.rgb is None:
+            with suppress(ValueError):
+                run.font.color.rgb = RGBColor.from_string(override.color)
+        if is_head and run.bold is None:
+            run.bold = True
+
+
+def _format_cell(
+    cell: Cell,
+    row_index: int,
+    opts: TableFormatOptions,
+    override: CellStyleOverride | None,
+    *,
+    font_pt: float,
+    pad_v: int,
+    pad_h: int,
+) -> None:
+    """设置单元格底色、留白、自适应最小行距和对齐。"""
+    color = _cell_fill_color(row_index, opts, override)
+    is_head = bool(
+        (override and override.is_header)
+        or (opts.has_header and row_index < opts.header_rows)
     )
     append_property(
         cell,
@@ -95,28 +404,12 @@ def _format_cell(cell: Cell, index: int, has_header: bool) -> None:
         cell,
         "tcPr",
         f'<w:tcMar xmlns:w="{_W_NS}">'
-        '<w:top w:w="40" w:type="dxa"/>'
-        '<w:bottom w:w="40" w:type="dxa"/>'
-        '<w:left w:w="100" w:type="dxa"/>'
-        '<w:right w:w="100" w:type="dxa"/></w:tcMar>',
+        f'<w:top w:w="{pad_v}" w:type="dxa"/>'
+        f'<w:bottom w:w="{pad_v}" w:type="dxa"/>'
+        f'<w:left w:w="{pad_h}" w:type="dxa"/>'
+        f'<w:right w:w="{pad_h}" w:type="dxa"/></w:tcMar>',
         "_tc",
     )
+    trimmed = cell.text.strip()
     for paragraph in cell.paragraphs:
-        formatting = cast(ParagraphSpacing, paragraph.paragraph_format)
-        if formatting.line_spacing is None:
-            formatting.line_spacing = Pt(15)
-        if formatting.space_before is None:
-            formatting.space_before = Pt(0)
-        if formatting.space_after is None:
-            formatting.space_after = Pt(0)
-        if index == 0 and has_header and paragraph.alignment is None:
-            paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
-        elif paragraph.alignment is None and re.fullmatch(
-            r"[+-]?\d+(?:\.\d+)?", cell.text.strip()
-        ):
-            paragraph.alignment = WD_ALIGN_PARAGRAPH.RIGHT
-        for run in paragraph.runs:
-            if run.font.size is None:
-                set_font_size(run.font, 10.5)
-            if index == 0 and has_header and run.bold is None:
-                run.bold = True
+        _format_paragraph(paragraph, trimmed, is_head, override, font_pt)

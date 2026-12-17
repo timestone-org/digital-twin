@@ -1,5 +1,5 @@
-/** @fileoverview 报告指标的取数方式、常用报告期与列表检索。 */
-import type { ReportMetric } from '@dt/contracts'
+/** @fileoverview 报告指标的取数方式、常用报告期、引用统计与列表检索。 */
+import type { ReportDocument, ReportMetric } from '@dt/contracts'
 
 export const AGGREGATIONS = [
   { value: 'window_agg', label: '期内均值' },
@@ -19,6 +19,11 @@ export const PERIODS = [
   { value: '0', label: '本期' },
   { value: '-1', label: '上期' },
   { value: '-12', label: '前 12 期（月报同比）' },
+]
+
+export const ANCHORS = [
+  { value: 'period', label: '按报告期锚定' },
+  { value: 'latest', label: '按最新记录锚定' },
 ]
 
 /** 文本字段可用的取数方式。 */
@@ -53,6 +58,8 @@ export interface MetricFields {
   mode: string
   offset: string
   unit: string
+  window: string
+  anchor: 'period' | 'latest'
 }
 
 /**
@@ -68,6 +75,8 @@ export function metricFields(metric: ReportMetric | null): MetricFields {
       mode: 'window_agg',
       offset: '0',
       unit: '',
+      window: '',
+      anchor: 'period',
     }
   return {
     name: metric.name,
@@ -76,7 +85,41 @@ export function metricFields(metric: ReportMetric | null): MetricFields {
     mode: existingMode(metric),
     offset: String(metric.offset ?? 0),
     unit: metric.unit ?? '',
+    window: metric.window ?? '',
+    anchor: metric.anchor === 'latest' ? 'latest' : 'period',
   }
+}
+
+/**
+ * 统计一条指标在正文与其他表达式指标中的引用次数，辅助删除前风险提示。
+ * @param name 指标名称
+ * @param metrics 全部指标
+ * @param document 当前正文文档
+ */
+export function metricUsageCount(
+  name: string,
+  metrics: readonly ReportMetric[],
+  document?: ReportDocument | null,
+): number {
+  const token = `{${name}}`
+  let count = 0
+  for (const metric of metrics) {
+    if (
+      metric.name !== name &&
+      metric.mode === 'expr' &&
+      metric.expr?.includes(token)
+    ) {
+      count += 1
+    }
+  }
+  const visit = (node: ReportDocument | null | undefined): void => {
+    if (!node) return
+    const expr: unknown = node.attrs?.['expr']
+    if (typeof expr === 'string' && expr.includes(token)) count += 1
+    node.content?.forEach(visit)
+  }
+  visit(document)
+  return count
 }
 
 /**

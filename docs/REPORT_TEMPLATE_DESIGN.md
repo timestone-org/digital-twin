@@ -296,3 +296,36 @@ Redis 暂不可用以及 Stream 消失后，worker 可以在依赖恢复后重�
 
 直接引用数值保持 Decimal 精度，复合表达式仍继承台账公式引擎的数值语义；需要全部
 运算都使用任意精度时，应先统一公式引擎口径，避免报告另造一套计算规则。
+
+## 采集数据、在线 HTTP 连接、排版一致性与大屏报告（平台 ADR-0019）
+
+### 采集实时与归档数据来源（`collect:`）
+
+模板新增 `collect_sources` 配置列表（上限 10 个，编码前缀 `collect:`），与数据台账和第三方
+API 共享同一条 `SourceData` 试算/生成流水线，直接驱动图表、表格与指标：
+
+- **实时快照（`mode=live`）**：经 `apps/collect/services` 公开面批量读取 Redis 点位快照与采集数据源在线态，断流或陈旧点位显式标注 `is_stale`。
+- **归档历史（`mode=archive`）**：在主事务外通过独立只读连接池查询 `collect.point_history`，支持 `raw` / `minute` / `hour` / `day` / `month` 分桶与全套聚合，含单源 20,000 行上限与截断提示；未开启归档的点位在前端与试算阶段均给出提示。
+
+### 第三方 HTTP/HTTPS 连接在线管理与一键探测
+
+除 `PLATFORM_REPORT_API_CONNECTIONS` 环境变量与 `bdm` 自动连接外，新增数据库持久化连接表
+`platform.report_api_connections`（`GET/POST/PUT/DELETE /api/v1/platform/report-api-connections`，
+凭据经 `CredentialCipher` 加密，仅保存与下发脱敏状态，部署同名连接优先级更高）。
+支持通过可选 `PLATFORM_REPORT_HTTP_ALLOWED_ORIGINS` 约束出站域名白名单，并在出站请求中保持
+DNS-pinning、SSRF 私网防护、禁重定向与有界 gzip/deflate 解压。
+编辑页提供 `POST /api/v1/platform/report-api-sources:probe` 一键探测，自动识别常见响应包络、
+时间字段及 RFC 6901 字段指针；支持 `time_window_mode`（`strict` / `filter` / `none`）与
+`allow_missing_fields` 容错选项。
+
+### 占位符与成品一致、Office 富文本还原与内嵌图片
+
+- **表格列宽一致性**：前后端共用中文全角/西文视觉宽度 P90 权重算法（`table_layout.py` ↔
+  `tableWidths.ts`），编辑页占位表格与预览表格按真实列头和列宽比例全宽排版，并按列数与纸张方向提供紧凑档位与拥挤预警；表格支持 `is_time_shown` 控制是否展示时间列。
+- **稳定节点定位**：业务节点携带稳定 `node_id`，优先按 `node_id` 匹配试算预览结果，避免增删前序段落导致后文预览失配。
+- **Umo 编辑器与 Word 还原**：支持显式 `toc` 节点（含标题锚点与目录域）、`pageBreak`、引用块、代码块、任务列表、水平分割线、行内高亮/代码/上下标/链接、页眉页脚 `{{period}}`/`{{page}}`/`{{total_pages}}` 动态域，以及内嵌图片上传接口（`POST/GET /api/v1/platform/report-assets`，校验格式与分辨率后存入对象存储，Word 生成时真实嵌图）。纸张、方向、边距与水印在页面设置与 Umo 纸面双向同步，并随视口宽度自适应缩放。
+
+### 大屏报告组件与在线预览
+
+- **只读查看与最新报告**：新增 `GET /api/v1/platform/report-renders/latest`（默认按最新报告期排序，支持 `order_by=period|created_at`）与 `GET /api/v1/platform/report-renders/{id}/preview-file`，仅需 `report:view` 权限即可在大屏组件与生成记录页在线预览 Word 文档（不触发正式下载审计）；下载接口 `/files` 仍严格要求 `report:render` 并记录下载审计。
+- **大屏安全边界**：公开匿名大屏（`/public/:publicToken`）明确禁止展示私有报告并提示说明；大屏编辑器新增 `report-template` 配置控件，自动从模板目录选择编码并支持 `fitWidth` 适应容器宽度缩放与暗色主题纸墨锁定。

@@ -26,7 +26,10 @@ const LAYOUTS = [
   { value: 'YYYY年M月', label: '2026年11月' },
   { value: 'M', label: '月（不补零）11' },
 ]
-const shiftNumber = computed(() => Number(shift.value))
+const shiftNumber = computed(() => {
+  const trimmed = shift.value.trim()
+  return /^-?\d+$/.test(trimmed) ? Number(trimmed) : Number.NaN
+})
 const token = computed(() =>
   Number.isInteger(shiftNumber.value)
     ? dateToken(unit.value, shiftNumber.value, layout.value)
@@ -54,23 +57,30 @@ function add(): void {
   <div class="flex flex-col gap-3 rounded border border-border-subtle p-3">
     <strong class="text-sm">日期参数</strong>
     <div class="dt-form-grid">
-      <DtInput v-model="name" label="参数名" placeholder="month" />
+      <DtInput v-model="name" label="参数名" size="sm" placeholder="month" />
       <DtSelect
         :model-value="unit"
         label="计算单位"
+        size="sm"
         :options="UNITS"
         @update:model-value="setUnit"
       />
       <DtInput
         v-model="shift"
         label="偏移量"
+        size="sm"
         hint="0 当前，-1 去年 / 上个月 / 前一天"
       />
-      <DtSelect v-model="layout" label="输出格式" :options="LAYOUTS" />
+      <DtSelect
+        v-model="layout"
+        label="输出格式"
+        size="sm"
+        :options="LAYOUTS"
+      />
     </div>
     <p class="text-sm text-text-secondary">
-      以报告期起始日为“当前”，跨年、跨月按日历计算。 结果：<code
-        v-text="token"
+      以报告期起始日为“当前”，跨年、跨月按日历计算。结果：<code
+        v-text="token || '无效偏移'"
       />
     </p>
     <DtNotice v-if="error" intent="warning">{{ error }}</DtNotice>

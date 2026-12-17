@@ -130,11 +130,13 @@ it('页面设置的每个字段都能实际修改', async () => {
       'update:modelValue',
       values[input.props('label') ?? ''] ?? '',
     )
-  for (const select of wrapper.findAllComponents(DtSelect))
-    select.vm.$emit(
-      'update:modelValue',
-      select.props('label') === '纸张' ? 'A3' : 'landscape',
-    )
+  for (const select of wrapper.findAllComponents(DtSelect)) {
+    const label = select.props('label')
+    if (label === '纸张') select.vm.$emit('update:modelValue', 'A3')
+    else if (label === '方向') select.vm.$emit('update:modelValue', 'landscape')
+    else if (label === '正文字体')
+      select.vm.$emit('update:modelValue', '微软雅黑')
+  }
   wrapper.findComponent(DtCheckbox).vm.$emit('update:modelValue', true)
   await flushPromises()
   await wrapper
@@ -145,11 +147,12 @@ it('页面设置的每个字段都能实际修改', async () => {
     expect.objectContaining({
       size: 'A3',
       orientation: 'landscape',
+      font_family: '微软雅黑',
       font_size_pt: 14,
       is_toc_enabled: true,
       header: '新的页眉',
       footer: '新的页脚',
-      watermark: { text: '内部资料' },
+      watermark: { text: '内部资料', font_size_pt: 48, rotation: -45 },
       margins_cm: { top: 1, bottom: 2, left: 3, right: 4 },
     }),
   )
@@ -494,4 +497,168 @@ describe('指标面板的复位与说明', () => {
     expect(wrapper.text()).toContain('上期 · kWh')
     wrapper.unmount()
   })
+})
+
+it('页面设置支持自定义纸张、页眉页脚动态占位符、清空水印与边距溢出拦截', async () => {
+  const wrapper = mount(PageDialog, {
+    props: {
+      modelValue: false,
+      page: { watermark: { text: '旧水印', font_size_pt: 32, rotation: -30 } },
+    },
+    global: { stubs: { teleport: true } },
+  })
+  await wrapper.setProps({ modelValue: true })
+  await flushPromises()
+  const field = (label: string) =>
+    wrapper
+      .findAllComponents(DtInput)
+      .find((input) => input.props('label') === label)
+  wrapper
+    .findAllComponents(DtSelect)
+    .find((select) => select.props('label') === '纸张')
+    ?.vm.$emit('update:modelValue', 'custom')
+  await flushPromises()
+  field('自定义宽度（厘米）')?.vm.$emit('update:modelValue', '12')
+  field('自定义高度（厘米）')?.vm.$emit('update:modelValue', '20')
+  field('左边距（厘米）')?.vm.$emit('update:modelValue', '8')
+  field('右边距（厘米）')?.vm.$emit('update:modelValue', '8')
+  await flushPromises()
+  await wrapper
+    .findAllComponents(DtButton)
+    .find((button) => button.text() === '应用')
+    ?.trigger('click')
+  expect(wrapper.emitted('save')).toBeUndefined()
+  expect(wrapper.text()).toContain('边距')
+
+  field('左边距（厘米）')?.vm.$emit('update:modelValue', '2')
+  field('右边距（厘米）')?.vm.$emit('update:modelValue', '2')
+  field('水印文字')?.vm.$emit('update:modelValue', '')
+  const tokenBtns = wrapper
+    .findAllComponents(DtButton)
+    .filter((button) => button.text().includes('+ 报告期'))
+  await tokenBtns[0]?.trigger('click')
+  await tokenBtns[1]?.trigger('click')
+  await flushPromises()
+  await wrapper
+    .findAllComponents(DtButton)
+    .find((button) => button.text() === '应用')
+    ?.trigger('click')
+  expect(wrapper.emitted('save')?.[0]?.[0]).toEqual(
+    expect.objectContaining({
+      size: 'custom',
+      width_cm: 12,
+      height_cm: 20,
+      header: '{{period}}',
+      footer: '{{period}}',
+      watermark: null,
+    }),
+  )
+  wrapper.unmount()
+})
+
+it('指标表单支持采集数据源及台账取数窗口与锚点校验', async () => {
+  vi.spyOn(dataset, 'listDatasetTables').mockResolvedValue({
+    items: [
+      {
+        id: 't1',
+        code: 'energy',
+        name: '能耗台账',
+        description: null,
+        collect_mode: 'aggregate',
+        collect_interval_ms: 300_000,
+        retention_days: null,
+        last_collected_ts: null,
+        is_enabled: true,
+        column_count: 1,
+        created_at: '2026-09-01T00:00:00Z',
+        updated_at: '2026-09-01T00:00:00Z',
+      },
+    ],
+    total: 1,
+    page: 1,
+    size: 200,
+  })
+  vi.spyOn(dataset, 'listDatasetColumns').mockResolvedValue([
+    {
+      id: 'c1',
+      table_id: 't1',
+      key: 'kwh',
+      name: '电量',
+      unit: 'kWh',
+      decimals: 2,
+      data_type: 'number',
+      source: 'manual',
+      agg: 'last',
+      node_key: null,
+      formula: null,
+      formula_deps: null,
+      order_index: 0,
+      is_required: false,
+      default_value: null,
+      created_at: '2026-09-01T00:00:00Z',
+      updated_at: '2026-09-01T00:00:00Z',
+    },
+  ])
+  const wrapper = mount(MetricPanel, {
+    props: {
+      modelValue: [],
+      disabled: false,
+      collectSources: [
+        {
+          code: 'live_meter',
+          name: '实时电表',
+          mode: 'live',
+          points: [
+            { node_key: 's1:p1', key: 'power', name: '总功率', unit: 'kW' },
+          ],
+        },
+      ],
+    },
+    global: { stubs: { teleport: true } },
+  })
+  await flushPromises()
+  await openMetricForm(wrapper)
+  setMetricSelect(wrapper, '数据来源', 'collect:live_meter')
+  await flushPromises()
+  expect(wrapper.text()).toContain('采集来源的实时/归档模式')
+  setMetricSelect(wrapper, '数据字段', 'power')
+  setMetricInput(wrapper, '指标名称', '实时总功率')
+  await wrapper
+    .findAllComponents(DtButton)
+    .find((button) => button.text() === '确认添加')
+    ?.trigger('click')
+  expect(wrapper.emitted('update:modelValue')?.[0]?.[0]).toEqual([
+    expect.objectContaining({
+      name: '实时总功率',
+      table: 'collect:live_meter',
+      key: 'power',
+    }),
+  ])
+
+  await openMetricForm(wrapper)
+  setMetricSelect(wrapper, '数据来源', 't1')
+  await flushPromises()
+  setMetricSelect(wrapper, '数据字段', 'kwh')
+  setMetricSelect(wrapper, '取数方式', 'at_bucket')
+  setMetricInput(wrapper, '指标名称', '末日用电')
+  await wrapper
+    .findAllComponents(DtButton)
+    .find((button) => button.text() === '确认添加')
+    ?.trigger('click')
+  expect(wrapper.text()).toContain('必须填写取数窗口')
+  setMetricInput(wrapper, '取数窗口（可选）', '7d')
+  setMetricSelect(wrapper, '时间锚点', 'latest')
+  await wrapper
+    .findAllComponents(DtButton)
+    .find((button) => button.text() === '确认添加')
+    ?.trigger('click')
+  expect(wrapper.emitted('update:modelValue')?.[1]?.[0]).toEqual([
+    expect.objectContaining({
+      name: '末日用电',
+      mode: 'at_bucket',
+      window: '7d',
+      anchor: 'latest',
+    }),
+  ])
+  wrapper.unmount()
 })
