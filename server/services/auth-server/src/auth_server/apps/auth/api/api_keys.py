@@ -19,6 +19,7 @@ from auth_server.apps.auth.deps import (
     get_operation,
     get_session,
     require,
+    require_serialized_operation,
 )
 from auth_server.apps.auth.schemas import (
     ApiKeyCreateIn,
@@ -39,6 +40,9 @@ PageDep = Annotated[PageParams, Depends(page_params)]
 OperationDep = Annotated[Operation, Depends(get_operation)]
 ViewDep = Annotated[Identity, Depends(require(USER_VIEW))]
 ManageDep = Annotated[Identity, Depends(require(USER_MANAGE))]
+RevokeOperationDep = Annotated[
+    Operation, Depends(require_serialized_operation(USER_MANAGE))
+]
 
 
 def api_key_filters(
@@ -111,12 +115,11 @@ async def revoke_api_key(
     key_id: uuid.UUID,
     session: SessionDep,
     container: ContainerDep,
-    operation: OperationDep,
-    _manager: ManageDep,
+    operation: RevokeOperationDep,
 ) -> ApiResponse[ApiKeyOut]:
     """吊销后立即失效，重复吊销无副作用。
 
-    Args: key_id, session, container, operation, _manager。
+    Args: key_id, session, container, operation。
     """
     revoked = await container.api_keys.revoke(session, operation, key_id=key_id)
     return ok(revoked, message="密钥已吊销")

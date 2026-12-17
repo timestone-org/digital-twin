@@ -237,6 +237,10 @@ async def delete_role(
         audit.Change(before={"name": role.name}),
     )
     await role_crud.delete(session, role)
+    try:
+        await session.flush()
+    except IntegrityError as error:
+        raise Conflict("该角色下还有用户，请先改派后再删除") from error
 
 
 async def _assert_role_reachable(

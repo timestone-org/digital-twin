@@ -33,6 +33,7 @@ from auth_server.container import Container
 # 端点声明自己要的权限码，契约测试遍历路由时读它
 REQUIRED_CODES_ATTR = "__auth_required_codes__"
 REQUIRED_MODE_ATTR = "__auth_required_mode__"
+SERIALIZED_LOCK_ATTR = "__auth_serialized_lock__"
 
 
 def get_container(request: Request) -> Container:
@@ -155,6 +156,7 @@ def require_serialized_operation(
         current = await lock_operator_for_write(session, identity.user.id, code)
         return await get_operation(request, current, container)
 
+    setattr(dependency, SERIALIZED_LOCK_ATTR, True)
     return dependency
 
 
