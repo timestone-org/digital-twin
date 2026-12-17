@@ -118,4 +118,24 @@ it('特效插件公开前缀与包内文件地址拒绝非法路径与非 UUID',
     '',
   )
   expect(effectPluginFileUrl('/oss/', ID, '1.0.0', '../secret')).toBe('')
+  for (const badVersion of [
+    '../../images',
+    '../../../api/v1/auth/me#',
+    '1.0.0/../../secret',
+    '1.0.0?x=1',
+    '1.0.0#frag',
+    '1.0.0\\win',
+    '1..0',
+  ]) {
+    expect(effectPluginFileUrl('/oss/', ID, badVersion, 'entry.mjs')).toBe('')
+  }
+  for (const badRelPath of [
+    'a\\b\\c.js',
+    'entry.mjs?token=leak',
+    'entry.mjs#frag',
+    'a/%2e%2e/secret',
+    './entry.mjs',
+  ]) {
+    expect(effectPluginFileUrl('/oss/', ID, '1.0.0', badRelPath)).toBe('')
+  }
 })

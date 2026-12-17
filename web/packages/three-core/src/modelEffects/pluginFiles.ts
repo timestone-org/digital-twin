@@ -4,13 +4,23 @@
 import { resolveTwinEffectPluginFileUrl } from '../host'
 import type { EffectPluginInstanceSpec, ResourceTracker } from './pluginTypes'
 
+function hasControlChar(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i)
+    if (code < 0x20 || code === 0x7f) return true
+  }
+  return false
+}
+
 function normalizeRelPath(relPath: string): string {
   const cleaned = relPath.trim().replace(/^\/+/, '')
+  const segments = cleaned.split('/')
   if (
     cleaned === '' ||
-    cleaned.includes('..') ||
-    cleaned.includes('\\') ||
-    /^[a-z]+:/i.test(cleaned)
+    /[\\?#%]/.test(cleaned) ||
+    hasControlChar(cleaned) ||
+    /^[a-z]+:/i.test(cleaned) ||
+    segments.some((seg) => seg === '' || seg === '.' || seg === '..')
   ) {
     throw new Error(`非法插件资源路径：${relPath}`)
   }

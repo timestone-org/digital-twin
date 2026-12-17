@@ -9,6 +9,19 @@ import type {
 import type { ReportPage } from '@dt/contracts'
 import { PLATFORM_BASE_URL } from '@/config/app'
 
+/**
+ * 对传给 Umo Editor `document.title` 的模板名做 HTML 转义，防止内部 `<title>` 拼接引发 XSS。
+ * @param title 模板名称
+ */
+export function escapeUmoDocumentTitle(title: string): string {
+  return title
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;')
+}
+
 /** 裁剪掉依赖公网、与宿主主题冲突或 Word 无法还原的 Umo 扩展，保留所有正文排版、表格、图片、分页与目录能力。 */
 export const UMO_DISABLED_EXTENSIONS: string[] = [
   'share',

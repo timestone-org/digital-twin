@@ -576,7 +576,20 @@ describe('pluginFiles 路径解析、SHA-256 完整性与受控资源加载器',
       '/oss/plugins/0192f0aa-0000-7000-8000-000000000001/1.0.0/shader.json',
     )
 
-    for (const bad of ['', '   ', '../secret', 'a\\b', 'https://evil/a.js']) {
+    for (const bad of [
+      '',
+      '   ',
+      '../secret',
+      'a\\b',
+      'https://evil/a.js',
+      'entry.mjs?x=1',
+      'entry.mjs#frag',
+      '%2e%2e/secret',
+      'a\nb',
+      'a\u007fb',
+      './entry.mjs',
+      'a//b.mjs',
+    ]) {
       expect(() => resolvePluginBundleFileUrl(withSlash, bad)).toThrow(
         '非法插件资源路径',
       )
