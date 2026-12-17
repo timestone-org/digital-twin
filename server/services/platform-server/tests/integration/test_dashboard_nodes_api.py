@@ -257,29 +257,25 @@ async def test_node_listing_can_filter_by_module_type_and_client_key(
         dashboard_id=dashboard_id,
         body=node_body(module_type="text-block", client_key="title"),
     )
-    await make_node(
-        app_client,
-        dashboard_id=dashboard_id,
-        body=node_body(module_type="info-card", client_key="a1"),
+    first_card = node_body(module_type="info-card", client_key="a1")
+    first_card["z_index"] = 1
+    await make_node(app_client, dashboard_id=dashboard_id, body=first_card)
+    second_card = node_body(module_type="info-card", client_key="a2")
+    second_card["z_index"] = 2
+    await make_node(app_client, dashboard_id=dashboard_id, body=second_card)
+    by_type_res = await app_client.get(
+        NODES_URL,
+        params={"dashboard_id": dashboard_id, "module_type": "info-card"},
     )
-    await make_node(
-        app_client,
-        dashboard_id=dashboard_id,
-        body=node_body(module_type="info-card", client_key="a2"),
-    )
-    by_type = data_of(
-        await app_client.get(
-            NODES_URL,
-            params={"dashboard_id": dashboard_id, "module_type": "info-card"},
-        )
-    )
+    assert by_type_res.status_code == 200
+    by_type = by_type_res.json()["data"]
     assert [item["client_key"] for item in by_type] == ["a1", "a2"]
-    by_key = data_of(
-        await app_client.get(
-            NODES_URL,
-            params={"dashboard_id": dashboard_id, "client_key": "a2"},
-        )
+    by_key_res = await app_client.get(
+        NODES_URL,
+        params={"dashboard_id": dashboard_id, "client_key": "a2"},
     )
+    assert by_key_res.status_code == 200
+    by_key = by_key_res.json()["data"]
     assert [item["client_key"] for item in by_key] == ["a2"]
 
 
