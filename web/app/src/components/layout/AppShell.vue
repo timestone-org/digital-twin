@@ -41,7 +41,12 @@ const props = withDefaults(
     backTo?: string | undefined
     backLabel?: string | undefined
     sidebarVisible?: boolean
-    sidebarLayout?: { ratio: number; minSize: number; storageKey: string }
+    sidebarLayout?: {
+      ratio: number
+      minSize: number
+      maxSize?: number
+      storageKey: string
+    }
   }>(),
   { sidebarVisible: true },
 )
@@ -58,6 +63,7 @@ const panes = computed(() => {
       label: '业务导航',
       size: ratio,
       minSize: props.sidebarLayout?.minSize ?? 190,
+      maxSize: props.sidebarLayout?.maxSize ?? 360,
     },
     { id: 'content', label: '页面', size: 1 - ratio, minSize: 360 },
   ]

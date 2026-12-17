@@ -68,7 +68,7 @@ const hasPages = computed(() => (props.total ?? 0) > (props.size ?? 100))
       />
     </template>
 
-    <div class="mb-3 flex gap-2">
+    <div class="mb-3 flex flex-nowrap items-center gap-2">
       <DtInput
         :model-value="keyword ?? ''"
         class="min-w-0 flex-1"
@@ -78,6 +78,7 @@ const hasPages = computed(() => (props.total ?? 0) > (props.size ?? 100))
         @enter="$emit('search')"
       />
       <DtIconButton
+        class="shrink-0"
         variant="outline"
         size="sm"
         intent="neutral"

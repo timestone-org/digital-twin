@@ -39,8 +39,50 @@ describe('区块尺寸', () => {
     expect(allocateSizes([1, 3], panes, 100)).toEqual({
       sizes: [50, 50],
       minimums: [50, 50],
+      maximums: [Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY],
     })
     expect(allocateSizes([1, 3], panes, -10).sizes).toEqual([0, 0])
+  })
+  it('宽屏下遵守区块 maxSize 上限并把余量分给无上限区块', () => {
+    const capped = [
+      { id: 'sidebar', size: 0.2, minSize: 190, maxSize: 360 },
+      { id: 'content', size: 0.8, minSize: 360 },
+    ]
+    const allocated = allocateSizes([0.2, 0.8], capped, 3840)
+    expect(allocated.sizes).toEqual([360, 3480])
+    expect(allocated.maximums).toEqual([360, Number.POSITIVE_INFINITY])
+
+    // 所有区块都设上限且总和小于容器时仍填满容器，不留空白
+    const allCapped = [
+      { id: 'a', size: 1, minSize: 100, maxSize: 200 },
+      { id: 'b', size: 1, minSize: 100, maxSize: 200 },
+    ]
+    expect(allocateSizes([1, 1], allCapped, 1000).sizes).toEqual([500, 500])
+
+    // 拖动或键盘微调相邻区块时同样受 maxSize 夹紧
+    expect(
+      resizePair(
+        allocated.sizes,
+        allocated.minimums,
+        0,
+        500,
+        allocated.maximums,
+      ),
+    ).toEqual([360, 3480])
+    expect(
+      pairLimits(allocated.sizes, allocated.minimums, 0, allocated.maximums),
+    ).toEqual({ min: 190, max: 360 })
+
+    // 右侧区块有上限时，左侧区块的最小尺寸同步抬高以防右侧超限；非法 maxSize 视为无上限
+    const rightCapped = [
+      { id: 'doc', size: 7, minSize: 300, maxSize: -1 },
+      { id: 'cfg', size: 3, minSize: 200, maxSize: 400 },
+    ]
+    const allocRight = allocateSizes([7, 3], rightCapped, 2000)
+    expect(allocRight.sizes).toEqual([1600, 400])
+    expect(
+      pairLimits(allocRight.sizes, allocRight.minimums, 0, allocRight.maximums),
+    ).toEqual({ min: 1600, max: 1800 })
   })
   it('缺省或非有限份额与最小尺寸回退安全值', () => {
     expect(

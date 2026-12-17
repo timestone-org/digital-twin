@@ -6,6 +6,7 @@ export interface ResizablePane {
   label?: string
   size?: number
   minSize?: number
+  maxSize?: number
 }
 
 export const HANDLE_SIZE_PX = 12
@@ -20,64 +21,87 @@ function positiveNumber(value: unknown, fallback: number): number {
     : fallback
 }
 
-/** 分配可用空间，空间不足时同比收缩所有下限。 */
+function resolveMaxSize(limit: unknown, minSize: number): number {
+  const max = positiveNumber(limit, Number.POSITIVE_INFINITY)
+  return Math.max(minSize, max)
+}
+
+/** 分配可用空间：遵守各区块下限与上限，空间不足时同比收缩下限，超限时把多余空间分给无上限区块。 */
 export function allocateSizes(
   shares: readonly number[],
   panes: readonly ResizablePane[],
   availablePx: number,
-): { sizes: number[]; minimums: number[] } {
+): { sizes: number[]; minimums: number[]; maximums: number[] } {
   const available = Math.max(0, availablePx)
   const requested = panes.map((pane) => positiveNumber(pane.minSize, 120))
   const minimumTotal = requested.reduce((total, size) => total + size, 0)
   const scale = minimumTotal > available ? available / minimumTotal : 1
-  const minimums = requested.map((size) => size * scale)
   const maximum = shares.reduce(
     (largest, share) => Math.max(largest, positiveNumber(share, 1)),
     1,
   )
-  const weights = panes.map(
-    (_, index) => positiveNumber(shares[index], 1) / maximum,
-  )
+  const entries = panes.map((pane, index) => {
+    const min = (requested[index] ?? 0) * scale
+    return {
+      index,
+      min,
+      max: resolveMaxSize(pane.maxSize, min),
+      weight: positiveNumber(shares[index], 1) / maximum,
+    }
+  })
   const sizes = panes.map(() => 0)
-  let pending = panes.map((_, index) => index)
+  let pending = [...entries]
   let remaining = available
   while (pending.length > 0) {
-    const weight = pending.reduce(
-      (total, index) => total + (weights[index] ?? 0),
-      0,
-    )
+    const weight = pending.reduce((total, item) => total + item.weight, 0)
     const below = pending.filter(
-      (index) =>
-        (remaining * (weights[index] ?? 0)) / weight < (minimums[index] ?? 0),
+      (item) => (remaining * item.weight) / weight < item.min,
     )
-    if (below.length === 0) {
-      for (const index of pending)
-        sizes[index] = (remaining * (weights[index] ?? 0)) / weight
-      break
+    if (below.length > 0) {
+      for (const item of below) {
+        sizes[item.index] = item.min
+        remaining -= item.min
+      }
+      pending = pending.filter((item) => !below.includes(item))
+      continue
     }
-    for (const index of below) {
-      sizes[index] = minimums[index] ?? 0
-      remaining -= sizes[index] ?? 0
+    const above = pending.filter(
+      (item) => (remaining * item.weight) / weight > item.max,
+    )
+    if (above.length > 0 && above.length < pending.length) {
+      for (const item of above) {
+        sizes[item.index] = item.max
+        remaining -= item.max
+      }
+      pending = pending.filter((item) => !above.includes(item))
+      continue
     }
-    pending = pending.filter((index) => !below.includes(index))
+    for (const item of pending) {
+      sizes[item.index] = (remaining * item.weight) / weight
+    }
+    break
   }
-  return { sizes, minimums }
+  return {
+    sizes,
+    minimums: entries.map((item) => item.min),
+    maximums: entries.map((item) => item.max),
+  }
 }
 
 export function pairLimits(
   sizes: readonly number[],
   minimums: readonly number[],
   index: number,
+  maximums?: readonly number[],
 ): { min: number; max: number } {
-  return {
-    min: minimums[index] ?? 0,
-    max: Math.max(
-      minimums[index] ?? 0,
-      (sizes[index] ?? 0) +
-        (sizes[index + 1] ?? 0) -
-        (minimums[index + 1] ?? 0),
-    ),
-  }
+  const pairTotal = (sizes[index] ?? 0) + (sizes[index + 1] ?? 0)
+  const leftMin = minimums[index] ?? 0
+  const rightMin = minimums[index + 1] ?? 0
+  const leftMax = maximums?.[index] ?? Number.POSITIVE_INFINITY
+  const rightMax = maximums?.[index + 1] ?? Number.POSITIVE_INFINITY
+  const min = Math.max(leftMin, pairTotal - rightMax)
+  const max = Math.max(min, Math.min(leftMax, pairTotal - rightMin))
+  return { min, max }
 }
 
 export function resizePair(
@@ -85,10 +109,11 @@ export function resizePair(
   minimums: readonly number[],
   index: number,
   wanted: number,
+  maximums?: readonly number[],
 ): number[] {
   if (index < 0 || index >= sizes.length - 1 || !Number.isFinite(wanted))
     return [...sizes]
-  const limits = pairLimits(sizes, minimums, index)
+  const limits = pairLimits(sizes, minimums, index, maximums)
   const next = Math.min(limits.max, Math.max(limits.min, wanted))
   return sizes.map((size, at) =>
     at === index

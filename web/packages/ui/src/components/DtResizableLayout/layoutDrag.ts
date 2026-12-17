@@ -6,6 +6,7 @@ interface DragSnapshot {
   direction: LayoutDirection
   sizes: readonly number[]
   minimums: readonly number[]
+  maximums?: readonly number[]
 }
 
 export function createLayoutDrag(
@@ -42,6 +43,7 @@ export function createLayoutDrag(
           snapshot.minimums,
           index,
           (snapshot.sizes[index] ?? 0) + coordinate(next) - initial,
+          snapshot.maximums,
         ),
       )
     const finish = (): void => {
