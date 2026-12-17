@@ -236,3 +236,20 @@ def test_a_malformed_catalog_file_fails_loudly(
     monkeypatch.setattr(module_catalog, "CATALOG_FILE", broken)
     with pytest.raises(ModuleCatalogUnreadable):
         load_module_catalog()
+
+
+def test_info_card_exposes_boolean_color_fields() -> None:
+    """信息卡片布尔项暴露真假值颜色，并绑定 valueKind=boolean 条件。"""
+    module = load_module_catalog().find("info-card")
+    assert module is not None
+    items_field = next(f for f in module.config_schema if f.key == "items")
+    by_key = {f.key: f for f in items_field.item_schema or ()}
+    for key in ("trueColor", "falseColor"):
+        field = by_key[key]
+        assert field.type == "color"
+        assert field.default == ""
+        assert field.when is not None
+        assert field.when.model_dump(by_alias=True) == {
+            "key": "valueKind",
+            "in": ["boolean"],
+        }

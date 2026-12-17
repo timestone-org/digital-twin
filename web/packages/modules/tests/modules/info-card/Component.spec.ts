@@ -96,6 +96,38 @@ describe('信息卡片的骨架', () => {
     expect(texts(wrapper, '.ic-unit')).toEqual(['℃', '%', 'hPa'])
   })
 
+  it('开关量格按真假值注入对应字体颜色变量', async () => {
+    const items = [
+      {
+        label: '1号泵',
+        valueKind: 'boolean',
+        trueText: '▶ 运行',
+        falseText: '■ 停机',
+        trueColor: 'var(--state-success)',
+        falseColor: 'var(--state-danger)',
+        color: '#edfaff',
+      },
+    ]
+    const wrapper = render({ items }, readings(1))
+
+    expect(wrapper.get('.ic-value').text()).toBe('▶ 运行')
+    expect(wrapper.get('.ic-cell').attributes('style')).toContain(
+      '--ic-cell-color: var(--state-success)',
+    )
+
+    await wrapper.setProps({ values: readings(0) })
+    expect(wrapper.get('.ic-value').text()).toBe('■ 停机')
+    expect(wrapper.get('.ic-cell').attributes('style')).toContain(
+      '--ic-cell-color: var(--state-danger)',
+    )
+
+    await wrapper.setProps({ values: readings('检修') })
+    expect(wrapper.get('.ic-value').text()).toBe('检修')
+    expect(wrapper.get('.ic-cell').attributes('style')).toContain(
+      '--ic-cell-color: #edfaff',
+    )
+  })
+
   it('档位类一份挂在卡片根上，格自己也吃同一份', () => {
     const wrapper = render({ items: THREE, cellShell: 'card', hover: 'tint' })
     const card = wrapper.get('.ic-card')

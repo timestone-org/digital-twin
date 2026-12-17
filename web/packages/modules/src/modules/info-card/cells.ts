@@ -102,6 +102,10 @@ export interface CardItem {
   kind: CardValueKind
   trueText: string
   falseText: string
+  /** 开关量为真时的读数色；空串 = 沿用固定颜色或默认读数色。 */
+  trueColor: string
+  /** 开关量为假时的读数色；空串 = 沿用固定颜色或默认读数色。 */
+  falseColor: string
   emoji: string
   /** 已解析的图标地址；空串 = 没有素材图。 */
   icon: string
@@ -253,6 +257,8 @@ function toItem(raw: unknown): CardItem {
     kind: readEnum(row.valueKind, CARD_VALUE_KIND_VALUES, 'number'),
     trueText: readTrimmedText(row.trueText, '运行'),
     falseText: readTrimmedText(row.falseText, '停止'),
+    trueColor: readTrimmedText(row.trueColor),
+    falseColor: readTrimmedText(row.falseColor),
     emoji: readTrimmedText(row.emoji),
     icon: resolveImageValue(readTrimmedText(row.icon), 'icon'),
     color: readTrimmedText(row.color),
@@ -454,6 +460,18 @@ function hitOf(
   return evaluateValueRules(raw, ctx.rules)
 }
 
+/** 开关量按真假值取色；仅在有值且识别为布尔/0/非零数时生效，缺值或未知文案不伪装状态色。 */
+function booleanColorOf(
+  raw: unknown,
+  item: CardItem,
+  state: CellState,
+): string {
+  if (state !== 'ok' || item.kind !== 'boolean') return ''
+  const flag = toBool(raw)
+  if (flag === null) return ''
+  return flag ? item.trueColor : item.falseColor
+}
+
 /** 状态点自己没有文字，靠严重度的中文词给出无障碍名与悬停提示。 */
 function dotOf(hit: ValueHit): CellDot {
   return { level: hit.level, text: LEVEL_TEXT[hit.level] }
@@ -543,8 +561,9 @@ function toCell(item: CardItem, index: number, ctx: CellContext): CardCell {
   const raw = rawAt(ctx, index, 'value')
   const read = readingOf(item, index, ctx)
   const hit = hitOf(raw, item, read.state, ctx)
-  // ⚠ 命中色压过逐格静态色：静态色是身份，告警是此刻的事实
-  const override = hit?.color ?? item.color
+  // ⚠ 命中色与开关量真假色压过逐格静态色：静态色是身份，规则/运行态是此刻的事实
+  const override =
+    hit?.color ?? (booleanColorOf(raw, item, read.state) || item.color)
   const compare =
     read.state === 'ok'
       ? compareOf(raw, rawAt(ctx, index, 'aux'), item, ctx)

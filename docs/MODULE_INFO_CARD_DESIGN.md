@@ -526,17 +526,17 @@ N 次调用的代价可以忽略。
 的 `.eg-tank` / `.eg-thermo-tube` / `.eg-thermo-bulb`）。
 `scale` 簇缺省：`{ showRange:false, ticks:false, tickCount:4, wanFormat:false, wanDigits:2 }`。
 
-### 5.3 行内字段（每模块 ≤10）
+### 5.3 行内字段
 
 | 模块 | 行内字段 |
 |---|---|
-| `info-card` | `label` · `unit` · `precision`(0…6) · `valueKind`(number/text/boolean) · `trueText`(`'运行'`) · `falseText`(`'停止'`) · `emoji` · `icon`(image) · `color` · `emitValue` |
+| `info-card` | `label` · `unit` · `precision`(0…6) · `valueKind`(number/text/boolean) · `trueText`(`'运行'`) · `falseText`(`'停止'`) · `trueColor` · `falseColor` · `emoji` · `icon`(image) · `color` · `emitValue` |
 | `info-list` | `label` · `unit` · `precision` · `tag` · `group` · `color` · `icon`(image) · `range`(object `{min,max,target}`) · `desc` · `emitValue` |
 | `gauge-card` | `label` · `unit` · `precision` · `min` · `max` · `target` · `color` · `emitValue` |
 | `info-feed` | 无——行全部来自绑定，这正是它分家的理由 |
 
 ⚠ `unit` **不 trim**：`'° C'` 这类带空格是用户显式的排版意图。
-⚠ `valueKind` 只对 `number` 评估规则。
+⚠ `valueKind` 只对 `number` 评估规则；`boolean` 档可按真/假值分别配置 `trueColor` / `falseColor`（优先于逐格固定色 `color`，留空或收到的值非布尔/数值时回退固定色；非 `ok` 状态不套用）。
 ⚠ `range.target` 与 `min`/`max` 刻意**无 `default`**：留空 = 不画目标标记、不算完成率。
 ⚠ 「留空 = 不判」的数值一律用 `readLooseNumber`（返回 `number | null`，数字字符串也收），
 不用 `readNumber`。`readNumber` 只认真数字，JSON 导入里的 `'80'` 会被静默丢掉，
