@@ -131,7 +131,7 @@ it('仅管理权限不显示版本删除和两类选择，发布权限可单项�
   const denied = open()
   await flushPromises()
   expect(denied.find('input[type="checkbox"]').exists()).toBe(false)
-  expect(denied.find('button[aria-label="删除"]').exists()).toBe(false)
+  expect(denied.find('button[aria-label="模型更多操作"]').exists()).toBe(false)
   denied.unmount()
   wrappers.splice(wrappers.indexOf(denied), 1)
   vi.mocked(useAuthStore().can).mockImplementation((codes) =>
@@ -139,7 +139,12 @@ it('仅管理权限不显示版本删除和两类选择，发布权限可单项�
   )
   const allowed = open()
   await flushPromises()
-  await allowed.get('button[aria-label="删除"]').trigger('click')
+  await allowed.get('button[aria-label="模型更多操作"]').trigger('click')
+  await flushPromises()
+  const removeItem = allowed
+    .findAll('[role="menuitem"]')
+    .find((node) => node.text().trim() === '删除')
+  await removeItem?.trigger('click')
   await flushPromises()
   expect(workflow.deleteModelingVersion).toHaveBeenCalledWith(
     'v1',
@@ -281,7 +286,9 @@ it.each(['version', 'binding'] as const)(
       source === 'version' ? '批量删除模型' : '批量解除绑定',
     ).trigger('click')
     await flushPromises()
-    await wrapper.get('button[aria-label="下线"]').trigger('click')
+    expect(
+      wrapper.get('button[aria-label="模型更多操作"]').attributes('disabled'),
+    ).toBeDefined()
     await wrapper.get('button[aria-label="启用这条绑定"]').trigger('click')
     await button(wrapper, '批量下线模型').trigger('click')
     await button(wrapper, '批量停用绑定').trigger('click')
@@ -377,7 +384,7 @@ it('绑定批次运行时也锁定版本批量和单项写操作', async () => {
   await flushPromises()
   expect(button(wrapper, '批量下线模型').attributes('disabled')).toBeDefined()
   expect(
-    wrapper.get('button[aria-label="删除"]').attributes('disabled'),
+    wrapper.get('button[aria-label="模型更多操作"]').attributes('disabled'),
   ).toBeDefined()
   expect(
     wrapper.get('input[aria-label="选择 模型 v1 v1"]').attributes('disabled'),

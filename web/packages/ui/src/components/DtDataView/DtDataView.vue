@@ -239,11 +239,22 @@ const fieldColumns = computed(() =>
 <template>
   <div class="dt-data-view" :class="{ 'is-fill': layout.fill }">
     <div
-      v-if="$slots.toolbar || $slots.summary || layout.toggle || selection"
+      v-if="
+        $slots.toolbar ||
+        $slots.summary ||
+        layout.toggle ||
+        (selection && view === 'card')
+      "
       class="dt-data-view__bar"
     >
-      <div v-if="$slots.toolbar || selection" class="dt-data-view__toolbar">
-        <div v-if="selection" class="dt-data-view__selection-control">
+      <div
+        v-if="$slots.toolbar || (selection && view === 'card')"
+        class="dt-data-view__toolbar"
+      >
+        <div
+          v-if="selection && view === 'card'"
+          class="dt-data-view__selection-control"
+        >
           <DtCheckbox
             :model-value="pageSelection.all"
             :indeterminate="pageSelection.some"
@@ -293,6 +304,16 @@ const fieldColumns = computed(() =>
           :hidden-header-keys="selection ? ['__selection'] : undefined"
           @update:sort="emit('update:sort', $event)"
         >
+          <template v-if="selection" #header-__selection>
+            <DtCheckbox
+              :model-value="pageSelection.all"
+              :indeterminate="pageSelection.some"
+              :aria-label="selection.selectAllLabel ?? '选择本页'"
+              :title="selection.selectAllLabel ?? '选择本页'"
+              :disabled="selectionLocked || rows.length === 0"
+              @update:model-value="selectPage"
+            />
+          </template>
           <template v-if="selection" #cell-__selection="{ row }">
             <DtCheckbox
               :model-value="selectedIds.has(row.id)"
@@ -368,7 +389,7 @@ const fieldColumns = computed(() =>
 
     <slot name="pagination">
       <DtPagination
-        v-if="pagination"
+        v-if="pagination && pagination.total > 0"
         class="dt-data-view__pager"
         :page="pagination.page"
         :size="pagination.size"

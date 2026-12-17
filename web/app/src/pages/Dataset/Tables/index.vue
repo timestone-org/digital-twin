@@ -43,10 +43,10 @@ import { useTableOps } from './scripts/useTableOps'
 // 横向滚动条在这里看不见，最右的操作列整列消失
 const COLUMNS: readonly DtDataColumn[] = [
   { key: 'name', label: '名称', card: 'title' },
-  { key: 'code', label: '编码', width: '12rem', card: 'meta' },
-  { key: 'collect', label: '取数方式', width: '11rem' },
+  { key: 'code', label: '编码', width: '14.5rem', card: 'meta' },
+  { key: 'collect', label: '取数方式', width: '9.5rem' },
   { key: 'column_count', label: '列数', width: '4rem', align: 'right' },
-  { key: 'retention', label: '保留期', width: '7rem' },
+  { key: 'retention', label: '保留期', width: '6rem' },
   { key: 'status', label: '状态', width: '4.5rem' },
   { key: 'created_at', label: '创建时间', width: '10rem' },
   {

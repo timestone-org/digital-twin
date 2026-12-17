@@ -113,20 +113,43 @@ describe('当前页选择', () => {
     ])
   })
 
-  it.each(['table', 'card'] as const)('空%s视图禁止全选', async (view) => {
-    const wrapper = render({ selectedIds: [] }, view)
-    await wrapper.setProps({ rows: [] })
-    const all = wrapper.get<HTMLInputElement>('input[aria-label="选择本页"]')
+  it('空表格视图不渲染多余全选框，空卡片视图禁止全选', async () => {
+    const table = render({ selectedIds: [] }, 'table')
+    await table.setProps({ rows: [] })
+    expect(table.find('input[aria-label="选择本页"]').exists()).toBe(false)
+
+    const card = render({ selectedIds: [] }, 'card')
+    await card.setProps({ rows: [] })
+    const all = card.get<HTMLInputElement>('input[aria-label="选择本页"]')
     expect(all.element.disabled).toBe(true)
     await all.trigger('change')
-    expect(wrapper.emitted('update:selectedIds')).toBeUndefined()
+    expect(card.emitted('update:selectedIds')).toBeUndefined()
   })
 
-  it('没有其他工具栏和切换器时仍显示本页选择', async () => {
+  it('表格视图将全选复选框放进表头首列，卡片视图保留在工具条', async () => {
     const wrapper = render({ selectedIds: [] })
     await wrapper.setProps({ layout: { toggle: false } })
+    expect(wrapper.find('.dt-data-view__bar').exists()).toBe(false)
+    expect(wrapper.find('thead th input[aria-label="选择本页"]').exists()).toBe(
+      true,
+    )
+    await wrapper.setProps({ view: 'card' })
     expect(wrapper.find('.dt-data-view__bar').exists()).toBe(true)
     expect(wrapper.find('.dt-segmented').exists()).toBe(false)
+  })
+
+  it('总数为 0 时隐藏空分页器，有数据时正常显示', async () => {
+    const wrapper = render({ selectedIds: [] })
+    await wrapper.setProps({
+      rows: [],
+      pagination: { page: 1, size: 20, total: 0 },
+    })
+    expect(wrapper.find('nav.dt-pagination').exists()).toBe(false)
+    await wrapper.setProps({
+      rows: ROWS,
+      pagination: { page: 1, size: 20, total: 2 },
+    })
+    expect(wrapper.find('nav.dt-pagination').exists()).toBe(true)
   })
 
   it('切换表格和默认卡片保留选中状态', async () => {

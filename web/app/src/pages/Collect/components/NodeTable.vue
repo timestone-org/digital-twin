@@ -149,6 +149,20 @@ function openBatchEdit(): void {
   batchEditing.value = selectedRows.value
 }
 
+/** 拆分长寻址串以实现中段省略，保留尾部点位标识段避免同前缀难以区分。 */
+function splitAddress(address: string): { head: string; tail: string } {
+  if (address.length <= 28) return { head: address, tail: '' }
+  const minStart = Math.max(8, address.length - 24)
+  const maxStart = Math.max(minStart, address.length - 12)
+  const segment = address.slice(minStart, maxStart + 1)
+  const dot = segment.indexOf('.')
+  const slash = segment.indexOf('/')
+  const offset =
+    dot >= 0 && slash >= 0 ? Math.min(dot, slash) : Math.max(dot, slash)
+  const cut = offset >= 0 ? minStart + offset : address.length - 18
+  return { head: address.slice(0, cut), tail: address.slice(cut) }
+}
+
 function selectPage(): void {
   archive.selectAll(list.items.value.map((one) => one.id))
 }
@@ -318,10 +332,20 @@ watch(list.items, (rows) => {
           </DtTag>
         </template>
 
-        <!-- 寻址串保留单行，完整值由标题和详情展示。 -->
+        <!-- 寻址串中段省略，保留尾部点位标识；完整值由标题和详情展示。 -->
         <template #cell-address="{ row }">
-          <span class="block truncate font-mono text-xs" :title="row.address">
-            {{ row.address }}
+          <span
+            class="flex min-w-0 whitespace-nowrap font-mono text-xs"
+            :title="row.address"
+          >
+            <span class="min-w-0 truncate">{{
+              splitAddress(row.address).head
+            }}</span>
+            <span
+              v-if="splitAddress(row.address).tail"
+              class="shrink-0 whitespace-nowrap"
+              >{{ splitAddress(row.address).tail }}</span
+            >
           </span>
         </template>
 

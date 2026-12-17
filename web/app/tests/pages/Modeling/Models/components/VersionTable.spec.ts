@@ -2,9 +2,9 @@
  * @fileoverview 模型版本长名称与完整不可用原因。
  */
 import type { ModelingTask, ModelingVersionSummary } from '@dt/contracts'
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import { DtIconButton } from '@dt/ui'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 
 import VersionTable from '@/pages/Modeling/Models/components/VersionTable.vue'
 
@@ -27,6 +27,7 @@ const VERSION: ModelingVersionSummary = {
 
 function open(row: ModelingVersionSummary = VERSION) {
   return mount(VersionTable, {
+    attachTo: document.body,
     props: {
       rows: [row],
       view: 'table',
@@ -39,6 +40,10 @@ function open(row: ModelingVersionSummary = VERSION) {
     },
   })
 }
+
+afterEach(() => {
+  document.body.innerHTML = ''
+})
 
 describe('模型版本长文本', () => {
   it.each<{ task: ModelingTask; label: string }>([
@@ -91,31 +96,16 @@ describe('模型版本长文本', () => {
     wrapper.unmount()
   })
 
-  it('辅助动作使用命名图标按钮，主要业务动作保留文字且事件目标不变', async () => {
-    const wrapper = open({ ...VERSION, is_servable: true })
-    const actions = [
-      ['详情', 'eye', 'detail'],
-      ['改名', 'pencil', 'rename'],
-      ['下线', 'power-off', 'retire'],
-      ['删除', 'trash', 'remove'],
-    ]
-    for (const [label, icon, event] of actions) {
-      if (!label || !event) throw new Error('缺少动作定义')
-      const control = wrapper
-        .findAllComponents(DtIconButton)
-        .find((item) => item.props('label') === label)
-      expect(control?.props()).toMatchObject({ icon, size: 'sm' })
-      await wrapper.get(`button[aria-label="${label}"]`).trigger('click')
-      expect(wrapper.emitted(event)).toEqual([
-        [{ ...VERSION, is_servable: true }],
-      ])
-    }
-    expect(
-      wrapper
-        .findAllComponents(DtIconButton)
-        .find((item) => item.props('label') === '删除')
-        ?.props('intent'),
-    ).toBe('danger')
+  it('高频业务动作内联展示，低频管理动作收敛进「更多操作」下拉菜单', async () => {
+    const row = { ...VERSION, is_servable: true }
+    const wrapper = open(row)
+    const detail = wrapper
+      .findAllComponents(DtIconButton)
+      .find((item) => item.props('label') === '详情')
+    expect(detail?.props()).toMatchObject({ icon: 'eye', size: 'sm' })
+    await wrapper.get('button[aria-label="详情"]').trigger('click')
+    expect(wrapper.emitted('detail')).toEqual([[row]])
+
     for (const label of ['发布模型', '绑公式']) {
       expect(
         wrapper.findAll('button').some((button) => button.text() === label),
@@ -125,6 +115,24 @@ describe('模型版本长文本', () => {
           .findAllComponents(DtIconButton)
           .some((button) => button.props('label') === label),
       ).toBe(false)
+    }
+
+    const menuActions = [
+      ['改名', 'rename'],
+      ['移动到文件夹', 'move'],
+      ['下线', 'retire'],
+      ['删除', 'remove'],
+    ] as const
+    for (const [label, event] of menuActions) {
+      await wrapper.get('button[aria-label="模型更多操作"]').trigger('click')
+      await flushPromises()
+      const item = [
+        ...document.querySelectorAll<HTMLElement>('[role="menuitem"]'),
+      ].find((node) => node.textContent?.trim() === label)
+      expect(item).toBeDefined()
+      item?.click()
+      await flushPromises()
+      expect(wrapper.emitted(event)).toEqual([[row]])
     }
     wrapper.unmount()
   })

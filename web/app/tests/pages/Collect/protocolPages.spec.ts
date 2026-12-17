@@ -389,14 +389,18 @@ describe('协议页面隔离', () => {
   )
 
   it.each(CASES)(
-    '$title 的空态只引导创建当前协议的数据源',
+    '$title 的空态只展示单一引导页并创建当前协议的数据源',
     async ({ path, title }) => {
       vi.mocked(collect.listSources).mockResolvedValue(page([]))
       const { wrapper } = await render(path)
-      expect(wrapper.find('main aside').text()).toContain(
-        `新增 ${title.replace(' 采集', '')} 数据源`,
+      const protocolName = title.replace(' 采集', '')
+      expect(wrapper.find('main').text()).toContain(
+        `暂无 ${protocolName} 数据源`,
       )
-      expect(wrapper.find('main').text()).toContain('选择一个数据源')
+      expect(wrapper.find('main').text()).toContain(
+        `新增 ${protocolName} 数据源`,
+      )
+      expect(wrapper.find('main').text()).not.toContain('选择一个数据源')
     },
   )
 

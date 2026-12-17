@@ -221,7 +221,12 @@ it('删除最后一页最后模型后按真实总数回到有效末页', async (
     .find((item) => item.text() === '下一页')
     ?.trigger('click')
   await flushPromises()
-  await block?.get('button[aria-label="删除"]').trigger('click')
+  await block?.get('button[aria-label="模型更多操作"]').trigger('click')
+  await flushPromises()
+  const removeItem = wrapper
+    .findAll('[role="menuitem"]')
+    .find((node) => node.text().trim() === '删除')
+  await removeItem?.trigger('click')
   await flushPromises()
   expect(workflow.deleteModelingVersion).toHaveBeenCalledWith(
     'last',
@@ -247,7 +252,7 @@ it('改变后端检索范围清除选择，但不会解除未知写入锁', asyn
   await flushPromises()
   expect(wrapper.text()).toContain('结果待核查')
   expect(
-    wrapper.get('button[aria-label="删除"]').attributes('disabled'),
+    wrapper.get('button[aria-label="模型更多操作"]').attributes('disabled'),
   ).toBeDefined()
   expect(
     wrapper.get<HTMLInputElement>('input[aria-label="选择 模型 普通模型 v1"]')
@@ -334,7 +339,12 @@ it('用文件夹筛选服务器分页，也能把模型从文件夹移出', asyn
     { page: 1, size: 20, q: '', pipelineId: undefined, folderId: 'south' },
     expect.any(AbortSignal),
   )
-  await button(wrapper, '移动到文件夹').trigger('click')
+  await wrapper.get('button[aria-label="模型更多操作"]').trigger('click')
+  await flushPromises()
+  const moveItem = wrapper
+    .findAll('[role="menuitem"]')
+    .find((node) => node.text().trim() === '移动到文件夹')
+  await moveItem?.trigger('click')
   await flushPromises()
   await button(wrapper, '移出文件夹').trigger('click')
   await flushPromises()

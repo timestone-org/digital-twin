@@ -45,6 +45,7 @@ const props = withDefaults(
 const emit = defineEmits<{ 'update:sort': [value: DtTableSort] }>()
 
 defineSlots<{
+  [key: `header-${string}`]: (props: { column: DtTableColumn }) => unknown
   [key: `cell-${string}`]: (props: { row: TRow; index: number }) => unknown
 }>()
 
@@ -125,26 +126,28 @@ function stickyClass(column: DtTableColumn, index: number): string | null {
             <span v-if="isHeaderHidden(column)" class="dt-table__hidden-label">
               {{ column.label }}
             </span>
-            <button
-              v-if="column.sortable"
-              type="button"
-              class="dt-table__sort"
-              :aria-label="isHeaderHidden(column) ? column.label : undefined"
-              @click="onSort(column)"
-            >
-              <template v-if="!isHeaderHidden(column)">{{
+            <slot :name="`header-${column.key}`" :column="column">
+              <button
+                v-if="column.sortable"
+                type="button"
+                class="dt-table__sort"
+                :aria-label="isHeaderHidden(column) ? column.label : undefined"
+                @click="onSort(column)"
+              >
+                <template v-if="!isHeaderHidden(column)">{{
+                  column.label
+                }}</template>
+                <DtIcon
+                  v-if="sort?.key === column.key"
+                  class="dt-table__arrow"
+                  :name="sort.desc ? 'chevron-down' : 'chevron-up'"
+                  :size="12"
+                />
+              </button>
+              <template v-else-if="!isHeaderHidden(column)">{{
                 column.label
               }}</template>
-              <DtIcon
-                v-if="sort?.key === column.key"
-                class="dt-table__arrow"
-                :name="sort.desc ? 'chevron-down' : 'chevron-up'"
-                :size="12"
-              />
-            </button>
-            <template v-else-if="!isHeaderHidden(column)">{{
-              column.label
-            }}</template>
+            </slot>
           </th>
         </tr>
       </thead>

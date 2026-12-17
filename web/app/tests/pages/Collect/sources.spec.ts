@@ -231,7 +231,7 @@ describe('主从布局', () => {
   })
 
   it('空列表给引导语而不是空白', async () => {
-    expect((await render([])).text()).toContain('暂无数据源')
+    expect((await render([])).text()).toContain('暂无 OPC UA 数据源')
   })
 
   it('描述与账户展示在详情头里', async () => {

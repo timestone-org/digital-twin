@@ -12,7 +12,10 @@ import { DtButton, DtCard, DtEmpty, DtResizableLayout, useToast } from '@dt/ui'
 import * as collect from '@/api/collect'
 import PermGuard from '@/components/PermGuard.vue'
 import { AppShell, PageWarning } from '@/components/layout'
-import { COLLECT_PROTOCOL_PAGES } from '@/features/collect/protocols'
+import {
+  COLLECT_PROTOCOL_PAGES,
+  protocolLabel,
+} from '@/features/collect/protocols'
 import { SOURCE_LIST_SIZE, useSourceList } from '../scripts/useSourceList'
 import { useForceDelete } from '../scripts/useForceDelete'
 import { useSourceOps } from '../scripts/useSourceOps'
@@ -52,7 +55,14 @@ const pointPanes = computed(() => [
   { id: 'nodes', label: '点位表', size: 3, minSize: 320 },
 ])
 
-/** 有几个源配了点位却没在采。它是「配了没人读」最外层的一道提示。 */
+const isBlankCatalog = computed(
+  () =>
+    !sourcesLoading.value &&
+    sourcesError.value === null &&
+    sourceQuery.value === '' &&
+    sources.value.length === 0,
+)
+const protocolName = computed(() => protocolLabel(props.protocol))
 const stalledCount = computed(
   () =>
     sources.value.filter(
@@ -124,7 +134,32 @@ function onImported(count: number): void {
         :message="`当前列表中有 ${stalledCount} 个已启用的数据源不在采集，相关点位不会产生新数据。`"
       />
 
+      <!-- 协议下尚无任何数据源时展示单一引导空态，避免左栏空列表与右栏「从左侧选择」互相矛盾 -->
+      <DtCard
+        v-if="isBlankCatalog"
+        class="flex min-h-0 flex-1 flex-col justify-center"
+      >
+        <DtEmpty
+          icon="database"
+          :title="`暂无 ${protocolName} 数据源`"
+          :hint="pageConfig.subtitle"
+        >
+          <PermGuard :codes="[PERMISSION_CODES.collectManage]">
+            <DtButton
+              size="sm"
+              variant="solid"
+              intent="primary"
+              icon="plus"
+              @click="ops.openCreate"
+            >
+              新增 {{ protocolName }} 数据源
+            </DtButton>
+          </PermGuard>
+        </DtEmpty>
+      </DtCard>
+
       <DtResizableLayout
+        v-else
         class="min-h-0 flex-1"
         :panes="[
           { id: 'sources', label: '数据源', size: 1, minSize: 220 },
@@ -211,12 +246,17 @@ function onImported(count: number): void {
               </DtResizableLayout>
             </template>
 
-            <!-- 未选中源（新增入口在左栏与顶栏，这里只指路不再塞第三个按钮） -->
             <DtCard v-else class="flex min-h-0 flex-1 flex-col justify-center">
               <DtEmpty
                 icon="database"
-                title="选择一个数据源"
-                :hint="pageConfig.selectionHint"
+                :title="
+                  sourceQuery !== '' ? '未找到匹配的数据源' : '选择一个数据源'
+                "
+                :hint="
+                  sourceQuery !== ''
+                    ? '可调整左侧搜索关键词，或清空筛选查看全部数据源。'
+                    : pageConfig.selectionHint
+                "
               />
             </DtCard>
           </section>

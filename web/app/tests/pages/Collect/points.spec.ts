@@ -353,13 +353,16 @@ describe('寻址串那一列', () => {
     return wrapper.find('tbody tr td:nth-child(8) span')
   }
 
-  it('⚠ 单行截断，绝不按字符换行', async () => {
+  it('⚠ 单行中段省略保留尾部标识，绝不按字符换行', async () => {
     const cell = addressCell(await render([point({ address: LONG })]))
+    const parts = cell.findAll('span')
 
-    expect(cell.classes()).toContain('truncate')
-    // block 不能少：truncate 那三件套对行内盒不生效
-    expect(cell.classes()).toContain('block')
+    expect(cell.classes()).toContain('whitespace-nowrap')
     expect(cell.classes()).not.toContain('break-all')
+    expect(parts[0]?.classes()).toContain('truncate')
+    expect(parts[1]?.classes()).toContain('shrink-0')
+    expect(parts[1]?.text()).toContain('Value.F_CV')
+    expect(cell.text()).toBe(LONG)
   })
 
   it('截断了也要够得着完整值——鼠标悬停看 title', async () => {

@@ -56,18 +56,20 @@ it('自定义卡片也能选择，勾选不会触发卡片链接', async () => {
   ).toBe(`选择 ${rows[0]?.name}`)
 })
 
-it('全选文案与原生复选框的可访问名称一致', () => {
-  const wrapper = render({
+it('全选文案与原生复选框的可访问名称一致', async () => {
+  const table = render({
     selectedIds: [],
     selectAllLabel: '选择当前筛选结果',
   })
-  const input = wrapper.get<HTMLInputElement>(
-    'input[aria-label="选择当前筛选结果"]',
+  const input = table.get<HTMLInputElement>(
+    'thead th input[aria-label="选择当前筛选结果"]',
   )
-  expect(wrapper.text()).toContain('选择当前筛选结果')
   expect(input.element.type).toBe('checkbox')
   input.element.focus()
   expect(document.activeElement).toBe(input.element)
+
+  await table.setProps({ view: 'card' })
+  expect(table.text()).toContain('选择当前筛选结果')
 })
 
 it.each([{ disabled: true }, { loading: true }])(
