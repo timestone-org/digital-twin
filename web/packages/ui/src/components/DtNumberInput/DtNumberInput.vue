@@ -301,14 +301,15 @@ function onChange(): void {
     transition: none;
   }
 }
-// 窄配置格把步进键叠在右侧，让阈值和小数能完整读出。
+// 窄配置格把步进键叠在右侧并加分割线，避免图标挤碰读数。
 @container dt-number-cell (max-width: 9rem) {
   .dt-number:has(> .dt-number__step) {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto 1.375rem;
+    grid-template-columns: minmax(0, 1fr) auto 1.25rem;
     grid-template-rows: repeat(2, minmax(0, 1fr));
-    gap: 0 2px;
-    padding-inline: 5px 2px;
+    gap: 0;
+    padding-inline: 6px 0;
+    overflow: hidden;
 
     .dt-number__el,
     .dt-number__unit {
@@ -318,20 +319,35 @@ function onChange(): void {
     .dt-number__el {
       grid-column: 1;
       width: 100%;
+      padding-right: 4px;
+      text-align: left;
     }
+
     .dt-number__unit {
       grid-column: 2;
+      padding-right: 4px;
     }
+
     .dt-number__step {
       grid-column: 3;
       width: 100%;
       height: 100%;
+      border-left: 1px solid var(--border-subtle);
+      border-radius: 0;
+
+      :deep(.dt-icon) {
+        width: 10px;
+        height: 10px;
+      }
     }
+
     .dt-number__step:first-child {
       grid-row: 2;
     }
+
     .dt-number__step:last-child {
       grid-row: 1;
+      border-bottom: 1px solid var(--border-subtle);
     }
   }
 }

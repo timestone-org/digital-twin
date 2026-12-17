@@ -66,14 +66,32 @@ function rememberScroll(): void {
     sidebarScroll.scrollTop = nav.value.scrollTop
 }
 
+function revealActiveItem(): void {
+  if (!tracksScroll.value || !nav.value) return
+  const viewport = nav.value
+  if (viewport.clientHeight <= 0) return
+  const active = viewport.querySelector<HTMLElement>('[aria-current="page"]')
+  if (!active) return
+  const navRect = viewport.getBoundingClientRect()
+  const itemRect = active.getBoundingClientRect()
+  if (itemRect.height <= 0) return
+  if (itemRect.top < navRect.top || itemRect.bottom > navRect.bottom) {
+    active.scrollIntoView({ block: 'nearest' })
+    sidebarScroll.scrollTop = viewport.scrollTop
+  }
+}
+
 function restoreScroll(): void {
-  if (tracksScroll.value && nav.value)
+  if (tracksScroll.value && nav.value) {
     nav.value.scrollTop = sidebarScroll.scrollTop
+    revealActiveItem()
+  }
 }
 
 onMounted(restoreScroll)
 onActivated(restoreScroll)
 watch(tracksScroll, restoreScroll, { flush: 'post' })
+watch(() => route.path, revealActiveItem, { flush: 'post' })
 
 const hierarchyAvailable = useHierarchyAvailability(() =>
   auth.can([PERMISSION_CODES.hierarchyView]),
@@ -185,7 +203,7 @@ async function onLogout(): Promise<void> {
                 ? 'bg-accent-primary/10 text-accent-on-surface'
                 : 'text-text-secondary hover:bg-accent-primary/10 hover:text-text-primary',
             ]"
-            :title="item.label"
+            :title="isCollapsed ? item.label : undefined"
             :aria-label="item.label"
             :aria-current="isActive(item.to) ? 'page' : undefined"
           >
