@@ -137,15 +137,15 @@ auto_plan() {
 }
 
 run_pip_audit() {
-  local requirements
-  requirements=$(mktemp)
-  trap 'rm -f "$requirements"' EXIT
+  # ⚠ 不使用函数 local 变量：Bash 5.2 在函数返回后执行 EXIT trap，local 已出作用域。
+  PIP_AUDIT_REQUIREMENTS=$(mktemp)
+  trap 'rm -f "${PIP_AUDIT_REQUIREMENTS:-}"' EXIT
   trap 'exit 130' INT
   trap 'exit 143' TERM
   uv export --project server --no-dev --no-emit-workspace \
-    --format requirements.txt > "$requirements"
+    --format requirements.txt > "$PIP_AUDIT_REQUIREMENTS"
   uv run --project server --with pip-audit==2.9.0 \
-    pip-audit --strict --requirement "$requirements"
+    pip-audit --strict --requirement "$PIP_AUDIT_REQUIREMENTS"
 }
 
 run_web_build() {
