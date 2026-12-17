@@ -1,11 +1,13 @@
 <script setup lang="ts">
 /** @fileoverview 素材上传窗口：按类型预检文件，并展示每项入库结果。 */
+import type { DtSegmentedOption } from '@dt/contracts'
 import {
   DtButton,
   DtFilePicker,
   DtIcon,
   DtModal,
   DtNotice,
+  DtSegmented,
   useConfirm,
 } from '@dt/ui'
 import { computed, onScopeDispose, ref, watch } from 'vue'
@@ -30,6 +32,8 @@ import AssetUploadPanel from './AssetUploadPanel.vue'
 const props = defineProps<{
   modelValue: boolean
   kindLabel: string
+  kind?: string | undefined
+  kindOptions?: readonly DtSegmentedOption[] | undefined
   spec: AssetKindSpec | null
   jobs: readonly UploadJob[]
   finished: number
@@ -37,6 +41,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   'update:modelValue': [open: boolean]
+  'select-kind': [kind: string]
   upload: [files: File[]]
   cancel: []
   clear: []
@@ -196,6 +201,26 @@ onScopeDispose(stopPreparation)
     @update:model-value="close"
   >
     <div class="dt-asset-upload" @dragover.prevent @drop.prevent>
+      <div
+        v-if="
+          !uploading &&
+          !preparing &&
+          kind &&
+          kindOptions &&
+          kindOptions.length > 1
+        "
+        class="flex flex-wrap items-center justify-between gap-2"
+        data-test="asset-upload-kind-switcher"
+      >
+        <span class="text-xs text-text-secondary">上传分类</span>
+        <DtSegmented
+          :model-value="kind"
+          :options="kindOptions"
+          size="sm"
+          aria-label="选择上传素材分类"
+          @update:model-value="emit('select-kind', $event)"
+        />
+      </div>
       <div
         v-if="!uploading && spec"
         class="dt-asset-upload__drop"

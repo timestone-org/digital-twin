@@ -29,6 +29,12 @@ const props = defineProps<{
   /** 给了才显示返回入口，作为没有站内来路时的回退路径。 */
   backTo?: string | undefined
   backLabel?: string | undefined
+  /** 开启后在顶栏右侧展示 ⌘K 快速跳转入口，由 AppShell 负责承接弹窗。 */
+  showCommandTrigger?: boolean
+}>()
+
+const emit = defineEmits<{
+  'open-palette': []
 }>()
 
 const embed = useEmbedContext()
@@ -154,6 +160,24 @@ onBeforeUnmount(() => {
         ref="assistantHost"
         class="topbar-assistant-host flex shrink-0 items-center"
       />
+      <button
+        v-if="showCommandTrigger && !embed.isEmbedded.value"
+        type="button"
+        class="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md border border-border-default bg-surface-raised/80 px-2.5 text-xs text-text-secondary transition-colors hover:border-accent-primary hover:text-text-primary"
+        aria-label="快速跳转命令面板"
+        title="快速跳转（⌘K / Ctrl+K）"
+        data-test="command-palette-trigger"
+        @click="emit('open-palette')"
+      >
+        <DtIcon name="search" :size="13" />
+        <span v-if="!compact" class="hidden md:inline">快速跳转</span>
+        <kbd
+          v-if="!compact"
+          class="hidden rounded border border-border-subtle bg-surface-sunken px-1 py-0.5 font-mono text-2xs text-text-disabled sm:inline"
+        >
+          ⌘K
+        </kbd>
+      </button>
       <!-- 换肤是外壳常驻功能，不走 actions 槽——那个槽归页面自己 -->
       <ThemeSwitcher v-if="!embed.isEmbedded.value" />
       <div

@@ -343,3 +343,30 @@ it('专注配置只隐藏当前页面导航，退出后恢复', async () => {
   expect(wrapper.find('aside').exists()).toBe(true)
   wrapper.unmount()
 })
+
+it('支持 ⌘K / Ctrl+K 快捷键与顶栏入口唤起命令面板，卸载后移除监听', async () => {
+  const wrapper = mount(AppShell, { global: { stubs: { teleport: true } } })
+  expect(wrapper.find('[data-test="command-palette"]').exists()).toBe(false)
+
+  // 点击顶栏入口打开
+  await wrapper.get('[data-test="command-palette-trigger"]').trigger('click')
+  expect(wrapper.find('[data-test="command-palette"]').exists()).toBe(true)
+
+  // Ctrl+K 再次按下关闭
+  window.dispatchEvent(
+    new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, cancelable: true }),
+  )
+  await wrapper.vm.$nextTick()
+  expect(wrapper.find('[data-test="command-palette"]').exists()).toBe(false)
+
+  // Cmd+K 打开
+  window.dispatchEvent(
+    new KeyboardEvent('keydown', { key: 'k', metaKey: true, cancelable: true }),
+  )
+  await wrapper.vm.$nextTick()
+  expect(wrapper.find('[data-test="command-palette"]').exists()).toBe(true)
+
+  const removeSpy = vi.spyOn(window, 'removeEventListener')
+  wrapper.unmount()
+  expect(removeSpy).toHaveBeenCalledWith('keydown', expect.any(Function))
+})

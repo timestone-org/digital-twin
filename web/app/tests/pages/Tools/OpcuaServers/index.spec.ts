@@ -28,12 +28,18 @@ interface ConfirmAsk {
   danger?: boolean
 }
 const confirmSpy = vi.fn<(request: ConfirmAsk) => Promise<boolean>>()
+const toastSuccess = vi.fn<(message: string) => void>()
+const toastError = vi.fn<(message: string) => void>()
 vi.mock('@dt/ui', async () => {
   const actual = await vi.importActual<Record<string, unknown>>('@dt/ui')
   return {
     ...actual,
     useConfirm: () => ({ ask: confirmSpy }),
-    useToast: () => ({ success: vi.fn(), error: vi.fn(), info: vi.fn() }),
+    useToast: () => ({
+      success: toastSuccess,
+      error: toastError,
+      info: vi.fn(),
+    }),
   }
 })
 
@@ -97,6 +103,8 @@ enableAutoUnmount(afterEach)
 beforeEach(() => {
   setActivePinia(createPinia())
   confirmSpy.mockReset().mockResolvedValue(true)
+  toastSuccess.mockReset()
+  toastError.mockReset()
   signIn(['opcua:view', 'opcua:operate', 'opcua:manage'])
 })
 
@@ -244,5 +252,28 @@ describe('闸 3 只决定看不看得见', () => {
     const labels = wrapper.findAll('button').map((b) => b.text())
     expect(labels).toContain('启动')
     expect(labels).not.toContain('编辑')
+  })
+})
+
+describe('一键复制端点地址', () => {
+  it('点击复制按钮将 opc.tcp 端点写入剪贴板并提示结果', async () => {
+    const writeText = vi
+      .fn<(text: string) => Promise<void>>()
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error('denied'))
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    })
+
+    const wrapper = await render([instance()])
+    await wrapper.get('[data-test="copy-endpoint"]').trigger('click')
+    await flushPromises()
+    expect(writeText).toHaveBeenCalledWith('opc.tcp://host:4840/digitaltwin')
+    expect(toastSuccess).toHaveBeenCalledWith('已复制端点地址')
+
+    await wrapper.get('[data-test="copy-endpoint"]').trigger('click')
+    await flushPromises()
+    expect(toastError).toHaveBeenCalledWith('复制失败，请手动复制端点地址')
   })
 })
