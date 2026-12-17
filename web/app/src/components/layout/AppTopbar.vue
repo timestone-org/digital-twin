@@ -3,7 +3,14 @@
  * @fileoverview AppTopbar —— 返回入口 + 页面标题 + 扫描装饰 + 时钟 + actions 槽。
  * 导航不在这里：它常驻最左侧的 AppNavRail。
  */
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import {
+  computed,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  useTemplateRef,
+  watch,
+} from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import { DtDigits, DtIcon } from '@dt/ui'
 
@@ -13,6 +20,7 @@ import { useEmbedContext } from '@/features/embed/context'
 
 import ThemeSwitcher from './ThemeSwitcher.vue'
 import PageWarningCenter from './PageWarningCenter.vue'
+import { useTopbarAssistant } from './topbarAssistant'
 
 const props = defineProps<{
   compact?: boolean
@@ -26,6 +34,24 @@ const props = defineProps<{
 const embed = useEmbedContext()
 const router = useRouter()
 const previous = usePreviousPage(router)
+const assistantSlot = useTopbarAssistant()
+const assistantHost = useTemplateRef<HTMLElement>('assistantHost')
+
+watch(
+  assistantHost,
+  (element) => {
+    if (assistantSlot) assistantSlot.host.value = element
+  },
+  { immediate: true },
+)
+
+watch(
+  () => Boolean(props.compact),
+  (compact) => {
+    if (assistantSlot) assistantSlot.compact.value = compact
+  },
+  { immediate: true },
+)
 
 const backText = computed(() =>
   previous.value === null ? (props.backLabel ?? '返回') : '返回',
@@ -50,6 +76,9 @@ onMounted(() => {
 // ⚠ 顶栏常驻整个会话，定时器不清就是一条持续累积的泄漏
 onBeforeUnmount(() => {
   if (timer !== null) clearInterval(timer)
+  if (assistantSlot && assistantSlot.host.value === assistantHost.value) {
+    assistantSlot.host.value = null
+  }
 })
 </script>
 
@@ -120,6 +149,11 @@ onBeforeUnmount(() => {
     >
       <slot name="actions" />
       <PageWarningCenter :compact="compact ?? false" />
+      <div
+        v-if="assistantSlot"
+        ref="assistantHost"
+        class="topbar-assistant-host flex shrink-0 items-center"
+      />
       <!-- 换肤是外壳常驻功能，不走 actions 槽——那个槽归页面自己 -->
       <ThemeSwitcher v-if="!embed.isEmbedded.value" />
       <div
@@ -138,6 +172,10 @@ onBeforeUnmount(() => {
 
 <style scoped lang="scss">
 @use '@/styles/tokens-bridge' as t;
+
+.topbar-assistant-host:empty {
+  display: none;
+}
 
 // 时钟贴在顶栏最右，读数一变宽左邻的换肤钮与 actions 槽就跟着位移。DtDigits 已把每个
 // 数字锁进 1ch，这里再按最宽读数留一只固定盒子：冒号与字距不锁宽，且换语言环境后

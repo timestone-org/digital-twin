@@ -1,5 +1,6 @@
 /**
- * @fileoverview 助手入口的贴边几何、唤醒方式与命中范围契约。
+ * @fileoverview 助手顶栏入口与展开面板的布局契约：
+ * 不再贴边平移出视口、面板从顶栏右下方展开、减弱动效时关掉过渡与入场动画。
  * ⚠ happy-dom 不排版，因此编译 scoped SCSS 后检查这组用户可见行为。
  */
 import { readFileSync } from 'node:fs'
@@ -41,46 +42,40 @@ function ruleBody(selector: string, source = CSS): string {
   throw new Error(`${selector} 的声明块没有闭合`)
 }
 
-describe('AiDock 贴边布局契约', () => {
-  it('收起态贴边保留 54px 露出完整图标与圆角鼻端', () => {
-    const body = ruleBody('.ai-dock.is-peeking')
-
-    expect(body).toMatch(/^\s*right:\s*0;$/m)
-    expect(body).toMatch(
-      /^\s*transform:\s*translateX\(calc\(100% - 54px\)\);$/m,
-    )
+describe('AiDock 顶栏布局契约', () => {
+  it('入口不再向视口外平移裁切，脱离外壳时也完整留在右上角可视区内', () => {
+    expect(CSS).not.toContain('translateX(calc(100% - 54px))')
+    const standalone = ruleBody('.ai-dock__call.is-standalone')
+    expect(standalone).toMatch(/^\s*position:\s*fixed;$/m)
+    expect(standalone).toMatch(/^\s*top:\s*1rem;$/m)
+    expect(standalone).toMatch(/^\s*right:\s*1rem;$/m)
   })
 
-  it('指针悬停或键盘聚焦时完整露出标签与快捷键', () => {
-    const hoverMedia = ruleBody('@media (hover: hover)')
+  it('展开面板锚定在顶栏右下方，不遮挡页面底部分页与操作栏', () => {
+    const dock = ruleBody('.ai-dock')
+    expect(dock).toMatch(/^\s*position:\s*fixed;$/m)
+    expect(dock).toMatch(/^\s*top:\s*4\.5rem;$/m)
+    expect(dock).toMatch(/^\s*right:\s*1rem;$/m)
 
-    expect(ruleBody('.ai-dock.is-peeking:hover', hoverMedia)).toMatch(
-      /^\s*transform:\s*translateX\(0\);$/m,
-    )
-    expect(ruleBody('.ai-dock.is-peeking:focus-within')).toMatch(
-      /^\s*transform:\s*translateX\(0\);$/m,
-    )
+    const panel = ruleBody('.ai-dock__panel')
+    expect(panel).toMatch(/^\s*transform-origin:\s*top right;$/m)
   })
 
-  it('光晕不命中底下的页面操作', () => {
-    expect(ruleBody('.ai-dock__call::before')).toMatch(
-      /^\s*pointer-events:\s*none;$/m,
-    )
+  it('入口使用语义表面变量，避免浅色主题下出现硬编码深色圆底', () => {
+    const call = ruleBody('.ai-dock__call')
+    expect(call).toMatch(/^\s*background:\s*var\(--surface-raised\);$/m)
   })
 
-  it('减弱动效时关掉贴边过渡与光晕动画', () => {
+  it('减弱动效时关掉按钮过渡与面板入场动画', () => {
     const reducedMotionMedia = ruleBody(
       '@media (prefers-reduced-motion: reduce)',
     )
 
     expect(reducedMotionMedia).toMatch(
-      /\.ai-dock,\s*\.ai-dock__call,\s*\.ai-dock__panel\s*{\s*transition:\s*none;/,
+      /\.ai-dock__call,\s*\.ai-dock__panel\s*{\s*transition:\s*none;/,
     )
-    expect(
-      ruleBody(
-        '.ai-dock.is-peeking:hover .ai-dock__call::before',
-        reducedMotionMedia,
-      ),
-    ).toMatch(/^\s*animation:\s*none;$/m)
+    expect(reducedMotionMedia).toMatch(
+      /\n\s*\.ai-dock__panel\s*{\s*animation:\s*none;/,
+    )
   })
 })

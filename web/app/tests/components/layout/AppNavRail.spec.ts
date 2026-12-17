@@ -254,6 +254,80 @@ describe('AppNavRail · 展开态', () => {
       wrapper.get('a[href="/system/users"]').attributes('aria-current'),
     ).toBe('page')
   })
+
+  it('展开态叶子导航不挂冗余 title，折叠态才提供悬停提示', async () => {
+    const wrapper = render([])
+    expect(homeLink(wrapper).attributes('title')).toBeUndefined()
+    await toggleButton(wrapper).trigger('click')
+    expect(homeLink(wrapper).attributes('title')).toBe('工作台')
+    wrapper.unmount()
+  })
+
+  it('激活菜单项落在视口外时自动滚入可见区，已在视口内则保持原滚动位置', async () => {
+    const wrapper = render(['user:view'])
+    const navEl = wrapper.get<HTMLElement>('#app-nav').element
+    Object.defineProperty(navEl, 'clientHeight', {
+      configurable: true,
+      value: 300,
+    })
+    const scrollIntoView = vi.fn()
+    vi.spyOn(HTMLElement.prototype, 'scrollIntoView').mockImplementation(
+      scrollIntoView,
+    )
+    let activeTop = 360
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(
+      function (this: HTMLElement) {
+        if (this === navEl) {
+          return {
+            top: 0,
+            bottom: 300,
+            left: 0,
+            right: 216,
+            width: 216,
+            height: 300,
+            x: 0,
+            y: 0,
+            toJSON: () => ({}),
+          }
+        }
+        if (this.getAttribute('aria-current') === 'page') {
+          return {
+            top: activeTop,
+            bottom: activeTop + 32,
+            left: 0,
+            right: 200,
+            width: 200,
+            height: 32,
+            x: 0,
+            y: activeTop,
+            toJSON: () => ({}),
+          }
+        }
+        return {
+          top: 0,
+          bottom: 0,
+          left: 0,
+          right: 0,
+          width: 0,
+          height: 0,
+          x: 0,
+          y: 0,
+          toJSON: () => ({}),
+        }
+      },
+    )
+
+    await toggleButton(wrapper).trigger('click')
+    await toggleButton(wrapper).trigger('click')
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' })
+
+    scrollIntoView.mockClear()
+    activeTop = 120
+    await toggleButton(wrapper).trigger('click')
+    await toggleButton(wrapper).trigger('click')
+    expect(scrollIntoView).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
 })
 
 describe('AppNavRail · 折叠态', () => {

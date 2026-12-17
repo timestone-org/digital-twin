@@ -1,23 +1,33 @@
 /**
  * @fileoverview 契约：入口只在「有权限 + 这套部署有助手」时出现；
- * 收起时机器人贴边探出，点一下走 open()，展开后让位给面板。
+ * 在 AppShell 内挂载时收进顶栏右上角，支持点击切换开合与 ⌘I 快捷键。
  */
 import { createPinia, setActivePinia } from 'pinia'
 import { mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { computed, ref } from 'vue'
+import { computed, h, ref } from 'vue'
 import {
   PERMISSION_CODES,
-  type AssistantPlan,
   type AssistantContextUsage,
+  type AssistantPlan,
 } from '@dt/contracts'
 
+import AiAssistantPanel from '@/components/ai/AiAssistantPanel.vue'
 import AiCoreIcon from '@/components/ai/AiCoreIcon.vue'
 import AiDock from '@/components/ai/AiDock.vue'
-import AiAssistantPanel from '@/components/ai/AiAssistantPanel.vue'
+import AppShell from '@/components/layout/AppShell.vue'
 import type { AiConversation, ChatEntry } from '@/composables/useAiConversation'
 import { newComposeState, type AiPanel } from '@/composables/useAiPanel'
 import { useAuthStore } from '@/stores/auth'
+
+vi.mock('vue-router', () => ({
+  useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
+  useRoute: () => ({ path: '/', query: {} }),
+  RouterLink: {
+    props: ['to'],
+    template: '<a :href="to"><slot /></a>',
+  },
+}))
 
 function fakeChat(): AiConversation {
   return {
@@ -54,7 +64,9 @@ function fakeAi(open = false, available = true): AiPanel {
       isOpen.value = true
       return Promise.resolve()
     }),
-    close: vi.fn(),
+    close: vi.fn(() => {
+      isOpen.value = false
+    }),
   }
 }
 
@@ -70,7 +82,15 @@ function mountDock(ai: AiPanel) {
 
 function grant(codes: string[]): void {
   const auth = useAuthStore()
-  auth.user = { permissions: codes } as never
+  auth.user = {
+    username: 'admin',
+    full_name: '管理员',
+    role: { name: 'admin' },
+    role_permissions: codes,
+    direct_permissions: [],
+    permissions: codes,
+  } as never
+  auth.accessToken = 'token'
 }
 
 beforeEach(() => {
@@ -79,7 +99,43 @@ beforeEach(() => {
 })
 
 describe('AiDock', () => {
-  it('模型切换状态透传给输入面板，关闭后保持完整入口', async () => {
+  it('在 AppShell 内挂载时，入口自动收进顶栏右上角并可点击切换面板开合', async () => {
+    const ai = fakeAi()
+    const wrapper = mount(AppShell, {
+      props: { title: '大屏编辑器' },
+      slots: {
+        default: () =>
+          h(AiDock, {
+            ai,
+            surfaceLabel: '大屏编辑器',
+            hint: '助手改的是草稿，保存要你自己按。',
+          }),
+      },
+    })
+    await wrapper.vm.$nextTick()
+
+    const header = wrapper.get('header')
+    const trigger = header.get('button[aria-label="打开 AI 助手"]')
+    expect(trigger.classes()).toContain('is-topbar')
+    expect(trigger.attributes('aria-expanded')).toBe('false')
+    expect(trigger.find('svg.ai-core').exists()).toBe(true)
+
+    await trigger.trigger('click')
+    expect(ai.open).toHaveBeenCalledTimes(1)
+    await wrapper.vm.$nextTick()
+
+    const opened = header.get('button[aria-label="收起 AI 助手"]')
+    expect(opened.attributes('aria-expanded')).toBe('true')
+    expect(wrapper.findComponent(AiAssistantPanel).exists()).toBe(true)
+
+    await opened.trigger('click')
+    expect(ai.close).toHaveBeenCalledTimes(1)
+    await wrapper.vm.$nextTick()
+    expect(wrapper.findComponent(AiAssistantPanel).exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('模型切换状态透传给输入面板，关闭后入口仍展示确认状态', async () => {
     const ai = fakeAi(true)
     ai.isPickingModel.value = true
     const wrapper = mountDock(ai)
@@ -91,56 +147,61 @@ describe('AiDock', () => {
     expect(ai.verifyModel).toHaveBeenCalledTimes(1)
     ai.isOpen.value = false
     await wrapper.vm.$nextTick()
-    expect(wrapper.get('.ai-dock').classes()).not.toContain('is-peeking')
+    expect(wrapper.get('.ai-dock__call').classes()).toContain('is-busy')
+    expect(wrapper.text()).toContain('确认模型…')
     wrapper.unmount()
   })
 
-  it('收起时是带无障碍标签的机器人图标球', () => {
+  it('脱离 AppShell 单独挂载时以独立右上角入口呈现', () => {
     const wrapper = mountDock(fakeAi())
-    const call = wrapper.find('button[aria-label="打开 AI 助手"]')
-    expect(call.exists()).toBe(true)
+    const call = wrapper.get('button[aria-label="打开 AI 助手"]')
+    expect(call.classes()).toContain('is-standalone')
     expect(wrapper.findComponent(AiCoreIcon).exists()).toBe(true)
-    expect(wrapper.get('.ai-dock').classes()).toContain('is-peeking')
+    wrapper.unmount()
   })
 
-  it('点球走 open()，展开后球让位给面板', async () => {
+  it('点击入口打开面板，再次点击收起', async () => {
     const ai = fakeAi()
     const wrapper = mountDock(ai)
-    await wrapper.find('button[aria-label="打开 AI 助手"]').trigger('click')
+    await wrapper.get('button[aria-label="打开 AI 助手"]').trigger('click')
     expect(ai.open).toHaveBeenCalledTimes(1)
     await wrapper.vm.$nextTick()
-    expect(wrapper.find('button[aria-label="打开 AI 助手"]').exists()).toBe(
-      false,
-    )
-    expect(wrapper.get('.ai-dock').classes()).not.toContain('is-peeking')
     expect(wrapper.find('aside').exists()).toBe(true)
+
+    await wrapper.get('button[aria-label="收起 AI 助手"]').trigger('click')
+    expect(ai.close).toHaveBeenCalledTimes(1)
+    await wrapper.vm.$nextTick()
+    expect(wrapper.find('aside').exists()).toBe(false)
+    wrapper.unmount()
   })
 
   it.each([
     ['还在执行', 'isRunning', '处理中…', 'thinking'],
     ['等待回答', 'isAsking', '等待选择', 'asking'],
   ] as const)(
-    '助手%s时保持完整入口并展示实时状态',
+    '助手%s时在入口展示实时状态与对应表情',
     (_, state, caption, mood) => {
       const ai = fakeAi()
       ai.chat[state].value = true
       const wrapper = mountDock(ai)
 
-      expect(wrapper.get('.ai-dock').classes()).not.toContain('is-peeking')
       expect(wrapper.text()).toContain(caption)
       expect(wrapper.getComponent(AiCoreIcon).props('mood')).toBe(mood)
+      wrapper.unmount()
     },
   )
 
   it('这套部署没有助手时干净地不出现', () => {
     const wrapper = mountDock(fakeAi(false, false))
     expect(wrapper.find('button').exists()).toBe(false)
+    wrapper.unmount()
   })
 
-  it('没权限时不出现，而不是出现一个点了报错的球', () => {
+  it('没权限时不出现，而不是出现一个点了报错的按钮', () => {
     grant([])
     const wrapper = mountDock(fakeAi())
     expect(wrapper.find('button').exists()).toBe(false)
+    wrapper.unmount()
   })
 })
 

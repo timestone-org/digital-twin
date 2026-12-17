@@ -19,6 +19,7 @@ import AppNavRail from './AppNavRail.vue'
 import AppCompactNav from './AppCompactNav.vue'
 import AppTopbar from './AppTopbar.vue'
 import { providePageWarnings } from './pageWarnings'
+import { provideTopbarAssistant } from './topbarAssistant'
 import { useEmbedContext } from '@/features/embed/context'
 import { useCompactNavigation } from '@/composables/useCompactNavigation'
 import { computed, useSlots, watch } from 'vue'
@@ -27,6 +28,7 @@ import WorkspaceTabs from '@/features/workspace/WorkspaceTabs.vue'
 import { useWorkspace, useWorkspacePage } from '@/features/workspace/context'
 
 providePageWarnings()
+provideTopbarAssistant()
 const embed = useEmbedContext()
 
 const props = withDefaults(
