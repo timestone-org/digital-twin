@@ -110,6 +110,9 @@ const FIELDS = interfaceFields(readFileSync(TYPES, 'utf8'))
 /** 这些接口是取值用的，不是配置；不进覆盖检查。 */
 const VALUE_SHAPES = /Values?$/
 
+/** 实时值与绑定通道附带的运行期元信息，不是可编辑配置；不进覆盖检查。 */
+const VALUE_META_SHAPES = new Set(['TwinValueMeta', 'TwinSceneValueMeta'])
+
 /**
  * 由配置 + 实时值现算出来的形状，不是配置本身，因而没有「在哪改」可言。
  * ⚠ 与上面的取值形状分开列：它们不叫 `*Value(s)`，靠命名认不出来。
@@ -119,6 +122,7 @@ const DERIVED_SHAPES = new Set(['TwinPartAppearance'])
 const checked = [...FIELDS.keys()].filter(
   (name) =>
     !VALUE_SHAPES.test(name) &&
+    !VALUE_META_SHAPES.has(name) &&
     !DERIVED_SHAPES.has(name) &&
     name !== 'TwinConfig',
 )
