@@ -8,6 +8,7 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+  panelDisplayName,
   remapBindingRows,
   remapTwinBindings,
   twinBindingRows,
@@ -69,13 +70,52 @@ describe('绑定行的推导', () => {
     ])
   })
 
-  it('信息牌的行名带上牌名与字段名', () => {
+  it('信息牌的行名带上牌名与字段名；未命名信息牌按关联锚点或首字段推导可读名', () => {
     const labels = twinRowLabels(CONFIG)
     expect(labels['panelValues[0].value']).toEqual({
       title: '泵组 · 温度',
       // ⚠ 与信息牌字段列表上显示的那一份逐字相同：绑的时候靠它核对
       id: 'p1::temp',
     })
+
+    const unnamedByAnchor = normalizeTwinConfig({
+      anchors: [{ id: 'a1', name: '主机房' }],
+      panels: [
+        {
+          id: 'panel-a1',
+          name: '',
+          anchorId: 'a1',
+          fields: [{ key: 't', label: '温度' }],
+        },
+      ],
+    })
+    expect(twinRowLabels(unnamedByAnchor)['panelValues[0].value']).toEqual({
+      title: '信息牌 · 主机房 · 温度',
+      id: 'panel-a1::t',
+    })
+
+    const unnamedByFields = normalizeTwinConfig({
+      panels: [
+        {
+          id: 'panel-f1',
+          name: '',
+          fields: [
+            { key: 't', label: '温度' },
+            { key: 'p', label: '压力' },
+            { key: 'f', label: '流量' },
+          ],
+        },
+        { id: 'panel-bare', name: '', fields: [{ key: 'raw', label: '' }] },
+      ],
+    })
+    const [first, second] = unnamedByFields.panels
+    if (first === undefined || second === undefined) {
+      throw new Error('missing panels')
+    }
+    expect(panelDisplayName(first, unnamedByFields.anchors)).toBe(
+      '信息牌 · 温度/压力',
+    )
+    expect(panelDisplayName(second, unnamedByFields.anchors)).toBe('panel-bare')
   })
 
   // ⚠ 一行没有任何标识时用户只能数第几行，而数错了不会有任何提示

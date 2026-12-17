@@ -196,6 +196,41 @@ describe('行', () => {
 
     expect(sectionOf(config, 'cameras').rows[0]?.meta).toBe('')
   })
+
+  it('未命名信息牌按关联锚点或首字段自动生成可读标题，id 降格放进 meta', () => {
+    const config = makeConfig({
+      anchors: [{ id: 'a1', name: '进水温度' }],
+      panels: [
+        {
+          id: 'panel-a1b2',
+          name: '',
+          anchorId: 'a1',
+          fields: [{ key: 't', label: '温度' }],
+        },
+        {
+          id: 'panel-c3d4',
+          name: '',
+          anchorId: '',
+          fields: [
+            { key: 't', label: '供温' },
+            { key: 'p', label: '压差' },
+          ],
+        },
+        { id: 'panel-raw', name: '', anchorId: '', fields: [] },
+      ],
+    })
+    const rows = sectionOf(config, 'panels').rows
+
+    expect(rows[0]).toMatchObject({
+      label: '信息牌 · 进水温度',
+      meta: '1 字段 · panel-a1b2',
+    })
+    expect(rows[1]).toMatchObject({
+      label: '信息牌 · 供温/压差',
+      meta: '2 字段 · panel-c3d4',
+    })
+    expect(rows[2]).toMatchObject({ label: 'panel-raw', meta: '0 字段' })
+  })
 })
 
 describe('夹视图', () => {

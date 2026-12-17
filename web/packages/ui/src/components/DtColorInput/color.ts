@@ -8,6 +8,25 @@
 // token 解析的跳数上限
 const MAX_VAR_HOPS = 8
 
+/** 常用设计令牌的语义中文名，避免把裸 `var(--...)` / `color-mix(...)` 甩给普通组态用户。 */
+const TOKEN_LABELS: Readonly<Record<string, string>> = {
+  '--accent-primary': '主题强调色',
+  '--accent-secondary': '辅助强调色',
+  '--accent-on-surface': '强调文字色',
+  '--surface-base': '画布底色',
+  '--surface-panel': '面板底色',
+  '--surface-raised': '浮层底色',
+  '--surface-sunken': '凹槽底色',
+  '--border-default': '默认边框色',
+  '--border-subtle': '弱边框色',
+  '--text-primary': '主文字色',
+  '--text-secondary': '次文字色',
+  '--state-success': '成功色',
+  '--state-warning': '警告色',
+  '--state-danger': '危险色',
+  '--state-info': '信息色',
+}
+
 /**
  * `#rgb` / `#rrggbb` 规范化成小写 `#rrggbb`；不是 hex 返回 null。
  * @param raw 原始文本
@@ -28,10 +47,20 @@ function toByte(value: number): string {
 }
 
 /**
- * `rgb()` / `rgba()` 转 `#rrggbb`，透明度丢弃——取色器无从表达它。
+ * `rgb()` / `rgba()` 或 CSS Color 4 `color(srgb r g b ...)` 转 `#rrggbb`。
+ * 现代浏览器对 `color-mix(in srgb, ...)` 的计算值返回 `color(srgb 0..1)`，
+ * 不兼容它会导致原生取色器永远退回 `#000000`。
  * @param raw 原始文本，逗号与空格两种分隔都认（getComputedStyle 两种都会给）
  */
 export function rgbToHex(raw: string): string | null {
+  const srgb = /color\(\s*srgb\s+(-?[\d.]+)\s+(-?[\d.]+)\s+(-?[\d.]+)/i.exec(
+    raw,
+  )
+  if (srgb !== null) {
+    const channels = srgb.slice(1, 4).map((part) => Number(part) * 255)
+    if (channels.some((value) => !Number.isFinite(value))) return null
+    return `#${channels.map(toByte).join('')}`
+  }
   const match = /rgba?\(\s*(-?[\d.]+)[\s,]+(-?[\d.]+)[\s,]+(-?[\d.]+)/i.exec(
     raw,
   )
@@ -39,6 +68,29 @@ export function rgbToHex(raw: string): string | null {
   const channels = match.slice(1, 4).map(Number)
   if (channels.some((value) => !Number.isFinite(value))) return null
   return `#${channels.map(toByte).join('')}`
+}
+
+/**
+ * 为主题变量或 `color-mix(...)` 表达式生成可读语义标签；普通色值（hex / rgb / 空）返回 null。
+ * @param raw 原始颜色规格
+ */
+export function describeColorSpec(raw: string): string | null {
+  const value = raw.trim()
+  if (value === '') return null
+  const tokenMatch = /^var\(\s*(--[\w-]+)\s*\)$/.exec(value)
+  if (tokenMatch?.[1] !== undefined) {
+    const token = tokenMatch[1]
+    return TOKEN_LABELS[token] ?? `变量 ${token.slice(2)}`
+  }
+  if (!/^color-mix\(/i.test(value)) return null
+  const mixToken = /var\(\s*(--[\w-]+)\s*\)(?:\s+(\d+(?:\.\d+)?)%)?/i.exec(
+    value,
+  )
+  if (mixToken?.[1] === undefined) return '主题混合色'
+  const token = mixToken[1]
+  const label = TOKEN_LABELS[token] ?? `变量 ${token.slice(2)}`
+  const percent = mixToken[2]
+  return percent === undefined ? label : `${label} · ${percent}%`
 }
 
 /**

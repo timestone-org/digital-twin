@@ -24,7 +24,7 @@ import { flattenPanelFields } from './normalizeElements'
 import { flattenPartFields } from './partFields'
 import { tintedParts } from './partTint'
 import { effectParts } from './partEffect'
-import type { TwinConfig } from './types'
+import type { TwinAnchor, TwinConfig, TwinPanel } from './types'
 
 /** 一个数组绑定行落在哪个实体上。 */
 export interface TwinBindingRow {
@@ -57,13 +57,39 @@ function rowsOf(
   }))
 }
 
+/** 没起名的信息牌回落名：优先关联锚点名，再取前两个字段标签，均为空时退回 id。 */
+export function panelDisplayName(
+  panel: Pick<TwinPanel, 'id' | 'name' | 'anchorId' | 'fields'>,
+  anchors: readonly Pick<TwinAnchor, 'id' | 'name'>[],
+): string {
+  const named = panel.name.trim()
+  if (named !== '') return named
+  const anchorName = anchors
+    .find((anchor) => anchor.id === panel.anchorId)
+    ?.name.trim()
+  if (anchorName !== undefined && anchorName !== '') {
+    return `信息牌 · ${anchorName}`
+  }
+  const fieldNames = panel.fields
+    .map((field) => field.label.trim())
+    .filter((label) => label !== '')
+    .slice(0, 2)
+  if (fieldNames.length > 0) return `信息牌 · ${fieldNames.join('/')}`
+  return panel.id
+}
+
 function panelBindingEntities(
   config: TwinConfig,
 ): readonly { id: string; label: string }[] {
-  const panelNames = namesById(config.panels)
+  const panelNames = new Map<string, string>()
+  for (const panel of config.panels) {
+    if (!panelNames.has(panel.id)) {
+      panelNames.set(panel.id, panelDisplayName(panel, config.anchors))
+    }
+  }
   return flattenPanelFields(config.panels).map((entry) => ({
     id: entry.valueKey,
-    label: `${nameOr(panelNames.get(entry.panelId) ?? '', entry.panelId)} · ${nameOr(entry.field.label, entry.field.key)}`,
+    label: `${panelNames.get(entry.panelId) ?? entry.panelId} · ${nameOr(entry.field.label, entry.field.key)}`,
   }))
 }
 

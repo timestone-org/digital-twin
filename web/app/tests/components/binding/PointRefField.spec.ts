@@ -63,14 +63,29 @@ describe('PointRefField · 点位显示', () => {
     )
   })
 
-  it('查不到这个点位时退回原始身份串', async () => {
+  it('查不到这个点位时隐藏 36 位 UUID 数据源前缀只显示编码，完整身份留在悬停里', async () => {
     vi.mocked(collect.listPoints).mockRejectedValueOnce(new Error('断网'))
     const wrapper = mount(PointRefField, { props: { nodeKey: NODE_KEY } })
     await flushPromises()
 
-    expect(wrapper.get('.dt-point-ref__value').text()).toBe(
-      `${SOURCE_ID}:running`,
-    )
+    const value = wrapper.get('.dt-point-ref__value')
+    expect(value.text()).toBe('running')
+    expect(value.attributes('title')).toBe(NODE_KEY)
+  })
+
+  it('非 UUID 数据源前缀与无冒号身份串保持完整展示', async () => {
+    vi.mocked(collect.listPoints).mockResolvedValueOnce({
+      items: [],
+      page: 1,
+      size: 200,
+      total: 0,
+    })
+    const wrapper = mount(PointRefField, {
+      props: { nodeKey: 'plc1:temp_in' },
+    })
+    await flushPromises()
+
+    expect(wrapper.get('.dt-point-ref__value').text()).toBe('plc1:temp_in')
   })
 
   it('没挑点位时不发请求', async () => {
@@ -93,8 +108,8 @@ describe('PointRefField · 点位显示', () => {
     await wrapper.setProps({ nodeKey: `${SOURCE_ID}:other` })
     await flushPromises()
 
-    expect(wrapper.get('.dt-point-ref__value').text()).toBe(
-      `${SOURCE_ID}:other`,
-    )
+    const value = wrapper.get('.dt-point-ref__value')
+    expect(value.text()).toBe('other')
+    expect(value.attributes('title')).toBe(`${SOURCE_ID}:other`)
   })
 })

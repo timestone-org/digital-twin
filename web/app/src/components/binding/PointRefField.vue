@@ -29,6 +29,9 @@ const emit = defineEmits<{ pick: [] }>()
 const label = usePointLabel(() => props.nodeKey)
 
 const SEPARATOR = ':'
+/** 36 位 UUID 数据源前缀：展示时隐藏，完整 nodeKey 留在 title 悬停里核对。 */
+const UUID_SOURCE_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}:$/i
 
 /**
  * 把 `{source_id}:{point_code}` 拆成前后两截，认得出编码就把它单独摆出来。
@@ -36,10 +39,13 @@ const SEPARATOR = ':'
  */
 const parts = computed(() => {
   const at = props.nodeKey.indexOf(SEPARATOR)
-  if (at < 0) return { source: '', code: props.nodeKey }
+  if (at < 0) return { source: '', code: props.nodeKey, hideSource: false }
+  const source = props.nodeKey.slice(0, at + 1)
+  const code = props.nodeKey.slice(at + 1)
   return {
-    source: props.nodeKey.slice(0, at + 1),
-    code: props.nodeKey.slice(at + 1),
+    source,
+    code,
+    hideSource: code !== '' && UUID_SOURCE_RE.test(source),
   }
 })
 </script>
@@ -57,13 +63,15 @@ const parts = computed(() => {
         · {{ label.source }}
       </span>
     </span>
-    <!-- 名字没查到时退回身份串：省略号吃掉的是 source_id -->
+    <!-- 名字没查到时退回身份串：36 位 UUID 前缀直接省去，完整 nodeKey 留在 title 悬停里 -->
     <span
       v-else-if="nodeKey !== ''"
       class="dt-point-ref__value"
       :title="nodeKey"
     >
-      <span class="dt-point-ref__source">{{ parts.source }}</span>
+      <span v-if="!parts.hideSource" class="dt-point-ref__source">{{
+        parts.source
+      }}</span>
       <span class="dt-point-ref__code">{{ parts.code }}</span>
     </span>
     <span v-else class="dt-point-ref__value dt-point-ref__value--empty">

@@ -4,7 +4,7 @@
  * 映射。判断全在这里、组件只管画，这些规则才测得动。
  */
 import type { TwinConfig, TwinConfigIssue, TwinPart } from '@dt/twin-config'
-import { partChildren } from '@dt/twin-config'
+import { panelDisplayName, partChildren } from '@dt/twin-config'
 
 import {
   TWIN_ENTITY_LABELS,
@@ -200,13 +200,18 @@ const ROW_INPUTS: Readonly<
       visible: null,
     })),
   panels: (config) =>
-    config.panels.map((panel) => ({
-      kind: 'panels',
-      id: panel.id,
-      name: panel.name,
-      meta: `${panel.fields.length} 字段`,
-      visible: panel.visibility.visible,
-    })),
+    config.panels.map((panel) => {
+      const displayName = panelDisplayName(panel, config.anchors)
+      const count = `${panel.fields.length} 字段`
+      const showIdMeta = panel.name.trim() === '' && displayName !== panel.id
+      return {
+        kind: 'panels',
+        id: panel.id,
+        name: displayName,
+        meta: showIdMeta ? `${count} · ${panel.id}` : count,
+        visible: panel.visibility.visible,
+      }
+    }),
   arrows: (config) =>
     config.arrows.map((arrow) => ({
       kind: 'arrows',

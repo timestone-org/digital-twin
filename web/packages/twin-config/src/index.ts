@@ -48,6 +48,7 @@ export type {
   TwinValueRowSlot,
 } from './constants'
 export {
+  panelDisplayName,
   remapBindingRows,
   remapTwinBindings,
   twinBindingRows,
