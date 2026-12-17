@@ -44,6 +44,7 @@ import { useConfigPanel } from './scripts/useConfigPanel'
 import { edgeOf } from './scripts/useCanvasWiring'
 import { useCanvasMenu } from './scripts/useCanvasMenu'
 import { useCanvasPage } from './scripts/useCanvasPage'
+import { READABLE_FIT_ZOOM } from './scripts/useCanvasViewport'
 import { useCanvasSaving } from './scripts/useCanvasSaving'
 import { useCanvasLeaveGuard } from './scripts/useCanvasLeaveGuard'
 import { useResultPanel } from './scripts/useResultPanel'
@@ -62,7 +63,9 @@ watch(
   (canvas) => {
     if (canvas === null) return
     void nextTick(() => {
-      if (canvasRef.value === canvas) canvas.fit()
+      if (canvasRef.value === canvas) {
+        canvas.fit(undefined, { minZoom: READABLE_FIT_ZOOM })
+      }
     })
   },
   { flush: 'post' },

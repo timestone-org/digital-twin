@@ -10,10 +10,18 @@ import { onBeforeUnmount, reactive, readonly, ref } from 'vue'
 /** 缩放上下限。再小看不清端口，再大一屏放不下两个节点。 */
 const MIN_ZOOM = 0.25
 const MAX_ZOOM = 2.5
+/** 首次打开画布的最低可读倍率：节点较多时不缩成蚂蚁字，靠左对齐首个节点。 */
+export const READABLE_FIT_ZOOM = 0.65
 /** 滚轮一格的缩放步长。 */
 const WHEEL_STEP = 0.0015
 /** 适应视图时四周留的空白（画布像素）。 */
 const FIT_PADDING = 48
+
+/** 适应视图的可选约束。 */
+export interface FitOptions {
+  /** 最低缩放倍率下限；低于下限时靠左/靠顶对齐起始节点。 */
+  minZoom?: number
+}
 
 /** 画布上的一个点。 */
 export interface CanvasPoint {
@@ -112,8 +120,8 @@ export function useCanvasViewport(host: Host) {
     )
   const zoomTo = (next: number): void =>
     zoomAround(host, viewport, centerOf(host, size), next)
-  const fit = (rects: readonly CanvasRect[]): void => {
-    Object.assign(viewport, fitViewport(rects, size))
+  const fit = (rects: readonly CanvasRect[], options?: FitOptions): void => {
+    Object.assign(viewport, fitViewport(rects, size, options))
   }
   const focus = (rect: CanvasRect): void => focusRect(viewport, size, rect)
   const observe = (): void => {
@@ -141,21 +149,27 @@ export function useCanvasViewport(host: Host) {
 function fitViewport(
   rects: readonly CanvasRect[],
   size: Readonly<{ width: number; height: number }>,
+  options?: FitOptions,
 ): Viewport {
   if (rects.length === 0 || size.width === 0) {
     return { left: 0, top: 0, zoom: 1 }
   }
   const bounds = boundsOf(rects)
-  const zoom = clamp(
-    Math.min(
-      (size.width - FIT_PADDING * 2) / Math.max(bounds.width, 1),
-      (size.height - FIT_PADDING * 2) / Math.max(bounds.height, 1),
-    ),
+  const rawZoom = Math.min(
+    (size.width - FIT_PADDING * 2) / Math.max(bounds.width, 1),
+    (size.height - FIT_PADDING * 2) / Math.max(bounds.height, 1),
   )
+  const zoom = clamp(Math.max(rawZoom, options?.minZoom ?? MIN_ZOOM))
+  const fitsHorizontally = bounds.width * zoom <= size.width - FIT_PADDING * 2
+  const fitsVertically = bounds.height * zoom <= size.height - FIT_PADDING * 2
   return {
     zoom,
-    left: size.width / 2 - (bounds.left + bounds.width / 2) * zoom,
-    top: size.height / 2 - (bounds.top + bounds.height / 2) * zoom,
+    left: fitsHorizontally
+      ? size.width / 2 - (bounds.left + bounds.width / 2) * zoom
+      : FIT_PADDING - bounds.left * zoom,
+    top: fitsVertically
+      ? size.height / 2 - (bounds.top + bounds.height / 2) * zoom
+      : FIT_PADDING - bounds.top * zoom,
   }
 }
 

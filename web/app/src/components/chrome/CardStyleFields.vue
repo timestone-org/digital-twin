@@ -116,7 +116,11 @@ const groups = computed(() =>
   CARD_FIELD_GROUPS.map((group) => ({
     id: group.id,
     label: group.label,
-    fields: visibleCardFields(group.fields, props.context),
+    fields: visibleCardFields(
+      group.fields,
+      props.context,
+      displayed.value.borderStyle,
+    ),
     reason:
       props.context === undefined
         ? null

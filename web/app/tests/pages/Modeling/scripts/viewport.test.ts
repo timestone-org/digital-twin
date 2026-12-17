@@ -7,7 +7,10 @@ import { mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 import { defineComponent, h, ref } from 'vue'
 
-import { useCanvasViewport } from '@/pages/Modeling/Canvas/scripts/useCanvasViewport'
+import {
+  READABLE_FIT_ZOOM,
+  useCanvasViewport,
+} from '@/pages/Modeling/Canvas/scripts/useCanvasViewport'
 import { useNodeAnchors } from '@/pages/Modeling/Canvas/scripts/useNodeAnchors'
 
 /** 宿主元素在屏幕上的位置固定成原点，让断言只盯换算本身。 */
@@ -15,6 +18,10 @@ function hostAt(left: number, top: number): HTMLElement {
   const element = document.createElement('div')
   element.getBoundingClientRect = () =>
     ({ left, top, width: 800, height: 600 }) as DOMRect
+  Object.defineProperties(element, {
+    clientWidth: { value: 800, configurable: true },
+    clientHeight: { value: 600, configurable: true },
+  })
   return element
 }
 
@@ -71,6 +78,45 @@ describe('视口', () => {
     view.fit([])
 
     expect(view.viewport).toEqual({ left: 0, top: 0, zoom: 1 })
+  })
+
+  it('带可读下限的适应视图：超宽画布不低于下限且靠左对齐，小画布照常居中', () => {
+    const { view } = setupViewport(hostAt(0, 0))
+    view.observe()
+
+    view.fit(
+      [
+        { left: 100, top: 50, width: 240, height: 160 },
+        { left: 2600, top: 80, width: 240, height: 160 },
+      ],
+      { minZoom: READABLE_FIT_ZOOM },
+    )
+
+    expect(view.viewport.zoom).toBe(READABLE_FIT_ZOOM)
+    expect(view.viewport.left).toBeCloseTo(48 - 100 * READABLE_FIT_ZOOM, 6)
+    // 纵向未超出视口，仍保持垂直居中
+    expect(view.viewport.top).toBeCloseTo(
+      300 - (50 + 190 / 2) * READABLE_FIT_ZOOM,
+      6,
+    )
+
+    // 纵向同样超出时靠顶对齐
+    view.fit(
+      [
+        { left: 20, top: 40, width: 200, height: 160 },
+        { left: 20, top: 1500, width: 200, height: 160 },
+      ],
+      { minZoom: READABLE_FIT_ZOOM },
+    )
+    expect(view.viewport.zoom).toBe(READABLE_FIT_ZOOM)
+    expect(view.viewport.top).toBeCloseTo(48 - 40 * READABLE_FIT_ZOOM, 6)
+
+    // 不设 minZoom 时全图缩放到完整可见并居中
+    view.fit([
+      { left: 100, top: 50, width: 240, height: 160 },
+      { left: 2600, top: 80, width: 240, height: 160 },
+    ])
+    expect(view.viewport.zoom).toBeLessThan(READABLE_FIT_ZOOM)
   })
 })
 

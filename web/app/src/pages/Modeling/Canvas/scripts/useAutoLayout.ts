@@ -5,13 +5,13 @@ import { describeError } from '@/composables/useAsyncList'
 import { layoutGraph } from './autoLayout'
 import type { useModelingGraph } from './useModelingGraph'
 import type { NodeRect } from './nodeLayout'
-import type { CanvasPoint } from './useCanvasViewport'
+import type { CanvasPoint, FitOptions } from './useCanvasViewport'
 
 /** 画布组件暴露出来的那几件事，动作要靠它拿实测几何。 */
 export type LayoutSizes = ReadonlyMap<string, { width: number; height: number }>
 
 export interface CanvasHandle {
-  fit: (sizes?: LayoutSizes) => void
+  fit: (sizes?: LayoutSizes, options?: FitOptions) => void
   focusNode?: (id: string) => void
   rects: () => NodeRect[]
   sizes: () => LayoutSizes

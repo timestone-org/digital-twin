@@ -12,6 +12,7 @@ import {
 import * as dataset from '@/api/dataset'
 import MetricPanel from '@/pages/Reports/Editor/components/MetricPanel.vue'
 import PageDialog from '@/pages/Reports/Editor/components/PageDialog.vue'
+import CreateTemplateDialog from '@/pages/Reports/Templates/components/CreateTemplateDialog.vue'
 
 afterEach(() => vi.restoreAllMocks())
 async function openMetricForm(wrapper: VueWrapper): Promise<void> {
@@ -660,5 +661,21 @@ it('指标表单支持采集数据源及台账取数窗口与锚点校验', asyn
       anchor: 'latest',
     }),
   ])
+  wrapper.unmount()
+})
+
+it('新建报告模板弹窗提供取消按钮并关闭弹窗', async () => {
+  const wrapper = mount(CreateTemplateDialog, {
+    props: { modelValue: true },
+    global: { stubs: { teleport: true } },
+  })
+  const cancel = wrapper
+    .findAllComponents(DtButton)
+    .find((button) => button.text() === '取消')
+  expect(cancel?.exists()).toBe(true)
+  expect(cancel?.props('variant')).toBe('ghost')
+  expect(cancel?.props('intent')).toBe('neutral')
+  await cancel?.trigger('click')
+  expect(wrapper.emitted('update:modelValue')).toContainEqual([false])
   wrapper.unmount()
 })

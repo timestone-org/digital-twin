@@ -496,18 +496,35 @@ export const BARE_HIDDEN_KEYS: ReadonlySet<string> = new Set([
   'hoverGlow',
 ])
 
+/** 选「无边框」后不生效的描边子项。 */
+const BORDER_DETAIL_KEYS: ReadonlySet<keyof CardChrome> = new Set([
+  'border',
+  'borderHover',
+  'cornerColor',
+  'borderPulse',
+  'borderPulseDuration',
+  'borderSide',
+])
+
 /**
  * 过滤出当前模块面板上可见的字段：清单声明不消费的键与裸渲染壳的框类键**隐藏**
  * （结构性不支持）；被开关关掉的键归 `cardGroupDisabledReason`（禁用 + 说明）。
+ * 选择「无边框」时同步隐藏仅对描边生效的子项，减少无意义噪音。
  * @param fields 一组字段声明
  * @param context 模块级适配输入；undefined = 大屏级面板，不过滤
+ * @param effectiveBorderStyle 当前生效的边框样式
  */
 export function visibleCardFields(
   fields: readonly CardField[],
   context: CardFieldContext | undefined,
+  effectiveBorderStyle?: CardChrome['borderStyle'],
 ): readonly CardField[] {
-  if (context === undefined) return fields
+  const borderStyle = effectiveBorderStyle ?? context?.effective.borderStyle
+  const hideBorderDetails = borderStyle === 'none'
+  if (context === undefined && !hideBorderDetails) return fields
   return fields.filter((field) => {
+    if (hideBorderDetails && BORDER_DETAIL_KEYS.has(field.key)) return false
+    if (context === undefined) return true
     if (context.unsupportedKeys.has(field.key)) return false
     if (
       context.effective.borderStyle === 'glass' &&

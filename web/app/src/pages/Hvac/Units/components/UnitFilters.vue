@@ -4,6 +4,7 @@
  * ⚠ 房间选择器在没选车间时禁用而不是列出全场房间：全场同名房间是常态
  * （两个车间各有一间「配电房」），只给房间名根本分不出是哪一间。
  */
+import { computed } from 'vue'
 import type { DtSelectOption } from '@dt/contracts'
 import { DtIcon, DtInput, DtSelect } from '@dt/ui'
 
@@ -20,6 +21,23 @@ const emit = defineEmits<{
   'update:workshopId': [value: string]
   'update:roomId': [value: string]
 }>()
+
+const workshopDisplayOptions = computed<DtSelectOption[]>(() =>
+  props.workshopOptions.map((option) =>
+    option.value === '' ? { ...option, label: '全部车间' } : option,
+  ),
+)
+
+const roomDisplayOptions = computed<DtSelectOption[]>(() =>
+  props.roomOptions.map((option) =>
+    option.value === ''
+      ? {
+          ...option,
+          label: props.workshopId === '' ? '房间（先选车间）' : '全部房间',
+        }
+      : option,
+  ),
+)
 </script>
 
 <template>
@@ -41,17 +59,17 @@ const emit = defineEmits<{
         :model-value="props.workshopId"
         size="sm"
         aria-label="按车间筛选"
-        :options="props.workshopOptions"
+        :options="workshopDisplayOptions"
         @update:model-value="emit('update:workshopId', $event)"
       />
     </div>
-    <div class="w-40">
+    <div class="w-44">
       <DtSelect
         :model-value="props.roomId"
         size="sm"
         aria-label="按房间筛选"
         :disabled="props.workshopId === ''"
-        :options="props.roomOptions"
+        :options="roomDisplayOptions"
         @update:model-value="emit('update:roomId', $event)"
       />
     </div>
