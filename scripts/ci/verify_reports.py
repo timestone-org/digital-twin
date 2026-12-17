@@ -45,12 +45,8 @@ def verify_backend(
     partitions: dict[str, list[list[str]]] = defaultdict(list)
     timings: dict[str, dict[str, float]] = defaultdict(dict)
     shards = backend_plan(profile, suites, jobs)
-    if suites and len(shards) == 1 and shards[0].suite == "rest":
-        _normalize_rest_download(
-            reports,
-            backend_folder(attempt, shards[0]),
-            set(shards[0].suites.split()),
-        )
+    if len(shards) == 1:
+        _normalize_single_download(reports, shards[0], attempt)
     verify_folders(
         reports, {backend_folder(attempt, shard) for shard in shards}
     )
@@ -98,16 +94,26 @@ def backend_folder(attempt: str, shard: Shard) -> str:
     return f"backend-{attempt}-{shard.suite}-{shard.index}"
 
 
-def _normalize_rest_download(
-    reports: Path, folder_name: str, suites: set[str]
+def _expected_shard_files(shard: Shard) -> set[str]:
+    """单个后端分片制品内预期存在的全部文件名。Args: shard。"""
+    if shard.suite == "rest":
+        return _expected_rest_reports(set(shard.suites.split()))
+    return {"coverage.data", "manifest.json", "junit.xml"}
+
+
+def _normalize_single_download(
+    reports: Path, shard: Shard, attempt: str
 ) -> None:
-    """统一单个 rest 制品的解压目录。Args: reports, folder_name, suites。"""
-    folder = reports / folder_name
+    """统一单个后端制品的解压目录（rest 与单分片 platform/opcua 均适用）。
+
+    Args: reports, shard, attempt。
+    """
+    folder = reports / backend_folder(attempt, shard)
     if folder.is_dir():
         return
-    # download-artifact 仅匹配一个制品时可能把 XML 直接解压到根目录。
+    # download-artifact 仅匹配一个制品时可能把文件直接解压到根目录。
     entries = list(reports.iterdir())
-    expected = _expected_rest_reports(suites)
+    expected = _expected_shard_files(shard)
     if {entry.name for entry in entries} != expected or any(
         not entry.is_file() or not entry.stat().st_size for entry in entries
     ):
@@ -173,10 +179,15 @@ if __name__ == "__main__":
         planned_jobs = (
             set(cast("list[str]", json.loads(raw_jobs))) if raw_jobs else None
         )
+        profile = (
+            "local"
+            if os.environ.get("ACT") and os.environ.get("CI_LOCAL_TEST") == "1"
+            else source
+        )
         timings = verify_backend(
             Path(reports_path),
             attempt,
-            source,
+            profile,
             set(os.environ["CI_SUITES"].split()),
             planned_jobs,
         )

@@ -34,8 +34,11 @@ if [[ -n ${CI_PAGES:-} ]]; then
     path="app/$area/pages/$page"
     if [[ -d $path ]]; then directories+=("$path"); fi
   done
-  # Profile 等页面的用例在 pages/ 根目录。
-  if [[ $area == tests ]]; then directories+=('app/tests/pages/*.ts'); fi
+  # Profile 等页面的用例在 pages/ 根目录；混改页面与 e2e 时同步检查 e2e。
+  if [[ $area == tests ]]; then
+    directories+=('app/tests/pages/*.ts')
+    if [[ -d e2e ]]; then directories+=(e2e); fi
+  fi
   exec pnpm exec eslint ${concurrency_args[@]+"${concurrency_args[@]}"} --max-warnings=0 -- "${directories[@]}"
 fi
 

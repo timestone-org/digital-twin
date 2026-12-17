@@ -311,3 +311,21 @@ def test_web_e2e_change_runs_static_and_lint_without_unit_or_audit() -> None:
     assert scope.jobs() == {"web-static", "web-lint"}
     assert not scope.pages
     assert not scope.suites
+
+
+def test_baseline_mode_prints_merge_base(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(ci_scope, "ROOT", tmp_path)
+    git = ci_scope.git
+    git("init", "-q")
+    git("config", "user.name", "CI")
+    git("config", "user.email", "ci@example.invalid")
+    git("commit", "-qm", "base", "--allow-empty")
+    base = git("rev-parse", "HEAD").strip()
+    git("update-ref", "refs/remotes/origin/main", base)
+    monkeypatch.setattr(ci_scope.sys, "argv", ["ci_scope.py", "baseline"])
+    ci_scope.main()
+    assert capsys.readouterr().out.strip() == base

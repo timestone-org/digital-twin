@@ -333,6 +333,9 @@ def main() -> None:
         selected: list[str] = json.loads(os.environ["EXPECTED"])
         verify_jobs(set(selected), {k: v["result"] for k, v in needs.items()})
         return
+    if mode == "baseline":
+        sys.stdout.write(f"{baseline()}\n")
+        return
     base = baseline()
     paths = None if "--full" in sys.argv else changes(base, is_local=True)
     scope = plan(paths)

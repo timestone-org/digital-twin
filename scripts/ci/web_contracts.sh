@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# 本地快闸执行前端契约与跨端线形测试，并校验零跳过。
+set -euo pipefail
+
+root=$(cd "$(dirname "$0")/../.." && pwd)
+report_dir=$(mktemp -d)
+cleanup() {
+  rm -rf "$report_dir"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+(
+  cd "$root/web"
+  pnpm exec vitest run \
+    app/tests/contract/ \
+    .contract.spec.ts \
+    modelFamilies.test.ts \
+    modbusAddress.test.ts \
+    aiSurfaceModules.test.ts \
+    --reporter=dot \
+    --reporter=junit \
+    --outputFile.junit="$report_dir/junit.xml" \
+    2>&1 | tee "$report_dir/vitest.log"
+)
+
+cd "$root"
+uv run --project server python scripts/gates/check_pytest_run.py \
+  "$report_dir/junit.xml" "$report_dir/vitest.log"

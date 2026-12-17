@@ -61,37 +61,42 @@ act_push() {
 checks=(
   lint:app-src
   check_service_deps
-  lint:app-tests
-  pyright
-  check_openapi_sync
-  check_generated_types
-  typecheck
   lint:packages
-  lint:config
-  lint:e2e
+  pyright
+  typecheck
   prettier
-  check_ci_hygiene
-  check_structure_python
-  check_structure_web
-  check_web_styles
-  check_web_deps
+  lint:app-tests
+  web-build
+  web-contracts
+  pip-audit
+  lint:config
+  check_openapi_sync
   check_python_style
-  check_python_runtime
   check_python_naming
-  check_ts_style
   check_comments
+  check_tests
+  check_structure_python
+  check_python_runtime
   check_logging
   check_config_secrets
+  check_secrets
+  check_generated_types
+  lint:e2e
+  black
+  pyright-scripts
+  check_ts_style
+  check_licenses
+  check_structure_web
+  check_web_deps
+  check_ci_hygiene
   check_migrations
+  pnpm-audit
+  check_web_styles
   check_docker_workspace
   check_api_contract
   check_wire_shapes
-  check_tests
-  check_licenses
   check_logic_version
-  black
   ruff
-  pyright-scripts
 )
 
 # 用两次累计 CPU 时间之差估算空闲核数，避免一分钟负载受上一轮 CI 影响。
@@ -131,6 +136,23 @@ auto_plan() {
   echo "$((budget - workers + 1)) $workers"
 }
 
+run_pip_audit() {
+  local requirements
+  requirements=$(mktemp)
+  trap 'rm -f "$requirements"' EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  uv export --project server --no-dev --no-emit-workspace \
+    --format requirements.txt > "$requirements"
+  uv run --project server --with pip-audit==2.9.0 \
+    pip-audit --strict --requirement "$requirements"
+}
+
+run_web_build() {
+  (cd web && pnpm build:bundle)
+  uv run --project server python scripts/gates/check_bundle_budget.py
+}
+
 run_check() {
   local python=(uv run --project server python)
   if [[ -n ${CI_PAGES:-} ]]; then
@@ -141,6 +163,10 @@ run_check() {
   fi
   case "$1" in
     check_*) exec "${python[@]}" "scripts/gates/$1.py" ;;
+    web-contracts) exec bash scripts/ci/web_contracts.sh ;;
+    web-build) run_web_build ;;
+    pip-audit) run_pip_audit ;;
+    pnpm-audit) cd web && exec pnpm audit --audit-level=high ;;
     lint:app-src)
       cd web
       if (( $2 > 1 )); then exec pnpm "$1" --concurrency "$2"; fi
@@ -233,6 +259,10 @@ load_scope() {
     esac
   done <<< "$output"
   : "${planned:?无法读取选测计划}"
+  if [[ -z ${BASELINE:-} ]]; then
+    BASELINE=$(python3 scripts/gates/ci_scope.py baseline)
+    export BASELINE
+  fi
 }
 
 select_checks() {
@@ -240,15 +270,27 @@ select_checks() {
   local -a selected=()
   for name in "${checks[@]}"; do
     case "$name" in
-      lint:config|lint:packages|lint:e2e)
+      lint:config|lint:packages)
         if [[ -n $CI_PAGES ]]; then continue; fi
         job=web-lint
         ;;
       lint:*) job=web-lint ;;
-      prettier|typecheck|check_generated_types|check_structure_web|check_web_*|check_ts_style) job=web-static ;;
+      web-contracts)
+        if [[ ${CI_WIRE:-} == true || $planned == *web-static* || $planned == *web-lint* || $planned == *web-focused* || $planned == *web-test* || $planned == *contracts* ]]; then
+          selected+=("$name")
+        fi
+        continue
+        ;;
+      prettier|typecheck|web-build|check_generated_types) job=web-static ;;
       check_openapi_sync) job=contracts ;;
-      check_licenses) job=supply-chain ;;
-      check_ci_hygiene|check_tests|check_comments|check_wire_shapes|check_logic_version) job='' ;;
+      check_licenses|pip-audit|pnpm-audit) job=supply-chain ;;
+      check_secrets|check_ci_hygiene|check_logic_version|\
+      check_structure_*|check_web_*|check_ts_style|\
+      check_python_*|check_comments|check_logging|\
+      check_config_secrets|check_migrations|check_docker_workspace|\
+      check_api_contract|check_wire_shapes|check_tests)
+        job=''
+        ;;
       *) job=server-static ;;
     esac
     if [[ $planned == *"$job"* ]]; then selected+=("$name"); fi
@@ -267,10 +309,13 @@ case "${1:-}" in
     run_fast "$@"
     ;;
   --test)
+    shift
+    if [[ ${1:-} == --full ]]; then force=--full; shift; fi
     load_scope
-    if [[ $planned == *web-focused* ]]; then bash scripts/ci/web_focused.sh; fi
-    if [[ $planned == *web-test* ]]; then (cd web && pnpm test); fi
-    if [[ $planned == *server-test* ]]; then act_push --env CI_LOCAL_TEST=1 -j server-test; fi
+    if [[ $planned == *web-focused* ]]; then bash scripts/ci/web_focused.sh --ci; fi
+    if [[ $planned == *web-test* ]]; then bash scripts/ci/web_test_local.sh; fi
+    if [[ $planned == *server-test* ]]; then act_push --env CI_LOCAL_TEST=1 -j server-coverage; fi
+    if [[ $planned == *contracts* ]]; then act_push -j contracts; fi
     ;;
   --affected) act_push ;;
   --all)
@@ -281,8 +326,8 @@ case "${1:-}" in
   '')
     load_scope
     # act 的 -j 只能传一个作业名。
-    for job in hygiene structure server-static web-static web-lint; do
-      if [[ $job != hygiene && $job != structure && $planned != *"$job"* ]]; then continue; fi
+    for job in secrets hygiene structure server-static web-static web-lint; do
+      if [[ $job != secrets && $job != hygiene && $job != structure && $planned != *"$job"* ]]; then continue; fi
       echo "── act: ${job} ──"
       act_push -j "${job}"
     done
