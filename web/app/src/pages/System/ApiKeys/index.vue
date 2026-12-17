@@ -148,7 +148,7 @@ onMounted(() => void list.reload())
           />
         </template>
 
-        <template #summary>共 {{ list.total.value }} 枚密钥</template>
+        <template #summary>共 {{ list.total.value }} 条密钥</template>
 
         <template #cell-name="{ row }">
           <p class="m-0 truncate text-text-primary" :title="row.name">
@@ -185,7 +185,7 @@ onMounted(() => void list.reload())
             <DtIconButton
               v-if="row.revoked_at === null"
               intent="danger"
-              icon="lock"
+              icon="ban"
               label="吊销"
               @click="revoke(row)"
             />

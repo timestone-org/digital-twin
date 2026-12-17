@@ -25,7 +25,7 @@ const emit = defineEmits<{ select: [ids: string[]] }>()
 
 const COLUMNS: readonly DtDataColumn[] = [
   { key: 'name', label: '工作流', card: 'title' },
-  { key: 'code', label: '编码', width: '10.5rem', card: 'meta' },
+  { key: 'code', label: '编码', width: '13.5rem', card: 'meta' },
   { key: 'node_count', label: '算子', width: '4rem', align: 'right' },
   { key: 'sources', label: '数据来源', width: '8rem' },
   { key: 'updated_at', label: '更新时间', width: '10.5rem' },
@@ -62,9 +62,7 @@ const COLUMNS: readonly DtDataColumn[] = [
     @update:selected-ids="emit('select', $event)"
   >
     <template #toolbar><slot name="toolbar" /></template>
-    <template #summary>
-      共 {{ list.total.value }} 条工作流 · 本页 {{ list.items.value.length }} 条
-    </template>
+    <template #summary>共 {{ list.total.value }} 条工作流</template>
     <template #card="{ row }">
       <PipelineCard :row="row">
         <template #actions><slot name="actions" :row="row" /></template>

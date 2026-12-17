@@ -132,6 +132,26 @@ describe('模型库', () => {
     expect(bind?.attributes('disabled')).toBeDefined()
   })
 
+  async function pickMoreAction(
+    wrapper: ReturnType<typeof open>,
+    label: string,
+    rowIndex = 0,
+  ): Promise<void> {
+    const trigger = wrapper.findAll('button[aria-label="模型更多操作"]')[
+      rowIndex
+    ]
+    if (!trigger)
+      throw new Error(`找不到第 ${rowIndex} 行的「模型更多操作」按钮`)
+    await trigger.trigger('click')
+    await flushPromises()
+    const item = [
+      ...document.querySelectorAll<HTMLElement>('[role="menuitem"]'),
+    ].find((node) => node.textContent?.trim() === label)
+    if (!item) throw new Error(`找不到菜单项：${label}`)
+    item.click()
+    await flushPromises()
+  }
+
   it('发布权限允许改名并保存名称和说明', async () => {
     stub([version()], [])
     vi.spyOn(modeling, 'updateModelingVersion').mockResolvedValue({
@@ -151,11 +171,7 @@ describe('模型库', () => {
     signIn([PERMISSION_CODES.modelingView, PERMISSION_CODES.modelingPublish])
     const wrapper = open()
     await flushPromises()
-    await wrapper
-      .findAll('button')
-      .find((button) => button.attributes('aria-label') === '改名')
-      ?.trigger('click')
-    await flushPromises()
+    await pickMoreAction(wrapper, '改名')
     await wrapper
       .get('input[aria-label="模型名称"]')
       .setValue('设备能效评估模型')
@@ -176,11 +192,9 @@ describe('模型库', () => {
     signIn([PERMISSION_CODES.modelingView])
     const wrapper = open()
     await flushPromises()
-    expect(
-      wrapper
-        .findAll('button')
-        .some((button) => button.attributes('aria-label') === '改名'),
-    ).toBe(false)
+    expect(wrapper.find('button[aria-label="模型更多操作"]').exists()).toBe(
+      false,
+    )
   })
 
   it('快速切换改名对象时迟到的详情不会覆盖当前对象', async () => {
@@ -204,12 +218,8 @@ describe('模型库', () => {
     signIn([PERMISSION_CODES.modelingView, PERMISSION_CODES.modelingPublish])
     const wrapper = open()
     await flushPromises()
-    const buttons = wrapper
-      .findAll('button')
-      .filter((button) => button.attributes('aria-label') === '改名')
-    await buttons[0]?.trigger('click')
-    await buttons[1]?.trigger('click')
-    await flushPromises()
+    await pickMoreAction(wrapper, '改名', 0)
+    await pickMoreAction(wrapper, '改名', 1)
     finishFirst({
       ...first,
       signature: {},
@@ -238,11 +248,7 @@ describe('模型库', () => {
     signIn([PERMISSION_CODES.modelingView, PERMISSION_CODES.modelingPublish])
     const wrapper = open()
     await flushPromises()
-    await wrapper
-      .findAll('button')
-      .find((button) => button.attributes('aria-label') === '改名')
-      ?.trigger('click')
-    await flushPromises()
+    await pickMoreAction(wrapper, '改名')
     await wrapper.get('input[aria-label="模型名称"]').setValue('')
     expect(
       wrapper
@@ -256,16 +262,15 @@ describe('模型库', () => {
       ?.trigger('click')
     expect(update).not.toHaveBeenCalled()
   })
-  it('两块列表分别显示分页器，空绑定列表也保留分页区', async () => {
+  it('有数据的列表显示分页器，空绑定列表自动隐藏空分页区', async () => {
     stub([version()], [])
     signIn([PERMISSION_CODES.modelingView])
     const wrapper = open()
     await flushPromises()
 
     const pagers = wrapper.findAll('nav[aria-label="分页"]')
-    expect(pagers).toHaveLength(2)
+    expect(pagers).toHaveLength(1)
     expect(pagers[0]?.text()).toContain('共 1 条')
-    expect(pagers[1]?.text()).toContain('共 0 条')
   })
 
   it.each([

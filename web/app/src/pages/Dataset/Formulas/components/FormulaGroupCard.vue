@@ -15,14 +15,14 @@ import FormulaRowActions from './FormulaRowActions.vue'
 
 const COLUMNS: readonly DtDataColumn[] = [
   { key: 'name', label: '名称', width: '12rem', card: 'title' },
-  { key: 'signature', label: '调用写法', width: '12rem', card: 'meta' },
+  { key: 'signature', label: '调用写法', width: '14.5rem', card: 'meta' },
   { key: 'expression', label: '公式体' },
-  { key: 'status', label: '状态', width: '8rem' },
+  { key: 'status', label: '状态', width: '6rem' },
   {
     key: 'actions',
     label: '操作',
     align: 'right',
-    width: '10rem',
+    width: '9.5rem',
     card: 'actions',
   },
 ]

@@ -8,11 +8,18 @@
 import type {
   DtDataColumn,
   DtDataViewMode,
+  DtMenuItem,
   ModelingVersionSummary,
 } from '@dt/contracts'
 import { PERMISSION_CODES } from '@dt/contracts'
 import type { DtDataViewSelection, DtPaginationState } from '@dt/ui'
-import { DtButton, DtDataView, DtIconButton, DtTag } from '@dt/ui'
+import {
+  DtButton,
+  DtDataView,
+  DtDropdownMenu,
+  DtIconButton,
+  DtTag,
+} from '@dt/ui'
 
 import PermGuard from '@/components/PermGuard.vue'
 import { formatDateTime } from '@/utils/datetime'
@@ -37,7 +44,7 @@ const COLUMNS: readonly DtDataColumn[] = [
     key: 'actions',
     label: '操作',
     align: 'right',
-    width: '22rem',
+    width: '15rem',
     card: 'actions',
   },
 ]
@@ -58,7 +65,7 @@ const props = defineProps<{
 
 const view = defineModel<DtDataViewMode>('view', { required: true })
 
-defineEmits<{
+const emit = defineEmits<{
   'update:page': [page: number]
   'update:size': [size: number]
   'update:selectedIds': [ids: string[]]
@@ -71,6 +78,20 @@ defineEmits<{
   remove: [row: ModelingVersionSummary]
   deploy: [row: ModelingVersionSummary]
 }>()
+
+const MORE_ITEMS: readonly DtMenuItem[] = [
+  { value: 'rename', label: '改名', icon: 'pencil' },
+  { value: 'move', label: '移动到文件夹', icon: 'folder' },
+  { value: 'retire', label: '下线', icon: 'power-off' },
+  { value: 'remove', label: '删除', icon: 'trash', danger: true },
+]
+
+function onMoreAction(row: ModelingVersionSummary, item: DtMenuItem): void {
+  if (item.value === 'rename') emit('rename', row)
+  else if (item.value === 'move') emit('move', row)
+  else if (item.value === 'retire') emit('retire', row)
+  else if (item.value === 'remove') emit('remove', row)
+}
 </script>
 
 <template>
@@ -85,7 +106,7 @@ defineEmits<{
     :selection="props.selection"
     :layout="{
       fixedLayout: true,
-      minWidth: '86rem',
+      minWidth: '79rem',
       cardColumns: 3,
       cardMinWidth: '30rem',
     }"
@@ -95,9 +116,7 @@ defineEmits<{
     @retry="$emit('retry')"
   >
     <template #toolbar><slot name="toolbar" /></template>
-    <template #summary>
-      共 {{ props.pagination.total }} 个版本 · 本页 {{ props.rows.length }} 个
-    </template>
+    <template #summary>共 {{ props.pagination.total }} 条模型</template>
     <template #cell-name="{ row }">
       <span class="block truncate" :title="row.name">{{ row.name }}</span>
     </template>
@@ -164,34 +183,12 @@ defineEmits<{
           @click="$emit('detail', row)"
         />
         <PermGuard :codes="[PERMISSION_CODES.modelingPublish]">
-          <DtIconButton
-            icon="pencil"
-            intent="primary"
-            label="改名"
-            tooltip="修改模型名称和说明"
+          <DtDropdownMenu
+            :items="MORE_ITEMS"
+            label="模型更多操作"
+            size="sm"
             :disabled="props.actionsDisabled"
-            @click="$emit('rename', row)"
-          />
-          <DtIconButton
-            icon="folder"
-            intent="primary"
-            label="移动到文件夹"
-            :disabled="props.actionsDisabled"
-            @click="$emit('move', row)"
-          />
-          <DtIconButton
-            icon="power-off"
-            intent="primary"
-            label="下线"
-            :disabled="props.actionsDisabled"
-            @click="$emit('retire', row)"
-          />
-          <DtIconButton
-            icon="trash"
-            label="删除"
-            intent="danger"
-            :disabled="props.actionsDisabled"
-            @click="$emit('remove', row)"
+            @select="onMoreAction(row, $event)"
           />
         </PermGuard>
       </div>
