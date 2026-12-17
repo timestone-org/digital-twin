@@ -6,13 +6,32 @@
  * 只是不给上下移的按钮。整格藏掉会让人以为列是随机排的。
  * ⚠ 行内不开 `explain`：每行挂一句「只读」是纯噪音，页面顶上那一句已经说清了。
  */
+import { computed, ref } from 'vue'
 import FormulaDisplay from '@/features/dataset-formula/FormulaDisplay.vue'
-import type { DatasetColumn, DtDataColumn } from '@dt/contracts'
-import { PERMISSION_CODES } from '@dt/contracts'
-import { DtButton, DtDataView, DtIconButton, DtTag } from '@dt/ui'
+import type {
+  DatasetColumn,
+  DatasetColumnSource,
+  DtDataColumn,
+  DtSelectOption,
+} from '@dt/contracts'
+import { DATASET_COLUMN_SOURCES, PERMISSION_CODES } from '@dt/contracts'
+import {
+  DtButton,
+  DtDataView,
+  DtIcon,
+  DtIconButton,
+  DtInput,
+  DtSelect,
+  DtTag,
+} from '@dt/ui'
 
 import PermGuard from '@/components/PermGuard.vue'
-import { sourceDetail, sourceMeta, typeLabel } from '../scripts/columnView'
+import {
+  SOURCE_OPTIONS,
+  sourceDetail,
+  sourceMeta,
+  typeLabel,
+} from '../scripts/columnView'
 
 const COLUMNS: readonly DtDataColumn[] = [
   { key: 'order', label: '顺序', width: '6.5rem' },
@@ -29,9 +48,19 @@ const COLUMNS: readonly DtDataColumn[] = [
   },
 ]
 
+const SOURCE_FILTER_OPTIONS: readonly DtSelectOption[] = [
+  { value: '', label: '全部来源' },
+  ...SOURCE_OPTIONS,
+]
+
 const EMPTY = {
   title: '当前台账暂无数据列',
   hint: '点击「新增列」，配置人工录入、点位汇总或公式计算列。',
+}
+
+const FILTER_EMPTY = {
+  title: '没有匹配的数据列',
+  hint: '请调整关键词或来源筛选条件。',
 }
 
 const props = defineProps<{
@@ -45,6 +74,49 @@ const emit = defineEmits<{
   remove: [column: DatasetColumn]
   move: [column: DatasetColumn, delta: -1 | 1]
 }>()
+
+const keyword = ref('')
+const sourceFilter = ref<DatasetColumnSource | ''>('')
+
+const isFiltered = computed(
+  () => keyword.value.trim() !== '' || sourceFilter.value !== '',
+)
+
+/** 每列在完整配置中的 1 起顺序：筛选后仍显示真实序号，避免误判列序。 */
+const orderIndexById = computed(() => {
+  const map = new Map<string, number>()
+  props.columns.forEach((column, idx) => {
+    map.set(column.id, idx + 1)
+  })
+  return map
+})
+
+const filteredColumns = computed(() => {
+  const q = keyword.value.trim().toLowerCase()
+  const source = sourceFilter.value
+  if (q === '' && source === '') return props.columns
+  return props.columns.filter((column) => {
+    if (source !== '' && column.source !== source) return false
+    if (q === '') return true
+    const detail = sourceDetail(column)
+    return (
+      column.name.toLowerCase().includes(q) ||
+      column.key.toLowerCase().includes(q) ||
+      detail.text.toLowerCase().includes(q) ||
+      (column.unit?.toLowerCase().includes(q) ?? false)
+    )
+  })
+})
+
+function setSourceFilter(value: string): void {
+  sourceFilter.value =
+    DATASET_COLUMN_SOURCES.find((item) => item === value) ?? ''
+}
+
+function resetFilters(): void {
+  keyword.value = ''
+  sourceFilter.value = ''
+}
 </script>
 
 <template>
@@ -54,16 +126,58 @@ const emit = defineEmits<{
     view="table"
     class="min-h-0 flex-1"
     :columns="COLUMNS"
-    :rows="props.columns"
-    :empty="EMPTY"
+    :rows="filteredColumns"
+    :empty="isFiltered ? FILTER_EMPTY : EMPTY"
     :layout="{ minWidth: '62rem', toggle: false, fixedLayout: true }"
   >
-    <template #summary>共 {{ props.columns.length }} 列</template>
+    <template v-if="props.columns.length > 0" #toolbar>
+      <div class="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+        <DtInput
+          v-model="keyword"
+          class="w-64 max-w-full min-w-0"
+          size="sm"
+          type="search"
+          aria-label="筛选数据列"
+          placeholder="筛选列名称、标识或来源…"
+          data-test="column-search"
+        >
+          <template #leading><DtIcon name="search" :size="14" /></template>
+        </DtInput>
+        <DtSelect
+          :model-value="sourceFilter"
+          size="sm"
+          aria-label="按来源筛选列"
+          :options="SOURCE_FILTER_OPTIONS"
+          data-test="column-source-filter"
+          @update:model-value="setSourceFilter"
+        />
+        <DtButton
+          v-if="isFiltered"
+          size="sm"
+          variant="ghost"
+          intent="neutral"
+          data-test="column-filter-reset"
+          @click="resetFilters"
+        >
+          清空筛选
+        </DtButton>
+      </div>
+    </template>
+
+    <template #summary>
+      <template v-if="isFiltered">
+        匹配 {{ filteredColumns.length }} / {{ props.columns.length }} 列
+      </template>
+      <template v-else>共 {{ props.columns.length }} 列</template>
+    </template>
 
     <template #cell-order="{ row, index }">
-      <div class="flex items-center gap-1">
-        <span class="w-4 shrink-0 text-xs text-text-secondary">
-          {{ index + 1 }}
+      <div
+        class="flex items-center gap-1"
+        :title="isFiltered ? '请先清空筛选再调整列顺序' : undefined"
+      >
+        <span class="w-5 shrink-0 text-xs text-text-secondary">
+          {{ orderIndexById.get(row.id) ?? index + 1 }}
         </span>
         <PermGuard :codes="[PERMISSION_CODES.datasetManage]">
           <DtButton
@@ -72,7 +186,7 @@ const emit = defineEmits<{
             size="xs"
             icon="arrow-up"
             aria-label="上移"
-            :disabled="index === 0 || props.busy"
+            :disabled="isFiltered || index === 0 || props.busy"
             @click="emit('move', row, -1)"
           />
           <DtButton
@@ -81,7 +195,9 @@ const emit = defineEmits<{
             size="xs"
             icon="arrow-down"
             aria-label="下移"
-            :disabled="index === props.columns.length - 1 || props.busy"
+            :disabled="
+              isFiltered || index === props.columns.length - 1 || props.busy
+            "
             @click="emit('move', row, 1)"
           />
         </PermGuard>

@@ -40,8 +40,16 @@ export interface RecordsView {
   isStale: Ref<boolean>
   /** 当前这一页的最早与最晚数据时间。批量撤销的默认范围取它。 */
   range: ComputedRef<RecordRange>
+  /** 已生效的时间筛选下界（UTC RFC3339 或空串）。 */
+  since: Ref<string>
+  /** 已生效的时间筛选上界（UTC RFC3339 或空串）。 */
+  until: Ref<string>
   /** 回到第一页并清空游标栈。换台账走这条。 */
   reload: () => Promise<void>
+  /** 按时间范围重新加载第一页。 */
+  applyRange: (since: string, until: string) => Promise<void>
+  /** 清空时间范围并重新加载第一页。 */
+  clearRange: () => Promise<void>
   /** 原地重取当前页。写完走这条，别把人甩回第一页。 */
   refresh: () => Promise<void>
   refreshInBackground: () => Promise<void>
@@ -57,6 +65,8 @@ export interface RecordsView {
 export function useRecords(tableId: () => string): RecordsView {
   const isStale = ref(false)
   const size = ref(RECORD_PAGE_SIZE)
+  const since = ref('')
+  const until = ref('')
   const pages = useCursorPages(
     (after, signal) =>
       dataset.listDatasetRecords(
@@ -64,6 +74,8 @@ export function useRecords(tableId: () => string): RecordsView {
         {
           limit: size.value,
           ...(after === null ? {} : { after }),
+          ...(since.value === '' ? {} : { since: since.value }),
+          ...(until.value === '' ? {} : { until: until.value }),
         },
         signal,
       ),
@@ -81,11 +93,25 @@ export function useRecords(tableId: () => string): RecordsView {
     size,
     hasNext: pages.hasNext,
     isStale,
+    since,
+    until,
     range: computed(() => pageRange(rows.value)),
-    // ⚠ 换台账要连「下游过期」一起放掉：那条横幅说的是**另一张表**的事实，
-    // 留着会让人去重算一张根本没动过的台账
+    // ⚠ 换台账要连「下游过期」与时间筛选一起放掉：避免把另一张表的状态带过来
     reload: async () => {
       isStale.value = false
+      since.value = ''
+      until.value = ''
+      await pages.reload()
+    },
+    applyRange: async (nextSince, nextUntil) => {
+      since.value = nextSince
+      until.value = nextUntil
+      await pages.reload()
+    },
+    clearRange: async () => {
+      if (since.value === '' && until.value === '') return
+      since.value = ''
+      until.value = ''
       await pages.reload()
     },
     refresh: () => pages.refresh(),

@@ -18,7 +18,7 @@ import type {
   DatasetTable,
 } from '@dt/contracts'
 
-import { DtPagination } from '@dt/ui'
+import { DtDateTimeInput, DtPagination } from '@dt/ui'
 import * as dataset from '@/api/dataset'
 import { TransportError } from '@/api/client'
 import { WORKSPACE_PAGE_KEY } from '@/features/workspace/context'
@@ -708,6 +708,54 @@ describe('重算是后台任务', () => {
 
     expect(vi.mocked(dataset.getDatasetRecompute).mock.calls.length).toBe(
       before,
+    )
+  })
+})
+
+describe('时间范围筛选', () => {
+  it('填写起止时间后携带 since/until 重新取首页，倒挂时拦在前端，清空后恢复全量查询', async () => {
+    const list = vi.mocked(dataset.listDatasetRecords)
+    const wrapper = await render(['dataset:view'])
+    const inputs = wrapper.findAllComponents(DtDateTimeInput)
+    const sinceInput = inputs[0]
+    const untilInput = inputs[1]
+    expect(sinceInput).toBeDefined()
+    expect(untilInput).toBeDefined()
+
+    // 起始晚于结束：提示错误且不发请求
+    sinceInput?.vm.$emit('update:modelValue', '2026-01-02T00:00:00.000Z')
+    untilInput?.vm.$emit('update:modelValue', '2026-01-01T00:00:00.000Z')
+    await flushPromises()
+    await wrapper.get('[data-test="records-range-form"]').trigger('submit')
+    await flushPromises()
+    expect(wrapper.get('[data-test="records-range-error"]').text()).toContain(
+      '起始时间不能晚于结束时间',
+    )
+    expect(list).toHaveBeenCalledTimes(1)
+
+    // 合法时间范围：带 since / until 重载第一页
+    sinceInput?.vm.$emit('update:modelValue', '2026-01-01T00:00:00.000Z')
+    untilInput?.vm.$emit('update:modelValue', '2026-01-02T00:00:00.000Z')
+    await flushPromises()
+    await wrapper.get('[data-test="records-range-form"]').trigger('submit')
+    await flushPromises()
+    expect(list).toHaveBeenLastCalledWith(
+      't1',
+      {
+        limit: 50,
+        since: '2026-01-01T00:00:00.000Z',
+        until: '2026-01-02T00:00:00.000Z',
+      },
+      expect.any(AbortSignal),
+    )
+
+    // 清空后回到无时间范围查询
+    await wrapper.get('[data-test="records-range-clear"]').trigger('click')
+    await flushPromises()
+    expect(list).toHaveBeenLastCalledWith(
+      't1',
+      { limit: 50 },
+      expect.any(AbortSignal),
     )
   })
 })

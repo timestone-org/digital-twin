@@ -252,3 +252,84 @@ describe('空态', () => {
     expect(wrapper.text()).toContain('首个采集周期')
   })
 })
+
+describe('宽表冻结列与列显隐筛选', () => {
+  it('固定数据时间在左端、操作列在右端', async () => {
+    const wrapper = await render(['dataset:view'])
+    const headers = wrapper.findAll('th')
+    expect(headers[0]?.classes()).toContain('is-sticky-start')
+    expect(headers[headers.length - 1]?.classes()).toContain('is-sticky-end')
+    expect(wrapper.find('[data-test="record-columns-toggle"]').exists()).toBe(
+      false,
+    )
+  })
+
+  it('超过 6 列时支持展开列筛选、检索列名、仅看前 10 列与恢复全部列', async () => {
+    const twelve = Array.from({ length: 12 }, (_, idx) =>
+      column({
+        id: `c${idx + 1}`,
+        key: `col_${idx + 1}`,
+        name: `指标${idx + 1}`,
+        order_index: idx,
+      }),
+    )
+    const wrapper = await render(['dataset:view'], twelve, [record()])
+
+    const toggle = wrapper.get('[data-test="record-columns-toggle"]')
+    expect(toggle.text()).toContain('12/12')
+    await toggle.trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-test="record-columns-panel"]').exists()).toBe(
+      true,
+    )
+
+    // 搜索列名
+    const search = wrapper.get('[data-test="record-columns-search"]')
+    await search.setValue('指标12')
+    await flushPromises()
+    const checkboxes = wrapper.findAll(
+      '[data-test="record-columns-panel"] input[type="checkbox"]',
+    )
+    expect(checkboxes).toHaveLength(1)
+    await checkboxes[0]?.setValue(false)
+    await flushPromises()
+    expect(wrapper.get('[data-test="record-columns-toggle"]').text()).toContain(
+      '11/12',
+    )
+    expect(wrapper.findAll('th').map((one) => one.text())).not.toContain(
+      '指标12',
+    )
+
+    // 仅看前 10 列
+    await wrapper.get('[data-test="record-columns-top10"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-test="record-columns-toggle"]').text()).toContain(
+      '10/12',
+    )
+
+    // 切换台账列集合时清理已失效的隐藏键
+    await wrapper.setProps({ columns: twelve.slice(0, 11) })
+    await flushPromises()
+    expect(wrapper.get('[data-test="record-columns-toggle"]').text()).toContain(
+      '10/11',
+    )
+
+    // 恢复全部列
+    await wrapper.get('[data-test="record-columns-reset"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-test="record-columns-toggle"]').text()).toContain(
+      '11/11',
+    )
+    expect(wrapper.find('[data-test="record-columns-reset"]').exists()).toBe(
+      false,
+    )
+
+    // 面板内的全部显示按钮也能正常触发
+    await wrapper.get('[data-test="record-columns-top10"]').trigger('click')
+    await wrapper.get('[data-test="record-columns-all"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-test="record-columns-toggle"]').text()).toContain(
+      '11/11',
+    )
+  })
+})
