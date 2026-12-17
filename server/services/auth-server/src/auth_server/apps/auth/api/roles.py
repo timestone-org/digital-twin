@@ -8,7 +8,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from auth_server.apps.auth.catalog import ROLE_MANAGE, USER_VIEW
 from auth_server.apps.auth.deps import (
-    get_operation,
     get_session,
     require,
     require_serialized_operation,
@@ -27,11 +26,9 @@ router = APIRouter(prefix=f"{API_PREFIX}/roles", tags=["role"])
 
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
 PageDep = Annotated[PageParams, Depends(page_params)]
-OperationDep = Annotated[Operation, Depends(get_operation)]
 ViewDep = Annotated[
     Identity, Depends(require(USER_VIEW, ROLE_MANAGE, mode="any"))
 ]
-ManageDep = Annotated[Identity, Depends(require(ROLE_MANAGE))]
 RoleEditDep = Annotated[
     Operation, Depends(require_serialized_operation(ROLE_MANAGE))
 ]
@@ -100,12 +97,11 @@ async def update_role(
     role_id: uuid.UUID,
     payload: RoleUpdateIn,
     session: SessionDep,
-    operation: OperationDep,
-    _manager: ManageDep,
+    operation: RoleEditDep,
 ) -> ApiResponse[RoleOut]:
     """内置角色只允许改描述。
 
-    Args: role_id, payload, session, operation, _manager。
+    Args: role_id, payload, session, operation。
     """
     updated = await role_service.update_role(
         session, operation, role_id=role_id, payload=payload
@@ -142,12 +138,11 @@ async def set_role_permissions(
 async def delete_role(
     role_id: uuid.UUID,
     session: SessionDep,
-    operation: OperationDep,
-    _manager: ManageDep,
+    operation: RoleEditDep,
 ) -> Response:
     """内置角色不可删；角色下还有用户时先改派。
 
-    Args: role_id, session, operation, _manager。
+    Args: role_id, session, operation。
     """
     await role_service.delete_role(session, operation, role_id=role_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)

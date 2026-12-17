@@ -2253,7 +2253,7 @@
     },
     "/api/v1/auth/api-keys/{key_id}:revoke": {
       "post": {
-        "description": "吊销后立即失效，重复吊销无副作用。\n\nArgs: key_id, session, container, operation, _manager。",
+        "description": "吊销后立即失效，重复吊销无副作用。\n\nArgs: key_id, session, container, operation。",
         "operationId": "revoke_api_key_api_v1_auth_api_keys__key_id__revoke_post",
         "parameters": [
           {
@@ -2606,7 +2606,7 @@
     },
     "/api/v1/auth/roles/{role_id}": {
       "delete": {
-        "description": "内置角色不可删；角色下还有用户时先改派。\n\nArgs: role_id, session, operation, _manager。",
+        "description": "内置角色不可删；角色下还有用户时先改派。\n\nArgs: role_id, session, operation。",
         "operationId": "delete_role_api_v1_auth_roles__role_id__delete",
         "parameters": [
           {
@@ -2715,7 +2715,7 @@
         ]
       },
       "patch": {
-        "description": "内置角色只允许改描述。\n\nArgs: role_id, payload, session, operation, _manager。",
+        "description": "内置角色只允许改描述。\n\nArgs: role_id, payload, session, operation。",
         "operationId": "update_role_api_v1_auth_roles__role_id__patch",
         "parameters": [
           {
@@ -3848,7 +3848,7 @@
         ]
       },
       "patch": {
-        "description": "改他人资料。\n\nArgs: user_id, payload, session, operation, _manager。",
+        "description": "改他人资料。\n\nArgs: user_id, payload, session, operation。",
         "operationId": "update_user_api_v1_auth_users__user_id__patch",
         "parameters": [
           {

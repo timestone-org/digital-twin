@@ -208,12 +208,11 @@ async def update_user(
     user_id: uuid.UUID,
     payload: UserUpdateIn,
     session: SessionDep,
-    operation: OperationDep,
-    _manager: ManageDep,
+    operation: StatusOperationDep,
 ) -> ApiResponse[UserDetailOut]:
     """改他人资料。
 
-    Args: user_id, payload, session, operation, _manager。
+    Args: user_id, payload, session, operation。
     """
     updated = await user_service.update_user(
         session, operation, user_id=user_id, payload=payload

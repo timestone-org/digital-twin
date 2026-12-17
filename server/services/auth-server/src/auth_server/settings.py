@@ -3,7 +3,7 @@
 变量名 = `AUTH_<组>_<键>`。密钥类一律无默认值——缺失即拒绝启动。
 """
 
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import SettingsConfigDict
 
 from lib.config import HttpAppSettings, PostgresSettings, RedisSettings
@@ -12,6 +12,10 @@ SERVICE_NAME = "auth-server"
 API_PREFIX = "/api/v1/auth"
 INTERNAL_PREFIX = "/internal/v1"
 DB_SCHEMA = "auth"
+# HS256 推荐最小密钥长度（字节）
+_MIN_JWT_SECRET_BYTES = 32
+# 运维在清空或禁用旧密钥时常见的占位写法，统一归为 None 而不作为弱密钥启用
+_DISABLED_SECRET_SENTINELS = frozenset({"", "null", "none", "false", "off"})
 
 
 class Settings(HttpAppSettings, PostgresSettings, RedisSettings):
@@ -33,6 +37,28 @@ class Settings(HttpAppSettings, PostgresSettings, RedisSettings):
     jwt_secret: SecretStr = Field(min_length=32)
     # 轮换期同时接受的旧密钥；缺省即不接受旧令牌
     jwt_previous_secret: SecretStr | None = None
+
+    @field_validator("jwt_previous_secret", mode="before")
+    @classmethod
+    def _validate_previous_secret(cls, value: object) -> object:
+        """关闭占位值归为 None，其余旧密钥与主密钥同口径要求 ≥ 32 字节。
+
+        Args: value。
+        """
+        if value is None:
+            return None
+        raw = (
+            value.get_secret_value() if isinstance(value, SecretStr) else value
+        )
+        if isinstance(raw, str):
+            if raw.strip().lower() in _DISABLED_SECRET_SENTINELS:
+                return None
+            if len(raw) < _MIN_JWT_SECRET_BYTES:
+                raise ValueError(
+                    f"旧 JWT 密钥长度不得少于 {_MIN_JWT_SECRET_BYTES} 字节"
+                )
+        return value
+
     jwt_issuer: str = SERVICE_NAME
     jwt_access_ttl_s: int = Field(default=900, gt=0, le=900)
     jwt_refresh_ttl_s: int = 1_209_600

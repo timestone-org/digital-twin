@@ -4,19 +4,27 @@ import uuid
 from unittest.mock import AsyncMock
 
 import pytest
+from fastapi.routing import APIRoute
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from auth_server.apps.auth.api import api_keys, roles, users
 from auth_server.apps.auth.catalog import ROLE_MANAGE, USER_GRANT
-from auth_server.apps.auth.crud import permission_crud, user_crud
+from auth_server.apps.auth.crud import permission_crud, role_crud, user_crud
 from auth_server.apps.auth.errors import (
     AccountDisabled,
     PermissionRequired,
     TokenInvalid,
 )
-from auth_server.apps.auth.models import User
-from auth_server.apps.auth.services import grant_service
+from auth_server.apps.auth.models import Role, User
+from auth_server.apps.auth.services import (
+    grant_service,
+    role_service,
+    user_service,
+)
 from auth_server.apps.auth.services.grant_service import lock_operator_for_write
-from auth_server.apps.auth.services.identity import Identity
+from auth_server.apps.auth.services.identity import Identity, Operation
+from lib.errors import Conflict, NotFound
 
 
 @pytest.mark.parametrize(
@@ -68,3 +76,111 @@ async def test_write_requires_all_permissions_on_the_reloaded_operator(
             await lock_operator_for_write(
                 session, user.id, ROLE_MANAGE, USER_GRANT
             )
+
+
+def _route_has_serialized_lock(route_dependant: object) -> bool:
+    """递归检查路由依赖树中是否包含 require_serialized_operation。"""
+    stack = [route_dependant]
+    while stack:
+        current = stack.pop()
+        call = getattr(current, "call", None)
+        if call is not None and getattr(
+            call, "__auth_serialized_lock__", False
+        ):
+            return True
+        stack.extend(getattr(current, "dependencies", ()))
+    return False
+
+
+@pytest.mark.parametrize(
+    ("router_name", "endpoint_name"),
+    [
+        ("roles", "create_role"),
+        ("roles", "update_role"),
+        ("roles", "set_role_permissions"),
+        ("roles", "delete_role"),
+        ("users", "update_user"),
+        ("users", "delete_user"),
+        ("users", "activate_user"),
+        ("users", "deactivate_user"),
+        ("users", "assign_role"),
+        ("users", "set_permissions"),
+        ("api_keys", "revoke_api_key"),
+    ],
+)
+def test_authorization_write_routes_serialize_under_mutation_lock(
+    router_name: str, endpoint_name: str
+) -> None:
+    """所有非密码哈希前置的授权写端点都必须挂事务串行锁依赖。"""
+    routers = {
+        "roles": roles.router,
+        "users": users.router,
+        "api_keys": api_keys.router,
+    }
+    matches = [
+        route
+        for route in routers[router_name].routes
+        if isinstance(route, APIRoute)
+        and route.endpoint.__name__ == endpoint_name
+    ]
+    assert len(matches) == 1
+    assert _route_has_serialized_lock(matches[0].dependant)
+
+
+def test_read_route_does_not_claim_serialized_lock() -> None:
+    """只读端点不得挂事务串行锁，防止误标掩盖写端点的锁缺失。"""
+    matches = [
+        route
+        for route in roles.router.routes
+        if isinstance(route, APIRoute)
+        and route.endpoint.__name__ == "list_roles"
+    ]
+    assert len(matches) == 1
+    assert not _route_has_serialized_lock(matches[0].dependant)
+
+
+async def test_delete_role_maps_fk_integrity_error_to_conflict(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """并发下角色外键限制冲突必须转成 409 Conflict 而非 500。"""
+    role = Role(id=uuid.uuid4(), name="custom", is_builtin=False)
+    operator = Identity(
+        User(id=uuid.uuid4(), is_active=True),
+        frozenset({ROLE_MANAGE}),
+        frozenset(),
+        frozenset({ROLE_MANAGE}),
+    )
+    op = Operation(operator=operator, source_ip=None)
+    monkeypatch.setattr(role_crud, "get", AsyncMock(return_value=role))
+    monkeypatch.setattr(
+        role_crud, "codes_of", AsyncMock(return_value=frozenset())
+    )
+    monkeypatch.setattr(user_crud, "count_by_role", AsyncMock(return_value=0))
+    monkeypatch.setattr(role_crud, "delete", AsyncMock())
+
+    session = AsyncMock(spec=AsyncSession)
+    session.flush = AsyncMock(
+        side_effect=IntegrityError("DELETE", {}, Exception("fk violation"))
+    )
+    with pytest.raises(Conflict, match="改派"):
+        await role_service.delete_role(session, op, role_id=role.id)
+
+
+async def test_user_flush_maps_fk_error_to_not_found_instead_of_409() -> None:
+    """角色被并发删除时的外键冲突必须返回 404，而非误报用户名/邮箱占用。"""
+
+    class FakePgFkError(Exception):
+        sqlstate = "23503"
+
+    session = AsyncMock(spec=AsyncSession)
+    session.flush = AsyncMock(
+        side_effect=IntegrityError("INSERT", {}, FakePgFkError())
+    )
+    with pytest.raises(NotFound, match="角色不存在"):
+        await user_service._flush(session)
+
+    session.flush = AsyncMock(
+        side_effect=IntegrityError("INSERT", {}, Exception("unique violation"))
+    )
+    with pytest.raises(Conflict, match="用户名或邮箱已被占用"):
+        await user_service._flush(session)

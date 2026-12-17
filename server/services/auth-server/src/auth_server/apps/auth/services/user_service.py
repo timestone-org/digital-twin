@@ -321,4 +321,15 @@ async def _flush(session: AsyncSession) -> None:
     try:
         await session.flush()
     except IntegrityError as error:
+        if _is_foreign_key_violation(error):
+            raise NotFound("角色不存在") from error
         raise Conflict("用户名或邮箱已被占用") from error
+
+
+def _is_foreign_key_violation(error: IntegrityError) -> bool:
+    orig = error.orig
+    if orig is not None:
+        code = getattr(orig, "sqlstate", None) or getattr(orig, "pgcode", None)
+        if code == "23503":
+            return True
+    return "foreign key" in str(orig or error).lower()
