@@ -13,7 +13,7 @@ import {
   DtSpinner,
   DtTag,
 } from '@dt/ui'
-import { defineAsyncComponent, ref } from 'vue'
+import { computed, defineAsyncComponent, ref } from 'vue'
 
 import { AppShell } from '@/components/layout'
 import { useViewMode } from '@/composables/useViewMode'
@@ -53,6 +53,9 @@ const view = useViewMode('assets', 'card')
 const page = useAssetsPage()
 const library = page.library
 const uploadOpen = ref(false)
+const uploadKindOptions = computed(() =>
+  page.kindOptions.value.filter((option) => option.value !== EFFECT_PLUGIN_TAB),
+)
 const effectCatalogRef = ref<InstanceType<typeof EffectPluginCatalog> | null>(
   null,
 )
@@ -289,10 +292,13 @@ const effectCatalogRef = ref<InstanceType<typeof EffectPluginCatalog> | null>(
     <AssetUploadDialog
       v-if="page.canManage.value"
       v-model="uploadOpen"
+      :kind="page.kind.value"
+      :kind-options="uploadKindOptions"
       :kind-label="page.kindLabel.value"
       :spec="library.spec.value"
       :jobs="library.uploads.value"
       :finished="library.finishedUploads.value"
+      @select-kind="page.selectKind"
       @upload="page.addFiles"
       @cancel="library.cancelUploads"
       @clear="library.clearFinishedUploads"

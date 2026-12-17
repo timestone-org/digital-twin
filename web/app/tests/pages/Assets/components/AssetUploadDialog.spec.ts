@@ -1,5 +1,5 @@
 /** @fileoverview 素材上传窗口的选取、预检和入队契约。 */
-import { DtFilePicker, useConfirm } from '@dt/ui'
+import { DtFilePicker, DtSegmented, useConfirm } from '@dt/ui'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { afterEach, expect, it } from 'vitest'
 import { nextTick, toRaw } from 'vue'
@@ -433,4 +433,28 @@ it('关闭未提交的选择前先确认', async () => {
   confirm.resolve(true)
   await nextTick()
   expect(wrapper.emitted('update:modelValue')).toEqual([[false]])
+})
+
+it('支持在上传弹窗内直接切换素材分类', async () => {
+  const wrapper = mount(AssetUploadDialog, {
+    props: {
+      modelValue: true,
+      kind: 'image',
+      kindOptions: [
+        { value: 'image', label: '图片' },
+        { value: 'model', label: '三维模型' },
+      ],
+      kindLabel: '图片',
+      spec: SPEC,
+      jobs: [],
+      finished: 0,
+    },
+    global: { stubs: { teleport: true } },
+  })
+  expect(
+    wrapper.find('[data-test="asset-upload-kind-switcher"]').exists(),
+  ).toBe(true)
+  wrapper.getComponent(DtSegmented).vm.$emit('update:modelValue', 'model')
+  await nextTick()
+  expect(wrapper.emitted('select-kind')).toEqual([['model']])
 })

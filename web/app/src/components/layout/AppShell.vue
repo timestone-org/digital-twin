@@ -18,11 +18,12 @@
 import AppNavRail from './AppNavRail.vue'
 import AppCompactNav from './AppCompactNav.vue'
 import AppTopbar from './AppTopbar.vue'
+import CommandPalette from './CommandPalette.vue'
 import { providePageWarnings } from './pageWarnings'
 import { provideTopbarAssistant } from './topbarAssistant'
 import { useEmbedContext } from '@/features/embed/context'
 import { useCompactNavigation } from '@/composables/useCompactNavigation'
-import { computed, useSlots, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, useSlots, watch } from 'vue'
 import { DtResizableLayout } from '@dt/ui'
 import WorkspaceTabs from '@/features/workspace/WorkspaceTabs.vue'
 import { useWorkspace, useWorkspacePage } from '@/features/workspace/context'
@@ -73,6 +74,31 @@ const sidebarStorageKey = computed(
 )
 const workspace = useWorkspace()
 const page = useWorkspacePage()
+const paletteOpen = ref(false)
+
+function onGlobalKeydown(event: KeyboardEvent): void {
+  if (embed.isEmbedded.value || page?.active.value === false) return
+  if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+    event.preventDefault()
+    paletteOpen.value = !paletteOpen.value
+  }
+}
+
+onMounted(() => {
+  window.addEventListener('keydown', onGlobalKeydown)
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onGlobalKeydown)
+})
+
+watch(
+  () => page?.active.value,
+  (isActive) => {
+    if (isActive === false) paletteOpen.value = false
+  },
+)
+
 watch(
   () => props.title,
   (title) => {
@@ -104,6 +130,8 @@ watch(
           :subtitle="subtitle"
           :back-to="backTo"
           :back-label="backLabel"
+          :show-command-trigger="!embed.isEmbedded.value"
+          @open-palette="paletteOpen = true"
         >
           <template #navigation>
             <AppCompactNav
@@ -115,6 +143,10 @@ watch(
 
         <div class="relative flex min-h-0 flex-1 flex-col">
           <WorkspaceTabs v-if="!embed.isEmbedded.value" />
+          <CommandPalette
+            v-if="!embed.isEmbedded.value && paletteOpen"
+            v-model="paletteOpen"
+          />
           <main
             class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
             :class="[

@@ -2,7 +2,15 @@
 /** @fileoverview 系统运行参数统一配置页：主从分栏切换模块，表格/卡片查看与弹窗编辑。 */
 import { computed, onUnmounted, ref, watch } from 'vue'
 import type { RuntimeParamItem, RuntimeParamSection } from '@dt/contracts'
-import { DtButton, DtCard, DtEmpty, DtResizableLayout, DtTag } from '@dt/ui'
+import {
+  DtButton,
+  DtCard,
+  DtEmpty,
+  DtIcon,
+  DtInput,
+  DtResizableLayout,
+  DtTag,
+} from '@dt/ui'
 
 import { listRuntimeParams } from '@/api/runtimeParams'
 import { AppShell } from '@/components/layout'
@@ -14,6 +22,12 @@ import GroupHeader from './components/GroupHeader.vue'
 import ModuleSidebar from './components/ModuleSidebar.vue'
 import ParameterDataView from './components/ParameterDataView.vue'
 import RuntimeParamsDialog from './components/RuntimeParamsDialog.vue'
+
+interface GlobalParamHit {
+  section: RuntimeParamSection
+  groupLabel: string
+  item: RuntimeParamItem
+}
 
 const PANES = [
   { id: 'groups', label: '业务模块', size: 1, minSize: 220 },
@@ -39,6 +53,13 @@ const overridesOnly = ref(false)
 const editing = ref(false)
 const focusKey = ref('')
 const raced = useRacedFetch()
+const globalRaced = useRacedFetch()
+const globalQuery = ref('')
+const globalLoading = ref(false)
+const globalCache = ref<
+  Partial<Record<RuntimeParamSection, RuntimeParamItem[]>>
+>({})
+const pendingSectionQuery = ref<string | null>(null)
 
 const customCount = computed(
   () => rows.value.filter((row) => row.overridden).length,
@@ -60,6 +81,70 @@ const visible = computed(() => {
   )
 })
 
+const globalHits = computed<GlobalParamHit[]>(() => {
+  const term = globalQuery.value.trim().toLowerCase()
+  if (term === '') return []
+  const hits: GlobalParamHit[] = []
+  for (const group of groups.value) {
+    const items = globalCache.value[group.section] ?? []
+    for (const item of items) {
+      if (
+        [group.label, item.label, item.envName, item.hint].some((text) =>
+          text.toLowerCase().includes(term),
+        )
+      ) {
+        hits.push({ section: group.section, groupLabel: group.label, item })
+      }
+    }
+  }
+  return hits
+})
+
+async function ensureGlobalIndex(): Promise<void> {
+  const missing = groups.value.filter(
+    (group) => globalCache.value[group.section] === undefined,
+  )
+  if (missing.length === 0) return
+  globalLoading.value = true
+  await globalRaced.run(
+    async (signal) => {
+      const settled = await Promise.allSettled(
+        missing.map(async (group) => ({
+          section: group.section,
+          items: await listRuntimeParams(group.section, signal),
+        })),
+      )
+      return settled
+    },
+    {
+      ok: (settled) => {
+        const next = { ...globalCache.value }
+        for (const entry of settled) {
+          if (entry.status === 'fulfilled') {
+            next[entry.value.section] = entry.value.items
+          }
+        }
+        globalCache.value = next
+      },
+      fail: () => undefined,
+      settled: () => {
+        globalLoading.value = false
+      },
+    },
+  )
+}
+
+function jumpToHit(hit: GlobalParamHit): void {
+  globalQuery.value = ''
+  if (active.value?.section === hit.section) {
+    query.value = hit.item.label
+    overridesOnly.value = false
+    return
+  }
+  pendingSectionQuery.value = hit.item.label
+  section.value = hit.section
+}
+
 async function load(): Promise<void> {
   raced.cancel()
   const selected = active.value
@@ -70,6 +155,7 @@ async function load(): Promise<void> {
   await raced.run((signal) => listRuntimeParams(selected.section, signal), {
     ok: (items) => {
       rows.value = items
+      globalCache.value = { ...globalCache.value, [selected.section]: items }
     },
     fail: (caught) => {
       error.value = caught instanceof Error ? caught.message : '参数读取失败'
@@ -90,10 +176,15 @@ function onDialogToggle(open: boolean): void {
   if (!open) void load()
 }
 
+watch(globalQuery, (value) => {
+  if (value.trim() !== '') void ensureGlobalIndex()
+})
+
 watch(
   active,
   () => {
-    query.value = ''
+    query.value = pendingSectionQuery.value ?? ''
+    pendingSectionQuery.value = null
     overridesOnly.value = false
     editing.value = false
     void load()
@@ -101,7 +192,10 @@ watch(
   { immediate: true },
 )
 
-onUnmounted(() => raced.cancel())
+onUnmounted(() => {
+  raced.cancel()
+  globalRaced.cancel()
+})
 </script>
 
 <template>
@@ -125,7 +219,72 @@ onUnmounted(() => raced.cancel())
       </DtTag>
     </template>
 
-    <div class="flex h-full min-h-0 flex-col gap-4">
+    <div class="flex h-full min-h-0 flex-col gap-3">
+      <div
+        v-if="active && groups.length > 1"
+        class="relative shrink-0"
+        data-test="runtime-global-search"
+      >
+        <div class="flex flex-wrap items-center gap-2">
+          <DtInput
+            v-model="globalQuery"
+            class="w-96 max-w-full"
+            size="sm"
+            type="search"
+            aria-label="跨模块搜索运行参数"
+            placeholder="跨模块搜索全部参数名、环境变量或说明…"
+            data-test="runtime-global-search-input"
+          >
+            <template #leading><DtIcon name="search" :size="14" /></template>
+          </DtInput>
+          <span
+            v-if="globalQuery.trim() !== ''"
+            class="text-xs text-text-secondary"
+          >
+            {{
+              globalLoading
+                ? '正在检索全部业务模块…'
+                : `跨模块匹配 ${globalHits.length} 项`
+            }}
+          </span>
+        </div>
+        <div
+          v-if="globalQuery.trim() !== '' && !globalLoading"
+          class="mt-2 max-h-56 overflow-y-auto rounded-md border border-border-subtle bg-surface-panel p-2 shadow-sm"
+          data-test="runtime-global-search-results"
+        >
+          <p
+            v-if="globalHits.length === 0"
+            class="m-0 px-2 py-2 text-xs text-text-disabled"
+          >
+            全部模块中均未找到与「{{ globalQuery.trim() }}」匹配的参数。
+          </p>
+          <ul v-else class="m-0 flex list-none flex-col gap-1 p-0">
+            <li
+              v-for="hit in globalHits"
+              :key="`${hit.section}:${hit.item.key}`"
+            >
+              <button
+                type="button"
+                class="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-accent-primary/10"
+                data-test="runtime-global-hit"
+                @click="jumpToHit(hit)"
+              >
+                <span class="truncate font-medium text-text-primary">{{
+                  hit.item.label
+                }}</span>
+                <code
+                  class="min-w-0 flex-1 truncate font-mono text-2xs text-accent-secondary"
+                >
+                  {{ hit.item.envName }}
+                </code>
+                <DtTag size="sm" class="shrink-0">{{ hit.groupLabel }}</DtTag>
+              </button>
+            </li>
+          </ul>
+        </div>
+      </div>
+
       <DtCard
         v-if="!active"
         class="flex min-h-0 flex-1 flex-col justify-center"

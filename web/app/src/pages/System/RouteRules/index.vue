@@ -9,7 +9,7 @@
  * 该语义**全靠每张卡上的 `#n`**（`orderOf` 算的全局序，不是页内下标）。
  */
 import { computed, onMounted, ref } from 'vue'
-import type { DtDataColumn, RouteRule } from '@dt/contracts'
+import type { DtDataColumn, DtSelectOption, RouteRule } from '@dt/contracts'
 import { PERMISSION_CODES } from '@dt/contracts'
 import {
   DtButton,
@@ -17,6 +17,7 @@ import {
   DtIcon,
   DtInput,
   DtNotice,
+  DtSelect,
   useConfirm,
   useToast,
 } from '@dt/ui'
@@ -51,15 +52,50 @@ const COLUMNS: readonly DtDataColumn[] = [
   },
 ]
 
+const METHOD_OPTIONS: readonly DtSelectOption[] = [
+  { value: '', label: '全部方法' },
+  { value: 'GET', label: 'GET' },
+  { value: 'POST', label: 'POST' },
+  { value: 'PUT', label: 'PUT' },
+  { value: 'PATCH', label: 'PATCH' },
+  { value: 'DELETE', label: 'DELETE' },
+  { value: '*', label: '* (全部)' },
+]
+
+const STATUS_OPTIONS: readonly DtSelectOption[] = [
+  { value: 'all', label: '全部状态' },
+  { value: 'enabled', label: '已启用' },
+  { value: 'disabled', label: '已停用' },
+]
+
+const ORIGIN_OPTIONS: readonly DtSelectOption[] = [
+  { value: 'all', label: '全部来源' },
+  { value: 'builtin', label: '内置规则' },
+  { value: 'custom', label: '自定义规则' },
+]
+
 const toast = useToast()
 const confirm = useConfirm()
 
 const keyword = ref('')
+const methodFilter = ref('')
+const statusFilter = ref<'all' | 'enabled' | 'disabled'>('all')
+const originFilter = ref<'all' | 'builtin' | 'custom'>('all')
+
+const hasPageFilters = computed(
+  () => methodFilter.value !== '' || originFilter.value !== 'all',
+)
+const hasAnyFilter = computed(
+  () =>
+    keyword.value.trim() !== '' ||
+    statusFilter.value !== 'all' ||
+    hasPageFilters.value,
+)
 
 // ⚠ 搜不到与「一条规则都没有」是两回事：后者要引导去建，前者只该让人改词
 const emptyState = computed(() =>
   listEmptyState({
-    isFiltered: keyword.value.trim() !== '',
+    isFiltered: hasAnyFilter.value,
     subject: '规则',
     keyword: keyword.value,
     blank: {
@@ -71,8 +107,48 @@ const emptyState = computed(() =>
 const view = useViewMode('system-route-rules')
 
 const list = useAsyncList<RouteRule>((query) =>
-  admin.listRouteRules({ q: keyword.value || undefined, ...query }),
+  admin.listRouteRules({
+    q: keyword.value || undefined,
+    is_enabled:
+      statusFilter.value === 'all'
+        ? undefined
+        : statusFilter.value === 'enabled',
+    ...query,
+  }),
 )
+
+const filteredItems = computed(() => {
+  if (!hasPageFilters.value) return list.items.value
+  return list.items.value.filter((rule) => {
+    if (methodFilter.value !== '' && rule.http_method !== methodFilter.value) {
+      return false
+    }
+    if (originFilter.value === 'builtin' && !rule.is_builtin) return false
+    if (originFilter.value === 'custom' && rule.is_builtin) return false
+    return true
+  })
+})
+
+function setStatusFilter(value: string): void {
+  if (value !== 'all' && value !== 'enabled' && value !== 'disabled') return
+  statusFilter.value = value
+  void list.reloadFromFirstPage()
+}
+
+function setOriginFilter(value: string): void {
+  if (value !== 'all' && value !== 'builtin' && value !== 'custom') return
+  originFilter.value = value
+}
+
+function resetFilters(): void {
+  const shouldReload =
+    keyword.value.trim() !== '' || statusFilter.value !== 'all'
+  keyword.value = ''
+  methodFilter.value = ''
+  statusFilter.value = 'all'
+  originFilter.value = 'all'
+  if (shouldReload) void list.reloadFromFirstPage()
+}
 
 const editing = ref<RouteRule | null>(null)
 const formOpen = ref(false)
@@ -177,7 +253,7 @@ onMounted(() => {
         :empty="emptyState"
         class="min-h-0 flex-1"
         :columns="COLUMNS"
-        :rows="list.items.value"
+        :rows="filteredItems"
         :loading="list.loading.value"
         :error="list.error.value"
         :pagination="list.pager.value"
@@ -194,10 +270,11 @@ onMounted(() => {
         <template #toolbar>
           <DtInput
             v-model="keyword"
-            class="w-72"
+            class="w-64"
             size="sm"
             aria-label="搜索路径模式"
-            placeholder="搜索路径模式"
+            placeholder="搜索路径模式或权限码"
+            data-test="route-rules-search"
             @enter="list.reloadFromFirstPage()"
           >
             <template #leading><DtIcon name="search" :size="14" /></template>
@@ -211,9 +288,48 @@ onMounted(() => {
           >
             查询
           </DtButton>
+          <DtSelect
+            :model-value="statusFilter"
+            size="sm"
+            aria-label="按启停状态筛选"
+            :options="STATUS_OPTIONS"
+            data-test="route-rules-status"
+            @update:model-value="setStatusFilter"
+          />
+          <DtSelect
+            v-model="methodFilter"
+            size="sm"
+            aria-label="按 HTTP 方法筛选"
+            :options="METHOD_OPTIONS"
+            data-test="route-rules-method"
+          />
+          <DtSelect
+            :model-value="originFilter"
+            size="sm"
+            aria-label="按规则来源筛选"
+            :options="ORIGIN_OPTIONS"
+            data-test="route-rules-origin"
+            @update:model-value="setOriginFilter"
+          />
+          <DtButton
+            v-if="hasAnyFilter"
+            variant="ghost"
+            size="sm"
+            intent="neutral"
+            data-test="route-rules-reset"
+            @click="resetFilters"
+          >
+            重置筛选
+          </DtButton>
         </template>
 
-        <template #summary>共 {{ list.total.value }} 条</template>
+        <template #summary>
+          <template v-if="hasPageFilters">
+            本页匹配 {{ filteredItems.length }} /
+            {{ list.items.value.length }} 条 · 共 {{ list.total.value }} 条
+          </template>
+          <template v-else>共 {{ list.total.value }} 条</template>
+        </template>
 
         <template #cell-priority="{ row }">
           <span class="font-mono text-accent-secondary">{{

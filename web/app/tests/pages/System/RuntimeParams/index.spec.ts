@@ -1,0 +1,130 @@
+/** @fileoverview 运行参数页的跨模块全局搜索与跳转契约。 */
+import { createPinia, setActivePinia } from 'pinia'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import type { RuntimeParamItem, RuntimeParamSection } from '@dt/contracts'
+
+import * as runtimeApi from '@/api/runtimeParams'
+import { runtimeGroups } from '@/config/runtimeGroups'
+import RuntimeParamsPage from '@/pages/System/RuntimeParams/index.vue'
+import { useAuthStore } from '@/stores/auth'
+
+vi.mock('vue-router', () => ({
+  useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
+  useRoute: () => ({ path: '/system/runtime-params', query: {} }),
+  RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' },
+}))
+
+function param(
+  section: RuntimeParamSection,
+  key: string,
+  label: string,
+  envName: string,
+): RuntimeParamItem {
+  return {
+    section,
+    key,
+    envName,
+    writeCode: 'system:manage',
+    label,
+    hint: `${label}说明`,
+    kind: 'int',
+    unit: 's',
+    step: 1,
+    minimum: 1,
+    maximum: 3600,
+    tier: 'instant',
+    danger: null,
+    value: 30,
+    defaultValue: 30,
+    overridden: false,
+    updatedBy: null,
+    updatedAt: null,
+    previousValue: null,
+  }
+}
+
+enableAutoUnmount(afterEach)
+
+beforeEach(() => {
+  setActivePinia(createPinia())
+  localStorage.clear()
+  const perms = runtimeGroups.map((g) => g.permission)
+  const auth = useAuthStore()
+  auth.user = {
+    username: 'admin',
+    role: { name: 'admin' },
+    role_permissions: [...perms, 'system:manage'],
+    direct_permissions: [],
+    permissions: [...perms, 'system:manage'],
+  } as never
+  auth.accessToken = 'token'
+})
+
+afterEach(() => {
+  vi.restoreAllMocks()
+})
+
+describe('RuntimeParams 跨模块全局搜索', () => {
+  it('按关键词检索全部业务模块参数，点击结果后直接切换模块并定位到该参数', async () => {
+    const first = runtimeGroups[0]
+    const second = runtimeGroups[1]
+    if (!first || !second) throw new Error('runtimeGroups 至少需要两个分组')
+
+    const spy = vi
+      .spyOn(runtimeApi, 'listRuntimeParams')
+      .mockImplementation((section) => {
+        if (section === first.section) {
+          return Promise.resolve([
+            param(first.section, 'first_timeout', '首组超时', 'FIRST_TIMEOUT'),
+          ])
+        }
+        if (section === second.section) {
+          return Promise.resolve([
+            param(
+              second.section,
+              'cross_token_ttl',
+              '跨模块令牌有效期',
+              'CROSS_TOKEN_TTL',
+            ),
+          ])
+        }
+        return Promise.resolve([])
+      })
+
+    const wrapper = mount(RuntimeParamsPage, {
+      global: { stubs: { teleport: true } },
+    })
+    await flushPromises()
+    expect(spy).toHaveBeenCalledWith(first.section, expect.any(AbortSignal))
+
+    const input = wrapper.get('[data-test="runtime-global-search-input"]')
+    await input.setValue('CROSS_TOKEN_TTL')
+    await flushPromises()
+
+    const hits = wrapper.findAll('[data-test="runtime-global-hit"]')
+    expect(hits).toHaveLength(1)
+    expect(hits[0]?.text()).toContain('跨模块令牌有效期')
+    expect(hits[0]?.text()).toContain(second.label)
+
+    // 点击命中项：清空全局搜索、切换到目标模块并带入该模块内检索词
+    await hits[0]?.trigger('click')
+    await flushPromises()
+    expect(
+      wrapper.find('[data-test="runtime-global-search-results"]').exists(),
+    ).toBe(false)
+    expect(wrapper.text()).toContain('跨模块令牌有效期')
+
+    // 同模块再次检索并点击命中项
+    await input.setValue('CROSS_TOKEN_TTL')
+    await flushPromises()
+    await wrapper.get('[data-test="runtime-global-hit"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('跨模块令牌有效期')
+
+    // 无命中结果
+    await input.setValue('NO_SUCH_RUNTIME_PARAM')
+    await flushPromises()
+    expect(wrapper.text()).toContain('均未找到')
+  })
+})

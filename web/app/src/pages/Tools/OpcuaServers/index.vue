@@ -16,6 +16,7 @@ import {
   DtInput,
   DtTag,
   DtIconButton,
+  useToast,
 } from '@dt/ui'
 
 import * as opcua from '@/api/opcua'
@@ -66,10 +67,20 @@ const list = useAsyncList<OpcuaInstance>((query) =>
 )
 
 const ops = useInstanceOps(() => list.reload())
+const toast = useToast()
 
 const pendingCount = computed(
   () => list.items.value.filter((item) => item.has_pending_restart).length,
 )
+
+async function copyEndpoint(endpointUrl: string): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(endpointUrl)
+    toast.success('已复制端点地址')
+  } catch {
+    toast.error('复制失败，请手动复制端点地址')
+  }
+}
 
 onMounted(() => {
   void list.reload()
@@ -164,12 +175,24 @@ onMounted(() => {
         <!-- ⚠ 端点单行截断、完整值挂 title（与点位表寻址串同一口径）：它没有空格，
              auto 布局下它的最小宽度会把名称列挤到一百像素，换行又只能按字符断 -->
         <template #cell-endpoint="{ row }">
-          <span
-            class="block truncate font-mono text-xs text-text-secondary"
-            :title="row.endpoint_url"
-          >
-            {{ row.endpoint_url }}
-          </span>
+          <div class="flex min-w-0 items-center gap-1">
+            <span
+              class="min-w-0 flex-1 truncate font-mono text-xs text-text-secondary"
+              :title="row.endpoint_url"
+            >
+              {{ row.endpoint_url }}
+            </span>
+            <DtIconButton
+              class="shrink-0"
+              size="sm"
+              variant="ghost"
+              intent="neutral"
+              icon="copy"
+              label="复制端点"
+              data-test="copy-endpoint"
+              @click="void copyEndpoint(row.endpoint_url)"
+            />
+          </div>
         </template>
 
         <template #cell-port="{ row }">
