@@ -7,6 +7,7 @@
 import uuid
 from collections.abc import Sequence
 from typing import Any, Protocol, cast
+from urllib.parse import urlsplit
 
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -253,6 +254,15 @@ async def update_provider(
     rejected = _shape_rejected(row, body)
     if rejected is not None:
         raise LlmProviderShapeRejected(rejected)
+    if (
+        body.base_url is not None
+        and row.api_key_enc is not None
+        and body.api_key is None
+        and _origin_changed(row.base_url, _stored_url(row.kind, body.base_url))
+    ):
+        raise LlmProviderShapeRejected(
+            "修改供应商端点源站时必须重新填写 API 密钥"
+        )
     if body.name is not None and body.name != row.name:
         if await crud.provider.by_name(session, body.name) is not None:
             raise LlmProviderNameTaken(f"已经有一路叫「{body.name}」的供应商")
@@ -370,6 +380,22 @@ def _apply_plain_fields(row: LlmProvider, body: LlmProviderUpdateIn) -> None:
         row.models_json = models_json_of(body.models, models_of(row))
     if body.notes is not None:
         row.notes = body.notes
+
+
+def _origin_of(url: str | None) -> tuple[str, str, int] | None:
+    """提取 URL 的归一化源站三元组 `(scheme, host, port)`。Args: url。"""
+    if not url:
+        return None
+    parsed = urlsplit(url)
+    scheme = parsed.scheme.casefold()
+    default_ports = {"http": 80, "https": 443, "ws": 80, "wss": 443}
+    port = parsed.port or default_ports.get(scheme, 0)
+    return (scheme, (parsed.hostname or "").casefold(), port)
+
+
+def _origin_changed(old_url: str | None, new_url: str | None) -> bool:
+    """更换协议、主机或端口时视为跨源变更。Args: old_url, new_url。"""
+    return _origin_of(old_url) != _origin_of(new_url)
 
 
 def _stored_url(kind: str, url: str | None) -> str | None:

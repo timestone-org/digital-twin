@@ -33,6 +33,7 @@ import asyncio
 import uuid
 from collections.abc import Awaitable, Callable
 from concurrent.futures import Executor
+from concurrent.futures.process import BrokenProcessPool
 from dataclasses import dataclass
 
 from knowledge_server.apps.knowledge import crud
@@ -208,6 +209,15 @@ async def _parsed_locally(deps: IngestDeps, raw: RawItem) -> ParsedDocument:
         if isinstance(deps.pool, RecyclingPool):
             deps.pool.recycle()
         raise IngestFailed("解析超时，这份文档可能过大") from error
+    except BrokenProcessPool as error:
+        # ⚠ 子进程被 OOM/信号击杀后进程池永久损坏，必须立即换新避免拖死后续文档
+        if isinstance(deps.pool, RecyclingPool):
+            deps.pool.recycle()
+        raise IngestFailed("文档解析进程异常中断，请检查文档格式") from error
+    except asyncio.CancelledError:
+        if isinstance(deps.pool, RecyclingPool):
+            deps.pool.recycle()
+        raise
     except UnsupportedRawItem as error:
         raise IngestFailed(str(error)) from error
 

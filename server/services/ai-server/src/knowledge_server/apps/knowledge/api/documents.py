@@ -24,6 +24,9 @@ from knowledge_server.apps.knowledge.services import (
     document_service,
     library_service,
 )
+from knowledge_server.apps.knowledge.services.parsing.ooxml_guard import (
+    is_safe_figure_media_type,
+)
 from knowledge_server.catalog import (
     KNOWLEDGE_USE,
     KNOWLEDGE_WRITE,
@@ -220,21 +223,29 @@ async def read_figure(
 
 
 def _figure_response(made: document_service.FigureBytes) -> Response:
-    """一张图连缓存头。
+    """一张图连缓存头与浏览器沙箱护栏。
 
     ⚠ 缓存只能是 `private`：这张图是某个库里的内容，不许被共享缓存留下来。
     ⚠ `ETag` 用内容哈希而不是时间戳：重新解析之后哈希不变，浏览器那份缓存
     因此仍然有效——而按时间戳的话每次重新解析都要重下一遍全部图。
+    ⚠ 即使历史库里残留非白名单类型（如 SVG），一律按附件八位流降级并附带
+    `RAW_GUARD_HEADERS`，阻断同源存储型 XSS。
 
     Args: made。
     """
+    headers = {
+        "ETag": f'"{made.etag}"',
+        "Cache-Control": f"private, max-age={FIGURE_CACHE_S}",
+        **RAW_GUARD_HEADERS,
+    }
+    media_type = made.media_type
+    if not is_safe_figure_media_type(media_type):
+        media_type = "application/octet-stream"
+        headers["Content-Disposition"] = "attachment"
     return Response(
         content=made.content,
-        media_type=made.media_type,
-        headers={
-            "ETag": f'"{made.etag}"',
-            "Cache-Control": f"private, max-age={FIGURE_CACHE_S}",
-        },
+        media_type=media_type,
+        headers=headers,
     )
 
 

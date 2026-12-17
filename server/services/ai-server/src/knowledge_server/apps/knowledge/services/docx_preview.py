@@ -8,6 +8,7 @@ import tempfile
 import uuid
 import xml.etree.ElementTree as ET
 import zipfile
+import zlib
 from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
@@ -29,6 +30,8 @@ PDF_HEADER = b"%PDF-"
 MAX_UNPACKED_BYTES = MAX_RAW_BYTES * 8
 MAX_RELATIONSHIP_BYTES = 4 * 1024 * 1024
 KILL_GRACE_S = 5.0
+_COPY_CHUNK_BYTES = 64 * 1024
+_ALLOWED_ZIP_METHODS = frozenset({zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED})
 
 _BLOCKED_RELATIONSHIP_SUFFIXES = (
     "/aFChunk",
@@ -139,7 +142,12 @@ async def generate_preview(
             artifact.content,
             content_type=PDF_MEDIA_TYPE,
         )
-    except (PreviewRenderFailed, ObjectStoreError, OSError) as error:
+    except (
+        PreviewRenderFailed,
+        ObjectStoreError,
+        OSError,
+        zlib.error,
+    ) as error:
         _logger.warning(
             "docx_preview_failed",
             "DOCX 预览派生失败，正文摄取继续",
@@ -174,6 +182,7 @@ def _write_sanitized_docx(content: bytes, target: Path) -> None:
             if sum(one.file_size for one in entries) > MAX_UNPACKED_BYTES:
                 raise PreviewRenderFailed("DOCX 解包后过大，未生成预览")
             _reject_macros(entries)
+            total_written = 0
             with zipfile.ZipFile(
                 target,
                 "w",
@@ -181,38 +190,86 @@ def _write_sanitized_docx(content: bytes, target: Path) -> None:
                 compresslevel=6,
             ) as cleaned:
                 for entry in entries:
-                    _copy_entry(source, cleaned, entry)
-    except (zipfile.BadZipFile, RuntimeError) as error:
+                    total_written += _copy_entry(
+                        source,
+                        cleaned,
+                        entry,
+                        remaining_bytes=MAX_UNPACKED_BYTES - total_written,
+                    )
+    except (
+        zipfile.BadZipFile,
+        RuntimeError,
+        zlib.error,
+        EOFError,
+        NotImplementedError,
+    ) as error:
         if isinstance(error, PreviewRenderFailed):
             raise
         raise PreviewRenderFailed("这份 DOCX 的压缩结构无效") from error
+
+
+def _assert_stream_complete(stream: object) -> None:
+    decompressor = getattr(stream, "_decompressor", None)
+    if decompressor is not None and (
+        not getattr(decompressor, "eof", True)
+        or bool(getattr(decompressor, "unconsumed_tail", b""))
+    ):
+        raise PreviewRenderFailed("DOCX 压缩条目体积声明与内容不符")
+
+
+def _read_bounded_rels(
+    source: zipfile.ZipFile, entry: zipfile.ZipInfo, max_bytes: int
+) -> bytes:
+    chunks = bytearray()
+    with source.open(entry) as opened:
+        while chunk := opened.read(_COPY_CHUNK_BYTES):
+            chunks.extend(chunk)
+            if len(chunks) > max_bytes:
+                raise PreviewRenderFailed("DOCX 关系表过大")
+        _assert_stream_complete(opened)
+    return bytes(chunks)
 
 
 def _copy_entry(
     source: zipfile.ZipFile,
     target: zipfile.ZipFile,
     entry: zipfile.ZipInfo,
-) -> None:
-    """关系表清洗后写，其余条目流式复制。
+    *,
+    remaining_bytes: int,
+) -> int:
+    """关系表清洗后写，其余条目流式有界复制，返回实测写入字节数。
 
-    Args: source, target, entry。
+    Args: source, target, entry, remaining_bytes。
     """
     if entry.is_dir():
-        return
+        return 0
+    if entry.compress_type not in _ALLOWED_ZIP_METHODS:
+        raise PreviewRenderFailed("DOCX 使用了不支持的压缩方式")
+    if entry.file_size > remaining_bytes:
+        raise PreviewRenderFailed("DOCX 解包后过大，未生成预览")
     copied = zipfile.ZipInfo(entry.filename, date_time=entry.date_time)
     copied.compress_type = entry.compress_type
     copied.create_system = 0
     copied.external_attr = 0x20
     if entry.filename.casefold().endswith(".rels"):
-        if entry.file_size > MAX_RELATIONSHIP_BYTES:
+        rels_limit = min(MAX_RELATIONSHIP_BYTES, remaining_bytes)
+        if entry.file_size > rels_limit:
             raise PreviewRenderFailed("DOCX 关系表过大")
-        target.writestr(copied, _safe_relationships(source.read(entry)))
-        return
+        raw_rels = _read_bounded_rels(source, entry, rels_limit)
+        target.writestr(copied, _safe_relationships(raw_rels))
+        return len(raw_rels)
+    copied_bytes = 0
     with (
         source.open(entry) as opened,
         target.open(copied, "w", force_zip64=True) as written,
     ):
-        shutil.copyfileobj(opened, written, length=1024 * 1024)
+        while chunk := opened.read(_COPY_CHUNK_BYTES):
+            copied_bytes += len(chunk)
+            if copied_bytes > remaining_bytes:
+                raise PreviewRenderFailed("DOCX 解包后过大，未生成预览")
+            written.write(chunk)
+        _assert_stream_complete(opened)
+    return copied_bytes
 
 
 def _reject_macros(entries: list[zipfile.ZipInfo]) -> None:

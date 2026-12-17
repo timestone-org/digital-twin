@@ -35,6 +35,9 @@ from pydantic import SecretStr
 from knowledge_server.apps.knowledge.services.parsing.mineru_table import (
     table_rows,
 )
+from knowledge_server.apps.knowledge.services.parsing.ooxml_guard import (
+    is_safe_figure_media_type,
+)
 from knowledge_server.apps.knowledge.services.parsing.ports import (
     Block,
     BlockKind,
@@ -297,7 +300,9 @@ def _decoded(value: object) -> tuple[bytes, str]:
     if not isinstance(value, str) or not value.startswith("data:"):
         return (b"", "")
     head, _, payload = value.partition(",")
-    media = head[len("data:") :].split(";", 1)[0] or "image/jpeg"
+    media = head[len("data:") :].split(";", 1)[0].strip() or "image/jpeg"
+    if not is_safe_figure_media_type(media):
+        return (b"", "")
     try:
         return (base64.b64decode(payload, validate=True), media)
     except (ValueError, binascii.Error):
