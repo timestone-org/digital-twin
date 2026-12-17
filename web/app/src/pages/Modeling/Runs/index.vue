@@ -198,7 +198,7 @@ onBeforeUnmount(() => {
   <AppShell
     title="训练记录"
     subtitle="查看每次训练的配置、结果和模型；训练成功后可直接发布"
-    back-to="/modeling/pipelines"
+    :back-to="pipelineId ? '/modeling/pipelines' : undefined"
   >
     <div class="flex h-full min-h-0 flex-col gap-3">
       <ModelingBatchBar
@@ -280,7 +280,8 @@ onBeforeUnmount(() => {
               查询
             </DtButton>
             <DtButton
-              variant="outline"
+              :variant="pipelineId ? 'soft' : 'outline'"
+              :intent="pipelineId ? 'primary' : 'neutral'"
               class="max-w-64"
               size="sm"
               aria-label="筛选工作流"
@@ -289,6 +290,16 @@ onBeforeUnmount(() => {
             >
               {{ workflowLabel }}
             </DtButton>
+            <DtIconButton
+              v-if="pipelineId"
+              size="sm"
+              variant="ghost"
+              intent="neutral"
+              icon="close"
+              label="清除工作流筛选"
+              data-test="clear-workflow-filter"
+              @click="selectWorkflow(null)"
+            />
             <DtSelect
               :model-value="status"
               aria-label="训练状态"

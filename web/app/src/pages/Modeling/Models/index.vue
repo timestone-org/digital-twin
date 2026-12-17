@@ -234,7 +234,7 @@ onBeforeUnmount(versionRead.cancel)
   <AppShell
     title="训练模型与公式"
     subtitle="成功训练自动保存模型，可直接发布调用或绑定台账公式"
-    back-to="/modeling/pipelines"
+    :back-to="workflowId ? '/modeling/pipelines' : undefined"
   >
     <!-- h-full + min-h-0 见 AppShell 的契约：main 不滚，高度由页面自己吃满 -->
     <div

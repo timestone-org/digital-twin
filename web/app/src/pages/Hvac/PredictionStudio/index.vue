@@ -224,6 +224,7 @@ onBeforeUnmount(() => {
                 typeof route.query.model === 'string' ? route.query.model : ''
               "
               :models="roomModels"
+              @go-workflows="filter({ view: 'workflows' })"
             />
           </section>
           <RoomServices v-else :models="roomModels" />

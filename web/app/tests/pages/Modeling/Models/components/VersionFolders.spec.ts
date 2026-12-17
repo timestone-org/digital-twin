@@ -98,6 +98,10 @@ describe('VersionFolders', () => {
     await wrapper.get('button[aria-label="模型文件夹"]').trigger('click')
     await flushPromises()
     expect(wrapper.text()).toContain('冷站预测')
+    // 激活文件夹筛选时使用主色 soft 态；默认全部模型为中性 outline 态
+    expect(wrapper.get('button[aria-label="模型文件夹"]').classes()).toContain(
+      'dt-btn--soft',
+    )
 
     wrapper.getComponent(DtPagination).vm.$emit('update:page', 2)
     await flushPromises()

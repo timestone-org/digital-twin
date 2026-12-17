@@ -21,17 +21,25 @@ const emit = defineEmits<{ toggle: [unit: AcUnit] }>()
   <button
     type="button"
     class="ac-chip"
-    :class="{ 'is-selected': props.isSelected }"
+    :class="{
+      'is-selected': props.isSelected,
+      'is-selectable': props.isSelectable,
+    }"
     :disabled="!props.isSelectable"
     :aria-pressed="props.isSelected"
     :title="`${props.unit.serial} · ${props.unit.name}`"
     @click="emit('toggle', props.unit)"
   >
-    <DtIcon
-      class="ac-chip__mark"
-      :name="props.isSelected ? 'check' : 'snowflake'"
-      :size="14"
-    />
+    <span
+      v-if="props.isSelectable"
+      class="ac-chip__checkbox"
+      :class="{ 'is-checked': props.isSelected }"
+      aria-hidden="true"
+      data-test="ac-chip-checkbox"
+    >
+      <DtIcon v-if="props.isSelected" name="check" :size="11" />
+    </span>
+    <DtIcon v-else class="ac-chip__mark" name="snowflake" :size="14" />
     <span class="ac-chip__text">
       <span class="ac-chip__serial">{{ props.unit.serial }}</span>
       <span class="ac-chip__name">{{ props.unit.name }}</span>
@@ -56,6 +64,10 @@ const emit = defineEmits<{ toggle: [unit: AcUnit] }>()
 
   &:hover:not(:disabled) {
     border-color: var(--border-hover);
+
+    .ac-chip__checkbox {
+      border-color: var(--accent-primary);
+    }
   }
 
   &:focus-visible {
@@ -71,6 +83,25 @@ const emit = defineEmits<{ toggle: [unit: AcUnit] }>()
   &.is-selected {
     border-color: var(--accent-primary);
     background: rgba(var(--accent-primary-rgb), 0.12);
+  }
+
+  &__checkbox {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 16px;
+    height: 16px;
+    border: 1.5px solid var(--border-strong);
+    border-radius: var(--radius-sm);
+    background: var(--surface-sunken);
+    color: var(--text-on-emphasis);
+    transition: var(--fx-transition);
+
+    &.is-checked {
+      border-color: var(--accent-primary);
+      background: var(--accent-primary);
+    }
   }
 
   &__mark {

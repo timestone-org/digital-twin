@@ -198,7 +198,6 @@ onBeforeUnmount(() => {
   <AppShell
     title="已发布模型"
     subtitle="每个工作流使用一个固定发布入口，查看当前模型与调用说明"
-    back-to="/modeling/pipelines"
   >
     <!-- h-full + min-h-0 见 AppShell 的契约：main 不滚，高度由页面自己吃满 -->
     <div class="flex h-full min-h-0 flex-col gap-3 overflow-y-auto">

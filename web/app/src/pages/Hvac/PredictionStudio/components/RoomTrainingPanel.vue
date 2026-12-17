@@ -1,8 +1,8 @@
 <script setup lang="ts">
 /** @fileoverview 房间当前预测配置与工作流评估。 */
 import { computed, ref, watch } from 'vue'
-import type { AcModel } from '@dt/contracts'
-import { DtEmpty, DtNotice, DtSelect, DtTag } from '@dt/ui'
+import { PERMISSION_CODES, type AcModel } from '@dt/contracts'
+import { DtButton, DtEmpty, DtNotice, DtSelect, DtTag } from '@dt/ui'
 import PageWarning from '@/components/layout/PageWarning.vue'
 import {
   isModelBusy,
@@ -10,12 +10,18 @@ import {
   predictionModeLabel,
 } from '@/features/hvac/modelView'
 import WorkflowEvaluation from '@/features/hvac/WorkflowEvaluation.vue'
+import { useAuthStore } from '@/stores/auth'
 
 const props = defineProps<{
   models: readonly AcModel[]
   initialModel?: string
 }>()
+const emit = defineEmits<{
+  'go-workflows': []
+}>()
+const auth = useAuthStore()
 const selectedId = ref('')
+const hasWorkflowBinding = ref<boolean | null>(null)
 watch(
   () => props.initialModel,
   (id) => {
@@ -27,6 +33,25 @@ const selected = computed(
   () =>
     props.models.find((item) => item.id === selectedId.value) ??
     props.models[0],
+)
+watch(
+  () => selected.value?.id,
+  () => {
+    hasWorkflowBinding.value = null
+  },
+)
+const statusBadge = computed(() => {
+  const current = selected.value
+  if (!current) return null
+  if (current.status === 'ready' && hasWorkflowBinding.value === false) {
+    return { label: '待绑定', intent: 'neutral' as const }
+  }
+  return MODEL_STATUS_VIEW[current.status]
+})
+const canJumpWorkflows = computed(
+  () =>
+    hasWorkflowBinding.value === false &&
+    auth.can([PERMISSION_CODES.modelingView]),
 )
 const options = computed(() =>
   props.models.map((item) => ({
@@ -44,8 +69,13 @@ const options = computed(() =>
       <header class="flex flex-wrap items-center justify-between gap-3">
         <div class="flex flex-wrap items-center gap-2">
           <h2 class="m-0 text-base font-semibold">{{ selected.name }}</h2>
-          <DtTag size="sm" :intent="MODEL_STATUS_VIEW[selected.status].intent">
-            {{ MODEL_STATUS_VIEW[selected.status].label }}
+          <DtTag
+            v-if="statusBadge"
+            size="sm"
+            :intent="statusBadge.intent"
+            data-test="training-status-tag"
+          >
+            {{ statusBadge.label }}
           </DtTag>
         </div>
         <div class="flex flex-wrap items-center gap-4">
@@ -56,6 +86,16 @@ const options = computed(() =>
             :options="options"
             @update:model-value="selectedId = $event"
           />
+          <DtButton
+            v-if="canJumpWorkflows"
+            size="sm"
+            variant="outline"
+            intent="primary"
+            data-test="go-bind-workflow"
+            @click="emit('go-workflows')"
+          >
+            前往绑定工作流
+          </DtButton>
           <RouterLink
             class="text-sm text-accent-on-surface underline"
             :to="{
@@ -77,7 +117,11 @@ const options = computed(() =>
         title="训练数据已变更"
         message="训练后数据批次或特征口径已更新。"
       />
-      <WorkflowEvaluation :key="selected.id" :model="selected" />
+      <WorkflowEvaluation
+        :key="selected.id"
+        :model="selected"
+        @evaluated="hasWorkflowBinding = $event"
+      />
     </template>
     <DtEmpty
       v-else

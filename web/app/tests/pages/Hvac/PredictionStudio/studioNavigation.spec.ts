@@ -11,6 +11,7 @@ import { DtSegmented } from '@dt/ui'
 import Studio from '@/pages/Hvac/PredictionStudio/index.vue'
 import Create from '@/pages/Hvac/PredictionStudio/components/WorkflowCreateDialog.vue'
 import Workflows from '@/pages/Hvac/PredictionStudio/components/RoomWorkflows.vue'
+import RoomTrainingPanel from '@/pages/Hvac/PredictionStudio/components/RoomTrainingPanel.vue'
 import RoomSidebar from '@/pages/Hvac/Models/components/RoomSidebar.vue'
 import { listAcModels } from '@/api/hvac'
 import { listCatalogRooms } from '@/features/hvac/locationCatalog'
@@ -59,9 +60,11 @@ it('按地址选择房间并保留筛选状态，可进入模型评估和空间�
   await flushPromises()
   expect(wrapper.text()).toContain('历史档案间')
   expect(wrapper.text()).toContain('分配空调')
-  expect(wrapper.findComponent({ name: 'RoomTrainingPanel' }).exists()).toBe(
-    true,
-  )
+  expect(wrapper.findComponent(RoomTrainingPanel).exists()).toBe(true)
+  wrapper.getComponent(RoomTrainingPanel).vm.$emit('go-workflows')
+  expect(replace).toHaveBeenCalledWith({
+    query: { room: 'empty', view: 'workflows' },
+  })
   wrapper.getComponent(RoomSidebar).vm.$emit('select', room.id)
   expect(replace).toHaveBeenCalledWith({
     query: { room: room.id, view: 'assessment' },

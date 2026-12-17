@@ -25,7 +25,7 @@ const COLUMNS: readonly DtDataColumn[] = [
   { key: 'row_count', label: '取到的行数', width: '6rem', align: 'right' },
   { key: 'duration', label: '耗时', width: '5.5rem', align: 'right' },
   { key: 'created_at', label: '发起时间', width: '10rem' },
-  { key: 'why', label: '失败原因' },
+  { key: 'why', label: '结果摘要' },
   {
     key: 'actions',
     label: '操作',
@@ -77,12 +77,29 @@ function duration(ms: number | null): string {
   return `${(ms / 1000).toFixed(1)} 秒`
 }
 
-/** 失败原因：训练本身的报错优先；训练成了但发布没成时写发布的原因。 */
-function whyOf(row: ModelingRunSummary): string {
-  if (row.error_text) return row.error_text
-  if (row.publication_status === 'failed' && row.publication_error)
-    return `发布：${row.publication_error}`
-  return ''
+/** 结果摘要：失败或发布失败优先给出原因；成功记录展示产物与创建者，避免整列空白。 */
+function summaryOf(row: ModelingRunSummary): {
+  text: string
+  isError: boolean
+} {
+  if (row.error_text) return { text: row.error_text, isError: true }
+  if (row.publication_status === 'failed' && row.publication_error) {
+    return { text: `发布：${row.publication_error}`, isError: true }
+  }
+  if (row.status === 'succeeded') {
+    const base = row.published_version_id
+      ? '已保存模型版本'
+      : row.is_keeping_frames
+        ? '已保留全量结果'
+        : '训练已完成'
+    const text = row.created_by_name ? `${base} · ${row.created_by_name}` : base
+    return { text, isError: false }
+  }
+  if (row.status === 'cancelled') return { text: '已取消', isError: false }
+  if (['pending', 'running', 'cancelling'].includes(row.status)) {
+    return { text: '执行中…', isError: false }
+  }
+  return { text: '', isError: false }
 }
 </script>
 
@@ -156,8 +173,12 @@ function whyOf(row: ModelingRunSummary): string {
       {{ formatDateTime(row.created_at) }}
     </template>
     <template #cell-why="{ row }">
-      <span class="dt-ml-runs__why" :title="whyOf(row)">
-        {{ whyOf(row) }}
+      <span
+        class="dt-ml-runs__why"
+        :class="{ 'is-error': summaryOf(row).isError }"
+        :title="summaryOf(row).text"
+      >
+        {{ summaryOf(row).text }}
       </span>
     </template>
     <template #cell-actions="{ row }">
@@ -192,6 +213,10 @@ function whyOf(row: ModelingRunSummary): string {
     font-size: var(--ctl-hint-fs-md);
     text-overflow: ellipsis;
     white-space: nowrap;
+
+    &.is-error {
+      color: var(--state-danger-on-surface);
+    }
   }
 }
 </style>
