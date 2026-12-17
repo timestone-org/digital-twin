@@ -9,9 +9,10 @@ import json
 import posixpath
 import re
 import stat
+import zlib
 from dataclasses import dataclass
 from typing import Any, cast
-from zipfile import BadZipFile, ZipFile, ZipInfo
+from zipfile import ZIP_DEFLATED, ZIP_STORED, BadZipFile, ZipFile, ZipInfo
 
 from pydantic import ValidationError
 
@@ -31,6 +32,9 @@ MAX_SINGLE_FILE_BYTES = 2 * 1024 * 1024
 MAX_GLSL_BYTES = 64 * 1024
 MAX_ESM_BYTES = 512 * 1024
 _WEBP_HEADER_BYTES = 12
+_ZIP_READ_CHUNK_BYTES = 64 * 1024
+_ALLOWED_ZIP_METHODS = frozenset({ZIP_STORED, ZIP_DEFLATED})
+_UNICODE_ESCAPE_RE = re.compile(r"\\u(?:\{[0-9a-fA-F]+\}|[0-9a-fA-F]{4})")
 
 _ALLOWED_EXTENSIONS: dict[str, str] = {
     ".json": "application/json",
@@ -53,8 +57,8 @@ _DECLARATIVE_TARGETS = frozenset(
 )
 
 _ESM_FORBIDDEN: tuple[tuple[str, re.Pattern[str]], ...] = (
-    ("禁止动态求值 eval", re.compile(r"\beval\s*\(")),
-    ("禁止 Function 构造器", re.compile(r"\bFunction\s*\(")),
+    ("禁止动态求值 eval", re.compile(r"\beval\b")),
+    ("禁止 Function 构造器", re.compile(r"\bFunction\b")),
     ("禁止访问 window", re.compile(r"\bwindow\b")),
     ("禁止访问 document", re.compile(r"\bdocument\b")),
     ("禁止访问 globalThis", re.compile(r"\bglobalThis\b")),
@@ -70,8 +74,7 @@ _ESM_FORBIDDEN: tuple[tuple[str, re.Pattern[str]], ...] = (
             r"\b(fetch|XMLHttpRequest|WebSocket|EventSource|sendBeacon)\b"
         ),
     ),
-    ("禁止外部模块 import", re.compile(r"(?m)^\s*import\s+")),
-    ("禁止动态 import()", re.compile(r"\bimport\s*\(")),
+    ("禁止模块 import", re.compile(r"\bimport\b")),
     (
         "禁止 Worker 线程",
         re.compile(r"\b(Worker|SharedWorker|importScripts)\b"),
@@ -79,7 +82,8 @@ _ESM_FORBIDDEN: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
         "禁止原型链逃逸",
         re.compile(
-            r"(__proto__|constructor\s*\.\s*constructor|prototype\s*\[)"
+            r"(__proto__|\.\s*constructor\b"
+            r"|\[\s*['\"`]constructor['\"`]\s*\]|prototype\s*\[)"
         ),
     ),
 )
@@ -161,6 +165,42 @@ def _extract_files(archive_bytes: bytes) -> list[ExtractedPluginFile]:
         return _read_zip_entries(archive)
 
 
+def _read_bounded_member(
+    archive: ZipFile, info: ZipInfo, path: str, remaining_total: int
+) -> bytes:
+    """流式有界读取单个 ZIP 条目，防 Zip Bomb 与伪造 file_size。"""
+    if info.compress_type not in _ALLOWED_ZIP_METHODS:
+        raise EffectPluginArchiveInvalid(f"不支持的压缩方式：{path}")
+    if info.file_size > MAX_SINGLE_FILE_BYTES:
+        raise EffectPluginArchiveInvalid(f"单文件体积超出 2 MiB 上限：{path}")
+    if info.file_size > remaining_total:
+        raise EffectPluginArchiveInvalid("解压后总大小超出 10 MiB 上限")
+    chunks = bytearray()
+    try:
+        with archive.open(info, "r") as stream:
+            while chunk := stream.read(_ZIP_READ_CHUNK_BYTES):
+                chunks.extend(chunk)
+                if len(chunks) > MAX_SINGLE_FILE_BYTES:
+                    raise EffectPluginArchiveInvalid(
+                        f"单文件体积超出 2 MiB 上限：{path}"
+                    )
+                if len(chunks) > remaining_total:
+                    raise EffectPluginArchiveInvalid(
+                        "解压后总大小超出 10 MiB 上限"
+                    )
+            decompressor = getattr(stream, "_decompressor", None)
+            if decompressor is not None and (
+                not getattr(decompressor, "eof", True)
+                or bool(getattr(decompressor, "unconsumed_tail", b""))
+            ):
+                raise EffectPluginArchiveInvalid(
+                    f"压缩包条目体积声明与内容不符：{path}"
+                )
+    except (BadZipFile, zlib.error, EOFError, RuntimeError, OSError) as error:
+        raise EffectPluginArchiveInvalid("无法解析 ZIP 插件包") from error
+    return bytes(chunks)
+
+
 def _read_zip_entries(archive: ZipFile) -> list[ExtractedPluginFile]:
     extracted: list[ExtractedPluginFile] = []
     seen: set[str] = set()
@@ -184,14 +224,10 @@ def _read_zip_entries(archive: ZipFile) -> list[ExtractedPluginFile]:
         content_type = _ALLOWED_EXTENSIONS.get(ext)
         if content_type is None:
             raise EffectPluginArchiveInvalid(f"不允许的文件类型：{path}")
-        payload = archive.read(info)
-        if len(payload) > MAX_SINGLE_FILE_BYTES:
-            raise EffectPluginArchiveInvalid(
-                f"单文件体积超出 2 MiB 上限：{path}"
-            )
+        payload = _read_bounded_member(
+            archive, info, path, MAX_UNCOMPRESSED_BYTES - total_size
+        )
         total_size += len(payload)
-        if total_size > MAX_UNCOMPRESSED_BYTES:
-            raise EffectPluginArchiveInvalid("解压后总大小超出 10 MiB 上限")
         _check_image_magic(path, payload)
         extracted.append(
             ExtractedPluginFile(
@@ -216,12 +252,69 @@ def _parse_json_file(
         raise EffectPluginManifestInvalid(f"JSON 格式无效：{path}") from error
 
 
+def _consume_quoted(source: str, start: int, quote: str) -> int:
+    """扫描普通字符串字面量，返回闭合引号之后的位置。"""
+    index = start + 1
+    length = len(source)
+    while index < length:
+        ch = source[index]
+        if ch == "\\":
+            index += 2
+            continue
+        if ch == quote:
+            return index + 1
+        index += 1
+    return length
+
+
+def _consume_comment(source: str, start: int) -> int:
+    """扫描单行或多行注释，返回注释结束位置。"""
+    if source.startswith("//", start):
+        end = source.find("\n", start + 2)
+        return len(source) if end == -1 else end
+    end = source.find("*/", start + 2)
+    return len(source) if end == -1 else end + 2
+
+
 def _strip_js_comments(source: str) -> str:
-    without_block = re.sub(r"/\*.*?\*/", " ", source, flags=re.DOTALL)
-    return re.sub(r"//[^\n]*", " ", without_block)
+    """词法感知去注释：保留字符串内容，避免伪注释擦除代码。"""
+    out: list[str] = []
+    index = 0
+    length = len(source)
+    while index < length:
+        ch = source[index]
+        if ch in ("'", '"', "`"):
+            end = _consume_quoted(source, index, ch)
+            out.append(source[index:end])
+            index = end
+            continue
+        if source.startswith(("//", "/*"), index):
+            end = _consume_comment(source, index)
+            out.append("\n" if "\n" in source[index:end] else " ")
+            index = end
+            continue
+        out.append(ch)
+        index += 1
+    return "".join(out)
 
 
-def _scan_esm(entry: ExtractedPluginFile) -> list[str]:
+def _decode_js_unicode_escapes(code: str) -> str:
+    """将代码中的 Unicode 转义还原为真实字符，封堵 `win\\u0064ow` 类绕过。"""
+
+    def _replace(match: re.Match[str]) -> str:
+        token = match.group(0)[2:]
+        hex_part = token[1:-1] if token.startswith("{") else token
+        try:
+            return chr(int(hex_part, 16))
+        except ValueError:
+            return match.group(0)
+
+    return _UNICODE_ESCAPE_RE.sub(_replace, code)
+
+
+def _scan_esm(
+    entry: ExtractedPluginFile, *, should_require_default_export: bool = True
+) -> list[str]:
     if len(entry.payload) > MAX_ESM_BYTES:
         raise EffectPluginSecurityRejected(
             f"ESM 入口文件超过 {MAX_ESM_BYTES // 1024} KiB 上限：{entry.path}"
@@ -232,11 +325,11 @@ def _scan_esm(entry: ExtractedPluginFile) -> list[str]:
         raise EffectPluginSecurityRejected(
             f"ESM 入口必须为 UTF-8 文本：{entry.path}"
         ) from error
-    cleaned = _strip_js_comments(source)
+    cleaned = _decode_js_unicode_escapes(_strip_js_comments(source))
     for reason, pattern in _ESM_FORBIDDEN:
         if pattern.search(cleaned):
             raise EffectPluginSecurityRejected(f"{reason}（{entry.path}）")
-    if "export default" not in cleaned:
+    if should_require_default_export and "export default" not in cleaned:
         raise EffectPluginSecurityRejected(
             "ESM 入口必须包含 `export default` 工厂函数" f"（{entry.path}）"
         )
@@ -311,7 +404,7 @@ def _validate_declarative_runtime(
 def _validate_runtime_files(
     manifest: EffectPluginManifestIn, file_map: dict[str, ExtractedPluginFile]
 ) -> list[str]:
-    mjs_files = [path for path in file_map if path.endswith(".mjs")]
+    mjs_files = [path for path in file_map if path.lower().endswith(".mjs")]
     if manifest.runtime != "esm" and mjs_files:
         raise EffectPluginSecurityRejected(
             f"非 esm 运行时插件禁止包含 .mjs 文件：{mjs_files[0]}"
@@ -332,7 +425,11 @@ def _validate_runtime_files(
     if manifest.runtime == "declarative":
         _validate_declarative_runtime(manifest, file_map)
         return []
-    return _scan_esm(file_map[manifest.entry])
+    warnings = _scan_esm(file_map[manifest.entry])
+    for extra_path in mjs_files:
+        if extra_path != manifest.entry:
+            _scan_esm(file_map[extra_path], should_require_default_export=False)
+    return warnings
 
 
 def validate_plugin_archive(

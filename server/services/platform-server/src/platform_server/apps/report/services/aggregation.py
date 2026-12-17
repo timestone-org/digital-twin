@@ -7,9 +7,18 @@ from typing import Literal
 from platform_server.apps.report.schemas.common import Aggregation
 from platform_server.apps.report.schemas.preview import MetricValue
 
+# 与 report api_source 保持一致，封堵超大科学计数法定点展开导致的 OOM/Overflow
+MAX_DECIMAL_EXPONENT = 100
+
+
+def _within_exponent(number: Decimal) -> bool:
+    return number.is_finite() and (
+        number.is_zero() or abs(number.adjusted()) <= MAX_DECIMAL_EXPONENT
+    )
+
 
 def decimal_value(value: object) -> Decimal | None:
-    """收敛一个有限十进制数。Args: value。"""
+    """收敛一个有限且量级有界的十进制数。Args: value。"""
     if value is None:
         return None
     if isinstance(value, bool):
@@ -18,7 +27,7 @@ def decimal_value(value: object) -> Decimal | None:
         number = Decimal(str(value).strip())
     except InvalidOperation:
         return None
-    return number if number.is_finite() else None
+    return number if _within_exponent(number) else None
 
 
 def _plain_decimal(number: Decimal) -> str:
@@ -61,14 +70,21 @@ def aggregate(values: Sequence[object], mode: Aggregation) -> object:
 def _aggregate_numbers(
     numbers: list[Decimal], mode: Aggregation
 ) -> Decimal | None:
-    if mode == "delta":
-        return numbers[-1] - numbers[0] if len(numbers) > 1 else None
-    if mode == "min":
-        return min(numbers)
-    if mode == "max":
-        return max(numbers)
-    total = sum(numbers, Decimal(0))
-    return total / len(numbers) if mode == "avg" else total
+    try:
+        if mode == "delta":
+            result = numbers[-1] - numbers[0] if len(numbers) > 1 else None
+        elif mode == "min":
+            result = min(numbers)
+        elif mode == "max":
+            result = max(numbers)
+        else:
+            total = sum(numbers, Decimal(0))
+            result = total / len(numbers) if mode == "avg" else total
+    except ArithmeticError:
+        return None
+    if result is None or not _within_exponent(result):
+        return None
+    return result
 
 
 def format_number(value: object, precision: int = 2, unit: str = "") -> str:

@@ -1,5 +1,6 @@
 """三维特效插件业务层：导入安检、版本发布生命周期与包文件读取。"""
 
+import asyncio
 import base64
 import binascii
 import posixpath
@@ -411,7 +412,9 @@ async def import_effect_plugin(
     env: PluginRuntimeEnv, request: PluginImportRequest
 ) -> EffectPluginImportOut:
     """校验并导入一份 `.dtefx.zip` 插件包。Args: env, request。"""
-    bundle = validate_plugin_archive(request.archive_bytes)
+    bundle = await asyncio.to_thread(
+        validate_plugin_archive, request.archive_bytes
+    )
     manifest = bundle.manifest
     if manifest.runtime == "esm" and not env.esm_enabled:
         raise EffectPluginEsmDisabled("当前部署已关闭 ESM 脚本型特效插件")

@@ -188,6 +188,7 @@ def _writer(
         dirty=container.dataset.dirty,
         timezone=container.dataset.timezone,
         actor=Actor(user_id=str(caller.user_id), name=caller.username),
+        has_override_permission=DATASET_OVERRIDE in caller.permissions,
     )
 
 

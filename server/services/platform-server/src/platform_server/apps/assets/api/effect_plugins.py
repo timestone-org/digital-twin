@@ -1,5 +1,6 @@
 """三维特效插件接口：列表、详情、导入、发布、停用、删除与包文件读取。"""
 
+import asyncio
 import base64
 import binascii
 import uuid
@@ -194,8 +195,11 @@ async def import_plugin_endpoint(
     actor: PluginManageDep,
 ) -> ApiResponse[EffectPluginImportOut]:
     """上传、静态安检并导入 `.dtefx.zip` 特效插件包。"""
+    archive_bytes = await asyncio.to_thread(
+        _decode_archive_base64, payload.archive_base64
+    )
     import_request = PluginImportRequest(
-        archive_bytes=_decode_archive_base64(payload.archive_base64),
+        archive_bytes=archive_bytes,
         actor=actor.username,
         should_auto_publish=payload.should_auto_publish,
         release_notes=payload.release_notes,

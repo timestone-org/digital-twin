@@ -14,6 +14,7 @@ CSV 与二进制产物都在那个前缀底下。
 import asyncio
 import csv
 import io
+import re
 import shutil
 import uuid
 from collections.abc import AsyncIterator
@@ -66,12 +67,19 @@ class ExportedFrame:
     is_truncated: bool
 
 
+_SAFE_KEY_SEGMENT = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
+
+
 def frame_key(run_id: str, node_id: str, port: str) -> str:
     """一次运行里某个节点某个端口的 CSV 键。
 
     ⚠ 键由服务端拼，请求里的任何字符串都不进来。
     Args: run_id, node_id, port。
     """
+    if not _SAFE_KEY_SEGMENT.fullmatch(node_id):
+        raise ValueError(f"非法的节点标识：{node_id!r}")
+    if not _SAFE_KEY_SEGMENT.fullmatch(port):
+        raise ValueError(f"非法的端口标识：{port!r}")
     return f"modeling/runs/{run_id}/frames/{node_id}.{port}.csv"
 
 
@@ -260,7 +268,8 @@ async def open_stream(
     """按临时文件流式打开端口 CSV。Args: session, store, wanted。"""
     active_store, object_key = await _resolve_object_key(session, store, wanted)
     directory = Path(await asyncio.to_thread(mkdtemp, prefix="dt-frame-"))
-    path = directory / f"{wanted.node_id}.{wanted.port}.csv"
+    # ⚠ 临时文件固定名，绝不把外部 node_id/port 拼进本地文件系统路径
+    path = directory / "frame.csv"
     try:
         await active_store.download_to(object_key, path)
     except ObjectNotFound as error:

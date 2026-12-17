@@ -5,6 +5,7 @@
 （docs/MODELING_PLATFORM_DESIGN.md D12）。
 """
 
+import re
 import uuid
 from typing import Annotated
 
@@ -257,15 +258,23 @@ async def download_frame(
     return _as_download(await frame_export.open_stream(session, store, wanted))
 
 
+_SAFE_FILENAME_CHARS = re.compile(r"[^A-Za-z0-9._-]+")
+
+
+def _safe_download_filename(raw: str) -> str:
+    """净化导出文件名，避免响应头注入与非 ASCII 引发的 500。Args: raw。"""
+    cleaned = _SAFE_FILENAME_CHARS.sub("_", raw).strip("._")
+    return cleaned or "frame.csv"
+
+
 def _as_download(found: frame_export.DownloadStream) -> StreamingResponse:
     """把一份 CSV 摆成浏览器会当成下载的流式响应。
 
     Args: found。
     """
+    filename = _safe_download_filename(found.filename)
     return StreamingResponse(
         found.chunks(),
         media_type=frame_export.CONTENT_TYPE,
-        headers={
-            "Content-Disposition": f'attachment; filename="{found.filename}"'
-        },
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )

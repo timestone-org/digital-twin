@@ -4,6 +4,7 @@ import io
 import re
 import xml.etree.ElementTree as ET
 import zipfile
+import zlib
 from typing import cast
 
 from docx import Document
@@ -40,10 +41,41 @@ MAX_RELATIONSHIP_BYTES = 1024 * 1024
 EMU_PER_CM = 360000
 _CHUNK_SIZE = 65_536
 _MAX_HEADING_LEVEL = 6
+_ALLOWED_ZIP_METHODS = frozenset({zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED})
 
 
 class WordImportInvalid(ValueError):
     """导入器明确校验过且可向用户显示的文件问题。"""
+
+
+def _read_bounded_entry(
+    archive: zipfile.ZipFile,
+    entry: zipfile.ZipInfo,
+    *,
+    max_bytes: int,
+    overflow_message: str,
+) -> bytes:
+    """流式有界读取单个 Word ZIP 条目并校验 deflate 完整结束。"""
+    if entry.compress_type not in _ALLOWED_ZIP_METHODS:
+        raise WordImportInvalid("Word 压缩格式不受支持")
+    if entry.file_size > max_bytes:
+        raise WordImportInvalid(overflow_message)
+    chunks = bytearray()
+    try:
+        with archive.open(entry) as stream:
+            while chunk := stream.read(_CHUNK_SIZE):
+                chunks.extend(chunk)
+                if len(chunks) > max_bytes:
+                    raise WordImportInvalid(overflow_message)
+            decompressor = getattr(stream, "_decompressor", None)
+            if decompressor is not None and (
+                not getattr(decompressor, "eof", True)
+                or bool(getattr(decompressor, "unconsumed_tail", b""))
+            ):
+                raise WordImportInvalid("Word 压缩包条目体积声明与内容不符")
+    except (zipfile.BadZipFile, zlib.error, EOFError, RuntimeError) as error:
+        raise WordImportInvalid("Word 压缩包已损坏或包含异常数据") from error
+    return bytes(chunks)
 
 
 def validate_archive(payload: bytes) -> None:
@@ -57,14 +89,29 @@ def validate_archive(payload: bytes) -> None:
             or sum(entry.file_size for entry in entries) > MAX_EXPANDED_BYTES
         ):
             raise WordImportInvalid("Word 解压后体积超过上限")
-        # ⚠ 逐项实际读取校验真实解压字节数，不单信 ZIP 目录头声明
+        # ⚠ 逐项实际读取校验真实解压字节数与 deflate 边界，不单信 ZIP 目录头声明
         total_read = 0
+        content_types: bytes | None = None
         for entry in entries:
-            with archive.open(entry) as stream:
-                while chunk := stream.read(_CHUNK_SIZE):
-                    total_read += len(chunk)
-                    if total_read > MAX_EXPANDED_BYTES:
-                        raise WordImportInvalid("Word 解压后体积超过上限")
+            is_rels = entry.filename.endswith(".rels")
+            limit = (
+                min(MAX_RELATIONSHIP_BYTES, MAX_EXPANDED_BYTES - total_read)
+                if is_rels
+                else MAX_EXPANDED_BYTES - total_read
+            )
+            data = _read_bounded_entry(
+                archive,
+                entry,
+                max_bytes=limit,
+                overflow_message=(
+                    "Word 关系表超过大小上限"
+                    if is_rels
+                    else "Word 解压后体积超过上限"
+                ),
+            )
+            total_read += len(data)
+            if entry.filename == "[Content_Types].xml":
+                content_types = data
         names = archive.namelist()
         if "word/document.xml" not in names:
             raise WordImportInvalid("不是有效的 Word 文档")
@@ -75,8 +122,8 @@ def validate_archive(payload: bytes) -> None:
         ):
             raise WordImportInvalid("不支持带宏或主动内容的 Word 文档")
         if (
-            "[Content_Types].xml" in names
-            and b"macroenabled" in archive.read("[Content_Types].xml").lower()
+            content_types is not None
+            and b"macroenabled" in content_types.lower()
         ):
             raise WordImportInvalid("不支持带宏的 Word 文档")
 

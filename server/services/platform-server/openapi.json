@@ -15383,6 +15383,7 @@
           "id": {
             "maxLength": 64,
             "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
             "title": "Id",
             "type": "string"
           },
@@ -32723,8 +32724,8 @@
         "description": "整张替换缩略图。\n\n⚠ 这里**不**限上限长度：超限的口径是 413，而 pydantic 的 `max_length`\n回的是 422。体积闸因此在 service 层，见 `thumbnail_service`。",
         "properties": {
           "data": {
-            "minLength": 12,
-            "pattern": "^data:image/",
+            "minLength": 23,
+            "pattern": "^data:image/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$",
             "title": "Data",
             "type": "string"
           }
