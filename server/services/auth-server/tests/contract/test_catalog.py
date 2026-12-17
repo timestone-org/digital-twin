@@ -247,3 +247,25 @@ def test_permission_groups_keep_catalog_order_and_sorting() -> None:
     for group in groups:
         orders = [item.sort_order for item in group.items]
         assert orders == sorted(orders)
+
+
+def test_catalog_descriptions_are_plain_text_without_markdown_bold() -> None:
+    """界面直接以纯文本渲染说明文案，不得残留未解析的 `**` 粗体标记。"""
+    offenders = [
+        *[
+            f"permission:{item.code}"
+            for item in catalog.PERMISSIONS
+            if "**" in item.description
+        ],
+        *[
+            f"role:{item.name}"
+            for item in catalog.ROLES
+            if "**" in item.description
+        ],
+        *[
+            f"rule:{item.http_method} {item.path_pattern}"
+            for item in catalog.ROUTE_RULES
+            if "**" in item.description
+        ],
+    ]
+    assert offenders == []

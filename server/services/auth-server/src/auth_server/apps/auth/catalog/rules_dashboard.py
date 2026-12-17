@@ -91,7 +91,7 @@ DASHBOARD_RULES: tuple[RouteRuleSpec, ...] = (
         priority=918,
         description=(
             "项目自定义主题的增删改。⚠ 必须比上面 915 那两条项目规则更窄、"
-            "更靠前：`fnmatch` 的 `*` **跨斜杠**，`dashboard-projects/*` 的 "
+            "更靠前：`fnmatch` 的 `*` 跨斜杠，`dashboard-projects/*` 的 "
             "PATCH/DELETE 同样匹配 `/{id}/themes/{id}`，排在后面就会让改一个"
             "主题需要删项目的码——只有编辑权的人配不了色"
         ),
@@ -112,7 +112,7 @@ DASHBOARD_RULES: tuple[RouteRuleSpec, ...] = (
         codes=(DASHBOARD_MANAGE,),
         priority=915,
         description=(
-            "另存为模板。⚠ 模板是**全局**的：建一份等于给所有项目加一个"
+            "另存为模板。⚠ 模板是全局的：建一份等于给所有项目加一个"
             "可复制的起点，故与建屏同档而不是落到 910 的 edit"
         ),
     ),
@@ -168,7 +168,7 @@ DASHBOARD_RULES: tuple[RouteRuleSpec, ...] = (
         codes=(DASHBOARD_MANAGE,),
         priority=920,
         description=(
-            "复制大屏。⚠ 归 manage 不归 910 兜底的 edit：它**建出一张新屏**，"
+            "复制大屏。⚠ 归 manage 不归 910 兜底的 edit：它建出一张新屏，"
             "与「建大屏」同一类，而不是改一张已有的"
         ),
     ),
@@ -188,7 +188,7 @@ DASHBOARD_RULES: tuple[RouteRuleSpec, ...] = (
         codes=(DASHBOARD_MANAGE,),
         priority=920,
         description=(
-            "导入大屏。⚠ 模式**不带 `*`**：它是集合上的动作端点，"
+            "导入大屏。⚠ 模式不带 `*`：它是集合上的动作端点，"
             "写成 `dashboards/*:import` 匹配不上，写成带 `*` 的宽模式则会把 "
             "`/dashboards/*` 底下一切 POST 一并收进 manage"
         ),

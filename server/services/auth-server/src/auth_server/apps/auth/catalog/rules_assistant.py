@@ -85,7 +85,7 @@ ASSISTANT_RULES: tuple[RouteRuleSpec, ...] = (
         codes=(ASSISTANT_MANAGE,),
         priority=880,
         description=(
-            "模型账号的登录与退出。⚠ 比会话那几条**更严**：这一份凭据是"
+            "模型账号的登录与退出。⚠ 比会话那几条更严：这一份凭据是"
             "整套部署共用的，换掉它等于替所有人换了说话的账号。"
             "端点只回账号掩码与过期时刻，令牌本身一个字都不出库"
         ),

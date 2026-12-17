@@ -151,7 +151,7 @@ MODELING_RULES: tuple[RouteRuleSpec, ...] = (
         codes=(MODELING_VIEW, DATASET_RECORD_EXPORT),
         priority=991,
         description=(
-            "下载一次运行的全量结果。⚠ 要**两个**码：那份 CSV 里是台账原始"
+            "下载一次运行的全量结果。⚠ 要两个码：那份 CSV 里是台账原始"
             "数据，「能看」不等于「能带走」。必须压过 983 那条读面规则，"
             "否则只有 `modeling:view` 的账号也能把整段历史拉走"
         ),

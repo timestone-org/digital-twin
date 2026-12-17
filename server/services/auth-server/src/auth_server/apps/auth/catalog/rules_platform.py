@@ -166,7 +166,7 @@ _PUBLIC_RULES: tuple[RouteRuleSpec, ...] = (
         priority=950,
         description=(
             "按公开令牌读已发布的大屏。⚠ 空 codes 是「任意已登录用户」，"
-            "**不是**匿名放行：真正的匿名可达性由边缘那条免认证 location 保证，"
+            "不是匿名放行：真正的匿名可达性由边缘那条免认证 location 保证，"
             "这条只负责让带着令牌来的已登录用户不被 900 的方法兜底要走 "
             "`ac:view`"
         ),
@@ -244,7 +244,7 @@ _COLLECT_RULES: tuple[RouteRuleSpec, ...] = (
         priority=940,
         description=(
             "一次收齐一棵子树，会在现场设备上产生几百次往返。"
-            "⚠ 必须单列一条：上面那条 `*:browse` 是**全串**匹配，"
+            "⚠ 必须单列一条：上面那条 `*:browse` 是全串匹配，"
             "`:browse-subtree` 落不进去，会掉到 930 的写兜底上——"
             "表现是持 `collect:operate` 的现场人员勾不了上层节点"
         ),
