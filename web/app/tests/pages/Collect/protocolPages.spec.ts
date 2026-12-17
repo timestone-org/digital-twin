@@ -6,12 +6,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import type { VueWrapper } from '@vue/test-utils'
 import type { CollectProtocol, CollectSource, Page } from '@dt/contracts'
+import { DtFilePicker } from '@dt/ui'
 
 import { BizError } from '@/api/client'
 import * as collect from '@/api/collect'
 import { useAuthStore } from '@/stores/auth'
 import { activeSurface } from '@/features/ai/surfaces'
 import { setAiPorts, __resetAiPorts } from '@/features/ai/ports'
+import ImportPointsDialog from '@/pages/Collect/components/ImportPointsDialog.vue'
 import OpcuaPage from '@/pages/Collect/Opcua/index.vue'
 import ModbusPage from '@/pages/Collect/ModbusTcp/index.vue'
 import HttpPage from '@/pages/Collect/Http/index.vue'
@@ -540,5 +542,31 @@ describe('选中源与链接', () => {
     await flushPromises()
     expect(wrapper.find('main aside').text()).toContain('new 数据源')
     expect(wrapper.find('main aside').text()).not.toContain('old 数据源')
+  })
+
+  it('批量导入弹窗已选 CSV 后，数据源周期轮询不关闭窗口也不清空已选文件', async () => {
+    const { wrapper } = await render('/collect/opcua')
+    await click(wrapper, '批量导入')
+    const listPointsCalls = vi.mocked(collect.listPoints).mock.calls.length
+
+    const dialog = wrapper.getComponent(ImportPointsDialog)
+    const file = {
+      name: 'points.csv',
+      text: () => Promise.resolve('点位编码,名称,寻址串\nt1,温度,ns=2;s=T1'),
+    } as File
+    dialog.getComponent(DtFilePicker).vm.$emit('select', [file])
+    await flushPromises()
+
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(true)
+    expect(wrapper.text()).toContain('points.csv')
+    expect(wrapper.text()).toContain('1 行通过字段校验')
+
+    await vi.advanceTimersByTimeAsync(10_000)
+    await flushPromises()
+
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(true)
+    expect(wrapper.text()).toContain('points.csv')
+    expect(wrapper.text()).toContain('1 行通过字段校验')
+    expect(collect.listPoints).toHaveBeenCalledTimes(listPointsCalls)
   })
 })
