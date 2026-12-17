@@ -179,7 +179,7 @@ function submit(): void {
       label="平台路径"
       required
       placeholder="/api/v1/platform/dataset-tables"
-      hint="仅支持 page/size 页码集合。"
+      hint="仅支持常规分页集合接口（page / size）。"
       :error="pathError"
       :disabled="isBusy || source?.canChangeIdentity === false"
     />
@@ -257,7 +257,7 @@ function submit(): void {
     <DtCheckbox
       v-if="needsAcknowledgement"
       v-model="isAcknowledged"
-      label="我确认这些资料可供拥有 knowledge:use 的用户检索"
+      label="我确认这些资料可供拥有「知识库使用」权限的成员检索"
       :disabled="isBusy"
     />
     <DtButton

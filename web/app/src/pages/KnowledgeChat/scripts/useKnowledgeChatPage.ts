@@ -11,6 +11,8 @@ export function useKnowledgeChatPage(chat?: KnowledgeConversation) {
   return {
     ...state,
     reload: () => actions.reload(state),
+    setShowArchived: (archived: boolean) =>
+      actions.setShowArchived(state, archived),
     select: (sessionId: string | null) => actions.select(state, sessionId),
     create: () => actions.create(state),
     rename: (sessionId: string, title: string) =>

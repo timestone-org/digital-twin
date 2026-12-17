@@ -672,20 +672,20 @@ describe('面板标题栏', () => {
     expect(wrapper.find('.chat-panel__working').exists()).toBe(false)
   })
 
-  it('开新对话键没内容时禁着，答完一轮点它就回到空白草稿、不再接着旧会话', async () => {
+  it('答完一轮点顶栏「新对话」就回到空白草稿、不再接着旧会话', async () => {
     api.listSessions.mockResolvedValue([])
     api.createSession.mockResolvedValue(sessionOf('s9'))
     api.readSession.mockResolvedValue({ ...sessionOf('s9'), messages: [] })
     const wrapper = await render()
-    const clear = () => wrapper.find('button[aria-label="开新对话"]')
-    expect(clear().attributes('disabled')).toBeDefined()
+    const newChat = () =>
+      wrapper.findAll('button').find((one) => one.text() === '新对话')
 
     await wrapper.find('textarea').setValue('上限多少')
     await wrapper.find('button[aria-label="发送"]').trigger('click')
     await flushPromises()
     expect(wrapper.text()).toContain('上限 65 ℃')
 
-    await clear().trigger('click')
+    await newChat()?.trigger('click')
     await flushPromises()
 
     expect(wrapper.text()).not.toContain('上限 65 ℃')
@@ -696,6 +696,22 @@ describe('面板标题栏', () => {
     await wrapper.find('button[aria-label="发送"]').trigger('click')
     await flushPromises()
     expect(api.createSession).toHaveBeenCalledTimes(2)
+  })
+
+  it('切到「已归档」页签时按 isArchived=true 拉取归档会话', async () => {
+    const wrapper = await render()
+    api.listSessions.mockResolvedValueOnce([
+      { ...sessionOf('s-arc', '历史归档'), is_archived: true },
+    ])
+
+    await wrapper
+      .findAll('[data-test="session-archive-filter"] button')
+      .find((btn) => btn.text().includes('已归档'))
+      ?.trigger('click')
+    await flushPromises()
+
+    expect(api.listSessions).toHaveBeenLastCalledWith(true)
+    expect(wrapper.text()).toContain('历史归档')
   })
 })
 

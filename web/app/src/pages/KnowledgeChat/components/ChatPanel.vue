@@ -10,15 +10,16 @@ import { computed, ref, onScopeDispose, provide } from 'vue'
 import { LIVE_SOURCES, createLiveSources } from '../scripts/liveSources'
 import { livePointOfStep } from '@/features/knowledgeChat/liveTools'
 import type { EffortSelection } from '@/features/knowledgeChat/reasoningEffort'
-import ChatToolStep from './ChatToolStep.vue'
 import ChatLivePoint from './ChatLivePoint.vue'
+import ChatStepGroup from './ChatStepGroup.vue'
+import { groupChatSteps } from '../scripts/chatStepGroups'
 import { liveCardRows } from '../scripts/liveCardRows'
 import { MAX_ACTIVE_LIVE_CARDS } from '@/config/app'
 import type {
   KnowledgeChatScopeBase,
   KnowledgeReasoningEffort,
 } from '@dt/contracts'
-import { DtButton, DtCard, DtTag } from '@dt/ui'
+import { DtCard, DtTag } from '@dt/ui'
 
 import type { KnowledgeBase } from '@/api/knowledge'
 import AiCoreIcon from '@/components/ai/AiCoreIcon.vue'
@@ -49,6 +50,9 @@ const sources = createLiveSources()
 provide(LIVE_SOURCES, sources)
 onScopeDispose(sources.dispose)
 const cardRows = computed(() => liveCardRows(props.chat.entries.value))
+const grouped = computed(() =>
+  groupChatSteps(cardRows.value.entries, new Set(cardRows.value.rows.keys())),
+)
 const effectiveLiveCardLimit = computed(() =>
   props.liveCardLimit !== undefined && props.liveCardLimit > 0
     ? props.liveCardLimit
@@ -77,8 +81,6 @@ const effort = ref<EffortSelection>('default')
 const emit = defineEmits<{
   send: [text: string, effort?: KnowledgeReasoningEffort | undefined]
   scope: [ids: string[] | null]
-  /** 开一段新对话：只清屏的话下一句仍带着这一段的服务端上下文，与「清空」字面不符。 */
-  restart: []
 }>()
 function send(text: string): void {
   emit('send', text, effort.value === 'default' ? undefined : effort.value)
@@ -95,7 +97,6 @@ function send(text: string): void {
       <span class="chat-panel__badge" aria-hidden="true">
         <AiCoreIcon :size="24" :mood="chatMood" />
       </span>
-      <span class="chat-panel__name">知识库对话</span>
       <span class="chat-panel__where" :title="title ?? '新对话'">{{
         title ?? '新对话'
       }}</span>
@@ -106,19 +107,10 @@ function send(text: string): void {
       <DtTag v-else-if="chat.isRunning.value" intent="info" size="sm">
         回答中
       </DtTag>
-      <DtButton
-        variant="ghost"
-        size="xs"
-        icon="plus"
-        aria-label="开新对话"
-        title="新建对话，当前对话仍保留在历史记录中"
-        :disabled="chat.entries.value.length === 0"
-        @click="$emit('restart')"
-      />
     </header>
 
     <AiTimeline
-      :entries="cardRows.entries"
+      :entries="grouped.entries"
       :starters="starters"
       empty-title="知识检索与实时数据查询"
       @starter="send"
@@ -139,7 +131,7 @@ function send(text: string): void {
             />
           </ul>
         </li>
-        <ChatToolStep v-else :step="step" :enabled="false" />
+        <ChatStepGroup v-else :steps="grouped.groups.get(entryId) ?? [step]" />
       </template>
     </AiTimeline>
 
@@ -253,30 +245,18 @@ function send(text: string): void {
   background: rgba(var(--accent-primary-rgb), 0.1);
 }
 
-.chat-panel__name {
-  color: var(--text-title);
-  font-family: var(--font-display);
-  font-size: var(--font-size-body);
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  white-space: nowrap;
-  text-shadow: 0 0 12px var(--fx-glow-title);
-}
-
 .chat-panel__where {
-  max-width: 24rem;
+  max-width: 32rem;
   margin-right: auto;
-  padding: 0.0625rem 0.5rem;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-pill);
-  background: rgba(var(--neutral-fg-rgb), 0.05);
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--text-secondary);
-  font-size: var(--font-size-caption);
-  line-height: 1.45;
+  color: var(--text-title);
+  font-family: var(--font-display);
+  font-size: var(--font-size-body);
+  font-weight: 600;
+  letter-spacing: 0.015em;
 }
 
 /* 消息列钉在可读的宽度上居中：铺满整块面板时一行有一千多像素，读起来要甩头 */

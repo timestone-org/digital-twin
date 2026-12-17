@@ -19,6 +19,20 @@ const props = defineProps<{
 }>()
 
 const parts = computed(() => splitByQuery(props.hit.text, props.query))
+
+/** 去除 headingPath 内相邻重复段，并在与 where 完全相同时省略，避免「三、系统示意 · 三、系统示意」。 */
+const headingText = computed(() => {
+  const segments = props.hit.headingPath
+    .split(/\s*>\s*/)
+    .map((item) => item.trim())
+    .filter((item) => item !== '')
+  const deduped: string[] = []
+  for (const seg of segments) {
+    if (deduped.at(-1) !== seg) deduped.push(seg)
+  }
+  const joined = deduped.join(' > ')
+  return joined === props.hit.where.trim() ? '' : joined
+})
 </script>
 
 <template>
@@ -39,9 +53,9 @@ const parts = computed(() => splitByQuery(props.hit.text, props.query))
           <span aria-hidden="true">·</span>
           <span>{{ props.hit.where }}</span>
         </template>
-        <template v-if="props.hit.headingPath !== ''">
+        <template v-if="headingText !== ''">
           <span aria-hidden="true">·</span>
-          <span class="text-text-disabled">{{ props.hit.headingPath }}</span>
+          <span class="text-text-disabled">{{ headingText }}</span>
         </template>
         <DtTag
           v-if="props.hit.why !== ''"

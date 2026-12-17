@@ -204,7 +204,8 @@ function onKeydown(event: KeyboardEvent): void {
 
 <style scoped lang="scss">
 .kb-compose__effort {
-  width: 10rem;
+  min-width: 12.5rem;
+  width: auto;
 }
 
 .kb-compose {

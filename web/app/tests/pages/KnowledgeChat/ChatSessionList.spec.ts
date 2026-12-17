@@ -35,6 +35,45 @@ describe('ChatSessionList', () => {
     })
     expect(wrapper.text()).toContain('暂无对话记录')
   })
+
+  it('支持按标题搜索对话，无匹配时给出空提示', async () => {
+    const wrapper = mount(ChatSessionList, {
+      props: {
+        sessions: [sessionOf('s1', '锅炉巡检'), sessionOf('s2', '冷机能耗')],
+        selectedId: null,
+      },
+    })
+
+    await wrapper.get('[data-test="session-search"]').setValue('冷机')
+    expect(wrapper.text()).toContain('冷机能耗')
+    expect(wrapper.text()).not.toContain('锅炉巡检')
+
+    await wrapper.get('[data-test="session-search"]').setValue('不存在')
+    expect(wrapper.find('[data-test="session-search-empty"]').exists()).toBe(
+      true,
+    )
+  })
+
+  it('支持切换「已归档」筛选，已归档会话不再展示归档按钮', async () => {
+    const archived: KnowledgeChatSession = {
+      ...sessionOf('s-arc', '旧记录'),
+      is_archived: true,
+    }
+    const wrapper = mount(ChatSessionList, {
+      props: {
+        sessions: [archived],
+        selectedId: null,
+        showArchived: true,
+      },
+    })
+
+    expect(wrapper.find('button[aria-label="归档"]').exists()).toBe(false)
+    await wrapper
+      .findAll('[data-test="session-archive-filter"] button')
+      .find((btn) => btn.text().includes('进行中'))
+      ?.trigger('click')
+    expect(wrapper.emitted('update:showArchived')).toEqual([[false]])
+  })
 })
 
 describe('ChatSessionItem 的行内改名', () => {

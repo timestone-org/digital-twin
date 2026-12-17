@@ -402,7 +402,7 @@ describe('如实报索引的毛病', () => {
 })
 
 describe('没接嵌入模型', () => {
-  it('先说清楚并指去模型管理，传文档不可点', async () => {
+  it('先说清楚并指去模型管理，上传文档不可点', async () => {
     api.readCapability.mockResolvedValue({
       ...READY,
       isEmbeddingEnabled: false,
@@ -413,7 +413,7 @@ describe('没接嵌入模型', () => {
     expect(wrapper.text()).toContain('尚未为「知识库嵌入」分配模型')
     const picker = wrapper
       .findAll('button')
-      .find((one) => one.text().includes('传文档'))
+      .find((one) => one.text().includes('上传文档'))
     expect(picker?.attributes('disabled')).toBeDefined()
   })
 
@@ -1023,7 +1023,7 @@ describe('原件预览', () => {
 })
 
 describe('权限', () => {
-  it('只有 use 时看不到建库、传文档与改文档的入口', async () => {
+  it('只有 use 时看不到建库、上传文档与改文档的入口', async () => {
     // ⚠ 收不住的话，用户点了才在后端撞 403，而那时他已经选完文件了
     const wrapper = await render(['knowledge:use'])
 
@@ -1033,7 +1033,7 @@ describe('权限', () => {
     expect(labels).not.toContain('重新解析')
     expect(wrapper.find('button[aria-label="删除文档"]').exists()).toBe(false)
     expect(wrapper.find('button[aria-label="删除知识库"]').exists()).toBe(false)
-    expect(wrapper.text()).not.toContain('传文档')
+    expect(wrapper.text()).not.toContain('上传文档')
   })
 
   it('有 write 但没有 manage 时，能改文档不能建库删库', async () => {
@@ -1063,7 +1063,7 @@ describe('知识来源入口', () => {
     await entry?.trigger('click')
     await flushPromises()
     expect(api.listSources).toHaveBeenCalledWith('b1', expect.any(AbortSignal))
-    expect(document.body.textContent).toContain('knowledge:use')
+    expect(document.body.textContent).toContain('知识库使用')
     expect(document.body.textContent).toContain('不保存凭据')
   })
 

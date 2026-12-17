@@ -36,11 +36,27 @@ const statuses: Record<KnowledgeReembeddingStatus, string> = {
     class="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-border-subtle pt-3 text-sm"
   >
     <div v-if="job" class="min-w-0 flex-1" role="status">
-      <p class="m-0 font-medium">{{ statuses[job.status] }}</p>
-      <p class="m-0 text-xs text-text-secondary">
-        目标模型 {{ job.target_model }} · {{ job.target_dimensions }} 维，已处理
-        {{ job.completed_chunks }} / {{ job.total_chunks }} 块
+      <p
+        v-if="job.status === 'succeeded'"
+        class="m-0 flex flex-wrap items-center gap-x-2 text-xs text-text-secondary"
+      >
+        <span class="font-medium text-text-primary">{{
+          statuses[job.status]
+        }}</span>
+        <span>
+          {{ job.target_model }} · {{ job.target_dimensions }} 维（{{
+            job.completed_chunks
+          }}/{{ job.total_chunks }} 块）
+        </span>
       </p>
+      <template v-else>
+        <p class="m-0 font-medium">{{ statuses[job.status] }}</p>
+        <p class="m-0 text-xs text-text-secondary">
+          目标模型 {{ job.target_model }} ·
+          {{ job.target_dimensions }} 维，已处理 {{ job.completed_chunks }} /
+          {{ job.total_chunks }} 块
+        </p>
+      </template>
       <DtProgress
         v-if="active"
         size="sm"

@@ -114,6 +114,7 @@ function cancelRename(): void {
           @click="startRename"
         />
         <DtButton
+          v-if="!session.is_archived"
           variant="ghost"
           size="xs"
           icon="folder"

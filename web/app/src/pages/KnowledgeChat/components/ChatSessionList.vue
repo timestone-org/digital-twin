@@ -1,26 +1,60 @@
 <script setup lang="ts">
 /**
- * @fileoverview 左栏：对话清单卡片。选择与改名 / 归档 / 删除都冒泡给页面，
- * 本组件不发请求。
+ * @fileoverview 左栏：对话清单卡片。支持按标题搜索、切换进行中/已归档视图，
+ * 选择与改名 / 归档 / 删除都冒泡给页面，本组件不发请求。
  */
-import type { KnowledgeChatSession } from '@dt/contracts'
-import { DtCard, DtEmpty, DtSkeleton, DtTag } from '@dt/ui'
+import { computed, ref } from 'vue'
+import type { DtSegmentedOption, KnowledgeChatSession } from '@dt/contracts'
+import {
+  DtCard,
+  DtEmpty,
+  DtInput,
+  DtSegmented,
+  DtSkeleton,
+  DtTag,
+} from '@dt/ui'
 
+import { sessionLabel } from '../scripts/sessionLabel'
 import ChatSessionItem from './ChatSessionItem.vue'
 
-defineProps<{
-  sessions: readonly KnowledgeChatSession[]
-  selectedId: string | null
-  /** 清单还在取：没有行时给骨架，不说「暂无对话记录」。 */
-  loading?: boolean
-}>()
+const props = withDefaults(
+  defineProps<{
+    sessions: readonly KnowledgeChatSession[]
+    selectedId: string | null
+    /** 清单还在取：没有行时给骨架，不说「暂无对话记录」。 */
+    loading?: boolean
+    /** 当前是否正在查看已归档对话。 */
+    showArchived?: boolean
+  }>(),
+  { loading: false, showArchived: false },
+)
 
-defineEmits<{
+const emit = defineEmits<{
   select: [sessionId: string]
   rename: [sessionId: string, title: string]
   archive: [sessionId: string]
   remove: [sessionId: string]
+  'update:showArchived': [archived: boolean]
 }>()
+
+const ARCHIVE_TABS: readonly DtSegmentedOption[] = [
+  { value: 'active', label: '进行中' },
+  { value: 'archived', label: '已归档' },
+]
+
+const searchQuery = ref('')
+
+const filteredSessions = computed(() => {
+  const needle = searchQuery.value.trim().toLowerCase()
+  if (needle === '') return props.sessions
+  return props.sessions.filter((one) =>
+    sessionLabel(one).toLowerCase().includes(needle),
+  )
+})
+
+function onFilterChange(value: string): void {
+  emit('update:showArchived', value === 'archived')
+}
 </script>
 
 <template>
@@ -30,6 +64,27 @@ defineEmits<{
         {{ sessions.length }}
       </DtTag>
     </template>
+
+    <div class="mb-2 flex shrink-0 flex-col gap-2">
+      <DtSegmented
+        size="sm"
+        block
+        aria-label="对话状态筛选"
+        data-test="session-archive-filter"
+        :model-value="showArchived ? 'archived' : 'active'"
+        :options="ARCHIVE_TABS"
+        @update:model-value="onFilterChange"
+      />
+      <DtInput
+        v-if="sessions.length > 0 || searchQuery !== ''"
+        v-model="searchQuery"
+        size="sm"
+        clearable
+        placeholder="搜索对话…"
+        aria-label="搜索对话"
+        data-test="session-search"
+      />
+    </div>
 
     <div class="relative min-h-0 flex-1">
       <div class="absolute inset-0 overflow-y-auto">
@@ -42,12 +97,23 @@ defineEmits<{
         <DtEmpty
           v-else-if="sessions.length === 0"
           icon="sparkles"
-          title="暂无对话记录"
-          hint="发送消息后将自动创建对话。"
+          :title="showArchived ? '暂无已归档对话' : '暂无对话记录'"
+          :hint="
+            showArchived
+              ? '归档后的历史对话会保存在这里。'
+              : '发送消息后将自动创建对话。'
+          "
+        />
+        <DtEmpty
+          v-else-if="filteredSessions.length === 0"
+          icon="search"
+          title="没有匹配的对话"
+          hint="试试换一个关键词。"
+          data-test="session-search-empty"
         />
         <ul v-else class="flex flex-col gap-2">
           <ChatSessionItem
-            v-for="one in sessions"
+            v-for="one in filteredSessions"
             :key="one.id"
             :session="one"
             :active="one.id === selectedId"
