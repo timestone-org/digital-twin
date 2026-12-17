@@ -247,6 +247,33 @@ describe('预检', () => {
     expect(document.body.textContent).toContain('文件读取失败')
     expect(bodyButton('导入')?.disabled).toBe(true)
   })
+
+  it('同一数据源对象引用刷新时不清空已选文件与预检结果，也不重复扫描已有点位', async () => {
+    const list = vi
+      .spyOn(collectApi, 'listPoints')
+      .mockResolvedValue(listing([]))
+    const wrapper = mount(ImportPointsDialog, {
+      props: { modelValue: false, source: { id: 's1', protocol: 'opcua' } },
+      attachTo: document.body,
+    })
+    await wrapper.setProps({ modelValue: true })
+    await flushPromises()
+    expect(list).toHaveBeenCalledTimes(1)
+
+    await select(wrapper, `${HEADER}\nt1,温度,ns=2;s=T1`)
+    expect(document.body.textContent).toContain('points.csv')
+    expect(document.body.textContent).toContain('1 行通过字段校验')
+    expect(bodyButton('导入 1 个点位')?.disabled).toBe(false)
+
+    // 模拟采集页每 10 秒轮询返回同一数据源的新对象引用
+    await wrapper.setProps({ source: { id: 's1', protocol: 'opcua' } })
+    await flushPromises()
+
+    expect(list).toHaveBeenCalledTimes(1)
+    expect(document.body.textContent).toContain('points.csv')
+    expect(document.body.textContent).toContain('1 行通过字段校验')
+    expect(bodyButton('导入 1 个点位')?.disabled).toBe(false)
+  })
 })
 
 describe('提交', () => {
@@ -380,5 +407,93 @@ describe('提交', () => {
     expect(text).toContain('第 1 批')
     expect(text).toContain('t1')
     expect(wrapper.emitted('imported')).toBeUndefined()
+  })
+
+  it('导入完成后同一数据源对象引用刷新时保留提交结果', async () => {
+    vi.spyOn(collectApi, 'importPoints').mockResolvedValue({
+      created_count: 1,
+      updated_count: 0,
+      unchanged_count: 0,
+      items: [point('t1')],
+      address_checks: [],
+    })
+    const wrapper = await render()
+    await select(wrapper, `${HEADER}\nt1,温度,ns=2;s=T1`)
+    bodyButton('导入')?.click()
+    await flushPromises()
+    expect(document.body.textContent).toContain('已新增 1 个点位')
+
+    await wrapper.setProps({ source: { id: 's1', protocol: 'opcua' } })
+    await flushPromises()
+
+    expect(document.body.textContent).toContain('points.csv')
+    expect(document.body.textContent).toContain('已新增 1 个点位')
+  })
+
+  it('已选未提交文件时点击遮罩保留文件不关窗，导入进行中禁止关闭，完成后可正常关闭', async () => {
+    let finishImport: (value: {
+      created_count: number
+      updated_count: number
+      unchanged_count: number
+      items: CollectPoint[]
+      address_checks: []
+    }) => void = () => undefined
+    const pendingImport = new Promise<{
+      created_count: number
+      updated_count: number
+      unchanged_count: number
+      items: CollectPoint[]
+      address_checks: []
+    }>((resolve) => {
+      finishImport = resolve
+    })
+    vi.spyOn(collectApi, 'importPoints').mockReturnValue(pendingImport)
+
+    const wrapper = await render()
+    await select(wrapper, `${HEADER}\nt1,温度,ns=2;s=T1`)
+
+    const backdrop = document.body.querySelector<HTMLElement>(
+      '.dt-modal__backdrop',
+    )
+    backdrop?.click()
+    await flushPromises()
+    expect(wrapper.emitted('update:modelValue')).toBeUndefined()
+    expect(document.body.textContent).toContain('存在未提交的更改')
+    expect(document.body.textContent).toContain('points.csv')
+
+    bodyButton('导入 1 个点位')?.click()
+    await flushPromises()
+
+    backdrop?.click()
+    document.body
+      .querySelector('.dt-modal')
+      ?.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+      )
+    document.body
+      .querySelector('.dt-modal')
+      ?.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+      )
+    document.body
+      .querySelector<HTMLButtonElement>('[aria-label="关闭"]')
+      ?.click()
+    expect(bodyButton('取消')?.disabled).toBe(true)
+    bodyButton('取消')?.click()
+    await flushPromises()
+    expect(wrapper.emitted('update:modelValue')).toBeUndefined()
+
+    finishImport({
+      created_count: 1,
+      updated_count: 0,
+      unchanged_count: 0,
+      items: [point('t1')],
+      address_checks: [],
+    })
+    await flushPromises()
+
+    bodyButton('关闭')?.click()
+    await flushPromises()
+    expect(wrapper.emitted('update:modelValue')).toEqual([[false]])
   })
 })

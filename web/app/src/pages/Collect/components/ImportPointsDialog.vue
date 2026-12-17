@@ -66,19 +66,23 @@ const {
 const busy = ref(false)
 const progress = ref({ done: 0, total: 0 })
 const outcome = ref<CsvImportOutcome | null>(null)
+const isDirty = computed(() => fileName.value !== '' && outcome.value === null)
 
-watch(
-  () => [props.modelValue, props.source.id] as const,
-  ([open]) => {
-    if (!open) {
-      cancel()
-      return
-    }
-    outcome.value = null
-    progress.value = { done: 0, total: 0 }
-    void reset(props.source.id)
-  },
-)
+// ⚠ 逐项监听避免单 getter 返回新数组：数据源 10 秒轮询换引用时会误重置已选文件
+watch([() => props.modelValue, () => props.source.id], ([open]) => {
+  if (!open) {
+    cancel()
+    return
+  }
+  outcome.value = null
+  progress.value = { done: 0, total: 0 }
+  void reset(props.source.id)
+})
+
+function handleModalUpdate(open: boolean): void {
+  if (!open && busy.value) return
+  emit('update:modelValue', open)
+}
 
 const batchCount = computed(() =>
   Math.ceil(submittable.value.length / COLLECT_POINT_BATCH_MAX),
@@ -132,7 +136,9 @@ async function submit(): Promise<void> {
     :model-value="modelValue"
     title="批量导入点位"
     width="46rem"
-    @update:model-value="emit('update:modelValue', $event)"
+    :dirty="isDirty"
+    :close-on-backdrop="!busy"
+    @update:model-value="handleModalUpdate"
   >
     <div class="flex flex-col gap-3">
       <div class="flex flex-wrap items-center gap-2">
@@ -260,7 +266,11 @@ async function submit(): Promise<void> {
     </div>
 
     <template #footer>
-      <DtButton variant="ghost" @click="emit('update:modelValue', false)">
+      <DtButton
+        variant="ghost"
+        :disabled="busy"
+        @click="handleModalUpdate(false)"
+      >
         {{ outcome ? '关闭' : '取消' }}
       </DtButton>
       <DtButton
