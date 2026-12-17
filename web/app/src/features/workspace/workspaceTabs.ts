@@ -97,6 +97,38 @@ export class WorkspaceTabs implements Workspace {
     return this.closeKeys(otherKeys, true)
   }
 
+  evict(matches: (tab: WorkspaceTab) => boolean): void {
+    const removed = this.tabs.value.filter(
+      (tab) => tab.key !== '/' && matches(tab),
+    )
+    if (removed.length === 0) return
+    const activeTab = removed.find((tab) => tab.key === this.activeKey.value)
+    const removedGenerations = new Set(removed.map((tab) => tab.generation))
+    const remaining = this.tabs.value.filter(
+      (tab) => !removedGenerations.has(tab.generation),
+    )
+    if (activeTab !== undefined) {
+      const index = this.tabs.value.findIndex(
+        (tab) => tab.generation === activeTab.generation,
+      )
+      const neighbor =
+        remaining[Math.min(index, remaining.length - 1)] ?? remaining[0]
+      const target = neighbor?.route.fullPath ?? '/'
+      this.approvedClose.add(activeTab.generation)
+      void this.router.replace(target).finally(() => {
+        this.approvedClose.delete(activeTab.generation)
+      })
+    }
+    this.tabs.value = remaining
+    for (const tab of removed) {
+      this.guards.delete(tab.key)
+      const dashboardId = tab.route.params['dashboardId']
+      if (typeof dashboardId === 'string') {
+        this.dashboardVersions.delete(dashboardId)
+      }
+    }
+  }
+
   confirmLogout(): Promise<boolean> {
     return this.runClosing('logout', async () => {
       const tabs = this.tabs.value
