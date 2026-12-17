@@ -778,7 +778,11 @@ services:
   # 匿名前缀没设上，而现象要等到现场大屏机取模型时才是一个 403。
   # 共享桶的素材暂存到期由存储管理员合并，见 docker/README.md。
   minio-init:
-    image: minio/mc:RELEASE.2025-04-16T18-13-26Z
+    image: digitaltwin/minio-client:2025.08.13-7394ce0d
+    pull_policy: build
+    build:
+      context: ./minio
+      target: client
     environment:
       OSS_ENDPOINT: ${OSS_ENDPOINT:?必填：对象存储地址，带 scheme}
       OSS_BUCKET: ${OSS_BUCKET:-digitaltwin}
