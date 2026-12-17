@@ -370,3 +370,71 @@ def test_no_ai_html_switch_is_scoped_to_static_pages() -> None:
     assert "disable-ai-page.conf" not in (
         ROOT / "docker/compose.yml"
     ).read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("filename", CONFIGS)
+def test_no_proxy_pass_interpolates_decoded_uri(filename: str) -> None:
+    """变量式 proxy_pass 拼接解码后 $uri 会跳过转义，导致走私。
+
+    Args: filename。"""
+    _, blocks = load(filename)
+    for block in blocks:
+        for target in re.findall(r"\bproxy_pass\s+([^;]+);", block.body):
+            assert not re.search(r"\$(?:uri|document_uri)\b", target), (
+                filename,
+                block.match,
+                target,
+            )
+
+
+@pytest.mark.parametrize("filename", CONFIGS)
+def test_oss_locations_fail_closed_after_rewrite(filename: str) -> None:
+    """/oss/ 与 /oss/resolve/models/ 改写未命中时必须就地拒绝，不得穿透上游。
+
+    Args: filename。"""
+    _, blocks = load(filename)
+
+    oss_body = find(blocks, "^~ /oss/").body
+    assert re.search(
+        r"\brewrite\s+\^/oss/\(\.\*\)\$\s+/[^;\s]+/\$1\s+break;\s*return\s+400;",
+        oss_body,
+    ), (filename, oss_body)
+    assert re.search(
+        r"\bproxy_pass\s+http://\$(?:dt_)?oss_upstream;", oss_body
+    ), (filename, oss_body)
+
+    resolve_body = find(blocks, "^~ /oss/resolve/models/").body
+    rewrite = re.search(
+        r'\brewrite\s+"([^"]+)"\s+/api/v1/platform/public-assets/\$1/\$2\?\s+break;\s*return\s+404;',
+        resolve_body,
+    )
+    assert rewrite is not None, (filename, resolve_body)
+    pattern = re.compile(rewrite.group(1))
+    valid_uuid = "123e4567-e89b-12d3-a456-426614174000"
+    for variant in ("original", "high", "medium", "low"):
+        assert pattern.fullmatch(f"/oss/resolve/models/{valid_uuid}/{variant}")
+    for bad in (
+        f"/oss/resolve/models/{valid_uuid}/original\r\nX-Inject: 1",
+        f"/oss/resolve/models/{valid_uuid}/original HTTP/1.1",
+        f"/oss/resolve/models/{valid_uuid}/original/extra",
+        "/oss/resolve/models/not-a-uuid/original",
+    ):
+        assert not pattern.fullmatch(bad), bad
+    assert re.search(
+        r"\bproxy_pass\s+http://\$(?:dt_)?platform_upstream;", resolve_body
+    ), (filename, resolve_body)
+
+
+def test_compose_minio_init_uses_local_client_build() -> None:
+    """全栈 compose 的 minio-init 与独立存储编排一致，使用本地 client 构建。"""
+    compose = (ROOT / "docker/compose.yml").read_text(encoding="utf-8")
+    assert "minio/mc:RELEASE.2025-04-16T18-13-26Z" not in compose
+    assert re.search(
+        r"minio-init:\s*\n"
+        r"\s+image:\s+digitaltwin/minio-client:2025\.08\.13-7394ce0d\s*\n"
+        r"\s+pull_policy:\s+build\s*\n"
+        r"\s+build:\s*\n"
+        r"\s+context:\s+\./minio\s*\n"
+        r"\s+target:\s+client\b",
+        compose,
+    )

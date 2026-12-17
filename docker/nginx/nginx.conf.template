@@ -68,7 +68,9 @@ http {
   # 而边缘不参与后端镜像的构建、`up -d --build` 不会重建它，于是它抱着一个
   # 已经不存在的地址一直打，全站 /api 一律 502 且**不会自愈**，只有重启边缘才好。
   # 写成变量后 proxy_pass 走 resolver，每 10s 重新解析一次，IP 漂移自愈。
-  # ⚠ 变量式 proxy_pass 不会自动补请求 URI，每处都要显式写 $request_uri。
+  # ⚠ 变量式 proxy_pass 在未做 rewrite 时显式写 $request_uri；
+  # 若前面已有 `rewrite ... break;`，则省略 URI 后缀（`proxy_pass http://$upstream;`），
+  # 让 nginx 按 ngx_escape_uri 重新转义改写后的 $uri，绝不拼接解码后的 $uri。
   map $host $auth_upstream     { default 'auth-server:8004'; }
   map $host $platform_upstream { default 'platform-server:8005'; }
   # ⚠ 只有 opcua-server 的 HTTP 管理面在这里。实例的 opc.tcp 端口是二进制 TCP，
@@ -288,8 +290,10 @@ map $host $hierarchy_upstream { default 'hierarchy-server:8010'; }
       proxy_set_header X-Auth-Sig-V2    "";
       limit_req zone=asset_resolve burst=100 nodelay;
       limit_req_status 429;
-      rewrite ^/oss/resolve/models/([^/]+)/([^/]+)$ /api/v1/platform/public-assets/$1/$2 break;
-      proxy_pass http://$platform_upstream$uri;
+      rewrite "^/oss/resolve/models/([0-9a-fA-F-]{36})/([a-z0-9_-]+)$" /api/v1/platform/public-assets/$1/$2? break;
+      return 404;
+      proxy_pass http://$platform_upstream;
+      proxy_http_version 1.1;
       proxy_set_header Host $host;
       proxy_connect_timeout 5s;
       proxy_read_timeout 10s;
@@ -306,10 +310,11 @@ map $host $hierarchy_upstream { default 'hierarchy-server:8010'; }
       proxy_set_header X-Auth-Sig       "";
       proxy_set_header X-Auth-Sig-V2    "";
       # 桶名不出现在对外地址里：换桶只改一个环境变量，存量 asset: 引用不受影响
+      # ⚠ 不写 `$uri` 后缀：rewrite 改写 r->uri 后，变量式 proxy_pass 省略 URI 会让
+      # nginx 自动按 ngx_escape_uri 转义并补齐 $args；若未命中 rewrite（如含 %0a）则 400 拒绝。
       rewrite ^/oss/(.*)$ /${OSS_BUCKET}/$1 break;
-      # ⚠ 这里是 $uri 不是 $request_uri：上一行 rewrite 刚把路径改写成带桶名的，
-      # 而 $request_uri 是改写**前**的原始值，用它等于把桶名丢掉，一律 404。
-      proxy_pass http://$oss_upstream$uri$is_args$args;
+      return 400;
+      proxy_pass http://$oss_upstream;
       proxy_set_header Host $host;
       proxy_set_header X-Real-IP $remote_addr;
       proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
