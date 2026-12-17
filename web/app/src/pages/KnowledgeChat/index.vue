@@ -77,7 +77,13 @@ onMounted(() => void page.reload())
       <DtResizableLayout
         class="min-h-0 flex-1"
         :panes="[
-          { id: 'sessions', label: '对话列表', size: 1, minSize: 200 },
+          {
+            id: 'sessions',
+            label: '对话列表',
+            size: 1,
+            minSize: 200,
+            maxSize: 360,
+          },
           { id: 'chat', label: '对话内容', size: 3, minSize: 320 },
         ]"
         :stack-at="1000"
@@ -89,10 +95,12 @@ onMounted(() => void page.reload())
               :sessions="page.sessions.value"
               :selected-id="page.selectedId.value"
               :loading="page.isLoading.value"
+              :show-archived="page.showArchived.value"
               @select="page.select"
               @rename="page.rename"
               @archive="page.archive"
               @remove="removeSession"
+              @update:show-archived="(v) => void page.setShowArchived(v)"
             />
           </aside>
         </template>
@@ -109,7 +117,6 @@ onMounted(() => void page.reload())
               :bases="page.bases.value"
               :scope="page.scope.value"
               @send="(text, effort) => void page.send(text, effort)"
-              @restart="page.create"
               @scope="(ids: string[] | null) => void page.setScope(ids)"
             />
           </section>

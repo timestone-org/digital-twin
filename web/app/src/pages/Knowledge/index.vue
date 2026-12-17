@@ -155,7 +155,7 @@ async function removeDocument(doc: KnowledgeDocument): Promise<void> {
             page.upload.value !== null ||
             page.isEmbeddingMissing.value
           "
-          :label="page.upload.value === null ? '传文档' : '上传中…'"
+          :label="page.upload.value === null ? '上传文档' : '上传中…'"
           size="sm"
           @select="addFiles"
         />

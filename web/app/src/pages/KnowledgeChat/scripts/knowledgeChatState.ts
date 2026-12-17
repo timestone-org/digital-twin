@@ -23,6 +23,7 @@ export function createState(chat?: KnowledgeConversation) {
   const { selectedId, current } = sessionState
   const error = ref('')
   const isLoading = ref(false)
+  const showArchived = ref(false)
   /** 这套部署接了语音识别。取不到当 false，只是少一枚麦克风键，不挡对话。 */
   const isAsrEnabled = ref(false)
   const liveCardLimit = ref<number>()
@@ -61,6 +62,7 @@ export function createState(chat?: KnowledgeConversation) {
     ...sessionState,
     error,
     isLoading,
+    showArchived,
     isAsrEnabled,
     liveCardLimit,
     bases,

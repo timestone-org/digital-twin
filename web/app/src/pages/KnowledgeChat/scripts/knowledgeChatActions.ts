@@ -48,11 +48,22 @@ async function loadSessions(state: KnowledgeChatState): Promise<void> {
   await guarded(state, async () => {
     state.isLoading.value = true
     try {
-      state.sessions.value = await listSessions()
+      state.sessions.value = await listSessions(state.showArchived.value)
     } finally {
       state.isLoading.value = false
     }
   })
+}
+
+/** 切换进行中/已归档会话清单，并清空当前选中态避免视图错位。 */
+export async function setShowArchived(
+  state: KnowledgeChatState,
+  archived: boolean,
+): Promise<void> {
+  if (state.showArchived.value === archived) return
+  state.showArchived.value = archived
+  await select(state, null)
+  await loadSessions(state)
 }
 
 /** 取不到能力就按未接语音和默认实时卡片上限处理，不阻断对话也不报错。 */
