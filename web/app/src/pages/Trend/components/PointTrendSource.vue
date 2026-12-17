@@ -94,6 +94,11 @@ function togglePoint(key: string): void {
   trend.toggle(key)
 }
 
+function selectSource(sourceId: string): void {
+  trend.picker.sourceId.value = sourceId
+  void trend.picker.search()
+}
+
 const aggregateOptions: readonly DtSelectOption[] = COLLECT_AGGREGATES.map(
   (value) => ({ value, label: AGGREGATE_LABELS[value] ?? value }),
 )
@@ -201,25 +206,32 @@ onUnmounted(() => {
     </template>
 
     <template #filters>
-      <DtInput
-        v-model="trend.picker.keyword.value"
+      <DtSelect
+        v-if="trend.picker.sourceOptions.value.length > 1"
+        :model-value="trend.picker.sourceId.value"
+        :options="trend.picker.sourceOptions.value"
+        label="数据源筛选"
         size="sm"
-        label="点位搜索"
-        placeholder="输入点位名称或编码后按回车键"
-        @enter="trend.picker.search()"
-      >
-        <template #leading><DtIcon name="search" :size="14" /></template>
-      </DtInput>
+        data-test="trend-source-filter"
+        @update:model-value="selectSource"
+      />
 
-      <div class="flex items-center justify-between gap-2">
-        <DtSwitch
-          :model-value="trend.drawableOnly.value"
+      <div
+        class="flex flex-nowrap items-end gap-1.5"
+        data-test="trend-point-search-group"
+      >
+        <DtInput
+          v-model="trend.picker.keyword.value"
+          class="min-w-0 flex-1"
           size="sm"
-          label="仅显示已启用归档的点位"
-          @update:model-value="trend.drawableOnly.value = $event"
-        />
+          label="点位搜索"
+          placeholder="输入点位名称或编码后按回车键"
+          @enter="trend.picker.search()"
+        >
+          <template #leading><DtIcon name="search" :size="14" /></template>
+        </DtInput>
         <DtIconButton
-          variant="ghost"
+          variant="outline"
           intent="neutral"
           size="sm"
           :loading="trend.picker.loading.value"
@@ -228,6 +240,13 @@ onUnmounted(() => {
           @click="trend.picker.search()"
         />
       </div>
+
+      <DtSwitch
+        :model-value="trend.drawableOnly.value"
+        size="sm"
+        label="仅显示已启用归档的点位"
+        @update:model-value="trend.drawableOnly.value = $event"
+      />
 
       <DtNotice
         v-if="trend.picker.error.value"

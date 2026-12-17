@@ -665,3 +665,56 @@ it('同名点按可读的数据源名称区分，图例不暴露长键', async (
   expect(wrapper.text()).toContain('二号车间 PLC')
   expect(wrapper.text()).not.toContain('s1:p1')
 })
+
+describe('数据源筛选与选点交互打磨', () => {
+  it('多个数据源时展示数据源筛选，切换数据源立刻重搜对应点位', async () => {
+    signIn([PERMISSION_CODES.collectView])
+    vi.mocked(collect.listSources).mockResolvedValue({
+      items: [source(), source({ id: 's2', name: '二号车间 PLC' })],
+      total: 2,
+      page: 1,
+      size: 200,
+    })
+    const wrapper = await open()
+
+    await triggerOf(wrapper, '数据源筛选')?.trigger('click')
+    await flushPromises()
+    const item = [...document.querySelectorAll('.dt-select-menu__item')].find(
+      (one) => one.textContent?.includes('二号车间 PLC'),
+    )
+    item?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    await flushPromises()
+
+    expect(vi.mocked(collect.listPoints).mock.calls.at(-1)?.[0]?.sourceId).toBe(
+      's2',
+    )
+  })
+
+  it('点位搜索框与搜索键在同一不换行输入组内，已选标签可一键取消，原值开关位于图表头部', async () => {
+    signIn([PERMISSION_CODES.collectView])
+    const wrapper = await open()
+
+    const group = wrapper.get('[data-test="trend-point-search-group"]')
+    const input = group.get('input[type="text"]')
+    expect(group.find('button[aria-label="搜索"]').exists()).toBe(true)
+    await input.setValue('压力')
+    await input.trigger('keydown', { key: 'Enter' })
+    await flushPromises()
+    expect(vi.mocked(collect.listPoints).mock.calls.at(-1)?.[0]?.q).toBe('压力')
+
+    await wrapper.get('input[type="checkbox"]').setValue(true)
+    const chips = wrapper.get('[data-test="trend-selected-chips"]')
+    expect(chips.text()).toContain('车间温度')
+
+    await chips.get('button').trigger('click')
+    expect(wrapper.find('[data-test="trend-selected-chips"]').exists()).toBe(
+      false,
+    )
+
+    const rawToggle = wrapper.get('[data-test="trend-raw-toggle"]')
+    expect(rawToggle.attributes('aria-pressed')).toBe('false')
+    await rawToggle.trigger('click')
+    expect(rawToggle.attributes('aria-pressed')).toBe('true')
+    expect(rawToggle.text()).toContain('恢复显示精度')
+  })
+})
