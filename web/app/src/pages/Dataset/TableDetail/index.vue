@@ -143,33 +143,38 @@ onMounted(() => {
       >
         <div
           v-if="detail.table.value"
-          class="flex h-full min-h-0 flex-col gap-4"
+          class="flex h-full min-h-0 flex-col gap-3"
         >
-          <div class="flex flex-wrap items-center gap-2 text-xs">
-            <DtTag mono size="sm">{{ detail.table.value.code }}</DtTag>
-            <DtTag
-              size="sm"
-              :intent="detail.table.value.is_enabled ? 'success' : 'neutral'"
-            >
-              {{ detail.table.value.is_enabled ? '启用' : '停用' }}
-            </DtTag>
-            <!-- ⚠ 整页只摆这一处，行内不再重复——每行挂一句是纯噪音。
-                 判据见 WRITE_CODES；`mode="any"` 即「四个占一个就不是只读」。
-                 默认插槽刻意留空：有权限时这里什么都不该多出来（设计 §7.3） -->
-            <PermGuard :codes="WRITE_CODES" mode="any" explain />
-            <span class="text-text-secondary">
-              {{ detail.columns.value.length }} 列
-            </span>
-            <span
-              v-if="collect"
-              class="text-text-secondary"
-              :title="collect.hint"
-            >
-              · {{ collect.label }}
-            </span>
-          </div>
+          <div
+            class="flex flex-wrap items-center justify-between gap-2 text-xs"
+            data-test="table-identity-bar"
+          >
+            <div class="flex flex-wrap items-center gap-2">
+              <DtTag mono size="sm">{{ detail.table.value.code }}</DtTag>
+              <DtTag
+                size="sm"
+                :intent="detail.table.value.is_enabled ? 'success' : 'neutral'"
+              >
+                {{ detail.table.value.is_enabled ? '启用' : '停用' }}
+              </DtTag>
+              <!-- ⚠ 整页只摆这一处，行内不再重复——每行挂一句是纯噪音。
+                   判据见 WRITE_CODES；`mode="any"` 即「四个占一个就不是只读」。
+                   默认插槽刻意留空：有权限时这里什么都不该多出来（设计 §7.3） -->
+              <PermGuard :codes="WRITE_CODES" mode="any" explain />
+              <span class="text-text-secondary">
+                {{ detail.columns.value.length }} 列
+              </span>
+              <span
+                v-if="collect"
+                class="text-text-secondary"
+                :title="collect.hint"
+              >
+                · {{ collect.label }}
+              </span>
+            </div>
 
-          <DatasetBackfill :table="detail.table.value" />
+            <DatasetBackfill :table="detail.table.value" />
+          </div>
 
           <PageWarning
             v-if="detail.columnsError.value"

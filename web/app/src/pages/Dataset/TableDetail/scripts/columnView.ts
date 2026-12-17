@@ -200,14 +200,27 @@ export function sourceDetail(column: DatasetColumn): ColumnSourceDetail {
   }
 }
 
+const UUID_SOURCE_PREFIX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}:(.+)$/i
+
+/**
+ * 去掉点位标识前段的 36 位数据源 UUID，只保留点位编码；非 UUID 前缀原样保留。
+ * @param nodeKey 后端返回的点位标识
+ */
+export function compactNodeKey(nodeKey: string): string {
+  const matched = UUID_SOURCE_PREFIX.exec(nodeKey)
+  return matched?.[1] ?? nodeKey
+}
+
 /** 点位列的那一格。绑定为空时如实说，不显示成一个空格子。 */
 function pointDetail(column: DatasetColumn): ColumnSourceDetail {
   const meta = aggMeta(column.agg)
   const nodeKey = column.node_key ?? ''
   const bound = nodeKey === '' ? '尚未绑定点位' : nodeKey
+  const display = nodeKey === '' ? '尚未绑定点位' : compactNodeKey(nodeKey)
   return {
     aggLabel: meta.label,
-    text: bound,
+    text: display,
     title: `${meta.label}｜${bound}\n${meta.desc}`,
   }
 }

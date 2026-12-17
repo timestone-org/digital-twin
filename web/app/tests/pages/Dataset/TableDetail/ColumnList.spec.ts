@@ -7,6 +7,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import type { DatasetColumn } from '@dt/contracts'
+import { DtSelect } from '@dt/ui'
 
 import ColumnList from '@/pages/Dataset/TableDetail/components/ColumnList.vue'
 import { useAuthStore } from '@/stores/auth'
@@ -192,5 +193,42 @@ describe('上下移', () => {
     expect(
       wrapper.find('[aria-label="删除列"]').attributes('disabled'),
     ).toBeDefined()
+  })
+})
+
+describe('筛选与宽表列检索', () => {
+  it('支持按关键词与来源筛选，保留原始序号并禁用排序按钮，清空后恢复', async () => {
+    const wrapper = await render(['dataset:view', 'dataset:manage'])
+
+    const search = wrapper.get('[data-test="column-search"]')
+    await search.setValue('kwh')
+    await flushPromises()
+    expect(wrapper.text()).toContain('用电量')
+    expect(wrapper.text()).not.toContain('进水量')
+    expect(wrapper.text()).toContain('匹配 2 / 3 列')
+    // 筛选态下保留原序号 2 且上下移禁用，避免按筛选后下标错乱重排
+    expect(wrapper.findAll('td')[0]?.text()).toContain('2')
+    expect(
+      wrapper.findAll('[aria-label="上移"]')[0]?.attributes('disabled'),
+    ).toBeDefined()
+    expect(
+      wrapper.findAll('[aria-label="下移"]')[0]?.attributes('disabled'),
+    ).toBeDefined()
+
+    const select = wrapper.getComponent(DtSelect)
+    select.vm.$emit('update:modelValue', 'point')
+    await flushPromises()
+    expect(wrapper.text()).toContain('匹配 1 / 3 列')
+    expect(wrapper.text()).toContain('用电量')
+    expect(wrapper.text()).not.toContain('单耗')
+
+    await search.setValue('不存在的列')
+    await flushPromises()
+    expect(wrapper.text()).toContain('没有匹配的数据列')
+
+    await wrapper.get('[data-test="column-filter-reset"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('共 3 列')
+    expect(wrapper.text()).toContain('进水量')
   })
 })

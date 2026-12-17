@@ -10,6 +10,7 @@ import {
   AGG_OPTIONS,
   aggMeta,
   aggOptionsFor,
+  compactNodeKey,
   sortByOrder,
   sourceDetail,
   sourceMeta,
@@ -141,6 +142,17 @@ describe('来源详情那一格', () => {
   it('人工录入列不摆口径徽标——它压根没有聚合这回事', () => {
     expect(sourceDetail(column()).aggLabel).toBeNull()
     expect(sourceDetail(column()).text).toBe('人工填写')
+  })
+
+  it('点位标识带 36 位数据源 UUID 前缀时展示层只露编码，悬停 title 保留完整标识', () => {
+    const fullKey = '019d8b3e-9a4a-72ab-88c1-1234567890ab:meter.kwh'
+    expect(compactNodeKey(fullKey)).toBe('meter.kwh')
+    expect(compactNodeKey('src1:meter.kwh')).toBe('src1:meter.kwh')
+    const detail = sourceDetail(
+      column({ source: 'point', agg: 'avg', node_key: fullKey }),
+    )
+    expect(detail.text).toBe('meter.kwh')
+    expect(detail.title).toContain(fullKey)
   })
 })
 

@@ -1,16 +1,20 @@
 <script setup lang="ts">
 /** @fileoverview 台账数据分区的记录、修正和下游重算，见 docs/DATASET_DESIGN.md §7.4。 */
-import { computed, onMounted, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import type { DatasetColumn, DatasetTable } from '@dt/contracts'
 import { PERMISSION_CODES } from '@dt/contracts'
-import { DtButton, DtIconButton } from '@dt/ui'
+import { DtButton, DtDateTimeInput, DtIconButton } from '@dt/ui'
 import PageWarning from '@/components/layout/PageWarning.vue'
 
 import PermGuard from '@/components/PermGuard.vue'
 import OverrideBulkDialog from './OverrideBulkDialog.vue'
 import RecordFormDialog from './RecordFormDialog.vue'
 import RecordTable from './RecordTable.vue'
-import { overrideStats, type RecordRow } from '../scripts/recordView'
+import {
+  isRangeInverted,
+  overrideStats,
+  type RecordRow,
+} from '../scripts/recordView'
 import { useRecordOps } from '../scripts/useRecordOps'
 import { useRecords } from '../scripts/useRecords'
 import { useRecordRefresh } from '../scripts/useRecordRefresh'
@@ -24,6 +28,16 @@ const props = defineProps<{
 
 const records = useRecords(() => props.table?.id ?? '')
 const ops = useRecordOps(() => props.table?.id ?? '', records)
+
+const draftSince = ref('')
+const draftUntil = ref('')
+const rangeError = ref<string | null>(null)
+const hasAppliedRange = computed(
+  () => records.since.value !== '' || records.until.value !== '',
+)
+const hasDraftRange = computed(
+  () => draftSince.value !== '' || draftUntil.value !== '',
+)
 
 const stats = computed(() => overrideStats(props.columns, records.rows.value))
 const hasColumn = computed(() => props.columns.length > 0)
@@ -50,9 +64,28 @@ onMounted(() => {
 watch(
   () => props.table?.id ?? '',
   (id) => {
+    draftSince.value = ''
+    draftUntil.value = ''
+    rangeError.value = null
     if (id !== '') void records.reload()
   },
 )
+
+function applyRangeFilter(): void {
+  if (isRangeInverted(draftSince.value, draftUntil.value)) {
+    rangeError.value = '起始时间不能晚于结束时间'
+    return
+  }
+  rangeError.value = null
+  void records.applyRange(draftSince.value, draftUntil.value)
+}
+
+function clearRangeFilter(): void {
+  draftSince.value = ''
+  draftUntil.value = ''
+  rangeError.value = null
+  void records.clearRange()
+}
 
 function onRevoke(column: DatasetColumn, row: RecordRow): void {
   void ops.revokeCell({
@@ -79,6 +112,60 @@ function onRevoke(column: DatasetColumn, row: RecordRow): void {
     />
 
     <div class="flex flex-wrap items-center gap-2">
+      <form
+        class="flex flex-wrap items-center gap-1.5"
+        data-test="records-range-form"
+        @submit.prevent="applyRangeFilter"
+      >
+        <DtDateTimeInput
+          v-model="draftSince"
+          class="w-44"
+          size="sm"
+          aria-label="筛选起始时间"
+          placeholder="起始时间"
+          data-test="records-range-since"
+        />
+        <span class="text-xs text-text-disabled">至</span>
+        <DtDateTimeInput
+          v-model="draftUntil"
+          class="w-44"
+          size="sm"
+          aria-label="筛选结束时间"
+          placeholder="结束时间"
+          data-test="records-range-until"
+        />
+        <DtButton
+          type="submit"
+          size="sm"
+          variant="outline"
+          intent="neutral"
+          :disabled="isBusy"
+          data-test="records-range-apply"
+        >
+          按时间筛选
+        </DtButton>
+        <DtButton
+          v-if="hasAppliedRange || hasDraftRange"
+          type="button"
+          size="sm"
+          variant="ghost"
+          intent="neutral"
+          :disabled="isBusy"
+          data-test="records-range-clear"
+          @click="clearRangeFilter"
+        >
+          清空
+        </DtButton>
+        <span
+          v-if="rangeError"
+          role="alert"
+          class="text-xs text-state-danger"
+          data-test="records-range-error"
+        >
+          {{ rangeError }}
+        </span>
+      </form>
+
       <!-- 本页的修正总数：角标散在表里数不过来。迁移那一批单列一句，
            免得用户看见一片角标以为有人在动他的数据 -->
       <span v-if="stats.total > 0" class="text-xs text-text-secondary">

@@ -11,17 +11,31 @@
  * ⚠ 翻页是游标不是页码，因此不给 `DtDataView` 传 `pagination`：这个端点根本
  * 给不出 total（§6.1）。
  */
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import type { DatasetColumn, DtDataColumn } from '@dt/contracts'
 import { PERMISSION_CODES } from '@dt/contracts'
-import { DtDataView, DtIconButton, DtPagination } from '@dt/ui'
+import {
+  DtButton,
+  DtCheckbox,
+  DtDataView,
+  DtIcon,
+  DtIconButton,
+  DtInput,
+  DtPagination,
+} from '@dt/ui'
 
 import PermGuard from '@/components/PermGuard.vue'
 import RecordCell from './RecordCell.vue'
 import { sampleMedians, type RecordRow } from '../scripts/recordView'
 
 const LEAD_COLUMNS: readonly DtDataColumn[] = [
-  { key: 'ts', label: '数据时间', width: '12rem', card: 'title' },
+  {
+    key: 'ts',
+    label: '数据时间',
+    width: '12rem',
+    card: 'title',
+    sticky: 'start',
+  },
 ]
 
 const TAIL_COLUMNS: readonly DtDataColumn[] = [
@@ -32,6 +46,7 @@ const TAIL_COLUMNS: readonly DtDataColumn[] = [
     align: 'right',
     width: '6rem',
     card: 'actions',
+    sticky: 'end',
   },
 ]
 
@@ -42,6 +57,12 @@ const EMPTY = {
 
 // 动态列的 key 前缀，见文件头
 const VALUE_PREFIX = 'value:'
+// 超过此列数时提供列显隐筛选条，方便宽表聚焦核心指标
+const WIDE_COLUMN_THRESHOLD = 6
+// 每列基础宽度（rem）与固定列总宽（ts 12 + author 8 + actions 6）
+const DATA_COL_REM = 9
+const FIXED_COLS_REM = 26
+const MIN_TABLE_REM = 60
 
 const props = defineProps<{
   rows: readonly RecordRow[]
@@ -64,6 +85,59 @@ const emit = defineEmits<{
   remove: [row: RecordRow]
   revoke: [column: DatasetColumn, row: RecordRow]
 }>()
+
+const pickerOpen = ref(false)
+const columnQuery = ref('')
+const hiddenKeys = ref<Set<string>>(new Set())
+
+watch(
+  () => props.columns.map((column) => column.key).join('\0'),
+  () => {
+    const valid = new Set(props.columns.map((column) => column.key))
+    const next = new Set<string>()
+    for (const key of hiddenKeys.value) {
+      if (valid.has(key)) next.add(key)
+    }
+    hiddenKeys.value = next
+  },
+)
+
+const showColumnPicker = computed(
+  () => props.columns.length > WIDE_COLUMN_THRESHOLD,
+)
+
+const visibleColumns = computed(() =>
+  props.columns.filter((column) => !hiddenKeys.value.has(column.key)),
+)
+
+const pickerColumns = computed(() => {
+  const q = columnQuery.value.trim().toLowerCase()
+  if (q === '') return props.columns
+  return props.columns.filter(
+    (column) =>
+      column.name.toLowerCase().includes(q) ||
+      column.key.toLowerCase().includes(q),
+  )
+})
+
+function toggleColumn(key: string, visible: boolean): void {
+  const next = new Set(hiddenKeys.value)
+  if (visible) next.delete(key)
+  else next.add(key)
+  hiddenKeys.value = next
+}
+
+function showAllColumns(): void {
+  hiddenKeys.value = new Set()
+}
+
+function showFirstColumns(limit: number): void {
+  const next = new Set<string>()
+  props.columns.slice(limit).forEach((column) => {
+    next.add(column.key)
+  })
+  hiddenKeys.value = next
+}
 
 /**
  * 一列在表格里的 key。
@@ -90,15 +164,20 @@ function headerOf(column: DatasetColumn): string {
 
 const tableColumns = computed<DtDataColumn[]>(() => [
   ...LEAD_COLUMNS,
-  ...props.columns.map((column) => ({
+  ...visibleColumns.value.map((column) => ({
     key: valueKey(column.key),
     label: headerOf(column),
-    width: '9rem',
+    width: `${DATA_COL_REM}rem`,
     // 数值靠右：位数一变，左对齐的数字就对不上行
     ...(column.data_type === 'number' ? { align: 'right' as const } : {}),
   })),
   ...TAIL_COLUMNS,
 ])
+
+const tableMinWidth = computed(
+  () =>
+    `${Math.max(MIN_TABLE_REM, FIXED_COLS_REM + visibleColumns.value.length * DATA_COL_REM)}rem`,
+)
 
 // 「样本太少」是相对判断，基准是本列在当前这一页的中位数
 const medians = computed(() => sampleMedians(props.columns, props.rows))
@@ -115,9 +194,86 @@ const medians = computed(() => sampleMedians(props.columns, props.rows))
       :loading="props.loading"
       :error="props.error"
       :empty="EMPTY"
-      :layout="{ toggle: false, minWidth: '60rem', fixedLayout: true }"
+      :layout="{ toggle: false, minWidth: tableMinWidth, fixedLayout: true }"
       @retry="emit('retry')"
     >
+      <template v-if="showColumnPicker" #toolbar>
+        <div class="flex min-w-0 flex-1 flex-col gap-2">
+          <div class="flex flex-wrap items-center gap-2">
+            <DtButton
+              size="sm"
+              :variant="hiddenKeys.size > 0 ? 'soft' : 'outline'"
+              :intent="hiddenKeys.size > 0 ? 'primary' : 'neutral'"
+              icon="settings-2"
+              data-test="record-columns-toggle"
+              @click="pickerOpen = !pickerOpen"
+            >
+              显示列 {{ visibleColumns.length }}/{{ props.columns.length }}
+            </DtButton>
+            <DtButton
+              v-if="hiddenKeys.size > 0"
+              size="sm"
+              variant="ghost"
+              intent="neutral"
+              data-test="record-columns-reset"
+              @click="showAllColumns"
+            >
+              恢复全部列
+            </DtButton>
+          </div>
+          <div
+            v-if="pickerOpen"
+            class="flex flex-col gap-2 rounded-md border border-border-subtle bg-surface-panel p-2.5"
+            data-test="record-columns-panel"
+          >
+            <div class="flex flex-wrap items-center gap-2">
+              <DtInput
+                v-model="columnQuery"
+                class="w-60 max-w-full"
+                size="sm"
+                type="search"
+                aria-label="搜索显示列"
+                placeholder="搜索列名或标识…"
+                data-test="record-columns-search"
+              >
+                <template #leading
+                  ><DtIcon name="search" :size="14"
+                /></template>
+              </DtInput>
+              <DtButton
+                size="xs"
+                variant="ghost"
+                intent="neutral"
+                data-test="record-columns-all"
+                @click="showAllColumns"
+              >
+                全部显示
+              </DtButton>
+              <DtButton
+                size="xs"
+                variant="ghost"
+                intent="neutral"
+                data-test="record-columns-top10"
+                @click="showFirstColumns(10)"
+              >
+                仅看前 10 列
+              </DtButton>
+            </div>
+            <div
+              class="grid max-h-40 grid-cols-2 gap-1.5 overflow-y-auto sm:grid-cols-3 lg:grid-cols-4"
+            >
+              <DtCheckbox
+                v-for="column in pickerColumns"
+                :key="column.key"
+                :model-value="!hiddenKeys.has(column.key)"
+                :label="column.name"
+                @update:model-value="toggleColumn(column.key, $event)"
+              />
+            </div>
+          </div>
+        </div>
+      </template>
+
       <template #cell-ts="{ row }">
         <span class="whitespace-nowrap text-text-secondary">{{
           row.time
@@ -125,7 +281,7 @@ const medians = computed(() => sampleMedians(props.columns, props.rows))
       </template>
 
       <template
-        v-for="column in props.columns"
+        v-for="column in visibleColumns"
         :key="column.key"
         #[cellSlot(column.key)]="{ row }"
       >
