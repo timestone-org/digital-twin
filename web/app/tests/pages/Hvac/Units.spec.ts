@@ -214,11 +214,17 @@ describe('空调台账页', () => {
     expect(hvac.listWorkshops).toHaveBeenCalled()
   })
 
-  it('没选车间时房间选择器是禁用的', async () => {
+  it('没选车间时房间选择器是禁用的，并明确标示筛选范围', async () => {
     // 全场同名房间是常态，只给房间名分不出是哪一间
     const wrapper = await render(['ac:view'])
     const triggers = wrapper.findAll('.dt-select__trigger')
+    expect(triggers[0]?.text()).toContain('全部车间')
+    expect(triggers[1]?.text()).toContain('房间（先选车间）')
     expect(triggers[1]?.attributes('disabled')).toBeDefined()
+    await pickInSelect(wrapper, 0, '东车间')
+    expect(wrapper.findAll('.dt-select__trigger')[1]?.text()).toContain(
+      '全部房间',
+    )
   })
 
   it('删除必须二次确认，且确认框说清楚会发生什么', async () => {

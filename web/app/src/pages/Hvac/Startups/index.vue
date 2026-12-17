@@ -200,6 +200,20 @@ async function onRebuild(): Promise<void> {
   )
 }
 
+// 首次打开时若有装了空调的房间，默认选中第一个，避免 90% 空屏。
+const hasAutoSelectedRoom = ref(false)
+watch(
+  roomOptions,
+  (options) => {
+    if (hasAutoSelectedRoom.value || picker.roomId.value !== '') return
+    const first = options[0]
+    if (first === undefined) return
+    hasAutoSelectedRoom.value = true
+    picker.roomId.value = first.value
+  },
+  { immediate: true },
+)
+
 // ⚠ 换房间先清掉运行组合：上一个房间的台号在新房间里不存在，筛出来恒为空
 watch(
   () => picker.roomId.value,

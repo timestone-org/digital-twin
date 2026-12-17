@@ -88,6 +88,7 @@ describe('加模块', () => {
 
     expect(editor.nodes.value).toHaveLength(1)
     expect(editor.nodes.value[0]?.parentId).toBeNull()
+    expect(editor.selectedId.value).toBe(editor.nodes.value[0]?.id)
   })
 
   it('选中的是容器时落进它，判据是清单上的 isContainer', () => {
@@ -598,5 +599,6 @@ describe('钉位与落点', () => {
     expect(added?.x).toBe(40)
     expect(added?.y).toBe(30)
     expect(added?.w).toBe(120)
+    expect(editor.selectedId.value).toBe(added?.id)
   })
 })

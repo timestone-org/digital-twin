@@ -155,6 +155,7 @@ function insertModule(
   }
   // 钉位模块永远落顶层：钉进容器既没有「顶」也没有「底」可言
   const parentId = pinned ? null : (at?.parentId ?? hostOf(deps))
+  let createdId: string | null = null
   deps.editor.apply((nodes) => {
     const created = doc.createNode({
       dashboardId,
@@ -163,6 +164,7 @@ function insertModule(
       siblingCount: doc.siblingCount(nodes, parentId),
       zIndex: doc.nextZIndex(nodes, parentId),
     })
+    createdId = created.id
     const geometry = pinned
       ? pinnedGeometry(manifest, deps.design())
       : at === null
@@ -174,6 +176,8 @@ function insertModule(
       geometry ?? { x: created.x, y: created.y, w: created.w, h: created.h },
     )
   })
+  // 新增节点立刻选中，让右侧检查器直接切到该节点配置。
+  if (createdId !== null) deps.editor.select(createdId)
   return true
 }
 

@@ -187,6 +187,28 @@ describe('模块级字段过滤', () => {
 
     expect(keys).toContain('bg')
   })
+
+  it('无边框时无论大屏级还是模块级都隐藏描边子项，保留边框样式入口', () => {
+    const borderFields =
+      CARD_FIELD_GROUPS.find((group) => group.id === 'border')?.fields ?? []
+
+    expect(
+      visibleCardFields(borderFields, undefined, 'none').map(
+        (field) => field.key,
+      ),
+    ).toEqual(['borderStyle'])
+    expect(
+      visibleCardFields(
+        borderFields,
+        contextOf({ effective: { borderStyle: 'none' } }),
+      ).map((field) => field.key),
+    ).toEqual(['borderStyle'])
+    expect(
+      visibleCardFields(borderFields, undefined, 'solid').map(
+        (field) => field.key,
+      ),
+    ).toContain('border')
+  })
 })
 
 describe('组级禁用判定', () => {

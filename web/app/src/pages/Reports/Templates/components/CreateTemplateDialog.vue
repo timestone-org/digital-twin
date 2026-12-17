@@ -76,9 +76,16 @@ async function create(): Promise<void> {
     </div>
     <template #footer>
       <DtButton
+        variant="ghost"
+        intent="neutral"
+        :disabled="isSaving"
+        @click="isOpen = false"
+      >
+        取消
+      </DtButton>
+      <DtButton
         :loading="isSaving"
         :disabled="!name.trim() || !code.trim()"
-        size="sm"
         icon="plus"
         @click="create"
       >

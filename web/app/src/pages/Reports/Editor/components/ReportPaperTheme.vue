@@ -215,6 +215,12 @@ const paperStyle = computed(() => ({
   max-width: 100%;
   flex-wrap: wrap;
 }
+
+/* 隐藏第三方编辑器品牌水印与内置多语言切换入口。 */
+.umo-dt-theme .umo-status-bar-button:has(.umo-icon-copyright),
+.umo-dt-theme .umo-lang-button {
+  display: none;
+}
 </style>
 
 <style lang="scss">

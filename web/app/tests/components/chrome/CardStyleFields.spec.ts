@@ -467,6 +467,19 @@ describe('模块级适配：隐藏', () => {
       wrapper.findAll('.card-style__group').map((head) => head.text()),
     ).toEqual(['边框', '四角', '标题条', '文字', '交互'])
   })
+
+  it('边框样式选为「无边框」时隐藏描边子项，切回有边框时恢复显示', async () => {
+    const wrapper = mountFields({ borderStyle: 'none' })
+    expect(selectField(wrapper, '边框样式').exists()).toBe(true)
+    expect(wrapper.text()).not.toContain('边框色')
+    expect(wrapper.text()).not.toContain('悬停边框色')
+    expect(wrapper.text()).not.toContain('呼吸描边')
+    expect(wrapper.text()).not.toContain('描边边数')
+
+    await wrapper.setProps({ modelValue: { borderStyle: 'solid' } })
+    expect(wrapper.text()).toContain('边框色')
+    expect(wrapper.text()).toContain('描边边数')
+  })
 })
 
 describe('模块级适配：组级禁用', () => {

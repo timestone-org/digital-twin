@@ -324,7 +324,7 @@ describe('房间筛选', () => {
     await pick('房间', '东车间 · 注塑房')
     expect(
       vi.mocked(hvac.listStartupEpisodes).mock.calls.map(([id]) => id),
-    ).toEqual(['r1', 'r9', 'r1'])
+    ).toEqual(['r1', 'r1', 'r9', 'r1'])
   })
 
   it('从全部切到指定车间后，迟到的全量房间列表不会覆盖当前选项', async () => {
@@ -344,7 +344,18 @@ describe('房间筛选', () => {
     expect(wrapper.text()).toContain('请求失败')
   })
 
-  it('没选房间时先说清开机事件是房间级的', async () => {
+  it('有装了空调的房间时，首次打开自动选中第一个房间并加载批次与事件', async () => {
+    const wrapper = await open()
+    expect(selectValue('房间')).toBe('注塑房')
+    expect(hvac.getStartupBatches).toHaveBeenCalledWith('r1', {
+      signal: expect.any(AbortSignal),
+    })
+    expect(vi.mocked(hvac.listStartupEpisodes).mock.calls[0]?.[0]).toBe('r1')
+    expect(wrapper.text()).toContain('25 分钟')
+  })
+
+  it('没有装了空调的房间时先说清开机事件是房间级的', async () => {
+    vi.mocked(hvac.listRooms).mockResolvedValue(page([room('r2', '空房', 0)]))
     const wrapper = await open()
     expect(wrapper.text()).toContain('开机事件是房间级的')
     expect(hvac.getStartupBatches).not.toHaveBeenCalled()
@@ -744,7 +755,6 @@ describe('翻页', () => {
       .mockResolvedValueOnce(cursor([episode()]))
       .mockResolvedValueOnce(cursor([episode()], 'C1'))
     const wrapper = await open()
-    await selectRoom()
     const pager = wrapper.get('nav.dt-pagination[aria-label="开机事件翻页"]')
     expect(pager.text()).not.toContain('共')
     await click('2')
@@ -779,7 +789,6 @@ describe('翻页', () => {
         cursor([episode({ started_at: '2026-08-12T05:00:00.000Z' })]),
       )
     const wrapper = await open()
-    await selectRoom()
     await click('下一页')
     expect(vi.mocked(hvac.listStartupEpisodes).mock.calls[1]?.[1]?.after).toBe(
       'CURSOR-1',
@@ -803,7 +812,6 @@ describe('翻页', () => {
         cursor([episode({ duration_minutes: 11 })], 'CURSOR-1'),
       )
     const wrapper = await open()
-    await selectRoom()
     await click('下一页')
     expect(wrapper.text()).toContain('88 分钟')
     await click('上一页')
@@ -818,7 +826,6 @@ describe('翻页', () => {
 
   it('第一页上翻不出「上一页」的请求', async () => {
     await open()
-    await selectRoom()
     await click('上一页')
     expect(hvac.listStartupEpisodes).toHaveBeenCalledTimes(1)
   })
@@ -900,7 +907,6 @@ describe('人工排除', () => {
     })
     mount(DtToastHost)
     const wrapper = await open()
-    await selectRoom()
     await click('下一页')
     await click('排除')
     const box = document.querySelector('textarea')
@@ -1023,7 +1029,6 @@ describe('竞态', () => {
       .mockReturnValueOnce(slow.promise)
       .mockReturnValueOnce(fast.promise)
     const wrapper = await open()
-    await selectRoom()
     await pick('结果', '可用')
 
     fast.resolve(cursor([episode({ duration_minutes: 88 })]))
@@ -1045,7 +1050,6 @@ describe('竞态', () => {
       .mockReturnValueOnce(slow.promise)
       .mockReturnValueOnce(fast.promise)
     const wrapper = await open()
-    await selectRoom()
     await pick('房间', '装配房')
 
     fast.resolve(batches({ current: batch({ episode_count: 777 }) }))
@@ -1108,7 +1112,6 @@ describe('换房间与轮询', () => {
       )
       .mockRejectedValueOnce(new Error('boom'))
     const wrapper = await open()
-    await selectRoom()
     expect(wrapper.text()).toContain('555 条事件')
     await pick('房间', '装配房')
     expect(wrapper.text()).not.toContain('555 条事件')
@@ -1127,7 +1130,6 @@ describe('换房间与轮询', () => {
         )
         .mockResolvedValue(batches())
       await open()
-      await selectRoom()
       const before = vi.mocked(hvac.getStartupBatches).mock.calls.length
       const episodesBefore = vi.mocked(hvac.listStartupEpisodes).mock.calls
         .length
@@ -1164,7 +1166,6 @@ describe('换房间与轮询', () => {
       .mockRejectedValueOnce(new Error('boom'))
       .mockResolvedValue(batches())
     await open()
-    await selectRoom()
     await click('重试')
     expect(hvac.getStartupBatches).toHaveBeenCalledTimes(2)
   })

@@ -26,7 +26,7 @@ import type { WireEnd } from '../scripts/portHits'
 import { NODE_ID_ATTR, portHitOf } from '../scripts/portHits'
 import type { DrawnEdge } from '../scripts/edgeCurve'
 import { useCanvasPointer } from '../scripts/useCanvasPointer'
-import type { CanvasPoint } from '../scripts/useCanvasViewport'
+import type { CanvasPoint, FitOptions } from '../scripts/useCanvasViewport'
 import { useCanvasViewport } from '../scripts/useCanvasViewport'
 import {
   dropEndOf,
@@ -261,10 +261,11 @@ function layerOf(id: string): number {
   return selectedNodes.value.has(id) ? 2 : 1
 }
 
-function fitAll(sizes?: LayoutSizes): void {
+function fitAll(sizes?: LayoutSizes, options?: FitOptions): void {
   const rects = anchors.rectsOf(props.graph)
   view.fit(
     sizes ? rects.map((rect) => ({ ...rect, ...sizes.get(rect.id) })) : rects,
+    options,
   )
 }
 
