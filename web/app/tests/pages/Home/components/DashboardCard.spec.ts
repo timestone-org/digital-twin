@@ -120,15 +120,19 @@ describe('卡片展示', () => {
 })
 
 describe('悬浮层与卡片点击', () => {
-  it('预览按钮发 preview', async () => {
+  it('预览按钮带文字且发 preview', async () => {
     const wrapper = render()
-    await wrapper.get('[data-test="card-preview"]').trigger('click')
+    const btn = wrapper.get('[data-test="card-preview"]')
+    expect(btn.text()).toContain('预览')
+    await btn.trigger('click')
     expect(wrapper.emitted('preview')).toHaveLength(1)
   })
 
-  it('有编辑权时给编辑按钮，发 edit', async () => {
+  it('有编辑权时给带文字的编辑按钮，发 edit', async () => {
     const wrapper = render()
-    await wrapper.get('[data-test="card-edit"]').trigger('click')
+    const btn = wrapper.get('[data-test="card-edit"]')
+    expect(btn.text()).toContain('编辑')
+    await btn.trigger('click')
     expect(wrapper.emitted('edit')).toHaveLength(1)
   })
 
@@ -266,6 +270,12 @@ describe('比例角标', () => {
 
     expect(wide.get('[data-test="card-aspect"]').text()).toBe('64:27')
     expect(tall.get('[data-test="card-aspect"]').text()).toBe('9:16')
+  })
+
+  it('非标怪比例直接显示像素尺寸而不是 640:331', () => {
+    const custom = render({ designWidth: 1920, designHeight: 993 })
+
+    expect(custom.get('[data-test="card-aspect"]').text()).toBe('1920×993')
   })
 
   // ⚠ 角标上出现一个 NaN 比没有角标更难查：它看着像数据坏了而不是尺寸没填

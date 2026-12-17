@@ -78,15 +78,25 @@ function greatestCommonDivisor(a: number, b: number): number {
   return b === 0 ? a : greatestCommonDivisor(b, a % b)
 }
 
+/** 约分后任一项超过此阈值即视为非标比例，改显示真实像素尺寸（避免 640:331 这类怪比例）。 */
+const MAX_RATIO_PART = 64
+
 /**
- * 把设计尺寸约成比例文本，如 `1920×1080` → `16:9`。
+ * 把设计尺寸约成比例文本，如 `1920×1080` → `16:9`；约不开的非标尺寸直接给 `宽×高`。
  * ⚠ 非正数给「—」而不是算出 `NaN:NaN`：卡片角标上一个 NaN 比没有角标更难查。
  * @param width 设计宽（像素）
  * @param height 设计高（像素）
  */
 export function aspectLabel(width: number, height: number): string {
   if (!Number.isFinite(width) || !Number.isFinite(height)) return '—'
-  if (width <= 0 || height <= 0) return '—'
-  const divisor = greatestCommonDivisor(width, height)
-  return `${width / divisor}:${height / divisor}`
+  const roundedW = Math.round(width)
+  const roundedH = Math.round(height)
+  if (roundedW <= 0 || roundedH <= 0) return '—'
+  const divisor = greatestCommonDivisor(roundedW, roundedH)
+  const ratioW = roundedW / divisor
+  const ratioH = roundedH / divisor
+  if (ratioW > MAX_RATIO_PART || ratioH > MAX_RATIO_PART) {
+    return `${roundedW}×${roundedH}`
+  }
+  return `${ratioW}:${ratioH}`
 }

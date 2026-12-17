@@ -50,7 +50,13 @@ defineExpose({ reload })
     />
 
     <template #footer>
-      <DtButton @click="emit('update:open', false)">关闭</DtButton>
+      <DtButton
+        variant="ghost"
+        intent="neutral"
+        @click="emit('update:open', false)"
+      >
+        关闭
+      </DtButton>
     </template>
   </DtModal>
 </template>

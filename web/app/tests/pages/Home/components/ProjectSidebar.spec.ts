@@ -80,13 +80,23 @@ describe('项目列表', () => {
 })
 
 describe('新建项目入口', () => {
-  it('有 manage 权时头部与底部各给一个入口，都发 create', async () => {
+  it('已有项目且有 manage 权时只保留头部唯一入口，不重复画底部宽按钮', async () => {
     const wrapper = render()
     await wrapper.get('[data-test="sidebar-create-project"]').trigger('click')
+    expect(
+      wrapper.find('[data-test="sidebar-create-project-wide"]').exists(),
+    ).toBe(false)
+    expect(wrapper.emitted('create')).toHaveLength(1)
+  })
+
+  it('空列表且有 manage 权时底部补一个引导新建按钮', async () => {
+    const wrapper = mount(ProjectSidebar, {
+      props: { projects: [], selectedProjectId: null, canManage: true },
+    })
     await wrapper
       .get('[data-test="sidebar-create-project-wide"]')
       .trigger('click')
-    expect(wrapper.emitted('create')).toHaveLength(2)
+    expect(wrapper.emitted('create')).toHaveLength(1)
   })
 
   it('没有 manage 权时两个入口都不画', () => {

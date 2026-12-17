@@ -9,7 +9,7 @@
  */
 import { computed, ref } from 'vue'
 import type { DtMenuItem } from '@dt/contracts'
-import { DtCard, DtDropdownMenu, DtSpinner, DtTag, DtIconButton } from '@dt/ui'
+import { DtButton, DtCard, DtDropdownMenu, DtSpinner, DtTag } from '@dt/ui'
 
 import type { DashboardSummary } from '@/api/dashboardWire'
 import { useAuthStore } from '@/stores/auth'
@@ -138,43 +138,44 @@ function onCardClick(event: MouseEvent): void {
         v-if="!isRenaming"
         class="absolute inset-0 flex items-center justify-center gap-2 bg-surface-overlay/70 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100"
       >
-        <DtIconButton
+        <DtButton
           size="sm"
           variant="soft"
           data-test="card-preview"
           intent="primary"
           icon="eye"
-          label="预览"
           @click="emit('preview')"
-        />
-        <DtIconButton
+        >
+          预览
+        </DtButton>
+        <DtButton
           v-if="canEdit"
           size="sm"
           data-test="card-edit"
           variant="solid"
           intent="primary"
           icon="pencil"
-          label="编辑"
           @click="emit('edit')"
-        />
+        >
+          编辑
+        </DtButton>
       </div>
 
-      <!-- 比例角标：缩略图一律 16:9 铺，光看图分不出这张屏是按什么尺寸画的 -->
-      <DtTag
-        intent="info"
-        class="pointer-events-none absolute left-2 top-2"
-        data-test="card-aspect"
+      <!-- 比例角标：缩略图一律 16:9 铺，配半透明主题底板避免浅色缩略图上对比度不足 -->
+      <span
+        class="pointer-events-none absolute left-2 top-2 inline-flex rounded-full bg-surface-base/85 backdrop-blur-sm"
       >
-        {{ aspect }}
-      </DtTag>
+        <DtTag intent="info" data-test="card-aspect">
+          {{ aspect }}
+        </DtTag>
+      </span>
 
-      <DtTag
+      <span
         v-if="dashboard.isPublic"
-        intent="success"
-        class="absolute right-2 top-2"
+        class="pointer-events-none absolute right-2 top-2 inline-flex rounded-full bg-surface-base/85 backdrop-blur-sm"
       >
-        已发布
-      </DtTag>
+        <DtTag intent="success">已发布</DtTag>
+      </span>
     </div>
 
     <div class="flex items-start gap-2 p-3">

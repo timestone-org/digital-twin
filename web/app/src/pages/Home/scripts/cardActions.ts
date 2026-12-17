@@ -56,7 +56,7 @@ export interface CardMenuEntry {
 /** ⋯ 菜单的固定排序：先看、再改、再产出、最后删。 */
 export const CARD_MENU: readonly CardMenuEntry[] = [
   { action: 'edit', label: '编辑', icon: 'pencil' },
-  { action: 'rename', label: '重命名', icon: 'pencil' },
+  { action: 'rename', label: '重命名', icon: 'type' },
   { action: 'duplicate', label: '创建副本', icon: 'copy' },
   { action: 'validate', label: '绑定自检', icon: 'list-checks' },
   { action: 'share', label: '发布与分享', icon: 'share' },

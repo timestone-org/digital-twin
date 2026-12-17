@@ -19,6 +19,8 @@ export interface LayerRow {
   depth: number
   node: DashboardNodePayload
   label: string
+  /** 模块的本地化类型名（用于自定义别名后的次级标识与搜索匹配）。 */
+  typeLabel: string
   icon: string
   isContainer: boolean
   hasChildren: boolean
@@ -48,6 +50,7 @@ function rowOf(
     depth: frame.depth,
     node,
     label: nodeLabelOf(node, getManifest),
+    typeLabel: manifest?.displayName ?? node.moduleType,
     icon: manifest?.icon ?? 'layout-grid',
     isContainer: manifest?.isContainer === true,
     hasChildren,
@@ -89,6 +92,37 @@ export function layerRows(
   }
   walk(null)
   return rows
+}
+
+/**
+ * 按关键字过滤图层行，同时保留命中节点的祖先路径以维持层级上下文。
+ * @param rows 已按树序展开的行清单
+ * @param nodes 全量节点，用于追溯父链
+ * @param query 搜索词，全空白返回原清单
+ */
+export function filterLayerRows(
+  rows: readonly LayerRow[],
+  nodes: readonly DashboardNodePayload[],
+  query: string,
+): LayerRow[] {
+  const needle = query.trim().toLowerCase()
+  if (needle === '') return [...rows]
+  const byId = new Map(nodes.map((node) => [node.id, node] as const))
+  const visible = new Set<string>()
+  for (const row of rows) {
+    const matched =
+      row.label.toLowerCase().includes(needle) ||
+      row.typeLabel.toLowerCase().includes(needle) ||
+      row.node.moduleType.toLowerCase().includes(needle)
+    if (!matched) continue
+    let cursor: string | null = row.id
+    for (let step = 0; cursor !== null && step < MAX_WALK; step += 1) {
+      if (visible.has(cursor)) break
+      visible.add(cursor)
+      cursor = byId.get(cursor)?.parentId ?? null
+    }
+  }
+  return rows.filter((row) => visible.has(row.id))
 }
 
 /** 目标是不是拖动节点自己或它的后代——挪进自己的子树会造出一个环。 */

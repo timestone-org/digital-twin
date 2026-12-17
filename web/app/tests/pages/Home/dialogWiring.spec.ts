@@ -141,21 +141,24 @@ describe('顶栏与工具条入口', () => {
 })
 
 describe('项目栏与空态入口', () => {
-  it('项目栏的两个新建入口都开 new-project', async () => {
+  it('有项目时项目栏头部新建入口开 new-project', async () => {
     const wrapper = await render()
     await wrapper.get('[data-test="sidebar-create-project"]').trigger('click')
-    await wrapper
-      .get('[data-test="sidebar-create-project-wide"]')
-      .trigger('click')
-    expect(open).toHaveBeenNthCalledWith(1, 'new-project')
-    expect(open).toHaveBeenNthCalledWith(2, 'new-project')
+    expect(
+      wrapper.find('[data-test="sidebar-create-project-wide"]').exists(),
+    ).toBe(false)
+    expect(open).toHaveBeenCalledWith('new-project')
     wrapper.unmount()
   })
 
-  it('没有项目时空态里的按钮同样开 new-project', async () => {
+  it('没有项目时侧栏引导与空态里的按钮同样开 new-project', async () => {
     const wrapper = await render([])
+    await wrapper
+      .get('[data-test="sidebar-create-project-wide"]')
+      .trigger('click')
     await wrapper.get('[data-test="empty-create-project"]').trigger('click')
-    expect(open).toHaveBeenCalledWith('new-project')
+    expect(open).toHaveBeenNthCalledWith(1, 'new-project')
+    expect(open).toHaveBeenNthCalledWith(2, 'new-project')
     wrapper.unmount()
   })
 })

@@ -132,4 +132,15 @@ describe('弹窗自带的关闭路径', () => {
 
     expect(wrapper.emitted('update:open')).toEqual([[false]])
   })
+
+  it('页脚关闭按钮使用中性幽灵样式并关闭弹窗', async () => {
+    const wrapper = mountDialog(true)
+    const closeBtn = wrapper
+      .findAll('button')
+      .find((button) => button.text().trim() === '关闭')
+
+    expect(closeBtn?.classes()).toContain('dt-btn--ghost')
+    await closeBtn?.trigger('click')
+    expect(wrapper.emitted('update:open')).toEqual([[false]])
+  })
 })

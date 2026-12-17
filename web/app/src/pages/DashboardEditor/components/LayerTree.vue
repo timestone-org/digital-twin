@@ -11,7 +11,7 @@ import { DtButton, DtIcon, DtInput } from '@dt/ui'
 import { computed, ref } from 'vue'
 
 import type { EditorFrame } from '@/features/dashboard/editorLayout'
-import { layerRows } from '../scripts/layerTree'
+import { filterLayerRows, layerRows } from '../scripts/layerTree'
 import type { LayerRow } from '../scripts/layerTree'
 import { useLayerDrag } from '../scripts/useLayerDrag'
 
@@ -40,14 +40,33 @@ const drag = useLayerDrag(
 )
 
 const collapsed = ref<ReadonlySet<string>>(new Set())
+const searchQuery = ref('')
 const renamingId = ref<string | null>(null)
 const renameDraft = ref('')
 // 输入法组合期（拼音选词）的回车只是确认候选词，值还没定稿
 let isComposing = false
 
-const rows = computed(() =>
-  layerRows(props.frames, props.nodes, props.getManifest, collapsed.value),
-)
+const isSearching = computed(() => searchQuery.value.trim() !== '')
+
+const rows = computed(() => {
+  // 搜索时无视折叠态，否则藏在折叠容器里的匹配节点永远搜不到
+  const base = layerRows(
+    props.frames,
+    props.nodes,
+    props.getManifest,
+    isSearching.value ? new Set() : collapsed.value,
+  )
+  return isSearching.value
+    ? filterLayerRows(base, props.nodes, searchQuery.value)
+    : base
+})
+
+/** 仅在自定义别名与类型名不同且未以「类型名 · 」开头时补次级类型标识。 */
+function showTypeSuffix(row: LayerRow): boolean {
+  return (
+    row.label !== row.typeLabel && !row.label.startsWith(`${row.typeLabel} · `)
+  )
+}
 
 function isSelected(nodeId: string): boolean {
   return props.selectedIds.includes(nodeId)
@@ -87,107 +106,132 @@ function onRenameKeydown(event: KeyboardEvent): void {
 </script>
 
 <template>
-  <ul class="m-0 list-none p-0">
-    <li v-for="row in rows" :key="row.id">
-      <div
-        class="dt-layer__row"
-        :class="[
-          isSelected(row.id) ? 'dt-layer__row--on' : '',
-          row.isDimmed ? 'dt-layer__row--dim' : '',
-          drag.dropAt.value !== null && drag.dropAt.value.id === row.id
-            ? `dt-layer__row--${drag.dropAt.value.pos}`
-            : '',
-        ]"
-        :style="{ paddingLeft: `${row.depth * 12 + 6}px` }"
-        draggable="true"
-        data-test="layer-row"
-        @click="onSelect(row.id, $event)"
-        @dragstart="drag.onDragStart($event, row.id)"
-        @dragover="drag.onDragOver($event, row)"
-        @drop="drag.onDrop($event, row)"
-      >
-        <button
-          v-if="row.hasChildren"
-          type="button"
-          class="dt-layer__fold"
-          :aria-label="collapsed.has(row.id) ? '展开子层' : '折叠子层'"
-          :aria-expanded="!collapsed.has(row.id)"
-          @click.stop="toggleFold(row.id)"
-        >
-          <DtIcon
-            :name="collapsed.has(row.id) ? 'chevron-right' : 'chevron-down'"
-            :size="12"
-          />
-        </button>
-        <span v-else class="dt-layer__fold" />
-        <DtIcon :name="row.icon" :size="13" class="shrink-0" />
-        <DtInput
-          v-if="renamingId === row.id"
-          size="sm"
-          class="min-w-0 flex-1"
-          aria-label="重命名节点"
-          :model-value="renameDraft"
-          @update:model-value="renameDraft = $event"
-          @click.stop
-          @enter="commitRename(row.id)"
-          @blur="commitRename(row.id)"
-          @keydown="onRenameKeydown"
-          @compositionstart="setComposing(true)"
-          @compositionend="setComposing(false)"
-        />
-        <template v-else>
-          <span
-            class="dt-layer__name truncate"
-            title="单击选中（Shift 累积），双击重命名"
-            @dblclick.stop="startRename(row)"
-          >
-            {{ row.label }}
-          </span>
-          <!-- 类型贴在名字后面：同类模块摆好几个时，只看名字分不出这一行是什么 -->
-          <span class="dt-layer__type">{{ row.node.moduleType }}</span>
-        </template>
-        <DtButton
-          size="xs"
-          variant="ghost"
-          intent="neutral"
-          icon="home"
-          class="dt-layer__act"
-          aria-label="定位到此节点"
-          title="定位到此节点"
-          @click.stop="emit('center', row.id)"
-        />
-        <DtButton
-          size="xs"
-          variant="ghost"
-          :intent="row.node.isVisible ? 'neutral' : 'warning'"
-          :icon="row.node.isVisible ? 'eye' : 'eye-off'"
-          class="dt-layer__act"
-          :class="{ 'dt-layer__act--pinned': !row.node.isVisible }"
-          :aria-label="`在编辑画布${row.node.isVisible ? '隐藏' : '显示'}节点`"
-          title="仅控制编辑画布，初始可见请在右侧设置"
-          @click.stop="emit('toggleEditorVisible', row.id)"
-        />
-        <DtButton
-          size="xs"
-          variant="ghost"
-          intent="danger"
-          icon="trash"
-          class="dt-layer__act"
-          aria-label="删除节点"
-          title="删除节点"
-          @click.stop="emit('remove', row.id)"
-        />
-      </div>
-    </li>
-    <li
-      class="dt-layer__root text-2xs"
-      data-test="layer-root-drop"
-      @dragover.prevent
-      @drop="drag.onRootDrop"
+  <div class="flex flex-col gap-1.5">
+    <DtInput
+      v-if="nodes.length > 0"
+      v-model="searchQuery"
+      size="sm"
+      clearable
+      placeholder="筛选图层…"
+      aria-label="筛选图层"
+      data-test="layer-search"
+    />
+    <p
+      v-if="isSearching && rows.length === 0"
+      class="py-3 text-center text-2xs text-text-disabled"
+      data-test="layer-search-empty"
     >
-      拖到此处移出容器
-    </li>
-  </ul>
+      没有匹配的图层
+    </p>
+    <ul v-else class="m-0 list-none p-0">
+      <li v-for="row in rows" :key="row.id">
+        <div
+          class="dt-layer__row"
+          :class="[
+            isSelected(row.id) ? 'dt-layer__row--on' : '',
+            row.isDimmed ? 'dt-layer__row--dim' : '',
+            drag.dropAt.value !== null && drag.dropAt.value.id === row.id
+              ? `dt-layer__row--${drag.dropAt.value.pos}`
+              : '',
+          ]"
+          :style="{ paddingLeft: `${row.depth * 12 + 6}px` }"
+          draggable="true"
+          data-test="layer-row"
+          @click="onSelect(row.id, $event)"
+          @dragstart="drag.onDragStart($event, row.id)"
+          @dragover="drag.onDragOver($event, row)"
+          @drop="drag.onDrop($event, row)"
+        >
+          <button
+            v-if="row.hasChildren"
+            type="button"
+            class="dt-layer__fold"
+            :aria-label="collapsed.has(row.id) ? '展开子层' : '折叠子层'"
+            :aria-expanded="!collapsed.has(row.id)"
+            @click.stop="toggleFold(row.id)"
+          >
+            <DtIcon
+              :name="collapsed.has(row.id) ? 'chevron-right' : 'chevron-down'"
+              :size="12"
+            />
+          </button>
+          <span v-else class="dt-layer__fold" />
+          <DtIcon :name="row.icon" :size="13" class="shrink-0" />
+          <DtInput
+            v-if="renamingId === row.id"
+            size="sm"
+            class="min-w-0 flex-1"
+            aria-label="重命名节点"
+            :model-value="renameDraft"
+            @update:model-value="renameDraft = $event"
+            @click.stop
+            @enter="commitRename(row.id)"
+            @blur="commitRename(row.id)"
+            @keydown="onRenameKeydown"
+            @compositionstart="setComposing(true)"
+            @compositionend="setComposing(false)"
+          />
+          <template v-else>
+            <span
+              class="dt-layer__name truncate"
+              title="单击选中（Shift 累积），双击重命名"
+              @dblclick.stop="startRename(row)"
+            >
+              {{ row.label }}
+            </span>
+            <!-- 仅自定义别名时用本地化类型名补足辨识，避免满屏截断的英文 moduleType -->
+            <span
+              v-if="showTypeSuffix(row)"
+              class="dt-layer__type"
+              :title="row.typeLabel"
+            >
+              {{ row.typeLabel }}
+            </span>
+          </template>
+          <DtButton
+            size="xs"
+            variant="ghost"
+            intent="neutral"
+            icon="home"
+            class="dt-layer__act"
+            aria-label="定位到此节点"
+            title="定位到此节点"
+            @click.stop="emit('center', row.id)"
+          />
+          <DtButton
+            size="xs"
+            variant="ghost"
+            :intent="row.node.isVisible ? 'neutral' : 'warning'"
+            :icon="row.node.isVisible ? 'eye' : 'eye-off'"
+            class="dt-layer__act"
+            :class="{ 'dt-layer__act--pinned': !row.node.isVisible }"
+            :aria-label="`在编辑画布${row.node.isVisible ? '隐藏' : '显示'}节点`"
+            title="仅控制编辑画布，初始可见请在右侧设置"
+            @click.stop="emit('toggleEditorVisible', row.id)"
+          />
+          <DtButton
+            size="xs"
+            variant="ghost"
+            intent="danger"
+            icon="trash"
+            class="dt-layer__act"
+            aria-label="删除节点"
+            title="删除节点"
+            @click.stop="emit('remove', row.id)"
+          />
+        </div>
+      </li>
+      <li
+        v-if="!isSearching"
+        class="dt-layer__root text-2xs"
+        data-test="layer-root-drop"
+        @dragover.prevent
+        @drop="drag.onRootDrop"
+      >
+        拖到此处移出容器
+      </li>
+    </ul>
+  </div>
 </template>
 
 <style scoped lang="scss">

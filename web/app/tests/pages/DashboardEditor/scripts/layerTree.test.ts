@@ -10,6 +10,7 @@ import type { DashboardNodePayload, ModuleManifest } from '@dt/contracts'
 import { layoutFrames } from '@/features/dashboard/editorLayout'
 import {
   dropPosition,
+  filterLayerRows,
   isOwnSubtree,
   layerRows,
   resolveDrop,
@@ -118,7 +119,52 @@ describe('行清单', () => {
   it('认不出清单时显示名退回模块类型、图标退回缺省', () => {
     const rows = rowsOf([node('a', { moduleType: 'ghost' })])
 
-    expect(rows[0]).toMatchObject({ label: 'ghost', icon: 'layout-grid' })
+    expect(rows[0]).toMatchObject({
+      label: 'ghost',
+      typeLabel: 'ghost',
+      icon: 'layout-grid',
+    })
+  })
+})
+
+describe('图层筛选', () => {
+  it('空词原样返回全部行', () => {
+    const nodes = [node('a'), node('b')]
+    const rows = rowsOf(nodes)
+
+    expect(filterLayerRows(rows, nodes, '   ').map((row) => row.id)).toEqual(
+      rows.map((row) => row.id),
+    )
+  })
+
+  it('命中子层时自动保留其祖先容器以维持层级上下文', () => {
+    const nodes = [
+      node('box', { moduleType: 'box' }),
+      node('kid', { parentId: 'box', configJson: { label: 'K1' } }),
+      node('other', { configJson: { label: '其他' } }),
+    ]
+    const rows = rowsOf(nodes)
+
+    expect(filterLayerRows(rows, nodes, 'k1').map((row) => row.id)).toEqual([
+      'box',
+      'kid',
+    ])
+  })
+
+  it('支持按本地化类型名或原始 moduleType 匹配，无命中返回空数组', () => {
+    const nodes = [
+      node('box', { moduleType: 'box' }),
+      node('item', { moduleType: 'demo' }),
+    ]
+    const rows = rowsOf(nodes)
+
+    expect(filterLayerRows(rows, nodes, '容器').map((row) => row.id)).toEqual([
+      'box',
+    ])
+    expect(filterLayerRows(rows, nodes, 'DEMO').map((row) => row.id)).toEqual([
+      'item',
+    ])
+    expect(filterLayerRows(rows, nodes, '不存在')).toEqual([])
   })
 })
 

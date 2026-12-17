@@ -271,18 +271,58 @@ describe('选中与行内动作', () => {
     expect(buttonBy(wrapper, '置底')).toBeUndefined()
   })
 
-  it('行上显示节点名与模块类型', () => {
+  it('未起别名时不重复显示原始英文模块类型，自定义别名时补本地化类型名', () => {
+    const plain = mountTree([node('a')])
+    expect(rowsOf(plain)[0]?.text()).toContain('演示模块')
+    expect(plain.find('.dt-layer__type').exists()).toBe(false)
+
+    const summarized = mountTree([node('a', { configJson: { label: 'K1' } })])
+    expect(rowsOf(summarized)[0]?.text()).toContain('演示模块 · K1')
+    expect(summarized.find('.dt-layer__type').exists()).toBe(false)
+
+    const aliased = mountTree([
+      node('a', { configJson: { __label: '北区总览' } }),
+    ])
+    expect(aliased.find('.dt-layer__type').text()).toBe('演示模块')
+  })
+})
+
+describe('筛选图层', () => {
+  it('输入关键字可穿透折叠态匹配子节点并保留父容器', async () => {
+    const wrapper = mountTree([
+      node('box', { moduleType: 'box' }),
+      node('kid', { parentId: 'box', configJson: { label: '冷机开关' } }),
+      node('other', { configJson: { __label: '背景图' } }),
+    ])
+    await buttonBy(wrapper, '折叠子层')?.trigger('click')
+    expect(rowsOf(wrapper)).toHaveLength(2)
+
+    await wrapper.get('[data-test="layer-search"]').setValue('冷机')
+
+    expect(rowsOf(wrapper).map((row) => row.text())).toEqual([
+      expect.stringContaining('容器'),
+      expect.stringContaining('冷机开关'),
+    ])
+    expect(wrapper.find('[data-test="layer-root-drop"]').exists()).toBe(false)
+  })
+
+  it('无匹配结果时显示空提示', async () => {
     const wrapper = mountTree([node('a')])
 
-    expect(rowsOf(wrapper)[0]?.text()).toContain('demo')
+    await wrapper.get('[data-test="layer-search"]').setValue('根本没有')
+
+    expect(wrapper.find('[data-test="layer-search-empty"]').exists()).toBe(true)
   })
 })
 
 describe('重命名', () => {
   async function startRename(nodes: DashboardNodePayload[]) {
     const wrapper = mountTree(nodes)
-    await wrapper.find('span[title]').trigger('dblclick')
-    return { wrapper, input: wrapper.find('.dt-input__el') }
+    await wrapper.find('.dt-layer__name').trigger('dblclick')
+    return {
+      wrapper,
+      input: wrapper.find('[data-test="layer-row"] .dt-input__el'),
+    }
   }
 
   it('双击名字进入行内改名，回车提交', async () => {
@@ -332,7 +372,9 @@ describe('重命名', () => {
     await input.trigger('keydown', { key: 'Escape' })
 
     expect(wrapper.emitted('rename')).toBeUndefined()
-    expect(wrapper.find('.dt-input__el').exists()).toBe(false)
+    expect(wrapper.find('[data-test="layer-row"] .dt-input__el').exists()).toBe(
+      false,
+    )
   })
 })
 
