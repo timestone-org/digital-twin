@@ -200,3 +200,16 @@ async def test_a_db_outage_on_the_failure_write_keeps_the_consumer(
     pool.run.assert_not_awaited()
     events = [record.getMessage() for record in caplog.records]
     assert "report_failure_record_failed" in events
+
+
+async def test_worker_invokes_api_fetch_even_when_template_has_no_api_sources(
+    monkeypatch,
+):
+    """无 API 来源的模板也走统一取数入口，保持消费幂等钩子一致。"""
+    consumer, row, _sessions, pool, _completed = assemble_worker(monkeypatch)
+    row.snapshot_json = {"name": "空源月报", "granularity": "month"}
+    reader = AsyncMock(return_value={})
+    monkeypatch.setattr(worker, "fetch_api_sources", reader)
+    assert await consumer.execute(row.id)
+    reader.assert_awaited_once()
+    pool.run.assert_awaited_once()

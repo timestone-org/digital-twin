@@ -342,14 +342,13 @@ class ReportWorker:
                 collect_specs = await load_collect_specs(
                     session, context.template.collect_sources
                 )
-        if context.template.api_sources:
-            context.api_data = await fetch_api_sources(
-                context.template.api_sources,
-                connections,
-                context.period,
-                context.template.granularity,
-                context.timezone,
-            )
+        context.api_data = await fetch_api_sources(
+            context.template.api_sources,
+            connections,
+            context.period,
+            context.template.granularity,
+            context.timezone,
+        )
         if context.template.collect_sources:
             context.collect_data = await fetch_collect_sources(
                 context.template.collect_sources,
