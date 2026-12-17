@@ -137,7 +137,7 @@ describe('信息卡片的字段预算', () => {
     ])
   })
 
-  it('行内十个字段，键唯一', () => {
+  it('行内十二个字段，键唯一', () => {
     const keys = itemFields().map((item) => item.key)
 
     expect(keys).toEqual([
@@ -147,6 +147,8 @@ describe('信息卡片的字段预算', () => {
       'valueKind',
       'trueText',
       'falseText',
+      'trueColor',
+      'falseColor',
       'emoji',
       'icon',
       'color',
@@ -183,12 +185,22 @@ describe('信息卡片的缺省', () => {
     expect(missing).toEqual([])
   })
 
-  it('行内十个字段也都有缺省，没有「留空 = 不判」的量程键', () => {
+  it('行内十二个字段也都有缺省，没有「留空 = 不判」的量程键', () => {
     const missing = itemFields()
       .filter((item) => item.default === undefined)
       .map((item) => item.key)
 
     expect(missing).toEqual([])
+    expect(subField(CARD_ITEMS_KEY, 'trueColor')).toMatchObject({
+      type: 'color',
+      default: '',
+      span: 'half',
+    })
+    expect(subField(CARD_ITEMS_KEY, 'falseColor')).toMatchObject({
+      type: 'color',
+      default: '',
+      span: 'half',
+    })
   })
 
   it('每个簇都有整块缺省，键集合与子字段逐字相同（含顺序）', () => {
@@ -360,18 +372,22 @@ describe('信息卡片的条件显示', () => {
     expect(dangling).toEqual([])
   })
 
-  it('行内的两句开关量文案只在开关量档露出来，指的也是行内的同级字段', () => {
+  it('行内的开关量文案与颜色只在开关量档露出来，指的也是行内的同级字段', () => {
     const keys = new Set(itemFields().map((item) => item.key))
     const conditional = itemFields().filter((item) => item.when !== undefined)
 
     expect(conditional.map((item) => item.key)).toEqual([
       'trueText',
       'falseText',
+      'trueColor',
+      'falseColor',
     ])
     expect(
       conditional.filter((item) => !keys.has(item.when?.key ?? '')),
     ).toEqual([])
-    expect(conditional[0]?.when).toEqual({ key: 'valueKind', in: ['boolean'] })
+    for (const item of conditional) {
+      expect(item.when).toEqual({ key: 'valueKind', in: ['boolean'] })
+    }
   })
 })
 

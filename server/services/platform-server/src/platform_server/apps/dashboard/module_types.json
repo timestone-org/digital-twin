@@ -7900,7 +7900,7 @@
                 }
               ],
               "group": "指标与格式",
-              "help": "数值按小数位显示并参与阈值判断。布尔值按真、假文案显示，其中数值 0 为假，非零为真；文本按原文显示。"
+              "help": "数值按小数位显示并参与阈值判断。布尔值按真、假文案与颜色显示，其中数值 0 为假，非零为真；文本按原文显示。"
             },
             {
               "key": "trueText",
@@ -7922,6 +7922,38 @@
               "type": "string",
               "default": "停止",
               "group": "指标与格式",
+              "span": "half",
+              "when": {
+                "key": "valueKind",
+                "in": [
+                  "boolean"
+                ]
+              }
+            },
+            {
+              "key": "trueColor",
+              "label": "真值颜色",
+              "type": "color",
+              "default": "",
+              "placeholder": "留空沿用固定颜色",
+              "group": "指标与格式",
+              "help": "开关量为真时的字体颜色；留空沿用固定颜色或默认读数色。建议使用 var(--state-success) 等主题变量。",
+              "span": "half",
+              "when": {
+                "key": "valueKind",
+                "in": [
+                  "boolean"
+                ]
+              }
+            },
+            {
+              "key": "falseColor",
+              "label": "假值颜色",
+              "type": "color",
+              "default": "",
+              "placeholder": "留空沿用固定颜色",
+              "group": "指标与格式",
+              "help": "开关量为假时的字体颜色；留空沿用固定颜色或默认读数色。建议使用 var(--state-danger) 等主题变量。",
               "span": "half",
               "when": {
                 "key": "valueKind",
@@ -7953,7 +7985,7 @@
               "type": "color",
               "default": "",
               "group": "标记与联动",
-              "help": "设置数据格基础色并停用渐变；规则命中色优先。建议使用 var(--…) 主题变量。"
+              "help": "设置数据格基础色并停用渐变；数值规则命中色和开关量真/假值颜色优先。建议使用 var(--…) 主题变量。"
             },
             {
               "key": "emitValue",

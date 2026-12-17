@@ -61,6 +61,8 @@ describe('格列表的归一化', () => {
       kind: 'number',
       trueText: '运行',
       falseText: '停止',
+      trueColor: '',
+      falseColor: '',
       emoji: '',
       icon: '',
       color: '',
@@ -198,6 +200,90 @@ describe('三种值类型', () => {
     expect(cellOf({ valueKind: 'boolean' }, { value: '检修' }).text).toBe(
       '检修',
     )
+  })
+
+  it('开关量真假值可单独配色，且压过逐格固定色', () => {
+    const item = {
+      valueKind: 'boolean',
+      color: '#edfaff',
+      trueText: '▶ 运行',
+      falseText: '■ 停机',
+      trueColor: ' var(--state-success) ',
+      falseColor: ' var(--state-danger) ',
+    }
+
+    expect(cellOf(item, { value: 1 }).vars['--ic-cell-color']).toBe(
+      'var(--state-success)',
+    )
+    expect(cellOf(item, { value: true }).vars['--ic-cell-color']).toBe(
+      'var(--state-success)',
+    )
+    expect(cellOf(item, { value: 0 }).vars['--ic-cell-color']).toBe(
+      'var(--state-danger)',
+    )
+    expect(cellOf(item, { value: false }).vars['--ic-cell-color']).toBe(
+      'var(--state-danger)',
+    )
+  })
+
+  it('开关量单边未配色、收到未知文案或非正常态时回退固定色而不伪装状态色', () => {
+    const partial = {
+      valueKind: 'boolean',
+      color: '#edfaff',
+      trueColor: 'var(--state-success)',
+    }
+    expect(cellOf(partial, { value: 0 }).vars['--ic-cell-color']).toBe(
+      '#edfaff',
+    )
+    expect(
+      cellOf(
+        {
+          valueKind: 'boolean',
+          color: '#edfaff',
+          trueColor: 'var(--state-success)',
+          falseColor: 'var(--state-danger)',
+        },
+        { value: '检修' },
+      ).vars['--ic-cell-color'],
+    ).toBe('#edfaff')
+
+    const broken = slotCell(
+      { state: 'error', message: '断线' },
+      { value: 1 },
+      {
+        valueKind: 'boolean',
+        trueColor: 'var(--state-success)',
+        falseColor: 'var(--state-danger)',
+      },
+    )
+    expect(broken.vars['--ic-cell-color']).toBeUndefined()
+  })
+
+  it('非开关量档忽略真假值配色', () => {
+    const numeric = cellOf(
+      {
+        valueKind: 'number',
+        trueColor: 'var(--state-success)',
+        falseColor: 'var(--state-danger)',
+      },
+      { value: 1 },
+    )
+    expect(numeric.vars['--ic-cell-color']).toBeUndefined()
+  })
+
+  it('开关量真假值配色生效时停用渐变，避免覆盖状态色', () => {
+    const cell = cellOf(
+      {
+        valueKind: 'boolean',
+        trueColor: 'var(--state-success)',
+        falseColor: 'var(--state-danger)',
+      },
+      { value: 1 },
+      { valueFill: 'gradient', textPlainFallback: false },
+    )
+
+    expect(cell.vars['--ic-cell-color']).toBe('var(--state-success)')
+    expect(cell.gradient).toBe(false)
   })
 
   it('文本档不做数字格式化——那一档装的是原样上墙的字', () => {
