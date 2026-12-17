@@ -232,6 +232,31 @@ class ConnectionRegistry:
             if not holders:
                 del self._by_topic[topic]
 
+    async def unbind_topic(
+        self, topic: str
+    ) -> tuple[tuple[Connection, str], ...]:
+        """一次性摘掉某主题的全部订阅连接，返回 `(连接, 对外主题名)` 快照。
+
+        ⚠ 先在锁内记下每条连接的 `outgoing_topic` 再删别名，避免匿名连接在
+        退订通知里泄露真主题名。
+
+        Args: topic。
+        """
+        async with self._lock:
+            holders = self._by_topic.pop(topic, None)
+            if not holders:
+                return ()
+            unbound: list[tuple[Connection, str]] = []
+            for connection_id in holders:
+                connection = self._by_id.get(connection_id)
+                if connection is None:
+                    continue
+                outgoing = connection.outgoing_topic(topic)
+                connection.topics.discard(topic)
+                connection.aliases.pop(topic, None)
+                unbound.append((connection, outgoing))
+            return tuple(unbound)
+
     async def subscribers(self, topic: str) -> tuple[Connection, ...]:
         """某个主题在本副本上的订阅连接快照。
 

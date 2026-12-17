@@ -5,8 +5,13 @@
 连接一起占住。
 """
 
+import asyncio
+
+from lib.cache import PubSub
+from lib.cache.pubsub import TRACEPARENT_KEY
 from lib.db import Database
 from lib.logging import get_logger
+from lib.logging.trace import current_traceparent
 from realtime_hub.apps.channel.crud import TopicCrud
 from realtime_hub.apps.channel.errors import (
     SubscriptionDenied,
@@ -15,6 +20,16 @@ from realtime_hub.apps.channel.errors import (
     UnknownPermissionCode,
 )
 from realtime_hub.apps.channel.services.code_catalog import CodeCatalog
+from realtime_hub.apps.channel.services.connections import (
+    Connection,
+    ConnectionRegistry,
+)
+from realtime_hub.apps.channel.services.fanout import (
+    CONTROL_EVENT_TOPIC_REVOKED,
+    CONTROL_TYPE,
+    REASON_TOPIC_REVOKED,
+    SEND_TIMEOUT_S,
+)
 
 _logger = get_logger("realtime.registry")
 
@@ -23,11 +38,21 @@ class TopicRegistry:
     """主题的登记、注销与订阅授权。"""
 
     def __init__(
-        self, *, database: Database, catalog: CodeCatalog, topics: TopicCrud
+        self,
+        *,
+        database: Database,
+        catalog: CodeCatalog,
+        topics: TopicCrud,
+        connections: ConnectionRegistry | None = None,
+        pubsub: PubSub | None = None,
+        fanout_channel: str | None = None,
     ) -> None:
         self._database = database
         self._catalog = catalog
         self._topics = topics
+        self._connections = connections
+        self._pubsub = pubsub
+        self._fanout_channel = fanout_channel
 
     async def declare(
         self, *, topic: str, required_code: str, publisher: str
@@ -83,10 +108,47 @@ class TopicRegistry:
         """
         async with self._database.session() as session:
             removed = await self._topics.delete_by_topic(session, topic)
+        # ⚠ 事务提交后再解绑本地连接与跨副本扇出，严禁在数据库事务内做外部 IO
+        await self._unbind_local_subscribers(topic)
+        await self._broadcast_revoked(topic)
         _logger.info(
             "topic_revoked", "主题已注销", topic=topic, existed=removed
         )
         return removed
+
+    async def _unbind_local_subscribers(self, topic: str) -> None:
+        if self._connections is None:
+            return
+        unbound = await self._connections.unbind_topic(topic)
+        if not unbound:
+            return
+        await asyncio.gather(
+            *(
+                _notify_revoked(connection, outgoing)
+                for connection, outgoing in unbound
+            )
+        )
+
+    async def _broadcast_revoked(self, topic: str) -> None:
+        if self._pubsub is None or not self._fanout_channel:
+            return
+        try:
+            await self._pubsub.publish(
+                self._fanout_channel,
+                {
+                    "type": CONTROL_TYPE,
+                    "event": CONTROL_EVENT_TOPIC_REVOKED,
+                    "topic": topic,
+                    TRACEPARENT_KEY: current_traceparent(),
+                },
+            )
+        except Exception as error:
+            _logger.warning(
+                "topic_revoke_broadcast_failed",
+                "主题注销跨副本广播失败，本地副本已完成解绑",
+                topic=topic,
+                error_type=type(error).__name__,
+            )
 
     async def topics_of(self, publisher: str) -> list[str]:
         """某个推送方名下的全部主题。
@@ -131,4 +193,24 @@ class TopicRegistry:
             declared = await self._topics.required_codes_of(session, topics)
         return frozenset(
             topic for topic in topics if declared.get(topic) not in codes
+        )
+
+
+async def _notify_revoked(connection: Connection, outgoing_topic: str) -> None:
+    try:
+        async with asyncio.timeout(SEND_TIMEOUT_S):
+            await connection.send(
+                {
+                    "type": CONTROL_TYPE,
+                    "event": "unsubscribed",
+                    "topic": outgoing_topic,
+                    "reason": REASON_TOPIC_REVOKED,
+                }
+            )
+    except Exception as error:
+        _logger.warning(
+            "topic_revoke_notify_failed",
+            "向已解绑连接发送退订帧失败",
+            connection_id=str(connection.id),
+            error_type=type(error).__name__,
         )

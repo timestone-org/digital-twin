@@ -2,7 +2,7 @@
 
 from datetime import datetime
 
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -113,13 +113,15 @@ class TopicCrud(CrudBase[TopicDeclaration]):
     async def delete_by_topic(self, session: AsyncSession, topic: str) -> bool:
         """按主题名删除声明；订阅由外键级联跟着走。返回是否真的删掉了一行。
 
-        ⚠ 返回值必须用上：注销走 at-least-once，重复注销是正常路径，但
-        「一次都没删到」与「删掉了」对推送方的对账是两回事。
+        ⚠ 必须是单条 `DELETE ... RETURNING`：先查再删在并发注销时会发出
+        SAWarning 并让两次调用都返回 True，破坏推送方对账语义。
 
         Args: session, topic。
         """
-        declaration = await self.get_by_topic(session, topic)
-        if declaration is None:
-            return False
-        await session.delete(declaration)
-        return True
+        statement = (
+            delete(TopicDeclaration)
+            .where(TopicDeclaration.topic == topic)
+            .returning(TopicDeclaration.id)
+        )
+        result = await session.execute(statement)
+        return result.scalar_one_or_none() is not None

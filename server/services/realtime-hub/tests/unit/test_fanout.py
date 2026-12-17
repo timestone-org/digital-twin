@@ -157,6 +157,50 @@ async def test_an_aliased_connection_sees_its_own_topic_name() -> None:
     assert sink == [{"topic": "public:tok-1", "seq": 3}]
 
 
+async def test_topic_revoked_control_unbinds_and_notifies_without_leaking() -> (
+    None
+):
+    """跨副本收到 topic_revoked 后必须解绑连接并按各自别名发 unsubscribed。"""
+    connections = ConnectionRegistry()
+    auth_sink: list[dict[str, object]] = []
+    anon_sink: list[dict[str, object]] = []
+    auth_conn = _connection(auth_sink)
+    anon_conn = _connection(anon_sink)
+    await connections.add(auth_conn)
+    await connections.add(anon_conn)
+    await connections.bind(auth_conn.id, "dashboard:d1")
+    await connections.bind(anon_conn.id, "dashboard:d1", alias="public:tok-1")
+
+    script: list[dict[str, Any]] = [
+        {
+            "type": "system",
+            "event": "topic_revoked",
+            "topic": "dashboard:d1",
+        },
+        # 注销后立即重声明并推送的新消息不得再投递给已解绑的旧订阅者
+        {"type": "data", "topic": "dashboard:d1", "seq": 1, "payload": {}},
+    ]
+    await _drain(_listener(script, connections))
+
+    assert await connections.subscribers("dashboard:d1") == ()
+    assert auth_sink == [
+        {
+            "type": "system",
+            "event": "unsubscribed",
+            "topic": "dashboard:d1",
+            "reason": "topic_revoked",
+        }
+    ]
+    assert anon_sink == [
+        {
+            "type": "system",
+            "event": "unsubscribed",
+            "topic": "public:tok-1",
+            "reason": "topic_revoked",
+        }
+    ]
+
+
 def _target(alias: str | None) -> Connection:
     """一条只用来问「它看到的主题名是什么」的连接。
 

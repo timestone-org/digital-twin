@@ -3,7 +3,7 @@
 变量名 = `REALTIME_<组>_<键>`。密钥类一律无默认值——缺失即拒绝启动。
 """
 
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import SettingsConfigDict
 
 from lib.config import HttpAppSettings, PostgresSettings, RedisSettings
@@ -17,6 +17,10 @@ DB_SCHEMA = "realtime"
 PAYLOAD_ITEM_CEILING = 5000
 # 匿名连接存活时长的下限。再短就是每分钟重连一次，而重连要走一次握手
 PUBLIC_TTL_FLOOR_S = 60
+# HS256 推荐最小密钥长度（字节）
+_MIN_JWT_SECRET_BYTES = 32
+# 运维在清空或禁用旧密钥时常见的占位写法，统一归为 None 而不作为弱密钥启用
+_DISABLED_SECRET_SENTINELS = frozenset({"", "null", "none", "false", "off"})
 
 
 class MigrationSettings(PostgresSettings):
@@ -65,10 +69,30 @@ class Settings(HttpAppSettings, PostgresSettings, RedisSettings):
     # 验 WS 子协议里那枚 access token 的签名。⚠ 必须与 auth-server 同值，
     # 且 issuer 逐字一致——签发方是它，本服务只验不签。
     jwt_secret: SecretStr = Field(min_length=32)
-    # 轮换期的旧密钥。⚠ 不给默认值也不许留空串：留空会让「配了旧密钥」与
-    # 「没配」分不开，轮换当中旧令牌会被判成伪造。
+    # 轮换期的旧密钥。关闭占位值统一归为 None，其余旧密钥要求 ≥ 32 字节
     jwt_previous_secret: SecretStr | None = None
     jwt_issuer: str = "auth-server"
+
+    @field_validator("jwt_previous_secret", mode="before")
+    @classmethod
+    def _validate_previous_secret(cls, value: object) -> object:
+        """关闭占位值归为 None，其余旧密钥与主密钥同口径要求 ≥ 32 字节。
+
+        Args: value。
+        """
+        if value is None:
+            return None
+        raw = (
+            value.get_secret_value() if isinstance(value, SecretStr) else value
+        )
+        if isinstance(raw, str):
+            if raw.strip().lower() in _DISABLED_SECRET_SENTINELS:
+                return None
+            if len(raw) < _MIN_JWT_SECRET_BYTES:
+                raise ValueError(
+                    f"旧 JWT 密钥长度不得少于 {_MIN_JWT_SECRET_BYTES} 字节"
+                )
+        return value
 
     # 登记主题时回调 auth-server 校验声明的权限码是否存在于目录。
     # ⚠ 不可达时 fail-closed（拒绝登记），理由见 CONTEXT.md §7。
