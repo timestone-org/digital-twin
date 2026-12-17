@@ -48,17 +48,23 @@ _logger = get_logger("platform.dashboard.node")
 
 
 async def list_nodes(
-    session: AsyncSession, *, dashboard_id: uuid.UUID
+    session: AsyncSession,
+    *,
+    dashboard_id: uuid.UUID,
+    module_type: str | None = None,
+    client_key: str | None = None,
 ) -> list[NodeOut]:
-    """一张大屏的全部节点，顺序钉死在 `(parent_id, z_index, id)`。
+    """一张大屏的节点，顺序钉死在 `(parent_id, z_index, id)`，支持按类型过滤。
 
-    Args: session, dashboard_id。
+    Args: session, dashboard_id, module_type, client_key。
     """
     dashboard = await require_dashboard(session, dashboard_id)
     state = await load_state(session, dashboard.id)
     return [
         to_node_out(node, bindings=state.bindings_of(node.id))
         for node in state.nodes
+        if (module_type is None or node.module_type == module_type)
+        and (client_key is None or node.client_key == client_key)
     ]
 
 

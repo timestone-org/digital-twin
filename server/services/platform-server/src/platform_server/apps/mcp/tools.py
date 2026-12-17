@@ -102,7 +102,8 @@ _TOOLS = {
         (
             "将指定大屏（含未发布草稿）渲染为 PNG，"
             "支持 720p/1080p/4k/design 视口；"
-            "可传 changes 内存预演未保存修改、focus_node_id 单节点裁切、"
+            "可传 changes 内存预演未保存修改（set_config / patch_config）、"
+            "sample_values 注入模拟点位样本、focus_node_id 单节点裁切、"
             "diagnostics 视觉诊断与 probe_bindings 绑定样本核对。"
         ),
         Preview,
@@ -258,6 +259,7 @@ async def _render_document(
         or preview.focus_node_id
         or preview.should_diagnose
         or preview.should_probe_bindings
+        or preview.sample_values
     )
     probe = None
     if preview.should_probe_bindings:
@@ -276,13 +278,16 @@ async def _render_document(
     )
     response: dict[str, object] = {"isError": False, "content": content}
     if extra:
-        response["structuredContent"] = {
+        structured: dict[str, object] = {
             "base_version": doc["row_version"],
             "persisted": False,
             "diff": assets_by_reference(diff),
             "visual": json.loads(str(content[-1]["text"])),
             "binding_status": probe,
         }
+        if preview.sample_values:
+            structured["sample_value_count"] = len(preview.sample_values)
+        response["structuredContent"] = structured
     return response
 
 

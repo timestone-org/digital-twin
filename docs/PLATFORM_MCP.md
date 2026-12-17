@@ -18,7 +18,7 @@ bearer_token_env_var = "DIGITALTWIN_API_KEY"
 | `platform_describe` | 四选一：`topic="tools"` 获取全部 5 个工具的完整使用手册（另有 `collection` / `ledger` / `modeling` / `reports` / `dashboard_appearance` / `model_effects` / `bindings` / `workflows` 领域专题）；`operation` 查路径/查询/body 契约、权限组、前置 `usageGuide` 与恢复策略（`include_output: true` 带出参）；`module_type` 查完整模块手册；`node_id` 查节点当前值与绑定。`section` 分段，`field` 查嵌套字段 |
 | `platform_read` | 按操作名传 `path`、`query`、`body` 读取业务状态或执行无副作用预检/试算/推理（如 `modeling.find_command` 需顶层传 `idempotency_key`）。模块列表仅返回摘要，大屏结构可用 `view="outline"` 过滤 |
 | `platform_write` | 用相同参数结构创建、修改、删除、发布或启动异步任务（不含只读大纲参数）。详情标明 `idempotencyKey: "required"` 时，在工具参数顶层提供稳定的 `idempotency_key` |
-| `dashboard_preview` | 传 `dashboard_id` 与可选 `viewport`（`720p` / `1080p` / `4k` / `design`）渲染 PNG；支持未发布草稿、`changes` 内存预演、`focus_node_id` 区域裁切、`diagnostics` 视觉诊断与 `probe_bindings` 绑定样本核对 |
+| `dashboard_preview` | 传 `dashboard_id` 与可选 `viewport`（`720p` / `1080p` / `4k` / `design`）渲染 PNG；支持未发布草稿、`changes` 内存预演（`set_config` / `patch_config`）、`sample_values` 模拟点位样本、`focus_node_id` 区域裁切、`diagnostics` 视觉诊断与 `probe_bindings` 绑定样本核对 |
 
 所有 5 个常驻工具的 `inputSchema` 每个参数均自带中文 `description`，且 Agent 可随时通过 `platform_describe({"topic":"tools"})` 获取完整用法、参数语法、错误恢复和能力边界，无需依赖外部静态文档。
 
@@ -103,7 +103,8 @@ bearer_token_env_var = "DIGITALTWIN_API_KEY"
 - `platform_describe({"module_type":"category-combo-chart"})` 是完整模块手册。`section` 支持 `fields`、`bindings`、`appearance`、`examples`、`advanced`、`node`。包含坐标尺寸、配置字段及嵌套行、显示条件、缺省值、外观控件、真实示例、槽键（`detail_json` 已对齐线上 snake_case）和运行时事件。
 - `platform_describe({"node_id":"<UUID>"})` 依据节点的真实模块附上当前配置与绑定。精准阅读使用 `field="series[0].width"` 或 `field="twin.model.effect"`；`series[].width` 一次读取所有系列的该字段。2D 和 3D 子编辑器的完整文档结构、枚举与引用可在 `advanced` 中读取。内联图片缺省只显示类型、哈希与字节数，`include_assets=true` 可显式读取原值。
 - `platform_read` 调用 `design.read_node_outline`，`path` 传大屏 ID。可在工具参数顶层传 `region="bottom-right"`、`module_type` 或 `client_key`。象限按节点中心与祖先坐标估算，区域截图按实际渲染后的 DOM 边界。`design.read_dashboard` 指定 `view="outline"` 使用同一轻量查询。
-- `dashboard_preview` 可传 `focus_node_id`、`diagnostics=true` 和临时 `changes`。补丁形如 `{"expected_version":21,"edits":[{"node_id":"<UUID>","set_config":{"gridColor":"#218dbb"}}]}`。基础版本须为实读值。返回候选 PNG、基础版本、字段差异和诊断；不会推进版本。配置仅合并指定顶层键，数组作为单个值替换。可选 `geometry` 支持位置、尺寸、图层及显隐。
+- `dashboard_preview` 可传 `focus_node_id`、`diagnostics=true`、`sample_values`（`{node_key: 值}` 模拟点位读数）和临时 `changes`。补丁形如 `{"expected_version":21,"edits":[{"node_id":"<UUID>","set_config":{"gridColor":"#218dbb"},"patch_config":{"items[0].trueColor":"var(--state-success)","items[0].falseColor":"var(--state-danger)"}}]}`。基础版本须为实读值。返回候选 PNG、基础版本、字段差异和诊断；不会推进版本。`set_config` 合并指定顶层键（数组整项替换）；`patch_config` 按点分与非负数组下标路径局部修补嵌套对象或数组元素（不替换整数组）。可选 `geometry` 支持位置、尺寸、图层及显隐。
+- `design.list_nodes` 可通过 `query` 传 `module_type` 与 `client_key` 按类型或稳定键过滤完整节点（含 `config_json` 与绑定）。
 - 确定候选后，`platform_write` 调用 `design.apply_node_edits`，`body` 传同一 `changes`，并生成一次 UUID 作为 `idempotency_key`。回包丢失时，用 `design.read_edit_receipt` 按大屏 ID 和原 `command_id` 查回执；未查到时允许同键原参数重发。回执标记曾提交的版本，最新状态需读取结构核对。同键异参及过期基础版本是两种不同冲突。
 - 视觉检查报告越界、疑似遮挡、文本溢出和素材故障。用 `intentional_overlaps` 中的 `covered` / `covering` 节点 ID 对排除已知叠放。对指定节点启用 `probe_bindings=true` 通过账号原有业务权限核对前八项绑定，并明确是否截断。点位样本取最近归档，不能证明实时通道健康；静态配置模块可以没有绑定。
 

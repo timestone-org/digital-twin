@@ -3,7 +3,9 @@
 from copy import deepcopy
 from typing import Any
 
-from platform_server.apps.dashboard.services.edit_values import check_edit
+from platform_server.apps.dashboard.services.edit_values import (
+    apply_config_edit,
+)
 from platform_server.apps.dashboard.services.module_catalog import ModuleCatalog
 from platform_server.apps.dashboard.services.node_edits import EditBatch
 from platform_server.apps.mcp.feedback import InputIssue
@@ -27,15 +29,10 @@ def candidate(
             raise InputIssue(
                 "changes.edits.node_id", "目标不在此大屏", "not_found"
             )
-        check_edit(edit, node["module_type"], catalog)
-        delta = {}
-        for key, value in edit.set_config.items():
-            delta["config_json." + key] = {
-                "wasSet": key in node["config_json"],
-                "before": node["config_json"].get(key),
-                "after": value,
-            }
-            node["config_json"][key] = value
+        updated_config, delta = apply_config_edit(
+            node["config_json"], edit, node["module_type"], catalog
+        )
+        node["config_json"] = updated_config
         for key, value in edit.geometry.model_dump(
             exclude_none=True, by_alias=True
         ).items():

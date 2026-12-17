@@ -21153,6 +21153,15 @@
             "title": "Node Id",
             "type": "string"
           },
+          "patch_config": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "description": "按点分及数组下标路径局部修补嵌套配置（如 items[0].trueColor、unit.tone、__cardStyle.bg），不替换整数组或其他未改动键。",
+            "maxProperties": 128,
+            "title": "Patch Config",
+            "type": "object"
+          },
           "set_config": {
             "additionalProperties": {
               "$ref": "#/components/schemas/JsonValue"
@@ -36928,7 +36937,7 @@
     },
     "/api/v1/platform/dashboard-nodes": {
       "get": {
-        "description": "一张大屏的全部节点。集合有界（一屏节点数有上限），故不分页。\n\nArgs: dashboard_id, session, _viewer。",
+        "description": "一张大屏的节点，可按 module_type 或 client_key 过滤。\n\nArgs: dashboard_id, session, _viewer, module_type, client_key。",
         "operationId": "list_nodes_api_v1_platform_dashboard_nodes_get",
         "parameters": [
           {
@@ -36939,6 +36948,38 @@
               "format": "uuid",
               "title": "Dashboard Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "module_type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Module Type"
+            }
+          },
+          {
+            "in": "query",
+            "name": "client_key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Client Key"
             }
           }
         ],
@@ -38714,7 +38755,7 @@
     },
     "/api/v1/platform/dashboards/{dashboard_id}:apply-node-edits": {
       "post": {
-        "description": "配置按顶层键合并。使用 UUID 幂等键，原参数重发返回首次事务回执。",
+        "description": "支持 set_config 顶层合并与 patch_config 嵌套修补。\n\n使用 UUID 幂等键，原参数重发返回首次事务回执。",
         "operationId": "apply_node_edits_api_v1_platform_dashboards__dashboard_id__apply_node_edits_post",
         "parameters": [
           {

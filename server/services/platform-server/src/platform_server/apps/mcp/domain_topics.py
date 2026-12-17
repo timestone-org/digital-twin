@@ -98,7 +98,8 @@ _TOOLS_MANUAL_BASE: dict[str, object] = {
                 ),
                 "view / region / module_type / client_key": (
                     "大屏轻量大纲过滤：传 view='outline'，"
-                    "按象限/模块/client_key 筛节点。"
+                    "按象限/模块/client_key 筛节点；design.list_nodes 也支持在 "
+                    "query 中按 module_type / client_key 过滤完整节点。"
                 ),
             },
         },
@@ -125,7 +126,12 @@ _TOOLS_MANUAL_BASE: dict[str, object] = {
                     "720p / 1080p（默认） / 4k / design（按画布设计比）。"
                 ),
                 "changes": (
-                    "可选，与 design.apply_node_edits 相同的内存候选补丁。"
+                    "可选，与 design.apply_node_edits 相同的内存候选补丁"
+                    "（支持 set_config 顶层合并与 patch_config 嵌套修补）。"
+                ),
+                "sample_values": (
+                    "可选，模拟实时点位读数映射（node_key -> 值，≤500 项），"
+                    "用于预览开关量颜色、阈值告警等动态展示，不连接现场实时流。"
                 ),
                 "focus_node_id": (
                     "可选，按渲染后 DOM 裁切单节点；probe_bindings 必填。"
@@ -141,7 +147,8 @@ _TOOLS_MANUAL_BASE: dict[str, object] = {
                 ),
             },
             "limits": (
-                "静态预览不加载实时点位流、台账查询、3D 模型与站外资源；"
+                "默认静态预览不加载实时点位流、台账查询、3D 模型与站外资源"
+                "（传 sample_values 时仅在隔离浏览器内注入模拟点位帧）；"
                 "单进程最多并发 2 张，文档+核对限时 4s，渲染限时 17s。"
             ),
         },

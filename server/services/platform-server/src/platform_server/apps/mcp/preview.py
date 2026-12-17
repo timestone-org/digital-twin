@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Literal
 from uuid import UUID
 
-from pydantic import Field, JsonValue
+from pydantic import Field, JsonValue, field_validator
 
 from platform_server.apps.dashboard.services.node_edits import EditBatch
 from platform_server.apps.mcp.gateway import Arguments
@@ -17,6 +17,7 @@ from platform_server.apps.mcp.gateway import Arguments
 View = Literal["720p", "1080p", "4k", "design"]
 _VIEWPORTS = {"720p": (1280, 720), "1080p": (1920, 1080), "4k": (3840, 2160)}
 RENDER_BUDGET = 17
+MAX_SAMPLE_VALUES = 500
 _BROWSER_ENV = (
     "PATH",
     "HOME",
@@ -71,6 +72,14 @@ class Preview(Arguments):
         max_length=200,
         description="已确认合理叠放的节点对，用于在 diagnostics 中排除误报。",
     )
+    sample_values: dict[str, JsonValue] | None = Field(
+        default=None,
+        description=(
+            "可选模拟点位读数映射（node_key -> 值，最多 500 项），"
+            "仅在隔离预览浏览器中注入以验证开关量颜色与阈值展示，"
+            "不连接现场采集也不持久化。"
+        ),
+    )
     dashboard_id: UUID = Field(
         strict=False, description="要渲染预览的大屏 UUID（含未发布草稿）。"
     )
@@ -81,6 +90,19 @@ class Preview(Arguments):
             "或 design 按大屏设计宽高比截取纯画布（上限 3840×2160）。"
         ),
     )
+
+    @field_validator("sample_values")
+    @classmethod
+    def check_sample_values(
+        cls, value: dict[str, JsonValue] | None
+    ) -> dict[str, JsonValue] | None:
+        if value is None:
+            return None
+        if len(value) > MAX_SAMPLE_VALUES:
+            raise ValueError(f"sample_values 最多提供 {MAX_SAMPLE_VALUES} 项")
+        if any(not key.strip() for key in value):
+            raise ValueError("sample_values 的点位键不能为空")
+        return value
 
 
 def _script() -> Path:
@@ -106,6 +128,11 @@ async def render(
             "height": height,
             "edge": edge,
             "stageOnly": view == "design",
+            "sampleValues": (
+                options.sample_values
+                if options and options.sample_values
+                else None
+            ),
             "inspect": (
                 options.model_dump(
                     mode="json",
@@ -122,7 +149,12 @@ async def render(
         }
     ).encode()
     output = await _browser(payload)
-    return _image_result(output, options, _caption(document, width, height))
+    has_samples = bool(options and options.sample_values)
+    return _image_result(
+        output,
+        options,
+        _caption(document, width, height, has_samples=has_samples),
+    )
 
 
 def _image_result(
@@ -207,12 +239,25 @@ def _dimensions(document: dict[str, JsonValue], view: View) -> tuple[int, int]:
     return max(1, round(width * scale)), max(1, round(height * scale))
 
 
-def _caption(document: dict[str, JsonValue], width: int, height: int) -> str:
-    """说明版本、画面限制与可访问的页面。Args: document, width, height。"""
-    label = (
-        f"已保存版本 {document.get('row_version')} · {width}×{height}。"
-        "静态配置预览：实时值、台账查询、三维模型及站外资源未加载。"
+def _caption(
+    document: dict[str, JsonValue],
+    width: int,
+    height: int,
+    *,
+    has_samples: bool = False,
+) -> str:
+    """说明版本、画面限制与可访问的页面。
+
+    Args: document, width, height, has_samples。
+    """
+    mode_note = (
+        "含模拟点位样本预览（未连接实时流）；"
+        "台账查询、三维模型及站外资源未加载。"
+        if has_samples
+        else "静态配置预览：实时值、台账查询、三维模型及站外资源未加载。"
     )
+    version = document.get("row_version")
+    label = f"已保存版本 {version} · {width}×{height}。{mode_note}"
     if dashboard_id := document.get("id"):
         url = f"/ai/dashboards/{dashboard_id}"
         label += f" 查看 {url} ，编辑 {url}/edit 。"

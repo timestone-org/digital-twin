@@ -545,3 +545,97 @@ async def test_durable_command_pending_and_iso_path_forwarding() -> None:
         assert not excl["isError"]
     assert seen[-1][1].endswith("/startup-exclusions/2026-12-01T08:00:00+08:00")
     assert seen[1][2] == "deploy-key-1"
+
+
+def _preview_bool_doc(node_id: str) -> dict[str, object]:
+    item = {
+        "valueKind": "boolean",
+        "trueText": "▶ 运行",
+        "falseText": "■ 停机",
+    }
+    return {
+        "id": node_id,
+        "row_version": 5,
+        "nodes": [
+            {
+                "id": node_id,
+                "module_type": "info-card",
+                "bindings": [],
+                "config_json": {"items": [item]},
+            }
+        ],
+    }
+
+
+async def test_preview_supports_patch_config_and_sample_values(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    catalog = Catalog(json.loads(_SCHEMAS.read_text()))
+    modules = load_module_catalog()
+    node_id = "891d0394-e0b2-41f1-b4a1-a65ba88bcfe4"
+    doc = _preview_bool_doc(node_id)
+
+    def edge(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"data": doc})
+
+    render_mock = AsyncMock(
+        return_value=[
+            {"type": "text", "text": "preview"},
+            {"type": "image"},
+            {"type": "text", "text": '{"issues":[]}'},
+        ]
+    )
+    monkeypatch.setattr(tools, "render", render_mock)
+    patch = {
+        "items[0].color": "var(--state-success)",
+        "items[0].falseText": "已停机",
+    }
+    async with httpx.AsyncClient(
+        base_url="http://edge", transport=httpx.MockTransport(edge)
+    ) as client:
+        context = ToolContext(catalog, client, asyncio.Semaphore(1), modules)
+        reply = await invoke(
+            context,
+            "dashboard_preview",
+            {
+                "dashboard_id": node_id,
+                "changes": {
+                    "expected_version": 5,
+                    "edits": [{"node_id": node_id, "patch_config": patch}],
+                },
+                "sample_values": {"src:run": 1, "src:stop": 0},
+            },
+        )
+    assert not reply["isError"]
+    structured = reply["structuredContent"]
+    assert structured["sample_value_count"] == 2
+    diff = structured["diff"][0]["changes"]
+    assert diff["config_json.items[0].color"]["after"] == (
+        "var(--state-success)"
+    )
+    rendered_item = render_mock.await_args.args[0]["nodes"][0]["config_json"][
+        "items"
+    ][0]
+    assert rendered_item["color"] == "var(--state-success)"
+    assert rendered_item["falseText"] == "已停机"
+    assert rendered_item["trueText"] == "▶ 运行"
+    nodes = doc["nodes"]
+    assert isinstance(nodes, list)
+    assert nodes[0]["config_json"]["items"][0].get("color") is None
+
+
+def test_preview_sample_values_validation() -> None:
+    with pytest.raises(ValueError, match="点位键不能为空"):
+        tools.Preview.model_validate(
+            {
+                "dashboard_id": "891d0394-e0b2-41f1-b4a1-a65ba88bcfe4",
+                "sample_values": {"   ": 1},
+            }
+        )
+    with pytest.raises(ValueError, match="最多提供 500 项"):
+        tools.Preview.model_validate(
+            {
+                "dashboard_id": "891d0394-e0b2-41f1-b4a1-a65ba88bcfe4",
+                "sample_values": {f"src:p{i}": i for i in range(501)},
+            }
+        )

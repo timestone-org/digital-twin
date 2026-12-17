@@ -17,8 +17,14 @@ from platform_server.apps.dashboard.schemas.module_type import (
     ModuleTypeOut,
 )
 from platform_server.apps.dashboard.schemas.node_edits import NodeEdit
-from platform_server.apps.dashboard.services.edit_values import check_edit
-from platform_server.apps.dashboard.services.module_catalog import ModuleCatalog
+from platform_server.apps.dashboard.services.edit_values import (
+    apply_config_edit,
+    check_edit,
+)
+from platform_server.apps.dashboard.services.module_catalog import (
+    ModuleCatalog,
+    load_module_catalog,
+)
 from platform_server.apps.hvac.services.ac_daily_queue import (
     ENVELOPE_VERSION,
     build,
@@ -141,6 +147,126 @@ def test_check_edit_rejects_contract_violations(
     catalog = cast(ModuleCatalog, _StubCatalog(_manifest()))
     with pytest.raises(ValidationFailed):
         check_edit(_edit(bad_config), "kpi-card", catalog)
+
+
+def test_apply_config_edit_patches_nested_and_array_paths() -> None:
+    catalog = cast(ModuleCatalog, _StubCatalog(_manifest()))
+    original: dict[str, Any] = {
+        "__label": "保留标签",
+        "title": "旧标题",
+        "rows": [{"label": "第1行"}, {"label": "第2行"}],
+    }
+    edit = NodeEdit(
+        node_id=NODE_ID,
+        set_config={"title": "新标题"},
+        patch_config={
+            "rows[0].label": "改后第1行",
+            "nested.inner": "嵌套写入",
+            "__cardStyle.borderRadius": 12,
+        },
+    )
+    updated, delta = apply_config_edit(original, edit, "kpi-card", catalog)
+    assert original["rows"][0]["label"] == "第1行"
+    assert updated["__label"] == "保留标签"
+    assert updated["title"] == "新标题"
+    assert updated["rows"] == [{"label": "改后第1行"}, {"label": "第2行"}]
+    assert updated["nested"] == {"inner": "嵌套写入"}
+    assert updated["__cardStyle"] == {"borderRadius": 12}
+    assert delta["config_json.rows[0].label"] == {
+        "wasSet": True,
+        "before": "第1行",
+        "after": "改后第1行",
+    }
+    assert delta["config_json.nested.inner"] == {
+        "wasSet": False,
+        "before": None,
+        "after": "嵌套写入",
+    }
+
+    replace_item = NodeEdit(
+        node_id=NODE_ID,
+        patch_config={
+            "rows[1]": {"label": "整项替换"},
+            "__cardStyle": {"padding": 4},
+        },
+    )
+    replaced, item_delta = apply_config_edit(
+        updated, replace_item, "kpi-card", catalog
+    )
+    assert replaced["rows"][1] == {"label": "整项替换"}
+    assert replaced["__cardStyle"] == {"padding": 4}
+    assert item_delta["config_json.rows[1]"]["before"] == {"label": "第2行"}
+
+
+def test_apply_config_edit_patches_info_card_item_fields() -> None:
+    catalog = load_module_catalog()
+    original: dict[str, Any] = {
+        "__label": "1号空压机",
+        "items": [
+            {
+                "label": "",
+                "valueKind": "boolean",
+                "trueText": "▶ 运行",
+                "falseText": "■ 停机",
+                "precision": 0,
+                "unit": "",
+            },
+            {
+                "label": "",
+                "color": "#73edff",
+                "valueKind": "number",
+                "precision": 2,
+                "unit": "MPa",
+            },
+        ],
+    }
+    edit = NodeEdit(
+        node_id=NODE_ID,
+        patch_config={
+            "items[0].color": "var(--state-success)",
+            "items[0].falseText": "已停机",
+        },
+    )
+    updated, delta = apply_config_edit(original, edit, "info-card", catalog)
+    assert updated["items"][0]["color"] == "var(--state-success)"
+    assert updated["items"][0]["falseText"] == "已停机"
+    assert updated["items"][0]["trueText"] == "▶ 运行"
+    assert updated["items"][1] == original["items"][1]
+    assert delta["config_json.items[0].color"]["wasSet"] is False
+    assert delta["config_json.items[0].falseText"]["wasSet"] is True
+
+
+@pytest.mark.parametrize(
+    ("current", "bad_patch"),
+    [
+        ({}, {"": "x"}),
+        ({}, {" rows[0].label ": "x"}),
+        ({}, {"rows[].label": "x"}),
+        ({}, {"rows[-1].label": "x"}),
+        ({}, {"unknown": "x"}),
+        ({}, {"title[0]": "x"}),
+        ({}, {"title.sub": "x"}),
+        ({}, {"title[0].sub": "x"}),
+        ({}, {"rows[0]": "not-dict"}),
+        ({}, {"rows[0].label": 123}),
+        ({}, {"rows[0].unknown": "x"}),
+        ({}, {"__cardStyle[0]": {}}),
+        ({}, {"__cardStyle.unknown": 1}),
+        ({}, {"__cardStyle.borderRadius.deep": 1}),
+        ({}, {"rows[0].label": "缺数组"}),
+        ({"rows": []}, {"rows[0].label": "越界"}),
+        ({"rows": ["not-dict"]}, {"rows[0].label": "非对象项"}),
+        ({"nested": "not-dict"}, {"nested.inner": "非对象段"}),
+        ({"rows": [{"label": "a"}]}, {"rows[5]": {"label": "越界替换"}}),
+    ],
+)
+def test_apply_config_edit_rejects_invalid_patch_paths_and_targets(
+    current: dict[str, Any], bad_patch: dict[str, Any]
+) -> None:
+    catalog = cast(ModuleCatalog, _StubCatalog(_manifest()))
+    edit = NodeEdit(node_id=NODE_ID, patch_config=bad_patch)
+    with pytest.raises(ValidationFailed):
+        apply_config_edit(current, edit, "kpi-card", catalog)
 
 
 async def test_ac_daily_queue_build_decode_and_publish() -> None:

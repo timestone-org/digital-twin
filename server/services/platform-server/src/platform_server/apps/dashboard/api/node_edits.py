@@ -56,7 +56,10 @@ async def apply_node_edits(
     identity: Annotated[EditIdentity, Depends(edit_identity)],
     context: ContextDep,
 ) -> ApiResponse[EditReceiptOut]:
-    """配置按顶层键合并。使用 UUID 幂等键，原参数重发返回首次事务回执。"""
+    """支持 set_config 顶层合并与 patch_config 嵌套修补。
+
+    使用 UUID 幂等键，原参数重发返回首次事务回执。
+    """
     return ok(await apply_edits(session, identity, payload, context.catalog))
 
 
