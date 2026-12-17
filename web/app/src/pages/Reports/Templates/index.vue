@@ -18,6 +18,7 @@ import PermGuard from '@/components/PermGuard.vue'
 import { AppShell } from '@/components/layout'
 import { useAsyncList, describeError } from '@/composables/useAsyncList'
 import { useViewMode } from '@/composables/useViewMode'
+import { useWorkspace } from '@/features/workspace/context'
 import { formatDateTime } from '@/utils/datetime'
 import { listEmptyState } from '@/utils/listEmpty'
 import { GRANULARITIES } from '../scripts/reportDocument'
@@ -47,6 +48,7 @@ const view = useViewMode('report-templates')
 const router = useRouter()
 const toast = useToast()
 const confirm = useConfirm()
+const workspace = useWorkspace()
 const isOpen = ref(false)
 const isImportOpen = ref(false)
 
@@ -77,6 +79,7 @@ async function remove(id: string): Promise<void> {
     return
   try {
     await api.deleteReport(id)
+    workspace?.evict((tab) => tab.route.params['templateId'] === id)
     await list.reload()
   } catch (caught) {
     toast.error(describeError(caught))

@@ -86,6 +86,7 @@ function makeWorkspace(tab: WorkspaceTab | null) {
     isClosing: () => false,
     close: () => Promise.resolve(undefined),
     closeOthers: () => Promise.resolve(undefined),
+    evict: () => undefined,
     confirmLogout: () => Promise.resolve(true),
     update,
     registerGuard: () => () => undefined,

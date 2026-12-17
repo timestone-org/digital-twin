@@ -4,6 +4,7 @@ import { PERMISSION_CODES } from '@dt/contracts'
 import type { DtDataViewSelection } from '@dt/ui'
 import { computed } from 'vue'
 import { deleteModelingPipeline, startModelingRun } from '@/api/modeling'
+import { useWorkspace } from '@/features/workspace/context'
 import { useAuthStore } from '@/stores/auth'
 import { batchDeletion } from '../../scripts/modelingDeletion'
 import { useModelingBatch } from '../../scripts/useModelingBatch'
@@ -86,12 +87,25 @@ export function usePipelineBatch(
   isDisabled: () => boolean,
 ) {
   const state = usePipelineSelection(rows, scope, isDisabled)
+  const workspace = useWorkspace()
   async function remove(): Promise<void> {
     if (!state.canManage.value || isDisabled()) return
     const report = await state.batch.run(
       batchDeletion('pipeline', deleteModelingPipeline),
     )
-    if (report !== null) await onDone()
+    if (report !== null) {
+      const removedIds = new Set(
+        report.outcomes
+          .filter((item) => item.status === 'succeeded')
+          .map((item) => item.id),
+      )
+      if (removedIds.size > 0) {
+        workspace?.evict((tab) =>
+          removedIds.has(String(tab.route.params['pipelineId'] ?? '')),
+        )
+      }
+      await onDone()
+    }
   }
   async function train(): Promise<void> {
     if (!state.canTrain.value || isDisabled()) return

@@ -24,6 +24,8 @@ export interface Workspace {
   isClosing: (key: string) => boolean
   close: (key: string) => Promise<void>
   closeOthers: () => Promise<void>
+  /** 强制移除已失效资源的页签（不触发未保存确认）；若含当前页则自动切走。 */
+  evict: (matches: (tab: WorkspaceTab) => boolean) => void
   confirmLogout: () => Promise<boolean>
   update: (
     key: string,

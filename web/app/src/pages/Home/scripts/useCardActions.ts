@@ -13,6 +13,7 @@ import type { DashboardSummary } from '@/api/dashboardWire'
 import { duplicateDashboard, exportDashboard } from '@/api/dashboardTransfer'
 import { fromExportPackage } from '@/api/dashboardTransferWire'
 import { describeError } from '@/composables/useAsyncList'
+import { useWorkspace, type Workspace } from '@/features/workspace/context'
 import { downloadJson } from '@/utils/downloadJson'
 
 export interface CardActions {
@@ -34,6 +35,7 @@ export interface CardActions {
 
 interface ActionContext {
   toast: ReturnType<typeof useToast>
+  workspace: Workspace | null
   busyDashboardId: Ref<string | null>
   busyLabel: Ref<string>
   onChanged: () => Promise<void>
@@ -101,6 +103,9 @@ async function remove(
   if (!confirmed) return
   await withBusy(context, dashboard.id, '删除中…', async () => {
     await deleteDashboard(dashboard.id)
+    context.workspace?.evict(
+      (tab) => tab.route.params['dashboardId'] === dashboard.id,
+    )
     context.toast.success('大屏已删除')
   })
 }
@@ -133,6 +138,7 @@ export function useCardActions(onChanged: () => Promise<void>): CardActions {
   const confirm = useConfirm()
   const context: ActionContext = {
     toast: useToast(),
+    workspace: useWorkspace(),
     busyDashboardId: ref<string | null>(null),
     busyLabel: ref('处理中…'),
     onChanged,

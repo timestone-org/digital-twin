@@ -70,6 +70,17 @@ const Editor = defineComponent({
               },
               '模拟子编辑器保存',
             ),
+            h(
+              'button',
+              {
+                'data-test': 'evict-a',
+                onClick: () =>
+                  workspace?.evict(
+                    (tab) => tab.route.params['dashboardId'] === 'a',
+                  ),
+              },
+              '模拟删除大屏 a',
+            ),
           ],
         },
       )
@@ -693,5 +704,121 @@ it('趋势页签保留选择，同一台账三个分区只占一个页签', asyn
   expect(wrapper.get('input').element.value).toBe('温度和压力')
   expect(wrapper.findAll('a[href^="/datasets/t1/"]')).toHaveLength(1)
   expect(wrapper.find('a[href="/datasets/t1/trend"]').exists()).toBe(true)
+  wrapper.unmount()
+})
+
+it('页签溢出时展示左右滚动按钮、边缘渐变与全部页签切换弹层', async () => {
+  const { wrapper, router } = await setup()
+  await router.push('/dashboards/b/edit')
+  await router.push('/dashboards/c/edit')
+  await flushPromises()
+  const strip = wrapper.get('nav[aria-label="已打开页面"]')
+  const scrollTo = vi.fn(({ left }: { left?: number }) => {
+    strip.element.scrollLeft = left ?? 0
+  })
+  Object.defineProperties(strip.element, {
+    scrollWidth: { value: 900, configurable: true },
+    clientWidth: { value: 400, configurable: true },
+    scrollTo: { value: scrollTo, configurable: true },
+  })
+  await strip.trigger('scroll')
+  await flushPromises()
+
+  expect(strip.classes()).not.toContain('has-left-fade')
+  expect(strip.classes()).toContain('has-right-fade')
+  const leftBtn = wrapper.get('[aria-label="向左滚动页签"]')
+  const rightBtn = wrapper.get('[aria-label="向右滚动页签"]')
+  expect(leftBtn.attributes('disabled')).toBeDefined()
+  expect(rightBtn.attributes('disabled')).toBeUndefined()
+
+  await rightBtn.trigger('click')
+  await flushPromises()
+  expect(scrollTo).toHaveBeenCalled()
+  expect(strip.element.scrollLeft).toBeGreaterThan(0)
+  expect(strip.classes()).toContain('has-left-fade')
+
+  await leftBtn.trigger('click')
+  await flushPromises()
+  expect(strip.element.scrollLeft).toBe(0)
+
+  await wrapper.get('[aria-label="全部已打开页签"]').trigger('click')
+  await flushPromises()
+  const menu = document.querySelector('.workspace-tabs__menu')
+  expect(menu?.textContent).toContain('编辑 a')
+  expect(menu?.textContent).toContain('编辑 b')
+  expect(menu?.textContent).toContain('编辑 c')
+
+  const jumpA = [...(menu?.querySelectorAll('button') ?? [])].find((btn) =>
+    btn.textContent?.includes('编辑 a'),
+  )
+  jumpA?.click()
+  await flushPromises()
+  expect(router.currentRoute.value.path).toBe('/dashboards/a/edit')
+
+  // 切换到新页面后该页的页签栏同样按实际溢出计算状态
+  const stripA = wrapper.get('nav[aria-label="已打开页面"]')
+  Object.defineProperties(stripA.element, {
+    scrollWidth: { value: 900, configurable: true },
+    clientWidth: { value: 400, configurable: true },
+  })
+  await stripA.trigger('scroll')
+  await flushPromises()
+
+  await wrapper.get('[aria-label="全部已打开页签"]').trigger('click')
+  await flushPromises()
+  const closeB = document.querySelector<HTMLButtonElement>(
+    '[aria-label="从列表关闭 编辑 b"]',
+  )
+  closeB?.click()
+  await flushPromises()
+  expect(wrapper.get('nav[aria-label="已打开页面"]').text()).not.toContain(
+    '编辑 b',
+  )
+  wrapper.unmount()
+})
+
+it('中键点击可关闭非首页页签，首页工作台保持固定', async () => {
+  const { wrapper, router } = await setup()
+  await router.push('/')
+  await router.push('/dashboards/b/edit')
+  await flushPromises()
+  const items = wrapper.findAll('.workspace-tabs__item')
+  const homeItem = items.find((item) => item.text().includes('工作台'))
+  const itemA = items.find((item) => item.text().includes('编辑 a'))
+  await homeItem?.trigger('auxclick', { button: 1 })
+  await flushPromises()
+  expect(wrapper.get('nav[aria-label="已打开页面"]').text()).toContain('工作台')
+
+  await itemA?.trigger('auxclick', { button: 1 })
+  await flushPromises()
+  expect(wrapper.get('nav[aria-label="已打开页面"]').text()).not.toContain(
+    '编辑 a',
+  )
+  wrapper.unmount()
+})
+
+it('资源被删除后立即淘汰关联死页签（含未保存草稿与当前页）', async () => {
+  const { wrapper, router } = await setup()
+  await wrapper.get('input').setValue('已删资源的草稿')
+  await router.push('/dashboards/a/edit/twin/node-1')
+  await router.push('/dashboards/b/edit')
+  await flushPromises()
+
+  // 从 b 页面淘汰已删除的大屏 a：同时移除主编辑器和 3D 孪生编辑器页签，不触发保存确认
+  await wrapper.get('[data-test="evict-a"]').trigger('click')
+  await flushPromises()
+  expect(confirmLeave).not.toHaveBeenCalled()
+  expect(wrapper.findAll('nav[aria-label="已打开页面"] a')).toHaveLength(1)
+  expect(wrapper.get('nav[aria-label="已打开页面"]').text()).toContain('编辑 b')
+
+  // 若删除时正停在被淘汰页签上，自动切回相邻页
+  await router.push('/dashboards/a/edit')
+  await flushPromises()
+  await wrapper.get('input').setValue('当前页草稿')
+  await wrapper.get('[data-test="evict-a"]').trigger('click')
+  await flushPromises()
+  expect(confirmLeave).not.toHaveBeenCalled()
+  expect(router.currentRoute.value.path).toBe('/dashboards/b/edit')
+  expect(wrapper.findAll('nav[aria-label="已打开页面"] a')).toHaveLength(1)
   wrapper.unmount()
 })

@@ -11,10 +11,12 @@ import { useConfirm, useToast } from '@dt/ui'
 import * as dataset from '@/api/dataset'
 import { BizError } from '@/api/client'
 import { describeError } from '@/composables/useAsyncList'
+import { useWorkspace, type Workspace } from '@/features/workspace/context'
 
 interface Deps {
   toast: ReturnType<typeof useToast>
   confirm: ReturnType<typeof useConfirm>
+  workspace: Workspace | null
   reload: () => Promise<void>
   router: Router
 }
@@ -67,7 +69,8 @@ function askRemove(
   })
 }
 
-async function afterRemoved(deps: Deps): Promise<void> {
+async function afterRemoved(deps: Deps, tableId: string): Promise<void> {
+  deps.workspace?.evict((tab) => tab.route.params['tableId'] === tableId)
   deps.toast.success('台账已删除')
   await deps.reload()
 }
@@ -83,7 +86,7 @@ async function forceRemove(
     deps.toast.error(describeError(caught))
     return
   }
-  await afterRemoved(deps)
+  await afterRemoved(deps, table.id)
 }
 
 async function removeTable(
@@ -102,7 +105,7 @@ async function removeTable(
     if (await askRemove(deps, table, blocked)) await forceRemove(deps, table)
     return
   }
-  await afterRemoved(deps)
+  await afterRemoved(deps, table.id)
 }
 
 /**
@@ -113,6 +116,7 @@ export function useTableOps(reload: () => Promise<void>): TableOps {
   const deps: Deps = {
     toast: useToast(),
     confirm: useConfirm(),
+    workspace: useWorkspace(),
     reload,
     router: useRouter(),
   }
