@@ -248,6 +248,41 @@ async def test_the_node_listing_is_ordered_by_parent_then_layer(
     assert [item["z_index"] for item in items] == [0, 1, 5]
 
 
+async def test_node_listing_can_filter_by_module_type_and_client_key(
+    app_client: httpx.AsyncClient,
+) -> None:
+    dashboard_id = await make_screen(app_client)
+    await make_node(
+        app_client,
+        dashboard_id=dashboard_id,
+        body=node_body(module_type="text-block", client_key="title"),
+    )
+    await make_node(
+        app_client,
+        dashboard_id=dashboard_id,
+        body=node_body(module_type="info-card", client_key="a1"),
+    )
+    await make_node(
+        app_client,
+        dashboard_id=dashboard_id,
+        body=node_body(module_type="info-card", client_key="a2"),
+    )
+    by_type = data_of(
+        await app_client.get(
+            NODES_URL,
+            params={"dashboard_id": dashboard_id, "module_type": "info-card"},
+        )
+    )
+    assert [item["client_key"] for item in by_type] == ["a1", "a2"]
+    by_key = data_of(
+        await app_client.get(
+            NODES_URL,
+            params={"dashboard_id": dashboard_id, "client_key": "a2"},
+        )
+    )
+    assert [item["client_key"] for item in by_key] == ["a2"]
+
+
 async def test_a_missing_node_answers_not_found(
     app_client: httpx.AsyncClient,
 ) -> None:

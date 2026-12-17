@@ -65,7 +65,63 @@ try {
   const context = await browser.newContext({
     viewport: { width: input.width, height: input.height }, serviceWorkers: 'block',
   })
-  await context.routeWebSocket('**/*', socket => socket.close())
+  const sampleEntries =
+    input.sampleValues && typeof input.sampleValues === 'object'
+      ? Object.entries(input.sampleValues)
+      : []
+  let resolveSamples = () => {}
+  const samplesDelivered =
+    sampleEntries.length > 0
+      ? new Promise(resolve => {
+          resolveSamples = resolve
+        })
+      : Promise.resolve()
+  if (sampleEntries.length > 0) {
+    await context.routeWebSocket('**/*', socket => {
+      let seq = 0
+      socket.onMessage(raw => {
+        let message
+        try {
+          message = JSON.parse(String(raw))
+        } catch {
+          return
+        }
+        if (message?.action === 'subscribe' && typeof message.topic === 'string') {
+          if (typeof message.req_id === 'string') {
+            socket.send(
+              JSON.stringify({
+                type: 'ack',
+                req_id: message.req_id,
+                action: 'subscribe',
+              }),
+            )
+          }
+          seq += 1
+          const now = Date.now()
+          const items = sampleEntries.map(([nodeKey, value]) => ({
+            nodeKey,
+            state: 'ok',
+            value,
+            timestampMs: now,
+            quality: 'good',
+          }))
+          socket.send(
+            JSON.stringify({
+              type: 'data',
+              topic: message.topic,
+              ts: new Date(now).toISOString(),
+              seq,
+              trace_id: '',
+              payload: { items },
+            }),
+          )
+          resolveSamples()
+        }
+      })
+    })
+  } else {
+    await context.routeWebSocket('**/*', socket => socket.close())
+  }
   const failures = Object.create(null)
   await context.route('**/*', route => serve(route, input, failures))
   const page = await context.newPage()
@@ -75,6 +131,13 @@ try {
   await page.locator('[data-test="public-stage"]').waitFor()
   await page.waitForLoadState('networkidle')
   await page.evaluate(() => document.fonts.ready)
+  if (sampleEntries.length > 0) {
+    await Promise.race([
+      samplesDelivered,
+      new Promise(resolve => setTimeout(resolve, 1500)),
+    ])
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+  }
   if (input.stageOnly) {
     await page.addStyleTag({ content: '[data-test="public-stage"] ~ * { visibility: hidden !important; }' })
   }

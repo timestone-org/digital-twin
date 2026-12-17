@@ -85,13 +85,24 @@ async def create_node(
     summary="节点列表",
 )
 async def list_nodes(
-    dashboard_id: uuid.UUID, session: SessionDep, _viewer: ViewDep
+    dashboard_id: uuid.UUID,
+    session: SessionDep,
+    _viewer: ViewDep,
+    module_type: str | None = None,
+    client_key: str | None = None,
 ) -> ApiResponse[list[NodeOut]]:
-    """一张大屏的全部节点。集合有界（一屏节点数有上限），故不分页。
+    """一张大屏的节点，可按 module_type 或 client_key 过滤。
 
-    Args: dashboard_id, session, _viewer。
+    Args: dashboard_id, session, _viewer, module_type, client_key。
     """
-    return ok(await node_service.list_nodes(session, dashboard_id=dashboard_id))
+    return ok(
+        await node_service.list_nodes(
+            session,
+            dashboard_id=dashboard_id,
+            module_type=module_type,
+            client_key=client_key,
+        )
+    )
 
 
 @router.get(

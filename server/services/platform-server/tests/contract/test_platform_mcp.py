@@ -352,6 +352,34 @@ async def test_render_returns_browser_bytes_and_saved_version(
         await preview.render({"row_version": 13}, "4k", "http://edge")
 
 
+async def test_render_forwards_sample_values_and_labels_simulated_preview(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    packet = json.dumps(
+        {
+            "png": "iVBORw0KGgo=",
+            "visual": {"issues": []},
+        }
+    ).encode()
+    process = AsyncMock()
+    process.communicate.return_value = (packet, None)
+    process.returncode = 0
+    spawn = AsyncMock(return_value=process)
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", spawn)
+    options = preview.Preview.model_validate(
+        {
+            "dashboard_id": DOC_ID,
+            "sample_values": {"src:pump": 1},
+        }
+    )
+    content = await preview.render(
+        {"id": DOC_ID, "row_version": 12}, "1080p", "http://edge", options
+    )
+    payload = json.loads(process.communicate.await_args.args[0])
+    assert payload["sampleValues"] == {"src:pump": 1}
+    assert "模拟点位样本" in str(content[0]["text"])
+
+
 def test_all_operations_describe_their_mcp_call(catalog: Catalog) -> None:
     guide_keys = {
         "usageGuide",

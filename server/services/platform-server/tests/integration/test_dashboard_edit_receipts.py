@@ -149,6 +149,69 @@ async def test_invalid_second_edit_rolls_back_entire_batch(
     )
 
 
+async def test_patch_config_updates_info_card_item_without_replacing_siblings(
+    app_client: httpx.AsyncClient,
+) -> None:
+    dash = await make_dashboard(
+        app_client, project_id=await make_project(app_client)
+    )
+    node = await make_node(
+        app_client,
+        dashboard_id=dash["id"],
+        body={
+            **node_body(module_type="info-card", client_key="pump-1"),
+            "config_json": {
+                "items": [
+                    {
+                        "label": "",
+                        "valueKind": "boolean",
+                        "trueText": "▶ 运行",
+                        "falseText": "■ 停机",
+                        "color": "#edfaff",
+                    },
+                    {
+                        "label": "压力",
+                        "valueKind": "number",
+                        "unit": "MPa",
+                        "precision": 2,
+                    },
+                ]
+            },
+        },
+    )
+    url = f"{DASHBOARDS_URL}/{dash['id']}"
+    version = data_of(await app_client.get(url + "/node-outlines"))[
+        "row_version"
+    ]
+    response = await app_client.post(
+        url + ":apply-node-edits",
+        json={
+            "expected_version": version,
+            "edits": [
+                {
+                    "node_id": node["id"],
+                    "patch_config": {
+                        "items[0].color": "var(--state-success)",
+                        "items[0].falseText": "已停止",
+                    },
+                }
+            ],
+        },
+        headers={"Idempotency-Key": str(uuid.uuid4())},
+    )
+    assert response.status_code == 200, response.text
+    saved = data_of(await app_client.get(url))["nodes"][0]["config_json"]
+    assert saved["items"][0]["color"] == "var(--state-success)"
+    assert saved["items"][0]["falseText"] == "已停止"
+    assert saved["items"][0]["trueText"] == "▶ 运行"
+    assert saved["items"][1] == {
+        "label": "压力",
+        "valueKind": "number",
+        "unit": "MPa",
+        "precision": 2,
+    }
+
+
 @pytest.mark.usefixtures("_require_postgres")
 async def test_concurrent_retries_share_one_committed_version(settings) -> None:
     database = Database(

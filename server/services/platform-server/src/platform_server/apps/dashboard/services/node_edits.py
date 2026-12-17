@@ -23,7 +23,9 @@ from platform_server.apps.dashboard.services.dashboard_service import (
     locked_dashboard,
     require_version,
 )
-from platform_server.apps.dashboard.services.edit_values import check_edit
+from platform_server.apps.dashboard.services.edit_values import (
+    apply_config_edit,
+)
 from platform_server.apps.dashboard.services.module_catalog import ModuleCatalog
 
 __all__ = ["EditBatch", "EditIdentity", "apply_edits", "read_receipt"]
@@ -127,18 +129,17 @@ async def _apply_targets(
     changed: list[UUID] = []
     for edit in batch.edits:
         node = nodes[edit.node_id]
-        check_edit(edit, node.module_type, catalog)
+        config, _ = apply_config_edit(
+            node.config_json, edit, node.module_type, catalog
+        )
         shape = edit.geometry.model_dump(exclude_none=True, by_alias=True)
         different = any(
             getattr(node, _GEOMETRY[key]) != value
             for key, value in shape.items()
         )
-        config = {**node.config_json, **edit.set_config}
         if different or config != node.config_json:
             changed.append(node.id)
         node.config_json = config
-        for key, value in edit.geometry.model_dump(
-            exclude_none=True, by_alias=True
-        ).items():
+        for key, value in shape.items():
             setattr(node, _GEOMETRY[key], value)
     return changed
