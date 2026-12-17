@@ -3,12 +3,12 @@
  * @fileoverview DtColorInput —— 颜色取值（v-model:string）：取色块 + 文本 + 预设色板。
  * 纯受控，自己不规范化取值；接受的写法与解析规则见 ./color.ts。
  */
-import { computed, ref, useAttrs } from 'vue'
+import { computed, ref, useAttrs, watch } from 'vue'
 import { DT_CONTROL_DEFAULT_SIZE } from '@dt/contracts'
 import type { DtSize } from '@dt/contracts'
 import DtField from '../DtField/DtField.vue'
 import DtInput from '../DtInput/DtInput.vue'
-import { resolveColorToHex, toCssColor } from './color'
+import { describeColorSpec, resolveColorToHex, toCssColor } from './color'
 
 // 取值解析不出颜色时喂给原生取色器的初值。刻意用黑而不是品牌色：
 // 它表示的是「没解析出来」，用主题色会让用户以为当前值就是那个色
@@ -49,9 +49,21 @@ const props = withDefaults(
 const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
 
 const rootEl = ref<HTMLElement | null>(null)
+const isEditingRaw = ref(false)
 
 const previewCss = computed(() => toCssColor(props.modelValue))
 const presets = computed<readonly string[]>(() => props.swatches ?? [])
+const semanticLabel = computed(() => describeColorSpec(props.modelValue))
+const showTokenPill = computed(
+  () =>
+    props.allowText === true &&
+    semanticLabel.value !== null &&
+    !isEditingRaw.value,
+)
+
+watch(semanticLabel, (next) => {
+  if (next === null) isEditingRaw.value = false
+})
 
 // ⚠ 原生 <input type=color> 只吃 #rrggbb：不先解析出 hex，用户一点取色器
 // 就会把 token 或颜色名静默改写成回落色
@@ -69,7 +81,17 @@ function set(value: string): void {
 }
 
 function onPick(event: Event): void {
+  isEditingRaw.value = false
   set((event.target as HTMLInputElement).value)
+}
+
+function startRawEdit(): void {
+  if (props.disabled === true) return
+  isEditingRaw.value = true
+}
+
+function finishRawEdit(): void {
+  isEditingRaw.value = false
 }
 </script>
 
@@ -108,8 +130,21 @@ function onPick(event: Event): void {
               @input="onPick"
             />
           </label>
+          <button
+            v-if="showTokenPill"
+            type="button"
+            class="dt-color__token"
+            :disabled="disabled"
+            :title="`${modelValue}（点击编辑原值）`"
+            :aria-label="`${accessibleLabel}：${semanticLabel}，点击编辑原值`"
+            data-test="color-token-pill"
+            @click="startRawEdit"
+          >
+            <span class="dt-color__token-label">{{ semanticLabel }}</span>
+            <span class="dt-color__token-action">原值</span>
+          </button>
           <DtInput
-            v-if="allowText"
+            v-else-if="allowText"
             class="dt-color__text"
             :model-value="modelValue"
             :placeholder="placeholder"
@@ -118,6 +153,7 @@ function onPick(event: Event): void {
             :aria-label="`${accessibleLabel}取值`"
             spellcheck="false"
             @update:model-value="set"
+            @blur="finishRawEdit"
           />
         </div>
         <div v-if="presets.length > 0" class="dt-color__presets">
@@ -237,6 +273,44 @@ $preset-sizes: (
     min-width: 0;
   }
 
+  &__token {
+    display: flex;
+    flex: 1;
+    min-width: 0;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    border: 1px solid var(--border-default);
+    background: var(--surface-sunken);
+    color: var(--text-primary);
+    cursor: pointer;
+    text-align: left;
+    transition: border-color 0.18s ease;
+
+    &:hover:not(:disabled) {
+      border-color: var(--border-hover);
+    }
+
+    &:disabled {
+      cursor: not-allowed;
+    }
+
+    @include ctl.focus-ring;
+  }
+
+  &__token-label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  &__token-action {
+    flex: none;
+    color: var(--text-disabled);
+    font-size: var(--font-size-caption);
+  }
+
   &__presets {
     display: flex;
     flex-wrap: wrap;
@@ -291,6 +365,13 @@ $preset-sizes: (
     border-radius: calc(
       var(--ctl-r-#{$size}) - #{map.get($chip-insets, $size)}
     );
+  }
+
+  .dt-color--#{$size} .dt-color__token {
+    height: var(--ctl-h-#{$size});
+    padding: 0 var(--ctl-px-#{$size});
+    border-radius: var(--ctl-r-#{$size});
+    font-size: var(--ctl-fs-#{$size});
   }
 
   .dt-color--#{$size} .dt-color__preset {

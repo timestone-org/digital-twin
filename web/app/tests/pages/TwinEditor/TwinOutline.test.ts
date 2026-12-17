@@ -740,3 +740,17 @@ it('分类切换保留各列表的滚动位置', async () => {
   ).toBe(80)
   wrapper.unmount()
 })
+it('切到单一分类视图时解除定高裁切，全部视图仍保持分段限高', async () => {
+  const wrapper = mountOutline()
+  const allSection = wrapper.get(
+    '[data-test="outline-section-scroll"][data-kind="panels"]',
+  )
+  expect(allSection.classes()).toContain('max-h-[min(40dvh,320px)]')
+
+  await wrapper.setProps({ kind: 'panels' })
+  const singleSection = wrapper.get(
+    '[data-test="outline-section-scroll"][data-kind="panels"]',
+  )
+  expect(singleSection.classes()).not.toContain('max-h-[min(40dvh,320px)]')
+  wrapper.unmount()
+})

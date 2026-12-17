@@ -105,6 +105,37 @@ describe('DtColorInput 取值', () => {
     expect(wrapper.find('input[type="color"]').exists()).toBe(true)
     wrapper.unmount()
   })
+
+  it('主题变量与 color-mix 默认显示语义胶囊，点击可切回原值输入框', async () => {
+    const raw = 'color-mix(in srgb, var(--accent-primary) 8%, transparent)'
+    const wrapper = mountColor({ modelValue: raw, label: '边框色' })
+    const pill = wrapper.get('[data-test="color-token-pill"]')
+
+    expect(pill.text()).toContain('主题强调色 · 8%')
+    expect(pill.attributes('title')).toContain(raw)
+    expect(wrapper.find('input[type="text"]').exists()).toBe(false)
+
+    await pill.trigger('click')
+    const input = wrapper.get<HTMLInputElement>('input[type="text"]')
+    expect(input.element.value).toBe(raw)
+
+    await input.trigger('blur')
+    expect(wrapper.find('[data-test="color-token-pill"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('disabled 时点击语义胶囊不进入编辑态', async () => {
+    const wrapper = mountColor({
+      modelValue: 'var(--accent-primary)',
+      disabled: true,
+    })
+    wrapper
+      .get('[data-test="color-token-pill"]')
+      .element.dispatchEvent(new Event('click'))
+    await nextTick()
+    expect(wrapper.find('input[type="text"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
 })
 
 describe('DtColorInput 色板', () => {

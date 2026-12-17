@@ -347,7 +347,8 @@ function commitRename(id: string, name: string): void {
           />
           <div
             v-if="!isCollapsed(folderView.folder.key)"
-            class="max-h-[min(25dvh,200px)] overflow-y-auto overscroll-contain"
+            class="overflow-y-auto overscroll-contain"
+            :class="kind === 'all' ? 'max-h-[min(25dvh,200px)]' : ''"
             data-test="outline-folder-scroll"
             :data-folder-id="folderView.folder.id"
             :data-scroll-key="folderView.folder.key"
@@ -378,7 +379,8 @@ function commitRename(id: string, name: string): void {
         </div>
         <div
           v-if="sectionView.rows.length > 0"
-          class="max-h-[min(40dvh,320px)] shrink-0 overflow-y-auto overscroll-contain"
+          class="shrink-0 overflow-y-auto overscroll-contain"
+          :class="kind === 'all' ? 'max-h-[min(40dvh,320px)]' : ''"
           data-test="outline-section-scroll"
           :data-kind="sectionView.section.kind"
           :data-scroll-key="sectionView.section.key"

@@ -345,3 +345,87 @@ describe('换来源', () => {
     })
   })
 })
+
+describe('空分组折叠与大列表筛选', () => {
+  const MULTI_SPECS: readonly BindingSpec[] = [
+    {
+      key: 'anim',
+      label: '动画控制',
+      dataType: 'number',
+      isArray: true,
+      arrayFields: [{ key: 'value', label: '值', dataType: 'number' }],
+    },
+    {
+      key: 'fx',
+      label: '模型特效',
+      dataType: 'number',
+      isArray: true,
+      arrayFields: [{ key: 'value', label: '值', dataType: 'number' }],
+    },
+    {
+      key: 'panels',
+      label: '信息牌字段',
+      dataType: 'number',
+      isArray: true,
+      arrayFields: [{ key: 'value', label: '值', dataType: 'number' }],
+    },
+  ]
+
+  it('存在 ≥ 2 个空钉定数组槽时默认收进底部摘要，点开后完整显示', async () => {
+    const wrapper = mount(BindingPanel, {
+      props: {
+        specs: MULTI_SPECS,
+        bindings: [],
+        rowCounts: { anim: 0, fx: 0, panels: 1 },
+      },
+    })
+
+    const toggle = wrapper.get('[data-test="toggle-empty-sections"]')
+    expect(toggle.text()).toContain('其他 2 类空槽位（动画控制、模型特效）')
+    expect(wrapper.findAll('.dt-empty--inline')).toHaveLength(0)
+
+    await toggle.trigger('click')
+    expect(wrapper.findAll('.dt-empty--inline')).toHaveLength(2)
+  })
+
+  it('槽位组 ≥ 5 时显示搜索与「仅未绑」筛选条，无命中可一键清除', async () => {
+    const panelSpec = MULTI_SPECS[2]
+    if (panelSpec === undefined) throw new Error('missing panelSpec')
+    const wrapper = mount(BindingPanel, {
+      props: {
+        specs: [panelSpec],
+        bindings: [
+          binding({
+            id: 'b0',
+            fieldKey: 'panels[0].value',
+            sourceKind: 'opcua',
+            nodeKey: 'src:T01',
+          }),
+        ],
+        rowCounts: { panels: 5 },
+        rowLabels: {
+          'panels[0].value': { title: '冷机温度', id: 'p0' },
+          'panels[1].value': { title: '水泵压力', id: 'p1' },
+        },
+      },
+    })
+
+    expect(wrapper.find('[data-test="binding-filter-bar"]').exists()).toBe(true)
+
+    await wrapper.get('[data-test="binding-unbound-only"]').trigger('click')
+    expect(wrapper.text()).not.toContain('冷机温度')
+    expect(wrapper.text()).toContain('水泵压力')
+
+    await wrapper.get('[data-test="binding-search"]').setValue('水泵')
+    expect(wrapper.text()).toContain('水泵压力')
+
+    await wrapper.get('[data-test="binding-search"]').setValue('完全不存在')
+    expect(wrapper.find('[data-test="binding-filter-empty"]').exists()).toBe(
+      true,
+    )
+    await wrapper
+      .get('[data-test="binding-filter-empty"] button')
+      .trigger('click')
+    expect(wrapper.text()).toContain('冷机温度')
+  })
+})

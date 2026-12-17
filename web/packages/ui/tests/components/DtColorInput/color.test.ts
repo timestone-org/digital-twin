@@ -6,6 +6,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import {
+  describeColorSpec,
   expandHex,
   resolveColorToHex,
   rgbToHex,
@@ -70,12 +71,46 @@ describe('rgbToHex', () => {
     expect(rgbToHex('rgb(-20, 300, 128)')).toBe('#00ff80')
   })
 
-  it.each(['', '#00cefc', 'rgb(1,2)', 'rgb(., ., .)'])(
+  it.each(['', '#00cefc', 'rgb(1,2)', 'rgb(., ., .)', 'color(srgb . 0 0)'])(
     '%j 解析不出 rgb',
     (raw) => {
       expect(rgbToHex(raw)).toBeNull()
     },
   )
+
+  it('兼容浏览器为 color-mix 返回的 color(srgb 0..1) 语法', () => {
+    expect(rgbToHex('color(srgb 0 0.5 1 / 0.08)')).toBe('#0080ff')
+    expect(rgbToHex('color(srgb 1 0 0)')).toBe('#ff0000')
+  })
+})
+
+describe('describeColorSpec', () => {
+  it('把 var() 与 color-mix() 表达式翻译成语义标签', () => {
+    expect(describeColorSpec('var(--accent-primary)')).toBe('主题强调色')
+    expect(describeColorSpec('var(--border-subtle)')).toBe('弱边框色')
+    expect(describeColorSpec('var(--custom-brand)')).toBe('变量 custom-brand')
+    expect(
+      describeColorSpec(
+        'color-mix(in srgb, var(--accent-primary) 8%, transparent)',
+      ),
+    ).toBe('主题强调色 · 8%')
+    expect(
+      describeColorSpec('color-mix(in srgb, var(--custom-x) 20%, white)'),
+    ).toBe('变量 custom-x · 20%')
+    expect(
+      describeColorSpec('color-mix(in srgb, var(--accent-primary), white)'),
+    ).toBe('主题强调色')
+    expect(describeColorSpec('color-mix(in srgb, #fff 50%, #000)')).toBe(
+      '主题混合色',
+    )
+  })
+
+  it('普通色值、裸 token 与空串返回 null，继续展示原文输入框', () => {
+    expect(describeColorSpec('')).toBeNull()
+    expect(describeColorSpec('#00cefc')).toBeNull()
+    expect(describeColorSpec('--accent-primary')).toBeNull()
+    expect(describeColorSpec('rgb(1, 2, 3)')).toBeNull()
+  })
 })
 
 describe('toCssColor', () => {

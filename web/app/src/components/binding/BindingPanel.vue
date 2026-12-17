@@ -16,8 +16,16 @@ import type {
   BindingRowLabel,
   BindingSpec,
 } from '@dt/contracts'
-import { DtButton, DtEmpty, DtHelpTip, DtTag, DtIconButton } from '@dt/ui'
-import { computed } from 'vue'
+import {
+  DtButton,
+  DtEmpty,
+  DtHelpTip,
+  DtIcon,
+  DtIconButton,
+  DtInput,
+  DtTag,
+} from '@dt/ui'
+import { computed, ref } from 'vue'
 
 import {
   arrayRowCount,
@@ -155,12 +163,107 @@ const isFilteredEmpty = computed(
     sections.value.every((section) => section.groups.length === 0),
 )
 
+/** 多槽位且存在 ≥ 2 个空钉定数组槽时默认折叠，避免前半屏被空占位块占满。 */
+const EMPTY_COLLAPSE_MIN = 2
+/** 槽位行组较多时自动露出检索栏与未绑定开关。 */
+const FILTER_BAR_MIN_GROUPS = 5
+
+const searchQuery = ref('')
+const unboundOnly = ref(false)
+const showEmptySections = ref(false)
+
 const siblingKeys = computed(() =>
   props.bindings.map((binding) => binding.fieldKey),
 )
 
 function bindingOf(fieldKey: string): BindingPayload | null {
   return props.bindings.find((item) => item.fieldKey === fieldKey) ?? null
+}
+
+const totalGroups = computed(() =>
+  sections.value.reduce((sum, section) => sum + section.groups.length, 0),
+)
+
+const showFilterBar = computed(
+  () =>
+    totalGroups.value >= FILTER_BAR_MIN_GROUPS ||
+    searchQuery.value.trim() !== '' ||
+    unboundOnly.value,
+)
+
+const isFilterActive = computed(
+  () => searchQuery.value.trim() !== '' || unboundOnly.value,
+)
+
+function isEmptyPinnedSection(section: SlotSection): boolean {
+  return (
+    section.isPinned &&
+    section.spec.isArray === true &&
+    section.groups.length === 0
+  )
+}
+
+function groupMatches(
+  section: SlotSection,
+  group: PanelGroup,
+  needle: string,
+): boolean {
+  if (unboundOnly.value) {
+    const hasUnbound = group.rows.some(
+      (row) => bindingOf(row.fieldKey) === null,
+    )
+    if (!hasUnbound) return false
+  }
+  if (needle === '') return true
+  const haystacks = [
+    section.spec.label,
+    group.title ?? '',
+    group.entityId,
+    ...group.rows.flatMap((row) => [
+      row.spec.label,
+      row.fieldKey,
+      bindingOf(row.fieldKey)?.nodeKey ?? '',
+    ]),
+  ]
+  return haystacks.some((item) => item.toLowerCase().includes(needle))
+}
+
+const partitioned = computed<{
+  primary: SlotSection[]
+  collapsedEmpty: SlotSection[]
+}>(() => {
+  const all = sections.value
+  const nonEmpty = all.filter((section) => !isEmptyPinnedSection(section))
+  const emptyPinned = all.filter((section) => isEmptyPinnedSection(section))
+  const shouldCollapseEmpty =
+    nonEmpty.length > 0 && emptyPinned.length >= EMPTY_COLLAPSE_MIN
+  const primary = shouldCollapseEmpty ? nonEmpty : all
+  const collapsedEmpty = shouldCollapseEmpty ? emptyPinned : []
+
+  const needle = searchQuery.value.trim().toLowerCase()
+  if (!isFilterActive.value) {
+    return { primary, collapsedEmpty }
+  }
+  const filtered = primary
+    .map((section) => ({
+      ...section,
+      groups: section.groups.filter((group) =>
+        groupMatches(section, group, needle),
+      ),
+    }))
+    .filter((section) => section.groups.length > 0)
+  return { primary: filtered, collapsedEmpty: [] }
+})
+
+const emptySummaryNames = computed(() =>
+  partitioned.value.collapsedEmpty
+    .map((section) => section.spec.label)
+    .join('、'),
+)
+
+function clearSlotFilters(): void {
+  searchQuery.value = ''
+  unboundOnly.value = false
 }
 </script>
 
@@ -179,8 +282,45 @@ function bindingOf(fieldKey: string): BindingPayload | null {
       hint="请先为所选对象添加字段，或切换至“全部”。"
     />
     <template v-else>
+      <div
+        v-if="showFilterBar"
+        class="flex shrink-0 items-center gap-1.5"
+        data-test="binding-filter-bar"
+      >
+        <DtInput
+          v-model="searchQuery"
+          class="min-w-0 flex-1"
+          size="sm"
+          clearable
+          placeholder="筛选槽位 / 字段 / 点位…"
+          aria-label="筛选绑定槽位"
+          data-test="binding-search"
+        />
+        <DtButton
+          size="sm"
+          :variant="unboundOnly ? 'soft' : 'outline'"
+          :intent="unboundOnly ? 'primary' : 'neutral'"
+          :aria-pressed="unboundOnly"
+          data-test="binding-unbound-only"
+          @click="unboundOnly = !unboundOnly"
+        >
+          仅未绑
+        </DtButton>
+      </div>
+
+      <DtEmpty
+        v-if="isFilterActive && partitioned.primary.length === 0"
+        icon="search"
+        title="没有匹配的绑定槽位"
+        data-test="binding-filter-empty"
+      >
+        <DtButton size="sm" variant="soft" @click="clearSlotFilters">
+          清除筛选
+        </DtButton>
+      </DtEmpty>
+
       <section
-        v-for="section in sections"
+        v-for="section in partitioned.primary"
         :key="section.spec.key"
         class="flex flex-col gap-2 rounded border border-border-subtle p-2"
       >
@@ -261,6 +401,50 @@ function bindingOf(fieldKey: string): BindingPayload | null {
           />
         </div>
       </section>
+
+      <div
+        v-if="partitioned.collapsedEmpty.length > 0"
+        class="flex flex-col gap-2"
+        data-test="empty-sections-group"
+      >
+        <button
+          type="button"
+          class="flex w-full items-center gap-1.5 rounded border border-dashed border-border-subtle px-2.5 py-1.5 text-left text-2xs text-text-secondary transition-colors hover:border-border-hover hover:text-text-primary"
+          :aria-expanded="showEmptySections"
+          data-test="toggle-empty-sections"
+          @click="showEmptySections = !showEmptySections"
+        >
+          <DtIcon
+            :name="showEmptySections ? 'chevron-down' : 'chevron-right'"
+            :size="12"
+            class="shrink-0"
+          />
+          <span class="min-w-0 flex-1 truncate" :title="emptySummaryNames">
+            {{ showEmptySections ? '收起' : '其他' }}
+            {{ partitioned.collapsedEmpty.length }} 类空槽位（{{
+              emptySummaryNames
+            }}）
+          </span>
+        </button>
+
+        <template v-if="showEmptySections">
+          <section
+            v-for="section in partitioned.collapsedEmpty"
+            :key="section.spec.key"
+            class="flex flex-col gap-2 rounded border border-border-subtle p-2"
+          >
+            <header class="flex items-center gap-2">
+              <span class="flex-1 truncate text-xs text-text-primary">
+                {{ section.spec.label }}
+              </span>
+              <DtTag v-if="section.spec.isRequired" size="sm" intent="warning">
+                必绑
+              </DtTag>
+            </header>
+            <DtEmpty size="inline" title="暂无可绑定的数据行" />
+          </section>
+        </template>
+      </div>
     </template>
   </div>
 </template>
