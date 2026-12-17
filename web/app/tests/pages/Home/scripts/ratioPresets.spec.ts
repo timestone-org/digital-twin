@@ -10,6 +10,7 @@ import {
   DEFAULT_DESIGN_WIDTH,
   RATIO_PRESETS,
   RATIO_PRESET_OPTIONS,
+  aspectLabel,
   clampDesignSize,
   findPreset,
   presetIdFor,
@@ -73,5 +74,21 @@ describe('预设表本身', () => {
     const last = RATIO_PRESET_OPTIONS[RATIO_PRESET_OPTIONS.length - 1]
     expect(last?.value).toBe(CUSTOM_PRESET_ID)
     expect(RATIO_PRESET_OPTIONS).toHaveLength(RATIO_PRESETS.length + 1)
+  })
+})
+
+describe('比例角标文案', () => {
+  it('标准比例化简输出，非标怪比例直接展示真实像素尺寸', () => {
+    expect(aspectLabel(1920, 1080)).toBe('16:9')
+    expect(aspectLabel(2560, 1080)).toBe('64:27')
+    expect(aspectLabel(1080, 1920)).toBe('9:16')
+    expect(aspectLabel(1920, 993)).toBe('1920×993')
+    expect(aspectLabel(1000, 999)).toBe('1000×999')
+  })
+
+  it('非正数与非有限数回落破折号', () => {
+    expect(aspectLabel(0, 1080)).toBe('—')
+    expect(aspectLabel(1920, -10)).toBe('—')
+    expect(aspectLabel(Number.NaN, 1080)).toBe('—')
   })
 })

@@ -116,7 +116,7 @@ defineExpose({ reload: load })
           icon="trash"
           aria-label="删除模板"
           title="删除模板"
-          @click="emit('delete', template)"
+          @click.stop="emit('delete', template)"
         />
       </div>
     </div>
@@ -179,12 +179,20 @@ defineExpose({ reload: load })
   }
 
   /* 只管把删除键钉到卡片右上角。⚠ 长相（尺寸/描边/底色/悬停色）一律交给
-     DtButton —— 在这里再写一份等于把按钮的皮重做一遍，换肤时它不会跟着变 */
+     DtButton —— 在这里再写一份等于把按钮的皮重做一遍，换肤时它不会跟着变。
+     静息态淡出并在悬停或键盘聚焦时现身，避免红色删除键常驻压在可点卡片上导致误触 */
   &__del {
     position: absolute;
     top: 6px;
     right: 6px;
     background: var(--surface-overlay);
+    opacity: 0;
+    transition: opacity 0.15s ease;
+  }
+
+  &:hover &__del,
+  &:focus-within &__del {
+    opacity: 1;
   }
 }
 </style>

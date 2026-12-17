@@ -48,6 +48,51 @@ describe('显示名回落链', () => {
       ),
     ).toBe('文本块')
   })
+
+  it('未起别名时从 title / label / text 抽短摘要拼到显示名后', () => {
+    expect(
+      nodeLabelOf(
+        { moduleType: 'text-block', configJson: { title: ' 温度监控 ' } },
+        getManifest,
+      ),
+    ).toBe('文本块 · 温度监控')
+    expect(
+      nodeLabelOf(
+        { moduleType: 'text-block', configJson: { label: 'K1' } },
+        getManifest,
+      ),
+    ).toBe('文本块 · K1')
+    expect(
+      nodeLabelOf(
+        { moduleType: 'text-block', configJson: { text: '河北\n  保定' } },
+        getManifest,
+      ),
+    ).toBe('文本块 · 河北 保定')
+  })
+
+  it('超长摘要截断到 16 字，且与模块名相同时不重复拼接', () => {
+    expect(
+      nodeLabelOf(
+        {
+          moduleType: 'text-block',
+          configJson: { title: '这是一段超过十六个字的很长标题文字' },
+        },
+        getManifest,
+      ),
+    ).toBe('文本块 · 这是一段超过十六个字的很长标题文…')
+    expect(
+      nodeLabelOf(
+        { moduleType: 'text-block', configJson: { title: '文本块' } },
+        getManifest,
+      ),
+    ).toBe('文本块')
+    expect(
+      nodeLabelOf(
+        { moduleType: 'text-block', configJson: { title: 123, label: '   ' } },
+        getManifest,
+      ),
+    ).toBe('文本块')
+  })
 })
 
 describe('别名写入', () => {

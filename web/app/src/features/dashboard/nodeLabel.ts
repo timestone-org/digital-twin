@@ -9,6 +9,10 @@ import type { GetModuleManifest } from '@dt/runtime'
 /** 节点别名在 configJson 里的私有键。 */
 export const NODE_LABEL_KEY = '__label'
 
+/** 未起别名时用来提炼内容摘要的配置键，按语义优先级排列。 */
+const SUMMARY_KEYS = ['title', 'label', 'text'] as const
+const MAX_SUMMARY_LENGTH = 16
+
 type Labeled = Pick<DashboardNodePayload, 'moduleType' | 'configJson'>
 
 /** 已存别名；非字符串或全空白视为未设置。 */
@@ -19,16 +23,33 @@ function rawLabel(node: Labeled): string | undefined {
   return trimmed === '' ? undefined : trimmed
 }
 
-/** 节点显示名：用户别名 > 模块 displayName > 原始 type。 */
+/** 从常用文案配置里抽一段短摘要，让多个同类未命名模块一眼分得开。 */
+function contentSummary(
+  configJson: Record<string, unknown>,
+): string | undefined {
+  for (const key of SUMMARY_KEYS) {
+    const raw = configJson[key]
+    if (typeof raw !== 'string') continue
+    const normalized = raw.replace(/\s+/g, ' ').trim()
+    if (normalized === '') continue
+    return normalized.length > MAX_SUMMARY_LENGTH
+      ? `${normalized.slice(0, MAX_SUMMARY_LENGTH)}…`
+      : normalized
+  }
+  return undefined
+}
+
+/** 节点显示名：用户别名 > 模块 displayName（含内容摘要） > 原始 type。 */
 export function nodeLabelOf(
   node: Labeled,
   getManifest: GetModuleManifest,
 ): string {
-  return (
-    rawLabel(node) ??
-    getManifest(node.moduleType)?.displayName ??
-    node.moduleType
-  )
+  const alias = rawLabel(node)
+  if (alias !== undefined) return alias
+  const base = getManifest(node.moduleType)?.displayName ?? node.moduleType
+  const summary = contentSummary(node.configJson)
+  if (summary === undefined || summary === base) return base
+  return `${base} · ${summary}`
 }
 
 /**

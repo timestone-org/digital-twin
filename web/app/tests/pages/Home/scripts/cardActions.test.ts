@@ -61,10 +61,15 @@ describe('⋯ 菜单', () => {
     )
   })
 
-  it('每一项的图标都在 DtIcon 注册表里——没登记的名字静默不渲染', () => {
+  it('每一项的图标都在 DtIcon 注册表里，且编辑与重命名图标不重复', () => {
     for (const entry of CARD_MENU) {
       expect(Object.keys(ICONS)).toContain(entry.icon)
     }
+    const editIcon = CARD_MENU.find((entry) => entry.action === 'edit')?.icon
+    const renameIcon = CARD_MENU.find(
+      (entry) => entry.action === 'rename',
+    )?.icon
+    expect(editIcon).not.toBe(renameIcon)
   })
 
   it('只有删除是危险色', () => {

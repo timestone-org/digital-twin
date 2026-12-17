@@ -154,7 +154,10 @@ function onRenamed(projectId: string, name: string): void {
       </TransitionGroup>
     </nav>
 
-    <div v-if="canManage" class="px-3 pb-3">
+    <div
+      v-if="canManage && projects.length === 0 && !pending && !failed"
+      class="px-3 pb-3"
+    >
       <DtButton
         size="sm"
         variant="soft"
