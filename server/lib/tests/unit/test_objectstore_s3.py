@@ -303,6 +303,56 @@ def test_the_client_signs_with_v4() -> None:
     assert built._client.meta.config.signature_version == "s3v4"
 
 
+def test_read_write_copy_clients_enforce_retry_and_timeout_budgets() -> None:
+    """BUG-018: 读客户端精确重试，写/拷贝禁重试且拷贝超时不低于 60s。"""
+    built = create_object_store(settings())
+    read_cfg = built._client.meta.config
+    write_cfg = built._write_client.meta.config
+    copy_cfg = built._copy_client.meta.config
+    assert read_cfg.retries == {"total_max_attempts": 2, "mode": "standard"}
+    assert write_cfg.retries == {"total_max_attempts": 1, "mode": "standard"}
+    assert copy_cfg.retries == {"total_max_attempts": 1, "mode": "standard"}
+    assert read_cfg.read_timeout == 10.0
+    assert write_cfg.read_timeout == 10.0
+    assert copy_cfg.read_timeout == 60.0
+
+
+async def test_operations_route_to_dedicated_read_write_and_copy_clients(
+    tmp_path: Path,
+) -> None:
+    """读、写、拷贝分别走各自隔离的客户端实例。"""
+    read_client, write_client, copy_client = (
+        FakeClient(),
+        FakeClient(),
+        FakeClient(),
+    )
+    object_store = S3ObjectStore(
+        read_client,
+        BUCKET,
+        write_client=write_client,
+        copy_client=copy_client,
+    )
+    await object_store.get_bytes("a")
+    await object_store.put_bytes("b", b"1", content_type="text/plain")
+    await object_store.put_if_absent("c", b"2", content_type="text/plain")
+    src = tmp_path / "f.bin"
+    src.write_bytes(b"3")
+    await object_store.upload_from(
+        "d", src, content_type="application/octet-stream"
+    )
+    await object_store.delete("e")
+    await object_store.copy("a", "b")
+
+    assert [name for name, _ in read_client.calls] == ["get_object"]
+    assert [name for name, _ in write_client.calls] == [
+        "put_object",
+        "put_object",
+        "upload_file",
+        "delete_object",
+    ]
+    assert [name for name, _ in copy_client.calls] == ["copy_object"]
+
+
 def _upstream_error(code: str, status: int | None = None) -> ClientError:
     metadata = {} if status is None else {"HTTPStatusCode": status}
     return ClientError(

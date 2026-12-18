@@ -462,3 +462,29 @@ def test_platform_location_allows_4m_body_while_narrow_limits_hold(
         r"\bclient_max_body_size\s+8m;",
         find(blocks, "= /api/v1/platform/effect-plugins:import").body,
     )
+
+
+@pytest.mark.parametrize("filename", CONFIGS)
+def test_asset_finalize_and_replace_have_dedicated_read_timeout_and_auth(
+    filename: str,
+) -> None:
+    """BUG-018: 素材确认与替换走 130s 读超时，并保留鉴权注入与 4m 上限。
+
+    Args: filename。
+    """
+    _, blocks = load(filename)
+    block = find(
+        blocks, "~ ^/api/v1/platform/assets/[^/]+:(?:finalize|replace)$"
+    )
+    assert _includes(block.body, "auth-inject.conf")
+    assert not _includes(block.body, "proxy-common.conf")
+    assert re.search(
+        r"\bproxy_set_header\s+traceparent\s+\$http_traceparent;", block.body
+    )
+    assert re.search(r"\bproxy_read_timeout\s+130s;", block.body)
+    assert re.search(r"\bclient_max_body_size\s+4m;", block.body)
+    pattern = re.compile(block.match.removeprefix("~ ").strip())
+    assert pattern.fullmatch("/api/v1/platform/assets/asset-1:finalize")
+    assert pattern.fullmatch("/api/v1/platform/assets/asset-1:replace")
+    assert not pattern.fullmatch("/api/v1/platform/assets/a/b:finalize")
+    assert not pattern.fullmatch("/api/v1/platform/assets/asset-1:recompress")

@@ -37,6 +37,8 @@ export type {
 } from './assetsWire'
 
 const ASSETS_PATH = '/assets'
+// ⚠ 确认/替换含 GB 级服务端对象拷贝（后端最多两段×60s，边缘 130s），客户端预算须严格大于边缘
+const ASSET_MUTATION_TIMEOUT_MS = 140_000
 
 export interface AssetUploadOptions extends UploadOptions {
   /** 字节已传到暂存区，即将由服务端校验并确认入库。 */
@@ -167,7 +169,11 @@ export async function finalizeUpload(
   return toAsset(
     await requestData<unknown>(
       `${ASSETS_PATH}/${assetId}:finalize`,
-      onPlatform({ method: 'POST', body: { name } }),
+      onPlatform({
+        method: 'POST',
+        body: { name },
+        timeoutMs: ASSET_MUTATION_TIMEOUT_MS,
+      }),
     ),
   )
 }
@@ -267,6 +273,7 @@ export async function replaceAssetFile(
           upload_id: ticket.assetId,
           expected_checksum: asset.checksum,
         },
+        timeoutMs: ASSET_MUTATION_TIMEOUT_MS,
       }),
     ),
   )
