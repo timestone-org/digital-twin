@@ -92,6 +92,19 @@ class InstanceService:
         self._advertised_host = advertised_host
         self._host = advertised_host or socket.gethostname()
         self._realtime = realtime
+        self._fallback_locks: dict[uuid.UUID, asyncio.Lock] = {}
+
+    def _operation_lock(self, instance_id: uuid.UUID) -> asyncio.Lock:
+        """优先复用 supervisor 的实例操作锁，测试替身缺省时回退本地锁。
+
+        Args: instance_id。
+        """
+        provider = getattr(self._supervisor, "operation_lock", None)
+        if callable(provider):
+            lock = provider(instance_id)
+            if isinstance(lock, asyncio.Lock):
+                return lock
+        return self._fallback_locks.setdefault(instance_id, asyncio.Lock())
 
     async def list_instances(
         self, *, keyword: str | None, page: PageParams
@@ -204,12 +217,13 @@ class InstanceService:
 
         Args: instance_id。
         """
-        async with self._database.session() as session:
-            await self._require(session, instance_id)
-        await self._supervisor.stop(instance_id)
-        async with self._database.session() as session:
-            row = await self._require(session, instance_id)
-            await instance_crud.delete(session, row)
+        async with self._operation_lock(instance_id):
+            async with self._database.session() as session:
+                await self._require(session, instance_id)
+            await self._supervisor.stop(instance_id)
+            async with self._database.session() as session:
+                row = await self._require(session, instance_id)
+                await instance_crud.delete(session, row)
         # ⚠ 注销放在删除**之后**且不抛：删了实例而主题还在，留下的是一个谁也
         # 推不到、却仍可被订阅的空主题——这条按 at-least-once 处理，失败只记
         # 日志。反过来「先注销再删」更糟：删除若失败，实例还在而主题没了。
@@ -220,24 +234,26 @@ class InstanceService:
 
         Args: instance_id。
         """
-        spec = await self._load_spec(instance_id)
-        _, is_created = await self._supervisor.launch(spec)
-        # ⚠ 已在跑就没重建服务器，库里的新配置并未生效，待重启标记不能清
-        return await self._settle(
-            instance_id, desired="running", is_rebuilt=is_created
-        )
+        async with self._operation_lock(instance_id):
+            spec = await self._load_spec(instance_id)
+            _, is_created = await self._supervisor.launch(spec)
+            # ⚠ 已在跑就没重建服务器，库里的新配置并未生效，待重启标记不能清
+            return await self._settle(
+                instance_id, desired="running", is_rebuilt=is_created
+            )
 
     async def stop_instance(self, instance_id: uuid.UUID) -> InstanceActionOut:
         """停实例。
 
         Args: instance_id。
         """
-        async with self._database.session() as session:
-            await self._require(session, instance_id)
-        await self._supervisor.stop(instance_id)
-        return await self._settle(
-            instance_id, desired="stopped", is_rebuilt=False
-        )
+        async with self._operation_lock(instance_id):
+            async with self._database.session() as session:
+                await self._require(session, instance_id)
+            await self._supervisor.stop(instance_id)
+            return await self._settle(
+                instance_id, desired="stopped", is_rebuilt=False
+            )
 
     async def restart_instance(
         self, instance_id: uuid.UUID
@@ -246,11 +262,12 @@ class InstanceService:
 
         Args: instance_id。
         """
-        spec = await self._load_spec(instance_id)
-        await self._supervisor.restart(spec)
-        return await self._settle(
-            instance_id, desired="running", is_rebuilt=True
-        )
+        async with self._operation_lock(instance_id):
+            spec = await self._load_spec(instance_id)
+            await self._supervisor.restart(spec)
+            return await self._settle(
+                instance_id, desired="running", is_rebuilt=True
+            )
 
     async def port_pool(self) -> PortPoolOut:
         """端口池占用情况。"""
@@ -278,17 +295,21 @@ class InstanceService:
         """
         async with self._database.session() as session:
             rows = await instance_crud.autostart_set(session)
-            specs = [await self._spec_of(session, row) for row in rows]
-        for spec in specs:
+            instance_ids = [row.id for row in rows]
+        for instance_id in instance_ids:
             try:
-                running, is_rebuilt = await self._supervisor.launch(spec)
-                if is_rebuilt:
-                    await self._record_autostart(spec.instance_id, running)
+                async with self._operation_lock(instance_id):
+                    spec = await self._load_spec(instance_id)
+                    running, is_rebuilt = await self._supervisor.launch(spec)
+                    if is_rebuilt:
+                        await self._record_autostart(instance_id, running)
+            except InstanceNotFound:
+                continue
             except Exception as error:
                 _logger.error(
                     "opcua_autostart_failed",
                     "自启实例失败",
-                    instance_id=str(spec.instance_id),
+                    instance_id=str(instance_id),
                     reason=type(error).__name__,
                 )
 
@@ -302,20 +323,27 @@ class InstanceService:
         """
         running = self._supervisor.find(instance_id)
         is_running = running is not None and await running.is_listening()
-        async with self._database.session() as session:
-            row = await self._require(session, instance_id, should_lock=True)
-            row.desired_state = desired
-            if is_running and is_rebuilt:
-                await reconcile_node_state(session, row, running)
-            if running is not None:
-                _copy_certificate(row, running)
-            await session.flush()
-            return InstanceActionOut(
-                id=row.id,
-                is_running=is_running,
-                desired_state=row.desired_state,
-                endpoint_url=endpoint_url_of(row, self._host, running),
-            )
+        try:
+            async with self._database.session() as session:
+                row = await self._require(
+                    session, instance_id, should_lock=True
+                )
+                row.desired_state = desired
+                if is_running and is_rebuilt:
+                    await reconcile_node_state(session, row, running)
+                if running is not None:
+                    _copy_certificate(row, running)
+                await session.flush()
+                return InstanceActionOut(
+                    id=row.id,
+                    is_running=is_running,
+                    desired_state=row.desired_state,
+                    endpoint_url=endpoint_url_of(row, self._host, running),
+                )
+        except InstanceNotFound:
+            # ⚠ 库行已消失时立刻停掉刚拉起的服务器，防止遗留孤儿端口监听
+            await self._supervisor.stop(instance_id)
+            raise
 
     async def _record_autostart(
         self, instance_id: uuid.UUID, running: RunningInstance
@@ -324,10 +352,16 @@ class InstanceService:
 
         Args: instance_id, running。
         """
-        async with self._database.session() as session:
-            row = await self._require(session, instance_id, should_lock=True)
-            await reconcile_node_state(session, row, running)
-            _copy_certificate(row, running)
+        try:
+            async with self._database.session() as session:
+                row = await self._require(
+                    session, instance_id, should_lock=True
+                )
+                await reconcile_node_state(session, row, running)
+                _copy_certificate(row, running)
+        except InstanceNotFound:
+            await self._supervisor.stop(instance_id)
+            raise
 
     async def _load_spec(self, instance_id: uuid.UUID) -> InstanceSpec:
         async with self._database.session() as session:

@@ -30,6 +30,8 @@ if TYPE_CHECKING:
     from opcua_server.apps.instance.runtime.identity import IdentityDirectory
 
 _logger = get_logger("opcua.supervisor")
+# 空闲操作锁超过此阈值时按需清理，防止长跑后字典无限增长
+_OPERATION_LOCK_PRUNE_LIMIT = 256
 
 
 class InstanceSupervisor:
@@ -59,6 +61,8 @@ class InstanceSupervisor:
         self._instances: dict[UUID, RunningInstance] = {}
         # 同一实例的起停串行：双击「启动」时后到的那次要等前一次落定再看
         self._locks: dict[UUID, asyncio.Lock] = {}
+        # 服务层实例操作锁（外层于 _locks），协调启停删与节点热变更，防竞态脑裂
+        self._operation_locks: dict[UUID, asyncio.Lock] = {}
         # 正在起、还没登记的实例也占上限的名额，否则并发起停能挤破上限
         self._starting: set[UUID] = set()
 
@@ -139,6 +143,19 @@ class InstanceSupervisor:
         """
         async with self._lock_of(instance_id):
             await self._stop_locked(instance_id)
+
+    def operation_lock(self, instance_id: UUID) -> asyncio.Lock:
+        """取该实例的服务层串行锁（外层于运行锁），协调启停删与节点热变更。
+
+        Args: instance_id。
+        """
+        if len(self._operation_locks) > _OPERATION_LOCK_PRUNE_LIMIT:
+            self._operation_locks = {
+                key: lock
+                for key, lock in self._operation_locks.items()
+                if lock.locked() or key in self._instances
+            }
+        return self._operation_locks.setdefault(instance_id, asyncio.Lock())
 
     def _lock_of(self, instance_id: UUID) -> asyncio.Lock:
         """取该实例的起停锁。
