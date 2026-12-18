@@ -440,3 +440,25 @@ def test_compose_minio_init_uses_local_client_build() -> None:
         r"\s+target:\s+client\b",
         compose,
     )
+
+
+@pytest.mark.parametrize("filename", CONFIGS)
+def test_platform_location_allows_4m_body_while_narrow_limits_hold(
+    filename: str,
+) -> None:
+    """BUG-017: platform 前缀放宽到 4m，保留 open-models 256k 与插件导入 8m。
+
+    Args: filename。
+    """
+    _, blocks = load(filename)
+    assert re.search(
+        r"\bclient_max_body_size\s+4m;", find(blocks, "/api/v1/platform/").body
+    )
+    assert re.search(
+        r"\bclient_max_body_size\s+256k;",
+        find(blocks, "^~ /api/v1/platform/open-models/").body,
+    )
+    assert re.search(
+        r"\bclient_max_body_size\s+8m;",
+        find(blocks, "= /api/v1/platform/effect-plugins:import").body,
+    )

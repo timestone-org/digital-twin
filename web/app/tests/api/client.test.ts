@@ -145,6 +145,19 @@ describe('request', () => {
     await expect(request('/x')).rejects.toBeInstanceOf(TransportError)
   })
 
+  it('网关返回非 JSON 413 时提示请求体超限而非格式异常', async () => {
+    fetchMock.mockResolvedValue(
+      new Response('<html>413 Request Entity Too Large</html>', {
+        status: 413,
+      }),
+    )
+    await expect(request('/x')).rejects.toMatchObject({
+      name: 'TransportError',
+      status: 413,
+      message: '请求体超出大小上限，请缩小后重试',
+    })
+  })
+
   it('网络不可达时抛 TransportError', async () => {
     fetchMock.mockRejectedValue(new TypeError('failed'))
     await expect(request('/x')).rejects.toMatchObject({
