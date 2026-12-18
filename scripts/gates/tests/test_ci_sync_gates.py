@@ -384,3 +384,43 @@ def test_supply_chain_job_audits_platform_nodetools() -> None:
         in str(step.get("run", ""))
         for step in steps
     )
+
+
+def test_web_lint_caps_default_concurrency_and_worker_heap_for_ci(
+    tmp_path: Path,
+) -> None:
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    nproc = fake_bin / "nproc"
+    nproc.write_text("#!/bin/sh\necho 4\n", encoding="utf-8")
+    nproc.chmod(0o700)
+    pnpm = fake_bin / "pnpm"
+    pnpm.write_text(
+        '#!/bin/sh\necho "$*" > "$TMPDIR/pnpm_args"\n', encoding="utf-8"
+    )
+    pnpm.chmod(0o700)
+    result = subprocess.run(
+        ["bash", str(ROOT / "scripts/ci/web_lint.sh"), "1"],
+        cwd=ROOT,
+        env={
+            "PATH": f"{fake_bin}:/usr/bin:/bin",
+            "TMPDIR": str(tmp_path),
+            "CI_PAGES": "Home",
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=10,
+    )
+    assert result.returncode == 0, result.stderr
+    recorded = (tmp_path / "pnpm_args").read_text(encoding="utf-8").strip()
+    assert "--concurrency 2" in recorded
+
+    eslint_step = next(
+        step
+        for step in _workflow_steps("web-lint")
+        if step.get("name") == "ESLint"
+    )
+    env: dict[str, Any] = eslint_step["env"]
+    assert "--max-old-space-size=6144" in str(env.get("NODE_OPTIONS", ""))
+    assert str(env.get("ESLINT_CONCURRENCY", "")) == "2"
