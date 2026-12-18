@@ -353,14 +353,16 @@ async def replace_effect_plugin_refs(
 
 
 async def remove_version(session: AsyncSession, version_id: uuid.UUID) -> None:
-    """删除单个插件版本行。Args: session, version_id。"""
+    """删除单个插件版本行并立即触发外键校验。Args: session, version_id。"""
     await session.execute(
         delete(EffectPluginVersion).where(EffectPluginVersion.id == version_id)
     )
+    await session.flush()
 
 
 async def remove_plugin(session: AsyncSession, plugin_id: uuid.UUID) -> None:
-    """删除插件主表行。Args: session, plugin_id。"""
+    """删除插件主表行并立即触发外键校验。Args: session, plugin_id。"""
     await session.execute(
         delete(EffectPlugin).where(EffectPlugin.id == plugin_id)
     )
+    await session.flush()
