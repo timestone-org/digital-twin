@@ -14,6 +14,7 @@
 - 删：先摘地址空间，再删库；库删失败时节点仍在库里，下次启动会重新建出来。
 """
 
+import asyncio
 import uuid
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -95,6 +96,19 @@ class NodeService:
         self._database = database
         self._supervisor = supervisor
         self._sync = NodeRuntimeSync(database=database, supervisor=supervisor)
+        self._fallback_locks: dict[uuid.UUID, asyncio.Lock] = {}
+
+    def _operation_lock(self, instance_id: uuid.UUID) -> asyncio.Lock:
+        """优先复用 supervisor 的实例操作锁，测试替身缺省时回退本地锁。
+
+        Args: instance_id。
+        """
+        provider = getattr(self._supervisor, "operation_lock", None)
+        if callable(provider):
+            lock = provider(instance_id)
+            if isinstance(lock, asyncio.Lock):
+                return lock
+        return self._fallback_locks.setdefault(instance_id, asyncio.Lock())
 
     async def list_nodes(
         self,
@@ -153,47 +167,50 @@ class NodeService:
         Args: instance_id, payload。
         """
         _validate_node_create(payload)
-        async with self._database.session() as session:
-            await self._require_instance(session, instance_id, should_lock=True)
-            await self._guard_identifier(
-                session,
-                instance_id,
-                payload.identifier,
-                payload.identifier_kind,
-            )
-            parent = await self._parent_identifier(
-                session, instance_id, payload.parent_id
-            )
-            await self._guard_property_browse_name(
-                session,
-                instance_id=instance_id,
-                parent_id=payload.parent_id,
-                browse_name=payload.browse_name,
-                node_class=payload.node_class,
-            )
-            row = Node(
-                instance_id=instance_id,
-                parent_id=payload.parent_id,
-                browse_name=payload.browse_name,
-                node_class=payload.node_class,
-                identifier=payload.identifier,
-                identifier_kind=payload.identifier_kind,
-                data_type=payload.data_type,
-                value_rank=payload.value_rank,
-                array_dimensions=payload.array_dimensions,
-                access_level=payload.access_level,
-                initial_value=wrap_value(payload.initial_value),
-                description=payload.description,
-            )
-            node_crud.add(session, row)
-            await flush_or_conflict(session, _NODE_CONFLICTS)
-            await instance_crud.touch_address_space(session, instance_id)
-            await session.refresh(row)
-            created, node_id = to_node_out(row), row.id
-            definition = definition_of(row, parent)
-            await commit_before_receipt(session)
-        await self._sync.activate(instance_id, node_id, definition)
-        return NodeMutationOut(node=created, pending_fields=[])
+        async with self._operation_lock(instance_id):
+            async with self._database.session() as session:
+                await self._require_instance(
+                    session, instance_id, should_lock=True
+                )
+                await self._guard_identifier(
+                    session,
+                    instance_id,
+                    payload.identifier,
+                    payload.identifier_kind,
+                )
+                parent = await self._parent_identifier(
+                    session, instance_id, payload.parent_id
+                )
+                await self._guard_property_browse_name(
+                    session,
+                    instance_id=instance_id,
+                    parent_id=payload.parent_id,
+                    browse_name=payload.browse_name,
+                    node_class=payload.node_class,
+                )
+                row = Node(
+                    instance_id=instance_id,
+                    parent_id=payload.parent_id,
+                    browse_name=payload.browse_name,
+                    node_class=payload.node_class,
+                    identifier=payload.identifier,
+                    identifier_kind=payload.identifier_kind,
+                    data_type=payload.data_type,
+                    value_rank=payload.value_rank,
+                    array_dimensions=payload.array_dimensions,
+                    access_level=payload.access_level,
+                    initial_value=wrap_value(payload.initial_value),
+                    description=payload.description,
+                )
+                node_crud.add(session, row)
+                await flush_or_conflict(session, _NODE_CONFLICTS)
+                await instance_crud.touch_address_space(session, instance_id)
+                await session.refresh(row)
+                created, node_id = to_node_out(row), row.id
+                definition = definition_of(row, parent)
+                await commit_before_receipt(session)
+            await self._sync.activate(instance_id, node_id, definition)
+            return NodeMutationOut(node=created, pending_fields=[])
 
     async def update_node(
         self,
@@ -208,39 +225,42 @@ class NodeService:
 
         Args: instance_id, node_id, payload。
         """
-        async with self._database.session() as session:
-            instance = await self._require_instance(
-                session, instance_id, should_lock=True
-            )
-            row = await self._require_node(session, instance_id, node_id)
-            if payload.browse_name is not None:
-                await self._guard_property_browse_name(
-                    session,
-                    instance_id=instance_id,
-                    parent_id=row.parent_id,
-                    browse_name=payload.browse_name,
-                    node_class=row.node_class,
-                    exclude_id=row.id,
+        async with self._operation_lock(instance_id):
+            async with self._database.session() as session:
+                instance = await self._require_instance(
+                    session, instance_id, should_lock=True
                 )
-            changed = _apply_node_update(row, payload)
-            pending = await self._restart_fields(
-                session, instance, row, changed
-            )
-            if changed:
-                await instance_crud.touch_address_space(session, instance_id)
-            await session.flush()
-            await session.refresh(row)
-            updated = to_node_out(row)
-            identifier = row.identifier
-            is_writable = bool(row.access_level & ACCESS_LEVEL_WRITE)
-        # ⚠ 热改在事务之外：地址空间是外部 IO，绝不放进数据库事务
-        if HOT_FIELD_ACCESS_LEVEL in changed:
-            applied = await self._sync.rewrite_access(
-                instance_id, identifier, is_writable=is_writable
-            )
-            if not applied:
-                pending = sorted({*pending, HOT_FIELD_ACCESS_LEVEL})
-        return NodeMutationOut(node=updated, pending_fields=pending)
+                row = await self._require_node(session, instance_id, node_id)
+                if payload.browse_name is not None:
+                    await self._guard_property_browse_name(
+                        session,
+                        instance_id=instance_id,
+                        parent_id=row.parent_id,
+                        browse_name=payload.browse_name,
+                        node_class=row.node_class,
+                        exclude_id=row.id,
+                    )
+                changed = _apply_node_update(row, payload)
+                pending = await self._restart_fields(
+                    session, instance, row, changed
+                )
+                if changed:
+                    await instance_crud.touch_address_space(
+                        session, instance_id
+                    )
+                await session.flush()
+                await session.refresh(row)
+                updated = to_node_out(row)
+                identifier = row.identifier
+                is_writable = bool(row.access_level & ACCESS_LEVEL_WRITE)
+            # ⚠ 热改在事务之外，但在实例操作锁内：按提交序串行应用，防权限倒挂
+            if HOT_FIELD_ACCESS_LEVEL in changed:
+                applied = await self._sync.rewrite_access(
+                    instance_id, identifier, is_writable=is_writable
+                )
+                if not applied:
+                    pending = sorted({*pending, HOT_FIELD_ACCESS_LEVEL})
+            return NodeMutationOut(node=updated, pending_fields=pending)
 
     async def delete_node(
         self, instance_id: uuid.UUID, node_id: uuid.UUID
@@ -253,23 +273,24 @@ class NodeService:
 
         Args: instance_id, node_id。
         """
-        async with self._database.session() as session:
-            await self._require_instance(session, instance_id)
-            row = await self._require_node(session, instance_id, node_id)
-            identifier = row.identifier
-        await self._sync.deactivate(instance_id, identifier)
-        async with self._database.session() as session:
-            instance = await self._require_instance(
-                session, instance_id, should_lock=True
-            )
-            row = await self._require_node(session, instance_id, node_id)
-            await node_crud.delete(session, row)
-            if instance.has_pending_restart:
-                await reconcile_node_state(
-                    session, instance, self._supervisor.find(instance_id)
+        async with self._operation_lock(instance_id):
+            async with self._database.session() as session:
+                await self._require_instance(session, instance_id)
+                row = await self._require_node(session, instance_id, node_id)
+                identifier = row.identifier
+            await self._sync.deactivate(instance_id, identifier)
+            async with self._database.session() as session:
+                instance = await self._require_instance(
+                    session, instance_id, should_lock=True
                 )
-            await instance_crud.touch_address_space(session, instance_id)
-        return []
+                row = await self._require_node(session, instance_id, node_id)
+                await node_crud.delete(session, row)
+                if instance.has_pending_restart:
+                    await reconcile_node_state(
+                        session, instance, self._supervisor.find(instance_id)
+                    )
+                await instance_crud.touch_address_space(session, instance_id)
+            return []
 
     async def read_value(
         self, instance_id: uuid.UUID, node_id: uuid.UUID
