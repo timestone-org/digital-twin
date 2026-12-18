@@ -186,8 +186,6 @@ function writeParts(parts: readonly Twin2dDrawPart[]): void {
 
 <template>
   <div class="flex flex-col gap-3" @focusout="emit('blur')">
-    <PrimBaseFields :model-value="modelValue" @update:model-value="writeBase" />
-
     <section class="flex flex-col gap-1.5">
       <h4 class="text-xs font-medium text-text-secondary">图标</h4>
       <DtSelect
@@ -290,5 +288,7 @@ function writeParts(parts: readonly Twin2dDrawPart[]): void {
         @update:model-value="write({ color: $event })"
       />
     </section>
+
+    <PrimBaseFields :model-value="modelValue" @update:model-value="writeBase" />
   </div>
 </template>

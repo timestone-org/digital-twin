@@ -1,0 +1,342 @@
+<script setup lang="ts">
+/**
+ * @fileoverview 节点样式工作台的交互直操画布壳：挂载 `Twin2dNodeBox` 与 `Twin2dIconSprite`，
+ * 视口与拖拽逻辑由 `useStyleStudioCanvas` 编排，叠加层与底部模拟条各司其职。
+ */
+import { TWIN_2D_STATUSES, Twin2dIconSprite, Twin2dNodeBox } from '@dt/twin2d'
+import type {
+  Pt,
+  Twin2dNodeStyle,
+  Twin2dPrimKind,
+  Twin2dState,
+  Twin2dStatus,
+} from '@dt/twin2d'
+import { DtButton } from '@dt/ui'
+import { computed, ref, watch } from 'vue'
+import type { CSSProperties } from 'vue'
+
+import type { Twin2dOrderMove } from '../scripts/nodeOps'
+import {
+  TWIN_2D_PREVIEW_SAMPLE,
+  twin2dPreviewShots,
+} from '../scripts/stylePreview'
+import { clampStudioZoom } from '../scripts/styleStudioMeasure'
+import type { Twin2dStudioTool } from '../scripts/styleStudioOps'
+import { useStyleStudioCanvas } from '../scripts/useStyleStudioCanvas'
+import StyleStudioOverlay from './StyleStudioOverlay.vue'
+import StyleStudioSimBar from './StyleStudioSimBar.vue'
+
+const props = withDefaults(
+  defineProps<{
+    nodeStyle: Twin2dNodeStyle
+    selectedPrim: string
+    selectedPort: string
+    showOutline?: boolean
+    showGrid?: boolean
+    checkerboard?: boolean
+    tool?: Twin2dStudioTool
+  }>(),
+  {
+    showOutline: true,
+    showGrid: true,
+    checkerboard: false,
+    tool: 'select',
+  },
+)
+
+const emit = defineEmits<{
+  selectRoot: []
+  pickPrim: [primId: string]
+  pickPort: [portId: string]
+  commitStyle: [style: Twin2dNodeStyle]
+  orderPrim: [primId: string, move: Twin2dOrderMove]
+  addPrim: [kind: Twin2dPrimKind]
+  setTool: [tool: Twin2dStudioTool]
+}>()
+
+const DEFAULT_ZOOM = 1.75
+const ZOOM_STEP = 0.25
+
+const nodeHostEl = ref<HTMLElement | null>(null)
+const zoom = ref(DEFAULT_ZOOM)
+const pan = ref<Pt>({ x: 0, y: 0 })
+const states = ref<Twin2dState[]>([])
+const status = ref('')
+const sample = ref<number | undefined>(TWIN_2D_PREVIEW_SAMPLE)
+
+const activeTool = computed<Twin2dStudioTool>(() => props.tool ?? 'select')
+const outlineVisible = computed(() => props.showOutline ?? true)
+
+const canvas = useStyleStudioCanvas({
+  nodeStyle: () => props.nodeStyle,
+  selectedPrim: () => props.selectedPrim,
+  tool: () => activeTool.value,
+  nodeHostEl,
+  zoom,
+  pan,
+  onSelectRoot: () => emit('selectRoot'),
+  onPickPrim: (id) => emit('pickPrim', id),
+  onPickPort: (id) => emit('pickPort', id),
+  onCommitStyle: (style) => emit('commitStyle', style),
+  onSetTool: (tool) => emit('setTool', tool),
+})
+
+const statusOverride = computed<Twin2dStatus | null>(
+  () => TWIN_2D_STATUSES.find((item) => item === status.value) ?? null,
+)
+
+const shots = computed(() =>
+  twin2dPreviewShots(canvas.activeStyle.value, {
+    size: null,
+    flipped: states.value.includes('flipped'),
+    sample: sample.value ?? null,
+  }),
+)
+
+const zoomPercent = computed(() => `${Math.round(zoom.value * 100)}%`)
+
+const stageTransform = computed<CSSProperties>(() => ({
+  width: `${canvas.activeStyle.value.size.w}px`,
+  height: `${canvas.activeStyle.value.size.h}px`,
+  transform: `translate(${pan.value.x}px, ${pan.value.y}px) scale(${zoom.value})`,
+  '--t2ss-inv': String(1 / zoom.value),
+}))
+
+function adjustZoom(next: number): void {
+  zoom.value = clampStudioZoom(next)
+}
+
+function resetView(): void {
+  zoom.value = DEFAULT_ZOOM
+  pan.value = { x: 0, y: 0 }
+}
+
+function onWheel(event: WheelEvent): void {
+  adjustZoom(zoom.value + (event.deltaY < 0 ? ZOOM_STEP : -ZOOM_STEP))
+}
+
+function toggleState(item: Twin2dState): void {
+  states.value = states.value.includes(item)
+    ? states.value.filter((cur) => cur !== item)
+    : [...states.value, item]
+}
+
+watch([states, status], () => {
+  canvas.refreshRects()
+})
+</script>
+
+<template>
+  <section
+    class="t2sc-root"
+    :class="{
+      't2sc-root--grid': showGrid,
+      't2sc-root--checker': checkerboard,
+      't2sc-root--add-port': tool === 'add-port',
+    }"
+    aria-label="节点样式可视化画布"
+    data-test="style-studio-canvas"
+    @pointerdown="canvas.onStageDown"
+    @wheel.prevent="onWheel"
+  >
+    <Twin2dIconSprite />
+
+    <div class="t2sc-topbar" @pointerdown.stop>
+      <span class="t2sc-hint" data-test="studio-canvas-hint">
+        {{
+          tool === 'add-port'
+            ? '点击节点轮廓附近添加新引脚（按住 Alt 关闭磁吸）'
+            : '点选画布元素可拖动 · 拖外框手柄调尺寸 · 拖引脚沿轮廓贴边'
+        }}
+      </span>
+
+      <div class="t2sc-zoom">
+        <DtButton
+          size="xs"
+          variant="ghost"
+          intent="neutral"
+          icon="zoom-out"
+          aria-label="缩小画布"
+          data-test="studio-zoom-out"
+          @click="adjustZoom(zoom - ZOOM_STEP)"
+        />
+        <span class="t2sc-zoom-val" data-test="studio-zoom-val">{{
+          zoomPercent
+        }}</span>
+        <DtButton
+          size="xs"
+          variant="ghost"
+          intent="neutral"
+          icon="zoom-in"
+          aria-label="放大画布"
+          data-test="studio-zoom-in"
+          @click="adjustZoom(zoom + ZOOM_STEP)"
+        />
+        <DtButton
+          size="xs"
+          variant="ghost"
+          intent="neutral"
+          icon="focus"
+          aria-label="重置视图"
+          title="重置缩放与居中"
+          data-test="studio-zoom-reset"
+          @click="resetView"
+        />
+      </div>
+    </div>
+
+    <div class="t2sc-viewport">
+      <div class="t2sc-stage" :style="stageTransform">
+        <div
+          ref="nodeHostEl"
+          class="t2sc-node-host"
+          data-test="studio-node-host"
+          @pointerdown="canvas.onNodePointerDown"
+          @pointermove="canvas.onNodePointerMove"
+          @pointerleave="canvas.hoveredPrim.value = ''"
+        >
+          <Twin2dNodeBox
+            v-for="shot in shots"
+            :key="shot.node.id"
+            :node="shot.node"
+            :node-style="canvas.activeStyle.value"
+            :status="statusOverride"
+            :states="states"
+            :slot-values="shot.slots"
+            :read-slot="shot.readSlot"
+          />
+        </div>
+
+        <StyleStudioOverlay
+          :node-style="canvas.activeStyle.value"
+          :selected-prim-node="canvas.selectedPrimNode.value"
+          :selected-rect="canvas.selectedRect.value"
+          :hovered-rect="canvas.hoveredRect.value"
+          :selected-port="selectedPort"
+          :show-outline="outlineVisible"
+          :guides="canvas.guides.value"
+          @order-prim="(id, move) => emit('orderPrim', id, move)"
+          @convert-abs="canvas.onConvertToAbs"
+          @prim-resize-down="canvas.startPrimResize"
+          @fill-edge-down="canvas.startFillEdgeDrag"
+          @pick-anchor="canvas.pickAnchorSpot"
+          @port-down="canvas.startPortDrag"
+          @node-resize-down="canvas.startNodeResize"
+        />
+      </div>
+    </div>
+
+    <StyleStudioSimBar
+      :node-style="canvas.activeStyle.value"
+      :shots="shots"
+      :tool="activeTool"
+      :states="states"
+      :status="status"
+      :sample="sample"
+      @set-tool="emit('setTool', $event)"
+      @add-prim="emit('addPrim', $event)"
+      @toggle-state="toggleState"
+      @update:status="status = $event"
+      @update:sample="sample = $event"
+    />
+  </section>
+</template>
+
+<style scoped lang="scss">
+.t2sc-root {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  background-color: var(--surface-base);
+  user-select: none;
+  touch-action: none;
+}
+
+.t2sc-root--grid {
+  background-image: radial-gradient(var(--border-default) 1px, transparent 1px);
+  background-size: 16px 16px;
+}
+
+.t2sc-root--checker {
+  background-image:
+    linear-gradient(45deg, var(--surface-raised) 25%, transparent 25%),
+    linear-gradient(-45deg, var(--surface-raised) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, var(--surface-raised) 75%),
+    linear-gradient(-45deg, transparent 75%, var(--surface-raised) 75%);
+  background-size: 16px 16px;
+  background-position:
+    0 0,
+    0 8px,
+    8px -8px,
+    -8px 0;
+}
+
+.t2sc-root--add-port {
+  cursor: crosshair;
+}
+
+.t2sc-topbar {
+  position: relative;
+  z-index: 15;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  pointer-events: none;
+}
+
+.t2sc-hint {
+  padding: 4px 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--surface-overlay);
+  color: var(--text-secondary);
+  font-size: var(--font-size-caption);
+  pointer-events: auto;
+}
+
+.t2sc-zoom {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 4px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--surface-overlay);
+  pointer-events: auto;
+}
+
+.t2sc-zoom-val {
+  min-width: 40px;
+  text-align: center;
+  font-size: var(--font-size-caption);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+}
+
+.t2sc-viewport {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.t2sc-stage {
+  position: relative;
+  transform-origin: center center;
+}
+
+.t2sc-node-host {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  cursor: move;
+}
+</style>

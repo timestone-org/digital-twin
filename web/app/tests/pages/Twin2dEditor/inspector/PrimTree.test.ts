@@ -220,6 +220,20 @@ describe('行上那几枚键', () => {
 
     expect(wrapper.emitted('pick')).toBeUndefined()
   })
+
+  it('一键眼睛按钮直接切换图元 hidden 状态并产出新配置', async () => {
+    const wrapper = mountTree([
+      { id: 'lbl', kind: 'txt', src: { kind: 'lit', text: '供水温度' } },
+    ])
+
+    expect(wrapper.get('[data-test="prim-summary-lbl"]').text()).toContain(
+      '供水温度',
+    )
+
+    await wrapper.get('[data-test="prim-vis-lbl"]').trigger('click')
+
+    expect(lastPrims(wrapper)[0]?.hidden).toBe(true)
+  })
 })
 
 describe('新增', () => {

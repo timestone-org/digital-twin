@@ -28,7 +28,13 @@ import type {
   Twin2dTxtSrcKind,
 } from '@dt/twin2d'
 import type { FontValue } from '@dt/contracts'
-import { DtCheckbox, DtInput, DtNumberInput, DtSelect } from '@dt/ui'
+import {
+  DtCheckbox,
+  DtDisclosure,
+  DtInput,
+  DtNumberInput,
+  DtSelect,
+} from '@dt/ui'
 import { computed } from 'vue'
 
 import { enumOptions } from '../../../scripts/inspectorFields'
@@ -172,8 +178,6 @@ function writeOutline(patch: Partial<Twin2dTextOutline>): void {
 
 <template>
   <div class="flex flex-col gap-3" @focusout="emit('blur')">
-    <PrimBaseFields :model-value="modelValue" @update:model-value="writeBase" />
-
     <section class="flex flex-col gap-1.5">
       <h4 class="text-xs font-medium text-text-secondary">文本</h4>
       <DtSelect
@@ -281,67 +285,75 @@ function writeOutline(patch: Partial<Twin2dTextOutline>): void {
       </div>
     </section>
 
-    <section class="flex flex-col gap-1.5">
-      <h4 class="text-xs font-medium text-text-secondary">溢出</h4>
-      <DtCheckbox
-        :model-value="modelValue.nowrap"
-        label="不换行"
-        data-test="txt-nowrap"
-        @update:model-value="write({ nowrap: $event })"
-      />
-      <DtCheckbox
-        :model-value="modelValue.ellipsis"
-        label="溢出显示省略号"
-        data-test="txt-ellipsis"
-        @update:model-value="write({ ellipsis: $event })"
-      />
-      <p
-        v-if="modelValue.ellipsis && !modelValue.nowrap"
-        class="text-xs text-state-danger"
-        data-test="txt-ellipsis-hint"
-      >
-        {{ NEED_NOWRAP }}
-      </p>
-      <DtCheckbox
-        :model-value="modelValue.titleAttr"
-        label="悬停时显示完整文本"
-        data-test="txt-title"
-        @update:model-value="write({ titleAttr: $event })"
-      />
-    </section>
+    <PrimBaseFields :model-value="modelValue" @update:model-value="writeBase" />
 
-    <section class="flex flex-col gap-1.5">
-      <h4 class="text-xs font-medium text-text-secondary">阴影与描边</h4>
-      <ShadowList
-        :model-value="modelValue.shadows"
-        hint="未设置阴影层时，不显示阴影。"
-        data-test="txt-shadows"
-        @update:model-value="write({ shadows: $event })"
-      />
-      <DtCheckbox
-        :model-value="outline !== null"
-        label="启用文字描边"
-        data-test="txt-outline"
-        @update:model-value="toggleOutline"
-      />
-      <div v-if="outline !== null" class="flex flex-col gap-1.5">
-        <DtNumberInput
-          :model-value="outline.width"
-          :range="OUTLINE_RANGE"
-          label="描边宽"
-          unit="px"
-          size="sm"
-          :steppers="false"
-          data-test="txt-outline-width"
-          @update:model-value="writeOutline({ width: $event ?? 1 })"
+    <DtDisclosure
+      title="溢出、阴影与文字描边"
+      :default-open="false"
+      data-test="txt-advanced"
+    >
+      <section class="flex flex-col gap-1.5">
+        <h4 class="text-xs font-medium text-text-secondary">溢出</h4>
+        <DtCheckbox
+          :model-value="modelValue.nowrap"
+          label="不换行"
+          data-test="txt-nowrap"
+          @update:model-value="write({ nowrap: $event })"
         />
-        <ColorField
-          :model-value="outline.color"
-          :fallback="INHERITED_COLOR"
-          label="描边色"
-          @update:model-value="writeOutline({ color: $event })"
+        <DtCheckbox
+          :model-value="modelValue.ellipsis"
+          label="溢出显示省略号"
+          data-test="txt-ellipsis"
+          @update:model-value="write({ ellipsis: $event })"
         />
-      </div>
-    </section>
+        <p
+          v-if="modelValue.ellipsis && !modelValue.nowrap"
+          class="text-xs text-state-danger"
+          data-test="txt-ellipsis-hint"
+        >
+          {{ NEED_NOWRAP }}
+        </p>
+        <DtCheckbox
+          :model-value="modelValue.titleAttr"
+          label="悬停时显示完整文本"
+          data-test="txt-title"
+          @update:model-value="write({ titleAttr: $event })"
+        />
+      </section>
+
+      <section class="flex flex-col gap-1.5">
+        <h4 class="text-xs font-medium text-text-secondary">阴影与描边</h4>
+        <ShadowList
+          :model-value="modelValue.shadows"
+          hint="未设置阴影层时，不显示阴影。"
+          data-test="txt-shadows"
+          @update:model-value="write({ shadows: $event })"
+        />
+        <DtCheckbox
+          :model-value="outline !== null"
+          label="启用文字描边"
+          data-test="txt-outline"
+          @update:model-value="toggleOutline"
+        />
+        <div v-if="outline !== null" class="flex flex-col gap-1.5">
+          <DtNumberInput
+            :model-value="outline.width"
+            :range="OUTLINE_RANGE"
+            label="描边宽"
+            unit="px"
+            size="sm"
+            :steppers="false"
+            data-test="txt-outline-width"
+            @update:model-value="writeOutline({ width: $event ?? 1 })"
+          />
+          <ColorField
+            :model-value="outline.color"
+            :fallback="INHERITED_COLOR"
+            label="描边色"
+            @update:model-value="writeOutline({ color: $event })"
+          />
+        </div>
+      </section>
+    </DtDisclosure>
   </div>
 </template>

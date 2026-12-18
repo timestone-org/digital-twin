@@ -222,6 +222,7 @@ const txt = computed<Twin2dTxtView | null>(() => {
     class="t2-prim"
     :class="box.paint.classes"
     :style="box.paint.style"
+    :data-prim-id="prim.id"
   >
     <Twin2dPrimView
       v-for="child in box.children"
@@ -233,10 +234,17 @@ const txt = computed<Twin2dTxtView | null>(() => {
       :resolve-icon="iconResolver"
     />
   </div>
-  <Twin2dVec v-else-if="vec !== null" class="t2-prim" :prim="vec" :ctx="ctx" />
+  <Twin2dVec
+    v-else-if="vec !== null"
+    class="t2-prim"
+    :data-prim-id="prim.id"
+    :prim="vec"
+    :ctx="ctx"
+  />
   <Twin2dGlyph
     v-else-if="ico !== null"
     class="t2-prim"
+    :data-prim-id="prim.id"
     :prim="ico"
     :ctx="ctx"
     :resolve-icon="iconResolver"
@@ -246,6 +254,7 @@ const txt = computed<Twin2dTxtView | null>(() => {
     class="t2-prim"
     :class="txt.paint.classes"
     :style="txt.paint.style"
+    :data-prim-id="prim.id"
     v-bind="txt.attrs"
   >
     {{ txt.content }}

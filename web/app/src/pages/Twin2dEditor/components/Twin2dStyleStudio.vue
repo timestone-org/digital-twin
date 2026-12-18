@@ -1,0 +1,489 @@
+<script setup lang="ts">
+/**
+ * @fileoverview 页内全宽节点样式工作台：顶栏上下文与视图开关 + 左栏结构 + 中央可视化
+ * 直操画布 + 右栏上下文属性检查器，改动一律沿页面的撤销栈上抛。
+ *
+ * ⚠ 本层自己不持有第二份配置草稿：一切写入走 `change` / `merge` / `endMerge`
+ *   交由页面同一条 `Twin2dDoc` 撤销栈管理，退出工作台后画布与大纲即时同步。
+ * ⚠ 工作台键盘手势独立绑定（`grid: 1` 像素精调），只作用于当前样式的选中图元/引脚，
+ *   外层主画布快捷键在工作台打开时整体让位。
+ */
+import type {
+  Pt,
+  Twin2dConfig,
+  Twin2dNodeStyle,
+  Twin2dPrimKind,
+} from '@dt/twin2d'
+import { DtButton, DtEmpty, DtResizableLayout, DtTag } from '@dt/ui'
+import { computed, ref, watch } from 'vue'
+
+import type { Twin2dOrderMove } from '../scripts/nodeOps'
+import {
+  addPrim,
+  findTwin2dPrim,
+  orderPrims,
+  removePrim,
+  updatePrim,
+} from '../scripts/primOps'
+import { twin2dPrimAddAt } from '../scripts/primTreeRows'
+import { useTwin2dShortcuts } from '../scripts/shortcuts'
+import { TWIN_2D_STYLE_ORIGIN_LABELS } from '../scripts/styleLibrary'
+import {
+  addPort,
+  addSlot,
+  addVariant,
+  orderVariants,
+  removePort,
+  removeSlot,
+  removeVariant,
+  restoreBuiltinNodeStyle,
+  twin2dNodeStyleOf,
+  twin2dNodeStyleOrigin,
+  twin2dNodeStyleUsage,
+  writeNodeStyle,
+} from '../scripts/styleOps'
+import type { Twin2dVariantSeed } from '../scripts/styleOps'
+import {
+  TWIN_2D_STYLE_STUDIO_PANES,
+  nudgePrimBy,
+  studioPrimSeed,
+} from '../scripts/styleStudioOps'
+import type {
+  Twin2dStudioTarget,
+  Twin2dStudioTool,
+} from '../scripts/styleStudioOps'
+import StyleStudioCanvas from './StyleStudioCanvas.vue'
+import StyleStudioInspector from './StyleStudioInspector.vue'
+import StyleStudioLeftRail from './StyleStudioLeftRail.vue'
+
+const NEW_VARIANT: Twin2dVariantSeed = {
+  when: { kind: 'status', in: ['alarm'] },
+}
+
+const props = defineProps<{
+  config: Twin2dConfig
+  styleId: string
+  selectedPrim: string
+}>()
+
+const emit = defineEmits<{
+  close: []
+  change: [config: Twin2dConfig]
+  merge: [config: Twin2dConfig, key: string]
+  endMerge: []
+  pickPrim: [primId: string]
+  copyPrim: []
+  pastePrim: []
+  undo: []
+  redo: []
+  save: []
+}>()
+
+const leftRail = ref<InstanceType<typeof StyleStudioLeftRail> | null>(null)
+const target = ref<Twin2dStudioTarget>({ kind: 'root' })
+const tool = ref<Twin2dStudioTool>('select')
+const showOutline = ref(true)
+const showGrid = ref(true)
+const checkerboard = ref(false)
+
+const nodeStyle = computed<Twin2dNodeStyle | null>(() =>
+  twin2dNodeStyleOf(props.config, props.styleId),
+)
+
+const origin = computed(() =>
+  twin2dNodeStyleOrigin(props.config, props.styleId),
+)
+
+const usedBy = computed(
+  () => twin2dNodeStyleUsage(props.config, props.styleId).length,
+)
+
+const selectedPort = computed(() =>
+  target.value.kind === 'port' ? target.value.id : '',
+)
+
+/** 同步外部图元选中（如粘贴副本后）到工作台目标。 */
+watch(
+  () => props.selectedPrim,
+  (id) => {
+    if (id !== '') target.value = { kind: 'prim', id }
+    else if (target.value.kind === 'prim') target.value = { kind: 'root' }
+  },
+  { immediate: true },
+)
+
+/** 换一份样式时复位聚焦与工具。 */
+watch(
+  () => props.styleId,
+  () => {
+    target.value = { kind: 'root' }
+    tool.value = 'select'
+  },
+)
+
+/** 选中项在撤销/删除后不存在时退回样式根。 */
+watch(nodeStyle, (style) => {
+  if (style === null) return
+  const cur = target.value
+  if (cur.kind === 'prim' && findTwin2dPrim(style.prims, cur.id) === null) {
+    target.value = { kind: 'root' }
+    emit('pickPrim', '')
+  } else if (
+    cur.kind === 'port' &&
+    !style.ports.some((item) => item.id === cur.id)
+  ) {
+    target.value = { kind: 'root' }
+  } else if (
+    cur.kind === 'slot' &&
+    !style.slots.some((item) => item.key === cur.key)
+  ) {
+    target.value = { kind: 'root' }
+  } else if (
+    cur.kind === 'variant' &&
+    !style.variants.some((item) => item.id === cur.id)
+  ) {
+    target.value = { kind: 'root' }
+  }
+})
+
+function pickTarget(next: Twin2dStudioTarget): void {
+  target.value = next
+  emit('pickPrim', next.kind === 'prim' ? next.id : '')
+}
+
+function onPickPrim(primId: string): void {
+  emit('pickPrim', primId)
+  target.value = primId === '' ? { kind: 'root' } : { kind: 'prim', id: primId }
+}
+
+function onPickPort(portId: string): void {
+  emit('pickPrim', '')
+  target.value = { kind: 'port', id: portId }
+}
+
+function onSelectRoot(): void {
+  emit('pickPrim', '')
+  target.value = { kind: 'root' }
+}
+
+function onCommitStyle(style: Twin2dNodeStyle): void {
+  emit('change', writeNodeStyle(props.config, style))
+}
+
+function onRestore(): void {
+  const next = restoreBuiltinNodeStyle(props.config, props.styleId)
+  if (next !== props.config) emit('change', next)
+}
+
+function onAddPrim(kind: Twin2dPrimKind): void {
+  const style = nodeStyle.value
+  if (style === null) return
+  const spotInfo = twin2dPrimAddAt(style.prims, props.selectedPrim)
+  const parent =
+    spotInfo.spot.parentId === null
+      ? null
+      : (findTwin2dPrim(style.prims, spotInfo.spot.parentId)?.prim ?? null)
+  const inFlowBox =
+    parent !== null && parent.kind === 'box' && parent.layout.flow !== 'none'
+  const added = addPrim(
+    props.config,
+    style,
+    spotInfo.spot,
+    studioPrimSeed(kind, style.size, inFlowBox),
+  )
+  if (added.id === null) return
+  emit('change', added.config)
+  onPickPrim(added.id)
+  leftRail.value?.setTab('layers')
+}
+
+function onOrderPrim(primId: string, move: Twin2dOrderMove): void {
+  const style = nodeStyle.value
+  if (style === null) return
+  const next = orderPrims(props.config, style, primId, move)
+  if (next !== props.config) emit('change', next)
+}
+
+function onRemovePrim(primId: string): void {
+  const style = nodeStyle.value
+  if (style === null) return
+  const next = removePrim(props.config, style, primId)
+  if (next === props.config) return
+  emit('change', next)
+  onSelectRoot()
+}
+
+function onAddPort(): void {
+  const style = nodeStyle.value
+  if (style === null) return
+  const added = addPort(props.config, style, {
+    at: { kind: 'perim', t: 0.375 },
+    side: 'right',
+  })
+  if (added.id === null) return
+  emit('change', added.config)
+  onPickPort(added.id)
+}
+
+function onRemovePort(portId: string): void {
+  const style = nodeStyle.value
+  if (style === null) return
+  const next = removePort(props.config, style, portId)
+  if (next !== props.config) emit('change', next)
+}
+
+function onAddSlot(): void {
+  const style = nodeStyle.value
+  if (style === null) return
+  const added = addSlot(props.config, style, { label: '新读数' })
+  if (added.id === null) return
+  emit('change', added.config)
+  pickTarget({ kind: 'slot', key: added.id })
+}
+
+function onRemoveSlot(slotKey: string): void {
+  const style = nodeStyle.value
+  if (style === null) return
+  const next = removeSlot(props.config, style, slotKey)
+  if (next !== props.config) emit('change', next)
+}
+
+function onAddVariant(): void {
+  const style = nodeStyle.value
+  if (style === null) return
+  const added = addVariant(props.config, style, NEW_VARIANT)
+  if (added.id === null) return
+  emit('change', added.config)
+  pickTarget({ kind: 'variant', id: added.id })
+}
+
+function onRemoveVariant(variantId: string): void {
+  const style = nodeStyle.value
+  if (style === null) return
+  const next = removeVariant(props.config, style, variantId)
+  if (next !== props.config) emit('change', next)
+}
+
+function onMoveVariant(variantId: string, move: Twin2dOrderMove): void {
+  const style = nodeStyle.value
+  if (style === null) return
+  const next = orderVariants(props.config, style, variantId, move)
+  if (next !== props.config) emit('change', next)
+}
+
+function onStudioNudge(delta: Pt, repeat: boolean): void {
+  const style = nodeStyle.value
+  if (style === null || target.value.kind !== 'prim') return
+  const found = findTwin2dPrim(style.prims, target.value.id)
+  if (found === null) return
+  const moved = nudgePrimBy(found.prim, style.size, delta)
+  if (moved === found.prim) return
+  if (!repeat) emit('endMerge')
+  emit(
+    'merge',
+    updatePrim(props.config, style, moved),
+    `studio:nudge:${style.id}:${moved.id}`,
+  )
+}
+
+function onStudioRemove(): void {
+  if (target.value.kind === 'prim') onRemovePrim(target.value.id)
+  else if (target.value.kind === 'port') onRemovePort(target.value.id)
+}
+
+function onStudioEscape(): void {
+  if (tool.value !== 'select') tool.value = 'select'
+  else onSelectRoot()
+}
+
+useTwin2dShortcuts({
+  grid: () => 1,
+  handlers: {
+    save: () => emit('save'),
+    undo: () => emit('undo'),
+    redo: () => emit('redo'),
+    copy: () => emit('copyPrim'),
+    cut: () => {
+      if (target.value.kind !== 'prim') return
+      emit('copyPrim')
+      onRemovePrim(target.value.id)
+    },
+    paste: () => emit('pastePrim'),
+    duplicate: () => {
+      if (target.value.kind !== 'prim') return
+      emit('copyPrim')
+      emit('pastePrim')
+    },
+    remove: onStudioRemove,
+    selectAll: () => undefined,
+    escape: onStudioEscape,
+    nudge: onStudioNudge,
+  },
+})
+</script>
+
+<template>
+  <div
+    class="flex h-full min-h-0 flex-1 flex-col gap-2"
+    data-test="style-studio"
+    :data-style-id="styleId"
+  >
+    <header
+      class="flex shrink-0 flex-wrap items-center gap-2 rounded border border-border-subtle bg-surface-panel px-3 py-1.5"
+      data-test="style-studio-bar"
+    >
+      <DtButton
+        size="sm"
+        variant="outline"
+        intent="neutral"
+        icon="arrow-left"
+        data-test="style-studio-close"
+        @click="emit('close')"
+      >
+        返回 2D 画布
+      </DtButton>
+
+      <div v-if="nodeStyle !== null" class="flex min-w-0 items-center gap-2">
+        <span
+          class="truncate text-sm font-medium text-text-primary"
+          data-test="style-studio-name"
+        >
+          {{ nodeStyle.name || nodeStyle.id }}
+        </span>
+        <span class="text-2xs text-text-disabled">{{ nodeStyle.id }}</span>
+        <DtTag size="sm" :intent="origin === 'override' ? 'warning' : 'info'">
+          {{ TWIN_2D_STYLE_ORIGIN_LABELS[origin] || '样式' }}
+        </DtTag>
+        <span class="text-2xs text-text-disabled">
+          {{ usedBy }} 个节点引用
+        </span>
+        <DtButton
+          v-if="origin === 'override'"
+          size="xs"
+          variant="soft"
+          intent="neutral"
+          icon="refresh-cw"
+          data-test="style-studio-restore"
+          @click="onRestore"
+        >
+          恢复内置
+        </DtButton>
+      </div>
+
+      <div class="ml-auto flex items-center gap-1">
+        <DtButton
+          size="xs"
+          :variant="showOutline ? 'soft' : 'ghost'"
+          :intent="showOutline ? 'primary' : 'neutral'"
+          icon="guides"
+          data-test="studio-toggle-outline"
+          @click="showOutline = !showOutline"
+        >
+          轮廓与引脚
+        </DtButton>
+        <DtButton
+          size="xs"
+          :variant="showGrid ? 'soft' : 'ghost'"
+          :intent="showGrid ? 'primary' : 'neutral'"
+          icon="layout-grid"
+          data-test="studio-toggle-grid"
+          @click="showGrid = !showGrid"
+        >
+          网格
+        </DtButton>
+        <DtButton
+          size="xs"
+          :variant="checkerboard ? 'soft' : 'ghost'"
+          :intent="checkerboard ? 'primary' : 'neutral'"
+          icon="sun"
+          title="切换透明棋盘背景以便核对浅色/深色对比度"
+          data-test="studio-toggle-checker"
+          @click="checkerboard = !checkerboard"
+        >
+          棋盘底
+        </DtButton>
+      </div>
+    </header>
+
+    <DtEmpty
+      v-if="nodeStyle === null"
+      class="flex-1"
+      icon="palette"
+      title="未找到指定样式"
+      hint="该样式可能已被删除，请返回画布重新选择。"
+      data-test="style-studio-empty"
+    >
+      <DtButton variant="outline" intent="neutral" @click="emit('close')">
+        返回 2D 画布
+      </DtButton>
+    </DtEmpty>
+
+    <DtResizableLayout
+      v-else
+      class="min-h-0 flex-1 overflow-hidden rounded border border-border-subtle"
+      storage-key="dt.twin2d-editor.style-studio"
+      :stack-at="780"
+      :panes="TWIN_2D_STYLE_STUDIO_PANES"
+    >
+      <template #structure>
+        <StyleStudioLeftRail
+          ref="leftRail"
+          :config="config"
+          :node-style="nodeStyle"
+          :target="target"
+          :selected-prim="selectedPrim"
+          @change="emit('change', $event)"
+          @pick-target="pickTarget"
+          @pick-prim="onPickPrim"
+          @copy-prim="emit('copyPrim')"
+          @paste-prim="emit('pastePrim')"
+          @add-port="onAddPort"
+          @start-add-port-tool="tool = 'add-port'"
+          @remove-port="onRemovePort"
+          @add-slot="onAddSlot"
+          @remove-slot="onRemoveSlot"
+          @add-variant="onAddVariant"
+          @remove-variant="onRemoveVariant"
+          @move-variant="onMoveVariant"
+        />
+      </template>
+
+      <template #canvas>
+        <StyleStudioCanvas
+          :node-style="nodeStyle"
+          :selected-prim="selectedPrim"
+          :selected-port="selectedPort"
+          :show-outline="showOutline"
+          :show-grid="showGrid"
+          :checkerboard="checkerboard"
+          :tool="tool"
+          @select-root="onSelectRoot"
+          @pick-prim="onPickPrim"
+          @pick-port="onPickPort"
+          @commit-style="onCommitStyle"
+          @order-prim="onOrderPrim"
+          @add-prim="onAddPrim"
+          @set-tool="tool = $event"
+        />
+      </template>
+
+      <template #inspector>
+        <StyleStudioInspector
+          :config="config"
+          :node-style="nodeStyle"
+          :target="target"
+          @change="emit('change', $event)"
+          @merge="(next, key) => emit('merge', next, key)"
+          @end-merge="emit('endMerge')"
+          @select-root="onSelectRoot"
+          @select-port="onPickPort"
+          @select-slot="pickTarget({ kind: 'slot', key: $event })"
+          @copy-prim="emit('copyPrim')"
+          @remove-prim="onRemovePrim"
+          @remove-variant="onRemoveVariant"
+          @move-variant="onMoveVariant"
+        />
+      </template>
+    </DtResizableLayout>
+  </div>
+</template>

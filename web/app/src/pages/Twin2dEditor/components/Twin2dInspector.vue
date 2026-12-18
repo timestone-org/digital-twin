@@ -64,6 +64,8 @@ const emit = defineEmits<{
   copyPrim: []
   /** 图元树上按了粘贴；同上。 */
   pastePrim: []
+  /** 从节点检查器一键进入样式工作台。 */
+  editStyle: [styleId: string]
 }>()
 
 /** 没选中、选中了样式、或选中的那条实体已经不在了，都落到这一段。 */
@@ -173,6 +175,7 @@ function onPickPrim(primId: string): void {
       @change="onChange"
       @merge="onMerge"
       @end-merge="onEndMerge"
+      @edit-style="emit('editStyle', $event)"
     />
     <EdgeInspector
       v-else-if="edge !== null"

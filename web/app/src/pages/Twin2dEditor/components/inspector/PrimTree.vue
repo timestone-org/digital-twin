@@ -34,6 +34,7 @@ import {
   removePrim,
   twin2dPrimMoveBlock,
   twin2dPrimSpotBlock,
+  updatePrim,
 } from '../../scripts/primOps'
 import type { Twin2dPrimSpot } from '../../scripts/primOps'
 import {
@@ -240,6 +241,20 @@ function onOrder(primId: string, move: Twin2dOrderMove): void {
 }
 
 /**
+ * 一键切换图元显隐，不必再点进属性折叠区勾选隐藏。
+ * @param primId 要切换显隐的图元 id
+ */
+function onToggleHidden(primId: string): void {
+  const at = findTwin2dPrim(props.nodeStyle.prims, primId)
+  if (at === null) return
+  const next = updatePrim(props.config, props.nodeStyle, {
+    ...at.prim,
+    hidden: !at.prim.hidden,
+  })
+  if (next !== props.config) emit('change', next)
+}
+
+/**
  * 删一枚（连它的子树）。
  * ⚠ 选中的那一枚可能就在被删的子树里：不摘掉的话，右栏画着一枚已经不在的图元，
  * 改哪一项都写不回去且不报错。
@@ -319,7 +334,7 @@ const ROW_ACTIONS: readonly Twin2dRowAction[] = [
 
       <div
         v-if="row.hasRow"
-        class="flex items-center gap-1 rounded border bg-surface-sunken px-1 py-0.5"
+        class="group flex items-center gap-1 rounded border bg-surface-sunken px-1 py-0.5"
         :class="
           hovering === `in:${row.id}`
             ? 'border-accent-primary'
@@ -343,13 +358,20 @@ const ROW_ACTIONS: readonly Twin2dRowAction[] = [
               : 'text-text-secondary'
           "
           :aria-pressed="row.id === selected"
-          :title="`${row.kindLabel} ${row.id}`"
+          :title="`${row.kindLabel} ${row.id}${row.summary !== '' ? ` · ${row.summary}` : ''}`"
           :data-test="`prim-pick-${row.id}`"
           @click="emit('pick', row.id)"
         >
-          <DtIcon :name="row.icon" :size="12" />
+          <DtIcon :name="row.icon" :size="12" class="shrink-0" />
           <span class="shrink-0">{{ row.kindLabel }}</span>
           <span class="truncate text-text-disabled">{{ row.id }}</span>
+          <span
+            v-if="row.summary !== '' && row.summary !== row.id"
+            class="truncate text-3xs text-text-secondary"
+            :data-test="`prim-summary-${row.id}`"
+          >
+            {{ row.summary }}
+          </span>
           <span
             v-if="row.note !== ''"
             class="shrink-0 text-3xs text-text-disabled"
@@ -358,18 +380,38 @@ const ROW_ACTIONS: readonly Twin2dRowAction[] = [
           </span>
         </button>
 
-        <DtButton
-          v-for="act in ROW_ACTIONS"
-          :key="act.key"
-          size="xs"
-          variant="ghost"
-          :intent="act.danger ? 'danger' : 'primary'"
-          :icon="act.icon"
-          :aria-label="act.label"
-          :title="act.label"
-          :data-test="`prim-${act.key}-${row.id}`"
-          @click="act.run(row.id)"
-        />
+        <span
+          class="flex shrink-0 items-center transition-all"
+          :class="
+            row.id === selected || row.hidden
+              ? 'max-w-36 opacity-100'
+              : 'max-w-0 overflow-hidden opacity-0 group-hover:max-w-36 group-hover:opacity-100 group-focus-within:max-w-36 group-focus-within:opacity-100'
+          "
+        >
+          <DtButton
+            size="xs"
+            variant="ghost"
+            intent="neutral"
+            :icon="row.hidden ? 'eye-off' : 'eye'"
+            :aria-label="row.hidden ? '显示图元' : '隐藏图元'"
+            :title="row.hidden ? '显示图元' : '隐藏图元'"
+            :data-test="`prim-vis-${row.id}`"
+            @click="onToggleHidden(row.id)"
+          />
+
+          <DtButton
+            v-for="act in ROW_ACTIONS"
+            :key="act.key"
+            size="xs"
+            variant="ghost"
+            :intent="act.danger ? 'danger' : 'primary'"
+            :icon="act.icon"
+            :aria-label="act.label"
+            :title="act.label"
+            :data-test="`prim-${act.key}-${row.id}`"
+            @click="act.run(row.id)"
+          />
+        </span>
       </div>
     </template>
 

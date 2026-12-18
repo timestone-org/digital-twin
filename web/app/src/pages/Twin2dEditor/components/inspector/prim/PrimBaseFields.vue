@@ -27,7 +27,13 @@ import type {
   Twin2dPrimBase,
   Twin2dTransition,
 } from '@dt/twin2d'
-import { DtCheckbox, DtInput, DtNumberInput, DtSelect } from '@dt/ui'
+import {
+  DtCheckbox,
+  DtDisclosure,
+  DtInput,
+  DtNumberInput,
+  DtSelect,
+} from '@dt/ui'
 import { computed, ref, watch } from 'vue'
 
 import {
@@ -200,6 +206,15 @@ function writeTransition(transition: Twin2dTransition | null): void {
           data-test="base-h"
           @update:model-value="writeSize('h', $event)"
         />
+      </div>
+    </section>
+
+    <DtDisclosure
+      title="尺寸限制、层级与指针"
+      :default-open="false"
+      data-test="base-advanced-layout"
+    >
+      <div class="grid grid-cols-2 gap-1.5">
         <LenField
           :model-value="modelValue.minWidth"
           label="最小宽"
@@ -216,12 +231,6 @@ function writeTransition(transition: Twin2dTransition | null): void {
           data-test="base-max-w"
           @update:model-value="write({ maxWidth: $event })"
         />
-      </div>
-    </section>
-
-    <section class="flex flex-col gap-1.5">
-      <h4 class="text-xs font-medium text-text-secondary">层与不透明</h4>
-      <div class="grid grid-cols-2 gap-1.5">
         <DtNumberInput
           :model-value="modelValue.z"
           :range="Z_RANGE"
@@ -248,91 +257,6 @@ function writeTransition(transition: Twin2dTransition | null): void {
         data-test="base-hidden"
         @update:model-value="write({ hidden: $event })"
       />
-    </section>
-
-    <section class="flex flex-col gap-1.5">
-      <h4 class="text-xs font-medium text-text-secondary">渲染条件</h4>
-      <ConditionField
-        :model-value="modelValue.when"
-        data-test="base-when"
-        @update:model-value="writeWhen"
-      />
-    </section>
-
-    <section class="flex flex-col gap-1.5">
-      <h4 class="text-xs font-medium text-text-secondary">变换</h4>
-      <div class="grid grid-cols-2 gap-1.5">
-        <DtNumberInput
-          :model-value="modelValue.rotate"
-          :range="ROTATE_RANGE"
-          label="旋转"
-          unit="°"
-          size="sm"
-          :steppers="false"
-          data-test="base-rotate"
-          @update:model-value="write({ rotate: $event ?? 0 })"
-        />
-        <DtNumberInput
-          :model-value="modelValue.scale"
-          :range="SCALE_RANGE"
-          label="等比缩放"
-          size="sm"
-          :steppers="false"
-          data-test="base-scale"
-          @update:model-value="write({ scale: $event ?? 1 })"
-        />
-      </div>
-      <div @focusin="onOriginFocusIn" @focusout="onOriginFocusOut">
-        <DtInput
-          :model-value="origin"
-          label="变换基点"
-          placeholder="50% 50%"
-          hint="旋转与缩放使用同一基点。"
-          size="sm"
-          data-test="base-origin"
-          @update:model-value="writeOrigin"
-        />
-      </div>
-      <DtCheckbox
-        :model-value="modelValue.keepUpright"
-        label="节点旋转时保持正立"
-        data-test="base-upright"
-        @update:model-value="write({ keepUpright: $event })"
-      />
-    </section>
-
-    <section class="flex flex-col gap-1.5">
-      <h4 class="text-xs font-medium text-text-secondary">动效</h4>
-      <div class="grid grid-cols-2 gap-1.5">
-        <DtSelect
-          :model-value="animValue"
-          :options="ANIM_OPTIONS"
-          label="循环动画"
-          size="sm"
-          data-test="base-anim"
-          @update:model-value="writeAnim"
-        />
-        <DtNumberInput
-          v-if="modelValue.anim !== null"
-          :model-value="modelValue.anim.durationMs"
-          :range="ANIM_RANGE"
-          label="一轮时长"
-          unit="ms"
-          size="sm"
-          :steppers="false"
-          data-test="base-anim-ms"
-          @update:model-value="writeDuration($event ?? ANIM_MS)"
-        />
-      </div>
-      <TransitionField
-        :model-value="modelValue.transition"
-        data-test="base-transition"
-        @update:model-value="writeTransition"
-      />
-    </section>
-
-    <section class="flex flex-col gap-1.5">
-      <h4 class="text-xs font-medium text-text-secondary">指针</h4>
       <DtSelect
         :model-value="modelValue.pointerEvents"
         :options="POINTER_OPTIONS"
@@ -342,6 +266,93 @@ function writeTransition(transition: Twin2dTransition | null): void {
         data-test="base-pointer"
         @update:model-value="writePointer"
       />
-    </section>
+    </DtDisclosure>
+
+    <DtDisclosure
+      title="变换、条件与动效"
+      :default-open="false"
+      data-test="base-advanced-fx"
+    >
+      <section class="flex flex-col gap-1.5">
+        <h4 class="text-xs font-medium text-text-secondary">变换</h4>
+        <div class="grid grid-cols-2 gap-1.5">
+          <DtNumberInput
+            :model-value="modelValue.rotate"
+            :range="ROTATE_RANGE"
+            label="旋转"
+            unit="°"
+            size="sm"
+            :steppers="false"
+            data-test="base-rotate"
+            @update:model-value="write({ rotate: $event ?? 0 })"
+          />
+          <DtNumberInput
+            :model-value="modelValue.scale"
+            :range="SCALE_RANGE"
+            label="等比缩放"
+            size="sm"
+            :steppers="false"
+            data-test="base-scale"
+            @update:model-value="write({ scale: $event ?? 1 })"
+          />
+        </div>
+        <div @focusin="onOriginFocusIn" @focusout="onOriginFocusOut">
+          <DtInput
+            :model-value="origin"
+            label="变换基点"
+            placeholder="50% 50%"
+            hint="旋转与缩放使用同一基点。"
+            size="sm"
+            data-test="base-origin"
+            @update:model-value="writeOrigin"
+          />
+        </div>
+        <DtCheckbox
+          :model-value="modelValue.keepUpright"
+          label="节点旋转时保持正立"
+          data-test="base-upright"
+          @update:model-value="write({ keepUpright: $event })"
+        />
+      </section>
+
+      <section class="flex flex-col gap-1.5">
+        <h4 class="text-xs font-medium text-text-secondary">渲染条件</h4>
+        <ConditionField
+          :model-value="modelValue.when"
+          data-test="base-when"
+          @update:model-value="writeWhen"
+        />
+      </section>
+
+      <section class="flex flex-col gap-1.5">
+        <h4 class="text-xs font-medium text-text-secondary">动效</h4>
+        <div class="grid grid-cols-2 gap-1.5">
+          <DtSelect
+            :model-value="animValue"
+            :options="ANIM_OPTIONS"
+            label="循环动画"
+            size="sm"
+            data-test="base-anim"
+            @update:model-value="writeAnim"
+          />
+          <DtNumberInput
+            v-if="modelValue.anim !== null"
+            :model-value="modelValue.anim.durationMs"
+            :range="ANIM_RANGE"
+            label="一轮时长"
+            unit="ms"
+            size="sm"
+            :steppers="false"
+            data-test="base-anim-ms"
+            @update:model-value="writeDuration($event ?? ANIM_MS)"
+          />
+        </div>
+        <TransitionField
+          :model-value="modelValue.transition"
+          data-test="base-transition"
+          @update:model-value="writeTransition"
+        />
+      </section>
+    </DtDisclosure>
   </div>
 </template>

@@ -211,6 +211,19 @@ describe('四种 kind 各落对宿主元素', () => {
 
     expect(carried).toEqual([true, true, true, true])
   })
+
+  it('四档宿主元素都挂上 data-prim-id 供样式工作台直操命中', () => {
+    const prims = [
+      boxOf({ id: 'p-box' }),
+      vecOf({ id: 'p-vec' }),
+      icoOf({ id: 'p-ico' }),
+      txtOf({ id: 'p-txt' }),
+    ]
+
+    const ids = prims.map((prim) => render(prim).attributes('data-prim-id'))
+
+    expect(ids).toEqual(['p-box', 'p-vec', 'p-ico', 'p-txt'])
+  })
 })
 
 describe('递归', () => {

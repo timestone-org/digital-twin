@@ -45,6 +45,10 @@ const props = defineProps<{
    * ⚠ 0 与「不给」是两回事：前者说得出「这个槽还没人用，改名是安全的」。
    */
   usage?: Readonly<Record<string, number>>
+  /** 同一样式里其它已占用的槽键（单条聚焦编辑时防重名）。 */
+  reservedKeys?: readonly string[]
+  /** 隐藏底部新增按钮（单条聚焦编辑时由左栏新增）。 */
+  hideAdd?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -123,7 +127,10 @@ const enumDrafts = ref<Record<string, string>>({})
 const focused = ref(false)
 
 const drafts = useKeyDrafts(
-  () => props.modelValue.map((slot) => slot.key),
+  () => [
+    ...props.modelValue.map((slot) => slot.key),
+    ...(props.reservedKeys ?? []),
+  ],
   KEY_MESSAGES,
 )
 
@@ -445,6 +452,7 @@ function removeSlot(key: string): void {
     </div>
 
     <DtButton
+      v-if="hideAdd !== true"
       size="sm"
       variant="soft"
       intent="neutral"

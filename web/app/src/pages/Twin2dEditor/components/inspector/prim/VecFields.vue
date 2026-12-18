@@ -18,7 +18,7 @@ import type {
   Twin2dVecCoord,
   Twin2dVecPrim,
 } from '@dt/twin2d'
-import { DtCheckbox } from '@dt/ui'
+import { DtCheckbox, DtDisclosure } from '@dt/ui'
 import { computed } from 'vue'
 
 import type { Twin2dPointSeq } from '../../../scripts/shapeText'
@@ -83,8 +83,6 @@ function writeFill(fill: Twin2dPaint): void {
 
 <template>
   <div class="flex flex-col gap-3" @focusout="emit('blur')">
-    <PrimBaseFields :model-value="modelValue" @update:model-value="writeBase" />
-
     <section class="flex flex-col gap-1.5">
       <h4 class="text-xs font-medium text-text-secondary">几何</h4>
       <GeometryField
@@ -126,8 +124,13 @@ function writeFill(fill: Twin2dPaint): void {
       />
     </section>
 
-    <section class="flex flex-col gap-1.5">
-      <h4 class="text-xs font-medium text-text-secondary">局部渐变</h4>
+    <PrimBaseFields :model-value="modelValue" @update:model-value="writeBase" />
+
+    <DtDisclosure
+      title="局部渐变"
+      :default-open="false"
+      data-test="vec-advanced"
+    >
       <GradientList
         :model-value="modelValue.gradients"
         :used-id="usedGradient"
@@ -135,6 +138,6 @@ function writeFill(fill: Twin2dPaint): void {
         data-test="vec-gradients"
         @update:model-value="write({ gradients: $event })"
       />
-    </section>
+    </DtDisclosure>
   </div>
 </template>
