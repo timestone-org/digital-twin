@@ -15,13 +15,17 @@ from lib.logging import get_logger
 from platform_server.apps.dataset.formula import (
     AnalysisModel,
     AnalysisUnavailable,
+    FormulaError,
+    PredictArg,
 )
 
 __all__ = [
     "AnalysisModel",
     "AnalysisProvider",
     "AnalysisUnavailable",
+    "FormulaError",
     "LoadedModels",
+    "PredictArg",
     "load_models",
     "load_preview_models",
     "register_provider",

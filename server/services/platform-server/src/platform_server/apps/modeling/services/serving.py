@@ -116,6 +116,11 @@ class CompiledModel:
         self._entry_dtypes = entry_dtypes
 
     @property
+    def entry_dtypes(self) -> tuple[str, ...]:
+        """2.3 版本冻结的入口列类型序列；历史格式返回空元组。"""
+        return self._entry_dtypes or ()
+
+    @property
     def needs_estimator(self) -> bool:
         """这条链上有没有哪一步的模型本体在二进制产物里（通道 B）。"""
         return any(

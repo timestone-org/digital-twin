@@ -9,6 +9,7 @@ from platform_server.apps.dataset.formula.analysis import (
     AnalysisUnavailable,
     BatchAnalysisModel,
     ModelMemo,
+    PredictArg,
     PredictKey,
 )
 from platform_server.apps.dataset.formula.catalog import (
@@ -126,6 +127,7 @@ __all__ = [
     "ModelMemo",
     "NotationNode",
     "ParsedFormula",
+    "PredictArg",
     "PredictKey",
     "PrevRef",
     "RowSnapshot",

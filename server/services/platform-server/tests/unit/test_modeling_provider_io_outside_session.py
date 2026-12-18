@@ -76,7 +76,7 @@ def _stub_rows(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         model_provider.model_artifact_crud, "get_by_version", artifact_of
     )
-    monkeypatch.setattr(model_provider, "compile_model", compiled)
+    monkeypatch.setattr(model_provider, "compile_for_formula", compiled)
 
 
 async def test_binary_models_are_fetched_after_the_session_closes(

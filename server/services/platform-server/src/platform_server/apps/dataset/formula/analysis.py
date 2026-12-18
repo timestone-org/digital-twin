@@ -6,9 +6,12 @@
 每行发一次网络或查一次库就是把整条重算拖垮。
 """
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Protocol, runtime_checkable
+
+type PredictArg = float | str | bool | None
 
 
 @runtime_checkable
@@ -21,7 +24,7 @@ class AnalysisModel(Protocol):
     """
 
     def predict(
-        self, args: list[float | None], at: datetime | None = None
+        self, args: Sequence[PredictArg], at: datetime | None = None
     ) -> float | None:
         """按位置吃实参，算一个数；算不出来给 None。
 
@@ -58,7 +61,7 @@ class BatchAnalysisModel(Protocol):
         ...
 
     def predict_many(
-        self, rows: list[tuple[list[float | None], datetime | None]]
+        self, rows: Sequence[tuple[Sequence[PredictArg], datetime | None]]
     ) -> list[float | None]:
         """整批算，结果按传入顺序回。
 
@@ -68,7 +71,7 @@ class BatchAnalysisModel(Protocol):
 
 
 #: 一次 `PREDICT` 调用的全部输入：公式标识、实参、这一行的时刻
-PredictKey = tuple[str, tuple[float | None, ...], datetime | None]
+PredictKey = tuple[str, tuple[PredictArg, ...], datetime | None]
 
 
 @dataclass

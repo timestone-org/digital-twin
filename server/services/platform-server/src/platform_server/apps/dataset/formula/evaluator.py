@@ -10,11 +10,13 @@ import math
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
+from typing import cast
 
 from platform_server.apps.dataset.formula.analysis import (
     AnalysisModel,
     AnalysisUnavailable,
     ModelMemo,
+    PredictArg,
 )
 from platform_server.apps.dataset.formula.errors import (
     ExternalsNotPrefetched,
@@ -215,11 +217,18 @@ class _Evaluator:
             raise FormulaError(model.reason)
         if not isinstance(model, AnalysisModel):  # pragma: no cover - 装配保证
             raise FormulaError(f"模型「{code}」不可用")
-        args = [to_number(self.visit(item)) for item in node.args[1:]]
+        dtypes = _entry_dtypes_of(model)
+        args = [
+            _predict_arg(
+                self.visit(item),
+                dtypes[seat] if seat < len(dtypes) else None,
+            )
+            for seat, item in enumerate(node.args[1:])
+        ]
         return self._predicted(code, model, args)
 
     def _predicted(
-        self, code: str, model: AnalysisModel, args: list[float | None]
+        self, code: str, model: AnalysisModel, args: list[PredictArg]
     ) -> object:
         """备忘命中就用备忘，收集相位记一笔，其余现算。
 
@@ -375,3 +384,27 @@ def _apply[T: (float, str)](link: ast.cmpop, left: T, right: T) -> bool:
         return left >= right
     # 解析期白名单已拦，走到这里说明两边不同步了
     raise FormulaError(f"不支持的比较符 {type(link).__name__}")
+
+
+def _entry_dtypes_of(model: AnalysisModel) -> tuple[str, ...]:
+    raw: object = getattr(model, "entry_dtypes", ())
+    if isinstance(raw, tuple):
+        items = cast("tuple[object, ...]", raw)
+        return tuple(item for item in items if isinstance(item, str))
+    return ()
+
+
+def _predict_arg(raw: object, expected_dtype: str | None) -> PredictArg:
+    """按模型入口列类型准备 PREDICT 实参：2.3 布尔/文本列保留原类型。
+
+    Args: raw, expected_dtype。
+    """
+    if expected_dtype == "bool":
+        if raw is None or isinstance(raw, bool):
+            return raw
+        return to_number(raw, where="PREDICT")
+    if expected_dtype == "string":
+        if raw is None or isinstance(raw, (str, bool)):
+            return raw
+        return to_number(raw, where="PREDICT")
+    return to_number(raw)
