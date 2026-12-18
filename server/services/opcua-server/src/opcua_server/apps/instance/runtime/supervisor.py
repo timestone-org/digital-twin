@@ -176,8 +176,8 @@ class InstanceSupervisor:
         )
         try:
             await instance.start()
-        except Exception:
-            # 起失败要把端口还回去，否则池会被永远起不来的实例慢慢吃光
+        except BaseException:
+            # 起失败或被取消都要把端口还回去，否则池会被永远吃光
             self._ports.release(spec.instance_id)
             raise
         self._instances[spec.instance_id] = instance

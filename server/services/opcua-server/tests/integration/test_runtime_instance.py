@@ -367,3 +367,59 @@ async def test_a_certificate_near_expiry_is_warned_at_start(
         assert bool(warned) is is_warned
     finally:
         await running.stop()
+
+
+async def test_non_ascii_hostname_starts_cleanly(
+    pki: PkiStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """宿主机名为中文等非 ASCII 字符时实例仍能正常签发证书并启动。"""
+    monkeypatch.setattr(socket, "gethostname", lambda: "运维主机.local")
+    running = RunningInstance(
+        _spec(_free_port(), nodes=(TEMPERATURE,)), pki=pki
+    )
+    await running.start()
+    try:
+        assert await running.is_listening()
+    finally:
+        await running.stop()
+
+
+async def test_unexpected_assemble_failure_is_wrapped_as_start_failed(
+    pki: PkiStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """装配阶段抛出的非领域异常包装为 InstanceStartFailed 并清空内部状态。"""
+    running = RunningInstance(
+        _spec(_free_port(), nodes=(TEMPERATURE,)), pki=pki
+    )
+
+    async def _boom(_server: object) -> None:
+        raise ValueError("bad cert material")
+
+    monkeypatch.setattr(running, "_apply_certificate", _boom)
+    with pytest.raises(InstanceStartFailed):
+        await running.start()
+    assert running.node_identifiers() == []
+    assert running.certificate is None
+
+
+async def test_cancellation_during_watch_stops_bound_server(
+    pki: PkiStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """ValueWatcher.watch 被取消时必须关闭已绑定的监听端口，不泄漏孤儿服务。"""
+    port = _free_port()
+    running = RunningInstance(
+        _spec(port, nodes=(TEMPERATURE,)),
+        pki=pki,
+        on_value_change=lambda _change: None,
+    )
+
+    async def _cancel_watch(*_args: object, **_kwargs: object) -> None:
+        raise asyncio.CancelledError
+
+    assert running._watcher is not None
+    monkeypatch.setattr(running._watcher, "watch", _cancel_watch)
+    with pytest.raises(asyncio.CancelledError):
+        await running.start()
+    assert running.node_identifiers() == []
+    assert running.certificate is None
+    assert not await running.is_listening()

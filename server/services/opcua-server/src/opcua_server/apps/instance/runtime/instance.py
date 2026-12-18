@@ -24,6 +24,7 @@ from uuid import UUID
 
 from asyncua import Server, ua
 
+from lib.errors import AppError
 from lib.logging import get_logger
 from lib.utils.timeutils import Clock, to_utc, utcnow
 from opcua_server.apps.instance.endpoint import endpoint_url
@@ -255,31 +256,61 @@ class RunningInstance:
         """建地址空间并起监听。已在跑则抛。"""
         if self._server is not None:
             raise InstanceAlreadyRunning(f"实例 {self.spec.name} 已在运行")
-        server = await self._assemble()
+        server: Server | None = None
+        is_started = False
         try:
+            server = await self._assemble()
             await server.start()
-        except Exception as error:
-            self._server = None
-            self._nodes = {}
-            raise InstanceStartFailed(
-                f"实例 {self.spec.name} 启动失败：端口 {self.spec.port} 不可用"
-            ) from error
-        self._server = server
-        if self._watcher is not None:
-            await self._watcher.watch(
-                server,
-                {
-                    identifier: built.handle
-                    for identifier, built in self._nodes.items()
-                    if built.definition.has_value()
-                },
-            )
+            is_started = True
+            self._server = server
+            if self._watcher is not None:
+                await self._watcher.watch(
+                    server,
+                    {
+                        identifier: built.handle
+                        for identifier, built in self._nodes.items()
+                        if built.definition.has_value()
+                    },
+                )
+        except BaseException as error:
+            await self._abort_start(server, is_started=is_started)
+            if isinstance(error, AppError):
+                raise
+            if isinstance(error, Exception):
+                reason = (
+                    f"实例 {self.spec.name} 启动失败："
+                    f"端口 {self.spec.port} 不可用"
+                    if server is not None and not is_started
+                    else f"实例 {self.spec.name} 启动失败"
+                )
+                raise InstanceStartFailed(reason) from error
+            raise
         _logger.info(
             "opcua_instance_started",
             "实例已监听",
             instance_id=str(self.spec.instance_id),
             port=self.spec.port,
         )
+
+    async def _abort_start(
+        self, server: Server | None, *, is_started: bool
+    ) -> None:
+        """启动中途失败或取消时清空状态并回收已绑定的监听端口。
+
+        Args: server, is_started。
+        """
+        self._server = None
+        self._nodes = {}
+        self._certificate = None
+        if self._watcher is not None:
+            with contextlib.suppress(Exception):
+                await self._watcher.stop()
+        if server is None:
+            return
+        if is_started or getattr(server, "bserver", None) is not None:
+            with contextlib.suppress(Exception):
+                async with asyncio.timeout(STOP_TIMEOUT_S):
+                    await server.stop()
 
     async def _assemble(self) -> Server:
         """造一台配好证书、安全策略与地址空间的服务器。
