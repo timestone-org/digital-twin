@@ -276,23 +276,49 @@ def _extended_key_usage() -> x509.ExtendedKeyUsage:
     )
 
 
+def _san_dns_name(host: str) -> str | None:
+    """把主机名压成 X.509 DNSName 要求的 ASCII A-label；不可编码时返回 None。
+
+    Args: host。
+    """
+    stripped = host.strip().removesuffix(".")
+    if not stripped:
+        return None
+    try:
+        encoded = stripped.encode("idna").decode("ascii")
+        x509.DNSName(encoded)
+    except (UnicodeError, ValueError):
+        return None
+    return encoded
+
+
 def _subject_alt_names(
     application_uri: str, hostname: str, advertised_host: str | None
 ) -> x509.SubjectAlternativeName:
-    """SAN：URI 供 OPC UA 比对，DNS 供常规 TLS 校验。
+    """SAN：URI 供 OPC UA 比对，DNS/IP 供常规 TLS 校验。
 
     Args: application_uri, hostname, advertised_host。
     """
     names: list[x509.GeneralName] = [
         x509.UniformResourceIdentifier(application_uri),
-        x509.DNSName(hostname),
     ]
-    if advertised_host is not None:
+    seen_dns: set[str] = set()
+    seen_ips: set[str] = set()
+    for candidate in (hostname, advertised_host):
+        if candidate is None:
+            continue
         try:
-            names.append(x509.IPAddress(ip_address(advertised_host)))
+            ip = ip_address(candidate)
         except ValueError:
-            if hostname.casefold() != advertised_host.casefold():
-                names.append(x509.DNSName(advertised_host))
+            dns = _san_dns_name(candidate)
+            if dns is not None and dns.casefold() not in seen_dns:
+                seen_dns.add(dns.casefold())
+                names.append(x509.DNSName(dns))
+        else:
+            key = str(ip)
+            if key not in seen_ips:
+                seen_ips.add(key)
+                names.append(x509.IPAddress(ip))
     return x509.SubjectAlternativeName(names)
 
 

@@ -232,3 +232,44 @@ async def test_new_certificates_include_the_public_ip_without_rotating_old_pins(
         instance_id, application_uri=APPLICATION_URI, hostname="container"
     )
     assert first.fingerprint_sha256 == kept.fingerprint_sha256
+
+
+async def test_non_ascii_hostname_is_idna_encoded_in_san(
+    tmp_path: Path,
+) -> None:
+    """非 ASCII 主机名经 IDNA 编码写入 SAN，不抛 ValueError。"""
+    store = PkiStore(
+        tmp_path, valid_days=30, advertised_host="opc.example.test"
+    )
+    material = await store.ensure(
+        uuid4(), application_uri=APPLICATION_URI, hostname="运维主机.local"
+    )
+    certificate = x509.load_der_x509_certificate(
+        material.certificate_path.read_bytes()
+    )
+    san = certificate.extensions.get_extension_for_class(
+        x509.SubjectAlternativeName
+    ).value
+    dns_names = san.get_values_for_type(x509.DNSName)
+    assert "运维主机.local".encode("idna").decode("ascii") in dns_names
+    assert "opc.example.test" in dns_names
+
+
+async def test_blank_hostname_still_issues_certificate_with_uri_san(
+    tmp_path: Path,
+) -> None:
+    """空白主机名跳过无效 DNSName，保留 URI SAN 正常签发。"""
+    store = _store(tmp_path)
+    material = await store.ensure(
+        uuid4(), application_uri=APPLICATION_URI, hostname="   "
+    )
+    certificate = x509.load_der_x509_certificate(
+        material.certificate_path.read_bytes()
+    )
+    san = certificate.extensions.get_extension_for_class(
+        x509.SubjectAlternativeName
+    ).value
+    assert san.get_values_for_type(x509.UniformResourceIdentifier) == [
+        APPLICATION_URI
+    ]
+    assert san.get_values_for_type(x509.DNSName) == []

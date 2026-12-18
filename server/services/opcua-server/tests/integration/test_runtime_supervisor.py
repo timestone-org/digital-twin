@@ -8,6 +8,7 @@ from pathlib import Path
 from uuid import uuid4
 
 import pytest
+from asyncua import Server
 
 from opcua_server.apps.instance.errors import (
     InstanceLimitReached,
@@ -23,6 +24,7 @@ from opcua_server.apps.instance.runtime.instance import (
 from opcua_server.apps.instance.runtime.pki import PkiStore
 from opcua_server.apps.instance.runtime.ports import PortAllocator
 from opcua_server.apps.instance.runtime.supervisor import InstanceSupervisor
+from opcua_server.apps.instance.runtime.valuewatch import ValueWatcher
 
 OPEN_PROFILE = SecurityProfile(
     allow_anonymous=True, allow_insecure_transport=True
@@ -255,3 +257,39 @@ async def test_restart_rebuilds_the_server_with_the_new_spec(
     second = await supervisor.restart(spec)
     assert second is not first
     assert supervisor.find(spec.instance_id) is second
+
+
+async def test_cancelled_start_releases_port_and_allows_reuse(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """启动被 CancelledError 打断时归还端口并关闭底层监听，端口立即可复用。"""
+    supervisor = InstanceSupervisor(
+        ports=PortAllocator(_free_ports(2)),
+        pki=PkiStore(tmp_path, valid_days=30),
+        max_instances=2,
+        on_value_change=lambda _change: None,
+    )
+    cancelled_once = False
+    original_watch = ValueWatcher.watch
+
+    async def _cancel_first(
+        self: ValueWatcher, server: Server, handles: dict[str, object]
+    ) -> None:
+        nonlocal cancelled_once
+        if not cancelled_once:
+            cancelled_once = True
+            raise asyncio.CancelledError
+        await original_watch(self, server, handles)
+
+    monkeypatch.setattr(ValueWatcher, "watch", _cancel_first)
+    port = supervisor_port(supervisor, 0)
+    spec = _spec(port, "cancelled")
+    try:
+        with pytest.raises(asyncio.CancelledError):
+            await supervisor.start(spec)
+        assert supervisor.ports.assigned(spec.instance_id) is None
+        assert supervisor.find(spec.instance_id) is None
+        reused = await supervisor.start(_spec(port, "reused"))
+        assert await reused.is_listening()
+    finally:
+        await supervisor.stop_all()
