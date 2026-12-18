@@ -14,6 +14,11 @@ from platform_server.apps.modeling.operators.anomaly import (
     TASK_ANOMALY,
 )
 from platform_server.apps.modeling.operators.anomaly_stats import MAX_VALUE
+from platform_server.apps.modeling.operators.frame import (
+    DTYPE_BOOLEAN,
+    DTYPE_NUMBER,
+    DTYPE_STRING,
+)
 from platform_server.apps.modeling.schemas import OpenModelPredictIn
 from platform_server.apps.modeling.schemas.detection import (
     AnomalyDecisionOut,
@@ -86,24 +91,42 @@ def _validate_rows(payload: OpenModelDetectIn, resolved: ResolvedCall) -> None:
         as_dict(item)
         for item in as_list(resolved.version.signature_json.get("inputs"))
     ]
-    keys = {str(column["key"]) for column in inputs}
-    if not keys:
+    dtypes = {
+        str(column["key"]): str(column.get("dtype") or DTYPE_NUMBER)
+        for column in inputs
+    }
+    if not dtypes:
         raise DeploymentUnservable("异常检测模型缺少输入签名，请重新发布")
     for seat, row in enumerate(payload.rows):
-        if set(row) - keys - {TIMESTAMP_KEY}:
+        if set(row) - set(dtypes) - {TIMESTAMP_KEY}:
             raise PredictRequestInvalid(
                 f"第 {seat + 1} 行包含模型签名之外的字段"
             )
-        for key in keys:
-            value = row.get(key)
-            if isinstance(value, bool) or not isinstance(value, (int, float)):
-                raise PredictRequestInvalid(
-                    f"第 {seat + 1} 行的「{key}」必须提供数值，不能缺失或为空"
-                )
-            if abs(value) > MAX_VALUE or not math.isfinite(value):
-                raise PredictRequestInvalid(
-                    f"第 {seat + 1} 行的「{key}」不是受支持的有限数值"
-                )
+        for key, dtype in dtypes.items():
+            _validate_cell(seat, key, dtype, row.get(key))
+
+
+def _validate_cell(seat: int, key: str, dtype: str, value: object) -> None:
+    if dtype == DTYPE_STRING:
+        if not isinstance(value, str):
+            raise PredictRequestInvalid(
+                f"第 {seat + 1} 行的「{key}」必须提供文本，不能缺失或为空"
+            )
+        return
+    if dtype == DTYPE_BOOLEAN:
+        if not isinstance(value, bool):
+            raise PredictRequestInvalid(
+                f"第 {seat + 1} 行的「{key}」必须提供布尔值，不能缺失或为空"
+            )
+        return
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise PredictRequestInvalid(
+            f"第 {seat + 1} 行的「{key}」必须提供数值，不能缺失或为空"
+        )
+    if abs(value) > MAX_VALUE or not math.isfinite(value):
+        raise PredictRequestInvalid(
+            f"第 {seat + 1} 行的「{key}」不是受支持的有限数值"
+        )
 
 
 def _decision(row: int, score: float | None) -> AnomalyDecisionOut:

@@ -11,7 +11,7 @@ from functools import partial
 from statistics import mean
 from typing import TYPE_CHECKING
 
-from pydantic import BaseModel
+from pydantic import BaseModel, StrictBool, StrictFloat, StrictInt
 
 from lib.objectstore import ObjectStore
 from platform_server.apps.modeling.crud import (
@@ -46,6 +46,7 @@ from platform_server.apps.modeling.services.run_executor import (
 )
 from platform_server.apps.modeling.services.serving import (
     PredictionRow,
+    PredictionValue,
     compile_model,
 )
 from platform_server.apps.modeling.services.sessions import Sessions
@@ -62,12 +63,15 @@ _MAX_COLUMNS = 64
 _MIN_ROWS = 5
 
 
+type HoldoutCell = StrictBool | StrictFloat | StrictInt | str | None
+
+
 class Holdout(BaseModel):
     """有界原始测试行，完成发布判定后清除。"""
 
     columns: list[str]
     target: str
-    rows: list[tuple[int, list[float | None]]]
+    rows: list[tuple[int, list[HoldoutCell]]]
 
 
 def source_frame(outcome: RunOutcome) -> Frame | None:
@@ -187,7 +191,7 @@ def _extract_holdout(raw: Frame, test: Frame, target: str) -> Holdout | None:
         reverse=True,
         key=lambda pair: pair[0],
     )[:_MAX_ROWS]
-    rows: list[tuple[int, list[float | None]]] = []
+    rows: list[tuple[int, list[HoldoutCell]]] = []
     seen: set[int] = set()
     for timestamp, values in chosen:
         index = bisect_left(raw.index, timestamp)
@@ -199,15 +203,23 @@ def _extract_holdout(raw: Frame, test: Frame, target: str) -> Holdout | None:
         ):
             return None
         seen.add(timestamp)
-        found = [_number(value) for value in raw.rows[index]]
-        if found[raw_pos] is not None and found[raw_pos] == _number(
-            values[test_pos]
-        ):
+        found = [_holdout_cell(value) for value in raw.rows[index]]
+        raw_target = _number(raw.rows[index][raw_pos])
+        if raw_target is not None and raw_target == _number(values[test_pos]):
             rows.append((timestamp, found))
     return Holdout(columns=list(raw.keys), target=target, rows=rows)
 
 
-def _number(value: CellValue) -> float | None:
+def _holdout_cell(value: CellValue) -> HoldoutCell:
+    """保留文本与布尔原始值，数值列只保留有限浮点数。Args: value。"""
+    if value is None or isinstance(value, (bool, str)):
+        return value
+    return float(value) if math.isfinite(value) else None
+
+
+def _number(value: object) -> float | None:
+    if isinstance(value, bool):
+        return None
     return (
         float(value)
         if isinstance(value, (int, float)) and math.isfinite(value)
@@ -396,13 +408,20 @@ def _prepare_evaluation(
     rows: list[PredictionRow] = []
     actual: list[float] = []
     for timestamp, values in holdout.rows:
-        answer = values[target]
+        answer = _number(values[target])
         if answer is not None:
-            rows.append(
-                ([values[position] for position in positions], _at(timestamp))
-            )
+            args: list[PredictionValue] = [
+                _prediction_value(values[position]) for position in positions
+            ]
+            rows.append((args, _at(timestamp)))
             actual.append(answer)
     return _Evaluation(old, new, rows, actual, task)
+
+
+def _prediction_value(value: HoldoutCell) -> PredictionValue:
+    if isinstance(value, int) and not isinstance(value, bool):
+        return float(value)
+    return value
 
 
 def _keys(version: _FrozenVersion) -> list[str]:
@@ -448,9 +467,12 @@ def _score(
         if identity and payload is not None
         else None
     )
-    return compile_model(version.serving, estimator=estimator).predict_many(
-        rows
-    )
+    try:
+        return compile_model(version.serving, estimator=estimator).predict_many(
+            rows
+        )
+    except OperatorError as error:
+        raise ValidationUnavailable(f"共同验证推理失败：{error}") from error
 
 
 def prediction_error(

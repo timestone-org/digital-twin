@@ -13240,6 +13240,9 @@
         "additionalProperties": {
           "anyOf": [
             {
+              "type": "boolean"
+            },
+            {
               "$ref": "#/components/schemas/FiniteSensor"
             },
             {
@@ -22263,7 +22266,7 @@
       },
       "OpenModelDetectIn": {
         "additionalProperties": false,
-        "description": "实时数据按行输入，布尔值不作为数值接受。",
+        "description": "实时数据按行输入，各列按签名声明类型严格校验（数值列不接受布尔）。",
         "properties": {
           "rows": {
             "items": {
@@ -22493,6 +22496,9 @@
             "items": {
               "additionalProperties": {
                 "anyOf": [
+                  {
+                    "type": "boolean"
+                  },
                   {
                     "type": "number"
                   },

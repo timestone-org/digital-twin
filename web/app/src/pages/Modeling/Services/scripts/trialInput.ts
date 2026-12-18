@@ -71,15 +71,16 @@ function readRows(raw: unknown, maxRows: number): InputRow[] {
 function readRow(raw: unknown): InputRow {
   const row = record(raw)
   if (!row) throw new Error('rows 中的每一行都必须是对象')
-  const entries: [string, number | string | null][] = []
+  const entries: [string, boolean | number | string | null][] = []
   for (const [key, value] of Object.entries(row)) {
     if (
       value === null ||
+      typeof value === 'boolean' ||
       typeof value === 'string' ||
       (typeof value === 'number' && Number.isFinite(value))
     )
       entries.push([key, value])
-    else throw new Error(`字段 ${key} 只接受数字、文本或 null`)
+    else throw new Error(`字段 ${key} 只接受数字、文本、布尔值或 null`)
   }
   return Object.fromEntries(entries)
 }
