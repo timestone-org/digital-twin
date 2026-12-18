@@ -15,6 +15,8 @@ import ImportNodesDialog from '@/pages/Collect/components/ImportNodesDialog.vue'
 import ImportPointsDialog from '@/pages/Collect/components/ImportPointsDialog.vue'
 import HttpPointMappingDialog from '@/pages/Collect/components/HttpPointMappingDialog.vue'
 import HttpSourceFields from '@/pages/Collect/components/HttpSourceFields.vue'
+import S7DbBatchDialog from '@/pages/Collect/components/S7DbBatchDialog.vue'
+import S7SourceFields from '@/pages/Collect/components/S7SourceFields.vue'
 import NodeTable from '@/pages/Collect/components/NodeTable.vue'
 import PointFormDialog from '@/pages/Collect/components/PointFormDialog.vue'
 import PointValueCell from '@/pages/Collect/components/PointValueCell.vue'
@@ -79,6 +81,23 @@ describe('弹窗的对外面', () => {
       'imported',
       'update:modelValue',
     ])
+  })
+
+  it('西门子 S7 DB 块批量建点只收来源身份，创建后通知点位表刷新', () => {
+    expect(propNames(S7DbBatchDialog).sort()).toEqual([
+      'modelValue',
+      'sourceId',
+    ])
+    expect(emitNames(S7DbBatchDialog).sort()).toEqual([
+      'imported',
+      'update:modelValue',
+    ])
+  })
+
+  it('西门子 S7 连接参数面板只经 modelValue 同步 options_json，不收凭据', () => {
+    expect(propNames(S7SourceFields)).toContain('modelValue')
+    expect(propNames(S7SourceFields)).not.toContain('credential')
+    expect(emitNames(S7SourceFields)).toEqual(['update:modelValue'])
   })
 
   it('HTTP 认证秘密使用独立字段；清凭据走「无认证」，不另设开关', () => {

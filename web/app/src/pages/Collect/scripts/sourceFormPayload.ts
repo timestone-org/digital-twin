@@ -25,6 +25,7 @@ import {
   validateHttpOptions,
 } from './httpSourceOptions'
 import { validateModbusOptions } from './modbusOptions'
+import { validateS7Endpoint, validateS7Options } from './s7Options'
 
 /** 编码只能用字母数字与 . _ -，且以字母或数字开头。它是数据源的身份。 */
 const CODE_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/
@@ -72,7 +73,9 @@ export function validateSourceForm(
     validateHttpForm(values, isEdit) ??
     (values.protocol === 'modbus_tcp'
       ? validateModbusOptions(values.extraOptions)
-      : null) ??
+      : values.protocol === 's7'
+        ? validateS7Options(values.extraOptions)
+        : null) ??
     validatePollInterval(values)
   )
 }
@@ -118,8 +121,15 @@ function validatePollInterval(values: SourceFormValues): string | null {
   if (!Number.isFinite(values.pollIntervalMs)) return '请填写轮询周期'
   if (values.pollIntervalMs < COLLECT_MIN_INTERVAL_MS)
     return `轮询周期不能小于 ${COLLECT_MIN_INTERVAL_MS} 毫秒`
-  if (values.protocol !== 'opcua' && values.pollIntervalMs < 1000)
-    return `${values.protocol === 'http' ? 'HTTP' : 'Modbus TCP'} 的轮询周期不能小于 1000 毫秒`
+  if (values.protocol !== 'opcua' && values.pollIntervalMs < 1000) {
+    const label =
+      values.protocol === 'http'
+        ? 'HTTP'
+        : values.protocol === 's7'
+          ? '西门子 S7'
+          : 'Modbus TCP'
+    return `${label} 的轮询周期不能小于 1000 毫秒`
+  }
   return null
 }
 
@@ -145,6 +155,7 @@ function shared(values: SourceFormValues) {
     endpoint: values.endpoint.trim(),
     username:
       isSecureOpcua(values) ||
+      values.protocol === 's7' ||
       (values.protocol === 'http' &&
         !['basic', 'digest', 'oauth2_client_credentials'].includes(
           values.extraOptions['auth_type'] ?? 'none',
@@ -152,7 +163,10 @@ function shared(values: SourceFormValues) {
         ? null
         : trimmed(values.username),
     options_json: options,
-    read_mode: values.protocol === 'http' ? 'poll' : values.readMode,
+    read_mode:
+      values.protocol === 'http' || values.protocol === 's7'
+        ? 'poll'
+        : values.readMode,
     poll_interval_ms: values.pollIntervalMs,
     is_enabled: values.isEnabled,
   }
@@ -174,6 +188,7 @@ export function toCreateInput(
     username: base.username ?? undefined,
     credential:
       isSecureOpcua(values) ||
+      values.protocol === 's7' ||
       values.credential === '' ||
       (values.protocol === 'http' &&
         (values.extraOptions['auth_type'] ?? 'none') === 'none')
@@ -191,6 +206,7 @@ export function toUpdateInput(
 ): CollectSourceUpdateInput {
   if (
     isSecureOpcua(values) ||
+    values.protocol === 's7' ||
     (values.protocol === 'http' &&
       (values.extraOptions['auth_type'] ?? 'none') === 'none')
   )
@@ -205,6 +221,7 @@ function validateEndpoint(
   value: string,
   protocol: CollectProtocol,
 ): string | null {
+  if (protocol === 's7') return validateS7Endpoint(value)
   try {
     const endpoint = new URL(value.trim())
     if (protocol === 'http') return validateHttpEndpoint(endpoint)

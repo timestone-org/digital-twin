@@ -10,7 +10,7 @@
  */
 
 /** 已实现的采集协议。第二个驱动进来时后端与这里同时加一项。 */
-export const COLLECT_PROTOCOLS = ['http', 'modbus_tcp', 'opcua'] as const
+export const COLLECT_PROTOCOLS = ['http', 'modbus_tcp', 'opcua', 's7'] as const
 export type CollectProtocol = (typeof COLLECT_PROTOCOLS)[number]
 
 /** 保留先行 reader 公开面；完整版本的创建协议已覆盖整个读取集合。 */

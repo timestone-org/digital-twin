@@ -48,11 +48,13 @@ import {
 } from '../scripts/sourceFormPayload'
 import { defaultHttpOptions } from '../scripts/httpSourceOptions'
 import { MODBUS_OPTION_KEYS } from '../scripts/modbusOptions'
+import { defaultS7Options } from '../scripts/s7Options'
 import {
   certificateDiscoveryTarget,
   useOpcuaCertificateDiscovery,
 } from '../scripts/useOpcuaCertificateDiscovery'
 import HttpSourceFields from './HttpSourceFields.vue'
+import S7SourceFields from './S7SourceFields.vue'
 import { useClientCertificateRequirement } from '../scripts/useClientCertificate'
 import ClientCertificateRequirement from './ClientCertificateRequirement.vue'
 import OptionsEditor from './OptionsEditor.vue'
@@ -82,6 +84,7 @@ const NAME_PLACEHOLDERS: Record<CollectProtocol, string> = {
   opcua: '如：1号生产线 PLC',
   modbus_tcp: '如：2号线 Modbus 网关',
   http: '如：能源平台接口',
+  s7: '如：1号装配线 S7-1500',
 }
 
 const isEdit = computed(() => props.source !== null)
@@ -187,8 +190,13 @@ function reset(target: CollectSource | null): void {
     readMode.value = protocol.value === 'opcua' ? 'subscribe' : 'poll'
     pollIntervalMs.value = 1000
     username.value = ''
-    isEnabled.value = protocol.value !== 'modbus_tcp'
-    extraOptions.value = protocol.value === 'http' ? defaultHttpOptions() : {}
+    isEnabled.value = protocol.value !== 'modbus_tcp' && protocol.value !== 's7'
+    extraOptions.value =
+      protocol.value === 'http'
+        ? defaultHttpOptions()
+        : protocol.value === 's7'
+          ? defaultS7Options()
+          : {}
     return
   }
   const split = splitOptions(target.options_json)
@@ -319,7 +327,9 @@ function submit(): void {
                 ? 'opc.tcp://host:4840'
                 : protocol === 'http'
                   ? 'https://api.example.com/metrics'
-                  : 'modbus.tcp://host:502'
+                  : protocol === 's7'
+                    ? 's7://192.168.10.20:102'
+                    : 'modbus.tcp://host:502'
             "
           />
         </DtField>
@@ -446,7 +456,7 @@ function submit(): void {
       />
 
       <DtField
-        v-if="protocol !== 'http'"
+        v-if="protocol !== 'http' && protocol !== 's7'"
         label="其它连接参数"
         :hint="
           protocol === 'opcua'
@@ -456,6 +466,8 @@ function submit(): void {
       >
         <OptionsEditor v-model="extraOptions" />
       </DtField>
+
+      <S7SourceFields v-if="protocol === 's7'" v-model="extraOptions" />
 
       <HttpSourceFields
         v-if="protocol === 'http'"

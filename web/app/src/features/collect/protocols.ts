@@ -14,6 +14,7 @@ const PROTOCOL_LABELS: Record<CollectReadableProtocol, string> = {
   http: 'HTTP / HTTPS',
   modbus_tcp: 'Modbus TCP',
   opcua: 'OPC UA',
+  s7: '西门子 S7',
 }
 
 export const COLLECT_PROTOCOL_PAGES: Record<
@@ -33,6 +34,13 @@ export const COLLECT_PROTOCOL_PAGES: Record<
     subtitle: '管理 PLC 连接与寄存器点位，通过只读轮询采集数据',
     selectionHint:
       '从左侧选择 Modbus TCP 数据源，查看连接状态并配置只读寄存器点位。',
+  },
+  s7: {
+    path: '/collect/s7',
+    title: '西门子 S7 采集',
+    subtitle: '管理西门子 PLC 连接与 DB 块及存储区点位，通过只读轮询采集数据',
+    selectionHint:
+      '从左侧选择西门子 S7 数据源，查看连接状态并配置只读 DB 块或存储区点位。',
   },
   http: {
     path: '/collect/http',

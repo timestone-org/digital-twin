@@ -355,10 +355,17 @@ function csvOf(rows: readonly (readonly string[])[]): string {
 /** 批量导入用的模板：一行表头 + 两行样例。 */
 export function templateCsv(protocol?: CollectProtocol): string {
   const rows = SAMPLE_ROWS.map((row, index) => {
-    if (protocol !== 'modbus_tcp') return row
-    const fields = [...row]
-    fields[3] = index === 0 ? 'holding:0:float32' : 'coil:0:bool'
-    return fields
+    if (protocol === 'modbus_tcp') {
+      const fields = [...row]
+      fields[3] = index === 0 ? 'holding:0:float32' : 'coil:0:bool'
+      return fields
+    }
+    if (protocol === 's7') {
+      const fields = [...row]
+      fields[3] = index === 0 ? 'DB10:0:float32' : 'DB10:4.0:bool'
+      return fields
+    }
+    return row
   })
   return csvOf([CSV_COLUMNS.map((column) => column.label), ...rows])
 }

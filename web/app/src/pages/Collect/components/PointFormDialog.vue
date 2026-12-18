@@ -37,6 +37,8 @@ import { useFormDirty } from '@/composables/useFormDirty'
 import { validateHttpPointer } from '../scripts/httpPointMapping'
 import { pointCodeProblem } from '../scripts/pointCode'
 import { checkModbusAddress } from '../scripts/modbusAddress'
+import { checkS7Address } from '../scripts/s7Address'
+import S7AddressBuilder from './S7AddressBuilder.vue'
 
 const props = defineProps<{
   modelValue: boolean
@@ -178,13 +180,20 @@ watch(
 const modbus = computed(() =>
   props.protocol === 'modbus_tcp' ? checkModbusAddress(address.value) : null,
 )
-const effectiveType = computed(() => modbus.value?.dataType ?? dataType.value)
+const s7 = computed(() =>
+  props.protocol === 's7' ? checkS7Address(address.value) : null,
+)
+const derivedType = computed(
+  () => modbus.value?.dataType ?? s7.value?.dataType ?? null,
+)
+const isTypeLocked = computed(() => modbus.value !== null || s7.value !== null)
+const effectiveType = computed(() => derivedType.value ?? dataType.value)
 /**
  * DtSelect 只认 `string`；越界取值落回 float 而不是断言过去——
  * 断言会让一个后端不认识的类型一路发出去，换回一个说不清字段的 422。
  */
 const dataTypeValue = computed<string>({
-  get: () => (modbus.value ? (modbus.value.dataType ?? '') : dataType.value),
+  get: () => (isTypeLocked.value ? (derivedType.value ?? '') : dataType.value),
   set: (next) => {
     dataType.value = COLLECT_DATA_TYPES.find((type) => type === next) ?? 'float'
   },
@@ -198,7 +207,7 @@ const isNumeric = computed(
 const addressProblem = computed(() =>
   props.protocol === 'http'
     ? validateHttpPointer(address.value.trim())
-    : (modbus.value?.error ?? null),
+    : (modbus.value?.error ?? s7.value?.error ?? null),
 )
 
 function validate(): string | null {
@@ -263,7 +272,10 @@ function close(open: boolean): void {
 function submit(): void {
   if (props.busy === true) return
   const problem = validate()
-  error.value = problem === modbus.value?.error ? null : problem
+  error.value =
+    problem === modbus.value?.error || problem === s7.value?.error
+      ? null
+      : problem
   const numbers = numberFields()
   if (problem !== null || typeof numbers === 'string') return
   const shared = {
@@ -327,7 +339,14 @@ function submit(): void {
         />
       </DtField>
 
+      <S7AddressBuilder
+        v-if="protocol === 's7'"
+        v-model="address"
+        class="dt-form-grid__wide"
+      />
+
       <DtField
+        v-else
         label="寻址串"
         help="采集协议用于定位数据的地址。修改地址后，系统仍按原点位编码关联历史数据。"
         :error="address.trim() && modbus?.error ? modbus.error : undefined"
@@ -357,12 +376,12 @@ function submit(): void {
       <div class="dt-form-grid dt-form-grid__wide">
         <DtField
           label="数据类型"
-          :hint="modbus ? '由寻址串中的解码类型决定。' : undefined"
+          :hint="isTypeLocked ? '由寻址串中的解码类型决定。' : undefined"
         >
           <DtSelect
             v-model="dataTypeValue"
             :options="DATA_TYPES"
-            :disabled="!!modbus"
+            :disabled="isTypeLocked"
           />
         </DtField>
         <DtField label="单位">
