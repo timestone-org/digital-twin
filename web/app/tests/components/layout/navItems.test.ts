@@ -55,13 +55,14 @@ describe('导航清单', () => {
       '/modeling/services',
     ])
   })
-  it('数据采集按协议提供三个独立菜单入口', () => {
+  it('数据采集按协议提供四个独立菜单入口', () => {
     const collection = NAV_ITEMS.find((item) => item.key === 'collect')
     expect(
       collection?.children?.map(({ label, to }) => ({ label, to })),
     ).toEqual([
       { label: 'OPC UA 采集', to: '/collect/opcua' },
       { label: 'Modbus TCP 采集', to: '/collect/modbus-tcp' },
+      { label: '西门子 S7 采集', to: '/collect/s7' },
       { label: 'HTTP / HTTPS 采集', to: '/collect/http' },
     ])
   })
@@ -69,6 +70,7 @@ describe('导航清单', () => {
   it.each([
     ['/collect/opcua', 'OPC UA 采集'],
     ['/collect/modbus-tcp', 'Modbus TCP 采集'],
+    ['/collect/s7', '西门子 S7 采集'],
     ['/collect/http', 'HTTP / HTTPS 采集'],
   ])('%s 有独立标题且沿用采集查看权限', (path, title) => {
     const route = router.getRoutes().find((entry) => entry.path === path)
