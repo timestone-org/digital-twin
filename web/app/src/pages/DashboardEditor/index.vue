@@ -215,12 +215,14 @@ onUnmounted(file.dispose)
         :zoom="zoom"
         :fit-scale="fitScale"
         :snap="snap"
+        :is-canvas-selected="editor.selectedIds.value.length === 0"
         @undo="editor.undo"
         @redo="editor.redo"
         @reload="reloadFromToolbar"
         @save="ops.save"
         @update:zoom="zoom = $event"
         @set-snap="chrome.setSnap"
+        @select-canvas="editor.select(null)"
         @tidy="arrange.tidyTopLevel"
         @help="extras.helpOpen.value = true"
         @preview="extras.previewOpen.value = true"
@@ -263,6 +265,7 @@ onUnmounted(file.dispose)
             :nodes="editing.nodes.value"
             :selected-ids="editor.selectedIds.value"
             :get-manifest="getManifest"
+            :design="design"
             @add="ops.addModule"
             @select="surface.onSelect"
             @toggle-editor-visible="editing.toggle"
@@ -332,6 +335,7 @@ onUnmounted(file.dispose)
             @set-card="chrome.setCard"
             @set-theme="meta.setTheme"
             @set-theme-json="meta.setThemeJson"
+            @select="editor.select"
           />
         </template>
       </DtResizableLayout>

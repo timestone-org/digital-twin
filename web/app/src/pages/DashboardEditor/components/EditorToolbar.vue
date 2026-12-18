@@ -30,6 +30,8 @@ const props = defineProps<{
   /** 适应窗口的实际倍率，「适应」那一档要显示它才知道被压到了多少。 */
   fitScale: number
   snap: SnapConfig
+  /** 当前是否处于画布（页面）选中态，用于高亮画布配置按钮。 */
+  isCanvasSelected?: boolean | undefined
 }>()
 
 const emit = defineEmits<{
@@ -39,6 +41,7 @@ const emit = defineEmits<{
   reload: []
   'update:zoom': [zoom: CanvasZoom]
   'set-snap': [patch: Partial<SnapConfig>]
+  'select-canvas': []
   tidy: []
   help: []
   preview: []
@@ -167,6 +170,15 @@ function pickStep(value: string): void {
         :options="zoomOptions"
         :display="{ searchable: false }"
         @update:model-value="pickZoom"
+      />
+      <DtIconButton
+        size="sm"
+        :pressed="Boolean(isCanvasSelected)"
+        icon="layout-template"
+        label="画布配置"
+        tooltip="画布配置 (Esc)"
+        data-test="select-canvas"
+        @click="emit('select-canvas')"
       />
       <DtIconButton
         size="sm"

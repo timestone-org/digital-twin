@@ -12,6 +12,7 @@ import type {
   InteractionRule,
 } from '@dt/contracts'
 import type { GetModuleManifest } from '@dt/runtime'
+import { DtIcon } from '@dt/ui'
 import { computed } from 'vue'
 
 import type { AlignKind } from '@/features/dashboard/canvasAlign'
@@ -22,6 +23,7 @@ import type {
 import type { ConfigPath } from '@/features/dashboard/configPath'
 import type { NodeGeometry } from '@/features/dashboard/editorDoc'
 import type { SizeMatchMode } from '../scripts/editorArrange'
+import { selectionPathOf } from '../scripts/selectionBreadcrumb'
 import type { OrderKind } from '../scripts/useEditorInspector'
 import type { EditorMetaDraft } from '../scripts/useEditorMeta'
 import ChromePanel from './ChromePanel.vue'
@@ -68,6 +70,8 @@ const emit = defineEmits<{
   'set-theme-json': [theme: Record<string, unknown>]
   'select-type': [ids: readonly string[]]
   'size-batch': [mode: SizeMatchMode]
+  /** 从路径导航切回画布（null）或选中上级容器节点。 */
+  select: [nodeId: string | null]
 }>()
 
 const count = computed(() => props.selectedIds.length)
@@ -77,6 +81,25 @@ const selectedNodes = computed(() => {
   const wanted = new Set(props.selectedIds)
   return props.nodes.filter((node) => wanted.has(node.id))
 })
+
+const selectionPath = computed(() =>
+  count.value === 1
+    ? selectionPathOf(props.nodes, props.selected, props.getManifest)
+    : [],
+)
+const ancestorCrumbs = computed(() => selectionPath.value.slice(0, -1))
+const currentCrumb = computed(
+  () => selectionPath.value[selectionPath.value.length - 1] ?? null,
+)
+const canvasSizeText = computed(() =>
+  props.draft === null
+    ? ''
+    : `${props.draft.designWidth} × ${props.draft.designHeight}`,
+)
+
+function selectTarget(nodeId: string | null): void {
+  emit('select', nodeId)
+}
 
 function onDistribute(axis: 'x' | 'y'): void {
   emit('distribute', axis)
@@ -121,9 +144,69 @@ function onPreset(preset: ConfigPreset): void {
 </script>
 
 <template>
-  <section>
+  <section class="flex h-full min-h-0 flex-col gap-2">
+    <nav
+      class="dt-rail__crumb"
+      aria-label="当前选中路径"
+      data-test="rail-context"
+    >
+      <template v-if="count === 0">
+        <span class="dt-rail__crumb-active" data-test="rail-current">
+          <DtIcon name="layout-template" :size="13" class="shrink-0" />
+          <span>画布</span>
+        </span>
+        <span v-if="canvasSizeText !== ''" class="dt-rail__crumb-size">
+          {{ canvasSizeText }}
+        </span>
+      </template>
+      <template v-else>
+        <button
+          type="button"
+          class="dt-rail__crumb-btn shrink-0"
+          title="选中画布并配置页面 (Esc)"
+          data-test="rail-select-canvas"
+          @click="selectTarget(null)"
+        >
+          <DtIcon name="layout-template" :size="13" class="shrink-0" />
+          <span>画布</span>
+        </button>
+        <template v-if="count === 1">
+          <template v-for="crumb in ancestorCrumbs" :key="crumb.id">
+            <DtIcon name="chevron-right" :size="12" class="dt-rail__sep" />
+            <button
+              type="button"
+              class="dt-rail__crumb-btn dt-rail__crumb-btn--node"
+              :title="`选中父容器：${crumb.label}`"
+              data-test="rail-select-ancestor"
+              @click="selectTarget(crumb.id)"
+            >
+              <span class="truncate">{{ crumb.label }}</span>
+            </button>
+          </template>
+          <DtIcon name="chevron-right" :size="12" class="dt-rail__sep" />
+          <span
+            class="dt-rail__crumb-current truncate"
+            :title="currentCrumb?.label ?? '节点'"
+            data-test="rail-current"
+          >
+            {{ currentCrumb?.label ?? '节点' }}
+          </span>
+        </template>
+        <template v-else>
+          <DtIcon name="chevron-right" :size="12" class="dt-rail__sep" />
+          <span
+            class="dt-rail__crumb-current truncate"
+            data-test="rail-current"
+          >
+            已选 {{ count }} 个节点
+          </span>
+        </template>
+      </template>
+    </nav>
+
     <MultiSelectPanel
       v-if="count > 1"
+      class="min-h-0 flex-1"
       :selected-nodes="selectedNodes"
       :primary="selected"
       :get-manifest="getManifest"
@@ -140,6 +223,7 @@ function onPreset(preset: ConfigPreset): void {
     />
     <InspectorPane
       v-else-if="count === 1"
+      class="min-h-0 flex-1"
       :selected="selected"
       :nodes="nodes"
       :get-manifest="getManifest"
@@ -160,6 +244,7 @@ function onPreset(preset: ConfigPreset): void {
     />
     <ChromePanel
       v-else
+      class="min-h-0 flex-1"
       :draft="draft"
       :snap="snap"
       :grid="grid"
@@ -175,3 +260,77 @@ function onPreset(preset: ConfigPreset): void {
     />
   </section>
 </template>
+
+<style scoped lang="scss">
+.dt-rail__crumb {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  min-height: 26px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border-subtle);
+  font-size: var(--font-size-caption);
+  overflow: hidden;
+}
+
+.dt-rail__crumb-active {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 6px;
+  border-radius: var(--radius-sm);
+  background: rgba(var(--accent-primary-rgb), 0.12);
+  color: var(--accent-on-surface);
+  font-weight: 600;
+}
+
+.dt-rail__crumb-size {
+  margin-left: auto;
+  color: var(--text-disabled);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.dt-rail__crumb-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 2px 6px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: var(--surface-raised);
+  color: var(--text-secondary);
+  font: inherit;
+  cursor: pointer;
+  transition:
+    color 0.15s ease,
+    border-color 0.15s ease,
+    background-color 0.15s ease;
+
+  &:hover {
+    border-color: var(--border-hover);
+    color: var(--accent-on-surface);
+    background: rgba(var(--accent-primary-rgb), 0.1);
+  }
+
+  &--node {
+    max-width: 7rem;
+    background: transparent;
+  }
+}
+
+.dt-rail__sep {
+  flex: none;
+  color: var(--text-disabled);
+}
+
+.dt-rail__crumb-current {
+  min-width: 0;
+  flex: 1;
+  padding: 2px 4px;
+  color: var(--text-primary);
+  font-weight: 600;
+}
+</style>
