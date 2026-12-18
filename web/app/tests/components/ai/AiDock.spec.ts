@@ -117,7 +117,11 @@ describe('AiDock', () => {
     const header = wrapper.get('header')
     const trigger = header.get('button[aria-label="打开 AI 助手"]')
     expect(trigger.classes()).toContain('is-topbar')
+    expect(trigger.classes()).not.toContain('has-caption')
     expect(trigger.attributes('aria-expanded')).toBe('false')
+    expect(trigger.attributes('title')).toContain('AI 助手')
+    expect(trigger.text()).toBe('')
+    expect(trigger.find('.ai-dock__title').exists()).toBe(false)
     expect(trigger.find('svg.ai-core').exists()).toBe(true)
 
     await trigger.trigger('click')
@@ -126,6 +130,7 @@ describe('AiDock', () => {
 
     const opened = header.get('button[aria-label="收起 AI 助手"]')
     expect(opened.attributes('aria-expanded')).toBe('true')
+    expect(opened.text()).toBe('')
     expect(wrapper.findComponent(AiAssistantPanel).exists()).toBe(true)
 
     await opened.trigger('click')
@@ -148,6 +153,7 @@ describe('AiDock', () => {
     ai.isOpen.value = false
     await wrapper.vm.$nextTick()
     expect(wrapper.get('.ai-dock__call').classes()).toContain('is-busy')
+    expect(wrapper.get('.ai-dock__call').classes()).toContain('has-caption')
     expect(wrapper.text()).toContain('确认模型…')
     wrapper.unmount()
   })
@@ -156,6 +162,8 @@ describe('AiDock', () => {
     const wrapper = mountDock(fakeAi())
     const call = wrapper.get('button[aria-label="打开 AI 助手"]')
     expect(call.classes()).toContain('is-standalone')
+    expect(call.classes()).not.toContain('has-caption')
+    expect(call.text()).toBe('')
     expect(wrapper.findComponent(AiCoreIcon).exists()).toBe(true)
     wrapper.unmount()
   })
@@ -185,6 +193,7 @@ describe('AiDock', () => {
       ai.chat[state].value = true
       const wrapper = mountDock(ai)
 
+      expect(wrapper.get('.ai-dock__call').classes()).toContain('has-caption')
       expect(wrapper.text()).toContain(caption)
       expect(wrapper.getComponent(AiCoreIcon).props('mood')).toBe(mood)
       wrapper.unmount()
