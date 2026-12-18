@@ -104,6 +104,7 @@ def test_engine_is_assembled_with_the_configured_pool_and_timeouts() -> None:
             "login_timeout": 2,
             "timeout": 7,
             "charset": "CP936",
+            "use_datetime2": True,
         },
     }
 
@@ -128,6 +129,21 @@ def test_sub_second_timeouts_round_up_to_a_whole_second() -> None:
     assert recorder.received["connect_args"] == {
         "login_timeout": 1,
         "timeout": 1,
+        "charset": "UTF-8",
+        "use_datetime2": True,
+    }
+
+
+def test_non_pymssql_dsn_omits_pymssql_specific_datetime2_flag() -> None:
+    """BUG-085: 仅 pymssql 驱动启用 use_datetime2，不向其他方言传未知参数。"""
+    recorder = SqliteFactory()
+    ReadOnlySqlSource(
+        dsn="postgresql+psycopg://user:pass@host.internal:5432/main",
+        factory=recorder,
+    )
+    assert recorder.received["connect_args"] == {
+        "login_timeout": 5,
+        "timeout": 15,
         "charset": "UTF-8",
     }
 
