@@ -188,11 +188,22 @@ const stitched = computed(() => twin2dValues(scene.value, rows.value))
 
 const bindingRows = computed(() => twin2dBindingRows(scene.value))
 
+/**
+ * 节点状态行原值 → 节点渲染状态。
+ * ⚠ 本槽是专用的节点状态绑定，现场 OPC UA 运行信号常以布尔 `true`/`false` 下发；
+ * 布尔在这里直接落 `online`/`offline`，不改动公共 `toDeviceStatus` 对非状态通用槽的守卫。
+ * @param raw 节点状态行的原值
+ */
+function resolveNodeStatus(raw: unknown): Twin2dStatus | null {
+  if (typeof raw === 'boolean') return raw ? 'online' : 'offline'
+  return STATUS_OVERLAY[toDeviceStatus(raw)]
+}
+
 const statusOverride = computed<Readonly<Record<string, Twin2dStatus | null>>>(
   () => {
     const out: Record<string, Twin2dStatus | null> = {}
     for (const [nodeId, raw] of Object.entries(stitched.value.status)) {
-      out[nodeId] = STATUS_OVERLAY[toDeviceStatus(raw)]
+      out[nodeId] = resolveNodeStatus(raw)
     }
     return out
   },

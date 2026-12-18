@@ -531,6 +531,15 @@ describe('实时状态归一后覆盖静态状态', () => {
     ).toBe('online')
   })
 
+  it('布尔运行信号在节点状态槽里归一为在线或离线', () => {
+    expect(
+      withStatus(true, 'offline').get('.t2-node').attributes('data-status'),
+    ).toBe('online')
+    expect(
+      withStatus(false, 'online').get('.t2-node').attributes('data-status'),
+    ).toBe('offline')
+  })
+
   it('现场发的词也认，告警那一组落到待机档', () => {
     expect(
       withStatus('Warning', 'online').get('.t2-node').attributes('data-status'),
