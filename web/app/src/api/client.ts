@@ -163,6 +163,7 @@ function isEnvelope(body: unknown): body is ApiEnvelope<unknown> {
 const GATEWAY_STATUS_TEXT: Readonly<Record<number, string>> = {
   401: '登录状态已失效，请重新登录',
   403: '没有权限执行该操作',
+  413: '请求体超出大小上限，请缩小后重试',
   429: '请求过于频繁，请稍后再试',
   503: '服务暂不可用或请求过于频繁，请稍后再试',
 }
