@@ -53,6 +53,26 @@ export function grabHandlersOf(
   }
 }
 
+/**
+ * 指针是否点在视口原生滚动条轨道上：拖滚动条不该误触框选或清空选中。
+ * @param viewport 画布视口元素
+ * @param event 指针事件
+ */
+function isViewportScrollbar(
+  viewport: HTMLElement | null,
+  event: PointerEvent,
+): boolean {
+  if (viewport === null || event.target !== viewport) return false
+  const rect = viewport.getBoundingClientRect()
+  const hitVertical =
+    viewport.clientWidth > 0 &&
+    event.clientX >= rect.left + viewport.clientWidth
+  const hitHorizontal =
+    viewport.clientHeight > 0 &&
+    event.clientY >= rect.top + viewport.clientHeight
+  return hitVertical || hitHorizontal
+}
+
 /** 空白与视口的两种起手：框选，以及空格/中键平移（捕获阶段拦下）。 */
 export function surfaceHandlersOf(
   ctx: WiringCtx,
@@ -61,6 +81,7 @@ export function surfaceHandlersOf(
   return {
     onBackgroundDown: (event) => {
       if (event.button !== 0 || ctx.viewport.isPanMode.value) return
+      if (isViewportScrollbar(ctx.viewport.viewportRef.value, event)) return
       marquee.start(event)
     },
     onViewportDown: (event) => {
@@ -72,11 +93,15 @@ export function surfaceHandlersOf(
   }
 }
 
-/** 空白处右键的粘贴落点：命中层与该层局部坐标；换算不出来给 null。 */
+/** 空白处右键的粘贴落点：落在舞台外（外围留白或画板标签）返回 null，走常规偏移粘贴。 */
 function pasteAtOf(ctx: WiringCtx, event: MouseEvent): PastePoint | null {
   const target = ctx.dropTargetAt(event, NO_EXCLUSION)
   const point = ctx.viewport.pointerDesign(event)
   if (target === null || point === null) return null
+  const { width, height } = ctx.props.design
+  if (point.x < 0 || point.y < 0 || point.x > width || point.y > height) {
+    return null
+  }
   return {
     parentId: target.parentId,
     x: point.x - target.originX,

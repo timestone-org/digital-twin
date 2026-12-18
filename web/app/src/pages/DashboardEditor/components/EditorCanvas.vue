@@ -7,6 +7,7 @@
 import type { CardChrome, DashboardNodePayload } from '@dt/contracts'
 import type { DesignSize, GetModuleManifest } from '@dt/runtime'
 import { DtIcon } from '@dt/ui'
+import { computed } from 'vue'
 
 import type {
   EditorGridConfig,
@@ -61,6 +62,12 @@ const {
 
 useDashboardTheme(stageRef)
 
+const isCanvasSelected = computed(() => props.selectedIds.length === 0)
+
+function selectCanvas(): void {
+  emit('select', null, false)
+}
+
 // stageRef 给保存后截图用：舞台元素是设计坐标系的根
 defineExpose({ centerOn, fitScale, stageRef })
 </script>
@@ -72,11 +79,36 @@ defineExpose({ centerOn, fitScale, stageRef })
     :class="{ 'dt-canvas--pan': isPanMode, 'dt-canvas--fit': zoom === null }"
     @wheel="onWheel"
     @pointerdown.capture="onViewportDown"
+    @pointerdown.self="onBackgroundDown"
+    @contextmenu.self.prevent="onMenu($event, null)"
   >
     <div class="dt-canvas__wrap" :style="wrapStyle">
+      <!-- 画板标签挂在缩放变换与舞台之外：文字不随倍率缩放、不进截图，满画布时仍一键选中画布 -->
+      <button
+        type="button"
+        class="dt-canvas__artboard"
+        :class="{ 'dt-canvas__artboard--selected': isCanvasSelected }"
+        :aria-pressed="isCanvasSelected"
+        :title="
+          isCanvasSelected
+            ? '当前已选中画布，可在右侧配置页面与外观'
+            : '点击选中画布并配置页面 (Esc)'
+        "
+        data-test="canvas-select-header"
+        @pointerdown.stop
+        @click="selectCanvas"
+        @contextmenu.prevent.stop="onMenu($event, null)"
+      >
+        <DtIcon name="layout-template" :size="12" class="shrink-0" />
+        <span>画布</span>
+        <span class="dt-canvas__artboard-size">
+          {{ design.width }} × {{ design.height }}
+        </span>
+      </button>
       <div
         ref="stageRef"
         class="dt-canvas__stage dt-dashboard-stage text-text-primary"
+        :class="{ 'dt-canvas__stage--selected': isCanvasSelected }"
         :style="stageStyle"
         @dragover="palette.onDragOver"
         @dragleave="palette.onDragLeave"
@@ -131,11 +163,13 @@ defineExpose({ centerOn, fitScale, stageRef })
   display: flex;
   width: 100%;
   height: 100%;
+  // 四周保留工作区底板（顶侧略宽容纳画板标签），画布铺满模块时外围仍可点击/框选/右键
+  padding: 36px 20px 20px;
   overflow: auto;
   background: var(--surface-sunken);
 }
 
-// 适应窗口档舞台恰好铺满视口，开滚动只会因为亚像素多出两条滚动条
+// 适应窗口档舞台恰好铺满内容区，开滚动只会因为亚像素多出两条滚动条
 .dt-canvas--fit {
   overflow: hidden;
 }
@@ -151,6 +185,53 @@ defineExpose({ centerOn, fitScale, stageRef })
   margin: auto;
 }
 
+.dt-canvas__artboard {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 0;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--surface-panel);
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--font-size-caption);
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    color 0.15s ease,
+    border-color 0.15s ease,
+    background-color 0.15s ease;
+
+  &:hover {
+    border-color: var(--border-hover);
+    color: var(--text-primary);
+    background: var(--surface-raised);
+  }
+
+  &--selected {
+    border-color: var(--accent-primary);
+    background: rgba(var(--accent-primary-rgb), 0.12);
+    color: var(--accent-on-surface);
+  }
+}
+
+.dt-canvas__artboard-size {
+  color: var(--text-disabled);
+  font-variant-numeric: tabular-nums;
+
+  .dt-canvas__artboard--selected & {
+    color: var(--accent-on-surface);
+    opacity: 0.85;
+  }
+}
+
 .dt-canvas__stage {
   position: absolute;
   top: 0;
@@ -158,6 +239,10 @@ defineExpose({ centerOn, fitScale, stageRef })
   transform-origin: top left;
   background-color: var(--surface-base);
   box-shadow: 0 0 0 1px var(--border-default);
+
+  &--selected {
+    box-shadow: 0 0 0 1.5px var(--accent-primary);
+  }
 }
 
 .dt-canvas__drop {

@@ -317,6 +317,25 @@ export function centerViewport(
   )
 }
 
+/**
+ * 扣除工作区外围留白后的视口内容尺寸，与 ResizeObserver 的 contentRect 口径一致。
+ * @param element 画布视口元素
+ */
+export function viewportContentSize(element: HTMLElement): DesignSize {
+  const style =
+    typeof window === 'undefined' ? null : window.getComputedStyle(element)
+  const px = (value: string | undefined): number => {
+    const parsed = Number.parseFloat(value ?? '')
+    return Number.isFinite(parsed) ? parsed : 0
+  }
+  const padX = px(style?.paddingLeft) + px(style?.paddingRight)
+  const padY = px(style?.paddingTop) + px(style?.paddingBottom)
+  return {
+    width: Math.max(0, element.clientWidth - padX),
+    height: Math.max(0, element.clientHeight - padY),
+  }
+}
+
 /** 挂上视口尺寸观察与空格键态。 */
 export function mountViewport(runtime: ViewportRuntime): void {
   const keys = new AbortController()
@@ -334,10 +353,7 @@ export function mountViewport(runtime: ViewportRuntime): void {
   })
   observer.observe(element)
   runtime.observer = observer
-  runtime.size.value = {
-    width: element.clientWidth,
-    height: element.clientHeight,
-  }
+  runtime.size.value = viewportContentSize(element)
 }
 
 /** 卸载时把观察器与两副 window 监听一起收掉。 */

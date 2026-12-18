@@ -8,7 +8,10 @@ import { describe, expect, it } from 'vitest'
 import { defineComponent, h, nextTick, ref } from 'vue'
 
 import type { CanvasZoom } from '@/features/dashboard/canvasZoom'
-import type { CanvasViewportView } from '@/pages/DashboardEditor/scripts/canvasViewport'
+import {
+  viewportContentSize,
+  type CanvasViewportView,
+} from '@/pages/DashboardEditor/scripts/canvasViewport'
 import { useCanvasViewport } from '@/pages/DashboardEditor/scripts/useCanvasViewport'
 
 const DESIGN = { width: 1000, height: 500 }
@@ -179,5 +182,34 @@ describe('平移', () => {
     key('keydown', 'Space')
 
     expect(view.isPanMode.value).toBe(false)
+  })
+})
+
+describe('视口内容区换算', () => {
+  it('扣除工作区外围 padding 得到真实内容尺寸，不出现负数', () => {
+    const element = document.createElement('div')
+    element.style.padding = '36px 20px 20px'
+    document.body.append(element)
+    Object.defineProperty(element, 'clientWidth', {
+      value: 1000,
+      configurable: true,
+    })
+    Object.defineProperty(element, 'clientHeight', {
+      value: 600,
+      configurable: true,
+    })
+
+    expect(viewportContentSize(element)).toEqual({ width: 960, height: 544 })
+
+    Object.defineProperty(element, 'clientWidth', {
+      value: 10,
+      configurable: true,
+    })
+    Object.defineProperty(element, 'clientHeight', {
+      value: 10,
+      configurable: true,
+    })
+    expect(viewportContentSize(element)).toEqual({ width: 0, height: 0 })
+    element.remove()
   })
 })

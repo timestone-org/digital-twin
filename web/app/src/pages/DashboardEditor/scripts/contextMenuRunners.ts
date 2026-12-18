@@ -85,6 +85,9 @@ export const RUNNERS: Record<ContextMenuAction, Runner> = {
   customize: (deps, target) => {
     if (target.nodeId !== null) deps.openSubEditor(target.nodeId)
   },
+  'select-canvas': (deps) => {
+    deps.editor.select(null)
+  },
 }
 
 /**
