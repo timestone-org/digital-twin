@@ -108,10 +108,10 @@ def _edge(
     )
 
 
-async def test_multi_model_pipeline_is_unservable_without_wrong_metrics() -> (
+async def test_multi_model_publish_binds_metrics_only_to_published_model() -> (
     None
 ):
-    """多模型流水线不得静默发布首个模型并冻结另一模型的评估指标。"""
+    """多模型图按首个模型发布，且冻结指标严格限定在该模型自身下游评估节点。"""
     frame = Frame(
         columns=(
             FrameColumn(key="x", name="x", dtype=DTYPE_NUMBER),
@@ -150,10 +150,37 @@ async def test_multi_model_pipeline_is_unservable_without_wrong_metrics() -> (
     records = _records_of(outcome)
 
     verdict = inspect_run(graph, records)
-    assert not verdict.is_servable
-    assert "多个建模算子" in verdict.reason
+    assert verdict.is_servable
+    assert verdict.algo == "linear_regression"
     assert model_artifact(graph, records) == {}
+    # m1 无下游评估节点时必须返回空，绝不能盗用 m2 下游 e2 的指标
     assert published_metrics_of(graph, records) == {}
+
+    # 即使 e2 在节点列表中排在 e1 之前，也必须只冻结 m1 下游 e1 的指标
+    both_eval = PipelineGraph(
+        nodes=[
+            *graph.nodes,
+            GraphNode(id="e1", operator="regression_metrics", config={}),
+        ],
+        edges=[
+            *graph.edges,
+            _edge("e7", "m1", "scored", "e1", "scored"),
+        ],
+    )
+    both_records = {
+        **records,
+        "e2": NodeRecord(
+            preview={"metrics": {"kind": "metrics", "metrics": {"r2": 0.99}}},
+            fitted=None,
+            io={},
+        ),
+        "e1": NodeRecord(
+            preview={"metrics": {"kind": "metrics", "metrics": {"r2": 0.12}}},
+            fitted=None,
+            io={},
+        ),
+    }
+    assert published_metrics_of(both_eval, both_records) == {"r2": 0.12}
 
 
 def test_single_model_metrics_ignores_unconnected_evaluator() -> None:
