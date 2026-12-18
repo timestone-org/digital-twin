@@ -14,16 +14,18 @@ from collector_server.apps.collect.drivers.opcua.driver import OpcuaDriver
 from collector_server.apps.collect.drivers.registry import (
     PROTOCOL_MODBUS_TCP,
     PROTOCOL_OPCUA,
+    PROTOCOL_S7,
     create_driver,
     supported_protocols,
 )
+from collector_server.apps.collect.drivers.s7.driver import S7Driver
 from collector_server.apps.collect.errors import UnknownProtocol
 
 CONNECTION = DriverConnection(endpoint="opc.tcp://127.0.0.1:4840/x")
 
 
 def test_supported_protocols_are_explicit() -> None:
-    assert supported_protocols() == ("http", "modbus_tcp", "opcua")
+    assert supported_protocols() == ("http", "modbus_tcp", "opcua", "s7")
 
 
 def test_opcua_protocol_builds_the_opcua_driver() -> None:
@@ -37,9 +39,16 @@ def test_modbus_tcp_protocol_builds_a_read_only_driver() -> None:
     )
 
 
+def test_s7_protocol_builds_a_read_only_driver() -> None:
+    connection = DriverConnection(endpoint="s7://127.0.0.1:102")
+    driver = create_driver(PROTOCOL_S7, connection)
+    assert isinstance(driver, S7Driver)
+    assert driver.capabilities.is_write_supported is False
+
+
 def test_unknown_protocol_is_refused() -> None:
     with pytest.raises(UnknownProtocol) as raised:
-        create_driver("s7", CONNECTION)
+        create_driver("bacnet", CONNECTION)
     assert raised.value.reason == "unknown_protocol"
 
 

@@ -1,0 +1,334 @@
+"""西门子 S7 只读驱动的单元测试：合包、解码、白名单、故障隔离与预算轮转。"""
+
+import asyncio
+import math
+import struct
+
+import pytest
+
+from collector_server.apps.collect.drivers.base import (
+    BrowseNotSupported,
+    DriverConnection,
+    DriverNotConnected,
+    PointSpec,
+    WriteNotSupported,
+)
+from collector_server.apps.collect.drivers.s7.address import (
+    S7AddressInvalid,
+    parse_point,
+)
+from collector_server.apps.collect.drivers.s7.batching import build_batches
+from collector_server.apps.collect.drivers.s7.client import (
+    S7AreaAccessRejected,
+    S7AuthRejected,
+    S7TransportFailure,
+    _tsap_to_rack_slot,
+)
+from collector_server.apps.collect.drivers.s7.driver import S7Driver
+from collector_server.apps.collect.drivers.s7.mapping import decode_value
+from collectwire.datatypes import DataType
+from collectwire.s7 import S7ConfigInvalid, S7ProtocolArea
+
+
+class _FakeS7Client:
+    def __init__(
+        self,
+        *,
+        memory: dict[tuple[S7ProtocolArea, int], bytes] | None = None,
+        pdu: int = 240,
+        fail_connect: Exception | None = None,
+        fail_areas: dict[tuple[S7ProtocolArea, int], Exception] | None = None,
+    ) -> None:
+        self.memory = memory or {}
+        self._pdu = pdu
+        self._fail_connect = fail_connect
+        self._fail_areas = fail_areas or {}
+        self.connected = False
+        self.reads: list[tuple[S7ProtocolArea, int, int, int]] = []
+        self.disconnect_calls = 0
+
+    async def connect(self) -> None:
+        if self._fail_connect is not None:
+            raise self._fail_connect
+        self.connected = True
+
+    async def disconnect(self) -> None:
+        self.disconnect_calls += 1
+        self.connected = False
+
+    def is_connected(self) -> bool:
+        return self.connected
+
+    def pdu_length(self) -> int:
+        return self._pdu
+
+    async def read_area(
+        self, area: S7ProtocolArea, db_number: int, start: int, size: int
+    ) -> bytes:
+        self.reads.append((area, db_number, start, size))
+        if (area, db_number) in self._fail_areas:
+            raise self._fail_areas[(area, db_number)]
+        buf = self.memory.get((area, db_number))
+        if buf is None or start + size > len(buf):
+            raise S7AreaAccessRejected("目标 DB 不存在或越界")
+        return buf[start : start + size]
+
+
+def _conn(
+    *,
+    endpoint: str = "s7://192.168.10.20:102",
+    options: dict[str, str] | None = None,
+    is_enabled: bool = True,
+    allowed: frozenset[str] | None = None,
+    username: str | None = None,
+    password: str | None = None,
+    limiter: asyncio.Semaphore | None = None,
+) -> DriverConnection:
+    return DriverConnection(
+        endpoint=endpoint,
+        options=options or {},
+        username=username,
+        password=password,
+        request_limiter=limiter,
+        is_network_access_enabled=is_enabled,
+        allowed_endpoints=(
+            allowed if allowed is not None else frozenset({"192.168.10.20:102"})
+        ),
+    )
+
+
+def test_parse_point_and_tsap_decomposition() -> None:
+    point = parse_point(PointSpec("temp", "DB10:0:float32", 1000, "float"))
+    assert point.db_number == 10
+    assert point.byte_size == 4
+    with pytest.raises(S7AddressInvalid):
+        parse_point(PointSpec("temp", "DB10:0:float32", 1000, "int"))
+    for tsap in (0x0100, 0x0200, 0x0201, 0x1002, 0x0325, 0xFFFF):
+        conn_type, rack, slot = _tsap_to_rack_slot(tsap)
+        assert ((conn_type << 8) | (rack << 5) | slot) == tsap
+
+
+def test_decode_all_supported_s7_types() -> None:
+    buf = bytearray(128)
+    buf[0] = 0b0010_0100
+    struct.pack_into(">bB", buf, 1, -5, 250)
+    struct.pack_into(">hH", buf, 4, -1234, 54321)
+    struct.pack_into(">iI", buf, 8, -90000, 123456)
+    struct.pack_into(">f", buf, 16, 23.5)
+    struct.pack_into(">d", buf, 20, 1024.25)
+    struct.pack_into(">i", buf, 28, 15000)
+    buf[32] = 16
+    buf[33] = 5
+    buf[34:39] = b"LINE1"
+    buf[52:60] = b"ABC\x00\x00\x00\x00\x00"
+
+    cases: list[tuple[str, DataType, int, object]] = [
+        ("DB1:0.2:bool", "bool", 0, True),
+        ("DB1:0.0:bool", "bool", 0, False),
+        ("DB1:1:int8", "int", 1, -5),
+        ("DB1:2:uint8", "int", 2, 250),
+        ("DB1:4:int16", "int", 4, -1234),
+        ("DB1:6:uint16", "int", 6, 54321),
+        ("DB1:8:int32", "int", 8, -90000),
+        ("DB1:12:uint32", "int", 12, 123456),
+        ("DB1:16:float32", "float", 16, 23.5),
+        ("DB1:20:float64", "float", 20, 1024.25),
+        ("DB1:28:time", "int", 28, 15000),
+        ("DB1:32:string[16]", "string", 32, "LINE1"),
+        ("DB1:52:char[8]", "string", 52, "ABC"),
+    ]
+    for address, dtype, start, expected in cases:
+        point = parse_point(PointSpec("p", address, 1000, dtype))
+        assert decode_value(point, buf, start) == expected
+
+
+def test_decode_rejects_malformed_values() -> None:
+    nan_buf = struct.pack(">f", math.nan)
+    with pytest.raises(ValueError, match="有限数"):
+        decode_value(
+            parse_point(PointSpec("f", "DB1:0:float32", 1000, "float")),
+            nan_buf,
+            0,
+        )
+    with pytest.raises(ValueError, match="长度不足"):
+        decode_value(
+            parse_point(PointSpec("f", "DB1:0:float32", 1000, "float")),
+            b"\x00\x01",
+            0,
+        )
+    bad_string_header = bytearray([10, 12]) + bytearray(10)
+    with pytest.raises(ValueError, match="越界"):
+        decode_value(
+            parse_point(PointSpec("s", "DB1:0:string[10]", 1000, "string")),
+            bad_string_header,
+            0,
+        )
+    bad_utf8 = bytearray([4, 2, 0xFF, 0xFE, 0, 0])
+    with pytest.raises(ValueError, match="UTF-8"):
+        decode_value(
+            parse_point(PointSpec("s", "DB1:0:string[4]", 1000, "string")),
+            bad_utf8,
+            0,
+        )
+    with pytest.raises(ValueError, match="UTF-8"):
+        decode_value(
+            parse_point(PointSpec("c", "DB1:0:char[2]", 1000, "string")),
+            b"\xff\xfe",
+            0,
+        )
+
+
+def test_batching_merges_contiguous_bits_and_respects_gap_and_pdu() -> None:
+    points = [
+        parse_point(PointSpec("b0", "DB10:0.0:bool", 1000, "bool")),
+        parse_point(PointSpec("b7", "DB10:0.7:bool", 1000, "bool")),
+        parse_point(PointSpec("i8", "DB10:1:uint8", 1000, "int")),
+        parse_point(PointSpec("far", "DB10:4:int16", 1000, "int")),
+        parse_point(PointSpec("v0", "V:0:int16", 1000, "int")),
+    ]
+    tight = build_batches(points, max_bytes=222, max_gap_bytes=0)
+    assert len(tight) == 3
+    # DB1(V区)、DB10[0..2]、DB10[4..6]
+    assert [(b.area, b.db_number, b.offset, b.size) for b in tight] == [
+        ("db", 1, 0, 2),
+        ("db", 10, 0, 2),
+        ("db", 10, 4, 2),
+    ]
+    relaxed = build_batches(points, max_bytes=222, max_gap_bytes=2)
+    assert len(relaxed) == 2
+    assert relaxed[1].offset == 0
+    assert relaxed[1].size == 6
+
+    with pytest.raises(S7AddressInvalid):
+        build_batches(
+            [parse_point(PointSpec("s", "DB10:0:string[20]", 1000, "string"))],
+            max_bytes=10,
+        )
+
+
+async def test_driver_access_controls_and_read_only_guards() -> None:
+    disabled = S7Driver(connection=_conn(is_enabled=False))
+    with pytest.raises(S7ConfigInvalid):
+        await disabled.connect()
+    assert disabled.classify_error(S7ConfigInvalid("x")) == "config"
+    assert disabled.classify_error(S7AuthRejected("x")) == "auth"
+    assert disabled.classify_error(S7TransportFailure("x")) == "transient"
+
+    not_allowed = S7Driver(connection=_conn(allowed=frozenset()))
+    with pytest.raises(S7ConfigInvalid):
+        await not_allowed.connect()
+
+    with_creds = S7Driver(connection=_conn(username="admin"))
+    with pytest.raises(S7ConfigInvalid):
+        await with_creds.connect()
+
+    with pytest.raises(WriteNotSupported):
+        await disabled.write("p", 1)
+    with pytest.raises(BrowseNotSupported):
+        await disabled.browse(None)
+    with pytest.raises(BrowseNotSupported):
+        await disabled.browse_page(None)
+    with pytest.raises(BrowseNotSupported):
+        await disabled.subscribe([], lambda *_: None)
+    assert await disabled.unsubscribe(["p"]) == 0
+    await disabled.release_browse("tok")
+
+
+async def test_driver_isolates_missing_db_and_rotates_batches() -> None:
+    db10 = bytearray(16)
+    struct.pack_into(">f", db10, 0, 42.25)
+    struct.pack_into(">f", db10, 4, math.nan)
+    db20 = struct.pack(">h", 99)
+    fake = _FakeS7Client(
+        memory={("db", 10): bytes(db10), ("db", 20): db20},
+        fail_areas={("db", 99): S7AreaAccessRejected("DB99 不存在")},
+    )
+    driver = S7Driver(
+        connection=_conn(
+            options={"max_requests_per_cycle": "2"},
+            limiter=asyncio.Semaphore(2),
+        ),
+        client=fake,
+    )
+    loaded = driver.load_points(
+        [
+            PointSpec("ok_f", "DB10:0:float32", 1000, "float"),
+            PointSpec("nan_f", "DB10:4:float32", 1000, "float"),
+            PointSpec("db20_v", "DB20:0:int16", 1000, "int"),
+            PointSpec("missing_db", "DB99:0:int16", 1000, "int"),
+            PointSpec("bad_addr", "DB0:0:int16", 1000, "int"),
+        ]
+    )
+    assert loaded == 4
+    await driver.connect()
+    await driver.healthcheck()
+
+    # 3 个批次 > 单轮预算 2：第 1 轮读 DB10 与 DB20，DB99 顺延返回 None
+    first = await driver.read_many(
+        ["ok_f", "nan_f", "db20_v", "missing_db", "bad_addr"]
+    )
+    assert first[0] is not None
+    assert first[0][0] == 42.25
+    assert first[0][2] == "good"
+    assert first[1] is not None
+    assert first[1][2] == "bad"
+    assert first[2] is not None
+    assert first[2][0] == 99
+    assert first[2][2] == "good"
+    assert first[3] is None
+    assert first[4] is not None
+    assert first[4][2] == "bad"
+
+    # 第 2 轮轮转到 DB99（被 PLC 拒绝）→ 仅标 bad，但不触发整机断连
+    second = await driver.read_many(["ok_f", "db20_v", "missing_db"])
+    assert second[2] is not None
+    assert second[2][2] == "bad"
+    await driver.healthcheck()
+
+    # 传输失败会记录给 healthcheck 触发重连
+    fake._fail_areas[("db", 20)] = S7TransportFailure("连接重置")
+    third = await driver.read_many(["db20_v"])
+    assert third[0] is not None
+    assert third[0][2] == "bad"
+    with pytest.raises(S7TransportFailure):
+        await driver.healthcheck()
+
+    # 丢主 revoke 后禁止再次 connect 与 read
+    driver.revoke()
+    with pytest.raises(DriverNotConnected):
+        await driver.connect()
+    await driver.disconnect()
+    assert fake.disconnect_calls == 1
+
+
+async def test_driver_connect_failure_and_unconnected_edges() -> None:
+    empty = S7Driver(connection=_conn(), client=_FakeS7Client())
+    assert empty.load_points([]) == 0
+    assert await empty.read_many([]) == []
+    with pytest.raises(DriverNotConnected):
+        await empty.healthcheck()
+
+    failing = _FakeS7Client(fail_connect=S7TransportFailure("连接拒绝"))
+    broken = S7Driver(
+        connection=_conn(limiter=asyncio.Semaphore(1)),
+        client=failing,
+    )
+    with pytest.raises(S7TransportFailure):
+        await broken.connect()
+    assert failing.disconnect_calls == 1
+    assert (
+        broken.load_points(
+            [PointSpec("big", "DB10:0:string[200]", 1000, "string")]
+        )
+        == 1
+    )
+    # 未连接直接读时记录传输/未连接错误并返回 bad 或抛出
+    broken._points = {
+        "p": parse_point(PointSpec("p", "DB10:0:int16", 1000, "int"))
+    }
+    with pytest.raises(DriverNotConnected):
+        await broken._bounded_read(
+            build_batches(
+                [broken._points["p"]], max_bytes=222, max_gap_bytes=0
+            )[0]
+        )

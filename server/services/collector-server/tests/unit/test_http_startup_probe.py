@@ -28,6 +28,7 @@ def _source(protocol: str) -> PlanSource:
         "http": "http://127.0.0.1:18080/data",
         "modbus_tcp": "modbus.tcp://127.0.0.1:502",
         "opcua": "opc.tcp://127.0.0.1:4840",
+        "s7": "s7://127.0.0.1:102",
     }[protocol]
     return PlanSource(
         source_id="0192f000-0000-7000-8000-000000000001",
@@ -49,7 +50,7 @@ def _container(
     )
 
 
-@pytest.mark.parametrize("protocol", ["http", "modbus_tcp"])
+@pytest.mark.parametrize("protocol", ["http", "modbus_tcp", "s7"])
 @pytest.mark.parametrize("is_enabled", [False, True])
 async def test_http_and_plc_startup_do_not_bypass_driver_network_policy(
     protocol: str,
@@ -83,7 +84,13 @@ async def test_startup_tcp_probe_is_only_used_for_the_existing_opcua_source(
     monkeypatch.setattr(asyncio, "open_connection", connect)
     await _probe_plant(
         _container(
-            settings, (_source("http"), _source("modbus_tcp"), _source("opcua"))
+            settings,
+            (
+                _source("http"),
+                _source("modbus_tcp"),
+                _source("opcua"),
+                _source("s7"),
+            ),
         )
     )
     assert calls == [("127.0.0.1", 4840)]

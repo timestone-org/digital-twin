@@ -25,7 +25,7 @@
 ## 2. 不变式
 
 1. **协议知识只在 `apps/collect/drivers/<协议>/` 里。** 缝在 `ValueSink` 上：值一旦离开驱动就是协议无关的四元组 `(point_code, value, ts_ms, quality)`。
-2. **`asyncua` / `pymodbus` 只允许出现在各自的 `drivers/opcua/` / `drivers/modbus_tcp/` 下。** 这是「协议知识不外泄」唯一可机器执行的表述，由 `tests/contract/test_driver_isolation.py` 守住。
+2. **`asyncua` / `pymodbus` / `snap7` 只允许出现在各自的 `drivers/opcua/` / `drivers/modbus_tcp/` / `drivers/s7/` 下。** 这是「协议知识不外泄」唯一可机器执行的表述，由 `tests/contract/test_driver_isolation.py` 守住。
    HTTP 认证、受限请求与响应解析只在 `drivers/http/`；共享静态配置形状在 `collectwire.http`，见 ADR-0057。
 3. **`ValueSink` 是纯同步、零 `await` 的回调。** 它跑在协议库的回调里，两万个点位的回调里有一个 `await` 就会压垮事件循环。也正因为零 await，缓冲的原子交换不需要锁。
 4. **`browse` 不支持时抛 `BrowseNotSupported`，绝不返回空列表**——空列表与「这台设备确实没有点位」分不开。
@@ -40,7 +40,7 @@
 
 ## 3. 驱动接口
 
-[驱动协议](src/collector_server/apps/collect/drivers/base.py)定义能力、连接、点位登记、订阅、轮询、写入和分页浏览。[注册表](src/collector_server/apps/collect/drivers/registry.py)装配 OPC UA、只读 Modbus TCP 和只读 HTTP JSON 驱动。
+[驱动协议](src/collector_server/apps/collect/drivers/base.py)定义能力、连接、点位登记、订阅、轮询、写入和分页浏览。[注册表](src/collector_server/apps/collect/drivers/registry.py)装配 OPC UA、只读 Modbus TCP、只读西门子 S7 和只读 HTTP JSON 驱动。
 
 运行时按能力选择订阅或轮询。轮询前用 `load_points` 登记点位，`read_many` 和 `write` 按编码寻址。浏览分页与游标释放见[采集设计](../../../docs/COLLECT_DESIGN.md#52-接口)。
 
@@ -95,7 +95,7 @@ HTTP 为只读 JSON 采集，支持常用认证与同响应多个 JSON Pointer �
 
 | 不做 | 原因 |
 |---|---|
-| Modbus TCP 之外的新 PLC 驱动 | 首个 PLC 直连协议限定为只读 Modbus TCP（ADR-0056） |
+| Modbus TCP / 西门子 S7 之外的新 PLC 驱动 | 已支持只读 Modbus TCP（ADR-0056）与只读西门子 S7（ADR-0071），其余品牌协议按阶段扩展 |
 | 业务 HTTP 面 | 配置面留在 platform，这里只有探针 |
 | 归档的 continuous aggregate | 先让原始表跑起来，聚合查询直接扫原始表（COLLECT_DESIGN §6） |
 | 按点位的保留期执行 | 压缩与保留期分开。点位配置影响台账回填下界，`platform-worker` 尚未按点位自动删除历史，详见[归档表](../../../docs/COLLECT_DESIGN.md#6-归档表) |
