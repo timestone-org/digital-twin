@@ -312,6 +312,42 @@ async def test_batch_write_replays_the_same_idempotency_key(
 
 
 @pytest.mark.usefixtures("clean_tables")
+async def test_batch_write_isolates_same_idempotency_key_across_instances(
+    client: httpx.AsyncClient, sign_headers: Headers, settings: Settings
+) -> None:
+    """同一幂等键用于另一个实例时必须正常写入，不返回前一个实例的结果。"""
+    first_id = await _instance(client, sign_headers, name="idem-inst-a")
+    second_id = await _instance(client, sign_headers, name="idem-inst-b")
+    node_a = await _node(client, sign_headers, first_id)
+    node_b = await _node(client, sign_headers, second_id)
+    await _start(client, sign_headers, first_id)
+    await _start(client, sign_headers, second_id)
+    headers = {**_service_headers(settings), "Idempotency-Key": "shared-tick"}
+
+    res_a = await client.post(
+        WRITE,
+        json={
+            "instance_id": first_id,
+            "items": [{"id": node_a["id"], "value": "A-val"}],
+        },
+        headers=headers,
+    )
+    res_b = await client.post(
+        WRITE,
+        json={
+            "instance_id": second_id,
+            "items": [{"id": node_b["id"], "value": "B-val"}],
+        },
+        headers=headers,
+    )
+    assert res_a.status_code == OK, res_a.text
+    assert res_b.status_code == OK, res_b.text
+    assert res_a.json()["data"]["instance_id"] == first_id
+    assert res_b.json()["data"]["instance_id"] == second_id
+    assert res_b.json()["data"]["items"][0]["value"] == "B-val"
+
+
+@pytest.mark.usefixtures("clean_tables")
 async def test_batch_rejects_an_empty_item_list(
     client: httpx.AsyncClient, settings: Settings
 ) -> None:

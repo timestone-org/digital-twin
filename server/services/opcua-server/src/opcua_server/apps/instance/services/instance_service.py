@@ -13,7 +13,7 @@ import uuid
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from lib.db import Database
+from lib.db import Database, commit_before_receipt
 from lib.logging import get_logger
 from lib.web import Page, PageParams
 from opcua_server.apps.instance.crud import instance_crud, node_crud
@@ -166,6 +166,7 @@ class InstanceService:
                 },
             )
             await session.refresh(row)
+            await commit_before_receipt(session)
         created = await self._present(row, 0)
         # ⚠ 登记在事务**之外**：它是一次跨服务调用，放事务里会让一次 hub
         # 抖动把数据库连接一起占住（database-standard.md 禁事务内做外部 IO）。

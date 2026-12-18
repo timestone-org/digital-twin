@@ -19,7 +19,7 @@ import uuid
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.attributes import flag_modified
 
-from lib.db import Database
+from lib.db import Database, commit_before_receipt
 from lib.errors import ValidationFailed
 from lib.logging import get_logger
 from lib.web import PageParams
@@ -181,6 +181,7 @@ class NodeService:
             await session.refresh(row)
             created, node_id = to_node_out(row), row.id
             definition = definition_of(row, parent)
+            await commit_before_receipt(session)
         await self._sync.activate(instance_id, node_id, definition)
         return NodeMutationOut(node=created, pending_fields=[])
 

@@ -123,8 +123,8 @@ def build_container(settings: Settings) -> Container:
             supervisor=supervisor,
             identities=identities,
         ),
-        idempotency=IdempotencyStore(
-            cache=cache, namespace=IDEMPOTENCY_NAMESPACE
+        idempotency=IdempotencyStore.for_database_writes(
+            cache, IDEMPOTENCY_NAMESPACE
         ),
         realtime=realtime,
         values=values,
