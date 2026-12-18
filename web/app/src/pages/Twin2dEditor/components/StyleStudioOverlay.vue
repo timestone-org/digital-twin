@@ -15,6 +15,7 @@ import type { CSSProperties } from 'vue'
 
 import type { Twin2dOrderMove } from '../scripts/nodeOps'
 import { TWIN_2D_PRIM_KIND_LABELS } from '../scripts/primTreeRows'
+import type { Twin2dPointSeq } from '../scripts/shapeText'
 import type { Twin2dGuideLine } from '../scripts/snapping'
 import {
   STUDIO_ANCHOR_SPOTS,
@@ -26,6 +27,11 @@ import type {
   Twin2dStudioResizeHandle,
   Twin2dStylePortHandle,
 } from '../scripts/styleStudioOps'
+import {
+  vecOverlaySvgPath,
+  vecPickedOverlayPoints,
+  vecPolyOverlayPoints,
+} from '../scripts/styleStudioVecPick'
 
 const RESIZE_HANDLES: readonly {
   key: Twin2dStudioResizeHandle
@@ -51,6 +57,8 @@ const props = defineProps<{
   selectedPort: string
   showOutline: boolean
   guides: readonly Twin2dGuideLine[]
+  pickedPoints?: Twin2dPointSeq | null
+  pickingTarget?: 'poly' | 'path' | null
 }>()
 
 const emit = defineEmits<{
@@ -61,6 +69,8 @@ const emit = defineEmits<{
   pickAnchor: [anchor: Twin2dAnchor9]
   portDown: [handle: Twin2dStylePortHandle, event: PointerEvent]
   nodeResizeDown: [handle: Twin2dStudioResizeHandle, event: PointerEvent]
+  vecVertexDown: [index: number, event: PointerEvent]
+  vecVertexRemove: [index: number]
 }>()
 
 const outlinePath = computed(() =>
@@ -85,6 +95,33 @@ const selectedAnchor = computed<Twin2dAnchor9 | null>(() => {
   const at = props.selectedPrimNode?.at
   return at?.kind === 'anchor' ? at.anchor : null
 })
+
+const picking = computed(() => (props.pickingTarget ?? null) !== null)
+
+const pickedDots = computed(() =>
+  picking.value
+    ? vecPickedOverlayPoints(
+        props.pickedPoints ?? null,
+        props.selectedPrimNode,
+        props.selectedRect,
+      )
+    : [],
+)
+
+const pickedPath = computed(() => {
+  const closed =
+    props.pickingTarget === 'poly' &&
+    props.selectedPrimNode?.kind === 'vec' &&
+    props.selectedPrimNode.shape.kind === 'poly' &&
+    props.selectedPrimNode.shape.closed
+  return vecOverlaySvgPath(pickedDots.value, closed)
+})
+
+const polyVertices = computed(() =>
+  picking.value
+    ? []
+    : vecPolyOverlayPoints(props.selectedPrimNode, props.selectedRect),
+)
 
 function rectBoxStyle(rect: Twin2dLocalRect): CSSProperties {
   return {
@@ -243,6 +280,38 @@ function rectBoxStyle(rect: Twin2dLocalRect): CSSProperties {
     :data-test="`studio-node-resize-${handle.key}`"
     @pointerdown="emit('nodeResizeDown', handle.key, $event)"
   />
+
+  <template v-if="pickedDots.length > 0">
+    <svg
+      v-if="pickedPath !== ''"
+      class="t2so-vec-svg"
+      :viewBox="`0 0 ${Math.max(1, nodeStyle.size.w)} ${Math.max(1, nodeStyle.size.h)}`"
+      aria-hidden="true"
+      data-test="studio-pick-preview"
+    >
+      <path class="t2so-vec-path" :d="pickedPath" />
+    </svg>
+    <span
+      v-for="(pt, idx) in pickedDots"
+      :key="`pick-${idx}`"
+      class="t2so-vec-dot t2so-vec-dot--pick"
+      :style="{ left: `${pt.x}px`, top: `${pt.y}px` }"
+      :data-test="`studio-pick-dot-${idx}`"
+    />
+  </template>
+
+  <template v-if="polyVertices.length > 0">
+    <span
+      v-for="(pt, idx) in polyVertices"
+      :key="`vtx-${idx}`"
+      class="t2so-vec-dot t2so-vec-dot--vertex"
+      :style="{ left: `${pt.x}px`, top: `${pt.y}px` }"
+      :title="`拖动顶点 #${idx + 1}${polyVertices.length > 2 ? '（右键删除）' : ''}`"
+      :data-test="`studio-vec-vertex-${idx}`"
+      @pointerdown="emit('vecVertexDown', idx, $event)"
+      @contextmenu.prevent.stop="emit('vecVertexRemove', idx)"
+    />
+  </template>
 
   <span class="t2so-size-pill" data-test="studio-size-pill">
     {{ nodeStyle.size.w }} × {{ nodeStyle.size.h }} px
@@ -537,5 +606,44 @@ function rectBoxStyle(rect: Twin2dLocalRect): CSSProperties {
   pointer-events: none;
   transform: translateX(-50%) scale(var(--t2ss-inv, 1));
   transform-origin: top center;
+}
+
+.t2so-vec-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+  z-index: 33;
+}
+
+.t2so-vec-path {
+  fill: none;
+  stroke: var(--accent-primary);
+  stroke-width: calc(1.5px * var(--t2ss-inv, 1));
+  stroke-dasharray: calc(3px * var(--t2ss-inv, 1))
+    calc(2px * var(--t2ss-inv, 1));
+}
+
+.t2so-vec-dot {
+  position: absolute;
+  width: calc(8px * var(--t2ss-inv, 1));
+  height: calc(8px * var(--t2ss-inv, 1));
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 34;
+}
+
+.t2so-vec-dot--pick {
+  border: calc(1.5px * var(--t2ss-inv, 1)) solid var(--text-on-emphasis);
+  background: var(--accent-primary);
+  pointer-events: none;
+}
+
+.t2so-vec-dot--vertex {
+  border: calc(1.5px * var(--t2ss-inv, 1)) solid var(--accent-primary);
+  background: var(--surface-base);
+  cursor: move;
 }
 </style>

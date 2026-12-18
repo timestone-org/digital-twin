@@ -134,8 +134,8 @@ const NO_CELLS: readonly Twin2dNumCell[] = Object.freeze([])
 /** 折线点框里的原文；文档里存的是它解析之后的样子。 */
 const pointsText = ref('')
 
-/** 焦点还在本控件里；在里面时不拿文档里的值去盖用户正敲着的那半截。 */
-const focused = ref(false)
+/** 焦点还在折线点框里；只在用户正手敲折线点时不拿文档值覆盖，避免影响几何切换与画布取点回显。 */
+const pointsFocused = ref(false)
 
 const isPx = computed(() => props.coord === 'px')
 
@@ -194,18 +194,21 @@ function seed(): void {
 watch(
   () => props.modelValue,
   () => {
-    if (!focused.value) seed()
+    if (!pointsFocused.value) seed()
   },
   { immediate: true },
 )
 
-function onFocusIn(): void {
-  focused.value = true
+function onPointsFocusIn(): void {
+  pointsFocused.value = true
+}
+
+function onPointsFocusOut(): void {
+  pointsFocused.value = false
+  seed()
 }
 
 function onFocusOut(): void {
-  focused.value = false
-  seed()
   emit('blur')
 }
 
@@ -372,7 +375,7 @@ watch(
 </script>
 
 <template>
-  <div class="flex flex-col gap-2" @focusin="onFocusIn" @focusout="onFocusOut">
+  <div class="flex flex-col gap-2" @focusout="onFocusOut">
     <DtSelect
       :model-value="modelValue.kind"
       :options="KIND_OPTIONS"
@@ -431,6 +434,8 @@ watch(
         :error="pointsError"
         data-test="geometry-points"
         @update:model-value="onPoints"
+        @focusin="onPointsFocusIn"
+        @focusout="onPointsFocusOut"
       />
       <DtCheckbox
         :model-value="polyShape.closed"

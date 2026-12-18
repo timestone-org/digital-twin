@@ -22,6 +22,7 @@ import { fieldsChanged } from '../scripts/inspectorFields'
 import type { Twin2dOrderMove } from '../scripts/nodeOps'
 import { findTwin2dPrim, updatePrim } from '../scripts/primOps'
 import { TWIN_2D_PRIM_KIND_LABELS } from '../scripts/primTreeRows'
+import type { Twin2dPointSeq } from '../scripts/shapeText'
 import {
   restoreBuiltinNodeStyle,
   twin2dNodeStyleOrigin,
@@ -73,6 +74,8 @@ const props = defineProps<{
   nodeStyle: Twin2dNodeStyle
   target: Twin2dStudioTarget
   recordingVariant?: Twin2dVariant | null
+  pickedPoints?: Twin2dPointSeq | null
+  canPickVec?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -88,6 +91,8 @@ const emit = defineEmits<{
   removeVariant: [variantId: string]
   moveVariant: [variantId: string, move: Twin2dOrderMove]
   exitRecording: []
+  startVecPick: [target: 'poly' | 'path']
+  endVecPick: []
 }>()
 
 const recording = computed<Twin2dVariant | null>(
@@ -405,7 +410,11 @@ function onVariant(next: Twin2dVariant): void {
         <PrimFields
           :model-value="inspectedPrim"
           :slots="nodeStyle.slots"
+          :picked="pickedPoints ?? null"
+          :can-pick="canPickVec === true"
           @update:model-value="onPrim"
+          @pick="emit('startVecPick', $event)"
+          @pick-end="emit('endVecPick')"
           @blur="emit('endMerge')"
         />
       </div>

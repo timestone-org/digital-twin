@@ -570,11 +570,19 @@ describe('进入可视化节点样式工作台', () => {
     expect(wrapper.emitted('update:open')?.at(-1)).toEqual([false])
   })
 
-  it('连线那一行没有节点样式编辑键', () => {
+  it('连线那一行没有节点样式编辑键，提供独立的连线缩略图与连线工作台入口', async () => {
     const wrapper = mountDrawer()
 
     expect(
       wrapper.find('[data-test="style-lib-edit-edgeStyles:wire"]').exists(),
     ).toBe(false)
+    expect(
+      wrapper.find('[data-test="style-lib-edge-thumb-wire"]').exists(),
+    ).toBe(true)
+
+    await click(wrapper, 'style-lib-edit-edge-wire')
+    expect(wrapper.emitted('openEdgeStudio')?.at(-1)).toEqual(['wire'])
+    expect(wrapper.emitted('focus')?.at(-1)).toEqual(['edgeStyles', 'wire'])
+    expect(wrapper.emitted('update:open')?.at(-1)).toEqual([false])
   })
 })

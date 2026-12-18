@@ -66,6 +66,8 @@ const emit = defineEmits<{
   pastePrim: []
   /** 从节点检查器一键进入样式工作台。 */
   editStyle: [styleId: string]
+  /** 从连线检查器一键进入连线样式工作台。 */
+  editEdgeStyle: [styleId: string]
 }>()
 
 /** 没选中、选中了样式、或选中的那条实体已经不在了，都落到这一段。 */
@@ -185,6 +187,7 @@ function onPickPrim(primId: string): void {
       @change="onChange"
       @merge="onMerge"
       @end-merge="onEndMerge"
+      @edit-edge-style="emit('editEdgeStyle', $event)"
     />
     <MarkInspector
       v-else-if="mark !== null"

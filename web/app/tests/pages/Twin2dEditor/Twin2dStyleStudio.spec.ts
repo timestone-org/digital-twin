@@ -597,4 +597,85 @@ describe('Twin2dStyleStudio 页内全宽样式工作台', () => {
       false,
     )
   })
+
+  it('矢量图元支持画布交互取点、撤销上一点与 Enter 结束，并支持工作台快捷单键与速查弹窗', async () => {
+    const vecConfig = normalizeTwin2dConfig({
+      styles: [
+        {
+          id: 'vec-st',
+          name: '矢量测试',
+          size: { w: 100, h: 100 },
+          prims: [
+            {
+              id: 'p-vec',
+              kind: 'vec',
+              coord: 'unit',
+              at: { kind: 'abs', left: 0, top: 0 },
+              size: { w: 100, h: 100 },
+              shape: {
+                kind: 'poly',
+                points: [
+                  [0, 1],
+                  [1, 1],
+                ],
+                closed: false,
+              },
+            },
+            { id: 'p-top', kind: 'box' },
+          ],
+          variants: [{ id: 'v1', when: { kind: 'status', in: ['alarm'] } }],
+        },
+      ],
+    })
+    const wrapper = mount(Twin2dStyleStudio, {
+      props: { config: vecConfig, styleId: 'vec-st', selectedPrim: 'p-vec' },
+      global: { stubs: { Teleport: true } },
+    })
+
+    // 点击「在画布上取点」进入取点模式并依次落点
+    await wrapper.get('[data-test="geometry-pick"]').trigger('click')
+    expect(wrapper.find('[data-test="studio-vec-pick-done"]').exists()).toBe(
+      true,
+    )
+    const canvasComp = wrapper.getComponent(StyleStudioCanvas)
+    canvasComp.vm.$emit('pickVecPoint', { x: 10, y: 20 }, true)
+    canvasComp.vm.$emit('pickVecPoint', { x: 80, y: 60 }, true)
+    await nextTick()
+    const afterPick = styleOf(lastMerge(wrapper), 'vec-st').prims[0]
+    expect(
+      afterPick?.kind === 'vec' &&
+        afterPick.shape.kind === 'poly' &&
+        afterPick.shape.points.length,
+    ).toBe(2)
+
+    await wrapper.get('[data-test="studio-vec-pick-undo"]').trigger('click')
+    window.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
+    )
+    await nextTick()
+    expect(wrapper.find('[data-test="studio-vec-pick-done"]').exists()).toBe(
+      false,
+    )
+
+    // 工作台专属单键快捷键：H 切换显隐、]、G、O、P、V、+、-、0、?
+    window.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'h', bubbles: true }),
+    )
+    await nextTick()
+    expect(styleOf(lastChange(wrapper), 'vec-st').prims[0]?.hidden).toBe(true)
+
+    window.dispatchEvent(
+      new KeyboardEvent('keydown', { key: ']', bubbles: true }),
+    )
+    await nextTick()
+    expect(styleOf(lastChange(wrapper), 'vec-st').prims[1]?.id).toBe('p-vec')
+
+    for (const key of ['+', '-', '0', 'g', 'o', 'p', 'v', '?']) {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }))
+    }
+    await nextTick()
+    expect(wrapper.find('[data-test="studio-shortcut-help"]').exists()).toBe(
+      true,
+    )
+  })
 })

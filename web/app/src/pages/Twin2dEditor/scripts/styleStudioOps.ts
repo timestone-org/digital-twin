@@ -50,7 +50,7 @@ export const TWIN_2D_STYLE_STUDIO_PANES: readonly ResizablePane[] = [
 export type Twin2dStudioResizeHandle = 'e' | 's' | 'se'
 
 /** 样式工作台画布工具模式。 */
-export type Twin2dStudioTool = 'select' | 'add-port'
+export type Twin2dStudioTool = 'select' | 'add-port' | 'pick-vec'
 
 /** 样式工作台右侧上下文检查器的聚焦目标。 */
 export type Twin2dStudioTarget =

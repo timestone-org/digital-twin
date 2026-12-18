@@ -48,6 +48,7 @@ const emit = defineEmits<{
   copyPrim: []
   pastePrim: []
   editStyle: [styleId: string]
+  editEdgeStyle: [styleId: string]
   writeBinding: [binding: BindingPayload]
   dropBinding: [fieldKey: string]
   addBinding: [fieldKey: string]
@@ -120,6 +121,7 @@ function onTab(value: string): void {
       @copy-prim="emit('copyPrim')"
       @paste-prim="emit('pastePrim')"
       @edit-style="emit('editStyle', $event)"
+      @edit-edge-style="emit('editEdgeStyle', $event)"
     />
 
     <Twin2dBindingPane

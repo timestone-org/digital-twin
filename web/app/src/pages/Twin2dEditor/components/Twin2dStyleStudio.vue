@@ -15,7 +15,7 @@ import type {
   Twin2dPrimKind,
   Twin2dVariant,
 } from '@dt/twin2d'
-import { DtButton, DtEmpty, DtResizableLayout, DtTag } from '@dt/ui'
+import { DtButton, DtEmpty, DtResizableLayout } from '@dt/ui'
 import { computed, ref, watch } from 'vue'
 
 import type { Twin2dOrderMove } from '../scripts/nodeOps'
@@ -27,8 +27,8 @@ import {
   updatePrim,
 } from '../scripts/primOps'
 import { twin2dPrimAddAt } from '../scripts/primTreeRows'
+import type { Twin2dPointSeq } from '../scripts/shapeText'
 import { useTwin2dShortcuts } from '../scripts/shortcuts'
-import { TWIN_2D_STYLE_ORIGIN_LABELS } from '../scripts/styleLibrary'
 import {
   addPort,
   addSlot,
@@ -52,9 +52,11 @@ import {
   studioPrimSeed,
 } from '../scripts/styleStudioOps'
 import type {
+  Twin2dLocalRect,
   Twin2dStudioTarget,
   Twin2dStudioTool,
 } from '../scripts/styleStudioOps'
+import { useStyleStudioHotkeys } from '../scripts/styleStudioShortcuts'
 import {
   STUDIO_VARIANT_PRESETS,
   diffPrimToPatch,
@@ -66,9 +68,12 @@ import {
   variantDisplayLabel,
   withVariantPrimPatch,
 } from '../scripts/styleStudioVariants'
+import { nodeLocalToVecPoint } from '../scripts/styleStudioVecPick'
 import StyleStudioCanvas from './StyleStudioCanvas.vue'
+import StyleStudioHeader from './StyleStudioHeader.vue'
 import StyleStudioInspector from './StyleStudioInspector.vue'
 import StyleStudioLeftRail from './StyleStudioLeftRail.vue'
+import StyleStudioShortcutHelp from './StyleStudioShortcutHelp.vue'
 import StyleStudioVariantBar from './StyleStudioVariantBar.vue'
 
 const NEW_VARIANT: Twin2dVariantSeed = {
@@ -94,13 +99,24 @@ const emit = defineEmits<{
   save: []
 }>()
 
+interface StudioCanvasHandle {
+  zoomIn: () => void
+  zoomOut: () => void
+  resetView: () => void
+  selectedPrimRect: () => Twin2dLocalRect | null
+}
+
 const leftRail = ref<InstanceType<typeof StyleStudioLeftRail> | null>(null)
+const studioCanvas = ref<StudioCanvasHandle | null>(null)
 const target = ref<Twin2dStudioTarget>({ kind: 'root' })
 const tool = ref<Twin2dStudioTool>('select')
 const showOutline = ref(true)
 const showGrid = ref(true)
 const checkerboard = ref(false)
+const showShortcuts = ref(false)
 const recordingVariantId = ref('')
+const pickedPoints = ref<Twin2dPointSeq | null>(null)
+const pickingTarget = ref<'poly' | 'path' | null>(null)
 
 const nodeStyle = computed<Twin2dNodeStyle | null>(() =>
   twin2dNodeStyleOf(props.config, props.styleId),
@@ -152,6 +168,7 @@ const selectedPort = computed(() =>
 watch(
   () => props.selectedPrim,
   (id) => {
+    endVecPick()
     if (id !== '') target.value = { kind: 'prim', id }
     else if (target.value.kind === 'prim') target.value = { kind: 'root' }
   },
@@ -162,6 +179,7 @@ watch(
 watch(
   () => props.styleId,
   () => {
+    endVecPick()
     target.value = { kind: 'root' }
     tool.value = 'select'
     recordingVariantId.value = ''
@@ -200,21 +218,25 @@ watch(nodeStyle, (style) => {
 })
 
 function pickTarget(next: Twin2dStudioTarget): void {
+  endVecPick()
   target.value = next
   emit('pickPrim', next.kind === 'prim' ? next.id : '')
 }
 
 function onPickPrim(primId: string): void {
+  endVecPick()
   emit('pickPrim', primId)
   target.value = primId === '' ? { kind: 'root' } : { kind: 'prim', id: primId }
 }
 
 function onPickPort(portId: string): void {
+  endVecPick()
   emit('pickPrim', '')
   target.value = { kind: 'port', id: portId }
 }
 
 function onSelectRoot(): void {
+  endVecPick()
   emit('pickPrim', '')
   target.value = { kind: 'root' }
 }
@@ -404,14 +426,79 @@ function onStudioRemove(): void {
   else if (target.value.kind === 'port') onRemovePort(target.value.id)
 }
 
+function startVecPick(kind: 'poly' | 'path'): void {
+  pickingTarget.value = kind
+  pickedPoints.value = []
+  tool.value = 'pick-vec'
+}
+
+function endVecPick(): void {
+  if (pickingTarget.value === null && pickedPoints.value === null) return
+  pickingTarget.value = null
+  pickedPoints.value = null
+  if (tool.value === 'pick-vec') tool.value = 'select'
+}
+
+function onPickVecPoint(local: Pt, snap: boolean): void {
+  const style = canvasNodeStyle.value
+  const current = pickedPoints.value
+  if (style === null || current === null || target.value.kind !== 'prim') return
+  const found = findTwin2dPrim(style.prims, target.value.id)
+  if (found === null || found.prim.kind !== 'vec') return
+  const rect = studioCanvas.value?.selectedPrimRect() ?? {
+    x: 0,
+    y: 0,
+    w: style.size.w,
+    h: style.size.h,
+  }
+  const pt = nodeLocalToVecPoint(local, found.prim.coord, rect, snap)
+  pickedPoints.value = [...current, pt]
+}
+
+function onUndoVecPoint(): void {
+  const current = pickedPoints.value
+  if (current !== null && current.length > 0) {
+    pickedPoints.value = current.slice(0, -1)
+  }
+}
+
+function toggleSelectedPrimHidden(): void {
+  const style = nodeStyle.value
+  if (style === null || target.value.kind !== 'prim') return
+  const found = findTwin2dPrim(style.prims, target.value.id)
+  if (found === null) return
+  const rec = recordingVariant.value
+  if (rec !== null) {
+    const cur = effectivePrimForVariant(found.prim, rec.patch[found.prim.id])
+    const toggled = { ...cur, hidden: !cur.hidden }
+    const nextVariant = withVariantPrimPatch(
+      rec,
+      found.prim.id,
+      diffPrimToPatch(found.prim, toggled),
+    )
+    emit('change', updateVariant(props.config, style, nextVariant))
+    return
+  }
+  emit(
+    'change',
+    updatePrim(props.config, style, {
+      ...found.prim,
+      hidden: !found.prim.hidden,
+    }),
+  )
+}
+
 function onStudioEscape(): void {
-  if (tool.value !== 'select') tool.value = 'select'
+  if (showShortcuts.value) showShortcuts.value = false
+  else if (tool.value === 'pick-vec') endVecPick()
+  else if (tool.value !== 'select') tool.value = 'select'
   else if (target.value.kind !== 'root') onSelectRoot()
   else if (recordingVariantId.value !== '') recordingVariantId.value = ''
 }
 
 useTwin2dShortcuts({
   grid: () => 1,
+  suspended: () => showShortcuts.value,
   handlers: {
     save: () => emit('save'),
     undo: () => emit('undo'),
@@ -436,6 +523,46 @@ useTwin2dShortcuts({
     nudge: onStudioNudge,
   },
 })
+
+useStyleStudioHotkeys({
+  suspended: () => showShortcuts.value,
+  onZoomIn: () => studioCanvas.value?.zoomIn(),
+  onZoomOut: () => studioCanvas.value?.zoomOut(),
+  onZoomReset: () => studioCanvas.value?.resetView(),
+  onLayerBackward: () => {
+    if (recordingVariant.value === null && target.value.kind === 'prim') {
+      onOrderPrim(target.value.id, 'backward')
+    }
+  },
+  onLayerForward: () => {
+    if (recordingVariant.value === null && target.value.kind === 'prim') {
+      onOrderPrim(target.value.id, 'forward')
+    }
+  },
+  onToggleHidden: toggleSelectedPrimHidden,
+  onToggleGrid: () => {
+    showGrid.value = !showGrid.value
+  },
+  onToggleOutline: () => {
+    showOutline.value = !showOutline.value
+  },
+  onToggleAddPort: () => {
+    if (tool.value === 'pick-vec') endVecPick()
+    tool.value = tool.value === 'add-port' ? 'select' : 'add-port'
+  },
+  onSelectTool: () => {
+    if (tool.value === 'pick-vec') endVecPick()
+    tool.value = 'select'
+  },
+  onFinishPick: () => {
+    if (tool.value !== 'pick-vec') return false
+    endVecPick()
+    return true
+  },
+  onToggleHelp: () => {
+    showShortcuts.value = !showShortcuts.value
+  },
+})
 </script>
 
 <template>
@@ -444,82 +571,20 @@ useTwin2dShortcuts({
     data-test="style-studio"
     :data-style-id="styleId"
   >
-    <header
-      class="flex shrink-0 flex-wrap items-center gap-2 rounded border border-border-subtle bg-surface-panel px-3 py-1.5"
-      data-test="style-studio-bar"
-    >
-      <DtButton
-        size="sm"
-        variant="outline"
-        intent="neutral"
-        icon="arrow-left"
-        data-test="style-studio-close"
-        @click="emit('close')"
-      >
-        返回 2D 画布
-      </DtButton>
-
-      <div v-if="nodeStyle !== null" class="flex min-w-0 items-center gap-2">
-        <span
-          class="truncate text-sm font-medium text-text-primary"
-          data-test="style-studio-name"
-        >
-          {{ nodeStyle.name || nodeStyle.id }}
-        </span>
-        <span class="text-2xs text-text-disabled">{{ nodeStyle.id }}</span>
-        <DtTag size="sm" :intent="origin === 'override' ? 'warning' : 'info'">
-          {{ TWIN_2D_STYLE_ORIGIN_LABELS[origin] || '样式' }}
-        </DtTag>
-        <span class="text-2xs text-text-disabled">
-          {{ usedBy }} 个节点引用
-        </span>
-        <DtButton
-          v-if="origin === 'override'"
-          size="xs"
-          variant="soft"
-          intent="neutral"
-          icon="refresh-cw"
-          data-test="style-studio-restore"
-          @click="onRestore"
-        >
-          恢复内置
-        </DtButton>
-      </div>
-
-      <div class="ml-auto flex items-center gap-1">
-        <DtButton
-          size="xs"
-          :variant="showOutline ? 'soft' : 'ghost'"
-          :intent="showOutline ? 'primary' : 'neutral'"
-          icon="guides"
-          data-test="studio-toggle-outline"
-          @click="showOutline = !showOutline"
-        >
-          轮廓与引脚
-        </DtButton>
-        <DtButton
-          size="xs"
-          :variant="showGrid ? 'soft' : 'ghost'"
-          :intent="showGrid ? 'primary' : 'neutral'"
-          icon="layout-grid"
-          data-test="studio-toggle-grid"
-          @click="showGrid = !showGrid"
-        >
-          网格
-        </DtButton>
-        <DtButton
-          size="xs"
-          :variant="checkerboard ? 'soft' : 'ghost'"
-          :intent="checkerboard ? 'primary' : 'neutral'"
-          icon="sun"
-          title="切换透明棋盘背景以便核对浅色/深色对比度"
-          data-test="studio-toggle-checker"
-          @click="checkerboard = !checkerboard"
-        >
-          棋盘底
-        </DtButton>
-      </div>
-    </header>
+    <StyleStudioHeader
+      :node-style="nodeStyle"
+      :origin="origin"
+      :used-by="usedBy"
+      :show-outline="showOutline"
+      :show-grid="showGrid"
+      :checkerboard="checkerboard"
+      @close="emit('close')"
+      @restore="onRestore"
+      @toggle-outline="showOutline = !showOutline"
+      @toggle-grid="showGrid = !showGrid"
+      @toggle-checker="checkerboard = !checkerboard"
+      @open-help="showShortcuts = true"
+    />
 
     <StyleStudioVariantBar
       v-if="nodeStyle !== null"
@@ -577,6 +642,7 @@ useTwin2dShortcuts({
 
       <template #canvas>
         <StyleStudioCanvas
+          ref="studioCanvas"
           :node-style="canvasNodeStyle"
           :selected-prim="selectedPrim"
           :selected-port="selectedPort"
@@ -586,6 +652,8 @@ useTwin2dShortcuts({
           :tool="tool"
           :recording-label="recordingLabel"
           :recording-preview="recordingPreview"
+          :picked-points="pickedPoints"
+          :picking-target="pickingTarget"
           @select-root="onSelectRoot"
           @pick-prim="onPickPrim"
           @pick-port="onPickPort"
@@ -593,6 +661,9 @@ useTwin2dShortcuts({
           @order-prim="onOrderPrim"
           @add-prim="onAddPrim"
           @set-tool="tool = $event"
+          @pick-vec-point="onPickVecPoint"
+          @undo-vec-point="onUndoVecPoint"
+          @end-vec-pick="endVecPick"
         />
       </template>
 
@@ -602,6 +673,8 @@ useTwin2dShortcuts({
           :node-style="nodeStyle"
           :target="target"
           :recording-variant="recordingVariant"
+          :picked-points="pickedPoints"
+          can-pick-vec
           @change="emit('change', $event)"
           @merge="(next, key) => emit('merge', next, key)"
           @end-merge="emit('endMerge')"
@@ -614,8 +687,12 @@ useTwin2dShortcuts({
           @remove-variant="onRemoveVariant"
           @move-variant="onMoveVariant"
           @exit-recording="onRecordVariant('')"
+          @start-vec-pick="startVecPick"
+          @end-vec-pick="endVecPick"
         />
       </template>
     </DtResizableLayout>
+
+    <StyleStudioShortcutHelp v-model:open="showShortcuts" mode="node" />
   </div>
 </template>

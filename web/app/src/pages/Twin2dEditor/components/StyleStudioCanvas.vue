@@ -16,12 +16,16 @@ import { computed, ref, watch } from 'vue'
 import type { CSSProperties } from 'vue'
 
 import type { Twin2dOrderMove } from '../scripts/nodeOps'
+import type { Twin2dPointSeq } from '../scripts/shapeText'
 import {
   TWIN_2D_PREVIEW_SAMPLE,
   twin2dPreviewShots,
 } from '../scripts/stylePreview'
 import { clampStudioZoom } from '../scripts/styleStudioMeasure'
-import type { Twin2dStudioTool } from '../scripts/styleStudioOps'
+import type {
+  Twin2dLocalRect,
+  Twin2dStudioTool,
+} from '../scripts/styleStudioOps'
 import type { Twin2dVariantPreviewSync } from '../scripts/styleStudioVariants'
 import { useStyleStudioCanvas } from '../scripts/useStyleStudioCanvas'
 import StyleStudioOverlay from './StyleStudioOverlay.vue'
@@ -38,6 +42,8 @@ const props = withDefaults(
     tool?: Twin2dStudioTool
     recordingLabel?: string
     recordingPreview?: Twin2dVariantPreviewSync | null
+    pickedPoints?: Twin2dPointSeq | null
+    pickingTarget?: 'poly' | 'path' | null
   }>(),
   {
     showOutline: true,
@@ -46,6 +52,8 @@ const props = withDefaults(
     tool: 'select',
     recordingLabel: '',
     recordingPreview: null,
+    pickedPoints: null,
+    pickingTarget: null,
   },
 )
 
@@ -57,6 +65,9 @@ const emit = defineEmits<{
   orderPrim: [primId: string, move: Twin2dOrderMove]
   addPrim: [kind: Twin2dPrimKind]
   setTool: [tool: Twin2dStudioTool]
+  pickVecPoint: [local: Pt, snap: boolean]
+  undoVecPoint: []
+  endVecPick: []
 }>()
 
 const DEFAULT_ZOOM = 1.75
@@ -114,6 +125,9 @@ const canvas = useStyleStudioCanvas({
   onPickPort: (id) => emit('pickPort', id),
   onCommitStyle: (style) => emit('commitStyle', style),
   onSetTool: (tool) => emit('setTool', tool),
+  onPickVecPoint: (local, snap) => emit('pickVecPoint', local, snap),
+  onUndoVecPoint: () => emit('undoVecPoint'),
+  onEndVecPick: () => emit('endVecPick'),
 })
 
 const statusOverride = computed<Twin2dStatus | null>(
@@ -147,6 +161,20 @@ function resetView(): void {
   pan.value = { x: 0, y: 0 }
 }
 
+function zoomIn(): void {
+  adjustZoom(zoom.value + ZOOM_STEP)
+}
+
+function zoomOut(): void {
+  adjustZoom(zoom.value - ZOOM_STEP)
+}
+
+function selectedPrimRect(): Twin2dLocalRect | null {
+  return canvas.selectedRect.value
+}
+
+defineExpose({ zoomIn, zoomOut, resetView, selectedPrimRect })
+
 function onWheel(event: WheelEvent): void {
   adjustZoom(zoom.value + (event.deltaY < 0 ? ZOOM_STEP : -ZOOM_STEP))
 }
@@ -168,30 +196,59 @@ watch([states, status, slotOverrides], () => {
     :class="{
       't2sc-root--grid': showGrid,
       't2sc-root--checker': checkerboard,
-      't2sc-root--add-port': tool === 'add-port',
+      't2sc-root--add-port': tool === 'add-port' || tool === 'pick-vec',
       't2sc-root--recording': isRecording,
     }"
     aria-label="节点样式可视化画布"
     data-test="style-studio-canvas"
     @pointerdown="canvas.onStageDown"
+    @dblclick="canvas.onStageDblClick"
+    @contextmenu="tool === 'pick-vec' && $event.preventDefault()"
     @wheel.prevent="onWheel"
   >
     <Twin2dIconSprite />
 
     <div class="t2sc-topbar" @pointerdown.stop>
-      <span
-        class="t2sc-hint"
-        :class="{ 't2sc-hint--recording': isRecording }"
-        data-test="studio-canvas-hint"
-      >
-        {{
-          tool === 'add-port'
-            ? '点击节点轮廓附近添加新引脚（按住 Alt 关闭磁吸）'
-            : isRecording
-              ? `录制中「${recordingLabel}」· 拖动或改属性仅写入此变体差异`
-              : '点选画布元素可拖动 · 拖外框手柄调尺寸 · 拖引脚沿轮廓贴边'
-        }}
-      </span>
+      <div class="flex min-w-0 flex-wrap items-center gap-1.5">
+        <span
+          class="t2sc-hint"
+          :class="{ 't2sc-hint--recording': isRecording }"
+          data-test="studio-canvas-hint"
+        >
+          {{
+            tool === 'pick-vec'
+              ? `取点模式（已取 ${pickedPoints?.length ?? 0} 点）· 左键落点（Alt 关吸附）· 右键退一点 · 双击/Enter 完成`
+              : tool === 'add-port'
+                ? '点击节点轮廓附近添加新引脚（按住 Alt 关闭磁吸）'
+                : isRecording
+                  ? `录制中「${recordingLabel}」· 拖动或改属性仅写入此变体差异`
+                  : '点选画布元素可拖动 · 拖外框手柄调尺寸 · 拖引脚沿轮廓贴边'
+          }}
+        </span>
+        <template v-if="tool === 'pick-vec'">
+          <DtButton
+            size="xs"
+            variant="soft"
+            intent="neutral"
+            icon="undo"
+            :disabled="(pickedPoints?.length ?? 0) === 0"
+            data-test="studio-vec-pick-undo"
+            @click="emit('undoVecPoint')"
+          >
+            退一点
+          </DtButton>
+          <DtButton
+            size="xs"
+            variant="soft"
+            intent="primary"
+            icon="check"
+            data-test="studio-vec-pick-done"
+            @click="emit('endVecPick')"
+          >
+            完成取点
+          </DtButton>
+        </template>
+      </div>
 
       <div class="t2sc-zoom">
         <DtButton
@@ -258,6 +315,8 @@ watch([states, status, slotOverrides], () => {
           :selected-port="selectedPort"
           :show-outline="outlineVisible"
           :guides="canvas.guides.value"
+          :picked-points="pickedPoints ?? null"
+          :picking-target="pickingTarget ?? null"
           @order-prim="(id, move) => emit('orderPrim', id, move)"
           @convert-abs="canvas.onConvertToAbs"
           @prim-resize-down="canvas.startPrimResize"
@@ -265,6 +324,8 @@ watch([states, status, slotOverrides], () => {
           @pick-anchor="canvas.pickAnchorSpot"
           @port-down="canvas.startPortDrag"
           @node-resize-down="canvas.startNodeResize"
+          @vec-vertex-down="canvas.startVecVertexDrag"
+          @vec-vertex-remove="canvas.removeVecVertex"
         />
       </div>
     </div>
