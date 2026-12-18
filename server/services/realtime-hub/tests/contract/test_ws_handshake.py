@@ -50,8 +50,10 @@ class FakeErrorSource(Protocol):
 
 
 def _connect(client: TestClient, *protocols: str) -> None:
-    with client.websocket_connect(WS_PATH, subprotocols=list(protocols)):
-        pass
+    with client.websocket_connect(
+        WS_PATH, subprotocols=list(protocols)
+    ) as socket:
+        socket.receive_json()
 
 
 def test_a_valid_token_completes_the_handshake(

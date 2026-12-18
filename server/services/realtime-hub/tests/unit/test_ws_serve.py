@@ -12,11 +12,28 @@ from typing import Any, cast
 
 import anyio
 from fastapi import WebSocket, WebSocketDisconnect
-from realtime_hub.apps.channel.api.ws import _decode, _serve
+from realtime_hub.apps.channel.api.ws import (
+    AUTH_SUBPROTOCOL,
+    CLOSE_DEPENDENCY_DOWN,
+    CLOSE_UNAUTHENTICATED,
+    PUBLIC_SUBPROTOCOL,
+    _decode,
+    _serve,
+)
+from realtime_hub.apps.channel.api.ws import (
+    _handshake as run_ws_handshake,
+)
+from realtime_hub.apps.channel.errors import UserCodesUnavailable
 from realtime_hub.apps.channel.services import (
+    AuthenticationRejected,
     Connection,
     ConnectionRegistry,
     Handshake,
+    PublicGrantRejected,
+)
+from realtime_hub.apps.channel.services.session import (
+    CLOSE_ANONYMOUS_QUOTA,
+    CLOSE_PUBLIC_GRANT_REVOKED,
 )
 from realtime_hub.container import Container
 
@@ -229,3 +246,113 @@ async def test_in_flight_send_racing_with_close_maps_runtime_error() -> None:
     await asyncio.wait_for(task, 1.0)
     assert socket.closed_codes == [4003]
     assert session.closed == [connection.id]
+
+
+class _HandshakeProbeSocket:
+    """记录 accept 与 close 顺序，验证握手拒绝能发出精确关闭帧。"""
+
+    def __init__(self, protocols: str | None) -> None:
+        self.headers = (
+            {"sec-websocket-protocol": protocols}
+            if protocols is not None
+            else {}
+        )
+        self.events: list[tuple[str, object]] = []
+
+    async def accept(self, *, subprotocol: str | None = None) -> None:
+        self.events.append(("accept", subprotocol))
+
+    async def close(self, *, code: int = 1000) -> None:
+        self.events.append(("close", code))
+
+
+class _HandshakeStubSession:
+    """按配置抛出鉴权异常或返回满额状态。"""
+
+    def __init__(
+        self,
+        *,
+        error: Exception | None = None,
+        has_quota: bool = True,
+    ) -> None:
+        self._error = error
+        self._has_quota = has_quota
+
+    async def authenticate(self, _credential: str) -> Handshake:
+        if self._error is not None:
+            raise self._error
+        return _handshake()
+
+    async def authenticate_public(self, _credential: str) -> Handshake:
+        if self._error is not None:
+            raise self._error
+        return _handshake()
+
+    async def has_room(self, _handshake: Handshake) -> bool:
+        return self._has_quota
+
+
+async def test_rejected_handshakes_accept_before_close_with_exact_code() -> (
+    None
+):
+    """BUG-030: 识别到标记或无子协议时先 accept 再 close，送达关闭码。"""
+    cases: list[
+        tuple[str | None, Exception | None, bool, list[tuple[str, object]]]
+    ] = [
+        (
+            f"{AUTH_SUBPROTOCOL}, secret-bad-token",
+            AuthenticationRejected("bad"),
+            True,
+            [("accept", AUTH_SUBPROTOCOL), ("close", CLOSE_UNAUTHENTICATED)],
+        ),
+        (
+            f"{PUBLIC_SUBPROTOCOL}, unknown-ticket",
+            PublicGrantRejected("revoked"),
+            True,
+            [
+                ("accept", PUBLIC_SUBPROTOCOL),
+                ("close", CLOSE_PUBLIC_GRANT_REVOKED),
+            ],
+        ),
+        (
+            f"{AUTH_SUBPROTOCOL}, good-token",
+            UserCodesUnavailable("auth down"),
+            True,
+            [("accept", AUTH_SUBPROTOCOL), ("close", CLOSE_DEPENDENCY_DOWN)],
+        ),
+        (
+            f"{PUBLIC_SUBPROTOCOL}, crowded-ticket",
+            None,
+            False,
+            [("accept", PUBLIC_SUBPROTOCOL), ("close", CLOSE_ANONYMOUS_QUOTA)],
+        ),
+        (
+            None,
+            None,
+            True,
+            [("accept", None), ("close", CLOSE_UNAUTHENTICATED)],
+        ),
+        (
+            "secret-raw-token-without-marker",
+            None,
+            True,
+            [("close", CLOSE_UNAUTHENTICATED)],
+        ),
+    ]
+    for raw_header, error, has_quota, expected in cases:
+        socket = _HandshakeProbeSocket(raw_header)
+        container = cast(
+            "Container",
+            type(
+                "C",
+                (),
+                {
+                    "session": _HandshakeStubSession(
+                        error=error, has_quota=has_quota
+                    )
+                },
+            )(),
+        )
+        result = await run_ws_handshake(cast("WebSocket", socket), container)
+        assert result is None
+        assert socket.events == expected
