@@ -7,7 +7,9 @@
 之外做——在会话里下载会把池连接一直占到下载完（事务内禁外部 IO）。
 """
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -17,7 +19,9 @@ from platform_server.apps.dataset.services import (
     AnalysisModel,
     AnalysisProvider,
     AnalysisUnavailable,
+    FormulaError,
     LoadedModels,
+    PredictArg,
     Sessions,
 )
 from platform_server.apps.modeling.crud import (
@@ -38,9 +42,50 @@ from platform_server.apps.modeling.services import artifact_io
 from platform_server.apps.modeling.services.artifact_store import (
     ArtifactRejected,
 )
-from platform_server.apps.modeling.services.serving import compile_model
+from platform_server.apps.modeling.services.serving import (
+    CompiledModel,
+    compile_model,
+)
 
 PROVIDER_CODE = "modeling"
+
+
+@dataclass(frozen=True)
+class _FormulaModel:
+    """公式求值边界：透传类型与批量能力，将 OperatorError 转为 FormulaError。"""
+
+    compiled: CompiledModel
+
+    @property
+    def should_batch(self) -> bool:
+        return self.compiled.should_batch
+
+    @property
+    def entry_dtypes(self) -> tuple[str, ...]:
+        return self.compiled.entry_dtypes
+
+    def predict(
+        self, args: Sequence[PredictArg], at: datetime | None = None
+    ) -> float | None:
+        try:
+            return self.compiled.predict(args, at)
+        except OperatorError as error:
+            raise FormulaError(str(error)) from error
+
+    def predict_many(
+        self, rows: Sequence[tuple[Sequence[PredictArg], datetime | None]]
+    ) -> list[float | None]:
+        try:
+            return self.compiled.predict_many(rows)
+        except OperatorError as error:
+            raise FormulaError(str(error)) from error
+
+
+def compile_for_formula(
+    serving: dict[str, Any], *, estimator: object | None = None
+) -> AnalysisModel:
+    """编译面向台账公式求值的模型适配器。Args: serving, estimator。"""
+    return _FormulaModel(compile_model(serving, estimator=estimator))
 
 
 @dataclass(frozen=True)
@@ -155,7 +200,7 @@ class ModelingAnalysisProvider(AnalysisProvider):
                     self.store, plan.artifact, self.cache
                 )
             )
-            return compile_model(plan.serving, estimator=estimator)
+            return compile_for_formula(plan.serving, estimator=estimator)
         except ArtifactRejected as error:
             return AnalysisUnavailable(reason=str(error))
         except OperatorError as error:

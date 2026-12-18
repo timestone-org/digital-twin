@@ -321,9 +321,29 @@ def _answer(
         model = models.get(code)
         if not isinstance(model, BatchAnalysisModel):
             continue
-        answers = model.predict_many([(list(key[1]), key[2]) for key in keys])
+        try:
+            answers = model.predict_many(
+                [(list(key[1]), key[2]) for key in keys]
+            )
+        except FormulaError:
+            # ⚠ 单行求值出错（如 log 遇负数或实参不合法）时不得拖垮整批：
+            # 退回逐行填充正常行，坏行留给正式相位记入各自 compute_error
+            if isinstance(model, AnalysisModel):
+                _answer_individually(memo, model, keys)
+            continue
         for key, answer in zip(keys, answers, strict=True):
             memo.values[key] = answer
+
+
+def _answer_individually(
+    memo: ModelMemo, model: AnalysisModel, keys: list[PredictKey]
+) -> None:
+    """批量调用抛 FormulaError 时的逐行隔离回退。Args: memo, model, keys。"""
+    for key in keys:
+        try:
+            memo.values[key] = model.predict(list(key[1]), key[2])
+        except FormulaError:
+            continue
 
 
 @dataclass
