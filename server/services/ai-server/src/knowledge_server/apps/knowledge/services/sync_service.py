@@ -2,6 +2,7 @@
 
 import asyncio
 import hashlib
+import time
 import uuid
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager
@@ -38,6 +39,8 @@ from lib.utils.timeutils import utcnow
 
 _logger = get_logger("knowledge.sync")
 MAX_PAGES = 20
+# ⚠ 单次同步翻页预算，须显著低于边缘 180s 读超时，超预算即回 has_more
+MAX_SYNC_DURATION_S = 90.0
 Sessions = Callable[[], AbstractAsyncContextManager[AsyncSession]]
 
 
@@ -60,6 +63,8 @@ class SyncDeps:
     stream: StreamLike
     group: StreamGroup
     max_pages: int = MAX_PAGES
+    max_duration_s: float = MAX_SYNC_DURATION_S
+    monotonic: Callable[[], float] = time.monotonic
     pending_retry_after: timedelta = timedelta(
         milliseconds=DEFAULT_INGEST_CLAIM_IDLE_MS
     )
@@ -122,6 +127,7 @@ async def _prepare(
     picked = source_for(source.kind, deps.sources)
     cursor = source.cursor
     documents: list[source_versions.SourceItem] = []
+    started = deps.monotonic()
     for _ in range(deps.max_pages):
         page = await picked.discover(source.config, cursor)
         for item in page.items:
@@ -138,6 +144,8 @@ async def _prepare(
             )
         cursor = page.cursor
         if cursor is None:
+            break
+        if deps.monotonic() - started >= deps.max_duration_s:
             break
     return _Batch(tuple(documents), cursor)
 

@@ -84,6 +84,7 @@ class Container:
     catalog: CatalogCache
     workflow_model: GuardedModel
     skills: SkillCatalog | None = None
+    identity: DelegatedIdentity | None = None
 
 
 def _build_database(settings: Settings) -> Database:
@@ -230,6 +231,7 @@ def build_container(
         embedder=build_openai_embedding(adapter_deps),
         knowledge=_build_knowledge(settings, identity),
         catalog=clients.catalog,
+        identity=identity,
     )
 
 

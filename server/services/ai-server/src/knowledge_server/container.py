@@ -42,6 +42,7 @@ from knowledge_server.apps.knowledge.services.reranking import (
     build_reranker,
 )
 from knowledge_server.apps.knowledge.services.sources import (
+    IdentityRefresher,
     KnowledgeSource,
     SourceDeps,
     build_sources,
@@ -120,6 +121,8 @@ class Container:
     # 只用它会让旧进程在新 owner 接管后仍被 Lua 误判为 owner。
     ingest_consumer_nonce: uuid.UUID = field(default_factory=uuid.uuid4)
     skills: SkillCatalog | None = None
+    # 翻页同步跨过边缘头有效期时按需续签；单模块启动或 worker 角色为 None
+    identity: IdentityRefresher | None = None
 
     def external_parsers(self) -> tuple[ExternalParserBackend, ...]:
         """从当前目录快照装配文档解析后端。"""
@@ -184,9 +187,12 @@ def _build_database(settings: Settings) -> Database:
 
 
 def build_container(
-    settings: Settings, *, model_clients: ModelClientsFactory | None = None
+    settings: Settings,
+    *,
+    model_clients: ModelClientsFactory | None = None,
+    identity: IdentityRefresher | None = None,
 ) -> Container:
-    """装配进程级资源。Args: settings, model_clients。"""
+    """装配进程级资源。Args: settings, model_clients, identity。"""
     cache = Cache(url=settings.url(), timeout_s=settings.redis_timeout_s)
     store = create_object_store(settings)
     platform = httpx.AsyncClient(
@@ -231,6 +237,7 @@ def build_container(
             settings.office_preview_command,
             settings.office_preview_timeout_s,
         ),
+        identity=identity,
     )
 
 

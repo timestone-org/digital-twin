@@ -92,7 +92,7 @@ async def test_search_passes_the_query_through() -> None:
     ]  # pyright: ignore[reportAttributeAccessIssue]
     assert sent == (
         "0190a000-0000-7000-8000-000000000b01",
-        {"query": "出口温度", "limit": 3},
+        {"query": "出口温度", "limit": 3, "strategy": "hybrid"},
     )
 
 

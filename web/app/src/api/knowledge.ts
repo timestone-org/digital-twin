@@ -51,6 +51,8 @@ export type {
 const BASES = '/knowledge-bases'
 const DOCUMENTS = '/documents'
 const SOURCES = '/sources'
+// ⚠ 必须长于边缘 180s proxy_read_timeout，避免检索与来源同步先于网关被前端掐断
+const KNOWLEDGE_LONG_ACTION_TIMEOUT_MS = 190_000
 
 function onKnowledge(options: RequestOptions = {}): RequestOptions {
   return { ...options, baseUrl: KNOWLEDGE_BASE_URL }
@@ -246,7 +248,13 @@ export async function syncSource(sourceId: string): Promise<{
     registered?: number
     skipped?: number
     has_more?: boolean
-  }>(`${SOURCES}/${sourceId}:sync`, onKnowledge({ method: 'POST' }))
+  }>(
+    `${SOURCES}/${sourceId}:sync`,
+    onKnowledge({
+      method: 'POST',
+      timeoutMs: KNOWLEDGE_LONG_ACTION_TIMEOUT_MS,
+    }),
+  )
   return {
     registered: made.registered ?? 0,
     skipped: made.skipped ?? 0,
@@ -348,6 +356,7 @@ export async function searchBase(
       onKnowledge({
         method: 'POST',
         body: { query, limit: 8, strategy },
+        timeoutMs: KNOWLEDGE_LONG_ACTION_TIMEOUT_MS,
         signal,
       }),
     ),

@@ -97,3 +97,11 @@ class KnowledgeSource(Protocol):
         Args: config, ref（`DiscoveredItem.external_ref`）。
         """
         ...
+
+
+class IdentityRefresher(Protocol):
+    """在长同步翻页期间刷新即将到期的边缘委托身份头。"""
+
+    async def fresh(self, headers: dict[str, str]) -> dict[str, str]:
+        """返回未过期的边缘签名身份头。Args: headers。"""
+        ...

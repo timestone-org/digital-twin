@@ -15,6 +15,7 @@ from knowledge_server.apps.knowledge.services.sources.platform_source import (
 from knowledge_server.apps.knowledge.services.sources.ports import (
     DiscoveredItem,
     DiscoveredPage,
+    IdentityRefresher,
     KnowledgeSource,
     SourceUnavailable,
 )
@@ -37,6 +38,7 @@ __all__ = [
     "DiscoveredItem",
     "DiscoveredPage",
     "DuplicateSource",
+    "IdentityRefresher",
     "KnowledgeSource",
     "PlatformSource",
     "SourceDeps",
