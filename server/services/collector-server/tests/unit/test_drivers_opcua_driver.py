@@ -314,6 +314,26 @@ async def test_subscribe_splits_batches_per_sampling_interval() -> None:
     assert built[0].subscription.batches == [(1, 200.0), (1, 2000.0)]
 
 
+async def test_subscribe_and_unsubscribe_chunk_monitored_items_by_limit() -> (
+    None
+):
+    """BUG-036: 同周期大批量订阅与退订按 MAX_NODES_PER_READ 分片发送。"""
+    made, built = make_driver()
+    await made.connect()
+    count = MAX_NODES * 2 + 5
+    specs = [make_spec(f"p{index}", 1000) for index in range(count)]
+    result = await made.subscribe(specs, lambda *_: None)
+    assert len(result.accepted) == count
+    assert built[0].subscription.batches == [
+        (MAX_NODES, 1000.0),
+        (MAX_NODES, 1000.0),
+        (5, 1000.0),
+    ]
+    dropped = await made.unsubscribe([spec.point_code for spec in specs])
+    assert dropped == count
+    assert built[0].subscription.dropped_batches == [MAX_NODES, MAX_NODES, 5]
+
+
 @pytest.mark.parametrize(
     "address", ["ns=-1;s=bad", "ns=65536;s=bad", "i=-1", "i=4294967296"]
 )

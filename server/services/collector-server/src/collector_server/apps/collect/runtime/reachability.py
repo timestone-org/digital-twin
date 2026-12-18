@@ -16,17 +16,22 @@ PROBE_TIMEOUT_S = 5.0
 
 
 def endpoint_target(endpoint: str) -> tuple[str, int] | None:
-    """从端点串里取出 `(host, port)`；取不出给 None。
+    """从端点串里取出 `(host, port)`；取不出或格式非法给 None。
 
-    ⚠ 取不出**不等于不可达**：没写端口的端点（HTTP 轮询这类）本层探不了，
-    交给驱动自己去连并报错，别在这里猜一个默认端口。
+    ⚠ 取不出**不等于不可达**：没写端口或格式损坏的端点本层探不了，
+    交给驱动自己去连并上报单源故障，不能在启动自检里抛 `ValueError` 炸掉进程。
 
     Args: endpoint。
     """
-    parsed = urlparse(endpoint)
-    if not parsed.hostname or parsed.port is None:
+    try:
+        parsed = urlparse(endpoint)
+        host = parsed.hostname
+        port = parsed.port
+    except ValueError:
         return None
-    return parsed.hostname, parsed.port
+    if not host or port is None:
+        return None
+    return host, port
 
 
 async def is_reachable(host: str, port: int, *, timeout_s: float) -> bool:
