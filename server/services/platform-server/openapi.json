@@ -25161,7 +25161,7 @@
           },
           "data_type": {
             "default": "float",
-            "description": "Modbus TCP 省略时按地址的解码类型填写；其他协议默认 float。",
+            "description": "S7 与 Modbus TCP 省略时按地址的解码类型填写；其他协议默认 float。",
             "enum": [
               "bool",
               "float",
@@ -25278,7 +25278,8 @@
             "enum": [
               "http",
               "modbus_tcp",
-              "opcua"
+              "opcua",
+              "s7"
             ],
             "title": "Source Protocol",
             "type": "string"
@@ -31003,7 +31004,8 @@
             "enum": [
               "http",
               "modbus_tcp",
-              "opcua"
+              "opcua",
+              "s7"
             ],
             "title": "Protocol",
             "type": "string"
@@ -31162,7 +31164,8 @@
             "enum": [
               "http",
               "modbus_tcp",
-              "opcua"
+              "opcua",
+              "s7"
             ],
             "title": "Protocol",
             "type": "string"

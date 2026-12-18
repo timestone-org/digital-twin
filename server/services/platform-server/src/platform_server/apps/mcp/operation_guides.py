@@ -6,7 +6,8 @@ _GUIDE_ENTRIES: dict[str, dict[str, object]] = {
         "usage": (
             "options_json 随 protocol 变化：opcua 用 security_mode/"
             "security_policy/server_certificate_sha256；modbus_tcp 用 "
-            "device_id/byte_order/word_order；http 遵循 HttpOptions 契约，"
+            "device_id/byte_order/word_order；s7 用 plc_model/connection_mode/"
+            "rack/slot/tsap；http 遵循 HttpOptions 契约，"
             "且密钥只能放顶层 credential。"
         ),
         "prerequisites": [
@@ -19,6 +20,7 @@ _GUIDE_ENTRIES: dict[str, dict[str, object]] = {
         "usage": (
             "address 随 protocol 变化：opcua 为 NodeId（ns=2;s=Temp1）；"
             "modbus_tcp 为 area:offset:kind（holding:0:float32）；"
+            "s7 为 area:offset:kind（DB10:0:float32 或 DB10:4.0:bool）；"
             "http 为 RFC 6901 JSON Pointer（/data/temp 或 $）。"
         ),
         "prerequisites": ["collection.list_sources"],

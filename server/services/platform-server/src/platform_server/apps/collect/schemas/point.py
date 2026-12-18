@@ -63,7 +63,8 @@ class PointItemIn(InputModel):
     data_type: DataType = Field(
         default="float",
         description=(
-            "Modbus TCP 省略时按地址的解码类型填写；" "其他协议默认 float。"
+            "S7 与 Modbus TCP 省略时按地址的解码类型填写；"
+            "其他协议默认 float。"
         ),
     )
     unit: str | None = Field(default=None, max_length=32)
