@@ -21,6 +21,8 @@ ColumnKey = Annotated[str, Field(min_length=1, max_length=256)]
 MAX_NODES = 200
 MAX_EDGES = 400
 MAX_NODE_ID = 64
+# 节点 ID 参与对象存储键与导出文件名拼接，只允许 ASCII 字母数字与 _/-
+NODE_ID_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
 
 
 class NodePosition(BaseModel):
@@ -42,7 +44,9 @@ class GraphNode(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    id: str = Field(min_length=1, max_length=MAX_NODE_ID)
+    id: str = Field(
+        min_length=1, max_length=MAX_NODE_ID, pattern=NODE_ID_PATTERN
+    )
     operator: str = Field(min_length=1, max_length=MAX_NODE_ID)
     alias: str = Field(default="", max_length=128)
     config: dict[str, Any] = Field(default_factory=dict[str, Any])

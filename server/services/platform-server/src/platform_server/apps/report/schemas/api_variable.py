@@ -40,6 +40,9 @@ def parse_date_variable(token: str) -> DateVariable | None:
     match = _DATE.fullmatch(token)
     if match is None:
         return None
+    raw_layout = match["layout"]
+    if raw_layout is not None and _LAYOUT_TOKEN.search(raw_layout) is None:
+        return None
     shift = int(match["amount"] or 0)
     if shift > MAX_SHIFT:
         return None

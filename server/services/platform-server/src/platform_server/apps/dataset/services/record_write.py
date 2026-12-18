@@ -18,6 +18,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from lib.errors import PermissionDenied
 from lib.errors.base import FieldError
 from lib.logging import get_logger
 from lib.utils.ids import uuid7
@@ -98,6 +99,7 @@ class RecordWriter:
     timezone: tzinfo
     actor: Actor
     sessions: Sessions
+    has_override_permission: bool = False
 
     async def prepare(
         self, table_id: uuid.UUID
@@ -147,6 +149,7 @@ async def create_record(
     """
     table, columns, scope = await writer.prepare(table_id)
     values = sanitize(payload.values, columns, actor=writer.actor)
+    _require_override_permission(writer, values)
     require_filled(values.values, columns)
     _require_some_value(values, columns)
     slot = await _slot_of(session, writer, table, _stamp(payload.ts))
@@ -304,6 +307,7 @@ async def update_record(
     table, columns, scope = await writer.prepare(locator.table_id)
     record = await require_record(session, locator)
     values = sanitize(payload.values, columns, actor=writer.actor)
+    _require_override_permission(writer, values)
     merged = merge_values(record.values_json, values)
     require_filled(merged, columns)
     overrides = merge_overrides(record.overrides_json, values)
@@ -328,6 +332,16 @@ async def update_record(
         row_id=str(saved.row_id),
     )
     return await write_out(session, scope, saved)
+
+
+def _require_override_permission(
+    writer: RecordWriter, values: SanitizedValues
+) -> None:
+    """点位列修正或清除必须持有 `dataset:override`，不能借录入/编辑绕过。"""
+    if (values.overrides or values.cleared) and not (
+        writer.has_override_permission
+    ):
+        raise PermissionDenied("没有人工修正点位数据的权限")
 
 
 def _require_bucket_kept(record: DatasetRecord, stamp: datetime) -> None:

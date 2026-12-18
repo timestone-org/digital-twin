@@ -20,6 +20,7 @@ from platform_server.apps.dashboard.services.thumbnail_service import (
 )
 
 SAMPLE = f"{DATA_URL_PREFIX}png;base64,AAAA"
+_PNG_PREFIX = f"{DATA_URL_PREFIX}png;base64,"
 
 
 def data_url_of(total_chars: int) -> str:
@@ -27,7 +28,7 @@ def data_url_of(total_chars: int) -> str:
 
     Args: total_chars。
     """
-    return DATA_URL_PREFIX + "A" * (total_chars - len(DATA_URL_PREFIX))
+    return _PNG_PREFIX + "A" * (total_chars - len(_PNG_PREFIX))
 
 
 def test_a_thumbnail_at_the_limit_is_accepted() -> None:
@@ -68,3 +69,31 @@ def test_an_empty_payload_is_refused() -> None:
 def test_an_unknown_field_is_refused() -> None:
     with pytest.raises(ValidationError):
         ThumbnailPutIn.model_validate({"data": SAMPLE, "width": 320})
+
+
+@pytest.mark.parametrize(
+    "bad_data",
+    [
+        'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg"></svg>',
+        "data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=",
+        "data:image/x",
+        "data:image/png;base64,not valid base64!!!",
+    ],
+)
+def test_svg_and_malformed_image_data_urls_are_refused(bad_data: str) -> None:
+    """缩略图只接受 PNG/JPEG/WEBP 的 base64 位图，拒绝 SVG 与畸形串。"""
+    with pytest.raises(ValidationError):
+        ThumbnailPutIn(data=bad_data)
+
+
+@pytest.mark.parametrize(
+    "good_data",
+    [
+        "data:image/png;base64,AAAA",
+        "data:image/jpeg;base64,/9j/4AAQ",
+        "data:image/webp;base64,UklGRg==",
+    ],
+)
+def test_raster_base64_thumbnails_are_accepted(good_data: str) -> None:
+    """既有 PNG/JPEG/WEBP 位图缩略图保持兼容。"""
+    assert ThumbnailPutIn(data=good_data).data == good_data

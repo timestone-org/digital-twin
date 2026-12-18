@@ -10,11 +10,14 @@ from platform_server.apps.dashboard.schemas.common import (
     Utc,
 )
 
-# 只收内联位图。⚠ 不收远程地址：缩略图会被渲染进工作台卡片，放行 http(s)
-# 等于让任何一张屏的封面去打一个第三方地址，而页面上看不出来
+# 只收内联位图。⚠ 不收远程地址与 SVG：缩略图会被渲染进工作台卡片，
+# 限定 PNG/JPEG/WEBP 的 base64 编码位图，避免主动内容与畸形串落库
 DATA_URL_PREFIX = "data:image/"
-# 至少要有前缀之后的一个字符，空图不是图
-_MIN_DATA_CHARS = len(DATA_URL_PREFIX) + 1
+_RASTER_DATA_URL_PATTERN = (
+    r"^data:image/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$"
+)
+# 至少要有最短合法位图前缀加有效编码
+_MIN_DATA_CHARS = len("data:image/png;base64,") + 1
 
 
 class ThumbnailOut(OutputModel):
@@ -32,4 +35,6 @@ class ThumbnailPutIn(InputModel):
     回的是 422。体积闸因此在 service 层，见 `thumbnail_service`。
     """
 
-    data: str = Field(min_length=_MIN_DATA_CHARS, pattern=f"^{DATA_URL_PREFIX}")
+    data: str = Field(
+        min_length=_MIN_DATA_CHARS, pattern=_RASTER_DATA_URL_PATTERN
+    )

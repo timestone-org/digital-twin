@@ -9,7 +9,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from http import HTTPStatus
 from typing import Protocol
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 import httpx
 from pydantic import JsonValue
@@ -158,10 +158,38 @@ def _request_headers(
     return headers
 
 
+def _assert_safe_expanded_url(
+    connection: ReportApiConnection, path: str
+) -> str:
+    """展开后的路径必须保持在连接声明的路径前缀之内，封堵点段穿越。"""
+    decoded = unquote(path)
+    if (
+        not decoded.startswith("/")
+        or decoded.startswith("//")
+        or any(char in decoded for char in ("\\", "?", "#"))
+        or any(part in {".", ".."} for part in decoded.split("/"))
+    ):
+        raise ReportInvalid("API 展开路径包含非法跳转或查询片段")
+    endpoint = connection.base_url + path
+    base = httpx.URL(connection.base_url)
+    target = httpx.URL(endpoint)
+    base_prefix = base.path.rstrip("/")
+    is_within_prefix = not base_prefix or (
+        target.path == base_prefix or target.path.startswith(f"{base_prefix}/")
+    )
+    if (
+        target.scheme != base.scheme
+        or target.netloc != base.netloc
+        or not is_within_prefix
+    ):
+        raise ReportInvalid("API 路径超出连接允许的路径前缀")
+    return endpoint
+
+
 async def _send_with_fallback(
     client: httpx.AsyncClient, wanted: ApiRequest
 ) -> tuple[int, bytes]:
-    endpoint = wanted.connection.base_url + wanted.path
+    endpoint = _assert_safe_expanded_url(wanted.connection, wanted.path)
     pinned_urls = await _pinned_urls(endpoint)
     original = httpx.URL(endpoint)
     headers = _request_headers(wanted.connection, original)
