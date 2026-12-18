@@ -1,0 +1,102 @@
+diff --git a/dist/umo-editor.js b/dist/umo-editor.js
+index 36596d9023930ae7d4eab5764abd091f62698d88..f2a73e5de3d295fb00248e1c42fee1b17ab151f1 100644
+--- a/dist/umo-editor.js
++++ b/dist/umo-editor.js
+@@ -43019,11 +43019,41 @@ const HW = { class: "umo-preview-countdown" }, WW = { class: "umo-preview-countd
+     };
+   }
+ };
+-function uo(t, e) {
+-  yf.filter = () => !0, yf(t, (n) => (n.preventDefault(), e(), !1));
++const umoHotkeysBuckets = new Map();
++function isUmoFormInput(t) {
++  if (!(t instanceof Element))
++    return !1;
++  const e = t.tagName;
++  return e === "TEXTAREA" || e === "SELECT" ? !t.readOnly : e === "INPUT" ? !["checkbox", "radio", "range", "button", "file", "reset", "submit", "color"].includes(t.type) && !t.readOnly : !1;
+ }
+-function m_() {
+-  yf.unbind();
++function uo(t, e, n) {
++  const r = typeof n == "string" && n ? document.querySelector(n) : null;
++  if (!r)
++    return;
++  yf.filter = (a) => !isUmoFormInput(a.target || a.srcElement);
++  let o = umoHotkeysBuckets.get(n);
++  o || (o = new Map(), umoHotkeysBuckets.set(n, o));
++  const prev = o.get(t);
++  prev && yf.unbind({ key: t, scope: "all", method: prev });
++  const a = (l) => {
++    if (!r.isConnected)
++      return;
++    const i = l.target || l.srcElement;
++    if (i instanceof Node && !r.contains(i) || isUmoFormInput(i))
++      return;
++    l.preventDefault(), l.stopPropagation(), e();
++  };
++  o.set(t, a), yf(t, { element: r, scope: "all" }, a);
++}
++function m_(t) {
++  if (typeof t != "string" || !t)
++    return;
++  const e = umoHotkeysBuckets.get(t);
++  if (!e)
++    return;
++  umoHotkeysBuckets.delete(t);
++  for (const [n, r] of e)
++    yf.unbind({ key: n, scope: "all", method: r });
+ }
+ const qW = {
+   key: 0,
+@@ -43196,7 +43226,7 @@ const qW = {
+       () => {
+         var Y;
+         (Y = r.value) == null || Y.on("focus", () => {
+-          uo("ctrl+f11, command+f11", x), uo("ctrl+0,command+0", P), uo("ctrl+-,command+-", I), uo("ctrl+=,command+=", A), uo("ctrl+1,command+1", T);
++          uo("ctrl+f11, command+f11", x, n), uo("ctrl+0,command+0", P, n), uo("ctrl+-,command+-", I, n), uo("ctrl+=,command+=", A, n), uo("ctrl+1,command+1", T, n);
+         });
+       },
+       { immediate: !0 }
+@@ -64864,7 +64894,7 @@ const zre = [
+       });
+     }, Ve = () => {
+       var re;
+-      (re = d.value) == null || re.unmount(), m_(), x.value = !0;
++      (re = d.value) == null || re.unmount(), m_(s.value), x.value = !0;
+     }, He = async (re = !0) => {
+       var je, rt, gt, _t, Ht, Lt;
+       if ((je = v.value.document) != null && je.readOnly)
+@@ -64998,25 +65028,25 @@ const zre = [
+         }, me = () => {
+           uo("esc", () => {
+             f.value.preview && (f.value.preview.enabled = !1), C.value && (C.value = !1);
+-          });
++          }, s.value);
+         }, je = () => {
+           uo("ctrl+z, command+z", () => {
+             ht();
+-          }), uo("ctrl+y, command+y", () => {
++          }, s.value), uo("ctrl+y, command+y", () => {
+             st();
+-          });
++          }, s.value);
+         };
+         (rt = d.value) == null || rt.on("focus", () => {
+-          uo("esc", re), uo("ctrl+s,command+s", () => {
++          uo("esc", re, s.value), uo("ctrl+s,command+s", () => {
+             var _t, Ht;
+             (Ht = (_t = v == null ? void 0 : v.value) == null ? void 0 : _t.toolbar) != null && Ht.showSaveLabel && (He(), re());
+-          }), uo("ctrl+p,command+p", () => {
++          }, s.value), uo("ctrl+p,command+p", () => {
+             Ne(), re();
+-          }), uo("ctrl+f, command+f", () => {
++          }, s.value), uo("ctrl+f, command+f", () => {
+             b.value = !0;
+-          });
++          }, s.value);
+         }), me(), je(), (gt = d.value) == null || gt.on("blur", () => {
+-          m_(), me(), je();
++          m_(s.value), me(), je();
+         });
+       }
+     ), Wt("saveContent", He), Wt("setTheme", q), Wt("setSkin", Z), Wt("setLocale", be), Wt("reset", Le), Wt("getVanillaHTML", Te), Wt("undoHistory", ht), Wt("redoHistory", st), e({
