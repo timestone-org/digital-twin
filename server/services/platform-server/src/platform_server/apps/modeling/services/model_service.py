@@ -59,6 +59,7 @@ from platform_server.apps.modeling.services.artifact_store import (
 )
 from platform_server.apps.modeling.services.entry_contract import NodeRecord
 from platform_server.apps.modeling.services.graph_walk import (
+    downstream_of,
     source_table_codes,
 )
 from platform_server.apps.modeling.services.jsonshape import (
@@ -75,6 +76,7 @@ from platform_server.apps.modeling.services.publish_service import (
     graph_of_run,
     inspect_run,
     model_artifact,
+    model_nodes_of,
     require_publishable_run,
     require_version,
 )
@@ -498,19 +500,27 @@ async def _records_of(
     }
 
 
-def _metrics_of(
+def published_metrics_of(
     graph: PipelineGraph, records: dict[str, NodeRecord]
 ) -> dict[str, Any]:
     """发布时冻结的指标。找不到评估节点时给空字典，不编数。
 
-    ⚠ 判据必须连**算子**一起看：五个评估算子的输出端口都叫 `metrics`，只认端口
-    的话，一条同时挂了回归评估与残差分析的图会把残差五统计量冻成模型指标，取到
-    哪一个还取决于字典迭代顺序（docs/MODELING_RESULT_VIEW_DESIGN.md R-19）。
+    ⚠ 判据必须兼看算子与图连通性：五个评估算子输出端口都叫 `metrics`，
+    只认端口会把残差统计量冻成模型指标；不查连通性会在多模型或孤立评估节点上
+    把别的模型的指标张冠李戴（docs/MODELING_RESULT_VIEW_DESIGN.md R-19）。
     ⚠ 按图上的节点序走，不按记录字典序：同一次运行两次发布要冻出同一份指标。
     Args: graph, records。
     """
+    model_nodes = model_nodes_of(graph)
+    if len(model_nodes) > 1:
+        return {}
+    allowed = (
+        downstream_of(graph, model_nodes[0]) if len(model_nodes) == 1 else None
+    )
     for node in graph.nodes:
         if node.operator not in PUBLISHED_METRIC_OPERATORS:
+            continue
+        if allowed is not None and node.id not in allowed:
             continue
         record = records.get(node.id)
         if record is None:
@@ -520,6 +530,9 @@ def _metrics_of(
         if found:
             return found
     return {}
+
+
+_metrics_of = published_metrics_of
 
 
 def _table_codes_of(run: Any) -> list[str]:

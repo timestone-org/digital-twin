@@ -312,10 +312,11 @@ class PrincipalComponents:
                 f"{limit} 个（行数与列数的较小者）"
             )
         estimator = PCA(n_components=self._n_components)
-        # pyright: ignore 的理由 —— 主成分的 fit 在 sklearn 类型面上部分未知
-        estimator.fit(  # pyright: ignore[reportUnknownMemberType]
-            np.asarray(rows, dtype=float)
-        )
+        with np.errstate(divide="ignore", invalid="ignore"):
+            # pyright: ignore 的理由 —— 主成分的 fit 在 sklearn 类型面上部分未知
+            estimator.fit(  # pyright: ignore[reportUnknownMemberType]
+                np.asarray(rows, dtype=float)
+            )
         # pyright: ignore 的理由 —— mean_ / components_ 在类型面上部分未知
         raw_mean = cast(
             "Sequence[float]",
@@ -338,7 +339,13 @@ class PrincipalComponents:
             [float(axes[row][col]) for col in range(axes.shape[1])]
             for row in range(axes.shape[0])
         ]
-        self._explained = [float(ratio[seat]) for seat in range(ratio.size)]
+        # ⚠ 全常量列或单行输入时 sklearn 产生 0/0=NaN，置空以避免落入 JSONB 失败
+        raw_explained = [float(ratio[seat]) for seat in range(ratio.size)]
+        self._explained = (
+            raw_explained
+            if all(math.isfinite(value) for value in raw_explained)
+            else []
+        )
 
     @property
     def mean(self) -> list[float]:

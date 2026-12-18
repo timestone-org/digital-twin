@@ -30,6 +30,7 @@ from platform_server.apps.modeling.operators.fitting import (
 )
 from platform_server.apps.modeling.operators.frame import (
     DTYPE_NUMBER,
+    ROLE_FEATURE,
     ROLE_TARGET,
     CellValue,
     Frame,
@@ -456,7 +457,7 @@ def _encoded(frame: Frame, key: str, categories: list[str]) -> Frame:
             key=f"{key}{CATEGORY_JOINER}{category}",
             name=f"{frame.column_of(key).name}={category}",
             dtype=DTYPE_NUMBER,
-            role=frame.column_of(key).role,
+            role=ROLE_FEATURE,
         )
         for category in categories
     )

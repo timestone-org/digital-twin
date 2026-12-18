@@ -107,9 +107,15 @@ def inspect_run(
     Args: graph, records, estimator。
     """
     nodes = graph.node_by_id()
-    model_id = _model_node_of(graph)
-    if model_id is None:
+    model_nodes = model_nodes_of(graph)
+    if not model_nodes:
         return _unservable("这条流水线里没有建模算子，没有可发布的模型")
+    if len(model_nodes) > 1:
+        return _unservable(
+            "这条流水线里有多个建模算子，无法确定要发布哪一个模型，"
+            "请只保留一个建模算子后再发布"
+        )
+    model_id = model_nodes[0]
     payload = as_dict(record_of(records, model_id).preview.get("model"))
     if not payload:
         return _unservable("这次运行没有产出模型")
@@ -165,20 +171,22 @@ def model_artifact(
     从对象存储读回来，而读不读得回来正是那次实跑要验的东西。
     Args: graph, records。
     """
-    node_id = _model_node_of(graph)
-    if node_id is None:
+    model_nodes = model_nodes_of(graph)
+    if len(model_nodes) != 1:
         return {}
-    return as_dict(record_of(records, node_id).artifact)
+    return as_dict(record_of(records, model_nodes[0]).artifact)
 
 
-def _model_node_of(graph: PipelineGraph) -> str | None:
-    for node in graph.nodes:
+def model_nodes_of(graph: PipelineGraph) -> list[str]:
+    """按图节点序返回全部产出模型契约的节点 id。Args: graph。"""
+    return [
+        node.id
+        for node in graph.nodes
         if any(
             port.contract == CONTRACT_MODEL
             for port in registry.get(node.operator).OUTPUTS
-        ):
-            return node.id
-    return None
+        )
+    ]
 
 
 def _servable(publishing: _Publishing) -> Publishable:

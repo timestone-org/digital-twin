@@ -228,7 +228,11 @@ def with_column_cast(
     if len(values) != frame.row_count:
         raise OperatorError(f"列「{key}」的新值行数与帧不一致")
     columns = tuple(
-        replace(column, dtype=dtype) if index == position else column
+        (
+            replace(column, dtype=dtype, role=_cast_role(column, dtype))
+            if index == position
+            else column
+        )
         for index, column in enumerate(frame.columns)
     )
     rows = tuple(
@@ -343,6 +347,12 @@ def _role_of(column: FrameColumn, target_key: str) -> str:
     if column.key == target_key:
         return ROLE_TARGET
     return ROLE_FEATURE if column.dtype == DTYPE_NUMBER else ROLE_IGNORED
+
+
+def _cast_role(column: FrameColumn, dtype: str) -> str:
+    if column.role == ROLE_TARGET:
+        return ROLE_TARGET
+    return ROLE_FEATURE if dtype == DTYPE_NUMBER else ROLE_IGNORED
 
 
 def _as_number(value: CellValue) -> float | None:
