@@ -20,11 +20,14 @@ import {
 import {
   CLOSE_TOKEN_EXPIRED,
   REALTIME_WS_PATH,
+  confirmBackoffReset,
   connectionState,
+  holdBackoffOnOpen,
   isConnected,
   markConnecting,
   nextBackoffMs,
   resetBackoff,
+  restoreBackoffOnImmediateReject,
   type PublicRealtimeChannel,
   type RealtimeChannel,
   type RealtimeErrorListener,
@@ -232,11 +235,12 @@ function connect(): void {
     connectionState.value = 'open'
     isRejected.value = false
     publicAbnormalCloses.value = 0
-    resetBackoff()
+    holdBackoffOnOpen()
     resubscribeAll()
   })
   opened.addEventListener('message', (event: MessageEvent<string>) => {
     if (socket !== opened) return
+    confirmBackoffReset()
     dispatcher.dispatch(event.data)
   })
   opened.addEventListener('close', (event: CloseEvent) => {
@@ -245,6 +249,7 @@ function connect(): void {
     dispatcher.reset()
     pendingTopicRequests.clear()
     clearPointSnapshots(subscribe)
+    restoreBackoffOnImmediateReject(event.code)
     handleSocketClose(event, offered)
   })
 }
@@ -262,10 +267,7 @@ function subscribe(topic: string, handler: TopicHandler): () => void {
 
 /** 更新订阅身份，让发布器为当前观看者补发全量。 */
 function requestSnapshot(topic: string): void {
-  if (
-    socket?.readyState !== WebSocket.OPEN ||
-    topics.listeners(topic).length === 0
-  )
+  if (socket?.readyState !== WebSocket.OPEN || !topics.listeners(topic).length)
     return
   send({ action: 'unsubscribe', topic, req_id: newClientUuid() })
   send({ action: 'subscribe', topic, req_id: newClientUuid() })
@@ -303,16 +305,15 @@ export function closeRealtimeChannel(): void {
 export function recoverRealtimeChannelOnTokenChange(
   nextToken: string | null,
 ): void {
-  if (
-    isClosing ||
-    !isChannelRequested ||
-    hasPublicTicket() ||
-    socket !== null ||
-    isAwaitingAuthRefresh ||
-    connectionState.value !== 'error' ||
-    !isRecoverableAccessToken(nextToken, lastRejectedToken)
-  )
-    return
+  const canRecover =
+    !isClosing &&
+    isChannelRequested &&
+    !hasPublicTicket() &&
+    socket === null &&
+    !isAwaitingAuthRefresh &&
+    connectionState.value === 'error' &&
+    isRecoverableAccessToken(nextToken, lastRejectedToken)
+  if (!canRecover) return
   lastRejectedToken = null
   isRejected.value = false
   resetBackoff()
@@ -339,9 +340,7 @@ export function usePublicRealtimeChannel(
     clearPointSnapshots(subscribe)
   }
   // ⚠ 空票据已被规范化为 null：不发起空子协议握手，也不回落登录态 dt.auth。
-  if (!hasPublicTicket()) {
-    return { ...CHANNEL, publicAbnormalCloses }
-  }
+  if (!hasPublicTicket()) return { ...CHANNEL, publicAbnormalCloses }
   // ⚠ 换屏由取数层重订，清主题表会误删它刚登记的处理器。
   return { ...useRealtimeChannel(), publicAbnormalCloses }
 }

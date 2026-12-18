@@ -148,27 +148,44 @@ async def _serve(
             await session.close(connection.id)
 
 
+async def _reject(
+    websocket: WebSocket, *, code: int, subprotocol: str | None = None
+) -> None:
+    """升级后再发关闭帧，确保 Uvicorn 与浏览器收到精确关闭码。
+
+    ⚠ RFC 6455 禁止握手前携带 WS 关闭帧；未 accept 时 close 会被 Uvicorn
+    吞成 HTTP 403，浏览器仅见 1006，导致 1008/4003/4029/1013 全部失真。
+    仅回显白名单协议标记，绝不回显凭据或未知子协议。
+
+    Args: websocket, code, subprotocol。
+    """
+    raw_protocols = websocket.headers.get("sec-websocket-protocol")
+    if subprotocol is not None or not raw_protocols:
+        await websocket.accept(subprotocol=subprotocol)
+    await websocket.close(code=code)
+
+
 async def _handshake(
     websocket: WebSocket, container: Container
 ) -> Handshake | None:
-    """验凭据并接受握手；不合法则在 accept **之前**关掉，返回 None。
-
-    ⚠ 必须在 accept 之前拒绝：accept 之后再关，客户端会先看到「连上了」
-    再被踢——它的退避会在 open 那一刻归零，于是变成每秒一次的空转重连。
-    名额也因此要在这里问，而不是等到登记那一步。
+    """验凭据并接受握手；不合法则在发送业务帧前以精确关闭码断开，返回 None。
 
     Args: websocket, container。
     """
     offered = _credential_from_subprotocols(websocket)
     if offered is None:
-        await websocket.close(code=CLOSE_UNAUTHENTICATED)
+        await _reject(
+            websocket,
+            code=CLOSE_UNAUTHENTICATED,
+            subprotocol=_offered_marker(websocket),
+        )
         return None
     marker, credential = offered
     handshake = await _authenticate(websocket, container, marker, credential)
     if handshake is None:
         return None
     if not await container.session.has_room(handshake):
-        await websocket.close(code=CLOSE_ANONYMOUS_QUOTA)
+        await _reject(websocket, code=CLOSE_ANONYMOUS_QUOTA, subprotocol=marker)
         return None
     await websocket.accept(subprotocol=marker)
     return handshake
@@ -187,16 +204,18 @@ async def _authenticate(
             return await session.authenticate_public(credential)
         return await session.authenticate(credential)
     except AuthenticationRejected:
-        await websocket.close(code=CLOSE_UNAUTHENTICATED)
+        await _reject(websocket, code=CLOSE_UNAUTHENTICATED, subprotocol=marker)
     except PublicGrantRejected:
         # ⚠ 与 1008 分开：撤回与「推送方还没对账到这枚新票据」在这里长得一样，
         # 而后者只要等一轮对账。合成 1008 会让刚发布的链接被客户端判成永久失败
-        await websocket.close(code=CLOSE_PUBLIC_GRANT_REVOKED)
+        await _reject(
+            websocket, code=CLOSE_PUBLIC_GRANT_REVOKED, subprotocol=marker
+        )
     except UserCodesUnavailable:
         # ⚠ 与「票不对」分开：这是我们自己查不到权限，客户端该过一会儿再连。
         # 混成 1008 的话，一次 auth 抖动会让所有客户端认定自己没权限而不再
         # 重连，于是 auth 恢复了通道也不会自己回来
-        await websocket.close(code=CLOSE_DEPENDENCY_DOWN)
+        await _reject(websocket, code=CLOSE_DEPENDENCY_DOWN, subprotocol=marker)
     return None
 
 
@@ -319,6 +338,21 @@ async def _wait_for_deadline(
         await asyncio.wait_for(credential_changed.wait(), timeout=timeout_s)
     except TimeoutError:
         return
+
+
+def _offered_marker(websocket: WebSocket) -> str | None:
+    """从请求头中提取已识别的协议标记，不回显凭据或未知子协议。
+
+    Args: websocket。
+    """
+    raw = websocket.headers.get("sec-websocket-protocol")
+    if not raw:
+        return None
+    for item in raw.split(","):
+        cleaned = item.strip()
+        if cleaned in SUBPROTOCOL_MARKERS:
+            return cleaned
+    return None
 
 
 def _credential_from_subprotocols(

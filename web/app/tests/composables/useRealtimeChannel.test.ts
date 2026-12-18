@@ -1166,4 +1166,34 @@ describe('令牌续期、序号保护与空票据可靠性', () => {
       scope.stop()
     }
   })
+
+  it('BUG-030: 服务端 accept 后立即以 1013/4029/4003 关闭时保留指数退避，不归零空转', () => {
+    useRealtimeChannel()
+    // 第一次：open 后未收到业务帧即被 1013 关闭，退避进入 1s -> 2s
+    latest().emit('open')
+    latest().emit('close', { code: 1013 })
+    vi.advanceTimersByTime(999)
+    expect(FakeSocket.instances).toHaveLength(1)
+    vi.advanceTimersByTime(1)
+    expect(FakeSocket.instances).toHaveLength(2)
+
+    // 第二次：再次 open 后无帧被 4029 关闭，退避保持翻倍到 2s，不能被 open 重置回 1s
+    latest().emit('open')
+    latest().emit('close', { code: 4029 })
+    vi.advanceTimersByTime(1999)
+    expect(FakeSocket.instances).toHaveLength(2)
+    vi.advanceTimersByTime(1)
+    expect(FakeSocket.instances).toHaveLength(3)
+
+    // 第三次：收到业务帧后真正复位退避，之后断线重新从 1s 开始
+    latest().emit('open')
+    latest().emit('message', {
+      data: JSON.stringify({ type: 'system', event: 'connected' }),
+    })
+    latest().emit('close', { code: 1013 })
+    vi.advanceTimersByTime(999)
+    expect(FakeSocket.instances).toHaveLength(3)
+    vi.advanceTimersByTime(1)
+    expect(FakeSocket.instances).toHaveLength(4)
+  })
 })

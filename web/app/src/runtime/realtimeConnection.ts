@@ -7,6 +7,7 @@
  */
 import {
   REALTIME_AUTH_EXPIRED_CLOSE_CODE,
+  REALTIME_PUBLIC_GRANT_CLOSE_CODE,
   type ModuleConnectionState,
   type ServerErrorFrame,
 } from '@dt/contracts'
@@ -50,8 +51,15 @@ export const CLOSE_TOKEN_EXPIRED = REALTIME_AUTH_EXPIRED_CLOSE_CODE
 /** 重连退避的起点与上限。⚠ 不退避的话，hub 一挂全站客户端会一起打它。 */
 const RECONNECT_MIN_MS = 1_000
 const RECONNECT_MAX_MS = 30_000
+// ⚠ 服务端升级后立即以可重试拒绝码关闭时，不可把尚未收到业务帧的 open 视作成功复位退避。
+const RETRYABLE_REJECT_CLOSE_CODES = new Set<number>([
+  1013,
+  4029,
+  REALTIME_PUBLIC_GRANT_CLOSE_CODE,
+])
 
 let reconnectMs = RECONNECT_MIN_MS
+let savedBackoffMs: number | null = null
 
 /**
  * 通道此刻的连接态。没有凭据、还没连过、主动关掉都是 `closed`。
@@ -88,4 +96,23 @@ export function nextBackoffMs(): number {
  */
 export function resetBackoff(): void {
   reconnectMs = RECONNECT_MIN_MS
+  savedBackoffMs = null
+}
+
+/** 握手打开时暂存旧退避；若尚未收到服务端帧即被可重试拒绝关闭则恢复退避。 */
+export function holdBackoffOnOpen(): void {
+  savedBackoffMs = reconnectMs
+  reconnectMs = RECONNECT_MIN_MS
+}
+
+/** 收到首帧后确认本次连接真正建立，正式清除暂存退避。 */
+export function confirmBackoffReset(): void {
+  savedBackoffMs = null
+}
+
+/** 升级后未收到任何服务端帧即收到 1013/4029/4003 时恢复原退避，防止 1s 空转重连。 */
+export function restoreBackoffOnImmediateReject(code: number): void {
+  if (savedBackoffMs === null) return
+  if (RETRYABLE_REJECT_CLOSE_CODES.has(code)) reconnectMs = savedBackoffMs
+  savedBackoffMs = null
 }
