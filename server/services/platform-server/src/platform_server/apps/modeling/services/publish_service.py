@@ -110,11 +110,6 @@ def inspect_run(
     model_nodes = model_nodes_of(graph)
     if not model_nodes:
         return _unservable("这条流水线里没有建模算子，没有可发布的模型")
-    if len(model_nodes) > 1:
-        return _unservable(
-            "这条流水线里有多个建模算子，无法确定要发布哪一个模型，"
-            "请只保留一个建模算子后再发布"
-        )
     model_id = model_nodes[0]
     payload = as_dict(record_of(records, model_id).preview.get("model"))
     if not payload:
@@ -172,7 +167,7 @@ def model_artifact(
     Args: graph, records。
     """
     model_nodes = model_nodes_of(graph)
-    if len(model_nodes) != 1:
+    if not model_nodes:
         return {}
     return as_dict(record_of(records, model_nodes[0]).artifact)
 

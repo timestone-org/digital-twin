@@ -512,11 +512,7 @@ def published_metrics_of(
     Args: graph, records。
     """
     model_nodes = model_nodes_of(graph)
-    if len(model_nodes) > 1:
-        return {}
-    allowed = (
-        downstream_of(graph, model_nodes[0]) if len(model_nodes) == 1 else None
-    )
+    allowed = downstream_of(graph, model_nodes[0]) if model_nodes else None
     for node in graph.nodes:
         if node.operator not in PUBLISHED_METRIC_OPERATORS:
             continue
