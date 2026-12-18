@@ -17,6 +17,7 @@ from typing import Any, cast
 
 from asyncua import Server, ua
 
+from lib.errors import Conflict
 from opcua_server.apps.instance.errors import (
     InstanceStartFailed,
     NodeDeleteFailed,
@@ -135,8 +136,10 @@ def format_node_id(
         ) from error
     if not 0 <= number <= NUMERIC_IDENTIFIER_MAX:
         raise NodeValueRejected("numeric 标识必须在 UInt32 范围内")
-    if is_canonical and str(number) != identifier:
-        raise NodeValueRejected("numeric 标识必须在 UInt32 范围内且不带前导零")
+    if is_canonical and (number < 1 or str(number) != identifier):
+        raise NodeValueRejected(
+            "numeric 标识必须在 1 到 4294967295 范围内且不带前导零"
+        )
     return f"ns={CUSTOM_NAMESPACE_INDEX};i={number}"
 
 
@@ -264,21 +267,46 @@ async def add_node(parent: Any, definition: NodeDefinition) -> BuiltNode:
             f"不支持的节点类别 {definition.node_class}"
             f"（可建：{sorted(BUILDABLE_CLASSES)}）"
         )
-    if definition.node_class == NODE_CLASS_OBJECT:
-        handle = await parent.add_object(
-            definition.node_id(), definition.qualified_name()
+    node_id = definition.node_id()
+    parsed_node_id = cast(Any, ua.NodeId).from_string(node_id)
+    if cast(bool, parsed_node_id.has_null_identifier()):
+        raise NodeValueRejected(
+            "numeric 标识 0 在 OPC UA 中保留为 Null NodeId，无法构建地址空间"
         )
-        return BuiltNode(definition=definition, handle=handle)
-    return await _add_valued(parent, definition)
+    try:
+        built = (
+            BuiltNode(
+                definition=definition,
+                handle=await parent.add_object(
+                    node_id, definition.qualified_name()
+                ),
+            )
+            if definition.node_class == NODE_CLASS_OBJECT
+            else await _add_valued(parent, definition, node_id)
+        )
+    except ua.uaerrors.BadBrowseNameDuplicated as error:
+        raise Conflict(
+            f"节点 {definition.identifier} 的浏览名 {definition.browse_name} "
+            "在同一父节点下与属性节点冲突"
+        ) from error
+    actual_node_id = cast(str, built.handle.nodeid.to_string())
+    if actual_node_id != node_id:
+        raise InstanceStartFailed(
+            f"节点 {definition.identifier} 的实际 NodeId {actual_node_id} "
+            f"与预期 {node_id} 不一致"
+        )
+    return built
 
 
-async def _add_valued(parent: Any, definition: NodeDefinition) -> BuiltNode:
+async def _add_valued(
+    parent: Any, definition: NodeDefinition, node_id: str
+) -> BuiltNode:
     """建一个带值的节点（variable / property）并按可写性设访问级别。
 
     只读节点保持 asyncua 建出来的默认（仅 CurrentRead）；可写的额外置上
     CurrentWrite 与 UserAccessLevel，这两位都置才是上位机真的能写。
 
-    Args: parent, definition。
+    Args: parent, definition, node_id。
     """
     factory = (
         parent.add_property
@@ -286,7 +314,7 @@ async def _add_valued(parent: Any, definition: NodeDefinition) -> BuiltNode:
         else parent.add_variable
     )
     handle = await factory(
-        definition.node_id(),
+        node_id,
         definition.qualified_name(),
         _initial_of(definition),
         varianttype=variant_type(_data_type_of(definition)),

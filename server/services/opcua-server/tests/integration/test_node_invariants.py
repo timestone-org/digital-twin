@@ -223,7 +223,7 @@ async def test_numeric_node_id_is_readable_at_startup_and_after_hot_addition(
 
 
 @pytest.mark.parametrize(
-    "identifier", ["abc", "-1", "1.5", "4294967296", "01001", "١"]
+    "identifier", ["0", "abc", "-1", "1.5", "4294967296", "01001", "١"]
 )
 async def test_numeric_identifier_requires_a_unique_uint32_decimal_form(
     client: httpx.AsyncClient, sign_headers: Headers, identifier: str
@@ -420,3 +420,76 @@ async def test_null_update_retains_the_current_initial_configuration(
     assert response.status_code == 200, response.text
     assert response.json()["data"]["node"]["initial_value"] == 20.5
     assert response.json()["data"]["node"]["data_type"] == "double"
+
+
+async def test_non_utf8_byte_string_written_by_client_reads_without_500(
+    client: httpx.AsyncClient, sign_headers: Headers
+) -> None:
+    """上位机写入非 UTF-8 ByteString 后，管理面读值返回 200 而不是 500。"""
+    instance = await _instance(client, sign_headers)
+    node = await _node(
+        client,
+        sign_headers,
+        instance["id"],
+        identifier="raw-bytes",
+        browse_name="RawBytes",
+        data_type="byte_string",
+        initial_value="ok",
+    )
+    await _start(client, sign_headers, instance["id"])
+    async with Client(_url(instance), timeout=5) as connected:
+        await connected.get_node(node["node_id"]).write_value(
+            ua.Variant(b"\x80\xff", ua.VariantType.ByteString)
+        )
+    response = await client.get(
+        f"{INSTANCES}/{instance['id']}/nodes/{node['id']}/value",
+        headers=sign_headers(PERM_VIEW),
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["data"]["value"] == "\ufffd\ufffd"
+
+
+async def test_duplicate_sibling_property_browse_name_is_rejected(
+    client: httpx.AsyncClient, sign_headers: Headers
+) -> None:
+    """同一父节点下的同名 property 在创建与修改时均返回 409。"""
+    instance = await _instance(client, sign_headers)
+    await _node(
+        client,
+        sign_headers,
+        instance["id"],
+        identifier="prop-1",
+        browse_name="Unit",
+        node_class="property",
+        data_type="string",
+        initial_value="C",
+    )
+    dup = await client.post(
+        f"{INSTANCES}/{instance['id']}/nodes",
+        headers=sign_headers(PERM_MANAGE),
+        json={
+            "identifier": "prop-2",
+            "browse_name": "Unit",
+            "node_class": "property",
+            "data_type": "string",
+            "initial_value": "F",
+        },
+    )
+    assert dup.status_code == 409, dup.text
+
+    second = await _node(
+        client,
+        sign_headers,
+        instance["id"],
+        identifier="prop-3",
+        browse_name="Other",
+        node_class="property",
+        data_type="string",
+        initial_value="K",
+    )
+    rename = await client.put(
+        f"{INSTANCES}/{instance['id']}/nodes/{second['id']}",
+        headers=sign_headers(PERM_MANAGE),
+        json={"browse_name": "Unit"},
+    )
+    assert rename.status_code == 409, rename.text

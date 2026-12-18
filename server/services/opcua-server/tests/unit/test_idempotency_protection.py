@@ -329,6 +329,7 @@ async def test_create_node_commit_outcome_unknown_retains_claim(
     )
     monkeypatch.setattr(service, "_require_instance", AsyncMock())
     monkeypatch.setattr(service, "_guard_identifier", AsyncMock())
+    monkeypatch.setattr(service, "_guard_property_browse_name", AsyncMock())
     monkeypatch.setattr(
         service, "_parent_identifier", AsyncMock(return_value=None)
     )

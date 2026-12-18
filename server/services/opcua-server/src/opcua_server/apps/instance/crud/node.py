@@ -38,6 +38,38 @@ class NodeCrud(CrudBase[Node]):
         )
         return result.scalars().one_or_none()
 
+    async def has_property_browse_name_conflict(
+        self,
+        session: AsyncSession,
+        *,
+        instance_id: uuid.UUID,
+        parent_id: uuid.UUID | None,
+        browse_name: str,
+        node_class: str,
+        exclude_id: uuid.UUID | None = None,
+    ) -> bool:
+        """检查同一父节点下是否与 property 节点的 BrowseName 冲突。
+
+        Args: session, instance_id, parent_id, browse_name, node_class,
+            exclude_id。
+        """
+        parent_filter = (
+            Node.parent_id.is_(None)
+            if parent_id is None
+            else Node.parent_id == parent_id
+        )
+        statement = select(Node.id).where(
+            Node.instance_id == instance_id,
+            parent_filter,
+            Node.browse_name == browse_name,
+        )
+        if node_class != "property":
+            statement = statement.where(Node.node_class == "property")
+        if exclude_id is not None:
+            statement = statement.where(Node.id != exclude_id)
+        result = await session.execute(statement.limit(1))
+        return result.scalar_one_or_none() is not None
+
     async def list_by_ids(
         self,
         session: AsyncSession,

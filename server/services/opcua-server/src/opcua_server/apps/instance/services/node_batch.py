@@ -22,6 +22,7 @@ from opcua_server.apps.instance.errors import (
     InstanceNotFound,
     InstanceNotRunning,
 )
+from opcua_server.apps.instance.runtime.datatypes import json_safe_value
 from opcua_server.apps.instance.runtime.instance import RunningInstance
 from opcua_server.apps.instance.runtime.supervisor import InstanceSupervisor
 from opcua_server.apps.instance.schemas import (
@@ -183,5 +184,5 @@ async def _write_one(
         is_written=True,
         identifier=facts.identifier,
         node_id=facts.node_id,
-        value=written,
+        value=json_safe_value(written),
     )
