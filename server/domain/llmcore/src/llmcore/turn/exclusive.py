@@ -4,6 +4,8 @@ from collections.abc import Set
 
 from langchain_core.messages import AIMessage
 
+from llmcore.tools.names import filter_function_call_blocks
+
 
 def isolate_exclusive_call(
     reply: AIMessage, exclusive_names: Set[str]
@@ -18,8 +20,19 @@ def isolate_exclusive_call(
     )
     if selected is None:
         return reply
-    if len(reply.tool_calls) == 1 and not reply.invalid_tool_calls:
-        return reply
-    return reply.model_copy(
-        update={"tool_calls": [selected], "invalid_tool_calls": []}
+    filtered_content = filter_function_call_blocks(
+        reply.content, selected.get("id")
     )
+    if (
+        len(reply.tool_calls) == 1
+        and not reply.invalid_tool_calls
+        and filtered_content is None
+    ):
+        return reply
+    updates: dict[str, object] = {
+        "tool_calls": [selected],
+        "invalid_tool_calls": [],
+    }
+    if filtered_content is not None:
+        updates["content"] = filtered_content
+    return reply.model_copy(update=updates)

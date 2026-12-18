@@ -18,6 +18,8 @@ from typing import Any, cast
 from langchain_core.messages import AIMessage, BaseMessage
 from langchain_core.tools import BaseTool
 
+from llmcore.tools.names import rename_function_call_blocks
+
 # 点号在这一路上的替身
 WIRE_DOT = "__"
 _DOT = "."
@@ -72,12 +74,20 @@ def restored(reply: AIMessage) -> AIMessage:
 
     Args: reply。
     """
-    if not reply.tool_calls:
+    renamed_calls = (
+        [{**call, _NAME: from_wire(call[_NAME])} for call in reply.tool_calls]
+        if reply.tool_calls
+        else None
+    )
+    renamed_content = rename_function_call_blocks(reply.content, from_wire)
+    if renamed_calls is None and renamed_content is None:
         return reply
-    renamed = [
-        {**call, _NAME: from_wire(call[_NAME])} for call in reply.tool_calls
-    ]
-    return reply.model_copy(update={"tool_calls": renamed})
+    updates: dict[str, object] = {}
+    if renamed_calls is not None:
+        updates["tool_calls"] = renamed_calls
+    if renamed_content is not None:
+        updates["content"] = renamed_content
+    return reply.model_copy(update=updates)
 
 
 def _wired_decl(tool: ToolDecl) -> ToolDecl:
@@ -102,9 +112,19 @@ def _wired_message(message: BaseMessage) -> BaseMessage:
 
     Args: message。
     """
-    if not isinstance(message, AIMessage) or not message.tool_calls:
+    if not isinstance(message, AIMessage):
         return message
-    renamed = [
-        {**call, _NAME: to_wire(call[_NAME])} for call in message.tool_calls
-    ]
-    return message.model_copy(update={"tool_calls": renamed})
+    renamed_calls = (
+        [{**call, _NAME: to_wire(call[_NAME])} for call in message.tool_calls]
+        if message.tool_calls
+        else None
+    )
+    renamed_content = rename_function_call_blocks(message.content, to_wire)
+    if renamed_calls is None and renamed_content is None:
+        return message
+    updates: dict[str, object] = {}
+    if renamed_calls is not None:
+        updates["tool_calls"] = renamed_calls
+    if renamed_content is not None:
+        updates["content"] = renamed_content
+    return message.model_copy(update=updates)

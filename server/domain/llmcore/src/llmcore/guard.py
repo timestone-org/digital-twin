@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from typing import Any, Protocol, runtime_checkable
 
 import httpx
+import httpx2
 from langchain_core.messages import AIMessage, BaseMessage, BaseMessageChunk
 from langchain_core.tools import BaseTool
 from openai import OpenAIError
@@ -143,17 +144,27 @@ class GuardedModel:
                 if sink is None
                 else await _drain(bound.astream(messages), sink)
             )
+            answer = _as_ai_message(reply)
         except OUR_FAULT as error:
             _log_rejection(choice, error)
             raise ModelRejected(reason_of(error)) from error
-        except (TimeoutError, httpx.TimeoutException) as error:
+        except (
+            TimeoutError,
+            httpx.TimeoutException,
+            httpx2.TimeoutException,
+        ) as error:
             breaker.record_failure("timeout")
             raise ModelUnavailable("模型响应超时，请稍后重试") from error
+        except (httpx.TransportError, httpx2.TransportError) as error:
+            breaker.record_failure(type(error).__name__)
+            raise ModelUnavailable("模型连接中断，请稍后重试") from error
         except OpenAIError as error:
             breaker.record_failure(type(error).__name__)
             raise ModelUnavailable(reason_of(error)) from error
+        except ModelUnavailable:
+            breaker.record_failure("stream_unavailable")
+            raise
         breaker.record_success()
-        answer = _as_ai_message(reply)
         if rewire is not None:
             answer = rewire.inbound(answer)
         _log_usage(choice, answer)

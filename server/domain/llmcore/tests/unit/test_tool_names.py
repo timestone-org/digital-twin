@@ -44,3 +44,29 @@ def test_only_an_unambiguous_offered_alias_is_restored(
     reply = AIMessage(content="", tool_calls=[tool_call(given, {}, "c1")])
 
     assert restore_offered_aliases(reply, offered) is reply
+
+
+def test_restore_offered_aliases_rewrites_content_function_call_blocks() -> (
+    None
+):
+    reply = AIMessage(
+        content=[
+            {
+                "type": "function_call",
+                "id": "fc_alias",
+                "call_id": "c1",
+                "name": "records_find",
+                "arguments": "{}",
+                "status": "completed",
+            }
+        ],
+        tool_calls=[tool_call("records_find", {}, "c1")],
+    )
+
+    restored = restore_offered_aliases(reply, frozenset({"records.find"}))
+
+    assert restored.tool_calls[0]["name"] == "records.find"
+    assert isinstance(restored.content, list)
+    block = restored.content[0]
+    assert isinstance(block, dict)
+    assert block["name"] == "records.find"

@@ -66,3 +66,71 @@ def test_the_reply_comes_back_with_the_canonical_names() -> None:
 def test_a_reply_without_tool_calls_is_left_alone() -> None:
     reply = AIMessage(content="好")
     assert wire_names.restored(reply) is reply
+
+
+def test_content_function_call_blocks_are_rewritten_both_ways() -> None:
+    """Responses API 的 content function_call 块与 tool_calls 必须同步改名。"""
+    reply = AIMessage(
+        content=[
+            {"type": "output_text", "text": "先检索"},
+            {
+                "type": "function_call",
+                "id": "fc_1",
+                "call_id": "c1",
+                "name": "points__search",
+                "arguments": '{"keyword":"温度"}',
+                "status": "completed",
+            },
+        ],
+        tool_calls=[
+            {
+                "type": "tool_call",
+                "id": "c1",
+                "name": "points__search",
+                "args": {"keyword": "温度"},
+            }
+        ],
+    )
+    canonical = wire_names.restored(reply)
+    assert canonical.tool_calls[0]["name"] == "points.search"
+    assert isinstance(canonical.content, list)
+    fc_block = canonical.content[1]
+    assert isinstance(fc_block, dict)
+    assert fc_block["name"] == "points.search"
+
+    wired = wire_names.wired_messages([canonical])[0]
+    assert isinstance(wired, AIMessage)
+    assert wired.tool_calls[0]["name"] == "points__search"
+    assert isinstance(wired.content, list)
+    wired_fc = wired.content[1]
+    assert isinstance(wired_fc, dict)
+    assert wired_fc["name"] == "points__search"
+
+
+def test_wired_messages_rewrites_content_only_dotted_function_call() -> None:
+    historical = AIMessage(
+        content=[
+            {
+                "type": "function_call",
+                "call_id": "c1",
+                "name": "points.search",
+                "arguments": "{}",
+            }
+        ],
+        tool_calls=[],
+    )
+    wired = wire_names.wired_messages([historical])[0]
+    assert isinstance(wired, AIMessage)
+    assert isinstance(wired.content, list)
+    block = wired.content[0]
+    assert isinstance(block, dict)
+    assert block["name"] == "points__search"
+
+    plain = AIMessage(content="纯文本")
+    assert wire_names.wired_messages([plain])[0] is plain
+
+    restored_content_only = wire_names.restored(wired)
+    assert isinstance(restored_content_only.content, list)
+    restored_block = restored_content_only.content[0]
+    assert isinstance(restored_block, dict)
+    assert restored_block["name"] == "points.search"
