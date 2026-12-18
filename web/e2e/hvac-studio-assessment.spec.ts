@@ -62,9 +62,39 @@ async function studioFixtures(page: Page): Promise<void> {
       {
         preview: {
           metrics: {
+            kind: 'metrics',
+            task: 'regression',
             evaluation_sample_rows: 13,
             pairs_truncated: false,
-            pairs: Array.from({ length: 13 }, (_, i) => [i, i + 1]),
+            pairs: [
+              [0, 0],
+              [4, 5.2],
+              [8, 6.8],
+              [12, 13.5],
+              [16, 14.9],
+              [20, 21.8],
+              [24, 22.1],
+              [28, 30.4],
+              [32, 29.6],
+              [36, 35.1],
+              [40, 42.3],
+              [45, 41.2],
+              [50, 48.5],
+            ],
+            residual_bins: [
+              [-3, -1.5, 2],
+              [-1.5, 0, 3],
+              [0, 1.5, 4],
+              [1.5, 3, 3],
+              [3, 4.5, 1],
+            ],
+            metrics: {
+              mae: 3.16437,
+              r2: 0.1281,
+              rmse: 4.16597,
+              residual_mean: 0.35,
+              residual_std: 2.05,
+            },
           },
         },
       },
@@ -138,8 +168,21 @@ test('按当前工作流展示测试误差、样本划分和关机版本', async
   await expect(assessment.getByText('0.128', { exact: true })).toBeHidden()
   await detail.press('Enter')
   await expect(assessment.getByText('0.128', { exact: true })).toBeVisible()
+  await expect(
+    assessment.getByText('回归诊断图', { exact: true }),
+  ).toBeVisible()
+  await expect(assessment.locator('.dt-ml-regress__lead svg')).toHaveCount(1)
+  await expect(assessment.locator('.dt-ml-regress__aux svg')).toHaveCount(2)
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true)
   await page.evaluate(() => document.fonts.ready)
-  await page.screenshot({ path: info.outputPath('startup-assessment.png') })
+  await page.screenshot({
+    path: info.outputPath('startup-assessment.png'),
+    fullPage: true,
+  })
   await page.getByRole('button', { name: /包装间/ }).click()
   await expect(page).toHaveURL(/room=r2/)
   await expect(assessment.getByText('-0.320', { exact: true })).toBeVisible()

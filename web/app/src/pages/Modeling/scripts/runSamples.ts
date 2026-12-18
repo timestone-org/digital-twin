@@ -1,12 +1,14 @@
-/** @fileoverview 从冻结训练记录读取切分事件数和实际评估样本数。 */
+/** @fileoverview 从冻结训练记录读取切分事件数、评估样本数及回归诊断摘要。 */
 import type { ModelingNodeRun, ModelingRun } from '@dt/contracts'
 import { getModelingNodeRun } from '@/api/modeling'
+import { previewOf, type MetricsPreview } from '../Canvas/scripts/preview'
 import { recordOf } from '../Canvas/scripts/reportBlocks'
 
 export interface RunSamples {
   training: number | null
   testing: number | null
   immediate: number | null
+  metricsPreview: MetricsPreview | null
 }
 
 const SPLITS = ['split_dataset', 'split_samples']
@@ -74,6 +76,9 @@ export async function readRunSamples(
     preview(run, EVALUATORS, signal, loaded),
   ])
   const metrics = recordOf(evaluation['metrics'])
+  const parsed = previewOf(metrics)
+  const metricsPreview =
+    parsed.kind === 'metrics' && parsed.task === 'regression' ? parsed : null
   // 训练段加权会重复行，测试段在切分后还可能过滤样本。
   const testing =
     count(metrics['evaluation_sample_rows']) ?? rows(split['test'])
@@ -81,5 +86,6 @@ export async function readRunSamples(
     training: rows(split['train']),
     testing,
     immediate: immediateCount(metrics, testing),
+    metricsPreview,
   }
 }
