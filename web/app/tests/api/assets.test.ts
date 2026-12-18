@@ -82,6 +82,7 @@ describe('素材面的前缀', () => {
     requestData.mockResolvedValue(ASSET_WIRE)
     await assets.finalizeUpload('a1', '图.png')
     expect(lastCall(requestData)[0]).toBe('/assets/a1:finalize')
+    expect(lastCall(requestData)[1].timeoutMs).toBe(140_000)
 
     await assets.deleteAsset('a1')
     expect(lastCall(request)[0]).toBe('/assets/a1')
@@ -219,6 +220,7 @@ it('重新上传先直传再确认原 ID，确认不发送新文件名', async (
       baseUrl: PLATFORM_PREFIX,
       method: 'POST',
       body: { upload_id: 'upload1', expected_checksum: 'x' },
+      timeoutMs: 140_000,
     },
   ])
   expect(saved.id).toBe(original.id)

@@ -54,6 +54,8 @@ _TEMPORARY_CODES = frozenset(
     }
 )
 _TEMPORARY_STATUSES = frozenset({"408", "429", "500", "502", "503", "504"})
+# 服务端大对象拷贝的单次读预算下限（不低于 60s，且不自动重试）
+_COPY_MIN_READ_TIMEOUT_S = 60.0
 # ⚠ 托管下载默认把每次 get_object 再包 5 次重试，与客户端的重试相乘；
 # 重试只留客户端那一层
 _TRANSFER = TransferConfig(num_download_attempts=1)
@@ -103,9 +105,19 @@ class S3ObjectStore:
     """一个桶的字节面。键的形状由调用方决定，本类不认识任何业务概念。"""
 
     def __init__(
-        self, client: S3Client, bucket: str, public_base: str = ""
+        self,
+        client: S3Client,
+        bucket: str,
+        public_base: str = "",
+        *,
+        write_client: S3Client | None = None,
+        copy_client: S3Client | None = None,
     ) -> None:
         self._client = client
+        # ⚠ 写操作超时按不可重试处理（total_max_attempts=1）；
+        # 服务端大对象拷贝使用独立的读超时预算，同样禁用自动重试。
+        self._write_client = write_client or client
+        self._copy_client = copy_client or self._write_client
         self._bucket = bucket
         # 浏览器侧的直传落点；空串表示原样用签出来的地址（测试与本机直连）
         self._public_base = public_base
@@ -115,7 +127,7 @@ class S3ObjectStore:
     ) -> None:
         """写一个对象，已存在即覆盖。"""
         await self._call(
-            self._client.put_object,
+            self._write_client.put_object,
             Bucket=self._bucket,
             Key=key,
             Body=data,
@@ -128,7 +140,7 @@ class S3ObjectStore:
         """原子创建对象。Args: key, data, content_type。"""
         try:
             await self._call(
-                self._client.put_object,
+                self._write_client.put_object,
                 Bucket=self._bucket,
                 Key=key,
                 Body=data,
@@ -202,7 +214,7 @@ class S3ObjectStore:
     ) -> None:
         """把本地文件流式写成一个对象；大文件由托管传输分片上传。"""
         await self._call(
-            self._client.upload_file,
+            self._write_client.upload_file,
             Filename=str(path),
             Bucket=self._bucket,
             Key=key,
@@ -241,7 +253,7 @@ class S3ObjectStore:
         if expected_etag is not None:
             condition["CopySourceIfMatch"] = f'"{expected_etag}"'
         await self._call(
-            self._client.copy_object,
+            self._copy_client.copy_object,
             Bucket=self._bucket,
             Key=target_key,
             CopySource={"Bucket": self._bucket, "Key": source_key},
@@ -252,7 +264,7 @@ class S3ObjectStore:
     async def delete(self, key: str) -> None:
         """删一个对象。删不存在的键不是错误。"""
         await self._call(
-            self._client.delete_object, Bucket=self._bucket, Key=key
+            self._write_client.delete_object, Bucket=self._bucket, Key=key
         )
 
     async def delete_prefix(self, prefix: str) -> int:
@@ -353,15 +365,23 @@ class S3ObjectStore:
             raise ObjectStoreError("对象存储操作失败") from error
 
 
-def create_object_store(settings: ObjectStoreSettings) -> S3ObjectStore:
-    """按配置造一个客户端。进程内共用一个实例即可，boto3 客户端线程安全。
+def _build_client(
+    settings: ObjectStoreSettings,
+    *,
+    read_timeout_s: float,
+    total_max_attempts: int,
+) -> S3Client:
+    """按给定的读超时与总尝试次数构造 boto3 S3 客户端。
 
-    @param settings 连接组
+    ⚠ standard 模式下必须使用 `total_max_attempts` 而非 `max_attempts`：
+    botocore 会把 `max_attempts` 加一视作总尝试次数，导致多出一次重试。
+
+    Args: settings, read_timeout_s, total_max_attempts。
     """
     # pyright: ignore 的理由 —— boto3.client 的重载覆盖上百个服务，只有装了
     # stubs 的那一个有真类型，其余一律 Unknown，整个符号于是被判成部分未知。
     # 返回值这一侧已由 S3Client 标注钉住，未知只停在这一行。
-    client: S3Client = boto3.client(  # pyright: ignore[reportUnknownMemberType]
+    return boto3.client(  # pyright: ignore[reportUnknownMemberType]
         "s3",
         endpoint_url=settings.objectstore_endpoint,
         aws_access_key_id=settings.objectstore_access_key.get_secret_value(),
@@ -379,15 +399,41 @@ def create_object_store(settings: ObjectStoreSettings) -> S3ObjectStore:
                 )
             },
             connect_timeout=settings.objectstore_connect_timeout_s,
-            read_timeout=settings.objectstore_read_timeout_s,
+            read_timeout=read_timeout_s,
             retries={
-                "max_attempts": settings.objectstore_max_attempts,
+                "total_max_attempts": total_max_attempts,
                 "mode": "standard",
             },
         ),
     )
+
+
+def create_object_store(settings: ObjectStoreSettings) -> S3ObjectStore:
+    """按配置造一个对象存储实例；读、写、服务端拷贝使用各自独立的超时与重试策略。
+
+    @param settings 连接组
+    """
+    read_client = _build_client(
+        settings,
+        read_timeout_s=settings.objectstore_read_timeout_s,
+        total_max_attempts=settings.objectstore_max_attempts,
+    )
+    write_client = _build_client(
+        settings,
+        read_timeout_s=settings.objectstore_read_timeout_s,
+        total_max_attempts=1,
+    )
+    copy_client = _build_client(
+        settings,
+        read_timeout_s=max(
+            settings.objectstore_read_timeout_s, _COPY_MIN_READ_TIMEOUT_S
+        ),
+        total_max_attempts=1,
+    )
     return S3ObjectStore(
-        client,
+        read_client,
         settings.objectstore_bucket,
         settings.objectstore_public_base,
+        write_client=write_client,
+        copy_client=copy_client,
     )
