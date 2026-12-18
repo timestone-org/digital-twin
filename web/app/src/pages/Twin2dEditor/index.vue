@@ -24,6 +24,7 @@ import { useSubEditorRouteGuard } from '@/features/dashboard/useSubEditorRouteGu
 import EditorStage from './components/EditorStage.vue'
 import StyleLibraryDrawer from './components/StyleLibraryDrawer.vue'
 import Twin2dDiagnostics from './components/Twin2dDiagnostics.vue'
+import Twin2dEdgeStyleStudio from './components/Twin2dEdgeStyleStudio.vue'
 import Twin2dOutlinePane from './components/Twin2dOutlinePane.vue'
 import Twin2dRightPane from './components/Twin2dRightPane.vue'
 import Twin2dRuntimePreview from './components/Twin2dRuntimePreview.vue'
@@ -70,8 +71,10 @@ const fitRequest = ref(0)
 /** 样式库抽屉开着没有。 */
 const libraryOpen = ref(false)
 // ⚠ 编辑面开着时抽屉已经关闭，键盘手势仍必须暂停。
-/** 带预览的样式编辑面；空串表示关闭。 */
+/** 带预览的节点样式编辑面；空串表示关闭。 */
 const styleEditId = ref('')
+/** 带预览的连线样式编辑面；空串表示关闭。 */
+const edgeStyleEditId = ref('')
 /** 图元树选中项；右栏字段与画布高亮共用，空串表示未选。 */
 const selectedPrim = ref('')
 
@@ -175,7 +178,10 @@ useTwin2dShortcuts({
   grid: () => config.value?.canvas.grid ?? 0,
   // ⚠ 编辑面也算一道覆盖层：它开着的时候抽屉已经被 `focusStyle` 关掉了，只认
   //   `libraryOpen` 的话这道硬闸自己失效，Delete 会去删画布上选中的那个节点
-  suspended: () => libraryOpen.value || styleEditId.value !== '',
+  suspended: () =>
+    libraryOpen.value ||
+    styleEditId.value !== '' ||
+    edgeStyleEditId.value !== '',
 })
 
 /**
@@ -210,6 +216,7 @@ function openStyleStudio(id: string): void {
     closeStyleStudio()
     return
   }
+  edgeStyleEditId.value = ''
   styleEditId.value = id
   selection.focusStyle('styles', id)
   libraryOpen.value = false
@@ -219,6 +226,26 @@ function openStyleStudio(id: string): void {
 function closeStyleStudio(): void {
   styleEditId.value = ''
   if (selection.styleFocus.value?.kind === 'styles') {
+    selection.clearStyleFocus()
+  }
+}
+
+/** 进入页内全宽连线样式可视化工作台。 */
+function openEdgeStyleStudio(id: string): void {
+  if (id === '') {
+    closeEdgeStyleStudio()
+    return
+  }
+  styleEditId.value = ''
+  edgeStyleEditId.value = id
+  selection.focusStyle('edgeStyles', id)
+  libraryOpen.value = false
+}
+
+/** 退出连线样式工作台，返回 2D 主画布。 */
+function closeEdgeStyleStudio(): void {
+  edgeStyleEditId.value = ''
+  if (selection.styleFocus.value?.kind === 'edgeStyles') {
     selection.clearStyleFocus()
   }
 }
@@ -359,6 +386,20 @@ onBeforeUnmount(page.dispose)
           @save="save"
         />
 
+        <Twin2dEdgeStyleStudio
+          v-else-if="edgeStyleEditId !== ''"
+          class="min-h-0 flex-1"
+          :config="config"
+          :style-id="edgeStyleEditId"
+          @close="closeEdgeStyleStudio"
+          @change="commit"
+          @merge="commitMerged"
+          @end-merge="endMerge"
+          @undo="page.doc.value?.undo()"
+          @redo="page.doc.value?.redo()"
+          @save="save"
+        />
+
         <DtResizableLayout
           v-else
           class="min-h-0 flex-1"
@@ -477,6 +518,7 @@ onBeforeUnmount(page.dispose)
                 @copy-prim="commands.handlers.copy()"
                 @paste-prim="commands.handlers.paste()"
                 @edit-style="openStyleStudio"
+                @edit-edge-style="openEdgeStyleStudio"
                 @write-binding="binding.write"
                 @drop-binding="binding.drop"
                 @add-binding="binding.bind"
@@ -494,6 +536,7 @@ onBeforeUnmount(page.dispose)
           @change="commit"
           @focus="focusStyle"
           @open-studio="openStyleStudio"
+          @open-edge-studio="openEdgeStyleStudio"
         />
 
         <PointPickerDialog

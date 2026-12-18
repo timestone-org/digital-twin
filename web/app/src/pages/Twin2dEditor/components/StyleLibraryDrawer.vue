@@ -14,6 +14,7 @@
 import { Twin2dNodeBox, normalizeNodes } from '@dt/twin2d'
 import type {
   Twin2dConfig,
+  Twin2dEdgeView,
   Twin2dNode,
   Twin2dNodeSize,
   Twin2dNodeStyle,
@@ -34,6 +35,8 @@ import { computed, ref } from 'vue'
 import type { CSSProperties } from 'vue'
 
 import { downloadText } from '@/utils/downloadJson'
+
+import { buildEdgeStyleThumb } from '../scripts/edgeStylePreview'
 
 import type { Twin2dStyleKind } from '../scripts/editorSelection'
 import type { Twin2dAdded } from '../scripts/nodeOps'
@@ -97,6 +100,8 @@ const emit = defineEmits<{
   focus: [kind: Twin2dStyleKind, id: string]
   /** 请求页面进入全宽节点样式工作台。 */
   openStudio: [id: string]
+  /** 请求页面进入全宽连线样式工作台。 */
+  openEdgeStudio: [id: string]
 }>()
 
 const THUMB_BOX: Twin2dNodeSize = { w: 52, h: 34 }
@@ -141,16 +146,24 @@ const rows = computed<readonly Twin2dStyleLibRow[]>(() => {
 interface LibRowItem {
   row: Twin2dStyleLibRow
   thumb: StyleThumb | null
+  edgeThumb: Twin2dEdgeView | null
 }
 
-/** 为当前可见行附带节点样式缩略图。 */
+/** 为当前可见行附带节点或连线样式缩略图。 */
 const rowItems = computed<readonly LibRowItem[]>(() =>
   rows.value.map((row) => {
-    if (row.kind !== 'styles') return { row, thumb: null }
+    if (row.kind !== 'styles') {
+      const edgeStyle = twin2dEdgeStyleOf(props.config, row.id)
+      return {
+        row,
+        thumb: null,
+        edgeThumb: edgeStyle === null ? null : buildEdgeStyleThumb(edgeStyle),
+      }
+    }
     const style = twin2dNodeStyleOf(props.config, row.id)
-    if (style === null) return { row, thumb: null }
+    if (style === null) return { row, thumb: null, edgeThumb: null }
     const previewNode = normalizeNodes([{ id: style.id, styleId: style.id }])[0]
-    if (previewNode === undefined) return { row, thumb: null }
+    if (previewNode === undefined) return { row, thumb: null, edgeThumb: null }
     return {
       row,
       thumb: {
@@ -158,6 +171,7 @@ const rowItems = computed<readonly LibRowItem[]>(() =>
         style,
         fit: twin2dPreviewFit(THUMB_BOX, style.size, THUMB_MAX_ZOOM),
       },
+      edgeThumb: null,
     }
   }),
 )
@@ -174,6 +188,12 @@ function push(next: Twin2dConfig): void {
 function openStudioFor(id: string): void {
   emit('focus', 'styles', id)
   emit('openStudio', id)
+  emit('update:open', false)
+}
+
+function openEdgeStudioFor(id: string): void {
+  emit('focus', 'edgeStyles', id)
+  emit('openEdgeStudio', id)
   emit('update:open', false)
 }
 
@@ -286,7 +306,7 @@ function close(): void {
   <DtModal
     :model-value="open"
     title="样式库"
-    description="统一管理内置样式和当前图的自定义样式。节点样式支持进入可视化工作台编辑，已修改的内置样式可随时恢复。"
+    description="统一管理内置样式和当前图的自定义样式。节点样式与连线样式均支持进入可视化工作台编辑，已修改的内置样式可随时恢复。"
     width="48rem"
     data-test="style-library"
     @update:model-value="emit('update:open', $event)"
@@ -397,6 +417,26 @@ function close(): void {
               />
             </span>
           </span>
+          <span
+            v-else-if="item.edgeThumb !== null"
+            class="t2lib-edge-chip"
+            :style="{ color: item.edgeThumb.accent }"
+            :data-test="`style-lib-edge-thumb-${item.row.id}`"
+          >
+            <svg viewBox="0 0 52 34" width="52" height="34" aria-hidden="true">
+              <path
+                v-for="stroke in item.edgeThumb.strokes"
+                :key="stroke.id"
+                v-bind="stroke.attrs"
+                :d="item.edgeThumb.path"
+              />
+              <polygon
+                v-for="marker in item.edgeThumb.markers"
+                :key="marker.id"
+                v-bind="marker.attrs"
+              />
+            </svg>
+          </span>
           <span v-else class="t2lib-edge-chip">
             <DtIcon name="link" :size="14" />
           </span>
@@ -428,6 +468,19 @@ function close(): void {
             title="进入可视化样式工作台编辑"
             :data-test="`style-lib-edit-${item.row.key}`"
             @click="openStudioFor(item.row.id)"
+          >
+            编辑
+          </DtButton>
+          <DtButton
+            v-else
+            size="xs"
+            variant="soft"
+            intent="primary"
+            icon="pencil"
+            aria-label="可视化编辑连线样式"
+            title="进入连线样式可视化工作台编辑"
+            :data-test="`style-lib-edit-edge-${item.row.id}`"
+            @click="openEdgeStudioFor(item.row.id)"
           >
             编辑
           </DtButton>

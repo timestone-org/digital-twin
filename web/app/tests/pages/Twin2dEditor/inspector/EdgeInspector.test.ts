@@ -442,3 +442,10 @@ it('两端独立提供端口定位说明，交代周长优先与自动回退', a
   }
   wrapper.unmount()
 })
+
+it('点击「可视化编辑此连线样式」按当前连线 styleId 抛出 editEdgeStyle', async () => {
+  const wrapper = mountInspector(E1)
+
+  await wrapper.get('[data-test="edge-edit-style"]').trigger('click')
+  expect(wrapper.emitted('editEdgeStyle')).toEqual([['water']])
+})

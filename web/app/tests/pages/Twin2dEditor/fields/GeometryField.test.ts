@@ -233,6 +233,36 @@ describe('路径与折线', () => {
 
     expect(wrapper.emitted('blur')).toHaveLength(1)
   })
+
+  // ⚠ 焦点停在几何下拉或取点按钮上时，切到折线或画布回流新点必须立刻同步折线点文本，不能残留空串并误标红
+  it('焦点在几何下拉上切到折线时，折线点框立即回显初始三点且不标红', async () => {
+    const wrapper = mountField(RECT)
+
+    await wrapper.find('[data-test="geometry-kind"]').trigger('focusin')
+    selectBy(wrapper, '几何').vm.$emit('update:modelValue', 'poly')
+    await wrapper.setProps({ modelValue: lastWrite(wrapper) })
+
+    const box = wrapper.find('[data-test="geometry-points"]')
+    expect((box.element as HTMLInputElement).value).toBe('0,1 0.5,0 1,1')
+    expect(wrapper.text()).not.toContain('至少两个点')
+  })
+
+  it('焦点在取点按钮上且画布持续落点时，折线点框实时同步最新点序列', async () => {
+    const wrapper = mountField(POLY, { canPick: true, picked: [] })
+
+    await wrapper.find('[data-test="geometry-pick-end"]').trigger('focusin')
+    await wrapper.setProps({
+      picked: [
+        [0, 0.5],
+        [0.5, 0],
+        [1, 0.5],
+      ],
+    })
+    await wrapper.setProps({ modelValue: lastWrite(wrapper) })
+
+    const box = wrapper.find('[data-test="geometry-points"]')
+    expect((box.element as HTMLInputElement).value).toBe('0,0.5 0.5,0 1,0.5')
+  })
 })
 
 describe('数字格子', () => {

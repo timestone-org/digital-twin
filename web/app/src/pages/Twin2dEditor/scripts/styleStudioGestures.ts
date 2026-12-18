@@ -38,6 +38,7 @@ import type {
   Twin2dStudioTool,
   Twin2dStylePortHandle,
 } from './styleStudioOps'
+import { moveVecPolyVertex, removeVecPolyVertex } from './styleStudioVecPick'
 import type {
   Twin2dGestureFrame,
   Twin2dGestureKind,
@@ -46,6 +47,7 @@ import type {
 
 const MIDDLE_BUTTON = 1
 const LEFT_BUTTON = 0
+const RIGHT_BUTTON = 2
 
 export interface StyleStudioCanvasCallbacks {
   nodeStyle: () => Twin2dNodeStyle
@@ -59,6 +61,9 @@ export interface StyleStudioCanvasCallbacks {
   onPickPort: (id: string) => void
   onCommitStyle: (style: Twin2dNodeStyle) => void
   onSetTool: (tool: Twin2dStudioTool) => void
+  onPickVecPoint?: (local: Pt, snap: boolean) => void
+  onUndoVecPoint?: () => void
+  onEndVecPick?: () => void
 }
 
 export interface StudioGestureCtx {
@@ -136,7 +141,34 @@ export function createPrimOverlayHandlers(ctx: StudioGestureCtx) {
     )
   }
 
-  return { startPrimResize, startFillEdgeDrag, pickAnchorSpot, onConvertToAbs }
+  function startVecVertexDrag(index: number, event: PointerEvent): void {
+    const prim = ctx.selectedPrimNode.value
+    if (!twin2dClaimPointer(event) || prim === null) return
+    const base = ctx.opts.nodeStyle()
+    const rect = ctx.selectedRect.value ?? fallbackNodeRect(base.size)
+    ctx.startDraftDrag('bend', event, (frame) => {
+      const moved = moveVecPolyVertex(prim, index, frame.to, rect, !frame.alt)
+      return moved === prim ? null : replacePrimInStyle(base, moved)
+    })
+  }
+
+  function removeVecVertex(index: number): void {
+    const prim = ctx.selectedPrimNode.value
+    if (prim === null) return
+    const next = removeVecPolyVertex(prim, index)
+    if (next !== prim) {
+      ctx.opts.onCommitStyle(replacePrimInStyle(ctx.opts.nodeStyle(), next))
+    }
+  }
+
+  return {
+    startPrimResize,
+    startFillEdgeDrag,
+    pickAnchorSpot,
+    onConvertToAbs,
+    startVecVertexDrag,
+    removeVecVertex,
+  }
 }
 
 /** 构造节点外框缩放与引脚沿轮廓拖拽处理器。 */
@@ -176,6 +208,25 @@ export function createHandleStageHandlers(ctx: StudioGestureCtx) {
   return { startNodeResize, startPortDrag }
 }
 
+/** 矢量取点模式下统一处理左键落点与右键撤销上一点。 */
+function handlePickVecPointerDown(
+  ctx: StudioGestureCtx,
+  event: PointerEvent,
+  stopPropagation: boolean,
+): void {
+  if (event.button === RIGHT_BUTTON) {
+    event.preventDefault()
+    if (stopPropagation) event.stopPropagation()
+    ctx.opts.onUndoVecPoint?.()
+    return
+  }
+  if (event.button !== LEFT_BUTTON) return
+  event.stopPropagation()
+  const base = ctx.opts.nodeStyle()
+  const local = clientToNodeLocal(ctx.opts.nodeHostEl.value, base.size, event)
+  if (local !== null) ctx.opts.onPickVecPoint?.(local, !event.altKey)
+}
+
 /** 构造节点主体点击/拖动/悬停与空白舞台平移、加引脚处理器。 */
 export function createNodeStageHandlers(ctx: StudioGestureCtx) {
   function onAddPortClick(event: PointerEvent): void {
@@ -194,13 +245,17 @@ export function createNodeStageHandlers(ctx: StudioGestureCtx) {
   }
 
   function onNodePointerMove(event: PointerEvent): void {
-    if (ctx.pointer.kind.value !== null || ctx.opts.tool() === 'add-port') {
+    if (ctx.pointer.kind.value !== null || ctx.opts.tool() !== 'select') {
       return
     }
     ctx.hoveredPrim.value = hitStudioPrimId(event)
   }
 
   function onNodePointerDown(event: PointerEvent): void {
+    if (ctx.opts.tool() === 'pick-vec') {
+      handlePickVecPointerDown(ctx, event, true)
+      return
+    }
     if (event.button !== LEFT_BUTTON) return
     if (ctx.opts.tool() === 'add-port') return onAddPortClick(event)
     const primId = hitStudioPrimId(event)
@@ -247,10 +302,18 @@ export function createNodeStageHandlers(ctx: StudioGestureCtx) {
       })
       return
     }
+    if (ctx.opts.tool() === 'pick-vec') {
+      handlePickVecPointerDown(ctx, event, false)
+      return
+    }
     if (event.button !== LEFT_BUTTON) return
     if (ctx.opts.tool() === 'add-port') onAddPortClick(event)
     else ctx.opts.onSelectRoot()
   }
 
-  return { onNodePointerMove, onNodePointerDown, onStageDown }
+  function onStageDblClick(): void {
+    if (ctx.opts.tool() === 'pick-vec') ctx.opts.onEndVecPick?.()
+  }
+
+  return { onNodePointerMove, onNodePointerDown, onStageDown, onStageDblClick }
 }

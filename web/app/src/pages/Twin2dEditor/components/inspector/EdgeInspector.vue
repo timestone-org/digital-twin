@@ -62,6 +62,8 @@ const emit = defineEmits<{
   merge: [Twin2dConfig, string]
   /** 这一段连续输入结束了。 */
   endMerge: []
+  /** 一键进入连线样式可视化工作台。 */
+  editEdgeStyle: [styleId: string]
 }>()
 
 /** 两端在文档里的字段名。 */
@@ -319,6 +321,17 @@ function writeWaypoint(
         data-test="edge-style"
         @update:model-value="write({ styleId: $event })"
       />
+      <DtButton
+        size="xs"
+        variant="soft"
+        intent="primary"
+        icon="palette"
+        block
+        data-test="edge-edit-style"
+        @click="emit('editEdgeStyle', edge.styleId)"
+      >
+        可视化编辑此连线样式
+      </DtButton>
       <DtSelect
         :model-value="edge.route"
         :options="twin2dRouteOptions(edge.route, ROUTE_LABELS)"

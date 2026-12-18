@@ -465,4 +465,89 @@ describe('StyleStudioCanvas 直操画布', () => {
       wrapper.get('[data-test="style-studio-canvas"]').classes(),
     ).not.toContain('t2sc-root--recording')
   })
+
+  it('选中 vec poly 图元时支持画布顶点拖拽与右键删除，取点模式支持左键落点、右键撤点与双击完成', async () => {
+    const style = buildStyle({
+      prims: [
+        {
+          id: 'poly1',
+          kind: 'vec',
+          coord: 'unit',
+          at: { kind: 'abs', left: 20, top: 20 },
+          size: { w: 40, h: 40 },
+          shape: {
+            kind: 'poly',
+            points: [
+              [0, 1],
+              [0.5, 0],
+              [1, 1],
+            ],
+            closed: true,
+          },
+        },
+      ],
+    })
+    const wrapper = mount(StyleStudioCanvas, {
+      props: {
+        nodeStyle: style,
+        selectedPrim: 'poly1',
+        selectedPort: '',
+      },
+    })
+    stubRects(wrapper)
+    await wrapper.setProps({ selectedPrim: '' })
+    await wrapper.setProps({ selectedPrim: 'poly1' })
+    await nextTick()
+
+    const v0 = wrapper.get('[data-test="studio-vec-vertex-0"]').element
+    v0.dispatchEvent(pointerEvent('pointerdown', { clientX: 20, clientY: 40 }))
+    window.dispatchEvent(
+      pointerEvent('pointermove', { clientX: 35, clientY: 30, altKey: true }),
+    )
+    window.dispatchEvent(
+      pointerEvent('pointerup', { clientX: 35, clientY: 30, altKey: true }),
+    )
+    await nextTick()
+    const moved = wrapper.emitted('commitStyle')?.at(-1)?.[0] as Twin2dNodeStyle
+    expect(moved.prims[0]?.kind).toBe('vec')
+
+    await wrapper
+      .get('[data-test="studio-vec-vertex-1"]')
+      .trigger('contextmenu')
+    const afterRemove = wrapper
+      .emitted('commitStyle')
+      ?.at(-1)?.[0] as Twin2dNodeStyle
+    const vecAfter = afterRemove.prims[0]
+    expect(
+      vecAfter?.kind === 'vec' &&
+        vecAfter.shape.kind === 'poly' &&
+        vecAfter.shape.points.length,
+    ).toBe(2)
+
+    await wrapper.setProps({
+      tool: 'pick-vec',
+      pickingTarget: 'poly',
+      pickedPoints: [
+        [0, 0],
+        [0.5, 0.5],
+      ],
+    })
+    await nextTick()
+    expect(wrapper.find('[data-test="studio-pick-dot-0"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="studio-pick-preview"]').exists()).toBe(
+      true,
+    )
+
+    const stage = wrapper.get('[data-test="style-studio-canvas"]').element
+    stage.dispatchEvent(
+      pointerEvent('pointerdown', { button: 0, clientX: 30, clientY: 30 }),
+    )
+    stage.dispatchEvent(
+      pointerEvent('pointerdown', { button: 2, clientX: 30, clientY: 30 }),
+    )
+    await wrapper.get('[data-test="style-studio-canvas"]').trigger('dblclick')
+    expect(wrapper.emitted('pickVecPoint')).toHaveLength(1)
+    expect(wrapper.emitted('undoVecPoint')).toHaveLength(1)
+    expect(wrapper.emitted('endVecPick')).toHaveLength(1)
+  })
 })
