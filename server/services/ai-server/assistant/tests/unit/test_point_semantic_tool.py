@@ -154,7 +154,7 @@ async def test_long_query_is_rejected_before_request() -> None:
         await tools_for(handler)("points.search", {"keyword": "温" * 301})
 
 
-@pytest.mark.parametrize("protocol", ["http", "modbus_tcp", "opcua"])
+@pytest.mark.parametrize("protocol", ["http", "modbus_tcp", "opcua", "s7"])
 async def test_search_decodes_all_supported_source_protocols(
     protocol: str,
 ) -> None:
@@ -173,7 +173,7 @@ async def test_search_decodes_all_supported_source_protocols(
     assert got["points"][0]["node_key"] == "source:temperature"
 
 
-@pytest.mark.parametrize("protocol", ["mqtt", "s7", None, True])
+@pytest.mark.parametrize("protocol", ["mqtt", "bacnet", None, True])
 async def test_search_rejects_unknown_source_protocols(
     protocol: object,
 ) -> None:
