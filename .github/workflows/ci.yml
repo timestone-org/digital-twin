@@ -873,6 +873,10 @@ jobs:
         working-directory: web
         run: pnpm audit --audit-level=high
 
+      - name: Nodetools 依赖漏洞（高危即阻断）
+        working-directory: server/services/platform-server/nodetools
+        run: npm audit --omit=dev --audit-level=high
+
   # ============ 第 5 段：汇总 ============
   gate:
     name: 5·全部闸门

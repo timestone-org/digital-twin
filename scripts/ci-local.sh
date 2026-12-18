@@ -91,6 +91,7 @@ checks=(
   check_ci_hygiene
   check_migrations
   pnpm-audit
+  nodetools-audit
   check_web_styles
   check_docker_workspace
   check_api_contract
@@ -167,6 +168,10 @@ run_check() {
     web-build) run_web_build ;;
     pip-audit) run_pip_audit ;;
     pnpm-audit) cd web && exec pnpm audit --audit-level=high ;;
+    nodetools-audit)
+      cd server/services/platform-server/nodetools
+      exec npm audit --omit=dev --audit-level=high
+      ;;
     lint:app-src)
       cd web
       if (( $2 > 1 )); then exec pnpm "$1" --concurrency "$2"; fi
@@ -283,7 +288,7 @@ select_checks() {
         ;;
       prettier|typecheck|web-build|check_generated_types) job=web-static ;;
       check_openapi_sync) job=contracts ;;
-      check_licenses|pip-audit|pnpm-audit) job=supply-chain ;;
+      check_licenses|pip-audit|pnpm-audit|nodetools-audit) job=supply-chain ;;
       check_secrets|check_ci_hygiene|check_logic_version|\
       check_structure_*|check_web_*|check_ts_style|\
       check_python_*|check_comments|check_logging|\

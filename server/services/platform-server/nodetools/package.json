@@ -5,9 +5,9 @@
   "type": "module",
   "description": "平台大屏截图与 glTF 压缩工具。",
   "dependencies": {
-    "@gltf-transform/core": "4.1.1",
-    "@gltf-transform/extensions": "4.1.1",
-    "@gltf-transform/functions": "4.1.1",
+    "@gltf-transform/core": "4.5.1",
+    "@gltf-transform/extensions": "4.5.1",
+    "@gltf-transform/functions": "4.5.1",
     "draco3dgltf": "1.5.7",
     "meshoptimizer": "0.22.0",
     "playwright-core": "1.65.2"
