@@ -15,6 +15,7 @@
 import csv
 import io
 import zipfile
+import zlib
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 
@@ -109,6 +110,10 @@ def _decode(content: bytes) -> str:
     raise UnsupportedTable("这个文件的编码认不出来")
 
 
+_XLSX_CHUNK_BYTES = 64 * 1024
+_ALLOWED_XLSX_COMPRESS = frozenset({zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED})
+
+
 def _read_xlsx(content: bytes) -> ParsedTable:
     """读 xlsx 的第一张工作表，边读边截，不把整张表读进内存。
 
@@ -116,7 +121,12 @@ def _read_xlsx(content: bytes) -> ParsedTable:
     这种字符串的话，匹配永远对不上，而表格在 Excel 里看着一切正常。
     """
     _check_unpacked(content)
-    book = load_workbook(io.BytesIO(content), read_only=True, data_only=True)
+    try:
+        book = load_workbook(
+            io.BytesIO(content), read_only=True, data_only=True
+        )
+    except (zipfile.BadZipFile, zlib.error, EOFError, RuntimeError) as error:
+        raise UnsupportedTable("这份表格文件已损坏，无法读取") from error
     try:
         sheet = book.worksheets[0] if book.worksheets else None
         if sheet is None:
@@ -125,25 +135,65 @@ def _read_xlsx(content: bytes) -> ParsedTable:
             [_cell(value) for value in row]
             for row in sheet.iter_rows(values_only=True)
         )
+    except (zipfile.BadZipFile, zlib.error, EOFError, RuntimeError) as error:
+        raise UnsupportedTable("这份表格文件已损坏，无法读取") from error
     finally:
         book.close()
 
 
+def _measure_xlsx_entry(
+    archive: zipfile.ZipFile,
+    info: zipfile.ZipInfo,
+    *,
+    remaining_bytes: int,
+    limit_mb: int,
+) -> int:
+    if info.compress_type not in _ALLOWED_XLSX_COMPRESS:
+        raise UnsupportedTable("这份表格使用了不支持的压缩方式")
+    read_bytes = 0
+    with archive.open(info) as stream:
+        while chunk := stream.read(_XLSX_CHUNK_BYTES):
+            read_bytes += len(chunk)
+            if read_bytes > remaining_bytes:
+                raise UnsupportedTable(
+                    f"这份表格解压后超过 {limit_mb} MB，请拆小再传"
+                )
+        decompressor = getattr(stream, "_decompressor", None)
+        if decompressor is not None and (
+            not getattr(decompressor, "eof", True)
+            or bool(getattr(decompressor, "unconsumed_tail", b""))
+        ):
+            raise UnsupportedTable("这份表格压缩条目体积与内容不符")
+    return read_bytes
+
+
 def _check_unpacked(content: bytes) -> None:
-    """解压量超限就拒，在 openpyxl 打开之前判。
+    """流式实测解压量超限就拒，在 openpyxl 打开之前判。
 
     ⚠ 不是 zip 的不在这里拒：交给 openpyxl 报它自己的错。
 
     Args: content。
     """
+    limit = MAX_UNPACKED_BYTES // (1024 * 1024)
     try:
         with zipfile.ZipFile(io.BytesIO(content)) as archive:
-            unpacked = sum(info.file_size for info in archive.infolist())
+            entries = archive.infolist()
+            if sum(info.file_size for info in entries) > MAX_UNPACKED_BYTES:
+                raise UnsupportedTable(
+                    f"这份表格解压后超过 {limit} MB，请拆小再传"
+                )
+            total_read = 0
+            for info in entries:
+                total_read += _measure_xlsx_entry(
+                    archive,
+                    info,
+                    remaining_bytes=MAX_UNPACKED_BYTES - total_read,
+                    limit_mb=limit,
+                )
     except zipfile.BadZipFile:
         return
-    if unpacked > MAX_UNPACKED_BYTES:
-        limit = MAX_UNPACKED_BYTES // (1024 * 1024)
-        raise UnsupportedTable(f"这份表格解压后超过 {limit} MB，请拆小再传")
+    except (zlib.error, EOFError, RuntimeError, NotImplementedError) as error:
+        raise UnsupportedTable("这份表格文件已损坏，无法读取") from error
 
 
 def _cell(value: object) -> str:

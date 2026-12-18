@@ -9,6 +9,7 @@ import multiprocessing
 import threading
 from collections.abc import Callable
 from concurrent.futures import Executor, Future, ProcessPoolExecutor
+from concurrent.futures.process import BrokenProcessPool
 
 from lib.logging import get_logger
 
@@ -42,7 +43,16 @@ class RecyclingPool(Executor):
         Args: fn, args, kwargs。
         """
         with self._lock:
-            return self._inner.submit(fn, *args, **kwargs)
+            try:
+                return self._inner.submit(fn, *args, **kwargs)
+            except BrokenProcessPool:
+                old, self._inner = self._inner, _fresh()
+                old.shutdown(wait=False, cancel_futures=True)
+                _logger.warning(
+                    "knowledge_parse_pool_rebuilt",
+                    "解析进程池已损坏，已自动重建后重试提交",
+                )
+                return self._inner.submit(fn, *args, **kwargs)
 
     def recycle(self) -> None:
         """换一池新的，并杀掉旧池里的子进程。

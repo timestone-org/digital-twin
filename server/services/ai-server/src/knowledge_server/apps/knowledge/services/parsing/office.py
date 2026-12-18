@@ -21,6 +21,9 @@ from pptx import Presentation
 from pptx.shapes.autoshape import Shape
 from pptx.slide import Slide
 
+from knowledge_server.apps.knowledge.services.parsing.ooxml_guard import (
+    verify_ooxml_archive,
+)
 from knowledge_server.apps.knowledge.services.parsing.ports import (
     Block,
     Locator,
@@ -61,6 +64,7 @@ class XlsxParser:
 
         Args: raw。
         """
+        verify_ooxml_archive(raw.content)
         book = load_workbook(
             BytesIO(raw.content), data_only=True, read_only=True
         )
@@ -131,6 +135,7 @@ class PptxParser:
 
         Args: raw。
         """
+        verify_ooxml_archive(raw.content)
         deck = Presentation(BytesIO(raw.content))
         made: list[Block] = []
         for page, slide in enumerate(deck.slides, start=1):

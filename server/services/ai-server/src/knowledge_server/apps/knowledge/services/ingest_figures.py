@@ -22,6 +22,9 @@ from knowledge_server.apps.knowledge.services.parsing import (
     Figure,
     ParsedDocument,
 )
+from knowledge_server.apps.knowledge.services.parsing.ooxml_guard import (
+    is_safe_figure_media_type,
+)
 from knowledge_server.apps.knowledge.services.sources.keys import figure_key
 from lib.objectstore import ObjectStore, ObjectStoreError
 
@@ -91,9 +94,14 @@ async def _put_one(
     """
     at, one = numbered
     digest = hashed(one.content)
-    key = figure_key(base_id, document_id, digest, _suffix_of(one.media_type))
+    stored_media = (
+        one.media_type
+        if is_safe_figure_media_type(one.media_type)
+        else "application/octet-stream"
+    )
+    key = figure_key(base_id, document_id, digest, _suffix_of(stored_media))
     try:
-        await store.put_bytes(key, one.content, content_type=one.media_type)
+        await store.put_bytes(key, one.content, content_type=stored_media)
     except ObjectStoreError as error:
         raise FigureStoreFailed(f"图存不进对象存储：{error}") from error
     return FigureWrite(
@@ -102,7 +110,7 @@ async def _put_one(
         page=one.page,
         caption=one.caption,
         object_key=key,
-        media_type=one.media_type,
+        media_type=stored_media,
         byte_size=len(one.content),
         content_hash=digest,
         bbox=_bbox_of(one),

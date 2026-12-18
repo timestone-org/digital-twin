@@ -7,8 +7,10 @@
 ⚠ 一律**返回一句话而不是抛**：调用方各自决定这是一条 422 还是一条 400。
 """
 
+import ipaddress
 from collections.abc import Mapping, Sequence
 from typing import Any
+from urllib.parse import urlsplit
 
 from ai_server.apps.llm_providers.enums import (
     DEFAULT_RERANK_DIALECT,
@@ -36,6 +38,82 @@ _OPTION_LABELS = {
     OPTION_DEFAULT_EFFORT: "推理档位",
     OPTION_RERANK_DIALECT: "重排线形",
 }
+_CLOUD_METADATA_ADDRESSES = frozenset(
+    {
+        ipaddress.ip_address("100.100.100.200"),
+        ipaddress.ip_address("fd00:ec2::254"),
+    }
+)
+_MIN_PRINTABLE_ASCII = 32
+
+
+def is_forbidden_outbound_ip(
+    address: ipaddress.IPv4Address | ipaddress.IPv6Address,
+) -> bool:
+    """判断目标 IP 是否属于云元数据、链路本地、未指定或组播地址（ADR-0057）。
+
+    ⚠ 允许私网与环回地址：现场内网部署常将 Ollama/vLLM/MinerU/FunASR 放在
+    本机或内网网段，只拦截云元数据、链路本地与非单播地址。
+
+    Args: address。
+    """
+    if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped:
+        address = address.ipv4_mapped
+    return (
+        ipaddress.ip_address(address.packed) in _CLOUD_METADATA_ADDRESSES
+        or address.is_link_local
+        or address.is_multicast
+        or address.is_unspecified
+    )
+
+
+def _validate_http_provider_url(kind: str, base_url: str) -> str | None:
+    if any(ord(ch) <= _MIN_PRINTABLE_ASCII for ch in base_url):
+        return "端点地址不能包含空白或控制字符"
+    try:
+        parsed = urlsplit(base_url)
+        port = parsed.port
+    except ValueError:
+        return "端点地址格式不合法"
+    if (
+        not parsed.hostname
+        or port == 0
+        or parsed.username is not None
+        or parsed.password is not None
+        or parsed.fragment
+        or "#" in base_url
+    ):
+        return "端点地址不能包含凭据、非法端口或片段标识"
+    if parsed.scheme not in ("http", "https"):
+        return "端点地址须使用 http:// 或 https://"
+    # MinerU 网关允许 ?model=...，OpenAI 兼容端点拼接 /models 禁止查询串
+    if kind != PROVIDER_KIND_MINERU and (parsed.query or "?" in base_url):
+        return "OpenAI 兼容端点地址不能包含查询参数"
+    return None
+
+
+def validate_provider_url(kind: str, base_url: str) -> str | None:
+    """校验供应商端点 URL 形态与静态出站目标安全边界；合法返回 None。
+
+    Args: kind, base_url。
+    """
+    if kind == PROVIDER_KIND_FUNASR:
+        if not is_funasr_url(base_url):
+            return (
+                "FunASR 地址须使用 ws:// 或 wss://，并省略凭据、查询参数和片段"
+            )
+    else:
+        http_error = _validate_http_provider_url(kind, base_url)
+        if http_error is not None:
+            return http_error
+    parsed = urlsplit(base_url)
+    try:
+        literal = ipaddress.ip_address(parsed.hostname or "")
+    except ValueError:
+        return None
+    if is_forbidden_outbound_ip(literal):
+        return "端点地址禁止指向云元数据、链路本地或非单播地址"
+    return None
 
 
 def endpoint_mismatch(
@@ -53,14 +131,11 @@ def endpoint_mismatch(
         )
     if not base_url:
         return f"「{spec.label}」要填端点地址"
+    url_error = validate_provider_url(spec.code, base_url)
+    if url_error is not None:
+        return url_error
     if spec.code == PROVIDER_KIND_FUNASR:
-        return (
-            None
-            if is_funasr_url(base_url)
-            else "FunASR 地址须使用 ws:// 或 wss://，并省略凭据、查询参数和片段"
-        )
-    if not base_url.startswith(("http://", "https://")):
-        return f"「{spec.label}」的端点地址须使用 http:// 或 https://"
+        return None
     return None if has_api_key else f"「{spec.label}」要填 API 密钥"
 
 

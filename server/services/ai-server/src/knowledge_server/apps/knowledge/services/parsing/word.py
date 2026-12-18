@@ -29,6 +29,10 @@ from docx.oxml.text.paragraph import CT_P
 from docx.table import Table
 from docx.text.paragraph import Paragraph
 
+from knowledge_server.apps.knowledge.services.parsing.ooxml_guard import (
+    is_safe_figure_media_type,
+    verify_ooxml_archive,
+)
 from knowledge_server.apps.knowledge.services.parsing.ports import (
     Block,
     Figure,
@@ -221,7 +225,7 @@ def _figure_into(
         part = document.part.related_parts.get(rid)
         blob = bytes(part.blob) if part is not None else b""
         media = str(part.content_type) if part is not None else ""
-        if not blob or not media.startswith("image/"):
+        if not blob or not is_safe_figure_media_type(media):
             return
         ref = f"docx-{len(walk.figures) + 1}"
         walk.refs[rid] = ref
@@ -422,6 +426,7 @@ class DocxParser:
 
         Args: raw。
         """
+        verify_ooxml_archive(raw.content)
         document = Document(BytesIO(raw.content))
         walk = _Walk()
         walk.made.extend(_section_blocks(document))

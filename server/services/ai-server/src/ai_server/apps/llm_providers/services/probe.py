@@ -1,8 +1,11 @@
 """按供应商形态探测 HTTP 或 WebSocket 端点。"""
 
 import asyncio
+import ipaddress
+import socket
 from dataclasses import dataclass, field
 from typing import Any, cast
+from urllib.parse import urlsplit
 
 import httpx
 from pydantic import SecretStr
@@ -12,6 +15,10 @@ from ai_server.apps.llm_providers.enums import (
     PROVIDER_KIND_FUNASR,
     PROVIDER_KIND_MINERU,
     PROVIDER_KIND_OPENAI_COMPAT,
+)
+from ai_server.apps.llm_providers.rules import (
+    is_forbidden_outbound_ip,
+    validate_provider_url,
 )
 from lib.logging import get_logger
 from llmcore.funasr import funasr_connection
@@ -36,6 +43,31 @@ class ProbeResult:
     model_names: list[str] = field(default_factory=list[str])
 
 
+async def _resolve_allowed(url: str) -> str | None:
+    """真实网络探测前解析 DNS 并阻断云元数据/链路本地/非单播 IP。Args: url。"""
+    parsed = urlsplit(url)
+    hostname = parsed.hostname or ""
+    default_ports = {"http": 80, "https": 443, "ws": 80, "wss": 443}
+    port = parsed.port or default_ports.get(parsed.scheme.casefold(), 80)
+    try:
+        literal = ipaddress.ip_address(hostname)
+    except ValueError:
+        try:
+            records = await asyncio.get_running_loop().getaddrinfo(
+                hostname, port, type=socket.SOCK_STREAM
+            )
+        except OSError:
+            return None
+        for record in records:
+            address = ipaddress.ip_address(record[4][0])
+            if is_forbidden_outbound_ip(address):
+                return "端点地址解析结果指向禁止访问的目标"
+        return None
+    if is_forbidden_outbound_ip(literal):
+        return "端点地址禁止指向云元数据、链路本地或非单播地址"
+    return None
+
+
 async def probe_endpoint(
     *,
     base_url: str,
@@ -48,12 +80,22 @@ async def probe_endpoint(
 
     Args: base_url, api_key, timeout_s, transport（只给用例换传输层用）。
     """
+    url_error = validate_provider_url(kind, base_url)
+    if url_error is not None:
+        return ProbeResult(is_ok=False, message=url_error)
+    if transport is None:
+        dns_error = await _resolve_allowed(base_url)
+        if dns_error is not None:
+            return ProbeResult(is_ok=False, message=dns_error)
     if kind == PROVIDER_KIND_FUNASR:
         return await _probe_funasr(base_url, api_key, timeout_s=timeout_s)
     path = "/health" if kind == PROVIDER_KIND_MINERU else MODELS_PATH
     try:
         async with httpx.AsyncClient(
-            timeout=timeout_s, transport=transport
+            timeout=timeout_s,
+            follow_redirects=False,
+            trust_env=False,
+            transport=transport,
         ) as client:
             response = await client.get(
                 _probe_url(base_url, path),
