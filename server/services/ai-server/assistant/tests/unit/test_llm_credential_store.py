@@ -4,6 +4,7 @@
 的：两行表现为「换了账号却没生效」，账号全量回给前端则是白白多摊了一份 PII。
 """
 
+import asyncio
 import datetime as dt
 import uuid
 from collections.abc import AsyncGenerator
@@ -12,13 +13,16 @@ from dataclasses import dataclass, field
 from typing import Any, cast
 
 import pytest
+from sqlalchemy.exc import IntegrityError
 
 from ai_server.apps.llm_providers import crud
 from ai_server.apps.llm_providers.enums import AUTH_MODE_CHATGPT
 from ai_server.apps.llm_providers.errors import (
+    LlmCredentialNotFound,
     LlmCredentialStale,
     LlmLoginRejected,
     LlmLoginUpstreamUnavailable,
+    LlmProviderNotFound,
 )
 from ai_server.apps.llm_providers.models import LlmProviderCredential
 from ai_server.apps.llm_providers.services.credential_store import (
@@ -248,3 +252,210 @@ def test_an_account_label_keeps_only_its_tail() -> None:
     assert masked("abc") == "abc"
     assert masked(None) is None
     assert masked("") is None
+
+
+async def test_forget_during_inflight_refresh_never_resurrects_credential(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """续期在途期间退出登录或删供应商，续期回写不得复活凭据或触发外键异常。"""
+    holder: dict[str, LlmProviderCredential | None] = {
+        "row": LlmProviderCredential(
+            id=uuid.uuid4(),
+            provider_id=PROVIDER,
+            auth_mode=AUTH_MODE_CHATGPT,
+            token_enc=bundle("old", is_stale=True).to_cipher_text(CIPHER),
+            row_version=1,
+        )
+    }
+
+    async def _find(_session: object, _provider_id: uuid.UUID) -> Any:
+        return holder["row"]
+
+    class _FakeSession:
+        async def delete(self, _row: object) -> None:
+            holder["row"] = None
+
+    @asynccontextmanager
+    async def _sessions() -> AsyncGenerator[Any]:
+        yield _FakeSession()
+
+    started = asyncio.Event()
+    release = asyncio.Event()
+
+    class _BlockingOAuth:
+        async def refresh(self, _refresh_token: str) -> TokenBundle:
+            started.set()
+            await release.wait()
+            return bundle("resurrected", is_stale=False)
+
+    monkeypatch.setattr(crud.credential, "by_provider", _find)
+    monkeypatch.setattr(crud.credential, "by_provider_for_update", _find)
+    store = CredentialStore(
+        sessions=_sessions,
+        cipher=CIPHER,
+        oauth=cast("Any", _BlockingOAuth()),
+        cache=cast("Any", InMemoryCache()),
+    )
+
+    task = asyncio.create_task(store.lease(PROVIDER))
+    await started.wait()
+    assert await store.forget(PROVIDER) is True
+    assert holder["row"] is None
+    release.set()
+
+    with pytest.raises(LlmCredentialNotFound):
+        await task
+    assert holder["row"] is None
+
+
+async def test_relogin_during_inflight_refresh_preserves_new_credential(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """续期在途期间管理员重登新账号，续期回写不得以旧账号覆盖新凭据。"""
+    holder: dict[str, LlmProviderCredential | None] = {
+        "row": LlmProviderCredential(
+            id=uuid.uuid4(),
+            provider_id=PROVIDER,
+            auth_mode=AUTH_MODE_CHATGPT,
+            token_enc=bundle("old-acct", is_stale=True).to_cipher_text(CIPHER),
+            row_version=1,
+        )
+    }
+
+    async def _find(_session: object, _provider_id: uuid.UUID) -> Any:
+        return holder["row"]
+
+    started = asyncio.Event()
+    release = asyncio.Event()
+
+    class _BlockingOAuth:
+        async def refresh(self, _refresh_token: str) -> TokenBundle:
+            started.set()
+            await release.wait()
+            return bundle("old-acct-refreshed", is_stale=False)
+
+    monkeypatch.setattr(crud.credential, "by_provider", _find)
+    monkeypatch.setattr(crud.credential, "by_provider_for_update", _find)
+    store = CredentialStore(
+        sessions=_session,
+        cipher=CIPHER,
+        oauth=cast("Any", _BlockingOAuth()),
+        cache=cast("Any", InMemoryCache()),
+    )
+
+    task = asyncio.create_task(store.lease(PROVIDER))
+    await started.wait()
+    # 模拟管理员重新登录（同 provider 替换凭据或注销后重建新行）
+    holder["row"] = LlmProviderCredential(
+        id=uuid.uuid4(),
+        provider_id=PROVIDER,
+        auth_mode=AUTH_MODE_CHATGPT,
+        token_enc=bundle("new-acct", is_stale=False).to_cipher_text(CIPHER),
+        row_version=1,
+    )
+    release.set()
+
+    leased = await task
+    assert leased.access_token == "access-of-new-acct"
+    assert holder["row"] is not None
+    stored = TokenBundle.from_cipher_text(holder["row"].token_enc, CIPHER)
+    assert stored is not None
+    assert stored.access_token == "access-of-new-acct"
+
+
+async def test_concurrent_initial_save_absorbs_unique_violation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """首次并发 save 撞唯一键时，在保存点回滚后转为更新胜出行。"""
+    winning_row = LlmProviderCredential(
+        id=uuid.uuid4(),
+        provider_id=PROVIDER,
+        auth_mode=AUTH_MODE_CHATGPT,
+        token_enc=bundle("winner", is_stale=False).to_cipher_text(CIPHER),
+        row_version=1,
+    )
+    calls = 0
+
+    async def _find_for_update(
+        _session: object, _provider_id: uuid.UUID
+    ) -> Any:
+        nonlocal calls
+        calls += 1
+        return None if calls == 1 else winning_row
+
+    class _ConflictSession:
+        @asynccontextmanager
+        async def begin_nested(self) -> AsyncGenerator[None]:
+            yield None
+
+        def add(self, _row: object) -> None:
+            return None
+
+        async def flush(self) -> None:
+            raise IntegrityError("insert", {}, Exception("unique violation"))
+
+    @asynccontextmanager
+    async def _sessions() -> AsyncGenerator[Any]:
+        yield _ConflictSession()
+
+    monkeypatch.setattr(
+        crud.credential, "by_provider_for_update", _find_for_update
+    )
+    store = CredentialStore(
+        sessions=_sessions,
+        cipher=CIPHER,
+        oauth=cast("Any", FakeOAuth()),
+        cache=cast("Any", InMemoryCache()),
+    )
+
+    await store.save(
+        PROVIDER,
+        bundle("second-writer", is_stale=False),
+        auth_mode=AUTH_MODE_CHATGPT,
+        actor="tester",
+    )
+
+    saved = TokenBundle.from_cipher_text(winning_row.token_enc, CIPHER)
+    assert saved is not None
+    assert saved.access_token == "access-of-second-writer"
+    assert winning_row.row_version == 2
+
+
+async def test_initial_save_with_missing_provider_raises_not_found(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """首次 save 撞外键冲突（供应商刚被删）时转为领域 404 而非 500。"""
+
+    async def _never_found(_session: object, _provider_id: uuid.UUID) -> None:
+        return None
+
+    class _FkConflictSession:
+        @asynccontextmanager
+        async def begin_nested(self) -> AsyncGenerator[None]:
+            yield None
+
+        def add(self, _row: object) -> None:
+            return None
+
+        async def flush(self) -> None:
+            raise IntegrityError("insert", {}, Exception("fk violation"))
+
+    @asynccontextmanager
+    async def _sessions() -> AsyncGenerator[Any]:
+        yield _FkConflictSession()
+
+    monkeypatch.setattr(crud.credential, "by_provider_for_update", _never_found)
+    store = CredentialStore(
+        sessions=_sessions,
+        cipher=CIPHER,
+        oauth=cast("Any", FakeOAuth()),
+        cache=cast("Any", InMemoryCache()),
+    )
+
+    with pytest.raises(LlmProviderNotFound):
+        await store.save(
+            PROVIDER,
+            bundle("orphan", is_stale=False),
+            auth_mode=AUTH_MODE_CHATGPT,
+            actor="tester",
+        )

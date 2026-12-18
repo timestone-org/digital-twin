@@ -25,6 +25,7 @@ from collections.abc import Callable
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ai_server.apps.llm_providers import crud
@@ -33,6 +34,7 @@ from ai_server.apps.llm_providers.errors import (
     LlmCredentialNotFound,
     LlmCredentialStale,
     LlmLoginRejected,
+    LlmProviderNotFound,
 )
 from ai_server.apps.llm_providers.models import LlmProviderCredential
 from ai_server.apps.llm_providers.services.oauth_client import OAuthClient
@@ -133,7 +135,7 @@ class CredentialStore:
         auth_mode: str,
         actor: str | None,
     ) -> None:
-        """写进去；已经有一行就整行换掉。
+        """写进去；已经有一行就整行换掉，并发首次写入走保存点回退更新。
 
         Args: provider_id, bundle, auth_mode, actor。
         """
@@ -141,15 +143,56 @@ class CredentialStore:
             row = await crud.credential.by_provider_for_update(
                 session, provider_id
             )
-            if row is None:
-                row = crud.credential.add(
-                    session,
-                    LlmProviderCredential(
-                        provider_id=provider_id, auth_mode=auth_mode
-                    ),
+            if row is not None:
+                _apply(
+                    row,
+                    bundle,
+                    cipher=self._cipher,
+                    auth_mode=auth_mode,
+                    actor=actor,
                 )
+            else:
+                await self._insert_or_update(
+                    session,
+                    provider_id,
+                    bundle,
+                    auth_mode=auth_mode,
+                    actor=actor,
+                )
+        await self._cache.delete(_backoff_key(provider_id))
+
+    async def _insert_or_update(
+        self,
+        session: AsyncSession,
+        provider_id: uuid.UUID,
+        bundle: TokenBundle,
+        *,
+        auth_mode: str,
+        actor: str | None,
+    ) -> None:
+        """首次写凭据时用保存点吸收并发唯一键冲突，外键冲突转领域 404。"""
+        fresh_row = LlmProviderCredential(
+            provider_id=provider_id, auth_mode=auth_mode
+        )
+        _apply(
+            fresh_row,
+            bundle,
+            cipher=self._cipher,
+            auth_mode=auth_mode,
+            actor=actor,
+        )
+        try:
+            async with session.begin_nested():
+                crud.credential.add(session, fresh_row)
+                await session.flush()
+        except IntegrityError as error:
+            existing = await crud.credential.by_provider_for_update(
+                session, provider_id
+            )
+            if existing is None:
+                raise LlmProviderNotFound("这一路模型供应商不存在") from error
             _apply(
-                row,
+                existing,
                 bundle,
                 cipher=self._cipher,
                 auth_mode=auth_mode,
@@ -166,16 +209,19 @@ class CredentialStore:
                 session, provider_id
             )
             if row is None:
-                return False
-            await session.delete(row)
-            return True
+                deleted = False
+            else:
+                await session.delete(row)
+                deleted = True
+        await self._cache.delete(_backoff_key(provider_id))
+        return deleted
 
     async def lease(self, provider_id: uuid.UUID) -> LeasedToken:
         """下发一份此刻能用的令牌，必要时先换一份新的。
 
         Args: provider_id。
         """
-        bundle = await self._bundle(provider_id)
+        bundle, _, _ = await self._bundle_with_version(provider_id)
         if bundle.is_stale(skew_s=REFRESH_SKEW_S):
             bundle = await self._refreshed(provider_id, bundle)
         return LeasedToken(
@@ -185,8 +231,10 @@ class CredentialStore:
             plan_type=bundle.plan_type,
         )
 
-    async def _bundle(self, provider_id: uuid.UUID) -> TokenBundle:
-        """库里那一份。没登录过、或密文解不开时分两档抛。"""
+    async def _bundle_with_version(
+        self, provider_id: uuid.UUID
+    ) -> tuple[TokenBundle, uuid.UUID | None, int]:
+        """库里那一份及行标识、版本号。没登录过或解不开时分两档抛。"""
         async with self._sessions() as session:
             row = await crud.credential.by_provider(session, provider_id)
             if row is None:
@@ -194,10 +242,12 @@ class CredentialStore:
                     "这一路订阅账号还没登录，去模型管理页登录一次"
                 )
             found = TokenBundle.from_cipher_text(row.token_enc, self._cipher)
+            row_id = row.id
+            row_version = row.row_version
         if found is None:
             # 换过加密密钥的部署会走到这里：行还在，但那一份再也解不开了
             raise LlmCredentialStale(_RELOGIN_HINT)
-        return found
+        return found, row_id, row_version
 
     async def _refreshed(
         self, provider_id: uuid.UUID, stale: TokenBundle
@@ -211,38 +261,81 @@ class CredentialStore:
         try:
             # ⚠ 手上这份是抢锁之前读的：上一位持锁人可能刚换完，它的
             # refresh_token 已经作废，拿去再刷会把好好的登录标成失效
-            current = await self._bundle(provider_id)
+            current, row_id, row_version = await self._bundle_with_version(
+                provider_id
+            )
             if not current.is_stale(skew_s=REFRESH_SKEW_S):
                 return current
             if await self._cache.exists(_backoff_key(provider_id)):
                 raise LlmCredentialStale(_RELOGIN_HINT)
-            return await self._exchanged(provider_id, current)
+            return await self._exchanged(
+                provider_id, current, (row_id, row_version)
+            )
         finally:
             await self._cache.delete_if_owner(key, holder)
 
     async def _exchanged(
-        self, provider_id: uuid.UUID, stale: TokenBundle
+        self,
+        provider_id: uuid.UUID,
+        stale: TokenBundle,
+        expected: tuple[uuid.UUID | None, int],
     ) -> TokenBundle:
-        """向上游换一份新的并落库。调用方持有续期锁。"""
+        """向上游换一份新的并按原行标识与版本条件写回。调用方持有续期锁。"""
         try:
             fresh = await self._oauth.refresh(stale.refresh_token)
         except LlmLoginRejected as error:
-            await self._mark_failed(provider_id, str(error))
-            await self._cache.set_if_absent(
-                _backoff_key(provider_id),
-                "1",
-                ttl_s=REFRESH_REJECTED_BACKOFF_S,
+            is_marked = await self._mark_failed(
+                provider_id, str(error), expected=expected
             )
+            if is_marked:
+                await self._cache.set_if_absent(
+                    _backoff_key(provider_id),
+                    "1",
+                    ttl_s=REFRESH_REJECTED_BACKOFF_S,
+                )
             raise LlmCredentialStale(_RELOGIN_HINT) from error
-        await self.save(
-            provider_id, fresh, auth_mode=AUTH_MODE_CHATGPT, actor=None
+        saved, did_update = await self._save_refreshed(
+            provider_id, fresh, expected
         )
-        _logger.info(
-            "llm_credential_refreshed",
-            "模型账号凭据已续期",
-            provider_id=str(provider_id),
-        )
-        return fresh
+        if did_update:
+            _logger.info(
+                "llm_credential_refreshed",
+                "模型账号凭据已续期",
+                provider_id=str(provider_id),
+            )
+        return saved
+
+    async def _save_refreshed(
+        self,
+        provider_id: uuid.UUID,
+        bundle: TokenBundle,
+        expected: tuple[uuid.UUID | None, int],
+    ) -> tuple[TokenBundle, bool]:
+        """仅当原凭据行仍在且未被替换时写回，禁止复活已注销凭据或撞外键。"""
+        expected_id, expected_version = expected
+        async with self._sessions() as session:
+            row = await crud.credential.by_provider_for_update(
+                session, provider_id
+            )
+            if row is None:
+                raise LlmCredentialNotFound(
+                    "这一路订阅账号还没登录，去模型管理页登录一次"
+                )
+            if row.id != expected_id or row.row_version != expected_version:
+                newer = TokenBundle.from_cipher_text(
+                    row.token_enc, self._cipher
+                )
+                if newer is None:
+                    raise LlmCredentialStale(_RELOGIN_HINT)
+                return newer, False
+            _apply(
+                row,
+                bundle,
+                cipher=self._cipher,
+                auth_mode=row.auth_mode or AUTH_MODE_CHATGPT,
+                actor=None,
+            )
+            return bundle, True
 
     async def _waited(
         self, provider_id: uuid.UUID, stale: TokenBundle
@@ -251,24 +344,36 @@ class CredentialStore:
         await asyncio.sleep(REFRESH_WAIT_S)
         async with self._sessions() as session:
             row = await crud.credential.by_provider(session, provider_id)
-            fresh = (
-                None
-                if row is None
-                else TokenBundle.from_cipher_text(row.token_enc, self._cipher)
-            )
+            if row is None:
+                raise LlmCredentialNotFound(
+                    "这一路订阅账号还没登录，去模型管理页登录一次"
+                )
+            fresh = TokenBundle.from_cipher_text(row.token_enc, self._cipher)
         if fresh is not None and not fresh.is_stale(skew_s=0):
             return fresh
         return stale
 
-    async def _mark_failed(self, provider_id: uuid.UUID, reason: str) -> None:
+    async def _mark_failed(
+        self,
+        provider_id: uuid.UUID,
+        reason: str,
+        *,
+        expected: tuple[uuid.UUID | None, int],
+    ) -> bool:
+        expected_id, expected_version = expected
         async with self._sessions() as session:
             row = await crud.credential.by_provider_for_update(
                 session, provider_id
             )
-            if row is None:
-                return
+            if (
+                row is None
+                or row.id != expected_id
+                or row.row_version != expected_version
+            ):
+                return False
             row.last_error = reason
             row.row_version = _next_version(row.row_version)
+            return True
 
 
 def _backoff_key(provider_id: uuid.UUID) -> str:
