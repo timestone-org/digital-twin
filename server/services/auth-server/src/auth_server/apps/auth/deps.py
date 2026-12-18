@@ -68,6 +68,31 @@ async def get_session(
     return session
 
 
+def _decode_management_user_id(
+    container: Container, authorization: str | None
+) -> UUID:
+    token = parse_bearer(authorization)
+    if token is None:
+        raise TokenInvalid("未提供访问令牌")
+    if looks_like_api_key(token):
+        raise TokenInvalid("API 密钥不能用于账号管理面，请改用账号令牌")
+    claims = container.tokens.decode_access(token)
+    if is_embed_session(claims):
+        raise TokenInvalid("嵌入会话不能用于账号管理面")
+    return _as_uuid(claims.subject)
+
+
+async def _load_active_identity(
+    session: AsyncSession, user_id: UUID
+) -> Identity:
+    identity = await load_identity_by_id(session, user_id)
+    if identity is None:
+        raise TokenInvalid("令牌对应的账号不存在")
+    if not identity.user.is_active:
+        raise AccountDisabled("账号已停用，请联系管理员")
+    return identity
+
+
 async def get_identity(
     session: Annotated[AsyncSession, Depends(get_session)],
     container: Annotated[Container, Depends(get_container)],
@@ -84,20 +109,21 @@ async def get_identity(
 
     Args: session, container, authorization。
     """
-    token = parse_bearer(authorization)
-    if token is None:
-        raise TokenInvalid("未提供访问令牌")
-    if looks_like_api_key(token):
-        raise TokenInvalid("API 密钥不能用于账号管理面，请改用账号令牌")
-    claims = container.tokens.decode_access(token)
-    if is_embed_session(claims):
-        raise TokenInvalid("嵌入会话不能用于账号管理面")
-    identity = await load_identity_by_id(session, _as_uuid(claims.subject))
-    if identity is None:
-        raise TokenInvalid("令牌对应的账号不存在")
-    if not identity.user.is_active:
-        raise AccountDisabled("账号已停用，请联系管理员")
-    return identity
+    user_id = _decode_management_user_id(container, authorization)
+    return await _load_active_identity(session, user_id)
+
+
+async def get_detached_identity(
+    container: Annotated[Container, Depends(get_container)],
+    authorization: Annotated[str | None, Header()] = None,
+) -> Identity:
+    """用独立短事务读出调用者身份后立即释放连接，供含 argon2 路由使用。
+
+    Args: container, authorization。
+    """
+    user_id = _decode_management_user_id(container, authorization)
+    async with container.database.session() as session:
+        return await _load_active_identity(session, user_id)
 
 
 async def get_operation(
@@ -113,6 +139,19 @@ async def get_operation(
     return Operation(operator=identity, source_ip=_client_ip(request, edge_key))
 
 
+async def get_detached_operation(
+    request: Request,
+    identity: Annotated[Identity, Depends(get_detached_identity)],
+    container: Annotated[Container, Depends(get_container)],
+) -> Operation:
+    """短事务认证后的写操作上下文，不绑定请求级数据库会话。
+
+    Args: request, identity, container。
+    """
+    edge_key = container.settings.edge_service_key.get_secret_value()
+    return Operation(operator=identity, source_ip=_client_ip(request, edge_key))
+
+
 def require(
     *codes: str, mode: str = "all"
 ) -> Callable[[Identity], Awaitable[Identity]]:
@@ -120,10 +159,28 @@ def require(
 
     Args: codes, mode（`all` 全持有 / `any` 任一即可）。
     """
+    return _build_require(get_identity, *codes, mode=mode)
+
+
+def require_detached(
+    *codes: str, mode: str = "all"
+) -> Callable[[Identity], Awaitable[Identity]]:
+    """闸 2（短事务版）：供含 argon2 路由声明权限码而不占用请求级连接。
+
+    Args: codes, mode。
+    """
+    return _build_require(get_detached_identity, *codes, mode=mode)
+
+
+def _build_require(
+    identity_dep: Callable[..., Awaitable[Identity]],
+    *codes: str,
+    mode: str = "all",
+) -> Callable[[Identity], Awaitable[Identity]]:
     required = frozenset(codes)
 
     async def dependency(
-        identity: Annotated[Identity, Depends(get_identity)],
+        identity: Annotated[Identity, Depends(identity_dep)],
     ) -> Identity:
         satisfied = (
             identity.has_any(required)

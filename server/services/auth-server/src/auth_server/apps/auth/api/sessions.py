@@ -60,18 +60,19 @@ async def create_session(
     summary="用 API 密钥创建嵌入会话",
 )
 async def create_session_from_api_key(
-    session: SessionDep,
     container: ContainerDep,
     authorization: AuthorizationHeader = None,
 ) -> ApiResponse[EmbedSessionOut]:
     """API 密钥换短期 access token，不签发 refresh token。
 
-    Args: session, container, authorization。
+    Args: container, authorization。
     """
     api_key = parse_bearer(authorization)
     if api_key is None or not looks_like_api_key(api_key):
         raise TokenInvalid("API 密钥无效或已失效")
-    result = await container.auth.create_embed_session(session, api_key=api_key)
+    result = await container.auth.create_embed_session(
+        container.database.session, api_key=api_key
+    )
     return ok(result, message="嵌入会话已创建")
 
 
@@ -119,12 +120,13 @@ async def revoke_session(
 )
 async def register(
     payload: RegistrationIn,
-    session: SessionDep,
     container: ContainerDep,
 ) -> ApiResponse[UserDetailOut]:
     """自助注册。未开放时返回 403。
 
-    Args: payload, session, container。
+    Args: payload, container。
     """
-    created = await container.auth.register(session, payload=payload)
+    created = await container.auth.register(
+        container.database.session, payload=payload
+    )
     return ok(created, message="注册成功")

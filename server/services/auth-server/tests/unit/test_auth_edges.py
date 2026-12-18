@@ -26,7 +26,11 @@ from auth_server.apps.auth.errors import (
 from auth_server.apps.auth.models import Role, User
 from auth_server.apps.auth.schemas import MeUpdateIn, RegistrationIn
 from auth_server.apps.auth.services import auth_service as auth_module
-from auth_server.apps.auth.services.api_key_service import ApiKeyService
+from auth_server.apps.auth.services.api_key_service import (
+    ApiKeyService,
+    SessionFactory,
+    VerifiedApiKey,
+)
 from auth_server.apps.auth.services.auth_service import AuthService
 from auth_server.apps.auth.services.bounded_hasher import BoundedHasher
 from auth_server.apps.auth.services.identity import Identity
@@ -64,6 +68,29 @@ class _StubApiKeys:
         self, _session: AsyncSession, _key: str
     ) -> uuid.UUID:
         return USER_ID
+
+    async def verify_detached(
+        self, _sessions: SessionFactory, _key: str
+    ) -> VerifiedApiKey:
+        return VerifiedApiKey(
+            key_id=USER_ID,
+            user_id=USER_ID,
+            should_touch=False,
+            verified_at=utcnow(),
+        )
+
+    async def touch_verified(
+        self, _session: AsyncSession, _verified: VerifiedApiKey
+    ) -> None:
+        return None
+
+
+def _sessions(*, is_conflict: bool = False) -> SessionFactory:
+    @asynccontextmanager
+    async def factory() -> AsyncIterator[AsyncSession]:
+        yield cast("AsyncSession", _FakeSession(is_conflict=is_conflict))
+
+    return factory
 
 
 class _FakeSession:
@@ -127,7 +154,7 @@ async def test_refresh_and_embed_reject_missing_or_disabled_user(
     with pytest.raises(TokenInvalid):
         await service.refresh(session, refresh_token="tok")
     with pytest.raises(TokenInvalid):
-        await service.create_embed_session(session, api_key="k")
+        await service.create_embed_session(_sessions(), api_key="k")
 
     disabled = _user(is_active=False)
 
@@ -155,9 +182,7 @@ async def test_register_handles_missing_role_conflict_and_success(
 
     monkeypatch.setattr(role_crud, "get_by_name", no_role)
     with pytest.raises(InfraError):
-        await service.register(
-            cast("AsyncSession", _FakeSession()), payload=payload
-        )
+        await service.register(_sessions(), payload=payload)
 
     role = Role(id=uuid.uuid4(), name="viewer", description="", is_builtin=True)
 
@@ -176,13 +201,11 @@ async def test_register_handles_missing_role_conflict_and_success(
 
     with pytest.raises(Conflict):
         await service.register(
-            cast("AsyncSession", _FakeSession(is_conflict=True)),
+            _sessions(is_conflict=True),
             payload=payload,
         )
 
-    detail = await service.register(
-        cast("AsyncSession", _FakeSession()), payload=payload
-    )
+    detail = await service.register(_sessions(), payload=payload)
     assert detail.username == "newuser"
 
 

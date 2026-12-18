@@ -2193,7 +2193,7 @@
         ]
       },
       "post": {
-        "description": "签发。目标账号权限高于自己时拒绝。\n\nArgs: payload, session, container, operation, _manager。",
+        "description": "签发。目标账号权限高于自己时拒绝。\n\nArgs: payload, container, operation, _manager。",
         "operationId": "issue_api_key_api_v1_auth_api_keys_post",
         "parameters": [
           {
@@ -2401,7 +2401,7 @@
     },
     "/api/v1/auth/registrations": {
       "post": {
-        "description": "自助注册。未开放时返回 403。\n\nArgs: payload, session, container。",
+        "description": "自助注册。未开放时返回 403。\n\nArgs: payload, container。",
         "operationId": "register_api_v1_auth_registrations_post",
         "requestBody": {
           "content": {
@@ -3255,7 +3255,7 @@
     },
     "/api/v1/auth/sessions:from-api-key": {
       "post": {
-        "description": "API 密钥换短期 access token，不签发 refresh token。\n\nArgs: session, container, authorization。",
+        "description": "API 密钥换短期 access token，不签发 refresh token。\n\nArgs: container, authorization。",
         "operationId": "create_session_from_api_key_api_v1_auth_sessions_from_api_key_post",
         "parameters": [
           {
@@ -3518,7 +3518,7 @@
         ]
       },
       "post": {
-        "description": "建号并授予初始角色，需要 `user:manage` 和 `user:grant`。\n\nArgs: payload, session, container, operation, _creator。",
+        "description": "建号并授予初始角色，需要 `user:manage` 和 `user:grant`。\n\nArgs: payload, container, operation, _creator。",
         "operationId": "create_user_api_v1_auth_users_post",
         "parameters": [
           {
@@ -3686,7 +3686,7 @@
     },
     "/api/v1/auth/users/me:change-password": {
       "post": {
-        "description": "必须验旧密码。\n\nArgs: payload, session, container, identity。",
+        "description": "必须验旧密码。\n\nArgs: payload, container, identity。",
         "operationId": "change_my_password_api_v1_auth_users_me_change_password_post",
         "parameters": [
           {
@@ -4178,7 +4178,7 @@
     },
     "/api/v1/auth/users/{user_id}:reset-password": {
       "post": {
-        "description": "重置他人密码。目标权限高于自己时拒绝。\n\nArgs: user_id, payload, session, container, operation, _manager。",
+        "description": "重置他人密码。目标权限高于自己时拒绝。\n\nArgs: user_id, payload, container, operation, _manager。",
         "operationId": "reset_password_api_v1_auth_users__user_id__reset_password_post",
         "parameters": [
           {

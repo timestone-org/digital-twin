@@ -135,29 +135,32 @@ class AuthService:
         return self._session_out(identity)
 
     async def create_embed_session(
-        self, session: AsyncSession, *, api_key: str
+        self, sessions: SessionFactory, *, api_key: str
     ) -> EmbedSessionOut:
         """用 API 密钥创建无刷新能力的短期嵌入会话。
 
-        Args: session, api_key。
+        Args: sessions, api_key。
         """
-        user_id = await self.api_keys.authenticate(session, api_key)
-        identity = await load_identity_by_id(session, user_id)
-        if identity is None:
-            raise TokenInvalid("API 密钥对应的账号不存在")
-        if not identity.user.is_active:
-            raise AccountDisabled("账号已停用，请联系管理员")
-        issued = self.tokens.issue_embed_access(
-            identity.user.id,
-            now=self.clock(),
-        )
-        _logger.info("embed_session_created", "", user_id=str(identity.user.id))
+        verified = await self.api_keys.verify_detached(sessions, api_key)
+        async with sessions() as session:
+            identity = await load_identity_by_id(session, verified.user_id)
+            if identity is None:
+                raise TokenInvalid("API 密钥对应的账号不存在")
+            if not identity.user.is_active:
+                raise AccountDisabled("账号已停用，请联系管理员")
+            await self.api_keys.touch_verified(session, verified)
+            issued = self.tokens.issue_embed_access(
+                identity.user.id,
+                now=self.clock(),
+            )
+            detail = to_user_detail(identity)
+        _logger.info("embed_session_created", "", user_id=str(detail.id))
         return EmbedSessionOut(
             token=AccessTokenOut(
                 access_token=issued.access_token,
                 expires_in_s=issued.expires_in_s,
             ),
-            user=to_user_detail(identity),
+            user=detail,
         )
 
     async def logout(self, *, refresh_token: str) -> None:
@@ -168,32 +171,37 @@ class AuthService:
         await self.tokens.revoke_refresh(refresh_token, now=self.clock())
 
     async def register(
-        self, session: AsyncSession, *, payload: RegistrationIn
+        self, sessions: SessionFactory, *, payload: RegistrationIn
     ) -> UserDetailOut:
-        """自助注册。角色由服务端按配置指派。
+        """自助注册。角色由服务端按配置指派；先离线散列再入短事务落库。
 
-        Args: session, payload。
+        Args: sessions, payload。
         """
         if not self.signup_enabled:
             raise SignupDisabled("本系统未开放自助注册")
         await self.signup_limiter.hit(payload.username.lower())
-        role = await role_crud.get_by_name(session, self.signup_default_role)
-        if role is None:
-            raise InfraError(
-                "注册暂时不可用",
-                context={"missing_role": self.signup_default_role},
+        hashed_password = await self.hasher.hash(payload.password)
+        async with sessions() as session:
+            role = await role_crud.get_by_name(
+                session, self.signup_default_role
             )
-        user = User(
-            username=payload.username,
-            email=payload.email,
-            hashed_password=await self.hasher.hash(payload.password),
-            full_name=payload.full_name,
-            role_id=role.id,
-            is_active=True,
-        )
-        await self._insert_user(session, user)
-        _logger.info("user_registered", "", user_id=str(user.id))
-        return to_user_detail(await load_identity(session, user))
+            if role is None:
+                raise InfraError(
+                    "注册暂时不可用",
+                    context={"missing_role": self.signup_default_role},
+                )
+            user = User(
+                username=payload.username,
+                email=payload.email,
+                hashed_password=hashed_password,
+                full_name=payload.full_name,
+                role_id=role.id,
+                is_active=True,
+            )
+            await self._insert_user(session, user)
+            detail = to_user_detail(await load_identity(session, user))
+        _logger.info("user_registered", "", user_id=str(detail.id))
+        return detail
 
     async def update_me(
         self,
@@ -218,6 +226,32 @@ class AuthService:
             # 预检之后仍可能被并发请求抢先，唯一约束才是最后一道
             raise Conflict("该邮箱已被占用") from error
         return to_user_detail(await load_identity(session, user))
+
+    async def change_password_with_sessions(
+        self,
+        sessions: SessionFactory,
+        *,
+        user_id: uuid.UUID,
+        current_hashed_password: str,
+        payload: ChangePasswordIn,
+    ) -> None:
+        """在连接池之外完成旧口令核对与新口令散列，再以短事务原子轮换。
+
+        Args: sessions, user_id, current_hashed_password, payload。
+        """
+        if not await self.hasher.verify(
+            payload.current_password, current_hashed_password
+        ):
+            raise CurrentPasswordIncorrect("当前密码不正确")
+        new_hash = await self.hasher.hash(payload.new_password)
+        async with sessions() as session:
+            user = await user_crud.get(session, user_id)
+            if user is None or user.hashed_password != current_hashed_password:
+                raise CurrentPasswordIncorrect("当前密码已变更，请重新登录")
+            changed = await user_crud.rotate_password(session, user, new_hash)
+            if not changed:
+                raise CurrentPasswordIncorrect("当前密码已变更，请重新登录")
+        _logger.info("password_changed", "", user_id=str(user_id))
 
     async def change_password(
         self,

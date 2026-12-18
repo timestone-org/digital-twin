@@ -9,9 +9,12 @@
 一枚，吊销就永远追不上签发。
 """
 
+import asyncio
 import hashlib
 import secrets
 import uuid
+from collections.abc import Callable
+from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 
@@ -60,6 +63,18 @@ _SEGMENTS = 3
 # 32 字节 ≈ 256 位熵，与 JWT 的签名强度同档
 _SECRET_BYTES = 32
 _CACHE_PREFIX = "auth:apikey:verified:"
+
+SessionFactory = Callable[[], AbstractAsyncContextManager[AsyncSession]]
+
+
+@dataclass(frozen=True)
+class VerifiedApiKey:
+    """脱离数据库会话完成散列校验后的密钥凭据快照。"""
+
+    key_id: uuid.UUID
+    user_id: uuid.UUID
+    should_touch: bool
+    verified_at: datetime
 
 
 @dataclass(frozen=True)
@@ -145,6 +160,7 @@ class ApiKeyService:
     clock: Clock
     verify_cache_ttl_s: int
     touch_interval_s: int
+    verify_cache_timeout_s: float = 0.12
 
     async def authenticate(self, session: AsyncSession, raw: str) -> uuid.UUID:
         """校验一枚密钥，返回它代表的用户 id。
@@ -158,6 +174,48 @@ class ApiKeyService:
         self._touch(row, now)
         return row.user_id
 
+    async def verify_detached(
+        self, sessions: SessionFactory, raw: str
+    ) -> VerifiedApiKey:
+        """分两段校验密钥：短事务读前缀行，释放连接后再做 Redis 与 argon2。
+
+        Args: sessions, raw。
+        """
+        parsed = parse_api_key(raw)
+        if parsed is None:
+            raise TokenInvalid("API 密钥无效或已失效")
+        async with sessions() as session:
+            row = await api_key_crud.get_by_prefix(session, parsed[0])
+            now = self.clock()
+            if row is None or not row.is_usable(now):
+                raise TokenInvalid("API 密钥无效或已失效")
+            key_id = row.id
+            user_id = row.user_id
+            hashed_secret = row.hashed_secret
+            should_touch = self._needs_touch(row.last_used_at, now)
+        await self._assert_secret_hash(
+            key_id, hashed_secret, secret=parsed[1], raw=raw
+        )
+        return VerifiedApiKey(
+            key_id=key_id,
+            user_id=user_id,
+            should_touch=should_touch,
+            verified_at=now,
+        )
+
+    async def touch_verified(
+        self, session: AsyncSession, verified: VerifiedApiKey
+    ) -> None:
+        """在鉴权通过后的短事务里节流更新最近使用时刻。
+
+        Args: session, verified。
+        """
+        if not verified.should_touch:
+            return
+        row = await api_key_crud.get(session, verified.key_id)
+        if row is not None:
+            self._touch(row, verified.verified_at)
+
     async def _authenticate_row(
         self, session: AsyncSession, raw: str
     ) -> tuple[ApiKey, datetime]:
@@ -170,6 +228,28 @@ class ApiKeyService:
             raise TokenInvalid("API 密钥无效或已失效")
         await self._assert_secret(row, secret=parsed[1], raw=raw)
         return row, now
+
+    async def issue_with_sessions(
+        self,
+        sessions: SessionFactory,
+        operation: Operation,
+        *,
+        payload: ApiKeyCreateIn,
+    ) -> ApiKeySecretOut:
+        """先离线散列密钥，再开短事务加锁并落库，避免 argon2 占用连接池。
+
+        Args: sessions, operation, payload。
+        """
+        minted = mint_key()
+        hashed_secret = await self.hasher.hash(minted.secret)
+        async with sessions() as session:
+            return await self._persist_issued(
+                session,
+                operation,
+                payload=payload,
+                minted=minted,
+                hashed_secret=hashed_secret,
+            )
 
     async def issue(
         self,
@@ -187,6 +267,23 @@ class ApiKeyService:
         """
         minted = mint_key()
         hashed_secret = await self.hasher.hash(minted.secret)
+        return await self._persist_issued(
+            session,
+            operation,
+            payload=payload,
+            minted=minted,
+            hashed_secret=hashed_secret,
+        )
+
+    async def _persist_issued(
+        self,
+        session: AsyncSession,
+        operation: Operation,
+        *,
+        payload: ApiKeyCreateIn,
+        minted: MintedKey,
+        hashed_secret: str,
+    ) -> ApiKeySecretOut:
         operator = await lock_operator_for_write(
             session, operation.operator.user.id, USER_MANAGE
         )
@@ -265,35 +362,53 @@ class ApiKeyService:
 
         Args: row, secret, raw。
         """
-        digest = _digest(raw)
-        if await self._recall(row.id) == digest:
-            return
-        if not await self.hasher.verify(secret, row.hashed_secret):
-            raise TokenInvalid("API 密钥无效或已失效")
-        await self._remember(row.id, digest)
+        await self._assert_secret_hash(
+            row.id, row.hashed_secret, secret=secret, raw=raw
+        )
 
-    async def _recall(self, key_id: uuid.UUID) -> str | None:
+    async def _assert_secret_hash(
+        self, key_id: uuid.UUID, hashed_secret: str, *, secret: str, raw: str
+    ) -> None:
+        digest = _digest(raw)
+        cached, is_cache_available = await self._recall(key_id)
+        if cached == digest:
+            return
+        if not await self.hasher.verify(secret, hashed_secret):
+            raise TokenInvalid("API 密钥无效或已失效")
+        # ⚠ 读缓存已超时/不可用时不重复等写缓存，避免在 500ms 预算内叠两次超时
+        if is_cache_available:
+            await self._remember(key_id, digest)
+
+    async def _recall(self, key_id: uuid.UUID) -> tuple[str | None, bool]:
         try:
-            cached = await self.cache.get_json(_cache_key(key_id))
-        except DependencyUnavailable:
+            async with asyncio.timeout(self.verify_cache_timeout_s):
+                cached = await self.cache.get_json(_cache_key(key_id))
+        except (DependencyUnavailable, TimeoutError):
             _logger.warning("api_key_cache_unavailable", "退回逐次散列校验")
-            return None
-        return cached if isinstance(cached, str) else None
+            return None, False
+        return (cached if isinstance(cached, str) else None), True
 
     async def _remember(self, key_id: uuid.UUID, digest: str) -> None:
         try:
-            await self.cache.set_json(
-                _cache_key(key_id), digest, ttl_s=self.verify_cache_ttl_s
-            )
-        except DependencyUnavailable:
+            async with asyncio.timeout(self.verify_cache_timeout_s):
+                await self.cache.set_json(
+                    _cache_key(key_id), digest, ttl_s=self.verify_cache_ttl_s
+                )
+        except (DependencyUnavailable, TimeoutError):
             _logger.warning("api_key_cache_unavailable", "校验结果未能缓存")
 
     async def _forget(self, key_id: uuid.UUID) -> None:
         try:
-            await self.cache.delete(_cache_key(key_id))
-        except DependencyUnavailable:
+            async with asyncio.timeout(self.verify_cache_timeout_s):
+                await self.cache.delete(_cache_key(key_id))
+        except (DependencyUnavailable, TimeoutError):
             # ⚠ 吊销**不能**因此失败：那一列已经写进事务，回滚掉才是真的漏洞
             _logger.warning("api_key_cache_unavailable", "吊销未能清缓存")
+
+    def _needs_touch(self, last: datetime | None, now: datetime) -> bool:
+        if last is None:
+            return True
+        return (now - to_utc(last)).total_seconds() >= self.touch_interval_s
 
     def _touch(self, row: ApiKey, now: datetime) -> None:
         """记一次使用时刻，按分钟级节流。
@@ -303,11 +418,8 @@ class ApiKeyService:
 
         Args: row, now。
         """
-        last = row.last_used_at
-        if last is not None:
-            elapsed = (now - to_utc(last)).total_seconds()
-            if elapsed < self.touch_interval_s:
-                return
+        if not self._needs_touch(row.last_used_at, now):
+            return
         row.last_used_at = now
 
     @staticmethod
