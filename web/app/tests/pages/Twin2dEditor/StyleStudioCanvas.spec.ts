@@ -374,4 +374,95 @@ describe('StyleStudioCanvas 直操画布', () => {
     await sampleEl.setValue('88')
     await nextTick()
   })
+
+  it('支持按槽模拟面板（数值滑杆、枚举/布尔、单槽置空、派生槽联动与全部重置）及录制框态', async () => {
+    const style = buildStyle({
+      slots: [
+        { key: 'temp', label: '温度', unit: '°C', dataType: 'number' },
+        {
+          key: 'mode',
+          label: '模式',
+          dataType: 'enum',
+          enumMap: { '1': '制冷', '2': '制热' },
+        },
+        { key: 'run', label: '启停', dataType: 'boolean' },
+        {
+          key: 'double_temp',
+          label: '双倍温',
+          kind: 'derived',
+          dataType: 'number',
+          unit: '°C',
+          expr: { kind: 'scale', of: { kind: 'slot', slot: 'temp' }, by: 2 },
+        },
+      ],
+      prims: [
+        {
+          id: 't-temp',
+          kind: 'txt',
+          src: { kind: 'slot', slot: 'temp' },
+        },
+        {
+          id: 't-double',
+          kind: 'txt',
+          src: { kind: 'slot', slot: 'double_temp' },
+        },
+      ],
+    })
+    const wrapper = mount(StyleStudioCanvas, {
+      props: {
+        nodeStyle: style,
+        selectedPrim: '',
+        selectedPort: '',
+        recordingLabel: '报警',
+        recordingPreview: { status: 'alarm', states: [] },
+      },
+    })
+
+    expect(
+      wrapper.get('[data-test="style-studio-canvas"]').classes(),
+    ).toContain('t2sc-root--recording')
+    expect(wrapper.get('[data-test="studio-canvas-hint"]').text()).toContain(
+      '录制中「报警」',
+    )
+
+    await wrapper.get('[data-test="studio-slot-sim-toggle"]').trigger('click')
+    expect(wrapper.find('[data-test="studio-slot-sim-panel"]').exists()).toBe(
+      true,
+    )
+
+    await wrapper.get('[data-test="slot-sim-range-temp"]').setValue('60')
+    await nextTick()
+    expect(
+      wrapper.get('[data-test="slot-sim-derived-double_temp"]').text(),
+    ).toContain('120')
+
+    const selects = wrapper.findAllComponents(DtSelect)
+    selects
+      .find((c) => c.attributes('data-test') === 'slot-sim-select-mode')
+      ?.vm.$emit('update:modelValue', '2')
+    selects
+      .find((c) => c.attributes('data-test') === 'slot-sim-bool-run')
+      ?.vm.$emit('update:modelValue', '0')
+    await nextTick()
+
+    await wrapper.get('[data-test="slot-sim-null-temp"]').trigger('click')
+    await nextTick()
+    expect(wrapper.get('[data-test="slot-sim-null-temp"]').text()).toContain(
+      '已置空',
+    )
+    await wrapper.get('[data-test="slot-sim-null-temp"]').trigger('click')
+    await nextTick()
+
+    await wrapper.get('[data-test="slot-sim-reset"]').trigger('click')
+    await wrapper.get('[data-test="slot-sim-close"]').trigger('click')
+    expect(wrapper.find('[data-test="studio-slot-sim-panel"]').exists()).toBe(
+      false,
+    )
+
+    await wrapper.setProps({ recordingLabel: '', recordingPreview: null })
+    await nextTick()
+    expect(
+      wrapper.get('[data-test="style-studio-canvas"]').classes(),
+    ).not.toContain('t2sc-root--recording')
+  })
 })

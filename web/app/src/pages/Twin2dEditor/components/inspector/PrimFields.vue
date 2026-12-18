@@ -17,6 +17,7 @@ import type {
   Twin2dIcoPrim,
   Twin2dPrim,
   Twin2dPrimKind,
+  Twin2dSlot,
   Twin2dTxtPrim,
   Twin2dVecPrim,
 } from '@dt/twin2d'
@@ -34,7 +35,14 @@ const props = defineProps<{
   picked?: Twin2dPointSeq | null
   /** 装配层接得住取点请求时才给这个键。 */
   canPick?: boolean
+  /** 当前样式已声明的数据槽，供文本与条件快选。 */
+  slots?: readonly Twin2dSlot[]
 }>()
+
+const NO_SLOTS: readonly Twin2dSlot[] = Object.freeze([])
+const availableSlots = computed<readonly Twin2dSlot[]>(
+  () => props.slots ?? NO_SLOTS,
+)
 
 const emit = defineEmits<{
   'update:modelValue': [Twin2dPrim]
@@ -91,6 +99,7 @@ function onBlur(): void {
     <BoxFields
       v-if="box !== null"
       :model-value="box"
+      :slots="availableSlots"
       @update:model-value="write"
       @blur="onBlur"
     />
@@ -99,6 +108,7 @@ function onBlur(): void {
       :model-value="vec"
       :picked="picked ?? null"
       :can-pick="canPick === true"
+      :slots="availableSlots"
       @update:model-value="write"
       @pick="emit('pick', $event)"
       @pick-end="emit('pickEnd')"
@@ -107,12 +117,14 @@ function onBlur(): void {
     <IcoFields
       v-else-if="ico !== null"
       :model-value="ico"
+      :slots="availableSlots"
       @update:model-value="write"
       @blur="onBlur"
     />
     <TxtFields
       v-else-if="txt !== null"
       :model-value="txt"
+      :slots="availableSlots"
       @update:model-value="write"
       @blur="onBlur"
     />

@@ -5,7 +5,11 @@
  * ⚠ 字体缺席即跟随主题，写一个显式的空值进去会盖掉主题值。
  * ⚠ 只勾省略号时文本会先换行、根本溢不出去，看着像「省略号没生效」。
  */
-import { TWIN_2D_TXT_SRC_KINDS, normalizePrims } from '@dt/twin2d'
+import {
+  TWIN_2D_TXT_SRC_KINDS,
+  normalizeNodeStyles,
+  normalizePrims,
+} from '@dt/twin2d'
 import type { Twin2dPrim, Twin2dTxtPrim } from '@dt/twin2d'
 import type { DtSelectOption } from '@dt/contracts'
 import { DtSelect } from '@dt/ui'
@@ -255,5 +259,30 @@ describe('基类', () => {
     const next = lastWrite(wrapper)
     expect(next.z).toBe(5)
     expect(next.nowrap).toBe(true)
+  })
+})
+
+describe('已有数据槽快选', () => {
+  it('传入样式数据槽列表时显示槽位快选芯片，点击直接填入槽键', async () => {
+    const style = normalizeNodeStyles([
+      {
+        id: 'st',
+        name: '换热',
+        slots: [
+          { key: 'temp', label: '温度', unit: '°C' },
+          { key: 'flow', label: '流量', unit: 't/h' },
+        ],
+      },
+    ])[0]
+    const wrapper = mount(TxtFields, {
+      props: {
+        modelValue: txtPrim({ src: { kind: 'slot', slot: 'temp' } }),
+        slots: style?.slots ?? [],
+      },
+    })
+
+    expect(wrapper.find('[data-test="txt-slot-chips"]').exists()).toBe(true)
+    await wrapper.get('[data-test="txt-slot-chip-flow"]').trigger('click')
+    expect(lastWrite(wrapper).src).toEqual({ kind: 'slot', slot: 'flow' })
   })
 })

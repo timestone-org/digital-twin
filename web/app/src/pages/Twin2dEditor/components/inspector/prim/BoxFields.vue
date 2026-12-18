@@ -26,6 +26,7 @@ import type {
   Twin2dLayout,
   Twin2dPad,
   Twin2dPrimBase,
+  Twin2dSlot,
 } from '@dt/twin2d'
 import { DtCheckbox, DtDisclosure, DtNumberInput, DtSelect } from '@dt/ui'
 import { computed } from 'vue'
@@ -37,7 +38,15 @@ import BorderField from './BorderField.vue'
 import PrimBaseFields from './PrimBaseFields.vue'
 import RadiusField from './RadiusField.vue'
 
-const props = defineProps<{ modelValue: Twin2dBoxPrim }>()
+const props = defineProps<{
+  modelValue: Twin2dBoxPrim
+  slots?: readonly Twin2dSlot[]
+}>()
+
+const NO_SLOTS: readonly Twin2dSlot[] = Object.freeze([])
+const availableSlots = computed<readonly Twin2dSlot[]>(
+  () => props.slots ?? NO_SLOTS,
+)
 
 const emit = defineEmits<{
   'update:modelValue': [Twin2dBoxPrim]
@@ -230,7 +239,11 @@ function writePad(seat: number, value: number): void {
       </div>
     </section>
 
-    <PrimBaseFields :model-value="modelValue" @update:model-value="writeBase" />
+    <PrimBaseFields
+      :model-value="modelValue"
+      :slots="availableSlots"
+      @update:model-value="writeBase"
+    />
 
     <DtDisclosure
       title="阴影与容器高级选项"

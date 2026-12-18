@@ -69,6 +69,8 @@ export interface Twin2dPreviewOptions {
   flipped: boolean
   /** 数值槽的示例读数；null = 每个槽位都出自己的占位符。 */
   sample: number | null
+  /** 按槽键单独指定的模拟值（可为 null 表示刻意模拟空值），未列出时回落全局 `sample`。 */
+  slotOverrides?: Readonly<Record<string, unknown>>
 }
 
 /** 一帧预览：临时节点、它占的盒，以及喂给渲染件的那两路读数。 */
@@ -83,13 +85,13 @@ export interface Twin2dPreviewShot {
 }
 
 /**
- * 一个槽位的示例读数；`sample` 为 null 时一律无值，于是出这个槽自己的占位符。
+ * 一个槽位未单独覆盖时的默认示例读数；`sample` 为 null 时一律无值，于是出占位符。
  * ⚠ 有 `enumMap` 的槽必须喂表里**头一个键**：喂一个不在表里的数，映射查不到就退回
  * 数字直出，于是配了词表的槽在预览里显示的是裸数字，看着像词表没生效。
  * @param slot 槽位定义；查不到定义时按无值算
  * @param sample 数值槽的示例读数
  */
-function sampleOf(
+export function defaultSlotSimValue(
   slot: Twin2dSlot | undefined,
   sample: number | null,
 ): unknown {
@@ -100,6 +102,24 @@ function sampleOf(
     return Number.isFinite(asNumber) ? asNumber : firstKey
   }
   return slot.dataType === 'boolean' ? BOOLEAN_SAMPLE : sample
+}
+
+/**
+ * 结合单槽覆盖后的模拟读数；显式写入 `null` 可单独模拟某槽缺失。
+ * @param slot 槽位定义
+ * @param sample 全局数值示例
+ * @param overrides 按槽键覆盖表
+ */
+function sampleOf(
+  slot: Twin2dSlot | undefined,
+  sample: number | null,
+  overrides?: Readonly<Record<string, unknown>>,
+): unknown {
+  if (slot === undefined) return null
+  if (overrides !== undefined && Object.hasOwn(overrides, slot.key)) {
+    return overrides[slot.key] ?? null
+  }
+  return defaultSlotSimValue(slot, sample)
 }
 
 /**
@@ -132,11 +152,14 @@ function nodeValueRows(
   config: Twin2dConfig,
   defs: ReadonlyMap<string, Twin2dSlot>,
   sample: number | null,
+  overrides?: Readonly<Record<string, unknown>>,
 ): unknown[] {
   const rows: unknown[] = []
   for (const row of twin2dBindingRows(config)) {
     if (row.slotKey !== TWIN_2D_NODE_BINDING_KEY) continue
-    rows[row.index] = { value: sampleOf(defs.get(row.entitySlot), sample) }
+    rows[row.index] = {
+      value: sampleOf(defs.get(row.entitySlot), sample, overrides),
+    }
   }
   return rows
 }
@@ -154,7 +177,12 @@ export function twin2dPreviewShots(
   return normalizeNodes([nodeSeed(style, options)]).map((node) => {
     const config = normalizeTwin2dConfig({ styles: [style], nodes: [node] })
     const live = twin2dValues(config, {
-      [TWIN_2D_NODE_BINDING_KEY]: nodeValueRows(config, defs, options.sample),
+      [TWIN_2D_NODE_BINDING_KEY]: nodeValueRows(
+        config,
+        defs,
+        options.sample,
+        options.slotOverrides,
+      ),
     })
     const box = centerBoxOf(node, style.size)
     return {

@@ -254,3 +254,36 @@ describe('基类', () => {
     expect(next.color).toBe('red')
   })
 })
+
+describe('可视化图标选择网格', () => {
+  it('内置图标集展示 11 枚可视化瓦片并可一键点选切换', async () => {
+    const wrapper = mountFields(
+      icoPrim({ src: { kind: 'sprite', id: 'ico-tap' } }),
+    )
+
+    expect(wrapper.find('[data-test="ico-sprite-grid"]').exists()).toBe(true)
+    expect(wrapper.findAll('[data-test^="ico-sprite-tile-"]')).toHaveLength(
+      TWIN_2D_SPRITE_IDS.length,
+    )
+
+    await wrapper.get('[data-test="ico-sprite-tile-ico-hx"]').trigger('click')
+    expect(lastWrite(wrapper).src).toEqual({ kind: 'sprite', id: 'ico-hx' })
+  })
+
+  it('注册图标名支持关键字筛选并可点选可视化瓦片写回', async () => {
+    const wrapper = mountFields(
+      icoPrim({ src: { kind: 'name', name: 'user' } }),
+    )
+
+    const search = wrapper.get('[data-test="ico-name-search"]')
+    await search.setValue('gauge')
+    expect(wrapper.find('[data-test="ico-name-tile-gauge"]').exists()).toBe(
+      true,
+    )
+    await wrapper.get('[data-test="ico-name-tile-gauge"]').trigger('click')
+    expect(lastWrite(wrapper).src).toEqual({ kind: 'name', name: 'gauge' })
+
+    await search.setValue('definitely-not-an-icon-xyz')
+    expect(wrapper.find('[data-test="ico-name-empty"]').exists()).toBe(true)
+  })
+})

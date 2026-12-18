@@ -8,7 +8,11 @@
  * 都不会亮，而每一格取值单看都对。
  * ⚠ 取反再深一层会让整条条件被判空，不是只丢里面那一层。
  */
-import { TWIN_2D_CONDITION_KINDS, normalizeCondition } from '@dt/twin2d'
+import {
+  TWIN_2D_CONDITION_KINDS,
+  normalizeCondition,
+  normalizeNodeStyles,
+} from '@dt/twin2d'
 import type { Twin2dCondition } from '@dt/twin2d'
 import type { DtSelectOption } from '@dt/contracts'
 import { DtSelect } from '@dt/ui'
@@ -444,5 +448,56 @@ describe('合并撤销的出口', () => {
     await wrapper.find('div').trigger('focusout')
 
     expect(wrapper.emitted('blur')).toHaveLength(1)
+  })
+})
+
+describe('已有数据槽快选', () => {
+  it('slot 与 has 条件均可点选已有数据槽芯片快速填入或切换', async () => {
+    const slots =
+      normalizeNodeStyles([
+        {
+          id: 'st',
+          name: '换热',
+          slots: [
+            { key: 'temp', label: '温度' },
+            { key: 'flow', label: '流量' },
+          ],
+        },
+      ])[0]?.slots ?? []
+
+    const slotWrap = mount(ConditionField, {
+      props: {
+        modelValue: {
+          kind: 'slot',
+          slot: '',
+          op: 'gte',
+          value: 50,
+          value2: null,
+        },
+        slots,
+      },
+    })
+    await slotWrap.get('[data-test="cond-slot-chip-temp"]').trigger('click')
+    expect(lastWrite(slotWrap)).toMatchObject({ kind: 'slot', slot: 'temp' })
+
+    const hasWrap = mount(ConditionField, {
+      props: {
+        modelValue: { kind: 'has', slots: ['temp'], mode: 'any' },
+        slots,
+      },
+    })
+    await hasWrap.get('[data-test="cond-has-chip-flow"]').trigger('click')
+    expect(lastWrite(hasWrap)).toEqual({
+      kind: 'has',
+      slots: ['temp', 'flow'],
+      mode: 'any',
+    })
+
+    await hasWrap.get('[data-test="cond-has-chip-temp"]').trigger('click')
+    expect(lastWrite(hasWrap)).toEqual({
+      kind: 'has',
+      slots: [],
+      mode: 'any',
+    })
   })
 })

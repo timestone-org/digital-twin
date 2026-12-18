@@ -15,6 +15,7 @@ import PortList from '@/pages/Twin2dEditor/components/fields/PortList.vue'
 import SlotList from '@/pages/Twin2dEditor/components/fields/SlotList.vue'
 import PrimFields from '@/pages/Twin2dEditor/components/inspector/PrimFields.vue'
 import VariantFields from '@/pages/Twin2dEditor/components/inspector/VariantFields.vue'
+import StyleStudioCanvas from '@/pages/Twin2dEditor/components/StyleStudioCanvas.vue'
 import Twin2dStyleStudio from '@/pages/Twin2dEditor/components/Twin2dStyleStudio.vue'
 
 function makeConfig(): Twin2dConfig {
@@ -441,6 +442,159 @@ describe('Twin2dStyleStudio 页内全宽样式工作台', () => {
     await tabBtns.find((b) => b.text().includes('变体'))?.trigger('click')
     expect(wrapper.find('[data-test="studio-variants-empty"]').exists()).toBe(
       true,
+    )
+  })
+
+  it('状态变体所见即所得录制模式：仅写入最小差异补丁、不修改基准图元，并支持重置与快捷新建', async () => {
+    const initial = makeConfig()
+    const wrapper = mountStudio('custom-1', '', initial)
+
+    // 点击顶栏变体胶囊进入录制模式
+    await wrapper.get('[data-test="studio-variant-pill-v1"]').trigger('click')
+    expect(wrapper.find('[data-test="studio-recording-banner"]').exists()).toBe(
+      true,
+    )
+    expect(wrapper.find('[data-test="studio-insp-rec-root"]').exists()).toBe(
+      true,
+    )
+
+    // 选中图元后通过右侧 PrimFields 修改，只写入 v1.patch.card，基准 prims[0] 不变
+    await wrapper.setProps({ selectedPrim: 'card' })
+    await nextTick()
+    expect(wrapper.find('[data-test="studio-rec-prim-bar"]').exists()).toBe(
+      true,
+    )
+
+    const baseCard = styleOf(initial).prims[0]
+    if (baseCard === undefined || baseCard.kind !== 'box') {
+      throw new Error('缺少 card 图元')
+    }
+    wrapper
+      .getComponent(PrimFields)
+      .vm.$emit('update:modelValue', { ...baseCard, opacity: 0.45 })
+    await nextTick()
+    const afterEdit = lastMerge(wrapper)
+    expect(styleOf(afterEdit).prims[0]?.opacity).toBe(1)
+    expect(styleOf(afterEdit).variants[0]?.patch.card).toEqual({
+      opacity: 0.45,
+    })
+
+    // 同步配置后验证：方向键微调写进补丁、Delete 被保护、一键重置清除补丁
+    await wrapper.setProps({ config: afterEdit })
+    await nextTick()
+    expect(wrapper.find('[data-test="prim-patched-card"]').exists()).toBe(true)
+
+    window.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: 'ArrowRight',
+        bubbles: true,
+        cancelable: true,
+      }),
+    )
+    await nextTick()
+    const afterNudge = lastMerge(wrapper)
+    expect(styleOf(afterNudge).prims[0]?.at).toMatchObject({
+      kind: 'abs',
+      left: 10,
+      top: 10,
+    })
+    expect(styleOf(afterNudge).variants[0]?.patch.card?.at).toMatchObject({
+      kind: 'abs',
+      left: 11,
+    })
+
+    const changesBeforeDelete = wrapper.emitted('change')?.length ?? 0
+    window.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: 'Delete',
+        bubbles: true,
+        cancelable: true,
+      }),
+    )
+    await nextTick()
+    expect(wrapper.emitted('change')?.length ?? 0).toBe(changesBeforeDelete)
+
+    await wrapper.get('[data-test="studio-rec-reset-prim"]').trigger('click')
+    expect(styleOf(lastChange(wrapper)).variants[0]?.patch.card).toBeUndefined()
+
+    // 退出录制后再按预置新建变体并自动进入录制
+    await wrapper.get('[data-test="studio-recording-exit"]').trigger('click')
+    expect(wrapper.find('[data-test="studio-recording-banner"]').exists()).toBe(
+      false,
+    )
+
+    wrapper
+      .findAllComponents(DtSelect)
+      .find((c) => c.attributes('data-test') === 'studio-variant-preset')
+      ?.vm.$emit('update:modelValue', 'hover')
+    await nextTick()
+    const afterPreset = lastChange(wrapper)
+    expect(styleOf(afterPreset).variants).toHaveLength(2)
+    await wrapper.setProps({ config: afterPreset })
+    await nextTick()
+    expect(wrapper.find('[data-test="studio-recording-banner"]').exists()).toBe(
+      true,
+    )
+  })
+
+  it('录制模式下画布提交、根面板跳转/重置、左栏录制键与 Escape 退出均正确闭环', async () => {
+    const initial = makeConfig()
+    const wrapper = mountStudio('custom-1', '', initial)
+
+    // 左栏变体页一键进入录制
+    const tabBtns = wrapper
+      .get('[data-test="studio-left-tabs"]')
+      .findAll('button')
+    await tabBtns.find((b) => b.text().includes('变体'))?.trigger('click')
+    await wrapper.get('[data-test="studio-variant-record-v1"]').trigger('click')
+    expect(wrapper.find('[data-test="studio-insp-rec-root"]').exists()).toBe(
+      true,
+    )
+
+    // 画布直操提交：图元位移写进 v1.patch，基准 prims 保持原位
+    const baseStyle = styleOf(initial)
+    const movedPrims = baseStyle.prims.map((p) =>
+      p.id === 'card' && p.at.kind === 'abs'
+        ? { ...p, at: { ...p.at, left: 40, top: 20 } }
+        : p,
+    )
+    wrapper
+      .getComponent(StyleStudioCanvas)
+      .vm.$emit('commitStyle', { ...baseStyle, prims: movedPrims })
+    await nextTick()
+    const afterDrag = lastChange(wrapper)
+    expect(styleOf(afterDrag).prims[0]?.at).toMatchObject({
+      kind: 'abs',
+      left: 10,
+      top: 10,
+    })
+    expect(styleOf(afterDrag).variants[0]?.patch.card?.at).toMatchObject({
+      kind: 'abs',
+      left: 40,
+      top: 20,
+    })
+
+    // 根面板展示已覆盖图元，支持跳转图元与单行重置
+    await wrapper.setProps({ config: afterDrag })
+    await nextTick()
+    await wrapper.get('[data-test="studio-rec-jump-card"]').trigger('click')
+    expect(wrapper.emitted('pickPrim')?.at(-1)).toEqual(['card'])
+
+    await wrapper.get('[data-test="studio-insp-back-root"]').trigger('click')
+    await wrapper.get('[data-test="studio-rec-reset-card"]').trigger('click')
+    expect(styleOf(lastMerge(wrapper)).variants[0]?.patch.card).toBeUndefined()
+
+    // Escape 在根焦点退出录制模式
+    window.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: 'Escape',
+        bubbles: true,
+        cancelable: true,
+      }),
+    )
+    await nextTick()
+    expect(wrapper.find('[data-test="studio-recording-banner"]').exists()).toBe(
+      false,
     )
   })
 })

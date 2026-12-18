@@ -24,6 +24,7 @@ import type {
   Twin2dIcoSrc,
   Twin2dIcoSrcKind,
   Twin2dPrimBase,
+  Twin2dSlot,
   Twin2dSpriteId,
 } from '@dt/twin2d'
 import { DtInput, DtNumberInput, DtSelect, ICONS, isIconName } from '@dt/ui'
@@ -33,9 +34,18 @@ import { enumOptions } from '../../../scripts/inspectorFields'
 import ColorField from '../../fields/ColorField.vue'
 import Twin2dAssetPicker from '../../fields/Twin2dAssetPicker.vue'
 import DrawPartList from './DrawPartList.vue'
+import IcoVisualGrid from './IcoVisualGrid.vue'
 import PrimBaseFields from './PrimBaseFields.vue'
 
-const props = defineProps<{ modelValue: Twin2dIcoPrim }>()
+const props = defineProps<{
+  modelValue: Twin2dIcoPrim
+  slots?: readonly Twin2dSlot[]
+}>()
+
+const NO_SLOTS: readonly Twin2dSlot[] = Object.freeze([])
+const availableSlots = computed<readonly Twin2dSlot[]>(
+  () => props.slots ?? NO_SLOTS,
+)
 
 const emit = defineEmits<{
   'update:modelValue': [Twin2dIcoPrim]
@@ -208,6 +218,12 @@ function writeParts(parts: readonly Twin2dDrawPart[]): void {
         data-test="ico-name"
         @update:model-value="writeSrc({ kind: 'name', name: $event })"
       />
+      <IcoVisualGrid
+        v-if="src.kind === 'name'"
+        mode="name"
+        :model-value="iconName"
+        @pick="writeSrc({ kind: 'name', name: $event })"
+      />
 
       <DtSelect
         v-if="spriteId !== null"
@@ -217,6 +233,13 @@ function writeParts(parts: readonly Twin2dDrawPart[]): void {
         size="sm"
         data-test="ico-sprite"
         @update:model-value="writeSprite"
+      />
+      <IcoVisualGrid
+        v-if="spriteId !== null"
+        mode="sprite"
+        :model-value="spriteId"
+        :sprite-labels="SPRITE_LABELS"
+        @pick="writeSprite"
       />
 
       <DtInput
@@ -289,6 +312,10 @@ function writeParts(parts: readonly Twin2dDrawPart[]): void {
       />
     </section>
 
-    <PrimBaseFields :model-value="modelValue" @update:model-value="writeBase" />
+    <PrimBaseFields
+      :model-value="modelValue"
+      :slots="availableSlots"
+      @update:model-value="writeBase"
+    />
   </div>
 </template>

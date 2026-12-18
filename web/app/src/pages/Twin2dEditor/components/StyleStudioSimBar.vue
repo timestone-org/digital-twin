@@ -16,7 +16,7 @@ import type {
   Twin2dStatus,
 } from '@dt/twin2d'
 import { DtButton, DtIcon, DtNumberInput, DtSelect } from '@dt/ui'
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 
 import { enumOptions } from '../scripts/inspectorFields'
 import {
@@ -30,6 +30,7 @@ import {
 } from '../scripts/stylePreview'
 import type { Twin2dPreviewShot } from '../scripts/stylePreview'
 import type { Twin2dStudioTool } from '../scripts/styleStudioOps'
+import StyleStudioSlotSim from './StyleStudioSlotSim.vue'
 
 const MINI_BOX = { w: 66, h: 36 }
 const SAMPLE_RANGE = { step: 1 }
@@ -40,6 +41,8 @@ const STATUS_OPTIONS = [
   ...enumOptions(TWIN_2D_STATUSES, TWIN_2D_PREVIEW_STATUS_LABELS),
 ]
 
+const EMPTY_OVERRIDES: Readonly<Record<string, unknown>> = Object.freeze({})
+
 const props = defineProps<{
   nodeStyle: Twin2dNodeStyle
   shots: readonly Twin2dPreviewShot[]
@@ -47,6 +50,7 @@ const props = defineProps<{
   states: readonly Twin2dState[]
   status: string
   sample: number | undefined
+  slotOverrides?: Readonly<Record<string, unknown>>
 }>()
 
 const emit = defineEmits<{
@@ -55,7 +59,14 @@ const emit = defineEmits<{
   toggleState: [state: Twin2dState]
   'update:status': [status: string]
   'update:sample': [sample: number | undefined]
+  'update:slotOverrides': [overrides: Record<string, unknown>]
 }>()
+
+const slotSimOpen = ref(false)
+
+const overrides = computed(() => props.slotOverrides ?? EMPTY_OVERRIDES)
+const overrideCount = computed(() => Object.keys(overrides.value).length)
+const primaryShot = computed(() => props.shots[0] ?? null)
 
 const statusOverride = computed<Twin2dStatus | null>(
   () => TWIN_2D_STATUSES.find((item) => item === props.status) ?? null,
@@ -71,7 +82,12 @@ function setStatus(value: string): void {
 
 <template>
   <div class="t2sb-root" @pointerdown.stop>
-    <div class="t2sb-dock" role="toolbar" aria-label="快速插入">
+    <div
+      v-show="!slotSimOpen"
+      class="t2sb-dock"
+      role="toolbar"
+      aria-label="快速插入"
+    >
       <DtButton
         size="xs"
         :variant="tool === 'select' ? 'soft' : 'ghost'"
@@ -108,61 +124,84 @@ function setStatus(value: string): void {
       </DtButton>
     </div>
 
-    <div class="t2sb-sim" data-test="studio-sim-bar">
-      <div class="t2sb-controls">
-        <div class="t2sb-states">
+    <div class="t2sb-sim-wrap">
+      <StyleStudioSlotSim
+        v-if="slotSimOpen && nodeStyle.slots.length > 0"
+        :slots="nodeStyle.slots"
+        :sample="sample ?? null"
+        :overrides="overrides"
+        :shot="primaryShot"
+        @update:overrides="emit('update:slotOverrides', $event)"
+        @close="slotSimOpen = false"
+      />
+
+      <div class="t2sb-sim" data-test="studio-sim-bar">
+        <div class="t2sb-controls">
+          <div class="t2sb-states">
+            <DtButton
+              v-for="item in TWIN_2D_STATES"
+              :key="item"
+              size="xs"
+              :pressed="states.includes(item)"
+              :data-test="`studio-sim-state-${item}`"
+              @click="emit('toggleState', item)"
+            >
+              {{ TWIN_2D_PREVIEW_STATE_LABELS[item] }}
+            </DtButton>
+          </div>
+          <DtSelect
+            class="t2sb-status"
+            :model-value="status"
+            :options="STATUS_OPTIONS"
+            size="sm"
+            aria-label="模拟状态"
+            data-test="studio-sim-status"
+            @update:model-value="setStatus"
+          />
+          <DtNumberInput
+            class="t2sb-sample"
+            :model-value="sample"
+            :range="SAMPLE_RANGE"
+            placeholder="示例读数"
+            size="sm"
+            :steppers="false"
+            aria-label="示例读数"
+            data-test="studio-sim-sample"
+            @update:model-value="emit('update:sample', $event)"
+          />
           <DtButton
-            v-for="item in TWIN_2D_STATES"
-            :key="item"
+            v-if="nodeStyle.slots.length > 0"
             size="xs"
-            :pressed="states.includes(item)"
-            :data-test="`studio-sim-state-${item}`"
-            @click="emit('toggleState', item)"
+            :variant="slotSimOpen || overrideCount > 0 ? 'soft' : 'outline'"
+            :intent="slotSimOpen || overrideCount > 0 ? 'primary' : 'neutral'"
+            icon="settings-2"
+            data-test="studio-slot-sim-toggle"
+            @click="slotSimOpen = !slotSimOpen"
           >
-            {{ TWIN_2D_PREVIEW_STATE_LABELS[item] }}
+            {{ overrideCount > 0 ? `按槽模拟 (${overrideCount})` : '按槽模拟' }}
           </DtButton>
         </div>
-        <DtSelect
-          class="t2sb-status"
-          :model-value="status"
-          :options="STATUS_OPTIONS"
-          size="sm"
-          aria-label="模拟状态"
-          data-test="studio-sim-status"
-          @update:model-value="setStatus"
-        />
-        <DtNumberInput
-          class="t2sb-sample"
-          :model-value="sample"
-          :range="SAMPLE_RANGE"
-          placeholder="示例读数"
-          size="sm"
-          :steppers="false"
-          aria-label="示例读数"
-          data-test="studio-sim-sample"
-          @update:model-value="emit('update:sample', $event)"
-        />
-      </div>
-      <div class="t2sb-mini" title="实际尺寸缩略预览">
-        <span
-          v-for="shot in shots"
-          :key="`mini-${shot.node.id}`"
-          class="t2sb-mini-fit"
-          :style="twin2dPreviewFit(MINI_BOX, shot.size, 1)"
-        >
-          <Twin2dNodeBox
-            :node="shot.node"
-            :node-style="nodeStyle"
-            :status="statusOverride"
-            :states="states"
-            :slot-values="shot.slots"
-            :read-slot="shot.readSlot"
-          />
-        </span>
-        <span class="t2sb-mini-cap">
-          <DtIcon name="scan-eye" :size="10" />
-          1:1
-        </span>
+        <div class="t2sb-mini" title="实际尺寸缩略预览">
+          <span
+            v-for="shot in shots"
+            :key="`mini-${shot.node.id}`"
+            class="t2sb-mini-fit"
+            :style="twin2dPreviewFit(MINI_BOX, shot.size, 1)"
+          >
+            <Twin2dNodeBox
+              :node="shot.node"
+              :node-style="nodeStyle"
+              :status="statusOverride"
+              :states="states"
+              :slot-values="shot.slots"
+              :read-slot="shot.readSlot"
+            />
+          </span>
+          <span class="t2sb-mini-cap">
+            <DtIcon name="scan-eye" :size="10" />
+            1:1
+          </span>
+        </div>
       </div>
     </div>
   </div>
@@ -194,6 +233,10 @@ function setStatus(value: string): void {
   height: 16px;
   margin: 0 3px;
   background: var(--border-subtle);
+}
+
+.t2sb-sim-wrap {
+  position: relative;
 }
 
 .t2sb-sim {

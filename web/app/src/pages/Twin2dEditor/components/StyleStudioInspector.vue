@@ -31,6 +31,14 @@ import {
 } from '../scripts/styleOps'
 import { STUDIO_PORT_PRESETS } from '../scripts/styleStudioOps'
 import type { Twin2dStudioTarget } from '../scripts/styleStudioOps'
+import {
+  diffPrimToPatch,
+  effectivePrimForVariant,
+  patchedPrimKeys,
+  variantDisplayLabel,
+  withVariantPrimPatch,
+} from '../scripts/styleStudioVariants'
+import StyleStudioRecRoot from './StyleStudioRecRoot.vue'
 import ColorField from './fields/ColorField.vue'
 import PortList from './fields/PortList.vue'
 import SlotList from './fields/SlotList.vue'
@@ -64,6 +72,7 @@ const props = defineProps<{
   config: Twin2dConfig
   nodeStyle: Twin2dNodeStyle
   target: Twin2dStudioTarget
+  recordingVariant?: Twin2dVariant | null
 }>()
 
 const emit = defineEmits<{
@@ -71,13 +80,19 @@ const emit = defineEmits<{
   merge: [config: Twin2dConfig, key: string]
   endMerge: []
   selectRoot: []
+  pickPrim: [primId: string]
   selectPort: [portId: string]
   selectSlot: [slotKey: string]
   copyPrim: []
   removePrim: [primId: string]
   removeVariant: [variantId: string]
   moveVariant: [variantId: string, move: Twin2dOrderMove]
+  exitRecording: []
 }>()
+
+const recording = computed<Twin2dVariant | null>(
+  () => props.recordingVariant ?? null,
+)
 
 const origin = computed(() =>
   twin2dNodeStyleOrigin(props.config, props.nodeStyle.id),
@@ -101,6 +116,20 @@ const activePrim = computed<Twin2dPrim | null>(() => {
   const target = props.target
   if (target.kind !== 'prim') return null
   return findTwin2dPrim(props.nodeStyle.prims, target.id)?.prim ?? null
+})
+
+/** 录制态下把当前变体补丁叠加到基准图元上，让检查器所见即所得并按差集写回。 */
+const inspectedPrim = computed<Twin2dPrim | null>(() => {
+  const base = activePrim.value
+  if (base === null) return null
+  const rec = recording.value
+  if (rec === null) return base
+  return effectivePrimForVariant(base, rec.patch[base.id])
+})
+
+const activePatchKeys = computed<readonly string[]>(() => {
+  const base = activePrim.value
+  return base === null ? [] : patchedPrimKeys(recording.value, base.id)
 })
 
 const activePort = computed<Twin2dPort | null>(() => {
@@ -194,10 +223,27 @@ function restore(): void {
 }
 
 function onPrim(next: Twin2dPrim): void {
+  const rec = recording.value
+  const base = activePrim.value
+  if (rec !== null && base !== null) {
+    const patch = diffPrimToPatch(base, next)
+    const nextVariant = withVariantPrimPatch(rec, base.id, patch)
+    onVariant(nextVariant)
+    return
+  }
   const updated = updatePrim(props.config, props.nodeStyle, next)
   if (updated !== props.config) {
     emit('merge', updated, `style:${props.nodeStyle.id}:prim:${next.id}`)
   }
+}
+
+function onResetPrimPatch(): void {
+  const rec = recording.value
+  const base = activePrim.value
+  if (rec === null || base === null) return
+  const nextVariant = withVariantPrimPatch(rec, base.id, {})
+  const updated = updateVariant(props.config, props.nodeStyle, nextVariant)
+  if (updated !== props.config) emit('change', updated)
 }
 
 function onSinglePort(ports: readonly Twin2dPort[]): void {
@@ -275,12 +321,15 @@ function onVariant(next: Twin2dVariant): void {
         <template v-else-if="activeVariant !== null">
           变体 #{{ activeVariantSeat + 1 }}
         </template>
+        <template v-else-if="recording !== null">
+          录制 · {{ variantDisplayLabel(recording) }}
+        </template>
         <template v-else>样式基础属性</template>
       </span>
 
       <div class="flex shrink-0 items-center gap-1">
         <DtButton
-          v-if="activePrim !== null"
+          v-if="activePrim !== null && recording === null"
           size="xs"
           variant="ghost"
           intent="neutral"
@@ -290,7 +339,7 @@ function onVariant(next: Twin2dVariant): void {
           @click="emit('copyPrim')"
         />
         <DtButton
-          v-if="activePrim !== null"
+          v-if="activePrim !== null && recording === null"
           size="xs"
           variant="ghost"
           intent="danger"
@@ -324,9 +373,38 @@ function onVariant(next: Twin2dVariant): void {
     </div>
 
     <div class="min-h-0 flex-1 overflow-y-auto p-3">
-      <div v-if="activePrim !== null" data-test="studio-insp-prim">
+      <div
+        v-if="inspectedPrim !== null"
+        class="flex flex-col gap-2"
+        data-test="studio-insp-prim"
+      >
+        <div
+          v-if="recording !== null"
+          class="flex items-center justify-between gap-2 rounded border border-state-warning/50 bg-state-warning/10 px-2 py-1.5 text-2xs"
+          data-test="studio-rec-prim-bar"
+        >
+          <span class="min-w-0 truncate text-text-primary">
+            {{
+              activePatchKeys.length > 0
+                ? `变体录制 · 已覆盖 ${activePatchKeys.length} 项`
+                : '变体录制 · 沿用基准（修改即记录差异）'
+            }}
+          </span>
+          <DtButton
+            size="xs"
+            variant="ghost"
+            intent="warning"
+            icon="refresh-cw"
+            :disabled="activePatchKeys.length === 0"
+            data-test="studio-rec-reset-prim"
+            @click="onResetPrimPatch"
+          >
+            重置覆盖
+          </DtButton>
+        </div>
         <PrimFields
-          :model-value="activePrim"
+          :model-value="inspectedPrim"
+          :slots="nodeStyle.slots"
           @update:model-value="onPrim"
           @blur="emit('endMerge')"
         />
@@ -381,6 +459,7 @@ function onVariant(next: Twin2dVariant): void {
         <VariantFields
           :model-value="activeVariant"
           :prims="nodeStyle.prims"
+          :slots="nodeStyle.slots"
           :order="activeVariantSeat"
           :total="nodeStyle.variants.length"
           @update:model-value="onVariant"
@@ -388,6 +467,17 @@ function onVariant(next: Twin2dVariant): void {
           @blur="emit('endMerge')"
         />
       </div>
+
+      <StyleStudioRecRoot
+        v-else-if="recording !== null"
+        :variant="recording"
+        :prims="nodeStyle.prims"
+        :slots="nodeStyle.slots"
+        @update="onVariant"
+        @pick-prim="emit('pickPrim', $event)"
+        @exit-recording="emit('exitRecording')"
+        @blur="emit('endMerge')"
+      />
 
       <div v-else class="flex flex-col gap-3" data-test="studio-insp-root">
         <DtNotice v-if="origin === 'builtin'" intent="info" icon="alert-circle">

@@ -133,6 +133,24 @@ describe('示例读数', () => {
     expect(shot(BASE).slots.get('power')).toBe(10)
     expect(shot(BASE).slots.get('double')).toBe(20)
   })
+
+  it('按槽覆盖 slotOverrides 精准生效，支持单槽置空并实时驱动派生槽重算', () => {
+    const custom = shot({
+      ...BASE,
+      slotOverrides: { power: 35, mode: 4 },
+    })
+    expect(custom.readSlot('power')?.value).toBe(35)
+    expect(custom.readSlot('double')?.value).toBe(70)
+    expect(custom.readSlot('mode')?.value).toBe(4)
+
+    const nulled = shot({
+      ...BASE,
+      slotOverrides: { power: null },
+    })
+    expect(nulled.readSlot('power')?.value).toBeNull()
+    expect(nulled.readSlot('double')?.value ?? null).toBeNull()
+    expect(nulled.readSlot('mode')?.value).toBe(3)
+  })
 })
 
 describe('缩放盒', () => {

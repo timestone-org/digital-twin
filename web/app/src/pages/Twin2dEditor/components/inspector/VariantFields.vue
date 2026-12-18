@@ -20,6 +20,7 @@ import type {
   Twin2dPrim,
   Twin2dPrimPatch,
   Twin2dRootPatch,
+  Twin2dSlot,
   Twin2dVariant,
 } from '@dt/twin2d'
 import { DtButton, DtHelpTip, DtSelect } from '@dt/ui'
@@ -40,7 +41,14 @@ const props = defineProps<{
   order: number
   /** 这份样式一共几条变体。 */
   total: number
+  /** 当前样式已声明的数据槽，传给命中条件快选。 */
+  slots?: readonly Twin2dSlot[]
 }>()
+
+const NO_SLOTS: readonly Twin2dSlot[] = Object.freeze([])
+const availableSlots = computed<readonly Twin2dSlot[]>(
+  () => props.slots ?? NO_SLOTS,
+)
 
 const emit = defineEmits<{
   'update:modelValue': [Twin2dVariant]
@@ -158,6 +166,7 @@ function onBlur(): void {
       <h3 class="text-xs font-medium text-text-secondary">命中条件</h3>
       <ConditionField
         :model-value="modelValue.when"
+        :slots="availableSlots"
         required
         data-test="variant-when"
         @update:model-value="writeWhen"
