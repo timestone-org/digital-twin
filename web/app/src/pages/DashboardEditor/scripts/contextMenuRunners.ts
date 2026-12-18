@@ -11,6 +11,7 @@ import type { GetModuleManifest } from '@dt/runtime'
 import type { DashboardEditor } from '@/composables/useDashboardEditor'
 import type { CanvasZoom } from '@/features/dashboard/canvasZoom'
 import { layerPositionOf } from '@/features/dashboard/editorDoc'
+import { isNodeLocked, lockedNodeIdsOf } from '@/features/dashboard/nodeLock'
 import type { ContextMenuAction, ContextMenuInput } from './contextMenuItems'
 import type { EditorActions } from './editorActions'
 import type { ArrangeActions, PastePoint } from './editorArrange'
@@ -28,6 +29,10 @@ export interface EditorContextMenuDeps {
   centerOn: (nodeId: string) => void
   /** 带确认弹窗的整批删除，与 Delete 键同一个出口。 */
   removeSelected: () => void
+  /** 切换节点的画布锁定状态，与图层树和顶层胶囊共用。 */
+  toggleLock?: (nodeId: string) => void
+  /** 从右键重叠图层列表选中目标节点（若已锁定一并解锁）。 */
+  selectOverlap?: (nodeId: string) => void
   zoom: Ref<CanvasZoom>
 }
 
@@ -72,6 +77,9 @@ export const RUNNERS: Record<ContextMenuAction, Runner> = {
         !isNodeVisible(deps.editor, target.nodeId),
       )
     }
+  },
+  'toggle-lock': (deps, target) => {
+    if (target.nodeId !== null) deps.toggleLock?.(target.nodeId)
   },
   paste: (deps, target) => {
     deps.arrange.pasteClipboard(target.pasteAt ?? undefined)
@@ -122,6 +130,15 @@ function isNodeVisible(
   )
 }
 
+function isNodeLockedById(
+  editor: DashboardEditor,
+  nodeId: string | null,
+): boolean {
+  if (nodeId === null) return false
+  const node = editor.nodes.value.find((item) => item.id === nodeId)
+  return node !== undefined && isNodeLocked(node)
+}
+
 /** 目标节点上下还有没有兄弟：独苗一个的层里，四个层序项全该置灰。 */
 function layerReach(
   editor: DashboardEditor,
@@ -147,14 +164,16 @@ export function menuInputOf(
   deps: EditorContextMenuDeps,
   nodeId: string | null,
 ): ContextMenuInput {
+  const locked = lockedNodeIdsOf(deps.editor.nodes.value)
   return {
     nodeId,
     isNodeVisible: isNodeVisible(deps.editor, nodeId),
+    isNodeLocked: isNodeLockedById(deps.editor, nodeId),
     ...layerReach(deps.editor, nodeId),
     canCopy: deps.arrange.canCopy(),
     canPaste: deps.arrange.canPaste(),
     canSelectAll: deps.editor.nodes.value.some(
-      (node) => node.parentId === null,
+      (node) => node.parentId === null && !locked.has(node.id),
     ),
     isFitted: deps.zoom.value === null,
     mod: platformMod(),

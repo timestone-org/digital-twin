@@ -14,6 +14,7 @@ export type ContextMenuAction =
   | 'duplicate'
   | 'remove'
   | 'hide'
+  | 'toggle-lock'
   | 'paste'
   | 'select-all'
   | 'fit'
@@ -41,6 +42,7 @@ export interface ContextMenuInput {
   /** 右键落在哪个节点上；落在空白处为 null。 */
   nodeId: string | null
   isNodeVisible: boolean
+  isNodeLocked?: boolean
   /** 选中集里有可复制的根（钉位单例不算）。 */
   canCopy: boolean
   /** 目标节点上下还有没有兄弟；没有就没得挪。 */
@@ -107,6 +109,12 @@ function nodeGroups(input: ContextMenuInput): ContextMenuGroup[] {
         entry(
           'hide',
           input.isNodeVisible ? '隐藏本节点' : '显示本节点',
+          '',
+          false,
+        ),
+        entry(
+          'toggle-lock',
+          input.isNodeLocked === true ? '解锁本节点' : '锁定本节点',
           '',
           false,
         ),

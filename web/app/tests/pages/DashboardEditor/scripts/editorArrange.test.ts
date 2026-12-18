@@ -631,6 +631,31 @@ describe('层序与微调', () => {
     expect([...editor.selectedIds.value].sort()).toEqual(['a', 'c'])
   })
 
+  it('锁定节点不被全选、微调与整理误动', () => {
+    const { editor, actions } = setup([
+      node('bg', {
+        x: 0,
+        y: 0,
+        w: 800,
+        h: 600,
+        zIndex: 0,
+        configJson: { __locked: true },
+      }),
+      node('free', { x: 10, y: 20, w: 100, h: 50, zIndex: 1 }),
+    ])
+    actions.selectAllTop()
+    expect(editor.selectedIds.value).toEqual(['free'])
+
+    editor.setSelection(['bg', 'free'])
+    actions.nudgeSelected(10, 0)
+    expect(byId(editor, 'bg')?.x).toBe(0)
+    expect(byId(editor, 'free')?.x).toBe(20)
+
+    actions.tidyTopLevel()
+    expect(byId(editor, 'bg')?.x).toBe(0)
+    expect(byId(editor, 'bg')?.y).toBe(0)
+  })
+
   it('删除所选：最上层根连各自子树一次删掉，一步撤销全回来', () => {
     const { editor, actions } = setup([
       node('a', { zIndex: 0 }),

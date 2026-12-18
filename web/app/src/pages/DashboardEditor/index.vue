@@ -163,6 +163,8 @@ const extras = useEditorExtras({
   fitScale: () => fitScale.value,
   save: ops.save,
   removeSelected: () => void ops.removeSelected(),
+  toggleLock: surface.onToggleLock,
+  selectOverlap: surface.onSelectOverlap,
   openSubEditor: ops.openSubEditor,
   consumePicker: () => {
     if (!offline.open.value) return ops.consumePicker()
@@ -269,6 +271,7 @@ onUnmounted(file.dispose)
             @add="ops.addModule"
             @select="surface.onSelect"
             @toggle-editor-visible="editing.toggle"
+            @toggle-lock="surface.onToggleLock"
             @remove="ops.removeNode"
             @rename="surface.onRename"
             @move="surface.onMove"

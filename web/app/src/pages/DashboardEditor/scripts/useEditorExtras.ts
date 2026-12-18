@@ -38,6 +38,10 @@ export interface EditorExtrasDeps {
   fitScale: () => number
   /** 带确认的整批删除。 */
   removeSelected: () => void
+  /** 切换节点的画布锁定状态。 */
+  toggleLock?: (nodeId: string) => void
+  /** 从右键重叠图层列表精准选中（必要时解锁）目标节点。 */
+  selectOverlap?: (nodeId: string) => void
   /** 进某个节点的子编辑器；右键菜单那条走它，与属性面板同一个出口。 */
   openSubEditor: (nodeId: string) => void
   /** Esc 的前置出口（关挑点面板）。 */
@@ -110,6 +114,10 @@ function contextMenuOf(deps: EditorExtrasDeps): EditorContextMenu {
     openSubEditor: deps.openSubEditor,
     centerOn: deps.centerOn,
     removeSelected: deps.removeSelected,
+    ...(deps.toggleLock === undefined ? {} : { toggleLock: deps.toggleLock }),
+    ...(deps.selectOverlap === undefined
+      ? {}
+      : { selectOverlap: deps.selectOverlap }),
     zoom: deps.zoom,
   })
 }

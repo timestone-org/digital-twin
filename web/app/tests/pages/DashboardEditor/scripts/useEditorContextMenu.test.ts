@@ -71,6 +71,7 @@ function setup(nodes: DashboardNodePayload[] = [node('a'), node('b')]) {
   const removeSelected = vi.fn()
   const zoom = ref<CanvasZoom>(1)
   const openSubEditor = vi.fn()
+  const toggleLock = vi.fn()
   const menu = useEditorContextMenu({
     editor,
     actions,
@@ -79,6 +80,7 @@ function setup(nodes: DashboardNodePayload[] = [node('a'), node('b')]) {
     openSubEditor,
     centerOn,
     removeSelected,
+    toggleLock,
     zoom,
   })
   return {
@@ -89,6 +91,7 @@ function setup(nodes: DashboardNodePayload[] = [node('a'), node('b')]) {
     removeSelected,
     zoom,
     openSubEditor,
+    toggleLock,
   }
 }
 
@@ -303,5 +306,22 @@ describe('自定义卡片', () => {
     ctx.menu.run('customize')
 
     expect(ctx.openSubEditor).not.toHaveBeenCalled()
+  })
+})
+
+describe('锁定切换', () => {
+  it('执行 toggle-lock 调锁定出口并收起菜单', () => {
+    const ctx = openOn(
+      setup([node('a', { configJson: { __locked: true } })]),
+      'a',
+    )
+    const lockItem = ctx.menu.state.value?.groups
+      .flatMap((group) => group.items)
+      .find((item) => item.action === 'toggle-lock')
+    expect(lockItem?.label).toBe('解锁本节点')
+
+    ctx.menu.run('toggle-lock')
+    expect(ctx.toggleLock).toHaveBeenCalledWith('a')
+    expect(ctx.menu.state.value).toBeNull()
   })
 })

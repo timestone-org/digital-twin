@@ -138,4 +138,19 @@ describe('createEditorSurface', () => {
     ctx.surface.onBackward('n2')
     expect(ctx.apply).toHaveBeenCalledTimes(5)
   })
+
+  it('锁定节点写入 __locked 并自动移出选中集，重叠选中自动解锁节点及锁定祖先', () => {
+    const ctx = setup()
+    ctx.surface.onToggleLock('n1')
+    expect(ctx.nodes.value.find((n) => n.id === 'n1')?.configJson).toEqual({
+      __locked: true,
+    })
+    expect(ctx.setSelection).toHaveBeenCalledWith([])
+
+    ctx.surface.onSelectOverlap('n1')
+    expect(ctx.nodes.value.find((n) => n.id === 'n1')?.configJson).toEqual({})
+    expect(ctx.select).toHaveBeenCalledWith('n1')
+
+    ctx.surface.onToggleLock('missing')
+  })
 })

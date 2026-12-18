@@ -24,6 +24,7 @@ const emit = defineEmits<{
   add: [manifest: ModuleManifest]
   select: [nodeId: string | null, additive: boolean]
   toggleEditorVisible: [nodeId: string]
+  toggleLock: [nodeId: string]
   remove: [nodeId: string]
   rename: [nodeId: string, name: string]
   move: [nodeId: string, parentId: string | null, at?: number]
@@ -63,6 +64,7 @@ const tab = ref('library')
       :design="design"
       @select="(nodeId, additive) => emit('select', nodeId, additive)"
       @toggle-editor-visible="emit('toggleEditorVisible', $event)"
+      @toggle-lock="emit('toggleLock', $event)"
       @remove="emit('remove', $event)"
       @rename="(nodeId, name) => emit('rename', nodeId, name)"
       @move="(nodeId, parentId, at) => emit('move', nodeId, parentId, at)"
