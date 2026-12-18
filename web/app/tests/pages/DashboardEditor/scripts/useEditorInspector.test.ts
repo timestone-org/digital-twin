@@ -63,6 +63,8 @@ function surfaceSpy(): EditorSurface {
     onDropNode: vi.fn(),
     onAddAt: vi.fn(),
     onRename: vi.fn(),
+    onToggleLock: vi.fn(),
+    onSelectOverlap: vi.fn(),
     onMove: vi.fn(),
     onFront: vi.fn(),
     onBack: vi.fn(),

@@ -9,6 +9,7 @@ import type { GetModuleManifest } from '@dt/runtime'
 
 import type { EditorFrame } from '@/features/dashboard/editorLayout'
 import { nodeLabelOf } from '@/features/dashboard/nodeLabel'
+import { isNodeLocked, lockedNodeIdsOf } from '@/features/dashboard/nodeLock'
 
 /** 祖先链遍历的护栏，脏数据成环时不至于转不出来。 */
 const MAX_WALK = 64
@@ -26,6 +27,10 @@ export interface LayerRow {
   hasChildren: boolean
   /** 自己或祖先被隐藏，画布上看不见。 */
   isDimmed: boolean
+  /** 节点自身是否显式锁定。 */
+  isLocked: boolean
+  /** 节点自身未显式锁定，但祖先容器已锁定。 */
+  isAncestorLocked: boolean
 }
 
 /** 落点相对目标行的位置。 */
@@ -43,8 +48,10 @@ function rowOf(
   node: DashboardNodePayload,
   getManifest: GetModuleManifest,
   hasChildren: boolean,
+  effectiveLocked: ReadonlySet<string>,
 ): LayerRow {
   const manifest = getManifest(node.moduleType)
+  const selfLocked = isNodeLocked(node)
   return {
     id: frame.id,
     depth: frame.depth,
@@ -55,6 +62,8 @@ function rowOf(
     isContainer: manifest?.isContainer === true,
     hasChildren,
     isDimmed: !frame.isVisible,
+    isLocked: selfLocked,
+    isAncestorLocked: !selfLocked && effectiveLocked.has(frame.id),
   }
 }
 
@@ -79,6 +88,7 @@ export function layerRows(
     if (bucket === undefined) byParent.set(node.parentId, [frame])
     else bucket.push(frame)
   }
+  const effectiveLocked = lockedNodeIdsOf(nodes)
   const rows: LayerRow[] = []
   const walk = (parentId: string | null): void => {
     const bucket = byParent.get(parentId) ?? []
@@ -86,7 +96,15 @@ export function layerRows(
       const frame = bucket[index]
       const node = frame === undefined ? undefined : byId.get(frame.id)
       if (frame === undefined || node === undefined) continue
-      rows.push(rowOf(frame, node, getManifest, byParent.has(frame.id)))
+      rows.push(
+        rowOf(
+          frame,
+          node,
+          getManifest,
+          byParent.has(frame.id),
+          effectiveLocked,
+        ),
+      )
       if (!collapsed.has(frame.id)) walk(frame.id)
     }
   }

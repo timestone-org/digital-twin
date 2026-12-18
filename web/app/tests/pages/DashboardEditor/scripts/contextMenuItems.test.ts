@@ -38,7 +38,7 @@ function entryOf(action: string, over: Partial<ContextMenuInput> = {}) {
 }
 
 describe('条目表', () => {
-  it('落在节点上：层序自成一组，再是定位/复制/再制/删除，显隐与选中画布各自成组', () => {
+  it('落在节点上：层序自成一组，再是定位/复制/再制/删除，显隐锁定与选中画布各自成组', () => {
     expect(labels()).toEqual([
       '置顶',
       '上移一层',
@@ -49,6 +49,7 @@ describe('条目表', () => {
       '再制',
       '删除',
       '隐藏本节点',
+      '锁定本节点',
       '选中画布',
     ])
     expect(contextMenuGroups(input())).toHaveLength(4)
@@ -114,6 +115,15 @@ describe('置灰', () => {
     const blank = { nodeId: null }
     expect(entryOf('fit', blank)?.disabled).toBe(false)
     expect(entryOf('fit', { ...blank, isFitted: true })?.disabled).toBe(true)
+  })
+
+  it('锁定是双向开关：已锁定的节点给「解锁本节点」且不置灰', () => {
+    expect(entryOf('toggle-lock')?.label).toBe('锁定本节点')
+    expect(entryOf('toggle-lock')?.disabled).toBe(false)
+    expect(entryOf('toggle-lock', { isNodeLocked: true })?.label).toBe(
+      '解锁本节点',
+    )
+    expect(entryOf('toggle-lock', { isNodeLocked: true })?.disabled).toBe(false)
   })
 
   it('显隐是双向开关：已隐藏的节点给「显示本节点」且不置灰', () => {

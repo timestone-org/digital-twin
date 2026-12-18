@@ -486,3 +486,23 @@ describe('拖拽换父与排序', () => {
     )
   })
 })
+
+describe('锁定切换', () => {
+  it('点击锁图标抛出 toggleLock，已锁定节点与锁定容器后代常显锁态按钮', async () => {
+    const wrapper = mountTree([
+      node('box', { moduleType: 'box', configJson: { __locked: true } }),
+      node('kid', { parentId: 'box' }),
+      node('free', { zIndex: 1 }),
+    ])
+
+    const lockBtns = wrapper.findAll('[data-test="layer-lock-btn"]')
+    expect(lockBtns).toHaveLength(3)
+    // 树按 z 倒序：free(0), box(1), kid(2)
+    expect(lockBtns[0]?.classes()).not.toContain('dt-layer__act--pinned')
+    expect(lockBtns[1]?.classes()).toContain('dt-layer__act--pinned')
+    expect(lockBtns[2]?.classes()).toContain('dt-layer__act--pinned')
+
+    await lockBtns[0]?.trigger('click')
+    expect(wrapper.emitted('toggleLock')?.[0]).toEqual(['free'])
+  })
+})

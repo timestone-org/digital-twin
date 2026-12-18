@@ -26,6 +26,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   select: [nodeId: string | null, additive: boolean]
   toggleEditorVisible: [nodeId: string]
+  toggleLock: [nodeId: string]
   remove: [nodeId: string]
   rename: [nodeId: string, name: string]
   move: [nodeId: string, parentId: string | null, at?: number]
@@ -254,6 +255,30 @@ function onRenameKeydown(event: KeyboardEvent): void {
             aria-label="定位到此节点"
             title="定位到此节点"
             @click.stop="emit('center', row.id)"
+          />
+          <DtButton
+            size="xs"
+            variant="ghost"
+            :intent="
+              row.isLocked || row.isAncestorLocked ? 'warning' : 'neutral'
+            "
+            :icon="row.isLocked ? 'lock' : 'lock-open'"
+            class="dt-layer__act"
+            :class="{
+              'dt-layer__act--pinned': row.isLocked || row.isAncestorLocked,
+            }"
+            :aria-label="
+              row.isLocked ? '解锁节点' : '锁定节点（画布透传防误选）'
+            "
+            :title="
+              row.isLocked
+                ? '点击解锁，恢复画布点击与拖拽'
+                : row.isAncestorLocked
+                  ? '父容器已锁定；点击可单独锁定本节点'
+                  : '锁定后画布点击直接透传，避免误选背景大模块'
+            "
+            data-test="layer-lock-btn"
+            @click.stop="emit('toggleLock', row.id)"
           />
           <DtButton
             size="xs"

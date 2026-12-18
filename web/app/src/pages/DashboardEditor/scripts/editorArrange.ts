@@ -27,6 +27,7 @@ import {
   acceptsChildren,
   isPinnedRegion,
 } from '@/features/dashboard/moduleLibrary'
+import { lockedNodeIdsOf } from '@/features/dashboard/nodeLock'
 import type { NodeGeometry } from '@/features/dashboard/editorDoc'
 import type { EditorChrome } from './useEditorChrome'
 
@@ -107,9 +108,10 @@ export interface ArrangeActions {
 function sameParentSelection(
   deps: ArrangeDeps,
 ): readonly { id: string; geometry: NodeGeometry }[] | null {
-  // 钉位节点整个排除在外：对齐一次就能把页头从顶部挪走，而钉位的意思正是挪不走
+  const locked = lockedNodeIdsOf(deps.editor.nodes.value)
+  // 钉位与锁定节点排除在外：对齐一次就会把页头或锁定的底图挪走
   const nodes = deps.editor.selectedNodes.value.filter(
-    (node) => !isRegionType(deps, node.moduleType),
+    (node) => !isRegionType(deps, node.moduleType) && !locked.has(node.id),
   )
   if (nodes.length === 0) return null
   const parent = nodes[0]?.parentId ?? null
@@ -215,14 +217,17 @@ function isRegionType(deps: ArrangeDeps, moduleType: string): boolean {
   return isPinnedRegion(deps.getManifest(moduleType))
 }
 
-/** 整理顶层布局：消重叠、钳回边界；子层与钉位区不动。 */
+/** 整理顶层布局：消重叠、钳回边界；子层、钉位区与锁定节点不动。 */
 function tidyTop(deps: ArrangeDeps): void {
   const steps = deps.steps()
   deps.editor.apply((nodes) => {
+    const locked = lockedNodeIdsOf(nodes)
     const top: PlacedRect[] = nodes
       .filter(
         (node) =>
-          node.parentId === null && !isRegionType(deps, node.moduleType),
+          node.parentId === null &&
+          !isRegionType(deps, node.moduleType) &&
+          !locked.has(node.id),
       )
       .map((node) => ({
         id: node.id,
@@ -297,10 +302,13 @@ function alignActions(
  */
 function nudgeBy(deps: ArrangeDeps, dx: number, dy: number): void {
   const { editor } = deps
+  const locked = lockedNodeIdsOf(editor.nodes.value)
   const ids = doc
     .topMostIds(editor.nodes.value, editor.selectedIds.value)
     .filter(
-      (id) => !isRegionType(deps, doc.moduleTypeOf(editor.nodes.value, id)),
+      (id) =>
+        !isRegionType(deps, doc.moduleTypeOf(editor.nodes.value, id)) &&
+        !locked.has(id),
     )
   if (ids.length === 0) return
   const wanted = new Set(ids)
@@ -393,8 +401,9 @@ function sizeMatchChanges(
   const base = editor.selected.value
   const changes = new Map<string, NodeGeometry>()
   if (base === null) return changes
+  const locked = lockedNodeIdsOf(editor.nodes.value)
   for (const node of editor.selectedNodes.value) {
-    if (node.id === base.id) continue
+    if (node.id === base.id || locked.has(node.id)) continue
     changes.set(node.id, {
       x: node.x,
       y: node.y,
@@ -435,9 +444,10 @@ function batchActions(
       editor.apply((nodes) => doc.setGeometryBatch(nodes, changes))
     },
     selectAllTop: () => {
+      const locked = lockedNodeIdsOf(editor.nodes.value)
       editor.setSelection(
         editor.nodes.value
-          .filter((node) => node.parentId === null)
+          .filter((node) => node.parentId === null && !locked.has(node.id))
           .map((node) => node.id),
       )
     },

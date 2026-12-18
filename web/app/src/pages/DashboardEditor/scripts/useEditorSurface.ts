@@ -6,6 +6,7 @@ import type { ModuleManifest } from '@dt/contracts'
 
 import type { DashboardEditor } from '@/composables/useDashboardEditor'
 import { configWithLabel } from '@/features/dashboard/nodeLabel'
+import { configWithLocked, isNodeLocked } from '@/features/dashboard/nodeLock'
 import type { NodeGeometry } from '@/features/dashboard/editorDoc'
 import * as doc from '@/features/dashboard/editorDoc'
 import type { EditorActions } from './editorActions'
@@ -37,6 +38,8 @@ export interface EditorSurface {
     at: { parentId: string | null; x: number; y: number },
   ) => void
   onRename: (nodeId: string, name: string) => void
+  onToggleLock: (nodeId: string) => void
+  onSelectOverlap: (nodeId: string) => void
   onMove: (nodeId: string, parentId: string | null, at?: number) => void
   onFront: (nodeId: string) => void
   onBack: (nodeId: string) => void
@@ -90,6 +93,8 @@ function treeHandlers(
   EditorSurface,
   | 'onAddAt'
   | 'onRename'
+  | 'onToggleLock'
+  | 'onSelectOverlap'
   | 'onMove'
   | 'onFront'
   | 'onBack'
@@ -113,6 +118,50 @@ function treeHandlers(
       if (next !== null) {
         editor.apply((nodes) => doc.setConfig(nodes, nodeId, next))
       }
+    },
+    onToggleLock: (nodeId) => {
+      const node = editor.nodes.value.find((item) => item.id === nodeId)
+      if (node === undefined) return
+      const nextLocked = !isNodeLocked(node)
+      const nextConfig = configWithLocked(node, nextLocked)
+      if (nextConfig === null) return
+      editor.apply((nodes) => doc.setConfig(nodes, nodeId, nextConfig))
+      if (nextLocked) {
+        const blocked = new Set(doc.subtreeIds(editor.nodes.value, nodeId))
+        const remaining = editor.selectedIds.value.filter(
+          (id) => !blocked.has(id),
+        )
+        if (remaining.length !== editor.selectedIds.value.length) {
+          editor.setSelection(remaining)
+        }
+      }
+    },
+    onSelectOverlap: (nodeId) => {
+      const nodes = editor.nodes.value
+      const byId = new Map(nodes.map((item) => [item.id, item] as const))
+      const lockedChain: string[] = []
+      const seen = new Set<string>()
+      let cursor = byId.get(nodeId)
+      while (cursor !== undefined && !seen.has(cursor.id)) {
+        seen.add(cursor.id)
+        if (isNodeLocked(cursor)) lockedChain.push(cursor.id)
+        cursor =
+          cursor.parentId === null ? undefined : byId.get(cursor.parentId)
+      }
+      if (lockedChain.length > 0) {
+        editor.apply((current) =>
+          lockedChain.reduce(
+            (acc, id) => {
+              const target = acc.find((item) => item.id === id)
+              const unlocked =
+                target === undefined ? null : configWithLocked(target, false)
+              return unlocked === null ? acc : doc.setConfig(acc, id, unlocked)
+            },
+            [...current],
+          ),
+        )
+      }
+      editor.select(nodeId)
     },
     onMove: (nodeId, parentId, at) => {
       arrange.moveNode(nodeId, parentId, at)
