@@ -6,8 +6,8 @@
  * ⚠ 图标名没登记时 DtIcon 静默不画，typecheck 与 lint 双双放行，只能在这里兜。
  */
 import { DtIconButton } from '@dt/ui'
-import { mount } from '@vue/test-utils'
-import { describe, expect, it } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { afterEach, describe, expect, it } from 'vitest'
 
 import Twin2dToolbar from '@/pages/Twin2dEditor/components/Twin2dToolbar.vue'
 
@@ -21,10 +21,12 @@ interface ToolbarProps {
   parityExact: boolean
   cropExact: boolean
   alignCrops: boolean
+  maxWidth?: number
 }
 
 function mountToolbar(over: Partial<ToolbarProps> = {}) {
   return mount(Twin2dToolbar, {
+    attachTo: document.body,
     props: {
       isDirty: false,
       isSaving: false,
@@ -39,6 +41,10 @@ function mountToolbar(over: Partial<ToolbarProps> = {}) {
     },
   })
 }
+
+afterEach(() => {
+  document.body.innerHTML = ''
+})
 
 describe('撤销重做', () => {
   // ⚠ 返回入口由 AppShell 出，工具栏不自带一个——同一行上两个「返回」，
@@ -262,5 +268,32 @@ describe('图标', () => {
     expect(icons).toContain('maximize')
     expect(icons).not.toContain('search')
     expect(icons).not.toContain('magnet')
+  })
+})
+
+describe('低分辨率自适应收纳', () => {
+  it('空间不足时撤销重做适应与保存常驻，存在比例偏差被收纳时角标标黄告警', async () => {
+    const wrapper = mountToolbar({ maxWidth: 160 })
+
+    expect(wrapper.find('[data-test="undo"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="fit"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="save"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="crop-content"]').exists()).toBe(false)
+    expect(
+      wrapper.get('[data-test="toolbar-overflow-badge"]').classes(),
+    ).toContain('dt-toolbar-bar__badge--warning')
+
+    await wrapper.get('[data-test="toolbar-overflow-trigger"]').trigger('click')
+    await flushPromises()
+
+    document.body
+      .querySelector<HTMLButtonElement>(
+        '[data-toolbar-overflow-item="cropContent"]',
+      )
+      ?.click()
+    await flushPromises()
+
+    expect(wrapper.emitted('cropToContent')).toHaveLength(1)
+    wrapper.unmount()
   })
 })

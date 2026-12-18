@@ -1,12 +1,11 @@
 <script setup lang="ts">
 /**
- * @fileoverview 孪生编辑器的顶栏动作：撤销重做、诊断计数与保存。
- * 挂在 `AppShell` 的 actions 插槽里，与大屏编辑器同一处；返回入口由外壳出，
- * 这里不再自带一个，免得同一行上有两个「返回」。
- * 工具栏自己不改文档，只把动作抛给页面统一编排。
+ * @fileoverview 孪生编辑器的顶栏动作：撤销重做、视口操作模式、诊断计数、批量与保存。
+ * 挂在 `AppShell` 的 actions 插槽里，使用 DtToolbar 按宽度自动收纳低优项。
  */
+import type { DtToolbarItem } from '@dt/contracts'
 import type { TwinNavigationMode } from '@dt/twin-config'
-import { DtButton, DtSegmented, DtIconButton } from '@dt/ui'
+import { DtButton, DtIconButton, DtSegmented, DtToolbar } from '@dt/ui'
 import { computed } from 'vue'
 
 import EditorSaveStatus from '@/features/dashboard/EditorSaveStatus.vue'
@@ -20,6 +19,7 @@ const props = defineProps<{
   canRedo: boolean
   issueCount: number
   navigationMode: TwinNavigationMode
+  maxWidth?: number | undefined
 }>()
 
 const emit = defineEmits<{
@@ -33,82 +33,166 @@ const emit = defineEmits<{
 }>()
 
 const hasIssues = computed(() => props.issueCount > 0)
-const NAVIGATION_OPTIONS = [
+
+const COMPACT_NAV_OPTIONS = [
+  { value: 'orbit', label: '轨道' },
+  { value: 'game', label: '游戏' },
+] as const
+
+const FULL_NAV_OPTIONS = [
   { value: 'orbit', label: '轨道操作' },
   { value: 'game', label: '游戏操作' },
 ] as const
 
+const toolbarItems = computed<DtToolbarItem[]>(() => [
+  {
+    id: 'navigationMode',
+    label: '编辑视口操作模式',
+    priority: 1,
+    group: '视口控制',
+    keepOpen: true,
+    minWidth: 102,
+  },
+  {
+    id: 'issues',
+    label: `配置问题（${props.issueCount}）`,
+    icon: hasIssues.value ? 'alert-circle' : 'check',
+    priority: 1,
+    group: '诊断',
+    pinned: hasIssues.value,
+    attention: hasIssues.value ? 'danger' : undefined,
+    minWidth: 56,
+  },
+  {
+    id: 'batch',
+    label: '批量配置',
+    icon: 'layers',
+    priority: 2,
+    group: '效率工具',
+    disabled: !props.canBatch,
+    minWidth: 80,
+  },
+  {
+    id: 'focus',
+    label: props.focusMode ? '恢复导航' : '专注配置',
+    icon: props.focusMode ? 'minimize' : 'maximize',
+    priority: 3,
+    group: '视口控制',
+    pinned: props.focusMode === true,
+    minWidth: 80,
+  },
+])
+
 /** 分段控件给回来的是裸字符串；只接受已声明的两档。 */
 function onNavigationMode(value: string): void {
-  const option = NAVIGATION_OPTIONS.find((item) => item.value === value)
+  const option = FULL_NAV_OPTIONS.find((item) => item.value === value)
   if (option !== undefined) emit('update:navigationMode', option.value)
+}
+
+function onOverflowSelect(item: DtToolbarItem): void {
+  if (item.id === 'issues') emit('toggleIssues')
+  else if (item.id === 'batch') emit('batch')
+  else if (item.id === 'focus') emit('toggleFocus')
 }
 </script>
 
 <template>
-  <div class="dt-twin-bar" role="toolbar" aria-label="孪生编辑器工具条">
-    <DtSegmented
-      :model-value="navigationMode"
-      :options="NAVIGATION_OPTIONS"
-      size="sm"
-      aria-label="编辑视口操作模式"
-      @update:model-value="onNavigationMode"
-    />
+  <DtToolbar
+    label="孪生编辑器工具条"
+    more-label="更多孪生工具"
+    :items="toolbarItems"
+    :max-width="maxWidth"
+    @select="onOverflowSelect"
+  >
+    <template #start>
+      <DtIconButton
+        size="sm"
+        variant="ghost"
+        intent="neutral"
+        icon="undo"
+        label="撤销"
+        tooltip="撤销（Ctrl/⌘ Z）"
+        data-test="undo"
+        :disabled="!canUndo"
+        @click="emit('undo')"
+      />
+      <DtIconButton
+        size="sm"
+        variant="ghost"
+        intent="neutral"
+        icon="redo"
+        label="重做"
+        tooltip="重做（Ctrl/⌘ Shift Z）"
+        data-test="redo"
+        :disabled="!canRedo"
+        @click="emit('redo')"
+      />
+    </template>
 
-    <span class="dt-twin-bar__sep" />
+    <template #item-navigationMode>
+      <DtSegmented
+        :model-value="navigationMode"
+        :options="COMPACT_NAV_OPTIONS"
+        size="sm"
+        aria-label="编辑视口操作模式"
+        title="切换编辑视口：轨道操作 / 游戏操作"
+        @update:model-value="onNavigationMode"
+      />
+    </template>
+    <template #overflow-navigationMode>
+      <div class="flex items-center justify-between gap-2 text-xs">
+        <span class="text-text-secondary">视口操作</span>
+        <DtSegmented
+          :model-value="navigationMode"
+          :options="FULL_NAV_OPTIONS"
+          size="sm"
+          aria-label="编辑视口操作模式"
+          @update:model-value="onNavigationMode"
+        />
+      </div>
+    </template>
 
-    <DtIconButton
-      size="sm"
-      variant="ghost"
-      intent="neutral"
-      icon="undo"
-      label="撤销"
-      tooltip="撤销（Ctrl/⌘ Z）"
-      data-test="undo"
-      :disabled="!canUndo"
-      @click="emit('undo')"
-    />
-    <DtIconButton
-      size="sm"
-      variant="ghost"
-      intent="neutral"
-      icon="redo"
-      label="重做"
-      tooltip="重做（Ctrl/⌘ Shift Z）"
-      data-test="redo"
-      :disabled="!canRedo"
-      @click="emit('redo')"
-    />
+    <template #item-issues>
+      <!-- 计数写在按钮上：诊断面板默认收着，不写数字就没人知道它有内容 -->
+      <DtButton
+        size="sm"
+        :variant="hasIssues ? 'soft' : 'ghost'"
+        :intent="hasIssues ? 'danger' : 'neutral'"
+        :icon="hasIssues ? 'alert-circle' : 'check'"
+        :aria-label="`配置问题 ${issueCount} 条`"
+        :title="`配置问题 ${issueCount} 条`"
+        data-test="issues"
+        @click="emit('toggleIssues')"
+      >
+        {{ issueCount }}
+      </DtButton>
+    </template>
 
-    <span class="dt-twin-bar__sep" />
+    <template #item-batch>
+      <DtButton
+        size="sm"
+        variant="soft"
+        :disabled="!canBatch"
+        data-test="batch"
+        @click="emit('batch')"
+      >
+        批量配置
+      </DtButton>
+    </template>
 
-    <!-- 计数写在按钮上：诊断面板默认收着，不写数字就没人知道它有内容 -->
-    <DtButton
-      size="sm"
-      :variant="hasIssues ? 'soft' : 'ghost'"
-      :intent="hasIssues ? 'danger' : 'neutral'"
-      :icon="hasIssues ? 'alert-circle' : 'check'"
-      :aria-label="`配置问题 ${issueCount} 条`"
-      :title="`配置问题 ${issueCount} 条`"
-      data-test="issues"
-      @click="emit('toggleIssues')"
-    >
-      {{ issueCount }}
-    </DtButton>
+    <template #item-focus>
+      <DtButton
+        size="sm"
+        :variant="focusMode ? 'soft' : 'ghost'"
+        :intent="focusMode ? 'primary' : 'neutral'"
+        data-test="focus-mode"
+        @click="emit('toggleFocus')"
+      >
+        {{ focusMode ? '恢复导航' : '专注配置' }}
+      </DtButton>
+    </template>
 
-    <DtButton size="sm" variant="ghost" @click="emit('toggleFocus')">{{
-      focusMode ? '恢复导航' : '专注配置'
-    }}</DtButton>
-    <DtButton
-      size="sm"
-      variant="soft"
-      :disabled="!canBatch"
-      @click="emit('batch')"
-      >批量配置</DtButton
-    >
-    <span class="dt-twin-bar__sep" />
-
-    <span class="dt-twin-bar__save">
+    <template #end>
       <EditorSaveStatus :is-dirty="isDirty" />
       <DtIconButton
         size="sm"
@@ -122,30 +206,6 @@ function onNavigationMode(value: string): void {
         tooltip="保存（Ctrl/⌘ S）"
         @click="emit('save')"
       />
-    </span>
-  </div>
+    </template>
+  </DtToolbar>
 </template>
-
-<style scoped lang="scss">
-.dt-twin-bar {
-  display: flex;
-  flex-wrap: wrap;
-  min-width: 0;
-  gap: 4px;
-  align-items: center;
-
-  &__sep {
-    width: 1px;
-    height: 16px;
-    margin: 0 4px;
-    background: var(--border-subtle);
-  }
-
-  &__save {
-    display: inline-flex;
-    flex: none;
-    gap: 4px;
-    align-items: center;
-  }
-}
-</style>

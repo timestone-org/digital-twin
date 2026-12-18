@@ -1,22 +1,21 @@
 <script setup lang="ts">
 /**
- * @fileoverview 编辑器动作条：撤销重做、吸附控件与整理、画布缩放、
- * 快捷键帮助与保存。工具条自己不改文档，只把动作抛给页面统一编排。
+ * @fileoverview 编辑器动作条：撤销重做、吸附弹出设置、画布缩放、预览、数据与保存。
+ * 使用 DtToolbar 按可用宽度自动收纳低频动作，保持单行无横向滚动。
  *
- * ⚠ 版本冲突时**保存被挡住**：这条路径的唯一出口是「重新加载」（ADR-0012）。
- * ⚠ 只放**任何时候都可能用**的入口。对齐与分布要先多选才成立，多选时右栏
- * 本来就摆着它们（`MultiSelectPanel`），摆在这里等于让一排常年禁用的键
- * 占着顶栏最贵的横向空间。
+ * ⚠ 版本冲突时**保存被挡住**：重新加载自动升格为常驻高亮出口（ADR-0012）。
+ * ⚠ 只放**任何时候都可能用**的入口；多选对齐与分布由右栏 `MultiSelectPanel` 承载。
  */
-import type { DtSegmentedOption, DtSelectOption } from '@dt/contracts'
-import { DtSegmented, DtSelect, DtIconButton } from '@dt/ui'
+import type { DtSelectOption, DtToolbarItem } from '@dt/contracts'
+import { DtIconButton, DtSelect, DtToolbar } from '@dt/ui'
 import { computed } from 'vue'
 
-import { SNAP_STEP_PRESETS } from '@/features/dashboard/canvasSnap'
 import type { SnapConfig } from '@/features/dashboard/canvasSnap'
 import { ZOOM_PRESETS, zoomPercent } from '@/features/dashboard/canvasZoom'
 import type { CanvasZoom } from '@/features/dashboard/canvasZoom'
 import EditorSaveStatus from '@/features/dashboard/EditorSaveStatus.vue'
+import SnapSettingsFields from './SnapSettingsFields.vue'
+import SnapSettingsPopover from './SnapSettingsPopover.vue'
 
 const props = defineProps<{
   isDirty: boolean
@@ -32,6 +31,8 @@ const props = defineProps<{
   snap: SnapConfig
   /** 当前是否处于画布（页面）选中态，用于高亮画布配置按钮。 */
   isCanvasSelected?: boolean | undefined
+  /** 透传给 DtToolbar，便于测试与受控布局验证。 */
+  maxWidth?: number | undefined
 }>()
 
 const emit = defineEmits<{
@@ -49,15 +50,6 @@ const emit = defineEmits<{
   offlineBindings: []
 }>()
 
-const SNAP_MODES: readonly DtSegmentedOption[] = [
-  { value: 'grid', label: '栅格' },
-  { value: 'px', label: '像素' },
-]
-
-const STEP_OPTIONS: readonly DtSelectOption[] = SNAP_STEP_PRESETS.map(
-  (step) => ({ value: String(step), label: `${step}px` }),
-)
-
 /** 适应档要显示**真实** letterbox 倍率，否则用户不知道自己被压到了多少。 */
 const zoomOptions = computed<DtSelectOption[]>(() => [
   { value: 'fit', label: `适应窗口 ${zoomPercent(props.fitScale)}` },
@@ -71,22 +63,137 @@ const zoomValue = computed(() =>
   props.zoom === null ? 'fit' : String(props.zoom),
 )
 
+const toolbarItems = computed<DtToolbarItem[]>(() => [
+  {
+    id: 'snap',
+    label: '吸附与参考线',
+    icon: 'magnet',
+    priority: 1,
+    group: '吸附与排版',
+    keepOpen: true,
+    minWidth: 74,
+  },
+  {
+    id: 'zoom',
+    label: '画布缩放',
+    priority: 1,
+    group: '画布视图',
+    keepOpen: true,
+    minWidth: 144,
+  },
+  {
+    id: 'selectCanvas',
+    label: '画布配置',
+    description: '选中画布并配置页面与外观',
+    icon: 'layout-template',
+    shortcut: 'Esc',
+    priority: 2,
+    group: '画布视图',
+    minWidth: 32,
+  },
+  {
+    id: 'preview',
+    label: '预览',
+    icon: 'play',
+    priority: 2,
+    group: '画布视图',
+    minWidth: 32,
+  },
+  {
+    id: 'tidy',
+    label: '整理布局',
+    description: '消重叠并钳回边界',
+    icon: 'layout-grid',
+    priority: 3,
+    group: '吸附与排版',
+    minWidth: 32,
+  },
+  ...(props.showOfflineBindings
+    ? [
+        {
+          id: 'offlineBindings',
+          label: '离线点位绑定',
+          icon: 'table',
+          priority: 4,
+          group: '数据与文件',
+          minWidth: 32,
+        } satisfies DtToolbarItem,
+      ]
+    : []),
+  {
+    id: 'export',
+    label: '导出 JSON',
+    icon: 'download',
+    priority: 5,
+    group: '数据与文件',
+    minWidth: 32,
+  },
+  {
+    id: 'reload',
+    label: '重新加载',
+    description: props.hasConflict
+      ? '版本已过期，点击重新加载最新版本'
+      : undefined,
+    icon: 'refresh-cw',
+    priority: 6,
+    group: '数据与文件',
+    pinned: props.hasConflict,
+    attention: props.hasConflict ? 'danger' : undefined,
+    minWidth: 32,
+  },
+  {
+    id: 'help',
+    label: '快捷键帮助',
+    icon: 'keyboard',
+    shortcut: '?',
+    priority: 7,
+    group: '辅助',
+    minWidth: 32,
+  },
+])
+
 function pickZoom(value: string): void {
   emit('update:zoom', value === 'fit' ? null : Number(value))
 }
 
-function pickMode(value: string): void {
-  emit('set-snap', { mode: value === 'px' ? 'px' : 'grid' })
-}
-
-function pickStep(value: string): void {
-  emit('set-snap', { step: Number(value) })
+function onOverflowSelect(item: DtToolbarItem): void {
+  switch (item.id) {
+    case 'selectCanvas':
+      emit('select-canvas')
+      break
+    case 'preview':
+      emit('preview')
+      break
+    case 'tidy':
+      emit('tidy')
+      break
+    case 'offlineBindings':
+      emit('offlineBindings')
+      break
+    case 'export':
+      emit('export')
+      break
+    case 'reload':
+      emit('reload')
+      break
+    case 'help':
+      emit('help')
+      break
+    default:
+      break
+  }
 }
 </script>
 
 <template>
-  <div class="dt-toolbar" role="toolbar" aria-label="编辑器工具条">
-    <div class="dt-toolbar__group">
+  <DtToolbar
+    label="编辑器工具条"
+    more-label="更多编辑器工具"
+    :items="toolbarItems"
+    :max-width="maxWidth"
+    @select="onOverflowSelect"
+  >
+    <template #start>
       <DtIconButton
         size="sm"
         variant="ghost"
@@ -107,58 +214,16 @@ function pickStep(value: string): void {
         :disabled="!canRedo"
         @click="emit('redo')"
       />
-    </div>
+    </template>
 
-    <div class="dt-toolbar__group">
-      <DtIconButton
-        size="sm"
-        :pressed="snap.enabled"
-        icon="magnet"
-        label="吸附总开关"
-        tooltip="吸附总开关"
-        data-test="snap-enabled"
-        @click="emit('set-snap', { enabled: !snap.enabled })"
-      />
-      <DtSegmented
-        size="sm"
-        aria-label="吸附模式"
-        data-test="snap-mode"
-        :model-value="snap.mode"
-        :options="SNAP_MODES"
-        @update:model-value="pickMode"
-      />
-      <DtSelect
-        size="sm"
-        aria-label="像素步进"
-        data-test="snap-step"
-        :model-value="String(snap.step)"
-        :options="STEP_OPTIONS"
-        :disabled="snap.mode !== 'px'"
-        @update:model-value="pickStep"
-      />
-      <DtIconButton
-        size="sm"
-        :pressed="snap.guides"
-        icon="guides"
-        label="智能参考线"
-        tooltip="智能参考线"
-        data-test="snap-guides"
-        @click="emit('set-snap', { guides: !snap.guides })"
-      />
-      <!-- 整理与吸附同类：都是「让东西摆整齐」，且都不要求先选中什么 -->
-      <DtIconButton
-        size="sm"
-        variant="ghost"
-        intent="neutral"
-        icon="layout-grid"
-        label="整理布局"
-        tooltip="整理布局：消重叠并钳回边界"
-        data-test="tidy"
-        @click="emit('tidy')"
-      />
-    </div>
+    <template #item-snap>
+      <SnapSettingsPopover :snap="snap" @set-snap="emit('set-snap', $event)" />
+    </template>
+    <template #overflow-snap>
+      <SnapSettingsFields :snap="snap" @set-snap="emit('set-snap', $event)" />
+    </template>
 
-    <div class="dt-toolbar__group">
+    <template #item-zoom>
       <!-- ⚠ 定宽：不定的话下拉宽度跟着当前档的字数走，从「适应窗口 62%」切到
            「100%」整条工具栏右半边会横着跳一下。宽度按最长的那档「适应窗口 100%」留 -->
       <DtSelect
@@ -171,6 +236,24 @@ function pickStep(value: string): void {
         :display="{ searchable: false }"
         @update:model-value="pickZoom"
       />
+    </template>
+    <template #overflow-zoom>
+      <div class="flex items-center justify-between gap-2 text-xs">
+        <span class="text-text-secondary">画布缩放</span>
+        <DtSelect
+          size="sm"
+          class="w-36 shrink-0"
+          aria-label="画布缩放"
+          data-test="zoom"
+          :model-value="zoomValue"
+          :options="zoomOptions"
+          :display="{ searchable: false }"
+          @update:model-value="pickZoom"
+        />
+      </div>
+    </template>
+
+    <template #item-selectCanvas>
       <DtIconButton
         size="sm"
         :pressed="Boolean(isCanvasSelected)"
@@ -180,6 +263,9 @@ function pickStep(value: string): void {
         data-test="select-canvas"
         @click="emit('select-canvas')"
       />
+    </template>
+
+    <template #item-preview>
       <DtIconButton
         size="sm"
         variant="ghost"
@@ -190,30 +276,35 @@ function pickStep(value: string): void {
         data-test="preview"
         @click="emit('preview')"
       />
+    </template>
+
+    <template #item-tidy>
       <DtIconButton
         size="sm"
         variant="ghost"
         intent="neutral"
-        icon="keyboard"
-        label="快捷键帮助"
-        tooltip="快捷键帮助"
-        data-test="help"
-        @click="emit('help')"
+        icon="layout-grid"
+        label="整理布局"
+        tooltip="整理布局：消重叠并钳回边界"
+        data-test="tidy"
+        @click="emit('tidy')"
       />
-    </div>
+    </template>
 
-    <!-- 数据组：离线绑点与 JSON 导出 -->
-    <div class="dt-toolbar__group">
+    <template #item-offlineBindings>
       <DtIconButton
-        v-if="showOfflineBindings"
         size="sm"
         variant="ghost"
         intent="neutral"
         icon="table"
         label="离线点位绑定"
         tooltip="离线点位绑定"
+        data-test="offline-bindings"
         @click="emit('offlineBindings')"
       />
+    </template>
+
+    <template #item-export>
       <DtIconButton
         size="sm"
         variant="ghost"
@@ -224,15 +315,9 @@ function pickStep(value: string): void {
         data-test="export"
         @click="emit('export')"
       />
-    </div>
+    </template>
 
-    <!-- 保存组：定宽状态槽 + 重新加载 + 保存；状态切换不改变工具条总宽 -->
-    <div class="dt-toolbar__group">
-      <EditorSaveStatus
-        :is-dirty="isDirty"
-        :has-conflict="hasConflict"
-        allow-conflict
-      />
+    <template #item-reload>
       <DtIconButton
         size="sm"
         :variant="hasConflict ? 'soft' : 'ghost'"
@@ -242,6 +327,27 @@ function pickStep(value: string): void {
         :tooltip="hasConflict ? '版本已过期，点击重新加载最新版本' : '重新加载'"
         data-test="reload"
         @click="emit('reload')"
+      />
+    </template>
+
+    <template #item-help>
+      <DtIconButton
+        size="sm"
+        variant="ghost"
+        intent="neutral"
+        icon="keyboard"
+        label="快捷键帮助"
+        tooltip="快捷键帮助"
+        data-test="help"
+        @click="emit('help')"
+      />
+    </template>
+
+    <template #end>
+      <EditorSaveStatus
+        :is-dirty="isDirty"
+        :has-conflict="hasConflict"
+        allow-conflict
       />
       <DtIconButton
         size="sm"
@@ -254,46 +360,6 @@ function pickStep(value: string): void {
         label="保存"
         @click="emit('save')"
       />
-    </div>
-  </div>
+    </template>
+  </DtToolbar>
 </template>
-
-<style scoped lang="scss">
-// 窄屏时横向滚动，**不换行**：顶栏是定高的一行，换行会把第二行挤出可视区，
-// 于是保存键在窄屏上直接消失——而滚动至少还够得着。
-.dt-toolbar {
-  display: flex;
-  flex-wrap: nowrap;
-  align-items: center;
-  overflow-x: auto;
-  // ⚠ 必须显式写 overflow-y：只给 overflow-x 时另一轴会被算成 auto，焦点圈
-  // （全局是 outline 2px + offset 2px）一露头就冒出一条竖滚动条
-  overflow-y: hidden;
-  // 上下各让出焦点圈那 4px，再用负外边距抵掉——否则 hidden 会把圈裁掉半边
-  padding-block: 4px;
-  margin-block: -4px;
-
-  // 顶栏只有 64px 高，全局那条 10px 的滚动条在这儿太占地方
-  &::-webkit-scrollbar {
-    height: 6px;
-  }
-
-  &__group {
-    display: flex;
-    // ⚠ 不许压缩：压缩了图标键会先被挤成一条缝，而不是滚起来
-    flex: none;
-    gap: 4px;
-    align-items: center;
-  }
-
-  // 组间那道竖线只有 16px 高、两侧各留 8px：整条边框会把每一组框成一个盒子，
-  // 一排盒子挨着看反而更乱
-  &__group:not(:last-child)::after {
-    content: '';
-    width: 1px;
-    height: 16px;
-    margin: 0 8px;
-    background: var(--border-subtle);
-  }
-}
-</style>

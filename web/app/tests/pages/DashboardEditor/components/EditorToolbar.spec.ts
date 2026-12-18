@@ -15,6 +15,7 @@ type Props = InstanceType<typeof EditorToolbar>['$props']
 
 function mountBar(over: Partial<Props> = {}) {
   return mount(EditorToolbar, {
+    attachTo: document.body,
     props: {
       isDirty: true,
       canUndo: true,
@@ -29,10 +30,23 @@ function mountBar(over: Partial<Props> = {}) {
   })
 }
 
-async function openMenu(wrapper: ReturnType<typeof mountBar>, test: string) {
-  await wrapper
-    .find(`[data-test="${test}"] .dt-select__trigger`)
-    .trigger('click')
+async function openSnapPopover(wrapper: ReturnType<typeof mountBar>) {
+  await wrapper.get('[data-test="snap-trigger"]').trigger('click')
+  await flushPromises()
+  return document.body
+}
+
+async function openMenu(
+  root: ReturnType<typeof mountBar> | HTMLElement,
+  test: string,
+) {
+  const trigger =
+    root instanceof HTMLElement
+      ? root.querySelector<HTMLElement>(
+          `[data-test="${test}"] .dt-select__trigger`,
+        )
+      : root.find(`[data-test="${test}"] .dt-select__trigger`).element
+  trigger?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
   await flushPromises()
   return [...document.querySelectorAll('.dt-select-menu__item')]
 }
@@ -157,61 +171,131 @@ describe('条上只摆随时可用的入口', () => {
 })
 
 describe('吸附', () => {
-  it('总开关与参考线各自只改自己那一项', async () => {
+  it('顶栏只保留单枚带状态高亮的吸附触发钮，打开浮层后可切换总开关与参考线', async () => {
     const wrapper = mountBar()
+    expect(wrapper.get('[data-test="snap-trigger"]').classes()).toContain(
+      'dt-btn--soft',
+    )
 
-    await wrapper.find('[data-test="snap-enabled"]').trigger('click')
-    await wrapper.find('[data-test="snap-guides"]').trigger('click')
+    const body = await openSnapPopover(wrapper)
+    body.querySelector<HTMLButtonElement>('[data-test="snap-enabled"]')?.click()
+    body.querySelector<HTMLButtonElement>('[data-test="snap-guides"]')?.click()
+    await flushPromises()
 
     expect(wrapper.emitted('set-snap')).toEqual([
       [{ enabled: false }],
       [{ guides: false }],
     ])
+    wrapper.unmount()
   })
 
-  // 两个开关是图标键，开着关着只差配色——不给 aria-pressed 的话读屏读到的
-  // 两种状态一模一样
-  it('吸附与参考线报出按下状态', () => {
+  it('吸附与参考线在浮层内报出按下状态，关闭吸附时触发钮回到中性幽灵态', async () => {
     const on = mountBar()
+    const onBody = await openSnapPopover(on)
+    expect(
+      onBody
+        .querySelector('[data-test="snap-enabled"]')
+        ?.getAttribute('aria-pressed'),
+    ).toBe('true')
+    expect(
+      onBody
+        .querySelector('[data-test="snap-guides"]')
+        ?.getAttribute('aria-pressed'),
+    ).toBe('true')
+    on.unmount()
+
     const off = mountBar({
       snap: { ...SNAP, enabled: false, guides: false },
     })
-
-    const pressed = (bar: ReturnType<typeof mountBar>, key: string): string =>
-      bar.find(`[data-test="${key}"]`).attributes('aria-pressed') ?? ''
-
-    expect(pressed(on, 'snap-enabled')).toBe('true')
-    expect(pressed(on, 'snap-guides')).toBe('true')
-    expect(pressed(off, 'snap-enabled')).toBe('false')
-    expect(pressed(off, 'snap-guides')).toBe('false')
+    expect(off.get('[data-test="snap-trigger"]').classes()).toContain(
+      'dt-btn--ghost',
+    )
+    const offBody = await openSnapPopover(off)
+    expect(
+      offBody
+        .querySelector('[data-test="snap-enabled"]')
+        ?.getAttribute('aria-pressed'),
+    ).toBe('false')
+    expect(
+      offBody
+        .querySelector('[data-test="snap-guides"]')
+        ?.getAttribute('aria-pressed'),
+    ).toBe('false')
+    off.unmount()
   })
 
   it('切到像素模式抛的是模式补丁', async () => {
     const wrapper = mountBar()
-    const modes = wrapper.findAll('[data-test="snap-mode"] button')
+    const body = await openSnapPopover(wrapper)
+    const modes = body.querySelectorAll<HTMLButtonElement>(
+      '[data-test="snap-mode"] button',
+    )
 
-    await modes[1]?.trigger('click')
-
-    expect(wrapper.emitted('set-snap')?.[0]).toEqual([{ mode: 'px' }])
-  })
-
-  it('步进档位抛数字而不是字符串', async () => {
-    const wrapper = mountBar({ snap: { ...SNAP, mode: 'px' } })
-
-    pick(await openMenu(wrapper, 'snap-step'), '5px')
+    modes[1]?.click()
     await flushPromises()
 
-    expect(wrapper.emitted('set-snap')?.[0]).toEqual([{ step: 5 }])
+    expect(wrapper.emitted('set-snap')?.[0]).toEqual([{ mode: 'px' }])
+    wrapper.unmount()
   })
 
-  it('栅格模式下像素步进不可选', () => {
-    const wrapper = mountBar()
+  it('步进档位仅在像素模式显示，选档后抛数字而不是字符串', async () => {
+    const gridBar = mountBar()
+    const gridBody = await openSnapPopover(gridBar)
+    expect(gridBody.querySelector('[data-test="snap-step"]')).toBeNull()
+    gridBar.unmount()
 
-    expect(
-      wrapper
-        .find('[data-test="snap-step"] .dt-select__trigger')
-        .attributes('disabled'),
-    ).toBe('')
+    const pxBar = mountBar({ snap: { ...SNAP, mode: 'px' } })
+    const pxBody = await openSnapPopover(pxBar)
+    pick(await openMenu(pxBody, 'snap-step'), '5px')
+    await flushPromises()
+
+    expect(pxBar.emitted('set-snap')?.[0]).toEqual([{ step: 5 }])
+    pxBar.unmount()
+  })
+})
+
+describe('低分辨率自适应收纳', () => {
+  it('空间收窄时撤销、重做与保存始终常驻，低频动作收进更多浮层可点击触发', async () => {
+    const wrapper = mountBar({ showOfflineBindings: true, maxWidth: 120 })
+
+    expect(wrapper.find('[data-test="undo"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="redo"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="save"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="help"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="export"]').exists()).toBe(false)
+
+    for (const [id, eventName] of [
+      ['preview', 'preview'],
+      ['tidy', 'tidy'],
+      ['offlineBindings', 'offlineBindings'],
+      ['export', 'export'],
+      ['reload', 'reload'],
+      ['help', 'help'],
+      ['selectCanvas', 'select-canvas'],
+    ] as const) {
+      await wrapper
+        .get('[data-test="toolbar-overflow-trigger"]')
+        .trigger('click')
+      await flushPromises()
+      document.body
+        .querySelector<HTMLButtonElement>(
+          `[data-toolbar-overflow-item="${id}"]`,
+        )
+        ?.click()
+      await flushPromises()
+      expect(wrapper.emitted(eventName)).toHaveLength(1)
+    }
+    wrapper.unmount()
+  })
+
+  it('版本冲突时即使在窄屏下重新加载仍常驻顶栏不进溢出区', () => {
+    const wrapper = mountBar({ hasConflict: true, maxWidth: 220 })
+
+    expect(wrapper.find('[data-test="reload"]').exists()).toBe(true)
+    expect(wrapper.get('[data-test="reload"]').classes()).toContain(
+      'dt-btn--soft',
+    )
+    wrapper.unmount()
   })
 })
 
