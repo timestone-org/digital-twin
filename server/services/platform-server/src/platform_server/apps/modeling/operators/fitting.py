@@ -48,10 +48,11 @@ def fit_columns(
     Args: frame, configured, split_plan。
     """
     if configured:
+        target = None if split_plan is None else split_plan.get(PLAN_TARGET)
         return tuple(
             key
             for key in configured
-            if frame.column_of(key).role != ROLE_TARGET
+            if key != target and frame.column_of(key).role != ROLE_TARGET
         )
     return non_target_numeric_keys(frame, split_plan)
 

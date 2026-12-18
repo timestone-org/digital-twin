@@ -83,14 +83,18 @@ class TextTransform(FrameOperator):
     def transform(self, inputs: dict[str, object]) -> Frame:
         frame = frame_input(inputs, "frame")
         config = TextTransformConfig.model_validate(self.config.model_dump())
+        targets = self.target_keys(frame)
         keys = config.columns or [
             column.key
             for column in frame.columns
-            if column.dtype == DTYPE_STRING
+            if column.dtype == DTYPE_STRING and column.key not in targets
         ]
         if not keys:
             raise OperatorError("没有文本列可处理")
-        for key in selected_keys(frame, keys):
+        chosen = selected_keys(frame, keys)
+        if config.columns:
+            self.reject_target_columns(frame, chosen, action=self.NAME)
+        for key in chosen:
             if frame.column_of(key).dtype != DTYPE_STRING:
                 raise OperatorError(f"列「{key}」不是文本列")
             values = [

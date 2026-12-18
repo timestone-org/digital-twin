@@ -17,6 +17,7 @@ from platform_server.apps.modeling.operators import (
     PredictionPostprocess,
     registry,
 )
+from platform_server.apps.modeling.protocols import TRAINED_MODEL_TASKS
 from platform_server.apps.modeling.schemas.graph import GraphNode, PipelineGraph
 
 # 取数算子的列清单参数名。留空表示「取当前全部列」，那时列集合静态未知
@@ -234,10 +235,9 @@ def prediction_path(graph: PipelineGraph, model_id: str) -> set[str]:
     """收集模型的推理上游、模型及打分后的步骤。Args: graph, model_id。"""
     nodes = graph.node_by_id()
     operator = registry.get(nodes[model_id].operator)
-    uses_train_input = operator.MODEL_TASK in {
-        "regression",
-        "classification",
-    } and any(port.name == "train" for port in operator.INPUTS)
+    uses_train_input = operator.MODEL_TASK in TRAINED_MODEL_TASKS and any(
+        port.name == "train" for port in operator.INPUTS
+    )
     upstream: dict[str, list[str]] = defaultdict(list)
     postprocess: dict[str, list[str]] = defaultdict(list)
     for edge in graph.edges:
