@@ -49,6 +49,8 @@ from knowledge_server.apps.chat.services.reference_history import (
 )
 from knowledge_server.apps.chat.services.scope import BaseScope
 from knowledge_server.apps.chat.services.search_receipt import (
+    SEARCH_RECEIPTS_MAX_CHARS,
+    WIDE_SEARCH_RECEIPTS_MAX_CHARS,
     compact_search_receipts,
 )
 from knowledge_server.apps.chat.services.tools import (
@@ -200,6 +202,10 @@ class AdvanceInput:
 MAX_CLIENT_RESULT_CHARS = 8000
 
 
+# 窗口宽于此阈值时放宽点位搜索回执预算，避免并行查词误删候选
+WIDE_CONTEXT_THRESHOLD_CHARS = 16_000
+
+
 def client_result_chars(deps: AdvanceDeps) -> int:
     """这一轮一条客户端回执最多占多少字。
 
@@ -210,20 +216,36 @@ def client_result_chars(deps: AdvanceDeps) -> int:
     return min(MAX_CLIENT_RESULT_CHARS, deps.tool_result_chars)
 
 
+def search_receipt_chars(deps: AdvanceDeps) -> int:
+    """这一轮一批点位搜索回执共用多少字；小窗口保持紧凑，大窗口保留完整候选。
+
+    Args: deps。
+    """
+    if (
+        deps.context_chars == 0
+        or deps.context_chars >= WIDE_CONTEXT_THRESHOLD_CHARS
+    ):
+        return WIDE_SEARCH_RECEIPTS_MAX_CHARS
+    return SEARCH_RECEIPTS_MAX_CHARS
+
+
 def incoming_messages(
-    payload: AdvanceInput, max_chars: int = MAX_CLIENT_RESULT_CHARS
+    payload: AdvanceInput,
+    max_chars: int = MAX_CLIENT_RESULT_CHARS,
+    search_chars: int = SEARCH_RECEIPTS_MAX_CHARS,
 ) -> list[BaseMessage]:
     """把这一次的输入摊成模型认的消息。
 
     ⚠ 工具回填必须逐条带回 `call_id`：对不上的话，模型看到的是「我问了 A，
     回来的是 B 的答案」。
 
-    Args: payload, max_chars（一条回执最多多少字）。
+    Args: payload, max_chars（一条回执最多多少字）, search_chars（搜索批预算）。
     """
     if payload.user_text is not None:
         return [HumanMessage(content=payload.user_text)]
     texts = compact_search_receipts(
-        [result.as_text() for result in payload.tool_results]
+        [result.as_text() for result in payload.tool_results],
+        max_chars=search_chars,
     )
     return [
         ToolMessage(
@@ -285,6 +307,7 @@ class ContextOptions:
     skills: tuple[SkillManifest, ...] | None = None
     restore_chars: int = MAX_SKILL_RESTORE_CHARS
     client_result_chars: int = MAX_CLIENT_RESULT_CHARS
+    search_receipt_chars: int = SEARCH_RECEIPTS_MAX_CHARS
 
 
 def assemble(
@@ -306,7 +329,9 @@ def assemble(
     replayed = history.with_user_requests(
         rows, history.fitted(history.replay(recent), options.history_chars)
     )
-    fresh = incoming_messages(payload, options.client_result_chars)
+    fresh = incoming_messages(
+        payload, options.client_result_chars, options.search_receipt_chars
+    )
     answered = {
         one.tool_call_id for one in fresh if isinstance(one, ToolMessage)
     }
@@ -438,7 +463,9 @@ async def _stored(
         deps.sessions,
         chat_session_id=chat_session_id,
         record=advance_persist.TurnRecord(
-            incoming=incoming_messages(payload, client_result_chars(deps)),
+            incoming=incoming_messages(
+                payload, client_result_chars(deps), search_receipt_chars(deps)
+            ),
             outcome=outcome,
             steps=produced,
             citations=as_json(cited),
@@ -541,6 +568,7 @@ async def _opened(
             selected,
             _restore_budget(deps),
             client_result_chars(deps),
+            search_receipt_chars(deps),
         ),
     )
 

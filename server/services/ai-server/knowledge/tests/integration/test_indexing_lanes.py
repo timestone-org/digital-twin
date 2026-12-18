@@ -327,6 +327,114 @@ async def test_keywords_never_leak_across_bases(db_sessions: object) -> None:
     assert len(found) == 1
 
 
+async def test_multi_token_keyword_query_matches_long_chinese_chunks(
+    db_sessions: Sessions,
+) -> None:
+    padding = "。".join(f"第{i}段常规能耗统计说明内容" for i in range(40))
+    async with db_sessions() as session:
+        base, _, ids = await _base_with_chunks(
+            session,
+            [
+                padding + "本月制冷系统开启两台离心机，运行平稳。",
+                padding
+                + "2026年5月万支综合能耗2.80千克标煤，"
+                + "磁悬浮制冷机组COP可达6.5。",
+            ],
+        )
+        found = await TrgmKeywordIndex().search(
+            session,
+            KeywordQuery(base_id=base, text="2026年5月 综合能耗", limit=5),
+        )
+        cop = await TrgmKeywordIndex().search(
+            session,
+            KeywordQuery(base_id=base, text="磁悬浮 制冷机组 COP", limit=5),
+        )
+    assert [item.chunk_id for item in found] == [ids[1]]
+    assert [item.chunk_id for item in cop] == [ids[1]]
+
+
+async def test_multi_token_keyword_query_uses_document_title_with_body_hit(
+    db_sessions: Sessions,
+) -> None:
+    async with db_sessions() as session:
+        base = await crud.knowledge_base.insert_base(
+            session,
+            crud.knowledge_base.BaseWrite(
+                name="报告库",
+                description="",
+                owner_id="t",
+                embedding_model=None,
+                dimensions=None,
+                retrieval_strategy="hybrid",
+            ),
+        )
+        source = await crud.source.insert_source(
+            session, base.id, UPLOAD_KIND, "上传", {}
+        )
+        doc_id = uuid.uuid4()
+        await crud.document.insert_document(
+            session,
+            crud.document.DocumentWrite(
+                document_id=doc_id,
+                base_id=base.id,
+                source_id=source.id,
+                external_ref="may.docx",
+                title="2026年5月能耗分析报告.docx",
+                media_type="",
+                object_key="k-may",
+                byte_size=1,
+                content_hash="m" * 64,
+            ),
+        )
+        chunks = await crud.chunk.replace_chunks(
+            session,
+            base.id,
+            doc_id,
+            [
+                Chunk(
+                    ordinal=0,
+                    text="本月目录与摘要介绍。",
+                    heading_path="",
+                    locator=Locator(),
+                    token_count=12,
+                ),
+                Chunk(
+                    ordinal=1,
+                    text="本月制丝车间电单耗为251度/吨烟丝。",
+                    heading_path="制丝车间",
+                    locator=Locator(),
+                    token_count=20,
+                ),
+            ],
+        )
+        found = await TrgmKeywordIndex().search(
+            session,
+            KeywordQuery(base_id=base.id, text="2026年5月 电单耗", limit=5),
+        )
+        glued = await TrgmKeywordIndex().search(
+            session,
+            KeywordQuery(
+                base_id=base.id, text="2026年5月制丝车间 电单耗", limit=5
+            ),
+        )
+        compound = await TrgmKeywordIndex().search(
+            session,
+            KeywordQuery(
+                base_id=base.id, text="2026年5月制丝车间电耗", limit=5
+            ),
+        )
+        unrelated = await TrgmKeywordIndex().search(
+            session,
+            KeywordQuery(
+                base_id=base.id, text="2026年5月 冷却水出口温度", limit=5
+            ),
+        )
+    assert [item.chunk_id for item in found] == [chunks[1]]
+    assert [item.chunk_id for item in glued] == [chunks[1]]
+    assert [item.chunk_id for item in compound] == [chunks[1]]
+    assert unrelated == []
+
+
 async def test_2048_staged_vectors_publish_and_search(
     db_sessions: object,
 ) -> None:

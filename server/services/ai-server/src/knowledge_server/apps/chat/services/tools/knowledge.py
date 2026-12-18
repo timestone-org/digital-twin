@@ -67,18 +67,15 @@ NEIGHBOURS = 1
 KNOWLEDGE_SPECS: tuple[ToolSpec, ...] = (
     ToolSpec(
         name=LIST_BASES,
-        description=(
-            "列出会话范围内的知识库，库 ID 必须取自此结果；空结果不"
-            "等于查询故障。"
-        ),
+        description="列出会话范围内知识库及文档预览，库 ID 取自此结果。",
         parameters=object_schema({}, []),
         runs_on="server",
     ),
     ToolSpec(
         name=SEARCH,
         description=(
-            "检索范围内一个知识库的资料；保留设备编号。结论沿用返回"
-            "的系统 mark，原文不足时读相邻块。"
+            "检索范围内知识库，base_id 取自 kb.list_bases；"
+            "多短词默认6条，未命中重试，结论末贴 mark。"
         ),
         parameters=object_schema(
             {
@@ -95,9 +92,7 @@ KNOWLEDGE_SPECS: tuple[ToolSpec, ...] = (
     ToolSpec(
         name=READ_CHUNK,
         description=(
-            "读取召回块和前后相邻块；chunk_id 取自检索或历史依据，"
-            "仍受会话范围约束。"
-            "只给实际请求的块发本轮 mark。"
+            "读召回块及相邻块；chunk_id 取自检索或历史，只给请求块发 mark。"
         ),
         parameters=object_schema(
             {"chunk_id": string_schema("哪一块，取自 kb.search 的回执")},
@@ -162,13 +157,17 @@ class KnowledgeTools:
                         "description": one.description,
                         "strategy": one.strategy,
                         "is_indexed": one.is_indexed,
+                        "document_count": one.document_count,
+                        "documents_preview": list(one.documents_preview),
                     }
                     for one in rows
                 ],
                 "total": total,
                 "note": (
                     f"{_scope_note(self.scope)}库 id 只能从这里来。"
-                    "`is_indexed` 为假的库还没建过向量索引，只能靠关键词命中。"
+                    "可结合 document_count 与 documents_preview "
+                    "判断库内资料范围；`is_indexed` 为假的库还没建过"
+                    "向量索引，只能靠关键词命中。"
                 ),
             }
 
@@ -209,7 +208,7 @@ class KnowledgeTools:
                 for one in made.hits
             ],
             "strategy": made.strategy,
-            "note": made.note,
+            "note": search_note(made.note, bool(made.hits), made.is_complete),
         }
 
     async def _read_chunk(self, arguments: dict[str, Any]) -> Any:
@@ -247,6 +246,22 @@ class KnowledgeTools:
             "text": found.text,
             "after": list(found.after),
         }
+
+
+def search_note(note: str, has_hits: bool, is_complete: bool) -> str:
+    """无命中时补一句可执行的换词与跨源提示。
+
+    Args: note, has_hits, is_complete。
+    """
+    if has_hits:
+        return note
+    hint = (
+        "未命中片段；当前仅走关键词，请拆分为2–3个核心短词或换同义词重试，"
+        "若库内无此类手册且涉及设备限值或运行读数，再查采集点位。"
+        if not is_complete
+        else "未命中片段；可换核心短词、设备型号或同义词再查一次。"
+    )
+    return f"{note}；{hint}" if note else hint
 
 
 def _scope_note(scope: BaseScope) -> str:

@@ -71,13 +71,15 @@ class EmbeddingChoice:
 
 @dataclass(frozen=True)
 class BaseBrief:
-    """一个库给模型看的简报：只有挑库要用的那几格。"""
+    """一个库给模型看的简报：挑库与判断收录范围所需的几格。"""
 
     id: uuid.UUID
     name: str
     description: str
     strategy: str
     is_indexed: bool
+    document_count: int = 0
+    documents_preview: tuple[str, ...] = ()
 
 
 async def brief_bases(
@@ -96,6 +98,9 @@ async def brief_bases(
     rows, total = await crud.knowledge_base.list_bases(
         session, offset=0, limit=limit, only_ids=only_ids
     )
+    summaries = await crud.document.ready_summaries_by_base(
+        session, [one.id for one in rows]
+    )
     return (
         [
             BaseBrief(
@@ -104,6 +109,8 @@ async def brief_bases(
                 description=one.description,
                 strategy=one.retrieval_strategy,
                 is_indexed=one.embedding_space_id is not None,
+                document_count=summaries.get(one.id, (0, ()))[0],
+                documents_preview=summaries.get(one.id, (0, ()))[1],
             )
             for one in rows
         ],

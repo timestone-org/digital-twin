@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Literal, cast
 
-from sqlalchemy import Select, Update, delete, func, select, update
+from sqlalchemy import Select, Update, delete, func, select, text, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -116,6 +116,50 @@ async def counts_by_base(
         .group_by(KnowledgeDocument.base_id)
     )
     return {base_id: int(count) for base_id, count in rows.all()}
+
+
+async def ready_summaries_by_base(
+    session: AsyncSession,
+    base_ids: Sequence[uuid.UUID],
+    *,
+    preview_limit: int = 10,
+) -> dict[uuid.UUID, tuple[int, tuple[str, ...]]]:
+    """一次查询多个库的已就绪文档数与最新标题预览，避免 N+1。
+
+    Args: session, base_ids, preview_limit（每库最多回几篇标题）。
+    """
+    if not base_ids:
+        return {}
+    rows = await session.execute(
+        text("""
+            WITH ready_docs AS (
+                SELECT base_id, title,
+                       row_number() OVER (
+                           PARTITION BY base_id
+                           ORDER BY created_at DESC, id DESC
+                       ) AS rn,
+                       count(*) OVER (PARTITION BY base_id) AS total_count
+                FROM knowledge.kb_documents
+                WHERE base_id = ANY(CAST(:base_ids AS uuid[]))
+                  AND status = 'ready'
+                  AND coalesce(source_revision_state, 'current') = 'current'
+            )
+            SELECT base_id, total_count, title
+            FROM ready_docs
+            WHERE rn <= :preview_limit
+            ORDER BY base_id, rn
+            """),
+        {"base_ids": list(base_ids), "preview_limit": max(1, preview_limit)},
+    )
+    totals: dict[uuid.UUID, int] = {}
+    titles: dict[uuid.UUID, list[str]] = {}
+    for base_id, total_count, title in rows.all():
+        totals[base_id] = int(total_count)
+        titles.setdefault(base_id, []).append(str(title))
+    return {
+        base_id: (totals[base_id], tuple(titles.get(base_id, ())))
+        for base_id in totals
+    }
 
 
 async def list_documents(

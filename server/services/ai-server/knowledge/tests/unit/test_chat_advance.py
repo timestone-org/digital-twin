@@ -311,3 +311,38 @@ def test_a_client_receipt_is_capped_by_the_window_budget() -> None:
         max_chars=4387,
     )
     assert len(str(made[0].content)) <= 4387
+
+
+def test_prompt_forbids_thinking_meta_labels_and_guides_retries() -> None:
+    assert "思考摘要" in SYSTEM_PROMPT
+    assert "内部工具名" in SYSTEM_PROMPT
+    assert "不要查一次就放弃" in SYSTEM_PROMPT
+    assert "改查采集点位" in SYSTEM_PROMPT
+    assert "勿用①②作序号" in SYSTEM_PROMPT
+
+
+def test_search_receipt_budget_scales_with_context_window() -> None:
+    small = svc.AdvanceDeps(
+        sessions=lambda: None,  # type: ignore[arg-type,return-value]  # 理由：仅验预算纯函数
+        model=None,  # type: ignore[arg-type]  # 理由：仅验预算纯函数
+        tools=lambda _s, _l: None,  # type: ignore[arg-type,return-value]  # 理由：仅验预算纯函数
+        summarizer=None,  # type: ignore[arg-type]  # 理由：仅验预算纯函数
+        context_chars=7027,
+    )
+    wide = svc.AdvanceDeps(
+        sessions=small.sessions,
+        model=small.model,
+        tools=small.tools,
+        summarizer=small.summarizer,
+        context_chars=77682,
+    )
+    unknown = svc.AdvanceDeps(
+        sessions=small.sessions,
+        model=small.model,
+        tools=small.tools,
+        summarizer=small.summarizer,
+        context_chars=0,
+    )
+    assert svc.search_receipt_chars(small) == 700
+    assert svc.search_receipt_chars(wide) == 2400
+    assert svc.search_receipt_chars(unknown) == 2400
