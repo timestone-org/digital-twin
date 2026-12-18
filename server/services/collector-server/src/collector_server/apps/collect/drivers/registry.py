@@ -12,6 +12,7 @@ from collector_server.apps.collect.drivers.modbus_tcp.driver import (
     ModbusTcpDriver,
 )
 from collector_server.apps.collect.drivers.opcua.driver import OpcuaDriver
+from collector_server.apps.collect.drivers.s7.driver import S7Driver
 from collector_server.apps.collect.errors import UnknownProtocol
 
 DriverFactory = Callable[[DriverConnection], Driver]
@@ -20,6 +21,7 @@ DriverFactory = Callable[[DriverConnection], Driver]
 PROTOCOL_OPCUA = "opcua"
 PROTOCOL_MODBUS_TCP = "modbus_tcp"
 PROTOCOL_HTTP = "http"
+PROTOCOL_S7 = "s7"
 
 
 def _build_opcua(
@@ -36,10 +38,15 @@ def _build_http(connection: DriverConnection) -> Driver:
     return HttpDriver(connection=connection)
 
 
+def _build_s7(connection: DriverConnection) -> Driver:
+    return S7Driver(connection=connection)
+
+
 _FACTORIES: Mapping[str, DriverFactory] = {
     PROTOCOL_HTTP: _build_http,
     PROTOCOL_MODBUS_TCP: _build_modbus_tcp,
     PROTOCOL_OPCUA: _build_opcua,
+    PROTOCOL_S7: _build_s7,
 }
 
 

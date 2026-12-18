@@ -13,7 +13,9 @@ DRIVERS_ROOT = SOURCE_ROOT / "apps" / "collect" / "drivers"
 PROTOCOL_PACKAGES = {
     "asyncua": DRIVERS_ROOT / "opcua",
     "pymodbus": DRIVERS_ROOT / "modbus_tcp",
+    "snap7": DRIVERS_ROOT / "s7",
 }
+FORBIDDEN_ALIASES = frozenset({"s7"})
 
 
 def _imports(path: Path) -> set[str]:
@@ -39,6 +41,13 @@ def _offenders() -> list[str]:
 
 def test_protocol_library_stays_inside_its_driver_directory() -> None:
     assert _offenders() == []
+    alias_hits = [
+        f"{path.name}:{module}"
+        for path in sorted(SOURCE_ROOT.rglob("*.py"))
+        for module in _imports(path)
+        if module.split(".")[0] in FORBIDDEN_ALIASES
+    ]
+    assert alias_hits == []
 
 
 def test_the_driver_directory_is_where_the_protocol_lives() -> None:
