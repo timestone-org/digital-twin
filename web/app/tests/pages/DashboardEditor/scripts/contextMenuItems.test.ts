@@ -38,7 +38,7 @@ function entryOf(action: string, over: Partial<ContextMenuInput> = {}) {
 }
 
 describe('条目表', () => {
-  it('落在节点上：层序自成一组，再是定位/复制/再制/删除，显隐单独一组', () => {
+  it('落在节点上：层序自成一组，再是定位/复制/再制/删除，显隐与选中画布各自成组', () => {
     expect(labels()).toEqual([
       '置顶',
       '上移一层',
@@ -49,8 +49,9 @@ describe('条目表', () => {
       '再制',
       '删除',
       '隐藏本节点',
+      '选中画布',
     ])
-    expect(contextMenuGroups(input())).toHaveLength(3)
+    expect(contextMenuGroups(input())).toHaveLength(4)
   })
 
   it('落在空白处：粘贴全选，适应窗口单独一组', () => {
@@ -64,6 +65,9 @@ describe('条目表', () => {
     expect(entryOf('forward')?.keys).toBe('⌘ ]')
     expect(entryOf('front')?.keys).toBe('⌘ ⇧ ]')
     expect(entryOf('center')?.keys).toBe('')
+    expect(entryOf('select-canvas')?.keys).toBe('Esc')
+    expect(entryOf('select-canvas')?.disabled).toBe(false)
+    expect(entryOf('select-canvas')?.danger).toBe(false)
   })
 
   it('删除是危险动作', () => {
@@ -164,6 +168,7 @@ describe('子编辑器入口', () => {
       'node-sub-editor',
       'node',
       'node-visibility',
+      'node-canvas',
     ])
   })
 })

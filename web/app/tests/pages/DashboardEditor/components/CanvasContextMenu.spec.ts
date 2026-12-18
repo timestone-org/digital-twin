@@ -110,6 +110,7 @@ describe('开合', () => {
       '再制 ⌘ D',
       '删除 Delete',
       '隐藏本节点',
+      '选中画布 Esc',
     ])
   })
 
@@ -126,7 +127,7 @@ describe('开合', () => {
   it('组与组之间画分隔线', () => {
     mountMenu(stateOf('a'))
 
-    expect(document.querySelectorAll('[role="separator"]')).toHaveLength(2)
+    expect(document.querySelectorAll('[role="separator"]')).toHaveLength(3)
   })
 
   it('prop 变回 null 就摘掉整个浮层', async () => {

@@ -231,6 +231,16 @@ describe('每一项落到既有动作上', () => {
 
     expect(ctx.zoom.value).toBeNull()
   })
+
+  it('节点菜单里的选中画布清空节点选中并收起菜单', () => {
+    const ctx = openOn(setup(), 'a')
+    expect([...ctx.editor.selectedIds.value]).toEqual(['a'])
+
+    ctx.menu.run('select-canvas')
+
+    expect([...ctx.editor.selectedIds.value]).toEqual([])
+    expect(ctx.menu.state.value).toBeNull()
+  })
 })
 
 describe('置灰读的是真实状态', () => {

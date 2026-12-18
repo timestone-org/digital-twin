@@ -275,7 +275,7 @@ onUnmounted(file.dispose)
         <template #canvas>
           <EditorCanvas
             ref="canvasRef"
-            class="dt-editor__pane"
+            class="dt-editor__canvas-pane"
             :design="design"
             :frames="editing.frames.value"
             :nodes="editing.nodes.value"
@@ -386,5 +386,12 @@ onUnmounted(file.dispose)
   border-radius: var(--radius-md);
   background: var(--surface-panel);
   overflow: hidden;
+}
+
+// 画布自管工作区留白、底色与缩放滚动，不能被通用 pane 的 padding / overflow 覆盖
+.dt-editor__canvas-pane {
+  min-height: 0;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
 }
 </style>

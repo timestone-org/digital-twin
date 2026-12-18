@@ -212,6 +212,78 @@ describe('点选', () => {
     expect(wrapper.emitted('select')?.at(-1)).toEqual([null, false])
   })
 
+  it('在画布外围工作区点击清掉选中，点原生滚动条轨道不误触发', async () => {
+    const wrapper = mountCanvas([node('a')], ['a'])
+
+    await wrapper.find('.dt-canvas').trigger('pointerdown', { button: 0 })
+    pointer('pointerup', 0, 0)
+    expect(wrapper.emitted('select')?.at(-1)).toEqual([null, false])
+
+    const viewport = wrapper.get('.dt-canvas').element as HTMLElement
+    Object.defineProperty(viewport, 'clientWidth', {
+      value: 200,
+      configurable: true,
+    })
+    Object.defineProperty(viewport, 'clientHeight', {
+      value: 200,
+      configurable: true,
+    })
+    Object.defineProperty(viewport, 'getBoundingClientRect', {
+      value: () => ({ left: 0, top: 0, width: 215, height: 215 }),
+      configurable: true,
+    })
+
+    const countBefore = wrapper.emitted('select')?.length ?? 0
+    await wrapper.find('.dt-canvas').trigger('pointerdown', {
+      button: 0,
+      clientX: 208,
+      clientY: 50,
+    })
+    pointer('pointerup', 208, 50)
+    expect(wrapper.emitted('select')?.length ?? 0).toBe(countBefore)
+  })
+
+  it('点击画板顶栏标签选中画布，右键唤出画布菜单（舞台外不带落点坐标）', async () => {
+    const selectedNode = mountCanvas([node('a')], ['a'])
+    const header = selectedNode.get('[data-test="canvas-select-header"]')
+    expect(header.attributes('aria-pressed')).toBe('false')
+    expect(selectedNode.get('.dt-canvas__stage').classes()).not.toContain(
+      'dt-canvas__stage--selected',
+    )
+
+    await header.trigger('click')
+    expect(selectedNode.emitted('select')?.at(-1)).toEqual([null, false])
+
+    await header.trigger('contextmenu', { clientX: -10, clientY: -20 })
+    expect(selectedNode.emitted('canvas-menu')?.at(-1)).toEqual([
+      { x: -10, y: -20, pasteAt: null },
+      null,
+    ])
+
+    const selectedCanvas = mountCanvas([node('a')], [])
+    expect(
+      selectedCanvas
+        .get('[data-test="canvas-select-header"]')
+        .attributes('aria-pressed'),
+    ).toBe('true')
+    expect(selectedCanvas.get('.dt-canvas__stage').classes()).toContain(
+      'dt-canvas__stage--selected',
+    )
+  })
+
+  it('右键外围工作区唤出画布菜单且舞台外坐标不生成落点', async () => {
+    const wrapper = mountCanvas([node('a')], ['a'])
+
+    await wrapper
+      .find('.dt-canvas')
+      .trigger('contextmenu', { clientX: -12, clientY: -8 })
+
+    expect(wrapper.emitted('canvas-menu')?.[0]).toEqual([
+      { x: -12, y: -8, pasteAt: null },
+      null,
+    ])
+  })
+
   it('右键未选中的节点：先单选它再上抛画布菜单的 client 坐标，不带粘贴落点', async () => {
     const wrapper = mountCanvas([node('a')])
 

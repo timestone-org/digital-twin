@@ -62,7 +62,7 @@ function viewGroups(mod: string): ShortcutGroup[] {
         { keys: '空白处拖拽', desc: '框选' },
         {
           keys: 'Esc',
-          desc: '取消选中 / 关闭菜单与预览（输入框内 = 先退出输入）',
+          desc: '选中画布（取消节点选中）/ 关闭菜单与预览（输入框内 = 先退出输入）',
         },
       ],
     },

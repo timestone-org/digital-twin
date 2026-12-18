@@ -18,6 +18,7 @@ export type ContextMenuAction =
   | 'select-all'
   | 'fit'
   | 'customize'
+  | 'select-canvas'
 
 export interface ContextMenuEntry {
   action: ContextMenuAction
@@ -110,6 +111,10 @@ function nodeGroups(input: ContextMenuInput): ContextMenuGroup[] {
           false,
         ),
       ],
+    },
+    {
+      key: 'node-canvas',
+      items: [entry('select-canvas', '选中画布', 'Esc', false)],
     },
   ]
 }
