@@ -1,17 +1,18 @@
 <script setup lang="ts">
-/** @fileoverview 项目概览、画布编辑与图纸导出的分组工具栏。 */
+/** @fileoverview 项目概览、画布编辑与图纸导出的分组工具栏，桌面窄栏按优先级自动收纳。 */
 import { computed } from 'vue'
 import {
   DtButton,
   DtDropdownMenu,
   DtIcon,
   DtIconButton,
-  DtPopover,
+  DtToolbar,
 } from '@dt/ui'
-import type { DtMenuItem } from '@dt/contracts'
+import type { DtMenuItem, DtToolbarItem } from '@dt/contracts'
 import type { HierarchyEditor } from '../scripts/useHierarchyDocument'
 import type { Alignment } from '../scripts/geometry'
 import type { ExportFormat, NodeKind } from '../scripts/types'
+import HierarchyGuidePopover from './HierarchyGuidePopover.vue'
 
 const props = withDefaults(
   defineProps<{
@@ -21,6 +22,7 @@ const props = withDefaults(
     mode: string
     compact?: boolean
     panels?: { projects: boolean; inspector: boolean }
+    maxWidth?: number | undefined
   }>(),
   { panels: () => ({ projects: true, inspector: true }) },
 )
@@ -44,6 +46,8 @@ const junctionCount = computed(
     0,
 )
 const selectionCount = computed(() => props.editor.selectedIds.value.length)
+const isEditable = computed(() => !props.readonly && props.mode === 'edit')
+
 const alignOptions = computed<DtMenuItem[]>(() => [
   { value: 'left', label: '左对齐', icon: 'align-left' },
   { value: 'center', label: '水平居中', icon: 'align-center-horizontal' },
@@ -95,6 +99,103 @@ const editOptions = computed<DtMenuItem[]>(() => [
     disabled: !selectionCount.value && !props.editor.edgeId.value,
   },
 ])
+
+const desktopToolItems = computed<DtToolbarItem[]>(() => {
+  const items: DtToolbarItem[] = [
+    {
+      id: 'projects',
+      label: '项目列表',
+      icon: 'folder',
+      priority: 3,
+      group: '面板',
+      minWidth: 32,
+    },
+    {
+      id: 'inspector',
+      label: '配置面板',
+      icon: 'settings',
+      priority: 3,
+      group: '面板',
+      minWidth: 32,
+    },
+  ]
+  if (isEditable.value) {
+    items.push(
+      {
+        id: 'undo',
+        label: '撤销',
+        icon: 'undo',
+        shortcut: '⌘Z',
+        priority: 1,
+        group: '编辑',
+        disabled: props.busy || !props.editor.past.value.length,
+        minWidth: 32,
+      },
+      {
+        id: 'redo',
+        label: '重做',
+        icon: 'redo',
+        shortcut: '⌘⇧Z',
+        priority: 1,
+        group: '编辑',
+        disabled: props.busy || !props.editor.future.value.length,
+        minWidth: 32,
+      },
+      {
+        id: 'remove',
+        label: '删除选中',
+        icon: 'trash',
+        danger: true,
+        priority: 2,
+        group: '编辑',
+        disabled:
+          props.busy || (!selectionCount.value && !props.editor.edgeId.value),
+        minWidth: 32,
+      },
+      {
+        id: 'arrange',
+        label: '整理画布',
+        icon: 'workflow',
+        priority: 2,
+        group: '排版',
+        disabled: props.busy || !document.value?.nodes.length,
+        minWidth: 92,
+      },
+      {
+        id: 'align',
+        label: '对齐与分布',
+        priority: 2,
+        group: '排版',
+        keepOpen: true,
+        disabled: props.busy || selectionCount.value < 2,
+        minWidth: 92,
+      },
+    )
+    if (selectionCount.value > 0) {
+      items.push({
+        id: 'selection',
+        label: `已选 ${selectionCount.value} 个节点`,
+        priority: 4,
+        group: '状态',
+        keepOpen: true,
+        minWidth: 96,
+      })
+    }
+  } else {
+    items.push({
+      id: 'modeHint',
+      label: props.readonly
+        ? '只读模式 · 可浏览关系、生成与导出图纸'
+        : '可在配置面板调整图纸宽度',
+      priority: 4,
+      group: '提示',
+      keepOpen: true,
+      minWidth: 160,
+    })
+  }
+  return items
+})
+
 function editAction(item: DtMenuItem) {
   if (props.busy || props.readonly || props.mode !== 'edit') return
   switch (item.value) {
@@ -110,6 +211,26 @@ function editAction(item: DtMenuItem) {
       return align(item)
   }
 }
+
+function onDesktopOverflowSelect(item: DtToolbarItem) {
+  switch (item.id) {
+    case 'projects':
+      return emit('projects')
+    case 'inspector':
+      return emit('inspector')
+    case 'undo':
+      return props.editor.undo()
+    case 'redo':
+      return props.editor.undo(true)
+    case 'remove':
+      return props.editor.remove()
+    case 'arrange':
+      return emit('arrange')
+    default:
+      return
+  }
+}
+
 const formats = [
   { value: 'svg', label: 'SVG · 可编辑矢量图', icon: 'image' },
   { value: 'png', label: 'PNG · 高清图片', icon: 'image' },
@@ -222,22 +343,10 @@ function drag(event: DragEvent, kind: NodeKind) {
         </DtDropdownMenu>
       </div>
     </div>
-    <div class="workspace-tools">
-      <div v-if="!compact" class="tool-group">
-        <DtIconButton
-          icon="folder"
-          label="项目列表"
-          :pressed="props.panels.projects"
-          @click="emit('projects')"
-        />
-        <DtIconButton
-          icon="settings"
-          label="配置面板"
-          :pressed="props.panels.inspector"
-          @click="emit('inspector')"
-        />
-      </div>
-      <template v-if="!readonly && mode === 'edit'">
+
+    <!-- 紧凑小屏模式保留既有单排菜单契约 -->
+    <div v-if="compact" class="workspace-tools">
+      <template v-if="isEditable">
         <div class="tool-group">
           <DtButton
             size="sm"
@@ -265,7 +374,6 @@ function drag(event: DragEvent, kind: NodeKind) {
           </DtButton>
         </div>
         <DtDropdownMenu
-          v-if="compact"
           label="层级图编辑工具"
           :items="editOptions"
           :disabled="busy"
@@ -289,7 +397,84 @@ function drag(event: DragEvent, kind: NodeKind) {
             </DtButton>
           </template>
         </DtDropdownMenu>
-        <div v-else class="tool-group">
+      </template>
+      <template v-else>
+        <DtButton
+          v-if="mode === 'drawing'"
+          size="sm"
+          variant="outline"
+          :disabled="busy"
+          @click="emit('edit')"
+        >
+          返回编辑
+        </DtButton>
+        <span class="text-xs text-text-secondary">
+          {{
+            readonly
+              ? '只读模式 · 可浏览关系、生成与导出图纸'
+              : '可在配置面板调整图纸宽度'
+          }}
+        </span>
+      </template>
+      <HierarchyGuidePopover class="ml-auto" />
+    </div>
+
+    <!-- 桌面模式使用 DtToolbar：按实际宽度平滑收纳，不再折行 -->
+    <div v-else class="workspace-tools">
+      <DtToolbar
+        label="层级图画布工具"
+        more-label="更多画布工具"
+        align="between"
+        :items="desktopToolItems"
+        :max-width="maxWidth"
+        @select="onDesktopOverflowSelect"
+      >
+        <template v-if="isEditable" #start>
+          <DtButton
+            size="sm"
+            variant="outline"
+            draggable="true"
+            :disabled="busy"
+            title="点击添加，或拖入画布"
+            @dragstart="drag($event, 'meter')"
+            @click="emit('add', 'meter')"
+          >
+            <template #leading><DtIcon name="plus" :size="14" /></template>
+            计量节点
+          </DtButton>
+          <DtButton
+            size="sm"
+            variant="outline"
+            draggable="true"
+            :disabled="busy"
+            title="组织公共连接，不占逻辑层级"
+            @dragstart="drag($event, 'junction')"
+            @click="emit('add', 'junction')"
+          >
+            <template #leading><DtIcon name="plus" :size="14" /></template>
+            汇流点
+          </DtButton>
+        </template>
+
+        <template #item-projects>
+          <DtIconButton
+            icon="folder"
+            label="项目列表"
+            :pressed="props.panels.projects"
+            @click="emit('projects')"
+          />
+        </template>
+
+        <template #item-inspector>
+          <DtIconButton
+            icon="settings"
+            label="配置面板"
+            :pressed="props.panels.inspector"
+            @click="emit('inspector')"
+          />
+        </template>
+
+        <template #item-undo>
           <DtIconButton
             :disabled="busy || !editor.past.value.length"
             icon="undo"
@@ -297,6 +482,9 @@ function drag(event: DragEvent, kind: NodeKind) {
             tooltip="撤销 · Ctrl / ⌘ Z"
             @click="editor.undo()"
           />
+        </template>
+
+        <template #item-redo>
           <DtIconButton
             :disabled="busy || !editor.future.value.length"
             icon="redo"
@@ -304,6 +492,9 @@ function drag(event: DragEvent, kind: NodeKind) {
             tooltip="重做 · Ctrl / ⌘ Shift Z"
             @click="editor.undo(true)"
           />
+        </template>
+
+        <template #item-remove>
           <DtIconButton
             :disabled="busy || (!selectionCount && !editor.edgeId.value)"
             intent="danger"
@@ -311,8 +502,9 @@ function drag(event: DragEvent, kind: NodeKind) {
             label="删除选中"
             @click="editor.remove"
           />
-        </div>
-        <div v-if="!compact" class="tool-group">
+        </template>
+
+        <template #item-arrange>
           <DtButton
             size="sm"
             variant="ghost"
@@ -322,6 +514,9 @@ function drag(event: DragEvent, kind: NodeKind) {
             <template #leading><DtIcon name="workflow" :size="14" /></template>
             整理画布
           </DtButton>
+        </template>
+
+        <template #item-align>
           <DtDropdownMenu
             label="对齐与分布"
             :items="alignOptions"
@@ -342,57 +537,68 @@ function drag(event: DragEvent, kind: NodeKind) {
               </DtButton>
             </template>
           </DtDropdownMenu>
-        </div>
-        <span
-          v-if="selectionCount && !compact"
-          class="text-xs text-accent-on-surface"
-        >
-          已选 {{ selectionCount }} 个节点
-        </span>
-      </template>
-      <template v-else>
-        <DtButton
-          v-if="compact && mode === 'drawing'"
-          size="sm"
-          variant="outline"
-          :disabled="busy"
-          @click="emit('edit')"
-        >
-          返回编辑
-        </DtButton>
-        <span class="text-xs text-text-secondary">
-          {{
-            readonly
-              ? '只读模式 · 可浏览关系、生成与导出图纸'
-              : '可在配置面板调整图纸宽度'
-          }}
-        </span>
-      </template>
-      <DtPopover align="end" panel-label="层级图操作指南" class="ml-auto">
-        <template #default="{ toggle, isOpen }">
-          <DtIconButton
-            icon="circle-question"
-            label="操作指南"
-            :pressed="isOpen"
-            @click="toggle"
-          />
         </template>
-        <template #content>
-          <div class="flex flex-col gap-3 p-1 text-xs leading-relaxed">
-            <strong class="text-sm">快速上手</strong>
-            <p>1. 添加计量节点，在配置面板填写编号和名称。</p>
-            <p>2. 从输出端口连向输入端口，或在“上下游”中搜索建立连接。</p>
-            <p>3. 设置图纸宽度，生成预览后导出图片或配置。</p>
-            <div class="border-t border-border-subtle pt-2 text-text-secondary">
-              <p>Shift + 单击 / 拖动：多选 / 框选</p>
-              <p>拖动画布空白处：平移 · 滚轮：缩放</p>
-              <p>方向键：微调 · Shift + 方向键：移动 10 px</p>
-              <p>Ctrl / ⌘ S：保存 · Ctrl / ⌘ Z：撤销</p>
-              <p>Delete：删除选中 · Esc：取消连线</p>
+        <template #overflow-align="{ close }">
+          <div class="flex flex-col gap-1">
+            <span class="text-xs text-text-disabled">对齐与分布</span>
+            <div class="grid grid-cols-2 gap-1">
+              <DtButton
+                v-for="option in alignOptions"
+                :key="option.value"
+                size="xs"
+                variant="ghost"
+                intent="neutral"
+                :disabled="busy || selectionCount < 2 || option.disabled"
+                @click="
+                  () => {
+                    align(option)
+                    close()
+                  }
+                "
+              >
+                <template v-if="option.icon" #leading>
+                  <DtIcon :name="option.icon" :size="12" />
+                </template>
+                {{ option.label }}
+              </DtButton>
             </div>
           </div>
         </template>
-      </DtPopover>
+
+        <template #item-selection>
+          <span class="whitespace-nowrap text-xs text-accent-on-surface">
+            已选 {{ selectionCount }} 个节点
+          </span>
+        </template>
+        <template #overflow-selection>
+          <span class="text-xs text-accent-on-surface">
+            已选 {{ selectionCount }} 个节点
+          </span>
+        </template>
+
+        <template #item-modeHint>
+          <span class="truncate text-xs text-text-secondary">
+            {{
+              readonly
+                ? '只读模式 · 可浏览关系、生成与导出图纸'
+                : '可在配置面板调整图纸宽度'
+            }}
+          </span>
+        </template>
+        <template #overflow-modeHint>
+          <span class="text-xs text-text-secondary">
+            {{
+              readonly
+                ? '只读模式 · 可浏览关系、生成与导出图纸'
+                : '可在配置面板调整图纸宽度'
+            }}
+          </span>
+        </template>
+
+        <template #end>
+          <HierarchyGuidePopover />
+        </template>
+      </DtToolbar>
     </div>
   </section>
 </template>
@@ -409,7 +615,7 @@ function drag(event: DragEvent, kind: NodeKind) {
   flex-wrap: wrap;
   align-items: center;
   gap: 16px;
-  padding: 16px;
+  padding: 12px 16px;
 }
 .project-symbol {
   display: grid;
@@ -430,7 +636,6 @@ function drag(event: DragEvent, kind: NodeKind) {
 }
 .workspace-tools {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   padding: 8px 12px;
@@ -453,6 +658,7 @@ function drag(event: DragEvent, kind: NodeKind) {
     padding: 8px 10px;
   }
   .workspace-tools {
+    flex-wrap: wrap;
     gap: 4px;
     padding: 4px 8px;
   }

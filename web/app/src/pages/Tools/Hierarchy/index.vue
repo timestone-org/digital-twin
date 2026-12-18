@@ -190,6 +190,7 @@ function onRestore(revision: number) {
     class="hierarchy-shell"
     title="层级图"
     subtitle="计量关系编排与标准图纸"
+    :compact-navigation-at="1440"
   >
     <template #actions>
       <HierarchyProjectActions

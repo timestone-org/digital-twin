@@ -113,6 +113,45 @@ it('空图不能触发自动整理', async () => {
   wrapper.unmount()
 })
 
+it('工作栏在窄容器下保持撤销重做常驻，次要操作收进更多浮层仍可触发', async () => {
+  vi.spyOn(useAuthStore(), 'can').mockReturnValue(true)
+  const wrapper = mount(CanvasWorkspaceBar, {
+    attachTo: document.body,
+    props: {
+      maxWidth: 120,
+      state: {
+        isReadonly: false,
+        isReplaying: false,
+        isDirty: false,
+        canUndo: true,
+        canRedo: true,
+        canConfigure: true,
+        nodeCount: 3,
+        progress: '',
+      },
+    },
+  })
+
+  expect(wrapper.find('button[aria-label="撤销"]').exists()).toBe(true)
+  expect(wrapper.find('button[aria-label="重做"]').exists()).toBe(true)
+  for (const [id, event] of [
+    ['configure', 'configure'],
+    ['autoLayout', 'autoLayout'],
+    ['history', 'history'],
+    ['shortcuts', 'shortcuts'],
+  ] as const) {
+    await wrapper.get('[data-test="toolbar-overflow-trigger"]').trigger('click')
+    await flushPromises()
+    document.body
+      .querySelector<HTMLButtonElement>(`[data-toolbar-overflow-item="${id}"]`)
+      ?.click()
+    await flushPromises()
+    expect(wrapper.emitted(event)).toHaveLength(1)
+  }
+  wrapper.unmount()
+  document.body.innerHTML = ''
+})
+
 it.each(['regression', 'tree', 'classification'])(
   '%s 初始节点之间保留连线空间',
   (key) => {
