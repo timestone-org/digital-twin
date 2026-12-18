@@ -5,7 +5,11 @@ import type {
   CollectPointImportItemInput,
 } from '@dt/contracts'
 import { checkModbusAddress } from './modbusAddress'
-import { checkS7Address } from './s7Address'
+import {
+  checkS7Address,
+  formatS7Address,
+  parseClassicS7Notation,
+} from './s7Address'
 import type { ParsedRow } from './pointCsv'
 
 export function checkCsvRow(
@@ -27,22 +31,33 @@ export function checkCsvRow(
         error: `新增点位的${missing.join('、')}不能为空`,
       }
   }
-  if (protocol === 'modbus_tcp') return modbusRow(row.line, item, stored)
-  if (protocol === 's7') return s7Row(row.line, item, stored)
+  if (protocol === 'modbus_tcp') return modbusRow(row, item, stored)
+  if (protocol === 's7') return s7Row(row, item, stored)
   return row
 }
 
 function s7Row(
-  line: number,
+  source: ParsedRow,
   item: CollectPointImportItemInput,
   stored: CollectPoint | undefined,
 ): ParsedRow {
-  const row = { line, item, error: null }
+  const row: ParsedRow = { ...source, item, error: null }
   if (item.address === undefined && item.data_type === undefined) return row
   const effective = { ...stored, ...item }
-  const checked = checkS7Address(effective.address ?? '')
-  if (checked.error !== null)
+  const address = effective.address ?? ''
+  const checked = checkS7Address(address)
+  if (checked.error !== null) {
+    const classic = parseClassicS7Notation(address)
+    if (classic !== null) {
+      const suggested = formatS7Address(classic)
+      return {
+        ...row,
+        item: null,
+        error: `检测到西门子经典记法「${address}」，请改写为规范寻址串（如 ${suggested}）`,
+      }
+    }
     return { ...row, item: null, error: checked.error }
+  }
   const declared = effective.data_type
   if (declared !== undefined && declared !== checked.dataType)
     return {
@@ -54,11 +69,11 @@ function s7Row(
 }
 
 function modbusRow(
-  line: number,
+  source: ParsedRow,
   item: CollectPointImportItemInput,
   stored: CollectPoint | undefined,
 ): ParsedRow {
-  const row = { line, item, error: null }
+  const row: ParsedRow = { ...source, item, error: null }
   if (item.address === undefined && item.data_type === undefined) return row
   const effective = { ...stored, ...item }
   const checked = checkModbusAddress(effective.address ?? '')

@@ -91,12 +91,22 @@ const SAMPLE_ROWS: readonly string[][] = [
   ],
 ]
 
+/** 原始文本快照，便于预检预览与异常行导出。 */
+export interface RawPointRow {
+  readonly code: string
+  readonly name: string
+  readonly address: string
+  readonly dataType: string
+  readonly unit: string
+}
+
 /** 一行解析结果：要么是可提交的点位，要么是一条看得懂的错。 */
 export interface ParsedRow {
-  /** 文件里的行号，从 1 开始且**不含表头**——报错要指得回去。 */
+  /** 文件里的行号（CSV 从 1 起不含表头；Excel 为工作表实际行号）。 */
   line: number
   item: CollectPointImportItemInput | null
   error: string | null
+  raw?: RawPointRow | undefined
 }
 
 export interface ParseResult {
@@ -183,7 +193,28 @@ export function parsePointCsv(text: string): ParseResult {
   if (header === undefined || header.trim() === '') {
     return { rows: [], fatal: '文件是空的' }
   }
-  const columns = splitCsvLine(header).map(
+  return parsePointMatrix(
+    splitCsvLine(header),
+    lines.slice(1).map((line, index) => ({
+      line: index + 1,
+      cells: splitCsvLine(line),
+    })),
+  )
+}
+
+/**
+ * 解析二维单元格矩阵（CSV 与 Excel 工作簿共用同一套表头与字段校验规则）。
+ * @param headerCells 表头单元格
+ * @param bodyRows 带行号的数据行
+ */
+export function parsePointMatrix(
+  headerCells: readonly string[],
+  bodyRows: readonly { line: number; cells: readonly string[] }[],
+): ParseResult {
+  if (headerCells.every((cell) => cell.trim() === '')) {
+    return { rows: [], fatal: '文件是空的' }
+  }
+  const columns = headerCells.map(
     (cell) => HEADER_ALIASES.get(cell.trim()) ?? null,
   )
   const missing = CSV_COLUMNS.filter(
@@ -195,9 +226,9 @@ export function parsePointCsv(text: string): ParseResult {
       fatal: `表头缺少必填列：${missing.map((item) => item.label).join('、')}`,
     }
   }
-  const rows = lines
-    .slice(1)
-    .map((line, index) => parseRow(splitCsvLine(line), columns, index + 1))
+  const rows = bodyRows.map((entry) =>
+    parseRow(entry.cells, columns, entry.line),
+  )
   return {
     rows,
     fatal: rows.length === 0 ? '文件仅包含表头，未找到数据行' : null,
@@ -213,11 +244,18 @@ function parseRow(
   columns.forEach((key, index) => {
     if (key !== null) values.set(key, (cells[index] ?? '').trim())
   })
+  const raw: RawPointRow = {
+    code: values.get('code') ?? '',
+    name: text(values, 'name'),
+    address: values.get('address') ?? '',
+    dataType: values.get('data_type') ?? '',
+    unit: text(values, 'unit'),
+  }
   try {
-    return { line, item: buildItem(values), error: null }
+    return { line, item: buildItem(values), error: null, raw }
   } catch (caught) {
     const message = caught instanceof Error ? caught.message : '当前行解析失败'
-    return { line, item: null, error: message }
+    return { line, item: null, error: message, raw }
   }
 }
 
@@ -352,7 +390,7 @@ function csvOf(rows: readonly (readonly string[])[]): string {
   return `${BOM}${body}\r\n`
 }
 
-/** 批量导入用的模板：一行表头 + 两行样例。 */
+/** 批量导入用的模板：一行表头 + 两行协议对应样例。 */
 export function templateCsv(protocol?: CollectProtocol): string {
   const rows = SAMPLE_ROWS.map((row, index) => {
     if (protocol === 'modbus_tcp') {
@@ -365,17 +403,19 @@ export function templateCsv(protocol?: CollectProtocol): string {
       fields[3] = index === 0 ? 'DB10:0:float32' : 'DB10:4.0:bool'
       return fields
     }
+    if (protocol === 'http') {
+      const fields = [...row]
+      fields[3] = index === 0 ? '/data/outlet_temp' : '/data/running'
+      return fields
+    }
     return row
   })
   return csvOf([CSV_COLUMNS.map((column) => column.label), ...rows])
 }
 
-/**
- * 把现有点位导成同一套列的 CSV，改完能原样导回来。
- * @param points 要导出的点位
- */
-export function pointsToCsv(points: readonly CollectPoint[]): string {
-  const rows = points.map((point) => [
+/** 把一条现有点位展开为导入导出统一列序的单元格。 */
+export function pointToExportCells(point: CollectPoint): string[] {
+  return [
     point.code,
     guardText(point.name),
     guardText(point.description ?? ''),
@@ -389,6 +429,38 @@ export function pointsToCsv(points: readonly CollectPoint[]): string {
     point.archive_retention_days === null
       ? ''
       : String(point.archive_retention_days),
-  ])
+  ]
+}
+
+/**
+ * 把现有点位导成同一套列的 CSV，改完能原样导回来。
+ * @param points 要导出的点位
+ */
+export function pointsToCsv(points: readonly CollectPoint[]): string {
+  const rows = points.map(pointToExportCells)
   return csvOf([CSV_COLUMNS.map((column) => column.label), ...rows])
+}
+
+/**
+ * 将预检未通过的行导出为 CSV，方便在 Excel 中集中修正后重新导入。
+ * @param rows 异常行明细
+ */
+export function errorRowsToCsv(
+  rows: readonly {
+    line: number
+    code: string
+    name: string
+    address: string
+    error: string
+  }[],
+): string {
+  const header = ['行号', '点位编码', '名称', '寻址串', '问题说明']
+  const body = rows.map((row) => [
+    String(row.line),
+    row.code,
+    guardText(row.name),
+    row.address,
+    guardText(row.error),
+  ])
+  return csvOf([header, ...body])
 }

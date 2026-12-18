@@ -10,6 +10,7 @@ import type {
   PointSample,
 } from '@dt/contracts'
 import {
+  DtButton,
   DtField,
   DtLineChart,
   DtModal,
@@ -19,6 +20,7 @@ import {
 } from '@dt/ui'
 import { formatDateTime, formatTimestampMs } from '@/utils/datetime'
 import { qualityLabel, formatPointValue } from '../scripts/liveFormat'
+import { checkS7Address, classicS7Label } from '../scripts/s7Address'
 import PointArchiveEvidence from './PointArchiveEvidence.vue'
 import SourceStateTag from './SourceStateTag.vue'
 import { HISTORY_WINDOWS, usePointHistory } from '../scripts/usePointHistory'
@@ -28,7 +30,7 @@ import PointValueCell from './PointValueCell.vue'
 const props = defineProps<{
   point: CollectPoint | null
   source: Pick<CollectSource, 'is_enabled' | 'runtime'> &
-    Partial<Pick<CollectSource, 'read_mode' | 'poll_interval_ms'>>
+    Partial<Pick<CollectSource, 'read_mode' | 'poll_interval_ms' | 'protocol'>>
   lastGood: PointReadingSample | undefined
   sample: PointSample | undefined
   stale: boolean
@@ -66,6 +68,12 @@ const stopClock = watch(
 )
 onBeforeUnmount(stopClock)
 const evidence = computed(() => sampleEvidence(props, now.value))
+const s7ClassicSummary = computed(() => {
+  if (props.point === null || props.source.protocol !== 's7') return null
+  const checked = checkS7Address(props.point.address)
+  if (checked.parsed === null) return null
+  return `${classicS7Label(checked.parsed)} · 占 ${checked.parsed.byteSize} 字节`
+})
 const aggregateOptions = [
   { value: 'avg', label: '平均值' },
   { value: 'max', label: '最大值' },
@@ -109,30 +117,38 @@ const aggregateOptions = [
           <span v-else class="text-sm text-text-secondary">等待有效采样</span>
         </DtField>
       </div>
-      <dl class="grid grid-cols-[6rem_minmax(0,1fr)] gap-2 text-sm">
-        <dt>最近采样</dt>
+      <dl
+        class="m-0 grid grid-cols-[6rem_minmax(0,1fr)] gap-x-3 gap-y-2 text-sm"
+      >
+        <dt class="text-text-secondary">最近采样</dt>
         <dd class="m-0">完整采样时间 {{ sampleTime }} · {{ evidence.age }}</dd>
-        <dt>判断依据</dt>
+        <dt class="text-text-secondary">判断依据</dt>
         <dd class="m-0" :class="{ 'text-state-warning': evidence.stale }">
           {{ evidence.reason }}
         </dd>
-        <dt>归档配置</dt>
+        <dt class="text-text-secondary">归档配置</dt>
         <dd class="m-0">
           {{ point.archive_enabled ? '已开启记录' : '未开启记录' }}
         </dd>
-        <dt>编码</dt>
+        <dt class="text-text-secondary">编码</dt>
         <dd class="m-0 break-all font-mono">{{ point.code }}</dd>
-        <dt>寻址串</dt>
+        <dt class="text-text-secondary">寻址串</dt>
         <dd class="m-0 break-all font-mono">{{ point.address }}</dd>
-        <dt>描述</dt>
+        <template v-if="s7ClassicSummary">
+          <dt class="text-text-secondary">西门子记法</dt>
+          <dd class="m-0 font-mono text-xs text-text-secondary">
+            {{ s7ClassicSummary }}
+          </dd>
+        </template>
+        <dt class="text-text-secondary">描述</dt>
         <dd class="m-0">{{ point.description || '—' }}</dd>
-        <dt>类型／单位</dt>
+        <dt class="text-text-secondary">类型／单位</dt>
         <dd class="m-0">{{ point.data_type }} / {{ point.unit ?? '—' }}</dd>
-        <dt>采样间隔</dt>
+        <dt class="text-text-secondary">采样间隔</dt>
         <dd class="m-0">{{ point.sampling_interval_ms }} ms</dd>
-        <dt>归档死区</dt>
+        <dt class="text-text-secondary">归档死区</dt>
         <dd class="m-0">{{ point.deadband }}</dd>
-        <dt>归档心跳</dt>
+        <dt class="text-text-secondary">归档心跳</dt>
         <dd class="m-0">{{ point.archive_max_interval_ms }} ms</dd>
       </dl>
       <DtNotice v-if="!point.archive_enabled" intent="info">
@@ -188,5 +204,10 @@ const aggregateOptions = [
         此点位为非数值类型，当前不绘制数值趋势。
       </DtNotice>
     </div>
+    <template #footer>
+      <DtButton variant="ghost" intent="neutral" @click="emit('close')">
+        关闭
+      </DtButton>
+    </template>
   </DtModal>
 </template>

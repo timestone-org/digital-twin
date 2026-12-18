@@ -242,3 +242,34 @@ it('稳定订阅走心跳，轮询间隔超限、掉线和错误分别说明', a
   ).toContain('等待')
   expect(sampleEvidence(input, 900).age).toContain('时钟')
 })
+
+it('S7 点位详情展示西门子经典对照记法与页脚关闭按钮', async () => {
+  vi.mocked(fetchPointAggregate).mockResolvedValue({
+    items: [],
+    interval: '1m',
+    aggregate: 'avg',
+    timezone: 'UTC',
+    is_truncated: false,
+  })
+  const wrapper = mount(PointDetailDialog, {
+    props: {
+      source: { ...source, protocol: 's7' as const },
+      lastGood: undefined,
+      point: { ...point, address: 'DB10:0:float32' },
+      sample: undefined,
+      stale: false,
+    },
+    global: {
+      stubs: { teleport: true, DtLineChart: true, RouterLink: RouterLinkStub },
+    },
+  })
+  await flushPromises()
+  expect(wrapper.text()).toContain('DB10.DBD0')
+  expect(wrapper.text()).toContain('占 4 字节')
+  const footerClose = wrapper
+    .findAll('button')
+    .find((one) => one.text() === '关闭')
+  expect(footerClose).toBeDefined()
+  await footerClose?.trigger('click')
+  expect(wrapper.emitted('close')).toHaveLength(1)
+})

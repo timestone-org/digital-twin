@@ -13,6 +13,7 @@ import type {
   CollectSourceCreateInput,
   CollectPointItemInput,
 } from '@dt/contracts'
+import { DtFilePicker, DtSelect } from '@dt/ui'
 
 import * as collectApi from '@/api/collect'
 import PointFormDialog from '@/pages/Collect/components/PointFormDialog.vue'
@@ -224,5 +225,151 @@ describe('西门子 S7 配置弹窗', () => {
     expect(wrapper.text()).toContain('DB10:0:float32')
     expect(wrapper.text()).toContain('DB10:28:float32')
     expect(wrapper.text()).toContain('创建 8 个点位')
+  })
+
+  it('DB 块批量生成弹窗支持上传 .db 源文件、自动去重冲突编码与清空/全选', async () => {
+    vi.spyOn(collectApi, 'listPoints').mockResolvedValue({
+      items: [
+        {
+          id: 'old-1',
+          source_id: 'src-s7-3',
+          node_key: 'src-s7-3:oven_temp',
+          code: 'oven_temp',
+          name: '已有炉温',
+          description: null,
+          address: 'DB25:0:float32',
+          data_type: 'float',
+          unit: null,
+          sampling_interval_ms: 1000,
+          deadband: 0,
+          archive_enabled: true,
+          archive_max_interval_ms: 60_000,
+          archive_retention_days: null,
+          created_at: '2026-12-18T00:00:00Z',
+          updated_at: '2026-12-18T00:00:00Z',
+        },
+      ],
+      total: 1,
+      page: 1,
+      size: 200,
+    })
+    const wrapper = mount(S7DbBatchDialog, {
+      props: { modelValue: true, sourceId: 'src-s7-3' },
+      attachTo: document.body,
+      global: { stubs: { Teleport: true } },
+    })
+    await flushPromises()
+
+    const dbFile = {
+      name: 'DB25_Line2.db',
+      text: () =>
+        Promise.resolve(
+          '\uFEFFDATA_BLOCK "DB25"\nSTRUCT\n  Oven_Temp : Real; // 炉膛温度\n  Motor_Rpm : Int; // 转速\nEND_STRUCT;\nEND_DATA_BLOCK',
+        ),
+    } as File
+    wrapper.findComponent(DtFilePicker).vm.$emit('select', [dbFile])
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('DB25_Line2.db')
+    expect(wrapper.text()).toContain('DB25:0:float32')
+    expect(wrapper.text()).toContain('自动去重冲突编码')
+
+    const dedupeBtn = wrapper
+      .findAll('button')
+      .find((one) => one.text() === '自动去重冲突编码')
+    await dedupeBtn?.trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('自动去重冲突编码')
+
+    const clearBtn = wrapper
+      .findAll('button')
+      .find((one) => one.text() === '清空选择')
+    await clearBtn?.trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('创建 0 个点位')
+
+    const allBtn = wrapper
+      .findAll('button')
+      .find((one) => one.text() === '全选全部')
+    await allBtn?.trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('创建 2 个点位')
+  })
+
+  it('DB 块批量预览支持关键词筛选、定位首个问题以及字符串阵列长度联动', async () => {
+    vi.spyOn(collectApi, 'listPoints').mockResolvedValue({
+      items: [
+        {
+          id: 'old-1',
+          source_id: 'src-s7-4',
+          node_key: 'src-s7-4:temp_22',
+          code: 'temp_22',
+          name: '已有温区 22',
+          description: null,
+          address: 'DB10:84:float32',
+          data_type: 'float',
+          unit: null,
+          sampling_interval_ms: 1000,
+          deadband: 0,
+          archive_enabled: true,
+          archive_max_interval_ms: 60_000,
+          archive_retention_days: null,
+          created_at: '2026-12-18T00:00:00Z',
+          updated_at: '2026-12-18T00:00:00Z',
+        },
+      ],
+      total: 1,
+      page: 1,
+      size: 200,
+    })
+    const wrapper = mount(S7DbBatchDialog, {
+      props: { modelValue: true, sourceId: 'src-s7-4' },
+      attachTo: document.body,
+      global: { stubs: { Teleport: true } },
+    })
+    await flushPromises()
+
+    await wrapper
+      .findAll('button')
+      .find((one) => one.text() === '连续偏移阵列生成')
+      ?.trigger('click')
+    await flushPromises()
+
+    // 把生成数量改为 25，触发分页与第 2 页上的冲突编码 temp_22
+    const countInputs = wrapper.findAll('input[type="text"], input:not([type])')
+    const countInput = countInputs.find(
+      (one) => (one.element as HTMLInputElement).value === '8',
+    )
+    await countInput?.setValue('25')
+    await countInput?.trigger('change')
+    await flushPromises()
+
+    await wrapper
+      .findAll('button')
+      .find((one) => one.text() === '生成点位预览')
+      ?.trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('定位首个问题')
+
+    // 点击定位首个问题自动翻到包含 temp_22 的第 2 页
+    await wrapper
+      .findAll('button')
+      .find((one) => one.text() === '定位首个问题')
+      ?.trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('DB10:84:float32')
+
+    // 关键词筛选
+    const filterInput = wrapper.get('input[aria-label="筛选待创建 S7 点位"]')
+    await filterInput.setValue('温区 22')
+    await flushPromises()
+    expect(wrapper.text()).toContain('DB10:84:float32')
+    expect(wrapper.text()).not.toContain('DB10:0:float32')
+
+    // 切换数据类型为 string，校验字符长度输入框出现
+    const typeSelect = wrapper.findAllComponents(DtSelect)[1]
+    typeSelect?.vm.$emit('update:modelValue', 'string')
+    await flushPromises()
+    expect(wrapper.text()).toContain('字符长度（1–200）')
   })
 })
