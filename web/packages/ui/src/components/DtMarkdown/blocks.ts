@@ -32,7 +32,11 @@ interface Taken {
   next: number
 }
 
-type Taker = (lines: readonly string[], at: number) => Taken | null
+type Taker = (
+  lines: readonly string[],
+  at: number,
+  depth: number,
+) => Taken | null
 
 const FENCE = /^\s*(?:```|~~~)\s*(\S*)\s*$/
 const FENCE_END = /^\s*(?:```|~~~)\s*$/
@@ -40,17 +44,22 @@ const HEADING = /^(#{1,6})\s+(.*)$/
 const RULE = /^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/
 const QUOTE = /^\s*>\s?(.*)$/
 const ITEM = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/
-const TABLE_RULE = /^\s*\|?[\s:|-]*-[\s:|-]*\|?\s*$/
+const TABLE_RULE_CHARS = /^[\s:|-]+$/
+const MAX_BLOCK_DEPTH = 32
+
+function isTableRule(line: string): boolean {
+  return line.includes('-') && TABLE_RULE_CHARS.test(line)
+}
 
 /**
  * 把一段 markdown 解成块。
  * @param source 原文
  */
 export function parseMarkdown(source: string): MdBlock[] {
-  return parseBlocks(source.replace(/\r\n?/g, '\n').split('\n'))
+  return parseBlocks(source.replace(/\r\n?/g, '\n').split('\n'), 0)
 }
 
-function parseBlocks(lines: readonly string[]): MdBlock[] {
+function parseBlocks(lines: readonly string[], depth: number): MdBlock[] {
   const blocks: MdBlock[] = []
   let cursor = 0
   while (cursor < lines.length) {
@@ -58,7 +67,7 @@ function parseBlocks(lines: readonly string[]): MdBlock[] {
       cursor += 1
       continue
     }
-    const taken = takeBlock(lines, cursor)
+    const taken = takeBlock(lines, cursor, depth)
     blocks.push(atSource(taken.block, cursor))
     cursor = taken.next
   }
@@ -75,17 +84,28 @@ const TAKERS: readonly Taker[] = [
   takeList,
 ]
 
-function takeBlock(lines: readonly string[], at: number): Taken {
+function takeBlock(lines: readonly string[], at: number, depth: number): Taken {
   for (const take of TAKERS) {
-    const taken = take(lines, at)
+    const taken = take(lines, at, depth)
     if (taken !== null) return taken
   }
-  return takeParagraph(lines, at)
+  return takeParagraph(lines, at, depth)
 }
 
-/** 这一行是不是某个块的开头。段落靠它决定在哪停。 */
-function startsBlock(lines: readonly string[], at: number): boolean {
-  return TAKERS.some((take) => take(lines, at) !== null)
+/** 这一行是不是某个块的开头。O(1) 轻量前瞻，不递归解析整棵子树。 */
+function startsBlock(
+  lines: readonly string[],
+  at: number,
+  depth: number,
+): boolean {
+  const line = lines[at] ?? ''
+  if (FENCE.test(line) || HEADING.test(line) || RULE.test(line)) {
+    return true
+  }
+  if (depth < MAX_BLOCK_DEPTH && (QUOTE.test(line) || ITEM.test(line))) {
+    return true
+  }
+  return line.includes('|') && isTableRule(lines[at + 1] ?? '')
 }
 
 function takeFence(lines: readonly string[], at: number): Taken | null {
@@ -123,8 +143,12 @@ function takeRule(lines: readonly string[], at: number): Taken | null {
   return { block: { kind: 'rule' }, next: at + 1 }
 }
 
-function takeQuote(lines: readonly string[], at: number): Taken | null {
-  if (!QUOTE.test(lines[at] ?? '')) return null
+function takeQuote(
+  lines: readonly string[],
+  at: number,
+  depth: number,
+): Taken | null {
+  if (depth >= MAX_BLOCK_DEPTH || !QUOTE.test(lines[at] ?? '')) return null
   const body: string[] = []
   let cursor = at
   while (cursor < lines.length) {
@@ -133,13 +157,16 @@ function takeQuote(lines: readonly string[], at: number): Taken | null {
     body.push(matched[1] ?? '')
     cursor += 1
   }
-  return { block: { kind: 'quote', blocks: parseBlocks(body) }, next: cursor }
+  return {
+    block: { kind: 'quote', blocks: parseBlocks(body, depth + 1) },
+    next: cursor,
+  }
 }
 
 function takeTable(lines: readonly string[], at: number): Taken | null {
   const head = lines[at] ?? ''
   if (!head.includes('|')) return null
-  if (!TABLE_RULE.test(lines[at + 1] ?? '')) return null
+  if (!isTableRule(lines[at + 1] ?? '')) return null
   const rows: MdSpan[][][] = []
   let cursor = at + 2
   while (cursor < lines.length && (lines[cursor] ?? '').includes('|')) {
@@ -182,7 +209,12 @@ function matchItem(line: string): ItemHead | null {
   }
 }
 
-function takeList(lines: readonly string[], at: number): Taken | null {
+function takeList(
+  lines: readonly string[],
+  at: number,
+  depth: number,
+): Taken | null {
+  if (depth >= MAX_BLOCK_DEPTH) return null
   const first = matchItem(lines[at] ?? '')
   if (first === null) return null
   const items: MdBlock[][] = []
@@ -191,7 +223,9 @@ function takeList(lines: readonly string[], at: number): Taken | null {
     const head = matchItem(lines[cursor] ?? '')
     if (head === null || head.ordered !== first.ordered) break
     const body = takeItemBody(lines, cursor + 1, head.indent)
-    items.push(atSource(parseBlocks([head.text, ...body.lines]), cursor))
+    items.push(
+      atSource(parseBlocks([head.text, ...body.lines], depth + 1), cursor),
+    )
     cursor = skipLooseBlank(lines, body.next, first.ordered)
   }
   const block: MdBlock = {
@@ -238,13 +272,17 @@ function skipLooseBlank(
   return next !== null && next.ordered === ordered ? cursor : at
 }
 
-function takeParagraph(lines: readonly string[], at: number): Taken {
+function takeParagraph(
+  lines: readonly string[],
+  at: number,
+  depth: number,
+): Taken {
   const kept: string[] = []
   let cursor = at
   while (cursor < lines.length) {
     const line = lines[cursor] ?? ''
     if (line.trim() === '') break
-    if (cursor > at && startsBlock(lines, cursor)) break
+    if (cursor > at && startsBlock(lines, cursor, depth)) break
     kept.push(line.trim())
     cursor += 1
   }

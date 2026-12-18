@@ -26,6 +26,7 @@ import {
   type DocumentPreview,
 } from '../scripts/documentPreview'
 import {
+  escapeUmoDocumentTitle,
   matchPresetPageSize,
   resolvePaperWidthCm,
   UMO_DISABLED_EXTENSIONS,
@@ -358,7 +359,7 @@ function initialOptions(): UmoEditorOptions {
       placeholder:
         '请输入报告正文。可从上方快捷栏插入采集/接口图表、表格、指标、分页符与目录。',
       readOnly: props.disabled,
-      title: props.title,
+      title: escapeUmoDocumentTitle(props.title),
     },
     extensions: [
       ...createBusinessExtensions(previewStore, {

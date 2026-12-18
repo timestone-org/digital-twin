@@ -127,6 +127,17 @@ export function effectPluginPublicPrefix(
   return `effect-plugins/${pluginId}/${version}/`
 }
 
+const PLUGIN_VERSION_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
+const UNSAFE_PATH_CHARS_RE = /[\\?#%]/
+
+function hasControlChar(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i)
+    if (code < 0x20 || code === 0x7f) return true
+  }
+  return false
+}
+
 /**
  * 已发布特效插件包内文件的公开取回地址；参数不合法给空串。
  * @param base 取回前缀，末尾带斜杠（例 `/oss/`）
@@ -145,13 +156,20 @@ export function effectPluginFileUrl(
   const cleanRel = relPath.trim().replace(/^\/+/, '')
   if (
     !UUID_RE.test(cleanId) ||
-    cleanVer === '' ||
+    !PLUGIN_VERSION_RE.test(cleanVer) ||
+    cleanVer.includes('..') ||
     cleanRel === '' ||
-    cleanRel.includes('..')
+    UNSAFE_PATH_CHARS_RE.test(cleanRel) ||
+    hasControlChar(cleanRel)
   ) {
     return ''
   }
-  return `${withSlash(base)}${effectPluginPublicPrefix(cleanId, cleanVer)}${cleanRel}`
+  const segments = cleanRel.split('/')
+  if (segments.some((seg) => seg === '' || seg === '.' || seg === '..')) {
+    return ''
+  }
+  const encodedRel = segments.map((seg) => encodeURIComponent(seg)).join('/')
+  return `${withSlash(base)}${effectPluginPublicPrefix(cleanId, cleanVer)}${encodedRel}`
 }
 
 /**

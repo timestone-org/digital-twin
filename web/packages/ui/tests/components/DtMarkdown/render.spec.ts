@@ -9,7 +9,10 @@ import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 
 import DtMarkdown from '../../../src/components/DtMarkdown/DtMarkdown.vue'
-import type { MdBlock } from '../../../src/components/DtMarkdown/blocks'
+import {
+  parseMarkdown,
+  type MdBlock,
+} from '../../../src/components/DtMarkdown/blocks'
 
 function render(text: string) {
   return mount(DtMarkdown, { props: { text } })
@@ -136,5 +139,58 @@ describe('不许渲染出可执行的东西', () => {
 
     // 不带的话新开的那一页能通过 window.opener 把本页导航走
     expect(wrapper.find('a').attributes('rel')).toContain('noopener')
+  })
+})
+
+describe('解析复杂度与 ReDoS 防护', () => {
+  it('深层嵌套引用与列表保持线性解析耗时', () => {
+    const nestedQuotes = [
+      'a',
+      ...Array.from({ length: 18 }, (_, i) => `${'> '.repeat(i + 1)}a`),
+    ].join('\n')
+    const nestedLists = [
+      'a',
+      ...Array.from({ length: 18 }, (_, i) => `${'  '.repeat(i)}- a`),
+    ].join('\n')
+
+    const startQuotes = performance.now()
+    const quoteBlocks = parseMarkdown(nestedQuotes)
+    const quotesMs = performance.now() - startQuotes
+
+    const startLists = performance.now()
+    const listBlocks = parseMarkdown(nestedLists)
+    const listsMs = performance.now() - startLists
+
+    expect(quoteBlocks.length).toBeGreaterThan(0)
+    expect(listBlocks.length).toBeGreaterThan(0)
+    expect(quotesMs).toBeLessThan(50)
+    expect(listsMs).toBeLessThan(50)
+  })
+
+  it('病态表格分隔线不触发多项式 ReDoS', () => {
+    const n = 120
+    const badTable = `a | b\n${' '.repeat(n)}${'-'.repeat(n)}${' '.repeat(n)}x`
+
+    const start = performance.now()
+    const blocks = parseMarkdown(badTable)
+    const elapsedMs = performance.now() - start
+
+    expect(blocks[0]?.kind).toBe('paragraph')
+    expect(elapsedMs).toBeLessThan(50)
+  })
+
+  it('行内未闭合下划线与混合标记保持线性耗时且不破坏正常下划线语法', () => {
+    const adversarial = `${'`x` '.repeat(400)}${' __a'.repeat(400)}`
+    const start = performance.now()
+    const blocks = parseMarkdown(adversarial)
+    const elapsedMs = performance.now() - start
+
+    expect(blocks.length).toBe(1)
+    expect(elapsedMs).toBeLessThan(50)
+
+    const wrapper = render('__粗体__ 与 _斜体_ 以及 point_name_1')
+    expect(wrapper.find('strong').text()).toBe('粗体')
+    expect(wrapper.find('em').text()).toBe('斜体')
+    expect(wrapper.text()).toContain('point_name_1')
   })
 })

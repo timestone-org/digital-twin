@@ -103,6 +103,33 @@ describe('块', () => {
   it('分隔线不会被当成没有序号的列表', () => {
     expect(kinds(parseMarkdown('---'))).toEqual(['rule'])
   })
+
+  it('段落紧接标题、围栏、分隔线、引用、列表或表格时正确分段', () => {
+    expect(kinds(parseMarkdown('前文\n## 标题'))).toEqual([
+      'paragraph',
+      'heading',
+    ])
+    expect(kinds(parseMarkdown('前文\n```ts\n1\n```'))).toEqual([
+      'paragraph',
+      'code',
+    ])
+    expect(kinds(parseMarkdown('前文\n---'))).toEqual(['paragraph', 'rule'])
+    expect(kinds(parseMarkdown('前文\n> 引用'))).toEqual(['paragraph', 'quote'])
+    expect(kinds(parseMarkdown('前文\n- 项'))).toEqual(['paragraph', 'list'])
+    expect(
+      kinds(parseMarkdown('前文\n| A | B |\n| - | - |\n| 1 | 2 |')),
+    ).toEqual(['paragraph', 'table'])
+  })
+
+  it('超过最大嵌套深度的引用与列表安全降级为段落', () => {
+    const deepQuote = `${'> '.repeat(40)}深层引用`
+    const deepList = Array.from(
+      { length: 40 },
+      (_, i) => `${'  '.repeat(i)}- 项${i}`,
+    ).join('\n')
+    expect(parseMarkdown(deepQuote)).toHaveLength(1)
+    expect(parseMarkdown(deepList)).toHaveLength(1)
+  })
 })
 
 describe('行内', () => {
@@ -163,5 +190,37 @@ describe('行内', () => {
 
     // 产出是结构、由模板渲染成文本节点，所以这里不需要转义，只需要别丢字
     expect(flatten(spans)).toBe('<script>alert(1)</script>')
+  })
+
+  it('空串、深度嵌套行内标记、下划线边界与未闭合链接均保持线性且无丢失', () => {
+    expect(parseInline('')).toEqual([])
+
+    const deepInline = `${'~~**'.repeat(12)}核${'**~~'.repeat(12)}`
+    expect(flatten(parseInline(deepInline))).toContain('核')
+
+    // 词内下划线后接合法斜体仍可命中；跨行单下划线按字面保留
+    const mixedSingle = parseInline('_a_b _ok_ 与 _跨行\n_后行_')
+    expect(mixedSingle.filter((s) => s.kind === 'em')).toHaveLength(2)
+
+    // 双下划线遇词内 __ 继续寻找合法闭定界符；无合法闭定界符时退化纯文本
+    expect(
+      parseInline('__甲__乙 __丙__').some((s) => s.kind === 'strong'),
+    ).toBe(true)
+    expect(parseInline('__甲__乙')).toEqual([
+      { kind: 'text', text: '__甲__乙' },
+    ])
+    expect(parseInline('前__甲__')).toEqual([
+      { kind: 'text', text: '前__甲__' },
+    ])
+
+    // 未闭合或跨行/含空格的方括号链接不触发二次回溯，后续合法链接正常解析
+    const linkCases = parseInline(
+      '[跨行\n](https://a) [无括号] [空格](https://a b) [未闭合](https://a [合法](https://ok.example)',
+    )
+    expect(linkCases.some((s) => s.kind === 'link')).toBe(true)
+
+    const start = performance.now()
+    expect(parseInline('[a'.repeat(5000))).toHaveLength(1)
+    expect(performance.now() - start).toBeLessThan(50)
   })
 })
