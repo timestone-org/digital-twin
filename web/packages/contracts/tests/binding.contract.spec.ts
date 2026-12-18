@@ -10,6 +10,7 @@ import {
   POINT_QUALITIES,
   datasetBindingKey,
   parseDatasetBindingKey,
+  remapComputeBindings,
 } from '../src/index'
 import type { BindingSourceKind, ComputeOp, PointQuality } from '../src/index'
 
@@ -112,5 +113,75 @@ describe('台账列身份', () => {
   it('空的编码或列标识不算数', () => {
     expect(parseDatasetBindingKey('ds::进水量')).toBeNull()
     expect(parseDatasetBindingKey('ds:energy_log:')).toBeNull()
+  })
+})
+
+describe('计算绑定输入重映射', () => {
+  it('按槽映射重排输入、剪除已删与自引用输入、保留未变绑定引用', () => {
+    const unchanged = {
+      fieldKey: 'untouched',
+      sourceKind: 'computed',
+      computeJson: { op: 'sum' as const, inputs: ['a', 'b'] },
+    }
+    const nonComputed = {
+      fieldKey: 'raw',
+      sourceKind: 'opcua',
+      computeJson: { op: 'sum' as const, inputs: ['rows[0].value'] },
+    }
+    const emptySpec = {
+      fieldKey: 'emptySpec',
+      sourceKind: 'computed',
+      computeJson: null,
+    }
+    const selfRefAfterShift = {
+      fieldKey: 'rows[0].value',
+      sourceKind: 'computed',
+      computeJson: { op: 'sum' as const, inputs: ['rows[1].value'] },
+    }
+    const keptRatio = {
+      fieldKey: 'keptRatio',
+      sourceKind: 'computed',
+      computeJson: {
+        op: 'ratio' as const,
+        inputs: ['rows[1].value', 'rows[2].value'],
+      },
+    }
+    const brokenRatio = {
+      fieldKey: 'brokenRatio',
+      sourceKind: 'computed',
+      computeJson: {
+        op: 'ratio' as const,
+        inputs: ['rows[0].value', 'rows[1].value'],
+      },
+    }
+
+    const mapKey = (key: string): string | null => {
+      if (key === 'rows[0].value') return null
+      if (key === 'rows[1].value') return 'rows[0].value'
+      if (key === 'rows[2].value') return 'rows[1].value'
+      return key
+    }
+
+    const result = remapComputeBindings(
+      [
+        unchanged,
+        nonComputed,
+        emptySpec,
+        selfRefAfterShift,
+        keptRatio,
+        brokenRatio,
+      ],
+      mapKey,
+    )
+
+    expect(result).toHaveLength(4)
+    expect(result[0]).toBe(unchanged)
+    expect(result[1]).toBe(nonComputed)
+    expect(result[2]).toBe(emptySpec)
+    expect(result[3]?.fieldKey).toBe('keptRatio')
+    expect(result[3]?.computeJson?.inputs).toEqual([
+      'rows[0].value',
+      'rows[1].value',
+    ])
   })
 })

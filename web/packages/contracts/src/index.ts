@@ -458,12 +458,14 @@ export type {
   DatasetKeyParts,
   HistoryPoint,
   HistoryTimeRange,
+  RemappableBinding,
 } from './binding'
 export {
   BINDING_SOURCE_KINDS,
   COMPUTE_OPS,
   datasetBindingKey,
   parseDatasetBindingKey,
+  remapComputeBindings,
 } from './binding'
 export type {
   DataSourceProvider,

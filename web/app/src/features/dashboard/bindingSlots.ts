@@ -5,7 +5,11 @@
  * ⚠ 行号必须**连续且从 0 起**，服务端会校验。所以「删中间一行」是把它后面的
  * 整体前移一格，不是留个洞——留洞的话保存时整批被拒，而拒的原因看着与这次操作无关。
  */
-import type { BindingPayload, BindingSpec } from '@dt/contracts'
+import {
+  remapComputeBindings,
+  type BindingPayload,
+  type BindingSpec,
+} from '@dt/contracts'
 
 /** 面板上的一个可绑位置。 */
 export interface BindingSlotRow {
@@ -79,27 +83,28 @@ export function withRowRemoved(
   index: number,
 ): BindingPayload[] {
   const prefix = `${slotKey}[`
-  const kept: BindingPayload[] = []
-  for (const binding of bindings) {
-    if (!binding.fieldKey.startsWith(prefix)) {
-      kept.push(binding)
-      continue
-    }
-    const closing = binding.fieldKey.indexOf(']', prefix.length)
-    const at = Number(binding.fieldKey.slice(prefix.length, closing))
-    if (at === index) continue
-    if (at < index) {
-      kept.push(binding)
-      continue
-    }
+  const mapKey = (fieldKey: string): string | null => {
+    if (!fieldKey.startsWith(prefix)) return fieldKey
+    const closing = fieldKey.indexOf(']', prefix.length)
+    if (closing < 0) return fieldKey
+    const at = Number(fieldKey.slice(prefix.length, closing))
+    if (at === index) return null
+    if (at < index) return fieldKey
     // ⚠ 从 `]` 开始接回去：从 `closing + 1` 接会把右括号一起吃掉，
     // 拼出来的 `rows[0.value` 在服务端是一条谁也匹配不上的槽键
-    kept.push({
-      ...binding,
-      fieldKey: `${prefix}${at - 1}${binding.fieldKey.slice(closing)}`,
-    })
+    return `${prefix}${at - 1}${fieldKey.slice(closing)}`
   }
-  return kept
+  const kept: BindingPayload[] = []
+  for (const binding of bindings) {
+    const nextKey = mapKey(binding.fieldKey)
+    if (nextKey === null) continue
+    kept.push(
+      nextKey === binding.fieldKey
+        ? binding
+        : { ...binding, fieldKey: nextKey },
+    )
+  }
+  return remapComputeBindings(kept, mapKey)
 }
 
 /** 面板上的一组：普通槽只有一组，数组槽每行一组。 */

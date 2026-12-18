@@ -422,6 +422,80 @@ describe('实体删掉之后的重映射', () => {
       'flowValues[0].active',
     ])
   })
+
+  it('实体重排或删除时同步重映射并清理计算绑定的 computeJson.inputs', () => {
+    const swapped = remapBindingRows(
+      'anchorValues',
+      ['a1', 'a2'],
+      ['a2', 'a1'],
+      [
+        {
+          fieldKey: 'anchorValues[0].value',
+          sourceKind: 'opcua',
+          computeJson: null,
+        },
+        {
+          fieldKey: 'anchorValues[1].value',
+          sourceKind: 'opcua',
+          computeJson: null,
+        },
+        {
+          fieldKey: 'title',
+          sourceKind: 'computed',
+          computeJson: {
+            op: 'diff' as const,
+            inputs: ['anchorValues[0].value', 'anchorValues[1].value'],
+          },
+        },
+      ],
+    )
+    const swappedTitle = swapped.find((item) => item.fieldKey === 'title')
+    expect(swappedTitle?.computeJson?.inputs).toEqual([
+      'anchorValues[1].value',
+      'anchorValues[0].value',
+    ])
+
+    const pruned = remapBindingRows(
+      'anchorValues',
+      ['a1', 'a2'],
+      ['a2'],
+      [
+        {
+          fieldKey: 'anchorValues[0].value',
+          sourceKind: 'opcua',
+          computeJson: null,
+        },
+        {
+          fieldKey: 'anchorValues[1].value',
+          sourceKind: 'opcua',
+          computeJson: null,
+        },
+        {
+          fieldKey: 'keptSum',
+          sourceKind: 'computed',
+          computeJson: {
+            op: 'sum' as const,
+            inputs: ['anchorValues[0].value', 'anchorValues[1].value'],
+          },
+        },
+        {
+          fieldKey: 'brokenRatio',
+          sourceKind: 'computed',
+          computeJson: {
+            op: 'ratio' as const,
+            inputs: ['anchorValues[0].value', 'anchorValues[1].value'],
+          },
+        },
+      ],
+    )
+    expect(pruned.map((item) => item.fieldKey)).toEqual([
+      'anchorValues[0].value',
+      'keptSum',
+    ])
+    expect(
+      pruned.find((item) => item.fieldKey === 'keptSum')?.computeJson?.inputs,
+    ).toEqual(['anchorValues[0].value'])
+  })
 })
 
 /**
