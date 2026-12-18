@@ -10,6 +10,7 @@ from typing import Any
 import pytest
 from asyncua import ua
 
+from lib.errors import Conflict
 from opcua_server.apps.instance.errors import (
     InstanceStartFailed,
     NodeDeleteFailed,
@@ -19,6 +20,7 @@ from opcua_server.apps.instance.runtime.addressspace import (
     CUSTOM_NAMESPACE_INDEX,
     BuiltNode,
     NodeDefinition,
+    add_node,
     delete_node,
     format_node_id,
     register_custom_namespace,
@@ -121,3 +123,78 @@ def test_legacy_numeric_definition_preserves_its_numeric_identity(
     assert definition.node_id() == "ns=2;i=1001"
     with pytest.raises(NodeValueRejected):
         format_node_id(identifier, "numeric")
+
+
+def test_numeric_zero_is_rejected_for_new_nodes_but_readable_for_legacy() -> (
+    None
+):
+    """numeric 0 保留为 Null NodeId：新建拒绝，历史配置仍可格式化展示。"""
+    legacy = NodeDefinition(
+        identifier="0", browse_name="Zero", identifier_kind="numeric"
+    )
+    assert legacy.node_id() == "ns=2;i=0"
+    with pytest.raises(NodeValueRejected):
+        format_node_id("0", "numeric")
+
+
+async def test_add_node_rejects_null_numeric_zero_before_calling_asyncua() -> (
+    None
+):
+    """构建地址空间时遇到历史 numeric=0 必须拒绝，不让 asyncua 改写 NodeId。"""
+    called = False
+
+    class _Parent:
+        async def add_variable(self, *_args: object, **_kwargs: object) -> Any:
+            nonlocal called
+            called = True
+            return object()
+
+    definition = NodeDefinition(
+        identifier="0",
+        browse_name="Zero",
+        data_type="int32",
+        identifier_kind="numeric",
+    )
+    with pytest.raises(NodeValueRejected, match="Null NodeId"):
+        await add_node(_Parent(), definition)
+    assert not called
+
+
+async def test_add_node_translates_duplicate_property_browse_name() -> None:
+    """asyncua 报 BadBrowseNameDuplicated 时翻译为 409 Conflict，不泄漏 500。"""
+
+    class _Parent:
+        async def add_property(self, *_args: object, **_kwargs: object) -> Any:
+            raise ua.uaerrors.BadBrowseNameDuplicated()
+
+    definition = NodeDefinition(
+        identifier="prop-dup",
+        browse_name="Unit",
+        data_type="string",
+        node_class="property",
+    )
+    with pytest.raises(Conflict, match="属性节点冲突"):
+        await add_node(_Parent(), definition)
+
+
+async def test_add_node_fails_if_runtime_rewrites_node_id() -> None:
+    """若底层改写了请求 NodeId，add_node 必须响亮失败。"""
+
+    class _FakeHandle:
+        nodeid = ua.NodeId(99, CUSTOM_NAMESPACE_INDEX)
+
+        async def set_writable(self, _is_writable: bool) -> None:
+            return None
+
+    class _Parent:
+        async def add_variable(self, *_args: object, **_kwargs: object) -> Any:
+            return _FakeHandle()
+
+    definition = NodeDefinition(
+        identifier="10",
+        browse_name="Ten",
+        data_type="int32",
+        identifier_kind="numeric",
+    )
+    with pytest.raises(InstanceStartFailed, match="实际 NodeId"):
+        await add_node(_Parent(), definition)

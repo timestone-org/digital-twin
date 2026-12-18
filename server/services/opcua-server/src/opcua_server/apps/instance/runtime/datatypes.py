@@ -109,6 +109,30 @@ def require_finite_json(value: object) -> None:
             pending.extend(cast(list[object] | tuple[object, ...], current))
 
 
+def json_safe_value(value: object) -> object:
+    """把运行时值转为可安全进 JSON 的表示，避免非 UTF-8 字节串触发 500。
+
+    ⚠ 与 `valuewatch._unwrap` 和 `_coerce_bytes` 的 UTF-8 约定对称：合法 UTF-8
+    保持原样，非法字节用替换符保底，避免管理面序列化崩溃（不变式 8）。
+
+    Args: value。
+    """
+    if isinstance(value, bytes | bytearray):
+        return bytes(value).decode("utf-8", errors="replace")
+    if isinstance(value, list):
+        return [json_safe_value(item) for item in cast(list[object], value)]
+    if isinstance(value, tuple):
+        return [
+            json_safe_value(item) for item in cast(tuple[object, ...], value)
+        ]
+    if isinstance(value, dict):
+        return {
+            key: json_safe_value(item)
+            for key, item in cast(dict[object, object], value).items()
+        }
+    return value
+
+
 def _coerce_integer(value: object, data_type: str) -> int:
     """整数：拒绝 bool、拒绝浮点、越界即抛。
 

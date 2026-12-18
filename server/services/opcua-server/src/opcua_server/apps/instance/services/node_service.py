@@ -20,7 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.attributes import flag_modified
 
 from lib.db import Database, commit_before_receipt
-from lib.errors import ValidationFailed
+from lib.errors import Conflict, ValidationFailed
 from lib.logging import get_logger
 from lib.web import PageParams
 from opcua_server.apps.instance.crud import instance_crud, node_crud
@@ -36,7 +36,10 @@ from opcua_server.apps.instance.runtime.addressspace import (
     format_node_id,
     validate_initial_value,
 )
-from opcua_server.apps.instance.runtime.datatypes import require_finite_json
+from opcua_server.apps.instance.runtime.datatypes import (
+    json_safe_value,
+    require_finite_json,
+)
 from opcua_server.apps.instance.runtime.instance import RunningInstance
 from opcua_server.apps.instance.runtime.supervisor import InstanceSupervisor
 from opcua_server.apps.instance.schemas import (
@@ -161,6 +164,13 @@ class NodeService:
             parent = await self._parent_identifier(
                 session, instance_id, payload.parent_id
             )
+            await self._guard_property_browse_name(
+                session,
+                instance_id=instance_id,
+                parent_id=payload.parent_id,
+                browse_name=payload.browse_name,
+                node_class=payload.node_class,
+            )
             row = Node(
                 instance_id=instance_id,
                 parent_id=payload.parent_id,
@@ -203,6 +213,15 @@ class NodeService:
                 session, instance_id, should_lock=True
             )
             row = await self._require_node(session, instance_id, node_id)
+            if payload.browse_name is not None:
+                await self._guard_property_browse_name(
+                    session,
+                    instance_id=instance_id,
+                    parent_id=row.parent_id,
+                    browse_name=payload.browse_name,
+                    node_class=row.node_class,
+                    exclude_id=row.id,
+                )
             changed = _apply_node_update(row, payload)
             pending = await self._restart_fields(
                 session, instance, row, changed
@@ -281,7 +300,7 @@ class NodeService:
         return NodeValueOut(
             identifier=identifier,
             node_id=node_id_text,
-            value=live_value,
+            value=json_safe_value(live_value),
             data_type=live_type,
             is_live=True,
         )
@@ -304,7 +323,9 @@ class NodeService:
         # 写入路径都被它看见（runtime/valuewatch.py）。在这里再记一次，就有了
         # 两个真源，将来新增写入路径时又会漏掉一个。
         return NodeWriteOut(
-            identifier=identifier, node_id=node_id_text, value=written
+            identifier=identifier,
+            node_id=node_id_text,
+            value=json_safe_value(written),
         )
 
     async def _restart_fields(
@@ -370,6 +391,26 @@ class NodeService:
             nodes = await node_crud.list_of_instance(session, instance_id)
             if any(node_id_of(node) == target for node in nodes):
                 raise NodeIdentifierTaken("该 numeric NodeId 在本实例已被占用")
+
+    @staticmethod
+    async def _guard_property_browse_name(
+        session: AsyncSession,
+        *,
+        instance_id: uuid.UUID,
+        parent_id: uuid.UUID | None,
+        browse_name: str,
+        node_class: str,
+        exclude_id: uuid.UUID | None = None,
+    ) -> None:
+        if await node_crud.has_property_browse_name_conflict(
+            session,
+            instance_id=instance_id,
+            parent_id=parent_id,
+            browse_name=browse_name,
+            node_class=node_class,
+            exclude_id=exclude_id,
+        ):
+            raise Conflict("同一父节点下属性节点的浏览名不能与同级节点重复")
 
     @staticmethod
     async def _require_instance(
