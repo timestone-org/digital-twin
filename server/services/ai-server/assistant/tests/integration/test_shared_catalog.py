@@ -29,7 +29,19 @@ async def test_catalog_rotation_invalidates_inflight_point_batches(
     )
     assert assigned.status_code == 200
     before = api.data_of(await client.get(PATH, headers=headers))
-    assert set(before) == {"signature"}
+    assert set(before) == {
+        "signature",
+        "purpose",
+        "provider_name",
+        "model_name",
+        "dimensions",
+        "is_fallback",
+    }
+    assert before["purpose"] == "knowledge.embedding"
+    assert before["provider_name"] == "百炼"
+    assert before["model_name"] == "text-embedding-v3"
+    assert before["dimensions"] == 1024
+    assert before["is_fallback"] is True
     changed = await client.patch(
         f"{api.PROVIDERS}/{provider['id']}",
         json={"options": {"mrl_source_dimensions": 4096}},
@@ -38,9 +50,19 @@ async def test_catalog_rotation_invalidates_inflight_point_batches(
     after = api.data_of(await client.get(PATH, headers=headers))
     assert after["signature"] != before["signature"]
     response = await client.post(
-        f"{PATH}:embed", json={**before, "texts": ["送风温度"]}, headers=headers
+        f"{PATH}:embed",
+        json={"signature": before["signature"], "texts": ["送风温度"]},
+        headers=headers,
     )
     assert response.status_code == 409
+    dedicated = await client.put(
+        f"{api.PURPOSES}/platform.embedding",
+        json={"provider_id": provider["id"], "model_name": "text-embedding-v3"},
+    )
+    assert dedicated.status_code == 200
+    explicit = api.data_of(await client.get(PATH, headers=headers))
+    assert explicit["purpose"] == "platform.embedding"
+    assert explicit["is_fallback"] is False
 
 
 async def test_provider_is_visible_through_the_local_catalog(
