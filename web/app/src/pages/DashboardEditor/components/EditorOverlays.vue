@@ -39,6 +39,8 @@ const emit = defineEmits<{
   'update:helpOpen': [open: boolean]
   'close-preview': []
   'menu-pick': [action: ContextMenuAction]
+  'menu-pick-overlap': [nodeId: string]
+  'menu-hover-node': [nodeId: string | null]
   'close-menu': []
 }>()
 </script>
@@ -66,6 +68,8 @@ const emit = defineEmits<{
   <CanvasContextMenu
     :menu="contextMenu"
     @pick="emit('menu-pick', $event)"
+    @pick-overlap="emit('menu-pick-overlap', $event)"
+    @hover-node="emit('menu-hover-node', $event)"
     @close="emit('close-menu')"
   />
 

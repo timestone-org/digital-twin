@@ -232,37 +232,37 @@ export function contentRectOf(
   return placements.find((item) => item.node.id === nodeId)?.content ?? null
 }
 
-/** 画布上一格的渲染入参：选中态、钉住的那条边与层叠顺序。 */
+/** 画布上一格的渲染入参：选中态、锁定态、钉住的那条边与真实层叠顺序。 */
 export interface CanvasItem {
   placement: CanvasPlacement
   isSelected: boolean
+  isLocked: boolean
   /** 被钉住的那条边；可拖的是它的对边。不钉位为 null。 */
   pinnedEdge: PinnedEdge
   zIndex: number
 }
 
-/** 选中的节点抬到最上面，免得被没选中的兄弟盖住抓不着。 */
-const SELECTED_Z_BOOST = 10000
+const EMPTY_LOCKED: ReadonlySet<string> = new Set()
 
+/**
+ * 按真实层级产出渲染项：选中节点不抬升本体 zIndex，防止大模块盖住并锁死上层模块；
+ * 选中边框与手柄由独立顶层覆盖层承担。
+ */
 export function renderItems(
   placements: readonly CanvasPlacement[],
   selectedIds: readonly string[],
+  lockedIds: ReadonlySet<string> = EMPTY_LOCKED,
 ): CanvasItem[] {
   const selected = new Set(selectedIds)
   return placements
     .filter((placement) => placement.frame.isVisible)
-    .map((placement) => {
-      const isSelected = selected.has(placement.node.id)
-      return {
-        placement,
-        isSelected,
-        pinnedEdge: placement.pinnedEdge,
-        zIndex:
-          placement.frame.depth * 100 +
-          placement.node.zIndex +
-          (isSelected ? SELECTED_Z_BOOST : 0),
-      }
-    })
+    .map((placement) => ({
+      placement,
+      isSelected: selected.has(placement.node.id),
+      isLocked: lockedIds.has(placement.node.id),
+      pinnedEdge: placement.pinnedEdge,
+      zIndex: placement.frame.depth * 100 + placement.node.zIndex,
+    }))
 }
 
 /** 画布当前的文档态：拖动要用到的那几项，画布组件的 props 直接满足它。 */
@@ -284,14 +284,17 @@ export function buildSession(input: {
   dir: ResizeDir
   event: PointerEvent
   doc: CanvasDocument
+  lockedIds?: ReadonlySet<string>
+  drillOnClickId?: string | null
 }): DragSession {
   const { doc } = input
+  const lockedIds = input.lockedIds ?? EMPTY_LOCKED
   const anchor = dragItemOf(input.placement)
   const wasMulti =
     doc.selectedIds.length > 1 && doc.selectedIds.includes(anchor.nodeId)
   const items =
     input.kind === 'move' && wasMulti
-      ? batchItems(input.placements, doc, anchor)
+      ? batchItems(input.placements, doc, anchor, lockedIds)
       : [anchor]
   const excluded = new Set(
     items.flatMap((item) => subtreeIds(doc.nodes, item.nodeId)),
@@ -309,35 +312,43 @@ export function buildSession(input: {
     grid: doc.grid,
     wasMulti,
     moved: false,
+    ...(input.drillOnClickId === undefined
+      ? {}
+      : { drillOnClickId: input.drillOnClickId }),
   }
 }
 
-/** 整体拖动的成员：最上层的那些选中根，钉位节点不跟着走。 */
+/** 整体拖动的成员：最上层的那些选中根，钉位与锁定节点不跟着走。 */
 function batchItems(
   placements: readonly CanvasPlacement[],
   doc: CanvasDocument,
   anchor: DragItem,
+  lockedIds: ReadonlySet<string>,
 ): DragItem[] {
   const byId = new Map(placements.map((item) => [item.node.id, item] as const))
   const items = topMostIds(doc.nodes, doc.selectedIds)
     .map((id) => byId.get(id))
     .filter(
       (item): item is CanvasPlacement =>
-        item !== undefined && item.pinnedEdge === null,
+        item !== undefined &&
+        item.pinnedEdge === null &&
+        !lockedIds.has(item.node.id),
     )
     .map(dragItemOf)
   return items.some((item) => item.nodeId === anchor.nodeId) ? items : [anchor]
 }
 
-/** 与框**相交**（不必被套住）的可见节点 id。 */
+/** 与框**相交**（不必被套住）的可见且未锁定节点 id。 */
 export function marqueeHits(
   placements: readonly CanvasPlacement[],
   box: NodeBox,
+  lockedIds: ReadonlySet<string> = EMPTY_LOCKED,
 ): string[] {
   return placements
     .filter(
       (placement) =>
         placement.frame.isVisible &&
+        !lockedIds.has(placement.node.id) &&
         rectsOverlap(box, {
           x: placement.frame.left,
           y: placement.frame.top,

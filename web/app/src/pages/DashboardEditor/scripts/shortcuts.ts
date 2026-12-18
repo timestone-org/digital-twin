@@ -57,9 +57,12 @@ function viewGroups(mod: string): ShortcutGroup[] {
     {
       title: '选择',
       items: [
-        { keys: `${mod} A`, desc: '全选顶层节点' },
+        { keys: `${mod} A`, desc: '全选顶层未锁定节点' },
+        { keys: '原地再单击', desc: '重叠处逐层穿透选中下层模块' },
+        { keys: 'Alt 悬停 / 点击', desc: '透视下层轮廓并立即穿透选层' },
+        { keys: '右键重叠处', desc: '从菜单精准切换或解锁重叠图层' },
         { keys: 'Shift 点击', desc: '累积多选（图层树同样适用）' },
-        { keys: '空白处拖拽', desc: '框选' },
+        { keys: '空白处拖拽', desc: '框选（锁定底图上也可直接框选）' },
         {
           keys: 'Esc',
           desc: '选中画布（取消节点选中）/ 关闭菜单与预览（输入框内 = 先退出输入）',
