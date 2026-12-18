@@ -67,6 +67,7 @@ const getManifest = (moduleType: string): ModuleManifest | undefined =>
 const file = useDashboardDoc()
 const editor = useDashboardEditor(getManifest)
 const pickingFieldKey = ref<string | null>(null)
+const menuHighlightId = ref<string | null>(null)
 
 const values = useEditorDataSources(file.dashboard, () => editor.nodes.value)
 
@@ -291,6 +292,7 @@ onUnmounted(file.dispose)
             :snap="snap"
             :grid="grid"
             :zoom="zoom"
+            :highlighted-node-id="menuHighlightId"
             @select="surface.onSelect"
             @marquee="surface.onMarquee"
             @change="actions.changeGeometry"
@@ -299,6 +301,7 @@ onUnmounted(file.dispose)
             @add-at="surface.onAddAt"
             @update:zoom="zoom = $event"
             @canvas-menu="extras.contextMenu.open"
+            @toggle-lock="surface.onToggleLock"
           />
         </template>
         <template #inspector>
@@ -380,6 +383,8 @@ onUnmounted(file.dispose)
       @update:help-open="extras.helpOpen.value = $event"
       @close-preview="extras.previewOpen.value = false"
       @menu-pick="extras.contextMenu.run"
+      @menu-pick-overlap="extras.contextMenu.pickOverlap"
+      @menu-hover-node="menuHighlightId = $event"
       @close-menu="extras.contextMenu.close"
     />
   </AppShell>

@@ -18,18 +18,28 @@ import type { PastePoint } from './editorArrange'
 
 export type { EditorContextMenuDeps } from './contextMenuRunners'
 
+/** 右键落点处重叠的一个图层选项，按智能点选优先级从上到下排列。 */
+export interface OverlappingLayerOption {
+  nodeId: string
+  label: string
+  isSelected: boolean
+  isLocked: boolean
+}
+
 /** 打开菜单的落点：x/y 是视口坐标（定位菜单）；pasteAt 是空白处右键的画布落点。 */
 export interface ContextMenuOpenAt {
   x: number
   y: number
   pasteAt?: PastePoint | null
+  overlapping?: readonly OverlappingLayerOption[]
 }
 
-/** 打开中的菜单：落点、目标节点与算好的条目；没开着为 null。 */
+/** 打开中的菜单：落点、目标节点、算好的条目与同坐标重叠图层；没开着为 null。 */
 export interface ContextMenuState {
   at: { x: number; y: number }
   nodeId: string | null
   groups: readonly ContextMenuGroup[]
+  overlapping?: readonly OverlappingLayerOption[]
 }
 
 export interface EditorContextMenu {
@@ -38,6 +48,8 @@ export interface EditorContextMenu {
   close: () => void
   /** 执行一项并收起菜单。 */
   run: (action: ContextMenuAction) => void
+  /** 从右键重叠图层列表精准选中某个节点（若已锁定则一并解锁）。 */
+  pickOverlap: (nodeId: string) => void
 }
 
 /**
@@ -50,6 +62,7 @@ export function useEditorContextMenu(
   const at = ref<{ x: number; y: number } | null>(null)
   const nodeId = ref<string | null>(null)
   const pasteAt = ref<PastePoint | null>(null)
+  const overlapping = ref<readonly OverlappingLayerOption[]>([])
 
   const state = computed<ContextMenuState | null>(() => {
     const point = at.value
@@ -59,6 +72,7 @@ export function useEditorContextMenu(
       at: point,
       nodeId: target,
       groups: contextMenuGroups(menuInputOf(deps, target)),
+      overlapping: overlapping.value,
     }
   })
 
@@ -66,6 +80,7 @@ export function useEditorContextMenu(
     at.value = null
     nodeId.value = null
     pasteAt.value = null
+    overlapping.value = []
   }
 
   return {
@@ -73,6 +88,7 @@ export function useEditorContextMenu(
     open: (point, target) => {
       at.value = { x: point.x, y: point.y }
       pasteAt.value = point.pasteAt ?? null
+      overlapping.value = point.overlapping ?? []
       nodeId.value = target
     },
     close,
@@ -81,6 +97,10 @@ export function useEditorContextMenu(
       // 先收菜单再动手：删除会弹确认框，菜单浮在它上面会抢焦点
       close()
       RUNNERS[action](deps, target)
+    },
+    pickOverlap: (targetId) => {
+      close()
+      deps.selectOverlap?.(targetId)
     },
   }
 }

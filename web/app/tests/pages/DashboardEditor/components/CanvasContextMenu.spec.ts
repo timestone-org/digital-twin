@@ -139,6 +139,51 @@ describe('开合', () => {
 
     expect(root()).toBeNull()
   })
+  it('传入 overlapping 时顶部渲染重叠图层列表，悬停抛预览节点、点击抛 pick-overlap', async () => {
+    const calls: string[] = []
+    const wrapper = mount(CanvasContextMenu, {
+      props: {
+        menu: {
+          ...stateOf('a'),
+          overlapping: [
+            {
+              nodeId: 'a',
+              label: '顶层卡片',
+              isSelected: true,
+              isLocked: false,
+            },
+            {
+              nodeId: 'bg',
+              label: '3D 底图',
+              isSelected: false,
+              isLocked: true,
+            },
+          ],
+        },
+        onPickOverlap: (id: string) => calls.push(`overlap:${id}`),
+        onHoverNode: (id: string | null) => calls.push(`hover:${id ?? 'null'}`),
+      },
+    })
+
+    const overlapItems = [
+      ...document.querySelectorAll<HTMLButtonElement>(
+        '[data-test="ctx-overlap-item"]',
+      ),
+    ]
+    expect(overlapItems).toHaveLength(2)
+    expect(overlapItems[0]?.textContent).toContain('顶层卡片')
+    expect(overlapItems[1]?.textContent).toContain('已锁定')
+
+    overlapItems[1]?.dispatchEvent(new MouseEvent('mouseenter'))
+    overlapItems[1]?.dispatchEvent(new MouseEvent('mouseleave'))
+    overlapItems[1]?.click()
+    await nextTick()
+
+    expect(calls).toContain('hover:bg')
+    expect(calls).toContain('hover:null')
+    expect(calls).toContain('overlap:bg')
+    wrapper.unmount()
+  })
 })
 
 describe('动作', () => {

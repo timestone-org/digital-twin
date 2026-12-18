@@ -518,3 +518,100 @@ describe('大屏级卡片外观', () => {
     expect(wrapper.get('.dt-module').attributes('style')).toBeUndefined()
   })
 })
+
+describe('智能点选、分离操控框与锁定透传', () => {
+  it('选中底层大模块时不抬升本体 z-index，避免遮住并锁死上层小模块', async () => {
+    const bg = node('bg', { x: 0, y: 0, w: 1920, h: 1080, zIndex: 0 })
+    const card = node('card', { x: 200, y: 120, w: 240, h: 140, zIndex: 2 })
+    const wrapper = mountCanvas([bg, card], ['bg'])
+
+    const boxes = wrapper.findAll('.dt-node')
+    expect(boxes[0]?.attributes('style')).toContain('z-index: 0')
+    expect(boxes[1]?.attributes('style')).toContain('z-index: 2')
+
+    // 选中大底图后直接点击上层卡片，一次单击即可切到上层卡片
+    await wrapper
+      .findAll('.dt-node__surface')[1]
+      ?.trigger('pointerdown', { button: 0, clientX: 260, clientY: 160 })
+    expect(wrapper.emitted('select')?.at(-1)).toEqual(['card', false])
+  })
+
+  it('重叠处原地再单击穿透到下一层，按住拖动则保持拖动当前层不误穿', async () => {
+    const bg = node('bg', { x: 0, y: 0, w: 600, h: 400, zIndex: 0 })
+    const top = node('top', { x: 100, y: 100, w: 200, h: 120, zIndex: 2 })
+    const wrapper = mountCanvas([bg, top], ['top'])
+
+    // 原地再单击未拖动 -> 松手穿透到 bg
+    await wrapper
+      .findAll('.dt-node__surface')[1]
+      ?.trigger('pointerdown', { button: 0, clientX: 150, clientY: 140 })
+    pointer('pointerup', 150, 140)
+    expect(wrapper.emitted('select')?.at(-1)).toEqual(['bg', false])
+
+    // 按住拖动 -> 只触发几何变化，不穿透切层
+    const selectCountBefore = wrapper.emitted('select')?.length ?? 0
+    await wrapper
+      .findAll('.dt-node__surface')[1]
+      ?.trigger('pointerdown', { button: 0, clientX: 150, clientY: 140 })
+    pointer('pointermove', 190, 140)
+    pointer('pointerup', 190, 140)
+    expect(wrapper.emitted('select')?.length ?? 0).toBe(selectCountBefore)
+    expect(wrapper.emitted('change')?.at(-1)?.[0]).toBe('top')
+  })
+
+  it('锁定节点不挂抓取面、显示锁角标且框选自动跳过它', async () => {
+    const lockedBg = node('bg', {
+      x: 0,
+      y: 0,
+      w: 500,
+      h: 400,
+      zIndex: 0,
+      configJson: { __locked: true },
+    })
+    const free = node('card', { x: 50, y: 50, w: 120, h: 80, zIndex: 1 })
+    const wrapper = mountCanvas([lockedBg, free])
+
+    expect(wrapper.findAll('.dt-node__surface')).toHaveLength(1)
+    expect(wrapper.find('[data-test="node-lock-badge"]').exists()).toBe(true)
+
+    await wrapper
+      .find('.dt-canvas__grid')
+      .trigger('pointerdown', { button: 0, clientX: 0, clientY: 0 })
+    pointer('pointermove', 300, 300)
+    pointer('pointerup', 300, 300)
+    expect(wrapper.emitted('marquee')?.[0]).toEqual([['card'], false])
+  })
+
+  it('顶层分离框支持边框拖动、单手切层与一键锁定，且右键重叠处附带重叠图层列表', async () => {
+    const bg = node('bg', { x: 0, y: 0, w: 600, h: 400, zIndex: 0 })
+    const top = node('top', { x: 100, y: 100, w: 200, h: 120, zIndex: 2 })
+    const wrapper = mountCanvas([bg, top], ['top'])
+
+    // 从顶层操控框抓边框即可移动
+    await wrapper
+      .get('[data-test="edge-grab-top"]')
+      .trigger('pointerdown', { button: 0, clientX: 150, clientY: 100 })
+    pointer('pointermove', 170, 100)
+    pointer('pointerup', 170, 100)
+    expect(wrapper.emitted('change')?.at(-1)?.[0]).toBe('top')
+
+    // 单手切层与锁定按钮
+    await wrapper.get('[data-test="selection-cycle-overlap"]').trigger('click')
+    expect(wrapper.emitted('select')?.at(-1)).toEqual(['bg', false])
+
+    await wrapper.get('[data-test="selection-toggle-lock"]').trigger('click')
+    expect(wrapper.emitted('toggle-lock')?.[0]).toEqual(['top'])
+
+    // 右键重叠处上抛 overlapping 列表
+    await wrapper
+      .findAll('.dt-node__surface')[1]
+      ?.trigger('contextmenu', { clientX: 150, clientY: 140 })
+    const menuPayload = wrapper.emitted('canvas-menu')?.at(-1)?.[0] as {
+      overlapping?: Array<{ nodeId: string }>
+    }
+    expect(menuPayload?.overlapping?.map((item) => item.nodeId)).toEqual([
+      'top',
+      'bg',
+    ])
+  })
+})

@@ -76,7 +76,6 @@ function mountNode(target: DashboardNodePayload) {
       getManifest: (type: string) => (type === IMAGE.type ? IMAGE : BARE),
       cardChrome: {},
       isSelected: false,
-      hasHandles: false,
       pinnedEdge: null,
       zIndex: 0,
     },

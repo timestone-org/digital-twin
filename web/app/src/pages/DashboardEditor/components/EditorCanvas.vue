@@ -20,6 +20,7 @@ import { rectStyleOf } from '../scripts/canvasViewport'
 import { useCanvasWiring, type CanvasEmit } from '../scripts/useCanvasWiring'
 import CanvasGuides from './CanvasGuides.vue'
 import CanvasNode from './CanvasNode.vue'
+import CanvasSelectionOverlay from './CanvasSelectionOverlay.vue'
 
 const props = defineProps<{
   design: DesignSize
@@ -32,6 +33,7 @@ const props = defineProps<{
   snap: SnapConfig
   grid: EditorGridConfig
   zoom: CanvasZoom
+  highlightedNodeId?: string | null | undefined
 }>()
 
 const emit = defineEmits<CanvasEmit>()
@@ -45,6 +47,8 @@ const {
   stageStyle,
   wrapStyle,
   items,
+  selectedOverlays,
+  hoverPreview,
   guides,
   readout,
   marqueeBox,
@@ -54,8 +58,13 @@ const {
   onWheel,
   onViewportDown,
   onBackgroundDown,
+  onStageMove,
+  onStageLeave,
   onNodeGrab,
+  onOverlayDrag,
   onNodeResize,
+  onCycleOverlap,
+  onToggleLock,
   onMenu,
   centerOn,
 } = useCanvasWiring(props, emit)
@@ -110,6 +119,8 @@ defineExpose({ centerOn, fitScale, stageRef })
         class="dt-canvas__stage dt-dashboard-stage text-text-primary"
         :class="{ 'dt-canvas__stage--selected': isCanvasSelected }"
         :style="stageStyle"
+        @pointermove="onStageMove"
+        @pointerleave="onStageLeave"
         @dragover="palette.onDragOver"
         @dragleave="palette.onDragLeave"
         @drop="palette.onDrop"
@@ -133,12 +144,22 @@ defineExpose({ centerOn, fitScale, stageRef })
           :get-manifest="getManifest"
           :card-chrome="cardChrome"
           :is-selected="item.isSelected"
-          :has-handles="selectedIds.length === 1"
+          :is-locked="item.isLocked"
           :pinned-edge="item.pinnedEdge"
           :z-index="item.zIndex"
           @grab="onNodeGrab(item.placement, $event)"
-          @resize="(dir, event) => onNodeResize(item.placement, dir, event)"
           @menu="onMenu($event, item.placement)"
+        />
+        <CanvasSelectionOverlay
+          :overlays="selectedOverlays"
+          :hover-preview="hoverPreview"
+          :get-manifest="getManifest"
+          :has-handles="selectedIds.length === 1"
+          :scale="effScale"
+          @drag="onOverlayDrag"
+          @resize="onNodeResize"
+          @cycle-overlap="onCycleOverlap"
+          @toggle-lock="onToggleLock"
         />
         <CanvasGuides
           :guides="guides"

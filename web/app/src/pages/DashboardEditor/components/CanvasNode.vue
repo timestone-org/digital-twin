@@ -1,112 +1,43 @@
 <script setup lang="ts">
 /**
- * @fileoverview 画布上的一格：只读预览 + 选中框 + 拖拽面 + 8 向缩放手柄。
+ * @fileoverview 画布上的一格：只读预览 + 节点拖拽面。
+ * 选中描边与 8 向缩放手柄由独立的顶层 `CanvasSelectionOverlay` 渲染，避免抬升本体层级；
  * 指针的算术全在上层，本组件只把原始事件转上去。
  * ⚠ 预览整块 `pointer-events: none`：不关的话模块自己的按钮会吃掉 pointerdown，
  * 表现是「有些模块拖不动」，而拖不动的是哪几个取决于它们内部长什么样。
  */
 import type { CardChrome, DashboardNodePayload } from '@dt/contracts'
 import { ModuleRenderer, type GetModuleManifest } from '@dt/runtime'
+import { DtIcon } from '@dt/ui'
 import { computed, type CSSProperties } from 'vue'
 
-import type { ResizeDir } from '@/features/dashboard/canvasSnap'
 import type { EditorFrame } from '@/features/dashboard/editorLayout'
 import type { PinnedEdge } from '@/features/dashboard/moduleLibrary'
 
-const props = defineProps<{
-  frame: EditorFrame
-  node: DashboardNodePayload
-  getManifest: GetModuleManifest
-  /**
-   * 大屏级卡片外观缺省。
-   * ⚠ 不传的话设计态与运行态两套观感：右栏改边框 / 标题条只有预览页看得见，
-   * 画布上纹丝不动，用户读到的是「配了没生效」。
-   */
-  cardChrome: CardChrome
-  isSelected: boolean
-  /** 单选时才给手柄：多选状态下拖手柄改谁的尺寸没有定义。 */
-  hasHandles: boolean
-  /**
-   * 被**钉住**的那条边；不钉位为 null。手柄给的是它的对边——
-   * 页头钉顶只出下沿手柄、页脚钉底只出上沿手柄。
-   */
-  pinnedEdge: PinnedEdge
-  zIndex: number
-}>()
+const props = withDefaults(
+  defineProps<{
+    frame: EditorFrame
+    node: DashboardNodePayload
+    getManifest: GetModuleManifest
+    /**
+     * 大屏级卡片外观缺省。
+     * ⚠ 不传的话设计态与运行态两套观感：右栏改边框 / 标题条只有预览页看得见，
+     * 画布上纹丝不动，用户读到的是「配了没生效」。
+     */
+    cardChrome: CardChrome
+    isSelected: boolean
+    isLocked?: boolean
+    /** 被钉住的那条边；不钉位为 null。 */
+    pinnedEdge: PinnedEdge
+    zIndex: number
+  }>(),
+  { isLocked: false },
+)
 
 const emit = defineEmits<{
   grab: [event: PointerEvent]
-  resize: [dir: ResizeDir, event: PointerEvent]
   menu: [event: MouseEvent]
 }>()
-
-interface Handle {
-  id: string
-  dir: ResizeDir
-  place: string
-  cursor: string
-}
-
-const HANDLES: readonly Handle[] = [
-  {
-    id: 'nw',
-    dir: { x: -1, y: -1 },
-    place: 'left-0 top-0',
-    cursor: 'nwse-resize',
-  },
-  {
-    id: 'n',
-    dir: { x: 0, y: -1 },
-    place: 'left-1/2 top-0',
-    cursor: 'ns-resize',
-  },
-  {
-    id: 'ne',
-    dir: { x: 1, y: -1 },
-    place: 'left-full top-0',
-    cursor: 'nesw-resize',
-  },
-  {
-    id: 'e',
-    dir: { x: 1, y: 0 },
-    place: 'left-full top-1/2',
-    cursor: 'ew-resize',
-  },
-  {
-    id: 'se',
-    dir: { x: 1, y: 1 },
-    place: 'left-full top-full',
-    cursor: 'nwse-resize',
-  },
-  {
-    id: 's',
-    dir: { x: 0, y: 1 },
-    place: 'left-1/2 top-full',
-    cursor: 'ns-resize',
-  },
-  {
-    id: 'sw',
-    dir: { x: -1, y: 1 },
-    place: 'left-0 top-full',
-    cursor: 'nesw-resize',
-  },
-  {
-    id: 'w',
-    dir: { x: -1, y: 0 },
-    place: 'left-0 top-1/2',
-    cursor: 'ew-resize',
-  },
-]
-
-/** 钉位时只留一个手柄：钉住上沿 → 只能拖下沿（y=1），钉住下沿 → 只能拖上沿。 */
-const handles = computed<readonly Handle[]>(() => {
-  if (!props.isSelected || !props.hasHandles) return []
-  if (props.pinnedEdge === null) return HANDLES
-  const wanted = props.pinnedEdge === 'top' ? 1 : -1
-  return HANDLES.filter(
-    (handle) => handle.dir.x === 0 && handle.dir.y === wanted,
-  )
-})
 
 const boxStyle = computed<CSSProperties>(() => ({
   left: `${props.frame.left}px`,
@@ -143,6 +74,7 @@ const config = computed<Record<string, unknown>>(() => {
     :class="{
       'dt-node--selected': isSelected,
       'dt-node--pinned': pinnedEdge !== null,
+      'dt-node--locked': isLocked,
     }"
     :style="boxStyle"
   >
@@ -156,19 +88,19 @@ const config = computed<Record<string, unknown>>(() => {
       :get-manifest="getManifest"
     />
     <div
+      v-if="!isLocked"
       class="dt-node__surface absolute inset-0"
       @pointerdown="emit('grab', $event)"
       @contextmenu.prevent.stop="emit('menu', $event)"
     ></div>
     <span
-      v-for="handle in handles"
-      :key="handle.id"
-      class="dt-node__handle absolute"
-      :class="handle.place"
-      :data-test="`handle-${handle.id}`"
-      :style="{ cursor: handle.cursor }"
-      @pointerdown.stop="emit('resize', handle.dir, $event)"
-    ></span>
+      v-else
+      class="dt-node__lock-badge"
+      aria-label="已锁定"
+      data-test="node-lock-badge"
+    >
+      <DtIcon name="lock" :size="11" />
+    </span>
   </div>
 </template>
 
@@ -177,12 +109,8 @@ const config = computed<Record<string, unknown>>(() => {
   outline: 1px dashed transparent;
 }
 
-.dt-node:hover {
-  outline-color: var(--border-hover);
-}
-
-.dt-node--selected {
-  outline: 2px solid var(--accent-primary);
+.dt-node--locked {
+  pointer-events: none;
 }
 
 // ⚠ 见文件头：模块自己的交互会吃掉 pointerdown，整块关掉指针事件
@@ -199,14 +127,19 @@ const config = computed<Record<string, unknown>>(() => {
   cursor: default;
 }
 
-.dt-node__handle {
-  z-index: 2;
-  width: 10px;
-  height: 10px;
-  margin-left: -5px;
-  margin-top: -5px;
-  border: 1px solid var(--accent-primary);
-  border-radius: 2px;
-  background: var(--surface-base);
+.dt-node__lock-badge {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border: 1px solid var(--state-warning);
+  border-radius: var(--radius-sm);
+  background: var(--surface-overlay);
+  color: var(--state-warning-on-surface);
+  pointer-events: none;
 }
 </style>

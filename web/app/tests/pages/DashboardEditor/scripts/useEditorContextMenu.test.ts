@@ -72,6 +72,7 @@ function setup(nodes: DashboardNodePayload[] = [node('a'), node('b')]) {
   const zoom = ref<CanvasZoom>(1)
   const openSubEditor = vi.fn()
   const toggleLock = vi.fn()
+  const selectOverlap = vi.fn()
   const menu = useEditorContextMenu({
     editor,
     actions,
@@ -81,6 +82,7 @@ function setup(nodes: DashboardNodePayload[] = [node('a'), node('b')]) {
     centerOn,
     removeSelected,
     toggleLock,
+    selectOverlap,
     zoom,
   })
   return {
@@ -92,6 +94,7 @@ function setup(nodes: DashboardNodePayload[] = [node('a'), node('b')]) {
     zoom,
     openSubEditor,
     toggleLock,
+    selectOverlap,
   }
 }
 
@@ -309,8 +312,8 @@ describe('自定义卡片', () => {
   })
 })
 
-describe('锁定切换', () => {
-  it('执行 toggle-lock 调锁定出口并收起菜单', () => {
+describe('锁定与重叠图层选择', () => {
+  it('执行 toggle-lock 调锁定出口，pickOverlap 选层后立即收起菜单', () => {
     const ctx = openOn(
       setup([node('a', { configJson: { __locked: true } })]),
       'a',
@@ -322,6 +325,21 @@ describe('锁定切换', () => {
 
     ctx.menu.run('toggle-lock')
     expect(ctx.toggleLock).toHaveBeenCalledWith('a')
+    expect(ctx.menu.state.value).toBeNull()
+
+    ctx.menu.open(
+      {
+        x: 10,
+        y: 20,
+        overlapping: [
+          { nodeId: 'a', label: '底层', isSelected: false, isLocked: true },
+        ],
+      },
+      null,
+    )
+    expect(ctx.menu.state.value?.overlapping).toHaveLength(1)
+    ctx.menu.pickOverlap('a')
+    expect(ctx.selectOverlap).toHaveBeenCalledWith('a')
     expect(ctx.menu.state.value).toBeNull()
   })
 })

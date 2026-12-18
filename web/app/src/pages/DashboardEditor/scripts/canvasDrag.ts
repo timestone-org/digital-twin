@@ -75,6 +75,8 @@ export interface DragSession {
   grid: EditorGridConfig
   /** 起手时锚点已在多选集里：原地单击要收敛成单选。 */
   wasMulti: boolean
+  /** 单选重叠处原地再单击未拖动时要穿透到的下一层节点 id。 */
+  drillOnClickId?: string | null
   moved: boolean
 }
 
@@ -125,6 +127,8 @@ export interface CanvasDragOptions {
   ) => void
   /** 多选集里原地单击：收敛成单选它。 */
   onCollapse: (nodeId: string) => void
+  /** 重叠处原地再单击且未拖动：穿透选中下一层。 */
+  onDrill?: (nodeId: string) => void
 }
 
 /** 拖动几何浮标的数据：移动示 x,y、缩放示 w×h；left/top 是锚点矩形的画布绝对位置。 */
@@ -565,6 +569,13 @@ function onDragFinish(
   // 原地单击：什么都没动，别记一笔撤销
   if (current.kind === 'move' && !current.moved) {
     if (current.wasMulti) runtime.options.onCollapse(current.anchor.nodeId)
+    else if (
+      !isCancelled &&
+      current.drillOnClickId !== undefined &&
+      current.drillOnClickId !== null
+    ) {
+      runtime.options.onDrill?.(current.drillOnClickId)
+    }
     stopDrag(runtime)
     return
   }
