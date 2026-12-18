@@ -53,15 +53,21 @@ async def _stored(
     return new, True
 
 
+def _needs_requeue(document: KnowledgeDocument, grace: timedelta) -> bool:
+    """判断已有文档是否失败或待摄取超时，需要重新入队。
+
+    Args: document, grace。
+    """
+    is_stalled = (
+        document.status == "pending" and document.updated_at <= utcnow() - grace
+    )
+    return document.status == "failed" or is_stalled
+
+
 async def _resume_pending(
     session: AsyncSession, document: KnowledgeDocument, grace: timedelta
 ) -> Registration:
-    if document.source_revision_state is None:
-        return Registration(False, None)
-    stalled = (
-        document.status == "pending" and document.updated_at <= utcnow() - grace
-    )
-    if document.status != "failed" and not stalled:
+    if not _needs_requeue(document, grace):
         return Registration(False, None)
     if not await records.lock_documents(session, {document.id}):
         raise SourceSyncConflict("来源原文正在修改，请重新同步")
@@ -97,7 +103,9 @@ async def observe(
         and document.source_id == write.source_id
     ):
         document.source_revision_state = "current"
-    should_reindex = await _select_version(session, record, document)
+    should_queue = await _select_version(
+        session, record, document, grace, is_new=is_new
+    )
     await session.flush()
     if (
         record.pending_document_id is not None
@@ -108,7 +116,7 @@ async def observe(
     await records.refresh_visibility(session, touched)
     return Registration(
         is_new or existing is not None,
-        document if is_new or should_reindex else None,
+        document if is_new or should_queue else None,
     )
 
 
@@ -116,24 +124,30 @@ async def _select_version(
     session: AsyncSession,
     record: KnowledgeSourceRecord,
     document: KnowledgeDocument,
+    grace: timedelta,
+    *,
+    is_new: bool,
 ) -> bool:
-    """选择当前或候选版本，必要时重新为已有块编索引。
+    """选择当前或候选版本，必要时重新为已有块编索引或重排失败/停滞版本。
 
-    Args: session, record, document。"""
+    Args: session, record, document, grace, is_new。"""
     should_reindex = (
         document.status == "ready"
         and document.source_revision_state in ("historical", "pending")
         and not await records.has_current_vectors(session, document)
     )
-    if should_reindex:
+    should_requeue = not is_new and _needs_requeue(document, grace)
+    if should_reindex or should_requeue:
         document.status = "pending"
         document.ingest_generation = uuid7()
         document.failure_reason = ""
         document.ready_at = None
+        document.updated_at = utcnow()
+    if should_reindex:
         record.pending_document_id = document.id
     elif record.current_document_id in (None, document.id):
         record.current_document_id = document.id
         record.pending_document_id = None
     else:
         record.pending_document_id = document.id
-    return should_reindex
+    return should_reindex or should_requeue

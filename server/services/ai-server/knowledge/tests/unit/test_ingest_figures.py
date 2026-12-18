@@ -8,7 +8,7 @@
 import uuid
 from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -84,17 +84,30 @@ def written(monkeypatch: pytest.MonkeyPatch) -> list[Sequence[FigureWrite]]:
     return seen
 
 
-async def test_a_document_without_figures_never_touches_the_store(
+async def test_a_document_without_figures_clears_rows_without_touching_store(
     written: list[Sequence[FigureWrite]],
 ) -> None:
-    """⚠ 没图就直接回空：走下去会白开一个事务，而摄取的每一份文档都走这一段。"""
+    """⚠ 没图时不触碰对象存储，但仍调 replace_figures 清空旧解析遗留的图行。"""
     store = _Store()
     made = await ingest_figures.store_figures(
         _sessions(), store, (BASE, DOCUMENT), _parsed()
     )
     assert made == {}
     assert store.objects == {}
-    assert written == []
+    assert written == [[]]
+
+
+async def test_persist_figures_clears_stale_rows_when_empty(
+    written: list[Sequence[FigureWrite]],
+) -> None:
+    """⚠ 0 图重解进发布事务时仍须清空旧图行，避免残留孤儿图记录。"""
+    made = await ingest_figures.persist_figures(
+        cast("Any", None),
+        (BASE, DOCUMENT),
+        ingest_figures.PreparedFigures([], {}),
+    )
+    assert made == {}
+    assert written == [[]]
 
 
 @pytest.mark.usefixtures("written")
@@ -251,3 +264,23 @@ def test_a_ref_with_no_bytes_behind_it_is_skipped() -> None:
 def test_a_chunk_without_figures_makes_no_links() -> None:
     made = ingest_figures.links_of([_chunk()], [uuid.uuid4()], {})
     assert made == []
+
+
+def test_links_deduplicate_same_figure_id_within_a_single_chunk() -> None:
+    """⚠ 同块内不同 ref 去重后指向同一 figure_id 时只写一条联结。"""
+    first_chunk, second_chunk = uuid.uuid4(), uuid.uuid4()
+    same_figure, other_figure = uuid.uuid4(), uuid.uuid4()
+    made = ingest_figures.links_of(
+        [_chunk("docx-1", "docx-2", "docx-3"), _chunk("docx-2")],
+        [first_chunk, second_chunk],
+        {
+            "docx-1": same_figure,
+            "docx-2": same_figure,
+            "docx-3": other_figure,
+        },
+    )
+    assert made == [
+        (first_chunk, same_figure, 0),
+        (first_chunk, other_figure, 1),
+        (second_chunk, same_figure, 0),
+    ]
