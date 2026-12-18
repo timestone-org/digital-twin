@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 import httpx
+import httpx2
 import pytest
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
@@ -127,13 +128,42 @@ async def test_a_downstream_outage_opens_the_breaker() -> None:
 
 
 @pytest.mark.parametrize(
-    "error", [TimeoutError("private upstream"), httpx.ReadTimeout("private")]
+    "error",
+    [
+        TimeoutError("private upstream"),
+        httpx.ReadTimeout("private"),
+        httpx2.ReadTimeout("private httpx2 timeout"),
+    ],
 )
 async def test_stream_timeout_reports_a_safe_model_error(
     error: Exception,
 ) -> None:
     guarded, breaker = _guarded(StreamingChat(error=error))
     with pytest.raises(ModelUnavailable, match="超时") as captured:
+        await guarded.respond(
+            choice=ModelChoice(),
+            messages=[HumanMessage(content="测试")],
+            tools=(),
+            on_delta=lambda *_: None,
+        )
+    assert captured.value.code == 52202
+    assert "private" not in str(captured.value)
+    assert breaker.state == "open"
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        httpx.ReadError("private httpx read"),
+        httpx2.RemoteProtocolError("private peer reset"),
+        httpx2.ReadError("private socket reset"),
+    ],
+)
+async def test_stream_transport_error_opens_breaker_with_safe_message(
+    error: Exception,
+) -> None:
+    guarded, breaker = _guarded(StreamingChat(error=error))
+    with pytest.raises(ModelUnavailable, match="中断") as captured:
         await guarded.respond(
             choice=ModelChoice(),
             messages=[HumanMessage(content="测试")],
@@ -362,4 +392,51 @@ async def test_cancelling_a_call_that_is_not_the_probe_keeps_it() -> None:
     with pytest.raises(asyncio.CancelledError):
         await early
 
+    assert breaker.allow() is False
+
+
+async def test_empty_stream_probe_reopens_half_open_breaker() -> None:
+    """流式空响应属于上游故障，必须记录失败并重新打开半开断路器。"""
+    guarded, breaker = _half_open(_source_of(StreamingChat(parts=[])))
+
+    with pytest.raises(ModelUnavailable):
+        await guarded.respond(
+            choice=ModelChoice(),
+            messages=[],
+            tools=(),
+            on_delta=lambda *_: None,
+        )
+
+    assert breaker.state == "open"
+    assert breaker.allow() is False
+
+
+async def test_stream_model_unavailable_reopens_half_open_breaker() -> None:
+    """流式解码抛出 ModelUnavailable 时必须计入失败并重新打开断路器。"""
+    guarded, breaker = _half_open(
+        _source_of(StreamingChat(error=ModelUnavailable("响应不完整")))
+    )
+
+    with pytest.raises(ModelUnavailable, match="响应不完整"):
+        await guarded.respond(
+            choice=ModelChoice(),
+            messages=[],
+            tools=(),
+            on_delta=lambda *_: None,
+        )
+
+    assert breaker.state == "open"
+    assert breaker.allow() is False
+
+
+async def test_non_ai_reply_reopens_breaker_instead_of_closing_it() -> None:
+    """非助手消息回包必须在记成功前被拒并重新打开断路器。"""
+    guarded, breaker = _half_open(
+        _source_of(ScriptedChat(reply=HumanMessage(content="错位回包")))
+    )
+
+    with pytest.raises(ModelUnavailable, match="助手消息"):
+        await guarded.respond(choice=ModelChoice(), messages=[], tools=())
+
+    assert breaker.state == "open"
     assert breaker.allow() is False

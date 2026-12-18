@@ -15,7 +15,7 @@ from openai import AsyncOpenAI
 
 from lib.resilience import CircuitBreaker
 from llmcore import ModelChoice
-from llmcore.codex import StoredTokenProvider, build_codex_model
+from llmcore.codex import CodexRewire, StoredTokenProvider, build_codex_model
 from llmcore.guard import GuardedModel
 from llmcore.tools.shapes import ToolSpec, object_schema, string_schema
 from llmcore.turn import TurnDeps, run_turn
@@ -247,3 +247,117 @@ async def test_terminal_binding_batch_waits_for_receipts_before_finishing(
         assert not final.is_waiting
         assert final.reply == "字段绑定已补全并核对。"
         _assert_receipts(requests[1], count)
+
+
+def _exclusive_batch() -> list[dict[str, object]]:
+    return [
+        _completed(
+            [
+                {
+                    "type": "function_call",
+                    "id": "fc-skill",
+                    "call_id": "call-skill",
+                    "name": "skills__load",
+                    "arguments": '{"name":"s1"}',
+                    "status": "completed",
+                },
+                {
+                    "type": "function_call",
+                    "id": "fc-search",
+                    "call_id": "call-search",
+                    "name": "points__search",
+                    "arguments": '{"q":"temp"}',
+                    "status": "completed",
+                },
+            ]
+        )
+    ]
+
+
+def _exclusive_specs() -> tuple[ToolSpec, ToolSpec]:
+    return (
+        ToolSpec(
+            name="skills.load",
+            description="加载技能",
+            parameters=object_schema({"name": string_schema("名")}, ["name"]),
+            runs_on="server",
+            is_exclusive=True,
+        ),
+        ToolSpec(
+            name="points.search",
+            description="查点位",
+            parameters=object_schema({"q": string_schema("词")}, ["q"]),
+            runs_on="server",
+        ),
+    )
+
+
+async def test_exclusive_tool_drops_orphan_call_from_codex_input() -> None:
+    """独占工具同批返回时，下一跳 payload 不得夹带被丢弃的 function_call。"""
+    requests: list[dict[str, object]] = []
+    executed: list[str] = []
+
+    def handle(request: httpx2.Request) -> httpx2.Response:
+        assert request.url.path == "/responses"
+        requests.append(cast("dict[str, object]", json.loads(request.content)))
+        events = _exclusive_batch() if len(requests) == 1 else _answer()
+        return httpx2.Response(
+            200,
+            headers={"content-type": "text/event-stream"},
+            content=_sse(events),
+        )
+
+    async def run_tool(name: str, arguments: dict[str, Any]) -> object:
+        executed.append(name)
+        return {"loaded": arguments.get("name", "")}
+
+    async with (
+        httpx2.AsyncClient(
+            transport=httpx2.MockTransport(handle), timeout=1.0
+        ) as http,
+        AsyncOpenAI(
+            api_key="mock-access-token",
+            base_url="https://codex.invalid",
+            http_client=http,
+            max_retries=0,
+        ) as client,
+    ):
+        model = _model(client)
+
+        async def source(_choice: ModelChoice) -> BaseChatModel:
+            return model
+
+        guarded = GuardedModel(
+            source=source,
+            is_streaming=True,
+            breaker=CircuitBreaker(
+                name="mock", failure_threshold=1, reset_after_s=60
+            ),
+            rewire=CodexRewire(is_codex=lambda _choice: True),
+        )
+        deps = TurnDeps(
+            model=guarded, specs=_exclusive_specs(), run_tool=run_tool
+        )
+        outcome = await run_turn(
+            deps,
+            [
+                SystemMessage(content="按需加载技能并查询。"),
+                HumanMessage(content="查温度"),
+            ],
+        )
+
+    assert not outcome.is_waiting
+    assert executed == ["skills.load"]
+    assert len(requests) == 2
+    second_input = cast("list[dict[str, object]]", requests[1]["input"])
+    fc_items = [
+        item for item in second_input if item.get("type") == "function_call"
+    ]
+    out_items = [
+        item
+        for item in second_input
+        if item.get("type") == "function_call_output"
+    ]
+    assert [item["call_id"] for item in fc_items] == ["call-skill"]
+    assert [item["name"] for item in fc_items] == ["skills__load"]
+    assert [item["call_id"] for item in out_items] == ["call-skill"]
