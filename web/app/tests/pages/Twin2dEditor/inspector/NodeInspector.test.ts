@@ -159,6 +159,17 @@ describe('身份与样式', () => {
     ])
   })
 
+  it('点样式旁的编辑样式键把当前 styleId 抛给工作台，样式悬空时禁用', async () => {
+    const valid = mountInspector(N1)
+    await valid.get('[data-test="node-edit-style"]').trigger('click')
+    expect(valid.emitted('editStyle')).toEqual([['circuit-resistor']])
+
+    const dangling = mountInspector(nodeOf('n2'))
+    expect(
+      dangling.get('[data-test="node-edit-style"]').attributes('disabled'),
+    ).toBeDefined()
+  })
+
   it('没登记的分栏名原样当组标题', () => {
     const config = normalizeTwin2dConfig({
       version: 1,

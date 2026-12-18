@@ -134,6 +134,15 @@ describe('缩略图是真画出来的', () => {
     expect(box.element.children.length).toBeGreaterThan(0)
   })
 
+  it('点卡片上的快速编辑键抛 editStyle 且不触发新增节点', async () => {
+    const wrapper = mountPalette()
+
+    await wrapper.get('[data-test="palette-edit-water-tank"]').trigger('click')
+
+    expect(wrapper.emitted('editStyle')).toEqual([['water-tank']])
+    expect(wrapper.emitted('add')).toBeUndefined()
+  })
+
   it('大样式按框等比缩小', () => {
     const wrapper = mountPalette()
 

@@ -46,7 +46,6 @@ vi.mock('@dt/ui', async () => {
 })
 
 import StyleLibraryDrawer from '@/pages/Twin2dEditor/components/StyleLibraryDrawer.vue'
-import Twin2dStyleWizard from '@/pages/Twin2dEditor/components/Twin2dStyleWizard.vue'
 import {
   importTwin2dStyles,
   readTwin2dStylePackage,
@@ -108,19 +107,10 @@ const BARE: Twin2dConfig = normalizeTwin2dConfig({})
  * @param config 整份配置
  */
 function mountDrawer(config: Twin2dConfig = CONFIG) {
-  const wrapper = mount(StyleLibraryDrawer, {
-    props: {
-      open: true,
-      config,
-      wizardId: '',
-      'onUpdate:wizardId': (id: string) =>
-        void wrapper.setProps({
-          wizardId: id,
-        }),
-    },
+  return mount(StyleLibraryDrawer, {
+    props: { open: true, config },
     global: { stubs: { Teleport: true } },
   })
-  return wrapper
 }
 
 type Wrapper = ReturnType<typeof mountDrawer>
@@ -497,103 +487,94 @@ describe('关闭', () => {
   })
 })
 
-/**
- * 编辑面正开在哪一份样式上；没开着给空串。
- * @param wrapper 挂好的抽屉
- */
-function wizardOn(wrapper: Wrapper): string {
-  const wizard = wrapper.getComponent(Twin2dStyleWizard)
-  return wizard.props('open') === true ? String(wizard.props('styleId')) : ''
+/** 抽屉最近一次请求打开全宽样式工作台的 id；没请求过给空串。 */
+function studioOpenedOn(wrapper: Wrapper): string {
+  return (
+    (wrapper.emitted('openStudio')?.at(-1)?.[0] as string | undefined) ?? ''
+  )
 }
 
-describe('带预览的编辑面', () => {
-  it('一开始没开着', () => {
-    expect(wizardOn(mountDrawer())).toBe('')
+describe('真实缩略图与分类筛选', () => {
+  it('节点样式行渲染真实缩略图预览', () => {
+    const wrapper = mountDrawer()
+
+    const thumb = wrapper.find('[data-test="style-lib-thumb-mine"]')
+    expect(thumb.exists()).toBe(true)
+    expect(thumb.find('.t2-node').exists()).toBe(true)
   })
 
-  it('新建节点样式之后直接开在新出炉的那一份上', async () => {
+  it('切换筛选标签可只看节点样式、连线样式或已自定义样式', async () => {
+    const wrapper = mountDrawer()
+    const filterButtons = wrapper
+      .get('[data-test="style-lib-filter"]')
+      .findAll('button')
+
+    await filterButtons
+      .find((btn) => btn.text().includes('连线样式'))
+      ?.trigger('click')
+    expect(
+      wrapper.findAll('[data-test^="style-lib-row-styles:"]'),
+    ).toHaveLength(0)
+    expect(
+      wrapper.find('[data-test="style-lib-row-edgeStyles:wire"]').exists(),
+    ).toBe(true)
+
+    await filterButtons
+      .find((btn) => btn.text().includes('已自定义'))
+      ?.trigger('click')
+    const customRows = wrapper.findAll('[data-test="style-lib-rows"] > li')
+    expect(customRows).toHaveLength(3)
+  })
+})
+
+describe('进入可视化节点样式工作台', () => {
+  it('一开始不请求打开工作台', () => {
+    expect(studioOpenedOn(mountDrawer())).toBe('')
+  })
+
+  it('新建节点样式之后直接请求打开新出炉那一份的工作台并收起抽屉', async () => {
     const wrapper = mountDrawer()
 
     await click(wrapper, 'style-lib-add-node')
 
     const added = lastChange(wrapper).styles.at(-1)?.id ?? ''
     expect(added).not.toBe('')
-    expect(wizardOn(wrapper)).toBe(added)
+    expect(studioOpenedOn(wrapper)).toBe(added)
+    expect(wrapper.emitted('update:open')?.at(-1)).toEqual([false])
   })
 
-  it('新建连线样式不开编辑面——那张预览画的是一个节点', async () => {
+  it('新建连线样式不进节点样式工作台——工作台画的是节点', async () => {
     const wrapper = mountDrawer()
 
     await click(wrapper, 'style-lib-add-edge')
 
-    expect(wizardOn(wrapper)).toBe('')
+    expect(studioOpenedOn(wrapper)).toBe('')
     expect(wrapper.emitted('focus')?.at(-1)?.[0]).toBe('edgeStyles')
   })
 
-  it('复制一份内置样式之后开在副本上', async () => {
+  it('复制一份内置样式之后直接请求打开副本工作台', async () => {
     const wrapper = mountDrawer()
 
     await click(wrapper, `style-lib-copy-styles:${BUILTIN.id}`)
 
-    expect(wizardOn(wrapper)).toBe(lastChange(wrapper).styles.at(-1)?.id)
+    expect(studioOpenedOn(wrapper)).toBe(lastChange(wrapper).styles.at(-1)?.id)
   })
 
-  it('每一行的那枚键开在那一行上，并把右栏也切过去', async () => {
+  it('每一行节点样式的编辑键打开工作台、切样式焦点并收起抽屉', async () => {
     const wrapper = mountDrawer()
 
     await click(wrapper, 'style-lib-edit-styles:mine')
 
-    expect(wizardOn(wrapper)).toBe('mine')
+    expect(studioOpenedOn(wrapper)).toBe('mine')
     expect(wrapper.emitted('focus')?.at(-1)).toEqual(['styles', 'mine'])
+    expect(wrapper.emitted('update:open')?.at(-1)).toEqual([false])
   })
 
-  it('连线那一行没有这枚键', () => {
+  it('连线那一行没有节点样式编辑键', () => {
     const wrapper = mountDrawer()
 
     expect(
       wrapper.find('[data-test="style-lib-edit-edgeStyles:wire"]').exists(),
     ).toBe(false)
-  })
-
-  it('抽屉一关就把编辑面一起带走，不留一张关不掉的浮层', async () => {
-    const wrapper = mountDrawer()
-    await click(wrapper, 'style-lib-edit-styles:mine')
-
-    const close = wrapper
-      .findAll('button')
-      .find((item) => item.text().includes('关闭'))
-    await close?.trigger('click')
-
-    expect(wizardOn(wrapper)).toBe('')
-    expect(wrapper.emitted('update:open')?.at(-1)).toEqual([false])
-  })
-
-  it('关掉之后那份 id 一起清了，下次不会开在上一份上', async () => {
-    const wrapper = mountDrawer()
-    await click(wrapper, 'style-lib-edit-styles:mine')
-
-    wrapper.getComponent(Twin2dStyleWizard).vm.$emit('update:open', false)
-    await nextTick()
-
-    expect(wizardOn(wrapper)).toBe('')
-  })
-
-  it('编辑面里的连续输入与断段原样上抛，撤销栈仍归页面持有', async () => {
-    const wrapper = mountDrawer()
-    await click(wrapper, 'style-lib-edit-styles:mine')
-    const wizard = wrapper.getComponent(Twin2dStyleWizard)
-
-    wizard.vm.$emit('merge', BARE, 'style:mine:name')
-    wizard.vm.$emit('endMerge')
-    wizard.vm.$emit('pickPrim', 'p1')
-    wizard.vm.$emit('copyPrim')
-    wizard.vm.$emit('pastePrim')
-    await nextTick()
-
-    expect(wrapper.emitted('merge')?.at(-1)).toEqual([BARE, 'style:mine:name'])
-    expect(wrapper.emitted('endMerge')).toHaveLength(1)
-    expect(wrapper.emitted('pickPrim')?.at(-1)).toEqual(['p1'])
-    expect(wrapper.emitted('copyPrim')).toHaveLength(1)
-    expect(wrapper.emitted('pastePrim')).toHaveLength(1)
   })
 })

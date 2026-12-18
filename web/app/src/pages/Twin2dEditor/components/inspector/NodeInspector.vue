@@ -67,6 +67,8 @@ const emit = defineEmits<{
   merge: [config: Twin2dConfig, key: string]
   /** 焦点离开输入框，这一段连续输入到此为止。 */
   endMerge: []
+  /** 进入全宽节点样式工作台编辑当前样式。 */
+  editStyle: [styleId: string]
 }>()
 
 /**
@@ -283,7 +285,23 @@ function onLayers(
       size="sm"
       data-test="node-style"
       @update:model-value="setStyle"
-    />
+    >
+      <template #actions>
+        <DtButton
+          size="xs"
+          variant="outline"
+          intent="primary"
+          icon="pencil"
+          :disabled="nodeStyle === null"
+          aria-label="编辑当前样式"
+          title="在样式工作台中可视化编辑当前节点样式"
+          data-test="node-edit-style"
+          @click="emit('editStyle', node.styleId)"
+        >
+          编辑样式
+        </DtButton>
+      </template>
+    </DtSelect>
 
     <DtInput
       :model-value="node.label"

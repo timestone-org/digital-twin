@@ -90,7 +90,7 @@ import AiDock from '@/components/ai/AiDock.vue'
 import PointPickerDialog from '@/components/binding/PointPickerDialog.vue'
 import { activeSurface } from '@/features/ai/surfaces'
 import EditorStage from '@/pages/Twin2dEditor/components/EditorStage.vue'
-import Twin2dStyleWizard from '@/pages/Twin2dEditor/components/Twin2dStyleWizard.vue'
+import Twin2dStyleStudio from '@/pages/Twin2dEditor/components/Twin2dStyleStudio.vue'
 import Twin2dBindingPane from '@/pages/Twin2dEditor/components/Twin2dBindingPane.vue'
 import Twin2dInspector from '@/pages/Twin2dEditor/components/Twin2dInspector.vue'
 import Twin2dRuntimePreview from '@/pages/Twin2dEditor/components/Twin2dRuntimePreview.vue'
@@ -858,12 +858,28 @@ describe('编辑面开着时画布手势整体让位', () => {
     await openStyleWizard(wrapper)
     const before = xNow()
 
-    wrapper.getComponent(Twin2dStyleWizard).vm.$emit('update:open', false)
+    wrapper.getComponent(Twin2dStyleStudio).vm.$emit('close')
     await nextTick()
     pressArrow()
     await nextTick()
 
     expect(xNow()).not.toBe(before)
+  })
+
+  it('页内全宽样式工作台可从调色板快速进入，且主画布卸载避免图标 sprite 重号', async () => {
+    const wrapper = mountPage()
+
+    await wrapper.findAll('[data-test^="palette-edit-"]')[0]?.trigger('click')
+    await nextTick()
+
+    expect(wrapper.find('[data-test="style-studio"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="canvas"]').exists()).toBe(false)
+
+    await wrapper.find('[data-test="style-studio-close"]').trigger('click')
+    await nextTick()
+
+    expect(wrapper.find('[data-test="style-studio"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="canvas"]').exists()).toBe(true)
   })
 })
 

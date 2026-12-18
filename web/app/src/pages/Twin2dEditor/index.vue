@@ -27,6 +27,7 @@ import Twin2dDiagnostics from './components/Twin2dDiagnostics.vue'
 import Twin2dOutlinePane from './components/Twin2dOutlinePane.vue'
 import Twin2dRightPane from './components/Twin2dRightPane.vue'
 import Twin2dRuntimePreview from './components/Twin2dRuntimePreview.vue'
+import Twin2dStyleStudio from './components/Twin2dStyleStudio.vue'
 import Twin2dToolbar from './components/Twin2dToolbar.vue'
 import { createTwin2dCommands } from './scripts/editorCommands'
 import { TWIN_2D_EDITOR_PANES, twin2dStagePanes } from './scripts/editorPanes'
@@ -201,6 +202,28 @@ function focusStyle(kind: Twin2dStyleKind, id: string): void {
 }
 
 /**
+ * 进入页内全宽节点样式工作台，并把样式焦点同步过去。
+ * @param id 节点样式 id
+ */
+function openStyleStudio(id: string): void {
+  if (id === '') {
+    closeStyleStudio()
+    return
+  }
+  styleEditId.value = id
+  selection.focusStyle('styles', id)
+  libraryOpen.value = false
+}
+
+/** 退出节点样式工作台，返回 2D 主画布与原节点选中态。 */
+function closeStyleStudio(): void {
+  styleEditId.value = ''
+  if (selection.styleFocus.value?.kind === 'styles') {
+    selection.clearStyleFocus()
+  }
+}
+
+/**
  * 诊断里点了一条：跳到出问题的那一个。
  * ⚠ 两条样式轴走 `styleFocus` 而不是画布选中：塞进画布那条轴的话，右栏画不出样式面，
  * 而画布上还会多出一个选不中的幽灵。
@@ -318,7 +341,26 @@ onBeforeUnmount(page.dispose)
           </DtButton>
         </div>
 
+        <Twin2dStyleStudio
+          v-if="styleEditId !== ''"
+          class="min-h-0 flex-1"
+          :config="config"
+          :style-id="styleEditId"
+          :selected-prim="selectedPrim"
+          @close="closeStyleStudio"
+          @change="commit"
+          @merge="commitMerged"
+          @end-merge="endMerge"
+          @pick-prim="selectedPrim = $event"
+          @copy-prim="commands.handlers.copy()"
+          @paste-prim="commands.handlers.paste()"
+          @undo="page.doc.value?.undo()"
+          @redo="page.doc.value?.redo()"
+          @save="save"
+        />
+
         <DtResizableLayout
+          v-else
           class="min-h-0 flex-1"
           storage-key="dt.twin2d-editor.layout"
           :stack-at="720"
@@ -330,6 +372,7 @@ onBeforeUnmount(page.dispose)
               :selection="selection"
               @change="commit"
               @add="addFromPalette"
+              @edit-style="openStyleStudio"
               @open-library="libraryOpen = true"
             />
           </template>
@@ -433,6 +476,7 @@ onBeforeUnmount(page.dispose)
                 @pick-prim="selectedPrim = $event"
                 @copy-prim="commands.handlers.copy()"
                 @paste-prim="commands.handlers.paste()"
+                @edit-style="openStyleStudio"
                 @write-binding="binding.write"
                 @drop-binding="binding.drop"
                 @add-binding="binding.bind"
@@ -445,17 +489,11 @@ onBeforeUnmount(page.dispose)
 
         <StyleLibraryDrawer
           v-model:open="libraryOpen"
-          v-model:wizard-id="styleEditId"
           :config="config"
-          :selected-prim="selectedPrim"
           :file-name="`${page.dashboard.value?.name ?? '2d'}-样式包`"
           @change="commit"
           @focus="focusStyle"
-          @merge="commitMerged"
-          @end-merge="endMerge"
-          @pick-prim="selectedPrim = $event"
-          @copy-prim="commands.handlers.copy()"
-          @paste-prim="commands.handlers.paste()"
+          @open-studio="openStyleStudio"
         />
 
         <PointPickerDialog

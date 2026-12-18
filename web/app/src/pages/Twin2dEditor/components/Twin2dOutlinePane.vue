@@ -25,6 +25,8 @@ const emit = defineEmits<{
   change: [next: Twin2dConfig]
   /** 调色板上点了一份样式。 */
   add: [styleId: string]
+  /** 调色板卡片点编辑键进入样式工作台。 */
+  editStyle: [styleId: string]
   /** 打开样式库。 */
   openLibrary: []
 }>()
@@ -68,7 +70,11 @@ const summary = computed(() => {
       class="max-h-[min(45dvh,420px)] shrink-0 overflow-y-auto overscroll-contain border-t border-border-subtle pt-2"
       data-test="palette-scroll"
     >
-      <NodePalette :styles="config.styles" @add="emit('add', $event)" />
+      <NodePalette
+        :styles="config.styles"
+        @add="emit('add', $event)"
+        @edit-style="emit('editStyle', $event)"
+      />
     </div>
   </aside>
 </template>

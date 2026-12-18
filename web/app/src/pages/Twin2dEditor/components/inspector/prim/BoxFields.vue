@@ -27,7 +27,7 @@ import type {
   Twin2dPad,
   Twin2dPrimBase,
 } from '@dt/twin2d'
-import { DtCheckbox, DtNumberInput, DtSelect } from '@dt/ui'
+import { DtCheckbox, DtDisclosure, DtNumberInput, DtSelect } from '@dt/ui'
 import { computed } from 'vue'
 
 import { enumOptions } from '../../../scripts/inspectorFields'
@@ -149,7 +149,26 @@ function writePad(seat: number, value: number): void {
 
 <template>
   <div class="flex flex-col gap-3" @focusout="emit('blur')">
-    <PrimBaseFields :model-value="modelValue" @update:model-value="writeBase" />
+    <section class="flex flex-col gap-1.5">
+      <h4 class="text-xs font-medium text-text-secondary">填充</h4>
+      <FillList
+        :model-value="modelValue.fills"
+        hint="未设置填充层时，背景透明。"
+        data-test="box-fills"
+        @update:model-value="write({ fills: $event })"
+      />
+    </section>
+
+    <section class="flex flex-col gap-1.5">
+      <BorderField
+        :model-value="modelValue.border"
+        @update:model-value="write({ border: $event })"
+      />
+      <RadiusField
+        :model-value="modelValue.radius"
+        @update:model-value="write({ radius: $event })"
+      />
+    </section>
 
     <section class="flex flex-col gap-1.5">
       <h4 class="text-xs font-medium text-text-secondary">排布</h4>
@@ -211,64 +230,51 @@ function writePad(seat: number, value: number): void {
       </div>
     </section>
 
-    <section class="flex flex-col gap-1.5">
-      <h4 class="text-xs font-medium text-text-secondary">填充</h4>
-      <FillList
-        :model-value="modelValue.fills"
-        hint="未设置填充层时，背景透明。"
-        data-test="box-fills"
-        @update:model-value="write({ fills: $event })"
-      />
-    </section>
+    <PrimBaseFields :model-value="modelValue" @update:model-value="writeBase" />
 
-    <section class="flex flex-col gap-1.5">
-      <BorderField
-        :model-value="modelValue.border"
-        @update:model-value="write({ border: $event })"
-      />
-      <RadiusField
-        :model-value="modelValue.radius"
-        @update:model-value="write({ radius: $event })"
-      />
-    </section>
+    <DtDisclosure
+      title="阴影与容器高级选项"
+      :default-open="false"
+      data-test="box-advanced"
+    >
+      <section class="flex flex-col gap-1.5">
+        <h4 class="text-xs font-medium text-text-secondary">阴影</h4>
+        <ShadowList
+          :model-value="modelValue.shadows"
+          hint="未设置阴影层时，不显示阴影。"
+          data-test="box-shadows"
+          @update:model-value="write({ shadows: $event })"
+        />
+      </section>
 
-    <section class="flex flex-col gap-1.5">
-      <h4 class="text-xs font-medium text-text-secondary">阴影</h4>
-      <ShadowList
-        :model-value="modelValue.shadows"
-        hint="未设置阴影层时，不显示阴影。"
-        data-test="box-shadows"
-        @update:model-value="write({ shadows: $event })"
-      />
-    </section>
-
-    <section class="flex flex-col gap-1.5">
-      <h4 class="text-xs font-medium text-text-secondary">其它</h4>
-      <DtNumberInput
-        :model-value="modelValue.backdropBlur"
-        :range="NON_NEG"
-        label="背板模糊"
-        unit="px"
-        size="sm"
-        :steppers="false"
-        :hint="opaque && modelValue.backdropBlur > 0 ? BLUR_HINT : ''"
-        data-test="box-blur"
-        @update:model-value="write({ backdropBlur: $event ?? 0 })"
-      />
-      <DtCheckbox
-        :model-value="modelValue.clip"
-        label="裁剪超出容器的内容"
-        data-test="box-clip"
-        @update:model-value="write({ clip: $event })"
-      />
-      <DtSelect
-        :model-value="modelValue.cursor"
-        :options="CURSOR_OPTIONS"
-        label="光标"
-        size="sm"
-        data-test="box-cursor"
-        @update:model-value="writeCursor"
-      />
-    </section>
+      <section class="flex flex-col gap-1.5">
+        <h4 class="text-xs font-medium text-text-secondary">其它</h4>
+        <DtNumberInput
+          :model-value="modelValue.backdropBlur"
+          :range="NON_NEG"
+          label="背板模糊"
+          unit="px"
+          size="sm"
+          :steppers="false"
+          :hint="opaque && modelValue.backdropBlur > 0 ? BLUR_HINT : ''"
+          data-test="box-blur"
+          @update:model-value="write({ backdropBlur: $event ?? 0 })"
+        />
+        <DtCheckbox
+          :model-value="modelValue.clip"
+          label="裁剪超出容器的内容"
+          data-test="box-clip"
+          @update:model-value="write({ clip: $event })"
+        />
+        <DtSelect
+          :model-value="modelValue.cursor"
+          :options="CURSOR_OPTIONS"
+          label="光标"
+          size="sm"
+          data-test="box-cursor"
+          @update:model-value="writeCursor"
+        />
+      </section>
+    </DtDisclosure>
   </div>
 </template>

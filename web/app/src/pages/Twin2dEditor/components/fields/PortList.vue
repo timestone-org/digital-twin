@@ -54,6 +54,10 @@ const props = defineProps<{
    * ⚠ 空表与「不给」是两回事：前者说得出「这个引脚还没接线，改 id 是安全的」。
    */
   usage?: Readonly<Record<string, number>>
+  /** 同一样式里其它已占用的引脚 id（单条聚焦编辑时防重名）。 */
+  reservedIds?: readonly string[]
+  /** 隐藏底部新增按钮（单条聚焦编辑时由左栏新增）。 */
+  hideAdd?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -128,7 +132,10 @@ const ID_MESSAGES = {
 const focused = ref(false)
 
 const drafts = useKeyDrafts(
-  () => props.modelValue.map((port) => port.id),
+  () => [
+    ...props.modelValue.map((port) => port.id),
+    ...(props.reservedIds ?? []),
+  ],
   ID_MESSAGES,
 )
 
@@ -430,6 +437,7 @@ function removePort(id: string): void {
     </div>
 
     <DtButton
+      v-if="hideAdd !== true"
       size="sm"
       variant="soft"
       intent="neutral"

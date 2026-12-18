@@ -20,7 +20,7 @@ import {
   normalizeNodes,
 } from '@dt/twin2d'
 import type { Twin2dNode, Twin2dNodeSize, Twin2dNodeStyle } from '@dt/twin2d'
-import { DtEmpty, DtIcon, DtInput } from '@dt/ui'
+import { DtButton, DtEmpty, DtIcon, DtInput } from '@dt/ui'
 import { computed, ref } from 'vue'
 import type { CSSProperties } from 'vue'
 
@@ -58,6 +58,8 @@ const props = defineProps<{
 const emit = defineEmits<{
   /** 点了一项：在画布中央加一个这个样式的节点。 */
   add: [styleId: string]
+  /** 点卡片角落的编辑键：直接进入该样式的全宽可视化工作台。 */
+  editStyle: [styleId: string]
 }>()
 
 /** 缩略图的框与卡片最窄多少（CSS 像素）；三个数一起交给样式表，免得两处各写一份。 */
@@ -188,31 +190,42 @@ function onDragStart(event: DragEvent, styleId: string): void {
         <span class="t2p-count">{{ group.items.length }}</span>
       </h3>
       <div class="t2p-grid">
-        <button
-          v-for="item in group.items"
-          :key="item.id"
-          type="button"
-          class="t2p-item"
-          draggable="true"
-          :title="`${item.name} · 拖入画布或点击添加`"
-          :data-test="`palette-item-${item.id}`"
-          @click="emit('add', item.id)"
-          @dragstart="onDragStart($event, item.id)"
-        >
-          <span class="t2p-thumb">
-            <span class="t2p-fit" :style="item.fit">
-              <Twin2dNodeBox
-                :node="item.node"
-                :node-style="item.style"
-                :id-prefix="`palette-${item.id}`"
-              />
+        <div v-for="item in group.items" :key="item.id" class="t2p-card">
+          <button
+            type="button"
+            class="t2p-item"
+            draggable="true"
+            :title="`${item.name} · 拖入画布或点击添加`"
+            :data-test="`palette-item-${item.id}`"
+            @click="emit('add', item.id)"
+            @dragstart="onDragStart($event, item.id)"
+          >
+            <span class="t2p-thumb">
+              <span class="t2p-fit" :style="item.fit">
+                <Twin2dNodeBox
+                  :node="item.node"
+                  :node-style="item.style"
+                  :id-prefix="`palette-${item.id}`"
+                />
+              </span>
             </span>
-          </span>
-          <span class="t2p-name">{{ item.name }}</span>
-          <span v-if="item.badge !== ''" class="t2p-badge">{{
-            item.badge
-          }}</span>
-        </button>
+            <span class="t2p-name">{{ item.name }}</span>
+            <span v-if="item.badge !== ''" class="t2p-badge">{{
+              item.badge
+            }}</span>
+          </button>
+          <DtButton
+            size="xs"
+            variant="soft"
+            intent="neutral"
+            icon="pencil"
+            class="t2p-edit"
+            :aria-label="`编辑样式 ${item.name}`"
+            :title="`编辑样式：${item.name}`"
+            :data-test="`palette-edit-${item.id}`"
+            @click.stop="emit('editStyle', item.id)"
+          />
+        </div>
       </div>
     </section>
   </div>
@@ -243,8 +256,21 @@ function onDragStart(event: DragEvent, styleId: string): void {
   gap: 4px;
 }
 
+.t2p-card {
+  position: relative;
+  display: flex;
+
+  &:hover .t2p-edit,
+  &:focus-within .t2p-edit {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+
 .t2p-item {
   display: flex;
+  flex: 1;
+  min-width: 0;
   flex-direction: column;
   gap: 2px;
   align-items: center;
@@ -262,6 +288,15 @@ function onDragStart(event: DragEvent, styleId: string): void {
   &:active {
     cursor: grabbing;
   }
+}
+
+.t2p-edit {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms ease;
 }
 
 // 缩略图框：溢出的部分（画在盒外的标签这类）裁掉，整块不吃指针，

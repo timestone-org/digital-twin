@@ -7,10 +7,68 @@
  * ⚠ 每一层末尾那道尾缝不能省：没有它就没法把一枚图元拖到某一层的最后一位，
  *   空盒更是连一个落点都没有——表现是「这个盒子放不进东西」。
  */
-import type { Twin2dPrim, Twin2dPrimKind } from '@dt/twin2d'
+import type {
+  Twin2dIcoSrc,
+  Twin2dPrim,
+  Twin2dPrimKind,
+  Twin2dShapeKind,
+  Twin2dTxtSrc,
+} from '@dt/twin2d'
 
 import { findTwin2dPrim } from './primOps'
 import type { Twin2dPrimSeed, Twin2dPrimSpot } from './primOps'
+
+/** 矢量几何五档的中文短名。 */
+const SHAPE_LABELS: Readonly<Record<Twin2dShapeKind, string>> = {
+  path: '路径',
+  rect: '矩形',
+  ellipse: '椭圆',
+  line: '线段',
+  poly: '折线',
+}
+
+function txtSummary(src: Twin2dTxtSrc): string {
+  switch (src.kind) {
+    case 'lit':
+      return src.text !== '' ? `“${src.text}”` : '空文本'
+    case 'slot':
+      return src.slot !== '' ? `槽位 ${src.slot}` : '未选槽位'
+    case 'label':
+      return '节点显示名'
+    case 'badge':
+      return '节点角标'
+    case 'id':
+      return '节点 ID'
+  }
+}
+
+function icoSummary(src: Twin2dIcoSrc): string {
+  switch (src.kind) {
+    case 'sprite':
+      return src.id
+    case 'name':
+      return src.name !== '' ? src.name : '未选图标'
+    case 'asset':
+      return '素材图标'
+    case 'draw':
+      return `手绘 ${src.parts.length} 笔`
+    case 'none':
+      return '空图标'
+  }
+}
+
+/**
+ * 图元在图层列表中的简短语义摘要，帮用户一眼认出它是哪一块。
+ * @param prim 图元
+ */
+export function primDisplaySummary(prim: Twin2dPrim): string {
+  if (prim.kind === 'txt') return txtSummary(prim.src)
+  if (prim.kind === 'ico') return icoSummary(prim.src)
+  if (prim.kind === 'vec') return SHAPE_LABELS[prim.shape.kind]
+  if (prim.layout.flow === 'row') return '横排'
+  if (prim.layout.flow === 'col') return '竖排'
+  return ''
+}
 
 /** 四种图元给人看的名字。 */
 export const TWIN_2D_PRIM_KIND_LABELS: Readonly<
@@ -67,6 +125,10 @@ export interface Twin2dPrimRow {
   /** 图元 id；尾缝那一档是空串。 */
   id: string
   kindLabel: string
+  /** 图元内容摘要（如固定文本、槽位名、图标名或尺寸），便于快速辨认。 */
+  summary: string
+  /** 图元是否被设为隐藏。 */
+  hidden: boolean
   icon: string
   /** 行尾那句副名：隐藏 / 有条件 / 几个子。 */
   note: string
@@ -154,6 +216,8 @@ function walkPrims(
       hasRow: true,
       id: prim.id,
       kindLabel: TWIN_2D_PRIM_KIND_LABELS[prim.kind],
+      summary: primDisplaySummary(prim),
+      hidden: prim.hidden,
       icon: TWIN_2D_PRIM_KIND_ICONS[prim.kind],
       note: noteOf(prim),
       isBox,
@@ -168,6 +232,8 @@ function walkPrims(
     hasRow: false,
     id: '',
     kindLabel: '',
+    summary: '',
+    hidden: false,
     icon: '',
     note: '',
     isBox: false,
