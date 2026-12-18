@@ -13,7 +13,14 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from collectwire import READ_MODE_POLL
+from collectwire.s7 import (
+    MIN_S7_POLL_INTERVAL_MS,
+    S7ConfigInvalid,
+    S7Options,
+    parse_s7_endpoint,
+)
 from lib.db import commit_before_receipt
+from lib.errors.base import FieldError
 from lib.logging import get_logger
 from lib.web import Page, PageParams
 from platform_server.apps.collect.crud import (
@@ -164,8 +171,10 @@ async def create_source(
         await require_client_certificate(context.bus)
     if await source_crud.get_by_code(session, payload.code) is not None:
         raise SourceCodeTaken(f"数据源编码已被占用：{payload.code}")
-    _validate_modbus_profile(
+    _validate_plc_profile(
         payload.protocol,
+        payload.endpoint,
+        payload.options_json,
         payload.read_mode,
         payload.poll_interval_ms,
         payload.username,
@@ -270,8 +279,10 @@ async def update_source(
     if "credential" in payload.model_fields_set:
         changes["credential_enc"] = _encrypted(context.cipher, credential)
     source_crud.apply_changes(source, changes)
-    _validate_modbus_profile(
+    _validate_plc_profile(
         source.protocol,
+        source.endpoint,
+        {str(key): str(value) for key, value in source.options_json.items()},
         source.read_mode,
         source.poll_interval_ms,
         source.username,
@@ -358,8 +369,10 @@ async def require_source(
     return source
 
 
-def _validate_modbus_profile(
+def _validate_plc_profile(
     protocol: str,
+    endpoint: str,
+    options: Mapping[str, str],
     read_mode: str,
     poll_interval_ms: int,
     username: str | None,
@@ -367,17 +380,75 @@ def _validate_modbus_profile(
 ) -> None:
     """拒绝会误导现场或超过 PLC 安全下限的配置。
 
-    Args: protocol, read_mode, poll_interval_ms, username, has_credential。
+    Args: protocol, endpoint, options, read_mode, poll_interval_ms,
+        username, has_credential。
     """
-    if protocol != "modbus_tcp":
+    if protocol == "modbus_tcp":
+        if (
+            read_mode != READ_MODE_POLL
+            or poll_interval_ms < MIN_MODBUS_POLL_INTERVAL_MS
+        ):
+            raise SourceInvalid("Modbus TCP 必须轮询，周期不得小于 1000ms")
+        if username is not None or has_credential:
+            raise SourceInvalid("Modbus TCP 不接受账号与口令")
         return
+    if protocol == "s7":
+        _validate_s7_profile(
+            endpoint,
+            options,
+            read_mode,
+            poll_interval_ms,
+            username,
+            has_credential,
+        )
+
+
+def _validate_s7_profile(
+    endpoint: str,
+    options: Mapping[str, str],
+    read_mode: str,
+    poll_interval_ms: int,
+    username: str | None,
+    has_credential: bool,
+) -> None:
+    """校验西门子 S7 数据源的安全轮询下限、端点和参数。
+
+    Args: endpoint, options, read_mode, poll_interval_ms,
+        username, has_credential。
+    """
     if (
         read_mode != READ_MODE_POLL
-        or poll_interval_ms < MIN_MODBUS_POLL_INTERVAL_MS
+        or poll_interval_ms < MIN_S7_POLL_INTERVAL_MS
     ):
-        raise SourceInvalid("Modbus TCP 必须轮询，周期不得小于 1000ms")
+        raise SourceInvalid("西门子 S7 必须轮询，周期不得小于 1000ms")
     if username is not None or has_credential:
-        raise SourceInvalid("Modbus TCP 不接受账号与口令")
+        raise SourceInvalid("西门子 S7 采集不接受账号与口令")
+    try:
+        parse_s7_endpoint(endpoint)
+    except S7ConfigInvalid as error:
+        raise SourceInvalid(
+            str(error),
+            details=(
+                FieldError(
+                    field="endpoint",
+                    code="invalid_s7_endpoint",
+                    message=str(error),
+                ),
+            ),
+        ) from error
+    try:
+        S7Options.from_options(options)
+    except S7ConfigInvalid as error:
+        raise SourceInvalid(
+            str(error),
+            details=(
+                FieldError(
+                    field="options_json",
+                    code="invalid_s7_options",
+                    message=str(error),
+                ),
+            ),
+        ) from error
 
 
 async def _commit(session: AsyncSession) -> None:

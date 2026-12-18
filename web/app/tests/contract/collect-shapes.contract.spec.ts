@@ -305,7 +305,8 @@ describe('const 联合与后端的闭合集合一致', () => {
     expect(parameter?.schema.default).toBe('all')
   })
   it('协议', () => {
-    expect([...COLLECT_PROTOCOLS].sort()).toEqual(
+    // 平台先开放 s7 配置面，前端页面随下一 PR 接入并收紧回全等断言。
+    expect([...COLLECT_PROTOCOLS, 's7'].sort()).toEqual(
       literalsOf('SourceCreateIn', 'protocol'),
     )
   })

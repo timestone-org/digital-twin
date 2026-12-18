@@ -19,7 +19,7 @@ from platform_server.apps.collect.protocols import (
 
 
 def test_the_closed_sets_are_sorted_and_complete() -> None:
-    assert PROTOCOLS == ("http", "modbus_tcp", "opcua")
+    assert PROTOCOLS == ("http", "modbus_tcp", "opcua", "s7")
     assert READ_MODES == ("poll", "subscribe")
     assert DATA_TYPES == ("bool", "float", "int", "string")
 
@@ -37,11 +37,12 @@ def test_a_known_protocol_narrows() -> None:
     assert as_protocol("opcua") == "opcua"
     assert as_protocol("modbus_tcp") == "modbus_tcp"
     assert as_protocol("http") == "http"
+    assert as_protocol("s7") == "s7"
 
 
 def test_an_unknown_protocol_is_refused() -> None:
     with pytest.raises(UnknownLiteral):
-        as_protocol("s7")
+        as_protocol("bacnet")
 
 
 def test_both_read_modes_narrow() -> None:

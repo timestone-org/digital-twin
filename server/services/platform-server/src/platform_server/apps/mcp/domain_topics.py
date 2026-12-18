@@ -225,6 +225,31 @@ _MODBUS_PROTOCOL: dict[str, object] = {
     },
 }
 
+_S7_PROTOCOL: dict[str, object] = {
+    "endpoint": "s7://<ip>:<port>（默认端口 102，只读轮询，周期 >= 1000ms）",
+    "addressSyntax": (
+        "DB<编号>:字节偏移[.位]:类型 或 <I|Q|M|V>:字节偏移[.位]:类型；"
+        "bool 必带位号 0..7（例 DB10:0.3:bool），"
+        "标量支持 int8/uint8/int16/uint16/int32/uint32/float32/float64/time，"
+        "字符串支持 string[1..200] 与 char[1..200]（例 DB10:8:float32）。"
+    ),
+    "optionsJson": {
+        "plc_model": (
+            "s7_1200（默认）/ s7_1500 / s7_300 / s7_400 / "
+            "s7_200_smart / custom。"
+        ),
+        "connection_mode": "rack_slot（默认）或 tsap（S7-200 Smart）。",
+        "rack": "机架号 0..7（默认 '0'）。",
+        "slot": "槽号 0..31（1200/1500 默认 '1'，300 默认 '2'）。",
+        "local_tsap": "4 位十六进制（默认 '0100'）。",
+        "remote_tsap": "4 位十六进制（默认 '0200'）。",
+        "connection_type": "pg / op（默认）/ s7_basic。",
+        "max_pdu_bytes": "单包 PDU 预算 240..960（默认 '240'）。",
+        "max_gap_bytes": "同区合并允许空洞字节 0..16（默认 '0'）。",
+        "max_requests_per_cycle": "每周期最大请求数 1..16（默认 '4'）。",
+    },
+}
+
 _POINT_IDENTITY_AND_IMPORT: dict[str, object] = {
     "nodeKey": "{source_id}:{code}；code 不可改，address 可改。",
     "importPoints": (
@@ -386,12 +411,13 @@ def collection_manual() -> dict[str, object]:
     return {
         "topic": "collection",
         "summary": (
-            "OPC UA / Modbus TCP / HTTP 数据源 options_json 键、"
+            "OPC UA / Modbus TCP / 西门子 S7 / HTTP 数据源 options_json 键、"
             "点位寻址语法、TLS 证书与批量导入规则"
         ),
         "protocols": {
             "opcua": _OPCUA_PROTOCOL,
             "modbus_tcp": _MODBUS_PROTOCOL,
+            "s7": _S7_PROTOCOL,
             "http": {
                 "endpoint": (
                     "不含凭据的 http(s):// URL，禁云元数据/链路本地地址。"

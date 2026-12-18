@@ -2,6 +2,7 @@
 
 from collectwire.datatypes import DataType
 from collectwire.modbus import AddressInvalid, parse_address
+from collectwire.s7 import S7AddressInvalid, parse_s7_address
 from lib.errors.base import FieldError
 from platform_server.apps.collect.errors import PointInvalid
 from platform_server.apps.collect.models import CollectPoint
@@ -41,16 +42,50 @@ def _modbus_type(address: str, declared: str | None, prefix: str) -> DataType:
     return derived
 
 
+def _s7_type(address: str, declared: str | None, prefix: str) -> DataType:
+    """核对西门子 S7 地址的解码类型。Args: address, declared, prefix。"""
+    try:
+        derived = parse_s7_address(address).data_type
+    except S7AddressInvalid as error:
+        raise PointInvalid(
+            str(error),
+            details=(
+                FieldError(
+                    field=f"{prefix}address",
+                    code="invalid_s7_address",
+                    message=str(error),
+                ),
+            ),
+        ) from error
+    if declared is not None and declared != derived:
+        message = f"S7 寻址串要求数据类型 {derived}，当前为 {declared}"
+        raise PointInvalid(
+            message,
+            details=(
+                FieldError(
+                    field=f"{prefix}data_type",
+                    code="s7_type_mismatch",
+                    message=message,
+                ),
+            ),
+        )
+    return derived
+
+
 def checked_item(
     protocol: str, item: PointItemIn, position: int
 ) -> PointItemIn:
-    """新建时验证地址，并为未指定数据类型的 Modbus 点位取解码类型。"""
+    """新建时验证地址，并为未指定数据类型的 PLC 点位推导解码类型。"""
     prefix = f"items[{position}]."
     validate_http_address(protocol, item.address, field=f"{prefix}address")
-    if protocol != "modbus_tcp":
+    if protocol not in ("modbus_tcp", "s7"):
         return item
     declared = item.data_type if "data_type" in item.model_fields_set else None
-    derived = _modbus_type(item.address, declared, prefix)
+    derived = (
+        _modbus_type(item.address, declared, prefix)
+        if protocol == "modbus_tcp"
+        else _s7_type(item.address, declared, prefix)
+    )
     return item.model_copy(update={"data_type": derived})
 
 
@@ -62,11 +97,11 @@ def check_modbus_update(
     prefix: str = "",
 ) -> None:
     """以最新锁定行补齐未提交字段，再核对更新后的地址与类型。"""
-    if protocol == "modbus_tcp" and (
-        patch.address is not None or patch.data_type is not None
-    ):
-        _modbus_type(
-            patch.address or point.address,
-            patch.data_type or point.data_type,
-            prefix,
-        )
+    if patch.address is None and patch.data_type is None:
+        return
+    effective_address = patch.address or point.address
+    effective_type = patch.data_type or point.data_type
+    if protocol == "modbus_tcp":
+        _modbus_type(effective_address, effective_type, prefix)
+    elif protocol == "s7":
+        _s7_type(effective_address, effective_type, prefix)

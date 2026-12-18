@@ -10,7 +10,7 @@ export type PointMatchOut = {
   score: number
   source_id: string
   source_name: string
-  source_protocol: 'http' | 'modbus_tcp' | 'opcua'
+  source_protocol: 'http' | 'modbus_tcp' | 'opcua' | 's7'
   unit: string | null
 }
 

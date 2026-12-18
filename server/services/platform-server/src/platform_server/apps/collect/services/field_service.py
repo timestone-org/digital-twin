@@ -104,6 +104,8 @@ async def browse_source(
     source = await source_service.require_source(session, source_id)
     if source.protocol == "modbus_tcp":
         raise BrowseUnsupported("Modbus TCP 没有可浏览的地址空间")
+    if source.protocol == "s7":
+        raise BrowseUnsupported("西门子 S7 协议不支持在线浏览地址空间")
     if source.protocol == "http":
         raise BrowseUnsupported(
             "HTTP 点位使用 JSON Pointer，不提供地址空间浏览"
@@ -142,6 +144,8 @@ async def browse_subtree(
     source = await source_service.require_source(session, source_id)
     if source.protocol == "modbus_tcp":
         raise BrowseUnsupported("Modbus TCP 没有可浏览的地址空间")
+    if source.protocol == "s7":
+        raise BrowseUnsupported("西门子 S7 协议不支持在线浏览地址空间")
     if source.protocol == "http":
         raise BrowseUnsupported(
             "HTTP 点位使用 JSON Pointer，不提供地址空间浏览"
@@ -181,6 +185,10 @@ async def write_point(
     source = await source_service.require_source(session, point.source_id)
     if source.protocol == "modbus_tcp":
         raise WriteUnsupported("Modbus TCP 采集驱动只读")
+    if source.protocol == "s7":
+        # 本期西门子 S7 保持只读；未来开启受控写值时移除此拦截即可复用
+        # 下方既有的幂等键、write_audit 追加审计与命令总线写值链路。
+        raise WriteUnsupported("西门子 S7 采集驱动当前仅支持只读")
     if source.protocol == "http":
         raise WriteUnsupported("HTTP 采集驱动只读")
     source_id, code = point.source_id, point.code

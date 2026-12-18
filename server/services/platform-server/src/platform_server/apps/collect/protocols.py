@@ -8,7 +8,7 @@ from typing import Literal, get_args
 
 from collectwire import DataType
 
-Protocol = Literal["http", "modbus_tcp", "opcua"]
+Protocol = Literal["http", "modbus_tcp", "opcua", "s7"]
 # 保留先行兼容版本的读取类型；完整版本的写面已支持全部读取协议。
 ReadableProtocol = Protocol
 
@@ -50,6 +50,8 @@ def as_protocol(value: str) -> Protocol:
         return "modbus_tcp"
     if value == "http":
         return "http"
+    if value == "s7":
+        return "s7"
     return "opcua"
 
 

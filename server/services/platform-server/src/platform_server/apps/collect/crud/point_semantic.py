@@ -33,6 +33,7 @@ WITH labelled AS (
         concat_ws(E'\\n', p.code, p.name, p.description, s.name,
  s.description, p.unit, s.protocol,
  CASE s.protocol WHEN 'modbus_tcp' THEN 'PLC Modbus TCP'
+ WHEN 's7' THEN 'PLC Siemens S7'
  WHEN 'opcua' THEN 'OPC UA' WHEN 'http' THEN 'HTTP API' END) AS content
  FROM platform.collect_points p
  JOIN platform.collect_sources s ON s.id = p.source_id
