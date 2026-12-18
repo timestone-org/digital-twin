@@ -186,6 +186,70 @@ async def test_signal_during_startup_cannot_reopen_the_gate() -> None:
     await runner.shutdown()
 
 
+async def test_timed_out_http_drain_preserves_async_teardown_floor() -> None:
+    """HTTP 在途请求耗尽共享预算后，带真实 await 的尾部资源清理钩子仍应完成。"""
+    completed: list[str] = []
+    entered = asyncio.Event()
+
+    async def flush_archive() -> None:
+        await asyncio.sleep(0.01)
+        completed.append("archive")
+
+    async def release_lease() -> None:
+        await asyncio.sleep(0.01)
+        completed.append("lease")
+
+    router = APIRouter()
+
+    async def stall() -> dict[str, bool]:
+        entered.set()
+        await asyncio.Event().wait()
+        return {"ok": True}
+
+    router.add_api_route("/stall", stall)
+    budget = 0.08
+    app = create_app(
+        title="drain-floor",
+        prefix="/probe",
+        routers=[router],
+        runtime=Runtime(
+            lifespan_hooks=(
+                LifespanHook(
+                    name="archive", shutdown=flush_archive, shutdown_order=10
+                ),
+                LifespanHook(
+                    name="lease", shutdown=release_lease, shutdown_order=20
+                ),
+            ),
+            drain_timeout_s=budget,
+        ),
+    )
+    server = HttpServer(
+        app,
+        HttpAppSettings(
+            app_http_host="127.0.0.1",
+            app_http_port=0,
+            app_drain_timeout_s=budget,
+            app_readiness_withdraw_s=0.02,
+        ),
+    )
+    server.config.load()
+    server.lifespan = server.config.lifespan_class(server.config)
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        await server.startup(sockets=[listener])
+        origin = f"http://127.0.0.1:{listener.getsockname()[1]}"
+        async with httpx.AsyncClient(
+            base_url=origin, timeout=4, trust_env=False
+        ) as client:
+            pending = asyncio.create_task(client.get("/stall"))
+            await asyncio.wait_for(entered.wait(), 3)
+            server.handle_exit(signal.SIGTERM, None)
+            await asyncio.wait_for(server.shutdown(), 2)
+            await asyncio.gather(pending, return_exceptions=True)
+    assert completed == ["archive", "lease"]
+
+
 async def test_resource_hooks_only_receive_what_remains_of_http_drain() -> None:
     opened, closed = asyncio.Event(), asyncio.Event()
 
@@ -194,6 +258,7 @@ async def test_resource_hooks_only_receive_what_remains_of_http_drain() -> None:
         await asyncio.Event().wait()
 
     async def last() -> None:
+        await asyncio.sleep(0.005)
         closed.set()
 
     runner = LifespanRunner(
@@ -202,6 +267,7 @@ async def test_resource_hooks_only_receive_what_remains_of_http_drain() -> None:
             LifespanHook("last", shutdown=last),
         ),
         drain_timeout_s=20,
+        drain_floor_s=0.02,
     )
     loop = asyncio.get_running_loop()
     runner.shutdown_deadline_s = loop.time() + 0.02
