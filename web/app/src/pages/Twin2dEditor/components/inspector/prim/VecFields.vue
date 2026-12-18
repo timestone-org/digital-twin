@@ -15,6 +15,7 @@ import type {
   Twin2dPaint,
   Twin2dPrimBase,
   Twin2dShape,
+  Twin2dSlot,
   Twin2dVecCoord,
   Twin2dVecPrim,
 } from '@dt/twin2d'
@@ -34,7 +35,13 @@ const props = defineProps<{
   picked?: Twin2dPointSeq | null
   /** 装配层接得住取点请求时才给这个键。 */
   canPick?: boolean
+  slots?: readonly Twin2dSlot[]
 }>()
+
+const NO_SLOTS: readonly Twin2dSlot[] = Object.freeze([])
+const availableSlots = computed<readonly Twin2dSlot[]>(
+  () => props.slots ?? NO_SLOTS,
+)
 
 const emit = defineEmits<{
   'update:modelValue': [Twin2dVecPrim]
@@ -124,7 +131,11 @@ function writeFill(fill: Twin2dPaint): void {
       />
     </section>
 
-    <PrimBaseFields :model-value="modelValue" @update:model-value="writeBase" />
+    <PrimBaseFields
+      :model-value="modelValue"
+      :slots="availableSlots"
+      @update:model-value="writeBase"
+    />
 
     <DtDisclosure
       title="局部渐变"

@@ -157,3 +157,38 @@ describe('合并撤销的出口', () => {
     expect(textBox(wrapper).element.value).toBe('blue')
   })
 })
+
+describe('语义动态色与透明度滑杆', () => {
+  it('点选语义色写入对应 CSS 变量，透明项隐藏不透明度滑杆', async () => {
+    const wrapper = mountField({ modelValue: '#38bdf8' })
+
+    await wrapper.get('[data-test="color-token-accent"]').trigger('click')
+    expect(lastWrite(wrapper)).toBe('var(--t2-accent)')
+
+    await wrapper.get('[data-test="color-token-transparent"]').trigger('click')
+    expect(lastWrite(wrapper)).toBe('transparent')
+
+    await wrapper.setProps({ modelValue: 'transparent' })
+    expect(wrapper.find('[data-test="color-alpha"]').exists()).toBe(false)
+  })
+
+  it('拖动透明度滑杆输出 color-mix 并在切换语义色时保留当前透明度', async () => {
+    const wrapper = mountField({ modelValue: 'var(--t2-accent)' })
+    const slider = wrapper.get<HTMLInputElement>('[data-test="color-alpha"]')
+
+    await slider.setValue('40')
+    expect(lastWrite(wrapper)).toBe(
+      'color-mix(in srgb, var(--t2-accent) 40%, transparent)',
+    )
+
+    await wrapper.setProps({
+      modelValue: 'color-mix(in srgb, var(--t2-accent) 40%, transparent)',
+    })
+    expect(wrapper.get('[data-test="color-alpha-val"]').text()).toBe('40%')
+
+    await wrapper.get('[data-test="color-token-status"]').trigger('click')
+    expect(lastWrite(wrapper)).toBe(
+      'color-mix(in srgb, var(--t2-status) 40%, transparent)',
+    )
+  })
+})

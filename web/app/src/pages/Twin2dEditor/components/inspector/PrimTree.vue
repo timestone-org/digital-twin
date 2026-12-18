@@ -52,6 +52,8 @@ const props = defineProps<{
   nodeStyle: Twin2dNodeStyle
   /** 选中的那一枚图元 id；空串 = 一枚都没选。 */
   selected: string
+  /** 当前录制变体已覆盖的图元 id 集合，在行内标一枚琥珀点提示差异。 */
+  patchedPrims?: ReadonlySet<string>
 }>()
 
 const emit = defineEmits<{
@@ -372,6 +374,12 @@ const ROW_ACTIONS: readonly Twin2dRowAction[] = [
           >
             {{ row.summary }}
           </span>
+          <span
+            v-if="patchedPrims?.has(row.id)"
+            class="h-1.5 w-1.5 shrink-0 rounded-full bg-state-warning"
+            title="当前录制变体已覆盖此图元"
+            :data-test="`prim-patched-${row.id}`"
+          />
           <span
             v-if="row.note !== ''"
             class="shrink-0 text-3xs text-text-disabled"

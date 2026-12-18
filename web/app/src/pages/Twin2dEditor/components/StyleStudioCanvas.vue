@@ -22,6 +22,7 @@ import {
 } from '../scripts/stylePreview'
 import { clampStudioZoom } from '../scripts/styleStudioMeasure'
 import type { Twin2dStudioTool } from '../scripts/styleStudioOps'
+import type { Twin2dVariantPreviewSync } from '../scripts/styleStudioVariants'
 import { useStyleStudioCanvas } from '../scripts/useStyleStudioCanvas'
 import StyleStudioOverlay from './StyleStudioOverlay.vue'
 import StyleStudioSimBar from './StyleStudioSimBar.vue'
@@ -35,12 +36,16 @@ const props = withDefaults(
     showGrid?: boolean
     checkerboard?: boolean
     tool?: Twin2dStudioTool
+    recordingLabel?: string
+    recordingPreview?: Twin2dVariantPreviewSync | null
   }>(),
   {
     showOutline: true,
     showGrid: true,
     checkerboard: false,
     tool: 'select',
+    recordingLabel: '',
+    recordingPreview: null,
   },
 )
 
@@ -63,9 +68,39 @@ const pan = ref<Pt>({ x: 0, y: 0 })
 const states = ref<Twin2dState[]>([])
 const status = ref('')
 const sample = ref<number | undefined>(TWIN_2D_PREVIEW_SAMPLE)
+const slotOverrides = ref<Record<string, unknown>>({})
+let savedSimBeforeRec: { status: string; states: Twin2dState[] } | null = null
 
 const activeTool = computed<Twin2dStudioTool>(() => props.tool ?? 'select')
 const outlineVisible = computed(() => props.showOutline ?? true)
+const isRecording = computed(() => (props.recordingLabel ?? '') !== '')
+
+watch(
+  () => props.nodeStyle.id,
+  () => {
+    slotOverrides.value = {}
+  },
+)
+
+watch(
+  () => props.recordingPreview ?? null,
+  (next, prev) => {
+    if (next !== null) {
+      if (prev === null || prev === undefined) {
+        savedSimBeforeRec = { status: status.value, states: [...states.value] }
+      }
+      status.value = next.status
+      states.value = [...next.states]
+      return
+    }
+    if (savedSimBeforeRec !== null) {
+      status.value = savedSimBeforeRec.status
+      states.value = [...savedSimBeforeRec.states]
+      savedSimBeforeRec = null
+    }
+  },
+  { immediate: true },
+)
 
 const canvas = useStyleStudioCanvas({
   nodeStyle: () => props.nodeStyle,
@@ -90,6 +125,7 @@ const shots = computed(() =>
     size: null,
     flipped: states.value.includes('flipped'),
     sample: sample.value ?? null,
+    slotOverrides: slotOverrides.value,
   }),
 )
 
@@ -121,7 +157,7 @@ function toggleState(item: Twin2dState): void {
     : [...states.value, item]
 }
 
-watch([states, status], () => {
+watch([states, status, slotOverrides], () => {
   canvas.refreshRects()
 })
 </script>
@@ -133,6 +169,7 @@ watch([states, status], () => {
       't2sc-root--grid': showGrid,
       't2sc-root--checker': checkerboard,
       't2sc-root--add-port': tool === 'add-port',
+      't2sc-root--recording': isRecording,
     }"
     aria-label="节点样式可视化画布"
     data-test="style-studio-canvas"
@@ -142,11 +179,17 @@ watch([states, status], () => {
     <Twin2dIconSprite />
 
     <div class="t2sc-topbar" @pointerdown.stop>
-      <span class="t2sc-hint" data-test="studio-canvas-hint">
+      <span
+        class="t2sc-hint"
+        :class="{ 't2sc-hint--recording': isRecording }"
+        data-test="studio-canvas-hint"
+      >
         {{
           tool === 'add-port'
             ? '点击节点轮廓附近添加新引脚（按住 Alt 关闭磁吸）'
-            : '点选画布元素可拖动 · 拖外框手柄调尺寸 · 拖引脚沿轮廓贴边'
+            : isRecording
+              ? `录制中「${recordingLabel}」· 拖动或改属性仅写入此变体差异`
+              : '点选画布元素可拖动 · 拖外框手柄调尺寸 · 拖引脚沿轮廓贴边'
         }}
       </span>
 
@@ -233,11 +276,13 @@ watch([states, status], () => {
       :states="states"
       :status="status"
       :sample="sample"
+      :slot-overrides="slotOverrides"
       @set-tool="emit('setTool', $event)"
       @add-prim="emit('addPrim', $event)"
       @toggle-state="toggleState"
       @update:status="status = $event"
       @update:sample="sample = $event"
+      @update:slot-overrides="slotOverrides = $event"
     />
   </section>
 </template>
@@ -279,6 +324,10 @@ watch([states, status], () => {
   cursor: crosshair;
 }
 
+.t2sc-root--recording {
+  box-shadow: inset 0 0 0 2px var(--state-warning);
+}
+
 .t2sc-topbar {
   position: relative;
   z-index: 15;
@@ -298,6 +347,11 @@ watch([states, status], () => {
   color: var(--text-secondary);
   font-size: var(--font-size-caption);
   pointer-events: auto;
+}
+
+.t2sc-hint--recording {
+  border-color: var(--state-warning);
+  color: var(--text-primary);
 }
 
 .t2sc-zoom {

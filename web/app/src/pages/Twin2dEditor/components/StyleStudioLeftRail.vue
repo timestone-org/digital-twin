@@ -31,6 +31,8 @@ const props = defineProps<{
   nodeStyle: Twin2dNodeStyle
   target: Twin2dStudioTarget
   selectedPrim: string
+  recordingVariantId?: string
+  patchedPrims?: ReadonlySet<string>
 }>()
 
 const emit = defineEmits<{
@@ -47,7 +49,12 @@ const emit = defineEmits<{
   addVariant: []
   removeVariant: [variantId: string]
   moveVariant: [variantId: string, move: Twin2dOrderMove]
+  recordVariant: [variantId: string]
 }>()
+
+const EMPTY_PATCHED: ReadonlySet<string> = new Set()
+const patchedSet = computed(() => props.patchedPrims ?? EMPTY_PATCHED)
+const activeRecId = computed(() => props.recordingVariantId ?? '')
 
 const tab = ref<Twin2dStudioTab>('layers')
 
@@ -124,6 +131,7 @@ defineExpose({ setTab })
           :config="config"
           :node-style="nodeStyle"
           :selected="selectedPrim"
+          :patched-prims="patchedSet"
           @change="emit('change', $event)"
           @pick="emit('pickPrim', $event)"
           @copy="emit('copyPrim')"
@@ -277,9 +285,11 @@ defineExpose({ setTab })
           :key="variant.id"
           class="flex items-center gap-1 rounded border px-1.5 py-1"
           :class="
-            target.kind === 'variant' && target.id === variant.id
-              ? 'border-accent-primary bg-accent-primary/10'
-              : 'border-border-subtle bg-surface-sunken'
+            activeRecId === variant.id
+              ? 'border-state-warning bg-state-warning/10'
+              : target.kind === 'variant' && target.id === variant.id
+                ? 'border-accent-primary bg-accent-primary/10'
+                : 'border-border-subtle bg-surface-sunken'
           "
           :data-test="`studio-variant-row-${variant.id}`"
         >
@@ -288,9 +298,11 @@ defineExpose({ setTab })
             size="xs"
             variant="ghost"
             :intent="
-              target.kind === 'variant' && target.id === variant.id
-                ? 'primary'
-                : 'neutral'
+              activeRecId === variant.id
+                ? 'warning'
+                : target.kind === 'variant' && target.id === variant.id
+                  ? 'primary'
+                  : 'neutral'
             "
             :data-test="`studio-variant-pick-${variant.id}`"
             @click="emit('pickTarget', { kind: 'variant', id: variant.id })"
@@ -300,6 +312,27 @@ defineExpose({ setTab })
               #{{ index + 1 }} {{ conditionSummary(variant.when) }}
             </span>
           </DtButton>
+          <DtButton
+            size="xs"
+            :variant="activeRecId === variant.id ? 'soft' : 'ghost'"
+            :intent="activeRecId === variant.id ? 'warning' : 'neutral'"
+            :icon="activeRecId === variant.id ? 'pause' : 'play'"
+            :aria-label="
+              activeRecId === variant.id ? '退出变体录制' : '进入所见即所得录制'
+            "
+            :title="
+              activeRecId === variant.id
+                ? '退出变体录制'
+                : '所见即所得录制此变体'
+            "
+            :data-test="`studio-variant-record-${variant.id}`"
+            @click="
+              emit(
+                'recordVariant',
+                activeRecId === variant.id ? '' : variant.id,
+              )
+            "
+          />
           <DtButton
             size="xs"
             variant="ghost"

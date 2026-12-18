@@ -20,6 +20,7 @@ import {
 } from '@dt/twin2d'
 import type {
   Twin2dPrimBase,
+  Twin2dSlot,
   Twin2dTextAlign,
   Twin2dTextBaseline,
   Twin2dTextOutline,
@@ -29,6 +30,7 @@ import type {
 } from '@dt/twin2d'
 import type { FontValue } from '@dt/contracts'
 import {
+  DtButton,
   DtCheckbox,
   DtDisclosure,
   DtInput,
@@ -42,7 +44,16 @@ import ColorField from '../../fields/ColorField.vue'
 import ShadowList from '../../fields/ShadowList.vue'
 import PrimBaseFields from './PrimBaseFields.vue'
 
-const props = defineProps<{ modelValue: Twin2dTxtPrim }>()
+const props = defineProps<{
+  modelValue: Twin2dTxtPrim
+  /** 当前样式已声明的数据槽，供「槽位读数」一键点选。 */
+  slots?: readonly Twin2dSlot[]
+}>()
+
+const NO_SLOTS: readonly Twin2dSlot[] = Object.freeze([])
+const availableSlots = computed<readonly Twin2dSlot[]>(
+  () => props.slots ?? NO_SLOTS,
+)
 
 const emit = defineEmits<{
   'update:modelValue': [Twin2dTxtPrim]
@@ -207,6 +218,26 @@ function writeOutline(patch: Partial<Twin2dTextOutline>): void {
         data-test="txt-slot"
         @update:model-value="writeSrc({ kind: 'slot', slot: $event })"
       />
+      <div
+        v-if="src.kind === 'slot' && availableSlots.length > 0"
+        class="flex flex-wrap gap-1"
+        role="group"
+        aria-label="已有数据槽快选"
+        data-test="txt-slot-chips"
+      >
+        <DtButton
+          v-for="item in availableSlots"
+          :key="item.key"
+          size="xs"
+          :variant="slotKey === item.key ? 'soft' : 'outline'"
+          :intent="slotKey === item.key ? 'primary' : 'neutral'"
+          :title="item.key"
+          :data-test="`txt-slot-chip-${item.key}`"
+          @click="writeSrc({ kind: 'slot', slot: item.key })"
+        >
+          {{ item.label ? `${item.label} (${item.key})` : item.key }}
+        </DtButton>
+      </div>
     </section>
 
     <section class="flex flex-col gap-1.5">
@@ -285,7 +316,11 @@ function writeOutline(patch: Partial<Twin2dTextOutline>): void {
       </div>
     </section>
 
-    <PrimBaseFields :model-value="modelValue" @update:model-value="writeBase" />
+    <PrimBaseFields
+      :model-value="modelValue"
+      :slots="availableSlots"
+      @update:model-value="writeBase"
+    />
 
     <DtDisclosure
       title="溢出、阴影与文字描边"

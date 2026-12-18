@@ -25,6 +25,7 @@ import type {
   Twin2dPlacement,
   Twin2dPointerEvents,
   Twin2dPrimBase,
+  Twin2dSlot,
   Twin2dTransition,
 } from '@dt/twin2d'
 import {
@@ -45,7 +46,16 @@ import TransitionField from '../../fields/TransitionField.vue'
 import ConditionField from './ConditionField.vue'
 import LenField from './LenField.vue'
 
-const props = defineProps<{ modelValue: Twin2dPrimBase }>()
+const props = defineProps<{
+  modelValue: Twin2dPrimBase
+  /** 当前样式已声明的数据槽，传给渲染条件快选。 */
+  slots?: readonly Twin2dSlot[]
+}>()
+
+const NO_SLOTS: readonly Twin2dSlot[] = Object.freeze([])
+const availableSlots = computed<readonly Twin2dSlot[]>(
+  () => props.slots ?? NO_SLOTS,
+)
 
 const emit = defineEmits<{
   'update:modelValue': [Twin2dPrimBase]
@@ -319,6 +329,7 @@ function writeTransition(transition: Twin2dTransition | null): void {
         <h4 class="text-xs font-medium text-text-secondary">渲染条件</h4>
         <ConditionField
           :model-value="modelValue.when"
+          :slots="availableSlots"
           data-test="base-when"
           @update:model-value="writeWhen"
         />

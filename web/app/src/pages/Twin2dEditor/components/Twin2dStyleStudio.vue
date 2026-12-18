@@ -13,6 +13,7 @@ import type {
   Twin2dConfig,
   Twin2dNodeStyle,
   Twin2dPrimKind,
+  Twin2dVariant,
 } from '@dt/twin2d'
 import { DtButton, DtEmpty, DtResizableLayout, DtTag } from '@dt/ui'
 import { computed, ref, watch } from 'vue'
@@ -40,6 +41,8 @@ import {
   twin2dNodeStyleOf,
   twin2dNodeStyleOrigin,
   twin2dNodeStyleUsage,
+  updateNodeStyle,
+  updateVariant,
   writeNodeStyle,
 } from '../scripts/styleOps'
 import type { Twin2dVariantSeed } from '../scripts/styleOps'
@@ -52,9 +55,21 @@ import type {
   Twin2dStudioTarget,
   Twin2dStudioTool,
 } from '../scripts/styleStudioOps'
+import {
+  STUDIO_VARIANT_PRESETS,
+  diffPrimToPatch,
+  diffPrimsToVariant,
+  effectivePrimForVariant,
+  patchedPrimIds,
+  previewForVariant,
+  recordingCanvasStyle,
+  variantDisplayLabel,
+  withVariantPrimPatch,
+} from '../scripts/styleStudioVariants'
 import StyleStudioCanvas from './StyleStudioCanvas.vue'
 import StyleStudioInspector from './StyleStudioInspector.vue'
 import StyleStudioLeftRail from './StyleStudioLeftRail.vue'
+import StyleStudioVariantBar from './StyleStudioVariantBar.vue'
 
 const NEW_VARIANT: Twin2dVariantSeed = {
   when: { kind: 'status', in: ['alarm'] },
@@ -85,10 +100,41 @@ const tool = ref<Twin2dStudioTool>('select')
 const showOutline = ref(true)
 const showGrid = ref(true)
 const checkerboard = ref(false)
+const recordingVariantId = ref('')
 
 const nodeStyle = computed<Twin2dNodeStyle | null>(() =>
   twin2dNodeStyleOf(props.config, props.styleId),
 )
+
+const recordingVariant = computed<Twin2dVariant | null>(() => {
+  const style = nodeStyle.value
+  if (style === null || recordingVariantId.value === '') return null
+  return (
+    style.variants.find((item) => item.id === recordingVariantId.value) ?? null
+  )
+})
+
+const canvasNodeStyle = computed<Twin2dNodeStyle | null>(() => {
+  const style = nodeStyle.value
+  if (style === null) return null
+  return recordingVariant.value === null
+    ? style
+    : recordingCanvasStyle(style, recordingVariant.value)
+})
+
+const recordingPreview = computed(() =>
+  recordingVariant.value === null
+    ? null
+    : previewForVariant(recordingVariant.value),
+)
+
+const recordingLabel = computed(() =>
+  recordingVariant.value === null
+    ? ''
+    : variantDisplayLabel(recordingVariant.value),
+)
+
+const patchedPrims = computed(() => patchedPrimIds(recordingVariant.value))
 
 const origin = computed(() =>
   twin2dNodeStyleOrigin(props.config, props.styleId),
@@ -112,18 +158,25 @@ watch(
   { immediate: true },
 )
 
-/** 换一份样式时复位聚焦与工具。 */
+/** 换一份样式时复位聚焦、工具与变体录制态。 */
 watch(
   () => props.styleId,
   () => {
     target.value = { kind: 'root' }
     tool.value = 'select'
+    recordingVariantId.value = ''
   },
 )
 
-/** 选中项在撤销/删除后不存在时退回样式根。 */
+/** 选中项或录制变体在撤销/删除后不存在时退回安全态。 */
 watch(nodeStyle, (style) => {
   if (style === null) return
+  if (
+    recordingVariantId.value !== '' &&
+    !style.variants.some((item) => item.id === recordingVariantId.value)
+  ) {
+    recordingVariantId.value = ''
+  }
   const cur = target.value
   if (cur.kind === 'prim' && findTwin2dPrim(style.prims, cur.id) === null) {
     target.value = { kind: 'root' }
@@ -166,8 +219,46 @@ function onSelectRoot(): void {
   target.value = { kind: 'root' }
 }
 
+function onRecordVariant(variantId: string): void {
+  recordingVariantId.value = variantId
+  if (variantId !== '' && target.value.kind === 'variant') {
+    target.value = { kind: 'root' }
+  }
+}
+
+function onAddVariantPreset(presetKey: string): void {
+  const style = nodeStyle.value
+  if (style === null) return
+  const preset = STUDIO_VARIANT_PRESETS.find((item) => item.key === presetKey)
+  const added = addVariant(props.config, style, preset?.seed ?? NEW_VARIANT)
+  if (added.id === null) return
+  emit('change', added.config)
+  recordingVariantId.value = added.id
+  emit('pickPrim', '')
+  target.value = { kind: 'root' }
+}
+
 function onCommitStyle(style: Twin2dNodeStyle): void {
-  emit('change', writeNodeStyle(props.config, style))
+  const base = nodeStyle.value
+  const rec = recordingVariant.value
+  if (base === null || rec === null) {
+    emit('change', writeNodeStyle(props.config, style))
+    return
+  }
+  let nextConfig = props.config
+  let activeStyle = base
+  if (style.size !== base.size || style.ports !== base.ports) {
+    nextConfig = updateNodeStyle(nextConfig, activeStyle, {
+      size: style.size,
+      ports: style.ports,
+    })
+    activeStyle = twin2dNodeStyleOf(nextConfig, activeStyle.id) ?? activeStyle
+  }
+  const nextVariant = diffPrimsToVariant(base.prims, style.prims, rec)
+  if (nextVariant !== rec) {
+    nextConfig = updateVariant(nextConfig, activeStyle, nextVariant)
+  }
+  if (nextConfig !== props.config) emit('change', nextConfig)
 }
 
 function onRestore(): void {
@@ -276,6 +367,27 @@ function onStudioNudge(delta: Pt, repeat: boolean): void {
   if (style === null || target.value.kind !== 'prim') return
   const found = findTwin2dPrim(style.prims, target.value.id)
   if (found === null) return
+  const rec = recordingVariant.value
+  if (rec !== null) {
+    const current = effectivePrimForVariant(
+      found.prim,
+      rec.patch[found.prim.id],
+    )
+    const moved = nudgePrimBy(current, style.size, delta)
+    if (moved === current) return
+    const nextVariant = withVariantPrimPatch(
+      rec,
+      found.prim.id,
+      diffPrimToPatch(found.prim, moved),
+    )
+    if (!repeat) emit('endMerge')
+    emit(
+      'merge',
+      updateVariant(props.config, style, nextVariant),
+      `studio:rec-nudge:${style.id}:${rec.id}:${found.prim.id}`,
+    )
+    return
+  }
   const moved = nudgePrimBy(found.prim, style.size, delta)
   if (moved === found.prim) return
   if (!repeat) emit('endMerge')
@@ -287,13 +399,15 @@ function onStudioNudge(delta: Pt, repeat: boolean): void {
 }
 
 function onStudioRemove(): void {
+  if (recordingVariant.value !== null) return
   if (target.value.kind === 'prim') onRemovePrim(target.value.id)
   else if (target.value.kind === 'port') onRemovePort(target.value.id)
 }
 
 function onStudioEscape(): void {
   if (tool.value !== 'select') tool.value = 'select'
-  else onSelectRoot()
+  else if (target.value.kind !== 'root') onSelectRoot()
+  else if (recordingVariantId.value !== '') recordingVariantId.value = ''
 }
 
 useTwin2dShortcuts({
@@ -304,7 +418,9 @@ useTwin2dShortcuts({
     redo: () => emit('redo'),
     copy: () => emit('copyPrim'),
     cut: () => {
-      if (target.value.kind !== 'prim') return
+      if (recordingVariant.value !== null || target.value.kind !== 'prim') {
+        return
+      }
       emit('copyPrim')
       onRemovePrim(target.value.id)
     },
@@ -405,8 +521,16 @@ useTwin2dShortcuts({
       </div>
     </header>
 
+    <StyleStudioVariantBar
+      v-if="nodeStyle !== null"
+      :variants="nodeStyle.variants"
+      :recording-id="recordingVariant?.id ?? ''"
+      @record="onRecordVariant"
+      @add-preset="onAddVariantPreset"
+    />
+
     <DtEmpty
-      v-if="nodeStyle === null"
+      v-if="nodeStyle === null || canvasNodeStyle === null"
       class="flex-1"
       icon="palette"
       title="未找到指定样式"
@@ -432,6 +556,8 @@ useTwin2dShortcuts({
           :node-style="nodeStyle"
           :target="target"
           :selected-prim="selectedPrim"
+          :recording-variant-id="recordingVariant?.id ?? ''"
+          :patched-prims="patchedPrims"
           @change="emit('change', $event)"
           @pick-target="pickTarget"
           @pick-prim="onPickPrim"
@@ -445,18 +571,21 @@ useTwin2dShortcuts({
           @add-variant="onAddVariant"
           @remove-variant="onRemoveVariant"
           @move-variant="onMoveVariant"
+          @record-variant="onRecordVariant"
         />
       </template>
 
       <template #canvas>
         <StyleStudioCanvas
-          :node-style="nodeStyle"
+          :node-style="canvasNodeStyle"
           :selected-prim="selectedPrim"
           :selected-port="selectedPort"
           :show-outline="showOutline"
           :show-grid="showGrid"
           :checkerboard="checkerboard"
           :tool="tool"
+          :recording-label="recordingLabel"
+          :recording-preview="recordingPreview"
           @select-root="onSelectRoot"
           @pick-prim="onPickPrim"
           @pick-port="onPickPort"
@@ -472,16 +601,19 @@ useTwin2dShortcuts({
           :config="config"
           :node-style="nodeStyle"
           :target="target"
+          :recording-variant="recordingVariant"
           @change="emit('change', $event)"
           @merge="(next, key) => emit('merge', next, key)"
           @end-merge="emit('endMerge')"
           @select-root="onSelectRoot"
+          @pick-prim="onPickPrim"
           @select-port="onPickPort"
           @select-slot="pickTarget({ kind: 'slot', key: $event })"
           @copy-prim="emit('copyPrim')"
           @remove-prim="onRemovePrim"
           @remove-variant="onRemoveVariant"
           @move-variant="onMoveVariant"
+          @exit-recording="onRecordVariant('')"
         />
       </template>
     </DtResizableLayout>

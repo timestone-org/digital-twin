@@ -27,6 +27,11 @@ import type {
 export const ACCENT = 'var(--t2-accent)'
 /** 状态点取色的变量；`hidden` 档整个不注入，故状态点靠 `when` 摘掉 */
 export const STATUS = 'var(--t2-status)'
+/** 运行时由节点盒注入、可供样式取色器直接引用的语义变量集合。 */
+export const TWIN_2D_NODE_VARS = Object.freeze({
+  accent: ACCENT,
+  status: STATUS,
+})
 /** 盒渐变的两端，同由 `injectVars` 注入 */
 export const FILL_A = 'var(--t2-fill-a)'
 export const FILL_B = 'var(--t2-fill-b)'

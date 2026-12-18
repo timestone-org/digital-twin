@@ -29,6 +29,7 @@ import type {
   Twin2dFieldTest,
   Twin2dHasMode,
   Twin2dNodeField,
+  Twin2dSlot,
   Twin2dState,
   Twin2dStatus,
   Twin2dThresholdOp,
@@ -50,6 +51,8 @@ const props = defineProps<{
   depth?: number
   /** 这一格必须有条件（变体那一处），不摆「不判条件」的出口。 */
   required?: boolean
+  /** 当前样式已声明的数据槽，供「槽位读数 / 槽位有没有值」一键点选。 */
+  slots?: readonly Twin2dSlot[]
 }>()
 
 const emit = defineEmits<{
@@ -178,6 +181,10 @@ const inner = computed<Twin2dCondition | null>(() => {
 
 /** 一项都没有的名单；不每次现造一个，免得下游的输入框每帧白重播一次。 */
 const NO_LIST: readonly string[] = Object.freeze([])
+const NO_SLOTS: readonly Twin2dSlot[] = Object.freeze([])
+const availableSlots = computed<readonly Twin2dSlot[]>(
+  () => props.slots ?? NO_SLOTS,
+)
 
 /** 名单那一格现在挂在哪一档上；`present` 一档不看名单，所以那时不摆。 */
 const list = computed<readonly string[] | null>(() => {
@@ -306,6 +313,16 @@ function writeList(next: readonly string[]): void {
   else if (hasAt !== null) write({ ...hasAt, slots: next })
   else if (fieldAt !== null) write({ ...fieldAt, in: next })
 }
+
+/** 在 `has` 条件的槽键名单里一键增删某个已定义槽位。 */
+function toggleHasSlot(key: string): void {
+  const at = has.value
+  if (at === null) return
+  const next = at.slots.includes(key)
+    ? at.slots.filter((item) => item !== key)
+    : [...at.slots, key]
+  write({ ...at, slots: next })
+}
 </script>
 
 <template>
@@ -397,6 +414,26 @@ function writeList(next: readonly string[]): void {
           data-test="cond-slot-key"
           @update:model-value="writeSlot({ slot: $event })"
         />
+        <div
+          v-if="availableSlots.length > 0"
+          class="flex flex-wrap gap-1"
+          role="group"
+          aria-label="已有数据槽快选"
+          data-test="cond-slot-chips"
+        >
+          <DtButton
+            v-for="item in availableSlots"
+            :key="item.key"
+            size="xs"
+            :variant="slot.slot === item.key ? 'soft' : 'outline'"
+            :intent="slot.slot === item.key ? 'primary' : 'neutral'"
+            :title="item.key"
+            :data-test="`cond-slot-chip-${item.key}`"
+            @click="writeSlot({ slot: item.key })"
+          >
+            {{ item.label ? `${item.label} (${item.key})` : item.key }}
+          </DtButton>
+        </div>
         <DtSelect
           :model-value="slot.op"
           :options="OP_OPTIONS"
@@ -466,10 +503,32 @@ function writeList(next: readonly string[]): void {
         @update:model-value="writeList"
       />
 
+      <div
+        v-if="has !== null && availableSlots.length > 0"
+        class="flex flex-wrap gap-1"
+        role="group"
+        aria-label="勾选已有数据槽"
+        data-test="cond-has-chips"
+      >
+        <DtButton
+          v-for="item in availableSlots"
+          :key="item.key"
+          size="xs"
+          :variant="has.slots.includes(item.key) ? 'soft' : 'outline'"
+          :intent="has.slots.includes(item.key) ? 'primary' : 'neutral'"
+          :title="item.key"
+          :data-test="`cond-has-chip-${item.key}`"
+          @click="toggleHasSlot(item.key)"
+        >
+          {{ item.label ? `${item.label} (${item.key})` : item.key }}
+        </DtButton>
+      </div>
+
       <ConditionField
         v-if="inner !== null"
         :model-value="inner"
         :depth="level + 1"
+        :slots="availableSlots"
         required
         data-test="cond-inner"
         @update:model-value="writeInner"
