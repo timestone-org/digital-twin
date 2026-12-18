@@ -162,6 +162,12 @@ class ImagePinningTests(unittest.TestCase):
             "server/services/auth-server/Dockerfile:1"
         ]
 
+    def test_lockfile_guard_includes_platform_nodetools_lockfile(self) -> None:
+        assert (
+            "server/services/platform-server/nodetools/package-lock.json"
+            in gate.LOCKFILES
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

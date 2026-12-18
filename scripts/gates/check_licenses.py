@@ -20,6 +20,14 @@ from _report import ROOT, Violation, at, main, read
 
 REVIEWED = Path(__file__).resolve().parent / "licenses-reviewed.json"
 PNPM_STORE = ROOT / "web" / "node_modules" / ".pnpm"
+NODETOOLS_LOCK = (
+    ROOT
+    / "server"
+    / "services"
+    / "platform-server"
+    / "nodetools"
+    / "package-lock.json"
+)
 
 ALLOWED = re.compile(
     r"^(MIT|MIT-0|BSD|BSD-2-Clause|BSD-3-Clause|0BSD|Apache-2\.0|ISC"
@@ -174,10 +182,37 @@ def _first_line(value: str) -> str:
     return value.strip()
 
 
-def _node_licenses() -> dict[str, str]:
-    if not PNPM_STORE.is_dir():
+def _nodetools_licenses() -> dict[str, str]:
+    """读取 platform-server/nodetools 锁文件里的非 dev 生产依赖许可证。"""
+    if not NODETOOLS_LOCK.is_file():
         return {}
+    try:
+        payload = _as_object(json.loads(read(NODETOOLS_LOCK)))
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return {}
+    packages = _as_object(payload.get("packages"))
     found: dict[str, str] = {}
+    for pkg_path, raw_entry in sorted(packages.items()):
+        if not pkg_path:
+            continue
+        entry = _as_object(raw_entry)
+        if entry.get("dev") is True:
+            continue
+        raw_name = entry.get("name")
+        name = (
+            raw_name
+            if isinstance(raw_name, str) and raw_name
+            else pkg_path.split("node_modules/")[-1]
+        )
+        raw_license = entry.get("license") or entry.get("licenses") or "未声明"
+        found[f"npm:{name}"] = _spell(raw_license)
+    return found
+
+
+def _node_licenses() -> dict[str, str]:
+    found = _nodetools_licenses()
+    if not PNPM_STORE.is_dir():
+        return found
     for manifest in sorted(PNPM_STORE.glob("*/node_modules/*/package.json")):
         found.update(_node_entry(manifest))
     for manifest in sorted(PNPM_STORE.glob("*/node_modules/@*/*/package.json")):

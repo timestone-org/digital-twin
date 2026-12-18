@@ -329,3 +329,11 @@ def test_baseline_mode_prints_merge_base(
     monkeypatch.setattr(ci_scope.sys, "argv", ["ci_scope.py", "baseline"])
     ci_scope.main()
     assert capsys.readouterr().out.strip() == base
+
+
+def test_nodetools_lockfile_change_triggers_supply_chain_audit() -> None:
+    scope = plan(
+        ["server/services/platform-server/nodetools/package-lock.json"]
+    )
+    assert scope.should_audit
+    assert "supply-chain" in scope.jobs()

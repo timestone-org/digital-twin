@@ -248,6 +248,8 @@ def service_path(scope: Scope, name: str, area: str, path: str) -> None:
 
 def platform_path(scope: Scope, area: str, path: str) -> None:
     """前端用例会直接读取平台目录中的部分文件。Args: scope, area, path。"""
+    if area == "nodetools":
+        scope.should_audit = True
     if area == "scripts":
         scope.suites.add("deployment")
         scope.should_check_generated |= "/export_" in path

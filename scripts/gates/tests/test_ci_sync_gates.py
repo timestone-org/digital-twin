@@ -373,3 +373,14 @@ def test_web_lint_includes_e2e_when_pages_are_scoped(tmp_path: Path) -> None:
     assert result.returncode == 0, result.stderr
     recorded = (tmp_path / "pnpm_args").read_text(encoding="utf-8")
     assert " e2e" in f" {recorded}"
+
+
+def test_supply_chain_job_audits_platform_nodetools() -> None:
+    steps = _workflow_steps("supply-chain")
+    assert any(
+        step.get("working-directory")
+        == "server/services/platform-server/nodetools"
+        and "npm audit --omit=dev --audit-level=high"
+        in str(step.get("run", ""))
+        for step in steps
+    )

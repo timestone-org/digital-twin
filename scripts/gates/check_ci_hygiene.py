@@ -28,7 +28,11 @@ from _report import (
 WORKFLOWS = ROOT / ".github" / "workflows"
 ACTIONS = ROOT / ".github" / "actions"
 GATES = ROOT / "scripts" / "gates"
-LOCKFILES = ("server/uv.lock", "web/pnpm-lock.yaml")
+LOCKFILES = (
+    "server/uv.lock",
+    "web/pnpm-lock.yaml",
+    "server/services/platform-server/nodetools/package-lock.json",
+)
 
 USES = re.compile(r"^\s*(?:-\s*)?uses:\s*(?P<ref>\S+)")
 PINNED = re.compile(r"^[\w.-]+/[\w.-]+(?:/[\w.-]+)*@[0-9a-f]{40}$")

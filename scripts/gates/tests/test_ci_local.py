@@ -16,14 +16,18 @@ def _run_fast(
     pnpm_script: str,
     expected_status: int,
     *options: str,
+    npm_script: str = "#!/bin/sh\nexit 0\n",
 ) -> str:
     """用临时工具替身执行实际的 Bash 入口。"""
     uv = tmp_path / "uv"
     uv.write_text(uv_script, encoding="utf-8")
     pnpm = tmp_path / "pnpm"
     pnpm.write_text(pnpm_script, encoding="utf-8")
+    npm = tmp_path / "npm"
+    npm.write_text(npm_script, encoding="utf-8")
     uv.chmod(0o700)
     pnpm.chmod(0o700)
+    npm.chmod(0o700)
 
     result = subprocess.run(
         [
@@ -102,7 +106,7 @@ def test_fast_ci_overlaps_checks_and_reports_both_failures(
             "2",
         )
     assert output.count("❌") == 2
-    assert output.count("✅") == 36
+    assert output.count("✅") == 37
     assert "tests failed" in output
     assert "lint failed" in output
 
@@ -114,10 +118,12 @@ def test_fast_ci_serial_limit_runs_each_check_once(tmp_path: Path) -> None:
         'echo "$*" >> "$TMPDIR/commands"\n'
         'rmdir "$TMPDIR/busy"\n'
     )
-    output = _run_fast(tmp_path, command, command, 0, "-j", "1")
+    output = _run_fast(
+        tmp_path, command, command, 0, "-j", "1", npm_script=command
+    )
     commands = (tmp_path / "commands").read_text().splitlines()
-    assert len(commands) == len(set(commands)) == 43
-    assert output.count("✅") == 38
+    assert len(commands) == len(set(commands)) == 44
+    assert output.count("✅") == 39
     assert any("check_secrets.py" in item for item in commands)
     assert any("check_generated_types.py" in item for item in commands)
     assert any("check_bundle_budget.py" in item for item in commands)
@@ -128,6 +134,7 @@ def test_fast_ci_serial_limit_runs_each_check_once(tmp_path: Path) -> None:
     )
     assert any("pip-audit" in item for item in commands)
     assert "audit --audit-level=high" in commands
+    assert "audit --omit=dev --audit-level=high" in commands
     assert "lint:e2e" in commands
     manifest = json.loads((ROOT / "web/package.json").read_text())
     steps = manifest["scripts"]["lint"].split(" && ")
