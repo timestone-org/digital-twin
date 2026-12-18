@@ -1,23 +1,21 @@
 <script setup lang="ts">
 /**
- * @fileoverview 西门子 S7 DB 块批量建点弹窗：支持粘贴 TIA Portal DB 源码/变量表
+ * @fileoverview 西门子 S7 DB 块批量建点弹窗：支持上传/粘贴 TIA Portal DB 源码或变量表
  * 自动推算偏移量，或按起始字节与步长快速生成连续偏移点位阵列。
  */
-import { computed, onUnmounted, ref, watch } from 'vue'
-import { COLLECT_MIN_INTERVAL_MS, type DtTableColumn } from '@dt/contracts'
+import { computed, onUnmounted, ref, shallowRef, watch } from 'vue'
+import { COLLECT_MIN_INTERVAL_MS } from '@dt/contracts'
 import {
   DtButton,
-  DtCard,
-  DtCheckbox,
   DtEmpty,
   DtField,
+  DtFilePicker,
   DtInput,
   DtModal,
   DtNotice,
   DtNumberInput,
   DtSelect,
   DtSwitch,
-  DtTable,
   DtTag,
   DtTextarea,
   useToast,
@@ -25,6 +23,7 @@ import {
 
 import { useFormDirty } from '@/composables/useFormDirty'
 import { codeProblems, toPointItems } from '../scripts/importDrafts'
+import { pointCodeProblem } from '../scripts/pointCode'
 import { loadRomanize } from '../scripts/romanize'
 import {
   S7_AREA_OPTIONS,
@@ -40,12 +39,16 @@ import {
   type S7BatchDraft,
 } from '../scripts/s7DbParser'
 import { useHttpPointImport } from '../scripts/useHttpPointImport'
+import S7DbPreviewSection from './S7DbPreviewSection.vue'
 
 const props = defineProps<{ modelValue: boolean; sourceId: string }>()
 const emit = defineEmits<{
   'update:modelValue': [value: boolean]
   imported: []
 }>()
+
+const DB_FILE_ACCEPT = '.db,.scl,.stl,.txt,.tsv,.csv,text/plain'
+const DB_NAME_PATTERN = /(?:^|[^a-z0-9])db(\d{1,5})(?:$|[^0-9])/i
 
 const SAMPLE_SCL = `DATA_BLOCK "DB_Line1"
 STRUCT
@@ -59,18 +62,10 @@ STRUCT
 END_STRUCT;
 END_DATA_BLOCK`
 
-const COLUMNS: readonly DtTableColumn[] = [
-  { key: 'select', label: '', width: '2.75rem' },
-  { key: 'address', label: '规范寻址串', width: '11rem' },
-  { key: 'classic', label: '对照记法', width: '8.5rem' },
-  { key: 'name', label: '名称', width: '11rem' },
-  { key: 'code', label: '点位编码', width: '11rem' },
-  { key: 'type', label: '类型', width: '5rem' },
-]
-
 const mode = ref<'source' | 'series'>('source')
 const dbNumber = ref<number | undefined>(10)
 const sourceText = ref('')
+const sourceFileName = ref('')
 
 const seriesArea = ref<S7Area>('db')
 const seriesStartByte = ref<number | undefined>(0)
@@ -81,8 +76,8 @@ const seriesCount = ref<number | undefined>(8)
 const seriesCodePrefix = ref('temp')
 const seriesNamePrefix = ref('温区')
 
-const rows = ref<S7BatchDraft[]>([])
-const selected = ref(new Set<string>())
+const rows = shallowRef<S7BatchDraft[]>([])
+const selected = shallowRef(new Set<string>())
 const parseError = ref<string | null>(null)
 const skippedLines = ref(0)
 
@@ -102,6 +97,7 @@ const { isDirty } = useFormDirty(
     seriesArea,
     seriesStartByte,
     seriesKind,
+    seriesStrLength,
     seriesCount,
     seriesCodePrefix,
     seriesNamePrefix,
@@ -115,6 +111,9 @@ const { isDirty } = useFormDirty(
   () => props.modelValue,
 )
 
+const isStringSeries = computed(
+  () => seriesKind.value === 'string' || seriesKind.value === 'char',
+)
 const hasRows = computed(() => rows.value.length > 0)
 const chosen = computed(() =>
   rows.value.filter((row) => selected.value.has(row.id)),
@@ -150,6 +149,7 @@ watch(
     mode.value = 'source'
     dbNumber.value = 10
     sourceText.value = ''
+    sourceFileName.value = ''
     rows.value = []
     selected.value = new Set()
     parseError.value = null
@@ -171,31 +171,57 @@ const seriesAreaValue = computed<string>({
   },
 })
 
+function defaultStepFor(kind: S7ValueKind, strLen: number): number {
+  const steps: Record<S7ValueKind, number> = {
+    bool: 1,
+    int8: 1,
+    uint8: 1,
+    int16: 2,
+    uint16: 2,
+    int32: 4,
+    uint32: 4,
+    float32: 4,
+    float64: 8,
+    time: 4,
+    string: strLen + 2,
+    char: strLen,
+  }
+  return steps[kind]
+}
+
 const seriesKindValue = computed<string>({
   get: () => seriesKind.value,
   set: (value) => {
     const next = S7_VALUE_KINDS.find((one) => one === value) ?? 'float32'
     seriesKind.value = next
-    const defaultSteps: Record<S7ValueKind, number> = {
-      bool: 1,
-      int8: 1,
-      uint8: 1,
-      int16: 2,
-      uint16: 2,
-      int32: 4,
-      uint32: 4,
-      float32: 4,
-      float64: 8,
-      time: 4,
-      string: (seriesStrLength.value ?? 20) + 2,
-      char: seriesStrLength.value ?? 20,
-    }
-    seriesStepBytes.value = defaultSteps[next]
+    seriesStepBytes.value = defaultStepFor(next, seriesStrLength.value ?? 20)
   },
 })
 
+watch(seriesStrLength, (next) => {
+  if (!isStringSeries.value || next === undefined || next < 1) return
+  seriesStepBytes.value = defaultStepFor(seriesKind.value, Math.round(next))
+})
+
 function fillSample(): void {
+  sourceFileName.value = ''
   sourceText.value = SAMPLE_SCL
+}
+
+async function onSourceFile(files: File[]): Promise<void> {
+  const file = files[0]
+  if (file === undefined) return
+  try {
+    const raw = await file.text()
+    sourceFileName.value = file.name
+    sourceText.value = raw.startsWith('\uFEFF') ? raw.slice(1) : raw
+    const match = DB_NAME_PATTERN.exec(file.name)
+    const inferred = match ? Number(match[1]) : 0
+    if (inferred >= 1 && inferred <= 65_535) dbNumber.value = inferred
+    await parseSource()
+  } catch {
+    parseError.value = 'DB 源文件读取失败，请确认文件为 UTF-8 文本格式'
+  }
 }
 
 async function parseSource(): Promise<void> {
@@ -237,10 +263,44 @@ function toggleRow(id: string, enabled: boolean): void {
   selected.value = next
 }
 
+function selectAllRows(): void {
+  selected.value = new Set(rows.value.map((row) => row.id))
+}
+
+function clearSelection(): void {
+  selected.value = new Set()
+}
+
 function updateRow(id: string, key: 'name' | 'code', value: string): void {
   rows.value = rows.value.map((row) =>
     row.id === id ? { ...row, [key]: value } : row,
   )
+}
+
+function nextUniqueCode(base: string, used: Set<string>): string {
+  const clean =
+    pointCodeProblem(base) === null
+      ? base
+      : base.replace(/[\s:]+/g, '_').slice(0, 56) || 's7_point'
+  if (!used.has(clean) && pointCodeProblem(clean) === null) return clean
+  for (let seq = 2; seq < 10_000; seq += 1) {
+    const suffix = `_${seq}`
+    const candidate = `${clean.slice(0, 64 - suffix.length)}${suffix}`
+    if (!used.has(candidate) && pointCodeProblem(candidate) === null)
+      return candidate
+  }
+  return clean
+}
+
+function dedupeConflictingCodes(): void {
+  const used = new Set(state.existing.value)
+  rows.value = rows.value.map((row) => {
+    if (!selected.value.has(row.id)) return row
+    const trimmed = row.code.trim()
+    const resolved = nextUniqueCode(trimmed || 's7_point', used)
+    used.add(resolved)
+    return resolved === row.code ? row : { ...row, code: resolved }
+  })
 }
 
 async function submit(): Promise<void> {
@@ -277,6 +337,7 @@ async function submit(): Promise<void> {
     :model-value="modelValue"
     :dirty="isDirty"
     title="从 DB 块批量生成点位"
+    description="支持导入或粘贴 TIA Portal DB 源码自动对齐偏移，或按步长批量生成连续点位阵列"
     width="68rem"
     :close-on-backdrop="!isBusy"
     @update:model-value="emit('update:modelValue', $event)"
@@ -292,6 +353,7 @@ async function submit(): Promise<void> {
       <DtNotice
         v-for="failure in state.outcome.value?.failures ?? []"
         :key="failure.batch"
+        role="alert"
         intent="danger"
         icon="alert-circle"
       >
@@ -329,7 +391,16 @@ async function submit(): Promise<void> {
               aria-label="目标 DB 块编号"
             />
           </DtField>
-          <div class="flex items-end gap-2 sm:col-span-2">
+          <div
+            class="flex flex-wrap items-center gap-2 self-end pb-0.5 sm:col-span-2"
+          >
+            <DtFilePicker
+              :accept="DB_FILE_ACCEPT"
+              label="上传 DB 源文件"
+              size="sm"
+              :disabled="isBusy"
+              @select="onSourceFile"
+            />
             <DtButton
               variant="outline"
               size="sm"
@@ -341,17 +412,21 @@ async function submit(): Promise<void> {
             <DtButton
               variant="outline"
               size="sm"
+              intent="primary"
               :disabled="isBusy || sourceText.trim() === ''"
               @click="void parseSource()"
             >
               解析并预览
             </DtButton>
+            <DtTag v-if="sourceFileName" mono size="sm">
+              {{ sourceFileName }}
+            </DtTag>
           </div>
         </div>
         <DtTextarea
           v-model="sourceText"
           label="DB 源码（SCL/STL）或从 Excel 复制的制表符变量表"
-          hint="支持 TIA Portal 右键「从块生成源」文本，按非优化 DB 对齐规则自动推算偏移；若含偏移列则优先采用显式偏移。"
+          hint="支持 TIA Portal 右键「从块生成源」导出的 .db/.scl 文本，按非优化 DB 对齐规则自动推算偏移；若含偏移列则优先采用显式偏移。"
           :placeholder="SAMPLE_SCL"
           :rows="5"
           :disabled="isBusy"
@@ -397,6 +472,18 @@ async function submit(): Promise<void> {
             />
           </DtField>
           <DtField
+            v-if="isStringSeries"
+            label="字符长度（1–200）"
+            hint="STRING[N] 实际占 N+2 字节，CHAR[N] 占 N 字节。"
+            required
+          >
+            <DtNumberInput
+              v-model="seriesStrLength"
+              :range="{ min: 1, max: 200, step: 1 }"
+              :disabled="isBusy"
+            />
+          </DtField>
+          <DtField
             v-if="seriesKind !== 'bool'"
             label="字节步长"
             hint="连续排列默认等于类型字节数，结构体可调大步长。"
@@ -427,6 +514,7 @@ async function submit(): Promise<void> {
           <DtButton
             variant="outline"
             size="sm"
+            intent="primary"
             :disabled="isBusy"
             @click="generateSeries"
           >
@@ -435,83 +523,55 @@ async function submit(): Promise<void> {
         </div>
       </template>
 
-      <DtNotice v-if="parseError" intent="danger" icon="alert-circle">
+      <DtNotice
+        v-if="parseError"
+        role="alert"
+        intent="danger"
+        icon="alert-circle"
+      >
         {{ parseError }}
       </DtNotice>
-      <DtNotice v-if="state.error.value" intent="danger" icon="alert-circle">
+      <DtNotice
+        v-if="state.error.value"
+        role="alert"
+        intent="danger"
+        icon="alert-circle"
+      >
         {{ state.error.value }}
       </DtNotice>
       <DtNotice v-if="skippedLines > 0" intent="info" icon="alert-circle">
         已忽略 {{ skippedLines }} 行不支持的复合结构或空行（如嵌套
         Struct/Array），其余基础字段已展开。
       </DtNotice>
-      <DtNotice v-if="problems.size > 0" intent="warning" icon="alert-triangle">
+      <DtNotice
+        v-if="problems.size > 0"
+        role="alert"
+        intent="warning"
+        icon="alert-triangle"
+      >
         有
         {{ problems.size }}
-        个已选点位的编码无效、重复或与当前数据源冲突，请修改后提交。
+        个已选点位的编码无效、重复或与当前数据源冲突，可手动修改或点击「自动去重冲突编码」。
       </DtNotice>
 
       <DtEmpty
         v-if="!hasRows && !parseError"
         size="inline"
-        title="点击解析或生成后，在此核对偏移、名称与编码再批量入库。"
+        title="上传/粘贴 DB 源码或设置连续阵列参数后，在此核对偏移、名称与编码再批量入库。"
       />
 
-      <DtCard v-if="hasRows" padding="none" class="overflow-hidden">
-        <div class="max-h-64 overflow-auto">
-          <DtTable
-            :columns="COLUMNS"
-            :rows="rows"
-            fixed-layout
-            caption="待创建 S7 点位预览"
-          >
-            <template #cell-select="{ row }">
-              <DtCheckbox
-                :model-value="selected.has(row.id)"
-                :aria-label="`选择 ${row.name}`"
-                :disabled="isBusy"
-                @update:model-value="toggleRow(row.id, $event)"
-              />
-            </template>
-            <template #cell-address="{ row }">
-              <DtTag mono size="sm">{{ row.address }}</DtTag>
-            </template>
-            <template #cell-classic="{ row }">
-              <span class="font-mono text-xs text-text-secondary">{{
-                row.classic
-              }}</span>
-            </template>
-            <template #cell-name="{ row }">
-              <DtInput
-                :model-value="row.name"
-                size="sm"
-                :disabled="isBusy"
-                @update:model-value="updateRow(row.id, 'name', $event)"
-              />
-            </template>
-            <template #cell-code="{ row }">
-              <DtInput
-                :model-value="row.code"
-                size="sm"
-                class="font-mono"
-                :disabled="isBusy"
-                @update:model-value="updateRow(row.id, 'code', $event)"
-              />
-              <span
-                v-if="problems.has(row.address)"
-                class="block text-xs text-state-danger"
-              >
-                {{ problems.get(row.address) }}
-              </span>
-            </template>
-            <template #cell-type="{ row }">
-              <span class="text-xs text-text-secondary">{{
-                row.fieldType
-              }}</span>
-            </template>
-          </DtTable>
-        </div>
-      </DtCard>
+      <S7DbPreviewSection
+        v-if="hasRows"
+        :rows="rows"
+        :selected="selected"
+        :problems="problems"
+        :disabled="isBusy"
+        @toggle-row="toggleRow"
+        @select-all="selectAllRows"
+        @clear-selection="clearSelection"
+        @update-row="updateRow"
+        @dedupe-codes="dedupeConflictingCodes"
+      />
 
       <template v-if="hasRows">
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">

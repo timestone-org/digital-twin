@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 从 CSV 批量导入点位：下模板 → 选文件 → 预检 → 逐批提交。
+ * @fileoverview 从 Excel（.xlsx）或 CSV 批量导入点位：下模板 → 拖拽/选文件 → 预检预览 → 逐批提交。
  *
  * 预检的三类问题分开讲（见 `useCsvPreflight`）；这里只管把它们摆出来。
  *
@@ -8,25 +8,31 @@
  * 进库了——只说「失败」会让用户以为一条都没进，然后重导一次撞一堆 409。
  */
 import { computed, ref, watch } from 'vue'
-import type { CollectSource, DtTableColumn } from '@dt/contracts'
+import type { CollectSource } from '@dt/contracts'
 import { COLLECT_POINT_BATCH_MAX } from '@dt/contracts'
 import {
   DtButton,
-  DtCard,
   DtFilePicker,
+  DtIcon,
   DtModal,
   DtNotice,
   DtProgress,
   DtSwitch,
-  DtTable,
   DtTag,
-  DtIconButton,
+  useToast,
 } from '@dt/ui'
 
+import { describeError } from '@/composables/useAsyncList'
+import { protocolLabel } from '@/features/collect/protocols'
 import { downloadCsv } from '@/utils/downloadJson'
-import { CSV_COLUMNS, templateCsv } from '../scripts/pointCsv'
+import { CSV_COLUMNS, errorRowsToCsv, templateCsv } from '../scripts/pointCsv'
 import { importCsvPoints, type CsvImportOutcome } from '../scripts/pointImport'
+import {
+  downloadPointsExportXlsx,
+  downloadPointTemplateXlsx,
+} from '../scripts/pointWorkbook'
 import { useCsvPreflight } from '../scripts/useCsvPreflight'
+import ImportPreviewSection from './ImportPreviewSection.vue'
 
 const props = defineProps<{
   modelValue: boolean
@@ -37,10 +43,8 @@ const emit = defineEmits<{
   imported: []
 }>()
 
-const ERROR_COLUMNS: readonly DtTableColumn[] = [
-  { key: 'line', label: '行', width: '5rem' },
-  { key: 'error', label: '问题' },
-]
+const FILE_ACCEPT =
+  '.xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
 
 const REQUIRED_LABELS = CSV_COLUMNS.filter((column) => column.required)
   .map((column) => column.label)
@@ -52,18 +56,30 @@ const {
   scanError,
   isSkippingExisting,
   isScanning,
+  isReading,
+  existingList,
+  existingCount,
   goodCount,
+  createCount,
+  updateCount,
+  skipCount,
+  previewRows,
   errorRows,
   duplicated,
   conflicting,
   submittable,
   isBlocked,
   reset,
+  clearFile,
   take,
   cancel,
 } = useCsvPreflight(() => props.source.protocol)
 
+const toast = useToast()
 const busy = ref(false)
+const isDragging = ref(false)
+const downloadingXlsx = ref(false)
+const exportingExisting = ref(false)
 const progress = ref({ done: 0, total: 0 })
 const outcome = ref<CsvImportOutcome | null>(null)
 const isDirty = computed(() => fileName.value !== '' && outcome.value === null)
@@ -72,6 +88,7 @@ const isDirty = computed(() => fileName.value !== '' && outcome.value === null)
 watch([() => props.modelValue, () => props.source.id], ([open]) => {
   if (!open) {
     cancel()
+    isDragging.value = false
     return
   }
   outcome.value = null
@@ -101,8 +118,65 @@ async function onSelect(files: File[]): Promise<void> {
   await take(file)
 }
 
-function downloadTemplate(): void {
+function onDragLeave(event: DragEvent): void {
+  const current = event.currentTarget
+  const related = event.relatedTarget
+  if (
+    current instanceof HTMLElement &&
+    related instanceof Node &&
+    current.contains(related)
+  )
+    return
+  isDragging.value = false
+}
+
+function onDrop(event: DragEvent): void {
+  isDragging.value = false
+  if (busy.value || isReading.value) return
+  const file = event.dataTransfer?.files?.[0]
+  if (file !== undefined) void onSelect([file])
+}
+
+function handleClearFile(): void {
+  outcome.value = null
+  clearFile()
+}
+
+async function downloadExcelTemplate(): Promise<void> {
+  if (downloadingXlsx.value) return
+  downloadingXlsx.value = true
+  try {
+    await downloadPointTemplateXlsx(props.source.protocol)
+  } catch (caught) {
+    toast.error(describeError(caught))
+  } finally {
+    downloadingXlsx.value = false
+  }
+}
+
+function downloadCsvTemplate(): void {
   downloadCsv(templateCsv(props.source.protocol), '点位导入模板')
+}
+
+async function exportExistingXlsx(): Promise<void> {
+  if (exportingExisting.value || existingList.value.length === 0) return
+  exportingExisting.value = true
+  try {
+    await downloadPointsExportXlsx(
+      existingList.value,
+      props.source.protocol,
+      props.source.protocol,
+    )
+    toast.success(`已导出当前 ${existingList.value.length} 个点位`)
+  } catch (caught) {
+    toast.error(describeError(caught))
+  } finally {
+    exportingExisting.value = false
+  }
+}
+
+function handleExportErrors(): void {
+  downloadCsv(errorRowsToCsv(errorRows.value), '点位导入异常行')
 }
 
 async function submit(): Promise<void> {
@@ -110,6 +184,7 @@ async function submit(): Promise<void> {
   if (
     busy.value ||
     isScanning.value ||
+    isReading.value ||
     scanError.value ||
     isBlocked.value ||
     items.length === 0
@@ -135,75 +210,180 @@ async function submit(): Promise<void> {
   <DtModal
     :model-value="modelValue"
     title="批量导入点位"
-    width="46rem"
+    :description="`协议：${protocolLabel(source.protocol)} · 支持 Excel（.xlsx）与 CSV 点位表批量新增或按编码增量更新`"
+    width="64rem"
     :dirty="isDirty"
     :close-on-backdrop="!busy"
     @update:model-value="handleModalUpdate"
   >
     <div class="flex flex-col gap-3">
-      <div class="flex flex-wrap items-center gap-2">
-        <DtIconButton
-          variant="outline"
-          size="sm"
-          intent="neutral"
-          icon="download"
-          label="下载导入模板"
-          @click="downloadTemplate"
-        />
-        <DtFilePicker
-          accept=".csv,text/csv"
-          label="选择 CSV 文件"
-          size="sm"
-          :disabled="busy"
-          @select="onSelect"
-        />
-        <DtTag v-if="fileName" mono size="sm">{{ fileName }}</DtTag>
+      <div
+        class="flex flex-col gap-1.5 rounded-md border border-border-subtle bg-surface-sunken/40 px-3 py-2.5"
+      >
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center gap-2">
+            <DtTag intent="primary" size="sm">第 1 步</DtTag>
+            <span class="text-sm font-medium text-text-primary">
+              下载协议导入模板
+            </span>
+            <DtTag size="sm">{{ protocolLabel(source.protocol) }}</DtTag>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <DtButton
+              variant="outline"
+              size="sm"
+              intent="primary"
+              icon="download"
+              :loading="downloadingXlsx"
+              :disabled="busy"
+              @click="downloadExcelTemplate"
+            >
+              下载 Excel 模板 (.xlsx)
+            </DtButton>
+            <DtButton
+              variant="outline"
+              size="sm"
+              intent="neutral"
+              icon="download"
+              :disabled="busy"
+              @click="downloadCsvTemplate"
+            >
+              下载 CSV 模板 (.csv)
+            </DtButton>
+            <DtButton
+              v-if="existingCount > 0"
+              variant="ghost"
+              size="sm"
+              intent="neutral"
+              icon="table"
+              :loading="exportingExisting"
+              :disabled="busy || isScanning"
+              @click="exportExistingXlsx"
+            >
+              导出当前 {{ existingCount }} 个点位 (.xlsx)
+            </DtButton>
+          </div>
+        </div>
+        <p class="m-0 text-xs text-text-secondary">
+          推荐下载 Excel
+          模板（含字段下拉校验、协议寻址示例与「填写说明」工作表）；也可直接导出当前点位表批量修改后再上传。
+          {{
+            REQUIRED_LABELS
+          }}为必填项，新增点位还需填写名称和寻址串；已存在相同编码时默认仅更新非空字段（0
+          和「否」均为有效值）。
+        </p>
       </div>
 
-      <p class="m-0 text-xs text-text-secondary">
-        导入模板使用带 BOM 的 UTF-8 编码。使用 Excel 编辑后，请保存为 CSV 格式。
-        {{ REQUIRED_LABELS }}为必填项。新增点位还需填写名称和寻址串。
-        同一数据源中已存在相同编码时，仅更新已填写的字段。留空时保留原值，0
-        和「否」均为有效值。
-      </p>
+      <div
+        class="flex flex-col gap-1.5 rounded-md border border-dashed px-3 py-2.5 transition-colors"
+        :class="
+          isDragging
+            ? 'border-accent-primary bg-accent-primary/10'
+            : 'border-border-default bg-surface-sunken/20'
+        "
+        @dragover.prevent="isDragging = true"
+        @dragleave.prevent="onDragLeave"
+        @drop.prevent="onDrop"
+      >
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center gap-2">
+            <DtTag intent="primary" size="sm">第 2 步</DtTag>
+            <span class="text-sm font-medium text-text-primary">
+              上传点位表文件
+            </span>
+            <span class="text-xs text-text-secondary">
+              拖拽 .xlsx / .csv 文件至此，或点击右侧按钮选择（单次最多 5,000
+              行）
+            </span>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <DtFilePicker
+              :accept="FILE_ACCEPT"
+              label="选择 Excel / CSV 文件"
+              size="sm"
+              :disabled="busy || isReading"
+              @select="onSelect"
+            />
+            <DtButton
+              v-if="fileName && !busy"
+              variant="ghost"
+              size="sm"
+              intent="neutral"
+              @click="handleClearFile"
+            >
+              清空文件
+            </DtButton>
+          </div>
+        </div>
 
-      <DtNotice v-if="scanError" intent="warning" icon="alert-triangle">
+        <div
+          v-if="fileName || isReading"
+          class="flex flex-wrap items-center gap-2 text-xs text-text-secondary"
+        >
+          <DtIcon name="paperclip" :size="14" class="shrink-0" />
+          <DtTag v-if="fileName" mono size="sm">{{ fileName }}</DtTag>
+          <span v-if="isReading" role="status">正在解析工作簿，请稍候…</span>
+          <span v-else-if="isScanning" role="status">
+            正在扫描当前数据源已有编码…
+          </span>
+        </div>
+      </div>
+
+      <DtNotice
+        v-if="scanError"
+        role="alert"
+        intent="warning"
+        icon="alert-triangle"
+      >
         已有点位加载失败（{{
           scanError
         }}），暂无法完成导入预检，请重新打开弹窗重试。
       </DtNotice>
 
-      <DtNotice v-if="parsed?.fatal" intent="danger" icon="alert-circle">
+      <DtNotice
+        v-if="parsed?.fatal"
+        role="alert"
+        intent="danger"
+        icon="alert-circle"
+      >
         {{ parsed.fatal }}
       </DtNotice>
 
       <template v-if="parsed && !parsed.fatal">
-        <div class="flex flex-wrap items-center gap-2 text-sm">
-          <DtTag intent="success">{{ goodCount }} 行通过字段校验</DtTag>
-          <DtTag v-if="errorRows.length > 0" intent="danger">
-            {{ errorRows.length }} 行未通过字段校验
-          </DtTag>
-          <DtTag v-if="conflicting.length > 0" intent="warning">
-            已有点位编码 {{ conflicting.length }} 个
-          </DtTag>
-          <DtTag v-if="duplicated.length > 0" intent="danger">
-            文件内重复编码 {{ duplicated.length }} 个
-          </DtTag>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center gap-2 text-sm">
+            <DtTag intent="success">{{ goodCount }} 行通过字段校验</DtTag>
+            <DtTag v-if="errorRows.length > 0" intent="danger">
+              {{ errorRows.length }} 行未通过字段校验
+            </DtTag>
+            <DtTag v-if="conflicting.length > 0" intent="warning">
+              已有点位编码 {{ conflicting.length }} 个
+            </DtTag>
+            <DtTag v-if="duplicated.length > 0" intent="danger">
+              文件内重复编码 {{ duplicated.length }} 个
+            </DtTag>
+          </div>
+
+          <DtSwitch
+            v-if="conflicting.length > 0"
+            v-model="isSkippingExisting"
+            label="跳过已有点位编码"
+            :disabled="busy"
+          />
         </div>
 
-        <DtNotice v-if="isBlocked" intent="danger" icon="alert-triangle">
+        <DtNotice
+          v-if="isBlocked"
+          role="alert"
+          intent="danger"
+          icon="alert-triangle"
+        >
           文件中包含重复的点位编码（{{ duplicated.slice(0, 5).join('、')
           }}{{
             duplicated.length > 5 ? ' 等' : ''
           }}）。同一数据源内的点位编码必须唯一，请修正重复编码后重新导入。
         </DtNotice>
 
-        <DtSwitch
-          v-if="conflicting.length > 0"
-          v-model="isSkippingExisting"
-          label="跳过已有点位编码"
-          :disabled="busy"
-        />
         <DtNotice
           v-if="conflicting.length > 0 && !isSkippingExisting"
           intent="warning"
@@ -213,28 +393,20 @@ async function submit(): Promise<void> {
           点位编码、历史记录和已有绑定保持不变。
         </DtNotice>
 
-        <DtCard
-          v-if="errorRows.length > 0"
-          padding="none"
-          class="overflow-hidden"
-        >
-          <div class="max-h-48 overflow-auto">
-            <DtTable
-              :columns="ERROR_COLUMNS"
-              :rows="errorRows"
-              fixed-layout
-              caption="未通过字段校验的行"
-            >
-              <template #cell-line="{ row }">第 {{ row.line }} 行</template>
-              <template #cell-error="{ row }">{{ row.error }}</template>
-            </DtTable>
-          </div>
-        </DtCard>
+        <ImportPreviewSection
+          :rows="previewRows"
+          :error-rows="errorRows"
+          :create-count="createCount"
+          :update-count="updateCount"
+          :skip-count="skipCount"
+          :disabled="busy"
+          @export-errors="handleExportErrors"
+        />
       </template>
 
       <template v-if="busy || outcome">
         <DtProgress :value="percent" show-label />
-        <p class="m-0 text-xs text-text-secondary">
+        <p class="m-0 text-xs text-text-secondary" role="status">
           已提交 {{ progress.done }} / {{ progress.total }} 条
         </p>
       </template>
@@ -254,6 +426,7 @@ async function submit(): Promise<void> {
         <DtNotice
           v-for="failure in outcome.failures"
           :key="failure.batch"
+          role="alert"
           intent="danger"
           icon="alert-circle"
         >
@@ -266,6 +439,13 @@ async function submit(): Promise<void> {
     </div>
 
     <template #footer>
+      <span
+        v-if="submittable.length > 0 && !outcome && !isBlocked"
+        class="mr-auto text-xs text-text-secondary"
+      >
+        本次提交：新增 {{ createCount }} 个 · 更新 {{ updateCount }} 个
+        <template v-if="skipCount > 0"> · 跳过 {{ skipCount }} 个</template>
+      </span>
       <DtButton
         variant="ghost"
         :disabled="busy"
@@ -275,7 +455,11 @@ async function submit(): Promise<void> {
       </DtButton>
       <DtButton
         :disabled="
-          isBlocked || isScanning || !!scanError || submittable.length === 0
+          isBlocked ||
+          isScanning ||
+          isReading ||
+          !!scanError ||
+          submittable.length === 0
         "
         :loading="busy"
         @click="submit"

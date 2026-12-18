@@ -12,6 +12,31 @@ export const BATCH_FIELDS = [
   { value: 'archive_max_interval_ms', label: '归档心跳（毫秒）' },
   { value: 'name_prefix', label: '名称添加前缀' },
 ]
+
+export const BATCH_FIELD_GUIDES: Readonly<
+  Record<string, { readonly placeholder: string; readonly hint: string }>
+> = {
+  unit: {
+    placeholder: '如：℃、kPa（留空将清空单位）',
+    hint: '统一修改所选点位的展示单位；留空并预览可将单位清空。',
+  },
+  sampling_interval_ms: {
+    placeholder: '如：1000',
+    hint: `请输入不少于 ${COLLECT_MIN_INTERVAL_MS} 毫秒的整数。`,
+  },
+  deadband: {
+    placeholder: '如：0.5',
+    hint: '请输入不小于 0 的数值；设为 0 表示数值变化即归档。',
+  },
+  archive_max_interval_ms: {
+    placeholder: '如：60000',
+    hint: `请输入不少于 ${COLLECT_MIN_ARCHIVE_HEARTBEAT_MS} 毫秒的整数。`,
+  },
+  name_prefix: {
+    placeholder: '如：1号车间_',
+    hint: '批量在现有点位名称前添加前缀，总长度不超过 128 字符。',
+  },
+}
 export interface PointEditPreview {
   id: string
   name: string

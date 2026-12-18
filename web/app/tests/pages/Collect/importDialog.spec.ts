@@ -13,7 +13,9 @@ import type { CollectPoint, CollectProtocol } from '@dt/contracts'
 import { DtFilePicker, DtSwitch } from '@dt/ui'
 
 import * as collectApi from '@/api/collect'
+import * as downloadUtil from '@/utils/downloadJson'
 import ImportPointsDialog from '@/pages/Collect/components/ImportPointsDialog.vue'
+import { buildPointTemplateWorkbook } from '@/pages/Collect/scripts/pointWorkbook'
 
 const HEADER = '点位编码,名称,寻址串'
 
@@ -495,5 +497,75 @@ describe('提交', () => {
     bodyButton('关闭')?.click()
     await flushPromises()
     expect(wrapper.emitted('update:modelValue')).toEqual([[false]])
+  })
+
+  it('支持直接上传 Excel（.xlsx）模板文件、筛选预览明细并拒绝旧版 .xls', async () => {
+    const bytes = await buildPointTemplateWorkbook('s7')
+    const copy = new Uint8Array(bytes.byteLength)
+    copy.set(bytes)
+    const xlsxFile = {
+      name: 's7_points.xlsx',
+      arrayBuffer: () => Promise.resolve(copy.buffer),
+    } as File
+
+    const wrapper = await render([point('oven_temp')], 's7')
+    expect(document.body.textContent).toContain('下载 Excel 模板 (.xlsx)')
+    expect(document.body.textContent).toContain('导出当前 1 个点位 (.xlsx)')
+
+    wrapper.findComponent(DtFilePicker).vm.$emit('select', [xlsxFile])
+    await vi.waitFor(() => {
+      expect(document.body.textContent).toContain('6 行通过字段校验')
+    })
+
+    expect(document.body.textContent).toContain('已有点位编码 1 个')
+    expect(document.body.textContent).toContain('DB10:0:float32')
+    expect(document.body.textContent).toContain('DB10:12:string[20]')
+
+    bodyButton('更新')?.click()
+    await flushPromises()
+    expect(document.body.textContent).toContain('oven_temp')
+
+    bodyButton('清空文件')?.click()
+    await flushPromises()
+    expect(document.body.textContent).not.toContain('s7_points.xlsx')
+
+    const oldXls = {
+      name: 'legacy.xls',
+      text: () => Promise.resolve(''),
+    } as File
+    wrapper.findComponent(DtFilePicker).vm.$emit('select', [oldXls])
+    await flushPromises()
+    expect(document.body.textContent).toContain('暂不支持旧版 .xls')
+  })
+
+  it('模板下载、现有点位导出与异常行 CSV 导出均可触发真实文件下载', async () => {
+    const csvSpy = vi
+      .spyOn(downloadUtil, 'downloadCsv')
+      .mockImplementation(() => undefined)
+    const bytesSpy = vi
+      .spyOn(downloadUtil, 'downloadBytes')
+      .mockImplementation(() => undefined)
+
+    const wrapper = await render([point('oven_temp')], 's7')
+    bodyButton('下载 Excel 模板 (.xlsx)')?.click()
+    await vi.waitFor(() => expect(bytesSpy).toHaveBeenCalledTimes(1))
+    expect(bytesSpy.mock.calls[0]?.[1]).toBe('西门子S7-点位导入模板.xlsx')
+
+    bodyButton('下载 CSV 模板 (.csv)')?.click()
+    expect(csvSpy).toHaveBeenCalledTimes(1)
+
+    bodyButton('导出当前 1 个点位 (.xlsx)')?.click()
+    await vi.waitFor(() => expect(bytesSpy).toHaveBeenCalledTimes(2))
+    expect(bytesSpy.mock.calls[1]?.[1]).toContain('.xlsx')
+
+    await select(
+      wrapper,
+      `${HEADER}\n,缺编码,DB10:0:float32\nt2,压力,DB10.DBD4`,
+    )
+    bodyButton('异常/重复')?.click()
+    await flushPromises()
+    bodyButton('导出异常行 CSV')?.click()
+    expect(csvSpy).toHaveBeenCalledTimes(2)
+    expect(csvSpy.mock.calls[1]?.[1]).toBe('点位导入异常行')
   })
 })
