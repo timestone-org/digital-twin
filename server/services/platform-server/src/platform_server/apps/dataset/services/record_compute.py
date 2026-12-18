@@ -38,7 +38,6 @@ from platform_server.apps.dataset.formula import (
     build_externals,
     build_plan,
     evaluate,
-    window_lower_bound,
 )
 from platform_server.apps.dataset.models import DatasetColumn, DatasetRecord
 from platform_server.apps.dataset.services.effective import (
@@ -50,6 +49,7 @@ from platform_server.apps.dataset.services.record_history import (
     ComputeScope,
     RowSpan,
     RowTarget,
+    earliest_window_lower_bound,
     fold_current,
     load_external_rows,
     load_formula_rows,
@@ -252,11 +252,16 @@ async def _run_passes(
 
     Args: session, scope, table_id, targets（按 ts 升序）, trailing。
     """
-    span = RowSpan(table_id=table_id, start=targets[0].ts, end=targets[-1].ts)
+    span = RowSpan(
+        table_id=table_id,
+        start=targets[0].ts,
+        end=targets[-1].ts,
+        timestamps=tuple(record.ts for record in targets),
+    )
     batch = _Batch(
         # 重算只写计算值，故 effective 值在整趟里不变，整批取一次
         values=[effective_values(record) for record in targets],
-        seeds=await _seed_rows(session, scope, table_id, span.start),
+        seeds=await _seed_rows(session, scope, table_id, span),
         peers=(
             _same_time_snapshots(targets, trailing)
             if scope.local_windows
@@ -477,24 +482,31 @@ async def _seed_rows(
     session: AsyncSession,
     scope: ComputeScope,
     table_id: uuid.UUID,
-    start: datetime,
+    span: RowSpan,
 ) -> list[RowSnapshot]:
     """区间之前的种子行：够 `PREV` 回溯、也够最宽的窗口覆盖。
 
     ⚠ 少了它，区间里最早那几行的 `PREV` 与时间窗会算成空——而它们在库里明明
     有上文，只是这一趟没取进来。
-    Args: session, scope, table_id, start。
+    Args: session, scope, table_id, span。
     """
-    lowers = [
-        window_lower_bound(start, spec, scope.timezone)
-        for spec in scope.local_windows
-    ]
     rows: list[DatasetRecord] = []
-    before = min(lowers) if lowers else start
-    if lowers:
+    before = (
+        earliest_window_lower_bound(
+            span.timestamps,
+            scope.local_windows,
+            scope.timezone,
+            fallback=span.start,
+        )
+        if scope.local_windows
+        else span.start
+    )
+    if scope.local_windows:
         rows = await load_formula_rows(
             session,
-            window=RecordWindow(table_id=table_id, since=before, before=start),
+            window=RecordWindow(
+                table_id=table_id, since=before, before=span.start
+            ),
         )
     missing = scope.max_prev - len(rows)
     rows.reverse()

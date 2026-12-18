@@ -6,6 +6,7 @@
 """
 
 import uuid
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, tzinfo
 from typing import Any
@@ -100,6 +101,28 @@ class RowSpan:
     table_id: uuid.UUID
     start: datetime
     end: datetime
+    # ⚠ 日历窗口（mo/y）下界在月末非单调，必须按整批目标时刻求最小下界
+    timestamps: tuple[datetime, ...] = ()
+
+
+def earliest_window_lower_bound(
+    timestamps: Sequence[datetime],
+    specs: Iterable[WindowSpec],
+    tz: tzinfo,
+    *,
+    fallback: datetime,
+) -> datetime:
+    """求整批目标时刻在给定窗口集下的最早下界，避免月末回退丢历史。
+
+    Args: timestamps, specs, tz, fallback。
+    """
+    moments = timestamps if timestamps else (fallback,)
+    lowers = [
+        window_lower_bound(moment, spec, tz)
+        for spec in specs
+        for moment in moments
+    ]
+    return min(lowers) if lowers else fallback
 
 
 async def load_formula_rows(
@@ -307,13 +330,14 @@ async def _external_series(
     可能比任何一个窗口的下界都早。少了它，跨表引用在整段区间上一路算空。
     Args: session, scope, span, table_id, code。
     """
+    specs = [
+        ref.spec for ref in scope.external_windows if ref.table_code == code
+    ]
     lower = min(
-        [
-            window_lower_bound(span.start, ref.spec, scope.timezone)
-            for ref in scope.external_windows
-            if ref.table_code == code
-        ]
-        + [span.start]
+        earliest_window_lower_bound(
+            span.timestamps, specs, scope.timezone, fallback=span.start
+        ),
+        span.start,
     )
     series = await load_formula_rows(
         session,
