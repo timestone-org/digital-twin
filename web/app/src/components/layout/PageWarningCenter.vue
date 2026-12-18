@@ -61,11 +61,7 @@ onBeforeUnmount(hidePreview)
 </script>
 
 <template>
-  <div
-    v-if="count || compact"
-    class="relative flex shrink-0"
-    :class="{ 'w-9': compact }"
-  >
+  <div v-if="count" class="relative flex shrink-0">
     <DtPopover
       v-if="count"
       :open="isOpen"

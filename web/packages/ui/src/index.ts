@@ -55,6 +55,7 @@ export { default as DtTag } from './components/DtTag/DtTag.vue'
 export { default as DtTextarea } from './components/DtTextarea/DtTextarea.vue'
 export { default as DtTipHost } from './components/DtTipHost/DtTipHost.vue'
 export { default as DtToastHost } from './components/DtToastHost/DtToastHost.vue'
+export { default as DtToolbar } from './components/DtToolbar/DtToolbar.vue'
 export { default as DtTooltip } from './components/DtTooltip/DtTooltip.vue'
 export { DT_OVERLAY_SIDES } from './overlay/placement'
 export type {
