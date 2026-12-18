@@ -61,9 +61,15 @@ describe('AiDock 顶栏布局契约', () => {
     expect(panel).toMatch(/^\s*transform-origin:\s*top right;$/m)
   })
 
-  it('入口使用语义表面变量，避免浅色主题下出现硬编码深色圆底', () => {
+  it('入口默认仅显示圆形图标并使用语义表面变量，有状态文案时再展开宽度', () => {
     const call = ruleBody('.ai-dock__call')
+    expect(call).toMatch(/^\s*width:\s*var\(--ctl-h-sm\);$/m)
+    expect(call).toMatch(/^\s*height:\s*var\(--ctl-h-sm\);$/m)
+    expect(call).toMatch(/^\s*padding:\s*0;$/m)
     expect(call).toMatch(/^\s*background:\s*var\(--surface-raised\);$/m)
+
+    const withCaption = ruleBody('.ai-dock__call.has-caption')
+    expect(withCaption).toMatch(/^\s*width:\s*auto;$/m)
   })
 
   it('减弱动效时关掉按钮过渡与面板入场动画', () => {

@@ -45,9 +45,6 @@ const isAsking = computed(() => props.ai.chat.isAsking.value)
 const isBusy = computed(
   () => props.ai.chat.isRunning.value || props.ai.isPickingModel.value,
 )
-const showCaption = computed(
-  () => !isCompactTopbar.value || isAsking.value || isBusy.value,
-)
 
 const dockMood = computed(() =>
   resolveAiMood({
@@ -58,11 +55,11 @@ const dockMood = computed(() =>
   }),
 )
 
-const dockCaption = computed(() => {
+const statusCaption = computed(() => {
   if (isAsking.value) return '等待选择'
   if (props.ai.isPickingModel.value) return '确认模型…'
   if (props.ai.chat.isRunning.value) return '处理中…'
-  return 'AI 助手'
+  return ''
 })
 
 const triggerLabel = computed(() =>
@@ -70,6 +67,9 @@ const triggerLabel = computed(() =>
 )
 
 const modKey = modLabelOf(navigator.platform)
+const triggerTitle = computed(
+  () => `${statusCaption.value || 'AI 助手'}（${modKey}I）`,
+)
 
 function togglePanel(): void {
   if (props.ai.isOpen.value) props.ai.close()
@@ -109,22 +109,25 @@ onUnmounted(() => {
           :class="{
             'is-topbar': isDockedInTopbar,
             'is-standalone': !isDockedInTopbar,
-            'is-compact': !showCaption,
+            'has-caption': Boolean(statusCaption),
             'is-open': ai.isOpen.value,
             'is-asking': isAsking,
             'is-busy': isBusy,
           }"
           :aria-label="triggerLabel"
           :aria-expanded="ai.isOpen.value"
-          :title="`${dockCaption}（${modKey}I）`"
+          :title="triggerTitle"
           @click="togglePanel"
         >
           <span class="ai-dock__orb" aria-hidden="true">
             <AiCoreIcon :size="22" :mood="dockMood" />
           </span>
-          <span v-if="showCaption" class="ai-dock__title" aria-hidden="true">{{
-            dockCaption
-          }}</span>
+          <span
+            v-if="statusCaption"
+            class="ai-dock__title"
+            aria-hidden="true"
+            >{{ statusCaption }}</span
+          >
         </button>
       </Teleport>
 
@@ -175,15 +178,16 @@ onUnmounted(() => {
   top: 3.75rem;
 }
 
-/* 顶栏紧凑入口：与顶栏控件同高（32px），走语义表面变量兼容深浅主题。 */
+/* 顶栏紧凑入口：与顶栏控件同高（32px），默认仅图标，运行或待选时展开状态文案。 */
 .ai-dock__call {
   position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 0.375rem;
+  width: var(--ctl-h-sm);
   height: var(--ctl-h-sm);
-  padding: 0 0.625rem 0 0.375rem;
+  padding: 0;
   border: 1px solid rgba(var(--accent-primary-rgb), 0.32);
   border-radius: var(--radius-pill);
   background: var(--surface-raised);
@@ -208,9 +212,9 @@ onUnmounted(() => {
   box-shadow: var(--fx-shadow-menu);
 }
 
-.ai-dock__call.is-compact {
-  width: var(--ctl-h-sm);
-  padding: 0;
+.ai-dock__call.has-caption {
+  width: auto;
+  padding: 0 0.625rem 0 0.375rem;
 }
 
 .ai-dock__call:hover {
