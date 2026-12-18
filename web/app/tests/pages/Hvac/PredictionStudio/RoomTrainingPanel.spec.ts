@@ -232,3 +232,101 @@ it('模型就绪但尚未绑定工作流版本时显示中性「待绑定」并�
   expect(bound.get('[data-test="training-status-tag"]').text()).toBe('就绪')
   expect(bound.find('[data-test="go-bind-workflow"]').exists()).toBe(false)
 })
+
+it('评估摘要包含散点与残差分布时展示三张诊断图', async () => {
+  vi.mocked(hvac.listAcWorkflowBindings).mockResolvedValue([
+    { ...binding, kind: 'hvac_startup', model_version_id: 'selected' },
+  ])
+  const getNode = vi.mocked(modeling.getModelingNodeRun).getMockImplementation()
+  if (!getNode) throw new Error('缺少节点读取器')
+  vi.mocked(modeling.getModelingNodeRun).mockImplementation(async (...args) => {
+    const node = await getNode(...args)
+    if (args[1] !== 'split') {
+      node.preview['metrics'] = {
+        kind: 'metrics',
+        task: 'regression',
+        evaluation_sample_rows: 4,
+        pairs_truncated: false,
+        pairs: [
+          [0, 0],
+          [10, 12],
+          [20, 18],
+          [35, 31],
+        ],
+        residual_bins: [
+          [-2, 0, 1],
+          [0, 2, 2],
+          [2, 4, 1],
+        ],
+        metrics: {
+          r2: 0.94,
+          mae: 2,
+          rmse: 2.45,
+          residual_mean: 1,
+          residual_std: 2.1,
+        },
+      }
+    }
+    return node
+  })
+  const wrapper = render([model()])
+  await flushPromises()
+  expect(wrapper.text()).toContain('回归诊断图')
+  expect(wrapper.findAll('.dt-ml-regress__lead svg')).toHaveLength(1)
+  expect(wrapper.findAll('.dt-ml-regress__aux svg')).toHaveLength(2)
+  expect(wrapper.text()).toContain('横轴为预测值，纵轴为残差')
+  expect(wrapper.text()).toContain('横轴为实际值，纵轴为预测值')
+  expect(wrapper.text()).toContain('残差分布（真值 − 预测值）')
+})
+
+it('评估摘要因容量裁剪缺少散点样本时仍展示裁剪提示与残差直方图', async () => {
+  vi.mocked(hvac.listAcWorkflowBindings).mockResolvedValue([binding])
+  const getNode = vi.mocked(modeling.getModelingNodeRun).getMockImplementation()
+  if (!getNode) throw new Error('缺少节点读取器')
+  vi.mocked(modeling.getModelingNodeRun).mockImplementation(async (...args) => {
+    const node = await getNode(...args)
+    if (args[1] !== 'split') {
+      node.preview['metrics'] = {
+        kind: 'metrics',
+        task: 'regression',
+        evaluation_sample_rows: 10,
+        residual_bins: [
+          [-5, 0, 4],
+          [0, 5, 6],
+        ],
+        metrics: { r2: 0.6, mae: 2.5, rmse: 3.1 },
+      }
+    }
+    return node
+  })
+  const wrapper = render([
+    model({ prediction_mode: 'shutdown', status: 'not_requested' }),
+  ])
+  await flushPromises()
+  expect(wrapper.text()).toContain('回归诊断图')
+  expect(wrapper.text()).toContain('未包含绘制散点图所需的样本')
+  expect(wrapper.findAll('.dt-ml-regress__lead')).toHaveLength(0)
+  expect(wrapper.findAll('.dt-ml-regress__aux svg')).toHaveLength(1)
+})
+
+it('评估摘要缺少可绘数据时不渲染空白诊断图区块', async () => {
+  vi.mocked(hvac.listAcWorkflowBindings).mockResolvedValue([binding])
+  const getNode = vi.mocked(modeling.getModelingNodeRun).getMockImplementation()
+  if (!getNode) throw new Error('缺少节点读取器')
+  vi.mocked(modeling.getModelingNodeRun).mockImplementation(async (...args) => {
+    const node = await getNode(...args)
+    if (args[1] !== 'split') {
+      node.preview['metrics'] = {
+        kind: 'metrics',
+        task: 'regression',
+        pairs: [],
+        residual_bins: [],
+        metrics: { r2: 0.5 },
+      }
+    }
+    return node
+  })
+  const wrapper = render([model()])
+  await flushPromises()
+  expect(wrapper.text()).not.toContain('回归诊断图')
+})

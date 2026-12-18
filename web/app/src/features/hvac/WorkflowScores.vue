@@ -3,6 +3,7 @@
 import { computed, defineAsyncComponent, ref } from 'vue'
 import { DtButton } from '@dt/ui'
 import { formatMinuteStamp } from '@/utils/datetime'
+import RegressionMetricsView from '@/pages/Modeling/Canvas/components/RegressionMetricsView.vue'
 import { metricNumber } from '@/pages/Modeling/Canvas/scripts/numbers'
 import type { WorkflowEvaluation } from './workflowEvaluation'
 
@@ -16,6 +17,18 @@ const props = defineProps<{
 }>()
 const opened = ref(false)
 const metrics = computed(() => props.result.version.metrics)
+const chartsPreview = computed(() => {
+  const preview = props.result.metricsPreview
+  if (
+    preview === null ||
+    (preview.pairs.length === 0 &&
+      preview.residualBins.length === 0 &&
+      !preview.isPairsTrimmed)
+  ) {
+    return null
+  }
+  return preview
+})
 const mse = computed(() => {
   const { mse, rmse } = metrics.value
   const value = metricNumber('mse', mse ?? (rmse == null ? null : rmse ** 2))
@@ -26,7 +39,7 @@ function events(value: number | null) {
 }
 </script>
 <template>
-  <div class="grid gap-5 tabular-nums">
+  <div class="grid min-w-0 gap-5 tabular-nums">
     <dl class="summary m-0 grid gap-5">
       <div>
         <dt class="text-sm text-text-secondary">预测与实际平均相差</dt>
@@ -73,6 +86,16 @@ function events(value: number | null) {
           </dd>
         </div>
       </dl>
+    </details>
+    <details
+      v-if="chartsPreview"
+      open
+      class="min-w-0 border-t border-border-subtle pt-3"
+    >
+      <summary class="cursor-pointer text-sm font-medium">回归诊断图</summary>
+      <div class="mt-4 min-w-0">
+        <RegressionMetricsView :preview="chartsPreview" />
+      </div>
     </details>
     <footer
       class="flex flex-wrap items-center justify-between gap-3 border-t border-border-subtle pt-3 text-xs text-text-secondary"
