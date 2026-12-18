@@ -1072,4 +1072,98 @@ describe('令牌续期、序号保护与空票据可靠性', () => {
     })
     expect(seenErrors).toHaveLength(1)
   })
+
+  it('1006/1012/1013 重连时 JWT 已过期会先刷新令牌再握手，绝不携过期票拨号', async () => {
+    const makeJwt = (expSeconds: number): string => {
+      const header = btoa(JSON.stringify({ alg: 'HS256', typ: 'JWT' }))
+      const payload = btoa(JSON.stringify({ exp: expSeconds }))
+      return `${header}.${payload}.sig`
+    }
+    const nowSec = Math.floor(Date.now() / 1000)
+    const expiringJwt = makeJwt(nowSec + 120)
+    const freshJwt = makeJwt(nowSec + 3600)
+    const auth = useAuthStore()
+    auth.accessToken = expiringJwt
+    const refresh = vi.spyOn(auth, 'refresh').mockImplementation(() => {
+      auth.accessToken = freshJwt
+      return Promise.resolve(true)
+    })
+
+    const channel = useRealtimeChannel()
+    expect(FakeSocket.instances).toHaveLength(1)
+    expect(latest().protocols).toEqual([AUTH_SUBPROTOCOL, expiringJwt])
+    latest().emit('open')
+
+    // 断线期间 JWT 过期，服务端以 1006/1012/1013 关闭
+    vi.setSystemTime(Date.now() + 180_000)
+    latest().emit('close', { code: 1006 })
+    vi.advanceTimersByTime(1_000)
+    // 不应携过期票建立第二次连接，必须先触发 refresh
+    expect(FakeSocket.instances).toHaveLength(1)
+    expect(channel.connectionState.value).toBe('reconnecting')
+    await flushPromises()
+    expect(refresh).toHaveBeenCalledTimes(1)
+
+    vi.advanceTimersByTime(1_000)
+    expect(FakeSocket.instances).toHaveLength(2)
+    expect(latest().protocols).toEqual([AUTH_SUBPROTOCOL, freshJwt])
+  })
+
+  it('刷新重试待决期间重连不会携旧票拨号，刷新恢复后自动连上', async () => {
+    const auth = useAuthStore()
+    auth.isRefreshRetryPending = true
+    const refresh = vi.spyOn(auth, 'refresh').mockImplementation(() => {
+      auth.isRefreshRetryPending = false
+      auth.accessToken = 'tok-recovered'
+      return Promise.resolve(true)
+    })
+
+    const channel = useRealtimeChannel()
+    expect(FakeSocket.instances).toHaveLength(0)
+    expect(channel.connectionState.value).toBe('reconnecting')
+    await flushPromises()
+    expect(refresh).toHaveBeenCalledTimes(1)
+
+    vi.advanceTimersByTime(1_000)
+    expect(FakeSocket.instances).toHaveLength(1)
+    expect(latest().protocols).toEqual([AUTH_SUBPROTOCOL, 'tok-recovered'])
+  })
+
+  it('1008 停在 error 后，新 accessToken 到达时通过会话绑定自动恢复连接且重订主题', async () => {
+    const auth = useAuthStore()
+    const scope = effectScope()
+    scope.run(() => useRealtimeSessionBinding())
+    try {
+      const channel = useRealtimeChannel()
+      channel.subscribe('opcua:1', () => {})
+      latest().emit('close', { code: 1008 })
+      expect(channel.connectionState.value).toBe('error')
+      expect(FakeSocket.instances).toHaveLength(1)
+
+      // 相同被拒令牌不触发重连
+      auth.accessToken = 'tok-1'
+      await nextTick()
+      expect(FakeSocket.instances).toHaveLength(1)
+
+      // 新令牌到达后自动恢复并重订
+      auth.accessToken = 'tok-fresh-after-1008'
+      await nextTick()
+      expect(FakeSocket.instances).toHaveLength(2)
+      expect(latest().protocols).toEqual([
+        AUTH_SUBPROTOCOL,
+        'tok-fresh-after-1008',
+      ])
+      latest().emit('open')
+      expect(channel.connectionState.value).toBe('open')
+      expect(sentTopics(latest(), 'subscribe')).toContain('opcua:1')
+
+      // 已打开的连接在令牌轮换时不主动断开
+      auth.accessToken = 'tok-rotated-while-open'
+      await nextTick()
+      expect(FakeSocket.instances).toHaveLength(2)
+      expect(latest().closed).toBe(false)
+    } finally {
+      scope.stop()
+    }
+  })
 })

@@ -5,13 +5,18 @@ import {
   REALTIME_PUBLIC_GRANT_CLOSE_CODE,
   REALTIME_PUBLIC_SUBPROTOCOL,
   type ClientMessage,
-  type ModuleConnectionState,
-  type ServerErrorFrame,
 } from '@dt/contracts'
-import { ref, type Ref } from 'vue'
+import { ref } from 'vue'
 
 import { newClientUuid } from '@/api/idempotency'
 import { clearPointSnapshots, resetPointSnapshots } from '@/runtime/pointStream'
+import {
+  isRecoverableAccessToken,
+  needsAuthRefreshBeforeConnect,
+  reconnectAfterAuthRefresh,
+  refreshRealtimeAuthToken,
+  type AuthRecoveryPorts,
+} from '@/runtime/realtimeAuthRecovery'
 import {
   CLOSE_TOKEN_EXPIRED,
   REALTIME_WS_PATH,
@@ -20,6 +25,9 @@ import {
   markConnecting,
   nextBackoffMs,
   resetBackoff,
+  type PublicRealtimeChannel,
+  type RealtimeChannel,
+  type RealtimeErrorListener,
 } from '@/runtime/realtimeConnection'
 import {
   currentCredential,
@@ -34,25 +42,7 @@ import {
 import { createTopicRegistry, type TopicHandler } from '@/runtime/topicRegistry'
 import { useAuthStore } from '@/stores/auth'
 
-export type RealtimeErrorListener = (
-  error: ServerErrorFrame,
-  topic?: string,
-) => void
-
-interface Channel {
-  isConnected: Ref<boolean>
-  /** 连接态；模块的「数据可能过期」由它推，判定只此一份。 */
-  connectionState: Ref<ModuleConnectionState>
-  /** 服务端明确拒绝连接，公开页据此重新检查发布状态。 */
-  isRejected: Ref<boolean>
-  /** 服务端拒绝计数，单调递增，避免连续 4003 时布尔态锁死复核。 */
-  rejectedCount: Ref<number>
-  subscribe: (topic: string, handler: TopicHandler) => () => void
-  requestSnapshot: (topic: string) => void
-  /** 监听服务端 error 控制帧，返回取消函数。 */
-  onError: (listener: RealtimeErrorListener) => () => void
-}
-type PublicChannel = Channel & { publicAbnormalCloses: Ref<number> }
+export type { RealtimeErrorListener }
 
 // 浏览器用 1006 表示无关闭帧，包括 accept 前的 HTTP 拒绝。
 const ABNORMAL_CLOSE = 1006
@@ -67,20 +57,16 @@ let socket: WebSocket | null = null
 let reconnectTimer: ReturnType<typeof setTimeout> | null = null
 let isClosing = false
 let isAwaitingAuthRefresh = false
+let isChannelRequested = false
+let lastRejectedToken: string | null = null
 let channelEpoch = 0
-
-async function refreshAuthToken(): Promise<string | null> {
-  const auth = useAuthStore()
-  const renewed = await auth.refresh()
-  return renewed ? auth.accessToken : null
-}
 
 const ports: DispatchPorts = {
   topics,
   send: (message) => send(message),
   // ⚠ 公开连接换票不能改用登录态凭据，否则服务端会拒绝主体切换。
   token: () => credential()?.token ?? null,
-  refreshToken: refreshAuthToken,
+  refreshToken: refreshRealtimeAuthToken,
   isPublic: hasPublicTicket,
   newRequestId: newClientUuid,
   requestSnapshot: (topic) => requestSnapshot(topic),
@@ -111,6 +97,7 @@ function markRejected(): void {
 function resetConnection(): void {
   channelEpoch += 1
   isAwaitingAuthRefresh = false
+  lastRejectedToken = null
   if (reconnectTimer !== null) clearTimeout(reconnectTimer)
   reconnectTimer = null
   dispatcher.reset()
@@ -162,49 +149,25 @@ function isStaleAuthReconnect(epoch: number): boolean {
   )
 }
 
-function scheduleAuthRefreshRetry(epoch: number, expiredToken: string): void {
-  if (isStaleAuthReconnect(epoch)) return
-  scheduleTimer(() => {
-    void reconnectAfterAuthRefresh(epoch, expiredToken, true)
-  })
-}
-
-async function tryRefreshAuth(): Promise<boolean> {
-  try {
-    return await useAuthStore().refresh()
-  } catch {
-    return false
-  }
-}
-
-async function reconnectAfterAuthRefresh(
-  epoch: number,
-  expiredToken: string,
-  allowAlreadyFresh = false,
-): Promise<void> {
-  if (isStaleAuthReconnect(epoch)) return
-  const auth = useAuthStore()
-  const isAlreadyFresh =
-    allowAlreadyFresh &&
-    auth.accessToken !== null &&
-    auth.accessToken !== expiredToken &&
-    !auth.isRefreshRetryPending
-  const renewed = isAlreadyFresh || (await tryRefreshAuth())
-  if (isStaleAuthReconnect(epoch)) return
-  if (renewed && auth.accessToken !== null) {
+const authRecoveryPorts: AuthRecoveryPorts = {
+  isStale: isStaleAuthReconnect,
+  scheduleTimer,
+  onRefreshed() {
     isAwaitingAuthRefresh = false
     resetBackoff()
     scheduleReconnect()
-    return
-  }
-  // ⚠ 网络抖动导致的刷新失败保留会话，退避重试刷新而非携带过期票重连。
-  if (auth.isRefreshRetryPending && auth.accessToken !== null) {
-    scheduleAuthRefreshRetry(epoch, expiredToken)
-    return
-  }
-  isAwaitingAuthRefresh = false
-  markRejected()
-  connectionState.value = 'error'
+  },
+  onFailed() {
+    isAwaitingAuthRefresh = false
+    markRejected()
+    connectionState.value = 'error'
+  },
+}
+
+function beginAuthRefreshReconnect(expiredToken: string): void {
+  connectionState.value = 'reconnecting'
+  isAwaitingAuthRefresh = true
+  void reconnectAfterAuthRefresh(channelEpoch, expiredToken, authRecoveryPorts)
 }
 
 function handleSocketClose(
@@ -217,6 +180,8 @@ function handleSocketClose(
   }
   // ⚠ 握手被拒后必须停止重连并报告错误，不能让旧值仍显示为实时。
   if (event.code === REALTIME_HANDSHAKE_REJECTED_CLOSE_CODE) {
+    lastRejectedToken =
+      offered.marker === REALTIME_PUBLIC_SUBPROTOCOL ? null : offered.token
     markRejected()
     connectionState.value = 'error'
     return
@@ -234,9 +199,7 @@ function handleSocketClose(
       scheduleReconnect()
       return
     }
-    connectionState.value = 'reconnecting'
-    isAwaitingAuthRefresh = true
-    void reconnectAfterAuthRefresh(channelEpoch, offered.token)
+    beginAuthRefreshReconnect(offered.token)
     return
   }
   scheduleReconnect()
@@ -245,6 +208,15 @@ function handleSocketClose(
 function connect(): void {
   const offered = credential()
   if (offered === null || socket !== null || isAwaitingAuthRefresh) return
+  // ⚠ 1006/1012/1013 重连时 JWT 可能已在断线窗口内过期，先换票再握手，
+  // 避免把过期令牌交给 hub 触发 1008 永久停摆。
+  if (
+    offered.marker !== REALTIME_PUBLIC_SUBPROTOCOL &&
+    needsAuthRefreshBeforeConnect(offered.token)
+  ) {
+    beginAuthRefreshReconnect(offered.token)
+    return
+  }
   const scheme = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
   const url = `${scheme}//${window.location.host}${REALTIME_WS_PATH}`
   // ⚠ 两个子协议一起报：服务端只认「标记之后的那一个」这种固定形状
@@ -256,6 +228,7 @@ function connect(): void {
     if (socket !== opened) return
     dispatcher.reset()
     pendingTopicRequests.clear()
+    lastRejectedToken = null
     connectionState.value = 'open'
     isRejected.value = false
     publicAbnormalCloses.value = 0
@@ -304,7 +277,7 @@ function onError(listener: RealtimeErrorListener): () => void {
   return () => void errorListeners.delete(listener)
 }
 
-const CHANNEL: Channel = {
+const CHANNEL: RealtimeChannel = {
   isConnected,
   connectionState,
   isRejected,
@@ -317,6 +290,7 @@ const CHANNEL: Channel = {
 /** 关掉连接并停掉重连。登出与离开公开页时用。 */
 export function closeRealtimeChannel(): void {
   isClosing = true
+  isChannelRequested = false
   resetConnection()
   topics.clear()
   errorListeners.clear()
@@ -325,9 +299,30 @@ export function closeRealtimeChannel(): void {
   setPublicTicket(null)
 }
 
+/** 新 access token 到达时，唤醒因 1008 停在 error 态的登录态通道。 */
+export function recoverRealtimeChannelOnTokenChange(
+  nextToken: string | null,
+): void {
+  if (
+    isClosing ||
+    !isChannelRequested ||
+    hasPublicTicket() ||
+    socket !== null ||
+    isAwaitingAuthRefresh ||
+    connectionState.value !== 'error' ||
+    !isRecoverableAccessToken(nextToken, lastRejectedToken)
+  )
+    return
+  lastRejectedToken = null
+  isRejected.value = false
+  resetBackoff()
+  connect()
+}
+
 /** 取全局唯一的实时通道。 */
-export function useRealtimeChannel(): Channel {
+export function useRealtimeChannel(): RealtimeChannel {
   isClosing = false
+  isChannelRequested = true
   connect()
   return { ...CHANNEL }
 }
@@ -336,7 +331,9 @@ export function useRealtimeChannel(): Channel {
  * 使用公开票据建立通道，须在页面 setup 的其它取通道操作之前调用。
  * @param ticket 公开令牌
  */
-export function usePublicRealtimeChannel(ticket: string): PublicChannel {
+export function usePublicRealtimeChannel(
+  ticket: string,
+): PublicRealtimeChannel {
   if (setPublicTicket(ticket)) {
     resetConnection()
     clearPointSnapshots(subscribe)
