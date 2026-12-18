@@ -56,18 +56,23 @@ class AcStartupBatchCrud(CrudBase[AcStartupBatch]):
         return result.scalar_one_or_none()
 
     async def find_current(
-        self, session: AsyncSession, room_id: uuid.UUID
+        self,
+        session: AsyncSession,
+        room_id: uuid.UUID,
+        *,
+        should_lock: bool = False,
     ) -> AcStartupBatch | None:
         """一个房间的当前批次，没有就给 None。
 
-        Args: session, room_id。
+        Args: session, room_id, should_lock（写路径加 FOR UPDATE 行锁）。
         """
-        result = await session.execute(
-            select(AcStartupBatch).where(
-                AcStartupBatch.room_id == room_id,
-                AcStartupBatch.is_current.is_(True),
-            )
+        statement = select(AcStartupBatch).where(
+            AcStartupBatch.room_id == room_id,
+            AcStartupBatch.is_current.is_(True),
         )
+        if should_lock:
+            statement = statement.with_for_update()
+        result = await session.execute(statement)
         return result.scalar_one_or_none()
 
     async def rooms_with_current(

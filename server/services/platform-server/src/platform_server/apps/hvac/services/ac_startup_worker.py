@@ -156,6 +156,7 @@ class ShardConsumer:
                     "读不懂的队列消息，直接确认丢弃",
                     entry_id=entry.entry_id,
                 )
+            # 抽取已提交而收尾未完成时，不确认消息，留给待确认认领重放收尾
             elif not await ac_dispatch.process_delivery(
                 self._database,
                 ac_dispatch.ConsumerDelivery(
@@ -167,11 +168,8 @@ class ShardConsumer:
                 ),
                 partial(_is_pending, message),
                 partial(self._process, message),
-            ):
+            ) or not await self._finalize(message):
                 return
-            else:
-                # 抽取已提交而收尾未完成时，重放只尝试完成批次切换
-                await self._finalize(message)
             # ⚠ 确认只在处理走完之后：放进 finally 的话，宽限期到点被取消的
             # 那一条会被当成跑完了确认掉——它既没落分片状态也没留下任何日志，
             # 而 drain 的约定恰恰是「没确认，会被别人认领回去」
@@ -257,18 +255,19 @@ class ShardConsumer:
                 error=error,
             )
 
-    async def _finalize(self, message: ac_startup_queue.ShardMessage) -> None:
+    async def _finalize(self, message: ac_startup_queue.ShardMessage) -> bool:
         try:
             async with self._database.session() as session:
                 await finalize_if_complete(session, message.batch_id)
-        # 收尾失败不该让这条消息重放：分片状态已经落库，后面还有片时会再试一次
-        except Exception as error:  # pragma: no cover - 依赖库同时不可用
+            return True
+        except Exception as error:
             _logger.error(
                 "ac_startup_batch_finalize_failed",
                 "批次收尾失败",
                 batch_id=str(message.batch_id),
                 error=error,
             )
+            return False
 
 
 async def _is_pending(

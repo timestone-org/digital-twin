@@ -19,6 +19,7 @@ from lib.db import Database
 from lib.errors import DependencyUnavailable
 from lib.logging import current_log_context
 from lib.stream import StreamEntry, StreamGroup, StreamLike
+from platform_server.apps.hvac.crud.ac_startup import ac_startup_batch_crud
 from platform_server.apps.hvac.services import (
     ac_startup_service,
     ac_startup_worker,
@@ -461,3 +462,63 @@ async def test_a_dispatch_that_reaches_the_queue_publishes_every_shard() -> (
         ),
     )
     assert stream.published == 2
+
+
+async def test_finalize_failure_does_not_ack_and_allows_replay(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """BUG-086: 末片收尾失败时不确认消息，待认领重放后成功收尾再确认。"""
+    attempts = 0
+
+    async def fake_run(
+        _session: object, _context: object, _message: ShardMessage
+    ) -> ShardRun:
+        return ShardRun(outcome=SHARD_RUN_EXTRACTED, episode_count=1)
+
+    async def flaky_finalize(_session: object, _batch_id: uuid.UUID) -> None:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            raise RuntimeError("transient db error during finalize")
+
+    monkeypatch.setattr(ac_startup_worker, "run_shard", fake_run)
+    monkeypatch.setattr(
+        ac_startup_worker, "finalize_if_complete", flaky_finalize
+    )
+    stream = FakeStream(batches=[[entry("1-0")], [entry("1-0")]])
+    consumer = build_consumer(stream)
+
+    with caplog.at_level(logging.ERROR):
+        await consumer._tick()
+    assert stream.acked == []
+    assert any(
+        "ac_startup_batch_finalize_failed" in record.getMessage()
+        for record in caplog.records
+    )
+
+    await consumer._tick()
+    assert attempts == 2
+    assert stream.acked == ["1-0"]
+
+
+async def test_find_current_with_should_lock_emits_for_update() -> None:
+    """BUG-087: 日增量写路径锁当前批次行，串行化 replace_window 与顺延。"""
+    captured: list[str] = []
+
+    class _FakeScalarResult:
+        def scalar_one_or_none(self) -> None:
+            return None
+
+    class _RecordingSession:
+        async def execute(self, statement: object) -> _FakeScalarResult:
+            captured.append(str(statement))
+            return _FakeScalarResult()
+
+    await ac_startup_batch_crud.find_current(
+        cast(AsyncSession, _RecordingSession()), ROOM_ID, should_lock=False
+    )
+    await ac_startup_batch_crud.find_current(
+        cast(AsyncSession, _RecordingSession()), ROOM_ID, should_lock=True
+    )
+    assert "FOR UPDATE" not in captured[0].upper()
+    assert "FOR UPDATE" in captured[1].upper()
