@@ -2,8 +2,6 @@
 /** @fileoverview 建模流水线的编辑、运行与回看工作面，见 docs/MODELING_DESIGN.md §9。 */
 import { PERMISSION_CODES } from '@dt/contracts'
 import {
-  DtButton,
-  DtIconButton,
   DtModal,
   DtNotice,
   DtPageState,
@@ -13,12 +11,11 @@ import {
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
-import PermGuard from '@/components/PermGuard.vue'
 import { AppShell, PageWarning } from '@/components/layout'
 import { nowStamp } from '@/utils/datetime'
 import { useAuthStore } from '@/stores/auth'
 import PublishTemplateButton from '../components/PublishTemplateButton.vue'
-import WorkflowActions from './components/WorkflowActions.vue'
+import CanvasHeaderToolbar from './components/CanvasHeaderToolbar.vue'
 
 import CanvasMenu from './components/CanvasMenu.vue'
 import CanvasWorkspaceBar from './components/CanvasWorkspaceBar.vue'
@@ -30,7 +27,6 @@ import { openCanvasRoute, restoreLatestRun } from './scripts/canvasPageReads'
 import GraphIssues from './components/GraphIssues.vue'
 import OperatorPalette from './components/OperatorPalette.vue'
 import ResultDialog from './components/ResultDialog.vue'
-import RunControls from './components/RunControls.vue'
 import RunHistory from './components/RunHistory.vue'
 import RunNotices from './components/RunNotices.vue'
 import RenameNodeDialog from './components/RenameNodeDialog.vue'
@@ -221,62 +217,38 @@ watch(
     :title="page.doc.pipeline.value?.name ?? '画布'"
     :subtitle="page.doc.pipeline.value?.code ?? ''"
     back-to="/modeling/pipelines"
-    :compact-navigation-at="1366"
+    :compact-navigation-at="1440"
   >
     <template #actions>
-      <WorkflowActions
+      <CanvasHeaderToolbar
+        v-model:is-keeping-frames="isKeepingFrames"
         :pipeline="page.doc.pipeline.value"
         :run="page.runner.run.value"
+        :is-replaying="page.isReplaying.value"
         :is-readonly="isReadonly"
+        :is-dirty="page.graph.isDirty.value"
+        :is-saving="page.doc.isSaving.value"
+        :is-running="
+          ['pending', 'running', 'cancelling'].includes(
+            page.runner.run.value?.status ?? '',
+          )
+        "
+        :is-starting="
+          page.runner.isStarting.value ||
+          saving.isPreparingRun.value ||
+          page.doc.isSaving.value
+        "
+        :is-run-blocked="isReadonly || config.blockReason.value !== ''"
+        :is-save-blocked="
+          config.blockReason.value !== '' || saving.isPreparingRun.value
+        "
         @published="onPublished"
+        @leave-replay="void leaveReplay()"
+        @save="void saving.save()"
+        @run="void saving.run()"
+        @train-and-deploy="void saving.run(true)"
+        @cancel="void page.runner.cancel()"
       />
-      <DtButton
-        v-if="page.isReplaying.value"
-        variant="ghost"
-        intent="neutral"
-        size="sm"
-        icon="undo"
-        @click="void leaveReplay()"
-      >
-        回到编辑
-      </DtButton>
-      <PermGuard :codes="[PERMISSION_CODES.modelingManage]">
-        <DtIconButton
-          variant="outline"
-          size="sm"
-          :disabled="
-            isReadonly ||
-            !page.graph.isDirty.value ||
-            config.blockReason.value !== '' ||
-            saving.isPreparingRun.value
-          "
-          :loading="page.doc.isSaving.value"
-          intent="primary"
-          icon="save"
-          label="保存"
-          tooltip="保存工作流"
-          @click="void saving.save()"
-        />
-      </PermGuard>
-      <PermGuard :codes="[PERMISSION_CODES.modelingRun]" explain>
-        <RunControls
-          v-model:is-keeping-frames="isKeepingFrames"
-          :is-running="
-            ['pending', 'running', 'cancelling'].includes(
-              page.runner.run.value?.status ?? '',
-            )
-          "
-          :is-readonly="isReadonly || config.blockReason.value !== ''"
-          :is-starting="
-            page.runner.isStarting.value ||
-            saving.isPreparingRun.value ||
-            page.doc.isSaving.value
-          "
-          @run="void saving.run()"
-          @train-and-deploy="void saving.run(true)"
-          @cancel="void page.runner.cancel()"
-        />
-      </PermGuard>
     </template>
 
     <CanvasWorkspaceBar

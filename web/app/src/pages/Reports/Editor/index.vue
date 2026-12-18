@@ -28,7 +28,6 @@ import type {
 import * as api from '@/api/reports'
 import AiDock from '@/components/ai/AiDock.vue'
 import { AppShell, PageWarning } from '@/components/layout'
-import PermGuard from '@/components/PermGuard.vue'
 import { useAuthStore } from '@/stores/auth'
 import { useUnsavedGuard } from '@/composables/useUnsavedGuard'
 import { useRacedFetch } from '@/composables/useRacedFetch'
@@ -40,9 +39,9 @@ import CollectSourcePanel from './components/CollectSourcePanel.vue'
 import MetricPanel from './components/MetricPanel.vue'
 import NodeDialog from './components/NodeDialog.vue'
 import PageDialog from './components/PageDialog.vue'
-import PeriodInput from './components/PeriodInput.vue'
 import PreviewPanel from './components/PreviewPanel.vue'
 import QuickInsertBar from './components/QuickInsertBar.vue'
+import ReportEditorToolbar from './components/ReportEditorToolbar.vue'
 import TemplateSettingsCard from './components/TemplateSettingsCard.vue'
 import { metricRefAttrs } from './scripts/apiSourceForm'
 import { createReportSurface } from './scripts/aiSurface'
@@ -366,50 +365,23 @@ async function previewForAssistant(
     :title="draft.name || '编辑报告'"
     back-to="/reports"
     subtitle="配置采集/接口/台账来源、排版正文并试算生成 Word"
-    :compact-navigation-at="1366"
+    :compact-navigation-at="1440"
   >
     <template #actions>
-      <PeriodInput
-        :model-value="period"
+      <ReportEditorToolbar
+        :period="period"
         :granularity="draft.granularity ?? 'month'"
-        :disabled="isSaving"
-        @update:model-value="changePeriod"
+        :has-template="Boolean(template)"
+        :is-dirty="isDirty"
+        :is-saving="isSaving"
+        :is-trialing="isTrialing"
+        :can-edit="canEdit"
+        :can-generate="canGenerate"
+        @update:period="changePeriod"
+        @trial="trial"
+        @save="save"
+        @generate="generate"
       />
-      <PermGuard :codes="[PERMISSION_CODES.reportManage]">
-        <DtButton
-          :loading="isTrialing"
-          :disabled="!template || !period.trim() || isSaving"
-          variant="ghost"
-          size="sm"
-          icon="activity"
-          @click="trial"
-        >
-          试算
-        </DtButton>
-        <DtButton
-          :loading="isSaving"
-          :disabled="!template || isTrialing"
-          :variant="canGenerate ? 'outline' : 'solid'"
-          size="sm"
-          icon="save"
-          @click="save"
-        >
-          保存模板
-        </DtButton>
-      </PermGuard>
-      <PermGuard :codes="[PERMISSION_CODES.reportRender]">
-        <DtButton
-          :loading="isSaving"
-          size="sm"
-          icon="play"
-          :disabled="
-            !template || !period.trim() || isTrialing || (!canEdit && isDirty)
-          "
-          @click="generate"
-        >
-          {{ isDirty ? '保存并生成' : '生成 Word' }}
-        </DtButton>
-      </PermGuard>
     </template>
 
     <div class="flex h-full min-h-0 flex-col gap-3">

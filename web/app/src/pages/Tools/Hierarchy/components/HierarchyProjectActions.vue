@@ -1,8 +1,8 @@
 <script setup lang="ts">
-/** @fileoverview 项目新建、导入、保存状态和版本操作。 */
-import { computed } from 'vue'
-import type { DtMenuItem } from '@dt/contracts'
-import { DtButton, DtDropdownMenu, DtFilePicker, DtIcon } from '@dt/ui'
+/** @fileoverview 层级图顶栏项目动作：保存状态、新建、导入导出、保存与项目菜单按宽收纳。 */
+import type { DtMenuItem, DtToolbarItem } from '@dt/contracts'
+import { DtButton, DtFilePicker, DtIcon, DtToolbar } from '@dt/ui'
+import { computed, useTemplateRef } from 'vue'
 import type { useHierarchySaving } from '../scripts/useHierarchySaving'
 
 const props = defineProps<{
@@ -11,7 +11,9 @@ const props = defineProps<{
   hasProject: boolean
   canEdit: boolean
   busy: boolean
+  maxWidth?: number | undefined
 }>()
+
 const emit = defineEmits<{
   create: []
   import: [files: File[]]
@@ -19,6 +21,9 @@ const emit = defineEmits<{
   save: []
   action: [item: DtMenuItem]
 }>()
+
+const importHost = useTemplateRef<HTMLElement>('importHost')
+
 const projectActions = computed<DtMenuItem[]>(() => [
   { value: 'history', label: '历史版本', icon: 'layers' },
   ...(props.canEdit
@@ -28,33 +33,109 @@ const projectActions = computed<DtMenuItem[]>(() => [
       ]
     : []),
 ])
+
+const toolbarItems = computed<DtToolbarItem[]>(() => {
+  const items: DtToolbarItem[] = []
+  if (props.canEdit) {
+    items.push(
+      {
+        id: 'create',
+        label: '新建项目',
+        icon: 'plus',
+        priority: 1,
+        pinned: true,
+        group: '项目',
+        disabled: props.busy,
+        minWidth: 96,
+      },
+      {
+        id: 'import',
+        label: '导入配置',
+        icon: 'upload',
+        priority: 2,
+        group: '项目文件',
+        disabled: props.busy,
+        minWidth: 96,
+      },
+      {
+        id: 'downloadTemplate',
+        label: '下载 Excel 模板',
+        icon: 'download',
+        priority: 3,
+        group: '项目文件',
+        disabled: props.busy,
+        minWidth: 132,
+      },
+    )
+  }
+  // 将原生项目操作合并进同一溢出入口，避免顶栏同时出现两个更多按钮
+  for (const menuItem of projectActions.value) {
+    items.push({
+      id: `project:${menuItem.value}`,
+      label: menuItem.label,
+      icon: menuItem.icon,
+      danger: menuItem.danger,
+      disabled: !props.hasProject || props.busy,
+      overflowOnly: true,
+      group: '项目操作',
+    })
+  }
+  return items
+})
+
+function openImportPicker(): void {
+  if (props.busy) return
+  importHost.value
+    ?.querySelector<HTMLInputElement>('input[type="file"]')
+    ?.click()
+}
+
+function onOverflowSelect(item: DtToolbarItem): void {
+  if (item.id === 'create') {
+    emit('create')
+  } else if (item.id === 'import') {
+    openImportPicker()
+  } else if (item.id === 'downloadTemplate') {
+    emit('downloadTemplate')
+  } else if (item.id.startsWith('project:')) {
+    const value = item.id.slice('project:'.length)
+    const found = projectActions.value.find((entry) => entry.value === value)
+    if (found !== undefined) emit('action', found)
+  }
+}
 </script>
+
 <template>
-  <div class="hierarchy-actions flex items-center gap-2">
-    <span
-      v-if="hasProject"
-      class="save-status"
-      role="status"
-      :data-pending="saving.dirty.value"
-      :data-error="!!saving.error.value"
-    >
-      <DtIcon
-        :name="
-          saving.error.value
-            ? 'alert-circle'
-            : saving.dirty.value
-              ? 'pencil'
-              : 'check'
-        "
-        :size="14"
-      />
-      <span class="compact-label">
-        {{ canEdit ? status : '只读模式' }}
+  <DtToolbar
+    label="层级图项目操作"
+    more-label="项目操作"
+    :items="toolbarItems"
+    :max-width="maxWidth"
+    @select="onOverflowSelect"
+  >
+    <template v-if="hasProject" #start>
+      <span
+        class="save-status"
+        role="status"
+        :data-pending="saving.dirty.value"
+        :data-error="!!saving.error.value"
+      >
+        <DtIcon
+          :name="
+            saving.error.value
+              ? 'alert-circle'
+              : saving.dirty.value
+                ? 'pencil'
+                : 'check'
+          "
+          :size="14"
+        />
+        <span>{{ canEdit ? status : '只读模式' }}</span>
       </span>
-    </span>
-    <template v-if="canEdit">
+    </template>
+
+    <template #item-create>
       <DtButton
-        class="header-action"
         size="sm"
         aria-label="新建项目"
         title="新建项目"
@@ -63,32 +144,27 @@ const projectActions = computed<DtMenuItem[]>(() => [
         @click="emit('create')"
       >
         <template #leading><DtIcon name="plus" :size="14" /></template>
-        <span class="compact-label">新建项目</span>
+        新建项目
       </DtButton>
-      <DtFilePicker
-        label="导入配置"
-        accept=".json,.xlsx"
-        size="sm"
-        :disabled="busy"
-        @select="emit('import', $event)"
-      >
-        <template #default="{ open }">
-          <DtButton
-            class="header-action"
-            size="sm"
-            variant="outline"
-            intent="neutral"
-            icon="upload"
-            aria-label="导入配置"
-            title="导入配置"
-            :disabled="busy"
-            @click="open"
-            ><span class="compact-label">导入配置</span></DtButton
-          >
-        </template>
-      </DtFilePicker>
+    </template>
+
+    <template #item-import>
       <DtButton
-        class="header-action"
+        size="sm"
+        variant="outline"
+        intent="neutral"
+        icon="upload"
+        aria-label="导入配置"
+        title="导入配置"
+        :disabled="busy"
+        @click="openImportPicker"
+      >
+        导入配置
+      </DtButton>
+    </template>
+
+    <template #item-downloadTemplate>
+      <DtButton
         size="sm"
         variant="outline"
         icon="download"
@@ -97,11 +173,13 @@ const projectActions = computed<DtMenuItem[]>(() => [
         :disabled="busy"
         @click="emit('downloadTemplate')"
       >
-        <span class="compact-label">下载 Excel 模板</span>
+        下载 Excel 模板
       </DtButton>
+    </template>
+
+    <template v-if="canEdit" #end>
       <!-- 编辑会自动保存：只有还没存下的改动时才用主色催一下 -->
       <DtButton
-        class="header-action"
         aria-label="保存"
         title="保存"
         size="sm"
@@ -109,47 +187,43 @@ const projectActions = computed<DtMenuItem[]>(() => [
         :disabled="!hasProject || busy || saving.saving.value"
         @click="emit('save')"
       >
-        <template #leading><DtIcon name="save" :size="14" /></template
-        ><span class="compact-label"> 保存 </span>
+        <template #leading><DtIcon name="save" :size="14" /></template>
+        保存
       </DtButton>
     </template>
-    <DtDropdownMenu
-      :items="projectActions"
-      label="项目操作"
-      :disabled="!hasProject || busy"
-      @select="emit('action', $event)"
-    />
-  </div>
+  </DtToolbar>
+
+  <!-- 隐藏挂载文件选择器：无论「导入配置」在顶栏还是溢出面板都能复用同一输入节点 -->
+  <span v-if="canEdit" ref="importHost" class="sr-only">
+    <DtFilePicker
+      label="导入配置"
+      accept=".json,.xlsx"
+      size="sm"
+      :disabled="busy"
+      @select="emit('import', $event)"
+    >
+      <template #default>
+        <span />
+      </template>
+    </DtFilePicker>
+  </span>
 </template>
+
 <style scoped lang="scss">
 .save-status {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   gap: 6px;
   font-size: var(--font-size-caption);
   color: var(--state-success-on-surface);
+  white-space: nowrap;
 }
+
 .save-status[data-pending='true'] {
   color: var(--state-warning-on-surface);
 }
+
 .save-status[data-error='true'] {
   color: var(--state-danger-on-surface);
-}
-@media (max-width: 640px) {
-  .hierarchy-actions {
-    gap: 4px;
-  }
-  .header-action {
-    width: var(--ctl-h-sm);
-    padding: 0;
-  }
-  .compact-label {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
 }
 </style>

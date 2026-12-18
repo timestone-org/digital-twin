@@ -8,17 +8,23 @@ import {
   DtIconButton,
   DtInput,
   DtTag,
+  DtToolbar,
   useConfirm,
   useToast,
 } from '@dt/ui'
 import { PERMISSION_CODES } from '@dt/contracts'
-import type { DtDataColumn, ReportTemplateSummary } from '@dt/contracts'
+import type {
+  DtDataColumn,
+  DtToolbarItem,
+  ReportTemplateSummary,
+} from '@dt/contracts'
 import * as api from '@/api/reports'
 import PermGuard from '@/components/PermGuard.vue'
 import { AppShell } from '@/components/layout'
 import { useAsyncList, describeError } from '@/composables/useAsyncList'
 import { useViewMode } from '@/composables/useViewMode'
 import { useWorkspace } from '@/features/workspace/context'
+import { useAuthStore } from '@/stores/auth'
 import { formatDateTime } from '@/utils/datetime'
 import { listEmptyState } from '@/utils/listEmpty'
 import { GRANULARITIES } from '../scripts/reportDocument'
@@ -46,11 +52,50 @@ const list = useAsyncList<ReportTemplateSummary>((query) =>
 )
 const view = useViewMode('report-templates')
 const router = useRouter()
+const auth = useAuthStore()
 const toast = useToast()
 const confirm = useConfirm()
 const workspace = useWorkspace()
 const isOpen = ref(false)
 const isImportOpen = ref(false)
+const canManage = computed(() => auth.can([PERMISSION_CODES.reportManage]))
+
+const headerItems = computed<DtToolbarItem[]>(() => [
+  {
+    id: 'renders',
+    label: '生成记录',
+    icon: 'activity',
+    priority: 1,
+    group: '查看',
+    minWidth: 92,
+  },
+  {
+    id: 'schedules',
+    label: '定时规则',
+    icon: 'calendar',
+    priority: 2,
+    group: '查看',
+    minWidth: 92,
+  },
+  ...(canManage.value
+    ? [
+        {
+          id: 'importWord',
+          label: '导入 Word',
+          icon: 'upload',
+          priority: 3,
+          group: '管理',
+          minWidth: 96,
+        } satisfies DtToolbarItem,
+      ]
+    : []),
+])
+
+function onHeaderAction(item: DtToolbarItem): void {
+  if (item.id === 'renders') void router.push('/reports/renders')
+  else if (item.id === 'schedules') void router.push('/reports/schedules')
+  else if (item.id === 'importWord') isImportOpen.value = true
+}
 
 watch(keyword, () => void list.reloadFromFirstPage())
 
@@ -90,48 +135,63 @@ async function remove(id: string): Promise<void> {
 <template>
   <AppShell title="自动报告" subtitle="模板与报告期生成 Word 文档">
     <template #actions>
-      <RouterLink v-slot="{ navigate }" to="/reports/renders" custom>
-        <DtButton
-          variant="ghost"
-          intent="neutral"
-          size="sm"
-          icon="activity"
-          @click="navigate"
-        >
-          生成记录
-        </DtButton>
-      </RouterLink>
-      <RouterLink v-slot="{ navigate }" to="/reports/schedules" custom>
-        <DtButton
-          variant="ghost"
-          intent="neutral"
-          size="sm"
-          icon="calendar"
-          @click="navigate"
-        >
-          定时规则
-        </DtButton>
-      </RouterLink>
-      <PermGuard :codes="[PERMISSION_CODES.reportManage]">
-        <DtButton
-          variant="ghost"
-          intent="neutral"
-          size="sm"
-          icon="upload"
-          @click="isImportOpen = true"
-        >
-          导入 Word
-        </DtButton>
-        <DtButton
-          size="sm"
-          variant="solid"
-          intent="primary"
-          icon="plus"
-          @click="isOpen = true"
-        >
-          新建模板
-        </DtButton>
-      </PermGuard>
+      <DtToolbar
+        label="自动报告操作"
+        more-label="更多报告入口"
+        :items="headerItems"
+        @select="onHeaderAction"
+      >
+        <template #item-renders>
+          <RouterLink v-slot="{ navigate }" to="/reports/renders" custom>
+            <DtButton
+              variant="ghost"
+              intent="neutral"
+              size="sm"
+              icon="activity"
+              @click="navigate"
+            >
+              生成记录
+            </DtButton>
+          </RouterLink>
+        </template>
+        <template #item-schedules>
+          <RouterLink v-slot="{ navigate }" to="/reports/schedules" custom>
+            <DtButton
+              variant="ghost"
+              intent="neutral"
+              size="sm"
+              icon="calendar"
+              @click="navigate"
+            >
+              定时规则
+            </DtButton>
+          </RouterLink>
+        </template>
+        <template #item-importWord>
+          <DtButton
+            variant="ghost"
+            intent="neutral"
+            size="sm"
+            icon="upload"
+            @click="isImportOpen = true"
+          >
+            导入 Word
+          </DtButton>
+        </template>
+        <template #end>
+          <PermGuard :codes="[PERMISSION_CODES.reportManage]">
+            <DtButton
+              size="sm"
+              variant="solid"
+              intent="primary"
+              icon="plus"
+              @click="isOpen = true"
+            >
+              新建模板
+            </DtButton>
+          </PermGuard>
+        </template>
+      </DtToolbar>
     </template>
     <div class="flex h-full min-h-0 flex-col gap-4">
       <DtDataView
