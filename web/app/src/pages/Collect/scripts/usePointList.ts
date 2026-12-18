@@ -15,6 +15,7 @@ import { listEmptyState } from '@/utils/listEmpty'
 const EMPTY_HINTS: Record<CollectReadableProtocol, string> = {
   opcua: '打开地址浏览，勾选变量节点并导入，或用 CSV 批量导入。',
   modbus_tcp: '新增寄存器点位并配置寻址串，或用 CSV 批量导入。',
+  s7: '从 DB 块批量生成点位，或新增点位配置 DB/M/I/Q/V 寻址串。',
   http: '从 JSON 样例生成点位，或新增点位并配置 JSON Pointer。',
 }
 

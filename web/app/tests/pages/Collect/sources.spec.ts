@@ -23,6 +23,7 @@ import { BizError } from '@/api/client'
 import * as collectApi from '@/api/collect'
 import CollectOpcuaPage from '@/pages/Collect/Opcua/index.vue'
 import CollectModbusPage from '@/pages/Collect/ModbusTcp/index.vue'
+import CollectS7Page from '@/pages/Collect/S7/index.vue'
 import CollectHttpPage from '@/pages/Collect/Http/index.vue'
 import { COLLECT_PROTOCOL_PAGES } from '@/features/collect/protocols'
 import { useAuthStore } from '@/stores/auth'
@@ -137,6 +138,7 @@ async function render(
   const pages = {
     opcua: CollectOpcuaPage,
     modbus_tcp: CollectModbusPage,
+    s7: CollectS7Page,
     http: CollectHttpPage,
   }
   const wrapper = mount(pages[protocol], {

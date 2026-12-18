@@ -82,6 +82,13 @@ const ALL_NAV_ITEMS: readonly NavItem[] = [
         permission: [PERMISSION_CODES.collectView],
       },
       {
+        key: 'collect-s7',
+        label: '西门子 S7 采集',
+        icon: 'activity',
+        to: '/collect/s7',
+        permission: [PERMISSION_CODES.collectView],
+      },
+      {
         key: 'collect-http',
         label: 'HTTP / HTTPS 采集',
         icon: 'activity',

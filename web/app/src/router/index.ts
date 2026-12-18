@@ -162,6 +162,15 @@ const ALL_ROUTES: RouteRecordRaw[] = [
     },
   },
   {
+    path: '/collect/s7',
+    name: 'collect-s7',
+    component: () => import('@/pages/Collect/S7/index.vue'),
+    meta: {
+      title: '西门子 S7 采集',
+      permissions: [PERMISSION_CODES.collectView],
+    },
+  },
+  {
     path: '/collect/http',
     name: 'collect-http',
     component: () => import('@/pages/Collect/Http/index.vue'),

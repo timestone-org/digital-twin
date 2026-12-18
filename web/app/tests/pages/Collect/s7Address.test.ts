@@ -1,5 +1,8 @@
 /** @fileoverview 西门子 S7 寻址、参数校验、DB 源码解析与 CSV 预检单测。 */
 import { describe, expect, it } from 'vitest'
+import { parsePointCsv, templateCsv } from '@/pages/Collect/scripts/pointCsv'
+import { checkCsvRow } from '@/pages/Collect/scripts/pointCsvRow'
+import { validateSourceForm } from '@/pages/Collect/scripts/sourceFormPayload'
 import {
   checkS7Address,
   classicS7Label,
@@ -180,4 +183,76 @@ END_STRUCT;`
       'DB10.DBD8',
     ])
   })
+
+  it('S7 CSV 导入模板可被预检通过且拦截类型不匹配', () => {
+    const { rows } = parsePointCsv(templateCsv('s7'))
+    expect(rows).toHaveLength(2)
+    for (const row of rows) {
+      expect(checkCsvRow(row, undefined, 's7').error).toBeNull()
+    }
+    const bad = checkCsvRow(
+      {
+        line: 1,
+        item: {
+          code: 't1',
+          name: '温度',
+          address: 'DB10:0:float32',
+          data_type: 'bool',
+        },
+        error: null,
+      },
+      undefined,
+      's7',
+    )
+    expect(bad.error).toContain('float')
+    expect(templateCsv('modbus_tcp')).toContain('holding:0:float32')
+    expect(templateCsv('opcua')).toContain('ns=2;s=')
+    expect(
+      checkCsvRow(
+        {
+          line: 2,
+          item: {
+            code: 'bad_addr',
+            name: '错地址',
+            address: 'DB70000:0:int16',
+          },
+          error: null,
+        },
+        undefined,
+        's7',
+      ).error,
+    ).toContain('DB 块编号')
+  })
+
+  it.each([
+    ['s7', 's7://192.168.10.20:102', '西门子 S7'],
+    ['modbus_tcp', 'modbus.tcp://192.168.10.20:502', 'Modbus TCP'],
+    ['http', 'https://api.example.com/metrics', 'HTTP'],
+  ] as const)(
+    '%s 轮询周期低于 1000ms 时被 sourceFormPayload 拦截',
+    (protocol, endpoint, label) => {
+      const error = validateSourceForm(
+        {
+          name: 'PLC',
+          code: 'plc_1',
+          description: '',
+          protocol,
+          endpoint,
+          username: '',
+          credential: '',
+          isCredentialCleared: false,
+          readMode: 'poll',
+          pollIntervalMs: 500,
+          isEnabled: false,
+          securityMode: 'None',
+          securityPolicy: 'None',
+          serverCertificateSha256: '',
+          certificateDer: '',
+          extraOptions: protocol === 's7' ? defaultS7Options('s7_1200') : {},
+        },
+        false,
+      )
+      expect(error).toContain(`${label} 的轮询周期不能小于 1000 毫秒`)
+    },
+  )
 })

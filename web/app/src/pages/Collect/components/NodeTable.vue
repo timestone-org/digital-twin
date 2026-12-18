@@ -39,6 +39,8 @@ import ForceDeleteDialog from './ForceDeleteDialog.vue'
 import ImportPointsDialog from './ImportPointsDialog.vue'
 import HttpPointMappingDialog from './HttpPointMappingDialog.vue'
 import HttpPointMappingButton from './HttpPointMappingButton.vue'
+import S7DbBatchButton from './S7DbBatchButton.vue'
+import S7DbBatchDialog from './S7DbBatchDialog.vue'
 import NodeTableNotices from './NodeTableNotices.vue'
 import NodeTableToolbar from './NodeTableToolbar.vue'
 import PointCard from './PointCard.vue'
@@ -55,6 +57,7 @@ const props = defineProps<{ source: CollectSource }>()
 
 const batchEditing = ref<CollectPoint[] | null>(null)
 const httpMappingOpen = ref(false)
+const s7BatchOpen = ref(false)
 const detail = ref<CollectPoint | null>(null)
 const detailSample = computed(() =>
   detail.value === null
@@ -272,6 +275,10 @@ watch(list.items, (rows) => {
             v-if="source.protocol === 'http'"
             @open="httpMappingOpen = true"
           />
+          <S7DbBatchButton
+            v-if="source.protocol === 's7'"
+            @open="s7BatchOpen = true"
+          />
         </template>
 
         <template #summary
@@ -456,6 +463,12 @@ watch(list.items, (rows) => {
     <HttpPointMappingDialog
       v-if="source.protocol === 'http'"
       v-model="httpMappingOpen"
+      :source-id="source.id"
+      @imported="afterImport"
+    />
+    <S7DbBatchDialog
+      v-if="source.protocol === 's7'"
+      v-model="s7BatchOpen"
       :source-id="source.id"
       @imported="afterImport"
     />

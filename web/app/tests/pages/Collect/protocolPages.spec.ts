@@ -16,6 +16,7 @@ import { setAiPorts, __resetAiPorts } from '@/features/ai/ports'
 import ImportPointsDialog from '@/pages/Collect/components/ImportPointsDialog.vue'
 import OpcuaPage from '@/pages/Collect/Opcua/index.vue'
 import ModbusPage from '@/pages/Collect/ModbusTcp/index.vue'
+import S7Page from '@/pages/Collect/S7/index.vue'
 import HttpPage from '@/pages/Collect/Http/index.vue'
 import { protocolLabel } from '@/features/collect/protocols'
 
@@ -36,6 +37,12 @@ const CASES = [
     path: '/collect/modbus-tcp',
     title: 'Modbus TCP 采集',
     endpoint: 'modbus.tcp://host:502',
+  },
+  {
+    protocol: 's7',
+    path: '/collect/s7',
+    title: '西门子 S7 采集',
+    endpoint: 's7://192.168.10.20:102',
   },
   {
     protocol: 'http',
@@ -65,7 +72,9 @@ function source(
         ? 'opc.tcp://host:4840'
         : protocol === 'http'
           ? 'https://api.example.com/metrics'
-          : 'modbus.tcp://host:502',
+          : protocol === 's7'
+            ? 's7://192.168.10.20:102'
+            : 'modbus.tcp://host:502',
     username: null,
     has_credential: false,
     options_json: {},
@@ -128,6 +137,7 @@ async function render(path: string) {
     routes: [
       { path: '/collect/opcua', component: OpcuaPage },
       { path: '/collect/modbus-tcp', component: ModbusPage },
+      { path: '/collect/s7', component: S7Page },
       { path: '/collect/http', component: HttpPage },
       { path: '/:pathMatch(.*)*', component: { render: () => null } },
     ],
@@ -342,6 +352,9 @@ describe('协议页面隔离', () => {
       expect(wrapper.text().includes('从 JSON 生成点位')).toBe(
         protocol === 'http',
       )
+      expect(wrapper.text().includes('从 DB 块批量生成')).toBe(
+        protocol === 's7',
+      )
       if (protocol !== 'opcua')
         expect(wrapper.find('main').text()).not.toContain('浏览树')
     },
@@ -373,7 +386,7 @@ describe('协议页面隔离', () => {
         expect.objectContaining({
           protocol,
           read_mode: protocol === 'opcua' ? 'subscribe' : 'poll',
-          is_enabled: protocol !== 'modbus_tcp',
+          is_enabled: protocol !== 'modbus_tcp' && protocol !== 's7',
         }),
       )
       if (protocol === 'http')
@@ -467,6 +480,7 @@ describe('选中源与链接', () => {
   it.each([
     ['http', '/collect/http'],
     ['modbus_tcp', '/collect/modbus-tcp'],
+    ['s7', '/collect/s7'],
   ] satisfies [CollectProtocol, string][])(
     '旧 OPC UA 地址里的 %s 源跳到对应页面',
     async (protocol, path) => {
