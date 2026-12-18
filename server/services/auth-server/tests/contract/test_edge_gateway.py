@@ -488,3 +488,32 @@ def test_asset_finalize_and_replace_have_dedicated_read_timeout_and_auth(
     assert pattern.fullmatch("/api/v1/platform/assets/asset-1:replace")
     assert not pattern.fullmatch("/api/v1/platform/assets/a/b:finalize")
     assert not pattern.fullmatch("/api/v1/platform/assets/asset-1:recompress")
+
+
+@pytest.mark.parametrize("filename", CONFIGS)
+def test_knowledge_search_ask_sync_have_dedicated_read_timeout(
+    filename: str,
+) -> None:
+    """BUG-019: 知识库检索、问答与同步走 180s 读超时，保留鉴权与 8m 上限。
+
+    Args: filename。
+    """
+    _, blocks = load(filename)
+    block = find(
+        blocks,
+        "~ ^/api/v1/knowledge/"
+        "(?:knowledge-bases/[^/]+:(?:search|ask)|sources/[^/]+:sync)$",
+    )
+    assert _includes(block.body, "auth-inject.conf")
+    assert not _includes(block.body, "proxy-common.conf")
+    assert re.search(
+        r"\bproxy_set_header\s+traceparent\s+\$http_traceparent;", block.body
+    )
+    assert re.search(r"\bproxy_read_timeout\s+180s;", block.body)
+    assert re.search(r"\bclient_max_body_size\s+8m;", block.body)
+    pattern = re.compile(block.match.removeprefix("~ ").strip())
+    assert pattern.fullmatch("/api/v1/knowledge/knowledge-bases/kb-1:search")
+    assert pattern.fullmatch("/api/v1/knowledge/knowledge-bases/kb-1:ask")
+    assert pattern.fullmatch("/api/v1/knowledge/sources/src-1:sync")
+    assert not pattern.fullmatch("/api/v1/knowledge/sources/a/b:sync")
+    assert not pattern.fullmatch("/api/v1/knowledge/knowledge-bases/kb-1")

@@ -175,6 +175,8 @@ class KnowledgeTools:
             {
                 "query": _text(arguments, "query"),
                 "limit": _limit(arguments.get("limit")),
+                # ⚠ 固定单轮混合召回（ADR-0035），避免库级 agentic 嵌套超时
+                "strategy": "hybrid",
             },
         )
         return _search_result(made)

@@ -1,14 +1,22 @@
 """外部系统来源：只收平台路径、认统一信封、内容随 discover 一起回来。"""
 
+import uuid
 from collections.abc import Callable, Mapping
-from typing import Any
+from typing import Any, cast
 
 import httpx
 import pytest
 
+from knowledge_server.apps.knowledge.errors import (
+    SourceAccessDenied,
+    SourceIdentityExpired,
+)
 from knowledge_server.apps.knowledge.models.document import TITLE_MAX_LENGTH
+from knowledge_server.apps.knowledge.services import sync_service
 from knowledge_server.apps.knowledge.services.sources import (
     PLATFORM_KIND,
+    DiscoveredItem,
+    DiscoveredPage,
     KnowledgeSource,
     PlatformSource,
     SourceUnavailable,
@@ -16,7 +24,9 @@ from knowledge_server.apps.knowledge.services.sources import (
 from knowledge_server.apps.knowledge.services.sources.platform_source import (
     PAGE_SIZE,
 )
-from lib.errors import AppError
+from lib.errors import AppError, DependencyUnavailable
+from lib.stream import StreamGroup, StreamLike
+from lib.testing.fake_objectstore import FakeObjectStore
 
 
 def _client(
@@ -290,3 +300,131 @@ async def test_a_permanent_transport_error_is_not_retryable(
     assert caught.value.code == 52302
     assert caught.value.is_retryable is False
     assert "private-" not in str(caught.value)
+
+
+class _StubIdentity:
+    """按页返回新签名头，或在设定时抛出续签失败。"""
+
+    def __init__(self, *, error: Exception | None = None) -> None:
+        self.calls: list[dict[str, str]] = []
+        self._error = error
+
+    async def fresh(self, headers: dict[str, str]) -> dict[str, str]:
+        self.calls.append(dict(headers))
+        if self._error is not None:
+            raise self._error
+        return {**headers, "X-Auth-Sig": f"sig-{len(self.calls)}"}
+
+
+async def test_platform_source_refreshes_identity_headers_per_page() -> None:
+    """BUG-019: 跨页同步每页发出前续签委托身份头，避免 60s 过期。"""
+    seen_signatures: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen_signatures.append(request.headers["X-Auth-Sig"])
+        return _enveloped([{"row_id": str(one)} for one in range(PAGE_SIZE)])
+
+    refresher = _StubIdentity()
+    async with _client(handler) as client:
+        source = PlatformSource(
+            client=client,
+            headers={"X-Auth-Sig": "stale"},
+            identity=refresher,
+        )
+        first = await source.discover({"path": "/api/v1/platform/x"}, None)
+        second = await source.discover(
+            {"path": "/api/v1/platform/x"}, first.cursor
+        )
+    assert first.cursor == "2"
+    assert second.cursor == "3"
+    assert seen_signatures == ["sig-1", "sig-2"]
+
+
+@pytest.mark.parametrize(
+    ("status", "expected"),
+    [
+        (401, SourceIdentityExpired),
+        (403, SourceAccessDenied),
+        (503, SourceUnavailable),
+    ],
+)
+async def test_identity_refresh_failure_maps_to_source_error(
+    status: int, expected: type[AppError]
+) -> None:
+    """BUG-019: 身份续签失败时映射到对应来源领域错误。
+
+    Args: status, expected。
+    """
+    cause = httpx.HTTPStatusError(
+        "auth rejected",
+        request=httpx.Request("GET", "http://auth/internal"),
+        response=httpx.Response(status),
+    )
+    failure = DependencyUnavailable("auth unavailable")
+    failure.__cause__ = cause
+    refresher = _StubIdentity(error=failure)
+    async with _client(lambda _request: _enveloped([])) as client:
+        source = PlatformSource(
+            client=client,
+            headers={"X-Auth-Sig": "stale"},
+            identity=refresher,
+        )
+        with pytest.raises(expected):
+            await source.discover({"path": "/api/v1/platform/x"}, None)
+
+
+class _PagedStubSource:
+    kind: str = PLATFORM_KIND
+
+    def __init__(self) -> None:
+        self.pages_read = 0
+
+    def config_schema(self) -> Mapping[str, Any]:
+        return {}
+
+    async def discover(
+        self, config: Mapping[str, Any], cursor: str | None
+    ) -> DiscoveredPage:
+        del config
+        self.pages_read += 1
+        page = int(cursor) if cursor else 1
+        item = DiscoveredItem(
+            external_ref=f"row-{page}",
+            title=f"doc-{page}.md",
+            media_type="text/markdown",
+            byte_size=3,
+            content=b"abc",
+        )
+        return DiscoveredPage(items=(item,), cursor=str(page + 1))
+
+    async def fetch(self, config: Mapping[str, Any], ref: str) -> Any:
+        del config, ref
+        raise AssertionError("unexpected fetch")
+
+
+async def test_sync_prepare_stops_when_duration_budget_elapsed() -> None:
+    """BUG-019: 同步跨页超预算时提前停下并保留游标，避免突破网关读超时。"""
+    ticks = iter([0.0, 95.0])
+    source = _PagedStubSource()
+    deps = sync_service.SyncDeps(
+        sources=(source,),
+        store=FakeObjectStore(),
+        stream=cast(StreamLike, object()),
+        group=StreamGroup(stream="s", group="g", consumer="c"),
+        max_pages=20,
+        max_duration_s=90.0,
+        monotonic=lambda: next(ticks),
+    )
+    state = sync_service._SourceState(
+        id=uuid.uuid4(),
+        base_id=uuid.uuid4(),
+        kind=PLATFORM_KIND,
+        config={},
+        cursor=None,
+        synced_at=None,
+    )
+    keys: list[str] = []
+    batch = await sync_service._prepare(deps, state, keys)
+    assert source.pages_read == 1
+    assert len(batch.documents) == 1
+    assert batch.cursor == "2"

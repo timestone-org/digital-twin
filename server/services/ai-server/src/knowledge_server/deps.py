@@ -112,5 +112,6 @@ def request_sources(request: Request) -> tuple[KnowledgeSource, ...]:
             store=container.objectstore,
             platform=container.platform,
             headers=caller_headers(dict(request.headers)),
+            identity=container.identity,
         )
     )

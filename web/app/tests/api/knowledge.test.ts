@@ -136,6 +136,7 @@ describe('知识库面的前缀', () => {
     requestData.mockResolvedValue({ registered: 2, skipped: 1 })
     await knowledge.syncSource('s1')
     expect(lastCall(requestData)[0]).toBe('/sources/s1:sync')
+    expect(lastCall(requestData)[1].timeoutMs).toBe(190_000)
 
     requestData.mockResolvedValue({ items: [DOCUMENT_WIRE] })
     await knowledge.listDocuments('b1')
@@ -150,6 +151,7 @@ describe('知识库面的前缀', () => {
     await knowledge.searchBase('b1', '锅炉')
     expect(lastCall(requestData)[0]).toBe('/knowledge-bases/b1:search')
     expect(lastCall(requestData)[1].baseUrl).toBe(KNOWLEDGE_PREFIX)
+    expect(lastCall(requestData)[1].timeoutMs).toBe(190_000)
   })
 })
 

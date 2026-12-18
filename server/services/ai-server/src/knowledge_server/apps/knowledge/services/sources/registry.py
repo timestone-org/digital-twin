@@ -15,6 +15,7 @@ from knowledge_server.apps.knowledge.services.sources.platform_source import (
     PlatformSource,
 )
 from knowledge_server.apps.knowledge.services.sources.ports import (
+    IdentityRefresher,
     KnowledgeSource,
 )
 from knowledge_server.apps.knowledge.services.sources.upload import (
@@ -59,6 +60,8 @@ class SourceDeps:
     # 这一次要转发的签名身份头。⚠ 按请求给：做成进程级单例会让两个用户
     # 互相借用对方的身份
     headers: Mapping[str, str] = field(default_factory=_no_headers)
+    # 翻页同步跨过边缘头有效期时按需续签；缺省保持原样透传
+    identity: IdentityRefresher | None = None
 
 
 def build_sources(deps: SourceDeps) -> tuple[KnowledgeSource, ...]:
@@ -70,7 +73,13 @@ def build_sources(deps: SourceDeps) -> tuple[KnowledgeSource, ...]:
     """
     made: list[KnowledgeSource] = [UploadSource(store=deps.store)]
     if deps.platform is not None:
-        made.append(PlatformSource(client=deps.platform, headers=deps.headers))
+        made.append(
+            PlatformSource(
+                client=deps.platform,
+                headers=deps.headers,
+                identity=deps.identity,
+            )
+        )
     return tuple(made)
 
 

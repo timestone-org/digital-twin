@@ -41,9 +41,10 @@ from knowledge_server.apps.knowledge.services.parsing import RawItem
 from knowledge_server.apps.knowledge.services.sources.ports import (
     DiscoveredItem,
     DiscoveredPage,
+    IdentityRefresher,
     SourceUnavailable,
 )
-from lib.errors import ValidationFailed
+from lib.errors import DependencyUnavailable, ValidationFailed
 
 PLATFORM_KIND = "platform"
 
@@ -159,6 +160,7 @@ class PlatformSource:
 
     client: httpx.AsyncClient
     headers: Mapping[str, str]
+    identity: IdentityRefresher | None = None
     kind: str = PLATFORM_KIND
 
     def config_schema(self) -> Mapping[str, Any]:
@@ -206,10 +208,9 @@ class PlatformSource:
                 "1" if is_preview else str(PAGE_SIZE)
             ),
         }
+        headers = await self._request_headers()
         try:
-            answer = await self.client.get(
-                path, params=params, headers=dict(self.headers)
-            )
+            answer = await self.client.get(path, params=params, headers=headers)
             answer.raise_for_status()
         except httpx.HTTPStatusError as error:
             _reject_status(error.response.status_code)
@@ -230,6 +231,19 @@ class PlatformSource:
             raise SourceReadFailed(
                 "来源响应不是有效 JSON，请检查平台路径后重新同步"
             ) from error
+
+    async def _request_headers(self) -> dict[str, str]:
+        """长同步翻页期间续签即将到期的边缘身份头。"""
+        base = dict(self.headers)
+        if self.identity is None:
+            return base
+        try:
+            return await self.identity.fresh(base)
+        except DependencyUnavailable as error:
+            cause = error.__cause__
+            if isinstance(cause, httpx.HTTPStatusError):
+                _reject_status(cause.response.status_code)
+            raise SourceUnavailable("来源暂时不可用，请稍后重新同步") from error
 
     async def fetch(self, config: Mapping[str, Any], ref: str) -> RawItem:
         """这一路的内容在 `discover` 就带回来了，不再单独取。

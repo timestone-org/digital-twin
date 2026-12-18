@@ -34,6 +34,11 @@ def build_app(
         build_knowledge(
             knowledge.model_copy(update={"app_role": "api"}),
             model_clients=model_clients,
+            identity=(
+                assistant_container.identity
+                if assistant_container is not None
+                else None
+            ),
         )
         if knowledge is not None
         else None
