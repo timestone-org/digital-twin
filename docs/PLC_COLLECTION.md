@@ -1,10 +1,37 @@
 # PLC 只读采集
 
-首版支持 Modbus TCP。它与 OPC UA 共用一条后续数据流：驱动输出标准化读数，采集器
-写 Redis 实时快照并按准入规则进入归档 Stream，writer 落 TimescaleDB，平台发布器
-再把相同快照经 realtime-hub 推给采集页面和大屏。
+当前支持 **Modbus TCP（`modbus_tcp`）** 与 **西门子 S7（`s7`）** 只读直连采集。两者与 OPC UA 共用同一条后续数据流：驱动输出标准化四元组 `(point_code, value, ts_ms, quality)`，采集器写 Redis 实时快照并按准入规则进入归档 Stream，writer 落 TimescaleDB，平台发布器再把相同快照经 realtime-hub 推给采集页面和大屏。
 
-## 配置
+## 西门子 S7 配置（`s7`）
+
+- 协议：`s7`（ADR-0071）
+- 支持型号预设：`S7-1200`（Rack 0 / Slot 1）、`S7-1500`（Rack 0 / Slot 1）、`S7-300`（Rack 0 / Slot 2）、`S7-400`（Rack 0 / Slot 3）、`S7-200 Smart`（TSAP `0100/0200`）与自定义 S7
+- Endpoint：`s7://192.168.10.20:102`（必须填写明确 IP 与端口，且列入 `COLLECT_PLC_ALLOWED_ENDPOINTS`）
+- 读取方式：只读轮询，周期不小于 `1000ms`；新建默认停用，并需在 `collector-server` 设置 `COLLECT_PLC_READ_ENABLED=true`
+- S7-1200 / S7-1500 现场前置要求：目标 DB 块需取消「优化的块访问」，CPU 需勾选允许 PUT/GET 通信；若现场禁止改动 PLC 工程，建议优先使用本平台已有的 OPC UA 采集
+- 可选参数（`options_json`）：`plc_model`、`connection_mode`（`rack_slot` / `tsap`）、`rack`（0–7）、`slot`（0–31）、`local_tsap` / `remote_tsap`（4 位十六进制）、`connection_type`（`op` / `pg` / `s7_basic`）、`max_pdu_bytes`（240–960）、`max_gap_bytes`（0–16，默认 0）、`max_requests_per_cycle`（1–16，默认 4）
+- 点位地址语法（`存储区:偏移:类型`，S7-200 Smart 的 `V` 区底层自动映射 `DB1`）：
+
+```text
+DB10:0:float32      # DB10.DBD0 (REAL)
+DB10:4.3:bool       # DB10.DBX4.3 (BOOL)
+DB10:6:int16        # DB10.DBW6 (INT)
+DB10:8:string[20]   # DB10 偏移 8 的西门子 STRING[20]
+DB10:32:char[16]    # DB10 偏移 32 的定长 16 字节 CHAR
+V:100:uint16        # S7-200 Smart VW100 (自动映射 DB1)
+M:0.0:bool          # 标志位 M0.0（亦支持 I / Q 区）
+```
+
+- 本地零风险模拟测试：无需连接现场 PLC，可直接启动仓内内置的本地模拟器：
+
+```bash
+uv run --project server --package collector-server \
+  python server/services/collector-server/scripts/s7_simulator.py --port 1102
+```
+
+  并将 `COLLECT_PLC_READ_ENABLED=true` 与 `COLLECT_PLC_ALLOWED_ENDPOINTS=127.0.0.1:1102` 写入采集进程环境即可完整验证实时采集与归档链路。
+
+## Modbus TCP 配置（`modbus_tcp`）
 
 - 协议：`modbus_tcp`
 - Endpoint：`modbus.tcp://192.0.2.10:502`
