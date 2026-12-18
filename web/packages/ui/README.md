@@ -21,6 +21,7 @@
 | 日期时间、颜色、滑块、文件           | `DtDateTimeInput`、`DtColorInput`、`DtSlider`、`DtFilePicker`   |
 | 弹窗、二次确认、提示                 | `DtModal`、`useConfirm`、`useToast`、`DtNotice`                 |
 | 锚定浮层、菜单、辅助说明             | `DtPopover`、`DtDropdownMenu`、`DtTooltip`、`DtHelpTip`         |
+| 优先级自适应溢出工具栏               | `DtToolbar`                                                     |
 | 同区内容切换                         | `DtSegmented`                                                   |
 | Markdown、趋势图                     | `DtMarkdown`、`DtLineChart`                                     |
 

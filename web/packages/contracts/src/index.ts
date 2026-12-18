@@ -334,6 +334,9 @@ export type {
   DtSize,
   DtTableColumn,
   DtTableSort,
+  DtToolbarAlign,
+  DtToolbarAttention,
+  DtToolbarItem,
 } from './control'
 export {
   DT_BUTTON_VARIANTS,
@@ -344,6 +347,8 @@ export {
   DT_CONTROL_ICON_PX,
   DT_INTENTS,
   DT_SIZES,
+  DT_TOOLBAR_ALIGNS,
+  DT_TOOLBAR_ATTENTIONS,
 } from './control'
 export type {
   BindingDataType,

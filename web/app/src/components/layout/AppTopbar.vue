@@ -90,8 +90,8 @@ onBeforeUnmount(() => {
 
 <template>
   <header
-    class="relative z-30 flex shrink-0 items-center border-b border-border-subtle bg-surface-panel/40 backdrop-blur-md"
-    :class="compact ? 'min-h-12 flex-wrap gap-2 px-3 py-2' : 'h-16 gap-4 px-5'"
+    class="topbar-header relative z-30 flex shrink-0 flex-nowrap items-center border-b border-border-subtle bg-surface-panel/40 backdrop-blur-md"
+    :class="compact ? 'h-13 gap-2 px-3' : 'h-16 gap-3 px-5'"
   >
     <!-- 扫描光带单独套一层 overflow-hidden，避免裁掉右侧可能出现的下拉面板 -->
     <span class="pointer-events-none absolute inset-0 overflow-hidden">
@@ -100,15 +100,11 @@ onBeforeUnmount(() => {
 
     <!--
       shrink-[1000]：装不下时标题先让——它是说明性的，可以截断；右侧 actions 槽里
-      是要点的控件。两边同为 shrink-1 时按内容宽度按比例分摊，宽工具条的页面
-      （大屏编辑器）在 1440 下就是「标题还剩一半、保存钮已经滚出屏外」。标题让
-      到底（min-w-0）之后才轮到 actions 收缩，那时工具条自己的横向滚动才接手。
-      ⚠ 不设下限：留 8rem 时大屏编辑器在 1280 下保存钮就被挤进工具条滚动区；
-      标题压窄了全名靠 title 悬停看。
+      是要点的控件。标题压窄了全名靠 title 悬停看。
     -->
     <div
-      class="relative z-10 flex min-w-0 items-center gap-3"
-      :class="[compact ? 'flex-1' : 'shrink-[1000]', { 'min-w-8': backTo }]"
+      class="topbar-title relative z-10 flex min-w-0 shrink-[1000] items-center"
+      :class="[compact ? 'gap-2' : 'gap-3', { 'min-w-8': backTo }]"
     >
       <slot name="navigation" />
       <!--
@@ -129,13 +125,14 @@ onBeforeUnmount(() => {
       <div class="min-w-0">
         <h1
           v-if="title"
-          class="dt-glow-text truncate text-xl font-semibold tracking-wide"
+          class="dt-glow-text truncate font-semibold tracking-wide"
+          :class="compact ? 'text-base' : 'text-xl'"
           :title="title"
         >
           {{ title }}
         </h1>
         <p
-          v-if="subtitle"
+          v-if="subtitle && !compact"
           class="truncate text-xs text-text-disabled"
           :title="subtitle"
         >
@@ -145,50 +142,61 @@ onBeforeUnmount(() => {
     </div>
 
     <!--
-      min-w-0：actions 槽里可能坐着一条很宽的工具条（大屏编辑器）。不给它，
-      这一半就永远按内容宽度撑着，工具条自己的横向滚动一次也不会触发，而是
-      整条顶栏被顶出可视区。
+      flex-1 min-w-0：把剩余宽度完整交给 actions 容器，DtToolbar 得以按实测宽度
+      精确收纳低优项；右侧外壳辅助控件聚为紧凑一组，与页面操作区用细竖线隔开。
     -->
     <div
-      class="relative z-10 ml-auto flex min-w-0 items-center"
-      :class="compact ? 'max-w-full flex-wrap gap-2' : 'gap-4'"
+      class="relative z-10 ml-auto flex min-w-0 flex-1 items-center justify-end"
+      :class="compact ? 'gap-2' : 'gap-3'"
     >
-      <slot name="actions" />
-      <PageWarningCenter :compact="compact ?? false" />
       <div
-        v-if="assistantSlot"
-        ref="assistantHost"
-        class="topbar-assistant-host flex shrink-0 items-center"
-      />
-      <button
-        v-if="showCommandTrigger && !embed.isEmbedded.value"
-        type="button"
-        class="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md border border-border-default bg-surface-raised/80 px-2.5 text-xs text-text-secondary transition-colors hover:border-accent-primary hover:text-text-primary"
-        aria-label="快速跳转命令面板"
-        title="快速跳转（⌘K / Ctrl+K）"
-        data-test="command-palette-trigger"
-        @click="emit('open-palette')"
+        class="topbar-actions flex min-w-0 flex-1 items-center justify-end gap-2"
       >
-        <DtIcon name="search" :size="13" />
-        <span v-if="!compact" class="hidden md:inline">快速跳转</span>
-        <kbd
-          v-if="!compact"
-          class="hidden rounded border border-border-subtle bg-surface-sunken px-1 py-0.5 font-mono text-2xs text-text-disabled sm:inline"
-        >
-          ⌘K
-        </kbd>
-      </button>
-      <!-- 换肤是外壳常驻功能，不走 actions 槽——那个槽归页面自己 -->
-      <ThemeSwitcher v-if="!embed.isEmbedded.value" />
-      <div
-        v-if="!compact"
-        class="hidden shrink-0 items-center gap-2 text-text-secondary sm:flex"
-      >
-        <DtIcon name="activity" :size="14" class="text-accent-on-surface/70" />
-        <DtDigits
-          :value="now"
-          class="topbar-clock text-sm tracking-wider text-accent-on-surface"
+        <slot name="actions" />
+      </div>
+
+      <div class="topbar-chrome flex shrink-0 items-center gap-2">
+        <PageWarningCenter :compact="compact ?? false" />
+        <div
+          v-if="assistantSlot"
+          ref="assistantHost"
+          class="topbar-assistant-host flex shrink-0 items-center"
         />
+        <button
+          v-if="showCommandTrigger && !embed.isEmbedded.value"
+          type="button"
+          class="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-md border border-border-default bg-surface-raised/80 text-xs text-text-secondary transition-colors hover:border-accent-primary hover:text-text-primary"
+          :class="compact ? 'w-8 px-0' : 'w-8 px-0 2xl:w-auto 2xl:px-2.5'"
+          aria-label="快速跳转命令面板"
+          title="快速跳转（⌘K / Ctrl+K）"
+          data-test="command-palette-trigger"
+          @click="emit('open-palette')"
+        >
+          <DtIcon name="search" :size="13" />
+          <span v-if="!compact" class="hidden 2xl:inline">快速跳转</span>
+          <kbd
+            v-if="!compact"
+            class="hidden rounded border border-border-subtle bg-surface-sunken px-1 py-0.5 font-mono text-2xs text-text-disabled 2xl:inline"
+          >
+            ⌘K
+          </kbd>
+        </button>
+        <!-- 换肤是外壳常驻功能，不走 actions 槽——那个槽归页面自己 -->
+        <ThemeSwitcher v-if="!embed.isEmbedded.value" />
+        <div
+          v-if="!compact"
+          class="hidden shrink-0 items-center gap-2 text-text-secondary 2xl:flex"
+        >
+          <DtIcon
+            name="activity"
+            :size="14"
+            class="text-accent-on-surface/70"
+          />
+          <DtDigits
+            :value="now"
+            class="topbar-clock text-sm tracking-wider text-accent-on-surface"
+          />
+        </div>
       </div>
     </div>
   </header>
@@ -199,6 +207,21 @@ onBeforeUnmount(() => {
 
 .topbar-assistant-host:empty {
   display: none;
+}
+
+.topbar-actions:not(:has(> *)) {
+  display: none;
+}
+
+.topbar-actions:has(> *) + .topbar-chrome {
+  padding-left: 8px;
+  border-left: 1px solid var(--border-subtle);
+}
+
+// 当页面提供了 actions 工具条时，限制标题区最大宽度，避免超长名称在低分辨率下挤压
+// flex-1 的工具条导致按钮过早折叠；标题完整文本由 h1[title] 悬停展示。
+.topbar-header:has(.topbar-actions > *) .topbar-title {
+  max-width: clamp(10rem, 26vw, 28rem);
 }
 
 // 时钟贴在顶栏最右，读数一变宽左邻的换肤钮与 actions 槽就跟着位移。DtDigits 已把每个

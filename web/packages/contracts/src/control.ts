@@ -129,6 +129,45 @@ export interface DtMenuItem {
   danger?: boolean
 }
 
+export const DT_TOOLBAR_ALIGNS = ['start', 'end', 'between'] as const
+export type DtToolbarAlign = (typeof DT_TOOLBAR_ALIGNS)[number]
+
+export const DT_TOOLBAR_ATTENTIONS = ['primary', 'warning', 'danger'] as const
+export type DtToolbarAttention = (typeof DT_TOOLBAR_ATTENTIONS)[number]
+
+/**
+ * 优先级溢出工具栏的一项声明。
+ * ⚠ 放在 contracts 而不是随组件导出，避免 typescript-eslint 解析 `.vue` 导出接口报 unsafe-any。
+ */
+export interface DtToolbarItem {
+  /** 唯一标识，同时决定具名插槽 `item-<id>` 与 `overflow-<id>`。 */
+  id: string
+  /** 中文名称，用于溢出浮层展示与触发器提示。 */
+  label: string
+  /** 溢出优先级：数字越小越优先留在工具栏，缺省 50。 */
+  priority?: number | undefined
+  /** 逻辑分组名：相邻不同组间自动插入竖分隔线，溢出面板内按组归类。 */
+  group?: string | undefined
+  /** 永远留在工具栏、不参与溢出收纳。 */
+  pinned?: boolean | undefined
+  /** 始终收纳在溢出面板内（用于把原生「更多操作」与动态溢出合并为一个入口）。 */
+  overflowOnly?: boolean | undefined
+  /** 已在 DtIcon 注册表登记的图标名。 */
+  icon?: string | undefined
+  /** 可选快捷键标注（如 `⌘S`），显示在溢出面板行尾。 */
+  shortcut?: string | undefined
+  /** 补充说明或禁用原因，在溢出面板作为辅助文案展示。 */
+  description?: string | undefined
+  disabled?: boolean | undefined
+  danger?: boolean | undefined
+  /** 告警或激活强调态：该项被收纳进溢出面板时，在溢出触发器上透出对应语义提示。 */
+  attention?: DtToolbarAttention | undefined
+  /** 点击后保持溢出面板展开（适合面板内自定义切换/微调控件）。 */
+  keepOpen?: boolean | undefined
+  /** 首次测量前的预估宽度（px），避免窄屏首帧过度超宽。 */
+  minWidth?: number | undefined
+}
+
 /** 单选组的选项。与 `DtSelectOption` 同形但不共用：下拉会长出分组，单选不会。 */
 export interface DtRadioOption {
   value: string

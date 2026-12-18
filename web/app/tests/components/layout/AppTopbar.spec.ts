@@ -98,6 +98,18 @@ describe('AppTopbar · 标题与插槽', () => {
     expect(block?.classList.contains('min-w-0')).toBe(true)
   })
 
+  it('紧凑顶栏保持单行定高且隐藏副标题，为右侧工具条留出水平空间', () => {
+    const wrapper = mount(AppTopbar, {
+      props: { title: '大屏编辑器', subtitle: '拖模块、配属性', compact: true },
+      slots: { actions: '<span class="probe">保存</span>' },
+    })
+    const header = wrapper.get('header')
+    expect(header.classes()).toContain('flex-nowrap')
+    expect(header.classes()).not.toContain('flex-wrap')
+    expect(wrapper.find('p').exists()).toBe(false)
+    expect(wrapper.find('.probe').exists()).toBe(true)
+  })
+
   it('actions 槽落在右侧', () => {
     const wrapper = mount(AppTopbar, {
       slots: { actions: '<span class="probe">新建</span>' },
