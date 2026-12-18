@@ -7,10 +7,11 @@ resolve_concurrency() {
     printf '%s\n' "$ESLINT_CONCURRENCY"
     return
   fi
-  local cpus
+  local cpus max_workers=2
   cpus=$(nproc 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
   if [[ ! $cpus =~ ^[0-9]+$ ]] || (( cpus < 1 )); then cpus=1; fi
-  if (( cpus > 4 )); then cpus=4; fi
+  # 每个带类型检查的 ESLint worker 独立持有完整 TS Program，默认上限 2 以适配 16 GiB 运行器。
+  if (( cpus > max_workers )); then cpus=$max_workers; fi
   printf '%s\n' "$cpus"
 }
 

@@ -229,7 +229,8 @@ jobs:
       - uses: ./.github/actions/setup-gates
       - name: ESLint
         env:
-          NODE_OPTIONS: --max-old-space-size=4096
+          NODE_OPTIONS: --max-old-space-size=6144
+          ESLINT_CONCURRENCY: '2'
           CI_PAGES: ${{ needs.structure.outputs.pages }}
           CI_LINT_SHARD: ${{ matrix.shard }}
         run: bash scripts/ci/web_lint.sh "$CI_LINT_SHARD"
