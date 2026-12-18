@@ -32,7 +32,7 @@ const unavailable = computed(
 const parsed = computed(() =>
   parseTrialRows(input.value, props.deployment.max_rows_per_call),
 )
-const firstRow = computed<Record<string, number | string | null>>(
+const firstRow = computed<Record<string, boolean | number | string | null>>(
   () => parsed.value.rows?.[0] ?? {},
 )
 
@@ -43,10 +43,14 @@ function fieldDisplay(key: string): string {
 
 function updateRowField(key: string, dtype: string, raw: string): void {
   const trimmed = raw.trim()
-  let value: number | string | null = trimmed === '' ? null : raw
+  let value: boolean | number | string | null = trimmed === '' ? null : raw
   if (trimmed !== '' && dtype === 'number') {
     const num = Number(trimmed)
     value = Number.isFinite(num) ? num : raw
+  } else if (trimmed !== '' && dtype === 'bool') {
+    const lower = trimmed.toLowerCase()
+    if (lower === 'true') value = true
+    else if (lower === 'false') value = false
   }
   const existing = parsed.value.rows ?? [{}]
   const [head, ...rest] = existing

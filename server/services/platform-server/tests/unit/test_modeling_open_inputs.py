@@ -6,7 +6,6 @@ from types import SimpleNamespace
 from typing import cast
 
 import pytest
-from pydantic import ValidationError
 
 from platform_server.apps.modeling.errors import PredictRequestInvalid
 from platform_server.apps.modeling.models import (
@@ -27,9 +26,15 @@ BAD_REQUEST = 400
 
 
 @pytest.mark.parametrize("is_value", [True, False])
-def test_prediction_input_rejects_boolean_values(is_value: bool) -> None:
-    with pytest.raises(ValidationError):
-        OpenModelPredictIn.model_validate({"rows": [{"temperature": is_value}]})
+def test_prediction_numeric_column_rejects_boolean_values(
+    is_value: bool,
+) -> None:
+    payload = OpenModelPredictIn.model_validate(
+        {"rows": [{"temperature": is_value}]}
+    )
+    assert payload.rows[0]["temperature"] is is_value
+    with pytest.raises(PredictRequestInvalid):
+        _as_number(payload.rows[0]["temperature"], "temperature", 0)
 
 
 @pytest.mark.parametrize("value", [0, 25, 25.5, None])

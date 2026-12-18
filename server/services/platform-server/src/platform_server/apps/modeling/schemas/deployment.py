@@ -9,7 +9,13 @@
 import uuid
 from typing import Annotated
 
-from pydantic import Field, StrictFloat, StrictInt, StringConstraints
+from pydantic import (
+    Field,
+    StrictBool,
+    StrictFloat,
+    StrictInt,
+    StringConstraints,
+)
 
 from platform_server.apps.modeling.models.deployment import (
     CODE_PATTERN,
@@ -35,9 +41,9 @@ ModelDeploymentCode = Annotated[
     ),
 ]
 
-# 一次请求里的一行。键是入口列的 key，值是数或空；`__ts__` 是保留键，
-# 带时间特征的模型靠它算出「小时」这类列
-OpenModelRow = dict[str, StrictFloat | StrictInt | str | None]
+# 一次请求里的一行。键是入口列的 key，值按入口声明接受数值、布尔、文本或空；
+# `__ts__` 是保留键，带时间特征的模型靠它算出「小时」这类列
+OpenModelRow = dict[str, StrictBool | StrictFloat | StrictInt | str | None]
 
 
 class ModelDeploymentCreateIn(InputModel):

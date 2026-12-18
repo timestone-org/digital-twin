@@ -86,7 +86,7 @@ it.each([
   ['[]', 'rows'],
   ['{"rows":[]}', '1–200'],
   ['{"rows":[null]}', '每一行都必须是对象'],
-  ['{"rows":[{"temperature":true}]}', '只接受数字、文本或 null'],
+  ['{"rows":[{"temperature":{}}]}', '只接受数字、文本、布尔值或 null'],
   ['{"rows":[{}],"other":1}', 'rows'],
 ])('无效输入 %s 禁止发起试算', async (text, reason) => {
   const wrapper = await open()
@@ -234,5 +234,49 @@ it('试算跑完通知外面刷新调用量，告警按第 N 行（从 1 数）�
   expect(wrapper.emitted('called')).toHaveLength(1)
   expect(wrapper.get('[aria-label="试算告警"]').text()).toContain(
     '第 2 行 · temperature：缺值已补',
+  )
+})
+
+it('支持布尔字段的结构化填表与 JSON 试算', async () => {
+  vi.mocked(api.getOpenModelSignature).mockResolvedValue({
+    ...signature,
+    task: 'anomaly_detection',
+    output: { task: 'anomaly_detection' },
+    requires_timestamp: false,
+    inputs: [
+      {
+        key: 'is_night',
+        label: '夜间模式',
+        unit: '',
+        dtype: 'bool',
+        is_required: true,
+      },
+    ],
+  })
+  const wrapper = await open()
+  const field = wrapper.get('input[aria-label="试算字段：夜间模式"]')
+  await field.setValue('true')
+  await run(wrapper).trigger('click')
+  await flushPromises()
+  expect(api.callOpenModel).toHaveBeenCalledWith(
+    deployment.code,
+    'detect',
+    [{ is_night: true }],
+    expect.any(AbortSignal),
+  )
+
+  await field.setValue('false')
+  await run(wrapper).trigger('click')
+  await flushPromises()
+  expect(api.callOpenModel).toHaveBeenLastCalledWith(
+    deployment.code,
+    'detect',
+    [{ is_night: false }],
+    expect.any(AbortSignal),
+  )
+
+  await field.setValue('invalid_bool')
+  expect(wrapper.get<HTMLTextAreaElement>('textarea').element.value).toContain(
+    '"invalid_bool"',
   )
 })

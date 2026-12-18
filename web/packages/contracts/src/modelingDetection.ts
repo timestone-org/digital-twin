@@ -15,7 +15,7 @@ export type ModelingBuiltinTemplate = {
   label: string
 }
 
-export type DetectionRow = Record<string, number | string | null>
+export type DetectionRow = Record<string, boolean | number | string | null>
 
 export type AnomalyDecision = {
   is_anomaly: boolean

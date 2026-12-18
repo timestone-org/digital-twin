@@ -37,7 +37,10 @@ from platform_server.apps.modeling.models import (
 from platform_server.apps.modeling.operators import (
     CHANNEL_BINARY,
 )
-from platform_server.apps.modeling.operators.frame import DTYPE_STRING
+from platform_server.apps.modeling.operators.frame import (
+    DTYPE_BOOLEAN,
+    DTYPE_STRING,
+)
 from platform_server.apps.modeling.protocols import ModelTask
 from platform_server.apps.modeling.schemas import (
     OpenModelInfoOut,
@@ -227,7 +230,11 @@ async def predict(
             f"这次给了 {len(payload.rows)} 行"
         )
     entry = _entry_of(resolved.version)
-    is_text_allowed = resolved.version.task in ("regression", "classification")
+    is_text_allowed = resolved.version.task in (
+        "regression",
+        "classification",
+        "anomaly_detection",
+    )
     rows = [
         _as_args(row, entry, index, is_text_allowed=is_text_allowed)
         for index, row in enumerate(payload.rows)
@@ -315,15 +322,26 @@ def _as_args(
         if key not in row and column.get("is_required"):
             raise PredictRequestInvalid(f"第 {index + 1} 行缺少「{key}」")
         value = row.get(key)
-        if (
-            is_text_allowed
-            and column.get("dtype") == DTYPE_STRING
-            and isinstance(value, str)
-        ):
+        dtype = column.get("dtype")
+        if is_text_allowed and dtype == DTYPE_STRING and isinstance(value, str):
             args.append(value)
+        elif dtype == DTYPE_BOOLEAN:
+            args.append(_as_bool(value, key, index))
         else:
             args.append(_as_number(value, key, index))
     return args, _row_moment(row, index)
+
+
+def _as_bool(value: object, key: str, index: int) -> bool | None:
+    """布尔入口列只接受 None 或严格 bool，不把 0/1 或字符串折成布尔。
+
+    Args: value, key, index。
+    """
+    if value is None:
+        return None
+    if not isinstance(value, bool):
+        raise PredictRequestInvalid(f"第 {index + 1} 行的「{key}」需要布尔值")
+    return value
 
 
 def _as_number(value: object, key: str, index: int) -> float | None:
