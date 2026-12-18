@@ -5995,6 +5995,51 @@
         "title": "ApiResponse[PointBatchOut]",
         "type": "object"
       },
+      "ApiResponse_PointEmbeddingStatusOut_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PointEmbeddingStatusOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "details": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/FieldErrorOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Details"
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          },
+          "trace_id": {
+            "default": "",
+            "title": "Trace Id",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[PointEmbeddingStatusOut]",
+        "type": "object"
+      },
       "ApiResponse_PointImportOut_": {
         "properties": {
           "code": {
@@ -24667,6 +24712,196 @@
           "point_ids"
         ],
         "title": "PointDeleteIn",
+        "type": "object"
+      },
+      "PointEmbeddingModelOut": {
+        "description": "点位智能搜索使用的嵌入模型非敏感展示信息。",
+        "properties": {
+          "dimensions": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dimensions"
+          },
+          "is_fallback": {
+            "default": false,
+            "title": "Is Fallback",
+            "type": "boolean"
+          },
+          "model_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Name"
+          },
+          "provider_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider Name"
+          },
+          "purpose": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Purpose"
+          }
+        },
+        "title": "PointEmbeddingModelOut",
+        "type": "object"
+      },
+      "PointEmbeddingRebuildIn": {
+        "additionalProperties": false,
+        "description": "触发点位向量重新生成或重试失败项的入参。",
+        "properties": {
+          "mode": {
+            "default": "full",
+            "enum": [
+              "full",
+              "retry_failed"
+            ],
+            "title": "Mode",
+            "type": "string"
+          }
+        },
+        "title": "PointEmbeddingRebuildIn",
+        "type": "object"
+      },
+      "PointEmbeddingStatusOut": {
+        "description": "点位智能搜索嵌入模型与向量索引进度。",
+        "properties": {
+          "active": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PointEmbeddingModelOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "active_indexed_points": {
+            "minimum": 0.0,
+            "title": "Active Indexed Points",
+            "type": "integer"
+          },
+          "configured": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PointEmbeddingModelOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "failed_points": {
+            "minimum": 0.0,
+            "title": "Failed Points",
+            "type": "integer"
+          },
+          "indexed_points": {
+            "minimum": 0.0,
+            "title": "Indexed Points",
+            "type": "integer"
+          },
+          "is_rebuild_required": {
+            "title": "Is Rebuild Required",
+            "type": "boolean"
+          },
+          "last_indexed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Indexed At"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "pending_points": {
+            "minimum": 0.0,
+            "title": "Pending Points",
+            "type": "integer"
+          },
+          "rebuild_epoch": {
+            "minimum": 0.0,
+            "title": "Rebuild Epoch",
+            "type": "integer"
+          },
+          "rebuild_requested_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rebuild Requested At"
+          },
+          "status": {
+            "enum": [
+              "ready",
+              "rebuilding",
+              "needs_rebuild",
+              "unconfigured",
+              "unavailable"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "total_points": {
+            "minimum": 0.0,
+            "title": "Total Points",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "status",
+          "is_rebuild_required",
+          "total_points",
+          "indexed_points",
+          "pending_points",
+          "failed_points",
+          "active_indexed_points",
+          "rebuild_epoch"
+        ],
+        "title": "PointEmbeddingStatusOut",
         "type": "object"
       },
       "PointImportIn": {
@@ -43349,6 +43584,95 @@
         "summary": "存活探针",
         "tags": [
           "probe"
+        ]
+      }
+    },
+    "/api/v1/platform/llm-point-embeddings": {
+      "get": {
+        "description": "返回当前配置的嵌入模型、已确认的活动模型与点位向量进度。\n\nArgs: container, _viewer。",
+        "operationId": "read_status_api_v1_platform_llm_point_embeddings_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_PointEmbeddingStatusOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "查看点位智能搜索嵌入状态",
+        "tags": [
+          "collect-point"
+        ]
+      }
+    },
+    "/api/v1/platform/llm-point-embeddings:rebuild": {
+      "post": {
+        "description": "确认当前嵌入模型并启动点位向量全量重建或重试失败项。\n\nArgs: container, gate, body。",
+        "operationId": "rebuild_embeddings_api_v1_platform_llm_point_embeddings_rebuild_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/PointEmbeddingRebuildIn"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_PointEmbeddingStatusOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "重新生成点位智能搜索向量",
+        "tags": [
+          "collect-point"
         ]
       }
     },

@@ -155,6 +155,7 @@ beforeEach(() => {
   vi.spyOn(assistant, 'probeCapability').mockResolvedValue(capability([]))
   vi.spyOn(llm, 'readCredential').mockResolvedValue(null)
   vi.spyOn(knowledge, 'readCapability').mockRejectedValue(new Error('502'))
+  vi.spyOn(llm, 'readPointEmbeddingStatus').mockRejectedValue(new Error('502'))
 })
 
 enableAutoUnmount(afterEach)
@@ -632,4 +633,68 @@ it('已有兼容供应商时完成分配后返回原知识库', async () => {
     path: '/knowledge',
     query: { baseId: 'b2' },
   })
+})
+
+it('智能搜索嵌入模型更改后支持在模型管理页确认并重新生成向量', async () => {
+  const pointPurpose = purpose({
+    purpose: 'platform.embedding',
+    label: '点位智能搜索嵌入',
+    consumer: 'platform',
+    kind: 'embedding',
+    has_env_default: false,
+  })
+  const needsRebuild = {
+    status: 'needs_rebuild' as const,
+    is_rebuild_required: true,
+    total_points: 50,
+    indexed_points: 0,
+    pending_points: 50,
+    failed_points: 0,
+    active_indexed_points: 50,
+    configured: {
+      purpose: 'platform.embedding',
+      provider_name: '百炼',
+      model_name: 'embed-v2',
+      dimensions: 1024,
+      is_fallback: false,
+    },
+    active: {
+      purpose: 'knowledge.embedding',
+      provider_name: '百炼',
+      model_name: 'embed-v1',
+      dimensions: 1024,
+      is_fallback: false,
+    },
+    rebuild_epoch: 0,
+    rebuild_requested_at: null,
+    last_indexed_at: null,
+    note: '智能搜索嵌入模型已更改，请点击「重新生成向量」后启用新模型语义检索',
+  }
+  const rebuilding = {
+    ...needsRebuild,
+    status: 'rebuilding' as const,
+    is_rebuild_required: false,
+    rebuild_epoch: 1,
+    note: '正在生成点位向量，还有 50 个点位待处理',
+  }
+  vi.mocked(llm.listPurposes).mockResolvedValue([pointPurpose])
+  vi.mocked(llm.readPointEmbeddingStatus).mockResolvedValue(needsRebuild)
+  const rebuildSpy = vi
+    .spyOn(llm, 'rebuildPointEmbeddings')
+    .mockResolvedValue(rebuilding)
+
+  const wrapper = await renderWithHosts()
+  await click(wrapper, '用途分配')
+  await flushPromises()
+  expect(wrapper.text()).toContain('待重新生成')
+
+  await wrapper
+    .get('[data-test="rebuild-point-embeddings-btn"]')
+    .trigger('click')
+  await flushPromises()
+  useConfirm().resolve(true)
+  await flushPromises()
+
+  expect(rebuildSpy).toHaveBeenCalledWith({ mode: 'full' })
+  expect(wrapper.text()).toContain('向量生成中')
 })

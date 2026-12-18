@@ -27,6 +27,8 @@ import type {
   LlmProviderPreset,
   LlmPurpose,
   LlmRerankDialect,
+  PointEmbeddingModel,
+  PointEmbeddingStatus,
 } from '@dt/contracts'
 import {
   LLM_MODEL_KINDS,
@@ -69,6 +71,16 @@ const KNOWLEDGE_PURPOSES = join(
   'knowledge_server',
   'llm_purposes.py',
 )
+const POINT_EMBEDDING_SERVICES = join(
+  SERVER,
+  'services',
+  'ai-server',
+  'src',
+  'ai_server',
+  'apps',
+  'point_embeddings',
+  'services.py',
+)
 const LLMCORE_CATALOG = join(
   SERVER,
   'domain',
@@ -92,9 +104,9 @@ const ASR_MIGRATION = join(
   PLATFORM_MIGRATIONS,
   '2026_11_30_1000-funasr_catalog_20261130.py',
 )
-const WORKFLOW_MIGRATION = join(
+const LATEST_PURPOSE_MIGRATION = join(
   PLATFORM_MIGRATIONS,
-  '2026_12_03_1400-workflow_purpose_20261203.py',
+  '2026_12_18_1100-point_embed_purpose_20261218.py',
 )
 // ⚠ 扫整个目录而不是列文件名：列名单的话，加一路方言时新文件不在名单里，
 // 这条闸对它一声不吭
@@ -200,6 +212,28 @@ const SHAPES: Record<string, Record<string, true>> = {
     interval_s: true,
     credential: true,
   } satisfies Keys<LlmDeviceLoginPoll>,
+  PointEmbeddingModelOut: {
+    purpose: true,
+    provider_name: true,
+    model_name: true,
+    dimensions: true,
+    is_fallback: true,
+  } satisfies Keys<PointEmbeddingModel>,
+  PointEmbeddingStatusOut: {
+    status: true,
+    is_rebuild_required: true,
+    total_points: true,
+    indexed_points: true,
+    pending_points: true,
+    failed_points: true,
+    active_indexed_points: true,
+    configured: true,
+    active: true,
+    rebuild_epoch: true,
+    rebuild_requested_at: true,
+    last_indexed_at: true,
+    note: true,
+  } satisfies Keys<PointEmbeddingStatus>,
 }
 
 describe('@dt/contracts 的模型供应商类型与 openapi.json 的字段一致', () => {
@@ -267,10 +301,20 @@ describe('用途码三方逐字一致', () => {
     )
   })
 
+  it('点位智能搜索嵌入复述的那几条都在平台清单里，且平台那一族一条不少', () => {
+    const pointEmbedding = [
+      ...new Set(quotedDotted(readFileSync(POINT_EMBEDDING_SERVICES, 'utf8'))),
+    ].sort()
+    expect(pointEmbedding.length).toBeGreaterThan(0)
+    expect(
+      pointEmbedding.filter((code) => code.startsWith('platform.')),
+    ).toEqual(platform.filter((code) => code.startsWith('platform.')))
+  })
+
   it('迁移里写死的 CHECK 集合与平台清单一致', () => {
     // ⚠ 迁移是冻结件、活常量是活的：加一档用途时两边都要动，这里就是那道红灯
     // ⚠ 取的是**最后一次放宽**那一份：迁移逐次叠加，库上认的是最新那个集合
-    const source = readFileSync(WORKFLOW_MIGRATION, 'utf8')
+    const source = readFileSync(LATEST_PURPOSE_MIGRATION, 'utf8')
     const block = /PURPOSES = \(([\s\S]*?)\n\)/.exec(source)?.[1] ?? ''
     const listed = [...block.matchAll(/'([a-z]+\.[a-z]+)'/g)]
       .map((match) => match[1] ?? '')

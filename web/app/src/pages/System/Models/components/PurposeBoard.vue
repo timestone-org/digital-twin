@@ -8,9 +8,16 @@
  * ⚠ 没分配时写清「沿用该服务环境变量里的配置」：空着与「没接」不是一回事。
  */
 import { computed, ref, watch } from 'vue'
-import type { DtSelectOption, LlmProvider, LlmPurpose } from '@dt/contracts'
+import type {
+  DtSelectOption,
+  LlmProvider,
+  LlmPurpose,
+  PointEmbeddingRebuildMode,
+  PointEmbeddingStatus,
+} from '@dt/contracts'
 import { DtButton, DtSelect, DtTag, DtIconButton } from '@dt/ui'
 
+import PointEmbeddingStatusPanel from './PointEmbeddingStatusPanel.vue'
 import { MODEL_KIND_LABELS } from '../scripts/modelLabels'
 
 const props = defineProps<{
@@ -19,18 +26,40 @@ const props = defineProps<{
   canManage: boolean
   enabledOnly?: boolean
   canAddProvider?: boolean
+  pointEmbedding?: PointEmbeddingStatus | null
+  isRebuildingPoints?: boolean
 }>()
 
 const emit = defineEmits<{
   assign: [purpose: string, providerId: string, modelName: string]
   clear: [purpose: string]
   createProvider: []
+  rebuildPoints: [mode: PointEmbeddingRebuildMode]
+  refreshPoints: []
 }>()
 
 /** 消费方在界面上叫什么。⚠ 与后端 `enums.py` 的 consumer 取值逐字对应 */
 const CONSUMER_LABELS: Record<string, string> = {
   assistant: 'AI 助手',
   knowledge: '知识库',
+  platform: '智能搜索',
+}
+
+const knowledgeEmbedding = computed(
+  () =>
+    props.purposes.find((row) => row.purpose === 'knowledge.embedding') ?? null,
+)
+
+function unassignedHint(purpose: LlmPurpose): string {
+  if (purpose.purpose === 'platform.embedding') {
+    const fallback = knowledgeEmbedding.value
+    if (fallback?.provider_name && fallback.model_name) {
+      return `未单独指定 · 当前沿用「知识库 · 文档嵌入」（${fallback.provider_name} / ${fallback.model_name}）`
+    }
+  }
+  return purpose.has_env_default
+    ? '未指定 · 使用服务端环境变量中的默认配置'
+    : '未指定 · 当前部署不启用此功能'
 }
 
 /** 这一档在标签上用哪种色，认不出的种类按中性走。 */
@@ -200,11 +229,7 @@ function save(purpose: LlmPurpose): void {
           >
             <!-- ⚠ 没有环境变量兜底的用途不能说「沿用环境变量」：
                  照着那句话去翻一个不存在的配置项，比不说更费时间 -->
-            {{
-              purpose.has_env_default
-                ? '未指定 · 使用服务端环境变量中的默认配置'
-                : '未指定 · 当前部署不启用此功能'
-            }}
+            {{ unassignedHint(purpose) }}
           </p>
           <p v-else class="m-0 text-2xs text-text-disabled">
             当前：{{ purpose.provider_name }} / {{ purpose.model_name }}
@@ -259,6 +284,15 @@ function save(purpose: LlmPurpose): void {
           />
         </div>
       </div>
+      <PointEmbeddingStatusPanel
+        v-if="group.consumer === 'platform' && pointEmbedding"
+        :status="pointEmbedding"
+        :can-manage="canManage"
+        :is-rebuilding="Boolean(isRebuildingPoints)"
+        compact
+        @rebuild="emit('rebuildPoints', $event)"
+        @refresh="emit('refreshPoints')"
+      />
     </section>
   </div>
 </template>

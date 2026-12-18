@@ -20,6 +20,11 @@ class PointSessions(Protocol):
 class PointEmbeddingProfile:
     client: AiClient
     signature: str
+    purpose: str | None = None
+    provider_name: str | None = None
+    model_name: str | None = None
+    dimensions: int | None = None
+    is_fallback: bool = False
 
 
 async def load_profile(client: AiClient | None) -> PointEmbeddingProfile | None:
@@ -27,7 +32,17 @@ async def load_profile(client: AiClient | None) -> PointEmbeddingProfile | None:
     if client is None:
         return None
     space = await client.space()
-    return PointEmbeddingProfile(client, space.signature) if space else None
+    if space is None:
+        return None
+    return PointEmbeddingProfile(
+        client=client,
+        signature=space.signature,
+        purpose=space.purpose,
+        provider_name=space.provider_name,
+        model_name=space.model_name,
+        dimensions=space.dimensions,
+        is_fallback=space.is_fallback,
+    )
 
 
 async def embed_texts(

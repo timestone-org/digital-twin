@@ -155,6 +155,8 @@ def test_without_ai_policy_returns_the_standard_error_envelope() -> None:
         ("/api/v1/platform/llm-providers/uuid:verify", True),
         ("/api/v1/platform/llm-provider-kinds", True),
         ("/api/v1/platform/llm-purposes:assign", True),
+        ("/api/v1/platform/llm-point-embeddings", True),
+        ("/api/v1/platform/llm-point-embeddings:rebuild", True),
         ("/api/v1/auth/health", False),
         ("/api/v1/platform/modeling/deployments", False),
         ("/api/v1/platform/llm-providers-archive", False),

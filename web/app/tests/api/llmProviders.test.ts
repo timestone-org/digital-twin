@@ -172,4 +172,27 @@ describe('用途分配与订阅账号凭据 API', () => {
       },
     )
   })
+
+  it('点位智能搜索嵌入状态查询与重建均携带 platform 前缀与幂等键', async () => {
+    const controller = new AbortController()
+    await llmProviders.readPointEmbeddingStatus(controller.signal)
+    expect(requestDataMock).toHaveBeenLastCalledWith('/llm-point-embeddings', {
+      baseUrl: PLATFORM_BASE_URL,
+      signal: controller.signal,
+    })
+
+    await llmProviders.rebuildPointEmbeddings(
+      { mode: 'retry_failed' },
+      'rebuild-key-1',
+    )
+    expect(requestDataMock).toHaveBeenLastCalledWith(
+      '/llm-point-embeddings:rebuild',
+      {
+        baseUrl: PLATFORM_BASE_URL,
+        method: 'POST',
+        body: { mode: 'retry_failed' },
+        headers: { 'Idempotency-Key': 'rebuild-key-1' },
+      },
+    )
+  })
 })

@@ -1,20 +1,27 @@
 """点位语义索引的 SQL 读写；所有外部值经绑定参数传递。"""
 
+import hashlib
+import re
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from typing import TypedDict
 
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.exc import TimeoutError as DatabaseTimeoutError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from lib.utils.ids import uuid7
 from platform_server.apps.collect.errors import PointSearchTimedOut
+from platform_server.apps.collect.models import CollectPointEmbeddingState
 
 BATCH_SIZE = 32
 CANDIDATE_LIMIT = 40
 MAX_NATIVE_VECTOR_DIMENSIONS = 16000
+MAX_QUERY_TOKENS = 8
+_TOKEN_SPLIT = re.compile(r"[\s,，、;；/|]+")
 
 # ⚠ 协议的人话标签逐个列：除 Modbus 外一律写成 OPC UA 会让 HTTP 点位被
 # 「OPC UA」搜出来。content_hash 取 md5(content)，两处拼法不会各走各的
@@ -77,21 +84,59 @@ WHERE (platform.collect_point_embeddings.model_signature
     )
 )
 
+# ⚠ 词法通道必须支持多词空格分词：提示词引导模型传「设备 编号 测量量」，
+# 而中文点位名通常连续无空格，仅做整串 strpos 会让多词关键词召回归零。
+_LEXICAL_MATCH_SQL = """
+lexical_hits AS (
+ SELECT id, lower(code) = :query_lower AS is_exact,
+        (strpos(lower_content, :query_lower) > 0
+         OR (:compact_query <> ''
+             AND strpos(lower_content, :compact_query) > 0)) AS is_phrase,
+        CASE WHEN cardinality(CAST(:tokens AS text[])) > 1 THEN (
+         SELECT count(*) FROM unnest(CAST(:tokens AS text[])) AS tok
+         WHERE strpos(lower_content, tok) > 0
+        ) WHEN strpos(lower_content, :query_lower) > 0 THEN 1 ELSE 0
+        END AS hit_tokens,
+        cardinality(CAST(:tokens AS text[])) AS total_tokens,
+        length(name) AS name_len
+ FROM {source_cte}
+), lexical AS (
+ SELECT id,
+        (is_exact OR is_phrase
+         OR (total_tokens > 0 AND hit_tokens = total_tokens)) AS is_full,
+        row_number() OVER (
+         ORDER BY is_exact DESC, is_phrase DESC, hit_tokens DESC,
+                  name_len ASC, id ASC
+        ) AS rank
+ FROM lexical_hits
+ WHERE is_exact OR is_phrase
+    OR (total_tokens > 0 AND hit_tokens >= CASE
+         WHEN total_tokens <= 2 THEN total_tokens
+         ELSE GREATEST(2, (total_tokens + 1) / 2)
+        END)
+ ORDER BY rank LIMIT :candidates
+)
+"""
+
 # 未启用语义检索时只访问业务表，保留与混合召回相同的词法排名。
 _KEYWORD_SEARCH = text(
     "".join(
         (
             _CATALOG,
             """
-, ranked AS (
+, scoped AS (
  SELECT id, source_id, node_key, code, name, description, unit, source_name,
-        source_protocol, is_enabled, lower(code) = lower(:query) AS is_exact,
-        row_number() OVER (ORDER BY (lower(code) = lower(:query)) DESC,
- id) AS rank
+        source_protocol, is_enabled, lower(content) AS lower_content
  FROM catalog
- WHERE (CAST(:source_id AS uuid) IS NULL
-        OR source_id = CAST(:source_id AS uuid))
-   AND strpos(lower(content), lower(:query)) > 0
+ WHERE CAST(:source_id AS uuid) IS NULL
+    OR source_id = CAST(:source_id AS uuid)
+), """,
+            _LEXICAL_MATCH_SQL.format(source_cte="scoped"),
+            """, ranked AS (
+ SELECT s.id, s.source_id, s.node_key, s.code, s.name, s.description, s.unit,
+        s.source_name, s.source_protocol, s.is_enabled,
+        (lower(s.code) = :query_lower) AS is_exact, l.rank
+ FROM lexical l JOIN scoped s ON s.id = l.id
 )
 SELECT id, source_id, node_key, code, name, description, unit, source_name,
        source_protocol, is_enabled, is_exact, 1.0 / (60 + rank) AS score
@@ -106,19 +151,17 @@ _SEARCH_SQL = "".join(
         _CATALOG,
         """
 , current_points AS (
- SELECT c.*, e.embedding,
+ SELECT c.*, lower(c.content) AS lower_content, e.embedding,
         (e.content_hash = c.content_hash AND e.model_signature = :signature
  AND e.embedding IS NOT NULL) AS is_indexed
  FROM catalog c LEFT JOIN platform.collect_point_embeddings e ON e.point_id
  = c.id
  WHERE CAST(:source_id AS uuid) IS NULL OR c.source_id = CAST(:source_id AS
  uuid)
-), lexical AS (
- SELECT id, row_number() OVER (ORDER BY (lower(code) = lower(:query)) DESC,
- id) AS rank
- FROM current_points WHERE strpos(lower(content), lower(:query)) > 0
- ORDER BY rank LIMIT :candidates
-), scored AS MATERIALIZED (
+), """,
+        _LEXICAL_MATCH_SQL.format(source_cte="current_points"),
+        """
+, scored AS MATERIALIZED (
  SELECT id, CASE WHEN is_indexed
  AND cardinality(embedding) = cardinality(CAST(:probe AS double precision[]))
  THEN {similarity} END AS similarity
@@ -128,13 +171,16 @@ _SEARCH_SQL = "".join(
  FROM scored WHERE similarity >= 0.35
  ORDER BY rank LIMIT :candidates
 ), ranked AS (
- SELECT id, sum(1.0 / (60 + rank)) AS score FROM (
-  SELECT * FROM lexical UNION ALL SELECT * FROM semantic
+ SELECT id, sum(weight / (60 + rank)) AS score FROM (
+  SELECT id, rank, CASE WHEN is_full THEN 2.5 ELSE 1.0 END AS weight
+  FROM lexical
+  UNION ALL
+  SELECT id, rank, 1.0 AS weight FROM semantic
  ) both_lanes GROUP BY id
 )
 SELECT c.id, c.source_id, c.node_key, c.code, c.name, c.description, c.unit,
  c.source_name, c.source_protocol, c.is_enabled,
- (lower(c.code) = lower(:query)) AS is_exact,
+ (lower(c.code) = :query_lower) AS is_exact,
  r.score, (SELECT count(*) FROM current_points WHERE NOT
  coalesce(is_indexed, false)) AS pending_count
 FROM ranked r JOIN current_points c ON c.id = r.id
@@ -181,6 +227,64 @@ AND (e.point_id IS NULL OR e.content_hash <> c.content_hash OR
     )
 )
 
+_INDEX_STATS = text(
+    "".join(
+        (
+            _CATALOG,
+            """
+SELECT count(*) AS total_points,
+ count(*) FILTER (
+  WHERE CAST(:target_signature AS text) IS NOT NULL
+   AND e.model_signature = CAST(:target_signature AS text)
+   AND e.content_hash = c.content_hash
+   AND e.embedding IS NOT NULL
+ ) AS indexed_points,
+ count(*) FILTER (
+  WHERE CAST(:target_signature AS text) IS NOT NULL
+   AND e.model_signature = CAST(:target_signature AS text)
+   AND e.content_hash = c.content_hash
+   AND e.embedding IS NULL
+ ) AS failed_points,
+ count(*) FILTER (
+  WHERE CAST(:active_signature AS text) IS NOT NULL
+   AND e.model_signature = CAST(:active_signature AS text)
+   AND e.content_hash = c.content_hash
+   AND e.embedding IS NOT NULL
+ ) AS active_indexed_points,
+ max(e.updated_at) FILTER (
+  WHERE CAST(:target_signature AS text) IS NOT NULL
+   AND e.model_signature = CAST(:target_signature AS text)
+   AND e.embedding IS NOT NULL
+ ) AS last_indexed_at
+FROM catalog c LEFT JOIN platform.collect_point_embeddings e
+ ON e.point_id = c.id
+""",
+        )
+    )
+)
+
+_DOMINANT_SIGNATURE = text("""
+SELECT e.model_signature
+FROM platform.collect_point_embeddings e
+JOIN platform.collect_points p ON p.id = e.point_id
+WHERE e.embedding IS NOT NULL
+GROUP BY e.model_signature
+ORDER BY count(*) DESC, max(e.updated_at) DESC
+LIMIT 1
+""")
+
+_ENSURE_STATE = text("""
+INSERT INTO platform.collect_point_embedding_states (id, scope)
+VALUES (:id, 'default')
+ON CONFLICT (scope) DO NOTHING
+""")
+
+_RESET_FAILED_COOLDOWN = text("""
+UPDATE platform.collect_point_embeddings
+SET updated_at = now() - interval '120 seconds'
+WHERE model_signature = :signature AND embedding IS NULL
+""")
+
 
 @dataclass(frozen=True)
 class PendingPoint:
@@ -200,6 +304,103 @@ class PointSearchParameters(TypedDict):
     limit: int
     signature: str | None
     probe: list[float] | None
+
+
+@dataclass(frozen=True)
+class PointIndexStats:
+    """点位语义向量在当前与目标空间上的统计。"""
+
+    total_points: int
+    indexed_points: int
+    pending_points: int
+    failed_points: int
+    active_indexed_points: int
+    last_indexed_at: datetime | None
+
+
+def storage_signature(active_signature: str, rebuild_epoch: int) -> str:
+    """按手动重建代次派生库内落盘签名，0 代保持原指纹兼容。
+
+    Args: active_signature, rebuild_epoch。
+    """
+    if rebuild_epoch <= 0:
+        return active_signature
+    raw = f"{active_signature}:rebuild:{rebuild_epoch}"
+    return hashlib.sha256(raw.encode()).hexdigest()
+
+
+async def read_state(
+    session: AsyncSession,
+) -> CollectPointEmbeddingState | None:
+    """读取点位嵌入空间状态单行；未初始化返回 None。Args: session。"""
+    statement = select(CollectPointEmbeddingState).where(
+        CollectPointEmbeddingState.scope == "default"
+    )
+    return (await session.execute(statement)).scalar_one_or_none()
+
+
+async def lock_or_create_state(
+    session: AsyncSession,
+) -> CollectPointEmbeddingState:
+    """确保并加行锁获取单行状态。Args: session。"""
+    await session.execute(_ENSURE_STATE, {"id": uuid7()})
+    statement = (
+        select(CollectPointEmbeddingState)
+        .where(CollectPointEmbeddingState.scope == "default")
+        .with_for_update()
+    )
+    return (await session.execute(statement)).scalar_one()
+
+
+async def dominant_vector_signature(session: AsyncSession) -> str | None:
+    """取现存有效向量占比最高的模型签名，空表返回 None。Args: session。"""
+    found = await session.scalar(_DOMINANT_SIGNATURE)
+    return str(found) if found is not None else None
+
+
+async def index_stats(
+    session: AsyncSession,
+    *,
+    target_signature: str | None,
+    active_signature: str | None,
+) -> PointIndexStats:
+    """统计总点位、目标已建、待建、失败与旧模型有效向量数。
+
+    Args: session, target_signature, active_signature。
+    """
+    row = (
+        (
+            await session.execute(
+                _INDEX_STATS,
+                {
+                    "target_signature": target_signature,
+                    "active_signature": active_signature,
+                },
+            )
+        )
+        .mappings()
+        .one()
+    )
+    total = int(row["total_points"] or 0)
+    indexed = int(row["indexed_points"] or 0)
+    failed = int(row["failed_points"] or 0)
+    active_indexed = int(row["active_indexed_points"] or 0)
+    return PointIndexStats(
+        total_points=total,
+        indexed_points=indexed,
+        pending_points=max(0, total - indexed),
+        failed_points=failed,
+        active_indexed_points=active_indexed,
+        last_indexed_at=row["last_indexed_at"],
+    )
+
+
+async def reset_failed_cooldown(session: AsyncSession, signature: str) -> int:
+    """重置失败点位冷却时间以便立即重试。Args: session, signature。"""
+    result = await session.execute(
+        _RESET_FAILED_COOLDOWN, {"signature": signature}
+    )
+    return int(getattr(result, "rowcount", 0) or 0)
 
 
 async def pending(session: AsyncSession, signature: str) -> list[PendingPoint]:
@@ -261,11 +462,37 @@ async def search(
         raise PointSearchTimedOut("点位搜索超时，请缩小范围后重试") from error
 
 
+def tokenize_query(query: str) -> tuple[str, str, list[str]]:
+    """提取去重小写分词与去空格短语；Args: query。"""
+    normalized = query.strip().lower()
+    compact = re.sub(r"\s+", "", normalized)
+    tokens: list[str] = []
+    for part in _TOKEN_SPLIT.split(normalized):
+        if part and part not in tokens:
+            tokens.append(part)
+            if len(tokens) >= MAX_QUERY_TOKENS:
+                break
+    return normalized, compact, tokens
+
+
+def _search_bindings(parameters: PointSearchParameters) -> dict[str, object]:
+    """补充词法分词绑定参数；Args: parameters。"""
+    query_lower, compact_query, tokens = tokenize_query(parameters["query"])
+    return {
+        **parameters,
+        "query_lower": query_lower,
+        "compact_query": compact_query,
+        "tokens": tokens,
+        "candidates": max(CANDIDATE_LIMIT, parameters["limit"]),
+    }
+
+
 async def _search(
     session: AsyncSession, parameters: PointSearchParameters
 ) -> tuple[list[dict[str, object]], int]:
+    bindings = _search_bindings(parameters)
     if parameters["signature"] is None:
-        rows = await session.execute(_KEYWORD_SEARCH, parameters)
+        rows = await session.execute(_KEYWORD_SEARCH, bindings)
         return [dict(row) for row in rows.mappings()], 0
     probe = parameters["probe"]
     path = (
@@ -275,7 +502,7 @@ async def _search(
     )
     rows = await session.execute(
         _VECTOR_SEARCH if path is not None else _SEARCH,
-        {**parameters, "candidates": max(CANDIDATE_LIMIT, parameters["limit"])},
+        bindings,
     )
     found = [dict(row) for row in rows.mappings()]
     count = (

@@ -15,7 +15,9 @@ from llmcore.catalog import ModelCatalog
 from llmcore.endpoints import EmbeddingEndpoint
 from llmcore.openai_embedding import build_openai_embedding
 
-EMBEDDING_PURPOSE = "knowledge.embedding"
+POINT_EMBEDDING_PURPOSE = "platform.embedding"
+FALLBACK_EMBEDDING_PURPOSE = "knowledge.embedding"
+EMBEDDING_PURPOSE = POINT_EMBEDDING_PURPOSE
 EMBEDDING_TIMEOUT_S = 8.0
 CHUNK_CHARS = 256
 
@@ -32,19 +34,23 @@ class PointEmbeddingProfile:
 
     endpoint: EmbeddingEndpoint
     signature: str
+    purpose: str = POINT_EMBEDDING_PURPOSE
+    provider_name: str | None = None
+    model_name: str | None = None
+    dimensions: int | None = None
+    is_fallback: bool = False
 
 
-async def load_profile(
-    database: PointSessions, cipher: SecretCipher | None
-) -> PointEmbeddingProfile | None:
-    """读取已分配的嵌入档。Args: database, cipher。"""
-    async with database.session() as session:
-        wire = await build_catalog(session, cipher=cipher)
-    catalog = ModelCatalog.from_wire(wire.model_dump())
-    endpoint = catalog.embedding_endpoint(
-        EMBEDDING_PURPOSE, timeout_s=EMBEDDING_TIMEOUT_S
+def resolve_profile(catalog: ModelCatalog) -> PointEmbeddingProfile | None:
+    """优先读智能搜索嵌入档，未指定时回退知识库嵌入。Args: catalog。"""
+    has_dedicated = catalog.assigned(POINT_EMBEDDING_PURPOSE) is not None
+    purpose = (
+        POINT_EMBEDDING_PURPOSE if has_dedicated else FALLBACK_EMBEDDING_PURPOSE
     )
-    resolved = catalog.resolve(EMBEDDING_PURPOSE)
+    endpoint = catalog.embedding_endpoint(
+        purpose, timeout_s=EMBEDDING_TIMEOUT_S
+    )
+    resolved = catalog.resolve(purpose)
     if endpoint is None or resolved is None:
         return None
     identity = ":".join(
@@ -58,8 +64,23 @@ async def load_profile(
     if endpoint.source_dimensions is not None:
         identity += f":matryoshka-prefix-v1:{endpoint.source_dimensions}"
     return PointEmbeddingProfile(
-        endpoint, hashlib.sha256(identity.encode()).hexdigest()
+        endpoint=endpoint,
+        signature=hashlib.sha256(identity.encode()).hexdigest(),
+        purpose=purpose,
+        provider_name=resolved.provider.name,
+        model_name=endpoint.model,
+        dimensions=endpoint.dimensions,
+        is_fallback=not has_dedicated,
     )
+
+
+async def load_profile(
+    database: PointSessions, cipher: SecretCipher | None
+) -> PointEmbeddingProfile | None:
+    """读取已分配的嵌入档。Args: database, cipher。"""
+    async with database.session() as session:
+        wire = await build_catalog(session, cipher=cipher)
+    return resolve_profile(ModelCatalog.from_wire(wire.model_dump()))
 
 
 def normalized(vector: list[float]) -> list[float]:

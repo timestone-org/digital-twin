@@ -666,6 +666,11 @@ export type {
   LlmPurpose,
   LlmRerankDialect,
   LlmRerankDialectCode,
+  PointEmbeddingIndexState,
+  PointEmbeddingModel,
+  PointEmbeddingRebuildInput,
+  PointEmbeddingRebuildMode,
+  PointEmbeddingStatus,
 } from './llm'
 export {
   LLM_CONSUMERS,
@@ -673,6 +678,8 @@ export {
   LLM_PROVIDER_KINDS,
   LLM_PURPOSES,
   LLM_RERANK_DIALECTS,
+  POINT_EMBEDDING_INDEX_STATES,
+  POINT_EMBEDDING_REBUILD_MODES,
 } from './llm'
 export type {
   ReportSchemas,

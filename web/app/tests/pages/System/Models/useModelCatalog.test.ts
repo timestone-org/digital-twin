@@ -55,6 +55,7 @@ beforeEach(() => {
   ])
   vi.spyOn(assistantApi, 'probeCapability').mockRejectedValue(new Error('x'))
   vi.spyOn(knowledgeApi, 'readCapability').mockRejectedValue(new Error('x'))
+  vi.spyOn(llm, 'readPointEmbeddingStatus').mockRejectedValue(new Error('x'))
 })
 
 afterEach(() => {
@@ -83,5 +84,54 @@ describe('useModelCatalog', () => {
     )
     expect(byId.get('p1')).toEqual([])
     expect(byId.get('p2')).toEqual(['assistant.chat'])
+  })
+
+  it('触发点位向量重建后更新状态并在卸载时停止轮询', async () => {
+    vi.useFakeTimers()
+    try {
+      const rebuilding = {
+        status: 'rebuilding' as const,
+        is_rebuild_required: false,
+        total_points: 10,
+        indexed_points: 2,
+        pending_points: 8,
+        failed_points: 0,
+        active_indexed_points: 2,
+        configured: {
+          purpose: 'platform.embedding',
+          provider_name: 'p1',
+          model_name: 'embed-1',
+          dimensions: 1024,
+          is_fallback: false,
+        },
+        active: null,
+        rebuild_epoch: 1,
+        rebuild_requested_at: '2026-12-18T00:00:00.000Z',
+        last_indexed_at: null,
+        note: '正在生成点位向量，还有 8 个点位待处理',
+      }
+      const ready = {
+        ...rebuilding,
+        status: 'ready' as const,
+        indexed_points: 10,
+        pending_points: 0,
+        note: null,
+      }
+      const readSpy = vi
+        .spyOn(llm, 'readPointEmbeddingStatus')
+        .mockResolvedValue(ready)
+      vi.spyOn(llm, 'rebuildPointEmbeddings').mockResolvedValue(rebuilding)
+
+      const catalog = useModelCatalog()
+      await catalog.rebuildPoints('full')
+      expect(catalog.pointEmbedding.value?.status).toBe('rebuilding')
+
+      await vi.advanceTimersByTimeAsync(3000)
+      expect(readSpy).toHaveBeenCalledTimes(1)
+      expect(catalog.pointEmbedding.value?.status).toBe('ready')
+      catalog.dispose()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

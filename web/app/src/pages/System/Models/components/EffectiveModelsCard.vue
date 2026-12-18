@@ -6,19 +6,39 @@
  * 没跟上（目录还没刷新、或那一路密钥解不开）时，只有这里看得出来。
  * ⚠ 服务没部署时那一栏如实缺席，不算错。
  */
-import type { AssistantCapability } from '@dt/contracts'
+import type {
+  AssistantCapability,
+  PointEmbeddingRebuildMode,
+  PointEmbeddingStatus,
+} from '@dt/contracts'
 import { DtTag } from '@dt/ui'
 
 import type { KnowledgeCapability } from '@/api/knowledge'
+import PointEmbeddingStatusPanel from './PointEmbeddingStatusPanel.vue'
 
-defineProps<{
-  assistant: AssistantCapability | null
-  knowledge: KnowledgeCapability | null
+withDefaults(
+  defineProps<{
+    assistant: AssistantCapability | null
+    knowledge: KnowledgeCapability | null
+    pointEmbedding?: PointEmbeddingStatus | null
+    canManage?: boolean
+    isRebuildingPoints?: boolean
+  }>(),
+  {
+    pointEmbedding: null,
+    canManage: false,
+    isRebuildingPoints: false,
+  },
+)
+
+const emit = defineEmits<{
+  rebuildPoints: [mode: PointEmbeddingRebuildMode]
+  refreshPoints: []
 }>()
 </script>
 
 <template>
-  <div class="grid gap-4 md:grid-cols-2">
+  <div class="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
     <section class="effective">
       <h3 class="effective__title">AI 助手</h3>
       <p v-if="assistant === null" class="effective__hint">
@@ -104,6 +124,22 @@ defineProps<{
           </span>
         </li>
       </ul>
+    </section>
+
+    <section class="effective">
+      <h3 class="effective__title">智能搜索</h3>
+      <p v-if="!pointEmbedding" class="effective__hint">
+        当前部署未启用点位智能搜索，或服务暂不可用。
+      </p>
+      <PointEmbeddingStatusPanel
+        v-else
+        :status="pointEmbedding"
+        :can-manage="Boolean(canManage)"
+        :is-rebuilding="Boolean(isRebuildingPoints)"
+        compact
+        @rebuild="emit('rebuildPoints', $event)"
+        @refresh="emit('refreshPoints')"
+      />
     </section>
   </div>
 </template>

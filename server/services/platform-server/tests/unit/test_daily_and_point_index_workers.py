@@ -273,6 +273,17 @@ async def test_point_index_worker_run_once_success_and_error(
     async def ok_profile(_ai: object) -> Any:
         return SimpleNamespace(signature="sig-1")
 
+    async def ready_state(
+        _session: AsyncSession, _profile: Any, *, should_bootstrap: bool = False
+    ) -> Any:
+        del should_bootstrap
+        return SimpleNamespace(
+            active_signature="sig-1",
+            storage_signature="sig-1",
+            rebuild_epoch=0,
+            is_rebuild_required=False,
+        )
+
     async def fake_pending(_s: AsyncSession, _sig: str) -> list[Any]:
         return pending_calls.pop(0)
 
@@ -288,6 +299,7 @@ async def test_point_index_worker_run_once_success_and_error(
         return nxt
 
     monkeypatch.setattr(index_mod, "load_profile", ok_profile)
+    monkeypatch.setattr(index_mod, "resolve_runtime_state", ready_state)
     monkeypatch.setattr(point_semantic, "pending", fake_pending)
     monkeypatch.setattr(point_semantic, "save_many", fake_save)
     monkeypatch.setattr(index_mod, "embed_texts", fake_embed)
@@ -297,6 +309,37 @@ async def test_point_index_worker_run_once_success_and_error(
     with pytest.raises(RuntimeError):
         await worker.run_once()
     assert saved == [[[0.1, 0.2]], [None]]
+
+
+async def test_point_index_worker_pauses_when_rebuild_is_required(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    worker = PointIndexWorker(
+        database=cast(PointSessions, _StubDatabase()), ai=None
+    )
+
+    async def ok_profile(_ai: object) -> Any:
+        return SimpleNamespace(signature="sig-new")
+
+    async def needs_rebuild(
+        _session: AsyncSession, _profile: Any, *, should_bootstrap: bool = False
+    ) -> Any:
+        del should_bootstrap
+        return SimpleNamespace(
+            active_signature="sig-old",
+            storage_signature="sig-old",
+            rebuild_epoch=0,
+            is_rebuild_required=True,
+        )
+
+    async def should_not_query(_session: AsyncSession, _sig: str) -> list[Any]:
+        raise AssertionError("待重建状态下不应读取待嵌入批次")
+
+    monkeypatch.setattr(index_mod, "load_profile", ok_profile)
+    monkeypatch.setattr(index_mod, "resolve_runtime_state", needs_rebuild)
+    monkeypatch.setattr(point_semantic, "pending", should_not_query)
+
+    assert await worker.run_once() == 0
 
 
 async def test_point_index_worker_run_loop_survives_batch_error(

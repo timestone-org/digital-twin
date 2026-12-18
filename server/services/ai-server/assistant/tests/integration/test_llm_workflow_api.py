@@ -56,3 +56,34 @@ async def test_workflow_rejects_embedding_models(
         json={"provider_id": provider["id"], "model_name": "text-embedding-v3"},
     )
     assert response.status_code == httpx.codes.BAD_REQUEST
+
+
+async def test_platform_embedding_assignment_is_independent_and_rejects_chat(
+    llm_context: AppContext,
+) -> None:
+    client = llm_context.client
+    listed = api.data_of(await client.get(api.PURPOSES))
+    target = next(
+        one for one in listed if one["purpose"] == "platform.embedding"
+    )
+    assert target["consumer"] == "platform"
+    assert target["kind"] == "embedding"
+    assert target["provider_id"] is None
+    assert target["has_env_default"] is False
+
+    provider = await api._create(client)
+    url = f"{api.PURPOSES}/platform.embedding"
+    rejected = await client.put(
+        url, json={"provider_id": provider["id"], "model_name": "qwen-plus"}
+    )
+    assert rejected.status_code == httpx.codes.BAD_REQUEST
+
+    assigned = await client.put(
+        url,
+        json={"provider_id": provider["id"], "model_name": "text-embedding-v3"},
+    )
+    assert assigned.status_code == httpx.codes.OK
+    assert api.data_of(assigned)["model_name"] == "text-embedding-v3"
+
+    cleared = await client.delete(url)
+    assert cleared.status_code == httpx.codes.NO_CONTENT

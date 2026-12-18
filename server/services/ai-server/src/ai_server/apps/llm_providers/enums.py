@@ -34,7 +34,8 @@ AUTH_MODES = (AUTH_MODE_CHATGPT,)
 # 用途属于哪一个消费方，界面按它分组
 CONSUMER_ASSISTANT = "assistant"
 CONSUMER_KNOWLEDGE = "knowledge"
-CONSUMERS = (CONSUMER_ASSISTANT, CONSUMER_KNOWLEDGE)
+CONSUMER_PLATFORM = "platform"
+CONSUMERS = (CONSUMER_ASSISTANT, CONSUMER_KNOWLEDGE, CONSUMER_PLATFORM)
 
 # 一路供应商的**接入形态**：它决定这一路要配什么、由谁接得了，也决定消费方
 # 那一侧拿哪一个适配器去接。⚠ 形态是**行为**不是取值——加一种形态一定要有一个
@@ -185,7 +186,7 @@ PROVIDER_KINDS: tuple[ProviderKindSpec, ...] = (
         model_kinds=(MODEL_KIND_CHAT,),
         # ⚠ 两个消费方各有一张形态 → 适配器的表，都接得了这一路（ADR-0041）。
         # 放行一个接不了的消费方等于「分配得上、那一侧永远沿用环境变量」
-        consumers=CONSUMERS,
+        consumers=(CONSUMER_ASSISTANT, CONSUMER_KNOWLEDGE),
         efforts=CODEX_EFFORTS,
     ),
 )
@@ -294,6 +295,17 @@ PURPOSES: tuple[PurposeSpec, ...] = (
         kind=MODEL_KIND_RERANK,
         consumer=CONSUMER_KNOWLEDGE,
         # ⚠ 这一路只有目录一个来源：不分配就是不启用，检索按融合名次给出结果
+        has_env_default=False,
+    ),
+    PurposeSpec(
+        code="platform.embedding",
+        label="点位智能搜索嵌入",
+        description=(
+            "采集点位智能检索（挑点弹窗与对话搜点）使用的嵌入模型；"
+            "未单独指定时沿用「知识库 · 文档嵌入」；更改后需重新生成向量"
+        ),
+        kind=MODEL_KIND_EMBEDDING,
+        consumer=CONSUMER_PLATFORM,
         has_env_default=False,
     ),
 )

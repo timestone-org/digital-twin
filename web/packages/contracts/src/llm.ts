@@ -44,12 +44,12 @@ export const LLM_PROVIDER_KINDS = [
 export type LlmProviderKindCode = (typeof LLM_PROVIDER_KINDS)[number]
 
 /** 用途属于哪个消费方，界面按它分组。 */
-export const LLM_CONSUMERS = ['assistant', 'knowledge'] as const
+export const LLM_CONSUMERS = ['assistant', 'knowledge', 'platform'] as const
 export type LlmConsumer = (typeof LLM_CONSUMERS)[number]
 
 /**
- * 全部用途码。⚠ 与 platform-server `apps/llm_providers/enums.py`、助手的
- * `llm/ports.py`、知识库的 `llm_purposes.py` 三处逐字一致；漂开的表现是
+ * 全部用途码。⚠ 与 ai-server `apps/llm_providers/enums.py`、助手的
+ * `llm/ports.py`、知识库的 `llm_purposes.py`、点位嵌入服务逐字一致；漂开的表现是
  * 「界面上分配了、那一侧却还在用环境变量那一档」。
  */
 export const LLM_PURPOSES = [
@@ -63,6 +63,7 @@ export const LLM_PURPOSES = [
   'knowledge.rerank',
   'knowledge.parse',
   'knowledge.asr',
+  'platform.embedding',
 ] as const
 
 /** 一套重排线形：打端点根下的哪个路径、请求体长什么样。 */
@@ -201,4 +202,51 @@ export interface LlmDeviceLoginPoll {
   /** 下一次隔多久再问。上游让慢下来时这个数会变大，界面要用回它。 */
   interval_s: number
   credential: LlmCredential | null
+}
+
+/** 点位智能搜索向量索引的运行状态枚举。 */
+export const POINT_EMBEDDING_INDEX_STATES = [
+  'ready',
+  'rebuilding',
+  'needs_rebuild',
+  'unconfigured',
+  'unavailable',
+] as const
+export type PointEmbeddingIndexState =
+  (typeof POINT_EMBEDDING_INDEX_STATES)[number]
+
+/** 点位智能搜索向量重建模式：全量重算或仅重试失败项。 */
+export const POINT_EMBEDDING_REBUILD_MODES = ['full', 'retry_failed'] as const
+export type PointEmbeddingRebuildMode =
+  (typeof POINT_EMBEDDING_REBUILD_MODES)[number]
+
+/** 点位智能搜索当前或活动嵌入模型的非敏感展示信息。 */
+export interface PointEmbeddingModel {
+  purpose: string | null
+  provider_name: string | null
+  model_name: string | null
+  dimensions: number | null
+  is_fallback: boolean
+}
+
+/** 触发点位向量重建或重试失败项的入参。 */
+export interface PointEmbeddingRebuildInput {
+  mode?: PointEmbeddingRebuildMode
+}
+
+/** 点位智能搜索嵌入状态与向量生成进度。 */
+export interface PointEmbeddingStatus {
+  status: PointEmbeddingIndexState
+  is_rebuild_required: boolean
+  total_points: number
+  indexed_points: number
+  pending_points: number
+  failed_points: number
+  active_indexed_points: number
+  configured: PointEmbeddingModel | null
+  active: PointEmbeddingModel | null
+  rebuild_epoch: number
+  rebuild_requested_at: string | null
+  last_indexed_at: string | null
+  note: string | null
 }
