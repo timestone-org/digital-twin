@@ -22,6 +22,7 @@ from knowledge_server.apps.chat.services.tools.knowledge import (
     READ_CHUNK,
     SEARCH,
     KnowledgeTools,
+    search_note,
 )
 from llmcore.tools.ports import RunsElsewhere, UnknownTool
 
@@ -166,3 +167,13 @@ def test_a_missing_base_stays_in_the_scope() -> None:
 
     assert scope.allows(gone)
     assert scope.ids() == (gone,)
+
+
+def test_empty_search_note_guides_retry_and_cross_source_fallback() -> None:
+    assert search_note("已有说明", True, False) == "已有说明"
+    degraded = search_note("本次仅作关键词检索", False, False)
+    assert "本次仅作关键词检索；" in degraded
+    assert "采集点位" in degraded
+    complete = search_note("", False, True)
+    assert "未命中片段" in complete
+    assert "采集点位" not in complete

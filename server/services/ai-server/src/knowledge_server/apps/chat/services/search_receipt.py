@@ -6,7 +6,9 @@ from typing import Literal
 from pydantic import BaseModel, Field, ValidationError
 
 SEARCH_RECEIPTS_MAX_CHARS = 700
+WIDE_SEARCH_RECEIPTS_MAX_CHARS = 2400
 MIN_RECEIPT_CHARS = 160
+MAX_DESCRIPTION_CHARS = 60
 
 
 class PointCandidate(BaseModel):
@@ -18,6 +20,8 @@ class PointCandidate(BaseModel):
     source_name: str
     source_protocol: str | None = None
     is_enabled: bool = True
+    unit: str | None = None
+    description: str | None = None
 
 
 class SearchReceipt(BaseModel):
@@ -36,11 +40,13 @@ def _read(raw: str) -> SearchReceipt | None:
         return None
 
 
-def compact_search_receipts(texts: list[str]) -> list[str]:
-    """一批搜索共用预算，其余工具回执保持原样。Args: texts。"""
+def compact_search_receipts(
+    texts: list[str], *, max_chars: int = SEARCH_RECEIPTS_MAX_CHARS
+) -> list[str]:
+    """一批搜索共用预算，其余工具回执保持原样。Args: texts, max_chars。"""
     parsed = [_read(raw) for raw in texts]
     count = sum(one is not None for one in parsed)
-    limit = SEARCH_RECEIPTS_MAX_CHARS // max(1, count)
+    limit = max_chars // max(1, count)
     return [
         _compact(one, limit) if one is not None else raw
         for one, raw in zip(parsed, texts, strict=True)
@@ -50,14 +56,47 @@ def compact_search_receipts(texts: list[str]) -> list[str]:
 def _compact(receipt: SearchReceipt, limit: int) -> str:
     if limit < MIN_RECEIPT_CHARS:
         return "搜索批次过大，请一次只查询一组关键词。"
+    # ⚠ 预算充裕时优先保留完整候选与简短描述；塞不下时先省描述再减条数
+    if limit > SEARCH_RECEIPTS_MAX_CHARS:
+        detailed = _render(
+            receipt, len(receipt.items), should_include_details=True
+        )
+        if len(detailed) <= limit:
+            return detailed
     for kept in range(len(receipt.items), -1, -1):
-        rendered = _render(receipt, kept)
+        rendered = _render(receipt, kept, should_include_details=False)
         if len(rendered) <= limit:
             return rendered
     return "搜索回执过大，请缩小关键词后重新查询。"
 
 
-def _render(receipt: SearchReceipt, kept: int) -> str:
+def _item_payload(
+    one: PointCandidate, *, should_include_details: bool
+) -> dict[str, str]:
+    payload: dict[str, str] = {"node_key": one.node_key, "name": one.name}
+    if one.unit:
+        payload["unit"] = one.unit
+    if should_include_details and one.description:
+        payload["description"] = one.description[:MAX_DESCRIPTION_CHARS]
+    return payload
+
+
+def _join_note(existing: str | None, omitted: int) -> str | None:
+    if not omitted:
+        return existing
+    tail = f"省略{omitted}个候选，需要时缩小关键词再查。"
+    if not existing:
+        return tail
+    sep = "" if existing[-1] in "。；！？" else "；"
+    return f"{existing}{sep}{tail}"
+
+
+def _render(
+    receipt: SearchReceipt,
+    kept: int,
+    *,
+    should_include_details: bool = False,
+) -> str:
     points = receipt.items[:kept]
     sources = {
         one.source_id: {
@@ -69,17 +108,17 @@ def _render(receipt: SearchReceipt, kept: int) -> str:
         for one in points
     }
     omitted = len(receipt.items) - kept
-    note = receipt.note
-    if omitted:
-        note = f"{note or ''}省略{omitted}个候选，需要时缩小关键词再查。"
     return json.dumps(
         {
             "mode": receipt.mode,
             "pending_count": receipt.pending_count,
-            "note": note,
+            "note": _join_note(receipt.note, omitted),
             "sources": list(sources.values()),
             "items": [
-                {"node_key": one.node_key, "name": one.name} for one in points
+                _item_payload(
+                    one, should_include_details=should_include_details
+                )
+                for one in points
             ],
             "omitted_count": omitted,
         },

@@ -91,3 +91,45 @@ def test_large_parallel_batches_receive_explicit_guidance() -> None:
 def test_oversized_notes_are_not_silently_returned_as_empty_matches() -> None:
     result = compact_search_receipts([receipt(0, "说明" * 1000)])[0]
     assert "回执过大" in result
+
+
+def test_wide_budget_preserves_units_descriptions_and_parallel_candidates() -> (
+    None
+):
+    payload = json.loads(receipt(3, "有 20930 个点位正在等待语义索引"))
+    for index, item in enumerate(payload["items"]):
+        item["unit"] = "℃"
+        item["description"] = f"第{index}台冷却塔出水温度设定" + "详" * 80
+    raw = json.dumps(payload, ensure_ascii=False)
+    results = compact_search_receipts([raw, raw], max_chars=2400)
+    assert sum(map(len, results)) <= 2400
+    for text_item in results:
+        parsed = json.loads(text_item)
+        assert parsed["omitted_count"] == 0
+        assert len(parsed["items"]) == 3
+        assert parsed["items"][0]["unit"] == "℃"
+        assert len(parsed["items"][0]["description"]) == 60
+
+
+def test_wide_budget_drops_descriptions_before_omitting_candidates() -> None:
+    payload = json.loads(receipt(5))
+    for item in payload["items"]:
+        item["description"] = "描述" * 30
+    raw = json.dumps(payload, ensure_ascii=False)
+    rendered = compact_search_receipts([raw], max_chars=820)[0]
+    parsed = json.loads(rendered)
+    assert parsed["omitted_count"] == 0
+    assert "description" not in parsed["items"][0]
+
+
+def test_omission_note_separates_from_existing_note_cleanly() -> None:
+    raw_plain = receipt(6, "仍有待索引点位")
+    raw_punct = receipt(6, "仍有待索引点位。")
+    plain_note = json.loads(compact_search_receipts([raw_plain, raw_plain])[0])[
+        "note"
+    ]
+    punct_note = json.loads(compact_search_receipts([raw_punct, raw_punct])[0])[
+        "note"
+    ]
+    assert "仍有待索引点位；省略" in plain_note
+    assert "仍有待索引点位。省略" in punct_note

@@ -8,6 +8,7 @@
 import uuid
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 from typing import Any
 
 import httpx
@@ -295,3 +296,44 @@ async def test_reading_a_chunk_inside_the_scope_still_works(
     )
 
     assert "出口温度" in found["text"]
+
+
+async def test_list_bases_includes_ready_document_count_and_preview(
+    db_stack: DbStack, db_sessions: Sessions
+) -> None:
+    base_id = uuid.UUID(await _base(db_stack.client, "能耗库"))
+    async with db_sessions() as session:
+        source = await crud.source.insert_source(
+            session, base_id, "upload", "上传", {}
+        )
+        ready_id = uuid.uuid4()
+        pending_id = uuid.uuid4()
+        for doc_id, title in (
+            (ready_id, "2026年5月能耗分析报告.docx"),
+            (pending_id, "待处理草稿.docx"),
+        ):
+            await crud.document.insert_document(
+                session,
+                crud.document.DocumentWrite(
+                    document_id=doc_id,
+                    base_id=base_id,
+                    source_id=source.id,
+                    external_ref=title,
+                    title=title,
+                    media_type="text/plain",
+                    object_key=f"k/{doc_id}",
+                    byte_size=8,
+                    content_hash=uuid.uuid4().hex * 2,
+                ),
+            )
+        await crud.document.mark_ready(
+            session, ready_id, 3, datetime(2026, 12, 18, tzinfo=UTC)
+        )
+    scope = BaseScope(
+        bases=(ScopeBase(base_id=base_id, name="能耗库", is_missing=False),)
+    )
+
+    listed = await _tools(db_sessions, scope).run(LIST_BASES, {})
+    row = listed["bases"][0]
+    assert row["document_count"] == 1
+    assert row["documents_preview"] == ["2026年5月能耗分析报告.docx"]

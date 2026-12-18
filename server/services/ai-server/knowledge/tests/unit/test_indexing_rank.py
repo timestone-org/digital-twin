@@ -3,6 +3,10 @@
 import uuid
 
 from knowledge_server.apps.knowledge.services.indexing import Scored, ranked
+from knowledge_server.apps.knowledge.services.indexing.keywords import (
+    MAX_QUERY_TOKENS,
+    query_tokens,
+)
 from knowledge_server.apps.knowledge.services.indexing.pgvector import literal
 
 
@@ -43,3 +47,25 @@ def test_a_vector_literal_is_what_pgvector_parses() -> None:
     assert made.startswith("[")
     assert made.endswith("]")
     assert made.count(",") == 2
+
+
+def test_keyword_tokenizer_splits_deduplicates_and_bounds_tokens() -> None:
+    assert query_tokens("   ") == []
+    assert query_tokens("2026年5月，综合能耗 / COP cop 1#机组") == [
+        "2026年5月",
+        "综合能耗",
+        "cop",
+        "1#机组",
+    ]
+    assert query_tokens("2026年5月综合能耗 电单耗") == [
+        "2026年5月",
+        "综合能耗",
+        "电单耗",
+    ]
+    assert query_tokens("2026年7月通州厂区用水量 单耗") == [
+        "2026年7月",
+        "通州厂区用水量",
+        "单耗",
+    ]
+    many = " ".join(f"词{index}" for index in range(20))
+    assert len(query_tokens(many)) == MAX_QUERY_TOKENS

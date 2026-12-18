@@ -10,7 +10,8 @@ COLLECT_SPECS = (
     ToolSpec(
         name=SEARCH_POINTS,
         description=(
-            "用设备编号和测量量短词跨来源查点位，返回真实身份、来源和降级状态；歧义先请用户选择。"
+            "跨来源查实时点位、报警与上下限设定值，支持多短词；"
+            "空或无关时换短词重试，歧义请用户选择。"
         ),
         parameters=object_schema(
             {
