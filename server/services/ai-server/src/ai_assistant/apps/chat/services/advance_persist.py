@@ -17,11 +17,22 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ai_assistant.apps.chat.crud import session_crud
 from ai_assistant.apps.chat.models import ChatMessage, ChatStep
+from ai_assistant.apps.chat.models.step import NAME_MAX_LENGTH
 from lib.logging import get_logger
 from llmcore.memory import history
 from llmcore.turn import TurnOutcome, TurnStep
 
 _logger = get_logger("assistant.advance")
+_UNKNOWN_STEP_NAME = "unknown_tool"
+
+
+def _safe_step_name(name: str) -> str:
+    """将模型幻觉出的空名或超长工具名收敛进数据库列约束。Args: name。"""
+    cleaned = name.strip()
+    if not cleaned:
+        return _UNKNOWN_STEP_NAME
+    return cleaned[:NAME_MAX_LENGTH]
+
 
 # 开一个事务的那件东西。⚠ 收工厂而不是收一个已开的会话：落库要自己的事务，
 # 而推进那条链路的大半是在事务之外跑的（折叠要调模型，事务里禁止外部 IO）
@@ -95,7 +106,7 @@ def _attach_steps(
                 message_id=last,
                 seq=order,
                 kind="client_tool",
-                name=call.name,
+                name=_safe_step_name(call.name),
                 state="awaiting_client",
                 input_json={
                     "call_id": call.call_id,
@@ -115,7 +126,7 @@ def _row_of(message_id: uuid.UUID, order: int, step: TurnStep) -> ChatStep:
         message_id=message_id,
         seq=order,
         kind=step.kind,
-        name=step.name,
+        name=_safe_step_name(step.name),
         state="succeeded" if step.state == "succeeded" else "failed",
         input_json=step.input_json,
         output_json=step.output_json,

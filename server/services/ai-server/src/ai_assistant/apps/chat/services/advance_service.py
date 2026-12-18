@@ -39,7 +39,10 @@ from ai_assistant.apps.chat.services.context_stream import (
 from ai_assistant.apps.chat.services.context_summary import (
     summary_of as _summary_of,
 )
-from ai_assistant.apps.chat.services.context_tags import IMAGE_CALL_ID
+from ai_assistant.apps.chat.services.context_tags import (
+    CURRENT_REQUEST_SLOT,
+    IMAGE_CALL_ID,
+)
 from ai_assistant.apps.chat.services.intent import select as tool_select
 from ai_assistant.apps.chat.services.intent.client_contract import (
     with_window_defaults,
@@ -222,7 +225,19 @@ def incoming_messages(payload: AdvanceInput) -> list[BaseMessage]:
     Args: payload。
     """
     if payload.user_text is not None:
-        return [vision.user_message(payload.user_text, payload.user_images)]
+        user_message = vision.user_message(
+            payload.user_text, payload.user_images
+        )
+        return [
+            user_message.model_copy(
+                update={
+                    "additional_kwargs": {
+                        **user_message.additional_kwargs,
+                        CURRENT_REQUEST_SLOT: True,
+                    }
+                }
+            )
+        ]
     replies: list[BaseMessage] = [
         ToolMessage(content=result.as_text(), tool_call_id=result.call_id)
         for result in payload.tool_results
@@ -512,19 +527,28 @@ async def _opened(
         summary=summary,
         skills=selected,
     )
-    request = payload.user_text or next(
-        (
-            str(row.content_json["text"])
-            for row in reversed(loaded.rows)
-            if row.role == "user"
-            and isinstance(row.content_json.get("text"), str)
-            and str(row.content_json["text"])
-            .replace(vision.PLACEHOLDER, "")
-            .strip()
-        ),
-        None,
-    )
+    request = _pinned_request_text(payload, loaded.rows)
     return messages, loaded.choice, request
+
+
+def _pinned_request_text(
+    payload: AdvanceInput, rows: Sequence[HistoryRow]
+) -> str | None:
+    """只钉本轮文本要求；纯图片消息回 None，避免误钉旧回合文本。
+
+    Args: payload, rows。
+    """
+    if payload.user_text is not None:
+        return payload.user_text if payload.user_text.strip() else None
+    latest_user = next(
+        (row for row in reversed(rows) if row.role == "user"), None
+    )
+    if latest_user is None:
+        return None
+    raw = latest_user.content_json.get("text")
+    if not isinstance(raw, str):
+        return None
+    return raw if raw.replace(vision.PLACEHOLDER, "").strip() else None
 
 
 def _choice_of(row: ChatSession | None, payload: AdvanceInput) -> ModelChoice:
