@@ -131,10 +131,11 @@ class LifespanRunner:
         """
         loop = asyncio.get_running_loop()
         deadline = self.shutdown_deadline_s
-        floor = 0.0
         if deadline is None:
             deadline = loop.time() + self.drain_timeout_s
-            floor = self.drain_floor_s
+        # ⚠ 共享截止时刻耗尽后仍保留保底时长，避免 timeout(0) 在首个 await
+        # 即打断尾部 flush 与让租约
+        floor = min(self.drain_floor_s, self.drain_timeout_s)
         for hook in sorted(hooks, key=lambda item: item.shutdown_order):
             budget = max(deadline - loop.time(), floor)
             await self._stop_one(hook, budget)

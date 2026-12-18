@@ -240,3 +240,29 @@ async def test_a_failed_startup_stops_the_components_already_started() -> None:
         await runner.startup()
     assert log == ["start:lease", "stop:lease"]
     assert runner.gate.reason == "startup_failed"
+
+
+async def test_expired_shared_deadline_still_grants_floor_to_async_hooks() -> (
+    None
+):
+    completed: list[str] = []
+
+    async def flush() -> None:
+        await asyncio.sleep(0.005)
+        completed.append("flush")
+
+    async def release() -> None:
+        await asyncio.sleep(0.005)
+        completed.append("release")
+
+    runner = LifespanRunner(
+        hooks=(
+            LifespanHook("flush", shutdown=flush, shutdown_order=10),
+            LifespanHook("release", shutdown=release, shutdown_order=20),
+        ),
+        drain_timeout_s=20.0,
+        drain_floor_s=0.05,
+    )
+    runner.shutdown_deadline_s = asyncio.get_running_loop().time() - 0.1
+    await asyncio.wait_for(runner.shutdown(), 0.5)
+    assert completed == ["flush", "release"]
