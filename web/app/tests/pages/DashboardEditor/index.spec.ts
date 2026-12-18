@@ -435,6 +435,8 @@ describe('工具条吸附', () => {
     const wrapper = await mountEditor()
 
     expect(wrapper.text()).not.toContain('未保存')
+    await wrapper.get('[data-test="snap-trigger"]').trigger('click')
+    await flushPromises()
     await wrapper.get('[data-test="snap-guides"]').trigger('click')
     await flushPromises()
 

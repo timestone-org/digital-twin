@@ -2,22 +2,26 @@
  * @fileoverview 契约：顶栏的六个动作各抛各的事件，撤销 / 重做 / 保存按可用性禁用。
  * ⚠ 诊断计数必须写在按钮上：面板默认收着，不给数字就没人知道它有内容。
  */
-import { mount } from '@vue/test-utils'
-import { describe, expect, it } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { afterEach, describe, expect, it } from 'vitest'
 
 import TwinEditorToolbar from '@/pages/TwinEditor/components/TwinEditorToolbar.vue'
 
 interface ToolbarProps {
+  focusMode?: boolean
+  canBatch?: boolean
   isDirty: boolean
   isSaving: boolean
   canUndo: boolean
   canRedo: boolean
   issueCount: number
   navigationMode: 'orbit' | 'game'
+  maxWidth?: number
 }
 
 function mountToolbar(over: Partial<ToolbarProps> = {}) {
   return mount(TwinEditorToolbar, {
+    attachTo: document.body,
     props: {
       isDirty: false,
       isSaving: false,
@@ -29,6 +33,10 @@ function mountToolbar(over: Partial<ToolbarProps> = {}) {
     },
   })
 }
+
+afterEach(() => {
+  document.body.innerHTML = ''
+})
 
 describe('撤销重做', () => {
   // ⚠ 返回入口由 AppShell 出，工具栏不自带一个——同一行上两个「返回」，
@@ -91,12 +99,12 @@ describe('撤销重做', () => {
 })
 
 describe('编辑视口操作模式', () => {
-  it('顶栏显示轨道操作与游戏操作，并标出当前模式', () => {
+  it('顶栏显示紧凑的轨道与游戏两档，并标出当前模式', () => {
     const wrapper = mountToolbar({ navigationMode: 'game' })
     const switcher = wrapper.get('[aria-label="编辑视口操作模式"]')
 
-    expect(switcher.text()).toContain('轨道操作')
-    expect(switcher.text()).toContain('游戏操作')
+    expect(switcher.text()).toContain('轨道')
+    expect(switcher.text()).toContain('游戏')
     expect(
       switcher
         .findAll('button')
@@ -112,6 +120,39 @@ describe('编辑视口操作模式', () => {
       .trigger('click')
 
     expect(wrapper.emitted('update:navigationMode')).toEqual([['game']])
+  })
+})
+
+describe('低分辨率自适应收纳', () => {
+  it('空间不足时次要按钮收进更多浮层，点选后照常触发对应事件', async () => {
+    const wrapper = mountToolbar({ canBatch: true, maxWidth: 200 })
+
+    expect(wrapper.find('[data-test="undo"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="save"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="focus-mode"]').exists()).toBe(false)
+
+    await wrapper.get('[data-test="toolbar-overflow-trigger"]').trigger('click')
+    await flushPromises()
+
+    document.body
+      .querySelector<HTMLButtonElement>('[data-toolbar-overflow-item="focus"]')
+      ?.click()
+    await flushPromises()
+
+    expect(wrapper.emitted('toggleFocus')).toHaveLength(1)
+    wrapper.unmount()
+  })
+
+  it('进入专注模式后恢复导航按钮与有诊断问题时问题计数均常驻顶栏', () => {
+    const wrapper = mountToolbar({
+      focusMode: true,
+      issueCount: 2,
+      maxWidth: 160,
+    })
+
+    expect(wrapper.find('[data-test="focus-mode"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="issues"]').exists()).toBe(true)
+    wrapper.unmount()
   })
 })
 

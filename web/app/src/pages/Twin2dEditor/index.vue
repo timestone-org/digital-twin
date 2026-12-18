@@ -314,6 +314,7 @@ onBeforeUnmount(page.dispose)
 <template>
   <AppShell
     title="2D 孪生编辑器"
+    :compact-navigation-at="1440"
     :subtitle="page.dashboard.value?.name ?? ''"
     :back-to="backTo"
     :back-label="page.dashboard.value?.name ?? '返回大屏编辑器'"
