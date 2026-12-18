@@ -9,8 +9,6 @@
 import uuid
 from dataclasses import dataclass
 
-from sqlalchemy.ext.asyncio import AsyncSession
-
 from auth_server.apps.auth.errors import (
     AccountDisabled,
     PermissionRequired,
@@ -18,6 +16,8 @@ from auth_server.apps.auth.errors import (
 )
 from auth_server.apps.auth.services.api_key_service import (
     ApiKeyService,
+    SessionFactory,
+    VerifiedApiKey,
     looks_like_api_key,
 )
 from auth_server.apps.auth.services.identity import (
@@ -81,7 +81,7 @@ class VerifyService:
 
     async def verify(
         self,
-        session: AsyncSession,
+        sessions: SessionFactory,
         *,
         authorization: str | None,
         path: str,
@@ -89,22 +89,43 @@ class VerifyService:
     ) -> dict[str, str]:
         """认证 → 鉴权 → 下发签名身份头。任一步不过即抛。
 
-        Args: session, authorization, path, method。
+        ⚠ 凭据解析、Redis 缓存与 argon2 校验均在数据库连接之外完成，避免
+        `/verify` 慢路径拖垮连接池。
+
+        Args: sessions, authorization, path, method。
         """
-        authenticated = await self._authenticate(session, authorization)
-        if authenticated.is_embed and _is_auth_path(path):
-            raise TokenInvalid("嵌入会话不能用于账号管理面")
-        identity = authenticated.identity
-        decision = decide(
-            await self.rules.rules(session),
-            path=path,
-            method=method,
-            held_codes=identity.codes,
-        )
-        if not decision.is_allowed:
-            self._log_denied(identity, path, method, decision)
-            raise PermissionRequired("没有该操作的权限")
-        return self.build_headers(identity)
+        token = parse_bearer(authorization)
+        if token is None:
+            raise TokenInvalid("未提供访问令牌")
+        verified_key: VerifiedApiKey | None = None
+        is_embed = False
+        if looks_like_api_key(token):
+            verified_key = await self.api_keys.verify_detached(sessions, token)
+            user_id = verified_key.user_id
+        else:
+            claims = self.tokens.decode_access(token)
+            user_id = _subject(claims.subject)
+            is_embed = is_embed_session(claims)
+        async with sessions() as session:
+            identity = await load_identity_by_id(session, user_id)
+            if identity is None:
+                raise TokenInvalid("令牌对应的账号不存在")
+            if not identity.user.is_active:
+                raise AccountDisabled("账号已停用")
+            if is_embed and _is_auth_path(path):
+                raise TokenInvalid("嵌入会话不能用于账号管理面")
+            decision = decide(
+                await self.rules.rules(session),
+                path=path,
+                method=method,
+                held_codes=identity.codes,
+            )
+            if not decision.is_allowed:
+                self._log_denied(identity, path, method, decision)
+                raise PermissionRequired("没有该操作的权限")
+            if verified_key is not None:
+                await self.api_keys.touch_verified(session, verified_key)
+            return self.build_headers(identity)
 
     def build_headers(self, identity: Identity) -> dict[str, str]:
         """构造签名的身份与权限头。
@@ -129,33 +150,6 @@ class VerifyService:
         }
         headers.update(_permission_header(permissions, user_id))
         return headers
-
-    async def _authenticate(
-        self, session: AsyncSession, authorization: str | None
-    ) -> AuthenticatedIdentity:
-        """两种凭据同一个出口：短期 JWT，或第三方系统的常驻 API 密钥。
-
-        ⚠ 两条分支收敛成同一个 `Identity`；只有嵌入 JWT 的来源标记会保留到
-        本层，用来阻断 auth 管理面。其它下游仍只看账号有效权限。
-
-        Args: session, authorization。
-        """
-        token = parse_bearer(authorization)
-        if token is None:
-            raise TokenInvalid("未提供访问令牌")
-        is_embed = False
-        if looks_like_api_key(token):
-            user_id = await self.api_keys.authenticate(session, token)
-        else:
-            claims = self.tokens.decode_access(token)
-            user_id = _subject(claims.subject)
-            is_embed = is_embed_session(claims)
-        identity = await load_identity_by_id(session, user_id)
-        if identity is None:
-            raise TokenInvalid("令牌对应的账号不存在")
-        if not identity.user.is_active:
-            raise AccountDisabled("账号已停用")
-        return AuthenticatedIdentity(identity=identity, is_embed=is_embed)
 
     @staticmethod
     def _log_denied(

@@ -51,7 +51,6 @@ HEADER_USER_LOOKUP = "X-Auth-User-Lookup"
 
 @router.get("/verify", summary="边缘鉴权子请求")
 async def verify(
-    session: SessionDep,
     container: ContainerDep,
     authorization: Annotated[str | None, Header()] = None,
     x_original_uri: Annotated[str | None, Header()] = None,
@@ -59,11 +58,10 @@ async def verify(
 ) -> Response:
     """先认证、再查规则。通过则 200 + 签名身份头。
 
-    Args: session, container, authorization, x_original_uri,
-        x_original_method。
+    Args: container, authorization, x_original_uri, x_original_method。
     """
     headers = await container.verify.verify(
-        session,
+        container.database.session,
         authorization=authorization,
         path=x_original_uri or "/",
         method=x_original_method or "GET",

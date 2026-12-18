@@ -16,9 +16,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from auth_server.apps.auth.catalog import USER_MANAGE, USER_VIEW
 from auth_server.apps.auth.deps import (
     get_container,
-    get_operation,
+    get_detached_operation,
     get_session,
     require,
+    require_detached,
     require_serialized_operation,
 )
 from auth_server.apps.auth.schemas import (
@@ -37,9 +38,9 @@ router = APIRouter(prefix=f"{API_PREFIX}/api-keys", tags=["api-key"])
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
 ContainerDep = Annotated[Container, Depends(get_container)]
 PageDep = Annotated[PageParams, Depends(page_params)]
-OperationDep = Annotated[Operation, Depends(get_operation)]
+DetachedOperationDep = Annotated[Operation, Depends(get_detached_operation)]
 ViewDep = Annotated[Identity, Depends(require(USER_VIEW))]
-ManageDep = Annotated[Identity, Depends(require(USER_MANAGE))]
+DetachedManageDep = Annotated[Identity, Depends(require_detached(USER_MANAGE))]
 RevokeOperationDep = Annotated[
     Operation, Depends(require_serialized_operation(USER_MANAGE))
 ]
@@ -91,17 +92,16 @@ async def list_api_keys(
 )
 async def issue_api_key(
     payload: ApiKeyCreateIn,
-    session: SessionDep,
     container: ContainerDep,
-    operation: OperationDep,
-    _manager: ManageDep,
+    operation: DetachedOperationDep,
+    _manager: DetachedManageDep,
 ) -> ApiResponse[ApiKeySecretOut]:
     """签发。目标账号权限高于自己时拒绝。
 
-    Args: payload, session, container, operation, _manager。
+    Args: payload, container, operation, _manager。
     """
-    created = await container.api_keys.issue(
-        session, operation, payload=payload
+    created = await container.api_keys.issue_with_sessions(
+        container.database.session, operation, payload=payload
     )
     return ok(created, message="密钥已签发，明文只显示这一次")
 

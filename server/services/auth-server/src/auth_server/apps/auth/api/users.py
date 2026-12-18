@@ -19,10 +19,12 @@ from auth_server.apps.auth.catalog import (
 )
 from auth_server.apps.auth.deps import (
     get_container,
+    get_detached_identity,
+    get_detached_operation,
     get_identity,
-    get_operation,
     get_session,
     require,
+    require_detached,
     require_serialized_operation,
 )
 from auth_server.apps.auth.schemas import (
@@ -53,8 +55,9 @@ router = APIRouter(prefix=f"{API_PREFIX}/users", tags=["user"])
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
 ContainerDep = Annotated[Container, Depends(get_container)]
 MeDep = Annotated[Identity, Depends(get_identity)]
+DetachedMeDep = Annotated[Identity, Depends(get_detached_identity)]
 PageDep = Annotated[PageParams, Depends(page_params)]
-OperationDep = Annotated[Operation, Depends(get_operation)]
+DetachedOperationDep = Annotated[Operation, Depends(get_detached_operation)]
 
 
 def user_filters(
@@ -71,8 +74,10 @@ def user_filters(
 
 FiltersDep = Annotated[UserFilters, Depends(user_filters)]
 ViewDep = Annotated[Identity, Depends(require(USER_VIEW))]
-ManageDep = Annotated[Identity, Depends(require(USER_MANAGE))]
-CreateDep = Annotated[Identity, Depends(require(USER_MANAGE, USER_GRANT))]
+DetachedManageDep = Annotated[Identity, Depends(require_detached(USER_MANAGE))]
+DetachedCreateDep = Annotated[
+    Identity, Depends(require_detached(USER_MANAGE, USER_GRANT))
+]
 DeleteOperationDep = Annotated[
     Operation, Depends(require_serialized_operation(USER_DELETE))
 ]
@@ -125,16 +130,18 @@ async def update_me(
 )
 async def change_my_password(
     payload: ChangePasswordIn,
-    session: SessionDep,
     container: ContainerDep,
-    identity: MeDep,
+    identity: DetachedMeDep,
 ) -> Response:
     """必须验旧密码。
 
-    Args: payload, session, container, identity。
+    Args: payload, container, identity。
     """
-    await container.auth.change_password(
-        session, user=identity.user, payload=payload
+    await container.auth.change_password_with_sessions(
+        container.database.session,
+        user_id=identity.user.id,
+        current_hashed_password=identity.user.hashed_password,
+        payload=payload,
     )
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
@@ -169,17 +176,19 @@ async def list_users(
 )
 async def create_user(
     payload: UserCreateIn,
-    session: SessionDep,
     container: ContainerDep,
-    operation: OperationDep,
-    _creator: CreateDep,
+    operation: DetachedOperationDep,
+    _creator: DetachedCreateDep,
 ) -> ApiResponse[UserDetailOut]:
     """建号并授予初始角色，需要 `user:manage` 和 `user:grant`。
 
-    Args: payload, session, container, operation, _creator。
+    Args: payload, container, operation, _creator。
     """
-    created = await user_service.create_user(
-        session, operation, payload=payload, hasher=container.hasher
+    created = await user_service.create_user_with_sessions(
+        container.database.session,
+        operation,
+        payload=payload,
+        hasher=container.hasher,
     )
     return ok(created, message="用户已创建")
 
@@ -286,17 +295,16 @@ async def deactivate_user(
 async def reset_password(
     user_id: uuid.UUID,
     payload: ResetPasswordIn,
-    session: SessionDep,
     container: ContainerDep,
-    operation: OperationDep,
-    _manager: ManageDep,
+    operation: DetachedOperationDep,
+    _manager: DetachedManageDep,
 ) -> Response:
     """重置他人密码。目标权限高于自己时拒绝。
 
-    Args: user_id, payload, session, container, operation, _manager。
+    Args: user_id, payload, container, operation, _manager。
     """
-    await user_service.reset_password(
-        session,
+    await user_service.reset_password_with_sessions(
+        container.database.session,
         operation,
         user_id=user_id,
         payload=payload,

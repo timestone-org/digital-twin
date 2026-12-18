@@ -1,6 +1,8 @@
 """用户管理面。每个写路径**最先**跑授权不变式（guards），再动数据。"""
 
 import uuid
+from collections.abc import Callable
+from contextlib import AbstractAsyncContextManager
 from dataclasses import replace
 
 from sqlalchemy.exc import IntegrityError
@@ -37,6 +39,7 @@ from lib.utils.ids import uuid7
 from lib.web import Page, PageParams
 
 TARGET_TYPE = "user"
+SessionFactory = Callable[[], AbstractAsyncContextManager[AsyncSession]]
 
 
 async def list_users(
@@ -86,6 +89,27 @@ async def get_user(session: AsyncSession, user_id: uuid.UUID) -> UserDetailOut:
     return to_user_detail(await _require_identity(session, user_id))
 
 
+async def create_user_with_sessions(
+    sessions: SessionFactory,
+    operation: Operation,
+    *,
+    payload: UserCreateIn,
+    hasher: BoundedHasher,
+) -> UserDetailOut:
+    """离线散列初始密码后再开短事务加锁建号，避免 argon2 占用连接池。
+
+    Args: sessions, operation, payload, hasher。
+    """
+    hashed_password = await hasher.hash(payload.password)
+    async with sessions() as session:
+        return await _persist_created_user(
+            session,
+            operation,
+            payload=payload,
+            hashed_password=hashed_password,
+        )
+
+
 async def create_user(
     session: AsyncSession,
     operation: Operation,
@@ -98,6 +122,21 @@ async def create_user(
     Args: session, operation, payload, hasher。
     """
     hashed_password = await hasher.hash(payload.password)
+    return await _persist_created_user(
+        session,
+        operation,
+        payload=payload,
+        hashed_password=hashed_password,
+    )
+
+
+async def _persist_created_user(
+    session: AsyncSession,
+    operation: Operation,
+    *,
+    payload: UserCreateIn,
+    hashed_password: str,
+) -> UserDetailOut:
     operator = await lock_operator_for_write(
         session, operation.operator.user.id, USER_MANAGE, USER_GRANT
     )
@@ -232,6 +271,28 @@ async def set_active(
     return to_user_detail(await load_identity(session, target.user))
 
 
+async def reset_password_with_sessions(
+    sessions: SessionFactory,
+    operation: Operation,
+    *,
+    user_id: uuid.UUID,
+    payload: ResetPasswordIn,
+    hasher: BoundedHasher,
+) -> None:
+    """离线散列新密码后再开短事务加锁重置，避免 argon2 占用连接池。
+
+    Args: sessions, operation, user_id, payload, hasher。
+    """
+    hashed_password = await hasher.hash(payload.new_password)
+    async with sessions() as session:
+        await _persist_password_reset(
+            session,
+            operation,
+            user_id=user_id,
+            hashed_password=hashed_password,
+        )
+
+
 async def reset_password(
     session: AsyncSession,
     operation: Operation,
@@ -245,6 +306,21 @@ async def reset_password(
     Args: session, operation, user_id, payload, hasher。
     """
     hashed_password = await hasher.hash(payload.new_password)
+    await _persist_password_reset(
+        session,
+        operation,
+        user_id=user_id,
+        hashed_password=hashed_password,
+    )
+
+
+async def _persist_password_reset(
+    session: AsyncSession,
+    operation: Operation,
+    *,
+    user_id: uuid.UUID,
+    hashed_password: str,
+) -> None:
     operator = await lock_operator_for_write(
         session, operation.operator.user.id, USER_MANAGE
     )

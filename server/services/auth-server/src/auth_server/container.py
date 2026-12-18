@@ -118,12 +118,15 @@ def build_container(settings: Settings, *, clock: Clock = utcnow) -> Container:
     hasher, api_key_hasher = _build_hashers(settings)
     tokens = _build_tokens(settings, cache)
     rules = RouteRuleCache(clock=clock)
+    # ⚠ 边缘 `/verify` 读超时仅 500ms，缓存单次读写须收口在 120ms 内，
+    # 防止 Redis 挂死时抢光预算导致无法降级回退 argon2。
     api_keys = ApiKeyService(
         hasher=api_key_hasher,
         cache=cache,
         clock=clock,
         verify_cache_ttl_s=settings.api_key_verify_cache_ttl_s,
         touch_interval_s=settings.api_key_touch_interval_s,
+        verify_cache_timeout_s=min(settings.redis_timeout_s, 0.12),
     )
     return Container(
         settings=settings,
