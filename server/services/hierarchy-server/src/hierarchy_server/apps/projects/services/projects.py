@@ -32,6 +32,21 @@ from lib.utils.ids import uuid7
 CREATE_NAMESPACE: UUID = UUID("9bb998de-9c15-5e9e-85c5-0082658bfcca")
 
 
+def _document_digest(document: HierarchyDocument) -> str:
+    return hashlib.sha256(
+        document.model_dump_json(by_alias=True).encode()
+    ).hexdigest()
+
+
+def _normalize_idempotency_key(key: str | None) -> str | None:
+    if key is None:
+        return None
+    cleaned = key.strip()
+    if not cleaned:
+        raise ValidationFailed("Idempotency-Key 不能为空")
+    return cleaned
+
+
 def meter_count(document: HierarchyDocument) -> int:
     """项目的 `node_count`：只数计量节点，汇流点不算。Args: document。"""
     return sum(node.kind == "meter" for node in document.nodes)
@@ -119,33 +134,47 @@ class ProjectService:
         self, owner: UUID, document: HierarchyDocument, key: str | None
     ) -> HierarchyProject:
         """新建项目，提交成功后才缓存创建回执。Args: owner, document, key。"""
+        cleaned_key = _normalize_idempotency_key(key)
+        digest = _document_digest(document)
 
         async def action() -> HierarchyProject:
-            return await self._create(owner, document, key)
+            return await self._create(
+                owner, document, cleaned_key, digest=digest
+            )
 
-        return await self.idempotency.run_once(
+        project = await self.idempotency.run_once(
             endpoint="projects.create",
-            key=key,
+            key=cleaned_key,
             caller=owner,
             model=HierarchyProject,
             action=action,
         )
+        # ⚠ 24h Redis 缓存按 (endpoint, key, caller) 命中，不含请求体摘要；
+        # 必须复核创建快照摘要，防止同键不同内容静默返回旧项目。
+        if (
+            cleaned_key is not None
+            and _document_digest(project.document) != digest
+        ):
+            raise RevisionConflict("同一个幂等键不能用于不同的项目内容")
+        return project
 
     async def _create(
-        self, owner: UUID, document: HierarchyDocument, key: str | None
+        self,
+        owner: UUID,
+        document: HierarchyDocument,
+        key: str | None,
+        *,
+        digest: str,
     ) -> HierarchyProject:
         """落库并回首次内容；同键重放回的是创建那一刻的快照。
 
-        Args: owner, document, key。
+        Args: owner, document, key, digest。
         """
         project_id = (
             uuid7()
             if key is None
             else uuid5(CREATE_NAMESPACE, f"{owner}:{key}")
         )
-        digest = hashlib.sha256(
-            document.model_dump_json(by_alias=True).encode()
-        ).hexdigest()
         async with self.database.session() as session:
             inserted = await crud.insert_project(
                 session,
