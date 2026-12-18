@@ -56,6 +56,7 @@ class FakeSubscription:
         self.handles: list[int] = []
         self.batches: list[tuple[int, float]] = []
         self.dropped: list[int] = []
+        self.dropped_batches: list[int] = []
         self.next_handle = 1
         self.notifications: dict[str, ua.DataValue] = {}
         self.rejected: dict[str, ua.StatusCode] = {}
@@ -102,6 +103,7 @@ class FakeSubscription:
     async def unsubscribe(self, handle: list[int]) -> None:
         if self.error is not None:
             raise self.error
+        self.dropped_batches.append(len(handle))
         self.dropped.extend(handle)
 
 

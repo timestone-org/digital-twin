@@ -359,11 +359,13 @@ class OpcuaDriver:
         subscription = await self._ensure_subscription(resolved, on_value)
         accepted: list[str] = []
         for interval_ms, batch in group_by_interval(resolved):
-            taken, refused = await self._subscribe_batch(
-                subscription, batch, interval_ms
-            )
-            accepted.extend(taken)
-            rejected.extend(refused)
+            for start in range(0, len(batch), MAX_NODES_PER_READ):
+                chunk = batch[start : start + MAX_NODES_PER_READ]
+                taken, refused = await self._subscribe_batch(
+                    subscription, chunk, interval_ms
+                )
+                accepted.extend(taken)
+                rejected.extend(refused)
         return SubscribeResult(
             accepted=tuple(accepted), rejected=tuple(rejected)
         )
@@ -382,8 +384,11 @@ class OpcuaDriver:
         if subscription is None or not taken:
             return 0
         try:
-            async with asyncio.timeout(self._connection.timeouts.request_s):
-                await subscription.unsubscribe([handle for _, handle in taken])
+            handles = [handle for _, handle in taken]
+            for start in range(0, len(handles), MAX_NODES_PER_READ):
+                chunk = handles[start : start + MAX_NODES_PER_READ]
+                async with asyncio.timeout(self._connection.timeouts.request_s):
+                    await subscription.unsubscribe(chunk)
         finally:
             # ⚠ 不论服务端怎么答都先断本地路由：句柄已经摘掉，重试只会退 0
             # 条，而删掉的点位会一直往快照与归档里写

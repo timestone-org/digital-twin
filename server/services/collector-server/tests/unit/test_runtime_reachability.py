@@ -27,9 +27,21 @@ CLOSED_PORT = 1
         ("opc.tcp://plc-1:4840", ("plc-1", 4840)),
         ("http://example:8080/api", ("example", 8080)),
         ("opc.tcp://plc-1", None),
+        ("opc.tcp://[10.0.0.1:4840", None),
+        ("opc.tcp://10.0.0.1:abc", None),
+        ("opc.tcp://10.0.0.1:484000", None),
         ("", None),
     ],
-    ids=["ip", "hostname", "http", "no-port", "empty"],
+    ids=[
+        "ip",
+        "hostname",
+        "http",
+        "no-port",
+        "bad-ipv6",
+        "non-int-port",
+        "out-of-range-port",
+        "empty",
+    ],
 )
 def test_endpoint_target(
     endpoint: str, expected: tuple[str, int] | None
