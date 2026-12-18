@@ -6,7 +6,7 @@
  * 整体错位，而错位一眼看不出是错的。
  */
 import type { DashboardNodePayload } from '@dt/contracts'
-import type { GetModuleManifest } from '@dt/runtime'
+import type { DesignSize, GetModuleManifest } from '@dt/runtime'
 import { DtButton, DtIcon, DtInput } from '@dt/ui'
 import { computed, ref } from 'vue'
 
@@ -20,10 +20,11 @@ const props = defineProps<{
   nodes: readonly DashboardNodePayload[]
   selectedIds: readonly string[]
   getManifest: GetModuleManifest
+  design?: DesignSize | undefined
 }>()
 
 const emit = defineEmits<{
-  select: [nodeId: string, additive: boolean]
+  select: [nodeId: string | null, additive: boolean]
   toggleEditorVisible: [nodeId: string]
   remove: [nodeId: string]
   rename: [nodeId: string, name: string]
@@ -43,10 +44,43 @@ const collapsed = ref<ReadonlySet<string>>(new Set())
 const searchQuery = ref('')
 const renamingId = ref<string | null>(null)
 const renameDraft = ref('')
+const isCanvasDropHover = ref(false)
 // 输入法组合期（拼音选词）的回车只是确认候选词，值还没定稿
 let isComposing = false
 
 const isSearching = computed(() => searchQuery.value.trim() !== '')
+const isCanvasSelected = computed(() => props.selectedIds.length === 0)
+const canvasSizeText = computed(() =>
+  props.design === undefined
+    ? ''
+    : `${props.design.width}×${props.design.height}`,
+)
+const showCanvasRow = computed(() => {
+  if (!isSearching.value) return true
+  const needle = searchQuery.value.trim().toLowerCase()
+  return (
+    '画布'.includes(needle) ||
+    canvasSizeText.value.toLowerCase().includes(needle)
+  )
+})
+
+function selectCanvas(): void {
+  emit('select', null, false)
+}
+
+function onCanvasDragOver(event: DragEvent): void {
+  event.preventDefault()
+  isCanvasDropHover.value = true
+}
+
+function onCanvasDragLeave(): void {
+  isCanvasDropHover.value = false
+}
+
+function onCanvasDrop(event: DragEvent): void {
+  isCanvasDropHover.value = false
+  drag.onRootDrop(event)
+}
 
 const rows = computed(() => {
   // 搜索时无视折叠态，否则藏在折叠容器里的匹配节点永远搜不到
@@ -116,8 +150,31 @@ function onRenameKeydown(event: KeyboardEvent): void {
       aria-label="筛选图层"
       data-test="layer-search"
     />
+    <button
+      v-if="showCanvasRow"
+      type="button"
+      class="dt-layer__row dt-layer__canvas"
+      :class="{
+        'dt-layer__row--on': isCanvasSelected,
+        'dt-layer__row--inside': isCanvasDropHover,
+      }"
+      :aria-pressed="isCanvasSelected"
+      aria-label="画布"
+      title="点击选中画布并配置页面；拖入子节点可移出容器"
+      data-test="layer-canvas-row"
+      @click="selectCanvas"
+      @dragover="onCanvasDragOver"
+      @dragleave="onCanvasDragLeave"
+      @drop="onCanvasDrop"
+    >
+      <DtIcon name="layout-template" :size="13" class="shrink-0" />
+      <span class="dt-layer__canvas-label truncate">画布</span>
+      <span v-if="canvasSizeText !== ''" class="dt-layer__size">
+        {{ canvasSizeText }}
+      </span>
+    </button>
     <p
-      v-if="isSearching && rows.length === 0"
+      v-if="isSearching && rows.length === 0 && !showCanvasRow"
       class="py-3 text-center text-2xs text-text-disabled"
       data-test="layer-search-empty"
     >
@@ -235,6 +292,20 @@ function onRenameKeydown(event: KeyboardEvent): void {
 </template>
 
 <style scoped lang="scss">
+.dt-layer__canvas {
+  width: 100%;
+  border: none;
+  background: transparent;
+  font-family: inherit;
+  font-weight: 500;
+  text-align: left;
+}
+
+.dt-layer__canvas-label {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
 .dt-layer__row {
   display: flex;
   gap: 4px;
@@ -335,5 +406,13 @@ function onRenameKeydown(event: KeyboardEvent): void {
   border-radius: var(--radius-sm);
   color: var(--text-disabled);
   text-align: center;
+}
+
+.dt-layer__size {
+  flex: none;
+  color: var(--text-disabled);
+  font-size: var(--font-size-caption);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
 }
 </style>

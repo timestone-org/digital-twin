@@ -640,3 +640,69 @@ describe('画布右键菜单', () => {
     expect(wrapper.findAll('[role="menuitem"]')).toHaveLength(0)
   })
 })
+
+describe('满画布时切换回画布配置', () => {
+  it('节点覆盖全画布后仍可通过画板标签、右栏路径、图层树、右键菜单、工具栏与外围留白选中画布', async () => {
+    vi.spyOn(dashboardApi, 'getDashboard').mockResolvedValue(
+      payload({
+        nodes: [{ ...node('full'), x: 0, y: 0, w: 1920, h: 1080 }],
+      }),
+    )
+    const wrapper = await mountEditor()
+
+    async function selectFullNode(): Promise<void> {
+      await wrapper.get('.dt-node__surface').trigger('pointerdown', {
+        button: 0,
+      })
+      await flushPromises()
+      expect(wrapper.find('[data-test="chrome-theme"]').exists()).toBe(false)
+    }
+
+    // 1. 画板顶栏标签
+    await selectFullNode()
+    await wrapper.get('[data-test="canvas-select-header"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-test="chrome-theme"]').exists()).toBe(true)
+
+    // 2. 右栏顶部面包屑「画布」
+    await selectFullNode()
+    await wrapper.get('[data-test="rail-select-canvas"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-test="chrome-theme"]').exists()).toBe(true)
+
+    // 3. 顶栏工具条「画布配置」
+    await selectFullNode()
+    await wrapper.get('[data-test="select-canvas"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-test="chrome-theme"]').exists()).toBe(true)
+
+    // 4. 节点右键菜单「选中画布」
+    await selectFullNode()
+    await wrapper.get('.dt-node__surface').trigger('contextmenu')
+    const selectCanvasItem = wrapper
+      .findAll('[role="menuitem"]')
+      .find((item) => item.attributes('aria-label') === '选中画布')
+    expect(selectCanvasItem).toBeDefined()
+    await selectCanvasItem?.trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-test="chrome-theme"]').exists()).toBe(true)
+
+    // 5. 画布外围工作区点击
+    await selectFullNode()
+    await wrapper.get('.dt-canvas').trigger('pointerdown', { button: 0 })
+    window.dispatchEvent(
+      new MouseEvent('pointerup', { clientX: 0, clientY: 0 }),
+    )
+    await flushPromises()
+    expect(wrapper.find('[data-test="chrome-theme"]').exists()).toBe(true)
+
+    // 6. 图层树置顶「画布」根节点
+    await selectFullNode()
+    await buttonWith(wrapper, '图层')?.trigger('click')
+    await wrapper.get('[data-test="layer-canvas-row"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-test="chrome-theme"]').exists()).toBe(true)
+
+    wrapper.unmount()
+  })
+})

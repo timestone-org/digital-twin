@@ -177,6 +177,7 @@ const ToolbarStub = stub('toolbar', [
   'save',
   'update:zoom',
   'set-snap',
+  'select-canvas',
   'tidy',
   'help',
   'preview',
@@ -184,7 +185,7 @@ const ToolbarStub = stub('toolbar', [
   'offline-bindings',
 ])
 const CanvasStub = stub('canvas', ['update:zoom'])
-const RightStub = stub('right', ['pick'])
+const RightStub = stub('right', ['pick', 'select'])
 const OverlaysStub = stub('overlays', ['update:help-open', 'close-preview'])
 
 beforeEach(() => {
@@ -223,6 +224,7 @@ describe('DashboardEditor page wiring', () => {
 
     const toolbar = wrapper.getComponent(ToolbarStub)
     toolbar.vm.$emit('update:zoom', 1.25)
+    toolbar.vm.$emit('select-canvas')
     toolbar.vm.$emit('help')
     toolbar.vm.$emit('preview')
     toolbar.vm.$emit('offline-bindings')
@@ -242,6 +244,7 @@ describe('DashboardEditor page wiring', () => {
 
     wrapper.getComponent(CanvasStub).vm.$emit('update:zoom', 0.8)
     wrapper.getComponent(RightStub).vm.$emit('pick', 'value')
+    wrapper.getComponent(RightStub).vm.$emit('select', null)
     const overlays = wrapper.getComponent(OverlaysStub)
     overlays.vm.$emit('update:help-open', false)
     overlays.vm.$emit('close-preview')

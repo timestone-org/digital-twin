@@ -6,6 +6,7 @@
 import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 import { defineComponent } from 'vue'
+import type { DashboardNodePayload, ModuleManifest } from '@dt/contracts'
 
 import RightRail from '@/pages/DashboardEditor/components/RightRail.vue'
 
@@ -192,5 +193,129 @@ describe('两个面板的联动改动走同一个出口', () => {
     expect(noneWrap.emitted('set-grid')).toEqual([[{ cols: 24 }]])
     expect(noneWrap.emitted('set-card')).toEqual([[{ borderRadius: 4 }]])
     expect(noneWrap.emitted('set-theme-json')).toEqual([[{ mode: 'dark' }]])
+  })
+})
+
+describe('选中路径导航与切回画布', () => {
+  const BOX: ModuleManifest = {
+    type: 'box',
+    displayName: '容器',
+    category: '布局',
+    isContainer: true,
+    defaultSize: { width: 200, height: 200 },
+    configSchema: [],
+    bindings: [],
+    component: () => Promise.resolve({ default: {} }),
+  }
+  const CARD: ModuleManifest = {
+    ...BOX,
+    type: 'card',
+    displayName: '数值卡',
+    isContainer: false,
+  }
+  const getManifest = (type: string) =>
+    type === 'box' ? BOX : type === 'card' ? CARD : undefined
+
+  function node(
+    id: string,
+    over: Partial<DashboardNodePayload> = {},
+  ): DashboardNodePayload {
+    return {
+      id,
+      dashboardId: 'd1',
+      parentId: null,
+      clientKey: null,
+      moduleType: 'card',
+      x: 0,
+      y: 0,
+      w: 100,
+      h: 50,
+      zIndex: 0,
+      isVisible: true,
+      configJson: {},
+      createdAt: '',
+      updatedAt: '',
+      bindings: [],
+      ...over,
+    }
+  }
+
+  it('画布态显示当前画布与设计尺寸，不出返回画布按钮', () => {
+    const wrapper = mount(RightRail, {
+      props: {
+        selectedIds: [],
+        selected: null,
+        nodes: [],
+        getManifest,
+        rules: [],
+        draft: {
+          name: '一号屏',
+          description: null,
+          designWidth: 1920,
+          designHeight: 1080,
+          themeJson: {},
+          chromeJson: {},
+        },
+        snap: { enabled: true, mode: 'px' as const, step: 8, guides: true },
+        grid: { cols: 24, rows: 30, marginX: 8, marginY: 8 },
+        alignReady: false,
+        distributeReady: false,
+      },
+      global: { stubs: STUBS },
+    })
+
+    expect(wrapper.get('[data-test="rail-current"]').text()).toContain('画布')
+    expect(wrapper.get('[data-test="rail-context"]').text()).toContain(
+      '1920 × 1080',
+    )
+    expect(wrapper.find('[data-test="rail-select-canvas"]').exists()).toBe(
+      false,
+    )
+  })
+
+  it('单选嵌套节点时展示画布 › 父容器 › 当前节点，点击画布或父容器分别抛 select', async () => {
+    const parent = node('box1', {
+      moduleType: 'box',
+      configJson: { __label: '主区容器' },
+    })
+    const child = node('card1', {
+      parentId: 'box1',
+      configJson: { __label: '出水温度' },
+    })
+    const wrapper = mount(RightRail, {
+      props: {
+        selectedIds: ['card1'],
+        selected: child,
+        nodes: [parent, child],
+        getManifest,
+        rules: [],
+        draft: null,
+        snap: { enabled: true, mode: 'px' as const, step: 8, guides: true },
+        grid: { cols: 24, rows: 30, marginX: 8, marginY: 8 },
+        alignReady: false,
+        distributeReady: false,
+      },
+      global: { stubs: STUBS },
+    })
+
+    expect(wrapper.get('[data-test="rail-current"]').text()).toBe('出水温度')
+    const ancestor = wrapper.get('[data-test="rail-select-ancestor"]')
+    expect(ancestor.text()).toBe('主区容器')
+
+    await ancestor.trigger('click')
+    await wrapper.get('[data-test="rail-select-canvas"]').trigger('click')
+
+    expect(wrapper.emitted('select')).toEqual([['box1'], [null]])
+  })
+
+  it('多选时路径显示已选个数并支持一键返回画布', async () => {
+    const wrapper = render(['n1', 'n2'])
+
+    expect(wrapper.get('[data-test="rail-current"]').text()).toBe(
+      '已选 2 个节点',
+    )
+    await wrapper.get('[data-test="rail-select-canvas"]').trigger('click')
+
+    expect(wrapper.emitted('select')).toEqual([[null]])
   })
 })

@@ -62,6 +62,7 @@ function node(
 function mountTree(
   nodes: DashboardNodePayload[],
   selectedIds: readonly string[] = [],
+  design?: { width: number; height: number },
 ) {
   return mount(LayerTree, {
     props: {
@@ -69,6 +70,7 @@ function mountTree(
       nodes,
       selectedIds,
       getManifest,
+      ...(design === undefined ? {} : { design }),
     },
   })
 }
@@ -449,5 +451,38 @@ describe('拖拽换父与排序', () => {
     fireDrag(wrapper.find('[data-test="layer-root-drop"]').element, 'drop')
 
     expect(wrapper.emitted('move')?.[0]).toEqual(['kid', null])
+  })
+
+  it('置顶画布根节点在未选节点时高亮、点击选中画布，且支持拖入子节点移出容器', async () => {
+    const selectedCanvas = mountTree([node('a')], [], {
+      width: 1920,
+      height: 1080,
+    })
+    const canvasRow = selectedCanvas.get('[data-test="layer-canvas-row"]')
+    expect(canvasRow.classes()).toContain('dt-layer__row--on')
+    expect(canvasRow.text()).toContain('1920×1080')
+
+    const withChild = mountTree(
+      [node('box', { moduleType: 'box' }), node('kid', { parentId: 'box' })],
+      ['kid'],
+    )
+    const row = withChild.get('[data-test="layer-canvas-row"]')
+    expect(row.classes()).not.toContain('dt-layer__row--on')
+
+    await row.trigger('click')
+    expect(withChild.emitted('select')?.[0]).toEqual([null, false])
+
+    fireDrag(rowsOf(withChild)[1]?.element as Element, 'dragstart')
+    fireDrag(row.element, 'dragover')
+    fireDrag(row.element, 'dragleave')
+    fireDrag(row.element, 'dragover')
+    fireDrag(row.element, 'drop')
+    expect(withChild.emitted('move')?.[0]).toEqual(['kid', null])
+
+    await withChild.get('[data-test="layer-search"]').setValue('画布')
+    expect(withChild.find('[data-test="layer-canvas-row"]').exists()).toBe(true)
+    expect(withChild.find('[data-test="layer-search-empty"]').exists()).toBe(
+      false,
+    )
   })
 })

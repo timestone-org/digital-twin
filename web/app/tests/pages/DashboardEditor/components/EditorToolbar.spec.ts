@@ -123,14 +123,24 @@ describe('文档动作', () => {
     }
   })
 
-  it('帮助与整理各抛一次', async () => {
-    const wrapper = mountBar()
+  it('帮助、整理与画布配置各抛一次，且画布配置报出按下态', async () => {
+    const wrapper = mountBar({ isCanvasSelected: true })
 
+    expect(
+      wrapper.get('[data-test="select-canvas"]').attributes('aria-pressed'),
+    ).toBe('true')
     await wrapper.find('[data-test="help"]').trigger('click')
     await wrapper.find('[data-test="tidy"]').trigger('click')
+    await wrapper.find('[data-test="select-canvas"]').trigger('click')
 
     expect(wrapper.emitted('help')).toHaveLength(1)
     expect(wrapper.emitted('tidy')).toHaveLength(1)
+    expect(wrapper.emitted('select-canvas')).toHaveLength(1)
+
+    await wrapper.setProps({ isCanvasSelected: false })
+    expect(
+      wrapper.get('[data-test="select-canvas"]').attributes('aria-pressed'),
+    ).toBe('false')
   })
 })
 
