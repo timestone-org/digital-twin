@@ -70,4 +70,5 @@ def _capability_of(container: Container) -> CapabilityOut:
             rerank_model=container.reranker.model or "",
             is_asr_enabled=container.asr_config() is not None,
         ),
+        supported_dimensions=container.schema.supported_dimensions,
     )

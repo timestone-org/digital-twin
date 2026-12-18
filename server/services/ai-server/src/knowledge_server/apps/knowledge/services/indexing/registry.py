@@ -37,12 +37,17 @@ class IndexPair:
     keyword: KeywordIndex
 
 
-def build_indexes(dimensions: int) -> IndexPair:
+def build_indexes(
+    dimensions: int, *, supported_dimensions: frozenset[int] = frozenset()
+) -> IndexPair:
     """装出两路索引。
 
-    Args: dimensions（库上那一列的维数，见 `KNOWLEDGE_EMBEDDING_DIMENSIONS`）。
+    Args: dimensions, supported_dimensions。
     """
     return IndexPair(
-        vector=PgVectorIndex(dimensions=dimensions),
+        vector=PgVectorIndex(
+            dimensions=dimensions,
+            supported_dimensions=supported_dimensions,
+        ),
         keyword=TrgmKeywordIndex(),
     )

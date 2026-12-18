@@ -87,9 +87,9 @@ _GENERATION_SEARCH = text("""
 class PgVectorIndex:
     """`vector` 列 + HNSW。这一层唯一的向量实现。"""
 
-    # 库上那一列的维数（建表时定死的那个 N）。⚠ 收在这里而不是每次去库里问：
-    # 它在进程活着的这段时间里不会变，而每次检索问一遍是一次多余的往返
+    # 库上默认向量列的维数；支持多维并存时结合 supported_dimensions 路由物理表
     dimensions: int
+    supported_dimensions: frozenset[int] = frozenset()
     name: str = PGVECTOR
 
     async def upsert(self, session: AsyncSession, rows: VectorRows) -> None:
@@ -99,9 +99,9 @@ class PgVectorIndex:
         """
         if not rows.rows:
             return
-        self._checked(rows)
+        target_dimensions = self._resolve_dimensions(rows.dimensions)
         await session.execute(
-            vector_statement(_UPSERT, self.dimensions),
+            vector_statement(_UPSERT, target_dimensions),
             [
                 {
                     "chunk_id": chunk_id,
@@ -116,17 +116,16 @@ class PgVectorIndex:
     async def search(
         self, session: AsyncSession, query: VectorQuery
     ) -> list[Scored]:
-        """走 HNSW 索引取最近的几条。
+        """走 HNSW 索引取最近的几条，按查询向量维数路由对应物理布局。
 
         Args: session, query。
         """
-        if len(query.vector) != self.dimensions:
-            raise VectorDimensionMismatch(self._mismatch(len(query.vector)))
+        target_dimensions = self._resolve_dimensions(len(query.vector))
         statement = (
             _GENERATION_SEARCH if query.generation_id is not None else _SEARCH
         )
         found = await session.execute(
-            vector_statement(statement, self.dimensions),
+            vector_statement(statement, target_dimensions),
             {
                 "probe": literal(query.vector),
                 "base_id": query.base_id,
@@ -145,22 +144,25 @@ class PgVectorIndex:
         ]
         return ranked(scored, query.limit)
 
-    def _checked(self, rows: VectorRows) -> None:
-        """写之前先比一次维数。
+    def _allowed_dimensions(self) -> frozenset[int]:
+        return self.supported_dimensions or frozenset({self.dimensions})
 
-        Args: rows。
-        """
-        if rows.dimensions == self.dimensions:
-            return
-        raise VectorDimensionMismatch(self._mismatch(rows.dimensions))
+    def _resolve_dimensions(self, width: int) -> int:
+        """校验向量维数并确定目标物理表布局。Args: width。"""
+        if width in self._allowed_dimensions():
+            return width
+        raise VectorDimensionMismatch(self._mismatch(width))
 
     def _mismatch(self, made: int) -> str:
         """两处维数对不上时说的那句话。
 
         Args: made（这一路模型算出来的维数）。
         """
+        allowed = "/".join(
+            str(item) for item in sorted(self._allowed_dimensions())
+        )
         return (
-            f"这套部署的向量列是 {self.dimensions} 维，而此刻这一路嵌入模型"
+            f"这套部署的向量列是 {allowed} 维，而此刻这一路嵌入模型"
             f"算出来的是 {made} 维。把 KNOWLEDGE_EMBEDDING_DIMENSIONS 改成"
             "模型的维数，再重建向量表并重新解析已有文档"
         )

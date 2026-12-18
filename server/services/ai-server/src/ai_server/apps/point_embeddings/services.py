@@ -19,6 +19,8 @@ POINT_EMBEDDING_PURPOSE = "platform.embedding"
 FALLBACK_EMBEDDING_PURPOSE = "knowledge.embedding"
 EMBEDDING_PURPOSE = POINT_EMBEDDING_PURPOSE
 EMBEDDING_TIMEOUT_S = 8.0
+# ⚠ 兼容 DashScope text-embedding-v3/v4 单次 ≤10 条上限，避免整批 400 死循环
+EMBEDDING_BATCH_SIZE = 10
 CHUNK_CHARS = 256
 
 
@@ -110,10 +112,14 @@ async def embed_texts(
     ]
     flat = [part for parts in chunks for part in parts]
     try:
-        async with asyncio.timeout(EMBEDDING_TIMEOUT_S):
-            vectors = await adapter.embed(flat)
-        if len(vectors) != len(flat):
-            raise ValueError("嵌入结果数量不匹配")
+        vectors: list[list[float]] = []
+        for start in range(0, len(flat), EMBEDDING_BATCH_SIZE):
+            part_inputs = flat[start : start + EMBEDDING_BATCH_SIZE]
+            async with asyncio.timeout(EMBEDDING_TIMEOUT_S):
+                part_vectors = await adapter.embed(part_inputs)
+            if len(part_vectors) != len(part_inputs):
+                raise ValueError("嵌入结果数量不匹配")
+            vectors.extend(part_vectors)
         result: list[list[float]] = []
         offset = 0
         for parts in chunks:

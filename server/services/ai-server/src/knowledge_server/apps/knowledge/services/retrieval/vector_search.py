@@ -13,6 +13,7 @@ from knowledge_server.apps.knowledge.services.embedding import (
 from knowledge_server.apps.knowledge.services.indexing import (
     IndexPair,
     Scored,
+    VectorDimensionMismatch,
     VectorQuery,
 )
 from knowledge_server.apps.knowledge.services.released import released
@@ -60,16 +61,20 @@ async def retrieve_vectors(
         or current.dimensions != len(answer.vectors[0])
     ):
         raise RetrievalUnavailable(space.MISMATCH)
-    return await indexes.vector.search(
-        session,
-        VectorQuery(
-            request.base_id,
-            answer.vectors[0],
-            limit,
-            model_tag=space.tag(answer.identity),
-            generation_id=current.active_embedding_generation_id,
-        ),
-    )
+    try:
+        return await indexes.vector.search(
+            session,
+            VectorQuery(
+                request.base_id,
+                answer.vectors[0],
+                limit,
+                model_tag=space.tag(answer.identity),
+                generation_id=current.active_embedding_generation_id,
+            ),
+        )
+    except VectorDimensionMismatch as error:
+        # ⚠ 不支持该维数物理布局时退化为关键词检索并说明原因，不抛未捕获 500
+        raise RetrievalUnavailable(str(error)) from error
 
 
 def _encoder_for(base: KnowledgeBase, embedder: Embedder) -> SnapshotEmbedder:

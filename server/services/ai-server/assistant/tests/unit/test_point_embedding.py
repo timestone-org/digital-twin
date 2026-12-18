@@ -195,3 +195,33 @@ def test_resolve_profile_skips_fallback_when_dedicated_disabled() -> None:
         )
     )
     assert resolved is None
+
+
+async def test_embed_texts_splits_large_input_into_bounded_sub_batches(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """BUG-165: 点位嵌入拆成 ≤10 条子批发送，兼容 DashScope 单次上限。"""
+    batch_sizes: list[int] = []
+
+    def response(request: httpx.Request) -> httpx.Response:
+        inputs = json.loads(request.content)["input"]
+        batch_sizes.append(len(inputs))
+        return httpx.Response(
+            200,
+            json={
+                "data": [
+                    {"index": index, "embedding": [1.0, 0.0]}
+                    for index, _ in enumerate(inputs)
+                ],
+                "model": "test-model",
+                "usage": {"prompt_tokens": 1, "total_tokens": 1},
+            },
+        )
+
+    adapter = adapter_for(response)
+    monkeypatch.setattr(service, "build_openai_embedding", lambda _: adapter)
+    texts = [f"点位-{index}" for index in range(25)]
+    result = await service.embed_texts(PROFILE, texts)
+    assert len(result) == 25
+    assert batch_sizes == [10, 10, 5]
+    assert adapter.client.is_closed()
