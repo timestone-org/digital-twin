@@ -8,8 +8,34 @@
 import {
   REALTIME_AUTH_EXPIRED_CLOSE_CODE,
   type ModuleConnectionState,
+  type ServerErrorFrame,
 } from '@dt/contracts'
 import { computed, ref, type ComputedRef, type Ref } from 'vue'
+
+import type { TopicHandler } from '@/runtime/topicRegistry'
+
+export type RealtimeErrorListener = (
+  error: ServerErrorFrame,
+  topic?: string,
+) => void
+
+export interface RealtimeChannel {
+  isConnected: Ref<boolean>
+  /** 连接态；模块的「数据可能过期」由它推，判定只此一份。 */
+  connectionState: Ref<ModuleConnectionState>
+  /** 服务端明确拒绝连接，公开页据此重新检查发布状态。 */
+  isRejected: Ref<boolean>
+  /** 服务端拒绝计数，单调递增，避免连续 4003 时布尔态锁死复核。 */
+  rejectedCount: Ref<number>
+  subscribe: (topic: string, handler: TopicHandler) => () => void
+  requestSnapshot: (topic: string) => void
+  /** 监听服务端 error 控制帧，返回取消函数。 */
+  onError: (listener: RealtimeErrorListener) => () => void
+}
+
+export type PublicRealtimeChannel = RealtimeChannel & {
+  publicAbnormalCloses: Ref<number>
+}
 
 /** hub 的对外前缀，与 server/services/realtime-hub 的 API_PREFIX 同值。 */
 export const REALTIME_WS_PATH = '/api/v1/realtime/ws'
