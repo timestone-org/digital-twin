@@ -10,6 +10,7 @@
 """
 
 import uuid
+from dataclasses import replace
 from functools import partial
 from typing import Annotated
 
@@ -181,7 +182,8 @@ async def _write_once(
     """
     instance_id, node_id = target
     write = partial(container.nodes.write_value, instance_id, node_id, value)
-    return await container.idempotency.run_once(
+    store = replace(container.idempotency, should_reserve_full_window=True)
+    return await store.run_once(
         endpoint=f"write_node_value:{instance_id}:{node_id}",
         key=key,
         caller=operator.user_id,

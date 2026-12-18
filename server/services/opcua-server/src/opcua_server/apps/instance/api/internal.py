@@ -10,6 +10,7 @@ platform-server 的发布循环，它不是人，也不该拿着一个人的令�
 """
 
 import uuid
+from dataclasses import replace
 from functools import partial
 from typing import Annotated
 
@@ -76,8 +77,11 @@ async def _write_once(
     write = partial(
         container.node_batch.write_many, payload.instance_id, payload.items
     )
-    return await container.idempotency.run_once(
-        endpoint="write_nodes_batch",
+    # ⚠ 端点名带上目标实例：同一把键跨实例复用不许拿回前一个实例的回执；
+    # 写值开启全窗保护，结果未确认时保留占位（ADR-0063）。
+    store = replace(container.idempotency, should_reserve_full_window=True)
+    return await store.run_once(
+        endpoint=f"write_nodes_batch:{payload.instance_id}",
         key=key,
         caller=_SERVICE_CALLER,
         model=NodeBatchWriteOut,

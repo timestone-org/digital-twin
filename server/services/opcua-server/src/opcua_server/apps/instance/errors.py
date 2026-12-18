@@ -12,6 +12,7 @@ class InstanceNotFound(AppError):
 
     code = 42101
     http_status = 404
+    is_execution_rejected = True
 
 
 class InstanceNameTaken(AppError):
@@ -55,6 +56,7 @@ class InstanceNotRunning(AppError):
 
     code = 42105
     http_status = 409
+    is_execution_rejected = True
 
 
 class NodeNotFound(AppError):
@@ -62,6 +64,7 @@ class NodeNotFound(AppError):
 
     code = 42106
     http_status = 404
+    is_execution_rejected = True
 
 
 class NodeIdentifierTaken(AppError):
@@ -80,6 +83,7 @@ class NodeValueRejected(AppError):
 
     code = 42108
     http_status = 400
+    is_execution_rejected = True
 
 
 class NodeNotWritable(AppError):
@@ -87,6 +91,7 @@ class NodeNotWritable(AppError):
 
     code = 42109
     http_status = 409
+    is_execution_rejected = True
 
 
 class InstanceLimitReached(AppError):
