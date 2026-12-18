@@ -70,7 +70,7 @@ def get_write_context(
     )
 
 
-def get_advance_deps(
+async def get_advance_deps(
     container: Annotated[Container, Depends(get_container)],
     caller: Annotated[CallerContext, Depends(require(KNOWLEDGE_USE))],
 ) -> AdvanceDeps:
@@ -79,6 +79,10 @@ def get_advance_deps(
     ⚠ 做成依赖而不是在路由里现取：用例要把会话工厂换成自己那条回滚连接，
     不然跑一遍回合就在库里留下真数据；模型也要换成假件，不然用例会打网络。
 
+    ⚠ 先按 TTL 刷新模型目录：deps_of 里的 can_answer 只读内存快照，不刷新的话
+    运行期新分配对话模型会一直报不可用。
+
     Args: container, caller。
     """
+    await container.catalog.refresh()
     return deps_of(container, caller)

@@ -26,6 +26,7 @@ from knowledge_server.apps.knowledge.services.indexing import (
 from knowledge_server.apps.knowledge.services.released import released
 from knowledge_server.apps.knowledge.services.reranking import (
     NullReranker,
+    RemoteReranker,
     Reranker,
 )
 from knowledge_server.apps.knowledge.services.retrieval.hydrate import (
@@ -81,6 +82,11 @@ class Hybrid:
 
         Args: session, request。
         """
+        if (
+            isinstance(self.reranker, RemoteReranker)
+            and self.reranker.refresh is not None
+        ):
+            await self.reranker.refresh()
         ranked, note = await self._fused(session, request)
         # ⚠ 接了重排才多召一批：不接时多召的那几条只会被原样丢掉，
         # 而补出处那一步是要打库的

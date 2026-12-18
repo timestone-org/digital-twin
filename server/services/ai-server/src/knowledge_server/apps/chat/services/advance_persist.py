@@ -14,13 +14,14 @@ from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass, field
 from typing import Any
 
-from langchain_core.messages import BaseMessage
+from langchain_core.messages import BaseMessage, ToolMessage
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from knowledge_server.apps.chat.crud import session_crud
 from knowledge_server.apps.chat.models import ChatMessage, ChatStep
 from knowledge_server.apps.chat.models.message import FAILED_QUESTION_KEY
 from knowledge_server.apps.chat.models.step import NAME_MAX_LENGTH
+from knowledge_server.apps.chat.services import client_receipts
 from knowledge_server.apps.chat.services.citations import CARRIED_KEY
 from lib.logging import get_logger
 from llmcore.memory import history
@@ -73,6 +74,16 @@ async def persist(
     """
     async with sessions() as session:
         await session_crud.lock_session(session, chat_session_id)
+        # ⚠ 会话行锁内二次核验待续回执，阻断并发重复写入同一 tool_call_id
+        receipt_ids = [
+            message.tool_call_id
+            for message in record.incoming
+            if isinstance(message, ToolMessage)
+        ]
+        if receipt_ids:
+            await client_receipts.require_pending(
+                session, chat_session_id, receipt_ids
+            )
         await session_crud.touch_session(session, chat_session_id)
         last = await session_crud.last_message(session, chat_session_id)
         written = _write_messages(session, chat_session_id, last, record)
