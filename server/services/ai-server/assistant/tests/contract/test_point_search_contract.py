@@ -42,8 +42,8 @@ def assert_matches_schema(actual: Schema, expected: Schema) -> None:
             produced = expected["properties"][key].get("enum")
             assert isinstance(produced, list)
             assert {"modbus_tcp", "opcua"} <= set(produced)
-            assert set(produced) <= {"http", "modbus_tcp", "opcua"}
-            assert value.get("enum") == ["http", "modbus_tcp", "opcua"]
+            assert set(produced) <= {"http", "modbus_tcp", "opcua", "s7"}
+            assert value.get("enum") == ["http", "modbus_tcp", "opcua", "s7"]
         else:
             assert json_value_key(value.get("enum")) == json_value_key(
                 expected["properties"][key].get("enum")
@@ -90,8 +90,12 @@ def test_point_search_models_match_platform_openapi() -> None:
 
 @pytest.mark.parametrize(
     "protocols",
-    [["modbus_tcp", "opcua"], ["http", "modbus_tcp", "opcua"]],
-    ids=["legacy-platform", "http-platform"],
+    [
+        ["modbus_tcp", "opcua"],
+        ["http", "modbus_tcp", "opcua"],
+        ["http", "modbus_tcp", "opcua", "s7"],
+    ],
+    ids=["legacy-platform", "http-platform", "s7-platform"],
 )
 def test_reader_accepts_legacy_and_http_platform_schemas(
     protocols: list[str],
@@ -105,7 +109,7 @@ def test_reader_accepts_legacy_and_http_platform_schemas(
 
 @pytest.mark.parametrize(
     "protocols",
-    [["http", "modbus_tcp", "opcua", "mqtt"], ["http", "opcua"]],
+    [["http", "modbus_tcp", "opcua", "s7", "mqtt"], ["http", "opcua"]],
     ids=["unknown-protocol", "missing-legacy-protocol"],
 )
 def test_producer_protocol_drift_is_rejected(protocols: list[str]) -> None:
@@ -119,7 +123,7 @@ def test_producer_protocol_drift_is_rejected(protocols: list[str]) -> None:
 
 @pytest.mark.parametrize(
     "protocols",
-    [["http", "modbus_tcp", "opcua", "mqtt"], ["http", "opcua"]],
+    [["http", "modbus_tcp", "opcua", "s7", "mqtt"], ["http", "opcua"]],
     ids=["unknown-protocol", "missing-legacy-protocol"],
 )
 def test_reader_protocol_drift_is_rejected(protocols: list[str]) -> None:
