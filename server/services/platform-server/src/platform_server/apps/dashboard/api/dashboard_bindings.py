@@ -71,7 +71,7 @@ async def create_binding(
     Args: node_id, payload, session, response, write。
     """
     created = await write.run_once(
-        endpoint="create_dashboard_binding",
+        endpoint=f"create_dashboard_binding:{node_id}",
         model=BindingOut,
         action=_create_action(session, node_id, payload, write.validation),
     )

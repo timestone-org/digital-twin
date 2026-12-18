@@ -71,7 +71,7 @@ async def create_node(
     Args: dashboard_id, payload, session, response, write。
     """
     created = await write.run_once(
-        endpoint="create_dashboard_node",
+        endpoint=f"create_dashboard_node:{dashboard_id}",
         model=NodeOut,
         action=_create_action(session, dashboard_id, payload, write.validation),
     )

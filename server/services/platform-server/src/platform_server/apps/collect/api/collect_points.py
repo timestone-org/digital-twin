@@ -250,7 +250,7 @@ async def _write_once(
 ) -> WriteOut:
     """把设备写入接到已有幂等占位。Args: session, point_id, payload, write。"""
     return await write.run_once(
-        endpoint="write_collect_point",
+        endpoint=f"write_collect_point:{point_id}",
         model=WriteOut,
         action=lambda: field_service.write_point(
             session,

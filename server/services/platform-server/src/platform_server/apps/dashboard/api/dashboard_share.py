@@ -70,7 +70,7 @@ async def publish_dashboard(
     Args: dashboard_id, session, write。
     """
     published = await write.run_once(
-        endpoint="publish_dashboard",
+        endpoint=f"publish_dashboard:{dashboard_id}",
         model=DashboardShareOut,
         action=lambda: share_service.publish_dashboard(
             session, dashboard_id=dashboard_id
@@ -92,7 +92,7 @@ async def unpublish_dashboard(
     Args: dashboard_id, session, write。
     """
     withdrawn = await write.run_once(
-        endpoint="unpublish_dashboard",
+        endpoint=f"unpublish_dashboard:{dashboard_id}",
         model=DashboardShareOut,
         action=lambda: share_service.unpublish_dashboard(
             session, dashboard_id=dashboard_id

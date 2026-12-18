@@ -105,7 +105,7 @@ async def duplicate_dashboard(
     Args: dashboard_id, payload, session, response, write。
     """
     copied = await write.run_once(
-        endpoint="duplicate_dashboard",
+        endpoint=f"duplicate_dashboard:{dashboard_id}",
         model=DashboardOut,
         action=copy_action(session, write, dashboard_id, payload),
     )

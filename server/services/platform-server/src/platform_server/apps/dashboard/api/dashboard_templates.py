@@ -167,7 +167,7 @@ async def instantiate_template(
     Args: template_id, payload, session, response, write。
     """
     created = await write.run_once(
-        endpoint="instantiate_dashboard_template",
+        endpoint=f"instantiate_dashboard_template:{template_id}",
         model=DashboardImportOut,
         action=instantiate_action(session, write, template_id, payload),
     )
