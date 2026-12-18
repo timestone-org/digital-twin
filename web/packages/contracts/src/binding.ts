@@ -163,3 +163,66 @@ export function parseDatasetBindingKey(key: string): DatasetKeyParts | null {
   if (columnKey === undefined || columnKey === '') return null
   return { code, columnKey }
 }
+
+/** 带有 `fieldKey` 与可选 `computeJson` 的最小绑定形态（兼容落库与草稿）。 */
+export interface RemappableBinding {
+  fieldKey: string
+  sourceKind?: string | undefined
+  computeJson?: ComputeSpec | null | undefined
+}
+
+/**
+ * 同步重映射并清理计算绑定的 `computeJson.inputs`。
+ *
+ * ⚠ 行号前移、重排或删实体后不同步 `computeJson.inputs`，会让计算槽静默错读
+ * 其它行、变成自引用或引用已删槽，最终导致保存 400 或读数错乱。
+ *
+ * @param bindings 自身 `fieldKey` 已映射完成的绑定列表
+ * @param mapKey 旧 `fieldKey` → 新 `fieldKey`；对应槽已删除时返回 `null`
+ */
+export function remapComputeBindings<T extends RemappableBinding>(
+  bindings: readonly T[],
+  mapKey: (fieldKey: string) => string | null,
+): T[] {
+  const result: T[] = []
+  for (const binding of bindings) {
+    if (binding.sourceKind !== undefined && binding.sourceKind !== 'computed') {
+      result.push(binding)
+      continue
+    }
+    const spec = binding.computeJson
+    if (spec === null || spec === undefined) {
+      result.push(binding)
+      continue
+    }
+    let isChanged = false
+    let hasPruned = false
+    const nextInputs: string[] = []
+    for (const inputKey of spec.inputs) {
+      const mapped = mapKey(inputKey)
+      if (mapped === null || mapped === binding.fieldKey) {
+        isChanged = true
+        hasPruned = true
+        continue
+      }
+      if (mapped !== inputKey) isChanged = true
+      nextInputs.push(mapped)
+    }
+    if (
+      hasPruned &&
+      (nextInputs.length === 0 ||
+        (spec.op === 'ratio' && nextInputs.length !== 2))
+    ) {
+      continue
+    }
+    if (!isChanged) {
+      result.push(binding)
+      continue
+    }
+    result.push({
+      ...binding,
+      computeJson: { ...spec, inputs: nextInputs },
+    })
+  }
+  return result
+}

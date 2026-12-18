@@ -130,4 +130,48 @@ describe('删一行', () => {
       withRowRemoved(bindings, 'rows', 1).map((item) => item.fieldKey),
     ).toEqual(['rows[0].value'])
   })
+
+  it('删行时同步前移并清理计算绑定的 computeJson.inputs，防止断链与自引用', () => {
+    const computed = (
+      fieldKey: string,
+      op: 'sum' | 'diff' | 'ratio',
+      inputs: string[],
+    ): BindingPayload => ({
+      ...binding(fieldKey),
+      sourceKind: 'computed',
+      computeJson: { op, inputs },
+    })
+
+    const bindings: BindingPayload[] = [
+      binding('rows[0].value', 'b0'),
+      binding('rows[1].value', 'b1'),
+      binding('rows[2].value', 'b2'),
+      // 引用被删行 rows[0] 和前移行 rows[1]、rows[2]：删掉 rows[0] 后应保留 ['rows[0].value', 'rows[1].value']
+      computed('summary', 'sum', [
+        'rows[0].value',
+        'rows[1].value',
+        'rows[2].value',
+      ]),
+      // 仅引用被删行 rows[0]：输入清空后应整条清理
+      computed('onlyDeleted', 'sum', ['rows[0].value']),
+      // ratio 依赖 rows[0] 与 rows[1]：删掉 rows[0] 后不足 2 个输入，应整条清理
+      computed('brokenRatio', 'ratio', ['rows[0].value', 'rows[1].value']),
+      // 未引用被删行、仅引用后移的两行：保持 diff 顺序前移
+      computed('keptDiff', 'diff', ['rows[2].value', 'rows[1].value']),
+    ]
+
+    const result = withRowRemoved(bindings, 'rows', 0)
+    const byKey = new Map(result.map((item) => [item.fieldKey, item]))
+
+    expect(byKey.get('summary')?.computeJson?.inputs).toEqual([
+      'rows[0].value',
+      'rows[1].value',
+    ])
+    expect(byKey.has('onlyDeleted')).toBe(false)
+    expect(byKey.has('brokenRatio')).toBe(false)
+    expect(byKey.get('keptDiff')?.computeJson?.inputs).toEqual([
+      'rows[1].value',
+      'rows[0].value',
+    ])
+  })
 })

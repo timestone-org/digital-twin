@@ -276,4 +276,55 @@ describe('不归它管的那些绑定', () => {
   it('一条绑定都没有时给一张空表', () => {
     expect(remapTwin2dBindings(CONFIG, CONFIG, [])).toEqual([])
   })
+
+  it('2D 节点删除或重排时同步更新并清理计算绑定的 computeJson.inputs', () => {
+    const before = doc({ slots: ['temp'], nodes: ['n1', 'n2', 'n3'] })
+    const after = doc({ slots: ['temp'], nodes: ['n3', 'n2'] })
+    const moved = remapTwin2dBindings(before, after, [
+      {
+        fieldKey: 'nodeValues[0].value',
+        sourceKind: 'opcua',
+        computeJson: null,
+      },
+      {
+        fieldKey: 'nodeValues[1].value',
+        sourceKind: 'opcua',
+        computeJson: null,
+      },
+      {
+        fieldKey: 'nodeValues[2].value',
+        sourceKind: 'opcua',
+        computeJson: null,
+      },
+      {
+        fieldKey: 'title',
+        sourceKind: 'computed',
+        computeJson: {
+          op: 'sum' as const,
+          inputs: [
+            'nodeValues[0].value',
+            'nodeValues[1].value',
+            'nodeValues[2].value',
+          ],
+        },
+      },
+      {
+        fieldKey: 'deadRatio',
+        sourceKind: 'computed',
+        computeJson: {
+          op: 'ratio' as const,
+          inputs: ['nodeValues[0].value', 'nodeValues[1].value'],
+        },
+      },
+    ])
+
+    expect(moved.map((item) => item.fieldKey)).toEqual([
+      'nodeValues[1].value',
+      'nodeValues[0].value',
+      'title',
+    ])
+    expect(
+      moved.find((item) => item.fieldKey === 'title')?.computeJson?.inputs,
+    ).toEqual(['nodeValues[1].value', 'nodeValues[0].value'])
+  })
 })

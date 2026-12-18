@@ -6,7 +6,11 @@
  * 都会安静地改喂前一个实体。绑定还在、值也还在，只是全接错了对象，界面上看不出来。
  * 编辑器每次增删/重排实体，都必须拿 `remapBindingRows` 把绑定跟着搬一次。
  */
-import type { BindingRowLabel } from '@dt/contracts'
+import {
+  remapComputeBindings,
+  type BindingRowLabel,
+  type RemappableBinding,
+} from '@dt/contracts'
 
 import {
   TWIN_ANIMATION_BINDING_KEY,
@@ -329,7 +333,7 @@ function entityIdsOf(
  * @param after 改动后的配置
  * @param bindings 该节点当前的全部绑定
  */
-export function remapTwinBindings<T extends { fieldKey: string }>(
+export function remapTwinBindings<T extends RemappableBinding>(
   before: TwinConfig,
   after: TwinConfig,
   bindings: readonly T[],
@@ -397,7 +401,7 @@ function parseFieldKey(
  * @param afterIds 改动后这个槽的实体 id，按文档序
  * @param bindings 该节点当前的全部绑定
  */
-export function remapBindingRows<T extends { fieldKey: string }>(
+export function remapBindingRows<T extends RemappableBinding>(
   slotKey: string,
   beforeIds: readonly string[],
   afterIds: readonly string[],
@@ -405,22 +409,25 @@ export function remapBindingRows<T extends { fieldKey: string }>(
 ): T[] {
   const target = rowsById(afterIds)
   const before = occurrences(beforeIds)
-  const kept: T[] = []
-  for (const binding of bindings) {
-    const parsed = parseFieldKey(binding.fieldKey)
-    if (parsed === null || parsed.slotKey !== slotKey) {
-      kept.push(binding)
-      continue
-    }
+  const mapKey = (fieldKey: string): string | null => {
+    const parsed = parseFieldKey(fieldKey)
+    if (parsed === null || parsed.slotKey !== slotKey) return fieldKey
     const entityId = beforeIds[parsed.index]
     const nth = before[parsed.index] ?? 0
     const moved =
       entityId === undefined ? undefined : target.get(entityId)?.[nth]
-    if (moved === undefined) continue
-    kept.push({
-      ...binding,
-      fieldKey: `${slotKey}[${moved}].${parsed.sub}`,
-    })
+    if (moved === undefined) return null
+    return `${slotKey}[${moved}].${parsed.sub}`
   }
-  return kept
+  const kept: T[] = []
+  for (const binding of bindings) {
+    const nextKey = mapKey(binding.fieldKey)
+    if (nextKey === null) continue
+    kept.push(
+      nextKey === binding.fieldKey
+        ? binding
+        : { ...binding, fieldKey: nextKey },
+    )
+  }
+  return remapComputeBindings(kept, mapKey)
 }

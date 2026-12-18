@@ -6,6 +6,7 @@
  * 读数照常刷新，只是全喂到了别的节点、别的槽位上。
  * 口径见 docs/MODULE_TWIN_2D_DESIGN.md §14.2 与 §14.3。
  */
+import { remapComputeBindings, type RemappableBinding } from '@dt/contracts'
 import { twin2dBindingRows } from './bindingRows'
 import {
   TWIN_2D_EDGE_BINDING_KEY,
@@ -112,23 +113,24 @@ function isArrayRow(fieldKey: string): boolean {
  * @param next 改动后的**归一化**配置
  * @param bindings 该节点当前的全部绑定
  */
-export function remapTwin2dBindings<T extends { fieldKey: string }>(
+export function remapTwin2dBindings<T extends RemappableBinding>(
   prev: Twin2dConfig,
   next: Twin2dConfig,
   bindings: readonly T[],
 ): T[] {
   const moved = movedKeys(twin2dBindingRows(prev), twin2dBindingRows(next))
+  const mapKey = (fieldKey: string): string | null => {
+    const nextKey = moved.get(fieldKey)
+    if (nextKey !== undefined) return nextKey
+    return isArrayRow(fieldKey) ? null : fieldKey
+  }
   const kept: T[] = []
   for (const binding of bindings) {
-    const fieldKey = moved.get(binding.fieldKey)
-    if (fieldKey === undefined) {
-      if (isArrayRow(binding.fieldKey)) continue
-      kept.push(binding)
-      continue
-    }
+    const fieldKey = mapKey(binding.fieldKey)
+    if (fieldKey === null) continue
     kept.push(
       fieldKey === binding.fieldKey ? binding : { ...binding, fieldKey },
     )
   }
-  return kept
+  return remapComputeBindings(kept, mapKey)
 }
