@@ -39,6 +39,10 @@ SLOW_CLOSE_TIMEOUT_S = 60.0
 # 单条连接的待发帧队列上限。⚠ 必须有界：未达 SEND_TIMEOUT_S 的慢客户端不会
 # 触发单帧超时，却会持续积压待发帧并消耗内存，满队即淘汰
 MAX_PENDING_FRAMES = 64
+# 跨副本控制信封：主题注销后通知所有副本解绑内存订阅
+CONTROL_TYPE = "system"
+CONTROL_EVENT_TOPIC_REVOKED = "topic_revoked"
+REASON_TOPIC_REVOKED = "topic_revoked"
 
 
 @dataclass(frozen=True)
@@ -186,16 +190,55 @@ class FanoutListener:
                 "fanout_envelope_without_topic", "信封里没有 topic，已跳过"
             )
             return
+        if (
+            envelope.get("type") == CONTROL_TYPE
+            and envelope.get("event") == CONTROL_EVENT_TOPIC_REVOKED
+        ):
+            await self._handle_topic_revoked(topic)
+            return
         targets = await self._connections.subscribers(topic)
         if not targets:
             return
         frames = encode_per_name(envelope, topic, targets)
+        await self._enqueue_to_targets(
+            topic,
+            [(item, frames[item.outgoing_topic(topic)]) for item in targets],
+        )
+
+    async def _handle_topic_revoked(self, topic: str) -> None:
+        """收到主题注销广播后解绑本副本连接并入队 unsubscribed 通知。
+
+        Args: topic。
+        """
+        unbound = await self._connections.unbind_topic(topic)
+        if not unbound:
+            return
+        frame_cache: dict[str, str] = {}
+        pairs: list[tuple[Connection, str]] = []
+        for connection, outgoing in unbound:
+            frame = frame_cache.get(outgoing)
+            if frame is None:
+                frame = json.dumps(
+                    {
+                        "type": CONTROL_TYPE,
+                        "event": "unsubscribed",
+                        "topic": outgoing,
+                        "reason": REASON_TOPIC_REVOKED,
+                    },
+                    separators=(",", ":"),
+                )
+                frame_cache[outgoing] = frame
+            pairs.append((connection, frame))
+        await self._enqueue_to_targets(topic, pairs)
+
+    async def _enqueue_to_targets(
+        self, topic: str, pairs: Sequence[tuple[Connection, str]]
+    ) -> None:
         overflowed: list[Connection] = []
-        for connection in targets:
+        for connection, frame in pairs:
             writer = self._ensure_writer(connection)
             if writer is None:
                 continue
-            frame = frames[connection.outgoing_topic(topic)]
             try:
                 writer.queue.put_nowait(frame)
             except asyncio.QueueFull:
@@ -209,7 +252,7 @@ class FanoutListener:
             "fanout_partially_delivered",
             "部分连接发送队列已满，已跳过并淘汰它们",
             topic=topic,
-            targets=len(targets),
+            targets=len(pairs),
             failed=len(overflowed),
         )
         await asyncio.gather(

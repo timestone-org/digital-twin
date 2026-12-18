@@ -4,6 +4,8 @@
 假件把「查的时候还没有、写的时候已经有了」钉成确定的时序。
 """
 
+import uuid
+from datetime import timedelta
 from types import TracebackType
 from typing import Any, Self, cast
 
@@ -11,11 +13,16 @@ import pytest
 from realtime_hub.apps.channel.crud import TopicCrud
 from realtime_hub.apps.channel.errors import TopicAlreadyDeclared
 from realtime_hub.apps.channel.models import TopicDeclaration
-from realtime_hub.apps.channel.services import TopicRegistry
+from realtime_hub.apps.channel.services import (
+    Connection,
+    ConnectionRegistry,
+    TopicRegistry,
+)
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.exc import IntegrityError
 
 from lib.db import Database
+from lib.utils.timeutils import utcnow
 
 TOPIC = "opcua:1"
 CODE = "opcua:view"
@@ -190,3 +197,89 @@ async def test_no_topics_means_no_query() -> None:
     )
 
     assert (codes, session.statements) == ({}, [])
+
+
+async def test_delete_by_topic_uses_atomic_delete_returning() -> None:
+    """注销主题必须使用单条 DELETE ... RETURNING，避免并发误报 True。"""
+    hit = _RecordingSession(inserted="deleted-id")
+    assert await TopicCrud().delete_by_topic(cast("Any", hit), TOPIC) is True
+    compiled = str(hit.statements[0].compile(dialect=postgresql.dialect()))
+    assert len(hit.statements) == 1
+    assert "DELETE FROM" in compiled
+    assert "RETURNING" in compiled
+
+    miss = _RecordingSession(inserted=None)
+    assert await TopicCrud().delete_by_topic(cast("Any", miss), TOPIC) is False
+
+
+class _DeleteTopics:
+    def __init__(self, *, is_removed: bool) -> None:
+        self._is_removed = is_removed
+
+    async def delete_by_topic(self, _session: object, _topic: str) -> bool:
+        return self._is_removed
+
+
+class _RecordingPubSub:
+    def __init__(self) -> None:
+        self.published: list[tuple[str, dict[str, Any]]] = []
+
+    async def publish(self, channel: str, envelope: dict[str, Any]) -> int:
+        self.published.append((channel, envelope))
+        return 1
+
+
+async def test_revoke_unbinds_local_subscribers_and_broadcasts_control() -> (
+    None
+):
+    """注销主题后必须立即解绑本地连接并向全集群扇出退订控制消息。"""
+    connections = ConnectionRegistry()
+    sent: list[dict[str, object]] = []
+
+    async def send(msg: dict[str, object]) -> None:
+        sent.append(msg)
+
+    async def send_frame(_frame: str) -> None:
+        return None
+
+    conn = Connection(
+        id=uuid.uuid4(),
+        user_id=uuid.uuid4(),
+        codes=frozenset({CODE}),
+        expires_at=utcnow() + timedelta(minutes=15),
+        send=send,
+        send_frame=send_frame,
+    )
+    await connections.add(conn)
+    await connections.bind(conn.id, TOPIC)
+
+    pubsub = _RecordingPubSub()
+    registry = TopicRegistry(
+        database=cast("Database", _RacedDatabase()),
+        catalog=cast("Any", _Catalog()),
+        topics=cast("TopicCrud", _DeleteTopics(is_removed=True)),
+        connections=connections,
+        pubsub=cast("Any", pubsub),
+        fanout_channel="realtime.fanout",
+    )
+
+    removed = await registry.revoke(topic=TOPIC)
+
+    assert removed is True
+    assert await connections.subscribers(TOPIC) == ()
+    assert sent == [
+        {
+            "type": "system",
+            "event": "unsubscribed",
+            "topic": TOPIC,
+            "reason": "topic_revoked",
+        }
+    ]
+    assert len(pubsub.published) == 1
+    channel, envelope = pubsub.published[0]
+    assert channel == "realtime.fanout"
+    assert envelope["type"] == "system"
+    assert envelope["event"] == "topic_revoked"
+    assert envelope["topic"] == TOPIC
+    assert isinstance(envelope["traceparent"], str)
+    assert envelope["traceparent"]

@@ -85,8 +85,15 @@ def build_container(settings: Settings) -> Container:
         service_key=settings.edge_service_key.get_secret_value(),
         timeout_s=settings.auth_timeout_s,
     )
-    registry = TopicRegistry(database=database, catalog=catalog, topics=topics)
     pubsub = PubSub(url=settings.url(), timeout_s=settings.redis_timeout_s)
+    registry = TopicRegistry(
+        database=database,
+        catalog=catalog,
+        topics=topics,
+        connections=connections,
+        pubsub=pubsub,
+        fanout_channel=settings.fanout_channel,
+    )
     parts = _Parts(
         database=database,
         topics=topics,
