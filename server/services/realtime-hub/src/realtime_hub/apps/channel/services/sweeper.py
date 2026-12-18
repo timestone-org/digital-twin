@@ -137,23 +137,22 @@ class PublicConnectionSweeper:
         return closed
 
     async def _close(self, connection: Connection, code: int) -> int:
-        """限时关掉一条连接，返回 1 表示确实动了手。
+        """先摘索引再限时关连接，返回 1 表示确实送出关闭帧。
 
-        ⚠ 关不掉只记日志：对端可能已经走了，而摘除由收发循环的 finally 负责。
-        ⚠ 超时则先摘索引：关闭帧发不出去，也不能让它继续收到已撤回的数据。
+        ⚠ 先摘后关：防止关闭帧发出后扇出与收发循环仍命中旧连接并发 send_json。
+        ⚠ 关闭结束后再唤醒期限驱动，确保 4003/4001 先送出再收尾整个收发循环。
 
         Args: connection, code。
         """
         if connection.close is None:
             return 0
+        removed = await self._connections.remove(connection.id)
+        if not removed:
+            return 0
         try:
             async with asyncio.timeout(CLOSE_TIMEOUT_S):
                 await connection.close(code)
         except TimeoutError:
-            await self._connections.remove(connection.id)
-            # ⚠ 叫醒期限驱动：它见连接已摘就收尾整个收发循环。只摘不叫醒，
-            # 它要睡到票据到期，这期间对端恢复了也只会对着一块停住的屏
-            connection.credential_changed.set()
             _logger.warning(
                 "public_connection_close_timed_out",
                 "关闭匿名连接超时，已摘除",
@@ -166,4 +165,6 @@ class PublicConnectionSweeper:
                 error_type=type(error).__name__,
             )
             return 0
+        finally:
+            connection.credential_changed.set()
         return 1

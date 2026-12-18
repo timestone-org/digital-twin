@@ -67,8 +67,17 @@ CLOSE_PUBLIC_GRANT_REVOKED = 4003
 CLOSE_ANONYMOUS_QUOTA = 4029
 
 # 到期前多久要求客户端换票。⚠ 不能等到 exp 那一刻才要：换票本身要一个往返，
-# 卡点要就等于每次都断一下
+# 卡点要就等于每次都断一下；短 TTL 凭据按总时长一半封顶，避免建连即循环换票
 REAUTH_LEAD_S = 60
+
+
+def reauth_lead_for(lifetime_s: float) -> float:
+    """按凭据总有效期计算换票提前量，严格小于总时长。
+
+    Args: lifetime_s。
+    """
+    return min(float(REAUTH_LEAD_S), max(0.0, lifetime_s) / 2.0)
+
 
 # 匿名连接对外说得出口的主题名前缀。⚠ 它由票据派生，真主题一个字都不出门
 PUBLIC_ALIAS_PREFIX = "public:"
@@ -118,6 +127,7 @@ class Handshake:
     codes: frozenset[str]
     expires_at: datetime
     grant: GrantedTopic | None = None
+    reauth_lead_s: float = float(REAUTH_LEAD_S)
 
 
 class SessionService:
@@ -137,6 +147,24 @@ class SessionService:
         self._quota = deps.public.quota
         self._public_ttl_s = deps.public.ttl_s
 
+    def _decode_access_claims(
+        self, token: str
+    ) -> tuple[uuid.UUID, datetime, float]:
+        """校验访问令牌并提取主体、到期时刻与换票提前量。
+
+        Args: token。
+        """
+        try:
+            claims = self._codec.decode(token, expected_type=ACCESS_TYPE)
+        except TokenError as error:
+            raise AuthenticationRejected(str(error)) from error
+        lifetime_s = (claims.expires_at - claims.issued_at).total_seconds()
+        return (
+            _as_uuid(claims.subject),
+            claims.expires_at,
+            reauth_lead_for(lifetime_s),
+        )
+
     async def authenticate(self, token: str) -> Handshake:
         """验一枚访问令牌，解出身份，再向 auth-server 取该用户此刻的权限码。
 
@@ -154,17 +182,16 @@ class SessionService:
 
         Args: token。
         """
-        try:
-            claims = self._codec.decode(token, expected_type=ACCESS_TYPE)
-        except TokenError as error:
-            raise AuthenticationRejected(str(error)) from error
-        user_id = _as_uuid(claims.subject)
+        user_id, expires_at, lead_s = self._decode_access_claims(token)
         try:
             codes = await self._codes.codes_of(user_id)
         except AccountUnusable as error:
             raise AccountRejected(str(error)) from error
         return Handshake(
-            user_id=user_id, codes=codes, expires_at=claims.expires_at
+            user_id=user_id,
+            codes=codes,
+            expires_at=expires_at,
+            reauth_lead_s=lead_s,
         )
 
     async def authenticate_public(self, ticket: str) -> Handshake:
@@ -192,6 +219,7 @@ class SessionService:
                 alias=public_alias(ticket),
                 topic=topic,
             ),
+            reauth_lead_s=reauth_lead_for(self._public_ttl_s),
         )
 
     async def has_room(self, handshake: Handshake) -> bool:
@@ -223,6 +251,7 @@ class SessionService:
             send=send,
             send_frame=send_frame,
             grant=handshake.grant,
+            reauth_lead_s=handshake.reauth_lead_s,
         )
         is_added = await self._connections.add(connection, quota=self._quota)
         if not is_added:
@@ -364,22 +393,25 @@ class SessionService:
         if connection.grant is not None:
             await self._reauth_public(connection, token)
             return
+        # ⚠ 先核对主体再查 auth-server：他人停用令牌不得清空当前连接订阅
+        user_id, expires_at, lead_s = self._decode_access_claims(token)
+        if user_id != connection.user_id:
+            raise AuthenticationRejected("reauth 的令牌不属于本连接的用户")
         try:
-            handshake = await self.authenticate(token)
-        except AccountRejected:
+            codes = await self._codes.codes_of(user_id)
+        except AccountUnusable as error:
             # ⚠ 账号已停用：清空这条连接手上的码并退掉全部订阅，不能让它靠
             # 老码一直收到令牌到期为止
             connection.codes = frozenset()
             await self.revoke_unauthorized(connection)
-            raise
-        if handshake.user_id != connection.user_id:
-            # ⚠ 不许换成别人的票：那等于在一条已建立的连接上换了主体，
-            # 而订阅关系还挂在原来那个人身上
-            raise AuthenticationRejected("reauth 的令牌不属于本连接的用户")
-        connection.codes = handshake.codes
-        connection.expires_at = handshake.expires_at
+            raise AccountRejected(str(error)) from error
+        # ⚠ 先收窄权限并完成越权退订，成功后再延长到期时刻与唤醒期限驱动
+        connection.codes = connection.codes & codes
+        await self.revoke_unauthorized(connection, codes=codes)
+        connection.codes = codes
+        connection.expires_at = expires_at
+        connection.reauth_lead_s = lead_s
         connection.credential_changed.set()
-        await self.revoke_unauthorized(connection)
 
     async def _reauth_public(self, connection: Connection, ticket: str) -> None:
         """匿名连接续期：重新验票，票还在就把到期往后推。
@@ -394,21 +426,28 @@ class SessionService:
             raise AuthenticationRejected("reauth 的票据不属于本连接")
         handshake = await self.authenticate_public(ticket)
         connection.expires_at = handshake.expires_at
+        connection.reauth_lead_s = handshake.reauth_lead_s
         connection.credential_changed.set()
 
-    async def revoke_unauthorized(self, connection: Connection) -> int:
+    async def revoke_unauthorized(
+        self,
+        connection: Connection,
+        *,
+        codes: frozenset[str] | None = None,
+    ) -> int:
         """按当前权限重判该连接的全部订阅，退掉不再满足的，返回退了几个。
 
         ⚠ 匿名连接不走这里：它一个权限码都没有，按码重判会把它自己那条唯一
         的订阅退掉。它的复核由授权复核任务负责（`services/sweeper.py`）。
 
-        Args: connection。
+        Args: connection, codes（可选，不传则取连接当前权限码）。
         """
         if connection.grant is not None:
             return 0
         revoked = 0
+        effective_codes = connection.codes if codes is None else codes
         denied = await self._registry.denied_topics(
-            topics=frozenset(connection.topics), codes=connection.codes
+            topics=frozenset(connection.topics), codes=effective_codes
         )
         for topic in sorted(denied):
             await self._connections.unbind(connection.id, topic)
@@ -476,7 +515,9 @@ def needs_reauth(connection: Connection, *, now: datetime) -> bool:
 
     Args: connection, now。
     """
-    return now >= connection.expires_at - timedelta(seconds=REAUTH_LEAD_S)
+    return now >= connection.expires_at - timedelta(
+        seconds=connection.reauth_lead_s
+    )
 
 
 def is_expired(connection: Connection, *, now: datetime) -> bool:

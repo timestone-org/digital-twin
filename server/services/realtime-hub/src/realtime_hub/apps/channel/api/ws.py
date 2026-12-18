@@ -38,7 +38,6 @@ from realtime_hub.apps.channel.services.session import (
     CLOSE_ANONYMOUS_QUOTA,
     CLOSE_PUBLIC_GRANT_REVOKED,
     CLOSE_TOKEN_EXPIRED,
-    REAUTH_LEAD_S,
     TYPE_ERROR,
     TYPE_SYSTEM,
     is_expired,
@@ -95,13 +94,34 @@ async def _serve(
     Args: websocket, container, handshake。
     """
 
+    close_lock = asyncio.Lock()
+    is_closed = False
+
+    async def _send_or_disconnect(call: Callable[[], Awaitable[None]]) -> None:
+        if is_closed:
+            raise WebSocketDisconnect(code=1000)
+        try:
+            await call()
+        except RuntimeError:
+            if is_closed:
+                raise WebSocketDisconnect(code=1000) from None
+            raise
+
     async def send(message: dict[str, object]) -> None:
-        await websocket.send_json(message)
+        await _send_or_disconnect(lambda: websocket.send_json(message))
 
     async def send_frame(frame: str) -> None:
         # ⚠ 数据帧已经在扇出那一层编码过了，这里只负责发出去：再走一次
         # `send_json` 就等于把同一段 JSON 序列化两遍
-        await websocket.send_text(frame)
+        await _send_or_disconnect(lambda: websocket.send_text(frame))
+
+    async def close_once(code: int) -> None:
+        nonlocal is_closed
+        async with close_lock:
+            if is_closed:
+                return
+            is_closed = True
+            await websocket.close(code=code)
 
     session = container.session
     try:
@@ -112,12 +132,12 @@ async def _serve(
         # ⚠ 名额在 accept 之前已经问过一次，走到这里的是两条并发握手抢同一个
         # 名额那个窄窗口——驱动不出来，但漏了它就是一次未捕获异常。关闭码仍用
         # 可重试的那一档
-        await websocket.close(code=CLOSE_ANONYMOUS_QUOTA)
+        await close_once(CLOSE_ANONYMOUS_QUOTA)
         return
     except WebSocketDisconnect:
         return
-    # 复核任务要能主动断掉授权已被撤回的匿名连接，而它手上只有连接对象
-    connection.close = lambda code: websocket.close(code=code)
+    # 复核任务与期限驱动共用幂等关闭口，避免并发二次关闭或关闭后再 send_json
+    connection.close = close_once
     try:
         await _pump(websocket, container, connection_id=connection.id)
     except WebSocketDisconnect:
@@ -269,7 +289,10 @@ async def _drive_credential_deadline(
         now = clock()
         if is_expired(connection, now=now):
             # ⚠ 4001：票过期了，客户端该换票重连，而不是当成网络故障重试
-            await websocket.close(code=CLOSE_TOKEN_EXPIRED)
+            if connection.close is not None:
+                await connection.close(CLOSE_TOKEN_EXPIRED)
+            else:
+                await websocket.close(code=CLOSE_TOKEN_EXPIRED)
             return
         if needs_reauth(connection, now=now) and warned_expiry != expires_at:
             await connection.send(
@@ -279,7 +302,7 @@ async def _drive_credential_deadline(
         wake_at = (
             expires_at
             if warned_expiry == expires_at
-            else expires_at - timedelta(seconds=REAUTH_LEAD_S)
+            else expires_at - timedelta(seconds=connection.reauth_lead_s)
         )
         timeout_s = max(0.0, (wake_at - now).total_seconds())
         await deadline_waiter(connection.credential_changed, timeout_s)

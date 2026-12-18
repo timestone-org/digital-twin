@@ -69,6 +69,8 @@ class Connection:
     send_frame: SendFrameFn
     # 匿名连接的授权；登录态连接为 None
     grant: GrantedTopic | None = None
+    # 到期前多久提醒换票，按凭据总时长动态封顶，避免短 TTL 触发零延迟风暴
+    reauth_lead_s: float = 60.0
     topics: set[str] = field(default_factory=set[str])
     # 真主题 → 这条连接对外看到的名字。只有匿名连接有条目
     aliases: dict[str, str] = field(default_factory=dict[str, str])

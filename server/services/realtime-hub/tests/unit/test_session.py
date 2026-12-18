@@ -477,6 +477,92 @@ async def test_reauth_for_a_deactivated_account_drops_all_topics() -> None:
     ) == (TYPE_ERROR, frozenset(), ())
 
 
+async def test_reauth_does_not_extend_expiry_when_revoke_fails() -> None:
+    """退订越权主题失败时，不得提前延长连接有效期或通知期限更新。"""
+    registry = FakeRegistry()
+    service, connections = _service(registry=registry)
+    connection, sent = await _open(service)
+    await service.dispatch(
+        connection, {"action": "subscribe", "topic": "opcua:1"}
+    )
+    original_expiry = connection.expires_at
+    connection.credential_changed.clear()
+
+    async def broken_denied(**_kwargs: object) -> frozenset[str]:
+        raise OperationalError("SELECT", {}, ConnectionError("pg gone"))
+
+    registry.denied_topics = broken_denied  # type: ignore[method-assign]  # 测试注入
+    newer, _claims = _codec().issue(
+        subject=USER,
+        token_type="access",
+        ttl_s=960,
+    )
+    _GRANTED[USER] = frozenset({"other:x"})
+
+    await service.dispatch(
+        connection, {"action": "reauth", "token": newer, "req_id": "ra1"}
+    )
+
+    assert sent[-1]["type"] == TYPE_ERROR
+    assert sent[-1]["code"] == DependencyUnavailable.code
+    assert connection.expires_at == original_expiry
+    assert not connection.credential_changed.is_set()
+    assert await connections.subscribers("opcua:1") == (connection,)
+
+
+async def test_reauth_foreign_deactivated_token_keeps_current_session() -> None:
+    """传入其他已停用用户的合法令牌时，必须直接拒绝且不清空当前连接订阅。"""
+
+    class SelectiveUserCodes(FakeUserCodes):
+        async def codes_of(self, user_id: uuid.UUID) -> frozenset[str]:
+            if str(user_id) != USER:
+                raise AccountUnusable("他人账号已停用")
+            return await super().codes_of(user_id)
+
+    service, connections = _service(codes=SelectiveUserCodes())
+    connection, sent = await _open(service)
+    await service.dispatch(
+        connection, {"action": "subscribe", "topic": "opcua:1"}
+    )
+    foreign_token, _claims = _codec().issue(
+        subject=str(uuid.uuid4()), token_type="access", ttl_s=900
+    )
+
+    await service.dispatch(
+        connection,
+        {"action": "reauth", "token": foreign_token, "req_id": "rb1"},
+    )
+
+    assert sent[-1]["type"] == TYPE_ERROR
+    assert sent[-1]["code"] == AuthenticationRejected.code
+    assert connection.codes == frozenset({"opcua:view"})
+    assert await connections.subscribers("opcua:1") == (connection,)
+    assert not any(item.get("event") == "unsubscribed" for item in sent)
+
+
+async def test_short_ttl_access_token_scales_reauth_lead_below_ttl() -> None:
+    """短 TTL 令牌（<= 60s）的换票提前量必须小于有效期，避免建连即触发风暴。"""
+    service, _connections = _service()
+    issued_at = utcnow().replace(microsecond=0)
+    raw, _claims = _codec().issue(
+        subject=USER, token_type="access", ttl_s=60, now=issued_at
+    )
+    _GRANTED[USER] = frozenset({"opcua:view"})
+
+    handshake = await service.authenticate(raw)
+
+    async def discard(_message: dict[str, object]) -> None:
+        return None
+
+    connection = await service.open(
+        handshake, send=discard, send_frame=_discard_frame
+    )
+
+    assert handshake.reauth_lead_s == 30.0
+    assert not needs_reauth(connection, now=issued_at)
+    assert needs_reauth(connection, now=issued_at + timedelta(seconds=30))
+
+
 def test_expiry_and_reauth_windows() -> None:
     _service_unused, _connections = _service()
     now = utcnow()

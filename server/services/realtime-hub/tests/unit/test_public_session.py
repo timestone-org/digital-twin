@@ -24,7 +24,11 @@ from realtime_hub.apps.channel.services import (
     public_alias,
     ticket_fingerprint,
 )
-from realtime_hub.apps.channel.services.session import TYPE_ACK, TYPE_ERROR
+from realtime_hub.apps.channel.services.session import (
+    TYPE_ACK,
+    TYPE_ERROR,
+    needs_reauth,
+)
 
 from lib.auth import JwtCodec
 from lib.utils.timeutils import utcnow
@@ -93,6 +97,7 @@ def _service(
     *,
     granted: dict[str, str] | None = None,
     quota: AnonymousQuota | None = None,
+    ttl_s: int = 3600,
 ) -> tuple[SessionService, ConnectionRegistry, FakeJournal, FakeGrants]:
     connections = ConnectionRegistry()
     journal = FakeJournal()
@@ -111,7 +116,7 @@ def _service(
             public=PublicAccess(
                 grants=grants,  # type: ignore[arg-type]  # 同上
                 quota=quota or AnonymousQuota(max_total=100, max_per_ticket=10),
-                ttl_s=3600,
+                ttl_s=ttl_s,
             ),
         )
     )
@@ -163,6 +168,15 @@ async def test_an_anonymous_connection_expires_on_its_own() -> None:
     service, _connections, _journal, _grants = _service()
     handshake = await service.authenticate_public(TICKET)
     assert handshake.expires_at > utcnow()
+
+
+async def test_public_ttl_at_60s_floor_does_not_immediately_need_reauth() -> (
+    None
+):
+    service, _connections, _journal, _grants = _service(ttl_s=60)
+    connection, _sent = await _open(service)
+    assert connection.reauth_lead_s == 30.0
+    assert not needs_reauth(connection, now=utcnow())
 
 
 async def test_subscribing_the_alias_binds_the_real_topic() -> None:
