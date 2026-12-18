@@ -138,3 +138,49 @@ async def test_reauth_reschedules_close_past_the_old_expiry() -> None:
     assert session.reauth_count == 1
     assert len(sent) == 2
     assert socket.closed == [(CLOSE_TOKEN_EXPIRED, NEW_EXPIRY)]
+
+
+async def test_short_ttl_60s_waits_half_ttl_before_prompting_reauth() -> None:
+    """60 秒短有效期连接的首次换票提醒必须等待 30 秒，而不是建连即死循环。"""
+    clock = FrozenClock(NOW)
+    prompt_times: list[datetime] = []
+
+    async def send(message: dict[str, object]) -> None:
+        if message.get("event") == "reauth_required":
+            prompt_times.append(clock())
+
+    async def send_frame(_frame: str) -> None:
+        return None
+
+    expiry = NOW + timedelta(seconds=60)
+    connection = Connection(
+        id=uuid.uuid4(),
+        user_id=None,
+        codes=frozenset(),
+        expires_at=expiry,
+        reauth_lead_s=30.0,
+        send=send,
+        send_frame=send_frame,
+    )
+    connections = ConnectionRegistry()
+    await connections.add(connection)
+    container = cast(
+        "Container",
+        type(
+            "FakeContainer",
+            (),
+            {"connections": connections, "session": RefreshingSession(None)},
+        )(),
+    )
+    socket = RecordingSocket(clock, asyncio.Event(), None)
+
+    await _pump(
+        cast("WebSocket", socket),
+        container,
+        connection_id=connection.id,
+        clock=clock,
+        deadline_waiter=AdvancingDeadlineWaiter(clock),
+    )
+
+    assert prompt_times == [NOW + timedelta(seconds=30)]
+    assert socket.closed == [(CLOSE_TOKEN_EXPIRED, expiry)]

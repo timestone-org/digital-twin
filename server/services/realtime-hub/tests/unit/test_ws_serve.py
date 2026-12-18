@@ -124,3 +124,108 @@ def test_frame_with_no_text_has_no_decoded_command() -> None:
     assert _decode(None) is None
     assert _decode('{"type":"ping"}') == {"type": "ping"}
     assert _decode("[]") is None
+
+
+class ClosingRaceSocket:
+    """模拟 Starlette WebSocket：close 后再 send_json 立即抛 RuntimeError。"""
+
+    def __init__(self) -> None:
+        self.closed_codes: list[int] = []
+        self.is_closed = False
+        self._release_frame = asyncio.Event()
+        self._delivered = False
+
+    def trigger_bad_frame(self) -> None:
+        self._release_frame.set()
+
+    async def receive(self) -> dict[str, object]:
+        if not self._delivered:
+            await self._release_frame.wait()
+            self._delivered = True
+            return {"type": "websocket.receive", "text": "not-json"}
+        await asyncio.Event().wait()
+        raise AssertionError("到不了这里")  # pragma: no cover - 上一行不返回
+
+    async def send_json(self, _payload: dict[str, object]) -> None:
+        if self.is_closed:
+            raise RuntimeError(
+                'Cannot call "send" once a close message has been sent.'
+            )
+
+    async def send_text(self, _frame: str) -> None:
+        if self.is_closed:
+            raise RuntimeError(
+                'Cannot call "send" once a close message has been sent.'
+            )
+
+    async def close(self, code: int = 1000) -> None:
+        if self.is_closed:
+            raise RuntimeError(
+                'Cannot call "send" once a close message has been sent.'
+            )
+        self.is_closed = True
+        self.closed_codes.append(code)
+
+
+async def test_send_after_sweeper_close_ends_quietly() -> None:
+    """复核并发关闭后，在途帧触发的发送与二次关闭不得泄漏 RuntimeError。"""
+    session = SlowSession()
+    socket = ClosingRaceSocket()
+    container = cast(
+        "Container",
+        type(
+            "C",
+            (),
+            {"session": session, "connections": session.connections},
+        )(),
+    )
+    task = asyncio.create_task(
+        _serve(cast("WebSocket", socket), container, _handshake())
+    )
+    await asyncio.sleep(0)
+    (connection,) = await session.connections.all_connections()
+    assert connection.close is not None
+    # 打开状态下正常发帧，再模拟复核关闭与二次幂等关闭
+    await connection.send_frame('{"type":"data"}')
+    await connection.close(4003)
+    await connection.close(4001)
+    socket.trigger_bad_frame()
+    await asyncio.wait_for(task, 1.0)
+    assert socket.closed_codes == [4003]
+    assert session.closed == [connection.id]
+
+
+async def test_in_flight_send_racing_with_close_maps_runtime_error() -> None:
+    """发帧已进入 websocket.send_json 后被并发 close 打断时应转为断开。"""
+    entered = asyncio.Event()
+    proceed = asyncio.Event()
+
+    class RacingSocket(ClosingRaceSocket):
+        async def send_json(self, payload: dict[str, object]) -> None:
+            entered.set()
+            await proceed.wait()
+            await super().send_json(payload)
+
+    session = SlowSession()
+    socket = RacingSocket()
+    container = cast(
+        "Container",
+        type(
+            "C",
+            (),
+            {"session": session, "connections": session.connections},
+        )(),
+    )
+    task = asyncio.create_task(
+        _serve(cast("WebSocket", socket), container, _handshake())
+    )
+    await asyncio.sleep(0)
+    (connection,) = await session.connections.all_connections()
+    assert connection.close is not None
+    socket.trigger_bad_frame()
+    await asyncio.wait_for(entered.wait(), 1.0)
+    await connection.close(4003)
+    proceed.set()
+    await asyncio.wait_for(task, 1.0)
+    assert socket.closed_codes == [4003]
+    assert session.closed == [connection.id]

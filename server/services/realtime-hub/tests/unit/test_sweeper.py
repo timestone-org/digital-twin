@@ -377,3 +377,24 @@ async def test_a_stuck_close_still_ends_that_connections_loop(
     async with asyncio.timeout(1):
         await loop
     assert (loop.done(), await connections.get(stuck.id)) == (True, None)
+
+
+async def test_sweeper_removes_connection_before_calling_close() -> None:
+    """复核关连接前必须先摘除索引，防止扇出与收发循环撞上已关闭的 socket。"""
+    connections = ConnectionRegistry()
+    connection, closed = _anonymous()
+    seen_in_registry_during_close: list[bool] = []
+
+    async def recording_close(code: int) -> None:
+        seen_in_registry_during_close.append(
+            await connections.get(connection.id) is not None
+        )
+        closed.append(code)
+
+    connection.close = recording_close
+    await connections.add(connection)
+
+    assert await _sweeper(connections, {}).sweep_once() == 1
+    assert closed == [CLOSE_PUBLIC_GRANT_REVOKED]
+    assert seen_in_registry_during_close == [False]
+    assert connection.credential_changed.is_set()
