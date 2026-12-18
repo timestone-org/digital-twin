@@ -309,3 +309,59 @@ async def test_read_only_collect_permission_can_use_search(
     assert response.status_code == 200
     assert response.json()["data"]["items"] == []
     assert response.json()["data"]["mode"] == "keyword"
+
+
+async def test_multi_token_keyword_search_matches_compact_chinese_names(
+    app_context: AppContext,
+) -> None:
+    source = await create_source(app_context.client)
+    await create_points(
+        app_context.client,
+        source["id"],
+        point_item("KY_AI_LQXHSX_FT", name="空压系统循环水箱液位"),
+        point_item("KY_AS_LQXHSX_LT_Hset", name="空压循环水箱高液位设定"),
+        point_item("KY_AS_LQT_CS_TT_Hset", name="空压冷却塔出水温度高报警设定"),
+        point_item("PT00805_K8", name="空调系统_K08_3#机房冷冻供水压力"),
+    )
+    found = await PointSearch(app_context.sessions, None).search(
+        "空压系统 循环水箱 液位", uuid.UUID(source["id"]), 6
+    )
+    assert [one.code for one in found.items[:2]] == [
+        "KY_AI_LQXHSX_FT",
+        "KY_AS_LQXHSX_LT_Hset",
+    ]
+    limit_found = await PointSearch(app_context.sessions, None).search(
+        "冷却塔 出水温度 高报警 设定", uuid.UUID(source["id"]), 6
+    )
+    assert [one.code for one in limit_found.items] == ["KY_AS_LQT_CS_TT_Hset"]
+
+
+async def test_full_lexical_match_ranks_above_unrelated_indexed_semantic_hit(
+    app_context: AppContext,
+) -> None:
+    source = await create_source(app_context.client)
+    await create_points(
+        app_context.client,
+        source["id"],
+        point_item("KY_AI_LQXHSX_FT", name="空压系统循环水箱液位"),
+        point_item("KY_PA_CQG1_PT", name="1#空压机产气储气罐压力"),
+        point_item("KY_DA_CQG1_PT_Alm", name="1#储气罐压力变送器故障"),
+        point_item("PT00805_K8", name="空调系统_K08_3#机房冷冻供水压力"),
+    )
+    items = await point_semantic.pending(app_context.session, "model-a")
+    for item in items:
+        if "PT00805_K8" in item.content or "KY_DA_CQG1_PT_Alm" in item.content:
+            await point_semantic.save(
+                app_context.session, item, "model-a", [1.0, 0.0]
+            )
+    found, pending = await point_semantic.search(
+        app_context.session,
+        query(source["id"], "空压系统 循环水箱 液位"),
+    )
+    assert pending == 2
+    assert found[0]["code"] == "KY_AI_LQXHSX_FT"
+    tank_found, _ = await point_semantic.search(
+        app_context.session,
+        query(source["id"], "空压机 储气罐 压力"),
+    )
+    assert tank_found[0]["code"] == "KY_PA_CQG1_PT"

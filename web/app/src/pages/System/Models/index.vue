@@ -1,8 +1,12 @@
 <script setup lang="ts">
 /** @fileoverview 模型供应商、用途分配和消费方的生效状态（ADR-0041）。 */
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
-import type { DtSegmentedOption, LlmProvider } from '@dt/contracts'
+import type {
+  DtSegmentedOption,
+  LlmProvider,
+  PointEmbeddingRebuildMode,
+} from '@dt/contracts'
 import { PERMISSION_CODES } from '@dt/contracts'
 import {
   DtButton,
@@ -164,11 +168,21 @@ async function assign(
     guided.value && purpose === EMBEDDING_PURPOSE ? returnTo.value : null
   try {
     await catalog.assign(purpose, providerId, modelName)
-    toast.success('用途已更新，两侧十秒内生效')
     if (target && guided.value && target.query.baseId === returnBase.value) {
+      toast.success('用途已更新，两侧十秒内生效')
       await router.push(target)
     } else {
       await catalog.reloadEffective()
+      if (
+        (purpose === 'platform.embedding' || purpose === EMBEDDING_PURPOSE) &&
+        catalog.pointEmbedding.value?.is_rebuild_required
+      ) {
+        toast.success(
+          '用途已更新，请点击「重新生成向量」使新的智能搜索嵌入模型生效',
+        )
+      } else {
+        toast.success('用途已更新，两侧十秒内生效')
+      }
     }
   } catch (caught) {
     toast.error(describeError(caught))
@@ -187,11 +201,39 @@ async function clear(purpose: string): Promise<void> {
   }
 }
 
+async function rebuildPoints(mode: PointEmbeddingRebuildMode): Promise<void> {
+  if (mode === 'full') {
+    const current = catalog.pointEmbedding.value
+    const total = current?.total_points ?? 0
+    const modelLabel = current?.configured?.model_name ?? '当前配置的嵌入模型'
+    const ok = await confirm.ask({
+      title: '重新生成点位向量',
+      message: `将使用「${modelLabel}」重新生成全部 ${total} 个采集点位的语义向量。生成期间智能检索将自动退回关键词匹配，完成后自动恢复语义检索。`,
+      confirmText: '开始生成',
+    })
+    if (!ok) return
+  }
+  try {
+    await catalog.rebuildPoints(mode)
+    toast.success(
+      mode === 'retry_failed'
+        ? '已触发失败点位向量重试'
+        : '已启动点位向量重新生成',
+    )
+  } catch (caught) {
+    toast.error(describeError(caught))
+  }
+}
+
 onMounted(() => void catalog.reload())
+onUnmounted(() => catalog.dispose())
 </script>
 
 <template>
-  <AppShell title="模型管理" subtitle="配置 AI 助手与知识库使用的模型">
+  <AppShell
+    title="模型管理"
+    subtitle="配置 AI 助手、知识库与智能搜索使用的模型"
+  >
     <template #actions>
       <PermGuard :codes="[PERMISSION_CODES.llmManage]" explain>
         <DtButton
@@ -282,9 +324,13 @@ onMounted(() => void catalog.reload())
                 :can-manage="canManage"
                 :enabled-only="guided"
                 :can-add-provider="guided && embeddingKinds.length !== 0"
+                :point-embedding="catalog.pointEmbedding.value"
+                :is-rebuilding-points="catalog.isRebuildingPoints.value"
                 @assign="assign"
                 @clear="clear"
                 @create-provider="openEmbeddingProvider"
+                @rebuild-points="rebuildPoints"
+                @refresh-points="catalog.reloadPointEmbedding()"
               />
             </DtPageState>
           </DtCard>
@@ -294,10 +340,18 @@ onMounted(() => void catalog.reload())
           v-show="section === 'effective'"
           class="min-h-0 flex-1 overflow-y-auto"
         >
-          <DtCard title="运行状态" subtitle="由 AI 助手和知识库各自返回。">
+          <DtCard
+            title="运行状态"
+            subtitle="由 AI 助手、知识库与智能搜索各自返回。"
+          >
             <EffectiveModelsCard
               :assistant="catalog.assistant.value"
               :knowledge="catalog.knowledge.value"
+              :point-embedding="catalog.pointEmbedding.value"
+              :can-manage="canManage"
+              :is-rebuilding-points="catalog.isRebuildingPoints.value"
+              @rebuild-points="rebuildPoints"
+              @refresh-points="catalog.reloadPointEmbedding()"
             />
           </DtCard>
         </div>

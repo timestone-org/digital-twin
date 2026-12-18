@@ -23,7 +23,18 @@ Owner = Annotated[Container, Depends(get_container)]
 async def read_space(owner: Owner) -> ApiResponse[Space | None]:
     """读取当前空间。Args: owner。"""
     profile = await load_profile(owner.database, owner.llm.cipher)
-    return ok(Space(signature=profile.signature) if profile else None)
+    if profile is None:
+        return ok(None)
+    return ok(
+        Space(
+            signature=profile.signature,
+            purpose=profile.purpose,
+            provider_name=profile.provider_name,
+            model_name=profile.model_name,
+            dimensions=profile.dimensions,
+            is_fallback=profile.is_fallback,
+        )
+    )
 
 
 @router.post(":embed")

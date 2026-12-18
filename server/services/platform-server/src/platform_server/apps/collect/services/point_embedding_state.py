@@ -1,0 +1,384 @@
+"""点位智能搜索嵌入模型状态与手动触发向量重建编排。"""
+
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from datetime import datetime
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from lib.errors import DependencyUnavailable
+from lib.logging import get_logger
+from lib.utils.timeutils import utcnow
+from platform_server.ai_client import AiClient
+from platform_server.apps.collect.crud import point_semantic
+from platform_server.apps.collect.errors import PointEmbeddingNotConfigured
+from platform_server.apps.collect.models import CollectPointEmbeddingState
+from platform_server.apps.collect.schemas.point_search import (
+    PointEmbeddingIndexState,
+    PointEmbeddingModelOut,
+    PointEmbeddingRebuildMode,
+    PointEmbeddingStatusOut,
+)
+from platform_server.apps.collect.services.point_embedding import (
+    PointEmbeddingProfile,
+    PointSessions,
+    load_profile,
+)
+
+_logger = get_logger("platform.collect.embedding_state")
+WAKE_CHANNEL = "platform:collect:point-index:wake"
+WakeCallback = Callable[[], Awaitable[None]]
+
+
+@dataclass(frozen=True)
+class RuntimeEmbeddingState:
+    """运行期解析后的活动空间、落盘签名与是否待重建判定。"""
+
+    active_signature: str | None
+    storage_signature: str | None
+    rebuild_epoch: int
+    is_rebuild_required: bool
+    active_model: PointEmbeddingModelOut | None
+    rebuild_requested_at: datetime | None
+
+
+def _model_from_profile(
+    profile: PointEmbeddingProfile | None,
+) -> PointEmbeddingModelOut | None:
+    if profile is None:
+        return None
+    return PointEmbeddingModelOut(
+        purpose=profile.purpose,
+        provider_name=profile.provider_name,
+        model_name=profile.model_name,
+        dimensions=profile.dimensions,
+        is_fallback=profile.is_fallback,
+    )
+
+
+def _model_from_state(
+    state: CollectPointEmbeddingState,
+    fallback: PointEmbeddingProfile | None,
+) -> PointEmbeddingModelOut | None:
+    if (
+        state.active_provider_name is not None
+        or state.active_model_name is not None
+        or state.active_dimensions is not None
+    ):
+        return PointEmbeddingModelOut(
+            purpose=state.active_purpose,
+            provider_name=state.active_provider_name,
+            model_name=state.active_model_name,
+            dimensions=state.active_dimensions,
+            is_fallback=False,
+        )
+    if fallback is not None and state.active_signature == fallback.signature:
+        return _model_from_profile(fallback)
+    return None
+
+
+def _sync_state_metadata(
+    state: CollectPointEmbeddingState, profile: PointEmbeddingProfile
+) -> None:
+    if state.active_provider_name is None:
+        state.active_provider_name = profile.provider_name
+    if state.active_model_name is None:
+        state.active_model_name = profile.model_name
+    if state.active_dimensions is None:
+        state.active_dimensions = profile.dimensions
+    if state.active_purpose is None:
+        state.active_purpose = profile.purpose
+
+
+async def resolve_runtime_state(
+    session: AsyncSession,
+    configured: PointEmbeddingProfile | None,
+    *,
+    should_bootstrap: bool = False,
+) -> RuntimeEmbeddingState:
+    """比对当前目录分配与库内活动空间，决定是否暂停自动重建。
+
+    Args: session, configured, should_bootstrap。
+    """
+    state = await point_semantic.read_state(session)
+    if state is not None and state.active_signature is not None:
+        is_matched = (
+            configured is not None
+            and state.active_signature == configured.signature
+        )
+        if should_bootstrap and is_matched and configured is not None:
+            _sync_state_metadata(state, configured)
+        stored = point_semantic.storage_signature(
+            state.active_signature, state.rebuild_epoch
+        )
+        return RuntimeEmbeddingState(
+            active_signature=state.active_signature,
+            storage_signature=stored,
+            rebuild_epoch=state.rebuild_epoch,
+            is_rebuild_required=configured is not None and not is_matched,
+            active_model=_model_from_state(state, configured),
+            rebuild_requested_at=state.rebuild_requested_at,
+        )
+    return await _bootstrap_runtime_state(
+        session, configured, should_bootstrap=should_bootstrap
+    )
+
+
+async def _bootstrap_runtime_state(
+    session: AsyncSession,
+    configured: PointEmbeddingProfile | None,
+    *,
+    should_bootstrap: bool,
+) -> RuntimeEmbeddingState:
+    dominant = await point_semantic.dominant_vector_signature(session)
+    if configured is None:
+        return RuntimeEmbeddingState(
+            active_signature=dominant,
+            storage_signature=dominant,
+            rebuild_epoch=0,
+            is_rebuild_required=False,
+            active_model=None,
+            rebuild_requested_at=None,
+        )
+    if dominant is None or dominant == configured.signature:
+        if should_bootstrap:
+            row = await point_semantic.lock_or_create_state(session)
+            if row.active_signature is None:
+                row.active_signature = configured.signature
+                _sync_state_metadata(row, configured)
+        return RuntimeEmbeddingState(
+            active_signature=configured.signature,
+            storage_signature=configured.signature,
+            rebuild_epoch=0,
+            is_rebuild_required=False,
+            active_model=_model_from_profile(configured),
+            rebuild_requested_at=None,
+        )
+    if should_bootstrap:
+        row = await point_semantic.lock_or_create_state(session)
+        if row.active_signature is None:
+            row.active_signature = dominant
+    return RuntimeEmbeddingState(
+        active_signature=dominant,
+        storage_signature=dominant,
+        rebuild_epoch=0,
+        is_rebuild_required=True,
+        active_model=None,
+        rebuild_requested_at=None,
+    )
+
+
+def _describe_status(
+    configured: PointEmbeddingProfile | None,
+    runtime: RuntimeEmbeddingState,
+    stats: point_semantic.PointIndexStats,
+    *,
+    is_unavailable: bool,
+    unavailable_note: str | None,
+) -> tuple[PointEmbeddingIndexState, str | None]:
+    if is_unavailable:
+        return "unavailable", unavailable_note
+    if configured is None:
+        return (
+            "unconfigured",
+            "尚未分配智能搜索嵌入模型，当前仅使用关键词检索",
+        )
+    if runtime.is_rebuild_required:
+        return (
+            "needs_rebuild",
+            "智能搜索嵌入模型已更改，请点击「重新生成向量」后启用新模型语义检索",
+        )
+    if stats.pending_points > 0:
+        suffix = (
+            f"（其中 {stats.failed_points} 个失败待重试）"
+            if stats.failed_points
+            else ""
+        )
+        return (
+            "rebuilding",
+            f"正在生成点位向量，还有 {stats.pending_points} 个"
+            f"点位待处理{suffix}",
+        )
+    return "ready", None
+
+
+def _build_status_out(
+    configured: PointEmbeddingProfile | None,
+    runtime: RuntimeEmbeddingState,
+    stats: point_semantic.PointIndexStats,
+    *,
+    is_unavailable: bool = False,
+    unavailable_note: str | None = None,
+) -> PointEmbeddingStatusOut:
+    status, note = _describe_status(
+        configured,
+        runtime,
+        stats,
+        is_unavailable=is_unavailable,
+        unavailable_note=unavailable_note,
+    )
+    return PointEmbeddingStatusOut(
+        status=status,
+        is_rebuild_required=runtime.is_rebuild_required,
+        total_points=stats.total_points,
+        indexed_points=stats.indexed_points,
+        pending_points=stats.pending_points,
+        failed_points=stats.failed_points,
+        active_indexed_points=stats.active_indexed_points,
+        configured=_model_from_profile(configured),
+        active=runtime.active_model,
+        rebuild_epoch=runtime.rebuild_epoch,
+        rebuild_requested_at=runtime.rebuild_requested_at,
+        last_indexed_at=stats.last_indexed_at,
+        note=note,
+    )
+
+
+async def read_status(
+    database: PointSessions, ai: AiClient | None
+) -> PointEmbeddingStatusOut:
+    """只读查询智能搜索嵌入配置与向量进度，外部调用在事务外执行。
+
+    Args: database, ai。
+    """
+    configured: PointEmbeddingProfile | None = None
+    is_unavailable = ai is None
+    unavailable_note = "当前部署未启用 AI 服务" if ai is None else None
+    if ai is not None:
+        try:
+            configured = await load_profile(ai)
+        except Exception as error:
+            _logger.warning(
+                "point_embedding_status_ai_unavailable",
+                "读取点位嵌入空间失败",
+                error_type=type(error).__name__,
+            )
+            is_unavailable = True
+            unavailable_note = "AI 服务暂不可用，请稍后重试"
+    async with database.session() as session:
+        runtime = await resolve_runtime_state(
+            session, configured, should_bootstrap=False
+        )
+        target_signature = (
+            None
+            if configured is None
+            else (
+                configured.signature
+                if runtime.is_rebuild_required
+                else runtime.storage_signature
+            )
+        )
+        stats = await point_semantic.index_stats(
+            session,
+            target_signature=target_signature,
+            active_signature=runtime.storage_signature,
+        )
+    return _build_status_out(
+        configured,
+        runtime,
+        stats,
+        is_unavailable=is_unavailable,
+        unavailable_note=unavailable_note,
+    )
+
+
+async def _apply_rebuild(
+    session: AsyncSession,
+    configured: PointEmbeddingProfile,
+    *,
+    actor: str,
+    mode: PointEmbeddingRebuildMode,
+) -> PointEmbeddingStatusOut:
+    state = await point_semantic.lock_or_create_state(session)
+    if (
+        mode == "retry_failed"
+        and state.active_signature == configured.signature
+    ):
+        target_signature = point_semantic.storage_signature(
+            configured.signature, state.rebuild_epoch
+        )
+        retried = await point_semantic.reset_failed_cooldown(
+            session, target_signature
+        )
+        _logger.info(
+            "point_embedding_retry_requested",
+            "已触发失败点位向量重试",
+            actor=actor,
+            retried=retried,
+            rebuild_epoch=state.rebuild_epoch,
+        )
+    else:
+        state.active_signature = configured.signature
+        state.active_provider_name = configured.provider_name
+        state.active_model_name = configured.model_name
+        state.active_dimensions = configured.dimensions
+        state.active_purpose = configured.purpose
+        state.rebuild_epoch = (state.rebuild_epoch or 0) + 1
+        state.rebuild_requested_at = utcnow()
+        state.rebuild_requested_by = actor
+        await session.flush()
+        target_signature = point_semantic.storage_signature(
+            configured.signature, state.rebuild_epoch
+        )
+        _logger.info(
+            "point_embedding_rebuild_requested",
+            "已触发点位向量重新生成",
+            actor=actor,
+            rebuild_epoch=state.rebuild_epoch,
+            purpose=configured.purpose,
+            model=configured.model_name,
+        )
+    stats = await point_semantic.index_stats(
+        session,
+        target_signature=target_signature,
+        active_signature=target_signature,
+    )
+    runtime = RuntimeEmbeddingState(
+        active_signature=state.active_signature,
+        storage_signature=target_signature,
+        rebuild_epoch=state.rebuild_epoch,
+        is_rebuild_required=False,
+        active_model=_model_from_state(state, configured),
+        rebuild_requested_at=state.rebuild_requested_at,
+    )
+    return _build_status_out(configured, runtime, stats)
+
+
+async def trigger_rebuild(
+    database: PointSessions,
+    ai: AiClient | None,
+    *,
+    actor: str,
+    mode: PointEmbeddingRebuildMode = "full",
+    wake: WakeCallback | None = None,
+) -> PointEmbeddingStatusOut:
+    """确认当前嵌入模型并触发点位向量全量重建或失败重试。
+
+    Args: database, ai, actor, mode, wake。
+    """
+    if ai is None:
+        raise DependencyUnavailable("当前部署未启用 AI 服务")
+    try:
+        configured = await load_profile(ai)
+    except Exception as error:
+        raise DependencyUnavailable(
+            "AI 服务暂不可用，无法读取嵌入模型配置"
+        ) from error
+    if configured is None:
+        raise PointEmbeddingNotConfigured(
+            "尚未配置智能搜索嵌入模型，请先在用途分配中选择嵌入模型"
+        )
+    async with database.session() as session:
+        output = await _apply_rebuild(
+            session, configured, actor=actor, mode=mode
+        )
+    if wake is not None:
+        try:
+            await wake()
+        except Exception as error:
+            _logger.warning(
+                "point_embedding_wake_failed",
+                "通知点位索引工作进程失败，将由周期对账自动接续",
+                error_type=type(error).__name__,
+            )
+    return output

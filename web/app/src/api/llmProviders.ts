@@ -17,6 +17,8 @@ import type {
   LlmProviderKind,
   LlmPurpose,
   Page,
+  PointEmbeddingRebuildInput,
+  PointEmbeddingStatus,
 } from '@dt/contracts'
 
 import { PLATFORM_BASE_URL } from '@/config/app'
@@ -26,6 +28,7 @@ import { newIdempotencyKey } from './idempotency'
 const PROVIDERS = '/llm-providers'
 const KINDS = '/llm-provider-kinds'
 const PURPOSES = '/llm-purposes'
+const POINT_EMBEDDINGS = '/llm-point-embeddings'
 
 function onPlatform(options: RequestOptions = {}): RequestOptions {
   return { ...options, baseUrl: PLATFORM_BASE_URL }
@@ -227,5 +230,30 @@ export async function forgetCredential(providerId: string): Promise<void> {
   await request<null>(
     `${PROVIDERS}/${providerId}/credential`,
     onPlatform({ method: 'DELETE' }),
+  )
+}
+
+/** 读取点位智能搜索的嵌入模型配置与向量生成进度。 */
+export async function readPointEmbeddingStatus(
+  signal?: AbortSignal,
+): Promise<PointEmbeddingStatus> {
+  return requestData<PointEmbeddingStatus>(
+    POINT_EMBEDDINGS,
+    onPlatform({ signal }),
+  )
+}
+
+/** 确认当前智能搜索嵌入模型并启动点位向量全量重建或重试失败项。 */
+export async function rebuildPointEmbeddings(
+  input: PointEmbeddingRebuildInput = { mode: 'full' },
+  key: string = newIdempotencyKey(),
+): Promise<PointEmbeddingStatus> {
+  return requestData<PointEmbeddingStatus>(
+    `${POINT_EMBEDDINGS}:rebuild`,
+    onPlatform({
+      method: 'POST',
+      body: input,
+      headers: { 'Idempotency-Key': key },
+    }),
   )
 }

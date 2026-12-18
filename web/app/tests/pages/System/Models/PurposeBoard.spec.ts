@@ -8,7 +8,11 @@
 import { nextTick } from 'vue'
 import { describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
-import type { LlmProvider, LlmPurpose } from '@dt/contracts'
+import type {
+  LlmProvider,
+  LlmPurpose,
+  PointEmbeddingStatus,
+} from '@dt/contracts'
 import { DtSelect } from '@dt/ui'
 
 import PurposeBoard from '@/pages/System/Models/components/PurposeBoard.vue'
@@ -65,9 +69,10 @@ function render(
   purposes: LlmPurpose[],
   providers: LlmProvider[],
   canManage = true,
+  pointEmbedding: PointEmbeddingStatus | null = null,
 ) {
   return mount(PurposeBoard, {
-    props: { purposes, providers, canManage },
+    props: { purposes, providers, canManage, pointEmbedding },
     global: { stubs: { teleport: true } },
   })
 }
@@ -248,6 +253,68 @@ describe('用途分配板', () => {
     expect(wrapper.text()).toContain('重排')
     expect(wrapper.text()).toContain('当前部署不启用此功能')
     expect(wrapper.text()).not.toContain('沿用该服务环境变量')
+  })
+
+  it('智能搜索未单独指定时明确提示沿用知识库文档嵌入并展示向量重建按钮', async () => {
+    const pointStatus: PointEmbeddingStatus = {
+      status: 'needs_rebuild',
+      is_rebuild_required: true,
+      total_points: 120,
+      indexed_points: 0,
+      pending_points: 120,
+      failed_points: 0,
+      active_indexed_points: 120,
+      configured: {
+        purpose: 'platform.embedding',
+        provider_name: '只有嵌入',
+        model_name: 'embed-1',
+        dimensions: 1024,
+        is_fallback: false,
+      },
+      active: {
+        purpose: 'knowledge.embedding',
+        provider_name: '旧服务',
+        model_name: 'embed-old',
+        dimensions: 1024,
+        is_fallback: false,
+      },
+      rebuild_epoch: 0,
+      rebuild_requested_at: null,
+      last_indexed_at: null,
+      note: '智能搜索嵌入模型已更改，请点击「重新生成向量」后启用新模型语义检索',
+    }
+    const wrapper = render(
+      [
+        purpose({
+          purpose: 'knowledge.embedding',
+          label: '文档嵌入',
+          kind: 'embedding',
+          consumer: 'knowledge',
+          provider_id: 'p2',
+          provider_name: '只有嵌入',
+          model_name: 'embed-1',
+        }),
+        purpose({
+          purpose: 'platform.embedding',
+          label: '点位智能搜索嵌入',
+          kind: 'embedding',
+          consumer: 'platform',
+          has_env_default: false,
+        }),
+      ],
+      [provider(), EMBEDDING_ONLY],
+      true,
+      pointStatus,
+    )
+    expect(wrapper.text()).toContain('智能搜索')
+    expect(wrapper.text()).toContain(
+      '沿用「知识库 · 文档嵌入」（只有嵌入 / embed-1）',
+    )
+    expect(wrapper.text()).toContain('待重新生成')
+    await wrapper
+      .get('[data-test="rebuild-point-embeddings-btn"]')
+      .trigger('click')
+    expect(wrapper.emitted('rebuildPoints')).toEqual([['full']])
   })
 })
 

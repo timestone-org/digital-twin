@@ -27,6 +27,8 @@ from platform_server.apps.collect.catalog import (
     COLLECT_MANAGE,
     COLLECT_OPERATE,
     COLLECT_VIEW,
+    LLM_MANAGE,
+    LLM_VIEW,
 )
 from platform_server.apps.collect.deps import require_service_key
 from platform_server.apps.dashboard.api import ROUTERS as DASHBOARD_ROUTERS
@@ -174,6 +176,18 @@ def collect_expectation(path: str, method: str) -> frozenset[str] | None:
     if (path, method) in COLLECT_OPERATED:
         return frozenset({COLLECT_OPERATE})
     return frozenset({COLLECT_MANAGE})
+
+
+def llm_expectation(path: str, method: str) -> frozenset[str] | None:
+    """模型管理面路由在平台侧的权限期望，与 auth-server 923/924 对应。
+
+    Args: path, method。
+    """
+    if not path.startswith(f"{API_PREFIX}/llm-"):
+        return None
+    if method == "GET":
+        return frozenset({LLM_VIEW})
+    return frozenset({LLM_MANAGE})
 
 
 # 运行参数自成一段。⚠ 它既不匹配 `dashboard*` 也不匹配 `collect-*`，闸 1 里
@@ -342,6 +356,7 @@ def test_gate_two_requires_the_code_gate_one_requires(
     expected = (
         dashboard_expectation(path, method)
         or collect_expectation(path, method)
+        or llm_expectation(path, method)
         or runtime_param_expectation(path, method)
         or dataset_expectation(path, method)
         or HVAC_PERMISSIONS.get((path, method), EXPECTED[method])

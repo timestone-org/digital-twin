@@ -12,6 +12,8 @@ import type {
   LlmProvider,
   LlmProviderKind,
   LlmPurpose,
+  PointEmbeddingRebuildMode,
+  PointEmbeddingStatus,
 } from '@dt/contracts'
 
 import { probeCapability } from '@/api/assistant'
@@ -23,6 +25,8 @@ import { useRacedFetch, type RacedFetch } from '@/composables/useRacedFetch'
 
 /** 一次拉多少路供应商。后端上限 200，而供应商不会有这么多 */
 const PAGE_SIZE = 200
+/** 向量重建期间的进度轮询间隔。 */
+const POINT_POLL_MS = 3000
 
 /** 后端「目录没开」那一条错误码，见 platform `apps/llm_providers/errors.py`。 */
 export const LLM_DISABLED_CODE = 52401
@@ -34,13 +38,19 @@ export interface ModelCatalog {
   purposes: Ref<LlmPurpose[]>
   assistant: Ref<AssistantCapability | null>
   knowledge: Ref<KnowledgeCapability | null>
+  pointEmbedding: Ref<PointEmbeddingStatus | null>
+  isRebuildingPoints: Ref<boolean>
   isLoading: Ref<boolean>
   error: Ref<string | null>
   /** 目录整个没开（后端 503）：给一句指向配置项的话 */
   isDisabled: Ref<boolean>
   reload: () => Promise<void>
-  /** 只重拉两个消费方的能力面（改完分配之后看它们有没有跟上） */
+  /** 只重拉消费方的能力面与点位向量状态（改完分配之后看有没有跟上） */
   reloadEffective: () => Promise<void>
+  reloadPointEmbedding: () => Promise<void>
+  rebuildPoints: (
+    mode?: PointEmbeddingRebuildMode,
+  ) => Promise<PointEmbeddingStatus>
   assign: (
     purpose: string,
     providerId: string,
@@ -48,6 +58,7 @@ export interface ModelCatalog {
   ) => Promise<void>
   clear: (purpose: string) => Promise<void>
   remove: (provider: LlmProvider) => Promise<void>
+  dispose: () => void
 }
 
 /** 页面持有的那几格状态，函数之间靠它传，不靠闭包。 */
@@ -57,10 +68,14 @@ interface State {
   purposes: Ref<LlmPurpose[]>
   assistant: Ref<AssistantCapability | null>
   knowledge: Ref<KnowledgeCapability | null>
+  pointEmbedding: Ref<PointEmbeddingStatus | null>
+  isRebuildingPoints: Ref<boolean>
   isLoading: Ref<boolean>
   error: Ref<string | null>
   isDisabled: Ref<boolean>
   raced: RacedFetch
+  pointTimer: ReturnType<typeof setTimeout> | null
+  isDisposed: boolean
 }
 
 interface Loaded {
@@ -78,16 +93,72 @@ async function fetchCatalog(signal: AbortSignal): Promise<Loaded> {
   return { providers: page.items, kinds, purposes: listed }
 }
 
+function stopPointPolling(state: State): void {
+  if (state.pointTimer !== null) {
+    clearTimeout(state.pointTimer)
+    state.pointTimer = null
+  }
+}
+
+function syncPointPolling(
+  state: State,
+  next: PointEmbeddingStatus | null,
+): void {
+  stopPointPolling(state)
+  if (state.isDisposed || next === null || next.status !== 'rebuilding') return
+  state.pointTimer = setTimeout(() => {
+    state.pointTimer = null
+    void reloadPointEmbedding(state)
+  }, POINT_POLL_MS)
+}
+
+async function reloadPointEmbedding(state: State): Promise<void> {
+  try {
+    const next = await llm.readPointEmbeddingStatus()
+    if (state.isDisposed) return
+    state.pointEmbedding.value = next
+    syncPointPolling(state, next)
+  } catch {
+    if (state.isDisposed) return
+    state.pointEmbedding.value = null
+    stopPointPolling(state)
+  }
+}
+
 async function reloadEffective(state: State): Promise<void> {
-  // ⚠ 两个都用 allSettled：任何一个没部署都只是那一栏缺席
-  const [fromAssistant, fromKnowledge] = await Promise.allSettled([
-    probeCapability(),
-    readCapability(),
-  ])
+  // ⚠ 全部用 allSettled：任何一个没部署都只是那一栏缺席
+  const [fromAssistant, fromKnowledge, fromPointEmbedding] =
+    await Promise.allSettled([
+      probeCapability(),
+      readCapability(),
+      llm.readPointEmbeddingStatus(),
+    ])
+  if (state.isDisposed) return
   state.assistant.value =
     fromAssistant.status === 'fulfilled' ? fromAssistant.value : null
   state.knowledge.value =
     fromKnowledge.status === 'fulfilled' ? fromKnowledge.value : null
+  const nextPoint =
+    fromPointEmbedding.status === 'fulfilled' ? fromPointEmbedding.value : null
+  state.pointEmbedding.value = nextPoint
+  syncPointPolling(state, nextPoint)
+}
+
+async function rebuildPoints(
+  state: State,
+  mode: PointEmbeddingRebuildMode = 'full',
+): Promise<PointEmbeddingStatus> {
+  state.isRebuildingPoints.value = true
+  try {
+    const next = await llm.rebuildPointEmbeddings({ mode })
+    if (!state.isDisposed) {
+      state.pointEmbedding.value = next
+      syncPointPolling(state, next)
+    }
+    return next
+  } finally {
+    state.isRebuildingPoints.value = false
+  }
 }
 
 async function reload(state: State): Promise<void> {
@@ -170,10 +241,14 @@ export function useModelCatalog(): ModelCatalog {
     purposes: shallowRef<LlmPurpose[]>([]),
     assistant: shallowRef<AssistantCapability | null>(null),
     knowledge: shallowRef<KnowledgeCapability | null>(null),
+    pointEmbedding: shallowRef<PointEmbeddingStatus | null>(null),
+    isRebuildingPoints: ref(false),
     isLoading: ref(false),
     error: ref<string | null>(null),
     isDisabled: ref(false),
     raced: useRacedFetch(),
+    pointTimer: null,
+    isDisposed: false,
   }
   return {
     providers: state.providers,
@@ -181,15 +256,23 @@ export function useModelCatalog(): ModelCatalog {
     purposes: state.purposes,
     assistant: state.assistant,
     knowledge: state.knowledge,
+    pointEmbedding: state.pointEmbedding,
+    isRebuildingPoints: state.isRebuildingPoints,
     isLoading: state.isLoading,
     error: state.error,
     isDisabled: computed(() => state.isDisabled.value),
     reload: () => reload(state),
     reloadEffective: () => reloadEffective(state),
+    reloadPointEmbedding: () => reloadPointEmbedding(state),
+    rebuildPoints: (mode = 'full') => rebuildPoints(state, mode),
     assign: (purpose, providerId, modelName) =>
       assign(state, purpose, providerId, modelName),
     clear: (purpose) => clear(state, purpose),
     remove: (provider) => remove(state, provider),
+    dispose: () => {
+      state.isDisposed = true
+      stopPointPolling(state)
+    },
   }
 }
 

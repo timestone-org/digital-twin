@@ -10,3 +10,6 @@ COLLECT_VIEW = "collect:view"
 # 触碰现场设备的动作：连通性测试、地址空间浏览、下发写值
 COLLECT_OPERATE = "collect:operate"
 COLLECT_MANAGE = "collect:manage"
+# 点位智能搜索嵌入状态与重建挂在模型管理面下，与 auth-server 923/924 规则对齐
+LLM_VIEW = "llm:view"
+LLM_MANAGE = "llm:manage"

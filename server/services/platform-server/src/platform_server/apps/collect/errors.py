@@ -136,6 +136,14 @@ class ClientCertificateConflict(AppError):
     is_execution_rejected = True
 
 
+class PointEmbeddingNotConfigured(AppError):
+    """未分配智能搜索嵌入模型，无法生成点位向量。"""
+
+    code = 41119
+    http_status = 409
+    is_execution_rejected = True
+
+
 class CollectorUnreachable(AppError):
     """命令总线上没有等到应答。
 

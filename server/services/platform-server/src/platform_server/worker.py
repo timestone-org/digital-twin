@@ -492,7 +492,11 @@ def _point_consumers(container: Container) -> tuple[Consumer, ...]:
     """只有配置了 AI 服务的部署装配索引消费者。Args: container。"""
     if container.ai is None:
         return ()
-    return (PointIndexWorker(container.database, container.ai),)
+    return (
+        PointIndexWorker(
+            container.database, container.ai, pubsub=container.pubsub
+        ),
+    )
 
 
 def _report_consumers(

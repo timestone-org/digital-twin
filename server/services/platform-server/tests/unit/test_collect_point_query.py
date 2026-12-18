@@ -11,6 +11,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from collectwire import FIELD_QUALITY, FIELD_TIMESTAMP_MS, FIELD_VALUE
 from lib.errors import DependencyUnavailable
 from lib.web import PageParams
+from platform_server.apps.collect.crud.point_semantic import (
+    MAX_QUERY_TOKENS,
+    tokenize_query,
+)
 from platform_server.apps.collect.errors import HistoryUnavailable
 from platform_server.apps.collect.services.point_query import (
     PointFilters,
@@ -85,3 +89,14 @@ async def test_query_budget_cancels_pending_database_work(
                 page=PageParams(page=1, size=20),
             )
     assert canceled.is_set()
+
+
+def test_point_query_tokenizer_normalizes_and_bounds_tokens() -> None:
+    normalized, compact, tokens = tokenize_query(
+        "  空压系统，循环水箱 / 液位 液位 1#机组  "
+    )
+    assert normalized == "空压系统，循环水箱 / 液位 液位 1#机组"
+    assert compact == "空压系统，循环水箱/液位液位1#机组"
+    assert tokens == ["空压系统", "循环水箱", "液位", "1#机组"]
+    many = " ".join(f"tok{index}" for index in range(15))
+    assert len(tokenize_query(many)[2]) == MAX_QUERY_TOKENS
