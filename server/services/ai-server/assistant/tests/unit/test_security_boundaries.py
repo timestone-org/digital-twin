@@ -83,6 +83,91 @@ async def test_changing_provider_origin_without_new_api_key_is_rejected(
     )
     assert updated.base_url == "https://api.openai.com/v1/beta"
 
+    # TLS 降级（https -> http）仍须重填密钥，防止凭据被降级明文窃取
+    with pytest.raises(LlmProviderShapeRejected, match="API 密钥"):
+        await provider_service.update_provider(
+            session,
+            pid,
+            LlmProviderUpdateIn(base_url="http://api.openai.com/v1/beta"),
+            cipher=cipher,
+            actor="admin-1",
+        )
+
+
+async def test_same_host_tls_upgrade_keeps_key_blocks_downgrade(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """同主机默认端口升 TLS 保留已存密钥，换端口或降级仍须重填。"""
+    cipher = SecretCipher("k" * 32, label="test")
+    pid = uuid.uuid4()
+    now = dt.datetime.now(dt.UTC)
+    row = LlmProvider(
+        id=pid,
+        name="funasr-internal",
+        kind="funasr",
+        base_url="ws://speech.internal/recognize/",
+        api_key_enc=cipher.encrypt("test-asr-credential"),
+        api_key_hint="…tial",
+        is_enabled=True,
+        models_json=[
+            {
+                "name": "2pass",
+                "kind": "asr",
+                "has_vision": False,
+                "dimensions": None,
+            }
+        ],
+        notes="",
+        created_at=now,
+        updated_at=now,
+    )
+    monkeypatch.setattr(crud.provider, "get", AsyncMock(return_value=row))
+    monkeypatch.setattr(
+        crud.assignment, "purposes_of", AsyncMock(return_value=[])
+    )
+    session = AsyncMock(spec=AsyncSession)
+
+    upgraded = await provider_service.update_provider(
+        session,
+        pid,
+        LlmProviderUpdateIn(base_url="wss://speech.internal/new/"),
+        cipher=cipher,
+        actor="admin-1",
+    )
+    assert upgraded.base_url == "wss://speech.internal/new/"
+
+    # 从 wss 降级回 ws 必须拒绝
+    with pytest.raises(LlmProviderShapeRejected, match="API 密钥"):
+        await provider_service.update_provider(
+            session,
+            pid,
+            LlmProviderUpdateIn(base_url="ws://speech.internal/new/"),
+            cipher=cipher,
+            actor="admin-1",
+        )
+
+    # 非默认端口升到 443（实质换了端口）也必须拒绝
+    row.base_url = "ws://speech.internal:10095/recognize/"
+    with pytest.raises(LlmProviderShapeRejected, match="API 密钥"):
+        await provider_service.update_provider(
+            session,
+            pid,
+            LlmProviderUpdateIn(base_url="wss://speech.internal/new/"),
+            cipher=cipher,
+            actor="admin-1",
+        )
+
+    # 原地址为空时补填地址仍要求确认密钥
+    row.base_url = None
+    with pytest.raises(LlmProviderShapeRejected, match="API 密钥"):
+        await provider_service.update_provider(
+            session,
+            pid,
+            LlmProviderUpdateIn(base_url="wss://speech.internal/new/"),
+            cipher=cipher,
+            actor="admin-1",
+        )
+
 
 @pytest.mark.parametrize(
     "bad_url",

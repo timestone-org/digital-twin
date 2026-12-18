@@ -382,20 +382,51 @@ def _apply_plain_fields(row: LlmProvider, body: LlmProviderUpdateIn) -> None:
         row.notes = body.notes
 
 
+_DEFAULT_PLAINTEXT_PORT = 80
+_DEFAULT_TLS_PORT = 443
+_DEFAULT_PORTS: dict[str, int] = {
+    "http": _DEFAULT_PLAINTEXT_PORT,
+    "https": _DEFAULT_TLS_PORT,
+    "ws": _DEFAULT_PLAINTEXT_PORT,
+    "wss": _DEFAULT_TLS_PORT,
+}
+_TLS_UPGRADE_PAIRS: frozenset[tuple[str, str]] = frozenset(
+    {("http", "https"), ("ws", "wss")}
+)
+
+
 def _origin_of(url: str | None) -> tuple[str, str, int] | None:
     """提取 URL 的归一化源站三元组 `(scheme, host, port)`。Args: url。"""
     if not url:
         return None
     parsed = urlsplit(url)
     scheme = parsed.scheme.casefold()
-    default_ports = {"http": 80, "https": 443, "ws": 80, "wss": 443}
-    port = parsed.port or default_ports.get(scheme, 0)
+    port = parsed.port or _DEFAULT_PORTS.get(scheme, 0)
     return (scheme, (parsed.hostname or "").casefold(), port)
 
 
 def _origin_changed(old_url: str | None, new_url: str | None) -> bool:
-    """更换协议、主机或端口时视为跨源变更。Args: old_url, new_url。"""
-    return _origin_of(old_url) != _origin_of(new_url)
+    """判断是否跨源变更；同主机默认端口升 TLS（http→https / ws→wss）放行。
+
+    Args: old_url, new_url。
+    """
+    old_origin = _origin_of(old_url)
+    new_origin = _origin_of(new_url)
+    if old_origin == new_origin:
+        return False
+    if old_origin is None or new_origin is None:
+        return True
+    old_scheme, old_host, old_port = old_origin
+    new_scheme, new_host, new_port = new_origin
+    # ⚠ 同主机默认明文端口升级到默认 TLS 端口严格增强传输安全，保留原密钥；
+    # 换主机、换端口或 TLS 降级一律按跨源拦截。
+    return not (
+        old_host == new_host
+        and old_host != ""
+        and (old_scheme, new_scheme) in _TLS_UPGRADE_PAIRS
+        and old_port == _DEFAULT_PLAINTEXT_PORT
+        and new_port == _DEFAULT_TLS_PORT
+    )
 
 
 def _stored_url(kind: str, url: str | None) -> str | None:
