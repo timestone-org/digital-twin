@@ -5,7 +5,7 @@
 """
 
 from collections import defaultdict, deque
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, cast
 
@@ -255,7 +255,15 @@ def prediction_path(graph: PipelineGraph, model_id: str) -> set[str]:
     return _reachable(upstream, model_id) | _reachable(postprocess, model_id)
 
 
-def _reachable(edges: dict[str, list[str]], start: str) -> set[str]:
+def downstream_of(graph: PipelineGraph, start: str) -> set[str]:
+    """收集从 `start` 沿有向边可达的全部节点（含 `start` 自身）。
+
+    Args: graph, start。
+    """
+    return _reachable(_following(graph), start)
+
+
+def _reachable(edges: Mapping[str, Sequence[str]], start: str) -> set[str]:
     """沿指定方向收集节点。Args: edges, start。"""
     seen: set[str] = set()
     pending = [start]

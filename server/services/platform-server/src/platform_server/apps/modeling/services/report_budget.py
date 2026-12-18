@@ -81,7 +81,7 @@ def size_of(report: dict[str, Any]) -> int:
 
     Args: report。
     """
-    return len(json.dumps(report, ensure_ascii=False).encode())
+    return len(json.dumps(report, ensure_ascii=False, allow_nan=False).encode())
 
 
 def _is_bulky_table(block: ReportBlock) -> bool:
