@@ -90,6 +90,12 @@ class ColumnMath(FrameOperator):
     def transform(self, inputs: dict[str, object]) -> Frame:
         frame = frame_input(inputs, "frame")
         config = ColumnMathConfig.model_validate(self.config.model_dump())
+        operands = (
+            (config.left_column, config.right_column)
+            if config.right_mode == "column"
+            else (config.left_column,)
+        )
+        self.reject_target_columns(frame, operands, action=self.NAME)
         left = numbers_of(frame, config.left_column)
         right = (
             numbers_of(frame, config.right_column)

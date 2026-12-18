@@ -11,6 +11,7 @@ from platform_server.apps.modeling.operators.base import (
     PortSpec,
 )
 from platform_server.apps.modeling.operators.fitting import (
+    PLAN_TARGET,
     non_target_numeric_keys,
 )
 from platform_server.apps.modeling.operators.frame import (
@@ -72,16 +73,54 @@ class FrameOperator(OperatorBase):
         """生成输出帧。Args: inputs。"""
         raise NotImplementedError
 
+    def target_keys(self, frame: Frame) -> set[str]:
+        """返回帧角色或切分计划里标记为目标列的键集合。Args: frame。"""
+        targets = {
+            column.key for column in frame.columns if column.role == ROLE_TARGET
+        }
+        planned = (
+            self.split_plan.get(PLAN_TARGET)
+            if self.split_plan is not None
+            else None
+        )
+        if isinstance(planned, str) and planned:
+            targets.add(planned)
+        return targets
+
+    def reject_target_columns(
+        self, frame: Frame, keys: Sequence[str], *, action: str
+    ) -> None:
+        """显式选中目标列时拒绝执行，避免目标泄漏、改写标签或推理缺列。
+
+        Args: frame, keys, action。
+        """
+        targets = self.target_keys(frame)
+        for key in keys:
+            if key in targets:
+                raise OperatorError(
+                    f"{action}不能处理目标列「{key}」，请从处理列中移除"
+                )
+
     def numeric_columns(
-        self, frame: Frame, configured: Sequence[str]
+        self,
+        frame: Frame,
+        configured: Sequence[str],
+        *,
+        should_allow_target: bool = False,
     ) -> tuple[str, ...]:
-        """排除运行计划中的目标列。Args: frame, configured。"""
+        """排除运行计划与列角色中的目标列。
+
+        Args: frame, configured, should_allow_target。
+        """
         keys = tuple(configured) or non_target_numeric_keys(
             frame, self.split_plan
         )
         if not keys:
             raise OperatorError("没有可处理的非目标数值列")
-        return selected_keys(frame, keys, is_numeric=True)
+        validated = selected_keys(frame, keys, is_numeric=True)
+        if configured and not should_allow_target:
+            self.reject_target_columns(frame, validated, action=self.NAME)
+        return validated
 
     def io_frames(self) -> tuple[Frame, Frame] | None:
         """返回本次执行记录的主输入与输出帧。"""

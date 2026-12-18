@@ -97,7 +97,9 @@ class DescribeStats(FrameOperator):
     def transform(self, inputs: dict[str, object]) -> Frame:
         frame = frame_input(inputs, "frame")
         config = DescribeStatsConfig.model_validate(self.config.model_dump())
-        keys = self.numeric_columns(frame, config.columns)
+        keys = self.numeric_columns(
+            frame, config.columns, should_allow_target=True
+        )
         columns = tuple(
             FrameColumn(
                 key=key,
@@ -251,7 +253,9 @@ class Correlation(FrameOperator):
     def transform(self, inputs: dict[str, object]) -> Frame:
         frame = frame_input(inputs, "frame")
         config = CorrelationConfig.model_validate(self.config.model_dump())
-        keys = self.numeric_columns(frame, config.columns)
+        keys = self.numeric_columns(
+            frame, config.columns, should_allow_target=True
+        )
         if len(keys) > MAX_CORRELATION_COLUMNS:
             raise OperatorError("相关分析最多选择 32 列，请缩小列范围")
         columns = tuple(
