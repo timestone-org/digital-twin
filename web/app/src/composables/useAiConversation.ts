@@ -11,7 +11,15 @@
  * ⚠ 掐回合与卸载都要把挂着的提问结掉（`features/ai/askQueue.ts`）。不结的话
  * 回合永远停在那次 await 上：界面既不动也不报错，输入框一直禁着。
  */
-import { computed, onScopeDispose, ref, type Ref } from 'vue'
+import {
+  computed,
+  getCurrentInstance,
+  onActivated,
+  onDeactivated,
+  onScopeDispose,
+  ref,
+  type Ref,
+} from 'vue'
 import type {
   AssistantAskAnswer,
   AssistantContextUsage,
@@ -100,6 +108,15 @@ export function useAiConversation(
       state.running = null
       asks.cancelAll()
     },
+    ask: asks.ask,
+  }
+
+  if (getCurrentInstance() !== null) {
+    onActivated(() => asks.attach())
+    onDeactivated(() => {
+      parts.abort()
+      asks.detach()
+    })
   }
 
   onScopeDispose(() => {

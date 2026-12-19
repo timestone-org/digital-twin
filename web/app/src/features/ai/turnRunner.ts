@@ -26,6 +26,7 @@ import {
 } from '@dt/contracts'
 
 import type { AdvanceBody } from '@/api/assistant'
+import type { AskHandler } from './askBridge'
 import {
   BUILTIN_CLIENT_TOOLS,
   isBuiltinTool,
@@ -68,6 +69,7 @@ export interface RunnerSink extends LoopSink {
 
 export interface RunnerInput {
   originSurface?: AiSurface
+  ask?: AskHandler
   advance: AdvanceStream
   saveReceipts?: AiAssistantPorts['saveReceipts']
   sessionId: string
@@ -210,7 +212,7 @@ async function dispatch(
   if (call.name.startsWith('mcp.')) {
     return runMcpWrite(input.sessionId, call, input.signal)
   }
-  if (isBuiltinTool(call.name)) return runBuiltinTool(call)
+  if (isBuiltinTool(call.name)) return runBuiltinTool(call, input.ask)
   return runClientTool(call)
 }
 

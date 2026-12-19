@@ -10,10 +10,17 @@
 import type { Ref } from 'vue'
 import type { AssistantAskAnswer, AssistantAskRequest } from '@dt/contracts'
 
-import { ASK_CANCELLED, clearAskHandler, setAskHandler } from './askBridge'
+import {
+  ASK_CANCELLED,
+  clearAskHandler,
+  setAskHandler,
+  type AskHandler,
+} from './askBridge'
 import { withAnswered, withAsk, type ConversationLog } from './conversationLog'
 
 export interface AskQueue {
+  /** 本条对话自有的提问入口，供本回合直连，不依赖全局单例桥。 */
+  ask: AskHandler
   /** 用户点了。认不出的 id 一律忽略（回放出来的卡片不该有人在等）。 */
   answer: (id: string, answer: AssistantAskAnswer) => void
   /**
@@ -21,7 +28,9 @@ export interface AskQueue {
    * ⚠ 掐回合与卸载都必须调：不调的话 `runTurn` 永远停在 await 上。
    */
   cancelAll: () => void
-  /** 撤掉处理器。页面卸载时调。 */
+  /** 重新挂回全局提问桥（`<KeepAlive>` 切回页签时调）。 */
+  attach: () => void
+  /** 撤掉处理器。页面停用或卸载时调。 */
   detach: () => void
 }
 
@@ -74,10 +83,12 @@ export function createAskQueue(parts: AskQueueParts): AskQueue {
   setAskHandler(handler)
 
   return {
+    ask: handler,
     answer: settle,
     cancelAll: () => {
       for (const id of [...waiting.keys()]) settle(id, ASK_CANCELLED)
     },
+    attach: () => setAskHandler(handler),
     detach: () => clearAskHandler(handler),
   }
 }

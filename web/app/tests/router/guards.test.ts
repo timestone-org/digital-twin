@@ -6,9 +6,15 @@
  */
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { NavigationGuard, Router } from 'vue-router'
+import {
+  createMemoryHistory,
+  createRouter,
+  type NavigationGuard,
+  type Router,
+} from 'vue-router'
 
 import * as authApi from '@/api/auth'
+import { TransportError } from '@/api/client'
 import { resetEmbedContext, useEmbedContext } from '@/features/embed/context'
 import { installAuthGuard, safeReturnTarget } from '@/router/guards'
 import { useAuthStore } from '@/stores/auth'
@@ -356,5 +362,43 @@ describe('installAuthGuard 的判定', () => {
     expect(exchange).not.toHaveBeenCalled()
     expect(useEmbedContext().error.value).toContain('格式不正确')
     expect(useEmbedContext().themeId.value).toBe('dark-tech')
+  })
+
+  it('令牌过期且刷新撞上 TransportError 时不与登录页互跳死循环', async () => {
+    const refreshSpy = vi
+      .spyOn(authApi, 'refreshSession')
+      .mockRejectedValue(new TransportError(0, '网络抖动'))
+    const auth = useAuthStore()
+    auth.accessToken = EXPIRED_TOKEN
+    auth.refreshToken = 'r1'
+    auth.user = { id: 'u1', username: 'admin', permissions: [] } as never
+
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        {
+          path: '/login',
+          name: 'login',
+          meta: { anonymous: true },
+          component: { template: '<div />' },
+        },
+        {
+          path: '/dashboards/:id',
+          name: 'dashboard-view',
+          component: { template: '<div />' },
+        },
+      ],
+    })
+    installAuthGuard(router)
+
+    await router.push('/dashboards/d1')
+    await router.isReady()
+    expect(router.currentRoute.value.fullPath).toBe('/dashboards/d1')
+    expect(refreshSpy).toHaveBeenCalledTimes(1)
+    expect(auth.isRefreshRetryPending).toBe(true)
+
+    await router.push('/login?returnUrl=/dashboards/d1')
+    expect(router.currentRoute.value.name).toBe('login')
+    expect(refreshSpy).toHaveBeenCalledTimes(1)
   })
 })

@@ -71,6 +71,8 @@ export const useAuthStore = defineStore('auth', () => {
   let embedExpiresAtMs: number | null = null
   // 最近一次刷新是否仅因传输层故障等待重试（会话本身仍有效）。
   const isRefreshRetryPending = ref(false)
+  // 刷新确认会话过期并清掉本地令牌后，留给 onUnauthorized 补发一次提示。
+  let hasExpiredNoticePending = false
   // 模式切换与新一轮嵌入首航都会递增；旧请求晚回来只能丢弃，不能覆盖新身份。
   let sessionGeneration = 0
 
@@ -116,6 +118,7 @@ export const useAuthStore = defineStore('auth', () => {
   function setSession(result: authApi.SessionResult): void {
     if (embed.isEmbedded.value) return
     isRefreshRetryPending.value = false
+    hasExpiredNoticePending = false
     accessToken.value = result.token.access_token
     refreshToken.value = result.token.refresh_token
     user.value = result.user
@@ -128,6 +131,7 @@ export const useAuthStore = defineStore('auth', () => {
   /** 写入一份只活在当前文档里的嵌入会话。 */
   function setEmbedSession(result: authApi.EmbedSessionResult): void {
     isRefreshRetryPending.value = false
+    hasExpiredNoticePending = false
     accessToken.value = result.token.access_token
     refreshToken.value = null
     user.value = result.user
@@ -140,6 +144,7 @@ export const useAuthStore = defineStore('auth', () => {
   function adoptStoredSession(): void {
     if (embed.isEmbedded.value) return
     isRefreshRetryPending.value = false
+    hasExpiredNoticePending = false
     accessToken.value = readItem(STORAGE_KEYS.accessToken)
     refreshToken.value = readItem(STORAGE_KEYS.refreshToken)
     user.value = readJson<AuthUser>(STORAGE_KEYS.user)
@@ -171,6 +176,7 @@ export const useAuthStore = defineStore('auth', () => {
 
   function clearMemory(): void {
     isRefreshRetryPending.value = false
+    hasExpiredNoticePending = false
     accessToken.value = null
     refreshToken.value = null
     user.value = null
@@ -246,6 +252,7 @@ export const useAuthStore = defineStore('auth', () => {
         return accessToken.value !== null
       }
       clearBrowserSession()
+      hasExpiredNoticePending = true
       return false
     }
   }
@@ -386,11 +393,14 @@ export const useAuthStore = defineStore('auth', () => {
         if (accessToken.value === attemptedToken) failEmbedSession(true)
         return
       }
+      // 刷新失败若仅因断网/超时/网关抖动，保留会话等重试定时器恢复，不把人踢下线
+      if (isRefreshRetryPending.value) return
       if (accessToken.value !== null && accessToken.value !== attemptedToken) {
         return
       }
       // ⚠ 必须说一声：不说的话用户看到的是「点了一下就莫名其妙回到登录页」
-      if (accessToken.value !== null) {
+      if (accessToken.value !== null || hasExpiredNoticePending) {
+        hasExpiredNoticePending = false
         useToast().warning('登录状态已过期，请重新登录')
       }
       clear()

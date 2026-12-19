@@ -19,6 +19,7 @@ import { useToast } from '@dt/ui'
 
 import * as api from '@/api/assistant'
 import { useAiPanel, type AiPanel } from '@/composables/useAiPanel'
+import { askUser } from '@/features/ai/askBridge'
 import { __resetAiPorts, setAiPorts } from '@/features/ai/ports'
 import {
   activeSurface,
@@ -695,5 +696,92 @@ describe('模型切换与回合互斥', () => {
     expect(toast.toasts.value.map((item) => item.message)).toEqual(
       previousMessages,
     )
+  })
+
+  function mountKeepAliveTabs() {
+    const panels: Record<string, AiPanel> = {}
+    const makeTab = (id: string, label: string) =>
+      defineComponent({
+        name: `Tab_${id}`,
+        setup() {
+          panels[id] = useAiPanel({
+            surface: () => ({ ...surface(), label }),
+            refId: () => id,
+          })
+          return () => h('div', id)
+        },
+      })
+    const TabA = makeTab('a', '大屏A')
+    const TabB = makeTab('b', '大屏B')
+    const TabC = makeTab('c', '采集页')
+    const current = ref<'a' | 'b' | 'c'>('a')
+    const Host = defineComponent({
+      setup() {
+        return () =>
+          current.value === 'c'
+            ? h(TabC)
+            : h(KeepAlive, null, {
+                default: () => (current.value === 'a' ? h(TabA) : h(TabB)),
+              })
+      },
+    })
+    return { panels, current, wrapper: mount(Host) }
+  }
+
+  it('KeepAlive 切回缓存页签或非缓存页签卸载后仍把 user.ask 路由给当前页签', async () => {
+    const { panels, current, wrapper } = mountKeepAliveTabs()
+
+    // 场景一 A -> B -> A：重新激活 A 后 askUser 落到 A，而非被隐藏的 B 劫持
+    current.value = 'b'
+    await nextTick()
+    current.value = 'a'
+    await nextTick()
+    const ask1 = askUser({
+      question: '确认修改点位？',
+      options: [
+        { value: 'yes', label: '确认' },
+        { value: 'no', label: '取消' },
+      ],
+      allow_multiple: false,
+      allow_free_text: false,
+      free_text_label: null,
+    })
+    expect(panels['a']?.chat.isAsking.value).toBe(true)
+    expect(panels['b']?.chat.isAsking.value).toBe(false)
+    const entry1 = panels['a']?.chat.entries.value.find(
+      (one) => one.role === 'ask',
+    )
+    expect(entry1?.role).toBe('ask')
+    if (entry1?.role === 'ask') {
+      panels['a']?.chat.answerAsk(entry1.id, {
+        picked: ['yes'],
+        free_text: null,
+        is_cancelled: false,
+      })
+    }
+    await expect(ask1).resolves.toMatchObject({
+      picked: ['yes'],
+      is_cancelled: false,
+    })
+
+    // 场景二 A -> 非缓存 C（卸载清桥）-> A：重新激活 A 后不自动取消
+    current.value = 'c'
+    await nextTick()
+    current.value = 'a'
+    await nextTick()
+    const ask2 = askUser({
+      question: '继续执行吗？',
+      options: [
+        { value: 'ok', label: '继续' },
+        { value: 'stop', label: '停止' },
+      ],
+      allow_multiple: false,
+      allow_free_text: false,
+      free_text_label: null,
+    })
+    expect(panels['a']?.chat.isAsking.value).toBe(true)
+    panels['a']?.chat.stop()
+    await expect(ask2).resolves.toMatchObject({ is_cancelled: true })
+    wrapper.unmount()
   })
 })
