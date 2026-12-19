@@ -47,12 +47,14 @@ function copiedPart(
       title: target.detail.title,
       subtitle: target.detail.subtitle,
       fields: target.detail.fields,
+      view: target.detail.view,
     }
   if (settings.includes('detailFields'))
     next.detail = { ...next.detail, fields: source.detail.fields }
   if (settings.includes('click')) {
     next.click = {
       ...source.click,
+      viewSource: target.click.viewSource,
       view: target.click.view,
       cameraId: target.click.cameraId,
     }

@@ -74,6 +74,7 @@ const loading = ref(false)
 const uploading = ref(false)
 const error = ref('')
 let abort: AbortController | null = null
+let disposed = false
 
 const assetId = computed(() => parseAssetRef(props.model.asset))
 const currentEffect = computed(
@@ -162,8 +163,11 @@ async function fetchEffects(id: string | null): Promise<void> {
 }
 
 function selectEffect(effectId: string): void {
+  const switched = effectId !== props.model.effect.effectId
+  if (switched) simulation?.clear()
   const picked = effects.value.find((item) => item.id === effectId) ?? null
   if (picked === null) {
+    simulation?.clear()
     writeEffect({
       effectId: '',
       enabled: false,
@@ -187,6 +191,7 @@ function selectEffect(effectId: string): void {
     effectId: picked.id,
     enabled: true,
     theme,
+    ...(switched ? { xray: false, layerOverrides: {} } : {}),
     variables,
   })
 }
@@ -199,12 +204,17 @@ async function onUpload(files: File[]): Promise<void> {
   error.value = ''
   try {
     const parsed = await parseModelEffectFile(file)
+    if (disposed || assetId.value !== id) return
     const saved = await createModelEffect(id, parsed)
+    if (disposed || assetId.value !== id) return
     effects.value = [saved, ...effects.value]
     selectEffect(saved.id)
     toast.success(`已上传并启用特效「${saved.name}」`)
   } catch (caught) {
-    error.value = caught instanceof Error ? caught.message : '上传特效文件失败'
+    if (!disposed && assetId.value === id) {
+      error.value =
+        caught instanceof Error ? caught.message : '上传特效文件失败'
+    }
   } finally {
     uploading.value = false
   }
@@ -279,6 +289,7 @@ function simEnumOptions(
 
 watch(assetId, (id) => void fetchEffects(id), { immediate: true })
 onUnmounted(() => {
+  disposed = true
   abort?.abort()
   abort = null
   // ⚠ 不在卸载时清空 simulation：切去「舞台环境」调灯光或切去「绑定」页时应保留模拟验证值
