@@ -157,12 +157,29 @@ describe('BUG-290: ModelEffectFields 上传竞态与切换特效状态清理', (
     await flushPromises()
 
     const select = wrapper.getComponent(DtSelect)
+    select.vm.$emit('update:modelValue', eff1.id)
+    await flushPromises()
+    expect(emitted[0]).toMatchObject({
+      effectId: eff1.id,
+      xray: true,
+      layerOverrides: { holo: false },
+    })
+
     select.vm.$emit('update:modelValue', eff2.id)
     await flushPromises()
 
     expect(clearSpy).toHaveBeenCalledTimes(1)
-    expect(emitted[0]).toMatchObject({
+    expect(emitted[1]).toMatchObject({
       effectId: eff2.id,
+      xray: false,
+      layerOverrides: {},
+    })
+
+    select.vm.$emit('update:modelValue', '')
+    await flushPromises()
+    expect(emitted[2]).toMatchObject({
+      effectId: '',
+      enabled: false,
       xray: false,
       layerOverrides: {},
     })
@@ -228,6 +245,74 @@ describe('BUG-290: ModelEffectFields 上传竞态与切换特效状态清理', (
     expect(emitted).toHaveLength(0)
     wrapper.unmount()
   })
+
+  it('onUpload 在解析阶段切换资产不发起创建，在同资产失败时展示错误提示', async () => {
+    vi.spyOn(assetsApi, 'listModelEffects').mockResolvedValue([])
+    const parseGate: { resolve: (() => void) | null } = { resolve: null }
+    const createSpy = vi.spyOn(assetsApi, 'createModelEffect')
+    vi.spyOn(assetsApi, 'parseModelEffectFile').mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          parseGate.resolve = () =>
+            resolve({
+              name: '旧解析特效',
+              description: '',
+              definition: {
+                schemaVersion: 1,
+                runtime: 'builtin',
+                variables: [],
+                themes: [],
+                layers: [],
+              },
+            })
+        }),
+    )
+
+    const modelRef = ref(
+      normalizeTwinConfig({ model: { asset: `asset:${ASSET_A}` } }).model,
+    )
+    const Host = defineComponent({
+      setup() {
+        provideTwinEffectSimulation(computed(() => undefined))
+        return () =>
+          h(ModelEffectFields, {
+            model: modelRef.value,
+            cameras: [],
+            bindings: [],
+            isDirty: false,
+          })
+      },
+    })
+
+    const wrapper = mount(Host)
+    await flushPromises()
+
+    const picker = wrapper.getComponent(DtFilePicker)
+    picker.vm.$emit('select', [new File(['{}'], 'parse-race.json')])
+    await flushPromises()
+
+    modelRef.value = normalizeTwinConfig({
+      model: { asset: `asset:${ASSET_B}` },
+    }).model
+    await flushPromises()
+    parseGate.resolve?.()
+    await flushPromises()
+    expect(createSpy).not.toHaveBeenCalled()
+
+    vi.spyOn(assetsApi, 'parseModelEffectFile').mockRejectedValueOnce(
+      new Error('特效清单损坏'),
+    )
+    picker.vm.$emit('select', [new File(['bad'], 'broken.json')])
+    await flushPromises()
+    expect(wrapper.text()).toContain('特效清单损坏')
+
+    vi.spyOn(assetsApi, 'parseModelEffectFile').mockRejectedValueOnce('unknown')
+    picker.vm.$emit('select', [new File(['bad'], 'broken2.json')])
+    await flushPromises()
+    expect(wrapper.text()).toContain('上传特效文件失败')
+
+    wrapper.unmount()
+  })
 })
 
 describe('BUG-293: twin.patch_config 支持动态映射并拦截原型链键', () => {
@@ -261,7 +346,7 @@ describe('BUG-293: twin.patch_config 支持动态映射并拦截原型链键', (
     return { call_id: 'c1', name, arguments: args }
   }
 
-  it('允许给空的 model.effect.layerOverrides 与 roam.segmentSettings 新增键并拒绝原型链属性', async () => {
+  it('允许给空的 model.effect.layerOverrides 与 roam.segmentSettings 新增/删除键并拦截非法键和非法类型', async () => {
     const { surface, getConfig } = makeSurface(normalizeTwinConfig({}))
 
     const r1 = await surface.run(
@@ -275,6 +360,14 @@ describe('BUG-293: twin.patch_config 支持动态映射并拦截原型链键', (
       holoFloor: false,
     })
 
+    await surface.run(
+      call('twin.patch_config', {
+        section: 'model',
+        patch: { effect: { layerOverrides: { holoFloor: null } } },
+      }),
+    )
+    expect(getConfig().model.effect.layerOverrides).toEqual({})
+
     const r2 = await surface.run(
       call('twin.patch_config', {
         section: 'roam',
@@ -287,6 +380,25 @@ describe('BUG-293: twin.patch_config 支持动态映射并拦截原型链键', (
       pauseMs: null,
     })
 
+    await surface.run(
+      call('twin.patch_config', {
+        section: 'roam',
+        patch: { segmentSettings: { 'cam-1': { pauseMs: 1200 } } },
+      }),
+    )
+    expect(getConfig().roamTour.segmentSettings['cam-1']).toEqual({
+      segmentMs: 5000,
+      pauseMs: 1200,
+    })
+
+    await surface.run(
+      call('twin.patch_config', {
+        section: 'roam',
+        patch: { segmentSettings: { 'cam-1': null } },
+      }),
+    )
+    expect(getConfig().roamTour.segmentSettings).toEqual({})
+
     await expect(
       surface.run(
         call('twin.patch_config', {
@@ -295,5 +407,41 @@ describe('BUG-293: twin.patch_config 支持动态映射并拦截原型链键', (
         }),
       ),
     ).rejects.toThrow('不是可配置字段')
+
+    await expect(
+      surface.run(
+        call('twin.patch_config', {
+          section: 'model',
+          patch: { effect: { layerOverrides: 'bad' } },
+        }),
+      ),
+    ).rejects.toThrow('必须是对象')
+
+    await expect(
+      surface.run(
+        call('twin.patch_config', {
+          section: 'model',
+          patch: { effect: { layerOverrides: { constructor: true } } },
+        }),
+      ),
+    ).rejects.toThrow('不是可配置字段')
+
+    await expect(
+      surface.run(
+        call('twin.patch_config', {
+          section: 'model',
+          patch: { effect: { layerOverrides: { holoFloor: 'yes' } } },
+        }),
+      ),
+    ).rejects.toThrow('必须是布尔值或 null')
+
+    await expect(
+      surface.run(
+        call('twin.patch_config', {
+          section: 'roam',
+          patch: { segmentSettings: { 'cam-1': 'bad' } },
+        }),
+      ),
+    ).rejects.toThrow('必须是对象或 null')
   })
 })
