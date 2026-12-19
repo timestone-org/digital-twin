@@ -41,19 +41,89 @@ function isHoverPopup(el: HTMLElement): boolean {
   )
 }
 
+const ZERO_EPSILON = 1e-6
+
+/** 解析节点根元素的线性变换矩阵分量 `[a, b, c, d]`（列主序：`x' = a*x + c*y, y' = b*x + d*y`）。 */
+function linearMatrixOf(
+  root: HTMLElement,
+): readonly [number, number, number, number] {
+  const inline = root.style.transform
+  const computed = inline !== '' ? inline : getComputedStyle(root).transform
+  const matrixMatch =
+    /matrix\(\s*([-\d.eE]+)\s*,\s*([-\d.eE]+)\s*,\s*([-\d.eE]+)\s*,\s*([-\d.eE]+)\s*,/.exec(
+      computed,
+    )
+  if (matrixMatch !== null) {
+    const a = Number(matrixMatch[1])
+    const b = Number(matrixMatch[2])
+    const c = Number(matrixMatch[3])
+    const d = Number(matrixMatch[4])
+    if (
+      Number.isFinite(a) &&
+      Number.isFinite(b) &&
+      Number.isFinite(c) &&
+      Number.isFinite(d)
+    ) {
+      return [a, b, c, d]
+    }
+  }
+  const rotMatch = /rotate\(\s*([-\d.eE]+)deg\s*\)/i.exec(computed)
+  const scaleMatch = /scale\(\s*([-\d.eE]+)(?:\s*,\s*([-\d.eE]+))?\s*\)/i.exec(
+    computed,
+  )
+  const deg = rotMatch !== null ? Number(rotMatch[1]) : 0
+  const sx = scaleMatch !== null ? Number(scaleMatch[1]) : 1
+  const sy =
+    scaleMatch !== null && scaleMatch[2] !== undefined
+      ? Number(scaleMatch[2])
+      : sx
+  if (!Number.isFinite(deg) || !Number.isFinite(sx) || !Number.isFinite(sy)) {
+    return [1, 0, 0, 1]
+  }
+  const rad = (deg * Math.PI) / 180
+  const cos = Math.cos(rad)
+  const sin = Math.sin(rad)
+  // rotate(deg) * scale(sx, sy)
+  return [sx * cos, sx * sin, -sy * sin, sy * cos]
+}
+
+/** 把设计坐标系里的竖向位移 `(0, dy)` 映回旋转/镜像后节点根的局部坐标系。 */
+function verticalDeltaToLocal(
+  root: HTMLElement,
+  dy: number,
+): { dx: number; dy: number } {
+  const [a, b, c, d] = linearMatrixOf(root)
+  const det = a * d - b * c
+  if (!Number.isFinite(det) || Math.abs(det) < ZERO_EPSILON) {
+    return { dx: 0, dy }
+  }
+  const rawDx = (-c / det) * dy
+  const rawDy = (a / det) * dy
+  return {
+    dx: Math.abs(rawDx) < ZERO_EPSILON ? 0 : rawDx,
+    dy: Math.abs(rawDy) < ZERO_EPSILON ? 0 : rawDy,
+  }
+}
+
+function pxCoord(value: number): string {
+  return value === 0 ? '0' : `${value}px`
+}
+
 /**
  * 记下一次挪动：独立的 `translate` 叠在图元自己的 `transform` 之外，Vue 不写这一项，
  * 故重绘不会把它冲掉，复原也只摘这一项。
  * @param el 被挪的元素
+ * @param dx 横向位移（元素父级坐标系的像素）
  * @param dy 竖向位移（元素父级坐标系的像素）
  * @param mirror 是否同时竖向镜像
  */
 function shift(
   el: HTMLElement | SVGElement,
+  dx: number,
   dy: number,
   mirror: boolean,
 ): void {
-  el.style.setProperty('translate', `0 ${dy}px`)
+  el.style.setProperty('translate', `${pxCoord(dx)} ${pxCoord(dy)}`)
   if (mirror) el.style.setProperty('scale', MIRROR_Y)
   el.setAttribute(FLIP_ATTR, '')
 }
@@ -61,10 +131,15 @@ function shift(
 /**
  * 卡片里贴边的子图元（箭头）以卡片中线对折；矢量件同时竖向镜像，让尖朝向节点。
  * ⚠ 文字与流内子图元不动：镜像文字会倒过来，流内的行由卡片自己排。
+ * @param root 节点根元素（用于将屏幕位移逆变换到局部坐标）
  * @param popup 已翻转的卡片
  * @param popupSpan 卡片翻转前的屏幕区间
  */
-function mirrorEdgeChildren(popup: HTMLElement, popupSpan: Twin2dSpan): void {
+function mirrorEdgeChildren(
+  root: HTMLElement,
+  popup: HTMLElement,
+  popupSpan: Twin2dSpan,
+): void {
   const height = popupSpan.end - popupSpan.start
   // 卡片内部坐标 → 屏幕的倍率，含舞台缩放与卡片静止态的那一点缩放
   const scale = popup.offsetHeight > 0 ? height / popup.offsetHeight : 0
@@ -78,7 +153,8 @@ function mirrorEdgeChildren(popup: HTMLElement, popupSpan: Twin2dSpan): void {
       span.start - popupSpan.start,
       span.end - span.start,
     )
-    shift(child, dy / scale, child instanceof SVGElement)
+    const local = verticalDeltaToLocal(root, dy / scale)
+    shift(child, local.dx, local.dy, child instanceof SVGElement)
   }
 }
 
@@ -120,7 +196,8 @@ export function flipHoverPopups(root: HTMLElement): void {
     const popupSpan = spanOf(child)
     const dy = popupFlipOffset(node, popupSpan, bounds)
     if (dy === null) continue
-    shift(child, dy / stageScale, false)
-    mirrorEdgeChildren(child, popupSpan)
+    const local = verticalDeltaToLocal(root, dy / stageScale)
+    shift(child, local.dx, local.dy, false)
+    mirrorEdgeChildren(root, child, popupSpan)
   }
 }

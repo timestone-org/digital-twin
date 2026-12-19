@@ -7,7 +7,7 @@
  * ⚠ 底两层的取值走 `canvasBackdropStyles`、标注的形状走 `Twin2dMarkShape`：编辑画布调的
  * 是同一份，各写各的表现是「编辑器里画一个样、大屏上画另一个样」，而两边单看都对。
  */
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, useId } from 'vue'
 
 import { twin2dIconUrl, twin2dImageUrl } from '../assets'
 import { canvasBackdropStyles } from '../canvasBackdrop'
@@ -94,6 +94,7 @@ interface Twin2dNodeView {
   readSlot: (key: string) => Twin2dSlotRead | null
 }
 
+const stageId = useId()
 const props = withDefaults(
   defineProps<{
     /** 画布：自己的坐标系、底图与图案底。 */
@@ -324,7 +325,7 @@ const empty = computed(
           :slot-values="item.slots"
           :read-slot="item.readSlot"
           :resolve-icon="iconResolver"
-          :id-prefix="item.node.id"
+          :id-prefix="`${stageId}-${item.node.id}`"
         />
       </div>
       <Twin2dMarkLayer

@@ -432,6 +432,7 @@ export { default as Twin2dStage } from './render/Twin2dStage.vue'
 export { default as Twin2dVec } from './render/Twin2dVec.vue'
 export {
   TWIN_2D_BADGE_PRIM_ID,
+  TWIN_2D_BADGE_SHAPE_VARIANTS,
   TWIN_2D_BUILTIN_NODE_STYLES,
   TWIN_2D_BUILTIN_NODE_STYLE_MAP,
   TWIN_2D_CIRCUIT_CAPACITOR,

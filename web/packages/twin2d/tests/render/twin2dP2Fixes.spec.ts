@@ -1,0 +1,249 @@
+/**
+ * @fileoverview @dt/twin2d 中危缺陷验证：跨舞台渐变 ID 隔离、旋转/翻转节点悬浮卡
+ * 逆变换避让，以及 badgeShape 的方角/菱形变体生效。
+ */
+import { mount } from '@vue/test-utils'
+import { afterEach, describe, expect, it } from 'vitest'
+import { defineComponent, h } from 'vue'
+
+import {
+  TWIN_2D_BADGE_PRIM_ID,
+  TWIN_2D_BUILTIN_NODE_STYLES,
+  Twin2dStage,
+  applyVariants,
+  nodeFields,
+  normalizeCanvas,
+  normalizeNode,
+  type Twin2dNodeStyle,
+} from '../../src'
+import { flipHoverPopups } from '../../src/render/hoverPopupFlip'
+import { pin } from '../../src/testing/layoutPin'
+
+const GRADIENT_STYLE: Twin2dNodeStyle = {
+  id: 'grad-box',
+  name: '渐变测试盒',
+  category: 'misc',
+  size: { w: 120, h: 80 },
+  accent: 'var(--accent)',
+  defaultStatus: 'hidden',
+  outline: { kind: 'rect', r: 8 },
+  slots: [],
+  ports: [],
+  variants: [],
+  prims: [
+    {
+      id: 'body',
+      kind: 'vec',
+      at: { kind: 'fill', inset: [0, 0, 0, 0] },
+      size: { w: 'auto', h: 'auto' },
+      minWidth: null,
+      maxWidth: null,
+      z: 0,
+      opacity: 1,
+      hidden: false,
+      when: null,
+      anim: null,
+      transition: null,
+      rotate: 0,
+      scale: 1,
+      transformOrigin: '50% 50%',
+      pointerEvents: 'none',
+      keepUpright: false,
+      coord: 'px',
+      shape: { kind: 'rect', x: 0, y: 0, w: 120, h: 80, rx: 4 },
+      fill: { kind: 'gradient', id: 'g1' },
+      strokes: [],
+      gradients: [
+        {
+          kind: 'linear',
+          id: 'g1',
+          x1: 0,
+          y1: 0,
+          x2: 1,
+          y2: 1,
+          stops: [
+            { id: 's0', color: 'var(--surface-panel)', at: 0 },
+            { id: 's1', color: 'var(--t2-accent)', at: 1 },
+          ],
+        },
+      ],
+      stretch: false,
+    },
+  ],
+}
+
+afterEach(() => {
+  document.body.innerHTML = ''
+})
+
+function buildTransformedStage(transformCss: string): {
+  node: HTMLElement
+  popup: HTMLElement
+} {
+  const stage = document.createElement('div')
+  stage.className = 't2-stage'
+  const viewport = document.createElement('div')
+  viewport.className = 't2-stage__viewport'
+  const node = document.createElement('div')
+  node.style.transform = transformCss
+  const popup = document.createElement('div')
+  popup.style.position = 'absolute'
+  popup.style.opacity = '0'
+  popup.style.pointerEvents = 'none'
+  node.append(popup)
+  viewport.append(node)
+  stage.append(viewport)
+  document.body.append(stage)
+  pin(stage, 0, 600)
+  pin(viewport, 0, 600, 1200)
+  pin(node, 500, 60)
+  pin(popup, 570, 80, 160)
+  return { node, popup }
+}
+
+describe('Twin2dStage 跨舞台 SVG 渐变 ID 隔离', () => {
+  it('同一文档内挂载两个含同名节点的舞台时不产生重复渐变 DOM ID', () => {
+    const node = normalizeNode({
+      id: 'pump-1',
+      styleId: GRADIENT_STYLE.id,
+      x: 40,
+      y: 40,
+    })
+    expect(node).not.toBeNull()
+    const stageProps = {
+      canvas: normalizeCanvas({ width: 400, height: 300 }),
+      nodes: node === null ? [] : [node],
+      edges: [],
+      marks: [],
+      nodeStyles: [GRADIENT_STYLE],
+      edgeStyles: [],
+    }
+
+    // ⚠ 必须在同一个 Vue app 内挂两份：`useId()` 按应用实例计数
+    const pair = mount(
+      defineComponent({
+        setup() {
+          return () =>
+            h('div', [h(Twin2dStage, stageProps), h(Twin2dStage, stageProps)])
+        },
+      }),
+      { attachTo: document.body },
+    )
+
+    const stages = pair.findAllComponents(Twin2dStage)
+    expect(stages).toHaveLength(2)
+    const first = stages[0]
+    const second = stages[1]
+    expect(first).toBeDefined()
+    expect(second).toBeDefined()
+    if (first === undefined || second === undefined) return
+
+    const firstIds = first
+      .findAll('.t2-node linearGradient, .t2-node radialGradient')
+      .map((el) => el.attributes('id') ?? '')
+    const secondIds = second
+      .findAll('.t2-node linearGradient, .t2-node radialGradient')
+      .map((el) => el.attributes('id') ?? '')
+    expect(firstIds).toHaveLength(1)
+    expect(secondIds).toHaveLength(1)
+    expect(firstIds[0]).not.toBe(secondIds[0])
+    expect(first.find('.t2-node rect').attributes('fill')).toBe(
+      `url(#${firstIds[0]})`,
+    )
+    expect(second.find('.t2-node rect').attributes('fill')).toBe(
+      `url(#${secondIds[0]})`,
+    )
+
+    pair.unmount()
+  })
+})
+
+describe('flipHoverPopups 旋转与翻转坐标系逆变换', () => {
+  it('flipY 与 rotate(180deg) 反向补偿局部 dy，避免继续把悬浮卡推离舞台', () => {
+    const flipped = buildTransformedStage(
+      'translate(10px, 20px) rotate(0deg) scale(1, -1)',
+    )
+    flipHoverPopups(flipped.node)
+    expect(flipped.popup.style.getPropertyValue('translate')).toBe('0 320px')
+
+    const rotated180 = buildTransformedStage(
+      'translate(10px, 20px) rotate(180deg) scale(1, 1)',
+    )
+    flipHoverPopups(rotated180.node)
+    expect(rotated180.popup.style.getPropertyValue('translate')).toBe('0 320px')
+  })
+
+  it('rotate(90deg) 与 rotate(270deg) 映回局部横向轴，保证屏幕方向仍垂直翻转', () => {
+    const rotated90 = buildTransformedStage(
+      'translate(10px, 20px) rotate(90deg) scale(1, 1)',
+    )
+    flipHoverPopups(rotated90.node)
+    expect(rotated90.popup.style.getPropertyValue('translate')).toBe('-320px 0')
+
+    const rotated270 = buildTransformedStage(
+      'translate(10px, 20px) rotate(270deg) scale(1, 1)',
+    )
+    flipHoverPopups(rotated270.node)
+    expect(rotated270.popup.style.getPropertyValue('translate')).toBe('320px 0')
+  })
+})
+
+describe('badgeShape 内置预置变体生效', () => {
+  it('全部带角标的内置设备样式对 square 与 diamond 均覆盖角标形状与菱形反旋文字', () => {
+    const chromeStyles = TWIN_2D_BUILTIN_NODE_STYLES.filter((style) =>
+      style.prims.some((prim) => prim.id === TWIN_2D_BADGE_PRIM_ID),
+    )
+    expect(chromeStyles).toHaveLength(11)
+    for (const style of chromeStyles) {
+      const squareNode = normalizeNode({
+        id: 'n1',
+        styleId: style.id,
+        badge: '1',
+        badgeShape: 'square',
+      })
+      const diamondNode = normalizeNode({
+        id: 'n1',
+        styleId: style.id,
+        badge: '1',
+        badgeShape: 'diamond',
+      })
+      expect(squareNode).not.toBeNull()
+      expect(diamondNode).not.toBeNull()
+      if (squareNode === null || diamondNode === null) continue
+
+      const squareOut = applyVariants(style.prims, style.variants, {
+        status: 'online',
+        states: new Set(),
+        tags: new Map(),
+        slots: new Map(),
+        fields: nodeFields(squareNode),
+      })
+      const diamondOut = applyVariants(style.prims, style.variants, {
+        status: 'online',
+        states: new Set(),
+        tags: new Map(),
+        slots: new Map(),
+        fields: nodeFields(diamondNode),
+      })
+      const squareBadge = squareOut.prims.find(
+        (prim) => prim.id === TWIN_2D_BADGE_PRIM_ID,
+      )
+      const diamondBadge = diamondOut.prims.find(
+        (prim) => prim.id === TWIN_2D_BADGE_PRIM_ID,
+      )
+      expect(squareBadge?.kind).toBe('box')
+      if (squareBadge?.kind === 'box') {
+        expect(typeof squareBadge.radius).toBe('number')
+      }
+      expect(diamondBadge?.kind).toBe('box')
+      if (diamondBadge?.kind === 'box') {
+        expect(typeof diamondBadge.radius).toBe('number')
+        expect(diamondBadge.rotate).toBe(45)
+        const textChild = diamondBadge.children.find(
+          (prim) => prim.id === 'badge-text',
+        )
+        expect(textChild?.rotate).toBe(-45)
+      }
+    }
+  })
+})

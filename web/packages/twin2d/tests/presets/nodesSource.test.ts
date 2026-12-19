@@ -859,6 +859,8 @@ describe('四个能源源预置样式', () => {
         'label-left',
         'label-right',
         'label-inside',
+        'badge-shape-square',
+        'badge-shape-diamond',
       ])
     }
     const style = styleOf('waste-heat-source')

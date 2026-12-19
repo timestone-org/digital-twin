@@ -250,6 +250,8 @@ describe('进汇总的是带子类变体的那一份', () => {
         'label-left',
         'label-right',
         'label-inside',
+        'badge-shape-square',
+        'badge-shape-diamond',
       ])
     }
   })
@@ -268,6 +270,8 @@ describe('进汇总的是带子类变体的那一份', () => {
         'label-left',
         'label-right',
         'label-inside',
+        'badge-shape-square',
+        'badge-shape-diamond',
       ])
     }
   })

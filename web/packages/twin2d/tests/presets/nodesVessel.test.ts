@@ -361,6 +361,8 @@ describe('两个储能容器预置样式', () => {
         'label-left',
         'label-right',
         'label-inside',
+        'badge-shape-square',
+        'badge-shape-diamond',
       ])
     }
   })
