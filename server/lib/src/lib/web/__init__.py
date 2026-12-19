@@ -19,11 +19,13 @@ from lib.web.response import (
     ok,
 )
 from lib.web.server import serve_http
+from lib.web.streaming import ClosingStreamingResponse, closing_iterator
 
 __all__ = [
     "SUCCESS_CODE",
     "ApiResponse",
     "ApiSurface",
+    "ClosingStreamingResponse",
     "CursorPage",
     "CursorParams",
     "Page",
@@ -31,6 +33,7 @@ __all__ = [
     "ReadinessProbe",
     "RequestContextMiddleware",
     "Runtime",
+    "closing_iterator",
     "create_app",
     "cursor_params",
     "decode_cursor",

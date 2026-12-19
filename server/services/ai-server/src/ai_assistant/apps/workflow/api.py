@@ -24,7 +24,7 @@ from ai_assistant.upstream.identity import caller_headers
 from lib.auth import CallerContext
 from lib.errors import AppError, InfraError
 from lib.logging import current_log_context, get_logger
-from lib.web import ApiResponse, ok
+from lib.web import ApiResponse, ClosingStreamingResponse, ok
 from llmcore.output import events
 
 MODELING_VIEW = "modeling:view"
@@ -63,7 +63,7 @@ async def suggest_workflow(
     instructions = cast("str", request.app.state.workflow_instructions)
     headers = caller_headers(request.headers)
     if _accepts_events(request):
-        return StreamingResponse(
+        return ClosingStreamingResponse(
             _proposal_frames(container, headers, body, instructions),
             media_type=_EVENT_STREAM,
             headers=_STREAM_HEADERS,

@@ -80,6 +80,7 @@ from ai_assistant.llm import (
 from ai_assistant.settings import MAX_HISTORY_MESSAGES
 from lib.errors import ValidationFailed
 from lib.logging import get_logger
+from lib.web import closing_iterator
 from llmcore.memory import (
     HistoryRow,
     Summarizer,
@@ -388,16 +389,19 @@ async def advance(
     messages = opened[0]
     produced: list[TurnStep] = []
     outcome: TurnOutcome | None = None
-    async for item in stream_context(turn, messages, updates):
-        if isinstance(item, TurnOutcome):
-            outcome = with_window_defaults(item, payload.client_tools)
-            continue
-        if isinstance(item, TurnStep):
-            produced.append(item)
-        yield item
-        # 计划刚写完的那一步后面紧跟一帧快照：前端的清单与步骤同步长
-        if _wrote_plan(item) and plans.latest is not None:
-            yield plan_service.PlanUpdate(plan=plans.latest)
+    async with closing_iterator(
+        stream_context(turn, messages, updates)
+    ) as items:
+        async for item in items:
+            if isinstance(item, TurnOutcome):
+                outcome = with_window_defaults(item, payload.client_tools)
+                continue
+            if isinstance(item, TurnStep):
+                produced.append(item)
+            yield item
+            # 计划刚写完的那一步后面紧跟一帧快照：前端的清单与步骤同步长
+            if _wrote_plan(item) and plans.latest is not None:
+                yield plan_service.PlanUpdate(plan=plans.latest)
     if outcome is not None:
         await _persist_turn(deps, chat_session_id, payload, outcome, produced)
         yield outcome

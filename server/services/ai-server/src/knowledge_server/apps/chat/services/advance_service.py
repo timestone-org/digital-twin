@@ -70,6 +70,7 @@ from knowledge_server.apps.knowledge.services.assembly import (
 from knowledge_server.container import Container
 from knowledge_server.settings import HISTORY_DROP_STEP, MAX_HISTORY_MESSAGES
 from lib.auth import CallerContext
+from lib.web import closing_iterator
 from llmcore import ModelChoice
 from llmcore.memory import (
     HistoryRow,
@@ -385,21 +386,23 @@ async def advance(
         )
     produced: list[TurnStep] = []
     outcome: TurnOutcome | None = None
-    async for item in stream_turn(turn, messages):
-        if isinstance(item, TurnOutcome):
-            outcome = item
-            continue
-        if isinstance(item, TurnStep):
-            produced.append(item)
-        yield item
+    async with closing_iterator(stream_turn(turn, messages)) as items:
+        async for item in items:
+            if isinstance(item, TurnOutcome):
+                outcome = item
+                continue
+            if isinstance(item, TurnStep):
+                produced.append(item)
+            yield item
     if outcome is not None:
         cited = await _stored(
             deps, chat_session_id, payload, (outcome, produced), ledger
         )
-        async for tail in _closing(
-            deps, chat_session_id, payload, cited, outcome
-        ):
-            yield tail
+        async with closing_iterator(
+            _closing(deps, chat_session_id, payload, cited, outcome)
+        ) as tails:
+            async for tail in tails:
+                yield tail
 
 
 def _turn_deps(

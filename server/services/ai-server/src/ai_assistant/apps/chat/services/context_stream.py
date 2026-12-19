@@ -12,6 +12,7 @@ from langchain_core.messages import BaseMessage
 from ai_assistant.apps.chat.errors import ChatContextTooLarge
 from ai_assistant.apps.chat.services.context_model import ContextModel
 from ai_assistant.apps.chat.services.model_retry import RetryingModel
+from lib.web import closing_iterator
 from llmcore.output.payloads import ContextPayload
 from llmcore.ports import ModelChoice
 from llmcore.turn.budget import ToolBatchTooLarge
@@ -71,8 +72,9 @@ async def _pump(
 ) -> None:
     """将回合事件、失败和结束标记加入队列；Args: deps, messages, queue。"""
     try:
-        async for item in stream_turn(deps, messages):
-            queue.put_nowait(item)
+        async with closing_iterator(stream_turn(deps, messages)) as items:
+            async for item in items:
+                queue.put_nowait(item)
     except ToolBatchTooLarge as error:
         queue.put_nowait(ChatContextTooLarge(error.message))
     except Exception as error:
