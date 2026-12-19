@@ -134,7 +134,9 @@ async def append_day(
             rules=context.rules,
             should_lock_units=True,
         )
-        batch = await ac_startup_batch_crud.find_current(write, room_id)
+        batch = await ac_startup_batch_crud.find_current(
+            write, room_id, should_lock=True
+        )
         if (
             batch is None
             or batch.id != batch_id
