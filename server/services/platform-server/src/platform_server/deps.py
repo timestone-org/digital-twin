@@ -14,6 +14,7 @@ from typing import Annotated
 from fastapi import Depends, Header, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from lib.idempotency import normalize_idempotency_key
 from lib.objectstore import ObjectStore
 from lib.stream import StreamLike
 from lib.web.authdeps import (
@@ -93,11 +94,11 @@ def get_stream(
 def get_idempotency_key(
     idempotency_key: Annotated[str | None, Header()] = None,
 ) -> str | None:
-    """取幂等键。
+    """取幂等键；空白或非法值一律拒绝。
 
     Args: idempotency_key。
     """
-    return idempotency_key
+    return normalize_idempotency_key(idempotency_key)
 
 
 def _signing_secret_of(request: Request) -> str:

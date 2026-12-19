@@ -7,6 +7,7 @@ from fastapi import Depends, Header, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ai_server.catalog_container import Container
+from lib.idempotency import normalize_idempotency_key
 from lib.web.authdeps import (
     REQUIRED_CODES_ATTR,
     REQUIRED_MODE_ATTR,
@@ -61,11 +62,11 @@ async def get_session(
 def get_idempotency_key(
     idempotency_key: Annotated[str | None, Header()] = None,
 ) -> str | None:
-    """取幂等键。
+    """取幂等键；空白或非法值一律拒绝。
 
     Args: idempotency_key。
     """
-    return idempotency_key
+    return normalize_idempotency_key(idempotency_key)
 
 
 def _signing_secret_of(request: Request) -> str:

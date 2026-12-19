@@ -24,6 +24,7 @@ from lib.auth import (
     REASON_MISSING,
     REASON_TRUNCATED,
 )
+from lib.idempotency import normalize_idempotency_key
 from lib.web.authdeps import (
     REQUIRED_CODES_ATTR,
     REQUIRED_MODE_ATTR,
@@ -85,7 +86,7 @@ def get_idempotency_key(
 
     Args: idempotency_key。
     """
-    return idempotency_key
+    return normalize_idempotency_key(idempotency_key)
 
 
 def _message_of(reason: str) -> str:

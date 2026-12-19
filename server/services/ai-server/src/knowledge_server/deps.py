@@ -19,6 +19,7 @@ from knowledge_server.apps.knowledge.services.sources import (
 )
 from knowledge_server.apps.knowledge.services.sync_service import Sessions
 from knowledge_server.container import Container
+from lib.idempotency import normalize_idempotency_key
 from lib.web.authdeps import build_auth_deps
 
 
@@ -72,11 +73,11 @@ def get_sync_sessions(
 def get_idempotency_key(
     idempotency_key: Annotated[str | None, Header()] = None,
 ) -> str | None:
-    """取幂等键。
+    """取幂等键；空白或非法值一律拒绝。
 
     Args: idempotency_key。
     """
-    return idempotency_key
+    return normalize_idempotency_key(idempotency_key)
 
 
 def _signing_secret_of(request: Request) -> str:

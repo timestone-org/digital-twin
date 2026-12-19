@@ -10,8 +10,19 @@ from typing import Any
 import pytest
 from pydantic import BaseModel
 
-from lib.errors import AppError, Conflict, DependencyUnavailable
-from lib.idempotency import CLAIM_TTL_S, RESULT_TTL_S, IdempotencyStore
+from lib.errors import (
+    AppError,
+    Conflict,
+    DependencyUnavailable,
+    ValidationFailed,
+)
+from lib.idempotency import (
+    CLAIM_TTL_S,
+    MAX_IDEMPOTENCY_KEY_LENGTH,
+    RESULT_TTL_S,
+    IdempotencyStore,
+    normalize_idempotency_key,
+)
 from lib.testing import InMemoryCache
 
 CALLER = uuid.UUID("0192f0c0-0000-7000-8000-0000000000aa")
@@ -377,3 +388,78 @@ def test_nonpositive_claim_lifetime_is_rejected() -> None:
         IdempotencyStore(
             cache=InMemoryCache(), namespace=NAMESPACE, claim_ttl_s=0
         )
+
+
+class _FlakyDeleteCache(InMemoryCache):
+    """释放占位时缓存瞬时不可用。"""
+
+    async def delete_if_owner(self, key: str, value: str) -> bool:
+        del key, value
+        raise DependencyUnavailable("缓存瞬时不可用")
+
+
+async def test_claim_release_cache_failure_preserves_original_error() -> None:
+    store = IdempotencyStore.for_database_writes(_FlakyDeleteCache(), NAMESPACE)
+
+    async def failing() -> Result:
+        raise ValidationFailed("参数不合法")
+
+    with pytest.raises(ValidationFailed, match="参数不合法"):
+        await store.run_once(
+            endpoint="create",
+            key="k-release-fail",
+            caller=CALLER,
+            model=Result,
+            action=failing,
+        )
+
+
+@pytest.mark.parametrize(
+    "bad_key",
+    ["", "   ", "\t\n", "a\x00b", "x" * (MAX_IDEMPOTENCY_KEY_LENGTH + 1)],
+    ids=["empty", "spaces", "whitespace", "control-char", "overlong"],
+)
+async def test_invalid_idempotency_keys_are_rejected(bad_key: str) -> None:
+    store = build_store()
+    calls: list[int] = []
+
+    async def action() -> Result:
+        calls.append(1)
+        return Result(value=1)
+
+    with pytest.raises(ValidationFailed):
+        normalize_idempotency_key(bad_key)
+    with pytest.raises(ValidationFailed):
+        await store.run_once(
+            endpoint="create",
+            key=bad_key,
+            caller=CALLER,
+            model=Result,
+            action=action,
+        )
+    assert calls == []
+
+
+async def test_padded_idempotency_key_strips_surrounding_whitespace() -> None:
+    store = build_store()
+    calls: list[int] = []
+
+    async def action() -> Result:
+        calls.append(1)
+        return Result(value=len(calls))
+
+    first = await store.run_once(
+        endpoint="create",
+        key="  padded-key  ",
+        caller=CALLER,
+        model=Result,
+        action=action,
+    )
+    second = await store.run_once(
+        endpoint="create",
+        key="padded-key",
+        caller=CALLER,
+        model=Result,
+        action=action,
+    )
+    assert (first.value, second.value, calls) == (1, 1, [1])

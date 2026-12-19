@@ -17,7 +17,12 @@ from uuid import UUID
 from pydantic import BaseModel
 
 from lib.cache.protocol import CacheLike
-from lib.errors import AppError, Conflict, DependencyUnavailable
+from lib.errors import (
+    AppError,
+    Conflict,
+    DependencyUnavailable,
+    ValidationFailed,
+)
 from lib.logging import get_logger
 from lib.utils.ids import uuid7
 
@@ -26,9 +31,29 @@ RESULT_TTL_S = 86_400
 # 「正在处理」的占位比结果短得多：进程崩在中途时，这个键必须自己过期，
 # 否则同一个幂等键会被永久拒绝，而调用方无从得知该等多久。
 CLAIM_TTL_S = 300
+MAX_IDEMPOTENCY_KEY_LENGTH = 256
 _UNCONFIRMED_MARKER = "outcome_unknown"
 
 _logger = get_logger("lib.idempotency")
+
+
+def _clean_key(key: str) -> str:
+    cleaned = key.strip()
+    if not cleaned:
+        raise ValidationFailed("Idempotency-Key 不能为空")
+    if len(cleaned) > MAX_IDEMPOTENCY_KEY_LENGTH:
+        raise ValidationFailed("Idempotency-Key 长度超出上限")
+    if any(not character.isprintable() for character in cleaned):
+        raise ValidationFailed("Idempotency-Key 包含非法字符")
+    return cleaned
+
+
+def normalize_idempotency_key(key: str | None) -> str | None:
+    """校验并规整幂等键；未传返回 None，空白、控制字符或超长直接拒绝。
+
+    Args: key。
+    """
+    return None if key is None else _clean_key(key)
 
 
 @dataclass(frozen=True)
@@ -78,8 +103,9 @@ class IdempotencyStore:
 
         Args: endpoint, key, caller, model。
         """
+        normalized = _clean_key(key)
         cached: Any | None = await self.cache.get_json(
-            self._result_key(endpoint, key, caller)
+            self._result_key(endpoint, normalized, caller)
         )
         return None if cached is None else model.model_validate(cached)
 
@@ -96,15 +122,16 @@ class IdempotencyStore:
 
         Args: endpoint, key, caller, model, action。
         """
-        if key is None:
+        normalized = normalize_idempotency_key(key)
+        if normalized is None:
             return await action()
         cached = await self.lookup_result(
-            endpoint=endpoint, key=key, caller=caller, model=model
+            endpoint=endpoint, key=normalized, caller=caller, model=model
         )
         if cached is not None:
             return cached
         claim_key, owner = await self._claim(
-            endpoint=endpoint, key=key, caller=caller
+            endpoint=endpoint, key=normalized, caller=caller
         )
         try:
             result = await action()
@@ -116,10 +143,10 @@ class IdempotencyStore:
             if self._should_retain_failure(error):
                 await self._retain_unconfirmed(claim_key, owner, endpoint)
             else:
-                await self.cache.delete_if_owner(claim_key, owner)
+                await self._release_claim(claim_key, owner, endpoint)
             raise
         await self._remember_success(
-            self._result_key(endpoint, key, caller), endpoint, result
+            self._result_key(endpoint, normalized, caller), endpoint, result
         )
         return result
 
@@ -146,6 +173,23 @@ class IdempotencyStore:
             _logger.warning(
                 "idempotency_result_store_failed",
                 "幂等结果没存上，本次仍按成功返回",
+                endpoint=endpoint,
+                error=error,
+            )
+
+    async def _release_claim(
+        self, claim_key: str, owner: str, endpoint: str
+    ) -> None:
+        """释放已确认未执行的占位；缓存不可用时只记告警，不掩盖真实错误。
+
+        Args: claim_key, owner, endpoint。
+        """
+        try:
+            await self.cache.delete_if_owner(claim_key, owner)
+        except DependencyUnavailable as error:
+            _logger.warning(
+                "idempotency_claim_release_failed",
+                "未能释放失败请求的幂等占位，原始业务错误照常返回",
                 endpoint=endpoint,
                 error=error,
             )
