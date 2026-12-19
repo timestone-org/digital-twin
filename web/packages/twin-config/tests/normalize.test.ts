@@ -251,6 +251,28 @@ describe('normalizeTwinConfig 的实体', () => {
     ).toBe(10)
   })
 
+  it('锚点 alertValue 接受有限数字与布尔值并归一为幂等字符串', () => {
+    const config = normalizeTwinConfig({
+      anchors: [
+        { id: 'a-num', alertValue: 1 },
+        { id: 'a-zero', alertValue: 0 },
+        { id: 'a-bool', alertValue: true },
+        { id: 'a-false', alertValue: false },
+        { id: 'a-nan', alertValue: Number.NaN },
+        { id: 'a-inf', alertValue: Number.POSITIVE_INFINITY },
+      ],
+    })
+    expect(config.anchors.map((a) => a.alertValue)).toEqual([
+      '1',
+      '0',
+      'true',
+      'false',
+      undefined,
+      undefined,
+    ])
+    expect(normalizeTwinConfig(config)).toEqual(config)
+  })
+
   it('非对象的部件与锚点条目一并丢掉', () => {
     expect(normalizeTwinConfig({ parts: ['x', 3, null] }).parts).toEqual([])
     expect(normalizeTwinConfig({ anchors: [[]] }).anchors).toEqual([])

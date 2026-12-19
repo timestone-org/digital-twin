@@ -45,15 +45,26 @@ function numericReading(value: unknown): number | null {
 
 /**
  * 两个值相等吗。
- * ⚠ 两边都能当数时按数比：点位下发的 `1` 与档位里填的 `"1"` 不按数比就永远对不上，
- * 而界面上两者看起来一模一样。比不了数时按不分大小写的字符串比。
+ * ⚠ 两边都能当数时按数比：点位下发的 `1` 与配置里填的 `"1"` 不按数比就永远对不上，
+ * 而界面上两者看起来一模一样。比不了数时按去空白、不分大小写的字符串比。
+ * @param expected 配置里的期望文本
+ * @param value 点位实时读数
  */
-function sameValue(expected: string, value: unknown): boolean {
+export function sameTwinValue(expected: string, value: unknown): boolean {
+  const reading = finiteValue(value)
+  if (reading === undefined || reading === null) return false
   const left = toFiniteNumber(expected)
-  const right = numericReading(value)
+  const right = numericReading(reading)
   if (left !== null && right !== null) return left === right
-  const text = typeof value === 'string' ? value.trim() : String(value)
-  return text.toLowerCase() === expected.toLowerCase()
+  if (
+    typeof reading !== 'string' &&
+    typeof reading !== 'number' &&
+    typeof reading !== 'boolean'
+  ) {
+    return false
+  }
+  const text = typeof reading === 'string' ? reading.trim() : String(reading)
+  return text.toLowerCase() === expected.trim().toLowerCase()
 }
 
 /** 落在 [from, to) 里吗；两端为 null 即那一侧不设限。 */
@@ -66,7 +77,7 @@ function inRange(stop: TwinTintStop, value: unknown): boolean {
 
 function hits(stop: TwinTintStop, value: unknown): boolean {
   return stop.match === 'equals'
-    ? sameValue(stop.equals, value)
+    ? sameTwinValue(stop.equals, value)
     : inRange(stop, value)
 }
 

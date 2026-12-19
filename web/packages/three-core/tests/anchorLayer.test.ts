@@ -86,6 +86,51 @@ describe('部件读数入口', () => {
     button?.click()
     expect(open).toHaveBeenCalledTimes(1)
   })
+
+  it('数值、布尔与大小写不敏感字符串读数均可触发并解除锚点告警', () => {
+    const layer = layerOn(host())
+    layer.build([
+      anchor({ id: 'a-num', name: '故障码', alertValue: '1' }),
+      anchor({ id: 'a-zero', name: '停机位', alertValue: '0' }),
+      anchor({ id: 'a-bool', name: '报警开关', alertValue: 'true' }),
+      anchor({ id: 'a-bool-num', name: '故障信号', alertValue: '1' }),
+      anchor({ id: 'a-str', name: '状态', alertValue: 'ALARM' }),
+    ])
+    const badges = (): HTMLElement[] =>
+      layer.group.children
+        .filter((child): child is CSS2DObject => child instanceof CSS2DObject)
+        .map((child) => child.element.firstElementChild as HTMLElement)
+
+    layer.setValues({
+      'a-num': { value: 1 },
+      'a-zero': { value: 0 },
+      'a-bool': { value: true },
+      'a-bool-num': { value: true },
+      'a-str': { value: ' alarm ' },
+    })
+    expect(badges().map((badge) => badge.dataset.alert)).toEqual([
+      'true',
+      'true',
+      'true',
+      'true',
+      'true',
+    ])
+
+    layer.setValues({
+      'a-num': { value: 0 },
+      'a-zero': { value: 1 },
+      'a-bool': { value: false },
+      'a-bool-num': { value: false },
+      'a-str': { value: 'ok' },
+    })
+    expect(badges().map((badge) => badge.dataset.alert)).toEqual([
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    ])
+  })
 })
 
 describe('建锚点', () => {

@@ -53,17 +53,22 @@ function normalizePart(raw: unknown, index: number): TwinPart | null {
   }
 }
 
+function normalizeAlertValue(raw: unknown): string {
+  if (typeof raw === 'number') return Number.isFinite(raw) ? String(raw) : ''
+  if (typeof raw === 'boolean') return String(raw)
+  return trimmedString(raw)
+}
+
 function normalizeAnchor(raw: unknown, index: number): TwinAnchor | null {
   if (!isRecord(raw)) return null
   const decimals = toFiniteNumber(raw.decimals)
+  const alertValue = normalizeAlertValue(raw.alertValue)
   return {
     id: entityId(raw.id, 'anchor', index),
     ...(trimmedString(raw.detailPartId)
       ? { detailPartId: trimmedString(raw.detailPartId) }
       : {}),
-    ...(trimmedString(raw.alertValue)
-      ? { alertValue: trimmedString(raw.alertValue) }
-      : {}),
+    ...(alertValue ? { alertValue } : {}),
     name: trimmedString(raw.name),
     position: vec3(raw.position, ORIGIN),
     label: trimmedString(raw.label),

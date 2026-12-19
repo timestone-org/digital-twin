@@ -47,11 +47,42 @@ function normalized(value: Vec3): Vec3 {
   return length < MIN_ORBIT_RADIUS ? value : scaledVec3(value, 1 / length)
 }
 
-/** 单位向量的球面插值；夹角过小时退回线性，否则除数趋零后方向会整个翻掉。 */
+function crossVec3(left: Vec3, right: Vec3): Vec3 {
+  return [
+    left[1] * right[2] - left[2] * right[1],
+    left[2] * right[0] - left[0] * right[2],
+    left[0] * right[1] - left[1] * right[0],
+  ]
+}
+
+/** 与单位向量正交的确定性单位切向量；优先沿水平大圆绕行，近竖直时改用 +X 轴。 */
+function orthogonalTangent(unit: Vec3): Vec3 {
+  const horizontal = crossVec3([0, 1, 0], unit)
+  return normalized(
+    lengthOf(horizontal) >= MIN_SLERP_ANGLE
+      ? horizontal
+      : crossVec3([1, 0, 0], unit),
+  )
+}
+
+/** 单位向量的球面插值；近 0° 退回线性，近 180° 沿正交大圆旋转，避免除零或半径塌陷。 */
 function slerpDirection(from: Vec3, to: Vec3, t: number): Vec3 {
   const dot = clamp(from[0] * to[0] + from[1] * to[1] + from[2] * to[2], -1, 1)
   const angle = Math.acos(dot)
   if (angle < MIN_SLERP_ANGLE) return normalized(lerpVec3(from, to, t))
+  if (Math.PI - angle < MIN_SLERP_ANGLE) {
+    if (t <= 0) return from
+    if (t >= 1) return to
+    const theta = t * Math.PI
+    const tangent = orthogonalTangent(from)
+    const cos = Math.cos(theta)
+    const sin = Math.sin(theta)
+    return [
+      from[0] * cos + tangent[0] * sin,
+      from[1] * cos + tangent[1] * sin,
+      from[2] * cos + tangent[2] * sin,
+    ]
+  }
   const sine = Math.sin(angle)
   const wFrom = Math.sin((1 - t) * angle) / sine
   const wTo = Math.sin(t * angle) / sine

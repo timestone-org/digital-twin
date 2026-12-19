@@ -183,6 +183,7 @@ export {
 export {
   partAppearance,
   partTintColor,
+  sameTwinValue,
   tintStopText,
   tintedParts,
 } from './partTint'

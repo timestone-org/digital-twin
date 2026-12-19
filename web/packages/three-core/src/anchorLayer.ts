@@ -8,7 +8,11 @@ import type {
   TwinAnchorValue,
   TwinAnchorValues,
 } from '@dt/twin-config'
-import { formatAnchorText, formatValueText } from '@dt/twin-config'
+import {
+  formatAnchorText,
+  formatValueText,
+  sameTwinValue,
+} from '@dt/twin-config'
 import * as THREE from 'three'
 import { CSS2DObject } from 'three/examples/jsm/renderers/CSS2DRenderer.js'
 
@@ -163,7 +167,9 @@ function applyBadgeState(
     return
   }
   const alert =
-    Boolean(entry.anchor.alertValue) && value?.value === entry.anchor.alertValue
+    entry.anchor.alertValue !== undefined &&
+    entry.anchor.alertValue !== '' &&
+    sameTwinValue(entry.anchor.alertValue, value?.value)
   if (alert) entry.badge.dataset.alert = 'true'
   else delete entry.badge.dataset.alert
   if (hasReading && value?.isStale === true) {
