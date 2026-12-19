@@ -283,6 +283,8 @@ describe('子类变体排在交互态之前', () => {
       'label-left',
       'label-right',
       'label-inside',
+      'badge-shape-square',
+      'badge-shape-diamond',
     ])
   })
 
@@ -299,6 +301,8 @@ describe('子类变体排在交互态之前', () => {
       'label-left',
       'label-right',
       'label-inside',
+      'badge-shape-square',
+      'badge-shape-diamond',
     ])
   })
 

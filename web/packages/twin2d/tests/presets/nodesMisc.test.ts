@@ -313,6 +313,8 @@ describe('文字标注（text）', () => {
       'label-left',
       'label-right',
       'label-inside',
+      'badge-shape-square',
+      'badge-shape-diamond',
     ])
     expect(style.variants[0]?.patch['status-dot']?.anim).toEqual({
       kind: 'pulse',

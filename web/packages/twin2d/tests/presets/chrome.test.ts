@@ -9,6 +9,7 @@ import { normalizeNodeStyle } from '../../src/normalizeStyles'
 import { normalizePrim, normalizePrimPatch } from '../../src/normalizePrims'
 import {
   TWIN_2D_BADGE_PRIM_ID,
+  TWIN_2D_BADGE_SHAPE_VARIANTS,
   TWIN_2D_LABEL_OUTER_PRIM_ID,
   TWIN_2D_LABEL_VARIANTS,
   badgePrim,
@@ -88,13 +89,19 @@ describe('两枚外挂件挂在每一份预置样式上', () => {
     }
   })
 
-  it('十一份样式各带三条名位变体，且排在自己那批变体之后', () => {
+  it('十一份样式各带三条名位变体与两条角标形状变体，且排在自己那批变体之后', () => {
     for (const style of ALL_STYLES) {
       const ids = style.variants.map((variant) => variant.id)
 
-      expect([style.id, ids.slice(-3)]).toEqual([
+      expect([style.id, ids.slice(-5)]).toEqual([
         style.id,
-        ['label-left', 'label-right', 'label-inside'],
+        [
+          'label-left',
+          'label-right',
+          'label-inside',
+          'badge-shape-square',
+          'badge-shape-diamond',
+        ],
       ])
     }
   })
@@ -192,7 +199,9 @@ describe('twin2dWithChrome 只做追加', () => {
       TWIN_2D_BADGE_PRIM_ID,
       TWIN_2D_LABEL_OUTER_PRIM_ID,
     ])
-    expect(dressed.variants).toHaveLength(3)
+    expect(dressed.variants).toHaveLength(
+      TWIN_2D_LABEL_VARIANTS.length + TWIN_2D_BADGE_SHAPE_VARIANTS.length,
+    )
     expect(dressed.size).toEqual(bare.size)
   })
 })

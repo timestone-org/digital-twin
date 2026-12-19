@@ -584,11 +584,15 @@ describe('节点层', () => {
     expect(seen).toEqual(['a/temp'])
   })
 
-  it('实例前缀用节点 id，同页两张图的局部渐变 id 不会撞', () => {
+  it('实例前缀带舞台唯一标识与节点 id，同页两张图的局部渐变 id 不会撞', () => {
     const boxes = render().findAllComponents(Twin2dNodeBox)
+    const firstPrefix = boxes[0]?.props('idPrefix')
+    const secondPrefix = boxes[1]?.props('idPrefix')
 
-    expect(boxes[0]?.props('idPrefix')).toBe('a')
-    expect(boxes[1]?.props('idPrefix')).toBe('b')
+    expect(firstPrefix).toEqual(expect.stringMatching(/-a$/))
+    expect(secondPrefix).toEqual(expect.stringMatching(/-b$/))
+    expect(firstPrefix).not.toBe('a')
+    expect(secondPrefix).not.toBe('b')
   })
 })
 

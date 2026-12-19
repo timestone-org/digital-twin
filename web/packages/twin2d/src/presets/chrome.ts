@@ -40,6 +40,8 @@ const NAME_INSIDE_MAX_WIDTH = '92%'
 
 /** 角标图元的 id；节点级 patch 与变体补丁按它寻址。 */
 export const TWIN_2D_BADGE_PRIM_ID = 'badge'
+/** 角标文字图元的 id；菱形档反旋文字保持正向。 */
+const BADGE_TEXT_PRIM_ID = 'badge-text'
 
 /** 外置显示名图元的 id。 */
 export const TWIN_2D_LABEL_OUTER_PRIM_ID = 'label-outer'
@@ -122,7 +124,9 @@ const NAME_AT: Record<Twin2dNamePos, Twin2dPlacement> = {
  */
 function badgeText(): Twin2dTxtPrim {
   return {
-    ...txtOf(primBase('badge-text', IN_FLOW, AUTO_SIZE), { kind: 'badge' }),
+    ...txtOf(primBase(BADGE_TEXT_PRIM_ID, IN_FLOW, AUTO_SIZE), {
+      kind: 'badge',
+    }),
     font: {
       family: DISPLAY_FAMILY,
       size: 15,
@@ -248,6 +252,28 @@ export const TWIN_2D_LABEL_VARIANTS: readonly Twin2dVariant[] = [
 ]
 
 /**
+ * 角标形状非缺省那两档（`square` / `diamond`）的变体；缺省 `round` 沿用 `badgePrim` 的药丸圆角。
+ * ⚠ 菱形档把外盒顺时针转 45°、内部文字逆时针回转 45°，保证角标数字/字母始终正向可读。
+ */
+export const TWIN_2D_BADGE_SHAPE_VARIANTS: readonly Twin2dVariant[] = [
+  {
+    id: 'badge-shape-square',
+    when: { kind: 'field', field: 'badgeShape', test: 'in', in: ['square'] },
+    patch: { [TWIN_2D_BADGE_PRIM_ID]: { radius: 4 } },
+    rootPatch: {},
+  },
+  {
+    id: 'badge-shape-diamond',
+    when: { kind: 'field', field: 'badgeShape', test: 'in', in: ['diamond'] },
+    patch: {
+      [TWIN_2D_BADGE_PRIM_ID]: { radius: 3, rotate: 45 },
+      [BADGE_TEXT_PRIM_ID]: { rotate: -45 },
+    },
+    rootPatch: {},
+  },
+]
+
+/**
  * 两枚外挂件，追加在每份样式自己的图元之后（文档序即绘制序）。
  * @returns 角标与外置显示名，按 z 序 5 / 4
  */
@@ -276,6 +302,10 @@ export function twin2dWithChrome(style: Twin2dStyleSeed): Twin2dNodeStyle {
     // ⚠ 不声明外缘的按外接矩形算：那是老口径，逐个预置去补之前所有图一像素不动
     outline: style.outline ?? { kind: 'rect', r: 0 },
     prims: [...style.prims, ...twin2dChromePrims()],
-    variants: [...style.variants, ...TWIN_2D_LABEL_VARIANTS],
+    variants: [
+      ...style.variants,
+      ...TWIN_2D_LABEL_VARIANTS,
+      ...TWIN_2D_BADGE_SHAPE_VARIANTS,
+    ],
   }
 }
