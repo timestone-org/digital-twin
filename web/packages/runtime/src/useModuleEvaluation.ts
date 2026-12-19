@@ -8,13 +8,14 @@ import type {
   ModuleConnectionState,
   ModuleManifest,
   ModuleMeta,
+  ModuleStatus,
 } from '@dt/contracts'
 import { computed, type ComputedRef } from 'vue'
 
 import {
   computeModuleStatus,
   countUnboundRequired,
-  showsStatusOverlay,
+  resolveOverlayStatus,
   type ModuleStatusInput,
 } from './moduleStatus'
 import {
@@ -43,8 +44,10 @@ export interface ModuleEvaluationInput {
 export interface ModuleEvaluation {
   evaluated: ComputedRef<ModuleValues>
   meta: ComputedRef<ModuleMeta>
-  /** 要不要盖整格状态浮层，理由见 `showsStatusOverlay`。 */
+  /** 要不要盖整格或角标状态浮层，理由见 `resolveOverlayStatus`。 */
   showStatusOverlay: ComputedRef<boolean>
+  /** 实际交给 `ModuleStatusOverlay` 的档位；`null` 表示不渲染浮层。 */
+  overlayStatus: ComputedRef<ModuleStatus | null>
 }
 
 /**
@@ -96,15 +99,19 @@ export function useModuleEvaluation(
   // ⚠ 连接态在 computed 里取：取好再传进来的话，通道断了这一格也不会重算
   const connectionState = computed(() => input.connectionState())
 
-  const status = computed(() =>
-    computeModuleStatus(
-      statusInputOf(input, evaluated.value, connectionState.value),
-    ),
+  const statusInput = computed(() =>
+    statusInputOf(input, evaluated.value, connectionState.value),
   )
+
+  const status = computed(() => computeModuleStatus(statusInput.value))
 
   // 模块自报「逐格状态我自己交代」
   const ownsStatus = computed(
     () => input.manifest()?.ownsStatusDisplay === true,
+  )
+
+  const overlayStatus = computed(() =>
+    resolveOverlayStatus(ownsStatus.value, status.value, statusInput.value),
   )
 
   const meta = computed<ModuleMeta>(() => {
@@ -135,8 +142,7 @@ export function useModuleEvaluation(
   return {
     evaluated,
     meta,
-    showStatusOverlay: computed(() =>
-      showsStatusOverlay(ownsStatus.value, status.value),
-    ),
+    showStatusOverlay: computed(() => overlayStatus.value !== null),
+    overlayStatus,
   }
 }

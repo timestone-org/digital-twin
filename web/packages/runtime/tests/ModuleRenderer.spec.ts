@@ -450,6 +450,57 @@ describe('通道断了：数据可能过期', () => {
     expect(wrapper.get('.dt-module-status--badge').text()).toBe('数据可能过期')
     expect(wrapper.find('.owns').exists()).toBe(true)
   })
+
+  it('自报模块在兄弟槽 error/pending 时，只要有可见陈旧读数或断连仍显示陈旧角标', async () => {
+    const siblingBinding = fakeBinding({
+      id: 'b2',
+      fieldKey: 'temp',
+      sourceKind: 'opcua',
+    })
+    const staleSiblingReader: BindingValueReader = (binding) =>
+      binding.fieldKey === 'power'
+        ? { state: 'ok', value: 42, timestampMs: 1700, isStale: true }
+        : { state: 'error', message: '读取失败' }
+
+    const wrapper = mountWired(
+      [
+        {
+          moduleType: 'owns-status',
+          bindings: [POWER_BINDING, siblingBinding],
+        },
+      ],
+      'open',
+      staleSiblingReader,
+    )
+    await flushPromises()
+
+    expect(wrapper.get('.dt-module-status--badge').text()).toBe('数据可能过期')
+    expect(wrapper.find('.dt-module-status--cover').exists()).toBe(false)
+    expect(wrapper.find('.owns').exists()).toBe(true)
+
+    const downPendingReader: BindingValueReader = (binding) =>
+      binding.fieldKey === 'power'
+        ? { state: 'ok', value: 42, timestampMs: 1700 }
+        : { state: 'pending' }
+
+    const downWrapper = mountWired(
+      [
+        {
+          moduleType: 'owns-status',
+          bindings: [POWER_BINDING, siblingBinding],
+        },
+      ],
+      'reconnecting',
+      downPendingReader,
+    )
+    await flushPromises()
+
+    expect(downWrapper.get('.dt-module-status--badge').text()).toBe(
+      '数据可能过期',
+    )
+    expect(downWrapper.find('.dt-module-status--cover').exists()).toBe(false)
+    expect(downWrapper.find('.owns').exists()).toBe(true)
+  })
 })
 
 describe('三条失败边界', () => {

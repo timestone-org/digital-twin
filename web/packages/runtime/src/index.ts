@@ -48,6 +48,8 @@ export type {
 export {
   computeModuleStatus,
   countUnboundRequired,
+  hasVisibleStaleData,
+  resolveOverlayStatus,
   showsStatusOverlay,
 } from './moduleStatus'
 export { useModuleEvaluation } from './useModuleEvaluation'
