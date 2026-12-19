@@ -27,6 +27,24 @@ export interface FormDirty {
  * @param isOpen 取弹窗开着没有；给了就在每次打开时自动拍快照。⚠ 只认开合跳变：
  *   表单在**开着的时候**被换成另一条记录，得由调用方自己调 `markClean()`
  */
+function normalizeForSnapshot(_key: string, value: unknown): unknown {
+  if (value instanceof Set) {
+    return {
+      __dtSet: [...value].sort((left, right) =>
+        String(left).localeCompare(String(right)),
+      ),
+    }
+  }
+  if (value instanceof Map) {
+    return {
+      __dtMap: [...value.entries()].sort(([left], [right]) =>
+        String(left).localeCompare(String(right)),
+      ),
+    }
+  }
+  return value
+}
+
 export function useFormDirty(
   values: (() => unknown) | readonly Ref<unknown>[],
   isOpen?: () => boolean,
@@ -36,6 +54,7 @@ export function useFormDirty(
   function snapshot(): string {
     return JSON.stringify(
       typeof values === 'function' ? values() : values.map((one) => one.value),
+      normalizeForSnapshot,
     )
   }
 

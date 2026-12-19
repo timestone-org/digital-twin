@@ -21,8 +21,11 @@ export interface PortPool {
   canPick: ComputedRef<boolean>
   /** 取池子失败的原因；成功为 null。 */
   error: Ref<string | null>
-  /** 拉一次池子，并把 `port` 落在第一个空位上。 */
-  load: (port: Ref<string>) => Promise<void>
+  /** 拉一次池子，并把 `port` 落在第一个空位上（可选回调让宿主决定是否同步基准）。 */
+  load: (
+    port: Ref<string>,
+    onSeed?: (defaultPort: string) => void,
+  ) => Promise<void>
 }
 
 /** 装上端口池取数。构造时不发请求，由调用方在打开弹窗时拉。 */
@@ -37,12 +40,17 @@ export function usePortPool(): PortPool {
     })),
   )
 
-  async function load(port: Ref<string>): Promise<void> {
+  async function load(
+    port: Ref<string>,
+    onSeed?: (defaultPort: string) => void,
+  ): Promise<void> {
     try {
       pool.value = await opcua.getPortPool()
       error.value = null
       // 池子拿回来之后给一个默认选中项，省掉「切到指定端口却是空的」这一步
-      port.value = pool.value.free_ports[0]?.toString() ?? ''
+      const defaultPort = pool.value.free_ports[0]?.toString() ?? ''
+      if (onSeed !== undefined) onSeed(defaultPort)
+      else port.value = defaultPort
     } catch (caught) {
       pool.value = null
       error.value = describeError(caught)

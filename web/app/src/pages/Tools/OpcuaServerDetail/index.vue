@@ -6,7 +6,7 @@
  * 一旦被吞掉，用户会以为改动已经生效，而上位机读到的还是旧值——那是最难
  * 排查的一类故障，因为界面上一切正常。
  */
-import { computed, onMounted, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { RouterView, useRoute } from 'vue-router'
 import type { OpcuaInstance } from '@dt/contracts'
 import { PERMISSION_CODES } from '@dt/contracts'
@@ -88,9 +88,13 @@ function act(verb: InstanceVerb): void {
   if (instance.value !== null) void actions.act(instance.value, verb)
 }
 
-onMounted(() => {
-  void load()
-})
+watch(
+  instanceId,
+  (id) => {
+    if (id !== '') void load()
+  },
+  { immediate: true },
+)
 </script>
 
 <template>

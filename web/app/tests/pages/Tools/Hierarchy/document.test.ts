@@ -102,3 +102,16 @@ it('纯 HTTP 环境缺少 randomUUID 时仍能创建节点与连线', () => {
   expect(editor.document.value?.edges).toHaveLength(1)
   wrapper.unmount()
 })
+
+it('已有节点 order 达到上限 99999 时仍能继续新增节点不越界', () => {
+  const { state: editor, wrapper } = harness(useHierarchyDocument)
+  editor.install(blank('上限边界'))
+  editor.add('meter', { x: 0, y: 0 })
+  editor.patchDraft({ order: 99999 })
+  editor.applyDrafts()
+
+  editor.add('meter', { x: 300, y: 0 })
+  expect(editor.document.value?.nodes).toHaveLength(2)
+  expect(editor.document.value?.nodes[1]?.order).toBe(99999)
+  wrapper.unmount()
+})

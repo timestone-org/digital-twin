@@ -173,6 +173,11 @@ function finish(job: ReportRenderDetail): void {
   }
   status.value = '转换完成，请检查以下提示后创建模板'
 }
+function onDiscardClick(): void {
+  if (creating.value) return
+  discard()
+}
+
 async function resume(): Promise<void> {
   if (!jobId.value || busy.value) return
   error.value = ''
@@ -263,7 +268,12 @@ async function create(): Promise<void> {
         >继续查看转换进度</DtButton
       >
       <div v-if="jobId" class="flex flex-col gap-1">
-        <DtButton size="sm" variant="ghost" @click="discard">
+        <DtButton
+          size="sm"
+          variant="ghost"
+          :disabled="creating"
+          @click="onDiscardClick"
+        >
           放弃此次导入
         </DtButton>
         <p class="text-sm text-text-secondary">

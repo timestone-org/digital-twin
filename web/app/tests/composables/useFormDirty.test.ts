@@ -97,3 +97,29 @@ describe('重开一次', () => {
     expect(form.isDirty()).toBe(false)
   })
 })
+
+describe('Set 与 Map 集合字段', () => {
+  it('切换 Set 或 Map 元素正确判定脏态并在还原后回到干净', async () => {
+    const codes = ref<Set<string>>(new Set(['a']))
+    const open = ref(true)
+    let dirty!: ReturnType<typeof useFormDirty>
+    const Host = defineComponent({
+      setup() {
+        dirty = useFormDirty([codes], () => open.value)
+        return () => null
+      },
+    })
+    const wrapper = mount(Host)
+    await nextTick()
+    expect(dirty.isDirty.value).toBe(false)
+
+    codes.value = new Set(['a', 'b'])
+    await nextTick()
+    expect(dirty.isDirty.value).toBe(true)
+
+    codes.value = new Set(['a'])
+    await nextTick()
+    expect(dirty.isDirty.value).toBe(false)
+    wrapper.unmount()
+  })
+})

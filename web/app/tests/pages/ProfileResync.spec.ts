@@ -79,6 +79,41 @@ describe('个人资料表单回填', () => {
     await flushPromises()
     expect(wrapper.findAll('input')[2]?.element.value).toBe('13800000000')
   })
+
+  it('保存资料请求在途期间继续编辑，syncMe 回填后保留最新草稿不被覆盖', async () => {
+    vi.spyOn(authApi, 'fetchMe').mockResolvedValue(user('old@x.com'))
+    const gate: { release: (() => void) | null } = { release: null }
+    vi.spyOn(authApi, 'updateMe').mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          gate.release = () => resolve({} as never)
+        }),
+    )
+    const wrapper = mount(ProfilePage)
+    await flushPromises()
+
+    await wrapper.findAll('input')[0]?.setValue('爱丽丝 V1')
+    const savePromise = wrapper.findAll('form')[0]?.trigger('submit')
+    // 请求在途期间继续修改姓名
+    await wrapper.findAll('input')[0]?.setValue('爱丽丝 V2')
+
+    vi.spyOn(authApi, 'fetchMe').mockResolvedValue({
+      username: 'alice',
+      full_name: '爱丽丝 V1',
+      email: 'old@x.com',
+      phone: '',
+      is_active: true,
+      role: { name: 'viewer' },
+      role_permissions: [],
+      direct_permissions: [],
+      permissions: [],
+    } as never)
+    gate.release?.()
+    await savePromise
+    await flushPromises()
+
+    expect(wrapper.findAll('input')[0]?.element.value).toBe('爱丽丝 V2')
+  })
 })
 
 describe('改密码的本地校验', () => {

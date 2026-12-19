@@ -9,7 +9,7 @@
  * 于是「改了列 → 数据表格的列跟着变」只有一条数据流。数据行是例外：它只喂给
  * 「数据」分区一处，且带着游标栈与写后重取，摊到这里会让这一层同时管四份状态。
  */
-import { computed, onMounted } from 'vue'
+import { computed, watch } from 'vue'
 import { RouterView, useRoute } from 'vue-router'
 import { PERMISSION_CODES } from '@dt/contracts'
 import { DtButton, DtPageState, DtTag } from '@dt/ui'
@@ -89,9 +89,13 @@ const collect = computed(() => {
   return table === null ? null : collectSummary(table)
 })
 
-onMounted(() => {
-  void detail.load()
-})
+watch(
+  tableId,
+  (id) => {
+    if (id !== '') void detail.load()
+  },
+  { immediate: true },
+)
 </script>
 
 <template>
