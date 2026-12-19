@@ -1,8 +1,8 @@
 """语音输入 WS 端点的握手契约（testing-standard-python.md §7.1）。
 
 ⚠ token 不在 HTTP 头里，鉴权中间件对它不生效，所以不合法的握手必须**单独**
-验：没签名头、有签名头但没 `knowledge:use`、没报子协议——每种都要在 accept
-之前就被关掉；开关关着要关成可重试的那一档；开着就对一台假 FunASR 走完整程。
+验：没签名头、有签名头但没 `knowledge:use`、没报子协议——每种都要以 1008
+关闭帧断开；开关关着要关成 1013 可重试档；开着就对一台假 FunASR 走完整程。
 """
 
 from dataclasses import replace
@@ -39,8 +39,8 @@ def _connect(
 ) -> None:
     with client.websocket_connect(
         SPEECH_WS_PATH, subprotocols=protocols, headers=headers
-    ):
-        pass
+    ) as socket:
+        socket.receive_json()
 
 
 def test_no_signed_headers_is_refused_before_accept(

@@ -349,16 +349,22 @@ class Settings(HttpAppSettings, PostgresSettings, RedisSettings):
         ⚠ 回落链在这里逐格写全，与 `endpoint_of` 同一条口径。
         ⚠ **模型名没有兜底**：嵌入模型与对话模型不通用，拿对话模型名去打
         embeddings 端点是一条必然失败的调用，而它每次只在 remember 时才炸。
+        ⚠ 独立配置 `ASSISTANT_EMBEDDING_API_KEY` 时
+        不要求同时设置 `ASSISTANT_MODEL_API_KEY`。
         """
-        key = self.model_api_key
-        if not self.embedding_model.strip() or not _has_secret(key):
-            return None
         own = self.embedding_api_key
+        resolved_key = own if _has_secret(own) else self.model_api_key
+        base_url = self.embedding_base_url or self.model_base_url
+        if (
+            not self.embedding_model.strip()
+            or not base_url.strip()
+            or not _has_secret(resolved_key)
+            or resolved_key is None
+        ):
+            return None
         return EmbeddingEndpoint(
-            base_url=self.embedding_base_url or self.model_base_url,
-            api_key=(
-                own if _has_secret(own) and own is not None else key
-            ),  # pyright: ignore[reportArgumentType]  # 理由：上一行已判非空
+            base_url=base_url,
+            api_key=resolved_key,
             model=self.embedding_model,
             timeout_s=self.embedding_timeout_s or self.model_timeout_s,
             dimensions=self.embedding_dimensions,

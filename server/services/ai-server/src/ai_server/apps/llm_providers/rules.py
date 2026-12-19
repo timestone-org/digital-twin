@@ -9,11 +9,12 @@
 
 import ipaddress
 from collections.abc import Mapping, Sequence
-from typing import Any
+from typing import Any, Protocol
 from urllib.parse import urlsplit
 
 from ai_server.apps.llm_providers.enums import (
     DEFAULT_RERANK_DIALECT,
+    MODEL_KIND_EMBEDDING,
     PROVIDER_KIND_FUNASR,
     PROVIDER_KIND_MINERU,
     PROVIDER_KIND_OPENAI_COMPAT,
@@ -253,6 +254,48 @@ def _value_mismatch(
     return None
 
 
+class ModelDimensionsLike(Protocol):
+    """校验 Matryoshka 原始维数与模型输出维数关系所需字段。"""
+
+    @property
+    def name(self) -> str: ...
+
+    @property
+    def kind(self) -> str: ...
+
+    @property
+    def dimensions(self) -> int | None: ...
+
+
+def mrl_dimensions_mismatch(
+    options: Mapping[str, Any] | None,
+    models: Sequence[ModelDimensionsLike],
+) -> str | None:
+    """校验 Matryoshka 原始维数严格大于已登记嵌入模型的目标维数。
+
+    ⚠ 与运行期 `ModelCatalog.embedding_on` 保持同一条口径：原始维数小于等于
+    模型目标维数会在读侧静默返回 None。
+
+    Args: options, models。
+    """
+    if not options or OPTION_MRL_SOURCE_DIMENSIONS not in options:
+        return None
+    source: object = options[OPTION_MRL_SOURCE_DIMENSIONS]
+    if type(source) is not int:
+        return None
+    for model in models:
+        if (
+            model.kind == MODEL_KIND_EMBEDDING
+            and model.dimensions is not None
+            and source <= model.dimensions
+        ):
+            return (
+                f"Matryoshka 原始维数（{source}）必须大于嵌入模型"
+                f"「{model.name}」的维数（{model.dimensions}）"
+            )
+    return None
+
+
 def shape_mismatch(
     spec: ProviderKindSpec,
     *,
@@ -260,15 +303,17 @@ def shape_mismatch(
     has_api_key: bool,
     model_kinds: Sequence[str],
     options: Mapping[str, Any] | None,
+    models: Sequence[ModelDimensionsLike] = (),
 ) -> str | None:
     """这一路整体配得对不对；第一条不对就返回，给人一次改一格。
 
-    Args: spec, base_url, has_api_key, model_kinds, options。
+    Args: spec, base_url, has_api_key, model_kinds, options, models。
     """
     return (
         endpoint_mismatch(spec, base_url=base_url, has_api_key=has_api_key)
         or model_kinds_mismatch(spec, model_kinds)
         or options_mismatch(spec, options)
+        or mrl_dimensions_mismatch(options, models)
     )
 
 

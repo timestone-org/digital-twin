@@ -166,6 +166,7 @@ class LlmProviderIn(InputModel):
             has_api_key=self.api_key is not None,
             model_kinds=[one.kind for one in self.models],
             options=self.options,
+            models=self.models,
         )
         if rejected is not None:
             raise ValueError(rejected)
