@@ -127,8 +127,10 @@ describe('withColor', () => {
 })
 
 describe('resolveColor', () => {
-  it('var(--x) 经 lookup 取实际色', () => {
+  it('var(--x) 与裸 --x 均经 lookup 取实际色', () => {
     expect(resolveColor('var(--accent-primary)', () => 'red')).toBe('red')
+    expect(resolveColor('--accent-primary', () => '#22d3ee')).toBe('#22d3ee')
+    expect(resolveColor('--missing-token', () => '')).toBe('')
   })
 
   it('lookup 取不到时用 var 自带的兜底', () => {

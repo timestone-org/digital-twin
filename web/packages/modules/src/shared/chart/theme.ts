@@ -93,9 +93,10 @@ export function withColor(color: string): { color?: string } {
 }
 
 const VAR_EXPR = /^var\(\s*(--[\w-]+)\s*(?:,\s*([^)]*))?\)$/
+const BARE_VAR = /^--[\w-]+$/
 
 /**
- * 解析颜色：`var(--x[, fb])` 经 lookup 取实际值，取不到用 var 自带兜底；
+ * 解析颜色：`var(--x[, fb])` 或裸 `--x` 经 lookup 取实际值，取不到用 var 自带兜底；
  * 普通色串原样返回。
  * @param value 配置里写的颜色
  * @param lookup 变量名 → 实际色值
@@ -106,6 +107,7 @@ export function resolveColor(
 ): string {
   const text = (value ?? '').trim()
   if (!text) return ''
+  if (BARE_VAR.test(text)) return lookup(text).trim()
   const matched = VAR_EXPR.exec(text)
   if (!matched) return text
   const got = (matched[1] ? lookup(matched[1]) : '').trim()

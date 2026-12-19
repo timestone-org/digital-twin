@@ -1,7 +1,9 @@
 /** @fileoverview 将声明式类目与系列转换成图表选项，保留缺测和独立坐标轴。 */
 import type { BarSeriesOption, LineSeriesOption } from 'echarts/charts'
 import type { YAXisComponentOption } from 'echarts'
+import type { ColorResolver } from '../../shared/chart/chartKit'
 import type { ECOption } from '../../shared/chart/echarts'
+import { resolveColor } from '../../shared/chart/theme'
 import {
   readArray,
   readBoolean,
@@ -11,6 +13,18 @@ import {
 } from '../../shared/config'
 
 type Config = Record<string, unknown>
+
+const NOOP_RESOLVER: ColorResolver = () => ''
+
+/** 解析颜色配置：解出 CSS 变量（`var(--x)` 与 `--x`），空串或未定义变量回落兜底色。 */
+function readColor(
+  raw: unknown,
+  fallback: string,
+  resolve: ColorResolver,
+): string {
+  const value = typeof raw === 'string' ? resolveColor(raw, resolve) : ''
+  return value || fallback
+}
 function numeric(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isFinite(value) ? value : undefined
 }
@@ -41,9 +55,10 @@ function seriesData(raw: unknown, count: number) {
 function makeSeries(
   row: Config,
   count: number,
+  resolve: ColorResolver,
 ): LineSeriesOption | BarSeriesOption {
-  const color = readText(row.color, '#26c8ef')
-  const end = readText(row.endColor)
+  const color = readColor(row.color, '#26c8ef', resolve)
+  const end = readColor(row.endColor, '', resolve)
   const data = seriesData(row.values, count)
   const base = {
     name: readText(row.name),
@@ -73,7 +88,7 @@ function makeSeries(
     showAllSymbol: true,
     symbol: 'circle',
     symbolSize: size,
-    itemStyle: { color: readText(row.symbolColor) || color },
+    itemStyle: { color: readColor(row.symbolColor, color, resolve) },
     lineStyle: { color, width: readNumber(row.width, 2) },
     ...(row.kind === 'area'
       ? {
@@ -92,9 +107,13 @@ function axis(
   config: Config,
   side: 'left' | 'right',
   gridSide: 'left' | 'right',
+  resolve: ColorResolver,
 ): YAXisComponentOption {
   const upper = numeric(side === 'left' ? config.leftMax : config.rightMax)
   const interval = numeric(side === 'left' ? config.leftStep : config.rightStep)
+  const gridColor = readColor(config.gridColor, '#384462', resolve)
+  const axisLineColor = readColor(config.axisLineColor, gridColor, resolve)
+  const labelColor = readColor(config.labelColor, '#e1e3f0', resolve)
   return {
     type: 'value',
     position: side,
@@ -103,14 +122,12 @@ function axis(
     axisLine: {
       show: readBoolean(config.showAxisLine),
       lineStyle: {
-        color:
-          readText(config.axisLineColor) ||
-          readText(config.gridColor, '#384462'),
+        color: axisLineColor,
       },
     },
     axisTick: { show: false },
     axisLabel: {
-      color: readText(config.labelColor, '#e1e3f0'),
+      color: labelColor,
       fontWeight: readBoolean(config.axisBold) ? 'bold' : 'normal',
       fontSize: readNumber(config.fontSize, 12),
       formatter:
@@ -120,7 +137,7 @@ function axis(
     splitLine: {
       show: side === gridSide,
       lineStyle: {
-        color: readText(config.gridColor, '#384462'),
+        color: gridColor,
         width: readNumber(config.gridWidth, 1),
         type: readBoolean(config.gridDashed)
           ? [
@@ -132,15 +149,21 @@ function axis(
     },
   }
 }
-export function categoryOption(config: Config): ECOption {
+export function categoryOption(
+  config: Config,
+  resolve: ColorResolver = NOOP_RESOLVER,
+): ECOption {
   const categories = readText(config.categories, '一月\n二月\n三月')
     .split('\n')
     .map((x) => x.replaceAll('|', '\n'))
   const rows = readArray(config.series).slice(0, 24).map(readRecord)
   const hasRight = rows.some((row) => row.axis === 'right')
   const side = hasRight && config.gridAxis === 'right' ? 'right' : 'left'
-  const axes = [axis(config, 'left', side)]
-  if (hasRight) axes.push(axis(config, 'right', side))
+  const gridColor = readColor(config.gridColor, '#384462', resolve)
+  const axisLineColor = readColor(config.axisLineColor, gridColor, resolve)
+  const labelColor = readColor(config.labelColor, '#e1e3f0', resolve)
+  const axes = [axis(config, 'left', side, resolve)]
+  if (hasRight) axes.push(axis(config, 'right', side, resolve))
   return {
     animation: false,
     grid: {
@@ -158,13 +181,11 @@ export function categoryOption(config: Config): ECOption {
       axisTick: { show: false },
       axisLine: {
         lineStyle: {
-          color:
-            readText(config.axisLineColor) ||
-            readText(config.gridColor, '#384462'),
+          color: axisLineColor,
         },
       },
       axisLabel: {
-        color: readText(config.labelColor, '#e1e3f0'),
+        color: labelColor,
         interval: readNumber(config.categoryInterval, 0),
         fontWeight: readBoolean(config.axisBold) ? 'bold' : 'normal',
         fontSize: readNumber(config.fontSize, 12),
@@ -172,6 +193,6 @@ export function categoryOption(config: Config): ECOption {
       },
     },
     yAxis: axes,
-    series: rows.map((row) => makeSeries(row, categories.length)),
+    series: rows.map((row) => makeSeries(row, categories.length, resolve)),
   }
 }
