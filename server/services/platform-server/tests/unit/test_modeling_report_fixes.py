@@ -311,7 +311,10 @@ def test_residual_drift_items_clamps_out_of_order_timestamps() -> None:
     )
     items = drift_items(scored, buckets=3)
     assert len(items) == 3
-    assert items[0]["count"] == 2
+    assert sum(item["count"] for item in items) == 4
+    assert items[0]["count"] == 1
+    assert items[0]["value"] == pytest.approx(10.0)
+    assert items[-1]["count"] == 2
     assert items[-1]["value"] == pytest.approx(0.0)
 
 
