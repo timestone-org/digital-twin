@@ -231,10 +231,15 @@ async function onSubmit(): Promise<void> {
   <DtModal
     :model-value="modelValue"
     :dirty="isDirty"
+    :close-on-backdrop="!busy"
     :title="isEdit ? '编辑供应商' : '新建供应商'"
     :description="kind?.description ?? '配置 AI 助手与知识库可用的模型来源'"
     width="52rem"
-    @update:model-value="emit('update:modelValue', $event)"
+    @update:model-value="
+      (open) => {
+        if (!busy) emit('update:modelValue', open)
+      }
+    "
   >
     <form class="dt-form-grid" @submit.prevent="onSubmit">
       <DtSelect
@@ -461,7 +466,12 @@ async function onSubmit(): Promise<void> {
       <DtButton
         variant="ghost"
         intent="neutral"
-        @click="emit('update:modelValue', false)"
+        :disabled="busy"
+        @click="
+          () => {
+            if (!busy) emit('update:modelValue', false)
+          }
+        "
       >
         取消
       </DtButton>

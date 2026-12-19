@@ -169,6 +169,7 @@ async function save(): Promise<void> {
 }
 
 async function onSubmit(): Promise<void> {
+  if (busy.value) return
   const found = validateTableForm(state.value, isEdit.value)
   codeError.value = found.code
   nameError.value = found.name
@@ -190,10 +191,15 @@ async function onSubmit(): Promise<void> {
   <DtModal
     :model-value="props.modelValue"
     :dirty="isDirty"
+    :close-on-backdrop="!busy"
     :title="isEdit ? '编辑台账' : '新建台账'"
     description="创建台账后，可在列配置中定义数据来源和计算规则。"
     width="46rem"
-    @update:model-value="emit('update:modelValue', $event)"
+    @update:model-value="
+      (open) => {
+        if (!busy) emit('update:modelValue', open)
+      }
+    "
   >
     <form class="dt-form-grid" @submit.prevent="onSubmit">
       <DtInput
@@ -261,7 +267,12 @@ async function onSubmit(): Promise<void> {
       <DtButton
         variant="ghost"
         intent="neutral"
-        @click="emit('update:modelValue', false)"
+        :disabled="busy"
+        @click="
+          () => {
+            if (!busy) emit('update:modelValue', false)
+          }
+        "
       >
         取消
       </DtButton>

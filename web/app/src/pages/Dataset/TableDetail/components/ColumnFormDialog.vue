@@ -175,6 +175,7 @@ async function save(): Promise<void> {
 }
 
 async function onSubmit(): Promise<void> {
+  if (busy.value) return
   const found = validateColumnForm(form.value, isEdit.value)
   errors.value = found
   if (!hasNoError(found)) return
@@ -195,10 +196,15 @@ async function onSubmit(): Promise<void> {
   <DtModal
     :model-value="props.modelValue"
     :dirty="isDirty"
+    :close-on-backdrop="!busy"
     :title="isEdit ? '编辑列' : '新增列'"
     description="选择数据列的取值来源，支持人工录入、点位历史汇总和公式计算。"
     width="52rem"
-    @update:model-value="emit('update:modelValue', $event)"
+    @update:model-value="
+      (open) => {
+        if (!busy) emit('update:modelValue', open)
+      }
+    "
   >
     <form class="flex flex-col gap-4" @submit.prevent="onSubmit">
       <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -284,7 +290,12 @@ async function onSubmit(): Promise<void> {
       <DtButton
         variant="ghost"
         intent="neutral"
-        @click="emit('update:modelValue', false)"
+        :disabled="busy"
+        @click="
+          () => {
+            if (!busy) emit('update:modelValue', false)
+          }
+        "
       >
         取消
       </DtButton>

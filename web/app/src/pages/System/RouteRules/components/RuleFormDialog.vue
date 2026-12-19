@@ -138,10 +138,15 @@ async function onSubmit(): Promise<void> {
   <DtModal
     :model-value="modelValue"
     :dirty="isDirty"
+    :close-on-backdrop="!busy"
     :title="isEdit ? '修改规则' : '新增规则'"
     width="48rem"
     description="修改将影响系统访问权限，最长约需 10 秒在各服务副本生效。"
-    @update:model-value="emit('update:modelValue', $event)"
+    @update:model-value="
+      (open) => {
+        if (!busy) emit('update:modelValue', open)
+      }
+    "
   >
     <div class="dt-form-grid">
       <DtInput
@@ -200,7 +205,12 @@ async function onSubmit(): Promise<void> {
       <DtButton
         variant="ghost"
         intent="neutral"
-        @click="emit('update:modelValue', false)"
+        :disabled="busy"
+        @click="
+          () => {
+            if (!busy) emit('update:modelValue', false)
+          }
+        "
       >
         取消
       </DtButton>

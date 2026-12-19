@@ -121,10 +121,15 @@ async function onSubmit(): Promise<void> {
   <DtModal
     :model-value="task !== null"
     :dirty="isDirty"
+    :close-on-backdrop="!busy"
     :title="isEdit ? '编辑角色' : '新建角色'"
     :description="description"
     width="52rem"
-    @update:model-value="emit('close')"
+    @update:model-value="
+      () => {
+        if (!busy) emit('close')
+      }
+    "
   >
     <form class="dt-form-grid" @submit.prevent="onSubmit">
       <DtInput
@@ -149,7 +154,16 @@ async function onSubmit(): Promise<void> {
     </form>
 
     <template #footer>
-      <DtButton variant="ghost" intent="neutral" @click="emit('close')">
+      <DtButton
+        variant="ghost"
+        intent="neutral"
+        :disabled="busy"
+        @click="
+          () => {
+            if (!busy) emit('close')
+          }
+        "
+      >
         取消
       </DtButton>
       <DtButton
