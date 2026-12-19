@@ -20,12 +20,23 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from knowledge_server.apps.chat.crud import session_crud
 from knowledge_server.apps.chat.models import ChatMessage, ChatStep
 from knowledge_server.apps.chat.models.message import FAILED_QUESTION_KEY
+from knowledge_server.apps.chat.models.step import NAME_MAX_LENGTH
 from knowledge_server.apps.chat.services.citations import CARRIED_KEY
 from lib.logging import get_logger
 from llmcore.memory import history
 from llmcore.turn import TurnOutcome, TurnStep
 
 _logger = get_logger("knowledge.chat.persist")
+_UNKNOWN_STEP_NAME = "unknown_tool"
+
+
+def _safe_step_name(name: str) -> str:
+    """将模型幻觉出的空名或超长工具名收敛进数据库列约束。Args: name。"""
+    cleaned = name.strip()
+    if not cleaned:
+        return _UNKNOWN_STEP_NAME
+    return cleaned[:NAME_MAX_LENGTH]
+
 
 Sessions = Callable[[], AbstractAsyncContextManager[AsyncSession]]
 
@@ -175,7 +186,7 @@ def _attach_steps(
                 message_id=last,
                 seq=order,
                 kind="client_tool",
-                name=outcome.pending[0].name,
+                name=_safe_step_name(outcome.pending[0].name),
                 state="awaiting_client",
                 input_json={
                     "calls": [
@@ -197,7 +208,7 @@ def _row_of(message_id: uuid.UUID, order: int, step: TurnStep) -> ChatStep:
         message_id=message_id,
         seq=order,
         kind=step.kind,
-        name=step.name,
+        name=_safe_step_name(step.name),
         state="succeeded" if step.state == "succeeded" else "failed",
         input_json=step.input_json,
         output_json=step.output_json,

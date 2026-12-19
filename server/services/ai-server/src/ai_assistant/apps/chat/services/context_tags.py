@@ -11,6 +11,12 @@ if TYPE_CHECKING:
 
 STATE_SLOT: Final[str] = "assistant_state_snapshot"
 IMAGE_CALL_ID: Final[str] = "assistant_image_call_id"
+CURRENT_REQUEST_SLOT: Final[str] = "assistant_current_request"
+_PROJECTION_TAGS: Final[tuple[str, ...]] = (
+    STATE_SLOT,
+    IMAGE_CALL_ID,
+    CURRENT_REQUEST_SLOT,
+)
 
 
 def model_messages(messages: Sequence[BaseMessage]) -> list[BaseMessage]:
@@ -22,12 +28,11 @@ def model_messages(messages: Sequence[BaseMessage]) -> list[BaseMessage]:
                     "additional_kwargs": {
                         key: value
                         for key, value in message.additional_kwargs.items()
-                        if key not in (STATE_SLOT, IMAGE_CALL_ID)
+                        if key not in _PROJECTION_TAGS
                     }
                 }
             )
-            if STATE_SLOT in message.additional_kwargs
-            or IMAGE_CALL_ID in message.additional_kwargs
+            if any(tag in message.additional_kwargs for tag in _PROJECTION_TAGS)
             else message
         )
         for message in messages

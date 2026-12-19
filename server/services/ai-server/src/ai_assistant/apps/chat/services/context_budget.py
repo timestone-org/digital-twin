@@ -16,6 +16,7 @@ from langchain_core.tools import BaseTool
 from langchain_core.utils.function_calling import convert_to_openai_tool
 
 from ai_assistant.apps.chat.services.context_tags import (
+    CURRENT_REQUEST_SLOT,
     IMAGE_CALL_ID,
     STATE_SLOT,
 )
@@ -75,6 +76,7 @@ def split_messages(
         if isinstance(message, SystemMessage)
         or _matches_request(message, pinned_text)
         or message.additional_kwargs.get(STATE_SLOT)
+        or message.additional_kwargs.get(CURRENT_REQUEST_SLOT)
     ]
     protected = {id(message) for message in pinned}
     candidates = [
@@ -106,7 +108,9 @@ def required_messages(
         ):
             kept.add(id(message))
             continue
-        if _matches_request(message, pinned_text):
+        if _matches_request(
+            message, pinned_text
+        ) or message.additional_kwargs.get(CURRENT_REQUEST_SLOT):
             kept.add(id(message))
             group.clear()
             pending.clear()
