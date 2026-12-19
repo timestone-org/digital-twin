@@ -70,6 +70,28 @@ class BatchAnalysisModel(Protocol):
         ...
 
 
+@runtime_checkable
+class AsyncBatchAnalysisModel(Protocol):
+    """在独立进程池异步执行推理的模型（如通道 B 二进制产物）。"""
+
+    @property
+    def should_batch(self) -> bool:
+        """整批算划不划算。"""
+        ...
+
+    async def predict_async(
+        self, args: Sequence[PredictArg], at: datetime | None = None
+    ) -> float | None:
+        """在推理工作进程中异步预测单行。Args: args, at。"""
+        ...
+
+    async def predict_many_async(
+        self, rows: Sequence[tuple[Sequence[PredictArg], datetime | None]]
+    ) -> list[float | None]:
+        """在推理工作进程中异步批量预测。Args: rows。"""
+        ...
+
+
 #: 一次 `PREDICT` 调用的全部输入：公式标识、实参、这一行的时刻
 PredictKey = tuple[str, tuple[PredictArg, ...], datetime | None]
 
@@ -87,6 +109,8 @@ class ModelMemo:
     values: dict[PredictKey, float | None] = field(
         default_factory=dict[PredictKey, float | None]
     )
+    #: 单行异步/批量求值失败时的错误原因，避免正式相位重复触发同步回退
+    errors: dict[PredictKey, str] = field(default_factory=dict[PredictKey, str])
     #: 收集相位记下、还没算的那些
     requests: list[PredictKey] = field(default_factory=list[PredictKey])
     #: 收集相位里为 True：这时候一律给 None，值等批量算完再说

@@ -266,6 +266,22 @@ class CompiledModel:
         return [row[position] for row in rows]
 
 
+def validate_serving_shape(serving: dict[str, Any]) -> tuple[str, ...]:
+    """校验可服务表示结构并返回入口列类型（不加载模型本体）。Args: serving。"""
+    features = entry_keys_of(serving)
+    if not features:
+        raise OperatorError("这个模型版本没有输入契约")
+    steps = tuple(_step_of(item) for item in as_list(serving.get(_FIELD_STEPS)))
+    version = as_text(serving.get(_FIELD_VERSION))
+    if version == SERVING_NAMED_TIMEZONE_VERSION:
+        _require_frozen_timezone(steps)
+    return (
+        _entry_dtypes_of(serving)
+        if version == SERVING_TYPED_ENTRY_VERSION
+        else ()
+    )
+
+
 def compile_model(
     serving: dict[str, Any], *, estimator: object | None = None
 ) -> CompiledModel:

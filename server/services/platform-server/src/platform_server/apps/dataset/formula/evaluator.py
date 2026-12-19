@@ -243,6 +243,8 @@ class _Evaluator:
         key = (code, tuple(args), at)
         if key in memo.values:
             return memo.values[key]
+        if key in memo.errors:
+            raise FormulaError(memo.errors[key])
         if memo.is_collecting:
             memo.requests.append(key)
             return None

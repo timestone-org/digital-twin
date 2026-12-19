@@ -10,12 +10,17 @@ from functools import partial
 from lib.errors import AppError, DependencyUnavailable
 from lib.objectstore import ObjectStore
 from platform_server.apps.modeling.services import artifact_io
+from platform_server.apps.modeling.services.artifact_store import (
+    ArtifactRejected,
+)
 from platform_server.apps.modeling.services.inference_task import (
     ArtifactIdentity,
+    ArtifactLoadRejected,
     Prediction,
     RequiredArtifact,
     ScoreRows,
     score,
+    verify_artifact,
 )
 from platform_server.apps.modeling.services.run_pool import NodePool
 
@@ -64,6 +69,25 @@ class InferencePool:
         """运行冻结的规则计算。Args: work。"""
         async with _budget():
             return await self._run(work)
+
+    async def ensure_artifact(
+        self,
+        identity: ArtifactIdentity,
+        store: ObjectStore,
+    ) -> None:
+        """在工作进程内校验并缓存二进制制品。Args: identity, store。"""
+        async with _budget():
+            result = await self._run(partial(verify_artifact, identity))
+            if isinstance(result, RequiredArtifact):
+                async with self._download:
+                    payload = await artifact_io.read_bytes(store, identity.key)
+                    result = await self._run(
+                        partial(verify_artifact, identity, payload)
+                    )
+            if isinstance(result, ArtifactLoadRejected):
+                raise ArtifactRejected(result.reason)
+            if isinstance(result, RequiredArtifact):
+                raise RuntimeError("提供制品后仍无法加载模型制品")
 
     async def predict(
         self,

@@ -52,6 +52,9 @@ if TYPE_CHECKING:
     from platform_server.apps.modeling.services.command_gate import (
         DurableModelingGate,
     )
+    from platform_server.apps.modeling.services.inference_pool import (
+        InferencePool,
+    )
     from platform_server.apps.modeling.services.run_pool import NodePool
 
 _logger = get_logger("platform.modeling.publication")
@@ -62,6 +65,8 @@ class PublicationContext:
     sessions: Sessions
     actor: Actor
     store: ObjectStore | None
+    inference: "InferencePool | None" = None
+    pool: "NodePool | None" = None
 
 
 @dataclass
@@ -259,7 +264,7 @@ async def complete_training(
         )
         should_publish = bool(run.auto_publish)
     try:
-        context = PublicationContext(sessions, actor, store)
+        context = PublicationContext(sessions, actor, store, pool=pool)
         await _save_training_version(context, run_id)
         if should_publish:
             await _auto_deploy(context, run_id, pool)
@@ -344,7 +349,12 @@ async def _prepare_version(
             pipeline = await require_pipeline(session, source.run.pipeline_id)
             payload = ModelVersionCreateIn(run_id=run_id, name=pipeline.name)
     return await model_service.prepare_version(
-        source, payload, context.actor, context.store
+        source,
+        payload,
+        context.actor,
+        context.store,
+        inference=context.inference,
+        pool=context.pool,
     )
 
 

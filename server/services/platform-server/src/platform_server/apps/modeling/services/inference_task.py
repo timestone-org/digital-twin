@@ -52,10 +52,40 @@ class RequiredArtifact:
     """工作进程的缓存尚未装入该版本。"""
 
 
+@dataclass(frozen=True)
+class ArtifactLoadRejected:
+    """工作进程拒绝加载该二进制制品。"""
+
+    reason: str
+
+
 @lru_cache(maxsize=1)
 def _models() -> ArtifactCache:
     """每个工作进程只持有一份有界模型缓存。"""
     return ArtifactCache()
+
+
+def verify_artifact(
+    identity: ArtifactIdentity,
+    payload: bytes | None = None,
+) -> RequiredArtifact | ArtifactLoadRejected | None:
+    """在推理工作进程内校验并缓存二进制制品。Args: identity, payload。"""
+    key = identity.cache_key()
+    if _models().get(key) is not None:
+        return None
+    if payload is None:
+        return RequiredArtifact()
+    try:
+        estimator = load(
+            payload,
+            digest=identity.digest,
+            format_version=identity.version,
+            runtime=identity.runtime,
+        )
+    except ArtifactRejected as error:
+        return ArtifactLoadRejected(str(error))
+    _models().put(key, estimator)
+    return None
 
 
 def score(

@@ -90,6 +90,7 @@ def get_open_model_deps(
 
 
 def get_run_publication_context(
+    container: Annotated[Container, Depends(get_container)],
     caller: Annotated[CallerContext, Depends(require(MODELING_PUBLISH))],
     sessions: Annotated[Sessions, Depends(get_modeling_sessions)],
     store: Annotated[ObjectStore, Depends(get_object_store)],
@@ -98,6 +99,7 @@ def get_run_publication_context(
         sessions=sessions,
         store=store,
         actor=Actor(user_id=str(caller.user_id), name=caller.username),
+        inference=container.model_inference,
     )
 
 
