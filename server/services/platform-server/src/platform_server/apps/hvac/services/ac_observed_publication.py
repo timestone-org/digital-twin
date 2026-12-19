@@ -124,24 +124,33 @@ class ObservedPublisher:
         targets: tuple[ObservedNode, ...],
         forecast: _Forecast,
     ) -> ObservedReceipt:
-        async with asyncio.timeout(15):
-            claims = await self._claim(spec, targets)
-            allowed = tuple(n for n in targets if n.id in claims)
-            if not allowed:
-                return ObservedReceipt(
-                    spec.name,
-                    str(spec.model),
-                    error="point_reserved",
-                    is_paused=True,
-                )
-            if len(allowed) != len(targets):
-                forecast.error = "point_reserved"
-            receipt = await self._write(spec, allowed, forecast)
-        async with self.database.session() as session:
-            await ac_model_set_binding_crud.release(
-                session, list(claims.values())
-            )
-        return receipt
+        claims: dict[UUID, UUID] = {}
+        should_release = False
+        try:
+            async with asyncio.timeout(15):
+                claims = await self._claim(spec, targets)
+                allowed = tuple(n for n in targets if n.id in claims)
+                if not allowed:
+                    return ObservedReceipt(
+                        spec.name,
+                        str(spec.model),
+                        error="point_reserved",
+                        is_paused=True,
+                    )
+                if len(allowed) != len(targets):
+                    forecast.error = "point_reserved"
+                receipt = await self._write(spec, allowed, forecast)
+                should_release = True
+                return receipt
+        except OpcuaCallFailed:
+            should_release = True
+            raise
+        finally:
+            if claims and should_release:
+                async with self.database.session() as session:
+                    await ac_model_set_binding_crud.release(
+                        session, list(claims.values())
+                    )
 
     async def _claim(
         self, spec: ObservedRoom, targets: tuple[ObservedNode, ...]

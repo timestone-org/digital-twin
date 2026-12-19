@@ -2,8 +2,10 @@
 
 from dataclasses import dataclass
 from datetime import datetime
+from decimal import Decimal
+from typing import Self
 
-from pydantic import Field, PositiveInt
+from pydantic import Field, PositiveInt, model_validator
 
 from platform_server.apps.hvac.models.ac_data_binding import (
     MAX_SOURCE_OBJECT_LENGTH,
@@ -87,12 +89,29 @@ class AcDataBindingPutIn(InputModel):
     )
 
 
+# 达标范围数值上限（与 Numeric(8, 2) 列宽一致，最多 6 位整数、2 位小数）
+_MAX_LIMIT_MAGNITUDE = Decimal("1000000")
+_LIMIT_SCALE = Decimal("0.01")
+
+
 class MetricLimitIn(InputModel):
     """一个指标的达标范围。两端都省略等同于不配置该指标。"""
 
     metric: str
     lower_limit: ExactDecimal | None = None
     upper_limit: ExactDecimal | None = None
+
+    @model_validator(mode="after")
+    def check_bounds_precision(self) -> Self:
+        """限制达标范围的量级与两位小数精度，避免入库溢出或静默舍入。"""
+        for bound in (self.lower_limit, self.upper_limit):
+            if bound is not None and (
+                not bound.is_finite()
+                or abs(bound) >= _MAX_LIMIT_MAGNITUDE
+                or bound != bound.quantize(_LIMIT_SCALE)
+            ):
+                raise ValueError("达标范围最多六位整数、两位小数")
+        return self
 
 
 class MetricLimitOut(OutputModel):

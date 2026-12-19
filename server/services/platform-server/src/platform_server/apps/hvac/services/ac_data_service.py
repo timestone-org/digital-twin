@@ -294,6 +294,11 @@ async def replace_metric_limits(
     return await list_metric_limits(session, ac_unit_id=ac_unit_id)
 
 
+# 达标范围数值与精度边界，与数据库 Numeric(8, 2) 一致
+_MAX_LIMIT_MAGNITUDE = Decimal("1000000")
+_LIMIT_SCALE = Decimal("0.01")
+
+
 def _validated_limits(
     items: list[MetricLimitIn],
 ) -> dict[str, tuple[Decimal | None, Decimal | None]]:
@@ -310,6 +315,15 @@ def _validated_limits(
             raise _field_invalid(index, "duplicated_metric", "指标重复出现")
         if item.lower_limit is None and item.upper_limit is None:
             continue
+        for bound in (item.lower_limit, item.upper_limit):
+            if bound is not None and (
+                not bound.is_finite()
+                or abs(bound) >= _MAX_LIMIT_MAGNITUDE
+                or bound != bound.quantize(_LIMIT_SCALE)
+            ):
+                raise _field_invalid(
+                    index, "out_of_range", "达标范围最多六位整数、两位小数"
+                )
         if (
             item.lower_limit is not None
             and item.upper_limit is not None
