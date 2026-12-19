@@ -533,6 +533,17 @@ describe('分页模式（paginationMode: page）', () => {
       offset: 0,
       q: '',
     })
+
+    // 按类型重拉时可同步切换每页条数并重置页码
+    api.listAssets.mockResolvedValueOnce([asset('icon-0')])
+    await library.reload('icon', '', 60)
+    expect(library.size.value).toBe(60)
+    expect(library.page.value).toBe(1)
+    expect(api.listAssets).toHaveBeenLastCalledWith('icon', {
+      limit: 61,
+      offset: 0,
+      q: '',
+    })
     unmount()
   })
 })

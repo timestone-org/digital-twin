@@ -129,8 +129,8 @@ const effectCatalogRef = ref<InstanceType<typeof EffectPluginCatalog> | null>(
         :layout="{
           minWidth: '54rem',
           fixedLayout: true,
-          cardColumns: 4,
-          cardMinWidth: '15rem',
+          cardColumns: 'auto',
+          cardMinWidth: page.cardMinWidth.value,
         }"
         :empty="page.empty.value"
         @retry="library.retry()"
@@ -276,6 +276,7 @@ const effectCatalogRef = ref<InstanceType<typeof EffectPluginCatalog> | null>(
             class="dt-data-view__pager shrink-0"
             :page="library.page.value"
             :size="library.size.value"
+            :size-options="page.pageSizeOptions.value"
             :cursor="{
               count: library.assets.value.length,
               hasNext: library.hasMore.value,
@@ -283,7 +284,7 @@ const effectCatalogRef = ref<InstanceType<typeof EffectPluginCatalog> | null>(
             :disabled="library.isLoading.value"
             aria-label="素材分页"
             @update:page="(next) => void library.goToPage(next)"
-            @update:size="(next) => void library.setSize(next)"
+            @update:size="(next) => void page.setPageSize(next)"
           />
         </template>
       </DtDataView>

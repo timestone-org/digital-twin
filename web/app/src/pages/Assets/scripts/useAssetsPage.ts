@@ -27,8 +27,16 @@ import {
 } from '@/features/assets/useAssetLibrary'
 import { useAuthStore } from '@/stores/auth'
 import { createAssetsActions, type AssetsActions } from './assetsActions'
-import { assetEmpty, assetKindOptions } from './assetsView'
-import { useAssetFilters, type AssetFilters } from './useAssetFilters'
+import {
+  ASSET_GALLERY_CONFIG,
+  assetEmpty,
+  assetKindOptions,
+} from './assetsView'
+import {
+  readAssetKind,
+  useAssetFilters,
+  type AssetFilters,
+} from './useAssetFilters'
 import { useVariantPolling } from './useVariantPolling'
 
 export interface EffectWorkspaceState {
@@ -47,7 +55,10 @@ export interface AssetsPage extends AssetsActions, AssetFilters {
   kindOptions: ComputedRef<DtSegmentedOption[]>
   kindLabel: ComputedRef<string>
   detailKindLabel: ComputedRef<string>
+  cardMinWidth: ComputedRef<string>
+  pageSizeOptions: ComputedRef<readonly number[]>
   empty: ComputedRef<DtDataViewEmpty>
+  setPageSize: (nextSize: number) => Promise<void>
   addFiles: (files: File[]) => Promise<void>
   openDetail: (row: Asset) => void
   closeDetail: () => void
@@ -165,14 +176,92 @@ function createWorkspaceTransition(deps: {
   return { openEffectWorkspace, closeEffectWorkspace }
 }
 
+function defaultPageSizes(): Record<AssetKind, number> {
+  return {
+    image: ASSET_GALLERY_CONFIG.image.defaultPageSize,
+    icon: ASSET_GALLERY_CONFIG.icon.defaultPageSize,
+    model: ASSET_GALLERY_CONFIG.model.defaultPageSize,
+  }
+}
+
+function createGalleryDensity(
+  library: AssetLibrary,
+  kind: Ref<AssetKind>,
+  pageSizeByKind: Ref<Record<AssetKind, number>>,
+) {
+  const gridKind = computed<AssetKind>(() => {
+    const first = library.assets.value[0]
+    return library.isLoading.value && first !== undefined
+      ? first.kind
+      : kind.value
+  })
+  const cardMinWidth = computed(
+    () => ASSET_GALLERY_CONFIG[gridKind.value].cardMinWidth,
+  )
+  const pageSizeOptions = computed(
+    () => ASSET_GALLERY_CONFIG[kind.value].pageSizeOptions,
+  )
+  async function setPageSize(nextSize: number): Promise<void> {
+    if (nextSize <= 0) return
+    pageSizeByKind.value = { ...pageSizeByKind.value, [kind.value]: nextSize }
+    await library.setSize(nextSize)
+  }
+  return { cardMinWidth, pageSizeOptions, setPageSize }
+}
+
+function createPageHandlers(deps: {
+  library: AssetLibrary
+  kind: Ref<AssetKind>
+  canManage: ComputedRef<boolean>
+  selectKind: (next: string) => void
+  announce: (text: string) => void
+  sync: ReturnType<typeof createDetailSync>
+  isDisposed: () => boolean
+}) {
+  async function addFiles(files: File[]): Promise<void> {
+    const uploadKind = deps.kind.value
+    if (!deps.canManage.value || deps.library.isUploading.value) return
+    deps.library.error.value = ''
+    const saved = await deps.library.upload(uploadKind, files)
+    if (deps.isDisposed() || saved.length === 0) return
+    deps.announce(`已上传 ${saved.length} 个素材`)
+    // 按当前筛选重取，避免新上传的素材混入搜索结果或改变后续分页边界。
+    if (deps.kind.value === uploadKind)
+      await deps.library.reload(deps.kind.value)
+  }
+
+  function openModelById(modelId: string): void {
+    deps.selectKind('model')
+    if (
+      deps.sync.route !== null &&
+      deps.sync.router !== null &&
+      deps.sync.route.name === 'assets'
+    ) {
+      void deps.sync.router.replace({
+        query: { ...deps.sync.route.query, kind: 'model', assetId: modelId },
+      })
+      return
+    }
+    void deps.sync.loadDeepLinkedAsset(modelId)
+  }
+
+  return { addFiles, openModelById }
+}
+
 /** 装一页素材库。 */
 export function useAssetsPage(): AssetsPage {
   const auth = useAuthStore()
+  const route = inject(routeLocationKey, null)
+  const pageSizeByKind = ref<Record<AssetKind, number>>(defaultPageSizes())
   const library = useAssetLibrary({
     insertUploadedRows: false,
     paginationMode: 'page',
+    pageSize: pageSizeByKind.value[readAssetKind(route?.query)],
   })
-  const filters = useAssetFilters(library)
+  const filters = useAssetFilters(
+    library,
+    (nextKind) => pageSizeByKind.value[nextKind],
+  )
   const { kind } = filters
   const detail = ref<Asset | null>(null)
   const workspace = ref<EffectWorkspaceState>({
@@ -187,6 +276,7 @@ export function useAssetsPage(): AssetsPage {
   const canManagePlugins = computed(() =>
     auth.can([PERMISSION_CODES.effectPluginManage]),
   )
+  const density = createGalleryDensity(library, kind, pageSizeByKind)
   let disposed = false
   useVariantPolling(detail, library.assets)
 
@@ -205,6 +295,15 @@ export function useAssetsPage(): AssetsPage {
     cancelDetailFetch: () => sync.detailFetch.cancel(),
     isDisposed: () => disposed,
   })
+  const handlers = createPageHandlers({
+    library,
+    kind,
+    canManage,
+    selectKind: filters.selectKind,
+    announce: actions.announce,
+    sync,
+    isDisposed: () => disposed,
+  })
   onScopeDispose(() => {
     disposed = true
     sync.detailFetch.cancel()
@@ -214,32 +313,6 @@ export function useAssetsPage(): AssetsPage {
     return (
       kindOptions.value.find((option) => option.value === value)?.label ?? value
     )
-  }
-
-  async function addFiles(files: File[]): Promise<void> {
-    const uploadKind = kind.value
-    if (!canManage.value || library.isUploading.value) return
-    library.error.value = ''
-    const saved = await library.upload(uploadKind, files)
-    if (disposed || saved.length === 0) return
-    actions.announce(`已上传 ${saved.length} 个素材`)
-    // 按当前筛选重取，避免新上传的素材混入搜索结果或改变后续分页边界。
-    if (kind.value === uploadKind) await library.reload(kind.value)
-  }
-
-  function openModelById(modelId: string): void {
-    filters.selectKind('model')
-    if (
-      sync.route !== null &&
-      sync.router !== null &&
-      sync.route.name === 'assets'
-    ) {
-      void sync.router.replace({
-        query: { ...sync.route.query, kind: 'model', assetId: modelId },
-      })
-      return
-    }
-    void sync.loadDeepLinkedAsset(modelId)
   }
 
   return {
@@ -252,8 +325,9 @@ export function useAssetsPage(): AssetsPage {
     kindOptions,
     kindLabel: computed(() => labelOf(kind.value)),
     detailKindLabel: computed(() => labelOf(detail.value?.kind ?? kind.value)),
+    ...density,
     empty: computed(() => assetEmpty(kind.value, library.keyword.value)),
-    addFiles,
+    ...handlers,
     openDetail: (row) => {
       actions.detailError.value = ''
       detail.value = row
@@ -264,7 +338,6 @@ export function useAssetsPage(): AssetsPage {
       sync.clearAssetIdQuery()
     },
     ...transition,
-    openModelById,
     ...actions,
   }
 }

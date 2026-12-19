@@ -57,7 +57,11 @@ export interface AssetLibrary {
   page: Ref<number>
   /** 每页条数。 */
   size: Ref<number>
-  reload: (kind: AssetKind, keyword?: string) => Promise<void>
+  reload: (
+    kind: AssetKind,
+    keyword?: string,
+    pageSize?: number,
+  ) => Promise<void>
   /** 按原筛选与页偏移重试上一次列表读取。 */
   retry: () => Promise<void>
   /** 换关键词并从第一页重来。 */
@@ -199,8 +203,15 @@ export function useAssetLibrary(
     hasMore: state.hasMore,
     page: state.page,
     size: state.size,
-    reload: (kind, keyword = state.keyword.value) => {
+    reload: (kind, keyword = state.keyword.value, pageSize) => {
       state.keyword.value = keyword.trim()
+      if (
+        state.paginationMode === 'page' &&
+        pageSize !== undefined &&
+        pageSize > 0
+      ) {
+        state.size.value = Math.trunc(pageSize)
+      }
       return load(kind, 'reset')
     },
     cancelUploads: uploads.cancelUnconfirmed,
