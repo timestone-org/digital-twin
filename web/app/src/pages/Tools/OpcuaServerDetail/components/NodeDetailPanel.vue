@@ -55,6 +55,8 @@ const emit = defineEmits<{
 const toast = useToast()
 const confirm = useConfirm()
 const draft = ref('')
+const writing = ref(false)
+let confirming = false
 let active = true
 onBeforeUnmount(() => {
   active = false
@@ -124,6 +126,7 @@ const parsedDraft = computed<ParsedInitialValue>(() => {
 const canSubmitDraft = computed(
   () =>
     canWrite.value &&
+    !writing.value &&
     draft.value !== '' &&
     !live.loading.value &&
     live.value.value?.is_live === true &&
@@ -146,21 +149,28 @@ function isCurrentTarget(instanceId: string, nodeId: string): boolean {
 
 /** ⚠ 确认期间节点或运行类型变动时作废原操作。 */
 async function write(): Promise<void> {
-  if (!canSubmitDraft.value) return
+  if (confirming || writing.value || !canSubmitDraft.value) return
   const instanceId = props.instanceId
   const node = props.node
   const type = runningType.value
   const value = parsedDraft.value.value
-  const ok = await confirm.ask({
-    title: '写入节点值',
-    message:
-      `确认后，节点「${node.browse_name}」的值将立即更新为 ${displayValue(value)}。` +
-      '已连接的上位机将在下次采样时读取更新后的值。',
-    confirmText: '写入',
-    danger: true,
-  })
+  confirming = true
+  let ok = false
+  try {
+    ok = await confirm.ask({
+      title: '写入节点值',
+      message:
+        `确认后，节点「${node.browse_name}」的值将立即更新为 ${displayValue(value)}。` +
+        '已连接的上位机将在下次采样时读取更新后的值。',
+      confirmText: '写入',
+      danger: true,
+    })
+  } finally {
+    confirming = false
+  }
   if (!ok || !isCurrentTarget(instanceId, node.id)) return
   if (
+    writing.value ||
     !canSubmitDraft.value ||
     runningType.value !== type ||
     parsedDraft.value.value !== value
@@ -168,12 +178,15 @@ async function write(): Promise<void> {
     toast.error('节点状态已改变，请重新确认写入')
     return
   }
+  writing.value = true
   try {
     await opcua.writeNodeValue(instanceId, node.id, value)
     toast.success('值已写入')
     if (isCurrentTarget(instanceId, node.id)) await live.refresh()
   } catch (caught) {
     toast.error(describeError(caught))
+  } finally {
+    writing.value = false
   }
 }
 </script>
@@ -287,9 +300,15 @@ async function write(): Promise<void> {
             size="sm"
             aria-label="要写入的值"
             placeholder="要写入的值"
+            :disabled="writing"
             :error="draftError"
           />
-          <DtButton size="sm" :disabled="!canSubmitDraft" @click="write">
+          <DtButton
+            size="sm"
+            :loading="writing"
+            :disabled="!canSubmitDraft"
+            @click="write"
+          >
             写入
           </DtButton>
         </div>

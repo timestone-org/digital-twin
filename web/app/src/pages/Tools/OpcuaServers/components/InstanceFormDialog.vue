@@ -36,10 +36,14 @@ import {
 } from '../scripts/instanceFormRules'
 import { usePortPool } from '../scripts/usePortPool'
 
-const props = defineProps<{
-  modelValue: boolean
-  instance: OpcuaInstance | null
-}>()
+const props = withDefaults(
+  defineProps<{
+    modelValue: boolean
+    instance: OpcuaInstance | null
+    loading?: boolean | undefined
+  }>(),
+  { loading: false },
+)
 const emit = defineEmits<{
   'update:modelValue': [value: boolean]
   create: [input: OpcuaInstanceCreateInput]
@@ -199,6 +203,7 @@ const canSubmit = computed(
 )
 
 function submit(): void {
+  if (props.loading) return
   attempted.value = true
   if (!canSubmit.value) return
   const target = props.instance
@@ -235,8 +240,11 @@ function submit(): void {
     width="48rem"
     :model-value="modelValue"
     :dirty="isDirty"
+    :close-on-backdrop="!loading"
     :title="isEdit ? '编辑实例' : '新建实例'"
-    @update:model-value="emit('update:modelValue', $event)"
+    @update:model-value="
+      ($event || !loading) && emit('update:modelValue', $event)
+    "
   >
     <div class="dt-form-grid">
       <DtNotice
@@ -356,11 +364,16 @@ function submit(): void {
       <DtButton
         variant="ghost"
         intent="neutral"
+        :disabled="props.loading"
         @click="emit('update:modelValue', false)"
       >
         取消
       </DtButton>
-      <DtButton :disabled="isPoolExhausted" @click="submit">
+      <DtButton
+        :loading="props.loading"
+        :disabled="props.loading || isPoolExhausted"
+        @click="submit"
+      >
         {{ isEdit ? '保存' : '创建' }}
       </DtButton>
     </template>

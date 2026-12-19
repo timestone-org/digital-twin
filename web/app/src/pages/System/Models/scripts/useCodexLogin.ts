@@ -14,7 +14,11 @@
  * 两条轮询会交替刷新同一块状态，界面在两个用户码之间来回跳。
  */
 import { onScopeDispose, ref, type Ref } from 'vue'
-import type { LlmCredential, LlmDeviceLoginStart } from '@dt/contracts'
+import type {
+  LlmCredential,
+  LlmDeviceLoginPoll,
+  LlmDeviceLoginStart,
+} from '@dt/contracts'
 
 import { useRacedFetch } from '@/composables/useRacedFetch'
 import {
@@ -49,11 +53,10 @@ interface Polling {
  * 造一个轮询器。
  * ⚠ 在途那一次的作废交给 `useRacedFetch`（仓里唯一一份竞态防护）：
  * 光 `clearTimeout` 拦得住还没发的，拦不住已经发出去的那一次。
- * @param onEach 到点了做什么；返回下一次隔多久，返回 null 表示收摊
+ * 状态写回全在 `ok`/`fail` 回调里做，被取消或过期的请求不会改写任何响应式状态。
+ * @param target 要写的几格状态与成功回调
  */
-function createPolling(
-  onEach: (ref_: string, signal: AbortSignal) => Promise<number | null>,
-): Polling {
+function createPolling(target: PollTarget): Polling {
   const raced = useRacedFetch()
   let timer: ReturnType<typeof setTimeout> | null = null
 
@@ -64,15 +67,30 @@ function createPolling(
   }
 
   function startAt(ref_: string, seconds: number): void {
+    if (timer !== null) clearTimeout(timer)
     timer = setTimeout(
       () => {
-        void raced.run((signal) => onEach(ref_, signal), {
-          ok: (next) => {
-            if (next !== null) startAt(ref_, next)
+        timer = null
+        void raced.run<LlmDeviceLoginPoll>(
+          (signal) => pollDeviceLogin(target.providerRef(), ref_, signal),
+          {
+            ok: (polled) => {
+              if (!polled.is_done) {
+                // ⚠ 用回来的那个间隔，不是我们自己记的
+                startAt(ref_, polled.interval_s || FALLBACK_INTERVAL_S)
+                return
+              }
+              target.status.value = polled.credential
+              target.pending.value = null
+              target.onConnected?.()
+            },
+            fail: (caught) => {
+              target.error.value = describe(caught)
+              target.pending.value = null
+            },
+            settled: () => undefined,
           },
-          fail: () => undefined,
-          settled: () => undefined,
-        })
+        )
       },
       Math.max(seconds, 1) * 1000,
     )
@@ -87,30 +105,6 @@ interface PollTarget {
   pending: Ref<LlmDeviceLoginStart | null>
   error: Ref<string>
   onConnected: (() => void) | undefined
-}
-
-/**
- * 轮询的一步：没好就回下一次的间隔，好了或出错就收摊（回 null）。
- * @param target 要写的几格状态与成功回调
- */
-function pollStep(
-  target: PollTarget,
-): (ref_: string, signal: AbortSignal) => Promise<number | null> {
-  return async (ref_, signal) => {
-    try {
-      const polled = await pollDeviceLogin(target.providerRef(), ref_, signal)
-      if (!polled.is_done) {
-        // ⚠ 用回来的那个间隔，不是我们自己记的
-        return polled.interval_s || FALLBACK_INTERVAL_S
-      }
-      target.status.value = polled.credential
-      target.onConnected?.()
-    } catch (caught) {
-      target.error.value = describe(caught)
-    }
-    target.pending.value = null
-    return null
-  }
 }
 
 /**
@@ -131,16 +125,28 @@ export function useCodexLogin(
   const isBusy = ref(false)
   const error = ref('')
 
-  const polling = createPolling(
-    pollStep({ providerRef, status, pending, error, onConnected }),
-  )
+  const polling = createPolling({
+    providerRef,
+    status,
+    pending,
+    error,
+    onConnected,
+  })
+  let disposed = false
+  let flowGeneration = 0
 
-  onScopeDispose(polling.stop)
+  onScopeDispose(() => {
+    disposed = true
+    flowGeneration += 1
+    polling.stop()
+  })
 
   async function begin(): Promise<void> {
+    const mine = ++flowGeneration
     polling.stop()
     await guarded({ isBusy, error }, async () => {
       const started = await startDeviceLogin(providerRef())
+      if (disposed || mine !== flowGeneration) return
       pending.value = started
       polling.startAt(started.ref, started.interval_s)
     })
@@ -158,15 +164,20 @@ export function useCodexLogin(
     refresh: () => guarded({ isBusy, error }, readStatus),
     begin,
     cancel: () => {
+      flowGeneration += 1
       polling.stop()
       pending.value = null
     },
-    signOut: () =>
-      guarded({ isBusy, error }, async () => {
+    signOut: () => {
+      flowGeneration += 1
+      polling.stop()
+      pending.value = null
+      return guarded({ isBusy, error }, async () => {
         await forgetCredential(providerRef())
         status.value = null
         await readStatus()
-      }),
+      })
+    },
   }
 }
 

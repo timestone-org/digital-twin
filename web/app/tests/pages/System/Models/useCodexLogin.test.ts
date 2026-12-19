@@ -247,6 +247,104 @@ describe('设备码登录', () => {
     expect(login?.pending.value).toBeNull()
     scope.stop()
   })
+
+  it('取消登录时在途轮询中止或晚到结果不污染错误与连接态', async () => {
+    vi.mocked(api.startDeviceLogin).mockResolvedValue(started('r1', 2))
+    let rejectPoll: ((reason: unknown) => void) | undefined
+    vi.mocked(api.pollDeviceLogin).mockImplementationOnce(
+      (_id, _ref, signal) =>
+        new Promise((_resolve, reject) => {
+          rejectPoll = reject
+          signal?.addEventListener('abort', () => {
+            reject(new DOMException('Aborted', 'AbortError'))
+          })
+        }),
+    )
+    const onConnected = vi.fn()
+    const scope = effectScope()
+    const login = scope.run(() =>
+      useCodexLogin(() => PROVIDER_REF, onConnected),
+    )
+    await login?.begin()
+
+    await vi.advanceTimersByTimeAsync(2_500)
+    expect(api.pollDeviceLogin).toHaveBeenCalledTimes(1)
+    login?.cancel()
+    rejectPoll?.(new DOMException('Aborted', 'AbortError'))
+    await Promise.resolve()
+    await Promise.resolve()
+
+    expect(login?.error.value).toBe('')
+    expect(login?.status.value).toBeNull()
+    expect(onConnected).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect(api.pollDeviceLogin).toHaveBeenCalledTimes(1)
+    scope.stop()
+  })
+
+  it('退出登录会立即中止在途设备码轮询，晚到成功回执不能覆盖退出态', async () => {
+    vi.mocked(api.startDeviceLogin).mockResolvedValue(started('r1', 2))
+    let resolvePoll:
+      | ((value: Awaited<ReturnType<typeof api.pollDeviceLogin>>) => void)
+      | undefined
+    vi.mocked(api.pollDeviceLogin).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolvePoll = resolve
+        }),
+    )
+    vi.mocked(api.forgetCredential).mockResolvedValue(undefined)
+    const onConnected = vi.fn()
+    const scope = effectScope()
+    const login = scope.run(() =>
+      useCodexLogin(() => PROVIDER_REF, onConnected),
+    )
+    if (login !== undefined) login.status.value = connected()
+    await login?.begin()
+
+    await vi.advanceTimersByTimeAsync(2_500)
+    expect(api.pollDeviceLogin).toHaveBeenCalledTimes(1)
+    await login?.signOut()
+    expect(login?.pending.value).toBeNull()
+    expect(login?.status.value).toBeNull()
+
+    resolvePoll?.({
+      is_done: true,
+      interval_s: 5,
+      credential: connected(),
+    })
+    await Promise.resolve()
+    await Promise.resolve()
+
+    expect(login?.status.value).toBeNull()
+    expect(onConnected).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect(api.pollDeviceLogin).toHaveBeenCalledTimes(1)
+    scope.stop()
+  })
+
+  it('开始登录尚在途时作用域销毁，回执晚到不会派生孤儿轮询', async () => {
+    let resolveStart:
+      | ((value: Awaited<ReturnType<typeof api.startDeviceLogin>>) => void)
+      | undefined
+    vi.mocked(api.startDeviceLogin).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveStart = resolve
+        }),
+    )
+    const scope = effectScope()
+    const login = scope.run(() => useCodexLogin(() => PROVIDER_REF))
+    const pendingBegin = login?.begin()
+    scope.stop()
+
+    resolveStart?.(started('r-orphan', 2))
+    await pendingBegin
+
+    expect(login?.pending.value).toBeNull()
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect(api.pollDeviceLogin).not.toHaveBeenCalled()
+  })
 })
 
 describe('读登录态', () => {

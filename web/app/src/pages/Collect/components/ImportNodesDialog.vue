@@ -148,7 +148,9 @@ function confirm(): void {
     title="导入选中节点"
     width="48rem"
     :close-on-backdrop="!isBusy"
-    @update:model-value="emit('update:modelValue', $event)"
+    @update:model-value="
+      ($event || !isBusy) && emit('update:modelValue', $event)
+    "
   >
     <div class="flex flex-col gap-3">
       <DtNotice v-if="problems.size > 0" intent="warning" icon="alert-triangle">

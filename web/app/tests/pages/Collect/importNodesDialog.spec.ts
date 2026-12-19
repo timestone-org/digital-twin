@@ -94,6 +94,13 @@ describe('浏览节点导入分页', () => {
     expect(wrapper.emitted('confirm')).toBeUndefined()
   })
 
+  it('导入在途时拦截弹窗关闭事件', async () => {
+    const wrapper = await render(drafts(1))
+    await wrapper.setProps({ loading: true })
+    wrapper.findComponent(DtModal).vm.$emit('update:modelValue', false)
+    expect(wrapper.emitted('update:modelValue')).toBeUndefined()
+  })
+
   it('2000 个草稿每次最多挂载 50 行', async () => {
     const wrapper = await render(drafts(2000))
     expect(wrapper.findAllComponents(ImportDraftRow)).toHaveLength(50)

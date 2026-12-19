@@ -371,6 +371,37 @@ describe('写值', () => {
     await flushPromises()
     expect(errorToast).toHaveBeenCalledWith('该节点不可写')
   })
+
+  it('写值在途时禁用输入与按钮，连续点击不会并发下发两次写入', async () => {
+    let resolveWrite:
+      | ((value: Awaited<ReturnType<typeof opcuaApi.writeNodeValue>>) => void)
+      | undefined
+    const writeSpy = vi.spyOn(opcuaApi, 'writeNodeValue').mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveWrite = resolve
+        }),
+    )
+    const wrapper = await panel()
+    const input = wrapper.find('input[aria-label="要写入的值"]')
+    await input.setValue('42')
+    await button(wrapper, '写入')?.trigger('click')
+    await flushPromises()
+
+    expect(writeSpy).toHaveBeenCalledTimes(1)
+    expect(input.attributes('disabled')).toBeDefined()
+    expect(button(wrapper, '写入')?.attributes('disabled')).toBeDefined()
+
+    await button(wrapper, '写入')?.trigger('click')
+    await flushPromises()
+    expect(writeSpy).toHaveBeenCalledTimes(1)
+    expect(confirmSpy).toHaveBeenCalledTimes(1)
+
+    resolveWrite?.({ node_id: 'ns=2;s=T1', identifier: 'T1', value: 42 })
+    await flushPromises()
+    expect(input.attributes('disabled')).toBeUndefined()
+    expect(successToast).toHaveBeenCalledWith('值已写入')
+  })
 })
 
 describe('元数据', () => {

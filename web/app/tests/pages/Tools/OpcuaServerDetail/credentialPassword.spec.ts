@@ -167,4 +167,111 @@ describe('一次性口令', () => {
     await flushPromises()
     expect(document.body.textContent ?? '').not.toContain('S3cret-once')
   })
+
+  it('创建凭据在途时拦截重复提交与误关弹窗', async () => {
+    vi.spyOn(opcuaApi, 'listCredentials').mockResolvedValue([])
+    vi.spyOn(opcuaApi, 'listTrustedCertificates').mockResolvedValue([])
+    let resolveCreate:
+      | ((value: Awaited<ReturnType<typeof opcuaApi.createCredential>>) => void)
+      | undefined
+    const createSpy = vi.spyOn(opcuaApi, 'createCredential').mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveCreate = resolve
+        }),
+    )
+    const wrapper = mount(SecurityPanel, {
+      props: { instance: instance() },
+      attachTo: document.body,
+    })
+    await flushPromises()
+    await wrapper
+      .findAll('button')
+      .find((button) => button.text() === '新建凭据')
+      ?.trigger('click')
+    await flushPromises()
+    const field = document.body.querySelector('input')
+    if (field !== null) {
+      field.value = 'scada-02'
+      field.dispatchEvent(new Event('input', { bubbles: true }))
+    }
+    await flushPromises()
+
+    const submit = bodyButton('创建')
+    submit?.click()
+    await flushPromises()
+    expect(createSpy).toHaveBeenCalledTimes(1)
+    expect(submit?.disabled).toBe(true)
+
+    submit?.click()
+    await flushPromises()
+    expect(createSpy).toHaveBeenCalledTimes(1)
+
+    resolveCreate?.({
+      credential: {
+        id: 'c2',
+        instance_id: 'i1',
+        username: 'scada-02',
+        created_at: '2026-08-01T00:00:00.000Z',
+      },
+      password: 'Once-password',
+    })
+    await flushPromises()
+    expect(document.body.textContent ?? '').toContain('Once-password')
+  })
+
+  it('添加信任证书在途时连续点击只发一次请求', async () => {
+    vi.spyOn(opcuaApi, 'listCredentials').mockResolvedValue([])
+    vi.spyOn(opcuaApi, 'listTrustedCertificates').mockResolvedValue([])
+    let resolveAdd:
+      | ((
+          value: Awaited<ReturnType<typeof opcuaApi.addTrustedCertificate>>,
+        ) => void)
+      | undefined
+    const addSpy = vi
+      .spyOn(opcuaApi, 'addTrustedCertificate')
+      .mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            resolveAdd = resolve
+          }),
+      )
+    const wrapper = mount(SecurityPanel, {
+      props: { instance: instance() },
+      attachTo: document.body,
+    })
+    await flushPromises()
+    await wrapper
+      .findAll('button')
+      .find((button) => button.text() === '添加证书')
+      ?.trigger('click')
+    await flushPromises()
+    const area = document.body.querySelector('textarea')
+    if (area !== null) {
+      area.value = '-----BEGIN CERTIFICATE-----\nAAA\n-----END CERTIFICATE-----'
+      area.dispatchEvent(new Event('input', { bubbles: true }))
+    }
+    await flushPromises()
+
+    const submit = bodyButton('添加')
+    submit?.click()
+    await flushPromises()
+    expect(addSpy).toHaveBeenCalledTimes(1)
+    expect(submit?.disabled).toBe(true)
+
+    submit?.click()
+    await flushPromises()
+    expect(addSpy).toHaveBeenCalledTimes(1)
+
+    resolveAdd?.({
+      id: 'cert1',
+      instance_id: 'i1',
+      subject: 'CN=scada',
+      fingerprint: 'aa:bb',
+      expires_at: null,
+      created_at: '2026-08-01T00:00:00.000Z',
+    })
+    await flushPromises()
+    expect(successToast).toHaveBeenCalledWith('证书已加入白名单')
+  })
 })
