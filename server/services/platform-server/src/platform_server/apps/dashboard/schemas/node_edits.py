@@ -12,6 +12,7 @@ from pydantic import Field, JsonValue, model_validator
 from platform_server.apps.dashboard.schemas.common import (
     InputModel,
     OutputModel,
+    reject_non_finite_json,
 )
 
 
@@ -48,6 +49,8 @@ class NodeEdit(InputModel):
             and not self.geometry.model_dump(exclude_none=True)
         ):
             raise ValueError("节点修改至少需要一项配置或几何属性")
+        reject_non_finite_json(self.set_config)
+        reject_non_finite_json(self.patch_config)
         return self
 
 
