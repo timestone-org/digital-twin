@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import asyncio
+import weakref
 from typing import TYPE_CHECKING
 from uuid import UUID
 
@@ -59,8 +60,11 @@ class InstanceSupervisor:
         self._max_instances = max_instances
         self._on_value_change = on_value_change
         self._instances: dict[UUID, RunningInstance] = {}
-        # 同一实例的起停串行：双击「启动」时后到的那次要等前一次落定再看
-        self._locks: dict[UUID, asyncio.Lock] = {}
+        # 同一实例的起停串行：双击「启动」时后到的那次要等前一次落定再看；
+        # ⚠ 用 WeakValueDictionary 让已删除实例的空闲锁自动回收，避免内存泄漏
+        self._locks: weakref.WeakValueDictionary[UUID, asyncio.Lock] = (
+            weakref.WeakValueDictionary()
+        )
         # 服务层实例操作锁（外层于 _locks），协调启停删与节点热变更，防竞态脑裂
         self._operation_locks: dict[UUID, asyncio.Lock] = {}
         # 正在起、还没登记的实例也占上限的名额，否则并发起停能挤破上限
@@ -69,6 +73,10 @@ class InstanceSupervisor:
     async def read_certificate_der(self, instance_id: UUID) -> bytes:
         """读取已安装的公开证书。Args: instance_id。"""
         return await self._pki.read_certificate_der(instance_id)
+
+    async def remove_certificate(self, instance_id: UUID) -> None:
+        """清理已删除实例的证书与私钥文件。Args: instance_id。"""
+        await self._pki.remove(instance_id)
 
     @property
     def ports(self) -> PortAllocator:
@@ -162,7 +170,11 @@ class InstanceSupervisor:
 
         Args: instance_id。
         """
-        return self._locks.setdefault(instance_id, asyncio.Lock())
+        lock = self._locks.get(instance_id)
+        if lock is None:
+            lock = asyncio.Lock()
+            self._locks[instance_id] = lock
+        return lock
 
     async def _start_locked(self, spec: InstanceSpec) -> RunningInstance:
         """起一台实例。调用方持有该实例的锁且确认它没在跑。

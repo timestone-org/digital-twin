@@ -62,10 +62,16 @@ _CREDENTIAL_CONFLICTS = {
     "uq_opcua_instance_credentials_instance_id_username": lambda: (
         CredentialUsernameTaken("该实例下已有同名凭据")
     ),
+    "fk_opcua_instance_credentials_instance_id": lambda: InstanceNotFound(
+        "实例不存在"
+    ),
 }
 _CERTIFICATE_CONFLICTS = {
     "uq_opcua_instance_trusted_certs_instance_id_fingerprint": lambda: (
         TrustedCertificateDuplicate("这张证书已在该实例登记过")
+    ),
+    "fk_opcua_instance_trusted_certs_instance_id": lambda: InstanceNotFound(
+        "实例不存在"
     ),
 }
 
@@ -154,7 +160,7 @@ class SecurityService:
         )
         hashed = await self._identities.hash_password(password)
         async with self._database.session() as session:
-            await self._require_instance(session, instance_id)
+            await self._require_instance(session, instance_id, should_lock=True)
             row = Credential(
                 instance_id=instance_id,
                 username=payload.username,
@@ -207,7 +213,7 @@ class SecurityService:
         """
         parsed = _parse_certificate(payload.certificate_pem)
         async with self._database.session() as session:
-            await self._require_instance(session, instance_id)
+            await self._require_instance(session, instance_id, should_lock=True)
             row = TrustedCertificate(
                 instance_id=instance_id,
                 fingerprint=parsed.fingerprint,
@@ -235,9 +241,14 @@ class SecurityService:
 
     @staticmethod
     async def _require_instance(
-        session: AsyncSession, instance_id: uuid.UUID
+        session: AsyncSession,
+        instance_id: uuid.UUID,
+        *,
+        should_lock: bool = False,
     ) -> Instance:
-        instance = await instance_crud.get(session, instance_id)
+        instance = await instance_crud.get(
+            session, instance_id, should_lock=should_lock
+        )
         if instance is None:
             raise InstanceNotFound("实例不存在")
         return instance
@@ -273,9 +284,31 @@ def _parse_certificate(pem: str) -> _ParsedCertificate:
         raise TrustedCertificateInvalid("证书无法解析") from error
     digest = certificate.fingerprint(hashes.SHA256()).hex()
     public_pem = certificate.public_bytes(serialization.Encoding.PEM)
+    subject = certificate.subject.rfc4514_string().strip()
+    if not subject:
+        subject = _fallback_subject(certificate, digest)
     return _ParsedCertificate(
         fingerprint=digest,
-        subject=certificate.subject.rfc4514_string(),
+        subject=subject,
         expires_at=certificate.not_valid_after_utc.astimezone(UTC),
         public_key_pem=public_pem.decode("ascii"),
     )
+
+
+def _fallback_subject(certificate: x509.Certificate, digest: str) -> str:
+    """RFC 5280 空 Subject DN 证书回退到 SAN URI/DNS 或指纹前缀。
+
+    Args: certificate, digest。
+    """
+    try:
+        san = certificate.extensions.get_extension_for_class(
+            x509.SubjectAlternativeName
+        ).value
+    except x509.ExtensionNotFound:
+        return f"sha256:{digest[:16]}"
+    for kind in (x509.UniformResourceIdentifier, x509.DNSName):
+        for candidate in san.get_values_for_type(kind):
+            cleaned = candidate.strip()
+            if cleaned:
+                return cleaned
+    return f"sha256:{digest[:16]}"

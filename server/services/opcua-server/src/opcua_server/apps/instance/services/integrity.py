@@ -21,7 +21,9 @@ def violated_constraint(error: IntegrityError) -> str | None:
     Args: error。
     """
     cause = getattr(error.orig, "__cause__", None)
-    return getattr(cause, "constraint_name", None)
+    return getattr(cause, "constraint_name", None) or getattr(
+        error.orig, "constraint_name", None
+    )
 
 
 async def flush_or_conflict(
