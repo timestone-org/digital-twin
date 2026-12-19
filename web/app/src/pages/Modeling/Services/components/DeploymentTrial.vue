@@ -78,6 +78,7 @@ async function load(): Promise<void> {
   signatureRead.cancel()
   signature.value = null
   result.value = ''
+  warnings.value = []
   error.value = ''
   input.value = ''
   running.value = false

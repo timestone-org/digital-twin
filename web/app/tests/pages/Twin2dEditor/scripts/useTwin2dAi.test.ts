@@ -4,7 +4,11 @@
 import { computed, ref, shallowRef } from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { DashboardNodePayload, DashboardPayload } from '@dt/contracts'
-import { normalizeTwin2dConfig, type Twin2dConfig } from '@dt/twin2d'
+import {
+  normalizeTwin2dConfig,
+  statusRowFieldKey,
+  type Twin2dConfig,
+} from '@dt/twin2d'
 
 import type { AiPanelOptions } from '@/composables/useAiPanel'
 import type { Twin2dEditorSelection } from '@/pages/Twin2dEditor/scripts/editorSelection'
@@ -59,11 +63,13 @@ function sampleNode(): DashboardNodePayload {
 describe('useTwin2dAi', () => {
   it('装配 surface 回调并处理配置提交、未就绪抛错与保存忙/冲突/成功状态', async () => {
     const commit = vi.fn()
+    const endMerge = vi.fn()
     const configRef = ref<Twin2dConfig>(normalizeTwin2dConfig({}))
     const docRef = shallowRef<{
       config: typeof configRef
       commit: typeof commit
-    } | null>({ config: configRef, commit })
+      endMerge: typeof endMerge
+    } | null>({ config: configRef, commit, endMerge })
     const nodeRef = ref<DashboardNodePayload | null>(sampleNode())
     const dashboardRef = ref<Pick<DashboardPayload, 'rowVersion'> | null>({
       rowVersion: 5,
@@ -117,6 +123,24 @@ describe('useTwin2dAi', () => {
       arguments: { section: 'canvas', patch: { width: 1200 } },
     })
     expect(commit).toHaveBeenCalledTimes(1)
+
+    // write_binding 前后各调用一次 endMerge，隔离手动编辑撤销帧（BUG-326）
+    configRef.value = normalizeTwin2dConfig({
+      nodes: [{ id: 'chiller-1', styleId: 'box', label: '冷机' }],
+    })
+    const events: string[] = []
+    endMerge.mockImplementation(() => events.push('endMerge'))
+    vi.mocked(binding.write).mockImplementation(() => events.push('write'))
+    await surface.run({
+      call_id: 'c-write',
+      name: 'dashboard.write_binding',
+      arguments: {
+        field_key: statusRowFieldKey(0),
+        source_kind: 'static',
+        value: 1,
+      },
+    })
+    expect(events).toEqual(['endMerge', 'write', 'endMerge'])
 
     // 正在保存时返回忙提示且不重入 page.save()
     saving.value = true

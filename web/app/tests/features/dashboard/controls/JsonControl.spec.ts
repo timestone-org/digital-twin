@@ -100,4 +100,18 @@ describe('解析失败', () => {
     expect(lastUpdate(wrapper)).toStrictEqual([[1], true])
     expect(wrapper.findComponent(DtNotice).exists()).toBe(false)
   })
+
+  it('文本域为非法 JSON 时，外部值变更仍同步草稿并清除解析错误', async () => {
+    const wrapper = mountJson({ a: 1 })
+
+    await wrapper.find('textarea').setValue('{ broken')
+    expect(wrapper.findComponent(DtNotice).exists()).toBe(true)
+
+    await wrapper.setProps({ field: FIELD, value: { restored: 2 } })
+
+    expect(wrapper.find('textarea').element.value).toBe(
+      JSON.stringify({ restored: 2 }, null, 2),
+    )
+    expect(wrapper.findComponent(DtNotice).exists()).toBe(false)
+  })
 })

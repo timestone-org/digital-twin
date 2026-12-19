@@ -235,6 +235,13 @@ it('试算跑完通知外面刷新调用量，告警按第 N 行（从 1 数）�
   expect(wrapper.get('[aria-label="试算告警"]').text()).toContain(
     '第 2 行 · temperature：缺值已补',
   )
+
+  // 切换部署版本后旧试算告警必须清空
+  await wrapper.setProps({
+    deployment: { ...deployment, model_version_id: 'version-next' },
+  })
+  await flushPromises()
+  expect(wrapper.find('[aria-label="试算告警"]').exists()).toBe(false)
 })
 
 it('支持布尔字段的结构化填表与 JSON 试算', async () => {

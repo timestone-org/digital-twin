@@ -30,12 +30,16 @@ function draftMatches(next: string): boolean {
   }
 }
 
-// 外部改了值（撤销、换选中节点）就把草稿换回来；正在编辑时不打断。
+// 外部改了值（撤销、换选中节点、预置或 AI 编辑）就把草稿换回来并清错误；
+// 正在输入非法 JSON 时 `serialized` 不会变化，因此不会打断当前输入。
 // ⚠ 自己敲出来的值回流时不重排：按缩进重写文本会让光标跳走、后面敲的字落错地方
 watch(
   serialized,
   (next) => {
-    if (parseError.value === null && !draftMatches(next)) draft.value = next
+    if (!draftMatches(next)) {
+      draft.value = next
+      parseError.value = null
+    }
   },
   { immediate: true },
 )

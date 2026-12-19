@@ -11,12 +11,13 @@
  * ⚠ 快照是**摘要**不是整棵树。一屏最多 2000 个画布节点，整份塞进去会把上下文
  * 占满，而被挤掉的是技能正文与工具结果。
  */
-import type {
-  AssistantToolCall,
-  BindingPayload,
-  BindingSpec,
-  DashboardNodePayload,
-  ModuleManifest,
+import {
+  isChromeKey,
+  type AssistantToolCall,
+  type BindingPayload,
+  type BindingSpec,
+  type DashboardNodePayload,
+  type ModuleManifest,
 } from '@dt/contracts'
 
 import { manifestBindingRows } from '@/features/ai/bindingReport'
@@ -272,6 +273,8 @@ function writeBinding(
   const resolved = assertSeriesSource(deps, node.moduleType, written)
   assertArrayTarget(deps, node, fieldKey, resolved.parent, resolved.arrayIndex)
   deps.actions.writeBinding(written)
+  // 写入完成后立即闭合合并窗口，防止用户随后的手动同槽编辑并进助手撤销步
+  deps.editor.flush()
   return {
     ok: true,
     node_id: node.id,
@@ -364,14 +367,18 @@ function setConfig(
 ): SurfaceSnapshot {
   const node = nodeOf(deps, call)
   const path = pathArg(call)
-  refuseSilentNoop(deps.getManifest(node.moduleType), path)
+  refuseSilentNoop(
+    deps.getManifest(node.moduleType),
+    path,
+    call.arguments.value,
+  )
   deps.editor.select(node.id)
   deps.editor.flush()
   const manifest = deps.getManifest(node.moduleType)
   if (
     manifest !== undefined &&
     typeof path[0] === 'string' &&
-    !path[0].startsWith('__')
+    path[0] !== CARD_STYLE
   ) {
     const next = checkedConfigPatch(
       manifest,
@@ -393,6 +400,50 @@ function setConfig(
   return { ok: true, node_id: node.id, path }
 }
 
+function validateCardStyleWrite(
+  manifest: ModuleManifest,
+  path: ConfigPath,
+  value: unknown,
+): void {
+  if (manifest.chromeConfigurable === false) {
+    throw new Error(`${manifest.type} 自绘外壳，统一外观键对它没有效果`)
+  }
+  const unsupported = manifest.unsupportedChromeKeys ?? []
+  if (path.length === 1) {
+    if (value === null) return
+    if (typeof value !== 'object' || Array.isArray(value)) {
+      throw new Error(`${CARD_STYLE} 必须是对象或 null`)
+    }
+    const keys = Object.keys(value)
+    const unknown = keys.filter((key) => !isChromeKey(key))
+    if (unknown.length > 0) {
+      throw new Error(
+        `外观键不在词汇表里：${unknown.join('、')}；用 dashboard.chrome_keys 看有哪些`,
+      )
+    }
+    const rejected = keys.filter((key) =>
+      unsupported.some((one) => one === key),
+    )
+    if (rejected.length > 0) {
+      throw new Error(
+        `${manifest.type} 画不出 ${rejected.join('、')}，写了也看不见`,
+      )
+    }
+    return
+  }
+  const key = path[1]
+  if (typeof key !== 'string' || !isChromeKey(key)) {
+    throw new Error(
+      `外观键不在词汇表里：${String(key)}；用 dashboard.chrome_keys 看有哪些`,
+    )
+  }
+  // ⚠ `some` 而不是 `includes`：清单那格是 `ChromeKey[]`，而模型给的是裸串，
+  // `includes` 会因为两边类型对不上而编译失败
+  if (unsupported.some((one) => one === key)) {
+    throw new Error(`${manifest.type} 画不出 ${key}，写了也看不见`)
+  }
+}
+
 /**
  * 拦下那些「写得进去、但一定不生效」的键。
  *
@@ -404,26 +455,18 @@ function setConfig(
 function refuseSilentNoop(
   manifest: ModuleManifest | undefined,
   path: ConfigPath,
+  value: unknown,
 ): void {
   const head = path[0]
   if (manifest === undefined || typeof head !== 'string') return
   if (head !== CARD_STYLE) {
     const declared = manifest.configSchema.some((field) => field.key === head)
-    if (!declared && !head.startsWith('__')) {
+    if (!declared) {
       throw new Error(`${manifest.type} 没有 ${head} 这个配置字段`)
     }
     return
   }
-  if (manifest.chromeConfigurable === false) {
-    throw new Error(`${manifest.type} 自绘外壳，统一外观键对它没有效果`)
-  }
-  const key = path[1]
-  const unsupported = manifest.unsupportedChromeKeys ?? []
-  // ⚠ `some` 而不是 `includes`：清单那格是 `ChromeKey[]`，而模型给的是裸串，
-  // `includes` 会因为两边类型对不上而编译失败
-  if (typeof key === 'string' && unsupported.some((one) => one === key)) {
-    throw new Error(`${manifest.type} 画不出 ${key}，写了也看不见`)
-  }
+  validateCardStyleWrite(manifest, path, value)
 }
 
 function nodeOf(deps: EditorSurfaceDeps, call: AssistantToolCall) {
@@ -447,6 +490,9 @@ function pathArg(call: AssistantToolCall): ConfigPath {
   if (!Array.isArray(given)) throw new Error('set_config 的 path 必须是数组')
   const parts: unknown[] = given
   if (parts.length === 0) throw new Error('set_config 必须指向一个声明过的字段')
+  if (typeof parts[0] !== 'string') {
+    throw new Error('set_config 的根路径必须是字段名')
+  }
   return parts.map((one) => {
     if (typeof one !== 'string') {
       if (typeof one !== 'number' || !Number.isSafeInteger(one) || one < 0)

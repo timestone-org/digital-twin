@@ -85,24 +85,30 @@ function call(name: string, args: Record<string, unknown>): AssistantToolCall {
   return { call_id: 'c1', name, arguments: args }
 }
 
-function setup(): { editor: DashboardEditor; surface: AiSurface } {
+function setup(manifest: ModuleManifest = MANIFEST): {
+  editor: DashboardEditor
+  actions: ReturnType<typeof createEditorActions>
+  surface: AiSurface
+} {
   let editor!: DashboardEditor
+  let actions!: ReturnType<typeof createEditorActions>
   let surface!: AiSurface
   const host = defineComponent({
     setup() {
-      editor = useDashboardEditor(() => MANIFEST)
+      editor = useDashboardEditor(() => manifest)
       editor.reset([node('a')])
+      actions = createEditorActions({
+        editor,
+        dashboardId: () => 'd1',
+        getManifest: () => manifest,
+        design: () => ({ width: 1920, height: 1080 }),
+      })
       surface = createEditorSurface({
         editor,
-        actions: createEditorActions({
-          editor,
-          dashboardId: () => 'd1',
-          getManifest: () => MANIFEST,
-          design: () => ({ width: 1920, height: 1080 }),
-        }),
+        actions,
         arrange: createArrangeActions({
           editor,
-          getManifest: () => MANIFEST,
+          getManifest: () => manifest,
           design: () => ({ width: 1920, height: 1080 }),
           steps: () => ({ x: 8, y: 8 }),
           dashboardId: () => 'd1',
@@ -124,13 +130,13 @@ function setup(): { editor: DashboardEditor; surface: AiSurface } {
         readSample: () => undefined,
         save: () => Promise.resolve({ isSaved: true, message: null }),
         savedVersion: () => 1,
-        getManifest: () => MANIFEST,
+        getManifest: () => manifest,
       })
       return () => h('div')
     },
   })
   mount(host)
-  return { editor, surface }
+  return { editor, actions, surface }
 }
 
 async function run(
@@ -543,5 +549,104 @@ describe('未落库的数组默认项', () => {
       ),
     ).rejects.toThrow()
     expect(JSON.stringify(editor.nodes.value)).toBe(before)
+  })
+})
+
+describe('P3 校验与撤销隔离回归（BUG-318/323/325）', () => {
+  it('apply_style 拒绝自绘外壳模块与不支持的外观键', async () => {
+    const bare = setup({ ...MANIFEST, chromeConfigurable: false })
+    await expect(
+      run(bare.surface, 'dashboard.apply_style', {
+        node_id: 'a',
+        chrome: { radius: 4 },
+      }),
+    ).rejects.toThrow(/自绘外壳/)
+
+    const normal = setup()
+    await expect(
+      run(normal.surface, 'dashboard.apply_style', {
+        node_id: 'a',
+        chrome: { backdropBlur: 8 },
+      }),
+    ).rejects.toThrow(/backdropBlur/)
+  })
+
+  it('set_config 拒绝数字根路径、未声明 __* 键与非法 __cardStyle 载荷', async () => {
+    const { surface } = setup()
+    await expect(
+      run(surface, 'dashboard.set_config', {
+        node_id: 'a',
+        path: [0],
+        value: 'bad',
+      }),
+    ).rejects.toThrow(/根路径/)
+    await expect(
+      run(surface, 'dashboard.set_config', {
+        node_id: 'a',
+        path: ['__secret'],
+        value: 1,
+      }),
+    ).rejects.toThrow(/__secret/)
+    await expect(
+      run(surface, 'dashboard.set_config', {
+        node_id: 'a',
+        path: ['__cardStyle'],
+        value: 'not-object',
+      }),
+    ).rejects.toThrow(/对象或 null/)
+    await expect(
+      run(surface, 'dashboard.set_config', {
+        node_id: 'a',
+        path: ['__cardStyle'],
+        value: { unknownChrome: 1 },
+      }),
+    ).rejects.toThrow(/chrome_keys/)
+    await expect(
+      run(surface, 'dashboard.set_config', {
+        node_id: 'a',
+        path: ['__cardStyle'],
+        value: { backdropBlur: 6 },
+      }),
+    ).rejects.toThrow(/backdropBlur/)
+    await expect(
+      run(surface, 'dashboard.set_config', {
+        node_id: 'a',
+        path: ['__cardStyle', 'unknownChrome'],
+        value: 1,
+      }),
+    ).rejects.toThrow(/chrome_keys/)
+    // 合法的整包替换与置空仍正常通过
+    await run(surface, 'dashboard.set_config', {
+      node_id: 'a',
+      path: ['__cardStyle'],
+      value: { radius: 6 },
+    })
+    await run(surface, 'dashboard.set_config', {
+      node_id: 'a',
+      path: ['__cardStyle'],
+      value: null,
+    })
+  })
+
+  it('write_binding 写入后立即闭合合并窗口，后续同槽手动编辑独立成撤销帧', async () => {
+    const { editor, actions, surface } = setup()
+    await run(surface, 'dashboard.write_binding', {
+      node_id: 'a',
+      field_key: 'itemValues[0].value',
+      source_kind: 'static',
+      value: 10,
+    })
+    const aiBinding = editor.nodes.value[0]?.bindings[0]
+    expect(aiBinding).toBeDefined()
+    if (aiBinding === undefined) throw new Error('expected binding')
+    actions.writeBinding({ ...aiBinding, staticValueJson: 20 })
+
+    expect(editor.nodes.value[0]?.bindings[0]?.staticValueJson).toBe(20)
+    // 第一次撤销只退回手动修改（10），保留助手绑定，不直接跳回空绑定
+    editor.undo()
+    expect(editor.nodes.value[0]?.bindings[0]?.staticValueJson).toBe(10)
+    // 第二次撤销才退回助手绑定前
+    editor.undo()
+    expect(editor.nodes.value[0]?.bindings).toEqual([])
   })
 })
