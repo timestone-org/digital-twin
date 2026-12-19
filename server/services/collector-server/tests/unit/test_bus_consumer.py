@@ -450,3 +450,24 @@ async def test_an_unimplemented_action_is_logged_as_a_warning(
         for record in caplog.records
         if record.getMessage() == "command_failed"
     ] == [logging.WARNING]
+
+
+async def test_reply_serialization_failure_sends_error_envelope(
+    driver: Any,
+) -> None:
+    """成功应答序列化失败时仍回一条错误应答，避免发起方白等到超时。"""
+
+    class _FailingOkTransport(FakeTransport):
+        async def reply(
+            self, request_id: str, payload: Any, *, ttl_s: int
+        ) -> None:
+            if payload.get("status") == STATUS_OK:
+                raise ValueError("unserializable reply")
+            await super().reply(request_id, payload, ttl_s=ttl_s)
+
+    transport = _FailingOkTransport([_request(ACTION_READ, point_codes=["p1"])])
+    consumer = _consumer(transport, {SOURCE_ID: FakeSession(driver)})
+    assert await consumer.handle_once() is True
+    assert len(transport.replies) == 1
+    assert transport.replies[0][1]["status"] == STATUS_ERROR
+    assert transport.replies[0][1]["detail"] == "ValueError"

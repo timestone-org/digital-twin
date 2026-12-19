@@ -13,6 +13,7 @@ from redis.asyncio import Redis
 from redis.exceptions import RedisError
 
 from collector_server.lease import RedisLease
+from collector_server.stream import replace_surrogates, sanitize_json_value
 from collectwire import REQUEST_KEY, TRACEPARENT_KEY, reply_key
 from lib.errors import DependencyUnavailable
 from lib.logging import current_traceparent, get_logger
@@ -98,8 +99,14 @@ class RedisCommandTransport:
         Args: request_id, payload, ttl_s。
         """
         key = reply_key(request_id)
-        envelope = {**payload, TRACEPARENT_KEY: current_traceparent()}
-        body = json.dumps(envelope, ensure_ascii=False, default=str)
+        envelope = _sanitize_payload(
+            {**payload, TRACEPARENT_KEY: current_traceparent()}
+        )
+        body = replace_surrogates(
+            json.dumps(
+                envelope, ensure_ascii=False, default=str, allow_nan=False
+            )
+        )
         pipeline = self._client.pipeline()
         pipeline.lpush(key, body)
         pipeline.expire(key, ttl_s)
@@ -117,6 +124,24 @@ class RedisCommandTransport:
             raise DependencyUnavailable(
                 "命令总线暂时不可用", context={"dependency": "redis"}
             ) from error
+
+
+def _sanitize_payload(value: object) -> object:
+    """递归净化应答载荷中的孤立代理字符与非有限浮点。
+
+    Args: value。
+    """
+    if isinstance(value, Mapping):
+        return {
+            replace_surrogates(str(key)): _sanitize_payload(item)
+            for key, item in cast("Mapping[object, object]", value).items()
+        }
+    if isinstance(value, (list, tuple)):
+        return [
+            _sanitize_payload(item)
+            for item in cast("list[object] | tuple[object, ...]", value)
+        ]
+    return sanitize_json_value(value)
 
 
 def _decode(raw: object) -> dict[str, Any] | None:

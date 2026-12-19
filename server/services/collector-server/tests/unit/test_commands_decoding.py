@@ -53,3 +53,84 @@ async def test_command_take_does_not_send_again_after_losing_the_reply(
             sent.assert_awaited_once()
     finally:
         await transport.close()
+
+
+async def test_reply_sanitizes_nonfinite_floats_and_surrogates(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """应答载荷中的 NaN/Inf 降级为 null，孤立代理字符替换为 U+FFFD。"""
+    transport = RedisCommandTransport(
+        url="redis://127.0.0.1:1/0",
+        lease=SimpleNamespace(key="test:lease", token="test-owner"),
+        timeout_s=1.0,
+    )
+    pushed: list[tuple[str, str]] = []
+    expiries: list[tuple[str, int]] = []
+
+    class _FakePipeline:
+        def lpush(self, key: str, body: str) -> None:
+            pushed.append((key, body))
+
+        def expire(self, key: str, ttl_s: int) -> None:
+            expiries.append((key, ttl_s))
+
+        async def execute(self) -> list[object]:
+            return [1, True]
+
+    monkeypatch.setattr(transport._client, "pipeline", _FakePipeline)
+    try:
+        await transport.reply(
+            "req-42",
+            {
+                "request_id": "req-42",
+                "status": "ok",
+                "data": {
+                    "samples": [
+                        {
+                            "point_code": "p1",
+                            "value": float("nan"),
+                            "ts_ms": 1,
+                            "quality": "good",
+                        },
+                        {
+                            "point_code": "p2",
+                            "value": float("inf"),
+                            "ts_ms": 1,
+                            "quality": "good",
+                        },
+                        {
+                            "point_code": "p3\ud800",
+                            "value": "bad\udcfftext",
+                            "ts_ms": 1,
+                            "quality": "good",
+                        },
+                        {
+                            "point_code": "p4",
+                            "value": 23.5,
+                            "ts_ms": 1,
+                            "quality": "good",
+                        },
+                    ],
+                    "tuple_values": (1, float("-inf")),
+                },
+            },
+            ttl_s=30,
+        )
+    finally:
+        await transport.close()
+
+    assert len(pushed) == 1
+    assert expiries == [(pushed[0][0], 30)]
+    body = pushed[0][1]
+    body.encode("utf-8")
+    decoded = json.loads(
+        body,
+        parse_constant=lambda token: (_ for _ in ()).throw(ValueError(token)),
+    )
+    samples = decoded["data"]["samples"]
+    assert samples[0]["value"] is None
+    assert samples[1]["value"] is None
+    assert samples[2]["point_code"] == "p3\ufffd"
+    assert samples[2]["value"] == "bad\ufffdtext"
+    assert samples[3]["value"] == 23.5
+    assert decoded["data"]["tuple_values"] == [1, None]

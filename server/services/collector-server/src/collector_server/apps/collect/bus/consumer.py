@@ -307,15 +307,20 @@ class CommandConsumer:
                 request, REASON_DRIVER_FAILED, type(error).__name__
             )
             return
-        await self._transport.reply(
-            request.request_id,
-            {
-                "request_id": request.request_id,
-                "status": STATUS_OK,
-                "data": data,
-            },
-            ttl_s=self._reply_ttl_s,
-        )
+        try:
+            await self._transport.reply(
+                request.request_id,
+                {
+                    "request_id": request.request_id,
+                    "status": STATUS_OK,
+                    "data": data,
+                },
+                ttl_s=self._reply_ttl_s,
+            )
+        except (ValueError, TypeError, UnicodeError) as error:
+            await self._reply_error(
+                request, REASON_DRIVER_FAILED, type(error).__name__
+            )
 
     async def _certificate(self, request: CommandRequest) -> dict[str, Any]:
         """签发或读取证书，兼容只识别公钥字段的旧配置面。Args: request。"""
