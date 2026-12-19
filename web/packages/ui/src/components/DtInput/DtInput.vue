@@ -7,6 +7,7 @@ import { computed, ref } from 'vue'
 import { DT_CONTROL_DEFAULT_SIZE } from '@dt/contracts'
 import type { DtSize } from '@dt/contracts'
 import { useHostAttrs } from '../../composables/useHostAttrs'
+import { isImeKeydown } from '../../shared/ime'
 import DtField from '../DtField/DtField.vue'
 
 defineOptions({ inheritAttrs: false })
@@ -66,7 +67,7 @@ function onInput(event: Event): void {
 
 function onKeydown(event: KeyboardEvent): void {
   emit('keystate', event)
-  if (event.key === 'Enter' && !isComposing && !event.isComposing) {
+  if (event.key === 'Enter' && !isComposing && !isImeKeydown(event)) {
     emit('enter')
   }
 }

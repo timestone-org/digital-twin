@@ -73,4 +73,20 @@ describe('createChart', () => {
     expect(echarts.resize).toHaveBeenCalledTimes(1)
     expect(echarts.dispose).toHaveBeenCalledTimes(1)
   })
+
+  it('首次加载失败时不永久缓存拒绝态，后续调用可重试成功', async () => {
+    vi.resetModules()
+    echarts.use.mockImplementationOnce(() => {
+      throw new Error('transient chunk error')
+    })
+    const fresh = await import('../../../src/shared/chart/echarts')
+    const host = document.createElement('div')
+    await expect(fresh.createChart(host)).rejects.toThrow(
+      'transient chunk error',
+    )
+    const handle = await fresh.createChart(host)
+    expect(echarts.use).toHaveBeenCalledTimes(2)
+    expect(echarts.init).toHaveBeenCalledWith(host)
+    handle.dispose()
+  })
 })

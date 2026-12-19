@@ -247,8 +247,10 @@ function takeItemBody(
   let cursor = at
   while (cursor < lines.length) {
     const line = lines[cursor] ?? ''
-    if (line.trim() === '' || leadingSpaces(line) <= indent) break
-    kept.push(line.slice(indent + 2))
+    const leading = leadingSpaces(line)
+    if (line.trim() === '' || leading <= indent) break
+    // ⚠ 只剥离实际前导空白，避免 1 空格或单 Tab 续行切掉正文首字符
+    kept.push(line.slice(Math.min(leading, indent + 2)))
     cursor += 1
   }
   return { lines: kept, next: cursor }

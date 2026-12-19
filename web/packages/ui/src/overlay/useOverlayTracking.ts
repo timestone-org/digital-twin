@@ -2,7 +2,7 @@
  * @fileoverview 浮层展开期间的窗口跟踪：滚动/缩放重算位置、点外面收起。
  * 抽出来是因为这三条监听必须成对摘干净，散在组件里最容易漏掉其中一条。
  */
-import { onBeforeUnmount } from 'vue'
+import { onBeforeUnmount, onDeactivated } from 'vue'
 
 // 嵌套浮层挂在 body 或弹窗面板上，不在外层浮层子树里，靠根节点这个属性认出来
 const NESTED_OVERLAY_SELECTOR = '[data-dt-nested-overlay]'
@@ -54,8 +54,9 @@ export function useOverlayTracking(
     document.removeEventListener('pointerdown', onPointerDown)
   }
 
-  // ⚠ 浮层开着时路由跳走也要摘干净，否则监听会留在 window 上持续累积
+  // ⚠ 浮层开着时路由跳走或 KeepAlive 失活都要摘干净，否则监听会留在 window 上持续累积
   onBeforeUnmount(stop)
+  onDeactivated(stop)
 
   return { start, stop }
 }

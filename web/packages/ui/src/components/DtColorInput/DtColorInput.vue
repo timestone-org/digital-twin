@@ -65,10 +65,16 @@ watch(semanticLabel, (next) => {
   if (next === null) isEditingRaw.value = false
 })
 
-// ⚠ 原生 <input type=color> 只吃 #rrggbb：不先解析出 hex，用户一点取色器
-// 就会把 token 或颜色名静默改写成回落色
-const nativeHex = computed(
-  () => resolveColorToHex(props.modelValue, rootEl.value) ?? UNRESOLVED_HEX,
+// ⚠ 原生 <input type=color> 只吃 #rrggbb：解析颜色名需要挂载临时探针读
+// getComputedStyle，禁止放进 computed（副作用违反纯函数约定），改由 watch 同步
+const nativeHex = ref(UNRESOLVED_HEX)
+
+watch(
+  [() => props.modelValue, rootEl],
+  ([value, host]) => {
+    nativeHex.value = resolveColorToHex(value, host) ?? UNRESOLVED_HEX
+  },
+  { immediate: true },
 )
 
 function isActive(spec: string): boolean {

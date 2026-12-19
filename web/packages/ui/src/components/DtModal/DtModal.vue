@@ -81,7 +81,7 @@ onDeactivated(() => {
 let previouslyFocused: HTMLElement | null = null
 
 const FOCUSABLE =
-  'a[href],button:not([disabled]),input:not([disabled]),' +
+  'a[href],button:not([disabled]),input:not([disabled]):not([type="hidden"]),' +
   'select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])'
 
 function close(): void {
@@ -107,8 +107,22 @@ function onEscape(): void {
   close()
 }
 
+function isFocusableVisible(el: HTMLElement): boolean {
+  if (el.closest('[hidden], [inert]') !== null) return false
+  let current: HTMLElement | null = el
+  while (current !== null && current !== panel.value) {
+    if (current.style.display === 'none') return false
+    const style = getComputedStyle(current)
+    if (style.display === 'none' || style.visibility === 'hidden') return false
+    current = current.parentElement
+  }
+  return true
+}
+
 function focusables(): HTMLElement[] {
-  return Array.from(panel.value?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? [])
+  return Array.from(
+    panel.value?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? [],
+  ).filter(isFocusableVisible)
 }
 
 /**
@@ -158,9 +172,14 @@ function onKeydown(event: KeyboardEvent): void {
   const items = focusables()
   const first = items[0]
   const last = items[items.length - 1]
-  if (!first || !last) return
+  if (!first || !last) {
+    // ⚠ 弹窗内无可见可聚焦元素时仍须拦住 Tab，避免焦点逃逸到背景页
+    event.preventDefault()
+    panel.value?.focus()
+    return
+  }
   const active = document.activeElement
-  if (event.shiftKey && active === first) {
+  if (event.shiftKey && (active === first || active === panel.value)) {
     event.preventDefault()
     last.focus()
   } else if (!event.shiftKey && active === last) {

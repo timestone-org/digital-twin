@@ -130,12 +130,15 @@ interface RuntimeState {
   /** 规则表响应式：hasRules 在渲染期被读，init 换表后可点击外观要跟着重算。 */
   rules: ShallowRef<readonly InteractionRule[]>
   activeModal: ShallowRef<ActiveModal | null>
-  nodes: readonly InteractionNode[]
+  /** 节点表响应式：isVisible 在无覆盖时回退持久态，init 换节点后须触发重算。 */
+  nodes: ShallowRef<readonly InteractionNode[]>
   ports: InteractionPorts
 }
 
 function persistedVisible(state: RuntimeState, nodeId: string): boolean {
-  return state.nodes.find((node) => node.nodeId === nodeId)?.isVisible ?? true
+  return (
+    state.nodes.value.find((node) => node.nodeId === nodeId)?.isVisible ?? true
+  )
 }
 
 function currentVisible(state: RuntimeState, nodeId: string): boolean {
@@ -143,7 +146,7 @@ function currentVisible(state: RuntimeState, nodeId: string): boolean {
 }
 
 function knows(state: RuntimeState, nodeId: string): boolean {
-  return state.nodes.some((node) => node.nodeId === nodeId)
+  return state.nodes.value.some((node) => node.nodeId === nodeId)
 }
 
 /**
@@ -276,7 +279,7 @@ function initIn(
   initialSelections: InitialSelections,
 ): void {
   state.rules.value = nextRules
-  state.nodes = nextNodes
+  state.nodes.value = nextNodes
   // 清键但保留对象引用，维持既有的响应式订阅
   for (const key of Object.keys(state.overrides)) delete state.overrides[key]
   state.activeModal.value = null
@@ -343,7 +346,7 @@ export function createInteractionRuntime(
     overrides: reactive<Record<string, boolean>>({}),
     rules: shallowRef<readonly InteractionRule[]>([]),
     activeModal: shallowRef<ActiveModal | null>(null),
-    nodes: [],
+    nodes: shallowRef<readonly InteractionNode[]>([]),
     ports,
   }
 
