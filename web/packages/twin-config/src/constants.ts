@@ -104,6 +104,11 @@ export function partFieldRowFieldKey(index: number): string {
   return arrayRowFieldKey(TWIN_PART_FIELD_BINDING_KEY, index, 'value')
 }
 
+/** 第 index 条动画控制读数的 fieldKey。 */
+export function animationRowFieldKey(index: number): string {
+  return arrayRowFieldKey(TWIN_ANIMATION_BINDING_KEY, index, 'value')
+}
+
 /** 第 index 个模型特效变量的 fieldKey。 */
 export function modelEffectRowFieldKey(index: number): string {
   return arrayRowFieldKey(TWIN_MODEL_EFFECT_BINDING_KEY, index, 'value')

@@ -1,6 +1,8 @@
 /**
  * @fileoverview 模型特效配置的归一化、数组绑定缝合与单变量求值。
  */
+import { modelEffectRowFieldKey } from './constants'
+import { isLiveScalarSlot } from './liveSlot'
 import { isRecord, toFiniteNumber, trimmedString } from './sanitize'
 import { oneOf } from './normalizeShared'
 import {
@@ -8,6 +10,7 @@ import {
   type TwinModelEffect,
   type TwinModelEffectValues,
   type TwinModelEffectVarControl,
+  type TwinSceneValueMeta,
 } from './types'
 
 const DEFAULT_SCALE = 1
@@ -86,10 +89,12 @@ export function normalizeModelEffect(raw: unknown): TwinModelEffect {
 export function modelEffectValuesOf(
   controls: readonly TwinModelEffectVarControl[],
   raw: unknown,
+  meta?: TwinSceneValueMeta,
 ): TwinModelEffectValues {
   const rows: unknown[] = Array.isArray(raw) ? raw : []
   const out: TwinModelEffectValues = {}
   controls.forEach((control, index) => {
+    if (!isLiveScalarSlot(meta, modelEffectRowFieldKey(index))) return
     const row = rows[index]
     if (isRecord(row) && 'value' in row) {
       out[control.key] = row.value
