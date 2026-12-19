@@ -72,9 +72,13 @@ def ignore(*_args: object) -> None:
 
 
 def install_point_fakes(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def require_source(*_args: object, **_kwargs: object) -> Any:
+        return cast(Any, object())
+
     async def taken_codes(*_args: object) -> set[str]:
         return set()
 
+    monkeypatch.setattr(source_service, "require_source", require_source)
     monkeypatch.setattr(point_crud, "taken_codes", taken_codes)
     monkeypatch.setattr(point_crud, "add", ignore)
 
