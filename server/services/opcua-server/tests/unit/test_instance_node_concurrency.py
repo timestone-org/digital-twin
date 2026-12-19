@@ -298,3 +298,46 @@ async def test_concurrent_update_node_preserves_access_level_commit_order(
     await asyncio.gather(grant_task, revoke_task)
     assert applied_order == [True, False]
     assert node_row.access_level == 1
+
+
+async def test_cold_update_node_does_not_block_on_inflight_restart_lock(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """实例重建持有 operation_lock 期间，纯冷字段 update_node 不阻塞。"""
+    instance_id = uuid4()
+    node_id = uuid4()
+    database = _FakeDatabase()
+    supervisor = _SharedLockSupervisor()
+    nodes = NodeService(
+        database=cast(Database, database),
+        supervisor=cast(InstanceSupervisor, supervisor),
+    )
+    instance_row = _fake_instance(instance_id)
+    node_row = _fake_node(instance_id, node_id, access_level=1)
+
+    monkeypatch.setattr(
+        nodes, "_require_instance", AsyncMock(return_value=instance_row)
+    )
+    monkeypatch.setattr(
+        nodes, "_require_node", AsyncMock(return_value=node_row)
+    )
+    monkeypatch.setattr(nodes, "_guard_property_browse_name", AsyncMock())
+    monkeypatch.setattr(
+        nodes, "_restart_fields", AsyncMock(return_value=["browse_name"])
+    )
+    monkeypatch.setattr(
+        "opcua_server.apps.instance.services.node_service"
+        ".instance_crud.touch_address_space",
+        AsyncMock(),
+    )
+
+    async with supervisor.operation_lock(instance_id):
+        result = await asyncio.wait_for(
+            nodes.update_node(
+                instance_id, node_id, NodeUpdateIn(browse_name="Renamed")
+            ),
+            timeout=1.0,
+        )
+
+    assert result.node.browse_name == "Renamed"
+    assert result.pending_fields == ["browse_name"]
