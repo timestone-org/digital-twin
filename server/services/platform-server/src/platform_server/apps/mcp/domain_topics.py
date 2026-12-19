@@ -388,8 +388,9 @@ _REPORTS_API_AND_FLOWS: dict[str, object] = {
             "expected_version，409 冲突时重读合并。"
         ),
         "wordImport": (
-            "Word 导入分三步：1) reports.issue_upload_ticket 拿凭证；"
-            "2) 外部客户端向 upload_url HTTP PUT 上传 .docx；"
+            "Word 导入分三步：1) reports.issue_upload_ticket 拿凭证（返回 "
+            "url、fields 与 object_key）；2) 向 url 发送 multipart/form-data "
+            "HTTP POST 上传 .docx（先写 fields 全部键值，最后放 file 字段）；"
             "3) 用 object_key 与 idempotency_key 调 "
             "reports.import_document，再用 reports.read_render 轮询。"
         ),

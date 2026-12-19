@@ -147,6 +147,31 @@ class Container:
     ai: AiClient | None = None
     report_scheduler_lease: Lease | None = None
 
+    async def close(self) -> None:
+        """按安全顺序关闭容器持有的全部长生命周期资源，连接池最后关闭。"""
+        await self.model_inference.close()
+        await self.stream.close()
+        await self.cache.close()
+        await self.command_transport.close()
+        await self.pubsub.close()
+        await self.snapshots.close()
+        await self.lease.close()
+        await self.ac_publish_lease.close()
+        await self.ac_daily_lease.close()
+        await self.dataset.lease.close()
+        await self.dataset.retention_lease.close()
+        await self.modeling_retention_lease.close()
+        if self.report_scheduler_lease is not None:
+            await self.report_scheduler_lease.close()
+        await self.realtime.close()
+        await self.nodes.close()
+        if self.ai is not None:
+            await self.ai.close()
+        await self.ac_source.dispose()
+        await self.history_database.dispose()
+        await self.viewer_database.dispose()
+        await self.database.dispose()
+
 
 def build_container(settings: Settings) -> Container:
     """按配置装配容器。

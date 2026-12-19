@@ -511,12 +511,7 @@ async def _release(container: Container) -> None:
 
     Args: container。
     """
-    await container.snapshots.close()
-    await container.lease.close()
-    await container.realtime.close()
-    await container.viewer_database.dispose()
-    await container.history_database.dispose()
-    await container.database.dispose()
+    await container.close()
 
 
 def _bind_tick_trace() -> Token[LogContext]:

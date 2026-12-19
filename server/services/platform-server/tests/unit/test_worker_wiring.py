@@ -137,16 +137,20 @@ async def test_shutdown_stops_intake_then_drains_then_releases() -> None:
         "drain",
         "stream",
         "cache",
-        # ⚠ 五把租约都要在关连接池之前让出来：让位要连得上 Redis，排在后面就
+        "command_bus",
+        "pubsub",
+        "snapshots",
+        # ⚠ 六把租约都要在关连接池之前关闭：让位要连得上 Redis，排在后面就
         # 只能等它自然过期，接任的副本白等一整个 TTL
         "lease",
         "lease",
         "lease",
         "lease",
         "lease",
-        "snapshots",
+        "lease",
         "ac_source",
         "history_database",
+        "viewer_database",
         "database",
     ]
     assert consumer.drained == [1.5]
@@ -172,16 +176,20 @@ async def test_every_consumer_stops_before_any_resource_closes() -> None:
     assert ledger[4:] == [
         "stream",
         "cache",
-        # ⚠ 五把租约都要在关连接池之前让出来：让位要连得上 Redis，排在后面就
+        "command_bus",
+        "pubsub",
+        "snapshots",
+        # ⚠ 六把租约都要在关连接池之前关闭：让位要连得上 Redis，排在后面就
         # 只能等它自然过期，接任的副本白等一整个 TTL
         "lease",
         "lease",
         "lease",
         "lease",
         "lease",
-        "snapshots",
+        "lease",
         "ac_source",
         "history_database",
+        "viewer_database",
         "database",
     ]
 
@@ -204,16 +212,20 @@ async def test_resources_are_released_even_when_the_wait_blows_up() -> None:
         "drain",
         "stream",
         "cache",
-        # ⚠ 五把租约都要在关连接池之前让出来：让位要连得上 Redis，排在后面就
+        "command_bus",
+        "pubsub",
+        "snapshots",
+        # ⚠ 六把租约都要在关连接池之前关闭：让位要连得上 Redis，排在后面就
         # 只能等它自然过期，接任的副本白等一整个 TTL
         "lease",
         "lease",
         "lease",
         "lease",
         "lease",
-        "snapshots",
+        "lease",
         "ac_source",
         "history_database",
+        "viewer_database",
         "database",
     ]
 
@@ -289,16 +301,20 @@ async def test_serving_wires_the_container_and_shuts_it_down(
     assert ledger[9:] == [
         "stream",
         "cache",
-        # ⚠ 五把租约都要在关连接池之前让出来：让位要连得上 Redis，排在后面就
+        "command_bus",
+        "pubsub",
+        "snapshots",
+        # ⚠ 六把租约都要在关连接池之前关闭：让位要连得上 Redis，排在后面就
         # 只能等它自然过期，接任的副本白等一整个 TTL
         "lease",
         "lease",
         "lease",
         "lease",
         "lease",
-        "snapshots",
+        "lease",
         "ac_source",
         "history_database",
+        "viewer_database",
         "database",
     ]
 

@@ -285,6 +285,16 @@ def _v2_model_effect_example() -> dict[str, object]:
     }
 
 
+_ASSET_UPLOAD_FLOW = (
+    "上传 3D 模型或图片素材分三步：1) assets.presign 申请直传凭证"
+    "（返回 url 与 fields）；2) 向 url 发送 multipart/form-data "
+    "HTTP POST（先写 fields 全部键值，最后放 file 字段）；"
+    "3) assets.finalize 确认入库。替换内容走 "
+    "assets.presign_replacement → HTTP POST multipart → "
+    "assets.replace_asset。"
+)
+
+
 def _model_effects_manual(authoring: Mapping[str, Any]) -> dict[str, object]:
     twin_defs = cast(Mapping[str, Any], authoring["schemas"]["twin"]["$defs"])
     return {
@@ -358,12 +368,7 @@ def _model_effects_manual(authoring: Mapping[str, Any]) -> dict[str, object]:
                 "通过 effects.import_plugin 的 archive_base64 上传。"
             ),
         },
-        "assetUploadFlow": (
-            "上传 3D 模型或图片素材分三步：1) assets.presign 申请直传凭证；"
-            "2) 向 upload_url 按返回 headers HTTP PUT 字节；"
-            "3) assets.finalize 确认入库。替换内容走 "
-            "assets.presign_replacement → HTTP PUT → assets.replace_asset。"
-        ),
+        "assetUploadFlow": _ASSET_UPLOAD_FLOW,
     }
 
 
