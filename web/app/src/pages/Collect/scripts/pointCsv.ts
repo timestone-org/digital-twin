@@ -175,12 +175,43 @@ function quote(cell: string): string {
   return /[",\r\n]/.test(cell) ? `"${cell.replaceAll('"', '""')}"` : cell
 }
 
-function toLines(text: string): string[] {
-  // ⚠ 先剥 BOM 再按行切：留着它，第一列表头永远匹配不上
+/** 按 RFC 4180 扫描整份 CSV 为单元格矩阵，保留双引号内的换行符。 */
+function parseCsvRecords(text: string): string[][] {
+  // ⚠ 先剥 BOM 再扫描：留着它，第一列表头永远匹配不上
   const body = text.startsWith(BOM) ? text.slice(BOM.length) : text
-  return body
-    .split(/\r\n|\n|\r/)
-    .filter((line, index) => index === 0 || line.trim() !== '')
+  const records: string[][] = []
+  let cells: string[] = []
+  let cell = ''
+  let quoted = false
+  const flush = () => {
+    cells.push(cell)
+    if (records.length === 0 || cells.some((part) => part.trim() !== '')) {
+      records.push(cells)
+    }
+    cells = []
+    cell = ''
+  }
+  for (let index = 0; index < body.length; index += 1) {
+    const char = body[index]
+    if (quoted) {
+      if (char !== '"') cell += char
+      else if (body[index + 1] === '"') {
+        cell += '"'
+        index += 1
+      } else quoted = false
+      continue
+    }
+    if (char === '"') quoted = true
+    else if (char === ',') {
+      cells.push(cell)
+      cell = ''
+    } else if (char === '\r' || char === '\n') {
+      if (char === '\r' && body[index + 1] === '\n') index += 1
+      flush()
+    } else cell += char
+  }
+  if (cells.length > 0 || cell !== '') flush()
+  return records
 }
 
 /**
@@ -188,16 +219,16 @@ function toLines(text: string): string[] {
  * @param text 文件原文
  */
 export function parsePointCsv(text: string): ParseResult {
-  const lines = toLines(text)
-  const header = lines[0]
-  if (header === undefined || header.trim() === '') {
+  const records = parseCsvRecords(text)
+  const header = records[0]
+  if (header === undefined || header.every((cell) => cell.trim() === '')) {
     return { rows: [], fatal: '文件是空的' }
   }
   return parsePointMatrix(
-    splitCsvLine(header),
-    lines.slice(1).map((line, index) => ({
+    header,
+    records.slice(1).map((cells, index) => ({
       line: index + 1,
-      cells: splitCsvLine(line),
+      cells,
     })),
   )
 }

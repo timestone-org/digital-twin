@@ -123,7 +123,8 @@ export function datasetChartSeries(
 ): DtChartSeries[] {
   const found: DtChartSeries[] = []
   for (const item of items) {
-    if (!selected.includes(item.key)) continue
+    if (!selected.includes(item.key) || !Object.hasOwn(fetched, item.key))
+      continue
     const points = fetched[item.key]
     if (points === undefined) continue
     found.push({
@@ -154,7 +155,8 @@ export function pointChartSeries(
 ): DtChartSeries[] {
   const found: DtChartSeries[] = []
   for (const item of items) {
-    if (!selected.includes(item.key)) continue
+    if (!selected.includes(item.key) || !Object.hasOwn(fetched, item.key))
+      continue
     const points = fetched[item.key]
     if (points === undefined) continue
     found.push({
@@ -182,7 +184,7 @@ export function isSelectionDirty(
   selected: readonly string[],
   fetched: Readonly<Record<string, unknown>>,
 ): boolean {
-  return hasQueried && selected.some((key) => !(key in fetched))
+  return hasQueried && selected.some((key) => !Object.hasOwn(fetched, key))
 }
 
 /**

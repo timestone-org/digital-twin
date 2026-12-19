@@ -51,35 +51,51 @@ function stopTracks(stream: MediaStream): void {
   for (const track of stream.getTracks()) track.stop()
 }
 
+async function closeContextQuietly(context: AudioContext): Promise<void> {
+  if (context.state === 'closed') return
+  try {
+    await context.close()
+  } catch {
+    // 失败清理阶段忽略关闭次生异常，保证主错误原样抛出
+  }
+}
+
 async function buildGraph(
   stream: MediaStream,
   onFrame: PcmFrameHandler,
 ): Promise<CaptureGraph> {
   const context = new AudioContext()
+  let source: MediaStreamAudioSourceNode | null = null
+  let node: AudioWorkletNode | null = null
   try {
     await context.audioWorklet.addModule(workletUrl)
+    source = context.createMediaStreamSource(stream)
+    node = new AudioWorkletNode(context, PCM_CAPTURE_PROCESSOR, {
+      numberOfInputs: 1,
+      numberOfOutputs: 1,
+      channelCount: 1,
+      processorOptions: {
+        targetRate: TARGET_SAMPLE_RATE,
+        frameBytes: FRAME_BYTES,
+      },
+    })
+    node.port.onmessage = (event: MessageEvent<unknown>) => {
+      if (event.data instanceof ArrayBuffer) onFrame(event.data)
+    }
+    source.connect(node)
+    // ⚠ 不接到 destination 上，Safari 不会调度这个节点；worklet 从不写输出，
+    // 所以接上也听不到自己的回声
+    node.connect(context.destination)
+    return { context, source, node }
   } catch (cause) {
-    await context.close()
+    if (node !== null) {
+      node.port.onmessage = null
+      node.disconnect()
+    }
+    source?.disconnect()
+    await closeContextQuietly(context)
     throw cause
   }
-  const source = context.createMediaStreamSource(stream)
-  const node = new AudioWorkletNode(context, PCM_CAPTURE_PROCESSOR, {
-    numberOfInputs: 1,
-    numberOfOutputs: 1,
-    channelCount: 1,
-    processorOptions: {
-      targetRate: TARGET_SAMPLE_RATE,
-      frameBytes: FRAME_BYTES,
-    },
-  })
-  node.port.onmessage = (event: MessageEvent<unknown>) => {
-    if (event.data instanceof ArrayBuffer) onFrame(event.data)
-  }
-  source.connect(node)
-  // ⚠ 不接到 destination 上，Safari 不会调度这个节点；worklet 从不写输出，
-  // 所以接上也听不到自己的回声
-  node.connect(context.destination)
-  return { context, source, node }
 }
 
 /**
@@ -99,18 +115,24 @@ export async function startPcmCapture(
     stopTracks(stream)
     throw cause
   }
-  // 由点击触发时它已经是 running；保险起见仍问一句，suspended 的上下文不出帧
-  if (graph.context.state === 'suspended') await graph.context.resume()
   let stopped = false
-  return {
-    stop: async () => {
-      if (stopped) return
-      stopped = true
-      graph.node.port.onmessage = null
-      graph.node.disconnect()
-      graph.source.disconnect()
-      stopTracks(stream)
-      if (graph.context.state !== 'closed') await graph.context.close()
-    },
+  const stop = async (): Promise<void> => {
+    if (stopped) return
+    stopped = true
+    graph.node.port.onmessage = null
+    graph.node.disconnect()
+    graph.source.disconnect()
+    stopTracks(stream)
+    if (graph.context.state !== 'closed') await graph.context.close()
   }
+  // 由点击触发时它已经是 running；保险起见仍问一句，suspended 的上下文不出帧
+  if (graph.context.state === 'suspended') {
+    try {
+      await graph.context.resume()
+    } catch (cause) {
+      await stop().catch(() => undefined)
+      throw cause
+    }
+  }
+  return { stop }
 }

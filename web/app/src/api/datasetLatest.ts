@@ -1,5 +1,10 @@
 /** @fileoverview 台账标量按表合并读取最新生效值，采集桶超期时保留陈旧标记。 */
-import type { DatasetLatest, DatasetTableSummary, Page } from '@dt/contracts'
+import type {
+  DatasetColumn,
+  DatasetLatest,
+  DatasetTableSummary,
+  Page,
+} from '@dt/contracts'
 import { parseDatasetBindingKey } from '@dt/contracts'
 import type { BindingSlot } from '@dt/runtime'
 
@@ -88,7 +93,21 @@ async function readTables(
   }
 }
 
-/** 同表所有列共享一次 latest，请求失败逐列保留原因。 */
+async function readColumnKeys(
+  tableId: string,
+  signal: AbortSignal,
+): Promise<ReadonlySet<string>> {
+  const columns = await requestData<readonly Pick<DatasetColumn, 'key'>[]>(
+    `/dataset-tables/${tableId}/columns`,
+    {
+      baseUrl: PLATFORM_BASE_URL,
+      signal,
+    },
+  )
+  return new Set(columns.map((column) => column.key))
+}
+
+/** 同表所有列共享一次 latest；仅在空表或稀疏缺键时按表拉一次列定义核验列是否存在。 */
 async function readTable(
   table: DatasetTableSummary,
   keys: readonly string[],
@@ -103,7 +122,22 @@ async function readTable(
         signal,
       },
     )
-    for (const key of keys) found.set(key, valueOf(table, latest, key))
+    const values: Readonly<Record<string, unknown>> = {
+      ...latest.values,
+      ...latest.computed,
+    }
+    const needsSchema =
+      latest.ts === null ||
+      keys.some((key) => {
+        const column = parseDatasetBindingKey(key)?.columnKey ?? ''
+        return !Object.hasOwn(values, column)
+      })
+    const declaredColumns = needsSchema
+      ? await readColumnKeys(table.id, signal)
+      : null
+    for (const key of keys) {
+      found.set(key, valueOf(table, latest, values, declaredColumns, key))
+    }
   } catch (caught) {
     const message = caught instanceof Error ? caught.message : String(caught)
     for (const key of keys)
@@ -118,20 +152,24 @@ async function readTable(
 function valueOf(
   table: DatasetTableSummary,
   latest: DatasetLatest,
+  values: Readonly<Record<string, unknown>>,
+  declaredColumns: ReadonlySet<string> | null,
   key: string,
 ): DatasetLatestValue {
+  const column = parseDatasetBindingKey(key)?.columnKey ?? ''
+  if (declaredColumns !== null && !declaredColumns.has(column))
+    return failure(`台账最新行缺少列：${column}`)
   if (latest.ts === null) return { slot: { state: 'ok', value: null } }
   const timestampMs = Date.parse(latest.ts)
   if (!Number.isFinite(timestampMs))
     return failure('台账最新行的时间格式不正确')
-  const column = parseDatasetBindingKey(key)?.columnKey ?? ''
-  const values = { ...latest.values, ...latest.computed }
-  if (!Object.hasOwn(values, column))
+  const hasValue = Object.hasOwn(values, column)
+  if (!hasValue && declaredColumns === null)
     return failure(`台账最新行缺少列：${column}`)
   return {
     slot: {
       state: 'ok',
-      value: values[column],
+      value: hasValue ? values[column] : null,
       timestampMs,
       dependsOnRealtime: false,
     },

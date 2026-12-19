@@ -155,6 +155,31 @@ describe('勾选变脏', () => {
   it('勾选全在上一次结果里时不算脏', () => {
     expect(isSelectionDirty(true, ['a'], { a: [], b: [] })).toBe(false)
   })
+
+  it('列标识命中 Object.prototype 键名时不崩溃且正确判定脏态', () => {
+    const items: TrendItem[] = [
+      {
+        key: 'constructor',
+        label: '构造列',
+        unit: '',
+        isDrawable: true,
+        holdMs: 0,
+      },
+      {
+        key: 'toString',
+        label: '字符列',
+        unit: '',
+        isDrawable: true,
+        holdMs: 0,
+      },
+    ]
+    expect(datasetChartSeries({}, items, ['constructor', 'toString'])).toEqual(
+      [],
+    )
+    expect(pointChartSeries({}, items, ['constructor', 'toString'])).toEqual([])
+    expect(isSelectionDirty(true, ['constructor'], {})).toBe(true)
+    expect(isSelectionDirty(true, ['toString'], { toString: [] })).toBe(false)
+  })
 })
 
 describe('截断提示', () => {
