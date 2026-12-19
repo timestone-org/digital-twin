@@ -84,6 +84,7 @@ class CollectSupervisor:
         self._stopped = asyncio.Event()
         self._wakeup = asyncio.Event()
         self._is_leader = False
+        self._has_released_for_shutdown = False
         self._planned_at_ms = 0
         self._needs_convergence = False
 
@@ -91,6 +92,11 @@ class CollectSupervisor:
     def is_leader(self) -> bool:
         """此刻是否持有租约。"""
         return self._is_leader
+
+    @property
+    def has_released_for_shutdown(self) -> bool:
+        """本次是否是在正常关停排空后主动让出的租约。"""
+        return self._has_released_for_shutdown
 
     @property
     def plan(self) -> PlanStore:
@@ -145,10 +151,15 @@ class CollectSupervisor:
         if not self._is_leader:
             await self._stand_down(is_reported=False)
             return
+        # ⚠ 排空前先续一次租约，确保整个拆会话与冲尾窗拥有完整 TTL 预算
+        if not await self._hold_lease():
+            await self._stand_down(is_reported=False)
+            return
         await self._work_under_lease(self._drain())
         if self._is_leader:
             await self._lease.release()
             self._is_leader = False
+            self._has_released_for_shutdown = True
             _logger.info("lease_released", "已让出采集租约")
 
     async def _drain(self) -> None:
@@ -357,6 +368,7 @@ class CollectSupervisor:
         ⚠ renew-or-die：续不上立刻判非 leader 并停手，把脑裂窗口压在一个 TTL
         之内。Redis 不可达时 `Lease` 一律返回 False，方向同此。
         """
+        self._has_released_for_shutdown = False
         if self._is_leader:
             if await self._lease.renew():
                 return True

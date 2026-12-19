@@ -117,6 +117,16 @@ def _as_ts(value: object) -> datetime | None:
         return None
 
 
+class Leadership(Protocol):
+    """本副本此刻是否持有单活租约。真实现是 supervisor，测试用假件。"""
+
+    @property
+    def is_leader(self) -> bool: ...
+
+    @property
+    def has_released_for_shutdown(self) -> bool: ...
+
+
 class ArchiveWriter:
     """把归档流排干进 TimescaleDB。一个进程一份。"""
 
@@ -138,6 +148,8 @@ class ArchiveWriter:
         self._store = store
         self._flush_interval_ms = options.flush_interval_ms
         self._plan = plan
+        # ⚠ 晚绑（见 `bind_leadership`）：非主副本不消费归档流，守单消费者不变式
+        self._leadership: Leadership | None = None
         self._stopped = asyncio.Event()
         # ⚠ 强引用：事件循环只持有任务的弱引用，丢了引用的任务可能随时消失
         self._task: asyncio.Task[None] | None = None
@@ -154,6 +166,10 @@ class ArchiveWriter:
         """因形状不对被丢弃的行数。静默丢弃最难查，所以要能读出来。"""
         return self._dropped
 
+    def bind_leadership(self, leadership: Leadership) -> None:
+        """挂接单活租约状态，仅主副本允许消费归档流。Args: leadership。"""
+        self._leadership = leadership
+
     async def start(self) -> None:
         """起落库循环。"""
         self._stopped.clear()
@@ -169,14 +185,18 @@ class ArchiveWriter:
         task, self._task = self._task, None
         if task is not None:
             await task
-        await self.flush_once()
+        await self.flush_once(is_shutdown_drain=True)
 
-    async def flush_once(self) -> int:
+    async def flush_once(self, *, is_shutdown_drain: bool = False) -> int:
         """把每条流各排一轮，返回本轮落库的行数。
 
         ⚠ 任何一步失败都只记日志不抛：归档断了是降级，绝不许把采集拖下水
         （COLLECT_DESIGN.md §4.3）。
+
+        Args: is_shutdown_drain（是否处于主副本正常关停收尾阶段）。
         """
+        if not self._can_drain(is_shutdown_drain=is_shutdown_drain):
+            return 0
         try:
             keys = await self._stream.keys()
         except Exception as error:
@@ -188,19 +208,32 @@ class ArchiveWriter:
             return 0
         total = 0
         for key in keys:
-            total += await self._drain(key)
+            if not self._can_drain(is_shutdown_drain=is_shutdown_drain):
+                break
+            total += await self._drain(key, is_shutdown_drain=is_shutdown_drain)
         return total
 
-    async def _drain(self, key: str) -> int:
+    def _can_drain(self, *, is_shutdown_drain: bool = False) -> bool:
+        """本副本此刻是否允许消费归档流。Args: is_shutdown_drain。"""
+        leadership = self._leadership
+        if leadership is None:
+            return True
+        if leadership.is_leader:
+            return True
+        return is_shutdown_drain and leadership.has_released_for_shutdown
+
+    async def _drain(self, key: str, *, is_shutdown_drain: bool = False) -> int:
         """把一条流排到空、或排满这一轮的预算为止。
 
-        Args: key。
+        Args: key, is_shutdown_drain。
         """
         source_id = source_of(key)
         if source_id is None:
             return 0
         total = 0
         for _ in range(MAX_ROUNDS_PER_FLUSH):
+            if not self._can_drain(is_shutdown_drain=is_shutdown_drain):
+                return total
             written, should_continue = await self._drain_once(key, source_id)
             total += written
             if not should_continue:

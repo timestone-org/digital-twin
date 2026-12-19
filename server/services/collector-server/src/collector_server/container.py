@@ -339,6 +339,8 @@ def build_container(settings: Settings) -> Container:
     )
     archive.bind_liveness(supervisor)
     sink.bind_liveness(supervisor)
+    writer = _build_writer(settings, redis.stream, database, plan)
+    writer.bind_leadership(supervisor)
     return Container(
         settings=settings,
         database=database,
@@ -346,7 +348,7 @@ def build_container(settings: Settings) -> Container:
         plan=plan,
         sink=sink,
         archive=archive,
-        writer=_build_writer(settings, redis.stream, database, plan),
+        writer=writer,
         supervisor=supervisor,
         plan_notifications=PlanNotifications(
             pubsub=PubSub(

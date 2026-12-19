@@ -566,3 +566,70 @@ async def test_a_failed_offline_report_does_not_stop_the_teardown(
     built[0].report_stopped = refuse
     await supervisor.stop()
     assert built[0].is_stopped is True
+
+
+async def test_stop_renews_lease_before_draining_sessions(
+    build_plan: Any,
+) -> None:
+    """关停排空前必须先续一次租约，避免跨拍叠加导致排空途中过期。"""
+    lease = FakeLease()
+    supervisor, built = _supervisor(lease, FakeFetcher([build_plan()]))
+    await supervisor.tick()
+    renewed_before_stop = lease.renewed
+    observed_renewals: list[int] = []
+    original_stop = built[0].stop
+
+    async def recording_stop() -> None:
+        observed_renewals.append(lease.renewed)
+        await original_stop()
+
+    built[0].stop = recording_stop
+    await supervisor.stop()
+
+    assert observed_renewals == [renewed_before_stop + 1]
+    assert lease.released == 1
+    assert supervisor.has_released_for_shutdown is True
+
+
+async def test_stop_stands_down_unreported_when_pre_drain_renew_fails(
+    build_plan: Any,
+) -> None:
+    """排空前续约失败即已失主：拆会话但不报离线、不冲快照、不让租约。"""
+    lease = FakeLease(answers=[True, False])
+    flushed = 0
+    discarded = 0
+
+    def on_discard() -> None:
+        nonlocal discarded
+        discarded += 1
+
+    async def on_flush() -> None:
+        nonlocal flushed
+        flushed += 1
+
+    built: list[FakeSession] = []
+
+    def builder(source: Any) -> FakeSession:
+        session = FakeSession(source)
+        built.append(session)
+        return session
+
+    supervisor = CollectSupervisor(
+        lease=lease,
+        plan=PlanStore(fetcher=FakeFetcher([build_plan()])),
+        builder=builder,
+        options=SupervisorOptions(
+            plan_refresh_interval_s=0.0,
+            snapshot=supervisor_module.SnapshotLifecycle(
+                discard=on_discard, flush=on_flush
+            ),
+        ),
+        clock=lambda: 0,
+    )
+    await supervisor.tick()
+    await supervisor.stop()
+
+    assert built[0].is_stopped is True
+    assert built[0].reported_stopped == 0
+    assert (discarded, flushed, lease.released) == (1, 0, 0)
+    assert supervisor.has_released_for_shutdown is False
