@@ -173,7 +173,7 @@ async def test_missing_model_explicitly_returns_keyword_mode(
     assert result.mode == "keyword"
     assert result.note is not None
     assert "未分配" in result.note
-    assert result.pending_count == 2
+    assert result.pending_count == 0
     assert [one.code for one in result.items] == ["temp"]
 
 

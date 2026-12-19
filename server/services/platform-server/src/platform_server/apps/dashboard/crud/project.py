@@ -21,6 +21,26 @@ class ProjectCrud(CrudBase[DashboardProject]):
     def __init__(self) -> None:
         super().__init__(DashboardProject)
 
+    async def get_locked(
+        self,
+        session: AsyncSession,
+        project_id: uuid.UUID,
+        *,
+        is_deleting: bool,
+    ) -> DashboardProject | None:
+        """删除独占项目行，大屏写入方持共享键锁。
+
+        Args: session, project_id, is_deleting。
+        """
+        statement = select(DashboardProject).where(
+            DashboardProject.id == project_id
+        )
+        return await session.scalar(
+            statement.with_for_update(
+                read=not is_deleting, key_share=not is_deleting
+            )
+        )
+
     async def dashboard_counts(
         self, session: AsyncSession, project_ids: frozenset[uuid.UUID]
     ) -> dict[uuid.UUID, int]:

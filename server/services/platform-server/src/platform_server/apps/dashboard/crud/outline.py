@@ -5,6 +5,7 @@ from uuid import UUID
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from platform_server.apps.dashboard.crud.node import NODE_ORDER
 from platform_server.apps.dashboard.errors import DashboardNotFound
 from platform_server.apps.dashboard.models import (
     Dashboard,
@@ -48,7 +49,7 @@ async def read_outline(
         .select_from(Dashboard)
         .outerjoin(node, node.dashboard_id == Dashboard.id)
         .where(Dashboard.id == dashboard_id)
-        .order_by(node.parent_id, node.z_index, node.id)
+        .order_by(*NODE_ORDER)
     )
     rows = (await session.execute(statement)).mappings().all()
     if not rows:

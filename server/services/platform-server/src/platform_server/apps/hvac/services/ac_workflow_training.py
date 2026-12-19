@@ -75,6 +75,7 @@ class WorkflowTrainer:
                 rule.last_status = "retained"
                 rule.last_reason = "候选工作流版本已生成，请比较本次评估后采用"
                 model.status = "ready"
+                model.error = None
                 return
             configuration = await load_configuration(
                 session,

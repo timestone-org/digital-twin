@@ -177,7 +177,7 @@ def _apply_patch(
     """
     if payload.name is not None:
         row.name = payload.name
-    if payload.description is not None:
+    if "description" in payload.model_fields_set:
         row.description = payload.description
     if payload.is_enabled is not None:
         row.is_enabled = payload.is_enabled

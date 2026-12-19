@@ -332,11 +332,11 @@ def _anchor_of(after: str | None) -> tuple[datetime, uuid.UUID] | None:
         return None
     payload = decode_cursor(after)
     try:
-        return (
-            datetime.fromisoformat(payload[_CURSOR_TS]),
-            uuid.UUID(payload[_CURSOR_ROW]),
-        )
-    except (KeyError, ValueError) as error:
+        moment = datetime.fromisoformat(payload[_CURSOR_TS])
+        if moment.tzinfo is None:
+            raise ValueError("游标时间戳缺少时区")
+        return to_utc(moment), uuid.UUID(payload[_CURSOR_ROW])
+    except (KeyError, ValueError, OverflowError) as error:
         raise ValidationFailed(
             "游标不可解析",
             details=(
