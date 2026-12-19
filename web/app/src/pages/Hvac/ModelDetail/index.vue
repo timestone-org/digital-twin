@@ -139,6 +139,7 @@ watch(
     tab.value = TAB_METRICS
     isLiveTestOpen.value = false
     setFilter.value = ''
+    publication.reset()
     polling.stop()
     void load()
   },
@@ -186,10 +187,11 @@ async function load(): Promise<void> {
 }
 
 async function retrain(): Promise<void> {
+  const targetId = modelId.value
   try {
-    await hvac.retrainAcModel(modelId.value)
+    await hvac.retrainAcModel(targetId)
     toast.success('重训已排队')
-    await load()
+    if (modelId.value === targetId) await load()
   } catch (caught) {
     toast.error(describeError(caught))
   }
@@ -209,17 +211,18 @@ function retrainFromDialog(): void {
 async function remove(): Promise<void> {
   const found = model.value
   if (found === null) return
+  const targetId = found.id
   const accepted = await confirm.ask({
     title: '删除模型',
     message: `删除「${found.name}」将同时删除评估结果与逐条对比记录，且无法恢复。`,
     confirmText: '删除',
     danger: true,
   })
-  if (!accepted) return
+  if (!accepted || modelId.value !== targetId) return
   try {
-    await hvac.deleteAcModel(modelId.value)
+    await hvac.deleteAcModel(targetId)
     toast.success('已删除')
-    void router.push(backTo.value)
+    if (modelId.value === targetId) void router.push(backTo.value)
   } catch (caught) {
     toast.error(describeError(caught))
   }

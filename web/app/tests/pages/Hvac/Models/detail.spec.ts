@@ -684,3 +684,30 @@ it('进入仅关机模型后，先前模型迟到的响应不能恢复开机训�
   expect(wrapper.text()).not.toContain('开机组合推荐')
   expect(hvac.listModelPredictions).not.toHaveBeenCalled()
 })
+
+it('删除确认期间路由切到其他模型时放弃删除，不误删当前路由模型', async () => {
+  const deleteSpy = vi.spyOn(hvac, 'deleteAcModel').mockResolvedValue(undefined)
+  vi.mocked(hvac.getAcModel).mockImplementation((id) =>
+    Promise.resolve(model({ id, name: id === 'm1' ? '旧模型' : '新模型' })),
+  )
+  const wrapper = mount(
+    {
+      components: { DetailPage, DtConfirmHost, DtToastHost },
+      template: '<DetailPage /><DtConfirmHost /><DtToastHost />',
+    },
+    { attachTo: document.body },
+  )
+  await flushPromises()
+
+  const removeButton = wrapper
+    .findAll('button')
+    .find((item) => item.text() === '删除')
+  await removeButton?.trigger('click')
+  await flushPromises()
+
+  detailParams.modelId = 'm2'
+  await flushPromises()
+
+  await clickConfirm()
+  expect(deleteSpy).not.toHaveBeenCalled()
+})

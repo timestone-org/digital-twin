@@ -18,30 +18,78 @@ const INSTANCE_LIMIT = 100
 
 const PUBLICATION_NOT_FOUND = 41625
 
+interface ActionScope {
+  modelId: () => string
+  currentGeneration: () => number
+}
+
 export function createPublicationActions(
   state: PublicationState,
   derived: PublicationDerived,
   modelId: () => string,
 ) {
   const publication = useRacedFetch()
+  let generation = 0
+  const scope: ActionScope = {
+    modelId,
+    currentGeneration: () => generation,
+  }
+
+  function reset(): void {
+    generation += 1
+    publication.cancel()
+    state.loadedFor.value = null
+    state.saved.value = null
+    state.draft.value = emptyDraft()
+    state.nodeLabels.value = new Map()
+    state.publishResult.value = null
+    state.error.value = null
+    state.readError.value = null
+    state.isLoading.value = false
+    state.isSaving.value = false
+    state.isPublishing.value = false
+  }
 
   return {
-    load: () => load(state, derived, modelId(), publication),
-    save: () => save(state, derived, modelId()),
-    unbind: () => unbind(state, modelId()),
-    publishNow: () => publishNow(state, modelId()),
-    dispose: publication.cancel,
+    load: () => load(state, derived, scope, publication),
+    save: () => save(state, derived, scope),
+    unbind: () => unbind(state, scope),
+    publishNow: () => publishNow(state, scope),
+    reset,
+    dispose: () => {
+      generation += 1
+      publication.cancel()
+    },
   }
+}
+
+function isActionCurrent(
+  state: PublicationState,
+  scope: ActionScope,
+  targetId: string,
+  gen: number,
+): boolean {
+  return (
+    scope.currentGeneration() === gen &&
+    scope.modelId() === targetId &&
+    state.loadedFor.value === targetId
+  )
+}
+
+function isBusy(state: PublicationState): boolean {
+  return state.isSaving.value || state.isPublishing.value
 }
 
 async function load(
   state: PublicationState,
   derived: PublicationDerived,
-  modelId: string,
+  scope: ActionScope,
   publication: RacedFetch,
 ): Promise<void> {
+  const targetId = scope.modelId()
   // 同一模型已经核实且有草稿时，保留尚未保存的改动
-  if (state.loadedFor.value === modelId && derived.isDirty.value) return
+  if (state.loadedFor.value === targetId && derived.isDirty.value) return
+  const gen = scope.currentGeneration()
   state.loadedFor.value = null
   state.isLoading.value = true
   state.error.value = null
@@ -50,25 +98,29 @@ async function load(
     async (signal) => {
       const [instances, saved] = await Promise.all([
         listInstances(),
-        readPublication(modelId, signal),
+        readPublication(targetId, signal),
       ])
       return { instances, saved }
     },
     {
       ok: ({ instances, saved }) => {
+        if (scope.currentGeneration() !== gen || scope.modelId() !== targetId)
+          return
         state.instances.value = instances
         state.saved.value = saved
         state.draft.value =
           saved === null
             ? emptyDraft()
             : draftOf(saved, derived.servingKeys.value)
-        state.loadedFor.value = modelId
+        state.loadedFor.value = targetId
       },
       fail: (caught) => {
+        if (scope.currentGeneration() !== gen || scope.modelId() !== targetId)
+          return
         state.readError.value = describeError(caught)
       },
       settled: () => {
-        state.isLoading.value = false
+        if (scope.currentGeneration() === gen) state.isLoading.value = false
       },
     },
   )
@@ -77,67 +129,84 @@ async function load(
 async function save(
   state: PublicationState,
   derived: PublicationDerived,
-  modelId: string,
+  scope: ActionScope,
 ): Promise<boolean> {
-  if (state.loadedFor.value !== modelId) return false
+  const targetId = scope.modelId()
+  if (state.loadedFor.value !== targetId || isBusy(state)) return false
+  const gen = scope.currentGeneration()
   state.isSaving.value = true
   state.error.value = null
   try {
-    state.saved.value = await hvac.putModelPublication(
-      modelId,
+    const saved = await hvac.putModelPublication(
+      targetId,
       toPublicationInput(
         state.draft.value,
         derived.servingKeys.value,
         state.saved.value,
       ),
     )
-    state.draft.value = draftOf(state.saved.value, derived.servingKeys.value)
+    if (!isActionCurrent(state, scope, targetId, gen)) return false
+    state.saved.value = saved
+    state.draft.value = draftOf(saved, derived.servingKeys.value)
     return true
   } catch (caught) {
-    state.error.value = describeError(caught)
+    if (isActionCurrent(state, scope, targetId, gen)) {
+      state.error.value = describeError(caught)
+    }
     return false
   } finally {
-    state.isSaving.value = false
+    if (scope.currentGeneration() === gen) state.isSaving.value = false
   }
 }
 
 async function unbind(
   state: PublicationState,
-  modelId: string,
+  scope: ActionScope,
 ): Promise<boolean> {
-  if (state.loadedFor.value !== modelId) return false
+  const targetId = scope.modelId()
+  if (state.loadedFor.value !== targetId || isBusy(state)) return false
+  const gen = scope.currentGeneration()
   state.isSaving.value = true
   state.error.value = null
   try {
-    await hvac.deleteModelPublication(modelId)
+    await hvac.deleteModelPublication(targetId)
+    if (!isActionCurrent(state, scope, targetId, gen)) return false
     state.saved.value = null
     state.draft.value = emptyDraft()
     state.publishResult.value = null
     return true
   } catch (caught) {
-    state.error.value = describeError(caught)
+    if (isActionCurrent(state, scope, targetId, gen)) {
+      state.error.value = describeError(caught)
+    }
     return false
   } finally {
-    state.isSaving.value = false
+    if (scope.currentGeneration() === gen) state.isSaving.value = false
   }
 }
 
 async function publishNow(
   state: PublicationState,
-  modelId: string,
+  scope: ActionScope,
 ): Promise<boolean> {
-  if (state.loadedFor.value !== modelId) return false
+  const targetId = scope.modelId()
+  if (state.loadedFor.value !== targetId || isBusy(state)) return false
+  const gen = scope.currentGeneration()
   state.isPublishing.value = true
   state.error.value = null
   try {
-    state.publishResult.value = await hvac.publishModelNow(modelId)
-    await refreshSaved(state, modelId)
-    return true
+    const result = await hvac.publishModelNow(targetId)
+    if (!isActionCurrent(state, scope, targetId, gen)) return false
+    state.publishResult.value = result
+    await refreshSaved(state, scope, targetId, gen)
+    return isActionCurrent(state, scope, targetId, gen)
   } catch (caught) {
-    state.error.value = describeError(caught)
+    if (isActionCurrent(state, scope, targetId, gen)) {
+      state.error.value = describeError(caught)
+    }
     return false
   } finally {
-    state.isPublishing.value = false
+    if (scope.currentGeneration() === gen) state.isPublishing.value = false
   }
 }
 
@@ -146,14 +215,21 @@ async function publishNow(
  * ⚠ 重读失败保留手上那份——下发本身已经成功，清成 null 会让一个配好的模型
  * 看起来像没配过，下一次保存就整份盖掉线上的绑定。
  * @param state 页签状态
- * @param modelId 模型 id
+ * @param scope 当前模型与代次守卫
+ * @param targetId 发起下发的模型 id
+ * @param gen 发起下发时的代次
  */
 async function refreshSaved(
   state: PublicationState,
-  modelId: string,
+  scope: ActionScope,
+  targetId: string,
+  gen: number,
 ): Promise<void> {
   try {
-    state.saved.value = await readPublication(modelId)
+    const latest = await readPublication(targetId)
+    if (isActionCurrent(state, scope, targetId, gen)) {
+      state.saved.value = latest
+    }
   } catch {
     // 心跳暂时是旧的，配置本身没变
   }

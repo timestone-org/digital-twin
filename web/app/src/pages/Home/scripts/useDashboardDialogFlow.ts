@@ -36,6 +36,7 @@ export interface DashboardDialogFlow {
   create: (input: NewDashboardPayload) => Promise<boolean>
   runImport: (projectId: string, choice: ImportChoice) => Promise<boolean>
   validate: (dashboardId: string) => Promise<void>
+  clearValidation: () => void
 }
 
 interface Context {
@@ -84,7 +85,11 @@ export function useDashboardDialogFlow(): DashboardDialogFlow {
     payload: ref<DashboardExportPayload | null>(null),
   }
   const files = useRacedFetch()
-  onScopeDispose(files.cancel)
+  const validator = useRacedFetch()
+  onScopeDispose(() => {
+    files.cancel()
+    validator.cancel()
+  })
   const validating = ref(false)
   const validation = ref<ValidationReport | null>(null)
 
@@ -92,13 +97,23 @@ export function useDashboardDialogFlow(): DashboardDialogFlow {
   async function validate(dashboardId: string): Promise<void> {
     validating.value = true
     validation.value = null
-    try {
-      validation.value = await validateDashboard(dashboardId)
-    } catch (caught) {
-      context.toast.error(describeError(caught))
-    } finally {
-      validating.value = false
-    }
+    await validator.run(() => validateDashboard(dashboardId), {
+      ok: (report) => {
+        validation.value = report
+      },
+      fail: (caught) => {
+        context.toast.error(describeError(caught))
+      },
+      settled: () => {
+        validating.value = false
+      },
+    })
+  }
+
+  function clearValidation(): void {
+    validator.cancel()
+    validating.value = false
+    validation.value = null
   }
 
   return {
@@ -126,5 +141,6 @@ export function useDashboardDialogFlow(): DashboardDialogFlow {
     create: (input) => build(context, () => createDashboardFrom(input)),
     runImport: (projectId, choice) => runImport(context, projectId, choice),
     validate,
+    clearValidation,
   }
 }

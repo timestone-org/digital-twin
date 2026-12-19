@@ -126,3 +126,60 @@ it('可编辑时只平移缩放视口不触发自动保存，视口随下一次�
   )
   wrapper.unmount()
 })
+it('自动保存在途时切换到另一项目，旧项目回执不覆盖新项目也不触发跨项目保存', async () => {
+  const {
+    state: { editor, saving },
+    wrapper,
+  } = setup()
+  const firstSave = deferred<ReturnType<typeof project>>()
+  vi.mocked(api.saveProject).mockReturnValueOnce(firstSave.promise)
+
+  editor.commit({ ...required(editor.document.value), title: '项目A改动' })
+  await flushPromises()
+  await vi.advanceTimersByTimeAsync(900)
+  expect(api.saveProject).toHaveBeenCalledTimes(1)
+
+  const projectB = project('project-2', 7)
+  projectB.document.title = '项目B文档'
+  saving.install(projectB)
+
+  firstSave.resolve(project('project-1', 2))
+  await flushPromises()
+
+  expect(saving.projectId.value).toBe('project-2')
+  expect(saving.revision.value).toBe(7)
+  expect(saving.savedProject.value?.id).toBe('project-2')
+  expect(saving.dirty.value).toBe(false)
+  expect(api.saveProject).toHaveBeenCalledTimes(1)
+
+  vi.mocked(api.saveProject).mockResolvedValueOnce(project('project-2', 8))
+  editor.commit({ ...required(editor.document.value), title: '项目B新改动' })
+  await saving.flush()
+  expect(api.saveProject).toHaveBeenLastCalledWith(
+    'project-2',
+    7,
+    expect.objectContaining({ title: '项目B新改动' }),
+  )
+  wrapper.unmount()
+})
+it('旧项目在途保存失败晚到时，不把错误写进新项目', async () => {
+  const {
+    state: { editor, saving },
+    wrapper,
+  } = setup()
+  const firstSave = deferred<ReturnType<typeof project>>()
+  vi.mocked(api.saveProject).mockReturnValueOnce(firstSave.promise)
+
+  editor.commit({ ...required(editor.document.value), title: '项目A改动' })
+  await flushPromises()
+  await vi.advanceTimersByTimeAsync(900)
+
+  saving.install(project('project-2', 5))
+  firstSave.reject(new Error('旧项目版本冲突'))
+  await flushPromises()
+
+  expect(saving.projectId.value).toBe('project-2')
+  expect(saving.error.value).toBe('')
+  expect(saving.saving.value).toBe(false)
+  wrapper.unmount()
+})

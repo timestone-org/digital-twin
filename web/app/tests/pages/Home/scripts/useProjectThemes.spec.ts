@@ -6,7 +6,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
-import { defineComponent, h } from 'vue'
+import { defineComponent, h, ref } from 'vue'
 import type { ProjectThemePayload } from '@dt/contracts'
 
 import * as themesApi from '@/api/projectThemes'
@@ -168,5 +168,98 @@ describe('卸载之后不再写状态', () => {
     expect(api.items.value).toEqual([])
     // busy 也停在 true：`finally` 那一笔同样落在死实例上，哨兵要连它一起挡
     expect(api.busy.value).toBe(true)
+  })
+})
+
+describe('切换项目隔离在途请求', () => {
+  it('旧项目在途拉取晚到时不覆盖新项目列表，也不提前清空忙碌态', async () => {
+    let settleFirst: (rows: ProjectThemePayload[]) => void = () => undefined
+    let settleSecond: (rows: ProjectThemePayload[]) => void = () => undefined
+    vi.spyOn(themesApi, 'listProjectThemes')
+      .mockImplementationOnce(
+        () =>
+          new Promise<ProjectThemePayload[]>((resolve) => {
+            settleFirst = resolve
+          }),
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise<ProjectThemePayload[]>((resolve) => {
+            settleSecond = resolve
+          }),
+      )
+
+    const projectId = ref<string | null>('p-1')
+    let api: ProjectThemes | null = null
+    mount(
+      defineComponent({
+        setup() {
+          api = useProjectThemes(() => projectId.value)
+          return () => h('div')
+        },
+      }),
+    )
+    if (api === null) throw new Error('组合式函数没挂上')
+    const themes: ProjectThemes = api
+
+    const firstLoad = themes.load()
+    projectId.value = 'p-2'
+    await flushPromises()
+    const secondLoad = themes.load()
+
+    settleFirst([theme('t-from-p1')])
+    await firstLoad
+    await flushPromises()
+
+    expect(themes.items.value).toEqual([])
+    expect(themes.busy.value).toBe(true)
+
+    settleSecond([theme('t-from-p2')])
+    await secondLoad
+    await flushPromises()
+
+    expect(themes.items.value.map((item) => item.id)).toEqual(['t-from-p2'])
+    expect(themes.busy.value).toBe(false)
+  })
+
+  it('旧项目写回重拉晚到时不污染新项目主题也不触发过期回调', async () => {
+    let settleCreate: (row: ProjectThemePayload) => void = () => undefined
+    vi.spyOn(themesApi, 'createProjectTheme').mockImplementationOnce(
+      () =>
+        new Promise<ProjectThemePayload>((resolve) => {
+          settleCreate = resolve
+        }),
+    )
+    vi.spyOn(themesApi, 'listProjectThemes').mockResolvedValue([
+      theme('t-from-p1'),
+    ])
+
+    const projectId = ref<string | null>('p-1')
+    let api: ProjectThemes | null = null
+    mount(
+      defineComponent({
+        setup() {
+          api = useProjectThemes(() => projectId.value)
+          return () => h('div')
+        },
+      }),
+    )
+    if (api === null) throw new Error('组合式函数没挂上')
+    const themes: ProjectThemes = api
+    const done = vi.fn()
+
+    const pendingWrite = themes.add(
+      { name: '蓝', mode: 'dark', tokens: {} },
+      done,
+    )
+    projectId.value = 'p-2'
+    await flushPromises()
+
+    settleCreate(theme('t-from-p1'))
+    await pendingWrite
+    await flushPromises()
+
+    expect(themes.items.value).toEqual([])
+    expect(done).not.toHaveBeenCalled()
   })
 })
