@@ -259,7 +259,10 @@ async def _resolve_object_key(
         )
     if store is None:
         raise FrameExportMissing("本部署没有配对象存储，取不到全量结果")
-    return store, as_text(found.get("object_key"))
+    object_key = as_text(found.get("object_key"))
+    if session.in_transaction():
+        await session.commit()
+    return store, object_key
 
 
 async def open_stream(

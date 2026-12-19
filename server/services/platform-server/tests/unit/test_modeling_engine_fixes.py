@@ -327,9 +327,16 @@ async def test_open_stream_reads_chunks_and_cleans_temp_file(
         downloaded_paths.append(path)
         await original_download(key, path)
 
+    class FakeSession:
+        def in_transaction(self) -> bool:
+            return False
+
+        async def commit(self) -> None:
+            return None
+
     monkeypatch.setattr(store, "download_to", record_download)
     stream = await frame_export.open_stream(
-        cast("Any", object()),
+        cast("Any", FakeSession()),
         store,
         frame_export.Wanted(uuid.uuid4(), "node-1", "frame"),
     )

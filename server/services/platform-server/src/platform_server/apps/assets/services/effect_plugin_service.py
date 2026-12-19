@@ -772,6 +772,8 @@ async def read_plugin_bundle_file(
             keys.effect_plugin_public_key(plugin_id, version, clean),
         ]
     )
+    if session.in_transaction():
+        await session.commit()
     for key in candidates:
         try:
             return await store.get_bytes(key), content_type
