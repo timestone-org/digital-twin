@@ -70,7 +70,8 @@ async def create_column(
     Args: table_id, payload, session, response, write。
     """
     created = await write.run_once(
-        endpoint="create_dataset_column",
+        # ⚠ 端点名带上目标表：同一把键用在另一张台账上不许拿回前一次结果
+        endpoint=f"create_dataset_column:{table_id}",
         model=ColumnOut,
         action=lambda: column_service.create_column(
             session, table_id=table_id, payload=payload

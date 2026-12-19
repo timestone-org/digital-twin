@@ -61,7 +61,8 @@ async def start_backfill(
     Args: table_id, payload, session, runner, gate。
     """
     started = await gate.run_once(
-        endpoint="dataset_backfill_start",
+        # ⚠ 端点名带上目标表：同一把键用在另一张台账上不许拿回前一次结果
+        endpoint=f"dataset_backfill_start:{table_id}",
         model=BackfillJobOut,
         action=lambda: backfill_service.start_backfill(
             session, runner, table_id=table_id, payload=payload

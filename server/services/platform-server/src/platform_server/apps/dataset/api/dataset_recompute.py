@@ -57,7 +57,8 @@ async def start_recompute(
     Args: table_id, payload, session, runner, gate。
     """
     started = await gate.run_once(
-        endpoint="dataset_recompute_start",
+        # ⚠ 端点名带上目标表：同一把键用在另一张台账上不许拿回前一次结果
+        endpoint=f"dataset_recompute_start:{table_id}",
         model=RecomputeJobOut,
         action=lambda: recompute_service.start_recompute(
             session, runner, table_id=table_id, payload=payload
