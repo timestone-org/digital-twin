@@ -398,25 +398,6 @@ async def _answer_individually_async(
             memo.errors[key] = str(error)
 
 
-def _answer(
-    memo: ModelMemo, models: dict[str, AnalysisModel | AnalysisUnavailable]
-) -> None:
-    """把收集到的调用按模型分组，一个模型一次算完。
-
-    ⚠ 分组的键是**公式标识**：两条绑定可以指着同一个模型版本，但它们的实参
-    映射未必一样，混在一起算就是把甲的实参喂给乙。
-    Args: memo, models。
-    """
-    by_code: dict[str, list[PredictKey]] = {}
-    for key in memo.requests:
-        by_code.setdefault(key[0], []).append(key)
-    memo.requests = []
-    for code, keys in by_code.items():
-        model = models.get(code)
-        if isinstance(model, BatchAnalysisModel):
-            _answer_sync_group(memo, model, keys)
-
-
 def _answer_sync_group(
     memo: ModelMemo,
     model: BatchAnalysisModel,
