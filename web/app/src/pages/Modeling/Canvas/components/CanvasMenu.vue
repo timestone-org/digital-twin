@@ -8,8 +8,17 @@
  * ⚠ 键盘事件在捕获阶段拦下并停传：画布的全局快捷键也挂在 window 上，不停传的话
  * Esc 会在关菜单的同时把选中一并清掉。
  */
-import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
+import {
+  computed,
+  nextTick,
+  onActivated,
+  onDeactivated,
+  onUnmounted,
+  ref,
+  watch,
+} from 'vue'
 
+import { useWorkspacePage } from '@/features/workspace/context'
 import type { MenuAction, MenuGroup } from '../scripts/menuItems'
 import { clampMenu } from '../scripts/menuPosition'
 
@@ -81,11 +90,19 @@ function onViewChange(): void {
   emit('close')
 }
 
+const page = useWorkspacePage()
+const isActive = ref(true)
 let listeners: AbortController | null = null
 
 function stopListening(): void {
   listeners?.abort()
   listeners = null
+}
+
+function deactivate(): void {
+  isActive.value = false
+  stopListening()
+  if (props.menu !== null) emit('close')
 }
 
 function startListening(): void {
@@ -101,7 +118,18 @@ function startListening(): void {
 }
 
 watch(
-  () => props.menu !== null,
+  () => page?.active.value,
+  (active) => {
+    if (active === false) {
+      deactivate()
+      return
+    }
+    isActive.value = true
+  },
+)
+
+watch(
+  () => props.menu !== null && isActive.value,
   (isOpen) => {
     if (!isOpen) return stopListening()
     startListening()
@@ -110,11 +138,15 @@ watch(
   { immediate: true },
 )
 
+onActivated(() => {
+  isActive.value = page?.active.value !== false
+})
+onDeactivated(deactivate)
 onUnmounted(stopListening)
 </script>
 
 <template>
-  <Teleport v-if="props.menu !== null" to="body">
+  <Teleport v-if="props.menu !== null && isActive" to="body">
     <div
       ref="rootEl"
       class="dt-ml-menu"

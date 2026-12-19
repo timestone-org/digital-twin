@@ -661,7 +661,7 @@ describe('派生槽', () => {
     expect(result.tally.error).toBe(2)
   })
 
-  it('只引用自己的派生槽不算成环，按缺输入求值', () => {
+  it('引用自身的派生槽同样判为成环并报告逐槽错误', () => {
     const result = computeModuleValues({
       specs: [],
       bindings: [
@@ -676,7 +676,8 @@ describe('派生槽', () => {
     })
 
     expect(result.values).toEqual({ x: null })
-    expect(result.errors).toEqual({})
+    expect(Object.keys(result.errors)).toEqual(['x'])
+    expect(result.tally.error).toBe(1)
   })
 })
 

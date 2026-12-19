@@ -176,6 +176,10 @@ const siblingKeys = computed(() =>
   props.bindings.map((binding) => binding.fieldKey),
 )
 
+function siblingKeysFor(fieldKey: string): string[] {
+  return siblingKeys.value.filter((key) => key !== fieldKey)
+}
+
 function bindingOf(fieldKey: string): BindingPayload | null {
   return props.bindings.find((item) => item.fieldKey === fieldKey) ?? null
 }
@@ -393,7 +397,7 @@ function clearSlotFilters(): void {
             :key="row.fieldKey"
             :row="row"
             :binding="bindingOf(row.fieldKey)"
-            :sibling-keys="siblingKeys"
+            :sibling-keys="siblingKeysFor(row.fieldKey)"
             @write="emit('write', $event)"
             @drop="emit('drop', $event)"
             @bind="emit('bind', $event)"

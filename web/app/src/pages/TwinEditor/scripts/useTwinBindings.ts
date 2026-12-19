@@ -72,8 +72,7 @@ function applyPickedTwinPoint(
   const actions = createTwinBindingActions(doc, () => nodeId)
   if (
     current === undefined ||
-    current.sourceKind === 'static' ||
-    current.sourceKind === 'computed'
+    (current.sourceKind !== 'opcua' && current.sourceKind !== 'archive')
   ) {
     actions.write({
       ...(current ?? createBinding(nodeId, fieldKey)),
@@ -81,6 +80,7 @@ function applyPickedTwinPoint(
       nodeKey: pointKey,
       staticValueJson: null,
       computeJson: null,
+      detailJson: null,
     })
     return
   }

@@ -470,9 +470,7 @@ function waitsForSibling(
   binding: BindingView,
   unresolved: ReadonlySet<string>,
 ): boolean {
-  return (binding.computeJson?.inputs ?? []).some(
-    (key) => key !== binding.fieldKey && unresolved.has(key),
-  )
+  return (binding.computeJson?.inputs ?? []).some((key) => unresolved.has(key))
 }
 
 /** 成环的槽诚实给 null，并把原因写进 errors——空着看上去和「本来就没值」一样。 */

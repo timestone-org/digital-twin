@@ -14,7 +14,10 @@ import type { BindingPayload, CollectPoint } from '@dt/contracts'
 import { computed, ref } from 'vue'
 import type { ComputedRef, Ref } from 'vue'
 
-import { withRowRemoved } from '@/features/dashboard/bindingSlots'
+import {
+  withPickedPoint,
+  withRowRemoved,
+} from '@/features/dashboard/bindingSlots'
 import { createBinding, sortBindings } from '@/features/dashboard/editorDoc'
 
 import type { Twin2dDoc } from './twin2dDoc'
@@ -69,23 +72,6 @@ function upsert(
 }
 
 /**
- * 挑到的点位落到哪个字段上：历史序列写 `detailJson`，其余写 `nodeKey`。
- * ⚠ 写错字段的表现是「挑完了、标签也变了，但永远取不到值」。
- * @param current 这一条绑定
- * @param pointKey 点位在设备上的身份
- */
-function withPoint(current: BindingPayload, pointKey: string): BindingPayload {
-  if (current.sourceKind !== 'archive') return { ...current, nodeKey: pointKey }
-  return {
-    ...current,
-    detailJson: {
-      nodeKey: pointKey,
-      range: current.detailJson?.range ?? { lastWindow: '1h' },
-    },
-  }
-}
-
-/**
  * 装上绑定、挑点与实时读数。须在 setup 内调用。
  * @param doc 2D 孪生文档态；null = 还没读出来，此时全部动作都是空操作
  * @param dashboardId 这段孪生所在的大屏 id；空串 = 还没读出来，不订任何主题
@@ -124,7 +110,10 @@ export function useTwin2dBindings(
     pickingFieldKey.value = null
     const current = bindings.value.find((item) => item.fieldKey === fieldKey)
     if (fieldKey === null || current === undefined) return
-    commit(upsert(bindings.value, withPoint(current, point.node_key)), fieldKey)
+    commit(
+      upsert(bindings.value, withPickedPoint(current, point.node_key)),
+      fieldKey,
+    )
   }
 
   return {
