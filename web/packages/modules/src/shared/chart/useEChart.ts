@@ -71,7 +71,13 @@ function paint(
   let useFull = full
   let option = opts.build(useFull)
   let nextKeys = new Set(definedKeysOf(option))
-  if (!useFull && omitsRenderedPartialKey(renderedKeys, partial, nextKeys)) {
+  const hasMedia =
+    renderedKeys.has('media') ||
+    (option as { media?: unknown }).media !== undefined
+  if (
+    !useFull &&
+    (hasMedia || omitsRenderedPartialKey(renderedKeys, partial, nextKeys))
+  ) {
     useFull = true
     option = opts.build(true)
     nextKeys = new Set(definedKeysOf(option))

@@ -3,6 +3,7 @@
 import { ref, computed } from 'vue'
 import { readNumber } from '../../shared/config'
 import type { ModuleComponentProps } from '@dt/contracts'
+import { readCssVar } from '../../shared/chart/theme'
 import { useEChart } from '../../shared/chart/useEChart'
 import { categoryOption } from './options'
 const props = defineProps<ModuleComponentProps>()
@@ -14,7 +15,8 @@ const host = ref<HTMLElement | null>(null)
 useEChart({
   rootRef: host,
   chartRef: host,
-  build: () => categoryOption(props.config),
+  build: () =>
+    categoryOption(props.config, (name) => readCssVar(host.value, name)),
   watchConfig: () => props.config,
   watchValues: () => props.values,
 })

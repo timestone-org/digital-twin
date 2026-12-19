@@ -24,8 +24,8 @@ import {
   signatureOf,
 } from './series'
 
-/** 值变时替换这两个键：图例承载逐条状态，series 承载曲线本身，两者都随值走。 */
-const PARTIAL_MERGE = ['series', 'legend']
+/** 值变时替换这三个键：曲线、图例与坐标轴（含参考线范围/左右轴增减）均随值走。 */
+const PARTIAL_MERGE = ['series', 'legend', 'yAxis']
 
 const props = defineProps<{
   config: Record<string, unknown>

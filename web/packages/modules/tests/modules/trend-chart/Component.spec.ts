@@ -269,7 +269,7 @@ describe('错时堆叠降级', () => {
 })
 
 describe('刷新口径', () => {
-  it('值变只替换 series / legend 两个键', async () => {
+  it('值变替换 series / legend / yAxis 三个键，避免残留双轴或过期参考线范围', async () => {
     const slots = { [historyFieldKey(0)]: { state: 'ok' as const } }
     const wrapper = await render(
       { [SERIES_ITEMS_KEY]: TWO },
@@ -280,7 +280,7 @@ describe('刷新口径', () => {
     await wrapper.setProps({ values: rows(line(1, 2, 3)) })
     await flushPromises()
 
-    expect(lastUpdate().replaceMerge).toEqual(['series', 'legend'])
+    expect(lastUpdate().replaceMerge).toEqual(['series', 'legend', 'yAxis'])
     expect(lastUpdate().notMerge).toBeUndefined()
     wrapper.unmount()
   })

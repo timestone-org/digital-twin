@@ -98,3 +98,64 @@ it('右轴虚线沿用显式轴线颜色，渐变终点不早于起点', () => {
     ],
   })
 })
+
+it('解析 CSS 变量色值并在清空颜色时回退默认有效色，不把裸变量传给 Canvas', () => {
+  const vars: Record<string, string> = {
+    '--accent-primary': '#00d4ff',
+    '--accent-secondary': '#7c3aed',
+    '--border-default': '#334155',
+    '--text-primary': '#f8fafc',
+  }
+  const option = categoryOption(
+    {
+      categories: '甲\n乙',
+      axisLineColor: '',
+      gridColor: '--border-default',
+      labelColor: 'var(--text-primary)',
+      series: [
+        {
+          kind: 'bar',
+          values: '10,20',
+          color: '--accent-primary',
+          endColor: 'var(--accent-secondary)',
+        },
+        {
+          kind: 'line',
+          values: '5,15',
+          color: '',
+          symbolColor: 'var(--missing-var)',
+        },
+      ],
+    },
+    (name) => vars[name] ?? '',
+  )
+  expect(option).toMatchObject({
+    xAxis: {
+      axisLine: { lineStyle: { color: '#334155' } },
+      axisLabel: { color: '#f8fafc' },
+    },
+    yAxis: [
+      {
+        axisLine: { lineStyle: { color: '#334155' } },
+        axisLabel: { color: '#f8fafc' },
+        splitLine: { lineStyle: { color: '#334155' } },
+      },
+    ],
+    series: [
+      {
+        itemStyle: {
+          color: {
+            colorStops: [
+              { offset: 0, color: '#00d4ff' },
+              { offset: 1, color: '#7c3aed' },
+            ],
+          },
+        },
+      },
+      {
+        lineStyle: { color: '#26c8ef' },
+        itemStyle: { color: '#26c8ef' },
+      },
+    ],
+  })
+})

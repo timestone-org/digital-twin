@@ -386,6 +386,23 @@ describe('刷新口径', () => {
     }
   })
 
+  it('带 media 规则的 option 在值更新时自动回退全量合并，避免 replaceMerge 清空系列', async () => {
+    const build = vi.fn((): ECOption => ({
+      series: [{ type: 'pie', data: [{ name: 'A', value: 10 }] }],
+      media: [{ query: { minWidth: 0 }, option: { series: [{ right: 0 }] } }],
+    }))
+    const wrapper = await mountChart({
+      values: { a: 1 },
+      hooks: { partialMerge: ['series', 'legend', 'title'], build },
+    })
+    try {
+      await wrapper.setProps({ values: { a: 2 } })
+      expect(lastUpdate()).toEqual({ notMerge: true })
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
   it('进入空态时清空画布，恢复非空时全量重绘', async () => {
     const wrapper = await mountChart({
       useEmpty: true,
