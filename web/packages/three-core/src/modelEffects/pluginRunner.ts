@@ -23,6 +23,7 @@ import {
   type EffectPluginRuntimeInstance,
 } from './pluginTypes'
 import { loadShaderPlugin } from './shaderPluginRuntime'
+import type { ModelThemeController } from './themeController'
 
 function findNodeByName(
   modelRoot: THREE.Object3D,
@@ -98,6 +99,7 @@ async function resolveRuntimeInstance(
   spec: EffectPluginInstanceSpec,
   ctx: EffectPluginContext,
   onTrip: (message: string) => void,
+  sharedThemeCtrl?: ModelThemeController,
 ): Promise<EffectPluginRuntimeInstance> {
   if (spec.runtime === 'shader') {
     return loadShaderPlugin(ctx, spec.entryFile || 'shader.json')
@@ -106,8 +108,14 @@ async function resolveRuntimeInstance(
     return loadEsmPlugin(ctx, spec.entryFile || 'entry.mjs', onTrip)
   }
   const builtin = resolveBuiltinTargetKind(spec.pluginSlug, spec.entryFile)
-  if (builtin !== null) return createBuiltinPluginInstance(builtin)
-  return loadDeclarativeTemplatePlugin(ctx, spec.entryFile || 'template.json')
+  if (builtin !== null) {
+    return createBuiltinPluginInstance(builtin, {}, sharedThemeCtrl)
+  }
+  return loadDeclarativeTemplatePlugin(
+    ctx,
+    spec.entryFile || 'template.json',
+    sharedThemeCtrl,
+  )
 }
 
 export interface PluginRunnerOptions {
@@ -117,6 +125,7 @@ export interface PluginRunnerOptions {
   readonly getWorldScale: () => number
   readonly fetchHeaders?: Readonly<Record<string, string>>
   readonly onStatusChange?: (diag: EffectPluginDiagnostic) => void
+  readonly themeCtrl?: ModelThemeController
 }
 
 /** 托管单个插件实例的完整生命周期：异步拉取、挂载、热改配置、逐帧步进与卸载回收。 */
@@ -130,6 +139,7 @@ export class PluginInstanceRunner {
   private instance: EffectPluginRuntimeInstance | null = null
   private status: EffectPluginRunStatus = 'idle'
   private errorMessage: string | undefined = undefined
+  private tripped = false
   private disposed = false
 
   constructor(private readonly opts: PluginRunnerOptions) {
@@ -174,20 +184,40 @@ export class PluginInstanceRunner {
     )
   }
 
+  private cleanupAbortedMount(
+    inst: EffectPluginRuntimeInstance,
+    ctx: EffectPluginContext,
+  ): void {
+    try {
+      inst.dispose?.(ctx)
+    } catch {
+      // 卸载阶段兜底
+    }
+    this.tracker.dispose(this.group)
+  }
+
   async mount(): Promise<void> {
     if (this.disposed) return
+    this.tripped = false
     this.setStatus('loading')
     const ctx = this.createContext()
     this.ctx = ctx
     try {
-      const inst = await resolveRuntimeInstance(this.spec, ctx, (msg) => {
-        this.group.visible = false
-        this.setStatus('error', msg)
-      })
-      if (this.disposed) return inst.dispose?.(ctx)
+      const inst = await resolveRuntimeInstance(
+        this.spec,
+        ctx,
+        (msg) => {
+          this.tripped = true
+          this.group.visible = false
+          this.tracker.dispose(this.group)
+          this.setStatus('error', msg)
+        },
+        this.opts.themeCtrl,
+      )
+      if (this.disposed) return this.cleanupAbortedMount(inst, ctx)
       const mountedConfig = this.config
       await inst.mount(ctx)
-      if (this.disposed) return inst.dispose?.(ctx)
+      if (this.disposed) return this.cleanupAbortedMount(inst, ctx)
       this.instance = inst
       if (!this.group.visible) inst.setVisible?.(false)
       this.setStatus(this.group.visible ? 'active' : 'disabled')
@@ -195,11 +225,12 @@ export class PluginInstanceRunner {
         await this.applyConfig(this.config)
       }
     } catch (err) {
+      this.tracker.dispose(this.group)
       if (!this.disposed) {
-        this.setStatus(
-          'error',
-          err instanceof Error ? err.message : String(err),
-        )
+        const msg = err instanceof Error ? err.message : String(err)
+        if (this.status !== 'error' || this.errorMessage !== msg) {
+          this.setStatus('error', msg)
+        }
       }
     }
   }
@@ -210,16 +241,17 @@ export class PluginInstanceRunner {
     this.config = nextConfig
     if (this.disposed || this.ctx === null || this.instance === null) return
     if (this.instance.applyConfig !== undefined) {
+      if (this.tripped) return
       try {
         await this.instance.applyConfig(this.ctx, nextConfig)
-        if (this.status === 'error') {
+        if (this.status === 'error' && !this.tripped) {
           this.setStatus(this.group.visible ? 'active' : 'disabled')
         }
       } catch (err) {
-        this.setStatus(
-          'error',
-          err instanceof Error ? err.message : String(err),
-        )
+        const msg = err instanceof Error ? err.message : String(err)
+        if (this.status !== 'error' || this.errorMessage !== msg) {
+          this.setStatus('error', msg)
+        }
       }
       return
     }

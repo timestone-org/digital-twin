@@ -75,6 +75,14 @@ function normalizeMechanicsConfig(
   return out
 }
 
+function isEffectOverlayNode(obj: THREE.Object3D): boolean {
+  return (
+    obj.name.startsWith('model-effect-runtime-') ||
+    obj.name.startsWith('effect-plugin-') ||
+    obj.name.startsWith('effect-xray-wireframe-')
+  )
+}
+
 function normalizeXrayConfig(
   raw: Readonly<Record<string, unknown>>,
   modelRoot: THREE.Object3D,
@@ -84,11 +92,19 @@ function normalizeXrayConfig(
     : []
   if (names.length > 0) return { ...raw, shellNodeNames: names }
   const fallback: string[] = []
-  modelRoot.traverse((obj) => {
+  const stack: THREE.Object3D[] = [modelRoot]
+  while (stack.length > 0) {
+    const obj = stack.pop()
+    if (obj === undefined) continue
+    if (obj !== modelRoot && isEffectOverlayNode(obj)) continue
     if (obj instanceof THREE.Mesh && obj.name.trim() !== '') {
       fallback.push(obj.name.trim())
     }
-  })
+    for (let i = obj.children.length - 1; i >= 0; i -= 1) {
+      const child = obj.children[i]
+      if (child !== undefined) stack.push(child)
+    }
+  }
   return {
     ...raw,
     shellNodeNames:
@@ -105,22 +121,39 @@ interface MountedHandle {
 function bindLayerHandle(
   spec: EffectLayerSpec,
   ctx: EffectPluginContext,
-  themeCtrl: ModelThemeController,
+  sharedThemeCtrl?: ModelThemeController,
 ): MountedHandle {
-  const cleanup =
-    (layerDispose: () => void): (() => void) =>
-    () => {
-      layerDispose()
-      themeCtrl.dispose()
-    }
   if (spec.kind === 'airflow') {
     const layer = new AirflowLayer(spec)
     ctx.root.add(layer.group)
     return {
       update: (f) => layer.update(f.dt, f.readVar, f.worldScale, f.motionScale),
-      dispose: cleanup(() => layer.dispose()),
+      dispose: () => layer.dispose(),
     }
   }
+  if (spec.kind === 'holoFloor') {
+    const layer = new HoloFloorLayer(spec)
+    ctx.root.add(layer.group)
+    return {
+      update: (f) => layer.update(f.elapsed, f.readVar, f.motionScale),
+      dispose: () => layer.dispose(),
+    }
+  }
+  const ownedThemeCtrl =
+    sharedThemeCtrl === undefined
+      ? new ModelThemeController(ctx.modelRoot, [], null)
+      : null
+  const themeCtrl = ownedThemeCtrl ?? sharedThemeCtrl
+  if (themeCtrl === undefined) {
+    throw new Error('缺少可用主题控制器')
+  }
+  const cleanup =
+    (layerDispose: () => void): (() => void) =>
+    () => {
+      layerDispose()
+      if (ownedThemeCtrl !== null) ownedThemeCtrl.dispose()
+      else sharedThemeCtrl?.reapplyCurrentState()
+    }
   if (spec.kind === 'thermal') {
     const layer = new ThermalLayer(spec, themeCtrl)
     ctx.root.add(layer.group)
@@ -130,24 +163,16 @@ function bindLayerHandle(
       dispose: cleanup(() => layer.dispose()),
     }
   }
-  if (spec.kind === 'mechanics') {
-    const layer = new MechanicsLayer(
-      spec,
-      ctx.modelRoot,
-      themeCtrl,
-      ctx.worldScale,
-    )
-    ctx.root.add(layer.group)
-    return {
-      update: (f) =>
-        layer.update(f.dt, f.elapsed, f.readVar, f.worldScale, f.motionScale),
-      dispose: cleanup(() => layer.dispose()),
-    }
-  }
-  const layer = new HoloFloorLayer(spec)
+  const layer = new MechanicsLayer(
+    spec,
+    ctx.modelRoot,
+    themeCtrl,
+    ctx.worldScale,
+  )
   ctx.root.add(layer.group)
   return {
-    update: (f) => layer.update(f.elapsed, f.readVar, f.motionScale),
+    update: (f) =>
+      layer.update(f.dt, f.elapsed, f.readVar, f.worldScale, f.motionScale),
     dispose: cleanup(() => layer.dispose()),
   }
 }
@@ -156,20 +181,34 @@ function mountLayerTarget(
   target: Exclude<BuiltinTargetKind, 'xray'>,
   ctx: EffectPluginContext,
   config: Readonly<Record<string, unknown>>,
+  sharedThemeCtrl?: ModelThemeController,
 ): MountedHandle {
   const raw =
     target === 'mechanics' ? normalizeMechanicsConfig(config) : { ...config }
   const spec = parseBuiltinLayerSpec(target, `plugin-${target}`, raw)
-  const themeCtrl = new ModelThemeController(ctx.modelRoot, [], null)
-  return bindLayerHandle(spec, ctx, themeCtrl)
+  return bindLayerHandle(spec, ctx, sharedThemeCtrl)
 }
 
 function mountXrayTarget(
   ctx: EffectPluginContext,
   config: Readonly<Record<string, unknown>>,
   visible: boolean,
+  sharedThemeCtrl?: ModelThemeController,
 ): MountedHandle {
   const spec = parseEffectXraySpec(normalizeXrayConfig(config, ctx.modelRoot))
+  if (sharedThemeCtrl !== undefined) {
+    sharedThemeCtrl.setXraySpec(spec)
+    sharedThemeCtrl.setXray(visible)
+    return {
+      update: () => undefined,
+      setVisible: (nextVisible: boolean) =>
+        sharedThemeCtrl.setXray(nextVisible),
+      dispose: () => {
+        sharedThemeCtrl.setXray(false)
+        sharedThemeCtrl.setXraySpec(null)
+      },
+    }
+  }
   const ctrl = new ModelThemeController(ctx.modelRoot, [], spec)
   ctrl.setXray(visible)
   return {
@@ -183,6 +222,7 @@ function mountXrayTarget(
 export function createBuiltinPluginInstance(
   target: BuiltinTargetKind,
   baseDefaults: Readonly<Record<string, unknown>> = {},
+  sharedThemeCtrl?: ModelThemeController,
 ): EffectPluginRuntimeInstance {
   let handle: MountedHandle | null = null
   let visible = true
@@ -196,8 +236,8 @@ export function createBuiltinPluginInstance(
     const merged: Record<string, unknown> = { ...baseDefaults, ...nextConfig }
     handle =
       target === 'xray'
-        ? mountXrayTarget(ctx, merged, visible)
-        : mountLayerTarget(target, ctx, merged)
+        ? mountXrayTarget(ctx, merged, visible, sharedThemeCtrl)
+        : mountLayerTarget(target, ctx, merged, sharedThemeCtrl)
   }
 
   return {
@@ -219,6 +259,7 @@ export function createBuiltinPluginInstance(
 export async function loadDeclarativeTemplatePlugin(
   ctx: EffectPluginContext,
   entryFile: string,
+  sharedThemeCtrl?: ModelThemeController,
 ): Promise<EffectPluginRuntimeInstance> {
   const text = await ctx.loadAssetText(entryFile)
   const parsed: unknown = JSON.parse(text)
@@ -237,5 +278,5 @@ export async function loadDeclarativeTemplatePlugin(
     !Array.isArray(rec.defaults)
       ? (rec.defaults as Record<string, unknown>)
       : {}
-  return createBuiltinPluginInstance(target, defaults)
+  return createBuiltinPluginInstance(target, defaults, sharedThemeCtrl)
 }
