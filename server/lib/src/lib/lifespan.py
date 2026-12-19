@@ -101,6 +101,13 @@ class LifespanRunner:
 
     async def startup(self) -> None:
         """按 `startup_order` 升序执行；任一失败先停掉已走过的，再向上抛。"""
+        # ⚠ 仅声明了 shutdown 的钩子代表容器预建资源（如 DB/Redis/实例总控），
+        # 其默认 startup_order=100，启动中途失败时也必须一并回滚清理。
+        shutdown_only = [
+            hook
+            for hook in self.hooks
+            if hook.startup is None and hook.shutdown is not None
+        ]
         reached: list[LifespanHook] = []
         for hook in sorted(self.hooks, key=lambda item: item.startup_order):
             if hook.startup is not None:
@@ -108,7 +115,15 @@ class LifespanRunner:
                     await hook.startup()
                 except BaseException:
                     self.gate.close("startup_failed")
-                    await self._stop_all(reached)
+                    rollback = [
+                        *reached,
+                        *(
+                            item
+                            for item in shutdown_only
+                            if item not in reached
+                        ),
+                    ]
+                    await self._stop_all(rollback)
                     raise
                 _logger.info("component_started", "", component=hook.name)
             reached.append(hook)

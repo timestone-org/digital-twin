@@ -15,7 +15,11 @@ from opcua_server.apps.instance.schemas.publish_params import (
     PublishPatch,
 )
 from opcua_server.container import Container
-from opcua_server.settings import PUBLISH_WINDOW_FLOOR_MS
+from opcua_server.settings import (
+    PUBLISH_MAX_NODES_CEILING,
+    PUBLISH_WINDOW_CEILING_MS,
+    PUBLISH_WINDOW_FLOOR_MS,
+)
 
 _logger = get_logger("opcua.publish_params")
 _CODEC = TypeAdapter(dict[str, PublishOverride])
@@ -37,7 +41,7 @@ _SPECS: tuple[_ParamSpec, ...] = (
         label="合并窗口",
         unit="ms",
         minimum=PUBLISH_WINDOW_FLOOR_MS,
-        maximum=60000,
+        maximum=PUBLISH_WINDOW_CEILING_MS,
         hint="同一窗口内每个节点只发布最后一次变化。",
     ),
     _ParamSpec(
@@ -45,7 +49,7 @@ _SPECS: tuple[_ParamSpec, ...] = (
         label="每批节点数",
         unit="个",
         minimum=1,
-        maximum=500,
+        maximum=PUBLISH_MAX_NODES_CEILING,
         hint="按实例分批推送，最大批量受实时服务限制。",
     ),
 )

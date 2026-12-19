@@ -266,3 +266,50 @@ async def test_expired_shared_deadline_still_grants_floor_to_async_hooks() -> (
     runner.shutdown_deadline_s = asyncio.get_running_loop().time() - 0.1
     await asyncio.wait_for(runner.shutdown(), 0.5)
     assert completed == ["flush", "release"]
+
+
+async def test_startup_failure_runs_shutdown_only_hooks_once_in_order() -> None:
+    """仅声明 shutdown 的容器资源钩子在启动失败时也须按序回滚，且不重复执行。"""
+    log, make = recorder()
+
+    async def explode() -> None:
+        raise RuntimeError("publish_settings failed")
+
+    runner = LifespanRunner(
+        hooks=(
+            LifespanHook(
+                "early_pool",
+                shutdown=make("stop:early_pool"),
+                startup_order=5,
+                shutdown_order=90,
+            ),
+            LifespanHook(
+                "autostart",
+                startup=make("start:autostart"),
+                startup_order=20,
+            ),
+            LifespanHook(
+                "broken",
+                startup=explode,
+                startup_order=35,
+            ),
+            LifespanHook(
+                "instances",
+                shutdown=make("stop:instances"),
+                shutdown_order=5,
+            ),
+            LifespanHook(
+                "database",
+                shutdown=make("stop:database"),
+                shutdown_order=99,
+            ),
+        )
+    )
+    with pytest.raises(RuntimeError, match="publish_settings failed"):
+        await runner.startup()
+    assert log == [
+        "start:autostart",
+        "stop:instances",
+        "stop:early_pool",
+        "stop:database",
+    ]

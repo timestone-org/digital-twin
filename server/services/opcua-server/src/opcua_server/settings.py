@@ -22,8 +22,11 @@ DB_SCHEMA = "opcua"
 POOL_PARTS = 2
 PORT_MIN = 1
 PORT_MAX = 65535
-# 低于这个窗口，合并推送就退化成逐次推送，失去节流的意义
+# 低于这个窗口，合并推送就退化成逐次推送，失去节流的意义；上限与运行参数目录一致
 PUBLISH_WINDOW_FLOOR_MS = 200
+PUBLISH_WINDOW_CEILING_MS = 60_000
+# 单条推送的条目上限，必须 ≤ realtime-hub 的默认 REALTIME_MAX_PAYLOAD_ITEMS
+PUBLISH_MAX_NODES_CEILING = 500
 
 
 class MigrationSettings(PostgresSettings):
@@ -89,9 +92,13 @@ class Settings(HttpAppSettings, PostgresSettings, RedisSettings):
     realtime_timeout_s: float = Field(default=5.0, gt=0)
 
     # 值变化推送的合并窗口。上位机可以每秒写几十次，逐次推送会打爆通道。
-    publish_window_ms: int = Field(default=1000, ge=PUBLISH_WINDOW_FLOOR_MS)
+    publish_window_ms: int = Field(
+        default=1000, ge=PUBLISH_WINDOW_FLOOR_MS, le=PUBLISH_WINDOW_CEILING_MS
+    )
     # 单条推送消息里最多带几个节点，超出分片并标注
-    publish_max_nodes: int = Field(default=500, ge=1)
+    publish_max_nodes: int = Field(
+        default=500, ge=1, le=PUBLISH_MAX_NODES_CEILING
+    )
 
     @field_validator("advertised_host")
     @classmethod

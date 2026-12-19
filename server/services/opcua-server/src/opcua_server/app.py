@@ -86,10 +86,9 @@ def _startup_hooks(container: Container) -> tuple[LifespanHook, ...]:
             name="value_publisher",
             startup=container.values.start,
             startup_order=40,
-            # ⚠ 停在实例之前：实例一停就不再有值变化，此时把攒着的最后一批
-            # 冲刷出去；反过来会把这批值丢掉
+            # ⚠ 停在实例之后、realtime 之前：先停实例阻断新写值，再冲刷最后一批
             shutdown=container.values.stop,
-            shutdown_order=5,
+            shutdown_order=10,
         ),
     )
 
@@ -103,7 +102,7 @@ def _shutdown_hooks(container: Container) -> tuple[LifespanHook, ...]:
         LifespanHook(
             name="opcua_instances",
             shutdown=container.supervisor.stop_all,
-            shutdown_order=10,
+            shutdown_order=5,
         ),
         # ⚠ 停在实例之后、缓存之前：值发布器冲刷最后一批时还要用它
         LifespanHook(
