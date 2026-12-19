@@ -247,8 +247,11 @@ function save(): void {
     layoutError.value = fitError
     return
   }
+  const basePage: ReportPage = { ...props.page }
+  delete basePage.width_cm
+  delete basePage.height_cm
   emit('save', {
-    ...props.page,
+    ...basePage,
     size: paper,
     ...(paper === 'custom' ? { width_cm: customW, height_cm: customH } : {}),
     orientation: orientation.value,
@@ -385,7 +388,7 @@ function save(): void {
       <template v-if="watermark.trim()">
         <DtInput
           v-model="watermarkFontSize"
-          label="水印字号（磅，8–144）"
+          label="水印字号（磅，8–100）"
           size="sm"
           :error="wmFontError"
         />
