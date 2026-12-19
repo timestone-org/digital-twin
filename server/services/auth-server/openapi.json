@@ -2401,7 +2401,7 @@
     },
     "/api/v1/auth/registrations": {
       "post": {
-        "description": "自助注册。未开放时返回 403。\n\nArgs: payload, container。",
+        "description": "自助注册。未开放时返回 403。\n\nArgs: payload, container, source_ip。",
         "operationId": "register_api_v1_auth_registrations_post",
         "requestBody": {
           "content": {

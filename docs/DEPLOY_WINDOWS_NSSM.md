@@ -517,7 +517,7 @@ Start-Service dt-minio
 `MINIO_ROOT_USER/PASSWORD`、platform 的两项对象存储凭据，以及 knowledge 的
 `KNOWLEDGE_OBJECTSTORE_ACCESS_KEY` / `KNOWLEDGE_OBJECTSTORE_SECRET_KEY`。
 
-再建桶并把三个前缀设成匿名可读（这一步等价于 compose 里的 `minio-init` 作业）：
+再建桶并把四个前缀设成匿名可读（这一步等价于 compose 里的 `minio-init` 作业）：
 
 ```powershell
 cd C:\DigitalTwin\tools\minio
@@ -526,6 +526,7 @@ cd C:\DigitalTwin\tools\minio
 .\mc.exe anonymous set download dt/digitaltwin/models
 .\mc.exe anonymous set download dt/digitaltwin/images
 .\mc.exe anonymous set download dt/digitaltwin/icons
+.\mc.exe anonymous set download dt/digitaltwin/effect-plugins
 ```
 
 ⚠ **`staging/` 不许设**：未验证的字节不许有一个本站链接。
@@ -538,8 +539,8 @@ Windows PowerShell 5.1 可通过 `cmd.exe /c` 使用原生重定向，以保留 
 ⚠ **`knowledge/` 也不许设**，理由不同：知识库的原件与插图落在**同一个桶**的
 `knowledge/` 前缀下，里面可能有涉密图纸。它们一律经知识库的受管端点
 取字节（前端拿到的是 object URL，不是桶地址），匿名放开等于把整个知识库摊在
-`/oss/` 上。匿名可读的**只有** `models` / `images` / `icons` 这三个给现场大屏机
-取素材的前缀。
+`/oss/` 上。匿名可读的**只有** `models` / `images` / `icons` / `effect-plugins` 这四个给现场大屏机
+取素材与特效插件的前缀。
 
 ⚠ 知识库与素材**共用一对凭据、一个桶**（`KNOWLEDGE_OBJECTSTORE_*` 与
 `PLATFORM_OBJECTSTORE_*` 填同样的值，§5.2）。不必也不要给它单开一个桶：

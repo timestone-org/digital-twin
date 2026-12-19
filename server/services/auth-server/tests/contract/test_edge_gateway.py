@@ -180,16 +180,19 @@ def test_without_ai_policy_only_blocks_ai_routes(
 def test_docker_auth_audit_source_is_set_by_the_edge() -> None:
     server, blocks = load("nginx.conf.template")
     auth = find(blocks, "/api/v1/auth/")
+    registrations = find(blocks, "= /api/v1/auth/registrations")
     assert _includes(auth.body, "auth-inject.conf")
-    assert "proxy_set_header X-Edge-Source-IP $remote_addr;" in auth.body
-    assert 'proxy_set_header X-Edge-Audit-Key "${AUTH_EDGE_SERVICE_KEY}";' in (
-        auth.body
-    )
+    for block in (auth, registrations):
+        assert "proxy_set_header X-Edge-Source-IP $remote_addr;" in block.body
+        assert (
+            'proxy_set_header X-Edge-Audit-Key "${AUTH_EDGE_SERVICE_KEY}";'
+            in block.body
+        )
     assert not _sets_header(server, "X-Edge-Audit-Key")
     assert all(
         not _sets_header(block.body, "X-Edge-Audit-Key")
         for block in blocks
-        if block is not auth
+        if block not in (auth, registrations)
     )
 
 
@@ -517,3 +520,40 @@ def test_knowledge_search_ask_sync_have_dedicated_read_timeout(
     assert pattern.fullmatch("/api/v1/knowledge/sources/src-1:sync")
     assert not pattern.fullmatch("/api/v1/knowledge/sources/a/b:sync")
     assert not pattern.fullmatch("/api/v1/knowledge/knowledge-bases/kb-1")
+
+
+@pytest.mark.parametrize("filename", CONFIGS)
+def test_hierarchy_and_ai_probes_are_exempt_in_edge_configs(
+    filename: str,
+) -> None:
+    """层级图探针与 OpenAPI、AI 服务探针在双份边缘配置中均免认证直通。
+
+    Args: filename。
+    """
+    _, blocks = load(filename)
+    for suffix in ("health", "ready", "docs", "redoc", "openapi.json"):
+        block = find(blocks, f"= /api/v1/hierarchy/{suffix}")
+        assert not _includes(block.body, "auth-inject.conf")
+        assert re.search(
+            r"\bproxy_pass\s+http://\$(?:dt_)?hierarchy_upstream\$request_uri;",
+            block.body,
+        )
+    for suffix in ("health", "ready"):
+        block = find(blocks, f"= /api/v1/ai/{suffix}")
+        assert not _includes(block.body, "auth-inject.conf")
+        assert re.search(
+            r"\bproxy_pass\s+http://\$(?:dt_)?assistant_upstream\$request_uri;",
+            block.body,
+        )
+
+
+def test_windows_nssm_deploy_template_matches_minio_and_edge_port() -> None:
+    """Windows NSSM 文档与模板与特效插件公开前缀及边缘 82 端口一致。"""
+    doc = (ROOT / "docs/DEPLOY_WINDOWS_NSSM.md").read_text(encoding="utf-8")
+    assert (
+        ".\\mc.exe anonymous set download dt/digitaltwin/effect-plugins" in doc
+    )
+    env_example = (
+        ROOT / "server/services/platform-server/.env.example"
+    ).read_text(encoding="utf-8")
+    assert "PLATFORM_MCP_EDGE_URL=http://127.0.0.1:82" in env_example

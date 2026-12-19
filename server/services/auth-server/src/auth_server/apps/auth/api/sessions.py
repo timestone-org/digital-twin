@@ -9,7 +9,11 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Header, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from auth_server.apps.auth.deps import get_container, get_session
+from auth_server.apps.auth.deps import (
+    get_container,
+    get_session,
+    get_source_ip,
+)
 from auth_server.apps.auth.errors import TokenInvalid
 from auth_server.apps.auth.schemas import (
     EmbedSessionOut,
@@ -121,12 +125,13 @@ async def revoke_session(
 async def register(
     payload: RegistrationIn,
     container: ContainerDep,
+    source_ip: Annotated[str | None, Depends(get_source_ip)],
 ) -> ApiResponse[UserDetailOut]:
     """自助注册。未开放时返回 403。
 
-    Args: payload, container。
+    Args: payload, container, source_ip。
     """
     created = await container.auth.register(
-        container.database.session, payload=payload
+        container.database.session, payload=payload, source_ip=source_ip
     )
     return ok(created, message="注册成功")

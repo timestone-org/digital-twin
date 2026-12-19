@@ -152,6 +152,18 @@ async def get_detached_operation(
     return Operation(operator=identity, source_ip=_client_ip(request, edge_key))
 
 
+def get_source_ip(
+    request: Request,
+    container: Annotated[Container, Depends(get_container)],
+) -> str | None:
+    """解析可信边缘来源 IP（ADR-0065），直连退回连接地址。
+
+    Args: request, container。
+    """
+    edge_key = container.settings.edge_service_key.get_secret_value()
+    return _client_ip(request, edge_key)
+
+
 def require(
     *codes: str, mode: str = "all"
 ) -> Callable[[Identity], Awaitable[Identity]]:
