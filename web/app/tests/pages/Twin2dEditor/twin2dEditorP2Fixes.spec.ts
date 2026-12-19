@@ -117,6 +117,32 @@ describe('BUG-285: 预置样式 ID 冲突在导入与粘贴中均受保护', () 
     expect(twin2dPasteNotice(pasted, clip, target)).toContain(
       'circuit-resistor',
     )
+
+    if (builtinEdge === undefined) throw new Error('缺少内置连线样式夹具')
+    const edgeSource = normalizeTwin2dConfig({
+      edgeStyles: [{ ...builtinEdge, name: '源图魔改蒸汽' }],
+      nodes: [
+        { id: 'n1', styleId: 'circuit-resistor', x: 0, y: 0 },
+        { id: 'n2', styleId: 'circuit-resistor', x: 100, y: 0 },
+      ],
+      edges: [
+        {
+          id: 'e1',
+          styleId: 'steam',
+          from: { nodeId: 'n1' },
+          to: { nodeId: 'n2' },
+        },
+      ],
+    })
+    const edgeClip = twin2dEntityClip(edgeSource, 'edges', ['e1'])
+    if (edgeClip === null) throw new Error('未能生成连线剪贴板载荷')
+    const pastedEdge = pasteTwin2dEntities({
+      config: target,
+      clip: edgeClip,
+      offset: { x: 10, y: 10 },
+    })
+    expect(pastedEdge.edgeStyles.adopted).toEqual(['steam'])
+    expect(twin2dPasteNotice(pastedEdge, edgeClip, target)).toContain('steam')
   })
 })
 
@@ -200,9 +226,14 @@ describe('BUG-292: EdgeStyleInspector 虚线框获焦期间保留末尾空格', 
     await flushPromises()
     expect(dashInput.props('modelValue')).toBe('6 ')
 
-    dashInput.vm.$emit('update:modelValue', '6 8')
+    dashInput.vm.$emit('update:modelValue', '6 8 ')
     await flushPromises()
     expect(getStyle().flow.dash).toEqual([6, 8])
+    expect(dashInput.props('modelValue')).toBe('6 8 ')
+
+    await nativeInput.trigger('focusout')
+    await flushPromises()
+    expect(dashInput.props('modelValue')).toBe('6 8')
     wrapper.unmount()
   })
 })
@@ -345,5 +376,104 @@ describe('BUG-303 & BUG-313: twin2d.patch_config 宽松契约与 snapshot 全选
         patch: { slots: [{ key: 'temp', label: '温度' }] },
       }),
     ).resolves.toMatchObject({ ok: true, changed: true })
+
+    await expect(
+      run({
+        section: 'nodes',
+        id: 'node-0000',
+        patch: {
+          tags: { subtype: null },
+          patch: { body: { opacity: 0.8 } },
+        },
+      }),
+    ).resolves.toMatchObject({ ok: true, changed: true })
+
+    await expect(
+      run({
+        section: 'marks',
+        id: 'm1',
+        patch: { font: { color: null } },
+      }),
+    ).resolves.toMatchObject({ ok: true, changed: true })
+
+    await expect(
+      run({
+        section: 'nodes',
+        id: 'node-0000',
+        patch: { tags: 'bad' },
+      }),
+    ).rejects.toThrow('值类型不符')
+
+    await expect(
+      run({
+        section: 'nodes',
+        id: 'node-0000',
+        patch: { tags: { constructor: 'bad' } },
+      }),
+    ).rejects.toThrow('不是可配置字段')
+
+    await expect(
+      run({
+        section: 'nodes',
+        id: 'node-0000',
+        patch: { patch: { body: { constructor: 1 } } },
+      }),
+    ).rejects.toThrow('不是可配置字段')
+
+    await expect(
+      run({
+        section: 'nodes',
+        id: 'node-0000',
+        patch: { patch: { body: { opacity: Number.POSITIVE_INFINITY } } },
+      }),
+    ).rejects.toThrow('必须是有限数字')
+
+    await expect(
+      run({
+        section: 'nodes',
+        id: 'node-0000',
+        patch: { x: Number.POSITIVE_INFINITY },
+      }),
+    ).rejects.toThrow('必须是有限数字')
+
+    await expect(
+      run({
+        section: 'nodes',
+        id: 'node-0000',
+        patch: { x: 'bad' },
+      }),
+    ).rejects.toThrow('值类型不符')
+
+    await expect(
+      run({
+        section: 'marks',
+        id: 'm1',
+        patch: { font: 'bad' },
+      }),
+    ).rejects.toThrow('值类型不符')
+
+    await expect(
+      run({
+        section: 'marks',
+        id: 'm1',
+        patch: { font: { bogus: 1 } },
+      }),
+    ).rejects.toThrow('不是可配置字段')
+
+    await expect(
+      run({
+        section: 'marks',
+        id: 'm1',
+        patch: { font: { size: Number.NaN } },
+      }),
+    ).rejects.toThrow('必须是有限数字')
+
+    await expect(
+      run({
+        section: 'marks',
+        id: 'm1',
+        patch: { font: { size: 'large' } },
+      }),
+    ).rejects.toThrow('值类型不符')
   })
 })
