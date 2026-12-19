@@ -6,14 +6,20 @@ import {
   SAFE_THREE_API,
   buildPreviewStageModel,
   captureSnapshotDataUrl,
+  computeAutoCoordTransform,
+  disposeSceneGraph,
   frameObject,
+  inspectModelStructure,
   loadTwinModel,
   type DisposableResource,
   type EffectPluginDiagnostic,
   type EffectPluginInstanceSpec,
+  type ModelStructureSnapshot,
   type SceneCore,
+  type StageCoordTransform,
   type TwinModelAsset,
 } from '@dt/three-core'
+import { uploadEffectPluginThumbnail } from '@/api/effectPlugins'
 import { DEFAULT_MODEL_EFFECT } from '@dt/twin-config'
 
 interface HelperNode {
@@ -227,6 +233,7 @@ export async function resolveStageModelRoot(
   previewSpec: EffectPluginPreviewSpec | undefined,
   signal: AbortSignal,
 ): Promise<TwinModelAsset['root'] | null> {
+  if (signal.aborted) return null
   const url = modelUrl?.trim() ?? ''
   if (url === '') {
     return buildPreviewStageModel(
@@ -235,7 +242,96 @@ export async function resolveStageModelRoot(
     )
   }
   const loaded = await loadTwinModel(url, { signal })
-  return signal.aborted ? null : loaded.root
+  if (signal.aborted) {
+    disposeSceneGraph(loaded.root)
+    return null
+  }
+  return loaded.root
+}
+
+/** 挂载解析完成的新舞台模型并同步相机、自动坐标变换、辅助几何与结构快照。 */
+export function attachStageModelRoot(params: {
+  scene: SceneCore
+  root: TwinModelAsset['root']
+  mode: 'single' | 'model'
+  hasRealModel: boolean
+  previewSpec: EffectPluginPreviewSpec | undefined
+  coordTransform: StageCoordTransform | null
+  helpers: StageHelpersState
+  showAxes: boolean
+  showBbox: boolean
+}): {
+  coordTransform: StageCoordTransform | null
+  structure: ModelStructureSnapshot
+} {
+  params.scene.modelRoot.add(params.root)
+  applyStagePreviewCamera(
+    params.scene,
+    params.root,
+    params.mode,
+    params.hasRealModel,
+    params.previewSpec,
+  )
+  const coordTransform =
+    params.mode === 'single'
+      ? params.hasRealModel
+        ? computeAutoCoordTransform(params.root)
+        : null
+      : params.coordTransform
+  syncStageHelpers(
+    params.helpers,
+    params.scene,
+    params.root,
+    params.showAxes,
+    params.showBbox,
+  )
+  return { coordTransform, structure: inspectModelStructure(params.root) }
+}
+
+/** 截取干净画面并上传为特效插件封面，返回最新封面地址或失败原因。 */
+export async function captureAndUploadStageCover(
+  scene: SceneCore,
+  helpers: StageHelpersState,
+  pluginId: string,
+): Promise<
+  { ok: true; thumbnailUrl: string } | { ok: false; message: string }
+> {
+  const dataUrl = captureCleanStageSnapshot(scene, helpers)
+  if (dataUrl === null) return { ok: false, message: '当前画面暂无法截取封面' }
+  try {
+    const updated = await uploadEffectPluginThumbnail(pluginId, dataUrl)
+    return { ok: true, thumbnailUrl: updated.thumbnailUrl }
+  } catch (caught) {
+    return {
+      ok: false,
+      message: caught instanceof Error ? caught.message : '封面上传失败',
+    }
+  }
+}
+
+/** 判断单插件舞台是否已就绪并满足自动截封面的全部条件。 */
+export function isReadyForAutoCover(params: {
+  mode: 'single' | 'model'
+  auto: boolean
+  canCap: boolean
+  pluginId: string | null | undefined
+  alreadyCaptured: boolean
+  loading: boolean
+  hasRoot: boolean
+  status: EffectPluginDiagnostic['status'] | undefined
+  hasCore: boolean
+}): boolean {
+  return (
+    params.mode === 'single' &&
+    params.auto &&
+    params.canCap &&
+    Boolean(params.pluginId) &&
+    !params.alreadyCaptured &&
+    !params.loading &&
+    params.hasRoot &&
+    params.status === 'active' &&
+    params.hasCore
+  )
 }
 
 /** 按预览相机规格或自动包围盒框住当前舞台模型。 */

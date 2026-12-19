@@ -73,6 +73,7 @@ function addScenarioFromSim(): void {
     color: '#00e5ff',
     description: '',
     presetValues: { ...props.simVars },
+    autoMatch: false,
   }
   patchExtras({ scenarios: [...props.modelValue.scenarios, next] })
 }
