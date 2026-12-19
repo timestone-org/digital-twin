@@ -9,7 +9,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.auth import CallerContext
 from lib.db import commit_before_receipt
-from lib.idempotency import RESULT_TTL_S, IdempotencyStore
+from lib.idempotency import (
+    RESULT_TTL_S,
+    IdempotencyStore,
+    normalize_idempotency_key,
+)
 
 
 @dataclass(frozen=True)
@@ -38,12 +42,13 @@ class WriteGate:
         """
         store = self.idempotency
         session = self.receipt_session
-        if session is not None and self.idempotency_key is not None:
+        key = normalize_idempotency_key(self.idempotency_key)
+        if session is not None and key is not None:
             store = replace(store, claim_ttl_s=RESULT_TTL_S)
             action = partial(_run_before_receipt, session, action)
         return await store.run_once(
             endpoint=endpoint,
-            key=self.idempotency_key,
+            key=key,
             caller=self.caller.user_id,
             model=model,
             action=action,

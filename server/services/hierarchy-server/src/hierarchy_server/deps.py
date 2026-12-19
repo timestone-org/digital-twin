@@ -5,7 +5,7 @@ from typing import Annotated
 from fastapi import Header, Request
 
 from hierarchy_server.container import Container
-from lib.errors import ValidationFailed
+from lib.idempotency import normalize_idempotency_key
 from lib.web.authdeps import build_auth_deps
 
 
@@ -34,13 +34,8 @@ def get_idempotency_key(
         str | None, Header(alias="Idempotency-Key", max_length=128)
     ] = None,
 ) -> str | None:
-    """读取可选的 `Idempotency-Key` 头。Args: key。"""
-    if key is None:
-        return None
-    cleaned = key.strip()
-    if not cleaned:
-        raise ValidationFailed("Idempotency-Key 不能为空")
-    return cleaned
+    """读取可选的 `Idempotency-Key` 头；空白或非法值一律拒绝。Args: key。"""
+    return normalize_idempotency_key(key)
 
 
 _auth = build_auth_deps(

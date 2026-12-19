@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.auth import CallerContext
 from lib.db import after_commit
+from lib.errors import ValidationFailed
 from lib.idempotency import IdempotencyStore
 from lib.testing import InMemoryCache
 from lib.web.write_gate import WriteGate
@@ -67,3 +68,20 @@ async def test_idempotency_also_works_without_a_request_transaction() -> None:
             endpoint="new", model=Receipt, action=action
         ) == Receipt(sequence=1)
     assert events == ["once"]
+
+
+async def test_write_gate_rejects_blank_idempotency_key() -> None:
+    gate = WriteGate(
+        IdempotencyStore(cache=InMemoryCache(), namespace="unit"),
+        "   ",
+        CallerContext(uuid.UUID(int=1), "user", "role"),
+    )
+    calls: list[int] = []
+
+    async def action() -> Receipt:
+        calls.append(1)
+        return Receipt(sequence=1)
+
+    with pytest.raises(ValidationFailed):
+        await gate.run_once(endpoint="new", model=Receipt, action=action)
+    assert calls == []

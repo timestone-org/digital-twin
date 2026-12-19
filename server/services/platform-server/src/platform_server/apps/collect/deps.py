@@ -87,9 +87,10 @@ def require_idempotency_key(
     重试就只能靠同一个幂等键，没有它这条路径根本不安全。
     Args: idempotency_key。
     """
-    if not idempotency_key:
+    cleaned = idempotency_key.strip() if idempotency_key is not None else ""
+    if not cleaned:
         raise IdempotencyKeyRequired("下发写值必须带 Idempotency-Key 请求头")
-    return idempotency_key
+    return cleaned
 
 
 @dataclass(frozen=True)
