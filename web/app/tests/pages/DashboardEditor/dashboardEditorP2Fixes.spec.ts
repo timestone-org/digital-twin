@@ -239,7 +239,7 @@ describe('BUG-291: LayerTree 拖拽清理与 MIME 守卫', () => {
       configurable: true,
     })
 
-    // 1) 正常图层拖拽经过 rowA 显示插入线，移入其子元素不闪烁，离开行后清除
+    // 正常图层拖拽经过 rowA 显示插入线，移入其子元素不闪烁，离开行后清除
     fireDrag(rowB, 'dragstart')
     const validOver = fireDrag(rowA, 'dragover', { clientY: 2 })
     await flushPromises()
@@ -255,7 +255,7 @@ describe('BUG-291: LayerTree 拖拽清理与 MIME 守卫', () => {
     await flushPromises()
     expect(rows[0]?.classes()).not.toContain('dt-layer__row--before')
 
-    // 2) 再次 dragover 后触发 dragend：清掉插入线与拖拽态，后续 drop 不再触发 move
+    // 再次 dragover 后触发 dragend：清掉插入线与拖拽态，后续 drop 不再触发 move
     fireDrag(rowA, 'dragover', { clientY: 2 })
     await flushPromises()
     expect(rows[0]?.classes()).toContain('dt-layer__row--before')
@@ -266,7 +266,7 @@ describe('BUG-291: LayerTree 拖拽清理与 MIME 守卫', () => {
     fireDrag(rowA, 'drop', { clientY: 2 })
     expect(wrapper.emitted('move')).toBeUndefined()
 
-    // 3) 即使处于活动 dragId 下，外部无关 MIME 拖拽也不得高亮或落库换父
+    // 即使处于活动 dragId 下，外部无关 MIME 拖拽也不得高亮或落库换父
     fireDrag(rowB, 'dragstart')
     const externalTransfer = { types: ['text/plain'] }
     const extRowOver = fireDrag(rowA, 'dragover', {
