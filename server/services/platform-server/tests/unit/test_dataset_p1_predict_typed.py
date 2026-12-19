@@ -23,7 +23,7 @@ from platform_server.apps.dataset.formula import (
 from platform_server.apps.dataset.formula.deps import ColumnFormula
 from platform_server.apps.dataset.services.record_compute import (
     ComputeScope,
-    _answer,  # pyright: ignore[reportPrivateUsage]  # 单测直接验批量相位回退
+    _answer_async,  # pyright: ignore[reportPrivateUsage]  # 单测直接验批量相位回退
     evaluate_row,
 )
 from platform_server.apps.modeling.operators import (
@@ -205,7 +205,9 @@ async def test_predict_formula_preserves_typed_args_and_translates_errors() -> (
     assert "bad" in errors
 
 
-def test_batched_recompute_answer_isolates_single_row_formula_error() -> None:
+async def test_batched_recompute_answer_isolates_single_row_formula_error() -> (
+    None
+):
     """BUG-132: 批量相位单行 FormulaError 不得打断整批，其余行照常进备忘。"""
 
     class _FlakyBatchModel:
@@ -238,7 +240,7 @@ def test_batched_recompute_answer_isolates_single_row_formula_error() -> None:
             ("m", (3.0,), ts),
         ]
     )
-    _answer(memo, {"m": model})
+    await _answer_async(memo, {"m": model})
     assert memo.values[("m", (1.0,), ts)] == pytest.approx(2.0)
     assert memo.values[("m", (3.0,), ts)] == pytest.approx(6.0)
     assert ("m", (-5.0,), ts) not in memo.values
