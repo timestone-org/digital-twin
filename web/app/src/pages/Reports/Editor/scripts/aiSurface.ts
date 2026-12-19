@@ -12,6 +12,7 @@ import type {
 import type { AiSurface, SurfaceSnapshot } from '@/features/ai/surfaces'
 import { bindingReportQuery } from '@/features/ai/bindingReportQuery'
 import { readReportContent, replaceReportText, reportText } from './aiContent'
+import { hasOwnPeriodSource } from './nodeForm'
 
 export const REPORT_TOOLS = [
   'report.read_content',
@@ -27,6 +28,11 @@ export const REPORT_TOOLS = [
 
 const MAX_OUTLINE_NODES = 120
 const MAX_NODE_TEXT = 240
+const MAX_SNAPSHOT_METRICS = 40
+const MAX_METRIC_EXPR = 160
+const MAX_ATTR_ARRAY_ITEMS = 10
+const MAX_ATTR_ITEM_TEXT = 80
+const MAX_SNAPSHOT_CHARS = 16_000
 const OUTLINE_ATTRS = [
   'level',
   'expr',
@@ -73,26 +79,107 @@ export function createReportSurface(deps: ReportSurfaceDeps): AiSurface {
   }
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function compactMetric(metric: ReportMetric): SurfaceSnapshot {
+  return {
+    name: metric.name.slice(0, MAX_ATTR_ITEM_TEXT),
+    ...(metric.mode === undefined ? {} : { mode: metric.mode }),
+    ...(metric.table
+      ? { table: metric.table.slice(0, MAX_ATTR_ITEM_TEXT) }
+      : {}),
+    ...(metric.key ? { key: metric.key.slice(0, MAX_ATTR_ITEM_TEXT) } : {}),
+    ...(metric.agg === undefined ? {} : { agg: metric.agg }),
+    ...(metric.offset === undefined ? {} : { offset: metric.offset }),
+    ...(metric.window ? { window: metric.window.slice(0, 32) } : {}),
+    ...(metric.anchor === undefined ? {} : { anchor: metric.anchor }),
+    ...(metric.unit ? { unit: metric.unit.slice(0, 32) } : {}),
+    ...(metric.expr ? { expr: metric.expr.slice(0, MAX_METRIC_EXPR) } : {}),
+  }
+}
+
+function compactPage(page: ReportPage | undefined): SurfaceSnapshot {
+  if (!page) return {}
+  return {
+    ...page,
+    ...(typeof page.header === 'string'
+      ? { header: page.header.slice(0, MAX_NODE_TEXT) }
+      : {}),
+    ...(typeof page.footer === 'string'
+      ? { footer: page.footer.slice(0, MAX_NODE_TEXT) }
+      : {}),
+    ...(page.watermark
+      ? {
+          watermark: {
+            ...page.watermark,
+            ...(typeof page.watermark.text === 'string'
+              ? { text: page.watermark.text.slice(0, 128) }
+              : {}),
+          },
+        }
+      : {}),
+  }
+}
+
+interface OutlineBundle {
+  summary: SurfaceSnapshot
+  items: SurfaceSnapshot[]
+}
+
+function fitSnapshotBudget(
+  payload: SurfaceSnapshot,
+  metrics: SurfaceSnapshot[],
+  outline: OutlineBundle,
+): void {
+  if (JSON.stringify(payload).length <= MAX_SNAPSHOT_CHARS) return
+  while (
+    outline.items.length > 0 &&
+    JSON.stringify(payload).length > MAX_SNAPSHOT_CHARS
+  ) {
+    outline.items.pop()
+    outline.summary['is_truncated'] = true
+  }
+  while (
+    metrics.length > 0 &&
+    JSON.stringify(payload).length > MAX_SNAPSHOT_CHARS
+  ) {
+    metrics.pop()
+    payload['metrics_truncated'] = true
+  }
+}
+
 function snapshotOf(
   deps: ReportSurfaceDeps,
   args?: Readonly<Record<string, unknown>>,
 ): SurfaceSnapshot {
   const draft = deps.draft()
-  return {
+  const allMetrics = draft.metrics ?? []
+  const metrics = allMetrics
+    .slice(0, MAX_SNAPSHOT_METRICS)
+    .map((item) => compactMetric(item))
+  const outline = outlineOf(draft.doc_json, args)
+  const payload: SurfaceSnapshot = {
     template_id: deps.templateId(),
-    name: draft.name,
+    name: draft.name.slice(0, MAX_NODE_TEXT),
     granularity: draft.granularity ?? 'month',
-    metric_count: draft.metrics?.length ?? 0,
-    metrics: draft.metrics ?? [],
-    page: draft.page_json ?? {},
-    document: outlineOf(draft.doc_json, args),
+    metric_count: allMetrics.length,
+    metrics,
+    ...(allMetrics.length > MAX_SNAPSHOT_METRICS
+      ? { metrics_truncated: true }
+      : {}),
+    page: compactPage(draft.page_json),
+    document: outline.summary,
   }
+  if (args === undefined) fitSnapshotBudget(payload, metrics, outline)
+  return payload
 }
 
 function outlineOf(
   document: ReportDocument | undefined,
   args?: Readonly<Record<string, unknown>>,
-): SurfaceSnapshot {
+): OutlineBundle {
   const query = bindingReportQuery(args ?? {})
   const state: OutlineState = {
     items: [],
@@ -102,7 +189,7 @@ function outlineOf(
     limit: args === undefined ? MAX_OUTLINE_NODES : query.limit,
   }
   if (document !== undefined) visitDocument(document, [], state)
-  return {
+  const summary: SurfaceSnapshot = {
     items: state.items,
     is_truncated: state.isTruncated,
     ...(args === undefined
@@ -117,6 +204,7 @@ function outlineOf(
             : null,
         }),
   }
+  return { summary, items: state.items }
 }
 
 function visitDocument(
@@ -143,6 +231,20 @@ function visitDocument(
   })
 }
 
+function compactAttrItem(item: unknown): unknown {
+  if (typeof item === 'string') return item.slice(0, MAX_ATTR_ITEM_TEXT)
+  if (typeof item === 'number' || typeof item === 'boolean') return item
+  if (!isRecord(item)) return null
+  const summary: Record<string, unknown> = {}
+  for (const field of ['table', 'key', 'name', 'offset'] as const) {
+    const value = item[field]
+    if (typeof value === 'string')
+      summary[field] = value.slice(0, MAX_ATTR_ITEM_TEXT)
+    else if (typeof value === 'number') summary[field] = value
+  }
+  return summary
+}
+
 function compactAttrs(
   attrs: Record<string, unknown> | undefined,
 ): Record<string, unknown> {
@@ -153,7 +255,8 @@ function compactAttrs(
     if (typeof value === 'string') compact[name] = value.slice(0, MAX_NODE_TEXT)
     else if (typeof value === 'number' || typeof value === 'boolean')
       compact[name] = value
-    else if (Array.isArray(value)) compact[name] = value.slice(0, 10)
+    else if (Array.isArray(value))
+      compact[name] = value.slice(0, MAX_ATTR_ARRAY_ITEMS).map(compactAttrItem)
   }
   return compact
 }
@@ -264,10 +367,16 @@ function metricOf(call: AssistantToolCall): ReportMetric {
   }
   metric.table = requiredText(call, 'table')
   metric.key = requiredText(call, 'key')
+  const ownPeriod = hasOwnPeriodSource(metric.table)
+  if (ownPeriod) {
+    metric.offset = 0
+    metric.anchor = 'period'
+    metric.window = null
+  }
   const agg = optionalAgg(call.arguments['agg'])
   if (mode === 'window_agg' && agg === undefined)
     throw new Error('window_agg 指标少了参数 agg')
-  if (mode === 'at_bucket' && !metric.window)
+  if (mode === 'at_bucket' && !ownPeriod && !metric.window)
     throw new Error('at_bucket 指标少了参数 window')
   if (agg !== undefined) metric.agg = agg
   return metric

@@ -29,6 +29,7 @@ import {
   isChartKind,
   isInlineKind,
   nodeFromForm,
+  usesOwnPeriodSource,
   type NodeForm,
   type NodeKind,
 } from '../scripts/nodeForm'
@@ -100,7 +101,7 @@ const problem = computed(() => {
 })
 const isInline = computed(() => isInlineKind(form.value.kind))
 const isChart = computed(() => isChartKind(form.value.kind))
-const ownPeriod = computed(() => hasOwnPeriodSource(form.value.source))
+const ownPeriod = computed(() => usesOwnPeriodSource(form.value))
 const kindOptions = computed(() => {
   const type = props.node?.type
   if (!type) return NODE_KINDS
