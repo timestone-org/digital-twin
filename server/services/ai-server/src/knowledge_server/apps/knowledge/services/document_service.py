@@ -478,16 +478,20 @@ async def read_figure(
     row = await crud.figure.get_figure(session, document_id, figure_id)
     if row is None:
         raise DocumentNotFound("没有这张图")
+    object_key = row.object_key
+    media_type = row.media_type or "application/octet-stream"
+    etag = row.content_hash
+    await released(session)
     try:
-        content = await store.get_bytes(row.object_key)
+        content = await store.get_bytes(object_key)
     except ObjectNotFound as error:
         # ⚠ 与「没这一行」分开报：行还在而字节没了意味着桶被清过，
         # 而那是运维要知道的事，不是「用户点了个不存在的图」
         raise FigureBytesGone("这张图的字节已不在对象存储里") from error
     return FigureBytes(
         content=content,
-        media_type=row.media_type or "application/octet-stream",
-        etag=row.content_hash,
+        media_type=media_type,
+        etag=etag,
     )
 
 
