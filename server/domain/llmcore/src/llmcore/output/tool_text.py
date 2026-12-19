@@ -148,7 +148,7 @@ def _write_scalar(
     if isinstance(value, str) and "\n" in value:
         _write_multiline(label, value, budget, is_identity)
         return
-    text, has_truncation = _format_inline(value, budget.limit, 0)
+    text, has_truncation = _format_inline(value, budget.remaining(), 0)
     if not _is_inline_safe(text) and value:
         _write_multiline(label, text, budget, is_identity)
         return
@@ -194,24 +194,153 @@ def _render_sequence(
         budget.append("[]")
         return
     columns = _resolve_columns(values)
-    if columns:
-        header = (
-            "| "
-            + " | ".join(f"`{key}`" if "_" in key else key for key in columns)
-            + " |"
-        )
-        divider = "| " + " | ".join("---" for _ in columns) + " |"
-        if not budget.append(header + "\n" + divider):
-            budget.omitted_items += len(values)
-            return
+    if columns and not _append_table_header(columns, budget):
+        budget.omitted_items += len(values)
+        return
     for index, value in enumerate(values):
-        text, has_truncation = _format_row(value, columns, budget.limit, depth)
-        if _is_mapping(value) and not columns:
-            text = f"记录 {index + 1}:\n{text}"
-        if not budget.append(text):
+        if columns:
+            if not _append_table_row(
+                value, columns, budget, depth, is_first=index == 0
+            ):
+                budget.omitted_items += len(values) - index
+                return
+            continue
+        if _is_mapping(value):
+            if not _append_mapping_item(value, index, budget, depth):
+                budget.omitted_items += len(values) - index
+                return
+            continue
+        if not _append_scalar_item(value, budget, depth):
             budget.omitted_items += len(values) - index
             return
-        budget.has_truncation |= has_truncation
+
+
+def _append_table_header(columns: tuple[str, ...], budget: _TextBudget) -> bool:
+    header = (
+        "| "
+        + " | ".join(f"`{key}`" if "_" in key else key for key in columns)
+        + " |"
+    )
+    divider = "| " + " | ".join("---" for _ in columns) + " |"
+    return budget.append(header + "\n" + divider)
+
+
+def _append_mapping_item(
+    value: object, index: int, budget: _TextBudget, depth: int
+) -> bool:
+    prefix = f"记录 {index + 1}:\n"
+    available = budget.remaining() - len(prefix)
+    if available <= 0:
+        budget.has_truncation = True
+        return False
+    nested = _TextBudget(available)
+    _render_value(value, nested, depth + 1)
+    if not nested.lines or not budget.append(prefix + nested.render()):
+        budget.has_truncation = True
+        return False
+    budget.has_truncation |= nested.has_truncation
+    budget.omitted_items += nested.omitted_items
+    budget.omitted_fields += nested.omitted_fields
+    return True
+
+
+def _append_scalar_item(value: object, budget: _TextBudget, depth: int) -> bool:
+    remaining = budget.remaining()
+    if remaining <= 0:
+        budget.has_truncation = True
+        return False
+    inline_limit = remaining - 2
+    text, has_truncation = _format_inline(
+        value, max(0, inline_limit), depth + 1
+    )
+    if not _is_inline_safe(text):
+        nested = _TextBudget(remaining)
+        _write_scalar("", value, nested)
+        if not nested.lines or not budget.append(nested.render()):
+            budget.has_truncation = True
+            return False
+        budget.has_truncation |= nested.has_truncation
+        return True
+    if len(text) > inline_limit:
+        if inline_limit < len(_SHORT_NOTICE):
+            budget.has_truncation = True
+            return False
+        text = _truncate_text(text, inline_limit)
+        has_truncation = True
+    if not budget.append(f"- {text}"):
+        return False
+    budget.has_truncation |= has_truncation
+    return True
+
+
+def _append_table_row(
+    value: object,
+    columns: tuple[str, ...],
+    budget: _TextBudget,
+    depth: int,
+    *,
+    is_first: bool,
+) -> bool:
+    remaining = budget.remaining()
+    values = cast(Mapping[object, object], value)
+    cells = [
+        _table_cell_text(values[column], remaining, depth + 1)
+        for column in columns
+    ]
+    row_text = "| " + " | ".join(text for text, _ in cells) + " |"
+    has_truncation = any(clipped for _, clipped in cells)
+    if len(row_text) > remaining and is_first:
+        clipped_row = _fit_table_row(values, columns, cells, remaining)
+        if clipped_row is None:
+            budget.has_truncation = True
+            return False
+        row_text, has_truncation = clipped_row, True
+    if not budget.append(row_text):
+        return False
+    budget.has_truncation |= has_truncation
+    return True
+
+
+def _table_cell_text(value: object, limit: int, depth: int) -> tuple[str, bool]:
+    text, clipped = _format_inline(value, limit, depth)
+    if isinstance(value, str):
+        return f"`{text}`", clipped
+    return text, clipped
+
+
+def _fit_table_row(
+    values: Mapping[object, object],
+    columns: tuple[str, ...],
+    cells: list[tuple[str, bool]],
+    limit: int,
+) -> str | None:
+    """裁短超长首行的非标识字符串单元格，标识列原样保留。"""
+    texts = [text for text, _ in cells]
+    excess = len("| " + " | ".join(texts) + " |") - limit
+    min_cell = len(_SHORT_NOTICE) + 4
+    clippable = [
+        index
+        for index, column in enumerate(columns)
+        if isinstance(values[column], str)
+        and not _is_identity_field(column)
+        and len(texts[index]) > min_cell
+    ]
+    while excess > 0 and clippable:
+        widest = max(
+            clippable, key=lambda column_index: len(texts[column_index])
+        )
+        reducible = len(texts[widest]) - min_cell
+        if reducible <= 0:
+            break
+        cut = min(excess, reducible)
+        inner = _format_scalar(values[columns[widest]])
+        target_inner = len(texts[widest]) - 2 - cut
+        texts[widest] = f"`{_truncate_text(inner, target_inner)}`"
+        excess -= cut
+        clippable.remove(widest)
+    if excess > 0:
+        return None
+    return "| " + " | ".join(texts) + " |"
 
 
 def _resolve_columns(values: Sequence[object]) -> tuple[str, ...]:
@@ -234,34 +363,6 @@ def _resolve_columns(values: Sequence[object]) -> tuple[str, ...]:
         ):
             return ()
     return columns
-
-
-def _format_row(
-    value: object, columns: tuple[str, ...], limit: int, depth: int
-) -> tuple[str, bool]:
-    if not columns:
-        if _is_mapping(value):
-            nested_budget = _TextBudget(limit)
-            _render_value(value, nested_budget, depth + 1)
-            return nested_budget.render(), nested_budget.has_truncation
-        text, has_truncation = _format_inline(value, limit, depth + 1)
-        if not _is_inline_safe(text):
-            nested_budget = _TextBudget(limit)
-            _write_scalar("", value, nested_budget)
-            return nested_budget.render(), nested_budget.has_truncation
-        return f"- {text}", has_truncation
-    values = cast(Mapping[object, object], value)
-    cells = [
-        _format_inline(values[column], limit, depth + 1) for column in columns
-    ]
-    cells = [
-        (f"`{text}`" if isinstance(values[column], str) else text, is_clipped)
-        for column, (text, is_clipped) in zip(columns, cells, strict=True)
-    ]
-    return (
-        "| " + " | ".join(text for text, _ in cells) + " |",
-        any(has_truncation for _, has_truncation in cells),
-    )
 
 
 def _format_inline(value: object, limit: int, depth: int) -> tuple[str, bool]:
@@ -291,7 +392,8 @@ def _join_inline(
     has_truncation = False
     used = 2
     for index, (prefix, value) in enumerate(parts):
-        text, is_clipped = _format_inline(value, limit, depth + 1)
+        nested_limit = max(0, limit - used - bool(texts) * 2)
+        text, is_clipped = _format_inline(value, nested_limit, depth + 1)
         text = prefix + text
         if used + len(text) + bool(texts) * 2 > limit:
             texts.append(f"…（省略 {count - index} 项）")

@@ -359,3 +359,70 @@ def test_protects_mapping_identifier_with_inline_code() -> None:
     assert format_tool_output({"node_key": "source:PLC_channel_12"}) == (
         'node_key: `"source:PLC_channel_12"`'
     )
+
+
+def test_retains_large_single_mapping_record_within_remaining_budget() -> None:
+    value = {
+        "total": 1,
+        "has_more": False,
+        "items": [
+            {"id": "doc-1", "title": "运维手册", "content": "正文内容" * 1000}
+        ],
+    }
+    output = format_tool_output(value, max_chars=2000)
+    assert len(output) <= 2000
+    assert len(output) > 1500
+    assert 'id: "doc-1"' in output
+    assert 'title: "运维手册"' in output
+    assert "记录 1:" in output
+    assert "正文内容" in output
+    assert "省略 1 项" not in output
+
+
+def test_retains_first_multiline_mapping_and_omits_overflow_tail() -> None:
+    value = {
+        "total": 2,
+        "items": [
+            {"id": "rec-1", "body": "第一段\n" + "内容" * 600},
+            {"id": "rec-2", "body": "第二段\n" + "内容" * 600},
+        ],
+    }
+    output = format_tool_output(value, max_chars=600)
+    assert len(output) <= 600
+    assert 'id: "rec-1"' in output
+    assert "第一段" in output
+    assert "省略 1 项" in output
+
+
+def test_truncates_oversized_scalar_list_item_within_remaining_budget() -> None:
+    output = format_tool_output({"items": ["长文本" * 500, "second"]}, 300)
+    assert len(output) <= 300
+    assert "长文本" in output
+    assert "省略 1 项" in output
+
+
+def test_clips_non_identity_table_cell_for_oversized_first_row() -> None:
+    value = {
+        "items": [
+            {"id": "row-1", "summary": "描述" * 800},
+            {"id": "row-2", "summary": "次行" * 800},
+        ]
+    }
+    output = format_tool_output(value, max_chars=400)
+    assert len(output) <= 400
+    assert '`"row-1"`' in output
+    assert "描述" in output
+    assert "省略 1 项" in output
+
+
+def test_omits_oversized_table_row_without_clipping_identity_column() -> None:
+    value = {
+        "items": [
+            {"id": "id-" + "x" * 500, "value": 1},
+            {"id": "id-" + "y" * 500, "value": 2},
+        ]
+    }
+    output = format_tool_output(value, max_chars=250)
+    assert len(output) <= 250
+    assert "id-xxx" not in output
+    assert "省略 2 项" in output
