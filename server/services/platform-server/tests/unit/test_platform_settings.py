@@ -73,3 +73,9 @@ def test_the_default_claim_threshold_outlasts_the_longest_hold(
     fields = build_settings().model_dump()
     hold_ms = fields[prefetch] * fields[timeout] * 1000
     assert fields[claim_idle] > hold_ms
+
+
+def test_realtime_timeout_default_outlasts_hub_downstream_sum() -> None:
+    # ⚠ realtime-hub /topics 串行 auth(2s)+DB(2s)=4s，/publish 为 DB+Redis=3s
+    assert Settings.model_fields["realtime_timeout_s"].default == 5.0
+    assert _with().realtime_timeout_s > 4.0
