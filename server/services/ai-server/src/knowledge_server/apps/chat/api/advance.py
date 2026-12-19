@@ -38,6 +38,7 @@ from knowledge_server.settings import API_PREFIX
 from lib.auth import CallerContext
 from lib.errors import AppError
 from lib.logging import current_log_context, get_logger
+from lib.web import ClosingStreamingResponse, closing_iterator
 from llmcore.output import events
 from llmcore.turn import TurnDelta, TurnEvent, TurnStep
 
@@ -72,7 +73,7 @@ async def advance_turn(
         session, session_id, [one.call_id for one in payload.tool_results]
     )
     stream = _frames(deps, session_id, payload)
-    return StreamingResponse(
+    return ClosingStreamingResponse(
         stream, media_type="text/event-stream", headers=_STREAM_HEADERS
     )
 
@@ -88,10 +89,13 @@ async def _frames(
     """
     trace_id = current_log_context().trace_id or ""
     try:
-        async for item in advance_service.advance(
-            deps, chat_session_id=session_id, payload=_to_input(payload)
-        ):
-            yield _frame_of(item)
+        async with closing_iterator(
+            advance_service.advance(
+                deps, chat_session_id=session_id, payload=_to_input(payload)
+            )
+        ) as items:
+            async for item in items:
+                yield _frame_of(item)
     except AppError as error:
         _logger.warning("kb_turn_failed", "回合失败", code=error.code)
         # ⚠ 并发重复回执落败时已存在成功回合，不覆盖健康会话的 last_error

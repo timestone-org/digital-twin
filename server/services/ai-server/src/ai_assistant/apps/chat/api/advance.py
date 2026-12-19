@@ -32,6 +32,7 @@ from ai_assistant.settings import API_PREFIX
 from lib.auth import CallerContext
 from lib.errors import AppError, InfraError, ValidationFailed
 from lib.logging import current_log_context, get_logger
+from lib.web import ClosingStreamingResponse, closing_iterator
 from llmcore.output import events
 from llmcore.output.payloads import ContextPayload
 from llmcore.turn.types import (
@@ -67,7 +68,7 @@ async def advance_turn(
     await require_session(session, chat_session_id=session_id, caller=caller)
     images = _checked_images(payload)
     stream = _frames(deps, session_id, _to_input(payload, images))
-    return StreamingResponse(
+    return ClosingStreamingResponse(
         stream, media_type="text/event-stream", headers=_STREAM_HEADERS
     )
 
@@ -105,12 +106,15 @@ async def _frames(
     # 界面上那一条与后端日志接起来的东西
     trace_id = current_log_context().trace_id or ""
     try:
-        async for item in advance_service.advance(
-            deps,
-            chat_session_id=session_id,
-            payload=turn_input,
-        ):
-            yield _frame_of(item)
+        async with closing_iterator(
+            advance_service.advance(
+                deps,
+                chat_session_id=session_id,
+                payload=turn_input,
+            )
+        ) as items:
+            async for item in items:
+                yield _frame_of(item)
     except AppError as error:
         _logger.warning("turn_failed", "回合失败", code=error.code)
         yield events.error_frame(error.code, str(error), trace_id)
