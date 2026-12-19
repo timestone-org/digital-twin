@@ -6,8 +6,11 @@ from collections.abc import Collection
 from sqlalchemy import Select, String, case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from lib.db import CrudBase
+from lib.db import LIKE_ESCAPE, CrudBase, escape_like
 from opcua_server.apps.instance.models import Node
+
+_NUMERIC_NODE_ID_PREFIX = "ns=2;i="
+_NUMERIC_IDENTIFIER_MAX = 2**32 - 1
 
 SORTABLE = {
     "browse_name": Node.browse_name,
@@ -164,23 +167,51 @@ class NodeCrud(CrudBase[Node]):
         """
         statement = select(Node).where(Node.instance_id == instance_id)
         if keyword:
-            pattern = f"%{keyword.lower()}%"
+            pattern = f"%{escape_like(keyword.lower())}%"
             node_id = (
                 case(
-                    (Node.identifier_kind == "numeric", "ns=2;i="),
+                    (
+                        Node.identifier_kind == "numeric",
+                        _NUMERIC_NODE_ID_PREFIX,
+                    ),
                     else_="ns=2;s=",
                 )
                 + Node.identifier
             )
-            statement = statement.where(
-                or_(
-                    func.lower(Node.browse_name).like(pattern),
-                    func.lower(Node.identifier).like(pattern),
-                    node_id == keyword,
-                    Node.id.cast(String) == keyword.lower(),
+            predicates = [
+                func.lower(Node.browse_name).like(pattern, escape=LIKE_ESCAPE),
+                func.lower(Node.identifier).like(pattern, escape=LIKE_ESCAPE),
+                node_id == keyword,
+                Node.id.cast(String) == keyword.lower(),
+            ]
+            canonical_numeric = _canonical_numeric_identifier(keyword)
+            if canonical_numeric is not None:
+                normalized_identifier = func.coalesce(
+                    func.nullif(func.ltrim(Node.identifier, "0"), ""), "0"
                 )
-            )
+                predicates.append(
+                    (Node.identifier_kind == "numeric")
+                    & (Node.identifier != "")
+                    & (normalized_identifier == canonical_numeric)
+                )
+            statement = statement.where(or_(*predicates))
         return statement
+
+
+def _canonical_numeric_identifier(keyword: str) -> str | None:
+    """将标准或带前导零的 `ns=2;i=<UInt32>` 归一化为无前导零十进制串。
+
+    Args: keyword。
+    """
+    if not keyword.startswith(_NUMERIC_NODE_ID_PREFIX):
+        return None
+    raw = keyword[len(_NUMERIC_NODE_ID_PREFIX) :]
+    if not raw or not raw.isascii() or not raw.isdecimal():
+        return None
+    number = int(raw)
+    if number > _NUMERIC_IDENTIFIER_MAX:
+        return None
+    return str(number)
 
 
 node_crud = NodeCrud()
