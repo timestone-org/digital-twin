@@ -108,3 +108,26 @@ def test_the_effort_option_is_read_defensively() -> None:
     # 这一格要原样进请求体：塞个数字或一个不认的档位过去是一条 400
     assert effort_of({OPTION_DEFAULT_EFFORT: 3}, EFFORTS) is None
     assert effort_of({OPTION_DEFAULT_EFFORT: "turbo"}, EFFORTS) is None
+
+
+async def test_effort_none_maps_to_lowest_codex_effort() -> None:
+    built = await _adapter(_Source()).build(
+        ModelChoice(kind="summary", effort="none")
+    )
+    reasoning = getattr(built, "reasoning", None)
+    assert reasoning == {"effort": "low", "summary": "auto"}
+
+
+async def test_unknown_effort_falls_back_to_valid_default_effort() -> None:
+    built = await _adapter(_Source()).build(ModelChoice(effort="turbo"))
+    assert getattr(built, "reasoning", None) == {
+        "effort": "medium",
+        "summary": "auto",
+    }
+
+    bad_default = replace(_adapter(_Source()), default_effort="none")
+    built_default = await bad_default.build(ModelChoice())
+    assert getattr(built_default, "reasoning", None) == {
+        "effort": "low",
+        "summary": "auto",
+    }

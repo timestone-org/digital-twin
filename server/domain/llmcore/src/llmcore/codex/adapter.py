@@ -75,7 +75,7 @@ class CodexOAuthAdapter:
             # ⚠ 刚领到的那一份直接当快照：上游把 api_key 焊成同步可调用件，
             # 第一次请求会从执行器线程回来要它
             token_provider=StoredTokenProvider(self.tokens, self.id, seed=seed),
-            effort=choice.effort or self.default_effort,
+            effort=_resolve_effort(choice.effort, self.default_effort),
             timeout_s=self.timeout_s,
             originator=self.originator,
         )
@@ -91,6 +91,18 @@ class CodexOAuthAdapter:
             models=self.models,
             efforts=self.efforts,
         )
+
+
+def _resolve_effort(requested: str | None, default: str) -> str:
+    """把推理档位收敛到订阅端支持集合；`none` 降为最低档，非法值回退默认档。
+
+    Args: requested, default。
+    """
+    if requested in CODEX_EFFORTS:
+        return requested
+    if requested == "none":
+        return CODEX_EFFORTS[0]
+    return default if default in CODEX_EFFORTS else CODEX_EFFORTS[0]
 
 
 def effort_of(
