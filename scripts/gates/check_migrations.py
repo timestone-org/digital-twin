@@ -13,7 +13,12 @@ import re
 from pathlib import Path
 
 from _migration_routines import executed_sql
-from _migration_sql import one_step_sql, sql_text
+from _migration_sql import (
+    created_sql_tables,
+    non_concurrent_index_tables,
+    one_step_sql,
+    sql_text,
+)
 
 from _report import Violation, at, main, parse, read, service_artifact_dirs
 
@@ -56,6 +61,12 @@ CONSTRAINT_ALLOWED: dict[str, str] = {
     ),
     "2026_09_03_1010-c8f2b41d7e35_add_credential_provider_ref.py": (
         "已上线；凭据表只有几行，约束列是同一次刚加的全空列"
+    ),
+}
+# 已上线迁移里在存量表上非并发建索引的那几处：文件名 → 理由。已应用的迁移不改写
+INDEX_ALLOWED: dict[str, str] = {
+    "2026_09_03_1100-d4a9c6b3f018_require_pgvector.py": (
+        "已上线；首版升级装 pg_trgm 时补建索引，当时库尚空"
     ),
 }
 # 加值要迁移、删值几乎不可能、改序静默改语义
@@ -117,17 +128,33 @@ def _scopes(tree: ast.Module) -> dict[int, str]:
     return found
 
 
+def _upgrade_has_lock_timeout(path: Path, tree: ast.Module) -> bool:
+    for function in _upgrade_scope(tree):
+        for call in _op_calls(function, "execute"):
+            text = sql_text(
+                call.args[0] if call.args else None,
+                resolve=lambda name: _literal(path, name),
+            )
+            if text is not None and LOCK_TIMEOUT.search(executed_sql(text)):
+                return True
+    return False
+
+
 def check_upgrade_sets_lock_timeout() -> list[Violation]:
     """⚠ 单个迁移语句就能把一张热表的全部访问冻住。宁可迁移失败重试。"""
-    return [
-        Violation(
-            "迁移开头必须设 lock_timeout",
-            at(path),
-            "op.execute(\"SET lock_timeout = '3s'\")",
+    found: list[Violation] = []
+    for path in _all_versions():
+        tree = parse(path)
+        if tree is None or _upgrade_has_lock_timeout(path, tree):
+            continue
+        found.append(
+            Violation(
+                "迁移开头必须设 lock_timeout",
+                at(path),
+                "op.execute(\"SET lock_timeout = '3s'\")",
+            )
         )
-        for path in _all_versions()
-        if not LOCK_TIMEOUT.search(read(path))
-    ]
+    return found
 
 
 def check_no_backfill_in_migration() -> list[Violation]:
@@ -286,12 +313,50 @@ def _is_true(value: ast.expr) -> bool:
     return isinstance(value, ast.Constant) and value.value is True
 
 
-def _created_tables(node: ast.AST) -> set[str]:
-    names: set[str] = set()
-    for call in _op_calls(node, "create_table"):
-        if call.args and isinstance(call.args[0], ast.Constant):
-            names.add(str(call.args[0].value))
-    return names
+def _index_table_arg(path: Path, call: ast.Call) -> str | None:
+    if len(call.args) >= INDEX_ARGS:
+        return _table_of(path, call.args[1])
+    for keyword in call.keywords:
+        if keyword.arg == "table_name":
+            return _table_of(path, keyword.value)
+    return None
+
+
+def _index_violations(
+    path: Path, function: ast.FunctionDef, fresh: set[str]
+) -> list[Violation]:
+    found: list[Violation] = []
+    for call in _op_calls(function, "create_index"):
+        table = _index_table_arg(path, call)
+        concurrent = any(
+            keyword.arg == "postgresql_concurrently" and _is_true(keyword.value)
+            for keyword in call.keywords
+        )
+        if table is None or table in fresh or concurrent:
+            continue
+        found.append(
+            Violation(
+                "给存量表加索引必须 CONCURRENTLY",
+                at(path, call.lineno),
+                f"{table}；并配 autocommit_block()",
+            )
+        )
+    for call in _op_calls(function, "execute"):
+        text = sql_text(
+            call.args[0] if call.args else None,
+            resolve=lambda name: _literal(path, name),
+        )
+        if text is None:
+            continue
+        found.extend(
+            Violation(
+                "给存量表加索引必须 CONCURRENTLY",
+                at(path, call.lineno),
+                f"{table}；并配 autocommit_block()",
+            )
+            for table in non_concurrent_index_tables(executed_sql(text), fresh)
+        )
+    return found
 
 
 def check_index_on_existing_table_is_concurrent() -> list[Violation]:
@@ -299,32 +364,12 @@ def check_index_on_existing_table_is_concurrent() -> list[Violation]:
     found: list[Violation] = []
     for path in _all_versions():
         tree = parse(path)
-        if tree is None:
+        if tree is None or path.name in INDEX_ALLOWED:
             continue
-        upgrade = _function(tree, "upgrade")
-        if upgrade is None:
-            continue
-        fresh = _created_tables(upgrade)
-        for call in _op_calls(upgrade, "create_index"):
-            if len(call.args) < INDEX_ARGS or not isinstance(
-                call.args[1], ast.Constant
-            ):
-                continue
-            table = str(call.args[1].value)
-            concurrent = any(
-                keyword.arg == "postgresql_concurrently"
-                and _is_true(keyword.value)
-                for keyword in call.keywords
-            )
-            if table in fresh or concurrent:
-                continue
-            found.append(
-                Violation(
-                    "给存量表加索引必须 CONCURRENTLY",
-                    at(path, call.lineno),
-                    f"{table}；并配 autocommit_block()",
-                )
-            )
+        scope = _upgrade_scope(tree)
+        fresh = _fresh_tables(path, scope)
+        for function in scope:
+            found.extend(_index_violations(path, function, fresh))
     return found
 
 
@@ -368,7 +413,7 @@ def _table_of(path: Path, node: ast.expr | None) -> str | None:
 
 
 def _fresh_tables(path: Path, scope: list[ast.FunctionDef]) -> set[str]:
-    """这次升级里新建的表。
+    """这次升级里新建的表（含 `op.create_table` 与手写 `CREATE TABLE`）。
 
     Args: path, scope。
     """
@@ -378,6 +423,13 @@ def _fresh_tables(path: Path, scope: list[ast.FunctionDef]) -> set[str]:
             table = _table_of(path, call.args[0] if call.args else None)
             if table is not None:
                 names.add(table)
+        for call in _op_calls(function, "execute"):
+            text = sql_text(
+                call.args[0] if call.args else None,
+                resolve=lambda name: _literal(path, name),
+            )
+            if text is not None:
+                names.update(created_sql_tables(executed_sql(text)))
     return names
 
 

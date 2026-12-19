@@ -13,7 +13,7 @@ import re
 import tomllib
 from pathlib import Path
 
-from _report import Violation, at, main, read, service_dirs
+from _report import SERVER, GateError, Violation, at, main, read, service_dirs
 
 # `lib` 与 `domain/*` 都是本仓的 workspace 成员，依赖名即目录名
 WORKSPACE_ROOTS = ("lib", "domain")
@@ -41,8 +41,10 @@ def _declared_dependencies(service: Path) -> set[str]:
 
 def _workspace_members() -> dict[str, str]:
     """本仓 workspace 成员 → 相对 server/ 的目录。"""
+    root = SERVER
+    if not root.is_dir():
+        raise GateError(f"server 目录不存在：{root}")
     members: dict[str, str] = {}
-    root = Path("server")
     for parent in WORKSPACE_ROOTS:
         base = root / parent
         if not base.is_dir():
@@ -57,6 +59,8 @@ def _workspace_members() -> dict[str, str]:
             name = data.get("project", {}).get("name")
             if isinstance(name, str):
                 members[name] = str(path.relative_to(root))
+    if not members:
+        raise GateError(f"未在 {root} 下找到 workspace 成员")
     return members
 
 

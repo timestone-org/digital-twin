@@ -140,7 +140,7 @@ def check_secrets_have_no_default() -> list[Violation]:
     """密钥类配置绝不能有默认值——未设置就该 fail-closed 拒绝启动。"""
     found: list[Violation] = []
     for path in python_sources():
-        if path.name not in {"settings.py", "base.py"}:
+        if not (path.name.endswith("settings.py") or path.name == "base.py"):
             continue
         tree = parse(path)
         if tree is None:

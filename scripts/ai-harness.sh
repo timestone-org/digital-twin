@@ -15,8 +15,10 @@ printf '验收日志和 JUnit 报告保存在 %s\n' "$reports"
 database=''
 redis=''
 stop_fixtures() {
-  if [[ -n "$redis" ]]; then docker stop "$redis" >/dev/null; fi
-  if [[ -n "$database" ]]; then docker stop "$database" >/dev/null; fi
+  local status=$?
+  if [[ -n "$redis" ]]; then docker stop "$redis" >/dev/null 2>&1 || true; fi
+  if [[ -n "$database" ]]; then docker stop "$database" >/dev/null 2>&1 || true; fi
+  return "$status"
 }
 trap stop_fixtures EXIT
 trap 'exit 130' INT TERM
