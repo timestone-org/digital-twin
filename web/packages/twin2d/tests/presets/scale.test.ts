@@ -768,17 +768,17 @@ describe('端口', () => {
     expect(out.ports[1]).toEqual(xy)
   })
 
-  it('引脚符号的几何与伸出长度跟着缩，线宽不缩', () => {
+  it('引脚符号伸出长度跟着缩，unit 归一化几何与线宽不二次缩放', () => {
     const withMarker: Twin2dPort = {
       ...port,
       marker: {
-        shape: { kind: 'line', x1: 0, y1: 0, x2: 8, y2: 0 },
+        shape: { kind: 'line', x1: 0, y1: 0.5, x2: 1, y2: 0.5 },
         strokes: [
           {
             id: 'ink',
             width: 1.4,
             color: 'red',
-            dash: [],
+            dash: [4, 2],
             cap: 'butt',
             join: 'miter',
             opacity: 1,
@@ -797,12 +797,13 @@ describe('端口', () => {
     expect(out.ports[0]?.marker?.shape).toEqual({
       kind: 'line',
       x1: 0,
-      y1: 0,
-      x2: 4,
-      y2: 0,
+      y1: 0.5,
+      x2: 1,
+      y2: 0.5,
     })
     expect(out.ports[0]?.marker?.length).toBe(4)
     expect(out.ports[0]?.marker?.strokes[0]?.width).toBe(1.4)
+    expect(out.ports[0]?.marker?.strokes[0]?.dash).toEqual([2, 1])
   })
 })
 

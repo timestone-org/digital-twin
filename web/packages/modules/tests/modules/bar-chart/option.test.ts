@@ -417,7 +417,11 @@ describe('百分比档', () => {
 
 describe('正负对称档', () => {
   it('量程按最大绝对值向两侧铺开，负值照实向下画', () => {
-    const config = { ...BASE_CONFIG, chartStyle: 'diverging' }
+    const config = {
+      ...BASE_CONFIG,
+      chartStyle: 'diverging',
+      showValueLabel: true,
+    }
     const view = liveView(config, [-40, 120])
     const option = optionOf(config, view)
     const axis = asRecord(asArray(option.yAxis)[0])
@@ -472,7 +476,11 @@ describe('横向条形档', () => {
   })
 
   it('负值的标签翻到条的左边，不压在 0 线右侧', () => {
-    const config = { ...BASE_CONFIG, chartStyle: 'horizontal' }
+    const config = {
+      ...BASE_CONFIG,
+      chartStyle: 'horizontal',
+      showValueLabel: true,
+    }
     const option = optionOf(config, liveView(config, [-40]))
 
     expect(asArray(seriesAt(option, 0).data)[0]).toEqual({
@@ -580,8 +588,20 @@ describe('两处相反的转义口径', () => {
     expect(asRecord(seriesAt(off, 0).label)).toEqual({ show: false })
   })
 
+  it('省略 showValueLabel 时遵循 manifest 默认关闭柱面标签', () => {
+    const label = asRecord(
+      seriesAt(optionOf(BASE_CONFIG, liveView(BASE_CONFIG, [30])), 0).label,
+    )
+
+    expect(label).toEqual({ show: false })
+  })
+
   it('标签色写 var(--x) 时解析成实际色值：canvas 不认变量名，原样丢进去静默丢色', () => {
-    const config = { ...BASE_CONFIG, labelColor: 'var(--brand)' }
+    const config = {
+      ...BASE_CONFIG,
+      showValueLabel: true,
+      labelColor: 'var(--brand)',
+    }
     const label = asRecord(
       seriesAt(optionOf(config, liveView(config, [30])), 0).label,
     )
@@ -590,7 +610,11 @@ describe('两处相反的转义口径', () => {
   })
 
   it('取不到那个变量时退回主题弱化色，不把「var(--x)」原样交给 canvas', () => {
-    const config = { ...BASE_CONFIG, labelColor: 'var(--nope)' }
+    const config = {
+      ...BASE_CONFIG,
+      showValueLabel: true,
+      labelColor: 'var(--nope)',
+    }
     const label = asRecord(
       seriesAt(optionOf(config, liveView(config, [30])), 0).label,
     )

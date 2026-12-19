@@ -460,14 +460,13 @@ function scaleVariant(
   }
 }
 
-// 引脚符号的几何与 `px` 档 vec 是同一把尺子；线宽同样不缩
+// 引脚符号几何在 edgeView 中按 unit 坐标乘以 length 渲染；此处仅缩放 length 与虚线
 function scalePinMarker(
   marker: Twin2dPinMarker,
   scale: number,
 ): Twin2dPinMarker {
   return {
     ...marker,
-    shape: scaleShape(marker.shape, 'px', scale),
     strokes: marker.strokes.map((stroke) => scaleStroke(stroke, scale)),
     length: scaled(marker.length, scale),
   }
