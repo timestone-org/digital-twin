@@ -25,6 +25,7 @@ from platform_server.apps.dataset.crud import (
 from platform_server.apps.dataset.formula import (
     AnalysisModel,
     AnalysisUnavailable,
+    AsyncBatchAnalysisModel,
     BatchAnalysisModel,
     ColumnFormula,
     EvalContext,
@@ -157,6 +158,7 @@ async def compute_row(
     passes = _pass_limit(scope)
     if passes <= 1:
         cache = await load_history(session, scope, target)
+        await _collect_row_predictions(scope, target.ts, values, cache)
         return evaluate_row(scope, target.ts, values, cache)
     # 要迭代时先拿**未折算**的库内底数，折算改由下面每趟自己做，否则本行的值
     # 会被折进去两次
@@ -168,6 +170,7 @@ async def compute_row(
     errors: dict[str, str] = {}
     for _ in range(passes):
         cache.whole_stats = fold_current(base, {**values, **computed})
+        await _collect_row_predictions(scope, target.ts, values, cache)
         following, following_errors = evaluate_row(
             scope, target.ts, values, cache
         )
@@ -271,13 +274,45 @@ async def _run_passes(
         # ⚠ 模型定义整批装一次：漏了这一处的症状是「单行试算对、全表重算全空」
         models=scope.models,
     )
+    has_async = _has_async_models(batch.models)
     await _collect_predictions(session, scope, targets, batch)
     failed = 0
-    for _ in range(_pass_limit(scope)):
+    for step in range(_pass_limit(scope)):
+        if step > 0 and has_async:
+            await _collect_predictions(session, scope, targets, batch)
         failed, has_changed = await _one_pass(session, scope, targets, batch)
         if not has_changed:
             break
     return failed
+
+
+def _has_async_models(
+    models: dict[str, AnalysisModel | AnalysisUnavailable],
+) -> bool:
+    return any(
+        isinstance(model, AsyncBatchAnalysisModel) for model in models.values()
+    )
+
+
+async def _collect_row_predictions(
+    scope: ComputeScope,
+    ts: datetime,
+    values: dict[str, Any],
+    cache: HistoryCache,
+) -> None:
+    """单行写路径下为异步二进制模型预收集并批量求值，不阻塞事件循环。"""
+    if not _has_async_models(scope.models):
+        return
+    memo = cache.model_memo or ModelMemo()
+    cache.model_memo = memo
+    for _ in range(max(1, len(scope.plan.order))):
+        memo.is_collecting = True
+        memo.requests = []
+        evaluate_row(scope, ts, values, cache)
+        if not memo.requests:
+            break
+        await _answer_async(memo, scope.models)
+    memo.is_collecting = False
 
 
 async def _collect_predictions(
@@ -298,15 +333,68 @@ async def _collect_predictions(
     batched = [
         model
         for model in batch.models.values()
-        if isinstance(model, BatchAnalysisModel) and model.should_batch
+        if isinstance(model, (BatchAnalysisModel, AsyncBatchAnalysisModel))
+        and model.should_batch
     ]
     if not batched:
         return
-    memo = ModelMemo()
+    memo = batch.memo or ModelMemo()
     batch.memo = memo
-    await _one_pass(session, scope, targets, batch)
-    _answer(memo, batch.models)
+    rounds = (
+        max(1, len(scope.plan.order)) if _has_async_models(batch.models) else 1
+    )
+    for _ in range(rounds):
+        memo.is_collecting = True
+        memo.requests = []
+        await _one_pass(session, scope, targets, batch)
+        if not memo.requests:
+            break
+        await _answer_async(memo, batch.models)
     memo.is_collecting = False
+
+
+async def _answer_async(
+    memo: ModelMemo, models: dict[str, AnalysisModel | AnalysisUnavailable]
+) -> None:
+    """按模型分组求值；通道 B 异步模型在独立工作进程执行，不占事件循环。"""
+    by_code: dict[str, list[PredictKey]] = {}
+    for key in memo.requests:
+        by_code.setdefault(key[0], []).append(key)
+    memo.requests = []
+    for code, keys in by_code.items():
+        model = models.get(code)
+        if isinstance(model, AsyncBatchAnalysisModel):
+            await _answer_async_group(memo, model, keys)
+        elif isinstance(model, BatchAnalysisModel):
+            _answer_sync_group(memo, model, keys)
+
+
+async def _answer_async_group(
+    memo: ModelMemo,
+    model: AsyncBatchAnalysisModel,
+    keys: list[PredictKey],
+) -> None:
+    try:
+        answers = await model.predict_many_async(
+            [(list(key[1]), key[2]) for key in keys]
+        )
+    except FormulaError:
+        await _answer_individually_async(memo, model, keys)
+        return
+    for key, answer in zip(keys, answers, strict=True):
+        memo.values[key] = answer
+
+
+async def _answer_individually_async(
+    memo: ModelMemo,
+    model: AsyncBatchAnalysisModel,
+    keys: list[PredictKey],
+) -> None:
+    for key in keys:
+        try:
+            memo.values[key] = await model.predict_async(list(key[1]), key[2])
+        except FormulaError as error:
+            memo.errors[key] = str(error)
 
 
 def _answer(
@@ -324,20 +412,25 @@ def _answer(
     memo.requests = []
     for code, keys in by_code.items():
         model = models.get(code)
-        if not isinstance(model, BatchAnalysisModel):
-            continue
-        try:
-            answers = model.predict_many(
-                [(list(key[1]), key[2]) for key in keys]
-            )
-        except FormulaError:
-            # ⚠ 单行求值出错（如 log 遇负数或实参不合法）时不得拖垮整批：
-            # 退回逐行填充正常行，坏行留给正式相位记入各自 compute_error
-            if isinstance(model, AnalysisModel):
-                _answer_individually(memo, model, keys)
-            continue
-        for key, answer in zip(keys, answers, strict=True):
-            memo.values[key] = answer
+        if isinstance(model, BatchAnalysisModel):
+            _answer_sync_group(memo, model, keys)
+
+
+def _answer_sync_group(
+    memo: ModelMemo,
+    model: BatchAnalysisModel,
+    keys: list[PredictKey],
+) -> None:
+    try:
+        answers = model.predict_many([(list(key[1]), key[2]) for key in keys])
+    except FormulaError:
+        # ⚠ 单行求值出错（如 log 遇负数或实参不合法）时不得拖垮整批：
+        # 退回逐行填充正常行，坏行留给正式相位记入各自 compute_error
+        if isinstance(model, AnalysisModel):
+            _answer_individually(memo, model, keys)
+        return
+    for key, answer in zip(keys, answers, strict=True):
+        memo.values[key] = answer
 
 
 def _answer_individually(

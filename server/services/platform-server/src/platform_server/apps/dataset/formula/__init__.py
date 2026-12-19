@@ -7,6 +7,7 @@
 from platform_server.apps.dataset.formula.analysis import (
     AnalysisModel,
     AnalysisUnavailable,
+    AsyncBatchAnalysisModel,
     BatchAnalysisModel,
     ModelMemo,
     PredictArg,
@@ -108,6 +109,7 @@ __all__ = [
     "WINDOW_UNITS",
     "AnalysisModel",
     "AnalysisUnavailable",
+    "AsyncBatchAnalysisModel",
     "BatchAnalysisModel",
     "CatalogFunction",
     "ColumnFormula",

@@ -560,7 +560,12 @@ async def serve(settings: Settings, *, wait: Wait) -> None:
     compressor_runtime = await _check_compressor(settings)
     container = build_container(settings)
     # ⚠ worker 也要注册：回填与重算跑在这里
-    register_provider(ModelingAnalysisProvider(store=container.object_store))
+    register_provider(
+        ModelingAnalysisProvider(
+            store=container.object_store,
+            inference=container.model_inference,
+        )
+    )
     container = await _prepare_worker(container)
     node_pool, rule_pool, word_pool = (
         NodePool(max_workers=2),

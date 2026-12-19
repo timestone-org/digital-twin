@@ -14,6 +14,7 @@ from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from lib.errors import AppError, DependencyUnavailable
 from lib.objectstore import ObjectStore
 from platform_server.apps.dataset.services import (
     AnalysisModel,
@@ -29,6 +30,10 @@ from platform_server.apps.modeling.crud import (
     model_artifact_crud,
     model_version_crud,
 )
+from platform_server.apps.modeling.errors import (
+    DeploymentUnservable,
+    PredictRequestInvalid,
+)
 from platform_server.apps.modeling.models import (
     ModelingBinding,
     ModelVersion,
@@ -42,9 +47,17 @@ from platform_server.apps.modeling.services import artifact_io
 from platform_server.apps.modeling.services.artifact_store import (
     ArtifactRejected,
 )
+from platform_server.apps.modeling.services.inference_pool import InferencePool
+from platform_server.apps.modeling.services.inference_task import (
+    ArtifactIdentity,
+    ScoreRows,
+)
+from platform_server.apps.modeling.services.jsonshape import as_dict, as_text
 from platform_server.apps.modeling.services.serving import (
     CompiledModel,
+    PredictionRow,
     compile_model,
+    validate_serving_shape,
 )
 
 PROVIDER_CODE = "modeling"
@@ -81,6 +94,52 @@ class _FormulaModel:
             raise FormulaError(str(error)) from error
 
 
+@dataclass(frozen=True)
+class _AsyncFormulaModel:
+    """通道 B 二进制模型的公式适配器：全部反序列化与推理在进程池内完成。"""
+
+    serving: dict[str, Any]
+    identity: ArtifactIdentity
+    store: ObjectStore
+    inference: InferencePool
+    entry_dtypes: tuple[str, ...]
+
+    @property
+    def should_batch(self) -> bool:
+        return True
+
+    def predict(
+        self, args: Sequence[PredictArg], at: datetime | None = None
+    ) -> float | None:
+        del args, at
+        raise FormulaError("二进制模型需在异步求值路径中运行")
+
+    async def predict_async(
+        self, args: Sequence[PredictArg], at: datetime | None = None
+    ) -> float | None:
+        answers = await self.predict_many_async([(args, at)])
+        return answers[0]
+
+    async def predict_many_async(
+        self, rows: Sequence[tuple[Sequence[PredictArg], datetime | None]]
+    ) -> list[float | None]:
+        score_rows: list[PredictionRow] = [
+            (list(args), at) for args, at in rows
+        ]
+        try:
+            return await self.inference.predict(
+                ScoreRows(self.serving, score_rows), self.identity, self.store
+            )
+        except (
+            DeploymentUnservable,
+            PredictRequestInvalid,
+            DependencyUnavailable,
+        ) as error:
+            raise FormulaError(error.message) from error
+        except OperatorError as error:
+            raise FormulaError(str(error)) from error
+
+
 def compile_for_formula(
     serving: dict[str, Any], *, estimator: object | None = None
 ) -> AnalysisModel:
@@ -111,6 +170,8 @@ class ModelingAnalysisProvider(AnalysisProvider):
     cache: artifact_io.ArtifactCache = field(
         default_factory=artifact_io.ArtifactCache
     )
+    #: 通道 B 推理进程池；传入后反序列化与推理均离开事件循环（ADR-0048）
+    inference: InferencePool | None = None
 
     @property
     def code(self) -> str:
@@ -186,12 +247,19 @@ class ModelingAnalysisProvider(AnalysisProvider):
     async def _compiled(
         self, plan: _Plan
     ) -> AnalysisModel | AnalysisUnavailable:
-        """编译一个版本。通道 B 先把模型本体从对象存储装回来。
+        """编译一个版本。通道 B 在独立工作进程校验与推理，避免阻塞事件循环。
 
-        ⚠ 加载放在**取数相位**：编译出来的东西在求值期只做算术，那里一次 I/O
-        都不许有（docs/MODELING_DESIGN.md D20）。
+        ⚠ 加载放在**取数相位**：编译出来的东西在求值期不碰对象存储（D20）。
         Args: plan。
         """
+        if (
+            plan.artifact is not None
+            and self.store is not None
+            and self.inference is not None
+        ):
+            return await self._compiled_async(
+                plan.serving, plan.artifact, self.store, self.inference
+            )
         try:
             estimator = (
                 None
@@ -205,6 +273,33 @@ class ModelingAnalysisProvider(AnalysisProvider):
             return AnalysisUnavailable(reason=str(error))
         except OperatorError as error:
             return AnalysisUnavailable(reason=str(error))
+
+    async def _compiled_async(
+        self,
+        serving: dict[str, Any],
+        artifact: dict[str, Any],
+        store: ObjectStore,
+        inference: InferencePool,
+    ) -> AnalysisModel | AnalysisUnavailable:
+        """把通道 B 模型的校验与预测委托给进程池。
+
+        Args: serving, artifact, store, inference。
+        """
+        identity = _identity_of(artifact)
+        try:
+            entry_dtypes = validate_serving_shape(serving)
+            await inference.ensure_artifact(identity, store)
+        except (ArtifactRejected, OperatorError) as error:
+            return AnalysisUnavailable(reason=str(error))
+        except AppError as error:
+            return AnalysisUnavailable(reason=error.message)
+        return _AsyncFormulaModel(
+            serving=serving,
+            identity=identity,
+            store=store,
+            inference=inference,
+            entry_dtypes=entry_dtypes,
+        )
 
     async def _artifact(
         self, session: AsyncSession, version: ModelVersion
@@ -226,6 +321,25 @@ class ModelingAnalysisProvider(AnalysisProvider):
             "format_version": row.format_version,
             "runtime": dict(row.runtime_json),
         }
+
+
+def _identity_of(meta: dict[str, Any]) -> ArtifactIdentity:
+    """从产物元信息构造工作进程校验所需的制品标识。Args: meta。"""
+    raw_version = meta.get("format_version")
+    version = (
+        raw_version
+        if isinstance(raw_version, int) and not isinstance(raw_version, bool)
+        else 0
+    )
+    return ArtifactIdentity(
+        key=as_text(meta.get("object_key")),
+        digest=as_text(meta.get("digest")),
+        version=version,
+        runtime={
+            key: str(value)
+            for key, value in as_dict(meta.get("runtime")).items()
+        },
+    )
 
 
 def _refusal_of(

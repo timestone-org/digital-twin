@@ -1,8 +1,10 @@
 """模型版本与绑定的读写。事务边界在这一层。"""
 
+import asyncio
 import uuid
-from dataclasses import dataclass, field, replace
-from typing import Any, cast
+from dataclasses import dataclass, replace
+from functools import partial
+from typing import TYPE_CHECKING, Any, cast
 
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -85,6 +87,12 @@ from platform_server.apps.modeling.services.version_fingerprint import (
 )
 from platform_server.settings import API_PREFIX
 
+if TYPE_CHECKING:
+    from platform_server.apps.modeling.services.inference_pool import (
+        InferencePool,
+    )
+    from platform_server.apps.modeling.services.run_pool import NodePool
+
 # 模型版本冻结的评估指标来源
 PUBLISHED_METRIC_OPERATORS = frozenset(
     {
@@ -139,10 +147,21 @@ async def prepare_version(
     payload: ModelVersionCreateIn,
     actor: Actor,
     store: ObjectStore | None,
+    *,
+    inference: "InferencePool | None" = None,
+    pool: "NodePool | None" = None,
 ) -> PreparedVersion:
-    """准备产物；Args: source, payload, actor, store。"""
+    """准备产物并校验可服务性。
+
+    Args: source, payload, actor, store, inference, pool。
+    """
     version_id = uuid7()
-    binary = await _binary_of(store, source.graph, source.records, version_id)
+    verdict, promoted = await _inspect_and_promote(
+        store,
+        source,
+        version_id,
+        executors=_InspectExecutors(inference=inference, pool=pool),
+    )
     try:
         draft = _Draft(
             version_id=version_id,
@@ -150,18 +169,15 @@ async def prepare_version(
             run=source.run,
             payload=payload,
             actor=actor,
-            verdict=_refused_if(
-                inspect_run(source.graph, source.records, binary.estimator),
-                binary.reason,
-            ),
+            verdict=verdict,
             metrics=_metrics_of(source.graph, source.records),
         )
     except Exception:
         await artifact_cleanup.discard(
-            store, as_text(binary.meta.get("object_key"))
+            store, as_text(promoted.get("object_key"))
         )
         raise
-    return PreparedVersion(draft=draft, artifact=binary.meta)
+    return PreparedVersion(draft=draft, artifact=promoted)
 
 
 async def save_prepared_version(
@@ -278,41 +294,106 @@ def _refused_if(verdict: Publishable, reason: str) -> Publishable:
 
 
 @dataclass(frozen=True)
-class _Binary:
-    """通道 B 那一份：搬好的产物元信息，加上已经加载回来的模型本体。"""
+class _InspectExecutors:
+    """二进制产物核验与发布试算用的隔离执行器。"""
 
-    meta: dict[str, Any] = field(default_factory=dict[str, Any])
-    estimator: object | None = None
-    #: 取不回来时那句人话；取得回来是空串
-    reason: str = ""
+    inference: "InferencePool | None" = None
+    pool: "NodePool | None" = None
 
 
-async def _binary_of(
-    store: ObjectStore | None,
-    graph: Any,
+def inspect_binary_run(
+    graph: PipelineGraph,
     records: dict[str, NodeRecord],
-    version_id: uuid.UUID,
-) -> _Binary:
-    """通道 B 的发布前置：读回来验一遍，再搬到版本自己的键下。
+    meta: dict[str, Any],
+    payload: bytes,
+) -> tuple[Publishable, bool]:
+    """在独立工作进程内核验二进制产物并完成发布试算（ADR-0048）。
 
-    ⚠ 读回来这一趟不能省：光有一份产物元信息证明不了那些字节还在、还读得回来。
-    读不回来就当不可服务发布出去，理由写在版本上——那比「上线后每一格都空着」
-    强得多（D10）。
-    Args: store, graph, records, version_id。
+    Args: graph, records, meta, payload。
     """
-    meta = model_artifact(graph, records)
-    if not meta:
-        return _Binary()
-    if store is None:
-        return _Binary(reason="本部署没有配对象存储，二进制模型上不了线")
+    raw_version = meta.get("format_version")
+    format_version = (
+        raw_version
+        if isinstance(raw_version, int) and not isinstance(raw_version, bool)
+        else 0
+    )
     try:
-        estimator = await artifact_io.fetch(store, meta)
+        estimator = artifact_store.load(
+            payload,
+            digest=as_text(meta.get("digest")),
+            format_version=format_version,
+            runtime={
+                key: str(value)
+                for key, value in as_dict(meta.get("runtime")).items()
+            },
+        )
+    except ArtifactRejected as error:
+        return (
+            _refused_if(inspect_run(graph, records, None), str(error)),
+            False,
+        )
+    return inspect_run(graph, records, estimator), True
+
+
+async def _run_binary_inspection(
+    source: VersionSource,
+    meta: dict[str, Any],
+    payload: bytes,
+    executors: _InspectExecutors,
+) -> tuple[Publishable, bool]:
+    """将二进制校验与试算投递至进程池；无池时退回工作线程，避免阻塞事件循环。"""
+    work = partial(
+        inspect_binary_run, source.graph, source.records, meta, payload
+    )
+    if executors.inference is not None:
+        return await executors.inference.calculate(work)
+    if executors.pool is not None:
+        return await executors.pool.run(work)
+    return await asyncio.to_thread(work)
+
+
+async def _inspect_and_promote(
+    store: ObjectStore | None,
+    source: VersionSource,
+    version_id: uuid.UUID,
+    *,
+    executors: _InspectExecutors,
+) -> tuple[Publishable, dict[str, Any]]:
+    """检查运行可服务性；通道 B 离开事件循环验完字节后再搬到版本自己的键下。"""
+    meta = model_artifact(source.graph, source.records)
+    if not meta:
+        return inspect_run(source.graph, source.records, None), {}
+    if store is None:
+        return (
+            _refused_if(
+                inspect_run(source.graph, source.records, None),
+                "本部署没有配对象存储，二进制模型上不了线",
+            ),
+            {},
+        )
+    try:
+        payload = await artifact_io.read_bytes(
+            store, as_text(meta.get("object_key"))
+        )
+    except ArtifactRejected as error:
+        return (
+            _refused_if(
+                inspect_run(source.graph, source.records, None), str(error)
+            ),
+            {},
+        )
+    verdict, is_valid = await _run_binary_inspection(
+        source, meta, payload, executors
+    )
+    if not is_valid:
+        return verdict, {}
+    try:
         promoted = await artifact_io.promote(
             store, meta, artifact_store.model_key(str(version_id))
         )
     except ArtifactRejected as error:
-        return _Binary(reason=str(error))
-    return _Binary(meta=promoted, estimator=estimator)
+        return _refused_if(verdict, str(error)), {}
+    return verdict, promoted
 
 
 def _artifact_row(
