@@ -72,6 +72,12 @@ class ModuleCatalog:
         """外壳词汇表里的全部键名。"""
         return frozenset(spec.key for spec in self.chrome_keys)
 
+    def chrome_key(self, key: str) -> ChromeKeyOut | None:
+        """按键名取单个外壳外观键定义，不存在返回 None。Args: key。"""
+        return next(
+            (spec for spec in self.chrome_keys if spec.key == key), None
+        )
+
     def look_keys(self, module_type: str) -> frozenset[str]:
         """一个模块的**观感键**：顶层配置键减去它自己声明的内容键。
 

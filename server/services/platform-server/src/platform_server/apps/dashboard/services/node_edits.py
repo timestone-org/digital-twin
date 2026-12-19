@@ -3,9 +3,11 @@
 import hashlib
 import json
 from dataclasses import dataclass
+from typing import cast
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm.attributes import flag_modified
 
 from lib.errors import Conflict, FieldError, NotFound
 from platform_server.apps.dashboard.crud.edit_receipts import (
@@ -116,6 +118,26 @@ async def apply_edits(
     return _out(row, is_replay=False)
 
 
+def _json_equal(left: object, right: object) -> bool:
+    """按 JSON 类型严格判等，区分 bool 与 int（如 0 != False、1 != True）。"""
+    if isinstance(left, bool) or isinstance(right, bool):
+        return type(left) is type(right) and left == right
+    if isinstance(left, dict) and isinstance(right, dict):
+        left_map = cast(dict[object, object], left)
+        right_map = cast(dict[object, object], right)
+        return left_map.keys() == right_map.keys() and all(
+            _json_equal(left_map[k], right_map[k]) for k in left_map
+        )
+    if isinstance(left, list) and isinstance(right, list):
+        left_items = cast(list[object], left)
+        right_items = cast(list[object], right)
+        return len(left_items) == len(right_items) and all(
+            _json_equal(a, b)
+            for a, b in zip(left_items, right_items, strict=True)
+        )
+    return left == right
+
+
 async def _apply_targets(
     session: AsyncSession,
     dashboard_id: UUID,
@@ -137,9 +159,12 @@ async def _apply_targets(
             getattr(node, _GEOMETRY[key]) != value
             for key, value in shape.items()
         )
-        if different or config != node.config_json:
+        is_config_changed = not _json_equal(config, node.config_json)
+        if different or is_config_changed:
             changed.append(node.id)
         node.config_json = config
+        if is_config_changed and hasattr(node, "_sa_instance_state"):
+            flag_modified(node, "config_json")
         for key, value in shape.items():
             setattr(node, _GEOMETRY[key], value)
     return changed

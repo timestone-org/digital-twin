@@ -11,6 +11,7 @@ import pytest
 from lib.errors import ValidationFailed
 from lib.stream import StreamGroup, StreamLike
 from platform_server.apps.dashboard.schemas.module_type import (
+    ChromeKeyOut,
     ConfigFieldOut,
     ConfigOptionOut,
     ModuleDefaultSizeOut,
@@ -45,6 +46,12 @@ class _StubCatalog:
     @staticmethod
     def chrome_key_names() -> set[str]:
         return {"borderRadius", "padding"}
+
+    @staticmethod
+    def chrome_key(key: str) -> ChromeKeyOut | None:
+        if key in {"borderRadius", "padding"}:
+            return ChromeKeyOut(key=key, type="number")
+        return None
 
 
 def _manifest() -> ModuleTypeOut:

@@ -1,5 +1,6 @@
 """检查候选与提交使用的相同配置键和清单约束，并执行顶层合并与嵌套路径修补。"""
 
+import math
 import re
 from collections.abc import Mapping, Sequence
 from copy import deepcopy
@@ -10,14 +11,16 @@ from pydantic import JsonValue
 
 from lib.errors import FieldError, ValidationFailed
 from platform_server.apps.dashboard.schemas.module_type import (
+    ChromeKeyOut,
     ConfigFieldOut,
     ModuleTypeOut,
 )
 from platform_server.apps.dashboard.schemas.node_edits import NodeEdit
 from platform_server.apps.dashboard.services.module_catalog import ModuleCatalog
 
-_PATH_STEP = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)(?:\[(\d+)\])?$")
+_PATH_STEP = re.compile(r"^([A-Za-z_][A-Za-z0-9_-]*)(?:\[(\d+)\])?$")
 _CARD_STYLE_DEPTH = 2
+_NUMBER3_LEN = 3
 
 
 @dataclass(frozen=True)
@@ -82,11 +85,58 @@ def apply_config_edit(
     return updated, delta
 
 
+def _is_finite_number(value: object) -> bool:
+    return (
+        not isinstance(value, bool)
+        and isinstance(value, (int, float))
+        and math.isfinite(value)
+    )
+
+
+def _check_finite_json(value: object, path: str) -> None:
+    if isinstance(value, float) and not math.isfinite(value):
+        invalid(path, "需要有限数值")
+    elif isinstance(value, dict):
+        for key, item in cast(dict[object, object], value).items():
+            _check_finite_json(item, f"{path}.{key}")
+    elif isinstance(value, list):
+        for index, item in enumerate(cast(list[object], value)):
+            _check_finite_json(item, f"{path}[{index}]")
+
+
+def _check_chrome_value(
+    value: JsonValue, spec: ChromeKeyOut, path: str
+) -> None:
+    if spec.type == "boolean":
+        if not isinstance(value, bool):
+            invalid(path, "需要布尔值")
+    elif spec.type == "color":
+        if not isinstance(value, str):
+            invalid(path, "需要颜色字符串")
+    elif spec.type == "enum":
+        if not isinstance(value, str) or value not in (spec.values or ()):
+            invalid(path, "值不在外观枚举选项内")
+    elif spec.type == "number":
+        if not _is_finite_number(value):
+            invalid(path, "需要有限数值")
+    elif spec.type == "number3" and (
+        not isinstance(value, list)
+        or len(value) != _NUMBER3_LEN
+        or not all(_is_finite_number(item) for item in value)
+    ):
+        invalid(path, "需要包含 3 个有限数值的数组")
+
+
 def _check_card_style(
     shell: JsonValue, catalog: ModuleCatalog, prefix: str
 ) -> None:
-    if not isinstance(shell, dict) or set(shell) - catalog.chrome_key_names():
+    if not isinstance(shell, dict):
         invalid(f"{prefix}.__cardStyle", "需要使用清单声明的外观键")
+    for key, value in shell.items():
+        spec = catalog.chrome_key(key)
+        if spec is None:
+            invalid(f"{prefix}.__cardStyle", "需要使用清单声明的外观键")
+        _check_chrome_value(value, spec, f"{prefix}.__cardStyle.{key}")
 
 
 def _parse_patch_path(raw_path: str) -> list[_PathStep]:
@@ -164,8 +214,11 @@ def _check_card_style_patch(
         _check_card_style(value, catalog, "patch_config")
     elif len(steps) > _CARD_STYLE_DEPTH or steps[1].index is not None:
         invalid(full_path, "卡片外观键不支持下标或更深层级")
-    elif steps[1].key not in catalog.chrome_key_names():
-        invalid(full_path, "需要使用清单声明的外观键")
+    else:
+        spec = catalog.chrome_key(steps[1].key)
+        if spec is None:
+            invalid(full_path, "需要使用清单声明的外观键")
+        _check_chrome_value(value, spec, full_path)
 
 
 def _find_field(
@@ -245,15 +298,20 @@ def _fields(
 
 
 def _value(value: JsonValue, spec: ConfigFieldOut, path: str) -> None:
+    _check_finite_json(value, path)
     if spec.type == "enum" and value not in [
         v.value for v in spec.options or []
     ]:
         invalid(path, "值不在枚举选项内")
     if spec.type == "boolean" and not isinstance(value, bool):
         invalid(path, "需要布尔值")
-    if spec.type in {"string", "textarea", "color"} and not isinstance(
-        value, str
-    ):
+    if spec.type in {
+        "string",
+        "textarea",
+        "color",
+        "image",
+        "dashboard-ref",
+    } and not isinstance(value, str):
         invalid(path, "需要字符串")
     if spec.type in {"number", "range"}:
         _number(value, spec, path)
@@ -269,10 +327,11 @@ def _value(value: JsonValue, spec: ConfigFieldOut, path: str) -> None:
 
 
 def _number(value: JsonValue, spec: ConfigFieldOut, path: str) -> None:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        invalid(path, "需要数值")
-    elif (spec.min is not None and value < spec.min) or (
-        spec.max is not None and value > spec.max
+    if not _is_finite_number(value):
+        invalid(path, "需要有限数值")
+    elif isinstance(value, (int, float)) and (
+        (spec.min is not None and value < spec.min)
+        or (spec.max is not None and value > spec.max)
     ):
         invalid(path, f"数值范围 {spec.min} 至 {spec.max}")
 

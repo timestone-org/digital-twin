@@ -4,8 +4,9 @@
 免得客户端以为某个拼错的字段生效了。
 """
 
+import math
 from datetime import datetime
-from typing import Annotated, ClassVar, Self
+from typing import Annotated, ClassVar, Self, cast
 
 from pydantic import (
     BaseModel,
@@ -67,10 +68,24 @@ NodeKey = Annotated[
 ]
 
 
+def reject_non_finite_json(value: object) -> None:
+    """递归拦截任意嵌套 JSON 值中的 NaN/Infinity 浮点数。Args: value。"""
+    if isinstance(value, float) and not math.isfinite(value):
+        raise ValueError("数值必须为有限实数，禁止 NaN 或 Infinity")
+    if isinstance(value, dict):
+        for item in cast(dict[object, object], value).values():
+            reject_non_finite_json(item)
+    elif isinstance(value, (list, tuple)):
+        for item in cast(list[object] | tuple[object, ...], value):
+            reject_non_finite_json(item)
+
+
 class InputModel(BaseModel):
     """全部请求体的基类。"""
 
-    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+    model_config = ConfigDict(
+        extra="forbid", populate_by_name=True, allow_inf_nan=False
+    )
 
 
 class UpdateModel(InputModel):
