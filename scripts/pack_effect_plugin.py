@@ -9,9 +9,10 @@
 import argparse
 import io
 import json
+import os
 import sys
 from pathlib import Path
-from zipfile import ZIP_DEFLATED, ZipFile
+from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 from platform_server.apps.assets.errors import (
     EffectPluginArchiveInvalid,
@@ -22,22 +23,51 @@ from platform_server.apps.assets.services.plugin_security import (
     validate_plugin_archive,
 )
 
+# ZIP 确定性时间戳与标准普通文件权限位（0o100644）
+_DETERMINISTIC_TIME = (1980, 1, 1, 0, 0, 0)
+_FILE_EXTERNAL_ATTR = 0o100644 << 16
+
+
+def _collect_plugin_files(source_dir: Path) -> list[tuple[str, Path]]:
+    """收集源码目录下的常规文件，拒绝符号链接与目录逃逸。Args: source_dir。"""
+    root = source_dir.resolve(strict=True)
+    found: list[tuple[str, Path]] = []
+    for dirpath, dirnames, filenames in os.walk(source_dir, followlinks=False):
+        current = Path(dirpath)
+        kept_dirs: list[str] = []
+        for dirname in sorted(dirnames):
+            if dirname.startswith(".") or dirname == "__MACOSX":
+                continue
+            candidate = current / dirname
+            if candidate.is_symlink():
+                raise ValueError(f"插件目录不允许符号链接：{candidate}")
+            kept_dirs.append(dirname)
+        dirnames[:] = kept_dirs
+        for filename in sorted(filenames):
+            if filename.startswith("."):
+                continue
+            file_path = current / filename
+            if file_path.is_symlink():
+                raise ValueError(f"插件目录不允许符号链接：{file_path}")
+            resolved = file_path.resolve(strict=True)
+            if not resolved.is_relative_to(root):
+                raise ValueError(f"插件文件路径越界：{file_path}")
+            rel = file_path.relative_to(source_dir).as_posix()
+            found.append((rel, file_path))
+    return sorted(found, key=lambda item: item[0])
+
 
 def pack_directory(source_dir: Path) -> bytes:
     """将源码目录打成确定性 ZIP 字节。Args: source_dir。"""
     if not source_dir.is_dir():
         raise FileNotFoundError(f"插件目录不存在：{source_dir}")
     buf = io.BytesIO()
-    files = sorted(p for p in source_dir.rglob("*") if p.is_file())
     with ZipFile(buf, "w", compression=ZIP_DEFLATED) as archive:
-        for file_path in files:
-            rel = file_path.relative_to(source_dir).as_posix()
-            if any(
-                part.startswith(".") or part == "__MACOSX"
-                for part in rel.split("/")
-            ):
-                continue
-            archive.writestr(rel, file_path.read_bytes())
+        for rel, file_path in _collect_plugin_files(source_dir):
+            info = ZipInfo(filename=rel, date_time=_DETERMINISTIC_TIME)
+            info.compress_type = ZIP_DEFLATED
+            info.external_attr = _FILE_EXTERNAL_ATTR
+            archive.writestr(info, file_path.read_bytes())
     return buf.getvalue()
 
 
