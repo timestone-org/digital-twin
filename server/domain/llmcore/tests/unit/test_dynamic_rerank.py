@@ -130,3 +130,27 @@ def test_one_http_client_serves_every_endpoint_it_ever_resolves() -> None:
     assert isinstance(first.client, httpx.AsyncClient)
     assert again.dialect.code == DIALECT_DASHSCOPE
     assert again.id == made.id
+
+
+async def test_aclose_releases_shared_http_client_idempotently() -> None:
+    made = DynamicRerankAdapter(resolve=_Switch(_endpoint()).resolve)
+    await made.aclose()
+
+    built = made._reranker_for(  # pyright: ignore[reportPrivateUsage]
+        _endpoint()
+    )
+    client = built.client
+    assert not client.is_closed
+
+    await made.aclose()
+    assert client.is_closed
+    # 再次关闭应为幂等空操作
+    await made.aclose()
+    # 关闭后再次解析会按需新建可用客户端
+    rebuilt = made._reranker_for(  # pyright: ignore[reportPrivateUsage]
+        _endpoint()
+    )
+    assert rebuilt.client is not client
+    assert not rebuilt.client.is_closed
+    await made.aclose()
+    assert rebuilt.client.is_closed

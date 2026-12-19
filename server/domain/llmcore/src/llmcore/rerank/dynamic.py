@@ -80,6 +80,14 @@ class DynamicRerankAdapter:
             query, documents, top_n=top_n
         )
 
+    async def aclose(self) -> None:
+        """关闭底层共享 HTTP 客户端。"""
+        client = self._client
+        if client is None:
+            return
+        self._client = None
+        await client.aclose()
+
     def _reranker_for(self, endpoint: RerankEndpoint) -> HttpReranker:
         """按此刻的端点与方言装一次调用面。
 

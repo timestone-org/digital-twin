@@ -42,6 +42,8 @@ class DynamicEmbeddingAdapter:
         self._id = id
         self._built: OpenAiCompatEmbeddingAdapter | None = None
         self._built_for: EmbeddingEndpoint | None = None
+        self._retired: list[OpenAiCompatEmbeddingAdapter] = []
+        self._in_flight: dict[int, int] = {}
 
     @property
     def id(self) -> str:
@@ -94,10 +96,47 @@ class DynamicEmbeddingAdapter:
         endpoint = self._resolve()
         if endpoint is None:
             raise ModelDisabled("这套部署没有接嵌入档")
-        vectors = await self._adapter_for(endpoint).embed(texts)
+        adapter = self._adapter_for(endpoint)
+        key = id(adapter)
+        self._in_flight[key] = self._in_flight.get(key, 0) + 1
+        try:
+            await self._close_idle_retired()
+            vectors = await adapter.embed(texts)
+        finally:
+            remaining = self._in_flight[key] - 1
+            if remaining <= 0:
+                self._in_flight.pop(key, None)
+            else:
+                self._in_flight[key] = remaining
+            await self._close_idle_retired()
         return EmbeddingBatch(
             self._identity_of(endpoint), endpoint.model, vectors
         )
+
+    async def aclose(self) -> None:
+        """关闭当前及已替换的底层 HTTP 客户端。"""
+        adapters = list(self._retired)
+        self._retired.clear()
+        if self._built is not None:
+            adapters.append(self._built)
+            self._built = None
+            self._built_for = None
+        for adapter in adapters:
+            await adapter.client.close()
+
+    async def _close_idle_retired(self) -> None:
+        if not self._retired:
+            return
+        idle: list[OpenAiCompatEmbeddingAdapter] = []
+        still_busy: list[OpenAiCompatEmbeddingAdapter] = []
+        for retired in self._retired:
+            if self._in_flight.get(id(retired), 0) == 0:
+                idle.append(retired)
+            else:
+                still_busy.append(retired)
+        self._retired = still_busy
+        for retired in idle:
+            await retired.client.close()
 
     def _adapter_for(
         self, endpoint: EmbeddingEndpoint
@@ -110,6 +149,8 @@ class DynamicEmbeddingAdapter:
         Args: endpoint。
         """
         if self._built is None or self._built_for != endpoint:
+            if self._built is not None:
+                self._retired.append(self._built)
             self._built = OpenAiCompatEmbeddingAdapter(
                 client=AsyncOpenAI(
                     base_url=endpoint.base_url,
