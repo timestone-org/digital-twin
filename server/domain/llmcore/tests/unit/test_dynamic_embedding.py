@@ -4,6 +4,7 @@
 了端口耗尽），以及解不出端点时抛 `ModelDisabled` 而不是回空向量。
 """
 
+import asyncio
 from typing import Any
 
 import pytest
@@ -158,3 +159,130 @@ async def test_catalog_change_during_request_keeps_the_original_space(
     assert batch.identity != made.identity
     switch.endpoint = _endpoint(key="rotated")
     assert made.identity == first_space
+
+
+class _TrackingOpenAiClient:
+    """记录创建与关闭次数的假 AsyncOpenAI 客户端。"""
+
+    def __init__(
+        self,
+        *,
+        base_url: str,
+        api_key: str,
+        gate: asyncio.Event | None = None,
+        entered: asyncio.Event | None = None,
+        **options: Any,
+    ) -> None:
+        self.base_url = base_url
+        self.api_key = api_key
+        self.options = options
+        self.closed = 0
+        self._gate = gate
+        self._entered = entered
+        self.embeddings = self
+
+    async def create(self, *, model: str, input: list[str]) -> Any:
+        del model
+        if self._entered is not None:
+            self._entered.set()
+        if self._gate is not None:
+            await self._gate.wait()
+
+        class _Row:
+            def __init__(self, index: int) -> None:
+                self.index = index
+                self.embedding = [1.0, 0.0, 0.0]
+
+        class _Answer:
+            def __init__(self, count: int) -> None:
+                self.data = [_Row(index) for index in range(count)]
+
+        return _Answer(len(input))
+
+    async def close(self) -> None:
+        self.closed += 1
+
+
+async def test_endpoint_change_closes_retired_client_and_aclose_cleans_up(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    created: list[_TrackingOpenAiClient] = []
+
+    def build_client(**kwargs: Any) -> _TrackingOpenAiClient:
+        client = _TrackingOpenAiClient(**kwargs)
+        created.append(client)
+        return client
+
+    monkeypatch.setattr("llmcore.dynamic_embedding.AsyncOpenAI", build_client)
+    switch = _Switch(_endpoint(key="k1"))
+    made = DynamicEmbeddingAdapter(resolve=switch.resolve)
+
+    # 尚未建立客户端时 aclose 幂等返回
+    await made.aclose()
+
+    await made.embed(["甲"])
+    assert len(created) == 1
+    assert created[0].closed == 0
+
+    switch.endpoint = _endpoint(key="k2")
+    await made.embed(["乙"])
+    assert len(created) == 2
+    assert created[0].closed == 1
+    assert created[1].closed == 0
+
+    await made.aclose()
+    assert created[1].closed == 1
+    # 再次关闭幂等，不重复关闭已释放客户端
+    await made.aclose()
+    assert created[1].closed == 1
+
+
+async def test_concurrent_endpoint_change_waits_for_inflight_before_close(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    entered = asyncio.Event()
+    release = asyncio.Event()
+    created: list[_TrackingOpenAiClient] = []
+
+    def build_client(**kwargs: Any) -> _TrackingOpenAiClient:
+        if not created:
+            client = _TrackingOpenAiClient(
+                **kwargs, gate=release, entered=entered
+            )
+        else:
+            client = _TrackingOpenAiClient(**kwargs)
+        created.append(client)
+        return client
+
+    monkeypatch.setattr("llmcore.dynamic_embedding.AsyncOpenAI", build_client)
+    switch = _Switch(_endpoint(key="k1"))
+    made = DynamicEmbeddingAdapter(resolve=switch.resolve)
+
+    first_task = asyncio.create_task(made.embed(["甲"]))
+    await entered.wait()
+
+    # 端点切换后发起第二路请求，不得提前关闭仍在途的第一路客户端
+    switch.endpoint = _endpoint(key="k2")
+    await made.embed(["乙"])
+    assert len(created) == 2
+    assert created[0].closed == 0
+
+    release.set()
+    await first_task
+    assert created[0].closed == 1
+
+    # 同客户端并发两次调用，前一次退出时计数递减但不清空，全部完成后关闭
+    switch.endpoint = _endpoint(key="k2")
+    second_entered = asyncio.Event()
+    second_release = asyncio.Event()
+    created[1]._entered = second_entered  # pyright: ignore[reportPrivateUsage]
+    created[1]._gate = second_release  # pyright: ignore[reportPrivateUsage]
+    inflight_a = asyncio.create_task(made.embed(["丙"]))
+    await second_entered.wait()
+    inflight_b = asyncio.create_task(made.embed(["丁"]))
+    await asyncio.sleep(0)
+    second_release.set()
+    await asyncio.gather(inflight_a, inflight_b)
+
+    await made.aclose()
+    assert created[1].closed == 1
