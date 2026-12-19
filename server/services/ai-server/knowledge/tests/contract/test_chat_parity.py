@@ -88,6 +88,7 @@ def test_the_ask_tool_has_the_same_parameter_shape_as_the_assistant() -> None:
 
 def test_the_ask_tool_runs_on_the_client() -> None:
     assert ASK_SPEC.runs_on == "client"
+    assert ASK_SPEC.is_exclusive is True
 
 
 def test_point_search_exposes_a_short_query_limit_to_the_model() -> None:
