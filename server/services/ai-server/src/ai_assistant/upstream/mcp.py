@@ -245,8 +245,7 @@ class McpCatalog:
         if found is None:
             raise McpUnavailable(f"没有 {server} 这一路 MCP")
         breaker = self.breakers[server]
-        is_probe = breaker.state == "half_open"
-        breaker.guard()
+        probe_token = breaker.guard()
         try:
             reply = await self.client.call_tool(
                 found, self.tokens.get(server), tool, arguments
@@ -255,7 +254,7 @@ class McpCatalog:
             breaker.record_failure("call")
             raise
         except BaseException:
-            _hand_back(breaker, is_probe=is_probe)
+            _hand_back(breaker, probe_token=probe_token)
             raise
         breaker.record_success()
         return reply
@@ -266,8 +265,8 @@ class McpCatalog:
         Args: server。
         """
         breaker = self.breakers[server.name]
-        is_probe = breaker.state == "half_open"
-        if not breaker.allow():
+        allowed, probe_token = breaker.acquire()
+        if not allowed:
             return ()
         try:
             listed = await self.client.list_tools(
@@ -282,22 +281,21 @@ class McpCatalog:
             )
             return ()
         except BaseException:
-            _hand_back(breaker, is_probe=is_probe)
+            _hand_back(breaker, probe_token=probe_token)
             raise
         breaker.record_success()
         return tuple(listed)
 
 
-def _hand_back(breaker: CircuitBreaker, *, is_probe: bool) -> None:
-    """没记成败就退出（被取消、意料外的异常）时交还探测。
+def _hand_back(breaker: CircuitBreaker, *, probe_token: int | None) -> None:
+    """没记成败就退出（被取消、意料外的异常）时交还本次探测租约。
 
-    ⚠ 只交还半开时放行的那一个：合上时发出去的调用交还的话，会把别人手上的
-    探测一起放掉。
+    ⚠ 只交还本次持有的归属令牌，防止合上调用或过期慢探测误清别人手上的探测。
 
-    Args: breaker, is_probe。
+    Args: breaker, probe_token。
     """
-    if is_probe:
-        breaker.release_probe()
+    if probe_token is not None:
+        breaker.release_probe(probe_token)
 
 
 def _tool_of(server: str, row: object) -> McpToolInfo | None:
