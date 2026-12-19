@@ -28,13 +28,16 @@ export function useReembeddingTask(baseId: string, onPublished: () => void) {
   const error = ref('')
   const reads = useRacedFetch()
   const polling = useBusyPolling(refresh, 3000)
+  let hasHydrated = false
 
   function display(next: KnowledgeReembeddingJob | null): void {
     const previous = job.value
+    const shouldNotify = hasHydrated && newlyPublished(previous, next)
+    hasHydrated = true
     job.value = next
     error.value = ''
     polling.sync(isReembeddingActive(next))
-    if (newlyPublished(previous, next)) onPublished()
+    if (shouldNotify) onPublished()
   }
 
   async function refresh(): Promise<void> {

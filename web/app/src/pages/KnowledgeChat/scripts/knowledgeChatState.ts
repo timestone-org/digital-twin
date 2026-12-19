@@ -22,6 +22,7 @@ export function createState(chat?: KnowledgeConversation) {
   const sessionState = createChatSessionState()
   const { selectedId, current } = sessionState
   const error = ref('')
+  const hasReplayFailed = ref(false)
   const isLoading = ref(false)
   const showArchived = ref(false)
   /** 这套部署接了语音识别。取不到当 false，只是少一枚麦克风键，不挡对话。 */
@@ -61,6 +62,7 @@ export function createState(chat?: KnowledgeConversation) {
   return {
     ...sessionState,
     error,
+    hasReplayFailed,
     isLoading,
     showArchived,
     isAsrEnabled,
@@ -128,15 +130,22 @@ export function messageOf(cause: unknown): string {
  */
 export async function replaySelected(state: KnowledgeChatState): Promise<void> {
   const id = state.selectedId.value
+  state.hasReplayFailed.value = false
   if (id === null) {
     state.replayRace.cancel()
     state.chat.clear()
     return
   }
   await state.replayRace.run((signal) => readSession(id, signal), {
-    ok: (detail) => state.chat.restore(detail),
-    // 回放失败不挡对话：空时间线照样能问，只是提醒一句
-    fail: () => state.chat.note('对话历史加载失败，当前将从空白会话继续。'),
+    ok: (detail) => {
+      state.hasReplayFailed.value = false
+      state.chat.restore(detail)
+    },
+    // 回放失败不挡对话：空时间线照样能问，并标记失败以允许重点该会话重试
+    fail: () => {
+      state.hasReplayFailed.value = true
+      state.chat.note('对话历史加载失败，当前将从空白会话继续。')
+    },
     settled: () => undefined,
   })
 }

@@ -6,8 +6,16 @@
  * 一步）；拖拽中卸载要补提交一次；把手与选框按当前倍率反着缩回屏幕上的固定
  * 尺寸；挂在 `window` 上的 `pointermove` / `pointerup` **卸载时必须摘掉**。
  */
-import { onBeforeUnmount, readonly, ref, shallowRef } from 'vue'
+import {
+  onBeforeUnmount,
+  onDeactivated,
+  readonly,
+  ref,
+  shallowRef,
+  watch,
+} from 'vue'
 
+import { useWorkspacePage } from '@/features/workspace/context'
 import type { WireEnd } from './portHits'
 import type { CanvasPoint } from './useCanvasViewport'
 
@@ -87,16 +95,31 @@ export function useCanvasPointer(
   toCanvas: (left: number, top: number) => CanvasPoint,
   handlers: PointerHandlers,
 ) {
+  const page = useWorkspacePage()
   const gesture = shallowRef<Gesture>({ kind: 'idle' })
   const origin = ref<CanvasPoint>({ left: 0, top: 0 })
   const moved = ref(false)
+  let isListening = false
+
+  function detach(): void {
+    if (!isListening) return
+    isListening = false
+    window.removeEventListener('pointermove', onMove)
+    window.removeEventListener('pointerup', onUp)
+    window.removeEventListener('pointercancel', onCancel)
+    window.removeEventListener('blur', onCancel)
+  }
 
   function begin(next: Gesture, event: PointerEvent): void {
+    detach()
     gesture.value = next
     origin.value = { left: event.clientX, top: event.clientY }
     moved.value = false
+    isListening = true
     window.addEventListener('pointermove', onMove)
     window.addEventListener('pointerup', onUp)
+    window.addEventListener('pointercancel', onCancel)
+    window.addEventListener('blur', onCancel)
   }
 
   function onMove(event: PointerEvent): void {
@@ -116,19 +139,32 @@ export function useCanvasPointer(
     settle(event.target instanceof HTMLElement ? event.target : null)
   }
 
+  function onCancel(): void {
+    settle(null)
+  }
+
   /**
    * 收尾：按当前手势提交一次，然后回到空闲。
    *
-   * ⚠ 卸载时也要走它：拖到一半切走页面而不补提交，那一段拖动既没落库、也不在
-   * 撤销栈里——用户回来只会看到节点莫名其妙回到了原位。
+   * ⚠ 卸载与 KeepAlive 失活时也要走它：拖到一半切走页面而不收尾，不仅窗口监听会
+   * 泄漏到其他页签，拖动也会停在半途既没落库也不在撤销栈里。
    */
   function settle(dropped: HTMLElement | null): void {
-    commit(gesture.value, moved.value, dropped, handlers)
+    if (gesture.value.kind === 'idle' && !isListening) return
+    const current = gesture.value
+    const hasMovedNow = moved.value
     gesture.value = { kind: 'idle' }
-    window.removeEventListener('pointermove', onMove)
-    window.removeEventListener('pointerup', onUp)
+    detach()
+    commit(current, hasMovedNow, dropped, handlers)
   }
 
+  watch(
+    () => page?.active.value,
+    (active) => {
+      if (active === false) settle(null)
+    },
+  )
+  onDeactivated(() => settle(null))
   onBeforeUnmount(() => settle(null))
 
   return {

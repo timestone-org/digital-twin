@@ -106,10 +106,21 @@ async function fetchMeasured(
   return { run, evidence }
 }
 
+function resetComparison(): void {
+  compareFetch.cancel()
+  isLoadingCompare.value = false
+  compareError.value = ''
+  baselineRun.value = null
+  candidateRun.value = null
+}
+
 async function loadComparison(): Promise<void> {
   const base = baselineId.value
   const cand = candidateId.value
-  if (!isComparing.value || !base || !cand || base === cand) return
+  if (!isComparing.value || !base || !cand || base === cand) {
+    resetComparison()
+    return
+  }
   isLoadingCompare.value = true
   compareError.value = ''
   await compareFetch.run(
@@ -139,20 +150,23 @@ async function loadComparison(): Promise<void> {
 function toggleCompare(): void {
   isComparing.value = !isComparing.value
   if (!isComparing.value) {
-    compareFetch.cancel()
+    resetComparison()
     return
   }
   const latest = succeededRuns.value[0]?.id ?? ''
   const previous = succeededRuns.value[1]?.id ?? ''
   if (!candidateId.value) candidateId.value = latest
   if (!baselineId.value) baselineId.value = previous
-  void loadComparison()
 }
 
-watch([baselineId, candidateId], () => {
-  if (isComparing.value) void loadComparison()
+watch([isComparing, baselineId, candidateId], () => {
+  if (!isComparing.value) {
+    resetComparison()
+    return
+  }
+  void loadComparison()
 })
-onBeforeUnmount(() => compareFetch.cancel())
+onBeforeUnmount(resetComparison)
 </script>
 
 <template>
