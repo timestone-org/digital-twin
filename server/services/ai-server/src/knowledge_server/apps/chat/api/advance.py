@@ -18,7 +18,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from knowledge_server.apps.chat.crud import session_crud
 from knowledge_server.apps.chat.deps import get_advance_deps
-from knowledge_server.apps.chat.errors import ChatTurnFailed
+from knowledge_server.apps.chat.errors import (
+    ChatToolResultMismatch,
+    ChatTurnFailed,
+)
 from knowledge_server.apps.chat.schemas import ChatAdvanceIn
 from knowledge_server.apps.chat.services import advance_service, client_receipts
 from knowledge_server.apps.chat.services.citations import (
@@ -91,7 +94,9 @@ async def _frames(
             yield _frame_of(item)
     except AppError as error:
         _logger.warning("kb_turn_failed", "回合失败", code=error.code)
-        await _remembered(deps, session_id, str(error))
+        # ⚠ 并发重复回执落败时已存在成功回合，不覆盖健康会话的 last_error
+        if not isinstance(error, ChatToolResultMismatch):
+            await _remembered(deps, session_id, str(error))
         yield events.error_frame(error.code, str(error), trace_id)
     # ⚠ 只接 `Exception`：客户端断开时的取消要照常往上传
     except Exception as error:

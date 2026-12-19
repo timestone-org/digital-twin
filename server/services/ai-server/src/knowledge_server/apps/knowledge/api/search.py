@@ -53,6 +53,7 @@ async def search(
 
     Args: session, container, _viewer, base_id, body。
     """
+    await container.catalog.refresh()
     return ok(
         await search_service.search(session, _lanes(container), base_id, body)
     )
@@ -77,6 +78,7 @@ async def ask(
 
     Args: session, container, _viewer, base_id, body。
     """
+    await container.catalog.refresh()
     return ok(
         await search_service.ask(session, _lanes(container), base_id, body)
     )

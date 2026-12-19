@@ -326,6 +326,7 @@ def _build_reranker(settings: Settings, catalog: CatalogCache) -> Reranker:
             failure_threshold=settings.model_breaker_failures,
             reset_after_s=settings.model_breaker_reset_s,
         ),
+        refresh=catalog.refresh,
     )
 
 

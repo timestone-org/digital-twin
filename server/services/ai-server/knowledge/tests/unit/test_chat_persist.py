@@ -5,15 +5,19 @@ import uuid
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
-from typing import cast
+from typing import Any, cast
 
-from langchain_core.messages import AIMessage, HumanMessage
+import pytest
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql import ClauseElement
 
-from knowledge_server.apps.chat.models import ChatMessage
+from knowledge_server.apps.chat.api import advance as advance_api
+from knowledge_server.apps.chat.errors import ChatToolResultMismatch
+from knowledge_server.apps.chat.models import ChatMessage, ChatStep
+from knowledge_server.apps.chat.schemas import ChatAdvanceIn
 from knowledge_server.apps.chat.services.advance_persist import (
     TurnRecord,
     persist,
@@ -96,3 +100,115 @@ async def test_two_concurrent_turns_are_both_kept_in_order() -> None:
     )
 
     assert sorted(row.seq for row in database.committed) == [1, 2, 3, 4]
+
+
+async def test_concurrent_duplicate_tool_receipts_reject_second_persist(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """并发携带同一 tool_call_id 回执落库时，锁内二次校验拒掉后到达的一笔。"""
+    database = _Database()
+    waiting_message = ChatMessage(
+        id=uuid.uuid4(),
+        session_id=CHAT,
+        seq=1,
+        role="assistant",
+        content_json={
+            "text": "",
+            "tool_calls": [{"id": "call_1", "name": "user.ask", "args": {}}],
+        },
+    )
+    database.committed.append(waiting_message)
+    waiting_step = ChatStep(
+        message_id=waiting_message.id,
+        seq=1,
+        kind="client_tool",
+        name="user.ask",
+        state="awaiting_client",
+        input_json={"calls": [{"call_id": "call_1", "name": "user.ask"}]},
+    )
+
+    async def _last_context_id(
+        _session: AsyncSession, _chat_id: uuid.UUID
+    ) -> uuid.UUID | None:
+        latest = max(database.committed, key=lambda row: row.seq, default=None)
+        return latest.id if latest is not None else None
+
+    async def _steps_of(
+        _session: AsyncSession, message_ids: list[uuid.UUID]
+    ) -> dict[uuid.UUID, list[ChatStep]]:
+        if waiting_message.id in message_ids:
+            return {waiting_message.id: [waiting_step]}
+        return {}
+
+    monkeypatch.setattr(
+        "knowledge_server.apps.chat.services.client_receipts"
+        ".session_crud.last_context_message_id",
+        _last_context_id,
+    )
+    monkeypatch.setattr(
+        "knowledge_server.apps.chat.services.client_receipts"
+        ".session_crud.steps_of",
+        _steps_of,
+    )
+
+    first = TurnRecord(
+        incoming=[ToolMessage(content="ok", tool_call_id="call_1")],
+        outcome=TurnOutcome(messages=[AIMessage(content="答复 1")]),
+        steps=[],
+    )
+    second = TurnRecord(
+        incoming=[ToolMessage(content="ok", tool_call_id="call_1")],
+        outcome=TurnOutcome(messages=[AIMessage(content="答复 2")]),
+        steps=[],
+    )
+
+    outcomes = await asyncio.gather(
+        persist(database.session, chat_session_id=CHAT, record=first),
+        persist(database.session, chat_session_id=CHAT, record=second),
+        return_exceptions=True,
+    )
+
+    succeeded = [one for one in outcomes if one is None]
+    rejected = [
+        one for one in outcomes if isinstance(one, ChatToolResultMismatch)
+    ]
+    assert len(succeeded) == 1
+    assert len(rejected) == 1
+    tool_rows = [row for row in database.committed if row.role == "tool"]
+    assert len(tool_rows) == 1
+    assert tool_rows[0].content_json["tool_call_id"] == "call_1"
+
+
+async def test_duplicate_receipt_error_frame_does_not_overwrite_session_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """并发重复回执在流尾落败时发出 error 帧，不污染健康会话的 last_error。"""
+    recorded: list[str] = []
+
+    async def _boom(
+        *_args: object, **_kwargs: object
+    ) -> AsyncGenerator[object]:
+        if False:
+            yield None
+        raise ChatToolResultMismatch("重复回执")
+
+    async def _remember(
+        _deps: object, _session_id: uuid.UUID, reason: str
+    ) -> None:
+        recorded.append(reason)
+
+    monkeypatch.setattr(advance_api.advance_service, "advance", _boom)
+    monkeypatch.setattr(advance_api, "_remembered", _remember)
+
+    frames = [
+        frame
+        async for frame in advance_api._frames(  # pyright: ignore[reportPrivateUsage]
+            cast("Any", object()),
+            CHAT,
+            ChatAdvanceIn(user_text="hi"),
+        )
+    ]
+
+    assert len(frames) == 1
+    assert "event: error" in frames[0]
+    assert recorded == []

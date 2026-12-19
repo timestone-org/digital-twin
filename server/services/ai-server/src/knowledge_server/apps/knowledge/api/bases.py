@@ -86,6 +86,7 @@ async def create(
 
     Args: session, container, actor, body。
     """
+    await container.catalog.refresh()
     embedding = _initial_embedding(container)
     owner = str(actor.user_id)
     return ok(
@@ -104,6 +105,7 @@ async def list_all(
 
     Args: session, _viewer, params。
     """
+    await container.catalog.refresh()
     rows, total = await crud.knowledge_base.list_bases(
         session, offset=params.offset, limit=params.size
     )
@@ -125,6 +127,7 @@ async def get_one(
 
     Args: session, _viewer, base_id。
     """
+    await container.catalog.refresh()
     row = await library_service.read_base(session, base_id)
     return ok(
         await library_service.base_details(session, row, container.embedder)
@@ -147,6 +150,7 @@ async def update_metadata(
 
     Args: session, container, _actor, base_id, body。
     """
+    await container.catalog.refresh()
     return ok(
         await library_service.update_metadata(
             session, base_id, body, container.embedder

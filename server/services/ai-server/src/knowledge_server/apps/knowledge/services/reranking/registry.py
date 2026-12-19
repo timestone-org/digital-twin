@@ -11,7 +11,7 @@
 真正的原因就被盖成「暂时不可用」，而那会让人去查网络。
 """
 
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 
 from knowledge_server.apps.knowledge.services.reranking.ports import (
@@ -26,6 +26,8 @@ from llmcore.rerank import (
     UnknownRerankDialect,
 )
 
+Refresh = Callable[[], Awaitable[object]]
+
 
 @dataclass(frozen=True)
 class RemoteReranker:
@@ -38,6 +40,7 @@ class RemoteReranker:
 
     adapter: DynamicRerankAdapter
     breaker: CircuitBreaker
+    refresh: Refresh | None = None
 
     @property
     def id(self) -> str:
@@ -106,13 +109,16 @@ class RemoteReranker:
 
 
 def build_reranker(
-    adapter: DynamicRerankAdapter, breaker: CircuitBreaker
+    adapter: DynamicRerankAdapter,
+    breaker: CircuitBreaker,
+    *,
+    refresh: Refresh | None = None,
 ) -> Reranker:
     """按「调用时才解端点」的适配器装一路重排。
 
     ⚠ 总是装得出来：接没接由 `can_rerank` 在每次问到时如实回答，而不是在
     装配期钉死——目录里的分配是运行期可改的。
 
-    Args: adapter, breaker。
+    Args: adapter, breaker, refresh。
     """
-    return RemoteReranker(adapter=adapter, breaker=breaker)
+    return RemoteReranker(adapter=adapter, breaker=breaker, refresh=refresh)

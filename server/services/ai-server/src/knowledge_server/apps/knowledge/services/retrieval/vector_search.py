@@ -10,6 +10,9 @@ from knowledge_server.apps.knowledge.services.embedding import (
     SnapshotEmbedder,
     space,
 )
+from knowledge_server.apps.knowledge.services.embedding.catalog import (
+    CatalogEmbedder,
+)
 from knowledge_server.apps.knowledge.services.indexing import (
     IndexPair,
     Scored,
@@ -34,6 +37,8 @@ async def retrieve_vectors(
 
     Args: session, request, embedder, indexes, limit。
     """
+    if isinstance(embedder, CatalogEmbedder):
+        await embedder.transport.catalog.refresh()
     base = await session.get(
         KnowledgeBase, request.base_id, populate_existing=True
     )
