@@ -248,6 +248,45 @@ describe('竞态防护', () => {
 
     expect(slots.value.get(SLOT_KEY)).toEqual({ state: 'pending' })
   })
+
+  it('同签名切回后首次请求的迟到失败或陈旧结果不覆写最新轮次', async () => {
+    const { calls, slots, bindings, scope } = harness()
+
+    // Run #1 = 1h -> Run #2 = 24h -> Run #3 = 1h（同 epoch=0，签名与 Run #1 一致）
+    bindings.value = [seriesBinding('24h')]
+    await nextTick()
+    bindings.value = [seriesBinding('1h')]
+    await nextTick()
+    expect(calls).toHaveLength(3)
+
+    // Run #3 先落地最新数据
+    calls[2]?.settle(okOutcomes(30))
+    await flushPromises()
+    expect(slots.value.get(SLOT_KEY)).toMatchObject({ state: 'ok', value: 30 })
+
+    // Run #1 迟到的 abort 失败与陈旧回包均被单调 runId 拦截
+    calls[0]?.fail(new Error('The operation was aborted.'))
+    await flushPromises()
+    expect(slots.value.get(SLOT_KEY)).toMatchObject({ state: 'ok', value: 30 })
+
+    // 再测 Run #1 迟到 resolve 旧值的路径
+    const second = harness()
+    second.bindings.value = [seriesBinding('24h')]
+    await nextTick()
+    second.bindings.value = [seriesBinding('1h')]
+    await nextTick()
+    second.calls[2]?.settle(okOutcomes(99))
+    await flushPromises()
+    second.calls[0]?.settle(okOutcomes(1))
+    await flushPromises()
+    expect(second.slots.value.get(SLOT_KEY)).toMatchObject({
+      state: 'ok',
+      value: 99,
+    })
+
+    scope.stop()
+    second.scope.stop()
+  })
 })
 
 describe('刷新节拍', () => {

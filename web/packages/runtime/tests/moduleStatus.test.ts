@@ -10,6 +10,8 @@ import { describe, expect, it } from 'vitest'
 import {
   computeModuleStatus,
   countUnboundRequired,
+  hasVisibleStaleData,
+  resolveOverlayStatus,
   showsStatusOverlay,
 } from '../src/moduleStatus'
 import type { ModuleValuesTally } from '../src/moduleValues'
@@ -270,5 +272,35 @@ describe('要不要盖整格', () => {
   it('没自报的模块一律由浮层交代', () => {
     expect(showsStatusOverlay(false, 'stale')).toBe(true)
     expect(showsStatusOverlay(false, 'unbound')).toBe(true)
+  })
+
+  it('自报模块在兄弟槽 error/loading 且存在可见陈旧读数时，浮层挂 stale 角标', () => {
+    const staleWithError = {
+      unboundRequiredCount: 0,
+      tally: tally({ bound: 2, ok: 1, error: 1 }),
+      hasStaleData: true,
+    }
+    expect(hasVisibleStaleData(staleWithError)).toBe(true)
+    expect(resolveOverlayStatus(true, 'error', staleWithError)).toBe('stale')
+
+    const downChannelWithPending = {
+      unboundRequiredCount: 0,
+      tally: tally({ bound: 2, ok: 1, sampled: 1, pending: 1 }),
+      connectionState: 'reconnecting' as const,
+    }
+    expect(hasVisibleStaleData(downChannelWithPending)).toBe(true)
+    expect(resolveOverlayStatus(true, 'loading', downChannelWithPending)).toBe(
+      'stale',
+    )
+
+    // 没有可见 ok 读数时（全部 error/pending）不误标过期
+    const noVisibleOk = {
+      unboundRequiredCount: 0,
+      tally: tally({ bound: 2, ok: 0, error: 1, pending: 1 }),
+      hasStaleData: true,
+      connectionState: 'closed' as const,
+    }
+    expect(hasVisibleStaleData(noVisibleOk)).toBe(false)
+    expect(resolveOverlayStatus(true, 'error', noVisibleOk)).toBeNull()
   })
 })

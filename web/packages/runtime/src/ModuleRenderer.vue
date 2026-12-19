@@ -213,7 +213,7 @@ watchEffect((onCleanup) => {
 })
 
 // ⚠ 读取器在 computed 里调用：对取数源的响应式依赖由那次调用建立
-const { evaluated, meta, showStatusOverlay } = useModuleEvaluation({
+const { evaluated, meta, overlayStatus } = useModuleEvaluation({
   manifest: () => manifest.value,
   bindings: () => props.bindings ?? [],
   nodeId: () => props.nodeId,
@@ -238,8 +238,6 @@ const { evaluated, meta, showStatusOverlay } = useModuleEvaluation({
   // 没装取数源、或装的那份不说连接态 = 这里没有实时通道，模块永不标陈旧
   connectionState: () => runtimeData.connectionState?.(),
 })
-
-const status = computed(() => meta.value.status ?? 'connected')
 
 /** 渲染根要不要套卡片框，由清单声明，不按模块类型判断。 */
 const isCard = computed(() => (manifest.value?.chrome ?? 'card') === 'card')
@@ -296,8 +294,8 @@ const chrome = computed(() =>
         <slot />
       </component>
       <ModuleStatusOverlay
-        v-if="showStatusOverlay"
-        :status="status"
+        v-if="overlayStatus !== null"
+        :status="overlayStatus"
         :message="meta.errorMessage ?? ''"
       />
     </template>

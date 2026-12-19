@@ -45,15 +45,12 @@ export interface SeriesSlotsInput {
 /** 一条时序槽都不接管。 */
 const NO_SLOTS: ReadonlyMap<string, BindingSlot> = new Map()
 
-/** 没有在飞的那一轮时的签名，任何回来的结果都对不上它。 */
-const NO_RUN = ''
-
 /** 一格模块的在飞状态。 */
 interface RunState {
   slots: ShallowRef<ReadonlyMap<string, BindingSlot>>
   inFlight: AbortController | null
-  /** 当前这一轮的签名。 */
-  running: string
+  /** 单调递增的取数代数，防止 A -> B -> A 同签名 ABA 竞态覆写最新轮次。 */
+  runId: number
   /** 上一轮每条请求的取数身份。 */
   carried: ReadonlyMap<string, string>
 }
@@ -61,22 +58,24 @@ interface RunState {
 /**
  * 收下一轮取数的结果。
  * ⚠ abort 只让请求早点返回，拦不住**已经拿到结果**的那一次：晚到的结果必须
- * 自己认输，否则换了绑定之后旧数据还会覆盖上来一次。
+ * 按单调递增的 `runId` 自己认输，避免 `A -> B -> A` 签名回退时覆盖最新一轮。
  * @param state 这一格的在飞状态
+ * @param runId 本轮取数的唯一代数
  * @param current 发起这一轮的计划
  * @param pending 取数适配器给的承诺
  */
 async function settle(
   state: RunState,
+  runId: number,
   current: SeriesPlan,
   pending: Promise<ReadonlyMap<string, SeriesOutcome>>,
 ): Promise<void> {
   try {
     const outcomes = await pending
-    if (state.running !== current.signature) return
+    if (state.runId !== runId) return
     state.slots.value = slotsOfOutcomes(current, outcomes)
   } catch (error) {
-    if (state.running !== current.signature) return
+    if (state.runId !== runId) return
     state.slots.value = slotsOfFailure(current, readErrorMessage(error))
   }
 }
@@ -92,21 +91,20 @@ function start(
   current: SeriesPlan,
   read: SeriesReader | undefined,
 ): void {
+  const runId = ++state.runId
   state.inFlight?.abort()
   state.inFlight = null
   if (read === undefined) {
-    state.running = NO_RUN
     state.slots.value = NO_SLOTS
     state.carried = new Map()
     return
   }
-  state.running = current.signature
   state.slots.value = openingSlots(current, state.slots.value, state.carried)
   state.carried = current.detailKeys
   if (current.requests.length === 0) return
   const own = new AbortController()
   state.inFlight = own
-  void settle(state, current, read(current.requests, own.signal))
+  void settle(state, runId, current, read(current.requests, own.signal))
 }
 
 /**
@@ -121,7 +119,7 @@ export function useSeriesSlots(
   const state: RunState = {
     slots: shallowRef<ReadonlyMap<string, BindingSlot>>(NO_SLOTS),
     inFlight: null,
-    running: NO_RUN,
+    runId: 0,
     carried: new Map(),
   }
   const plan = computed(() =>
@@ -137,9 +135,9 @@ export function useSeriesSlots(
     { immediate: true },
   )
   onScopeDispose(() => {
+    state.runId += 1
     state.inFlight?.abort()
     state.inFlight = null
-    state.running = NO_RUN
   })
   return state.slots
 }

@@ -98,3 +98,36 @@ export function showsStatusOverlay(
 ): boolean {
   return !ownsStatusDisplay || status === 'unbound' || status === 'stale'
 }
+
+/**
+ * 这一格有没有正展示在屏幕上的陈旧读数（按需缓存超期或实时通道断连）。
+ * ⚠ 自报逐格交代的模块即便因兄弟槽 error/pending 将整体状态压成 error/loading，
+ * 只要屏上仍有陈旧读数可见，外层浮层仍必须挂出不遮挡的陈旧角标（runtime-resilience）。
+ * @param input 渲染失败标记、必绑缺口、各档槽计数与通道连接态
+ */
+export function hasVisibleStaleData(input: ModuleStatusInput): boolean {
+  if (input.hasRenderError === true || input.unboundRequiredCount > 0) {
+    return false
+  }
+  if (input.tally.ok === 0) return false
+  return (
+    input.hasStaleData === true ||
+    (input.tally.sampled > 0 && isChannelDown(input.connectionState))
+  )
+}
+
+/**
+ * 决定外层状态浮层实际展示的档位；无需浮层时返回 `null`。
+ * @param ownsStatusDisplay 模块自报「逐格状态我自己交代」
+ * @param status 折出来的整块状态
+ * @param input 用于在兄弟槽 error/loading 时仍识别可见陈旧读数
+ */
+export function resolveOverlayStatus(
+  ownsStatusDisplay: boolean,
+  status: ModuleStatus,
+  input: ModuleStatusInput,
+): ModuleStatus | null {
+  if (showsStatusOverlay(ownsStatusDisplay, status)) return status
+  if (ownsStatusDisplay && hasVisibleStaleData(input)) return 'stale'
+  return null
+}
