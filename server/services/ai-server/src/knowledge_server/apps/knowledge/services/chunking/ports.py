@@ -67,7 +67,7 @@ def limits_for(
     return ChunkLimits(
         max_tokens=ceiling,
         min_tokens=max(0, min(min_tokens, ceiling // 2)),
-        overlap_chars=max(0, min(overlap_chars, ceiling)),
+        overlap_chars=max(0, min(overlap_chars, ceiling // 2)),
     )
 
 

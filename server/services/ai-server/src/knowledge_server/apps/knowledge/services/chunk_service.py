@@ -28,6 +28,23 @@ from knowledge_server.apps.knowledge.services.parsing.ports import Locator
 NEIGHBOURS = 1
 
 
+def _locator_out(raw: dict[str, Any]) -> LocatorOut:
+    """还原定位：同页清空 page_end 并补齐可读 label。Args: raw。"""
+    location = LocatorOut.model_validate(raw)
+    page_end = None if location.page_end == location.page else location.page_end
+    label = (
+        location.label
+        or Locator(
+            page=location.page,
+            page_end=page_end,
+            sheet=location.sheet,
+            row=location.row,
+            path=tuple(location.path),
+        ).label()
+    )
+    return location.model_copy(update={"page_end": page_end, "label": label})
+
+
 @dataclass(frozen=True)
 class ChunkContext:
     """一块原文与它的前后文。"""
@@ -45,17 +62,7 @@ class ChunkContext:
 
     def citation_location(self) -> LocatorOut:
         """还原原件里的页码、表格或标题路径。"""
-        location = LocatorOut.model_validate(self.locator)
-        if location.label:
-            return location
-        label = Locator(
-            page=location.page,
-            page_end=location.page_end,
-            sheet=location.sheet,
-            row=location.row,
-            path=tuple(location.path),
-        ).label()
-        return location.model_copy(update={"label": label})
+        return _locator_out(self.locator)
 
 
 async def read_around(
@@ -123,7 +130,7 @@ async def read_window(
         chunk_id=chunk_id,
         document_title=part.title,
         heading_path=part.heading,
-        locator=LocatorOut.model_validate(part.locator),
+        locator=_locator_out(part.locator),
         text=part.text,
         offset=window.offset,
         total_chars=part.total_chars,

@@ -18,6 +18,9 @@ from ai_server.apps.runtime_params.schemas import (
     Value,
 )
 from knowledge_server import runtime_params_store as knowledge_store
+from knowledge_server.apps.knowledge.services.chunking.ports import (
+    WINDOW_HEADROOM,
+)
 from knowledge_server.settings import Settings as Knowledge
 from lib.auth import CallerContext
 from lib.db import Database, PoolProfile
@@ -159,15 +162,23 @@ def _apply[Config: Assistant | Knowledge](
                 ),
             ),
         ) from None
-    if (
-        isinstance(result, Knowledge)
-        and result.chunk_min_tokens > result.embedding_max_input_tokens
-    ):
-        raise _rejected(
-            "chunk_min_tokens",
-            "runtime_param_combination_invalid",
-            "分块最小长度不能超过嵌入输入窗口",
+    if isinstance(result, Knowledge):
+        if result.chunk_min_tokens > result.embedding_max_input_tokens:
+            raise _rejected(
+                "chunk_min_tokens",
+                "runtime_param_combination_invalid",
+                "分块最小长度不能超过嵌入输入窗口",
+            )
+        max_overlap = (
+            max(1, int(result.embedding_max_input_tokens * WINDOW_HEADROOM))
+            // 2
         )
+        if result.chunk_overlap_chars > max_overlap:
+            raise _rejected(
+                "chunk_overlap_chars",
+                "runtime_param_combination_invalid",
+                "分块重叠字符数不能超过嵌入有效窗口的一半",
+            )
     return result
 
 

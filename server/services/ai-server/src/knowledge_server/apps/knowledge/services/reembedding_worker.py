@@ -1,6 +1,7 @@
 """后台整库重嵌：每次认领一批，成功后短事务切换活动索引。"""
 
 import asyncio
+import math
 import uuid
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
@@ -22,7 +23,26 @@ from llmcore.embedding_snapshot import EmbeddingBatch
 _logger = get_logger("knowledge.reembedding")
 BATCH_TIMEOUT_S = 60.0
 LEASE_SECONDS = 90
+BATCH_TIMEOUT_HEADROOM_S = 30.0
+LEASE_HEADROOM_SECONDS = 30
 POLL_SECONDS = 1.0
+
+
+def reembedding_timeouts(embedding_timeout_s: float) -> tuple[float, int]:
+    """根据单批嵌入超时推导整批时限与租约时长，避免超时倒置。
+
+    Args: embedding_timeout_s。
+    """
+    batch_timeout_s = max(
+        BATCH_TIMEOUT_S, float(embedding_timeout_s) + BATCH_TIMEOUT_HEADROOM_S
+    )
+    lease_seconds = max(
+        LEASE_SECONDS,
+        math.ceil(batch_timeout_s) + LEASE_HEADROOM_SECONDS,
+    )
+    return batch_timeout_s, lease_seconds
+
+
 SOURCE_RECOVERIES_PER_TICK = 8
 MOVED = "库内容在重嵌期间发生了变化，请重新预览"
 CONTENDED = "原文行正在被占用或已改变，本次未切换，请重新预览"
@@ -70,11 +90,13 @@ class ReembeddingSteps:
     embedder: SnapshotEmbedder
     refresh: Callable[[], Awaitable[object]]
     batch_size: int
+    batch_timeout_s: float = BATCH_TIMEOUT_S
+    lease_seconds: int = LEASE_SECONDS
 
     async def run_one(self) -> bool:
         """认领并执行一批；空闲时回收有限量的未发布向量。"""
         async with self.sessions() as session:
-            row = await jobs.claim(session, LEASE_SECONDS)
+            row = await jobs.claim(session, self.lease_seconds)
             if row is None:
                 return False
             if row.lease_token is None:
@@ -92,7 +114,7 @@ class ReembeddingSteps:
         )
         try:
             try:
-                async with asyncio.timeout(BATCH_TIMEOUT_S):
+                async with asyncio.timeout(self.batch_timeout_s):
                     await self._process(work)
             except TimeoutError:
                 await self._fail(work, FAILED_BATCH)
