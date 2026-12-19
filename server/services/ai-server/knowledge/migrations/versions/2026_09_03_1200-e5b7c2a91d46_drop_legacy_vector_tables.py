@@ -41,7 +41,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    """把两张表建回来——**空的**。
+    """把旧向量表按建表时的原始结构建回来——**空的**。
 
     ⚠ 建回来只是让「新结构 + 旧代码」在结构上跑得动，数据回不来。旧代码读到
     空表的表现是「这个库检索不到任何东西」，而不是报错——所以真要回退，
@@ -50,18 +50,29 @@ def downgrade() -> None:
     op.execute("SET lock_timeout = '5s'")
     op.execute(
         f'CREATE TABLE IF NOT EXISTS "{SCHEMA}".kb_chunk_vectors ('
-        "chunk_id uuid NOT NULL, "
+        "id uuid NOT NULL, "
         "base_id uuid NOT NULL, "
-        "dimensions integer NOT NULL, "
+        "chunk_id uuid NOT NULL, "
+        "embedding bytea NOT NULL, "
         "embedding_model varchar(128) NOT NULL, "
-        "vector bytea NOT NULL, "
+        "dimensions integer NOT NULL, "
         "created_at timestamptz NOT NULL DEFAULT now(), "
         "updated_at timestamptz NOT NULL DEFAULT now(), "
-        "CONSTRAINT pk_kb_chunk_vectors PRIMARY KEY (chunk_id), "
+        "CONSTRAINT pk_kb_chunk_vectors PRIMARY KEY (id), "
+        "CONSTRAINT fk_kb_chunk_vectors_base_id_kb_bases "
+        f'FOREIGN KEY (base_id) REFERENCES "{SCHEMA}".kb_bases(id) '
+        "ON DELETE CASCADE, "
         "CONSTRAINT fk_kb_chunk_vectors_chunk_id_kb_chunks "
         f'FOREIGN KEY (chunk_id) REFERENCES "{SCHEMA}".kb_chunks(id) '
         "ON DELETE CASCADE, "
-        "CONSTRAINT fk_kb_chunk_vectors_base_id_kb_bases "
-        f'FOREIGN KEY (base_id) REFERENCES "{SCHEMA}".kb_bases(id) '
-        "ON DELETE CASCADE)"
+        "CONSTRAINT dimensions_positive CHECK (dimensions > 0), "
+        "CONSTRAINT vector_present CHECK (octet_length(embedding) > 0))"
+    )
+    op.execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS uq_kb_chunk_vectors_chunk "
+        f'ON "{SCHEMA}".kb_chunk_vectors (chunk_id)'
+    )
+    op.execute(
+        "CREATE INDEX IF NOT EXISTS ix_kb_chunk_vectors_base "
+        f'ON "{SCHEMA}".kb_chunk_vectors (base_id)'
     )

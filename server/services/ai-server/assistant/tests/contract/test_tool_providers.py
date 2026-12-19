@@ -199,3 +199,21 @@ def test_twin_entity_identity_remains_required_text() -> None:
     assert entities["properties"]["section"]["type"] == "string"
     assert detail["properties"]["id"]["type"] == "string"
     assert detail["required"] == ["section", "id"]
+
+
+def test_report_set_page_spec_bounds_match_backend_page_settings() -> None:
+    """report.set_page 的字号与边距范围与后端 PageSettings 一致（BUG-317）。"""
+    spec = next(
+        item for item in report.REPORT_SPECS if item.name == "report.set_page"
+    )
+    properties = spec.parameters["properties"]
+    assert properties["font_size_pt"]["minimum"] == 6
+    assert properties["font_size_pt"]["maximum"] == 72
+    for key in (
+        "margin_top_cm",
+        "margin_bottom_cm",
+        "margin_left_cm",
+        "margin_right_cm",
+    ):
+        assert properties[key]["minimum"] == 0
+        assert properties[key]["maximum"] == 10
