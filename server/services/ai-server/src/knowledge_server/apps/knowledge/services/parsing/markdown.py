@@ -128,10 +128,13 @@ def _table_row(
 
     Args: walk, header, cells, row。
     """
+    text = paired(header, cells) if header else " | ".join(cells)
+    if not text.strip():
+        return
     walk.made.append(
         Block(
             kind="table_row",
-            text=paired(header, cells) if header else " | ".join(cells),
+            text=text,
             locator=Locator(
                 sheet=f"表 {walk.tables}", row=row, path=path_of(walk.stack)
             ),
@@ -174,7 +177,9 @@ def _step(walk: _Walk, tokens: list[Token], index: int) -> int:
     if kind in ("fence", "code_block"):
         # ⚠ 整块成一块，不按行拆：拆开的话代码的上下文没了，而里面的 `#`
         # 与 `-` 会被后面每一层当成标题与列表
-        _emit(walk, "paragraph", tokens[index].content.rstrip("\n"))
+        code = tokens[index].content.rstrip("\n")
+        if code.strip():
+            _emit(walk, "paragraph", code)
     elif kind == "list_item_open":
         walk.items.append(tokens[index].info)
     elif kind == "list_item_close" and walk.items:

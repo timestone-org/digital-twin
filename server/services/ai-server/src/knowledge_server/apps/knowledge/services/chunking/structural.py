@@ -18,11 +18,13 @@
 
 from dataclasses import dataclass, replace
 
+from knowledge_server.apps.knowledge.models.chunk import HEADING_MAX_LENGTH
 from knowledge_server.apps.knowledge.services.chunking.ports import (
     Chunk,
     ChunkLimits,
 )
 from knowledge_server.apps.knowledge.services.chunking.sentences import (
+    fitting_chars,
     sized_pieces,
 )
 from knowledge_server.apps.knowledge.services.chunking.tokens import estimated
@@ -37,11 +39,32 @@ _FRAME_SEPARATORS = 2
 
 
 def path_label(locator: Locator) -> str:
-    """标题路径摊成一句。
+    """标题路径摊成一句（不超过数据库列上限）。
 
     Args: locator。
     """
-    return " > ".join(locator.path)
+    return " > ".join(locator.path)[:HEADING_MAX_LENGTH]
+
+
+def bounded_heading(
+    path: tuple[str, ...], max_tokens: int | None = None
+) -> str:
+    """标题路径截断至列上限，且在给定窗口预算内留足正文空间。
+
+    Args: path, max_tokens。
+    """
+    raw = " > ".join(path)[:HEADING_MAX_LENGTH]
+    if not raw or max_tokens is None:
+        return raw
+    heading_budget = max(0, max_tokens // 2 - _FRAME_SEPARATORS)
+    if heading_budget <= 0:
+        return ""
+    if estimated(raw) <= heading_budget:
+        return raw
+    trimmed = raw[: fitting_chars(raw, heading_budget)]
+    while trimmed and estimated(trimmed) > heading_budget:
+        trimmed = trimmed[:-1]
+    return trimmed
 
 
 def sized_blocks(blocks: tuple[Block, ...], max_tokens: int) -> list[Block]:
@@ -58,7 +81,10 @@ def sized_blocks(blocks: tuple[Block, ...], max_tokens: int) -> list[Block]:
     """
     made: list[Block] = []
     for block in blocks:
-        reserved = estimated(path_label(block.locator)) + _FRAME_SEPARATORS
+        if not block.text.strip():
+            continue
+        heading = bounded_heading(block.locator.path, max_tokens)
+        reserved = (estimated(heading) + _FRAME_SEPARATORS) if heading else 0
         budget = max(1, max_tokens - reserved)
         if estimated(block.text) <= budget:
             made.append(block)
@@ -95,7 +121,9 @@ class StructuralChunker:
             # 漏算的换行足以把一块顶出窗口
             cost = estimated(block.text) + 1
             if pending and _cuts_here(pending[-1], block, tokens, cost, limits):
-                made.append(_flushed(pending, carry, len(made)))
+                flushed = _flushed(pending, carry, len(made), room)
+                if flushed is not None:
+                    made.append(flushed)
                 # ⚠ 只有「同一节里太长了」这一种断法才往下带尾巴。换节还带的
                 # 话，新块的开头会挂着上一节的结论，而那正是「引用指错地方」
                 # 的来路
@@ -108,13 +136,15 @@ class StructuralChunker:
             if not pending:
                 # 标题路径会拼进这一块的开头，先把它的位子占上。⚠ 按首块的
                 # 路径预留：最后拼上去的是这几块的公共祖先，而祖先只会更短
-                tokens += (
-                    estimated(path_label(block.locator)) + _FRAME_SEPARATORS
-                )
+                heading = bounded_heading(block.locator.path, room)
+                if heading:
+                    tokens += estimated(heading) + _FRAME_SEPARATORS
             pending.append(block)
             tokens += cost
         if pending:
-            made.append(_flushed(pending, carry, len(made)))
+            flushed = _flushed(pending, carry, len(made), room)
+            if flushed is not None:
+                made.append(flushed)
         return tuple(made)
 
 
@@ -183,16 +213,22 @@ def _carried(rows: list[Block], overlap: int) -> str:
     return tail.strip()
 
 
-def _flushed(rows: list[Block], carry: str, start: int) -> Chunk:
-    """把攒着的那几块收成一个 chunk。
+def _flushed(
+    rows: list[Block], carry: str, start: int, max_tokens: int
+) -> Chunk | None:
+    """把攒着的那几块收成一个 chunk；正文与标题均为空时返回 None。
 
-    Args: rows, carry（上一块带下来的尾巴）, start（已经收了几个）。
+    Args: rows, carry（上一块带下来的尾巴）, start（已经收了几个）, max_tokens。
     """
     path = _common_path(rows)
-    heading = " > ".join(path)
-    body = "\n".join(one.text for one in _without_echo(rows, path))
-    core = f"{carry}\n{body}" if carry else body
-    text = f"{heading}\n{core}" if heading else core
+    heading = bounded_heading(path, max_tokens)
+    body = "\n".join(
+        one.text for one in _without_echo(rows, path) if one.text.strip()
+    )
+    core = f"{carry}\n{body}" if carry and body else (carry or body)
+    text = f"{heading}\n{core}" if heading and core else (heading or core)
+    if not text.strip():
+        return None
     return Chunk(
         ordinal=start,
         text=text,

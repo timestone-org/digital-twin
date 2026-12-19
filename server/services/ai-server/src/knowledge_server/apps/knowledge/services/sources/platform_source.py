@@ -18,7 +18,6 @@
 """
 
 import json
-import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from http import HTTPStatus
@@ -36,6 +35,7 @@ from knowledge_server.apps.knowledge.schemas.source_config import (
     PlatformSourceConfig,
     PlatformSourcePreview,
     PlatformSourcePreviewSample,
+    check_platform_source_path,
 )
 from knowledge_server.apps.knowledge.services.parsing import RawItem
 from knowledge_server.apps.knowledge.services.sources.ports import (
@@ -54,7 +54,6 @@ PAGE_SIZE = 50
 MAX_ITEM_CHARS = 20_000
 # 条目标题的后缀，解析器按它分派
 _SUFFIX = ".md"
-_RECORDS_PATH = re.compile(r"/api/v1/platform/dataset-tables/[^/]+/records/?")
 TEMPORARY_HTTP_STATUSES = (
     HTTPStatus.REQUEST_TIMEOUT,
     HTTPStatus.TOO_MANY_REQUESTS,
@@ -200,8 +199,7 @@ class PlatformSource:
         self, config: Mapping[str, Any], page: int, *, is_preview: bool = False
     ) -> list[Mapping[str, Any]]:
         path = _config(config, "path", "")
-        if not path.startswith("/"):
-            raise ValidationFailed("这一路来源的路径没配，或者不是一条平台路径")
+        check_platform_source_path(path)
         params = {
             _config(config, "page_param", "page"): str(page),
             _config(config, "size_param", "size"): (
@@ -226,7 +224,7 @@ class PlatformSource:
                 "无法读取来源，请检查来源配置后重新同步"
             ) from error
         try:
-            return _rows(answer.json(), should_reject_cursor=is_preview)
+            return _rows(answer.json(), should_reject_cursor=True)
         except ValueError as error:
             raise SourceReadFailed(
                 "来源响应不是有效 JSON，请检查平台路径后重新同步"
@@ -270,8 +268,7 @@ def _check_preview_path(path: str) -> None:
         or {".", ".."}.intersection(parsed.path.split("/"))
     ):
         raise ValidationFailed("试读只支持 /api/v1/platform/ 下的业务接口")
-    if _RECORDS_PATH.fullmatch(parsed.path):
-        raise ValidationFailed("平台来源暂不支持游标分页，请选择页码分页接口")
+    check_platform_source_path(path)
 
 
 def _sample(

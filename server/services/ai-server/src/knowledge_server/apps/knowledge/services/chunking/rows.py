@@ -14,7 +14,7 @@ from knowledge_server.apps.knowledge.services.chunking.ports import (
     ChunkLimits,
 )
 from knowledge_server.apps.knowledge.services.chunking.structural import (
-    path_label,
+    bounded_heading,
     sized_blocks,
 )
 from knowledge_server.apps.knowledge.services.chunking.tokens import estimated
@@ -42,7 +42,7 @@ class RowChunker:
         for block in sized_blocks(document.blocks, limits.max_tokens):
             if not block.text.strip():
                 continue
-            heading = path_label(block.locator)
+            heading = bounded_heading(block.locator.path, limits.max_tokens)
             text = f"{heading}\n{block.text}" if heading else block.text
             made.append(
                 Chunk(

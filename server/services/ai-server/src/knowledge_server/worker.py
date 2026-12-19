@@ -35,6 +35,7 @@ from knowledge_server.apps.knowledge.services.parse_pool import RecyclingPool
 from knowledge_server.apps.knowledge.services.reembedding_worker import (
     ReembeddingConsumer,
     ReembeddingSteps,
+    reembedding_timeouts,
 )
 from knowledge_server.apps.knowledge.services.source_recovery import (
     SourceVersionRecovery,
@@ -133,6 +134,9 @@ def _reembedding_consumer(
         target,
         container.settings.ingest_claim_idle_ms / 1000,
     )
+    batch_timeout_s, lease_seconds = reembedding_timeouts(
+        container.settings.embedding_timeout_s
+    )
     steps = ReembeddingSteps(
         container.database.session,
         (
@@ -142,6 +146,8 @@ def _reembedding_consumer(
         ),
         _refresh_for_reembedding(container),
         container.settings.embedding_batch_size,
+        batch_timeout_s=batch_timeout_s,
+        lease_seconds=lease_seconds,
     )
     return ReembeddingConsumer(steps, recover_sources=recovery.run_one)
 

@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from knowledge_server.apps.knowledge import crud
 from knowledge_server.apps.knowledge.crud.figure import FigureWrite
+from knowledge_server.apps.knowledge.models.figure import CAPTION_MAX_LENGTH
 from knowledge_server.apps.knowledge.services.chunking import Chunk
 from knowledge_server.apps.knowledge.services.parsing import (
     Figure,
@@ -108,7 +109,7 @@ async def _put_one(
         ordinal=at,
         kind=one.kind,
         page=one.page,
-        caption=one.caption,
+        caption=one.caption[:CAPTION_MAX_LENGTH],
         object_key=key,
         media_type=stored_media,
         byte_size=len(one.content),

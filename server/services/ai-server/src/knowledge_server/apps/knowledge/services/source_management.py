@@ -16,6 +16,7 @@ from knowledge_server.apps.knowledge.schemas import SourceOut
 from knowledge_server.apps.knowledge.schemas.source_config import (
     PlatformSourceConfig,
     PlatformSourcePreview,
+    check_platform_source_path,
 )
 from knowledge_server.apps.knowledge.schemas.source_patch import (
     SourceMetadataIn,
@@ -95,6 +96,7 @@ async def update(
             raise ValidationFailed(
                 "平台来源配置无效，请检查路径与字段"
             ) from error
+        check_platform_source_path(after.path)
         if _identity(before) != _identity(after) and has_imported:
             raise SourceIdentityInUse(
                 "该来源已经导入资料，请新建来源以更换路径或记录标识字段"
