@@ -209,3 +209,40 @@ async def test_bug094_preview_preserves_cancellation_on_process_lookup(
         await preview._browser(b"{}")  # pyright: ignore[reportPrivateUsage]
 
     process.wait.assert_awaited_once()
+
+
+async def test_bug331_preview_bounds_wait_and_suppresses_permission_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """BUG-331: killpg 遇 PermissionError 且 wait 超时时不覆盖超时异常。"""
+    process = MagicMock()
+    process.pid = 999997
+    process.returncode = None
+
+    async def stuck_wait() -> int:
+        await asyncio.sleep(10)
+        return 0
+
+    async def slow_communicate(_payload: bytes) -> tuple[bytes, bytes]:
+        await asyncio.sleep(10)
+        return (b"", b"")
+
+    process.wait = stuck_wait
+    process.communicate = slow_communicate
+    process.kill = MagicMock(side_effect=PermissionError(1, "reused pgid"))
+    monkeypatch.setattr(preview, "RENDER_BUDGET", 0.02)
+    monkeypatch.setattr(preview, "_KILL_GRACE_S", 0.02)
+    monkeypatch.setattr(
+        preview.asyncio,
+        "create_subprocess_exec",
+        AsyncMock(return_value=process),
+    )
+    if hasattr(preview.os, "killpg"):
+        monkeypatch.setattr(
+            preview.os,
+            "killpg",
+            MagicMock(side_effect=PermissionError(1, "reused pgid")),
+        )
+
+    with pytest.raises(TimeoutError):
+        await preview._browser(b"{}")  # pyright: ignore[reportPrivateUsage]

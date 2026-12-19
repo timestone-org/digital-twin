@@ -498,3 +498,37 @@ async def test_new_content_compression_reads_and_writes_its_own_version(
         is not None
     )
     assert await store.stat(keys.model_variant_key(ASSET_ID, "high")) is None
+
+
+async def test_gltf_json_original_is_saved_with_gltf_extension(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """BUG-328: glTF JSON 原件以 .gltf 扩展名交给压缩器，不伪装成 .glb。"""
+    rows = [FakeRow("high", "pending")]
+    recorder = install_fakes(monkeypatch, asset=FakeAsset(), rows=rows)
+    seen_sources: list[str] = []
+
+    async def capture_run(
+        *, script: Path, node: str, source: Path, output: Path, ratio: float
+    ) -> None:
+        del script, node, ratio
+        seen_sources.append(source.name)
+        assert await asyncio.to_thread(source.is_file)
+        await asyncio.to_thread(output.write_bytes, b"glTF-out")
+
+    monkeypatch.setattr(compress_worker, "run_compressor", capture_run)
+    store = FakeObjectStore()
+    await store.put_bytes(
+        keys.model_key(ASSET_ID),
+        b'{"asset":{"version":"2.0"}}',
+        content_type="model/gltf+json",
+    )
+
+    await build(store).compress(ASSET_ID)
+
+    assert seen_sources == ["original.gltf"] * 3
+    assert sorted(name for name, _ in recorder.ready) == [
+        "high",
+        "low",
+        "medium",
+    ]
