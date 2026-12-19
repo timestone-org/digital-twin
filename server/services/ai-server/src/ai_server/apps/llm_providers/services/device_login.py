@@ -31,6 +31,8 @@ _logger = get_logger("platform.llm_providers.login")
 _KEY_PREFIX = "platform:llm-device-login"
 # 句柄的字节数。它是这次登录的唯一凭证，短了就能被猜
 _REF_BYTES = 24
+# 同一登录句柄的单飞轮询锁时长，覆盖上游轮询与换票往返
+_POLL_LOCK_TTL_S = 30
 
 
 class CredentialSink(Protocol):
@@ -135,6 +137,24 @@ class DeviceLogin:
         pending = _read_pending(await self._cache.get_json(_key(ref)))
         if pending is None or pending.provider_id != provider_id:
             raise LlmLoginSessionExpired("这次登录已经过期，请重新开始")
+        lock_key = _poll_lock_key(ref)
+        holder = secrets.token_hex(8)
+        if not await self._cache.set_if_absent(
+            lock_key, holder, ttl_s=_POLL_LOCK_TTL_S
+        ):
+            return LoginProgress(is_done=False, interval_s=pending.interval_s)
+        try:
+            current = _read_pending(await self._cache.get_json(_key(ref)))
+            if current is None or current.provider_id != provider_id:
+                raise LlmLoginSessionExpired("这次登录已经过期，请重新开始")
+            return await self._poll_once(ref, current, actor=actor)
+        finally:
+            await self._cache.delete_if_owner(lock_key, holder)
+
+    async def _poll_once(
+        self, ref: str, pending: _Pending, *, actor: str | None
+    ) -> LoginProgress:
+        """持有单飞锁时执行一次上游轮询、换票与凭据入库。"""
         polled = await self._oauth.poll_device_code(
             device_auth_id=pending.device_auth_id,
             user_code=pending.user_code,
@@ -161,6 +181,10 @@ class DeviceLogin:
 
 def _key(ref: str) -> str:
     return f"{_KEY_PREFIX}:{ref}"
+
+
+def _poll_lock_key(ref: str) -> str:
+    return f"{_KEY_PREFIX}:poll:{ref}"
 
 
 def _pending_json(

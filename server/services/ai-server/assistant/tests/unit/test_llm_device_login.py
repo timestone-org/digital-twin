@@ -5,8 +5,10 @@
 换到令牌之后立刻作废这次登录（留着的话同一个码能被再换一次）。
 """
 
+import asyncio
+import datetime as dt
 import uuid
-from typing import Any
+from typing import Any, cast
 
 import httpx
 import pytest
@@ -150,3 +152,67 @@ async def test_a_handle_polled_under_another_provider_is_refused() -> None:
     with pytest.raises(LlmLoginSessionExpired):
         await login.poll(started.ref, provider_id=uuid.uuid4(), actor=ACTOR)
     assert saved.bundles == []
+
+
+async def test_concurrent_poll_same_handle_is_single_flight() -> None:
+    """同一登录句柄并发轮询时单飞执行，不重复换票与重复落库。"""
+    poll_started = asyncio.Event()
+    release_poll = asyncio.Event()
+    poll_calls = 0
+    exchange_calls = 0
+
+    class _SlowOAuth:
+        async def start_device_code(self) -> Any:
+            return type(
+                "Started",
+                (),
+                {
+                    "device_auth_id": "dev-1",
+                    "user_code": "ABCD-1234",
+                    "verification_uri": "https://example.test/verify",
+                    "interval_s": 5,
+                    "expires_in_s": 300,
+                },
+            )()
+
+        async def poll_device_code(self, **_kwargs: Any) -> Any:
+            nonlocal poll_calls
+            poll_calls += 1
+            poll_started.set()
+            await release_poll.wait()
+            return type(
+                "Polled",
+                (),
+                {"grant": object(), "interval_s": 5},
+            )()
+
+        async def exchange_code(self, _grant: object) -> TokenBundle:
+            nonlocal exchange_calls
+            exchange_calls += 1
+            return TokenBundle(
+                access_token="at-1",
+                refresh_token="rt-1",
+                expires_at=dt.datetime.now(dt.UTC) + dt.timedelta(hours=1),
+            )
+
+    saved = _Saved()
+    login = DeviceLogin(
+        oauth=cast("Any", _SlowOAuth()),
+        cache=InMemoryCache(),
+        store=saved,
+    )
+    started = await login.start(PROVIDER)
+
+    first = asyncio.create_task(
+        login.poll(started.ref, provider_id=PROVIDER, actor=ACTOR)
+    )
+    await poll_started.wait()
+    second = await login.poll(started.ref, provider_id=PROVIDER, actor=ACTOR)
+    assert second.is_done is False
+    release_poll.set()
+    first_result = await first
+
+    assert first_result.is_done is True
+    assert poll_calls == 1
+    assert exchange_calls == 1
+    assert len(saved.bundles) == 1
