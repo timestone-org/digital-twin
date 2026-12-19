@@ -38,7 +38,10 @@ EXTERNAL_PARSER_ABSENT = (
 
 
 def index_capability_of(
-    column_dimensions: int, model_dimensions: int = 0
+    column_dimensions: int,
+    model_dimensions: int = 0,
+    *,
+    supported_dimensions: frozenset[int] = frozenset(),
 ) -> IndexCapabilityOut:
     """检索由哪两路组成，以及维数此刻对不对得上。
 
@@ -46,25 +49,32 @@ def index_capability_of(
     库上那一列的维数与此刻这一路嵌入模型的维数**对不上**——那时每一份文档都会
     摄取失败，而只看文档状态的话，那句错像是文档本身有问题。
 
-    Args: column_dimensions（库上那一列的维数）, model_dimensions（此刻这一路
-        嵌入模型的维数；0 = 没接）。
+    Args: column_dimensions, model_dimensions, supported_dimensions。
     """
     return IndexCapabilityOut(
         vector=PGVECTOR,
         keyword=TRGM,
-        reason=_dimension_gap(column_dimensions, model_dimensions),
+        reason=_dimension_gap(
+            column_dimensions, model_dimensions, supported_dimensions
+        ),
     )
 
 
-def _dimension_gap(column: int, model: int) -> str:
+def _dimension_gap(
+    column: int,
+    model: int,
+    supported: frozenset[int] = frozenset(),
+) -> str:
     """维数对不上时说的那句话；对得上或没接时是空串。
 
-    Args: column（库上那一列的维数）, model（模型算出来的维数）。
+    Args: column, model, supported。
     """
-    if model in (0, column):
+    allowed = supported or frozenset({column})
+    if model == 0 or model in allowed:
         return ""
+    columns = "/".join(str(item) for item in sorted(allowed))
     return (
-        f"这套部署的向量列是 {column} 维，而模型管理页上分配的嵌入模型算出来的"
+        f"这套部署的向量列是 {columns} 维，而模型管理页上分配的嵌入模型算出来的"
         f"是 {model} 维：这样的文档一份都摄取不进来。把 "
         "KNOWLEDGE_EMBEDDING_DIMENSIONS 改成模型的维数，重建向量表后重新解析"
     )
@@ -186,12 +196,12 @@ def capability_of(
     column_dimensions: int = 0,
     installed: Installed | None = None,
     lanes: ModelLanes | None = None,
+    *,
+    supported_dimensions: frozenset[int] = frozenset(),
 ) -> CapabilityOut:
     """这套部署此刻的知识库能力。
 
-    Args: settings, column_dimensions（库上向量列的维数；0 = 还没问到，
-        按配置值算）, installed（装了哪几路来源/策略/外部解析后端）,
-        lanes（几路模型此刻接没接；不给就按配置里的开关答）。
+    Args: settings, column_dimensions, installed, lanes, supported_dimensions。
     """
     installed = installed or Installed()
     if lanes is None:
@@ -215,6 +225,7 @@ def capability_of(
         index=index_capability_of(
             column_dimensions or settings.embedding_dimensions,
             lanes.embedding_dimensions,
+            supported_dimensions=supported_dimensions,
         ),
         rerank=rerank_capability_of(lanes),
     )

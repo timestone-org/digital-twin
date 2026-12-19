@@ -40,7 +40,10 @@ def index_pair(settings: Settings, facts: SchemaFacts) -> IndexPair:
 
     Args: settings, facts。
     """
-    return build_indexes(facts.dimensions_or(settings.embedding_dimensions))
+    return build_indexes(
+        facts.dimensions_or(settings.embedding_dimensions),
+        supported_dimensions=facts.supported_or(settings.embedding_dimensions),
+    )
 
 
 def external_parsers(

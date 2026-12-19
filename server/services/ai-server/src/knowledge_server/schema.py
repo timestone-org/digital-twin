@@ -15,7 +15,7 @@ from sqlalchemy import text
 
 from knowledge_server.apps.knowledge.crud.vector_format import vector_table
 from knowledge_server.apps.knowledge.services.indexing import VECTOR_TABLE
-from knowledge_server.settings import DB_SCHEMA
+from knowledge_server.settings import DB_SCHEMA, WIDE_EMBEDDING_DIMENSIONS
 from lib.db import Database
 from lib.logging import get_logger
 
@@ -41,6 +41,8 @@ class SchemaFacts:
 
     # 向量列的维数；还没问到时是 0
     vector_dimensions: int = 0
+    # 库里所有已建好的物理向量布局维数（如 1024 与 2048 并存）
+    supported_dimensions: frozenset[int] = frozenset()
 
     def dimensions_or(self, configured: int) -> int:
         """问到了就用库上的，没问到用配置的。
@@ -49,21 +51,41 @@ class SchemaFacts:
         """
         return self.vector_dimensions or configured
 
+    def supported_or(self, configured: int) -> frozenset[int]:
+        """返回库上已探测到的全部物理向量维数，未探测时回退默认维数。
+
+        Args: configured。
+        """
+        if self.supported_dimensions:
+            return self.supported_dimensions
+        return frozenset({self.dimensions_or(configured)})
+
 
 async def read_schema_facts(
     database: Database, facts: SchemaFacts, dimensions: int = 0
 ) -> None:
-    """问一次库，把向量列的维数填进这份事实。
+    """问一次库，把全部已建物理向量表的维数填进这份事实。
 
-    Args: database, facts。
+    Args: database, facts, dimensions。
     """
-    table = vector_table(VECTOR_TABLE, dimensions)
+    primary_table = vector_table(VECTOR_TABLE, dimensions)
+    candidates = dict.fromkeys(
+        (
+            primary_table,
+            VECTOR_TABLE,
+            vector_table(VECTOR_TABLE, WIDE_EMBEDDING_DIMENSIONS),
+        )
+    )
+    discovered: dict[str, int] = {}
     try:
         async with database.session() as session:
-            found = await session.execute(
-                _DIMENSIONS, {"schema": DB_SCHEMA, "table": table}
-            )
-            row = found.first()
+            for table in candidates:
+                found = await session.execute(
+                    _DIMENSIONS, {"schema": DB_SCHEMA, "table": table}
+                )
+                row = found.first()
+                if row is not None:
+                    discovered[table] = int(row[0])
     except Exception as error:
         # ⚠ 宽捕获是刻意的：读不到的原因有几十种（库还没起、权限、网络抖动），
         # 而它们要做的事完全一样——退回配置值并说一句
@@ -73,16 +95,20 @@ async def read_schema_facts(
             error=error,
         )
         return
-    if row is None:
+    if not discovered:
         _logger.warning(
             "schema_facts_missing",
             "库里没有向量表，迁移可能没跑完",
-            table=table,
+            table=primary_table,
         )
         return
-    facts.vector_dimensions = int(row[0])
+    facts.supported_dimensions = frozenset(discovered.values())
+    facts.vector_dimensions = discovered.get(
+        primary_table, next(iter(discovered.values()))
+    )
     _logger.info(
         "schema_facts_read",
         "向量列的维数已读到",
         dimensions=facts.vector_dimensions,
+        supported=sorted(facts.supported_dimensions),
     )
