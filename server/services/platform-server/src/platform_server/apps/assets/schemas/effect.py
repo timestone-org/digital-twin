@@ -10,6 +10,7 @@ from platform_server.apps.assets.schemas.common import (
     InputModel,
     OutputModel,
     Utc,
+    reject_non_finite_values,
 )
 
 EFFECT_SCHEMA_VERSION = 1
@@ -40,7 +41,10 @@ class ModelEffectVariableIn(InputModel):
     """特效包声明的一个可绑定变量。"""
 
     model_config = ConfigDict(
-        extra="forbid", str_strip_whitespace=True, populate_by_name=True
+        extra="forbid",
+        str_strip_whitespace=True,
+        populate_by_name=True,
+        allow_inf_nan=False,
     )
 
     key: Identifier
@@ -61,7 +65,10 @@ class ModelEffectThemeIn(InputModel):
     """特效包声明的一套材质与舞台视觉主题。"""
 
     model_config = ConfigDict(
-        extra="allow", str_strip_whitespace=True, populate_by_name=True
+        extra="allow",
+        str_strip_whitespace=True,
+        populate_by_name=True,
+        allow_inf_nan=False,
     )
 
     key: Identifier
@@ -73,7 +80,10 @@ class ModelEffectLayerIn(InputModel):
     """特效包声明的一个可开关三维特效图层。"""
 
     model_config = ConfigDict(
-        extra="allow", str_strip_whitespace=True, populate_by_name=True
+        extra="allow",
+        str_strip_whitespace=True,
+        populate_by_name=True,
+        allow_inf_nan=False,
     )
 
     key: Identifier
@@ -96,7 +106,10 @@ class ModelEffectScenarioConditionIn(InputModel):
     """自动工况切换的一条变量比较条件。"""
 
     model_config = ConfigDict(
-        extra="forbid", str_strip_whitespace=True, populate_by_name=True
+        extra="forbid",
+        str_strip_whitespace=True,
+        populate_by_name=True,
+        allow_inf_nan=False,
     )
 
     var: Identifier
@@ -108,7 +121,10 @@ class ModelEffectScenarioIn(InputModel):
     """特效包声明的一个自动工况场景。"""
 
     model_config = ConfigDict(
-        extra="allow", str_strip_whitespace=True, populate_by_name=True
+        extra="allow",
+        str_strip_whitespace=True,
+        populate_by_name=True,
+        allow_inf_nan=False,
     )
 
     key: Identifier
@@ -147,7 +163,10 @@ class ModelEffectPluginInstanceIn(InputModel):
     """schemaVersion=2 模型特效方案中的一个插件实例条目。"""
 
     model_config = ConfigDict(
-        extra="ignore", str_strip_whitespace=True, populate_by_name=True
+        extra="ignore",
+        str_strip_whitespace=True,
+        populate_by_name=True,
+        allow_inf_nan=False,
     )
 
     key: Identifier
@@ -173,7 +192,10 @@ class ModelEffectDefinitionIn(InputModel):
     """上传的声明式模型特效包正文（支持 v1 存量声明包与 v2 插件组合方案）。"""
 
     model_config = ConfigDict(
-        extra="allow", str_strip_whitespace=True, populate_by_name=True
+        extra="allow",
+        str_strip_whitespace=True,
+        populate_by_name=True,
+        allow_inf_nan=False,
     )
 
     schema_version: int = Field(
@@ -219,6 +241,7 @@ class ModelEffectDefinitionIn(InputModel):
         _check_unique([item.key for item in self.plugins], "插件实例")
         _check_unique([p.key for p in self.camera_presets], "预设视点")
         _check_unique([s.key for s in self.scenarios], "工况场景")
+        reject_non_finite_values(self.model_dump(mode="python"))
         return self
 
 

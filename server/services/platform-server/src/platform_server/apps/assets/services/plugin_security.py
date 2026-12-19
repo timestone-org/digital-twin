@@ -11,7 +11,7 @@ import re
 import stat
 import zlib
 from dataclasses import dataclass
-from typing import Any, cast
+from typing import Any, NoReturn, cast
 from zipfile import ZIP_DEFLATED, ZIP_STORED, BadZipFile, ZipFile, ZipInfo
 
 from pydantic import ValidationError
@@ -240,6 +240,10 @@ def _read_zip_entries(archive: ZipFile) -> list[ExtractedPluginFile]:
     return extracted
 
 
+def _reject_non_finite(token: str) -> NoReturn:
+    raise EffectPluginManifestInvalid(f"JSON 包含非有限数值：{token}")
+
+
 def _parse_json_file(
     file_map: dict[str, ExtractedPluginFile], path: str
 ) -> Any:
@@ -247,7 +251,10 @@ def _parse_json_file(
     if entry is None:
         raise EffectPluginManifestInvalid(f"插件包缺少必需文件：{path}")
     try:
-        return json.loads(entry.payload.decode("utf-8"))
+        return json.loads(
+            entry.payload.decode("utf-8"),
+            parse_constant=_reject_non_finite,
+        )
     except (UnicodeDecodeError, json.JSONDecodeError) as error:
         raise EffectPluginManifestInvalid(f"JSON 格式无效：{path}") from error
 
@@ -459,6 +466,12 @@ def validate_plugin_archive(
     manifest_payload = manifest.model_dump(
         mode="json", by_alias=True, exclude_none=True
     )
+    try:
+        json.dumps(manifest_payload, allow_nan=False)
+    except ValueError as error:
+        raise EffectPluginManifestInvalid(
+            "plugin.json 包含非法非有限数值"
+        ) from error
     digest = hashlib.sha256(archive_bytes).hexdigest()
     return ValidatedPluginBundle(
         manifest=manifest,

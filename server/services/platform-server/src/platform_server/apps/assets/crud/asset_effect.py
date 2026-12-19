@@ -57,16 +57,22 @@ async def list_for_asset(
 
 
 async def get_for_asset(
-    session: AsyncSession, asset_id: uuid.UUID, effect_id: uuid.UUID
+    session: AsyncSession,
+    asset_id: uuid.UUID,
+    effect_id: uuid.UUID,
+    *,
+    should_lock: bool = False,
 ) -> AssetModelEffect | None:
     """按模型 id 与特效 id 读取单行；跨素材访问返回 None。
 
-    Args: session, asset_id, effect_id。
+    Args: session, asset_id, effect_id, should_lock。
     """
     stmt = select(AssetModelEffect).where(
         AssetModelEffect.asset_id == asset_id,
         AssetModelEffect.id == effect_id,
     )
+    if should_lock:
+        stmt = stmt.with_for_update()
     return await session.scalar(stmt)
 
 

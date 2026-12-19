@@ -1,6 +1,7 @@
 """特效插件与版本 ORM 行到对外 Pydantic 出参模型的转换器。"""
 
 import uuid
+from typing import cast
 
 from platform_server.apps.assets import keys
 from platform_server.apps.assets.models.effect_plugin import (
@@ -12,6 +13,73 @@ from platform_server.apps.assets.schemas.effect_plugin import (
     EffectPluginOut,
     EffectPluginVersionOut,
 )
+
+
+def aggregate_plugin_status(versions: list[EffectPluginVersion]) -> str:
+    """按确定优先级聚合插件主表状态：published > deprecated > draft > disabled。
+
+    Args: versions。
+    """
+    statuses = {item.status for item in versions}
+    for status in ("published", "deprecated", "draft"):
+        if status in statuses:
+            return status
+    return "disabled"
+
+
+def _pick_primary_version(
+    versions: list[EffectPluginVersion],
+    status: str,
+    preferred_version: str | None = None,
+) -> EffectPluginVersion:
+    candidates = [item for item in versions if item.status == status]
+    if not candidates:
+        candidates = versions
+    if preferred_version is not None:
+        for item in candidates:
+            if item.version == preferred_version:
+                return item
+    return candidates[0]
+
+
+def _has_custom_cover(plugin: EffectPlugin) -> bool:
+    cover_prefix = f"{keys.effect_plugin_prefix(plugin.id)}cover."
+    return plugin.thumbnail_path.startswith(cover_prefix)
+
+
+def sync_plugin_summary(
+    plugin: EffectPlugin,
+    versions: list[EffectPluginVersion],
+    *,
+    preferred_version: str | None = None,
+) -> None:
+    """依据现存版本重算插件主表状态、主版本、运行时、展示元信息与有效封面路径。
+
+    Args: plugin, versions, preferred_version。
+    """
+    if not versions:
+        return
+    status = aggregate_plugin_status(versions)
+    primary = _pick_primary_version(versions, status, preferred_version)
+    plugin.status = status
+    plugin.latest_version = primary.version
+    plugin.runtime = primary.runtime
+    manifest = primary.manifest_json or {}
+    name = manifest.get("name")
+    if isinstance(name, str) and name:
+        plugin.name = name
+    description = manifest.get("description")
+    if isinstance(description, str):
+        plugin.description = description
+    category = manifest.get("category")
+    if isinstance(category, str) and category:
+        plugin.category = category
+    raw_tags = manifest.get("tags")
+    if isinstance(raw_tags, list):
+        plugin.tags_json = [str(tag) for tag in cast(list[object], raw_tags)]
+    if not _has_custom_cover(plugin):
+        raw_thumb = manifest.get("thumbnail")
+        plugin.thumbnail_path = raw_thumb if isinstance(raw_thumb, str) else ""
 
 
 def with_slash(base: str) -> str:

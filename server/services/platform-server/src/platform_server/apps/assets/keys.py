@@ -133,6 +133,16 @@ def model_effect_key(asset_id: uuid.UUID, effect_id: uuid.UUID) -> str:
     return f"{model_prefix(asset_id)}effects/{effect_id}.json"
 
 
+def model_effect_staging_key(
+    asset_id: uuid.UUID, effect_id: uuid.UUID, token: uuid.UUID
+) -> str:
+    """更新模型特效时先落盘的私有暂存对象键。
+
+    Args: asset_id, effect_id, token。
+    """
+    return f"{STAGING_PREFIX}model-effects/{asset_id}/{effect_id}/{token}.json"
+
+
 def effect_plugin_prefix(plugin_id: uuid.UUID) -> str:
     """单个特效插件的公开前缀（含全部版本与封面）。Args: plugin_id。"""
     return f"effect-plugins/{plugin_id}/"

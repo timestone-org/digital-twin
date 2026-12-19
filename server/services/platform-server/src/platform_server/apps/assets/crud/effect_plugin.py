@@ -329,6 +329,16 @@ async def list_plugin_references(
     ]
 
 
+async def list_effect_plugin_version_ids(
+    session: AsyncSession, effect_id: uuid.UUID
+) -> list[uuid.UUID]:
+    """读取某模型特效方案关联的插件版本 id。Args: session, effect_id。"""
+    stmt = select(AssetModelEffectPlugin.plugin_version_id).where(
+        AssetModelEffectPlugin.effect_id == effect_id
+    )
+    return list((await session.scalars(stmt)).all())
+
+
 async def replace_effect_plugin_refs(
     session: AsyncSession,
     effect_id: uuid.UUID,

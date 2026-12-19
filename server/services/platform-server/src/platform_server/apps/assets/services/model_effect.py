@@ -6,6 +6,7 @@ import uuid
 from dataclasses import dataclass
 from typing import Any, cast
 
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.objectstore import ObjectNotFound, ObjectStore, ObjectStoreError
@@ -122,12 +123,15 @@ def _serialize_definition(
     )
     if definition.plugins and resolved:
         _enrich_v2_plugins(dumped, resolved)
-    raw = json.dumps(
-        dumped,
-        ensure_ascii=False,
-        separators=(",", ":"),
-        allow_nan=False,
-    ).encode("utf-8")
+    try:
+        raw = json.dumps(
+            dumped,
+            ensure_ascii=False,
+            separators=(",", ":"),
+            allow_nan=False,
+        ).encode("utf-8")
+    except ValueError as error:
+        raise ModelEffectInvalid("特效定义包含非法非有限数值") from error
     if len(raw) > MAX_EFFECT_BYTES:
         raise ModelEffectInvalid("特效文件体积超出 2 MiB 上限")
     return _PreparedEffect(
@@ -213,6 +217,15 @@ async def _write_object(store: ObjectStore, key: str, payload: bytes) -> None:
         raise AssetStoreUnavailable("素材服务暂时不可用") from error
 
 
+async def _copy_object(
+    store: ObjectStore, source_key: str, target_key: str
+) -> None:
+    try:
+        await store.copy(source_key, target_key)
+    except ObjectStoreError as error:
+        raise AssetStoreUnavailable("素材服务暂时不可用") from error
+
+
 async def _delete_object(store: ObjectStore, key: str) -> None:
     try:
         await store.delete(key)
@@ -284,6 +297,89 @@ def _build_patch(
     )
 
 
+@dataclass(frozen=True)
+class _UpdateRollback:
+    """发布对象存储失败时用于补偿恢复数据库行的前快照。"""
+
+    expected_checksum: str
+    previous_patch: ModelEffectPatch
+    previous_version_ids: tuple[uuid.UUID, ...]
+
+
+def _snapshot_patch(row: AssetModelEffect) -> ModelEffectPatch:
+    return ModelEffectPatch(
+        name=row.name,
+        description=row.description,
+        schema_version=row.schema_version,
+        size_bytes=row.size_bytes,
+        checksum=row.checksum,
+        manifest_json=dict(row.manifest_json or {}),
+    )
+
+
+async def _apply_update_tx(
+    sessions: Sessions,
+    asset_id: uuid.UUID,
+    effect_id: uuid.UUID,
+    body: ModelEffectUpdateIn,
+    prepared: _PreparedEffect | None,
+) -> tuple[ModelEffectOut, _UpdateRollback | None]:
+    try:
+        async with sessions.session() as session:
+            row = await crud.asset_effect.get_for_asset(
+                session, asset_id, effect_id, should_lock=True
+            )
+            if row is None:
+                raise ModelEffectNotFound("找不到该模型特效")
+            rollback: _UpdateRollback | None = None
+            if prepared is not None:
+                prev_ids = (
+                    await crud.effect_plugin.list_effect_plugin_version_ids(
+                        session, row.id
+                    )
+                )
+                rollback = _UpdateRollback(
+                    expected_checksum=prepared.checksum,
+                    previous_patch=_snapshot_patch(row),
+                    previous_version_ids=tuple(prev_ids),
+                )
+            saved = await crud.asset_effect.apply_patch(
+                session, row, _build_patch(body, prepared)
+            )
+            if prepared is not None:
+                await crud.effect_plugin.replace_effect_plugin_refs(
+                    session, saved.id, list(prepared.plugin_version_ids)
+                )
+            return _present(saved), rollback
+    except IntegrityError as error:
+        raise ModelEffectInvalid(
+            "引用的特效插件版本已被删除或不可用"
+        ) from error
+
+
+async def _compensate_update(
+    sessions: Sessions,
+    asset_id: uuid.UUID,
+    effect_id: uuid.UUID,
+    rollback: _UpdateRollback,
+) -> None:
+    try:
+        async with sessions.session() as session:
+            row = await crud.asset_effect.get_for_asset(
+                session, asset_id, effect_id, should_lock=True
+            )
+            if row is None or row.checksum != rollback.expected_checksum:
+                return
+            await crud.asset_effect.apply_patch(
+                session, row, rollback.previous_patch
+            )
+            await crud.effect_plugin.replace_effect_plugin_refs(
+                session, row.id, list(rollback.previous_version_ids)
+            )
+    except Exception:
+        return
+
+
 async def update_model_effect(
     sessions: Sessions,
     store: ObjectStore,
@@ -311,24 +407,34 @@ async def update_model_effect(
         if body.definition is not None
         else None
     )
+    staging_key: str | None = None
     if prepared is not None:
-        await _write_object(
-            store, keys.model_effect_key(asset_id, effect_id), prepared.payload
+        staging_key = keys.model_effect_staging_key(
+            asset_id, effect_id, uuid7()
         )
-    async with sessions.session() as session:
-        row = await crud.asset_effect.get_for_asset(
-            session, asset_id, effect_id
+        await _write_object(store, staging_key, prepared.payload)
+    try:
+        result, rollback = await _apply_update_tx(
+            sessions, asset_id, effect_id, body, prepared
         )
-        if row is None:
-            raise ModelEffectNotFound("找不到该模型特效")
-        saved = await crud.asset_effect.apply_patch(
-            session, row, _build_patch(body, prepared)
-        )
-        if prepared is not None:
-            await crud.effect_plugin.replace_effect_plugin_refs(
-                session, saved.id, list(prepared.plugin_version_ids)
+    except Exception:
+        if staging_key is not None:
+            await _best_effort_delete(store, staging_key)
+        raise
+    if staging_key is not None:
+        try:
+            await _copy_object(
+                store, staging_key, keys.model_effect_key(asset_id, effect_id)
             )
-        return _present(saved)
+        except AssetStoreUnavailable:
+            if rollback is not None:
+                await _compensate_update(
+                    sessions, asset_id, effect_id, rollback
+                )
+            raise
+        finally:
+            await _best_effort_delete(store, staging_key)
+    return result
 
 
 async def delete_model_effect(

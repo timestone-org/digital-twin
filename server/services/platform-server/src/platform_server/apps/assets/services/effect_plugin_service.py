@@ -41,6 +41,7 @@ from platform_server.apps.assets.schemas.effect_plugin import (
 from platform_server.apps.assets.services.effect_plugin_presenter import (
     present_plugin,
     present_version,
+    sync_plugin_summary,
 )
 from platform_server.apps.assets.services.plugin_security import (
     ValidatedPluginBundle,
@@ -307,18 +308,6 @@ def _files_manifest(bundle: ValidatedPluginBundle) -> list[dict[str, Any]]:
     ]
 
 
-def _aggregate_plugin_status(versions: list[EffectPluginVersion]) -> str:
-    """按确定优先级聚合插件主表状态：published > deprecated > draft > disabled。
-
-    Args: versions。
-    """
-    statuses = {item.status for item in versions}
-    for status in ("published", "deprecated", "draft"):
-        if status in statuses:
-            return status
-    return "disabled"
-
-
 async def _reserve_import_slot(
     sessions: Sessions,
     bundle: ValidatedPluginBundle,
@@ -437,27 +426,19 @@ async def _finalize_imported_plugin(
     ver = await plugin_crud.get_version(session, plugin_id, manifest.version)
     if plugin is None or ver is None:
         raise EffectPluginNotFound("找不到该插件版本")
-    plugin.name = manifest.name
-    plugin.description = manifest.description
-    plugin.category = manifest.category
-    plugin.runtime = manifest.runtime
-    plugin.tags_json = list(manifest.tags)
-    if manifest.thumbnail and not plugin.thumbnail_path.startswith(
-        "effect-plugins/"
-    ):
-        plugin.thumbnail_path = manifest.thumbnail
     if request.should_auto_publish:
         ver.status = "published"
         ver.published_at = datetime.now(UTC)
-        plugin.latest_version = manifest.version
-    elif plugin.status == "draft":
-        plugin.latest_version = manifest.version
+    await session.flush()
     versions = await plugin_crud.list_versions(session, plugin.id)
-    plugin.status = _aggregate_plugin_status(versions)
+    effective_versions = versions or [ver]
+    sync_plugin_summary(
+        plugin, effective_versions, preferred_version=ver.version
+    )
     await session.flush()
     await session.refresh(ver)
     return (
-        present_plugin(plugin, versions, {}, public_base=public_base),
+        present_plugin(plugin, effective_versions, {}, public_base=public_base),
         present_version(ver, public_base=public_base, ref_count=0),
     )
 
@@ -570,8 +551,11 @@ async def publish_plugin_version(
             raise EffectPluginNotFound("找不到该插件版本")
         ver.status = "published"
         ver.published_at = ver.published_at or now
-        plugin.status = "published"
-        plugin.latest_version = ver.version
+        await session.flush()
+        versions = await plugin_crud.list_versions(session, plugin.id)
+        sync_plugin_summary(
+            plugin, versions or [ver], preferred_version=ver.version
+        )
         await session.flush()
         await session.refresh(ver)
         refs = await plugin_crud.count_references_by_versions(session, [ver.id])
@@ -616,7 +600,7 @@ async def change_plugin_version_status(
         raise EffectPluginConflict("只有已发布的插件版本才允许标记为弃用")
     ver.status = change.target_status
     versions = await plugin_crud.list_versions(session, change.plugin_id)
-    plugin.status = _aggregate_plugin_status(versions)
+    sync_plugin_summary(plugin, versions or [ver])
     await session.flush()
     await session.refresh(ver)
     refs = await plugin_crud.count_references_by_versions(session, [ver.id])
@@ -666,8 +650,7 @@ async def delete_plugin_version(
                 await plugin_crud.remove_plugin(session, plugin_id)
                 is_plugin_removed = True
             else:
-                plugin.latest_version = remaining[0].version
-                plugin.status = _aggregate_plugin_status(remaining)
+                sync_plugin_summary(plugin, remaining)
     except IntegrityError as error:
         raise EffectPluginInUse(
             "该插件版本正被模型特效引用，无法删除"
