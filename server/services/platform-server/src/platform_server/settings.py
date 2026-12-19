@@ -264,8 +264,9 @@ class Settings(
 
     # 大屏实时发布（publisher 角色），见 docs/DASHBOARD_DESIGN.md §6
     # realtime-hub 的地址。主题登记/注销与批推都打它
+    # ⚠ 必须大于 realtime-hub 下游串行超时之和（auth 2s + DB 2s = 4s）
     realtime_base_url: str = "http://realtime-hub:8000"
-    realtime_timeout_s: float = Field(default=2.0, gt=0)
+    realtime_timeout_s: float = Field(default=5.0, gt=0)
     # 合并窗口：一拍读一次快照、推一批。⚠ 节流归推送方，hub 一旦知道「哪些
     # 载荷可以合并」就又长出业务知识了（ADR-0007）
     publish_window_ms: int = Field(default=2000, ge=PUBLISH_WINDOW_FLOOR_MS)

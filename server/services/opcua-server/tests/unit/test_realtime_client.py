@@ -15,6 +15,7 @@ from opcua_server.apps.instance.services.realtime import (
     RealtimeClient,
     topic_of,
 )
+from opcua_server.settings import Settings as OpcuaSettings
 
 INSTANCE = uuid.UUID("3fa85f64-5717-4562-b3fc-2c963f66afa6")
 
@@ -141,3 +142,11 @@ async def test_revoke_topic_failure_is_soft() -> None:
         raise httpx.ConnectError("hub down")
 
     assert await _client(handler).revoke_topic("opcua:orphan") is False
+
+
+def test_opcua_realtime_timeout_default_outlasts_hub_downstream_sum() -> None:
+    # ⚠ realtime-hub /topics 串行 auth(2s)+DB(2s)=4s，/publish 为 DB+Redis=3s
+    default_timeout = OpcuaSettings.model_fields["realtime_timeout_s"].default
+    assert default_timeout == 5.0
+    assert isinstance(default_timeout, float)
+    assert default_timeout > 4.0

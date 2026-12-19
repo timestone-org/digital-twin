@@ -84,8 +84,9 @@ class Settings(HttpAppSettings, PostgresSettings, RedisSettings):
     # realtime-hub 的地址。实例生灭时登记/注销主题、值变化批推都打它。
     # ⚠ 不可达时**不阻断建实例**：降级方向是「少一个实时通道」，不是
     # 「建不了实例」。缺的主题由启动时的对账补上。
+    # ⚠ 必须大于 realtime-hub 下游串行超时之和（auth 2s + DB 2s = 4s）
     realtime_base_url: str = "http://realtime-hub:8000"
-    realtime_timeout_s: float = Field(default=2.0, gt=0)
+    realtime_timeout_s: float = Field(default=5.0, gt=0)
 
     # 值变化推送的合并窗口。上位机可以每秒写几十次，逐次推送会打爆通道。
     publish_window_ms: int = Field(default=1000, ge=PUBLISH_WINDOW_FLOOR_MS)
