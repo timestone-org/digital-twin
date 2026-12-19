@@ -11,6 +11,7 @@ import type {
   AssistantSurfaceKind,
 } from '@dt/contracts'
 
+import type { AskHandler } from './askBridge'
 import {
   withDelta,
   withReply,
@@ -41,6 +42,8 @@ export interface SenderParts {
   contextUsage: Ref<AssistantContextUsage | null>
   /** 掐掉上一个回合，但**不往时间线上写字**。 */
   abort: () => void
+  /** 本条对话自有的提问入口。 */
+  ask?: AskHandler
 }
 
 /** 造出「发一句话」这个动作。 */
@@ -98,6 +101,7 @@ function inputOf(
     surfaceKind: where.kind,
     surfaceLabel: where.label,
     ...(where.instance === undefined ? {} : { originSurface: where.instance }),
+    ...(parts.ask === undefined ? {} : { ask: parts.ask }),
     userText: said.text,
     userImages: said.images,
     signal: controller.signal,

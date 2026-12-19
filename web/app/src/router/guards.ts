@@ -226,7 +226,12 @@ async function guardBrowserRoute(
   auth: AuthStore,
 ): Promise<GuardResult> {
   if (to.meta.anonymous) {
-    if (to.name === 'login' && auth.isAuthenticated) {
+    if (
+      to.name === 'login' &&
+      auth.isAuthenticated &&
+      !auth.isRefreshRetryPending &&
+      !isTokenExpired(auth.accessToken, REFRESH_SKEW_S)
+    ) {
       return safeReturnTarget(to.query.returnUrl)
     }
     return true
@@ -238,7 +243,10 @@ async function guardBrowserRoute(
     isTokenExpired(auth.accessToken, REFRESH_SKEW_S) &&
     !(await auth.refresh())
   ) {
-    return { name: 'login', query: { returnUrl: to.fullPath } }
+    // 传输层故障保留会话由后台重试恢复：放行进入页面而非跳登录页与 /login 互跳死循环
+    if (!auth.isRefreshRetryPending) {
+      return { name: 'login', query: { returnUrl: to.fullPath } }
+    }
   }
   const required = to.meta.permissions ?? []
   return isAllowed(auth.permissions, required, to.meta.permissionMode)

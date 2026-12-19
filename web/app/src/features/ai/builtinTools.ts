@@ -15,7 +15,7 @@ import {
   type AssistantToolCall,
 } from '@dt/contracts'
 
-import { askUser } from './askBridge'
+import { askUser, type AskHandler } from './askBridge'
 import { UnsupportedTool } from './surfaces'
 
 /** 每一页都自报的那几个。 */
@@ -32,9 +32,10 @@ export function isBuiltinTool(name: string): boolean {
  */
 export async function runBuiltinTool(
   call: AssistantToolCall,
+  ask: AskHandler = askUser,
 ): Promise<unknown> {
   if (call.name !== ASSISTANT_ASK_TOOL) throw new UnsupportedTool(call.name)
-  return askUser(askRequestOf(call.arguments))
+  return ask(askRequestOf(call.arguments))
 }
 
 /**
