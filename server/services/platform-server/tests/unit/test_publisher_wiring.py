@@ -232,6 +232,7 @@ async def test_shutdown_stops_intake_then_drains_then_yields_the_lease() -> (
         "snapshots",
         "lease",
         "viewer_database",
+        "history_database",
         "database",
     ]
 

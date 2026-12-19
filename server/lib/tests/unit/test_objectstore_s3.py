@@ -111,9 +111,13 @@ class FakeClient:
 class _Body:
     def __init__(self, data: bytes) -> None:
         self._data = data
+        self.closed = False
 
     def read(self) -> bytes:
         return self._data
+
+    def close(self) -> None:
+        self.closed = True
 
 
 def store(client: FakeClient) -> S3ObjectStore:
@@ -508,7 +512,47 @@ async def test_streaming_body_reset_is_wrapped_as_retryable() -> None:
 
 
 async def test_get_bytes_preserves_the_body_bytes() -> None:
-    assert await store(FakeClient()).get_bytes("k") == b"bytes"
+    client = FakeClient()
+    assert await store(client).get_bytes("k") == b"bytes"
+    assert client.body.closed is True
+
+
+async def test_get_bytes_closes_body_when_stream_read_fails() -> None:
+    class _FailingBody:
+        def __init__(self) -> None:
+            self.closed = False
+
+        def read(self) -> bytes:
+            raise ReadTimeoutError(endpoint_url="private-endpoint")
+
+        def close(self) -> None:
+            self.closed = True
+
+    client = FakeClient()
+    body = _FailingBody()
+    client.body = body
+    with pytest.raises(ObjectStoreError) as caught:
+        await store(client).get_bytes("k")
+    assert getattr(caught.value, "is_retryable", None) is True
+    assert body.closed is True
+
+
+async def test_prefix_read_returns_empty_bytes_on_invalid_range_416() -> None:
+    client = FakeClient()
+    client.raises = _upstream_error("InvalidRange", 416)
+    assert (
+        await store(client).read_prefix(
+            "empty.txt", max_bytes=16, expected_etag="e0"
+        )
+        == b""
+    )
+
+
+async def test_prefix_read_propagates_non_416_client_errors() -> None:
+    client = FakeClient()
+    client.raises = _upstream_error("PreconditionFailed", 412)
+    with pytest.raises(ObjectChanged):
+        await store(client).read_prefix("k", max_bytes=16, expected_etag="old")
 
 
 def test_unknown_objectstore_errors_default_to_not_retryable() -> None:

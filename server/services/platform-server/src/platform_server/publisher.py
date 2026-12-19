@@ -515,6 +515,7 @@ async def _release(container: Container) -> None:
     await container.lease.close()
     await container.realtime.close()
     await container.viewer_database.dispose()
+    await container.history_database.dispose()
     await container.database.dispose()
 
 

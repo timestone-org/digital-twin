@@ -86,6 +86,15 @@ def _is_changed(error: ClientError) -> bool:
     return code == "PreconditionFailed" or status == "412"
 
 
+def _is_invalid_range(error: ClientError) -> bool:
+    """识别 0 字节对象触发的区间不可满足错误。Args: error。"""
+    code = str(error.response.get("Error", {}).get("Code", ""))
+    status = str(
+        error.response.get("ResponseMetadata", {}).get("HTTPStatusCode", "")
+    )
+    return code == "InvalidRange" or status == "416"
+
+
 def _is_temporary(error: ClientError) -> bool:
     """只认明确的瞬时服务端故障，身份拒绝保持永久。Args: error。"""
     status = str(
@@ -153,15 +162,24 @@ class S3ObjectStore:
 
     async def get_bytes(self, key: str) -> bytes:
         """读一个对象；不存在抛 `ObjectNotFound`。"""
-        response = await self._call(
-            self._client.get_object,
-            Bucket=self._bucket,
-            Key=key,
-            key=key,
-            is_read=True,
+        return cast(
+            bytes,
+            await self._call(
+                self._get_bytes,
+                key=key,
+                is_read=True,
+                object_key=key,
+            ),
         )
-        body = cast(dict[str, Any], response)["Body"]
-        return cast(bytes, await self._call(body.read, is_read=True))
+
+    def _get_bytes(self, object_key: str) -> bytes:
+        """在线程中读取并关闭响应体，避免异常或取消泄漏连接池。
+
+        Args: object_key。
+        """
+        response = self._client.get_object(Bucket=self._bucket, Key=object_key)
+        with closing(response["Body"]) as body:
+            return body.read()
 
     async def read_prefix(
         self, key: str, *, max_bytes: int, expected_etag: str
@@ -184,16 +202,21 @@ class S3ObjectStore:
     def _read_prefix(
         self, object_key: str, max_bytes: int, expected_etag: str
     ) -> bytes:
-        """在线程中读取并关闭响应体。
+        """在线程中读取并关闭响应体；0 字节对象按空前缀返回。
 
         Args: object_key, max_bytes, expected_etag。
         """
-        response = self._client.get_object(
-            Bucket=self._bucket,
-            Key=object_key,
-            Range=f"bytes=0-{max_bytes - 1}",
-            IfMatch=f'"{expected_etag}"',
-        )
+        try:
+            response = self._client.get_object(
+                Bucket=self._bucket,
+                Key=object_key,
+                Range=f"bytes=0-{max_bytes - 1}",
+                IfMatch=f'"{expected_etag}"',
+            )
+        except ClientError as error:
+            if _is_invalid_range(error):
+                return b""
+            raise
         with closing(response["Body"]) as body:
             return body.read(max_bytes)
 
