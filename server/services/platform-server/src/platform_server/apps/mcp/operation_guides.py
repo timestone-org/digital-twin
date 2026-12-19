@@ -110,7 +110,8 @@ _GUIDE_ENTRIES: dict[str, dict[str, object]] = {
         "topic": "model_effects",
         "usage": (
             "直传分三步：先申请凭证（presign / presign_replacement），"
-            "再向返回的 upload_url 执行 HTTP PUT 上传字节，"
+            "再向返回的 url 执行 multipart/form-data HTTP POST（先原样附加 "
+            "fields 中每个字段，最后附加 file 表单字段），"
             "最后调用 finalize 或 replace_asset 确认。"
         ),
         "prerequisites": ["assets.list_kinds"],
@@ -138,7 +139,8 @@ _GUIDE_ENTRIES: dict[str, dict[str, object]] = {
     "report_import": {
         "topic": "reports",
         "usage": (
-            "Word 导入分三步：issue_upload_ticket 拿凭证 → HTTP PUT 上传 "
+            "Word 导入分三步：issue_upload_ticket 拿凭证 → 向返回的 url 执行 "
+            "multipart/form-data HTTP POST（先附 fields，最后附 file）上传 "
             ".docx → import_document 提交任务并轮询 reports.read_render。"
         ),
         "prerequisites": ["reports.issue_upload_ticket"],

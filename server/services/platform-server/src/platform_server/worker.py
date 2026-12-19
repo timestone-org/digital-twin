@@ -469,23 +469,7 @@ async def _wait_for_consumers(
 
 async def _release(container: Container) -> None:
     """释放进程资源，连接池在租约释放后关闭。Args: container。"""
-    await container.stream.close()
-    await container.cache.close()
-    await container.nodes.close()
-    if container.ai is not None:
-        await container.ai.close()
-    await container.model_inference.close()
-    await container.ac_publish_lease.close()
-    await container.ac_daily_lease.close()
-    await container.dataset.lease.close()
-    await container.dataset.retention_lease.close()
-    await container.modeling_retention_lease.close()
-    if container.report_scheduler_lease is not None:
-        await container.report_scheduler_lease.close()
-    await container.snapshots.close()
-    await container.ac_source.dispose()
-    await container.history_database.dispose()
-    await container.database.dispose()
+    await container.close()
 
 
 def _point_consumers(container: Container) -> tuple[Consumer, ...]:

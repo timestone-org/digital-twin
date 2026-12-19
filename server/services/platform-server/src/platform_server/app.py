@@ -169,8 +169,8 @@ def _client_hooks(container: Container) -> tuple[LifespanHook, ...]:
             shutdown=container.pubsub.close,
             shutdown_order=97,
         ),
-        # ⚠ 快照与租约是 publisher 角色才用的，但组合根对每个角色装的是同一
-        # 份容器——装了就要关，否则 api 角色退出时会漏掉两个 Redis 连接池
+        # ⚠ 快照与各条单活租约是 publisher / worker 角色才用的，但组合根对每个
+        # 角色装的是同一份容器——装了就要关，否则 api 角色退出时会漏掉连接池
         LifespanHook(
             name="snapshots",
             shutdown=container.snapshots.close,
@@ -180,6 +180,42 @@ def _client_hooks(container: Container) -> tuple[LifespanHook, ...]:
             name="lease",
             shutdown=container.lease.close,
             shutdown_order=97,
+        ),
+        LifespanHook(
+            name="ac_publish_lease",
+            shutdown=container.ac_publish_lease.close,
+            shutdown_order=97,
+        ),
+        LifespanHook(
+            name="ac_daily_lease",
+            shutdown=container.ac_daily_lease.close,
+            shutdown_order=97,
+        ),
+        LifespanHook(
+            name="dataset_lease",
+            shutdown=container.dataset.lease.close,
+            shutdown_order=97,
+        ),
+        LifespanHook(
+            name="dataset_retention_lease",
+            shutdown=container.dataset.retention_lease.close,
+            shutdown_order=97,
+        ),
+        LifespanHook(
+            name="modeling_retention_lease",
+            shutdown=container.modeling_retention_lease.close,
+            shutdown_order=97,
+        ),
+        *(
+            ()
+            if container.report_scheduler_lease is None
+            else (
+                LifespanHook(
+                    name="report_scheduler_lease",
+                    shutdown=container.report_scheduler_lease.close,
+                    shutdown_order=97,
+                ),
+            )
         ),
     )
 

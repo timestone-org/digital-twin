@@ -387,6 +387,14 @@ map $host $hierarchy_upstream { default 'hierarchy-server:8010'; }
       client_max_body_size 8m;
     }
 
+    # 平台 MCP 入口支持 5 MiB .dtefx.zip base64 导入与整屏导入，对齐应用层 8 MiB 上限
+    location = /api/v1/platform/mcp {
+      include /etc/nginx/conf.d/auth-inject.conf;
+      proxy_pass http://$platform_upstream$request_uri;
+      include /etc/nginx/conf.d/proxy-common.conf;
+      client_max_body_size 8m;
+    }
+
     # GB 级素材确认/替换含最多两段服务端对象拷贝（单段 60s），单独放宽读取超时至 130s，
     # 严格小于前端 140s 超时且仍走 auth-inject 与 4m 体上限。
     # ⚠ 不 include proxy-common.conf：nginx 禁止同一 location 重复声明 proxy_read_timeout

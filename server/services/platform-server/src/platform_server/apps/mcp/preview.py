@@ -2,6 +2,7 @@
 
 import asyncio
 import base64
+import contextlib
 import json
 import os
 import signal
@@ -212,10 +213,11 @@ async def _browser(payload: bytes) -> bytes:
             png, _ = await process.communicate(payload)
     finally:
         if process.returncode is None:
-            if os.name == "posix":
-                os.killpg(process.pid, signal.SIGKILL)
-            else:
-                process.kill()
+            with contextlib.suppress(ProcessLookupError):
+                if os.name == "posix":
+                    os.killpg(process.pid, signal.SIGKILL)
+                else:
+                    process.kill()
             await process.wait()
     if process.returncode != 0:
         raise ValueError("预览渲染失败，请检查 Chromium 和前端静态资源")
