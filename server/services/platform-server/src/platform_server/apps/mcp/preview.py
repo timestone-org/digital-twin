@@ -198,6 +198,9 @@ def _image_result(
     return content
 
 
+_KILL_GRACE_S = 5.0
+
+
 async def _browser(payload: bytes) -> bytes:
     process = await asyncio.create_subprocess_exec(
         "node",
@@ -213,12 +216,13 @@ async def _browser(payload: bytes) -> bytes:
             png, _ = await process.communicate(payload)
     finally:
         if process.returncode is None:
-            with contextlib.suppress(ProcessLookupError):
+            with contextlib.suppress(ProcessLookupError, PermissionError):
                 if os.name == "posix":
                     os.killpg(process.pid, signal.SIGKILL)
                 else:
                     process.kill()
-            await process.wait()
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(process.wait(), _KILL_GRACE_S)
     if process.returncode != 0:
         raise ValueError("预览渲染失败，请检查 Chromium 和前端静态资源")
     return png

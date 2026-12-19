@@ -32,6 +32,24 @@ from platform_server.apps.assets.services.compress_runtime import (
 )
 
 _logger = get_logger("platform.assets.compress_worker")
+_GLB_MAGIC = b"glTF"
+
+
+def _resolve_model_source(raw: Path) -> Path:
+    """按文件头区分 GLB 与 glTF JSON，为 NodeIO 提供匹配的扩展名。
+
+    ⚠ `NodeIO.read()` 凭扩展名区分二进制 GLB 与 JSON glTF；把 `.gltf` 存成
+    `original.glb` 会使全部分档稳定失败。
+    Args: raw。
+    """
+    with raw.open("rb") as handle:
+        head = handle.read(len(_GLB_MAGIC))
+    if head == _GLB_MAGIC:
+        return raw
+    gltf_path = raw.with_suffix(".gltf")
+    raw.rename(gltf_path)
+    return gltf_path
+
 
 #: 一档压多久算卡死。⚠ 必须有：没有超时的子进程会把这条消费循环永久占住，
 #: 而现象是「队列不动了」，看不出是哪一个模型导致的
@@ -147,14 +165,15 @@ class ModelCompressor:
         # 短时多占 2GB 以上
         with tempfile.TemporaryDirectory(prefix="dt-compress-") as workdir:
             root = Path(workdir)
-            source = root / "original.glb"
+            raw = root / "original.glb"
             try:
                 await self._store.download_to(
-                    keys.revision_key(asset_id, version.revision), source
+                    keys.revision_key(asset_id, version.revision), raw
                 )
             except ObjectStoreError as error:
                 await self._fail_all(version, pending, f"取不到原件：{error}")
                 return
+            source = await asyncio.to_thread(_resolve_model_source, raw)
             for name in pending:
                 await self._one(version, name, source, root)
 
