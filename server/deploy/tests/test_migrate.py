@@ -510,3 +510,20 @@ async def test_unavailable_unlock_does_not_replace_original_failure(
     )
     with pytest.raises(migrate.DeploymentFailed, match="original failure"):
         await migrate.run_locked((), make_settings(), connection)
+
+
+def test_every_alembic_env_commits_schema_bootstrap_before_configure() -> None:
+    """BUG-330: 所有 8 条迁移链均在建 schema 后提交以支持并发索引。"""
+    services_root = Path(__file__).resolve().parents[2] / "services"
+    env_files = sorted(services_root.glob("**/migrations/env.py"))
+    assert len(env_files) == len(migrate.SERVICES)
+    for env_file in env_files:
+        source = env_file.read_text(encoding="utf-8")
+        schema_index = source.find("CREATE SCHEMA IF NOT EXISTS")
+        commit_index = source.find("connection.commit()", schema_index)
+        configure_index = source.find("_configure(connection)", schema_index)
+        assert schema_index != -1, f"{env_file} 缺少 CREATE SCHEMA"
+        assert commit_index != -1, f"{env_file} 缺少 connection.commit()"
+        assert (
+            commit_index < configure_index
+        ), f"{env_file} 必须在 _configure 前提交引导事务"
