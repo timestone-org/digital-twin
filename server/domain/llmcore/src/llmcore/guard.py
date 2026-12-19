@@ -105,17 +105,16 @@ class GuardedModel:
         Args: choice, messages, tools, on_delta。
         """
         breaker = self._breaker_of(choice)
-        # ⚠ 只有半开时放行的这一个才是探测；合上时发出去的调用交还的话，
-        # 会把别人手上的探测一起放掉
-        is_probe = breaker.state == "half_open"
-        self._guard(breaker)
+        # ⚠ 原子领探测租约，只归还本次持有的 token，避免两步读状态竞态
+        # 或慢探测误清后续新探测
+        probe_token = self._guard(breaker)
         try:
             return await self._call(breaker, choice, messages, tools, on_delta)
         except BaseException:
             # ⚠ 没记成败就退出（被取消、端点判我们发错、来源自己抛）时必须
-            # 交还探测，否则半开的断路器会一直挡到进程重启
-            if is_probe:
-                breaker.release_probe()
+            # 交还本次探测，否则半开的断路器会一直挡到下个冷却期
+            if probe_token is not None:
+                breaker.release_probe(probe_token)
             raise
 
     async def _call(
@@ -186,9 +185,9 @@ class GuardedModel:
             self.breaker,
         )
 
-    def _guard(self, breaker: CircuitBreaker) -> None:
+    def _guard(self, breaker: CircuitBreaker) -> int | None:
         try:
-            breaker.guard()
+            return breaker.guard()
         except BreakerOpen as error:
             _logger.warning(
                 "model_short_circuited", "断路器打开着，本次没有发出去"

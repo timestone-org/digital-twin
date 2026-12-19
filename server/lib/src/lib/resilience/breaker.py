@@ -52,6 +52,8 @@ class CircuitBreaker:
     # 半开期间是否已经有一个探测在路上
     _is_probing: bool = field(default=False, init=False)
     _probe_started_at: datetime | None = field(default=None, init=False)
+    _probe_token: int | None = field(default=None, init=False)
+    _next_probe_token: int = field(default=0, init=False)
 
     @property
     def state(self) -> BreakerState:
@@ -59,15 +61,15 @@ class CircuitBreaker:
         self._settle()
         return self._state
 
-    def allow(self) -> bool:
-        """这次调用能不能发出去。半开时只有第一个调用能拿到 True。"""
+    def acquire(self) -> tuple[bool, int | None]:
+        """原子判定能否放行；半开探针同时返回唯一归属令牌。"""
         self._settle()
         if self._state == "closed":
-            return True
+            return True, None
         if self._state != "half_open":
-            return False
+            return False, None
         if self._is_probing and not self._probe_expired():
-            return False
+            return False, None
         if self._is_probing:
             _logger.warning(
                 "breaker_probe_expired",
@@ -76,21 +78,36 @@ class CircuitBreaker:
             )
         self._is_probing = True
         self._probe_started_at = self.clock()
-        return True
+        self._next_probe_token += 1
+        self._probe_token = self._next_probe_token
+        return True, self._probe_token
 
-    def release_probe(self) -> None:
+    def allow(self) -> bool:
+        """这次调用能不能发出去。半开时只有第一个调用能拿到 True。"""
+        allowed, _ = self.acquire()
+        return allowed
+
+    def release_probe(self, token: int | None = None) -> None:
         """交还没用出结论的探测：既不算成功也不算失败，下一个调用接着探。
 
         给「调用被取消」「端点答了但判我们发错了」这类说明不了下游好坏的结局用；
-        合上状态下什么都不改，连续失败计数照旧。
+        合上状态下什么都不改，连续失败计数照旧。传入 `token` 时只释放归属匹配
+        的探测租约，避免过期慢探测误清后续新探测。
+
+        Args: token。
         """
+        if token is not None and token != self._probe_token:
+            return
         self._is_probing = False
         self._probe_started_at = None
+        self._probe_token = None
 
-    def guard(self) -> None:
-        """不能发就抛。给「调用前挡一道」的写法用。"""
-        if not self.allow():
+    def guard(self) -> int | None:
+        """不能发就抛；半开探测返回归属令牌，合上状态返回 None。"""
+        allowed, token = self.acquire()
+        if not allowed:
             raise BreakerOpen(f"{self.name} 暂时不可用")
+        return token
 
     def record_success(self) -> None:
         """一次成功。半开时的成功会合上断路器。"""

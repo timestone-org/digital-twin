@@ -440,3 +440,53 @@ async def test_non_ai_reply_reopens_breaker_instead_of_closing_it() -> None:
 
     assert breaker.state == "open"
     assert breaker.allow() is False
+
+
+async def test_expired_cancelled_probe_does_not_release_newer_probe() -> None:
+    """已过期慢探测在取消退出时不得清掉后续已放行的新探测租约。"""
+    clock = FrozenClock()
+    breaker = CircuitBreaker(
+        name="t", failure_threshold=1, reset_after_s=60, clock=clock
+    )
+    breaker.record_failure()
+    clock.advance(60)
+    gate = asyncio.Event()
+
+    async def slow_source(_choice: ModelChoice) -> BaseChatModel:
+        await gate.wait()
+        return ScriptedChat(reply=AIMessage(content="好"))
+
+    guarded = GuardedModel(source=slow_source, breaker=breaker)
+    slow_probe = asyncio.create_task(
+        guarded.respond(choice=ModelChoice(), messages=[], tools=())
+    )
+    await asyncio.sleep(0)
+    assert breaker.allow() is False
+    # 探测租期到期后新探测接管租约
+    clock.advance(60)
+    assert breaker.allow() is True
+    # 慢探测被取消退出，不能把新探测的租约一并释放
+    slow_probe.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await slow_probe
+    assert breaker.allow() is False
+
+
+async def test_probe_acquired_across_cooldown_boundary_releases_on_cancel() -> (
+    None
+):
+    """即使冷却刚在 guard 单次读表时到期，探测取消后仍会立即归还租约。"""
+    clock = FrozenClock()
+    breaker = CircuitBreaker(
+        name="t", failure_threshold=1, reset_after_s=60, clock=clock
+    )
+    breaker.record_failure()
+    clock.advance(60)
+
+    async def failing_source(_choice: ModelChoice) -> BaseChatModel:
+        raise ModelRejected("请求体不合法")
+
+    guarded = GuardedModel(source=failing_source, breaker=breaker)
+    with pytest.raises(ModelRejected):
+        await guarded.respond(choice=ModelChoice(), messages=[], tools=())
+    assert breaker.allow() is True

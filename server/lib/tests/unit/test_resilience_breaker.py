@@ -186,3 +186,37 @@ def test_release_probe_leaves_the_closed_failure_run_alone() -> None:
     breaker.release_probe()
     breaker.record_failure()
     assert breaker.state == "open"
+
+
+def test_guard_returns_probe_token_in_half_open_and_none_when_closed() -> None:
+    clock = FrozenClock()
+    breaker = _breaker(clock)
+    assert breaker.guard() is None
+    for _ in range(THRESHOLD):
+        breaker.record_failure()
+    clock.advance(RESET_AFTER_S)
+    first_token = breaker.guard()
+    assert isinstance(first_token, int)
+    breaker.release_probe(first_token)
+    second_token = breaker.guard()
+    assert isinstance(second_token, int)
+    assert second_token != first_token
+
+
+def test_stale_probe_token_does_not_clear_newer_active_probe() -> None:
+    clock = FrozenClock()
+    breaker = _breaker(clock)
+    for _ in range(THRESHOLD):
+        breaker.record_failure()
+    clock.advance(RESET_AFTER_S)
+    expired_token = breaker.guard()
+    assert expired_token is not None
+    # 旧探测过期后新探测取得租约，旧探测迟到归还不得清掉新探测
+    clock.advance(RESET_AFTER_S)
+    active_token = breaker.guard()
+    assert active_token is not None
+    assert active_token != expired_token
+    breaker.release_probe(expired_token)
+    assert breaker.allow() is False
+    breaker.release_probe(active_token)
+    assert breaker.allow() is True
