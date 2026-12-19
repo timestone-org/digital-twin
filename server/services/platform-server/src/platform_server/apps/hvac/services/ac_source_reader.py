@@ -191,7 +191,7 @@ class AcSourceReader:
         rows = await self._query(
             _SHAPED_OBJECTS_SQL.format(placeholders=placeholders), params
         )
-        return [str(row["object_name"]) for row in rows]
+        return [str(_case_insensitive_map(row)["object_name"]) for row in rows]
 
     async def list_captions(self) -> dict[str, str]:
         """厂商台账里的设备名，按设备号索引。
@@ -202,12 +202,14 @@ class AcSourceReader:
         if not await self.describe("KTInfo"):
             return {}
         rows = await self._query(_CAPTIONS_SQL, {})
-        return {
-            str(row["device_id"]).strip(): str(row["Caption"]).strip()
-            for row in rows
-            if row.get("device_id") is not None
-            and row.get("Caption") is not None
-        }
+        captions: dict[str, str] = {}
+        for row in rows:
+            lowered = _case_insensitive_map(row)
+            device_id = lowered.get("device_id")
+            caption = lowered.get("caption")
+            if device_id is not None and caption is not None:
+                captions[str(device_id).strip()] = str(caption).strip()
+        return captions
 
     async def describe(self, source_object: str) -> dict[str, str]:
         """一个对象的「列名 → 数据类型」，对象不存在时给空字典。
@@ -238,7 +240,9 @@ class AcSourceReader:
 
         Args: row。
         """
-        start, end = row.get(_EXTENT_START), row.get(_EXTENT_END)
+        lowered = _case_insensitive_map(row)
+        start = lowered.get(_EXTENT_START.lower())
+        end = lowered.get(_EXTENT_END.lower())
         if not isinstance(start, datetime) or not isinstance(end, datetime):
             return None
         return SourceExtent(
@@ -292,7 +296,7 @@ class AcSourceReader:
                 f"AND {ct} < events.started_at ORDER BY {ct} DESC) AS samples"
             )
             for row in await self._query(sql, params):
-                at = row["started_at"]
+                at = _case_insensitive_map(row).get("started_at")
                 if not isinstance(at, datetime):
                     raise SourceObjectShapeMismatch("开机时刻不是时间类型")
                 result[to_utc(at, self._zone)] = self._to_row(
@@ -326,7 +330,7 @@ class AcSourceReader:
         )
         result: dict[datetime, list[SourceRow]] = {}
         for row in await self._query(sql, params):
-            at = row["started_at"]
+            at = _case_insensitive_map(row).get("started_at")
             if not isinstance(at, datetime):
                 raise SourceObjectShapeMismatch("开机时刻不是时间类型")
             result.setdefault(to_utc(at, self._zone), []).append(
@@ -393,12 +397,13 @@ class AcSourceReader:
         time_column: str,
         columns: Sequence[str],
     ) -> SourceRow:
-        moment = row.get(time_column)
+        lowered = _case_insensitive_map(row)
+        moment = lowered.get(time_column.lower())
         if not isinstance(moment, datetime):
             raise SourceObjectShapeMismatch("数据源对象的时间列不是时间类型")
         return SourceRow(
             ts=to_utc(moment, self._zone),
-            values={name: row.get(name) for name in columns},
+            values={name: lowered.get(name.lower()) for name in columns},
         )
 
     async def _query(
@@ -408,3 +413,8 @@ class AcSourceReader:
             return await self._source.fetch_all(sql, params)
         except DependencyUnavailable as error:
             raise SourceUnavailable(_UNAVAILABLE) from error
+
+
+def _case_insensitive_map(row: Mapping[str, object]) -> dict[str, object]:
+    """将外库返回行的列名统一折叠为小写，匹配 SQL Server 大小写不敏感元数据。"""
+    return {key.lower(): value for key, value in row.items()}

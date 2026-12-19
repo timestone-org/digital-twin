@@ -26,15 +26,15 @@ async def apply_versions(
     payload: AcModelCreateIn,
     timezone: str,
 ) -> None:
-    versions = [
-        v
-        for v in (
-            payload.shutdown_workflow_version_id,
-            payload.startup_workflow_version_id,
+    pairs = [
+        (version, expected)
+        for version, expected in (
+            (payload.shutdown_workflow_version_id, "hvac_shutdown_loss"),
+            (payload.startup_workflow_version_id, "hvac_startup"),
         )
-        if v is not None
+        if version is not None
     ]
-    if not versions:
+    if not pairs:
         return
     configuration = await load_configuration(
         session,
@@ -43,14 +43,9 @@ async def apply_versions(
         rules=ExtractionRules(),
         should_lock_units=True,
     )
-    for version in versions:
+    for version, expected in pairs:
         binding = await adopt_version(
             session, model, version, configuration, model.created_by
-        )
-        expected = (
-            "hvac_startup"
-            if version == payload.startup_workflow_version_id
-            else "hvac_shutdown_loss"
         )
         if binding.kind != expected:
             raise ModelConfigInvalid("工作流版本与所选用途不一致")

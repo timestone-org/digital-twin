@@ -150,6 +150,12 @@ class AcModelCreateIn(InputModel):
             and self.shutdown_workflow_version_id
         ):
             raise ValueError("双用途预测配置需分别提供开机和关机工作流版本")
+        if (
+            self.startup_workflow_version_id is not None
+            and self.startup_workflow_version_id
+            == self.shutdown_workflow_version_id
+        ):
+            raise ValueError("开机和关机不能采用同一个工作流版本")
         if self.training_pipeline_id and (
             self.startup_workflow_version_id
             or self.shutdown_workflow_version_id
