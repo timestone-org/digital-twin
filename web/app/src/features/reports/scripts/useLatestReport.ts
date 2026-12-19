@@ -1,9 +1,20 @@
 /** @fileoverview 大屏最新报告自动刷新、只读原件拉取、页面隐藏停拍与竞态防护。 */
 import type { ReportRender } from '@dt/contracts'
-import { onBeforeUnmount, ref, shallowRef, watch } from 'vue'
+import {
+  computed,
+  getCurrentInstance,
+  onActivated,
+  onBeforeUnmount,
+  onDeactivated,
+  ref,
+  shallowRef,
+  watch,
+  type ComputedRef,
+} from 'vue'
 import { previewReportFile } from '@/api/reports'
 import { useRacedFetch } from '@/composables/useRacedFetch'
 import { describeError } from '@/composables/useAsyncList'
+import { useWorkspacePage } from '@/features/workspace/context'
 import {
   findLatestReport,
   type LatestReport,
@@ -127,6 +138,23 @@ function createReportPoller(opts: {
   return { startPoll, stopPoll, clearDebounce, scheduleDebounced, dispose }
 }
 
+function usePageActive(): ComputedRef<boolean> {
+  const workspacePage =
+    getCurrentInstance() !== null ? useWorkspacePage() : null
+  const isKeepAliveActive = ref(true)
+  if (getCurrentInstance() !== null) {
+    onActivated(() => {
+      isKeepAliveActive.value = true
+    })
+    onDeactivated(() => {
+      isKeepAliveActive.value = false
+    })
+  }
+  return computed(
+    () => isKeepAliveActive.value && workspacePage?.active.value !== false,
+  )
+}
+
 /** 最新报告的状态、显式刷新与带可见性停拍的后台轮询。 */
 export function useLatestReport(
   code: () => string,
@@ -140,10 +168,11 @@ export function useLatestReport(
   const polling = ref(false)
   const error = ref('')
   const raced = useRacedFetch()
+  const isPageActive = usePageActive()
   let hasInitialized = false
 
   async function runFetch(silent: boolean): Promise<void> {
-    if (!allowed()) return
+    if (!allowed() || !isPageActive.value) return
     if (silent) polling.value = true
     else {
       loading.value = true
@@ -171,9 +200,22 @@ export function useLatestReport(
   const poller = createReportPoller({
     seconds,
     allowed,
-    autoRefresh: autoRefreshEnabled,
-    canTick: () => !loading.value && !polling.value && allowed(),
+    autoRefresh: () => autoRefreshEnabled() && isPageActive.value,
+    canTick: () =>
+      !loading.value && !polling.value && allowed() && isPageActive.value,
     onTick: () => void runFetch(true),
+  })
+
+  watch(isPageActive, (active) => {
+    if (!active) {
+      poller.stopPoll()
+      poller.clearDebounce()
+      raced.cancel()
+      loading.value = false
+      polling.value = false
+      return
+    }
+    if (allowed()) poller.startPoll()
   })
 
   watch(
@@ -186,7 +228,7 @@ export function useLatestReport(
       error.value = ''
       loading.value = false
       polling.value = false
-      if (!nextAllowed) return
+      if (!nextAllowed || !isPageActive.value) return
       const isInitial = !hasInitialized
       hasInitialized = true
       const isSameSource =
@@ -198,9 +240,13 @@ export function useLatestReport(
     { immediate: true },
   )
 
-  watch([seconds, autoRefreshEnabled, allowed], () => poller.startPoll(), {
-    immediate: true,
-  })
+  watch(
+    [seconds, autoRefreshEnabled, allowed, isPageActive],
+    () => poller.startPoll(),
+    {
+      immediate: true,
+    },
+  )
 
   onBeforeUnmount(() => {
     poller.dispose()

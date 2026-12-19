@@ -8,7 +8,16 @@ import {
   DtResizableLayout,
   useToast,
 } from '@dt/ui'
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import {
+  computed,
+  nextTick,
+  onActivated,
+  onBeforeUnmount,
+  onDeactivated,
+  onMounted,
+  ref,
+  watch,
+} from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import { AppShell, PageWarning } from '@/components/layout'
@@ -191,12 +200,27 @@ async function leaveReplay(): Promise<void> {
   page.backToEditing(page.doc.pipeline.value?.graph ?? null)
   await restoreLatestRun(page, pipelineId.value)
 }
-onBeforeUnmount(() => {
+function startClock(): void {
+  if (clock.value !== null) return
+  clock.value = setInterval(() => (tick.value = nowStamp()), 1000)
+}
+function stopClock(): void {
   if (clock.value !== null) clearInterval(clock.value)
+  clock.value = null
+}
+onBeforeUnmount(() => {
+  stopClock()
 })
 onMounted(() => {
-  clock.value = setInterval(() => (tick.value = nowStamp()), 1000)
+  startClock()
   void config.loadTables()
+})
+onActivated(() => {
+  tick.value = nowStamp()
+  startClock()
+})
+onDeactivated(() => {
+  stopClock()
 })
 
 watch(

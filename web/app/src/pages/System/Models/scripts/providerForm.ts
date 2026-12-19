@@ -229,8 +229,15 @@ export function validateForm(
   )
 }
 
+function supportsMrlDimensions(form: ProviderForm): boolean {
+  return (
+    form.kind === DEFAULT_KIND &&
+    form.models.some((row) => row.kind === 'embedding')
+  )
+}
+
 function validateMrlDimensions(form: ProviderForm): string | null {
-  if (form.kind !== DEFAULT_KIND || form.mrlSourceDimensions.trim() === '') {
+  if (!supportsMrlDimensions(form) || form.mrlSourceDimensions.trim() === '') {
     return null
   }
   const source = Number(form.mrlSourceDimensions)
@@ -355,7 +362,11 @@ function optionsOf(
     }
   }
   const made: Record<string, unknown> = {}
-  if (kind.code === DEFAULT_KIND && form.mrlSourceDimensions.trim() !== '') {
+  if (
+    kind.code === DEFAULT_KIND &&
+    supportsMrlDimensions(form) &&
+    form.mrlSourceDimensions.trim() !== ''
+  ) {
     made[OPTION_MRL_SOURCE_DIMENSIONS] = Number(form.mrlSourceDimensions)
   }
   if (kind.efforts.length > 0 && form.defaultEffort !== '') {

@@ -20,6 +20,7 @@ import {
 const props = defineProps<{ modelValue: Record<string, string> }>()
 const emit = defineEmits<{
   'update:modelValue': [value: Record<string, string>]
+  'update:duplicated': [keys: string[]]
 }>()
 
 interface Row {
@@ -67,6 +68,14 @@ const duplicated = computed(() => {
   }
   return [...twice]
 })
+
+watch(
+  duplicated,
+  (next) => {
+    emit('update:duplicated', [...next])
+  },
+  { immediate: true },
+)
 
 function publish(): void {
   if (duplicated.value.length > 0) return
