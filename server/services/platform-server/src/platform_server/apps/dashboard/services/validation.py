@@ -5,8 +5,10 @@
 接口会让它带着错误继续往下走。
 """
 
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
+
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.errors import AppError, FieldError
 from platform_server.apps.dashboard.errors import (
@@ -50,12 +52,24 @@ STRUCTURAL_CODES = frozenset(
 )
 
 
+type PointReferenceLocker = Callable[
+    [AsyncSession, Sequence[str]], Awaitable[None]
+]
+
+
+async def _noop_lock_point_references(
+    _session: AsyncSession, _node_keys: Sequence[str]
+) -> None:
+    return None
+
+
 @dataclass(frozen=True)
 class ValidationContext:
     """校验要问的两件外部事实：模块清单与点位台账。"""
 
     catalog: ModuleCatalog
     points: PointCatalog
+    lock_point_references: PointReferenceLocker = _noop_lock_point_references
 
 
 async def collect_issues(
@@ -63,13 +77,17 @@ async def collect_issues(
     nodes: Sequence[NodeDraft],
     bindings: Sequence[BindingDraft],
     context: ValidationContext,
+    session: AsyncSession | None = None,
 ) -> list[FieldError]:
     """把一份**最终形态**的节点树与绑定查一遍，返回全部问题。
 
-    Args: nodes, bindings, context。
+    Args: nodes, bindings, context, session。
     """
     module_types = {node.node_id: node.module_type for node in nodes}
-    known = await context.points.known_node_keys(referenced_node_keys(bindings))
+    node_keys = referenced_node_keys(bindings)
+    if session is not None and node_keys:
+        await context.lock_point_references(session, sorted(node_keys))
+    known = await context.points.known_node_keys(node_keys)
     return [
         *check_nodes(nodes, catalog=context.catalog),
         *check_field_keys(

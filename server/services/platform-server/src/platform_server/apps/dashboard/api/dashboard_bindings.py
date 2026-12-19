@@ -126,11 +126,13 @@ async def update_binding(
     summary="删除绑定",
 )
 async def delete_binding(
-    binding_id: uuid.UUID, session: SessionDep, _write: EditDep
+    binding_id: uuid.UUID, session: SessionDep, write: EditDep
 ) -> Response:
     """删绑定。
 
-    Args: binding_id, session, _write。
+    Args: binding_id, session, write。
     """
-    await binding_service.delete_binding(session, binding_id=binding_id)
+    await binding_service.delete_binding(
+        session, binding_id=binding_id, context=write.validation
+    )
     return Response(status_code=status.HTTP_204_NO_CONTENT)

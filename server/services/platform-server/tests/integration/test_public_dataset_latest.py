@@ -140,7 +140,8 @@ async def test_public_latest_contains_only_bound_effective_columns(
 async def test_empty_dataset_has_an_explicit_empty_latest(
     app_client: httpx.AsyncClient,
 ) -> None:
-    await create_table(app_client, code="public_empty")
+    table = await create_table(app_client, code="public_empty")
+    await create_column(app_client, table["id"], key="shown")
     public = await screen(app_client)
     await bind(app_client, public, ["ds:public_empty:shown"])
     strip_identity(app_client)

@@ -92,14 +92,16 @@ def _value_of(
     key: str, *, column: str, latest: record_read.LatestByCode | None
 ) -> PublicDatasetLatestItemOut:
     """投影一个绑定列并保留时效边界。Args: key, column, latest。"""
-    if latest is None:
+    if latest is None or column not in latest.column_keys:
         return _failure(key)
     if latest.ts is None:
         return PublicDatasetLatestItemOut(dataset_key=key, status="ok")
-    if column not in latest.values:
-        return _failure(key)
-    adapter = TypeAdapter[JsonValue](JsonValue)
-    value = adapter.validate_python(latest.values[column])
+    raw_value = latest.values.get(column)
+    value = (
+        None
+        if raw_value is None
+        else TypeAdapter[JsonValue](JsonValue).validate_python(raw_value)
+    )
     return PublicDatasetLatestItemOut(
         dataset_key=key,
         status="ok",

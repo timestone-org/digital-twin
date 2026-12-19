@@ -69,6 +69,7 @@ async def replace_layout(
             nodes=plan.node_drafts(),
             bindings=plan.binding_drafts(state),
             context=context,
+            session=session,
         )
     )
     doomed = await _vacate_removed(session, state=state, plan=plan)
