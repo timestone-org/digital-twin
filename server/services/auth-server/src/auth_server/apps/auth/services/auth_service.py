@@ -171,15 +171,24 @@ class AuthService:
         await self.tokens.revoke_refresh(refresh_token, now=self.clock())
 
     async def register(
-        self, sessions: SessionFactory, *, payload: RegistrationIn
+        self,
+        sessions: SessionFactory,
+        *,
+        payload: RegistrationIn,
+        source_ip: str | None = None,
     ) -> UserDetailOut:
-        """自助注册。角色由服务端按配置指派；先离线散列再入短事务落库。
+        """自助注册。角色由服务端按配置指派；先按来源 IP 限流并离线散列再落库。
 
-        Args: sessions, payload。
+        Args: sessions, payload, source_ip。
         """
         if not self.signup_enabled:
             raise SignupDisabled("本系统未开放自助注册")
-        await self.signup_limiter.hit(payload.username.lower())
+        # ⚠ 按可信来源 IP 限流而非用户名：用户名本来全局唯一，按用户名计数
+        # 可通过换不同用户名彻底绕过注册限额
+        limiter_key = (
+            f"ip:{source_ip}" if source_ip else payload.username.lower()
+        )
+        await self.signup_limiter.hit(limiter_key)
         hashed_password = await self.hasher.hash(payload.password)
         async with sessions() as session:
             role = await role_crud.get_by_name(

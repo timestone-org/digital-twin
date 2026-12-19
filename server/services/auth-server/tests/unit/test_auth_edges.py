@@ -41,7 +41,7 @@ from auth_server.apps.auth.services.token_service import (
 from auth_server.container import Container
 from lib.auth import PasswordHasher
 from lib.cache import Cache
-from lib.errors import Conflict, InfraError
+from lib.errors import Conflict, InfraError, RateLimited
 from lib.ratelimit import FixedWindowLimiter
 from lib.testing import InMemoryCache
 from lib.utils.timeutils import utcnow
@@ -207,6 +207,62 @@ async def test_register_handles_missing_role_conflict_and_success(
 
     detail = await service.register(_sessions(), payload=payload)
     assert detail.username == "newuser"
+
+
+async def test_register_rate_limits_by_source_ip_across_usernames(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    service = _service(signup_enabled=True)
+    role = Role(id=uuid.uuid4(), name="viewer", description="", is_builtin=True)
+
+    async def found_role(_s: AsyncSession, _name: str) -> Role:
+        return role
+
+    async def identity_of(_s: AsyncSession, user: User) -> Identity:
+        user.id = uuid.uuid4()
+        user.role = role
+        user.created_at = utcnow()
+        user.updated_at = utcnow()
+        return Identity(user, frozenset({"viewer"}), frozenset(), frozenset())
+
+    monkeypatch.setattr(role_crud, "get_by_name", found_role)
+    monkeypatch.setattr(auth_module, "load_identity", identity_of)
+
+    for index in range(5):
+        await service.register(
+            _sessions(),
+            payload=RegistrationIn(
+                username=f"spammer_{index}",
+                email=f"spammer_{index}@example.com",
+                password="Password123!",
+                full_name="Spammer",
+            ),
+            source_ip="203.0.113.10",
+        )
+    # 同一来源 IP 更换新用户名在第 6 次应被限流拒绝
+    with pytest.raises(RateLimited):
+        await service.register(
+            _sessions(),
+            payload=RegistrationIn(
+                username="spammer_6",
+                email="spammer_6@example.com",
+                password="Password123!",
+                full_name="Spammer",
+            ),
+            source_ip="203.0.113.10",
+        )
+    # 不同来源 IP 不受影响
+    other = await service.register(
+        _sessions(),
+        payload=RegistrationIn(
+            username="legit_user",
+            email="legit@example.com",
+            password="Password123!",
+            full_name="Legit",
+        ),
+        source_ip="203.0.113.11",
+    )
+    assert other.username == "legit_user"
 
 
 async def test_update_me_and_concurrent_rehash_edge_branches(
