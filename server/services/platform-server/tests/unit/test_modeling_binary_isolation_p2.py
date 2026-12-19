@@ -46,7 +46,10 @@ from platform_server.apps.modeling.services.entry_contract import NodeRecord
 from platform_server.apps.modeling.services.inference_pool import InferencePool
 from platform_server.apps.modeling.services.inference_task import (
     ArtifactIdentity,
+    ArtifactLoadRejected,
+    RequiredArtifact,
     ScoreRows,
+    verify_artifact,
 )
 from platform_server.apps.modeling.services.pipeline_service import Actor
 from platform_server.apps.modeling.services.publish_service import Publishable
@@ -423,3 +426,40 @@ async def test_inference_pool_ensure_and_predict_in_worker() -> None:
         assert answers[1] > answers[0]
     finally:
         await pool.close()
+
+
+def test_verify_artifact_in_process_branches() -> None:
+    payload, meta = _tree_payload()
+    identity = ArtifactIdentity(
+        key=f"inproc/{uuid.uuid4()}",
+        digest=meta["digest"],
+        version=int(meta["format_version"]),
+        runtime=dict(meta["runtime"]),
+    )
+    assert isinstance(verify_artifact(identity), RequiredArtifact)
+    rejected = verify_artifact(identity, b"corrupted-payload")
+    assert isinstance(rejected, ArtifactLoadRejected)
+    assert verify_artifact(identity, payload) is None
+    assert verify_artifact(identity) is None
+
+
+async def test_inference_pool_ensure_artifact_rejection_paths() -> None:
+    payload, meta = _tree_payload()
+    store = FakeObjectStore()
+    key = f"bad/{uuid.uuid4()}"
+    await store.put_bytes(
+        key, b"corrupted", content_type="application/octet-stream"
+    )
+    bad_identity = ArtifactIdentity(
+        key=key,
+        digest=meta["digest"],
+        version=int(meta["format_version"]),
+        runtime=dict(meta["runtime"]),
+    )
+    pool = InferencePool()
+    try:
+        with pytest.raises(artifact_store.ArtifactRejected):
+            await pool.ensure_artifact(bad_identity, store)
+    finally:
+        await pool.close()
+    del payload
