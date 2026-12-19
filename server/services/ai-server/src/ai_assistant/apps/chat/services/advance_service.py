@@ -308,7 +308,9 @@ def _adjacent_replies(messages: Sequence[BaseMessage]) -> list[BaseMessage]:
     replies: dict[str, ToolMessage] = {}
     for message in messages:
         if isinstance(message, ToolMessage):
-            replies.setdefault(message.tool_call_id, message)
+            # ⚠ 后写覆盖先写：本轮带入的截图回执（HANDOFF）排在落库重放的
+            # 占位（PLACEHOLDER）之后，避免覆盖掉本轮交接提示
+            replies[message.tool_call_id] = message
     ordered: list[BaseMessage] = []
     seen: set[str] = set()
     for message in messages:

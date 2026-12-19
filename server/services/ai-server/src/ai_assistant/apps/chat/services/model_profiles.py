@@ -98,7 +98,10 @@ async def defaults_of(
     chosen = default_id_of(models, listed)
     found = next((one for one in listed if one.id == chosen), None)
     has_effort = found is not None and len(found.efforts) > 0
-    return ModelDefaults(profile=chosen, effort=effort if has_effort else None)
+    resolved_effort = models.default_effort_of(chosen, effort)
+    return ModelDefaults(
+        profile=chosen, effort=resolved_effort if has_effort else None
+    )
 
 
 async def _connected(

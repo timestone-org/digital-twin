@@ -67,7 +67,7 @@ INTERACTION_SPECS: tuple[ToolSpec, ...] = (
                 ),
                 "event": {
                     "type": "string",
-                    "enum": ["click", "change", "select"],
+                    "enum": ["click", "change", "select", "roamComplete"],
                     "description": (
                         "触发事件；须是源模块发得出的那几个之一"
                         "（见 `sources[].events`）"

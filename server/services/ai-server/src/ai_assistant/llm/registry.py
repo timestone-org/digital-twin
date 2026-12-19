@@ -26,6 +26,7 @@ from langchain_core.language_models import BaseChatModel
 from ai_assistant.llm.adapters import AdapterDeps, build_adapters
 from ai_assistant.llm.errors import ModelDisabled, ModelRejected
 from ai_assistant.llm.ports import (
+    CODEX_EFFORTS,
     DEFAULT_PROFILE,
     PURPOSE_CHAT,
     ModelAdapter,
@@ -33,7 +34,7 @@ from ai_assistant.llm.ports import (
     ModelKind,
     ModelProfile,
 )
-from llmcore import EMPTY_CATALOG, CodexOAuthAdapter, ModelCatalog
+from llmcore import EMPTY_CATALOG, CodexOAuthAdapter, ModelCatalog, effort_of
 
 
 class ModelRegistry:
@@ -119,6 +120,22 @@ class ModelRegistry:
         Args: profile_id。
         """
         return _is_login_based(self._adapter_of(profile_id))
+
+    def default_effort_of(self, profile_id: str, fallback: str) -> str:
+        """返回供应商显式配置的默认推理档位；未配置时退回部署默认。
+
+        Args: profile_id, fallback。
+        """
+        adapter = self._adapter_of(profile_id)
+        if not isinstance(adapter, CodexOAuthAdapter):
+            return fallback
+        provider = self._catalog().provider(adapter.id)
+        configured = (
+            effort_of(provider.options, CODEX_EFFORTS)
+            if provider is not None
+            else None
+        )
+        return configured or fallback
 
     def supports(self, profile_id: str, kind: ModelKind) -> bool:
         """这一路吃不吃这一档。认不出的档位名按退回的那一路算。
