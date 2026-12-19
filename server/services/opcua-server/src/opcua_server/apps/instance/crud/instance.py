@@ -6,7 +6,7 @@ from uuid import UUID
 from sqlalchemy import Select, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from lib.db import CrudBase
+from lib.db import LIKE_ESCAPE, CrudBase, escape_like
 from opcua_server.apps.instance.models import Instance
 
 SORTABLE = {
@@ -139,8 +139,10 @@ class InstanceCrud(CrudBase[Instance]):
         """
         statement = select(Instance)
         if keyword:
-            pattern = f"%{keyword.lower()}%"
-            statement = statement.where(func.lower(Instance.name).like(pattern))
+            pattern = f"%{escape_like(keyword.lower())}%"
+            statement = statement.where(
+                func.lower(Instance.name).like(pattern, escape=LIKE_ESCAPE)
+            )
         return statement
 
 
