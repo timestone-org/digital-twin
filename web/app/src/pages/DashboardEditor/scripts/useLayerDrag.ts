@@ -17,11 +17,23 @@ const LAYER_DRAG_MIME = 'application/x-dt-layer-node'
 export interface LayerDrag {
   /** 正悬停在哪一行的哪一段，用来画插入线；没在拖是 null。 */
   dropAt: Ref<{ id: string; pos: DropPos } | null>
+  /** 当前拖入事件是否来自本图层树的有效图层拖拽。 */
+  canDropRoot: (event: DragEvent) => boolean
   onDragStart: (event: DragEvent, nodeId: string) => void
   onDragOver: (event: DragEvent, row: LayerRow) => void
+  onDragLeave: (event: DragEvent, rowId: string) => void
+  onDragEnd: () => void
   onDrop: (event: DragEvent, row: LayerRow) => void
+  onRootDragOver: (event: DragEvent) => void
   /** 拖到列表末尾的落区：移出所有容器，回到顶层。 */
   onRootDrop: (event: DragEvent) => void
+}
+
+/** 仅接受来自图层树自身的拖拽载荷；未提供 `types` 的简易测试桩放行给 `dragId` 守卫。 */
+function isLayerDrag(event: DragEvent): boolean {
+  const types = event.dataTransfer?.types
+  if (types === undefined) return true
+  return Array.from(types).includes(LAYER_DRAG_MIME)
 }
 
 /** 指针落在这一行的哪一段；行高得当场量，happy-dom 之外才有真实布局。 */
@@ -57,8 +69,18 @@ export function useLayerDrag(
   const dragId = ref<string | null>(null)
   const dropAt = ref<{ id: string; pos: DropPos } | null>(null)
 
+  function clearDrag(): void {
+    dropAt.value = null
+    dragId.value = null
+  }
+
+  function canDropRoot(event: DragEvent): boolean {
+    return dragId.value !== null && isLayerDrag(event)
+  }
+
   return {
     dropAt,
+    canDropRoot,
 
     onDragStart: (event, nodeId) => {
       dragId.value = nodeId
@@ -69,8 +91,12 @@ export function useLayerDrag(
 
     onDragOver: (event, row) => {
       const moving = dragId.value
+      if (moving === null || !isLayerDrag(event)) {
+        dropAt.value = null
+        return
+      }
       const pos = posOf(event, row)
-      if (moving === null || targetOf(nodes(), moving, row, pos) === null) {
+      if (targetOf(nodes(), moving, row, pos) === null) {
         dropAt.value = null
         return
       }
@@ -78,24 +104,50 @@ export function useLayerDrag(
       dropAt.value = { id: row.id, pos }
     },
 
-    onDrop: (event, row) => {
-      event.preventDefault()
-      const moving = dragId.value
-      const pos = posOf(event, row)
-      const target =
-        moving === null ? null : targetOf(nodes(), moving, row, pos)
+    onDragLeave: (event, rowId) => {
+      if (dropAt.value?.id !== rowId) return
+      const current = event.currentTarget
+      const related = event.relatedTarget
+      if (
+        current instanceof Node &&
+        related instanceof Node &&
+        current.contains(related)
+      ) {
+        return
+      }
       dropAt.value = null
-      dragId.value = null
-      if (moving === null || target === null) return
+    },
+
+    onDragEnd: clearDrag,
+
+    onDrop: (event, row) => {
+      const moving = dragId.value
+      if (moving === null || !isLayerDrag(event)) {
+        dropAt.value = null
+        return
+      }
+      event.preventDefault()
+      const pos = posOf(event, row)
+      const target = targetOf(nodes(), moving, row, pos)
+      clearDrag()
+      if (target === null) return
       if (target.at === null) onMove(moving, target.parentId)
       else onMove(moving, target.parentId, target.at)
     },
 
+    onRootDragOver: (event) => {
+      if (!canDropRoot(event)) return
+      event.preventDefault()
+    },
+
     onRootDrop: (event) => {
+      if (!canDropRoot(event)) {
+        dropAt.value = null
+        return
+      }
       event.preventDefault()
       const moving = dragId.value
-      dropAt.value = null
-      dragId.value = null
+      clearDrag()
       if (moving !== null) onMove(moving, null)
     },
   }

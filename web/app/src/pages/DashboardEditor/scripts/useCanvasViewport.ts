@@ -3,11 +3,19 @@
  * 空格按住或中键拖拽平移，以及把某个矩形滚进视口中央。这里只持有运行态。
  * ⚠ ResizeObserver 与 window 监听都在卸载时收掉：大屏一开就是几天，漏一次就累积一份。
  */
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import {
+  computed,
+  onDeactivated,
+  onMounted,
+  onUnmounted,
+  ref,
+  watch,
+} from 'vue'
 
 import { computeStageGeometry, type DesignSize } from '@dt/runtime'
 
 import { clampZoom } from '@/features/dashboard/canvasZoom'
+import { useWorkspacePage } from '@/features/workspace/context'
 import {
   centerViewport,
   mountViewport,
@@ -25,6 +33,7 @@ import {
 export function useCanvasViewport(
   options: CanvasViewportOptions,
 ): CanvasViewportView {
+  const page = useWorkspacePage()
   const size = ref<DesignSize>({ width: 0, height: 0 })
   const fitScale = computed(
     () => computeStageGeometry(size.value, options.design()).scale,
@@ -43,9 +52,24 @@ export function useCanvasViewport(
     observer: null,
     keys: null,
     pan: null,
+    isActive: () => page?.active.value !== false,
   }
 
+  function releaseInteraction(): void {
+    runtime.isSpaceHeld.value = false
+    runtime.pan?.abort()
+    runtime.pan = null
+  }
+
+  watch(
+    () => page?.active.value,
+    (active) => {
+      if (active === false) releaseInteraction()
+    },
+  )
+
   onMounted(() => mountViewport(runtime))
+  onDeactivated(releaseInteraction)
   onUnmounted(() => stopViewport(runtime))
 
   return {

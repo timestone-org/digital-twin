@@ -70,6 +70,10 @@ function selectCanvas(): void {
 }
 
 function onCanvasDragOver(event: DragEvent): void {
+  if (!drag.canDropRoot(event)) {
+    isCanvasDropHover.value = false
+    return
+  }
   event.preventDefault()
   isCanvasDropHover.value = true
 }
@@ -81,6 +85,11 @@ function onCanvasDragLeave(): void {
 function onCanvasDrop(event: DragEvent): void {
   isCanvasDropHover.value = false
   drag.onRootDrop(event)
+}
+
+function onRowDragEnd(): void {
+  isCanvasDropHover.value = false
+  drag.onDragEnd()
 }
 
 const rows = computed(() => {
@@ -198,6 +207,8 @@ function onRenameKeydown(event: KeyboardEvent): void {
           @click="onSelect(row.id, $event)"
           @dragstart="drag.onDragStart($event, row.id)"
           @dragover="drag.onDragOver($event, row)"
+          @dragleave="drag.onDragLeave($event, row.id)"
+          @dragend="onRowDragEnd"
           @drop="drag.onDrop($event, row)"
         >
           <button
@@ -307,7 +318,7 @@ function onRenameKeydown(event: KeyboardEvent): void {
         v-if="!isSearching"
         class="dt-layer__root text-2xs"
         data-test="layer-root-drop"
-        @dragover.prevent
+        @dragover="drag.onRootDragOver"
         @drop="drag.onRootDrop"
       >
         拖到此处移出容器

@@ -199,6 +199,7 @@ export function panWithPointer(
 export function listenSpaceKey(
   controller: AbortController,
   onChange: (isHeld: boolean) => void,
+  isActive?: () => boolean,
 ): void {
   const { signal } = controller
   let isHeld = false
@@ -209,6 +210,10 @@ export function listenSpaceKey(
   window.addEventListener(
     'keydown',
     (event: KeyboardEvent) => {
+      if (isActive?.() === false) {
+        if (isHeld) release()
+        return
+      }
       if (event.code !== 'Space' || isFormFocused()) return
       event.preventDefault()
       if (event.repeat) return
@@ -221,6 +226,10 @@ export function listenSpaceKey(
     'keyup',
     (event: KeyboardEvent) => {
       if (event.code !== 'Space') return
+      if (isActive?.() === false) {
+        if (isHeld) release()
+        return
+      }
       if (isHeld) event.preventDefault()
       release()
     },
@@ -240,6 +249,8 @@ export interface ViewportRuntime {
   observer: ResizeObserver | null
   keys: AbortController | null
   pan: AbortController | null
+  /** 页面处于前台且允许响应全局空格键时为真；缺省视为激活。 */
+  isActive?: () => boolean
 }
 
 /** 指针的设计坐标；舞台还没挂上时算不出来。 */
@@ -340,9 +351,13 @@ export function viewportContentSize(element: HTMLElement): DesignSize {
 export function mountViewport(runtime: ViewportRuntime): void {
   const keys = new AbortController()
   runtime.keys = keys
-  listenSpaceKey(keys, (held) => {
-    runtime.isSpaceHeld.value = held
-  })
+  listenSpaceKey(
+    keys,
+    (held) => {
+      runtime.isSpaceHeld.value = held
+    },
+    runtime.isActive,
+  )
   const element = runtime.viewportRef.value
   if (element === null) return
   const observer = new ResizeObserver((entries) => {
