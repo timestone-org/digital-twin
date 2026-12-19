@@ -515,3 +515,24 @@ async def test_response_json_depth_has_an_exact_boundary(
                 await driver.read_many([])
     finally:
         await driver.disconnect()
+
+
+@pytest.mark.parametrize("header", ["IDENTITY", "Identity", " identity "])
+async def test_identity_content_encoding_is_case_insensitive(
+    header: str,
+) -> None:
+    """RFC 9110 内容编码大小写无关，IDENTITY 与 identity 等价。"""
+    driver = driver_for(
+        lambda _: httpx.Response(
+            200,
+            headers={"Content-Encoding": header},
+            json={"value": 19.5},
+        )
+    )
+    driver.load_points([point()])
+    await driver.connect()
+    try:
+        assert await driver.read_many(["value"]) == [(19.5, NOW_MS, "good")]
+        await driver.healthcheck()
+    finally:
+        await driver.disconnect()

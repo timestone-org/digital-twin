@@ -51,10 +51,7 @@ async def bound_response(response: httpx.Response) -> None:
     maximum = response.request.extensions.get(RESPONSE_LIMIT_KEY)
     if not isinstance(maximum, int):
         raise HttpResponseInvalid("HTTP 响应缺少大小预算")
-    if (
-        response.headers.get("Content-Encoding", "identity").casefold()
-        != "identity"
-    ):
+    if not _is_identity_encoding(response):
         await response.aclose()
         raise HttpResponseInvalid("HTTP 响应须使用未压缩 JSON")
     if response.is_stream_consumed:
@@ -87,10 +84,7 @@ async def fetch_json(
         response = await client.send(request, auth=auth, stream=True)
         try:
             _check_status(response.status_code)
-            if (
-                response.headers.get("Content-Encoding", "identity")
-                != "identity"
-            ):
+            if not _is_identity_encoding(response):
                 raise HttpResponseInvalid("HTTP 响应须使用未压缩 JSON")
             payload = bytearray()
             async for chunk in response.aiter_bytes(chunk_size=16_384):
@@ -121,6 +115,13 @@ def _validate_document(document: JsonValue) -> None:
             pending.extend((child, depth + 1) for child in value.values())
         elif isinstance(value, list):
             pending.extend((child, depth + 1) for child in value)
+
+
+def _is_identity_encoding(response: httpx.Response) -> bool:
+    return (
+        response.headers.get("Content-Encoding", "identity").strip().casefold()
+        == "identity"
+    )
 
 
 def _check_status(status: int) -> None:
