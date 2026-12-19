@@ -380,3 +380,67 @@ async def test_transient_db_errors_never_isolate_or_delete_entries(
     await writer.flush_once()
     assert archive_stream.deleted == []
     assert (writer.written, writer.dropped) == (0, 0)
+
+
+class _StubLeadership:
+    def __init__(
+        self, *, is_leader: bool, has_released_for_shutdown: bool = False
+    ) -> None:
+        self.is_leader = is_leader
+        self.has_released_for_shutdown = has_released_for_shutdown
+
+
+async def test_standby_replica_never_consumes_archive_streams(
+    archive_stream: Any, history_store: Any
+) -> None:
+    """热备副本在运行与关停期间都不消费归档流，守单消费者不变式。"""
+    archive_stream.load(SOURCE_ID, [payload()])
+    writer = make_writer(archive_stream, history_store)
+    writer.bind_leadership(_StubLeadership(is_leader=False))
+
+    await writer.start()
+    assert await writer.flush_once() == 0
+    await writer.stop()
+
+    assert writer.written == 0
+    assert history_store.rows == []
+    assert archive_stream.deleted == []
+
+
+async def test_graceful_shutdown_drains_tail_frames_after_lease_release(
+    archive_stream: Any, history_store: Any
+) -> None:
+    """主副本正常关停让出租约后，writer 仍需排空缓冲补交的尾帧。"""
+    archive_stream.load(SOURCE_ID, [payload()])
+    leadership = _StubLeadership(
+        is_leader=False, has_released_for_shutdown=True
+    )
+    writer = make_writer(archive_stream, history_store)
+    writer.bind_leadership(leadership)
+
+    assert await writer.flush_once() == 0
+    await writer.stop()
+
+    assert writer.written == 1
+    assert len(history_store.rows) == 1
+    assert len(archive_stream.deleted) == 1
+
+
+async def test_writer_stops_draining_when_leadership_is_lost_mid_round(
+    history_store: Any,
+) -> None:
+    """排流途中失主时立刻停手，不继续拉取后续批次。"""
+    leadership = _StubLeadership(is_leader=True)
+
+    class _DropOnSecondRead(EndlessStream):
+        async def read(self, key: str, *, count: int) -> list[StreamEntry]:
+            entries = await super().read(key, count=count)
+            leadership.is_leader = False
+            return entries
+
+    stream = _DropOnSecondRead()
+    writer = make_writer(stream, history_store)
+    writer.bind_leadership(leadership)
+
+    written = await writer.flush_once()
+    assert (stream.reads, written) == (1, 1)

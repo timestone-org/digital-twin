@@ -84,3 +84,10 @@ def test_the_sink_starts_before_the_sessions_produce_values(
 
 def test_selfcheck_runs_first(settings: Settings) -> None:
     assert _names_by_startup(settings)[0] == "startup_selfcheck"
+
+
+def test_archive_writer_binds_supervisor_leadership(
+    settings: Settings,
+) -> None:
+    container = build_container(settings)
+    assert container.writer._leadership is container.supervisor
