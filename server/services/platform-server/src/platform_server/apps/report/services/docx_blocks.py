@@ -24,7 +24,10 @@ from platform_server.apps.report.services.asset_service import (
 from platform_server.apps.report.services.docx_layout import (
     normalize_text_color,
 )
-from platform_server.apps.report.services.ooxml import append_property
+from platform_server.apps.report.services.ooxml import (
+    append_property,
+    sanitize_xml_text,
+)
 from platform_server.apps.report.services.typography import (
     set_font_family,
     set_font_size,
@@ -186,7 +189,7 @@ def write_code_block(paragraph: Paragraph, node: DocumentNode) -> None:
         'w:color="auto" w:fill="F3F4F6"/>',
         "_p",
     )
-    for index, line in enumerate(text.split("\n")):
+    for index, line in enumerate(sanitize_xml_text(text).split("\n")):
         if index > 0:
             paragraph.add_run().add_break()
         run = paragraph.add_run(line)

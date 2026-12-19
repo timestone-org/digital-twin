@@ -41,6 +41,9 @@ MAX_RELATIONSHIP_BYTES = 1024 * 1024
 EMU_PER_CM = 360000
 _CHUNK_SIZE = 65_536
 _MAX_HEADING_LEVEL = 6
+_HEADING_EN = re.compile(r"Heading\s+([1-9]\d*)")
+_HEADING_ZH = re.compile(r"标题\s*([1-9]\d*)")
+_MIN_CONTENT_CM = 1.1
 _ALLOWED_ZIP_METHODS = frozenset({zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED})
 
 
@@ -154,6 +157,18 @@ def _clamp(value: float, low: float, high: float) -> float:
     return min(high, max(low, value))
 
 
+def _fit_margin_pair(
+    first: float, second: float, span: float
+) -> tuple[float, float]:
+    """保持导入页边距之和留出正文最小可用范围。Args: first, second, span。"""
+    limit = max(0.0, span - _MIN_CONTENT_CM)
+    total = first + second
+    if total <= limit or total <= 0:
+        return first, second
+    scale = limit / total
+    return round(first * scale, 4), round(second * scale, 4)
+
+
 def _page(document: WordDocument, defaults: DocumentDefaults) -> PageSettings:
     section = document.sections[0]
     width_cm = _clamp(
@@ -162,19 +177,30 @@ def _page(document: WordDocument, defaults: DocumentDefaults) -> PageSettings:
     height_cm = _clamp(
         float(section.page_height or 10692000) / EMU_PER_CM, 5.0, 60.0
     )
-    margins = Margins(
-        **{
-            side: round(
-                _clamp(
-                    float(getattr(section, f"{side}_margin") or 0) / EMU_PER_CM,
-                    0.0,
-                    10.0,
-                ),
-                4,
-            )
-            for side in ("top", "bottom", "left", "right")
-        }
+    is_landscape = section.orientation == WD_ORIENT.LANDSCAPE
+    eff_width, eff_height = (
+        (max(width_cm, height_cm), min(width_cm, height_cm))
+        if is_landscape
+        else (width_cm, height_cm)
     )
+    raw_margins = {
+        side: round(
+            _clamp(
+                float(getattr(section, f"{side}_margin") or 0) / EMU_PER_CM,
+                0.0,
+                10.0,
+            ),
+            4,
+        )
+        for side in ("top", "bottom", "left", "right")
+    }
+    left, right = _fit_margin_pair(
+        raw_margins["left"], raw_margins["right"], eff_width
+    )
+    top, bottom = _fit_margin_pair(
+        raw_margins["top"], raw_margins["bottom"], eff_height
+    )
+    margins = Margins(top=top, bottom=bottom, left=left, right=right)
     try:
         normal = document.styles["Normal"]
     except KeyError:
@@ -189,11 +215,7 @@ def _page(document: WordDocument, defaults: DocumentDefaults) -> PageSettings:
         size="custom",
         width_cm=width_cm,
         height_cm=height_cm,
-        orientation=(
-            "landscape"
-            if section.orientation == WD_ORIENT.LANDSCAPE
-            else "portrait"
-        ),
+        orientation="landscape" if is_landscape else "portrait",
         margins_cm=margins,
         header=header,
         footer=footer,
@@ -308,11 +330,10 @@ class _Converter:
 
 
 def _heading_level(style_name: str, paragraph: Paragraph) -> int | None:
-    if style_name.startswith("Heading ") and style_name[-1].isdigit():
-        return min(6, max(1, int(style_name[-1])))
-    match = re.fullmatch(r"标题\s*([1-6])", style_name.strip())
+    trimmed = style_name.strip()
+    match = _HEADING_EN.fullmatch(trimmed) or _HEADING_ZH.fullmatch(trimmed)
     if match:
-        return int(match.group(1))
+        return min(_MAX_HEADING_LEVEL, int(match.group(1)))
     return _outline_heading_level(paragraph)
 
 

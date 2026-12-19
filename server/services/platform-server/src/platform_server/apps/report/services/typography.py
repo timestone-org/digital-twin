@@ -14,12 +14,13 @@ from platform_server.apps.report.services.ooxml import (
     XmlElement,
     append_property,
     remove_property,
+    sanitize_xml_text,
 )
 
 
 def clean_font_family(family: str) -> str:
     """从 CSS 字体栈提取主字体名并去除引号。Args: family。"""
-    for candidate in family.split(","):
+    for candidate in sanitize_xml_text(family).split(","):
         cleaned = candidate.strip().strip('"').strip("'").strip()
         if cleaned and cleaned.casefold() not in (
             "serif",

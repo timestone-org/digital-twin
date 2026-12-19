@@ -15,7 +15,10 @@ from platform_server.apps.report.services.chart_theme import (
     GRID_COLOR,
     series_color,
 )
-from platform_server.apps.report.services.ooxml import append_xml
+from platform_server.apps.report.services.ooxml import (
+    append_xml,
+    sanitize_xml_text,
+)
 from platform_server.apps.report.services.typography import clean_font_family
 
 C_NS = "http://schemas.openxmlformats.org/drawingml/2006/chart"
@@ -48,7 +51,8 @@ def _points(values: list[str | None], *, is_positive_only: bool = False) -> str:
 
 def _categories(categories: list[str]) -> str:
     names = "".join(
-        f'<c:pt idx="{index}"><c:v>{escape(name)}</c:v></c:pt>'
+        f'<c:pt idx="{index}"><c:v>'
+        f"{escape(sanitize_xml_text(name))}</c:v></c:pt>"
         for index, name in enumerate(categories)
     )
     return (
@@ -63,8 +67,9 @@ def _values(
     *,
     is_positive_only: bool = False,
 ) -> str:
+    safe_format = escape(sanitize_xml_text(format_code))
     return (
-        f"<c:val><c:numLit><c:formatCode>{escape(format_code)}</c:formatCode>"
+        f"<c:val><c:numLit><c:formatCode>{safe_format}</c:formatCode>"
         f'<c:ptCount val="{len(values)}"/>'
         f"{_points(values, is_positive_only=is_positive_only)}"
         "</c:numLit></c:val>"
@@ -93,7 +98,8 @@ def _series_xml(
     )
     return (
         f'<c:ser><c:idx val="{index}"/><c:order val="{index}"/>'
-        f"<c:tx><c:v>{escape(series.name)}</c:v></c:tx>{shape}{marker}"
+        f"<c:tx><c:v>{escape(sanitize_xml_text(series.name))}</c:v></c:tx>"
+        f"{shape}{marker}"
         f"{_categories(categories)}{_values(series.values, format_code)}"
         f"{smooth}</c:ser>"
     )
@@ -122,7 +128,8 @@ def _pie_xml(
     )
     return (
         '<c:pieChart><c:varyColors val="1"/><c:ser><c:idx val="0"/>'
-        f'<c:order val="0"/><c:tx><c:v>{escape(series.name)}</c:v></c:tx>'
+        f'<c:order val="0"/><c:tx><c:v>'
+        f"{escape(sanitize_xml_text(series.name))}</c:v></c:tx>"
         f"{slices}{labels}{_categories(categories)}"
         f"{_values(series.values, format_code, is_positive_only=True)}"
         '</c:ser><c:firstSliceAng val="0"/></c:pieChart>'
@@ -182,8 +189,12 @@ def chart_xml(
         '</a:defRPr></a:pPr><a:endParaRPr lang="zh-CN"/>'
         "</a:p></c:txPr></c:chartSpace>"
     )
-    parse_xml(xml.encode())
-    return xml.encode()
+    payload = xml.encode()
+    try:
+        parse_xml(payload)
+    except SyntaxError as error:
+        raise ValueError("图表 XML 格式无效") from error
+    return payload
 
 
 def _axis(
