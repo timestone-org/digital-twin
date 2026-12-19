@@ -362,7 +362,7 @@ function carryStyles<T extends { id: string }>(
   const adopted: string[] = []
   for (const style of input.carried) {
     if (!input.used.has(style.id)) continue
-    if (own.has(style.id)) {
+    if (own.has(style.id) || input.isBuiltin(style.id)) {
       adopted.push(style.id)
       continue
     }
@@ -727,10 +727,11 @@ function divergedIds<T extends { id: string }>(
   adopted: readonly string[],
   carried: readonly T[],
   own: readonly T[],
+  builtinOf: (id: string) => T | undefined,
 ): string[] {
   return adopted.filter((id) => {
     const theirs = carried.find((style) => style.id === id)
-    const ours = own.find((style) => style.id === id)
+    const ours = own.find((style) => style.id === id) ?? builtinOf(id)
     return JSON.stringify(theirs) !== JSON.stringify(ours)
   })
 }
@@ -748,8 +749,15 @@ export function twin2dPasteNotice(
   before: Twin2dConfig,
 ): string | null {
   const diverged = [
-    ...divergedIds(done.styles.adopted, clip.styles, before.styles),
-    ...divergedIds(done.edgeStyles.adopted, clip.edgeStyles, before.edgeStyles),
+    ...divergedIds(done.styles.adopted, clip.styles, before.styles, (id) =>
+      TWIN_2D_BUILTIN_NODE_STYLE_MAP.get(id),
+    ),
+    ...divergedIds(
+      done.edgeStyles.adopted,
+      clip.edgeStyles,
+      before.edgeStyles,
+      (id) => TWIN_2D_EDGE_PRESETS.find((style) => style.id === id),
+    ),
   ]
   const missing = [...done.styles.missing, ...done.edgeStyles.missing]
   const parts: string[] = []

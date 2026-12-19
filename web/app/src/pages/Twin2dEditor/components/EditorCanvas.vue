@@ -327,7 +327,14 @@ watch(
   { immediate: true },
 )
 
-defineExpose({ view, fit, zoomBy })
+/** 若存在进行中的指针手势则按取消收场并返回 true。 */
+function cancelGesture(): boolean {
+  if (pointer.kind.value === null) return false
+  pointer.cancel()
+  return true
+}
+
+defineExpose({ view, fit, zoomBy, cancelGesture })
 </script>
 
 <template>

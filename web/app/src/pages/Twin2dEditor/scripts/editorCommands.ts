@@ -52,6 +52,10 @@ export interface Twin2dCommandDeps {
   commitMerged?: (next: Twin2dConfig, key: string) => void
   /** 一段连续动作到此为止。 */
   endMerge?: () => void
+  /** 取消正在进行的画布手势；若确有手势被取消则返回 true。 */
+  cancelGesture?: () => boolean
+  /** 覆盖层打开时 Esc 由覆盖层自身处理，不清画布选中。 */
+  isOverlayOpen?: () => boolean
   /** 给用户交代一句话（粘贴时换了样式、丢了连线）。 */
   notify?: (text: string) => void
   undo: () => void
@@ -340,7 +344,11 @@ export function createTwin2dCommands(deps: Twin2dCommandDeps): Twin2dCommands {
       duplicate: () => duplicateCmd(ctx),
       remove: () => removeCmd(ctx),
       selectAll: () => selectAllCmd(ctx),
-      escape: () => deps.selection.clear(),
+      escape: () => {
+        if (deps.isOverlayOpen?.() === true) return
+        if (deps.cancelGesture?.() === true) return
+        deps.selection.clear()
+      },
       nudge: (at, repeat) => nudgeCmd(ctx, at, repeat),
     },
   }

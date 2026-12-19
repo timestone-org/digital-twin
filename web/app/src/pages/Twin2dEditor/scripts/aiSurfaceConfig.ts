@@ -87,7 +87,7 @@ function patchConfig(
   const patch = call.arguments['patch']
   if (!isRecord(patch) || Object.keys(patch).length === 0)
     throw new Error('patch 必须是非空对象')
-  if ('id' in patch) throw new Error('实体 id 不可修改')
+  if (Object.hasOwn(patch, 'id')) throw new Error('实体 id 不可修改')
   const current = targetOf(config, section, id)
   const merged = deepMerge(current, patch, 'patch')
   const candidate =
@@ -158,6 +158,100 @@ function nameOf(item: object): string {
   return ''
 }
 
+const FORBIDDEN_KEYS = new Set(['__proto__', 'prototype', 'constructor'])
+const OPEN_MAP_KEYS = new Set(['tags', 'patch', 'enumMap'])
+const FONT_KEYS = new Set([
+  'family',
+  'size',
+  'weight',
+  'letterSpacing',
+  'color',
+])
+const NULLABLE_KEYS = new Set([
+  't',
+  'box',
+  'marker',
+  'expr',
+  'precision',
+  'anim',
+  'transition',
+  'outline',
+])
+
+function assertSafeValue(value: unknown, path: string): void {
+  if (typeof value === 'number' && !Number.isFinite(value))
+    throw new Error(`${path} 必须是有限数字`)
+  if (Array.isArray(value)) {
+    value.forEach((item, index) => assertSafeValue(item, `${path}[${index}]`))
+    return
+  }
+  if (!isRecord(value)) return
+  for (const [key, item] of Object.entries(value)) {
+    if (FORBIDDEN_KEYS.has(key))
+      throw new Error(`${path}.${key} 不是可配置字段`)
+    assertSafeValue(item, `${path}.${key}`)
+  }
+}
+
+function mergeOpenMap(
+  current: Record<string, unknown>,
+  patch: Record<string, unknown>,
+  path: string,
+): Record<string, unknown> {
+  const next = { ...current }
+  for (const [key, value] of Object.entries(patch)) {
+    if (FORBIDDEN_KEYS.has(key))
+      throw new Error(`${path}.${key} 不是可配置字段`)
+    const childPath = `${path}.${key}`
+    assertSafeValue(value, childPath)
+    if (value === null) {
+      delete next[key]
+    } else if (isRecord(current[key]) && isRecord(value)) {
+      next[key] = mergeOpenMap(current[key], value, childPath)
+    } else {
+      next[key] = value
+    }
+  }
+  return next
+}
+
+function mergeFont(
+  current: Record<string, unknown>,
+  patch: Record<string, unknown>,
+  path: string,
+): Record<string, unknown> {
+  const next = { ...current }
+  for (const [key, value] of Object.entries(patch)) {
+    if (!FONT_KEYS.has(key)) throw new Error(`${path}.${key} 不是可配置字段`)
+    const childPath = `${path}.${key}`
+    if (value === null) {
+      delete next[key]
+      continue
+    }
+    if (typeof value === 'number' && !Number.isFinite(value))
+      throw new Error(`${childPath} 必须是有限数字`)
+    const valid =
+      key === 'weight'
+        ? typeof value === 'number' || typeof value === 'string'
+        : key === 'size' || key === 'letterSpacing'
+          ? typeof value === 'number'
+          : typeof value === 'string'
+    if (!valid) throw new Error(`${childPath} 的值类型不符`)
+    next[key] = value
+  }
+  return next
+}
+
+function isDiscriminatedSwitch(before: unknown, value: unknown): boolean {
+  return (
+    isRecord(before) &&
+    isRecord(value) &&
+    typeof before['kind'] === 'string' &&
+    typeof value['kind'] === 'string' &&
+    before['kind'] !== value['kind']
+  )
+}
+
 function deepMerge(
   current: Record<string, unknown>,
   patch: Record<string, unknown>,
@@ -165,22 +259,65 @@ function deepMerge(
 ): Record<string, unknown> {
   const next = { ...current }
   for (const [key, value] of Object.entries(patch)) {
-    if (!Object.hasOwn(current, key))
+    if (FORBIDDEN_KEYS.has(key) || !Object.hasOwn(current, key))
       throw new Error(`${path}.${key} 不是可配置字段`)
+    const childPath = `${path}.${key}`
     const before = current[key]
-    requireValueType(before, value, `${path}.${key}`)
-    next[key] =
-      isRecord(before) && isRecord(value)
-        ? deepMerge(before, value, `${path}.${key}`)
-        : value
+    if (OPEN_MAP_KEYS.has(key)) {
+      if (!isRecord(value)) throw new Error(`${childPath} 的值类型不符`)
+      next[key] = mergeOpenMap(isRecord(before) ? before : {}, value, childPath)
+      continue
+    }
+    if (key === 'font') {
+      if (!isRecord(value)) throw new Error(`${childPath} 的值类型不符`)
+      next[key] = mergeFont(isRecord(before) ? before : {}, value, childPath)
+      continue
+    }
+    requireValueType(before, value, childPath, key)
+    if (isDiscriminatedSwitch(before, value)) {
+      assertSafeValue(value, childPath)
+      next[key] = value
+    } else if (isRecord(before) && isRecord(value)) {
+      next[key] = deepMerge(before, value, childPath)
+    } else {
+      assertSafeValue(value, childPath)
+      next[key] = value
+    }
   }
   return next
 }
 
-function requireValueType(before: unknown, value: unknown, path: string): void {
+function matchesUnionType(key: string, value: unknown): boolean {
+  if (key === 'radius')
+    return typeof value === 'number' || value === 'pill' || Array.isArray(value)
+  if (key === 'weight')
+    return typeof value === 'number' || typeof value === 'string'
+  if (
+    key === 'at' ||
+    key === 'fill' ||
+    key === 'placement' ||
+    key === 'src' ||
+    key === 'when'
+  )
+    return typeof value === 'string' || isRecord(value) || Array.isArray(value)
+  return false
+}
+
+function requireValueType(
+  before: unknown,
+  value: unknown,
+  path: string,
+  key: string,
+): void {
   if (typeof value === 'number' && !Number.isFinite(value))
     throw new Error(`${path} 必须是有限数字`)
-  if (before === null && (value === null || typeof value === 'number')) return
+  if (value === null && (before === null || NULLABLE_KEYS.has(key))) return
+  if (
+    before === null &&
+    (typeof value === 'number' || typeof value === 'string' || isRecord(value))
+  )
+    return
+  if (matchesUnionType(key, value)) return
   const sameShape = Array.isArray(before)
     ? Array.isArray(value)
     : isRecord(before)
@@ -189,16 +326,36 @@ function requireValueType(before: unknown, value: unknown, path: string): void {
   if (!sameShape) throw new Error(`${path} 的值类型不符`)
 }
 
+function matchesNormalized(actual: unknown, expected: unknown): boolean {
+  if (actual === expected) return true
+  if (Array.isArray(expected)) {
+    return (
+      Array.isArray(actual) &&
+      actual.length === expected.length &&
+      expected.every((item, index) => matchesNormalized(actual[index], item))
+    )
+  }
+  if (isRecord(expected) && isRecord(actual)) {
+    return Object.entries(expected).every(
+      ([k, v]) => Object.hasOwn(actual, k) && matchesNormalized(actual[k], v),
+    )
+  }
+  return false
+}
+
 function requirePreservedValues(
   normalized: Record<string, unknown>,
   patch: Record<string, unknown>,
   path: string,
+  parentKey = '',
 ): void {
+  const sparseParent = OPEN_MAP_KEYS.has(parentKey) || parentKey === 'font'
   for (const [key, value] of Object.entries(patch)) {
     const actual = normalized[key]
+    if (value === null && sparseParent && actual === undefined) continue
     if (isRecord(value) && isRecord(actual)) {
-      requirePreservedValues(actual, value, `${path}.${key}`)
-    } else if (JSON.stringify(actual) !== JSON.stringify(value)) {
+      requirePreservedValues(actual, value, `${path}.${key}`, key)
+    } else if (!matchesNormalized(actual, value)) {
       throw new Error(
         `${path}.${key} 无效；归一化会改为 ${JSON.stringify(actual)}，请使用合法配置值`,
       )
