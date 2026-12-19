@@ -43,6 +43,7 @@ from lib.logging import get_logger
 _logger = get_logger("platform.llm_providers")
 
 NAME_CONSTRAINT = "uq_llm_providers_name"
+ASSIGNMENT_PROVIDER_FK = "fk_llm_assignments_provider_id"
 
 
 class ModelLike(Protocol):
@@ -321,6 +322,16 @@ async def delete_provider(
     if await crud.assignment.count_for(session, provider_id) > 0:
         raise LlmProviderInUse("这一路还被某个用途指着，先把那些用途改指别处")
     await crud.provider.delete(session, row)
+    # ⚠ 必须显式 flush 并捕获外键冲突：否则并发分配后会在提交阶段抛 500，
+    # 且删除日志会误记为成功。
+    try:
+        await session.flush()
+    except IntegrityError as error:
+        if _constraint_name(error) != ASSIGNMENT_PROVIDER_FK:
+            raise
+        raise LlmProviderInUse(
+            "这一路还被某个用途指着，先把那些用途改指别处"
+        ) from error
     _logger.info("llm_provider_deleted", "删了一路模型供应商", actor=actor)
 
 
@@ -349,6 +360,15 @@ async def stored_api_key(
     return stored
 
 
+def _constraint_name(error: IntegrityError) -> str | None:
+    cause = getattr(error.orig, "__cause__", None)
+    found = getattr(cause, "constraint_name", None)
+    if isinstance(found, str):
+        return found
+    direct = getattr(error.orig, "constraint_name", None)
+    return direct if isinstance(direct, str) else None
+
+
 async def _flush_named(session: AsyncSession, name: str) -> None:
     """落这一路。并发撞上同名按 409 收敛：查重那一步挡不住同时到的请求。
 
@@ -357,8 +377,7 @@ async def _flush_named(session: AsyncSession, name: str) -> None:
     try:
         await session.flush()
     except IntegrityError as error:
-        cause = getattr(error.orig, "__cause__", None)
-        if getattr(cause, "constraint_name", None) != NAME_CONSTRAINT:
+        if _constraint_name(error) != NAME_CONSTRAINT:
             raise
         raise LlmProviderNameTaken(f"已经有一路叫「{name}」的供应商") from error
 
@@ -458,6 +477,7 @@ def _shape_rejected(row: LlmProvider, body: LlmProviderUpdateIn) -> str | None:
         has_api_key=body.api_key is not None or row.api_key_enc is not None,
         model_kinds=[one.kind for one in models],
         options=options,
+        models=models,
     )
 
 

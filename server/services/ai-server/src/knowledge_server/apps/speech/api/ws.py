@@ -2,8 +2,9 @@
 
 ⚠ 鉴权路径与 HTTP 不同：token 走子协议，边缘用 `/_auth_ws` 把它映射成
 `Authorization` 去问 auth-server，再注入 X-Auth-* 签名头——本端点读的仍是那组
-签名头，一行 JWT 代码都没有（同 `deps.py` 的口径）。不合法的握手在 accept
-**之前**关掉：accept 之后再关，客户端的退避会在 open 那一刻归零，变成空转重连。
+签名头，一行 JWT 代码都没有（同 `deps.py` 的口径）。拒绝握手时通过 `_reject`
+先完成 101 升级再发精确关闭帧（1008/1013），避免 Uvicorn 将握手前 close 转为
+HTTP 403 导致浏览器仅收到 1006。
 """
 
 import uuid
@@ -53,15 +54,42 @@ async def speech(
     settings = container.settings
     caller = _authenticate(websocket, settings)
     if caller is None:
-        await websocket.close(code=CLOSE_UNAUTHENTICATED)
+        await _reject(
+            websocket,
+            code=CLOSE_UNAUTHENTICATED,
+            subprotocol=(
+                AUTH_SUBPROTOCOL if _offers_marker(websocket) else None
+            ),
+        )
         return
     await container.catalog.refresh()
     config = container.asr_config()
     if config is None:
-        await websocket.close(code=CLOSE_ASR_UNAVAILABLE)
+        await _reject(
+            websocket,
+            code=CLOSE_ASR_UNAVAILABLE,
+            subprotocol=AUTH_SUBPROTOCOL,
+        )
         return
     await websocket.accept(subprotocol=AUTH_SUBPROTOCOL)
     await _serve(websocket, caller, config, _limits(settings))
+
+
+async def _reject(
+    websocket: WebSocket, *, code: int, subprotocol: str | None = None
+) -> None:
+    """升级后再发关闭帧，确保 Uvicorn 与浏览器收到精确关闭码。
+
+    ⚠ RFC 6455 禁止握手前携带 WS 关闭帧；未 accept 时 close 会被 Uvicorn
+    吞成 HTTP 403，浏览器仅见 1006，导致前端 1008/1013 提示不可达。
+    仅回显白名单子协议 `dt.auth`，绝不回显凭据或未知子协议。
+
+    Args: websocket, code, subprotocol。
+    """
+    raw_protocols = websocket.headers.get("sec-websocket-protocol")
+    if subprotocol is not None or not raw_protocols:
+        await websocket.accept(subprotocol=subprotocol)
+    await websocket.close(code=code)
 
 
 def _authenticate(

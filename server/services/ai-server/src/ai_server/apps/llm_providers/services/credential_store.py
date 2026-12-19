@@ -282,7 +282,9 @@ class CredentialStore:
     ) -> TokenBundle:
         """向上游换一份新的并按原行标识与版本条件写回。调用方持有续期锁。"""
         try:
-            fresh = await self._oauth.refresh(stale.refresh_token)
+            fresh = (
+                await self._oauth.refresh(stale.refresh_token)
+            ).preserving_identity(stale)
         except LlmLoginRejected as error:
             is_marked = await self._mark_failed(
                 provider_id, str(error), expected=expected

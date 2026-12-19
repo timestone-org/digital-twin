@@ -7,6 +7,7 @@
 
 import uuid
 
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ai_server.apps.llm_providers import crud
@@ -26,12 +27,16 @@ from ai_server.apps.llm_providers.models import (
     LlmAssignment,
     LlmProvider,
 )
-from ai_server.apps.llm_providers.rules import purpose_mismatch
+from ai_server.apps.llm_providers.rules import (
+    mrl_dimensions_mismatch,
+    purpose_mismatch,
+)
 from ai_server.apps.llm_providers.schemas import (
     LlmAssignmentIn,
     LlmPurposeOut,
 )
 from ai_server.apps.llm_providers.services.provider_service import (
+    ASSIGNMENT_PROVIDER_FK,
     assignment_mismatch,
     models_of,
 )
@@ -98,13 +103,18 @@ async def assign(
         raise LlmProviderNotFound("没有这一路供应商")
     _check_kind(spec, provider)
     _check_model(spec, provider, body.model_name)
-    row = await crud.assignment.get(session, purpose)
-    if row is None:
-        row = crud.assignment.add(session, LlmAssignment(purpose=purpose))
-    row.provider_id = provider.id
-    row.model_name = body.model_name
-    row.updated_by = actor
-    await session.flush()
+    try:
+        row = await crud.assignment.upsert(
+            session,
+            purpose=purpose,
+            provider_id=provider.id,
+            model_name=body.model_name,
+            actor=actor,
+        )
+    except IntegrityError as error:
+        if _constraint_name(error) != ASSIGNMENT_PROVIDER_FK:
+            raise
+        raise LlmProviderNotFound("没有这一路供应商") from error
     _logger.info(
         "llm_purpose_assigned",
         "改了一个用途走哪一路模型",
@@ -158,11 +168,26 @@ def _check_model(spec: PurposeSpec, provider: LlmProvider, name: str) -> None:
 
     Args: spec, provider, name。
     """
-    rejected = assignment_mismatch(
-        spec, provider.name, models_of(provider), name
-    )
+    models = models_of(provider)
+    rejected = assignment_mismatch(spec, provider.name, models, name)
     if rejected is not None:
         raise LlmModelUnknown(rejected)
+    selected = next((one for one in models if one.name == name), None)
+    if selected is not None:
+        mrl_rejected = mrl_dimensions_mismatch(
+            provider.options_json, [selected]
+        )
+        if mrl_rejected is not None:
+            raise LlmPurposeMismatch(mrl_rejected)
+
+
+def _constraint_name(error: IntegrityError) -> str | None:
+    cause = getattr(error.orig, "__cause__", None)
+    found = getattr(cause, "constraint_name", None)
+    if isinstance(found, str):
+        return found
+    direct = getattr(error.orig, "constraint_name", None)
+    return direct if isinstance(direct, str) else None
 
 
 def _provider_of(

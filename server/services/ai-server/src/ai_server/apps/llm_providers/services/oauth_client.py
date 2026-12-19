@@ -158,13 +158,18 @@ class OAuthClient:
         )
         return _bundle_of(body, fallback_refresh=None)
 
-    async def refresh(self, refresh_token: str) -> TokenBundle:
+    async def refresh(
+        self,
+        refresh_token: str,
+        *,
+        fallback_bundle: TokenBundle | None = None,
+    ) -> TokenBundle:
         """用 refresh_token 换一份新的。
 
-        ⚠ 上游可能**不回**新的 refresh_token，那时要沿用手上这一份；
-        当成没有的话，下一次刷新就没东西可用了。
+        ⚠ 上游可能**不回**新的 refresh_token 或 id_token，那时要沿用手上这一份；
+        当成没有的话，下一次刷新就没东西可用或账号标识被清空。
 
-        Args: refresh_token。
+        Args: refresh_token, fallback_bundle。
         """
         body = await self._posted(
             CHATGPT_TOKEN_URL,
@@ -176,7 +181,10 @@ class OAuthClient:
             },
             is_form=True,
         )
-        return _bundle_of(body, fallback_refresh=refresh_token)
+        refreshed = _bundle_of(body, fallback_refresh=refresh_token)
+        if fallback_bundle is None:
+            return refreshed
+        return refreshed.preserving_identity(fallback_bundle)
 
     async def _send(
         self, url: str, body: dict[str, str], *, is_form: bool
@@ -316,13 +324,16 @@ def _bundle_of(
     if expires_in <= 0:
         # 存一份立刻就过期的令牌，等于每次对话都先失败一次再去刷新
         raise LlmLoginRejected("上游给的令牌没有有效期，请重新登录")
-    id_token = body.get("id_token")
-    claims = _claims_of(id_token if isinstance(id_token, str) else None)
+    raw_id_token = body.get("id_token")
+    id_token = (
+        raw_id_token if isinstance(raw_id_token, str) and raw_id_token else None
+    )
+    claims = _claims_of(id_token)
     return TokenBundle(
         access_token=access,
         refresh_token=refresh,
         expires_at=dt.datetime.now(dt.UTC) + dt.timedelta(seconds=expires_in),
-        id_token=id_token if isinstance(id_token, str) else None,
+        id_token=id_token,
         account_id=claims.get("chatgpt_account_id"),
         plan_type=claims.get("chatgpt_plan_type"),
     )

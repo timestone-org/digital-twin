@@ -37,6 +37,25 @@ class TokenBundle:
         now = dt.datetime.now(dt.UTC)
         return now >= self.expires_at - dt.timedelta(seconds=skew_s)
 
+    def preserving_identity(self, previous: "TokenBundle") -> "TokenBundle":
+        """续期响应未携带新 id_token 时保留原 id_token 与账号声明。
+
+        ⚠ OIDC Core §12.2 允许 refresh_token 响应省略 id_token；直接覆盖会
+        清空 account_id，导致后续 Codex 请求丢失 ChatGPT-Account-Id 头。
+
+        Args: previous。
+        """
+        if self.id_token is not None:
+            return self
+        return TokenBundle(
+            access_token=self.access_token,
+            refresh_token=self.refresh_token,
+            expires_at=self.expires_at,
+            id_token=previous.id_token,
+            account_id=self.account_id or previous.account_id,
+            plan_type=self.plan_type or previous.plan_type,
+        )
+
     def to_cipher_text(self, cipher: SecretCipher) -> str:
         """整包加密成一段密文。
 

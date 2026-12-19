@@ -79,7 +79,8 @@ async def start_login(
     """
     return ok(
         await write.run_once(
-            endpoint="start_llm_device_login",
+            # ⚠ 端点名带上目标供应商：同一把键用在另一路上不许拿回前一次结果
+            endpoint=f"start_llm_device_login:{provider_id}",
             model=LlmDeviceLoginStartOut,
             action=lambda: _started(login, provider_id),
         )
