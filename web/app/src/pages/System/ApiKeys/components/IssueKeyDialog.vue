@@ -105,9 +105,14 @@ async function onSubmit(): Promise<void> {
   <DtModal
     :model-value="props.modelValue"
     :dirty="isDirty"
+    :close-on-backdrop="!busy"
     title="签发 API 密钥"
     description="为第三方接口或嵌入页面签发访问凭据。密钥继承归属账号的权限。"
-    @update:model-value="emit('update:modelValue', $event)"
+    @update:model-value="
+      (open) => {
+        if (!busy) emit('update:modelValue', open)
+      }
+    "
   >
     <div class="flex flex-col gap-3">
       <DirectorySelect
@@ -154,7 +159,12 @@ async function onSubmit(): Promise<void> {
       <DtButton
         variant="ghost"
         intent="neutral"
-        @click="emit('update:modelValue', false)"
+        :disabled="busy"
+        @click="
+          () => {
+            if (!busy) emit('update:modelValue', false)
+          }
+        "
       >
         取消
       </DtButton>

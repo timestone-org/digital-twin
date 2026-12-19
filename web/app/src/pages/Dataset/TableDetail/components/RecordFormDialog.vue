@@ -123,6 +123,7 @@ function isRequired(column: DatasetColumn): boolean {
 }
 
 async function onSubmit(): Promise<void> {
+  if (busy.value) return
   if (form.value.ts === '') {
     tsError.value = '请选择数据时间'
     return
@@ -153,10 +154,15 @@ async function onSubmit(): Promise<void> {
   <DtModal
     :model-value="props.modelValue"
     :dirty="isDirty"
+    :close-on-backdrop="!busy"
     :title="isEdit ? '编辑数据行' : '录入数据'"
     description="每行记录对应一个数据周期，保存时自动计算公式列。"
     width="46rem"
-    @update:model-value="emit('update:modelValue', $event)"
+    @update:model-value="
+      (open) => {
+        if (!busy) emit('update:modelValue', open)
+      }
+    "
   >
     <form class="flex flex-col gap-4" @submit.prevent="onSubmit">
       <DtDateTimeInput
@@ -227,7 +233,12 @@ async function onSubmit(): Promise<void> {
       <DtButton
         variant="ghost"
         intent="neutral"
-        @click="emit('update:modelValue', false)"
+        :disabled="busy"
+        @click="
+          () => {
+            if (!busy) emit('update:modelValue', false)
+          }
+        "
       >
         取消
       </DtButton>

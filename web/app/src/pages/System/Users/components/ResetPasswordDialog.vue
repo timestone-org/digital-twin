@@ -29,6 +29,7 @@ watch(
 )
 
 async function onSubmit(): Promise<void> {
+  if (busy.value) return
   const user = props.user
   if (!user) return
   busy.value = true
@@ -48,9 +49,14 @@ async function onSubmit(): Promise<void> {
 <template>
   <DtModal
     :model-value="user !== null"
+    :close-on-backdrop="!busy"
     title="重置密码"
     :description="user ? `目标账号：${user.username}` : undefined"
-    @update:model-value="emit('close')"
+    @update:model-value="
+      () => {
+        if (!busy) emit('close')
+      }
+    "
   >
     <DtInput
       v-model="password"
@@ -62,7 +68,16 @@ async function onSubmit(): Promise<void> {
     <DtNotice v-if="error" intent="danger">{{ error }}</DtNotice>
 
     <template #footer>
-      <DtButton variant="ghost" intent="neutral" @click="emit('close')">
+      <DtButton
+        variant="ghost"
+        intent="neutral"
+        :disabled="busy"
+        @click="
+          () => {
+            if (!busy) emit('close')
+          }
+        "
+      >
         取消
       </DtButton>
       <DtButton intent="danger" :loading="busy" @click="onSubmit">

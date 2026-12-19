@@ -82,7 +82,7 @@ function selectLocation() {
   )
 }
 async function onSubmit(): Promise<void> {
-  if (!canSubmit.value) return
+  if (busy.value || !canSubmit.value) return
   busy.value = true
   error.value = null
   try {
@@ -116,9 +116,14 @@ async function save(): Promise<void> {
     width="44rem"
     :model-value="props.modelValue"
     :dirty="isDirty"
+    :close-on-backdrop="!busy"
     :title="isEdit ? '编辑空调' : '新建空调'"
     description="序号是全场唯一的设备编号。选择车间后即可选择所在房间。"
-    @update:model-value="emit('update:modelValue', $event)"
+    @update:model-value="
+      (open) => {
+        if (!busy) emit('update:modelValue', open)
+      }
+    "
   >
     <form class="dt-form-grid" @submit.prevent="onSubmit">
       <DtInput
@@ -164,7 +169,12 @@ async function save(): Promise<void> {
       <DtButton
         variant="ghost"
         intent="neutral"
-        @click="emit('update:modelValue', false)"
+        :disabled="busy"
+        @click="
+          () => {
+            if (!busy) emit('update:modelValue', false)
+          }
+        "
       >
         取消
       </DtButton>

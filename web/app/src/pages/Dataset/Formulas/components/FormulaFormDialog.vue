@@ -201,6 +201,7 @@ async function save(): Promise<void> {
 }
 
 async function onSubmit(): Promise<void> {
+  if (busy.value) return
   const found = validateFormulaForm(state.value, isEdit.value)
   errors.value = found
   if (hasError(found)) return
@@ -223,10 +224,15 @@ async function onSubmit(): Promise<void> {
   <DtModal
     :model-value="props.modelValue"
     :dirty="isDirty"
+    :close-on-backdrop="!busy"
     :title="isEdit ? `编辑公式 ${props.formula?.code}` : '新建公式'"
     description="在台账列中使用 @标识(实参) 调用公式。"
     width="46rem"
-    @update:model-value="emit('update:modelValue', $event)"
+    @update:model-value="
+      (open) => {
+        if (!busy) emit('update:modelValue', open)
+      }
+    "
   >
     <form class="flex flex-col gap-4" @submit.prevent="onSubmit">
       <DtNotice v-if="isEdit" intent="warning" icon="alert-triangle">
@@ -337,7 +343,12 @@ async function onSubmit(): Promise<void> {
       <DtButton
         variant="ghost"
         intent="neutral"
-        @click="emit('update:modelValue', false)"
+        :disabled="busy"
+        @click="
+          () => {
+            if (!busy) emit('update:modelValue', false)
+          }
+        "
       >
         取消
       </DtButton>

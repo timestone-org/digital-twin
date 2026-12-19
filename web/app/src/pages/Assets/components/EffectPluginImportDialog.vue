@@ -220,7 +220,12 @@ onUnmounted(cleanupTemplateUrl)
     title="导入特效包"
     width="38rem"
     :dirty="isDirty"
-    @update:model-value="close"
+    :close-on-backdrop="!busy"
+    @update:model-value="
+      () => {
+        if (!busy) close()
+      }
+    "
   >
     <div v-if="importedSummary !== null" class="flex flex-col gap-3">
       <DtNotice intent="success">
@@ -348,7 +353,16 @@ onUnmounted(cleanupTemplateUrl)
         </DtButton>
       </template>
       <template v-else>
-        <DtButton variant="ghost" intent="neutral" @click="close">
+        <DtButton
+          variant="ghost"
+          intent="neutral"
+          :disabled="busy"
+          @click="
+            () => {
+              if (!busy) close()
+            }
+          "
+        >
           取消
         </DtButton>
         <DtButton

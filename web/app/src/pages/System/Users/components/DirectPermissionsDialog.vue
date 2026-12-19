@@ -75,6 +75,7 @@ watch(
 )
 
 async function onSubmit(): Promise<void> {
+  if (busy.value) return
   const user = props.user
   if (!user || !ready.value) return
   busy.value = true
@@ -94,6 +95,7 @@ async function onSubmit(): Promise<void> {
 <template>
   <DtModal
     :model-value="user !== null"
+    :close-on-backdrop="!busy"
     title="设置直权"
     width="52rem"
     :description="
@@ -101,7 +103,11 @@ async function onSubmit(): Promise<void> {
         ? `目标账号为 ${user.username}。勾选的权限码将单独授予该账号，称为直权。标有「角色已含」的权限由角色授予。`
         : undefined
     "
-    @update:model-value="emit('close')"
+    @update:model-value="
+      () => {
+        if (!busy) emit('close')
+      }
+    "
   >
     <div v-if="loading" class="flex justify-center py-8">
       <DtSpinner label="正在读取账号直权…" />
@@ -122,7 +128,16 @@ async function onSubmit(): Promise<void> {
     </template>
 
     <template #footer>
-      <DtButton variant="ghost" intent="neutral" @click="emit('close')">
+      <DtButton
+        variant="ghost"
+        intent="neutral"
+        :disabled="busy"
+        @click="
+          () => {
+            if (!busy) emit('close')
+          }
+        "
+      >
         取消
       </DtButton>
       <DtButton :loading="busy" :disabled="!ready" @click="onSubmit">
