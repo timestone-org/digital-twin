@@ -8,6 +8,7 @@ from knowledge_server.apps.knowledge.services.reranking.ports import (
 from knowledge_server.apps.knowledge.services.reranking.registry import (
     RemoteReranker,
     build_reranker,
+    close_reranker,
 )
 
 __all__ = [
@@ -16,4 +17,5 @@ __all__ = [
     "RerankFailed",
     "Reranker",
     "build_reranker",
+    "close_reranker",
 ]

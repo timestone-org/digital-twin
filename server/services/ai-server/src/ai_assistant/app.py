@@ -14,6 +14,7 @@ from ai_server.apps.runtime_params.api import assistant_router
 from lib.lifespan import LifespanHook
 from lib.logging import configure_logging
 from lib.web import ApiSurface, ReadinessProbe, Runtime, create_app
+from llmcore import DynamicEmbeddingAdapter
 
 
 def build_app(settings: Settings) -> FastAPI:
@@ -79,6 +80,7 @@ def _hooks(container: Container) -> tuple[LifespanHook, ...]:
         ),
         # ⚠ 与 platform 同档：在途的回合还可能正等一次检索答复
         _knowledge_hook(container),
+        _embedder_hook(container),
         LifespanHook(
             name="platform",
             # ⚠ 停在存储之前：在途的回合还可能正等它答复，而那之后才轮到
@@ -132,6 +134,24 @@ def _knowledge_hook(container: Container) -> LifespanHook:
         name="knowledge",
         shutdown=None if client is None else client.close,
         shutdown_order=48,
+    )
+
+
+def _embedder_hook(container: Container) -> LifespanHook:
+    """长期记忆嵌入适配器的关停钩子。仅关闭支持 `aclose` 的动态适配器。
+
+    Args: container。
+    """
+    embedder = container.embedder
+    shutdown = (
+        embedder.aclose
+        if isinstance(embedder, DynamicEmbeddingAdapter)
+        else None
+    )
+    return LifespanHook(
+        name="embedder",
+        shutdown=shutdown,
+        shutdown_order=49,
     )
 
 

@@ -37,6 +37,7 @@ from knowledge_server.apps.knowledge.services.reembedding_worker import (
     ReembeddingSteps,
     reembedding_timeouts,
 )
+from knowledge_server.apps.knowledge.services.reranking import close_reranker
 from knowledge_server.apps.knowledge.services.source_recovery import (
     SourceVersionRecovery,
 )
@@ -231,6 +232,7 @@ async def _shutdown(
         # 强杀先到
         runtime.pool.close()
     await close_embedding(runtime.container.embedder)
+    await close_reranker(runtime.container.reranker)
     await runtime.container.stream.close()
     await runtime.container.cache.close()
     await runtime.container.database.dispose()

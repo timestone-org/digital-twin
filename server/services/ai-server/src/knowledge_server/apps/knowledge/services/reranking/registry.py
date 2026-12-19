@@ -120,3 +120,9 @@ def build_reranker(
     Args: adapter, breaker, refresh。
     """
     return RemoteReranker(adapter=adapter, breaker=breaker, refresh=refresh)
+
+
+async def close_reranker(reranker: object) -> None:
+    """关闭本进程重排适配器持有的共享 HTTP 客户端。Args: reranker。"""
+    if isinstance(reranker, RemoteReranker):
+        await reranker.adapter.aclose()

@@ -52,6 +52,7 @@ ASK_SPEC = ToolSpec(
         ["question", "options"],
     ),
     runs_on="client",
+    is_exclusive=True,
 )
 
 

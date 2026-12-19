@@ -14,6 +14,7 @@ from knowledge_server.apps.knowledge.api import ROUTERS
 from knowledge_server.apps.knowledge.services.embedding.catalog import (
     close_embedding,
 )
+from knowledge_server.apps.knowledge.services.reranking import close_reranker
 from knowledge_server.apps.speech.api import SPEECH_ROUTERS
 from knowledge_server.container import Container, build_container
 from knowledge_server.schema import read_schema_facts
@@ -71,6 +72,11 @@ def _hooks(container: Container) -> tuple[LifespanHook, ...]:
             name="embedding-http",
             shutdown=partial(close_embedding, container.embedder),
             shutdown_order=69,
+        ),
+        LifespanHook(
+            name="reranker-http",
+            shutdown=partial(close_reranker, container.reranker),
+            shutdown_order=70,
         ),
         LifespanHook(
             name="schema-facts",

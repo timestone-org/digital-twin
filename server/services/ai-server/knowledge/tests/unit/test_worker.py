@@ -4,10 +4,16 @@ import asyncio
 from dataclasses import replace
 from typing import Any, Self
 
+import pytest
+
 from knowledge_server.app import _hooks
 from knowledge_server.apps.knowledge.services.embedding import NullEmbedder
 from knowledge_server.apps.knowledge.services.llm import NullAnswerer
-from knowledge_server.apps.knowledge.services.reranking import NullReranker
+from knowledge_server.apps.knowledge.services.reranking import (
+    NullReranker,
+    RemoteReranker,
+    close_reranker,
+)
 from knowledge_server.container import Container, build_container
 from knowledge_server.settings import Settings
 from knowledge_server.worker import (
@@ -187,3 +193,31 @@ def test_the_api_closes_the_stream_client_on_shutdown(
         < hooks["stream"].shutdown_order
         < hooks["cache"].shutdown_order
     )
+
+
+async def test_the_api_and_worker_close_the_reranker_client_on_shutdown(
+    settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """停机钩子须关闭重排共享 HTTP 客户端，NullReranker 保持幂等空操作。"""
+    container = build_container(settings)
+    hooks = {one.name: one for one in _hooks(container)}
+    assert "reranker-http" in hooks
+    assert (
+        hooks["embedding-http"].shutdown_order
+        < hooks["reranker-http"].shutdown_order
+        < hooks["stream"].shutdown_order
+    )
+    assert isinstance(container.reranker, RemoteReranker)
+    closed = 0
+
+    async def record_close() -> None:
+        nonlocal closed
+        closed += 1
+
+    monkeypatch.setattr(container.reranker.adapter, "aclose", record_close)
+    shutdown = hooks["reranker-http"].shutdown
+    assert shutdown is not None
+    await shutdown()
+    assert closed == 1
+    await close_reranker(NullReranker())
