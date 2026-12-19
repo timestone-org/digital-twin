@@ -120,7 +120,7 @@ watch(isTextApiField, (text) => {
   if (text && !TEXT_MODES.has(mode.value)) mode.value = 'latest'
 })
 
-watch(tableId, (id) => {
+function syncColumns(id: string): void {
   key.value = ''
   columns.value = []
   error.value = ''
@@ -164,7 +164,9 @@ watch(tableId, (id) => {
       isLoading.value = false
     },
   })
-})
+}
+
+watch(tableId, syncColumns)
 
 watch(
   () => props.tables.length,
@@ -183,7 +185,12 @@ watch(
 watch(
   () => props.modelValue,
   (open) => {
-    if (open) load(props.metric)
+    if (open) {
+      load(props.metric)
+      return
+    }
+    raced.cancel()
+    isLoading.value = false
   },
   { immediate: true },
 )
@@ -215,9 +222,10 @@ function load(metric: ReportMetric | null): void {
   anchor.value = fields.anchor
   unit.value = fields.unit
   const next = metric ? existingSource(metric) : ''
+  const unchanged = tableId.value === next
   pendingKey = fields.key
-  if (tableId.value === next) takePendingKey()
   tableId.value = next
+  if (unchanged) syncColumns(next)
   initial.value = snapshot.value
 }
 
@@ -273,7 +281,7 @@ function bindingError(table: DatasetTableSummary | undefined): string {
   )
     return '报告期偏移必须为 -120 到 120 的整数'
   const trimmedWindow = windowText.value.trim()
-  if (mode.value === 'at_bucket' && !trimmedWindow)
+  if (!hasOwnPeriod.value && mode.value === 'at_bucket' && !trimmedWindow)
     return '“指定期最新值”方式必须填写取数窗口（如 1d、1mo）'
   if (
     !hasOwnPeriod.value &&
@@ -313,6 +321,7 @@ function selectedMode(): NonNullable<ReportMetric['mode']> {
 
 function metricDraft(table: DatasetTableSummary | undefined): ReportMetric {
   const expressionMode = mode.value === 'expr'
+  const skipPeriod = expressionMode || hasOwnPeriod.value
   return {
     ...props.metric,
     name: name.value.trim(),
@@ -324,11 +333,11 @@ function metricDraft(table: DatasetTableSummary | undefined): ReportMetric {
     key: expressionMode ? null : key.value,
     mode: selectedMode(),
     agg: aggregation(),
-    offset: hasOwnPeriod.value ? 0 : Number(offset.value.trim()),
+    offset: skipPeriod ? 0 : Number(offset.value.trim()),
     expr: expressionMode ? expression.value : null,
     unit: unit.value.trim() || null,
-    window: hasOwnPeriod.value ? null : windowText.value.trim() || null,
-    anchor: hasOwnPeriod.value ? 'period' : anchor.value,
+    window: skipPeriod ? null : windowText.value.trim() || null,
+    anchor: skipPeriod ? 'period' : anchor.value,
   }
 }
 </script>

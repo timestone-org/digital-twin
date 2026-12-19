@@ -153,16 +153,25 @@ describe('站定一档：混淆矩阵与四个指标', () => {
     return new Map(stand.cards.map((card) => [card.key, card.value]))
   }
 
-  it('一行都没判成正类时精确率无定义，而 F1 照样是 0——真正类还在', () => {
+  it('全判负类时精确率与 F1 双双无定义，与同屏分类指标卡对齐', () => {
     const cards = metricsOf({ tp: 0, fp: 0, tn: 2, fn: 2 })
 
     expect(cards.get('precision')).toBeNull()
     expect(cards.get('recall')).toBe(0)
-    expect(cards.get('f1')).toBe(0)
+    expect(cards.get('f1')).toBeNull()
     expect(cards.get('accuracy')).toBe(0.5)
   })
 
-  // ⚠ 这一档 F1 才是真的无定义：分子分母都没有正类，写成 0 会被读成「全错了」
+  it('预测正类全错且 P=0、R=0 时 F1 无定义而非 0', () => {
+    const cards = metricsOf({ tp: 0, fp: 2, tn: 0, fn: 2 })
+
+    expect(cards.get('precision')).toBe(0)
+    expect(cards.get('recall')).toBe(0)
+    expect(cards.get('f1')).toBeNull()
+    expect(cards.get('accuracy')).toBe(0)
+  })
+
+  // ⚠ 这一档 F1 同样无定义：分子分母都没有正类，写成 0 会被读成「全错了」
   it('连一个真正类都没有时召回率与 F1 双双无定义，不是 0', () => {
     const cards = metricsOf({ tp: 0, fp: 0, tn: 4, fn: 0 })
 

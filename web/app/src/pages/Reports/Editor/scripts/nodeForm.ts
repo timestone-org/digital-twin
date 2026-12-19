@@ -121,6 +121,19 @@ export function hasOwnPeriodSource(source: string): boolean {
   return isApiSource(source) || isCollectSource(source)
 }
 
+/**
+ * 节点是否包含自带报告期的外部来源（采集/API）；图表按实际序列判定，
+ * 避免混源图表或陈旧 `attrs.table` 误判窗口/锚点约束（与后端 `_data_node_issues` 对齐）。
+ */
+export function usesOwnPeriodSource(
+  form: Pick<NodeForm, 'kind' | 'source' | 'series'>,
+): boolean {
+  if (isChartKind(form.kind) && form.series.length > 0) {
+    return form.series.some((row) => hasOwnPeriodSource(row.table))
+  }
+  return hasOwnPeriodSource(form.source)
+}
+
 /** 移动表格列顺序。 */
 export function moveKey(
   keys: readonly string[],
@@ -230,7 +243,10 @@ export function formFromNode(
     ),
     unit: text(attrs, 'unit'),
     title: text(attrs, 'title'),
-    source: text(attrs, 'table') || series[0]?.table || '',
+    source:
+      (isChart
+        ? series[0]?.table || text(attrs, 'table')
+        : text(attrs, 'table') || series[0]?.table) || '',
     keys: stringList(attrs['keys']),
     series,
     xAxis:
@@ -303,9 +319,7 @@ function chartError(form: NodeForm): string {
       '按分类展示时所有序列必须来自同一个数据来源',
     ],
     [
-      !hasOwnPeriodSource(form.source) &&
-        win !== '' &&
-        !WINDOW_PATTERN.test(win),
+      !usesOwnPeriodSource(form) && win !== '' && !WINDOW_PATTERN.test(win),
       '取数窗口格式须如 24h、7d、12mo、1y',
     ],
   ]
@@ -326,9 +340,9 @@ function displayAttrs(
   form: NodeForm,
   kept: Record<string, unknown>,
 ): Record<string, unknown> {
-  const ownPeriod = hasOwnPeriodSource(form.source)
+  const ownPeriod = usesOwnPeriodSource(form)
   const keptAnchor = kept['anchor']
-  const anchor = keptAnchor === 'latest' ? 'latest' : 'period'
+  const anchor = !ownPeriod && keptAnchor === 'latest' ? 'latest' : 'period'
   return {
     title: form.title.trim(),
     bucket: form.bucket,

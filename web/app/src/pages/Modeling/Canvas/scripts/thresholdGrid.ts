@@ -71,6 +71,13 @@ function ratio(top: number, bottom: number): number | null {
   return bottom === 0 ? null : top / bottom
 }
 
+/** F1 = 2PR / (P + R)；与后端 `evaluate._harmonic` 及混淆矩阵同口径，无定义给 null。 */
+function f1Of(precision: number | null, recall: number | null): number | null {
+  if (precision === null || recall === null) return null
+  const sum = precision + recall
+  return sum > 0 ? (2 * precision * recall) / sum : null
+}
+
 /** 一档四格齐全才要；缺一个整数的那一档整档不要，不补 0。Args: payload。 */
 function rowsOf(payload: Item): ThresholdRow[] {
   const found: ThresholdRow[] = []
@@ -147,20 +154,17 @@ function cardsOf(row: ThresholdRow): StatItem[] {
     row.truePositive + row.falsePositive + row.trueNegative + row.falseNegative
   const guessed = row.truePositive + row.falsePositive
   const real = row.truePositive + row.falseNegative
-  const both = 2 * row.truePositive + row.falsePositive + row.falseNegative
+  const precision = ratio(row.truePositive, guessed)
+  const recall = ratio(row.truePositive, real)
   return [
     {
       key: 'accuracy',
       label: '准确率',
       value: ratio(row.truePositive + row.trueNegative, total),
     },
-    {
-      key: 'precision',
-      label: '精确率',
-      value: ratio(row.truePositive, guessed),
-    },
-    { key: 'recall', label: '召回率', value: ratio(row.truePositive, real) },
-    { key: 'f1', label: 'F1', value: ratio(2 * row.truePositive, both) },
+    { key: 'precision', label: '精确率', value: precision },
+    { key: 'recall', label: '召回率', value: recall },
+    { key: 'f1', label: 'F1', value: f1Of(precision, recall) },
   ]
 }
 
