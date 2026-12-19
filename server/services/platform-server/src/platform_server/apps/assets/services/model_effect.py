@@ -198,6 +198,8 @@ async def read_model_effect_definition(
     row = await crud.asset_effect.get_for_asset(session, asset_id, effect_id)
     if row is None:
         raise ModelEffectNotFound("找不到该模型特效")
+    if session.in_transaction():
+        await session.commit()
     try:
         raw = await store.get_bytes(keys.model_effect_key(asset_id, effect_id))
     except ObjectNotFound as error:
