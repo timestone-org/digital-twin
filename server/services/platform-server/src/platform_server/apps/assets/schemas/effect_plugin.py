@@ -10,6 +10,7 @@ from platform_server.apps.assets.schemas.common import (
     InputModel,
     OutputModel,
     Utc,
+    reject_non_finite_values,
 )
 from platform_server.apps.assets.schemas.effect import (
     Identifier,
@@ -79,7 +80,10 @@ class ConfigGroupSpec(InputModel):
     """配置面板里的字段分组。"""
 
     model_config = ConfigDict(
-        extra="forbid", str_strip_whitespace=True, populate_by_name=True
+        extra="forbid",
+        str_strip_whitespace=True,
+        populate_by_name=True,
+        allow_inf_nan=False,
     )
 
     key: Identifier
@@ -91,7 +95,10 @@ class ConfigFieldWhen(InputModel):
     """字段级条件显隐规则。"""
 
     model_config = ConfigDict(
-        extra="forbid", str_strip_whitespace=True, populate_by_name=True
+        extra="forbid",
+        str_strip_whitespace=True,
+        populate_by_name=True,
+        allow_inf_nan=False,
     )
 
     field: Identifier
@@ -104,7 +111,10 @@ class ConfigFieldSpec(InputModel):
     """单个可由页面动态渲染的配置项描述。"""
 
     model_config = ConfigDict(
-        extra="forbid", str_strip_whitespace=True, populate_by_name=True
+        extra="forbid",
+        str_strip_whitespace=True,
+        populate_by_name=True,
+        allow_inf_nan=False,
     )
 
     key: Identifier
@@ -157,7 +167,10 @@ class ConfigSchemaSpec(InputModel):
     """插件可视化配置表单结构。"""
 
     model_config = ConfigDict(
-        extra="forbid", str_strip_whitespace=True, populate_by_name=True
+        extra="forbid",
+        str_strip_whitespace=True,
+        populate_by_name=True,
+        allow_inf_nan=False,
     )
 
     groups: list[ConfigGroupSpec] = Field(
@@ -178,7 +191,10 @@ class PluginCapabilitiesSpec(InputModel):
     """插件声明对目标模型的交互能力。"""
 
     model_config = ConfigDict(
-        extra="forbid", str_strip_whitespace=True, populate_by_name=True
+        extra="forbid",
+        str_strip_whitespace=True,
+        populate_by_name=True,
+        allow_inf_nan=False,
     )
 
     has_xray: bool = Field(default=False, alias="supportsXray")
@@ -200,7 +216,10 @@ class PluginPreviewSpec(InputModel):
     """素材库无挂载模型时的默认测试舞台配置。"""
 
     model_config = ConfigDict(
-        extra="forbid", str_strip_whitespace=True, populate_by_name=True
+        extra="forbid",
+        str_strip_whitespace=True,
+        populate_by_name=True,
+        allow_inf_nan=False,
     )
 
     stage_geometry: PluginStageGeometry = Field(
@@ -216,7 +235,10 @@ class PluginPresetSpec(InputModel):
     """插件内置一键试演预设。"""
 
     model_config = ConfigDict(
-        extra="forbid", str_strip_whitespace=True, populate_by_name=True
+        extra="forbid",
+        str_strip_whitespace=True,
+        populate_by_name=True,
+        allow_inf_nan=False,
     )
 
     key: Identifier
@@ -232,7 +254,10 @@ class EffectPluginManifestIn(InputModel):
     """插件包 `plugin.json` 的严格入参契约。"""
 
     model_config = ConfigDict(
-        extra="forbid", str_strip_whitespace=True, populate_by_name=True
+        extra="forbid",
+        str_strip_whitespace=True,
+        populate_by_name=True,
+        allow_inf_nan=False,
     )
 
     api_version: Literal[1] = Field(
@@ -272,6 +297,7 @@ class EffectPluginManifestIn(InputModel):
         for tag in self.tags:
             if not tag.strip() or len(tag.strip()) > MAX_TAG_LEN:
                 raise ValueError(f"标签长度必须在 1–{MAX_TAG_LEN} 字符之间")
+        reject_non_finite_values(self.model_dump(mode="python"))
         return self
 
 
@@ -369,7 +395,10 @@ class EffectPluginThumbnailIn(InputModel):
     """上传或更新特效插件封面的 Base64 Data URL 入参。"""
 
     model_config = ConfigDict(
-        extra="forbid", str_strip_whitespace=True, populate_by_name=True
+        extra="forbid",
+        str_strip_whitespace=True,
+        populate_by_name=True,
+        allow_inf_nan=False,
     )
 
     data_url: str = Field(min_length=32, max_length=MAX_THUMBNAIL_DATA_URL_LEN)
@@ -379,7 +408,10 @@ class EffectPluginImportIn(InputModel):
     """导入特效插件包的 JSON 入参（免 multipart 依赖）。"""
 
     model_config = ConfigDict(
-        extra="forbid", str_strip_whitespace=True, populate_by_name=True
+        extra="forbid",
+        str_strip_whitespace=True,
+        populate_by_name=True,
+        allow_inf_nan=False,
     )
 
     filename: str = Field(

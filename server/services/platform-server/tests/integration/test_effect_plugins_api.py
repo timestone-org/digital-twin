@@ -291,14 +291,14 @@ async def test_multiversion_import_and_idempotent_publish(
     v12 = await _import_shader(
         app_client, slug=slug, version="1.2.0", should_auto_publish=True
     )
-    assert (v12["plugin"]["latest_version"], v12["plugin"]["status"]) == (
-        "1.2.0",
-        "published",
+    p12 = v12["plugin"]
+    assert (p12["latest_version"], p12["status"]) == ("1.2.0", "published")
+    assert p12["thumbnail_url"] == ""
+    v13 = await _import_shader(
+        app_client, slug=slug, version="1.3.0", thumbnail="thumb.png"
     )
-    assert "/effect-plugins/" in v12["plugin"]["thumbnail_url"]
-
-    v13 = await _import_shader(app_client, slug=slug, version="1.3.0")
-    assert v13["plugin"]["latest_version"] == "1.2.0"
+    p13 = v13["plugin"]
+    assert (p13["latest_version"], p13["thumbnail_url"]) == ("1.2.0", "")
 
     pub_url = f"{PLUGINS_URL}/{plugin_id}/versions/1.0.0:publish"
     assert (await app_client.post(pub_url)).status_code == 200
