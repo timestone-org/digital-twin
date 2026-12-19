@@ -363,15 +363,23 @@ def _steps_of(
     flowed: list[str] | None = [item.key for item in entry]
     for node_id in publishing.served:
         record = record_of(publishing.records, node_id)
-        expected = _expected_of(publishing, node_id, flowed, entry)
         produced = without_target(
             frame_columns_of(record, "outputs", "frame"), target_key
         )
+        step_config = _serving_step_config(
+            nodes[node_id].operator,
+            dict(nodes[node_id].config),
+            target_key,
+        )
+        if step_config is None:
+            flowed = produced if produced is not None else flowed
+            continue
+        expected = _expected_of(publishing, node_id, flowed, entry)
         steps.append(
             {
                 "node_id": node_id,
                 "operator": nodes[node_id].operator,
-                "config": dict(nodes[node_id].config),
+                "config": step_config,
                 "fitted": _fitted_of(
                     publishing.records,
                     node_id,
@@ -384,6 +392,26 @@ def _steps_of(
         )
         flowed = produced if produced is not None else flowed
     return steps
+
+
+def _serving_step_config(
+    operator_code: str,
+    config: dict[str, Any],
+    target_key: str | None,
+) -> dict[str, Any] | None:
+    """剔除推理帧中不存在的目标列引用；仅转换目标列的无拟合步骤直接省略。
+
+    Args: operator_code, config, target_key。
+    """
+    if operator_code != "cast_type" or target_key is None:
+        return config
+    raw_columns = as_texts(config.get("columns"))
+    if target_key not in raw_columns:
+        return config
+    remaining = [col for col in raw_columns if col != target_key]
+    if not remaining:
+        return None
+    return {**config, "columns": remaining}
 
 
 def _expected_of(

@@ -137,6 +137,14 @@ class FillMissing(OperatorBase):
         """填缺失的三块：填了多少格、逐列填充表、填充前分布。"""
         return () if self._ran is None else fill_blocks(self._ran)
 
+    @classmethod
+    def accepts_empty_fit(cls, config: OperatorConfig) -> bool:
+        """全空列选择跳过时，空填充表是合法拟合结果。Args: config。"""
+        return (
+            isinstance(config, FillMissingConfig)
+            and config.on_all_null == "skip"
+        )
+
     def dump_fitted(self) -> dict[str, Any] | None:
         """按列 key 建键的填充值。"""
         return dict(self._fills)
@@ -319,6 +327,14 @@ class ClipOutlier(OperatorBase):
             method=self._config.method,
             threshold=self._config.threshold,
             is_split=self.split_plan is not None,
+        )
+
+    @classmethod
+    def accepts_empty_fit(cls, config: OperatorConfig) -> bool:
+        """定不出界且选择跳过时，空边界表是合法拟合结果。Args: config。"""
+        return (
+            isinstance(config, ClipOutlierConfig)
+            and config.on_no_bound == "skip"
         )
 
     def dump_fitted(self) -> dict[str, Any] | None:

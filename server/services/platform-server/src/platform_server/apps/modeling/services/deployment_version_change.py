@@ -213,7 +213,7 @@ def _input_contract(
     ):
         return result
     result["default_source"] = default.strategy
-    if default.strategy == "mean":
+    if default.strategy in {"mean", "median"}:
         result.pop("default_on_missing")
     return result
 
