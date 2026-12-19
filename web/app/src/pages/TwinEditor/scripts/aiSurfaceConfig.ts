@@ -231,7 +231,7 @@ function patchConfig(
   const id = optionalText(call, 'id')
   const patch = recordArg(call, 'patch')
   if (Object.keys(patch).length === 0) throw new Error('patch 不能为空')
-  if ('id' in patch) throw new Error('实体 id 不可修改')
+  if (Object.hasOwn(patch, 'id')) throw new Error('实体 id 不可修改')
   const current = targetOf(config, section, id)
   const merged = deepMerge(current, patch, 'patch')
   const next = normalizeTwinConfig(replaced(config, section, id, merged))
@@ -309,6 +309,39 @@ function replaceSingleton(
   return { ...config, roamTour: merged }
 }
 
+const FORBIDDEN_PATCH_KEYS = new Set(['__proto__', 'prototype', 'constructor'])
+const DYNAMIC_RECORD_PATHS = new Set([
+  'patch.effect.layerOverrides',
+  'patch.segmentSettings',
+])
+
+function mergeDynamicRecord(
+  current: Record<string, unknown>,
+  patch: Record<string, unknown>,
+  path: string,
+): Record<string, unknown> {
+  const next = { ...current }
+  for (const [key, value] of Object.entries(patch)) {
+    if (FORBIDDEN_PATCH_KEYS.has(key))
+      throw new Error(`${path}.${key} 不是可配置字段`)
+    if (value === null) {
+      delete next[key]
+      continue
+    }
+    if (path === 'patch.effect.layerOverrides') {
+      if (typeof value !== 'boolean')
+        throw new Error(`${path}.${key} 必须是布尔值或 null`)
+      next[key] = value
+      continue
+    }
+    if (!isRecord(value)) throw new Error(`${path}.${key} 必须是对象或 null`)
+    const before = Object.hasOwn(current, key) ? current[key] : undefined
+    const base = isRecord(before) ? before : { segmentMs: null, pauseMs: null }
+    next[key] = deepMerge(base, value, `${path}.${key}`)
+  }
+  return next
+}
+
 function deepMerge(
   current: Record<string, unknown>,
   patch: Record<string, unknown>,
@@ -316,11 +349,22 @@ function deepMerge(
 ): Record<string, unknown> {
   const next = { ...current }
   for (const [key, value] of Object.entries(patch)) {
-    if (!(key in current)) throw new Error(`${path}.${key} 不是可配置字段`)
+    if (FORBIDDEN_PATCH_KEYS.has(key) || !Object.hasOwn(current, key))
+      throw new Error(`${path}.${key} 不是可配置字段`)
+    const childPath = `${path}.${key}`
     const before = current[key]
+    if (DYNAMIC_RECORD_PATHS.has(childPath)) {
+      if (!isRecord(value)) throw new Error(`${childPath} 必须是对象`)
+      next[key] = mergeDynamicRecord(
+        isRecord(before) ? before : {},
+        value,
+        childPath,
+      )
+      continue
+    }
     next[key] =
       isRecord(before) && isRecord(value)
-        ? deepMerge(before, value, `${path}.${key}`)
+        ? deepMerge(before, value, childPath)
         : value
   }
   return next

@@ -1,0 +1,299 @@
+/**
+ * @fileoverview 回归测试：TwinEditor 批量复制保留取景（BUG-288）、模型特效上传竞态与切换清理（BUG-290）、
+ * AI patch_config 动态映射键与原型链防护（BUG-293）。
+ */
+import type { AssistantToolCall, ModelEffect } from '@dt/contracts'
+import { normalizeTwinConfig, type TwinConfig } from '@dt/twin-config'
+import { DtFilePicker, DtSelect } from '@dt/ui'
+import { flushPromises, mount } from '@vue/test-utils'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { computed, defineComponent, h, ref } from 'vue'
+
+import * as assetsApi from '@/api/assets'
+import ModelEffectFields from '@/pages/TwinEditor/components/fields/ModelEffectFields.vue'
+import {
+  createTwinSurface,
+  type TwinSurfaceDeps,
+} from '@/pages/TwinEditor/scripts/aiSurface'
+import { copyPartSettings } from '@/pages/TwinEditor/scripts/batchConfig'
+import { provideTwinEffectSimulation } from '@/pages/TwinEditor/scripts/effectSimulation'
+import { TWIN_SELECT_MODEL } from '@/pages/TwinEditor/scripts/types'
+
+const ASSET_A = '0192f0aa-0000-7000-8000-000000000001'
+const ASSET_B = '0192f0aa-0000-7000-8000-000000000002'
+
+function makeEffect(id: string, assetId: string, name: string): ModelEffect {
+  return {
+    id,
+    assetId,
+    name,
+    description: '',
+    schemaVersion: 1,
+    sizeBytes: 128,
+    checksum: `sum-${id}`,
+    createdAt: '2026-01-01T00:00:00Z',
+    updatedAt: '2026-01-01T00:00:00Z',
+    createdBy: 'admin',
+    manifest: {
+      variables: [],
+      themes: [{ key: 'cyber', label: '赛博蓝', swatch: '#00d2ff' }],
+      layers: [
+        {
+          key: 'holo',
+          label: '全息地台',
+          kind: 'holoFloor',
+          defaultEnabled: true,
+        },
+      ],
+      hasXray: true,
+      cameraPresets: [],
+      scenarios: [],
+    },
+  }
+}
+
+afterEach(() => {
+  vi.restoreAllMocks()
+  document.body.innerHTML = ''
+})
+
+describe('BUG-288: copyPartSettings 保留目标部件的取景配置', () => {
+  it('复制 detailStyle 保留 target.detail.view，复制 click 保留 target.click.viewSource', () => {
+    const targetDetailView = {
+      position: [1, 2, 3] as [number, number, number],
+      target: [0, 0, 0] as [number, number, number],
+      fov: 40,
+    }
+    const targetClickView = {
+      position: [5, 6, 7] as [number, number, number],
+      target: [0, 1, 0] as [number, number, number],
+      fov: 45,
+    }
+    const config = normalizeTwinConfig({
+      parts: [
+        {
+          id: 'src',
+          detail: { width: 900, view: null },
+          click: {
+            far: 'approach',
+            near: 'detail',
+            viewSource: 'camera',
+            view: null,
+            cameraId: 'cam-src',
+          },
+        },
+        {
+          id: 'dst',
+          detail: { width: 640, view: targetDetailView },
+          click: {
+            far: 'none',
+            near: 'none',
+            viewSource: 'snapshot',
+            view: targetClickView,
+            cameraId: '',
+          },
+        },
+      ],
+    })
+
+    const next = copyPartSettings(
+      config,
+      'src',
+      ['dst'],
+      ['detailStyle', 'click'],
+    )
+    const dst = next.parts[1]
+    expect(dst?.detail.width).toBe(900)
+    expect(dst?.detail.view).toEqual(targetDetailView)
+    expect(dst?.click.near).toBe('detail')
+    expect(dst?.click.viewSource).toBe('snapshot')
+    expect(dst?.click.view).toEqual(targetClickView)
+  })
+})
+
+describe('BUG-290: ModelEffectFields 上传竞态与切换特效状态清理', () => {
+  it('切换特效方案或清空特效时清除模拟覆盖并重置 layerOverrides/xray', async () => {
+    const eff1 = makeEffect('eff-1', ASSET_A, '特效一')
+    const eff2 = makeEffect('eff-2', ASSET_A, '特效二')
+    vi.spyOn(assetsApi, 'listModelEffects').mockResolvedValue([eff1, eff2])
+
+    const emitted: unknown[] = []
+    const clearSpy = vi.fn()
+    const base = normalizeTwinConfig({
+      model: {
+        asset: `asset:${ASSET_A}`,
+        effect: {
+          enabled: true,
+          effectId: eff1.id,
+          theme: 'cyber',
+          xray: true,
+          layerOverrides: { holo: false },
+          variables: [],
+        },
+      },
+    })
+
+    const Host = defineComponent({
+      setup() {
+        const sim = provideTwinEffectSimulation(computed(() => undefined))
+        sim.setVar('temp', 99)
+        const origClear = sim.clear
+        sim.clear = () => {
+          clearSpy()
+          origClear()
+        }
+        return () =>
+          h(ModelEffectFields, {
+            model: base.model,
+            cameras: [],
+            bindings: [],
+            isDirty: false,
+            'onUpdate:effect': (val: unknown) => emitted.push(val),
+          })
+      },
+    })
+
+    const wrapper = mount(Host)
+    await flushPromises()
+
+    const select = wrapper.getComponent(DtSelect)
+    select.vm.$emit('update:modelValue', eff2.id)
+    await flushPromises()
+
+    expect(clearSpy).toHaveBeenCalledTimes(1)
+    expect(emitted[0]).toMatchObject({
+      effectId: eff2.id,
+      xray: false,
+      layerOverrides: {},
+    })
+    wrapper.unmount()
+  })
+
+  it('onUpload 在资产已切换后丢弃过期上传结果，不污染新资产', async () => {
+    const effUploaded = makeEffect('eff-a', ASSET_A, '旧资产特效')
+    vi.spyOn(assetsApi, 'listModelEffects').mockResolvedValue([])
+    vi.spyOn(assetsApi, 'parseModelEffectFile').mockResolvedValue({
+      name: '旧资产特效',
+      description: '',
+      definition: {
+        schemaVersion: 1,
+        runtime: 'builtin',
+        variables: [],
+        themes: [],
+        layers: [],
+      },
+    })
+
+    const gate: { release: (() => void) | null } = { release: null }
+    vi.spyOn(assetsApi, 'createModelEffect').mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          gate.release = () => resolve(effUploaded)
+        }),
+    )
+
+    const emitted: unknown[] = []
+    const modelRef = ref(
+      normalizeTwinConfig({ model: { asset: `asset:${ASSET_A}` } }).model,
+    )
+    const Host = defineComponent({
+      setup() {
+        provideTwinEffectSimulation(computed(() => undefined))
+        return () =>
+          h(ModelEffectFields, {
+            model: modelRef.value,
+            cameras: [],
+            bindings: [],
+            isDirty: false,
+            'onUpdate:effect': (val: unknown) => emitted.push(val),
+          })
+      },
+    })
+
+    const wrapper = mount(Host)
+    await flushPromises()
+
+    const picker = wrapper.getComponent(DtFilePicker)
+    picker.vm.$emit('select', [new File(['{}'], 'effect.json')])
+    await flushPromises()
+
+    modelRef.value = normalizeTwinConfig({
+      model: { asset: `asset:${ASSET_B}` },
+    }).model
+    await flushPromises()
+
+    gate.release?.()
+    await flushPromises()
+
+    expect(emitted).toHaveLength(0)
+    wrapper.unmount()
+  })
+})
+
+describe('BUG-293: twin.patch_config 支持动态映射并拦截原型链键', () => {
+  function makeSurface(initial: TwinConfig) {
+    let current = initial
+    const deps: TwinSurfaceDeps = {
+      config: () => current,
+      patchConfig: (next) => {
+        current = next
+      },
+      bindings: () => [],
+      write: () => undefined,
+      writeMany: () => undefined,
+      drop: () => undefined,
+      nodeId: () => 'n1',
+      nodeLabel: () => '孪生场景',
+      moduleType: () => 'twin-view',
+      selection: () => TWIN_SELECT_MODEL,
+      stage: () => null,
+      read: () => undefined,
+      save: () => Promise.resolve({ isSaved: true, message: '' }),
+      savedVersion: () => 1,
+    }
+    return { surface: createTwinSurface(deps), getConfig: () => current }
+  }
+
+  function call(
+    name: string,
+    args: Record<string, unknown>,
+  ): AssistantToolCall {
+    return { call_id: 'c1', name, arguments: args }
+  }
+
+  it('允许给空的 model.effect.layerOverrides 与 roam.segmentSettings 新增键并拒绝原型链属性', async () => {
+    const { surface, getConfig } = makeSurface(normalizeTwinConfig({}))
+
+    const r1 = await surface.run(
+      call('twin.patch_config', {
+        section: 'model',
+        patch: { effect: { layerOverrides: { holoFloor: false } } },
+      }),
+    )
+    expect(r1).toMatchObject({ ok: true, changed: true })
+    expect(getConfig().model.effect.layerOverrides).toEqual({
+      holoFloor: false,
+    })
+
+    const r2 = await surface.run(
+      call('twin.patch_config', {
+        section: 'roam',
+        patch: { segmentSettings: { 'cam-1': { segmentMs: 5000 } } },
+      }),
+    )
+    expect(r2).toMatchObject({ ok: true, changed: true })
+    expect(getConfig().roamTour.segmentSettings['cam-1']).toEqual({
+      segmentMs: 5000,
+      pauseMs: null,
+    })
+
+    await expect(
+      surface.run(
+        call('twin.patch_config', {
+          section: 'model',
+          patch: { toString: 'bad' },
+        }),
+      ),
+    ).rejects.toThrow('不是可配置字段')
+  })
+})
