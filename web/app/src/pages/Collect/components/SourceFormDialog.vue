@@ -173,8 +173,11 @@ watch(
   { flush: 'sync' },
 )
 
+const duplicatedOptionKeys = ref<string[]>([])
+
 function reset(target: CollectSource | null): void {
   error.value = null
+  duplicatedOptionKeys.value = []
   credential.value = ''
   isCredentialCleared.value = false
   confirmedCertificate.value = null
@@ -292,6 +295,14 @@ function submit(): void {
     (protocol.value === 'opcua' && isSecure.value && needsIdentity.value)
   )
     return
+  if (
+    protocol.value !== 'http' &&
+    protocol.value !== 's7' &&
+    duplicatedOptionKeys.value.length > 0
+  ) {
+    error.value = `其它连接参数存在重复键名（${duplicatedOptionKeys.value.join('、')}），请修正后再保存`
+    return
+  }
   const current = values()
   error.value = validateSourceForm(current, isEdit.value)
   if (error.value !== null) return
@@ -464,7 +475,10 @@ function submit(): void {
             : `可配置 ${MODBUS_OPTION_KEYS.join('、')}；不清楚就留空。`
         "
       >
-        <OptionsEditor v-model="extraOptions" />
+        <OptionsEditor
+          v-model="extraOptions"
+          @update:duplicated="duplicatedOptionKeys = $event"
+        />
       </DtField>
 
       <S7SourceFields v-if="protocol === 's7'" v-model="extraOptions" />

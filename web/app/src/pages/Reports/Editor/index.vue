@@ -3,11 +3,14 @@
 import {
   computed,
   defineAsyncComponent,
+  onActivated,
   onBeforeUnmount,
+  onDeactivated,
   ref,
   watch,
 } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { useWorkspacePage } from '@/features/workspace/context'
 import { useWorkspaceGuard } from '@/features/workspace/useWorkspaceGuard'
 import {
   DtButton,
@@ -257,7 +260,19 @@ async function confirmLeave(): Promise<boolean> {
   })
 }
 
+const workspacePage = useWorkspacePage()
+let isAlive = true
+let isKeepAliveActive = true
+
+onActivated(() => {
+  isKeepAliveActive = true
+})
+onDeactivated(() => {
+  isKeepAliveActive = false
+})
 onBeforeUnmount(() => {
+  isAlive = false
+  isKeepAliveActive = false
   raced.cancel()
   periods.cancel()
   trials.cancel()
@@ -327,6 +342,14 @@ async function generate(): Promise<void> {
   isSaving.value = true
   try {
     const job = await api.generateReport(id.value, period.value)
+    if (
+      !isAlive ||
+      !isKeepAliveActive ||
+      workspacePage?.active.value === false
+    ) {
+      toast.success('报告生成任务已提交，请在生成记录中查看')
+      return
+    }
     await router.push({ path: '/reports/renders', query: { render: job.id } })
   } catch (caught) {
     error.value = describeError(caught)

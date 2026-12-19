@@ -11,13 +11,25 @@
  * 各页传入自己的订阅函数，工作区的其它页签不会影响本页重订。
  */
 
-import { onUnmounted, shallowRef, triggerRef, watch, type Ref } from 'vue'
+import {
+  computed,
+  getCurrentInstance,
+  onActivated,
+  onDeactivated,
+  onUnmounted,
+  ref,
+  shallowRef,
+  triggerRef,
+  watch,
+  type Ref,
+} from 'vue'
 import type {
   ModuleConnectionState,
   PointSample,
   Unsubscribe,
 } from '@dt/contracts'
 
+import { useWorkspacePage } from '@/features/workspace/context'
 import type { ReadPointSample } from '@/runtime/bindingReader'
 
 import type { SubscribePoints } from '@/runtime/pointStream'
@@ -103,9 +115,32 @@ export function usePointSamples(
       stop = subscribe(wanted, record)
   }
 
+  const workspacePage =
+    getCurrentInstance() !== null ? useWorkspacePage() : null
+  const isKeepAliveActive = ref(true)
+  if (getCurrentInstance() !== null) {
+    onActivated(() => {
+      isKeepAliveActive.value = true
+    })
+    onDeactivated(() => {
+      isKeepAliveActive.value = false
+    })
+  }
+  const isPageActive = computed(
+    () => isKeepAliveActive.value && workspacePage?.active.value !== false,
+  )
+
   watch(
-    () => [scope(), keys().join(' ')].join(SCOPE_SEPARATOR),
+    () =>
+      [isPageActive.value ? '1' : '0', scope(), keys().join(' ')].join(
+        SCOPE_SEPARATOR,
+      ),
     () => {
+      if (!isPageActive.value) {
+        stop?.()
+        stop = null
+        return
+      }
       resubscribe(scope(), keys())
     },
     { immediate: true },

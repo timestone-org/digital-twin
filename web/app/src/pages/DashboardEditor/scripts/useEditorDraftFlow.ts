@@ -2,7 +2,14 @@
  * @fileoverview 本地自动草稿与离开守卫：布局或元数据脏着每 10 秒落一次、
  * 关页与站内跳转前先落草稿再确认、进屏时提议恢复（布局部分是一步可撤销的改动）。
  */
-import { onBeforeUnmount, onMounted, watch, type Ref } from 'vue'
+import {
+  onActivated,
+  onBeforeUnmount,
+  onDeactivated,
+  onMounted,
+  watch,
+  type Ref,
+} from 'vue'
 import {
   useWorkspaceDirty,
   useWorkspaceGuard,
@@ -168,17 +175,35 @@ export function useEditorDraftFlow(deps: DraftFlowDeps): {
     },
   )
 
-  onMounted(() => {
+  function startDraftTimer(): void {
+    if (draftTimer !== null) return
     draftTimer = setInterval(flushDraft, DRAFT_INTERVAL_MS)
+  }
+
+  function stopDraftTimer(): void {
+    if (draftTimer !== null) clearInterval(draftTimer)
+    draftTimer = null
+  }
+
+  onMounted(() => {
+    startDraftTimer()
     window.addEventListener('beforeunload', onBeforeUnload)
     const current = dashboard.value
     if (current !== null) void offerRestore(ctx, current)
   })
 
+  onActivated(() => {
+    startDraftTimer()
+  })
+
+  onDeactivated(() => {
+    flushDraft()
+    stopDraftTimer()
+  })
+
   onBeforeUnmount(() => {
     alive = false
-    if (draftTimer !== null) clearInterval(draftTimer)
-    draftTimer = null
+    stopDraftTimer()
     window.removeEventListener('beforeunload', onBeforeUnload)
     flushDraft()
   })

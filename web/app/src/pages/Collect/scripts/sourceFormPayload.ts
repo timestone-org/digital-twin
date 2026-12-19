@@ -117,7 +117,12 @@ function isSecureOpcua(values: SourceFormValues): boolean {
   )
 }
 
+function isPollingMode(values: SourceFormValues): boolean {
+  return values.protocol !== 'opcua' || values.readMode === 'poll'
+}
+
 function validatePollInterval(values: SourceFormValues): string | null {
+  if (!isPollingMode(values)) return null
   if (!Number.isFinite(values.pollIntervalMs)) return '请填写轮询周期'
   if (values.pollIntervalMs < COLLECT_MIN_INTERVAL_MS)
     return `轮询周期不能小于 ${COLLECT_MIN_INTERVAL_MS} 毫秒`
@@ -167,7 +172,12 @@ function shared(values: SourceFormValues) {
       values.protocol === 'http' || values.protocol === 's7'
         ? 'poll'
         : values.readMode,
-    poll_interval_ms: values.pollIntervalMs,
+    poll_interval_ms:
+      isPollingMode(values) ||
+      (Number.isFinite(values.pollIntervalMs) &&
+        values.pollIntervalMs >= COLLECT_MIN_INTERVAL_MS)
+        ? values.pollIntervalMs
+        : 1000,
     is_enabled: values.isEnabled,
   }
 }
