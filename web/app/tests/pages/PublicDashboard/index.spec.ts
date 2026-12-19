@@ -49,6 +49,9 @@ const subscribe = vi.fn<
   ) => () => void
 >(() => () => undefined)
 const closeChannel = vi.fn()
+const openPublicChannel = vi.fn<(ticket: string) => ReturnType<typeof channel>>(
+  () => channel(),
+)
 
 /** 一条桩通道；两个入口给的是同一条，跟真实现一样。 */
 function channel() {
@@ -63,7 +66,7 @@ function channel() {
 }
 
 vi.mock('@/composables/useRealtimeChannel', () => ({
-  usePublicRealtimeChannel: () => channel(),
+  usePublicRealtimeChannel: (ticket: string) => openPublicChannel(ticket),
   useRealtimeChannel: () => channel(),
   closeRealtimeChannel: () => {
     closeChannel()
@@ -151,6 +154,7 @@ beforeEach(() => {
   publicAbnormalCloses.value = 0
   subscribe.mockClear()
   closeChannel.mockClear()
+  openPublicChannel.mockClear()
   getPublicDashboard.mockReset()
   getPublicDashboard.mockResolvedValue(payload())
 })
@@ -495,6 +499,37 @@ describe('撤回', () => {
 
     expect(wrapper.find('[data-test="public-stage"]').exists()).toBe(false)
     expect(wrapper.text()).toContain('加载失败')
+    wrapper.unmount()
+  })
+
+  it('撤回后点重试时同步重建公开实时通道与重拉文档', async () => {
+    const wrapper = mount(PublicDashboard)
+    await flushPromises()
+    getPublicDashboard.mockRejectedValueOnce(
+      new BizError(
+        DASHBOARD_NOT_PUBLISHED_CODE,
+        '公开链接无效或已被撤回',
+        404,
+        '',
+      ),
+    )
+
+    isRejected.value = true
+    await flushPromises()
+    expect(closeChannel).toHaveBeenCalledTimes(1)
+    expect(wrapper.find('[data-test="public-stage"]').exists()).toBe(false)
+
+    openPublicChannel.mockClear()
+    getPublicDashboard.mockResolvedValueOnce(payload([HEADER, LIVE_TEXT]))
+    const retry = wrapper
+      .findAll('button')
+      .find((button) => button.text().includes('重试'))
+    expect(retry).toBeDefined()
+    await retry?.trigger('click')
+    await flushPromises()
+
+    expect(openPublicChannel).toHaveBeenCalledWith(TOKEN)
+    expect(wrapper.find('[data-test="public-stage"]').exists()).toBe(true)
     wrapper.unmount()
   })
 

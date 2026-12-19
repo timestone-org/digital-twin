@@ -209,6 +209,30 @@ describe('预览里的联动', () => {
     )
     wrapper.unmount()
   })
+
+  it('全屏预览挂载后主动接管键盘焦点，避免焦点留在底层工具栏', async () => {
+    const trigger = document.createElement('button')
+    document.body.appendChild(trigger)
+    trigger.focus()
+    const wrapper = mount(EditorPreview, {
+      attachTo: document.body,
+      props: {
+        nodes: NODES,
+        design: { width: 1920, height: 1080 },
+        getManifest,
+        chromeJson: {},
+        dashboardId: 'd-1',
+      },
+    })
+    try {
+      await flushPromises()
+      expect(wrapper.attributes('tabindex')).toBe('-1')
+      expect(document.activeElement).toBe(wrapper.element)
+    } finally {
+      wrapper.unmount()
+      trigger.remove()
+    }
+  })
 })
 
 describe('保存用的预览首屏', () => {

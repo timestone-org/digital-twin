@@ -129,7 +129,7 @@ export function useEditorExtras(deps: EditorExtrasDeps): EditorExtras {
   // ⚠ 助手与工具栏共用保存出口，确保清草稿与缩略图一致
   const ai = aiPanelOf(deps)
 
-  // 快捷键：帮助/预览任一浮层打开时全让位，Esc 先关浮层再收挑点面板
+  // 快捷键：帮助/预览/导出任一浮层打开时全让位，Esc 先关浮层再收挑点面板
   const { helpOpen } = useEditorHotkeys({
     editor: deps.editor,
     arrange: deps.arrange,
@@ -140,10 +140,15 @@ export function useEditorExtras(deps: EditorExtrasDeps): EditorExtras {
     grid: deps.grid,
     zoom: deps.zoom,
     fitScale: deps.fitScale,
-    ...(deps.modalOpen === undefined ? {} : { modalOpen: deps.modalOpen }),
+    modalOpen: () =>
+      previewOpen.value || exportOpen.value || deps.modalOpen?.() === true,
     escapeFirst: () => {
       if (previewOpen.value) {
         previewOpen.value = false
+        return true
+      }
+      if (exportOpen.value) {
+        exportOpen.value = false
         return true
       }
       return deps.consumePicker()

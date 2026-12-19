@@ -38,6 +38,7 @@ export interface DraftFlowDeps {
 /** 草稿流的运行态：依赖加上两个到处要用的判定/落盘出口。 */
 interface DraftFlowCtx {
   deps: DraftFlowDeps
+  isAlive: () => boolean
   isAnyDirty: () => boolean
   flushDraft: () => void
 }
@@ -82,6 +83,15 @@ async function offerRestore(
     confirmText: '恢复',
     danger: false,
   })
+  const live = deps.dashboard.value
+  if (
+    !ctx.isAlive() ||
+    live === null ||
+    live.id !== current.id ||
+    live.updatedAt !== current.updatedAt
+  ) {
+    return
+  }
   if (!restore) {
     clearDraft(current.id)
     return
@@ -124,6 +134,7 @@ export function useEditorDraftFlow(deps: DraftFlowDeps): {
 } {
   const { editor, dashboard, meta } = deps
   let draftTimer: ReturnType<typeof setInterval> | null = null
+  let alive = true
 
   function isAnyDirty(): boolean {
     return editor.isDirty.value || meta.isDirty.value
@@ -140,7 +151,12 @@ export function useEditorDraftFlow(deps: DraftFlowDeps): {
     )
   }
 
-  const ctx: DraftFlowCtx = { deps, isAnyDirty, flushDraft }
+  const ctx: DraftFlowCtx = {
+    deps,
+    isAlive: () => alive,
+    isAnyDirty,
+    flushDraft,
+  }
   const onBeforeUnload = beforeUnloadOf(ctx)
   installLeaveGuard(ctx)
 
@@ -160,6 +176,7 @@ export function useEditorDraftFlow(deps: DraftFlowDeps): {
   })
 
   onBeforeUnmount(() => {
+    alive = false
     if (draftTimer !== null) clearInterval(draftTimer)
     draftTimer = null
     window.removeEventListener('beforeunload', onBeforeUnload)

@@ -391,4 +391,51 @@ describe('进屏恢复', () => {
     expect(ctx.editor.nodes.value.map((item) => item.id)).toEqual(['z'])
     ctx.wrapper.unmount()
   })
+
+  it('恢复确认期间切走大屏或卸载时放弃旧屏恢复，不污染新屏也不误删旧草稿', async () => {
+    seedDraft({ name: '旧屏草稿名' })
+    let resolveConfirm: ((answer: boolean) => void) | undefined
+    const dashboard = shallowRef<DashboardPayload | null>(payload())
+    const confirmSpy = vi.fn(
+      () =>
+        new Promise<boolean>((resolve) => {
+          resolveConfirm = resolve
+        }),
+    )
+    let editor!: DashboardEditor
+    let meta!: EditorMeta
+    const host = defineComponent({
+      setup() {
+        editor = useDashboardEditor(() => undefined)
+        editor.reset([node('a')])
+        meta = useEditorMeta(dashboard)
+        useEditorDraftFlow({
+          editor,
+          dashboard,
+          meta,
+          restoreEditorSection: vi.fn(),
+          confirm: { ask: confirmSpy },
+        })
+        return () => h('div')
+      },
+    })
+    const wrapper = mount(host)
+    await flushPromises()
+
+    dashboard.value = payload({
+      id: 'db2',
+      name: '二号大屏',
+      updatedAt: 'v-new',
+    })
+    editor.reset([node('b')])
+    await flushPromises()
+
+    resolveConfirm?.(true)
+    await flushPromises()
+
+    expect(editor.nodes.value.map((item) => item.id)).toEqual(['b'])
+    expect(meta.draft.value?.name).toBe('二号大屏')
+    expect(localStorage.getItem(KEY)).not.toBeNull()
+    wrapper.unmount()
+  })
 })
