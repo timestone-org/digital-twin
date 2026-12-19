@@ -7,11 +7,16 @@
 from types import SimpleNamespace
 from typing import cast
 
-from pydantic import SecretStr
+import pytest
+from pydantic import SecretStr, ValidationError
 
-from opcua_server.app import _selfcheck
+from opcua_server.app import _hooks, _selfcheck
 from opcua_server.container import Container
-from opcua_server.settings import Settings
+from opcua_server.settings import (
+    PUBLISH_MAX_NODES_CEILING,
+    PUBLISH_WINDOW_CEILING_MS,
+    Settings,
+)
 
 SECRET = SecretStr("x" * 32)
 
@@ -82,3 +87,62 @@ async def test_selfcheck_does_not_raise_when_cache_is_down() -> None:
         _container(is_database_ok=True, is_cache_ok=False, probed=probed)
     )
     assert probed == ["postgres", "redis"]
+
+
+def test_shutdown_order_stops_instances_before_publisher_and_realtime() -> None:
+    """先停实例阻断新写值，再冲刷值发布器，再关 realtime/cache/database。"""
+
+    async def _noop() -> None:
+        return None
+
+    fake = cast(
+        Container,
+        SimpleNamespace(
+            settings=_settings(),
+            instances=SimpleNamespace(autostart=_noop),
+            reconciler=SimpleNamespace(reconcile=_noop),
+            values=SimpleNamespace(start=_noop, stop=_noop),
+            supervisor=SimpleNamespace(stop_all=_noop),
+            realtime=SimpleNamespace(close=_noop),
+            cache=SimpleNamespace(close=_noop, ping=_noop),
+            database=SimpleNamespace(dispose=_noop, ping=_noop),
+        ),
+    )
+    hooks = _hooks(fake)
+    shutdown_names = [
+        hook.name
+        for hook in sorted(hooks, key=lambda item: item.shutdown_order)
+        if hook.shutdown is not None
+    ]
+    assert shutdown_names == [
+        "opcua_instances",
+        "value_publisher",
+        "realtime",
+        "cache",
+        "database",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("publish_window_ms", PUBLISH_WINDOW_CEILING_MS + 1),
+        ("publish_max_nodes", PUBLISH_MAX_NODES_CEILING + 1),
+    ],
+)
+def test_settings_reject_publish_values_above_ceilings(
+    field: str, value: int
+) -> None:
+    """环境变量超出运行参数上限与 hub 单帧上限时，启动期必须直接拒收。"""
+    kwargs: dict[str, object] = {
+        "postgres_host": "h",
+        "postgres_user": "u",
+        "postgres_password": SecretStr("p"),
+        "postgres_db": "d",
+        "redis_host": "r",
+        "edge_signing_secret": SECRET,
+        "edge_service_key": SECRET,
+        field: value,
+    }
+    with pytest.raises(ValidationError):
+        Settings(**kwargs)  # type: ignore[arg-type]  # 测试动态传参

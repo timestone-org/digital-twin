@@ -241,3 +241,53 @@ async def test_a_failing_instance_does_not_cost_the_others_their_values() -> (
     await publisher.record(OTHER, "temp", 2)
     await publisher.flush()
     assert realtime.calls == [(OTHER, [{"identifier": "temp", "value": 2}])]
+
+
+async def test_stop_preserves_inflight_flush_batch_and_tail_records() -> None:
+    """关停落在在途 flush 期间时，不得取消已取出分片，且要冲刷尾部记录。"""
+    first_entered = asyncio.Event()
+    release_first = asyncio.Event()
+
+    class GatedRealtime(FakeRealtime):
+        async def publish(
+            self,
+            instance_id: uuid.UUID,
+            items: list[dict[str, object]],
+            *,
+            traceparent: str | None = None,
+        ) -> bool:
+            if not first_entered.is_set():
+                first_entered.set()
+                await release_first.wait()
+            return await super().publish(
+                instance_id, items, traceparent=traceparent
+            )
+
+    realtime = GatedRealtime()
+    publisher = ValuePublisher(
+        realtime=realtime,  # type: ignore[arg-type]  # 结构相同的假件
+        window_ms=10,
+        max_items=1,
+    )
+    await publisher.start()
+    await publisher.record(INSTANCE, "n1", 1)
+    await publisher.record(INSTANCE, "n2", 2)
+    await asyncio.wait_for(first_entered.wait(), timeout=2.0)
+
+    # 在途 flush 进行中发起 stop 并记录尾批值
+    await publisher.record(OTHER, "tail", 99)
+    stopping = asyncio.create_task(publisher.stop())
+    await asyncio.sleep(0)
+    release_first.set()
+    await asyncio.wait_for(stopping, timeout=2.0)
+
+    delivered = {
+        (instance_id, item["identifier"], item["value"])
+        for instance_id, items in realtime.calls
+        for item in items
+    }
+    assert delivered == {
+        (INSTANCE, "n1", 1),
+        (INSTANCE, "n2", 2),
+        (OTHER, "tail", 99),
+    }

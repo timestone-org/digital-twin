@@ -42,6 +42,7 @@ class ValuePublisher:
         # 冲刷跑在后台任务里，那时已不在通知的上下文中。
         self._trace: dict[uuid.UUID, str] = {}
         self._lock = asyncio.Lock()
+        self._stopped = asyncio.Event()
         self._task: asyncio.Task[None] | None = None
 
     def configure(self, revision: int, window_ms: int, max_items: int) -> None:
@@ -73,20 +74,20 @@ class ValuePublisher:
         """
         if self._task is not None:
             return
+        self._stopped.clear()
         self._task = asyncio.create_task(self._run(), name="opcua-value-flush")
 
     async def stop(self) -> None:
         """停循环，并把攒着的最后一批推出去。
 
-        ⚠ 先停再冲刷：反过来的话，冲刷期间新记进来的值又攒下了一批，
-        关停会一直追着尾巴。
+        ⚠ 用事件优雅唤醒睡眠而不硬取消在途 `flush()`：硬取消会把已经从
+        `_pending` 取出的在途批次截断丢弃。
         """
+        self._stopped.set()
         task = self._task
         self._task = None
         if task is not None:
-            task.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await task
+            await task
         await self.flush()
 
     async def flush(self) -> None:
@@ -121,8 +122,13 @@ class ValuePublisher:
         ⚠ 单次失败只记日志、继续下一轮：一次 hub 抖动不该让同进程里的全部
         实例从此再也不推值。
         """
-        while True:
-            await asyncio.sleep(self._window_s)
+        while not self._stopped.is_set():
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(
+                    self._stopped.wait(), timeout=self._window_s
+                )
+            if self._stopped.is_set():
+                return
             try:
                 await self.flush()
             except Exception as error:
